@@ -37,6 +37,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import topological_wqed as twq
 from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL
 
@@ -54,6 +55,81 @@ FIG4_REF_SITE = 8  # site 9 in the 1-based labelling of the paper
 FIG4_XIS = (0.1, 1.5, 5.0)
 SERIES_COLORS = (PLUM, BLUE, TEAL, GOLD, RUST)
 
+# Dimension names of the arrays of each data/fig<name>.nc; an array left out is a scalar.
+# `delta` runs over FIG2_DELTAS, `a_detuning` over FIG3_DETUNINGS, `a_disorder` over
+# (none, *FIG3_DISORDER_KINDS), `b_case` over FIG3B_CASES, `b_stat` over (mean, standard deviation),
+# `xi_cut` over FIG4_XIS, `r` over the distance from FIG4_REF_SITE, `k` over the photon momentum,
+# `band` over (lower, upper), `bound_state` over (lower, middle, upper), `critical` over (outer, middle),
+# `emitter` over the two emitters, `one_estimate` over (Green-function pole, exact, two-level formula),
+# `two_method` over (analytic, exact) and `two_pole` over the two mid-gap poles.
+DIMS = {
+    "2": {"t": ("t",), "pop": ("delta", "t"), "t_check": ("t_check",), "contour": ("delta", "t_check")},
+    "3": {
+        "a_j": ("a_j",),
+        "a_energy": ("a_detuning", "a_disorder"),
+        "a_ca": ("a_detuning", "a_disorder", "a_j"),
+        "a_cb": ("a_detuning", "a_disorder", "a_j"),
+        **{f"b_w_{kind}": (f"b_w_{kind}",) for kind in FIG3_DISORDER_KINDS},
+        **{f"b_stats_{kind}": ("b_case", f"b_w_{kind}", "b_stat") for kind in FIG3_DISORDER_KINDS},
+        "c_delta": ("c_delta",),
+        "c_x12": ("c_x12",),
+        "c_exact": ("c_x12", "c_delta"),
+        "c_markov": ("c_x12", "c_delta"),
+    },
+    "4": {
+        "xi": ("xi",),
+        "mu": ("mu",),
+        "magnetization": ("mu", "xi"),
+        "sector_energies": ("xi", "n_up"),
+        "sector_residuals": ("xi", "n_up"),
+        "n_up": ("n_up",),
+        "cz_xi": ("xi_cut", "r"),
+        "cx_xi": ("xi_cut", "r"),
+        "residual_xi": ("xi_cut",),
+        "e_sector": ("n_up",),
+        "cz_sector": ("n_up", "r"),
+        "cx_sector": ("n_up", "r"),
+        "residual_sector": ("n_up",),
+    },
+    "5": {name: ("k",) for name in ("omega", "t1_single", "t1_trivial", "t1_topological", "t2_trivial", "t2_topological")},
+    "S2": {
+        "Delta": ("Delta",),
+        "bound": ("Delta", "bound_state"),
+        "unstable": ("Delta", "band"),
+        "cut": ("Delta", "branch_cut"),
+        "rate": ("Delta", "band"),
+        "sum_rule": ("Delta",),
+        "markov": ("Delta_markov",),
+    },
+    "S3": {
+        "t": ("t",),
+        "decay": ("t",),
+        "t_check": ("t_check",),
+        "contour": ("t_check",),
+        "edge_cut": ("t_check",),
+        "power_law": ("t",),
+    },
+    "S4": {
+        "Delta": ("Delta",),
+        **{f"{bath}_{sector}": ("Delta", "bound_state") for bath in ("topological", "trivial") for sector in ("sym", "anti")},
+        "topological_critical": ("critical",),
+        "trivial_critical": ("critical",),
+    },
+    "S5": {
+        "one_t": ("one_t",),
+        "one_topological_emitter": ("one_t",),
+        "one_topological_bath": ("one_t", "one_cell"),
+        "one_trivial_emitter": ("one_t",),
+        "one_trivial_bath": ("one_t", "one_cell"),
+        "one_frequencies": ("one_estimate",),
+        "two_t": ("two_t",),
+        "two_trivial": ("two_t", "emitter"),
+        "two_topological": ("two_t", "emitter"),
+        "two_coupling": ("two_method",),
+        "two_poles": ("two_method", "two_pole"),
+    },
+}
+
 
 def _disorder_kwargs(kind: str, noise: np.ndarray) -> dict[str, np.ndarray]:
     """Bath-Hamiltonian disorder arguments for the two channels `noise[0]`, `noise[1]` of one disorder kind."""
@@ -66,7 +142,7 @@ def _excited(dim: int) -> jnp.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Compute stages (one cached .npz per figure)
+# Compute stages (one cached .nc per figure)
 # ---------------------------------------------------------------------------
 
 
@@ -143,7 +219,7 @@ def compute_fig3(*, n_instances: int = 10_000) -> dict[str, np.ndarray]:
 
 def compute_fig4() -> dict[str, np.ndarray]:
     """Exact diagonalization of the chiral XY chain (delta > 0 ordering) with N_e = 2 * FIG4_CELLS spins."""
-    lanczos = {"m": 60, "max_restarts": 40, "tol": 1e-9}
+    lanczos = {"max_steps": 5000, "tol": 1e-9}
     xi_grid = np.linspace(0.1, 3.0, 59)
     mu_grid = np.linspace(0.0, 3.0, 301)
     diagram = twq.spin_chain_phase_diagram(FIG4_CELLS, xi_grid, mu_grid, **lanczos)
@@ -570,8 +646,8 @@ FIGURES = {
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:1811.04390 (Figs. 2-5, S2-S5).")
     parser.add_argument("--figures", default=",".join(FIGURES), help="Comma-separated subset of " + ",".join(FIGURES))
-    parser.add_argument("--plot-only", action="store_true", help="Re-render figures from cached data/*.npz.")
-    parser.add_argument("--compute-only", action="store_true", help="Write data/*.npz without rendering (no pdftoppm needed).")
+    parser.add_argument("--plot-only", action="store_true", help="Re-render figures from cached data/*.nc.")
+    parser.add_argument("--compute-only", action="store_true", help="Write data/*.nc without rendering (no pdftoppm needed).")
     parser.add_argument("--force", action="store_true", help="Recompute even if cached data exists.")
     args = parser.parse_args()
 
@@ -581,10 +657,10 @@ def main() -> None:
     with jax.enable_x64():
         for name in args.figures.split(","):
             compute, plot = FIGURES[name]
-            data_path = DATA_DIR / f"fig{name}.npz"
+            data_path = DATA_DIR / f"fig{name}.nc"
             if not args.plot_only and (args.force or not data_path.exists()):
                 t0 = time.perf_counter()
-                np.savez_compressed(data_path, **compute())
+                write_arrays(data_path, compute(), DIMS[name])
                 print(f"Fig. {name}: computed in {time.perf_counter() - t0:.1f} s", flush=True)
             if args.compute_only:
                 continue
@@ -594,7 +670,7 @@ def main() -> None:
             import matplotlib.pyplot as plt
 
             with ng.plotting.style():
-                fig, summary[f"fig{name}"] = plot(np.load(data_path), plt)
+                fig, summary[f"fig{name}"] = plot(read_arrays(data_path, as_dict=True), plt)
                 ng.plotting.savefig(
                     fig,
                     HERE / f"repro_1811_fig{name}.pdf",

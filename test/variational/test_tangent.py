@@ -31,8 +31,8 @@ def _bond(hop, g, a=1.0):
 
 
 def _minimum(H, state):
-    found = driver.GroundState(H, state, dt=0.02).solve(tol=1e-11, max_steps=200_000)
-    return tangent.linearize(H, found.state)
+    found = driver.GroundState(H, state, dt=0.02).solve(tol=1e-11, max_steps=200_000).checked()
+    return tangent.linearize(H, found.value)
 
 
 def test_oscillator_separates_flow_from_projection():
@@ -79,7 +79,6 @@ def test_metric_is_the_fidelity_of_neighboring_kets():
     assert_allclose((infidelity(1e-3) + infidelity(-1e-3)) / 2e-6, rate, rtol=1e-5)
 
 
-@pytest.mark.slow
 def test_return_probability_mixes_mode_frequencies():
     # A finite-time return amplitude is not a spectrum of the linearization:
     # to second order 1 − |⟨Ψ(0)|Ψ(t)⟩|² = Δᵀ g Δ/2 with Δ = δx(t) − δx(0),
@@ -115,7 +114,6 @@ def test_coupled_oscillators():
         assert modes.residual < 1e-9
 
 
-@pytest.mark.slow
 def test_free_fermions_are_quasiparticle_pairs():
     N = 3
     rng = np.random.default_rng(0)
@@ -142,7 +140,6 @@ def test_free_fermions_are_quasiparticle_pairs():
     assert_allclose(modes.frequencies, pairs, atol=1e-12)
 
 
-@pytest.mark.slow
 def test_broken_number_symmetry_is_a_zero_mode_of_the_flow_only():
     # Two-site attractive Hubbard pair state away from half filling.
     U, mu = -3.0, 0.2
@@ -279,7 +276,6 @@ def test_modes_follow_the_nonlinear_flow(bond):
         assert max(jax.tree.leaves(error)) < 20 * eps**2
 
 
-@pytest.mark.slow
 def test_frozen_gate_has_fewer_modes_and_fields_are_not_frequencies(bond):
     H, lin = bond
     framed = operator.InFrame(H, lin.state.transformation)

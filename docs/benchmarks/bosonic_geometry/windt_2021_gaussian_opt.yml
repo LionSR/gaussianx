@@ -31,25 +31,26 @@ citation: |-
 method: |-
   The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI) and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
 
-  `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and compiled multi-start `RiemannianCG` with `vmap` on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
+  `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and Optax L-BFGS from multiple starts on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
 
 modules: |-
-  `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.RiemannianCG`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
+  `gaussianx.observable.purification`, `gaussianx.models.gaussian_purification`, `gaussianx.minimizers.LBFGS`, `gaussianx.gaussian.metaplectic`, `gaussianx.fock` · **Benchmark script:** [reproduce_2009_11884.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_purification/reproduce_2009_11884.py)
 compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `94.3 s` total (`86.1 s` compute + `8.2 s` plotting and PDF table crops).
 measurements:
   gradient: { metric: gtol, local: 1e-10 to 1e-11 }
   energy: { metric: etol, paper: 1e-8 }
 
 notes:
-  - note: Use the covariance and normalization specific to each table
+  - id: note-use-the-covariance-and-normalization-specific-to-each-table
+    note: Use the covariance and normalization specific to each table
     tags: [s4, c4]
     parts:
       - key: ising-state
         title: Which Ising state enters each table?
-        tags: [convention]
+        tags: [inferred, convention]
         refs: [tablev, tablevi]
         body: |-
-          Both Table V and Table VI's `(1+1; 1+1)` Ising column claim to evaluate the critical transverse-field Ising ring ($N = 100, J = h = 1$), but give different Gaussian values (`0.00306101` vs. `0.00288040` at $d = 10$; `0.00000151` vs. `0.00040596` at $d = 50$). Inspecting `anc/GaussianOptimizationExamples.nb` resolves this exactly: Table VI uses `XYcmRes` (the exact pure even-parity Neveu–Schwarz ground state, $\sigma(\Omega) \equiv 1$), while Table V was generated with `XYoddcmRes`, where switching momenta from $(2\pi m + \pi)/N$ to $2\pi m/N$ left behind the anti-periodic phase factor `cor = Exp[I Pi (x+1)/L]` and `Sign[j - l]`. That leftover factor multiplies real-space correlations by $\cos(\pi r / N)$, turning the full $100$-site covariance into a mixed state ($\sigma_{\min} = 0.6959$) whose correlations artificially nearly vanish at $d = 50$. Because the reduced 2-site covariance still obeys $0 \le -\Omega_{AB}^2 \le I$, Table V still tests Conjecture 1 on a valid mixed Gaussian state. Below we match all 5 rows of Table V on `XYoddcmRes` to `4.93e-9` **and** verify Conjecture 1 on the true critical Ising ground state (`XYcmRes`, Table VI).
+          Both Table V and Table VI's `(1+1; 1+1)` Ising column claim to evaluate the critical transverse-field Ising ring ($N = 100, J = h = 1$), but give different Gaussian values (`0.00306101` vs. `0.00288040` at $d = 10$; `0.00000151` vs. `0.00040596` at $d = 50$). `anc/GaussianOptimizationExamples.nb` defines two covariance builders. Table VI is reproduced with `XYcmRes` (the exact pure even-parity Neveu–Schwarz ground state, $\sigma(\Omega) \equiv 1$), and the Gaussian column of Table V is reproduced to `4.93e-9` with `XYoddcmRes`. From this agreement we infer that Table V was generated with `XYoddcmRes`; the paper does not state it. In `XYoddcmRes`, switching momenta from $(2\pi m + \pi)/N$ to $2\pi m/N$ left behind the anti-periodic phase factor `cor = Exp[I Pi (x+1)/L]` and `Sign[j - l]`. That leftover factor multiplies real-space correlations by $\cos(\pi r / N)$, turning the full $100$-site covariance into a mixed state ($\sigma_{\min} = 0.6959$) whose correlations artificially nearly vanish at $d = 50$. Because the reduced 2-site covariance still obeys $0 \le -\Omega_{AB}^2 \le I$, Table V still tests Conjecture 1 on a valid mixed Gaussian state. Below we match all 5 rows of Table V on `XYoddcmRes` to `4.93e-9` **and** verify Conjecture 1 on the true critical Ising ground state (`XYcmRes`, Table VI).
       - key: complexity
         title: Fermionic complexity of purification
         tags: [formula]
@@ -63,7 +64,8 @@ notes:
         body: |-
           Table IV prints fermionic $S_{AA'} = -\frac{1}{2}\mathrm{tr}\,D\log D$, missing a factor of 2 relative to [Eq. (170)][eq170] and `GOEoPFerm` (`-Tr[D.logD]`, which gives $\ln 2$ for one maximally mixed fermion mode). Table IV's CoP gradients $dC = \pm 2\,\mathrm{tr}(\log(\Delta)\Delta^{-1}\delta\Delta)$ omit the scalar factor $\frac{1}{16\mathcal{C}}$ (they give $16\,d(\mathcal{C}^2)$ rather than $d\mathcal{C}$). In [Eq. (165)][eq165], the `(real)` and `(imaginary)` equations of motion for $\Gamma$ are printed identically.
 
-  - note: Match the interval separation, fermion parity and stopping tolerance
+  - id: note-match-the-interval-separation-fermion-parity-and-stopping-tolerance
+    note: Match the interval separation, fermion parity and stopping tolerance
     parts:
       - key: intervals
         title: Periodic interval separation $d$
@@ -83,29 +85,35 @@ notes:
         refs: [tablevi]
         limits: [gradient, energy]
         body: |-
-          `gaussianx` uses degeneracy-free analytical `@jax.custom_vjp` gradients and compiled multi-start `RiemannianCG` with exact symplectic/orthogonal Cayley retractions, whereas `GOOptimize` uses normalized-step gradient descent. The stopping tests measure different quantities. In the reported runs, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
+          The reported `gaussianx` runs used degeneracy-free analytical `@jax.custom_vjp` gradients and multi-start conjugate gradients with exact symplectic/orthogonal Cayley retractions, whereas `GOOptimize` uses normalized-step gradient descent. The stopping tests measure different quantities. In the reported runs, `gaussianx` converges to strictly equal or lower values across all 45 Ising entries of [Table VI][tablevi] and preserves exact $A \leftrightarrow B$ symmetry between `2+2 -> 1+3` and `2+2 -> 3+1` to all 8 decimal places.
 
 content:
   - ledger:
       guide: Figures and tables
       rows:
-        - item: Fig. 1 (`fig:para-Gaussian`)
+        - id: coverage-1-1
+          item: Fig. 1 (`fig:para-Gaussian`)
           description: Schematic TikZ fiber-bundle diagram of $\mathcal{G}' \to \mathcal{M}$ with stabilizer $\mathfrak{h}'$ and complement $\mathfrak{h}'_\perp$
           tags: [schematic]
-        - item: Fig. 2 (`fig:gradient-descent`)
+        - id: coverage-1-2
+          item: Fig. 2 (`fig:gradient-descent`)
           description: Schematic TikZ illustration of retraction-based gradient descent on $\mathcal{G}$ and $\mathcal{M}$
           tags: [schematic]
-        - item: Fig. 3 (`fig:flowchart`)
+        - id: coverage-1-3
+          item: Fig. 3 (`fig:flowchart`)
           description: Schematic TikZ flowchart of steps 1–4 of the optimization loop
           tags: [schematic]
-        - item: Table I (`tab:my_label`)
+        - id: coverage-1-4
+          item: Table I (`tab:my_label`)
           description: Operator-basis notation overview ($q, p$, Majorana, creation/annihilation)
           tags: [reference]
           detail: Notation table
-        - item: Table II (`tab:Gaussian-reps`)
+        - id: coverage-1-5
+          item: Table II (`tab:Gaussian-reps`)
           description: Dictionary of Gaussian-state representations and conversions
           tags: [reference]
-        - item: Table III (`tab:thermal-standard`)
+        - id: coverage-1-6
+          item: Table III (`tab:thermal-standard`)
           description: Standard forms of $J, G, \Omega, q, c_0$ for mixed Gaussian states
           tags: [reference]
         - item: Table IV (`tab:applications`)
@@ -123,13 +131,14 @@ content:
           description: "Conjecture 2: Gaussian EoP across 9 partitions × 5 distances for Klein–Gordon & critical Ising ($N = 100$, 90 entries)"
           refs: [tablevi]
           tags: [compared]
-        - item: Ancillary `GaussianOptimizationExamples.nb`
+        - id: coverage-1-10
+          item: Ancillary `GaussianOptimizationExamples.nb`
           description: "4 reference optimizations: Bosonic EoP (`0.07776658`), Bosonic CoP (`0.98047207`), Fermionic EoP (`0.10020517`), Fermionic CoP (`1.04339540`)"
           tags: [compared]
           detail: Two fermionic CoP normalizations
 
   - text: |-
-      This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. All calculations use the reusable Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled `vmap` multi-start `RiemannianCG`) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
+      This benchmark reproduces both numerical tables of Windt, Jahn, Eisert, and Hackl (2021) — Conjecture 1 (Table V) and all 90 entries of Conjecture 2 (Table VI) — together with all four EoP and CoP reference examples from the authors' Mathematica notebook `anc/GaussianOptimizationExamples.nb`. The recorded calculations used the Layer-3 module `gaussianx.observable.purification` (canonical Williamson/Schur purifications, smooth `@jax.custom_vjp` entropy and circuit complexity functionals, `SymplecticGroupManifold`, `OrthogonalGroupManifold`, and compiled multi-start conjugate gradients) and the Layer-4 module `gaussianx.models.gaussian_purification` (Klein–Gordon and XY/Ising ring covariances plus exact `gaussianx.fock` non-Gaussian EoP).
 
   - divider: true
 
@@ -152,6 +161,9 @@ content:
         Panel (a) reproduces published Table V on the exact mixed Gaussian state produced by `XYoddcmRes` (`sector="odd_notebook_erratum"`), matching all 5 Gaussian values to `4.93e-9`. Exact Fock-space non-Gaussian optimization (`exact_fermion_nongaussian_eop` in `FermionFock(4)`) over parity-preserving $\mathrm{U}(2)\oplus\mathrm{U}(2)$, parity-pinched $\mathrm{U}(4)$, and qubit-trace $\mathrm{U}(4)$ all match Gaussian EoP to `5.95e-15`, eliminating the `~2e-7` convergence gap in published Table V's Non-Gaussian column. Panel (b) performs the same test on the true even-parity critical Ising ground state (`XYcmRes`, matching Table VI's `(1+1; 1+1)` column), where Gaussian and exact Fock non-Gaussian EoP again agree to `7.60e-15`.
 
   - table:
+      id: values-purification-distance
+      guide: Entanglement of purification by site separation
+      refs: [tablev]
       columns:
         - Distance $d$
         - Published Table V Non-Gaussian
@@ -239,6 +251,10 @@ content:
   - text: Optimal matched partitions ($N_{A'} = N_A, N_{B'} = N_B$) are shown in **bold**.
 
   - table:
+      id: values-kg-purification
+      row_headers: 2
+      guide: Klein–Gordon purification by interval size
+      refs: [tablevi]
       columns:
         - $d$
         - Row
@@ -391,6 +407,10 @@ content:
     level: 3
 
   - table:
+      id: values-ising-purification
+      row_headers: 2
+      guide: Ising purification by interval size
+      refs: [tablevi]
       columns:
         - $d$
         - Row
@@ -545,7 +565,7 @@ content:
 
   - figure:
       calculation:
-        label: Ancillary CoP, Sec. VI.C bounds & RiemannianCG vs. Cayley GD
+        label: Ancillary CoP, Sec. VI.C bounds & Polak-Ribiere+ CG vs. Cayley GD
         image: windt_2021_gaussian_opt/repro_2009_cop_and_convergence.webp
         alt: gaussianx CoP, bounds, and convergence
       result: |-
@@ -553,12 +573,14 @@ content:
 
         - **Panel (a) — Complexity of Purification $C_P(d)$:** Evaluates `gaussian_cop_boson` (Klein–Gordon $m/\delta = 0.1$, `1+3`) and `gaussian_cop_fermion` (XY/Ising $J = 2.5, h = 2, \gamma = 1$, `1+3`) over $d \in \{1, 5, 10, 20, 30, 50\}$. Open diamonds mark both `GaussianOptimizationExamples.nb` outputs at $d = 5$: bosonic CoP matches to `-6.11e-12`, and exact Eq. (180) fermionic CoP divided by $\sqrt{2}$ matches the notebook's `GOCoPFerm` output to `-1.20e-6`.
         - **Panel (b) — Sec. VI.C analytical bounds:** Checks $\frac{1}{2} I(A:B) \le E_P^G \le S(T_{AB}\oplus T_{AB}) \le \min(S_A, S_B)$ across all 5 distances on both models. Notice how tight the Eq. (191) symmetric-transform starting purification $T_{AB}\oplus T_{AB}$ already is for the Klein–Gordon `(1+1)` state.
-        - **Panels (c–d) — Convergence speedup:** Starting from identical points, `gaussianx` Polak–Ribière+ `RiemannianCG` reaches `1e-12` excess in `36` steps on Bosonic EoP and then levels off at `1.2e-14`; Windt et al. normalized-step Cayley GD (Eq. 159) reaches `1e-12` in `158` steps and `1e-14` in `174`. On Fermionic CoP, `RiemannianCG` reaches `1e-14` in `14` steps against `33` for Cayley GD. Step counts are read from the stored traces in `results_2009_11884.npz`. We have no step count for the Mathematica notebook.
+        - **Panels (c–d)** compare convergence from identical starting points. For bosonic EoP, Polak-Ribiere+ CG reaches `1e-12` excess in `36` steps and then levels off at `1.2e-14`. The normalized Cayley step of Windt et al. (Eq. 159) reaches `1e-12` in `158` steps and `1e-14` in `174`. For fermionic CoP, Polak-Ribiere+ CG reaches `1e-14` in `14` steps against `33` for Cayley GD. Step counts are read from the stored traces in `results_2009_11884.nc`. We have no step count for the Mathematica notebook.
 
   - section: Ancillary `GaussianOptimizationExamples.nb` Reference Comparison
     level: 3
 
   - table:
+      id: values-notebook-checks
+      guide: Four checks against the reference notebook
       columns:
         - Benchmark (`N = 100` ring)
         - Notebook output
@@ -607,7 +629,7 @@ comparison:
     - target: "Tables V–VI & `GaussianOptimizationExamples.nb`"
       calculation: >-
         [Conjecture 1 exact Fock vs. Gaussian EoP, all 90 Table VI Klein–Gordon & critical Ising
-        entries, CoP, and Cayley GD vs. `RiemannianCG` traces](gaussian_purification/README.md)
+        entries, CoP, and Cayley GD vs. Polak-Ribiere+ CG traces](gaussian_purification/README.md)
         ([Table V](gaussian_purification/repro_2009_table5_conjecture1.pdf), [Table
         VI](gaussian_purification/repro_2009_table6_conjecture2.pdf), [CoP &
         convergence](gaussian_purification/repro_2009_cop_and_convergence.pdf)) via

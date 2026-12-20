@@ -10,7 +10,7 @@ The [reproduction protocol](../docs/benchmarks/protocol.md) explains how to comp
 
 **Partial** means that some part of the calculation differs from the paper. Check the system size, basis and sampling before comparing curves. A small residual tells you the solver found a nearly stationary state. It may still miss the ground state.
 
-[Browse the notes](https://sirui-lu.com/gaussianx/benchmarks/#reproduction-notes), see the [Reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
+[Browse findings](https://sirui-lu.com/gaussianx/benchmarks/#findings), see the [reproduction queue](TODO.md) or run `python benchmarks/methods/check_reproduction.py` to try the examples.
 
 ## Run a benchmark
 
@@ -24,7 +24,7 @@ uv pip install -e '.[benchmarks]'
 <details markdown="1">
 <summary>How can I check a result independently?</summary>
 
-To extract points from a published plot, install `.[digitize]`. If the source already provides numbers, compare directly. The [repulsive Hubbard example](hubbard/README.md) distinguishes replaying six published NeuralHubbard measurements from optimizing a new trial state.
+To extract points from a published plot, install `.[digitize]`. Read a vector figure with [pdfplumber](https://github.com/jsvine/pdfplumber) and a bitmap with `gaussianx.experiment.digitize`. If the source already provides numbers, compare directly. The [repulsive Hubbard example](hubbard/README.md) distinguishes replaying six published NeuralHubbard measurements from optimizing a new trial state.
 
 You can also [carry one calculation across models](reuse/README.md). Follow a [Holstein state](reuse/study_a_holstein.pdf) into a response calculation, or apply the same transformation to [different spin systems](reuse/study_b_spins.pdf). The [comparison plots](reuse/comparisons.pdf) show where independent calculations agree.
 

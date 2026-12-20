@@ -6,7 +6,7 @@ order: 80
 nav_title: Bose–Hubbard spectra
 nav_order: 10
 subtitle: Collective excitations
-intro: On a uniform lattice, GaussianX works in momentum space. Memory grows linearly with the number of sites, even on the $41^3$ lattice.
+intro: On a uniform lattice, the calculation follows collective modes from their dispersion to their decay into pairs of excitations.
 
 papers:
   - arxiv: 1907.04837v2
@@ -35,30 +35,70 @@ citation: |-
   T. Guaita, L. Hackl, T. Shi, C. Hubig, E. Demler, and J. I. Cirac, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, Phys. Rev. B **100**, 094529 (2019), [arXiv:1907.04837](https://arxiv.org/abs/1907.04837).
 
 method: |-
-  The calculation covers all 10 numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds thermal Landau scattering at finite temperature. The ground-state calculation uses an $O(N)$ canonical Bloch solver at fixed density. An exact $5 \times 5$ augmented secular matrix gives the excitations. Spectra use a three-moment Woodbury resolvent and real-time dynamics use an $h$-skew Krylov propagator.
+  The calculation covers the ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds a finite-temperature extension. The ground state is a translation-invariant Gaussian state. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density. The archived spectra and gaps omit pointwise convergence diagnostics. The [root solver](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L363-L391) can use a bracket midpoint when a root is nonfinite. The saved files do not distinguish these cases.
 
 modules: |-
   `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
 
 compute: |-
-  Single CPU workstation (float64) · 5.5 s (`ground_and_gap.py`, up to 2D $101^2$) + 172.5 s (`dispersion_and_spectra.py`, up to 3D $41^3 = 68{,}921$ sites + finite-$T$ extension) · $O(N)$ memory throughout (zero $N \times N$ matrices formed).
+  [Reported wall times](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/README.md#L146-L149) on a CPU workstation in float64 were 5.5 s for `ground_and_gap.py` and 172.5 s for `dispersion_and_spectra.py`, including the finite-temperature extension.
+
+measurements:
+  dispersion-sites:
+    metric: sites
+    local:
+      file: bose_hubbard/fig2_dispersion.csv
+      field: N
+      where: { dim: 3, U: 0.1, kx: 0 }
 
 notes:
-  - note: Normalize the zero-momentum pair in Appendix E before computing the Fig. 4 gap
+  - id: note-dispersion-size
+    note: Size of the three-dimensional lattice
+    tags: [problem-size, saved-output]
+    refs: [fig2]
+    sources:
+      - measurement: dispersion-sites
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L55-L74
+    body: |-
+      The saved dispersion data at $U=0.1$ include a $41 \times 41 \times 41$ lattice with {measurement:dispersion-sites}. This single calculation establishes the size of the example. It gives no upper bound on lattice size or estimate of runtime scaling.
+
+  - id: note-collective-modes
+    note: How the collective modes are computed
+    tags: [matrix-free, algorithm]
+    refs: [fig2, fig4]
+    sources:
+      - file: src/gaussianx/observable/low_rank.py#L316-L341
+      - file: benchmarks/bose_hubbard/ground_and_gap.py#L175-L184
+    body: |-
+      At each momentum the collective-mode condition reduces to the determinant of an exact $5 \times 5$ augmented secular matrix. The gap calculation in Fig. 4 uses a canonical Bloch solver at fixed density $n=1$.
+
+  - id: note-response-workspace
+    note: Memory for spectra and real-time dynamics
+    tags: [memory, matrix-free, algorithm]
+    refs: [fig5, fig6, fig8]
+    sources:
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L317-L368
+      - file: src/gaussianx/observable/low_rank.py#L923-L975
+      - file: benchmarks/bose_hubbard/dispersion_and_spectra.py#L519-L570
+    body: |-
+      The spectra use a three-moment Woodbury resolvent in frequency batches. The 501-site time evolution uses an $h$-skew Krylov propagator. For fixed batch and Krylov sizes the working arrays grow linearly with site count. Peak memory was not measured.
+
+  - id: note-normalize-the-zero-momentum-pair-in-appendix-e-before-computing-the-fig-4-gap
+    note: Normalization of the zero-momentum pair
     tags: [s3, c5, convention]
     refs: [fig4, eq15]
     body: |-
-      In published [Fig. 4][fig4], the 1D $N = 101$ curve levels off near $0.7807$. [Appendix E][appe] drops the $1/\sqrt{2}$ normalization factor on the self-paired $q = 0$ tangent vector $\frac{1}{\sqrt{2}}(\delta B_0^\dagger)^2 |\psi_g\rangle$. Exact normalized real-space Gaussian TDVP instead gives $\omega_1(0)/U = 0.669319$, verified against dense `tangent.linearize`. `gaussianx` plots both exact curves alongside [Eq. (15)][eq15].
+      In [Fig. 4][fig4] the 1D $N=101$ curve appears to approach $0.78$. Our [normalized calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) gives $\omega_1(0)/U=0.669319$ at $1/U=5000$. One possible explanation is how [Appendix E][appe] treats the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$. A comparison changing only that normalization is needed to establish the cause.
 
-  - note: Use nonzero momentum for the density response in Fig. 6
+  - id: note-use-nonzero-momentum-for-the-density-response-in-fig-6
+    note: Density response at zero momentum
     tags: [s5, c5, parameters]
     refs: [fig6]
     body: |-
-      The operator $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates global $\mathrm{U}(1)$ phase symmetry and commutes with the Hamiltonian. Therefore, the retarded density susceptibility vanishes identically: $\chi_{nn}(k = 0, z) \equiv 0$. `gaussianx` confirms this bound to $6.66 \times 10^{-14}$ (1D), $4.25 \times 10^{-13}$ (2D), and $4.00 \times 10^{-13}$ (3D). Plotting the kinetic lattice-modulation channel $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum $Z_{k_1}^{\mathrm{density}}(\omega)$ isolates the finite Higgs peak.
+      Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D and $4.00\times10^{-13}$ in 3D.
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Ground-state energy without the DMRG curve
@@ -75,7 +115,8 @@ content:
           tags: [compared]
         - refs: [fig5]
           description: Density and lattice-modulation spectra
-          tags: [compared]
+          tags: [partial]
+          detail: Saved spectra at $U=0.1$
         - refs: [fig6]
           description: Density and lattice-modulation response
           tags: [compared]
@@ -88,21 +129,20 @@ content:
         - refs: [fig9]
           description: Bogoliubov multiparticle continua
           tags: [compared]
-        - item: Fig. 10
+        - id: coverage-1-10
+          item: Fig. 10
           description: "Appendix: Iterative algorithm flowchart"
           tags: [schematic]
         - refs: [fig11]
           description: Gaussian TDVP and iterated Bogoliubov theory
           tags: [compared]
-        - item: Fig. 12 & Table I
+        - id: coverage-1-12
+          item: Fig. 12 & Table I
           description: Feynman diagrams & conceptual method summary
           tags: [reference]
 
   - text: |-
       This benchmark compares all 10 numerical figures of Guaita et al. (2019): Figs. 1–8 and Appendix Figs. 9 and 11. It also adds a finite-temperature extension for thermal Landau scattering.
-
-  - text: |-
-      `gaussianx` avoids dense $N \times N$ matrices and scales up to 3D lattices of $41^3 = 68{,}921$ sites. It computes ground states with a canonical fixed-density $O(N)$ Bloch solver and excitations with an exact $5 \times 5$ augmented secular matrix. For spectra and real-time dynamics, it uses a 3-moment Woodbury resolvent and an $h$-skew Krylov propagator.
 
   - section: Figure 1 — Ground-state energy per site
 
@@ -119,7 +159,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp
         alt: gaussianx Fig. 1
       result: |-
-        We plot the ground-state energy per site $E/N$ against chemical potential $\mu$ on the 1D Bose–Hubbard chain ($N = 501$, hopping $J = 1$). The top panel uses interaction $U = 1$ and the bottom panel uses $U = 20$. Across both superfluid and Mott-insulator regimes, `gaussianx` reproduces the energy ordering $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At the inset anchor ($U = 1, \mu = 4$), the values ($-18.000000$, $-19.262946$, $-19.564016$) match all printed digits. Our plot has no DMRG curve: we neither recomputed it nor stored readings of the published one.
+        On the 501-site chain ($J=1$) we compare the energy per site at $U=1$ and $U=20$. At $U=1$, $\mu=4$, our [local example](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig1_ground.csv#L32) gives $-18.000000$ (coherent), $-19.262946$ (Gaussian) and $-19.564016$ (Bogoliubov). The published inset shows the ordering without numerical labels at this precision. The [shaded boundary](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/ground_and_gap.py#L84-L87) at $\mu=1.5$ is a fixed plotting choice. Its source is undocumented. We have no DMRG curve or digitized DMRG values.
 
   - section: Figure 2 — Excitation spectra in 1D, 2D, and 3D
 
@@ -135,7 +175,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig2_dispersion.webp
         alt: gaussianx Fig. 2 Dispersion
       result: |-
-        Using the $5 \times 5$ augmented secular matrix, `gaussianx` computes the Goldstone branch $\omega_G(k)$, the two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and the upper doublon branch $\omega_D(k)$. The runs cover 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) lattices at interactions $U = 0.1$ and $U = 1.0$. All six cases match the published continuum edges and isolated doublon branches. At $U = 1.0$ and momentum $k = 0$, the continuum edge $2E_0$ equals $3.1096$ (1D), $4.4071$ (2D), and $5.3589$ (3D).
+        Using the $5 \times 5$ augmented secular matrix, `gaussianx` computes the Goldstone branch $\omega_G(k)$, the two-quasiparticle continuum $[c_{\min}(k), c_{\max}(k)]$, and the upper doublon branch $\omega_D(k)$. The runs cover 1D ($N = 501$), 2D ($101^2 = 10{,}201$), and 3D ($41^3 = 68{,}921$) lattices at interactions $U = 0.1$ and $U = 1.0$. We compare the [six saved dispersions](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig2_dispersion.csv) with the published curves visually. At $U = 1.0$ and momentum $k = 0$, the continuum edge $2E_0$ equals $3.1096$ (1D), $4.4071$ (2D), and $5.3589$ (3D).
 
   - section: Figure 3 — Comparison with Bogoliubov spectrum and continuum merge zoom
 
@@ -151,7 +191,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig3_continuum_zoom.webp
         alt: gaussianx Fig. 3 Continuum Zoom
       result: |-
-        In 1D at $N = 501$, $\mu = 0$, and $U = 0.01$, `gaussianx` finds continuum edges $2E_0 = 0.4462$ and $2E_\pi = 11.3294$. The branch merges into the continuum on the momentum interval $2\pi k/N \in [0.271\pi, 0.711\pi]$, with $c_{\min}(\pi/2) - \mathcal{E}_{\pi/2} = -0.1521$. These values match published Fig. 3 within $10^{-3}$.
+        At $N=501$, $\mu=0$ and $U=0.01$, the [sampled continuum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig3_merge_zoom.csv) at $k=0$ extends from $0.4462$ to $11.3294$. The lower edge falls below the bare Bogoliubov dispersion at sampled momenta from about $0.271\pi$ to $0.711\pi$. This crossing does not locate the TDVP merge. For example, at $k=68$ the TDVP mode is still below the continuum ($1.78448$ versus $1.78880$). The comparison with the published interval is approximate.
 
   - section: Figure 4 — Fixed-density k = 0 Higgs gap and Appendix E normalization
 
@@ -167,7 +207,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig4_higgs_gap.webp
         alt: gaussianx Fig. 4 Higgs Gap
       result: |-
-        At fixed density $n = 1$, we plot the lowest positive $k = 0$ gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed). Both curves are normalized by $U$ over $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), alongside $2 \cdot 2^{1/3} N^{-1/3}$ from [Eq. (15)][eq15]. At 1D $N = 101$ and $1/U = 5000$, $2E_0/U = 0.540627$ matches [Eq. (15)][eq15] ($0.541086$). There, the exact normalized real-space Gaussian TDVP eigenvalue is $\omega_1(0)/U = 0.669319$, verified with dense `tangent.linearize`.
+        At fixed density $n = 1$, we plot the lowest positive $k = 0$ gap $\omega_1(0)/U$ (solid) and bare two-particle continuum edge $2E_0/U$ (dashed). Both curves are normalized by $U$ over $1/U \in [1.2, 5000]$ for 1D ($N = 101$–$1001$) and 2D ($N = 11^2$–$101^2$), alongside $2 \cdot 2^{1/3} N^{-1/3}$ from [Eq. (15)][eq15]. At $N=101$ in 1D and $1/U=5000$, [the saved values](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) are $2E_0/U=0.540627$, asymptote $0.541086$ and normalized TDVP gap $\omega_1(0)/U=0.669319$. The archive contains no separate dense reference trace.
 
   - section: Figure 5 — Density and lattice-modulation spectral functions
 
@@ -180,10 +220,11 @@ content:
         caption: |-
           Spectral functions for (a) Density variation $\hat{V}_{\mathrm{density}}^{(k)}$ and (b) Lattice modulation $\hat{V}_{\mathrm{lattice}}^{(k)}$ across 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) at $U = 0.1$ and $U = 1.0$, with logarithmic fixed-$k$ slices in the left column of each panel.
       calculation:
+        label: Saved spectra at U = 0.1 · U = 1 panels unverified
         image: guaita_2019_bose_hubbard/repro_fig5_spectral_functions.webp
         alt: gaussianx Fig. 5 Spectral Functions
       result: |-
-        Using the 3-moment Woodbury resolvent, `gaussianx` computes the density spectral weight $Z_k^{\mathrm{density}}(\omega)$ and kinetic-modulation weight $Z_k^{\mathrm{kinetic}}(\omega)$ across momentum $k$ and frequency $\omega$. The plots cover 1D ($N = 501$), 2D ($101^2$), and 3D ($41^3$) at interactions $U = 0.1$ and $U = 1.0$. `gaussianx` uses the intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger \hat{b}_r$. Eqs. [(20)][eq20] and [(21)][eq21] of the paper omit the $N^{-1/2}$ factor, which multiplies $Z_k$ by $N$.
+        We compute the density and kinetic spectral weights on 1D ($N=501$), 2D ($101^2$) and 3D ($41^3$) lattices. The [saved slices](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig5_slices.csv) and [driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L296-L323) cover $U=0.1$. The $U=1$ panels in the local image are unverified. The archive lacks both the data and the generating code for them. We use frequency broadening in place of the paper’s binning. The map widths are $0.08,0.12,0.18$ in order of increasing dimension. We normalize $\hat{n}_k=N^{-1/2}\sum_r e^{ik\cdot r}\hat{b}_r^\dagger\hat{b}_r$. Removing the normalization $N^{-1/2}$ from the same probe multiplies its weight by $N$. The paper’s Eqs. [(20)][eq20] and [(21)][eq21] use cosines. Our [complex Fourier modes](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L81-L89) also differ in this respect.
 
   - section: Figure 6 — Density variation versus lattice modulation at $k = 0$ and the Ward identity
 
@@ -199,7 +240,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig6_density_vs_modulation.webp
         alt: gaussianx Fig. 6 Density vs Modulation
       result: |-
-        `gaussianx` plots the $k = 0$ kinetic weight $Z_0^{\mathrm{kinetic}}(\omega)$ next to the lowest nonzero momentum density weight $Z_{k_1}^{\mathrm{density}}(\omega)$ ($k_1 = 2\pi/L$). Each panel marks the exact $k = 0$ Ward bound across 1D, 2D, and 3D lattices.
+        We plot the kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ at zero momentum and the density response $Z_{k_1}^{\mathrm{density}}(\omega)$ at $k_1=2\pi/L$. These channels have different spectral weights. In 2D the kinetic response rises through the [continuum threshold](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig2_dispersion.csv#L104) near $1.522$. The [largest sampled kinetic weight](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv#L410) occurs at $\omega\approx14.043$. The samples do not establish an isolated Higgs peak at the threshold.
 
   - section: Figure 7 — Peak merging into continuum
 
@@ -215,7 +256,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig7_continuum_merge.webp
         alt: gaussianx Fig. 7 Continuum Merge
       result: |-
-        We compute the density spectral weight in 1D at $N = 501$, $\mu = 0$, $U = 0.01$, and broadening $\eta = 0.0018$ for momenta $k = 2, 30, 60, 90$. Sharp Goldstone spikes appear for $k = 2, 30, 60$. At $k = 90$ ($0.36\pi$), the peak widens into a Beliaev resonance. Upper doublon spikes remain near $\omega \approx 10.6\text{–}11.3$.
+        We compute the [density spectral weight](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig7_merge_spectra.csv) in 1D at $N = 501$, $\mu = 0$, $U = 0.01$, and broadening $\eta = 0.0018$ for momenta $k = 2, 30, 60, 90$. Sharp Goldstone spikes appear for $k = 2, 30, 60$. At $k = 90$ ($0.36\pi$), the peak widens into a Beliaev resonance. Upper doublon spikes remain near $\omega \approx 10.6\text{–}11.3$.
 
   - section: Figure 8 — Real-time 1-particle survival weight and Beliaev damping
 
@@ -231,7 +272,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp
         alt: gaussianx Fig. 8 Beliaev Time
       result: |-
-        We compute the real-time single-quasiparticle survival probability $W_k(t)$ over $t \in [0, 500]$ using the $O(N)$ $h$-skew Krylov propagator. It matches exact $504 \times 504$ BdG diagonalization to $2.0 \times 10^{-13}$ and dense `expm` on $N = 8$ to $1.0 \times 10^{-14}$. Below the merge threshold $2\pi k/N = 0.271\pi$ ($k = 68$), modes $k = 50, 60$ remain persistent ($W_k(500) = 0.938, 0.884$). At the merge edge $k = 69$, the weight dips to $0.107$ before a partial revival to $0.197$. The merged modes $k = 88, 125$ decay via Beliaev damping down to $W_k(500) \le 0.018$.
+        We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L550-L559) shows all six curves. A unit test (`test_survival_probability_matches_the_dense_propagator`) compares the Krylov propagator with a dense matrix exponential at $N=41$ and $N=101$ to $10^{-10}$; the generator is shared by both routes, and the $N=501$ archive has no dense time series.
 
   - section: Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
 
@@ -247,7 +288,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig9_bogoliubov.webp
         alt: gaussianx Fig. 9 Bogoliubov
       result: |-
-        On a 1D chain of $N = 501$ sites at $\mu = -0.5$, `bh.bogoliubov_ground_state` gives the exact 1-particle Bogoliubov dispersion $\mathcal{E}_k^c$. From $\mathcal{E}_k^c$, we form the exact 2-particle bounds $[\min_q(\mathcal{E}_q^c + \mathcal{E}_{k-q}^c), \max_q(\mathcal{E}_q^c + \mathcal{E}_{k-q}^c)]$ and exact $n$-particle lower envelope $\min(\mathcal{E}_k^c, \sqrt{4 + 2\mu}\,2\pi k/N)$. The results match $\mathcal{E}_\pi^c = 5.2915$ and the upper 2-particle edge $2\mathcal{E}_\pi^c = 10.5830$ at $k = 0$ identically.
+        We use `bh.bogoliubov_ground_state` on a 501-site chain at $\mu=-0.5$. The two-particle bounds are the minimum and maximum of $\mathcal{E}_q^c+\mathcal{E}_{k-q}^c$ over the grid. The [largest sampled momentum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig9_bogoliubov.csv#L252) is $500\pi/501$, just below $\pi$. Its one-particle energy is $5.29146175$. The upper pair edge at $k=0$ is $10.58292350$, slightly below the continuous $\pi$ limit.
 
   - section: Figure 11 (Appendix C) — Gaussian TDVP versus iterated Bogoliubov theory
 
@@ -263,7 +304,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_fig11_iterated_bogoliubov.webp
         alt: gaussianx Fig. 11 Iterated Bogoliubov
       result: |-
-        At $N = 501$, we overlay the self-consistent Gaussian quasiparticle dispersion $\mathcal{E}_k^g$ (`st.E_k`) and its 2-particle band (purple hatched) onto the Gaussian TDVP spectrum. The dispersion $\mathcal{E}_k^g$ is gapped ($\mathcal{E}_0^g = 1.5548$, $\mathcal{E}_\pi^g = 6.1309$) and defines the pair band $[\min_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g), \max_q(\mathcal{E}_q^g + \mathcal{E}_{k-q}^g)]$. The TDVP spectrum contains the Goldstone mode ($\omega_G(0) = 0$, $\omega_G(\pi) = 5.5719$), the continuum, and the upper doublon mode ($\omega_D(0) = 12.4810$, $\omega_D(\pi) = 9.7023$). In the thermodynamic limit, the rank-4 TDVP interaction kernel leaves the essential 2-particle continuum edges equal to the non-interacting iBogoliubov pair band. The black curve in published Fig. 11 shows small finite-size shifts from interpolating discrete finite-$N$ eigenvalues of $K_k$.
+        On the 501-site chain at $\mu=0$ and $U=1$ we compare the [saved spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig11_iterated_bogoliubov.csv) at 51 momenta. At $k=0$ and at the last sampled momentum $500\pi/501$, respectively, the quasiparticle energies are $1.5548$ and $6.1309$, the TDVP Goldstone energies are $0$ and $5.5719$, and the doublon energies are $12.4810$ and $9.7023$. The saved TDVP continuum edges equal the iterated Bogoliubov pair-band edges at all 51 points. The interaction is a finite-rank update. The archive cannot explain the apparent shifts in the published plot.
 
   - section: Extension — Finite-temperature superfluid transition and thermal Landau scattering
 
@@ -273,7 +314,7 @@ content:
         image: guaita_2019_bose_hubbard/repro_thermal_extension.webp
         alt: gaussianx Thermal Landau Extension
       result: |-
-        **What is compared:** We extend the Gaussian Bloch solver and 3-moment thermal Woodbury resolvent to finite temperature $T > 0$, beyond zero-temperature arXiv:1907.04837. Panel (a) shows the Helmholtz free energy $F/N$ and condensate density $n_0(T)$ on a 1D chain ($N = 101$, $U = 1$, $\mu = 0$). Panels (b) and (c) show thermally activated Landau-scattering spectra in 1D ($N = 201$, $k = 30$) and 2D ($51^2$, $\mathbf{k} = (8, 0)$). **Agreement & limits:** Comparing both stationary branches resolves a first-order superfluid–normal free-energy crossing at $T_c = 2.2243$. There, $n_0$ jumps from $1.43$ to $0$, while a metastable superfluid branch survives to the spinodal $T_{\mathrm{spin}} = 2.5600$. At $T > 0$, thermal scattering poles $\pm(E_p - E_{k-p})$ weighted by $\nu_{k-p} - \nu_p$ open a low-frequency Landau continuum $[0, \max_p |E_p - E_{k-p}|]$. This continuum lies below the pair-creation threshold. It damps the 1D Goldstone peak and creates a separate thermally activated low-frequency hump in 2D.
+        This finite-temperature extension goes beyond the zero-temperature paper. In (a), the [sampled stationary branches](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_branches.csv) for $N=101$, $U=1$, $\mu=0$ give an interpolated crossing near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The next sample at $2.58$ has no finite branch value. These samples do not locate the spinodal. For panels (b) and (c), [the driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/dispersion_and_spectra.py#L745-L753) [selects the branch with the lowest free energy](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/models/bose_hubbard.py#L209-L213). The archive omits spectra for the other branches. The [thermal spectra](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig_thermal_landau.csv) for 1D ($N=201$, $k=30$) and 2D ($51^2$, $\mathbf{k}=(8,0)$) show a low-frequency Landau continuum below the pair-creation threshold.
 
 comparison:
   order: 40
@@ -282,15 +323,16 @@ comparison:
   rows:
     - target: "1, 4"
       calculation: >-
-        [Ground-state energies and fixed-$n=1$ Higgs gap](bose_hubbard/README.md) ([Fig.
-        1](bose_hubbard/fig1_ground_energy.pdf), [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf)) via
-        canonical fixed-density $O(N)$ Bloch solver across 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$)
+        [Ground-state energies and Higgs gap](bose_hubbard/README.md).
+        [Fig. 1](bose_hubbard/fig1_ground_energy.pdf) scans chemical potential on a 501-site chain.
+        [Fig. 4](bose_hubbard/fig4_higgs_gap.pdf) uses the canonical Bloch solver at fixed density $n=1$
+        in 1D ($N=101$–$1001$) and 2D ($11^2$–$101^2$).
       limits: >-
-        Fig. 1 variational ordering ($E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$) and inset anchor
-        ($U=1, \mu=4$: $-18, -19.2629, -19.5640$) match. In Fig. 4, the exact normalized $k=0$ TDVP
-        eigenvalue at 1D $N=101, 1/U=5000$ is $0.6693$ (continuum edge $2E_0/U = 0.5406$, [Eq. (15)][bose-hubbard.eq15]
-        asymptote $0.5411$), whereas the paper's Appendix E drops the $1/\sqrt{2}$ self-paired $q=0$
-        normalization factor and plateaus near $0.7807$; both exact curves are plotted.
+        Fig. 1 gives the energy ordering. The numbers at $U=1$, $\mu=4$ are a local example.
+        The paper gives no six-digit values for that point. The DMRG curve is absent.
+        In Fig. 4 at $N=101$ and $1/U=5000$, the normalized TDVP gap is $0.6693$ and the continuum edge is
+        $0.5406$ ([Eq. (15)][bose-hubbard.eq15] asymptote $0.5411$).
+        The reason for the difference from the published gap remains open.
     - target: "2–3, 5–8"
       calculation: >-
         [$O(N)$ $5\times 5$ secular dispersion, 3-moment Woodbury spectral functions, and $h$-skew
@@ -299,9 +341,14 @@ comparison:
         7–8](bose_hubbard/fig7_8_merge_beliaev.pdf)) up to 3D $41^3 = 68{,}921$ sites, plus
         [finite-$T$ thermal Landau scattering](bose_hubbard/fig_thermal_extension.pdf)
       limits: >-
-        All 1D/2D/3D dispersions, Goldstone–continuum merging at $U=0.01$ ($2\pi k/N \in [0.271\pi,
-        0.711\pi]$), and real-time Beliaev damping ($t\in[0,500]$, verified to $2\times 10^{-13}$
-        against exact $504\times 504$ BdG diagonalization) are reproduced. In Fig. 6,
-        $\chi_{nn}(k=0,z) \equiv 0$ identically by global $\mathrm{U}(1)$ Ward identity ($<4.3\times
-        10^{-13}$ at $41^3$); we plot $Z_0^{\mathrm{kinetic}}(\omega)$ alongside
-        $Z_{k_1}^{\mathrm{density}}(\omega)$ and annotate the exact $k=0$ Ward bound.
+        Fig. 3 compares the sampled continuum with the bare dispersion. The precise TDVP merge is unresolved.
+        Fig. 5 has saved spectra at $U=0.1$ only. Fig. 6 shows the zero-momentum kinetic response and the
+        lowest nonzero momentum density response. Five of six saved real-time trajectories appear in Fig. 8.
+        The thermal scan’s last finite superfluid sample leaves the spinodal unresolved.
+
+audit:
+  date: 2026-12-19
+  by: OpenAI Codex (GPT-6)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/237
+  digest: sha256:edcad3060687797b

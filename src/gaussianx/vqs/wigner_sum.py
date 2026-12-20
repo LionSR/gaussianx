@@ -131,11 +131,6 @@ class WignerGaussianSum(VariationalState):
         return int(self.alpha.shape[1] // 2)
 
     @property
-    def target_weight_sum(self) -> float:
-        r"""Target weight sum $\sum_i c_i$ required for $\operatorname{Tr}\hat{\rho} = 1$."""
-        return 0.5 if self.even_parity else 1.0
-
-    @property
     def is_block_diag(self) -> bool:
         """Whether covariances are block-diagonal per mode."""
         return self.cov_kind in ("squeezed", "squeezed_cartesian")
@@ -421,63 +416,6 @@ class WignerGaussianSum(VariationalState):
         return cls._from_dense_lcg(c, mu, Sigma)
 
     @classmethod
-    def from_vacuum_perturbation(
-        cls,
-        n_modes: int,
-        n_gaussians: int,
-        *,
-        cov_kind: str = "squeezed",
-        even_parity: bool = True,
-        alpha_scale: float = 1e-3,
-        beta_range: tuple[float, float] = (1e-5, 1e-3),
-        squeeze_scale: float = 1e-4,
-        alpha_offset: float = 0.0,
-        seed: int = 0,
-        min_eig: float = 1e-6,
-    ) -> "WignerGaussianSum":
-        r"""Initialize a symmetry-broken small perturbation around the vacuum or displaced state.
-
-        Follows Appendix D ($W_{\mathrm{init}, 0}$ and $W_{\mathrm{init}, 1}$) of
-        [`arXiv:2507.14076`](https://arxiv.org/abs/2507.14076) so that all $N_{\mathrm{G}}$
-        components are linearly independent and the initial quantum geometric tensor $T$ is
-        well conditioned.
-        """
-        rng = np.random.default_rng(seed)
-        d = 2 * n_modes
-        target_sum = 0.5 if even_parity else 1.0
-        c = np.full((n_gaussians,), target_sum / n_gaussians, dtype=np.float64)
-        alpha = alpha_offset + rng.uniform(-alpha_scale, alpha_scale, size=(n_gaussians, d))
-        beta_mag = rng.uniform(beta_range[0], beta_range[1], size=(n_gaussians, d))
-        beta_sgn = rng.choice([-1.0, 1.0], size=(n_gaussians, d))
-        beta = beta_sgn * beta_mag
-
-        if cov_kind == "squeezed":
-            r = rng.uniform(0.0, squeeze_scale, size=(n_gaussians, n_modes))
-            phi = rng.uniform(0.0, 2.0 * math.pi, size=(n_gaussians, n_modes))
-            cov_params = np.stack([r, phi], axis=1)
-        elif cov_kind == "squeezed_cartesian":
-            r = rng.uniform(0.0, squeeze_scale, size=(n_gaussians, n_modes))
-            phi = rng.uniform(0.0, 2.0 * math.pi, size=(n_gaussians, n_modes))
-            cov_params = np.stack([r * np.cos(phi), r * np.sin(phi)], axis=1)
-        elif cov_kind == "cholesky":
-            base = math.sqrt(0.5) * np.eye(d, dtype=np.float64)[None, :, :]
-            noise = rng.normal(0.0, squeeze_scale, size=(n_gaussians, d, d))
-            cov_params = np.broadcast_to(base, (n_gaussians, d, d)).copy() + noise
-        else:
-            raise ValueError(f"Unknown cov_kind {cov_kind!r}; expected 'squeezed' or 'cholesky'.")
-
-        return cls(
-            c=jnp.asarray(c, dtype=jnp.float64),
-            alpha=jnp.asarray(alpha, dtype=jnp.float64),
-            beta=jnp.asarray(beta, dtype=jnp.float64),
-            cov_params=jnp.asarray(cov_params, dtype=jnp.float64),
-            cov_kind=cov_kind,
-            even_parity=even_parity,
-            min_eig=min_eig,
-        )
-
-
-    @classmethod
     def from_vacuum_spectators(
         cls,
         n_modes: int,
@@ -496,8 +434,8 @@ class WignerGaussianSum(VariationalState):
         r"""Initialize one dominant vacuum Gaussian plus $N_{\mathrm{G}}-1$ well-separated small-weight spectator Gaussians.
 
         Eliminates the near-rank-1 metric degeneracy of piled vacuum perturbations
-        (`from_vacuum_perturbation`) during strong nonlinear Kerr cat transients while
-        preserving $W(t=0) = W_{\mathrm{vac}} + O(\text{spectator\_weight})$ and exact
+        during strong nonlinear Kerr cat transients while preserving
+        $W(t=0) = W_{\mathrm{vac}} + O(\text{spectator\_weight})$ and exact
         unit trace $\operatorname{Tr}\hat{\rho} = 1$.
         """
         rng = np.random.default_rng(seed)

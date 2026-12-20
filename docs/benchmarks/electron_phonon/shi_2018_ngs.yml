@@ -48,8 +48,9 @@ compute: |-
   Single CPU workstation & 16-core CPU node (float64) · polarons ($N = 50$): ~12 min Fig. 5 spectra, ~5–9 min/case Figs. 6–7 quenches on 4 cores · Ohmic impurity ($N_b = 200$): 35 s equilibrium grid (550 pts), 15 s reference quenches, 20.7 core-h for 176 dense imaginary-time histories · $10 \times 10$ Holstein scan (6,268 solves): 13.3 CPU-min · tangent ED: ~1 min/hopping.
 
 notes:
-  - note: Peak heights and widths in Fig. 5
-    tags: [s3, c4, parameters, sampling]
+  - id: note-peak-heights-and-widths-in-fig-5
+    note: Peak heights and widths in Fig. 5
+    tags: [s3, c4, inferred, parameters, sampling]
     refs: [fig5]
     question:
       id: polaron-linewidths
@@ -60,31 +61,35 @@ notes:
         normalization: original
       observables: [peak height, linewidth]
     body: |-
-      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. Widths only count where both the paper and the calculation resolve the half maximum.
+      The narrowest printed peaks suggest a longer observation time than the damped $Tt_0=40$ run. At $Tt_0=100$ without damping, the rectangular window matches 4 of 14 heights and 3 of 8 measurable widths. The triangular window matches 6 of 14 heights and 5 of 9 measurable widths. Both preserve the peak positions. The window length and the absence of damping are inferred from the printed widths, so the widths are not an independent check. Widths only count where both the paper and the calculation resolve the half maximum.
 
       The [window comparison](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap/fig5) uses the reading errors in `peaks.csv`.
     next_check: |-
       Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
 
-  - note: The chemical-potential grid of Fig. 12 is inferred
+  - id: note-the-chemical-potential-grid-of-fig-12-is-inferred
+    note: The chemical-potential grid of Fig. 12 is inferred
     tags: [s2, c4, inferred, sampling]
     refs: [fig12]
     body: |-
       The published curves are polylines through discrete $\mu$ samples, and the paper does not give the spacing. Of seven candidate spacings, exactly one per panel keeps every traced gap column within $4$ pixels of our lowest branch ([spacing.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/sublattice/scans/spacing.csv)). We use that spacing in the comparison plot, so the straight segments across the first-order jump agree partly by construction.
 
-  - note: Keep the signed and non-negative spectra separate in Fig. 5
+  - id: note-keep-the-signed-and-non-negative-spectra-separate-in-fig-5
+    note: Keep the signed and non-negative spectra separate in Fig. 5
     tags: [convention]
     refs: [fig5]
     body: |-
       The two-time overlap matrix has negative eigenvalues in all four calculations. In the strong SSH case they reach $-0.20$ per sample, and the signed injection spectrum becomes negative. The reproduction leaves it unclipped and shows the non-negative Gram-matrix spectrum separately.
 
-  - note: Check the quadrature scale in Fig. 6
+  - id: note-check-the-quadrature-scale-in-fig-6
+    note: Check the quadrature scale in Fig. 6
     tags: [s2, c3, convention]
     refs: [fig6]
     body: |-
       The reproduction uses $x=b+b^\dagger$, as in Figs. [2][fig2] and [4][fig4]. The color limits are $[-3.756,0.382]$ and $[-7.249,1.839]$. Dividing the means by two brings these close to the printed ranges $[-1.878,0.206]$ and $[-3.609,0.923]$.
 
-  - note: Variance minima in Figs. 6 and 7
+  - id: note-variance-minima-in-figs-6-and-7
+    note: Variance minima in Figs. 6 and 7
     tags: [s2, c3]
     refs: ["fig6(c,f)", "fig7(c,f)"]
     question:
@@ -99,13 +104,15 @@ notes:
     next_check: |-
       Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.
 
-  - note: Check the momentum and scale of each profile in Fig. 7
+  - id: note-check-the-momentum-and-scale-of-each-profile-in-fig-7
+    note: Check the momentum and scale of each profile in Fig. 7
     tags: [s2, c3, parameters, convention]
     refs: [fig7]
     body: |-
       For comparison with the printed axes, halve the mean quadratures $\langle x_i\rangle$ and $\langle p_i\rangle$. Keep the variance comparison separate.
 
-  - note: The zero-momentum profile in Fig. 7(a)
+  - id: note-the-zero-momentum-profile-in-fig-7a
+    note: The zero-momentum profile in Fig. 7(a)
     tags: [labels]
     refs: ["fig7(a,d)"]
     question:
@@ -119,13 +126,15 @@ notes:
     next_check: |-
       Check the source arrays and momentum labels for panels (a) and (d) to see if the same data appear twice.
 
-  - note: Compare finite and converged imaginary-time flows in Fig. 8(c)
+  - id: note-compare-finite-and-converged-imaginary-time-flows-in-fig-8c
+    note: Compare finite and converged imaginary-time flows in Fig. 8(c)
     tags: [s3, c3, convergence]
     refs: [fig8, eq115]
     body: |-
       The projection error norm $\mathcal{N}_\perp = (\Delta^2/4)\,P(n \ge 3)$ ([Eq. 115][eq115]) reaches $0.01526$ at $(\alpha, \Delta) = (1, 0.35)$. This is $1.8\%$ above the paper's rounded value of $1.5 \times 10^{-2}$. In [Fig. 8(c)][fig8], the printed $m_x$ cuts sit up to $19\%$ above the converged fixed point. They match an imaginary-time flow from the vacuum stopped near $\tau \approx 500$ (rms error $0.008$ decades across all three cuts).
 
-  - note: The absolute spin density in Fig. 10(b–c)
+  - id: note-the-absolute-spin-density-in-fig-10bc
+    note: The absolute spin density in Fig. 10(b–c)
     tags: [s2, c4, convention]
     refs: ["fig10(b,c)"]
     question:
@@ -140,7 +149,8 @@ notes:
     next_check: |-
       Compare the original site densities and the subtracted reference density before correcting the offset.
 
-  - note: Check the coupling, error scale and bath size in Fig. 11
+  - id: note-check-the-coupling-error-scale-and-bath-size-in-fig-11
+    note: Check the coupling, error scale and bath size in Fig. 11
     tags: [s3, c3, parameters, size]
     refs: [fig11, eq115]
     body: |-
@@ -150,7 +160,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - refs: [fig1]
           description: Holstein dispersion and residue
@@ -194,7 +203,8 @@ content:
         - refs: [fig14]
           description: Tangent plane of the non-Gaussian variational manifold
           tags: [schematic]
-        - item: Independent check
+        - id: coverage-1-15
+          item: Independent check
           description: Tangent-space excitation energies at two hopping amplitudes
           tags: [compared]
           detail: Exact diagonalization
@@ -260,7 +270,7 @@ content:
         image: shi_2018_ngs/repro_fig3_ssh.webp
         alt: gaussianx Fig. 3
       result: |-
-        **Agreement:** `gaussianx` matches the published dispersions and residues at all four couplings. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
+        **Agreement:** 160 of 182 digitized points lie within the reading allowance (`benchmarks/polaron/published/summary.csv`). At $g = 0.5$, $1$ and $1.5$ every digitized point agrees. At $g = 2$, 13 of 16 dispersion points (largest deviation $0.088$, $2.0$ allowances) and 5 of 24 residue points (largest deviation $0.057$, $14$ allowances) lie within the allowance. At $g = 1$, the continuous minimum lies at momentum $k^* = 0.82192$ ($E = -3.6913$). The closest momentum on the 50-site ring is $2\pi \cdot 7 / 50 = 0.88$.
 
         **Scope & limits:** At $g = 2$, `gaussianx` stays on a lower-energy stationary branch for $1.45 < k < 1.95$, sitting $0.06\text{–}0.09$ below the paper's branch. This moves the jump in residue $Z_k$ to $k \approx 1.95$.
       details:
@@ -555,7 +565,9 @@ comparison:
         and [all four published parameters at $N=50$](overlap/fig5/README.md) with an undamped window
         to $Tt_0=100$
       limits: >-
-        All 14 printed features lie within their frequency allowances. Peak heights and widths differ
+        All 14 printed features have a computed local maximum within their frequency allowance. The
+        window ($Tt_0=100$, no damping) is inferred from the printed widths, and for the rectangular
+        window 7 of the 14 matches are automatic (32–55 maxima per panel spaced by $0.063$). Peak heights and widths differ
         because the published window function and normalization remain unidentified. The matrix of
         returns has negative eigenvalues in all four cases (strong SSH: $-0.20$ per sample), which are
         retained unclipped. The non-negative Gram spectrum is kept as a separate observable.

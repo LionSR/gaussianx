@@ -8,7 +8,8 @@ from pathlib import Path
 import yaml
 from benchmark_audit import resolve_audit
 from benchmark_measurements import resolve_measurements
-from markdown.extensions.toc import slugify
+from benchmark_subject import validate_subject
+from benchmark_theories import resolve_theories
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/benchmarks"
@@ -40,7 +41,25 @@ def notes(page: dict):
 
 
 def anchor(note: dict) -> str:
-    return "note-" + slugify(note["note"], "-")
+    """Keep links stable when the display title changes."""
+    return note["id"]
+
+
+def row_anchor(row: dict) -> str:
+    """One printed target is already an identifier. Other rows need a key."""
+    if "id" in row:
+        return row["id"]
+    if len(targets(row)) != 1:
+        raise ValueError(f"coverage row needs a stable id: {row.get('item')}")
+    return "coverage-" + targets(row)[0].replace("(", "-").replace(")", "")
+
+
+def _identifier(value, prefix: str, path: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+        prefix + r"-[a-z0-9][a-z0-9._-]*", value
+    ):
+        raise ValueError(f"{path}: expected a stable {prefix}-… id, got {value!r}")
+    return value
 
 
 def observations(note: dict):
@@ -54,7 +73,7 @@ def observations(note: dict):
                 id=anchor(note) + "-" + part["key"],
             )
     else:
-        yield dict(note, id=anchor(note))
+        yield dict(note)
 
 
 def reference(target: str) -> str:
@@ -62,10 +81,45 @@ def reference(target: str) -> str:
     return target.partition("(")[0]
 
 
+def panel_refs(panel: dict) -> list[str]:
+    ref = panel["ref"]
+    return [f"{ref}({part})" for part in panel.get("panels", [])] or [ref]
+
+
+@cache
+def panels(target: str) -> frozenset[str]:
+    """Expand only explicit panel lists and ascending single-letter ranges."""
+    if "(" not in target:
+        return frozenset()
+    parts = []
+    for label in target.split("(", 1)[1][:-1].split(","):
+        if re.fullmatch(r"[a-z][-–][a-z]|[A-Z][-–][A-Z]", label):
+            if label[0] >= label[2]:
+                raise ValueError(f"invalid panel range {target}")
+            parts.extend(chr(i) for i in range(ord(label[0]), ord(label[2]) + 1))
+        elif re.fullmatch(r"\w+", label):
+            parts.append(label)
+        else:
+            raise ValueError(f"invalid panel label {target}")
+    if len(set(parts)) != len(parts):
+        raise ValueError(f"duplicate panel in {target}")
+    return frozenset(parts)
+
+
+def overlaps(left: str, right: str) -> bool:
+    """A whole figure includes each of its panels. Distinct panels stay distinct."""
+    if reference(left) != reference(right):
+        return False
+    a, b = panels(left), panels(right)
+    return not a or not b or not a.isdisjoint(b)
+
+
 def target_label(target: str) -> str:
     """Format the printed number. The actual destination always comes from sources()."""
     key = reference(target).split("-")[-1]
     panel = target[len(reference(target)) :]
+    if key.startswith("figed") and key[5:].isdigit():
+        return "Extended Data Fig. " + key[5:] + panel
     if key.startswith("fig"):
         return "Fig. " + key[3:].upper() + panel
     if key.startswith("table"):
@@ -111,8 +165,13 @@ def tag_config() -> dict:
                 raise ValueError(f"tags.yml: repeated selector in {name}")
             config[section][name] = ids
     for key, metric in config.get("metrics", {}).items():
-        if not metric.get("label") or metric["reason"] not in groups["reason"]["tags"]:
-            raise ValueError(f"tags.yml: invalid comparison metric {key}")
+        kinds = metric.keys() & {"reason", "performance"}
+        if (
+            not metric.get("label")
+            or not kinds
+            or any(metric[kind] not in groups[kind]["tags"] for kind in kinds)
+        ):
+            raise ValueError(f"tags.yml: invalid metric {key}")
     return dict(config, tags=tags)
 
 
@@ -164,9 +223,9 @@ def check_tags(item: dict, owner: str, path: str) -> None:
     for limit in item.get("limits", []):
         if (
             not isinstance(limit, dict)
-            or limit.get("metric") not in config.get("metrics", {})
+            or "reason" not in config["metrics"].get(limit.get("metric"), {})
             or not ({"local", "paper"} & limit.keys())
-            or set(limit) - {"metric", "local", "paper", "source"}
+            or set(limit) - {"id", "metric", "local", "paper", "source"}
             or any(
                 type(value) not in (int, float, str)
                 or (isinstance(value, str) and not value.strip())
@@ -213,11 +272,11 @@ def matching_rows(page: dict, refs: list[str]) -> list[dict]:
     for ref in refs:
         if ref in by_ref:
             row = by_ref[ref]
-            matches[id(row)] = row
+            matches[row_anchor(row)] = row
         else:
             for other, row in by_ref.items():
-                if reference(ref) == other or reference(other) == ref:
-                    matches[id(row)] = row
+                if overlaps(ref, other):
+                    matches[row_anchor(row)] = row
     return list(matches.values())
 
 
@@ -256,6 +315,12 @@ def check_refs(page: dict, item: dict) -> None:
         or len(refs) != len(set(refs))
     ):
         raise ValueError(f"{page['path']}: invalid reference list {refs}")
+    for ref in refs:
+        selected = panels(ref)
+        for paper in page.get("papers", []):
+            declared = paper.get("panels", {}).get(reference(ref))
+            if declared is not None and not selected.issubset(declared):
+                raise ValueError(f"{page['path']}: unknown panel in {ref}")
 
 
 def check_ledgers(page: dict) -> None:
@@ -269,9 +334,14 @@ def check_ledgers(page: dict) -> None:
             check_refs(page, row)
             if len(row.get("refs", [])) == 1:
                 row.setdefault("item", target_label(row["refs"][0]))
-            if set(row) - {"refs", "tags", "limits", "detail", "_observations"} != set(
-                columns
-            ) - {"status"}:
+            if set(row) - {
+                "id",
+                "refs",
+                "tags",
+                "limits",
+                "detail",
+                "_observations",
+            } != set(columns) - {"status"}:
                 raise ValueError(
                     f"{path}: coverage row does not match columns: {row.get('item')}"
                 )
@@ -327,13 +397,37 @@ def sources(page: dict) -> dict[str, str]:
 
 def check_page(page: dict) -> None:
     seen = set()
+
+    def reserve(key):
+        if key in seen:
+            raise ValueError(f"{page['path']}: duplicate anchor {key}")
+        seen.add(key)
+
+    for key, measurement in page.get("measurements", {}).items():
+        if measurement["metric"] not in tag_config()["metrics"]:
+            raise ValueError(f"{page['path']}: unknown metric for {key}")
     for paper in page.get("papers", []):
+        for ref, labels in paper.get("panels", {}).items():
+            if (
+                ref not in paper.get("references", {})
+                or not labels
+                or len(labels) != len(set(labels))
+                or any(not re.fullmatch(r"\w+", label) for label in labels)
+            ):
+                raise ValueError(f"{page['path']}: invalid panels for {ref}")
         check_tags(paper, "paper", page["path"])
         if len(visible_tags(paper, "papers")) != 1:
             raise ValueError(
                 f"{page['path']}: each paper needs one reviewed classification"
             )
     for note in notes(page):
+        reserve(_identifier(note.get("id"), "note", page["path"]))
+        if not isinstance(note.get("note"), str) or not note["note"].strip():
+            raise ValueError(f"{page['path']}: missing finding title")
+        if not isinstance(note.get("aliases", []), list):
+            raise ValueError(f"{page['path']}: expected a list of aliases")
+        for alias in note.get("aliases", []):
+            reserve(_identifier(alias, "note", page["path"]))
         if bool(note.get("parts")) == bool(note.get("body")):
             raise ValueError(f"{page['path']}: give the note a body or parts")
         parts = note.get("parts", [])
@@ -345,7 +439,7 @@ def check_page(page: dict) -> None:
                     for k in keys
                 )
                 or len(keys) != len(set(keys))
-                or "refs" in note
+                or {"refs", "sources"} & note.keys()
             ):
                 raise ValueError(
                     f"{page['path']}: name each part and put the targets on the parts"
@@ -357,7 +451,10 @@ def check_page(page: dict) -> None:
                 "role" in part and part["role"] not in tag_config()["roles"]
             ):
                 raise ValueError(f"{page['path']}: expected a title or a known role")
-            if "key" not in part and {"tags", "refs", "limits"} & part.keys():
+            if (
+                "key" not in part
+                and {"tags", "refs", "limits", "sources"} & part.keys()
+            ):
                 raise ValueError(f"{page['path']}: give a separately tagged part a key")
         for entry in (note, *note.get("parts", [])):
             check_tags(entry, "note" if entry is note else "part", page["path"])
@@ -367,18 +464,45 @@ def check_page(page: dict) -> None:
             and note.get("collapsed") is not True
         ):
             raise ValueError(f"{page['path']}: collapsed must be true or false")
-        if anchor(note) in seen:
-            raise ValueError(f"{page['path']}: duplicate note title {note['note']}")
-        seen.add(anchor(note))
-        for extra in [
-            *note.get("aliases", []),
-            *(entry["id"] for entry in observations(note) if "key" in entry),
-        ]:
-            if extra in seen:
-                raise ValueError(f"{page['path']}: duplicate anchor {extra}")
-            seen.add(extra)
+        for entry in observations(note):
+            if "key" in entry:
+                reserve(entry["id"])
+            topics = visible_tags(entry, "performance")
+            basis = visible_tags(entry, "support")
+            if topics or basis:
+                if (
+                    not topics
+                    or not basis
+                    or not entry.get("sources")
+                    or not targets(entry)
+                    or set(item_tags(entry)) != set(topics + basis)
+                ):
+                    raise ValueError(
+                        f"{page['path']}: performance needs targets, sources, a topic and a basis without scores or review state"
+                    )
+                if {"runtime", "problem-size"} & set(
+                    topics
+                ) and "saved-output" not in basis:
+                    raise ValueError(
+                        f"{page['path']}: performance figures for time and size require saved output"
+                    )
+                if "saved-output" in basis:
+                    metrics = tag_config()["metrics"]
+                    measured = {
+                        metrics[page["measurements"][s["measurement"]]["metric"]].get(
+                            "performance"
+                        )
+                        for s in entry["sources"]
+                        if "measurement" in s
+                    }
+                    if missing := set(topics) - measured:
+                        raise ValueError(
+                            f"{page['path']}: cite a saved measurement for {sorted(missing)}"
+                        )
 
     for block in page["content"]:
+        if "caption" in block:
+            check_refs(page, {"refs": [block["caption"]["ref"]]})
         if (
             "note" in block
             or "notes" in block.get("figure", {})
@@ -389,9 +513,7 @@ def check_page(page: dict) -> None:
         if "section" in block:
             for key in [block.get("id"), *block.get("aliases", [])]:
                 if key is not None:
-                    if key in seen:
-                        raise ValueError(f"{page['path']}: duplicate anchor {key}")
-                    seen.add(key)
+                    reserve(key)
         if "figure" in block:
             figure = block["figure"]
             if not ("paper" in figure or "calculation" in figure):
@@ -401,6 +523,8 @@ def check_page(page: dict) -> None:
                     raise ValueError(f"{page['path']}: expected a single {side} image")
             if "paper" in figure and not figure["paper"].get("caption"):
                 raise ValueError(f"{page['path']}: missing original caption")
+            if "paper" in figure:
+                check_refs(page, {"refs": panel_refs(figure["paper"])})
             if "paper" in figure and figure["paper"].get("ref") not in page.get(
                 "urls", {}
             ):
@@ -409,12 +533,31 @@ def check_page(page: dict) -> None:
                 raise ValueError(f"{page['path']}: describe the calculation result")
         if "table" in block:
             table = block["table"]
-            if set(table.get("refs", [])) - page.get("urls", {}).keys():
-                raise ValueError(f"{page['path']}: unknown table reference")
+            reserve(_identifier(table.get("id"), "values", page["path"]))
+            if not isinstance(table.get("guide"), str) or not table["guide"].strip():
+                raise ValueError(
+                    f"{page['path']}: name the quantities in the table guide"
+                )
+            check_refs(page, table)
             size = len(table["columns"])
             if any(len(row) != size for row in table["rows"]):
                 raise ValueError(f"{page['path']}: expected {size} table cells per row")
+            width = table.get("row_headers", 1)
+            if (
+                type(width) is not int
+                or not 1 <= width < size
+                or not table["rows"]
+                or len({tuple(map(str, row[:width])) for row in table["rows"]})
+                != len(table["rows"])
+            ):
+                raise ValueError(
+                    f"{page['path']}: row_headers must identify each row of {table['id']}"
+                )
     check_ledgers(page)
+    for row in rows(page):
+        if "id" in row:
+            _identifier(row["id"], "coverage", page["path"])
+        reserve(row_anchor(row))
 
 
 @cache
@@ -426,6 +569,7 @@ def catalog() -> dict[str, dict]:
     pages = {}
     for path in sorted(DATA.glob("*/*.yml")):
         page = read(path)
+        validate_subject(page, path.relative_to(DATA).as_posix())
         key = page["illustration"]
         if key in pages:
             raise ValueError(f"Duplicate illustration {key} in {path}")
@@ -437,6 +581,7 @@ def catalog() -> dict[str, dict]:
         page["path"] = path.relative_to(DATA).with_suffix(".md").as_posix()
         page["urls"] = sources(page)
         resolve_measurements(page, ROOT / "benchmarks")
+        resolve_theories(page, ROOT / "benchmarks")
         check_page(page)
         for note in notes(page):
             for entry in observations(note):

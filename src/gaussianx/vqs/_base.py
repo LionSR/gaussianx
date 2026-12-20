@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from .._state import VariationalState
 
@@ -11,6 +12,44 @@ class _EnergyState(VariationalState):
 
     def expect(self, operator):
         return operator.energy(self)
+
+
+class _PureState(_EnergyState):
+    """Purity predicates of a state that is pure by construction."""
+
+    __slots__ = ()
+
+    # NumPy scalars stay concrete under `jit`, so `bool(...)` and `not ...` work there, and unlike
+    # Python booleans they also give the logical result for `~` and `&`.
+    def is_pure(self):
+        return np.True_
+
+    def is_mixed_interior(self):
+        return np.False_
+
+
+class _ProjectedFlow(_EnergyState):
+    """Flows of a state whose `_project(grad, real_time=...)` maps an energy gradient to its tangent.
+
+    The gradient is taken at `evolution_state(H, real_time=...)` when the state defines that hook.
+    """
+
+    __slots__ = ()
+
+    def project_tangent(self, euc_grad, *, real_time: bool = False):
+        """Project JAX gradient `euc_grad` onto the imaginary-time (descent) or real-time flow tangent."""
+        return self._project(euc_grad, real_time=real_time)
+
+    def _flow(self, H, T, *, real_time):
+        prepare = getattr(self, "evolution_state", None)
+        state = self if prepare is None else prepare(H, real_time=real_time)
+        return state._project(_gradient(state, H, T), real_time=real_time)
+
+    def real_time_rhs(self, H):
+        return self._flow(H, None, real_time=True)
+
+    def imaginary_time_rhs(self, H, T=None):
+        return self._flow(H, T, real_time=False)
 
 
 def _gradient(state, H, T):

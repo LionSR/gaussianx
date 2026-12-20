@@ -55,6 +55,7 @@ class DMRGResult:
     energy: float
     mps: Any
     max_bond: int
+    converged: bool  # the last two sweeps together changed the energy by less than `tol`
 
 
 def solve_dmrg2(
@@ -67,6 +68,7 @@ def solve_dmrg2(
     mpo_cutoff: float = 1e-12,
     tol: float = 1e-10,
     max_sweeps: int = 12,
+    min_sweeps: int = 0,
     p0: Any = None,
     penalty_terms: Sequence[tuple[Any, ...]] | None = None,
     site_order: Sequence[int] | None = None,
@@ -74,6 +76,7 @@ def solve_dmrg2(
     local_eig_ncv: int = 16,
     seed: int = 42,
     verbosity: int = 0,
+    threads: int | None = 1,
 ) -> DMRGResult:
     r"""Solve the ground state of any gaussianx operator or `quimb` MPO via `quimb.tensor.DMRG2`.
 
@@ -97,15 +100,27 @@ def solve_dmrg2(
     mpo_cutoff : float, optional
         MPO SVD compression cutoff when compiling `op_or_mpo` (default `1e-12`).
     tol : float, optional
-        DMRG2 energy convergence tolerance (default `1e-10`).
+        Converged when the energy changes by less than this over two sweeps, one in each
+        direction (default `1e-10`). Energies of consecutive sweeps are taken at opposite ends
+        of the chain and differ by the truncation, so comparing them can fail forever.
     max_sweeps : int, optional
-        Maximum DMRG2 sweeps (default `12`).
+        Maximum number of sweeps, each in one direction (default `12`). At least three are
+        needed to test convergence.
+    min_sweeps : int, optional
+        Minimum number of sweeps (default: one per entry of `bond_dims`).
     p0 : quimb.tensor.MatrixProductState or None, optional
         Optional initial trial MPS.
     penalty_terms : Sequence[tuple], optional
         Optional quadratic conservation penalties forwarded to `build_mpo`.
     site_order : Sequence[int] or None, optional
         Optional site permutation forwarded to `build_mpo`.
+    threads : int or None, optional
+        BLAS and OpenMP threads during the sweeps (default `1`). The many small contractions
+        of a sweep make extra threads spin: an 80-site chain took 5.6 times longer with 8 threads
+        than with one. Large bonds gain from a few threads: one sweep of a 100-site chain on
+        8 cores took 10.3, 10.7 and 10.8 s with 1, 2 and 4 threads at bond dimension 32,
+        272, 236 and 196 s at 128, and 1822, 1217 and 993 s at 256. Pass `threads=4` from bond
+        dimension about 128. `None` leaves the thread pools as they are.
     """
     qtn = _require_quimb()
 
@@ -126,7 +141,7 @@ def solve_dmrg2(
         H_mat = 0.5 * (H_mat + H_mat.conj().T)
         evals, evecs = np.linalg.eigh(H_mat)
         psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
-        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1)
+        return DMRGResult(energy=float(np.real(evals[0])), mps=psi1, max_bond=1, converged=True)
     if N == 2:
         dims = [int(H_mpo.phys_dim(i)) for i in range(2)]
         H_mat = np.asarray(H_mpo.to_dense())
@@ -143,6 +158,7 @@ def solve_dmrg2(
             energy=float(np.real(evals[0])),
             mps=psi2,
             max_bond=int(psi2.max_bond()),
+            converged=True,
         )
 
     is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
@@ -185,13 +201,20 @@ def solve_dmrg2(
     dmrg.opts["local_eig_tol"] = loc_tol
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
-    dmrg.solve(
-        tol=float(tol),
-        max_sweeps=int(max_sweeps),
-        sweep_sequence="RL",
-        verbosity=int(verbosity),
-        suppress_warnings=True,
-    )
+
+    def sweep(count):
+        order = "LR" if len(dmrg.energies) % 2 else "RL"  # quimb restarts the order at every call
+        dmrg.solve(tol=0.0, max_sweeps=count, sweep_sequence=order, verbosity=int(verbosity), suppress_warnings=True)
+
+    def settled():
+        return len(dmrg.energies) > 2 and abs(dmrg.energies[-1] - dmrg.energies[-3]) < float(tol)
+
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(limits=threads):
+        sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
+        while not settled() and len(dmrg.energies) < int(max_sweeps):
+            sweep(1)
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
@@ -203,6 +226,7 @@ def solve_dmrg2(
         energy=float(np.real(dmrg.energy)),
         mps=psi,
         max_bond=int(psi.max_bond()),
+        converged=bool(settled()),
     )
 
 

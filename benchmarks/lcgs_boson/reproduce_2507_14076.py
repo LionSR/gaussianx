@@ -25,12 +25,12 @@ from jax import Array
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
+import qutip
 
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
-    exact_kerr_1mode_ed,
-    fock_wigner_1mode,
 )
 from gaussianx.plotting import savepdf, style
 from gaussianx.vqs import WignerGaussianSum
@@ -39,90 +39,68 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2507"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# Dimension names of the cached arrays; arrays left out are scalars. W_* is W[p, q] on the grid qs
+# for both axes. The Fig. 2 curves are sampled at 51 times in [0, 5] that are not stored.
+_LATTICE_SIZES = (2, 3, 4, 5, 6, 8, 10, 12)  # every L of the default and --cluster runs
+DIMS = {
+    "fig2_fig3_1mode": {
+        "qs": ("q",),
+        "W_ed": ("p", "q"),
+        "W_vmg": ("p", "q"),
+        **{name: ("f2_t",) for name in ("f2_n_vmg", "f2_P_vmg", "f2_n_ed")},
+        "ts3": ("ts3",),
+        "ed3_n": ("ts3",),
+        "ed3_P": ("ts3",),
+        **{f"{name}_NG{n_g}": ("ts3",) for name in ("n", "P", "err") for n_g in (6, 12, 24)},
+    },
+    "fig4_nonlocal_3mode": {
+        "G_grid": ("G_grid",),
+        "kappas": ("kappas",),
+        **{f"{name}_{kind}_k{kappa}": ("G_grid",) for name in ("n", "g1") for kind in ("ed", "vmg") for kappa in (2, 4, 8)},
+    },
+    "figs6_7_8_2d_bh": {
+        "L_list": ("L_list",),
+        "G_grid": ("G_grid",),
+        **{f"ts_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        **{f"{name}_L{L}": ("G_grid",) for name in ("P_ss", "lam") for L in _LATTICE_SIZES},
+        **{f"P_gc_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        "G_dyn_grid": ("G_dyn_grid",),
+        "ts_dyn": ("ts_dyn",),
+        "n_dyn": ("G_dyn_grid", "ts_dyn"),
+    },
+}
+
+
+def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
+    """Occupation, parity and final density matrix of the master equation in Fock space, from the vacuum."""
+    a = qutip.destroy(cutoff)
+    H, jumps = spec.lindblad_operators([a])
+    result = qutip.mesolve(
+        H,
+        qutip.fock_dm(cutoff, 0),
+        times,
+        jumps,
+        e_ops=[a.dag() * a, qutip.qdiags((-1.0) ** np.arange(cutoff))],
+        options={"method": "bdf", "atol": 1e-11, "rtol": 1e-9, "nsteps": 100000, "store_final_state": True},
+    )
+    return *result.expect, result.final_state
+
 
 def _exact_3mode_nonlocal_curve(
-    U: float, G_grid: np.ndarray, gamma: float, eta: float, kappa: float, *, Nmax: int = 11, n_site: int = 8
+    kappa: float, G_grid: np.ndarray, *, n_total: int = 11, n_site: int = 8
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Exact warm-started 3-mode Fock Lindblad steady state (N, g1_12) on nonlocal Kerr ring via Hermitian-sparse CSR RK4."""
-    import scipy.sparse as sp
-
-    basis = [
-        (i, j, k)
-        for i in range(n_site)
-        for j in range(n_site)
-        for k in range(n_site)
-        if i + j + k <= Nmax
-    ]
-    D = len(basis)
-    b_idx = {s: idx for idx, s in enumerate(basis)}
-
-    def _build_a(m: int):
-        rows, cols, vals = [], [], []
-        for idx, st in enumerate(basis):
-            if st[m] > 0:
-                nst = list(st)
-                nst[m] -= 1
-                rows.append(b_idx[tuple(nst)])
-                cols.append(idx)
-                vals.append(math.sqrt(st[m]))
-        return sp.csr_matrix((vals, (rows, cols)), shape=(D, D), dtype=np.complex128)
-
-    a = [_build_a(m) for m in range(3)]
-    ad = [x.T.tocsr() for x in a]
-    a2 = [(x @ x).tocsr() for x in a]
-    ad2 = [x.T.tocsr() for x in a2]
-    n_ops = [(ad[m] @ a[m]).tocsr() for m in range(3)]
-    n2_ops = [(ad2[m] @ a2[m]).tocsr() for m in range(3)]
-    nl = [(a[0] + a[1]).tocsr(), (a[1] + a[2]).tocsr(), (a[2] + a[0]).tocsr()]
-    nld = [x.T.tocsr() for x in nl]
-    H_U = (0.5 * U) * sum(n2_ops)
-    H_G_unit = 0.5 * sum(ad2[m] + a2[m] for m in range(3))
-    diss_eff = (
-        -0.5 * gamma * sum(n_ops)
-        - 0.5 * eta * sum(n2_ops)
-        - 0.5 * kappa * sum((nld[m] @ nl[m]).tocsr() for m in range(3))
-    )
-    c01_op = (ad[0] @ a[1]).tocsr()
-
-    # Warm-start from vacuum at lowest G, then continue along G_grid staying inside the frustrated manifold
-    r = np.zeros((D, D), dtype=np.complex128)
-    r[0, 0] = 1.0
+    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive."""
+    a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
+    rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
     n_out, g1_out = [], []
-    for G_v in G_grid:
-        Heff = (-1j) * (H_U + float(G_v) * H_G_unit) + diss_eff
-
-        def _rhs(rho):
-            hr = Heff @ rho
-            dr = hr + hr.conj().T
-            for m in range(3):
-                ar = a[m] @ rho
-                dr += gamma * (a[m] @ ar.conj().T).conj().T
-                a2r = a2[m] @ rho
-                dr += eta * (a2[m] @ a2r.conj().T).conj().T
-                nlr = nl[m] @ rho
-                dr += kappa * (nl[m] @ nlr.conj().T).conj().T
-            return dr
-
-        lam_max = (
-            0.5 * U * Nmax * (Nmax - 1)
-            + (gamma + 4.0 * kappa) * Nmax
-            + eta * Nmax * (Nmax - 1)
-            + 2.0 * float(G_v) * Nmax
-        )
-        dt = min(0.002, 2.0 / max(lam_max, 1.0))
-        t_dur = 2.0 if G_v <= 4.0 else (3.5 if G_v <= 12.0 else 4.0)
-        n_steps = int(round(t_dur / dt))
-        for _ in range(n_steps):
-            k1 = _rhs(r)
-            k2 = _rhs(r + 0.5 * dt * k1)
-            k3 = _rhs(r + 0.5 * dt * k2)
-            k4 = _rhs(r + dt * k3)
-            r = r + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        r = 0.5 * (r + r.conj().T)
-        n_avg = float(np.real(np.trace(n_ops[0] @ r)))
-        c01 = float(np.real(np.trace(c01_op @ r)))
-        n_out.append(n_avg)
-        g1_out.append(c01 / max(n_avg, 1e-12))
+    for G in G_grid:
+        spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
+        H, jumps = spec.lindblad_operators(a)
+        duration = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
+        rho = qutip.mesolve(H, rho, [0.0, duration], jumps, options=options).states[-1]
+        n_out.append(qutip.expect(a[0].dag() * a[0], rho))
+        g1_out.append(np.real(qutip.expect(a[0].dag() * a[1], rho)) / max(n_out[-1], 1e-12))
     return np.asarray(n_out), np.asarray(g1_out)
 
 
@@ -151,17 +129,24 @@ def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
 
 
 def compute_fig2_and_fig3(force: bool = False):
-    """Compute 1-mode Kerr cat Wigner map (Fig. 2) and observable convergence (Fig. 3)."""
-    p_path = DATA_DIR / "fig2_fig3_1mode.npz"
+    """Compute 1-mode Kerr cat Wigner map (Fig. 2) and observable convergence (Fig. 3).
+
+    Both use the library's regularization of the geometric tensor (relative, 1e-7). The curves
+    depend on it: over relative and absolute values from 1e-11 to 1e-7, the final Fig. 2 parity
+    ranges from 0.997 to 1.006 (exact: 1) and the median Fig. 3 parity error from 6e-3 to 0.35
+    (N_G = 6), 4e-5 to 6e-4 (N_G = 12) and 7e-7 to 3e-5 (N_G = 24). The error falls with N_G
+    for every value tried; single N_G = 12 points deviate from the exact parity by up to 0.04.
+    """
+    p_path = DATA_DIR / "fig2_fig3_1mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Fig. 2 (1-mode Kerr cat Wigner map, N_G=32 vs Fock ED)...")
     t0 = time.perf_counter()
     spec2 = KerrLatticeSpec(n_modes=1, U=1.0, Delta=0.0, G=3.0 + 3.0j, gamma=0.0, eta=1.0)
-    ed2 = exact_kerr_1mode_ed(spec2, n_cutoff=60, t_final=5.0, n_save=50, dt=0.00025)
+    n_exact2, _, rho_exact2 = _exact_kerr_1mode(spec2, 60, np.linspace(0.0, 5.0, 51))
     qs = np.linspace(-4.0, 4.0, 121)
-    W_ed = fock_wigner_1mode(ed2["rho_final"], qs, qs)
+    W_ed = qutip.wigner(rho_exact2, qs, qs, g=math.sqrt(2.0))
     Q, P = np.meshgrid(qs, qs)
     xi = jnp.asarray(np.stack([Q, P], axis=-1))
 
@@ -171,18 +156,19 @@ def compute_fig2_and_fig3(force: bool = False):
         alpha_spread=1.6, beta_spread=1.2, squeeze_spread=0.15, seed=7,
     )
     st_f2, ts2, obs2 = evolve_wigner_vmg(
-        st0_f2, spec2, t_final=5.0, dt=0.0025, n_save=50, reg=1e-10,
+        st0_f2, spec2, t_final=5.0, dt=0.0025, n_save=50,
         preserve_trace=True, peak_normalized=True, integrator="rk4",
         observe=lambda s: (s.observables()["trace"], s.observables()["n_mean"], s.observables()["parity"]),
     )
     W_vmg = np.asarray(st_f2.eval(xi))
     max_dw = float(np.max(np.abs(W_ed - W_vmg)))
-    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {float(ed2['n_t'][-1]):.5f}), "
+    print(f"  Fig. 2 ({time.perf_counter()-t0:.1f}s): n={float(obs2[1][-1]):.5f} (ED {n_exact2[-1]:.5f}), "
           f"P={float(obs2[2][-1]):.5f} (ED 1.00000), tr={float(obs2[0][-1]):.7f}, max|dW|={max_dw:.3e}")
 
     print("[2507] Computing Fig. 3 (1-mode observables & exponential parity error, N_G=6,12,24)...")
     spec3 = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.0)
-    ed3 = exact_kerr_1mode_ed(spec3, n_cutoff=45, t_final=50.0, n_save=50, dt=0.005)
+    times3 = np.linspace(0.0, 50.0, 51)
+    n_exact3, parity_exact3, _ = _exact_kerr_1mode(spec3, 45, times3)
     res3 = {}
     for n_pairs in (3, 6, 12):
         st0 = WignerGaussianSum.from_vacuum_spectators(
@@ -190,17 +176,17 @@ def compute_fig2_and_fig3(force: bool = False):
             alpha_spread=1.0, beta_spread=0.6, squeeze_spread=0.1, seed=11 + n_pairs,
         )
         _, ts3, obs3 = evolve_wigner_vmg(
-            st0, spec3, t_final=50.0, dt=0.005, n_save=50, reg=1e-11,
+            st0, spec3, t_final=50.0, dt=0.005, n_save=50,
             preserve_trace=True, peak_normalized=False, integrator="rk4",
             observe=lambda s: (s.observables()["n_mean"], s.observables()["parity"]),
         )
         n_v, p_v = np.asarray(obs3[0]), np.asarray(obs3[1])
-        rel_err = np.abs(p_v - np.asarray(ed3["parity_t"])) / np.maximum(np.abs(np.asarray(ed3["parity_t"])), 1e-12)
+        rel_err = np.abs(p_v - parity_exact3) / np.maximum(np.abs(parity_exact3), 1e-12)
         res3[f"n_NG{2*n_pairs}"] = n_v
         res3[f"P_NG{2*n_pairs}"] = p_v
         res3[f"err_NG{2*n_pairs}"] = rel_err
-        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {float(ed3['n_t'][-1]):.5f}), "
-              f"P_ss={p_v[-1]:.6f} (ED {float(ed3['parity_t'][-1]):.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
+        print(f"  Fig. 3 N_G={2*n_pairs:2d}: n_ss={n_v[-1]:.5f} (ED {n_exact3[-1]:.5f}), "
+              f"P_ss={p_v[-1]:.6f} (ED {parity_exact3[-1]:.6f}), med_rel_err={np.median(rel_err[5:]):.2e}")
 
     out = {
         "qs": qs,
@@ -208,22 +194,22 @@ def compute_fig2_and_fig3(force: bool = False):
         "W_vmg": W_vmg,
         "f2_n_vmg": np.asarray(obs2[1]),
         "f2_P_vmg": np.asarray(obs2[2]),
-        "f2_n_ed": np.asarray(ed2["n_t"]),
-        "ts3": np.asarray(ed3["ts"]),
-        "ed3_n": np.asarray(ed3["n_t"]),
-        "ed3_P": np.asarray(ed3["parity_t"]),
+        "f2_n_ed": n_exact2,
+        "ts3": times3,
+        "ed3_n": n_exact3,
+        "ed3_P": parity_exact3,
         **res3,
     }
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig2_fig3_1mode"])
     print(f"[2507] Figs. 2-3 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
 
 def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
     """Compute 3-mode nonlocal dissipative Kerr ring (Fig. 4): N and g^(1)_{1,2} vs G/gamma."""
-    p_path = DATA_DIR / "fig4_nonlocal_3mode.npz"
+    p_path = DATA_DIR / "fig4_nonlocal_3mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Fig. 4 (3-mode nonlocal Kerr ring, kappa/gamma=2,4,8; dense Cholesky VMG + Nmax=11 ED)...")
     t0 = time.perf_counter()
@@ -235,7 +221,7 @@ def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
     st0 = _frustrated_ring_seed(n_pairs, seed=7)
     for kap in kappas:
         n_ed_arr, g1_ed_arr = _exact_3mode_nonlocal_curve(
-            10.0, G_grid, 1.0, 1.0, kap, Nmax=15 if cluster else 11, n_site=10 if cluster else 8
+            kap, G_grid, n_total=15 if cluster else 11, n_site=10 if cluster else 8
         )
         n_vmg_l, g1_vmg_l = [], []
         for gi, G_v in enumerate(G_grid):
@@ -265,16 +251,16 @@ def compute_fig4_nonlocal(force: bool = False, cluster: bool = False):
         out[f"n_vmg_k{int(kap)}"] = np.asarray(n_vmg_l)
         out[f"g1_vmg_k{int(kap)}"] = np.asarray(g1_vmg_l)
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig4_nonlocal_3mode"])
     print(f"[2507] Fig. 4 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
 
 def compute_figs6_7_8_2d_bh(force: bool = False, cluster: bool = False):
     """Compute 2D periodic driven-dissipative Bose-Hubbard lattice (Figs. 6, 7, 8)."""
-    p_path = DATA_DIR / "figs6_7_8_2d_bh.npz"
+    p_path = DATA_DIR / "figs6_7_8_2d_bh.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Figs. 6, 7, 8 (2D driven-dissipative Bose-Hubbard)...")
     t0 = time.perf_counter()
@@ -367,7 +353,7 @@ def compute_figs6_7_8_2d_bh(force: bool = False, cluster: bool = False):
     out["ts_dyn"] = ts_dyn
     out["n_dyn"] = n_dyn
 
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["figs6_7_8_2d_bh"])
     print(f"[2507] Figs. 6-8 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
@@ -410,14 +396,27 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     axes[1].plot(ts3, d23["P_NG12"], "o", mfc="none", mec="b", ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
     axes[1].plot(ts3, d23["ed3_P"], "r-", lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
     axes[1].set_xlabel(r"$\gamma t$"); axes[1].set_ylabel(r"Parity $\langle \hat{\Pi}\rangle$")
-    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, 1.01)
-    axes[1].legend(frameon=False, loc="upper right", fontsize=8.5)
+    # The axes always include the physical bound 1 and every computed point; a deviation from the exact
+    # parity above 0.01 is labelled, so an overshoot cannot be cut off or hidden.
+    axes[1].axhline(1.0, color="0.6", ls=":", lw=0.8)
+    p12, p_ed = np.asarray(d23["P_NG12"]), np.asarray(d23["ed3_P"])
+    axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, max(1.02, float(p12.max()) + 0.03))
+    i_pk = int(np.argmax(np.abs(p12 - p_ed)))
+    if abs(p12[i_pk] - p_ed[i_pk]) > 1e-2:
+        axes[1].annotate(
+            rf"$N_{{\mathrm{{G}}}}=12$: {float(p12[i_pk]):.3f} (exact {float(p_ed[i_pk]):.3f})",
+            xy=(float(ts3[i_pk]), float(p12[i_pk])), xytext=(9.0, float(p12.max()) + 0.01), fontsize=7.6,
+            arrowprops={"arrowstyle": "-", "color": "0.4", "lw": 0.7}, va="center",
+        )
+    axes[1].legend(frameon=False, loc="center right", fontsize=8.5)
     axes[1].set_title("(b)", loc="left", fontsize=10)
 
     for ng, col, mk in [(6, "r", "<"), (12, "b", "x"), (24, "g", "o")]:
         axes[2].semilogy(ts3[1:], np.maximum(d23[f"err_NG{ng}"][1:], 1e-10), f"-{mk}", color=col, ms=3.2, lw=1.0, label=rf"VMG ($N_{{\mathrm{{G}}}} = {ng}$)")
     axes[2].set_xlabel(r"$\gamma t$"); axes[2].set_ylabel(r"Relative error on parity $\langle\hat{\Pi}\rangle$")
-    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 1e-1)
+    # The upper limit is a decade above the largest computed error, so no point is cut off.
+    err_max = max(float(np.max(d23[f"err_NG{ng}"])) for ng in (6, 12, 24))
+    axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 10.0 ** (np.ceil(np.log10(err_max)) + 1))
     axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
     fig.tight_layout()
@@ -435,6 +434,14 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
         ax1.plot(G4[m_ed], d4[f"n_ed_k{kap}"][m_ed], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact Diag ($N_{{\max}}=11$) $\kappa/\gamma = {kap}$")
         ax1.plot(G4, d4[f"n_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={2*int(d4['n_pairs'])}$) $\kappa/\gamma = {kap}$")
         ax2.plot(G4[m_ed], d4[f"g1_ed_k{kap}"][m_ed], "-o", color=c, ms=4.5, lw=1.2)
+        # Saved reference points beyond the converged range are shown hollow, not hidden. A value
+        # outside the physical range (N < 0 or |g1| > 1) would be left out; the stored data have none.
+        n_bad, g_bad = d4[f"n_ed_k{kap}"], d4[f"g1_ed_k{kap}"]
+        m_bad = (~m_ed) & np.isfinite(n_bad) & np.isfinite(g_bad) & (n_bad >= 0.0) & (np.abs(g_bad) <= 1.0)
+        if np.any(m_bad):
+            lab_bad = r"Exact Diag $G/\gamma > 12$ (not converged in $N_{\max}$)" if kap == 2 else None
+            ax1.plot(G4[m_bad], n_bad[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none", label=lab_bad)
+            ax2.plot(G4[m_bad], g_bad[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none")
         ax2.plot(G4, d4[f"g1_vmg_k{kap}"], "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
     ax1.set_ylabel(r"$N$")
@@ -442,7 +449,7 @@ def plot_all_figures(d23: dict, d4: dict, d678: dict):
     ax2.set_xlabel(r"$G/\gamma$")
     ax1.set_xlim(G4[0] - 0.3, G4[-1] + 0.3)
     ax1.set_ylim(-0.05, 2.05)
-    ax2.set_ylim(-0.46, -0.325)
+    ax2.set_ylim(-0.46, -0.14)
     ax1.legend(frameon=False, loc="upper left", fontsize=7.6)
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)
@@ -553,13 +560,13 @@ def main():
 
     with jax.enable_x64():
         if args.plot_only:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
-            d4 = dict(np.load(DATA_DIR / "fig4_nonlocal_3mode.npz", allow_pickle=True))
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
+            d23 = read_arrays(DATA_DIR / "fig2_fig3_1mode.nc", as_dict=True)
+            d4 = read_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc", as_dict=True)
+            d678 = read_arrays(DATA_DIR / "figs6_7_8_2d_bh.nc", as_dict=True)
         elif args.refresh_fig4:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
+            d23 = read_arrays(DATA_DIR / "fig2_fig3_1mode.nc", as_dict=True)
             d4 = compute_fig4_nonlocal(force=True, cluster=args.cluster)
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
+            d678 = read_arrays(DATA_DIR / "figs6_7_8_2d_bh.nc", as_dict=True)
         else:
             d23 = compute_fig2_and_fig3(force=args.force)
             d4 = compute_fig4_nonlocal(force=args.force, cluster=args.cluster)

@@ -50,7 +50,8 @@ compute: |-
   Single CPU workstation (float64) · ~60 s for `arXiv:2409.11628` Figs. 4, 6, 8 (2.8 s for the $181 \times 181$ bosonic grid) · ~96 s for Fig. 1 foundations + $L = 20$ two-impurity Kondo · full $L = 60$ ($R = 1\text{–}16$) joint sweep on a CPU node (float64).
 
 notes:
-  - note: Individual phase trajectories in Fig. 4
+  - id: note-individual-phase-trajectories-in-fig-4
+    note: Individual phase trajectories in Fig. 4
     tags: [missing, sampling]
     refs: [2409-fig4]
     question:
@@ -65,7 +66,8 @@ notes:
     next_check: |-
       Replay the original Hamiltonians, or regenerate them from the seed and sampling rule, to compare the phases point by point.
 
-  - note: Use the metaplectic generator and fourth root for Fig. 6
+  - id: note-use-the-metaplectic-generator-and-fourth-root-for-fig-6
+    note: Use the metaplectic generator and fourth root for Fig. 6
     tags: [s4, c5, formula]
     refs: [2409-fig6, 2409-eq189, 2409-eq195, 2409-eq196, 2409-eq197]
     body: |-
@@ -76,14 +78,16 @@ notes:
       3. **[Eq. (196)][2409-eq196]:** Labels the right-hand side $\frac{2(a^2-c^2)}{a^2 - 2c^2 + a^2\cosh(2\sqrt{a^2-c^2})}$ as $|\langle J|e^{\widehat{K}}|J\rangle|^2$, when it actually equals $|\langle J|e^{\widehat{K}}|J\rangle|^4$. Along $c = 0$, the contours of published Fig. 6 sit at $a = \operatorname{arccosh}(v^{-2}) = 1.016, 1.681, 2.519, 3.912$, so the figure plots the true modulus $v = (\text{RHS})^{1/4}$.
       4. **[Eq. (197)][2409-eq197]:** Drops the square on $\cos(R)$ in the denominator of the $a^2 \le c^2$ branch. The denominator should be $c + (R-c)\cos^2 R$, not $c + (R-c)\cos R$.
 
-  - note: Include the half-angle in the generator for Fig. 8
+  - id: note-include-the-half-angle-in-the-generator-for-fig-8
+    note: Include the half-angle in the generator for Fig. 8
     tags: [s3, c4, formula]
     refs: [2409-fig8, 2409-eq220]
     body: |-
       In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$. It also prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which comes from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (zeros at $n_1 = \pi, 3\pi, 5\pi$). `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
 
 content:
-  - section: Coverage Ledger
+  - section: What was checked
+    id: coverage-ledger
 
   - section: arXiv:2010.15518 (SciPost Phys. Core 4, 025) — 0 numerical figures, 0 numerical tables
     level: 3
@@ -95,11 +99,13 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Figs. 1–2
+        - id: coverage-1-1
+          item: Figs. 1–2
           type: Schematic (Kähler triangle; 2-out-of-3 group intersection)
           section: —
           tags: [schematic]
-        - item: Tables 1–5
+        - id: coverage-1-2
+          item: Tables 1–5
           type: Analytical formula summary tables
           section: |-
             [Foundations Diagnostics](#diagnostics-kahler-bipartitions-4pi-double-cover-and-u3-parity-filter)
@@ -116,11 +122,13 @@ content:
         status: Status
         section: Benchmark section
       rows:
-        - item: Figs. 1, 2, 3, 5, 7
+        - id: coverage-2-1
+          item: Figs. 1, 2, 3, 5, 7
           type: Schematic (group intersections & double-cover fiber bundles)
           section: —
           tags: [schematic]
-        - item: Tables 1–2
+        - id: coverage-2-2
+          item: Tables 1–2
           type: Conceptual summary & real Jordan normal form blocks
           section: —
           tags: [reference]
@@ -170,7 +178,7 @@ content:
         image: foundations_u3/repro_2409_fig6.webp
         alt: gaussianx 2409.11628 Fig. 6
       result: |-
-        We evaluate the overlap on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU. The run batches `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). In the spacelike region ($a > c$), it reproduces the exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` matches both the corrected closed-form expression and truncated Fock ED to $\max|\Delta| = 2.73 \times 10^{-14}$.
+        We evaluate the overlap on a $181 \times 181$ ($32{,}761$-point) grid over $(a, c) \in [0, 5\pi]^2$ in $2.8\,\text{s}$ on CPU. The run batches `jax.vmap(metaplectic_from_generator)` and `metaplectic_vacuum_amplitude` with $h_{\mathrm{quad}} = \operatorname{diag}(c - a,\, c + a)$. The map reproduces the timelike ($a < c$) phase oscillations, the $a = c$ light-cone boundary, and all four white modulus contours ($0.2, 0.4, 0.6, 0.8$). In the spacelike region ($a > c$), it reproduces the exponential suppression $|\langle 0|e^{a\widehat{X}}|0\rangle| = (\cosh a)^{-1/2}$. Across all $32{,}761$ points, `metaplectic_from_generator` agrees with the closed-form expression after our four corrections (see the note above) to $\max|\Delta| = 2.73 \times 10^{-14}$; this value is printed by the run, and the saved 57-row slice file `fig6_2409_boson_summary.csv` has a maximum of $1.84 \times 10^{-14}$. `reproduce_2409_figs.py` runs no Fock-space calculation for Fig. 6, so this number tests the lift against our corrected formula. Agreement with the published map is visual.
 
   - section: arXiv:2409.11628 Figure 8 — Fermionic $\mathrm{Spin}(4)$ overlap map
     id: arxiv240911628-figure-8-fermionic-spin4-overlap-map
@@ -200,7 +208,7 @@ content:
         image: foundations_u3/repro_fig1_kahler_metaplectic_u3.webp
         alt: gaussianx Kahler Metaplectic U3
       result: |-
-        **What is verified:** Neither arXiv:2010.15518 nor the $U_3$ parity-filter section of arXiv:1707.05902 includes numerical figures. Here we verify three analytical results against exact Fock diagonalization. Panel (a) tests bosonic and paired-fermionic Kähler Schmidt duality on unequal 8-mode bipartitions ($|A| = 3$, $|B| = 5$). Panel (b) tests continuous $\theta \in [0, 4\pi]$ double-cover lifts via the Siegel–Cayley cocycle (`Mp(2N)`) and Robledo polynomial Pfaffian (`Spin(2N)`). Panel (c) tests $U_3(\alpha)$ cat-state observables. For unequal bipartitions, entanglement entropies obey $\max|S_A - S_B| = 9.9 \times 10^{-13}$ (boson) and $6.7 \times 10^{-14}$ (fermion). Their Schmidt spectra match within $\max|\mathrm{spec}_A - \mathrm{spec}_B| \le 2.5 \times 10^{-14}$. At $\theta = 2\pi$, covariance matrices return ($\Delta\Gamma_b = 1.1 \times 10^{-15}$), while both bosonic and fermionic overlaps equal $-1.000000000000$. They agree with Fock ED to $6.2 \times 10^{-15}$ (boson), $8.9 \times 10^{-16}$ (fermion), and $6.7 \times 10^{-16}$ (two-path interference fringe). Every $U_3(\alpha)$ expectation value matches Fock ED to $6.2 \times 10^{-15}$ across the odd-cat ($\alpha \to -\infty$) to even-cat ($\alpha \to +\infty$) range.
+        **What is verified:** Neither arXiv:2010.15518 nor the $U_3$ parity-filter section of arXiv:1707.05902 includes numerical figures. Panels (b) and (c) are compared with exact Fock diagonalization. Panel (a) is a self-consistency check of bosonic and paired-fermionic Kähler Schmidt duality on unequal 8-mode bipartitions ($|A| = 3$, $|B| = 5$): $S_A$ and $S_B$ come from the same covariance-restriction and spectrum routines applied to complementary blocks of one pure state, and no Fock-space entropy is computed. Panel (b) tests continuous $\theta \in [0, 4\pi]$ double-cover lifts via the Siegel–Cayley cocycle (`Mp(2N)`) and Robledo polynomial Pfaffian (`Spin(2N)`). Panel (c) tests $U_3(\alpha)$ cat-state observables. For unequal bipartitions, the saved `fig1_kahler_bipartition.csv` gives a largest $A$–$B$ difference of $9.2 \times 10^{-13}$ (boson) and $3.9 \times 10^{-14}$ (fermion) over entropies and Schmidt weights. At $\theta = 2\pi$, covariance matrices return ($\Delta\Gamma_b = 1.1 \times 10^{-15}$), while both bosonic and fermionic overlaps equal $-1.000000000000$. They agree with Fock ED to $6.2 \times 10^{-15}$ (boson), $8.9 \times 10^{-16}$ (fermion), and $6.7 \times 10^{-16}$ (two-path interference fringe). Every $U_3(\alpha)$ expectation value matches Fock ED to $6.2 \times 10^{-15}$ across the odd-cat ($\alpha \to -\infty$) to even-cat ($\alpha \to +\infty$) range.
 
   - section: Extension — Cross-paper two-impurity Kondo joint experiment (L = 60)
 
@@ -227,8 +235,8 @@ comparison:
         $L=60$](foundations/fig2_two_impurity_kondo_joint.pdf)) via `gaussian.metaplectic`,
         `ParityFilter`, and `TwoSpinParityDecoupling`
       limits: >-
-        Verifies bosonic & fermionic Kähler Schmidt duality $\max\lvert A-B\rvert = 9.2\times
-        10^{-13}$, exact $2\pi$ sign `-1.000000000000` and Robledo cocycle vs Fock ED (`< 1e-12`),
+        Bosonic & fermionic Kähler Schmidt duality as a self-consistency check ($\max\lvert A-B\rvert = 9.2\times
+        10^{-13}$, same routines on both blocks, no Fock ED), exact $2\pi$ sign `-1.000000000000` and Robledo cocycle vs Fock ED (`< 1e-12`),
         $U_3$ even/odd cat filter vs ED, and $L=60, R=1..16$ two-impurity Kondo on a CPU node (exact
         $-3/4$ sum rule within `1.88e-3` SC / `8.02e-3` normal, RKKY even/odd oscillations vs SC
         dimer-to-screened crossover and $\pi$-domain inversion).

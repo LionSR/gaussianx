@@ -19,6 +19,7 @@ All `quimb` imports are strictly deferred to call sites so `import gaussianx`
 and `import gaussianx.tn` never load `quimb` or `cotengra`.
 """
 
+from .clustered_dicke import ClusteredDicke, ClusteredDickeObservables, ClusteredDickeState
 from .dicke_ising import (
     DickeIsingMPSMoments,
     MixedFieldIsingDMRGResult,
@@ -83,6 +84,7 @@ from .observables import (
     mps_spin_correlations,
 )
 from .quimb_backend import DMRGResult, QuimbMPSBackend, QuimbMPSConfig, solve_dmrg2
+from .site_dicke import SiteDicke, SiteDickeObservables, SiteDickeState
 from .sites import (
     BosonSite,
     LocalSite,
@@ -105,6 +107,9 @@ from .tdvp import tdvp2_step
 
 __all__ = [
     "BosonSite",
+    "ClusteredDicke",
+    "ClusteredDickeObservables",
+    "ClusteredDickeState",
     "DMRGResult",
     "DickeIsingMPSMoments",
     "ElectronPhononSystem",
@@ -117,6 +122,9 @@ __all__ = [
     "QuimbMPSBackend",
     "QuimbMPSConfig",
     "ReferenceSpinBosonDMRGResult",
+    "SiteDicke",
+    "SiteDickeObservables",
+    "SiteDickeState",
     "SpinBosonNGSMPSState",
     "SpinBosonObservables",
     "SpinBosonTDResult",

@@ -1,4 +1,4 @@
-"""Parity-decoupled Kondo chain: pure-JAX Cayley-BB, symplectic GL4, Equinox checkpoint."""
+"""Parity-decoupled Kondo chain: pure-JAX L-BFGS, symplectic GL4, Equinox checkpoint."""
 
 import os
 import tempfile
@@ -19,12 +19,12 @@ def main():
         L=8, J_perp=1.2, J_par=1.2, sigma_x_imp=sigma_x
     )
 
-    # 2. Pure-JAX Riemannian Barzilai-Borwein solver via the unified GroundState driver
+    # 2. L-BFGS in Cayley coordinates through GroundState
     gs = ng.driver.GroundState(
-        H, seed, dt=0.25, solver="riemannian_bb"
-    ).solve(tol=1e-9, max_steps=400)
-    E0 = float(gs.state.expect(H))
-    chi = H.spin_correlations(gs.state)
+        H, seed, dt=0.25, solver="lbfgs"
+    ).solve(tol=1e-9, max_steps=400).checked()
+    E0 = float(gs.value.expect(H))
+    chi = H.spin_correlations(gs.value)
     print(
         f"Kondo ground state: steps = {gs.steps}, E0 = {E0:.8f}, "
         f"sum_l <S_imp · S_l> = {float(chi.sum_chi):.6f}"
@@ -34,8 +34,8 @@ def main():
     H_quench = ng.models.kondo_parity.folded_kondo_chain(
         L=8, J_perp=0.6, J_par=1.2, sigma_x_imp=sigma_x
     )
-    E_q0 = float(gs.state.expect(H_quench))
-    evolved = ng.driver.RealTime(H_quench, gs.state, dt=0.05, integrator="gl4").run(80)
+    E_q0 = float(gs.value.expect(H_quench))
+    evolved = ng.driver.RealTime(H_quench, gs.value, dt=0.05, integrator="gl4").run(80)
     drift = abs(float(evolved.expect(H_quench)) - E_q0)
     purity_err = float(
         jnp.max(jnp.abs(evolved.Gamma_f @ evolved.Gamma_f - evolved.Gamma_f))
@@ -46,10 +46,10 @@ def main():
     # 4. Direct PyTree checkpointing with Equinox (template matches complex128 dtype)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "kondo_gs.eqx")
-        eqx.tree_serialise_leaves(path, gs.state)
+        eqx.tree_serialise_leaves(path, gs.value)
         template = ng.vqs.FermionGaussian(jnp.zeros_like(seed.Gamma_f, dtype=jnp.complex128))
         restored = eqx.tree_deserialise_leaves(path, template)
-        np.testing.assert_allclose(restored.Gamma_f, gs.state.Gamma_f, atol=0.0)
+        np.testing.assert_allclose(restored.Gamma_f, gs.value.Gamma_f, atol=0.0)
     print("Equinox checkpoint round-trip exact.")
 
 

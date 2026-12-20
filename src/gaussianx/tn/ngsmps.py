@@ -33,9 +33,9 @@ Key components:
   non-Kähler McLachlan natural-gradient $\mathcal{C}^{-1}$ / Riccati-$\Gamma_{pp}$
   phonon flow (`2607.08176` App. A.2).
 - `solve_ngsmps_ground`: backend-agnostic spinful NGSMPS working with any
-  `MatterBackend` (`QuimbMPSBackend`, `ExactMatterBackend`, `NetKetEDBackend`,
-  `QuSpinEDBackend`). All pure-JAX phonon/pullback/ED paths run with zero `quimb`
-  imports; `quimb` is only loaded lazily when invoking `QuimbMPSBackend`,
+  `MatterBackend` (`QuimbMPSBackend`, `QuSpinEDBackend`, `NetKetEDBackend`). The pure-JAX
+  phonon and pullback paths run with zero `quimb` imports; `quimb` is only loaded lazily
+  when invoking `QuimbMPSBackend`,
   `init_slater`, or `solve_spinless_holstein_ngsmps`.
 - `solve_spinless_holstein_ngsmps`: spinless fermion + Gaussian boson NGSMPS
   backed by `SpinlessFermionSite` + `build_mpo` + `solve_dmrg2` (`quimb.tensor.DMRG2`).
@@ -57,12 +57,15 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from .. import solvers
+from .._compat import replace
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.terms import (
     OperatorSum,
     fermion_density_density_word,
     fermion_quadratic_word,
 )
+from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.gaussian import BosonGaussian, FermionGaussian
 from ..vqs.matter_backend import (
@@ -273,7 +276,7 @@ GeneralizedHubbardHolstein = ElectronPhononSystem
 
 @dataclass(frozen=True)
 class NGSMPSState:
-    r"""Variational state and diagnostics returned by `solve_ngsmps_ground` & `solve_spinless_holstein_ngsmps`."""
+    r"""Variational state and observables found by `solve_ngsmps_ground` & `solve_spinless_holstein_ngsmps`."""
 
     matter_state: Any
     weyl: WeylLangFirsov
@@ -282,7 +285,6 @@ class NGSMPSState:
     V_inst: Array
     V_ret: Array
     energy: float
-    history: tuple[float, ...]
     moments: MatterMoments | None = None
     one_rdm: Array | None = None
     density: Array | None = None
@@ -561,7 +563,7 @@ def _opt_W_full_jit(
         gtol=lbfgs_gtol,
         max_steps=lbfgs_steps,
     )
-    return sol.x
+    return sol.value
 
 
 def _loss_W_toeplitz(
@@ -603,7 +605,7 @@ def _opt_W_toeplitz_jit(
         gtol=lbfgs_gtol,
         max_steps=lbfgs_steps,
     )
-    return sol.x
+    return sol.value
 
 
 def _optimize_polaron_frame(
@@ -1448,11 +1450,17 @@ def _build_initial_matter_from_slater(
     return mps_seed
 
 
+def _min_softening(system: ElectronPhononSystem, one_rdm: Array, W_x: Array, G_pp: Array) -> float:
+    """Lowest eigenvalue of the phonon stiffness softened by the electrons."""
+    softened = system.omega - phonon_softening_matrix(system.t_bare, one_rdm, W_x, G_pp)
+    return float(jnp.linalg.eigvalsh(0.5 * (softened + softened.T))[0])
+
+
 def solve_ngsmps_ground(
     system: ElectronPhononSystem,
     backend: MatterBackend,
     *,
-    max_iter: int = 40,
+    max_iter: int = 200,
     tol: float = 1e-8,
     squeezing: str = "full",
     translation_invariant: bool = False,
@@ -1470,11 +1478,11 @@ def solve_ngsmps_ground(
     warmup_ite_steps: int = 0,
     warmup_ite_dtau: float = 0.1,
     multi_start: bool = False,
-) -> NGSMPSState:
+) -> SolveResult:
     r"""Solve equilibrium generalized Hubbard–Holstein NGSMPS ground state on any `MatterBackend`.
 
-    Alternates correlated electronic solves (`QuimbMPSBackend` / `ExactMatterBackend` /
-    `NetKetEDBackend` / `QuSpinEDBackend`) with polaron + squeezing optimization
+    Alternates correlated electronic solves (`QuimbMPSBackend` / `QuSpinEDBackend` /
+    `NetKetEDBackend`) with polaron + squeezing optimization
     (`phonon_solver='lbfgs'` or Jiang & Shi non-Kähler `'natural_gradient'`).
     Supports the two-stage anti-local-minima protocol (`arXiv:2607.08176` Sec. II.B):
 
@@ -1482,6 +1490,9 @@ def solve_ngsmps_ground(
        (`spin_slater_to_mps` -> `quimb.tensor.MatrixProductState`),
     2. Optional `warmup_ite_steps` outer iterations using imaginary-time 2-site TDVP
        (`tdvp2_step(..., imag_time=True)`) before switching to `DMRG2` (`solve_ground`).
+
+    Returns the `SolveResult` of `solvers.alternate` with an `NGSMPSState` as `value`; its
+    `history` starts after the warm-up.
     """
     if not system.spinful:
         raise ValueError(
@@ -1509,32 +1520,7 @@ def solve_ngsmps_ground(
     W_lf = jnp.linalg.solve(system.omega, system.g_eph)
     eye_b = jnp.eye(N_b, dtype=jnp.float64)
 
-    if float(jnp.max(jnp.abs(system.g_eph))) < 1e-15:
-        n0 = jnp.zeros((N,), dtype=jnp.float64)
-        H0, V_inst0, V_ret0, weyl0, bos0 = pullback_effective_hamiltonian(
-            system, jnp.zeros((N_b, N), dtype=jnp.float64), eye_b, n0, Gamma_xx=eye_b
-        )
-        m_st = seed_matter
-        for _ in range(int(warmup_ite_steps)):
-            if hasattr(backend, "step_imag_time"):
-                m_st, _ = backend.step_imag_time(m_st, H0, float(warmup_ite_dtau))
-        m_st, mom = backend.solve_ground(H0, tol=min(tol, 1e-10), init_state=m_st)
-        min_soft0 = float(jnp.linalg.eigvalsh(0.5 * (system.omega + system.omega.T))[0])
-        return NGSMPSState(
-            matter_state=m_st,
-            weyl=weyl0,
-            bosons=bos0,
-            effective_hamiltonian=H0,
-            V_inst=V_inst0,
-            V_ret=V_ret0,
-            energy=float(mom.energy),
-            history=(float(mom.energy),),
-            moments=mom,
-            one_rdm=mom.one_rdm,
-            density=mom.density,
-            density_density=mom.density_density,
-            min_softening_eig=min_soft0,
-        )
+    no_coupling = float(jnp.max(jnp.abs(system.g_eph))) < 1e-15
 
     def _update_phonons(
         mom: MatterMoments,
@@ -1576,85 +1562,58 @@ def solve_ngsmps_ground(
         )
         return ng_res.W_x, ng_res.Gamma_pp, ng_res.Gamma_xx, ng_res.Delta_x
 
-    def _run_branch(W_start: Array, m_start: Any) -> NGSMPSState:
-        W_x = jnp.asarray(W_start, dtype=jnp.float64)
-        G_pp = eye_b
-        G_xx = eye_b
-        Dx: Array | None = None
-        n_est = jnp.full((N,), (backend.n_dn + backend.n_up) / float(N), dtype=jnp.float64)
-        m_st = m_start
-        history: list[float] = []
-        prev_e = float("inf")
-        param_tol = max(1e-7, 10.0 * tol)
-        mom: MatterMoments | None = None
-        n_warm = int(warmup_ite_steps)
-        total_iters = max(int(max_iter), n_warm + 1)
+    def _run_branch(W_start: Array, m_start: Any) -> SolveResult:
+        density = jnp.full((N,), (backend.n_dn + backend.n_up) / float(N), dtype=jnp.float64)
+        x = (jnp.asarray(W_start, dtype=jnp.float64), eye_b)
+        state = (m_start, density, None, eye_b, None)
 
-        for it in range(total_iters):
-            H_eff, _, _, _, _ = pullback_effective_hamiltonian(
-                system, W_x, G_pp, n_est, Gamma_xx=G_xx, Delta_x=Dx
-            )
-            if it < n_warm and hasattr(backend, "step_imag_time"):
+        def step(x, state, *, imaginary_time: bool = False):
+            W_x, G_pp = x
+            m_st, density, _, G_xx, Dx = state
+            H_eff = pullback_effective_hamiltonian(system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx)[0]
+            if imaginary_time:
                 m_st, mom = backend.step_imag_time(m_st, H_eff, float(warmup_ite_dtau))
             else:
                 m_st, mom = backend.solve_ground(H_eff, tol=tol, init_state=m_st)
-            e_val = float(mom.energy)
-            history.append(e_val)
-            n_est = mom.density
-
-            W_new, G_pp_new, G_xx_new, Dx_new = _update_phonons(mom, W_x, G_pp, Dx)
-            dW = float(jnp.max(jnp.abs(W_new - W_x)))
-            dG = float(jnp.max(jnp.abs(G_pp_new - G_pp)))
-            dE = abs(e_val - prev_e)
-            W_x, G_pp, G_xx, Dx, prev_e = W_new, G_pp_new, G_xx_new, Dx_new, e_val
-
-            if it >= max(1, n_warm + 1) and dE < tol and dW < param_tol and dG < param_tol:
-                H_f, _, _, _, _ = pullback_effective_hamiltonian(
-                    system, W_x, G_pp, n_est, Gamma_xx=G_xx, Delta_x=Dx
-                )
-                m_st, mom = backend.solve_ground(H_f, tol=tol, init_state=m_st)
+            if not no_coupling:
                 W_x, G_pp, G_xx, Dx = _update_phonons(mom, W_x, G_pp, Dx)
-                break
+            return (W_x, G_pp), (m_st, mom.density, mom, G_xx, Dx), float(mom.energy)
 
-        assert mom is not None
+        if hasattr(backend, "step_imag_time"):
+            for _ in range(int(warmup_ite_steps)):
+                x, state, _ = step(x, state, imaginary_time=True)
+        result = solvers.alternate(
+            step, x, state, tol=tol, x_tol=max(1e-7, 10.0 * tol), max_steps=max_iter
+        )
+        (W_x, G_pp), (m_st, density, mom, G_xx, Dx) = result.value
         H_fin, V_inst, V_ret, weyl_fin, bos_fin = pullback_effective_hamiltonian(
-            system, W_x, G_pp, mom.density, Gamma_xx=G_xx, Delta_x=Dx
+            system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx
         )
-        e_fin = float(H_fin.expect_from_moments(mom))
-        history[-1] = e_fin
-        kappa_fin = phonon_softening_matrix(system.t_bare, mom.one_rdm, W_x, G_pp)
-        om_sym = 0.5 * (system.omega + system.omega.T)
-        min_soft_fin = float(
-            jnp.linalg.eigvalsh(0.5 * ((om_sym - kappa_fin) + (om_sym - kappa_fin).T))[0]
-        )
-        return NGSMPSState(
+        energy = float(H_fin.expect_from_moments(mom))
+        state_fin = NGSMPSState(
             matter_state=m_st,
             weyl=weyl_fin,
             bosons=bos_fin,
             effective_hamiltonian=H_fin,
             V_inst=V_inst,
             V_ret=V_ret,
-            energy=e_fin,
-            history=tuple(history),
-            moments=mom._replace(energy=jnp.asarray(e_fin, dtype=jnp.float64)),
+            energy=energy,
+            moments=mom._replace(energy=jnp.asarray(energy, dtype=jnp.float64)),
             one_rdm=mom.one_rdm,
-            density=mom.density,
+            density=density,
             density_density=mom.density_density,
-            min_softening_eig=min_soft_fin,
+            min_softening_eig=_min_softening(system, mom.one_rdm, W_x, G_pp),
         )
+        return replace(result, value=state_fin, objective=energy)
 
+    if no_coupling:
+        return _run_branch(jnp.zeros((N_b, N)), seed_matter)
     if init_W_x is not None:
         return _run_branch(init_W_x, seed_matter)
     if not multi_start:
         return _run_branch(0.25 * W_lf, seed_matter)
 
-    best: NGSMPSState | None = None
-    for frac in (0.05, 0.85):
-        cand = _run_branch(frac * W_lf, seed_matter)
-        if best is None or cand.energy < best.energy:
-            best = cand
-    assert best is not None
-    return best
+    return solvers.lowest_start({f"W_frac={frac}": partial(_run_branch, frac * W_lf, seed_matter) for frac in (0.05, 0.85)})
 
 
 # ---------------------------------------------------------------------------
@@ -1672,7 +1631,7 @@ def solve_spinless_holstein_ngsmps(
     penalty: float = 20.0,
     max_sweeps: int = 12,
     dmrg_tol: float = 1e-10,
-    max_iter: int = 35,
+    max_iter: int = 200,
     tol: float = 1e-8,
     squeezing: str = "full",
     translation_invariant: bool = False,
@@ -1683,12 +1642,13 @@ def solve_spinless_holstein_ngsmps(
     init_W_x: Array | None = None,
     init_mps: Any = None,
     seed: int = 42,
-) -> NGSMPSState:
+) -> SolveResult:
     r"""Non-Gaussian MPS ground-state solver for spinless fermion + boson Holstein models via `quimb.tensor.DMRG2`.
 
     Uses `SpinlessFermionSite`, `build_mpo`, `solve_dmrg2`, `mps_expect_two_site`,
     and the exact same `WeylLangFirsov` + `BosonGaussian` polaron optimizer as
-    spinful Hubbard–Holstein NGSMPS.
+    spinful Hubbard–Holstein NGSMPS. Returns the `SolveResult` of `solvers.alternate` with an
+    `NGSMPSState` as `value`.
     """
     N, N_b = system.n_sites, system.n_bosons
     if not (0 <= n_particles <= N):
@@ -1717,10 +1677,8 @@ def solve_spinless_holstein_ngsmps(
             else jnp.zeros((N_b, N), dtype=jnp.float64)
         )
     )
-    G_pp = eye_b
-    G_xx = eye_b
-    Dx: Array | None = None
-    n_est = jnp.full((N,), float(n_particles) / float(N), dtype=jnp.float64)
+    density = jnp.full((N,), float(n_particles) / float(N), dtype=jnp.float64)
+    no_coupling = float(jnp.max(jnp.abs(system.g_eph))) < 1e-15
     is_cplx = bool(
         jnp.iscomplexobj(system.t_bare) and float(jnp.max(jnp.abs(jnp.imag(system.t_bare)))) > 1e-15
     )
@@ -1796,83 +1754,51 @@ def solve_spinless_holstein_ngsmps(
         )
         return ng_res.W_x, ng_res.Gamma_pp, ng_res.Gamma_xx, ng_res.Delta_x
 
-    history: list[float] = []
-    prev_e = float("inf")
-    param_tol = max(1e-7, 10.0 * tol)
-    one_rdm = jnp.zeros((N, N), dtype=jnp.float64)
-    dens = n_est
-    nn_mat = jnp.outer(n_est, n_est)
-
-    for it in range(int(max_iter)):
-        H_eff, _, _, _, _ = pullback_effective_hamiltonian(
-            system, W_x, G_pp, n_est, Gamma_xx=G_xx, Delta_x=Dx
-        )
-        H_mpo = _build_spinless_eff_mpo(H_eff, penalty)
-        res = solve_dmrg2(
-            H_mpo,
+    def step(x, state):
+        W_x, G_pp = x
+        mps, density, _, G_xx, Dx = state
+        H_eff = pullback_effective_hamiltonian(system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx)[0]
+        mps = solve_dmrg2(
+            _build_spinless_eff_mpo(H_eff, penalty),
             max_bond=max_bond,
             cutoffs=cutoff,
             max_sweeps=max_sweeps,
             tol=dmrg_tol,
-            p0=mps_cur,
-        )
-        mps_cur = res.mps
-        e_val, one_rdm, dens, nn_mat = _measure_spinless(mps_cur, H_eff)
-        history.append(e_val)
-        n_est = dens
+            p0=mps,
+        ).mps
+        energy, one_rdm, density, nn_mat = _measure_spinless(mps, H_eff)
+        if not no_coupling:
+            W_x, G_pp, G_xx, Dx = _update_spinless_phonons(one_rdm, density, nn_mat, W_x, G_pp, Dx)
+        return (W_x, G_pp), (mps, density, (one_rdm, nn_mat), G_xx, Dx), energy
 
-        if float(jnp.max(jnp.abs(system.g_eph))) < 1e-15:
-            break
-
-        W_new, G_pp_new, G_xx_new, Dx_new = _update_spinless_phonons(
-            one_rdm, dens, nn_mat, W_x, G_pp, Dx
-        )
-        dW = float(jnp.max(jnp.abs(W_new - W_x)))
-        dG = float(jnp.max(jnp.abs(G_pp_new - G_pp)))
-        dE = abs(e_val - prev_e)
-        W_x, G_pp, G_xx, Dx, prev_e = W_new, G_pp_new, G_xx_new, Dx_new, e_val
-
-        if it >= 1 and dE < tol and dW < param_tol and dG < param_tol:
-            H_f, _, _, _, _ = pullback_effective_hamiltonian(
-                system, W_x, G_pp, n_est, Gamma_xx=G_xx, Delta_x=Dx
-            )
-            mps_cur = solve_dmrg2(
-                _build_spinless_eff_mpo(H_f, penalty),
-                max_bond=max_bond,
-                cutoffs=cutoff,
-                max_sweeps=max_sweeps,
-                tol=dmrg_tol,
-                p0=mps_cur,
-            ).mps
-            e_val, one_rdm, dens, nn_mat = _measure_spinless(mps_cur, H_f)
-            W_x, G_pp, G_xx, Dx = _update_spinless_phonons(one_rdm, dens, nn_mat, W_x, G_pp, Dx)
-            break
-
+    result = solvers.alternate(
+        step,
+        (W_x, eye_b),
+        (mps_cur, density, None, eye_b, None),
+        tol=tol,
+        x_tol=max(1e-7, 10.0 * tol),
+        max_steps=max_iter,
+    )
+    (W_x, G_pp), (mps_cur, density, (one_rdm, nn_mat), G_xx, Dx) = result.value
     H_fin, V_inst, V_ret, weyl_fin, bos_fin = pullback_effective_hamiltonian(
-        system, W_x, G_pp, dens, Gamma_xx=G_xx, Delta_x=Dx
+        system, W_x, G_pp, density, Gamma_xx=G_xx, Delta_x=Dx
     )
-    e_fin, one_rdm, dens, nn_mat = _measure_spinless(mps_cur, H_fin)
-    history[-1] = e_fin
-    kappa_fin = phonon_softening_matrix(system.t_bare, one_rdm, W_x, G_pp)
-    om_sym = 0.5 * (system.omega + system.omega.T)
-    min_soft_fin = float(
-        jnp.linalg.eigvalsh(0.5 * ((om_sym - kappa_fin) + (om_sym - kappa_fin).T))[0]
-    )
-    return NGSMPSState(
+    energy = _measure_spinless(mps_cur, H_fin)[0]
+    state_fin = NGSMPSState(
         matter_state=mps_cur,
         weyl=weyl_fin,
         bosons=bos_fin,
         effective_hamiltonian=H_fin,
         V_inst=V_inst,
         V_ret=V_ret,
-        energy=e_fin,
-        history=tuple(history),
+        energy=energy,
         moments=None,
         one_rdm=one_rdm,
-        density=dens,
+        density=density,
         density_density=nn_mat,
-        min_softening_eig=min_soft_fin,
+        min_softening_eig=_min_softening(system, one_rdm, W_x, G_pp),
     )
+    return replace(result, value=state_fin, objective=energy)
 
 
 __all__ = [

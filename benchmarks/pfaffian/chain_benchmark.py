@@ -42,6 +42,7 @@ from numpy.testing import assert_allclose
 import gaussianx as ng
 from gaussianx.gaussian import fock_slater, low_rank
 from gaussianx.experiment import write_rows
+from gaussianx.observable.mcmc import diagnostics
 
 
 # ---------------------------------------------------------------------------
@@ -62,27 +63,6 @@ def _memory_mb(compiled) -> tuple[float, float]:
         getattr(mem, "argument_size_in_bytes", 0) + getattr(mem, "output_size_in_bytes", 0)
     ) / (1024.0 * 1024.0)
     return float(temp_mb), float(arg_out_mb)
-
-
-def _integrated_autocorr_time(series: np.ndarray) -> float:
-    """Estimate integrated autocorrelation time `tau_int >= 1` for shape `(T, B)` chains."""
-    # series: (T, B)
-    x = np.asarray(series, dtype=np.float64)
-    T, B = x.shape
-    mean = np.mean(x)
-    centered = x - mean
-    var = float(np.mean(centered**2))
-    if var < 1e-15 or T < 8:
-        return 1.0
-    max_lag = min(T // 4, 200)
-    tau = 1.0
-    for lag in range(1, max_lag + 1):
-        cov = float(np.mean(centered[:-lag] * centered[lag:]))
-        rho = cov / var
-        if rho <= 0.0:
-            break
-        tau += 2.0 * rho
-    return max(1.0, tau)
 
 
 def _periodic_fermion_orbitals(n_modes: int, n_occ: int, dtype) -> jax.Array:
@@ -435,8 +415,8 @@ def run_fixed_table_chains(
                 # Verify end-of-long-chain exactness & residual
                 obs_f_np = np.asarray(obs_full)
                 obs_l_np = np.asarray(obs_lrux)
-                tau_full = _integrated_autocorr_time(obs_f_np)
-                tau_lrux = _integrated_autocorr_time(obs_l_np)
+                tau_full = diagnostics(obs_f_np.T)["tau"]
+                tau_lrux = diagnostics(obs_l_np.T)["tau"]
                 full_ess_s = (total_props / tau_full) / full_s
                 lrux_ess_s = (total_props / tau_lrux) / lrux_s
                 speedup = full_s / lrux_s

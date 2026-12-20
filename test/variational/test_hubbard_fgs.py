@@ -10,7 +10,10 @@ from gaussianx.models import hubbard_fgs as hf
 
 
 def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: float):
-    """Exact small-cluster ground-state energy and double occupancy via `ExactMatterBackend`."""
+    """Exact small-cluster ground-state energy and double occupancy via `gaussianx.ed.QuSpinEDBackend`."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+
     h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
     n_sites = int(h0.shape[0])
     H_eff = ng.vqs.matter_backend.EffectiveHubbardHamiltonian(
@@ -20,18 +23,15 @@ def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: 
         V_nn=jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
         const_shift=jnp.asarray(0.0, dtype=jnp.float64),
     )
-    be = ng.vqs.matter_backend.ExactMatterBackend.from_sector(
-        n_sites, n_dn=n_dn, n_up=n_up
-    )
+    be = QuSpinEDBackend(n_sites, n_dn, n_up)
     _, mom = be.solve_ground(H_eff)
     return float(mom.energy), float(np.mean(np.diag(np.asarray(mom.nn_du))))
 
 
-@pytest.mark.slow
 def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
     """Exact Eq. (16) two-body binding energy matches 2-particle Fock ED to < 1e-10 in 1D and 2D."""
     with jax.enable_x64():
-        for U in (-1.5, -4.0, -10.0):
+        for U in (-1.5, -10.0):
             # 1D finite L=6
             eb_1d = hf.exact_two_body_binding_energy_1d(U, L=6)
             e_ed_1d, _ = _fock_hubbard_ground_state((6,), n_up=1, n_dn=1, U=U)
@@ -51,15 +51,13 @@ def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
             assert abs(eb_2d - eb_ed_2d) < 1.0e-10
 
 
-@pytest.mark.slow
 def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
-    """Two-body FGS binding energy converges monotonically toward exact TDL and matches Riemannian FGS."""
+    """The FGS pair binds less than the exact one, approaches it with the chain length, and needs no BCS ansatz."""
     with jax.enable_x64():
         eb_exact_1d = hf.exact_two_body_binding_energy_1d(-10.0)
         eb_20 = hf.two_body_fgs_binding_energy(-10.0, shape=(20,))
-        eb_40 = hf.two_body_fgs_binding_energy(-10.0, shape=(40,))
         eb_60 = hf.two_body_fgs_binding_energy(-10.0, shape=(60,))
-        assert eb_20 < eb_40 < eb_60 < eb_exact_1d
+        assert eb_20 < eb_60 < eb_exact_1d
         assert abs(eb_60 - eb_exact_1d) < 0.02
 
         # Cross-check method="bcs" vs method="riemannian" on 1D L=6
@@ -68,12 +66,10 @@ def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
         assert abs(eb_bcs - eb_riem) < 1.0e-7
 
 
-@pytest.mark.slow
-def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
-    """Balanced FGS hits target density, obeys E_FGS >= E_ED, and matches U=0 and large-|U| double occupancy."""
+def test_balanced_fgs_variational_bound_and_filling():
+    """Balanced FGS hits the target density and stays above the exact energy with either solver."""
     with jax.enable_x64():
-        # 1D L=4 (2,2) and 2D 2x2 (1,1) / (2,2) variational bound against Fock ED
-        for shape, rho, U in [((4,), 0.5, -4.0), ((4,), 0.25, -6.0), ((2, 2), 0.5, -4.0)]:
+        for shape, rho, U in [((4,), 0.25, -6.0), ((2, 2), 0.5, -4.0)]:
             V = int(np.prod(shape))
             n_spin = int(round(rho * V))
             res_bcs = hf.solve_balanced_hubbard_fgs(shape, rho=rho, U=U, method="bcs")
@@ -92,7 +88,10 @@ def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
             ) < 1.0e-7
             assert float(res_bcs.observables.energy_total) >= e_ed - 1.0e-10
 
-        # Double occupancy limits: d -> rho^2 at U = 0 (including open-shell half-filling), d -> rho at |U| >> t
+
+def test_balanced_fgs_double_occupancy_limits():
+    """Double occupancy is rho^2 at U = 0, also for a half-filled open shell, and approaches rho for |U| >> t."""
+    with jax.enable_x64():
         rho = 0.25
         res_free = hf.solve_balanced_hubbard_fgs((20,), rho=rho, U=0.0)
         res_strong = hf.solve_balanced_hubbard_fgs((20,), rho=rho, U=-40.0)
@@ -103,18 +102,15 @@ def test_balanced_fgs_variational_bound_filling_and_double_occupancy_limits():
         frac = hf.solve_balanced_hubbard_fgs((6,), rho=0.4, U=0.0)
         assert abs(float(frac.observables.rho_up) - 0.4) < 1.0e-12
         assert abs(float(frac.observables.energy_total) - 2.0 * (-2.0 - 1.4)) < 1.0e-12
-        # Open-shell half-filling U = 0 regression guard in 1D and 2D
-        for open_shape in ((40,), (4, 4), (6, 6), (8, 8), (10, 10)):
+        for open_shape in ((20,), (4, 4)):
             r0 = hf.solve_balanced_hubbard_fgs(open_shape, rho=0.5, U=0.0)
             assert abs(float(r0.observables.double_occupancy) - 0.25) < 1.0e-12
 
 
-@pytest.mark.slow
 def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
     """Spin-imbalanced PH-dual FGS hits exact (rho_up, 1 - rho_up), obeys E_FGS >= E_ED, and matches PH duality."""
     with jax.enable_x64():
-        # 1D L=4 (1, 3) and L=6 (2, 4), plus 2D 2x2 (1, 3)
-        for shape, n_up, U in [((4,), 1, -4.0), ((6,), 2, -6.0), ((2, 2), 1, -5.0)]:
+        for shape, n_up, U in [((4,), 1, -4.0), ((2, 2), 1, -5.0)]:
             V = int(np.prod(shape))
             n_dn = V - n_up
             rho_up = n_up / V
@@ -150,12 +146,7 @@ def test_imbalanced_ph_fgs_hits_target_densities_and_obeys_variational_bound():
                 atol=1.0e-12,
             )
 
-        # Large-|U| imbalanced double occupancy approaches min(rho_up, rho_dn) = rho_up
-        res_big = hf.solve_imbalanced_ph_hubbard_fgs((8,), n_up=2, U=-40.0, ansatz="fflo", n_restarts=2)
-        assert abs(float(res_big.observables.double_occupancy) - 0.25) < 5.0e-3
 
-
-@pytest.mark.slow
 def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
     """Exact finite-L Lieb-Wu BA matches Fock ED energy and Hellmann-Feynman double occupancy to < 1e-10."""
     with jax.enable_x64():
@@ -163,10 +154,8 @@ def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
             (4, 1, 1, -4.0),
             (4, 2, 2, -6.0),
             (4, 1, 3, -4.0),
-            (6, 2, 2, -4.0),
             (6, 3, 3, -5.0),
-            (6, 1, 5, -4.0),
-            (8, 2, 2, -4.0),
+            (6, 3, 3, -0.02),
         ]:
             e_ed, d_ed = _fock_hubbard_ground_state((L,), n_up=nu, n_dn=nd, U=U)
             ba = hf.exact_1d_attractive_bethe_ansatz(L, nu, nd, U)

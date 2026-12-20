@@ -508,18 +508,6 @@ def _rescale_xi_to_N_jax(xi: Array, target_N: Array, mult: Array) -> Array:
     return jax.lax.cond(max_lam2 > 1e-30, _solve, lambda: xi)
 
 
-def _rescale_xi_to_N(
-    xi_arr: np.ndarray | Array, target_N: float, mult: np.ndarray | Array
-) -> np.ndarray | Array:
-    r"""Scale $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) so $\langle N \rangle = N_{\mathrm{target}}$ to machine precision."""
-    out = _rescale_xi_to_N_jax(
-        jnp.asarray(xi_arr, dtype=jnp.float64),
-        jnp.asarray(float(target_N), dtype=jnp.float64),
-        jnp.asarray(mult, dtype=jnp.float64),
-    )
-    return np.asarray(out, dtype=np.float64) if isinstance(xi_arr, np.ndarray) else out
-
-
 @jax.jit
 def _solve_vacuum_cluster_jit(
     model: SphericalBosePolaron, xi_init: Array, target_N: Array, tol: Array, max_iter: Array
@@ -565,10 +553,10 @@ def _solve_vacuum_cluster_jit(
         dt_grow=1.4,
         dt_shrink=0.4,
         c1=0.0,
-        max_backtracks=0,
+        max_backtracks=25,
         adaptive=True,
     )
-    xi_fin = sol.x
+    xi_fin = sol.value
     G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi_fin)
     comps = model.energy_components(phi0, G, F)
     return {
@@ -579,7 +567,7 @@ def _solve_vacuum_cluster_jit(
         "R": model.cluster_radius(phi0, G),
         "mu_N": obj_and_grad(xi_fin)[1][1],
         "N": model.excitation_number(phi0, G),
-        "gnorm": sol.gradient,
+        "gnorm": sol.residual,
         "iters": sol.steps,
         "converged": sol.converged,
         "xi": xi_fin,
@@ -596,11 +584,14 @@ def solve_vacuum_cluster(
     *,
     l_max: int = 6,
     m: float = 1.0,
-    max_iter: int = 350,
+    max_iter: int = 2000,
     tol: float = 1e-8,
     init_xi: np.ndarray | None = None,
 ) -> dict[str, float | bool | int | np.ndarray]:
-    r"""Solve the $n_0 = 0, a_B = 0$ fixed-$\langle N \rangle$ many-body Efimov cluster problem (`2108.03175` Figs. 2–4)."""
+    r"""Solve the $n_0 = 0, a_B = 0$ fixed-$\langle N \rangle$ many-body Efimov cluster problem (`2108.03175` Figs. 2–4).
+
+    Raises `RuntimeError` when the largest gradient component is still above $10^{-5}$ after `max_iter` steps.
+    """
     if grid is None:
         grid = SphericalMomentumGrid.piecewise_gauss_legendre(
             cutoff=1.0, breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
@@ -624,6 +615,8 @@ def solve_vacuum_cluster(
         jnp.asarray(int(max_iter), dtype=jnp.int32),
     )
     E_f, N_f, gn_f = float(raw["E"]), float(raw["N"]), float(raw["gnorm"])
+    # Rounding of the energy can stop the descent before `tol`; the energy error is quadratic in the gradient.
+    solvers.SolveResult(None, raw["gnorm"], raw["iters"], raw["converged"] | (raw["gnorm"] < 1e-5)).checked()
     return {
         "E": E_f,
         "E_per_N": E_f / N_f,
@@ -635,7 +628,6 @@ def solve_vacuum_cluster(
         "mu_N": float(raw["mu_N"]),
         "N": N_f,
         "bound": bool(E_f < -1e-9 * (Lambda * Lambda / M) * target_N),
-        "converged": bool(raw["converged"]) or (gn_f < 1e-5),
         "iters": int(raw["iters"]),
         "gnorm": gn_f,
         "xi": np.asarray(raw["xi"], dtype=np.float64),
@@ -652,39 +644,34 @@ def vacuum_cluster_critical_a(
     l_max: int = 6,
     m: float = 1.0,
     a_lo: float = -7.0,
-    a_hi: float = -0.1,
-    tol: float = 1e-3,
+    tol: float = 1e-6,
     init_xi: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray | None]:
-    r"""Find critical scattering length $a_c(\langle N \rangle)$ where $E(\langle N \rangle)$ crosses zero via `solvers.bisect`."""
-    res_lo = solve_vacuum_cluster(M_over_m, a_lo, target_N, grid, l_max=l_max, m=m, init_xi=init_xi)
-    if not res_lo["bound"]:
-        return float("nan"), None
-    seed_xi = res_lo["xi"]
-    res_hi = solve_vacuum_cluster(M_over_m, a_hi, target_N, grid, l_max=l_max, m=m, init_xi=seed_xi)
-    if res_hi["bound"]:
-        return float(a_hi), res_hi["xi"]
+    r"""Critical scattering length $a_c(\langle N \rangle)$ where the lowest energy $E(\langle N \rangle)$ reaches zero.
 
-    def _bound_sign(a_val: float) -> float:
-        nonlocal seed_xi
+    The energy of a fixed state is $E = E_\mathrm{kin} + g\,B$, linear in the bare coupling $g$, so
+    a cluster bound at $g$ has zero energy at $g' = -E_\mathrm{kin} / B$ and binds there after
+    reoptimization. Repeating this from a cluster bound at `a_lo` is Newton's method on the concave
+    $E(g)$. Each solve starts at zero energy, below every dispersed state, and therefore stays on the
+    cluster. Returns `(a_c, xi)` once $a$ moves by at most `tol`, and `(nan, None)` if the cluster is
+    not bound at `a_lo`.
+    """
+    a_c, xi = float(a_lo), init_xi
+    cutoff = 1.0 if grid is None else float(grid.cutoff)
+    for _ in range(50):
         res = solve_vacuum_cluster(
-            M_over_m, a_val, target_N, grid, l_max=l_max, m=m, max_iter=250, init_xi=seed_xi
+            M_over_m, a_c, target_N, grid, l_max=l_max, m=m, tol=1e-6, init_xi=xi
         )
-        if res["bound"]:
-            seed_xi = res["xi"]
-            return -1.0
-        return 1.0
-
-    a_c, _, _ = solvers.bisect(
-        solvers.host(_bound_sign),
-        float(a_lo),
-        float(a_hi),
-        xtol=float(tol),
-        max_steps=32,
-        f_lower=-1.0,
-        f_upper=1.0,
-    )
-    return float(a_c), seed_xi
+        if not res["E"] < 0.0:
+            return (float("nan"), None) if xi is init_xi else (a_c, xi)
+        xi = res["xi"]
+        ratio = abs(res["E_int"]) / (res["E_kin_bos"] + res["E_kin_imp"])
+        # 1/g is proportional to 1/a - 2 cutoff / pi.
+        a_next = 1.0 / (ratio * (1.0 / a_c - 2.0 * cutoff / math.pi) + 2.0 * cutoff / math.pi)
+        if abs(a_next - a_c) <= tol:
+            return a_next, xi
+        a_c = a_next
+    raise RuntimeError(f"Critical scattering length moved by more than {tol} after 50 solves, at {a_c}")
 
 
 # ---------------------------------------------------------------------------
@@ -717,16 +704,6 @@ def _batched_harmonic_xi_svd_jax(E_batch: Array, D_batch: Array) -> tuple[Array,
     xi = 0.5 * (xi + jnp.swapaxes(xi, -1, -2))
     ok = ok & jnp.all(jnp.isfinite(xi))
     return jnp.where(ok, xi, 0.0), ok
-
-
-def _batched_harmonic_xi_svd(
-    E_batch: np.ndarray | Array, D_batch: np.ndarray | Array
-) -> np.ndarray | None:
-    r"""Condition-number-safe batched symplectic diagonalizer returning pure $\xi$ ($\|\xi\|_2 < 1$)."""
-    xi, ok = _batched_harmonic_xi_svd_jax(
-        jnp.asarray(E_batch, dtype=jnp.float64), jnp.asarray(D_batch, dtype=jnp.float64)
-    )
-    return np.asarray(xi, dtype=np.float64) if bool(ok) else None
 
 
 @jax.jit
@@ -976,7 +953,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bisect` refinement."""
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bracketed` refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -1003,7 +980,7 @@ def find_polaron_instability_a(
             return 1.0
         return -1.0
 
-    solvers.bisect(
+    solvers.bracketed(
         solvers.host(_stable_sign),
         lo,
         hi,

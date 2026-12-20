@@ -2,41 +2,50 @@
 {% import "benchmark_pair.md.j2" as figures with context %}
 {% from "tags.md.j2" import tag, tags, limits with context %}
 {% macro follow_up(row) -%}
-{% for key in linked.get(row.refs|default([])|first|default(""), []) %}
+{% for key in linked.get(row_anchor(row), []) %}
 {% set task = work[key] %}
 <br>[{{ tag(state(task),false) }}](../queue.md#task-{{ key }} "{{ task.compare|e }}")
 {%- endfor %}
 {%- endmacro %}
 
-{% macro cell(row, key, data) -%}
+{% macro cell(row, key) -%}
 {% if key == "status" -%}
 {{ tags(visible_tags(row,"ledger")) }}{% if row.limits is defined %} {{ limits(row) }}{% endif %}{% if row.detail is defined %} {{ row.detail }}{% endif %}{{ follow_up(row) }}
-{%- elif key == "item" -%}
-<span id="{{ row_anchor(page,data,row) }}"></span>{% if row.refs|default([])|length == 1 %}<a href="{{ links[row.refs[0]].url|e }}">{{ row.item }}</a>{% else %}{{ row.item }}{% endif %}
-{%- for entry in row._observations|default([])|unique(attribute="note") if visible_tags(entry,"scores") %}
-<br><a href="#{{ entry.id|e }}" title="{{ entry.note|e }}">{{ tags(visible_tags(entry,"scores"),link=false) }}</a>
+{%- for entry in row._observations|default([]) %}
+<br>{{ notes.link(entry) }}
 {%- endfor %}
+{%- for table in values.get(row_anchor(row), []) %}
+<br><a class="values-link" href="#{{ table.id }}">{{ table.guide|e }}</a>
+{%- endfor %}
+{%- elif key == "item" -%}
+<span id="{{ row_anchor(row) }}"></span>{% if row.refs|default([])|length == 1 %}<a href="{{ links[row.refs[0]].url|e }}">{{ row.item }}</a>{% else %}{{ row.item }}{% endif %}
 {%- else -%}
 {{ row[key] }}
 {%- endif %}
 {%- endmacro %}
 
-{% macro table(data, guide) -%}
-{% set partial = data.rows|selectattr("tags","defined")|selectattr("tags","contains","partial")|list|length %}
-<details class="guide comparison-table" markdown="1">
-<summary>{{ data.guide|default(guide)|e }} · {{ data.rows|length }} {{ "row" if data.rows|length==1 else "rows" }}{% if partial %} · {{ partial }} {{ vocabulary()["partial"].label|lower }}{% endif %}</summary>
+{% macro table(data) -%}
+<details class="guide comparison-table{% if data.id is not defined %} coverage-table{% endif %}"{% if data.id is defined %} id="{{ data.id }}" data-row-headers="{{ data.row_headers|default(1) }}"{% endif %} markdown="1">
+<summary>{{ coverage_title(data)|e }}</summary>
 
+{% if data.id is defined %}
+<div class="table-data" role="region" aria-label="{{ data.guide|e }}" tabindex="0" markdown="1">
+
+{% endif %}
 {% set fields = data.columns|default(columns) %}
 | {{ (fields.values() if fields is mapping else fields)|join(" | ") }} |
 |{% for column in fields %}{{ {"left": "---", "center": ":---:", "right": "---:"}[data.align[loop.index0] if data.align is defined else "left"] }}|{% endfor %}{{ "\n" -}}
 {% for row in data.rows %}
 {% if row is mapping %}
-| {% for key in fields %}{{ cell(row, key, data) }} |{% if not loop.last %} {% endif %}{% endfor %}{{ "\n" -}}
+| {% for key in fields %}{{ cell(row, key) }} |{% if not loop.last %} {% endif %}{% endfor %}{{ "\n" -}}
 {% else %}
 | {{ row|join(" | ") }} |
 {% endif %}
 {% endfor %}
 
+{% if data.id is defined %}
+</div>
+{% endif %}
 </details>
 {%- endmacro %}
 
@@ -67,13 +76,27 @@
 # {{ page.title }}{% if page.id is defined %} { #{{ page.id }} }{% endif %}
 
 
+{% set experiment = page.experiment_group is defined %}
+{% if experiment %}
+<div class="experiment-citation" markdown="1">
+
+**{{ page.experiment_group|e }} group** · {{ page.citation }}
+{% if page.source_data is defined %}
+
+<span class="experiment-sources">Source data{% for name, url in page.source_data.items() %} · <a href="{{ url|e }}">{{ name|e }}</a>{% endfor %}</span>
+{% endif %}
+
+</div>
+
+{% endif %}
 <!-- illustration: {{ page.illustration }} -->
 
 {% if page.intro is defined %}
 {{ page.intro }}
 
 {% endif %}
-<div class="bench-meta" markdown="1">
+{% set first_ledger = experiment and blocks and blocks[0].ledger is defined %}
+<div class="bench-meta{% if experiment %} experiment-meta{% endif %}" markdown="1">
 {% if page.scope_note is defined %}
 {{ tags(summary_tags(page)) }} {{ measurement_text(page.scope_note, page) }}
 
@@ -84,6 +107,19 @@
 [Not audited yet](../protocol.md#independent-audit)
 
 {% endif %}
+{% if experiment %}
+<div class="experiment-tools" markdown="1">
+{% endif %}
+{% if experiment %}
+{% if page.conventions is defined %}
+<details markdown="1">
+<summary>Experimental parameters and notation</summary>
+
+{{ page.conventions }}
+
+</details>
+{% endif %}
+{% else %}
 <details markdown="1">
 <summary>{{ page.method_label|e }}</summary>
 
@@ -100,9 +136,19 @@
 {% endif %}
 
 </details>
+{% endif %}
 
-{% if entries %}
-{{ notes.directory(entries, draft) }}
+{% if findings %}
+{{ notes.directory("Findings", findings, draft) }}
+{% endif %}
+{% if performance %}
+{{ notes.directory("Performance", performance) }}
+{% endif %}
+{% if first_ledger %}
+{{ table(blocks[0].ledger) }}
+{% endif %}
+{% if experiment %}
+</div>
 {% endif %}
 </div>
 
@@ -110,16 +156,20 @@
 {{ notes.observation(note) }}
 {% endfor %}
 {% for block in blocks %}
-{% for id in block.ids %}
-<a id="{{ id|e }}"></a>
+{% for id in block.ids if block.table is defined or id != block.ids[0] %}
+<a id="{{ id|e }}" data-display="{{ (block.table.id if block.table is defined else block.ids[0])|e }}"></a>
 
 {% endfor %}
-{% if block.figure is defined %}
-{{ figures.comparison(block.figure) }}
+{% if block.figure is defined and block.figure.task is defined %}
+{{ figures.alternatives(block.figure, block.ids|first|default("")) }}
+{% elif block.figure is defined %}
+{{ figures.comparison(block.figure, block.ids|first|default("")) }}
 {% elif block.ledger is defined %}
-{{ table(block.ledger, "Figure guide") }}
+{% if not (loop.first and first_ledger) %}
+{{ table(block.ledger) }}
+{% endif %}
 {% elif block.table is defined %}
-{{ table(block.table, "Compare values") }}
+{{ table(block.table) }}
 {% elif block.caption is defined %}
 {{ figures.paper_caption(block.caption.text, block.caption) }}
 {% elif block.gallery is defined %}
@@ -137,6 +187,10 @@
 {% if block.coverage is defined %}{{ tags(visible_tags(results[block.coverage], "figure")) }} {{ limits(results[block.coverage]) }} {% endif %}{{ block.text }}
 {% endif %}
 
+{% for table in block.tables %}
+[{{ table.guide }}](#{{ table.id }})
+
+{% endfor %}
 {% for note in block.attached %}
 {{ notes.observation(note) }}
 {% endfor %}

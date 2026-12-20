@@ -18,17 +18,17 @@ In the [Kerr oscillator notebook](user_guide/lcgs.ipynb#kerr), [`RealTime`](refe
 
 <div class="problem-grid questions" markdown="1">
 
-- [:physics-charge-order: **Hubbard–Holstein** Spin or charge order?](benchmarks/electron_phonon/wang_2020_ngsed.md)
-- [:physics-gauge: **Lattice gauge fields** When does a string break?](benchmarks/lgt/sala_2018_lgt.md)
-- [:physics-bose-polaron: **Bose polarons** How dense is the cloud?](benchmarks/polarons/christianen_bose_polaron.md)
+- [:physics-charge-order: **Hubbard–Holstein** Spin and charge order](benchmarks/electron_phonon/wang_2020_ngsed.md)
+- [:physics-gauge: **Lattice gauge fields** String breaking](benchmarks/lgt/sala_2018_lgt.md)
+- [:physics-bose-polaron: **Bose polarons** Density near the impurity](benchmarks/polarons/christianen_bose_polaron.md)
 
 </div>
 
 [Benchmark sizes and limits](benchmarks/index.md) · [Help reproduce a figure](benchmarks/queue.md) · [Notation and units](notation.md) · [Figure gallery](illustrations.md)
 
-## How much does a single determinant miss? { #navigation }
+## Energy variance in Slater determinant expansions { #navigation }
 
-An eigenstate has zero energy variance. [Check two sites](user_guide/examples.md), then try an [eight-site ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
+An eigenstate has zero energy variance. The examples compare a [two-site system](user_guide/examples.md) and an [eight-site ring](user_guide/quickstart.ipynb) with hopping $t$ and nearest-neighbor repulsion $V$.
 
 <figure class="doc-figure" markdown="1">
 

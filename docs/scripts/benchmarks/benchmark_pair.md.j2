@@ -8,16 +8,22 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro pane(panel, reproduction=false, row=none) %}
+{% macro pane(panel, reproduction=false, row=none, key="", title="", task=none) %}
 {% set path = "../../assets/benchmarks/" ~ panel.image %}
-<div class="fig-pane" markdown="1">
+<div class="fig-pane"{% if key %} data-choice="{{ key|e }}" data-label="{{ title|e }}"{% endif %} markdown="1">
 <div class="fig-pane-label{% if reproduction %} repro{% endif %}" markdown="span">
-{% if reproduction %}
+{% if reproduction and key %}
+{{ title|e }} {{ tags([panel.coverage]) }}
+{% elif reproduction %}
 GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {%- if row and visible_tags(row, "figure") %} {{ tags(visible_tags(row, "figure")) }} {{ limits(row) }}{% if row.detail is defined %} {{ row.detail }}{% endif %}{% endif %}
 
 {% else %}
+{% if panel.ref is defined and panel.ref in experiment_sources|default({}) %}
+<a href="{{ page.urls[panel.ref]|e }}" title="{{ experiment_sources[panel.ref]|e }} · {{ panel.source|e }}">Published · {{ page.experiment_group|e }} group</a>
+{% else %}
 {{ source(panel, "Published · ") }}
+{% endif %}
 {% endif %}
 </div>
 <div class="fig-pane-canvas" markdown="1">
@@ -25,6 +31,22 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 [![{{ panel.alt }}]({{ path }})]({{ path }})
 
 </div>
+{% if task %}
+<div class="fig-reading" markdown="1">
+
+{{ measurement_text(panel.result if reproduction else task.observation, page) }}
+
+{% if reproduction %}
+<button class="fig-method" type="button" aria-controls="{{ task.id }}-{{ key }}-method" aria-expanded="false" hidden>Method and limits</button>
+{% else %}
+<div class="fig-source" markdown="1">
+
+{{ panel.caption }}
+
+</div>
+{% endif %}
+</div>
+{% endif %}
 </div>
 {% endmacro %}
 
@@ -41,9 +63,129 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 </details>
 {% endmacro %}
 
-{% macro comparison(figure) %}
+{% macro implementation(name) %}
+{% set procedure = page.implementations[name] %}
+<div class="fig-implementation" data-implementation="{{ name|e }}" markdown="1">
+{% if procedure.method is defined %}
+
+{{ procedure.method }}
+{% endif %}
+{% if procedure.compute is defined %}
+
+{{ procedure.compute }}
+{% endif %}
+{% if procedure.modules is defined or procedure.code is defined %}
+
+<span class="fig-code">{% for name, file in procedure.code|default({})|items %}<a href="{{ repo }}/blob/main/benchmarks/{{ file|e }}">{{ name|e }}</a>{% endfor %}{% for module in procedure.modules|default([]) %}<code>{{ module|e }}</code>{% endfor %}</span>
+{% endif %}
+
+</div>
+{% endmacro %}
+
+{% macro theory_caption(task, key, result) %}
+{% set definition = page.theories[key] %}
+<section class="fig-calculation" id="{{ task.id }}-{{ key }}-method" data-theory="{{ key|e }}" aria-label="{{ definition.label|e }} method" markdown="1">
+
+**{{ definition.label|e }}.** {{ definition.model|e }}. {{ definition.method }}
+
+{{ measurement_text(result.settings, page) }}
+
+{% if result.limits is defined %}
+**Limits.** {{ measurement_text(result.limits, page) }}
+
+{% endif %}
+{{ implementation(result.implementation) }}
+{% for detail in result.details|default([]) %}
+**{{ detail.title|e }}**
+
+{{ measurement_text(detail.body, page) }}
+
+{% endfor %}
+</section>
+{% endmacro %}
+
+{% macro theory_table(task) %}
+{% set total = task.scores|sum(attribute='total') %}
+{% set available = task.scores|rejectattr('exclusion')|list|length %}
+{% set has_reference = task.theories.values()|selectattr("coverage", "equalto", "reference")|list|length %}
+<section class="fig-scores" aria-label="Theory comparison" data-points="../../{{ task.point_file|e }}" markdown="1">
+<div class="fig-score-heading">
+{% if available %}
+<span>Mean absolute error</span>
+{% else %}
+<span>Measurements</span>
+{% endif %}
+</div>
+<div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
+<table>
+<thead{% if not available %} hidden{% endif %}><tr><th scope="col">Observable</th><th scope="col">Points</th>
+{% for key in task.theories %}
+<th scope="col" data-score="{{ key|e }}">{{ page.theories[key].label|e }}</th>
+{% endfor %}
+</tr></thead>
+<tbody>
+{% for group in task.scores %}
+<tr data-observable="{{ group.observable|e }}">
+<th scope="row">{{ group.observable|e }}</th>
+{% if group.exclusion %}
+<td class="fig-excluded" colspan="{{ task.theories|length + 1 }}">{{ group.exclusion|e }}{% if group.total > 1 %} · {{ group.total }} points{% endif %}</td>
+{% else %}
+<td class="fig-common">{% if group.methods %}{{ group.common }}{% if group.common != group.total %}/{{ group.total }}{% endif %} {{ "shared" if group.methods > 1 else "usable" }}{% else %}—{% endif %}</td>
+{% for key, score in group.scores.items() %}
+<td data-score="{{ key|e }}" data-label="{{ page.theories[key].label|e }}"{% if score.count %} data-within="{{ score.within }}/{{ score.count }}"{% endif %}>
+{% if score.mae is not none %}
+<span class="fig-error">{{ "%.4g"|format(score.mae) }}</span>
+{% if score.reference %}<span class="fig-fit-count">({{ score.count }}/{{ group.total }})</span>{% endif %}
+{% else %}
+<span class="fig-unresolved">{% if score.missing == group.total %}No prediction{% elif score.usable %}No shared points{% else %}Inconclusive{% endif %}</span>
+{% endif %}
+</td>
+{% endfor %}
+{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+{% if available and has_reference %}
+<div class="fig-key" markdown="span">
+Parentheses give the number of measurements used for the calibration curve.
+</div>
+{% endif %}
+<details class="fig-resources" markdown="1">
+<summary>Data and reproduction</summary>
+
+{{ task.compare }}
+
+[{{ total }} measurements with predictions and diagnostics]({{ repo }}/blob/main/benchmarks/{{ task.data }}) · [Task record](../queue.md#task-{{ task.id }})
+{% for label, file in task.resources|default({})|items %}
+· [{{ label|e }}]({{ repo }}/blob/main/benchmarks/{{ file }})
+{% endfor %}
+
+</details>
+</section>
+{% endmacro %}
+
+{% macro alternatives(figure, id) %}
+{% set task = figure.task %}
+<div class="fig-pair" data-task="{{ task.id|e }}"{% if id %} id="{{ id|e }}"{% endif %} markdown="1">
+<div class="fig-pair-grid" markdown="1">
+{{ pane(figure.paper, key="published", title="Published · " ~ figure.paper.source, task=task) }}
+{% for key, item in task.theories.items() %}
+{{ pane(item, true, key=key, title=page.theories[key].label, task=task) }}
+{% endfor %}
+</div>
+{% for key, item in task.theories.items() %}
+{{ theory_caption(task,key,item) }}
+{% endfor %}
+{{ theory_table(task) }}
+</div>
+{% endmacro %}
+
+{% macro comparison(figure, id="") %}
 {% set row = results.get(figure.paper.ref, results.get(panel_refs(figure.paper)[0])) if figure.paper is defined else none %}
-<div class="fig-pair" markdown="1">
+<div class="fig-pair"{% if id %} id="{{ id|e }}"{% endif %} markdown="1">
 <div class="fig-pair-grid{% if figure.paper is not defined or figure.calculation is not defined %} single{% endif %}" markdown="1">
 {% if figure.paper is defined %}
 {{ pane(figure.paper) -}}
@@ -65,6 +207,14 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 
 {{ measurement_text(figure.result, page) }}
 
+{% if figure.calculation.implementation is defined %}
+<details markdown="1">
+<summary>Method and settings</summary>
+
+{{ implementation(figure.calculation.implementation) }}
+
+</details>
+{% endif %}
 {% for detail in figure.details|default([]) %}
 <details markdown="1">
 <summary>{{ detail.title|e }}</summary>

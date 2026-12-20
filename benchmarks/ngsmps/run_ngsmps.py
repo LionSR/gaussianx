@@ -7,7 +7,7 @@ zero ``argparse``) targeting the real-space NGSMPS methodology of Jiang & Shi
 
 1. **Exact $2\times 4$ cross-check ($N = 8$, half-filled $(4, 4)$, $D = 4{,}900$):**
    Real-space ``WeylLangFirsov`` + ``BosonGaussian`` NGSMPS (``QuimbMPSBackend``,
-   ``snake_order_2d(4, 2)``) benchmarked point-by-point against ``ExactMatterBackend``
+   ``snake_order_2d(4, 2)``) benchmarked point-by-point against ``QuSpinEDBackend``
    across $\lambda = g^2 / (t\omega_0) \in [0, 2.4]$ at $U/t = 3.0$, $\omega_0/t = 2.0$.
 
 2. **Beyond-ED $2\times 6$ cylinder crossover ($N = 12$, half-filled $(6, 6)$,
@@ -51,9 +51,10 @@ from gaussianx.experiment import (
     run_cli,
     write_rows,
 )
+from gaussianx.ed import QuSpinEDBackend
 from gaussianx.models.ngsed import solve_ngsmps_realspace_ground
 from gaussianx.transformations.displacement import WeylLangFirsov
-from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
+from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 BENCH_DIR = Path(__file__).resolve().parent
 
@@ -68,7 +69,7 @@ class NGSMPSBenchmarkTask(Choice):
 
 
 class ExactCheck2x4(NGSMPSBenchmarkTask):
-    """Exact 2x4 (N=8, half-filled) cross-check: QuimbMPSBackend vs ExactMatterBackend."""
+    """Exact 2x4 (N=8, half-filled) cross-check: QuimbMPSBackend vs QuSpinEDBackend."""
 
     Lx: int = 4
     Ly: int = 2
@@ -228,10 +229,11 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
         order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
-        ed_be = ExactMatterBackend.from_sector(N, n_half, n_half, lanczos_m=48)
-        res_ed = solve_ngsmps_realspace_ground(
-            t_bare, cfg.U, g, cfg.omega, ed_be, max_iter=45, tol=1e-10, squeezing="diagonal"
-        )
+        ed_be = QuSpinEDBackend(N, n_half, n_half)
+        res_ed_run = solve_ngsmps_realspace_ground(
+            t_bare, cfg.U, g, cfg.omega, ed_be, tol=1e-10, squeezing="diagonal"
+        ).checked()
+        res_ed = res_ed_run.value
         t_ed = time.perf_counter() - t0
 
         t1 = time.perf_counter()
@@ -252,9 +254,10 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
                 site_order=order,
             ),
         )
-        res_mps = solve_ngsmps_realspace_ground(
-            t_bare, cfg.U, g, cfg.omega, mps_be, max_iter=45, tol=cfg.tol, squeezing="diagonal"
-        )
+        res_mps_run = solve_ngsmps_realspace_ground(
+            t_bare, cfg.U, g, cfg.omega, mps_be, tol=cfg.tol, squeezing="diagonal"
+        ).checked()
+        res_mps = res_mps_run.value
         t_mps = time.perf_counter() - t1
 
         obs_ed = measure_realspace_observables(
@@ -283,8 +286,8 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
             "n_ph_mps": obs_mps["n_ph"],
             "w_loc_ratio_mps": obs_mps["w_loc_ratio"],
             "t_eff_ratio_mps": obs_mps["t_eff_ratio"],
-            "iters_ed": len(res_ed.history),
-            "iters_mps": len(res_mps.history),
+            "iters_ed": res_ed_run.steps,
+            "iters_mps": res_mps_run.steps,
             "wall_s_ed": t_ed,
             "wall_s_mps": t_mps,
         }
@@ -322,18 +325,18 @@ def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
         use_multi = 1.4 <= cfg.lam <= 2.3
         init_frac = None if use_multi else (0.15 if cfg.lam < 1.4 else 0.92)
         init_W = None if init_frac is None else (init_frac * (g / cfg.omega)) * jnp.eye(N, dtype=jnp.float64)
-        res = solve_ngsmps_realspace_ground(
+        run = solve_ngsmps_realspace_ground(
             t_bare,
             cfg.U,
             g,
             cfg.omega,
             mps_be,
-            max_iter=14,
             tol=cfg.tol,
             squeezing="diagonal",
             init_W_x=init_W,
             multi_start=use_multi,
-        )
+        ).checked()
+        res = run.value
         wall = time.perf_counter() - t0
         obs = measure_realspace_observables(
             cfg.Lx, cfg.Ly, coords, bonds, res.weyl, res.bosons.Delta_R, res.bosons.Gamma_b, res.moments, g=g, omega=cfg.omega
@@ -344,7 +347,7 @@ def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
             "E": float(res.energy),
             "E_per_site": float(res.energy) / N,
             "number_var": float(var_dn + var_up),
-            "iters": len(res.history),
+            "iters": run.steps,
             "wall_s": wall,
             **obs,
         }
@@ -407,21 +410,21 @@ def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
         else:
             init_frac = 0.15 if cfg.lam < 1.5 else 0.92
             init_W = (init_frac * (g / cfg.omega)) * jnp.eye(N, dtype=jnp.float64)
-            res = solve_ngsmps_realspace_ground(
+            run = solve_ngsmps_realspace_ground(
                 t_bare,
                 cfg.U,
                 g,
                 cfg.omega,
                 mps_be,
-                max_iter=14,
                 tol=cfg.tol,
                 squeezing="diagonal",
                 init_W_x=init_W,
                 multi_start=False,
-            )
+            ).checked()
+            res = run.value
             m_st = res.matter_state
             energy = float(res.energy)
-            iters = len(res.history)
+            iters = run.steps
             obs = measure_realspace_observables(
                 cfg.Lx, cfg.Ly, coords, bonds, res.weyl, res.bosons.Delta_R, res.bosons.Gamma_b, res.moments, g=g, omega=cfg.omega
             )
@@ -540,7 +543,7 @@ def plot_figure(
     with style():
         fig, axes = plt.subplots(2, 2, figsize=(7.8, 5.9))
 
-        # --- Panel (a): 2x4 exact cross-check vs ExactMatterBackend ---
+        # --- Panel (a): 2x4 exact cross-check vs QuSpinEDBackend ---
         ax = axes[0, 0]
         if exact_rows:
             lams = np.array([r["lam"] for r in exact_rows])

@@ -46,7 +46,6 @@ FIG4_OMEGA = 0.5
 T_MATRIX_HALF_WIDTH = 500  # 1001 sites, the bath size of the paper's DMRG
 MAX_HALF_WIDTH = 1200  # longer bound states are skipped; the paper's 1000 sites would not hold them either
 WIDTH_FACTOR = 10.0  # half-width of the diagonalized chain in units of the variational xi_g
-MAX_RESTARTS = 300  # Lanczos cycles of 80 steps; the gap closes at weak coupling
 RESIDUAL = 1e-9  # points with a larger residual norm are not stored
 
 VARIATIONAL_FIELDS = (
@@ -97,7 +96,7 @@ def run_variational() -> None:
             f"{time.perf_counter() - start:.1f} s",
             flush=True,
         )
-    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS, lineterminator="\n")
+    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS)
 
 
 def exact_points(max_dimension: float) -> list[dict]:
@@ -143,7 +142,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
         return
     else:
         chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width)
-        state = bi.exact_fock_bound_state(chain, N, max_restarts=MAX_RESTARTS)
+        state = bi.exact_fock_bound_state(chain, N)
         row |= {"method": "fock", "half_width": half_width, "dimension": point["dimension"]}
         if not state.residual < RESIDUAL:
             print(f"not converged N={N} Delta={Delta:+.1f} Omega={Omega}: residual {state.residual:.1e}", flush=True)
@@ -166,7 +165,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
         "binding_energy": repr(float(binding_energy(energy, Delta))),
         "seconds": f"{time.perf_counter() - start:.1f}",
     }
-    write_rows(point_file(point), [row], EXACT_FIELDS, lineterminator="\n")
+    write_rows(point_file(point), [row], EXACT_FIELDS)
     print(
         f"exact N={N} Delta={Delta:+.1f} Omega={Omega}: {row['method']}, M={row['half_width']}, "
         f"dim={row.get('dimension', 'n/a')}, E={energy:.10f}, residual={row.get('residual', 'n/a')}, {row['seconds']} s",
@@ -177,7 +176,7 @@ def run_exact(point: dict, max_dimension: float) -> None:
 def run_collect() -> None:
     rows = stored_rows()
     ordered = [rows[key] for key in sorted(rows, key=lambda key: (key[0], -key[1], -key[2]))]
-    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS, lineterminator="\n")
+    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS)
     for path in POINTS.glob("*.csv"):
         path.unlink()
     print(f"collected {len(ordered)} points into {DATA / 'exact.csv'}")

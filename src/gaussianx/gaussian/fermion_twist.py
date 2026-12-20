@@ -122,7 +122,7 @@ def _fast_twist_expect_0(Gamma_m: Array, alpha: Array) -> Array:
 
     def _general(args):
         gm, a = args
-        B, _, perm_sign = _twist_kernel(gm, a)
+        B, _, perm_sign = twist_matrix(gm, a)
         upper = jnp.triu(B, 1)
         return perm_sign * _fermix_pf(upper - upper.mT, skew_symmetrize=False)
 
@@ -139,7 +139,7 @@ def _fast_twist_expect_0_jvp(primals, tangents):
     Gamma_m, alpha = primals
     dGamma_m, dalpha = tangents
     (B, _, perm_sign), (dB, _, _) = jax.jvp(
-        _twist_kernel, (Gamma_m, alpha), (dGamma_m, dalpha)
+        twist_matrix, (Gamma_m, alpha), (dGamma_m, dalpha)
     )
     upper_B = jnp.triu(B, 1)
     B_skew = upper_B - upper_B.mT
@@ -199,8 +199,23 @@ def _slice_fermion_majorana(
     return Gm_s, alpha_s, rows_s
 
 
-def _twist_kernel(Gamma_m: Array, alpha: Array):
-    r"""Build asymmetric skew Pfaffian matrix $B$ and scaling vector `s_vec`."""
+def twist_matrix(Gamma_m: Array, alpha: Array) -> tuple[Array, Array, float]:
+    r"""Skew matrix whose Pfaffian is the twisted expectation $\langle e^{i \boldsymbol{\alpha} \cdot \mathbf{n}} \rangle$.
+
+    Parameters
+    ----------
+    Gamma_m : Array
+        Real antisymmetric $2N \times 2N$ Majorana covariance of a Gaussian state.
+    alpha : Array
+        Twist angles $\alpha_j$, shape `(N,)`.
+
+    Returns
+    -------
+    tuple[Array, Array, float]
+        `(B, s_vec, perm_sign)` with $\langle e^{i \boldsymbol{\alpha} \cdot \mathbf{n}} \rangle
+        = \mathrm{perm\_sign} \cdot \mathrm{Pf}(B)$. `s_vec` is the Majorana row scaling used to
+        border $B$ with operator insertions, as in `fermion_twisted_expect`.
+    """
     N = Gamma_m.shape[-1] // 2
     cdtype = jnp.result_type(Gamma_m, alpha, 1j)
     alpha_c = jnp.asarray(alpha, dtype=cdtype)
@@ -241,10 +256,10 @@ def fermion_twisted_expect(
     if rows_majorana is None or rows_majorana.shape[-2] == 0:
         if Gamma_m.ndim == 2 and N > 0:
             return _fast_twist_expect_0(Gamma_m, alpha)
-        B, _, perm_sign = _twist_kernel(Gamma_m, alpha)
+        B, _, perm_sign = twist_matrix(Gamma_m, alpha)
         return perm_sign * _fast_pf(B)
 
-    B, s_vec, perm_sign = _twist_kernel(Gamma_m, alpha)
+    B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
 
     L = jnp.asarray(rows_majorana, dtype=B.dtype)
     k = L.shape[-2]
@@ -314,7 +329,7 @@ def fermion_twisted_2pt(
         rows_right = rows_right[..., idx_2]
 
     N = Gamma_m.shape[-1] // 2
-    B, s_vec, perm_sign = _twist_kernel(Gamma_m, alpha)
+    B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
     pf_B, G_B = _fast_pf_and_adjugate(B) if B.ndim == 2 else pf_and_adjugate(B)
     I_m_iG = jnp.eye(2 * N, dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
 
@@ -395,7 +410,7 @@ def fermion_twisted_2pt_pair(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
-    B_p, s_p, perm_sign = _twist_kernel(Gamma_m, alpha)
+    B_p, s_p, perm_sign = twist_matrix(Gamma_m, alpha)
     pf_p, G_p = _fast_pf_and_adjugate(B_p)
     D = jnp.concatenate([-jnp.ones(N, dtype=Gamma_m.dtype), jnp.ones(N, dtype=Gamma_m.dtype)])
     pf_m = jnp.conj(pf_p)

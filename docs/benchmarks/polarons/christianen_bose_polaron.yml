@@ -32,7 +32,7 @@ papers:
     authors: Christianen et al. (2023)
     comparison: Figs. 1–13
     coverage: |-
-      Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller.
+      Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller. Fig. 6 differs at two of six endpoints.
     references:
       2306-eq44: S6.E44
       2306-eq91: A3.E91
@@ -93,28 +93,36 @@ compute: |-
   Multi-core CPU workstation & CPU node (float64) · spherical-wave momentum grids (`n_grid = 18–64`, $l_{\max} = 3\text{–}6$, plus $l_{\max} \le 10$ Efimov STM thresholds and 800-point Landau scans) with multiprocessing row parallelization for Figs. 1 & 7 · cached data re-renders in under 2 s (`--plot-only`). The `arXiv:1604.06469` comparison takes 5 min on 2 cores of a CPU node (1.4 GB).
 
 notes:
-  - note: Which unstable branches are outside the calculation in Figs. 6–7?
-    tags: [method]
+  - id: note-which-unstable-branches-are-outside-the-calculation-in-figs-67
+    note: Which unstable branches are outside the calculation in Figs. 6–7?
+    tags: [inferred, method]
     refs: [2108-fig6, 2108-fig7]
     body: |-
-      `solve_bose_polaron` finds the stable or metastable Gaussian polaron minimum up to the static breakdown boundary $a^*$. Crosses in [Fig. 7][2108-fig7] and the black solid line in [Fig. 6][2108-fig6] mark $a^*$. It also computes the vacuum threshold $N_c(a)$ (black curve). Two secondary features from the published figures are not separately tracked:
+      `solve_bose_polaron` finds the stable or metastable Gaussian polaron minimum up to the static breakdown boundary $a^*$. Crosses in [Fig. 7][2108-fig7] and the black solid line in [Fig. 6][2108-fig6] mark $a^*$. It also computes the vacuum threshold $N_c(a)$ (black curve).
+
+      Here $a^*$ is an operational quantity. `polaron_phase_maps.py` continues the solution along $a$ and bisects on the solver's `stable` flag. That flag is the convergence flag of the fixed-point iteration (finite $\langle N_{\mathrm{ex}}\rangle \le 10^3$ within the iteration limit). No stability matrix is diagonalized, so the plotted $a^*$ is the scattering length at which our solver stops converging. Identifying it with the published breakdown line is our assumption.
+
+      Two secondary features from the published figures are not separately tracked:
 
       - The unstable barrier saddle branches (colored solid lines descending from $N_c(a)$ in published Fig. 7). Finding them requires constrained saddle tracking at fixed $N_{\mathrm{ex}}$ inside a condensate.
       - The narrow dynamical-instability sliver and diamond markers near $a^*$ in Figs. 6(a) and 7(a). Finding them requires linearizing real-time Bogoliubov–de Gennes fluctuations of the full $\ell$-coupled Gaussian state around the converged polaron minimum.
 
-  - note: Account for the basis when comparing the density peaks in Fig. 4
+  - id: note-account-for-the-basis-when-comparing-the-density-peaks-in-fig-4
+    note: Account for the basis when comparing the density peaks in Fig. 4
     tags: [s3, c3, basis]
     refs: [2306-fig4]
     body: |-
-      Our converged continuum quadrature ($N_k = 40, l_{\max} = 4$) gives $14\text{–}30\%$ taller core peaks (`79.3, 40.6, 20.8, 9.9, 3.9` vs. printed `~69, 35, 17.5, 8.0, 2.9`) than published [Fig. 4][2306-fig4]. It also reaches slightly deeper variational cluster energies. As [Sec. 2.2][2306-sec22] (Footnote 1) of arXiv:2306.09075 notes, the published runs used 5–20 non-orthogonal Gaussian orbitals per angular momentum. Near linear dependence in that basis causes stiffness and limits convergence to $\sim 5\%$ in strongly correlated, strongly repulsive regimes. Our orthogonal continuum momentum grid avoids linear-dependence stalling and reaches a slightly lower variational energy.
+      Our converged continuum quadrature ($N_k = 40, l_{\max} = 4$) gives $15\text{–}36\%$ taller core peaks (`79.6, 40.8, 20.9, 9.9, 3.9` in `data_2306_part1.nc` vs. `~69, 35, 17.5, 8.0, 2.9` read from the printed panel) than published [Fig. 4][2306-fig4]. It also reaches slightly deeper variational cluster energies. As [Sec. 2.2][2306-sec22] (Footnote 1) of arXiv:2306.09075 notes, the published runs used 5–20 non-orthogonal Gaussian orbitals per angular momentum. Near linear dependence in that basis causes stiffness and limits convergence to $\sim 5\%$ in strongly correlated, strongly repulsive regimes. Our orthogonal continuum momentum grid avoids linear-dependence stalling and reaches a slightly lower variational energy.
 
-  - note: Use the density marked inside Fig. 7(b)
+  - id: note-use-the-density-marked-inside-fig-7b
+    note: Use the density marked inside Fig. 7(b)
     tags: [s1, c4, labels]
     refs: [2306-fig7]
     body: |-
       In `results.tex` of arXiv:2306.09075, the printed [Fig. 7][2306-fig7] caption repeats `a) n_0 L_g^3 = 10^{-6} and b) n_0 L_g^3 = 10^{-6}`. Both the label inside panel (b) and [Section 5.3][2306-sec53] state $n_0 L_g^3 = 10^{-4}$ for panel (b). Our reproduction uses the densities $10^{-6}$ and $10^{-4}$.
 
-  - note: Restore the factors in the Landau equations for Figs. 9–12
+  - id: note-restore-the-factors-in-the-landau-equations-for-figs-912
+    note: Restore the factors in the Landau equations for Figs. 9–12
     tags: [s4, c5, formula]
     refs: [2306-fig9, 2306-fig10, 2306-fig11, 2306-fig12, 2306-eq44]
     body: |-
@@ -126,7 +134,8 @@ notes:
 
       The match also uses exact two-body Numerov calibration for the bare Gaussian coupling $U(a_B/L_U)$ and keeps both $G_1$ contractions ($U'_{10} + U_{10}$).
 
-  - note: Shift the scattering length to match the peaks in Figs. 2 and 3
+  - id: note-shift-the-scattering-length-to-match-the-peaks-in-figs-2-and-3
+    note: Shift the scattering length to match the peaks in Figs. 2 and 3
     tags: [s2, c4, inferred, parameters]
     refs: [1604-fig2, 1604-fig3]
     question:
@@ -142,7 +151,8 @@ notes:
       A difference of about `0.2%` between the sum in [Eq. (2)][1604-eq2] and the sum over the modes in [Eq. (5)][1604-eq5] would shift the coupling by this amount. The paper does not describe its momentum grid, so the cause is unconfirmed. The two figures need different shifts.
     next_check: Find the momentum grid and the evaluation of the sum in Eq. (2) used for Figs. 2 and 3.
 
-  - note: T-matrix scheme of Fig. 4
+  - id: note-t-matrix-scheme-of-fig-4
+    note: T-matrix scheme of Fig. 4
     tags: [s2, c2, method]
     refs: [1604-fig4]
     parts:
@@ -156,7 +166,8 @@ notes:
         body: |-
           Panel (b) is computed as the first iteration, which shows every feature the supplement describes. By eye the published attractive branch lies somewhat lower and the repulsive peak is more pronounced. Further iterations or another treatment of the inner T-matrix could account for this; neither is checked, and the supplement does not say which scheme it used. A converged real-frequency iteration needs the dressed propagator on a momentum and frequency grid, with the angular average over $\vert\mathbf{p} - \mathbf{k}\vert$ done numerically, and is not computed.
 
-  - note: Read the broadening and the dimer line from the figures
+  - id: note-read-the-broadening-and-the-dimer-line-from-the-figures
+    note: Read the broadening and the dimer line from the figures
     tags: [missing]
     refs: [1604-fig1, 1604-fig2]
     body: |-
@@ -185,7 +196,8 @@ content:
         status: Status
         result: Key Match / Discrepancy Notes
       rows:
-        - item: Fig. 1
+        - id: coverage-1-1
+          item: Fig. 1
           description: Schematic stable / metastable / unstable regimes
           type: Schematic
           result: Conceptual illustration with schematic dashed cluster curves
@@ -215,7 +227,8 @@ content:
           result: Impurity recoil drops $0.81 \to 0.33$ at $a\Lambda = -8$
           refs: [2108-fig4]
           tags: [compared]
-        - item: Fig. 5
+        - id: coverage-1-6
+          item: Fig. 5
           description: Schematic energy landscape $E(N_{\mathrm{ex}})$
           type: Schematic
           result: Conceptual cartoon of stable / metastable / unstable wells
@@ -223,7 +236,7 @@ content:
         - item: "**Fig. 6**"
           description: Li–Cs quasiparticle residue $Z$ ($a_B\Lambda = 0.01, 0.1$)
           type: Numerical
-          result: $a^*(n_0)$ and $Z_{\mathrm{MF}}$ contours match; dynamical-instability sliver not separately tracked
+          result: $a^*(n_0)$ (solver convergence boundary) and $Z_{\mathrm{MF}}$ contours are visually consistent with the published panel; dynamical-instability sliver not separately tracked
           refs: [2108-fig6]
           tags: [compared]
         - item: "**Fig. 7**"
@@ -271,7 +284,8 @@ content:
           result: Instability jump at $L_{\mathrm{vdw}}/a_c = -0.1038$ & full $(a_B/L_{\mathrm{vdw}}, M/m)$ boundary match
           refs: [2306-fig1]
           tags: [compared]
-        - item: Table 1
+        - id: coverage-2-2
+          item: Table 1
           description: Coupling definitions ($U_2, U_3, U_4$) for GS, CS1–CS3
           type: Method legend
           result: Non-numerical definition table; implemented directly in Figs. 2 & 13
@@ -279,7 +293,7 @@ content:
         - item: "**Fig. 2**"
           description: Infinite-mass impurity $E$, $\rho/n_0$, and $\partial N/\partial R$ (GS, CS1–CS3)
           type: Numerical
-          result: Alias-free PCHIP Bessel transform matches peak heights (`1.036, 0.546, 0.228`) to $\le 1\%$
+          result: Alias-free PCHIP Bessel transform gives GS peak heights `1.036, 0.546, 0.228`; visually consistent with the published panel (no digitized values stored)
           refs: [2306-fig2]
           tags: [compared]
         - item: "**Fig. 3**"
@@ -291,7 +305,7 @@ content:
         - item: "**Fig. 4**"
           description: Vacuum ($n_0 = 0$) unitary cluster wave functions $\partial N/\partial R$
           type: Numerical
-          result: Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $14\text{–}30\%$ higher peaks than paper's few-orbital basis
+          result: Continuum quadrature ($N_k = 40, l_{\max}=4$) finds $15\text{–}36\%$ higher peaks than paper's few-orbital basis
           refs: [2306-fig4]
           tags: [partial, basis]
           detail: Momentum grid in place of Gaussian orbitals
@@ -305,9 +319,10 @@ content:
           description: "Li–Cs phase diagram: $a_c(n_0, a_B)$ endpoints & $(n_0, a^{-1})$, $(a_B, a^{-1})$ maps"
           type: Numerical
           result: |-
-            All 6 critical endpoints (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$) & 1st-order lines match
+            Six critical endpoints computed (e.g. $a_B=1.2$: $n_0=7.15\times 10^{-4}, a_c^{-1}=-0.483$). Those for $a_B = 1.8, 2.1$ lie at lower density than in the published panel, and the cluster energy in panel (b) is lower
           refs: [2306-fig6]
-          tags: [compared]
+          tags: [partial, convergence]
+          detail: Two endpoints and the panel (b) cluster energy differ
         - item: "**Fig. 7**"
           description: Stability diagrams $(a_B/L_U, M/m)$ at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$
           type: Numerical
@@ -329,7 +344,7 @@ content:
         - item: "**Fig. 10**"
           description: Analytical Landau finite-$U$ landscapes ($a_B/L_U = 0.7, 0.9, 1.1$)
           type: Numerical
-          result: 1st-order double well, critical inflection, and smooth crossover match
+          result: Double well, near-critical inflection, and single well visually consistent; curves beyond $a_{\mathrm{eff},-}(U)$ are not drawn
           refs: [2306-fig10]
           tags: [compared]
         - item: "**Fig. 11**"
@@ -405,6 +420,8 @@ content:
       Linearizing the Gaussian equations of motion at zero density ($n_0 = 0$) gives the exact $L = 0$ Skorniakov–Ter-Martirosian trimer threshold $a_-\Lambda$. All six atomic mixtures in Table I of [arXiv:2108.03175](https://arxiv.org/abs/2108.03175) match within $0.07\%\text{–}0.70\%$.
 
   - table:
+      id: values-efimov-thresholds
+      guide: Efimov thresholds by mass ratio
       refs: [2108-tablei]
       columns:
         - Boson species
@@ -524,7 +541,7 @@ content:
         image: christianen_bose_polaron/repro_2108_fig6_lics_z.webp
         alt: gaussianx 2108.03175 Fig. 6
       result: |-
-        `solve_bose_polaron` ($l_{\max} = 9$) uses a hybrid Faddeev–Sylvester and Red–Black Bogoliubov solver. At low density ($n_0^{-1/3}\Lambda = 400$), the breakdown length $a^*\Lambda$ reaches $-5.675$, approaching $a_-\Lambda = -5.685$ for both values of $a_B$. At high density ($n_0^{-1/3}\Lambda = 2$), breakdown moves to $a^*\Lambda = -0.260$ ($a_B\Lambda = 0.01$) and $-0.540$ ($a_B\Lambda = 0.1$). Both the $a^*$ boundary and the dashed $Z_{\mathrm{MF}}$ contours match the published figure.
+        `solve_bose_polaron` ($l_{\max} = 9$) uses a hybrid Faddeev–Sylvester and Red–Black Bogoliubov solver. At low density ($n_0^{-1/3}\Lambda = 400$), the breakdown length $a^*\Lambda$ reaches $-5.675$, approaching $a_-\Lambda = -5.685$ for both values of $a_B$. At high density ($n_0^{-1/3}\Lambda = 2$), breakdown moves to $a^*\Lambda = -0.260$ ($a_B\Lambda = 0.01$) and $-0.540$ ($a_B\Lambda = 0.1$). Both the $a^*$ boundary, taken as the last scattering length at which the solver converges, and the dashed $Z_{\mathrm{MF}}$ contours are visually consistent with the published figure; no digitized coordinates are stored.
 
   - section: arXiv:2108.03175 Fig. 7 — Polaron Cloud Excitations $\langle \hat{N}_{\mathrm{ex}}\rangle$ vs. Critical Cluster Threshold
     level: 3
@@ -648,7 +665,7 @@ content:
         image: christianen_bose_polaron/repro_2306_fig4_clusterwf.webp
         alt: gaussianx 2306.09075 Fig. 4
       result: |-
-        We solve at $n_0 = 0$ and $a^{-1} = 0$ on a 40-node Gauss–Legendre momentum grid ($l_{\max} = 4$). Radial quadrature extends to $R = 250\,L_g$. As repulsion $a_B/L_g$ increases across $0.90, 1.20, 1.50, 1.80, 2.10$, cluster binding weakens from $E M L_g^2 = -11.45$ to $-0.175$. Meanwhile, the core peak shifts outward from $R/L_g = 0.67$ to $0.99$. Its height drops from $\partial N/\partial R = 79.3\,L_g^{-1}$ to $3.90\,L_g^{-1}$.
+        We solve at $n_0 = 0$ and $a^{-1} = 0$ on a 40-node Gauss–Legendre momentum grid ($l_{\max} = 4$). Radial quadrature extends to $R = 250\,L_g$. As repulsion $a_B/L_g$ increases across $0.90, 1.20, 1.50, 1.80, 2.10$, cluster binding weakens from $E M L_g^2 = -11.45$ to $-0.175$. Meanwhile, the core peak shifts outward from $R/L_g = 0.67$ to $0.99$. Its height drops from $\partial N/\partial R = 79.6\,L_g^{-1}$ to $3.93\,L_g^{-1}$.
 
   - section: arXiv:2306.09075 Fig. 5 — Multi-Density GS and DE Spectra with Vacuum Few-Body Baselines
     level: 3
@@ -683,6 +700,8 @@ content:
         alt: gaussianx 2306.09075 Fig. 6
       result: |-
         Forward and backward GS hysteresis sweeps recover all six critical endpoints in panel (a) for $a_B/L_g = 0.6 \to 2.1$. Their coordinates $(n_0 L_g^3, a_c^{-1}L_g)$ are $(8.25\times 10^{-3}, -0.894)$, $(2.49\times 10^{-3}, -0.652)$, $(7.15\times 10^{-4}, -0.483)$, $(1.47\times 10^{-4}, -0.337)$, $(1.78\times 10^{-5}, -0.216)$, and $(1.62\times 10^{-6}, -0.144)$. In panel (b), the nearly flat white dotted metastability line meets the rising red instability line at $(7.15\times 10^{-4}, -0.483)$. In panel (c), the critical endpoint sits at $(a_B/L_g, a_c^{-1}L_g) = (1.819, -0.234)$ (printed $\approx (1.83, -0.225)$).
+
+        Three differences from the published figure are visible. The published values below are read from the printed panel by eye. (i) The published endpoints for $a_B/L_g = 1.8$ and $2.1$ sit near $n_0 L_g^3 \approx 4\times 10^{-5}$ and $\approx 7\times 10^{-6}$, a factor of about 2 and 4 above ours ($1.78\times 10^{-5}$ and $1.62\times 10^{-6}$); the other four agree within reading accuracy. (ii) In panel (b) our cluster-region energy reaches at most $6.6\,M^{-1}L_g^{-2}$ (`E_map_b` in `data_2306_fig6.nc`) and renders green, where the published panel is yellow ($\gtrsim 10$ on its color scale). (iii) Our white dotted line in panel (b) takes the same value $a^{-1}L_g = -0.447$ at the ten lowest of 16 densities and $-0.487$ at the eleventh (`a1_b`), so it is flat with a kink before the endpoint; the published line rises smoothly. The cause of (i) and (ii) has not been identified.
 
   - section: arXiv:2306.09075 Fig. 7 — Mass-Ratio Stability Diagrams at $n_0 L_g^3 = 10^{-6}$ and $10^{-4}$
     level: 3
@@ -753,6 +772,8 @@ content:
         alt: gaussianx 2306.09075 Fig. 10
       result: |-
         `LandauBosePolaron.energy` uses the 4th-order Numerov calibration `gaussian_repulsion_mU`. The landscape forms a first-order double well at $a_B/L_U = 0.7$ ($a_{\mathrm{eff},-}(U) = -14.52$) and a critical inflection at $a_B/L_U = 0.9$ ($-16.40$). At $a_B/L_U = 1.1$ ($-21.31$), it becomes a smooth single-well crossover.
+
+        The script draws a curve only for $a_{\mathrm{eff}} > a_{\mathrm{eff},-}(U) + 0.05$; `LandauBosePolaron` marks $a_{\mathrm{eff}} \le a_{\mathrm{eff},-}(U)$ as outside the model. Of the 19 color-bar values, 13 are drawn at $a_B/L_U = 0.7$ (the six with $a_{\mathrm{eff}}\sigma_g^{-1/2} \le -14.5$ are omitted), 17 at $0.9$ ($-17$ and $-16.5$ omitted), and all 19 at $1.1$. The panel titles ("1st order transition", "critical point", "crossover") are copied from the published figure; the script does not classify the landscapes.
 
   - section: arXiv:2306.09075 Fig. 11 — Analytical Landau Strong-Coupling Phase Diagram
     level: 3

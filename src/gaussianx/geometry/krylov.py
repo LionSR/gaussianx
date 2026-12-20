@@ -1,16 +1,20 @@
-r"""Shared matrix-free Krylov and two-pass Lanczos routines.
+r"""Krylov methods for operators given as JAX functions.
 
-Used across several modules:
-
-1. `g_skew_lanczos`: matrix-free $g$-metric skew-Lanczos for $J x = b$ without squaring $\kappa(J)$.
-2. `lanczos_ground_state` / `lanczos_ground_state_restarted`: two-pass (and pure-JAX restarted) Lanczos ground state in $O(D)$ memory (`ExactKet` NGSED).
-3. `lanczos_extremal_eigs`: single-pass reorthogonalized Lanczos for several extremal eigenpairs (transfer-operator gaps).
-4. `krylov_expm_multiply`: two-pass Krylov $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`ExactKet` and BdG).
+1. `eigsh`: extremal eigenpairs of a Hermitian operator with SciPy or CuPy.
+2. `krylov_expm_multiply`: compiled $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`ExactKet`, `fock` and TDVP).
+3. `g_skew_tridiagonal`: Lanczos basis of a skew-adjoint operator in a metric $g$ (linearized Gaussian flows).
 """
+
+import os
+import warnings
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
+from jax.tree_util import Partial
+
+from ..results import SolveResult
 
 
 def g_skew_tridiagonal(
@@ -76,42 +80,8 @@ def g_skew_tridiagonal(
     )
 
 
-def g_skew_lanczos(
-    apply_J,
-    apply_g,
-    b: Array,
-    *,
-    max_iter: int,
-    rtol: float = 1e-13,
-) -> Array:
-    r"""Solve $J x = b$ in the $g$-inner product $\langle u, v \rangle_g = u^{\mathsf{T}} g v$ for $g$-skew-adjoint $J$.
-
-    Builds a $g$-orthonormal Krylov basis starting from $r_0 = J b \in \mathrm{im}(J) = \bar{T}$,
-    keeping every iterate $g$-orthogonal to $\ker(\omega)$ without squaring $\kappa(J)$.
-    """
-    r0 = apply_J(b)
-    betas, norm_r0, V = g_skew_tridiagonal(apply_J, apply_g, r0, max_iter=max_iter, rtol=rtol)
-    m = V.shape[0]
-
-    def solve_nonzero():
-        idx = jnp.arange(m - 1)
-        T = jnp.zeros((m, m), dtype=b.dtype)
-        if m > 1:
-            T = T.at[idx + 1, idx].set(betas).at[idx, idx + 1].set(-betas)
-        gb = apply_g(b)
-        c = V @ gb
-        U, s, Vh = jnp.linalg.svd(T, full_matrices=False)
-        s_max = jnp.max(s, initial=0.0)
-        keep = s > rtol * jnp.maximum(s_max, 1.0)
-        inv_s = jnp.where(keep, 1.0 / jnp.where(keep, s, 1.0), 0.0)
-        y = Vh.T @ (inv_s * (U.T @ c))
-        return y @ V
-
-    return jax.lax.cond(norm_r0 > rtol, solve_nonzero, lambda: jnp.zeros_like(b))
-
-
 def _lanczos_tridiag(matvec, v0: Array, m: int):
-    """Pass 1: three-term Hermitian Lanczos recurrence in $O(D)$ memory, returning `(alphas, betas, active_mask, norm0)`."""
+    """Pass 1: three-term Hermitian Lanczos recurrence in $O(D)$ memory, returning `(alphas, betas, norm0)`."""
     v_arr = jnp.asarray(v0)
     rdtype = v_arr.real.dtype
     v_dtype = jnp.result_type(v_arr.dtype, jax.eval_shape(matvec, v_arr).dtype)
@@ -133,13 +103,12 @@ def _lanczos_tridiag(matvec, v0: Array, m: int):
         return (q_next, q, jnp.where(ok, beta, zero), ok), (
             jnp.where(active, alpha, zero),
             jnp.where(ok, beta, zero),
-            active,
         )
 
-    _, (alphas, betas, active_mask) = jax.lax.scan(
+    _, (alphas, betas) = jax.lax.scan(
         step, (q0, q_prev0, zero, jnp.asarray(True)), jnp.arange(m)
     )
-    return alphas, betas[:-1], active_mask, norm0
+    return alphas, betas[:-1], norm0
 
 
 def _lanczos_reconstruct(matvec, v0: Array, coeffs: Array, alphas: Array, betas: Array):
@@ -177,11 +146,10 @@ def _build_tridiag(alphas: Array, betas: Array) -> Array:
     return T
 
 
-def _lanczos_reorth(matvec, v0: Array, m: int, stop=None):
-    """Single-pass full-reorthogonalized (CGS2) Hermitian Lanczos returning `(V, alphas, betas, active_mask, norm0)`.
+def _lanczos_reorth(matvec, v0: Array, m: int):
+    """Single-pass full-reorthogonalized (CGS2) Hermitian Lanczos returning `(V, alphas, betas, norm0)`.
 
-    The recursion ends at a breakdown or when `stop(alphas, betas, k, beta)` is true after
-    step `k`; the remaining steps of the scan apply no `matvec`.
+    The recursion ends at a breakdown; the remaining steps of the scan apply no `matvec`.
     """
     v_arr = jnp.asarray(v0)
     rdtype = v_arr.real.dtype
@@ -202,174 +170,155 @@ def _lanczos_reorth(matvec, v0: Array, m: int, stop=None):
                 w = w - jnp.where(idx_m <= k, V.conj() @ w, 0.0) @ V
             beta = jnp.linalg.norm(w).real
             ok = beta > 1e-13
-            if stop is not None:
-                ok = ok & ~stop(alphas, betas, k, beta)
             V = V.at[k + 1].set(jnp.where(ok, w / jnp.where(ok, beta, 1.0), 0.0), mode="drop")
             return V, alphas, betas.at[k].set(jnp.where(ok, beta, 0.0)), ok
 
-        active = carry[3]
-        return jax.lax.cond(active, advance, lambda c: c, carry), active
+        return jax.lax.cond(carry[3], advance, lambda c: c, carry), None
 
     zeros = jnp.zeros(m, dtype=rdtype)
     V0 = jnp.zeros((m, n), dtype=v_dtype).at[0].set(q0)
-    (V_fin, alphas, betas, _), active_mask = jax.lax.scan(step, (V0, zeros, zeros, jnp.asarray(True)), idx_m)
-    return V_fin, alphas, betas[:-1], active_mask, norm0
+    (V_fin, alphas, betas, _), _ = jax.lax.scan(step, (V0, zeros, zeros, jnp.asarray(True)), idx_m)
+    return V_fin, alphas, betas[:-1], norm0
 
 
-def _padded_tridiag(alphas: Array, betas: Array, active_mask: Array, which: str) -> Array:
-    """Lanczos tridiagonal matrix with post-breakdown slots moved away from the `which` end of the spectrum.
+def _eigen_library(start: Array):
+    """`(linalg, to_jax, from_jax, memory)`: CuPy for a vector on a GPU, otherwise SciPy."""
+    if next(iter(start.devices())).platform == "gpu":
+        try:
+            import cupy
+            from cupyx.scipy.sparse import linalg
+        except ImportError:
+            warnings.warn(
+                "CuPy is not installed: SciPy solves this eigenproblem, with its vectors in host memory "
+                "and two copies per operator product. Install the CuPy build for your GPU to avoid them.",
+                stacklevel=3,
+            )
+        else:
+            def to_jax(x):
+                return jax.dlpack.from_dlpack(cupy.ascontiguousarray(x))
 
-    A Gershgorin bound places inactive slots above (`"SA"`) or below (`"LA"`) every active
-    Ritz value, and at zero for `"LM"`, so a padded slot is never selected.
-    """
-    bound = jnp.max(jnp.where(active_mask, jnp.abs(alphas), 0.0)) + 2.0 * jnp.sum(jnp.abs(betas)) + 1.0
-    pad = {"SA": bound, "LA": -bound, "LM": jnp.zeros_like(bound)}[which]
-    return _build_tridiag(jnp.where(active_mask, alphas, pad), betas)
+            return linalg, to_jax, cupy.from_dlpack, cupy.cuda.runtime.memGetInfo()[0]
+    from scipy.sparse import linalg
 
-
-def lanczos_ground_state(
-    matvec, v0: Array, *, m: int = 40, reorth: bool = False
-) -> tuple[Array, Array]:
-    r"""Hermitian Lanczos ground state `(E0, psi0)` (two-pass $O(D)$-memory by default; single-pass CGS2 when `reorth=True`)."""
-    if reorth:
-        evals, vecs = lanczos_extremal_eigs(matvec, v0, k=1, m=m, which="SA")
-        return evals[0], vecs[0]
-    alphas, betas, active_mask, _ = _lanczos_tridiag(matvec, v0, m)
-    evals, evecs = jnp.linalg.eigh(_padded_tridiag(alphas, betas, active_mask, "SA"))
-    y0 = jnp.where(active_mask, evecs[:, 0], 0.0)
-    psi0 = _lanczos_reconstruct(matvec, v0, y0, alphas, betas)
-    nrm = jnp.linalg.norm(psi0).real
-    return evals[0], psi0 / jnp.where(nrm > 0, nrm, 1.0)
+    return linalg, jnp.asarray, np.asarray, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
 
 
-def lanczos_ground_state_restarted(
+def eigsh(
     matvec,
     v0: Array,
     *,
-    m: int = 35,
-    max_restarts: int = 5,
+    k: int | None = None,
+    which: str = "SA",
+    ncv: int | None = None,
     tol: float = 1e-10,
-    reorth: bool = False,
-) -> tuple[Array, Array]:
-    r"""Pure-JAX restarted Hermitian Lanczos ground state `(E0, psi0)`.
+    max_steps: int = 2000,
+    precondition=None,
+) -> SolveResult:
+    r"""Extremal eigenpairs of a Hermitian JAX operator with SciPy, or with CuPy on a GPU.
 
-    Runs up to `max_restarts` Lanczos cycles of Krylov dimension `min(m, v0.size)`
-    inside `jax.lax.while_loop`, terminating early once $\|H\psi - E_0\psi\|_2 \le \mathrm{tol}$.
-    When `reorth=False` (default), uses two-pass $O(D)$-memory Lanczos; when
-    `reorth=True`, uses single-pass full-reorthogonalized (CGS2) Lanczos.
-    """
-    v_arr = jnp.asarray(v0)
-    shape = v_arr.shape
-    m_eff = min(int(m), int(v_arr.size))
-    if m_eff < 1:
-        raise ValueError(f"Expected non-empty v0 and m >= 1, got shape={shape}, m={m}.")
-    if max_restarts < 1:
-        raise ValueError(f"Expected max_restarts >= 1, got {max_restarts}.")
-
-    def mv_flat(vec: Array) -> Array:
-        return matvec(vec.reshape(shape)).ravel()
-
-    v_flat = v_arr.ravel()
-    v_dtype = jnp.result_type(v_flat.dtype, jax.eval_shape(mv_flat, v_flat).dtype)
-    v_cast = v_flat.astype(v_dtype)
-    rdtype = v_cast.real.dtype
-    one = jnp.asarray(1.0, dtype=rdtype)
-    nrm0 = jnp.linalg.norm(v_cast).real
-    v_init = v_cast / jnp.where(nrm0 > 0, nrm0, one)
-    tol_arr = jnp.asarray(tol, dtype=rdtype)
-    max_i = jnp.asarray(max_restarts, dtype=jnp.int32)
-    zero_i = jnp.asarray(0, dtype=jnp.int32)
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-
-    def cond(carry):
-        _, _, res, k = carry
-        return (k < max_i) & (res > tol_arr)
-
-    def body(carry):
-        v, _, _, k = carry
-        _, v_next = lanczos_ground_state(mv_flat, v, m=m_eff, reorth=reorth)
-        hv = mv_flat(v_next)
-        e_next = jnp.real(jnp.vdot(v_next, hv))
-        res_next = jnp.linalg.norm(hv - e_next * v_next).real
-        return v_next, e_next, res_next, k + one_i
-
-    init_carry = (v_init, jnp.zeros((), dtype=rdtype), jnp.asarray(jnp.inf, dtype=rdtype), zero_i)
-    v_fin, e_fin, _, _ = jax.lax.while_loop(cond, body, init_carry)
-    return e_fin, v_fin.reshape(shape)
-
-
-def lanczos_extremal_eigs(
-    matvec,
-    v0: Array,
-    *,
-    k: int = 2,
-    m: int = 32,
-    which: str = "LA",
-    tol: float | None = None,
-) -> tuple[Array, Array]:
-    r"""Single-pass CGS2-reorthogonalized Hermitian Lanczos extremal eigenpairs `(evals, evecs)`.
-
-    Computes `k` extremal Ritz pairs of a Hermitian linear operator `matvec` from the
-    Krylov subspace of dimension at most `m` generated by `v0`. There is no restart: the
-    caller checks convergence, for example through the residual $\|H v - \lambda v\|$.
+    Calls `scipy.sparse.linalg.eigsh` (ARPACK), or `cupyx.scipy.sparse.linalg.eigsh` without
+    copying vectors if `v0` is on a GPU; with `precondition`, `lobpcg` of the same library.
+    Runs on the host, so not inside `jax.jit` or `jax.vmap`. Added to the library call are
+    arrays of any shape, a basis that fits in memory, and residuals from a fresh product.
+    Use a GPU for about $10^7$ states or more: the products dominate the time there, and on a
+    CPU several hundred of them take minutes.
 
     Parameters
     ----------
     matvec : Callable[[Array], Array]
-        Hermitian linear operator mapping shape `v0.shape` to `v0.shape`.
+        Real symmetric or complex Hermitian linear operator on arrays shaped like `v0`. A
+        function is compiled here; a `jax.tree_util.Partial` of a `jax.jit` function and its
+        parameters reuses the compiled code for other parameters.
     v0 : Array
-        Starting vector (arbitrary shape; flattened internally).
+        Starting vector. It must overlap with the wanted states. A symmetry of `v0` does not
+        confine the result: ARPACK adds a random vector if the products of `v0` span a small space.
     k : int, optional
-        Number of eigenpairs to return (default `2`).
-    m : int, optional
-        Krylov subspace dimension (default `32`, clamped to `v0.size`).
-    which : {"LA", "SA", "LM"}, optional
-        `"LA"` (default) returns the largest algebraic eigenvalues in descending order,
-        `"SA"` the smallest algebraic eigenvalues in ascending order, and `"LM"` the
-        eigenvalues of largest magnitude $|\lambda|$ in descending order of magnitude.
+        Number of eigenpairs. `None` (default) returns one pair without the leading axis.
+        All are grown from the one vector `v0`, so copies of a degenerate level can be missed.
+    which : {"SA", "LA", "LM"}, optional
+        Smallest (default) or largest eigenvalues, or those of largest magnitude, in that order.
+    ncv : int, optional
+        Number of basis vectors, which sets the memory. Default: the larger of 40 and
+        `2 * k + 1`, or fewer if these fill half of the memory (installed for a CPU, free for a
+        GPU). Fewer vectors need more products; SciPy's 20 can fail to converge on a cluster of
+        nearly degenerate lowest levels. The whole matrix is diagonalized if its
+        dimension is at most `ncv`.
     tol : float, optional
-        If given, the recursion stops as soon as the Lanczos residual estimates
-        $\beta_j |s_{j i}|$ of all `k` Ritz pairs are below `tol` times the largest
-        selected $|\theta_i|$, and no further `matvec` is applied. `None` (default)
-        always builds the full `m`-dimensional subspace.
+        Converged when every residual norm $\|H\psi - E\psi\|_2$ is at most `tol * max(1, |E|)`.
+        Values below 100 machine epsilons are raised to that.
+        The error of the energy is of the order of the residual squared over the gap, that of
+        the state linear in it: if only the energy is needed, a larger `tol` saves products.
+    max_steps : int, optional
+        Stop after about this many operator products (default `2000`).
+    precondition : Callable[[Array], Array], optional
+        Positive definite approximation of $(H - E)^{-1}$, for one eigenpair with `which="SA"`.
 
     Returns
     -------
-    evals : Array
-        Selected eigenvalues of shape `(k,)`. If the Krylov space is exhausted after fewer
-        than `k` steps, the missing eigenvalues are NaN.
-    evecs : Array
-        Corresponding normalized Ritz vectors of shape `(k, *v0.shape)`, zero for a missing pair.
+    SolveResult
+        `value` is `(evals, evecs)` with shapes `(k,)` and `(k, *v0.shape)`, `residual` the
+        residual norm of each pair and `steps` the number of operator products. SciPy withholds
+        vectors that have not converged: an unfinished run returns the Ritz vectors of one
+        Lanczos pass from `v0` instead, with `converged` false.
     """
-    v_arr = jnp.asarray(v0)
-    shape = v_arr.shape
-    m_eff = min(int(m), int(v_arr.size))
-    k_eff = min(int(k), m_eff)
-    if k_eff < 1:
-        raise ValueError(f"Expected non-empty v0 and k, m >= 1, got shape={shape}, k={k}, m={m}.")
+    count = 1 if k is None else int(k)
+    start = jnp.asarray(v0)
+    shape, n = start.shape, start.size
+    supported = precondition is None or (count, which) == (1, "SA")
+    if which not in ("SA", "LA", "LM") or not 1 <= count <= n or not supported:
+        raise ValueError(f"Cannot compute k={k}, which={which!r} in dimension {n} with these options.")
+    product = matvec if isinstance(matvec, Partial) else jax.jit(matvec)
+    dtype = jnp.result_type(start, jax.eval_shape(product, start), jnp.float32)
+    start = start.astype(dtype)
+    tol = max(tol, 100 * float(jnp.finfo(dtype).eps))
+    linalg, to_jax, from_jax, memory = _eigen_library(start)
+    if ncv is None:
+        ncv = max(2 * count + 1, min(40, memory // (2 * n * dtype.itemsize)))
+    steps = 0
 
-    def ritz_pairs(alphas, betas, active_mask):
-        evals, evecs = jnp.linalg.eigh(_padded_tridiag(alphas, betas, active_mask, which))
-        order = {
-            "LA": jnp.arange(m_eff - 1, m_eff - 1 - k_eff, -1),
-            "SA": jnp.arange(k_eff),
-            "LM": jnp.argsort(-jnp.abs(evals))[:k_eff],
-        }[which]
-        return evals[order], evecs[:, order]
+    def apply(x):
+        nonlocal steps
+        steps += 1
+        return product(x.reshape(shape)).astype(dtype).reshape(-1)
 
-    def stop(alphas, betas, j, beta):
-        theta, s = ritz_pairs(alphas, betas[:-1], jnp.arange(m_eff) <= j)
-        return (j >= k_eff) & (beta * jnp.max(jnp.abs(s[j])) < tol * jnp.max(jnp.abs(theta)))
+    def operator(function):
+        return linalg.LinearOperator((n, n), matvec=lambda x: from_jax(function(to_jax(x))), dtype=dtype)
 
-    V, alphas, betas, active_mask, _ = _lanczos_reorth(
-        lambda vec: matvec(vec.reshape(shape)).ravel(), v_arr.ravel(), m_eff, None if tol is None else stop
-    )
-    evals, evecs = ritz_pairs(alphas, betas, active_mask)
-    coeffs = jnp.where(active_mask[:, None], evecs, 0.0)
-    ritz = coeffs.T.astype(V.dtype) @ V
-    norms = jnp.linalg.norm(ritz, axis=-1, keepdims=True).real
-    found = jnp.arange(k_eff) < jnp.sum(active_mask)
-    return jnp.where(found, evals, jnp.nan), (ritz / jnp.where(norms > 0, norms, 1.0)).reshape((k_eff,) + shape)
+    def wanted_first(evals):
+        return jnp.argsort({"SA": evals, "LA": -evals, "LM": -jnp.abs(evals)}[which])
+
+    x0 = from_jax(start.reshape(-1))
+    if n <= max(ncv, count + 1):
+        evals, V = jnp.linalg.eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
+        V = V[:, wanted_first(evals)[:count]]
+    elif precondition is not None:
+        with warnings.catch_warnings():  # `converged` reports an unfinished run
+            warnings.simplefilter("ignore", UserWarning)
+            M = operator(lambda x: precondition(x.reshape(shape)).reshape(-1))
+            V = to_jax(linalg.lobpcg(operator(apply), x0[:, None], M=M, tol=tol, maxiter=max_steps, largest=False)[1])
+    else:
+        options = {"k": count, "which": which, "v0": x0, "ncv": ncv}
+        unconverged = getattr(linalg, "ArpackNoConvergence", None)  # CuPy returns its last vectors instead
+        # CuPy limits the number of products, ARPACK that of restarts with about ncv / 2 products each.
+        maxiter = max_steps if unconverged is None else 1 + max(0, max_steps - ncv) // max(1, ncv // 2)
+        try:
+            V = linalg.eigsh(operator(apply), **options, tol=0.5 * tol, maxiter=maxiter)[1]
+        except unconverged or ():
+            V = linalg.eigsh(operator(apply), **options, tol=np.inf)[1]
+        # The vectors of a degenerate level of a complex matrix are not orthogonal in ARPACK.
+        V = to_jax(V) if count == 1 else jnp.linalg.qr(to_jax(V))[0]
+
+    X = (V / jnp.linalg.norm(V, axis=0)).T
+    HX = jnp.stack([apply(x) for x in X])
+    evals = jnp.sum(X.conj() * HX, axis=1).real
+    order = wanted_first(evals)
+    evals, X, HX = evals[order], X[order], HX[order]
+    residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
+    limit = tol * jnp.maximum(1.0, jnp.abs(evals))
+    converged, evecs = jnp.all(residual <= limit), X.reshape(count, *shape)
+    if k is None:
+        evals, evecs, residual = evals[0], evecs[0], residual[0]
+    return SolveResult((evals, evecs), residual, jnp.asarray(steps), converged)
 
 
 def krylov_expm_multiply(
@@ -383,9 +332,9 @@ def krylov_expm_multiply(
 ) -> Array:
     r"""Krylov action of $\exp(-i\,\mathrm{d}t\,H) v_0$ (`imag=True`) or $\exp(-\mathrm{d}t\,H) v_0$ (`imag=False`)."""
     if reorth:
-        V, alphas, betas, _, norm0 = _lanczos_reorth(matvec, v0, m)
+        V, alphas, betas, norm0 = _lanczos_reorth(matvec, v0, m)
     else:
-        alphas, betas, _, norm0 = _lanczos_tridiag(matvec, v0, m)
+        alphas, betas, norm0 = _lanczos_tridiag(matvec, v0, m)
     T = _build_tridiag(alphas, betas)
     evals, evecs = jnp.linalg.eigh(T)
     factor = (-1j * dt) if imag else (-dt)

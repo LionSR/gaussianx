@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 from urllib.parse import urlencode
 
+from benchmark_contributions import finding_sources
 from benchmark_data import (
     DATA,
     anchor,
@@ -12,19 +13,17 @@ from benchmark_data import (
     matching_rows,
     notes,
     observations,
+    overlaps,
+    panel_refs,
     read,
     reference,
+    row_anchor,
     rows,
     tag_config,
     target_label,
     targets,
     vocabulary,
 )
-
-
-def panel_refs(panel: dict) -> list[str]:
-    ref = panel["ref"]
-    return [f"{ref}({part})" for part in panel.get("panels", [])] or [ref]
 
 
 def reference_id(target: str) -> str:
@@ -74,22 +73,42 @@ def filter_link(base: str, field: str, value: str) -> str:
 def positions(page: dict) -> dict:
     """Select the local comparison for a target, including split figures."""
     result = {}
-    pending = []
     for i, block in enumerate(page["content"]):
         panel = block.get("figure", {}).get("paper")
         if panel:
             result.setdefault(panel["ref"], i)
             for ref in panel_refs(panel):
                 result.setdefault(ref, i)
-        if "coverage" in block:
-            pending.append(block["coverage"])
-        if "caption" in block:
-            pending.append(block["caption"]["ref"])
+    # A numerical table can supplement a figure. Its position on the page
+    # must not change the destination of the figure's own link.
+    for i, block in enumerate(page["content"]):
         if "table" in block:
-            for ref in pending + block["table"].get("refs", []):
+            for ref in targets(block["table"]):
                 result.setdefault(ref, i)
-            pending = []
     return result
+
+
+def display_refs(ref: str, locations: dict) -> list[str]:
+    """Resolve grouped panel labels to the individual plots that show them."""
+    if ref in locations:
+        return [ref]
+    base = reference(ref)
+    if ref == base:
+        return []
+    split = [key for key in locations if "(" in key and reference(key) == base]
+    if split:
+        return [key for key in split if overlaps(ref, key)]
+    return [base] if base in locations else []
+
+
+def linked_tables(page: dict) -> dict:
+    links = defaultdict(list)
+    for block in page["content"]:
+        if "table" in block:
+            table = block["table"]
+            for row in matching_rows(page, targets(table)):
+                links[row_anchor(row)].append(table)
+    return links
 
 
 def target_links(page: dict, locations: dict) -> dict:
@@ -104,15 +123,13 @@ def target_links(page: dict, locations: dict) -> dict:
         t for n in (*rows(page), *notes(page)) for t in targets(n)
     ):
         base = reference(ref)
-        dest = ref if ref in locations else base
+        local = display_refs(ref, locations)
         label = target_label(ref)
         if len(page["papers"]) > 1:
             label = versions[base].split("v")[0] + " " + label
         links[ref] = {
             "label": label,
-            "url": "#" + reference_id(dest)
-            if dest in locations
-            else page["urls"][base],
+            "url": "#" + reference_id(local[0]) if local else page["urls"][base],
         }
     return links
 
@@ -120,9 +137,17 @@ def target_links(page: dict, locations: dict) -> dict:
 def layout(page: dict) -> dict:
     """Print the evidence once and link each additional target back to it."""
     locations = positions(page)
-    blocks = [dict(block, ids=[], attached=[], related=[]) for block in page["content"]]
+    blocks = [
+        dict(block, ids=[], attached=[], related=[], tables=[])
+        for block in page["content"]
+    ]
     for ref, i in locations.items():
         blocks[i]["ids"].append(reference_id(ref))
+    for block in blocks:
+        if "table" in block:
+            for i in dict.fromkeys(locations[t] for t in targets(block["table"])):
+                if blocks[i] is not block:
+                    blocks[i]["tables"].append(block["table"])
     # A formula table or a paper-only figure may have a ledger row but no
     # local plot. Keep its source link and put the note alongside that ledger.
     ledgers_by_ref = {
@@ -136,12 +161,11 @@ def layout(page: dict) -> dict:
         sections = {}
         for entry in observations(note):
             refs = targets(entry)
-            places = list(
+            local = list(
                 dict.fromkeys(
-                    locations.get(t, locations.get(reference(t))) for t in refs
+                    locations[key] for t in refs for key in display_refs(t, locations)
                 )
             )
-            local = [i for i in places if i is not None]
             primary = (
                 local[0]
                 if local
@@ -190,6 +214,7 @@ def layout(page: dict) -> dict:
         "blocks": blocks,
         "general": general,
         "links": target_links(page, locations),
+        "values": linked_tables(page),
     }
 
 
@@ -200,15 +225,8 @@ def linked_tasks(page: dict, work: dict) -> dict:
         if task["page"] != page["illustration"]:
             continue
         for row in matching_rows(page, list(task["sources"])):
-            linked[targets(row)[0]].append(key)
+            linked[row_anchor(row)].append(key)
     return linked
-
-
-def row_anchor(page: dict, ledger: dict, row: dict) -> str:
-    # Rows without an individual arXiv destination still have an onsite link.
-    if targets(row):
-        return "coverage-" + reference_id(targets(row)[0]).removeprefix("comparison-")
-    return f"coverage-{list(ledgers(page)).index(ledger) + 1}-{ledger['rows'].index(row) + 1}"
 
 
 def records(page: dict, work: dict):
@@ -220,9 +238,12 @@ def records(page: dict, work: dict):
     locations = positions(page)
     path = page["path"].removesuffix(".md") + "/"
     linked = linked_tasks(page, work)
+    citations = finding_sources(page, work)
+    tables = linked_tables(page)
 
-    def record(kind, label, url, item, **data):
+    def record(key, kind, label, url, item, **data):
         return dict(
+            id=key,
             kind=kind,
             system=page["illustration"],
             label=label,
@@ -237,16 +258,19 @@ def records(page: dict, work: dict):
         for row in ledger["rows"]:
             refs = targets(row)
             target = next((ref for ref in refs if ref in locations), None)
-            dest = reference_id(target) if target else row_anchor(page, ledger, row)
+            dest = reference_id(target) if target else row_anchor(row)
             label = target_label(refs[0]) if len(refs) == 1 else row["item"]
             yield record(
+                row_anchor(row),
                 "comparison",
                 label,
                 path + "#" + dest,
                 row,
                 detail=row.get("detail", ""),
                 description=row.get("description", row.get("type", "")),
-                tasks=linked.get(refs[0], []) if refs else [],
+                tasks=linked.get(row_anchor(row), []),
+                findings=[entry["id"] for entry in row.get("_observations", [])],
+                tables=[t["id"] for t in tables.get(row_anchor(row), [])],
             )
     for note in notes(page):
         for entry in observations(note):
@@ -257,12 +281,17 @@ def records(page: dict, work: dict):
                 entry = dict(entry, tags=task["tags"])
                 extra["tasks"] = [question["id"]]
             yield record(
+                entry["id"],
                 "note",
                 entry.get("title", note["note"]),
                 path + "#" + entry["id"],
                 entry,
                 detail=entry.get("next_check", ""),
                 note=note["note"],
+                sources=citations.get(entry["id"], []),
+                comparisons=[
+                    row_anchor(row) for row in matching_rows(page, targets(entry))
+                ],
                 evidence=measurement_text(entry["body"], page)
                 if "body" in entry
                 else [
@@ -274,12 +303,14 @@ def records(page: dict, work: dict):
     for key, task in work.items():
         if task["page"] == page["illustration"] and task["kind"] != "question":
             yield record(
+                "task-" + key,
                 "task",
                 ", ".join(task["observables"]),
                 "queue/#task-" + key,
                 {"refs": list(task["sources"]), "tags": task["tags"]},
                 tasks=[key],
                 detail=task["compare"],
+                **({"theories": task["theories"]} if "theories" in task else {}),
             )
 
 
@@ -288,6 +319,21 @@ def explore_data(pages: dict, work: dict) -> dict:
     return {
         "version": 1,
         "systems": {key: page["label"] for key, page in pages.items()},
+        "theories": {k: p["theories"] for k, p in pages.items() if "theories" in p},
+        "theory_tasks": {
+            task["id"]: dict(task, system=key, published=figure["paper"])
+            for key, page in pages.items()
+            for block in page["content"] if (figure := block.get("figure"))
+            if (task := figure.get("task"))
+        },
+        "experiment_groups": {
+            key: p["experiment_group"] for key, p in pages.items() if "experiment_group" in p
+        },
+        "implementations": {
+            k: p["implementations"] for k, p in pages.items() if "implementations" in p
+        },
+        "conventions": {k: p["conventions"] for k, p in pages.items() if "conventions" in p},
+        "source_data": {k: p["source_data"] for k, p in pages.items() if "source_data" in p},
         "papers": {
             paper["arxiv"]: {
                 "tags": item_tags(paper),
@@ -298,6 +344,24 @@ def explore_data(pages: dict, work: dict) -> dict:
             for paper in page["papers"]
         },
         "sources": {key: page["urls"] for key, page in pages.items()},
+        "audits": {
+            key: page["audit"] for key, page in pages.items() if "audit" in page
+        },
+        "measurements": {
+            key: page["measurements"]
+            for key, page in pages.items()
+            if page.get("measurements")
+        },
+        "tables": {
+            key: {
+                table["id"]: dict(
+                    table, url=page["path"].removesuffix(".md") + "/#" + table["id"]
+                )
+                for block in page["content"]
+                if (table := block.get("table"))
+            }
+            for key, page in pages.items()
+        },
         "tags": vocabulary(),
         "metrics": tag_config()["metrics"],
         "records": [item for page in pages.values() for item in records(page, work)],
@@ -325,7 +389,24 @@ def explorer(data: dict) -> dict:
     for version, paper in data["papers"].items():
         versions[paper["system"]].add(version)
     rows = []
-    for item in data["records"]:
+    # A display can be a stand-alone check without a paper target or coverage
+    # claim. Index it once at its own URL, including its printed cell values.
+    tables = [
+        {
+            "system": system,
+            "kind": "table",
+            "id": table_id,
+            "label": table["guide"],
+            "url": table["url"],
+            "targets": targets(table),
+            "tags": [],
+            "limits": [],
+            "detail": "",
+        }
+        for system, group in data["tables"].items()
+        for table_id, table in group.items()
+    ]
+    for item in [*data["records"], *tables]:
         key = item["system"]
         fields = defaultdict(list, system=[key], kind=[item["kind"]])
         for tag in item["tags"]:
@@ -336,6 +417,18 @@ def explorer(data: dict) -> dict:
             item.get("note", ""),
             *item.get("tasks", []),
         ]
+        evidence = item.get("evidence", "")
+        search_terms.extend(
+            [plain_label(evidence)]
+            if isinstance(evidence, str)
+            else [plain_label(part["body"]) for part in evidence]
+        )
+        if item["kind"] == "table":
+            table = data["tables"][key][item["id"]]
+            search_terms.extend(plain_label(column) for column in table["columns"])
+            search_terms.extend(
+                plain_label(str(cell)) for row in table["rows"] for cell in row
+            )
         for target in item["targets"]:
             ref = reference(target)
             revision = data["sources"][key][ref].split("/")[-1].split("#")[0]

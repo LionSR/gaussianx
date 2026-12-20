@@ -56,9 +56,10 @@ method: |-
 
 modules: |-
   `gaussianx.models.cavity_qed`, `gaussianx.vqs.BosonGaussian` · **Benchmark script:** [reproduce_2010_03583.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_qed/reproduce_2010_03583.py)
-compute: Eight Cascade Lake cores of the TQO cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
+compute: Eight Cascade Lake cores of a CPU cluster, `2422 s` for all stages (`440 s` Fig. 1, `251 s` and `194 s` Fig. 2 at the two depths, `1099 s` Fig. 3, `435 s` Fig. S2). The stored Fig. 3 and Fig. S2 data come from repeats of those stages on one V100 GPU, `375 s` and `144 s`. Plotting takes `7 s`.
 notes:
-  - note: Lattice depth in Figs. 1 and 2
+  - id: note-lattice-depth-in-figs-1-and-2
+    note: Lattice depth in Figs. 1 and 2
     tags: [s4, c4, inferred, parameters]
     refs: [fig1, fig2]
     question:
@@ -72,13 +73,15 @@ notes:
       **Inferred.** With $v=5/d^2=5/16$ the same band runs from 0.274 to 0.451. This single change also gives the other three curves of Fig. 2(e), the band crossings of Figs. 2(a–c) and the 16 levels below $0.1$ in Fig. 2(d), where $v=5$ leaves three. A depth quoted in units of $\hbar^2/md^2$ would explain the factor $d^2$. The paper does not say so. The [comparison at the stated depth](#ashida-2021-fig-2-stated) keeps both results.
     next_check: Ask the authors for the depth and units used in Figs. 1 and 2, or find them in the published code.
 
-  - note: Sign of the Coulomb-gauge tight-binding shift in Eq. (S27)
+  - id: note-sign-of-the-coulomb-gauge-tight-binding-shift-in-eq-s27
+    note: Sign of the Coulomb-gauge tight-binding shift in Eq. (S27)
     tags: [s1, c5, formula]
     refs: [eqs27, fig2]
     body: |-
       [Eq. (S25)][eqs25] defines an imaginary $\tilde\lambda_g$. Diagonalizing [Eq. (S26)][eqs26] at fixed $k$ gives a displaced oscillator with energy shift $-4\lvert\tilde\lambda_g\rvert^2\sin^2(kd)/\hbar\Omega$. [Eq. (S27)][eqs27] prints $-4\tilde\lambda_g^2\sin^2(kd)/\Omega$, which is positive for imaginary $\tilde\lambda_g$. The red curves of [Fig. 2(e)][fig2] bend downward, in agreement with the modulus.
 
-  - note: The AD frame needs a wide matter basis near g = 1
+  - id: note-the-ad-frame-needs-a-wide-matter-basis-near-g-1
+    note: The AD frame needs a wide matter basis near g = 1
     tags: [convergence]
     refs: [fig3]
     body: |-
@@ -86,7 +89,8 @@ notes:
 
       `test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown` checks this case. An earlier version of this page used the narrow basis in Fig. 3(a).
 
-  - note: Independent checks
+  - id: note-independent-checks
+    note: Independent checks
     tags: [method]
     body: |-
       `test/variational/test_cavity_qed.py` compares the AD frame with the Coulomb gauge for the lattice (`1e-10`) and with the PZW and Coulomb frames for both wells. A harmonic dipole coupled to the mode has two normal modes in closed form. All three frames reproduce its levels and zero-point energies to `1e-8`. The squeezed-vacuum energy is checked to be the minimum over the squeezing and an upper bound on the exact band.
@@ -95,7 +99,6 @@ notes:
 
 content:
   - ledger:
-      guide: Figure guide
       rows:
         - item: Fig. 1
           description: Length $\xi_g$ and the spectrum of an electron in a cosine lattice against $g/\omega_c$

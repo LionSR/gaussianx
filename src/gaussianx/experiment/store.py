@@ -8,7 +8,7 @@ runs/<slug>-<hash>/
     config.json      # canonical validated msgspec config
     metrics.json     # scalar observables, diagnostics, runtime metadata
     state.eqx        # optional Equinox PyTree checkpoint
-    arrays.npz       # optional NumPy array archive
+    arrays.nc        # optional arrays, NetCDF4 (see `write_arrays`)
 ```
 
 All file writes use a temporary sibling file followed by ``os.replace``, so
@@ -17,8 +17,9 @@ preempted HPC jobs never leave truncated JSON, NumPy, or checkpoint files.
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -36,6 +37,35 @@ T = TypeVar("T")
 
 ROOT = Path("runs")
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def data_root(name: str | None = None) -> Path:
+    r"""Return the shared data directory, or its subdirectory ``name``.
+
+    The base is the directory in the environment variable ``GAUSSIANX_DATA``
+    when it is set and nonempty, and :data:`ROOT` (``runs`` in the working
+    directory) otherwise. The variable is read on every call, so a job script
+    can point several programs at one shared store, for example
+    ``data_root("ed")`` for exact-diagonalization results. Nothing is created
+    on disk.
+
+    Parameters
+    ----------
+    name : str or None, optional
+        Relative subdirectory for one kind of data, such as ``"ed"``.
+
+    Returns
+    -------
+    Path
+        ``$GAUSSIANX_DATA/<name>`` or ``runs/<name>``.
+    """
+    base = Path(os.environ.get("GAUSSIANX_DATA") or ROOT)
+    if name is None:
+        return base
+    sub = Path(name)
+    if sub.is_absolute() or ".." in sub.parts:
+        raise ValueError(f"Expected a relative subdirectory name, got {name!r}.")
+    return base / sub
 
 
 def _clean_slug(raw: str, fallback: str) -> str:
@@ -193,8 +223,8 @@ class Run:
 
     @property
     def arrays_path(self) -> Path:
-        r"""Path to ``arrays.npz`` inside this run directory."""
-        return self.path / "arrays.npz"
+        r"""Path to ``arrays.nc`` inside this run directory."""
+        return self.path / "arrays.nc"
 
     def state_path(self, name: str = "state.eqx") -> Path:
         r"""Path to an Equinox checkpoint file inside this run directory."""
@@ -270,34 +300,32 @@ class Run:
         return msgspec.json.decode(self.metrics_path.read_bytes())
 
     def save_arrays(
-        self, arrays: Mapping[str, Any], *, compressed: bool = True
+        self, arrays: Mapping[str, Any], *, dims: Mapping[str, Sequence[str]] | None = None
     ) -> None:
-        r"""Atomically save a mapping of arrays to ``arrays.npz``.
+        r"""Atomically save a mapping of arrays to ``arrays.nc`` with :func:`write_arrays`.
 
         Parameters
         ----------
         arrays : Mapping[str, Any]
             Array mapping; JAX or NumPy arrays are converted via ``np.asarray``.
-        compressed : bool, optional
-            Use ``np.savez_compressed`` when ``True`` (default) or ``np.savez``
-            when ``False``.
+        dims : Mapping[str, Sequence[str]] or None, optional
+            Dimension names per array. Arrays without an entry get
+            ``<name>_0, <name>_1, ...``.
         """
         import numpy as np
 
-        self.path.mkdir(parents=True, exist_ok=True)
-        saver = np.savez_compressed if compressed else np.savez
-        converted = {str(k): np.asarray(v) for k, v in arrays.items()}
-        with _atomic_open(self.arrays_path) as handle:
-            saver(handle, **converted)
+        from .harness import write_arrays
+
+        defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
+        write_arrays(self.arrays_path, arrays, {**defaults, **(dims or {})})
 
     def load_arrays(self) -> dict[str, np.ndarray]:
-        r"""Load all arrays stored in ``arrays.npz`` into a plain dictionary."""
-        import numpy as np
+        r"""Load all arrays stored in ``arrays.nc`` into a plain dictionary."""
+        from .harness import read_arrays
 
         if not self.arrays_path.is_file():
             raise FileNotFoundError(f"{self.arrays_path} does not exist.")
-        with np.load(self.arrays_path, allow_pickle=False) as archive:
-            return {key: archive[key] for key in archive.files}
+        return read_arrays(self.arrays_path, as_dict=True)
 
     def save_state(self, pytree: Any, name: str = "state.eqx") -> None:
         r"""Atomically serialize a JAX/Equinox PyTree to ``<run>/<name>``.
@@ -433,6 +461,7 @@ def sweep(
     shard: tuple[int, int] | None = None,
     root: str | Path = ROOT,
     force: bool = False,
+    workers: int = 1,
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
@@ -456,6 +485,11 @@ def sweep(
         Root directory for runs. Defaults to ``Path("runs")``.
     force : bool, optional
         Recompute points that are already complete.
+    workers : int, optional
+        Split this shard further into ``workers`` shards, each run in its own
+        spawned process with one XLA and BLAS thread, as suits a scan of small
+        problems on one node. ``compute_fn`` and the configurations must then
+        be picklable: a module-level function, not a closure.
 
     Returns
     -------
@@ -466,12 +500,32 @@ def sweep(
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
     points = {Run.of(config, root).id: config for config in configs}
-    return [
-        cache_or_run(config, partial(compute_fn, config), root=root, force=force)
-        for tag, config in points.items()
-        if int(tag, 16) % count == index
-    ]
+    mine = [config for tag, config in points.items() if int(tag, 16) % count == index]
+    if workers == 1:
+        return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    # A point in residue class index + j * count modulo count * workers is in class index modulo count.
+    with ProcessPoolExecutor(workers, get_context("spawn"), initializer=_single_thread) as pool:
+        parts = [
+            pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
+            for j in range(workers)
+        ]
+        done = {run.id: run for part in parts for run in part.result()}
+    return [done[Run.of(config, root).id] for config in mine]
+
+
+def _single_thread() -> None:
+    """Give a sweep worker one XLA and BLAS thread before JAX starts its backend."""
+    flags = os.environ.get("XLA_FLAGS", "")
+    if "intra_op_parallelism_threads" not in flags:
+        os.environ["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 
 def runs(root: str | Path = ROOT) -> Iterator[Run]:
@@ -546,6 +600,7 @@ __all__ = [
     "ROOT",
     "Run",
     "cache_or_run",
+    "data_root",
     "records",
     "runs",
     "sweep",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from gaussianx.experiment import (
     Resources,
     Run,
     cache_or_run,
+    data_root,
     digest,
     dump,
     identity,
@@ -261,19 +263,17 @@ def test_run_lifecycle_find_record_guard_metrics_arrays_and_equinox_state(
         assert run.metrics["energy"] == -3.75
         assert run.metrics["wall_s"] == pytest.approx(0.5)
 
-        # Save & load arrays (compressed and uncompressed)
+        # Save & load arrays: JAX input, complex values, a shared named dimension
         arr_in = {
             "times": jnp.linspace(0.0, 1.0, 5),
             "obs": np.array([1.0, 0.8, 0.6, 0.4, 0.2]),
+            "amp": np.array([1.0 + 2.0j, -0.5j]),
         }
-        run.save_arrays(arr_in, compressed=True)
+        run.save_arrays(arr_in, dims={"times": ("t",), "obs": ("t",)})
         arr_out = run.load_arrays()
         np.testing.assert_allclose(arr_out["times"], np.linspace(0.0, 1.0, 5))
         np.testing.assert_allclose(arr_out["obs"], arr_in["obs"])
-
-        run.save_arrays(arr_in, compressed=False)
-        arr_out_raw = run.load_arrays()
-        np.testing.assert_allclose(arr_out_raw["obs"], arr_in["obs"])
+        np.testing.assert_array_equal(arr_out["amp"], arr_in["amp"])
 
         # Save & load a real gaussianx PyTree (BosonGaussian) via Equinox
         state = ng.vqs.BosonGaussian.coherent(
@@ -460,6 +460,20 @@ def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
         sweep(grid, compute, shard=(3, 3), root=tmp_path)
 
 
+def _energy_and_process(cfg: SweepConfig, run: Run):
+    import os
+
+    return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
+
+
+def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+    grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
+    runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
+    assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
+    assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
+    assert os.getpid() not in {r.metrics["pid"] for r in runs}
+
+
 def test_run_cli_subcommand_cli_and_module_inspector(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -526,7 +540,7 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     out_show = capsys.readouterr().out
     assert "[config.json]" in out_show
     assert "[metrics.json]" in out_show
-    assert "[arrays.npz]" in out_show
+    assert "[arrays.nc]" in out_show
     assert "curve" in out_show
 
     cli_main(["table", "--root", str(tmp_path), "--format", "csv"])
@@ -542,3 +556,12 @@ def test_run_cli_subcommand_cli_and_module_inspector(
     cli_main(["table", "--root", str(tmp_path), "--format", "text"])
     out_text = capsys.readouterr().out
     assert run.id in out_text
+
+
+def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.delenv("GAUSSIANX_DATA", raising=False)
+    assert data_root("ed") == Path("runs") / "ed"
+    monkeypatch.setenv("GAUSSIANX_DATA", str(tmp_path))
+    assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
+    with pytest.raises(ValueError):
+        data_root("../elsewhere")

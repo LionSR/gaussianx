@@ -29,9 +29,11 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import driver, lattice, minimizers, solvers
+from ... import lattice, minimizers, solvers
+from ..._compat import replace
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
+from ...results import SolveResult
 from ...vqs import FermionGaussian
 from ...vqs._base import _EnergyState, fermion_field
 from ._common import SpinCorrelations
@@ -272,7 +274,7 @@ class D4BlockFermionState(_EnergyState):
     Each block `blocks[k]` is a $4 m_k \times 4 m_k$ Nambu covariance matrix
     $\Gamma_{f, k} = \langle C_k C_k^\dagger \rangle$ in gaussianx $(\downarrow, \uparrow)$
     ordering, carrying multiplicity `multiplicities[k]` (`2.0` for `Ex`, `1.0` otherwise).
-    Implements the full `VariationalState` manifold protocol for `minimizers.riemannian_bb`
+    Implements the full `VariationalState` manifold protocol for `minimizers.LBFGS`
     and `driver.RealTime`.
     """
 
@@ -308,6 +310,26 @@ class D4BlockFermionState(_EnergyState):
             irrep_names=self.irrep_names,
             multiplicities=self.multiplicities,
         )
+
+    def tangent_chart(self):
+        r"""Scale the generator of each irrep by the inverse square root of its multiplicity."""
+        def point(v):
+            def rotate(G, k, mult):
+                return fermions.apply_paired_cayley_generator(G, k, mult**-0.5, polish=False)
+
+            blocks = jax.tree.map(rotate, self.blocks, v.blocks, self.multiplicities)
+            return D4BlockFermionState(blocks, self.irrep_names, self.multiplicities)
+
+        return point
+
+    def riemannian_grad(self, grad: D4BlockFermionState) -> D4BlockFermionState:
+        r"""Projected energy gradient for the multiplicity-weighted block metric."""
+        def project(G, g, mult):
+            field = fermion_field(FermionGaussian(g / mult))
+            return -fermions.imaginary_time_rhs(G, field).astype(G.dtype)
+
+        blocks = jax.tree.map(project, self.blocks, grad.blocks, self.multiplicities)
+        return D4BlockFermionState(blocks, self.irrep_names, self.multiplicities)
 
     def tangent_inner(
         self, u: D4BlockFermionState, v: D4BlockFermionState
@@ -358,17 +380,8 @@ class D4BlockFermionState(_EnergyState):
                 "D4BlockFermionState currently supports T=0 pure-state imaginary-time TDVP."
             )
         state = self.evolution_state(H, real_time=False)
-        h_fields = state._mean_fields(H)
-        is_real = not any(jnp.iscomplexobj(G) for G in state.blocks)
-        new_blocks = []
-        for G, hf in zip(state.blocks, h_fields, strict=True):
-            dG = fermions.imaginary_time_rhs(G, hf)
-            new_blocks.append(jnp.real(dG) if is_real else dG)
-        return D4BlockFermionState(
-            blocks=tuple(new_blocks),
-            irrep_names=state.irrep_names,
-            multiplicities=state.multiplicities,
-        )
+        grad = state.riemannian_grad(jax.grad(H.energy)(state))
+        return jax.tree.map(jnp.negative, grad)
 
 
 # ---------------------------------------------------------------------------
@@ -726,19 +739,25 @@ def _d4_bulk_gap_loop(h_blocks, oid_blocks, multiplicities, w_orb, U, d0, n_iter
 
     tol = 1e-10
     sol = solvers.fixed_point(step, d0, mixing=0.5, tol=tol, max_steps=n_iter)
-    return jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    return replace(
+        sol, value=jnp.where((sol.residual < tol) & (sol.steps < n_iter), step(sol.value), sol.value)
+    )
 
 
 def d4_sc_bulk_gap(
-    geom: D4SquareGeometry, U: float, *, n_iter: int = 40
-) -> np.ndarray:
-    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit."""
+    geom: D4SquareGeometry, U: float, *, n_iter: int = 200
+) -> SolveResult:
+    r"""Fast self-consistent bulk SC gap profile per $D_4$ orbit.
+
+    The gap iteration stops at `n_iter` steps or a change below $10^{-10}$. Returns an
+    unchecked `SolveResult` whose `value` is the profile as a NumPy array. Seeds accept an
+    unconverged profile; call `checked()` where the gap itself is the result.
+    """
     d0 = jnp.full((geom.n_orb,), max(0.25 * float(U), 0.05), dtype=jnp.float64)
-    return np.array(
-        _d4_bulk_gap_loop(
-            geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
-        )
+    sol = _d4_bulk_gap_loop(
+        geom.h_blocks, geom.oid_blocks, geom.multiplicities, geom.w_orb, float(U), d0, n_iter
     )
+    return replace(sol, value=np.array(sol.value))
 
 
 def d4_bcs_parity_seeds(
@@ -755,7 +774,7 @@ def d4_bcs_parity_seeds(
     geom = H.geometry
     U_val = float(H.U_attr)
     if d_orb is None:
-        d_orb = d4_sc_bulk_gap(geom, U_val)
+        d_orb = d4_sc_bulk_gap(geom, U_val).value
     d_odd = d_orb.copy()
     if local_flip_odd:
         d_odd[0] = -0.3 * d_orb[0]
@@ -783,70 +802,26 @@ def d4_bcs_parity_seeds(
     )
 
 
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class _D4RealProxy:
-    """Internal real-frame proxy preserving `float64` blocks during imaginary-time BB."""
-
-    inner: D4SCKondoHamiltonian
-    sector = "d4_fermion"
-    complex_frame = False
-
-    def energy(self, state: D4BlockFermionState) -> Array:
-        return self.inner.energy(state)
-
-
-@jax.jit
-def _run_d4_riemannian_bb(
-    H_run: D4SCKondoHamiltonian | _D4RealProxy,
-    state0: D4BlockFermionState,
-    tol: float,
-    max_steps: int,
-    alpha0: float,
-) -> minimizers.Minimum:
-    def _tangent_and_slope(st: D4BlockFermionState) -> tuple[D4BlockFermionState, Array]:
-        v = st.imaginary_time_rhs(H_run)
-        return v, -st.tangent_inner(v, v)
-
-    sol = minimizers.riemannian_bb(
-        H_run.energy,
-        _tangent_and_slope,
-        D4BlockFermionState.retract_step,
-        state0,
-        tol=tol,
-        max_steps=max_steps,
-        alpha0=alpha0,
-        alpha_min=1.0e-3,
-        alpha_max=15.0,
-        history=8,
-    )
-    return sol._replace(x=sol.x.retract())
-
-
 def solve_d4_ground(
     H: D4SCKondoHamiltonian,
     init: D4BlockFermionState,
     *,
-    dt: float = 0.05,
     tol: float = 1e-8,
     max_steps: int = 600,
-    raise_on_unconverged: bool = False,
-) -> driver.StationaryPoint[D4BlockFermionState]:
-    r"""Relax a `D4BlockFermionState` to a variational ground state of `H` via compiled Riemannian Cayley-BB."""
+) -> SolveResult:
+    r"""Relax a `D4BlockFermionState` to a variational ground state of `H` by L-BFGS in block Cayley coordinates.
+
+    Returns an unchecked `SolveResult` with the relaxed state as `value` and the energy as
+    `objective`; `converged` records `residual <= tol`. Call `checked()` to raise otherwise.
+    """
     is_real = not any(jnp.iscomplexobj(G) for G in init.blocks) and not any(
         jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
     )
-    H_run = _D4RealProxy(H) if is_real else H
     state0 = init if is_real else init.evolution_state(H, real_time=False)
-    sol = _run_d4_riemannian_bb(H_run, state0, tol, max_steps, max(dt, 0.25))
-    steps_i, res_val = jax.device_get((sol.steps, sol.gradient))
-    sp = driver.StationaryPoint(sol.x, int(steps_i), float(res_val))
-    if raise_on_unconverged and sp.residual > tol:
-        raise RuntimeError(
-            f"solve_d4_ground did not reach tol={tol:.3g} in {sp.steps} steps "
-            f"(residual={sp.residual:.3g})."
-        )
-    return sp
+    sol = minimizers.minimize(H, state0, tol=tol, max_steps=max_steps)
+    steps_i, res_val = jax.device_get((sol.steps, sol.residual))
+    residual = float(res_val)
+    return replace(sol, steps=int(steps_i), residual=residual, converged=residual <= tol)
 
 
 __all__ = [

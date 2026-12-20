@@ -10,6 +10,8 @@ import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import driver, operator, solvers, vqs
+from gaussianx.gaussian import bosons
+from gaussianx.results import NotConverged, SolveResult
 
 
 def test_newton_pytree():
@@ -185,17 +187,17 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         _, _, ok_no = solvers.expand_bracket(lambda x: x * x + 1.0, 0.0, 1.0, max_expansions=5)
         assert not bool(ok_no)
 
-        # 2b. solvers.bisect: 1-ULP resolution, decreasing roots, cached endpoint values, vmap & implicit AD.
+        # 2b. solvers.bracketed: decreasing roots, known endpoint values, vmap and implicit AD.
         @jax.jit
         def bisect_cube_root(shift):
-            return solvers.bisect(lambda x, s: x**3 - s, -10.0, 10.0, shift, xtol=0.0)
+            return solvers.bracketed(lambda x, s: x**3 - s, -10.0, 10.0, shift, xtol=0.0)
 
         b_roots, _, b_vals = jax.vmap(bisect_cube_root)(shifts)
         assert_allclose(b_roots, jnp.array([3.0, -4.0, 5.0]), atol=1e-13)
         assert_allclose(b_vals, 0.0, atol=1e-12)
 
         # Implicit derivative d(s^(1/3))/ds = 1 / (3 s^(2/3))
-        db_ds = jax.grad(lambda s: solvers.bisect(lambda x, sv: x**3 - sv, 0.0, 10.0, s, xtol=0.0)[0])(
+        db_ds = jax.grad(lambda s: solvers.bracketed(lambda x, sv: x**3 - sv, 0.0, 10.0, s, xtol=0.0)[0])(
             jnp.asarray(27.0)
         )
         assert_allclose(db_ds, 1.0 / 27.0, rtol=1e-12)
@@ -207,7 +209,7 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
             seen.append(x)
             return 1.0 if x < 0.37 else -1.0
 
-        r_dec, n_dec, _ = solvers.bisect(
+        r_dec, n_dec, _ = solvers.bracketed(
             solvers.host(_host_decreasing),
             0.0,
             1.0,
@@ -221,7 +223,7 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         assert int(n_dec) == len(seen)
 
         # Non-bracketing endpoints return NaN cleanly.
-        r_bad, _, _ = solvers.bisect(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
+        r_bad, _, _ = solvers.bracketed(lambda x: x * x + 1.0, -1.0, 1.0, xtol=1e-6)
         assert bool(jnp.isnan(r_bad))
 
         # 3. fixed_point: damped map, vmap, and a budget too small to converge.
@@ -258,3 +260,82 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         p_fit, steps_ls, res_ls = fit_exp(ys)
         assert_allclose(p_fit, true_p, atol=1e-9)
         assert int(steps_ls) > 0 and float(res_ls) < 1e-9
+
+
+def test_alternate_minimizes_a_coupled_quadratic():
+    """For (x - y)^2 + (y - 1)^2 + x^2 / 2 each step contracts the error by 1/3, and a cap leaves it unconverged."""
+
+    def step(x, y):
+        y = float((x + 1.0) / 2.0)
+        return jnp.asarray(2.0 * y / 3.0), y, float((x - y) ** 2 + (y - 1.0) ** 2 + x**2 / 2)
+
+    with jax.enable_x64():
+        start = jnp.asarray(5.0)
+        result = solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=100).checked()
+        x, y = result.value
+        assert_allclose([x, y, result.objective], [0.5, 0.75, 0.25], atol=1e-9)
+        assert np.all(np.diff(result.aux["history"]) <= 1e-15)
+        assert not solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=5).converged
+        # parameters that no step changes are final
+        assert solvers.alternate(lambda x, s: (x, s, 1.0), start, tol=0.0, x_tol=0.0, max_steps=9).steps == 1
+        failed = solvers.alternate(lambda x, s: (x, s, math.nan), start, tol=0.0, x_tol=0.0, max_steps=9)
+        assert not failed.converged and solvers.lowest([failed, result]) is result
+
+
+def test_lowest_start_drops_a_start_that_does_not_converge():
+    def solve(energy, converged):
+        return lambda: SolveResult(energy, 0.0, 1, converged, energy).checked()
+
+    best = solvers.lowest_start({"a": solve(2.0, True), "b": solve(1.0, False), "c": solve(3.0, True)})
+    assert best.objective == 2.0 and list(best.aux["failed_starts"]) == ["b"]
+    with pytest.raises(NotConverged):
+        solvers.lowest_start({"b": solve(1.0, False)})
+
+
+def test_polish_displaced_leaves_a_saddle_point():
+    """E = (m₀² − 1)² + (m₁ − 1)²: descent from m₀ = 0 stops at the saddle (0, 1); a displaced restart does not."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + (m[1] - 1) ** 2
+
+    def solve(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        gradient = float(jnp.max(jnp.abs(jax.grad(energy)(m))))
+        return SolveResult(m, gradient, 400, gradient < 1e-8, float(energy(m)))
+
+    start = jnp.array([0.0, 2.0])
+    assert solve(start).converged and solve(start).objective == 1.0
+    best = solvers.polish_displaced(solve, start)
+    assert best.converged and best.objective < 1e-12 and not best.aux["failed_starts"]
+
+
+def test_polish_displaced_keeps_states_on_their_manifold():
+    """A variational state is displaced by its own retracted `perturb`, so each restart is a pure Gaussian."""
+    starts = []
+
+    def solve(state):
+        starts.append(state)
+        return SolveResult(state, 0.0, 0, True, 0.0)
+
+    with jax.enable_x64():
+        solvers.polish_displaced(solve, vqs.BosonGaussian.vacuum(2), scale=0.3)
+        assert len(starts) == 3
+        assert all(float(bosons.purity_defect(s.Gamma_b)) < 1e-12 for s in starts)
+        assert float(jnp.max(jnp.abs(starts[1].Gamma_b - starts[0].Gamma_b))) > 1e-2
+
+
+def test_start_sensitivity_exposes_degenerate_minima():
+    """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
+
+    def energy(m):
+        return (m[0] ** 2 - 1) ** 2 + m[1] ** 2
+
+    def descend(m):
+        m = jax.lax.fori_loop(0, 400, lambda _, m: m - 0.1 * jax.grad(energy)(m), m)
+        return {"energy": energy(m), "order": m[0]}
+
+    with jax.enable_x64():
+        start = jnp.array([1e-14, 0.5])  # on the ridge, to within the applied change
+        moves = [solvers.start_sensitivity(descend, start, seed=seed) for seed in range(8)]
+        assert max(move["order"] for move in moves) > 1.9
+        assert max(move["energy"] for move in moves) < 1e-20

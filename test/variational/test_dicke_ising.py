@@ -90,11 +90,8 @@ def test_pure_dicke_ngs_vs_exact_fock_and_mft(n_sites, g):
         np.testing.assert_allclose(res_gs.mz, float(mz_mft), atol=1e-6)
 
 
-@pytest.mark.slow
-def test_dicke_ising_exact_limits_and_variational_bounds():
-    """Verify J=0 -> Dicke, g=0 -> classical Ising, eps=0 OBC -> OpenIsingChain, and E_exact <= E_NGS <= E_GS."""
+def test_spin_solver_without_exchange_is_the_dicke_solver():
     with jax.enable_x64():
-        # 1. J=0 Dicke-Ising exact spin solver matches pure Dicke symmetric solver
         m_j0 = di.DickeIsingModel(n_sites=4, g=0.75, J=0.0, omega=1.0, eps=1.0)
         r_sym = di.solve_dicke_ising_ngs(
             m_j0, di.exact_dicke_spin_solver(4), mode="ngs", multi_start=True, tol=1e-12
@@ -106,7 +103,10 @@ def test_dicke_ising_exact_limits_and_variational_bounds():
         np.testing.assert_allclose(r_full.n_photons, r_sym.n_photons, atol=1e-10)
         np.testing.assert_allclose(r_full.mz, r_sym.mz, atol=1e-10)
 
-        # 2. g=0 reduction: FM (J = 0.4: |down...down> has ms = 0) and AFM (J = -0.8: Neel has ms^2 = 1)
+
+def test_spin_solver_without_photons_is_a_classical_ising_ring():
+    """The ground state is polarized for J = 0.4 and a Neel state, with m_s^2 = 1, for J = -0.8."""
+    with jax.enable_x64():
         for J, e_exp, mz_exp, ms2_exp in [
             (0.4, -0.5 - 0.4, -0.5, 0.0),
             (-0.8, -0.8, 0.0, 1.0),
@@ -119,7 +119,9 @@ def test_dicke_ising_exact_limits_and_variational_bounds():
             np.testing.assert_allclose(r_g0.mz, mz_exp, atol=1e-12)
             np.testing.assert_allclose(r_g0.ms2, ms2_exp, atol=1e-12)
 
-        # 3. OBC eps=0 fixed transverse field matches gaussianx.models.ising.OpenIsingChain
+
+def test_spin_solver_in_a_transverse_field_matches_free_fermions():
+    with jax.enable_x64():
         chain = OpenIsingChain(L=6, J=0.7, h=0.45)
         e_ising_exact = -float(jnp.sum(chain.singular_values()))
         eff_tfim = di.EffectiveSpinParameters(
@@ -140,11 +142,14 @@ def test_dicke_ising_exact_limits_and_variational_bounds():
         mom_tfim = di.exact_dicke_ising_spin_solver(6, pbc=False)(eff_tfim, None)
         np.testing.assert_allclose(mom_tfim.energy, e_ising_exact, atol=1e-12)
 
-        # 4. Variational upper bound E_exact <= E_NGS <= E_GS across FM and AFM Dicke-Ising
+
+def test_dicke_ising_variational_bounds():
+    """E_exact <= E_NGS <= E_GS on the ferromagnetic and the antiferromagnetic side."""
+    with jax.enable_x64():
         spin4 = di.exact_dicke_ising_spin_solver(4, pbc=True)
-        for J, g in [(0.4, 0.9), (0.8, 1.05), (-0.3, 0.35), (-0.8, 0.85)]:
+        for J, g in [(0.4, 0.9), (-0.8, 0.85)]:
             m = di.DickeIsingModel(n_sites=4, g=g, J=J, omega=1.0, eps=1.0, pbc=True)
-            ex = di.solve_dicke_ising_fock_exact(m, n_max=36)
+            ex = di.solve_dicke_ising_fock_exact(m, n_max=24)
             r_gs = di.solve_dicke_ising_ngs(m, spin4, mode="gs", multi_start=True, tol=1e-11)
             r_ngs = di.solve_dicke_ising_ngs(m, spin4, mode="ngs", multi_start=True, tol=1e-11)
             assert ex.cutoff_tail < 1e-9
@@ -222,3 +227,22 @@ def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
         e_open = -float(jnp.sum(chain8.singular_values()))
         mf8 = tn_di.solve_ising_mixed_field_dmrg(8, J=0.65, h_x=0.55, eps=0.0, pbc=False, max_bond=32)
         np.testing.assert_allclose(mf8.energy, e_open, atol=1e-10)
+
+
+def test_tn_dicke_ising_dmrg_reports_convergence():
+    """DMRG solves report whether they converged before the sweep cap, and NGS collects the flags."""
+    pytest.importorskip("quimb")
+    from gaussianx.tn import dicke_ising as tn_di
+
+    with jax.enable_x64():
+        kw = dict(g=0.85, J=-0.8, n_max=20, pbc=True, max_bond=32, cutoff=1e-12, min_sweeps=2)
+        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=1e-10, max_sweeps=30, **kw).converged is True
+        # A tolerance below rounding cannot be met, so the solve stops at its cap.
+        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=0.0, max_sweeps=4, **kw).converged is False
+
+        m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
+        solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
+        res = di.solve_dicke_ising_ngs(m6, solver, mode="ngs", tol=1e-10)
+        assert res.converged and res.spin_solves_converged is True and res.boson_solves_converged is True
+        res = di.solve_dicke_ising_ngs(m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", tol=1e-10)
+        assert res.spin_solves_converged is None

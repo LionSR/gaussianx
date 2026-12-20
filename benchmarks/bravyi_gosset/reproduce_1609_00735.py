@@ -22,10 +22,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
-import platform
-import resource
 import time
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -36,7 +34,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, minimizers, plotting, vqs
-from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_rows, run_cli, write_rows
+from gaussianx.experiment import (
+    Config,
+    Resources,
+    Run,
+    cache_or_run,
+    peak_rss_bytes,
+    read_arrays,
+    read_rows,
+    run_cli,
+    write_arrays,
+    write_rows,
+)
 from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
 
@@ -45,6 +54,32 @@ DATA_DIR = HERE / "data_1609"
 WEB_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "bravyi_gosset_2017_impurity"
 
 STAGES = ("fig1", "fig2", "fig3")
+
+# Dimension names of the arrays saved by each stage
+STAGE_DIMS = {
+    # "degree": degree of the rational approximation; "omega": lower end of the interval [omega, 1]
+    "fig1": {"omegas": ("omega",), "degrees": ("degree",)}
+    | {name: ("degree", "omega") for name in ("err_minimax", "err_matlab", "bound_tight", "err_newman")},
+    # "U": impurity coupling; "n": chain size
+    "fig2": {"sizes": ("n",), "couplings": ("U",)}
+    | {name: ("U", "n") for name in ("E_chi1", "E_chi2", "E_chi3", "E_exact", "E_pub")},
+    # "*_mode": index of the covariance excitation spectrum; "*_rank_U": the two couplings of each rank scan
+    "fig3": {
+        "maj_Us": ("maj_U",),
+        "maj_spectra": ("maj_U", "maj_mode"),
+        "siam_Us": ("siam_U",),
+        "siam_spectra": ("siam_U", "siam_mode"),
+        "k_active_grid": ("k_active",),
+        "siam_comp_errs": ("siam_U", "k_active"),
+        "siam_trunc_bounds": ("siam_U", "k_active"),
+        "siam_ranks": ("siam_rank",),
+        "siam_rank_errs": ("siam_rank_U", "siam_rank"),
+        "maj_ranks": ("maj_rank",),
+        "maj_rank_errs": ("maj_rank_U", "maj_rank"),
+        "U_ng_grid": ("U_ng",),
+    }
+    | {name: ("U_ng",) for name in ("srel_maj", "gnorm_maj", "srel_siam", "gnorm_siam")},
+}
 
 # Ground energies to eight significant digits from Eq. (175) of arXiv:1609.00735v1
 PUBLISHED_TABLE: dict[tuple[int, float], float] = {
@@ -149,8 +184,8 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
     ket0 = ir.critical_majorana_free_hfb_ket(n)
     g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
     res1 = minimizers.minimize_gaussian_sum(H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1)
-    energies = [float(res1.value)]
-    state = res1.x
+    energies = [float(res1.objective)]
+    state = res1.value
     for rank, max_steps, polish_steps, seed in (
         (2, cfg.max_steps_chi2, cfg.polish_steps[0], 11),
         (3, cfg.max_steps_chi3, cfg.polish_steps[1], 29),
@@ -166,12 +201,12 @@ def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConf
             perturb_scale=0.12 if U <= 2.0 else 0.25,
         )
         polished = minimizers.minimize_gaussian_sum(
-            H_op, grown.x, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
+            H_op, grown.value, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
         )
         # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
         ceiling = energies[-1] if rank == 3 else np.inf
-        energies.append(min(float(grown.value), float(polished.value), ceiling))
-        state = polished.x
+        energies.append(min(float(grown.objective), float(polished.objective), ceiling))
+        state = polished.value
     exact = np.nan
     if n <= 10:
         exact = float(fock.ground_state(fock.compile_operator(H_op, fock.FermionFock(n)))[0])
@@ -608,12 +643,6 @@ def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
     write_rows(HERE / "bath_compression_siam.csv", rows, ["U", "k_active", "energy_error", "corollary1_bound"])
 
 
-def _peak_rss_mb() -> float:
-    """Peak resident memory. `ru_maxrss` is in bytes on macOS and in kB on Linux."""
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return rss / (1024.0 * 1024.0) if platform.system() == "Darwin" else rss / 1024.0
-
-
 def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     files = {"fig1": "fig1_zolotarev", "fig2": "fig2_variational", "fig3": "fig3_bath_and_rank"}
@@ -636,19 +665,19 @@ def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
             compute_fig2_variational(cfg)
             return
         for stage in STAGES:
-            path = DATA_DIR / f"{files[stage]}.npz"
+            path = DATA_DIR / f"{files[stage]}.nc"
             if cfg.plot_only or stage not in cfg.stages:
-                data[stage] = dict(np.load(path))
+                data[stage] = read_arrays(path, as_dict=True)
                 continue
             print(f"[1609.00735] Computing {stage}...", flush=True)
             data[stage], stage_metrics = kernels[stage]()
-            np.savez(path, **data[stage])
+            write_arrays(path, data[stage], STAGE_DIMS[stage])
             prefix = stage + "_"
             metrics = {k: v for k, v in metrics.items() if not k.startswith(prefix)} | stage_metrics
             metrics |= {"backend": jax.default_backend(), "precision": "float64"}
             if stage != "fig2":  # its points may come from other processes; fig2_wall_s sums their wall times
                 metrics |= {
-                    f"{stage}_peak_rss_mb": _peak_rss_mb(),
+                    f"{stage}_peak_rss_mb": peak_rss_bytes() / 2**20,
                     f"{stage}_cpu_count": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1,
                 }
             metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")

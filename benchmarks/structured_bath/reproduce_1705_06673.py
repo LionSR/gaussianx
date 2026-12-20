@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import resource
 import sys
 import time
 from typing import Literal
@@ -41,6 +40,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from gaussianx import plotting  # noqa: E402
+from gaussianx.observable import spectra  # noqa: E402
 from gaussianx.experiment import (  # noqa: E402
     Choice,
     Config,
@@ -50,6 +50,7 @@ from gaussianx.experiment import (  # noqa: E402
     read_rows,
     run_cli,
     write_rows,
+    peak_rss_bytes,
 )
 from gaussianx.models import structured_bath as sb  # noqa: E402
 
@@ -702,12 +703,9 @@ _GS_MANY = (0.035, 0.04, 0.05, 0.075, 0.1)
 
 def _crossing_time(t: np.ndarray, pops: np.ndarray) -> np.ndarray:
     """First time each population falls to 1/e, linearly interpolated. NaN if it never does."""
-    below = pops <= _INV_E
-    i = np.argmax(below, axis=-1)
-    p_hi = np.take_along_axis(pops, (i - 1)[..., None], axis=-1)[..., 0]
-    p_lo = np.take_along_axis(pops, i[..., None], axis=-1)[..., 0]
-    t_cross = t[i - 1] + (p_hi - _INV_E) / (p_hi - p_lo) * (t[i] - t[i - 1])
-    return np.where(below.any(axis=-1), t_cross, np.nan)
+    rows = np.reshape(pops, (-1, pops.shape[-1]))
+    times = [spectra.first_downward_zero(t, row, _INV_E) for row in rows]
+    return np.reshape(times, pops.shape[:-1])
 
 
 def _compute_stage6(cfg: LatticeSizeTask):
@@ -1778,8 +1776,7 @@ def main(cfg: BenchmarkCLI) -> None:
             for study in ("four", "many")
         }
         t_plot = render_all_figures(s1, s2, s3, s4, s5, s6, dpi=cfg.dpi)
-        rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        peak_rss_mb = rss_raw / (1024.0 * 1024.0) if sys.platform == "darwin" else rss_raw / 1024.0
+        peak_rss_mb = peak_rss_bytes() / 2**20
         stage_wall_s = {name: float(run.metrics.get("wall_s", 0.0)) for name, run in runs.items()}
         export_summary_tables(s1, s2, s3, s4, s5, s6, stage_wall_s)
         print(

@@ -365,12 +365,13 @@ def netket_lanczos_ground_state(
     matrix_free: bool = False,
     scipy_args: Mapping[str, Any] | None = None,
     dtype: Any = None,
-) -> tuple[Array, Array]:
+) -> tuple[np.ndarray, np.ndarray]:
     r"""Compute the lowest `k` eigenpairs via `netket.exact.lanczos_ed`.
 
     Accepts either an existing NetKet operator or any gaussianx operator supported by
     `to_netket_operator`. Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)`
-    of shapes `(k,)` and `(D, k)` when `k > 1`.
+    of shapes `(k,)` and `(D, k)` when `k > 1`, as NumPy arrays, which keep double
+    precision also when `jax_enable_x64` is off.
     """
     nk = _require_netket()
     k_int = int(k)
@@ -412,8 +413,8 @@ def netket_lanczos_ground_state(
         v = v[:, order]
 
     if k_int == 1:
-        return jnp.asarray(np.real(w[0]), dtype=jnp.float64), jnp.asarray(v[:, 0])
-    return jnp.asarray(np.real(w), dtype=jnp.float64), jnp.asarray(v)
+        return np.real(w[0]), v[:, 0]
+    return np.real(w), v
 
 
 @dataclass(frozen=True)
@@ -527,7 +528,7 @@ class NetKetEDBackend:
         if _has_nonzero_peierls(H_eff):
             raise NotImplementedError(
                 "NetKetEDBackend does not support nonzero density-dependent peierls_omega; "
-                "use ExactMatterBackend or gaussianx.tn.QuimbMPSBackend."
+                "use gaussianx.fock or gaussianx.tn.QuimbMPSBackend."
             )
         if H_eff.n_sites != self._n_sites:
             raise ValueError(

@@ -29,13 +29,10 @@ from jax import Array
 from jax.scipy.linalg import expm
 
 from .. import dynamics, fock
+from .._compat import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic
-from ..minimizers import (
-    fermion_cayley_bb_jit,
-    fermion_gibbs_fixed_point,
-    minimize,
-)
+from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
 from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
     PairingWitnessResult,
@@ -165,7 +162,7 @@ def make_hubbard_ghft_seed(
     """Build a physically motivated pure `FermionGaussian` initial state for 2D Hubbard gHFT."""
     lx, ly = shape
     n_sites = lx * ly
-    h_mat = H.hopping.astype(jnp.float64)
+    h_mat = H.hopping
     if kind == "auto":
         kind = "bcs" if u < 0.0 else "afm"
 
@@ -179,12 +176,15 @@ def make_hubbard_ghft_seed(
             jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
         )
 
-    if kind == "afm":
+    if kind in ("afm", "normal"):
         stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
         bias = max(abs(u) * afm_seed, 0.2)
+        potential = bias * jnp.diag(stag)
         h1 = jax.scipy.linalg.block_diag(
-            h_mat + bias * jnp.diag(stag), h_mat - bias * jnp.diag(stag)
+            h_mat + potential, h_mat + (potential if kind == "normal" and u < 0 else -potential)
         )
+        if kind == "normal":
+            return FermionGaussian.fermi_sea(h1, n_occ=n_sites)
         eye = jnp.eye(n_sites, dtype=jnp.float64)
         zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
         D_pair = 0.02 * jnp.block([[zero, eye], [-eye, zero]])
@@ -213,13 +213,16 @@ def solve_ghft_ground_state(
     normal_only: bool = False,
     tol: float = 1.0e-9,
     max_steps: int = 800,
-):
-    """Find the gHFT ground state of `H` via compiled Riemannian Cayley Barzilai–Borwein."""
+) -> SolveResult:
+    r"""Find the gHFT ground state of `H` by L-BFGS in Cayley coordinates.
+
+    With `normal_only=True` the initial Slater determinant fixes the particle
+    number. The default determinant is half filled, with staggered spin for
+    repulsion and staggered charge for attraction.
+    """
     if init is None:
-        init = make_hubbard_ghft_seed(H, shape, u=u, kind="auto")
-    return fermion_cayley_bb_jit(
-        H, init, normal_only=normal_only, tol=tol, max_steps=max_steps
-    )
+        init = make_hubbard_ghft_seed(H, shape, u=u, kind="normal" if normal_only else "auto")
+    return minimize(H, init, normal_only=normal_only, tol=tol, max_steps=max_steps)
 
 
 class ThermalGHFTResult(NamedTuple):
@@ -234,37 +237,6 @@ class ThermalGHFTResult(NamedTuple):
     converged: Array
 
 
-@partial(jax.jit, static_argnames=("max_steps",))
-def _solve_ghft_thermal_jit(
-    hopping: Array,
-    u: Array,
-    beta: Array,
-    G0: Array,
-    e_const: Array,
-    mixing: Array,
-    tol: Array,
-    max_steps: int,
-) -> ThermalGHFTResult:
-    res = fermion_gibbs_fixed_point(
-        Hubbard(hopping, u),
-        beta,
-        FermionGaussian(G0),
-        e_const=e_const,
-        mixing=mixing,
-        tol=tol,
-        max_steps=max_steps,
-    )
-    return ThermalGHFTResult(
-        state=res.value,
-        free_energy=res.objective,
-        energy=res.aux["energy"],
-        entropy=res.aux["entropy"],
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-    )
-
-
 def solve_ghft_thermal(
     H: Hubbard,
     beta: float,
@@ -275,16 +247,18 @@ def solve_ghft_thermal(
     tol: float = 1.0e-10,
     max_steps: int = 400,
 ) -> ThermalGHFTResult:
-    """Compiled wrapper around Layer-3 `minimizers.fermion_gibbs_fixed_point` for `Hubbard`."""
-    return _solve_ghft_thermal_jit(
-        jnp.asarray(H.hopping, dtype=jnp.float64),
-        jnp.asarray(H.U, dtype=jnp.float64),
-        jnp.asarray(beta, dtype=jnp.float64),
-        jnp.asarray(init.Gamma_f, dtype=jnp.float64),
-        jnp.asarray(e_const, dtype=jnp.float64),
-        jnp.asarray(mixing, dtype=jnp.float64),
-        jnp.asarray(tol, dtype=jnp.float64),
-        max_steps,
+    r"""Solve the thermal Hubbard equation, preserving complex hopping phases."""
+    res = fermion_gibbs_fixed_point(
+        H, beta, init, e_const=e_const, mixing=mixing, tol=tol, max_steps=max_steps
+    )
+    return ThermalGHFTResult(
+        state=res.value,
+        free_energy=res.objective,
+        energy=res.aux["energy"],
+        entropy=res.aux["entropy"],
+        residual=res.residual,
+        steps=res.steps,
+        converged=res.converged,
     )
 
 
@@ -368,6 +342,21 @@ def hubbard_ghft_observables(
     )
 
 
+def rotate_spin_axis(state: FermionGaussian, theta: float) -> FermionGaussian:
+    r"""Rotate every spin by `theta` about $\hat{y}$: $c_{x\sigma} \mapsto \sum_{\sigma'} [e^{-i\theta\sigma_y/2}]_{\sigma\sigma'} c_{x\sigma'}$.
+
+    Modes are ordered (all down, all up) as in :func:`kraus_hubbard_hamiltonian`. The
+    real rotation acts identically on both Nambu blocks, so paired states stay valid. A
+    spin-isotropic Hamiltonian keeps its energy, and a collinear Néel axis along $\hat{z}$
+    tilts by `theta` towards $\hat{x}$.
+    """
+    n_sites = state.n_modes // 2
+    c, s = jnp.cos(0.5 * theta), jnp.sin(0.5 * theta)
+    R = jnp.kron(jnp.array([[c, s], [-s, c]]), jnp.eye(n_sites))
+    R2 = jax.scipy.linalg.block_diag(R, R)
+    return FermionGaussian(R2 @ state.Gamma_f @ R2.T)
+
+
 class RampTrajectory(NamedTuple):
     """Real-time gHFT ramp trajectory (`1005.5284` Figs. 21–24)."""
 
@@ -438,19 +427,19 @@ def optimize_quartet_hubbard(
     H: Hubbard,
     init: QuartetGaussian,
     *,
-    solver: str = "riemannian_bb",
+    solver: str = "lbfgs",
     tol: float = 1.0e-7,
     max_steps: int = 800,
     **solver_kwargs,
-):
+) -> SolveResult:
     r"""Minimize `H.energy(QuartetGaussian)` using the unified Layer-3 `minimizers.minimize` interface.
 
-    Returns a `Minimum(x, value, gradient, steps, converged)` whose `x` is the
+    Returns a `SolveResult` whose `value` is the
     polar-retracted optimal `QuartetGaussian` state.
     """
     res = minimize(H, init, solver=solver, tol=tol, max_steps=max_steps, **solver_kwargs)
     st_fin = res.value.retract()
-    return res.to_minimum()._replace(x=st_fin, value=H.energy(st_fin))
+    return replace(res, value=st_fin, objective=H.energy(st_fin))
 
 
 # ---------------------------------------------------------------------------
@@ -528,8 +517,38 @@ def verify_alpha_metric_independence(
     L: int = 2,
     alphas: tuple[float, ...] = (0.0, 0.25, 0.5),
     seed: int = 7,
+    non_gaussian: float = 0.0,
 ) -> dict[float, float]:
-    r"""Numerically verify Theorem 1 of `1206.3102`: mixed-state FGS TDVP under any $\alpha$-metric equals Gaussification."""
+    r"""Test Theorem 1 of `1206.3102` on a random mixed Gaussian state of $2L$ modes.
+
+    The state is $\rho(\theta) \propto \exp[-K_0 - \sum_a \theta_a Q_a]$ with a random quadratic
+    $K_0$ and the Majorana bilinears $Q_a = i c_k c_j$. Its tangent vectors
+    $T_a = \partial_{\theta_a}\rho$ at $\theta = 0$ are obtained by forward-mode differentiation of
+    the matrix exponential in Fock space. For each $\alpha$ the Lindblad derivative $\dot\rho$ of
+    the interacting Hubbard chain with spin-flip jumps is projected onto $\mathrm{span}\{T_a\}$
+    with the metric
+
+    $$\langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
+    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],$$
+
+    and the covariance derivative of the projection, $\mathrm{tr}[Q_k \sum_a v_a T_a]$, is compared
+    with the Gaussification value $\mathrm{tr}[Q_k \dot\rho]$. The theorem states that the two
+    agree for every $\alpha$. The tangent vectors are not assumed to have the form the theorem
+    implies, so the comparison fails when the theorem's premise does: a quartic term in the
+    exponent (``non_gaussian != 0``) leaves the Gaussian manifold and gives an $\alpha$-dependent
+    residual.
+
+    Args:
+        L: Number of sites; the Fock space has dimension $4^L$.
+        alphas: Metric parameters $\alpha \in [0, 1/2]$.
+        seed: Seed of the random quadratic exponent $K_0$.
+        non_gaussian: Strength of the on-site quartic term
+            $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem;
+            a nonzero value is a control outside its premise.
+
+    Returns:
+        For each $\alpha$, $\max_k |\mathrm{tr}[Q_k P_\alpha \dot\rho] - \mathrm{tr}[Q_k \dot\rho]|$.
+    """
     m_modes = 2 * L
     dim = 1 << m_modes
     c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
@@ -540,6 +559,7 @@ def verify_alpha_metric_independence(
         for r in range(m_modes)
         for op in (ad_ops[r] + a_ops[r], -1j * (ad_ops[r] - a_ops[r]))
     ]
+    n_ops = [ad_ops[k] @ a_ops[k] for k in range(m_modes)]
 
     rng = np.random.default_rng(seed)
     R = rng.normal(size=(m_modes, m_modes)) + 1j * rng.normal(size=(m_modes, m_modes))
@@ -551,16 +571,27 @@ def verify_alpha_metric_independence(
         for j in range(m_modes):
             K_fock += h_rand[i, j] * (ad_ops[i] @ a_ops[j])
             K_fock += 0.5 * D_rand[i, j] * (ad_ops[i] @ ad_ops[j]) + 0.5 * D_rand[i, j].conj() * (a_ops[j] @ a_ops[i])
-    rho_G = np.asarray(expm(-jnp.asarray(K_fock)))
-    rho_G = rho_G / np.trace(rho_G)
-
-    n_ops = [ad_ops[k] @ a_ops[k] for k in range(m_modes)]
-    H_fock = np.zeros((dim, dim), dtype=np.complex128)
     for x in range(L):
-        y = (x + 1) % L
-        for spin_off in (0, L):
-            H_fock += ad_ops[spin_off + x] @ a_ops[spin_off + y] + ad_ops[spin_off + y] @ a_ops[spin_off + x]
-        H_fock += 4.0 * (n_ops[L + x] @ n_ops[x]) - 2.0 * (n_ops[x] + n_ops[L + x])
+        K_fock += non_gaussian * (n_ops[L + x] @ n_ops[x])
+
+    Q_list = [1j * (c_ops[k] @ c_ops[j]) for k in range(2 * m_modes) for j in range(k + 1, 2 * m_modes)]
+    Q_stack = jnp.asarray(np.stack(Q_list))
+    K0 = jnp.asarray(K_fock)
+
+    def rho_of(theta):
+        unnormalized = expm(-(K0 + jnp.tensordot(theta, Q_stack, axes=1)))
+        return unnormalized / jnp.trace(unnormalized)
+
+    theta0 = jnp.zeros((len(Q_list),), dtype=jnp.float64)
+    rho_G = np.asarray(rho_of(theta0))
+    tangents = np.moveaxis(np.asarray(jax.jacfwd(rho_of)(theta0)), -1, 0)
+
+    # Ring with unit hopping, u = 4 and mu = -2; for L = 2 both bonds join the same two sites.
+    hopping = -2.0 * np.eye(L)
+    for x in range(L):
+        hopping[x, (x + 1) % L] += 1.0
+        hopping[(x + 1) % L, x] += 1.0
+    H_fock = np.asarray(fock.to_dense(Hubbard(jnp.asarray(hopping), jnp.asarray(4.0)), fock.FermionFock(m_modes)))
     drho = -1j * (H_fock @ rho_G - rho_G @ H_fock)
     for x in range(L):
         j = ad_ops[L + x] @ a_ops[x]
@@ -568,19 +599,20 @@ def verify_alpha_metric_independence(
         drho += j @ rho_G @ j.conj().T - 0.5 * (jdj @ rho_G + rho_G @ jdj)
 
     evals, U = np.linalg.eigh(rho_G)
-    Q_list = [1j * (c_ops[k] @ c_ops[j]) for k in range(2 * m_modes) for j in range(k + 1, 2 * m_modes)]
     dG_gauss = np.array([np.real(np.trace(Q @ drho)) for Q in Q_list])
+    tangents_eig = np.einsum("ia,nij,jb->nab", U.conj(), tangents, U)
+    drho_eig = U.conj().T @ drho @ U
     errs: dict[float, float] = {}
     for alpha in alphas:
         w = 0.5 * (
             evals[:, None] ** (-alpha) * evals[None, :] ** (alpha - 1.0)
             + evals[:, None] ** (alpha - 1.0) * evals[None, :] ** (-alpha)
         )
-        B_list = [U @ ((U.conj().T @ Q @ U) / w) @ U.conj().T for Q in Q_list]
-        nB = len(Q_list)
-        g_mat = np.array([[np.real(np.trace(B_list[i] @ Q_list[j])) for j in range(nB)] for i in range(nB)])
-        v = np.linalg.solve(g_mat, dG_gauss)
-        drho_tdvp = sum(v[i] * B_list[i] for i in range(nB))
+        weighted = tangents_eig * w
+        gram = np.real(np.einsum("mab,nab->mn", tangents_eig.conj(), weighted))
+        rhs = np.real(np.einsum("mab,ab->m", weighted.conj(), drho_eig))
+        v = np.linalg.solve(gram, rhs)
+        drho_tdvp = np.tensordot(v, tangents, axes=1)
         dG_tdvp = np.array([np.real(np.trace(Q @ drho_tdvp)) for Q in Q_list])
         errs[float(alpha)] = float(np.max(np.abs(dG_tdvp - dG_gauss)))
     return errs
@@ -618,6 +650,7 @@ __all__ = [
     "pair_wavefunction_momentum",
     "pairing_witness",
     "pairing_witness_M",
+    "rotate_spin_axis",
     "solve_ghft_ground_state",
     "solve_ghft_thermal",
     "spin_flip_lindblad_gauss_rhs",

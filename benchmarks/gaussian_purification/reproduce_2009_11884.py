@@ -20,7 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -34,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -254,6 +254,102 @@ def run_table6() -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 
 
+def _historical_descent_trace(
+    manifold: pur.SymplecticGroupManifold | pur.OrthogonalGroupManifold,
+    obj_fn,
+    M0: jax.Array,
+    *,
+    method: str = "windt_gd",
+    max_steps: int = 120,
+    tol: float = 1.0e-12,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Reproduce the two historical descent curves in panels (c) and (d).
+
+    The quantity compared here is the sequence of iterates itself. These
+    runs are independent of the minimizations for Tables V and VI.
+
+    Compares the Windt et al. (2021) normalized-step Cayley gradient descent (Eq. 159,
+    initial step $s = \|\mathrm{grad}\|/2$ with halving backtracking, matching `GOOptimize`)
+    against Polak–Ribière+ Riemannian conjugate gradient (`rcg`) from the same starting point `M0`.
+    """
+    vg = jax.jit(jax.value_and_grad(obj_fn))
+    obj_jit = jax.jit(obj_fn)
+    M = M0
+    val, euc_g = vg(M)
+    G = manifold.riemannian_grad(M, euc_g)
+    gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+    vals = [float(val)]
+    gnorms = [gn]
+
+    if method == "windt_gd":
+        for _ in range(max_steps):
+            if gn <= tol:
+                break
+            K_unit = -G / max(gn, 1.0e-30)
+            s = min(0.5 * gn, 1.0)
+            accepted = False
+            for _ in range(30):
+                M_try = manifold.retract_step(M, K_unit, s)
+                val_try = float(obj_jit(M_try))
+                if np.isfinite(val_try) and val_try < vals[-1]:
+                    M = M_try
+                    accepted = True
+                    break
+                s *= 0.5
+            if not accepted:
+                break
+            val, euc_g = vg(M)
+            G = manifold.riemannian_grad(M, euc_g)
+            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+            vals.append(float(val))
+            gnorms.append(gn)
+    elif method == "rcg":
+        D = -G
+        alpha = 1.0
+        G_prev = G
+        for step in range(max_steps):
+            if gn <= tol:
+                break
+            if step > 0 and (step % 20) != 0:
+                num = float(manifold.inner(M, G, G - G_prev))
+                den = max(float(manifold.inner(M, G_prev, G_prev)), 1.0e-30)
+                beta = max(0.0, num / den)
+                D = -G + beta * D
+                if float(manifold.inner(M, G, D)) >= 0.0:
+                    D = -G
+            else:
+                D = -G
+            g0 = float(manifold.inner(M, G, D))
+            a = alpha
+            accepted = False
+            for _ in range(25):
+                M_try = manifold.retract_step(M, D, a)
+                val_try = float(obj_jit(M_try))
+                if np.isfinite(val_try) and val_try <= vals[-1] + 1.0e-4 * a * g0:
+                    M = M_try
+                    accepted = True
+                    break
+                a *= 0.5
+            if not accepted:
+                break
+            G_prev = G
+            val, euc_g = vg(M)
+            G = manifold.riemannian_grad(M, euc_g)
+            gn = float(jnp.sqrt(jnp.maximum(manifold.inner(M, G, G), 0.0)))
+            g1 = float(manifold.inner(M, G, D))
+            dg = g1 - g0
+            if dg > 1.0e-30:
+                alpha = float(np.clip(a * (-g0 / dg), 0.25 * a, min(2.0 * a, 8.0)))
+            else:
+                alpha = min(1.5 * a, 8.0)
+            vals.append(float(val))
+            gnorms.append(gn)
+    else:
+        raise ValueError(f"Unknown method {method!r}; expected 'windt_gd' or 'rcg'.")
+
+    return np.asarray(vals, dtype=np.float64), np.asarray(gnorms, dtype=np.float64)
+
+
 def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     # 1. Bosonic EoP: KG L=100, l=1, m=0.1, (1,3, d=5) -> (1,3)
     Gb_eop = gp.klein_gordon_interval_covariance(100, 1, 3, 5, mass=0.1, spacing=1.0)
@@ -300,8 +396,8 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 
     M0_b = jnp.eye(8, dtype=jnp.float64)
     man_sp = pur.SymplecticGroupManifold()
-    tr_b_gd_v, tr_b_gd_g = pur.trace_purification_descent(man_sp, obj_b_eop, M0_b, method="windt_gd", max_steps=180, tol=1e-11)
-    tr_b_rcg_v, tr_b_rcg_g = pur.trace_purification_descent(man_sp, obj_b_eop, M0_b, method="rcg", max_steps=180, tol=1e-11)
+    tr_b_gd_v, tr_b_gd_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="windt_gd", max_steps=180, tol=1e-11)
+    tr_b_rcg_v, tr_b_rcg_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="rcg", max_steps=180, tol=1e-11)
 
     # (b) Fermionic CoP on XY (1,3, d=5)
     Gm_pure0, _, _ = pur.fermion_canonical_purification(Gm_cop, n_anc=4)
@@ -315,8 +411,8 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     man_o = pur.OrthogonalGroupManifold()
     K0_f = man_o.project_algebra(jax.random.normal(jax.random.PRNGKey(9), (2, 8, 8), dtype=jnp.float64)[1])
     M0_f = jax.scipy.linalg.expm(0.8 * K0_f / jnp.linalg.norm(K0_f))
-    tr_f_gd_v, tr_f_gd_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)
-    tr_f_rcg_v, tr_f_rcg_g = pur.trace_purification_descent(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
+    tr_f_gd_v, tr_f_gd_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)
+    tr_f_rcg_v, tr_f_rcg_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="rcg", max_steps=150, tol=1e-11)
 
     return {
         "nb_boson_eop": np.asarray(float(r_b_eop.value)),
@@ -345,16 +441,10 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 
 def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str, np.ndarray]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with (DATA_DIR / "table5_conjecture1.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow([
-            "d",
-            "pub_ng", "pub_g",
-            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
-            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
-        ])
-        for i, d in enumerate(DISTANCES):
-            w.writerow([
+    write_rows(
+        DATA_DIR / "table5_conjecture1.csv",
+        (
+            [
                 d,
                 f"{PUBLISHED_TABLE5_NG[d]:.8f}",
                 f"{PUBLISHED_TABLE5_G[d]:.8f}",
@@ -368,35 +458,49 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
                 f"{t5['even_ng_u4_pinched'][i]:.10f}",
                 f"{t5['even_ng_u4_qubit'][i]:.10f}",
                 f"{t5['even_mi_half'][i]:.10f}",
-            ])
+            ]
+            for i, d in enumerate(DISTANCES)
+        ),
+        [
+            "d",
+            "pub_ng", "pub_g",
+            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
+            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
+        ],
+    )
 
-    with (DATA_DIR / "table6_conjecture2.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"])
-        for model_name, pub_mat, gx_mat, res_mat in (
-            ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
-            ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
-        ):
-            for i, d in enumerate(DISTANCES):
-                for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS):
-                    pub_v = float(pub_mat[i, j])
-                    gx_v = float(gx_mat[i, j])
-                    w.writerow([
-                        model_name, d, n_A, n_B, n_Ap, n_Bp,
-                        f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
-                    ])
+    write_rows(
+        DATA_DIR / "table6_conjecture2.csv",
+        (
+            [
+                model_name, d, n_A, n_B, n_Ap, n_Bp,
+                f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
+            ]
+            for model_name, pub_mat, gx_mat, res_mat in (
+                ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
+                ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
+            )
+            for i, d in enumerate(DISTANCES)
+            for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS)
+            for pub_v, gx_v in [(float(pub_mat[i, j]), float(gx_mat[i, j]))]
+        ),
+        ["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"],
+    )
 
-    with (DATA_DIR / "notebook_cop_eop.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"])
-        rows = [
-            ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
-            ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
-            ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
-            ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
-        ]
-        for label, pub_v, gx_v, eq_v in rows:
-            w.writerow([label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"])
+    notebook = [
+        ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
+        ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
+        ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
+        ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
+    ]
+    write_rows(
+        DATA_DIR / "notebook_cop_eop.csv",
+        (
+            [label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"]
+            for label, pub_v, gx_v, eq_v in notebook
+        ),
+        ["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"],
+    )
 
 
 def render_published_table_snapshots(pdf_path: Path | None) -> None:
@@ -543,7 +647,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
 
         fig.text(
             0.5, -0.015,
-            "Curves: gaussianx RiemannianCG   |   Open circles: published arXiv:2009.11884 Table VI (all 90 entries)",
+            "Gaussian minima (curves) and published Table VI values (open circles, all 90 entries)",
             ha="center", va="top", fontsize=7.6, color=C.GRAY,
         )
         ng.plotting.savefig(fig, HERE / "repro_2009_table6_conjecture2.pdf", webp=ASSETS_DIR / "repro_2009_table6_conjecture2.webp")
@@ -592,7 +696,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         err_b_gd = np.maximum(nb["tr_b_gd_v"] - s_star_b, 1e-15)
         err_b_rcg = np.maximum(nb["tr_b_rcg_v"] - s_star_b, 1e-15)
         ax.semilogy(np.arange(len(err_b_gd)), err_b_gd, "--", color=C.RUST, lw=1.35, label="Windt Cayley GD (Eq. 159)")
-        ax.semilogy(np.arange(len(err_b_rcg)), err_b_rcg, "-", color=C.BLUE, lw=1.55, label="gaussianx RiemannianCG")
+        ax.semilogy(np.arange(len(err_b_rcg)), err_b_rcg, "-", color=C.BLUE, lw=1.55, label="Polak-Ribiere+ CG")
         ax.axhline(1e-8, color=C.GRAY, ls=":", lw=0.95, label=r"Notebook Etol ($10^{-8}$)")
         ax.set_title(r"(c) Bosonic EoP convergence (KG $1+3$, $d=5$)")
         ax.set_xlabel("Iteration")
@@ -606,7 +710,7 @@ def render_figures(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dic
         err_f_gd = np.maximum(nb["tr_f_gd_v"] - c_star_f, 1e-15)
         err_f_rcg = np.maximum(nb["tr_f_rcg_v"] - c_star_f, 1e-15)
         ax.semilogy(np.arange(len(err_f_gd)), err_f_gd, "--", color=C.RUST, lw=1.35, label="Windt Cayley GD (Eq. 159)")
-        ax.semilogy(np.arange(len(err_f_rcg)), err_f_rcg, "-", color=C.BLUE, lw=1.55, label="gaussianx RiemannianCG")
+        ax.semilogy(np.arange(len(err_f_rcg)), err_f_rcg, "-", color=C.BLUE, lw=1.55, label="Polak-Ribiere+ CG")
         ax.set_title(r"(d) Fermionic CoP convergence (XY $1+3$, $d=5$)")
         ax.set_xlabel("Iteration")
         ax.set_ylabel(r"Excess $C_P - C_P^*$")
@@ -655,21 +759,40 @@ def print_summary(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict
     print(json.dumps(timings, indent=2))
 
 
+def cache_dims(packed: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the cached arrays; scalars are left out.
+
+    "distance" runs over DISTANCES and "partition" over TABLE6_PARTITIONS. Each optimizer
+    trace has its own length, shared by its values ("_v") and gradient norms ("_g").
+    """
+    dims: dict[str, tuple[str, ...]] = {}
+    for name, value in packed.items():
+        if name.startswith("nb_tr_"):
+            dims[name] = (f"{name[:-2]}_step",)
+        elif name.startswith("nb_cop_"):
+            dims[name] = ("nb_cop_dists",)
+        elif np.ndim(value) == 2:
+            dims[name] = ("distance", "partition")
+        elif np.ndim(value) == 1:
+            dims[name] = ("distance",)
+    return dims
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2009.11884 (Windt et al., 2021)")
-    parser.add_argument("--plot-only", action="store_true", help="Load cached .npz data and regenerate figures only.")
+    parser.add_argument("--plot-only", action="store_true", help="Load cached .nc data and regenerate figures only.")
     parser.add_argument("--pdf", type=Path, default=DEFAULT_PDF, help="Path to 2009.11884.pdf for cropping published tables.")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = DATA_DIR / "results_2009_11884.npz"
+    cache_path = DATA_DIR / "results_2009_11884.nc"
     timing_path = DATA_DIR / "timings.json"
 
     if args.plot_only and cache_path.exists():
-        raw = np.load(cache_path)
-        t5 = {k[3:]: raw[k] for k in raw.files if k.startswith("t5_")}
-        t6 = {k[3:]: raw[k] for k in raw.files if k.startswith("t6_")}
-        nb = {k[3:]: raw[k] for k in raw.files if k.startswith("nb_")}
+        raw = read_arrays(cache_path, as_dict=True)
+        t5 = {k[3:]: v for k, v in raw.items() if k.startswith("t5_")}
+        t6 = {k[3:]: v for k, v in raw.items() if k.startswith("t6_")}
+        nb = {k[3:]: v for k, v in raw.items() if k.startswith("nb_")}
         timings = json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else {}
     else:
         with jax.enable_x64():
@@ -696,7 +819,7 @@ def main() -> None:
             packed[f"t6_{k}"] = v
         for k, v in nb.items():
             packed[f"nb_{k}"] = v
-        np.savez(cache_path, **packed)
+        write_arrays(cache_path, packed, cache_dims(packed))
         save_csvs(t5, t6, nb)
 
         t0 = time.perf_counter()

@@ -14,7 +14,7 @@ Generates all CSV datasets and PDF figures in `benchmarks/qsk/`:
       Left top (Fig. 3 top): QSK GCS S_2(L; N) (bits) at g = 1 J, h = 0 for N = 30, 50, 100
       with Eq. (6) empirical fits.
       Left bottom (Fig. 3 bottom): Random WGS V(M)|+...+> at N = 50, 100, 150, 200 comparing
-      GOE off-diagonal variance 1/(2N) (matching plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
+      GOE off-diagonal variance 1/(2N) (1.6-2.5% above the plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
       analytic slope C = 0.0874 bits/spin) and Eq. (21) variance 1/N (C = 0.1691 bits/spin).
       Right (Fig. 4): Volume-law slope C(N) = A(N) B(N) / N (bits/spin) vs g/J in [0, 3]
       for N = 30, 50, 100 showing peak sharpening toward g_c ~ 1.5 J.
@@ -44,17 +44,20 @@ if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "t
         os.environ["XLA_FLAGS"] = f"{_xla} --xla_force_host_platform_device_count={_n_host}".strip()
 
 import argparse
+import dataclasses
 import math
 import sys
 import time
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pandas as pd
-from scipy.sparse.linalg import LinearOperator, eigsh
+
+if TYPE_CHECKING:  # pandas (the `benchmarks` extra) is imported where CSVs are read or written
+    import pandas as pd
 
 # Allow running directly as a script from any working directory.
 _THIS_DIR = Path(__file__).resolve().parent
@@ -62,7 +65,7 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 import entanglement_mc as emc  # noqa: E402
-from gaussianx import plotting  # noqa: E402
+from gaussianx import minimizers, plotting, solvers  # noqa: E402
 from gaussianx.geometry import spin_cartan  # noqa: E402
 from gaussianx.models import qsk  # noqa: E402
 from gaussianx.operator import SpinHamiltonian  # noqa: E402
@@ -73,77 +76,11 @@ GOLD = "#C48B28"
 PLUM = "#7A4988"
 
 
-# ---------------------------------------------------------------------------
-# Multi-device CPU/GPU sharded execution helper
-# ---------------------------------------------------------------------------
-
-
 def _make_sharded_executor(single_fn):
-    """Wrap `single_fn(*args)` for parallel execution across all local devices.
-
-    On multi-device CPU (`n_dev > 1`), uses `pmap(lax.map)` so each realization's
-    `while_loop` exits immediately upon its own convergence. On single-device GPU/CPU,
-    uses `jit(vmap)` for full SIMD throughput.
-    """
-    n_dev = jax.local_device_count()
-    platform = jax.devices()[0].platform
-
-    if n_dev > 1 and platform == "cpu":
-        @jax.pmap
-        def _run_pmap(*sharded_args):
-            return jax.lax.map(lambda xs: single_fn(*xs), sharded_args)
-
-        def execute(*batch_args):
-            np_args = jax.tree.map(np.asarray, batch_args)
-            B = jax.tree.leaves(np_args)[0].shape[0]
-            pad = (-B) % n_dev
-            if pad > 0:
-                padded = jax.tree.map(
-                    lambda a: np.concatenate([a, np.repeat(a[:1], pad, axis=0)], axis=0),
-                    np_args,
-                )
-            else:
-                padded = np_args
-            B_pad = B + pad
-            chunk = B_pad // n_dev
-            sharded = jax.tree.map(
-                lambda a: a.reshape((n_dev, chunk) + a.shape[1:]), padded
-            )
-            out_sharded = _run_pmap(*sharded)
-            return jax.tree.map(
-                lambda a: jnp.asarray(np.asarray(a).reshape((B_pad,) + a.shape[2:])[:B]),
-                out_sharded,
-            )
-
-        return execute
-
-    _run_vmap = jax.jit(jax.vmap(single_fn))
-
-    def execute_vmap(*batch_args):
-        B = batch_args[0].shape[0]
-        max_b = (
-            int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
-            if jax.default_backend() == "gpu"
-            else B
-        )
-        if B <= max_b:
-            return _run_vmap(*batch_args)
-        parts = []
-        for start in range(0, B, max_b):
-            end = min(start + max_b, B)
-            n_cur = end - start
-            sliced = jax.tree.map(lambda a: a[start:end], batch_args)
-            if n_cur < max_b:
-                pad = max_b - n_cur
-                sliced = jax.tree.map(
-                    lambda a: jnp.concatenate([a, jnp.repeat(a[:1], pad, axis=0)], axis=0),
-                    sliced,
-                )
-            out = _run_vmap(*sliced)
-            parts.append(jax.tree.map(lambda a: np.asarray(a)[:n_cur], out))
-        return jax.tree.map(lambda *xs: jnp.asarray(np.concatenate(xs, axis=0)), *parts)
-
-    return execute_vmap
+    """Run `single_fn(*args)` over a batch: across the host devices on CPU, in vmapped chunks on GPU."""
+    batch = int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
+    run = jax.jit(lambda args: minimizers.over_starts(lambda xs: single_fn(*xs), args, batch_size=batch))
+    return lambda *args: run(args)
 
 
 # ---------------------------------------------------------------------------
@@ -151,90 +88,32 @@ def _make_sharded_executor(single_fn):
 # ---------------------------------------------------------------------------
 
 
-def _z_basis(N: int) -> np.ndarray:
-    idx = np.arange(1 << N, dtype=np.int32)
-    return np.stack([1.0 - 2.0 * ((idx >> (N - 1 - k)) & 1) for k in range(N)], axis=1)
-
-
-def exact_ed_qsk_ground(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, Z: np.ndarray
-) -> tuple[float, float, float, float]:
-    """Return exact `(E_min, E_max, chi_sg, M_x)` for one QSK realization."""
-    N = J_mat.shape[0]
-    diag = -0.5 * np.einsum("sp,pq,sq->s", Z, J_mat, Z) - Z @ h_z
-
-    if g == 0.0:
-        E_min = float(np.min(diag))
-        E_max = float(np.max(diag))
-        # Classical Ising ground state: <sigma_n^z sigma_m^z> = +-1 => chi_sg = N, M_x = 0.
-        return E_min, E_max, float(N), 0.0
-
-    dim = 1 << N
-    if N <= 10:
-        H = np.diag(diag.astype(np.float64))
-        idx = np.arange(dim)
-        for n in range(N):
-            H[idx, idx ^ (1 << (N - 1 - n))] -= g
-        evals, evecs = np.linalg.eigh(H)
-        E_min = float(evals[0])
-        E_max = float(evals[-1])
-        psi = evecs[:, 0]
-    else:
-        # Matrix-free Lanczos via fast bit-flip matvec (4096-dim for N=12 -> ~3 ms).
-        strides = [1 << (N - 1 - n) for n in range(N)]
-        idx = np.arange(dim)
-
-        def matvec(v: np.ndarray) -> np.ndarray:
-            out = diag * v
-            for st in strides:
-                out -= g * v[idx ^ st]
-            return out
-
-        op = LinearOperator((dim, dim), matvec=matvec, dtype=np.float64)
-        ev_min, vec_min = eigsh(op, k=1, which="SA", tol=1e-11)
-        ev_max, _ = eigsh(op, k=1, which="LA", tol=1e-9)
-        E_min = float(ev_min[0])
-        E_max = float(ev_max[0])
-        psi = vec_min[:, 0]
-
-    p_s = psi * psi
-    C_zz = (Z.T * p_s) @ Z
-    chi_sg = float(np.sum(C_zz * C_zz) / N)
-    idx = np.arange(dim)
-    M_x = 0.0
-    for n in range(N):
-        M_x += float(np.dot(psi, psi[idx ^ (1 << (N - 1 - n))]))
-    return E_min, E_max, chi_sg, M_x
-
-
 def exact_thermal_ed_qsk(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray, Z: np.ndarray
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Exact thermal ED `(F_ed, S_ed, chi_ed)` for all temperatures from one `eigh`."""
+    """Exact thermal `(F_ed, S_ed, chi_ed)` for all temperatures from the full QuSpin spectrum (small N)."""
+    from gaussianx.ed import basis_occupations, to_quspin_hamiltonian
+
     N = J_mat.shape[0]
-    dim = 1 << N
-    diag = -0.5 * np.einsum("sp,pq,sq->s", Z, J_mat, Z) - Z @ h_z
-    H = np.diag(diag.astype(np.float64))
-    idx = np.arange(dim)
-    for n in range(N):
-        H[idx, idx ^ (1 << (N - 1 - n))] -= g
-    evals, evecs = np.linalg.eigh(H)
+    with jax.enable_x64():
+        H = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(J_mat, g, h_z))
+    evals, evecs = np.linalg.eigh(H.toarray())
     e0 = evals[0]
-    evecs_sq = evecs * evecs  # (dim, dim)
+    evecs_sq = np.abs(evecs) ** 2
+    # sigma^z of every basis state; chi_sg sums over all sites, so the sign convention is immaterial.
+    sigma_z = 1.0 - 2.0 * basis_occupations(H.basis)
 
     F_out = np.empty(len(T_list), dtype=np.float64)
     S_out = np.empty(len(T_list), dtype=np.float64)
     chi_out = np.empty(len(T_list), dtype=np.float64)
     for ti, T in enumerate(T_list):
-        beta = 1.0 / T
-        w_un = np.exp(-beta * (evals - e0))
+        w_un = np.exp(-(evals - e0) / T)
         Z_shift = float(np.sum(w_un))
         F_out[ti] = float(e0 - T * math.log(Z_shift))
         p = w_un / Z_shift
         mask = p > 1e-16
         S_out[ti] = float(-np.sum(p[mask] * np.log(p[mask])))
-        diag_rho = evecs_sq @ p
-        C_zz = (Z.T * diag_rho) @ Z
+        C_zz = (sigma_z.T * (evecs_sq @ p)) @ sigma_z
         chi_out[ti] = float(np.sum(C_zz * C_zz) / N)
     return F_out, S_out, chi_out
 
@@ -534,10 +413,21 @@ def run_gcs_and_cs_sweep(
     return results
 
 
+# At T <= 0.25 the damped Thermal CS iteration stalls at max |dr| ~ 1.5e-12, so its tolerance is
+# 1e-10. Of 64 realizations, some thermal CS starts need more than 2000 steps and up to a third of
+# the Thermal Chart B solves at g = 0.5 more than 20000; at 80000, up to 13 still stop at the cap.
+THERMAL_CS_TOL, THERMAL_CS_MAX_STEPS, THERMAL_TB_MAX_STEPS = 1e-10, 20000, 80000
+
+
 def solve_thermal_cs_single(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None
-) -> tuple[np.ndarray, float, float, float]:
-    """Exact damped Weiss mean-field (Thermal CS, M=0) solver returning `(r, F, S, chi_sg)`."""
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None, *,
+    max_steps: int = THERMAL_CS_MAX_STEPS,
+) -> solvers.SolveResult:
+    """Damped Weiss mean-field (Thermal CS, M=0) from one start.
+
+    `value` is the Bloch-vector field `r`, `objective` the free energy F and `aux` holds
+    `(S, chi_sg)`; `converged` is False when the iteration stops at `max_steps`.
+    """
     N = J_mat.shape[0]
     h_vec = np.zeros((N, 3), dtype=np.float64)
     h_vec[:, 0] = g
@@ -551,28 +441,47 @@ def solve_thermal_cs_single(
     else:
         r = r_init.copy()
 
-    for _ in range(400):
+    change, steps = np.inf, 0
+    while change >= THERMAL_CS_TOL and steps < max_steps:
         b = h_vec.copy()
         b[:, 2] += J_mat @ r[:, 2]
         bnorm = np.linalg.norm(b, axis=-1, keepdims=True)
         safe_bn = np.where(bnorm > 1e-14, bnorm, 1.0)
         r_target = np.where(bnorm > 1e-14, np.tanh(beta * safe_bn) * (b / safe_bn), 0.0)
         r_next = 0.6 * r + 0.4 * r_target
-        if float(np.max(np.abs(r_next - r))) < 1e-12:
-            r = r_next
-            break
-        r = r_next
+        change = float(np.max(np.abs(r_next - r)))
+        r, steps = r_next, steps + 1
 
     E = float(-np.sum(h_vec * r) - 0.5 * (r[:, 2] @ (J_mat @ r[:, 2])))
     rmag = np.clip(np.linalg.norm(r, axis=-1), 0.0, 1.0 - 1e-15)
     p_up = 0.5 * (1.0 + rmag)
     p_dn = 0.5 * (1.0 - rmag)
     S = float(-np.sum(p_up * np.log(p_up) + p_dn * np.log(p_dn)))
-    F = E - T * S
     C_zz = np.outer(r[:, 2], r[:, 2])
     np.fill_diagonal(C_zz, 1.0)
     chi_sg = float(np.sum(C_zz * C_zz) / N)
-    return r, F, S, chi_sg
+    return solvers.SolveResult(r, change, steps, change < THERMAL_CS_TOL, E - T * S, (S, chi_sg))
+
+
+def solve_thermal_cs(
+    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_prev: np.ndarray | None, seed: int | tuple[int, ...],
+    n_random: int = 4,
+) -> solvers.SolveResult:
+    """Thermal CS of lowest free energy over several starts; `aux` adds `(converged, steps)` of every start.
+
+    The starts are the previous temperature's solution with a finite random z component (a
+    paramagnet carried down from high T keeps z ~ 1e-12 and would not leave it), the default
+    start and `n_random` random Bloch vectors, all seeded by `seed`.
+    """
+    rng = np.random.default_rng(seed)
+    starts = [None, *(0.9 * rng.uniform(-1.0, 1.0, (n_random, J_mat.shape[0], 3)) / np.sqrt(3.0))]
+    if r_prev is not None:
+        kicked = r_prev.copy()
+        kicked[:, 2] += 0.3 * rng.standard_normal(J_mat.shape[0])
+        starts.append(kicked / np.maximum(1.0, np.linalg.norm(kicked, axis=-1, keepdims=True) / 0.99))
+    runs = [solve_thermal_cs_single(J_mat, h_z, g, T, r0) for r0 in starts]
+    best = solvers.lowest(runs)
+    return dataclasses.replace(best, aux=(*best.aux, [(bool(r.converged), int(r.steps)) for r in runs]))
 
 
 def make_thermal_chart_b_solver(N: int, max_steps: int = 200, tol: float = 1e-7):
@@ -613,8 +522,444 @@ def _mean_se(x: np.ndarray) -> tuple[float, float]:
     return m, se
 
 
+# Transverse fields of the exact comparison (Figs. 1, 2 left and 6).
+EXACT_G_GRID = np.array(
+    [0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.15, 1.3, 1.4, 1.5, 1.6, 1.75, 1.9, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0]
+)
+EXACT_FIELDS = ("E_min", "E_max", "chi_ed", "Mx_ed", "E_cs", "chi_cs", "Mx_cs", "E_gcs", "chi_gcs", "Mx_gcs")
+EXACT_SHARD_DIR = _THIS_DIR / "exact_shards"
+EXACT_GCS_MAX_STEPS = 160
+
+
+def exact_shard_path(N: int, shard: int, shards: int, gcs_max_steps: int | None = None) -> Path:
+    """Checkpoint of one exact-comparison shard; a non-default GCS step cap is part of the name."""
+    cap = "" if gcs_max_steps is None else f"_cap{gcs_max_steps}"
+    return EXACT_SHARD_DIR / f"N{N}{cap}_shard{shard:04d}of{shards}.npz"
+
+
+def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol: float = 1e-10) -> dict[str, float]:
+    r"""Exact ground and top energies, $\chi_{\mathrm{sg}}$ and $M_x$ of the ground state from QuSpin.
+
+    Needs the optional `quspin` extra. At $h = 0$ both solves run in the sectors of the spin
+    flip $\prod_n \sigma_n^x$; the ground state lies in the even one for $g > 0$, and the top
+    energy is the larger of the two sectors. Otherwise the full basis is used. ARPACK raises
+    if it does not converge.
+    """
+    from gaussianx.ed import basis_occupations, quspin_ground_state, to_quspin_hamiltonian
+
+    N = J_mat.shape[0]
+    with jax.enable_x64():  # the bridge returns JAX arrays, which would otherwise be float32
+        op = SpinHamiltonian.transverse_ising(J_mat, g, h_z)
+        if g == 0.0:
+            # Classical Ising limit: <sigma_n^z sigma_m^z> = +-1, so chi_sg = N and M_x = 0.
+            diag = to_quspin_hamiltonian(op).diagonal()
+            return dict(E_min=diag.min(), E_max=diag.max(), chi=float(N), M_x=0.0, residual=0.0)
+        flip_symmetric = not np.any(np.asarray(h_z))
+        hams = [to_quspin_hamiltonian(op, zblock=z) for z in ((0, -1) if flip_symmetric else (None,))]
+        E_min, psi = quspin_ground_state(hams[0], tol=tol)
+        E_min, psi = float(E_min), np.asarray(psi)
+        E_max = max(float(H.eigsh(k=1, which="LA", tol=tol, return_eigenvectors=False)[0]) for H in hams)
+        residual = float(np.linalg.norm(hams[0].dot(psi) - E_min * psi))
+        # sigma^z_n sigma^z_m and sigma^x_n commute with the spin flip, so both are evaluated in
+        # the basis of the solve; chi_sg and M_x sum over all sites, so the bit order is immaterial.
+        basis = hams[0].basis
+        sigma_z = 1.0 - 2.0 * basis_occupations(basis)  # (states, N)
+        C_zz = (sigma_z.T * np.abs(psi) ** 2) @ sigma_z
+        sum_x = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(np.zeros((N, N)), -1.0), basis=basis)
+        chi = float(qsk.spin_glass_susceptibility(C_zz))
+        M_x = float(sum_x.expt_value(psi).real)
+    return dict(E_min=E_min, E_max=E_max, chi=chi, M_x=M_x, residual=residual)
+
+
+def exact_comparison_shard(
+    N: int, samples: int, shard: int, shards: int, seed: int, gcs_max_steps: int = EXACT_GCS_MAX_STEPS
+) -> dict[str, np.ndarray]:
+    """CS, GCS and exact extremes for realizations `shard, shard + shards, ...` of `samples`.
+
+    Couplings depend only on `(seed, N, realization)`, so any sharding samples the same
+    disorder. Returns `(n_g, B)` arrays keyed by `EXACT_FIELDS`, the GCS steps taken
+    (`steps_gcs`; a solve that reaches `gcs_max_steps` did not meet its tolerance) and the
+    realization indices.
+    """
+    picked = np.arange(shard, samples, shards)
+    keys = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), N), samples)[picked]
+    J_b, h_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N, J=1.0, h=0.0))(keys)
+    sweep = run_gcs_and_cs_sweep(
+        J_b,
+        h_b,
+        EXACT_G_GRID,
+        jax.random.fold_in(jax.random.PRNGKey(seed + 1), N * 100_003 + shard),
+        cs_restarts=8,
+        gcs_max_steps=gcs_max_steps,
+        gcs_tol=1e-6,
+        dual_init_below=1.55,
+    )
+    out = {k: np.empty((len(EXACT_G_GRID), len(picked))) for k in EXACT_FIELDS}
+    out["residual"] = np.zeros((len(EXACT_G_GRID), len(picked)))
+    out["steps_gcs"] = np.stack([sweep[float(g)]["steps_gcs"] for g in EXACT_G_GRID])
+    for gi, g_val in enumerate(EXACT_G_GRID):
+        for i in range(len(picked)):
+            ed = transverse_ising_extremes(np.asarray(J_b[i]), np.asarray(h_b[i]), float(g_val))
+            for k, v in zip(EXACT_FIELDS[:4], (ed["E_min"], ed["E_max"], ed["chi"], ed["M_x"])):
+                out[k][gi, i] = float(v)
+            out["residual"][gi, i] = ed["residual"]
+        sw = sweep[float(g_val)]
+        for k in EXACT_FIELDS[4:]:
+            out[k][gi] = sw[k]
+        for k in ("E_cs", "E_gcs"):
+            assert np.all(out[k][gi] >= out["E_min"][gi] - 1e-8), f"{k} below ED at N={N}, g={g_val}"
+    out["realization"] = picked
+    return out
+
+
+def exact_rows(N: int, arrays: dict[str, np.ndarray]) -> tuple[list[dict], list[dict], list[dict]]:
+    """Fig. 1 (main and inset), Fig. 2 left and Fig. 6 rows from `exact_comparison_shard` arrays."""
+    fig1_rows, fig2_rows, fig6_rows = [], [], []
+    n = arrays["E_min"].shape[1]
+    for gi, g_val in enumerate(EXACT_G_GRID):
+        E_min = arrays["E_min"][gi]
+        W = arrays["E_max"][gi] - E_min
+        W_mean = float(np.mean(W))
+        for mname, tag in [("ED", "ed"), ("GCS", "gcs"), ("CS", "cs")]:
+            E_arr = E_min if tag == "ed" else arrays[f"E_{tag}"][gi]
+            chi_arr, Mx_arr = arrays[f"chi_{tag}"][gi], arrays[f"Mx_{tag}"][gi]
+            # Fig. 1 main: eps = mean(E_var - E_min) / mean(E_max - E_min)
+            dE = E_arr - E_min
+            eps = float(np.mean(dE) / W_mean)
+            # Ratio SE via delta method on (dE - eps * W) / W_mean
+            eps_se = float(np.std(dE - eps * W, ddof=1) / (math.sqrt(n) * W_mean)) if n > 1 else 0.0
+            e_m, e_se = _mean_se(E_arr / N)
+            common = dict(N=N, g=float(g_val), method=mname, n_samples=n)
+            fig1_rows.append(
+                dict(
+                    panel="main",
+                    **common,
+                    E_per_spin=e_m,
+                    E_per_spin_se=e_se,
+                    eps=eps,
+                    eps_se=eps_se,
+                    dE_cs_gcs_per_spin=np.nan,
+                    dE_cs_gcs_se=np.nan,
+                    pt2_per_spin=np.nan,
+                )
+            )
+            c_m, c_se = _mean_se(chi_arr)
+            fig2_rows.append(
+                dict(
+                    panel="left_ed_compare",
+                    **common,
+                    chi_sg=c_m,
+                    chi_sg_se=c_se,
+                    chi_sg_per_N=c_m / N,
+                    chi_sg_per_N_se=c_se / N,
+                )
+            )
+            mx_m, mx_se = _mean_se(Mx_arr)
+            fig6_rows.append(
+                dict(
+                    panel="figS1_Mx",
+                    N=N,
+                    h=0.0,
+                    g=float(g_val),
+                    method=mname,
+                    chi_sg_per_N=c_m / N,
+                    chi_sg_per_N_se=c_se / N,
+                    C_bits=np.nan,
+                    C_se=np.nan,
+                    M_x=mx_m,
+                    M_x_se=mx_se,
+                    n_samples=n,
+                )
+            )
+        # Fig. 1 inset values from the same realizations
+        if any(abs(g_val - gt) < 1e-9 for gt in (0.1, 1.0, 1.5, 2.0, 3.0)):
+            diff_m, diff_se = _mean_se((arrays["E_cs"][gi] - arrays["E_gcs"][gi]) / N)
+            fig1_rows.append(
+                dict(
+                    panel="inset_scaling",
+                    N=N,
+                    g=float(g_val),
+                    method="CS_minus_GCS",
+                    E_per_spin=np.nan,
+                    E_per_spin_se=np.nan,
+                    eps=np.nan,
+                    eps_se=np.nan,
+                    dE_cs_gcs_per_spin=diff_m,
+                    dE_cs_gcs_se=diff_se,
+                    pt2_per_spin=((N - 1.0) / N) / (8.0 * g_val),
+                    n_samples=n,
+                )
+            )
+    return fig1_rows, fig2_rows, fig6_rows
+
+
+def load_exact_shards(
+    N: int, shards: int, fields: tuple[str, ...], gcs_max_steps: int | None = None
+) -> dict[str, np.ndarray]:
+    """Concatenate the `shards` checkpoints of size N into `(n_g, samples)` arrays ordered by realization."""
+    parts = [np.load(exact_shard_path(N, i, shards, gcs_max_steps)) for i in range(shards)]
+    realization = np.concatenate([p["realization"] for p in parts])
+    if not np.array_equal(np.sort(realization), np.arange(realization.size)):
+        raise ValueError(f"N={N}: shards do not hold realizations 0..{realization.size - 1} exactly once")
+    order = np.argsort(realization)
+    return {k: np.concatenate([p[k] for p in parts], axis=1)[:, order] for k in fields}
+
+
+def merge_exact_shards(sizes: list[int], shards: int, outdir: Path) -> None:
+    """Replace the exact-comparison rows of `sizes` in the saved CSVs with the merged shards."""
+    import pandas as pd
+
+    rows = ([], [], [])
+    for N in sizes:
+        arrays = load_exact_shards(N, shards, (*EXACT_FIELDS, "residual"))
+        print(f"  N={N}: {arrays['E_min'].shape[1]} realizations, max ED residual {arrays['residual'].max():.2e}")
+        for acc, new in zip(rows, exact_rows(N, arrays)):
+            acc.extend(new)
+    panels = {"fig1_energy": ("main", "inset_scaling"), "fig2_chi_sg": ("left_ed_compare",), "fig5_finite_h": ("figS1_Mx",)}
+    for (name, kept), new in zip(panels.items(), rows):
+        df = pd.read_csv(outdir / f"{name}.csv")
+        df = df[~(df["panel"].isin(kept) & df["N"].isin(sizes))]
+        df = pd.concat([df, pd.DataFrame(new)], ignore_index=True).sort_values(["panel", "N", "g"], kind="stable")
+        df.to_csv(outdir / f"{name}.csv", index=False, lineterminator="\n")
+        print(f"  Wrote {outdir / name}.csv ({len(df)} rows)")
+
+
+def exact_cap_check(N: int, shards: int, caps: tuple[int, int], outdir: Path) -> None:
+    """Write `gcs_cap_check.csv`: GCS results at two step caps on the same realizations.
+
+    Per g: the fraction of solves that reach each cap, and the changes of E/N, chi_sg and M_x
+    from the lower to the higher cap.
+    """
+    import pandas as pd
+
+    arrays = [load_exact_shards(N, shards, ("E_gcs", "chi_gcs", "Mx_gcs", "steps_gcs"), cap) for cap in caps]
+    lo, hi = arrays
+    dE, dchi, dMx = ((hi[k] - lo[k]) for k in ("E_gcs", "chi_gcs", "Mx_gcs"))
+    rows = [
+        dict(
+            N=N, g=float(g), n_samples=lo["E_gcs"].shape[1],
+            **{f"at_cap{cap}": float(np.mean(a["steps_gcs"][gi] >= cap)) for cap, a in zip(caps, arrays)},
+            dE_per_spin_mean=float(np.mean(dE[gi]) / N), dE_per_spin_min=float(np.min(dE[gi]) / N),
+            dchi_mean=float(np.mean(dchi[gi])), dchi_absmax=float(np.max(np.abs(dchi[gi]))),
+            dMx_mean=float(np.mean(dMx[gi])), dMx_absmax=float(np.max(np.abs(dMx[gi]))),
+        )
+        for gi, g in enumerate(EXACT_G_GRID)
+    ]
+    path = outdir / "gcs_cap_check.csv"
+    pd.DataFrame(rows).to_csv(path, index=False, lineterminator="\n")
+    print(f"  Wrote {path}", flush=True)
+
+
+# Published Fig. 5 grid: N = 150, h/J = 0, 0.1, ..., 1 and g/J = 0, 0.1, ..., 3.
+FINITE_H_FIELDS = np.round(np.arange(0.0, 1.01, 0.1), 2)
+FINITE_H_G_GRID = np.round(np.arange(0.0, 3.01, 0.1), 2)
+FINITE_H_SHARD_DIR = _THIS_DIR / "finite_h_shards"
+FINITE_H_GCS_MAX_STEPS = 130
+
+
+def finite_h_subsystems(N: int) -> np.ndarray:
+    """Subsystem sizes L of the Eq. (6) fit, on the half arch [1, N/2]."""
+    return np.unique(np.r_[1, 2, 3, np.linspace(1, N // 2, 9, dtype=int)])
+
+
+def finite_h_shard(
+    N: int, h_val: float, samples: int, shard: int, shards: int, seed: int, mc_samples: int
+) -> dict[str, np.ndarray]:
+    """GCS chi_sg and S_2(L) sufficient statistics (count, sum, sum of squares) over `FINITE_H_G_GRID`.
+
+    Realizations `shard, shard + shards, ...` of `samples`; couplings depend only on
+    `(seed, N, h, realization)`.
+    """
+    picked = np.arange(shard, samples, shards)
+    root = jax.random.fold_in(jax.random.fold_in(jax.random.PRNGKey(seed), N), int(round(100 * h_val)))
+    keys = jax.random.split(root, samples)[picked]
+    J_b, h_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N, J=1.0, h=h_val))(keys)
+    sweep = run_gcs_and_cs_sweep(
+        J_b,
+        h_b,
+        FINITE_H_G_GRID,
+        jax.random.fold_in(jax.random.fold_in(root, samples), shard),
+        cs_restarts=6,
+        gcs_max_steps=FINITE_H_GCS_MAX_STEPS,
+        gcs_tol=5e-5,
+        dual_init_below=0.0,
+        compute_entropy_Ls=finite_h_subsystems(N),
+        mc_samples=mc_samples,
+    )
+    chi = np.stack([sweep[float(g)]["chi_gcs"] for g in FINITE_H_G_GRID])  # (n_g, B)
+    S2 = np.stack([sweep[float(g)]["S2_profiles"] for g in FINITE_H_G_GRID])  # (n_g, B, n_L)
+    return dict(
+        count=np.array(len(picked)),
+        chi_sum=chi.sum(1),
+        chi_sumsq=(chi**2).sum(1),
+        S2_sum=S2.sum(1),
+        S2_sumsq=(S2**2).sum(1),
+        at_cap=np.array([np.sum(sweep[float(g)]["steps_gcs"] >= FINITE_H_GCS_MAX_STEPS) for g in FINITE_H_G_GRID]),
+        seed=np.array(seed),
+    )
+
+
+def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
+    """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N."""
+    import pandas as pd
+
+    Ls = finite_h_subsystems(N)
+    rows = []
+    for h_val in FINITE_H_FIELDS:
+        parts = [np.load(FINITE_H_SHARD_DIR / f"N{N}_h{h_val:.1f}_shard{i:04d}of{shards}.npz") for i in range(shards)]
+        n = sum(int(p["count"]) for p in parts)
+        stat = {k: sum(p[k] for p in parts) / n for k in ("chi_sum", "chi_sumsq", "S2_sum", "S2_sumsq", "at_cap")}
+        se = {k: np.sqrt(np.maximum(stat[f"{k}_sumsq"] - stat[f"{k}_sum"] ** 2, 0.0) * n / (n - 1) / n) for k in ("chi", "S2")}
+        for gi, g_val in enumerate(FINITE_H_G_GRID):
+            C_hat, se_C = (
+                emc.fit_entropy_profile(Ls, stat["S2_sum"][gi], N, se["S2"][gi])[:2] if g_val > 0 else (0.0, 0.0)
+            )
+            rows.append(
+                dict(
+                    panel="fig5_finite_h",
+                    N=N,
+                    h=float(h_val),
+                    g=float(g_val),
+                    method="GCS",
+                    chi_sg_per_N=stat["chi_sum"][gi] / N,
+                    chi_sg_per_N_se=se["chi"][gi] / N,
+                    C_bits=C_hat,
+                    C_se=se_C,
+                    M_x=np.nan,
+                    M_x_se=np.nan,
+                    n_samples=n,
+                    gcs_at_cap=stat["at_cap"][gi],
+                )
+            )
+    path = outdir / "fig5_finite_h.csv"
+    df = pd.read_csv(path)
+    df = pd.concat([df[df["panel"] != "fig5_finite_h"], pd.DataFrame(rows)], ignore_index=True)
+    df.to_csv(path, index=False, lineterminator="\n")
+    print(f"  Wrote {path} ({len(df)} rows; Fig. 5 at N={N}, {len(FINITE_H_FIELDS)} fields)")
+
+
+def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
+    """Stage 6: Fixed-Ancilla Thermal Chart B vs Thermal CS vs exact thermal ED at N = 8; rows of `thermal_qsk.csv`."""
+    print("\n[6/6] Bonus Fixed-Ancilla Thermal Chart B vs Thermal CS vs Thermal ED (N = 8)...")
+    t0 = time.perf_counter()
+    N_th = 8
+    T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
+    T_desc = T_grid[::-1]
+    w_rot_th, _ = _w_rot_frame(N_th)
+    th_exec = make_thermal_chart_b_solver(N_th, max_steps=THERMAL_TB_MAX_STEPS, tol=1e-7)
+
+    # The stage has its own key so that it can run alone (--thermal-only).
+    key, k_s = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), 6))
+    J_th_b, h_th_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_th, J=1.0, h=0.0))(
+        jax.random.split(k_s, n_th)
+    )
+    J_th_np = np.asarray(J_th_b, dtype=np.float64)
+    h_th_np = np.asarray(h_th_b, dtype=np.float64)
+
+    thermal_rows = []
+    for g_th in (0.5, 1.2):
+        # Exact thermal ED for all realizations and temperatures
+        ed_F = np.zeros((n_th, len(T_desc)))
+        ed_S = np.zeros((n_th, len(T_desc)))
+        ed_chi = np.zeros((n_th, len(T_desc)))
+        for i in range(n_th):
+            ed_F[i], ed_S[i], ed_chi[i] = exact_thermal_ed_qsk(
+                J_th_np[i], h_th_np[i], g_th, T_desc
+            )
+
+        # Thermal CS (product M=0) cooling sweep, several starts at each temperature
+        tcs_F = np.zeros((n_th, len(T_desc)))
+        tcs_S = np.zeros((n_th, len(T_desc)))
+        tcs_chi = np.zeros((n_th, len(T_desc)))
+        tcs_unconverged = np.zeros((n_th, len(T_desc)), dtype=bool)
+        tcs_starts_capped = np.zeros((n_th, len(T_desc)), dtype=int)
+        r_prev = [None] * n_th
+        for ti, T_val in enumerate(T_desc):
+            for i in range(n_th):
+                res = solve_thermal_cs(
+                    J_th_np[i], h_th_np[i], g_th, float(T_val), r_prev[i], seed=(seed, ti, i)
+                )
+                r_prev[i] = res.value
+                tcs_F[i, ti] = res.objective
+                tcs_S[i, ti], tcs_chi[i, ti] = res.aux[:2]
+                tcs_unconverged[i, ti] = not res.converged
+                tcs_starts_capped[i, ti] = sum(not converged for converged, _ in res.aux[2])
+
+        # Thermal Chart B (Cartan entangled) cooling sweep from high T -> low T
+        u_cur = jnp.broadcast_to(
+            spin_cartan.exp_su2(jnp.array([0.2, math.pi / 2.0, 0.0])), (n_th, N_th, 2, 2)
+        )
+        w_cur = jnp.broadcast_to(w_rot_th, (n_th, N_th, 2, 2))
+        lam_cur = jnp.full((n_th, N_th), 2.0 * g_th / float(T_desc[0]))
+        M_cur = 0.25 * J_th_b / max(g_th, 0.8)
+
+        for ti, T_val in enumerate(T_desc):
+            g_arr = jnp.full((n_th,), g_th)
+            T_arr = jnp.full((n_th,), float(T_val))
+            # Add tiny symmetry-breaking rotation in u when cooling into low T
+            key, k_u = jax.random.split(key)
+            du_kick = 0.05 * jax.random.normal(k_u, (n_th, N_th, 3))
+            u_in = u_cur @ spin_cartan.exp_su2(du_kick)
+            u_cur, lam_cur, w_cur, M_cur, F_tb, S_tb, chi_tb, steps_tb = th_exec(
+                J_th_b, h_th_b, g_arr, T_arr, u_in, lam_cur, w_cur, M_cur
+            )
+            F_tb_np = np.asarray(F_tb, dtype=np.float64)
+            S_tb_np = np.asarray(S_tb, dtype=np.float64)
+            chi_tb_np = np.asarray(chi_tb, dtype=np.float64)
+
+            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED!
+            min_gap_tb = float(np.min(F_tb_np - ed_F[:, ti]))
+            min_gap_cs = float(np.min(tcs_F[:, ti] - ed_F[:, ti]))
+            assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
+            assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
+
+            # Thermal Chart B solves whose free energy lies above that of the chosen thermal CS solve
+            above_cs = {
+                "ThermalED": 0,
+                "ThermalChartB": int(np.sum(F_tb_np > tcs_F[:, ti] + 1e-10)),
+                "ThermalCS": 0,
+            }
+            # Solves that stopped at their step cap (Thermal CS: the chosen start, and among all starts)
+            capped = {
+                "ThermalED": (0, 0),
+                "ThermalChartB": (int(np.sum(np.asarray(steps_tb) >= THERMAL_TB_MAX_STEPS)),) * 2,
+                "ThermalCS": (int(tcs_unconverged[:, ti].sum()), int(tcs_starts_capped[:, ti].sum())),
+            }
+            for mname, F_v, S_v, chi_v, min_gap in [
+                ("ThermalED", ed_F[:, ti], ed_S[:, ti], ed_chi[:, ti], 0.0),
+                ("ThermalChartB", F_tb_np, S_tb_np, chi_tb_np, min_gap_tb),
+                ("ThermalCS", tcs_F[:, ti], tcs_S[:, ti], tcs_chi[:, ti], min_gap_cs),
+            ]:
+                fm, fse = _mean_se(F_v / N_th)
+                sm, sse = _mean_se(S_v / N_th)
+                cm, cse = _mean_se(chi_v)
+                thermal_rows.append(
+                    dict(
+                        N=N_th,
+                        g=g_th,
+                        T=float(T_val),
+                        method=mname,
+                        F_per_spin=fm,
+                        F_per_spin_se=fse,
+                        S_per_spin=sm,
+                        S_per_spin_se=sse,
+                        chi_sg=cm,
+                        chi_sg_se=cse,
+                        F_minus_FED_min=min_gap / N_th,
+                        n_samples=n_th,
+                        n_at_step_cap=capped[mname][0],
+                        starts_at_step_cap=capped[mname][1],
+                        n_above_thermal_cs=above_cs[mname],
+                    )
+                )
+    print(f"  Done Thermal Chart B in {time.perf_counter() - t0:.1f}s.")
+    return thermal_rows
+
+
 def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     """Execute all QSK benchmarks and write CSV outputs."""
+    import pandas as pd
+
     out = Path(args.outdir)
     out.mkdir(parents=True, exist_ok=True)
     t_global = time.perf_counter()
@@ -627,159 +972,14 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     # ------------------------------------------------------------------
     # 1. Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, 6)
     # ------------------------------------------------------------------
-    print("\n[1/6] Exact ED + CS + GCS for N = 8, 12 (Figs. 1, 2 left, 6)...")
+    print(f"\n[1/6] Exact ED + CS + GCS for N = {args.exact_sizes} (Figs. 1, 2 left, 6)...")
     t0 = time.perf_counter()
-    g_grid_ed = np.array(
-        [
-            0.0,
-            0.1,
-            0.25,
-            0.5,
-            0.75,
-            1.0,
-            1.15,
-            1.3,
-            1.4,
-            1.5,
-            1.6,
-            1.75,
-            1.9,
-            2.0,
-            2.2,
-            2.4,
-            2.6,
-            2.8,
-            3.0,
-        ],
-        dtype=np.float64,
-    )
-    fig1_rows = []
-    fig2_rows = []
-    fig5_rows = []  # also holds Fig. 6 M_x rows
-
-    for N_ed, n_ed_def in [(8, args.ed_samples), (12, max(16, int(round(0.75 * args.ed_samples))))]:
-        n_ed = args.ed_samples if args.samples > 0 else n_ed_def
-        key, k_s, k_sw = jax.random.split(key, 3)
-        J_b, h_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_ed, J=1.0, h=0.0))(
-            jax.random.split(k_s, n_ed)
-        )
-        J_np = np.asarray(J_b, dtype=np.float64)
-        h_np = np.asarray(h_b, dtype=np.float64)
-        Z = _z_basis(N_ed)
-
-        sweep = run_gcs_and_cs_sweep(
-            J_b,
-            h_b,
-            g_grid_ed,
-            k_sw,
-            cs_restarts=8,
-            gcs_max_steps=160,
-            gcs_tol=1e-6,
-            dual_init_below=1.55,
-        )
-
-        for g_val in g_grid_ed:
-            ed_res = [
-                exact_ed_qsk_ground(J_np[i], h_np[i], float(g_val), Z) for i in range(n_ed)
-            ]
-            E_min = np.array([r[0] for r in ed_res])
-            E_max = np.array([r[1] for r in ed_res])
-            chi_ed = np.array([r[2] for r in ed_res])
-            Mx_ed = np.array([r[3] for r in ed_res])
-            W = E_max - E_min
-            W_mean = float(np.mean(W))
-
-            sw = sweep[float(g_val)]
-            E_cs, chi_cs, Mx_cs = sw["E_cs"], sw["chi_cs"], sw["Mx_cs"]
-            E_gcs, chi_gcs, Mx_gcs = sw["E_gcs"], sw["chi_gcs"], sw["Mx_gcs"]
-
-            # Sanity variational bounds
-            assert np.all(E_gcs >= E_min - 1e-8), f"GCS below ED at N={N_ed}, g={g_val}!"
-            assert np.all(E_cs >= E_min - 1e-8), f"CS below ED at N={N_ed}, g={g_val}!"
-
-            # Fig. 1 main: eps = mean(E_var - E_min) / mean(E_max - E_min)
-            for mname, E_arr, chi_arr, Mx_arr in [
-                ("ED", E_min, chi_ed, Mx_ed),
-                ("GCS", E_gcs, chi_gcs, Mx_gcs),
-                ("CS", E_cs, chi_cs, Mx_cs),
-            ]:
-                dE = E_arr - E_min
-                eps = float(np.mean(dE) / W_mean)
-                # Ratio SE via delta method on (dE - eps * W) / W_mean
-                eps_se = float(
-                    np.std(dE - eps * W, ddof=1) / (math.sqrt(n_ed) * W_mean)
-                ) if n_ed > 1 else 0.0
-                e_m, e_se = _mean_se(E_arr / N_ed)
-                fig1_rows.append(
-                    dict(
-                        panel="main",
-                        N=N_ed,
-                        g=float(g_val),
-                        method=mname,
-                        E_per_spin=e_m,
-                        E_per_spin_se=e_se,
-                        eps=eps,
-                        eps_se=eps_se,
-                        dE_cs_gcs_per_spin=np.nan,
-                        dE_cs_gcs_se=np.nan,
-                        pt2_per_spin=np.nan,
-                        n_samples=n_ed,
-                    )
-                )
-                c_m, c_se = _mean_se(chi_arr)
-                fig2_rows.append(
-                    dict(
-                        panel="left_ed_compare",
-                        N=N_ed,
-                        g=float(g_val),
-                        method=mname,
-                        chi_sg=c_m,
-                        chi_sg_se=c_se,
-                        chi_sg_per_N=c_m / N_ed,
-                        chi_sg_per_N_se=c_se / N_ed,
-                        n_samples=n_ed,
-                    )
-                )
-                mx_m, mx_se = _mean_se(Mx_arr)
-                fig5_rows.append(
-                    dict(
-                        panel="figS1_Mx",
-                        N=N_ed,
-                        h=0.0,
-                        g=float(g_val),
-                        method=mname,
-                        chi_sg_per_N=c_m / N_ed,
-                        chi_sg_per_N_se=c_se / N_ed,
-                        C_bits=np.nan,
-                        C_se=np.nan,
-                        M_x=mx_m,
-                        M_x_se=mx_se,
-                        n_samples=n_ed,
-                    )
-                )
-
-            # Reuse N=8, 12 for Fig. 1 inset g values
-            if any(abs(g_val - gt) < 1e-9 for gt in (0.1, 1.0, 1.5, 2.0, 3.0)):
-                diff_m, diff_se = _mean_se((E_cs - E_gcs) / N_ed)
-                pt2 = ((N_ed - 1.0) / N_ed) / (8.0 * g_val)
-                fig1_rows.append(
-                    dict(
-                        panel="inset_scaling",
-                        N=N_ed,
-                        g=float(g_val),
-                        method="CS_minus_GCS",
-                        E_per_spin=np.nan,
-                        E_per_spin_se=np.nan,
-                        eps=np.nan,
-                        eps_se=np.nan,
-                        dE_cs_gcs_per_spin=diff_m,
-                        dE_cs_gcs_se=diff_se,
-                        pt2_per_spin=pt2,
-                        n_samples=n_ed,
-                    )
-                )
-
-    print(f"  Done N=8,12 ED+CS+GCS in {time.perf_counter() - t0:.1f}s.")
+    fig1_rows, fig2_rows, fig5_rows = [], [], []  # fig5_rows also holds Fig. 6 M_x rows
+    for N_ed in args.exact_sizes:
+        rows = exact_rows(N_ed, exact_comparison_shard(N_ed, args.exact_samples, 0, 1, args.seed))
+        for acc, new in zip((fig1_rows, fig2_rows, fig5_rows), rows):
+            acc.extend(new)
+    print(f"  Done exact comparisons in {time.perf_counter() - t0:.1f}s.")
 
     # ------------------------------------------------------------------
     # 2. Fig. 1 Inset scaling sizes N in {16, 32, 64} (N=100 shared below!)
@@ -1160,103 +1360,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
             )
     print(f"  Done finite-h sweeps in {time.perf_counter() - t0:.1f}s.")
 
-    # ------------------------------------------------------------------
-    # 6. Bonus: Fixed-Ancilla Thermal Chart B vs Thermal CS vs exact thermal ED (N = 8)
-    # ------------------------------------------------------------------
-    print("\n[6/6] Bonus Fixed-Ancilla Thermal Chart B vs Thermal CS vs Thermal ED (N = 8)...")
-    t0 = time.perf_counter()
-    N_th = 8
-    n_th = args.thermal_samples
-    T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
-    T_desc = T_grid[::-1]
-    Z_th = _z_basis(N_th)
-    w_rot_th, _ = _w_rot_frame(N_th)
-    th_exec = make_thermal_chart_b_solver(N_th, max_steps=200, tol=1e-7)
-
-    key, k_s = jax.random.split(key)
-    J_th_b, h_th_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_th, J=1.0, h=0.0))(
-        jax.random.split(k_s, n_th)
-    )
-    J_th_np = np.asarray(J_th_b, dtype=np.float64)
-    h_th_np = np.asarray(h_th_b, dtype=np.float64)
-
-    thermal_rows = []
-    for g_th in (0.5, 1.2):
-        # Exact thermal ED for all realizations and temperatures
-        ed_F = np.zeros((n_th, len(T_desc)))
-        ed_S = np.zeros((n_th, len(T_desc)))
-        ed_chi = np.zeros((n_th, len(T_desc)))
-        for i in range(n_th):
-            ed_F[i], ed_S[i], ed_chi[i] = exact_thermal_ed_qsk(
-                J_th_np[i], h_th_np[i], g_th, T_desc, Z_th
-            )
-
-        # Thermal CS (product M=0) cooling sweep
-        tcs_F = np.zeros((n_th, len(T_desc)))
-        tcs_S = np.zeros((n_th, len(T_desc)))
-        tcs_chi = np.zeros((n_th, len(T_desc)))
-        r_prev = [None] * n_th
-        for ti, T_val in enumerate(T_desc):
-            for i in range(n_th):
-                r_i, f_i, s_i, c_i = solve_thermal_cs_single(
-                    J_th_np[i], h_th_np[i], g_th, float(T_val), r_prev[i]
-                )
-                r_prev[i] = r_i
-                tcs_F[i, ti], tcs_S[i, ti], tcs_chi[i, ti] = f_i, s_i, c_i
-
-        # Thermal Chart B (Cartan entangled) cooling sweep from high T -> low T
-        u_cur = jnp.broadcast_to(
-            spin_cartan.exp_su2(jnp.array([0.2, math.pi / 2.0, 0.0])), (n_th, N_th, 2, 2)
-        )
-        w_cur = jnp.broadcast_to(w_rot_th, (n_th, N_th, 2, 2))
-        lam_cur = jnp.full((n_th, N_th), 2.0 * g_th / float(T_desc[0]))
-        M_cur = 0.25 * J_th_b / max(g_th, 0.8)
-
-        for ti, T_val in enumerate(T_desc):
-            g_arr = jnp.full((n_th,), g_th)
-            T_arr = jnp.full((n_th,), float(T_val))
-            # Add tiny symmetry-breaking rotation in u when cooling into low T
-            key, k_u = jax.random.split(key)
-            du_kick = 0.05 * jax.random.normal(k_u, (n_th, N_th, 3))
-            u_in = u_cur @ spin_cartan.exp_su2(du_kick)
-            u_cur, lam_cur, w_cur, M_cur, F_tb, S_tb, chi_tb, _ = th_exec(
-                J_th_b, h_th_b, g_arr, T_arr, u_in, lam_cur, w_cur, M_cur
-            )
-            F_tb_np = np.asarray(F_tb, dtype=np.float64)
-            S_tb_np = np.asarray(S_tb, dtype=np.float64)
-            chi_tb_np = np.asarray(chi_tb, dtype=np.float64)
-
-            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED!
-            min_gap_tb = float(np.min(F_tb_np - ed_F[:, ti]))
-            min_gap_cs = float(np.min(tcs_F[:, ti] - ed_F[:, ti]))
-            assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
-            assert min_gap_cs >= -1e-8, f"ThermalCS below ED: {min_gap_cs:.3e}"
-
-            for mname, F_v, S_v, chi_v, min_gap in [
-                ("ThermalED", ed_F[:, ti], ed_S[:, ti], ed_chi[:, ti], 0.0),
-                ("ThermalChartB", F_tb_np, S_tb_np, chi_tb_np, min_gap_tb),
-                ("ThermalCS", tcs_F[:, ti], tcs_S[:, ti], tcs_chi[:, ti], min_gap_cs),
-            ]:
-                fm, fse = _mean_se(F_v / N_th)
-                sm, sse = _mean_se(S_v / N_th)
-                cm, cse = _mean_se(chi_v)
-                thermal_rows.append(
-                    dict(
-                        N=N_th,
-                        g=g_th,
-                        T=float(T_val),
-                        method=mname,
-                        F_per_spin=fm,
-                        F_per_spin_se=fse,
-                        S_per_spin=sm,
-                        S_per_spin_se=sse,
-                        chi_sg=cm,
-                        chi_sg_se=cse,
-                        F_minus_FED_min=min_gap / N_th,
-                        n_samples=n_th,
-                    )
-                )
-    print(f"  Done Thermal Chart B in {time.perf_counter() - t0:.1f}s.")
+    thermal_rows = run_thermal_benchmark(args.thermal_samples, args.seed)
 
     # Assemble & save all CSVs
     dfs = {
@@ -1284,7 +1388,12 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 @plotting.style()
 def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     """Render all 4 publication-grade PDF figures from the CSV dataframes."""
+    from matplotlib import colormaps
     from matplotlib.figure import Figure
+
+    def size_shades(cmap: str, sizes) -> dict[int, tuple]:
+        """Light-to-dark shade per system size, as in the published figures."""
+        return {int(N): colormaps[cmap](x) for N, x in zip(sizes, np.linspace(0.45, 0.95, len(sizes)))}
 
     # ------------------------------------------------------------------
     # Figure 1: Normalized Energy Error (main) + Extensive Gain Scaling (inset)
@@ -1296,24 +1405,22 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     fig1 = Figure(figsize=(7.4, 4.7))
     ax = fig1.subplots(1, 1)
 
-    styles_m = {
-        ("CS", 8): dict(color=plotting.RUST, ls="--", marker="s", mfc="white", ms=3.8, label="CS ($N=8$)"),
-        ("CS", 12): dict(color=plotting.RUST, ls="-", marker="s", ms=3.8, label="CS ($N=12$)"),
-        ("GCS", 8): dict(color=plotting.BLUE, ls="--", marker="o", mfc="white", ms=3.8, label="GCS ($N=8$)"),
-        ("GCS", 12): dict(color=plotting.BLUE, ls="-", marker="o", ms=3.8, label="GCS ($N=12$)"),
-    }
-    for (meth, N_val), kw in styles_m.items():
-        sub = df1_main[(df1_main["method"] == meth) & (df1_main["N"] == N_val)].sort_values("g")
-        if sub.empty:
-            continue
-        ax.errorbar(
-            sub["g"],
-            sub["eps"],
-            yerr=sub["eps_se"],
-            capsize=1.8,
-            elinewidth=0.65,
-            **kw,
-        )
+    main_sizes = sorted(df1_main["N"].unique())
+    for meth, cmap, marker in (("CS", "Oranges", "s"), ("GCS", "Blues", "o")):
+        for N_val, col in size_shades(cmap, main_sizes).items():
+            sub = df1_main[(df1_main["method"] == meth) & (df1_main["N"] == N_val)].sort_values("g")
+            ax.errorbar(
+                sub["g"],
+                sub["eps"],
+                yerr=sub["eps_se"],
+                capsize=1.8,
+                elinewidth=0.65,
+                color=col,
+                marker=marker,
+                mfc="white",
+                ms=3.8,
+                label=f"{meth} ($N={N_val}$)",
+            )
 
     ax.axhline(0.0, color=plotting.GRAY, lw=0.6, ls=":")
     ax.axvline(1.5, color=plotting.BLUE, lw=0.65, ls=":", alpha=0.6)
@@ -1328,7 +1435,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         ylim=(-0.0015, ymax1),
         title=r"QSK ground-state energy accuracy ($h = 0$)",
     )
-    ax.legend(loc="upper left", ncol=2, columnspacing=1.0)
+    ax.legend(loc="upper left", ncol=2, columnspacing=1.0, fontsize=7.0)
 
     # Inset: (E_CS - E_GCS)/N vs N + 2nd-order PT asymptote (clear of main CS curve!)
     ins = ax.inset_axes([0.52, 0.54, 0.46, 0.44])
@@ -1391,9 +1498,10 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax_rt = fig2.add_subplot(gs2[0, 1])
     ax_rb = fig2.add_subplot(gs2[1, 1], sharex=ax_rt)
 
-    # Left panel: chi_sg ED vs GCS (and CS) at N = 8, 12
+    # Left panel: chi_sg ED vs GCS (and CS) at every exactly diagonalized N
+    ed_sizes = sorted(df2_l["N"].unique())
     h_l, lbl_l = [], []
-    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+    for N_val, col in size_shades("Blues", ed_sizes).items():
         s_ed = df2_l[(df2_l["N"] == N_val) & (df2_l["method"] == "ED")].sort_values("g")
         s_g = df2_l[(df2_l["N"] == N_val) & (df2_l["method"] == "GCS")].sort_values("g")
         s_c = df2_l[(df2_l["N"] == N_val) & (df2_l["method"] == "CS")].sort_values("g")
@@ -1417,10 +1525,10 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         xlabel=r"Transverse field $g / J$",
         ylabel=r"Spin-glass susceptibility $\chi_{\mathrm{sg}}$",
         xlim=(-0.06, 3.06),
-        ylim=(0.5, 12.6),
-        title=r"(a) Exact vs variational $\chi_{\mathrm{sg}}$ ($N=8,12$)",
+        ylim=(0.5, 1.05 * float(df2_l["chi_sg"].max())),
+        title=r"(a) Exact vs variational $\chi_{\mathrm{sg}}$",
     )
-    ax_l.legend(h_l, lbl_l, loc="upper right", ncol=2, fontsize=7.5, columnspacing=0.9)
+    ax_l.legend(h_l, lbl_l, loc="upper right", ncol=len(ed_sizes) // 2 or 1, fontsize=6.5, columnspacing=0.9)
 
     # Right panels: chi_sg / N zoom g in [1.0, 2.3] for GCS (top) & CS (bottom)
     size_palette = [GOLD, TEAL, plotting.BLUE, PLUM, plotting.INK]
@@ -1643,8 +1751,9 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
 
     # (b) Fig. 6: Total transverse magnetization. Keep the saved CSV key for replay.
     sub_mx = df5[df5["panel"] == "figS1_Mx"]
+    mx_sizes = sorted(sub_mx["N"].unique())
     h_b, lbl_b = [], []
-    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+    for N_val, col in size_shades("Blues", mx_sizes).items():
         s_ed = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "ED")].sort_values("g")
         s_g = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "GCS")].sort_values("g")
         s_c = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "CS")].sort_values("g")
@@ -1667,7 +1776,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         xlabel=r"Transverse field $g / J$",
         ylabel=r"Total transverse magnetization $M_x$",
         xlim=(-0.06, 3.06),
-        ylim=(-0.3, 12.6),
+        ylim=(-0.3, 1.05 * max(mx_sizes)),
         title=r"(b) Transverse magnetization $M_x = \sum_n \langle\sigma_n^x\rangle$ (Fig. 6)",
     )
     ax5b.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.3, columnspacing=0.9)
@@ -1823,7 +1932,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     figS1_s = Figure(figsize=(7.0, 3.6))
     axS1 = figS1_s.add_subplot(111)
     hs1, lbls1 = [], []
-    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+    for N_val, col in size_shades("Blues", mx_sizes).items():
         s_ed = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "ED")].sort_values("g")
         s_g = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "GCS")].sort_values("g")
         s_c = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "CS")].sort_values("g")
@@ -1832,7 +1941,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
         (l_c,) = axS1.plot(s_c["g"], s_c["M_x"], ":", color=col, lw=1.0, alpha=0.85)
         hs1.extend([l_ed, l_g, l_c])
         lbls1.extend([f"ED ($N={N_val}$)", f"GCS ($N={N_val}$)", f"CS ($N={N_val}$)"])
-    axS1.set(xlabel=r"Transverse field $g / J$", ylabel=r"Total transverse magnetization $M_x$", xlim=(-0.06, 3.06), ylim=(-0.3, 12.6))
+    axS1.set(xlabel=r"Transverse field $g / J$", ylabel=r"Total transverse magnetization $M_x$", xlim=(-0.06, 3.06), ylim=(-0.3, 1.05 * max(mx_sizes)))
     axS1.legend(hs1, lbls1, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
     plotting.savepdf(figS1_s, outdir / "figS1_magnetization.pdf")
 
@@ -1893,16 +2002,52 @@ def parse_args() -> argparse.Namespace:
         help="Override disorder realizations across large-N sweeps (0 = CPU-calibrated default).",
     )
     p.add_argument(
-        "--ed-samples",
+        "--exact-samples",
         type=int,
         default=64,
-        help="Disorder realizations for N=8, 12 ED comparison (default: 64).",
+        help="Disorder realizations for the exact comparison (default: 64).",
+    )
+    p.add_argument(
+        "--exact-sizes",
+        type=int,
+        nargs="+",
+        default=[8, 12],
+        help="System sizes N for the exact comparison in Figs. 1, 2 (left) and 6 (default: 8 12).",
+    )
+    p.add_argument(
+        "--exact-shards",
+        type=int,
+        default=0,
+        help="With --exact-shard, split the exact comparison into this many checkpoint files; "
+        "alone, merge them into the CSVs and replot.",
+    )
+    p.add_argument(
+        "--exact-gcs-max-steps",
+        type=int,
+        help="GCS step cap of the --exact-shard runs; the shard name records it (default: 160, unnamed).",
+    )
+    p.add_argument(
+        "--exact-cap-check",
+        type=int,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Compare --exact-shards shards run with --exact-gcs-max-steps LOW and HIGH; write gcs_cap_check.csv.",
+    )
+    p.add_argument(
+        "--exact-shard",
+        type=int,
+        help="Compute only this shard of the exact comparison for each --exact-sizes (job arrays).",
     )
     p.add_argument(
         "--thermal-samples",
         type=int,
         default=24,
         help="Disorder realizations for N=8 Thermal Chart B comparison (default: 24).",
+    )
+    p.add_argument(
+        "--thermal-only",
+        action="store_true",
+        help="Recompute only thermal_qsk.csv (stage 6) and replot from the saved CSVs.",
     )
     p.add_argument(
         "--sizes",
@@ -1932,6 +2077,24 @@ def parse_args() -> argparse.Namespace:
         help="Spin-1 MC samples per subsystem per realization (default: 8192).",
     )
     p.add_argument(
+        "--finite-h-size",
+        type=int,
+        default=150,
+        help="System size of the Fig. 5 field scan with --finite-h-shard(s) (default: 150).",
+    )
+    p.add_argument(
+        "--finite-h-shards",
+        type=int,
+        default=0,
+        help="With --finite-h-shard, split each Fig. 5 field into this many checkpoint files; "
+        "alone, merge them into fig5_finite_h.csv and replot.",
+    )
+    p.add_argument(
+        "--finite-h-shard",
+        type=int,
+        help="Compute only this shard of every Fig. 5 field (job arrays); uses --samples realizations.",
+    )
+    p.add_argument(
         "--seed",
         type=int,
         default=2204,
@@ -1952,6 +2115,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    import pandas as pd
+
     args = parse_args()
     out = Path(args.outdir)
     print(
@@ -1959,7 +2124,51 @@ def main() -> None:
         f"devices={jax.local_device_count()} ({jax.devices()[0].platform})"
     )
     with jax.enable_x64():
-        if args.plot_only:
+        if (args.exact_shard is not None and args.exact_shards <= 0) or (
+            args.finite_h_shard is not None and args.finite_h_shards <= 0
+        ):
+            raise SystemExit("--exact-shard / --finite-h-shard need the matching --*-shards count > 0")
+        if args.exact_shard is not None:
+            EXACT_SHARD_DIR.mkdir(exist_ok=True)
+            cap = args.exact_gcs_max_steps
+            for N in args.exact_sizes:
+                path = exact_shard_path(N, args.exact_shard, args.exact_shards, cap)
+                if not path.exists():
+                    t0 = time.perf_counter()
+                    arrays = exact_comparison_shard(
+                        N, args.exact_samples, args.exact_shard, args.exact_shards, args.seed,
+                        gcs_max_steps=cap or EXACT_GCS_MAX_STEPS,
+                    )
+                    np.savez(path, **arrays)
+                    print(f"  wrote {path}: {time.perf_counter() - t0:.1f}s", flush=True)
+            return
+        if args.exact_cap_check:
+            for N in args.exact_sizes:
+                exact_cap_check(N, args.exact_shards, tuple(args.exact_cap_check), out)
+            return
+        if args.finite_h_shard is not None:
+            FINITE_H_SHARD_DIR.mkdir(exist_ok=True)
+            N = args.finite_h_size
+            for h_val in FINITE_H_FIELDS:
+                path = FINITE_H_SHARD_DIR / f"N{N}_h{h_val:.1f}_shard{args.finite_h_shard:04d}of{args.finite_h_shards}.npz"
+                if not path.exists():
+                    t0 = time.perf_counter()
+                    stats = finite_h_shard(
+                        N, h_val, args.samples, args.finite_h_shard, args.finite_h_shards, args.seed, args.mc_samples
+                    )
+                    np.savez(path, **stats)
+                    print(f"  {path.name}: {time.perf_counter() - t0:.1f}s", flush=True)
+            return
+        if args.exact_shards:
+            merge_exact_shards(args.exact_sizes, args.exact_shards, out)
+        if args.finite_h_shards:
+            merge_finite_h_shards(args.finite_h_size, args.finite_h_shards, out)
+        if args.thermal_only:
+            path = out / "thermal_qsk.csv"
+            rows = run_thermal_benchmark(args.thermal_samples, args.seed)
+            pd.DataFrame(rows).sort_values(["g", "method", "T"]).to_csv(path, index=False, lineterminator="\n")
+            print(f"  wrote {path}", flush=True)
+        if args.plot_only or args.exact_shards or args.finite_h_shards or args.thermal_only:
             dfs = {
                 name: pd.read_csv(out / f"{name}.csv")
                 for name in (

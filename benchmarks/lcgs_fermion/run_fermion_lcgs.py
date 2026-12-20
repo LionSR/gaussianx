@@ -42,6 +42,7 @@ import math
 import time
 from itertools import combinations
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -49,7 +50,8 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx import fock
+from gaussianx import ed
+from gaussianx.lattice import translation_perms
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -57,15 +59,18 @@ from gaussianx.experiment import (
     Run,
     cache_or_run,
     records,
+    runs,
     replace,
     run_cli,
     write_rows,
 )
 from gaussianx.minimizers import (
+    SolveResult,
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
     minimize_projected_gaussian_sum,
 )
+from gaussianx.models.hubbard_fed import HubbardFEDSpec, greedy_fed_hubbard
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -78,7 +83,6 @@ from gaussianx.vqs import (
     SlaterKet,
     SpinSlater,
     project_translation,
-    translation_perms,
 )
 
 
@@ -92,6 +96,9 @@ HUBBARD_4X4_PUBLISHED_ED_PER_SITE: dict[float, float] = {
     4.0: -0.85137,
     8.0: -0.52931,
 }
+
+# Displacement of the restarts that test a converged point for a saddle (see `_escape_saddles`).
+SADDLE_SCALE = 1.0e-3
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +141,15 @@ class Hubbard2D(BenchmarkTask):
     seed: int = 7
 
 
-type AnyTask = TVGroundState | TVThermal | Hubbard2D
+class HubbardFED4x4(BenchmarkTask):
+    """Half-filled 4x4 Hubbard ground state as a greedy sum of space-group and SU(2) projected UHF determinants."""
+
+    U: float = 4.0
+    n_det: int = 16
+    seed: int = 0
+
+
+type AnyTask = TVGroundState | TVThermal | Hubbard2D | HubbardFED4x4
 
 
 class RunSpec(Config):
@@ -143,6 +158,7 @@ class RunSpec(Config):
     task: AnyTask
     max_steps: int = 240
     tol: float = 1.0e-8
+    n_displaced: int = 2  # displaced restarts of every point, converged or not; the lowest is kept
     resources: Resources = Resources()
 
     @property
@@ -155,6 +171,8 @@ class RunSpec(Config):
         if isinstance(t, Hubbard2D):
             tag = "pk0" if t.projected else "unp"
             return f"hub2d-{t.Lx}x{t.Ly}-U{t.U:g}-M{t.M}-{tag}"
+        if isinstance(t, HubbardFED4x4):
+            return f"hub4x4-fed-U{t.U:g}-n{t.n_det}"
         return "fermion-lcgs"
 
     @property
@@ -165,7 +183,10 @@ class RunSpec(Config):
 class SuiteConfig(Config):
     """CLI configuration for running and plotting the fermionic LCGS benchmark suite."""
 
-    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", or "plot"
+    suite: str = "all"  # "all", "tv_gs", "tv_thermal", "hubbard", "hubbard_fed", or "plot"
+    max_steps: int = 20000
+    starts: int = 3  # independent starts (seeds) per M-chain; the export keeps the lowest energy
+    chain: int = -1  # run only this (family, start) chain of the suite, one array task each; -1 runs all
     force: bool = False
     plot: bool = True
     runs_dir: str = str(BENCH_DIR / "runs")
@@ -173,21 +194,15 @@ class SuiteConfig(Config):
 
 
 # ---------------------------------------------------------------------------
-# Exact Fock-space ED references (spinless t-V and 2x4 Hubbard)
+# Exact ED references (spinless t-V and 2x4 Hubbard), from the ED store
 # ---------------------------------------------------------------------------
 
-_TV_ED_CACHE: dict[tuple[int, float], np.ndarray] = {}
-_HUBBARD_2X4_ED_CACHE: dict[float, float] = {}
-
-
 def tv_exact_spectrum(L: int, V: float) -> np.ndarray:
-    """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain."""
-    key = (int(L), float(V))
-    if key not in _TV_ED_CACHE:
-        H, _ = _build_tv_hamiltonian(L, V)
-        H_fock = fock.compile_operator(H, fock.FermionFock(L, L // 2), mode="dense")
-        _TV_ED_CACHE[key] = np.asarray(fock.eigh(H_fock)[0])
-    return _TV_ED_CACHE[key]
+    """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain, from the ED store."""
+    problem = ed.Problem(
+        model=ed.SpinlessTV(V=V), lattice=ed.Lattice.chain(L), sector=ed.Sector(n=L // 2), target=ed.Spectrum()
+    )
+    return np.sort(ed.exact(problem).energies)
 
 
 def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
@@ -245,18 +260,31 @@ def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
 
 
 def hubbard_2x4_exact_ed(U: float) -> float:
-    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model (Lanczos)."""
-    key = float(U)
-    if key not in _HUBBARD_2X4_ED_CACHE:
-        H = Hubbard.square((2, 4), U=key, t=1.0, pbc=True)
-        E0, _ = fock.ground_state(fock.compile_operator(H, fock.FermionFock(16, (4, 4))))
-        _HUBBARD_2X4_ED_CACHE[key] = float(E0)
-    return _HUBBARD_2X4_ED_CACHE[key]
+    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model, from the ED store."""
+    problem = ed.Problem(model=ed.Hubbard(U=U), lattice=ed.Lattice.square(2, 4), sector=ed.Sector(n_dn=4, n_up=4))
+    return ed.exact(problem).energy
 
 
 # ---------------------------------------------------------------------------
 # Benchmark 1A: 1D t-V Ground State (Cruz–Cirac–Wild arXiv:2611.19313)
 # ---------------------------------------------------------------------------
+
+
+def _escape_saddles(
+    polish: Callable[[Any], SolveResult], sol: SolveResult, seed: int, n: int
+) -> tuple[SolveResult, int]:
+    """Re-polish `n` displaced copies of the best point so far and keep the lowest.
+
+    Warm starts built from a converged smaller sum can stop on a saddle; a displacement of
+    `SADDLE_SCALE` leaves it. Returns the kept result and the steps of `sol` and the restarts.
+    """
+    best, steps = sol, int(sol.steps)
+    for key in jax.random.split(jax.random.PRNGKey(seed), n):
+        cand = polish(best.value.perturb(key, SADDLE_SCALE))
+        steps += int(cand.steps)
+        if float(cand.objective) < float(best.objective):
+            best = cand
+    return best, steps
 
 
 def _build_tv_hamiltonian(L: int, V: float):
@@ -282,6 +310,12 @@ def _run_tv_ground_state(
         branches=SlaterKet(orbitals=jnp.zeros((M, L, K), dtype=jnp.float64)),
     )
 
+    varpro = jax.jit(
+        lambda st: minimize_gaussian_sum(
+            H, st, strategy="varpro", tol=spec.tol, max_steps=spec.max_steps, lr=0.2
+        )
+    )
+
     def _compute(_run: Run):
         t0 = time.perf_counter()
         evals = tv_exact_spectrum(L, V)
@@ -297,14 +331,7 @@ def _run_tv_ground_state(
                 n_occ=K,
             )
             init = GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
-            sol = jax.jit(
-                lambda st: minimize_gaussian_sum(
-                    H, st, strategy="varpro", tol=spec.tol, max_steps=spec.max_steps, lr=0.2
-                )
-            )(init)
-            state_opt = sol.x
-            E_opt = float(sol.value)
-            steps = int(sol.steps)
+            sol, steps = varpro(init), 0
         else:
             assert prev_state is not None
             fed = jax.jit(
@@ -315,24 +342,14 @@ def _run_tv_ground_state(
                     target_branches=M,
                     freeze_init=True,
                     tol=spec.tol,
-                    max_steps=min(spec.max_steps, 180),
+                    max_steps=spec.max_steps,
                     lr=0.2,
                     seed=t.seed + 100 * M,
                 )
             )(prev_state)
-            pol = jax.jit(
-                lambda st: minimize_gaussian_sum(
-                    H,
-                    st,
-                    strategy="varpro",
-                    tol=spec.tol,
-                    max_steps=spec.max_steps,
-                    lr=0.2,
-                )
-            )(fed.x)
-            state_opt = pol.x
-            E_opt = float(pol.value)
-            steps = int(fed.steps) + int(pol.steps)
+            sol, steps = varpro(fed.value), int(fed.steps)
+        sol, polish_steps = _escape_saddles(varpro, sol, t.seed + 100 * M, spec.n_displaced)
+        state_opt, E_opt, steps = sol.value, float(sol.objective), steps + polish_steps
 
         var_tot = float(jax.jit(lambda s: contraction.energy_variance(H, s))(state_opt))
         var_tot = max(var_tot, 0.0)
@@ -348,6 +365,8 @@ def _run_tv_ground_state(
             "var_per_site": var_tot / L,
             "effective_rank": eff_rank,
             "steps": steps,
+            "residual": float(sol.residual),
+            "converged": bool(sol.converged),
             "wall_s": wall,
         }
         return metrics, {"coeffs": np.asarray(state_opt.coeffs)}, state_opt
@@ -377,7 +396,7 @@ def _get_thermal_opt_fn(L: int, V: float, M: int, objective: str, tol: float, ma
         H, _ = _build_tv_hamiltonian(L, V)
 
         @jax.jit
-        def _opt(init_mix: GaussianMixture, T_arr: jax.Array):
+        def _opt(init_mix: GaussianMixture, T_arr: jax.Array) -> SolveResult:
             return minimize_gaussian_mixture(
                 H, init_mix, T_arr, objective=objective, tol=tol, max_steps=max_steps, lr=0.25
             )
@@ -386,9 +405,11 @@ def _get_thermal_opt_fn(L: int, V: float, M: int, objective: str, tol: float, ma
     return _THERMAL_OPT_CACHE[key]
 
 
-def _tv_seed_kets(L: int, K: int, t_mat: jax.Array, count: int) -> list[SlaterKet]:
+def _tv_seed_kets(L: int, K: int, t_mat: jax.Array, count: int, seed: int) -> list[SlaterKet]:
+    """Lowest-energy determinants of a staggered hopping matrix with a small symmetric perturbation set by `seed`."""
     stagger = np.array([(-1.0) ** i for i in range(L)], dtype=np.float64)
-    eps, vecs = np.linalg.eigh(np.asarray(t_mat, dtype=np.float64) + 0.08 * np.diag(stagger))
+    noise = 0.02 * np.random.default_rng(seed).normal(size=(L, L))
+    eps, vecs = np.linalg.eigh(np.asarray(t_mat, dtype=np.float64) + 0.08 * np.diag(stagger) + 0.5 * (noise + noise.T))
     combos = list(combinations(range(L), K))
     combos.sort(key=lambda c: sum(eps[i] for i in c))
     return [SlaterKet(jnp.asarray(vecs[:, list(c)], dtype=jnp.float64)) for c in combos[:count]]
@@ -414,7 +435,7 @@ def _run_tv_thermal(
         t0 = time.perf_counter()
         evals = tv_exact_spectrum(L, V)
         ref = tv_exact_thermal(evals, T, M)
-        seed_kets = _tv_seed_kets(L, K, t_mat, max(M, 8))
+        seed_kets = _tv_seed_kets(L, K, t_mat, max(M, 8), t.seed)
 
         # Candidate 1: Boltzmann-weighted lowest-M orthogonal Slater determinants
         e_seeds = np.array([float(k.expect(H)) for k in seed_kets[:M]], dtype=np.float64)
@@ -437,19 +458,20 @@ def _run_tv_thermal(
             extra_kets = seed_kets[m_prev : m_prev + n_add]
             prev_logits = np.asarray(prev_mix.logits, dtype=np.float64)
             prev_logits = prev_logits - np.max(prev_logits)
-            # Start extra branches with modest weight so gradient is active without harming F_{M/2}
-            add_logits = np.full((n_add,), -3.0, dtype=np.float64)
-            cand_warm = GaussianMixture(
-                logits=jnp.asarray(np.concatenate([prev_logits, add_logits]), dtype=jnp.float64),
-                branches=GaussianMixture.from_weights(
-                    np.ones(M) / M, prev_kets + extra_kets
-                ).branches,
-            )
-            sol_warm = opt_fn(cand_warm, T_arr)
-            if float(sol_warm.value) < float(sol_best.value):
-                sol_best = sol_warm
+            branches = GaussianMixture.from_weights(np.ones(M) / M, prev_kets + extra_kets).branches
+            # New branches at weight e^-3 keep the gradient active; at e^-30 the start equals F_{M/2} to
+            # rounding, so the optimizer cannot end above it.
+            for add_logit in (-3.0, -30.0):
+                logits = np.concatenate([prev_logits, np.full((n_add,), add_logit)])
+                cand_warm = GaussianMixture(logits=jnp.asarray(logits, dtype=jnp.float64), branches=branches)
+                sol_warm = opt_fn(cand_warm, T_arr)
+                if float(sol_warm.objective) < float(sol_best.objective):
+                    sol_best = sol_warm
+        sol_best, steps = _escape_saddles(
+            lambda mix: opt_fn(mix, T_arr), sol_best, t.seed + 100 * M, spec.n_displaced
+        )
 
-        mix_opt = sol_best.x
+        mix_opt = sol_best.value
         E_val = float(mix_opt.expect(H))
         S_vn = float(mix_opt.entropy())
         S_2 = float(mix_opt.renyi2_entropy())
@@ -458,7 +480,7 @@ def _run_tv_thermal(
         var_val = max(float(contraction.energy_variance(H, mix_opt)), 0.0)
         wall = time.perf_counter() - t0
         metrics = {
-            "F_obj_per_site": float(sol_best.value) / L,
+            "F_obj_per_site": float(sol_best.objective) / L,
             "F_vn_per_site": F_vn / L,
             "F_2_per_site": F_2 / L,
             "E_per_site": E_val / L,
@@ -471,7 +493,9 @@ def _run_tv_thermal(
             "F2_opt_ed_per_site": ref["F2_opt_ed"] / L,
             "E_gibbs_per_site": ref["E_gibbs"] / L,
             "S_vn_ed": ref["S_vn_ed"],
-            "steps": int(sol_best.steps),
+            "steps": steps,
+            "residual": float(sol_best.residual),
+            "converged": bool(sol_best.converged),
             "wall_s": wall,
         }
         return metrics, {"probabilities": np.asarray(mix_opt.probabilities)}, mix_opt
@@ -590,7 +614,8 @@ def _run_hubbard_2d(
 
     def _compute(_run: Run):
         t0 = time.perf_counter()
-        rng = np.random.default_rng(t.seed + 31 * M + (1000 if projected else 0))
+        restart_seed = t.seed + 31 * M + (1000 if projected else 0)
+        rng = np.random.default_rng(restart_seed)
         coords = np.asarray(lat.coords)
         stagger = (-1.0) ** np.sum(coords, axis=1)
         t_np = np.asarray(H.hopping, dtype=np.float64)
@@ -625,45 +650,45 @@ def _run_hubbard_2d(
                     jnp.ones((M,), dtype=jnp.float64), existing + extra
                 )
 
-            sol = jax.jit(
+            varpro = jax.jit(
                 lambda st: minimize_gaussian_sum(
                     H, st, strategy="varpro", tol=spec.tol, max_steps=spec.max_steps, lr=0.2
                 )
-            )(init)
-            state_opt = sol.x
-            E_opt = float(sol.value)
+            )
+            sol, steps = _escape_saddles(varpro, varpro(init), restart_seed, spec.n_displaced)
+            state_opt = sol.value
+            E_opt = float(sol.objective)
             var_tot = max(
                 float(jax.jit(lambda s: contraction.energy_variance(H, s))(state_opt)), 0.0
             )
-            steps = int(sol.steps)
         else:
             # Momentum-projected VAP (k = 0) via public minimize_projected_gaussian_sum
             assert uhf_branch is not None
             perms_t = translation_perms(lat)
             w_k0 = jnp.real(jnp.conj(lat.F_qr[0]) / math.sqrt(N))
+            vap = jax.jit(
+                lambda st: minimize_projected_gaussian_sum(
+                    H,
+                    st,
+                    perms_t,
+                    weights=w_k0,
+                    strategy="varpro",
+                    tol=spec.tol if M == 1 else max(spec.tol, 1.0e-6),
+                    max_steps=spec.max_steps,
+                    lr=0.2,
+                )
+            )
             if M == 1:
                 init_p = GaussianSum.from_branches(
                     jnp.array([1.0], dtype=jnp.float64), [uhf_branch]
                 )
-                sol1 = jax.jit(
-                    lambda st: minimize_projected_gaussian_sum(
-                        H,
-                        st,
-                        perms_t,
-                        weights=w_k0,
-                        strategy="varpro",
-                        tol=spec.tol,
-                        max_steps=min(spec.max_steps, 120),
-                        lr=0.2,
-                    )
-                )(init_p)
-                proj_opt = project_translation(sol1.x.branch(0), lat, k_index=0)
-                E_opt = float(sol1.value)
+                sol, steps = _escape_saddles(vap, vap(init_p), restart_seed, spec.n_displaced)
+                proj_opt = project_translation(sol.value.branch(0), lat, k_index=0)
+                E_opt = float(sol.objective)
                 var_tot = max(
                     float(jax.jit(lambda p: contraction.energy_variance(H, p))(proj_opt)), 0.0
                 )
-                state_opt = GaussianSum(coeffs=jnp.real(sol1.x.coeffs), branches=sol1.x.branches)
-                steps = int(sol1.steps)
+                state_opt = GaussianSum(coeffs=jnp.real(sol.value.coeffs), branches=sol.value.branches)
             else:
                 assert prev_state is not None
                 existing = [prev_state.branch(i) for i in range(prev_state.n_branches)]
@@ -684,20 +709,9 @@ def _run_hubbard_2d(
                 init_p = GaussianSum.from_branches(
                     jnp.ones((M,), dtype=jnp.float64), existing + extra
                 )
-                sol_v = jax.jit(
-                    lambda st: minimize_projected_gaussian_sum(
-                        H,
-                        st,
-                        perms_t,
-                        weights=w_k0,
-                        strategy="varpro",
-                        tol=max(spec.tol, 1.0e-6),
-                        max_steps=min(spec.max_steps, 100),
-                        lr=0.2,
-                    )
-                )(init_p)
-                state_opt = GaussianSum(coeffs=jnp.real(sol_v.x.coeffs), branches=sol_v.x.branches)
-                E_opt = float(sol_v.value)
+                sol, steps = _escape_saddles(vap, vap(init_p), restart_seed, spec.n_displaced)
+                state_opt = GaussianSum(coeffs=jnp.real(sol.value.coeffs), branches=sol.value.branches)
+                E_opt = float(sol.objective)
                 var_tot = max(
                     float(
                         jax.jit(
@@ -708,7 +722,6 @@ def _run_hubbard_2d(
                     ),
                     0.0,
                 )
-                steps = int(sol_v.steps)
 
         E_site = E_opt / N
         e_uhf_ref = E_site if uhf_energy_per_site is None else uhf_energy_per_site
@@ -728,6 +741,8 @@ def _run_hubbard_2d(
             "var_total": var_tot,
             "var_per_site": var_tot / N,
             "steps": steps,
+            "residual": float(sol.residual),
+            "converged": bool(sol.converged),
             "wall_s": wall,
         }
         return metrics, {"coeffs": np.asarray(state_opt.coeffs)}, state_opt
@@ -747,9 +762,71 @@ def _run_hubbard_2d(
 # ---------------------------------------------------------------------------
 
 
+def _best_of_starts(rows: list[dict], point: tuple[str, ...], energy: str) -> list[dict]:
+    """Keep the lowest-energy start of every point, with the number of starts, how many converged and their spread."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(tuple(r[k] for k in point), []).append(r)
+    best = []
+    for group in groups.values():
+        energies = [float(r[energy]) for r in group]
+        # Lowest energy wins; among starts tied to 1e-12 a converged one is kept.
+        row = dict(min(group, key=lambda r: (round(float(r[energy]), 12), str(r["converged"]) != "True")))
+        row.update(
+            n_starts=len(group),
+            n_converged=sum(str(r["converged"]) == "True" for r in group),
+            start_spread=max(energies) - min(energies),
+        )
+        best.append(row)
+    return best
+
+
+def _run_hubbard_fed_4x4(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
+    """Greedy projected FED (`models.hubbard_fed`), one L-BFGS run of at most `max_steps` iterations per determinant."""
+    t = spec.task
+    assert isinstance(t, HubbardFED4x4)
+
+    def _compute(_run: Run):
+        t0 = time.perf_counter()
+        res = greedy_fed_hubbard(
+            HubbardFEDSpec(Lx=4, Ly=4, n_electrons=16, U=t.U), n_det=t.n_det, ansatz="uhf", S=0.0, M=0.0,
+            irrep="A1", use_space_group=True, n_beta=6, max_opt_iter=spec.max_steps, chunk_size=64, seed=t.seed,
+        )
+        e_site = np.asarray(res["energies"], dtype=np.float64) / 16.0
+        converged = np.asarray(res["converged"], dtype=bool)
+        metrics = {
+            "E_per_site": float(e_site[-1]),
+            "E_ed_per_site": _hubbard_ed_per_site(4, 4, t.U)[0],
+            "converged": bool(converged.all()),
+            "wall_s": time.perf_counter() - t0,
+        }
+        return metrics, {"E_per_site": e_site, "converged": converged}
+
+    return cache_or_run(spec, _compute, root=runs_root, force=force)
+
+
 def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
-    """Aggregate cached Run records via gaussianx.experiment.records and write summary CSVs."""
+    """Aggregate cached Run records, keep the lowest-energy start of every point and write summary CSVs.
+
+    The Hubbard correlation-energy recovery is recomputed against the lowest UHF energy over all starts.
+    """
     all_rows = records(root=runs_root)
+    by_type = lambda name: [r for r in all_rows if r.get("task.type") == name]
+    all_rows = (
+        _best_of_starts(by_type("TVGroundState"), ("task.L", "task.V", "task.M"), "E_per_site")
+        + _best_of_starts(by_type("TVThermal"), ("task.L", "task.V", "task.objective", "task.T", "task.M"), "F_obj_per_site")
+        + _best_of_starts(by_type("Hubbard2D"), ("task.Lx", "task.Ly", "task.U", "task.projected", "task.M"), "E_per_site")
+    )
+    uhf = {
+        (r["task.Lx"], r["task.Ly"], r["task.U"]): float(r["E_per_site"])
+        for r in all_rows
+        if r.get("task.type") == "Hubbard2D" and int(r["task.M"]) == 1 and str(r["task.projected"]) == "False"
+    }
+    for r in all_rows:
+        if r.get("task.type") == "Hubbard2D":
+            e_uhf = uhf[r["task.Lx"], r["task.Ly"], r["task.U"]]
+            r["E_uhf_per_site"] = e_uhf
+            r["corr_recovery_pct"] = 100.0 * (e_uhf - float(r["E_per_site"])) / (e_uhf - float(r["E_ed_per_site"]))
 
     tv_gs = sorted(
         [r for r in all_rows if r.get("task.type") == "TVGroundState"],
@@ -791,6 +868,12 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "var_per_site",
                 "effective_rank",
                 "steps",
+                "residual",
+                "converged",
+                "task.seed",
+                "n_starts",
+                "n_converged",
+                "start_spread",
                 "wall_s",
             ],
             extras="ignore",
@@ -817,6 +900,12 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "F2_opt_ed_per_site",
                 "F2_gibbs_per_site",
                 "steps",
+                "residual",
+                "converged",
+                "task.seed",
+                "n_starts",
+                "n_converged",
+                "start_spread",
                 "wall_s",
             ],
             extras="ignore",
@@ -840,11 +929,42 @@ def export_summary_csvs(runs_root: Path) -> tuple[list[dict], list[dict], list[d
                 "var_per_site",
                 "ed_source",
                 "steps",
+                "residual",
+                "converged",
+                "task.seed",
+                "n_starts",
+                "n_converged",
+                "start_spread",
                 "wall_s",
             ],
             extras="ignore",
         )
+    fed = _export_hubbard_fed(runs_root, uhf)
+    if fed:
+        write_rows(BENCH_DIR / "hubbard4x4_fed.csv", fed, list(fed[0]), extras="ignore")
     return tv_gs, tv_th, hub_2d
+
+
+def _export_hubbard_fed(runs_root: Path, uhf: dict) -> list[dict]:
+    """Rows of the greedy projected FED energies at M = 1, 2, 4, 8, 12, 16 determinants, lowest start per (U, M)."""
+    starts: dict[float, list] = {}
+    for run in runs(runs_root):
+        if run.complete and isinstance(task := run.load_config(RunSpec).task, HubbardFED4x4):
+            starts.setdefault(task.U, []).append((task.seed, run.metrics, run.load_arrays()))
+    rows = []
+    for U, found in sorted(starts.items()):
+        e_uhf = uhf[4, 4, U]
+        for M in (1, 2, 4, 8, 12, 16):
+            energies = [float(a["E_per_site"][M - 1]) for _, _, a in found]
+            seed, metrics, arrays = found[int(np.argmin(energies))]
+            e_ed = float(metrics["E_ed_per_site"])
+            rows.append({
+                "U": U, "M": M, "E_per_site": energies[int(np.argmin(energies))], "E_uhf_per_site": e_uhf,
+                "E_ed_per_site": e_ed, "corr_recovery_pct": 100.0 * (e_uhf - min(energies)) / (e_uhf - e_ed),
+                "converged": bool(arrays["converged"][:M].all()), "seed": seed, "n_starts": len(found),
+                "start_spread": max(energies) - min(energies),
+            })
+    return rows
 
 
 def render_figure(
@@ -1104,135 +1224,89 @@ def render_figure(
 # ---------------------------------------------------------------------------
 
 
+def _tv_gs_chain(cfg: SuiteConfig, runs_root: Path, L: int, V: float, start: int) -> None:
+    prev: GaussianSum | None = None
+    for M in (1, 2, 4, 8):
+        spec = RunSpec(task=TVGroundState(L=L, V=V, M=M, seed=42 + start), max_steps=cfg.max_steps, tol=1.0e-8, resources=cfg.resources)
+        run, prev = _run_tv_ground_state(spec, runs_root=runs_root, force=cfg.force, prev_state=prev)
+        m = run.metrics
+        print(
+            f"  tv_gs L={L} V={V:g} M={M} start={start}: err/L={m['err_per_site']:.2e} var/L={m['var_per_site']:.2e} "
+            f"steps={m['steps']} converged={m['converged']} [{run.id}, {m['wall_s']:.1f}s]", flush=True,
+        )
+
+
+def _tv_thermal_chain(cfg: SuiteConfig, runs_root: Path, obj: str, T: float, start: int) -> None:
+    prev: GaussianMixture | None = None
+    for M in (1, 2, 4, 8):
+        task = TVThermal(L=8, V=1.5, T=T, M=M, objective=obj, seed=42 + start)
+        spec = RunSpec(task=task, max_steps=cfg.max_steps, tol=1.0e-7, resources=cfg.resources)
+        run, prev = _run_tv_thermal(spec, runs_root=runs_root, force=cfg.force, prev_mix=prev)
+        m = run.metrics
+        print(
+            f"  tv_thermal {obj} T={T:g} M={M} start={start}: F_obj/L={m['F_obj_per_site']:.6f} "
+            f"steps={m['steps']} converged={m['converged']} [{run.id}, {m['wall_s']:.1f}s]", flush=True,
+        )
+
+
+def _hubbard_chain(cfg: SuiteConfig, runs_root: Path, Lx: int, Ly: int, U: float, start: int) -> None:
+    def run_point(M: int, projected: bool, prev: GaussianSum | None, uhf: tuple | None):
+        task = Hubbard2D(Lx=Lx, Ly=Ly, U=U, M=M, projected=projected, seed=7 + start)
+        spec = RunSpec(task=task, max_steps=cfg.max_steps, tol=1.0e-8 if uhf is None else 1.0e-7, resources=cfg.resources)
+        run, state = _run_hubbard_2d(
+            spec, runs_root=runs_root, force=cfg.force, uhf_branch=None if uhf is None else uhf[0],
+            uhf_energy_per_site=None if uhf is None else uhf[1], prev_state=prev,
+        )
+        m = run.metrics
+        print(
+            f"  hubbard {Lx}x{Ly} U={U:g} M={M} {'pk0' if projected else 'unp'} start={start}: E/N={m['E_per_site']:.6f} "
+            f"steps={m['steps']} converged={m['converged']} [{run.id}, {m['wall_s']:.1f}s]", flush=True,
+        )
+        return run, state
+
+    uhf_run, uhf_state = run_point(1, False, None, None)
+    uhf = (uhf_state.branch(0), float(uhf_run.metrics["E_per_site"]))
+    prev = uhf_state
+    for M in (2, 4, 8):
+        _, prev = run_point(M, False, prev, uhf)
+    prev = None
+    for M in (1, 2, 4, 8):
+        _, prev = run_point(M, True, prev, uhf)
+
+
+def _hubbard_fed_chain(cfg: SuiteConfig, runs_root: Path, U: float, start: int) -> None:
+    spec = RunSpec(task=HubbardFED4x4(U=U, n_det=16, seed=start), max_steps=cfg.max_steps, resources=cfg.resources)
+    run = _run_hubbard_fed_4x4(spec, runs_root=runs_root, force=cfg.force)
+    m = run.metrics
+    print(f"  hubbard_fed 4x4 U={U:g} start={start}: E/N={m['E_per_site']:.6f} converged={m['converged']} [{run.id}, {m['wall_s']:.0f}s]", flush=True)
+
+
+def suite_chains(cfg: SuiteConfig) -> list[tuple]:
+    """Every (runner, arguments) M-chain of the requested suites, one per independent start."""
+    families = []
+    if cfg.suite in ("all", "tv_gs"):
+        families += [(_tv_gs_chain, (L, V)) for L in (8, 10) for V in (1.5, 2.5)]
+    if cfg.suite in ("all", "tv_thermal"):
+        families += [(_tv_thermal_chain, (obj, T)) for obj in ("vn", "renyi2") for T in (0.2, 0.4, 0.7, 1.0, 1.5, 2.0)]
+    if cfg.suite in ("all", "hubbard"):
+        families += [(_hubbard_chain, (Lx, Ly, U)) for Lx, Ly in ((2, 4), (4, 4)) for U in (4.0, 8.0)]
+    if cfg.suite in ("all", "hubbard_fed"):
+        families += [(_hubbard_fed_chain, (U,)) for U in (4.0, 8.0)]
+    return [(fn, (*args, start)) for fn, args in families for start in range(cfg.starts)]
+
+
 def run_suite(cfg: SuiteConfig) -> None:
-    """Execute requested benchmark suites, cache runs, export CSVs, and render PDF figure."""
+    """Run the requested M-chains (all, or one array task's chain), export the CSVs and render the figure."""
     runs_root = Path(cfg.runs_dir)
     runs_root.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
-
-    with jax.enable_x64():
-        if cfg.suite in ("all", "tv_gs"):
-            print("=== [1A] 1D t-V Ground State (Cruz-Cirac-Wild arXiv:2611.19313) ===")
-            for L in (8, 10):
-                for V in (1.5, 2.5):
-                    prev: GaussianSum | None = None
-                    for M in (1, 2, 4, 8):
-                        spec = RunSpec(
-                            task=TVGroundState(L=L, V=V, M=M, seed=42),
-                            max_steps=260,
-                            tol=1.0e-8,
-                            resources=cfg.resources,
-                        )
-                        run, prev = _run_tv_ground_state(
-                            spec, runs_root=runs_root, force=cfg.force, prev_state=prev
-                        )
-                        m = run.metrics
-                        print(
-                            f"  L={L:2d} V={V:.1f} M={M}: "
-                            f"E/L={m['E_per_site']:.6f} (ED={m['E_ed_per_site']:.6f}), "
-                            f"err={m['err_per_site']:.2e}, var/L={m['var_per_site']:.2e} "
-                            f"[{run.id}, {m['wall_s']:.2f}s]"
-                        )
-
-        if cfg.suite in ("all", "tv_thermal"):
-            print("\n=== [1B] 1D t-V Canonical Thermal Mixture (L=8, V=1.5) ===")
-            for obj in ("vn", "renyi2"):
-                for T in (0.2, 0.4, 0.7, 1.0, 1.5, 2.0):
-                    prev_m: GaussianMixture | None = None
-                    for M in (1, 2, 4, 8):
-                        spec = RunSpec(
-                            task=TVThermal(L=8, V=1.5, T=T, M=M, objective=obj, seed=42),
-                            max_steps=260,
-                            tol=1.0e-7,
-                            resources=cfg.resources,
-                        )
-                        run, prev_m = _run_tv_thermal(
-                            spec, runs_root=runs_root, force=cfg.force, prev_mix=prev_m
-                        )
-                        m = run.metrics
-                        if M in (1, 8):
-                            print(
-                                f"  obj={obj:6s} T={T:.1f} M={M}: "
-                                f"F_vN/L={m['F_vn_per_site']:.5f}, F_2/L={m['F_2_per_site']:.5f} "
-                                f"(ED={m['F_ed_per_site']:.5f}, F2*={m['F2_opt_ed_per_site']:.5f}) "
-                                f"[{run.id}]"
-                            )
-
-        if cfg.suite in ("all", "hubbard"):
-            print("\n=== [2] 2D Repulsive Hubbard (Jimenez-Hoyos-Scuseria arXiv:1408.2567) ===")
-            for Lx, Ly in ((2, 4), (4, 4)):
-                for U in (4.0, 8.0):
-                    # First M=1 UHF baseline
-                    uhf_spec = RunSpec(
-                        task=Hubbard2D(Lx=Lx, Ly=Ly, U=U, M=1, projected=False, seed=7),
-                        max_steps=240,
-                        tol=1.0e-8,
-                        resources=cfg.resources,
-                    )
-                    uhf_run, uhf_state = _run_hubbard_2d(
-                        uhf_spec,
-                        runs_root=runs_root,
-                        force=cfg.force,
-                        uhf_branch=None,
-                        uhf_energy_per_site=None,
-                        prev_state=None,
-                    )
-                    uhf_branch = uhf_state.branch(0)
-                    uhf_e_site = float(uhf_run.metrics["E_per_site"])
-                    um = uhf_run.metrics
-                    print(
-                        f"  {Lx}x{Ly} U={U:.1f} M=1 unp: E/N={um['E_per_site']:.6f} "
-                        f"(ED={um['E_ed_per_site']:.5f}), var/N={um['var_per_site']:.5f} [{uhf_run.id}]"
-                    )
-
-                    # Unprojected M=2, 4, 8
-                    prev_u: GaussianSum | None = uhf_state
-                    for M in (2, 4, 8):
-                        spec = RunSpec(
-                            task=Hubbard2D(Lx=Lx, Ly=Ly, U=U, M=M, projected=False, seed=7),
-                            max_steps=240,
-                            tol=1.0e-7,
-                            resources=cfg.resources,
-                        )
-                        run, prev_u = _run_hubbard_2d(
-                            spec,
-                            runs_root=runs_root,
-                            force=cfg.force,
-                            uhf_branch=uhf_branch,
-                            uhf_energy_per_site=uhf_e_site,
-                            prev_state=prev_u,
-                        )
-                        m = run.metrics
-                        print(
-                            f"  {Lx}x{Ly} U={U:.1f} M={M} unp: E/N={m['E_per_site']:.6f} "
-                            f"({m['corr_recovery_pct']:5.1f}% E_corr), var/N={m['var_per_site']:.5f} "
-                            f"[{run.id}, {m['wall_s']:.2f}s]"
-                        )
-
-                    # Momentum-projected (k = 0) VAP M=1, 2, 4, 8
-                    prev_p: GaussianSum | None = None
-                    for M in (1, 2, 4, 8):
-                        spec = RunSpec(
-                            task=Hubbard2D(Lx=Lx, Ly=Ly, U=U, M=M, projected=True, seed=7),
-                            max_steps=160,
-                            tol=1.0e-7,
-                            resources=cfg.resources,
-                        )
-                        run, prev_p = _run_hubbard_2d(
-                            spec,
-                            runs_root=runs_root,
-                            force=cfg.force,
-                            uhf_branch=uhf_branch,
-                            uhf_energy_per_site=uhf_e_site,
-                            prev_state=prev_p,
-                        )
-                        m = run.metrics
-                        print(
-                            f"  {Lx}x{Ly} U={U:.1f} M={M} pk0: E/N={m['E_per_site']:.6f} "
-                            f"({m['corr_recovery_pct']:5.1f}% E_corr), var/N={m['var_per_site']:.5f} "
-                            f"[{run.id}, {m['wall_s']:.2f}s]"
-                        )
-
+    if cfg.suite != "plot":
+        chains = suite_chains(cfg)
+        with jax.enable_x64():
+            for fn, args in chains if cfg.chain < 0 else [chains[cfg.chain]]:
+                fn(cfg, runs_root, *args)
+        if cfg.chain >= 0:
+            return
     tv_gs, tv_th, hub_2d = export_summary_csvs(runs_root)
     if cfg.plot or cfg.suite == "plot":
         fig_path = BENCH_DIR / "fig1_fermion_lcgs.pdf"

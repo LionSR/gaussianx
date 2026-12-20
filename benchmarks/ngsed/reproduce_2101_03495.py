@@ -39,18 +39,23 @@ from matplotlib.patches import Polygon
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.observable import spectra
 from gaussianx.models.ngsed import (
-    HubbardHolsteinNGSED,
+    HubbardHolsteinNGSState,
     PeriodicLattice,
     bond_form_factor,
-    dressed_pair_correlations,
-    evolve_td_ngsed,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
+)
+
+from clusters import (
+    dressed_pair_correlations,
+    evolve_td_ngsed,
     ngsed_observables,
+    run_ngsed_ground,
     solve_ngsed_ground,
 )
-from gaussianx.vqs import ExactKet, SpinSectorSpace
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2101"
@@ -63,9 +68,6 @@ ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "wang_2020_ngsed"
 # ---------------------------------------------------------------------------
 
 
-_spin_sector = lru_cache(SpinSectorSpace.create)  # built once per sector, not at every point of a map
-
-
 def _solve_cdw_branch(
     lattice: PeriodicLattice,
     n_up: int,
@@ -74,59 +76,37 @@ def _solve_cdw_branch(
     omega: float,
     lam: float,
     *,
-    lanczos_m: int = 38,
     max_iter: int = 160,
-    seed: int = 42,
+    **solve_kwargs,
 ):
-    """Solve the retarded CDW-seeded NGSED stationary branch (large lam_(pi,pi), small lam_(q!=0,pi))."""
+    """`SolveResult` of the retarded CDW-seeded NGSED stationary branch (large lam_(pi,pi), small lam_(q!=0,pi))."""
     N = lattice.n_sites
     q0, qpi = lattice.q_idx_zero, lattice.q_idx_pi
     g = math.sqrt(max(lam, 0.0) * omega)
     if g < 1e-14:
-        return solve_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, lanczos_m=lanczos_m)
+        return run_ngsed_ground(lattice, n_up, n_dn, U=U, omega=omega, g=0.0, max_iter=max_iter, **solve_kwargs)
     lam_lf = g / omega
-    space = _spin_sector(N, n_dn, n_up)
-    psi_rand = jnp.asarray(np.random.default_rng(seed).normal(size=space.shape), dtype=jnp.complex128)
-    psi_rand = psi_rand / jnp.linalg.norm(psi_rand)
-
     lam_init = jnp.full((N,), 0.15 * lam_lf, dtype=jnp.float64).at[q0].set(lam_lf)
     if qpi is not None:
         lam_init = lam_init.at[qpi].set(0.95 * lam_lf)
-    init_state = HubbardHolsteinNGSED(
-        psi_e=ExactKet(psi_rand, space),
-        lam_q=lam_init,
-        phi_q=jnp.zeros((N,), dtype=jnp.float64),
+    if lattice.name == "tilted_8":
+        # Away from half filling this cluster has three degenerate solutions, in which one pair of
+        # momenta besides (pi, pi) is displaced. Start towards the pair that keeps the C4 symmetry.
+        for q in ((np.pi, 0.0), (0.0, np.pi)):
+            lam_init = lam_init.at[lattice.momentum_index(q)].set(0.3 * lam_lf)
+    init_state = HubbardHolsteinNGSState(
+        matter_state=None,
+        u_q=lam_init,
+        v_q=jnp.zeros((N,), dtype=jnp.float64),
         Gamma_q=jnp.broadcast_to(jnp.eye(2, dtype=jnp.float64), (N, 2, 2)),
         Delta_R0=jnp.zeros((2,), dtype=jnp.float64),
+        lattice=lattice,
+        n_dn=n_dn,
+        n_up=n_up,
     )
-    return solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, seed=seed, lanczos_m=lanczos_m, max_iter=max_iter
+    return run_ngsed_ground(
+        lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, max_iter=max_iter, **solve_kwargs
     )
-
-
-def _solve_global_ground(
-    lattice: PeriodicLattice,
-    n_up: int,
-    n_dn: int,
-    U: float,
-    omega: float,
-    lam: float,
-    *,
-    lanczos_m: int = 38,
-    max_iter: int = 100,
-    tol: float = 1e-9,
-):
-    """Find global minimum across uniform weak/strong AND anisotropic CDW seeds."""
-    g = math.sqrt(max(lam, 0.0) * omega)
-    st_u = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g, multi_start=True, lanczos_m=lanczos_m, max_iter=max_iter, tol=tol
-    )
-    if g < 1e-14:
-        return st_u
-    e_u = float(ngsed_observables(lattice, st_u, U=U, omega=omega, g=g)["E"])
-    st_c = _solve_cdw_branch(lattice, n_up, n_dn, U=U, omega=omega, lam=lam, lanczos_m=lanczos_m, max_iter=max_iter)
-    e_c = float(ngsed_observables(lattice, st_c, U=U, omega=omega, g=g)["E"])
-    return st_c if e_c < e_u else st_u
 
 
 def _realspace_dwave_corr_vec(lattice: PeriodicLattice, state) -> jnp.ndarray:
@@ -186,73 +166,214 @@ def _map_tilted8_to_5x5(lattice: PeriodicLattice, vec_r: np.ndarray) -> np.ndarr
 # ---------------------------------------------------------------------------
 
 
-def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
-    """Compute Fig. 2(a) 2D (u, lambda) phase map & Fig. 2(b) lambda=4 cut."""
-    cache = DATA_DIR / f"fig2_eq_{lattice.name}.npz"
-    if cache.exists() and not force:
-        return dict(np.load(cache))
+EQ_OMEGA = 1.0
+EQ_US_MAP = np.linspace(0.0, 10.0, 11)
+EQ_LAMS_MAP = np.linspace(0.0, 5.0, 11)
+EQ_CUT_LAM = 4.0
+EQ_US_CUT = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.5, 6.0, 6.2, 6.4, 6.6, 6.8, 6.9, 7.0, 7.1, 7.2, 7.4, 7.6, 8.0, 8.5, 9.0, 10.0])
+EQ_MAX_ITER = 2000  # alternating matter/phonon steps; a start that uses all of them is not converged
+EQ_TOL = 1e-10
+EQ_STARTS = ("weak", "strong", "cdw", "warm_up", "warm_down")
+EQ_ROWS = DATA_DIR / "fig2_eq_rows"
 
-    t0 = time.perf_counter()
-    om = 1.0
-    us_map = np.linspace(0.0, 10.0, 11)
-    lams_map = np.linspace(0.0, 5.0, 11)
-    mz2_map = np.zeros((len(lams_map), len(us_map)))
-    nd_map = np.zeros_like(mz2_map)
-    n_fill = (n_up + n_dn) / lattice.n_sites
-    mz2_0 = n_fill * (1.0 - 0.5 * n_fill)
+# Dimension names of the saved arrays, per file; arrays not listed are scalars.
+_LINE = ("u",)
+EQ_LINE_DIMS = {name: _LINE for name in ("us", "winner", "mz2", "nd", "e", "open_shell", "mz2_cdw", "nd_cdw", "e_cdw")} | {
+    name: ("u", "start") for name in ("energy", "steps", "converged")
+}
+EQ_MAP_DIMS = (
+    {"us_map": ("u",), "lams_map": ("lam",), "us_cut": ("u_cut",), "starts": ("start",)}
+    | {name: ("lam", "u") for name in ("mz2_map", "nd_map", "e_map", "winner_map", "open_shell_map")}
+    | {name: ("lam", "u", "start") for name in ("steps_map", "converged_map")}
+    | {name: ("u_cut",) for name in ("mz2_cut_gl", "nd_cut_gl", "e_cut_gl", "winner_cut", "mz2_cut_cdw", "nd_cut_cdw", "e_cut_cdw")}
+    | {name: ("u_cut", "start") for name in ("steps_cut", "converged_cut", "energy_cut_starts")}
+)
+PUMP_DIMS = (
+    {"u_sets": ("u",), "A0_list": ("A0",), "times": ("t",), "q_grid": ("q", "xy"), "e0": ("u",)}
+    | {name: ("u", "A0", "t", "q") for name in ("N_q", "S_q")}
+    | {name: ("u", "A0", "t") for name in ("P_d", "xi_d", "xi_c")}
+    | {"snap_A0s": ("snap_A0",), "snap_times": ("snap_t",), "real_snaps": ("u", "snap_A0", "snap_t", "site")}
+)
+FREQ_DIMS = {"Omegas": ("Omega",), "times": ("t",)} | {name: ("Omega", "t") for name in ("N_pi", "P_d", "xi_d")}
+ED_DIMS = {name: ("t8",) for name in ("ts8", "Npi8", "Spi8", "Pd8", "Ps8", "E8")} | {
+    name: ("t4",) for name in ("ts4", "Npi4_ng", "Spi4_ng", "Pd4_ng", "Ps4_ng", "Npi4_ed", "Spi4_ed", "Pd4_ed", "Ps4_ed")
+}
 
-    for il, lam in enumerate(lams_map):
-        for iu, u in enumerate(us_map):
-            st = _solve_global_ground(lattice, n_up, n_dn, U=float(u), omega=om, lam=float(lam), max_iter=35, tol=1e-6)
-            g = math.sqrt(max(float(lam), 0.0) * om)
-            o = ngsed_observables(lattice, st, U=float(u), omega=om, g=g)
-            mz2_map[il, iu] = float(o["m_z2"])
-            nd_map[il, iu] = float(o["n_d"])
-        print(f"  [fig2_eq] map row lam={lam:.1f} done ({time.perf_counter()-t0:.1f}s)", flush=True)
 
-    # Dense cut at lambda = 4: both global ground state AND smooth CDW-seeded intermediate branch
-    us_cut = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.5, 6.0, 6.2, 6.4, 6.6, 6.8, 6.9, 7.0, 7.1, 7.2, 7.4, 7.6, 8.0, 8.5, 9.0, 10.0])
-    mz2_cut_gl = np.zeros_like(us_cut)
-    nd_cut_gl = np.zeros_like(us_cut)
-    mz2_cut_cdw = np.zeros_like(us_cut)
-    nd_cut_cdw = np.zeros_like(us_cut)
-    e_cut_gl = np.zeros_like(us_cut)
-    e_cut_cdw = np.zeros_like(us_cut)
-    g4 = math.sqrt(4.0 * om)
-
-    for i, u in enumerate(us_cut):
-        st_g = _solve_global_ground(lattice, n_up, n_dn, U=float(u), omega=om, lam=4.0)
-        og = ngsed_observables(lattice, st_g, U=float(u), omega=om, g=g4)
-        mz2_cut_gl[i], nd_cut_gl[i], e_cut_gl[i] = float(og["m_z2"]), float(og["n_d"]), float(og["E_per_site"])
-
-        st_c = _solve_cdw_branch(lattice, n_up, n_dn, U=float(u), omega=om, lam=4.0)
-        oc = ngsed_observables(lattice, st_c, U=float(u), omega=om, g=g4)
-        mz2_cut_cdw[i], nd_cut_cdw[i], e_cut_cdw[i] = float(oc["m_z2"]), float(oc["n_d"]), float(oc["E_per_site"])
-
-    data = {
-        "us_map": us_map,
-        "lams_map": lams_map,
-        "mz2_map": mz2_map,
-        "nd_map": nd_map,
-        "mz2_0": np.asarray(mz2_0),
-        "us_cut": us_cut,
-        "mz2_cut_gl": mz2_cut_gl,
-        "nd_cut_gl": nd_cut_gl,
-        "e_cut_gl": e_cut_gl,
-        "mz2_cut_cdw": mz2_cut_cdw,
-        "nd_cut_cdw": nd_cut_cdw,
-        "e_cut_cdw": e_cut_cdw,
+def _eq_starts(lattice, n_up, n_dn, u: float, lam: float, warm):
+    """`SolveResult`s at one (u, lambda): uniform weak and strong polaron starts, the CDW seed,
+    or a warm start from a neighbouring point; returns {start: result}."""
+    g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
+    common = dict(U=u, omega=EQ_OMEGA, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
+    if g < 1e-14:
+        return {"weak": run_ngsed_ground(lattice, n_up, n_dn, g=0.0, **common)}
+    if warm is not None:
+        label, state = warm
+        return {label: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_state=state, **common)}
+    out = {
+        name: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_lam_frac=frac, multi_start=False, **common)
+        for name, frac in (("weak", 0.05), ("strong", 0.95))
     }
-    np.savez(cache, **data)
-    print(f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
+    out["cdw"] = _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=lam, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
+    return out
+
+
+def _eq_sweep(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray):
+    """All starts along one line of fixed lambda, swept up and then down in u with warm starts;
+    returns the energy, steps and convergence of every start, and the states by start name."""
+    g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
+    energy = np.full((len(us), len(EQ_STARTS)), np.nan)
+    steps = np.zeros((len(us), len(EQ_STARTS)), dtype=int)
+    converged = np.zeros((len(us), len(EQ_STARTS)), dtype=bool)
+    states: list[dict] = [{} for _ in us]
+
+    def add(i, found):
+        for name, result in found.items():
+            k = EQ_STARTS.index(name)
+            st = result.value
+            energy[i, k] = float(ngsed_observables(lattice, st, U=float(us[i]), omega=EQ_OMEGA, g=g)["E_per_site"])
+            steps[i, k], converged[i, k] = int(result.steps), bool(result.converged)
+            states[i][name] = st
+
+    def best(i):
+        return states[i][EQ_STARTS[int(np.nanargmin(energy[i]))]]
+
+    for i, u in enumerate(us):
+        add(i, _eq_starts(lattice, n_up, n_dn, float(u), lam, None))
+    if g >= 1e-14:
+        for i in range(1, len(us)):
+            add(i, _eq_starts(lattice, n_up, n_dn, float(us[i]), lam, ("warm_up", best(i - 1))))
+        for i in range(len(us) - 2, -1, -1):
+            add(i, _eq_starts(lattice, n_up, n_dn, float(us[i]), lam, ("warm_down", best(i + 1))))
+    return energy, steps, converged, states
+
+
+def fig2_eq_row(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray) -> dict:
+    """`_eq_sweep` along one line: the lowest energy at each u is the ground state, and the CDW
+    start is also kept as its own branch."""
+    g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
+    energy, steps, converged, states = _eq_sweep(lattice, n_up, n_dn, lam, us)
+    winner = np.array([int(np.nanargmin(e)) for e in energy])
+
+    def best(i):
+        return states[i][EQ_STARTS[winner[i]]]
+
+    obs = [ngsed_observables(lattice, best(i), U=float(u), omega=EQ_OMEGA, g=g) for i, u in enumerate(us)]
+    row = {
+        "lam": np.asarray(lam),
+        "us": np.asarray(us),
+        "energy": energy,
+        "steps": steps,
+        "converged": converged,
+        "winner": winner,
+        "mz2": np.array([float(o["m_z2"]) for o in obs]),
+        "nd": np.array([float(o["n_d"]) for o in obs]),
+        "e": np.array([float(o["E_per_site"]) for o in obs]),
+    }
+    if g < 1e-14:
+        # Free electrons (u = 0) in a partly filled shell: the ground level is degenerate inside a
+        # symmetry sector, and m_z^2 depends on the state the solver picks in it.
+        levels = np.linalg.eigvalsh(np.asarray(lattice.hopping_matrix()))
+        open_shell = max(n_up, n_dn) < lattice.n_sites and abs(levels[max(n_up, n_dn)] - levels[max(n_up, n_dn) - 1]) < 1e-10
+        row["open_shell"] = np.asarray(us == 0.0) & open_shell
+    else:
+        cdw = [ngsed_observables(lattice, states[i]["cdw"], U=float(u), omega=EQ_OMEGA, g=g) for i, u in enumerate(us)]
+        row |= {
+            "mz2_cdw": np.array([float(o["m_z2"]) for o in cdw]),
+            "nd_cdw": np.array([float(o["n_d"]) for o in cdw]),
+            "e_cdw": np.array([float(o["E_per_site"]) for o in cdw]),
+        }
+    return row
+
+
+def fig2_eq_lines() -> list[tuple[float, np.ndarray]]:
+    """The lines of fixed lambda: the rows of the (u, lambda) map, then the lambda = 4 cut."""
+    return [(float(lam), EQ_US_MAP) for lam in EQ_LAMS_MAP] + [(EQ_CUT_LAM, EQ_US_CUT)]
+
+
+def compute_fig2_eq_line(lattice, n_up: int, n_dn: int, index: int) -> Path:
+    """One line of `fig2_eq_lines`, written to its own file so that the lines can run in parallel."""
+    lam, us = fig2_eq_lines()[index]
+    t0 = time.perf_counter()
+    row = fig2_eq_row(lattice, n_up, n_dn, lam, us)
+    EQ_ROWS.mkdir(parents=True, exist_ok=True)
+    path = EQ_ROWS / f"{lattice.name}_line{index:02d}.nc"
+    write_arrays(path, row, EQ_LINE_DIMS)
+    unconverged = int((~row["converged"] & (row["steps"] > 0)).sum())
+    print(f"[fig2_eq] line {index} (lambda={lam:g}) in {time.perf_counter() - t0:.1f}s, {unconverged} unconverged starts; wrote {path}", flush=True)
+    return path
+
+
+def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
+    """Fig. 2(a) (u, lambda) map and Fig. 2(b) lambda = 4 cut from the per-line files."""
+    cache = DATA_DIR / f"fig2_eq_{lattice.name}.nc"
+    if cache.exists() and not force:
+        return read_arrays(cache, as_dict=True)
+    lines = []
+    for index in range(len(fig2_eq_lines())):
+        path = EQ_ROWS / f"{lattice.name}_line{index:02d}.nc"
+        if force or not path.exists():
+            compute_fig2_eq_line(lattice, n_up, n_dn, index)
+        lines.append(read_arrays(path, as_dict=True))
+    *rows, cut = lines
+    n_fill = (n_up + n_dn) / lattice.n_sites
+    data = {
+        "us_map": EQ_US_MAP,
+        "lams_map": EQ_LAMS_MAP,
+        "mz2_map": np.stack([r["mz2"] for r in rows]),
+        "nd_map": np.stack([r["nd"] for r in rows]),
+        "e_map": np.stack([r["e"] for r in rows]),
+        "winner_map": np.stack([r["winner"] for r in rows]),
+        "steps_map": np.stack([r["steps"] for r in rows]),
+        "converged_map": np.stack([r["converged"] for r in rows]),
+        "open_shell_map": np.stack([r.get("open_shell", np.zeros(len(EQ_US_MAP), bool)) for r in rows]),
+        "mz2_0": np.asarray(n_fill * (1.0 - 0.5 * n_fill)),
+        "us_cut": EQ_US_CUT,
+        "mz2_cut_gl": cut["mz2"],
+        "nd_cut_gl": cut["nd"],
+        "e_cut_gl": cut["e"],
+        "winner_cut": cut["winner"],
+        "steps_cut": cut["steps"],
+        "converged_cut": cut["converged"],
+        "energy_cut_starts": cut["energy"],
+        "mz2_cut_cdw": cut["mz2_cdw"],
+        "nd_cut_cdw": cut["nd_cdw"],
+        "e_cut_cdw": cut["e_cdw"],
+        "starts": np.asarray(EQ_STARTS),
+        "max_steps": np.asarray(EQ_MAX_ITER),
+    }
+    write_arrays(cache, data, EQ_MAP_DIMS)
+    print(f"[2101] wrote {cache}", flush=True)
     return data
 
 
-def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
-    """Compute ALL 20 pump trajectories (Set 1 u=6.6 & Set 2 u=7.0, A0=0.1..1.0) for Figs. 2, 3, 6, 7, 8."""
-    cache = DATA_DIR / f"pump_sweep_{lattice.name}.npz"
+@lru_cache
+def _lowest_cut_states(lattice, n_up: int, n_dn: int) -> dict[float, object]:
+    """Lowest converged state at every u of the lambda = 4 cut, from the same search as Fig. 2(b)."""
+    energy, _, converged, states = _eq_sweep(lattice, n_up, n_dn, EQ_CUT_LAM, EQ_US_CUT)
+    lowest = {}
+    for i, u in enumerate(EQ_US_CUT):
+        k = int(np.nanargmin(energy[i]))
+        if converged[i, k]:
+            lowest[round(float(u), 6)] = states[i][EQ_STARTS[k]]
+    return lowest
+
+
+def _pump_start(lattice, n_up: int, n_dn: int, u: float, start: str):
+    """The state a pump run starts from: the CDW-seeded branch, or the lowest state of Fig. 2(b)."""
+    if start not in ("cdw", "lowest"):
+        raise ValueError(f"start must be 'cdw' or 'lowest', not {start!r}")
+    if start == "cdw":
+        return _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=EQ_CUT_LAM).checked().value
+    return _lowest_cut_states(lattice, n_up, n_dn)[round(u, 6)]
+
+
+def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
+    """Pump trajectories of Set 1 (u=6.6) and Set 2 (u=7.0) for A0 = 0.1..1.0 (Figs. 2, 3, 6, 7, 8), from
+    the CDW-seeded branch (start="cdw") or from the lowest state of Fig. 2(b) (start="lowest")."""
+    cache = DATA_DIR / (f"pump_sweep_{lattice.name}.nc" if start == "cdw" else f"pump_lowest_{lattice.name}.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om = 1.0
@@ -269,19 +390,21 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
     n_out = n_steps // stride + 1
     N = lattice.n_sites
 
-    N_q_all = np.zeros((2, len(A0_list), n_out, N))
-    S_q_all = np.zeros((2, len(A0_list), n_out, N))
-    Pd_all = np.zeros((2, len(A0_list), n_out))
-    xi_d_all = np.zeros((2, len(A0_list), n_out))
-    xi_c_all = np.zeros((2, len(A0_list), n_out))
+    n_u = len(u_sets)
+    N_q_all = np.zeros((n_u, len(A0_list), n_out, N))
+    S_q_all = np.zeros((n_u, len(A0_list), n_out, N))
+    Pd_all = np.zeros((n_u, len(A0_list), n_out))
+    xi_d_all = np.zeros((n_u, len(A0_list), n_out))
+    xi_c_all = np.zeros((n_u, len(A0_list), n_out))
     # Real-space <Delta_r^(d)† Delta_0^(d)> for A0 in {0.5, 1.0} at t = {eq, -3, 0, +3}
     snap_A0s = [0.5, 1.0]
     snap_times = np.array([-10.0, -3.0, 0.0, 3.0])
-    real_snaps = np.zeros((2, len(snap_A0s), len(snap_times), N))
+    real_snaps = np.zeros((n_u, len(snap_A0s), len(snap_times), N))
     times_out = None
 
+    e0 = np.zeros(n_u)
     for iu, u_val in enumerate(u_sets):
-        st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=float(u_val), omega=om, lam=lam)
+        st0 = _pump_start(lattice, n_up, n_dn, float(u_val), start)
         o0 = ngsed_observables(lattice, st0, U=float(u_val), omega=om, g=g)
         print(
             f"  [pump] Set {iu+1} u={u_val}: eq E/N={float(o0['E_per_site']):+.5f}, "
@@ -289,6 +412,7 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
             f"Pd={0.5*float(o0['P_d']):.4f}, xid={float(o0['xi_d']):.3f}",
             flush=True,
         )
+        e0[iu] = float(o0["E_per_site"])
         for ia, A0 in enumerate(A0_list):
             t_run = time.perf_counter()
             A_fn = gaussian_peierls_pulse(A0=float(A0), Omega=Omega, sigma=sigma, t0=0.0)
@@ -354,17 +478,18 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
         "snap_A0s": np.asarray(snap_A0s),
         "snap_times": snap_times,
         "real_snaps": real_snaps,
+        "e0": e0,
     }
-    np.savez(cache, **data)
-    print(f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
+    write_arrays(cache, data, PUMP_DIMS)
+    print(f"[2101] Saved {cache} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
-def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
+def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
     """Compute Fig. 4 frequency sweep: Omega = 1..10 t_h at u=7.0, lambda=4, omega_0=1, A0=0.8."""
-    cache = DATA_DIR / f"fig4_freq_{lattice.name}.npz"
+    cache = DATA_DIR / (f"fig4_freq_{lattice.name}.nc" if start == "cdw" else f"fig4_freq_lowest_{lattice.name}.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     u_val, om, lam, A0, sigma = 7.0, 1.0, 4.0, 0.8, 2.5
@@ -376,7 +501,7 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
     stride = 8
     n_out = n_steps // stride + 1
 
-    st0 = _solve_cdw_branch(lattice, n_up, n_dn, U=u_val, omega=om, lam=lam)
+    st0 = _pump_start(lattice, n_up, n_dn, u_val, start)
     Npi_all = np.zeros((len(Omegas), n_out))
     Pd_all = np.zeros((len(Omegas), n_out))
     xid_all = np.zeros((len(Omegas), n_out))
@@ -423,7 +548,7 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
         "P_d": Pd_all,
         "xi_d": xid_all,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, FREQ_DIMS)
     print(f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
@@ -478,9 +603,9 @@ def check_fig5_widths() -> None:
 
 def compute_fig5_ed_benchmark(force: bool = False) -> dict:
     """Compute the Fig. 5 baseline and a separate 2x2 Fock ED check."""
-    cache = DATA_DIR / "fig5_ed_benchmark.npz"
+    cache = DATA_DIR / "fig5_ed_benchmark.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     lat8 = PeriodicLattice.tilted_8()
@@ -556,7 +681,7 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
         "Pd4_ed": Pd_4_ed,
         "Ps4_ed": Ps_4_ed,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, ED_DIMS)
     print(
         f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s "
         f"(2x2 max|dS|={np.max(np.abs(data['Spi4_ng']-Spi_4_ed)):.2e}, "
@@ -629,14 +754,15 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
         us_m = eq_data["us_map"]
         lams_m = eq_data["lams_map"]
         mz2_0 = float(eq_data["mz2_0"])
-        diff_m = eq_data["mz2_map"] - mz2_0
+        # In an open free-electron shell the degenerate ground level does not fix m_z^2: left blank.
+        diff_m = np.ma.masked_array(eq_data["mz2_map"] - mz2_0, mask=eq_data["open_shell_map"])
         norm_a = TwoSlopeNorm(vmin=-0.5, vcenter=0.0, vmax=0.5)
         im = ax_a.imshow(
             diff_m,
             origin="lower",
             aspect="auto",
             extent=[us_m[0] - 0.5, us_m[-1] + 0.5, lams_m[0] - 0.25, lams_m[-1] + 0.25],
-            cmap="coolwarm",
+            cmap=plt.get_cmap("coolwarm").with_extremes(bad="0.55"),
             norm=norm_a,
         )
         ax_a.scatter([6.6], [4.0], s=32, facecolor="#7da69e", edgecolor="black", lw=0.8, zorder=5)
@@ -736,6 +862,37 @@ def plot_fig2(eq_data: dict, sweep: dict, out_pdf: Path) -> None:
 
         plotting.savepdf(fig, out_pdf)
         plt.close(fig)
+
+
+def plot_pump_start(cdw: dict, lowest: dict, out_pdf: Path) -> None:
+    """Both pump sets from the CDW-seeded branch (dashed) and from the lowest state of Fig. 2(b) (solid)."""
+    qpi = int(cdw["q_idx_pi"])
+    panels = (
+        (r"$N(\pi,\pi)$", lambda d, i, a: d["N_q"][i, a, :, qpi]),
+        (r"$S(\pi,\pi)$", lambda d, i, a: d["S_q"][i, a, :, qpi]),
+        (r"$P^{(d)}$", lambda d, i, a: d["P_d"][i, a]),
+    )
+    shown = (0.5, 0.8, 1.0)
+    colors = ("#93c5fd", "#3b82f6", "#1e3a8a")
+    with plotting.style():
+        fig, axes = plt.subplots(len(cdw["u_sets"]), 3, figsize=(10.0, 5.6), sharex=True)
+        for iu, u in enumerate(cdw["u_sets"]):
+            for ax, (label, get) in zip(axes[iu], panels, strict=True):
+                for A0, color in zip(shown, colors, strict=True):
+                    a = int(np.flatnonzero(np.isclose(cdw["A0_list"], A0))[0])
+                    ax.plot(cdw["times"], get(cdw, iu, a), "--", color=color, lw=1.0)
+                    ax.plot(lowest["times"], get(lowest, iu, a), "-", color=color, lw=1.2, label=f"$A_0 = {A0:g}$")
+                ax.set_ylabel(label)
+            axes[iu, 0].set_title(f"$u = {u:g}$, $\\lambda = 4$, lowest-state $E/N = {float(lowest['e0'][iu]):.5f}$", fontsize=8, loc="left")
+        for ax in axes[-1]:
+            ax.set_xlabel(r"time [$t_h^{-1}$]")
+        axes[0, 0].plot([], [], "k--", lw=1.0, label="CDW-seeded start")
+        axes[0, 0].plot([], [], "k-", lw=1.2, label="lowest state")
+        axes[0, 0].legend(fontsize=7, frameon=False)
+        fig.tight_layout()
+        fig.savefig(out_pdf)
+        plt.close(fig)
+    print(f"[2101] wrote {out_pdf}", flush=True)
 
 
 def plot_fig3(lattice: PeriodicLattice, sweep: dict, out_pdf: Path) -> None:
@@ -1127,25 +1284,19 @@ def plot_fig8(sweep: dict, out_pdf: Path) -> None:
         gs = GridSpec(1, 5, width_ratios=[1.0, 1.0, 0.36, 1.0, 1.0], wspace=0.12, figure=fig)
 
         ts = sweep["times"]
-        A0s = sweep["A0_list"]
         qpi = int(sweep["q_idx_pi"])
         m = ts >= 5.0
         dt_out = float(ts[1] - ts[0])
-        t_seg = ts[m]
-        win = np.hanning(len(t_seg))
-        freqs = 2.0 * np.pi * np.fft.rfftfreq(len(t_seg), d=dt_out)
+        n_seg = int(np.sum(m))
+        win_sum = float(np.sum(np.hanning(n_seg)))
+        freqs = 2.0 * np.pi * np.fft.rfftfreq(n_seg, d=dt_out)
         fmask = freqs <= 10.0
         w_vals = freqs[fmask]
 
         def _spec(arr_2d: np.ndarray) -> np.ndarray:
-            # arr_2d: (n_A0, n_t) -> (n_w, n_A0) normalized FFT amplitude
-            spec = np.zeros((len(w_vals), len(A0s)))
-            for ia in range(len(A0s)):
-                y = arr_2d[ia, m]
-                y = (y - np.mean(y)) * win
-                ft = np.abs(np.fft.rfft(y)) / np.sum(win) * 2.0
-                spec[:, ia] = ft[fmask]
-            return spec
+            # arr_2d: (n_A0, n_t) -> (n_w, n_A0) Hann amplitude, normalized by the window sum
+            _, amp = spectra.hann_amplitude(jnp.asarray(arr_2d[:, m]), dt_out)
+            return (2.0 / win_sum) * np.asarray(amp)[:, fmask].T
 
         specs = [
             (_spec(sweep["N_q"][0, :, :, qpi]), "charge", r"$u=6.6$", 0),
@@ -1234,6 +1385,17 @@ def main() -> None:
         help="Also render repro_2101_fig*.webp into docs/assets.",
     )
     parser.add_argument(
+        "--fig2-eq-line",
+        type=int,
+        metavar="INDEX",
+        help="Compute one line of fixed lambda of the Fig. 2 equilibrium data (0-10 map rows, 11 the cut) and stop.",
+    )
+    parser.add_argument(
+        "--pump-lowest",
+        action="store_true",
+        help="Also run both pump sets and the Fig. 4 sweep from the lowest state of Fig. 2(b), and draw both starts.",
+    )
+    parser.add_argument(
         "--check-fig5-widths",
         action="store_true",
         help="Only compare candidate pulse widths for Fig. 5. Keep caches and figures unchanged.",
@@ -1242,6 +1404,10 @@ def main() -> None:
     if args.check_fig5_widths:
         with jax.enable_x64():
             check_fig5_widths()
+        return
+    if args.fig2_eq_line is not None:
+        with jax.enable_x64():
+            compute_fig2_eq_line(PeriodicLattice.tilted_8(), 3, 3, args.fig2_eq_line)
         return
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1279,6 +1445,10 @@ def main() -> None:
             sweep_data = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot)
         if 4 in figs:
             freq_data = compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot)
+        if args.pump_lowest:
+            lowest = compute_pump_sweep(lattice, n_up, n_dn, force=args.force and not args.only_plot, start="lowest")
+            compute_fig4_freq(lattice, n_up, n_dn, force=args.force and not args.only_plot, start="lowest")
+            plot_pump_start(sweep_data or compute_pump_sweep(lattice, n_up, n_dn), lowest, HERE / "pump_start_2101.pdf")
         if 5 in figs:
             ed_data = compute_fig5_ed_benchmark(force=args.force and not args.only_plot)
 

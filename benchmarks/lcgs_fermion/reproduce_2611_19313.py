@@ -1,46 +1,62 @@
 """Reproduce all 14 numerical figures of Cruz, Cirac & Wild (arXiv:2611.19313).
 
-Uses `gaussianx.models.tv_beyond_mf` (constrained Riemannian variance flow,
+Uses `gaussianx.models.tv_beyond_mf` (minimum variance at fixed energy,
 real-time TDVP Krylov subspace |mu_Psi>, thermal Gaussian mean-field,
-vectorized iGasampling / rGasampling, and momentum-blocked 4x4 Fock ED).
+vectorized iGasampling / rGasampling, and QuSpin momentum blocks for the exact 4x4 spectrum).
+The exact spectrum needs the optional extra: `uv pip install -e '.[quspin]'`.
 
-Run locally (M1 Ultra CPU, ~3-5 min total, cached under data_2611/):
+Run locally (M1 Ultra CPU, ~3-5 min total once the minimum-variance runs exist, cached under data_2611/):
     OMP_NUM_THREADS=4 PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py
 
-Run cluster-scale sweep (GPU / multi-node HPC):
+The 210 minimum-variance runs of Figs. 1-2 (about 7 core-hours; stored under runs/minvar) go first, as task I of a
+job array of N, then `--minvar-collect` rebuilds their NetCDF file and replots; `--force` rebuilds it from the stored runs
+without rerunning them:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-shard I N
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --minvar-collect
+
+Run cluster-scale sweep (GPU / multi-node HPC): first the sampling shards, as task I of a job array of N
+(one single-thread process each, stored under runs/igasampling), and the Krylov figures, then the rest, which
+pools the stored shards:
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --iga-shard I N
+    PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --krylov-only --cluster
     PYTHONPATH=src python benchmarks/lcgs_fermion/reproduce_2611_19313.py --cluster
 """
 
 from __future__ import annotations
 
 import argparse
-import os
-from pathlib import Path
+from functools import lru_cache, partial
+import json
+import math
 import time
+import zlib
+from collections import defaultdict
+from pathlib import Path
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
+import scipy.sparse as sp
 
+from gaussianx import fock, solvers
+from gaussianx.ed import to_quspin_hamiltonian
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
+    binder_chain_statistics,
     build_krylov_gram_matrices,
-    exact_tv_ed,
     igasampling_tv,
-    krylov_m2_expectation,
     krylov_m2_matrix,
     krylov_subspace_dimension,
-    minimize_variance_flow,
+    minimize_variance,
     orbitals_from_1rdm,
     random_half_filled_slater,
     rgasampling_tv_exact_or_mcmc,
     select_krylov_orbitals,
-    slater_fock_amplitudes,
     solve_krylov_from_matrices,
     solve_krylov_min_variance,
-    state_ldos_and_sub_entropy_ed,
     tdvp_imag_time_1rdm,
     tdvp_real_time_orbitals,
     thermal_mf_tv,
@@ -49,12 +65,69 @@ from gaussianx.models.tv_beyond_mf import (
     tv_subsystem_entropy,
     tv_variance_pure,
 )
-from gaussianx.plotting import savepdf, style
+from gaussianx.experiment import Config, read_arrays, runs, sweep, write_arrays
+from gaussianx.plotting import savefig, style
+from gaussianx.vqs import SlaterKet
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2611"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
+
+# Dimension names of the cached arrays. "state_L{L}" runs over the trial states of one lattice,
+# "start" over the random starts of a state and "start_field" over (variance, steps, converged);
+# "q_fig{n}" runs over the initial states of a figure, labelled by their order parameter q.
+# Arrays left out are scalars.
+ED_DIMS = {name: ("eigenstate",) for name in ("evals", "m2", "sub_entropy")}
+MINVAR_DIMS = {
+    **{name: ("state_L4",) for name in ("E4_init", "V4_init", "M2_4", "SA_4")},
+    **{f"{name}{L}_opt": (f"state_L{L}",) for name in "EV" for L in (4, 6, 8, 10)},
+    **{f"converged{L}": (f"state_L{L}",) for L in (4, 6, 8, 10)},
+    **{f"starts{L}": (f"state_L{L}", "start", "start_field") for L in (4, 6, 8, 10)},
+    "g_fock_probs": ("fock",),
+    "ed_fock_probs": ("fock",),
+}
+KRYLOV_DIMS = {
+    **{name: (name,) for name in ("e_grid", "t_max_ldos", "t_max_inset", "t_f4_list", "t_max_fig9", "t_fig8")},
+    "fig3_ldos": ("q_fig3", "t_max_ldos", "e_grid"),
+    "fig3_var_in": ("q_fig3", "t_max_inset"),
+    "fig3_E0": ("q_fig3",),
+    **{f"f4_{name}": ("t_f4_list", "state_fig4") for name in ("E", "Var", "M2", "SA")},
+    "fig9_var": ("q_fig9", "t_max_fig9"),
+    "fig9_dim": ("q_fig9", "t_max_fig9"),
+    **{f"var8_L{L}": ("q_fig8", "t_fig8") for L in (4, 6, 8)},
+    **{f"t10_L{L}": (f"t10_L{L}",) for L in (6, 8)},
+    **{f"{name}10_L{L}": ("q_fig10", f"t10_L{L}") for name in ("var", "dim") for L in (6, 8)},
+    **{f"f4_{name}_L{L}": ("q_fig4a",) for name in ("edens", "vdens") for L in (6, 8)},
+}
+
+
+def _canonical_dims(names) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the thermal arrays: each curve lies on the temperature grid of its method, window and V."""
+    dims = {"L_mc_list": ("L_mc",), "t_rga_list": ("t_rga",)}
+    for name in names:
+        if name.startswith("T_"):
+            dims[name] = (name,)
+        elif name.startswith("fig7_"):
+            dims[name] = ("T_fig7",)
+        elif name.startswith(("mf_", "mc_")):
+            method, _, window, tag, _ = name.split("_")
+            dims[name] = (f"T_{method}_{window}_{tag}",)
+    return dims
+
+
+def _minimize_variance_starts(P0: np.ndarray, spec: TVLatticeSpec, seed: int, max_steps: int = 2000):
+    """Minimize the variance from `P0` and from `P0` rotated by a seeded ~1e-6 unitary; keep the lower variance.
+
+    The displaced start breaks any symmetry of `P0`, so the optimizer cannot stay on a symmetric saddle.
+    Returns the kept result and, per start, its variance, step count and convergence flag.
+    """
+    noise = np.random.default_rng(seed).normal(size=P0.shape) * 1e-6
+    rotation = jax.scipy.linalg.expm(1j * jnp.asarray(noise + noise.T))
+    starts = (jnp.asarray(P0), rotation @ jnp.asarray(P0) @ rotation.conj().T)
+    results = [minimize_variance(P, spec, max_steps=max_steps) for P in starts]
+    per_start = np.array([[float(r.objective), int(r.steps), bool(r.converged)] for r in results])
+    return solvers.lowest(results), per_start
 
 
 def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0: int = 0):
@@ -89,100 +162,324 @@ def _sample_it_states(spec: TVLatticeSpec, n_seeds: int, taus: np.ndarray, seed0
     return np.asarray(P_list), np.asarray(E_list), np.asarray(V_list), float(E_G0), np.asarray(P_gs)
 
 
-def compute_ed_and_minvar(force: bool = False):
-    """Compute exact 4x4 ED and constrained variance-flow data for Figs. 1 & 2."""
-    ed_path = DATA_DIR / "ed_4x4_V1.npz"
-    spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
-    ed = exact_tv_ed(spec4, compute_sub_entropy=True)
-    if force or not ed_path.exists():
-        np.savez(
-            ed_path,
-            evals=ed["evals"],
-            m2=ed["m2"],
-            sub_entropy=ed["sub_entropy"],
-        )
+# Minimum-variance states of Figs. 1-2, one run per imaginary-time start: (seeds, taus, seed0) per side L.
+# L = 4 is the dense sweep of Fig. 1(a) and Fig. 2; L = 6-10 give the variance density of Fig. 1(b).
+MINVAR_DIR = HERE / "runs" / "minvar"
+_TAUS_L = (0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2)
+MINVAR_STARTS = {
+    4: (14, (0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5), 10),
+    6: (5, _TAUS_L, 600),
+    8: (4, _TAUS_L, 800),
+    10: (3, _TAUS_L, 1000),
+}
 
-    mv_path = DATA_DIR / "minvar_figs1_2.npz"
-    if not force and mv_path.exists():
-        return ed, dict(np.load(mv_path, allow_pickle=True))
 
-    print("[2611] Computing Figs. 1-2: constrained Riemannian variance flow (L=4,6,8,10)...")
+class MinvarPoint(Config):
+    """The minimum-variance state from start `index` of side `L` (see `MINVAR_STARTS`)."""
+
+    L: int
+    index: int
+    max_steps: int = 20000
+
+
+@lru_cache(maxsize=None)
+def _minvar_starts(L: int):
+    seeds, taus, seed0 = MINVAR_STARTS[L]
+    return _sample_it_states(TVLatticeSpec(L, L, J=1.0, V=1.0), n_seeds=seeds, taus=np.array(taus), seed0=seed0)
+
+
+def minvar_point(cfg: MinvarPoint, run) -> tuple[dict, dict]:
+    """Minimize the variance from one start; store the kept projector and every start's variance, steps and flag."""
     t0 = time.perf_counter()
-    # L=4 dense sweep for Fig. 1(a) & Fig. 2
-    taus4 = np.array([0.0, 0.05, 0.12, 0.25, 0.45, 0.75, 1.2, 2.0, 3.5])
-    P4_init, E4_init, V4_init, EG0_4, P4_gs = _sample_it_states(spec4, n_seeds=14, taus=taus4, seed0=10)
-    eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
-    sub4 = jnp.asarray(ed["sub_sites"], dtype=jnp.int32)
+    P_init, E_init, V_init, eg0, _ = _minvar_starts(cfg.L)
+    spec = TVLatticeSpec(cfg.L, cfg.L, J=1.0, V=1.0)
+    opt, per_start = _minimize_variance_starts(
+        P_init[cfg.index], spec, seed=1000 * cfg.L + cfg.index, max_steps=cfg.max_steps
+    )
+    metrics = {
+        "E_init": float(E_init[cfg.index]), "V_init": float(V_init[cfg.index]), "EG0": eg0,
+        "E_opt": float(opt.aux["energy"]), "V_opt": float(opt.objective), "converged": bool(opt.converged),
+        "steps": int(opt.steps), "wall_s": time.perf_counter() - t0,
+    }
+    print(f"[2611 minvar] L={cfg.L} start={cfg.index}: {metrics}", flush=True)
+    return metrics, {"P": np.asarray(opt.value), "starts": per_start}
 
-    E4_opt, V4_opt, M2_4, SA_4 = [], [], [], []
-    P4_opt_mid = None
-    best_mid_dist = 1e9
-    for idx in range(len(P4_init)):
-        P_o, v_o, e_o = minimize_variance_flow(jnp.asarray(P4_init[idx]), spec4, max_steps=160, grad_tol=1e-5)
-        E4_opt.append(float(e_o))
-        V4_opt.append(float(v_o))
-        m2_o, _ = tv_staggered_moments(P_o, eta4)
-        M2_4.append(float(m2_o))
-        SA_4.append(float(tv_subsystem_entropy(P_o, sub4)))
-        if abs(float(e_o) - (-0.5)) < best_mid_dist:
-            best_mid_dist = abs(float(e_o) - (-0.5))
-            P4_opt_mid = np.asarray(P_o)
+
+def minvar_grid() -> list[MinvarPoint]:
+    return [MinvarPoint(L=L, index=i) for L, (seeds, taus, _) in MINVAR_STARTS.items() for i in range(seeds * len(taus))]
+
+
+class Sector(NamedTuple):
+    """All eigenstates of one momentum sector, as columns of `vectors`; `projector` maps them to `FermionFock`."""
+
+    projector: sp.spmatrix
+    energies: np.ndarray
+    vectors: np.ndarray
+
+
+class Spectrum(NamedTuple):
+    """All half-filled eigenstates, with the staggered moment and plaquette entropy sorted by energy."""
+
+    sectors: list[Sector]
+    evals: np.ndarray
+    m2: np.ndarray
+    sub_entropy: np.ndarray
+
+
+def _fock_space(spec: TVLatticeSpec) -> fock.FermionFock:
+    return fock.FermionFock(spec.n_sites, spec.n_occ)
+
+
+def _plaquette(spec: TVLatticeSpec) -> tuple[int, ...]:
+    return (0, 1, spec.Ly, spec.Ly + 1)
+
+
+@partial(jax.jit, static_argnames="spec")
+def _plaquette_entropies(states: jax.Array, spec: TVLatticeSpec) -> jax.Array:
+    """Entropies of a 2 x 2 plaquette for the many-body states in the rows of `states`."""
+
+    def entropy(psi):
+        return fock.vn_entropy(fock.partial_trace(psi, _fock_space(spec), _plaquette(spec)))
+
+    return jax.lax.map(entropy, states, batch_size=64)
+
+
+def exact_spectrum(spec: TVLatticeSpec) -> Spectrum:
+    """Diagonalize every momentum sector of the half-filled t-V model with QuSpin."""
+    H, lattice = spec.as_operator_sum(), spec.lattice
+    shifts = [np.roll(np.arange(spec.n_sites).reshape(spec.Lx, spec.Ly), -1, axis).ravel() for axis in (0, 1)]
+    occupations = np.asarray(_fock_space(spec).occupations)
+    m2_fock = (occupations @ lattice.sublattice_signs() / spec.n_sites) ** 2
+    sectors, m2, entropy = [], [], []
+    for kx, ky in np.ndindex(spec.Lx, spec.Ly):
+        H_k = to_quspin_hamiltonian(
+            H,
+            spinful=False,
+            n_particles=spec.n_occ,
+            blocks={"kx": (shifts[0], kx), "ky": (shifts[1], ky)},
+            dtype=np.complex128,
+        )
+        energies, vectors = H_k.eigh()
+        projector = H_k.basis.get_proj(np.complex128, pcon=True)
+        psi = projector @ vectors
+        sectors.append(Sector(projector, energies, vectors))
+        m2.append(m2_fock @ np.abs(psi) ** 2)
+        entropy.append(_plaquette_entropies(psi.T, spec))
+    evals = np.concatenate([s.energies for s in sectors])
+    order = np.argsort(evals)
+    return Spectrum(sectors, evals[order], np.concatenate(m2)[order], np.concatenate(entropy)[order])
+
+
+def _slater_vector(U, spec: TVLatticeSpec) -> np.ndarray:
+    return np.asarray(fock.state_vector(SlaterKet(orbitals=jnp.asarray(U)), _fock_space(spec)))
+
+
+def _broadened_ldos(psi: np.ndarray, ed: Spectrum, e_grid: np.ndarray, sigma: float = 0.4) -> np.ndarray:
+    """Weights of a state on the exact eigenstates, broadened by Gaussians of width `sigma`."""
+    psi = psi / np.linalg.norm(psi)
+    energies = np.concatenate([s.energies for s in ed.sectors])
+    weights = np.concatenate([np.abs(s.vectors.conj().T @ (s.projector.conj().T @ psi)) ** 2 for s in ed.sectors])
+    kernel = np.exp(-0.5 * ((e_grid[:, None] - energies) / sigma) ** 2) / (math.sqrt(2.0 * math.pi) * sigma)
+    return kernel @ weights
+
+
+# Cluster sampling for Figs. 5, 6, 12 and 14. Each (V, L, T) point runs as shards of `chains` chains, one
+# single-thread process per shard. A shard stores the per-chain means of m^2 and m^4 over bins of `bin_steps`
+# steps with no burn-in discarded; more precision means more shards.
+IGA_DIR = HERE / "runs" / "igasampling"
+# Temperatures (wide scan for Figs. 5 and 12, critical window for Figs. 6 and 14) per V/J.
+T_MC = {
+    1.0: (np.array([0.20, 0.26, 0.32, 0.36, 0.40, 0.45, 0.52, 0.62, 0.78, 1.00, 1.25]),
+          np.array([0.28, 0.31, 0.34, 0.36, 0.38, 0.40, 0.43])),
+    2.0: (np.array([0.50, 0.65, 0.80, 0.90, 0.96, 1.05, 1.15, 1.30, 1.50, 1.75]),
+          np.array([0.65, 0.78, 0.88, 0.94, 0.97, 1.00, 1.08, 1.20, 1.35])),
+}
+IGA_RHAT_MAX = 1.05
+# The paper's iGasampling T_c/J from the L = 16, 18 crossings (Figs. 6 and 14), drawn when our data resolve none.
+PAPER_TC = {"V1": 0.36, "V2": 0.955}
+# Up to L = 12 a shard is 8 chains on one CPU core; from L = 14 it is 64 chains batched on one GPU.
+IGA_CHAINS = {L: 8 if L <= 12 else 64 for L in range(4, 20, 2)}
+IGA_SHARDS = {L: (8, 2) if L <= 12 else (1, 1) for L in range(4, 20, 2)}
+
+
+class IgaShard(Config):
+    """One shard of cluster iGasampling at interaction `V`, side `L` and temperature `T`."""
+
+    V: float
+    L: int
+    T: float
+    shard: int
+    chains: int = 8
+    steps: int = 20000
+    it_steps: int = 16
+    bin_steps: int = 100
+
+    @property
+    def seed(self) -> int:
+        return zlib.crc32(f"2611-V{self.V:g}-L{self.L}-T{self.T:.3f}-s{self.shard}".encode()) % 2**31
+
+
+def igasampling_shard(cfg: IgaShard, run) -> tuple[dict, dict]:
+    """Run one shard and return its seed, acceptance and binned chain series of shape (chains, bins)."""
+    t0 = time.perf_counter()
+    r = igasampling_tv(
+        TVLatticeSpec(cfg.L, cfg.L, J=1.0, V=cfg.V), 1.0 / cfg.T, n_chains=cfg.chains, n_burnin=0,
+        n_samples=cfg.steps, n_it_steps=cfg.it_steps, seed=cfg.seed,
+    )
+    bins = lambda x: x.reshape(-1, cfg.bin_steps, cfg.chains).mean(axis=1).T
+    metrics = {"seed": cfg.seed, "accept": r["accept_rate"], "wall_s": time.perf_counter() - t0}
+    return metrics, {"m2": bins(r["m2_samples"]), "m4": bins(r["m4_samples"])}
+
+
+def iga_grid() -> list[IgaShard]:
+    """Every shard of the cluster sampling: IGA_SHARDS[L] = (critical-window shards, other shards) per point."""
+    grid = []
+    for V, (wide, crit) in T_MC.items():
+        for L, (n_crit, n_wide) in IGA_SHARDS.items():
+            crit_T = set(map(float, crit))
+            for T in sorted(crit_T | set(map(float, wide))):
+                n = n_crit if T in crit_T else n_wide
+                grid += [IgaShard(V=V, L=L, T=T, shard=k, chains=IGA_CHAINS[L]) for k in range(n)]
+    return grid
+
+
+def load_igasampling_point(V: float, L: int, T: float) -> dict:
+    """Pool the stored shards of one point (those of the longest chains) after discarding the first half of every chain.
+
+    `M2_err` is the autocorrelation-aware error of `netket.stats.statistics` on the binned chains; `U4` and its
+    error use the chain means (leave-one-chain-out jackknife). `tau_bins` and `R_hat` diagnose the chains.
+    """
+    from netket.stats import statistics
+
+    found = [
+        (c.steps, run) for run in runs(IGA_DIR)
+        if run.complete and (c := run.load_config(IgaShard)).V == V and c.L == L and abs(c.T - T) < 1e-9
+    ]
+    if not found:
+        raise FileNotFoundError(f"no iGasampling shards for V={V:g} L={L} T={T:.3f}; run --iga-shard first")
+    longest = max(steps for steps, _ in found)
+    shards = [run.load_arrays() for steps, run in found if steps == longest]
+    m2 = np.concatenate([d["m2"][:, d["m2"].shape[1] // 2 :] for d in shards])
+    m4 = np.concatenate([d["m4"][:, d["m4"].shape[1] // 2 :] for d in shards])
+    st = statistics(m2)
+    if st.R_hat > IGA_RHAT_MAX:
+        raise ValueError(f"iGasampling V={V:g} L={L} T={T:.3f} not equilibrated: split R_hat {st.R_hat:.3f}")
+    out = binder_chain_statistics(m2.mean(axis=1), m4.mean(axis=1))
+    out.update(
+        M2_err=max(float(st.error_of_mean), out["M2_err"]), tau_bins=float(st.tau_corr), R_hat=float(st.R_hat),
+        n_chains=int(m2.shape[0]), n_bins=int(m2.shape[1]),
+    )
+    return out
+
+
+def igasampling_equilibration() -> dict:
+    """Compare chains started from the checkerboard with random starts over the second half of every stored point.
+
+    Equal means and a split `R_hat` near 1 show the chains forgot their start; the result is saved as JSON.
+    """
+    from netket.stats import statistics
+
+    points = defaultdict(list)
+    for run in runs(IGA_DIR):
+        if run.complete:
+            cfg = run.load_config(IgaShard)
+            points[cfg.V, cfg.L, cfg.T, cfg.steps].append((cfg, run.load_arrays()["m2"]))
+    out = {}
+    for (V, L, T, steps), shards in sorted(points.items()):
+        tail = np.concatenate([m[:, m.shape[1] // 2 :] for _, m in shards])
+        m2 = tail.mean(axis=1)
+        ordered = np.concatenate([np.arange(c.chains) < c.chains // 2 for c, _ in shards])
+        mean = lambda x: f"{x.mean():.4f} ± {x.std(ddof=1) / np.sqrt(x.size):.4f}"
+        out[f"V{V:g}_L{L}_T{T:.3f}_steps{steps}"] = {
+            "chains": int(tail.shape[0]),
+            "sweeps": round(shards[0][0].steps / L**2, 1),
+            "M2_ordered": mean(m2[ordered]),
+            "M2_random": mean(m2[~ordered]),
+            "R_hat": round(float(statistics(tail).R_hat), 3),
+        }
+    (DATA_DIR / "igasampling_equilibration.json").write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
+    return out
+
+
+def compute_ed_and_minvar(force: bool = False):
+    """Compute exact 4x4 ED and minimum-variance data for Figs. 1 & 2."""
+    ed_path = DATA_DIR / "ed_4x4_V1.nc"
+    spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
+    ed = exact_spectrum(spec4)
+    if force or not ed_path.exists():
+        write_arrays(ed_path, dict(evals=ed.evals, m2=ed.m2, sub_entropy=ed.sub_entropy), ED_DIMS)
+
+    mv_path = DATA_DIR / "minvar_figs1_2.nc"
+    if not force and mv_path.exists():
+        return ed, read_arrays(mv_path, as_dict=True)
+
+    print("[2611] Figs. 1-2: minimum variance at fixed energy (L=4,6,8,10)...")
+    t0 = time.perf_counter()
+    points = defaultdict(list)
+    for run in sweep(minvar_grid(), minvar_point, root=MINVAR_DIR):
+        cfg = run.load_config(MinvarPoint)
+        points[cfg.L].append((cfg.index, run.metrics, run.load_arrays()))
+    points = {L: [(m, a) for _, m, a in sorted(rows, key=lambda r: r[0])] for L, rows in points.items()}
+    col = lambda L, key: np.array([m[key] for m, _ in points[L]])
+    eta4 = jnp.asarray(spec4.lattice.sublattice_signs(), dtype=jnp.float64)
+    sub4 = jnp.asarray(_plaquette(spec4), dtype=jnp.int32)
+    P4_opt = [jnp.asarray(a["P"]) for _, a in points[4]]
+    E4_opt = col(4, "E_opt")
+    M2_4 = [float(tv_staggered_moments(P, eta4)[0]) for P in P4_opt]
+    SA_4 = [float(tv_subsystem_entropy(P, sub4)) for P in P4_opt]
+    P4_opt_mid = np.asarray(P4_opt[int(np.argmin(np.abs(E4_opt + 0.5)))])
 
     # Compute real-space Fock overlaps + IPR for Fig. 2(b) insets
     U_mid = orbitals_from_1rdm(jnp.asarray(P4_opt_mid), 8)
-    psi_g_mid = slater_fock_amplitudes(U_mid, ed["states"])
-    g_proj = state_ldos_and_sub_entropy_ed(psi_g_mid, ed, e_grid=np.linspace(-16, 16, 10))
+    g_probs = np.abs(_slater_vector(U_mid, spec4)) ** 2
     # Find exact ED eigenstate closest to E_mid = -0.5
     e_mid_target = float(tv_energy_and_mf(jnp.asarray(P4_opt_mid), spec4.adjacency, J=1.0, V=1.0)[0])
-    best_ed_dist = 1e9
-    psi_ed_mid = None
-    for B_k, ev_k, vec_k in ed["basis_blocks"]:
-        j_b = int(np.argmin(np.abs(ev_k - e_mid_target)))
-        if abs(float(ev_k[j_b]) - e_mid_target) < best_ed_dist:
-            best_ed_dist = abs(float(ev_k[j_b]) - e_mid_target)
-            psi_ed_mid = np.asarray(B_k @ vec_k[:, j_b])
+    nearest = min(ed.sectors, key=lambda k: np.min(np.abs(k.energies - e_mid_target)))
+    column = int(np.argmin(np.abs(nearest.energies - e_mid_target)))
+    psi_ed_mid = nearest.projector @ nearest.vectors[:, column]
     ed_probs = np.abs(psi_ed_mid) ** 2
     ed_ipr = float(np.sum(ed_probs**2))
 
-    # System sizes L = 6, 8, 10 for Fig. 1(b)
     out = {
-        "E4_init": E4_init,
-        "V4_init": V4_init,
-        "E4_opt": np.asarray(E4_opt),
-        "V4_opt": np.asarray(V4_opt),
+        "E4_init": col(4, "E_init"),
+        "V4_init": col(4, "V_init"),
+        "E4_opt": E4_opt,
+        "V4_opt": col(4, "V_opt"),
+        "converged4": col(4, "converged"),
+        "starts4": np.array([a["starts"] for _, a in points[4]]),  # (state, start, [variance, steps, converged])
         "M2_4": np.asarray(M2_4),
         "SA_4": np.asarray(SA_4),
-        "EG0_4": EG0_4,
+        "EG0_4": points[4][0][0]["EG0"],
         "E_mid": e_mid_target,
         "SA_mid_g": float(tv_subsystem_entropy(jnp.asarray(P4_opt_mid), sub4)),
-        "g_fock_probs": g_proj["fock_probs"],
-        "g_ipr": g_proj["ipr"],
+        "g_fock_probs": g_probs,
+        "g_ipr": float(np.sum(g_probs**2)),
         "ed_fock_probs": ed_probs,
         "ed_ipr": ed_ipr,
     }
-    for L, n_s, m_it in [(6, 5, 100), (8, 4, 80), (10, 3, 60)]:
-        sp = TVLatticeSpec(L, L, J=1.0, V=1.0)
-        taus_l = np.array([0.0, 0.08, 0.2, 0.45, 0.9, 1.8, 3.2])
-        Pi, Ei, Vi, eg0, _ = _sample_it_states(sp, n_seeds=n_s, taus=taus_l, seed0=100 * L)
-        eo_l, vo_l = [], []
-        for idx in range(len(Pi)):
-            _, vo, eo = minimize_variance_flow(jnp.asarray(Pi[idx]), sp, max_steps=m_it, grad_tol=2e-5)
-            eo_l.append(float(eo))
-            vo_l.append(float(vo))
-        out[f"E{L}_opt"] = np.asarray(eo_l)
-        out[f"V{L}_opt"] = np.asarray(vo_l)
-        out[f"EG0_{L}"] = eg0
+    for L in (6, 8, 10):  # Fig. 1(b)
+        out |= {
+            f"E{L}_opt": col(L, "E_opt"),
+            f"V{L}_opt": col(L, "V_opt"),
+            f"converged{L}": col(L, "converged"),
+            f"starts{L}": np.array([a["starts"] for _, a in points[L]]),
+            f"EG0_{L}": points[L][0][0]["EG0"],
+        }
 
-    np.savez(mv_path, **out)
+    write_arrays(mv_path, out, MINVAR_DIMS)
     print(f"[2611] Figs. 1-2 finished in {time.perf_counter() - t0:.1f}s")
     return ed, out
 
 
-def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
+# Krylov basis caps at L = 4, 6, 8 for the local and the cluster run.
+KRYLOV_CAPS = {False: (64, 40, 32), True: (160, 80, 64)}
+
+
+def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute Krylov Gaussian subspace data for Figs. 3, 4, 8, 9, 10."""
-    k_path = DATA_DIR / "krylov_figs3_4_8_9_10.npz"
+    k_path = DATA_DIR / "krylov_figs3_4_8_9_10.nc"
     if not force and k_path.exists():
-        return dict(np.load(k_path, allow_pickle=True))
+        return read_arrays(k_path, as_dict=True)
 
     print("[2611] Computing Figs. 3, 4, 8, 9, 10: real-time TDVP Krylov subspaces...")
     t0 = time.perf_counter()
@@ -201,7 +498,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
     EG0_4 = float(tv_energy_and_mf(P_gs4, adj4, J=1.0, V=1.0)[0])
     E_max4 = float(tv_energy_and_mf(P_cur, adj4, J=1.0, V=1.0)[0])
 
-    # Evolve along imaginary time to pick target q_E = [0.8, 0.6, 0.2, 0.05]
+    # Evolve along imaginary time to pick target q_E = [0.8, 0.6, 0.25, 0.06]
     tau_grid = np.linspace(0.0, 3.0, 61)
     P_hist = [P_cur]
     E_hist = [E_max4]
@@ -227,9 +524,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
     fig9_var = np.zeros((3, len(t_max_fig9)))
     fig9_dim = np.zeros((3, len(t_max_fig9)))
 
-    max_dim_l4 = 160 if cluster else 64
-    max_dim_l6 = 80 if cluster else 40
-    max_dim_l8 = 64 if cluster else 32
+    max_dim_l4, max_dim_l6, max_dim_l8 = KRYLOV_CAPS[cluster]
 
     for si, qt in enumerate(q_targets_fig3):
         idx_q = int(np.argmin(np.abs(q_hist - qt)))
@@ -243,7 +538,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
         idx_use = idx_all
         S_full, H_full, H2_full = build_krylov_gram_matrices(U_use, spec4, chunk_size=32)
         # Precompute Fock vectors of the selected basis ONCE for Fig. 3 LDOS
-        fock_basis = np.stack([slater_fock_amplitudes(U_use[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+        fock_basis = np.stack([_slater_vector(U_use[b_i], spec4) for b_i in range(m_cap)], axis=0)
 
         for ti, tm in enumerate(t_max_ldos):
             nk = max(1, int(round(tm / dt4)))
@@ -251,8 +546,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             res = solve_krylov_from_matrices(S_full[:m_k, :m_k], H_full[:m_k, :m_k], H2_full[:m_k, :m_k])
             c_np = np.asarray(res["coeffs"])
             psi_mu = c_np @ fock_basis[:m_k]
-            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=e_grid, sigma=0.4)
-            fig3_ldos[si, ti] = pr["ldos"]
+            fig3_ldos[si, ti] = _broadened_ldos(psi_mu, ed, e_grid)
 
         for ti, tm in enumerate(t_max_inset):
             nk = max(1, int(round(tm / dt4)))
@@ -284,7 +578,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
         m_cap = int(U_sel.shape[0])
         S_f, H_f, H2_f = build_krylov_gram_matrices(U_sel, spec4, chunk_size=32)
         M_f = krylov_m2_matrix(U_sel, eta4)
-        fock_b = np.stack([slater_fock_amplitudes(U_sel[b_i], ed["states"]) for b_i in range(m_cap)], axis=0)
+        fock_b = np.stack([_slater_vector(U_sel[b_i], spec4) for b_i in range(m_cap)], axis=0)
         for ti, tm in enumerate(t_f4_list):
             nk = max(1, int(round(tm / dt4)))
             m_k = max(1, int(np.searchsorted(idx_sel, nk, side="right")))
@@ -294,8 +588,7 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             f4_Var[ti, si] = res["variance"]
             f4_M2[ti, si] = float(np.real(np.vdot(c_np, M_f[:m_k, :m_k] @ c_np))) / float(16 * 16)
             psi_mu = c_np @ fock_b[:m_k]
-            pr = state_ldos_and_sub_entropy_ed(psi_mu, ed, e_grid=np.array([0.0]), sigma=0.4)
-            f4_SA[ti, si] = pr["sub_entropy"]
+            f4_SA[ti, si] = _plaquette_entropies(psi_mu[None, :], spec4)[0]
     print(f"  [2611] Fig. 4 L=4 sweep ({len(P4_s)} states) done ({time.perf_counter()-t0:.1f}s)")
 
     # Figs. 4(a), 8, 10: larger sizes L = 6, 8
@@ -395,16 +688,23 @@ def compute_krylov_figs(ed: dict, force: bool = False, cluster: bool = False):
             out[f"f4_vdens_L{L}"] = np.asarray(f4_v_l)
         print(f"  [2611] Figs. 8/10/4(a) L={L} done ({time.perf_counter()-t0:.1f}s)")
 
-    np.savez(k_path, **out)
+    write_arrays(k_path, out, KRYLOV_DIMS)
+    settings = {
+        "caps": f"{max_dim_l4}, {max_dim_l6}, {max_dim_l8}",
+        "caps_L6_L8": f"{max_dim_l6}, {max_dim_l8}",
+        "cap_L4": max_dim_l4,
+        "t_max_L4": round(max(t_max_fig9)),
+    }
+    (DATA_DIR / "krylov_settings.json").write_text(json.dumps(settings, indent=2) + "\n")
     print(f"[2611] Krylov figs finished in {time.perf_counter() - t0:.1f}s")
     return out
 
 
-def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False):
+def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = False):
     """Compute thermal MF, iGasampling, and rGasampling data for Figs. 5, 6, 7, 11, 12, 13, 14."""
-    c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
+    c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
     if not force and c_path.exists():
-        return dict(np.load(c_path, allow_pickle=True))
+        return read_arrays(c_path, as_dict=True)
 
     print("[2611] Computing Figs. 5-7 & 11-14: thermal MF (L=4..18) + iGasampling + rGasampling...")
     t0 = time.perf_counter()
@@ -435,15 +735,9 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
 
     # 2. Vectorized iGasampling for V/J=1 and V/J=2
     L_mc_list = [4, 6, 8, 10, 12, 14, 16, 18] if cluster else [4, 6, 8, 10]
-    n_ch = 32 if cluster else 12
-    n_burn = 400 if cluster else 120
-    n_samp = 2000 if cluster else 320
+    n_ch, n_burn, n_samp = 12, 120, 320
     out["L_mc_list"] = np.asarray(L_mc_list)
-
-    T_mc_v1_wide = np.array([0.20, 0.26, 0.32, 0.36, 0.40, 0.45, 0.52, 0.62, 0.78, 1.00, 1.25])
-    T_mc_v1_crit = np.array([0.28, 0.31, 0.34, 0.36, 0.38, 0.40, 0.43])
-    T_mc_v2_wide = np.array([0.50, 0.65, 0.80, 0.90, 0.96, 1.05, 1.15, 1.30, 1.50, 1.75])
-    T_mc_v2_crit = np.array([0.65, 0.78, 0.88, 0.94, 1.00, 1.08, 1.20, 1.35])
+    (T_mc_v1_wide, T_mc_v1_crit), (T_mc_v2_wide, T_mc_v2_crit) = T_MC[1.0], T_MC[2.0]
 
     for tag, V_val, T_w, T_c in [("V1", 1.0, T_mc_v1_wide, T_mc_v1_crit), ("V2", 2.0, T_mc_v2_wide, T_mc_v2_crit)]:
         out[f"T_mc_wide_{tag}"] = T_w
@@ -452,7 +746,9 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
             sp = TVLatticeSpec(L, L, J=1.0, V=V_val)
             m2_w, m2e_w = [], []
             for ti, T in enumerate(T_w):
-                r = igasampling_tv(sp, 1.0 / float(T), n_chains=n_ch, n_burnin=n_burn, n_samples=n_samp, n_it_steps=14, seed=10 * L + ti)
+                r = load_igasampling_point(V_val, L, float(T)) if cluster else igasampling_tv(
+                    sp, 1.0 / float(T), n_chains=n_ch, n_burnin=n_burn, n_samples=n_samp, n_it_steps=14, seed=10 * L + ti
+                )
                 m2_w.append(r["M2"])
                 m2e_w.append(r["M2_err"])
             out[f"mc_M2_wide_{tag}_L{L}"] = np.asarray(m2_w)
@@ -460,7 +756,7 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
 
             m2_c, m2e_c, u4_c, u4e_c = [], [], [], []
             for ti, T in enumerate(T_c):
-                r = igasampling_tv(
+                r = load_igasampling_point(V_val, L, float(T)) if cluster else igasampling_tv(
                     sp, 1.0 / float(T), n_chains=n_ch, n_burnin=n_burn + 40, n_samples=n_samp + 100, n_it_steps=16, seed=500 + 10 * L + ti
                 )
                 m2_c.append(r["M2"])
@@ -476,12 +772,12 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
     # 3. Fig. 7: 4x4 4-method comparison (ED, iGasampling, rGasampling t_max=4,8,16,32, MF)
     T_fig7 = np.array([0.20, 0.25, 0.33, 0.40, 0.50, 0.60, 0.70, 0.85, 1.00, 1.20, 1.50])
     betas7 = 1.0 / T_fig7
-    ev = ed["evals"]
+    ev = ed.evals
     m2_ed = np.zeros_like(T_fig7)
     for bi, beta in enumerate(betas7):
         lw = -beta * (ev - ev[0])
         w = np.exp(lw)
-        m2_ed[bi] = float(np.sum(w * ed["m2"]) / np.sum(w))
+        m2_ed[bi] = float(np.sum(w * ed.m2) / np.sum(w))
     spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
     m2_mf7 = np.asarray([thermal_mf_tv(spec4, float(b))["M2"] for b in betas7])
     m2_iga7 = np.asarray(
@@ -499,19 +795,71 @@ def compute_canonical_figs(ed: dict, force: bool = False, cluster: bool = False)
     for tm in t_rga_list:
         out[f"fig7_rga_{tm}"] = rga_res[tm]
 
-    np.savez(c_path, **out)
+    write_arrays(c_path, out, _canonical_dims(out))
     print(f"[2611] Canonical figs finished in {time.perf_counter() - t0:.1f}s")
     return out
 
 
-def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
+def _crossing(T: np.ndarray, ya: np.ndarray, yb: np.ndarray, ea=None, eb=None, n_boot: int = 4000) -> tuple[float, float]:
+    """Temperature where two curves cross, linear between the bracketing grid points, and its bootstrap error.
+
+    The bracket is the sign change of `yb - ya` with the largest jump. Bootstrap draws perturb both curves
+    by their standard errors and keep the bracket; the error is half the 16-84 percentile range of the draws.
+    """
+    d = yb - ya
+    i = np.flatnonzero(np.sign(d[:-1]) != np.sign(d[1:]))
+    if i.size == 0:
+        return float("nan"), float("nan")
+    i = int(i[np.argmax(np.abs(d[i + 1] - d[i]))])
+    tc = lambda d0, d1: T[i] - d0 * (T[i + 1] - T[i]) / (d1 - d0)
+    if ea is None:
+        return float(tc(d[i], d[i + 1])), 0.0
+    rng = np.random.default_rng(0)
+    e = np.hypot(ea, eb)[[i, i + 1]]
+    draws = d[[i, i + 1]] + e * rng.standard_normal((n_boot, 2))
+    lo, hi = np.percentile(tc(draws[:, 0], draws[:, 1]), [16, 84])
+    return float(tc(d[i], d[i + 1])), float(0.5 * (hi - lo))
+
+
+def compute_crossings(cn: dict, converged: bool) -> dict:
+    """Crossings of L^{2 beta/nu} M2 and U4 between the two largest sides (Figs. 6, 11, 13, 14), saved as JSON.
+
+    `converged` records whether the sampling data passed the equilibration check (only the pooled cluster shards do).
+    """
+    out = {}
+    L_mc = [int(x) for x in cn["L_mc_list"]]
+    for tag in ("V1", "V2"):
+        out[tag] = {}
+        for mode, (La, Lb), power in (("mean_field", (16, 18), 2.0), ("sampling", tuple(L_mc[-2:]), 0.25)):
+            key = "mf" if mode == "mean_field" else "mc"
+            T = cn[f"T_{key}_crit_{tag}"]
+            entry = {"L": [La, Lb]}
+            for obs, scale in (("scaled_M2", lambda L: L**power), ("U4", lambda L: 1.0)):
+                name = "M2" if obs == "scaled_M2" else "U4"
+                y = [scale(L) * cn[f"{key}_{name}_crit_{tag}_L{L}"] for L in (La, Lb)]
+                errs = [scale(L) * cn[f"mc_{name}e_crit_{tag}_L{L}"] for L in (La, Lb)] if key == "mc" else [None, None]
+                tc, err = _crossing(T, *y, *errs)
+                entry[obs] = None if np.isnan(tc) else {"Tc": round(tc, 4), "err": round(err, 4)}
+            out[tag][mode] = entry
+        out[tag]["sampling"]["converged"] = converged
+    (DATA_DIR / "crossings.json").write_text(json.dumps(out, indent=2) + "\n")
+    return out
+
+
+def _save(fig, pdf_name: str) -> None:
+    """Write the overview PDF next to the script and the guide's WebP copy."""
+    stem = pdf_name.removesuffix(".pdf").replace("fig_2611_", "2611_fig")
+    savefig(fig, HERE / pdf_name, webp=ASSETS_DIR / f"repro_{stem}.webp")
+
+
+def plot_all_figures(ed: Spectrum, mv: dict, kr: dict, cn: dict):
     """Render all 14 standalone 1-to-1 PDFs matching published arXiv:2611.19313 layouts."""
     style()
     cmap_mag = plt.cm.magma_r
 
-    # --- Fig. 1: Variance flow before/after (a) and system-size collapse (b) ---
+    # --- Fig. 1: Variance before/after minimization (a) and system-size collapse (b) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
-    E_ed0, E_ed1 = float(ed["evals"][0]), float(ed["evals"][1])
+    E_ed0, E_ed1 = float(ed.evals[0]), float(ed.evals[1])
     ax1.axvspan(E_ed0, E_ed1, color="0.90", zorder=0)
     ax1.scatter(mv["E4_init"], mv["V4_init"], s=10, color="#1f77b4", label="Initial Gaussian states", alpha=0.85)
     ax1.scatter(mv["E4_opt"], mv["V4_opt"], s=10, color="#1b9e77", label="Min. variance Gaussian states", alpha=0.9)
@@ -546,13 +894,13 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax2.legend(frameon=False, loc="upper right", fontsize=8.5)
     ax2.text(-0.16, 0.96, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_1_minvar.pdf")
+    _save(fig, "fig_2611_1_minvar.pdf")
     plt.close(fig)
 
     # --- Fig. 2: M2 and 2x2 subsystem entropy vs 4x4 ED + IPR insets ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
-    m_neg = ed["evals"] <= 0.2
-    ax1.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=55, cmap="Greys", mincnt=1, alpha=0.85)
+    m_neg = ed.evals <= 0.2
+    ax1.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=55, cmap="Greys", mincnt=1, alpha=0.85)
     ax1.scatter(mv["E4_opt"], mv["M2_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0, label="Min. variance Gaussian")
     ax1.scatter([], [], s=14, color="0.4", label="Eigenstates (ED)")
     ax1.set_xlabel(r"$E$")
@@ -562,7 +910,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax1.legend(frameon=False, loc="upper right", fontsize=8.5)
     ax1.text(-0.15, 0.96, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
 
-    ax2.hexbin(ed["evals"], ed["sub_entropy"], gridsize=60, cmap="Greys", mincnt=1, alpha=0.85)
+    ax2.hexbin(ed.evals, ed.sub_entropy, gridsize=60, cmap="Greys", mincnt=1, alpha=0.85)
     ax2.scatter(mv["E4_opt"], mv["SA_4"], s=14, facecolors="none", edgecolors="#1b9e77", lw=1.0)
     ax2.set_xlabel(r"$E$")
     ax2.set_ylabel(r"$S_A$")
@@ -583,7 +931,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ins2.text(0.04, 0.78, f"IPR={float(mv['g_ipr']):.1e}", transform=ins2.transAxes, fontsize=6.5)
     ins2.set_xticks([]); ins2.tick_params(labelsize=6)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_2_obs_entropy.pdf")
+    _save(fig, "fig_2611_2_obs_entropy.pdf")
     plt.close(fig)
 
     # --- Fig. 3: LDOS for 4 initial states + variance insets ---
@@ -607,7 +955,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=5, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, 1.03))
     fig.tight_layout(rect=[0, 0, 1, 0.90])
-    savepdf(fig, HERE / "fig_2611_3_ldos.pdf")
+    _save(fig, "fig_2611_3_ldos.pdf")
     plt.close(fig)
 
     # --- Fig. 4: Combined Krylov panel (a) Var/N vs E/N, (b,c) M2 at Jt=0.1, 20, (d) S_A ---
@@ -633,21 +981,21 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax_a.legend(frameon=False, loc="lower right", fontsize=8)
     ax_a.text(-0.14, 1.03, "(a)", transform=ax_a.transAxes, fontsize=11, fontweight="bold")
 
-    ax_b.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_b.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
     ax_b.scatter(kr["f4_E"][0], kr["f4_M2"][0], s=14, marker="+", color="#f69c25")
     ax_b.set_ylabel(r"$M_2$")
     ax_b.set_xlim(-15.5, 0.2); ax_b.set_ylim(0.0, 0.13)
     ax_b.text(0.42, 0.80, r"$Jt_{\max}=0.1$", transform=ax_b.transAxes, fontsize=8)
     ax_b.text(-0.22, 1.05, "(b)", transform=ax_b.transAxes, fontsize=11, fontweight="bold")
 
-    ax_c.hexbin(ed["evals"][m_neg], ed["m2"][m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_c.hexbin(ed.evals[m_neg], ed.m2[m_neg], gridsize=45, cmap="Greys", mincnt=1, alpha=0.8)
     ax_c.scatter(kr["f4_E"][-1], kr["f4_M2"][-1], s=14, marker="+", color="#110a7a")
     ax_c.set_xlabel(r"$E$"); ax_c.set_ylabel(r"$M_2$")
     ax_c.set_xlim(-15.5, 0.2); ax_c.set_ylim(0.0, 0.13)
     ax_c.text(0.45, 0.80, r"$Jt_{\max}=20$", transform=ax_c.transAxes, fontsize=8)
     ax_c.text(-0.22, 1.05, "(c)", transform=ax_c.transAxes, fontsize=11, fontweight="bold")
 
-    ax_d.hexbin(ed["evals"], ed["sub_entropy"], gridsize=55, cmap="Greys", mincnt=1, alpha=0.8)
+    ax_d.hexbin(ed.evals, ed.sub_entropy, gridsize=55, cmap="Greys", mincnt=1, alpha=0.8)
     t_cols = ["#f69c25", "#d95f3c", "#982568", "#51127c", "#110a7a"]
     for ti, tm in enumerate(kr["t_f4_list"]):
         ax_d.scatter(kr["f4_E"][ti], kr["f4_SA"][ti], s=12, marker="+", color=t_cols[ti], label=rf"$Jt_{{\max}}={tm:g}$")
@@ -655,7 +1003,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax_d.set_xlim(-16.0, 12.0); ax_d.set_ylim(1.1, 2.85)
     ax_d.legend(frameon=False, loc="lower right", fontsize=7.5)
     ax_d.text(-0.12, 1.03, "(d)", transform=ax_d.transAxes, fontsize=11, fontweight="bold")
-    savepdf(fig, HERE / "fig_2611_4_krylov.pdf")
+    _save(fig, "fig_2611_4_krylov.pdf")
     plt.close(fig)
 
     # --- Helper for Figs. 5 & 12 (MF vs iGasampling M2(T)) ---
@@ -663,7 +1011,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     L_mc_all = [int(x) for x in cn["L_mc_list"]]
     col_L = {L: cmap_mag(0.15 + 0.78 * (i / (len(L_mf_all) - 1))) for i, L in enumerate(L_mf_all)}
 
-    def _plot_mf_vs_mc(tag: str, tc_qmc: list[float], tc_mf: float, tc_mc: float, xlim: tuple, ylim: tuple, fname: str):
+    def _plot_mf_vs_mc(tag: str, tc_qmc: list[float], tc_mf: float, tc_mc: float, tc_label: str, xlim: tuple, ylim: tuple, fname: str):
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.7), sharey=True)
         for L in L_mf_all:
             ax1.plot(cn[f"T_mf_wide_{tag}"], cn[f"mf_M2_wide_{tag}_L{L}"], "-s", ms=3, lw=1.2, color=col_L[L], label=rf"$L={L}$")
@@ -684,21 +1032,37 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         ax2.axvline(tc_mc, ls=":", color="k", lw=1.2)
         ax2.set_xlabel(r"$T/J$")
         ax2.set_xlim(*xlim)
-        ax2.text(0.55, 0.84, f"iGasampling:\n$T_c/J \\approx {tc_mc:.2f}$", transform=ax2.transAxes, fontsize=8.5)
+        ax2.text(0.45, 0.84, f"iGasampling, line:\n{tc_label}", transform=ax2.transAxes, fontsize=8.5)
         ax2.text(-0.08, 1.03, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
 
         handles, labels = ax1.get_legend_handles_labels()
         fig.legend(handles[: len(L_mf_all)], labels[: len(L_mf_all)], loc="upper center", ncol=8, frameon=False, fontsize=7.8, bbox_to_anchor=(0.5, 1.02))
         fig.tight_layout(rect=[0, 0, 1, 0.91])
-        savepdf(fig, HERE / fname)
+        _save(fig, fname)
         plt.close(fig)
 
-    _plot_mf_vs_mc("V1", [0.42], 0.67, 0.36, (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
-    _plot_mf_vs_mc("V2", [1.05, 1.11], 1.76, 0.96, (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
+    crossings = json.loads((DATA_DIR / "crossings.json").read_text())
+
+    def tc_mf(tag: str) -> float:
+        """Mean-field crossing of the two largest sides (U4; L^2 M2 curves merge there instead of crossing)."""
+        return float(np.mean([c["Tc"] for c in crossings[tag]["mean_field"].values() if isinstance(c, dict)]))
+
+    def tc_sampling(tag: str) -> tuple[float, str]:
+        """Our sampling T_c when converged data resolve one crossing, otherwise the paper's L = 16, 18 value."""
+        c = crossings[tag]["sampling"]
+        est = [c[k] for k in ("scaled_M2", "U4") if c[k]]
+        if c["converged"] and len(est) == 2 and abs(est[0]["Tc"] - est[1]["Tc"]) < 2 * np.hypot(est[0]["err"], est[1]["err"]):
+            t = 0.5 * (est[0]["Tc"] + est[1]["Tc"])
+            return t, rf"ours ($L={c['L'][0]},{c['L'][1]}$): $T_c/J={t:.3f}$"
+        return PAPER_TC[tag], rf"paper ($L=16,18$): $T_c/J={PAPER_TC[tag]:.3f}$"
+
+    _plot_mf_vs_mc("V1", [0.42], tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
+    _plot_mf_vs_mc("V2", [1.05, 1.11], tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
 
     # --- Helper for Figs. 6, 11, 13, 14 (Crossings & scaling collapse) ---
     def _plot_crossing(
-        tag: str, mode: str, L_list: list[int], tc_est: float, beta_over_nu: float, inv_nu: float, y1_label: str, fname: str
+        tag: str, mode: str, L_list: list[int], tc_est: float, tc_label: str, beta_over_nu: float, inv_nu: float, y1_label: str,
+        fname: str,
     ):
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.8, 3.8))
         T_arr = cn[f"T_{mode}_crit_{tag}"]
@@ -721,6 +1085,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
             ins2.plot(x_col, u4, "o", ms=2.2, color=col_L[L])
         ax1.axvline(tc_est, ls=":", color="0.4", lw=1.0)
         ax2.axvline(tc_est, ls=":", color="0.4", lw=1.0)
+        ax2.text(0.98, 0.97, f"line and insets: {tc_label}", transform=ax2.transAxes, ha="right", va="top", fontsize=7.5)
         ax1.set_xlabel(r"$T/J$"); ax1.set_ylabel(y1_label)
         ax2.set_xlabel(r"$T/J$"); ax2.set_ylabel(r"$U_4$")
         x_ins_lbl = r"$L^2(T-T_c)/T_c$" if inv_nu == 2.0 else r"$L(T-T_c)/T_c$"
@@ -731,14 +1096,15 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         handles, labels = ax1.get_legend_handles_labels()
         fig.legend(handles, labels, loc="upper center", ncol=len(L_list), frameon=False, fontsize=8, bbox_to_anchor=(0.5, 1.02))
         fig.tight_layout(rect=[0, 0, 1, 0.91])
-        savepdf(fig, HERE / fname)
+        _save(fig, fname)
         plt.close(fig)
 
     L_mc_cross = [L for L in L_mc_all if L >= 4]
-    _plot_crossing("V1", "mc", L_mc_cross, 0.36, 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_6_collapse_v1.pdf")
-    _plot_crossing("V1", "mf", [8, 10, 12, 14, 16, 18], 0.67, 1.0, 2.0, r"$L^2 M_2$", "fig_2611_11_mf_collapse_v1.pdf")
-    _plot_crossing("V2", "mf", [8, 10, 12, 14, 16, 18], 1.76, 1.0, 2.0, r"$L^2 M_2$", "fig_2611_13_mf_collapse_v2.pdf")
-    _plot_crossing("V2", "mc", L_mc_cross, 0.96, 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_14_collapse_v2.pdf")
+    mf_label = lambda tag: rf"mean field ($L=16,18$): $T_c/J={tc_mf(tag):.3f}$"
+    _plot_crossing("V1", "mc", L_mc_cross, *tc_sampling("V1"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_6_collapse_v1.pdf")
+    _plot_crossing("V1", "mf", [8, 10, 12, 14, 16, 18], tc_mf("V1"), mf_label("V1"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_11_mf_collapse_v1.pdf")
+    _plot_crossing("V2", "mf", [8, 10, 12, 14, 16, 18], tc_mf("V2"), mf_label("V2"), 1.0, 2.0, r"$L^2 M_2$", "fig_2611_13_mf_collapse_v2.pdf")
+    _plot_crossing("V2", "mc", L_mc_cross, *tc_sampling("V2"), 0.125, 1.0, r"$L^{1/4} M_2$", "fig_2611_14_collapse_v2.pdf")
 
     # --- Fig. 7: 4x4 4-method comparison vs ED ---
     fig, ax = plt.subplots(figsize=(6.4, 4.4))
@@ -755,7 +1121,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax.set_ylim(0.015, 0.13)
     ax.legend(frameon=False, loc="upper right", fontsize=8)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_7_methods_ed.pdf")
+    _save(fig, "fig_2611_7_methods_ed.pdf")
     plt.close(fig)
 
     # --- Fig. 8: Short-time variance saturation 2x2 ---
@@ -772,14 +1138,14 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         ax.text(-0.16, 0.96, p_tags[qi], transform=ax.transAxes, fontsize=11, fontweight="bold")
     axes[0, 0].legend(frameon=False, loc="upper center", ncol=2, fontsize=8.5)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_8_shorttime.pdf")
+    _save(fig, "fig_2611_8_shorttime.pdf")
     plt.close(fig)
 
     # --- Fig. 9: L=4 long-time Var(H) and dim(V_Psi) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.5))
     q_cols = ["#f69c25", "#b63679", "#110a7a"]
     q_mk = ["o", "s", "^"]
-    q_names = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.2$"]
+    q_names = [r"$q_E = 0.8$", r"$q_E = 0.6$", r"$q_E = 0.25$"]
     for i in range(3):
         ax1.loglog(kr["t_max_fig9"], kr["fig9_var"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i], label=q_names[i])
         ax2.loglog(kr["t_max_fig9"], kr["fig9_dim"][i], f"-{q_mk[i]}", ms=3.2, lw=1.3, color=q_cols[i])
@@ -789,7 +1155,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
     ax1.text(-0.14, 1.03, "(a)", transform=ax1.transAxes, fontsize=11, fontweight="bold")
     ax2.text(-0.14, 1.03, "(b)", transform=ax2.transAxes, fontsize=11, fontweight="bold")
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_9_l4_vardim.pdf")
+    _save(fig, "fig_2611_9_l4_vardim.pdf")
     plt.close(fig)
 
     # --- Fig. 10: L=6 and L=8 Var(H) and dim(V_Psi) (2x2) ---
@@ -807,7 +1173,7 @@ def plot_all_figures(ed: dict, mv: dict, kr: dict, cn: dict):
         ax_v.text(-0.15, 1.03, f"({chr(97 + 2 * row)})", transform=ax_v.transAxes, fontsize=11, fontweight="bold")
         ax_d.text(-0.15, 1.03, f"({chr(98 + 2 * row)})", transform=ax_d.transAxes, fontsize=11, fontweight="bold")
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2611_10_l6l8_vardim.pdf")
+    _save(fig, "fig_2611_10_l6l8_vardim.pdf")
     plt.close(fig)
     print("[2611] All 14 standalone PDFs saved under benchmarks/lcgs_fermion/fig_2611_*.pdf")
 
@@ -817,21 +1183,47 @@ def main():
     parser.add_argument("--force", action="store_true", help="Recompute cached NPZ datasets.")
     parser.add_argument("--cluster", action="store_true", help="Run full cluster-scale sizes (L up to 18, 64k samples).")
     parser.add_argument("--plot-only", action="store_true", help="Plot from cached NPZ files only.")
+    parser.add_argument("--minvar-shard", nargs=2, type=int, metavar=("I", "N"), help="Run shard I of N of the Figs. 1-2 minimum-variance points (one task of a job array).")
+    parser.add_argument("--minvar-collect", action="store_true", help="Rebuild the Figs. 1-2 data from the stored minimum-variance runs and replot from the other caches.")
+    parser.add_argument("--iga-shard", nargs=2, type=int, metavar=("I", "N"), help="Run every N-th shard of the cluster iGasampling grid from shard I on (one task of a job array).")
+    parser.add_argument("--iga-point", nargs=3, type=float, action="append", metavar=("V", "L", "T"), help="Restrict --iga-shard to these points (repeatable).")
+    parser.add_argument("--iga-summary", action="store_true", help="Save the equilibration check of the stored iGasampling shards.")
+    parser.add_argument("--krylov-only", action="store_true", help="Recompute only the Krylov figures (3, 4, 8-10) and skip plotting.")
     parser.add_argument("--refresh-krylov-rga", action="store_true", help="Recompute only Krylov figs and Fig. 7 rGasampling while preserving cached iGasampling.")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only:
-            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
-            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
-            kr = dict(np.load(DATA_DIR / "krylov_figs3_4_8_9_10.npz", allow_pickle=True))
-            cn = dict(np.load(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz", allow_pickle=True))
+        if args.minvar_shard:
+            sweep(minvar_grid(), minvar_point, shard=tuple(args.minvar_shard), root=MINVAR_DIR)
+            return
+        if args.iga_shard:
+            points = {(V, int(L), T) for V, L, T in args.iga_point or []}
+            grid = [c for c in iga_grid() if not points or (c.V, c.L, c.T) in points]
+            i, n = args.iga_shard
+            sweep(grid[i::n], igasampling_shard, root=IGA_DIR)
+            return
+        if args.iga_summary:
+            print(json.dumps(igasampling_equilibration(), indent=2))
+            return
+        if args.krylov_only:
+            compute_krylov_figs(exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0)), force=True, cluster=args.cluster)
+            return
+        if args.minvar_collect:
+            (DATA_DIR / "minvar_figs1_2.nc").unlink(missing_ok=True)
+            ed, mv = compute_ed_and_minvar()
+            kr = read_arrays(DATA_DIR / "krylov_figs3_4_8_9_10.nc", as_dict=True)
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
+        elif args.plot_only:
+            ed = Spectrum(sectors=[], **read_arrays(DATA_DIR / "ed_4x4_V1.nc", as_dict=True))
+            mv = read_arrays(DATA_DIR / "minvar_figs1_2.nc", as_dict=True)
+            kr = read_arrays(DATA_DIR / "krylov_figs3_4_8_9_10.nc", as_dict=True)
+            cn = read_arrays(DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc", as_dict=True)
         elif args.refresh_krylov_rga:
-            ed = exact_tv_ed(TVLatticeSpec(4, 4, J=1.0, V=1.0), compute_sub_entropy=True)
-            mv = dict(np.load(DATA_DIR / "minvar_figs1_2.npz", allow_pickle=True))
+            ed = exact_spectrum(TVLatticeSpec(4, 4, J=1.0, V=1.0))
+            mv = read_arrays(DATA_DIR / "minvar_figs1_2.nc", as_dict=True)
             kr = compute_krylov_figs(ed, force=True, cluster=args.cluster)
-            c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.npz"
-            cn = dict(np.load(c_path, allow_pickle=True))
+            c_path = DATA_DIR / "canonical_figs5_6_7_11_12_13_14.nc"
+            cn = read_arrays(c_path, as_dict=True)
             spec4 = TVLatticeSpec(4, 4, J=1.0, V=1.0)
             betas7 = 1.0 / cn["T_fig7"]
             t_rga_list = tuple(float(x) for x in cn["t_rga_list"])
@@ -841,11 +1233,12 @@ def main():
             )
             for tm in t_rga_list:
                 cn[f"fig7_rga_{tm}"] = rga_res[tm]
-            np.savez(c_path, **cn)
+            write_arrays(c_path, cn, _canonical_dims(cn))
         else:
             ed, mv = compute_ed_and_minvar(force=args.force)
             kr = compute_krylov_figs(ed, force=args.force, cluster=args.cluster)
             cn = compute_canonical_figs(ed, force=args.force, cluster=args.cluster)
+            compute_crossings(cn, converged=args.cluster)
         plot_all_figures(ed, mv, kr, cn)
 
 

@@ -11,7 +11,7 @@ from .._compat import replace
 from ..gaussian import bosons, fermions
 from ..geometry.manifolds import _wirtinger_to_euc
 from ..transformations import Transformation, Unitary
-from ._base import _EnergyState, _gradient, boson_fields, fermion_field
+from ._base import _EnergyState, _gradient, _ProjectedFlow, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
 
 
@@ -316,7 +316,7 @@ class DensityMoments(NamedTuple):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductGaussian(_EnergyState):
+class ProductGaussian(_ProjectedFlow):
     """Independent oscillator and Nambu Gaussian factors, jointly optimized."""
 
     sector = "bose_fermi"
@@ -370,15 +370,6 @@ class ProductGaussian(_EnergyState):
             u.fermions, v.fermions
         )
 
-    def transport(self, tangent, to_state):
-        return ProductGaussian(
-            self.bosons.transport(tangent.bosons, to_state.bosons),
-            self.fermions.transport(tangent.fermions, to_state.fermions),
-        )
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return self._project(euc_grad, real_time=real_time)
-
     def perturb(self, key, scale: float = 0.25):
         kb, kf = jax.random.split(key)
         return ProductGaussian(
@@ -410,14 +401,6 @@ class ProductGaussian(_EnergyState):
             df = fermions.imaginary_time_rhs(f.Gamma_f, h_f)
         return ProductGaussian(BosonGaussian(d, db), FermionGaussian(df))
 
-    def real_time_rhs(self, H):
-        state = self.evolution_state(H, real_time=True)
-        return state._project(jax.grad(H.energy)(state), real_time=True)
-
-    def imaginary_time_rhs(self, H, T=None):
-        state = self.evolution_state(H, real_time=False)
-        return state._project(_gradient(state, H, T), real_time=False)
-
     def contract_terms(self, word):
         return _contract_product_word((self.bosons, self.fermions), word)
 
@@ -429,7 +412,7 @@ class ProductGaussian(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductState(_EnergyState):
+class ProductState(_ProjectedFlow):
     """Generic tensor product of arbitrary independent variational states."""
 
     factors: tuple
@@ -497,16 +480,6 @@ class ProductState(_EnergyState):
             for f, uf, vf in zip(self.factors, u.factors, v.factors, strict=True)
         )
 
-    def transport(self, tangent, to_state):
-        return ProductState(
-            tuple(
-                f.transport(tf, to_f)
-                for f, tf, to_f in zip(
-                    self.factors, tangent.factors, to_state.factors, strict=True
-                )
-            )
-        )
-
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         return ProductState(
             tuple(
@@ -541,14 +514,6 @@ class ProductState(_EnergyState):
                 for f, g in zip(self.factors, grad.factors, strict=True)
             )
         )
-
-    def real_time_rhs(self, H):
-        state = self.evolution_state(H, real_time=True)
-        return state._project(jax.grad(H.energy)(state), real_time=True)
-
-    def imaginary_time_rhs(self, H, T=None):
-        state = self.evolution_state(H, real_time=False)
-        return state._project(_gradient(state, H, T), real_time=False)
 
     def contract_terms(self, word):
         return _contract_product_word(self.factors, word)
@@ -681,19 +646,6 @@ class TransformedState[R, U: Transformation](_EnergyState):
         else:
             u_ip = jnp.asarray(0.0, dtype=ref_ip.dtype)
         return ref_ip + u_ip
-
-    def transport(self, tangent, to_state):
-        ref_t = (
-            self.reference.transport(tangent.reference, to_state.reference)
-            if hasattr(self.reference, "transport")
-            else tangent.reference
-        )
-        u_t = (
-            self.transformation.transport(tangent.transformation, to_state.transformation)
-            if hasattr(self.transformation, "transport")
-            else tangent.transformation
-        )
-        return type(self)(ref_t, u_t)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):
         U = self.transformation

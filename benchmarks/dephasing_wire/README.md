@@ -10,7 +10,7 @@ Comparison with P. E. Dolgirev, J. Marino, D. Sels, and E. Demler, *Non-Gaussian
   - ring propagators (`evolve_local_dephasing_chain_two_point`, `evolve_local_dephasing_chain_four_point`, `evolve_local_dephasing_momentum_strang`);
   - Green's functions and steady-state densities of the infinite chain (`local_dephasing_retarded_greens`, `local_dephasing_keldysh_greens`, `local_dephasing_local_dos`, `local_dephasing_ness_density_origin`, `local_dephasing_ness_density_profile`);
   - the stochastic Schrödinger equation (`evolve_local_dephasing_sse`), batched over trajectories and compiled once for a sweep over the dephasing rate;
-  - a Fock-space master equation for small chains (`exact_dephasing_wire_fock_lindblad`).
+  - the Hamiltonian and jump operators for an exact solution of small chains with QuTiP (`DephasingWireParams.lindblad_operators`).
 
 ## Run
 
@@ -39,6 +39,6 @@ Three settings are inferred and listed in the [reproduction queue](../TODO.md): 
 ## Files
 
 - [reproduce_2004_07797.py](reproduce_2004_07797.py): the stages and plots.
-- `data_2004/`: saved arrays and `summary_metrics.json`.
+- `data_2004/`: saved arrays (NetCDF, `.nc`, with named dimensions) and `summary_metrics.json`.
 - `ness_crossover_2004_07797.csv`, `sse_zeno_2004_07797.csv`, `diffusive_wire_ness.csv`: tables.
 - `fig2_lindblad.pdf`, `fig3_ness.pdf`, `fig5_sse.pdf`, `figS3_ngmap.pdf`, `fig_exact_fock_and_diffusive.pdf`: figures.

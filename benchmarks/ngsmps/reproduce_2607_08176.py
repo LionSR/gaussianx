@@ -10,12 +10,12 @@ Suites
 ------
 1. `fig1` (`arXiv:2607.08176` Fig. 1(a, c)): 1D Generalized Hubbard–Holstein
    ($u = 8$, $\omega/t = 0.12$, nonlocal $g_{lj} = g_0/\sqrt{1+(l-j)^2}$,
-   $r_g \in \{0, 1, 2, 4\}$) on $L = 8$ (`ExactMatterBackend` vs `QuimbMPSBackend`)
+   $r_g \in \{0, 1, 2, 4\}$) on $L = 8$ (`QuSpinEDBackend` vs `QuimbMPSBackend`)
    and $L = 16$ open chains at 25% doping ($N_e = 12$) and 12.5% doping ($N_e = 14$).
 2. `fig3` (`arXiv:2607.08176` Fig. 3 / Appendix C): 2D half-filled Hubbard–Holstein
    ($\omega = 5t$, $u = 4$, $\lambda$ scan across AFM $u > 2\lambda$, intermediate
    metallic/pairing window $u \approx 2\lambda$, and CDW $u < 2\lambda$) on
-   $2 \times 4$ (`QuimbMPSBackend` vs `ExactMatterBackend`) and $2 \times 6$ ladders.
+   $2 \times 4$ (`QuimbMPSBackend` vs `QuSpinEDBackend`) and $2 \times 6$ ladders.
 3. `multistat`: `quimb`-bridged 1D Bose–Hubbard ($L = 6$ vs exact `fock` ED;
    $L = 12$ Mott–SF transition & `tdvp2_step` quench dynamics) and 1D spinless
    Holstein ($L = 4$ vs exact `fock` ED; $L = 12$ CDW crossover).
@@ -40,6 +40,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock, lattice
+from gaussianx.ed import QuSpinEDBackend
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -66,7 +67,6 @@ from gaussianx.tn import (
     solve_spinless_holstein_ngsmps,
     tdvp2_step,
 )
-from gaussianx.vqs import ExactMatterBackend
 
 BENCH_DIR = Path(__file__).resolve().parent
 
@@ -81,7 +81,7 @@ class ReproTask(Choice):
 
 
 class Nonlocal1DCheckL8(ReproTask):
-    """L=8 1D Generalized Hubbard-Holstein (u=8, omega=0.12): QuimbMPSBackend vs ExactMatterBackend."""
+    """L=8 1D Generalized Hubbard-Holstein (u=8, omega=0.12): QuimbMPSBackend vs QuSpinEDBackend."""
 
     L: int = 8
     n_dn: int = 3
@@ -217,10 +217,10 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
         sys_nl = ElectronPhononSystem.chain_1d(t.L, t=1.0, U=t.U, omega=t.omega, g0=g0, r_g=t.r_g)
         W_init = 0.05 * jnp.linalg.solve(sys_nl.omega, sys_nl.g_eph)
 
-        ed_be = ExactMatterBackend.from_sector(t.L, t.n_dn, t.n_up, lanczos_m=45)
+        ed_be = QuSpinEDBackend(t.L, t.n_dn, t.n_up)
         res_ed = solve_ngsmps_ground(
-            sys_nl, ed_be, max_iter=30, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
-        )
+            sys_nl, ed_be, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
+        ).checked().value
 
         q_be = QuimbMPSBackend(
             t.L,
@@ -238,8 +238,8 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
             ),
         )
         res_mps = solve_ngsmps_ground(
-            sys_nl, q_be, max_iter=30, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
-        )
+            sys_nl, q_be, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
+        ).checked().value
         vd, vu = q_be.number_variance(res_mps.matter_state)
 
         return {
@@ -286,13 +286,12 @@ def _run_nonlocal_1d_l16(t: Nonlocal1DChainL16) -> dict[str, Any]:
         res = solve_ngsmps_ground(
             sys_nl,
             q_be,
-            max_iter=12,
             tol=1e-5,
             squeezing="full",
             translation_invariant=t.translation_invariant,
             gauge="zero_far_field",
             init_W_x=W_init,
-        )
+        ).checked().value
         vd, vu = q_be.number_variance(res.matter_state)
         dens_np = np.asarray(res.density, dtype=np.float64)
         bulk_dens = dens_np[2:-2]
@@ -348,13 +347,12 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
         res_mps = solve_ngsmps_ground(
             sys_2d,
             q_be,
-            max_iter=10 if N > 8 else 14,
             tol=1e-5 if N > 8 else 1e-7,
             squeezing="diagonal",
             gauge="zero_mode",
             init_W_x=init_W,
             multi_start=False,
-        )
+        ).checked().value
         vd, vu = q_be.number_variance(res_mps.matter_state)
         S_rho_mps = float(stagger @ res_mps.density_density @ stagger) / N
         S_corr_mps = q_be.spin_correlations(res_mps.matter_state)
@@ -381,17 +379,16 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
         }
 
         if t.check_exact and N <= 8:
-            ed_be = ExactMatterBackend.from_sector(N, n_half, n_half, lanczos_m=45)
+            ed_be = QuSpinEDBackend(N, n_half, n_half)
             res_ed = solve_ngsmps_ground(
                 sys_2d,
                 ed_be,
-                max_iter=25,
                 tol=1e-9,
                 squeezing="diagonal",
                 gauge="zero_mode",
                 init_W_x=init_W,
                 multi_start=False,
-            )
+            ).checked().value
             pairs_ed = dressed_pair_correlations(
                 res_ed.weyl, res_ed.bosons, ed_be.pair_correlations(res_ed.matter_state)
             )
@@ -445,8 +442,6 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
                 fock.compile_operator(H_bh, fock.BosonFock(t.L, cutoff=t.cutoff + 1), mode="matvec"),
                 dense_threshold=0,
                 tol=1e-11,
-                m=45,
-                max_restarts=4,
             )
             out["E_per_site_ed"] = float(e_ed) / t.L
             out["dE_total"] = abs(res.energy - float(e_ed))
@@ -520,10 +515,9 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
             max_bond=t.max_bond,
             cutoff=1e-12,
             dmrg_tol=1e-10,
-            max_iter=25,
             tol=1e-8,
             squeezing="full",
-        )
+        ).checked().value
         stagger = jnp.asarray([(-1.0) ** i for i in range(t.L)], dtype=jnp.float64)
         S_rho_pi = float(stagger @ res.density_density @ stagger) / t.L
         out: dict[str, Any] = {
@@ -536,6 +530,8 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
             "t_renorm": res.t_renorm_ratio,
         }
         if t.check_exact and t.L <= 4:
+            # Not a converged reference and not a variational bound: the quadrature-form phonon energy
+            # truncated at cutoff=5 lowers the top level of each mode (see README).
             H_dp = DensityPhonon(
                 sys_sl.t_bare, sys_sl.omega, sys_sl.omega, sys_sl.g_eph, constant=-0.5 * t.L * t.omega
             )
@@ -546,8 +542,6 @@ def _run_spinless_holstein(t: SpinlessHolsteinBench) -> dict[str, Any]:
                 fock.compile_operator(H_dp, prod_sp, mode="matvec"),
                 dense_threshold=0,
                 tol=1e-10,
-                m=45,
-                max_restarts=4,
             )
             out["E_per_site_ed"] = float(e_ed) / t.L
             out["dE_per_site"] = (res.energy - float(e_ed)) / t.L

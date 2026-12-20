@@ -1,7 +1,8 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
-from dataclasses import dataclass
-from typing import Any, NamedTuple
+import math
+from collections.abc import Callable, Mapping
+from functools import partial
 
 import equinox as eqx
 import jax
@@ -14,88 +15,7 @@ from jax import Array
 from . import dynamics
 from ._compat import replace
 from .geometry.tangent import real_chart
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class SolveResult:
-    """Result of a compiled iterative solver: fixed points and minimizers alike.
-
-    No compiled solver raises. Read `converged`, or call `checked` on the host.
-
-    Attributes
-    ----------
-    value : PyTree
-        Final iterate, e.g. a variational state.
-    residual : Array
-        Final stationarity residual (e.g. `max |grad_R|` or `max |fn(x) - x|`).
-    steps : Array
-        Number of accepted iterations.
-    converged : Array
-        Boolean convergence flag.
-    objective : Array, optional
-        Scalar objective (energy or free energy) at `value`; `None` for a fixed point.
-    aux : Any, optional
-        Solver diagnostics.
-    """
-
-    value: Any
-    residual: Array
-    steps: Array
-    converged: Array
-    objective: Array | None = None
-    aux: Any = None
-
-    def checked(self) -> "SolveResult":
-        """Return this result with Python `residual` and `steps`, or raise `RuntimeError` if it did not converge.
-
-        The message quotes the residual and every scalar entry of a dictionary `aux`.
-        A batched result raises unless every entry converged.
-        """
-        residual, steps, converged = (
-            v.tolist()
-            for v in jax.device_get((self.residual, self.steps, self.converged))
-        )
-        if not np.all(converged):
-            aux = self.aux if isinstance(self.aux, dict) else {}
-            scalars = {k: v for k, v in aux.items() if jnp.ndim(v) == 0}
-            detail = {"residual": residual, **jax.device_get(scalars)}
-            raise RuntimeError(
-                f"Not converged after {steps} steps: "
-                + ", ".join(f"{k}={v}" for k, v in detail.items())
-            )
-        return replace(self, residual=residual, steps=steps, converged=converged)
-
-    def to_minimum(self) -> "Minimum":
-        """Convert to legacy `Minimum(x, value, gradient, steps, converged)` NamedTuple."""
-        return Minimum(
-            x=self.value,
-            value=self.objective,
-            gradient=self.residual,
-            steps=self.steps,
-            converged=self.converged,
-        )
-
-
-class Minimum(NamedTuple):
-    """Legacy optimization result container `(x, value, gradient, steps, converged)`."""
-
-    x: object  # PyTree of the end point
-    value: Array
-    gradient: Array  # largest absolute component at x
-    steps: Array  # accepted line searches
-    converged: Array  # gradient <= gtol
-
-    def to_result(self, aux: Any = None) -> SolveResult:
-        """Convert to unified `SolveResult`."""
-        return SolveResult(
-            value=self.x,
-            objective=self.value,
-            residual=self.gradient,
-            steps=self.steps,
-            converged=self.converged,
-            aux=aux,
-        )
+from .results import NotConverged, SolveResult
 
 
 class _SearchedNewton(optx.AbstractRootFinder):
@@ -200,7 +120,15 @@ def root(fun, x0, *args, atol: float, max_steps: int):
 
 
 def bracketed(
-    fun, lower, upper, *args, xtol: float, max_steps: int = 100, has_aux: bool = False
+    fun,
+    lower,
+    upper,
+    *args,
+    xtol: float = 0.0,
+    max_steps: int = 100,
+    has_aux: bool = False,
+    f_lower=None,
+    f_upper=None,
 ):
     r"""Find a bracketed root of a scalar `fun(x, *args)` in `[lower, upper]` using Chandrupatla's method.
 
@@ -208,7 +136,9 @@ def bracketed(
     when `has_aux=True` and `fun` returns `(value, aux)`. The endpoints must
     have values of opposite sign; on convergence, the root is enclosed in an
     interval of width at most $\mathrm{xtol} + 4\varepsilon |x|$, and `x` is the
-    endpoint of smaller $|\mathrm{fun}|$. Inverse quadratic interpolation is
+    endpoint of smaller $|\mathrm{fun}|$. Known endpoint values `f_lower` and
+    `f_upper` are used in place of evaluating `fun` there (not with `has_aux`);
+    `evaluations` counts only the calls of `fun`. Inverse quadratic interpolation is
     used where safe and bisection elsewhere, requiring about as many
     evaluations as Brent's method on smooth functions (roughly one fifth as many
     as pure bisection).
@@ -259,10 +189,18 @@ def bracketed(
     dtype = jnp.result_type(lower, upper, float)
     ends = jax.lax.stop_gradient((jnp.asarray(lower, dtype), jnp.asarray(upper, dtype)))
 
+    if has_aux and (f_lower is not None or f_upper is not None):
+        raise ValueError("f_lower and f_upper need has_aux=False.")
+
+    def endpoint(x, known):
+        if known is None:
+            return (x, *evaluate(x)), 1
+        return (x, jnp.asarray(known, dtype), None), 0
+
     def search(*_):
-        first, second = ((x, *evaluate(x)) for x in ends)
+        (first, n_lo), (second, n_hi) = endpoint(ends[0], f_lower), endpoint(ends[1], f_upper)
         first, second, _, _, n = jax.lax.while_loop(
-            running, advance, (first, second, first[:2], 0.5, 2)
+            running, advance, (first, second, first[:2], 0.5, n_lo + n_hi)
         )
         (a, fa, _), (b, fb, _) = first, second
         size, small = width(a, b)
@@ -446,111 +384,10 @@ def expand_bracket(
     return lo_f, hi_f, found
 
 
-def bisect(
-    fun,
-    lower,
-    upper,
-    *args,
-    xtol: float = 0.0,
-    max_steps: int | None = None,
-    f_lower=None,
-    f_upper=None,
-):
-    r"""Find a bracketed root of a scalar `fun(x, *args)` in `[lower, upper]` by bisection.
-
-    Returns `(x, evaluations, fun(x))`, resolving `[lower, upper]` down to width `<= xtol`
-    (or exact 1-ULP floating-point spacing when `xtol == 0.0`). Handles both increasing
-    and decreasing functions without sign-product underflow, accepts optional pre-evaluated
-    endpoint values `f_lower` / `f_upper` to avoid redundant callback evaluations, and
-    returns the endpoint of smaller `|fun|` (or `NaN` if the endpoints do not enclose a
-    sign change or `max_steps` is exhausted before resolution).
-
-    Pure JAX: compatible with `jax.jit`, `jax.vmap`, and implicit differentiation via
-    `jax.lax.custom_root`.
-    """
-    dtype = jnp.result_type(lower, upper, float)
-    a0 = jax.lax.stop_gradient(jnp.asarray(lower, dtype=dtype))
-    b0 = jax.lax.stop_gradient(jnp.asarray(upper, dtype=dtype))
-    swap = a0 > b0
-    lo0 = jnp.where(swap, b0, a0)
-    hi0 = jnp.where(swap, a0, b0)
-    xtol_arr = jnp.asarray(xtol, dtype=dtype)
-    one_i = jnp.asarray(1, dtype=jnp.int32)
-    cap_steps = max_steps is not None
-    max_i = jnp.asarray(0 if max_steps is None else max_steps, dtype=jnp.int32)
-
-    def search(*_):
-        if f_lower is None:
-            fa_raw = jnp.asarray(fun(a0, *args), dtype=dtype)
-            n_init_a = 1
-        else:
-            fa_raw = jnp.asarray(f_lower, dtype=dtype)
-            n_init_a = 0
-        if f_upper is None:
-            fb_raw = jnp.asarray(fun(b0, *args), dtype=dtype)
-            n_init_b = 1
-        else:
-            fb_raw = jnp.asarray(f_upper, dtype=dtype)
-            n_init_b = 0
-        left0 = jnp.where(swap, fb_raw, fa_raw)
-        right0 = jnp.where(swap, fa_raw, fb_raw)
-        n0 = jnp.asarray(n_init_a + n_init_b, dtype=jnp.int32)
-
-        def unresolved(carry):
-            lo, hi, left, right, n = carry
-            mid = lo / 2 + hi / 2
-            opp_sign = ((left < 0) & (right > 0)) | ((left > 0) & (right < 0))
-            within_budget = (n < max_i) if cap_steps else True
-            return (
-                within_budget
-                & opp_sign
-                & jnp.isfinite(left)
-                & jnp.isfinite(right)
-                & (lo < mid)
-                & (mid < hi)
-                & ((hi - lo) > xtol_arr)
-            )
-
-        def step(carry):
-            lo, hi, left, right, n = carry
-            mid = lo / 2 + hi / 2
-            value = jnp.asarray(fun(mid, *args), dtype=dtype)
-            same_as_lo = ((value < 0) & (left < 0)) | ((value > 0) & (left > 0))
-            lo_n = jnp.where(same_as_lo, mid, lo)
-            hi_n = jnp.where(same_as_lo, hi, mid)
-            left_n = jnp.where(same_as_lo, value, left)
-            right_n = jnp.where(same_as_lo, right, value)
-            return lo_n, hi_n, left_n, right_n, n + one_i
-
-        lo, hi, left, right, n = jax.lax.while_loop(
-            unresolved, step, (lo0, hi0, left0, right0, n0)
-        )
-        mid = lo / 2 + hi / 2
-        best_lo = jnp.abs(left) <= jnp.abs(right)
-        x = jnp.where(best_lo, lo, hi)
-        val = jnp.where(best_lo, left, right)
-        bracketed_ok = (
-            (((left <= 0) & (right >= 0)) | ((left >= 0) & (right <= 0)))
-            & jnp.isfinite(left)
-            & jnp.isfinite(right)
-        )
-        resolved = ((hi - lo) <= xtol_arr) | (~((lo < mid) & (mid < hi))) | (val == 0)
-        return jnp.where(bracketed_ok & resolved, x, jnp.nan), (n, val)
-
-    x, (n, val) = jax.lax.custom_root(
-        lambda x: jnp.asarray(fun(x, *args), dtype=dtype),
-        lo0,
-        search,
-        lambda slope, y: y / slope(jnp.ones_like(y)),
-        has_aux=True,
-    )
-    return x, n, val
-
-
-def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int | None = None) -> Array:
+def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int = 100) -> Array:
     """Roots of a scalar `fun(x, *args)` at the sign changes between neighboring points of the 1D `grid`.
 
-    Returns the first `max_roots` roots in grid order, each refined by `bisect`, with `NaN`
+    Returns the first `max_roots` roots in grid order, each refined by `bracketed`, with `NaN`
     in unused entries. Two roots between neighboring points are missed, and a pole with a
     sign change is returned like a root. Pure JAX; `max_roots` is static.
     """
@@ -561,7 +398,7 @@ def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: i
     left = jnp.nonzero(change, size=max_roots, fill_value=0)[0]
 
     def refine(i):
-        return bisect(
+        return bracketed(
             fun, grid[i], grid[i + 1], *args,
             xtol=xtol, max_steps=max_steps, f_lower=values[i], f_upper=values[i + 1],
         )[0]
@@ -624,6 +461,132 @@ def fixed_point(
     return damped_iteration(
         correction, x0, *args, mixing=mixing, tol=tol, max_steps=max_steps
     )
+
+
+def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int) -> SolveResult:
+    """Minimize an energy over a state and over parameters in turn, on the host.
+
+    `step(x, state)` returns `(x, state, energy)`. It finds the best state at the parameters
+    `x`, starting from the given one, for example with an eigensolver or DMRG. Then it optimizes
+    the parameters at that state. `energy` belongs to the new state at the old parameters. `x`
+    is a PyTree of arrays and the state any Python object.
+
+    The iteration has converged when a step changes the energy by at most `tol` times
+    `max(1, |energy|)` and every parameter by at most `x_tol`, or when it leaves the
+    parameters exactly as they were. `value` is `(x, state)`, `objective` the last energy and
+    `residual` its last change. `aux` holds the last `x_change` and the energies of all steps
+    as `history`.
+    """
+    x, state, history, converged = x0, state0, [], False
+    x_change = energy_change = math.inf
+    while len(history) < max_steps and not converged:
+        x_new, state, energy = step(x, state)
+        x_change = float(dynamics.max_abs(jax.tree.map(jnp.subtract, x_new, x)))
+        energy_change = abs(energy - history[-1]) if history else math.inf
+        if x_change == 0.0:
+            energy_change = 0.0
+        small = energy_change <= tol * max(1.0, abs(energy)) and x_change <= x_tol
+        converged = small and math.isfinite(energy)
+        x = x_new
+        history.append(energy)
+    aux = {"x_change": x_change, "history": tuple(history)}
+    return SolveResult((x, state), energy_change, len(history), converged, history[-1], aux)
+
+
+def lowest(results) -> SolveResult:
+    """Return the result of lowest objective; one that is not a number never wins over a number.
+
+    Ties keep the first result. Any result with a scalar `objective` works, not only `SolveResult`.
+    """
+    return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
+
+
+def lowest_start(starts: Mapping[str, Callable[[], SolveResult]]) -> SolveResult:
+    """Run the solve of every start and return the result of lowest objective.
+
+    A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
+    `aux["failed_starts"]` of the result maps the name of each dropped start to its
+    message; `aux` must be a dictionary or `None`. Raises `NotConverged` if every start fails.
+    """
+    results, failed = [], {}
+    for name, solve in starts.items():
+        try:
+            results.append(solve())
+        except NotConverged as error:
+            failed[name] = str(error)
+    if not results:
+        raise NotConverged(f"Every start failed: {failed}")
+    best = lowest(results)
+    return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
+
+
+def polish_displaced(
+    solve, start, *, copies: int = 2, scale: float = 1e-3, seed: int = 0, displace=None
+) -> SolveResult:
+    """Solve from `start`, then again from displaced copies of the solution, and keep the lowest.
+
+    A descent that keeps the symmetries of its start can stop at a saddle point and report
+    convergence. `solve` maps a start to a `SolveResult` whose `value` is again a valid start;
+    the restarts go through `lowest_start`, so a failed restart is dropped and listed under
+    `"failed_starts"`.
+
+    Each of `copies` restarts begins at `displace(value, key)`. By default a variational state
+    moves by its own `perturb(key, scale)`: an absolute step `scale` on every leaf, then a
+    retraction to the manifold, so covariances stay physical. Any other PyTree has every real or
+    complex leaf moved as in `start_sensitivity`, by `scale` times that leaf's largest entry.
+    Pass `displace` for a value with constraints of its own, such as a projector that must be
+    rotated by a unitary; `scale` is then unused.
+    """
+    found = solve(start)
+
+    def restart(key):
+        if displace is not None:
+            moved = displace(found.value, key)
+        elif hasattr(found.value, "perturb"):
+            moved = found.value.perturb(key, scale)
+        else:
+            moved = _displace(found.value, scale, key)
+        return solve(moved)
+
+    keys = jax.random.split(jax.random.key(seed), copies)
+    return lowest_start({"solution": lambda: found} | {f"displaced {i}": partial(restart, k) for i, k in enumerate(keys)})
+
+
+def _displace(tree, scale: float, key):
+    """Move every real or complex leaf by Gaussian noise of `scale` times its largest entry, at least 4 ulp."""
+    leaves, treedef = jax.tree.flatten(tree)
+    keys = jax.random.split(key, max(len(leaves), 1))
+
+    def move(leaf, key):
+        leaf = jnp.asarray(leaf)
+        if not jnp.issubdtype(leaf.dtype, jnp.inexact):
+            return leaf
+        size = jnp.max(jnp.abs(leaf), initial=0)
+        step = max(scale, 4 * float(jnp.finfo(leaf.dtype).eps)) * jnp.where(size > 0, size, 1)
+        return leaf + step * jax.random.normal(key, leaf.shape, leaf.dtype)
+
+    return jax.tree.unflatten(treedef, map(move, leaves, keys))
+
+
+def start_sensitivity(solve, start, *, rtol: float = 1e-12, seed: int = 0):
+    """Rerun `solve(start)` from a slightly moved start and return how far each output moves.
+
+    Every real or complex leaf of the PyTree `start` gets Gaussian noise of size
+    `rtol` times its largest entry (`rtol` itself for a zero leaf), but at least
+    four units of rounding; integer leaves stay as they are. The result has the
+    structure of the output of `solve`, with the largest absolute change of each
+    array leaf. `solve` is any Python callable, called twice on the host.
+
+    A converged, unique solution moves by about the solver tolerance. A large
+    change marks an unconverged run or a choice between degenerate solutions, so
+    compare the energy and the order parameter separately.
+    """
+    moved = _displace(start, rtol, jax.random.key(seed))
+
+    def change(a, b):
+        return float(np.max(np.abs(1.0 * np.asarray(a) - 1.0 * np.asarray(b)), initial=0))
+
+    return jax.tree.map(change, solve(start), solve(moved))
 
 
 def least_squares(

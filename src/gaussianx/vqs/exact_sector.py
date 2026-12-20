@@ -2,8 +2,8 @@ r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED.
 
 Implements `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with
 matrix-free Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov`
-density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Lanczos ground
-states and Krylov `expm` real-time steps via `geometry.krylov`, and exact moving-frame
+density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Krylov `expm`
+real-time steps via `geometry.krylov`, and exact moving-frame
 gauge-connection dynamics (1910.01792, 2101.03495, and the moving-phonon closed-orbit
 bond phase).
 """
@@ -17,7 +17,7 @@ import numpy as np
 from jax import Array
 
 from .._state import VariationalState
-from ..geometry.krylov import krylov_expm_multiply, lanczos_ground_state
+from ..geometry.krylov import krylov_expm_multiply
 from ..transformations.displacement import WeylLangFirsov
 
 
@@ -36,6 +36,31 @@ def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarra
     masks_arr = np.asarray(masks, dtype=np.int64)
     occs_arr = np.asarray(occs, dtype=np.float64) if occs else np.zeros((0, n_sites), dtype=np.float64)
     return masks_arr, occs_arr, {int(m): idx for idx, m in enumerate(masks_arr)}
+
+
+def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
+    r"""Build gather tables `(g_idx, g_sgn)` of shape `(N, D_{n-1})` for $c_j |\psi_n\rangle$."""
+    if n_elec <= 0:
+        return (
+            jnp.zeros((n_sites, 0), dtype=jnp.int32),
+            jnp.zeros((n_sites, 0), dtype=jnp.float64),
+        )
+    masks_n, _, _ = _spin_sector_basis(n_sites, n_elec)
+    masks_m1, _, map_m1 = _spin_sector_basis(n_sites, n_elec - 1)
+    D_m1 = masks_m1.shape[0]
+    g_idx = np.zeros((n_sites, D_m1), dtype=np.int32)
+    g_sgn = np.zeros((n_sites, D_m1), dtype=np.float64)
+    for s_idx, m in enumerate(masks_n):
+        m_int = int(m)
+        for j in range(n_sites):
+            if not (m_int & (1 << j)):
+                continue
+            below = m_int & ((1 << j) - 1)
+            sgn = -1.0 if (bin(below).count("1") % 2) else 1.0
+            d_idx = map_m1[m_int ^ (1 << j)]
+            g_idx[j, d_idx] = s_idx
+            g_sgn[j, d_idx] = sgn
+    return jnp.asarray(g_idx, dtype=jnp.int32), jnp.asarray(g_sgn, dtype=jnp.float64)
 
 
 def _hop_table(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
@@ -243,16 +268,6 @@ class ExactKet(VariationalState):
         r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""
         psi_n = self.psi / jnp.linalg.norm(self.psi)
         return psi_n @ psi_n.conj().T
-
-    def ground_state(self, matvec, *, m: int = 30) -> tuple[Array, "ExactKet"]:
-        r"""Two-pass $\mathcal{O}(D)$-memory Lanczos ground state using `geometry.krylov.lanczos_ground_state`."""
-        shape = self.psi.shape
-
-        def mv_flat(v: Array) -> Array:
-            return matvec(v.reshape(shape)).ravel()
-
-        e0, v0 = lanczos_ground_state(mv_flat, self.psi.ravel(), m=m)
-        return e0, ExactKet(v0.reshape(shape), self.space)
 
     def krylov_step(self, matvec, dt: float | Array, *, m: int = 20) -> "ExactKet":
         r"""Two-pass $\mathcal{O}(D)$-memory Krylov time step $\exp(-i\, dt\, H)|\psi\rangle$ via `geometry.krylov`."""

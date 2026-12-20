@@ -1,5 +1,6 @@
 """Render the individual numerical comparisons for Wahl et al., arXiv:1405.0447."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -7,19 +8,6 @@ from matplotlib.colors import BoundaryNorm, ListedColormap, to_rgba
 from matplotlib.figure import Figure
 
 from gaussianx import plotting
-
-
-def fit_disorder_gap(nv: np.ndarray, means: np.ndarray) -> tuple[float, float, float]:
-    """Fit a exp(-b N_v) + c to the mean gap at each torus size."""
-
-    def fit_at(b):
-        basis = np.column_stack([np.exp(-b * nv), np.ones_like(nv)])
-        ac, *_ = np.linalg.lstsq(basis, means, rcond=None)
-        error = np.sum((basis @ ac - means) ** 2)
-        return error, (float(ac[0]), float(b), float(ac[1]))
-
-    _, coefficients = min(fit_at(b) for b in np.linspace(0.005, 0.15, 300))
-    return coefficients
 
 
 def _panel(xlabel, ylabel, *, height=2.78):
@@ -140,12 +128,12 @@ def _phases(data):
     return fig
 
 
-def _gap(data):
+def _gap(data, fit):
     fig, ax = _panel(r"$N_v$", r"$\Delta$")
     nv = np.unique(data["Nv"])
     means = np.array([data["gap"][data["Nv"] == n].mean() for n in nv])
-    a, b, c = fit_disorder_gap(nv, means)
-    x = np.linspace(nv.min(), nv.max(), 160)
+    a, b, c = (fit[k] for k in "abc")
+    x = np.linspace(0, nv.max(), 160)
     ax.plot(
         data["Nv"],
         data["gap"],
@@ -160,7 +148,7 @@ def _gap(data):
     ax.plot(
         x, a * np.exp(-b * x) + c, "--", color=plotting.INK, label=rf"Fit ($c={c:.3f}$)"
     )
-    ax.set(xticks=nv, ylim=(1.14, 1.36), yticks=np.linspace(1.15, 1.35, 5))
+    ax.set(xlim=(0, nv.max() + 2), ylim=(1.12, 1.37), yticks=np.linspace(1.15, 1.35, 5))
     ax.legend(loc="upper right")
     return fig
 
@@ -204,14 +192,13 @@ def _boundary(data, ky, prefix, symbol, *, positive=False, limit=10):
     return fig
 
 
-def _entropy(data):
+def _entropy(data, fit):
     fig, ax = _panel(r"$N_v$", "Entropy (nats)")
     shown = data[data["Nv"] <= 12]
-    # S_vN uses the entropy density at the largest computed circumference.
-    slope = data["S_vN_per_Nv"][np.argmax(data["Nv"])]
+    # Lines are the linear fits over the circumferences 4000 to 4600, as in the paper.
     nv = np.array([0, 12])
-    ax.plot(nv, slope * nv, color=plotting.BLUE)
-    ax.plot(nv, np.log(2) * (nv - 1), "--", color=plotting.RUST)
+    ax.plot(nv, fit["S_vN_slope"] * nv + fit["S_vN_intercept"], color=plotting.BLUE)
+    ax.plot(nv, fit["S_0_slope"] * nv + fit["S_0_intercept"], "--", color=plotting.RUST)
     ax.plot(
         shown["Nv"],
         shown["S_vN"],
@@ -301,6 +288,7 @@ def plot_wahl_2014(bench_dir: Path, assets_dir: Path) -> None:
         )
 
     assets_dir.mkdir(parents=True, exist_ok=True)
+    fits = json.loads((bench_dir / "wahl_1405_fits.json").read_text(encoding="utf-8"))
     with plotting.style():
         distances = read("boundary_hopping")
         spectra = read("boundary_spectra")
@@ -308,10 +296,10 @@ def plot_wahl_2014(bench_dir: Path, assets_dir: Path) -> None:
         save("2", _bulk(distances))
         save("3", _dispersion())
         save("4", _phases(read("phases")))
-        save("5", _gap(read("disorder_gap")))
+        save("5", _gap(read("disorder_gap"), fits["disorder"]))
         save("7", _boundary(spectra, "ky_0_2pi", "sc_lam", "lambda", positive=True))
         save("8", _boundary(spectra, "ky_sym", "triv_mu", "mu", limit=5))
-        save("9", _entropy(read("entropy")))
+        save("9", _entropy(read("entropy"), fits["entropy"]))
         save("10", _hopping(distances))
         save("12_top", _boundary(read("chern1_boundary"), "ky", "eta", "eta"))
         save("12_middle", _convergence(cylinder))
