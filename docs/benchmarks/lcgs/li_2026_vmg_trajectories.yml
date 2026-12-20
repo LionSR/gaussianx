@@ -304,7 +304,7 @@ content:
         (a) Ensemble mean of $\langle \hat{n}_\pi \rangle/N$ against time for the Fig. A1 runs (solid, 512 trajectories) and the runs to $\gamma t = 240$ (dashed, 64 trajectories), with the averaging windows shaded. (b) The average over $\gamma t \in [60, 120]$ against the metric shift, for $N_c = 2$ and $3$ with 128 trajectories that share their keys with the Fig. A1 run. (c) $N_c = 3$: the Fig. A1 run, the run without update limits and the run at half the time step.
 
 audit:
-  date: '2026-12-20'
+  date: 2026-12-20
   by: Claude (independent audit agent)
   verdict: passed
   report: https://github.com/LionSR/gaussianx/pull/171#issuecomment-7880353583
