@@ -1,11 +1,11 @@
 """One experimental task, its alternative theories and their common measurements."""
 
-import csv
-import gzip
 import math
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import fmean
+
+from benchmark_measurements import saved
 
 _REQUIRED = {
     "task", "theory", "id", "observable", "value", "err_lo", "err_hi",
@@ -144,39 +144,32 @@ def observations(task: dict, root: Path) -> dict:
     measurements = {}
     groups = defaultdict(list)
     coords = task.get("coordinates", {})
-    op = gzip.open if name.endswith(".gz") else open
-    with op(path, "rt", encoding="utf-8-sig", newline="") as stream:
-        rows = csv.DictReader(stream)
-        fields = rows.fieldnames or ()
-        if len(set(fields)) != len(fields):
-            raise ValueError(f"{name}: duplicate column")
-        if missing := (_REQUIRED | coords.keys()) - set(fields):
-            raise ValueError(f"{name}: missing columns {sorted(missing)}")
-        for i, row in enumerate(rows, 2):
-            try:
-                if None in row or None in row.values():
-                    raise ValueError("row length differs from the header")
-                key, point = row["theory"], row["id"]
-                if row["task"] != task["id"] or key not in task["theories"]:
-                    raise ValueError("unknown task or theory")
-                if not point.strip() or not row["observable"].strip():
-                    raise ValueError("missing measurement key or observable")
-                (value, lo, hi), estimate = _point(row, task.get("diagnostics", {}))
-                x = [_coordinate(row[k]) for k in coords]
-                target = dict(id=point, observable=row["observable"], x=x,
-                              x_label=row.get("x_label") or next(iter(coords.values()), None),
-                              value=value, lo=lo, hi=hi)
-                if point not in measurements:
-                    measurements[point] = dict(target, predictions={})
-                    groups[row["observable"]].append(measurements[point])
-                record = measurements[point]
-                if any(record[k] != v for k, v in target.items()):
-                    raise ValueError(f"theories use different measurements for {point}")
-                if key in record["predictions"]:
-                    raise ValueError(f"duplicate measurement {point} for {key}")
-                record["predictions"][key] = estimate
-            except (TypeError, ValueError, AttributeError) as err:
-                raise ValueError(f"{name}:{i}: {err}") from err
+    rows = saved(path)
+    if rows and (missing := (_REQUIRED | coords.keys()) - rows[0].keys()):
+        raise ValueError(f"{name}: missing columns {sorted(missing)}")
+    for i, row in enumerate(rows, 2):
+        try:
+            key, point = row["theory"], row["id"]
+            if row["task"] != task["id"] or key not in task["theories"]:
+                raise ValueError("unknown task or theory")
+            if not point.strip() or not row["observable"].strip():
+                raise ValueError("missing measurement key or observable")
+            (value, lo, hi), estimate = _point(row, task.get("diagnostics", {}))
+            x = [_coordinate(row[k]) for k in coords]
+            target = dict(id=point, observable=row["observable"], x=x,
+                          x_label=row.get("x_label") or next(iter(coords.values()), None),
+                          value=value, lo=lo, hi=hi)
+            if point not in measurements:
+                measurements[point] = dict(target, predictions={})
+                groups[row["observable"]].append(measurements[point])
+            record = measurements[point]
+            if any(record[k] != v for k, v in target.items()):
+                raise ValueError(f"theories use different measurements for {point}")
+            if key in record["predictions"]:
+                raise ValueError(f"duplicate measurement {point} for {key}")
+            record["predictions"][key] = estimate
+        except (TypeError, ValueError, AttributeError) as err:
+            raise ValueError(f"{name}:{i}: {err}") from err
     if not measurements:
         raise ValueError(f"{name}: empty observation table")
     expected = task["target"].get("measurements")

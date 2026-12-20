@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.optimize import brentq
 from scipy.special import expit
 
-from gaussianx.experiment import Config, run_cli, sweep, table
+from gaussianx.experiment import Config, records, run_cli, sweep
 from gaussianx.gaussian.fermions import fock_pair_table
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.filter_sampling import sample_chains
@@ -208,7 +208,7 @@ def main(cfg: Settings):
     with jax.enable_x64():
         runs = sweep(points(cfg), compute, root=cfg.output / "runs", shard=cfg.shard)
     if cfg.shard is None:
-        df = table(runs)
+        df = pd.DataFrame(records(runs))
         for fig, rows in df.groupby("figure"):
             name = (
                 "window"
