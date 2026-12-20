@@ -34,14 +34,12 @@ from pathlib import Path
 import time
 
 import jax
+import jax.numpy as jnp
+import numpy as np
 
-jax.config.update("jax_enable_x64", True)
-import jax.numpy as jnp  # noqa: E402
-import numpy as np  # noqa: E402
-
-from gaussianx import plotting  # noqa: E402
-from gaussianx.experiment import read_arrays, write_arrays  # noqa: E402
-from gaussianx.models import gauged_gfpeps as gpeps  # noqa: E402
+from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.models import gauged_gfpeps as gpeps
 
 BENCH_DIR = Path(__file__).resolve().parent
 DATA_DIR = BENCH_DIR / "data"
@@ -140,7 +138,8 @@ def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -
 
 def _gap_task(task: tuple[float, float, float, int, int]) -> tuple[float, float]:
     t, y, z, L1, m = task
-    res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=m)
+    with jax.enable_x64():
+        res = gpeps.gauged_transfer_spectrum(t, y, z, L1, krylov_m=m)
     return float(res.gap), float(res.residual)
 
 
@@ -319,7 +318,8 @@ def _wilson_grid(t: float, y: float, z: float, fp: tuple) -> np.ndarray:
 
 def _pure_gauge_task(phase: str) -> np.ndarray:
     y, z = PHASES[phase]
-    return _wilson_grid(0.0, y, z, gpeps.gauged_cylinder_fixed_point(0.0, y, z, 8))
+    with jax.enable_x64():
+        return _wilson_grid(0.0, y, z, gpeps.gauged_cylinder_fixed_point(0.0, y, z, 8))
 
 
 def stage_pure_gauge(*, workers: int, **_) -> dict[str, np.ndarray]:
@@ -350,10 +350,11 @@ def stage_gap_vs_t(stage: str, *, workers: int, krylov_m: int, **_) -> dict[str,
 def _matter_gauge_task(phase: str) -> dict[str, np.ndarray]:
     y, z = PHASES[phase]
     lengths = list(range(1, 22, 2))
-    fp = gpeps.gauged_cylinder_fixed_point(1.0, y, z, 8)
-    W = _wilson_grid(1.0, y, z, fp)
-    meson = gpeps.meson_string_expectation(1.0, y, z, 8, lengths, fixed_point=fp)
-    half, rect, rho = gpeps.fredenhagen_marcu_horseshoe(1.0, y, z, 8, lengths, width=4, fixed_point=fp)
+    with jax.enable_x64():
+        fp = gpeps.gauged_cylinder_fixed_point(1.0, y, z, 8)
+        W = _wilson_grid(1.0, y, z, fp)
+        meson = gpeps.meson_string_expectation(1.0, y, z, 8, lengths, fixed_point=fp)
+        half, rect, rho = gpeps.fredenhagen_marcu_horseshoe(1.0, y, z, 8, lengths, width=4, fixed_point=fp)
     return {"W": W, "meson": np.asarray(meson), "half": np.asarray(half), "rect": np.asarray(rect), "rho": np.asarray(rho)}
 
 
@@ -367,20 +368,21 @@ def stage_matter_gauge(*, workers: int, **_) -> dict[str, np.ndarray]:
 
 def _cut_task(task: tuple[str, float]) -> tuple[float, ...]:
     kind, y = task
-    if kind == "fig18":
-        fp = gpeps.gauged_cylinder_fixed_point(1.0, y, 1.5, 6)
-        spectrum = gpeps.gauged_transfer_spectrum(1.0, y, 1.5, 6, krylov_m=60)
-        return (
-            abs(complex(gpeps.rectangular_wilson_loop(1.0, y, 1.5, 6, 3, [5], fixed_point=fp)[0])),
-            abs(complex(gpeps.thooft_loop_expectation(1.0, y, 1.5, 6, 3, 5, q=1.0, fixed_point=fp))),
-            abs(complex(gpeps.meson_string_expectation(1.0, y, 1.5, 6, [5], fixed_point=fp)[0])),
-            float(spectrum.gap),
-            float(spectrum.residual),
+    with jax.enable_x64():
+        if kind == "fig18":
+            fp = gpeps.gauged_cylinder_fixed_point(1.0, y, 1.5, 6)
+            spectrum = gpeps.gauged_transfer_spectrum(1.0, y, 1.5, 6, krylov_m=60)
+            return (
+                abs(complex(gpeps.rectangular_wilson_loop(1.0, y, 1.5, 6, 3, [5], fixed_point=fp)[0])),
+                abs(complex(gpeps.thooft_loop_expectation(1.0, y, 1.5, 6, 3, 5, q=1.0, fixed_point=fp))),
+                abs(complex(gpeps.meson_string_expectation(1.0, y, 1.5, 6, [5], fixed_point=fp)[0])),
+                float(spectrum.gap),
+                float(spectrum.residual),
+            )
+        z = 0.5 + 4.0 * y / 3.0
+        return tuple(
+            abs(complex(gpeps.rectangular_wilson_loop(1.0, y, z, L1, 4, [3])[0])) for L1 in (6, 8)
         )
-    z = 0.5 + 4.0 * y / 3.0
-    return tuple(
-        abs(complex(gpeps.rectangular_wilson_loop(1.0, y, z, L1, 4, [3])[0])) for L1 in (6, 8)
-    )
 
 
 def stage_cuts(*, workers: int, **_) -> dict[str, np.ndarray]:
@@ -769,4 +771,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with jax.enable_x64():
+        main()

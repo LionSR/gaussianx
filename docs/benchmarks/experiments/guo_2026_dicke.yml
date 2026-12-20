@@ -1,12 +1,11 @@
 title: Nonuniform Dicke dynamics in a 60-ion crystal
-id: nonuniform-dicke
 illustration: nonuniform-dicke
 label: Nonuniform Dicke
 order: 45
 experiment_group: Duan
 nav_title: Nonuniform Dicke dynamics
 nav_order: 80
-scope_note: Two initial states of 60 ions. The individual optical phases are unavailable. The 200-ion calculation checks one endpoint.
+scope_note: This comparison covers two initial states of 60 ions (without the unavailable individual optical phases) and includes a single-endpoint check at 200 ions.
 papers:
   - arxiv: 2603.27627v3
     tags: [partial]
@@ -25,39 +24,39 @@ citation: |-
 source_data:
   Figshare, version 6: https://doi.org/10.6084/m9.figshare.31307455.v6
 conventions: |-
-  For the 60-ion crystal, [Eq. (2)][model] gives the oscillator energy $-\delta a^\dagger a$, with $\delta/2\pi=0.5\,\mathrm{kHz}$ and transverse field $B/2\pi=90\,\mathrm{Hz}$. For each endpoint the echo reverses the spin-independent force halfway through the evolution. The spin-dependent force keeps its sign.
+  For the 60-ion crystal, [Eq. (2)][model] gives the oscillator energy $-\delta a^\dagger a$, with $\delta/2\pi=0.5\,\mathrm{kHz}$ and transverse field $B/2\pi=90\,\mathrm{Hz}$. For each endpoint, the echo reverses the spin-independent force halfway through the evolution while keeping the sign of the spin-dependent force fixed.
 
 theories:
   group3:
     label: M=60 · phase means
     model: 60 individual spins
-    method: Use the three phase means in Fig. 7(c) but keep a separate coupling magnitude and spin tensor for each ion.
+    method: Uses the three phase means from Fig. 7(c) while retaining a separate coupling magnitude and spin tensor for each ion.
     origin: gaussianx
   zero:
     label: M=60 · zero phases
     model: 60 individual spins
-    method: Keep the same 60 magnitudes and set all motional phases to zero.
+    method: Uses the same 60 coupling magnitudes with all motional phases set to zero.
     origin: gaussianx
   m1:
     label: M=1 · uniform
     model: One collective spin
-    method: All 60 ions couple equally to the oscillator.
+    method: Couples all 60 ions equally to the oscillator.
     origin: gaussianx
   m2:
     label: M=2 · two groups
     model: Two collective spins
-    method: Each group of 30 ions has one coupling and phase.
+    method: Assigns one coupling and phase to each group of 30 ions.
     origin: gaussianx
   m3:
     label: M=3 · three groups
     model: Three collective spins
-    method: Each group of 20 ions has one coupling and phase.
+    method: Assigns one coupling and phase to each group of 20 ions.
     origin: gaussianx
 
 implementations:
   site-echo:
-    method: Two-site MPS sweeps use one real profile for the conditional displacement and a shared squeezed vacuum. The magnitudes come from [Fig. 7(a)][model]. Individual phases are unavailable, so these sensitivity runs are excluded from interval scores.
-    compute: Bond cap 4, Krylov dimension 6 and four substeps per 0.125 ms. The endpoint checks do not establish convergence of a full trace.
+    method: Two-site MPS sweeps use one real profile for the conditional displacement and a shared squeezed vacuum, with coupling magnitudes digitized from [Fig. 7(a)][model]. Because individual phases are unavailable, these sensitivity runs are excluded from interval scores.
+    compute: Bond cap 4, Krylov dimension 6, and four substeps per 0.125 ms; the endpoint checks do not establish convergence over a full trace.
     modules: [gaussianx.tn.site_dicke]
     code:
       Digitization: nonuniform_dicke/extract_calibration.py
@@ -65,12 +64,12 @@ implementations:
       Plot and point data: nonuniform_dicke/plot_echo.py
   cluster-echo:
     method: |-
-      In each of the $M$ equal groups, the $N_j=60/M$ ions form a spin $N_j/2$. With the rounded couplings in the paper the coefficient of $a^\dagger$ is $F=\sum_j g_j e^{-i\phi_j}(2S_j^z\pm N_j)/\sqrt{60}$. The model neglects drift, pulse duration and decoherence.
+      In each of the $M$ equal groups, the $N_j=60/M$ ions form a collective spin $N_j/2$. Using the rounded couplings from the paper, the coefficient of $a^\dagger$ is $F=\sum_j g_j e^{-i\phi_j}(2S_j^z\pm N_j)/\sqrt{60}$; the model neglects drift, pulse duration, and decoherence.
 
-      A matrix product state describes the groups. For $Z_j=2S_j^z$, the oscillator is a squeezed vacuum displaced by $d+\sum_j\ell_j Z_j$. All configurations share the same squeezing. There is no Fock cutoff. The variational equations include the connection from the moving displacement. Each update merges the groups before a Quimb split, so storage grows as $\prod_j(N_j+1)$.
+      A matrix product state describes the spin groups, while for $Z_j=2S_j^z$ the oscillator is a squeezed vacuum displaced by $d+\sum_j\ell_j Z_j$ with shared squeezing and no Fock cutoff. The variational equations include the moving-frame connection from the displacement, and each update merges the groups before a Quimb split, so storage grows as $\prod_j(N_j+1)$.
     modules: [gaussianx.tn.clustered_dicke]
     compute: |-
-      Both preparations evolve together in double precision. For $M=1,2,3$ the bond caps are $1,31,21$ and the numbers of fixed RK4 steps per $0.125\,\mathrm{ms}$ are $192,24,24$, respectively. The [refinement checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/checks.csv) measure sensitivity to these choices. They give no bound on variational or experimental errors.
+      Both preparations evolve together in double precision with bond caps $1, 31, 21$ and $192, 24, 24$ fixed RK4 steps per $0.125\,\mathrm{ms}$ for $M=1, 2, 3$, respectively. The [refinement checks](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/checks.csv) quantify sensitivity to these discretization choices without bounding variational or experimental errors.
     code:
       Echo calculation: nonuniform_dicke/reproduce_2603_27627.py
 
@@ -97,7 +96,7 @@ notes:
       - file: benchmarks/nonuniform_dicke/reference.csv
       - file: benchmarks/nonuniform_dicke/checks.csv
     body: |-
-      Doubling the two-cluster substeps changes normalized total spin by less than 0.0001. The explicit oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation closes only 0.023 of the 0.339 gap. This check uses the same two groups and echo convention. It does not identify the cause of the residual.
+      Doubling the two-cluster substeps changes the normalized total spin by less than 0.0001, and an explicit Fock oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation thus closes only 0.023 of the 0.339 gap under the same two-group echo convention, leaving the source of the remaining residual open.
   - id: note-guo-field
     note: Keep the published transverse field
     refs: [fig8]
@@ -107,7 +106,7 @@ notes:
       - file: benchmarks/nonuniform_dicke/checks.csv
     body: |-
       The [paper][field] gives 90 Hz, but the three-cluster filenames contain a field label of 0.17. If that denotes twice the Pauli coefficient in kHz, it implies 85 Hz. At 85 Hz the two-cluster RMS difference from the archived theory improves from 0.084 to 0.066 for $-y$ but worsens from 0.047 to 0.057 for $-x$. This does not resolve the convention.
-content:
+methods:
   - ledger:
       rows:
         - refs: [fig1(c–f)]
@@ -117,10 +116,12 @@ content:
           description: New total-spin predictions compared with the measured second moments
           tags: [compared]
         - refs: [fig8]
-          description: One, two and three groups and two M=60 phase assumptions
+          description: One, two, and three groups alongside two M=60 phase assumptions
           tags: [partial, method]
+
+results:
   - text: |-
-      $M$ counts spin groups. At $M=60$ each ion has its own coupling. The initial view uses the three published phase means.
+      Here $M$ counts the spin groups; at $M=60$ each ion carries its own coupling, and the initial view uses the three published phase means.
   - section: Magnetization and cumulative means · Fig. 1(c–f)
     id: guo-fig1cf
   - figure:
@@ -157,7 +158,7 @@ content:
             alt: M=60 with zero phases. Raw and cumulative magnetization with measured points, negative x above negative y.
             settings: 60 magnitudes and zero phases, without spin grouping.
             coverage: partial
-            result: With zero phases, the final $z$ component from $-y$ is $+0.0908$. The sign discrepancy persists.
+            result: With zero phases, the final $z$ component from $-y$ is $+0.0908$, so the sign discrepancy persists.
           m1:
             implementation: cluster-echo
             image: guo_2026_dicke/fig1cf_m1.webp
@@ -173,7 +174,7 @@ content:
             coverage: partial
             result: With two groups, the final $z$ component from $-y$ reaches $+0.0209$, about 0.21 above the measurement.
   - text: |-
-      The point table uses only raw measurements. Panels (e,f) average the same data through each time point. The raw bars show the authors’ standard errors. The cumulative bars follow their plotting code, dividing the mean of the first $k$ errors by $\sqrt{k}$.
+      The point table uses only raw measurements, whereas panels (e, f) average the same data up to each time point. Raw error bars show the authors’ standard errors, and cumulative error bars follow their plotting code by dividing the mean of the first $k$ errors by $\sqrt{k}$.
   - section: Total spin · Fig. 1(g)
     id: guo-fig1
   - figure:
@@ -187,7 +188,7 @@ content:
           (g) Evolution of the total spin $\langle S^2\rangle$, normalized by the maximal value $(N/2)(N/2+1)$ for the $N = 60$ crystal, from the two initial states. Error bars represent one standard deviation from 200 experimental repetitions for each time point.
       task:
         id: guo-fig1g
-        observation: At 4 ms the measured $\langle S^2\rangle/930$ is 0.633 from $-x$ and 0.596 from $-y$. The paper gives no theory curve.
+        observation: At 4 ms, the measured $\langle S^2\rangle/930$ is 0.633 from $-x$ and 0.596 from $-y$; the paper does not include a theory curve for this panel.
         compare: Compare the normalized total spin from both preparations at all 17 times.
         target: {ions: 60, times: 17, measurements: 34}
         data: nonuniform_dicke/guo-fig1g.csv
@@ -217,7 +218,7 @@ content:
             alt: A dashed line at one for both preparations. The red and green experimental values fall below it.
             settings: Uniform coupling, 0.16 kHz.
             coverage: partial
-            result: Uniform coupling preserves the $S=30$ sector. The common dashed line at $\langle S^2\rangle/930=1$ for both preparations is a consistency check.
+            result: Uniform coupling preserves the $S=30$ sector, so the shared dashed line at $\langle S^2\rangle/930=1$ for both preparations serves as a consistency check.
           m2:
             implementation: cluster-echo
             image: guo_2026_dicke/fig1g_m2.webp
@@ -233,15 +234,15 @@ content:
             coverage: partial
             result: At 4 ms the predictions are 0.449 and 0.273 from negative x and negative y, respectively.
   - text: |-
-      The GaussianX axis extends below 0.5 to show all predictions. The markers use $60/62$ times the sum of the three archived second moments of $2S_p/60$. Those files do not give their errors. The ratio $\langle S^2\rangle/930$ is not the probability of remaining in the symmetric sector.
+      The GaussianX vertical axis extends below 0.5 to display all predictions. Experimental markers equal $60/62$ times the sum of the three archived second moments of $2S_p/60$ (whose error bars are not included in those files); note that $\langle S^2\rangle/930$ is not the probability of remaining in the symmetric sector.
   - section: Oscillator cutoff and cluster cost
     id: guo-cluster-checks
     level: 3
   - text: |-
-      **Independent endpoint check.** With the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from negative y is 0.280481 at both 96 and 128 levels. Most of the disagreement remains.
+      **Independent endpoint check.** Using the same two groups and a [finite oscillator](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/fock.csv), the 4 ms value from $-y$ is 0.280481 at both 96 and 128 levels, leaving most of the disagreement unchanged.
 
-      **Scaling.** At 60 ions the merged spin dimension grows from 961 for two groups to 65,536 for four. The [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) grows from 8.68 to 231.78 ms on an M1 Ultra. The timing probe uses 12 substeps and bond cap 12, not matched accuracy. This approach suits a few large groups, not many small ones.
-  - section: Magnetization for M=1, 2, 3 and 60 · Fig. 8
+      **Scaling.** At 60 ions, the merged spin dimension grows from 961 for two groups to 65,536 for four, and the [median time per fixed block](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/scaling.csv) increases from 8.68 to 231.78 ms on an M1 Ultra (using 12 substeps and bond cap 12 rather than matched accuracy). This cluster decomposition is therefore practical for a few large groups rather than many small ones.
+  - section: Magnetization for M=1, 2, 3, and 60 · Fig. 8
     id: guo-fig8
   - figure:
       paper:
@@ -253,7 +254,7 @@ content:
           Convergence of the subensemble approximation. Measured average single-spin observables (markers, the same as those in Figs. 1(c) and (d)) are compared with the numerical results using $M = 1$ (homogeneous model), $M = 2$ and $M = 3$ subensembles, for the $N = 60$ crystal initialized in (a) $|{-x}\rangle^{\otimes N}$ and (b) $|{-y}\rangle^{\otimes N}$.
       task:
         id: guo-fig8
-        observation: The paper compares one, two and three groups on the same measurements as Fig. 1(c,d). It has no M=60 theory curve.
+        observation: The paper compares one, two, and three groups on the same measurements as Fig. 1(c, d) without an M=60 theory curve.
         compare: Compare the three magnetization components for each initial state without fitting the input phases.
         target: {ions: 60, times: 17, measurements: 102}
         data: nonuniform_dicke/guo-fig8.csv
@@ -302,7 +303,7 @@ content:
     id: guo-residuals
     level: 3
   - text: |-
-      **Source check.** With the authors’ theory arrays and experimental standard errors from 200 repetitions, we recover all six [Fig. 8][fig8] values to their printed precision. Each entry below is $\chi^2=\sum_{t,p}[(O_{t,p}-E_{t,p})/\sigma_{t,p}]^2$ over 51 values, without division by degrees of freedom. The independent calculation uses no fit.
+      **Source check.** Using the authors’ theory arrays and experimental standard errors from 200 repetitions, we recover all six [Fig. 8][fig8] values to their printed precision. Each entry below is the unweighted-by-dof sum $\chi^2=\sum_{t,p}[(O_{t,p}-E_{t,p})/\sigma_{t,p}]^2$ over 51 values, computed without fitting.
   - table:
       id: values-guo-residuals
       guide: Weighted residual sums for archived theory and GaussianX against experiment
@@ -320,16 +321,16 @@ content:
   - section: M=60 · Individual ion couplings
     id: guo-site-dicke
   - text: |-
-      This [sensitivity check](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke/individual) uses [SiteDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/site_dicke.py) with one spin per MPS site. We read the [60 coupling magnitudes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/calibration60.csv) from [Fig. 7(a)][model]. The paper does not give 60 individual phases there. We test zero phases and the three published phase means, without changing the 90 Hz field or fitting the traces. Neither input reconstructs the missing phases.
+      This [sensitivity check](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke/individual) uses [SiteDicke](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/tn/site_dicke.py) with one spin per MPS site and [60 coupling magnitudes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/calibration60.csv) digitized from [Fig. 7(a)][model]. Because the paper does not provide 60 individual phases there, we test both zero phases and the three published phase means while keeping the 90 Hz field fixed and performing no trace fitting; neither choice reconstructs the missing phases.
 
-      Both choices lower the [magnetization residual](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/scores.csv) relative to three groups. The spin representation, variational displacement and bond dimension change as well. Neither calculation accounts for the late-time total spin from $-y$.
+      Both phase assumptions lower the [magnetization residual](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/scores.csv) relative to three groups, though the spin representation, variational displacement, and bond dimension also change, and neither calculation accounts for the late-time total spin from $-y$.
 
-      The two-site sweeps use one real displacement profile and bond dimension at most four. For the zero-phase run from negative y, doubling that cap changes the final spin from 0.347 to 0.353. Halving the time step gives 0.347 to three decimals. These checks measure sensitivity at one endpoint. Convergence over the full trace remains open.
+      The two-site sweeps use a single real displacement profile and bond dimension at most 4. For the zero-phase run from $-y$, doubling the bond cap changes the final spin from 0.347 to 0.353 and halving the time step leaves 0.347 unchanged to three decimals; these checks test sensitivity at one endpoint rather than convergence across the full trace.
 
   - section: M=200 · Single endpoint check
     id: guo-200
   - text: |-
-      The [200-ion calibration](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/map200.csv) uses the light shifts and centre-of-mass mode in Fig. 6. The drive is $0.5\,\mathrm{kHz}$ below that mode, with the spins initially along $+y$. At 4 ms the normalized total spin is **0.530666** at [bond cap 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/map200_y_b4_s64_k6_n2_dt4.csv) and **0.530365** at [cap 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/map200_y_b6_s64_k6_n2_dt4.csv). Only the initial state and this endpoint were saved. The [Fig. 6 phase convention](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke/individual) remains unresolved. There is no 200-ion time series or experimental entropy comparison here.
+      The [200-ion calibration](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/map200.csv) uses the light shifts and center-of-mass mode from Fig. 6, driven $0.5\,\mathrm{kHz}$ below that mode with the spins initialized along $+y$. At 4 ms, the normalized total spin is **0.530666** at [bond cap 4](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/map200_y_b4_s64_k6_n2_dt4.csv) and **0.530365** at [cap 6](https://github.com/LionSR/gaussianx/blob/main/benchmarks/nonuniform_dicke/individual/map200_y_b6_s64_k6_n2_dt4.csv). Only the initial state and this 4 ms endpoint were saved; the [Fig. 6 phase convention](https://github.com/LionSR/gaussianx/tree/main/benchmarks/nonuniform_dicke/individual) remains unresolved, and no 200-ion time series or experimental entropy comparison is included.
 
 comparison:
   order: 165
@@ -340,10 +341,10 @@ comparison:
     - target: "1(c–g), 8"
       coverage: nonuniform-dicke.fig8
       calculation: >-
-        [60-ion echoes](nonuniform_dicke/README.md) with one, two and three groups and [individual couplings](nonuniform_dicke/individual/README.md).
-        [Magnetization and total spin](nonuniform_dicke/echo.csv) and [independent scores](nonuniform_dicke/scores.csv).
+        [60-ion echoes](nonuniform_dicke/README.md) with one, two, and three groups and [individual couplings](nonuniform_dicke/individual/README.md);
+        [magnetization and total spin](nonuniform_dicke/echo.csv) and [independent scores](nonuniform_dicke/scores.csv).
       limits: >-
-        Two clusters improve both initial states. The new prediction for Fig. 1(g) misses the late-time total spin from negative y. No distribution or subsystem entropy comparison.
+        Two clusters improve both initial states, but the Fig. 1(g) prediction misses the late-time total spin from $-y$, and neither distributions nor subsystem entropies are compared.
 
 audit:
   date: 2026-12-20

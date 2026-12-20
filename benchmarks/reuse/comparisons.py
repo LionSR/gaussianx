@@ -45,10 +45,10 @@ from matplotlib.figure import Figure
 from numpy.polynomial.hermite import hermgauss
 from numpy.polynomial.legendre import leggauss
 
-from gaussianx import fock, minimizers, operator, plotting, transformations, vqs
+from gaussianx import driver, fock, minimizers, operator, plotting, transformations, vqs
 from gaussianx.gaussian import bosons
 from gaussianx.observable import tangent
-from gaussianx.observable.linear_response import branch_derivative, flow_susceptibility
+from gaussianx.observable.response import branch_derivative, flow_susceptibility
 from gaussianx.transformations.displacement import WeylLangFirsov
 from gaussianx.vqs.exact_sector import (
     ExactKet,
@@ -731,31 +731,22 @@ def run_part3_integrators_and_response():
     def integrate(method: str, force_fn, dt: float):
         n_steps = int(round(T_end / dt))
         state0 = vqs.Coherent(jnp.zeros(2))
+        if method == "rk4":
+            _, xs = driver.RealTime(
+                lambda t: operator.Harmonic(I2, linear=jnp.array([-force_fn(t), 0.0])),
+                state0,
+                dt=dt,
+                integrator="rk4",
+            ).trajectory(n_steps, lambda st, *_: st.Delta_R[0])
+            return np.asarray(xs[1:])
+        if method != "heun":
+            raise ValueError(method)
 
-        def step_fn(carry, idx):
-            st = carry
+        def step_fn(st, idx):
             t = idx * dt
-            if method == "rk4":
-                k1 = rhs_forced(t, st, force_fn)
-                k2 = rhs_forced(
-                    t + 0.5 * dt, vqs.Coherent(st.Delta_R + 0.5 * dt * k1.Delta_R), force_fn
-                )
-                k3 = rhs_forced(
-                    t + 0.5 * dt, vqs.Coherent(st.Delta_R + 0.5 * dt * k2.Delta_R), force_fn
-                )
-                k4 = rhs_forced(
-                    t + dt, vqs.Coherent(st.Delta_R + dt * k3.Delta_R), force_fn
-                )
-                st_new = vqs.Coherent(
-                    st.Delta_R
-                    + (dt / 6.0) * (k1.Delta_R + 2.0 * k2.Delta_R + 2.0 * k3.Delta_R + k4.Delta_R)
-                )
-            elif method == "heun":
-                k1 = rhs_forced(t, st, force_fn)
-                k2 = rhs_forced(t + dt, vqs.Coherent(st.Delta_R + dt * k1.Delta_R), force_fn)
-                st_new = vqs.Coherent(st.Delta_R + 0.5 * dt * (k1.Delta_R + k2.Delta_R))
-            else:
-                raise ValueError(method)
+            k1 = rhs_forced(t, st, force_fn)
+            k2 = rhs_forced(t + dt, vqs.Coherent(st.Delta_R + dt * k1.Delta_R), force_fn)
+            st_new = vqs.Coherent(st.Delta_R + 0.5 * dt * (k1.Delta_R + k2.Delta_R))
             return st_new, st_new.Delta_R[0]
 
         _, xs = jax.lax.scan(step_fn, state0, jnp.arange(n_steps))
@@ -786,7 +777,7 @@ def run_part3_integrators_and_response():
             expected_ord = 4.0 if method == "rk4" else 2.0
             assert abs(order_est - expected_ord) < 0.15, f"{f_name} {method}: order={order_est}"
 
-    # Linear response χ(z) via `observable.linear_response.flow_susceptibility` vs exact 2/(1 - z²):
+    # Linear response χ(z) via `observable.response.flow_susceptibility` vs exact 2/(1 - z²):
     eta = 0.15
     omegas = np.linspace(0.0, 3.0, 121)
     zs = jnp.asarray(omegas + 1j * eta)
@@ -812,26 +803,11 @@ def run_part3_integrators_and_response():
     n_lr = int(round(T_lr / dt_lr))
     st0 = vqs.Coherent(jnp.zeros(2))
     H_step = operator.Harmonic(I2, linear=jnp.array([-1.0, 0.0]))
-    _, p_traj = jax.lax.scan(
-        lambda s, _: (
-            (s_n := vqs.Coherent(
-                s.Delta_R
-                + (dt_lr / 6.0)
-                * (
-                    (k1 := s.real_time_rhs(H_step).Delta_R)
-                    + 2.0 * (k2 := vqs.Coherent(s.Delta_R + 0.5 * dt_lr * k1).real_time_rhs(H_step).Delta_R)
-                    + 2.0 * (k3 := vqs.Coherent(s.Delta_R + 0.5 * dt_lr * k2).real_time_rhs(H_step).Delta_R)
-                    + vqs.Coherent(s.Delta_R + dt_lr * k3).real_time_rhs(H_step).Delta_R
-                )
-            )),
-            s.Delta_R[1],  # p(t) = x'(t) = impulse response g(t) = 2 sin(t)!
-        ),
-        st0,
-        None,
-        length=n_lr,
+    _, p_traj = driver.RealTime(H_step, st0, dt=dt_lr, integrator="rk4").trajectory(
+        n_lr, lambda s, *_: s.Delta_R[1]
     )
     ts_lr = np.arange(n_lr) * dt_lr
-    g_td = np.asarray(p_traj)
+    g_td = np.asarray(p_traj[:-1])
     # Trapezoid rule on ∫_0^{T_lr} g(t) e^{i (ω + i η) t} dt:
     w_trap = np.full(n_lr, dt_lr)
     w_trap[0] *= 0.5

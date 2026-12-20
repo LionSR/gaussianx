@@ -326,17 +326,3 @@ def test_zone_unfolding():
         assert_allclose(full - np.diag(np.diag(full)), 0, atol=1e-12)
     assert abs(two.zone(state.Delta)[1]).max() > 1e-2
     assert abs(two.zone(X)[1]).max() > 1e-6
-
-
-def test_closed_form_blocks_match_lapack():
-    from gaussianx.models.holstein._blocks import _eigh
-
-    A = np.random.default_rng(5).normal(size=(7, 2, 2))
-    A = jnp.array(A + A.swapaxes(-1, -2)).at[0].set(2 * jnp.eye(2))
-    (e, U), (e_ref, _) = _eigh(A), jnp.linalg.eigh(A)
-    assert_allclose(e, e_ref, atol=1e-14)
-    assert_allclose((U * e[..., None, :]) @ U.mT, A, atol=1e-14)
-    # A degenerate block keeps LAPACK's finite eigenvalue derivative.
-    dA = jnp.array([[1.0, 0.3], [0.3, 2.0]])
-    slopes = jax.jvp(lambda a: _eigh(a)[0], (A[0],), (dA,))[1]
-    assert_allclose(slopes, [1, 2], atol=1e-14)

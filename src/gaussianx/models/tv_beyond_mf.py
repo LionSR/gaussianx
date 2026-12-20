@@ -40,7 +40,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from .._compat import replace
+from copy import replace
 from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_gram
@@ -332,7 +332,8 @@ def tdvp_imag_time_1rdm(
 
     Returns final 1-RDM `P(tau_final)` and exact TDVP log-squared-norm
     $\ln\|\Psi_G(\tau_{\mathrm{final}})\|^2 = -2 \int_0^{\tau_{\mathrm{final}}} E(P(\tau))\,\mathrm{d}\tau$
-    integrated via RK4.
+    integrated via RK4. This is a fixed-time evolution: the log-norm depends on
+    `tau_final`, so no residual stops it early.
     """
     def field(P):
         return tv_energy_and_mf(P, adj, J=J, V=V)

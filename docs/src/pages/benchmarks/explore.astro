@@ -11,7 +11,7 @@ const { records, filters, spec } = explorer(index);
 <Page title={spec.title} search={false}>
   <Fragment set:html={markup(spec.intro, "docs/benchmarks/explore.md")} />
   <p>
-    <a href="../protocol/#benchmark-tags">How to read the tags</a> ·{" "}
+    <a href="../protocol/#benchmark-tags">Tag definitions</a> ·{" "}
     <a href="../queue/">Reproduction queue</a> · <a href="../data.json">Download data</a>
   </p>
   <div class="bench-explorer not-content">

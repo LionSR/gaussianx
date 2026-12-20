@@ -56,7 +56,7 @@ from jax import Array
 import numpy as np
 
 from .. import solvers
-from .._compat import replace
+from copy import replace
 from ..dynamics import rk4_step
 from ..gaussian import bosons as _bosons
 from ..minimizers import lbfgs as _lbfgs

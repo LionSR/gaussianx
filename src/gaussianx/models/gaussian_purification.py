@@ -33,7 +33,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
-from .._compat import replace
+from copy import replace
 from ..gaussian import fermions, metaplectic
 from ..geometry.manifolds import UnitaryGroupManifold
 from ..minimizers import ManifoldProblem, minimize_multistart

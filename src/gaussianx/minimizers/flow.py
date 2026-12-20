@@ -1,4 +1,4 @@
-"""Imaginary-time flow as a minimizer, and the integrator steps it shares with `driver`."""
+"""Imaginary-time flow as a minimizer."""
 
 from __future__ import annotations
 
@@ -11,35 +11,13 @@ import jax
 import jax.numpy as jnp
 
 from .. import dynamics
-from ..geometry.phase import needs_retraction
 from ..solvers import SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem
-
-_STEPPERS = {
-    "rk4": dynamics.rk4_step,
-    "midpoint": dynamics.midpoint_step,
-    "gl4": dynamics.gl4_step,
-}
-
-
-def _validate_integrator(integrator: str) -> str:
-    if integrator not in _STEPPERS:
-        raise ValueError(
-            f"Unknown integrator {integrator!r}; expected one of {tuple(_STEPPERS)}."
-        )
-    return integrator
-
 
 def _resolve_retract_fn(state, retract_fn):
     if retract_fn is not None:
         return retract_fn
     return (lambda x: x.retract()) if hasattr(state, "retract") else None
-
-
-def _step(rhs, state, dt, args, *, velocity=None, integrator: str = "rk4"):
-    """One autonomous step of `rhs(state, *args)`, retracted if the state requires it."""
-    z = _STEPPERS[integrator](rhs, state, dt, *args, k1=velocity)
-    return z.retract() if needs_retraction(z) else z
 
 
 @jax.tree_util.register_dataclass
@@ -82,7 +60,7 @@ class ImaginaryTimeFlow(AbstractMinimizer):
     ftol: float | None = field(default=None, metadata={"static": True})
 
     def __post_init__(self):
-        _validate_integrator(self.integrator)
+        dynamics.stepper(self.integrator)
 
     @eqx.filter_jit
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
@@ -107,7 +85,7 @@ class ImaginaryTimeFlow(AbstractMinimizer):
 
         def advance(carry):
             y, i, v, _, value = carry
-            y = _step(flow, y, self.dt, (), velocity=v, integrator=self.integrator)
+            y = dynamics.step(self.integrator, lambda z, _t: flow(z), y, 0.0, self.dt, k1=v)
             i = i + 1
             if periodic:
                 y = jax.lax.cond((i % self.retract_every) == 0, retract, lambda x: x, y)

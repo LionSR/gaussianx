@@ -21,14 +21,15 @@ from ...gaussian import transition
 from ...gaussian.fock_slater import slater_fock_amplitude
 from ...quadrature import su2_spin_grid
 from ...vqs.gaussian import BosonKet
-from ...vqs.gaussian_sum import (
-    GaussianSum,
-    SlaterKet,
-    _apply_symmetry_perms,
+from ...vqs.gaussian_sum import GaussianSum, SlaterKet
+from ...vqs.gaussian_sum.branches import (
     _normalize_boson_ket,
-    _normalize_symmetry_weights,
     _pairwise_batched,
     _pairwise_map,
+)
+from ...vqs.gaussian_sum.projection import (
+    _apply_symmetry_perms,
+    _normalize_symmetry_weights,
     project_su2_spin,
 )
 from ...vqs.slater import SpinSlater

@@ -1,5 +1,4 @@
 title: Kondo screening in a cavity
-id: cavity-enhanced-kondo-effect-arxiv240414148
 illustration: cavity-kondo
 label: Cavity Kondo effect
 order: 180
@@ -28,30 +27,21 @@ papers:
       fig2: S3.F2
       fig3: S3.F3
       fig4: S4.F4
-method_label: Mochida & Ashida (2024) · Method and code
 
 citation: |-
   J. Mochida and Y. Ashida, *Cavity-enhanced Kondo effect*, Phys. Rev. B **110**, 035158 (2024), [arXiv:2404.14148](https://arxiv.org/abs/2404.14148).
 
-method: |-
-  A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
-
-  We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold. The reported runs used conjugate gradients. The current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$ and poor person’s scaling.
-
-modules: |-
-  `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
-compute: Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
 notes:
   - id: note-check-the-electron-count-in-fig-4
     note: Check the electron count in Fig. 4
     tags: [s3, c4, inferred, parameters]
     refs: [fig4, eq29]
     body: |-
-      The [Fig. 4][fig4] caption gives $N_{\mathrm e}=70$. At $\eta=1.4$, [Eq. (29)][eq29] predicts $T_{\mathrm K}/T_{\mathrm K0}=1.0135$ for $j=0.85$. The dashed curve ends near $1.0078$. Figs. [2(b,d)][fig2] and [3][fig3] suggest testing $N_{\mathrm e}=122$.
+      The [Fig. 4][fig4] caption gives $N_{\mathrm e}=70$, for which [Eq. (29)][eq29] predicts $T_{\mathrm K}/T_{\mathrm K0}=1.0135$ for $j=0.85$ at $\eta=1.4$, whereas the dashed curve ends near $1.0078$; Figs. [2(b,d)][fig2] and [3][fig3] suggest testing $N_{\mathrm e}=122$.
 
-      For each count, use one point on the $j=1$ curve at $g/T_{\mathrm K0}\simeq0.015$ to set the common cutoff $D$ in $T_{\mathrm K0}=D e^{-1/j}$ ([Appendix C][appc]). The maximum vertical difference at the other 11 sampled points across four curves is 41 pixels for 70 electrons and less than one pixel for 122. The plotted strokes are several pixels thick. This supports 122 for the dashed curves, without establishing the original inputs. The variational calculation still uses 70.
+      For each count, one point on the $j=1$ curve at $g/T_{\mathrm K0}\simeq0.015$ sets the common cutoff $D$ in $T_{\mathrm K0}=D e^{-1/j}$ ([Appendix C][appc]). Across the other 11 sampled points on the four curves, the maximum vertical difference is 41 pixels for 70 electrons and less than one pixel for 122, compared with plotted strokes several pixels thick. This supports 122 for the dashed curves without establishing the original inputs, while the variational calculation still uses 70.
 
-      Run `python benchmarks/methods/check_reproduction.py` to compare both counts. The script lists the sampled pixel coordinates.
+      Run `python benchmarks/methods/check_reproduction.py` to compare both counts and list the sampled pixel coordinates.
 
   - id: note-check-the-units-and-parameter-ranges-in-fig-2
     note: Check the units and parameter ranges in Fig. 2
@@ -61,13 +51,13 @@ notes:
         tags: [convention]
         refs: [fig2, eq12, eq13, eqa17, eqc2]
         body: |-
-          The electron momentum $\hat P_{\mathrm e}=\sum_{k,\sigma}\hbar k\,\hat c^\dagger_{k\sigma}\hat c_{k\sigma}$ already includes $\hbar$. Completing the square gives $-g^2\hat P_{\mathrm e}^2/(m\Omega^2)$. [Eq. (C2)][eqc2] writes the same term with the wave number $k$ and an explicit $\hbar^2$. The printed forms of (12), (13) and (A17) multiply $\hat P_{\mathrm e}^2$ by an extra $\hbar^2$. The expressions agree in the paper’s units, where $\hbar=1$. The HTML version numbers (A17) and (C2) as (46) and (58).
+          Because the electron momentum $\hat P_{\mathrm e}=\sum_{k,\sigma}\hbar k\,\hat c^\dagger_{k\sigma}\hat c_{k\sigma}$ already includes $\hbar$, completing the square yields $-g^2\hat P_{\mathrm e}^2/(m\Omega^2)$, which [Eq. (C2)][eqc2] writes with the wave number $k$ and an explicit $\hbar^2$. The printed forms of (12), (13), and (A17) multiply $\hat P_{\mathrm e}^2$ by an extra $\hbar^2$, although the expressions agree in the paper’s units where $\hbar=1$. In the HTML version, (A17) and (C2) are numbered (46) and (58).
       - key: ranges
         title: Plotted ranges in [Figs. 2(c,d)][fig2]
         tags: [parameters]
         refs: [fig2]
         body: |-
-          The Fig. 2(c) caption states $\eta \le 1$, whereas the 13 plotted markers (10 steps of $\Delta\eta = 0.1$ plus 2 steps of $\Delta\eta = 0.2$, identical to [Fig. 4][fig4]) extend to $\eta = 1.4$. The Fig. 2(d) caption states $\eta \le 0.7$, whereas the blue $j = 0.75$ curve descends to $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0} = 0.950$, corresponding to $\eta = 1.4$ in Fig. 2(b). Also, the Fig. 2(b) caption swaps the spin symbols $\vec{s}_{\mathrm{imp}}\cdot\vec{S}(x)$ relative to [Eq. (21)][eq21]'s $\vec{S}_{\mathrm{imp}}\cdot\vec{s}(x)$.
+          The Fig. 2(c) caption states $\eta \le 1$, whereas the 13 plotted markers (10 steps of $\Delta\eta = 0.1$ plus 2 steps of $\Delta\eta = 0.2$, identical to [Fig. 4][fig4]) extend to $\eta = 1.4$. The Fig. 2(d) caption states $\eta \le 0.7$, whereas the blue $j = 0.75$ curve descends to $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0} = 0.950$, corresponding to $\eta = 1.4$ in Fig. 2(b). In addition, the Fig. 2(b) caption swaps the spin symbols $\vec{s}_{\mathrm{imp}}\cdot\vec{S}(x)$ relative to $\vec{S}_{\mathrm{imp}}\cdot\vec{s}(x)$ in [Eq. (21)][eq21].
 
   - id: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
     note: Specify the cutoff, filling and momentum dependence of the exchange
@@ -77,9 +67,9 @@ notes:
         tags: [inferred, missing, parameters]
         refs: [fig2, fig3, fig4, eq13]
         body: |-
-          The paper fixes $\hbar = k_{\mathrm{B}} = m = \omega_{\mathrm{c}} = 1$ and $N_{\mathrm{e}} \in \{70, 122\}$, without printing the momentum cutoff $N_\Lambda$ or ring length $L$. Under [Eq. (13)][eq13], every term scales as $(2\pi/L)^2$, so the ground state, $T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0}$, $\xi_{\mathrm{K}}(\eta)/\xi_{\mathrm{K}0}$, and $\hbar\omega_{\mathrm{c}}\delta N_{\mathrm{ph}}/(k_{\mathrm{B}}T_{\mathrm{K}0})$ are strictly invariant under $L$. Only $g/T_{\mathrm{K}0}$ and $S_{\mathrm{EE}}$ depend on $E_{\mathrm{F}} = \frac{1}{2}(2\pi n_{\mathrm{F}}/L)^2$. We use exact half-filled cutoffs $N_\Lambda = 35$ ($M = 71$) for $N_{\mathrm{e}} = 70$ and $N_\Lambda = 61$ ($M = 123$) for $N_{\mathrm{e}} = 122$, with $L = 31$ ($E_{\mathrm{F}} = 6.29$) for Figs. [2(c)][fig2] & [4][fig4], $L = 90$ ($E_{\mathrm{F}} = 0.75$ at $N_{\mathrm{e}}=70$ and $2.27$ at $N_{\mathrm{e}}=122$) for Figs. 2(a, b, d) & [3(a)][fig3], and $L = 115$ ($E_{\mathrm{F}} = 1.39$) for Fig. 3(b).
+          The paper fixes $\hbar = k_{\mathrm{B}} = m = \omega_{\mathrm{c}} = 1$ and $N_{\mathrm{e}} \in \{70, 122\}$, without printing the momentum cutoff $N_\Lambda$ or ring length $L$. Under [Eq. (13)][eq13], every term scales as $(2\pi/L)^2$, so the ground state, $T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0}$, $\xi_{\mathrm{K}}(\eta)/\xi_{\mathrm{K}0}$, and $\hbar\omega_{\mathrm{c}}\delta N_{\mathrm{ph}}/(k_{\mathrm{B}}T_{\mathrm{K}0})$ are strictly invariant under $L$, while only $g/T_{\mathrm{K}0}$ and $S_{\mathrm{EE}}$ depend on $E_{\mathrm{F}} = \frac{1}{2}(2\pi n_{\mathrm{F}}/L)^2$. We use exact half-filled cutoffs $N_\Lambda = 35$ ($M = 71$) for $N_{\mathrm{e}} = 70$ and $N_\Lambda = 61$ ($M = 123$) for $N_{\mathrm{e}} = 122$, with $L = 31$ ($E_{\mathrm{F}} = 6.29$) for Figs. [2(c)][fig2] and [4][fig4], $L = 90$ ($E_{\mathrm{F}} = 0.75$ at $N_{\mathrm{e}}=70$ and $2.27$ at $N_{\mathrm{e}}=122$) for Figs. 2(a, b, d) and [3(a)][fig3], and $L = 115$ ($E_{\mathrm{F}} = 1.39$) for Fig. 3(b).
 
-          Each $L$ is a one-parameter fit to a published feature, as the comments in the benchmark script state. $L = 31$ reproduces the $g/T_{\mathrm{K}0}$ range $[0, 0.022]$ of Figs. 2(c) and 4. $L = 90$ reproduces the depth of the Eq. (A18) dip in Fig. 2(a) at $N_{\mathrm{e}} = 70$ and the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a) ($[0, 0.045]$) at $N_{\mathrm{e}} = 122$. $L = 115$ reproduces the $S_{\mathrm{EE}}$ peaks $0.068$–$0.073$ of Fig. 3(b). Panels 3(a) and 3(b) model the same 122 electrons with different $L$. A quantity used to fit $L$ is not evidence of agreement. The evidence on this page is limited to the $L$-invariant quantities: $T_{\mathrm{K}}/T_{\mathrm{K}0}$ and $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$ under Eq. (13), ratios of $\delta N_{\mathrm{ph}}$ peaks and of $\xi_{\mathrm{K}0}$, and, qualitatively, the $\eta$ of the $S_{\mathrm{EE}}$ peak.
+          As noted in the benchmark script, each value of $L$ is a one-parameter fit to a published feature: $L = 31$ reproduces the $g/T_{\mathrm{K}0}$ range $[0, 0.022]$ of Figs. 2(c) and 4; $L = 90$ reproduces the depth of the Eq. (A18) dip in Fig. 2(a) at $N_{\mathrm{e}} = 70$ and the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a) ($[0, 0.045]$) at $N_{\mathrm{e}} = 122$; and $L = 115$ reproduces the $S_{\mathrm{EE}}$ peaks $0.068$–$0.073$ of Fig. 3(b), so panels 3(a) and 3(b) model the same 122 electrons with different ring lengths. Because a quantity used to fit $L$ does not constitute independent evidence of agreement, the comparisons on this page are restricted to $L$-invariant quantities: $T_{\mathrm{K}}/T_{\mathrm{K}0}$ and $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$ under Eq. (13), ratios of $\delta N_{\mathrm{ph}}$ peaks and of $\xi_{\mathrm{K}0}$, and, qualitatively, the $\eta$ of the $S_{\mathrm{EE}}$ peak.
       - key: parity
         title: Closed-shell parity and the Kondo singlet
         tags: [convention]
@@ -91,9 +81,9 @@ notes:
         tags: [parameters, formula]
         refs: [fig2(a), eqa18]
         body: |-
-          Write $\Delta(\eta) = T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0} - 1$. Main-text Eq. (13) ($J_{kk'} = J_0$) gives $\Delta(1)/\Delta(3) = 0.72$ for $j = 0.6, 0.7, 0.8$, and this ratio does not depend on $L$. The same equation matches the $L$-invariant endpoints of published Fig. 2(c) and Fig. 4 to `0.04%`. Published Fig. 2(a) instead shows a $j$-dependent dip at $\eta = 1$ ($\Delta(1)/\Delta(3) = 0.535, 0.502, 0.456$). We do not reproduce this dip.
+          Defining $\Delta(\eta) = T_{\mathrm{K}}(\eta)/T_{\mathrm{K}0} - 1$, main-text Eq. (13) ($J_{kk'} = J_0$) gives an $L$-independent ratio $\Delta(1)/\Delta(3) = 0.72$ for $j = 0.6, 0.7, 0.8$ and matches the $L$-invariant endpoints of published Fig. 2(c) and Fig. 4 to `0.04%`. By contrast, published Fig. 2(a) exhibits a $j$-dependent dip at $\eta = 1$ ($\Delta(1)/\Delta(3) = 0.535, 0.502, 0.456$) that Eq. (13) does not reproduce.
 
-          The $O(\xi_g^2)$ momentum-dependent exchange $J_{kk'} = \big(1 - \frac{1}{2}\xi_g^2(k - k')^2\big) J_0$ of [Appendix A][appa] [Eq. (A18)][eqa18] gives `0.56, 0.50, 0.42` at $L = 90$. Its relative size $\xi_g^2(k - k')^2$ scales as $1/L^2$ at fixed $\eta$, so $L$ sets the depth of the dip, and $L = 90$ was chosen to produce it. The value `0.50` at $j = 0.7$ is therefore a one-parameter fit, not a prediction. Appendix A states that including this term "only leads to minuscule changes in the results and does not affect the conclusions of this paper". What produces the published dip remains open. Panel 2(a) plots Eq. (A18) at the fitted $L$ (solid + markers) and Eq. (13) (dashed).
+          The $O(\xi_g^2)$ momentum-dependent exchange $J_{kk'} = \big(1 - \frac{1}{2}\xi_g^2(k - k')^2\big) J_0$ of [Appendix A][appa] [Eq. (A18)][eqa18] yields `0.56, 0.50, 0.42` at $L = 90$. Because its relative size $\xi_g^2(k - k')^2$ scales as $1/L^2$ at fixed $\eta$, the ring length $L$ directly sets the depth of the dip, and $L = 90$ was chosen to fit it; the value `0.50` at $j = 0.7$ is therefore a one-parameter fit rather than a prediction. Appendix A states that including this term "only leads to minuscule changes in the results and does not affect the conclusions of this paper", so the origin of the published dip remains unresolved. Panel 2(a) plots both Eq. (A18) at the fitted $L$ (solid with markers) and Eq. (13) (dashed).
 
   - id: note-independent-checks-against-exact-diagonalization-and-the-zero-coupling-limit
     note: Independent checks against exact diagonalization and the zero-coupling limit
@@ -101,7 +91,16 @@ notes:
     body: |-
       The unit suite `test/variational/test_cavity_kondo.py` verifies `CavityKondoHamiltonian` against `ParityKondoHamiltonian` at $\eta = 0$ and against exact 128-dimensional dense Fock diagonalization (`gaussianx.fock`, $M = 3$, both $\sigma_{\mathrm{imp}}^x = \pm 1$, with and without $J_{kk'}$) across pure Slater, paired, singular $\langle P \rangle = 0$, and thermal states to `< 1e-12`, and certifies exact $L$-invariance to `< 1e-7`.
 
-content:
+methods:
+  - name: Mochida & Ashida (2024) · Method and code
+    settings: |-
+      A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
+
+      We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold; the reported runs used conjugate gradients, whereas the current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$, and poor person’s scaling.
+    modules: |-
+      `gaussianx.models.cavity_kondo`, `gaussianx.transformations.parity` (`SpinParityDecoupling`), `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2404_14148.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_kondo/reproduce_2404_14148.py)
+    compute: Apple Silicon CPU (`arm64`, `OMP_NUM_THREADS=2`), `213.4 s` total (`3.4 s` for `--plot-only`).
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -112,17 +111,18 @@ content:
           description: Cavity-enhanced $T_{\mathrm{K}}/T_{\mathrm{K}0}$, screening length $\xi_{\mathrm{K}}/\xi_{\mathrm{K}0}$, and universal $g/T_{\mathrm{K}0}$ collapse
           refs: [fig2]
           tags: [partial, parameters]
-          detail: Ring length fitted per panel. The dip in (a) is not reproduced.
+          detail: Ring length fitted per panel; the dip in (a) is not reproduced.
         - item: Fig. 3(a, b)
           description: Kondo-induced virtual photon energy $\hbar\omega_{\mathrm{c}}\delta N_{\mathrm{ph}}/(k_{\mathrm{B}}T_{\mathrm{K}0})$ and entanglement entropy $S_{\mathrm{EE}}(\eta)$
           refs: [fig3]
           tags: [partial, parameters]
-          detail: Two ring lengths, each fitted, for the same 122 electrons
+          detail: Two fitted ring lengths for the same 122 electrons
         - refs: [fig4]
           description: Variational non-Gaussian state vs. analytical poor person's scaling Eq. (29)
           tags: [compared]
-          detail: Analytical settings. Variational curves use 70 electrons. Horizontal scale from fitted L = 31.
+          detail: Analytical settings; variational curves use 70 electrons, with the horizontal scale set by fitted L = 31.
 
+results:
   - divider: true
 
   - section: Fig. 2 (`2404.14148`) — Cavity-Enhanced Kondo Temperature, Screening Length, and Universal Scaling
@@ -139,9 +139,9 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig2.webp
         alt: gaussianx 2404.14148 Fig. 2
       result: |-
-        Each ring length $L$ below is a one-parameter fit to the published feature named with it ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)). Those features agree by construction and are not evidence.
+        Each ring length $L$ below is a one-parameter fit to the published feature named alongside it ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)), so those fitted features agree by construction rather than serving as independent tests.
 
-        In panel (a) ($N_{\mathrm{e}} = 70$, $N_\Lambda = 35$), main-text [Eq. (13)][eq13] (dashed) gives $T_{\mathrm{K}}(1)/T_{\mathrm{K}0} = 1.0258, 1.0178, 1.0130$ and $T_{\mathrm{K}}(3)/T_{\mathrm{K}0} = 1.0359, 1.0247, 1.0181$ for $j = 0.6, 0.7, 0.8$ (read from the figure: `1.0163, 1.0105, 1.0062` at $\eta = 1$ and `1.0306, 1.0210, 1.0149` at $\eta = 3$). These values do not depend on $L$. The ratio $(T_{\mathrm{K}}(1)/T_{\mathrm{K}0} - 1)/(T_{\mathrm{K}}(3)/T_{\mathrm{K}0} - 1)$ is `0.72` for all three $j$, against the figure readings `0.535, 0.502, 0.456`, so Eq. (13) does not produce the dip at $\eta = 1$. Appendix A [Eq. (A18)][eqa18] (solid) gives `1.0175, 1.0102, 1.0059` and `1.0312, 1.0205, 1.0141` and ratios `0.56, 0.50, 0.42`, but only at $L = 90$, which was chosen to fit this dip. The correction scales as $1/L^2$, and the paper calls its effect minuscule ([exchange note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-exchange)). In panel (c) ([Eq. 13][eq13]), all four curves $j = 0.85, 0.90, 0.95, 1.00$ collapse onto one universal curve at small $g/T_{\mathrm{K}0}$ and end at `1.0134, 1.0118, 1.0105, 1.0094` at $\eta = 1.4$ (read from the figure: `1.0138, 1.0121, 1.0108, 1.0096`, within `0.04%`). These endpoints do not depend on $L$. The horizontal range ($g/T_{\mathrm{K}0} \le 0.022$) is set by $L = 31$, which was fitted to it. In panels (b, d) ($N_{\mathrm{e}} = 122$, $N_\Lambda = 61$), the exact continuous Fourier screening integral satisfies $\mathrm{Tr}\,\chi \in [-0.74986, -0.74978]$ and reproduces the bare length ratios $\xi_{\mathrm{K}0}(0.85)/\xi_{\mathrm{K}0}(0.75) = 0.801$ and $\xi_{\mathrm{K}0}(0.90)/\xi_{\mathrm{K}0}(0.75) = 0.776$ (grid-step ratios read from the figure: `0.788` and `0.760`). Because $I(r)$ carries $2k_{\mathrm{F}}$ Friedel oscillations, the $1-f = 0.97$ shrinkage magnitude depends on $N_\Lambda$ and grid discretization: our smooth continuous integral shrinks monotonically to `0.9728, 0.9847, 0.9877` at $\eta = 2.8$ (vs. `0.9425, 0.9587, 0.9704` on the published discrete grid) and collapses onto a single curve at small $g/T_{\mathrm{K}0}$ in (d). The length ratios do not depend on $L$. The horizontal scale of (d) is set by $L = 90$, which was fitted to the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a).
+        In panel (a) ($N_{\mathrm{e}} = 70$, $N_\Lambda = 35$), main-text [Eq. (13)][eq13] (dashed) gives $L$-independent values $T_{\mathrm{K}}(1)/T_{\mathrm{K}0} = 1.0258, 1.0178, 1.0130$ and $T_{\mathrm{K}}(3)/T_{\mathrm{K}0} = 1.0359, 1.0247, 1.0181$ for $j = 0.6, 0.7, 0.8$ (read from the figure: `1.0163, 1.0105, 1.0062` at $\eta = 1$ and `1.0306, 1.0210, 1.0149` at $\eta = 3$). The ratio $(T_{\mathrm{K}}(1)/T_{\mathrm{K}0} - 1)/(T_{\mathrm{K}}(3)/T_{\mathrm{K}0} - 1)$ is `0.72` for all three $j$, against the figure readings `0.535, 0.502, 0.456`, so Eq. (13) does not produce the dip at $\eta = 1$. Appendix A [Eq. (A18)][eqa18] (solid) yields `1.0175, 1.0102, 1.0059` and `1.0312, 1.0205, 1.0141` with ratios `0.56, 0.50, 0.42`, but only at $L = 90$, which was chosen to fit this dip; the correction scales as $1/L^2$, and the paper describes its effect as minuscule ([exchange note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-exchange)). In panel (c) ([Eq. 13][eq13]), all four curves ($j = 0.85, 0.90, 0.95, 1.00$) collapse onto one universal curve at small $g/T_{\mathrm{K}0}$ and end at the $L$-independent values `1.0134, 1.0118, 1.0105, 1.0094` at $\eta = 1.4$ (read from the figure: `1.0138, 1.0121, 1.0108, 1.0096`, within `0.04%`), while the horizontal range ($g/T_{\mathrm{K}0} \le 0.022$) is set by the fitted $L = 31$. In panels (b, d) ($N_{\mathrm{e}} = 122$, $N_\Lambda = 61$), the exact continuous Fourier screening integral satisfies $\mathrm{Tr}\,\chi \in [-0.74986, -0.74978]$ and reproduces the bare length ratios $\xi_{\mathrm{K}0}(0.85)/\xi_{\mathrm{K}0}(0.75) = 0.801$ and $\xi_{\mathrm{K}0}(0.90)/\xi_{\mathrm{K}0}(0.75) = 0.776$ (grid-step ratios read from the figure: `0.788` and `0.760`). Because $I(r)$ carries $2k_{\mathrm{F}}$ Friedel oscillations, the $1-f = 0.97$ shrinkage magnitude depends on $N_\Lambda$ and grid discretization: our smooth continuous integral shrinks monotonically to `0.9728, 0.9847, 0.9877` at $\eta = 2.8$ (versus `0.9425, 0.9587, 0.9704` on the published discrete grid) and collapses onto a single curve at small $g/T_{\mathrm{K}0}$ in (d). While the length ratios do not depend on $L$, the horizontal scale of (d) is set by $L = 90$, which was fitted to the $g/T_{\mathrm{K}0}$ ranges of Figs. 2(d) and 3(a).
 
   - divider: true
 
@@ -159,11 +159,11 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig3.webp
         alt: gaussianx 2404.14148 Fig. 3
       result: |-
-        Both panels use $N_{\mathrm{e}} = 122$ ($N_\Lambda = 61$), but with two different ring lengths, each fitted to the panel it is used for ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)). Quantities that depend on $L$ therefore agree by construction and are not evidence.
+        Both panels use $N_{\mathrm{e}} = 122$ ($N_\Lambda = 61$) with two different ring lengths, each fitted to the panel in which it is used ([cutoff note](#note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange-cutoff)), so quantities that depend on $L$ agree by construction rather than serving as independent tests.
 
-        In panel (a), $L = 90$ was fitted to the published horizontal range $g/T_{\mathrm{K}0} \le 0.045$, so the endpoints $0.0405, 0.0363, 0.0329$ at $\eta = 1.0$ for $j = 0.75, 0.80, 0.85$ (read from the figure: `0.0404, 0.0362, 0.0328`) are not a comparison. The $L$-invariant comparisons are these. All three curves collapse onto one universal scaling curve $h(g/T_{\mathrm{K}0})$ at small $g/T_{\mathrm{K}0}$ and turn over near $\eta \approx 0.7$, with peak ratios `1.000 : 0.908 : 0.833` against the figure readings `1.000 : 0.909 : 0.836`. The peak heights themselves disagree: at $N_\Lambda = 61$ they are `6.06, 5.51, 5.05 × 10⁻³` against `4.28, 3.89, 3.58 × 10⁻³` read from the figure. Our heights divided by the readings are `1.416, 1.415, 1.410`, roughly $\sqrt{2}$ for all three $j$, which suggests a convention factor (for example in $\xi_g$ or $\langle \hat P_{\mathrm e}^2\rangle$) rather than the UV cutoff. No larger-cutoff run is saved.
+        In panel (a), $L = 90$ was fitted to the published horizontal range $g/T_{\mathrm{K}0} \le 0.045$, so the endpoints $0.0405, 0.0363, 0.0329$ at $\eta = 1.0$ for $j = 0.75, 0.80, 0.85$ (read from the figure: `0.0404, 0.0362, 0.0328`) are not an independent comparison. Among the $L$-invariant features, all three curves collapse onto one universal scaling curve $h(g/T_{\mathrm{K}0})$ at small $g/T_{\mathrm{K}0}$ and turn over near $\eta \approx 0.7$, with peak ratios `1.000 : 0.908 : 0.833` against the figure readings `1.000 : 0.909 : 0.836`. The peak heights themselves disagree: at $N_\Lambda = 61$ they are `6.06, 5.51, 5.05 × 10⁻³` against `4.28, 3.89, 3.58 × 10⁻³` read from the figure. Their ratios to the figure readings are `1.416, 1.415, 1.410`, close to $\sqrt{2}$ for all three $j$, which suggests a convention factor (for example in $\xi_g$ or $\langle \hat P_{\mathrm e}^2\rangle$) rather than a UV-cutoff effect; no larger-cutoff run is saved.
 
-        In panel (b), $L = 115$ ($E_{\mathrm{F}} = 1.39$) was fitted to the published $S_{\mathrm{EE}}$ peaks, so the peaks `0.0690, 0.0706, 0.0720, 0.0731` at $\eta = 1.0$ for $j = 0.70, 0.80, 0.90, 1.00$ (read from the figure: `0.0685, 0.0701, 0.0715, 0.0728`) are not a comparison. At the same fitted $L$, $S_{\mathrm{EE}}$ decays monotonically in the deep-strong-coupling regime to `0.0437–0.0463` at $\eta = 3.0$ (read from the figure: `0.0466–0.0495`). The peak position near $\eta = 1$ does not depend on $L$, which only rescales $\xi_g^2\langle \hat P_{\mathrm e}^2\rangle$. The position and the decay reflecting asymptotic light–matter decoupling are a qualitative comparison. $S_{\mathrm{EE}}$ has not been computed at the $L = 90$ of panel (a).
+        In panel (b), $L = 115$ ($E_{\mathrm{F}} = 1.39$) was fitted to the published $S_{\mathrm{EE}}$ peaks, so the peak heights `0.0690, 0.0706, 0.0720, 0.0731` at $\eta = 1.0$ for $j = 0.70, 0.80, 0.90, 1.00$ (read from the figure: `0.0685, 0.0701, 0.0715, 0.0728`) are not an independent comparison. At the same fitted $L$, $S_{\mathrm{EE}}$ decays monotonically in the deep-strong-coupling regime to `0.0437–0.0463` at $\eta = 3.0$ (read from the figure: `0.0466–0.0495`). Because $L$ only rescales $\xi_g^2\langle \hat P_{\mathrm e}^2\rangle$, the peak position near $\eta = 1$ does not depend on $L$, so both the peak location and the high-$\eta$ decay reflecting asymptotic light–matter decoupling provide a qualitative comparison; $S_{\mathrm{EE}}$ has not been computed at the $L = 90$ value used in panel (a).
 
   - divider: true
 
@@ -182,7 +182,7 @@ content:
         image: mochida_2024_cavity_kondo/repro_2404_fig4.webp
         alt: gaussianx 2404.14148 Fig. 4
       result: |-
-        For the four solid curves, the variational calculation at $N_{\mathrm e}=70$, $N_\Lambda=35$, $L=31$ and $\eta=1.4$ gives $1.0134, 1.0118, 1.0105, 1.0094$. Readings from the figure are about $1.0138, 1.0121, 1.0108, 1.0096$. These values do not depend on $L$, but the horizontal positions do: $L = 31$ was fitted to the published range $g/T_{\mathrm{K}0} \le 0.022$. The overlay shows [Eq. (29)][eq29] at both 70 (dashed) and 122 (dash-dot). Its horizontal scale for 122 is calibrated to an endpoint. The [electron-count check](#note-check-the-electron-count-in-fig-4) tests both counts with the same calibration procedure.
+        For the four solid curves, the variational calculation at $N_{\mathrm e}=70$, $N_\Lambda=35$, $L=31$, and $\eta=1.4$ yields $1.0134, 1.0118, 1.0105, 1.0094$, compared with figure readings of about $1.0138, 1.0121, 1.0108, 1.0096$. Although these vertical endpoints do not depend on $L$, the horizontal positions do, since $L = 31$ was fitted to the published range $g/T_{\mathrm{K}0} \le 0.022$. The overlay plots [Eq. (29)][eq29] for both 70 (dashed) and 122 (dash-dot) electrons, with the horizontal scale for 122 calibrated to an endpoint, while the [electron-count check](#note-check-the-electron-count-in-fig-4) tests both counts under the same calibration procedure.
 
 comparison:
   order: 103
@@ -194,7 +194,7 @@ comparison:
         `SpinParityDecoupling`
       limits: >-
         Compares Figs. 2–4 and checks the singlet sum rule and 128-dimensional Fock ED (`< 1e-12`).
-        The ring length is fitted per panel, so only quantities independent of it count as agreement.
-        Eq. (13) does not produce the dip in Fig. 2(a).
-        The [Fig. 4 check](methods/check_reproduction.py) supports 122 electrons for the analytical
-        curves after calibrating one point. The caption and variational run use 70.
+        Because the ring length is fitted per panel, only quantities independent of it count as agreement,
+        and Eq. (13) does not produce the dip in Fig. 2(a).
+        After calibrating one point, the [Fig. 4 check](methods/check_reproduction.py) supports 122
+        electrons for the analytical curves, whereas the caption and variational run use 70.

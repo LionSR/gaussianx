@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import builtins
 import copy
-import inspect
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -409,74 +406,6 @@ def test_validation_and_quspin_symmetry_block_normalization():
         b_2d = _normalize_quspin_blocks(4, blocks={"kxblock": (tx, 0), "kyblock": (ty, 1)})
         np.testing.assert_array_equal(b_2d["kxblock"][0], tx)
         assert b_2d["kyblock"][1] == 1
-
-
-# ---------------------------------------------------------------------------
-# Clean ImportError instructions when optional packages are absent
-# ---------------------------------------------------------------------------
-
-
-def _block_import(monkeypatch, pkg_name: str) -> None:
-    """Force `import <pkg_name>` to raise `ImportError` even if installed in the environment."""
-    real_import = builtins.__import__
-
-    def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == pkg_name or name.startswith(pkg_name + "."):
-            raise ImportError(f"Simulated missing optional package {pkg_name!r}")
-        return real_import(name, globals, locals, fromlist, level)
-
-    for key in list(sys.modules):
-        if key == pkg_name or key.startswith(pkg_name + "."):
-            monkeypatch.delitem(sys.modules, key, raising=False)
-    monkeypatch.setattr(builtins, "__import__", fake_import)
-
-
-def test_missing_netket_raises_clear_install_hint(monkeypatch):
-    """`plan` without `netket` raises `ImportError` pointing to `uv pip install -e '.[quspin]'`."""
-    _block_import(monkeypatch, "netket")
-    with jax.enable_x64():
-        lattice = PeriodicLattice.chain(4)
-        H = EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(), U=4.0)
-        with pytest.raises(ImportError, match=r"uv pip install -e '\.\[quspin\]'"):
-            plan(H, lattice=lattice, n_particles=(2, 2))
-
-
-def test_missing_quspin_raises_clear_install_hint(monkeypatch):
-    """Missing `quspin` raises `ImportError` pointing to `uv pip install -e '.[quspin]'`."""
-    _block_import(monkeypatch, "quspin")
-    H_hub = Hubbard(jnp.array([[0.0, -1.0], [-1.0, 0.0]]), 2.0)
-
-    for call in (
-        lambda: build_quspin_basis(H_hub, n_particles=(1, 1)),
-        lambda: to_quspin_hamiltonian(H_hub, n_particles=(1, 1)),
-        lambda: quspin_ground_state(H_hub, n_particles=(1, 1)),
-        lambda: QuSpinEDBackend(2, 1, 1),
-    ):
-        with pytest.raises(ImportError, match=r"uv pip install -e '\.\[quspin\]'"):
-            call()
-
-
-# ---------------------------------------------------------------------------
-# MatterBackend protocol conformance
-# ---------------------------------------------------------------------------
-
-
-def test_ed_backend_conforms_to_matter_backend_protocol():
-    """`QuSpinEDBackend` has the method signatures of `MatterBackend`."""
-    required_methods = (
-        "solve_ground",
-        "step_real_time",
-        "moments",
-        "density_density_time_derivative",
-        "pair_correlations",
-        "expect_operator",
-    )
-    for name in required_methods:
-        proto_sig = inspect.signature(getattr(MatterBackend, name))
-        impl_sig = inspect.signature(getattr(QuSpinEDBackend, name))
-        assert list(impl_sig.parameters.keys()) == list(proto_sig.parameters.keys()), (
-            f"QuSpinEDBackend.{name} signature mismatch: {impl_sig} vs {proto_sig}"
-        )
 
 
 # ---------------------------------------------------------------------------

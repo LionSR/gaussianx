@@ -53,7 +53,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, lattice, quadrature, solvers
-from .._compat import replace
+from copy import replace
 from ..geometry import krylov
 
 
@@ -1085,30 +1085,6 @@ def _cached_up_1d_solver(r_abs: int):
     return _solve
 
 
-def find_unstable_pole_1d(
-    Delta: float | Array,
-    g: float | Array,
-    J: float | Array = 1.0,
-    *,
-    r: int = 0,
-    parity: int | None = None,
-) -> tuple[Array, Array, Array]:
-    r"""Find the complex unstable pole $z_{\mathrm{UP}}$ on the 2nd Riemann sheet of a 1D chain via `solvers.newton`.
-
-    Returns `(z_pole, residue, valid)` where `valid` is `True` iff the pole lies inside
-    the physical strip $\mathrm{Re}(z) \in (-2J, 2J), \mathrm{Im}(z) < 0$.
-    """
-    Delta_a = jnp.asarray(Delta, dtype=jnp.float64)
-    g_a = jnp.asarray(g, dtype=jnp.float64)
-    J_a = jnp.asarray(J, dtype=jnp.float64)
-    r_abs = abs(int(r))
-    p_coeff = jnp.asarray(
-        0.0 if (r_abs == 0 or parity is None) else (1.0 if parity >= 0 else -1.0),
-        dtype=jnp.float64,
-    )
-    return _cached_up_1d_solver(r_abs)(Delta_a, g_a, J_a, p_coeff)[:3]
-
-
 @lru_cache(maxsize=8)
 def _cached_up_2d_solver(r_mode: str):
     """Compiled multi-start 2D sheet-II/III unstable-pole solver via `solvers.newton`.
@@ -1678,7 +1654,7 @@ def evolve_emitter_batch_2d(
     t_grid : Array
         Increasing sample times starting at zero.
     detunings : Array, optional
-        Shape `(B, N_e)`. Defaults to the band centre.
+        Shape `(B, N_e)`. Defaults to the band center.
 
     Returns
     -------
@@ -1902,7 +1878,6 @@ __all__ = [
     "evolve_single_emitter_2d_exact",
     "find_bound_states_1d",
     "find_bound_states_2d",
-    "find_unstable_pole_1d",
     "find_unstable_pole_2d",
     "four_emitter_subradiant_self_energy_2d",
     "four_emitter_subradiant_steady_amplitude",

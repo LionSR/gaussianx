@@ -45,7 +45,7 @@ import numpy as np
 from jax import Array
 
 from .. import dynamics, fock, solvers
-from .._compat import replace
+from copy import replace
 from ..gaussian import bosons
 from ..geometry.krylov import krylov_expm_multiply
 from ..lattice import PeriodicLattice
@@ -872,7 +872,7 @@ def evolve_td_ngsed(
             )
             return psi, *bos
 
-    n_blocks, rem = divmod(n_steps, stride)
+    n_blocks = n_steps // stride
 
     def pack_state(carry):
         psi, u_q, v_q, Gamma_q, Delta_R0 = carry
@@ -887,9 +887,9 @@ def evolve_td_ngsed(
 
     @jax.jit
     def run(carry):
-        indices = jnp.arange(n_blocks * stride, dtype=jnp.int64).reshape(n_blocks, stride)
-        (carry, _), samples = dynamics.record_steps(step, (carry, jnp.asarray(t0, dtype=jnp.float64)), indices, sample)
-        carry = jax.lax.fori_loop(0, rem, lambda i, c: single_step(c, n_blocks * stride + i), carry)
+        xs, tail = dynamics.strided(n_steps, stride)
+        start = (carry, jnp.asarray(t0, dtype=jnp.float64))
+        (carry, _), samples = dynamics.record_steps(step, start, xs, sample, tail=tail)
         return carry, samples
 
     psi0 = jnp.asarray(state0.matter_state.psi, dtype=jnp.complex128)

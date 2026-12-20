@@ -87,7 +87,6 @@ const finding = z.strictObject({
   ...cited,
   id: text,
   note: text,
-  aliases: words.optional(),
   body: text.optional(),
   collapsed: z.boolean().optional(),
   parts: z
@@ -234,7 +233,6 @@ const block = z
   .strictObject({
     ...body,
     id: text,
-    aliases: words,
     level: z.union([z.literal(2), z.literal(3), z.literal(4)]),
     coverage: text,
   })
@@ -243,13 +241,18 @@ const block = z
     (b) => Object.keys(body).filter((k) => k in b).length === 1,
     "Use one content type per block",
   );
+const setup = z.strictObject({
+  name: text,
+  settings: text.optional(),
+  modules: text.optional(),
+  compute: text.optional(),
+});
 const comparison = z.strictObject({
   rows: z.array(
     z.strictObject({ target: text, calculation: text, limits: text, coverage: text.optional() }),
   ),
   order: z.number().optional(),
   heading: text.optional(),
-  anchor: text.optional(),
   section: text.optional(),
   target_label: text.optional(),
   footer: text.optional(),
@@ -268,22 +271,18 @@ export const subject = z.strictObject({
   label: text,
   citation: text,
   papers: z.array(paper),
-  content: z.array(block),
-  id: text.optional(),
+  results: z.array(block),
+  methods: z.array(z.union([setup, block])),
   nav_title: text.optional(),
   experiment_group: text.optional(),
   conventions: text.optional(),
   implementations: z.record(key, implementation).optional(),
-  method_label: text.optional(),
-  modules: text.optional(),
   source_data: strings.optional(),
   theories: z.record(key, theory).optional(),
   nav_order: z.number().optional(),
   order: z.number().optional(),
   intro: text.optional(),
   subtitle: text.optional(),
-  method: text.optional(),
-  compute: text.optional(),
   scope_note: text.optional(),
   audit: audit.optional(),
   measurements: z.record(text, measurement).optional(),
@@ -292,6 +291,7 @@ export const subject = z.strictObject({
 });
 
 export type Subject = z.infer<typeof subject>;
+export type Setup = z.infer<typeof setup>;
 export type Block = z.infer<typeof block>;
 export type Finding = z.infer<typeof finding>;
 export type Row = z.infer<typeof ledger>["rows"][number];

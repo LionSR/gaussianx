@@ -8,7 +8,7 @@ import numpy as np
 from jax import Array
 
 from .. import fock, minimizers, solvers
-from .._compat import replace
+from copy import replace
 from ..driver import RealTime
 from ..operator.schwinger import SU2Gauge1D, Schwinger1D
 from ..results import SolveResult

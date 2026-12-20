@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import replace
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +13,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .._compat import replace
 from ..geometry.projection import generalized_eigh
 from ..solvers import SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
@@ -560,11 +560,8 @@ def minimize_gaussian_sum(
     the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
     without an error.
     """
-    from ..operator.contraction import (
-        _overlap_and_matrix_element,
-        hamiltonian_matrix,
-        row_matrix_elements,
-    )
+    from ..operator.contraction import hamiltonian_matrix, row_matrix_elements
+    from ..operator.contraction.words import _overlap_and_matrix_element
 
     c_dtype = init.coeffs.dtype
 

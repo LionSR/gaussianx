@@ -1,8 +1,3 @@
-/* Guide diagrams and benchmark gallery controls:
-   1. Stacks comparisons initially on narrow screens.
-   2. Switches comparisons between columns and rows.
-   3. Opens a full-resolution lightbox on image click (Esc or click to close). */
-
 (function () {
   function ensureLightbox() {
     let box = document.getElementById("fig-lightbox");
@@ -23,13 +18,6 @@
     if (!picture) {
       enlarged.src = anchor.href || img.src;
       enlarged.alt = img.alt;
-    }
-    if (anchor.classList.contains("notebook-plot")) {
-      const viewport = document.createElement("div");
-      viewport.className = "plot-viewport";
-      viewport.tabIndex = 0;
-      viewport.append(enlarged);
-      enlarged = viewport;
     }
 
     const pane = anchor.closest(".fig-pane");
@@ -55,8 +43,8 @@
     box.showModal();
   }
 
-  function chooseTheory(pair, grid) {
-    const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")].filter(
+  function chooseTheory(pair) {
+    const choices = [...pair.querySelectorAll(".fig-pane[data-choice]")].filter(
       (pane) => pane.dataset.choice !== "published",
     );
     const slot = choices[0];
@@ -66,7 +54,7 @@
     const select = document.createElement("select");
     select.id = "theory-" + pair.dataset.task;
     select.className = "fig-theory";
-    const source = grid.querySelector('[data-choice="published"]').dataset.label;
+    const source = pair.querySelector('[data-choice="published"]').dataset.label;
     select.setAttribute("aria-label", "Theory for " + source);
     const status = document.createElement("span");
     status.className = "fig-announcement";
@@ -94,7 +82,6 @@
       }
     }
     if (choices.length > 1) {
-      header.classList.add("fig-choice");
       header.replaceChildren(select, ...Array.from(options.values(), (o) => o.method), status);
     }
 
@@ -160,54 +147,14 @@
       });
     });
 
-    const grid = pair.querySelector(".fig-pair-grid");
-    if (!grid || grid.classList.contains("single")) return;
-
-    if (pair.dataset.task) chooseTheory(pair, grid);
-
-    // Stack and Split only rearrange the plots. Both notes stay below the grid.
-    const label = grid.querySelector(".fig-pane-label");
-    if (!label) return;
-    const toolbar = document.createElement("div");
-    toolbar.className = "fig-pair-toolbar";
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "fig-layout-btn";
-
-    label.before(toolbar);
-    toolbar.append(label, toggle);
-
-    // Follow the container until the reader chooses a layout.
-    const isStacked = () => getComputedStyle(grid).getPropertyValue("--panes").trim() === "1";
-    function updateLabel() {
-      const stacked = isStacked();
-      toggle.textContent = stacked ? "Split" : "Stack";
-      toggle.title = stacked ? "Split into two columns" : "Stack plots vertically";
-      toggle.setAttribute("aria-label", toggle.title);
-    }
-    const observer = new ResizeObserver(updateLabel);
-    observer.observe(grid);
-    toggle.addEventListener("click", () => {
-      observer.disconnect();
-      grid.dataset.layout = isStacked() ? "split" : "stack";
-      updateLabel();
-    });
+    if (pair.dataset.task) chooseTheory(pair);
   }
 
   function filterPapers() {
     const controls = document.querySelector(".paper-controls[hidden]");
     if (!controls) return;
     const filter = controls.querySelector("select");
-    const expand = controls.querySelector("button");
     const topics = [...document.querySelectorAll(".paper-topic")];
-    function updateButton() {
-      expand.textContent = topics.some((t) => !t.hidden && !t.open) ? "Expand all" : "Collapse all";
-    }
-    expand.onclick = () => {
-      const open = topics.some((t) => !t.hidden && !t.open);
-      for (const topic of topics) topic.open = !topic.hidden && open;
-    };
-    for (const topic of topics) topic.addEventListener("toggle", updateButton);
     filter.onchange = () => {
       for (const topic of topics) {
         const rows = [...topic.querySelectorAll("tbody tr")];
@@ -216,9 +163,7 @@
           row.hidden = !!filter.value && label !== filter.value;
         }
         topic.hidden = rows.every((row) => row.hidden);
-        topic.open = !topic.hidden && !!filter.value;
       }
-      updateButton();
     };
     filter.onchange();
     controls.hidden = false;
@@ -229,7 +174,7 @@
     const target =
       document.getElementById(location.hash.slice(1)) || document.querySelector("article :target");
     if (!target?.closest("article")) return;
-    const alias = target.dataset.finding || target.dataset.display;
+    const alias = target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
     if (
       entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores")
@@ -268,7 +213,6 @@
         filter.value = "";
         filter.onchange();
       }
-      topic.open = true;
       heading.scrollIntoView();
       return;
     }
@@ -278,32 +222,10 @@
     filterPapers();
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
-    const preview = document.querySelector(".physics-preview");
-    if (preview) {
-      preview.setAttribute("aria-haspopup", "dialog");
-      preview.addEventListener("click", (ev) => {
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-        ev.preventDefault();
-        const dark = document.documentElement.dataset.theme === "dark";
-        const selected = document.querySelector(".physics-gallery figure:not([hidden])");
-        const image = new Image();
-        image.src = preview.href + (dark ? "#only-dark" : "#only-light");
-        image.alt =
-          selected.querySelector(".physics-result").textContent +
-          " " +
-          selected.querySelector("img").alt;
-        openFigure(preview, image, true);
-      });
-    }
-    for (const button of document.querySelectorAll(".notebook-plot")) {
-      button.addEventListener("click", () =>
-        showFigure(button.querySelector("img"), button, false),
-      );
-    }
   }
 
   window.addEventListener("hashchange", revealComparison);
-  // Reopening a folded result at the current fragment emits no hashchange.
+  // Reopening a folded result at the current fragment does not emit hashchange.
   document.addEventListener("click", (event) => {
     if (
       event.defaultPrevented ||

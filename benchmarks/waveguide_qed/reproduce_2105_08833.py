@@ -41,23 +41,12 @@ from itertools import pairwise
 import json
 from pathlib import Path
 import platform
-import sys
 import time
 from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-
-BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parents[1]
-ASSETS_DIR = (
-    REPO_ROOT / "docs" / "assets" / "benchmarks" / "ashida_2022_waveguide_qed"
-)
-RUNS_ROOT = BENCH_DIR / "runs"
-
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 from gaussianx import fock, plotting
 from gaussianx.experiment import (
@@ -72,6 +61,13 @@ from gaussianx.experiment import (
     peak_rss_bytes,
 )
 from gaussianx.models import waveguide_qed as wq
+
+BENCH_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BENCH_DIR.parents[1]
+ASSETS_DIR = (
+    REPO_ROOT / "docs" / "assets" / "benchmarks" / "ashida_2022_waveguide_qed"
+)
+RUNS_ROOT = BENCH_DIR / "runs"
 
 
 # ---------------------------------------------------------------------------

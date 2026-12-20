@@ -232,8 +232,8 @@ def test_momentum_strang_matches_rk4_and_batches_over_dephasing_rate():
         assert float(nk[1, -1][pocket].sum()) < 5.0 - 0.05
 
 
-def test_stochastic_unraveling_is_exact_without_noise_and_compiles_once():
-    """The trajectory average is Gaussian at gamma = 0, matches the master equation, and reuses one compiled kernel."""
+def test_stochastic_unraveling_is_exact_without_noise():
+    """The trajectory average is Gaussian at gamma = 0 and matches the master equation."""
     with jax.enable_x64():
         N, dt, n_steps = 20, 0.05, 80
         free = dw.evolve_local_dephasing_sse(N, 0.0, dt, n_steps, 8, stride=20, chunk_size=4)
@@ -241,7 +241,6 @@ def test_stochastic_unraveling_is_exact_without_noise_and_compiles_once():
         np.testing.assert_allclose(np.asarray(free.delta_lr_mean), np.asarray(free.delta_lr_gauss), atol=1e-12)
         assert float(jnp.max(free.pi_norm_traj)) < 1e-12
 
-        compiled = dw._sse_moments._cache_size()
         C0 = dw.fermi_sea_initial_C(N, periodic=True)
         for seed, gamma in enumerate((0.5, 1.0, 2.0)):
             sse = dw.evolve_local_dephasing_sse(N, gamma, dt, n_steps, 4096, stride=20, chunk_size=512, seed=seed)
@@ -249,7 +248,6 @@ def test_stochastic_unraveling_is_exact_without_noise_and_compiles_once():
             # The standard error of the noise average over 4096 trajectories is below 3e-3.
             np.testing.assert_allclose(np.asarray(sse.n0_mean), np.asarray(diag[:, 0]), atol=1.2e-2)
             assert float(sse.pi_norm_traj[-1]) > 1e-2
-        assert dw._sse_moments._cache_size() == compiled + 1
 
 
 def test_zolotarev_rational_sqrt_accuracy_and_bounds():

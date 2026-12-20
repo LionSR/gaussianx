@@ -1,118 +1,58 @@
 ---
 import Page from "../components/Page.astro";
 import { collection, picture } from "../media/gallery.ts";
-import { icon, url } from "../lib/markup.ts";
-import { layouts } from "../media/templates.ts";
+import { slug, url } from "../lib/markup.ts";
 import { repo } from "../lib/files.ts";
-const { all, groups } = collection;
+const { groups } = collection;
+const headings = Object.keys(groups).map((name) => ({ text: name, slug: slug(name), depth: 2 }));
 const asset = (file: string) => url("assets/physics/" + file);
 ---
 
-<Page title="Figure gallery" id="physics-in-pictures">
-  <div class="physics-gallery">
-    <div class="physics-switcher toolbar" hidden>
-      <button type="button" data-step="-1" aria-label="Previous figure">
-        ←
-      </button>
-      <select aria-label="Choose a figure">
-        {Object.entries(groups).map(([name, items]) => (
-          <optgroup label={name}>
-            {items.map((plate) => (
-              <option value={plate.key}>{plate.topic}</option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      <span aria-live="polite" class="physics-number"></span>
-      <button type="button" data-step="1" aria-label="Next figure">
-        →
-      </button>
-    </div>
-    {all.map((plate) => (
-      <figure id={plate.key} class="doc-figure physics-example" aria-label={plate.topic}>
-        <noscript>
-          <strong>{plate.topic}</strong>
-        </noscript>
-        <Fragment set:html={picture(plate)} />
-        <figcaption>
-          <span class="physics-result">
-            {plate.motivation} {plate.answer}
-          </span>
-          <a href={url(plate.link)}>{plate.result?.label ?? "Method"}</a>
-          {plate.paper && (
-            <>
-              {" "}
-              · <a href={"https://arxiv.org/abs/" + plate.paper}>Paper</a>
-            </>
-          )}
-          · <a href={asset("stories/" + plate.key + ".html")}>Read the story</a>
-          <details>
-            <summary>
-              {plate.source ? "Source and notes" : "Calculation"}
-              <span aria-hidden="true">⌄</span>
-            </summary>
+<Page title="Figure gallery" headings={headings}>
+  <p>
+    Summary figures generated from saved benchmark outputs and closed-form examples. See the{" "}
+    <a href={url("benchmarks/protocol/")}>reproduction protocol</a> for coverage criteria and the{" "}
+    <a href={url("benchmarks/#paper-coverage")}>paper index</a> for full benchmark records.
+  </p>
+  {Object.entries(groups).map(([name, items]) => (
+    <section>
+      <h2 id={slug(name)}>{name}</h2>
+      {items.map((plate) => (
+        <figure id={plate.key} class="doc-figure" aria-label={plate.topic}>
+          <h3>{plate.topic}</h3>
+          <Fragment set:html={picture(plate)} />
+          <figcaption>
             <p>
-              {plate.note}{" "}
-              {plate.source && (
+              <strong>{plate.question}.</strong> {plate.motivation} {plate.answer}
+            </p>
+            <p>
+              <a href={url(plate.link)}>{plate.result?.label ?? "Method"}</a>
+              {plate.paper && (
                 <>
-                  <a href={repo + "/blob/main/benchmarks/" + plate.source}>Source data</a> ·{" "}
+                  {" "}
+                  · <a href={"https://arxiv.org/abs/" + plate.paper}>Paper</a>
                 </>
               )}
+              {plate.source && (
+                <>
+                  {" "}
+                  · <a href={repo + "/blob/main/benchmarks/" + plate.source}>Source data</a>
+                </>
+              )}
+              {" · "}
+              <a href={asset(plate.key + "-wide.svg")} download={"gaussianx-" + plate.key + ".svg"}>
+                SVG
+              </a>
+              {" · "}
               <a href={url("notation/")}>Notation</a>
             </p>
-          </details>
-        </figcaption>
-      </figure>
-    ))}
-    <div class="physics-export toolbar" hidden>
-      <label>
-        Share
-        <select aria-label="Figure format">
-          {Object.entries(layouts).map(([value, { label, width, height }]) => (
-            <option value={value} data-width={width} data-height={height}>
-              {label} · {width}×{height}
-            </option>
-          ))}
-        </select>
-      </label>
-      <a class="physics-preview" aria-label="View full figure">
-        View
-      </a>
-      <a download>SVG</a>
-      <button type="button">PNG</button>
-      <span role="status"></span>
-    </div>
-    <p class="physics-bundle">
-      <a href={asset("stories/index.html")}>All stories</a>·{" "}
-      <a href={asset("gaussianx-figures.zip")} download>
-        Figures and captions (ZIP)
-      </a>
-      ·{" "}
-      <a href={asset("gaussianx-media.zip")} download>
-        Media pack with posts and articles (ZIP)
-      </a>
-    </p>
-    <div class="physics-index not-content" hidden>
-      {Object.entries(groups).map(([name, items]) => (
-        <>
-          <h2>{name}</h2>
-          <ul class="physics-list">
-            {items.map((p) => (
-              <li>
-                <a href={"#" + p.key}>
-                  <Fragment set:html={icon(p.key)} />
-                  {p.topic}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </>
+            <details>
+              <summary>{plate.source ? "Source and notes" : "Calculation"}</summary>
+              <p>{plate.note}</p>
+            </details>
+          </figcaption>
+        </figure>
       ))}
-    </div>
-  </div>
-  <p>
-    The <a href={url("benchmarks/protocol/")}>reproduction protocol</a> explains the coverage labels
-    for each calculation. <a href={url("benchmarks/#paper-coverage")}>Check coverage by paper</a>.
-  </p>
-  <script src="../../javascripts/physics.js"></script>
+    </section>
+  ))}
 </Page>

@@ -37,6 +37,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .. import dynamics
 from ..gaussian import wigner
 from ..vqs.wigner_sum import WignerGaussianSum
 
@@ -424,8 +425,6 @@ def _build_rk4_scan_jit(
     hop_arr = _edge_array(hop_edges)
     nl_arr = _edge_array(nonlocal_edges)
     target_sum = 0.5 if even_parity else 1.0
-    rk4_a = jnp.array([0.5, 0.5, 1.0, 0.0], dtype=jnp.float64)
-    rk4_b = jnp.array([1.0 / 6.0, 1.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0], dtype=jnp.float64)
 
     @jax.jit
     def _run(
@@ -480,24 +479,12 @@ def _build_rk4_scan_jit(
             scale = jnp.where(jnp.abs(cur_sum) > 1e-12, target_sum / cur_sum, 1.0)
             return th_chart.at[:, 0].multiply(scale)
 
-        def _rk4_scan_step(th: Array, _: None) -> tuple[Array, None]:
-            # The four RK4 stages run in a jax.lax.scan so XLA compiles _rhs once. With
-            # `dynamics.rk4_step` (four inlined copies of _rhs) the same scan took 17.9 s
-            # instead of 7.6 s to compile and 1.43 s instead of 1.05 s warm (1 mode, 5 Gaussians).
-            def _stage(carry: tuple[Array, Array], ab: tuple[Array, Array]):
-                th_eval, acc = carry
-                a_s, b_s = ab
-                k = _rhs(th_eval)
-                return (th + a_s * h * k, acc + b_s * h * k), None
+        def _step(th: Array, _) -> Array:
+            # Scanned stages trace _rhs twice instead of four times, which shortens compilation.
+            return _retract_trace(dynamics.rk4_step(_rhs, th, h, scan_stages=True))
 
-            (_, th_next), _ = jax.lax.scan(_stage, (th, th), (rk4_a, rk4_b))
-            return _retract_trace(th_next), None
-
-        def block_body(th_cur: Array, _: None):
-            th_end, _ = jax.lax.scan(_rk4_scan_step, th_cur, None, length=sub_steps)
-            return th_end, th_end
-
-        return jax.lax.scan(block_body, th_init, None, length=n_save)
+        xs = dynamics.strided(n_save * sub_steps, sub_steps)[0]
+        return dynamics.record_steps(_step, th_init, xs, lambda th: th)
 
     return _run
 
@@ -679,17 +666,16 @@ def evolve_wigner_vmg(
     ts = jnp.linspace(0.0, float(t_final), n_save + 1, dtype=jnp.float64)
 
     if integrator in ("tsit5", "dopri5"):
-        import diffrax
-
-        sol = diffrax.diffeqsolve(
-            diffrax.ODETerm(lambda t, y, args: rhs_mat(y)),
-            diffrax.Tsit5() if integrator == "tsit5" else diffrax.Dopri5(),
-            t0=0.0,
-            t1=float(t_final),
-            dt0=float(dt),
-            y0=theta0,
-            saveat=diffrax.SaveAt(ts=ts),
-            stepsize_controller=diffrax.PIDController(rtol=rtol, atol=atol),
+        sol = dynamics.diffeqsolve(
+            lambda y, _t: rhs_mat(y),
+            theta0,
+            0.0,
+            float(t_final),
+            float(dt),
+            solver=integrator,
+            ts=ts,
+            rtol=rtol,
+            atol=atol,
             max_steps=max_steps,
         )
         traj_th = sol.ys
@@ -740,7 +726,7 @@ def evolve_wigner_vmg(
     if observe is None:
         return st_final, ts, None
     obs0 = observe(state0)
-    block_outs = jax.vmap(lambda th: observe(_to_state(th)))(traj_blocks)
+    block_outs = jax.vmap(lambda th: observe(_to_state(th)))(traj_blocks[1:])
     obs_traj = jax.tree_util.tree_map(
         lambda a, b: jnp.concatenate([jnp.expand_dims(a, axis=0), b], axis=0),
         obs0,

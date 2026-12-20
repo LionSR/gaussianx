@@ -2,15 +2,13 @@
 
 [Browse the papers](https://sirui-lu.com/gaussianx/benchmarks/) · [Compare results](https://sirui-lu.com/gaussianx/benchmarks/table/) · [Find an open task](https://sirui-lu.com/gaussianx/benchmarks/queue/)
 
-For a first check, [evolve one state](methods/compare.py) in imaginary and real time. Run from the repository root in an active virtual environment.
+For a quick sanity check, run [imaginary- and real-time evolution](methods/compare.py) from the repository root in an active virtual environment; the energy should decrease in imaginary time and remain conserved in real time.
 
 ```sh
 uv pip install -e '.[benchmarks]'
 python benchmarks/methods/compare.py
 ```
 
-The energy should fall in imaginary time and stay constant in real time.
-
-Each benchmark directory contains the reproduction code and its saved results. The [paper records](../docs/benchmarks/) identify the published figures, settings, numerical limits and open questions.
+Each benchmark directory contains the reproduction script and its saved outputs, while the [paper records](../docs/benchmarks/) document the published figures, settings, numerical limits, and open questions.
 
 Use the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/) to compare one claim, [submit evidence](contributions/README.md) for a task or [add a paper](../docs/CONTRIBUTING.md#add-a-paper).

@@ -9,7 +9,7 @@ Reproduces and audits [Hackl, Guaita, Shi, Haegeman & Demler, *Geometry of varia
 
 [4D Kählerized & spectra script](kahlerized_and_modes.py) · [4D & Sec. IV.B–C figure](kahlerized_and_modes.pdf) · [Spectra table](modes_comparison.csv)
 
-[Geometry engine](../../src/gaussianx/geometry/__init__.py) · [Projection principles](../../src/gaussianx/geometry/projection.py) · [Global phase](../../src/gaussianx/geometry/phase.py) · [Driver](../../src/gaussianx/driver/evolution.py) · [Tangent spectra](../../src/gaussianx/observable/tangent.py) · [Linear response](../../src/gaussianx/observable/linear_response.py)
+[Geometry engine](../../src/gaussianx/geometry/__init__.py) · [Projection principles](../../src/gaussianx/geometry/projection.py) · [Global phase](../../src/gaussianx/geometry/phase.py) · [Driver](../../src/gaussianx/driver/evolution.py) · [Tangent spectra](../../src/gaussianx/observable/tangent.py) · [Linear response](../../src/gaussianx/observable/response.py)
 
 ## Reproduce
 
@@ -144,7 +144,7 @@ At $g = 0.45$ ($\eta = 0.08$), retarded linear response $\chi_{xx}(\omega + i\et
 | Linear-response cross-check at $g = 0.45, \eta = 0.08$ | Max error on $\omega \in [0, 2.2]$ |
 |---|---:|
 | `lin.susceptibility` vs Prop. 11 spectral sum (`lin.modes` + `lin.response_weights`) | $3.90\times 10^{-14}$ |
-| `lin.susceptibility` vs general `linear_response.flow_susceptibility` | $3.03\times 10^{-14}$ |
+| `lin.susceptibility` vs general `response.flow_susceptibility` | $3.03\times 10^{-14}$ |
 | `lin.susceptibility` vs real-time weak kick (`driver.RealTime`, $\epsilon = 10^{-6}, T = 160$) | $6.46\times 10^{-5}$ abs ($3.87\times 10^{-6}$ rel) |
 
 ---

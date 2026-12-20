@@ -3,8 +3,6 @@ import type { Page } from "../lib/catalog.ts";
 import { repo } from "../lib/files.ts";
 import { markup } from "../lib/markup.ts";
 import Method from "./Method.astro";
-import Scores from "./Scores.astro";
-import Tags from "./Tags.astro";
 
 interface Props {
   page: Page;
@@ -13,14 +11,13 @@ const { page } = Astro.props;
 const md = (s: string) => markup(s, page);
 const titles = new Map(page.content.filter((b) => b.section).map((b) => [b.id, b.section!]));
 const tasks = Array.from(page.experiments.values());
-const measured = tasks.filter((t) => t.evidence === "measurements");
 
 // A method can be shared by several panels, with a different setup in each.
 function setups(key: string) {
   const uses = tasks.filter((task) => key in task.theories);
   return Map.groupBy(uses, (task) => {
-    const { implementation, settings, coverage, limits, details } = task.theories[key];
-    return JSON.stringify([implementation, settings, coverage, limits, details]);
+    const { implementation, settings, limits, details } = task.theories[key];
+    return JSON.stringify([implementation, settings, limits, details]);
   }).values();
 }
 ---
@@ -48,7 +45,6 @@ function setups(key: string) {
             ))}
           </p>
           <Fragment set:html={md(result.settings)} />
-          {result.coverage !== "compared" && <Tags codes={[result.coverage]} />}
           {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
           <Method page={page} id={result.implementation} />
           {result.details?.map((d) => (
@@ -71,11 +67,3 @@ function setups(key: string) {
     })}
   </details>
 ))}
-{measured.length > 0 && (
-  <>
-    <h3>Measurements and predictions</h3>
-    {measured.map((task) => (
-      <Scores page={page} task={task} title={titles.get(task.anchor)!} />
-    ))}
-  </>
-)}

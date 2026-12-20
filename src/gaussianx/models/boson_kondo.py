@@ -46,7 +46,7 @@ import numpy as np
 from jax import Array
 from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 
-from .. import driver, fock, minimizers, solvers
+from .. import fock, minimizers, solvers
 from ..driver import RealTime
 from ..observable import spectra
 from ..quadrature import pchip_interpolate
@@ -720,16 +720,6 @@ def _observe_gaussian(st: BosonGaussian, ham: BosonicKondoHamiltonian, init_st: 
     return mz, E_val, S_tot_z, N_up
 
 
-def _ket_rhs_with_ref(ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet]):
-    return BosonKet.real_time_rhs(ket, hr[0])
-
-
-def _observe_ket_with_ref(
-    ket: BosonKet, hr: tuple[BosonicKondoHamiltonian, BosonKet], _init_ket: BosonKet
-):
-    return _observe_ket(ket, hr[0], hr[1])
-
-
 def _as_ket(state: BosonKet | BosonGaussian) -> BosonKet:
     return state if isinstance(state, BosonKet) else BosonKet(state, jnp.zeros((), dtype=state.Delta_R.dtype))
 
@@ -755,13 +745,10 @@ def evolve_bosonic_kondo(
     Returns `BosonicKondoTrajectory(t, mz, S, E, S_tot_z, N_up, final_ket)`.
     """
     if track_overlap:
-        ket0 = _as_ket(state0)
-        if ref_ket is None:
-            final_ket, obs = RealTime(H, ket0, dt=dt).trajectory(n_steps, _observe_ket, stride=stride)
-        else:
-            final_ket, obs = driver.sample_path(
-                _ket_rhs_with_ref, ket0, (H, _as_ket(ref_ket)), dt, n_steps, _observe_ket_with_ref, stride=stride
-            )
+        ref = None if ref_ket is None else _as_ket(ref_ket)
+        final_ket, obs = RealTime(H, _as_ket(state0), dt=dt).trajectory(
+            n_steps, _observe_ket, stride=stride, reference=ref
+        )
         mz_t, S_t, E_t, S_tot_z_t, N_up_t = obs
     else:
         st0 = state0.state if isinstance(state0, BosonKet) else state0

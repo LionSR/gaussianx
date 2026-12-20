@@ -1,5 +1,4 @@
 title: Linear and logarithmic entanglement growth
-id: bosonic-entanglement-production-linear-and-logarithmic-growth-arxiv171004279
 illustration: instability
 label: Entanglement growth
 order: 295
@@ -7,7 +6,7 @@ nav_order: 25
 subtitle: Unstable and metastable modes
 
 intro: |-
-  Two bosonic modes that create particles in pairs become entangled linearly in time when the pair creation is unstable and logarithmically at the threshold. The curves for the vacuum and for twin-Fock states follow the published ones. The random states of Figs. 3 and 7 use our own coefficients, and Fig. 7(a) shows a truncation dependence that the paper does not.
+  Two bosonic modes that create particles in pairs become entangled linearly in time when pair creation is unstable and logarithmically at the threshold. The vacuum and twin-Fock curves follow the published panels, whereas the random states in Figs. 3 and 7 use independently drawn coefficients, and Fig. 7(a) exhibits a truncation dependence not seen in the paper.
 
 papers:
   - arxiv: 1710.04279v2
@@ -33,27 +32,10 @@ papers:
       fig7: page=14
       thm1: page=8
       thm2: page=9
-method_label: Hackl et al. (2018) · Method and code
 
 citation: |-
   L. Hackl, E. Bianchi, R. Modak, and M. Rigol, *Entanglement production in bosonic systems: Linear and logarithmic growth*, Phys. Rev. A **97**, 032321 (2018), [arXiv:1710.04279](https://arxiv.org/abs/1710.04279).
 
-method: |-
-  The model of [Eq. (80)][eq80] has two modes,
-
-  $$
-  \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big),
-  $$
-
-  and conserves $\hat{n}_1 - \hat{n}_2$. For $U = 0$ the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each twice. The entropy of mode 1 then grows as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
-
-  **Lines.** `observable.entanglement.boson_gaussian_entanglement_trajectory` evolves a covariance matrix with $e^{tK}$ and reads the entropy from singular values, so that it stays finite when $e^{2\lambda t}$ overflows. `subsystem_lyapunov_rate` returns $(\Lambda_A, C_A)$ of [Theorems 1][thm1] and [2][thm2] from the Jordan chains of $K^{\mathsf T}$.
-
-  **Symbols.** States $\sum_n c_n \lvert n, n\rangle$ with $n \le T$ evolve under the tridiagonal matrix $H_{n,n} = 2n + Un^2$, $H_{n,n+1} = \Delta(n+1)$ of [Eq. (79)][eq79]. `dynamics.tridiagonal_pade_evolve` applies a product of unitary Padé factors with one tridiagonal solve each. The entropy is $-\sum_n p_n \ln p_n$ with $p_n = \lvert c_n\rvert^2$. All entropies are in nats.
-
-modules: |-
-  `gaussianx.observable.entanglement`, `gaussianx.models.bosonic_instability`, `gaussianx.dynamics` (`pade_poles`, `tridiagonal_pade_evolve`), `gaussianx.fock` · **Benchmark script:** [reproduce_1710_04279.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/reproduce_1710_04279.py)
-compute: One CPU core, `343 s` for the 92 trajectories of Figs. 1–7 (Apple `arm64`; the random-state runs at $\Delta = 1$ on a Xeon batch node) and `16 s` to redraw from the cache. The step-halving audit and the seed scan took 9 minutes on two cores.
 notes:
   - id: note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients
     note: Draw the random state of Figs. 3 and 7 from the original coefficients
@@ -65,7 +47,7 @@ notes:
       target: {coefficients: the 101 published values of c_n}
       observables: [entanglement entropy after saturation]
     body: |-
-      [Eq. (82)][eq82] draws $c_n$ uniformly from $[0, 1]$ for $n \le 100$ and gives no seed or values. We use NumPy `default_rng(1710)`, which gives $\bar n = 48.29$ and $\langle \hat a_1 \hat a_2\rangle = 39.20$. The growth before saturation and the order of the plateaus agree with [Figs. 3][fig3] and [7][fig7]. The fluctuations after saturation belong to our draw and cannot be compared point by point.
+      [Eq. (82)][eq82] draws $c_n$ uniformly from $[0, 1]$ for $n \le 100$ without specifying a seed or listing the values. Using NumPy `default_rng(1710)` gives $\bar n = 48.29$ and $\langle \hat a_1 \hat a_2\rangle = 39.20$; the growth before saturation and the ordering of the plateaus agree with [Figs. 3][fig3] and [7][fig7], while the post-saturation fluctuations are specific to this random draw and cannot be compared point by point.
     next_check: Obtain the coefficients or the plotted data from the authors and rerun both figures.
 
   - id: note-check-why-the-two-largest-truncations-overlap-in-fig-7a
@@ -78,11 +60,11 @@ notes:
       target: {truncations: [10000, 20000], interaction: '1e-4', pair_creation: 1.5}
       observables: [entanglement entropy between t = 2.4 and 3.6]
     body: |-
-      The caption of [Fig. 7][fig7] says that the results for the two largest truncations overlap. In our panel (a), $T = 10{,}000$ departs from $T = 20{,}000$ by up to 0.55 nats between $t \approx 2.4$ and $3.6$. Panel (b) agrees to 0.012 nats.
+      Although the caption of [Fig. 7][fig7] states that the results for the two largest truncations overlap, in our panel (a) $T = 10{,}000$ departs from $T = 20{,}000$ by up to 0.55 nats between $t \approx 2.4$ and $3.6$, whereas panel (b) agrees to 0.012 nats.
 
-      A classical estimate explains our result. The potential $Un^2 - 2(\Delta - 1)n$ returns a state of energy $E_0$ at $n = \big(1 + \sqrt{1 + 4UE_0}\big)/(2U)$. This is exactly $10{,}000$ for the vacuum, where [Fig. 4(a)][fig4] overlaps for the same two truncations. The random state has $E_0 \approx 2\bar n + 2\Delta\langle \hat a_1 \hat a_2\rangle \approx 214$ for any positive coefficients, so it reaches $n \approx 10{,}210$ and meets the wall at $10{,}000$.
+      A classical estimate accounts for this behavior: the potential $Un^2 - 2(\Delta - 1)n$ reflects a state of energy $E_0$ at $n = \big(1 + \sqrt{1 + 4UE_0}\big)/(2U)$, which equals exactly $10{,}000$ for the vacuum (where [Fig. 4(a)][fig4] overlaps for the same two truncations). Because the random state has $E_0 \approx 2\bar n + 2\Delta\langle \hat a_1 \hat a_2\rangle \approx 214$ for any positive coefficients, its turning point lies at $n \approx 10{,}210$ and therefore hits the truncation wall at $10{,}000$.
 
-      **Open.** Seven other seeds give differences of 0.53 to 0.71 nats, so the draw does not remove the effect. Halving the time step changes our curves by less than $10^{-6}$ nats. The published curves may use another convention for the truncation or for the random state.
+      **Open.** Seven additional random seeds yield differences of 0.53 to 0.71 nats, and halving the time step shifts our curves by less than $10^{-6}$ nats, showing that neither the random draw nor time discretization accounts for the discrepancy; the published curves may use a different convention for the truncation or for the random state.
     next_check: Ask for the truncation convention and the coefficients, or digitize both marker sets in the published panel.
 
   - id: note-correct-three-printed-formulas
@@ -90,11 +72,11 @@ notes:
     tags: [s1, c5, formula]
     refs: [eq32, eq14, eq81]
     body: |-
-      None of these affects the published figures.
+      None of these three differences affects the published figures.
 
-      - **[Eq. (32)][eq32].** The bound $R_A \le S_A \le R_A + (\ln 2 - 1)N_A$ has a negative last term. The entropy of one mode is $S(\nu) = \ln\nu + 1 - \ln 2 + O(\nu^{-2})$ and its Rényi-2 entropy is $\ln\nu$, so the bound is $R_A + (1 - \ln 2)N_A$. A test checks $0 \le S_A - R_A \le 1 - \ln 2$ along a trajectory and the limit $1 - \ln 2$.
-      - **[Eq. (14)][eq14].** For $\hat H = \hat p^2/2$ in the basis $(\hat q, \hat p)$ of Eq. (7), $h = \mathrm{diag}(0, 1)$ and $K = \Omega h$ has its nonzero entry in the upper right corner. The printed $h = \mathrm{diag}(1, 0)$ describes $\hat q^2/2$.
-      - **[Eq. (81)][eq81].** The printed matrix $h$ has $-\Delta$ in the $\hat q$ block and $+\Delta$ in the $\hat p$ block, opposite to the Hamiltonian written above it and to Eq. (7). The eigenvalues $\pm\sqrt{\Delta^2 - 1}$ are the same.
+      - **[Eq. (32)][eq32].** The printed bound $R_A \le S_A \le R_A + (\ln 2 - 1)N_A$ has a negative last term; because a single mode has von Neumann entropy $S(\nu) = \ln\nu + 1 - \ln 2 + O(\nu^{-2})$ and Rényi-2 entropy $\ln\nu$, the upper bound is $R_A + (1 - \ln 2)N_A$. A unit test verifies both $0 \le S_A - R_A \le 1 - \ln 2$ along a trajectory and the asymptotic limit $1 - \ln 2$.
+      - **[Eq. (14)][eq14].** For $\hat H = \hat p^2/2$ in the basis $(\hat q, \hat p)$ of Eq. (7), $h = \mathrm{diag}(0, 1)$ and $K = \Omega h$ has its nonzero entry in the upper-right corner, whereas the printed $h = \mathrm{diag}(1, 0)$ corresponds to $\hat q^2/2$.
+      - **[Eq. (81)][eq81].** The printed matrix $h$ places $-\Delta$ in the $\hat q$ block and $+\Delta$ in the $\hat p$ block, which is opposite in sign to the Hamiltonian written above it and to Eq. (7), although the eigenvalues $\pm\sqrt{\Delta^2 - 1}$ are unchanged.
 
   - id: note-independent-checks-of-the-lines-and-symbols
     note: Independent checks of the lines and symbols
@@ -109,7 +91,24 @@ notes:
 
       Halving the time step of every trajectory in Figs. 1–7 changes the entropy by at most $4.2 \times 10^{-4}$ nats ([table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/data/dt_convergence.csv)).
 
-content:
+methods:
+  - name: Hackl et al. (2018) · Method and code
+    settings: |-
+      The two-mode model of [Eq. (80)][eq80],
+
+      $$
+      \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big),
+      $$
+
+      conserves $\hat{n}_1 - \hat{n}_2$. For $U = 0$, the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each with multiplicity two, so the entropy of mode 1 grows linearly as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, grows logarithmically as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
+
+      **Lines.** `observable.entanglement.boson_gaussian_entanglement_trajectory` evolves the covariance matrix with $e^{tK}$ and extracts the entropy from singular values so that the calculation remains finite even when $e^{2\lambda t}$ overflows, while `subsystem_lyapunov_rate` computes $(\Lambda_A, C_A)$ of [Theorems 1][thm1] and [2][thm2] from the Jordan chains of $K^{\mathsf T}$.
+
+      **Symbols.** States $\sum_n c_n \lvert n, n\rangle$ truncated to $n \le T$ evolve under the tridiagonal matrix $H_{n,n} = 2n + Un^2$, $H_{n,n+1} = \Delta(n+1)$ of [Eq. (79)][eq79] via `dynamics.tridiagonal_pade_evolve`, which applies a product of unitary Padé factors requiring one tridiagonal solve per factor. All entropies are reported in nats as $-\sum_n p_n \ln p_n$ with $p_n = \lvert c_n\rvert^2$.
+    modules: |-
+      `gaussianx.observable.entanglement`, `gaussianx.models.bosonic_instability`, `gaussianx.dynamics` (`pade_poles`, `tridiagonal_pade_evolve`), `gaussianx.fock` · **Benchmark script:** [reproduce_1710_04279.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/reproduce_1710_04279.py)
+    compute: One CPU core, `343 s` for the 92 trajectories of Figs. 1–7 (Apple `arm64`; the random-state runs at $\Delta = 1$ on a Xeon batch node) and `16 s` to redraw from the cache. The step-halving audit and the seed scan took 9 minutes on two cores.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -123,13 +122,13 @@ content:
         - refs: [fig3]
           description: Random state, quadratic Hamiltonian, three truncations
           tags: [partial, missing]
-          detail: Own random coefficients · same growth and plateau order
+          detail: Independent random coefficients · same growth and plateau order
         - refs: [fig4]
           description: Vacuum with weak interaction, three truncations
           tags: [compared]
           detail: Follows the published curves by eye
         - refs: [fig5]
-          description: Vacuum, three interaction strengths and first maxima
+          description: Vacuum, three interaction strengths, and first maxima
           tags: [compared]
           detail: Follows the published curves by eye
         - refs: [fig6]
@@ -139,8 +138,9 @@ content:
         - refs: [fig7]
           description: Random state with weak interaction, three truncations
           tags: [partial, missing]
-          detail: Own random coefficients · (a) differs at $T = 10{,}000$
+          detail: Independent random coefficients · (a) differs at $T = 10{,}000$
 
+results:
   - section: Fig. 1 · Three regimes of the quadratic Hamiltonian
     id: hackl-2018-fig-1
 
@@ -157,9 +157,9 @@ content:
         image: hackl_2018_entanglement_production/repro_1710_fig1.webp
         alt: gaussianx Fig. 1
       result: |-
-        **Agreement.** Lines and symbols follow the published panels by eye. No published numbers are available. In panel (a) the symbols equal the closed form to $1.2 \times 10^{-13}$ ($\Delta = 0.5$) and $9.5 \times 10^{-13}$ ($\Delta = 1$). In panel (b) $\lvert 1,1\rangle$ stays at least 0.17 nats below the Gaussian bound.
+        **Agreement.** Because no numerical values are tabulated in the paper, the comparison with the published panels is visual, and both lines and symbols follow the published curves closely. In panel (a), the numerical symbols agree with the closed form to $1.2 \times 10^{-13}$ ($\Delta = 0.5$) and $9.5 \times 10^{-13}$ ($\Delta = 1$), while in panel (b) $\lvert 1,1\rangle$ remains at least 0.17 nats below the Gaussian bound.
 
-        **Limits.** As in the paper, the symbols for $\Delta = 1.5$ stop at $t = 4.2$. There the truncation already matters: the vacuum differs from the closed form by $3.6 \times 10^{-4}$ and $\lvert 1,1\rangle$ has 0.6% of its weight in the top 5% of the retained states.
+        **Limits.** As in the paper, the symbols for $\Delta = 1.5$ stop at $t = 4.2$, where truncation effects are already visible: the vacuum differs from the closed form by $3.6 \times 10^{-4}$, and $\lvert 1,1\rangle$ holds 0.6% of its weight in the top 5% of the retained states.
 
   - section: Fig. 2 · Twin-Fock states approach the Gaussian rates
     id: hackl-2018-fig-2
@@ -177,7 +177,7 @@ content:
         image: hackl_2018_entanglement_production/repro_1710_fig2.webp
         alt: gaussianx Fig. 2
       result: |-
-        **Agreement.** The symbols follow the published ones by eye and stay below the Gaussian lines. For $n = 50, 10, 1$ the slopes for $t \ge 1.5$ in panel (a) are 2.250, 2.255 and 2.260, against $\Lambda_A = \sqrt 5 = 2.2361$. The slopes against $\ln t$ for $t \ge 10$ in panel (b) are 1.9940, 1.9947 and 1.9948, against $C_A = 2$. This supports the conjecture of [Eq. (84)][eq84] for these states without proving it.
+        **Agreement.** Visually, the symbols follow the published curves and stay below the Gaussian lines. For $n = 50, 10, 1$, the slopes for $t \ge 1.5$ in panel (a) are 2.250, 2.255, and 2.260 (compared with $\Lambda_A = \sqrt 5 = 2.2361$), and the slopes against $\ln t$ for $t \ge 10$ in panel (b) are 1.9940, 1.9947, and 1.9948 (compared with $C_A = 2$), which is consistent with the conjecture of [Eq. (84)][eq84] for these states without proving it.
 
   - section: Fig. 3 · A random state at three truncations
     id: hackl-2018-fig-3
@@ -191,11 +191,11 @@ content:
         caption: |-
           Entanglement production for a random non-Gaussian initial state. We compare analytical (lines) with numerical (symbols) results for: (a) an unstable ($\Delta=1.5$), and (b) a metastable ($\Delta=1.0$) Hamiltonian when the Hilbert space truncation $T$ is varied.
       calculation:
-        label: own random coefficients
+        label: independent random coefficients
         image: hackl_2018_entanglement_production/repro_1710_fig3.webp
         alt: gaussianx Fig. 3
       result: |-
-        **Partial.** The three truncations share one curve below the Gaussian line until each saturates. The plateaus rise with $T = 5{,}000, 10{,}000, 25{,}000$: maxima of 8.29, 8.97 and 9.86 nats in panel (a) and 8.24, 9.00 and 9.89 in panel (b), close to the published levels by eye. The values after saturation depend on [the coefficients](#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients).
+        **Partial.** The three truncations follow a single curve below the Gaussian line until each saturates, with plateaus rising across $T = 5{,}000, 10{,}000, 25{,}000$ to maxima of 8.29, 8.97, and 9.86 nats in panel (a) and 8.24, 9.00, and 9.89 nats in panel (b), visually close to the published levels. The post-saturation values depend on [the coefficients](#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients).
 
   - section: Fig. 4 · A weak interaction bends the vacuum curve
     id: hackl-2018-fig-4
@@ -213,7 +213,7 @@ content:
         image: hackl_2018_entanglement_production/repro_1710_fig4.webp
         alt: gaussianx Fig. 4
       result: |-
-        **Agreement.** The curves follow the published ones by eye, with maxima of 9.184 nats in panel (a) and 7.496 in panel (b). The two largest truncations differ by at most 0.048 nats in panel (a), where the classical turning point is exactly $n = 10{,}000$, and by $9.7 \times 10^{-4}$ in panel (b).
+        **Agreement.** The curves match the published panels visually, reaching maxima of 9.184 nats in panel (a) and 7.496 nats in panel (b). The two largest truncations differ by at most 0.048 nats in panel (a), where the classical turning point is exactly $n = 10{,}000$, and by $9.7 \times 10^{-4}$ nats in panel (b).
 
   - section: Fig. 5 · The first maximum grows as the interaction weakens
     id: hackl-2018-fig-5
@@ -231,9 +231,9 @@ content:
         image: hackl_2018_entanglement_production/repro_1710_fig5.webp
         alt: gaussianx Fig. 5
       result: |-
-        **Agreement.** The main curves and both insets follow the published ones by eye. The first maximum falls from 9.186 nats at $U = 10^{-4}$ to 2.694 at $U = 10^{-1}$ for $\Delta = 1.5$, with a fitted slope of $-0.950$ per unit of $\ln U$. For $\Delta = 1$ it falls from 7.496 at $U = 10^{-6}$ to 4.058 at $U = 10^{-3}$, with slope $-0.498$.
+        **Agreement.** Both the main curves and the insets match the published panels visually. For $\Delta = 1.5$, the first maximum decreases from 9.186 nats at $U = 10^{-4}$ to 2.694 nats at $U = 10^{-1}$ with a fitted slope of $-0.950$ per unit of $\ln U$, while for $\Delta = 1$ it decreases from 7.496 nats at $U = 10^{-6}$ to 4.058 nats at $U = 10^{-3}$ with a slope of $-0.498$.
 
-        **Limits.** The 25 inset points per panel use truncations between 3,000 and 25,000 instead of 50,000. Their weight in the top 5% of the retained states stays below $10^{-100}$. The [saved maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/data/fig5_smax_vs_U.csv) list all 50 points.
+        **Limits.** The 25 inset points per panel use truncations between 3,000 and 25,000 rather than 50,000, while keeping the weight in the top 5% of retained states below $10^{-100}$; all 50 points are recorded in the [saved maxima](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/data/fig5_smax_vs_U.csv).
 
   - section: Fig. 6 · Twin-Fock states with a weak interaction
     id: hackl-2018-fig-6
@@ -251,7 +251,7 @@ content:
         image: hackl_2018_entanglement_production/repro_1710_fig6.webp
         alt: gaussianx Fig. 6
       result: |-
-        **Agreement.** The symbols follow the published ones by eye, including the order in which $n = 50, 10, 1$ leave the quadratic growth and the oscillations afterwards. The maxima for $n = 50, 10, 1$ are 8.62, 8.70 and 8.95 nats in panel (a) and 9.12, 8.45 and 7.75 in panel (b).
+        **Agreement.** Visually, the symbols follow the published curves, reproducing both the order in which $n = 50, 10, 1$ depart from the quadratic growth and the subsequent oscillations. The maxima for $n = 50, 10, 1$ are 8.62, 8.70, and 8.95 nats in panel (a) and 9.12, 8.45, and 7.75 nats in panel (b).
 
   - section: Fig. 7 · A random state with a weak interaction
     id: hackl-2018-fig-7
@@ -265,11 +265,11 @@ content:
         caption: |-
           Entanglement production for a random non-Gaussian initial state evolving under non-quadratic Hamiltonians. We compare the analytical results for dynamics under quadratic Hamiltonians (lines) with the numerical results (symbols) for: (a) an unstable ($\Delta=1.5$), and (b) a metastable ($\Delta=1.0$) Hamiltonian when the Hilbert space truncation $T$ is varied. The results for the two largest values of $T$ overlap in each panel.
       calculation:
-        label: own random coefficients
+        label: independent random coefficients
         image: hackl_2018_entanglement_production/repro_1710_fig7.webp
         alt: gaussianx Fig. 7
       result: |-
-        **Open.** The growth, the first maximum (8.95 nats in panel (a), 9.69 in panel (b)) and the later level resemble the published panels. In panel (a) our $T = 10{,}000$ symbols leave the $T = 20{,}000$ ones, [unlike the published ones](#note-check-why-the-two-largest-truncations-overlap-in-fig-7a). The values after the first maximum also depend on [the coefficients](#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients).
+        **Open.** The initial growth, first maximum (8.95 nats in panel (a) and 9.69 nats in panel (b)), and subsequent plateau resemble the published panels, although in panel (a) the $T = 10{,}000$ symbols depart from the $T = 20{,}000$ symbols, [unlike the published panel](#note-check-why-the-two-largest-truncations-overlap-in-fig-7a). The values after the first maximum also depend on [the coefficients](#note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients).
 
 comparison:
   order: 65
@@ -282,12 +282,12 @@ comparison:
         [Linear and logarithmic entanglement growth of two pair-creating modes at truncations up to
         $T=100{,}000$](bosonic_entanglement/README.md)
         ([reproduce_1710_04279.py](bosonic_entanglement/reproduce_1710_04279.py)) via
-        `observable.entanglement`, `models.bosonic_instability` and
+        `observable.entanglement`, `models.bosonic_instability`, and
         `dynamics.tridiagonal_pade_evolve`
       limits: >-
         [Figs. 1][instability.fig1], [2][instability.fig2], [4][instability.fig4],
-        [5][instability.fig5] and [6][instability.fig6] follow the published curves by eye. No
-        published numbers are available. Figs. [3][instability.fig3] and [7][instability.fig7] use
-        our own random coefficients. In Fig. 7(a) the truncation $T=10{,}000$ departs from
-        $T=20{,}000$ by 0.55 nats, unlike the published panel. The bound in
-        [Eq. (32)][instability.eq32] needs $(1-\ln 2)N_A$.
+        [5][instability.fig5], and [6][instability.fig6] match the published curves visually (no
+        numerical tables are published), while Figs. [3][instability.fig3] and
+        [7][instability.fig7] use independently drawn random coefficients. In Fig. 7(a), the
+        truncation $T=10{,}000$ departs from $T=20{,}000$ by 0.55 nats, unlike the published panel,
+        and the printed bound in [Eq. (32)][instability.eq32] requires $(1-\ln 2)N_A$.
