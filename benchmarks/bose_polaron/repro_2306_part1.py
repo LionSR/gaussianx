@@ -50,13 +50,6 @@ DIMS = {
 }
 
 
-def _box_spines(ax) -> None:
-    for sp in ("top", "right", "bottom", "left"):
-        ax.spines[sp].set_visible(True)
-        ax.spines[sp].set_color("#202C35")
-        ax.spines[sp].set_linewidth(0.75)
-
-
 def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
     """Compute infinite-mass impurity benchmark (Figs. 2 and 13): M=inf, n0=1e-5, a_B=L_g=L_U=1."""
     t0 = time.perf_counter()
@@ -78,7 +71,6 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
     ref_mod = bp.BeyondBogoliubovBosePolaron.create(
         float("inf"), 0.0, n0, 1.0, L_g=1.0, L_U=1.0, l_max=l_max, grid=k_grid, r_grid=r_grid
     )
-    k_grid, r_grid = ref_mod.grid, ref_mod.r_grid
 
     inv_akn_grid = np.unique(np.sort(np.concatenate([np.linspace(-5.0, 5.0, 21), np.array([-2.0, 0.0, 2.0])])))
     E_GS = np.zeros(inv_akn_grid.size)
@@ -101,9 +93,7 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
     prev_cs = {"CS1": None, "CS2": None, "CS3": None}
 
     for i, akn in enumerate(inv_akn_grid):
-        mod = bp.BeyondBogoliubovBosePolaron.create(
-            float("inf"), float(akn) * kn, n0, 1.0, L_g=1.0, L_U=1.0, l_max=l_max, grid=k_grid, r_grid=r_grid
-        )
+        mod = ref_mod.with_params(inv_a_IB=float(akn) * kn)
         cs1 = mod.solve_coherent(mode="CS1", init_phi=prev_cs["CS1"])
         cs2 = mod.solve_coherent(mode="CS2", init_phi=prev_cs["CS2"])
         cs3 = mod.solve_coherent(mode="CS3", init_phi=prev_cs["CS3"])
@@ -189,7 +179,6 @@ def compute_fig3() -> dict[str, np.ndarray]:
 
     for tag, aB, track_cluster in [("aB15", 1.5, True), ("aB27", 2.7, False)]:
         ref_mod = bp.BeyondBogoliubovBosePolaron.create(M, 0.0, n0, aB, L_g=1.0, L_U=L_U, n_grid=n_grid, l_max=l_max)
-        k_grid, r_grid = ref_mod.grid, ref_mod.r_grid
 
         E_CS = np.zeros(inv_a_grid.size)
         E_DE = np.zeros(inv_a_grid.size)
@@ -198,9 +187,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
         prev_cs, prev_de, prev_gs = None, None, None
 
         for i, inv_a in enumerate(inv_a_grid):
-            mod = bp.BeyondBogoliubovBosePolaron.create(
-                M, float(inv_a), n0, aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
-            )
+            mod = ref_mod.with_params(inv_a_IB=float(inv_a))
             cs = mod.solve_coherent(mode="CS1", init_phi=prev_cs)
             de = mod.solve_double_excitation(init_vec=prev_de, max_iter=120, tol=1e-9)
             gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-7)
@@ -225,10 +212,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
             st_clu_ac = gs_states[j_idx + 1]["state"]
             for _ in range(10):
                 mid = 0.5 * (lo_a + hi_a)
-                mod_m = bp.BeyondBogoliubovBosePolaron.create(
-                    M, mid, n0, aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
-                )
-                g_m = mod_m.solve_gaussian(init=st_pol, branch="polaron", tol=1e-7)
+                g_m = ref_mod.with_params(inv_a_IB=mid).solve_gaussian(init=st_pol, branch="polaron", tol=1e-7)
                 if abs(g_m["E"] * M) < 5.0 * abs(E_pol_ac):
                     lo_a = mid
                     st_pol = g_m["state"]
@@ -249,10 +233,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
             seed_c = st_clu_ac
             back_grid = np.linspace(a_c_inv - 0.008, -0.45, 56)
             for inv_a_b in back_grid:
-                mod_b = bp.BeyondBogoliubovBosePolaron.create(
-                    M, float(inv_a_b), n0, aB, L_g=1.0, L_U=L_U, l_max=l_max, grid=k_grid, r_grid=r_grid
-                )
-                gc = mod_b.solve_gaussian(init=seed_c, branch="cluster", tol=1e-7)
+                gc = ref_mod.with_params(inv_a_IB=float(inv_a_b)).solve_gaussian(init=seed_c, branch="cluster", tol=1e-7)
                 seed_c = gc["state"]
                 E_pol_interp = float(np.interp(inv_a_b, inv_a_grid, E_GS))
                 if gc["N_ex"] < 3.0 or gc["E"] * M > E_pol_interp * 0.98:
@@ -282,11 +263,12 @@ def compute_fig4() -> dict[str, np.ndarray]:
     dNdR_mat = np.zeros((aB_vals.size, r_eval.size), dtype=np.float64)
     E_mat = np.zeros(aB_vals.size, dtype=np.float64)
 
+    ref_mod = bp.BeyondBogoliubovBosePolaron.create(
+        M, 0.0, 0.0, float(aB_vals[0]), L_g=1.0, L_U=2.3, l_max=4, grid=k_grid, r_grid=r_grid
+    )
     seed = None
     for i, aB in enumerate(aB_vals):
-        mod = bp.BeyondBogoliubovBosePolaron.create(
-            M, 0.0, 0.0, float(aB), L_g=1.0, L_U=2.3, l_max=4, grid=k_grid, r_grid=r_grid
-        )
+        mod = ref_mod.with_params(a_B=float(aB))
         gs = mod.solve_gaussian(init=seed, branch="cluster", tol=1e-9)
         seed = gs["state"]
         prof = mod.radial_profiles_alias_free(r_eval, gs=gs)
@@ -358,7 +340,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         ax2d = fig2.add_subplot(gs_right[1, 0], sharex=ax2c)
         ax2e = fig2.add_subplot(gs_right[2, 0], sharex=ax2c)
         for ax in (ax2a, ax2b, ax2c, ax2d, ax2e):
-            _box_spines(ax)
+            plotting.box_spines(ax)
 
         x2a = data["f2_inv_akn"]
         ax2a.plot(x2a, np.abs(data["f2_E_GS"]), color="black", ls="-", lw=1.6, label="GS")
@@ -411,7 +393,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         # 2306.09075 Fig. 13: Appendix C infinite-mass dN/dR at (ak_n)^-1 = -2
         # ------------------------------------------------------------------
         fig13, ax13 = plt.subplots(figsize=(5.3, 4.15))
-        _box_spines(ax13)
+        plotting.box_spines(ax13)
         ax13.plot(Rkn, data["f2_dNdR_gs"][2], color="#DC2626", ls="-", lw=1.75, label="GS")
         ax13.plot(Rkn, data["f13_dNdR_gsu"], color="#DC2626", ls="-.", lw=1.65, label="GSU")
         ax13.plot(Rkn, data["f2_dNdR_cs1"][2], color="black", ls="--", lw=1.55, label="CS1")
@@ -433,8 +415,8 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         gs3 = GridSpec(1, 2, figure=fig3, wspace=0.14, left=0.11, right=0.98, top=0.80, bottom=0.15)
         ax3a = fig3.add_subplot(gs3[0, 0])
         ax3b = fig3.add_subplot(gs3[0, 1], sharey=ax3a)
-        _box_spines(ax3a)
-        _box_spines(ax3b)
+        plotting.box_spines(ax3a)
+        plotting.box_spines(ax3b)
 
         xa = data["f3_inv_a"]
         ac_inv = float(data["f3_ac_inv"])
@@ -495,7 +477,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         # 2306.09075 Fig. 4: Zero-density unitary cluster wave functions
         # ------------------------------------------------------------------
         fig4, ax4 = plt.subplots(figsize=(5.7, 3.85))
-        _box_spines(ax4)
+        plotting.box_spines(ax4)
         cols4 = ["#8B1EBC", "#1D28D8", "#0E87C9", "#18B488", "#22C522"]
         for i, (aB, col) in enumerate(zip(data["f4_aB_vals"], cols4)):
             ax4.plot(data["f4_r"], data["f4_dNdR"][i], color=col, lw=1.75, label=f"{aB:.2f}")

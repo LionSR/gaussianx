@@ -47,8 +47,8 @@ import numpy as np
 from jax import Array
 
 from .. import minimizers
+from ..gaussian import bosons
 from ..geometry.manifolds import polar_retract
-from ..geometry.tangent import symmetric_function
 from ..observable import spectra
 from ..quadrature import QuadratureGrid, parity_bases
 
@@ -385,19 +385,13 @@ class CylindricalDipolarGrid:
 # ---------------------------------------------------------------------------
 
 
-def _gf_from_s_eig(s: Array) -> tuple[Array, Array]:
-    r"""Map signed squeezing singular values $s_j = \sinh\xi_j$ to $(n_{s,j}, f_{s,j})$."""
-    return s * s, s * jnp.sqrt(1.0 + s * s)
-
-
 def gf_from_S(S: Array) -> tuple[Array, Array]:
     r"""Compute exact pure bosonic correlations $(G, F) = (S^2, S\sqrt{I + S^2})$ from symmetric $S$.
 
-    Uses Daleckii–Krein `symmetric_function` so derivatives stay finite and exact at
-    degenerate eigenvalues (including vacuum $S = 0$).
+    Delegates to `gaussianx.gaussian.bosons.pure_squeezing_gf(..., chart="sinh")` so
+    derivatives stay finite and exact at degenerate eigenvalues (including vacuum $S = 0$).
     """
-    _, (G, F) = symmetric_function(_gf_from_s_eig, S)
-    return G, F
+    return bosons.pure_squeezing_gf(S, chart="sinh")
 
 
 def boson_covariance_block(S: Array) -> Array:
@@ -407,11 +401,7 @@ def boson_covariance_block(S: Array) -> Array:
     `gaussianx.gaussian.bosons.purity_defect`.
     """
     G, F = gf_from_S(S)
-    eye = jnp.eye(S.shape[-1], dtype=S.dtype)
-    X = eye + 2.0 * G + 2.0 * F
-    P = eye + 2.0 * G - 2.0 * F
-    Z = jnp.zeros_like(X)
-    return jnp.block([[X, Z], [Z, P]])
+    return bosons.pure_covariance_from_gf(G, F, blocked=True)
 
 
 @jax.tree_util.register_dataclass
@@ -463,23 +453,22 @@ class DipolarGSTState:
         return G_e, F_e, G_o, F_o
 
 
-def gst_energy_components(
+def _gst_energy_from_gf(
     grid: CylindricalDipolarGrid,
-    state: DipolarGSTState,
+    phi: Array,
+    G_e: Array,
+    F_e: Array,
+    G_o: Array,
+    F_o: Array,
     g0: Array | float,
     c_dd: Array | float,
     g3: Array | float,
 ) -> tuple[Array, Array, Array, Array]:
-    r"""Evaluate exact GST energy $(E_{\mathrm{tot}}, E_{\mathrm{kin}}, E_{2B}, E_{3B})$ from SM1/SM2.
-
-    Matches Eqs. (SM6)–(SM8) of Wang, Guo, Yi & Shi (`2002.11298`) identically in
-    dimensionless $(L_0, E_0)$ units.
-    """
-    G_e, F_e, G_o, F_o = state.correlations()
+    r"""Evaluate GST energy components $(E_{\mathrm{tot}}, E_{\mathrm{kin}}, E_{2B}, E_{3B})$ from $(\phi, G_e, F_e, G_o, F_o)$."""
     m_max = grid.m_max
-    mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=state.phi.dtype)
+    mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=phi.dtype)
 
-    E_kin = jnp.einsum("i,ij,j->", state.phi, grid.K_e[0], state.phi)
+    E_kin = jnp.einsum("i,ij,j->", phi, grid.K_e[0], phi)
     E_kin = E_kin + jnp.sum(
         mult * (jnp.sum(grid.K_e * G_e, axis=(-2, -1)) + jnp.sum(grid.K_o * G_o, axis=(-2, -1)))
     )
@@ -487,47 +476,46 @@ def gst_energy_components(
     U_e = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_e
     U_o = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_o
 
-    phi2 = state.phi ** 2
-    g_diag = jnp.einsum("m,mi->i", mult, jnp.diagonal(G_e, axis1=-2, axis2=-1) + jnp.diagonal(G_o, axis1=-2, axis2=-1))
-    f_diag = jnp.einsum("m,mi->i", mult, jnp.diagonal(F_e, axis1=-2, axis2=-1) + jnp.diagonal(F_o, axis1=-2, axis2=-1))
+    phi2 = phi ** 2
+    g_diag = jnp.einsum(
+        "m,mi->i",
+        mult,
+        jnp.diagonal(G_e, axis1=-2, axis2=-1) + jnp.diagonal(G_o, axis1=-2, axis2=-1),
+    )
+    f_diag = jnp.einsum(
+        "m,mi->i",
+        mult,
+        jnp.diagonal(F_e, axis1=-2, axis2=-1) + jnp.diagonal(F_o, axis1=-2, axis2=-1),
+    )
     tot_diag = phi2 + g_diag
 
     # Hartree + coherent-fluctuation Fock/pairing
     E_2B = 0.5 * jnp.dot(tot_diag, U_e[0] @ tot_diag)
-    phi_outer = jnp.outer(state.phi, state.phi)
-    for m in range(m_max + 1):
-        gm = 1.0 if m == 0 else 2.0
-        E_2B = E_2B + gm * (
-            jnp.sum(U_e[m] * ((G_e[m] + F_e[m]) * phi_outer))
-            + jnp.sum(U_o[m] * ((G_o[m] + F_o[m]) * phi_outer))
-        )
+    phi_outer = jnp.outer(phi, phi)
+    E_2B = E_2B + jnp.sum(
+        mult[:, None, None]
+        * (U_e[: m_max + 1] * (G_e + F_e) + U_o[: m_max + 1] * (G_o + F_o))
+        * phi_outer[None, :, :]
+    )
 
-    # Fluctuation-fluctuation Fock/pairing across azimuthal channels
-    for m1 in range(-m_max, m_max + 1):
-        am1 = abs(m1)
-        for m2 in range(-m_max, m_max + 1):
-            am2 = abs(m2)
-            dm = abs(m1 - m2)
-            E_2B = E_2B + 0.5 * (
-                jnp.sum(
-                    U_e[dm]
-                    * (
-                        G_e[am1] * G_e[am2]
-                        + G_o[am1] * G_o[am2]
-                        + F_e[am1] * F_e[am2]
-                        + F_o[am1] * F_o[am2]
-                    )
-                )
-                + jnp.sum(
-                    U_o[dm]
-                    * (
-                        G_e[am1] * G_o[am2]
-                        + G_o[am1] * G_e[am2]
-                        + F_e[am1] * F_o[am2]
-                        + F_o[am1] * F_e[am2]
-                    )
-                )
-            )
+    # Vectorized fluctuation-fluctuation Fock/pairing across azimuthal channels:
+    # Summing over signed m1 = +-a1, m2 = +-a2 weights (U[|a1 - a2|] + U[a1 + a2]) by
+    # 0.5 * mult[a1] * mult[a2] (times 0.5 from E_2B = 0.25 * mult[a1] * mult[a2]).
+    m_idx = np.arange(m_max + 1)
+    dm_diff = np.abs(m_idx[:, None] - m_idx[None, :])
+    dm_sum = m_idx[:, None] + m_idx[None, :]
+    w_pair = 0.25 * (mult[:, None] * mult[None, :])
+    Ue_pair = w_pair[:, :, None, None] * (U_e[dm_diff] + U_e[dm_sum])
+    Uo_pair = w_pair[:, :, None, None] * (U_o[dm_diff] + U_o[dm_sum])
+    E_2B = (
+        E_2B
+        + jnp.einsum("mnij,mij,nij->", Ue_pair, G_e, G_e)
+        + jnp.einsum("mnij,mij,nij->", Ue_pair, G_o, G_o)
+        + jnp.einsum("mnij,mij,nij->", Ue_pair, F_e, F_e)
+        + jnp.einsum("mnij,mij,nij->", Ue_pair, F_o, F_o)
+        + 2.0 * jnp.einsum("mnij,mij,nij->", Uo_pair, G_e, G_o)
+        + 2.0 * jnp.einsum("mnij,mij,nij->", Uo_pair, F_e, F_o)
+    )
 
     # Local three-body Wick expectation value Eq. (SM8)
     c3 = g3 * grid.c3_base
@@ -545,6 +533,22 @@ def gst_energy_components(
     return E_kin + E_2B + E_3B, E_kin, E_2B, E_3B
 
 
+def gst_energy_components(
+    grid: CylindricalDipolarGrid,
+    state: DipolarGSTState,
+    g0: Array | float,
+    c_dd: Array | float,
+    g3: Array | float,
+) -> tuple[Array, Array, Array, Array]:
+    r"""Evaluate exact GST energy $(E_{\mathrm{tot}}, E_{\mathrm{kin}}, E_{2B}, E_{3B})$ from SM1/SM2.
+
+    Matches Eqs. (SM6)–(SM8) of Wang, Guo, Yi & Shi (`2002.11298`) identically in
+    dimensionless $(L_0, E_0)$ units.
+    """
+    G_e, F_e, G_o, F_o = state.correlations()
+    return _gst_energy_from_gf(grid, state.phi, G_e, F_e, G_o, F_o, g0, c_dd, g3)
+
+
 def gst_mean_field(
     grid: CylindricalDipolarGrid,
     state: DipolarGSTState,
@@ -552,76 +556,27 @@ def gst_mean_field(
     c_dd: Array | float,
     g3: Array | float,
 ) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Analytic mean-field linear driver $\eta$ and quadratic blocks $(\mathcal{E}_e, \Delta_e, \mathcal{E}_o, \Delta_o)$ of SM2.
+    r"""Exact mean-field linear driver $\eta$ and quadratic blocks $(\mathcal{E}_e, \Delta_e, \mathcal{E}_o, \Delta_o)$ of SM2.
 
-    Matches Eqs. (SM12)–(SM20) of `2002.11298` and agrees with `jax.grad` of
-    `gst_energy_components` with respect to $(\phi, G_m, F_m)$ to machine precision.
+    Matches Eqs. (SM12)–(SM20) of `2002.11298` via `jax.grad` of `_gst_energy_from_gf`
+    with exact symmetrization and $1 / g_m$ azimuthal multiplicity scaling.
     """
     G_e, F_e, G_o, F_o = state.correlations()
-    m_max = grid.m_max
-    mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=state.phi.dtype)
-    U_e = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_e
-    U_o = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_o
+    mult = jnp.asarray([1.0] + [2.0] * grid.m_max, dtype=state.phi.dtype)
+    inv_m = 1.0 / mult[:, None, None]
 
-    phi = state.phi
-    phi2 = phi ** 2
-    g_diag = jnp.einsum("m,mi->i", mult, jnp.diagonal(G_e, axis1=-2, axis2=-1) + jnp.diagonal(G_o, axis1=-2, axis2=-1))
-    f_diag = jnp.einsum("m,mi->i", mult, jnp.diagonal(F_e, axis1=-2, axis2=-1) + jnp.diagonal(F_o, axis1=-2, axis2=-1))
-    tot_diag = phi2 + g_diag
-    U_tot = U_e[0] @ tot_diag
-    c3 = g3 * grid.c3_base
-    phi_outer = jnp.outer(phi, phi)
+    def _energy(phi, ge, fe, go, fo):
+        return _gst_energy_from_gf(grid, phi, ge, fe, go, fo, g0, c_dd, g3)[0]
 
-    eta_3 = (
-        c3
-        * (
-            0.5 * (phi2 ** 2)
-            + 3.0 * phi2 * g_diag
-            + 2.0 * phi2 * f_diag
-            + 3.0 * f_diag * g_diag
-            + 3.0 * (g_diag ** 2)
-            + 1.5 * (f_diag ** 2)
-        )
-        * phi
+    g_phi, g_Ge, g_Fe, g_Go, g_Fo = jax.grad(_energy, argnums=(0, 1, 2, 3, 4))(
+        state.phi, G_e, F_e, G_o, F_o
     )
-    eta = grid.K_e[0] @ phi + U_tot * phi + eta_3
-    for m in range(m_max + 1):
-        gm = 1.0 if m == 0 else 2.0
-        eta = eta + gm * ((U_e[m] * (G_e[m] + F_e[m]) + U_o[m] * (G_o[m] + F_o[m])) @ phi)
-
-    E3_diag = 1.5 * c3 * (
-        (phi2 ** 2) + 4.0 * phi2 * g_diag + 2.0 * phi2 * f_diag + 2.0 * (g_diag ** 2) + (f_diag ** 2)
-    )
-    D3_diag = c3 * (
-        (phi2 ** 2) + 3.0 * phi2 * g_diag + 3.0 * phi2 * f_diag + 3.0 * g_diag * f_diag
-    )
-    diag_E = jnp.diag(U_tot + E3_diag)
-    diag_D = jnp.diag(D3_diag)
-
-    E_e_list, D_e_list, E_o_list, D_o_list = [], [], [], []
-    for m in range(m_max + 1):
-        Ee = grid.K_e[m] + diag_E + U_e[m] * phi_outer
-        Eo = grid.K_o[m] + diag_E + U_o[m] * phi_outer
-        De = diag_D + U_e[m] * phi_outer
-        Do = diag_D + U_o[m] * phi_outer
-        for m2 in range(-m_max, m_max + 1):
-            am2 = abs(m2)
-            dm = abs(m - m2)
-            Ee = Ee + U_e[dm] * G_e[am2] + U_o[dm] * G_o[am2]
-            Eo = Eo + U_o[dm] * G_e[am2] + U_e[dm] * G_o[am2]
-            De = De + U_e[dm] * F_e[am2] + U_o[dm] * F_o[am2]
-            Do = Do + U_o[dm] * F_e[am2] + U_e[dm] * F_o[am2]
-        E_e_list.append(Ee)
-        D_e_list.append(De)
-        E_o_list.append(Eo)
-        D_o_list.append(Do)
-
     return (
-        eta,
-        jnp.stack(E_e_list, axis=0),
-        jnp.stack(D_e_list, axis=0),
-        jnp.stack(E_o_list, axis=0),
-        jnp.stack(D_o_list, axis=0),
+        0.5 * g_phi,
+        0.5 * (g_Ge + jnp.swapaxes(g_Ge, -1, -2)) * inv_m,
+        0.5 * (g_Fe + jnp.swapaxes(g_Fe, -1, -2)) * inv_m,
+        0.5 * (g_Go + jnp.swapaxes(g_Go, -1, -2)) * inv_m,
+        0.5 * (g_Fo + jnp.swapaxes(g_Fo, -1, -2)) * inv_m,
     )
 
 
@@ -909,57 +864,55 @@ def dipolar_observables(
     )
 
     # Spectral density evaluation along rho (at z=0) and along z (at rho=0)
-    r_dense = np.linspace(0.0, grid.R_max, 200) if r_profile is None else np.asarray(r_profile, dtype=np.float64)
-    z_dense = np.linspace(0.0, grid.Z_max, 240) if z_profile is None else np.asarray(z_profile, dtype=np.float64)
-
-    Er = grid.radial_eval_matrix(r_dense)  # (Nr_eval, Nr)
-    Ez_e, Ez_o = grid.axial_eval_matrices(z_dense)  # (Nz_eval, Nz_half)
-    eval_r0 = np.asarray(grid.eval_r0, dtype=np.float64)  # (Nr,)
-    eval_z0_e = np.asarray(grid.eval_z0_e, dtype=np.float64)  # (Nz_half,)
-
+    eval_r0 = np.asarray(grid.eval_r0, dtype=np.float64)
+    eval_z0_e = np.asarray(grid.eval_z0_e, dtype=np.float64)
     phi_2d = phi_np.reshape(grid.Nr, grid.Nz_half)
-    # Coherent profiles (only m=0, even z):
-    phi_r_z0 = Er @ (phi_2d @ eval_z0_e)  # phi_0(r, 0)
-    phi_r0_z = Ez_e @ (eval_r0 @ phi_2d)  # phi_0(0, z)
     d_scale = species.density_unit_m3 / (2.0 * math.pi)
-    nc_r = (phi_r_z0 ** 2) * d_scale
-    nc_z = (phi_r0_z ** 2) * d_scale
 
-    # Squeezed profiles (at z=0 odd modes vanish; at rho=0 m>0 modes vanish)
-    # At z=0: evaluate M_r0_e = Er (x) eval_z0_e^T on Ge[0] (and for m>0, radial Bessel basis at r_dense)
-    # Wait: for m=0: A_r(a, (i,l)) = Er[a, i] * eval_z0_e[l]
-    # Efficiently: contract Ge[0] reshaped to (Nr, Nz_h, Nr, Nz_h) with eval_z0_e on both z axes first!
     Ge0_4d = Ge_np[0].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
     Go0_4d = Go_np[0].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
-    Ge0_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Ge0_4d, eval_z0_e)  # (Nr, Nr)
-    ns_r0_m0 = np.einsum("ai,ij,aj->a", Er, Ge0_z0, Er) * d_scale
+    Ge0_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Ge0_4d, eval_z0_e)
+    Ge0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Ge0_4d, eval_r0)
+    Go0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Go0_4d, eval_r0)
 
-    # Add m >= 1 radial contributions at z=0 if m_max > 0
-    ns_r = ns_r0_m0.copy()
+    # Precompute higher-m radial z=0 slices and orthogonal bases once when m_max > 0
+    higher_m_data: list[tuple[int, np.ndarray, np.ndarray]] = []
     if grid.m_max > 0:
         w_r_np = np.asarray(grid.w_r, dtype=np.float64)
         rho_np = np.asarray(grid.rho, dtype=np.float64)
         for m in range(1, grid.m_max + 1):
             _, phi_grid = _radial_modes(m, grid.Nr, grid.R_max, rho_np)
             B_orth = _polar_orth_np(np.sqrt(w_r_np)[:, None] * phi_grid)
-            _, phi_eval = _radial_modes(m, grid.Nr, grid.R_max, r_dense)
-            Erm = phi_eval @ B_orth.T
             Gem_4d = Ge_np[m].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
             Gem_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Gem_4d, eval_z0_e)
-            ns_r = ns_r + 2.0 * np.einsum("ai,ij,aj->a", Erm, Gem_z0, Erm) * d_scale
+            higher_m_data.append((m, B_orth, Gem_z0))
 
-    # Axial squeezed profile at rho=0 (only m=0 contributes; both even and odd z contribute!):
-    Ge0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Ge0_4d, eval_r0)  # (Nz_half, Nz_half)
-    Go0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Go0_4d, eval_r0)  # (Nz_half, Nz_half)
-    ns_z = (
-        np.einsum("al,lk,ak->a", Ez_e, Ge0_r0, Ez_e)
-        + np.einsum("al,lk,ak->a", Ez_o, Go0_r0, Ez_o)
-    ) * d_scale
+    def _eval_profiles(
+        r_coords: np.ndarray, z_coords: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        Er = grid.radial_eval_matrix(r_coords)
+        Ez_e, Ez_o = grid.axial_eval_matrices(z_coords)
+        nc_r_out = ((Er @ (phi_2d @ eval_z0_e)) ** 2) * d_scale
+        nc_z_out = ((Ez_e @ (eval_r0 @ phi_2d)) ** 2) * d_scale
+        ns_r_out = np.einsum("ai,ij,aj->a", Er, Ge0_z0, Er) * d_scale
+        for m, B_orth, Gem_z0 in higher_m_data:
+            _, phi_eval = _radial_modes(m, grid.Nr, grid.R_max, r_coords)
+            Erm = phi_eval @ B_orth.T
+            ns_r_out = ns_r_out + 2.0 * np.einsum("ai,ij,aj->a", Erm, Gem_z0, Erm) * d_scale
+        ns_z_out = (
+            np.einsum("al,lk,ak->a", Ez_e, Ge0_r0, Ez_e)
+            + np.einsum("al,lk,ak->a", Ez_o, Go0_r0, Ez_o)
+        ) * d_scale
+        return nc_r_out, ns_r_out, nc_z_out, ns_z_out
+
+    r_default = np.linspace(0.0, grid.R_max, 200)
+    z_default = np.linspace(0.0, grid.Z_max, 240)
+    r_dense = r_default if r_profile is None else np.asarray(r_profile, dtype=np.float64)
+    z_dense = z_default if z_profile is None else np.asarray(z_profile, dtype=np.float64)
+    nc_r, ns_r, nc_z, ns_z = _eval_profiles(r_dense, z_dense)
 
     n_c0 = float(nc_r[0]) if r_profile is None else float((eval_r0 @ phi_2d @ eval_z0_e) ** 2 * d_scale)
-    n_s0 = float(ns_r[0]) if r_profile is None else float(
-        (eval_r0 @ Ge0_z0 @ eval_r0) * d_scale
-    )
+    n_s0 = float(ns_r[0]) if r_profile is None else float((eval_r0 @ Ge0_z0 @ eval_r0) * d_scale)
     ntot_r = nc_r + ns_r
     ntot_z = nc_z + ns_z
     n_peak = max(float(np.max(ntot_r)), float(np.max(ntot_z)), n_c0 + n_s0)
@@ -975,25 +928,15 @@ def dipolar_observables(
         )
         return float(coords[-1]) if math.isnan(w) else w
 
-    # Compute widths on the dense default grid when custom profiles were passed
-    if r_profile is not None:
-        r_w = np.linspace(0.0, grid.R_max, 200)
-        Er_w = grid.radial_eval_matrix(r_w)
-        nt_r_w = ((Er_w @ (phi_2d @ eval_z0_e)) ** 2 + np.einsum("ai,ij,aj->a", Er_w, Ge0_z0, Er_w)) * d_scale
-        sig_r = _width_e2(r_w, nt_r_w)
+    if r_profile is not None or z_profile is not None:
+        nc_rw, ns_rw, nc_zw, ns_zw = _eval_profiles(
+            r_default if r_profile is not None else r_dense[:1],
+            z_default if z_profile is not None else z_dense[:1],
+        )
+        sig_r = _width_e2(r_default, nc_rw + ns_rw) if r_profile is not None else _width_e2(r_dense, ntot_r)
+        sig_z = _width_e2(z_default, nc_zw + ns_zw) if z_profile is not None else _width_e2(z_dense, ntot_z)
     else:
         sig_r = _width_e2(r_dense, ntot_r)
-
-    if z_profile is not None:
-        z_w = np.linspace(0.0, grid.Z_max, 240)
-        Eze_w, Ezo_w = grid.axial_eval_matrices(z_w)
-        nt_z_w = (
-            (Eze_w @ (eval_r0 @ phi_2d)) ** 2
-            + np.einsum("al,lk,ak->a", Eze_w, Ge0_r0, Eze_w)
-            + np.einsum("al,lk,ak->a", Ezo_w, Go0_r0, Ezo_w)
-        ) * d_scale
-        sig_z = _width_e2(z_w, nt_z_w)
-    else:
         sig_z = _width_e2(z_dense, ntot_z)
 
     per_N_K = species.energy_unit_K / max(N_tot, 1e-30)
@@ -1242,6 +1185,70 @@ def solve_egpe(
     )
 
 
+def _sc_gpe_unpack(y: Array, D: int, N_j: Array) -> tuple[Array, Array]:
+    ys = y * jnp.sqrt(N_j / jnp.maximum(jnp.dot(y, y), 1e-30))
+    return ys[:D], ys[D:]
+
+
+def _sc_gpe_loss(y: Array, K_e: Array, U_e: Array, c3: Array, N_j: Array) -> Array:
+    D = K_e.shape[0]
+    phi_c, phi_s = _sc_gpe_unpack(y, D, N_j)
+    nc = phi_c ** 2
+    ns = phi_s ** 2
+    Ns = jnp.sum(ns)
+    inv_Ns = jnp.where(Ns > 1e-10, 1.0 / jnp.maximum(Ns, 1e-10), 0.0)
+    rt = jnp.sqrt(1.0 + inv_Ns)
+    E_kin = jnp.einsum("i,ij,j->", phi_c, K_e, phi_c) + jnp.einsum("i,ij,j->", phi_s, K_e, phi_s)
+    cs = phi_c * phi_s
+    E_2B = (
+        0.5 * jnp.dot(nc, U_e @ nc)
+        + jnp.dot(ns, U_e @ nc)
+        + 0.5 * (3.0 + inv_Ns) * jnp.dot(ns, U_e @ ns)
+        + (1.0 + rt) * jnp.dot(cs, U_e @ cs)
+    )
+    E_3B = jnp.sum(
+        c3
+        * (
+            (1.0 / 6.0) * (nc ** 3)
+            + (1.5 + rt) * (nc ** 2) * ns
+            + (1.5 * (3.0 + inv_Ns) + 3.0 * rt) * nc * (ns ** 2)
+            + 0.5 * (5.0 + 3.0 * inv_Ns) * (ns ** 3)
+        )
+    )
+    return E_kin + E_2B + E_3B
+
+
+@partial(jax.jit, static_argnames=("gtol", "max_steps", "memory"))
+def _solve_squeezed_coherent_gpe_jit(
+    grid: CylindricalDipolarGrid,
+    y0: Array,
+    N_atoms: Array,
+    g0: Array,
+    c_dd: Array,
+    g3: Array,
+    *,
+    gtol: float = 1e-6,
+    max_steps: int = 400,
+    memory: int = 15,
+) -> tuple[minimizers.SolveResult, Array, Array]:
+    U_e = g0 * grid.U_c + c_dd * grid.U_dd_e[0]
+    K_e = grid.K_e[0]
+    c3 = g3 * grid.c3_base
+    sol = minimizers.lbfgs(
+        _sc_gpe_loss,
+        y0,
+        K_e,
+        U_e,
+        c3,
+        N_atoms,
+        gtol=gtol,
+        max_steps=max_steps,
+        memory=memory,
+    )
+    phi_c, phi_s = _sc_gpe_unpack(sol.value, grid.D, N_atoms)
+    return sol, phi_c, phi_s
+
+
 def solve_squeezed_coherent_gpe(
     grid: CylindricalDipolarGrid,
     N_atoms: float,
@@ -1260,54 +1267,22 @@ def solve_squeezed_coherent_gpe(
     Restricts the squeezed sector to a single spatial mode $\phi_s(\rho, z)$ alongside
     $\phi_c(\rho, z)$ with exact $N = \|\phi_c\|^2 + \|\phi_s\|^2$.
     """
-    D = grid.D
     init_st = initial_gst_state(grid, N_atoms, fc_init=fc_init, sigma_r=sigma_r, sigma_z=sigma_z)
     psi_unit = init_st.phi / jnp.maximum(jnp.linalg.norm(init_st.phi), 1e-30)
     fc = float(np.clip(fc_init, 1e-4, 1.0 - 1e-4))
     y0 = jnp.concatenate([math.sqrt(fc * N_atoms) * psi_unit, math.sqrt((1.0 - fc) * N_atoms) * psi_unit])
 
-    N_j = jnp.asarray(float(N_atoms), dtype=jnp.float64)
-    g0_j = jnp.asarray(float(g0), dtype=jnp.float64)
-    cdd_j = jnp.asarray(float(c_dd), dtype=jnp.float64)
-    g3_j = jnp.asarray(float(g3), dtype=jnp.float64)
-    U_e = g0_j * grid.U_c + cdd_j * grid.U_dd_e[0]
-    K_e = grid.K_e[0]
-    c3 = g3_j * grid.c3_base
-
-    def _unpack(y: Array) -> tuple[Array, Array]:
-        ys = y * jnp.sqrt(N_j / jnp.maximum(jnp.dot(y, y), 1e-30))
-        return ys[:D], ys[D:]
-
-    def _loss(y: Array) -> Array:
-        phi_c, phi_s = _unpack(y)
-        nc = phi_c ** 2
-        ns = phi_s ** 2
-        Ns = jnp.sum(ns)
-        # Smooth inverse for Ns -> 0 limit
-        inv_Ns = jnp.where(Ns > 1e-10, 1.0 / jnp.maximum(Ns, 1e-10), 0.0)
-        rt = jnp.sqrt(1.0 + inv_Ns)
-        E_kin = jnp.einsum("i,ij,j->", phi_c, K_e, phi_c) + jnp.einsum("i,ij,j->", phi_s, K_e, phi_s)
-        cs = phi_c * phi_s
-        E_2B = (
-            0.5 * jnp.dot(nc, U_e @ nc)
-            + jnp.dot(ns, U_e @ nc)
-            + 0.5 * (3.0 + inv_Ns) * jnp.dot(ns, U_e @ ns)
-            + (1.0 + rt) * jnp.dot(cs, U_e @ cs)
-        )
-        E_3B = jnp.sum(
-            c3
-            * (
-                (1.0 / 6.0) * (nc ** 3)
-                + (1.5 + rt) * (nc ** 2) * ns
-                + (1.5 * (3.0 + inv_Ns) + 3.0 * rt) * nc * (ns ** 2)
-                + 0.5 * (5.0 + 3.0 * inv_Ns) * (ns ** 3)
-            )
-        )
-        return E_kin + E_2B + E_3B
-
-    sol = jax.jit(lambda x: minimizers.lbfgs(_loss, x, gtol=gtol, max_steps=max_steps, memory=15))(y0)
-    phi_c, phi_s = _unpack(sol.value)
-    return sol, phi_c, phi_s
+    return _solve_squeezed_coherent_gpe_jit(
+        grid,
+        y0,
+        jnp.asarray(float(N_atoms), dtype=jnp.float64),
+        jnp.asarray(float(g0), dtype=jnp.float64),
+        jnp.asarray(float(c_dd), dtype=jnp.float64),
+        jnp.asarray(float(g3), dtype=jnp.float64),
+        gtol=float(gtol),
+        max_steps=int(max_steps),
+        memory=15,
+    )
 
 
 __all__ = [

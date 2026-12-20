@@ -87,31 +87,6 @@ def _peak_mag_freq(
     return om_mean, om_np, spec
 
 
-def _total_number_fock_ops(n_modes: int, n_max: int):
-    states = []
-
-    def _gen(idx, rem, cur):
-        if idx == n_modes - 1:
-            for k in range(rem + 1):
-                states.append(cur + (k,))
-            return
-        for k in range(rem + 1):
-            _gen(idx + 1, rem - k, cur + (k,))
-
-    _gen(0, n_max, ())
-    index_of = {st: i for i, st in enumerate(states)}
-    dim = len(states)
-    b_ops = [np.zeros((dim, dim), dtype=np.complex128) for _ in range(n_modes)]
-    for col, st in enumerate(states):
-        for m in range(n_modes):
-            if st[m] > 0:
-                nxt = list(st)
-                nxt[m] -= 1
-                b_ops[m][index_of[tuple(nxt)], col] = np.sqrt(st[m])
-    bd_ops = [op.conj().T for op in b_ops]
-    return b_ops, bd_ops
-
-
 # The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
 # variable against which omega_mag is tested, and omega_mag depends on lambda (fixed lambda = 400 rows in
 # fig3_scaling.csv). The sqrt(rho) law and the XXZ/SU(2) ratio measured with it are therefore not independent of
@@ -361,42 +336,13 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         # =====================================================================
         print("[5/5] Running exact N_b = 2 Fock ED validation & App. A ground-state scan (Fig. 4)...")
         nb_ed = 2
-        M_ed = 2 * nb_ed
-        b_ops, bd_ops = _total_number_fock_ops(M_ed, n_max=7)
-        dim_b = b_ops[0].shape[0]
-        I_b = np.eye(dim_b, dtype=np.complex128)
-        SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
-        SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
-        SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-        I2 = np.eye(2, dtype=np.complex128)
 
         # (a) Real-time N_b = 2 Fock ED vs Gaussian TDVP (weak-to-moderate coupling coherent quench)
         eps_rt = np.array([1.2, 2.3])
         g_rt = np.array([[-0.55, 0.18], [0.18, -0.35]])
         hz_rt = 0.4
-        H_bath_rt = sum(eps_rt[m] * (bd_ops[m] @ b_ops[m] + bd_ops[nb_ed + m] @ b_ops[nb_ed + m]) for m in range(nb_ed))
-        Sx_rt = sum(0.5 * g_rt[m, n] * (bd_ops[m] @ b_ops[nb_ed + n] + bd_ops[nb_ed + m] @ b_ops[n]) for m in range(nb_ed) for n in range(nb_ed))
-        Sy_rt = sum(0.5 * g_rt[m, n] * (-1j * bd_ops[m] @ b_ops[nb_ed + n] + 1j * bd_ops[nb_ed + m] @ b_ops[n]) for m in range(nb_ed) for n in range(nb_ed))
-        Sz_rt = sum(0.5 * g_rt[m, n] * (bd_ops[m] @ b_ops[n] - bd_ops[nb_ed + m] @ b_ops[nb_ed + n]) for m in range(nb_ed) for n in range(nb_ed))
-        H_ed_rt = np.kron(I2, H_bath_rt) + 0.5 * (np.kron(SX, Sx_rt) + np.kron(SY, Sy_rt) + np.kron(SZ, Sz_rt)) + 0.5 * hz_rt * np.kron(SZ, I_b)
-
-        # Initial coherent state |up>_e |0, 0, alpha_0, alpha_1> with |alpha|^2 = 0.55 (well within n_max=7!)
         alpha_dn_rt = np.array([0.60, -0.42])
-        G_disp = sum(1j * (alpha_dn_rt[m] * bd_ops[nb_ed + m] - alpha_dn_rt[m] * b_ops[nb_ed + m]) for m in range(nb_ed))
-        w_d, V_d = np.linalg.eigh(0.5 * (G_disp + G_disp.conj().T))
-        vac_b = np.zeros(dim_b, dtype=np.complex128)
-        vac_b[0] = 1.0
-        psi_b0 = (V_d * np.exp(-1j * w_d)) @ (V_d.conj().T @ vac_b)
-        psi_b0 /= np.linalg.norm(psi_b0)
-        psi0_rt = np.kron(np.array([1.0, 0.0]), psi_b0)
-
-        w_rt, V_rt = np.linalg.eigh(0.5 * (H_ed_rt + H_ed_rt.conj().T))
-        c0_rt = V_rt.conj().T @ psi0_rt
         t_rt = np.linspace(0.0, 12.0, 241)
-        psi_t_rt = V_rt @ (c0_rt[:, None] * np.exp(-1j * w_rt[:, None] * t_rt[None, :]))
-        Sz_e_op = np.kron(SZ, I_b)
-        mz_ed_rt = np.real(np.sum(psi_t_rt.conj() * (Sz_e_op @ psi_t_rt), axis=0))
-        S_ed_rt = psi0_rt.conj() @ psi_t_rt
 
         H_bk_rt = bk.BosonicKondoHamiltonian(
             eps=jnp.concatenate([jnp.asarray(eps_rt), jnp.asarray(eps_rt)]),
@@ -407,6 +353,11 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
             lam=jnp.asarray(0.0),
             sector_sign=1.0,
         )
+        mz_ed_rt_j, S_ed_rt_j = bk.exact_bosonic_kondo_fock_evolve(
+            H_bk_rt, jnp.zeros(nb_ed), jnp.asarray(alpha_dn_rt), jnp.asarray(t_rt), n_max=7, spin_up=True
+        )
+        mz_ed_rt = np.asarray(mz_ed_rt_j)
+        S_ed_rt = np.asarray(S_ed_rt_j)
         ket0_rt = BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, alpha_dn_rt[0], alpha_dn_rt[1]])), jnp.asarray(0.0))
         traj_rt = bk.evolve_bosonic_kondo(H_bk_rt, ket0_rt, dt=0.01, n_steps=1200, stride=5, track_overlap=True)
         rt_E_drift = float(jnp.max(jnp.abs(traj_rt.E - traj_rt.E[0])))
@@ -420,28 +371,21 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
         g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])
         lam_gs = 0.25
-        N_up_ed = sum(bd_ops[m] @ b_ops[m] for m in range(nb_ed))
-        O_cons_ed = np.kron(SZ, I_b) + 2.0 * np.kron(I2, N_up_ed) - np.kron(I2, I_b)
-        V_pen_ed = lam_gs * (O_cons_ed @ O_cons_ed)
-        H_bath_gs = sum(eps_gs[k] * (bd_ops[k] @ b_ops[k]) for k in range(M_ed))
-        Sx_gs = sum(0.5 * g_gs[m, n] * (bd_ops[m] @ b_ops[nb_ed + n] + bd_ops[nb_ed + m] @ b_ops[n]) for m in range(nb_ed) for n in range(nb_ed))
-        Sy_gs = sum(0.5 * g_gs[m, n] * (-1j * bd_ops[m] @ b_ops[nb_ed + n] + 1j * bd_ops[nb_ed + m] @ b_ops[n]) for m in range(nb_ed) for n in range(nb_ed))
-        Sz_gs = sum(0.5 * g_gs[m, n] * (bd_ops[m] @ b_ops[n] - bd_ops[nb_ed + m] @ b_ops[nb_ed + n]) for m in range(nb_ed) for n in range(nb_ed))
 
         hz_gs_grid = np.linspace(-1.0, 1.4, 13)
         gs_records = []
         for aniso_gs in [0.0, 1.0, math.sqrt(2.0)]:
-            H_base_ed = (
-                np.kron(I2, H_bath_gs)
-                + 0.5 * aniso_gs * (np.kron(SX, Sx_gs) + np.kron(SY, Sy_gs))
-                + 0.5 * np.kron(SZ, Sz_gs)
-                + V_pen_ed
-            )
             for hz_val in hz_gs_grid:
-                H_full_ed = H_base_ed + 0.5 * hz_val * np.kron(SZ, I_b)
-                ev_gs, vec_gs = np.linalg.eigh(0.5 * (H_full_ed + H_full_ed.conj().T))
-                E_ed_gs = float(ev_gs[0])
-                mz_ed_gs = float(np.vdot(vec_gs[:, 0], Sz_e_op @ vec_gs[:, 0]).real)
+                H_bk_ed = bk.BosonicKondoHamiltonian(
+                    eps=jnp.asarray(eps_gs),
+                    gx=jnp.asarray(aniso_gs * g_gs),
+                    gy=jnp.asarray(aniso_gs * g_gs),
+                    gz=jnp.asarray(g_gs),
+                    hz=jnp.asarray(hz_val),
+                    lam=jnp.asarray(lam_gs),
+                    sector_sign=1.0,
+                )
+                E_ed_gs, mz_ed_gs, _ = bk.exact_bosonic_kondo_fock_ground(H_bk_ed, n_max=7)
 
                 best_E = float("inf")
                 best_mz = 0.0

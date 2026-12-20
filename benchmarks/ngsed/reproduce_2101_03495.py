@@ -44,15 +44,15 @@ from gaussianx.observable import spectra
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
     PeriodicLattice,
-    bond_form_factor,
+    charge_correlation_length,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
 )
 
 from clusters import (
-    dressed_pair_correlations,
     evolve_td_ngsed,
     ngsed_observables,
+    realspace_dwave_correlator,
     run_ngsed_ground,
     solve_ngsed_ground,
 )
@@ -107,32 +107,6 @@ def _solve_cdw_branch(
     return run_ngsed_ground(
         lattice, n_up, n_dn, U=U, omega=omega, g=g, init_state=init_state, max_iter=max_iter, **solve_kwargs
     )
-
-
-def _realspace_dwave_corr_vec(lattice: PeriodicLattice, state) -> jnp.ndarray:
-    """Compute exact real-space phonon-dressed <Delta_r^(d)† Delta_0^(d)> (Eq. A26, factor 0.5)."""
-    W_d = jnp.asarray(bond_form_factor(lattice))
-    _, P_bond_dr = dressed_pair_correlations(lattice, state)
-    P_d_ij = 0.5 * (W_d @ P_bond_dr @ W_d.T)
-    return jnp.real(P_d_ij[:, 0])
-
-
-def _charge_corr_length(lattice: PeriodicLattice, N_q: jnp.ndarray) -> jnp.ndarray:
-    """Compute CDW correlation length xi_CDW from N(pi, pi) and nearest momentum neighbors."""
-    qpi = lattice.q_idx_pi
-    qpi_vec = lattice.q_grid[qpi]
-    # Find smallest nonzero |q - (pi, pi)| shell
-    dq_list = []
-    for idx in range(lattice.n_sites):
-        if idx == qpi:
-            continue
-        diff = (lattice.q_grid[idx] - qpi_vec + np.pi) % (2.0 * np.pi) - np.pi
-        dq_list.append((float(np.linalg.norm(diff)), idx))
-    min_dq = min(d for d, _ in dq_list)
-    nb_idx = jnp.asarray([idx for d, idx in dq_list if abs(d - min_dq) < 1e-8], dtype=jnp.int32)
-    n_pi = N_q[qpi]
-    n_nb = jnp.mean(N_q[nb_idx])
-    return jnp.sqrt(jnp.maximum(n_pi / jnp.maximum(n_nb, 1e-14) - 1.0, 0.0)) / min_dq
 
 
 def _map_tilted8_to_5x5(lattice: PeriodicLattice, vec_r: np.ndarray) -> np.ndarray:
@@ -421,12 +395,12 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
             if is_snap:
                 def obs_fn(tv, st, u_v=float(u_val), af=A_fn):
                     o = ngsed_observables(lattice, st, U=u_v, omega=om, g=g, A_vec=af(tv))
-                    rvec = _realspace_dwave_corr_vec(lattice, st)
-                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], _charge_corr_length(lattice, o["N_q"]), rvec)
+                    rvec = realspace_dwave_correlator(lattice, st)
+                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], charge_correlation_length(lattice, o["N_q"]), rvec)
             else:
                 def obs_fn(tv, st, u_v=float(u_val), af=A_fn):
                     o = ngsed_observables(lattice, st, U=u_v, omega=om, g=g, A_vec=af(tv))
-                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], _charge_corr_length(lattice, o["N_q"]))
+                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], charge_correlation_length(lattice, o["N_q"]))
 
             _, ts, tr = evolve_td_ngsed(
                 lattice,

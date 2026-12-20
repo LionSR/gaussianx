@@ -27,21 +27,7 @@ from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch
 from ..group import su2
 from ..results import SolveResult
-from ..vqs._base import _EnergyState
-
-
-def _su2_tangent(w: Array, omega: Array) -> Array:
-    r"""Map `(N, 2)` or `(N, 3)` Lie-algebra vector $\omega$ to tangent $w (-i/2\,\omega\cdot\sigma)$."""
-    paulis = jnp.stack(su2.paulis(w.dtype), axis=0)[: omega.shape[-1]]
-    gen = -0.5j * jnp.einsum("na,aij->nij", omega, paulis)
-    return w @ gen
-
-
-def _su2_omega(w: Array, dw: Array, *, components: int = 3) -> Array:
-    r"""Extract `(N, components)` Lie-algebra vector $\omega$ from $w^\dagger \mathrm{d}w = -i/2\,\omega\cdot\sigma$."""
-    paulis = jnp.stack(su2.paulis(w.dtype), axis=0)[:components]
-    gen = jnp.swapaxes(w.conj(), -1, -2) @ dw
-    return (1j * jnp.einsum("nij,aji->na", gen, paulis)).real
+from ..vqs import EnergyState
 
 
 def _rotate_cartan_moments(c: Array, s_plus: Array, M: Array, w: Array) -> tuple[Array, Array]:
@@ -62,7 +48,7 @@ def _spin_energy(state, H) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ChartBState(_EnergyState):
+class ChartBState(EnergyState):
     r"""Pole-free Chart B pure spin-$1/2$ Cartan state $|\Psi\rangle = U(w)\, V(M)\, \bigotimes_n |\phi_n\rangle$.
 
     Parameters
@@ -133,7 +119,7 @@ class ChartBState(_EnergyState):
         dz = du[:, 0] + 1j * du[:, 1]
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dphi = 0.5 * dz[:, None] * phi_perp
-        return ChartBState(dphi, _su2_tangent(self.w, domega), dM, self.eps_v, self.lam_local)
+        return ChartBState(dphi, su2.su2_tangent(self.w, domega), dM, self.eps_v, self.lam_local)
 
     def imaginary_time_rhs(self, H, T=None) -> "ChartBState":
         _, g_u, g_omega, g_M = self.energy_and_chart_b_grad(H)
@@ -168,7 +154,7 @@ class ChartBState(_EnergyState):
         phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
         dz = 2.0 * jnp.sum(phi_perp.conj() * tangent.phi, axis=-1)
         du = jnp.stack([dz.real, dz.imag], axis=-1)
-        domega = _su2_omega(self.w, tangent.w, components=2)
+        domega = su2.su2_omega(self.w, tangent.w, components=2)
         phi_n, w_n, M_n = spin_cartan.retract_chart_b(
             self.phi, self.w, self.M, du, domega, tangent.M, h
         )
@@ -177,7 +163,7 @@ class ChartBState(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ThermalChartBState(_EnergyState):
+class ThermalChartBState(EnergyState):
     r"""Complete Fixed-Ancilla Thermal Chart B state $\rho = U(w)\, V(M)\, U(u)\, \rho_0(\boldsymbol{\lambda})\, U^\dagger$."""
 
     u: Array  # (N, 2, 2) inner SU(2)
@@ -242,9 +228,9 @@ class ThermalChartBState(_EnergyState):
     ) -> "ThermalChartBState":
         omega_u = jnp.concatenate([dXt, dXs[:, None]], axis=-1)
         return ThermalChartBState(
-            _su2_tangent(self.u, omega_u),
+            su2.su2_tangent(self.u, omega_u),
             dlam,
-            _su2_tangent(self.w, dY),
+            su2.su2_tangent(self.w, dY),
             dM,
             self.eps_v,
             self.lam_local,
@@ -275,8 +261,8 @@ class ThermalChartBState(_EnergyState):
     def retract_step(self, tangent: "ThermalChartBState", h) -> "ThermalChartBState":
         """Exact Lie-group step extraction from PyTree leaf tangent `(du, dlam, dw, dM)`."""
         N = self.lam.shape[0]
-        omega_u = _su2_omega(self.u, tangent.u, components=3)
-        dY = _su2_omega(self.w, tangent.w, components=2)
+        omega_u = su2.su2_omega(self.u, tangent.u, components=3)
+        dY = su2.su2_omega(self.w, tangent.w, components=2)
         omega_w = jnp.concatenate([dY, jnp.zeros((N, 1), dtype=dY.dtype)], axis=-1)
 
         u_new = self.u @ spin_cartan.exp_su2(h * omega_u)

@@ -20,7 +20,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..group.su2 import su2_to_so3
+from ..group.su2 import paulis, su2_to_so3
 from .tangent import masked_symmetric_solve, masked_symplectic_solve
 
 _ZERO_TOL = 1e-13
@@ -949,11 +949,9 @@ def solve_thermal_metric_schur(
     g_Xs_Y_scaled = jnp.stack([z_xs.real, z_xs.imag], axis=-1).reshape(N, 2 * N)
 
     # 2) Analytic g_{Xt, Y} (2N x 2N, O(N²)!)
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=cdtype)
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=cdtype)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=cdtype)
-    sp = jnp.array([[0.0, 1.0], [0.0, 0.0]], dtype=cdtype)
-    sm = jnp.array([[0.0, 0.0], [1.0, 0.0]], dtype=cdtype)
+    sx, sy, sz = paulis(cdtype)
+    sp = 0.5 * (sx + 1j * sy)
+    sm = 0.5 * (sx - 1j * sy)
     uh = jnp.swapaxes(u.conj(), -1, -2)
     diag_rho = jnp.stack([0.5 * (1.0 + r_mag), 0.5 * (1.0 - r_mag)], axis=-1).astype(cdtype)
     rho_in = u @ (diag_rho[:, :, None] * uh)  # (N, 2, 2)

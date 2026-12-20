@@ -636,3 +636,19 @@ def test_thermal_cs_cooling_sweep_leaves_the_paramagnet():
     assert old.converged and new.converged
     assert np.max(np.abs(old.value[:, 2])) < 1e-6 < np.max(np.abs(new.value[:, 2]))
     assert new.objective < old.objective - 0.3
+
+
+def test_spin_matrices_preserve_sy_when_real_dtype_requested():
+    """Requesting a real dtype keeps Sx/Sz real while preserving Sy's imaginary entries and [Sx, Sy] = i Sz."""
+    with jax.enable_x64():
+        Sx, Sy, Sz, Sp, Sm = su2.spin_matrices(1.0, dtype=jnp.float64)
+        assert Sx.dtype == jnp.float64
+        assert Sz.dtype == jnp.float64
+        assert Sp.dtype == jnp.float64
+        assert Sm.dtype == jnp.float64
+        assert jnp.issubdtype(Sy.dtype, jnp.complexfloating)
+        np.testing.assert_allclose(Sx @ Sy - Sy @ Sx, 1j * Sz, atol=1e-14)
+        ox, oy, oz = fock.SpinFock(1, spin=0.5).local_spin_ops(pauli=True, dtype=jnp.float64)
+        assert ox.dtype == jnp.float64 and oz.dtype == jnp.float64
+        assert jnp.issubdtype(oy.dtype, jnp.complexfloating)
+        np.testing.assert_allclose(ox @ oy - oy @ ox, 2j * oz, atol=1e-14)

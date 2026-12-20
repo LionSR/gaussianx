@@ -37,16 +37,18 @@ from typing import Any
 import jax
 import numpy as np
 
+from ..group import su2
 from ..operator.terms import OperatorSum, local_spin_word
 from .mpo_builder import _require_quimb, build_mpo
 from .observables import MPSTransfer
 from .quimb_backend import solve_dmrg2
 from .sites import BosonSite, SpinSite
 
-_SX = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
-_SZ = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.float64)
+_SX_C, _SY_C, _SZ_C = su2.spin_matrices_np(0.5, pauli=True)[:3]
+_SX = _SX_C.real.copy()
+_SZ = _SZ_C.real.copy()
 # Real operator i * sigma_y = [[0, 1], [-1, 0]]; (i sigma_y) x (i sigma_y) = - sigma_y x sigma_y.
-_ISY = np.array([[0.0, 1.0], [-1.0, 0.0]], dtype=np.float64)
+_ISY = (1j * _SY_C).real.copy()
 
 
 # ---------------------------------------------------------------------------
@@ -282,22 +284,25 @@ def _spin_boson_mps_observables(mps: Any, n_sites: int) -> tuple[float, float, f
 # ---------------------------------------------------------------------------
 
 
-def make_spin_seed_mps(n_sites: int, kind: str = "fm") -> Any:
-    r"""Construct a bond-1 product spin MPS (`'fm'`, `'afm'`, or `'sx_plus'`) for $N$ spin-$1/2$ sites."""
-    qtn = _require_quimb()
+def _spin_seed_vectors(n_sites: int, kind: str) -> list[np.ndarray]:
+    """Build local spin-1/2 product-state vectors for `'fm'`, `'afm'`, or `'sx_plus'`."""
     N = int(n_sites)
     up = np.array([1.0, 0.0], dtype=np.float64)
     dn = np.array([0.0, 1.0], dtype=np.float64)
     px = np.array([1.0, 1.0], dtype=np.float64) / math.sqrt(2.0)
     if kind == "fm":
-        vecs = [dn] * N
-    elif kind == "afm":
-        vecs = [up if (i % 2 == 0) else dn for i in range(N)]
-    elif kind == "sx_plus":
-        vecs = [px] * N
-    else:
-        raise ValueError(f"Unknown spin seed kind {kind!r}; expected 'fm', 'afm', or 'sx_plus'.")
-    return qtn.MPS_product_state(vecs)
+        return [dn] * N
+    if kind == "afm":
+        return [up if (i % 2 == 0) else dn for i in range(N)]
+    if kind == "sx_plus":
+        return [px] * N
+    raise ValueError(f"Unknown spin seed kind {kind!r}; expected 'fm', 'afm', or 'sx_plus'.")
+
+
+def make_spin_seed_mps(n_sites: int, kind: str = "fm") -> Any:
+    r"""Construct a bond-1 product spin MPS (`'fm'`, `'afm'`, or `'sx_plus'`) for $N$ spin-$1/2$ sites."""
+    qtn = _require_quimb()
+    return qtn.MPS_product_state(_spin_seed_vectors(n_sites, kind))
 
 
 def make_spin_boson_seed_mps(
@@ -316,15 +321,11 @@ def make_spin_boson_seed_mps(
     qtn = _require_quimb()
     N = int(n_sites)
     d_b = int(n_max) + 1
-    up = np.array([1.0, 0.0], dtype=np.float64)
-    dn = np.array([0.0, 1.0], dtype=np.float64)
-    px = np.array([1.0, 1.0], dtype=np.float64) / math.sqrt(2.0)
 
     if kind in ("fm", "afm"):
         bos = np.zeros((d_b,), dtype=np.float64)
         bos[0] = 1.0
-        spins = [dn] * N if kind == "fm" else [up if (i % 2 == 0) else dn for i in range(N)]
-        return qtn.MPS_product_state([bos] + spins)
+        return qtn.MPS_product_state([bos] + _spin_seed_vectors(N, kind))
 
     if kind == "superradiant":
         a_val = -math.sqrt(0.5 * N) if alpha is None else float(alpha)
@@ -339,7 +340,7 @@ def make_spin_boson_seed_mps(
             if a_val < 0.0:
                 bos = bos * ((-1.0) ** ns)
             bos = bos / np.linalg.norm(bos)
-        return qtn.MPS_product_state([bos] + [px] * N)
+        return qtn.MPS_product_state([bos] + _spin_seed_vectors(N, "sx_plus"))
 
     raise ValueError(
         f"Unknown spin-boson seed kind {kind!r}; expected 'fm', 'afm', or 'superradiant'."

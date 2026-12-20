@@ -26,6 +26,7 @@ from jax.tree_util import Partial
 
 from ... import minimizers
 from copy import replace
+from ...gaussian import bosons
 from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate
@@ -277,16 +278,11 @@ def _solve_coherent_jit(
 
 
 def _eta_to_xiGF(eta: Array) -> tuple[Array, Array, Array]:
-    """Smooth, degeneracy-safe pure map $\\eta \\mapsto (\\tanh\\eta, \\sinh^2\\eta, \\sinh\\eta\\cosh\\eta)$."""
-    eta_s = 0.5 * (eta + jnp.swapaxes(eta, -1, -2))
-    return symmetric_function(
-        lambda w: (
-            jnp.tanh(wc := jnp.clip(w, -7.0, 7.0)),
-            (sh := jnp.sinh(wc)) * sh,
-            sh * jnp.cosh(wc),
-        ),
-        eta_s,
-    )[1]
+    r"""Smooth, degeneracy-safe pure map $\eta \mapsto (\tanh\eta, \sinh^2\eta, \sinh\eta\cosh\eta)$ via `bosons.pure_squeezing_gf`."""
+    G, F = bosons.pure_squeezing_gf(eta, chart="eta")
+    eye = jnp.eye(G.shape[-1], dtype=G.dtype)
+    xi = jnp.linalg.solve(eye + G, F)
+    return 0.5 * (xi + jnp.swapaxes(xi, -1, -2)), G, F
 
 
 @partial(jax.jit, static_argnames="fix_phi_zero")
@@ -309,7 +305,7 @@ def _solve_gaussian_jit(
         0.5 * (xi0 + jnp.swapaxes(xi0, -1, -2)),
     )
     sol = minimizers.lbfgs(
-        lambda z: _gs_energy_jax(free * z[0] / d_phi, *_eta_to_xiGF(z[1] / d_xi)[1:], p),
+        lambda z: _gs_energy_jax(free * z[0] / d_phi, *bosons.pure_squeezing_gf(z[1] / d_xi, chart="eta"), p),
         (d_phi * phi0, d_xi * eta0),
         gtol=tol,
         max_steps=max_iter,
@@ -762,6 +758,74 @@ class BeyondBogoliubovBosePolaron:
             out["dNdR_de"] = fac * (rho - self.n0)
         return out
 
+    def radial_profiles(
+        self,
+        r_eval: np.ndarray | Array,
+        *,
+        cs: dict | None = None,
+        gs: dict | None = None,
+        de: dict | None = None,
+        alias_free: bool = False,
+    ) -> dict[str, np.ndarray]:
+        r"""Evaluate radial bath densities $\rho(r)$ and $\mathrm{d}N/\mathrm{d}R$ on arbitrary `r_eval`.
+
+        When `alias_free=False` (default), evaluates the requested ansätze (`cs`, `gs`,
+        `de`) on `r_eval` with sinc-envelope-smoothed spherical Bessel transforms.
+        When `alias_free=True`, delegates to `radial_profiles_alias_free`.
+        Returns keys `rho_cs`/`dN_cs` (`dNdR_cs`), `rho_gs`/`dN_gs` (`dNdR_gs`), and
+        `rho_de`/`dN_de` (`dNdR_de`) for each provided state.
+        """
+        if alias_free:
+            raw = self.radial_profiles_alias_free(r_eval, cs=cs, gs=gs, de=de)
+            out = dict(raw)
+            for tag in ("cs", "gs", "de"):
+                if f"dNdR_{tag}" in raw:
+                    out[f"dN_{tag}"] = raw[f"dNdR_{tag}"]
+            return out
+
+        r_np = np.asarray(r_eval, dtype=np.float64)
+        kr = np.outer(r_np, self.k)
+        sinc_env = np.sinc(np.outer(r_np, self.w) / (2.0 * math.pi))
+        jl = spherical_bessel_j(self.l_max, kr)
+        T_ev = jl * (np.sqrt(2.0 * self.w / math.pi) * self.k)[None, None, :] * sinc_env[None, :, :]
+        T_phi = T_ev[0] / math.sqrt(4.0 * math.pi)
+        sn0 = math.sqrt(max(self.n0, 0.0))
+        fac = 4.0 * math.pi * (r_np**2)
+
+        out: dict[str, np.ndarray] = {}
+        if cs is not None:
+            phi_cs_r = T_phi @ np.asarray(cs["phi"], dtype=np.float64)
+            rho_cs = (sn0 + phi_cs_r) ** 2
+            dN_cs = fac * (rho_cs - self.n0)
+            out["rho_cs"] = rho_cs
+            out["dN_cs"] = dN_cs
+            out["dNdR_cs"] = dN_cs
+        if gs is not None:
+            phi_gs_r = T_phi @ np.asarray(gs["phi"], dtype=np.float64)
+            TG = np.matmul(T_ev, np.asarray(gs["G"], dtype=np.float64))
+            g_diag = np.sum(TG * T_ev, axis=2)
+            fluct_gs = np.sum((self.mult[:, None] / (4.0 * math.pi)) * g_diag, axis=0)
+            rho_gs = (sn0 + phi_gs_r) ** 2 + fluct_gs
+            dN_gs = fac * (rho_gs - self.n0)
+            out["rho_gs"] = rho_gs
+            out["dN_gs"] = dN_gs
+            out["dNdR_gs"] = dN_gs
+        if de is not None:
+            b1 = np.asarray(de["b1"], dtype=np.float64)
+            a2 = np.asarray(de["a2"], dtype=np.float64)
+            mean_k = float(de["b0"]) * b1 + math.sqrt(2.0) * (a2[0] @ b1)
+            mean_r = T_phi @ mean_k
+            beta_r = T_phi @ b1
+            a2_sq = np.matmul(a2, a2)
+            Ta2 = np.matmul(T_ev, a2_sq)
+            diag_2b = np.sum(Ta2 * T_ev, axis=(0, 2)) / (2.0 * math.pi)
+            rho_de = self.n0 + 2.0 * sn0 * mean_r + beta_r * beta_r + diag_2b
+            dN_de = fac * (rho_de - self.n0)
+            out["rho_de"] = rho_de
+            out["dN_de"] = dN_de
+            out["dNdR_de"] = dN_de
+        return out
+
     # --- Solver 1: Coherent-state / Gross–Pitaevskii (CS1 / CS2 / CS3) ---
 
     def solve_coherent(
@@ -825,6 +889,7 @@ class BeyondBogoliubovBosePolaron:
         branch: str = "polaron",
         gs_mode: str = "GS",
         fix_phi_zero: bool = False,
+        linear_response_init: bool = False,
         max_iter: int = 3000,
         tol: float = 1e-7,
     ) -> dict[str, float | bool | int | str | np.ndarray | tuple[np.ndarray, np.ndarray]]:
@@ -843,6 +908,10 @@ class BeyondBogoliubovBosePolaron:
         fix_phi_zero : bool, optional
             If `True`, hold coherent displacement $\phi \equiv 0$ fixed and optimize only
             squeezing $\xi$ (pure-Gaussian vacuum cluster branch, `2306.09075` Fig. 5).
+        linear_response_init : bool, optional
+            When `True` with `init=None` and `branch="polaron"`, seeds $\phi_0$ from the
+            linear-response solve $(h_1^{(0)} + 2 n_0 V_{BB}) \phi_0 = -f$ (capped at norm
+            20, rescaled to 2) and $\xi_0 = 0$, avoiding a separate coherent-state solve.
         max_iter : int, optional
             Maximum L-BFGS steps.
         tol : float, optional
@@ -867,6 +936,15 @@ class BeyondBogoliubovBosePolaron:
             prof /= max(float(np.linalg.norm(prof)), 1e-30)
             phi0 = 2.5 * prof
             xi0 = (0.55 ** (np.arange(L1, dtype=np.float64) + 1.0))[:, None, None] * np.outer(prof, prof)[None]
+        elif linear_response_init and not fix_phi_zero:
+            A0 = self.h1[0] + np.diag(2.0 * self.n0 * self.V_BB_k_UB)
+            phi0 = np.zeros(self.Nk, dtype=np.float64)
+            if float(np.linalg.eigvalsh(A0)[0]) > 1e-6:
+                phi0 = np.linalg.solve(A0, -self.f_vec)
+                nrm = float(np.linalg.norm(phi0))
+                if nrm > 20.0:
+                    phi0 *= 2.0 / nrm
+            xi0 = np.zeros((L1, self.Nk, self.Nk), dtype=np.float64)
         else:
             phi0 = None if fix_phi_zero else self.solve_coherent(mode="CS3" if gs_mode == "GSU" else "CS1")["phi"].copy()
             xi0 = np.zeros((L1, self.Nk, self.Nk), dtype=np.float64)
@@ -1016,6 +1094,174 @@ class BeyondBogoliubovBosePolaron:
             energy, psi[0], psi[1 : 1 + Nk], a2,
             converged=found.converged, iters=found.steps, rnorm=rnorm, vec=psi,
         )  # fmt: skip
+
+    def hysteresis_sweep(
+        self,
+        inv_a_grid: np.ndarray,
+        *,
+        refine_steps: int = 6,
+        find_first_order: bool = True,
+        tol: float = 1e-7,
+    ) -> dict[str, np.ndarray | float | bool]:
+        r"""Forward (polaron) and early-stopping backward (cluster) GS hysteresis sweep over `inv_a_grid` (`2306.09075`).
+
+        Reuses this instance's precomputed momentum/radial grids via `with_params` and
+        locates the spinodal polaron instability `inv_a_instab` and (optionally) the
+        first-order crossing `inv_a_first`.
+        """
+        grid_a = np.asarray(inv_a_grid, dtype=np.float64)
+        n_pts = int(grid_a.size)
+
+        def _solve_at(inv_a: float, *, init=None, branch: str = "polaron") -> dict:
+            mod = self.with_params(inv_a_IB=inv_a)
+            return mod.solve_gaussian(
+                init=init,
+                branch=branch,
+                tol=tol,
+                linear_response_init=True,
+            )
+
+        E_fwd = np.zeros(n_pts, dtype=np.float64)
+        N_fwd = np.zeros(n_pts, dtype=np.float64)
+        fwd_states = []
+        prev = None
+        for i, inv_a in enumerate(grid_a):
+            g = _solve_at(float(inv_a), init=prev, branch="polaron")
+            prev = g["state"]
+            E_fwd[i] = g["E"]
+            N_fwd[i] = g["N_ex"]
+            fwd_states.append(g["state"])
+
+        E_bwd = E_fwd.copy()
+        N_bwd = N_fwd.copy()
+        g_end = _solve_at(float(grid_a[-1]), branch="cluster")
+        if E_fwd[-1] < g_end["E"]:
+            seed_bwd = fwd_states[-1]
+            E_bwd[-1], N_bwd[-1] = E_fwd[-1], N_fwd[-1]
+        else:
+            seed_bwd = g_end["state"]
+            E_bwd[-1], N_bwd[-1] = g_end["E"], g_end["N_ex"]
+
+        saw_cluster = N_bwd[-1] > 3.0
+        saw_hyst = False
+        for i in range(n_pts - 2, -1, -1):
+            g = _solve_at(float(grid_a[i]), init=seed_bwd, branch="cluster")
+            seed_bwd = g["state"]
+            E_bwd[i] = g["E"]
+            N_bwd[i] = g["N_ex"]
+            is_h_i = (
+                (E_bwd[i] < E_fwd[i] * 1.25)
+                and (abs(E_bwd[i] - E_fwd[i]) > 0.20 * abs(E_fwd[i]))
+                and ((N_bwd[i] - N_fwd[i]) > 1.2)
+            )
+            if is_h_i:
+                saw_hyst = True
+            elif (
+                saw_hyst
+                and abs(E_bwd[i] - E_fwd[i]) < 0.05 * abs(E_fwd[i])
+                and abs(N_bwd[i] - N_fwd[i]) < 0.5
+            ):
+                break
+            elif not saw_cluster and N_bwd[i] < 1.5:
+                break
+
+        hyst = (
+            (E_bwd < E_fwd * 1.25)
+            & (np.abs(E_bwd - E_fwd) > 0.20 * np.abs(E_fwd))
+            & ((N_bwd - N_fwd) > 1.2)
+        )
+        ratios = np.abs(E_fwd[1:]) / np.maximum(np.abs(E_fwd[:-1]), 1e-30)
+        max_rat_idx = int(np.argmax(ratios)) if ratios.size > 0 else 0
+        has_hyst = bool(np.any(hyst))
+        if (
+            not has_hyst
+            and ratios.size > 0
+            and ratios[max_rat_idx] > 2.2
+            and (N_fwd[max_rat_idx + 1] - N_fwd[max_rat_idx]) > 2.5
+        ):
+            mid_a = 0.5 * float(grid_a[max_rat_idx] + grid_a[max_rat_idx + 1])
+            g_pf = _solve_at(mid_a, init=fwd_states[max_rat_idx], branch="polaron")
+            g_cb = _solve_at(mid_a, init=fwd_states[max_rat_idx + 1], branch="cluster")
+            if g_cb["E"] < g_pf["E"] * 1.20 and (g_cb["N_ex"] - g_pf["N_ex"]) > 1.5:
+                has_hyst = True
+                hyst[max_rat_idx] = True
+
+        inv_a_instab = float("nan")
+        inv_a_first = float("nan")
+        E_pol_ac = float("nan")
+        E_clu_ac = float("nan")
+
+        if has_hyst:
+            h_idx = np.where(hyst & (N_fwd < 40.0))[0]
+            if h_idx.size == 0:
+                h_idx = np.where(hyst)[0]
+            gaps = np.where(np.diff(h_idx) > 1)[0]
+            if gaps.size > 0:
+                h_idx = h_idx[: int(gaps[0]) + 1]
+            last_h = int(h_idx[-1])
+            if last_h + 1 < n_pts:
+                lo_a, hi_a = float(grid_a[last_h]), float(grid_a[last_h + 1])
+                st_lo = fwd_states[last_h]
+                E_lo, N_lo = float(E_fwd[last_h]), float(N_fwd[last_h])
+                E_hi, N_hi = float(E_fwd[last_h + 1]), float(N_fwd[last_h + 1])
+                st_hi = fwd_states[last_h + 1]
+                for _ in range(int(refine_steps)):
+                    mid = 0.5 * (lo_a + hi_a)
+                    gm = _solve_at(mid, init=st_lo, branch="polaron")
+                    d_pol = abs(math.log(max(abs(gm["E"]), 1e-30)) - math.log(max(abs(E_lo), 1e-30)))
+                    d_clu = abs(math.log(max(abs(gm["E"]), 1e-30)) - math.log(max(abs(E_hi), 1e-30)))
+                    if d_pol <= d_clu and (gm["N_ex"] - N_lo) < 0.5 * max(2.0, N_hi - N_lo):
+                        lo_a = mid
+                        st_lo = gm["state"]
+                        E_lo, N_lo = float(gm["E"]), float(gm["N_ex"])
+                    else:
+                        hi_a = mid
+                        st_hi = gm["state"]
+                        E_hi, N_hi = float(gm["E"]), float(gm["N_ex"])
+                gc_chk = _solve_at(lo_a, init=st_hi, branch="cluster")
+                if gc_chk["E"] < E_lo * 1.15 and (gc_chk["N_ex"] - N_lo) > 1.2:
+                    inv_a_instab = 0.5 * (lo_a + hi_a)
+                    E_pol_ac = E_lo
+                    E_clu_ac = float(gc_chk["E"])
+                else:
+                    has_hyst = False
+
+            if has_hyst and find_first_order:
+                first_h = int(h_idx[0])
+                if first_h > 0:
+                    lo_1, hi_1 = float(grid_a[first_h - 1]), float(grid_a[first_h])
+                    inv_a_first = hi_1
+                    gc_s = _solve_at(hi_1, branch="cluster")
+                    st_c = gc_s["state"]
+                    sub_a = np.linspace(hi_1, lo_1, 7)
+                    prev_a, prev_diff = hi_1, float(E_bwd[first_h] - E_fwd[first_h])
+                    for sa in sub_a[1:]:
+                        gc_s = _solve_at(float(sa), init=st_c, branch="cluster")
+                        st_c = gc_s["state"]
+                        e_pol_s = float(np.interp(sa, grid_a, E_fwd))
+                        diff_s = float(gc_s["E"] - e_pol_s)
+                        if gc_s["N_ex"] < N_fwd[first_h] + 1.0 or diff_s >= 0.0:
+                            if diff_s > 0.0 and prev_diff < 0.0:
+                                frac = -prev_diff / (diff_s - prev_diff)
+                                inv_a_first = prev_a + frac * (float(sa) - prev_a)
+                            else:
+                                inv_a_first = 0.5 * (prev_a + float(sa))
+                            break
+                        prev_a, prev_diff = float(sa), diff_s
+                else:
+                    inv_a_first = float(grid_a[0])
+
+        return {
+            "has_instability": has_hyst,
+            "inv_a_instab": inv_a_instab,
+            "inv_a_first": inv_a_first,
+            "E_pol_ac": E_pol_ac,
+            "E_clu_ac": E_clu_ac,
+            "E_fwd": E_fwd,
+            "E_bwd": E_bwd,
+            "N_fwd": N_fwd,
+            "N_bwd": N_bwd,
+        }
 
     def solve_all_ansatze(
         self,

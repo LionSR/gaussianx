@@ -38,7 +38,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import qutip
 
-from gaussianx.dynamics import record_steps
 from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 from gaussianx.models import vmg_trajectories as vt
 from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savefig, style
@@ -115,85 +114,10 @@ def _variational_series(
         return np.stack([np.asarray(o) for o in obs], axis=1)
 
 
-def fock_dimer_sse(
-    spec: vt.DrivenBoseHubbardSpec, *, n_cut: int, dt: float, dZ_conj: Array, stride: int = 1
-) -> tuple[Array, Array]:
-    r"""Exact Fock-space heterodyne SSE of the dimer from the vacuum with the noise `dZ_conj` of sVMG; `(n_pi, S_2)` every `stride` steps.
-
-    The noise-for-noise reference of Fig. 2(a)-(b): QuTiP's stochastic solvers draw their own noise. The
-    diagonal detuning and Kerr phases are applied exactly by Strang splitting, so the explicit Euler-Heun
-    step only sees the drive, hopping and measurement terms and stays stable as `n_cut` grows. Matrix-free,
-    $O(n_{\mathrm{cut}}^2)$ per step; `spec.F` may be traced, so a drive sweep vmaps over `dataclasses.replace(spec, F=F)`.
-    """
-    ns = jnp.arange(n_cut, dtype=jnp.float64)
-    sq = jnp.sqrt(ns[1:])
-    n1_g, n2_g = ns[:, None], ns[None, :]
-    n_tot_g = n1_g + n2_g
-    diag_H = -spec.Delta * n_tot_g + 0.5 * spec.U * (n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0))
-    gamma, sqrt_g = spec.gamma, math.sqrt(spec.gamma)
-    half_phase = jnp.exp(-0.5j * dt * diag_H)
-
-    def a1(psi):
-        return jnp.zeros_like(psi).at[:-1, :].set(sq[:, None] * psi[1:, :])
-
-    def a1d(psi):
-        return jnp.zeros_like(psi).at[1:, :].set(sq[:, None] * psi[:-1, :])
-
-    def a2(psi):
-        return jnp.zeros_like(psi).at[:, :-1].set(sq[None, :] * psi[:, 1:])
-
-    def a2d(psi):
-        return jnp.zeros_like(psi).at[:, 1:].set(sq[None, :] * psi[:, :-1])
-
-    def inc(psi, dZc):
-        a1p, a2p = a1(psi), a2(psi)
-        m1, m2 = jnp.sum(psi.conj() * a1p), jnp.sum(psi.conj() * a2p)
-        mn = jnp.sum(n_tot_g * (psi.real**2 + psi.imag**2))
-        c_shift = (
-            0.5 * gamma * dt * (mn - 2.0 * (m1.real**2 + m1.imag**2 + m2.real**2 + m2.imag**2))
-            - sqrt_g * (m1 * dZc[0] + m2 * dZc[1])
-        )
-        c1 = gamma * dt * m1.conj() + sqrt_g * dZc[0]
-        c2 = gamma * dt * m2.conj() + sqrt_g * dZc[1]
-        Hp = spec.F * (a1p + a1d(psi) + a2p + a2d(psi)) - spec.J * (a1d(a2p) + a2d(a1p))
-        return (-1j * dt) * Hp - 0.5 * gamma * dt * (n_tot_g * psi) + c1 * a1p + c2 * a2p + c_shift * psi
-
-    def step(psi, dZc):
-        psi = half_phase * psi
-        k1 = inc(psi, dZc)
-        k2 = inc(psi + k1, dZc)
-        psi_n = half_phase * (psi + 0.5 * (k1 + k2))
-        return psi_n / jnp.linalg.norm(psi_n)
-
-    def observe(psi):
-        api = (a1(psi) - a2(psi)) / math.sqrt(2.0)
-        rho1 = psi @ psi.conj().T
-        return jnp.sum(api.real**2 + api.imag**2), -jnp.log(jnp.clip(jnp.real(jnp.sum(rho1 * rho1.T)), 1e-15, 1.0))
-
-    n_steps = dZ_conj.shape[0]
-    if n_steps % stride != 0:
-        raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
-    psi0 = jnp.zeros((n_cut, n_cut), dtype=jnp.complex128).at[0, 0].set(1.0)
-    blocks = jnp.asarray(dZ_conj, dtype=jnp.complex128).reshape((n_steps // stride, stride, 2))
-    _, (n_pi, s2) = record_steps(step, psi0, blocks, observe)
-    return n_pi[1:], s2[1:]
-
-
-def _fock_dimer_steady(
-    F: np.ndarray, keys: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int, dt: float, t_tot: float, t_obs: float, burn_blk: int
-) -> np.ndarray:
-    """Exact Fock SSE time averages of (<n_pi>, S_2) for keys of shape `(n_F, n_traj, 2)`, shape `(n_F, n_traj, 2)`."""
-    n_steps, stride = int(round(t_tot / dt)), int(round(t_obs / dt))
-
-    def one(F_v, key):
-        dZ = vt.sample_heterodyne_noise(key, n_steps, 2, dt)
-        npi, s2 = fock_dimer_sse(dataclasses.replace(spec, F=F_v), n_cut=n_cut, dt=dt, dZ_conj=dZ, stride=stride)
-        return jnp.stack([npi[burn_blk:].mean(), s2[burn_blk:].mean()])
-
+def _fock_dimer_steady_worker(F: np.ndarray, keys: np.ndarray, **kwargs) -> np.ndarray:
+    """Spawn-safe x64 worker wrapper around `vt.exact_fock_dimer_steady`."""
     with jax.enable_x64():
-        # vmap over noise keys, sequential over F to bound the noise memory
-        sweep = jax.jit(lambda Fs, ks: jax.lax.map(lambda args: jax.vmap(one, in_axes=(None, 0))(*args), (Fs, ks)))
-        return np.asarray(sweep(jnp.asarray(F), jnp.asarray(keys)))
+        return np.asarray(vt.exact_fock_dimer_steady(jnp.asarray(F), jnp.asarray(keys), **kwargs))
 
 
 def _lindblad_dimer_npi(F: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int) -> np.ndarray:
@@ -283,7 +207,7 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
     with jax.enable_x64():
         dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(noise_seed), n_steps, 2, dt)
         npi_exact, s2_exact = jax.jit(
-            lambda dz: fock_dimer_sse(spec, n_cut=16, dt=dt, dZ_conj=dz, stride=stride)
+            lambda dz: vt.exact_fock_dimer_sse(spec, n_cut=16, dt=dt, dZ_conj=dz, stride=stride)
         )(dZ_conj)
         npi_exact.block_until_ready()
 
@@ -366,7 +290,7 @@ def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int =
     # 1. Exact Fock-space SSE, checked against the sampling-free Lindblad steady state.
     t_ex0 = time.perf_counter()
     fock = _parallel(
-        _fock_dimer_steady, F_grid, _keys(1000, n_traj_exact), workers=workers,
+        _fock_dimer_steady_worker, F_grid, _keys(1000, n_traj_exact), workers=workers,
         spec=base_spec, n_cut=n_cut, dt=dt_fock, t_tot=t_tot, t_obs=t_obs, burn_blk=burn_blk,
     )
     (npi_exact, npi_exact_se), (s2_exact, s2_exact_se) = _mean_se(fock[..., 0]), _mean_se(fock[..., 1])
@@ -452,7 +376,7 @@ def compute_fock_cutoff(*, force: bool = False) -> dict[str, np.ndarray]:
         noise = jax.vmap(lambda k: vt.sample_heterodyne_noise(k, n_steps, 2, dt))(keys)
         series = np.array([
             np.asarray(jax.jit(jax.vmap(
-                lambda dz, n=int(n): jnp.stack(fock_dimer_sse(spec, n_cut=n, dt=dt, dZ_conj=dz, stride=stride))
+                lambda dz, n=int(n): jnp.stack(vt.exact_fock_dimer_sse(spec, n_cut=n, dt=dt, dZ_conj=dz, stride=stride))
             ))(noise))
             for n in n_cuts
         ])  # (cutoff, trajectory, observable, observation)

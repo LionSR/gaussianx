@@ -16,6 +16,7 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
+import numpy as np
 
 
 def _pow_int(x: Array, n: int) -> Array:
@@ -107,18 +108,98 @@ def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
     return u
 
 
-def spin_matrices(S: float) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$ in $|S, +S\rangle, \dots, |S, -S\rangle$ order."""
-    d = int(round(2 * S + 1))
-    ms = jnp.array([S - k for k in range(d)], dtype=jnp.float64)
-    Sz = jnp.diag(ms).astype(jnp.complex128)
+def quat_right_tangents(q: Array) -> tuple[Array, Array, Array]:
+    r"""Right-invariant $\mathrm{SU}(2)$ tangent vectors $(R_x(q), R_y(q), R_z(q))$ in quaternion coordinates.
+
+    Matches $\left.\partial_{\varepsilon_a}[u(q)\exp(-i\varepsilon_a\sigma_a/2)]\right|_{\varepsilon=0}$
+    for $q = (w, x, y, z)$ with arbitrary leading batch axes `(..., 4)`.
+    """
+    q_a = jnp.asarray(q)
+    w, x, y, z = q_a[..., 0], q_a[..., 1], q_a[..., 2], q_a[..., 3]
+    rx = 0.5 * jnp.stack([x, -w, z, -y], axis=-1)
+    ry = 0.5 * jnp.stack([y, -z, -w, x], axis=-1)
+    rz = 0.5 * jnp.stack([z, y, -x, -w], axis=-1)
+    return rx, ry, rz
+
+
+def su2_tangent(w: Array, omega: Array) -> Array:
+    r"""Map `(..., k)` ($k \in \{1, 2, 3\}$) Lie-algebra vector $\omega$ to tangent $w (-i/2\,\omega\cdot\sigma)$."""
+    p = jnp.stack(paulis(w.dtype), axis=0)[: omega.shape[-1]]
+    gen = -0.5j * jnp.einsum("...a,aij->...ij", omega, p)
+    return w @ gen
+
+
+def su2_omega(w: Array, dw: Array, *, components: int = 3) -> Array:
+    r"""Extract `(..., components)` Lie-algebra vector $\omega$ from $w^\dagger \mathrm{d}w = -i/2\,\omega\cdot\sigma$."""
+    p = jnp.stack(paulis(w.dtype), axis=0)[:components]
+    gen = jnp.swapaxes(w.conj(), -1, -2) @ dw
+    return (1j * jnp.einsum("...ij,aji->...a", gen, p)).real
+
+
+def su2_coherent_ket(u2: Array, S: float) -> Array:
+    r"""Polynomial spin-$S$ lowest-weight coherent ket $U_S(u_2)|S, -S\rangle$ with shape `(..., 2S + 1)`."""
+    n2s = int(round(2 * S))
+    u2_c = jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
+    if n2s == 1:
+        return u2_c[..., :, 1]
+    u01, u11 = u2_c[..., 0, 1], u2_c[..., 1, 1]
+    comps = [
+        math.sqrt(math.comb(n2s, p)) * _pow_int(u01, n2s - p) * _pow_int(u11, p)
+        for p in range(n2s + 1)
+    ]
+    return jnp.stack(comps, axis=-1)
+
+
+def spin_matrices_np(
+    S: float, *, pauli: bool = False
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    r"""Exact float64/complex128 NumPy $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$.
+
+    Ordered $|S, +S\rangle, \dots, |S, -S\rangle$; stays 64-bit even when `jax_enable_x64` is off.
+    When `pauli=True`, multiplies all matrices by $2$ (giving Pauli matrices at $S = 1/2$).
+    """
+    d = round(2.0 * float(S) + 1.0)
+    if d < 1 or abs(2.0 * float(S) - (d - 1)) > 1e-9:
+        raise ValueError(f"spin S must be a non-negative half-integer, got {S}.")
+    s = 0.5 * (d - 1)
+    ms = np.array([s - k for k in range(d)], dtype=np.float64)
+    Sz = np.diag(ms).astype(np.complex128)
     m_low = ms[1:]
-    off = jnp.sqrt(S * (S + 1.0) - m_low * (m_low + 1.0))
-    Sp = jnp.diag(off, k=1).astype(jnp.complex128)
+    off = np.sqrt(s * (s + 1.0) - m_low * (m_low + 1.0))
+    Sp = np.diag(off, k=1).astype(np.complex128)
     Sm = Sp.conj().T
     Sx = 0.5 * (Sp + Sm)
     Sy = -0.5j * (Sp - Sm)
-    return Sx, Sy, Sz, Sp, Sm
+    scale = 2.0 if pauli else 1.0
+    return scale * Sx, scale * Sy, scale * Sz, scale * Sp, scale * Sm
+
+
+def spin_matrices(
+    S: float, *, pauli: bool = False, dtype=None
+) -> tuple[Array, Array, Array, Array, Array]:
+    r"""Exact $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$ in $|S, +S\rangle, \dots, |S, -S\rangle$ order.
+
+    When a real `dtype` is requested, $S_x, S_z, S_{+}, S_{-}$ use `dtype` while
+    $S_y$ uses the matching complex dtype so its imaginary entries are preserved.
+    """
+    out_dtype = jnp.complex128 if dtype is None else dtype
+    sx, sy, sz, sp, sm = spin_matrices_np(S, pauli=pauli)
+    if jnp.issubdtype(jnp.dtype(out_dtype), jnp.complexfloating):
+        return (
+            jnp.asarray(sx, dtype=out_dtype),
+            jnp.asarray(sy, dtype=out_dtype),
+            jnp.asarray(sz, dtype=out_dtype),
+            jnp.asarray(sp, dtype=out_dtype),
+            jnp.asarray(sm, dtype=out_dtype),
+        )
+    sy_dtype = jnp.result_type(out_dtype, 1j)
+    return (
+        jnp.asarray(sx.real, dtype=out_dtype),
+        jnp.asarray(sy, dtype=sy_dtype),
+        jnp.asarray(sz.real, dtype=out_dtype),
+        jnp.asarray(sp.real, dtype=out_dtype),
+        jnp.asarray(sm.real, dtype=out_dtype),
+    )
 
 
 def su2_to_spin_S_element(u2: Array, S: float, row: int, col: int) -> Array:

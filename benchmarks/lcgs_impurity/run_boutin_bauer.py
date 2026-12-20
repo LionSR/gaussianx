@@ -60,6 +60,7 @@ from gaussianx.experiment import (
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
+from gaussianx.observable.spectra import sorensen_filter
 from gaussianx.operator import (
     Hubbard,
     contraction,
@@ -155,19 +156,6 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 # Model builders & exact small-cluster Fock ED (dim = 400 for 6 sites)
 # ---------------------------------------------------------------------------
-
-
-def _uniform_filter(vals: np.ndarray) -> np.ndarray:
-    """Sørensen 3-point uniform filter (1/4, 1/2, 1/4) removing (-1)^r Friedel oscillations."""
-    v = np.asarray(vals, dtype=np.float64)
-    out = np.empty_like(v)
-    if v.size == 1:
-        return v.copy()
-    out[0] = 0.5 * (v[0] + v[1])
-    out[-1] = 0.5 * (v[-2] + v[-1])
-    if v.size > 2:
-        out[1:-1] = 0.25 * v[:-2] + 0.5 * v[1:-1] + 0.25 * v[2:]
-    return out
 
 
 _ED_CACHE: dict[str, tuple[float, np.ndarray]] = {}
@@ -467,7 +455,9 @@ def _run_siam_task(
                 jax.jit(gaussian_sum_renyi2_profile)(free_state, jnp.asarray(l_vals)),
                 dtype=np.float64,
             )
-            s_imp_u = _uniform_filter(s2_imp[1:]) - _uniform_filter(s2_free[1:])
+            s_imp_u = sorensen_filter(s2_imp[1:], kind="uniform", order=1) - sorensen_filter(
+                s2_free[1:], kind="uniform", order=1
+            )
             arrays["l_vals"] = l_vals
             arrays["S2_imp"] = s2_imp
             arrays["S2_free"] = s2_free
@@ -520,7 +510,7 @@ def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
         r_vals = np.arange(1, L, dtype=np.int32)
         K_r = np.array([C_np[r] + C_np[L + r - 1] for r in r_vals], dtype=np.float64)
         # K(r) = -K_U(r) - (-1)^r K_{2k_F}(r) (2105.01088 Eq. 635)
-        K_U = -_uniform_filter(K_r)
+        K_U = -sorensen_filter(K_r, kind="uniform", order=1)
         K_2kf = np.array([((-1) ** int(r)) * (-K_r[i] - K_U[i]) for i, r in enumerate(r_vals)])
         n0_mean = float(n0_v)
         var_n0 = max(float(n0_sq) - n0_mean * n0_mean, 0.0)

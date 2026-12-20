@@ -50,6 +50,14 @@ from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
 from .. import fock, minimizers, solvers
 from ..driver import RealTime
 from ..observable import spectra
+from ..operator.terms import (
+    OperatorSum,
+    boson_density_density_word,
+    boson_linear_word,
+    boson_quadratic_word,
+    local_spin_word,
+    product_word,
+)
 from ..quadrature import pchip_interpolate
 from ..results import SolveResult
 from ..transformations.parity import BosonParityDecoupling
@@ -1054,3 +1062,175 @@ def static_central_spin_mc(
         mz_samples=mz_samples,
         mean_omega=mean_omega,
     )
+
+
+# ---------------------------------------------------------------------------
+# Exact total-number Fock ED reference solvers (built on gaussianx.fock)
+# ---------------------------------------------------------------------------
+
+
+def _fock_central_spin_mz(psi: Array) -> Array:
+    r"""Central-spin expectation $\langle\sigma_e^z\rangle$ on `SpinFock(1) x BosonFock`."""
+    psi_2d = psi.reshape(2, -1)
+    p_up = jnp.sum(psi_2d[0].real ** 2 + psi_2d[0].imag ** 2)
+    p_dn = jnp.sum(psi_2d[1].real ** 2 + psi_2d[1].imag ** 2)
+    return p_up - p_dn
+
+
+def exact_bosonic_kondo_fock_operator(
+    H: BosonicKondoHamiltonian,
+    *,
+    n_max: int,
+) -> tuple[fock.ProductSpace, fock.FockOperator]:
+    r"""Build the exact total-number Fock Hamiltonian for `BosonicKondoHamiltonian`.
+
+    Constructs the lab-frame spin–boson Hamiltonian on
+    `ProductSpace((SpinFock(1), BosonFock(2 * n_bath, n_max, total_cutoff=True)))`:
+
+    $$
+    H_{\mathrm{BK}}
+    = \sum_{k=0}^{2 N_b - 1} \varepsilon_k b_k^\dagger b_k
+      + \frac{1}{2}\big(\sigma_e^x S_{\mathrm{env}}^x + \sigma_e^y S_{\mathrm{env}}^y + \sigma_e^z S_{\mathrm{env}}^z\big)
+      + \frac{h_z}{2}\sigma_e^z
+      + \lambda\,(\sigma_e^z + 2 N_\uparrow - 1)^2,
+    $$
+
+    where $S_{\mathrm{env}}^\alpha$ uses `H.gx`, `H.gy`, `H.gz` in the spin-up-first
+    ordering $(b_{0\uparrow}, \dots, b_{N_b - 1,\uparrow}, b_{0\downarrow}, \dots, b_{N_b - 1,\downarrow})$.
+    """
+    nb = H.n_modes
+    n_modes = 2 * nb
+    spin_space = fock.SpinFock(1)
+    boson_space = fock.BosonFock(n_modes, int(n_max), total_cutoff=True)
+    space = fock.ProductSpace((spin_space, boson_space))
+
+    eps_arr = jnp.asarray(H.eps, dtype=jnp.float64)
+    if eps_arr.shape == (nb,):
+        eps_full = jnp.concatenate([eps_arr, eps_arr])
+    elif eps_arr.shape == (n_modes,):
+        eps_full = eps_arr
+    else:
+        raise ValueError(f"Expected H.eps of length {nb} or {n_modes}, got shape {eps_arr.shape}.")
+
+    gx = jnp.asarray(H.gx, dtype=jnp.complex128)
+    gy = jnp.asarray(H.gy, dtype=jnp.complex128)
+    gz = jnp.asarray(H.gz, dtype=jnp.complex128)
+    hz = jnp.asarray(H.hz, dtype=jnp.float64)
+    lam = jnp.asarray(H.lam, dtype=jnp.float64)
+    has_lam = isinstance(lam, jax.core.Tracer) or bool(float(lam) != 0.0)
+
+    sx, sy, sz = spin_space.local_spin_ops(pauli=False, dtype=jnp.complex128)  # S^a = sigma^a / 2
+    site0 = np.zeros((1, 1), dtype=np.int32)
+
+    def _spin_word(op: Array, coeff: Array | float = 1.0):
+        return local_spin_word(site0, op[None, None, :, :], jnp.asarray([coeff], dtype=jnp.complex128))
+
+    z_blk = jnp.zeros((nb, nb), dtype=jnp.complex128)
+    # Bosonic spin operators S_env^x, S_env^y, S_env^z (each multiplied by S_e^alpha = sigma_e^alpha / 2).
+    M_x = 0.5 * jnp.block([[z_blk, gx], [gx.conj().T, z_blk]])
+    M_y = 0.5 * jnp.block([[z_blk, -1j * gy], [1j * gy.conj().T, z_blk]])
+    M_z = 0.5 * jnp.block([[gz, z_blk], [z_blk, -gz]])
+
+    # Penalty expansion: lam (sigma_e^z + 2 N_up - 1)^2
+    # = 2 lam - 2 lam sigma_e^z - 4 lam N_up + 4 lam N_up^2 + 4 lam sigma_e^z N_up
+    # Note 4 lam sigma_e^z N_up = 8 lam S_e^z N_up, folded into M_z, and -2 lam sigma_e^z = -4 lam S_e^z.
+    bath_diag = eps_full
+    zeeman_coeff = hz  # multiplies S_e^z = sigma_e^z / 2
+    const_shift: Array | float = 0.0
+    if has_lam:
+        eye_nb = jnp.eye(nb, dtype=jnp.complex128)
+        M_z = M_z.at[:nb, :nb].add(8.0 * lam * eye_nb)
+        bath_diag = bath_diag.at[:nb].add(-4.0 * lam)
+        zeeman_coeff = zeeman_coeff - 4.0 * lam
+        const_shift = 2.0 * lam
+
+    terms = [
+        product_word((None, boson_quadratic_word(jnp.diag(bath_diag))), sector=space.sector),
+        product_word((_spin_word(sz, zeeman_coeff), None), sector=space.sector),
+        product_word((_spin_word(sx), boson_quadratic_word(M_x)), sector=space.sector),
+        product_word((_spin_word(sy), boson_quadratic_word(M_y)), sector=space.sector),
+        product_word((_spin_word(sz), boson_quadratic_word(M_z)), sector=space.sector),
+    ]
+    if has_lam:
+        # boson_density_density_word(W, normal_ordered=False) = 0.5 * sum_{ij} W_{ij} n_i n_j
+        W_pen = jnp.zeros((n_modes, n_modes), dtype=jnp.float64).at[:nb, :nb].set(8.0 * lam)
+        terms.append(
+            product_word(
+                (None, boson_density_density_word(W_pen, normal_ordered=False)),
+                sector=space.sector,
+            )
+        )
+
+    H_op = fock.compile_operator(
+        OperatorSum(tuple(terms), constant=const_shift, sector=space.sector),
+        space,
+        mode="matvec",
+    )
+    return space, H_op
+
+
+def exact_bosonic_kondo_fock_ground(
+    H: BosonicKondoHamiltonian,
+    *,
+    n_max: int,
+) -> tuple[float, float, Array]:
+    r"""Solve exact total-number Fock ground state of `BosonicKondoHamiltonian`.
+
+    Returns `(E0, mz0, psi0)` where `E0` is the ground-state energy,
+    `mz0` is $\langle\psi_0|\sigma_e^z|\psi_0\rangle$, and `psi0` is the
+    normalized ground-state ket in `SpinFock(1) x BosonFock(2 * n_bath, n_max, total_cutoff=True)`.
+    """
+    _, H_op = exact_bosonic_kondo_fock_operator(H, n_max=n_max)
+    e0, psi0 = fock.ground_state(H_op)
+    mz0 = float(_fock_central_spin_mz(psi0))
+    return float(jnp.real(e0)), mz0, psi0
+
+
+def exact_bosonic_kondo_fock_evolve(
+    H: BosonicKondoHamiltonian,
+    alpha_up: Array,
+    alpha_dn: Array,
+    times: Array,
+    *,
+    n_max: int,
+    spin_up: bool = True,
+) -> tuple[Array, Array]:
+    r"""Exact total-number Fock real-time coherent quench for `BosonicKondoHamiltonian`.
+
+    Prepares the displaced product state
+    $|\psi_0\rangle = |\uparrow/\downarrow\rangle_e \otimes D(\boldsymbol{\alpha}_\uparrow, \boldsymbol{\alpha}_\downarrow)|0\rangle$
+    truncated to $\sum_k n_k \le n_{\max}$ and evolves under `H` via `gaussianx.fock.evolve`.
+    Returns `(mz_t, S_t)` with $m_z(t) = \langle\psi(t)|\sigma_e^z|\psi(t)\rangle$ and
+    $S(t) = \langle\psi_0|\psi(t)\rangle$.
+    """
+    space, H_op = exact_bosonic_kondo_fock_operator(H, n_max=n_max)
+    boson_space = space.factors[1]
+    assert isinstance(boson_space, fock.BosonFock)
+
+    a_up = jnp.asarray(alpha_up, dtype=jnp.complex128).reshape(-1)
+    a_dn = jnp.asarray(alpha_dn, dtype=jnp.complex128).reshape(-1)
+    alpha = jnp.concatenate([a_up, a_dn])
+    if alpha.shape != (boson_space.n_modes,):
+        raise ValueError(
+            f"Expected alpha_up and alpha_dn of length {H.n_modes} each, got {a_up.shape} and {a_dn.shape}."
+        )
+
+    vac_b = boson_space.vacuum(dtype=jnp.complex128)
+    # D(alpha) = exp(sum_k (alpha_k b_k^dag - alpha_k^* b_k)) = exp(-i G_disp)
+    # with Hermitian G_disp = sum_k ((i alpha_k) b_k^dag + (-i alpha_k^*) b_k).
+    G_disp = fock.compile_operator(
+        boson_linear_word(1j * alpha, kind="boson_creation"),
+        boson_space,
+        mode="matvec",
+    )
+    psi_b0 = fock.expm_step(G_disp, vac_b, 1.0, imag=True)
+    psi_b0 = psi_b0 / jnp.linalg.norm(psi_b0)
+
+    spin_vec = jnp.array([1.0, 0.0] if spin_up else [0.0, 1.0], dtype=jnp.complex128)
+    psi0 = jnp.kron(spin_vec, psi_b0)
+
+    def _observe(psi: Array) -> tuple[Array, Array]:
+        return _fock_central_spin_mz(psi), jnp.vdot(psi0, psi)
+
+    mz_t, S_t = fock.evolve(H_op, psi0, jnp.asarray(times, dtype=jnp.float64), _observe)
+    return mz_t, S_t

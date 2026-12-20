@@ -24,6 +24,7 @@ from jax.scipy.linalg import cho_solve, lu_factor, lu_solve
 
 from ... import minimizers, solvers
 from copy import replace
+from ...gaussian import bosons
 from ...quadrature import QuadratureGrid
 from ...results import SolveResult
 
@@ -335,28 +336,23 @@ class SphericalBosePolaron:
 
     @staticmethod
     def xi_to_GFX(xi: Array) -> tuple[Array, Array, Array, Array]:
-        r"""Convert pure real squeezing tensor $\xi$ ($\|\xi\|_2 < 1$) to `(G, F, X, ok)` via batched Cholesky."""
-        eye = jnp.eye(xi.shape[-1], dtype=jnp.float64)
-        M = eye[None, :, :] - jnp.matmul(xi, xi)
-        M = 0.5 * (M + jnp.swapaxes(M, -1, -2))
-        L = jnp.linalg.cholesky(M)
-        ok = jnp.all(jnp.isfinite(L))
-        X = cho_solve((jnp.where(ok, L, eye[None, :, :]), True), jnp.broadcast_to(eye, M.shape))
-        X = jnp.where(ok, 0.5 * (X + jnp.swapaxes(X, -1, -2)), jnp.nan)
-        F = jnp.matmul(X, xi)
-        return X - eye[None, :, :], 0.5 * (F + jnp.swapaxes(F, -1, -2)), X, ok
+        r"""Convert pure real squeezing tensor $\xi$ ($\|\xi\|_2 < 1$) to `(G, F, X, ok)` via `bosons.pure_squeezing_gf`."""
+        G, F = bosons.pure_squeezing_gf(xi, chart="xi")
+        eye = jnp.eye(xi.shape[-1], dtype=G.dtype)
+        X = G + eye
+        ok = jnp.all(jnp.isfinite(G)) & jnp.all(jnp.isfinite(F))
+        nan = jnp.asarray(jnp.nan, dtype=G.dtype)
+        return jnp.where(ok, G, nan), jnp.where(ok, F, nan), jnp.where(ok, X, nan), ok
 
     @staticmethod
     def xi_to_GF(xi: Array) -> tuple[Array, Array]:
         r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ without purity drift."""
-        G, F, _, _ = SphericalBosePolaron.xi_to_GFX(xi)
-        return G, F
+        return bosons.pure_squeezing_gf(xi, chart="xi")
 
     @staticmethod
     def GF_to_quadrature(G: Array, F: Array) -> tuple[Array, Array]:
         r"""Convert $(G^{(\ell)}, F^{(\ell)})$ to gaussianx real quadrature covariance blocks $(\Gamma_{xx}^{(\ell)}, \Gamma_{pp}^{(\ell)})$."""
-        eye = jnp.eye(G.shape[-1], dtype=jnp.float64)[None, :, :]
-        return eye + 2.0 * G + 2.0 * F, eye + 2.0 * G - 2.0 * F
+        return bosons.pure_covariance_from_gf(G, F, blocked=False)
 
 
 # ---------------------------------------------------------------------------
@@ -677,24 +673,17 @@ def vacuum_cluster_critical_a(
 def _batched_harmonic_xi_svd_jax(E_batch: Array, D_batch: Array) -> tuple[Array, Array]:
     r"""Condition-number-safe batched symplectic SVD returning `(xi, ok)` ($\|\xi\|_2 < 1$).
 
-    Used in place of `gaussian.bosons.harmonic_modes` because continuum radial grids span
-    $\omega_{\max}/\omega_{\min} \sim 10^{11}$: forming $L_p^{\mathsf{T}} K_x L_p$ squares
-    the condition number to $10^{22} > 1/\varepsilon_{\mathrm{mach}}$ and produces NaNs,
-    whereas $\mathrm{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$ unsquared.
+    Delegates to `gaussian.bosons.harmonic_modes(..., return_ok=True)` whose equilibrated
+    Cholesky + $\mathrm{SVD}(L_x^{\mathsf{T}} L_p)$ preserves singular values $\omega_k$
+    unsquared across continuum radial grids spanning $\omega_{\max}/\omega_{\min} \sim 10^{11}$.
     """
     eye = jnp.eye(E_batch.shape[-1], dtype=jnp.float64)[None, :, :]
-    Kx = 0.5 * ((E_batch + D_batch) + jnp.swapaxes(E_batch + D_batch, -1, -2))
-    Kp = 0.5 * ((E_batch - D_batch) + jnp.swapaxes(E_batch - D_batch, -1, -2))
-    diag_x, diag_p = jnp.diagonal(Kx, axis1=-2, axis2=-1), jnp.diagonal(Kp, axis1=-2, axis2=-1)
-    pos = jnp.all(diag_x > 0.0) & jnp.all(diag_p > 0.0)
-    dx, dp = jnp.sqrt(jnp.where(diag_x > 0.0, diag_x, 1.0)), jnp.sqrt(jnp.where(diag_p > 0.0, diag_p, 1.0))
-    Lx = dx[..., :, None] * jnp.linalg.cholesky(jnp.where(pos, Kx / (dx[..., :, None] * dx[..., None, :]), eye))
-    Lp = dp[..., :, None] * jnp.linalg.cholesky(jnp.where(pos, Kp / (dp[..., :, None] * dp[..., None, :]), eye))
-    chol_ok = pos & jnp.all(jnp.isfinite(Lx)) & jnp.all(jnp.isfinite(Lp))
-    _, om, Vt = jnp.linalg.svd(jnp.where(chol_ok, jnp.matmul(jnp.swapaxes(Lx, -1, -2), Lp), eye), full_matrices=False)
-    ok = chol_ok & jnp.all(om > 0.0) & jnp.all(jnp.isfinite(om))
-    Sx = jnp.matmul(jnp.where(ok, Lp, eye), jnp.swapaxes(Vt, -1, -2)) / jnp.sqrt(jnp.where(om > 0.0, om, 1.0))[..., None, :]
-    Gxx = jnp.matmul(Sx, jnp.swapaxes(Sx, -1, -2))
+    Kx = E_batch + D_batch
+    Kp = E_batch - D_batch
+    _, Sx, _, ok_m = bosons.harmonic_modes(Kx, Kp, return_ok=True)
+    ok = jnp.all(ok_m)
+    Sx_safe = jnp.where(ok, Sx, eye)
+    Gxx = jnp.matmul(Sx_safe, jnp.swapaxes(Sx_safe, -1, -2))
     xi = jnp.linalg.solve(Gxx + eye, Gxx - eye)
     xi = 0.5 * (xi + jnp.swapaxes(xi, -1, -2))
     ok = ok & jnp.all(jnp.isfinite(xi))
@@ -945,6 +934,57 @@ def solve_bose_polaron(
     )
 
 
+def refine_polaron_instability_a(
+    M_over_m: float,
+    n0: float,
+    a_B: float,
+    grid: SphericalMomentumGrid | None,
+    *,
+    hi: float,
+    lo: float,
+    init: tuple[np.ndarray, np.ndarray] | None = None,
+    l_max: int = 3,
+    max_iter: int = 400,
+    refine_steps: int = 12,
+    tol: float = 1e-7,
+    m: float = 1.0,
+) -> tuple[float, SolveResult | None]:
+    r"""Refine the polaronic instability threshold $a^*(n_0)$ on `[lo, hi]` by warm-started bisection.
+
+    Assumes `hi` lies on the stable (weak-coupling) side and `lo < hi` lies on the
+    unstable side. Returns `(a_star, last_stable_result)` where `last_stable_result`
+    is the deepest converged `SolveResult` found during bisection (`None` if none of
+    the tested midpoints converged).
+    """
+    hi_cur = float(hi)
+    lo_cur = float(lo)
+    st_hi = init
+    res_hi: SolveResult | None = None
+    for _ in range(int(refine_steps)):
+        if hi_cur <= lo_cur:
+            break
+        mid = 0.5 * (lo_cur + hi_cur)
+        res_m = solve_bose_polaron(
+            M_over_m,
+            mid,
+            n0,
+            a_B,
+            grid,
+            l_max=l_max,
+            m=m,
+            max_iter=max_iter,
+            tol=tol,
+            init=st_hi,
+        )
+        if res_m.converged:
+            hi_cur = mid
+            st_hi = res_m.value
+            res_hi = res_m
+        else:
+            lo_cur = mid
+    return hi_cur, res_hi
+
+
 def find_polaron_instability_a(
     M_over_m: float,
     n0: float,
@@ -957,8 +997,8 @@ def find_polaron_instability_a(
     a_min: float = -20.0,
     coarse_step: float = 0.2,
     refine_steps: int = 6,
-) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bracketed` refinement."""
+) -> dict[str, float | SolveResult | None]:
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + bisection refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -973,28 +1013,21 @@ def find_polaron_instability_a(
     if refine_steps <= 0 or hi <= lo:
         return {"a_star": hi, "last_stable": last_ok}
 
-    best_a = hi
-
-    def _stable_sign(a_val: float) -> float:
-        nonlocal best_a, prev_state, last_ok
-        res = solve_bose_polaron(M_over_m, a_val, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
-        if res.converged:
-            prev_state = res.value
-            if a_val < best_a:
-                best_a, last_ok = a_val, res
-            return 1.0
-        return -1.0
-
-    solvers.bracketed(
-        solvers.host(_stable_sign),
-        lo,
-        hi,
-        xtol=max(1e-12, (hi - lo) * (0.5**refine_steps)),
-        max_steps=refine_steps + 8,
-        f_lower=-1.0,
-        f_upper=1.0,
+    best_a, refined_res = refine_polaron_instability_a(
+        M_over_m,
+        n0,
+        a_B,
+        grid,
+        hi=hi,
+        lo=lo,
+        init=prev_state,
+        l_max=l_max,
+        max_iter=500,
+        refine_steps=refine_steps,
+        tol=1e-8,
+        m=m,
     )
-    return {"a_star": best_a, "last_stable": last_ok}
+    return {"a_star": best_a, "last_stable": last_ok if refined_res is None else refined_res}
 
 
 __all__ = [
@@ -1003,6 +1036,7 @@ __all__ = [
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
     "find_polaron_instability_a",
+    "refine_polaron_instability_a",
     "solve_bose_polaron",
     "solve_vacuum_cluster",
     "vacuum_cluster_critical_a",

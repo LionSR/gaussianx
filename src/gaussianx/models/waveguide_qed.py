@@ -49,6 +49,7 @@ import numpy as np
 
 from .. import fock, minimizers, quadrature, solvers
 from ..operator.terms import OperatorSum, product_word
+from ..transformations import asymptotic_decoupling as _ad
 
 
 # ---------------------------------------------------------------------------
@@ -171,20 +172,10 @@ def waveguide_effective_potential(
       = \sum_{j=1}^{n_{\mathrm{quad}}} w_j^{\mathrm{GH}} V\!\left(Q + \sqrt{2 \sigma^2}\, u_j^{\mathrm{GH}}\right),
     $$
 
-    reusing `gaussianx.quadrature.QuadratureGrid.gauss_hermite(n_quad, normalized=True)`.
+    reusing `gaussianx.transformations.asymptotic_decoupling.gaussian_convolved_potential`.
     Exact to machine precision for all polynomials of degree $\le 2 n_{\mathrm{quad}} - 1$.
     """
-    gh = quadrature.QuadratureGrid.gauss_hermite(int(n_quad), normalized=True)
-    x_arr = jnp.asarray(x)
-    var = jnp.asarray(sigma_sq, dtype=x_arr.dtype)
-    nodes = jnp.asarray(gh.nodes, dtype=x_arr.dtype)
-    weights = jnp.asarray(gh.weights, dtype=x_arr.dtype)
-
-    pos = var > 0.0
-    safe_var = jnp.where(pos, var, jnp.ones_like(var))
-    scale = jnp.where(pos, jnp.sqrt(2.0 * safe_var), jnp.zeros_like(var))
-    shifted = x_arr[..., None] + scale * nodes
-    return jnp.sum(V_fn(shifted) * weights, axis=-1)
+    return _ad.gaussian_convolved_potential(V_fn, x, sigma_sq, n_quad=n_quad)
 
 
 def double_well_effective_barrier(
@@ -412,18 +403,12 @@ def waveguide_ad_diagonalize(params: WaveguideQEDParams) -> dict[str, Array]:
     wk = params.omega_k
     gk = params.g_k
     m = params.mass
-    K_mat = jnp.diag(wk * wk) + 2.0 * jnp.outer(gk, gk)
-    Om2, O_raw = jnp.linalg.eigh(0.5 * (K_mat + K_mat.T))
-    order = jnp.argsort(Om2)[::-1]
-    Om = jnp.sqrt(jnp.maximum(Om2[order], 1e-30))
-    O_mat = O_raw[:, order]
+    ad = _ad.multimode_ad_params(wk, gk, mass=m, descending=True, fix_sign=True)
+    Om = ad.omega_dressed
+    O_mat = ad.orth
     c_n = O_mat.T @ gk
-    signs = jnp.where(c_n < 0.0, -1.0, 1.0)
-    O_mat = O_mat * signs[None, :]
-    c_n = c_n * signs
-
-    zeta_n = c_n / jnp.sqrt(m * Om)
-    xi_n = zeta_n / Om
+    zeta_n = ad.zeta[:, 0]
+    xi_n = ad.xi[:, 0]
     Theta = jnp.sum((gk / wk) ** 2)
     m_eff = m * (1.0 + 2.0 * Theta)
     zp_shift = 0.5 * jnp.sum(Om - wk)
@@ -789,6 +774,38 @@ def solve_waveguide_coulomb_reference(
 # ---------------------------------------------------------------------------
 
 
+def _bare_two_level_params(state: WaveguideQEDState) -> tuple[Array, Array]:
+    r"""Return bare-emitter splitting $\Delta_0$ and transition element $|\langle\psi_1^0|\partial_Q|\psi_2^0\rangle|$."""
+    params = state.params
+    xs = state.x_grid
+    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
+    c0, c2, c4 = _potential_coeffs(params)
+    v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
+    e_b, U_b = _matter_states(p2_op, v_bare, params.mass, 2)
+    Delta_0 = e_b[1] - e_b[0]
+    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
+    return Delta_0, dq_12
+
+
+def _diamagnetic_denom_sq(
+    w: Array,
+    vg: Array,
+    *,
+    g: Array,
+    J: Array,
+    wc: Array,
+    return_denom: bool = False,
+) -> Array | tuple[Array, Array]:
+    r"""Diamagnetic background factor $|1 - 2 D_+(\omega)|^2$ (and complex $1 - 2 D_+(\omega)$ when requested)."""
+    re_counter = 1.0 / jnp.sqrt(jnp.maximum((w + wc) ** 2 - J * J, 1e-30))
+    D_plus = (0.5 * g * g / wc) * (-re_counter - 1j / vg)
+    denom = 1.0 - 2.0 * D_plus
+    denom_abs2 = jnp.real(denom * jnp.conj(denom))
+    if return_denom:
+        return denom, denom_abs2
+    return denom_abs2
+
+
 def solve_waveguide_two_level_models(
     state: WaveguideQEDState,
     *,
@@ -833,13 +850,7 @@ def solve_waveguide_two_level_models(
     E_rabi_ad = ev_rabi[1] - ev_rabi[0]
 
     # 3. Bare Coulomb-gauge Jaynes-Cummings (Eqs. 57–59)
-    xs = state.x_grid
-    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
-    c0, c2, c4 = _potential_coeffs(params)
-    v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    e_b, U_b = _matter_states(p2_op, v_bare, params.mass, 2)
-    Delta_0 = e_b[1] - e_b[0]
-    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
+    Delta_0, dq_12 = _bare_two_level_params(state)
     x_wc = 1.0 / jnp.sqrt(params.mass * params.omega_c)
     g_coul_k = params.g * x_wc * params.mode_weights * dq_12
     H_jc_c = jnp.zeros((M + 1, M + 1), dtype=Om.dtype)
@@ -898,10 +909,7 @@ def waveguide_single_photon_scattering(
 
     vg = jnp.sqrt(jnp.maximum(J * J - (w - wc) ** 2, 1e-30))
     rho0 = 1.0 / (jnp.pi * vg)
-    re_counter = 1.0 / jnp.sqrt(jnp.maximum((w + wc) ** 2 - J * J, 1e-30))
-    D_plus = (0.5 * g * g / wc) * (-re_counter - 1j / vg)
-    denom = 1.0 - 2.0 * D_plus
-    denom_abs2 = jnp.real(denom * jnp.conj(denom))
+    denom, denom_abs2 = _diamagnetic_denom_sq(w, vg, g=g, J=J, wc=wc, return_denom=True)
 
     S_dia = jnp.conj(denom) / denom if include_diamagnetic_bg else jnp.ones_like(denom)
     delta_dia = 0.5 * jnp.angle(S_dia)
@@ -924,9 +932,7 @@ def waveguide_single_photon_scattering(
     w_th = jnp.asarray(gl.weights, dtype=w.dtype)
     wp = wc - J * jnp.cos(th)
     vg_p = J * jnp.sin(th)
-    re_c_p = 1.0 / jnp.sqrt(jnp.maximum((wp + wc) ** 2 - J * J, 1e-30))
-    D_p = (0.5 * g * g / wc) * (-re_c_p - 1j / vg_p)
-    den_p2 = jnp.real((1.0 - 2.0 * D_p) * jnp.conj(1.0 - 2.0 * D_p))
+    den_p2 = _diamagnetic_denom_sq(wp, vg_p, g=g, J=J, wc=wc)
     f_p = ((d12_ad**2) * (g**2)) / (m * wc * (wp**2) * den_p2)
     f_w = ((d12_ad**2) * (g**2)) / (m * wc * (w**2) * denom_abs2)
     diff_w = w[:, None] - wp[None, :]
@@ -948,11 +954,7 @@ def waveguide_single_photon_scattering(
     phase_ad = jnp.angle(t_ad)
 
     # Bare Coulomb-gauge RWA / Wigner-Weisskopf comparison
-    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
-    v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    e_b, U_b = _matter_states(p2_op, v_bare, m, 2)
-    Delta_0 = e_b[1] - e_b[0]
-    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
+    Delta_0, dq_12 = _bare_two_level_params(state)
     Gamma_ww = (2.0 * jnp.pi * (g**2) * (dq_12**2) * rho0) / (m * wc)
     S_rwa = ((w - Delta_0) - 0.5j * Gamma_ww) / ((w - Delta_0) + 0.5j * Gamma_ww)
     t_rwa = 0.5 * (1.0 + S_rwa)
@@ -1062,6 +1064,25 @@ def waveguide_quench(
 # ---------------------------------------------------------------------------
 
 
+def _waveguide_green_1d(
+    distances: Array,
+    *,
+    g: Array,
+    J: Array,
+    omega_c: Array,
+    n_quad: int,
+) -> Array:
+    r"""Evaluate $G(r) = \frac{g^2}{\omega_c}\int_0^\pi \frac{dk}{\pi}\frac{\cos(rk)}{\omega_c - J\cos k}$ for arbitrary `distances` shape."""
+    gl = quadrature.QuadratureGrid.gauss_legendre(int(n_quad), 0.0, math.pi)
+    dtype = distances.dtype
+    ks = jnp.asarray(gl.nodes, dtype=dtype)
+    wk_w = jnp.asarray(gl.weights, dtype=dtype) / jnp.pi
+    inv_wk = 1.0 / (omega_c - J * jnp.cos(ks))
+    return (g * g / omega_c) * jnp.sum(
+        jnp.cos(distances[..., None] * ks) * (wk_w * inv_wk), axis=-1
+    )
+
+
 def two_emitter_waveguide_parameters(
     separations: Array,
     *,
@@ -1084,14 +1105,8 @@ def two_emitter_waveguide_parameters(
     wc = jnp.asarray(omega_c, dtype=rs.dtype)
     m = jnp.asarray(mass, dtype=rs.dtype)
 
-    gl = quadrature.QuadratureGrid.gauss_legendre(int(n_quad), 0.0, math.pi)
-    ks = jnp.asarray(gl.nodes, dtype=rs.dtype)
-    wk_w = jnp.asarray(gl.weights, dtype=rs.dtype) / jnp.pi
-    inv_wk = 1.0 / (wc - J_a * jnp.cos(ks))
-    G0 = (g_a * g_a / wc) * jnp.sum(wk_w * inv_wk)
-    Gr = (g_a * g_a / wc) * jnp.sum(
-        jnp.cos(rs[:, None] * ks[None, :]) * (wk_w * inv_wk)[None, :], axis=-1
-    )
+    G0 = _waveguide_green_1d(jnp.zeros((), dtype=rs.dtype), g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
+    Gr = _waveguide_green_1d(rs, g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
 
     diag_val = 1.0 + 2.0 * G0
     det = diag_val * diag_val - 4.0 * Gr * Gr
@@ -1122,15 +1137,8 @@ def multi_emitter_waveguide_parameters(
     wc = jnp.asarray(omega_c, dtype=jnp.float64)
     m = jnp.asarray(mass, dtype=jnp.float64)
 
-    gl = quadrature.QuadratureGrid.gauss_legendre(int(n_quad), 0.0, math.pi)
-    ks = jnp.asarray(gl.nodes, dtype=jnp.float64)
-    wk_w = jnp.asarray(gl.weights, dtype=jnp.float64) / jnp.pi
-    inv_wk = 1.0 / (wc - J_a * jnp.cos(ks))
-
     diff = xs[:, None] - xs[None, :]
-    G_mat = (g_a * g_a / wc) * jnp.einsum(
-        "ijk,k->ij", jnp.cos(diff[:, :, None] * ks[None, None, :]), wk_w * inv_wk
-    )
+    G_mat = _waveguide_green_1d(diff, g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
     N = int(xs.shape[0])
     inv_mat = jnp.linalg.inv(jnp.eye(N, dtype=jnp.float64) + 2.0 * G_mat)
     m_eff_vec = m / jnp.diag(inv_mat)

@@ -463,6 +463,21 @@ def rpa_collective_modes_2d_radial(
     return w_all
 
 
+def rpa_2d_radial_L0(
+    H: FermiPolaron2DRadial,
+    X0: Array,
+    Xr: Array,
+    *,
+    max_empty: int = 45,
+) -> np.ndarray:
+    r"""Linearized collective-mode RPA spectrum in the $\mathbf{K}_0 = 0$ radial sector (`arXiv:2209.10998`, Eqs. 28–31).
+
+    Convenience entry point to `rpa_collective_modes_2d_radial` with `max_empty=45`,
+    using `rpa_frequencies` (`bosons.harmonic_modes`) for symplectic diagonalization.
+    """
+    return rpa_collective_modes_2d_radial(H, X0, Xr, max_empty=max_empty, return_sectors=False)  # type: ignore[return-value]
+
+
 class Ramsey2DRadialResult(NamedTuple):
     """Real-time 2D radial Ramsey / molecular RF evolution result."""
 

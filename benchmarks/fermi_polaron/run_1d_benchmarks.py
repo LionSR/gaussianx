@@ -19,26 +19,9 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable.spectra import extract_dos_peak
 
 OUT_DIR = Path(__file__).resolve().parent
-
-
-def _find_q_star(H_base: fp.FermiPolaron1D, X_seed: jax.Array) -> tuple[float, fp.Polaron1DSolution]:
-    """Locate finite-N zero-group-velocity momentum Q* near k_F where P_f(Q*) = Q*."""
-    kF = H_base.k_F
-    # Bracket around [0.98 kF, 1.12 kF] via bisection on (P_f - Q)
-    lo, hi = 0.98 * kF, 1.12 * kF
-    X_cur = X_seed
-    sol_mid = None
-    for _ in range(7):
-        mid = 0.5 * (lo + hi)
-        sol_mid = fp.solve_1d_polaron(H_base.with_Q(mid), X_init=X_cur, tol=1e-9, max_iter=350)
-        X_cur = sol_mid.X
-        if sol_mid.P_f < mid:
-            lo = mid
-        else:
-            hi = mid
-    return 0.5 * (lo + hi), sol_mid
 
 
 def _extract_rpa_collective_peak(
@@ -47,19 +30,8 @@ def _extract_rpa_collective_peak(
     """Find the most prominent sharp collective-mode peak in the broadened RPA DOS."""
     grid = np.linspace(0.0, 2.5, 501)
     dos = np.asarray(fp.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
-    # Search inside [w_lo, w_hi] for the local maximum with greatest local prominence
-    i_lo = int(np.searchsorted(grid, w_lo))
-    i_hi = int(np.searchsorted(grid, w_hi))
-    best_w, best_prom = grid[i_lo], -1.0
-    win = 16  # 0.08 E_F half-window
-    for i in range(max(i_lo, win), min(i_hi, len(grid) - win)):
-        if dos[i] >= dos[i - 1] and dos[i] > dos[i + 1]:
-            base = max(float(np.min(dos[i - win : i])), float(np.min(dos[i + 1 : i + win + 1])))
-            prom = float(dos[i]) - base
-            if prom > best_prom:
-                best_prom = prom
-                best_w = float(grid[i])
-    return best_w, grid, dos
+    best_w = extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
+    return float(best_w), grid, dos
 
 
 def run_fig1() -> dict:
@@ -140,7 +112,7 @@ def run_fig1() -> dict:
         H_m = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
         EF = H_m.E_F
         sol0 = fp.solve_1d_polaron(H_m, tol=1e-9, max_iter=350)
-        q_star, sol_star = _find_q_star(H_m, sol0.X)
+        q_star, sol_star = fp.find_zero_velocity_momentum(H_m, sol0.X)
         w_star = fp.rpa_collective_modes_1d(H_m.with_Q(q_star), sol_star.Gamma, max_empty=46) / EF
         w_pk, grid, dos_star = _extract_rpa_collective_peak(w_star, w_lo=0.45, w_hi=1.05, sigma=0.025)
         em_star = (sol_star.energy - sol0.energy) / EF

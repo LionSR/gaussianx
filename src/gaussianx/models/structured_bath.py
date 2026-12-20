@@ -794,33 +794,57 @@ def _dsigma_2d_outside_gap(
     )(delta)
 
 
+def _solve_log_gap_bound_state(
+    Delta_a: Array,
+    g_a: Array,
+    J_a: Array,
+    *,
+    band_edge: Array,
+    sign: float,
+    u_lo: float,
+    u_hi: float,
+    sig_fn,
+    dsig_fn,
+    min_delta_for_dsig: float = 0.0,
+) -> tuple[Array, Array, Array, Array]:
+    r"""Solve $E = \Delta + \Sigma(E)$ in log-gap coordinate $u = \ln(|E| - E_{\mathrm{edge}})$."""
+
+    def F_u(u, D_arg, g_arg, J_arg):
+        delta = jnp.exp(u)
+        return sign * (sign * (band_edge + delta) - D_arg - sig_fn(delta, g_arg, J_arg))
+
+    f_lo = F_u(jnp.asarray(u_lo, dtype=jnp.float64), Delta_a, g_a, J_a)
+    exists = f_lo < 0.0
+    u_sol, _, _ = solvers.bracketed(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
+    delta = jnp.where(exists, jnp.exp(u_sol), 0.0)
+    energy = jnp.where(exists, sign * (band_edge + delta), jnp.nan)
+    use_dsig = exists & (delta > min_delta_for_dsig)
+    safe_delta = jnp.where(use_dsig, delta, 1.0)
+    fallback_dsig = -jnp.inf if min_delta_for_dsig > 0.0 else 0.0
+    dSig = jnp.where(use_dsig, dsig_fn(safe_delta, g_a, J_a), fallback_dsig)
+    residue = jnp.where(exists & jnp.isfinite(dSig), 1.0 / (1.0 - dSig), 0.0)
+    return energy, delta, residue, exists
+
+
 @lru_cache(maxsize=64)
 def _cached_bs_2d_solver(sign: float, r_key: tuple[int, int] | None, parity: int | None):
     """Compiled scalar bound-state solver in log-gap coordinate u = ln(|E| - 4J)."""
     u_lo = -680.0 if (r_key is None or r_key == (0, 0) or parity is None) else -28.0
-    u_hi = 20.0
-
-    def F_u(u, D_arg, g_arg, J_arg):
-        delta = jnp.exp(u)
-        sig = _sigma_2d_outside_gap(delta, sign, g_arg, J_arg, r=r_key, parity=parity)
-        return sign * (sign * (4.0 * J_arg + delta) - D_arg - sig)
 
     @jax.jit
     def _solve(Delta_a, g_a, J_a):
-        f_lo = F_u(jnp.asarray(u_lo, dtype=jnp.float64), Delta_a, g_a, J_a)
-        exists = f_lo < 0.0
-        u_sol, _, _ = solvers.bracketed(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
-        delta = jnp.where(exists, jnp.exp(u_sol), 0.0)
-        energy = jnp.where(exists, sign * (4.0 * J_a + delta), jnp.nan)
-        # Note: for delta < 1e-150, dSigma/dE ~ -1/delta -> -inf so residue -> 0 cleanly
-        safe_delta = jnp.where(exists & (delta > 1e-150), delta, 1.0)
-        dSig = jnp.where(
-            exists & (delta > 1e-150),
-            _dsigma_2d_outside_gap(safe_delta, sign, g_a, J_a, r=r_key, parity=parity),
-            -jnp.inf,
+        return _solve_log_gap_bound_state(
+            Delta_a,
+            g_a,
+            J_a,
+            band_edge=4.0 * J_a,
+            sign=sign,
+            u_lo=u_lo,
+            u_hi=20.0,
+            sig_fn=lambda d, g_, J_: _sigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
+            dsig_fn=lambda d, g_, J_: _dsigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
+            min_delta_for_dsig=1e-150,
         )
-        residue = jnp.where(exists & jnp.isfinite(dSig), 1.0 / (1.0 - dSig), 0.0)
-        return energy, delta, residue, exists
 
     return _solve
 
@@ -889,7 +913,6 @@ def find_bound_states_2d(
 @lru_cache(maxsize=64)
 def _cached_bs_1d_solver(sign: float, r_abs: int, parity: int | None):
     """Compiled 1D bound-state solver in log-gap coordinate u = ln(|E| - 2J)."""
-    u_lo, u_hi = -34.0, 20.0
 
     def _sig_1d_gap(delta, g_a, J_a):
         E_abs = 2.0 * J_a + delta
@@ -901,24 +924,20 @@ def _cached_bs_1d_solver(sign: float, r_abs: int, parity: int | None):
         y_in = (-E + s) / (2.0 * J_a)
         return se * (1.0 + float(parity) * (y_in**r_abs))
 
-    def F_u(u, D_arg, g_arg, J_arg):
-        delta = jnp.exp(u)
-        return sign * (sign * (2.0 * J_arg + delta) - D_arg - _sig_1d_gap(delta, g_arg, J_arg))
-
     @jax.jit
     def _solve(Delta_a, g_a, J_a):
-        f_lo = F_u(jnp.asarray(u_lo, dtype=jnp.float64), Delta_a, g_a, J_a)
-        exists = f_lo < 0.0
-        u_sol, _, _ = solvers.bracketed(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
-        delta = jnp.where(exists, jnp.exp(u_sol), 0.0)
-        energy = jnp.where(exists, sign * (2.0 * J_a + delta), jnp.nan)
-        dSig = jnp.where(
-            exists,
-            sign * jax.grad(lambda d: _sig_1d_gap(d, g_a, J_a))(jnp.where(exists, delta, 1.0)),
-            0.0,
+        return _solve_log_gap_bound_state(
+            Delta_a,
+            g_a,
+            J_a,
+            band_edge=2.0 * J_a,
+            sign=sign,
+            u_lo=-34.0,
+            u_hi=20.0,
+            sig_fn=_sig_1d_gap,
+            dsig_fn=lambda d, g_, J_: sign * jax.grad(lambda dv: _sig_1d_gap(dv, g_, J_))(d),
+            min_delta_for_dsig=0.0,
         )
-        residue = jnp.where(exists & jnp.isfinite(dSig), 1.0 / (1.0 - dSig), 0.0)
-        return energy, delta, residue, exists
 
     return _solve
 
@@ -1231,6 +1250,37 @@ def decompose_resolvent_1d(
     )
 
 
+def _branch_cut_jumps_2d(
+    y: Array,
+    Delta_a: Array,
+    g_a: Array,
+    J_a: Array,
+    *,
+    r_key: tuple[int, int] | None = None,
+    parity_coeff: float | Array = 0.0,
+) -> tuple[Array, Array, Array]:
+    r"""Discontinuities `(dl, dm, du)` of the 2D resolvent across the three vertical cuts at $-4J, 0, +4J$."""
+
+    def _sig(z_c, sheet: int):
+        se = bath_self_energy_2d(z_c, g_a, J_a, r=(0, 0), sheet=sheet)
+        if r_key is None:
+            return se
+        return se + parity_coeff * bath_self_energy_2d(z_c, g_a, J_a, r=r_key, sheet=sheet)
+
+    eps = 1e-13 * J_a
+    zl_1 = (-4.0 * J_a - eps) - 1.0j * y
+    zl_2 = (-4.0 * J_a + eps) - 1.0j * y
+    zm_2 = (-eps) - 1.0j * y
+    zm_3 = (+eps) - 1.0j * y
+    zu_3 = (4.0 * J_a - eps) - 1.0j * y
+    zu_1 = (4.0 * J_a + eps) - 1.0j * y
+
+    dl = 1.0 / (zl_2 - Delta_a - _sig(zl_2, 2)) - 1.0 / (zl_1 - Delta_a - _sig(zl_1, 1))
+    dm = 1.0 / (zm_3 - Delta_a - _sig(zm_3, 3)) - 1.0 / (zm_2 - Delta_a - _sig(zm_2, 2))
+    du = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_3 - Delta_a - _sig(zu_3, 3))
+    return dl, dm, du
+
+
 @lru_cache(maxsize=32)
 def _cached_bc_2d(r_key: tuple[int, int] | None, n_quad: int):
     @jax.jit
@@ -1239,25 +1289,9 @@ def _cached_bc_2d(r_key: tuple[int, int] | None, n_quad: int):
         y, w = _cut_rule(
             n_quad, J_a, (lo, z_ii), (lo, e_lbs), (0.0, z_ii), (0.0, z_iii), (hi, z_iii), (hi, e_ubs)
         )
-
-        def _sig(z_c, sheet: int):
-            se = bath_self_energy_2d(z_c, g_a, J_a, r=(0, 0), sheet=sheet)
-            if r_key is None:
-                return se
-            return se + parity_coeff * bath_self_energy_2d(z_c, g_a, J_a, r=r_key, sheet=sheet)
-
-        eps = 1e-13 * J_a
-        zl_1 = (-4.0 * J_a - eps) - 1.0j * y
-        zl_2 = (-4.0 * J_a + eps) - 1.0j * y
-        zm_2 = (-eps) - 1.0j * y
-        zm_3 = (+eps) - 1.0j * y
-        zu_3 = (4.0 * J_a - eps) - 1.0j * y
-        zu_1 = (4.0 * J_a + eps) - 1.0j * y
-
-        dl = 1.0 / (zl_2 - Delta_a - _sig(zl_2, 2)) - 1.0 / (zl_1 - Delta_a - _sig(zl_1, 1))
-        dm = 1.0 / (zm_3 - Delta_a - _sig(zm_3, 3)) - 1.0 / (zm_2 - Delta_a - _sig(zm_2, 2))
-        du = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_3 - Delta_a - _sig(zu_3, 3))
-
+        dl, dm, du = _branch_cut_jumps_2d(
+            y, Delta_a, g_a, J_a, r_key=r_key, parity_coeff=parity_coeff
+        )
         bc_l = jnp.sum(w * dl) / (2.0 * jnp.pi)
         bc_m = jnp.sum(w * dm) / (2.0 * jnp.pi)
         bc_u = jnp.sum(w * du) / (2.0 * jnp.pi)
@@ -1362,24 +1396,7 @@ def evolve_single_emitter_2d_exact(
     wu = jnp.asarray(gl.weights, dtype=jnp.float64)
     y = J_a * jnp.exp(u)
     dy = y * wu
-
-    eps = 1e-13 * J_a
-    zl_1 = (-4.0 * J_a - eps) - 1.0j * y
-    zl_2 = (-4.0 * J_a + eps) - 1.0j * y
-    zm_2 = (-eps) - 1.0j * y
-    zm_3 = (+eps) - 1.0j * y
-    zu_3 = (4.0 * J_a - eps) - 1.0j * y
-    zu_1 = (4.0 * J_a + eps) - 1.0j * y
-
-    dl = 1.0 / (zl_2 - Delta_a - bath_self_energy_2d(zl_2, g_a, J_a, sheet=2)) - 1.0 / (
-        zl_1 - Delta_a - bath_self_energy_2d(zl_1, g_a, J_a, sheet=1)
-    )
-    dm = 1.0 / (zm_3 - Delta_a - bath_self_energy_2d(zm_3, g_a, J_a, sheet=3)) - 1.0 / (
-        zm_2 - Delta_a - bath_self_energy_2d(zm_2, g_a, J_a, sheet=2)
-    )
-    du = 1.0 / (zu_1 - Delta_a - bath_self_energy_2d(zu_1, g_a, J_a, sheet=1)) - 1.0 / (
-        zu_3 - Delta_a - bath_self_energy_2d(zu_3, g_a, J_a, sheet=3)
-    )
+    dl, dm, du = _branch_cut_jumps_2d(y, Delta_a, g_a, J_a)
 
     # Decay factors exp(-y * t): shape (n_t, n_y)
     exp_yt = jnp.exp(-t_arr[:, None] * y[None, :])

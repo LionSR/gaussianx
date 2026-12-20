@@ -1,6 +1,5 @@
 r"""Compact-group coherent variational states: $\mathrm{SU}(2)^N$, thermal $\mathrm{SU}(2)^N$, $\mathrm{SU}(d)^N$, and cluster states."""
 
-import math
 from dataclasses import dataclass, field
 
 import jax
@@ -11,20 +10,7 @@ from .._state import gaussian_noise_like
 from ..geometry.manifolds import retract_bloch, wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize as _retract_unitary
 from ..group import su2, sun
-from ._base import _EnergyState, _ProjectedFlow, _PureState
-
-
-def _su2_coherent_ket(u2: Array, S: float) -> Array:
-    r"""Polynomial spin-$S$ lowest-weight coherent ket $U_S(u_2)|S, -S\rangle$ with shape $(\dots, 2S + 1)$."""
-    n2s = int(round(2 * S))
-    if n2s == 1:
-        return u2[..., :, 1]
-    u01, u11 = u2[..., 0, 1], u2[..., 1, 1]
-    comps = [
-        math.sqrt(math.comb(n2s, p)) * su2._pow_int(u01, n2s - p) * su2._pow_int(u11, p)
-        for p in range(n2s + 1)
-    ]
-    return jnp.stack(comps, axis=-1)
+from ._base import EnergyState, ProjectedFlow, PureState
 
 
 def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
@@ -170,7 +156,7 @@ def _contract_local_product_mixed(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SpinCoherent(_PureState, _ProjectedFlow):
+class SpinCoherent(PureState, ProjectedFlow):
     r"""Pure $\mathrm{SU}(2)^N$ spin-$S$ coherent state $|\psi\rangle = \bigotimes_k U_S(u(q_k))|S, -S\rangle$.
 
     Stored as unit quaternions `q` of shape `(N, 4)` with
@@ -255,11 +241,7 @@ class SpinCoherent(_PureState, _ProjectedFlow):
         - **Imaginary time:** $\frac{dq}{d\tau} = -\frac{1}{S}(g_x R_x + g_y R_y)$, equivalent to
           $\partial_\tau \mathbf{n} = -\frac{1}{S}(I - \mathbf{n}\mathbf{n}^T)\,\partial E / \partial \mathbf{n}$.
         """
-        # Right-invariant SU(2) tangent generators R_a = d/d_eps [u(q) exp(-i eps sigma_a / 2)].
-        u = su2.quat_to_su2(self.q)
-        sx, sy, _ = su2.paulis(u.dtype)
-        Rx = su2.su2_to_quat(u @ (-0.5j * sx))  # (N, 4)
-        Ry = su2.su2_to_quat(u @ (-0.5j * sy))  # (N, 4)
+        Rx, Ry, _ = su2.quat_right_tangents(self.q)
         gx = jnp.sum(grad.q * Rx, axis=-1, keepdims=True)
         gy = jnp.sum(grad.q * Ry, axis=-1, keepdims=True)
         inv_S = 1.0 / self.spin
@@ -280,14 +262,14 @@ class SpinCoherent(_PureState, _ProjectedFlow):
     def contract_terms(self, word):
         d = int(round(2 * self.spin + 1))
         ms = jnp.array([self.spin - m for m in range(d)], dtype=self.q.dtype)
-        psi = _su2_coherent_ket(self.su2_matrices(), self.spin)
+        psi = su2.su2_coherent_ket(self.su2_matrices(), self.spin)
         theta_diag = None if word.twist is None else word.twist[..., None] * ms
         return _contract_local_product_pure(psi, word, theta_diag)
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ThermalSpinCoherent(_ProjectedFlow):
+class ThermalSpinCoherent(ProjectedFlow):
     r"""Cartan–Gibbs thermal $\mathrm{SU}(2)^N$ state $\rho = \bigotimes_k U_S(u(q_k)) \bigl[\exp(\lambda_k S_z) / Z_S(\lambda_k)\bigr] U_S(u(q_k))^\dagger$."""
 
     q: Array
@@ -325,10 +307,7 @@ class ThermalSpinCoherent(_ProjectedFlow):
         )
 
     def _project(self, grad: "ThermalSpinCoherent", *, real_time: bool) -> "ThermalSpinCoherent":
-        u = su2.quat_to_su2(self.q)
-        sx, sy, _ = su2.paulis(u.dtype)
-        Rx = su2.su2_to_quat(u @ (-0.5j * sx))
-        Ry = su2.su2_to_quat(u @ (-0.5j * sy))
+        Rx, Ry, _ = su2.quat_right_tangents(self.q)
         gx = jnp.sum(grad.q * Rx, axis=-1, keepdims=True)
         gy = jnp.sum(grad.q * Ry, axis=-1, keepdims=True)
         _, mu, var = su2.su2_entropy_and_moments(self.spin, self.lam)
@@ -367,7 +346,7 @@ class ThermalSpinCoherent(_ProjectedFlow):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SUnCoherent(_EnergyState):
+class SUnCoherent(EnergyState):
     r"""Pure or Cartan–Gibbs thermal $\mathrm{SU}(d)^N$ coherent state (2012.12162).
 
     - **Pure** (`lam is None`): $|\psi\rangle = \bigotimes_k u_k |0\rangle$ with unitary
@@ -445,7 +424,7 @@ class SUnCoherent(_EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ClusterState(_PureState, _ProjectedFlow):
+class ClusterState(PureState, ProjectedFlow):
     """Product of entangled local $d_c$-dimensional cluster kets (PRD Study B).
 
     Stores complex unit vectors `psi` of shape `(N_c, d_c)` (one per cluster,

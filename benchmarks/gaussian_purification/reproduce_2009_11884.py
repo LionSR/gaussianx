@@ -24,8 +24,6 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
-import subprocess
 import time
 
 import jax
@@ -33,7 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.experiment import read_arrays, write_arrays, write_rows
+from gaussianx.experiment import hardware_label, read_arrays, write_arrays, write_rows
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -115,18 +113,6 @@ PUBLISHED_NOTEBOOK = {
     "fermion_eop": 0.10020517433316484,
     "fermion_cop_nb_erratum": 1.0433954040694269,
 }
-
-
-def _hardware_label() -> str:
-    try:
-        out = subprocess.check_output(
-            ["sysctl", "-n", "machdep.cpu.brand_string"], text=True, stderr=subprocess.DEVNULL
-        ).strip()
-        if out:
-            return out
-    except Exception:
-        pass
-    return platform.processor() or platform.machine()
 
 
 # ---------------------------------------------------------------------------
@@ -805,7 +791,7 @@ def main() -> None:
         dt_plot = time.perf_counter() - t0
 
         timings = {
-            "hardware": _hardware_label(),
+            "hardware": hardware_label(),
             "backend": jax.default_backend(),
             "table5_conjecture1_s": round(dt_t5, 2),
             "table6_conjecture2_s": round(dt_t6, 2),

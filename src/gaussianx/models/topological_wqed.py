@@ -525,6 +525,19 @@ def _single_qe_pole_residual(z: Array, Delta: Array, J: Array, delta: Array, g: 
     return z - Delta - self_energy_single(z, J=J, delta=delta, g=g, sheet=2)
 
 
+@jax.jit
+def _refine_unstable_poles_batch(
+    cands: Array, Delta: Array, J: Array, delta: Array, g: Array
+) -> Array:
+    def _one(r0):
+        z_pol, _, res_norm = newton(
+            _single_qe_pole_residual, r0, Delta, J, delta, g, atol=1e-13, max_steps=30
+        )
+        return jnp.where(res_norm < 1e-11, z_pol, r0)
+
+    return jax.vmap(_one)(cands)
+
+
 def single_qe_contour_decomposition(
     Delta: float,
     J: float = 1.0,
@@ -562,7 +575,7 @@ def single_qe_contour_decomposition(
     poly = p1 * p2 - np.poly1d([g_f**4, 0.0, 0.0])
     roots = np.roots(poly)
 
-    up_list: list[complex] = []
+    cand_list: list[complex] = []
     for r in roots:
         if r.imag >= -1e-9:
             continue
@@ -571,21 +584,46 @@ def single_qe_contour_decomposition(
             continue
         s2 = complex(self_energy_single(r, J=J_f, delta=delta, g=g_f, sheet=2))
         if abs(r - Delta - s2) < 1e-6:
-            z_pol, _, res_norm = newton(
-                _single_qe_pole_residual, jnp.asarray(r), Delta, J_f, delta, g_f, atol=1e-13, max_steps=30
-            )
-            r_pol = complex(z_pol) if float(res_norm) < 1e-11 else complex(r)
-            if (-2.0 * J_f < r_pol.real < -2.0 * ad * J_f) or (2.0 * ad * J_f < r_pol.real < 2.0 * J_f):
-                up_list.append(r_pol)
+            cand_list.append(complex(r))
 
-    up_poles = np.array(up_list, dtype=np.complex128)
-    up_residues = np.array(
-        [
-            complex(1.0 / (1.0 - self_energy_single_deriv(z, J=J_f, delta=delta, g=g_f, sheet=2)))
-            for z in up_poles
-        ],
-        dtype=np.complex128,
-    )
+    if cand_list:
+        with jax.enable_x64():
+            refined = np.asarray(
+                _refine_unstable_poles_batch(
+                    jnp.asarray(cand_list, dtype=jnp.complex128),
+                    jnp.asarray(Delta, dtype=jnp.float64),
+                    jnp.asarray(J_f, dtype=jnp.float64),
+                    jnp.asarray(delta, dtype=jnp.float64),
+                    jnp.asarray(g_f, dtype=jnp.float64),
+                ),
+                dtype=np.complex128,
+            )
+        in_strip_ref = (
+            ((-2.0 * J_f < refined.real) & (refined.real < -2.0 * ad * J_f))
+            | ((2.0 * ad * J_f < refined.real) & (refined.real < 2.0 * J_f))
+        )
+        up_poles = refined[in_strip_ref]
+    else:
+        up_poles = np.zeros(0, dtype=np.complex128)
+
+    if up_poles.size:
+        with jax.enable_x64():
+            up_residues = np.asarray(
+                1.0
+                / (
+                    1.0
+                    - self_energy_single_deriv(
+                        jnp.asarray(up_poles, dtype=jnp.complex128),
+                        J=J_f,
+                        delta=delta,
+                        g=g_f,
+                        sheet=2,
+                    )
+                ),
+                dtype=np.complex128,
+            )
+    else:
+        up_residues = np.zeros(0, dtype=np.complex128)
 
     # 3. Four vertical branch-cut detours with y = s^2, s = L u / (1 - u)
     # Composite grid resolves both small-y band-edge physics and sharp peaks near unstable poles.
@@ -842,6 +880,18 @@ def disorder_bound_state_inv_length(
     return e_bs, -slope
 
 
+def _obc_edge_state_coupling(
+    n_cells: int, J: float, delta: float, g: float, site_idx: int
+) -> tuple[float, float]:
+    r"""Return bare OBC SSH edge-state splitting $\epsilon$ and coupling $\tilde{g} = g|\langle\mathrm{ES}_+|c_{\mathrm{site}}^\dagger|\mathrm{vac}\rangle|$."""
+    H_bath = np.asarray(build_ssh_bath_hamiltonian(n_cells, J=J, delta=delta, periodic=False))
+    evals, evecs = np.linalg.eigh(H_bath)
+    es_idx = np.argsort(np.abs(evals))[:2]
+    eps = float(abs(evals[es_idx[0]]))
+    g_tilde = float(g * abs(evecs[int(site_idx), es_idx[0]]))
+    return eps, g_tilde
+
+
 def extended_edge_green_poles_1qe(
     n_cells: int,
     J: float,
@@ -856,12 +906,9 @@ def extended_edge_green_poles_1qe(
     splitting, $\tilde{g} = g |\langle \mathrm{ES}_+ | c_{x_1}^\dagger | \mathrm{vac}\rangle|$,
     and $\tilde{\omega}_0 > 0$ solves $(z - \Sigma_e(z))(z^2 - \epsilon^2) - 2\tilde{g}^2 z = 0$.
     """
-    H_bath = np.asarray(build_ssh_bath_hamiltonian(n_cells, J=J, delta=delta, periodic=False))
-    evals, evecs = np.linalg.eigh(H_bath)
-    es_idx = np.argsort(np.abs(evals))[:2]
-    eps = float(abs(evals[es_idx[0]]))
-    site_idx = 2 * int(qe_cell) + int(qe_sub)
-    g_tilde = float(g * abs(evecs[site_idx, es_idx[0]]))
+    eps, g_tilde = _obc_edge_state_coupling(
+        n_cells, J, delta, g, 2 * int(qe_cell) + int(qe_sub)
+    )
 
     def eq_s22(z):
         se = jnp.real(self_energy_single(z, J=J, delta=delta, g=g, sheet=1))
@@ -885,11 +932,7 @@ def extended_edge_green_poles_2qe(
 
     Returns `(epsilon, g_tilde, z_minus, z_plus)` with $z_- < 0 < z_+$.
     """
-    H_bath = np.asarray(build_ssh_bath_hamiltonian(n_cells, J=J, delta=delta, periodic=False))
-    evals, evecs = np.linalg.eigh(H_bath)
-    es_idx = np.argsort(np.abs(evals))[:2]
-    eps = float(abs(evals[es_idx[0]]))
-    g_tilde = float(g * abs(evecs[2 * int(x1), es_idx[0]]))
+    eps, g_tilde = _obc_edge_state_coupling(n_cells, J, delta, g, 2 * int(x1))
     x12 = int(x2) - int(x1)
     edge = 2.0 * abs(float(delta)) * abs(float(J)) - 1e-8
 

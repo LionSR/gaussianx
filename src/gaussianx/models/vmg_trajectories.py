@@ -473,6 +473,44 @@ class MultiGaussianWavefunction:
 # ---------------------------------------------------------------------------
 
 
+def _pair_gaussian_geometry(
+    ql: Array,
+    pl: Array,
+    alc: Array,
+    ld_l: Array,
+    qr: Array,
+    pr: Array,
+    ar: Array,
+    ld_r: Array,
+    dxi_l: Array | None = None,
+) -> tuple[Array, Array, Array, Array]:
+    r"""Shared shift-invariant complex-Gaussian pair overlap and centered moments `(ov_unit, m_l, m_r, B_inv)`."""
+    B = 0.5 * ((alc + ar) + (alc + ar).T)
+    dq = qr - ql
+    dp = pr - pl
+    v_tilde = (ar - alc) @ dq + 1j * dp
+    if dxi_l is not None:
+        v_tilde = v_tilde + dxi_l
+    n = ql.shape[0]
+    B_inv = jnp.linalg.solve(B, jnp.eye(n, dtype=B.dtype))
+    B_inv = 0.5 * (B_inv + B_inv.T)
+    B_inv_v = B_inv @ v_tilde
+    Theta_tilde = -0.25 * jnp.dot(dq, B @ dq) - 0.5j * jnp.dot(pl + pr, dq)
+    if dxi_l is not None:
+        Theta_tilde = Theta_tilde + 0.5 * jnp.dot(dxi_l, dq)
+    log_ov = (
+        0.25 * (ld_l + ld_r)
+        - 0.5 * continuous_logdet(B)
+        + Theta_tilde
+        + 0.25 * jnp.dot(v_tilde, B_inv_v)
+    )
+    ov_unit = jnp.exp(log_ov)
+    half_Bv = 0.5 * B_inv_v
+    m_l = 0.5 * dq + half_Bv
+    m_r = -0.5 * dq + half_Bv
+    return ov_unit, m_l, m_r, B_inv
+
+
 def _pair_intermediates(
     ql: Array,
     pl: Array,
@@ -484,29 +522,10 @@ def _pair_intermediates(
     ld_r: Array,
 ) -> tuple[Array, Array, Array, Array, Array]:
     r"""Shift-invariant Gaussian pair overlap and centered moments `(ov_unit, m_l, m_r, Sigma, B_inv)`."""
-    Al_c = jnp.conj(Al)
-    B = Al_c + Ar
-    B = 0.5 * (B + B.T)
-    dq = qr - ql
-    dp = pr - pl
-    v_tilde = (Ar - Al_c) @ dq + 1j * dp
-    n = ql.shape[0]
-    B_inv = jnp.linalg.solve(B, jnp.eye(n, dtype=B.dtype))
-    B_inv = 0.5 * (B_inv + B_inv.T)
-    B_inv_v = B_inv @ v_tilde
-    Theta_tilde = -0.25 * jnp.dot(dq, B @ dq) - 0.5j * jnp.dot(pl + pr, dq)
-    log_ov = (
-        0.25 * (ld_l + ld_r)
-        - 0.5 * continuous_logdet(B)
-        + Theta_tilde
-        + 0.25 * jnp.dot(v_tilde, B_inv_v)
+    ov_unit, m_l, m_r, B_inv = _pair_gaussian_geometry(
+        ql, pl, jnp.conj(Al), ld_l, qr, pr, Ar, ld_r
     )
-    ov_unit = jnp.exp(log_ov)
-    half_Bv = 0.5 * B_inv_v
-    m_l = 0.5 * dq + half_Bv
-    m_r = -0.5 * dq + half_Bv
-    Sigma = 0.5 * B_inv
-    return ov_unit, m_l, m_r, Sigma, B_inv
+    return ov_unit, m_l, m_r, 0.5 * B_inv, B_inv
 
 
 def _all_pair_intermediates(state: MultiGaussianWavefunction):
@@ -521,6 +540,40 @@ def _all_pair_intermediates(state: MultiGaussianWavefunction):
     return A, ld, ov_unit, m_l, m_r, Sigma, B_inv
 
 
+def _moments_from_intermediates(
+    C: Array,
+    q: Array,
+    p: Array,
+    A: Array,
+    ov_unit: Array,
+    m_l: Array,
+    m_r: Array,
+    B_inv: Array,
+    *,
+    diag_only: bool = False,
+) -> tuple[Array, Array, Array]:
+    r"""Extract `(norm, <a_i>, <a_i^\dagger a_j>)` (or diagonal `<n_i>` when `diag_only=True`)."""
+    n = q.shape[1]
+    eye_n = jnp.eye(n, dtype=jnp.complex128)
+    M_R = eye_n[None, :, :] - 2.0 * A  # (Nc, N, N)
+    M_L = jnp.conj(M_R)                # (Nc, N, N)
+    abar = _INV_SQRT2 * (jnp.einsum("kij,lkj->lki", M_R, m_r) + (q + 1j * p)[None, :, :])
+    bbar = _INV_SQRT2 * (jnp.einsum("lij,lkj->lki", M_L, m_l) + (q - 1j * p)[:, None, :])
+    ov = jnp.conj(C)[:, None] * C[None, :] * ov_unit
+    norm = jnp.sum(ov).real
+    safe_norm = jnp.where(norm > 1e-30, norm, 1.0)
+    mean_a = jnp.einsum("lk,lki->i", ov, abar) / safe_norm
+    if diag_only:
+        Binv_MR = jnp.einsum("lkab,kbj->lkaj", B_inv, M_R)
+        c_ba_diag = 0.25 * jnp.einsum("lia,lkai->lki", M_L, Binv_MR)
+        mean_n = jnp.einsum("lk,lki->i", ov, bbar * abar + c_ba_diag).real / safe_norm
+        return norm, mean_a, mean_n
+    C_ba = 0.25 * jnp.einsum("lia,lkab,kbj->lkij", M_L, B_inv, M_R)
+    adag_a = bbar[:, :, :, None] * abar[:, :, None, :] + C_ba
+    mean_adag_a = jnp.einsum("lk,lkij->ij", ov, adag_a) / safe_norm
+    return norm, mean_a, mean_adag_a
+
+
 def _diag_moments_from_intermediates(
     C: Array,
     q: Array,
@@ -532,54 +585,7 @@ def _diag_moments_from_intermediates(
     B_inv: Array,
 ) -> tuple[Array, Array, Array]:
     r"""Extract `(norm, <a_i>, <n_i>)` in $O(N^2)$ per pair without forming off-diagonal `C_ba`."""
-    n = q.shape[1]
-    eye_n = jnp.eye(n, dtype=jnp.complex128)
-    M_R = eye_n[None, :, :] - 2.0 * A
-    M_L = jnp.conj(M_R)
-    abar = _INV_SQRT2 * (jnp.einsum("kij,lkj->lki", M_R, m_r) + (q + 1j * p)[None, :, :])
-    bbar = _INV_SQRT2 * (jnp.einsum("lij,lkj->lki", M_L, m_l) + (q - 1j * p)[:, None, :])
-    # Only need diagonal of C_ba = 0.25 * M_L @ B_inv @ M_R:
-    Binv_MR = jnp.einsum("lkab,kbj->lkaj", B_inv, M_R)
-    c_ba_diag = 0.25 * jnp.einsum("lia,lkai->lki", M_L, Binv_MR)
-    ov = jnp.conj(C)[:, None] * C[None, :] * ov_unit
-    norm = jnp.sum(ov).real
-    safe_norm = jnp.where(norm > 1e-30, norm, 1.0)
-    mean_a = jnp.einsum("lk,lki->i", ov, abar) / safe_norm
-    mean_n = jnp.einsum("lk,lki->i", ov, bbar * abar + c_ba_diag).real / safe_norm
-    return norm, mean_a, mean_n
-
-
-def _moments_from_intermediates(
-    C: Array,
-    q: Array,
-    p: Array,
-    A: Array,
-    ov_unit: Array,
-    m_l: Array,
-    m_r: Array,
-    B_inv: Array,
-) -> tuple[Array, Array, Array]:
-    r"""Extract `(norm, <a_i>, <a_i^\dagger a_j>)` from precomputed pair intermediates."""
-    n = q.shape[1]
-    eye_n = jnp.eye(n, dtype=jnp.complex128)
-    M_R = eye_n[None, :, :] - 2.0 * A  # (Nc, N, N)
-    M_L = jnp.conj(M_R)                # (Nc, N, N)
-    # abar[l, k] = (1/sqrt(2)) (M_R[k] @ m_r[l, k] + q[k] + i p[k])
-    abar = _INV_SQRT2 * (
-        jnp.einsum("kij,lkj->lki", M_R, m_r) + (q + 1j * p)[None, :, :]
-    )
-    bbar = _INV_SQRT2 * (
-        jnp.einsum("lij,lkj->lki", M_L, m_l) + (q - 1j * p)[:, None, :]
-    )
-    # C_ba[l, k] = 0.25 * M_L[l] @ B_inv[l, k] @ M_R[k]
-    C_ba = 0.25 * jnp.einsum("lia,lkab,kbj->lkij", M_L, B_inv, M_R)
-    ov = jnp.conj(C)[:, None] * C[None, :] * ov_unit
-    norm = jnp.sum(ov).real
-    safe_norm = jnp.where(norm > 1e-30, norm, 1.0)
-    mean_a = jnp.einsum("lk,lki->i", ov, abar) / safe_norm
-    adag_a = bbar[:, :, :, None] * abar[:, :, None, :] + C_ba
-    mean_adag_a = jnp.einsum("lk,lkij->ij", ov, adag_a) / safe_norm
-    return norm, mean_a, mean_adag_a
+    return _moments_from_intermediates(C, q, p, A, ov_unit, m_l, m_r, B_inv, diag_only=True)
 
 
 def state_moments(state: MultiGaussianWavefunction) -> tuple[Array, Array, Array]:
@@ -755,21 +761,17 @@ def bipartite_renyi2_entropy(
 # ---------------------------------------------------------------------------
 
 
-def _metric_block_full(
-    Cl: Array,
+def _metric_block_core(
+    Clc: Array,
     Cr: Array,
-    ov_unit: Array,
     ml: Array,
     mr: Array,
     Sig: Array,
-    n_modes: int,
-) -> Array:
-    """Exact Wick-contracted Hermitian metric block for full symmetric $A_k$ (`rank=None`)."""
-    Clc = jnp.conj(Cl)
+) -> tuple[Array, Array, Array, Array, Array]:
+    r"""Shared $(C, \boldsymbol{\xi}, \boldsymbol{\lambda})$ Wick-contracted Hermitian metric core rows."""
     d = jnp.diag(Sig)
     ql_2 = ml * ml + d
     qr_2 = mr * mr + d
-    m_tri = n_modes * (n_modes - 1) // 2
 
     b_0_0 = jnp.ones((1, 1), dtype=jnp.complex128)
     b_0_xi = (Cr * mr)[None, :]
@@ -782,12 +784,27 @@ def _metric_block_full(
     b_lam_lam = (Clc * Cr) * (
         ql_2[:, None] * qr_2[None, :] + 4.0 * ml[:, None] * mr[None, :] * Sig + 2.0 * Sig * Sig
     )
+    row0 = jnp.concatenate([b_0_0, b_0_xi, b_0_lam], axis=1)
+    row1 = jnp.concatenate([b_xi_0, b_xi_xi, b_xi_lam], axis=1)
+    row2 = jnp.concatenate([b_lam_0, b_lam_xi, b_lam_lam], axis=1)
+    return ql_2, qr_2, row0, row1, row2
 
+
+def _metric_block_full(
+    Cl: Array,
+    Cr: Array,
+    ov_unit: Array,
+    ml: Array,
+    mr: Array,
+    Sig: Array,
+    n_modes: int,
+) -> Array:
+    """Exact Wick-contracted Hermitian metric block for full symmetric $A_k$ (`rank=None`)."""
+    Clc = jnp.conj(Cl)
+    ql_2, qr_2, r0, r1, r2 = _metric_block_core(Clc, Cr, ml, mr, Sig)
+    m_tri = n_modes * (n_modes - 1) // 2
     if m_tri == 0:
-        row0 = jnp.concatenate([b_0_0, b_0_xi, b_0_lam], axis=1)
-        row1 = jnp.concatenate([b_xi_0, b_xi_xi, b_xi_lam], axis=1)
-        row2 = jnp.concatenate([b_lam_0, b_lam_xi, b_lam_lam], axis=1)
-        return ov_unit * jnp.concatenate([row0, row1, row2], axis=0)
+        return ov_unit * jnp.concatenate([r0, r1, r2], axis=0)
 
     ti, tj = _triu_indices_tuple(n_modes)
     pl_tri = ml[ti] * ml[tj] + Sig[ti, tj]
@@ -827,9 +844,9 @@ def _metric_block_full(
         + Sig[iu, jv] * Sig[ju, iv]
     )
 
-    row0 = jnp.concatenate([b_0_0, b_0_xi, b_0_lam, b_0_off], axis=1)
-    row1 = jnp.concatenate([b_xi_0, b_xi_xi, b_xi_lam, b_xi_off], axis=1)
-    row2 = jnp.concatenate([b_lam_0, b_lam_xi, b_lam_lam, b_lam_off], axis=1)
+    row0 = jnp.concatenate([r0, b_0_off], axis=1)
+    row1 = jnp.concatenate([r1, b_xi_off], axis=1)
+    row2 = jnp.concatenate([r2, b_lam_off], axis=1)
     row3 = jnp.concatenate([b_off_0, b_off_xi, b_off_lam, b_off_off], axis=1)
     return ov_unit * jnp.concatenate([row0, row1, row2, row3], axis=0)
 
@@ -847,27 +864,9 @@ def _metric_block_lowrank(
     """Exact Wick-contracted Hermitian metric block for low-rank $A_k = \\mathrm{diag}(\\lambda_k) + \\Lambda_k \\Lambda_k^T$."""
     n, k_rank = Lam_l.shape
     Clc = jnp.conj(Cl)
-    d = jnp.diag(Sig)
-    ql_2 = ml * ml + d
-    qr_2 = mr * mr + d
-
-    b_0_0 = jnp.ones((1, 1), dtype=jnp.complex128)
-    b_0_xi = (Cr * mr)[None, :]
-    b_0_lam = (-Cr * qr_2)[None, :]
-    b_xi_0 = (Clc * ml)[:, None]
-    b_xi_xi = (Clc * Cr) * (ml[:, None] * mr[None, :] + Sig)
-    b_xi_lam = (-Clc * Cr) * (ml[:, None] * qr_2[None, :] + 2.0 * mr[None, :] * Sig)
-    b_lam_0 = (-Clc * ql_2)[:, None]
-    b_lam_xi = (-Clc * Cr) * (ql_2[:, None] * mr[None, :] + 2.0 * ml[:, None] * Sig)
-    b_lam_lam = (Clc * Cr) * (
-        ql_2[:, None] * qr_2[None, :] + 4.0 * ml[:, None] * mr[None, :] * Sig + 2.0 * Sig * Sig
-    )
-
+    ql_2, qr_2, r0, r1, r2 = _metric_block_core(Clc, Cr, ml, mr, Sig)
     if k_rank == 0:
-        row0 = jnp.concatenate([b_0_0, b_0_xi, b_0_lam], axis=1)
-        row1 = jnp.concatenate([b_xi_0, b_xi_xi, b_xi_lam], axis=1)
-        row2 = jnp.concatenate([b_lam_0, b_lam_xi, b_lam_lam], axis=1)
-        return ov_unit * jnp.concatenate([row0, row1, row2], axis=0)
+        return ov_unit * jnp.concatenate([r0, r1, r2], axis=0)
 
     Lam_lc = jnp.conj(Lam_l)
     wl = Lam_lc.T @ ml
@@ -911,9 +910,9 @@ def _metric_block_lowrank(
         + SrS.T[:, None, None, :] * SlS[None, :, :, None]
     ).reshape((n * k_rank, n * k_rank))
 
-    row0 = jnp.concatenate([b_0_0, b_0_xi, b_0_lam, b_0_Lam], axis=1)
-    row1 = jnp.concatenate([b_xi_0, b_xi_xi, b_xi_lam, b_xi_Lam], axis=1)
-    row2 = jnp.concatenate([b_lam_0, b_lam_xi, b_lam_lam, b_lam_Lam], axis=1)
+    row0 = jnp.concatenate([r0, b_0_Lam], axis=1)
+    row1 = jnp.concatenate([r1, b_xi_Lam], axis=1)
+    row2 = jnp.concatenate([r2, b_lam_Lam], axis=1)
     row3 = jnp.concatenate([b_Lam_0, b_Lam_xi, b_Lam_lam, b_Lam_Lam], axis=1)
     return ov_unit * jnp.concatenate([row0, row1, row2, row3], axis=0)
 
@@ -979,24 +978,10 @@ def _step_operator_force(
     coeff_hop = 1j * J * dt
 
     def _pair_op(clc, ql, pl, alc, ldl, dxi_l, cr, qr, pr, ar, ldr):
-        B = 0.5 * ((alc + ar) + (alc + ar).T)
-        dq = qr - ql
-        dp = pr - pl
-        v_tilde = (ar - alc) @ dq + 1j * dp + dxi_l
-        B_inv = jnp.linalg.solve(B, eye_n)
-        B_inv = 0.5 * (B_inv + B_inv.T)
-        Bv = B_inv @ v_tilde
-        Theta = (
-            -0.25 * jnp.dot(dq, B @ dq)
-            - 0.5j * jnp.dot(pl + pr, dq)
-            + 0.5 * jnp.dot(dxi_l, dq)
+        ov_unit, ml, mr, B_inv = _pair_gaussian_geometry(
+            ql, pl, alc, ldl, qr, pr, ar, ldr, dxi_l=dxi_l
         )
-        ov = clc * cr * jnp.exp(
-            0.25 * (ldl + ldr) - 0.5 * continuous_logdet(B) + Theta + 0.25 * jnp.dot(v_tilde, Bv)
-        )
-        half_Bv = 0.5 * Bv
-        mr = -0.5 * dq + half_Bv
-        ml = 0.5 * dq + half_Bv
+        ov = clc * cr * ov_unit
         MR = eye_n - 2.0 * ar
         ML = eye_n - 2.0 * alc
         abar = _INV_SQRT2 * (MR @ mr + qr + 1j * pr)
@@ -1292,6 +1277,54 @@ def evolve_trajectory(
     return last, jax.tree.map(lambda a: a[1:], samples)  # the initial state is not observed
 
 
+@functools.partial(
+    jax.jit,
+    static_argnames=(
+        "base_spec",
+        "n_steps",
+        "stride",
+        "renormalize",
+        "observe",
+        "batched_state0",
+        "max_width_step",
+        "max_phase_step",
+    ),
+)
+def _evolve_parameter_batch_jit(
+    st0: MultiGaussianWavefunction,
+    Fs: Array,
+    Us: Array,
+    ks: Array,
+    dt: Array,
+    reg: Array,
+    *,
+    base_spec: DrivenBoseHubbardSpec,
+    n_steps: int,
+    stride: int,
+    renormalize: bool,
+    observe: Callable[[MultiGaussianWavefunction], Any] | None,
+    batched_state0: bool,
+    max_width_step: float,
+    max_phase_step: float,
+) -> tuple[MultiGaussianWavefunction, Any]:
+    def _one(st_i, F_v, U_v, key):
+        return evolve_trajectory(
+            st_i,
+            dataclasses.replace(base_spec, F=F_v, U=U_v),
+            dt=dt,
+            n_steps=n_steps,
+            key=key,
+            reg=reg,
+            stride=stride,
+            renormalize=renormalize,
+            observe=observe,
+            max_width_step=max_width_step,
+            max_phase_step=max_phase_step,
+        )
+
+    return jax.vmap(_one, in_axes=(0 if batched_state0 else None, 0, 0, 0))(st0, Fs, Us, ks)
+
+
 def evolve_parameter_batch(
     state0: MultiGaussianWavefunction,
     base_spec: DrivenBoseHubbardSpec,
@@ -1316,21 +1349,64 @@ def evolve_parameter_batch(
     same leading batch dimension `B`; `state0` may carry it too. The other arguments
     are those of `evolve_trajectory`.
     """
-    run = functools.partial(
-        evolve_trajectory, dt=dt, n_steps=n_steps, reg=reg, stride=stride, renormalize=renormalize,
-        observe=observe, max_width_step=max_width_step, max_phase_step=max_phase_step,
+    spec_template = dataclasses.replace(base_spec, F=0.0, U=0.0)
+    return _evolve_parameter_batch_jit(
+        state0,
+        jnp.asarray(F_batch, dtype=jnp.float64),
+        jnp.asarray(U_batch, dtype=jnp.float64),
+        keys,
+        jnp.asarray(dt, dtype=jnp.float64),
+        jnp.asarray(reg, dtype=jnp.float64),
+        base_spec=spec_template,
+        n_steps=int(n_steps),
+        stride=int(stride),
+        renormalize=bool(renormalize),
+        observe=observe,
+        batched_state0=(state0.C.ndim == 2),
+        max_width_step=float(max_width_step),
+        max_phase_step=float(max_phase_step),
     )
 
-    @jax.jit
-    def _run_param_batch(st0, Fs, Us, ks):
-        def _one(st_i, F_v, U_v, key):
-            return run(st_i, dataclasses.replace(base_spec, F=F_v, U=U_v), key=key)
 
-        return jax.vmap(_one, in_axes=(0 if state0.C.ndim == 2 else None, 0, 0, 0))(st0, Fs, Us, ks)
+@functools.partial(jax.jit, static_argnames=("n_steps", "burn_in"))
+def _twa_dimer_steady_jit(
+    ks: Array,
+    U: Array,
+    Delta: Array,
+    F: Array,
+    J: Array,
+    gamma: Array,
+    dt_j: Array,
+    *,
+    n_steps: int,
+    burn_in: int,
+) -> tuple[Array, Array]:
+    noise_amp = jnp.sqrt(0.5 * gamma)
 
-    return _run_param_batch(
-        state0, jnp.asarray(F_batch, dtype=jnp.float64), jnp.asarray(U_batch, dtype=jnp.float64), keys
-    )
+    def _one(key):
+        k_init, k_noise = jax.random.split(key)
+        w0 = jax.random.normal(k_init, (2, 2), dtype=jnp.float64) * 0.5
+        a0 = w0[:, 0] + 1j * w0[:, 1]
+        dZ = sample_heterodyne_noise(k_noise, n_steps, 2, dt_j).conj()
+
+        def _drift(a):
+            d1 = -1j * ((-Delta - 0.5j * gamma + U * (jnp.abs(a[0]) ** 2 - 1.0)) * a[0] - J * a[1] + F)
+            d2 = -1j * ((-Delta - 0.5j * gamma + U * (jnp.abs(a[1]) ** 2 - 1.0)) * a[1] - J * a[0] + F)
+            return jnp.stack([d1, d2])
+
+        def _step(a, dZi):
+            k1 = _drift(a) * dt_j + noise_amp * dZi
+            k2 = _drift(a + k1) * dt_j + noise_amp * dZi
+            return a + 0.5 * (k1 + k2)
+
+        def _n_pi(a):
+            return jnp.abs(_INV_SQRT2 * (a[0] - a[1])) ** 2 - 0.5
+
+        _, n_pis = record_steps(_step, a0, dZ[:, None], _n_pi)
+        return jnp.mean(n_pis[1 + burn_in :])
+
+    vals = jax.vmap(_one)(ks)
+    return jnp.mean(vals), jnp.std(vals) / jnp.sqrt(ks.shape[0])
 
 
 def twa_dimer_steady(
@@ -1349,42 +1425,17 @@ def twa_dimer_steady(
     and evaluates $\langle\hat{n}_\pi\rangle_{\mathrm{TWA}} = \mathbb{E}[|\alpha_\pi|^2] - \tfrac{1}{2}$.
     `spec.F` and `spec.U` may be traced scalars, so the function vmaps over a drive or interaction sweep.
     """
-    U = spec.U
-    Delta = float(spec.Delta)
-    F = spec.F
-    J = float(spec.J)
-    gamma = float(spec.gamma)
-    dt_j = jnp.asarray(dt, dtype=jnp.float64)
-    noise_amp = math.sqrt(0.5 * gamma)
-
-    @jax.jit
-    def _run(ks):
-        def _one(key):
-            k_init, k_noise = jax.random.split(key)
-            w0 = jax.random.normal(k_init, (2, 2), dtype=jnp.float64) * 0.5
-            a0 = w0[:, 0] + 1j * w0[:, 1]
-            dZ = sample_heterodyne_noise(k_noise, n_steps, 2, dt_j).conj()
-
-            def _drift(a):
-                d1 = -1j * ((-Delta - 0.5j * gamma + U * (jnp.abs(a[0]) ** 2 - 1.0)) * a[0] - J * a[1] + F)
-                d2 = -1j * ((-Delta - 0.5j * gamma + U * (jnp.abs(a[1]) ** 2 - 1.0)) * a[1] - J * a[0] + F)
-                return jnp.stack([d1, d2])
-
-            def _step(a, dZi):
-                k1 = _drift(a) * dt_j + noise_amp * dZi
-                k2 = _drift(a + k1) * dt_j + noise_amp * dZi
-                return a + 0.5 * (k1 + k2)
-
-            def _n_pi(a):
-                return jnp.abs(_INV_SQRT2 * (a[0] - a[1])) ** 2 - 0.5
-
-            _, n_pis = record_steps(_step, a0, dZ[:, None], _n_pi)
-            return jnp.mean(n_pis[1 + burn_in :])
-
-        vals = jax.vmap(_one)(ks)
-        return jnp.mean(vals), jnp.std(vals) / jnp.sqrt(ks.shape[0])
-
-    mean_npi, se_npi = _run(keys)
+    mean_npi, se_npi = _twa_dimer_steady_jit(
+        keys,
+        jnp.asarray(spec.U, dtype=jnp.float64),
+        jnp.asarray(spec.Delta, dtype=jnp.float64),
+        jnp.asarray(spec.F, dtype=jnp.float64),
+        jnp.asarray(spec.J, dtype=jnp.float64),
+        jnp.asarray(spec.gamma, dtype=jnp.float64),
+        jnp.asarray(dt, dtype=jnp.float64),
+        n_steps=int(n_steps),
+        burn_in=int(burn_in),
+    )
     return {"n_pi": mean_npi, "n_pi_se": se_npi}
 
 
@@ -1444,6 +1495,22 @@ def _mf_and_riccati_solve(F_v, U_v, zJ_v, Delta_v, gamma_v, dt_j, n_steps: int):
     return a_ss, n_pi_dimer, n_pi_per_site, s2_mf
 
 
+@functools.partial(jax.jit, static_argnames=("n_steps",))
+def _mean_field_dimer_curve_jit(
+    f_arr: Array,
+    U: Array,
+    zJ: Array,
+    Delta: Array,
+    gamma: Array,
+    dt_j: Array,
+    *,
+    n_steps: int,
+):
+    return jax.vmap(
+        lambda fv: _mf_and_riccati_solve(fv, U, zJ, Delta, gamma, dt_j, n_steps)
+    )(f_arr)
+
+
 def mean_field_dimer_curve(
     F_grid: Array | np.ndarray,
     *,
@@ -1458,28 +1525,158 @@ def mean_field_dimer_curve(
     n_steps = int(round(t_final / dt))
     dt_j = jnp.asarray(t_final / n_steps, dtype=jnp.float64)
     Fs = jnp.asarray(F_grid, dtype=jnp.float64)
-
-    @jax.jit
-    def _run(f_arr):
-        return jax.vmap(
-            lambda fv: _mf_and_riccati_solve(
-                fv,
-                jnp.asarray(U, dtype=jnp.float64),
-                jnp.asarray(zJ, dtype=jnp.float64),
-                jnp.asarray(Delta, dtype=jnp.float64),
-                jnp.asarray(gamma, dtype=jnp.float64),
-                dt_j,
-                n_steps,
-            )
-        )(f_arr)
-
-    a_ss, n_pi_dimer, n_pi_per_site, s2_mf = _run(Fs)
+    a_ss, n_pi_dimer, n_pi_per_site, s2_mf = _mean_field_dimer_curve_jit(
+        Fs,
+        jnp.asarray(U, dtype=jnp.float64),
+        jnp.asarray(zJ, dtype=jnp.float64),
+        jnp.asarray(Delta, dtype=jnp.float64),
+        jnp.asarray(gamma, dtype=jnp.float64),
+        dt_j,
+        n_steps=n_steps,
+    )
     return {
         "alphas": a_ss,
         "n_pi_dimer": n_pi_dimer,
         "n_pi_per_site": n_pi_per_site,
         "S2_mf": s2_mf,
     }
+
+
+def exact_fock_dimer_sse(
+    spec: DrivenBoseHubbardSpec,
+    *,
+    n_cut: int,
+    dt: float,
+    dZ_conj: Array,
+    stride: int = 1,
+) -> tuple[Array, Array]:
+    r"""Exact matrix-free Fock-space heterodyne SSE for the Bose–Hubbard dimer (`2609.30225`).
+
+    Integrates the dimer from the vacuum $|0, 0\rangle$ with explicit complex Wiener
+    increments `dZ_conj` (shape `(n_steps, 2)`) using Strang splitting for the diagonal
+    detuning/Kerr phases and Euler–Heun for drive, hopping, and heterodyne backaction
+    in $O(n_{\mathrm{cut}}^2)$ per step. `spec.F` (and other scalar couplings) may be
+    traced under `jax.jit` / `jax.vmap`. Returns `(n_pi, S_2)` recorded every `stride`
+    steps (excluding $t = 0$).
+    """
+    n_cut_i = int(n_cut)
+    stride_i = int(stride)
+    ns = jnp.arange(n_cut_i, dtype=jnp.float64)
+    sq = jnp.sqrt(ns[1:])
+    n1_g, n2_g = ns[:, None], ns[None, :]
+    n_tot_g = n1_g + n2_g
+    diag_H = -spec.Delta * n_tot_g + 0.5 * spec.U * (n1_g * (n1_g - 1.0) + n2_g * (n2_g - 1.0))
+    gamma = jnp.asarray(spec.gamma, dtype=jnp.float64)
+    sqrt_g = jnp.sqrt(gamma)
+    dt_a = jnp.asarray(dt, dtype=jnp.float64)
+    half_phase = jnp.exp(-0.5j * dt_a * diag_H)
+
+    def a1(psi):
+        return jnp.zeros_like(psi).at[:-1, :].set(sq[:, None] * psi[1:, :])
+
+    def a1d(psi):
+        return jnp.zeros_like(psi).at[1:, :].set(sq[:, None] * psi[:-1, :])
+
+    def a2(psi):
+        return jnp.zeros_like(psi).at[:, :-1].set(sq[None, :] * psi[:, 1:])
+
+    def a2d(psi):
+        return jnp.zeros_like(psi).at[:, 1:].set(sq[None, :] * psi[:, :-1])
+
+    def inc(psi, dZc):
+        a1p, a2p = a1(psi), a2(psi)
+        m1, m2 = jnp.sum(psi.conj() * a1p), jnp.sum(psi.conj() * a2p)
+        mn = jnp.sum(n_tot_g * (psi.real**2 + psi.imag**2))
+        c_shift = (
+            0.5 * gamma * dt_a * (mn - 2.0 * (m1.real**2 + m1.imag**2 + m2.real**2 + m2.imag**2))
+            - sqrt_g * (m1 * dZc[0] + m2 * dZc[1])
+        )
+        c1 = gamma * dt_a * m1.conj() + sqrt_g * dZc[0]
+        c2 = gamma * dt_a * m2.conj() + sqrt_g * dZc[1]
+        Hp = spec.F * (a1p + a1d(psi) + a2p + a2d(psi)) - spec.J * (a1d(a2p) + a2d(a1p))
+        return (-1j * dt_a) * Hp - 0.5 * gamma * dt_a * (n_tot_g * psi) + c1 * a1p + c2 * a2p + c_shift * psi
+
+    def step(psi, dZc):
+        psi = half_phase * psi
+        k1 = inc(psi, dZc)
+        k2 = inc(psi + k1, dZc)
+        psi_n = half_phase * (psi + 0.5 * (k1 + k2))
+        return psi_n / jnp.linalg.norm(psi_n)
+
+    def observe(psi):
+        api = (a1(psi) - a2(psi)) * _INV_SQRT2
+        rho1 = psi @ psi.conj().T
+        return (
+            jnp.sum(api.real**2 + api.imag**2),
+            -jnp.log(jnp.clip(jnp.real(jnp.sum(rho1 * rho1.T)), 1e-15, 1.0)),
+        )
+
+    n_steps = int(dZ_conj.shape[0])
+    if n_steps % stride_i != 0:
+        raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride_i}).")
+    psi0 = jnp.zeros((n_cut_i, n_cut_i), dtype=jnp.complex128).at[0, 0].set(1.0)
+    blocks = jnp.asarray(dZ_conj, dtype=jnp.complex128).reshape((n_steps // stride_i, stride_i, 2))
+    _, (n_pi, s2) = record_steps(step, psi0, blocks, observe)
+    return n_pi[1:], s2[1:]
+
+
+@functools.partial(jax.jit, static_argnames=("n_cut", "n_steps", "stride", "burn_blk"))
+def _exact_fock_dimer_steady_jit(
+    Fs: Array,
+    keys: Array,
+    U: Array,
+    Delta: Array,
+    J: Array,
+    gamma: Array,
+    dt: Array,
+    *,
+    n_cut: int,
+    n_steps: int,
+    stride: int,
+    burn_blk: int,
+) -> Array:
+    template = DrivenBoseHubbardSpec.dimer(U=0.0, J=0.0, Delta=0.0, F=0.0, gamma=1.0)
+
+    def _one(F_v, key):
+        dZ = sample_heterodyne_noise(key, n_steps, 2, dt)
+        sp = dataclasses.replace(template, U=U, Delta=Delta, F=F_v, J=J, gamma=gamma)
+        npi, s2 = exact_fock_dimer_sse(sp, n_cut=n_cut, dt=dt, dZ_conj=dZ, stride=stride)
+        return jnp.stack([jnp.mean(npi[burn_blk:]), jnp.mean(s2[burn_blk:])])
+
+    return jax.lax.map(lambda args: jax.vmap(_one, in_axes=(None, 0))(*args), (Fs, keys))
+
+
+def exact_fock_dimer_steady(
+    F: Array,
+    keys: Array,
+    *,
+    spec: DrivenBoseHubbardSpec,
+    n_cut: int,
+    dt: float,
+    t_tot: float,
+    t_obs: float,
+    burn_blk: int,
+) -> Array:
+    r"""Exact Fock-space SSE steady-state averages of `(<n_pi>, S_2)` across drives `F` and PRNG `keys`.
+
+    Compiles one module-level kernel that `vmap`s over trajectory keys and maps over
+    drives `F` to bound noise memory. Returns an array of shape `(len(F), n_traj, 2)`.
+    """
+    n_steps = int(round(float(t_tot) / float(dt)))
+    stride = int(round(float(t_obs) / float(dt)))
+    return _exact_fock_dimer_steady_jit(
+        jnp.asarray(F, dtype=jnp.float64),
+        jnp.asarray(keys),
+        jnp.asarray(spec.U, dtype=jnp.float64),
+        jnp.asarray(spec.Delta, dtype=jnp.float64),
+        jnp.asarray(spec.J, dtype=jnp.float64),
+        jnp.asarray(spec.gamma, dtype=jnp.float64),
+        jnp.asarray(dt, dtype=jnp.float64),
+        n_cut=int(n_cut),
+        n_steps=n_steps,
+        stride=stride,
+        burn_blk=int(burn_blk),
+    )
 
 
 __all__ = [
@@ -1489,6 +1686,8 @@ __all__ = [
     "bipartite_renyi2_entropy",
     "evolve_parameter_batch",
     "evolve_trajectory",
+    "exact_fock_dimer_sse",
+    "exact_fock_dimer_steady",
     "mean_field_dimer_curve",
     "pi_mode_occupation",
     "sample_heterodyne_noise",

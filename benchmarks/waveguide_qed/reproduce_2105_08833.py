@@ -40,7 +40,6 @@ from __future__ import annotations
 from itertools import pairwise
 import json
 from pathlib import Path
-import platform
 import time
 from typing import Any, Literal
 
@@ -54,6 +53,7 @@ from gaussianx.experiment import (
     Config,
     Resources,
     cache_or_run,
+    hardware_label,
     read_rows,
     run_cli,
     runs,
@@ -73,16 +73,6 @@ RUNS_ROOT = BENCH_DIR / "runs"
 # ---------------------------------------------------------------------------
 # Generic hardware & memory telemetry (no hostnames or local user paths)
 # ---------------------------------------------------------------------------
-
-
-def _hardware_label() -> str:
-    mach = platform.machine().lower()
-    sys_name = platform.system().lower()
-    if sys_name == "darwin" and ("arm" in mach or "aarch" in mach):
-        return "Apple Silicon CPU (float64)"
-    if jax.default_backend() == "gpu":
-        return "GPU (float64)"
-    return f"CPU ({mach}, float64)"
 
 
 def _sweep(fn, xs):
@@ -415,7 +405,7 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_mb, 1),
-        "hardware": _hardware_label(),
+        "hardware": hardware_label(precision="float64"),
         "veff_d10_min": float(np.min(veff_d10)),
         "veff_d06_zero_span": [
             float(g_veff[veff_d06 <= 1e-12][0]),
@@ -589,7 +579,7 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_mb, 1),
-        "hardware": _hardware_label(),
+        "hardware": hardware_label(precision="float64"),
         "sp_E1_at_g1": float(np.interp(1.0, g_sp, ev_sp[:, 0])),
         "sp_E1_at_g5": float(np.interp(5.0, g_sp, ev_sp[:, 0])),
         "max_rel_err_nc2_vs_nc4": float(np.max(rel_nc2_vs_nc4)),
@@ -662,7 +652,7 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_rss_bytes() / 2**20, 1),
-        "hardware": _hardware_label(),
+        "hardware": hardware_label(precision="float64"),
         "n0_t0_abc": [float(arrays[f"n0_{k}"][0]) for k in "abc"],
         "n0_range_abc": [
             [float(arrays[f"n0_{k}"].min()), float(arrays[f"n0_{k}"].max())] for k in "abc"
@@ -719,7 +709,7 @@ def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_rss_bytes() / 2**20, 1),
-        "hardware": _hardware_label(),
+        "hardware": hardware_label(precision="float64"),
         "steps": len(times) - 1,
         "n0_t0": float(n_xt[0, m - 1]),
         "initial_norm": float(q.initial_norm),
@@ -872,7 +862,7 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
     return {
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_mb, 1),
-        "hardware": _hardware_label(),
+        "hardware": hardware_label(precision="float64"),
         "max_unitarity_err": max_unitarity_err,
         "cont_de_var": {
             f"alpha_{a:.2f}": round(cont_out[a]["e_can"] - cont_out[a]["e_opt"], 6)
@@ -1702,7 +1692,7 @@ def main(cfg: WaveguideConfig) -> None:
             {
                 "suite": "plot",
                 "scope": "9 publication PDFs + 9 220-DPI gallery WebPs",
-                "hardware": _hardware_label(),
+                "hardware": hardware_label(precision="float64"),
                 "wall_s": f"{plot_s:.3f}",
                 "peak_rss_mb": f"{peak_rss_bytes() / 2**20:.1f}",
             }

@@ -482,6 +482,100 @@ def _eval_batch_psi_Hpsi_and_grads(
     return psi, Hpsi, dpsi, dHpsi, None, None
 
 
+def _eval_batch_amp_and_grads(
+    state_fn,
+    theta: Array,
+    restore,
+    s_dn: Array,
+    s_up: Array,
+    a_dn: Array | None,
+    a_up: Array | None,
+    is_canonical: bool,
+) -> tuple[Array, Array, Array | None, Array | None]:
+    """Per-sample `(amp, damp, lp0, dlp0)` via single-pass real-chart VJPs."""
+    if is_canonical:
+
+        def _one_can(sd: Array, su: Array, ad: Array, au: Array):
+            amp, damp = _value_and_grad_scalar_real_theta(
+                lambda t: _state_amplitude(state_fn(restore(t)), sd, su, ad, au),
+                theta,
+            )
+            lp0, dlp0 = _value_and_grad_scalar_real_theta(
+                lambda t: _canonical_label_log_prob(
+                    unwrap_fock_state(state_fn(restore(t)))[0], ad, au
+                ),
+                theta,
+            )
+            return amp, damp, lp0, dlp0
+
+        return jax.vmap(_one_can)(s_dn, s_up, a_dn, a_up)
+
+    def _one_pure(sd: Array, su: Array):
+        return _value_and_grad_scalar_real_theta(
+            lambda t: _state_amplitude(state_fn(restore(t)), sd, su),
+            theta,
+        )
+
+    amp, damp = jax.vmap(_one_pure)(s_dn, s_up)
+    return amp, damp, None, None
+
+
+def _eval_batch_collapsed_Hrho_and_grads(
+    H: Hubbard,
+    state_fn,
+    theta: Array,
+    restore,
+    s_dn: Array,
+    s_up: Array,
+    *,
+    edges: Array | None = None,
+) -> tuple[Array, Array, Array, Array, Array]:
+    """Per-sample `(rho_ss, Hrho_re, Hrho_full, drho_ss, dHrho_re)` via collapsed density VJPs."""
+
+    def _one_fock(sd: Array, su: Array):
+        (rho_ss, Hrho_full), vjp_fn = jax.vjp(
+            lambda t: _collapsed_Hrho_diag_one(H, state_fn(restore(t)), sd, su, edges=edges),
+            theta,
+        )
+        drho_ss = vjp_fn((jnp.ones_like(rho_ss), jnp.zeros_like(Hrho_full)))[0]
+        ct_H = (
+            jnp.asarray(1.0 + 0.0j, dtype=Hrho_full.dtype)
+            if jnp.iscomplexobj(Hrho_full)
+            else jnp.ones_like(Hrho_full)
+        )
+        dHrho_re = vjp_fn((jnp.zeros_like(rho_ss), ct_H))[0]
+        return rho_ss, Hrho_full.real, Hrho_full, drho_ss, dHrho_re
+
+    return jax.vmap(_one_fock)(s_dn, s_up)
+
+
+def _ket_density_and_energy_grads(
+    psi: Array,
+    Hpsi: Array,
+    dpsi: Array,
+    dHpsi: Array,
+    lp0: Array | None,
+    dlp0: Array | None,
+    is_canonical: bool,
+) -> tuple[Array, Array, Array, Array, Array]:
+    """Division-free per-sample `(p_i, num_i, dp_i, dnum_i, Hsq_i)` for ket/canonical estimators."""
+    abs_psi2 = jnp.abs(psi) ** 2
+    overlap_H = jnp.real(jnp.conj(psi) * Hpsi)
+    dZ_psi = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
+    dN_psi = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
+    Hsq_raw = jnp.abs(Hpsi) ** 2
+    if is_canonical:
+        p_a = jnp.exp(lp0)
+        dp_a = p_a[:, None] * dlp0
+        p_i = p_a * abs_psi2
+        num_i = p_a * overlap_H
+        dp_i = p_a[:, None] * dZ_psi + abs_psi2[:, None] * dp_a
+        dnum_i = p_a[:, None] * dN_psi + overlap_H[:, None] * dp_a
+        Hsq_i = p_a * Hsq_raw
+        return p_i, num_i, dp_i, dnum_i, Hsq_i
+    return abs_psi2, overlap_H, dZ_psi, dN_psi, Hsq_raw
+
+
 # ---------------------------------------------------------------------------
 # Force estimators
 # ---------------------------------------------------------------------------
@@ -535,34 +629,10 @@ def fock_covariance_force(
             edges=edges,
         )
 
-        if is_canonical:
-
-            def _grad_one_can(sd: Array, su: Array, ad: Array, au: Array):
-                _, dpsi = _value_and_grad_scalar_real_theta(
-                    lambda t: _state_amplitude(state_fn(restore(t)), sd, su, ad, au),
-                    th,
-                )
-                _, dlp0 = _value_and_grad_scalar_real_theta(
-                    lambda t: _canonical_label_log_prob(
-                        unwrap_fock_state(state_fn(restore(t)))[0], ad, au
-                    ),
-                    th,
-                )
-                return dpsi, dlp0
-
-            dpsi, dlp0 = jax.vmap(_grad_one_can)(s_dn, s_up, a_dn, a_up)
-            score = dpsi / psi[:, None] + 0.5 * dlp0
-        else:
-
-            def _grad_one_pure(sd: Array, su: Array):
-                _, dpsi = _value_and_grad_scalar_real_theta(
-                    lambda t: _state_amplitude(state_fn(restore(t)), sd, su),
-                    th,
-                )
-                return dpsi
-
-            dpsi = jax.vmap(_grad_one_pure)(s_dn, s_up)
-            score = dpsi / psi[:, None]
+        _, dpsi, _, dlp0 = _eval_batch_amp_and_grads(
+            state_fn, th, restore, s_dn, s_up, a_dn, a_up, is_canonical
+        )
+        score = dpsi / psi[:, None] + (0.5 * dlp0 if is_canonical else 0.0)
 
         E_loc = Hpsi / psi
         rdtype = psi.real.dtype
@@ -675,29 +745,14 @@ def fock_connected_ket_force(
                 if samp_arg.weights is None
                 else jnp.asarray(samp_arg.weights, dtype=rdtype)
             )
-            abs_psi2 = jnp.abs(psi) ** 2
-            overlap_H = jnp.real(jnp.conj(psi) * Hpsi)
-            dZ_psi = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
-            dN_psi = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
-
-            if is_canonical:
-                p_a = jnp.exp(lp0)
-                dp_a = p_a[:, None] * dlp0
-                wp = w_base * p_a
-                Z = jnp.sum(wp * abs_psi2)
-                N_val = jnp.sum(wp * overlap_H)
-                energy = N_val / Z
-                dZ = jnp.sum(wp[:, None] * dZ_psi + (w_base * abs_psi2)[:, None] * dp_a, axis=0)
-                dN = jnp.sum(wp[:, None] * dN_psi + (w_base * overlap_H)[:, None] * dp_a, axis=0)
-                second_moment = jnp.sum(wp * (jnp.abs(Hpsi) ** 2)) / Z
-            else:
-                Z = jnp.sum(w_base * abs_psi2)
-                N_val = jnp.sum(w_base * overlap_H)
-                energy = N_val / Z
-                dZ = jnp.sum(w_base[:, None] * dZ_psi, axis=0)
-                dN = jnp.sum(w_base[:, None] * dN_psi, axis=0)
-                second_moment = jnp.sum(w_base * (jnp.abs(Hpsi) ** 2)) / Z
-
+            p_i, num_i, dp_i, dnum_i, Hsq_i = _ket_density_and_energy_grads(
+                psi, Hpsi, dpsi, dHpsi, lp0, dlp0, is_canonical
+            )
+            Z = jnp.sum(w_base * p_i)
+            energy = jnp.sum(w_base * num_i) / Z
+            dZ = jnp.sum(w_base[:, None] * dp_i, axis=0)
+            dN = jnp.sum(w_base[:, None] * dnum_i, axis=0)
+            second_moment = jnp.sum(w_base * Hsq_i) / Z
             force_flat = (dN - energy * dZ) / Z
             force_var = jnp.zeros_like(force_flat)
             return energy, force_flat, Z, psi, Hpsi, second_moment, force_var, min_abs_amp
@@ -789,23 +844,9 @@ def fock_collapsed_kernel_force(
         N = int(samp.s_dn_idx.shape[0])
 
         def _compute_ff(th, s_dn, s_up, weights):
-            def _one_fock(sd: Array, su: Array):
-                (rho_ss, Hrho_full), vjp_fn = jax.vjp(
-                    lambda t: _collapsed_Hrho_diag_one(
-                        H, state_fn(restore(t)), sd, su, edges=edges
-                    ),
-                    th,
-                )
-                drho_ss = vjp_fn((jnp.ones_like(rho_ss), jnp.zeros_like(Hrho_full)))[0]
-                ct_H = (
-                    jnp.asarray(1.0 + 0.0j, dtype=Hrho_full.dtype)
-                    if jnp.iscomplexobj(Hrho_full)
-                    else jnp.ones_like(Hrho_full)
-                )
-                dHrho_re = vjp_fn((jnp.zeros_like(rho_ss), ct_H))[0]
-                return rho_ss, Hrho_full.real, Hrho_full, drho_ss, dHrho_re
-
-            rho_ss, Hrho_re, Hrho_full, drho_ss, dHrho_re = jax.vmap(_one_fock)(s_dn, s_up)
+            rho_ss, Hrho_re, Hrho_full, drho_ss, dHrho_re = _eval_batch_collapsed_Hrho_and_grads(
+                H, state_fn, th, restore, s_dn, s_up, edges=edges
+            )
             rdtype = rho_ss.dtype
             min_diag_prob = jnp.min(rho_ss)
 
@@ -977,25 +1018,8 @@ def fock_importance_force(
 
     def _compute_imp(th, samp_arg, log_q_arg):
         if use_collapsed:
-
-            def _one_col(sd: Array, su: Array):
-                (rho_ss, Hrho_full), vjp_fn = jax.vjp(
-                    lambda t: _collapsed_Hrho_diag_one(
-                        H, state_fn(restore(t)), sd, su, edges=edges
-                    ),
-                    th,
-                )
-                drho_ss = vjp_fn((jnp.ones_like(rho_ss), jnp.zeros_like(Hrho_full)))[0]
-                ct_H = (
-                    jnp.asarray(1.0 + 0.0j, dtype=Hrho_full.dtype)
-                    if jnp.iscomplexobj(Hrho_full)
-                    else jnp.ones_like(Hrho_full)
-                )
-                dHrho_re = vjp_fn((jnp.zeros_like(rho_ss), ct_H))[0]
-                return rho_ss, Hrho_full.real, Hrho_full, drho_ss, dHrho_re
-
-            p_target, num_i, Hrho_full, dp_target, dnum_i = jax.vmap(_one_col)(
-                samp_arg.s_dn_idx, samp_arg.s_up_idx
+            p_target, num_i, Hrho_full, dp_target, dnum_i = _eval_batch_collapsed_Hrho_and_grads(
+                H, state_fn, th, restore, samp_arg.s_dn_idx, samp_arg.s_up_idx, edges=edges
             )
             abs_amp = jnp.sqrt(jnp.maximum(p_target, 0.0))
             nz_p = p_target > 0
@@ -1014,24 +1038,9 @@ def fock_importance_force(
                 edges=edges,
             )
             abs_amp = jnp.abs(psi)
-            abs_psi2 = abs_amp * abs_amp
-            overlap_H = jnp.real(jnp.conj(psi) * Hpsi)
-            dZ_psi = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
-            dN_psi = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
-            if is_canonical:
-                p_a = jnp.exp(lp0)
-                dp_a = p_a[:, None] * dlp0
-                p_target = p_a * abs_psi2
-                num_i = p_a * overlap_H
-                dp_target = p_a[:, None] * dZ_psi + abs_psi2[:, None] * dp_a
-                dnum_i = p_a[:, None] * dN_psi + overlap_H[:, None] * dp_a
-                Hsq_i = p_a * (jnp.abs(Hpsi) ** 2)
-            else:
-                p_target = abs_psi2
-                num_i = overlap_H
-                dp_target = dZ_psi
-                dnum_i = dN_psi
-                Hsq_i = jnp.abs(Hpsi) ** 2
+            p_target, num_i, dp_target, dnum_i, Hsq_i = _ket_density_and_energy_grads(
+                psi, Hpsi, dpsi, dHpsi, lp0, dlp0, is_canonical
+            )
 
         rdtype = p_target.dtype
         lq = log_q_arg.astype(rdtype)
@@ -1187,44 +1196,24 @@ def fock_lift_gram(
 
     def _compute_gram(th, samp_arg, samp2_arg):
         if resolved_lift == "purified":
+            amp_raw, damp_raw, lp0, dlp0 = _eval_batch_amp_and_grads(
+                state_fn,
+                th,
+                restore,
+                samp_arg.s_dn_idx,
+                samp_arg.s_up_idx,
+                samp_arg.a_dn_idx,
+                samp_arg.a_up_idx,
+                is_canonical,
+            )
             if is_canonical:
-
-                def _one_pur_can(sd: Array, su: Array, ad: Array, au: Array):
-                    amp, damp = _value_and_grad_scalar_real_theta(
-                        lambda t: _state_amplitude(state_fn(restore(t)), sd, su, ad, au),
-                        th,
-                    )
-                    lp0, dlp0 = _value_and_grad_scalar_real_theta(
-                        lambda t: _canonical_label_log_prob(
-                            unwrap_fock_state(state_fn(restore(t)))[0], ad, au
-                        ),
-                        th,
-                    )
-                    sqrt_p = jnp.exp(0.5 * lp0)
-                    psi_pur = sqrt_p * amp
-                    dpsi_pur = sqrt_p * (damp + 0.5 * amp * dlp0)
-                    return psi_pur, dpsi_pur, jnp.abs(amp), amp, damp, dlp0
-
-                psi_pur, dpsi_pur, abs_amp, amp_raw, damp_raw, dlp0 = jax.vmap(_one_pur_can)(
-                    samp_arg.s_dn_idx, samp_arg.s_up_idx, samp_arg.a_dn_idx, samp_arg.a_up_idx
-                )
-                rdtype = psi_pur.real.dtype
-                min_abs_amp = jnp.min(abs_amp)
+                sqrt_p = jnp.exp(0.5 * lp0)
+                psi_pur = sqrt_p * amp_raw
+                dpsi_pur = sqrt_p[:, None] * (damp_raw + 0.5 * amp_raw[:, None] * dlp0)
             else:
-
-                def _one_pur_pure(sd: Array, su: Array):
-                    amp, damp = _value_and_grad_scalar_real_theta(
-                        lambda t: _state_amplitude(state_fn(restore(t)), sd, su),
-                        th,
-                    )
-                    return amp, damp
-
-                psi_pur, dpsi_pur = jax.vmap(_one_pur_pure)(
-                    samp_arg.s_dn_idx, samp_arg.s_up_idx
-                )
-                amp_raw, damp_raw, dlp0 = psi_pur, dpsi_pur, None
-                rdtype = psi_pur.real.dtype
-                min_abs_amp = jnp.min(jnp.abs(psi_pur))
+                psi_pur, dpsi_pur = amp_raw, damp_raw
+            rdtype = psi_pur.real.dtype
+            min_abs_amp = jnp.min(jnp.abs(amp_raw))
 
             if mode == "exact_support":
                 w_base = (
@@ -1456,7 +1445,6 @@ def qualify_node_support(
                 _eval_sup, (H, state0), theta, sup
             )
             abs_f = jnp.abs(psi_f)
-            abs_f2 = abs_f * abs_f
             min_abs_amp_support = float(jnp.min(abs_f))
             rdtype_f = abs_f.dtype
             w_sup = (
@@ -1464,27 +1452,17 @@ def qualify_node_support(
                 if sup.weights is None
                 else jnp.asarray(sup.weights, dtype=rdtype_f)
             )
-            p_w = w_sup * jnp.exp(lp0_f) if is_canonical else w_sup
-            Z_f = jnp.sum(p_w * abs_f2)
-            overlap_f = jnp.real(jnp.conj(psi_f) * Hpsi_f)
-            E_f = jnp.sum(p_w * overlap_f) / Z_f
-            dZ_psi_f = 2.0 * jnp.real(jnp.conj(psi_f)[:, None] * dpsi_f)
-            dN_psi_f = jnp.real(
-                jnp.conj(dpsi_f) * Hpsi_f[:, None] + jnp.conj(psi_f)[:, None] * dHpsi_f
+            p_i, num_i, dp_i, dnum_i, Hsq_i = _ket_density_and_energy_grads(
+                psi_f, Hpsi_f, dpsi_f, dHpsi_f, lp0_f, dlp0_f, is_canonical
             )
-            if is_canonical:
-                dp_a_f = (jnp.exp(lp0_f))[:, None] * dlp0_f
-                dZ_f = jnp.sum(p_w[:, None] * dZ_psi_f + (w_sup * abs_f2)[:, None] * dp_a_f, axis=0)
-                dN_f = jnp.sum(
-                    p_w[:, None] * dN_psi_f + (w_sup * overlap_f)[:, None] * dp_a_f, axis=0
-                )
-            else:
-                dZ_f = jnp.sum(p_w[:, None] * dZ_psi_f, axis=0)
-                dN_f = jnp.sum(p_w[:, None] * dN_psi_f, axis=0)
-
+            Z_f = jnp.sum(w_sup * p_i)
+            E_f = jnp.sum(w_sup * num_i) / Z_f
+            dZ_f = jnp.sum(w_sup[:, None] * dp_i, axis=0)
+            dN_f = jnp.sum(w_sup[:, None] * dnum_i, axis=0)
             ck_force = (dN_f - E_f * dZ_f) / Z_f
-            ck_second_moment = float(jnp.sum(p_w * (jnp.abs(Hpsi_f) ** 2)) / Z_f)
+            ck_second_moment = float(jnp.sum(w_sup * Hsq_i) / Z_f)
             ck_max_force_var = 0.0
+            p_w = w_sup * jnp.exp(lp0_f) if is_canonical else w_sup
 
             nodal_mask = abs_f <= node_tol
             if bool(jnp.any(nodal_mask)):

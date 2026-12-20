@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 import math
 
 import jax
@@ -33,7 +34,7 @@ from jax import Array
 from jax.scipy.linalg import expm
 import numpy as np
 
-from .. import fock
+from .. import dynamics, fock
 from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
 
@@ -179,6 +180,16 @@ class RabiHubbardSystem(SpinBosonSystem):
 # ---------------------------------------------------------------------------
 
 
+def _apply_second_order_rwa(
+    wi: np.ndarray, t_mat: np.ndarray, wx: float
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Apply second-order counter-rotating RWA corrections (`SM Eqs. (S4)–(S5)`)."""
+    w_tilde = wi - np.sum(t_mat**2, axis=1) / (2.0 * wx)
+    t_tilde = t_mat - (t_mat @ t_mat) / (2.0 * wx)
+    np.fill_diagonal(t_tilde, 0.0)
+    return w_tilde, t_tilde
+
+
 def calibrated_ion_chain_phonon_matrix(
     spacings_um: Sequence[float],
     omega_x_mhz: float,
@@ -231,10 +242,7 @@ def calibrated_ion_chain_phonon_matrix(
     np.fill_diagonal(t_mat, 0.0)
 
     if second_order_rwa:
-        # SM Eqs. (S4)–(S5)
-        w_tilde = wi - np.sum(t_mat**2, axis=1) / (2.0 * wx)
-        t_tilde = t_mat - (t_mat @ t_mat) / (2.0 * wx)
-        np.fill_diagonal(t_tilde, 0.0)
+        w_tilde, t_tilde = _apply_second_order_rwa(wi, t_mat, wx)
     else:
         w_tilde = wi
         t_tilde = t_mat
@@ -333,9 +341,7 @@ def rabi_hubbard_uniform_chain(
     wi = np.sqrt(wi_sq)
 
     if second_order_rwa:
-        w_eff = wi - np.sum(t_rad_ms**2, axis=1) / (2.0 * wx_rad_ms)
-        t_eff = t_rad_ms - (t_rad_ms @ t_rad_ms) / (2.0 * wx_rad_ms)
-        np.fill_diagonal(t_eff, 0.0)
+        w_eff, t_eff = _apply_second_order_rwa(wi, t_rad_ms, wx_rad_ms)
     else:
         w_eff = wi
         t_eff = t_rad_ms
@@ -688,6 +694,129 @@ def exact_rabi_hubbard_fock_dynamics(
     )
 
 
+@partial(jax.jit, static_argnames=("cuts", "mode_basis", "krylov_dim"))
+def _exact_rabi_hubbard_fock_ramp_jit(
+    omega_0: Array,
+    hopping: Array,
+    V_modes: Array,
+    psi0: Array,
+    g_mid: Array,
+    dt: Array,
+    *,
+    cuts: tuple[int, ...],
+    mode_basis: str,
+    krylov_dim: int,
+) -> tuple[Array, Array, Array]:
+    r"""Compiled midpoint-Krylov propagator for a time-dependent coupling ramp $g(t)$."""
+    N = len(cuts)
+    space = _fock_space(cuts)
+    sigma_x, _, sigma_z = (
+        op.real for op in space.factors[0].local_spin_ops(pauli=True, dtype=jnp.complex128)
+    )
+    ladder = [mode.single_mode_ops(dtype=jnp.float64)[:2] for mode in space.factors[1:]]
+    coupling_unit = jnp.eye(N, dtype=jnp.float64) if mode_basis == "local" else V_modes.T
+
+    def spins(pauli: Array, coeff: Array):
+        return local_spin_word(np.arange(N)[:, None], jnp.broadcast_to(pauli, (N, 1, 2, 2)), coeff)
+
+    def term(factors: dict[int, object]):
+        return product_word(tuple(factors.get(i) for i in range(N + 1)), sector=space.sector)
+
+    h0_terms = [term({0: spins(sigma_z, 0.5 * omega_0)})]
+    hint_terms = []
+    x_quad = np.array([1.0, 0.0], dtype=np.float64)
+    for k in range(N):
+        h0_terms.append(term({k + 1: boson_quadratic_word(hopping[k : k + 1, k : k + 1])}))
+        hint_terms.append(term({0: spins(sigma_x, coupling_unit[k]), k + 1: boson_linear_word(x_quad)}))
+    if mode_basis == "local":
+        for k in range(N):
+            for l in range(N):
+                if k != l:
+                    h0_terms.append(hopping[k, l] * term({k + 1: ladder[k][1], l + 1: ladder[l][0]}))
+
+    H0_mv = fock.compile_operator(OperatorSum(tuple(h0_terms)), space, mode="matvec").matvec
+    Hint_mv = fock.compile_operator(OperatorSum(tuple(hint_terms)), space, mode="matvec").matvec
+
+    def step_g(p: Array, g_val: Array) -> Array:
+        op = fock.FockOperator(
+            space=space,
+            matvec=lambda x: H0_mv(x) + g_val * Hint_mv(x),
+            dtype=jnp.complex128,
+        )
+        p_new = fock.expm_step(op, p, dt, imag=True, m=krylov_dim, dense_threshold=0)
+        return p_new / jnp.linalg.norm(p_new)
+
+    def observe(p: Array) -> tuple[Array, Array, Array]:
+        sz, _, _, _, ncol, tail, _ = rabi_hubbard_fock_observables(p, N, cuts, V_modes, mode_basis)
+        return jnp.mean(sz), ncol[0], tail
+
+    _, (sz_mean, n_col0, tails) = dynamics.record_steps(step_g, psi0, g_mid[:, None], observe)
+    return sz_mean, n_col0, tails
+
+
+def exact_rabi_hubbard_fock_ramp(
+    sys: RabiHubbardSystem,
+    g_mid: Array,
+    dt: float,
+    *,
+    mode_basis: str = "collective",
+    mode_cutoffs: Sequence[int] | int = 12,
+    psi0: Array | None = None,
+    krylov_dim: int = 24,
+) -> dict[str, Array]:
+    r"""Propagate an exact Fock ket along a time-dependent coupling schedule `g_mid`.
+
+    Applies midpoint-constant Krylov steps of duration `dt` with uniform coupling
+    `g_mid[k]` using a compiled module-level kernel. When `psi0` is omitted, starts
+    from $|\downarrow\cdots\downarrow\rangle \otimes |0\cdots 0\rangle$.
+
+    Returns
+    -------
+    dict[str, Array]
+        `{"sz_mean": ..., "n_col0": ..., "cutoff_tail": ...}`, each of length `len(g_mid) + 1`.
+    """
+    N = sys.n_sites
+    if mode_basis not in ("local", "collective"):
+        raise ValueError(f"mode_basis must be 'local' or 'collective', got {mode_basis!r}.")
+    if isinstance(mode_cutoffs, int):
+        cuts = (int(mode_cutoffs),) * N
+    else:
+        cuts = tuple(int(c) for c in mode_cutoffs)
+    if len(cuts) != N or min(cuts) < 2:
+        raise ValueError(f"Expected {N} mode cutoffs of at least 2, got {cuts}.")
+
+    g_arr = jnp.asarray(g_mid, dtype=jnp.float64)
+    if g_arr.ndim != 1:
+        raise ValueError(f"g_mid must be a 1D array of midpoint couplings, got shape {g_arr.shape}.")
+
+    space = _fock_space(cuts)
+    if psi0 is None:
+        psi0_arr = jnp.zeros(space.dim, dtype=jnp.complex128).at[((1 << N) - 1) * math.prod(cuts)].set(1.0)
+    else:
+        psi0_arr = jnp.asarray(psi0, dtype=jnp.complex128).reshape(-1)
+        if psi0_arr.shape != (space.dim,):
+            raise ValueError(f"psi0 has size {psi0_arr.shape[0]}, expected {space.dim}.")
+
+    delta_k, V_modes = sys.collective_modes()
+    hopping = (
+        jnp.asarray(sys.Omega, dtype=jnp.float64)
+        if mode_basis == "local"
+        else jnp.diag(jnp.asarray(delta_k, dtype=jnp.float64))
+    )
+    sz_mean, n_col0, tails = _exact_rabi_hubbard_fock_ramp_jit(
+        jnp.asarray(sys.omega_0, dtype=jnp.float64),
+        hopping,
+        jnp.asarray(V_modes, dtype=jnp.float64),
+        psi0_arr,
+        g_arr,
+        jnp.asarray(dt, dtype=jnp.float64),
+        cuts=cuts,
+        mode_basis=mode_basis,
+        krylov_dim=int(krylov_dim),
+    )
+    return {"sz_mean": sz_mean, "n_col0": n_col0, "cutoff_tail": tails}
+
+
 __all__ = [
     "TWO_PI",
     "YB171_COULOMB_PREFACTOR",
@@ -700,6 +829,7 @@ __all__ = [
     "calibrated_ion_chain_phonon_matrix",
     "exact_rabi_hubbard_fock_dynamics",
     "exact_rabi_hubbard_fock_ground",
+    "exact_rabi_hubbard_fock_ramp",
     "holstein_primakoff_dynamics",
     "holstein_primakoff_matrix",
     "rabi_hubbard_fock_observables",

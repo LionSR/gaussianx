@@ -28,7 +28,7 @@ from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
 from ..gaussian import bosons, fermions, metaplectic
-from ..geometry.manifolds import OrthogonalGroupManifold, SymplecticGroupManifold
+from ..geometry.manifolds import OrthogonalGroupManifold, SymplecticGroupManifold, so_matrix_log
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
 from ..results import SolveResult
 
@@ -376,33 +376,6 @@ def boson_gaussian_complexity(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     return jnp.sqrt(jnp.maximum(boson_gaussian_complexity_sq(Gamma_b_T, Gamma_b_R), 0.0))
 
 
-def _so_matrix_log(Delta: Array) -> Array:
-    r"""Exact principal real skew-symmetric logarithm $\log(\Delta) \in \mathfrak{so}(2N)$ via Cayley + `eigh`.
-
-    Works identically on CPU, CUDA, and ROCm with zero nonsymmetric complex eigensolvers,
-    handling degenerate angles and $\theta \to 0, \pi$ cleanly.
-    """
-    n = Delta.shape[-1]
-    dtype = Delta.dtype
-    C = 0.5 * (Delta + Delta.mT)
-    evals_c, V_c = jnp.linalg.eigh(C)
-    D_v = V_c.mT @ Delta @ V_c
-    keep = evals_c >= jnp.asarray(-1.0 + 1.0e-10, dtype=dtype)
-    mask2 = keep[..., :, None] & keep[..., None, :]
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=dtype), Delta.shape)
-    D_reg = jnp.where(mask2, D_v, eye)
-    # Cayley transform Y = (D_reg - I)(D_reg + I)^{-1} is real skew-symmetric;
-    # i Y is Hermitian with eigenvalues tan(theta_k / 2).
-    Y = jnp.linalg.solve((D_reg + eye).mT, (D_reg - eye).mT).mT
-    Y = 0.5 * (Y - Y.mT)
-    t_vals, U = jnp.linalg.eigh(1j * Y)
-    theta_reg = 2.0 * jnp.arctan(t_vals)
-    L_reg = jnp.real((-1j * U * theta_reg[..., None, :]) @ U.conj().mT)
-    L_reg = 0.5 * (L_reg - L_reg.mT)
-    L_full = V_c @ L_reg @ V_c.mT
-    return 0.5 * (L_full - L_full.mT)
-
-
 @jax.custom_vjp
 def fermion_gaussian_complexity_sq(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
     r"""Squared fermionic Nielsen circuit complexity $\mathcal{C}^2 = -\frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
@@ -434,7 +407,7 @@ def _fermion_cop_sq_fwd(Gamma_m_T: Array, Gamma_m_R: Array):
 
 def _fermion_cop_sq_bwd(res, g_out: Array):
     Gamma_m_T, Gamma_m_R, Delta = res
-    L = _so_matrix_log(Delta)
+    L = so_matrix_log(Delta)
     # d(C^2) = -(1/4) Tr(L Delta^T dDelta) = Tr( (-(1/4) Delta L^T)^T dDelta ) = Tr((+0.25 Delta L)^T dDelta)
     G_Delta = 0.25 * (Delta @ L)
     # Delta = -Gamma_m_T @ Gamma_m_R => dDelta = -dG_T G_R - G_T dG_R

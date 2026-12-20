@@ -1,6 +1,13 @@
 """Non-Gaussian changes of frame, without a many-body transformation matrix."""
 
-from . import gauge_1d, parity, rotor
+from . import asymptotic_decoupling, gauge_1d, parity, rotor
+from .asymptotic_decoupling import (
+    ADFrameParams,
+    MultimodeADParams,
+    ad_frame_params,
+    gaussian_convolved_potential,
+    multimode_ad_params,
+)
 from .base import Filter, Transformation, Unitary
 from .cartan import CartanPhase, LocalRotation, NumberTwist, ParityFilter
 from .composition import ComposedTransformation
@@ -26,6 +33,7 @@ from .parity import (
 )
 
 __all__ = [
+    "ADFrameParams",
     "AndersonParity",
     "Asinh",
     "BosonParityDecoupling",
@@ -37,6 +45,7 @@ __all__ = [
     "JointFockSample",
     "LangFirsov",
     "LocalRotation",
+    "MultimodeADParams",
     "NumberTwist",
     "ParityFilter",
     "SpinControlledRotation",
@@ -46,9 +55,13 @@ __all__ = [
     "TwoSpinParityDecoupling",
     "Unitary",
     "WeylLangFirsov",
+    "ad_frame_params",
+    "asymptotic_decoupling",
     "gauge_1d",
+    "gaussian_convolved_potential",
     "lang_firsov",
     "local_kinetic",
+    "multimode_ad_params",
     "parity",
     "pullback_log_amplitude",
     "pullback_log_kernel",

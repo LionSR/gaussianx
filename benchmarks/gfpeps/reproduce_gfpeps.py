@@ -27,9 +27,7 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from pathlib import Path
-import platform
 import time
 from typing import Any, Literal
 
@@ -42,7 +40,7 @@ from scipy.stats import t as student_t
 from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
 from benchmarks.gfpeps.plot_wahl_2014 import plot_wahl_2014
 from gaussianx import plotting
-from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
+from gaussianx.experiment import Choice, Config, Resources, cache_or_run, hardware_summary, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
 
@@ -130,27 +128,6 @@ class GfPEPSRunConfig(Config):
     suite: Literal["all", "kraus", "wahl1308", "wahl1405", "guide", "plot"] = "all"
     force: bool = False
     resources: Resources = Resources()
-
-
-# ---------------------------------------------------------------------------
-# Hardware summary and CSV helpers
-# ---------------------------------------------------------------------------
-
-
-def _hardware_summary() -> dict[str, Any]:
-    """Return generic, anonymized hardware metadata (zero hostnames or user paths)."""
-    arch = platform.machine() or "unknown"
-    os_name = platform.system() or "unknown"
-    if os_name == "Darwin" and arch == "arm64":
-        cpu_class = "Apple Silicon CPU (arm64)"
-    else:
-        cpu_class = f"{os_name} CPU ({arch})"
-    return {
-        "hardware_class": cpu_class,
-        "logical_cores": os.cpu_count() or 1,
-        "jax_backend": jax.default_backend(),
-        "precision": "float64",
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +300,7 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
             "wall_time_s": elapsed,
             "max_fock_err": max(r["err_fft_vs_fock"] for r in fock_rows),
             "var_chi": var_rows,
-            "hardware": _hardware_summary(),
+            "hardware": hardware_summary(precision="float64"),
         }
         return summary
 
@@ -534,7 +511,7 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             "wall_time_s": elapsed,
             "chi_convergence": chi_rows,
             "rel_err_es1_T0": es_rows[-1]["rel_E_err"],
-            "hardware": _hardware_summary(),
+            "hardware": hardware_summary(precision="float64"),
         }
         return summary
 
@@ -948,7 +925,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             "suite": "wahl1405",
             "wall_time_s": elapsed,
             **fits,
-            "hardware": _hardware_summary(),
+            "hardware": hardware_summary(precision="float64"),
         }
 
     return cache_or_run(
@@ -1399,7 +1376,7 @@ def _plot_overviews() -> None:
 
 
 def main(cfg: GfPEPSRunConfig) -> None:
-    timings: dict[str, Any] = {"hardware": _hardware_summary(), "suites": {}}
+    timings: dict[str, Any] = {"hardware": hardware_summary(precision="float64"), "suites": {}}
     if cfg.suite in ("all", "kraus"):
         res = _run_kraus_0904(Kraus0904Task(), force=cfg.force)
         timings["suites"]["kraus"] = res

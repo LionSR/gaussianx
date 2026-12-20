@@ -59,6 +59,7 @@ from .. import solvers
 from copy import replace
 from ..dynamics import rk4_step
 from ..gaussian import bosons as _bosons
+from ..group import su2
 from ..minimizers import lbfgs as _lbfgs
 from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, local_spin_word
@@ -72,11 +73,9 @@ from .tdvp import tdvp2_step
 
 # Local 2x2 Pauli matrices in highest-weight-first basis |up>, |down>
 _I2 = np.eye(2, dtype=np.complex128)
-_SX = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.complex128)
-_SY = np.array([[0.0, -1j], [1j, 0.0]], dtype=np.complex128)
-_SZ = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.complex128)
-_SX_REAL = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
-_SZ_REAL = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.float64)
+_SX, _SY, _SZ = su2.spin_matrices_np(0.5, pauli=True)[:3]
+_SX_REAL = _SX.real.copy()
+_SZ_REAL = _SZ.real.copy()
 # O_local = 0.5 * (sz - i sy)
 _O_PLUS = 0.5 * (_SZ - 1j * _SY)
 
@@ -315,6 +314,39 @@ def _dressed_lowering(
     return o_exp, o_sx
 
 
+def _boson_1rdm_real(
+    Gxx: np.ndarray,
+    Gpp: np.ndarray,
+    lx: np.ndarray,
+    lp: np.ndarray | None,
+    x_bar: np.ndarray,
+    p_bar: np.ndarray | None,
+    corr_xx: np.ndarray,
+) -> np.ndarray:
+    r"""Real symmetric part of the dressed boson 1-RDM $\mathrm{Re}\langle a_l^\dagger a_m \rangle$."""
+    N_b = int(Gxx.shape[0])
+    mat = (
+        Gxx
+        + Gpp
+        - 2.0 * np.eye(N_b, dtype=np.float64)
+        + np.outer(x_bar, x_bar)
+        + lx @ corr_xx @ lx.T
+    )
+    if p_bar is not None:
+        mat = mat + np.outer(p_bar, p_bar)
+    if lp is not None:
+        mat = mat + lp @ corr_xx @ lp.T
+    return 0.25 * mat
+
+
+def _boson_occupations(P_re: np.ndarray, Om_np: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(n_local, n_collective)` occupations from real symmetric 1-RDM `P_re`."""
+    n_local = np.diag(P_re)
+    _, V_modes = np.linalg.eigh(Om_np)
+    n_collective = np.einsum("ik,il,lk->k", V_modes, P_re, V_modes)
+    return n_local, n_collective
+
+
 def spin_boson_observables(
     state: SpinBosonNGSMPSState, system: SpinBosonSystem
 ) -> SpinBosonObservables:
@@ -340,20 +372,10 @@ def spin_boson_observables(
     # Boson 1-RDM real symmetric part: Re<a_l^dag a_m> = 0.25 * (<x_l x_m> + <p_l p_m> - 2 delta_lm)
     dx, dp = DR_np[:N_b], DR_np[N_b:]
     Gxx, Gpp = Gb_np[:N_b, :N_b], Gb_np[N_b:, N_b:]
-    x_bar = dx + lx_np @ mx
-    p_bar = dp + lp_np @ mx
-    P_re = 0.25 * (
-        Gxx
-        + Gpp
-        - 2.0 * np.eye(N_b, dtype=np.float64)
-        + np.outer(x_bar, x_bar)
-        + np.outer(p_bar, p_bar)
-        + lx_np @ corr_xx @ lx_np.T
-        + lp_np @ corr_xx @ lp_np.T
+    P_re = _boson_1rdm_real(
+        Gxx, Gpp, lx_np, lp_np, dx + lx_np @ mx, dp + lp_np @ mx, corr_xx
     )
-    n_local = np.diag(P_re)
-    _, V_modes = np.linalg.eigh(Om_np)
-    n_collective = np.einsum("ik,il,lk->k", V_modes, P_re, V_modes)
+    n_local, n_collective = _boson_occupations(P_re, Om_np)
 
     # Exact total energy
     E_b = float(np.sum(Om_np * P_re))
@@ -657,18 +679,17 @@ def z2_projected_observables(
         s_b * s_s * (Gxx_np + Gpp_np - np.outer(gdx, gdx) - 2.0 * np.eye(N_b, dtype=np.float64))
         + s_b * (lx_np @ P_sxx @ lx_np.T)
     )
-    x_bar = dx_np + lx_np @ np.asarray(obs_sb.sigma_x)
-    P_re_sb = 0.25 * (
-        Gxx_np
-        + Gpp_np
-        - 2.0 * np.eye(N_b, dtype=np.float64)
-        + np.outer(x_bar, x_bar)
-        + lx_np @ np.asarray(obs_sb.corr_xx) @ lx_np.T
+    P_re_sb = _boson_1rdm_real(
+        Gxx_np,
+        Gpp_np,
+        lx_np,
+        None,
+        dx_np + lx_np @ np.asarray(obs_sb.sigma_x),
+        None,
+        np.asarray(obs_sb.corr_xx),
     )
     P_re_even = (P_re_sb + P_re_cross) / denom
-    nloc_even = np.diag(P_re_even)
-    _, V_np = np.linalg.eigh(Om_np)
-    ncol_even = np.einsum("ik,il,lk->k", V_np, P_re_even, V_np)
+    nloc_even, ncol_even = _boson_occupations(P_re_even, Om_np)
 
     sxx_even = (np.asarray(obs_sb.sxx) + s_b * P_sxx) / denom
     sxx_even = 0.5 * (sxx_even + sxx_even.T)

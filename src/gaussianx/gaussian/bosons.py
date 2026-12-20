@@ -6,27 +6,81 @@ Differentiating through eigenvectors in `harmonic_modes` or `thermal_covariance`
 requires separated frequencies, even when the covariance itself is smooth.
 """
 
+from typing import Literal
+
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
 
-def harmonic_modes(K_x: Array, K_p: Array) -> tuple[Array, Array, Array]:
+def harmonic_modes(
+    K_x: Array, K_p: Array, *, return_ok: bool = False
+) -> tuple[Array, Array, Array] | tuple[Array, Array, Array, Array]:
     r"""Return $(\omega, S_x, S_p)$ diagonalizing $\frac{1}{4}(x^{\mathsf{T}} K_x x + p^{\mathsf{T}} K_p p)$.
 
     Both blocks have shape `(..., N, N)` with broadcastable batch axes.
+    Uses diagonally equilibrated Cholesky factorizations $K_x = L_x L_x^{\mathsf{T}}$,
+    $K_p = L_p L_p^{\mathsf{T}}$ followed by $\mathrm{SVD}(L_x^{\mathsf{T}} L_p)$
+    so condition numbers are never squared (accurate even at $\kappa \sim 10^{11}$).
     With $x = S_x x_{\mathrm{normal}}$ and $p = S_p p_{\mathrm{normal}}$,
-    $S_x S_p^{\mathsf{T}} = I$ and both transformed blocks equal
-    $\mathrm{diag}(\omega)$ in ascending frequency order.
+    $S_x^{\mathsf{T}} K_x S_x = S_p^{\mathsf{T}} K_p S_p = \mathrm{diag}(\omega)$
+    in ascending frequency order and $S_x S_p^{\mathsf{T}} = I$.
+
+    When `return_ok=True`, returns `(omega, S_x, S_p, ok)` where `ok` is a boolean
+    mask over batch elements checking positive-definiteness and finiteness.
     """
-    # K_p = L Lᵀ. Diagonalize in the N-dimensional mass-normalized basis.
-    L = jnp.linalg.cholesky(K_p)
-    omega_sq, U = jnp.linalg.eigh(L.mT @ K_x @ L)
-    omega = jnp.sqrt(omega_sq)
-    scale = jnp.sqrt(omega[..., None, :])
-    S_x = (L @ U) / scale
-    S_p = solve_triangular(L, U, lower=True, trans="T") * scale
+    dtype = jnp.result_type(K_x, K_p, 0.0)
+    Kx_in = jnp.asarray(K_x, dtype=dtype)
+    Kp_in = jnp.asarray(K_p, dtype=dtype)
+    Kx = 0.5 * (Kx_in + Kx_in.mT)
+    Kp = 0.5 * (Kp_in + Kp_in.mT)
+    n = Kx.shape[-1]
+    batch = jnp.broadcast_shapes(Kx.shape[:-2], Kp.shape[:-2])
+    if n == 0:
+        om_empty = jnp.zeros((*batch, 0), dtype=dtype)
+        s_empty = jnp.zeros((*batch, 0, 0), dtype=dtype)
+        if return_ok:
+            return om_empty, s_empty, s_empty, jnp.ones(batch, dtype=bool)
+        return om_empty, s_empty, s_empty
+
+    eye = jnp.eye(n, dtype=dtype)
+    diag_x = jnp.diagonal(Kx, axis1=-2, axis2=-1)
+    diag_p = jnp.diagonal(Kp, axis1=-2, axis2=-1)
+    pos_x = jnp.all(diag_x > 0.0, axis=-1)
+    pos_p = jnp.all(diag_p > 0.0, axis=-1)
+    dx = jnp.sqrt(jnp.where(diag_x > 0.0, diag_x, jnp.ones_like(diag_x)))
+    dp = jnp.sqrt(jnp.where(diag_p > 0.0, diag_p, jnp.ones_like(diag_p)))
+    Kx_eq = Kx / (dx[..., :, None] * dx[..., None, :])
+    Kp_eq = Kp / (dp[..., :, None] * dp[..., None, :])
+    Kx_eq = 0.5 * (Kx_eq + Kx_eq.mT)
+    Kp_eq = 0.5 * (Kp_eq + Kp_eq.mT)
+
+    Lx = dx[..., :, None] * jnp.linalg.cholesky(jnp.where(pos_x[..., None, None], Kx_eq, eye))
+    Lp = dp[..., :, None] * jnp.linalg.cholesky(jnp.where(pos_p[..., None, None], Kp_eq, eye))
+    ok_x = pos_x & jnp.all(jnp.isfinite(Lx), axis=(-2, -1))
+    ok_p = pos_p & jnp.all(jnp.isfinite(Lp), axis=(-2, -1))
+    Lx_safe = jnp.where(ok_x[..., None, None], Lx, eye)
+    Lp_safe = jnp.where(ok_p[..., None, None], Lp, eye)
+
+    U, s, Vt = jnp.linalg.svd(Lx_safe.mT @ Lp_safe, full_matrices=False)
+    omega_raw = s[..., ::-1]
+    U_asc = U[..., :, ::-1]
+    V_asc = Vt[..., ::-1, :].mT
+
+    ok = ok_x & ok_p & jnp.all((omega_raw > 0.0) & jnp.isfinite(omega_raw), axis=-1)
+    safe_om = jnp.where(omega_raw > 0.0, omega_raw, jnp.ones_like(omega_raw))
+    inv_sqrt_om = jax.lax.rsqrt(safe_om)
+    S_x_raw = (Lp_safe @ V_asc) * inv_sqrt_om[..., None, :]
+    S_p_raw = (Lx_safe @ U_asc) * inv_sqrt_om[..., None, :]
+    ok = ok & jnp.all(jnp.isfinite(S_x_raw), axis=(-2, -1)) & jnp.all(jnp.isfinite(S_p_raw), axis=(-2, -1))
+
+    nan = jnp.asarray(jnp.nan, dtype=dtype)
+    omega = jnp.where(ok[..., None], omega_raw, nan)
+    S_x = jnp.where(ok[..., None, None], S_x_raw, nan)
+    S_p = jnp.where(ok[..., None, None], S_p_raw, nan)
+    if return_ok:
+        return omega, S_x, S_p, ok
     return omega, S_x, S_p
 
 
@@ -299,6 +353,88 @@ def pure_covariance_from_cholesky(L: Array) -> Array:
     top = jnp.concatenate((xx, zero), axis=-1)
     bot = jnp.concatenate((zero, pp), axis=-1)
     return jnp.concatenate((top, bot), axis=-2)
+
+
+def pure_squeezing_gf(
+    param: Array, *, chart: Literal["sinh", "eta", "xi"] = "eta"
+) -> tuple[Array, Array]:
+    r"""Map a symmetric real TRS squeezing matrix to pure normal/anomalous correlations $(G, F)$.
+
+    Supports arbitrary leading batch axes `(..., N, N)` and three charts matching
+    $G = \langle \delta b^\dagger \delta b \rangle = \sinh^2\eta$ and
+    $F = \langle \delta b\,\delta b \rangle = \sinh\eta\cosh\eta$:
+
+    - `"eta"` (default): unconstrained logarithmic squeezing $\eta = \eta^{\mathsf{T}}$ via
+      Daleckii–Krein `symmetric_function`.
+    - `"sinh"`: signed amplitude chart $S = \sinh\eta$ ($G = S^2$, $F = S\sqrt{I + S^2}$) via
+      Daleckii–Krein `symmetric_function`.
+    - `"xi"`: bounded Bogoliubov chart $\xi = \tanh\eta$ ($\|\xi\|_2 < 1$) via Cholesky solve
+      of $(I - \xi^2)^{-1}$.
+    """
+    p_in = jnp.asarray(param)
+    p = 0.5 * (p_in + p_in.mT)
+    if chart == "sinh":
+        from ..geometry.tangent import symmetric_function
+
+        _, (G, F) = symmetric_function(lambda s: (s * s, s * jnp.sqrt(1.0 + s * s)), p)
+        return 0.5 * (G + G.mT), 0.5 * (F + F.mT)
+    if chart == "eta":
+        from ..geometry.tangent import symmetric_function
+
+        def _eta_gf(w: Array) -> tuple[Array, Array]:
+            sh = jnp.sinh(w)
+            return sh * sh, sh * jnp.cosh(w)
+
+        _, (G, F) = symmetric_function(_eta_gf, p)
+        return 0.5 * (G + G.mT), 0.5 * (F + F.mT)
+    if chart == "xi":
+        n = p.shape[-1]
+        eye = jnp.broadcast_to(jnp.eye(n, dtype=p.dtype), p.shape)
+        M = eye - p @ p
+        M = 0.5 * (M + M.mT)
+        L = jnp.linalg.cholesky(M)
+        Linv = solve_triangular(L, eye, lower=True)
+        X = Linv.mT @ Linv
+        X = 0.5 * (X + X.mT)
+        F = X @ p
+        return X - eye, 0.5 * (F + F.mT)
+    raise ValueError(f"Unknown squeezing chart {chart!r}; expected 'sinh', 'eta', or 'xi'.")
+
+
+def pure_covariance_from_gf(
+    G: Array, F: Array, *, blocked: bool = True
+) -> Array | tuple[Array, Array]:
+    r"""Construct pure TRS quadrature covariance from normal/anomalous blocks $(G, F)$.
+
+    Returns the blocked `(..., 2*N, 2*N)` covariance
+    $\Gamma_b = \mathrm{diag}(I + 2G + 2F,\, I + 2G - 2F)$ when `blocked=True`,
+    or the pair `(Gamma_xx, Gamma_pp)` when `blocked=False`.
+    """
+    G_a = jnp.asarray(G)
+    F_a = jnp.asarray(F)
+    dtype = jnp.result_type(G_a, F_a)
+    G_a = G_a.astype(dtype)
+    F_a = F_a.astype(dtype)
+    n = G_a.shape[-1]
+    eye = jnp.eye(n, dtype=dtype)
+    Gxx = eye + 2.0 * G_a + 2.0 * F_a
+    Gpp = eye + 2.0 * G_a - 2.0 * F_a
+    Gxx = 0.5 * (Gxx + Gxx.mT)
+    Gpp = 0.5 * (Gpp + Gpp.mT)
+    if not blocked:
+        return Gxx, Gpp
+    zero = jnp.zeros_like(Gxx)
+    top = jnp.concatenate((Gxx, zero), axis=-1)
+    bot = jnp.concatenate((zero, Gpp), axis=-1)
+    return jnp.concatenate((top, bot), axis=-2)
+
+
+def pure_covariance_from_squeezing(
+    param: Array, *, chart: Literal["sinh", "eta", "xi"] = "eta", blocked: bool = True
+) -> Array | tuple[Array, Array]:
+    r"""Map a symmetric real TRS squeezing matrix directly to a pure quadrature covariance $\Gamma_b$."""
+    G, F = pure_squeezing_gf(param, chart=chart)
+    return pure_covariance_from_gf(G, F, blocked=blocked)
 
 
 def retract_pure_siegel(Gamma_b: Array) -> Array:

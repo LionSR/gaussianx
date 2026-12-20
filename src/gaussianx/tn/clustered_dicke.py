@@ -53,6 +53,16 @@ def _overlap(alpha, delta, zeta):
     return jnp.exp(1j * (alpha.conj() * delta).imag - 0.5 * abs(beta) ** 2), beta
 
 
+def _midpoint_echo(state, samples: int, advance_first, advance_second, measure):
+    """Sample `samples` midpoint echoes reusing first-half prefixes via `lax.scan`."""
+    def endpoint(prefix, i):
+        prefix = lax.cond(i > 0, advance_first, lambda y: y, prefix)
+        final = lax.fori_loop(0, i, lambda _, y: advance_second(y), prefix)
+        return prefix, measure(final)
+
+    return lax.scan(endpoint, state, jnp.arange(samples))[1]
+
+
 def _rhs(state, drive, field, omega, design, ladder, strides):
     r"""Project onto the vacuum, one- and two-quantum horizontal tangents."""
     c, lam, zeta = state.spin, state.affine, state.zeta
@@ -322,12 +332,10 @@ class ClusteredDicke:
             raise ValueError("steps, samples and max_bond must be positive")
 
         # Reuse the prefix. Each endpoint needs its own second half.
-        def endpoint(prefix, i):
-            def advance(y, sign):
-                return self._block(y, spacing / 2, steps, max_bond, sign)
-
-            prefix = lax.cond(i > 0, lambda y: advance(y, 1), lambda y: y, prefix)
-            final = lax.fori_loop(0, i, lambda _, y: advance(y, -1), prefix)
-            return prefix, self.measure(final)
-
-        return lax.scan(endpoint, state, jnp.arange(samples))[1]
+        return _midpoint_echo(
+            state,
+            samples,
+            lambda y: self._block(y, spacing / 2, steps, max_bond, 1),
+            lambda y: self._block(y, spacing / 2, steps, max_bond, -1),
+            self.measure,
+        )

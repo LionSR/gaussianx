@@ -496,34 +496,55 @@ def cavity_dispersion_residual(
     raise ValueError(f"Unknown polarization {pol!r}; expected 'TM' or 'TE'.")
 
 
-def _solve_rtm0_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact RTM_0(q) root via ``gaussianx.solvers.bracketed`` (real & surface regimes)."""
+def _real_kappa_boundary_residual(
+    th: jax.Array,
+    k: jax.Array,
+    nu: jax.Array,
+    *,
+    pol: str,
+    parity: int,
+    ep: jax.Array | float = 1.0,
+    xi: jax.Array | float = 1.0,
+) -> jax.Array:
+    r"""Real-$\kappa$ Maxwell boundary-matching residual at $\theta = \kappa d / 2$ for TM/TE parity sectors."""
+    if pol == "TM" and parity == 1:
+        return ep * k * jnp.cos(th) + xi * nu * jnp.sin(th)
+    if pol == "TM" and parity == -1:
+        return ep * k * jnp.sin(th) - xi * nu * jnp.cos(th)
+    if pol == "TE" and parity == 1:
+        return k * jnp.sin(th) - nu * jnp.cos(th)
+    return k * jnp.cos(th) + nu * jnp.sin(th)
+
+
+def _solve_bracketed_dispersion(
+    q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, *, pol: str, parity: int
+) -> jax.Array:
+    r"""Bracketed root of `cavity_dispersion_residual` on `[w_lo, w_hi]` for sector `(pol, parity)`."""
     omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
 
     def res(w):
         return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=1
+            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol=pol, parity=parity
         )
 
-    w_hi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[0]
-    w_lo = 1e-6 * w_hi
     w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
     return w_root
 
 
+def _solve_rtm0_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
+    """Pure-JAX exact RTM_0(q) root via ``gaussianx.solvers.bracketed`` (real & surface regimes)."""
+    w_hi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[0]
+    return _solve_bracketed_dispersion(
+        q, d, r_eff, g, wp, c, eps_inf, 1e-6 * w_hi, w_hi, pol="TM", parity=1
+    )
+
+
 def _solve_as1_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
     """Pure-JAX exact AS_1(q) surface-mode root below omega_-(q) via ``solvers.bracketed``."""
-    omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
-
-    def res(w):
-        return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=-1
-        )
-
     w_q = _bulk_branches(jnp.maximum(q, 1e-12), r_eff, g, c, c_s, eps_inf)[0]
-    w_lo = 1e-7 * w_q
-    w_hi = w_q * (1.0 - 1e-11)
-    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root = _solve_bracketed_dispersion(
+        q, d, r_eff, g, wp, c, eps_inf, 1e-7 * w_q, w_q * (1.0 - 1e-11), pol="TM", parity=-1
+    )
     return jnp.where(q > 1e-10, w_root, 0.0)
 
 
@@ -540,13 +561,7 @@ def _solve_resonant_theta_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, m, pol: st
         ep = 1.0 - (wp / w) ** 2
         xi = eps_inf + (g * g) / jnp.maximum(om2 - w * w, 1e-24)
         nu = jnp.sqrt(jnp.maximum(q * q - (w / c) ** 2 * ep, 1e-30))
-        if pol == "TM" and parity == 1:
-            return ep * k * jnp.cos(th) + xi * nu * jnp.sin(th)
-        if pol == "TM" and parity == -1:
-            return ep * k * jnp.sin(th) - xi * nu * jnp.cos(th)
-        if pol == "TE" and parity == 1:
-            return k * jnp.sin(th) - nu * jnp.cos(th)
-        return k * jnp.cos(th) + nu * jnp.sin(th)
+        return _real_kappa_boundary_residual(th, k, nu, pol=pol, parity=parity, ep=ep, xi=xi)
 
     th_root, _, _ = solvers.bracketed(res_th, lo, hi, xtol=0.0, max_steps=100)
     k_root = 2.0 * th_root / d
@@ -555,35 +570,24 @@ def _solve_resonant_theta_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, m, pol: st
 
 def _solve_ss_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
     """Pure-JAX exact symmetric surface polariton SS (= TM_0) in (Omega^||, min(wp, w_+(pi/d)))."""
-    omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
     w_L = jnp.sqrt(r_eff + (g * g) / eps_inf)
     w_pi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[1]
     w_hi = jnp.minimum(wp * (1.0 - 1e-9), w_pi * (1.0 - 1e-9))
     w_lo = w_L * (1.0 + 1e-9)
-
-    def res(w):
-        return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=1
-        )
-
-    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
-    return w_root
+    return _solve_bracketed_dispersion(
+        q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, pol="TM", parity=1
+    )
 
 
 def _solve_as2_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
     """Pure-JAX exact antisymmetric surface polariton AS_2 in (Omega^||, min(wp, w_+(q)))."""
-    omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
     w_L = jnp.sqrt(r_eff + (g * g) / eps_inf)
     w_up_q = _bulk_branches(jnp.maximum(q, 1e-12), r_eff, g, c, c_s, eps_inf)[1]
     w_hi = jnp.minimum(wp * (1.0 - 1e-9), w_up_q * (1.0 - 1e-9))
     w_lo = w_L * (1.0 + 1e-9)
-
-    def res(w):
-        return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=-1
-        )
-
-    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root = _solve_bracketed_dispersion(
+        q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, pol="TM", parity=-1
+    )
     return jnp.where(q > 1e-9, w_root, w_L)
 
 
@@ -601,9 +605,7 @@ def _solve_upper_te_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: int):
         w = _bulk_branches(jnp.sqrt(q * q + k * k), r_eff, g, c, c_s, eps_inf)[1]
         ep = 1.0 - (wp / w) ** 2
         nu = jnp.sqrt(jnp.maximum(q * q - (w / c) ** 2 * ep, 1e-30))
-        if parity == 1:
-            return k * jnp.sin(th) - nu * jnp.cos(th)
-        return k * jnp.cos(th) + nu * jnp.sin(th)
+        return _real_kappa_boundary_residual(th, k, nu, pol="TE", parity=parity)
 
     th_root, _, _ = solvers.bracketed(res_th, lo, jnp.maximum(hi, lo + 1e-9), xtol=0.0, max_steps=100)
     k_root = 2.0 * th_root / d
@@ -954,9 +956,70 @@ def cavity_loss_self_energy(
 # ---------------------------------------------------------------------------
 
 
-def _boson_mode_free_energy(omega, beta, hbar):
-    """Exact harmonic-oscillator free energy ``0.5*hbar*w + (1/beta)*ln(1 - exp(-beta*hbar*w))``."""
-    return bosons.mode_free_energy(hbar * omega, beta)
+def _weighted_polariton_f0_and_sigma2(
+    params: FerroelectricParams,
+    r_eff: jax.Array,
+    T: jax.Array,
+    k_norm: jax.Array,
+    meas: jax.Array,
+    weight_lo: jax.Array | float,
+    weight_up: jax.Array | float,
+    *,
+    branches: tuple[jax.Array, jax.Array, jax.Array] | None = None,
+) -> tuple[jax.Array, jax.Array]:
+    r"""Shared polariton-branch free energy $f_0(r_{\mathrm{eff}})$ and fluctuation variance $\sigma^2(r_{\mathrm{eff}})$."""
+    beta = 1.0 / T
+    om2 = jnp.maximum(r_eff, 1e-15) + (params.c_s * k_norm) ** 2
+    g2 = (params.g**2) / params.eps_inf
+    if branches is None:
+        w_lo, w_up, w_L = _bulk_branches(k_norm, r_eff, params.g, params.c, params.c_s, params.eps_inf)
+    else:
+        w_lo, w_up, w_L = branches
+
+    f0_lo = bosons.mode_free_energy(params.hbar * w_lo, beta)
+    f0_up = bosons.mode_free_energy(params.hbar * w_up, beta)
+    f0_L = bosons.mode_free_energy(params.hbar * w_L, beta)
+    f0 = jnp.sum(
+        meas
+        * (
+            weight_lo * f0_lo
+            + weight_up * f0_up
+            + (f0_L if params.include_longitudinal else 0.0)
+        )
+    )
+
+    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
+    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
+    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
+
+    if params.weight_mode == "hf":
+        wk2 = (params.c * k_norm) ** 2 / params.eps_inf
+        diff = wk2 - om2 - g2
+        disc = jnp.sqrt(jnp.maximum(diff * diff + 4.0 * wk2 * g2, 1e-30))
+        dw_up_dr = 0.25 * (1.0 - diff / disc) / jnp.maximum(w_up, 1e-15)
+        dw_lo_dr = 0.25 * (1.0 + diff / disc) / jnp.maximum(w_lo, 1e-15)
+        dw_L_dr = 0.5 / jnp.maximum(w_L, 1e-15)
+        sig_integrand = (
+            weight_lo * dw_lo_dr * c_lo
+            + weight_up * dw_up_dr * c_up
+            + (dw_L_dr * c_L if params.include_longitudinal else 0.0)
+        )
+        return f0, (params.hbar / params.mass) * jnp.sum(meas * sig_integrand)
+
+    if params.weight_mode == "ashida_zeta":
+        g4 = params.g**4
+        z_lo = g4 / (g4 + (om2 - w_lo**2) ** 2)
+        z_up = g4 / (g4 + (om2 - w_up**2) ** 2)
+        z_L = g4 / (g4 + (om2 - w_L**2) ** 2)
+        denom = 2.0 * params.mass * jnp.sqrt(jnp.maximum(om2, 1e-15))
+        sig_integrand = (
+            weight_lo * z_lo * c_lo
+            + weight_up * z_up * c_up
+            + (z_L * c_L if params.include_longitudinal else 0.0)
+        ) / denom
+        return f0, params.hbar * jnp.sum(meas * sig_integrand)
+
+    raise ValueError(f"Unknown weight_mode {params.weight_mode!r}; expected 'hf' or 'ashida_zeta'.")
 
 
 def _bulk_f0_and_sigma2(
@@ -964,75 +1027,14 @@ def _bulk_f0_and_sigma2(
     r_eff: jax.Array,
     T: jax.Array,
 ) -> tuple[jax.Array, jax.Array]:
-    r"""Compute per-cell bulk Gaussian free energy $f_0(r_{\mathrm{eff}})$ and variance $\sigma^2(r_{\mathrm{eff}})$.
-
-    In ``weight_mode="hf"``, $\sigma^2 = (2/M)\partial f_0 / \partial r_{\mathrm{eff}}$
-    is evaluated analytically using the exact polariton Hellmann–Feynman derivative,
-    guaranteeing $\partial f_0 / \partial r_{\mathrm{eff}} = \tfrac{1}{2}M\sigma^2$
-    to machine precision (``< 1e-13``).
-    """
-    beta = 1.0 / T
-    # Build radial Gauss–Legendre grid via Layer-0 quadrature
+    r"""Compute per-cell bulk Gaussian free energy $f_0(r_{\mathrm{eff}})$ and variance $\sigma^2(r_{\mathrm{eff}})$."""
     grid = quadrature.QuadratureGrid.log_gauss_legendre(
         params.n_k_bulk, 0.0, 1.0, shift=-0.002
     )
     k = jnp.asarray(grid.nodes, dtype=r_eff.dtype) * params.lambda_c
     wk = jnp.asarray(grid.weights, dtype=r_eff.dtype) * params.lambda_c
     meas = params.unit_cell_volume * (k * k * wk) / (2.0 * (jnp.pi**2))
-
-    om2 = jnp.maximum(r_eff, 1e-15) + (params.c_s * k) ** 2
-    g2 = (params.g**2) / params.eps_inf
-    w_lo, w_up, w_L = _bulk_branches(k, r_eff, params.g, params.c, params.c_s, params.eps_inf)
-
-    f0_lo = _boson_mode_free_energy(w_lo, beta, params.hbar)
-    f0_up = _boson_mode_free_energy(w_up, beta, params.hbar)
-    f0_L = _boson_mode_free_energy(w_L, beta, params.hbar)
-    f0_integrand = 2.0 * (f0_lo + f0_up) + (f0_L if params.include_longitudinal else 0.0)
-    f0 = jnp.sum(meas * f0_integrand)
-
-    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
-    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
-    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
-
-    if params.weight_mode == "hf":
-        # Exact 2 * d(w_s)/d(r_eff) = w_s * g2 / (g2 * om2 + (om2 - w_s^2)^2) for transverse,
-        # and 1 / w_L for longitudinal. For a smooth limit as g -> 0,
-        # use exact analytic formula: d(w_s^2)/d(om2) = (w_s^2 - wk^2) / (2*w_s^2 - s)
-        wk2 = (params.c * k) ** 2 / params.eps_inf
-        diff = wk2 - om2 - g2
-        disc = jnp.sqrt(jnp.maximum(diff * diff + 4.0 * wk2 * g2, 1e-30))
-        # Exact derivatives without 0/0 at g = 0:
-        # d(w_up^2)/d(om2) = 0.5 * (1 - diff / disc)
-        # d(w_lo^2)/d(om2) = 0.5 * (1 + diff / disc)
-        dw_up2_dom2 = 0.5 * (1.0 - diff / disc)
-        dw_lo2_dom2 = 0.5 * (1.0 + diff / disc)
-        dw_up_dr = 0.5 * dw_up2_dom2 / jnp.maximum(w_up, 1e-15)
-        dw_lo_dr = 0.5 * dw_lo2_dom2 / jnp.maximum(w_lo, 1e-15)
-        dw_L_dr = 0.5 / jnp.maximum(w_L, 1e-15)
-        # df0 / dr_eff = sum meas * (hbar/2) * coth * dw/dr_eff
-        # sigma^2 = (2 / M) * df0 / dr_eff = (hbar / M) * sum meas * coth * dw/dr_eff
-        sig_integrand = (
-            2.0 * (dw_lo_dr * c_lo + dw_up_dr * c_up)
-            + (dw_L_dr * c_L if params.include_longitudinal else 0.0)
-        )
-        sigma2 = (params.hbar / params.mass) * jnp.sum(meas * sig_integrand)
-        return f0, sigma2
-
-    if params.weight_mode == "ashida_zeta":
-        # Literal Appendix G Eq. (G4): zeta(w) = g^4 / (g^4 + (om2 - w^2)^2)
-        g4 = params.g**4
-        z_lo = g4 / (g4 + (om2 - w_lo**2) ** 2)
-        z_up = g4 / (g4 + (om2 - w_up**2) ** 2)
-        z_L = g4 / (g4 + (om2 - w_L**2) ** 2)
-        denom = 2.0 * params.mass * jnp.sqrt(jnp.maximum(om2, 1e-15))
-        sig_integrand = (
-            2.0 * (z_lo * c_lo + z_up * c_up)
-            + (z_L * c_L if params.include_longitudinal else 0.0)
-        ) / denom
-        sigma2 = params.hbar * jnp.sum(meas * sig_integrand)
-        return f0, sigma2
-
-    raise ValueError(f"Unknown weight_mode {params.weight_mode!r}; expected 'hf' or 'ashida_zeta'.")
+    return _weighted_polariton_f0_and_sigma2(params, r_eff, T, k, meas, 2.0, 2.0)
 
 
 def _cavity_sigma2_integrand(
@@ -1061,7 +1063,6 @@ def _cavity_sigma2_integrand(
     and the sum tends to the bulk integral (a $k_z$ quadrature replaces the
     discrete sum once it would need more than ``n_kz_max`` terms).
     """
-    beta = 1.0 / T
     d = jnp.asarray(L_cavity, dtype=r_eff.dtype)
     Lc = params.lambda_c
 
@@ -1105,7 +1106,6 @@ def _cavity_sigma2_integrand(
     K_tot = jnp.sqrt(Q * Q + KZ * KZ)
     om2 = jnp.maximum(r_eff, 1e-15) + (params.c_s * K_tot) ** 2
     g2 = (params.g**2) / params.eps_inf
-    wk2 = (params.c * K_tot) ** 2 / params.eps_inf
     w_lo, w_up, w_L = _bulk_branches(K_tot, r_eff, params.g, params.c, params.c_s, params.eps_inf)
 
     # Metallic cladding penetration & Drude dispersive energy weight I_2 <= 1.
@@ -1156,51 +1156,9 @@ def _cavity_sigma2_integrand(
     wM_up = (1.0 + (params.omega_p / jnp.maximum(w_up, 1e-14)) ** 2) if params.norm_mode == "drude" else 1.0
     I2_up = jnp.where(is_guided_up, (0.5 * d) / (0.5 * d + wM_up * b2_up / nu_up), 1.0)
 
-    # Compute exact fluctuation variance sigma^2(r_eff)
-    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
-    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
-    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
-
-    if params.weight_mode == "hf":
-        diff = wk2 - om2 - g2
-        disc = jnp.sqrt(jnp.maximum(diff * diff + 4.0 * wk2 * g2, 1e-30))
-        dw_up_dr = 0.25 * (1.0 - diff / disc) / jnp.maximum(w_up, 1e-15)
-        dw_lo_dr = 0.25 * (1.0 + diff / disc) / jnp.maximum(w_lo, 1e-15)
-        dw_L_dr = 0.5 / jnp.maximum(w_L, 1e-15)
-        sig_integrand = (
-            (I2_tm + I2_te) * dw_lo_dr * c_lo
-            + 2.0 * I2_up * dw_up_dr * c_up
-            + (dw_L_dr * c_L if params.include_longitudinal else 0.0)
-        )
-        sigma2 = (params.hbar / params.mass) * jnp.sum(meas * sig_integrand)
-    elif params.weight_mode == "ashida_zeta":
-        g4 = params.g**4
-        z_lo = g4 / (g4 + (om2 - w_lo**2) ** 2)
-        z_up = g4 / (g4 + (om2 - w_up**2) ** 2)
-        z_L = g4 / (g4 + (om2 - w_L**2) ** 2)
-        denom = 2.0 * params.mass * jnp.sqrt(jnp.maximum(om2, 1e-15))
-        sig_integrand = (
-            (I2_tm + I2_te) * z_lo * c_lo
-            + 2.0 * I2_up * z_up * c_up
-            + (z_L * c_L if params.include_longitudinal else 0.0)
-        ) / denom
-        sigma2 = params.hbar * jnp.sum(meas * sig_integrand)
-    else:
-        raise ValueError(f"Unknown weight_mode {params.weight_mode!r}.")
-
-    # Bare (unprojected) Gaussian free energy at r_eff
-    f0_lo = _boson_mode_free_energy(w_lo, beta, params.hbar)
-    f0_up = _boson_mode_free_energy(w_up, beta, params.hbar)
-    f0_L = _boson_mode_free_energy(w_L, beta, params.hbar)
-    f0_raw = jnp.sum(
-        meas
-        * (
-            (I2_tm + I2_te) * f0_lo
-            + 2.0 * I2_up * f0_up
-            + (f0_L if params.include_longitudinal else 0.0)
-        )
+    return _weighted_polariton_f0_and_sigma2(
+        params, r_eff, T, K_tot, meas, I2_tm + I2_te, 2.0 * I2_up, branches=(w_lo, w_up, w_L)
     )
-    return f0_raw, sigma2
 
 
 def _cavity_sigma2_only(
@@ -1427,6 +1385,32 @@ def solve_ferroelectric_self_consistent(
     )
 
 
+def _uniaxial_fe_pe_diff(
+    params: FerroelectricParams,
+    T_val: jax.Array,
+    L_arr: jax.Array | None,
+    r_eff_min: float,
+) -> jax.Array:
+    """Signed uniaxial FE - PE free-energy difference (negative in FE, +1 if no FE branch)."""
+    st = solve_ferroelectric_self_consistent(params, T_val, L_arr, r_eff_min=r_eff_min)
+    return jnp.where(
+        jnp.isfinite(st.free_energy_fe),
+        st.free_energy_fe - st.free_energy_pe,
+        jnp.asarray(1.0, dtype=params.r.dtype),
+    )
+
+
+def _solve_phase_boundary_root(
+    criterion, lo: jax.Array, hi: jax.Array, *, direction: str, xtol: float
+) -> jax.Array:
+    """Expand bracket in `direction` and locate the critical root via `solvers.bracketed`."""
+    b_lo, b_hi, _ = solvers.expand_bracket(
+        criterion, lo, hi, direction=direction, max_expansions=10
+    )
+    root, _, _ = solvers.bracketed(criterion, b_lo, b_hi, xtol=xtol, max_steps=80)
+    return root
+
+
 def find_critical_temperature(
     params: FerroelectricParams,
     L_cavity: jax.Array | float | None = None,
@@ -1454,19 +1438,12 @@ def find_critical_temperature(
         order = 2
     else:
         def criterion(T_val):
-            st = solve_ferroelectric_self_consistent(params, T_val, L_arr, r_eff_min=r_eff_min)
-            # Negative in FE phase (f_fe < f_pe), positive in PE phase
-            return jnp.where(
-                jnp.isfinite(st.free_energy_fe),
-                st.free_energy_fe - st.free_energy_pe,
-                jnp.asarray(1.0, dtype=params.r.dtype),
-            )
+            return _uniaxial_fe_pe_diff(params, T_val, L_arr, r_eff_min)
         order = 1
 
     t_lo = jnp.asarray(T_min, dtype=params.r.dtype)
     t_hi = jnp.asarray(T_max, dtype=params.r.dtype)
-    t_lo, t_hi, _ = solvers.expand_bracket(criterion, t_lo, t_hi, direction="right", max_expansions=10)
-    T_c, _, _ = solvers.bracketed(criterion, t_lo, t_hi, xtol=xtol, max_steps=80)
+    T_c = _solve_phase_boundary_root(criterion, t_lo, t_hi, direction="right", xtol=xtol)
     st_c = solve_ferroelectric_self_consistent(
         params, jnp.where(jnp.isfinite(T_c), T_c, t_lo), L_arr, r_eff_min=r_eff_min
     )
@@ -1520,19 +1497,12 @@ def find_critical_tuning(
         )
 
     def crit_r(r_val):
-        p_tmp = copy.replace(params, r=r_val)
-        st = solve_ferroelectric_self_consistent(p_tmp, T_arr, L_arr, r_eff_min=r_eff_threshold)
-        return jnp.where(
-            jnp.isfinite(st.free_energy_fe),
-            st.free_energy_fe - st.free_energy_pe,
-            jnp.asarray(1.0, dtype=params.r.dtype),
-        )
+        return _uniaxial_fe_pe_diff(copy.replace(params, r=r_val), T_arr, L_arr, r_eff_threshold)
 
     sig_est = fluctuation_variance(params, jnp.maximum(r_thr, 1e-4), T_arr, L_arr)
     r_hi = jnp.asarray(1.0, dtype=params.r.dtype)
     r_lo = -jnp.maximum(30.0 * params.U * sig_est / params.mass, 10.0)
-    r_lo, r_hi, _ = solvers.expand_bracket(crit_r, r_lo, r_hi, direction="left", max_expansions=10)
-    r_c, _, _ = solvers.bracketed(crit_r, r_lo, r_hi, xtol=1e-9, max_steps=80)
+    r_c = _solve_phase_boundary_root(crit_r, r_lo, r_hi, direction="left", xtol=1e-9)
     p_c = copy.replace(params, r=r_c)
     st_c = solve_ferroelectric_self_consistent(p_c, T_arr, L_arr, r_eff_min=r_eff_threshold)
     return FerroelectricPhasePoint(

@@ -26,6 +26,7 @@ import jax.numpy as jnp
 from jax import Array, lax
 
 from ..geometry.tangent import safe_svd
+from ._batch import run_batched
 
 _PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
 
@@ -108,16 +109,6 @@ def _is_well_cond(
         & (r_inv > 0.0)
         & (r_m * r_inv < max_cond)
     )
-
-
-def _run_batched(fn, *args, ndim_base: tuple[int, ...]):
-    """Apply `fn` across arbitrary leading batch axes (0-overhead fast path when unbatched)."""
-    batch = args[0].shape[: args[0].ndim - ndim_base[0]]
-    if not batch:
-        return fn(*args)
-    flat = [a.reshape((-1,) + a.shape[len(batch) :]) for a in args]
-    out = jax.vmap(fn)(*flat)
-    return jax.tree.map(lambda x: x.reshape(batch + x.shape[1:]), out)
 
 
 # ---------------------------------------------------------------------------
@@ -332,7 +323,7 @@ def _batched_factor_and_parts(A: Array):
         val, G = _adj_from_congruence(t, L, s)
         return val, G, t, L, s
 
-    return _run_batched(_one, A, ndim_base=(2,))
+    return run_batched(_one, A, ndims=(2,))
 
 
 _batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature="(n,n),(n,n),(n,n),(n,n)->(),(n,n),(),(n,n)")
@@ -342,7 +333,7 @@ _batched_d1_jvp = jnp.vectorize(_d1_jvp_one, signature="(n,n),(n,n),(n,n),(n,n)-
 def _pf_adj_d1(
     A: Array, t: Array, L: Array, s: Array, G: Array, dA: Array
 ) -> tuple[Array, Array]:
-    return _run_batched(_d1_from_tls_one, A, t, L, s, G, dA, ndim_base=(2, 1, 2, 0, 2, 2))
+    return run_batched(_d1_from_tls_one, A, t, L, s, G, dA, ndims=(2, 1, 2, 0, 2, 2))
 
 
 @_pf_adj_d1.defjvp
@@ -599,7 +590,7 @@ def det_and_adjugate(M: Array) -> tuple[Array, Array]:
 
     def _singular(args):
         factors = safe_svd(lax.stop_gradient(args[0]))
-        return _run_batched(_det_and_adj_svd_one, args[0], *factors, ndim_base=(2, 2, 1, 2))
+        return run_batched(_det_and_adj_svd_one, args[0], *factors, ndims=(2, 2, 1, 2))
 
     return lax.cond(all_ok, _fast, _singular, (M, val0, inv0))
 

@@ -54,6 +54,7 @@ from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, write_a
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
+from gaussianx.observable.spectra import sorensen_filter
 from gaussianx.results import SolveResult
 from gaussianx.operator import (
     Hubbard,
@@ -1387,11 +1388,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         # short-to-intermediate K_{2k_F} (avoiding the r=1 singular impurity bond in the 4-pt stencil).
         y_u_cub, _ = sorensen_uniform_staggered(r_vals, K_r)
         K_U = -y_u_cub
-        ku_3pt = np.empty_like(K_r)
-        ku_3pt[0] = -0.5 * (K_r[0] + K_r[1])
-        ku_3pt[-1] = -0.5 * (K_r[-2] + K_r[-1])
-        ku_3pt[1:-1] = -(0.25 * K_r[:-2] + 0.5 * K_r[1:-1] + 0.25 * K_r[2:])
-        K_2kf = ((-1.0) ** (r_vals - 1)) * (-K_r - ku_3pt)
+        K_2kf = ((-1.0) ** (r_vals - 1)) * (-sorensen_filter(K_r, kind="staggered", order=1))
 
         e_val, n0_val, st_val, res_val = float(E_k), float(n0_k), int(steps_k), float(res_k)
         print(
