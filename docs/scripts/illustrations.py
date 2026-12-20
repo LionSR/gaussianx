@@ -965,7 +965,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Squaring each correlation before averaging keeps aligned and oppositely aligned pairs from canceling.",
         note="The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with itself, leaving a small background even at high field.",
     )
-    source = "lcgs_fermion/data_2611/minvar_figs1_2.npz"
+    source = "lcgs_fermion/data_2611/minvar_figs1_2.nc"
     initial, final = columns(source, "V4_init V4_opt")
     # Compare quantiles. The state at a given rank may change after optimization.
     ranks = np.arange(1, initial.size + 1)
@@ -994,7 +994,7 @@ def systems() -> Iterator[Illustration]:
         note="The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states independently before and after optimization, so a given rank can refer to different states.",
     )
 
-    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.npz"
+    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc"
     (fraction,) = columns(source, "kappa_L6")
     yield Illustration(
         "symmetry",
