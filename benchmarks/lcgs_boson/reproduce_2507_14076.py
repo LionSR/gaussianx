@@ -28,6 +28,7 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
+from gaussianx.dynamics import evolve_until_stationary
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
@@ -284,18 +285,19 @@ def run_ring_exact_curve(cfg: RingExactCurve, run: Run) -> dict[str, float]:
         i, G = int(i), float(FIG4_G[int(i)])
         rho = qutip.Qobj(np.asarray(rho_matrix), dims=vacuum._dims)
         H, jumps = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=G, gamma=1.0, eta=1.0, kappa=cfg.kappa).lindblad_operators(a)
-        t = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
-        rho = qutip.mesolve(H, rho, [0.0, t], jumps, options=options).states[-1]
-        obs = observe(rho)
-        while True:
-            rho = qutip.mesolve(H, rho, [0.0, 1.0], jumps, options=options).states[-1]
-            t += 1.0
-            new = observe(rho)
-            change, obs = float(np.max(np.abs(new - obs))), new
-            if change < cfg.steady_tol or t >= cfg.max_time:
-                break
+        t_init = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
+        res = evolve_until_stationary(
+            lambda st, dt: qutip.mesolve(H, st, [0.0, dt], jumps, options=options).states[-1],
+            rho,
+            observe,
+            t_init=t_init,
+            step_dt=1.0,
+            tol=cfg.steady_tol,
+            max_time=cfg.max_time,
+        )
+        rho, obs = res.value
         values = np.array(values)
-        values[:, i] = [*obs, np.real(rho.diag())[at_edge].sum(), change, t]
+        values[:, i] = [*obs, np.real(rho.diag())[at_edge].sum(), res.residual, res.aux["time"]]
         print(f"  {cfg.slug} G={G:g}: " + " ".join(f"{k}={v:.6g}" for k, v in zip(EXACT_KEYS, values[:, i])), flush=True)
         return rho.full(), values, np.asarray(i + 1)
 
@@ -304,7 +306,7 @@ def run_ring_exact_curve(cfg: RingExactCurve, run: Run) -> dict[str, float]:
     curve = {"G": FIG4_G, **dict(zip(EXACT_KEYS, values, strict=True))}
     run.save_arrays(curve, dims=dict.fromkeys(curve, ("G",)))
     return {"max_edge": float(values[2].max()), "max_drift": float(values[3].max()),
-            "capped": int(np.sum(values[4] >= cfg.max_time)), "wall_time_s": time.perf_counter() - t0}
+            "capped": int(np.sum((values[4] >= cfg.max_time) & (values[3] >= cfg.steady_tol))), "wall_time_s": time.perf_counter() - t0}
 
 
 def ring_exact_runs() -> list[RingExactCurve]:
@@ -383,7 +385,7 @@ def _lattice_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
     return o["n_mean"], o["parity"], o["trace"]
 
 
-def _lattice_seed(L: int, *, displaced: bool) -> WignerGaussianSum:
+def _lattice_seed(L: int, n_pairs: int = FIG6_PAIRS, *, displaced: bool) -> WignerGaussianSum:
     r"""Fig. 6/8 start near vacuum, or the displaced Fig. 7 start ($n(0) \approx 0.6$)."""
     kw = (
         dict(alpha_spread=0.1, beta_spread=0.05, squeeze_spread=0.02, alpha_offset=0.78, seed=99)
@@ -391,7 +393,7 @@ def _lattice_seed(L: int, *, displaced: bool) -> WignerGaussianSum:
         else dict(alpha_spread=0.25, beta_spread=0.15, squeeze_spread=0.05, alpha_offset=0.25, seed=20 + L)
     )
     return WignerGaussianSum.from_vacuum_spectators(
-        L * L, FIG6_PAIRS, cov_kind="squeezed_cartesian", even_parity=True, spectator_weight=1e-3, **kw
+        L * L, n_pairs, cov_kind="squeezed_cartesian", even_parity=True, spectator_weight=1e-3, **kw
     )
 
 
@@ -419,31 +421,38 @@ def lattice_runs() -> list[LatticeRun]:
 
 
 def run_lattice(cfg: LatticeRun, run: Run) -> dict[str, float]:
-    """Evolve in spans of `CHECKPOINT_SPAN`, saved with `Run.checkpointed`; store n, P and the trace."""
+    """Evolve in spans of at most `CHECKPOINT_SPAN`, saved with `Run.checkpointed`; store n, P and the trace."""
+    if cfg.t_final <= 0.0:
+        raise ValueError(f"t_final must be positive, got {cfg.t_final}.")
     spec = KerrLatticeSpec.square_2d(cfg.L, U=40.0, Delta=-20.0, G=cfg.G, J=20.0, gamma=1.0, eta=1.0)
-    n_spans = round(cfg.t_final / CHECKPOINT_SPAN)
-    per_span = round(LATTICE_SAVES_PER_UNIT * CHECKPOINT_SPAN)
+    n_full = int(math.floor(float(cfg.t_final) / CHECKPOINT_SPAN + 1e-12))
+    rem = float(cfg.t_final) - n_full * CHECKPOINT_SPAN
+    spans = [CHECKPOINT_SPAN] * n_full + ([rem] if rem > 1e-12 else [])
+    span_starts = [k * CHECKPOINT_SPAN for k in range(len(spans))]
+    span_saves = [max(1, round(LATTICE_SAVES_PER_UNIT * s)) for s in spans]
+    offsets = [0, *itertools.accumulate(span_saves)]
     t0_wall = time.perf_counter()
 
     def advance(carry):
         state, series, k = carry
         k = int(k)
+        span_t, n_save, t_start, idx = spans[k], span_saves[k], span_starts[k], offsets[k]
         new, ts, obs = evolve_wigner_vmg(
-            state, spec, t_final=CHECKPOINT_SPAN, dt=cfg.dt, n_save=per_span, reg=cfg.reg,
+            state, spec, t_final=span_t, dt=cfg.dt, n_save=n_save, reg=cfg.reg,
             preserve_trace=True, peak_normalized=False, integrator="rk4", observe=_lattice_observe,
         )
-        rows = jnp.stack([jnp.asarray(ts) + k * CHECKPOINT_SPAN, *obs])
-        series = series.at[:, k * per_span : (k + 1) * per_span + 1].set(rows)
-        print(f"  {cfg.slug}: t={(k + 1) * CHECKPOINT_SPAN:g} n={float(obs[0][-1]):.5f} P={float(obs[1][-1]):.5f}", flush=True)
+        rows = jnp.stack([jnp.asarray(ts) + t_start, *obs])
+        series = series.at[:, idx : idx + n_save + 1].set(rows)
+        print(f"  {cfg.slug}: t={t_start + span_t:g} n={float(obs[0][-1]):.5f} P={float(obs[1][-1]):.5f}", flush=True)
         return new, series, jnp.asarray(k + 1)
 
     with jax.enable_x64():
         init = (
-            _lattice_seed(cfg.L, displaced=cfg.displaced),
-            jnp.full((4, n_spans * per_span + 1), jnp.nan, dtype=jnp.float64),
+            _lattice_seed(cfg.L, cfg.n_pairs, displaced=cfg.displaced),
+            jnp.full((4, offsets[-1] + 1), jnp.nan, dtype=jnp.float64),
             jnp.asarray(0),
         )
-        _, series, _ = run.checkpointed(init, advance, lambda c: int(c[2]) >= n_spans)
+        _, series, _ = run.checkpointed(init, advance, lambda c: int(c[2]) >= len(spans))
     series = dict(zip(("t", "n", "P", "trace"), np.asarray(series), strict=True))
     run.save_arrays(series, dims=dict.fromkeys(series, ("t",)))
     return {
@@ -484,6 +493,9 @@ def compute_figs6_7_8_2d_bh():
         by_size.setdefault((cfg.L, cfg.displaced), []).append(Run.of(cfg, RUNS_ROOT))
     done = [L for L in FIG6_L if all(r.complete for r in by_size[L, False])]
     if done:
+        for L in _LATTICE_SIZES:
+            for prefix in ("ts", "P_gc", "P_ss", "P_ss_std", "n_ss", "n_ss_std", "lam"):
+                out.pop(f"{prefix}_L{L}", None)
         out |= {"L_list": np.asarray(done), "G_grid": FIG6_G, "n_pairs": np.asarray(FIG6_PAIRS)}
     for L in done:
         runs = by_size[L, False]

@@ -316,3 +316,51 @@ def test_yoshida4_weights_and_model_splitting():
         for sub_h in (w1 * dt_fp, w0 * dt_fp, w1 * dt_fp):
             X_ref = fp.evolve_1d_ramsey(H1d, X_ref, sub_h, n_steps=1, order=2, n_fp=8).X_final
         assert_allclose(r4.X_final, X_ref, atol=1e-14, rtol=1e-14)
+
+
+def test_evolve_until_stationary():
+    """`dynamics.evolve_until_stationary` relaxes a host propagator until observables settle or caps cleanly."""
+    from gaussianx.results import NotConverged
+
+    # Exact relaxation y(t) = y_ss + (y0 - y_ss) * exp(-gamma * t)
+    y_ss = np.array([1.25, -0.35])
+    gamma = 1.0
+
+    def advance(state, dt):
+        return y_ss + (state - y_ss) * np.exp(-gamma * dt)
+
+    res = dynamics.evolve_until_stationary(
+        advance, np.array([0.0, 0.0]), lambda s: s, t_init=2.0, step_dt=1.0, tol=1e-5, max_time=30.0
+    ).checked()
+    state, obs = res.value
+    assert res.converged
+    assert res.residual < 1e-5
+    assert_allclose(state, obs, atol=0.0)
+    assert_allclose(obs, y_ss, atol=2e-5)
+    assert res.aux["time"] == 2.0 + res.steps
+
+    # Capped run with a short final truncated step (max_time - t_init = 2.5 with step_dt = 1.0):
+    # scaling the final partial-interval change by step_dt / dt prevents false convergence.
+    slow = dynamics.evolve_until_stationary(
+        lambda s, dt: y_ss + (s - y_ss) * np.exp(-0.05 * dt),
+        np.array([0.0, 0.0]),
+        lambda s: s,
+        t_init=1.0,
+        step_dt=1.0,
+        tol=0.05,
+        max_time=3.5,
+    )
+    assert not slow.converged
+    assert slow.steps == 3
+    assert_allclose(slow.aux["time"], 3.5, atol=1e-14)
+    with pytest.raises(NotConverged):
+        slow.checked()
+
+    for kwargs in (
+        {"step_dt": 0.0},
+        {"t_init": -1.0},
+        {"t_init": 5.0, "max_time": 5.0},
+        {"tol": 0.0},
+    ):
+        with pytest.raises(ValueError):
+            dynamics.evolve_until_stationary(advance, np.zeros(2), lambda s: s, **kwargs)
