@@ -16,7 +16,7 @@
   </nav>
 </header>
 <main class="slides">
-  <h1>Which method should I pick?</h1>
+  <h1>Method selection</h1>
   <div class="picker" role="group" aria-label="Choose a system">
     {% for plate, description in slides %}
     <input type="radio" name="slide" id="show-{{ plate.key }}" aria-controls="{{ plate.key }}"{% if loop.first %} checked{% endif %}>

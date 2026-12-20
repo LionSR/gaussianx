@@ -23,7 +23,9 @@ The optional **Use a coding assistant** section includes the paper, settings and
 
 [File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
 
-### What counts as evidence?
+<a id="what-counts-as-evidence"></a>
+
+### Evidence requirements
 
 - **Check a source** Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
