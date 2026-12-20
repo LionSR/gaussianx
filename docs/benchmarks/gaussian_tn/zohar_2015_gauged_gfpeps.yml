@@ -75,7 +75,7 @@ notes:
       target: {transfer_operator: one row or two rows, gap: as defined by the authors}
       observables: [gap]
     body: |-
-      The paper defines the gap from the two largest eigenvalues of the transfer matrix and does not say whether that matrix spans one row or two. Rows of even and odd vertices differ, with $\mathcal{T}_{\mathrm{odd}=\mathcal{T}_{\mathrm{even}^\dagger$. We use $\Delta=1-\lambda_2/\lambda_1$ of $\mathcal{T}_{\mathrm{odd}\mathcal{T}_{\mathrm{even}$.
+      The paper defines the gap from the two largest eigenvalues of the transfer matrix and does not say whether that matrix spans one row or two. Rows of even and odd vertices differ, with $\mathcal{T}_{\mathrm{odd}}=\mathcal{T}_{\mathrm{even}}^\dagger$. We use $\Delta=1-\lambda_2/\lambda_1$ of $\mathcal{T}_{\mathrm{odd}}\mathcal{T}_{\mathrm{even}}$.
 
       In [Fig. 18][fig18] this gives $0.941$ and $0.762$ at $y=0$ and $0.65$, where the plot shows $0.93$ and $0.75$. A gap per single row, $1-\sqrt{\lambda_2/\lambda_1}$, gives $0.757$ and $0.512$. The same definition matches three curves of [Fig. 13][fig13] at all $t$.
     next_check: Confirm the definition of the transfer matrix in the authors' code or text.

@@ -34,23 +34,23 @@ def main():
     # 2. Cartan-entangled GCS ground state in Chart B via Schur natural gradient
     w0 = jnp.broadcast_to(jnp.eye(2, dtype=jnp.complex128), (N, 2, 2))
     M0 = 0.05 * J_zz
-    st0 = ng.models.qsk.ChartBState(prod.phi, w0, M0)
+    st0 = ng.models.qsk.ChartBState(prod.value, w0, M0)
     gcs = ng.models.qsk.optimize_chart_b(H, st0, max_steps=200, tol=1e-8)
 
     # 3. Exact 2^N diagonalization benchmark & exact half-chain Rényi-2 entropy
     E_exact = _exact_qsk_ground_energy(np.asarray(J_zz), g)
     s2 = float(
         ng.observable.entanglement.renyi2_entropy(
-            gcs.state.phi, gcs.state.M, tuple(range(N // 2))
+            gcs.value.phi, gcs.value.M, tuple(range(N // 2))
         )
     )
     print(
-        f"N={N} QSK (g={g}): E_prod = {float(prod.energy):.6f}, "
-        f"E_GCS = {float(gcs.energy):.6f}, E_exact = {E_exact:.6f}"
+        f"N={N} QSK (g={g}): E_prod = {float(prod.objective):.6f}, "
+        f"E_GCS = {float(gcs.objective):.6f}, E_exact = {E_exact:.6f}"
     )
     print(f"Half-chain Cartan Rényi-2 entropy = {s2:.6f} nats")
-    assert float(gcs.energy) < float(prod.energy) - 1e-3
-    assert float(gcs.energy) >= E_exact - 1e-10
+    assert float(gcs.objective) < float(prod.objective) - 1e-3
+    assert float(gcs.objective) >= E_exact - 1e-10
     assert s2 > 0.0
 
 

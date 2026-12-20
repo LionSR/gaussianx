@@ -109,9 +109,9 @@ def test_variational_ansatz_is_exact_for_one_excitation(chain_ansatz):
         exact = bi.single_excitation_bound_state(bi.BosonImpurityModel(Delta, Omega))
         ansatz = chain_ansatz(Delta, Omega, 1.0)
         assert ansatz.converged
-        np.testing.assert_allclose(ansatz.energy, exact.energy, atol=1e-12)
-        np.testing.assert_allclose(ansatz.amplitudes[0] ** 2, exact.impurity_weight, atol=1e-6)
-        np.testing.assert_allclose(ansatz.xi_g, exact.xi, rtol=1e-6)
+        np.testing.assert_allclose(ansatz.objective, exact.energy, atol=1e-12)
+        np.testing.assert_allclose(ansatz.aux["amplitudes"][0] ** 2, exact.impurity_weight, atol=1e-6)
+        np.testing.assert_allclose(ansatz.aux["xi_g"], exact.xi, rtol=1e-6)
 
 
 @pytest.mark.parametrize(("Delta", "Omega"), PATHS)
@@ -121,13 +121,13 @@ def test_variational_energy_bounds_and_approaches_the_exact_one(folded_ansatz, D
         exact = bi.exact_fock_bound_state(model, N)
         ansatz = folded_ansatz(Delta, Omega, float(N))
         assert ansatz.converged
-        excess = float(ansatz.energy - exact.energy)
+        excess = float(ansatz.objective - exact.energy)
         assert 0.0 < excess < 3e-4
-        np.testing.assert_allclose(ansatz.xi_g, exact.xi_g, rtol=0.02)
-        np.testing.assert_allclose(ansatz.xi_e, exact.xi_e, rtol=0.02)
-        np.testing.assert_allclose(ansatz.amplitudes[0] ** 2, exact.impurity_occupation, atol=5e-3)
+        np.testing.assert_allclose(ansatz.aux["xi_g"], exact.xi_g, rtol=0.02)
+        np.testing.assert_allclose(ansatz.aux["xi_e"], exact.xi_e, rtol=0.02)
+        np.testing.assert_allclose(ansatz.aux["amplitudes"][0] ** 2, exact.impurity_occupation, atol=5e-3)
         np.testing.assert_allclose(
-            ansatz.correlation_eigenvalues[:2], exact.correlation_eigenvalues[:2], atol=5e-3
+            ansatz.aux["correlation_eigenvalues"][:2], exact.correlation_eigenvalues[:2], atol=5e-3
         )
         # Fig. 4(a): two dominant eigenvalues, the rest of the trace below 2e-3.
         assert 0.0 < N - float(jnp.sum(exact.correlation_eigenvalues[:2])) < 2e-3
@@ -138,22 +138,22 @@ def test_infinite_chain_ansatz_against_the_two_excitation_t_matrix(chain_ansatz)
     exact = bi.exact_two_excitation_bound_state(bi.BosonImpurityModel.folded_chain(0.0, 0.5, 200))
     ansatz = chain_ansatz(0.0, 0.5, 2.0)
     assert exact.residual < 1e-12
-    assert 0.0 < float(ansatz.energy - exact.energy) < 3e-4
+    assert 0.0 < float(ansatz.objective - exact.energy) < 3e-4
     # The two-mode ansatz misses part of the tail of the |g> component: xi_g is 2.1% short here.
-    np.testing.assert_allclose(ansatz.xi_g, exact.xi_g, rtol=0.03)
-    assert ansatz.xi_g < exact.xi_g
-    np.testing.assert_allclose(ansatz.xi_e, exact.xi_e, rtol=0.01)
+    np.testing.assert_allclose(ansatz.aux["xi_g"], exact.xi_g, rtol=0.03)
+    assert ansatz.aux["xi_g"] < exact.xi_g
+    np.testing.assert_allclose(ansatz.aux["xi_e"], exact.xi_e, rtol=0.01)
 
 
 def test_ansatz_correlation_spectrum_is_the_closed_form_of_the_paper(chain_ansatz):
     for N in (2.0, 5.0):
         ansatz = chain_ansatz(0.0, 0.5, N)
-        beta = ansatz.amplitudes[1]
+        beta = ansatz.aux["amplitudes"][1]
         root = jnp.sqrt(N**2 - 4.0 * (N - 1.0) * (1.0 - beta**2) ** 2)
         np.testing.assert_allclose(
-            ansatz.correlation_eigenvalues, [0.5 * (N + root), 0.5 * (N - root), 0.0], atol=1e-12
+            ansatz.aux["correlation_eigenvalues"], [0.5 * (N + root), 0.5 * (N - root), 0.0], atol=1e-12
         )
-        np.testing.assert_allclose(jnp.sum(ansatz.amplitudes**2), 1.0, atol=1e-12)
+        np.testing.assert_allclose(jnp.sum(ansatz.aux["amplitudes"]**2), 1.0, atol=1e-12)
 
 
 def test_weak_coupling_scaling_exponents(chain_ansatz):
@@ -162,7 +162,7 @@ def test_weak_coupling_scaling_exponents(chain_ansatz):
 
     def exponent(Delta, field):
         a, b = chain_ansatz(Delta, low, 3.0), chain_ansatz(Delta, high, 3.0)
-        value = (lambda s: s.energy - min(Delta, 0.0)) if field == "energy" else (lambda s: getattr(s, field))
+        value = (lambda s: s.objective - min(Delta, 0.0)) if field == "energy" else (lambda s: s.aux[field])
         return float(jnp.log(jnp.abs(value(b) / value(a))) / np.log(high / low))
 
     np.testing.assert_allclose(exponent(-0.2, "energy"), 2.0, atol=0.02)
@@ -171,10 +171,10 @@ def test_weak_coupling_scaling_exponents(chain_ansatz):
     np.testing.assert_allclose(exponent(0.0, "xi_g"), -2.0 / 3.0, atol=0.01)
     np.testing.assert_allclose(exponent(0.0, "xi_e"), -2.0 / 3.0, atol=0.01)
     # NP_II: E_N -> -N Omega^4 / (4 Delta^2 J), all bosons in the single-excitation bound state.
-    np.testing.assert_allclose(chain_ansatz(0.2, low, 3.0).energy, -3.0 * low**4 / (4.0 * 0.2**2), rtol=0.02)
+    np.testing.assert_allclose(chain_ansatz(0.2, low, 3.0).objective, -3.0 * low**4 / (4.0 * 0.2**2), rtol=0.02)
     # PG: E_N - Delta -> -Omega^2 / sqrt(|Delta| (|Delta| + 4J)), the Lamb shift of the impurity.
     np.testing.assert_allclose(
-        chain_ansatz(-0.2, low, 3.0).energy + 0.2, -(low**2) / np.sqrt(0.2 * 4.2), rtol=0.02
+        chain_ansatz(-0.2, low, 3.0).objective + 0.2, -(low**2) / np.sqrt(0.2 * 4.2), rtol=0.02
     )
 
 
@@ -187,7 +187,7 @@ def test_jaynes_cummings_limit(chain_ansatz):
         )
     # On the chain the limit is a lower bound, approached to relative order W / Omega.
     for N in (1.0, 3.0):
-        energy = chain_ansatz(0.5, 100.0, N).energy
+        energy = chain_ansatz(0.5, 100.0, N).objective
         limit = bi.jaynes_cummings_energy(N, 0.5, 100.0)
         assert 0.0 < float(energy - limit) < 0.04 * abs(float(limit))
 
@@ -199,7 +199,7 @@ def test_frohlich_perturbation_theory_in_its_range(chain_ansatz):
         shift = min(Delta, 0.0)
         for N in (1, 4):
             perturbative = bi.frohlich_bound_state_energy(model, N)
-            ansatz = chain_ansatz(Delta, Omega, float(N)).energy
+            ansatz = chain_ansatz(Delta, Omega, float(N)).objective
             if Delta < 0 and N == 1:
                 np.testing.assert_allclose(perturbative, single, atol=1e-14)
                 continue
@@ -223,18 +223,18 @@ def test_frohlich_perturbation_theory_in_its_range(chain_ansatz):
 def test_variational_ansatz_on_a_square_lattice():
     model = bi.BosonImpurityModel.periodic(0.3, 0.8, (5, 5))
     np.testing.assert_allclose(
-        bi.variational_bound_state(model, 1.0).energy, bi.single_excitation_bound_state(model).energy, atol=1e-12
+        bi.variational_bound_state(model, 1.0).objective, bi.single_excitation_bound_state(model).energy, atol=1e-12
     )
     exact = bi.exact_two_excitation_bound_state(model)
     ansatz = bi.variational_bound_state(model, 2.0)
-    assert 0.0 < float(ansatz.energy - exact.energy) < 1e-4
-    np.testing.assert_allclose(ansatz.xi_g, exact.xi_g, rtol=5e-3)
-    np.testing.assert_allclose(ansatz.xi_e, exact.xi_e, rtol=5e-3)
+    assert 0.0 < float(ansatz.objective - exact.energy) < 1e-4
+    np.testing.assert_allclose(ansatz.aux["xi_g"], exact.xi_g, rtol=5e-3)
+    np.testing.assert_allclose(ansatz.aux["xi_e"], exact.xi_e, rtol=5e-3)
 
 
 @pytest.mark.slow
 def test_variational_sweep_under_vmap(chain_ansatz):
     omegas = jnp.asarray([0.3, 0.5])
     sweep = jax.vmap(lambda Omega: bi.variational_bound_state(bi.BosonImpurityModel(0.0, Omega), 2.0))(omegas)
-    np.testing.assert_allclose(sweep.energy[1], chain_ansatz(0.0, 0.5, 2.0).energy, atol=1e-11)
-    assert sweep.energy[1] < sweep.energy[0] < 0.0
+    np.testing.assert_allclose(sweep.objective[1], chain_ansatz(0.0, 0.5, 2.0).objective, atol=1e-11)
+    assert sweep.objective[1] < sweep.objective[0] < 0.0
