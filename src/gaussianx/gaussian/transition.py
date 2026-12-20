@@ -940,7 +940,7 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
     with `h` of shape `(N, N)` and the spin-orbitals ordered $(\downarrow, \uparrow)$. The frames may mix the
     two spins (generalized Hartree–Fock). Pairs whose overlap matrix $U_a^\dagger U_b$ has condition number
     below $10^5$ use one inverse and only the site-diagonal transition densities, in
-    $O(N^2 N_{\mathrm{occ}} + N N_{\mathrm{occ}}^2 + N_{\mathrm{occ}}^3)$. The other pairs, in groups of 16,
+    $O(N^2 N_{\mathrm{occ}} + N N_{\mathrm{occ}}^2 + N_{\mathrm{occ}}^3)$. The other pairs, in up to 64 groups,
     go through the division-free biorthogonal SVD, exact and differentiable at $S_{ab} = 0$, at
     $O(N N_{\mathrm{occ}}^3)$ each.
     """
@@ -966,23 +966,29 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
     S, E = _spinor_hubbard_fast(Ua, Ub, M, S0, Minv0, h, U_vec)
 
     def _add_singular(SE):
-        group = max(1, min(16, size))
+        # Singular pairs first, in at most 64 groups; `size` marks an empty slot. Each group is a batch
+        # of its own, gathered beforehand so that reverse mode accumulates no full-batch cotangent per group.
+        group = -(-size // min(64, size))
         n_groups = -(-size // group)
-        # Indices of the singular pairs first; `size` marks an empty slot.
         idx = jnp.nonzero(~ok.reshape(-1), size=n_groups * group, fill_value=size)[0]
-        ua, ub = (jnp.broadcast_to(x, (*batch, n2, n_occ)).reshape((size, n2, n_occ)) for x in (Ua, Ub))
+        pair = jnp.unravel_index(jnp.minimum(idx, size - 1), batch)
         h2 = jnp.zeros((n2, n2), dtype=dtype).at[:n, :n].set(h).at[n:, n:].set(h)
 
-        def _group(g_idx):
-            take = jnp.minimum(g_idx, size - 1)
+        def _take(x):  # frames of the listed pairs, gathered without broadcasting `x` to the batch
+            x = x.reshape((1,) * (len(batch) + 2 - x.ndim) + x.shape)
+            sel = tuple(i if d > 1 else jnp.zeros_like(i) for d, i in zip(x.shape[:-2], pair))
+            return x[sel].reshape((n_groups, group, n2, n_occ))
+
+        def _group(args):
+            g_idx, a, b = args
             return lax.cond(
                 g_idx[0] < size,
-                lambda t: jax.vmap(lambda a, b: _spinor_hubbard_one(a, b, h2, U_vec))(ua[t], ub[t]),
-                lambda t: (jnp.zeros(group, dtype), jnp.zeros(group, dtype)),
-                take,
+                lambda ab: jax.vmap(lambda x, y: _spinor_hubbard_one(x, y, h2, U_vec))(*ab),
+                lambda ab: (jnp.zeros(group, dtype), jnp.zeros(group, dtype)),
+                (a, b),
             )
 
-        s_g, e_g = lax.map(jax.checkpoint(_group), idx.reshape((n_groups, group)))
+        s_g, e_g = lax.map(jax.checkpoint(_group), (idx.reshape((n_groups, group)), _take(Ua), _take(Ub)))
         return tuple(
             x.reshape(-1).at[idx].add(y.reshape(-1), mode="drop").reshape(batch) for x, y in zip(SE, (s_g, e_g))
         )

@@ -145,7 +145,7 @@ def projected_hamiltonian_matrix(
 
 def _min_step_pairs() -> int:
     """Smallest number of (branch, image) pairs per scan step: GPUs need larger batches than CPUs."""
-    return 16384 if jax.default_backend() == "gpu" else 1024
+    return 65536 if jax.default_backend() == "gpu" else 1024
 
 
 def _pad_blocks(x: Array, n_blocks: int, size: int) -> Array:
@@ -171,7 +171,7 @@ def projected_row_matrix_elements(
     the new branch itself; `h_vec`, `h_diag` insert the operator. `perms` is as in
     `projected_hamiltonian_matrix`. For `SlaterKet` and `SpinSlater` branches, the (branch, image)
     pairs are contracted in steps of a rematerialized scan, each with `min(chunk_size, Q)` images and
-    as many branches as fit in `max(chunk_size, P)` pairs ($P = 1024$ on CPU, $16384$ on GPU), so that
+    as many branches as fit in `max(chunk_size, P)` pairs ($P = 1024$ on CPU, $65536$ on GPU), so that
     reverse-mode memory is set by `chunk_size` and not by the number of branches (`None`: all pairs at
     once). Each step picks the well-conditioned or the singular contraction for itself.
     """
