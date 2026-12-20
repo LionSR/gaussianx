@@ -105,9 +105,17 @@ def test_field_errors_propagate():
         driver.ImaginaryTime(Broken(), vqs.BosonGaussian.vacuum(1), dt=0.01).run(1)
 
 
-@pytest.mark.parametrize("solver", ["flow", "lbfgs", ng.minimizers.LBFGS(memory=4), ng.minimizers.LBFGS(radius=0.5)])
-def test_driver_ground_state_pluggable_solvers(solver):
-    """driver.GroundState supports pluggable Riemannian/flow solvers across manifolds."""
+@pytest.mark.parametrize(
+    "solver",
+    [
+        ng.minimizers.ImaginaryTimeFlow(0.05, 1e-7, 1500, retract_every=10),
+        "lbfgs",
+        ng.minimizers.LBFGS(memory=4),
+        ng.minimizers.LBFGS(radius=0.5),
+    ],
+)
+def test_ground_state_solvers(solver):
+    """`minimizers.minimize` reaches the ground state by flow or L-BFGS across manifolds."""
     with jax.enable_x64():
         h_b = jnp.diag(jnp.array([2.0, 1.5, 1.6, 1.2]))
         H_b = operator.Harmonic(h_b, jnp.array([0.3, -0.2, 0.1, 0.2]))
@@ -116,9 +124,7 @@ def test_driver_ground_state_pluggable_solvers(solver):
         f_b = jnp.array([0.3, -0.2, 0.1, 0.2])
         E_ref = float(0.5 * jnp.sum(omega) - f_b @ jnp.linalg.solve(h_b, f_b))
 
-        gs = driver.GroundState(H_b, bg0, dt=0.05, solver=solver, retract_every=10).solve(
-            tol=1e-7, max_steps=1500
-        ).checked()
+        gs = ng.minimizers.minimize(H_b, bg0, solver, tol=1e-7, max_steps=1500).checked()
         assert_allclose(gs.value.expect(H_b), E_ref, atol=1e-7)
         assert float(bosons.purity_defect(gs.value.Gamma_b)) < 1e-10
 
@@ -133,13 +139,13 @@ def test_driver_ground_state_pluggable_solvers(solver):
         sun0 = vqs.SUnCoherent(
             jnp.broadcast_to(jnp.eye(3, dtype=jnp.complex128), (2, 3, 3))
         ).perturb(jax.random.PRNGKey(5), scale=0.4)
-        gs_sun = driver.GroundState(H_sun, sun0, solver="lbfgs").solve(tol=1e-8, max_steps=300).checked()
+        gs_sun = ng.minimizers.minimize(H_sun, sun0, tol=1e-8, max_steps=300).checked()
         assert_allclose(gs_sun.value.expect(H_sun), -2.0, atol=1e-8)
 
 
 @pytest.mark.parametrize("solver", ["flow", "lbfgs", ng.minimizers.LBFGS(memory=4)])
-def test_driver_free_energy_pluggable_solvers(solver):
-    """driver.FreeEnergy supports pluggable solvers on thermal bosons and fermions and matches exact F(T)."""
+def test_free_energy_solvers(solver):
+    """`minimizers.minimize` at `T > 0` matches the exact F(T) of thermal bosons and fermions."""
     with jax.enable_x64():
         T = 0.7
         # 1. Thermal BosonGaussian harmonic oscillator: exact F = T * sum log(2 sinh(omega / (2T))).
@@ -149,9 +155,8 @@ def test_driver_free_energy_pluggable_solvers(solver):
         F_exact_b = float(T * jnp.sum(jnp.log(2.0 * jnp.sinh(omega / (2.0 * T)))))
 
         bg_init = vqs.BosonGaussian(jnp.array([0.4, -0.3, 0.2, -0.1]), 2.5 * jnp.eye(4))
-        fe_b = driver.FreeEnergy(H_b, bg_init, dt=0.04, T=T, solver=solver).solve(
-            tol=1e-7, max_steps=1500
-        ).checked()
+        flow = {"dt": 0.04} if solver == "flow" else {}
+        fe_b = ng.minimizers.minimize(H_b, bg_init, solver, T=T, tol=1e-7, max_steps=1500, **flow).checked()
         F_b = float(fe_b.value.expect(H_b) - T * fe_b.value.entropy())
         assert bool(fe_b.value.is_mixed_interior())
         assert_allclose(F_b, F_exact_b, atol=1e-7)
@@ -163,9 +168,8 @@ def test_driver_free_energy_pluggable_solvers(solver):
         F_exact_f = float(-T * jnp.sum(jnp.logaddexp(0.0, -eps / T)))
 
         fg_init = vqs.FermionGaussian(0.5 * jnp.eye(6, dtype=jnp.float64))
-        fe_f = driver.FreeEnergy(H_f, fg_init, dt=0.05, T=T, solver=solver).solve(
-            tol=1e-7, max_steps=1500
-        ).checked()
+        flow = {"dt": 0.05} if solver == "flow" else {}
+        fe_f = ng.minimizers.minimize(H_f, fg_init, solver, T=T, tol=1e-7, max_steps=1500, **flow).checked()
         F_f = float(fe_f.value.expect(H_f) - T * fe_f.value.entropy())
         assert bool(fe_f.value.is_mixed_interior())
         assert_allclose(F_f, F_exact_f, atol=1e-7)

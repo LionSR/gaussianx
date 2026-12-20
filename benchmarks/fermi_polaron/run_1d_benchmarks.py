@@ -291,7 +291,7 @@ def run_fig1() -> dict:
         ax.set_title(r"(c) Collective mode vs. $M/m$ ($\gamma=5$)")
         ax.legend(loc="lower right", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_1d_dispersion_and_rpa.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_1d_dispersion_and_rpa.pdf")
         plt.close(fig)
 
     elapsed = time.perf_counter() - t0
@@ -545,7 +545,7 @@ def run_fig2() -> dict:
         )
         ax.legend(loc="upper right", fontsize=7.0)
 
-        plotting.savepdf(fig, OUT_DIR / "fig2_1d_correlations_and_ramsey.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_1d_correlations_and_ramsey.pdf")
         plt.close(fig)
 
     elapsed = time.perf_counter() - t0

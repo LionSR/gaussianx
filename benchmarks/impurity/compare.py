@@ -425,7 +425,7 @@ def plot(equilibrium, flows, best, traces, cells):
         ax.plot(column["y"], column["value"], "o", color=color, mfc="none", ms=2.5)
     ax.set(xlabel="$t$", title="Fig. 11(f): cuts; circles published")
     ax.legend()
-    plotting.savepdf(fig, HERE / "published.pdf")
+    plotting.savefig(fig, HERE / "published.pdf")
 
 
 def main():

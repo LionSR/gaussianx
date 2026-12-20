@@ -38,13 +38,13 @@ import numpy as np
 from jax import Array
 
 from .. import solvers
-from ..driver import relax_stationary
+from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal
 from ..geometry.tangent import qr_orthonormalize
 from ..results import SolveResult
 from ..lattice import PeriodicLattice, circulant_matrix, dispersion_cubic, rectangular_hopping
-from ..minimizers import minimize, minimize_multistart
+from ..minimizers import ImaginaryTimeFlow, ManifoldProblem, minimize, minimize_multistart
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
 from .hubbard_equilibrium import filling_modes
@@ -679,6 +679,7 @@ def orbital_imaginary_time_rhs(orbitals: Array, H: Hubbard, *, up_holes: bool = 
 _hole_velocity = partial(orbital_imaginary_time_rhs, up_holes=True)
 
 
+@partial(jax.jit, static_argnames=("up_holes",))
 def relax_hubbard_determinant(
     H: Hubbard,
     trial: Array | SpinSlater,
@@ -713,24 +714,21 @@ def relax_hubbard_determinant(
         trial = jnp.asarray(trial, dtype=jnp.result_type(H.hopping, trial, 1.0))
         velocity = _hole_velocity if up_holes else orbital_imaginary_time_rhs
         retract = retract_orthonormal if up_holes else qr_orthonormalize
-    x, steps, _ = relax_stationary(
-        velocity, trial, H, dt, tol, max_steps,
-        retract_every=1, retract_fn=retract,
+
+    def gaussian(x):
+        if separated:
+            return FermionGaussian(x.Gamma_f)
+        if up_holes:
+            return FermionGaussian.from_spin_block(jnp.eye(len(x), dtype=x.dtype) - x @ x.conj().T)
+        return FermionGaussian.from_density(x.conj() @ x.mT)
+
+    problem = replace(
+        ManifoldProblem.from_state(lambda x: H.energy(gaussian(x)), trial),
+        flow_fn=lambda x: velocity(x, H),
     )
-    residual = jnp.max(jnp.stack([
-        jnp.max(abs(v), initial=0.0) for v in jax.tree.leaves(velocity(x, H))
-    ]))
-    if separated:
-        state = FermionGaussian(x.Gamma_f)
-    elif up_holes:
-        state = FermionGaussian.from_spin_block(jnp.eye(len(x),dtype=x.dtype)-x @ x.conj().T)
-    else:
-        state = FermionGaussian.from_density(x.conj() @ x.mT)
-    energy = H.energy(state)
-    return SolveResult(
-        state, residual, steps,
-        (residual <= tol) & jnp.isfinite(energy), energy,
-    )
+    solver = ImaginaryTimeFlow(dt, tol, max_steps, retract_every=1, retract_fn=retract)
+    result = minimize(problem, trial, solver)
+    return replace(result, value=gaussian(result.value))
 
 
 def spin_spiral_determinant(

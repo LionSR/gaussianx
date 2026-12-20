@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import driver, operator, vqs
+from gaussianx import minimizers, operator, vqs
 
 
 def main():
@@ -13,8 +13,8 @@ def main():
     h_b = jnp.diag(jnp.array([mass * omega**2, 1 / mass]))
     H = operator.Harmonic(h_b)
     initial = vqs.BosonGaussian.vacuum(1)
-    ground = driver.GroundState(H, initial, dt=0.02)
-    state = ground.solve(tol=1e-10, max_steps=1000).checked().value
+    ground = minimizers.minimize(H, initial, "flow", dt=0.02, tol=1e-10, max_steps=1000)
+    state = ground.checked().value
 
     x2 = (state.Gamma_b[0, 0] + state.Delta_R[0] ** 2) / 2
     exact = 1 / (2 * mass * omega)

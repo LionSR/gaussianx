@@ -18,8 +18,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .. import solvers
-from ..driver.evolution import relax_stationary
+from .. import minimizers, solvers
+from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.tangent import symmetric_function
 from ..observable.mean_field import bcs_at_filling, bcs_at_potential, thermal_gap
@@ -261,21 +261,20 @@ def uniform_descent(
     residual is the maximum absolute angular velocity.
     """
     theta = jnp.arctan2(initial_gap, eps + mu + u / 2)
-    theta, steps, residual = relax_stationary(
-        _angle_rhs, theta, eps, dt, tol, max_steps, u, mu
+
+    def observables(x):
+        return _observables(
+            eps, u, mu, jnp.inf, (1 - jnp.cos(x)) / 2, jnp.sin(x) / 2, None
+        )
+
+    problem = replace(
+        minimizers.ManifoldProblem.from_state(lambda x: observables(x).energy, theta),
+        flow_fn=lambda x: _angle_rhs(x, eps, u, mu),
     )
-    observations = _observables(
-        eps,
-        u,
-        mu,
-        jnp.inf,
-        (1 - jnp.cos(theta)) / 2,
-        jnp.sin(theta) / 2,
-        None,
+    result = minimizers.minimize(
+        problem, theta, minimizers.ImaginaryTimeFlow(dt, tol, max_steps)
     )
-    return solvers.SolveResult(
-        theta, residual, steps, residual <= tol, observations.energy, aux=observations
-    )
+    return replace(result, aux=observables(result.value))
 
 
 def half_filled_update(

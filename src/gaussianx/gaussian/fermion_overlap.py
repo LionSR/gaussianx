@@ -5,7 +5,7 @@ is inferred from $\Gamma_f$ or $\Gamma_m$. For additional ket phases
 $\theta_1, \theta_2$, multiply the result by $\exp\!\big(i(\theta_2 - \theta_1)\big)$.
 Leading batch axes broadcast.
 
-Raw signed overlaps (`slater_overlap`, `bipartite_thouless_overlap`, `thouless_overlap`)
+Raw signed overlaps (`slater_overlap`, `slater_gram`, `bipartite_thouless_overlap`, `thouless_overlap`)
 route through `pfaffian.det_smooth` and `pfaffian.pf` (`fermix` on well-conditioned
 matrices with exact division-free fallbacks at singular cross matrices), keeping
 0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros.
@@ -13,6 +13,9 @@ matrices with exact division-free fallbacks at singular cross matrices), keeping
 support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
 """
 
+from functools import partial
+
+import jax
 import jax.numpy as jnp
 from jax import Array
 
@@ -47,6 +50,30 @@ def slater_overlap(X: Array, Y: Array) -> Array:
         batch = jnp.broadcast_shapes(X.shape[:-2], Y.shape[:-2])
         return jnp.zeros(batch, dtype=jnp.result_type(X, Y))
     return pfaffian.det_smooth(X.conj().mT @ Y)
+
+
+@partial(jax.jit, static_argnames="batch_size")
+def slater_gram(X: Array, Y: Array | None = None, *, batch_size: int | None = None) -> Array:
+    r"""Return the matrix $S_{ab} = \langle X_a | Y_b \rangle$ for stacks of orbital frames.
+
+    `X` has shape `(M_X, modes, occupied)` and `Y` (default `X`) has shape
+    `(M_Y, modes, occupied)`; the result has shape `(M_X, M_Y)`. All cross matrices
+    $X_a^\dagger Y_b$ come from one matrix product and their determinants from
+    `slater_overlap`, so derivatives stay exact through orthogonal pairs.
+    `batch_size` evaluates that many rows at a time, bounding memory at
+    `batch_size * M_Y * occupied**2` entries for long stacks.
+    """
+    X = _as_inexact(X)
+    Y = X if Y is None else _as_inexact(Y)
+    if X.ndim != 3 or Y.ndim != 3:
+        raise ValueError("Slater stacks must have shape (branches, modes, occupied)")
+    if X.shape[-2] != Y.shape[-2]:
+        raise ValueError("Slater frames must use the same mode space")
+    if X.shape[-1] != Y.shape[-1]:
+        return jnp.zeros((X.shape[0], Y.shape[0]), dtype=jnp.result_type(X, Y))
+    if batch_size is not None:
+        return jax.lax.map(lambda x: slater_overlap(x, Y), X, batch_size=batch_size)
+    return pfaffian.det_smooth(jnp.einsum("aik,bil->abkl", X.conj(), Y))
 
 
 def _pair_frame(F: Array) -> Array:

@@ -84,7 +84,7 @@ jobs:
       matrix:
         include:
           - {extras: "tn,quspin", tests: test/tn}
-          - {extras: "ed,quspin", tests: test/ed}
+          - {extras: "quspin", tests: test/ed}
     env: *env
     steps:
       - *checkout

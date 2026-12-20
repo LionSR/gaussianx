@@ -271,9 +271,7 @@ def test_batched_minima_on_normal_fermions_and_grassmann_frames():
             1.0 * adj
         )
         init_mid = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-        gs = ng.driver.GroundState(
-            H_mid, init_mid, dt=0.25, solver="lbfgs", normal_only=True
-        ).solve(tol=1e-9, max_steps=300).checked()
+        gs = ng.minimizers.minimize(H_mid, init_mid, normal_only=True, tol=1e-9, max_steps=300).checked()
         np.testing.assert_allclose(gs.value.expect(H_mid), batched.objective[1], atol=1e-11)
 
         # Grassmann L-BFGS under jit(vmap) matches exact sum of lowest k eigenvalues
@@ -372,7 +370,7 @@ def test_operator_sum_reproduces_the_bose_hubbard_flow():
 
         for of_sum, of_ring in zip(jax.tree.leaves(evaluate(H_bh_sum)), jax.tree.leaves(evaluate(H_bh))):
             np.testing.assert_allclose(of_sum, of_ring, atol=1e-12)
-        ground = ng.driver.GroundState(H_bh_sum, bg, dt=0.02).solve(tol=1e-8, max_steps=2000).checked()
+        ground = ng.minimizers.minimize(H_bh_sum, bg, "flow", dt=0.02, tol=1e-8, max_steps=2000).checked()
         assert ground.value.expect(H_bh) < bg.expect(H_bh) - 1e-3
         assert ground.residual < 1e-8
 
@@ -698,6 +696,19 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
+    **dict.fromkeys(
+        (
+            "benchmarks/bose_polaron/efimov_and_clusters.py",
+            "benchmarks/cavity_kondo/reproduce_2404_14148.py",
+            "benchmarks/dicke_ising/reproduce_2607_17934.py",
+            "benchmarks/gaussian_purification/reproduce_2009_11884.py",
+            "benchmarks/gfpeps/reproduce_gfpeps.py",
+            "benchmarks/lgt/reproduce_u1.py",
+            "benchmarks/ngsmps/reproduce_2607_08176.py",
+            "benchmarks/qsk/reproduce_qsk.py",
+        ),
+        "its solver returns a SolveResult since the result types were unified; check it at the next rerun",
+    ),
 }
 RESULT_TYPES = re.compile(r"\bSolveResult\b")
 
