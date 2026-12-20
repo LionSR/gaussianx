@@ -33,7 +33,7 @@ pytestmark = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 
 
-def test_build_mpo_matches_fock_across_all_statistics():
+def test_build_mpo_matches_fock_across_all_statistics(quspin_state):
     """build_mpo compiles Hubbard, QuadraticFermion (spinless + BdG), BoseHubbard, Harmonic, BosePolaronRecoil, SpinHamiltonian, DensityPhonon, and OperatorSum to < 1e-12."""
     qtn = pytest.importorskip("quimb.tensor")
     from gaussianx.tn import (
@@ -184,9 +184,9 @@ def test_build_mpo_matches_fock_across_all_statistics():
             V_nn=jnp.zeros((N_h, N_h)),
             const_shift=jnp.asarray(0.0),
         )
-        ed_h = vqs.ExactMatterBackend(sp_h)
+        ed_h, sector_h = quspin_state(ket_h)
         np.testing.assert_allclose(
-            mps_expect_mpo(mps_h, mpo_hub), float(ed_h.expect_operator(ket_h, H_eff_h)), atol=1e-12
+            mps_expect_mpo(mps_h, mpo_hub), float(ed_h.expect_operator(sector_h, H_eff_h)), atol=1e-12
         )
 
         # Verify mps_spin_correlations against fermion_spin_exchange MPO expectation
@@ -203,9 +203,9 @@ def test_build_mpo_matches_fock_across_all_statistics():
             0.5 * float(jnp.sum(J_ex * S_corr)), mps_expect_mpo(mps_h, mpo_ex), atol=1e-12
         )
 
-        # Verify mps_expect_local and mps_expect_two_site match ExactMatterBackend moments
+        # Verify mps_expect_local and mps_expect_two_site match the moments from QuSpin
         sf = SpinfulFermionSite()
-        mom_ed = ed_h.moments(ket_h)
+        mom_ed = ed_h.moments(sector_h)
         n_loc = mps_expect_local(mps_h, sf.op("n_tot"), site_order=order)
         np.testing.assert_allclose(np.asarray(n_loc.real), np.asarray(mom_ed.density), atol=1e-12)
         rho_up = mps_expect_two_site(
@@ -542,8 +542,10 @@ def test_slater_and_spin_slater_to_quimb_mps_matches_fock():
 
 
 def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
-    """SpinSlater -> spin_slater_to_mps -> warmup_ite_steps=2 -> QuimbMPSBackend (DMRG2) + natural_gradient matches ExactMatterBackend to < 1e-8."""
+    """SpinSlater -> spin_slater_to_mps -> warmup_ite_steps=2 -> QuimbMPSBackend (DMRG2) + natural_gradient matches QuSpin to < 1e-8."""
     pytest.importorskip("quimb")
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
     from gaussianx.tn import (
         ElectronPhononSystem,
         QuimbMPSBackend,
@@ -556,7 +558,7 @@ def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
         L, n_dn, n_up = 4, 2, 2
         sys4 = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
 
-        ed_be = vqs.ExactMatterBackend.from_sector(L, n_dn, n_up)
+        ed_be = QuSpinEDBackend(L, n_dn, n_up)
         res_ed = solve_ngsmps_ground(
             sys4, ed_be, max_iter=30, tol=1e-10, squeezing="full", phonon_solver="natural_gradient"
         ).checked().value

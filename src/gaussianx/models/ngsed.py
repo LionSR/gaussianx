@@ -59,13 +59,12 @@ from ..operator.terms import (
 )
 from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
-from ..vqs.exact_sector import SpinSectorSpace
+from ..vqs.exact_sector import SpinSectorSpace, _annihilation_tables
 from ..vqs.gaussian import BosonGaussian
 from ..vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
     MatterBackend,
     MatterMoments,
-    _annihilation_tables,
 )
 
 

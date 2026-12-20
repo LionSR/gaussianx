@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read a JSON field, CSV column or row, or an NPZ or NetCDF scalar or dimension."""
+    """Read a JSON field, CSV column or row, or a scalar or dimension of an NPZ or NetCDF array."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -65,8 +65,20 @@ def scalar(source: dict, root: Path) -> int | float | str:
             raise ValueError(f"{path.name}: {field} must have one consistent value")
         value = json.loads(values.pop())
     elif path.suffix in (".npz", ".nc"):
-        array = _stored_array(path, field)
+        if path.suffix == ".nc":
+            # imports JAX: only when a record cites a NetCDF file
+            from gaussianx.experiment import read_arrays
+
+            arrays = read_arrays(path, as_dict=True)
+        else:
+            import numpy as np
+
+            with np.load(path, allow_pickle=False) as stored:
+                arrays = {field: stored[field]} if field in stored else {}
         axis = source.get("axis")
+        if field not in arrays:
+            raise ValueError(f"{path.name}: missing array {field}")
+        array = arrays[field]
         if axis is None:
             # A zero-dimensional array stores a setting such as a lead length
             if array.ndim:
@@ -85,23 +97,6 @@ def scalar(source: dict, root: Path) -> int | float | str:
     ):
         raise ValueError(f"{path.name}: expected a scalar at {field}")
     return value
-
-
-def _stored_array(path: Path, field: str):
-    """One array of an NPZ archive or a NetCDF file written by `experiment.write_arrays`."""
-    if path.suffix == ".npz":
-        import numpy as np
-
-        with np.load(path, allow_pickle=False) as arrays:
-            if field not in arrays:
-                raise ValueError(f"{path.name}: missing array {field}")
-            return arrays[field]
-    import xarray as xr
-
-    with xr.open_dataset(path, engine="netcdf4") as dataset:
-        if field not in dataset.variables:
-            raise ValueError(f"{path.name}: missing array {field}")
-        return dataset[field].values
 
 
 def resolve_measurements(page: dict, root: Path) -> None:

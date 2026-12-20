@@ -2,9 +2,9 @@ r"""Full 1-to-1 reproduction of all 11 numerical figures (Figs. 1–11) and 2 ta
 (Tables I–II) of S. Jiang and T. Shi, arXiv:2607.08176 (2026) — Scalable Simulation
 of Strongly Correlated Electron–Phonon Systems via Non-Gaussian Matrix Product States.
 
-On a local CPU, `solve_ngsmps_realspace_ground` uses `ExactMatterBackend`. The
-momentum-space reference `solve_ngsed_ground` uses `QuSpinEDBackend` with the
-symmetries of the zero-field hopping. The local systems are
+On a local CPU, `solve_ngsmps_realspace_ground` uses `QuSpinEDBackend` in the full space
+of fixed spin populations. The momentum-space reference `solve_ngsed_ground` uses
+`QuSpinEDBackend` with the symmetries of the zero-field hopping. The local systems are
 
   - 1D chains: L=8–12 (PBC and OBC)
   - 2D cylinders & ladders: 4x2 (N=8), 5x2 (N=10), 2x4 (N=8, Ly=4 periodic),
@@ -48,7 +48,7 @@ from gaussianx.models.ngsed import (
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.results import SolveResult
-from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactMatterBackend
+from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2607"
@@ -57,7 +57,7 @@ ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "jiang_2026_ngsmps"
 
 
 # ---------------------------------------------------------------------------
-# Backend factory (local ExactMatterBackend vs --cluster QuimbMPSBackend)
+# Backend factory (local QuSpinEDBackend vs --cluster QuimbMPSBackend)
 # ---------------------------------------------------------------------------
 
 
@@ -70,7 +70,7 @@ def make_backend(
     site_order: tuple[int, ...] | None = None,
     max_bond: int = 1024,
 ):
-    """Return `QuimbMPSBackend` in `--cluster` mode or `ExactMatterBackend` locally."""
+    """Return `QuimbMPSBackend` in `--cluster` mode or `QuSpinEDBackend` locally."""
     if cluster:
         try:
             from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig
@@ -94,7 +94,7 @@ def make_backend(
                 site_order=site_order,
             ),
         )
-    return ExactMatterBackend.from_sector(n_sites, n_dn, n_up)
+    return QuSpinEDBackend(n_sites, n_dn, n_up)
 
 
 @lru_cache
