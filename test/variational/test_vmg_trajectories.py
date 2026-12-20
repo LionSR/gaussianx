@@ -72,13 +72,11 @@ def _fock_sse(H: np.ndarray, a_ops: list[np.ndarray], gamma: float, dt: float, d
 
 
 def _qutip_dimer(spec: vt.DrivenBoseHubbardSpec, n_cut: int):
-    """QuTiP Hamiltonian, annihilation operators and pi-mode occupation of the dimer `spec`."""
+    """QuTiP Hamiltonian, annihilation operators, jump operators and pi-mode occupation of the dimer `spec`."""
     qutip = pytest.importorskip("qutip")
-    a1 = qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut))
-    a2 = qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))
-    H = sum(-spec.Delta * a.dag() * a + 0.5 * spec.U * a.dag() ** 2 * a**2 + spec.F * (a + a.dag()) for a in (a1, a2))
-    H = H - spec.J * (a1.dag() * a2 + a2.dag() * a1)
-    return H, [a1, a2], 0.5 * (a1 - a2).dag() * (a1 - a2)
+    a = [qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut)), qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))]
+    H, jumps = spec.lindblad_operators(a)
+    return H, a, jumps, 0.5 * (a[0] - a[1]).dag() * (a[0] - a[1])
 
 
 @pytest.mark.slow
@@ -152,6 +150,16 @@ def test_linear_cavity_coherent_and_squeezed_trajectories():
         sq_err = float(jnp.max(jnp.abs(ns_vmg - ns_fock)))
         # Euler-Heun on a single-noise Stratonovich SDE has strong order O(dt) between nonlinear coordinate charts.
         assert sq_err < 2e-4, f"Squeezed linear cavity SSE error too large: {sq_err:.3e}"
+
+
+def test_linear_dimer_steady_state_is_coherent():
+    """At U = 0 the Lindblad steady state of the dimer is the coherent state alpha = F / (Delta + J + i gamma / 2) on both sites."""
+    qutip = pytest.importorskip("qutip")
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=0.0, J=-0.7, Delta=-1.4, F=0.4, gamma=1.0)
+    H, a, jumps, _ = _qutip_dimer(spec, 8)
+    rho = qutip.steadystate(H, jumps)
+    alpha = spec.F / (spec.Delta + spec.J + 0.5j * spec.gamma)
+    np.testing.assert_allclose([qutip.expect(x, rho) for x in a], [alpha, alpha], atol=1e-10)
 
 
 def test_cat_state_occupation_is_exact():
@@ -285,7 +293,7 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
         dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(21), n_steps, 2, dt)
 
         n_cut = 16
-        H, a_ops, n_pi_op = _qutip_dimer(spec, n_cut)
+        H, a_ops, _, n_pi_op = _qutip_dimer(spec, n_cut)
         psi_vac = np.zeros(n_cut**2, dtype=np.complex128)
         psi_vac[0] = 1.0
         psi_exact = _fock_sse(H.full(), [a.full() for a in a_ops], spec.gamma, dt, dZ_conj, psi_vac, stride=10)
@@ -339,8 +347,8 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
         # Ensemble average via jit+vmap vs the Lindblad steady state at F = 2.5
         spec_avg = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0)
         qutip = pytest.importorskip("qutip")
-        H_avg, a_ops, n_pi_op = _qutip_dimer(spec_avg, 12)
-        npi_lindblad = float(qutip.expect(n_pi_op, qutip.steadystate(H_avg, [math.sqrt(spec_avg.gamma) * a for a in a_ops])))
+        H_avg, _, jumps, n_pi_op = _qutip_dimer(spec_avg, 12)
+        npi_lindblad = float(qutip.expect(n_pi_op, qutip.steadystate(H_avg, jumps)))
 
         keys = jax.random.split(jax.random.PRNGKey(99), 24)
         st_ens0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=7)

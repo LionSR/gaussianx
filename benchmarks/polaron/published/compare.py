@@ -136,7 +136,7 @@ def figure(table, path):
         va="center",
         linespacing=1.5,
     )
-    plotting.savepdf(fig, path)
+    plotting.savefig(fig, path)
 
 
 def main(write: bool = False):

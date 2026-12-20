@@ -1075,7 +1075,7 @@ def solve_spin_boson_ngsmps_ground(
                 max_sweeps=int(dmrg_sweeps),
                 p0=mps,
                 seed=seed,
-            ).mps
+            ).value
             H = mpo(x, G_xx, 0.0) if pen_val else H_penalized
             energy = float(mps_expect_mpo(mps, H))
 

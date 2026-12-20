@@ -198,12 +198,10 @@ def _fock_dimer_steady(
 
 def _lindblad_dimer_npi(F: np.ndarray, *, spec: vt.DrivenBoseHubbardSpec, n_cut: int) -> np.ndarray:
     """<n_pi> in the steady state of the dimer's Lindblad equation (`qutip.steadystate`), shape `(len(F),)`."""
-    a1, a2 = (qutip.tensor(*ops) for ops in [(qutip.destroy(n_cut), qutip.qeye(n_cut)), (qutip.qeye(n_cut), qutip.destroy(n_cut))])
-    H0 = sum(-spec.Delta * a.dag() * a + 0.5 * spec.U * a.dag() ** 2 * a**2 for a in (a1, a2)) - spec.J * (a1.dag() * a2 + a2.dag() * a1)
-    drive = a1 + a1.dag() + a2 + a2.dag()
-    n_pi = 0.5 * (a1 - a2).dag() * (a1 - a2)
-    jumps = [math.sqrt(spec.gamma) * a for a in (a1, a2)]
-    return np.array([qutip.expect(n_pi, qutip.steadystate(H0 + float(F_v) * drive, jumps)) for F_v in F])
+    a = [qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut)), qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))]
+    n_pi = 0.5 * (a[0] - a[1]).dag() * (a[0] - a[1])
+    steady = (qutip.steadystate(*dataclasses.replace(spec, F=float(F_v)).lindblad_operators(a)) for F_v in F)
+    return np.array([qutip.expect(n_pi, rho) for rho in steady])
 
 
 def _stack_states(states: list[vt.MultiGaussianWavefunction]) -> vt.MultiGaussianWavefunction:

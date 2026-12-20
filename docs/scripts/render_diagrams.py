@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from benchmark_data import catalog
+from benchmark_measurements import saved
 from figure_stories import SITE, stories
 from illustrations import (
     Illustration,
@@ -37,6 +38,8 @@ from jinja2 import (
 )
 from paper_coverage import coverage_counts
 
+from gaussianx import plotting
+
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs/assets"
 TEMPLATES = Environment(
@@ -49,6 +52,13 @@ TEMPLATES = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
+# Figures, stories and the site share the colors of gaussianx.plotting.
+PALETTE = {
+    "ink": plotting.INK.lower(),
+    "blue": plotting.BLUE.lower(),
+    "rust": plotting.RUST.lower(),
+}
+TEMPLATES.globals["palette"] = PALETTE
 FIGURES = (
     "architecture/layers_dag",
     "architecture/execution_pipeline",
@@ -101,12 +111,10 @@ def slater_data() -> list[tuple[int, float, float]]:
 def bond_data() -> dict[float, list[tuple[int, float]]]:
     """Plot the distance to the largest recorded MPS bond at each coupling."""
     source = ROOT / "benchmarks/ngsmps/bond_convergence_2x6.csv"
-    with source.open(newline="") as stream:
-        energies = {
-            (float(row["lam"]), int(row["max_bond"])): float(row["E_per_site"])
-            for row in csv.DictReader(stream)
-            if row["ansatz"] == "ngsmps"
-        }
+    energies = {
+        (float(row["lam"]), int(row["max_bond"])): float(row["E_per_site"])
+        for row in saved(source, {"ansatz": "ngsmps"})
+    }
     series = {
         coupling: [
             (bond, abs(energies[coupling, bond] - energies[coupling, 96]))
@@ -122,16 +130,15 @@ def bond_data() -> dict[float, list[tuple[int, float]]]:
 def kerr_data() -> list[tuple[float, float, float, float]]:
     """Use the benchmark samples directly, with time in units of 2π/K (K = 0.5)."""
     source = ROOT / "benchmarks/lcgs_boson/kerr_trajectories.csv"
-    with source.open(newline="") as stream:
-        return [
-            (
-                float(row["t"]) / (4 * pi),
-                float(row["x_M1_coh"]),
-                float(row["x_M6_coh"]),
-                float(row["x_ed"]),
-            )
-            for row in csv.DictReader(stream)
-        ]
+    return [
+        (
+            float(row["t"]) / (4 * pi),
+            float(row["x_M1_coh"]),
+            float(row["x_M6_coh"]),
+            float(row["x_ed"]),
+        )
+        for row in saved(source)
+    ]
 
 
 @cache
@@ -336,6 +343,9 @@ def on_files(files, config, **kwargs):
     for name, data in (assets | web).items():
         if not name.endswith(".md"):
             files.append(File.generated(config, f"assets/physics/{name}", content=data))
+    files.append(
+        File.generated(config, "stylesheets/palette.css", content=palette_css())
+    )
     # The repository README shows the published copy of this badge.
     files.append(
         File.generated(config, "assets/overview/papers.svg", content=paper_badge())
@@ -474,6 +484,11 @@ def rendered_figures() -> Iterator[tuple[Path, str]]:
 
     notebooks = list((ROOT / "docs/user_guide").glob("*.ipynb"))
     yield ASSETS / "overview/notebooks.svg", badge("notebooks", len(notebooks))
+
+
+def palette_css() -> str:
+    colors = "".join(f"  --gx-{name}: {value};\n" for name, value in PALETTE.items())
+    return f"/* Generated from gaussianx.plotting by render_diagrams.py. */\n:root {{\n{colors}}}\n"
 
 
 def badge(label: str, amount: int, counts=None) -> str:

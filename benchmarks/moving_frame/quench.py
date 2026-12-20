@@ -79,7 +79,7 @@ def plot():
     axes[0].legend(loc="lower center", bbox_to_anchor=(1.0, 1.02), ncol=3)
     for ax in axes:
         ax.set(xlabel=r"$\omega_b t/(2\pi)$", xticks=[0, 0.5, 1, 1.5, 2], xlim=(0, 2))
-    plotting.savepdf(fig, Path(__file__).with_suffix(".pdf"))
+    plotting.savefig(fig, Path(__file__).with_suffix(".pdf"))
     plt.close(fig)
 
 

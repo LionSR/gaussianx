@@ -33,10 +33,12 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
+from .._compat import replace
 from ..gaussian import fermions, metaplectic
 from ..geometry.manifolds import UnitaryGroupManifold
 from ..minimizers import ManifoldProblem, minimize_multistart
 from ..observable import purification as pur
+from ..results import SolveResult
 from ..vqs import FermionGaussian
 
 
@@ -353,7 +355,7 @@ def exact_fermion_nongaussian_eop(
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-) -> pur.PurificationResult:
+) -> SolveResult:
     r"""Exact Fock-space non-Gaussian EoP for $N_A = N_B = 1$, $N_{A'} = N_{B'} = 1$ (Conjecture 1 / Table V).
 
     Lifts the minimal canonical 4-mode fermionic Gaussian purification of $\Gamma_{m,AB}$ into
@@ -374,10 +376,10 @@ def exact_fermion_nongaussian_eop(
 
     Returns
     -------
-    PurificationResult
-        Optimal non-Gaussian EoP in nats (`value`), optimal $4 \times 4$ purifying unitary
-        (`M_opt`), lifted canonical purified covariance (`Gamma_pure`), gradient residual,
-        steps, convergence flag, and per-restart objective values.
+    SolveResult
+        Optimal $4 \times 4$ purifying unitary in `value` and the non-Gaussian EoP in nats in
+        `objective`; `aux` holds the canonical purified covariance (`"Gamma_pure"`) and the
+        final objective of every start (`"start_objectives"`).
     """
     if Gamma_m_AB.shape != (4, 4):
         raise ValueError(
@@ -450,15 +452,7 @@ def exact_fermion_nongaussian_eop(
 
     problem = ManifoldProblem.from_manifold(manifold, obj_fn)
     res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
-    return pur.PurificationResult(
-        value=res.objective,
-        M_opt=res.value,
-        Gamma_pure=Gm_pure,
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-        all_values=res.aux,
-    )
+    return replace(res, aux={"Gamma_pure": Gm_pure, "start_objectives": res.aux})
 
 
 __all__ = [

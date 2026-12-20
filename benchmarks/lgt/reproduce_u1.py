@@ -21,6 +21,7 @@ import numpy as np
 from gaussianx import lattice, plotting
 from gaussianx.models import lgt
 from gaussianx.operator import Schwinger1D
+from gaussianx.results import SolveResult
 from gaussianx.vqs import FermionGaussian
 from gaussianx.experiment import read_rows, write_rows
 
@@ -67,7 +68,7 @@ def _solve_u1_best(
     max_pairs: int,
     prev_state: FermionGaussian | None = None,
     tol: float = 1.0e-8,
-) -> lgt.LGTGroundState:
+) -> SolveResult:
     """Try string/continuation seed plus screened-meson seeds (k=0..max_pairs) to avoid hysteresis."""
     candidates = [vac_state if prev_state is None else prev_state]
     if prev_state is not None:
@@ -78,7 +79,7 @@ def _solve_u1_best(
     best = None
     for seed in candidates:
         res = lgt.solve_u1_ground(H, init=seed, tol=tol, max_steps=600)
-        if best is None or res.energy < best.energy:
+        if best is None or res.objective < best.objective:
             best = res
     assert best is not None
     return best
@@ -100,7 +101,7 @@ def compute_fig1() -> list[dict]:
         g_eff = x ** (-0.25)
         H_vac = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(0.0), jnp.asarray(g_eff), kernel="obc")
         res_vac = lgt.solve_u1_ground(H_vac, tol=1.0e-10, max_steps=600)
-        prev = res_vac.state
+        prev = res_vac.value
         for L_lat in L_grid:
             n1, n2 = _odd_endpoints(N, L_lat)
             q_ext = jnp.zeros(N, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
@@ -108,8 +109,8 @@ def compute_fig1() -> list[dict]:
                 N, jnp.asarray(eps), jnp.asarray(0.0), jnp.asarray(g_eff), q_ext=q_ext, kernel="obc"
             )
             res_q = lgt.solve_u1_ground(H_q, init=prev, tol=1.0e-9, max_steps=500)
-            prev = res_q.state
-            Vq = res_q.energy - res_vac.energy
+            prev = res_q.value
+            Vq = res_q.objective - res_vac.objective
             Lg = L_lat / math.sqrt(x)
             delta = abs(V_inf - Vq)
             delta_cont = V_inf * math.exp(-Lg / math.sqrt(math.pi))
@@ -129,7 +130,7 @@ def compute_fig1() -> list[dict]:
                 }
             )
         print(
-            f"[Fig 1a] x={x:.0f} N={N} ({len(L_grid)} pts): vac E={res_vac.energy:.6f}, "
+            f"[Fig 1a] x={x:.0f} N={N} ({len(L_grid)} pts): vac E={res_vac.objective:.6f}, "
             f"min Delta={min(r['Delta'] for r in rows if r['panel']=='a' and r['x']==x):.3e}, "
             f"end Delta={rows[-1]['Delta']:.4e} ({time.perf_counter() - t0:.1f}s)",
             flush=True,
@@ -145,16 +146,16 @@ def compute_fig1() -> list[dict]:
         t0 = time.perf_counter()
         H_vac = Schwinger1D(N_b, jnp.asarray(eps_b), jnp.asarray(m_g), jnp.asarray(g_b), kernel="obc")
         res_vac = lgt.solve_u1_ground(H_vac, tol=1.0e-10, max_steps=600)
-        prev = res_vac.state
+        prev = res_vac.value
         for L_lat in L_grid_b:
             n1, n2 = _odd_endpoints(N_b, L_lat)
             q_ext = jnp.zeros(N_b, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
             H_q = Schwinger1D(
                 N_b, jnp.asarray(eps_b), jnp.asarray(m_g), jnp.asarray(g_b), q_ext=q_ext, kernel="obc"
             )
-            res_q = _solve_u1_best(H_q, res_vac.state, n1, n2, max_pairs=1, prev_state=prev, tol=1.0e-8)
-            prev = res_q.state
-            Vq = res_q.energy - res_vac.energy
+            res_q = _solve_u1_best(H_q, res_vac.value, n1, n2, max_pairs=1, prev_state=prev, tol=1.0e-8)
+            prev = res_q.value
+            Vq = res_q.objective - res_vac.objective
             rows.append(
                 {
                     "panel": "b",
@@ -186,7 +187,7 @@ def compute_fig1() -> list[dict]:
     for Q_g in [1.75, 2.5, 3.25]:
         t0 = time.perf_counter()
         max_p = int(math.floor(Q_g))
-        prev = res_vac_c.state
+        prev = res_vac_c.value
         for L_lat in L_grid_c:
             n1, n2 = _odd_endpoints(N_c, L_lat)
             q_ext = jnp.zeros(N_c, dtype=jnp.float64).at[n1].set(Q_g).at[n2].set(-Q_g)
@@ -194,10 +195,10 @@ def compute_fig1() -> list[dict]:
                 N_c, jnp.asarray(eps_c), jnp.asarray(1.0), jnp.asarray(g_c), q_ext=q_ext, kernel="obc"
             )
             res_q = _solve_u1_best(
-                H_q, res_vac_c.state, n1, n2, max_pairs=max_p, prev_state=prev, tol=1.0e-8
+                H_q, res_vac_c.value, n1, n2, max_pairs=max_p, prev_state=prev, tol=1.0e-8
             )
-            prev = res_q.state
-            Vq = res_q.energy - res_vac_c.energy
+            prev = res_q.value
+            Vq = res_q.objective - res_vac_c.objective
             rows.append(
                 {
                     "panel": "c",
@@ -274,7 +275,7 @@ def compute_figs2_3() -> dict[str, np.ndarray]:
         if m_val == 0.0 and g_val == 0.0:
             vac_int = vac_free
         else:
-            vac_int = lgt.solve_u1_ground(H_free, tol=1.0e-10, max_steps=600).state
+            vac_int = lgt.solve_u1_ground(H_free, tol=1.0e-10, max_steps=600).value
         int_str = lgt.u1_string_seed(vac_int, n1, n2)
 
         def obs(st, h, _):
@@ -403,7 +404,7 @@ def plot_fig1() -> None:
         ax.set_title(r"(c) Partial breaking $m/g=1,\; x=100$")
         ax.legend(loc="lower right", fontsize=7.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_u1_potential.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_u1_potential.pdf")
         plt.close(fig)
 
 
@@ -456,7 +457,7 @@ def plot_figs2_3() -> None:
                     ax.set_xlabel(r"$t\varepsilon$")
         cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.55, pad=0.015)
         cbar.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
         plt.close(fig)
 
         # Standalone Fig. 2 (1x3 static string on interacting vacuum)
@@ -487,7 +488,7 @@ def plot_figs2_3() -> None:
                 ax.set_ylabel(r"link $n$")
         cbar2 = fig2.colorbar(im2, ax=axes2.ravel().tolist(), shrink=0.85, pad=0.015)
         cbar2.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
+        plotting.savefig(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
         plt.close(fig2)
 
         # Standalone Fig. 3 (2x3 free string on interacting vs bare vacuum)
@@ -526,7 +527,7 @@ def plot_figs2_3() -> None:
                     ax.set_xlabel(r"$t\varepsilon$")
         cbar3 = fig3.colorbar(im3, ax=axes3.ravel().tolist(), shrink=0.72, pad=0.015)
         cbar3.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savepdf(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
+        plotting.savefig(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
         plt.close(fig3)
 
 
