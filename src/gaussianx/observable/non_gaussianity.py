@@ -664,9 +664,7 @@ def bath_natural_orbitals(
 
     frozen_sigma = sigma[jnp.asarray(filled_raw + empty_raw, dtype=jnp.int32)] if (filled_raw or empty_raw) else jnp.zeros((0,), dtype=rdtype)
     trunc_bound = jnp.sum(jnp.sqrt(jnp.maximum(frozen_sigma, 0.0)))
-    bath_ent = -jnp.sum(
-        jax.scipy.special.xlogy(nu, nu) + jax.scipy.special.xlogy(1.0 - nu, 1.0 - nu)
-    )
+    bath_ent = fermions.entropy(fermions.normal_covariance(C_bath))
 
     return BathNaturalOrbitals(
         impurity_indices=imp,

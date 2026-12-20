@@ -20,6 +20,7 @@ from ..solvers import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite, over_starts
+from .flow import ImaginaryTimeFlow
 from .lbfgs import LBFGS, LBFGSState, float_floor_tol, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
@@ -65,6 +66,8 @@ def _resolve_solver(
     key = solver.lower()
     if key == "lbfgs":
         return LBFGS(gtol=tol, max_steps=max_steps, **solver_kwargs)
+    if key == "flow":
+        return ImaginaryTimeFlow(tol=tol, max_steps=max_steps, **solver_kwargs)
     if key == "varpro":
         return VarPro(tol=tol, max_steps=max_steps, **solver_kwargs)
     if key == "greedy_fed":
@@ -73,7 +76,7 @@ def _resolve_solver(
         return BoutinBauer(tol=tol, max_steps=max_steps, **solver_kwargs)
     raise ValueError(
         f"Unknown minimizer {solver!r}. Expected one of "
-        "'lbfgs', 'varpro', 'greedy_fed', 'boutin_bauer'."
+        "'lbfgs', 'flow', 'varpro', 'greedy_fed', 'boutin_bauer'."
     )
 
 
@@ -90,7 +93,7 @@ def minimize(
     saddle_checks: int = 0,
     **solver_kwargs,
 ) -> SolveResult:
-    r"""Unified variational minimization entry point returning `SolveResult`.
+    r"""Relax a variational state to a minimum of its energy or free energy: the one entry point.
 
     Parameters
     ----------
@@ -100,9 +103,11 @@ def minimize(
     x0 : VariationalState or PyTree
         Initial point on the variational manifold.
     solver : str, AbstractMinimizer, or None, optional
-        Minimizer name (`"lbfgs"`,
+        Minimizer name (`"lbfgs"`, `"flow"` for `ImaginaryTimeFlow`,
         `"varpro"`, `"greedy_fed"`, `"boutin_bauer"`) or an `AbstractMinimizer` instance.
-        Defaults to `VarPro` for `GaussianSum` and `LBFGS` otherwise.
+        Defaults to `VarPro` for `GaussianSum` and `LBFGS` otherwise. A state with
+        `evolution_state` is first moved to the dtype of its imaginary-time flow: a
+        `FermionGaussian` always, other states for `ImaginaryTimeFlow`.
     T : float, Array, or None, optional
         Positive temperature for free-energy minimization $F = E - T S$.
         For `BosonGaussian` and `FermionGaussian`, a boundary start is moved
@@ -149,7 +154,9 @@ def minimize(
     if isinstance(problem_or_H, ManifoldProblem):
         problem = problem_or_H
     else:
-        if isinstance(x0, FermionGaussian) and hasattr(problem_or_H, "energy"):
+        if (
+            isinstance(x0, FermionGaussian) or isinstance(solver_obj, ImaginaryTimeFlow)
+        ) and hasattr(x0, "evolution_state") and hasattr(problem_or_H, "energy"):
             x0 = x0.evolution_state(problem_or_H, real_time=False)
         problem = ManifoldProblem.from_state(problem_or_H, x0, T=T)
     solve = (
@@ -218,6 +225,7 @@ __all__ = [
     "AbstractMinimizer",
     "BoutinBauer",
     "GreedyFED",
+    "ImaginaryTimeFlow",
     "LBFGS",
     "LBFGSState",
     "ManifoldProblem",

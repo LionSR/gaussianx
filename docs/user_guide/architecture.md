@@ -1,6 +1,6 @@
 # Package architecture { #architecture-and-dependency-layering }
 
-To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). `GroundState` handles both Slater determinants and phonon-dressed electrons.
+To [add a model](new_model.ipynb), change the terms in [`operator`](../reference/gaussianx/operator/index.md) or the trial state in [`vqs`](../reference/gaussianx/vqs/index.md). [`minimizers.minimize`](../reference/gaussianx/minimizers/index.md#gaussianx.minimizers.minimize) handles both Slater determinants and phonon-dressed electrons.
 
 ## Package layers { #five-layer-dependency-dag }
 

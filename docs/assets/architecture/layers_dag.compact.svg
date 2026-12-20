@@ -99,7 +99,7 @@
       <use href="#trajectory" transform="matrix(.86 .292 -.86 .292 0 -2)"/>
     </g>
     <text class="heading" x="101" y="-5">Solvers and observables</text>
-    <text class="code blue" x="101" y="16">driver.GroundState</text>
+    <text class="code blue" x="101" y="16">minimizers.minimize</text>
   </g>
   <g transform="translate(0 134)">
     <g transform="translate(49 0) scale(0.37)">

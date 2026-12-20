@@ -15,7 +15,7 @@ import pandas as pd
 import tyro
 from jax.scipy.linalg import expm
 
-from gaussianx import driver, fock, operator, plotting, transformations, vqs
+from gaussianx import fock, minimizers, operator, plotting, transformations, vqs
 from gaussianx.observable import tangent
 
 HERE = Path(__file__).parent
@@ -83,8 +83,8 @@ def fock_tangent(lin, cutoff, step=1e-4):
 def point(hop, g, omega, start, cutoff):
     """All spectra at one coupling. Returns the table row and the optimized state."""
     H, initial = problem(hop, g, omega)
-    found = driver.GroundState(H, start or initial, dt=0.02).solve(
-        tol=1e-11, max_steps=400_000
+    found = minimizers.minimize(
+        H, start or initial, "flow", dt=0.02, tol=1e-11, max_steps=400_000
     ).checked()
     lin = tangent.linearize(H, found.value)
     moving, projected = lin.modes(), lin.projected_modes()

@@ -101,7 +101,7 @@
     </g>
     <path class="line rule" d="M178 0H201"/>
     <text class="heading" x="213" y="6">Solvers and observables</text>
-    <text class="code blue" x="551" y="6">driver.GroundState</text>
+    <text class="code blue" x="551" y="6">minimizers.minimize</text>
   </g>
   <g transform="translate(0 138)">
     <g transform="translate(106 0) scale(0.62)">
