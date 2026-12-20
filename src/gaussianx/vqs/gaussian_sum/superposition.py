@@ -29,21 +29,21 @@ import jax.numpy as jnp
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from .._state import VariationalState
-from ..gaussian import bosons, fermions, overlap, transition
-from ..geometry import TangentGeometry, project_flow
-from ..geometry.manifolds import (
+from ..._state import VariationalState
+from ...gaussian import bosons, fermions, overlap, transition
+from ...geometry import TangentGeometry, project_flow
+from ...geometry.manifolds import (
     _wirtinger_to_euc,
     project_grassmann,
     project_hfb_uv,
     retract_hfb_uv,
 )
-from ..geometry.tangent import qr_orthonormalize as _qr_orthonormalize
-from ..lattice import PeriodicLattice, translation_perms
-from ..quadrature import QuadratureGrid, su2_spin_grid
-from ._base import _EnergyState, _PureState
-from .gaussian import BosonGaussian, BosonKet, Coherent
-from .slater import SpinSlater
+from ...geometry.tangent import qr_orthonormalize as _qr_orthonormalize
+from ...lattice import PeriodicLattice, translation_perms
+from ...quadrature import QuadratureGrid, su2_spin_grid
+from .._base import _EnergyState, _PureState
+from ..gaussian import BosonGaussian, BosonKet, Coherent
+from ..slater import SpinSlater
 
 # ---------------------------------------------------------------------------
 # Internal PyTree & retraction utilities
