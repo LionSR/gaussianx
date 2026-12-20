@@ -331,7 +331,8 @@ def tdvp_imag_time_1rdm(
 
     Returns final 1-RDM `P(tau_final)` and exact TDVP log-squared-norm
     $\ln\|\Psi_G(\tau_{\mathrm{final}})\|^2 = -2 \int_0^{\tau_{\mathrm{final}}} E(P(\tau))\,\mathrm{d}\tau$
-    integrated via RK4.
+    integrated via RK4. This is a fixed-time evolution: the log-norm depends on
+    `tau_final`, so no residual stops it early.
     """
     dt = tau_final / float(int(n_steps))
 
@@ -344,16 +345,18 @@ def tdvp_imag_time_1rdm(
         dP = 0.5 * (dP + dP.conj().T)
         return dP, -2.0 * E
 
-    def _step(carry: tuple[Array, Array], _: None):
+    def _step(carry: tuple[Array, Array], _) -> tuple[Array, Array]:
         P_new, log_w_new = dynamics.rk4_step(_deriv, carry, dt)
         P_new = 0.5 * (P_new + P_new.conj().T)
         # McWeeny purification P <- 3 P^2 - 2 P^3 keeps P^2 = P to machine precision
         P2 = P_new @ P_new
         P_new = 3.0 * P2 - 2.0 * (P2 @ P_new)
-        return (P_new, log_w_new), None
+        return P_new, log_w_new
 
-    (P_fin, log_w_fin), _ = jax.lax.scan(_step, (P0, jnp.asarray(0.0, dtype=jnp.float64)), None, length=n_steps)
-    return P_fin, log_w_fin
+    start = (P0, jnp.asarray(0.0, dtype=jnp.float64))
+    n_steps = int(n_steps)
+    xs = dynamics.strided(n_steps, max(n_steps, 1))[0]
+    return dynamics.record_steps(_step, start, xs, lambda _: None)[0]
 
 
 def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
