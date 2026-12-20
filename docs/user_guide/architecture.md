@@ -23,7 +23,7 @@ Imports run downward. Optional solvers require explicit imports of `gaussianx.tn
 
 `driver` and `fock` import neither each other nor `observable`. All three keep `models` out of their imports.
 
-[API reference](../reference/gaussianx/index.md) · [Import checks](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py)
+[API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) · [Import checks](https://github.com/LionSR/gaussianx/blob/main/test/variational/test_library_contracts.py)
 
 </details>
 

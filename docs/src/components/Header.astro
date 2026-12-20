@@ -1,0 +1,79 @@
+---
+import Header from "@astrojs/starlight/components/Header.astro";
+import { sections } from "../lib/navigation.ts";
+const base = import.meta.env.BASE_URL;
+const path = Astro.url.pathname.slice(base.length);
+const active = path.startsWith("benchmarks/experiments/")
+  ? "Experiments"
+  : path.startsWith("benchmarks/")
+    ? "Benchmarks"
+    : path.startsWith("reference/")
+      ? "API reference"
+      : path
+        ? "User guide"
+        : "Home";
+---
+
+<div class="masthead">
+  <Header />
+</div>
+<nav class="sections" aria-label="Sections">
+  {sections.map(([title, url]) => (
+    <a href={base + url} aria-current={title === active ? "true" : undefined}>
+      {title}
+    </a>
+  ))}
+</nav>
+
+<style>
+  :global(header.header) {
+    color: white;
+    --sl-color-white: white;
+    --sl-color-text: white;
+    --sl-color-text-accent: white;
+    --sl-color-gray-2: #eef4f7;
+  }
+  .masthead {
+    height: 100%;
+  }
+  .masthead :global(.site-title) {
+    color: white;
+    font-size: 1.2rem;
+  }
+  .masthead :global(.site-title img) {
+    height: 2rem;
+  }
+  .masthead :global(option) {
+    color: CanvasText;
+    background: Canvas;
+  }
+  .sections {
+    display: none;
+  }
+  @media (min-width: 50rem) {
+    :global(:root) {
+      --sl-nav-height: 5.85rem;
+    }
+    .masthead {
+      height: 3rem;
+    }
+    .sections {
+      display: flex;
+      align-items: center;
+      gap: 1.75rem;
+      height: 2.35rem;
+    }
+    .sections a {
+      color: white;
+      opacity: 0.82;
+      font-size: var(--sl-text-sm);
+      text-decoration: none;
+    }
+    .sections a:is(:hover, [aria-current]) {
+      opacity: 1;
+      text-decoration: underline;
+      text-underline-offset: 0.45em;
+      text-decoration-color: #9ed5e4;
+    }
+  }
+</style>

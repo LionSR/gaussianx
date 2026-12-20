@@ -1,0 +1,35 @@
+---
+import { markup } from "../lib/markup.ts";
+import type { Page } from "../lib/catalog.ts";
+interface Props {
+  page: Page;
+  table: Page["tables"][number];
+}
+const { page, table } = Astro.props;
+const md = (x: string | number) => markup(String(x), page, true);
+const align = (i: number) => ({ textAlign: table.align?.[i] ?? "left" });
+---
+
+<details class="guide comparison-table" id={table.id} data-row-headers={table.row_headers ?? 1}>
+  <summary>{table.guide}</summary>
+  <div class="table-data" role="region" aria-label={table.guide} tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          {table.columns.map((k, i) => (
+            <th style={align(i)} scope="col" set:html={md(k)} />
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {table.rows.map((row) => (
+          <tr>
+            {row.map((v, i) => (
+              <td style={align(i)} set:html={md(v)} />
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</details>

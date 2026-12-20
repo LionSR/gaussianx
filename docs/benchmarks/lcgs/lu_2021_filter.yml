@@ -122,7 +122,7 @@ comparison:
       limits: Partial coverage with fresh random states and Monte Carlo pilots. No Fig. 6 point passes the joint mixing test.
 
 audit:
-  date: 2026-12-19
+  date: '2026-12-19'
   by: OpenAI ChatGPT
   verdict: passed
   report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/energy_filter/audit.md

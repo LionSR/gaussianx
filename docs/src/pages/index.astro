@@ -1,0 +1,30 @@
+---
+import Page from "../components/Page.astro";
+import { overview } from "../lib/catalog.ts";
+import { pages } from "../lib/site.ts";
+import { guide, icon, url } from "../lib/markup.ts";
+import { read } from "../lib/files.ts";
+const { body, ...props } = guide(read("README.md"), "docs/README.md");
+const [lead, rest] = body.split("<!-- featured -->");
+---
+
+<Page {...props}>
+  <Fragment set:html={lead} />
+  <div class="problem-grid questions not-content">
+    <ul>
+      {overview.featured.map((key) => {
+        const p = pages[key];
+        return (
+          <li>
+            <a href={url("benchmarks/" + p.slug + "/")}>
+              <span class="twemoji" set:html={icon(key)} />
+              <strong>{p.label}</strong>
+              {p.subtitle ?? p.papers[0].authors}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  </div>
+  <Fragment set:html={rest} />
+</Page>

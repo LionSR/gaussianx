@@ -58,8 +58,9 @@
   // Enhance the calculations only. The published panel, source link and
   // caption are permanent, including when a reader follows a shared view.
   function chooseTheory(pair, grid) {
-    const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")]
-      .filter((pane) => pane.dataset.choice !== "published");
+    const choices = [...grid.querySelectorAll(".fig-pane[data-choice]")].filter(
+      (pane) => pane.dataset.choice !== "published",
+    );
     const slot = choices[0];
     const header = slot.querySelector(".fig-pane-label");
     const scores = pair.querySelector(".fig-scores");
@@ -128,7 +129,8 @@
       const value = column.getBoundingClientRect();
       // Keep the observable beside the selected result without moving the page.
       if (value.right > bounds.right) viewport.scrollLeft += Math.ceil(value.right - bounds.right);
-      else if (value.left < labels.right) viewport.scrollLeft -= Math.ceil(labels.right - value.left);
+      else if (value.left < labels.right)
+        viewport.scrollLeft -= Math.ceil(labels.right - value.left);
     }
 
     const initial = select.value;
@@ -149,9 +151,6 @@
   }
 
   function enhanceFigure(pair) {
-    if (pair.dataset.galleryEnhanced === "1") return;
-    pair.dataset.galleryEnhanced = "1";
-
     const diagram = pair.classList.contains("doc-figure");
     const links = pair.querySelectorAll(diagram ? "a" : ".fig-pane-canvas a");
     links.forEach((anchor) => {
@@ -181,80 +180,24 @@
     toggle.type = "button";
     toggle.className = "fig-layout-btn";
 
-    function setMode(stacked) {
-      grid.classList.toggle("stacked", stacked);
-      grid.classList.toggle("side", !stacked);
-      toggle.textContent = stacked ? "Split" : "Stack";
-      toggle.title = stacked
-        ? "Split into two columns"
-        : "Stack plots vertically";
-      toggle.setAttribute("aria-label", toggle.title);
-    }
-
-    toggle.addEventListener("click", () =>
-      setMode(!grid.classList.contains("stacked")),
-    );
     label.before(toolbar);
     toolbar.append(label, toggle);
 
-    // Experiment grids adapt to their container. Do not turn a narrow first
-    // visit into a permanent choice to stack the two panels.
-    const narrow = !pair.dataset.task && matchMedia("(max-width: 900px)").matches;
-    setMode(grid.classList.contains("stacked") || narrow);
-  }
-
-  // Keep the result beside its interpretation. The original notebook stays
-  // fully expanded in Jupyter and when JavaScript is unavailable.
-  function enhanceCell(input) {
-    const source = input.querySelector(".highlight-ipynb pre");
-    const output = input.nextElementSibling;
-    if (!source || !output?.matches(".jp-Cell-outputWrapper")) return;
-    const plot = output.querySelector(".jp-RenderedImage img");
-    const lines = source.textContent.trimEnd().split("\n").length;
-    if (!plot && lines <= 30) return;
-
-    const details = document.createElement("details");
-    const label = document.createElement("summary");
-    const logs = plot
-      ? [...output.querySelectorAll(".jp-OutputArea-child")].filter((row) =>
-          row.querySelector(".jp-RenderedText"),
-        )
-      : [];
-    label.textContent = logs.length ? "Python code and run log" : "Python code";
-    const count = document.createElement("span");
-    count.textContent = " · " + lines + " lines";
-    label.append(count);
-    details.open =
-      input.parentElement.matches(":target") ||
-      input.matches(":focus-within") ||
-      !!input.querySelector(":target");
-    input.before(details);
-    details.append(label, input, ...logs);
-
-    if (!plot) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "notebook-plot";
-    button.setAttribute("aria-haspopup", "dialog");
-    button.setAttribute("aria-label", "Enlarge plot");
-    // Use the interpretation in the next Markdown cell when nbconvert
-    // supplies its placeholder instead of an image description.
-    const next = plot.closest(
-      ".jp-Notebook > .jp-CodeCell",
-    )?.nextElementSibling;
-    const caption =
-      next?.matches(".jp-MarkdownCell") && next.querySelector("p");
-    if (plot.alt === "No description has been provided for this image")
-      plot.alt = "";
-    if (plot.alt) button.setAttribute("aria-description", plot.alt);
-    else if (caption) {
-      caption.id ||= details.parentElement.id + "-caption";
-      button.setAttribute("aria-describedby", caption.id);
+    // Follow the container until the reader chooses a layout.
+    const isStacked = () => getComputedStyle(grid).getPropertyValue("--panes").trim() === "1";
+    function updateLabel() {
+      const stacked = isStacked();
+      toggle.textContent = stacked ? "Split" : "Stack";
+      toggle.title = stacked ? "Split into two columns" : "Stack plots vertically";
+      toggle.setAttribute("aria-label", toggle.title);
     }
-    plot.closest(".jp-RenderedImage").removeAttribute("tabindex");
-    plot.before(button);
-    button.append(plot);
-    button.addEventListener("click", () => showFigure(plot, button, false));
+    const observer = new ResizeObserver(updateLabel);
+    observer.observe(grid);
+    toggle.addEventListener("click", () => {
+      observer.disconnect();
+      grid.dataset.layout = isStacked() ? "split" : "stack";
+      updateLabel();
+    });
   }
 
   function filterPapers() {
@@ -264,9 +207,7 @@
     const expand = controls.querySelector("button");
     const topics = [...document.querySelectorAll(".paper-topic")];
     function updateButton() {
-      expand.textContent = topics.some((t) => !t.hidden && !t.open)
-        ? "Expand all"
-        : "Collapse all";
+      expand.textContent = topics.some((t) => !t.hidden && !t.open) ? "Expand all" : "Collapse all";
     }
     expand.onclick = () => {
       const open = topics.some((t) => !t.hidden && !t.open);
@@ -292,27 +233,16 @@
   function revealComparison() {
     // On an initial visit the theme can initialize before :target is set.
     const target =
-      document.getElementById(location.hash.slice(1)) ||
-      document.querySelector("article :target");
+      document.getElementById(location.hash.slice(1)) || document.querySelector("article :target");
     if (!target?.closest("article")) return;
     const alias = target.dataset.finding || target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
-    if (
-      entry?.matches(
-        ".note-title, .fig-pair, .comparison-table, [id^='coverage-']",
-      )
-    ) {
-      for (
-        let box = entry.closest("details");
-        box;
-        box = box.parentElement.closest("details")
-      )
+    if (entry?.matches(".note-title, .fig-pair, .comparison-table, [id^='coverage-']")) {
+      for (let box = entry.closest("details"); box; box = box.parentElement.closest("details"))
         box.open = true;
       const destination =
         entry.closest("summary") ||
-        (entry.matches("details")
-          ? entry.querySelector("summary")
-          : entry.closest("td") || entry);
+        (entry.matches("details") ? entry.querySelector("summary") : entry.closest("td") || entry);
       if (!destination.matches("summary")) destination.tabIndex = -1;
       const focus = () => {
         destination.focus({ preventScroll: true });
@@ -326,11 +256,7 @@
         window.addEventListener(
           "load",
           () => {
-            if (
-              hash === location.hash &&
-              document.activeElement === document.body
-            )
-              focus();
+            if (hash === location.hash && document.activeElement === document.body) focus();
           },
           { once: true },
         );
@@ -366,15 +292,13 @@
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
     const preview = document.querySelector(".physics-preview");
-    if (preview && !preview.hasAttribute("aria-haspopup")) {
+    if (preview) {
       preview.setAttribute("aria-haspopup", "dialog");
       preview.addEventListener("click", (ev) => {
         if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
         ev.preventDefault();
-        const dark = document.body.dataset.mdColorScheme === "slate";
-        const selected = document.querySelector(
-          ".physics-gallery figure:not([hidden])",
-        );
+        const dark = document.documentElement.dataset.theme === "dark";
+        const selected = document.querySelector(".physics-gallery figure:not([hidden])");
         const image = new Image();
         image.src = preview.href + (dark ? "#only-dark" : "#only-light");
         image.alt =
@@ -384,9 +308,11 @@
         openFigure(preview, image, true);
       });
     }
-    document
-      .querySelectorAll(".jp-CodeCell > .jp-Cell-inputWrapper")
-      .forEach(enhanceCell);
+    for (const button of document.querySelectorAll(".notebook-plot")) {
+      button.addEventListener("click", () =>
+        showFigure(button.querySelector("img"), button, false),
+      );
+    }
   }
 
   window.addEventListener("hashchange", revealComparison);
@@ -404,11 +330,5 @@
     const link = event.target.closest("a[href^='#']");
     if (link?.hash && link.hash === location.hash) revealComparison();
   });
-  if (typeof document$ !== "undefined") {
-    document$.subscribe(enhanceAll);
-  } else if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", enhanceAll);
-  } else {
-    enhanceAll();
-  }
+  enhanceAll();
 })();

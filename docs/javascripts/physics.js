@@ -64,8 +64,7 @@
   }
   for (const topic of topics) {
     topic.addEventListener("click", (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-        return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       select(topic.hash.slice(1));
       chooser.focus({ preventScroll: true });
@@ -87,7 +86,7 @@
     png.disabled = true;
     const filename = vector.download.replace(/\.svg$/, ".png");
     const image = new Image();
-    const dark = document.body.dataset.mdColorScheme === "slate";
+    const dark = document.documentElement.dataset.theme === "dark";
     image.src = vector.href + (dark ? "#only-dark" : "#only-light");
     const { width, height } = format.selectedOptions[0].dataset;
     try {
@@ -95,9 +94,7 @@
       const canvas = document.createElement("canvas");
       canvas.width = Number(width);
       canvas.height = Number(height);
-      canvas
-        .getContext("2d")
-        .drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise((resolve) => canvas.toBlob(resolve));
       const link = document.createElement("a");
       link.download = filename;

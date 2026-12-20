@@ -1,0 +1,23 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import type { MarkdownHeading } from "astro";
+interface Props {
+  title: string;
+  headings?: MarkdownHeading[];
+  search?: boolean;
+  id?: string;
+}
+const { title, headings = [], search = true, id } = Astro.props;
+---
+
+<StarlightPage
+  frontmatter={{
+    title,
+    pagefind: search,
+    tableOfContents: headings.length ? { minHeadingLevel: 2, maxHeadingLevel: 4 } : false,
+  }}
+  headings={headings}
+>
+  {id && <span id={id}></span>}
+  <slot />
+</StarlightPage>

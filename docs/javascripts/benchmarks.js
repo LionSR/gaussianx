@@ -22,17 +22,12 @@
     const pages = root.querySelectorAll(".bench-pages");
     const pageSize = 50;
     let current = 1;
-    const options = new Map(
-      menus.map((menu) => [menu, Array.from(menu.options)]),
-    );
-    const records = Array.from(
-      root.querySelectorAll("[data-fields]"),
-      (node) => ({
-        node,
-        fields: JSON.parse(node.dataset.fields),
-        text: normalize(node.textContent + " " + node.dataset.search),
-      }),
-    );
+    const options = new Map(menus.map((menu) => [menu, Array.from(menu.options)]));
+    const records = Array.from(root.querySelectorAll("[data-fields]"), (node) => ({
+      node,
+      fields: JSON.parse(node.dataset.fields),
+      text: normalize(node.textContent + " " + node.dataset.search),
+    }));
 
     function expand(open) {
       toggle.setAttribute("aria-expanded", String(open));
@@ -46,9 +41,7 @@
       const matches = [];
       for (const { node, fields, text } of records) {
         const match = text.includes(phrase);
-        const conflicts = active.filter(
-          (menu) => !fields[menu.name]?.includes(menu.value),
-        );
+        const conflicts = active.filter((menu) => !fields[menu.name]?.includes(menu.value));
         if (match && !conflicts.length) matches.push(node);
         // Keep choices for a field when only that field differs.
         if (!match || conflicts.length > 1) continue;
@@ -70,11 +63,7 @@
         // Native menus in Safari can display hidden options. Only retain
         // applicable choices, particularly for a paper-specific reference.
         menu.replaceChildren(
-          ...options
-            .get(menu)
-            .filter(
-              (o) => !o.value || o.value === value || choices.has(o.value),
-            ),
+          ...options.get(menu).filter((o) => !o.value || o.value === value || choices.has(o.value)),
         );
         menu.value = value;
       }
@@ -82,9 +71,7 @@
       toggle.dataset.active = advanced ? " (" + advanced + ")" : "";
       const count = matches.length;
       const total = Math.ceil(count / pageSize);
-      current = Number.isSafeInteger(page)
-        ? Math.max(1, Math.min(total, page))
-        : 1;
+      current = Number.isSafeInteger(page) ? Math.max(1, Math.min(total, page)) : 1;
       const start = (current - 1) * pageSize;
       // Reuse the server-rendered elements. Every result remains searchable
       // even when only one page participates in browser layout.
@@ -92,20 +79,13 @@
       list.replaceChildren(...matches.slice(start, start + pageSize));
       for (const nav of pages) {
         nav.hidden = total < 2;
-        nav.querySelector("span").textContent =
-          "Page " + current + " of " + total;
+        nav.querySelector("span").textContent = "Page " + current + " of " + total;
         nav.querySelector('[data-move="-1"]').disabled = current === 1;
         nav.querySelector('[data-move="1"]').disabled = current >= total;
       }
-      const range =
-        total > 1
-          ? start + 1 + "–" + Math.min(start + pageSize, count) + " of "
-          : "";
+      const range = total > 1 ? start + 1 + "–" + Math.min(start + pageSize, count) + " of " : "";
       output.textContent = count
-        ? range +
-          count +
-          " " +
-          (count === 1 ? output.dataset.one : output.dataset.many)
+        ? range + count + " " + (count === 1 ? output.dataset.one : output.dataset.many)
         : output.dataset.empty;
       if (save) {
         const url = new URL(location.href);
@@ -122,8 +102,7 @@
     function apply(params, save) {
       for (const [name, value] of params) {
         const field = menus.find((m) => m.name === name);
-        if (!field || !options.get(field).some((o) => o.value === value))
-          continue;
+        if (!field || !options.get(field).some((o) => o.value === value)) continue;
         field.replaceChildren(...options.get(field));
         field.value = value;
         const parent = form.elements.namedItem(field.dataset.requires);
@@ -132,8 +111,7 @@
           parent.value = row.fields[parent.name][0];
         }
       }
-      if (menus.some((menu) => extra.contains(menu) && menu.value))
-        expand(true);
+      if (menus.some((menu) => extra.contains(menu) && menu.value)) expand(true);
       refresh(save, Number(params.get("page")));
     }
 
@@ -147,8 +125,7 @@
 
     toggle.addEventListener("click", () => expand(extra.hidden));
     form.addEventListener("input", (event) => {
-      for (const menu of menus)
-        if (menu.dataset.requires === event.target.name) menu.value = "";
+      for (const menu of menus) if (menu.dataset.requires === event.target.name) menu.value = "";
       refresh(true);
     });
     form.addEventListener("submit", (event) => event.preventDefault());
@@ -160,14 +137,7 @@
     );
     root.addEventListener("click", (event) => {
       const link = event.target.closest("a");
-      if (
-        !link ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey ||
-        event.button
-      )
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button)
         return;
       const url = new URL(link.href);
       if (url.pathname !== location.pathname || !url.search) return;
@@ -215,16 +185,13 @@
     function copy(tag, cell) {
       const el = document.createElement(tag);
       for (const child of cell.childNodes) el.append(child.cloneNode(true));
-      for (const node of el.querySelectorAll("[id]"))
-        node.removeAttribute("id");
+      for (const node of el.querySelectorAll("[id]")) node.removeAttribute("id");
       return el;
     }
     const draw = () => {
       const cells = rows[select.selectedIndex].cells;
       list.replaceChildren();
-      columns.forEach((column, i) =>
-        list.append(copy("dt", column), copy("dd", cells[i])),
-      );
+      columns.forEach((column, i) => list.append(copy("dt", column), copy("dd", cells[i])));
     };
     select.addEventListener("change", draw);
     toggle.addEventListener("click", () => {
@@ -240,9 +207,7 @@
 
   function init() {
     document.querySelectorAll(".bench-explorer").forEach(prepare);
-    for (const details of document.querySelectorAll(
-      "details[data-row-headers]",
-    )) {
+    for (const details of document.querySelectorAll("details[data-row-headers]")) {
       if (details.open) prepareTable(details);
       else
         details.addEventListener("toggle", () => prepareTable(details), {
@@ -251,8 +216,5 @@
     }
   }
 
-  if (typeof document$ !== "undefined") document$.subscribe(init);
-  else if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", init);
-  else init();
+  init();
 })();

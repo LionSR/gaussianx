@@ -23,7 +23,7 @@ Appendix G of the paper sums the fluctuation over the cavity eigenmodes. `fluctu
 | Free-energy minima at $r=-20,-40,-60$ | about $-27, -105, -230$ | about $-100, -400, -900$ |
 | Bulk $\Omega^*_{\mathrm{eff}}$ in Fig. 14 | $0.812$ | about $2.05$ |
 
-The open items are listed in the [reproduction queue](../TODO.md).
+The open items are listed in the [reproduction queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 
 ## Running
 
