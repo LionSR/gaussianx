@@ -22,7 +22,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from ..gaussian import bosons, overlap, transition
+from ..gaussian import bosons, overlap, pfaffian, transition
 from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
     CartanPhase,
@@ -321,7 +321,9 @@ def _slater_fixed_k_vector(orbitals: Array, n_modes: int, n_occ: int) -> Array:
         return jnp.ones((1,), dtype=jnp.result_type(U, jnp.complex128))
     combs = np.asarray(list(combinations(range(n_modes), n_occ)), dtype=np.int32)
     sub = U[jnp.asarray(combs)]  # (D_K, K, K)
-    return jnp.linalg.det(sub).astype(jnp.result_type(U, jnp.complex128))
+    # At a Fock seed the minors with one changed orbital have rank K-1.
+    # Their nonzero cofactors carry the entire horizontal Slater tangent.
+    return pfaffian.det_smooth(sub).astype(jnp.result_type(U, jnp.complex128))
 
 
 def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:

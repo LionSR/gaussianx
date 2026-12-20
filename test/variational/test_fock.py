@@ -546,6 +546,25 @@ def test_lifted_slater_determinants_have_signed_overlaps():
             np.testing.assert_allclose(jnp.vdot(va, vb), ov_an, atol=1e-13)
 
 
+def test_slater_lift_derivative_at_singular_occupation_minors():
+    r"""Moving any one occupied orbital into the empty mode gives a signed replacement."""
+    with jax.enable_x64():
+        space = fock.FermionFock(5, 4)
+
+        def lift(row):
+            frame = jnp.eye(5, 4).at[4].set(row)
+            return fock.state_vector(SlaterKet(frame), space)
+
+        zero = jnp.zeros(4)
+        velocity = jnp.arange(1., 5.)
+        ket, tangent = jax.jvp(lift, (zero,), (velocity,))
+        # Fixed-number order is 0123, 0124, 0134, 0234, 1234.
+        np.testing.assert_allclose(ket, [1, 0, 0, 0, 0], rtol=0, atol=1e-14)
+        np.testing.assert_allclose(tangent, [0, 4, -3, 2, -1], rtol=0, atol=1e-14)
+        gradient = jax.grad(lambda row: lift(row).real.sum())(zero)
+        np.testing.assert_allclose(gradient, [-1, 1, -1, 1], rtol=0, atol=1e-14)
+
+
 def test_lifted_hfb_kets_near_and_at_zero_vacuum_overlap():
     """Overlaps and covariances stay exact when the overlap with the vacuum is 1e-16, and when it vanishes."""
     with jax.enable_x64():
