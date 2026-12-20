@@ -8,7 +8,7 @@ Stationary Gaussian variational polaron states in the Lee–Low–Pines (LLP) fr
 - **Perturbative limits:** Weak coupling agrees with Rayleigh–Schrödinger theory through $O(g^2)$ with $O(g^4)$ remainder; at strong Holstein coupling ($g=1.5, 2$), the Gaussian LLP state matches the first-order Lang–Firsov band ($E^{(1)}$) and sits above second-order strong-coupling theory by `0.24` and `0.13`.
 
 **Paper comparisons:** [Figs. 1–4 point by point](published/README.md) · [Figs. 6–7 maps](quench/README.md) · [Fig. 5 & two-time analysis](../overlap/GRAM.md)  
-**Controls & files:** [SSH band minimum](#where-is-the-ssh-minimum-at-g1) · [Perturbative limits](#weak-coupling-and-the-atomic-limit) · [Minimizer](MINIMIZE.md) · [JAX functional](../../src/gaussianx/models/polaron.py) · [Summary plot](ground.pdf) · [Energies & weights](bands.csv) · [Conditional clouds](clouds.csv)
+**Controls & files:** [SSH band minimum](#ssh-dispersion-minimum-at-g1) · [Perturbative limits](#weak-coupling-and-the-atomic-limit) · [Minimizer](MINIMIZE.md) · [JAX functional](../../src/gaussianx/models/polaron.py) · [Summary plot](ground.pdf) · [Energies & weights](bands.csv) · [Conditional clouds](clouds.csv)
 
 **Quick start (from the `gaussianx` root with figures extras installed):**
 
@@ -38,7 +38,7 @@ Each cloud conditions on the electron at site zero. In `clouds.csv`, row $i$ sto
 
 These 52 sectors form a coarse overview; the [digitized figure comparison](published/README.md) solves all 26 ring momenta $2\pi j/50$. Holstein exhibits band narrowing and bare-weight suppression. For SSH, $g=0.5$ has its minimum at $k=0$, whereas $g=1$ drops from $-3.491747$ at $k=0$ to $-3.690349$ at $\pi/4$ (below its value at $0.88$); SSH at $g=1.5, 2$ has two samples each here.
 
-## Where is the SSH minimum at $g=1$?
+## SSH dispersion minimum at $g=1$
 
 [Scan](minimum.csv) · [Script](minimum.py)
 

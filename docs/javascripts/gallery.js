@@ -266,7 +266,7 @@
   }
 
   window.addEventListener("hashchange", revealComparison);
-  // Reopening a folded result at the current fragment emits no hashchange.
+  // Reopening a folded result at the current fragment does not emit hashchange.
   document.addEventListener("click", (event) => {
     if (
       event.defaultPrevented ||

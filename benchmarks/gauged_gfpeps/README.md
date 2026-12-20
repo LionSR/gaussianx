@@ -8,7 +8,7 @@ Nine figures agree with the paper at the published sizes. Four need a remark:
 
 - **Fig. 8** shows the published pattern in all four panels. Around $(y, z) = (\pm 1, 0)$ at $t = 1$ the gap is not lower at $L_1 = 8$ than at $L_1 = 6$, unlike along the other lines.
 - **Fig. 10** agrees with the published points only for a cylinder of circumference $L_1 = 4$ and loops $l_2 + 1$ rows apart. With the caption's $L_1 = 6$ and loops $l_2$ rows apart the values differ by orders of magnitude. Both are plotted.
-- **Fig. 13** agrees for three of its four curves. The curve labelled $(y, z) = (0, 5)$ does not; the point $(0, 3.5)$ reproduces it and is plotted in grey.
+- **Fig. 13** agrees for three of its four curves. The curve labeled $(y, z) = (0, 5)$ does not; the point $(0, 3.5)$ reproduces it and is plotted in gray.
 - **Fig. 19** agrees for $L_1 = 8$. The paper does not state the circumference.
 
 The [documentation page](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/zohar_2015_gauged_gfpeps/) shows every figure next to the original.
@@ -49,7 +49,7 @@ The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer c
 - **Gap.** Rows alternate between even and odd vertices and $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$. The gap of Figs. 8, 13 and 18 is $\Delta = 1 - \lambda_2 / \lambda_1$ of the two-row operator $\mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$. A gap per single row does not reproduce Fig. 18.
 - **Symmetry of the $(y, z)$ plane.** The gap is invariant under $(y, z) \to (-y, -z)$, and at $t = 0$ under each sign separately. Fig. 8 computes one quadrant at $t = 0$ and one half plane at $t = 1$. The tests check both statements and that $y \to -y$ alone is not a symmetry at $t = 1$.
 - **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. The stage `refine` repeats the points that fail this with four times the Krylov dimension and stores the result in the gap map. `data/summary.json` lists the counts before and after.
-- **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbours with `gauged_leading_degeneracy` and sets the gap to zero in the gap map where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
+- **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbors with `gauged_leading_degeneracy` and sets the gap to zero in the gap map where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
 - **Corrected points.** The gap maps `data/gap_*.nc` hold the final values. For every point, `correction` gives the reason code (`0` first pass, `1` refined, `2` degenerate; the labels are saved as `correction_reasons`). A corrected point keeps its first-pass values in `first_pass_gap` and `first_pass_residual`, and every checked point its two-start deficit in `deficit`; these arrays are NaN elsewhere.
 
 ## Measured compute & key numbers
@@ -64,7 +64,7 @@ Double precision. Core-hours on a shared CPU cluster: `gap_t0_L6` 3, `gap_t1_L6`
 | Fig. 8 | Gap maps, $101 \times 71$ points, $t = 0, 1$, $L_1 = 6, 8$ | Gap at $(0, 1)$: `0.648` → `0.455` ($t = 0$) and `0.595` → `0.493` ($t = 1$) from $L_1 = 6$ to $8$. Mean gap of the points below `0.3` around $(\pm 1, 0)$ at $t = 1$: `0.178` → `0.181`. Zero gap at $(\pm 1, 0)$ (degenerate $\lambda_1$). 51 points needed 160 Lanczos steps; none is left unconverged. |
 | Fig. 10 | Loop correlator at $t = 0$ | $L_1 = 4$, separation $l_2 + 1$: A `3.4e-12`, `1.2e-18`, `2.9e-21`; B `1.2e-8`, `1.8e-10`, `7.9e-11` (published `3e-12`, `1.2e-18`, `3e-21`; `1e-8`, `2e-10`, `8e-11`). $L_1 = 6$, separation $l_2$: A `3.4e-26`, `3.2e-18`, `3.4e-27`, which is not what the paper shows. |
 | Fig. 12 | Wilson loops at $t = 0$, $L_1 = 8$ | Creutz ratio in B `0.6702`–`0.6703` (published `0.67`); below `5e-7` in C and D. |
-| Fig. 13 | Gap against $t$, $L_1 = 8$ | At $t = 6.4$: `0.561` (B), `0.358` (C), `0.832` (D), published `0.56`, `0.355`, `0.83`. The curve labelled $(0, 5)$ gives `0.852` against a published `0.72`; the stage `gap_vs_t_alt` at $(0, 3.5)$ gives `0.721`. |
+| Fig. 13 | Gap against $t$, $L_1 = 8$ | At $t = 6.4$: `0.561` (B), `0.358` (C), `0.832` (D), published `0.56`, `0.355`, `0.83`. The curve labeled $(0, 5)$ gives `0.852` against a published `0.72`; the stage `gap_vs_t_alt` at $(0, 3.5)$ gives `0.721`. |
 | Fig. 14 | Meson string at $t = 1$, $L_1 = 8$ | $\ln \lvert\langle M^\dagger(21) \rangle\rvert = -67.7$ (A), $-31.6$ (B), $-17.8$ (C), $-34.1$ (D). |
 | Fig. 16 | Wilson loops at $t = 1$, $L_1 = 8$ | $-\ln W(7, 20) = 165.3$ (A), $36.8$ (B), $39.9$ (C), $90.9$ (D); Creutz ratio in B `0.696`–`0.700` for small loops. |
 | Fig. 17 | Horseshoe order parameter | $\ln \rho$ saturates at $-0.008$ (A), $-1.08$ (C), $-4.40$ (D); in B it falls to $-8.06$ at $l = 21$ (published plateaus $0$, $-1.07$, $-4.4$ and $-8$). |

@@ -1,34 +1,34 @@
 name: Reproduction report
-description: Check one published claim with a source, saved data or a calculation.
+description: Check one published claim with a source, saved data, or a calculation.
 body:
 - type: markdown
   attributes:
-    value: Choose a [task](https://sirui-lu.com/gaussianx/benchmarks/queue/) or report another comparison. [Review criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#review-a-result)
+    value: Choose a [task](https://sirui-lu.com/gaussianx/benchmarks/queue/) or report another comparison ([review criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#review-a-result)).
 - type: textarea
   id: claim
   attributes:
     label: Claim
-    description: Include the task ID or study, paper revision and figure, table or panel.
+    description: Include the task ID or study, arXiv version, and figure, table, or panel.
   validations:
     required: true
 - type: textarea
   id: evidence
   attributes:
     label: Evidence
-    description: Link the source line, saved data row or run output. For a new run, include the commit, command and settings.
+    description: Link the source line, saved data row, or run output; for a new run, include the commit hash, command, and settings.
   validations:
     required: true
 - type: textarea
   id: comparison
   attributes:
     label: Comparison
-    description: Compare your result with the paper. Include units and uncertainty where relevant.
+    description: Compare your result with the paper, including units and uncertainty where relevant.
   validations:
     required: true
 - type: textarea
   id: limits
   attributes:
     label: Limits
-    description: Mention any settings you changed and what the evidence leaves open.
+    description: Note any modified settings and what remains unresolved.
   validations:
     required: true

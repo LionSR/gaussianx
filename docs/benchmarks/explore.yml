@@ -1,7 +1,7 @@
 title: Explore benchmarks
-intro: Search by paper, quantity or value. Filter findings by the type of difference or by performance.
+intro: Search by paper, quantity, or value, and filter findings by difference type or performance.
 search: Search
-placeholder: Paper, topic or value
+placeholder: Paper, topic, or value
 more: More filters
 reset: Clear filters
 empty: No results match these filters.

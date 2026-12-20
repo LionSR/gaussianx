@@ -1,12 +1,12 @@
-r"""Read data back out of published figures.
+r"""Extract numerical data from published figures.
 
 PDFs are opened with `pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the
-strokes of a vector figure come straight from
+strokes of a vector figure come directly from
 `pdfplumber <https://github.com/jsvine/pdfplumber>`_ (``page.curves``,
-``page.lines``), which needs no helper here. The functions below cover what is
-left for a bitmap: locating the axes frame, ticks and strokes, and calibrating
-pixels against tick values. Panel layouts, tick values and colour thresholds
-belong to the calling script.
+``page.lines``) without additional helpers. The functions below cover what is
+needed for a bitmap: locating the axes frame, ticks, and strokes, and calibrating
+pixels against tick values. Panel layouts, tick values, and color thresholds
+belong in the calling script.
 
 Images are ``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the
 ``digitize`` extra for the PDF readers and SciPy.
@@ -61,10 +61,10 @@ def centres(mask, gap: int = 0) -> np.ndarray:
 
 
 def frame(dark, cover: float = 0.5) -> tuple[float, float, float, float]:
-    """Centres (left, right, top, bottom) of the lines of the leftmost axes frame.
+    """Centers (left, right, top, bottom) of the lines of the leftmost axes frame.
 
     A frame line is a run of columns or rows whose dark share exceeds
-    ``cover``. The first two vertical lines bound the axes, so a colour bar to
+    ``cover``. The first two vertical lines bound the axes, so a color bar to
     their right is ignored.
     """
     dark = np.asarray(dark)

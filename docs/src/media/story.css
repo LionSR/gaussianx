@@ -10,9 +10,7 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--paper);
-  font:
-    clamp(1.05rem, 2.4vw, 1.2rem)/1.56 Georgia,
-    serif;
+  font: 1rem/1.6 var(--font);
 }
 main,
 nav {
@@ -97,24 +95,21 @@ nav {
 }
 h1,
 h2 {
-  line-height: 1.09;
-  letter-spacing: -0.035em;
-  margin: 0.48rem 0 1rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  margin: 0.5rem 0 1rem;
   text-wrap: balance;
 }
 h1 {
-  font-size: clamp(2rem, 4.7vw, 2.8rem);
+  font-size: clamp(1.75rem, 3.5vw, 2.25rem);
 }
 h2 {
-  font-size: clamp(1.56rem, 3.8vw, 2.2rem);
+  font-size: clamp(1.35rem, 2.8vw, 1.75rem);
 }
 p {
   max-width: 66ch;
   margin: 1rem 0;
   text-wrap: pretty;
-}
-.lead {
-  font-size: 1.1em;
 }
 figure {
   margin: 1.5rem 0 1rem;
@@ -126,11 +121,10 @@ figure a {
   height: auto;
 }
 figcaption {
-  font-size: 1rem;
-  line-height: 1.45;
-  text-align: center;
-  text-wrap: balance;
-  color: var(--blue);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  text-align: start;
+  color: var(--muted);
   margin-top: 0.65rem;
 }
 .sources {
@@ -150,10 +144,8 @@ figcaption {
   color: var(--rust);
 }
 .bridge {
-  margin-block: 2rem 2.5rem;
-  border-inline-start: 0.16rem solid var(--rust);
-  padding-inline-start: 1rem;
-  font-style: italic;
+  margin-block: 1.5rem 2rem;
+  color: var(--muted);
 }
 .share,
 footer {
