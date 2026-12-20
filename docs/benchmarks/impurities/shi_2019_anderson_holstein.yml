@@ -375,3 +375,10 @@ comparison:
         $L_{\mathrm{lead}}=80$ on a CPU node (`822.7s`): sharp polaron transition, $10^3\times$ lower
         energy error than pure Gaussian vs Fock ED, moving vs static $+47.7\%$ error, and pure
         Gaussian $16\times$ phonon underestimate.
+
+audit:
+  date: 2026-12-20
+  by: Claude Opus 5.5 (independent audit agent)
+  verdict: findings
+  report: https://github.com/LionSR/gaussianx/pull/360
+  digest: sha256:ceca92f7f538c5b4
