@@ -590,10 +590,16 @@ def evolve_until_stationary(
         t += dt
         steps += 1
         new = observe(state)
-        diffs = jax.tree.leaves(
-            jax.tree.map(lambda a, b: float(np.max(np.abs(np.asarray(a) - np.asarray(b)))), new, obs)
+        diff_leaves = jax.tree.leaves(
+            jax.tree.map(lambda a, b: np.abs(np.asarray(a) - np.asarray(b)), new, obs)
         )
-        raw_change = max(diffs, default=0.0)
+        if not all(bool(np.all(np.isfinite(np.asarray(x)))) for x in jax.tree.leaves(new)):
+            raw_change = math.nan
+        elif diff_leaves:
+            leaf_max = np.asarray([float(np.max(d)) if d.size else 0.0 for d in diff_leaves], dtype=np.float64)
+            raw_change = float(np.max(leaf_max))
+        else:
+            raw_change = 0.0
         change = raw_change * (step_dt / dt)
         obs = new
         if change < tol:

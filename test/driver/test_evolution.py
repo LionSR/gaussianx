@@ -356,6 +356,20 @@ def test_evolve_until_stationary():
     with pytest.raises(NotConverged):
         slow.checked()
 
+    # Non-finite leaf in a multi-leaf observable PyTree must propagate NaN and never report convergence.
+    nan_res = dynamics.evolve_until_stationary(
+        lambda s, dt: s,
+        0.0,
+        lambda s: (0.0, np.nan),
+        step_dt=1.0,
+        tol=1e-3,
+        max_time=2.0,
+    )
+    assert not nan_res.converged
+    assert np.isnan(nan_res.residual)
+    with pytest.raises(NotConverged):
+        nan_res.checked()
+
     for kwargs in (
         {"step_dt": 0.0},
         {"t_init": -1.0},
