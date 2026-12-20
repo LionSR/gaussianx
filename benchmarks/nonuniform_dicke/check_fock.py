@@ -3,14 +3,13 @@
 from pathlib import Path
 from time import perf_counter
 from typing import Literal
-import csv
 
 import numpy as np
 import quimb as qu
 from scipy.sparse import eye, kron
 from scipy.sparse.linalg import expm_multiply
 
-from gaussianx.experiment import Config, cache_or_run, run_cli
+from gaussianx.experiment import Config, cache_or_run, run_cli, write_rows
 
 HERE = Path(__file__).resolve().parent
 
@@ -93,10 +92,7 @@ def main(cfg):
         )
         print(rows[-1], flush=True)
     if cfg.levels == Sweep().levels:
-        with (HERE / "fock.csv").open("w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator=chr(10))
-            writer.writeheader()
-            writer.writerows(rows)
+        write_rows(HERE / "fock.csv", rows)
 
 
 if __name__ == "__main__":
