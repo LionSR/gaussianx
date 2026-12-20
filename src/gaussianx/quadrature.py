@@ -14,7 +14,9 @@ Provides `QuadratureGrid(nodes, weights, domain)` with factory methods:
 `sinc_dvr` and `sine_dvr` discretize derivatives on a grid symmetric about zero, and `parity_eigh`
 diagonalizes a reflection-symmetric matrix on such a grid in its even and odd blocks.
 
-Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
+`su2_spin_grid` is the Euler-angle quadrature of the spin-projection operator.
+
+Layer-0 purity: imports only stdlib, `numpy`, `jax`, and the Layer-0 sibling `group.su2`.
 """
 
 from __future__ import annotations
@@ -23,9 +25,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 import numpy as np
+
+from .group import su2
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +348,64 @@ def parity_eigh(H: Array, n_states: int) -> tuple[Array, Array]:
     return energies, states
 
 
+def su2_spin_grid(
+    S: float, M: float, K: float, *, n_beta: int, n_alpha: int = 1, n_gamma: int = 1
+) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
+    r"""Euler-angle quadrature of the spin projector $\hat{P}^S_{MK}$ with its spin-$1/2$ rotation matrices.
+
+    Returns `((r_dd, r_du, r_ud, r_uu), weights)` over the flattened
+    $(\alpha, \beta, \gamma)$ grid, in $(\downarrow, \uparrow)$ order: Gauss–Legendre in
+    $\cos\beta$ and uniform midpoints in $\alpha$ and $\gamma$. A single node in
+    $\alpha$ or $\gamma$ sits at zero with unit weight, as suits an $\hat{S}_z$ eigenstate.
+    """
+    # Gauss-Legendre in x = cos(beta) in [-1, 1] -> int_0^pi sin(beta) d(beta) f(beta) = sum_b w_b f(arccos x_b)
+    gl = QuadratureGrid.gauss_legendre(int(n_beta), -1.0, 1.0)
+    betas = np.arccos(np.clip(gl.nodes, -1.0, 1.0))
+    two_s, two_m, two_k = (int(round(2.0 * float(v))) for v in (S, M, K))
+    if abs(two_m) > two_s or abs(two_k) > two_s or (two_s - two_m) % 2 != 0 or (two_s - two_k) % 2 != 0:
+        raise ValueError(f"Invalid spin quantum numbers S={S}, M={M}, K={K}.")
+    # d^S_{MK}(beta) is entry (S - M, S - K) of the spin-S lift of exp(-i beta S_y).
+    with jax.enable_x64(), jax.ensure_compile_time_eval():
+        d_mk = np.asarray(
+            su2.su2_to_spin_S_element(
+                su2.euler_to_su2(jnp.asarray(betas), 0.0), 0.5 * two_s, (two_s - two_m) // 2, (two_s - two_k) // 2
+            ).real
+        )
+    wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
+
+    if n_alpha == 1:
+        alphas = np.array([0.0], dtype=np.float64)
+        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
+        alphas = ga.nodes
+        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+
+    if n_gamma == 1:
+        gammas = np.array([0.0], dtype=np.float64)
+        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
+    else:
+        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
+        gammas = gg.nodes
+        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+
+    # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
+    a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")
+    wa_g, wb_g, wg_g = np.meshgrid(wa, wb, wg, indexing="ij")
+    a_flat, b_flat, g_flat = a_g.ravel(), b_g.ravel(), g_g.ravel()
+    w_spin = (wa_g * wb_g * wg_g).ravel()
+
+    cb = np.cos(0.5 * b_flat)
+    sb = np.sin(0.5 * b_flat)
+    r = (
+        np.exp(0.5j * (a_flat + g_flat)) * cb,
+        np.exp(0.5j * (a_flat - g_flat)) * sb,
+        -np.exp(-0.5j * (a_flat - g_flat)) * sb,
+        np.exp(-0.5j * (a_flat + g_flat)) * cb,
+    )
+    return r, w_spin
+
+
 __all__ = [
     "QuadratureGrid",
     "filon_cosine",
@@ -351,4 +414,5 @@ __all__ = [
     "pchip_interpolate",
     "sinc_dvr",
     "sine_dvr",
+    "su2_spin_grid",
 ]
