@@ -11,7 +11,6 @@
       .trim();
 
   function prepare(root) {
-    if (root.dataset.ready) return;
     const form = root.querySelector("form");
     const output = root.querySelector("output");
     const search = form.querySelector('input[type="search"]');
@@ -150,12 +149,10 @@
     search.value = params.get(search.name) || "";
     apply(params, false);
     form.hidden = false;
-    root.dataset.ready = "1";
   }
 
   // Keep the full table (and its published precision) as the only data source.
   function prepareTable(details) {
-    if (details.querySelector(".table-reader")) return;
     const region = details.querySelector(".table-data");
     const table = region?.querySelector("table");
     if (!table?.tHead?.rows.length || !table.tBodies[0]?.rows.length) return;

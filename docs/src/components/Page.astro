@@ -19,5 +19,6 @@ const { title, headings = [], search = true, id } = Astro.props;
   headings={headings}
 >
   {id && <span id={id}></span>}
+  <script src="../../javascripts/gallery.js"></script>
   <slot />
 </StarlightPage>

@@ -1,7 +1,6 @@
 /* Search the rendered records so the checklist also works offline and without JS. */
 (function () {
   const controls = document.querySelector(".queue-tools");
-  if (!controls) return;
   const search = controls.querySelector("input[type=search]");
   const options = controls.querySelectorAll("input[type=radio]");
   const status = controls.querySelector("output");

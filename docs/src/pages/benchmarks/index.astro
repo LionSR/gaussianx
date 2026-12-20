@@ -36,7 +36,7 @@ const headings = ["Findings", "Running benchmarks locally", "Paper coverage"].ma
       {all.map((page) => (
         <li>
           <a href={url("benchmarks/" + page.slug + "/")}>
-            <span class="twemoji" set:html={icon(page.illustration)} />
+            <Fragment set:html={icon(page.illustration)} />
             <strong>{page.label}</strong>
             {page.summary().length ? <Tags codes={page.summary()} link={false} /> : page.subtitle}
           </a>

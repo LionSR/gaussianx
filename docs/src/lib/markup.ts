@@ -1,5 +1,3 @@
-import { escape, renderMath } from "./math.ts";
-export { escape };
 import { existsSync } from "node:fs";
 import MarkdownIt from "markdown-it";
 import attrs from "markdown-it-attrs";
@@ -10,6 +8,9 @@ import { posix } from "node:path";
 import { tags, type Page } from "./catalog.ts";
 import { published, read, repo, required } from "./files.ts";
 
+import { escape, renderMath } from "./math.ts";
+
+export { escape };
 export const base = import.meta.env.BASE_URL;
 export const url = (route: string) => base + route.replace(/^\/+/, "");
 const icons = import.meta.glob("../icons/*.svg", {
@@ -80,7 +81,6 @@ export function markup(content: string, source: Page | string = "docs/README.md"
   const src = typeof source === "string" ? source : "docs/benchmarks/" + source.path;
   const text = (page ? page.expand(content) : content)
     .replace(/\{tag:([\w-]+)\}/g, (_, k) => badge(k))
-    .replace(/:physics-([\w-]+):/g, (_, k) => `<span class="twemoji">${icon(k)}</span>`)
     .replace(/\]\[([\w.-]+)\]/g, (s, key) =>
       page ? `](${required(page.urls[key.toLowerCase()], `${src}: missing reference ${key}`)})` : s,
     )

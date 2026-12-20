@@ -592,8 +592,6 @@
   }
 
   function enable(section) {
-    if (section.dataset.ready) return;
-    section.dataset.ready = "1";
     const table = section.querySelector("table");
     // A method can have predictions but no score for any observable.
     const pair = section.closest("[data-task]");

@@ -7,7 +7,7 @@ interface Props {
 }
 const { page, table } = Astro.props;
 const md = (x: string | number) => markup(String(x), page, true);
-const align = (i: number) => ({ textAlign: table.align?.[i] ?? "left" });
+const align = (i: number) => table.align?.[i] && { textAlign: table.align[i] };
 ---
 
 <details class="guide comparison-table" id={table.id} data-row-headers={table.row_headers ?? 1}>
@@ -33,3 +33,4 @@ const align = (i: number) => ({ textAlign: table.align?.[i] ?? "left" });
     </table>
   </div>
 </details>
+<script src="../../javascripts/benchmarks.js"></script>

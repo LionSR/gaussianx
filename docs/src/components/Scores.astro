@@ -34,10 +34,7 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
     <span>{available ? "Mean absolute error" : "Measurements"}</span>
   </div>
   <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
-    <table
-      data-theory-rows={transpose ? "" : undefined}
-      style={transpose ? `--observables: ${groups.length}` : undefined}
-    >
+    <table data-theory-rows={transpose ? "" : undefined}>
       <thead hidden={!available}>
         <tr>
           {transpose ? (
@@ -154,3 +151,4 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
     ))}
   </details>
 </section>
+<script src="../../javascripts/experiments.js"></script>

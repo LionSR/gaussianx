@@ -1,7 +1,6 @@
 /* The static page is a list of linked scientific figures without JavaScript. */
 (function () {
   const gallery = document.querySelector(".physics-gallery");
-  if (!gallery) return;
 
   const switcher = gallery.querySelector(".physics-switcher");
   const chooser = switcher.querySelector("select");
