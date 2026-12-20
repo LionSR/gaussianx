@@ -59,6 +59,7 @@
   font-size: inherit;
 }
 .note-title:target,
+.fig-calculation a:target,
 .comparison-table:target,
 .fig-pair:target {
   background: var(--tint);
@@ -134,7 +135,8 @@
   overflow: auto;
 }
 
-.comparison-table {
+.comparison-table,
+.fig-scores {
   container-type: inline-size;
 }
 .table-reader {
