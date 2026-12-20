@@ -1,11 +1,12 @@
 """Small JAX operations, retraction-aware PyTree steppers and trajectory recorders (Layer 0).
 
-`record_steps` turns any one-step map into a sampled trajectory, so a model supplies a step
-and an observable and never writes its own time loop. Variational states evolving under a
-Hamiltonian use `gaussianx.driver`, which is built on the same recorder.
+`record_steps` is the one time loop: it turns any one-step map into a sampled trajectory,
+so a model supplies a step and an observable and never writes its own loop. Variational
+states evolving under a Hamiltonian use `gaussianx.driver`, which is built on the same
+recorder and the integrators in `STEPPERS`.
 
 For adaptive or stiff Euclidean ODEs that do not require per-step manifold
-retractions, use `gaussianx.driver.RealTime.diffeqsolve` (backed by Diffrax).
+retractions, use `diffeqsolve` (backed by Diffrax, from the `solvers` extra).
 """
 
 import math
@@ -15,6 +16,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+
+from .geometry.phase import needs_retraction
 
 
 def singlet_covariance(q: Array) -> tuple[Array, Array]:
@@ -54,9 +57,41 @@ def _advance_from(state, k, h):
     return jax.tree.map(lambda y, dy: y + h * dy, state, k)
 
 
-def rk4_step_t(rhs, state, t, dt, *args, k1=None):
-    """Fixed 4th-order explicit Runge–Kutta step for non-autonomous `rhs(state, t, *args)`."""
+# Stage s evaluates at state + a dt k_{s-1} and time t + c dt; rows (a, b, c) with weight b.
+_RK4_STAGES = (
+    (0.0, 1.0 / 6.0, 0.0),
+    (0.5, 1.0 / 3.0, 0.5),
+    (0.5, 1.0 / 3.0, 0.5),
+    (1.0, 1.0 / 6.0, 1.0),
+)
+
+
+def rk4_step_t(rhs, state, t, dt, *args, k1=None, scan_stages: bool = False):
+    """Fixed 4th-order explicit Runge–Kutta step for non-autonomous `rhs(state, t, *args)`.
+
+    With `scan_stages=True` the stages run in a `lax.scan`, so `rhs` is traced once
+    instead of four times (twice when `k1` is given). That shortens compilation when
+    `rhs` is large; the result agrees with the unrolled step to rounding.
+    """
     half_dt = 0.5 * dt
+    if scan_stages:
+
+        def stage(carry, coef):
+            k, acc = carry
+            a, b, c = coef
+            k = rhs(_advance_from(state, k, a * dt), t + c * dt, *args)
+            return (k, jax.tree.map(lambda u, v: u + b * v, acc, k)), None
+
+        stages = _RK4_STAGES
+        if k1 is None:
+            shape = jax.eval_shape(lambda: rhs(state, t, *args))
+            k1 = acc = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), shape)
+        else:
+            acc = jax.tree.map(lambda v: v / 6, k1)
+            stages = stages[1:]
+        coefs = tuple(jnp.asarray(c) for c in zip(*stages, strict=True))
+        (_, acc), _ = jax.lax.scan(stage, (k1, acc), coefs)
+        return _advance_from(state, acc, dt)
     if k1 is None:
         k1 = rhs(state, t, *args)
     t_mid = t + half_dt
@@ -70,9 +105,11 @@ def rk4_step_t(rhs, state, t, dt, *args, k1=None):
     )
 
 
-def rk4_step(rhs, state, dt, *args, k1=None):
+def rk4_step(rhs, state, dt, *args, k1=None, scan_stages: bool = False):
     """Fixed 4th-order explicit Runge–Kutta step on an array PyTree; JIT the outer loop."""
-    return rk4_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
+    return rk4_step_t(
+        lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1, scan_stages=scan_stages
+    )
 
 
 def _solve_stages(update, k, tol, max_iter):
@@ -94,6 +131,20 @@ def _solve_stages(update, k, tol, max_iter):
     return jax.lax.while_loop(lambda carry: ~carry[3], body, start)[0]
 
 
+def fixed_point_step(update, state, *, fixed_iters: int | None = None, tol=1e-12, max_iter=12):
+    r"""Solve an implicit one-step map $y' = \mathrm{update}(y')$ by fixed-point iteration from `state`.
+
+    For a Cayley implicit midpoint step of $i \dot X = H[X] X$, `update` maps a guess
+    $X'$ to $\mathrm{cay}(H[X, X'])\,X$ with the Hamiltonian at the averaged density.
+    An integer `fixed_iters` applies `update` exactly that many times (reverse-AD friendly);
+    otherwise iterates in a `lax.while_loop` until the guess moves by at most `tol` or
+    `max_iter` passes, followed by one polish pass.
+    """
+    if fixed_iters is not None:
+        return jax.lax.fori_loop(0, fixed_iters, lambda _, y: update(y), state)
+    return _solve_stages(update, state, tol, max_iter)
+
+
 def midpoint_step_t(
     rhs,
     y,
@@ -103,14 +154,14 @@ def midpoint_step_t(
     k1=None,
     tol: float = 1e-12,
     max_iter: int = 12,
-    fixed_iters: int | None = 8,
+    fixed_iters: int | None = None,
 ):
     """2nd-order symplectic implicit midpoint step for non-autonomous `rhs(y, t, *args)`.
 
     Solves `k = rhs(at(k, dt / 2), t + dt / 2, *args)` and returns `at(k, dt)`.
-    When `fixed_iters` is an integer (default `8`), runs a fixed-count `lax.fori_loop`
-    (reverse-AD friendly); when `fixed_iters is None`, iterates via `lax.while_loop` to
-    `tol` with one final fixed-point polish pass.
+    By default iterates via `lax.while_loop` to `tol` with one final fixed-point polish
+    pass; an integer `fixed_iters` runs `fixed_iters + 1` passes in a `lax.fori_loop`
+    instead (reverse-AD friendly).
     """
     half_dt = 0.5 * dt
     t_mid = t + half_dt
@@ -119,10 +170,8 @@ def midpoint_step_t(
         return rhs(_advance_from(y, k, half_dt), t_mid, *args)
 
     k = rhs(y, t, *args) if k1 is None else k1
-    if fixed_iters is not None:
-        k = jax.lax.fori_loop(0, fixed_iters + 1, lambda _, k: update(k), k)
-    else:
-        k = _solve_stages(update, k, tol, max_iter)
+    passes = None if fixed_iters is None else fixed_iters + 1
+    k = fixed_point_step(update, k, fixed_iters=passes, tol=tol, max_iter=max_iter)
     return _advance_from(y, k, dt)
 
 
@@ -209,10 +258,9 @@ def gl4_step_t(
             rhs(_advance_from(state, d2, dt), t2, *args),
         )
 
-    if fixed_iters is not None:
-        K1, K2 = jax.lax.fori_loop(0, fixed_iters, lambda _, pair: update(pair), (K1_0, K2_0))
-    else:
-        K1, K2 = _solve_stages(update, (K1_0, K2_0), tol, max_iter)
+    K1, K2 = fixed_point_step(
+        update, (K1_0, K2_0), fixed_iters=fixed_iters, tol=tol, max_iter=max_iter
+    )
 
     return _advance_from(
         state,
@@ -233,6 +281,26 @@ def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
         tol=tol,
         max_iter=max_iter,
     )
+
+
+STEPPERS = {"rk4": rk4_step_t, "midpoint": midpoint_step_t, "gl4": gl4_step_t}
+"""Non-autonomous integrators `stepper(rhs, y, t, dt, *args, k1=None)` by name."""
+
+
+def stepper(integrator: str):
+    """Return the integrator registered in `STEPPERS` as `integrator`, or raise `ValueError`."""
+    try:
+        return STEPPERS[integrator]
+    except KeyError:
+        raise ValueError(
+            f"Unknown integrator {integrator!r}; expected one of {tuple(STEPPERS)}."
+        ) from None
+
+
+def step(integrator: str, rhs, state, t, dt, *args, k1=None):
+    """One step of `rhs(state, t, *args)` with a named integrator, then `state.retract()` if the state requires it."""
+    z = stepper(integrator)(rhs, state, t, dt, *args, k1=k1)
+    return z.retract() if needs_retraction(z) else z
 
 
 def record_path(advance, state, xs, observe, *, length=None):
@@ -259,13 +327,16 @@ def record_path(advance, state, xs, observe, *, length=None):
     return last, samples
 
 
-def record_steps(step, state, xs, observe, *, counts=None):
+def record_steps(step, state, xs, observe, *, counts=None, tail=None):
     """Record a trajectory of the one-step map `step(state, x)`, sampled between groups of steps.
 
     Leaves of `xs` have shape `(n_out, n_sub, ...)` and hold the input of each elementary
-    step: its time, step size, noise increment or drive value. With `counts` of shape
+    step: its index, time, step size, noise increment or drive value. With `counts` of shape
     `(n_out,)`, interval `i` applies only its first `counts[i]` steps, which allows
-    non-uniform output times; this form is not reverse-differentiable. Returns
+    non-uniform output times and a traced number of steps; this form is not
+    reverse-differentiable, and with it `xs` may be `None` for steps that take no input
+    (they receive `None`). `tail`, with leaves of shape `(n_tail, ...)`, holds steps applied
+    after the last sample: they enter the final state but are not observed. Returns
     `(last, samples)` as in `record_path`.
 
     For a scheme `step(y, t, dt)` sampled at arbitrary increasing `times`:
@@ -274,6 +345,9 @@ def record_steps(step, state, xs, observe, *, counts=None):
         last, samples = record_steps(
             lambda y, x: step(y, *x), y0, xs, observe, counts=counts
         )
+
+    For `n_steps` equal steps sampled every `stride` steps, `strided(n_steps, stride)`
+    gives the step indices `(xs, tail)`.
     """
 
     def scan_all(y, sub):
@@ -286,9 +360,25 @@ def record_steps(step, state, xs, observe, *, counts=None):
         )
 
     if counts is None:
-        return record_path(scan_all, state, xs, observe)
-    xs = jax.tree.map(jnp.asarray, xs)
-    return record_path(scan_counted, state, (xs, jnp.asarray(counts)), observe)
+        last, samples = record_path(scan_all, state, xs, observe)
+    else:
+        xs = jax.tree.map(jnp.asarray, xs)
+        last, samples = record_path(scan_counted, state, (xs, jnp.asarray(counts)), observe)
+    if tail is not None:
+        last = scan_all(last, tail)
+    return last, samples
+
+
+def strided(n_steps: int, stride: int = 1) -> tuple[Array, Array]:
+    """Step indices `(xs, tail)` for `record_steps`: samples after every `stride` steps, then the remainder.
+
+    `xs` has shape `(n_steps // stride, stride)` and holds indices `0, …, n - 1` with
+    `n = n_steps - n_steps % stride`; `tail` holds `n, …, n_steps - 1`.
+    """
+    if stride < 1 or n_steps < 0:
+        raise ValueError(f"Need n_steps >= 0 and stride >= 1, got {n_steps} and {stride}.")
+    n = n_steps - n_steps % stride
+    return jnp.arange(n).reshape(-1, stride), jnp.arange(n, n_steps)
 
 
 def substeps(times, max_dt: float):
@@ -308,6 +398,46 @@ def substeps(times, max_dt: float):
     n_sub = max(1, counts.max(initial=1))
     dt = np.repeat((spans / np.maximum(counts, 1))[:, None], n_sub, axis=1)
     return (times[:-1, None] + dt * np.arange(n_sub), dt), counts
+
+
+def diffeqsolve(rhs, y0, t0, t1, dt0, *args, solver="tsit5", ts=None, rtol=None, atol=None, **options):
+    r"""Integrate $\dot y = \mathrm{rhs}(y, t, *\mathrm{args})$ from `t0` to `t1` with Diffrax; return its `Solution`.
+
+    `solver` is a Diffrax solver or the snake-case name of one (`"tsit5"`, `"dopri5"`,
+    `"implicit_euler"`, …). `ts` saves the solution at those times in place of a `saveat`
+    option, and `rtol` with `atol` select an adaptive `PIDController`; other keyword arguments, such as `saveat` or `max_steps`, go to
+    `diffrax.diffeqsolve`. `args` reach Diffrax unchanged, so a `SaveAt(fn=...)` receives
+    them. The state moves in ambient coordinates without retraction, so a chart that
+    needs a retraction after each step must use `record_steps` instead. Requires the
+    `solvers` extra.
+    """
+    try:
+        import diffrax
+    except ImportError as exc:
+        raise ImportError(
+            "diffeqsolve requires Diffrax; install with `pip install 'gaussianx[solvers]'`."
+        ) from exc
+
+    if isinstance(solver, str):
+        solver = getattr(diffrax, "".join(w.capitalize() for w in solver.split("_")))()
+    if ts is not None:
+        if "saveat" in options:
+            raise ValueError("Pass either ts or saveat, not both.")
+        options["saveat"] = diffrax.SaveAt(ts=ts)
+    if (rtol is None) != (atol is None):
+        raise ValueError("Pass rtol and atol together.")
+    if rtol is not None:
+        options["stepsize_controller"] = diffrax.PIDController(rtol=rtol, atol=atol)
+    return diffrax.diffeqsolve(
+        diffrax.ODETerm(lambda t, y, a: rhs(y, t, *a)),
+        solver,
+        t0=t0,
+        t1=t1,
+        dt0=dt0,
+        y0=y0,
+        args=args,
+        **options,
+    )
 
 
 def max_abs(tree) -> Array:

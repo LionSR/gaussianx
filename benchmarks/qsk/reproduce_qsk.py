@@ -46,7 +46,6 @@ if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "t
 import argparse
 import dataclasses
 import math
-import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -59,16 +58,13 @@ import numpy as np
 if TYPE_CHECKING:  # pandas (the `benchmarks` extra) is imported where CSVs are read or written
     import pandas as pd
 
-# Allow running directly as a script from any working directory.
-_THIS_DIR = Path(__file__).resolve().parent
-if str(_THIS_DIR) not in sys.path:
-    sys.path.insert(0, str(_THIS_DIR))
+from benchmarks.qsk import entanglement_mc as emc
+from gaussianx import minimizers, plotting, solvers
+from gaussianx.geometry import spin_cartan
+from gaussianx.models import qsk
+from gaussianx.operator import SpinHamiltonian
 
-import entanglement_mc as emc  # noqa: E402
-from gaussianx import minimizers, plotting, solvers  # noqa: E402
-from gaussianx.geometry import spin_cartan  # noqa: E402
-from gaussianx.models import qsk  # noqa: E402
-from gaussianx.operator import SpinHamiltonian  # noqa: E402
+_THIS_DIR = Path(__file__).resolve().parent
 
 # Muted, colorblind-friendly palette extending gaussianx plotting colors.
 TEAL = "#2A8C82"

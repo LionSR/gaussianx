@@ -8,7 +8,7 @@ equations. Each step costs $O(N \log N)$ time and $O(N)$ memory; use `x64`
 when comparing grand potentials.
 """
 
-from ..._compat import replace
+from copy import replace
 from dataclasses import dataclass
 from typing import NamedTuple
 

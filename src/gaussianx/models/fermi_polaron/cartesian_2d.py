@@ -10,7 +10,7 @@ from jax import Array
 import numpy as np
 
 from ... import minimizers
-from ..._compat import replace
+from copy import replace
 from ...gaussian import fermions
 from ...geometry.manifolds import GrassmannManifold
 from ...vqs.gaussian import FermionGaussian

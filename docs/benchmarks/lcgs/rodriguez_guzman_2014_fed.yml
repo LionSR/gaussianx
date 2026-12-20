@@ -1,5 +1,4 @@
 title: Restoring symmetry in the Hubbard model
-id: multireference-symmetry-projected-hubbard-fed-arxiv14082567
 illustration: symmetry
 label: Symmetry restoration
 order: 250
@@ -162,7 +161,7 @@ results:
     text: Each local GHF-FED basis has the published number of determinants $n$.
 
   - text: |-
-      All 18 $(U/t, N_e, \Theta)$ sectors of Table I at momentum $\mathbf{k} = (0, 0)$ are listed as printed; the [calculation after Table II](#calculation-tables-i-ii) grows a GHF-FED basis with the printed $n$ and symmetry for every row.
+      All 18 $(U/t, N_e, \Theta)$ sectors of Table I at momentum $\mathbf{k} = (0, 0)$ are listed as printed; the [calculation after Table II](#calculation-tables-iii-grown-to-the-published-bases) grows a GHF-FED basis with the printed $n$ and symmetry for every row.
 
   - table:
       id: values-ground-state-per-site
@@ -405,7 +404,6 @@ results:
           - $-11.8688$
 
   - section: Calculation · Tables I–II grown to the published bases
-    aliases: [calculation-tables-i-ii]
 
   - figure:
       calculation:
