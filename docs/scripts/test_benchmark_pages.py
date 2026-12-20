@@ -61,6 +61,7 @@ from benchmark_views import (
     linked_tasks,
     positions,
 )
+from gaussianx.experiment import write_arrays
 from paper_coverage import coverage_counts
 
 
@@ -138,7 +139,8 @@ class BenchmarkPagesTest(unittest.TestCase):
             for note in notes(page):
                 url = f"{page['path']}#{anchor(note)}"
                 self.assertEqual(
-                    text.count(f"]({url})"),
+                    # Cross-references between notes do not create another task.
+                    text.count(f"[Current comparison]({url})"),
                     int("question" in note and not resolved(note["question"])),
                     url,
                 )
@@ -597,17 +599,21 @@ class CatalogueTest(unittest.TestCase):
             )
             (root / "table.csv").write_text("n,x\n8,1\n8,2\n", encoding="utf-8")
             (root.parent / "other.json").write_text('{"x":100}', encoding="utf-8")
-            np.savez(
-                root / "times.npz",
-                runs=np.zeros((3, 8)),
-                L=np.array(8, dtype=np.int32),
-                flag=np.array(True),
-            )
+            times = {
+                "runs": np.zeros((3, 8)),
+                "L": np.array(8, dtype=np.int32),
+                "flag": np.array(True),
+            }
+            np.savez(root / "times.npz", **times)
+            write_arrays(root / "times.nc", times, {"runs": ("g", "run")})
             for spec in (
                 {"file": "summary.json", "field": "run/count"},
                 {"file": "table.csv", "field": "n"},
-                {"file": "times.npz", "field": "runs", "axis": 1},
-                {"file": "times.npz", "field": "L"},
+                *(
+                    {"file": name, "field": "runs", "axis": 1}
+                    for name in ("times.npz", "times.nc")
+                ),
+                *({"file": name, "field": "L"} for name in ("times.npz", "times.nc")),
             ):
                 with self.subTest(source=spec):
                     self.assertEqual(scalar(spec, root), 8)
@@ -617,10 +623,17 @@ class CatalogueTest(unittest.TestCase):
                 {"file": "table.csv", "field": "missing"},
                 {"file": "summary.json", "field": "run"},
                 {"file": "summary.json", "field": "run/flag"},
-                {"file": "times.npz", "field": "runs", "axis": 2},
-                {"file": "times.npz", "field": "runs"},
-                {"file": "times.npz", "field": "flag"},
-                {"file": "times.npz", "field": "L", "axis": 0},
+                *(
+                    {"file": name, **selector}
+                    for name in ("times.npz", "times.nc")
+                    for selector in (
+                        {"field": "runs", "axis": 2},
+                        {"field": "runs"},
+                        {"field": "flag"},
+                        {"field": "missing"},
+                        {"field": "L", "axis": 0},
+                    )
+                ),
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)
@@ -906,6 +919,22 @@ class QueueTest(unittest.TestCase):
                     self.tasks()["chain-gap"]["status"],
                     "done" if outcome == "matched" else "open",
                 )
+
+    def test_queue_links_back_to_the_source_of_a_question(self):
+        self.page["notes"] = [{
+            "id": "note-gap",
+            "note": "The gap",
+            "refs": ["fig2"],
+            "question": {"id": "check-gap", "needs": "source",
+                         "target": {"sites": 100}, "observables": ["gap"]},
+            "next_check": "Check the [chain](#chain-result) and [paper](https://example.org/#a).",
+        }]
+        data = build_queue({"chain": self.page}, self.spec, self.protocol)
+        for site, dest in [(True, "demo/chain.md"), (False, "https://sirui-lu.com/gaussianx/benchmarks/demo/chain/")]:
+            page = checklist(data, site=site)
+            self.assertIn(f"[chain]({dest}#chain-result)", page)
+            self.assertIn("[paper](https://example.org/#a)", page)
+        self.assertIn("](#chain-result)", data["tasks"]["check-gap"]["compare"])
 
     def test_question_follows_its_note_through_review(self):
         question = {

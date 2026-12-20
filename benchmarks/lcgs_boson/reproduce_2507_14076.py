@@ -15,11 +15,11 @@ sizes whose runs are all saved.
 
 from __future__ import annotations
 
-import argparse
 import itertools
 import math
 from pathlib import Path
 import time
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -27,23 +27,52 @@ from jax import Array
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
-import qutip
 
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
 )
-from gaussianx.experiment import read_arrays, write_arrays
-from gaussianx.plotting import savepdf, style
+from gaussianx.experiment import Config, Run, read_arrays, run_cli, sweep, write_arrays
+from gaussianx.plotting import BLUE, GRAY, INK, PALETTE, RUST, savefig, signed_colors, style
 from gaussianx.vqs import WignerGaussianSum
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2507"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+RUNS_ROOT = HERE / "runs"
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "tosca_2025_vmg"
+
+# Dimension names of the cached arrays; arrays left out are scalars. W_* is W[p, q] on the grid qs
+# for both axes. The Fig. 2 curves are sampled at 51 times in [0, 5] that are not stored.
+_LATTICE_SIZES = (2, 3, 4, 5, 6, 8, 10, 12)  # every L of the default and --cluster runs
+DIMS = {
+    "fig2_fig3_1mode": {
+        "qs": ("q",),
+        "W_ed": ("p", "q"),
+        "W_vmg": ("p", "q"),
+        **{name: ("f2_t",) for name in ("f2_n_vmg", "f2_P_vmg", "f2_n_ed")},
+        "ts3": ("ts3",),
+        "ed3_n": ("ts3",),
+        "ed3_P": ("ts3",),
+        **{f"{name}_NG{n_g}": ("ts3",) for name in ("n", "P", "err") for n_g in (6, 12, 24)},
+    },
+    "figs6_7_8_2d_bh": {
+        "L_list": ("L_list",),
+        "G_grid": ("G_grid",),
+        **{f"ts_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        **{f"{name}_L{L}": ("G_grid",) for name in ("P_ss", "P_ss_std", "n_ss", "n_ss_std", "lam") for L in _LATTICE_SIZES},
+        **{f"P_gc_L{L}": (f"ts_L{L}",) for L in _LATTICE_SIZES},
+        "G_dyn_grid": ("G_dyn_grid",),
+        "ts_dyn": ("ts_dyn",),
+        "n_dyn": ("G_dyn_grid", "ts_dyn"),
+    },
+}
 
 
 def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
     """Occupation, parity and final density matrix of the master equation in Fock space, from the vacuum."""
+    import qutip  # the exact references only; the GPU environment has no QuTiP
+
     a = qutip.destroy(cutoff)
     H, jumps = spec.lindblad_operators([a])
     result = qutip.mesolve(
@@ -55,71 +84,6 @@ def _exact_kerr_1mode(spec: KerrLatticeSpec, cutoff: int, times: np.ndarray):
         options={"method": "bdf", "atol": 1e-11, "rtol": 1e-9, "nsteps": 100000, "store_final_state": True},
     )
     return *result.expect, result.final_state
-
-
-def _exact_3mode_nonlocal_curve(
-    kappa: float,
-    G_grid: np.ndarray,
-    *,
-    n_total: int = 11,
-    n_site: int = 8,
-    steady_tol: float = 1e-5,
-    max_time: float = 60.0,
-    checkpoint: Path | None = None,
-) -> dict[str, np.ndarray]:
-    """Occupation and coherence of the three-mode ring, following its frustrated state from small to large drive.
-
-    Each drive starts from the previous drive's state and evolves for a fixed time, then for further
-    units of time until N and g1 change by less than `steady_tol` over one unit (at most `max_time`
-    in total). Also returns per drive `edge`, the population of the states at the basis edge (total
-    excitations `n_total` or a site at `n_site - 1`), `drift`, the larger change of N and g1 over the
-    last unit, and `time`, the evolution time used. With `checkpoint`, the state and the values so
-    far are saved after every drive and a rerun resumes from them.
-    """
-    a = qutip.enr_destroy([n_site] * 3, excitations=n_total)
-    rho = qutip.enr_fock([n_site] * 3, n_total, [0, 0, 0]).proj()
-    occ = np.array([np.real((op.dag() * op).diag()) for op in a])  # site occupations of each basis state
-    at_edge = (occ.sum(axis=0) >= n_total - 0.5) | (occ.max(axis=0) >= n_site - 1.5)
-    keys = ("N", "g1", "edge", "drift", "time")
-    out: dict[str, list] = {k: [] for k in keys}
-    if checkpoint is not None and checkpoint.exists():
-        c = read_arrays(checkpoint)
-        out = {k: list(c[k].values) for k in keys}
-        rho = qutip.Qobj(c["rho"].values, dims=rho._dims)
-    n_op, c_op = a[0].dag() * a[0], a[0].dag() * a[1]
-    options = {"method": "bdf", "atol": 1e-9, "rtol": 1e-7, "nsteps": 100000}
-
-    def observe(r) -> np.ndarray:
-        n = qutip.expect(n_op, r)
-        return np.array([n, np.real(qutip.expect(c_op, r)) / max(n, 1e-12)])
-
-    for G in G_grid[len(out["N"]):]:
-        spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G), gamma=1.0, eta=1.0, kappa=kappa)
-        H, jumps = spec.lindblad_operators(a)
-        t = 2.0 if G <= 4.0 else (3.5 if G <= 12.0 else 4.0)
-        rho = qutip.mesolve(H, rho, [0.0, t], jumps, options=options).states[-1]
-        obs = observe(rho)
-        while True:
-            rho = qutip.mesolve(H, rho, [0.0, 1.0], jumps, options=options).states[-1]
-            t += 1.0
-            new = observe(rho)
-            change, obs = float(np.max(np.abs(new - obs))), new
-            if change < steady_tol or t >= max_time:
-                break
-        out["N"].append(obs[0])
-        out["g1"].append(obs[1])
-        out["edge"].append(float(np.real(rho.diag())[at_edge].sum()))
-        out["drift"].append(change)
-        out["time"].append(t)
-        if checkpoint is not None:
-            import xarray as xr
-
-            write_arrays(checkpoint, xr.Dataset(
-                {k: ("G", np.asarray(v)) for k, v in out.items()} | {"rho": (("row", "col"), rho.full())},
-                coords={"G": G_grid[: len(out["N"])]},
-            ))
-            print(f"  exact kappa={kappa:g} G={G:g}: " + " ".join(f"{k}={v[-1]:.6g}" for k, v in out.items()), flush=True)
-    return {k: np.asarray(v) for k, v in out.items()}
 
 
 def _frustrated_ring_seed(n_pairs: int, seed: int = 7) -> WignerGaussianSum:
@@ -155,15 +119,17 @@ def compute_fig2_and_fig3(force: bool = False):
     (N_G = 6), 4e-5 to 6e-4 (N_G = 12) and 7e-7 to 3e-5 (N_G = 24). The error falls with N_G
     for every value tried; single N_G = 12 points deviate from the exact parity by up to 0.04.
     """
-    p_path = DATA_DIR / "fig2_fig3_1mode.npz"
+    p_path = DATA_DIR / "fig2_fig3_1mode.nc"
     if not force and p_path.exists():
-        return dict(np.load(p_path, allow_pickle=True))
+        return read_arrays(p_path, as_dict=True)
 
     print("[2507] Computing Fig. 2 (1-mode Kerr cat Wigner map, N_G=32 vs Fock ED)...")
     t0 = time.perf_counter()
     spec2 = KerrLatticeSpec(n_modes=1, U=1.0, Delta=0.0, G=3.0 + 3.0j, gamma=0.0, eta=1.0)
     n_exact2, _, rho_exact2 = _exact_kerr_1mode(spec2, 60, np.linspace(0.0, 5.0, 51))
     qs = np.linspace(-4.0, 4.0, 121)
+    import qutip
+
     W_ed = qutip.wigner(rho_exact2, qs, qs, g=math.sqrt(2.0))
     Q, P = np.meshgrid(qs, qs)
     xi = jnp.asarray(np.stack([Q, P], axis=-1))
@@ -218,7 +184,7 @@ def compute_fig2_and_fig3(force: bool = False):
         "ed3_P": parity_exact3,
         **res3,
     }
-    np.savez(p_path, **out)
+    write_arrays(p_path, out, DIMS["fig2_fig3_1mode"])
     print(f"[2507] Figs. 2-3 saved in {time.perf_counter()-t0:.1f}s")
     return out
 
@@ -227,9 +193,9 @@ def compute_fig2_and_fig3(force: bool = False):
 FIG4_G = np.arange(1.0, 21.0)
 FIG4_KAPPAS = (2.0, 4.0, 8.0)
 FIG4_PAIRS = 64
-# Exact reference: QuTiP master equation in the basis of at most 15 excitations, 10 states per mode.
-FIG4_EXACT = dict(n_total=15, n_site=10)
-FIG4_PARTS = DATA_DIR / "fig4_parts"
+# Exact reference: steady state of the master equation (QuTiP) in the basis of at most 15
+# excitations with 10 states per mode.
+RING_STEADYSTATE = dict(method="direct", solver="spsolve", use_rcm=True)
 
 
 def _ring_vmg_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
@@ -274,19 +240,46 @@ def run_ring_vmg(cfg: RingVmg, run: Run) -> dict[str, float]:
     }
 
 
-def fig4_exact_curve(kappa: float) -> Path:
-    """Exact N and g1_12 of the ring over `FIG4_G` at one kappa (`_exact_3mode_nonlocal_curve`); skip if saved."""
-    path = FIG4_PARTS / f"exact_k{kappa:g}_nt{FIG4_EXACT['n_total']}_ns{FIG4_EXACT['n_site']}.nc"
-    if not path.exists():
-        import xarray as xr
+class RingExact(Config):
+    """Fig. 4 exact steady state of the ring at one (kappa, G), in the basis of at most `n_total` excitations."""
 
-        t0 = time.perf_counter()
-        ckpt = path.with_suffix(".ckpt.nc")
-        curve = _exact_3mode_nonlocal_curve(kappa, FIG4_G, **FIG4_EXACT, checkpoint=ckpt)
-        attrs = {"kappa": kappa, **FIG4_EXACT, "wall_time_s": time.perf_counter() - t0}
-        write_arrays(path, xr.Dataset({k: ("G", v) for k, v in curve.items()}, coords={"G": FIG4_G}, attrs=attrs))
-        ckpt.unlink()
-    return path
+    kappa: float
+    G: float
+    n_total: int = 15
+    n_site: int = 10
+
+    @property
+    def slug(self) -> str:
+        return f"ring-exact-k{self.kappa:g}-G{self.G:g}"
+
+
+def run_ring_exact(cfg: RingExact, run: Run) -> dict[str, float]:
+    """`qutip.steadystate` of the master equation; also the basis-edge population and the residual."""
+    import qutip
+
+    a = qutip.enr_destroy([cfg.n_site] * 3, excitations=cfg.n_total)
+    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=cfg.G, gamma=1.0, eta=1.0, kappa=cfg.kappa)
+    L = qutip.liouvillian(*spec.lindblad_operators(a))
+    t0 = time.perf_counter()
+    rho = qutip.steadystate(L, **RING_STEADYSTATE)
+    occ = np.array([np.real((x.dag() * x).diag()) for x in a])  # site occupations of each basis state
+    at_edge = (occ.sum(axis=0) >= cfg.n_total - 0.5) | (occ.max(axis=0) >= cfg.n_site - 1.5)
+    n = qutip.expect(a[0].dag() * a[0], rho)
+    return {
+        "N": n,
+        "g1": np.real(qutip.expect(a[0].dag() * a[1], rho)) / n,
+        "edge": float(np.real(rho.diag())[at_edge].sum()),
+        "residual": (L * qutip.operator_to_vector(rho)).norm(),
+        "wall_time_s": time.perf_counter() - t0,
+    }
+
+
+def ring_exact_runs() -> list[RingExact]:
+    return [RingExact(kappa=k, G=float(G_v)) for k in FIG4_KAPPAS for G_v in FIG4_G]
+
+
+def ring_vmg_runs() -> list[RingVmg]:
+    return [RingVmg(kappa=k, G=float(G_v)) for k in FIG4_KAPPAS for G_v in FIG4_G]
 
 
 def _last_unit_change(series: dict[str, np.ndarray]) -> float:
@@ -296,36 +289,27 @@ def _last_unit_change(series: dict[str, np.ndarray]) -> float:
     return max(abs(n[-1] - n[i]), abs(g1[-1] - g1[i]))
 
 
-def compute_fig4_nonlocal(force: bool = False):
-    """Assemble Fig. 4 (3-mode nonlocal Kerr ring: N and g^(1)_{1,2} vs G/gamma) from the saved points."""
-    p_path = DATA_DIR / "fig4_nonlocal_3mode.nc"
-    if not force and p_path.exists():
-        return read_arrays(p_path)
+def compute_fig4_nonlocal():
+    """Assemble Fig. 4 (3-mode nonlocal Kerr ring: N and g^(1)_{1,2} vs G/gamma), computing missing runs."""
     import xarray as xr
 
-    exact = [read_arrays(fig4_exact_curve(kap)) for kap in FIG4_KAPPAS]
-    vmg = [[read_arrays(fig4_vmg_point(kap, G_v)) for G_v in FIG4_G] for kap in FIG4_KAPPAS]
+    shape = (len(FIG4_KAPPAS), len(FIG4_G))
+    exact = [r.metrics for r in sweep(ring_exact_runs(), run_ring_exact, root=RUNS_ROOT)]
+    vmg = [r.metrics for r in sweep(ring_vmg_runs(), run_ring_vmg, root=RUNS_ROOT)]
 
-    def var(values, description: str) -> tuple:
-        return ("kappa", "G"), np.asarray(values, dtype=float), {"units": "1", "description": description}
+    def var(rows, key: str, description: str) -> tuple:
+        return ("kappa", "G"), np.reshape([m[key] for m in rows], shape), {"units": "1", "description": description}
 
     ds = xr.Dataset(
         {
-            "N_exact": var([e["N"] for e in exact], "steady-state boson number per site, master equation (QuTiP)"),
-            "g1_exact": var([e["g1"] for e in exact], "g1_12 = <a1^dag a2> / <a1^dag a1>, master equation (QuTiP)"),
-            "exact_edge": var(
-                [e["edge"] for e in exact],
-                "population of the basis edge: total excitations n_total or a site at n_site - 1",
-            ),
-            "exact_drift": var([e["drift"] for e in exact], "larger change of N_exact and g1_exact over the last unit of time"),
-            "exact_time": var([e["time"] for e in exact], "evolution time at this drive, from the previous drive's state"),
-            "N_vmg": var([[v["N"].values[-1] for v in row] for row in vmg], "boson number per site at the final VMG time"),
-            "g1_vmg": var([[v["g1"].values[-1] for v in row] for row in vmg], "g1_12 averaged over the three bonds, final VMG time"),
-            "vmg_change": var(
-                [[_last_unit_change(v) for v in row] for row in vmg],
-                "largest change of N_vmg and g1_vmg over the last unit of time",
-            ),
-            "vmg_trace_error": var([[abs(v["trace"].values[-1] - 1.0) for v in row] for row in vmg], "|Tr W - 1| at the final VMG time"),
+            "N_exact": var(exact, "N", "steady-state boson number per site, master equation (QuTiP)"),
+            "g1_exact": var(exact, "g1", "g1_12 = <a1^dag a2> / <a1^dag a1>, master equation (QuTiP)"),
+            "exact_edge": var(exact, "edge", "population of the basis edge: total excitations n_total or a site at n_site - 1"),
+            "exact_residual": var(exact, "residual", "norm of the Liouvillian applied to the steady state"),
+            "N_vmg": var(vmg, "N", "boson number per site at the final VMG time"),
+            "g1_vmg": var(vmg, "g1", "g1_12 averaged over the three bonds, final VMG time"),
+            "vmg_change": var(vmg, "last_unit_change", "largest change of N_vmg and g1_vmg over the last unit of time"),
+            "vmg_trace_error": var(vmg, "trace_error", "|Tr W - 1| at the final VMG time"),
         },
         coords={
             "kappa": ("kappa", np.asarray(FIG4_KAPPAS), {"units": "gamma", "description": "nonlocal loss rate"}),
@@ -333,13 +317,13 @@ def compute_fig4_nonlocal(force: bool = False):
         },
         attrs={
             "source": "arXiv:2507.14076 Fig. 4; U = 10, eta = 1, gamma = 1",
-            "n_total": FIG4_EXACT["n_total"],
-            "n_site": FIG4_EXACT["n_site"],
+            "n_total": ring_exact_runs()[0].n_total,
+            "n_site": ring_exact_runs()[0].n_site,
             "n_gaussians": 2 * FIG4_PAIRS,
-            "vmg_t_final": 2.5,
+            "vmg_t_final": ring_vmg_runs()[0].t_final,
         },
     )
-    write_arrays(p_path, ds)
+    write_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc", ds)
     return ds
 
 
@@ -352,8 +336,8 @@ FIG6_T_FINAL = {3: 10.0, 4: 10.0, 5: 20.0, 6: 40.0, 8: 60.0, 10: 120.0, 12: 120.
 FIG7_G = np.linspace(0.1, 1.1, 11)
 FIG7_T_FINAL = 20.0
 FIG7_L = 12
-FIG678_PARTS = DATA_DIR / "fig678_parts"
 LATTICE_DT = 0.005
+LATTICE_SAVES_PER_UNIT = 8
 CHECKPOINT_SPAN = 5.0
 
 
@@ -374,102 +358,110 @@ def _lattice_seed(L: int, *, displaced: bool) -> WignerGaussianSum:
     )
 
 
-def lattice_relaxation(L: int, G_v: float, *, displaced: bool = False, dt: float = LATTICE_DT) -> Path:
-    """VMG relaxation of the L x L lattice at one drive G, checkpointed every `CHECKPOINT_SPAN`.
+class LatticeRun(Config):
+    """Figs. 6-8 VMG relaxation of the L x L lattice at one drive G (Fig. 7: from the displaced start)."""
 
-    Saves `ts`, `n`, `P` (parity) and `trace` at 8 points per unit time. Each span is
-    retried with a smaller step and larger regularization if it produces non-finite values
-    or loses the trace; the step used is saved per span. Resumes from the last checkpoint.
-    """
-    tag = "fig7" if displaced else "fig6"
-    t_final = FIG7_T_FINAL if displaced else FIG6_T_FINAL[L]
-    path = FIG678_PARTS / f"{tag}_L{L}_G{G_v:.2f}.npz"
-    if path.exists():
-        return path
-    FIG678_PARTS.mkdir(exist_ok=True)
-    ckpt = path.with_suffix(".ckpt.npz")
-    state = _lattice_seed(L, displaced=displaced)
-    treedef = jax.tree.structure(state)
-    series = {k: [] for k in ("ts", "n", "P", "trace")}
-    steps: list[float] = []
-    if ckpt.exists():
-        with np.load(ckpt) as c:
-            state = jax.tree.unflatten(treedef, [jnp.asarray(c[f"leaf{i}"]) for i in range(treedef.num_leaves)])
-            series = {k: [c[k]] for k in series}
-            steps = list(c["steps"])
-    spec = KerrLatticeSpec.square_2d(L, U=40.0, Delta=-20.0, G=float(G_v), J=20.0, gamma=1.0, eta=1.0)
-    n_save = int(round(8 * CHECKPOINT_SPAN))
-    while (t0 := float(series["ts"][-1][-1]) if series["ts"] else 0.0) < t_final - 1e-9:
-        span = min(CHECKPOINT_SPAN, t_final - t0)
-        for dt_try, reg_try in ((dt, 1e-6), (0.5 * dt, 1e-5), (0.25 * dt, 1e-4)):
-            new, ts, (n_t, p_t, tr_t) = evolve_wigner_vmg(
-                state, spec, t_final=span, dt=dt_try, n_save=n_save, reg=reg_try,
-                preserve_trace=True, peak_normalized=False, integrator="rk4", observe=_lattice_observe,
-            )
-            finite = all(np.all(np.isfinite(np.asarray(x))) for x in (n_t, p_t))
-            if finite and abs(float(tr_t[-1]) - 1.0) < 1e-2:
-                break
-        else:
-            raise FloatingPointError(f"L={L} G={G_v:.2f}: no stable step on [{t0:g}, {t0 + span:g}]")
-        state, skip = new, 1 if series["ts"] else 0
-        for k, v in zip(series, (np.asarray(ts) + t0, n_t, p_t, tr_t), strict=True):
-            series[k].append(np.asarray(v)[skip:])
-        steps.append(dt_try)
-        leaves = {f"leaf{i}": np.asarray(x) for i, x in enumerate(jax.tree.leaves(state))}
-        # Write, then rename, so that a job killed mid-write leaves the previous checkpoint intact.
-        tmp = ckpt.with_name("tmp." + ckpt.name)
-        np.savez(tmp, **leaves, **{k: np.concatenate(v) for k, v in series.items()}, steps=np.asarray(steps))
-        tmp.replace(ckpt)
-        print(f"  {tag} L={L} G={G_v:.2f}: t={t0 + span:g} P={float(p_t[-1]):.5f} n={float(n_t[-1]):.5f} dt={dt_try}", flush=True)
-    np.savez(path, **{k: np.concatenate(v) for k, v in series.items()}, steps=np.asarray(steps))
-    ckpt.unlink(missing_ok=True)
-    return path
+    L: int
+    G: float
+    t_final: float
+    displaced: bool = False
+    n_pairs: int = FIG6_PAIRS
+    dt: float = LATTICE_DT
+    reg: float = 1e-5
+
+    @property
+    def slug(self) -> str:
+        return f"lattice-L{self.L}-G{self.G:.2f}" + ("-displaced" if self.displaced else "")
 
 
-def lattice_points() -> list[tuple[int, float, bool]]:
-    """Every (L, G, displaced) run of Figs. 6-8, the index order of `--lattice-point`."""
-    return [(L, float(G_v), False) for L in FIG6_L for G_v in FIG6_G] + [
-        (FIG7_L, float(G_v), True) for G_v in FIG7_G
+def lattice_runs() -> list[LatticeRun]:
+    """Every run of Figs. 6-8."""
+    return [LatticeRun(L=L, G=float(G_v), t_final=FIG6_T_FINAL[L]) for L in FIG6_L for G_v in FIG6_G] + [
+        LatticeRun(L=FIG7_L, G=float(G_v), t_final=FIG7_T_FINAL, displaced=True) for G_v in FIG7_G
     ]
 
 
-def _steady_state_and_rate(ts: np.ndarray, P: np.ndarray) -> tuple[float, float, float]:
-    """Steady parity (mean of the last unit of time), its spread there, and the decay rate.
+def run_lattice(cfg: LatticeRun, run: Run) -> dict[str, float]:
+    """Evolve in spans of `CHECKPOINT_SPAN`, saved with `Run.checkpointed`; store n, P and the trace."""
+    spec = KerrLatticeSpec.square_2d(cfg.L, U=40.0, Delta=-20.0, G=cfg.G, J=20.0, gamma=1.0, eta=1.0)
+    n_spans = round(cfg.t_final / CHECKPOINT_SPAN)
+    per_span = round(LATTICE_SAVES_PER_UNIT * CHECKPOINT_SPAN)
+    t0_wall = time.perf_counter()
 
-    The rate is the slope of log|P(t) - P_ss| over 1.2 <= t <= 0.72 t_final where the
-    deviation exceeds 1e-4.
+    def advance(carry):
+        state, series, k = carry
+        k = int(k)
+        new, ts, obs = evolve_wigner_vmg(
+            state, spec, t_final=CHECKPOINT_SPAN, dt=cfg.dt, n_save=per_span, reg=cfg.reg,
+            preserve_trace=True, peak_normalized=False, integrator="rk4", observe=_lattice_observe,
+        )
+        rows = jnp.stack([jnp.asarray(ts) + k * CHECKPOINT_SPAN, *obs])
+        series = series.at[:, k * per_span : (k + 1) * per_span + 1].set(rows)
+        print(f"  {cfg.slug}: t={(k + 1) * CHECKPOINT_SPAN:g} n={float(obs[0][-1]):.5f} P={float(obs[1][-1]):.5f}", flush=True)
+        return new, series, jnp.asarray(k + 1)
+
+    with jax.enable_x64():
+        init = (
+            _lattice_seed(cfg.L, displaced=cfg.displaced),
+            jnp.full((4, n_spans * per_span + 1), jnp.nan, dtype=jnp.float64),
+            jnp.asarray(0),
+        )
+        _, series, _ = run.checkpointed(init, advance, lambda c: int(c[2]) >= n_spans)
+    series = dict(zip(("t", "n", "P", "trace"), np.asarray(series), strict=True))
+    run.save_arrays(series, dims=dict.fromkeys(series, ("t",)))
+    return {
+        **_late_values_and_rate(series["t"], series["P"], series["n"]),
+        "finite": bool(np.all(np.isfinite(series["n"])) and np.all(np.isfinite(series["P"]))),
+        "trace_error": float(np.nanmax(np.abs(series["trace"] - 1.0))),
+        "wall_time_s": time.perf_counter() - t0_wall,
+    }
+
+
+def late_window(t_final: float) -> float:
+    """Length of the late-time window for the relaxed values: the last 10 time units, or the last 5 for t_final = 10."""
+    return 5.0 if t_final <= 10.0 else 10.0
+
+
+def _late_values_and_rate(ts: np.ndarray, P: np.ndarray, n: np.ndarray) -> dict[str, float]:
+    """Mean and standard deviation of P and n over the late window, and the parity decay rate.
+
+    The parity keeps fluctuating at late times, so the window mean is quoted with its standard
+    deviation. The rate is the slope of log|P(t) - P_late| over 1.2 <= t <= 0.72 t_final where
+    the deviation exceeds 1e-4.
     """
-    tail = ts >= ts[-1] - 1.0
-    p_ss = float(np.mean(P[tail]))
-    diff = np.abs(P - p_ss)
+    late = ts >= ts[-1] - late_window(ts[-1])
+    p_late = float(np.mean(P[late]))
+    diff = np.abs(P - p_late)
     mask = (ts >= 1.2) & (ts <= 0.72 * ts[-1]) & (diff > 1e-4)
     rate = -float(np.polyfit(ts[mask], np.log(diff[mask]), 1)[0]) if mask.sum() >= 4 else np.nan
-    return p_ss, float(np.ptp(P[tail])), rate
+    return {"P_late": p_late, "P_late_std": float(np.std(P[late])), "n_late": float(np.mean(n[late])),
+            "n_late_std": float(np.std(n[late])), "rate": rate}
 
 
 def compute_figs6_7_8_2d_bh():
-    """Update the saved Figs. 6-8 data with every lattice size (and the Fig. 7 scan) whose runs are all saved."""
-    p_path = DATA_DIR / "figs6_7_8_2d_bh.npz"
-    out = dict(np.load(p_path, allow_pickle=True)) if p_path.exists() else {}
-    done = [L for L in FIG6_L if all((FIG678_PARTS / f"fig6_L{L}_G{G_v:.2f}.npz").exists() for G_v in FIG6_G)]
+    """Update the saved Figs. 6-8 data with every lattice size (and the Fig. 7 scan) whose runs are all complete."""
+    p_path = DATA_DIR / "figs6_7_8_2d_bh.nc"
+    out = read_arrays(p_path, as_dict=True) if p_path.exists() else {}
+    by_size: dict[tuple[int, bool], list[Run]] = {}
+    for cfg in lattice_runs():
+        by_size.setdefault((cfg.L, cfg.displaced), []).append(Run.of(cfg, RUNS_ROOT))
+    done = [L for L in FIG6_L if all(r.complete for r in by_size[L, False])]
     if done:
         out |= {"L_list": np.asarray(done), "G_grid": FIG6_G, "n_pairs": np.asarray(FIG6_PAIRS)}
     for L in done:
-        runs = [np.load(FIG678_PARTS / f"fig6_L{L}_G{G_v:.2f}.npz") for G_v in FIG6_G]
-        fits = np.array([_steady_state_and_rate(r["ts"], r["P"]) for r in runs])
+        runs = by_size[L, False]
+        metrics = [r.metrics for r in runs]
         out |= {
-            f"ts_L{L}": runs[0]["ts"],
-            f"P_ss_L{L}": fits[:, 0],
-            f"P_tail_spread_L{L}": fits[:, 1],
-            f"lam_L{L}": fits[:, 2],
-            f"P_gc_L{L}": runs[int(np.argmin(np.abs(FIG6_G - 1.0)))]["P"],
-            f"min_dt_L{L}": np.array([r["steps"].min() for r in runs]),
+            f"ts_L{L}": runs[0].load_arrays()["t"],
+            f"P_gc_L{L}": runs[int(np.argmin(np.abs(FIG6_G - 1.0)))].load_arrays()["P"],
+            **{f"{key}_L{L}": np.array([m[name] for m in metrics]) for key, name in
+               (("P_ss", "P_late"), ("P_ss_std", "P_late_std"), ("n_ss", "n_late"), ("n_ss_std", "n_late_std"), ("lam", "rate"))},
         }
-    dyn = [FIG678_PARTS / f"fig7_L{FIG7_L}_G{G_v:.2f}.npz" for G_v in FIG7_G]
-    if all(p.exists() for p in dyn):
-        runs = [np.load(p) for p in dyn]
-        out |= {"L_dyn": np.asarray(FIG7_L), "G_dyn_grid": FIG7_G, "ts_dyn": runs[0]["ts"], "n_dyn": np.array([r["n"] for r in runs])}
-    np.savez(p_path, **out)
+    dyn = by_size[FIG7_L, True]
+    if all(r.complete for r in dyn):
+        arrays = [r.load_arrays() for r in dyn]
+        out |= {"L_dyn": np.asarray(FIG7_L), "G_dyn_grid": FIG7_G, "ts_dyn": arrays[0]["t"], "n_dyn": np.array([a["n"] for a in arrays])}
+    write_arrays(p_path, out, DIMS["figs6_7_8_2d_bh"])
     return out
 
 
@@ -483,37 +475,37 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     dW = np.abs(W_ed - W_vmg)
     norm_div = mcolors.TwoSlopeNorm(vmin=float(W_ed.min()), vcenter=0.0, vmax=float(W_ed.max()))
     for idx, (arr, title) in enumerate([(W_ed, "(a) Exact diag."), (W_vmg, r"(b) VMG ($N_{\mathrm{G}} = 32$)")]):
-        im = axes[idx].imshow(arr, extent=[-4, 4, -4, 4], origin="lower", cmap="RdBu", norm=norm_div, aspect="equal")
+        im = axes[idx].imshow(arr, extent=[-4, 4, -4, 4], origin="lower", cmap=signed_colors()["cmap"], norm=norm_div, aspect="equal")
         axes[idx].text(0.04, 0.90, title, transform=axes[idx].transAxes, fontsize=9.5)
         axes[idx].text(0.68, 0.06, r"$\eta t = 5$", transform=axes[idx].transAxes, fontsize=9)
         axes[idx].set_xlabel(r"$q$"); axes[idx].set_ylabel(r"$p$")
         fig.colorbar(im, ax=axes[idx], fraction=0.046, pad=0.04)
 
-    im_d = axes[2].imshow(dW, extent=[-4, 4, -4, 4], origin="lower", cmap="Greys", vmin=0.0, vmax=max(1e-4, float(dW.max())), aspect="equal")
+    im_d = axes[2].imshow(dW, extent=[-4, 4, -4, 4], origin="lower", cmap=mcolors.LinearSegmentedColormap.from_list("ink", ["white", INK]), vmin=0.0, vmax=max(1e-4, float(dW.max())), aspect="equal")
     axes[2].text(0.04, 0.90, r"(c) $|W_{\mathrm{EXACT}} - W_{\mathrm{VMG}}|$", transform=axes[2].transAxes, fontsize=9.5)
     axes[2].text(0.68, 0.06, r"$\eta t = 5$", transform=axes[2].transAxes, fontsize=9)
     axes[2].set_xlabel(r"$q$"); axes[2].set_ylabel(r"$p$")
     fig.colorbar(im_d, ax=axes[2], fraction=0.046, pad=0.04)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_2_wigner.pdf")
+    savefig(fig, HERE / "fig_2507_2_wigner.pdf", webp=ASSETS / "repro_2507_fig2_wigner.webp")
     plt.close(fig)
 
     # --- Fig. 3: 1-mode observables (1x3: n(t), P(t), log rel err on P) ---
     fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.3))
     ts3 = d23["ts3"]
-    axes[0].plot(ts3, d23["n_NG12"], "o", mfc="none", mec="b", ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
-    axes[0].plot(ts3, d23["ed3_n"], "r-", lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
+    axes[0].plot(ts3, d23["n_NG12"], "o", mfc="none", mec=BLUE, ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
+    axes[0].plot(ts3, d23["ed3_n"], "-", color=RUST, lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
     axes[0].set_xlabel(r"$\gamma t$"); axes[0].set_ylabel(r"Boson number $\langle \hat{a}^\dagger \hat{a}\rangle$")
     axes[0].set_xlim(0, 50); axes[0].set_ylim(0, 0.65)
     axes[0].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[0].set_title("(a)", loc="left", fontsize=10)
 
-    axes[1].plot(ts3, d23["P_NG12"], "o", mfc="none", mec="b", ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
-    axes[1].plot(ts3, d23["ed3_P"], "r-", lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
+    axes[1].plot(ts3, d23["P_NG12"], "o", mfc="none", mec=BLUE, ms=4.5, lw=1.0, label=r"VMG ($N_{\mathrm{G}} = 12$)")
+    axes[1].plot(ts3, d23["ed3_P"], "-", color=RUST, lw=1.6, label=r"Fock ($\Lambda_b = 45$)")
     axes[1].set_xlabel(r"$\gamma t$"); axes[1].set_ylabel(r"Parity $\langle \hat{\Pi}\rangle$")
     # The axes always include the physical bound 1 and every computed point; a deviation from the exact
     # parity above 0.01 is labelled, so an overshoot cannot be cut off or hidden.
-    axes[1].axhline(1.0, color="0.6", ls=":", lw=0.8)
+    axes[1].axhline(1.0, color=GRAY, ls=":", lw=0.8)
     p12, p_ed = np.asarray(d23["P_NG12"]), np.asarray(d23["ed3_P"])
     axes[1].set_xlim(0, 50); axes[1].set_ylim(0.60, max(1.02, float(p12.max()) + 0.03))
     i_pk = int(np.argmax(np.abs(p12 - p_ed)))
@@ -521,12 +513,12 @@ def plot_all_figures(d23: dict, d4, d678: dict):
         axes[1].annotate(
             rf"$N_{{\mathrm{{G}}}}=12$: {float(p12[i_pk]):.3f} (exact {float(p_ed[i_pk]):.3f})",
             xy=(float(ts3[i_pk]), float(p12[i_pk])), xytext=(9.0, float(p12.max()) + 0.01), fontsize=7.6,
-            arrowprops={"arrowstyle": "-", "color": "0.4", "lw": 0.7}, va="center",
+            arrowprops={"arrowstyle": "-", "color": GRAY, "lw": 0.7}, va="center",
         )
     axes[1].legend(frameon=False, loc="center right", fontsize=8.5)
     axes[1].set_title("(b)", loc="left", fontsize=10)
 
-    for ng, col, mk in [(6, "r", "<"), (12, "b", "x"), (24, "g", "o")]:
+    for ng, col, mk in [(6, RUST, "<"), (12, BLUE, "x"), (24, INK, "o")]:
         axes[2].semilogy(ts3[1:], np.maximum(d23[f"err_NG{ng}"][1:], 1e-10), f"-{mk}", color=col, ms=3.2, lw=1.0, label=rf"VMG ($N_{{\mathrm{{G}}}} = {ng}$)")
     axes[2].set_xlabel(r"$\gamma t$"); axes[2].set_ylabel(r"Relative error on parity $\langle\hat{\Pi}\rangle$")
     # The upper limit is a decade above the largest computed error, so no point is cut off.
@@ -535,13 +527,13 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_3_obs.pdf")
+    savefig(fig, HERE / "fig_2507_3_obs.pdf", webp=ASSETS / "repro_2507_fig3_obs.webp")
     plt.close(fig)
 
     # --- Fig. 4: 3-mode nonlocal Kerr ring (2x1: N and g^(1)_{1,2} vs G/gamma) ---
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 6.2), sharex=True)
     G4 = d4["G"].values
-    k_cols = {2: "#2ca02c", 4: "#1f77b4", 8: "#d62728"}
+    k_cols = {2: INK, 4: BLUE, 8: RUST}
     for kap in (2, 4, 8):
         c = k_cols[kap]
         k4 = d4.sel(kappa=float(kap))
@@ -549,7 +541,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
         ax1.plot(G4, k4["N_vmg"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={int(d4.attrs['n_gaussians'])}$) $\kappa/\gamma = {kap}$")
         ax2.plot(G4, k4["g1_exact"], "-o", color=c, ms=4.5, lw=1.2)
         ax2.plot(G4, k4["g1_vmg"], "--^", color=c, ms=5.5, lw=1.1)
-    ax2.axhline(-1.0 / 3.0, ls=":", color="0.4", lw=0.9)
+    ax2.axhline(-1.0 / 3.0, ls=":", color=GRAY, lw=0.9)
     ax1.set_ylabel(r"$N$")
     ax2.set_ylabel(r"$g^{(1)}_{1,2}$")
     ax2.set_xlabel(r"$G/\gamma$")
@@ -560,7 +552,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_4_nonlocal.pdf")
+    savefig(fig, HERE / "fig_2507_4_nonlocal.pdf", webp=ASSETS / "repro_2507_fig4_nonlocal.webp")
     plt.close(fig)
 
     # --- Fig. 6: 2D Bose-Hubbard steady-state parity & 2D Ising collapse (1x3) ---
@@ -572,13 +564,13 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     Gc = 1.0
     crossings = scaled_parity_crossings(G6, d678, L_list, beta_is / nu_is)
     print("[2507] Fig. 6 crossings of Pi L^(beta/nu) for successive L:", dict(zip(L_list[1:], np.round(crossings, 3))))
-    cols_L = plt.cm.copper_r(np.linspace(0.15, 0.9, len(L_list)))
+    cols_L = PALETTE
     mks_L = ["v", "s", "p", "*", "h"]
 
     fig, axes = plt.subplots(1, 3, figsize=(11.0, 3.8))
     # Panel (a): Largest local L steady-state parity curve
     L_ref = L_list[-1]
-    axes[0].plot(G6, d678[f"P_ss_L{L_ref}"], "-s", color="#d64545", ms=5, lw=1.5, label=rf"VMG, ${L_ref}\times {L_ref}$")
+    axes[0].plot(G6, d678[f"P_ss_L{L_ref}"], "-s", color=RUST, ms=5, lw=1.5, label=rf"VMG, ${L_ref}\times {L_ref}$")
     axes[0].set_xlabel(r"$G/\gamma$"); axes[0].set_ylabel(r"$\Pi_{\mathrm{ss}}$")
     axes[0].set_ylim(0.0, 1.04)
     axes[0].legend(frameon=False, loc="lower left", fontsize=9)
@@ -591,7 +583,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
         axes[1].plot(G6, p_ss, f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
         ins.plot(G6, p_ss * scale_y, f"-{mks_L[i % 5]}", color=cols_L[i], ms=3, lw=1.0)
         axes[2].plot((G6 - Gc) * (L ** (1.0 / nu_is)), p_ss * scale_y, f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
-    ins.axvline(Gc, ls="--", color="0.4", lw=1.0)
+    ins.axvline(Gc, ls="--", color=GRAY, lw=1.0)
     ins.set_xlabel(r"$G/\gamma$", fontsize=7); ins.set_ylabel(r"$\Pi_{\mathrm{ss}} L^{\beta/\nu}$", fontsize=7); ins.tick_params(labelsize=6.5)
     axes[1].set_xlabel(r"$G/\gamma$"); axes[1].set_ylabel(r"$\Pi_{\mathrm{ss}}$")
     axes[1].set_ylim(-0.04, 1.06)
@@ -600,7 +592,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].legend(frameon=False, loc="lower left", fontsize=8.5)
     axes[2].text(0.88, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_6_parity.pdf")
+    savefig(fig, HERE / "fig_2507_6_parity.pdf", webp=ASSETS / "repro_2507_fig6_parity.webp")
     plt.close(fig)
 
     # --- Fig. 7: Critical slowing down of n(t) vs gamma t ---
@@ -608,7 +600,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     G_dyn = d678["G_dyn_grid"]
     ts_dyn = d678["ts_dyn"]
     n_dyn = d678["n_dyn"]
-    cmap_d = plt.cm.viridis_r
+    cmap_d = mcolors.LinearSegmentedColormap.from_list("drive", [BLUE, RUST])
     norm_d = plt.Normalize(vmin=float(G_dyn.min()), vmax=float(G_dyn.max()))
     for gi, G_v in enumerate(G_dyn):
         ax.plot(ts_dyn, n_dyn[gi], color=cmap_d(norm_d(float(G_v))), lw=1.8)
@@ -626,7 +618,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
         ins7.set_xlabel(r"$\gamma t$", fontsize=7.5); ins7.set_ylabel(r"$n$ (zoom)", fontsize=7.5)
         ins7.tick_params(labelsize=7)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_7_dyn.pdf")
+    savefig(fig, HERE / "fig_2507_7_dyn.pdf", webp=ASSETS / "repro_2507_fig7_dyn.webp")
     plt.close(fig)
 
     # --- Fig. 8: Liouvillian decay rate & dynamical scaling collapse z=2.0235 (1x3) ---
@@ -655,7 +647,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].set_xlabel(r"$(G - G_c) L^{1/\nu} / \gamma$"); axes[2].set_ylabel(r"$\lambda L^z$")
     axes[2].text(0.06, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
     fig.tight_layout()
-    savepdf(fig, HERE / "fig_2507_8_gap.pdf")
+    savefig(fig, HERE / "fig_2507_8_gap.pdf", webp=ASSETS / "repro_2507_fig8_gap.webp")
     plt.close(fig)
     print("[2507] All 6 standalone PDFs saved under benchmarks/lcgs_boson/fig_2507_*.pdf")
 
@@ -678,44 +670,35 @@ def scaled_parity_crossings(G: np.ndarray, data, L_list: list[int], beta_over_nu
     return np.array(out)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Reproduce all 6 numerical figures of arXiv:2507.14076.")
-    parser.add_argument("--force", action="store_true")
-    parser.add_argument("--plot-only", action="store_true")
-    parser.add_argument("--refresh-fig4", action="store_true")
-    parser.add_argument("--fig4-exact", type=int, metavar="INDEX", help="Only compute the exact Fig. 4 curve of kappa INDEX.")
-    parser.add_argument("--fig4-vmg", type=int, metavar="INDEX", help="Only compute Fig. 4 VMG point INDEX of kappa x G.")
-    parser.add_argument("--lattice-point", type=int, metavar="INDEX", help="Only compute run INDEX of lattice_points().")
-    args = parser.parse_args()
-    if args.lattice_point is not None:
-        L, G_v, displaced = lattice_points()[args.lattice_point]
-        with jax.enable_x64():
-            print("wrote", lattice_relaxation(L, G_v, displaced=displaced), flush=True)
-        return
-    if args.fig4_exact is not None:
-        print("wrote", fig4_exact_curve(FIG4_KAPPAS[args.fig4_exact]), flush=True)
-        return
-    if args.fig4_vmg is not None:
-        with jax.enable_x64():
-            kap, G_v = FIG4_KAPPAS[args.fig4_vmg // len(FIG4_G)], FIG4_G[args.fig4_vmg % len(FIG4_G)]
-            print("wrote", fig4_vmg_point(kap, G_v), flush=True)
-        return
+class Command(Config):
+    """What to run: one kind of saved run (split over `shards` array tasks), or the figures."""
 
-    with jax.enable_x64():
-        if args.plot_only:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
-            d4 = read_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc")
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
-        elif args.refresh_fig4:
-            d23 = dict(np.load(DATA_DIR / "fig2_fig3_1mode.npz", allow_pickle=True))
-            d4 = compute_fig4_nonlocal(force=True)
-            d678 = dict(np.load(DATA_DIR / "figs6_7_8_2d_bh.npz", allow_pickle=True))
-        else:
-            d23 = compute_fig2_and_fig3(force=args.force)
-            d4 = compute_fig4_nonlocal(force=args.force)
-            d678 = compute_figs6_7_8_2d_bh()
-        plot_all_figures(d23, d4, d678)
+    stage: Literal["ring-exact", "ring-vmg", "lattice", "figures", "plot"] = "figures"
+    sizes: tuple[int, ...] = FIG6_L  # lattice sides of the `lattice` stage; 12 includes the Fig. 7 scan
+    shard: int = 0
+    shards: int = 1
+    force: bool = False
+
+
+def main(cmd: Command) -> None:
+    runs = {"ring-exact": (ring_exact_runs, run_ring_exact), "ring-vmg": (ring_vmg_runs, run_ring_vmg),
+            "lattice": (lambda: [c for c in lattice_runs() if c.L in cmd.sizes], run_lattice)}
+    if cmd.stage in runs:
+        configs, compute = runs[cmd.stage]
+        for run in sweep(configs(), compute, shard=(cmd.shard, cmd.shards), root=RUNS_ROOT, force=cmd.force):
+            print(run.path.name, run.metrics, flush=True)
+        return
+    if cmd.stage == "plot":
+        d23 = read_arrays(DATA_DIR / "fig2_fig3_1mode.nc", as_dict=True)
+        d4 = read_arrays(DATA_DIR / "fig4_nonlocal_3mode.nc")
+        d678 = read_arrays(DATA_DIR / "figs6_7_8_2d_bh.nc", as_dict=True)
+    else:
+        with jax.enable_x64():
+            d23 = compute_fig2_and_fig3(force=cmd.force)
+        d4 = compute_fig4_nonlocal()
+        d678 = compute_figs6_7_8_2d_bh()
+    plot_all_figures(d23, d4, d678)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(Command, main)

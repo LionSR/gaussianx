@@ -40,7 +40,7 @@ from ..gaussian import pfaffian, transition
 from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
 from ..minimizers.lcgs import rayleigh_ritz_energy, solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
-from ..quadrature import su2_spin_grid
+from ..quadrature import exact_su2_grid, su2_spin_grid
 from ..vqs.gaussian_sum import (
     SlaterKet,
     SymmetryProjectedState,
@@ -153,25 +153,13 @@ def slater_s2_expectation(proj: SymmetryProjectedState, *, chunk_size: int | Non
 # ---------------------------------------------------------------------------
 
 
-def exact_su2_grid(n_sites: int, n_electrons: int, *, S: float = 0.0, M: float = 0.0) -> tuple[int, int]:
-    r"""Smallest `(n_alpha, n_beta)` for which the spin projection of any determinant is exact.
-
-    A determinant of $N_e$ electrons on $N$ sites has spin components $S' \le S_{\max} = \min(N_e, 2N - N_e)/2$.
-    A uniform grid of $n$ angles $\alpha$ (or $\gamma$) is exact once $n > S_{\max} + |M|$, and $n_\beta$
-    Gauss–Legendre nodes integrate the remaining polynomial of degree $S + S_{\max}$ in $\cos\beta$ once
-    $2 n_\beta - 1 \ge S + S_{\max}$. UHF determinants need only the $\beta$ grid.
-    """
-    s_max = min(n_electrons, 2 * n_sites - n_electrons) / 2
-    return math.floor(s_max + abs(M)) + 1, math.floor((S + s_max) / 2) + 1
-
-
 def build_su2_space_table(
     n_sites: int,
     *,
     S: float = 0.0,
     M: float = 0.0,
     K: float = 0.0,
-    n_beta: int = 8,
+    n_beta: int,
     n_alpha: int = 1,
     n_gamma: int = 1,
     perms: Array | None = None,
@@ -500,7 +488,7 @@ def greedy_fed_hubbard(
     fixed, and minimizes the projected Rayleigh–Ritz ground-state energy $E^{(k)}$
     via SciPy L-BFGS-B driven by cached `jax.value_and_grad`.
 
-    Quadrature sizes left as `None` take the exact values of :func:`exact_su2_grid`.
+    Quadrature sizes left as `None` take the exact values of :func:`gaussianx.quadrature.exact_su2_grid`.
 
     A start whose projected state lies within the span of the earlier determinants, below the
     overlap cut of the projected eigenproblem, has zero gradient, and L-BFGS-B stops there at

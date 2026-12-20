@@ -36,13 +36,22 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, plotting
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.operator.hubbard import Hubbard
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
-CACHE_NPZ = OUT_DIR / "1206_3102_fig2_data.npz"
+CACHE = OUT_DIR / "1206_3102_fig2_data.nc"
+# Dimension names of the cached arrays: the sampled times and the four sites of the chain.
+DIMS = {
+    "af_init": ("site",),
+    "fm_final": ("site",),
+    **{
+        name: ("ts",)
+        for name in ("ts", "dG_fro", "drho_fro", "pur_ex", "pur_fgs", "nup_ex", "ndn_ex", "nup_fgs", "ndn_fgs")
+    },
+}
 CSV_PATH = OUT_DIR / "1206_3102_dissipative_tdvp.csv"
 
 
@@ -166,7 +175,7 @@ def compute_all() -> dict[str, np.ndarray]:
         "pur_ex": pur_ex, "pur_fgs": pur_fgs,
         "nup_ex": nup_ex, "ndn_ex": ndn_ex, "nup_fgs": nup_fgs, "ndn_fgs": ndn_fgs,
     }
-    np.savez_compressed(CACHE_NPZ, **out)
+    write_arrays(CACHE, out, DIMS)
     return out
 
 
@@ -241,12 +250,12 @@ def make_figure(data: dict[str, np.ndarray]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus & Osborne (arXiv:1206.3102)")
-    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.npz")
+    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.nc")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only and CACHE_NPZ.exists():
-            data = dict(np.load(CACHE_NPZ, allow_pickle=False))
+        if args.plot_only and CACHE.exists():
+            data = read_arrays(CACHE, as_dict=True)
         else:
             data = compute_all()
         make_figure(data)

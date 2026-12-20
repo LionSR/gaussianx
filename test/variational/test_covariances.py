@@ -59,3 +59,33 @@ def test_interleaved_majorana_order():
     assert_allclose(K[:, 2, 5], -G[:, 1, 5])  # <c_3 c_6> = -<a_{1,2} a_{2,3}>
     assert_allclose(K[:, 3, 5], G[:, 4, 5])  # <c_4 c_6> = <a_{2,2} a_{2,3}>
     assert_allclose(jax.jit(fermions.majorana_interleaved_to_blocked)(K), G)
+
+
+def test_nambu_normal_form_energy():
+    # <H> for H = C† h_f C / 2 from the Nambu trace and from the normal-ordered form agree on a paired state.
+    rng = np.random.default_rng(5)
+    n = 4
+
+    def cnormal(*shape):
+        return rng.normal(size=shape) + 1j * rng.normal(size=shape)
+
+    h, d = cnormal(n, n), cnormal(n, n)
+    bdg = np.block([[h + h.conj().T, d - d.T], [(d - d.T).conj().T, -(h + h.conj().T).T]])
+    v = np.linalg.eigh(bdg)[1][:, n:]
+    G = v @ v.conj().T  # <C C†> of the Bogoliubov vacuum
+    rho, kappa, kappa_dag = G[n:, n:], G[:n, n:], G[n:, :n]  # <c†c>, <c c>, <c†c†>
+    assert np.abs(kappa).max() > 0.05
+
+    h_f = cnormal(3, 2 * n, 2 * n)
+    with jax.enable_x64():
+        const, normal, pairing = jax.jit(fermions.nambu_normal_form)(jnp.asarray(h_f))
+    assert const.shape == (3,) and normal.shape == pairing.shape == (3, n, n)
+    assert_allclose(pairing, -pairing.mT, atol=1.0e-14)
+    energy = (
+        const
+        + np.sum(normal * rho, axis=(-2, -1))
+        + 0.5 * np.sum(pairing * kappa_dag, axis=(-2, -1))
+        + 0.5 * np.sum(h_f[:, n:, :n] * kappa, axis=(-2, -1))
+    )
+    trace = 0.5 * (np.trace(h_f, axis1=-2, axis2=-1) - np.trace(h_f @ G, axis1=-2, axis2=-1))
+    assert_allclose(energy, trace, atol=1.0e-13)

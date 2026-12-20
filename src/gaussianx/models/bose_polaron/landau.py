@@ -33,17 +33,12 @@ from ._numerov import gaussian_scattering_length
 _GAUSSIAN_REPULSION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
-def _aB_over_LU_numerov(mU_arr: np.ndarray, xmax: float = 6.5, nsteps: int = 400) -> np.ndarray:
-    r"""Solve $u''(x) = \tfrac{1}{2}(m U) e^{-x^2} u(x)$ via vectorized 4th-order Numerov to extract $a_B / L_U$."""
-    return gaussian_scattering_length(0.5 * np.asarray(mU_arr, dtype=np.float64), xmax=xmax, nsteps=nsteps)
-
-
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
     r"""Exact bare coupling $m U$ reproducing $s$-wave scattering length $a_B$ for $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$."""
     global _GAUSSIAN_REPULSION_CACHE
     if _GAUSSIAN_REPULSION_CACHE is None:
         mU_grid = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
-        _GAUSSIAN_REPULSION_CACHE = (_aB_over_LU_numerov(mU_grid), mU_grid)
+        _GAUSSIAN_REPULSION_CACHE = (gaussian_scattering_length(0.5 * mU_grid, xmax=6.5, nsteps=400), mU_grid)
     ratio_grid, mU_grid = _GAUSSIAN_REPULSION_CACHE
     val = np.interp(aB_over_LU, ratio_grid, mU_grid)
     return float(val) if np.ndim(aB_over_LU) == 0 else val

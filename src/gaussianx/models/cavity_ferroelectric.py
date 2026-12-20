@@ -497,7 +497,7 @@ def cavity_dispersion_residual(
 
 
 def _solve_rtm0_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact RTM_0(q) root via ``gaussianx.solvers.bisect`` (real & surface regimes)."""
+    """Pure-JAX exact RTM_0(q) root via ``gaussianx.solvers.bracketed`` (real & surface regimes)."""
     omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
 
     def res(w):
@@ -507,12 +507,12 @@ def _solve_rtm0_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
 
     w_hi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[0]
     w_lo = 1e-6 * w_hi
-    w_root, _, _ = solvers.bisect(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
     return w_root
 
 
 def _solve_as1_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact AS_1(q) surface-mode root below omega_-(q) via ``solvers.bisect``."""
+    """Pure-JAX exact AS_1(q) surface-mode root below omega_-(q) via ``solvers.bracketed``."""
     omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
 
     def res(w):
@@ -523,12 +523,12 @@ def _solve_as1_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
     w_q = _bulk_branches(jnp.maximum(q, 1e-12), r_eff, g, c, c_s, eps_inf)[0]
     w_lo = 1e-7 * w_q
     w_hi = w_q * (1.0 - 1e-11)
-    w_root, _, _ = solvers.bisect(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
     return jnp.where(q > 1e-10, w_root, 0.0)
 
 
 def _solve_resonant_theta_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, m, pol: str, parity: int):
-    r"""Solve exact real-$\kappa$ resonant branch $\mathrm{RTM}_n$ or $\mathrm{RTE}_n$ via ``solvers.bisect`` in $\theta = \kappa d / 2$."""
+    r"""Solve exact real-$\kappa$ resonant branch $\mathrm{RTM}_n$ or $\mathrm{RTE}_n$ via ``solvers.bracketed`` in $\theta = \kappa d / 2$."""
     lo = m * jnp.pi + (1e-8 if parity == 1 else 0.5 * jnp.pi + 1e-8)
     hi = m * jnp.pi + (0.5 * jnp.pi - 1e-8 if parity == 1 else jnp.pi - 1e-8)
 
@@ -548,7 +548,7 @@ def _solve_resonant_theta_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, m, pol: st
             return k * jnp.sin(th) - nu * jnp.cos(th)
         return k * jnp.cos(th) + nu * jnp.sin(th)
 
-    th_root, _, _ = solvers.bisect(res_th, lo, hi, xtol=0.0, max_steps=100)
+    th_root, _, _ = solvers.bracketed(res_th, lo, hi, xtol=0.0, max_steps=100)
     k_root = 2.0 * th_root / d
     return _bulk_branches(jnp.sqrt(q * q + k_root * k_root), r_eff, g, c, c_s, eps_inf)[0]
 
@@ -566,7 +566,7 @@ def _solve_ss_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
             w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=1
         )
 
-    w_root, _, _ = solvers.bisect(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
     return w_root
 
 
@@ -583,7 +583,7 @@ def _solve_as2_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
             w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=-1
         )
 
-    w_root, _, _ = solvers.bisect(res, w_lo, w_hi, xtol=0.0, max_steps=100)
+    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
     return jnp.where(q > 1e-9, w_root, w_L)
 
 
@@ -605,7 +605,7 @@ def _solve_upper_te_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: int):
             return k * jnp.sin(th) - nu * jnp.cos(th)
         return k * jnp.cos(th) + nu * jnp.sin(th)
 
-    th_root, _, _ = solvers.bisect(res_th, lo, jnp.maximum(hi, lo + 1e-9), xtol=0.0, max_steps=100)
+    th_root, _, _ = solvers.bracketed(res_th, lo, jnp.maximum(hi, lo + 1e-9), xtol=0.0, max_steps=100)
     k_root = 2.0 * th_root / d
     w_root = _bulk_branches(jnp.sqrt(q * q + k_root * k_root), r_eff, g, c, c_s, eps_inf)[1]
     return jnp.where(hi > lo, w_root, jnp.nan)
@@ -718,7 +718,7 @@ def cavity_band_structure(
     r"""Compute all elementary cavity polariton bands of `arXiv:2003.13695` Fig. 6.
 
     Solves every TM, TE, surface and longitudinal branch on ``q_grid`` with
-    ``gaussianx.solvers.bisect``, batched over $q$.
+    ``gaussianx.solvers.bracketed``, batched over $q$.
     """
     q_arr = jnp.asarray(q_grid)
     d = jnp.asarray(L_cavity)
@@ -1333,7 +1333,7 @@ def solve_ferroelectric_self_consistent(
     r"""Solve the finite-$T$ self-consistent Gaussian variational equations for PE and FE branches.
 
     Solves both the paraelectric ($P_0 = 0$) and ferroelectric ($P_0 > 0$)
-    stationarity conditions using ``gaussianx.solvers.bisect``, compares
+    stationarity conditions using ``gaussianx.solvers.bracketed``, compares
     $f_v(P_0 = 0)$ against $f_v(P_0 > 0)$ to select the global thermodynamic
     minimum, and evaluates the exact ``jax.grad`` stationarity residual.
     """
@@ -1362,7 +1362,7 @@ def solve_ferroelectric_self_consistent(
     # Expand upper bracket if needed so g_pe(hi) > 0
     hi_init = jnp.maximum(r_max, jnp.abs(params.r) + 50.0)
     _, hi_pe, _ = solvers.expand_bracket(g_pe, r_min, hi_init, direction="right", max_expansions=12)
-    r_pe_root, _, _ = solvers.bisect(g_pe, r_min, hi_pe, xtol=xtol, max_steps=100)
+    r_pe_root, _, _ = solvers.bracketed(g_pe, r_min, hi_pe, xtol=xtol, max_steps=100)
     has_pe_interior = g_lo < 0.0
     r_pe = jnp.where(has_pe_interior, r_pe_root, r_min)
     zero = jnp.asarray(0.0, dtype=params.r.dtype)
@@ -1395,7 +1395,7 @@ def solve_ferroelectric_self_consistent(
         r_turn = jnp.where(jnp.isfinite(r_turn), r_turn, r_min)
         h_turn_val = h_fe(r_turn)
         has_fe = (params.U > 0.0) & (h_turn_val < 0.0) & (h_fe(hi_fe) > 0.0)
-        r_fe_root, _, _ = solvers.bisect(h_fe, r_turn, hi_fe, xtol=xtol, max_steps=100)
+        r_fe_root, _, _ = solvers.bracketed(h_fe, r_turn, hi_fe, xtol=xtol, max_steps=100)
         r_fe = jnp.where(has_fe, r_fe_root, r_min)
         p0_fe = jnp.where(
             has_fe,
@@ -1438,7 +1438,7 @@ def find_critical_temperature(
     r_eff_min: float = 1e-9,
     xtol: float = 1e-9,
 ) -> FerroelectricPhasePoint:
-    r"""Locate the ferroelectric critical temperature $T_c(L_{\mathrm{cavity}}, g, \omega_p)$ via ``gaussianx.solvers.bisect``.
+    r"""Locate the ferroelectric critical temperature $T_c(L_{\mathrm{cavity}}, g, \omega_p)$ via ``gaussianx.solvers.bracketed``.
 
     - For ``wick_mode="spherical"`` (continuous 2nd-order transition): solves
       $r + (4U/M)\sigma^2(r_{\mathrm{eff}}\to 0^+; T_c) = 0$.
@@ -1468,7 +1468,7 @@ def find_critical_temperature(
     t_lo = jnp.asarray(T_min, dtype=params.r.dtype)
     t_hi = jnp.asarray(T_max, dtype=params.r.dtype)
     t_lo, t_hi, _ = solvers.expand_bracket(criterion, t_lo, t_hi, direction="right", max_expansions=10)
-    T_c, _, _ = solvers.bisect(criterion, t_lo, t_hi, xtol=xtol, max_steps=80)
+    T_c, _, _ = solvers.bracketed(criterion, t_lo, t_hi, xtol=xtol, max_steps=80)
     st_c = solve_ferroelectric_self_consistent(
         params, jnp.where(jnp.isfinite(T_c), T_c, t_lo), L_arr, r_eff_min=r_eff_min
     )
@@ -1500,7 +1500,7 @@ def find_critical_tuning(
     $$
 
     For ``wick_mode="uniaxial"``, locates $f_v^{\mathrm{FE}}(r_c) = f_v^{\mathrm{PE}}(r_c)$
-    via ``gaussianx.solvers.bisect``.
+    via ``gaussianx.solvers.bracketed``.
     """
     T_arr = jnp.asarray(T, dtype=params.r.dtype)
     L_arr = None if L_cavity is None else jnp.asarray(L_cavity, dtype=params.r.dtype)
@@ -1534,7 +1534,7 @@ def find_critical_tuning(
     r_hi = jnp.asarray(1.0, dtype=params.r.dtype)
     r_lo = -jnp.maximum(30.0 * params.U * sig_est / params.mass, 10.0)
     r_lo, r_hi, _ = solvers.expand_bracket(crit_r, r_lo, r_hi, direction="left", max_expansions=10)
-    r_c, _, _ = solvers.bisect(crit_r, r_lo, r_hi, xtol=1e-9, max_steps=80)
+    r_c, _, _ = solvers.bracketed(crit_r, r_lo, r_hi, xtol=1e-9, max_steps=80)
     p_c = copy.replace(params, r=r_c)
     st_c = solve_ferroelectric_self_consistent(p_c, T_arr, L_arr, r_eff_min=r_eff_threshold)
     return FerroelectricPhasePoint(

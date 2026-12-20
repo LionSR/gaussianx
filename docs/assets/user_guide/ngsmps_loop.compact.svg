@@ -92,7 +92,7 @@
   <g transform="translate(0 190)">
     <use href="#amplitudes" transform="translate(73 0) scale(0.59)"/>
     <g transform="translate(118 -5)">
-      <text class="code" style="font-weight:600">ExactMatterBackend</text>
+      <text class="code" style="font-weight:600">QuSpinEDBackend</text>
       <text class="muted small" y="24">Lanczos and Krylov</text>
     </g>
   </g>

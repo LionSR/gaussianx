@@ -281,3 +281,17 @@ def timed(repeats: int, f: Callable[..., Any], *args: Any) -> tuple[Any, float]:
         result = jax.block_until_ready(f(*args))
         samples.append(perf_counter() - start)
     return result, 1000 * np.median(samples)
+
+
+def peak_rss_bytes() -> int:
+    r"""Return the peak resident memory of this process so far, in bytes.
+
+    The peak covers the whole process, so in a script that runs several stages it is the
+    largest of the stages run until now. `ru_maxrss` counts bytes on macOS and kibibytes
+    on Linux; this converts both.
+    """
+    import resource
+    import sys
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(peak if sys.platform == "darwin" else peak * 1024)

@@ -45,12 +45,22 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import minimizers, plotting
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models.anderson_holstein import solve_anderson_holstein_best_ground
 from gaussianx.experiment import read_rows, write_rows
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent
+
+
+def lead_tol(L_lead: int) -> float:
+    """Stationarity tolerance of the two-lead solves, whose energy is about 2.5 per lead site.
+
+    A fixed 1e-8 lies below the float64 floor here: at L = 24, g/w = 0.72 and 0.85 failed on one
+    cluster node and converged on another, with energies equal to 1e-14. The L = 1 ED comparisons
+    keep 1e-8.
+    """
+    return minimizers.float_floor_tol(2.5 * L_lead)
 
 
 def run_calculations(
@@ -76,7 +86,7 @@ def run_calculations(
         )
         branch = "occ" if g_val < 0.48 else ("both" if g_val <= 0.56 else "empty")
         res_eq = solve_anderson_holstein_best_ground(
-            H_eq, branch=branch, tol=1e-8, max_steps=600
+            H_eq, branch=branch, tol=lead_tol(L_lead), max_steps=600
         ).checked()
         obs = H_eq.observables(res_eq.value)
         print(
@@ -221,7 +231,7 @@ def run_calculations(
         H0 = ah.anderson_holstein_two_leads(
             L_lead, eps_d=eps_g, U=U_g, V_L=V_hyb, omega_b=omega_b, g=g_val, n_0=n_0
         )
-        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=1e-8, max_steps=600).checked()
+        gs = solve_anderson_holstein_best_ground(H0, branch="occ", tol=lead_tol(L_lead), max_steps=600).checked()
         tr = ah.evolve_anderson_holstein(
             H0, gs.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride
         )
@@ -259,7 +269,7 @@ def run_calculations(
 
     t0 = time.perf_counter()
     gs_gauss = solve_anderson_holstein_best_ground(
-        H_stat, lam_init=(0.0, 0.0), branch="occ", tol=1e-8, max_steps=600
+        H_stat, lam_init=(0.0, 0.0), branch="occ", tol=lead_tol(L_lead), max_steps=600
     ).checked()
     tr_gauss = ah.evolve_anderson_holstein(
         H_stat, gs_gauss.value, dt=dt, n_steps=n_steps, V_bias_fn=pulse, bias_mode="right", stride=stride

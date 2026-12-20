@@ -119,8 +119,9 @@ def check_explorer(page, site):
     assert rows.locator('a[href$="#note-dispersion-size"]').count() == 1
 
 
-def check_experiments(page):
-    """The experiment index links to the main sections of each comparison."""
+def check_experiments(page, site):
+    """Every experimental comparison follows its task, with or without a score."""
+    tasks = json.loads((site / "benchmarks/data.json").read_text())["theory_tasks"]
     page.goto("https://guide.test/benchmarks/experiments/")
     systems = page.locator("article h2 a:not(.headerlink)")
     targets = systems.evaluate_all("links => links.map(a => a.href)")
@@ -134,16 +135,37 @@ def check_experiments(page):
         citation = page.locator("article .experiment-citation")
         assert citation.is_visible() and not citation.locator("xpath=ancestor::details").count()
         assert not page.locator(".experiment-meta [data-implementation]").count()
-        # A figure with one calculation has no selector. Its implementation
-        # belongs to that figure and remains readable without JavaScript.
-        single = page.locator("article .fig-pair:not([data-task]):has(.repro)")
-        for pair in single.all():
-            assert not pair.locator("select").count()
-            method = pair.locator("[data-implementation]")
-            if method.count():
-                assert method.count() == 1
-                assert method.get_attribute("data-implementation")
-                assert method.locator("xpath=ancestor::details").count()
+        pairs = page.locator("article .fig-pair:has(.repro):has(.fig-pair-grid:not(.single))")
+        # All choices remain readable with scripts disabled.
+        for pair in pairs.all():
+            task = tasks[pair.get_attribute("data-task")]
+            assert pair.locator("[data-theory]").count() == len(task["theories"])
+            assert pair.locator(".fig-scores").count() == int("data" in task)
+        page.add_style_tag(path=site / "stylesheets/benchmarks.css")
+        page.add_script_tag(path=site / "javascripts/gallery.js")
+        for pair in pairs.all():
+            task = tasks[pair.get_attribute("data-task")]
+            left = pair.locator('[data-choice="published"]')
+            assert not left.locator("select").count()
+            source = left.locator("img").get_attribute("src")
+            assert source.endswith(task["published"]["image"])
+            picker = pair.locator("select.fig-theory")
+            assert picker.count() == int(len(task["theories"]) > 1)
+            method = pair.locator(".fig-method:visible")
+            method.click()
+            for name, result in task["theories"].items():
+                if picker.count():
+                    picker.select_option(value=name)
+                assert left.locator("img").get_attribute("src") == source
+                assert pair.locator(".fig-pane-canvas:visible img").last.get_attribute(
+                    "src"
+                ).endswith(result["image"])
+                note = pair.locator("[data-theory]:visible")
+                assert note.get_attribute("data-theory") == name
+                assert note.locator("[data-implementation]").get_attribute(
+                    "data-implementation"
+                ) == result["implementation"]
+            method.click()
         ids = page.locator("article h2").evaluate_all("els => els.map(h => h.id)")
         assert ids and all(ids), url
         headings.extend(f"{url}#{anchor}" for anchor in ids)
@@ -160,12 +182,7 @@ def check_theories(page, site):
         if group["methods"] >= 2 and group["common"]
     ]
     if not comparable:
-        # A catalogue of individual calculations has no paired scores.
-        assert not any(
-            score["common"] and not score["exclusion"]
-            for task in data["theory_tasks"].values()
-            for score in task["scores"]
-        )
+        # A single prediction can have a score without a second method to compare.
         return
     task, group = comparable[0]
     key = task["id"]
@@ -233,11 +250,15 @@ def check_theories(page, site):
     assert not note.count()
 
     scores = pair.locator(".fig-scores")
-    assert scores.locator("th.is-selected").get_attribute("data-score") == second
+    header = ".fig-key span" if second in task["column_notes"] else "th"
+    assert scores.locator(header + ".is-selected").get_attribute("data-score") == second
     assert scores.locator("td.is-selected").evaluate_all(
         "cells => cells.map(c => c.dataset.score)"
-    ) == [second for score in task["scores"] if not score["exclusion"]]
-    check_scores(page, scores, task, group)
+    ) == [
+        second for score in task["scores"]
+        if not score["exclusion"] and second not in task["column_notes"]
+    ]
+    check_scores(page, scores, task, group, picker, second)
 
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(f"{url}?view-{key}=published,{second}#{task['anchor']}")
@@ -250,17 +271,22 @@ def check_theories(page, site):
     assert published.bounding_box()["x"] < theory.bounding_box()["x"]
 
 
-def check_scores(page, scores, task, group):
+def check_scores(page, scores, task, group, picker, selected):
     """Check the mean absolute errors and signed differences for one observable."""
-    row = scores.locator("tr[data-observable]").filter(
+    entry = scores.locator("[data-observable]").filter(
         has=page.get_by_role("button", name=group["observable"], exact=True)
     )
-    observable = row.locator(".fig-observable")
-    assert row.locator(".fig-error").all_text_contents() == [
+    observable = entry.locator(".fig-observable")
+    if scores.locator("table[data-theory-rows]").count():
+        column = entry.evaluate("th => th.cellIndex + 1")
+        cells = scores.locator(f"table[data-theory-rows] > tbody > tr > td:nth-child({column})")
+    else:
+        cells = entry.locator("td[data-score]")
+    assert cells.locator(".fig-error").all_text_contents() == [
         f"{s['mae']:.4g}" for s in group["scores"].values() if s["count"]
     ]
-    assert row.locator("[data-within]").evaluate_all(
-        "cells => cells.map(c => c.dataset.within)"
+    assert cells.evaluate_all(
+        "cells => cells.map(c => c.dataset.within).filter(Boolean)"
     ) == [f"{s['within']}/{s['count']}" for s in group["scores"].values() if s["count"]]
 
     collapsed = scores.locator('.fig-observable[aria-expanded="false"]')
@@ -284,6 +310,19 @@ def check_scores(page, scores, task, group):
     assert numbers.locator("tbody td[title]").evaluate_all(
         "cells => cells.map(c => c.title)"
     ) == [p["id"] for p in measurements]
+    # The chosen prediction follows the measurement, including after a switch.
+    def check_first(key):
+        heading = numbers.locator("thead th.is-selected")
+        assert heading.count() == 1
+        assert numbers.locator("tbody tr").first.locator("td[title] + td.is-selected").count() == 1
+        assert heading.text_content().startswith(picker.locator("option:checked").inner_text())
+        assert picker.input_value() == key
+
+    check_first(selected)
+    picker.select_option(index=0)
+    check_first(next(iter(task["theories"])))
+    picker.select_option(selected)
+    check_first(selected)
     # The numerical view prints prediction minus experiment to five significant digits.
     actual = [
         float(s[2:].replace("−", "-"))
@@ -293,7 +332,7 @@ def check_scores(page, scores, task, group):
     expected = [
         value - p["value"]
         for p in measurements
-        for k in task["theories"]
+        for k in dict.fromkeys([selected, *task["theories"]])
         if (value := p["predictions"][k]["prediction"]) is not None
     ]
     assert actual and all(
@@ -350,7 +389,7 @@ def check(site: Path) -> None:
         page.on("pageerror", lambda e: errors.append(str(e)))
         check_queue(page, site)
         check_explorer(page, site)
-        check_experiments(page)
+        check_experiments(page, site)
         check_destinations(page, site)
         check_theories(page, site)
         assert not errors, errors

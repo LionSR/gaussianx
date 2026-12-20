@@ -1233,6 +1233,31 @@ class QuSpinEDBackend:
             self._operators[sector] = _SectorOperators(self.n_sites, self.n_dn, self.n_up, sector)
         return self._operators[sector]
 
+    def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
+        r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.
+
+        Row `a` of `occ_dn` and row `b` of `occ_up` are the site occupations, 0 or 1, of the
+        down and up electrons, as in `vqs.SpinSectorSpace` (`ExactKet.psi` with
+        `ket.space.occ_dn` and `ket.space.occ_up`). The amplitudes are reordered into the QuSpin
+        basis with no fermionic sign: both conventions create the electrons of each spin in
+        increasing site order, so they differ at most by one sign common to every configuration.
+        """
+        n_s = self.n_sites
+        bits = basis_occupations(self.sector_operators(SymmetrySector()).basis)
+        weights = 1 << np.arange(n_s)
+
+        def rows(table: Any, occupied: np.ndarray) -> np.ndarray:
+            codes = np.asarray(table, dtype=np.int64) @ weights
+            order = np.argsort(codes)
+            position = np.searchsorted(codes, occupied @ weights, sorter=order)
+            found = order[np.minimum(position, codes.size - 1)]
+            if not np.array_equal(codes[found], occupied @ weights):
+                raise ValueError("The occupation tables do not span the backend's sector.")
+            return found
+
+        amplitudes = np.asarray(psi)[rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])]
+        return SectorState(psi=amplitudes, sector=SymmetrySector())
+
     def solve_ground(
         self,
         H_eff: EffectiveHubbardHamiltonian,

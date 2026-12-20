@@ -377,16 +377,24 @@ def paper_page(
 
 
 def checklist(data: dict, site: bool = True) -> str:
-    def link(item: dict) -> str:
+    def page(item: dict) -> str:
         path = item["path"]
-        if not site:
-            path = PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
-        return f"{path}#{item['anchor']}"
+        return path if site else PUBLIC + "benchmarks/" + path.removesuffix(".md") + "/"
+
+    def comparison(item: dict) -> str:
+        # A question or figure can quote a local link from its paper.
+        # The same Markdown also appears in the queue and the repository.
+        if item["kind"] not in ("question", "check"):
+            return item["compare"]
+        return re.sub(
+            r"\]\((#[\w.-]+)\)", lambda m: f"]({page(item)}{m[1]})", item["compare"]
+        )
 
     return render(
         "queue",
         **data,
-        link=link,
+        link=lambda item: f"{page(item)}#{item['anchor']}",
+        comparison=comparison,
         protocol_path="protocol.md" if site else "../docs/benchmarks/protocol.md",
         public=PUBLIC,
         site=site,
