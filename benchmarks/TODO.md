@@ -154,6 +154,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Tosca et al. (2025) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-4-three-mode-nonlocal-dissipative-kerr-ring-n-and-g1_12)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-tosca-ring)<br>
     **Partial** **Basis cutoff** Compare the Gaussian and Fock predictions across drive strengths and dissipation rates.
 
+- [ ] **[Li & Tosca (2026) · Fig. 3(c,d)](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-lattice-gaussians)<br>
+    **Partial** **Basis cutoff** **Sampling** Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
+
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
     **Sampling** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
 
@@ -282,6 +285,12 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Lossy cavities · Initial displacement in Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#note-initial-displacement-in-fig-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-initial-boson-occupation)<br>
     **S3** **C4** **Sampling** **Settings** Use the original displacement samples to predict the initial occupation without fitting its plotted value.
+
+- [ ] **[Monitored cavities · Slower convergence in the number of Gaussians than in Fig. A1](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-slower-convergence-in-the-number-of-gaussians-than-in-fig-a1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-gaussian-convergence)<br>
+    **S3** **C3** **Sampling** **Convergence** Run the ring with $N_c = 5$ and $6$ to see where the values stop falling, repeat the metric-shift check on the $6 \times 6$ lattice, count the step-guard actions per trajectory, and extend the ring runs to $\gamma t = 240$ with 512 trajectories. Compare with the paper once its averaging window and trajectory count are known ([li-sampling-settings](#note-sampling-settings-the-paper-does-not-give)).
+
+- [ ] **[Monitored cavities · Sampling settings the paper does not give](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-sampling-settings-the-paper-does-not-give)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-sampling-settings)<br>
+    **Sampling** **Missing input** Ask the authors for the trajectory counts, windows, time steps and the $N_c$ of each curve in Fig. 3(c)–(d).
 
 - [ ] **[Photonic lattice bath · Compare the cut contributions at separation two in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-compare-the-cut-contributions-at-separation-two-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-cut-contributions)<br>
     **S3** **C4** **Inferred** **Settings** Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).
