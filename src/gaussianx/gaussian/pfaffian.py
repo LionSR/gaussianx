@@ -48,7 +48,10 @@ def _fermix_det(a: Array, *, return_inv: bool = False):
     # LU for the primal data there. The conditioning and AD rules above
     # this dispatch still apply, including at a nodal zero.
     if jax.default_backend() == "gpu" and jax.devices()[0].device_kind.startswith("Tesla "):
-        det = jnp.linalg.det(a)
+        # jnp.linalg.det expands small minors directly. Use pivoted LU
+        # even at orders two and three for unbounded Wick kernels.
+        sign, log_abs = jnp.linalg.slogdet(a)
+        det = sign * jnp.exp(log_abs)
         return (det, jnp.linalg.inv(a)) if return_inv else det
     return _fermix_call("det", a, return_inv=return_inv)
 

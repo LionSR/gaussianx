@@ -249,6 +249,26 @@ def test_projected_neel_dimer_has_two_singlets_and_one_triplet():
             blocks.masked(jnp.ones((2, 1)))
 
 
+def test_masked_branch_pairs_use_the_transformed_kets():
+    """The ket batch has an extra image index, including in the padded last block."""
+    from gaussianx.vqs.gaussian_sum.branches import _pairwise_batched
+
+    bra = jnp.arange(1., 4.)
+    ket = jnp.stack([bra + 1, -bra], axis=1)
+    active = jnp.array([True, False, True])
+    expected = bra[:, None, None] * ket[None, :, :]
+    keep = (active[:, None] & active[None, :])[..., None]
+
+    def product(a, b):
+        return a[:, None] * b
+
+    for size in (None, 2):
+        all_pairs = _pairwise_batched(product, bra, kets=ket, chunk_size=size)
+        masked = _pairwise_batched(product, bra, kets=ket, chunk_size=size, active=active)
+        np.testing.assert_array_equal(all_pairs, expected)
+        np.testing.assert_array_equal(masked, jnp.where(keep, expected, 0.))
+
+
 def test_inactive_determinants_give_zero_rows_and_columns():
     """Include partially active chunks, an entirely masked chunk and padding."""
     with jax.enable_x64():
@@ -685,6 +705,22 @@ def test_binary_hirsch_spin_insertion_at_two_distinct_sites():
         with pytest.raises(ValueError):
             microscope.hirsch_spin_pairs(products, jnp.ones(2))
 
+
+
+def test_charge_shells_near_a_rank_one_pole():
+    """Each spin minor is affine in a rank-one perturbation of a single species."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.square(2, 2)
+        shells = microscope.ChargeShells.create(lat, [[(1,0),(0,1)]], [0])
+        base = jnp.arange(32, dtype=float).reshape(2,4,4)/37 + jnp.eye(4)/3
+        pole = jnp.outer(jnp.array([.89, -.61, .93, -.34]), jnp.array([.78, .44, -.65, .35]))
+        scale = 2.**19
+        for double in (False, True):
+            def evaluate(t):
+                return shells.moments(base.at[1].add(t*pole), doublon=double, transition=True)
+            small, unit, large = (evaluate(t) for t in (0., 1., scale))
+            for a, b, actual in zip(small, unit, large, strict=True):
+                assert_allclose(actual, a+scale*(b-a), atol=3e-5, rtol=2e-10)
 
 
 def test_charge_shells_with_nonhermitian_contractions_and_zero_marginals():

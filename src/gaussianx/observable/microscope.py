@@ -6,7 +6,7 @@ sites in one product must be distinct. For an ensemble, average the raw
 moments before forming ratios or subtracting disconnected contributions.
 """
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import combinations, permutations, product
 from typing import Literal, NamedTuple, Protocol
 
@@ -415,7 +415,7 @@ def charge_bond(P: Array, centers: Array, i: Array, j: Array, *, doublon: bool =
     return joint[int(isotropic)].real
 
 
-def _charge_pairs(P, c, i, j, doublon):
+def _charge_pairs(P, c, i, j, doublon, *, factorized=False):
     r"""Charge insertion in the two spin channels, as a polynomial in arbitrary kernels.
 
     At one spin, a vacancy gives $q=1-P_{cc}$ and the unnormalized
@@ -432,9 +432,28 @@ def _charge_pairs(P, c, i, j, doublon):
     a,b,u,v = diag[:, i], diag[:, j], P[:, i, j], P[:, j, i]
     left, right = P[:, i, c], P[:, j, c]
     x, y = P[:, c, i], P[:, c, j]
-    da,db,du,dv = sign*left*x, sign*right*y, sign*left*y, sign*right*x
-    minors = a*b-u*v
-    joint = q*minors + a*db + da*b - u*dv - du*v
+    if factorized:
+        # Appending the central site and shifting its diagonal by -1
+        # inserts minus the vacancy. Factoring these minors avoids a
+        # difference of cubic terms near a pole of a transition kernel.
+        def row(*values):
+            return jnp.stack(values, axis=-1)
+
+        def det(*rows):
+            return pfaffian.det_smooth(jnp.stack(rows, axis=-2))
+
+        z = -sign*q
+        joint = -sign*det(row(a,u,left), row(v,b,right), row(x,y,z))
+        minors = det(row(a,u), row(v,b))
+        aa = row(a,b,u,v)
+        xx = row(x,y,y,x)
+        ab = -sign*det(row(aa,row(left,right,left,right)), row(xx,row(z,z,z,z)))
+        conditioned_pairs = jnp.moveaxis(ab, -1, 0)
+    else:
+        da,db,du,dv = sign*left*x, sign*right*y, sign*left*y, sign*right*x
+        minors = a*b-u*v
+        joint = q*minors + a*db + da*b - u*dv - du*v
+        conditioned_pairs = (q*a+da,q*b+db,q*u+du,q*v+dv)
 
     def pair(diagonal, a, b, u, v):
         z = diagonal - a[0]*b[1] - a[1]*b[0]
@@ -442,8 +461,22 @@ def _charge_pairs(P, c, i, j, doublon):
         return jnp.stack((z, (z+2*x)/3))
 
     bare = pair(minors.sum(0),a,b,u,v)
-    conditioned = pair((q[::-1]*joint).sum(0),q*a+da,q*b+db,q*u+du,q*v+dv)
+    conditioned = pair((q[::-1]*joint).sum(0), *conditioned_pairs)
     return q[0]*q[1],bare,conditioned
+
+
+@partial(jax.jit, static_argnames=("doublon",))
+def _transition_charge_pairs(P, c, i, j, doublon):
+    # A direct cubic expansion loses O(eps * max|P|^3) in absolute
+    # precision. Switch before this scale exceeds sqrt(eps).
+    P = jnp.asarray(P, dtype=jnp.result_type(P, 1.))
+    limit = jnp.finfo(P.dtype).eps**(-1/6)
+    return jax.lax.cond(
+        jnp.max(jnp.abs(P)) <= limit,
+        lambda p: _charge_pairs(p, c, i, j, doublon),
+        lambda p: _charge_pairs(p, c, i, j, doublon, factorized=True),
+        P,
+    )
 
 
 class Displacements(NamedTuple):
@@ -543,8 +576,9 @@ class ChargeShells(NamedTuple):
 
         For a non-Hermitian Wick contraction use `transition=True`.
         This keeps complex values and allows signed amplitudes. The
-        joint contraction has no division by a charge probability. For
-        example, for an auxiliary field with $G_{ij}=\langle c_i
+        joint contraction has no division by a charge probability.
+        Large transition kernels use factored minors to limit cancellation
+        in the charge insertion. For example, for an auxiliary field with $G_{ij}=\langle c_i
         c^\dagger_j\rangle$ supply $P=I-G$ in each spin block and apply
         the field weight separately.
         """
@@ -553,7 +587,8 @@ class ChargeShells(NamedTuple):
             raise ValueError("The spin projectors must match the translation lattice.")
         centers = jnp.tile(jnp.arange(L), B)
         sites = self.endpoints.reshape(-1, 2)
-        prob, raw, joint = _charge_pairs(P, centers, sites[:,0], sites[:,1], doublon)
+        evaluate = _transition_charge_pairs if transition else _charge_pairs
+        prob, raw, joint = evaluate(P, centers, sites[:,0], sites[:,1], doublon)
 
         def pool(values):
             mean = values.reshape(B, L).mean(axis=-1)
