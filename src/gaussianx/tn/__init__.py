@@ -8,7 +8,7 @@ to `quimb.tensor` while providing:
 - `mpo_builder`: general multi-statistics `OperatorSum` $\to$ `quimb` MPO compiler
   and `ExactKet` $\leftrightarrow$ `quimb` MPS converters,
 - `tdvp`: symmetric 2-site real- and imaginary-time TDVP directly on `quimb` MPS/MPO,
-- `observables`: canonical transfer-matrix sweeps on `quimb` MPS,
+- `observables`: one transfer-matrix kernel (`MPSTransfer`) for MPS expectation values,
 - `quimb_backend`: `QuimbMPSBackend` (`MatterBackend`) and multi-statistics `solve_dmrg2`,
 - `gaussian_init`: Fishman–White Gaussian/Slater $\to$ `quimb` MPS Givens bridge,
 - `ngsmps`: generalized nonlocal Hubbard–Holstein & spinless Holstein NGSMPS
@@ -71,6 +71,7 @@ from .ngsmps import (
     solve_spinless_holstein_ngsmps,
 )
 from .observables import (
+    MPSTransfer,
     extract_mpo_arrays,
     extract_mps_arrays,
     mps_density_density_time_derivative,
@@ -78,6 +79,7 @@ from .observables import (
     mps_expect_local,
     mps_expect_mpo,
     mps_expect_two_site,
+    mps_fermion_correlations,
     mps_moments,
     mps_pair_correlations,
     mps_spin_correlations,
@@ -114,6 +116,7 @@ __all__ = [
     "GeneralizedHubbardHolstein",
     "GivensGate",
     "LocalSite",
+    "MPSTransfer",
     "MixedFieldIsingDMRGResult",
     "NGSMPSState",
     "QuimbMPSBackend",
@@ -153,6 +156,7 @@ __all__ = [
     "mps_expect_local",
     "mps_expect_mpo",
     "mps_expect_two_site",
+    "mps_fermion_correlations",
     "mps_moments",
     "mps_pair_correlations",
     "mps_spin_correlations",
