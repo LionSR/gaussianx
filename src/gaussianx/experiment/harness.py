@@ -11,35 +11,108 @@ multi-dimensional array is a NetCDF4 file with named dimensions:
 from __future__ import annotations
 
 import csv
+import gzip
 import io
 import os
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from itertools import chain
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .config import _atomic_open
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def compare_intervals(prediction, observed, lower, upper=None, *, eligible=True, present=True):
+    r"""Compare predictions with quoted, possibly asymmetric, measurement errors.
+
+    All arguments broadcast, e.g. predictions of shape `(methods, points)`
+    and measurements of shape `(points,)`. `lower` and `upper` are the
+    nonnegative widths below and above the measured value. Omit `upper`
+    for symmetric errors. Only these widths enter the comparison.
+
+    Returns the signed residual (prediction minus measurement) and one
+    finding per entry. A missing calculation (`present=False`) gives
+    `"no_prediction"`. Nonfinite values, missing errors, failed convergence
+    tests or other exclusions (`eligible=False`) give `"inconclusive"`.
+    The remaining entries give `"within"` or `"outside"` the closed
+    interval. The residual is kept whenever both values are available.
+    These are descriptive pointwise comparisons. They require no
+    assumption of independent errors.
+    """
+    import numpy as np
+
+    y, x, lo, hi, valid, available = np.broadcast_arrays(
+        *[np.asarray(a, dtype=float) for a in
+          (prediction, observed, lower, lower if upper is None else upper)],
+        np.asarray(eligible, dtype=bool), np.asarray(present, dtype=bool),
+    )
+    if np.any((lo < 0) | (hi < 0)):
+        raise ValueError("Supply nonnegative error widths.")
+    finite = available & np.isfinite(x) & np.isfinite(y)
+    residual = np.subtract(y, x, out=np.full(x.shape, np.nan), where=finite)
+    ok = valid & finite & np.isfinite(lo) & np.isfinite(hi)
+    inside = (x - lo <= y) & (y <= x + hi)
+    finding = np.select(
+        [~available, ~ok, inside], ["no_prediction", "inconclusive", "within"], default="outside"
+    )
+    return residual, finding
+
+
+@contextmanager
+def _csv_stream(path: Path):
+    """Keep the text and compressed streams separate from the atomic file."""
+    if path.exists():
+        mode = path.stat().st_mode & 0o777
+    else:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    with _atomic_open(path) as handle:
+        if path.suffix == ".gz":
+            # A text flush must not insert a sync marker in the deflate stream.
+            output = io.BufferedWriter(
+                gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0)
+            )
+        else:
+            output = nullcontext(handle)
+        with output as stream:
+            text = io.TextIOWrapper(stream, encoding="utf-8", newline="")
+            try:
+                yield text
+            finally:
+                # The outer context still needs the file open for fsync.
+                text.detach()
+        os.fchmod(handle.fileno(), mode)
 
 
 def write_rows(
     path: str | Path,
-    rows: Iterable[Mapping[str, Any] | Sequence[Any]],
+    rows: Iterable[Mapping[str, Any] | Sequence[Any]] | pd.DataFrame,
     columns: Sequence[str] | None = None,
     *,
     extras: str = "raise",
     lineterminator: str = "\n",
+    float_format: str | None = None,
 ) -> Path | None:
     r"""Write a CSV table atomically, creating parent directories.
 
     Parameters
     ----------
     path : str or Path
-        Destination file, encoded as UTF-8.
-    rows : iterable of mappings or sequences
+        Destination file, encoded as UTF-8. A `.gz` suffix requests
+        gzip compression without the time stamp or output name.
+    rows : iterable of mappings or sequences, or pandas.DataFrame
         Table rows. Mapping rows are written by column name, with a missing
         key written as an empty field. Sequence rows are written in order and
-        require ``columns`` for the header.
+        require ``columns`` for the header. Iterables are consumed once.
+        Data frames are written without the index, with empty fields for
+        missing values.
     columns : sequence of str, optional
         Header and column order. Defaults to the keys of the first mapping row.
     extras : {"raise", "ignore"}, optional
@@ -48,6 +121,8 @@ def write_rows(
     lineterminator : str, optional
         Row terminator. Tables in the repository use ``"\n"``; pass
         ``"\r\n"`` for the ``csv`` module's own default.
+    float_format : str, optional
+        Format for floating-point columns of a data frame, e.g. ``"%.12g"``.
 
     Returns
     -------
@@ -55,37 +130,37 @@ def write_rows(
         The written path, or ``None`` when there are neither rows nor columns,
         in which case no file is written.
     """
-    rows = list(rows)
-    if columns is None:
-        if not rows:
-            return None
-        if not isinstance(rows[0], Mapping):
-            raise ValueError("Sequence rows need explicit columns.")
-        columns = list(rows[0].keys())
-    else:
-        columns = list(columns)
-    buffer = io.StringIO(newline="")
-    if rows and not isinstance(rows[0], Mapping):
-        writer = csv.writer(buffer, lineterminator=lineterminator)
-        writer.writerow(columns)
-        writer.writerows(rows)
-    else:
-        table = csv.DictWriter(
-            buffer, fieldnames=columns, extrasaction=extras, lineterminator=lineterminator
-        )
-        table.writeheader()
-        table.writerows(rows)
     path = Path(path)
-    if path.exists():
-        mode = path.stat().st_mode & 0o777
-    else:
-        umask = os.umask(0)
-        os.umask(umask)
-        mode = 0o666 & ~umask
-    with _atomic_open(path) as handle:
-        handle.write(buffer.getvalue().encode("utf-8"))
-        # The temporary file is private; give the table ordinary permissions.
-        os.fchmod(handle.fileno(), mode)
+    if hasattr(rows, "columns") and hasattr(rows, "to_csv"):
+        if columns is not None and extras != "ignore" and set(rows.columns) - set(columns):
+            raise ValueError("Data frame contains fields outside the requested columns.")
+        with _csv_stream(path) as out:
+            rows.to_csv(out, columns=columns, index=False, lineterminator=lineterminator,
+                        float_format=float_format)
+        return path
+    if float_format is not None:
+        raise TypeError("float_format requires a data frame.")
+    iterator = iter(rows)
+    empty = object()
+    first = next(iterator, empty)
+    if columns is None:
+        if first is empty:
+            return None
+        if not isinstance(first, Mapping):
+            raise ValueError("Sequence rows need explicit columns.")
+        columns = list(first)
+    with _csv_stream(path) as out:
+        if isinstance(first, Mapping):
+            table = csv.DictWriter(
+                out, fieldnames=list(columns), extrasaction=extras, lineterminator=lineterminator
+            )
+            table.writeheader()
+            table.writerows(chain((first,), iterator))
+        else:
+            writer = csv.writer(out, lineterminator=lineterminator)
+            writer.writerow(columns)
+            if first is not empty:
+                writer.writerows(chain((first,), iterator))
     return path
 
 
@@ -100,7 +175,7 @@ def read_rows(
     Parameters
     ----------
     path : str or Path
-        Source file, decoded as UTF-8.
+        Source file, decoded as UTF-8. A `.gz` suffix denotes gzip.
     types : mapping from str to callable, optional
         Converters for named columns, for instance ``{"N": int, "panel": str}``.
     default : callable, optional
@@ -112,7 +187,8 @@ def read_rows(
     list of dict
         One dictionary per data row, keyed by the header in file order.
     """
-    with Path(path).open("r", newline="", encoding="utf-8") as handle:
+    opener = gzip.open if Path(path).suffix == ".gz" else open
+    with opener(path, "rt", newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     if types is None and default is str:
         return rows

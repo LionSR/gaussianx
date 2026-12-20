@@ -3,8 +3,10 @@
 import shutil
 from pathlib import Path
 import subprocess
+import gzip
 import sys
 
+import numpy as np
 import pytest
 
 from gaussianx import experiment, plotting
@@ -15,11 +17,30 @@ ROWS = [
 ]
 
 
-def test_csv_round_trip(tmp_path):
-    path = tmp_path / "new" / "dir" / "table.csv"
+def test_comparison_retains_excluded_points_and_asymmetric_intervals():
+    delta, status = experiment.compare_intervals(
+        [[1., 3., 2.], [1., 4., np.nan]], [2., 2., 2.], [1., .5, np.nan], [0., 1., 2.],
+        eligible=[[True, True, True], [False, True, True]], present=[[1, 1, 1], [1, 1, 0]],
+    )
+    np.testing.assert_array_equal(delta, [[-1., 1., 0.], [-1., 2., np.nan]])
+    assert status.tolist() == [["within", "within", "inconclusive"],
+                              ["inconclusive", "outside", "no_prediction"]]
+    with pytest.raises(ValueError):
+        experiment.compare_intervals(0., 0., -1.)
+
+
+@pytest.mark.parametrize("filename", ["table.csv", "table.csv.gz"])
+def test_csv_round_trip(tmp_path, filename):
+    path = tmp_path / "new" / "dir" / filename
     columns = ["note", "E", "N", "panel"]
     assert experiment.write_rows(path, ROWS, columns) == path
-    assert b"\r" not in path.read_bytes()
+    copy = path.with_name("copy_" + filename)
+    experiment.write_rows(copy, ROWS, columns)
+    assert copy.read_bytes() == path.read_bytes()
+    compressed = filename.endswith(".gz")
+    body = path.read_bytes()
+    assert body.startswith(b"\x1f\x8b") == compressed
+    assert b"\r" not in (gzip.decompress(body) if compressed else body)
     rows = experiment.read_rows(path)
     assert list(rows[0]) == columns
     assert rows[0] == {"note": "x,y", "E": "-1.25", "N": "4", "panel": "a"}
@@ -38,6 +59,43 @@ def test_csv_round_trip(tmp_path):
         experiment.write_rows(empty, ROWS, ["panel"])
     experiment.write_rows(empty, ROWS, ["panel"], extras="ignore")
     assert experiment.read_rows(empty) == [{"panel": "a"}, {"panel": "b"}]
+
+
+@pytest.mark.parametrize("filename", ["series.csv", "series.csv.gz"])
+def test_streaming_preserves_the_previous_table_on_failure(tmp_path, filename):
+    path = tmp_path / filename
+    experiment.write_rows(path, iter(ROWS))
+    original = path.read_bytes()
+    assert experiment.read_rows(path)[-1]["note"] == ""
+
+    def interrupted():
+        yield {"label": "Δ", "value": 1.0}
+        raise RuntimeError("interrupted")
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        experiment.write_rows(path, interrupted())
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+    experiment.write_rows(path, iter(()), columns=["label", "value"])
+    assert experiment.read_rows(path) == []
+
+
+@pytest.mark.parametrize("filename", ["data.csv", "data.csv.gz"])
+def test_frame_uses_the_same_csv_convention(tmp_path, filename):
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({"δ": [0.111111, np.nan], "label": ["x,y", "a\nb"]}, index=[2, 4])
+    path = tmp_path / filename
+    experiment.write_rows(path, frame, float_format="%.3g")
+    assert experiment.read_rows(path) == [
+        {"δ": "0.111", "label": "x,y"},
+        {"δ": "", "label": "a\nb"},
+    ]
+    with pytest.raises(ValueError):
+        experiment.write_rows(path, frame, columns=["δ"])
+    experiment.write_rows(path, frame, columns=["δ"], extras="ignore")
+    assert experiment.read_rows(path) == [{"δ": "0.111111"}, {"δ": ""}]
+    with pytest.raises(TypeError):
+        experiment.write_rows(path, ROWS, float_format="%.2f")
 
 
 def test_plotting_import_is_lazy():
