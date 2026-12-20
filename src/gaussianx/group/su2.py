@@ -133,24 +133,27 @@ def su2_to_spin_S_element(u2: Array, S: float, row: int, col: int) -> Array:
         raise ValueError(f"Entry ({row}, {col}) is outside the spin-{S} representation.")
     u2_c = jnp.asarray(u2, dtype=jnp.result_type(u2, 1j))
     u00, u01, u10, u11 = u2_c[..., 0, 0], u2_c[..., 0, 1], u2_c[..., 1, 0], u2_c[..., 1, 1]
-    pref = math.sqrt(
-        math.factorial(n2s - p) * math.factorial(p) * math.factorial(n2s - q) * math.factorial(q)
-    )
-    val = jnp.zeros_like(u00)
-    for j in range(max(0, q - p), min(n2s - p, q) + 1):
-        denom = (
-            math.factorial(n2s - p - j)
-            * math.factorial(j)
-            * math.factorial(p - q + j)
-            * math.factorial(q - j)
-        )
-        val = val + (pref / denom) * (
-            _pow_int(u00, n2s - p - j)
-            * _pow_int(u01, j)
-            * _pow_int(u10, p - q + j)
-            * _pow_int(u11, q - j)
-        )
-    return val
+    # After removing the unmatched factors, the remaining polynomial is
+    # (x-y)^k P_k^(a,b)((x+y)/(x-y)), with x=u00 u11 and y=u01 u10.
+    # Its homogeneous recurrence also works at det(u)=0, without cancellation
+    # between the exponentially large terms of the binomial expansion.
+    a, b = abs(p - q), abs(n2s - p - q)
+    k = min(p, q, n2s - p, n2s - q)
+    scale = math.sqrt(math.comb(k + a + b, a) / math.comb(k + a, a))
+    front = _pow_int(u01 if p < q else u10, a) * _pow_int(u00 if p + q < n2s else u11, b)
+    if k == 0:
+        return scale * front
+    x, y = u00 * u11, u01 * u10
+    previous = jnp.ones_like(x)
+    current = (a + 1) * x + (b + 1) * y
+    for degree in range(2, k + 1):
+        h = 2 * degree + a + b
+        norm = 2 * degree * (degree + a + b) * (h - 2)
+        linear = h * (h - 2) * (x + y) + (a**2 - b**2) * (x - y)
+        lower = 2 * h * (degree + a - 1) * (degree + b - 1)
+        previous, current = current, ((h - 1) * linear * current - lower * (x - y)**2 * previous) / norm
+    return scale * front * current
+
 
 
 def su2_to_spin_S(u2: Array, S: float) -> Array:
