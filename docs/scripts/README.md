@@ -215,7 +215,7 @@ The [NGSED page](../benchmarks/electron_phonon/wang_2020_ngsed.yml) uses this pa
 
 To quote the same value in a scope summary, paper coverage, note body or calculation result, write `{measurement:cluster}` for the formatted comparison or `{measurement:cluster.local}` and `{measurement:cluster.paper}` for the individual values. Preserve the paper’s original caption.
 
-Use saved data when available. For example, `local: { file: ngsed/data_1910/fig10_doped.csv, field: N }` reads a constant column. For a varying column, add a `where` mapping that matches exactly one row. Matching uses the printed CSV strings, so quote a decimal if its trailing zeros matter. A tracked `metrics.json` from `gaussianx.experiment` can supply a scalar using a slash-separated field path. For NPZ files, include `axis` to read a dimension, or omit it to read a zero-dimensional array such as a saved lead length. Paths are relative to `benchmarks/`. The [reader](benchmark_measurements.py) rejects missing or ambiguous values. Building the guide never starts a solver.
+Use saved data when available. For example, `local: { file: ngsed/data_1910/fig10_doped.csv, field: N }` reads a constant column. For a varying column, add a `where` mapping that matches exactly one row. A number matches by value and a quoted string matches the printed CSV text, so quote a decimal if its trailing zeros matter. A tracked `metrics.json` from `gaussianx.experiment` can supply a scalar using a slash-separated field path. For NetCDF and NPZ arrays, include `axis` to read a dimension, or omit it to read a zero-dimensional array such as a saved lead length. Paths are relative to `benchmarks/`. The [reader](benchmark_measurements.py), which also loads the saved data of the figures and comparisons, rejects missing or ambiguous values. Building the guide never starts a solver.
 
 [tags.yml](../benchmarks/tags.yml) defines labels, meanings, tones, measurement formats, allowed tags and the order used in each view. [explore.yml](../benchmarks/explore.yml) selects the filter fields. Change those files to adjust the controls. Keep paper-specific values out of the vocabulary.
 
@@ -357,7 +357,7 @@ MkDocs reads the records directly. Regenerate the GitHub copies, form and editor
 
 ```sh
 .venv/bin/python docs/scripts/benchmark_pages.py
-.venv/bin/python -m unittest discover -s docs/scripts -p 'test_benchmark*.py'
+.venv/bin/python -m pytest -q docs/scripts
 .venv/bin/python docs/scripts/benchmark_pages.py --check
 .venv/bin/python docs/scripts/benchmark_pages.py --queue-json > /tmp/gaussianx-queue.json
 .venv/bin/python docs/scripts/benchmark_pages.py --data-json > /tmp/gaussianx-data.json

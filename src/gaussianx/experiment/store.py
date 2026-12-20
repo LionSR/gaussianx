@@ -31,7 +31,6 @@ from .config import _atomic_open, digest, dump, identity, load
 
 if TYPE_CHECKING:
     import numpy as np
-    import pandas as pd
 
 T = TypeVar("T")
 
@@ -541,8 +540,9 @@ def records(
 ) -> list[dict[str, Any]]:
     r"""Aggregate runs into flat dictionaries with dot-separated keys.
 
-    Requires no ``pandas`` dependency. Each dictionary contains ``"run"`` (the
-    hash id), followed by flattened keys from ``config.json`` and ``metrics.json``.
+    Each dictionary contains ``"run"`` (the hash id), followed by flattened
+    keys from ``config.json`` and ``metrics.json``. For a DataFrame, pass the
+    result to ``pandas.DataFrame``.
 
     Parameters
     ----------
@@ -564,38 +564,6 @@ def records(
     return rows
 
 
-def table(
-    selection: Iterable[Run] | None = None,
-    *,
-    root: str | Path = ROOT,
-) -> pd.DataFrame:
-    r"""Aggregate runs into a ``pandas.DataFrame`` via :func:`records`.
-
-    Imports ``pandas`` lazily so the core wheel stays free of a ``pandas``
-    dependency. Install ``gaussianx[benchmarks]`` to enable this helper.
-
-    Parameters
-    ----------
-    selection : Iterable[Run] or None, optional
-        Explicit runs to aggregate. Defaults to all runs under ``root``.
-    root : str or Path, optional
-        Root directory scanned when ``selection`` is ``None``.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Tabular view with one row per run and dot-separated columns.
-    """
-    try:
-        import pandas as pd
-    except ImportError as exc:
-        raise ImportError(
-            "pandas is required for gaussianx.experiment.table(); install "
-            "gaussianx[benchmarks] or use gaussianx.experiment.records()."
-        ) from exc
-    return pd.DataFrame(records(selection, root=root))
-
-
 __all__ = [
     "ROOT",
     "Run",
@@ -604,5 +572,4 @@ __all__ = [
     "records",
     "runs",
     "sweep",
-    "table",
 ]

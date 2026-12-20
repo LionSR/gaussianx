@@ -31,7 +31,6 @@ from gaussianx.experiment import (
     runs,
     subcommand_cli,
     sweep,
-    table,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -382,8 +381,8 @@ def test_cache_or_run_idempotency_force_and_return_modes(tmp_path: Path):
         assert r_manual.complete and r_manual.metrics["energy"] == -1.25
 
 
-def test_runs_records_and_table_aggregation(tmp_path: Path):
-    """runs, records, and table aggregate sweeps with dot-separated flattened keys."""
+def test_runs_and_records_aggregation(tmp_path: Path):
+    """runs and records aggregate sweeps with dot-separated flattened keys."""
     cfgs = [
         SweepConfig(N=4, J=0.5, solver=CayleyBB(dt=0.2)),
         SweepConfig(N=8, J=1.0, solver=LBFGS(history=15)),
@@ -419,14 +418,6 @@ def test_runs_records_and_table_aggregation(tmp_path: Path):
     subset_rows = records(created[:2])
     assert len(subset_rows) == 2
 
-    # Optional pandas DataFrame via table()
-    pytest.importorskip("pandas")
-    df = table(root=tmp_path)
-    assert len(df) == 3
-    assert {"run", "N", "J", "solver.type", "energy", "diag.iter"}.issubset(
-        df.columns
-    )
-    assert set(df["N"].tolist()) == {4, 8, 12}
 
 
 def test_sweep_shards_partition_cache_force_and_deduplicate(tmp_path: Path):
