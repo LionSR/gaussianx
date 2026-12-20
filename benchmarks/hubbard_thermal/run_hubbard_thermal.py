@@ -30,7 +30,7 @@ from gaussianx.models.hubbard_beyond_mf import (
     igasampling_hubbard,
     subspace_sampling_hubbard,
 )
-from gaussianx.plotting import savepdf, style
+from gaussianx.plotting import savefig, style
 
 HERE = Path(__file__).resolve().parent
 RUNS = HERE / "runs"
@@ -284,7 +284,7 @@ def plot() -> None:
             axes[0].set_ylabel(r"$-C(1) = -4\langle S^z_i S^z_j\rangle_{\rm nn}$")
             axes[0].legend(frameon=False)
             fig.tight_layout()
-            savepdf(fig, HERE / "fig_exact_tilted8.pdf")
+            savefig(fig, HERE / "fig_exact_tilted8.pdf")
             plt.close(fig)
 
         if exp_path.exists():
@@ -320,7 +320,7 @@ def plot() -> None:
                     ax.set_ylabel(r"$(-1)^{|\mathbf{d}|^2} C(\mathbf{d})$")
             axes[0, 0].legend(frameon=False, fontsize=6)
             fig.tight_layout()
-            savepdf(fig, HERE / "fig_chalopin_2024_fig2a.pdf")
+            savefig(fig, HERE / "fig_chalopin_2024_fig2a.pdf")
             plt.close(fig)
 
 
