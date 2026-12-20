@@ -1,13 +1,13 @@
 """Reproduce arXiv:2306.09075 Figs. 2, 3, 4, 13 and zero-density tangent equivalence.
 
-Caches all numerical data in `data_2306_part1.npz` and renders strict 1-to-1 standalone PDFs:
+Caches all numerical data in `data_2306_part1.nc` and renders strict 1-to-1 standalone PDFs:
   - fig_2306_2_infmass.pdf      (Infinite-mass impurity E, rho/n0, dN/dR for GS/CS1/CS2/CS3)
   - fig_2306_3_ansatz_cmp.pdf   (Li-Cs CS/GS/DE energy comparison, a_B = 1.5 and 2.7 L_g)
   - fig_2306_4_clusterwf.pdf    (Zero-density unitary cluster wave functions dN/dR vs a_B)
   - fig_2306_13_app_wf.pdf      (Appendix C infinite-mass dN/dR for GS, GSU, CS1, CS3, DE)
   - fig_zero_density_tangent.pdf (Independent gaussianx check: T_0 M_GS = H_1 (+) H_2)
 
-Pass `--plot-only` to re-render all PDFs instantaneously from `data_2306_part1.npz`.
+Pass `--plot-only` to re-render all PDFs instantaneously from `data_2306_part1.nc`.
 """
 
 from __future__ import annotations
@@ -24,12 +24,30 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import bose_polaron as bp
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.quadrature import QuadratureGrid
 
 OUT = Path(__file__).resolve().parent
-CACHE_NPZ = OUT / "data_2306_part1.npz"
+CACHE = OUT / "data_2306_part1.nc"
+# Dimension names of the cached arrays; "f2_selection" runs over the couplings whose profiles
+# Fig. 2 shows. Arrays left out are scalars.
+_F3 = [f"f3_aB{aB}_E_{kind}" for aB in (15, 27) for kind in ("CS", "DE", "GS")]
+_TAN = ["tan_ed_1", "tan_g_1", "tan_c_1", "tan_ed_2", "tan_g_2", "tan_c_2", "tan_err_g1", "tan_err_g2", "tan_err_c2"]
+DIMS = {
+    **{name: ("f2_inv_akn",) for name in ("f2_inv_akn", "f2_E_GS", "f2_E_CS1", "f2_E_CS2", "f2_E_CS3")},
+    **{name: ("f2_Rkn",) for name in ("f2_Rkn", "f13_dNdR_gsu", "f13_dNdR_de")},
+    **{f"f2_{name}": ("f2_selection", "f2_Rkn") for name in ("rho_gs", "dNdR_gs", "dNdR_cs1", "dNdR_cs2", "dNdR_cs3")},
+    **{name: ("f3_inv_a",) for name in ("f3_inv_a", *_F3)},
+    "f3_clu_inv_a": ("f3_clu_inv_a",),
+    "f3_clu_E": ("f3_clu_inv_a",),
+    "f4_aB_vals": ("f4_aB_vals",),
+    "f4_E_M": ("f4_aB_vals",),
+    "f4_r": ("f4_r",),
+    "f4_dNdR": ("f4_aB_vals", "f4_r"),
+    **{name: ("tan_t",) for name in ("tan_t", *_TAN)},
+}
 
 
 def _box_spines(ax) -> None:
@@ -537,8 +555,8 @@ def render_all(data: dict[str, np.ndarray]) -> None:
 
 
 def main() -> None:
-    if "--plot-only" in sys.argv and CACHE_NPZ.exists():
-        data = dict(np.load(CACHE_NPZ))
+    if "--plot-only" in sys.argv and CACHE.exists():
+        data = read_arrays(CACHE, as_dict=True)
     else:
         with jax.enable_x64():
             data = {}
@@ -546,8 +564,8 @@ def main() -> None:
             data.update(compute_fig3())
             data.update(compute_fig4())
             data.update(compute_zero_density_tangent())
-        np.savez(CACHE_NPZ, **data)
-        print(f"Saved {CACHE_NPZ.name}.")
+        write_arrays(CACHE, data, DIMS)
+        print(f"Saved {CACHE.name}.")
     render_all(data)
     print("Rendered fig_2306_{2,3,4,13}_*.pdf and fig_zero_density_tangent.pdf.")
 
