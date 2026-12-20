@@ -1497,7 +1497,7 @@ def _sci_fmt(val: float, exp: int) -> str:
     return rf"${m:.1f}\times 10^{{{exp}}}$"
 
 
-def plot_fig1(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig1(d123: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 1: (a) delta_H^2 vs R (log-log); (b) E_0 vs delta_H^2 linear extrapolation."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -1588,7 +1588,7 @@ def plot_fig1(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         ax_b.legend(loc="lower right", frameon=False, fontsize=7.6)
         fig.subplots_adjust(left=0.20, right=0.96, top=0.93, bottom=0.11)
 
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
     return {
         "L": L,
@@ -1603,7 +1603,7 @@ def plot_fig1(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     }
 
 
-def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig2(d123: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 2: (a) DMRG E_0 - E* vs m; (b) SGS E_0 - E* vs R with DMRG dashed line."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -1647,7 +1647,7 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         y_min = min(float(np.min(dE_grid[dE_grid > 0])), best_dmrg_dE) * 0.4
         ax_a.set_ylim(max(y_min, 5.0e-7), 0.12)
 
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
     return {
         "best_dmrg_bond": int(dmrg_bonds[-1]),
@@ -1658,7 +1658,7 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     }
 
 
-def plot_fig3(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig3(d123: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 3: (a) |C^o(r)|, (b) |C^e(r)|, (c) Sigma(j) comparing SGS vs DMRG."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -1732,7 +1732,7 @@ def plot_fig3(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
             handlelength=1.8,
         )
         fig.subplots_adjust(top=0.86, left=0.16, right=0.97, bottom=0.08)
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
     C_r1 = d123["C_sgs_R1"]
@@ -1744,7 +1744,7 @@ def plot_fig3(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     }
 
 
-def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path) -> dict[str, Any]:
+def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 4: (a) -C^o(r); (b) scaling collapse; (c) sqrt(U Gamma) xi_K vs U/Gamma."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -1893,7 +1893,7 @@ def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path) -> d
         ax_c.text(0.05, 0.84, "(c)", transform=ax_c.transAxes, fontsize=10.5)
         fig.subplots_adjust(left=0.17, right=0.96, top=0.96, bottom=0.07)
 
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
     return {
@@ -1908,7 +1908,7 @@ def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path) -> d
     }
 
 
-def plot_fig5(d5: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig5(d5: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 5: (a) Raw & uniform S_2; (b) S_imp/ln(2); (c) scaling collapse S_imp/ln(2)."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -2013,7 +2013,7 @@ def plot_fig5(d5: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         ax_c.text(0.02, 1.04, "(c)", transform=ax_c.transAxes, fontsize=10.5)
         fig.subplots_adjust(left=0.16, right=0.96, top=0.95, bottom=0.07)
 
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
     idx_12 = int(np.argmin(np.abs(ug_list - 12.0)))
@@ -2026,7 +2026,7 @@ def plot_fig5(d5: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     }
 
 
-def plot_fig6(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig6(d67: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 6: Symmetric 2CK uniform spin-spin correlation K_U(r) on symlog axis."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -2089,7 +2089,7 @@ def plot_fig6(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
             handlelength=1.4,
         )
         fig.subplots_adjust(top=0.80, left=0.16, right=0.97, bottom=0.13)
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
     idx_mid_r = min(5, len(r_vals) - 1)  # r = 6
@@ -2097,7 +2097,7 @@ def plot_fig6(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     return {"2L": 2 * L_ch, "R": R, "K_U_r6": ku_r6, "linthresh": linthresh}
 
 
-def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
+def plot_fig7(d67: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) -> dict[str, Any]:
     """Fig. 7: (a) Scaling collapse xi_2CK K_{2k_F}(r) vs r/xi_2CK; (b) xi_2CK vs 1/g."""
     with ng.plotting.style():
         import matplotlib.pyplot as plt
@@ -2201,7 +2201,7 @@ def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         )
         fig.subplots_adjust(left=0.16, right=0.96, top=0.94, bottom=0.10)
 
-        ng.plotting.savefig(fig, out_pdf)
+        ng.plotting.savefig(fig, out_pdf, webp=webp, dpi=200, max_width=1650)
         plt.close(fig)
 
     return {
@@ -2212,26 +2212,6 @@ def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         "xi_2ck_min_max": [float(np.min(xi_2ck)), float(np.max(xi_2ck))],
         "collapse_mse": float(d67["collapse_mse"]),
     }
-
-
-def render_webp_assets(figs: set[int]) -> None:
-    """Convert the generated fig*_2105_*.pdf of `figs` to repro_2105_fig*.webp (dpi=200, max_width=1650)."""
-    names = {
-        1: "fig1_2105_convergence",
-        2: "fig2_2105_benchmark",
-        3: "fig3_2105_spinspin",
-        4: "fig4_2105_k1_collapse",
-        5: "fig5_2105_entropy",
-        6: "fig6_2105_2ck_ku",
-        7: "fig7_2105_2ck_xi",
-    }
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    for k in sorted(figs):
-        src = BENCH_DIR / f"{names[k]}.pdf"
-        if src.exists():
-            webp = ASSETS_DIR / f"repro_2105_{names[k].replace('_2105', '')}.webp"
-            dst = ng.plotting.render_webp(src, webp, dpi=200, max_width=1650)
-            print(f"  Rendered {dst.name} ({dst.stat().st_size} bytes)")
 
 
 # ---------------------------------------------------------------------------
@@ -2329,24 +2309,50 @@ def run(cfg: ReproConfig, args: argparse.Namespace) -> None:
             d67 = compute_figs67(cfg, force=args.force)
 
     summary: dict[str, Any] = {}
-    print("\n=== Rendering PDFs ===")
+    print("\n=== Rendering PDFs + WebP assets ===")
     if 1 in figs and d123 is not None:
-        summary["fig1"] = plot_fig1(d123, BENCH_DIR / "fig1_2105_convergence.pdf")
+        summary["fig1"] = plot_fig1(
+            d123,
+            BENCH_DIR / "fig1_2105_convergence.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig1_convergence.webp",
+        )
     if 2 in figs and d123 is not None:
-        summary["fig2"] = plot_fig2(d123, BENCH_DIR / "fig2_2105_benchmark.pdf")
+        summary["fig2"] = plot_fig2(
+            d123,
+            BENCH_DIR / "fig2_2105_benchmark.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig2_benchmark.webp",
+        )
     if 3 in figs and d123 is not None:
-        summary["fig3"] = plot_fig3(d123, BENCH_DIR / "fig3_2105_spinspin.pdf")
+        summary["fig3"] = plot_fig3(
+            d123,
+            BENCH_DIR / "fig3_2105_spinspin.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig3_spinspin.webp",
+        )
     if 4 in figs and d4 is not None:
-        summary["fig4"] = plot_fig4(d4, d5, BENCH_DIR / "fig4_2105_k1_collapse.pdf")
+        summary["fig4"] = plot_fig4(
+            d4,
+            d5,
+            BENCH_DIR / "fig4_2105_k1_collapse.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig4_k1_collapse.webp",
+        )
     if 5 in figs and d5 is not None:
-        summary["fig5"] = plot_fig5(d5, BENCH_DIR / "fig5_2105_entropy.pdf")
+        summary["fig5"] = plot_fig5(
+            d5,
+            BENCH_DIR / "fig5_2105_entropy.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig5_entropy.webp",
+        )
     if 6 in figs and d67 is not None:
-        summary["fig6"] = plot_fig6(d67, BENCH_DIR / "fig6_2105_2ck_ku.pdf")
+        summary["fig6"] = plot_fig6(
+            d67,
+            BENCH_DIR / "fig6_2105_2ck_ku.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig6_2ck_ku.webp",
+        )
     if 7 in figs and d67 is not None:
-        summary["fig7"] = plot_fig7(d67, BENCH_DIR / "fig7_2105_2ck_xi.pdf")
-
-    print("\n=== Converting PDFs -> WebP ===")
-    render_webp_assets(figs)
+        summary["fig7"] = plot_fig7(
+            d67,
+            BENCH_DIR / "fig7_2105_2ck_xi.pdf",
+            webp=ASSETS_DIR / "repro_2105_fig7_2ck_xi.webp",
+        )
 
     summary_path = DATA_DIR / "summary_metrics.json"
     if summary_path.exists() and len(figs) < 7:

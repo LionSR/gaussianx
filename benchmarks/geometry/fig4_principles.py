@@ -50,7 +50,6 @@ EPS1 = 1.0
 EPS2 = 2.0
 T_END = 4.5
 ARROW_TIMES = (1.5, 3.0, 4.5)
-TEAL = "#1F7A6E"  # Fourth color for energy-constrained McLachlan
 
 PANELS = (
     ("a", "Non-Kähler, coupled", 0.3, 0.3),
@@ -694,7 +693,7 @@ def plot_fig4_diagnostics(df: pd.DataFrame, path: Path):
     ax_E.plot(
         t,
         sub["E_mcl_conserve_E"],
-        color=TEAL,
+        color=plotting.TEAL,
         lw=1.35,
         ls=(0, (1.6, 1.4)),
         label="McLachlan (conserve $E$)",
@@ -742,7 +741,7 @@ def plot_fig4_diagnostics(df: pd.DataFrame, path: Path):
     ax_N.plot(
         t,
         sub["N_mcl_conserve_E"],
-        color=TEAL,
+        color=plotting.TEAL,
         lw=1.35,
         ls=(0, (1.6, 1.4)),
         zorder=5,
@@ -760,7 +759,7 @@ def plot_fig4_diagnostics(df: pd.DataFrame, path: Path):
 
     # Right top: Instantaneous Schrödinger projection error ‖(∂_t + i H)|ψ⟩‖ at the same state z̃_Lag(t)
     ax_err.plot(t, sub["err_lagrangian"], color=plotting.RUST, lw=1.35)
-    ax_err.plot(t, sub["err_at_lag_mcl_conserve_E"], color=TEAL, lw=1.35, ls=(0, (1.6, 1.4)))
+    ax_err.plot(t, sub["err_at_lag_mcl_conserve_E"], color=plotting.TEAL, lw=1.35, ls=(0, (1.6, 1.4)))
     ax_err.plot(t, sub["err_at_lag_mclachlan"], color=plotting.BLUE, lw=1.35, ls=(0, (4.2, 2.2)))
     ax_err.set_title(r"(c) Local error at $\tilde{z}_{\mathrm{Lag}}(t)$ & phase", loc="left", fontsize=9.2)
     ax_err.set(ylabel=r"$\|(\partial_t+i\hat{H})|\psi\rangle\|$", xlim=(0.0, T_END), ylim=(0.34, 0.94))

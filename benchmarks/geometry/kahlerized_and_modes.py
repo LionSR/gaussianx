@@ -61,8 +61,6 @@ G_CRIT = float(np.sqrt(0.5 * OMEGA_B * HOP))  # sqrt(0.3) = 0.5477225575051661
 G_RESPONSE = 0.45
 ETA_RESPONSE = 0.08
 
-TEAL = "#1F7A6E"
-
 
 def _sigma6(dtype=jnp.float64) -> Array:
     z3 = jnp.zeros((3, 3), dtype=dtype)
@@ -456,7 +454,7 @@ def plot_kahlerized_and_modes(
     (h_kah,) = ax_a.plot(
         tr["kahlerized"][0][:, 0],
         tr["kahlerized"][0][:, 1],
-        color=TEAL,
+        color=plotting.TEAL,
         lw=1.55,
         ls=(0, (1.8, 1.3)),
         label=r"Kählerized ($c=1$)",
@@ -487,8 +485,8 @@ def plot_kahlerized_and_modes(
     ax_b1.plot(t4, tr["exact"][0][:, 2], color=plotting.INK, lw=1.2, alpha=0.85)
     ax_b1.plot(t4, tr["lagrangian"][0][:, 2], color=plotting.RUST, lw=1.35)
     ax_b1.plot(t4, tr["mclachlan"][0][:, 2], color=plotting.BLUE, lw=1.35, ls=(0, (4.2, 2.2)))
-    ax_b1.plot(t4, tr["kahlerized"][0][:, 2], color=TEAL, lw=1.55, ls=(0, (1.8, 1.3)))
-    ax_b1.text(3.85, 1.08, r"Kählerized freezes $c<1$", fontsize=7.5, color=TEAL, ha="center")
+    ax_b1.plot(t4, tr["kahlerized"][0][:, 2], color=plotting.TEAL, lw=1.55, ls=(0, (1.8, 1.3)))
+    ax_b1.text(3.85, 1.08, r"Kählerized freezes $c<1$", fontsize=7.5, color=plotting.TEAL, ha="center")
     ax_b1.set_title(r"(b) Non-Kähler sector ($c=\mathrm{sech}\,2r=0.698$) & energy", loc="left", fontsize=9.3, pad=6)
     ax_b1.set(ylabel=r"$\tilde{q}_{NK}(t)$", xlim=(0.0, T_END_4D), ylim=(-1.28, 1.42))
     ax_b1.set_yticks([-1.0, 0.0, 1.0])
@@ -496,7 +494,7 @@ def plot_kahlerized_and_modes(
 
     ax_b2.plot(t4, tr["exact"][1], color=plotting.INK, lw=2.1, alpha=0.8)
     ax_b2.plot(t4, tr["lagrangian"][1], color=plotting.RUST, lw=1.35)
-    ax_b2.plot(t4, tr["kahlerized"][1], color=TEAL, lw=1.45, ls=(0, (1.8, 1.3)))
+    ax_b2.plot(t4, tr["kahlerized"][1], color=plotting.TEAL, lw=1.45, ls=(0, (1.8, 1.3)))
     ax_b2.plot(t4, tr["mclachlan"][1], color=plotting.BLUE, lw=1.35, ls=(0, (4.2, 2.2)))
     ax_b2.text(
         4.35,
@@ -531,7 +529,7 @@ def plot_kahlerized_and_modes(
         ax_c.plot(
             g_arr,
             modes_df[f"qp_{k}"],
-            color=TEAL,
+            color=plotting.TEAL,
             lw=1.1,
             ls=":",
             label="Frozen quasiparticles" if k == 1 else None,
@@ -601,7 +599,7 @@ def plot_kahlerized_and_modes(
     for idx_m, w_q in enumerate(lr["qp_w"][:2]):
         ax_d.axvline(
             w_q,
-            color=TEAL,
+            color=plotting.TEAL,
             lw=0.85,
             ls=":",
             alpha=0.85,

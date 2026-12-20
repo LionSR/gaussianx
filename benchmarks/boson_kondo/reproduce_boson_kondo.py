@@ -41,8 +41,8 @@ INK = plotting.INK
 BLUE = plotting.BLUE
 RUST = plotting.RUST
 GRAY = plotting.GRAY
-TEAL = "#1F8A70"
-AMBER = "#C97A16"
+TEAL = plotting.TEAL
+GOLD = plotting.GOLD
 SLATE = "#4C6A92"
 
 
@@ -866,7 +866,7 @@ def render_figures():
         sub_6 = [r for r in rows2 if r["panel"] == "mz_static" and abs(float(r["rho"]) - 6.0e12) < 1e8]
         tx6 = np.array([float(r["x"]) for r in sub_6])
         ax.plot(tx6, [float(r["static"]) for r in sub_6], color=GRAY, ls="--", lw=0.65, alpha=0.55, label=r"Single MC samples ($6\times 10^{12}$)")
-        ax.plot(tx6, [float(r["extra1"]) for r in sub_6], color=AMBER, ls=":", lw=0.65, alpha=0.55)
+        ax.plot(tx6, [float(r["extra1"]) for r in sub_6], color=GOLD, ls=":", lw=0.65, alpha=0.55)
         for rho, col, ls, lbl in rhos_f2:
             sub = [r for r in rows2 if r["panel"] == "mz_static" and abs(float(r["rho"]) - rho) < 1e8]
             tx = np.array([float(r["x"]) for r in sub])
