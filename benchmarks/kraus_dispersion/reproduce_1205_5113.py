@@ -22,6 +22,7 @@ import jax
 import matplotlib
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 if __package__:
     from . import compare_1205_5113 as comparison, dispersion_data
@@ -47,7 +48,7 @@ from gaussianx.observable.fermion_rpa import (
     solve_hubbard_afm,
 )
 from gaussianx.observable.tangent import linearize
-from gaussianx.experiment import Config, Run, read_rows, records, run_cli, sweep, write_rows
+from gaussianx.experiment import Config, Run, read_rows, records, run_cli, sweep, write_arrays, write_rows
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -148,7 +149,22 @@ def compute_control(c: Control, run: Run):
     if c.kind == "tangent":
         if c.u < 0:
             exact, rpa, metrics = tdvp_rpa_spectra(c.shape, u=c.u, mu=c.mu)
-            return metrics, dict(tangent=exact, rpa=rpa)
+            dataset = xr.Dataset(
+                {
+                    "tangent": ("mode", np.asarray(exact), {"units": "t"}),
+                    "rpa": ("mode", np.asarray(rpa), {"units": "t"}),
+                },
+                coords={"mode": ("mode", np.arange(len(exact)), {"units": "1"})},
+                attrs=dict(
+                    source="arXiv:1205.5113v1",
+                    kind=c.kind,
+                    u=c.u,
+                    mu=c.mu,
+                    conventions="Hopping t = 1. Periodic square lattice.",
+                ),
+            )
+            write_arrays(run.arrays_path, dataset)
+            return metrics
         h, _ = kraus_hubbard_hamiltonian(c.shape, u=c.u, mu=c.mu, shifted_interaction=False)
         sol = solve_ghft_ground_state(h, c.shape, u=c.u, tol=1e-12, max_steps=1200).checked()
         modes = linearize(h, sol.value).modes(zero_rtol=1e-7)
@@ -169,16 +185,39 @@ def compute_control(c: Control, run: Run):
         omegas_grid=np.linspace(c.omega_min, c.omega_max, c.samples), eta=c.eta,
     )
     # Three magnetic controls require only a single pole per momentum.
-    arrays = dict(coll=path.omega_collective)
     metrics = {}
     if c.samples:
-        arrays.update(
-            q=path.q_coords, path=path.path_s, ticks=np.asarray(path.tick_positions),
-            edge=path.omega_2qp_edge, spec=path.spectral_phase, grid=path.omegas_grid,
-        )
+        coords = {
+            "path": ("path", np.asarray(path.path_s), {"units": "1/a"}),
+            "grid": ("grid", np.asarray(path.omegas_grid), {"units": "t"}),
+            "vertex": ("vertex", ["Gamma", "X", "M", "Gamma_return"], {"units": "1"}),
+            "axis": ("axis", ["qx", "qy"], {"units": "1"}),
+        }
+        fields = {
+            "coll": ("path", np.asarray(path.omega_collective), {"units": "t"}),
+            "q": (("path", "axis"), np.asarray(path.q_coords), {"units": "1/a"}),
+            "ticks": ("vertex", np.asarray(path.tick_positions), {"units": "1/a"}),
+            "edge": ("path", np.asarray(path.omega_2qp_edge), {"units": "t"}),
+            "spec": (("path", "grid"), np.asarray(path.spectral_phase), {"units": "1/t"}),
+        }
+    else:
+        coords = {"q_index": ("q_index", np.arange(len(path.omega_collective)), {"units": "1"})}
+        fields = {"coll": ("q_index", np.asarray(path.omega_collective), {"units": "t"})}
+    dataset = xr.Dataset(
+        fields,
+        coords=coords,
+        attrs=dict(
+            source="arXiv:1205.5113v1",
+            kind=c.kind,
+            u=c.u,
+            mu=c.mu,
+            conventions="Hopping t = 1. Lattice spacing a = 1. Periodic square lattice.",
+        ),
+    )
+    write_arrays(run.arrays_path, dataset)
     if c.kind == "bcs":
         metrics.update(n_per_spin=float(path.state.n_per_spin), gap=float(path.state.gap))
-    return metrics, arrays
+    return metrics
 
 
 def collect_controls(runs):

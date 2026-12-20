@@ -11,10 +11,11 @@ from pathlib import Path
 import jax
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 from gaussianx.models.kraus_dispersion import kraus_osborne_k_block_modes as blocks
 from gaussianx.observable.fermion_rpa import solve_hubbard_bcs
-from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
+from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_arrays, write_rows
 
 if __package__:
     from . import dispersion_data, journal_surfaces
@@ -235,14 +236,45 @@ def compute(c: Point, run: Run):
     # Reverse the response at fixed covariance, independently of the sign of mu.
     reverse = blocks(shape, u=u, mu=mu, response_u=-u, eigenspace_weights=True, **reference)
     metrics = dict(n_minus=minus.n_per_spin, n_plus=plus.n_per_spin, gap=plus.gap, **extra)
-    arrays = dict(kx=plus.kx, u_k=state.u_k, v_k=state.v_k, E_k=state.E_k,
-                  minus=minus.omegas, normal=normal.omegas, bare=bare.omegas)
+    k = np.asarray(plus.kx)
+    coords = {
+        "kx": ("kx", k, {"units": "1/a"}),
+        "ky": ("ky", k, {"units": "1/a"}),
+    }
+    fields = {
+        "u_k": (("kx", "ky"), np.asarray(state.u_k), {"units": "1"}),
+        "v_k": (("kx", "ky"), np.asarray(state.v_k), {"units": "1"}),
+        "E_k": (("kx", "ky"), np.asarray(state.E_k), {"units": "t"}),
+    }
+
+    def add_branches(key: str, data: np.ndarray, unit: str) -> None:
+        arr = np.asarray(data)
+        rank = f"rank{arr.shape[-1]}"
+        coords.setdefault(rank, (rank, np.arange(1, arr.shape[-1] + 1), {"units": "1"}))
+        fields[key] = (("kx", "ky", rank), arr, {"units": unit})
+
+    for key, arr in (("minus", minus.omegas), ("normal", normal.omegas), ("bare", bare.omegas)):
+        add_branches(key, arr, "t")
     for name, spec in (("plus", plus), ("split", split), ("reversed", reverse)):
-        arrays[name] = spec.omegas
-        arrays[name + "_defect"] = spec.tangent_defect
+        add_branches(name, spec.omegas, "t")
+        add_branches(name + "_defect", spec.tangent_defect, "1")
         for channel, values in spec.channel_weights.items():
-            arrays[f"{name}_{channel}"] = values
-    return metrics, arrays
+            add_branches(f"{name}_{channel}", values, "1")
+
+    dataset = xr.Dataset(
+        fields,
+        coords=coords,
+        attrs=dict(
+            source="arXiv:1205.5113v1",
+            u=u,
+            mu=mu,
+            side=c.side,
+            shell=c.shell,
+            conventions="Hopping t = 1. Lattice spacing a = 1. Periodic square lattice.",
+        ),
+    )
+    write_arrays(run.arrays_path, dataset)
+    return metrics
 
 
 def collect(runs):
