@@ -63,7 +63,7 @@ RUNS_ROOT = BENCH_DIR / "runs"
 
 from calibrated_chains import rabi_hubbard_dynamics_experiment, rabi_hubbard_qpt_experiment
 
-from gaussianx import fock, plotting
+from gaussianx import dynamics, fock, plotting
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, read_rows, run_cli, write_rows
 from gaussianx.models import rabi_hubbard as rh
 from gaussianx.observable.spectra import first_downward_zero
@@ -651,8 +651,7 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
     H0_mv = H0_op.matvec
     H1_mv = H1_op.matvec
 
-    @jax.jit
-    def step_g(p: jax.Array, g_val: float) -> jax.Array:
+    def step_g(p: jax.Array, g_val: jax.Array) -> jax.Array:
         op = fock.FockOperator(
             space=space,
             matvec=lambda x: H0_mv(x) + g_val * (H1_mv(x) - H0_mv(x)),
@@ -661,26 +660,29 @@ def _run_adiabatic_n2_fock(task: AdiabaticQuenchN2FockTask) -> dict[str, Any]:
         p_new = fock.expm_step(op, p, dt_step, imag=True, m=24, dense_threshold=0)
         return p_new / jnp.linalg.norm(p_new)
 
-    rows: list[dict[str, Any]] = []
-    max_tail = 0.0
-    for k in range(int(task.n_steps) + 1):
-        t_ms = k * dt_step
-        sz, _, _, _, ncol, tail, _ = rh.rabi_hubbard_fock_observables(psi, 2, cuts, V_modes, "collective")
-        max_tail = max(max_tail, float(tail))
-        rows.append(
-            {
-                "n_sites": 2,
-                "g_peak_khz": float(task.g_peak_khz),
-                "trap_shift_khz": float(task.trap_shift_khz),
-                "t_us": float(t_ms * 1e3),
-                "g_khz": float(g_of_t(t_ms) / TWO_PI),
-                "sz_mean": float(jnp.mean(sz)),
-                "n_col0": float(ncol[0]),
-                "cutoff_tail": float(tail),
-            }
-        )
-        if k < int(task.n_steps):
-            psi = step_g(psi, g_of_t((k + 0.5) * dt_step))
+    def observe(p: jax.Array):
+        sz, _, _, _, ncol, tail, _ = rh.rabi_hubbard_fock_observables(p, 2, cuts, V_modes, "collective")
+        return jnp.mean(sz), ncol[0], tail
+
+    # Each step holds the coupling at its midpoint time.
+    g_mid = np.array([g_of_t((k + 0.5) * dt_step) for k in range(int(task.n_steps))])
+    _, (sz_mean, n_col0, tails) = jax.jit(
+        lambda p, g: dynamics.record_steps(step_g, p, g[:, None], observe)
+    )(psi, jnp.asarray(g_mid))
+    rows = [
+        {
+            "n_sites": 2,
+            "g_peak_khz": float(task.g_peak_khz),
+            "trap_shift_khz": float(task.trap_shift_khz),
+            "t_us": float(k * dt_step * 1e3),
+            "g_khz": float(g_of_t(k * dt_step) / TWO_PI),
+            "sz_mean": float(sz_mean[k]),
+            "n_col0": float(n_col0[k]),
+            "cutoff_tail": float(tails[k]),
+        }
+        for k in range(int(task.n_steps) + 1)
+    ]
+    max_tail = float(np.max(tails))
     return {"rows": rows, "max_tail": max_tail, "wall_s": time.perf_counter() - t0}
 
 
