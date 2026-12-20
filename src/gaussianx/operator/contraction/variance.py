@@ -24,10 +24,12 @@ from ...vqs.gaussian_sum import (
     HFBKet,
     SlaterKet,
     SymmetryProjectedState,
+    project_symmetry,
+)
+from ...vqs.gaussian_sum.branches import _pairwise_map
+from ...vqs.gaussian_sum.projection import (
     _apply_symmetry_perms,
     _normalize_symmetry_weights,
-    _pairwise_map,
-    project_symmetry,
 )
 from ...vqs.slater import SpinSlater
 from ..hubbard import Hubbard
@@ -97,14 +99,14 @@ def _extract_slater_canonical(
                 f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in energy_variance."
             )
         kind = word.kind
-        if kind in ("fermion_hopping", "fermion_quadratic"):
+        if kind == "fermion_hopping":
             return c_acc, h_acc + jnp.asarray(word.coeff, dtype=dtype), w_acc
         if kind == "fermion_pairing":
             raise NotImplementedError(
                 "Pairing OperatorWord ('fermion_pairing') does not conserve particle number "
                 "for SlaterKet energy_variance; use HFBKet."
             )
-        if kind in ("fermion_nambu", "fermion_bdg"):
+        if kind == "fermion_nambu":
             c_word, h_word, _ = fermions.nambu_normal_form(jnp.asarray(word.coeff, dtype=dtype))
             return c_acc + c_word, h_acc + h_word, w_acc
         if kind == "fermion_density_density":
@@ -482,13 +484,13 @@ def _extract_hfb_canonical(
                 f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in energy_variance."
             )
         kind = word.kind
-        if kind in ("fermion_hopping", "fermion_quadratic"):
+        if kind == "fermion_hopping":
             return c_acc, h_acc + jnp.asarray(word.coeff, dtype=dtype), d_acc, w_acc, hw
         if kind == "fermion_pairing":
             D = jnp.asarray(word.coeff, dtype=dtype)
             D_skew = 0.5 * (D - D.mT)
             return c_acc, h_acc, d_acc + D_skew, w_acc, hw
-        if kind in ("fermion_nambu", "fermion_bdg"):
+        if kind == "fermion_nambu":
             c_word, h_word, D_skew = fermions.nambu_normal_form(
                 jnp.asarray(word.coeff, dtype=dtype)
             )
@@ -685,7 +687,7 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
                 else jnp.asarray(operator.constant, dtype=dtype)
             )
             is_pure_hubbard = all(
-                w.kind in ("hubbard_onsite", "fermion_hopping", "fermion_quadratic")
+                w.kind in ("hubbard_onsite", "fermion_hopping")
                 and w.twist is None
                 and (
                     w.kind == "hubbard_onsite"

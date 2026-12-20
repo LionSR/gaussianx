@@ -1,5 +1,4 @@
 title: Non-Gaussian correlations from local dephasing in a fermionic wire
-id: non-gaussian-correlations-under-local-dephasing-in-fermionic-wires-arxiv200407797
 illustration: dephasing
 label: Dephasing wires
 order: 285
@@ -123,7 +122,6 @@ results:
   - divider: true
 
   - section: Fig. 2 · Density front and relaxation
-    aliases: [figure-2-ballistic-front-power-law-relaxation-and-zeno-trapping]
 
   - figure:
       paper:
@@ -141,7 +139,6 @@ results:
         In panel (a) (300 sites, $\gamma=J$), the density front propagates at $v_m=2J$ and the inset follows [Eq. (S19)][eqs19]. Panels (b) and (c) use 1,000 sites because the paper does not state the ring size: for $\gamma=J$, the fitted power-law exponent between $t=20$ and $140$ is $-1.87$ (approaching $-2$), while for $\gamma=15J$ the first maximum reaches $3.5\times10^{-5}$ at $t=43$ (compared with about $3.0\times10^{-5}$ in the paper) with the same oscillation period and an overall upward offset of about $6\times10^{-6}$. In the inset, the short-time decay rates are $0.316$, $0.210$, and $0.152$ for $\gamma/J=15$, $30$, and $45$.
 
   - section: Fig. 3 · Heating across the Zeno crossover
-    aliases: [figure-3-anti-zeno-to-zeno-crossover-ness-density-and-local-dos]
 
   - figure:
       paper:
@@ -161,7 +158,6 @@ results:
         In panel (b), the density at the dephased site on 500 sites stays within $4.3\times10^{-4}$ of [Eq. (S18)][eqs18] across all 23 dephasing rates, and in panel (c) the local density of states at $\omega=0$ is $0.1273/J$ for $\gamma=J$.
 
   - section: Fig. 5 · Noise realizations and number statistics
-    aliases: [figure-5-stochastic-unraveling-and-non-gaussian-fluctuation-correlators]
 
   - figure:
       paper:
@@ -181,7 +177,6 @@ results:
         The published values were read from the image; the paper specifies trajectory counts of about $10^4$ and $10^3$ without stating the ring size of panels (c) and (d) or the time-averaging window.
 
   - section: Fig. S3 · Four-point function near the dephased site
-    aliases: [figure-s3-deterministic-4-point-cumulant-buildup-and-spatial-non-gaussianity-map]
 
   - figure:
       paper:
@@ -199,7 +194,6 @@ results:
         In panel (a), the maximum error of the trajectory average is $2.4\times10^{-3}$, $7.1\times10^{-4}$, and $2.7\times10^{-4}$ for $10^4$, $10^5$, and $10^6$ realizations, compared with the paper's quoted value of about $2\times10^{-4}$ at $10^6$. In panel (b), the solid curve integrates the four-point equation ([Eq. (S25)][eqs25]) without sampling noise; its spectral norm on the 11 sites around the origin peaks at $5.77\times10^{-2}$ and reaches $4.15\times10^{-2}$ at $t=8$, agreeing with the published panel (with the norm and window chosen to match its peak), while the Frobenius norm of the $10^6$-trajectory average agrees with that of the exact solution within $9\times10^{-5}$. In panel (c), the spatial map reaches a minimum of $-1.50\times10^{-2}$ at $t=10/J$, compared with about $-1.5\times10^{-2}$ in the published figure.
 
   - section: Additional checks
-    aliases: [verification-and-extensions-exact-fock-lindblad-diffusive-scaling-and-keldysh-spectrum]
 
   - figure:
       calculation:

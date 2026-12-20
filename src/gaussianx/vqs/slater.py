@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._compat import replace
+from copy import replace
 from .._state import VariationalState
 from ..gaussian import canonical, fermions
 from ..geometry.manifolds import _wirtinger_to_euc, project_grassmann, retract_orthonormal

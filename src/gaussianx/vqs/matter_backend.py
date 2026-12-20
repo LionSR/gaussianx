@@ -244,7 +244,7 @@ class EffectiveHubbardHamiltonian:
                 const_shift = const_shift + jnp.real(scale * jnp.asarray(word.coeff))
                 return
 
-            if kind in ("fermion_hopping", "fermion_quadratic"):
+            if kind == "fermion_hopping":
                 M = jnp.asarray(word.coeff) * scale
                 if M.shape == (N, N):
                     M_site = M

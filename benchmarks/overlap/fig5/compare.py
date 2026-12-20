@@ -129,16 +129,12 @@ def write(runs):
     plt.close(fig)
 
 
-def main(from_npz: Path | None = None):
-    """Compute the four N=50 spectra and compare their tallest peaks.
-
-    Args:
-        from_npz: Test only: replay prior N=50 arrays from this directory.
-    """
+def main():
+    """Compute the four N=50 spectra and compare their tallest peaks."""
     # Text, so that comparison.csv repeats the readings digit for digit.
     peaks = pd.read_csv(HERE / "peaks.csv", dtype=str)
     runs = []
-    for series, (name, H) in CASES.items():
+    for series, (_, H) in CASES.items():
         peak = peaks.loc[
             peaks.loc[peaks["series"] == series, "A_plot"].astype(float).idxmax()
         ]
@@ -147,11 +143,7 @@ def main(from_npz: Path | None = None):
             H.g,
             H.ssh,
         )
-        if from_npz is None:
-            _, w, A = spectrum.injection(H, False, n=50)
-        else:
-            with np.load(from_npz / f"{name}.npz") as data:
-                w, A = data["omega"], data["A"]
+        _, w, A = spectrum.injection(H, False, n=50)
         runs.append((compare(peak, w, A), w, A))
     write(runs)
 

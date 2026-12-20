@@ -19,13 +19,6 @@
       enlarged.src = anchor.href || img.src;
       enlarged.alt = img.alt;
     }
-    if (anchor.classList.contains("notebook-plot")) {
-      const viewport = document.createElement("div");
-      viewport.className = "plot-viewport";
-      viewport.tabIndex = 0;
-      viewport.append(enlarged);
-      enlarged = viewport;
-    }
 
     const pane = anchor.closest(".fig-pane");
     const title = pane?.dataset.label ?? pane?.querySelector(".fig-pane-label")?.textContent;
@@ -161,16 +154,7 @@
     const controls = document.querySelector(".paper-controls[hidden]");
     if (!controls) return;
     const filter = controls.querySelector("select");
-    const expand = controls.querySelector("button");
     const topics = [...document.querySelectorAll(".paper-topic")];
-    function updateButton() {
-      expand.textContent = topics.some((t) => !t.hidden && !t.open) ? "Expand all" : "Collapse all";
-    }
-    expand.onclick = () => {
-      const open = topics.some((t) => !t.hidden && !t.open);
-      for (const topic of topics) topic.open = !topic.hidden && open;
-    };
-    for (const topic of topics) topic.addEventListener("toggle", updateButton);
     filter.onchange = () => {
       for (const topic of topics) {
         const rows = [...topic.querySelectorAll("tbody tr")];
@@ -179,9 +163,7 @@
           row.hidden = !!filter.value && label !== filter.value;
         }
         topic.hidden = rows.every((row) => row.hidden);
-        topic.open = !topic.hidden && !!filter.value;
       }
-      updateButton();
     };
     filter.onchange();
     controls.hidden = false;
@@ -192,7 +174,7 @@
     const target =
       document.getElementById(location.hash.slice(1)) || document.querySelector("article :target");
     if (!target?.closest("article")) return;
-    const alias = target.dataset.finding || target.dataset.display;
+    const alias = target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
     if (
       entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores")
@@ -231,7 +213,6 @@
         filter.value = "";
         filter.onchange();
       }
-      topic.open = true;
       heading.scrollIntoView();
       return;
     }
@@ -241,28 +222,6 @@
     filterPapers();
     revealComparison();
     document.querySelectorAll(".fig-pair, .doc-figure").forEach(enhanceFigure);
-    const preview = document.querySelector(".physics-preview");
-    if (preview) {
-      preview.setAttribute("aria-haspopup", "dialog");
-      preview.addEventListener("click", (ev) => {
-        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-        ev.preventDefault();
-        const dark = document.documentElement.dataset.theme === "dark";
-        const selected = document.querySelector(".physics-gallery figure:not([hidden])");
-        const image = new Image();
-        image.src = preview.href + (dark ? "#only-dark" : "#only-light");
-        image.alt =
-          selected.querySelector(".physics-result").textContent +
-          " " +
-          selected.querySelector("img").alt;
-        openFigure(preview, image, true);
-      });
-    }
-    for (const button of document.querySelectorAll(".notebook-plot")) {
-      button.addEventListener("click", () =>
-        showFigure(button.querySelector("img"), button, false),
-      );
-    }
   }
 
   window.addEventListener("hashchange", revealComparison);

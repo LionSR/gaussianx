@@ -85,9 +85,8 @@ const tagged = { tags: words.optional(), refs: words.optional(), limits: words.o
 const cited = { ...tagged, sources: z.array(source).optional() };
 const finding = z.strictObject({
   ...cited,
-  id: text,
+  id: z.string().regex(/^\S+$/),
   note: text,
-  aliases: words.optional(),
   body: text.optional(),
   collapsed: z.boolean().optional(),
   parts: z
@@ -234,7 +233,6 @@ const block = z
   .strictObject({
     ...body,
     id: text,
-    aliases: words,
     level: z.union([z.literal(2), z.literal(3), z.literal(4)]),
     coverage: text,
   })
@@ -255,7 +253,6 @@ const comparison = z.strictObject({
   ),
   order: z.number().optional(),
   heading: text.optional(),
-  anchor: text.optional(),
   section: text.optional(),
   target_label: text.optional(),
   footer: text.optional(),
@@ -276,7 +273,6 @@ export const subject = z.strictObject({
   papers: z.array(paper),
   results: z.array(block),
   methods: z.array(z.union([setup, block])),
-  id: text.optional(),
   nav_title: text.optional(),
   experiment_group: text.optional(),
   conventions: text.optional(),

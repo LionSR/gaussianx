@@ -29,7 +29,7 @@ from jax import Array
 import numpy as np
 
 from .. import fock, minimizers, operator, vqs
-from .._compat import replace
+from copy import replace
 from ..observable.non_gaussianity import (
     BathNaturalOrbitals,
     bath_natural_orbitals,
@@ -217,23 +217,6 @@ def newman_sqrt_eval(x: Array, degree: int) -> Array:
     p_pos = jnp.prod(y[..., None] + nodes, axis=-1)
     p_neg = jnp.prod(-y[..., None] + nodes, axis=-1)
     return y * (p_pos - p_neg) / (p_pos + p_neg)
-
-
-def bravyi_gosset_theorem2_bound(
-    j: Array,
-    m: int,
-    omega: float,
-    *,
-    prefactor: float = 1.0,
-    tight: bool = False,
-) -> Array:
-    r"""Bravyi–Gosset Theorem 2 / Lemma 1 exponential decay envelope for covariance eigenvalues.
-
-    Returns $c \exp\bigl[-j / (\alpha m \log(2\omega^{-1}))\bigr]$ with $\alpha = 14$
-    (Theorem 2, Eq. 5) or $\alpha = 7$ (Lemma 1, strictly gapped bath, Eq. 39).
-    """
-    denom = (7.0 if tight else 14.0) * float(m) * math.log(2.0 / float(omega))
-    return prefactor * jnp.exp(-jnp.asarray(j, dtype=jnp.float64) / denom)
 
 
 # ---------------------------------------------------------------------------
@@ -551,7 +534,6 @@ def bravyi_gosset_impurity_benchmark(
 __all__ = [
     "ZolotarevSqrtParams",
     "bravyi_gosset_impurity_benchmark",
-    "bravyi_gosset_theorem2_bound",
     "compressed_impurity_fock_energy",
     "critical_majorana_free_hfb_ket",
     "critical_majorana_impurity_hamiltonian",

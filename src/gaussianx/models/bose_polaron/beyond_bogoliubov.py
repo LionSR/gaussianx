@@ -25,7 +25,7 @@ from jax import Array
 from jax.tree_util import Partial
 
 from ... import minimizers
-from ..._compat import replace
+from copy import replace
 from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
 from ...quadrature import QuadratureGrid, pchip_interpolate

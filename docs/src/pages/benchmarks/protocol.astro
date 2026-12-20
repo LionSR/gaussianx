@@ -56,7 +56,6 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
 
 <Page title={p.title} headings={headings}>
   <Fragment set:html={md(p.intro)} />
-  <span id="reproduction-philosophy"></span>
   <h2 id={headings[0].slug}>{p.philosophy.title}</h2>
   <ul>
     {p.philosophy.principles.map((point) => (
@@ -80,7 +79,6 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
     submitting). <a href={repo + "/tree/main/benchmarks/contributions"}>File format</a> ·{" "}
     <a href={repo + "/issues/new?template=reproduction.yml"}>Issue template</a>
   </p>
-  <span id="what-counts-as-evidence"></span>
   <h3 id="evidence-requirements">Evidence requirements</h3>
   <ul>
     {Object.entries(protocol.needs).map(([k, need]) => (

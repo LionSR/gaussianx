@@ -659,7 +659,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         c = jnp.asarray(word.coeff)
         return lambda psi: _fermion_apply_twist_left(c * psi, word.twist, occ)
 
-    if kind in ("fermion_hopping", "fermion_quadratic"):
+    if kind == "fermion_hopping":
         if space.is_spin_sector:
             base = _fermion_hop_matvec_spin_sector(word.coeff, space.as_spin_sector())
         else:
@@ -760,7 +760,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
 
         return mv_pair
 
-    if kind in ("fermion_nambu", "fermion_bdg"):
+    if kind == "fermion_nambu":
         h_f = jnp.asarray(word.coeff)
         if h_f.shape != (2 * n, 2 * n):
             raise ValueError(f"Expected Nambu matrix of shape ({2 * n}, {2 * n}), got {h_f.shape}.")
@@ -1031,7 +1031,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
         c = jnp.asarray(word.coeff)
         return lambda psi: _boson_apply_twist_left(c * psi, word.twist, occ)
 
-    if kind in ("boson_quadrature_linear", "boson_linear"):
+    if kind == "boson_quadrature_linear":
         f = jnp.asarray(word.coeff)
         if f.shape != (2 * m_n,):
             raise ValueError(f"Expected linear quadrature vector ({2 * m_n},), got {f.shape}.")
@@ -1066,7 +1066,7 @@ def _compile_boson_word(word: OperatorWord, space: BosonFock) -> Callable[[Array
 
         return mv_cr
 
-    if kind in ("boson_quadrature", "boson_quadratic"):
+    if kind == "boson_quadrature":
         h = jnp.asarray(word.coeff)
         if h.shape != (2 * m_n, 2 * m_n):
             raise ValueError(f"Expected boson_quadrature matrix ({2 * m_n}, {2 * m_n}), got {h.shape}.")

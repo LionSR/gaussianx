@@ -37,7 +37,7 @@ from matplotlib.figure import Figure
 from gaussianx import fock, minimizers, plotting
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
-from gaussianx.observable.linear_response import branch_derivative
+from gaussianx.observable.response import branch_derivative
 from gaussianx.operator import SpinHamiltonian
 from gaussianx.transformations import CartanPhase, LocalRotation
 from gaussianx.vqs import ClusterState, NonGaussian, SpinCoherent
