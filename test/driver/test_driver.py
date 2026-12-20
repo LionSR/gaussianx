@@ -10,7 +10,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import driver, geometry, holstein, operator, vqs
-from gaussianx.driver import _loops
+from gaussianx.driver import evolution
 from gaussianx.gaussian import bosons
 
 
@@ -226,7 +226,7 @@ def test_driver_rhs_xla_cache_hit_mclachlan_and_track_phase():
         drv_mc = driver.RealTime(H, st0, dt=0.02, principle="mclachlan", track_phase=True)
         out1 = drv_mc.run(5)
         traces_after_1 = _MCLACHLAN_TRACES[0]
-        cache_after_1 = _loops._run._cache_size()
+        cache_after_1 = evolution._run._cache_size()
         assert traces_after_1 >= 1
 
         # Second call on the SAME driver AND a fresh driver with identical options: ZERO retracing!
@@ -243,7 +243,7 @@ def test_driver_rhs_xla_cache_hit_mclachlan_and_track_phase():
             f"Expected zero XLA recompilation on repeated mclachlan+track_phase calls, "
             f"got {_MCLACHLAN_TRACES[0]} traces vs {traces_after_1} after first call."
         )
-        assert _loops._run._cache_size() == cache_after_1
+        assert evolution._run._cache_size() == cache_after_1
         assert_allclose(out1.state.Delta_R, out2.state.Delta_R, atol=1e-15)
         assert jnp.isfinite(out3.phase)
 
@@ -251,8 +251,8 @@ def test_driver_rhs_xla_cache_hit_mclachlan_and_track_phase():
         c0 = vqs.Coherent(jnp.array([0.6, -0.3]))
         drv_lag = driver.RealTime(H, c0, dt=0.02, principle="lagrangian", track_phase=True)
         _ = drv_lag.run(4)
-        cache_lag_1 = _loops._run._cache_size()
+        cache_lag_1 = evolution._run._cache_size()
         _ = drv_lag.run(4)
         drv_lag_b = driver.RealTime(H, vqs.Coherent(jnp.array([0.2, 0.5])), dt=0.02, principle="lagrangian", track_phase=True)
         _ = drv_lag_b.run(4)
-        assert _loops._run._cache_size() == cache_lag_1
+        assert evolution._run._cache_size() == cache_lag_1

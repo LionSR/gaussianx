@@ -12,7 +12,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import gammainc
 
-from .. import driver, dynamics, solvers
+from .. import dynamics, solvers
 from .._compat import replace
 from ..gaussian import bosons
 from ..operator.coupled import (
@@ -213,16 +213,7 @@ def quench(
     return final, *series
 
 
-def _relax_rhs(state: State, H) -> State:
-    return imaginary_time_rhs(state, *H)
-
-
-def _relax_observe(state: State, H, _initial: State) -> Array:
-    E, mx, N_perp, squeezing = observables(state, *H)
-    rhs = dynamics.max_abs(imaginary_time_rhs(state, *H))
-    return jnp.stack([E, mx, N_perp, rhs, squeezing.max()])
-
-
+@partial(jax.jit, static_argnames=("samples", "stride"))
 def relax(
     initial: State,
     k: Array,
@@ -238,13 +229,13 @@ def relax(
     rows $(E, m_x, N_\perp, \max|\text{rhs}|, \max S_X)$ at $\tau = 0,\, \mathrm{stride}\cdot\mathrm{d}t,\, \dots$.
     The linearized rates reach $2\max(k)$, so keep $\mathrm{d}t \max(k)$ below about $0.6$.
     """
-    return driver.sample_path(
-        _relax_rhs,
-        initial,
-        (k, g, Delta),
-        dt,
-        samples * stride,
-        _relax_observe,
-        stride=stride,
-        integrator="rk4",
-    )
+
+    def observe(state):
+        E, mx, N_perp, squeezing = observables(state, k, g, Delta)
+        rhs = dynamics.max_abs(imaginary_time_rhs(state, k, g, Delta))
+        return jnp.stack([E, mx, N_perp, rhs, squeezing.max()])
+
+    def step(state, _):
+        return dynamics.rk4_step(imaginary_time_rhs, state, dt, k, g, Delta)
+
+    return dynamics.record_steps(step, initial, dynamics.strided(samples * stride, stride)[0], observe)

@@ -377,7 +377,12 @@ def evolve_ghft_ramp(
     record_every: int = 1,
     method: str = "rk4",
 ) -> RampTrajectory:
-    r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6)."""
+    r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6).
+
+    `method` names an integrator of `dynamics.STEPPERS` (`"rk4"`, `"midpoint"` or `"gl4"`).
+    Observables are recorded every `record_every` steps; remaining steps still enter the final state.
+    """
+    dynamics.stepper(method)
     dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
     G_fin, samples = _ramp_path(
         state0.Gamma_f.astype(jnp.complex128), dt, hamiltonian_of_t, n_steps, max(1, record_every), method
@@ -387,7 +392,7 @@ def evolve_ghft_ramp(
 
 @partial(jax.jit, static_argnames=("hamiltonian_of_t", "n_steps", "record_every", "method"))
 def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
-    step_fn = dynamics.gl4_step_t if method == "gl4" else dynamics.rk4_step_t
+    step_fn = dynamics.stepper(method)
 
     def rhs(G, t):
         H_t, _ = hamiltonian_of_t(t)
@@ -410,11 +415,8 @@ def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
             jnp.real(jnp.trace(st.density_matrix)),
         )
 
-    recorded = n_steps - n_steps % record_every
-    indices = jnp.arange(recorded).reshape(-1, record_every)
-    last, samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), indices, observe)
-    # Steps beyond the last sample still enter the final state.
-    (G_fin, _), _ = jax.lax.scan(lambda c, i: (step(c, i), None), last, jnp.arange(recorded, n_steps))
+    xs, tail = dynamics.strided(n_steps, record_every)
+    (G_fin, _), samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), xs, observe, tail=tail)
     return G_fin, samples
 
 
