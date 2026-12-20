@@ -20,6 +20,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import re
 import time
 from pathlib import Path
 
@@ -32,11 +34,11 @@ matplotlib.use("Agg")
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 
-from gaussianx import lattice, plotting
+from gaussianx import lattice, plotting, solvers
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable.mean_field import critical_beta, thermal_gap
 from gaussianx.operator.hubbard import Hubbard
-from gaussianx.experiment import Config, sweep, write_rows
+from gaussianx.experiment import Config, read_arrays, sweep, write_arrays, write_rows
 from gaussianx.solvers import SolveResult
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -81,6 +83,90 @@ QMC_FIG9_C0: dict[int, float] = {
 
 # Fig. 10 path (0,0) -> (5,0) -> (5,5) -> (0,0), returning along the diagonal.
 PATH_Y16 = [(i, 0) for i in range(6)] + [(5, j) for j in range(1, 6)] + [(5 - i, 5 - i) for i in range(1, 6)]
+
+# Dimension names of the cached arrays; arrays left out are scalars. "path_y" runs over the 16
+# displacements of PATH_Y16 and "path_k" over the 31 momenta of the Fig. 9 path; a "u_figN" axis
+# is the coupling grid "us_figN" of that figure.
+DIMS = {
+    "stage1_homogeneous": {
+        **{name: ("us_gs",) for name in ("us_gs", "E_num_gs", "E_ex_gs", "P_num_gs", "P_ex_gs", "C0_gs", "converged_gs")},
+        "u_dense_fig2": ("u_dense_fig2",),
+        "E_dense_fig2": ("u_dense_fig2",),
+        "nk31_rep": ("u_rep", "path_k"),
+        "Cy16_rep": ("u_rep", "path_y"),
+        "Sk16_rep": ("u_rep", "path_y"),
+        "us_fig3": ("us_fig3",),
+        "mus_fig3_num": ("mus_fig3_num",),
+        "mus_fig3_ex": ("mus_fig3_ex",),
+        "E_fig3_num": ("us_fig3", "mus_fig3_num"),
+        "converged_fig3": ("us_fig3", "mus_fig3_num"),
+        "E_fig3_ex": ("us_fig3", "mus_fig3_ex"),
+        "us_fig4": ("us_fig4",),
+        "betas_fig4_num": ("betas_fig4_num",),
+        "betas_fig4_ex": ("betas_fig4_ex",),
+        "F_fig4_num": ("us_fig4", "betas_fig4_num"),
+        "F_fig4_ex": ("us_fig4", "betas_fig4_ex"),
+        "us_fig5": ("us_fig5",),
+        "betas_fig5": ("betas_fig5",),
+        "P_fig5_ex": ("us_fig5", "betas_fig5"),
+        "beta_c_fig5": ("us_fig5",),
+        "betas_fig5_num": ("betas_fig5_num",),
+        "P_fig5_num": ("us_fig5", "betas_fig5_num"),
+        "us_fig6": ("us_fig6",),
+        "mus_fig6": ("mus_fig6",),
+        "P_fig6": ("mus_fig6", "us_fig6"),
+        "N_fig6": ("mus_fig6", "us_fig6"),
+        "us_fig7": ("us_fig7",),
+        "Ls_fig7": ("Ls_fig7",),
+        "err_fig7": ("Ls_fig7", "us_fig7"),
+        "E_ghft_fig7": ("Ls_fig7", "us_fig7"),
+        **{name: ("mus_fig12",) for name in ("mus_fig12", "n_fig12_rand", "E_fig12_rand", "E_fig12_afm")},
+        "converged_fig12_afm": ("mus_fig12",),
+        "converged_fig12_rand": ("mus_fig12",),
+        "betas_fig13": ("betas_fig13",),
+        "A_fig13": ("betas_fig13", "distance"),
+        "us_fig14": ("us_fig14",),
+        "betas_fig14": ("betas_fig14",),
+        "A12_fig14": ("us_fig14", "betas_fig14"),
+        "OM_fig14": ("us_fig14", "betas_fig14"),
+        "converged_fig14_start": ("us_fig14",),
+    },
+    "fig10_spin_axis": {
+        **{name: ("u", "path_y") for name in ("C_z", "C_xy", "C_iso")},
+        **{name: ("u",) for name in ("u", "E_z", "E_xy", "S_pipi_z", "S_pipi_xy", "S_pipi_iso", "steps", "residual")},
+    },
+    "stage2_trap_maps": {
+        "Vts": ("Vts",),
+        "us": ("us",),
+        "mus": ("mus",),
+        **{name: ("Vts", "mus", "us") for name in ("n_center", "N_tot", "P_pp", "converged")},
+        "start_energies": ("Vts", "mus", "start", "us"),
+    },
+    "stage3_trapped": {
+        "Vts_fig16": ("Vts_fig16",),
+        "profiles_fig16": ("Vts_fig16", "x", "y"),
+        "converged_fig16": ("Vts_fig16",),
+        "Vts_trap": ("Vts_trap",),
+        "us_fig18": ("us_fig18",),
+        "P_fig18": ("Vts_trap", "us_fig18"),
+        "converged_fig18": ("Vts_trap", "us_fig18"),
+        "us_fig19": ("us_fig19",),
+        "betas_fig19": ("betas_fig19",),
+        "P_fig19": ("us_fig19", "Vts_trap", "betas_fig19"),
+        "phi2_fig20": ("Vts_trap", "kx", "ky"),
+    },
+}
+
+
+def ramp_dims(data: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Name the time axis of each stage-4 ramp: `r21_u_100`, `r21_E_100` share `r21_step_100`."""
+    return {
+        name: (re.sub(r"_(u|E|P|Vt)_", "_step_", name, count=1),)
+        for name, value in data.items()
+        if np.ndim(value)
+    }
+
+
 # Shared 10-curve palette matching published Figs. 8, 10, 11 (u = 1..10)
 COLORS10 = ["#d4a017", "#22aa22", "#1f4ec4", "#d62728", "#00aaaa", "#e6b800", "#00cc44", "#0000aa", "#b22222", "#00bcd4"]
 MARKERS10 = ["s"] * 5 + ["d"] * 5
@@ -133,9 +219,9 @@ def _exact_bcs_pairing(L: int, u: float, betas: np.ndarray) -> np.ndarray:
 
 
 def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage1_homogeneous.npz"
+    cache = DATA_DIR / "stage1_homogeneous.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -449,7 +535,7 @@ def compute_stage1_homogeneous(force: bool = False) -> dict[str, np.ndarray]:
         "converged_fig12_rand": conv_fig12_rand, "converged_fig13_start": np.asarray(conv_fig13_start),
         "converged_fig14_start": conv_fig14_start,
     }
-    np.savez_compressed(cache, **out)
+    write_arrays(cache, out, DIMS["stage1_homogeneous"])
     return out
 
 
@@ -466,9 +552,9 @@ def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
     (C_z + 2 C_xy) / 3 = (4/3) <S_x . S_(x+y)> are rotation invariant. Each solve must reach the
     gradient tolerance before its step cap.
     """
-    cache = DATA_DIR / "fig10_spin_axis.npz"
+    cache = DATA_DIR / "fig10_spin_axis.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
     us = np.arange(1, 11)
     out = {key: np.zeros((len(us), len(PATH_Y16))) for key in ("C_z", "C_xy")} | {
         key: np.zeros(len(us)) for key in ("E_z", "E_xy", "S_pipi_z", "S_pipi_xy", "steps", "residual")
@@ -489,7 +575,7 @@ def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
     out["C_iso"] = (out["C_z"] + 2.0 * out["C_xy"]) / 3.0
     out["S_pipi_iso"] = (out["S_pipi_z"] + 2.0 * out["S_pipi_xy"]) / 3.0
     out["u"] = us
-    np.savez(cache, **out)
+    write_arrays(cache, out, DIMS["fig10_spin_axis"])
     diag = PATH_Y16.index((5, 5))
     write_rows(
         OUT_DIR / "1005_5284_fig10_spin_axis.csv",
@@ -503,6 +589,33 @@ def compute_fig10_spin_axis(force: bool = False) -> dict[str, np.ndarray]:
          "residual"],
     )
     return out
+
+
+def fit_fig10_axis(s10: dict[str, np.ndarray]) -> None:
+    """Fit one cos^2(theta) per u to the digitized Fig. 10 and predict the Fig. 11 peak with it.
+
+    C = c C_z + (1 - c) C_xy is fitted by least squares to the 16 digitized points of each published curve
+    (published_1005_5284_fig10_11.csv, from digitize_1005_5284.py); c S_z + (1 - c) S_xy is then compared with the
+    digitized S(pi, pi), with no further fitting. The published u = 10 peak lies above the plot and was not read.
+    """
+    curves: dict[tuple[str, int], list[float]] = {}  # path order, as the digitizer writes it
+    peaks: dict[int, float] = {}
+    with open(OUT_DIR / "published_1005_5284_fig10_11.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            curves.setdefault((row["figure"], int(row["u"])), []).append(float(row["value"]))
+            if row["figure"] == "11" and (int(row["x"]), int(row["y"])) == (5, 5):
+                peaks[int(row["u"])] = float(row["value"])
+    rows = []
+    for i, u in enumerate(s10["u"]):
+        C = np.array(curves["10", int(u)])
+        assert len(C) == len(PATH_Y16), f"u = {u}: {len(C)} digitized Fig. 10 points"
+        z, xy = s10["C_z"][i], s10["C_xy"][i]
+        c = float(np.dot(C - xy, z - xy) / np.dot(z - xy, z - xy))
+        S = peaks.get(int(u), np.nan)
+        rows.append([int(u), c, float(np.max(np.abs(c * z + (1 - c) * xy - C))), S,
+                     c * s10["S_pipi_z"][i] + (1 - c) * s10["S_pipi_xy"][i], abs(C[0] - z[0])])
+    write_rows(OUT_DIR / "1005_5284_fig10_axis_fit.csv", rows,
+               ["u", "cos2_theta", "max_residual_fig10", "Spipi_published", "Spipi_predicted", "C00_difference"])
 
 
 def plot_fig10_spin_axis(s10: dict[str, np.ndarray]) -> None:
@@ -568,7 +681,7 @@ def _trap_point(
     """Lowest gHFT minimum from `init`, seeded 1e-6 displacements of it and `extra` starts; every start's energy and flag."""
     starts = [init, *(init.perturb(jax.random.PRNGKey(k), 1e-6) for k in range(n_displaced)), *extra]
     sols = [kh.solve_ghft_ground_state(H, SHAPE, u=u, init=s, tol=tol, max_steps=max_steps) for s in starts]
-    return min(sols, key=lambda sol: float(sol.objective)), [[float(r.objective), bool(r.converged)] for r in sols]
+    return solvers.lowest(sols), [[float(r.objective), bool(r.converged)] for r in sols]
 
 
 def trap_column(cfg: TrapColumn, run) -> tuple[dict, dict]:
@@ -641,9 +754,9 @@ def trap_columns() -> list[TrapColumn]:
 
 def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
     """Assemble the Fig. 15/17 maps (V_t, mu, u) from the column runs, computing any that are missing."""
-    cache = DATA_DIR / "stage2_trap_maps.npz"
+    cache = DATA_DIR / "stage2_trap_maps.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     columns = {(c.Vt, c.u): run.load_arrays() for run in sweep(trap_columns(), trap_column, root=TRAP_DIR)
                for c in [run.load_config(TrapColumn)]}
@@ -651,7 +764,7 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
     out = {"Vts": np.array(TRAP_VTS), "us": np.array(TRAP_US), "mus": TRAP_MUS}
     out |= {key: stack(key) for key in ("n_center", "N_tot", "P_pp", "converged")}
     out["start_energies"] = stack("starts")[..., 0, :]  # (V_t, mu, start, u): NaN where the entry is exact
-    np.savez_compressed(cache, **out)
+    write_arrays(cache, out, DIMS["stage2_trap_maps"])
     return out
 
 
@@ -662,9 +775,9 @@ def compute_stage2_trap_maps(force: bool = False) -> dict[str, np.ndarray]:
 
 
 def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage3_trapped.npz"
+    cache = DATA_DIR / "stage3_trapped.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -759,7 +872,7 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
         "phi2_fig20": phi2_fig20,
         "converged_fig16": conv_fig16, "converged_fig18": conv_fig18,
     }
-    np.savez_compressed(cache, **out)
+    write_arrays(cache, out, DIMS["stage3_trapped"])
     return out
 
 
@@ -769,9 +882,9 @@ def compute_stage3_trapped(force: bool = False) -> dict[str, np.ndarray]:
 
 
 def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
-    cache = DATA_DIR / "stage4_ramps.npz"
+    cache = DATA_DIR / "stage4_ramps.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache, allow_pickle=False))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -885,7 +998,7 @@ def compute_stage4_ramps(force: bool = False) -> dict[str, np.ndarray]:
             f"P: {float(ramp21_data[f'trap_P_inc_{tag}'][0]):.3f} -> {float(ramp21_data[f'trap_P_inc_{tag}'][-1]):.3f} (|dP|={p_diff:.2e})"
         )
 
-    np.savez_compressed(cache, **ramp21_data)
+    write_arrays(cache, ramp21_data, ramp_dims(ramp21_data))
     return ramp21_data
 
 
@@ -1394,11 +1507,11 @@ def main() -> None:
             sweep(trap_columns()[i::n], trap_column, root=TRAP_DIR)
             return
         if args.plot_only or args.trap_collect:
-            s1 = dict(np.load(DATA_DIR / "stage1_homogeneous.npz", allow_pickle=False))
+            s1 = read_arrays(DATA_DIR / "stage1_homogeneous.nc", as_dict=True)
             s2 = compute_stage2_trap_maps(force=args.trap_collect)
-            s3 = dict(np.load(DATA_DIR / "stage3_trapped.npz", allow_pickle=False))
-            s4 = dict(np.load(DATA_DIR / "stage4_ramps.npz", allow_pickle=False))
-            s10 = dict(np.load(DATA_DIR / "fig10_spin_axis.npz", allow_pickle=False))
+            s3 = read_arrays(DATA_DIR / "stage3_trapped.nc", as_dict=True)
+            s4 = read_arrays(DATA_DIR / "stage4_ramps.nc", as_dict=True)
+            s10 = read_arrays(DATA_DIR / "fig10_spin_axis.nc", as_dict=True)
         else:
             s1 = compute_stage1_homogeneous(force=args.force)
             s2 = compute_stage2_trap_maps(force=args.force)
@@ -1407,6 +1520,7 @@ def main() -> None:
             s10 = compute_fig10_spin_axis(force=args.force)
         plot_all_figures(s1, s2, s3, s4)
         plot_fig10_spin_axis(s10)
+        fit_fig10_axis(s10)
 
 
 if __name__ == "__main__":

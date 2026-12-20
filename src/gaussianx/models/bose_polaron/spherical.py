@@ -508,18 +508,6 @@ def _rescale_xi_to_N_jax(xi: Array, target_N: Array, mult: Array) -> Array:
     return jax.lax.cond(max_lam2 > 1e-30, _solve, lambda: xi)
 
 
-def _rescale_xi_to_N(
-    xi_arr: np.ndarray | Array, target_N: float, mult: np.ndarray | Array
-) -> np.ndarray | Array:
-    r"""Scale $\xi \to c\xi$ ($c > 0$, $\|c\xi\|_2 < 1$) so $\langle N \rangle = N_{\mathrm{target}}$ to machine precision."""
-    out = _rescale_xi_to_N_jax(
-        jnp.asarray(xi_arr, dtype=jnp.float64),
-        jnp.asarray(float(target_N), dtype=jnp.float64),
-        jnp.asarray(mult, dtype=jnp.float64),
-    )
-    return np.asarray(out, dtype=np.float64) if isinstance(xi_arr, np.ndarray) else out
-
-
 @jax.jit
 def _solve_vacuum_cluster_jit(
     model: SphericalBosePolaron, xi_init: Array, target_N: Array, tol: Array, max_iter: Array
@@ -716,16 +704,6 @@ def _batched_harmonic_xi_svd_jax(E_batch: Array, D_batch: Array) -> tuple[Array,
     xi = 0.5 * (xi + jnp.swapaxes(xi, -1, -2))
     ok = ok & jnp.all(jnp.isfinite(xi))
     return jnp.where(ok, xi, 0.0), ok
-
-
-def _batched_harmonic_xi_svd(
-    E_batch: np.ndarray | Array, D_batch: np.ndarray | Array
-) -> np.ndarray | None:
-    r"""Condition-number-safe batched symplectic diagonalizer returning pure $\xi$ ($\|\xi\|_2 < 1$)."""
-    xi, ok = _batched_harmonic_xi_svd_jax(
-        jnp.asarray(E_batch, dtype=jnp.float64), jnp.asarray(D_batch, dtype=jnp.float64)
-    )
-    return np.asarray(xi, dtype=np.float64) if bool(ok) else None
 
 
 @jax.jit
@@ -975,7 +953,7 @@ def find_polaron_instability_a(
     coarse_step: float = 0.2,
     refine_steps: int = 6,
 ) -> dict[str, float | dict]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bisect` refinement."""
+    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + `solvers.bracketed` refinement."""
     a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
     while a_cur >= a_min:
         res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
@@ -1002,7 +980,7 @@ def find_polaron_instability_a(
             return 1.0
         return -1.0
 
-    solvers.bisect(
+    solvers.bracketed(
         solvers.host(_stable_sign),
         lo,
         hi,

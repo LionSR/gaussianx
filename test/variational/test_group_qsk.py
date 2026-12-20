@@ -203,6 +203,16 @@ def test_spin_precession_is_independent_of_the_spin(S):
     np.testing.assert_allclose(dn_dt, -jnp.cross(h[0], n), atol=1e-13)
 
 
+def test_spin_lift_entries_are_wigner_small_d():
+    beta = jnp.linspace(0.0, math.pi, 7)
+    u = su2.euler_to_su2(beta, 0.0)
+    # d^1_{00} = cos β, d^1_{10} = -sin β / √2, d^{3/2}_{3/2,-3/2} = -sin³(β/2).
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 1, 1), jnp.cos(beta), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.0, 0, 1), -jnp.sin(beta) / math.sqrt(2), atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S_element(u, 1.5, 0, 3), -jnp.sin(beta / 2) ** 3, atol=1e-14)
+    np.testing.assert_allclose(su2.su2_to_spin_S(u, 1.5)[:, 0, 3], -jnp.sin(beta / 2) ** 3, atol=1e-14)
+
+
 def test_su3_cartan_phase_expectations():
     """Two thermal SU(3) sites after a Cartan phase: a two-site moment and the entropy match dense matrices."""
     rng = np.random.default_rng(7)
@@ -275,6 +285,34 @@ def test_spin_energies_match_dense_matrices():
 
 def _make_spinors(thetas, phis):
     return np.stack([np.cos(0.5 * thetas), np.exp(1j * phis) * np.sin(0.5 * thetas)], axis=-1)
+
+
+def test_spin_one_cartan_energy_compiles_with_a_traced_hamiltonian():
+    """The spin-1 Cartan energy under `jax.jit`, with the couplings traced, matches the eager and the dense values."""
+    rng = np.random.default_rng(11)
+    N = 3
+    space = fock.SpinFock(N, spin=1.0)
+    J = rng.normal(scale=0.5, size=(N, N, 3, 3))
+    J = 0.5 * (J + J.transpose(1, 0, 3, 2))
+    J[np.arange(N), np.arange(N)] = 0.0
+    J[0, 1, 0, 2] = J[1, 0, 2, 0] = 0.0
+    H = SpinHamiltonian(jnp.asarray(J), jnp.asarray(rng.normal(scale=0.4, size=(N, 3))), pauli=False)
+    q_in, q_out = rng.normal(size=(2, N, 4))
+    q_in /= np.linalg.norm(q_in, axis=-1, keepdims=True)
+    q_out /= np.linalg.norm(q_out, axis=-1, keepdims=True)
+    M = rng.normal(scale=0.6, size=(N, N))
+    M = 0.5 * (M + M.T)
+    np.fill_diagonal(M, 0.0)
+    state = NonGaussian(
+        SpinCoherent(jnp.asarray(q_in), spin=1.0),
+        CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(q_out), group="su2")),
+    )
+
+    compiled = _eval_spin_energy(H, state)
+    np.testing.assert_allclose(compiled, H.energy(state), rtol=1e-12, atol=1e-13)
+    psi = fock.state_vector(state, space)
+    dense = fock.expect(fock.compile_operator(H, space), psi).real
+    np.testing.assert_allclose(compiled, dense, rtol=1e-12, atol=1e-13)
 
 
 def test_chart_b_tangent_solvers_match_dense_projections():

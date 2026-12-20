@@ -15,7 +15,7 @@ The [documentation page](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/z
 
 ## Running the reproduction
 
-Render all figures from the cached data in `data/*.npz` (about 10 s; needs `pdftoppm` for the docs images):
+Render all figures from the cached data in `data/*.nc` (about 10 s; needs `pdftoppm` for the docs images):
 
 ```sh
 python benchmarks/gauged_gfpeps/reproduce_1507_08837.py --plot-only
@@ -50,7 +50,7 @@ The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer c
 - **Symmetry of the $(y, z)$ plane.** The gap is invariant under $(y, z) \to (-y, -z)$, and at $t = 0$ under each sign separately. Fig. 8 computes one quadrant at $t = 0$ and one half plane at $t = 1$. The tests check both statements and that $y \to -y$ alone is not a symmetry at $t = 1$.
 - **Unconverged points.** A gap is drawn only if the residual $\|\mathcal{T}_2 v - \lambda v\| / \lambda_1$ of both eigenpairs is below $10^{-3}$. The stage `refine` repeats the points that fail this with four times the Krylov dimension and stores the result in the gap map. `data/summary.json` lists the counts before and after.
 - **Degenerate leading eigenvalue.** One Lanczos pass finds one vector of each eigenspace, so at a degenerate $\lambda_1$ it returns the gap to the next distinct eigenvalue. The stage `degeneracy` checks every point of a gap map that differs by more than `0.3` from all four neighbours with `gauged_leading_degeneracy` and sets the gap to zero in the gap map where the check finds a degeneracy. This happens at $(\pm 1, 0)$.
-- **Corrected points.** The gap maps `data/gap_*.npz` hold the final values. For every point, `correction` gives the reason code (`0` first pass, `1` refined, `2` degenerate; the labels are saved as `correction_reasons`). A corrected point keeps its first-pass values in `first_pass_gap` and `first_pass_residual`, and every checked point its two-start deficit in `deficit`; these arrays are NaN elsewhere.
+- **Corrected points.** The gap maps `data/gap_*.nc` hold the final values. For every point, `correction` gives the reason code (`0` first pass, `1` refined, `2` degenerate; the labels are saved as `correction_reasons`). A corrected point keeps its first-pass values in `first_pass_gap` and `first_pass_residual`, and every checked point its two-start deficit in `deficit`; these arrays are NaN elsewhere.
 
 ## Measured compute & key numbers
 

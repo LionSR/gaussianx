@@ -117,7 +117,7 @@ class BosePolaronQuenchModel:
         def secular(energy):
             return lhs - jnp.sum(self.phase_weights * (vertex / (energy - Omega) + self._uv))
 
-        return solvers.bisect(secular, -1.0e6, -1.0e-9)[0]
+        return solvers.bracketed(secular, -1.0e6, -1.0e-9)[0]
 
     def bound_state_energy(self, inv_a_ib: Array | float) -> Array:
         r"""Energy $\omega - E_{\mathrm{pol}} < 0$ of one Bogoliubov excitation bound to the polaron, Eq. (7).

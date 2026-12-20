@@ -22,7 +22,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import io
 import time
 from pathlib import Path
@@ -37,12 +36,22 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, plotting
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.operator.hubbard import Hubbard
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
-CACHE_NPZ = OUT_DIR / "1206_3102_fig2_data.npz"
+CACHE = OUT_DIR / "1206_3102_fig2_data.nc"
+# Dimension names of the cached arrays: the sampled times and the four sites of the chain.
+DIMS = {
+    "af_init": ("site",),
+    "fm_final": ("site",),
+    **{
+        name: ("ts",)
+        for name in ("ts", "dG_fro", "drho_fro", "pur_ex", "pur_fgs", "nup_ex", "ndn_ex", "nup_fgs", "ndn_fgs")
+    },
+}
 CSV_PATH = OUT_DIR / "1206_3102_dissipative_tdvp.csv"
 
 
@@ -133,18 +142,21 @@ def compute_all() -> dict[str, np.ndarray]:
     af_init = np.array([float(np.real(np.trace(rhos_ex[0] @ (n_ops[L + 0] @ n_ops[x])))) for x in range(L)])
     fm_final = np.array([float(np.real(np.trace(rhos_ex[-1] @ (n_ops[L + 0] @ n_ops[L + x])))) for x in range(L)])
 
-    with CSV_PATH.open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow([
+    write_rows(
+        CSV_PATH,
+        (
+            [
+                float(ts_sample[k]), dG_fro[k], drho_fro[k],
+                pur_ex[k], pur_fgs[k], nup_ex[k], ndn_ex[k], nup_fgs[k], ndn_fgs[k],
+            ]
+            for k in range(len(ts_sample))
+        ),
+        [
             "t", "dGamma_fro", "drho_fro",
             "purity_exact", "purity_fgs", "n_up_exact", "n_dn_exact",
             "n_up_fgs", "n_dn_fgs",
-        ])
-        for k in range(len(ts_sample)):
-            w.writerow([
-                float(ts_sample[k]), dG_fro[k], drho_fro[k],
-                pur_ex[k], pur_fgs[k], nup_ex[k], ndn_ex[k], nup_fgs[k], ndn_fgs[k],
-            ])
+        ],
+    )
 
     print(
         f"[1206.3102 Fig 2] Done in {time.perf_counter()-t0:.1f}s:\n"
@@ -163,7 +175,7 @@ def compute_all() -> dict[str, np.ndarray]:
         "pur_ex": pur_ex, "pur_fgs": pur_fgs,
         "nup_ex": nup_ex, "ndn_ex": ndn_ex, "nup_fgs": nup_fgs, "ndn_fgs": ndn_fgs,
     }
-    np.savez_compressed(CACHE_NPZ, **out)
+    write_arrays(CACHE, out, DIMS)
     return out
 
 
@@ -238,12 +250,12 @@ def make_figure(data: dict[str, np.ndarray]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus & Osborne (arXiv:1206.3102)")
-    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.npz")
+    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1206_3102_fig2_data.nc")
     args = parser.parse_args()
 
     with jax.enable_x64():
-        if args.plot_only and CACHE_NPZ.exists():
-            data = dict(np.load(CACHE_NPZ, allow_pickle=False))
+        if args.plot_only and CACHE.exists():
+            data = read_arrays(CACHE, as_dict=True)
         else:
             data = compute_all()
         make_figure(data)

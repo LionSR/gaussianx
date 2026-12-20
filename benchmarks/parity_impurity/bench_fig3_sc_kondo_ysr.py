@@ -20,6 +20,7 @@ Outputs:
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 from pathlib import Path
 import time
@@ -28,7 +29,7 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import plotting, solvers
 from gaussianx.models import kondo_parity as kp
 from gaussianx.observable import spectra
 from gaussianx.experiment import read_rows, write_rows
@@ -206,16 +207,15 @@ def run_calculations(
             H.h_bath, U_2l, imp_pair, pi_shift_even=True, pi_shift_odd=True, split_index=L_lead
         )
         cands = [("0-junc", d0), ("pi-junc", dpi)] if sector == "doublet" else [("0-junc", s0), ("pi-junc", spi)]
-        best_res, best_E, best_tag = None, math.inf, ""
-        energies_junc = {}
+        found = {}
         for jtag, sd in cands:
             res = kp.solve_parity_ground(H, sd, dt=0.04, tol=1e-8, max_steps=4000).checked()
-            ev = float(H.energy(res.value))
-            energies_junc[jtag] = ev
-            if ev < best_E:
-                best_E = ev
-                best_res = res
-                best_tag = jtag
+            # Rank by H.energy as before: the two singlet seeds reach the same energy up to roundoff,
+            # so ranking by the minimizer's own objective could swap the winner.
+            found[jtag] = copy.replace(res, objective=float(H.energy(res.value)))
+        best_res = solvers.lowest(found.values())
+        best_tag = next(jtag for jtag, res in found.items() if res is best_res)
+        energies_junc = {jtag: res.objective for jtag, res in found.items()}
 
         Delta_j = np.asarray(H.pairing_profile(best_res.value)).real
         if Delta_j[L_lead - 5] < 0.0:

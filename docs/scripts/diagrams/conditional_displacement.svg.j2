@@ -1,6 +1,6 @@
 {% extends "figure.svg.j2" %}
 {% set height = 344 if compact else 206 %}
-{% block title %}Can the position of an atom reveal an electron?{% endblock %}
+{% block title %}Atomic displacement and electron occupation{% endblock %}
 {% block description %}The position density averages over empty and occupied sites. Only the occupied site shifts. The two centers start together, then move far enough apart to resolve two peaks.{% endblock %}
 {% block drawing %}
   {% set w, factor = (188,142) if compact else (246,215) %}

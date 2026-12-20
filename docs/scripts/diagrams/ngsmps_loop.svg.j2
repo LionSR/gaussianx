@@ -36,7 +36,7 @@
   <path class="line rust" d="M760 53H803Q821 53 821 71V233Q821 251 803 251H135Q117 251 117 233V215m-5 7 5 -7 5 7M760 177H803Q821 177 821 159"/>
   {% endif %}
   <text class="math blue" x="{{ 82 if compact else 260 }}" y="{{ 133 if compact else 100 }}">H<tspan dy="5" font-size="15" font-style="normal">eff</tspan></text>
-  {% for title, detail in [('ExactMatterBackend','Lanczos and Krylov'), ('QuimbMPSBackend','DMRG and TDVP2')] %}
+  {% for title, detail in [('QuSpinEDBackend','Lanczos and Krylov'), ('QuimbMPSBackend','DMRG and TDVP2')] %}
   {% set y = (190 if compact else 53) + 124*loop.index0 %}
   <g transform="translate(0 {{ y }})">
     <use href="#{{ 'amplitudes' if loop.first else 'mps' }}" transform="translate({{ 73 if compact else 448 }} 0) scale({{ 0.59 if compact else 1 }})"/>

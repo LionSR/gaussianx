@@ -908,15 +908,12 @@ def magnetization_spectrum(
     r"""Normalized Fourier spectrum $|\tilde{m}_z(\omega)|$ of central-spin dynamics $m_z(t)$."""
     t_arr = jnp.asarray(t)
     mz_arr = jnp.asarray(mz_t)
-    om_arr = jnp.asarray(omega_grid)
     sig = mz_arr - jnp.mean(mz_arr) if subtract_mean else mz_arr
     win = jnp.hanning(t_arr.shape[0]).astype(t_arr.dtype) if hann else jnp.ones_like(t_arr)
-    win = win * jnp.exp(-gamma * (t_arr - t_arr[0]))
-    dt = t_arr[1:] - t_arr[:-1]
-    w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt).at[1:].add(0.5 * dt)
-    norm = jnp.sum(win * w)
-    kernel = jnp.exp(1j * jnp.outer(om_arr, t_arr))
-    return jnp.abs(kernel @ (sig * win * w)) / jnp.maximum(norm, 1e-15)
+    # Normalized by the transform of 1 at omega = 0, so the factor exp(-gamma t_0) cancels.
+    norm = spectra.transform(jnp.ones_like(t_arr), t_arr, jnp.zeros(1), eta=gamma, window=win).real[0]
+    amplitude = jnp.abs(spectra.transform(sig, t_arr, omega_grid, eta=gamma, window=win))
+    return amplitude / jnp.maximum(norm, 1e-15 * jnp.exp(-gamma * t_arr[0]))
 
 
 def spectral_autocorrelation(

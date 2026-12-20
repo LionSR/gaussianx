@@ -1,5 +1,5 @@
 task: cruz-minvar
-evidence: benchmarks/lcgs_fermion/data_2611/minvar_figs1_2.npz
+evidence: benchmarks/lcgs_fermion/data_2611/minvar_figs1_2.nc
 comparison: >-
   All 210 imaginary-time starts (126 at L = 4; 35, 28 and 21 at L = 6, 8, 10) were minimized with
   minimize_variance from the start and from a 1e-6 rotation of it, keeping the lower variance; all 420

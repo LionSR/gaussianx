@@ -310,28 +310,14 @@ class Run:
             Array mapping; JAX or NumPy arrays are converted via ``np.asarray``.
         dims : Mapping[str, Sequence[str]] or None, optional
             Dimension names per array. Arrays without an entry get
-            ``<name>_0, <name>_1, ...``. A dimension name may not equal an
-            array name.
+            ``<name>_0, <name>_1, ...``.
         """
         import numpy as np
-        import xarray as xr
 
         from .harness import write_arrays
 
-        dims = dims or {}
-        if unknown := set(dims) - set(arrays):
-            raise ValueError(f"dims names no stored array: {sorted(unknown)}")
-        variables = {}
-        for key, value in arrays.items():
-            data = np.asarray(value)
-            names = tuple(dims.get(key, (f"{key}_{axis}" for axis in range(data.ndim))))
-            if len(names) != data.ndim:
-                raise ValueError(f"{key!r} has {data.ndim} axes but dims gives {names}")
-            variables[str(key)] = (names, data)
-        # xarray would store such an array as a coordinate, and load_arrays would drop it.
-        if clash := {n for names, _ in variables.values() for n in names} & set(variables):
-            raise ValueError(f"array names {sorted(clash)} are also dimension names")
-        write_arrays(self.arrays_path, xr.Dataset(variables))
+        defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
+        write_arrays(self.arrays_path, arrays, {**defaults, **(dims or {})})
 
     def load_arrays(self) -> dict[str, np.ndarray]:
         r"""Load all arrays stored in ``arrays.nc`` into a plain dictionary."""
@@ -339,7 +325,7 @@ class Run:
 
         if not self.arrays_path.is_file():
             raise FileNotFoundError(f"{self.arrays_path} does not exist.")
-        return {str(key): value.values for key, value in read_arrays(self.arrays_path).data_vars.items()}
+        return read_arrays(self.arrays_path, as_dict=True)
 
     def save_state(self, pytree: Any, name: str = "state.eqx") -> None:
         r"""Atomically serialize a JAX/Equinox PyTree to ``<run>/<name>``.
@@ -475,6 +461,7 @@ def sweep(
     shard: tuple[int, int] | None = None,
     root: str | Path = ROOT,
     force: bool = False,
+    workers: int = 1,
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
@@ -498,6 +485,11 @@ def sweep(
         Root directory for runs. Defaults to ``Path("runs")``.
     force : bool, optional
         Recompute points that are already complete.
+    workers : int, optional
+        Split this shard further into ``workers`` shards, each run in its own
+        spawned process with one XLA and BLAS thread, as suits a scan of small
+        problems on one node. ``compute_fn`` and the configurations must then
+        be picklable: a module-level function, not a closure.
 
     Returns
     -------
@@ -508,12 +500,32 @@ def sweep(
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
     points = {Run.of(config, root).id: config for config in configs}
-    return [
-        cache_or_run(config, partial(compute_fn, config), root=root, force=force)
-        for tag, config in points.items()
-        if int(tag, 16) % count == index
-    ]
+    mine = [config for tag, config in points.items() if int(tag, 16) % count == index]
+    if workers == 1:
+        return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    # A point in residue class index + j * count modulo count * workers is in class index modulo count.
+    with ProcessPoolExecutor(workers, get_context("spawn"), initializer=_single_thread) as pool:
+        parts = [
+            pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
+            for j in range(workers)
+        ]
+        done = {run.id: run for part in parts for run in part.result()}
+    return [done[Run.of(config, root).id] for config in mine]
+
+
+def _single_thread() -> None:
+    """Give a sweep worker one XLA and BLAS thread before JAX starts its backend."""
+    flags = os.environ.get("XLA_FLAGS", "")
+    if "intra_op_parallelism_threads" not in flags:
+        os.environ["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 
 def runs(root: str | Path = ROOT) -> Iterator[Run]:

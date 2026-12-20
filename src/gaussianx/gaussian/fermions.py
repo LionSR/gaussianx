@@ -8,6 +8,7 @@ at occupations $0$ and $1$.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, nn
 from jax.scipy.special import xlogy
 
@@ -37,6 +38,26 @@ def majorana_covariance(Gamma_f: Array) -> Array:
     left = jnp.concatenate((c + cd, 1j * (cd - c)), axis=-2)
     x, y = jnp.split(left, 2, axis=-1)
     return jnp.concatenate((-(x + y).imag, (y - x).real), axis=-1)
+
+
+def majorana_blocked_to_interleaved(Gamma_m: Array) -> Array:
+    r"""Reorder blocked $\Gamma_m$ over $(a_1, a_2)$ to site-interleaved Majoranas $c_{2j-1} = a_{1,j}$, $c_{2j} = -a_{2,j}$.
+
+    With $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$ the interleaved pair on mode $j$ is
+    $c_{2j-1} = c_j^\dagger + c_j$, $c_{2j} = -i(c_j^\dagger - c_j)$. Acts on the two trailing axes.
+    """
+    n = Gamma_m.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(2, n).T.reshape(-1)
+    sign = np.tile(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * Gamma_m[..., perm[:, None], perm]
+
+
+def majorana_interleaved_to_blocked(G: Array) -> Array:
+    r"""Inverse of :func:`majorana_blocked_to_interleaved`: $a_{1,j} = c_{2j-1}$, $a_{2,j} = -c_{2j}$."""
+    n = G.shape[-1] // 2
+    perm = np.arange(2 * n).reshape(n, 2).T.reshape(-1)
+    sign = np.repeat(np.array([1, -1]), n)
+    return (sign[:, None] * sign) * G[..., perm[:, None], perm]
 
 
 def thermal_covariance(Omega_f: Array) -> Array:
@@ -91,6 +112,42 @@ def density_correlations(Gamma_f: Array) -> tuple[Array, Array]:
     n = jnp.linalg.diagonal(cd_c).real
     D = (cd_c * c_cd - cd_cd * c_c).real
     return n, D
+
+
+def nambu_normal_form(h_f: Array) -> tuple[Array, Array, Array]:
+    r"""Normal-ordered constant, hopping and pairing matrices of a Nambu quadratic form.
+
+    For $H = \frac{1}{2} C^\dagger h_f C$ with $C = (c, c^\dagger)^T$ (blocked order, see
+    `NOTATION.md`) and $N \times N$ blocks $h_{11}, h_{12}, h_{21}, h_{22}$ of $h_f$,
+
+    $$
+    H = c_0 + \sum_{ij} h_{ij}\, c_i^\dagger c_j
+    + \frac{1}{2} \sum_{ij} \Delta_{ij}\, c_i^\dagger c_j^\dagger + \frac{1}{2}\, c^T h_{21}\, c,
+    $$
+
+    $$
+    c_0 = \frac{1}{2} \mathrm{tr}\, h_{22}, \qquad
+    h = \frac{1}{2} \left( h_{11} - h_{22}^T \right), \qquad
+    \Delta = \frac{1}{2} \left( h_{12} - h_{12}^T \right).
+    $$
+
+    For Hermitian $h_f$ the last term is the Hermitian conjugate of the pairing term.
+
+    Parameters
+    ----------
+    h_f : Array
+        Nambu matrix of shape `(..., 2*N, 2*N)`.
+
+    Returns
+    -------
+    tuple[Array, Array, Array]
+        `(c_0, h, Delta)` with shapes `(...)`, `(..., N, N)` and `(..., N, N)`.
+    """
+    n = h_f.shape[-1] // 2
+    h11 = h_f[..., :n, :n]
+    h12 = h_f[..., :n, n:]
+    h22 = h_f[..., n:, n:]
+    return 0.5 * jnp.linalg.trace(h22), 0.5 * (h11 - h22.mT), 0.5 * (h12 - h12.mT)
 
 
 def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
@@ -273,9 +330,12 @@ __all__ = [
     "entropy",
     "imaginary_time_rhs",
     "log_purity",
+    "majorana_blocked_to_interleaved",
     "majorana_covariance",
+    "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
+    "nambu_normal_form",
     "normal_cayley_step",
     "normal_covariance",
     "paired_cayley_retract",
@@ -284,3 +344,58 @@ __all__ = [
     "small_unitary_rotation",
     "thermal_covariance",
 ]
+
+
+def paired_fock_return(
+    occupations: Array, dispersion: Array, pairing: Array, partners: Array, times: Array
+) -> Array:
+    r"""Phase-resolved $\langle n|e^{-iHt}|n\rangle$ for independent momentum pairs.
+
+    Binary occupations have shape (..., N); the other mode vectors have shape
+    (N,). The involution partners maps $q$ to $-q$. The even dispersion multiplies
+    $n_q-1/2$, and the antisymmetric pairing is the off-diagonal matrix element
+    between empty and doubly occupied states. Singly occupied pairs have zero
+    energy. Fixed points of the involution contribute only their normal phase.
+    Returns shape (..., T) for a vector of times. No covariance phase recovery.
+    """
+    if dispersion.ndim != 1 or any(
+        shape != dispersion.shape for shape in (occupations.shape[-1:], pairing.shape, partners.shape)
+    ) or times.ndim != 1:
+        raise ValueError("expected common mode dimension and a vector of times")
+    n = occupations.astype(dispersion.dtype)
+    fixed = partners == jnp.arange(partners.size)
+    offset = jnp.sum((n - 0.5) * dispersion * fixed, axis=-1)
+    sign = n + n[..., partners] - 1
+    active = (partners > jnp.arange(partners.size)) & (sign != 0)
+    z2 = dispersion**2 + pairing.real**2 + pairing.imag**2
+    z = jnp.sqrt(jnp.where(z2 > 0, z2, 1))
+    angle = times[:, None] * z
+    cosine = jnp.where(z2 > 0, jnp.cos(angle), 1)
+    sine_over_z = jnp.where(z2 > 0, jnp.sin(angle) / z, times[:, None])
+    block = cosine - 1j * sign[..., None, :] * dispersion * sine_over_z
+    factors = jnp.where(active[..., None, :], block, 1)
+    return jnp.exp(-1j * offset[..., None] * times) * jnp.prod(factors, axis=-1)
+
+
+def fock_pair_table(dispersion: Array, pairing: Array, partners, times: Array) -> tuple[Array, Array]:
+    r"""Independent two-bit return tables of shape (blocks, 4, times).
+
+    Returns the mode pairs and their amplitudes, including fixed points
+    grouped two at a time. In each pair the first mode is the low bit.
+    Supply a static involution and an even number of modes.
+    """
+    import numpy as np
+
+    p = np.asarray(partners)
+    idx = np.arange(len(p))
+    if (p.shape != dispersion.shape or pairing.shape != p.shape or len(p) % 2
+        or not np.array_equal(np.sort(p), idx) or not np.array_equal(p[p], idx)):
+        raise ValueError('expected an involution on an even number of modes')
+    pairs = np.stack((idx[idx < p], p[idx < p]), axis=1)
+    modes = jnp.asarray(np.concatenate((pairs, idx[p == idx].reshape(-1, 2))))
+    local = jnp.where(modes[:, :1] == jnp.asarray(p)[modes[:, :1]],
+                      jnp.array([0, 1]), jnp.array([1, 0]))
+    bits = jnp.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+    table = jax.vmap(paired_fock_return, in_axes=(None, 0, 0, 0, None))(
+        bits, dispersion[modes], pairing[modes], local, times)
+    return modes, table

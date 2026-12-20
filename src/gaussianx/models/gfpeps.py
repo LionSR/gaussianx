@@ -42,6 +42,7 @@ from jax.tree_util import Partial
 import numpy as np
 
 from ..geometry.krylov import eigsh
+from ..geometry.phase import plaquette_chern_number
 from ..minimizers import LBFGS, ManifoldProblem, lbfgs
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_peps import (
@@ -340,20 +341,7 @@ def qwz_exact_observables(
     # Hall conductivity using gauge-invariant FHS plaquettes on the occupied band of d(k).sigma weighted by amp
     h_k, _ = qwz_chern_hamiltonian_k(kx, ky, e_S=e_S)
     _, vecs = jnp.linalg.eigh(h_k)
-    U = vecs[..., :, :1]
-    Ux = jnp.roll(U, -1, axis=0)
-    Uy = jnp.roll(U, -1, axis=1)
-    Uxy = jnp.roll(Ux, -1, axis=1)
-
-    def _lk(A: Array, B: Array) -> Array:
-        z = jnp.einsum("...ai,...aj->...ij", A.conj(), B)[..., 0, 0]
-        mag = jnp.abs(z)
-        return jnp.where(mag > 0.0, z / jnp.where(mag > 0.0, mag, 1.0), 1.0)
-
-    amp_plaq = 0.25 * (
-        amp + jnp.roll(amp, -1, axis=0) + jnp.roll(amp, -1, axis=1) + jnp.roll(jnp.roll(amp, -1, axis=0), -1, axis=1)
-    )
-    sigma_xy = -jnp.sum(amp_plaq * jnp.angle(_lk(U, Ux) * _lk(Ux, Uxy) * _lk(Uxy, Uy) * _lk(Uy, U))) / (2.0 * jnp.pi)
+    sigma_xy = plaquette_chern_number(vecs[..., :, :1], amp)
 
     return {
         "kx": kx,
@@ -929,17 +917,22 @@ def random_quaternion_gfpeps(
         raise ValueError(f"Quaternionic GfPEPS requires even chi >= 2, got {chi}.")
     m = 1 + dim * (chi // 2)
     params = _pack_quaternion_params(m, key, pure=pure, scale=scale)
-    return _quaternion_gfpeps_from_chart(params, dim=dim, pure=pure, reg=reg)
+    return quaternion_gfpeps_from_chart(params, dim=dim, pure=pure, reg=reg)
 
 
-def _quaternion_gfpeps_from_chart(
+def quaternion_gfpeps_from_chart(
     params: tuple[Array, Array, Array, Array] | tuple[Array, Array, Array, Array, Array],
     *,
     dim: int = 2,
     pure: bool = True,
     reg: float = 1e-10,
 ) -> GaussianFPEPS:
-    """Map unconstrained Sp(m) Lie-algebra parameters to a valid quaternionic `GaussianFPEPS`."""
+    r"""Map unconstrained $\mathrm{Sp}(m)$ Lie-algebra parameters to a valid quaternionic `GaussianFPEPS`.
+
+    `params` is `(X_r, X_i, X_j, X_k)` for a pure state, with a further vector of $m$ angles
+    `theta` for a mixed one; only the skew part of `X_r` and the symmetric parts of the others
+    enter. This is the chart `fit_gfpeps_covariance` optimizes in.
+    """
     if pure:
         X_r, X_i, X_j, X_k = params  # type: ignore[misc]
         theta = None
@@ -1163,7 +1156,7 @@ def optimize_gfpeps_ground(
             initial = _quaternion_chart_from_state(init_state, pure=True)
 
             def decode(params):
-                return _quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
+                return quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=True, reg=reg)
         else:
             M0 = init_state.M.astype(jnp.float64)
             initial = jnp.zeros_like(M0)
@@ -1240,7 +1233,7 @@ def fit_gfpeps_covariance(
         def _make_loss_q(pv: float):
             def _loss_q(params):
                 return _dist_loss(
-                    _quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=pure, reg=reg),
+                    quaternion_gfpeps_from_chart(params, dim=init_state.dim, pure=pure, reg=reg),
                     pv,
                 )
             return _loss_q
@@ -1253,7 +1246,7 @@ def fit_gfpeps_covariance(
                 lambda x, fn=_make_loss_q(pv): lbfgs(fn, x, gtol=gtol, max_steps=max_steps, memory=memory)
             )(p_cur)
             p_cur = sol.value
-        opt_state = _quaternion_gfpeps_from_chart(
+        opt_state = quaternion_gfpeps_from_chart(
             p_cur, dim=init_state.dim, pure=pure, reg=init_state.reg
         )
     else:
@@ -1353,13 +1346,10 @@ def fock_project_gfpeps(
         ]
     )
     # Convert Kraus-Wahl interleaved -> NOTATION.md blocked Majorana (a1 = +c1, a2 = -c2) -> FermionGaussian!
-    g11 = Gamma_kw_tot[0::2, 0::2]
-    g12 = -Gamma_kw_tot[0::2, 1::2]
-    g21 = -Gamma_kw_tot[1::2, 0::2]
-    g22 = Gamma_kw_tot[1::2, 1::2]
-    Gamma_m = jnp.asarray(np.block([[g11, g12], [g21, g22]]), dtype=jnp.float64)
     from ..fock import FermionFock, state_vector
-    from ..gaussian.fermions import nambu_covariance
+    from ..gaussian.fermions import majorana_interleaved_to_blocked, nambu_covariance
+
+    Gamma_m = jnp.asarray(majorana_interleaved_to_blocked(Gamma_kw_tot), dtype=jnp.float64)
 
     fg_tot = FermionGaussian(nambu_covariance(Gamma_m))
     space = FermionFock(n_tot)
@@ -1481,6 +1471,7 @@ __all__ = [
     "optimize_gfpeps_ground",
     "qwz_chern_hamiltonian_k",
     "qwz_exact_observables",
+    "quaternion_gfpeps_from_chart",
     "random_quaternion_gfpeps",
     "wahl_analytical_chiral_gfpeps",
     "wahl_chern2_gfpeps",
