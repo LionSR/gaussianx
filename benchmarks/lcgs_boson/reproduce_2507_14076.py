@@ -44,7 +44,7 @@ ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "tosca_2025_vmg"
 
 # Dimension names of the cached arrays; arrays left out are scalars. W_* is W[p, q] on the grid qs
 # for both axes. The Fig. 2 curves are sampled at 51 times in [0, 5] that are not stored.
-_LATTICE_SIZES = (2, 3, 4, 5, 6, 8, 10, 12)  # every L of the default and --cluster runs
+_LATTICE_SIZES = (2, 3, 4, 5, 6, 8, 10, 12)  # every L of the committed local and staged lattice runs
 DIMS = {
     "fig2_fig3_1mode": {
         "qs": ("q",),
@@ -502,9 +502,50 @@ def compute_figs6_7_8_2d_bh():
     return out
 
 
+def _fig4_curves(d4):
+    """Unpack Fig. 4 curves from either the 2D `(kappa, G)` dataset or the 6-point local archive."""
+    if "G" in d4:
+        G4 = np.asarray(d4["G"])
+        n_g = int(d4.attrs["n_gaussians"])
+        exact_label = rf"Exact ($\leq {int(d4.attrs['n_total'])}$ excitations)"
+        mask = np.ones(G4.shape, dtype=bool)
+        curves = {}
+        for kap in (2, 4, 8):
+            k4 = d4.sel(kappa=float(kap))
+            curves[kap] = (
+                np.asarray(k4["N_exact"]),
+                np.asarray(k4["g1_exact"]),
+                np.asarray(k4["N_vmg"]),
+                np.asarray(k4["g1_vmg"]),
+                mask,
+            )
+        return G4, n_g, exact_label, curves
+    G4 = np.asarray(d4["G_grid"])
+    n_pairs = int(np.asarray(d4["n_pairs"]))
+    exact_label = r"Exact Diag ($N_{\max}=11$)"
+    mask = (G4 <= 12.0) if n_pairs < 32 else np.ones(G4.shape, dtype=bool)
+    curves = {
+        kap: (
+            np.asarray(d4[f"n_ed_k{kap}"]),
+            np.asarray(d4[f"g1_ed_k{kap}"]),
+            np.asarray(d4[f"n_vmg_k{kap}"]),
+            np.asarray(d4[f"g1_vmg_k{kap}"]),
+            mask,
+        )
+        for kap in (2, 4, 8)
+    }
+    return G4, 2 * n_pairs, exact_label, curves
+
+
 @style()
-def plot_all_figures(d23: dict, d4, d678: dict):
+def plot_all_figures(d23: dict, d4, d678: dict, *, out_dir: Path = HERE, webp_dir: Path | None = ASSETS):
     """Render all 6 standalone 1-to-1 PDFs matching published arXiv:2507.14076 layouts (`d4` is the Fig. 4 dataset)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if webp_dir is not None:
+        webp_dir.mkdir(parents=True, exist_ok=True)
+
+    def _save(fig, pdf_name: str, webp_name: str) -> None:
+        savefig(fig, out_dir / pdf_name, webp=None if webp_dir is None else webp_dir / webp_name)
 
     # --- Fig. 2: 1-mode Kerr cat Wigner function (1x3: Exact, VMG, |dW|) ---
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.4))
@@ -523,8 +564,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].text(0.68, 0.06, r"$\eta t = 5$", transform=axes[2].transAxes, fontsize=9)
     axes[2].set_xlabel(r"$q$"); axes[2].set_ylabel(r"$p$")
     fig.colorbar(im_d, ax=axes[2], fraction=0.046, pad=0.04)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_2_wigner.pdf", webp=ASSETS / "repro_2507_fig2_wigner.webp")
+    _save(fig, "fig_2507_2_wigner.pdf", "repro_2507_fig2_wigner.webp")
     plt.close(fig)
 
     # --- Fig. 3: 1-mode observables (1x3: n(t), P(t), log rel err on P) ---
@@ -563,21 +603,25 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].set_xlim(0, 50); axes[2].set_ylim(1e-9, 10.0 ** (np.ceil(np.log10(err_max)) + 1))
     axes[2].legend(frameon=False, loc="lower right", fontsize=8.5)
     axes[2].set_title("(c)", loc="left", fontsize=10)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_3_obs.pdf", webp=ASSETS / "repro_2507_fig3_obs.webp")
+    _save(fig, "fig_2507_3_obs.pdf", "repro_2507_fig3_obs.webp")
     plt.close(fig)
 
     # --- Fig. 4: 3-mode nonlocal Kerr ring (2x1: N and g^(1)_{1,2} vs G/gamma) ---
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(5.8, 6.2), sharex=True)
-    G4 = d4["G"].values
+    G4, n_g4, exact_label, curves4 = _fig4_curves(d4)
     k_cols = {2: INK, 4: BLUE, 8: RUST}
     for kap in (2, 4, 8):
         c = k_cols[kap]
-        k4 = d4.sel(kappa=float(kap))
-        ax1.plot(G4, k4["N_exact"], "-o", color=c, ms=4.5, lw=1.2, label=rf"Exact ($\leq {int(d4.attrs['n_total'])}$ excitations) $\kappa/\gamma = {kap}$")
-        ax1.plot(G4, k4["N_vmg"], "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={int(d4.attrs['n_gaussians'])}$) $\kappa/\gamma = {kap}$")
-        ax2.plot(G4, k4["g1_exact"], "-o", color=c, ms=4.5, lw=1.2)
-        ax2.plot(G4, k4["g1_vmg"], "--^", color=c, ms=5.5, lw=1.1)
+        n_ex, g1_ex, n_vmg, g1_vmg, m_ed = curves4[kap]
+        ax1.plot(G4[m_ed], n_ex[m_ed], "-o", color=c, ms=4.5, lw=1.2, label=rf"{exact_label} $\kappa/\gamma = {kap}$")
+        ax1.plot(G4, n_vmg, "--^", color=c, ms=5.5, lw=1.1, label=rf"VMG ($N_{{\mathrm{{G}}}}={n_g4}$) $\kappa/\gamma = {kap}$")
+        ax2.plot(G4[m_ed], g1_ex[m_ed], "-o", color=c, ms=4.5, lw=1.2)
+        m_bad = (~m_ed) & np.isfinite(n_ex) & np.isfinite(g1_ex) & (n_ex >= 0.0) & (np.abs(g1_ex) <= 1.0)
+        if np.any(m_bad):
+            lab_bad = r"Exact Diag $G/\gamma > 12$ (not converged in $N_{\max}$)" if kap == 2 else None
+            ax1.plot(G4[m_bad], n_ex[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none", label=lab_bad)
+            ax2.plot(G4[m_bad], g1_ex[m_bad], "o", color=c, mfc="white", ms=4.5, mew=1.1, ls="none")
+        ax2.plot(G4, g1_vmg, "--^", color=c, ms=5.5, lw=1.1)
     ax2.axhline(-1.0 / 3.0, ls=":", color=GRAY, lw=0.9)
     ax1.set_ylabel(r"$N$")
     ax2.set_ylabel(r"$g^{(1)}_{1,2}$")
@@ -588,8 +632,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     ax1.legend(frameon=False, loc="upper left", fontsize=7.6)
     ax1.text(0.92, 0.08, "(a)", transform=ax1.transAxes, fontsize=11)
     ax2.text(0.92, 0.08, "(b)", transform=ax2.transAxes, fontsize=11)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_4_nonlocal.pdf", webp=ASSETS / "repro_2507_fig4_nonlocal.webp")
+    _save(fig, "fig_2507_4_nonlocal.pdf", "repro_2507_fig4_nonlocal.webp")
     plt.close(fig)
 
     # --- Fig. 6: 2D Bose-Hubbard steady-state parity & 2D Ising collapse (1x3) ---
@@ -617,9 +660,10 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     for i, L in enumerate(L_list):
         p_ss = d678[f"P_ss_L{L}"]
         scale_y = L ** (beta_is / nu_is)
-        axes[1].plot(G6, p_ss, f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
-        ins.plot(G6, p_ss * scale_y, f"-{mks_L[i % 5]}", color=cols_L[i], ms=3, lw=1.0)
-        axes[2].plot((G6 - Gc) * (L ** (1.0 / nu_is)), p_ss * scale_y, f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
+        col = cols_L[i % len(cols_L)]
+        axes[1].plot(G6, p_ss, f"-{mks_L[i % 5]}", color=col, ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
+        ins.plot(G6, p_ss * scale_y, f"-{mks_L[i % 5]}", color=col, ms=3, lw=1.0)
+        axes[2].plot((G6 - Gc) * (L ** (1.0 / nu_is)), p_ss * scale_y, f"-{mks_L[i % 5]}", color=col, ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
     ins.axvline(Gc, ls="--", color=GRAY, lw=1.0)
     ins.set_xlabel(r"$G/\gamma$", fontsize=7); ins.set_ylabel(r"$\Pi_{\mathrm{ss}} L^{\beta/\nu}$", fontsize=7); ins.tick_params(labelsize=6.5)
     axes[1].set_xlabel(r"$G/\gamma$"); axes[1].set_ylabel(r"$\Pi_{\mathrm{ss}}$")
@@ -628,8 +672,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[2].set_xlabel(r"$(G - G_c)/\gamma \cdot L^{1/\nu}$"); axes[2].set_ylabel(r"$\Pi_{\mathrm{ss}} L^{\beta/\nu}$")
     axes[2].legend(frameon=False, loc="lower left", fontsize=8.5)
     axes[2].text(0.88, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_6_parity.pdf", webp=ASSETS / "repro_2507_fig6_parity.webp")
+    _save(fig, "fig_2507_6_parity.pdf", "repro_2507_fig6_parity.webp")
     plt.close(fig)
 
     # --- Fig. 7: Critical slowing down of n(t) vs gamma t ---
@@ -654,8 +697,7 @@ def plot_all_figures(d23: dict, d4, d678: dict):
             ins7.plot(ts_dyn[m_late], n_dyn[gi, m_late], color=cmap_d(norm_d(float(G_v))), lw=1.4)
         ins7.set_xlabel(r"$\gamma t$", fontsize=7.5); ins7.set_ylabel(r"$n$ (zoom)", fontsize=7.5)
         ins7.tick_params(labelsize=7)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_7_dyn.pdf", webp=ASSETS / "repro_2507_fig7_dyn.webp")
+    _save(fig, "fig_2507_7_dyn.pdf", "repro_2507_fig7_dyn.webp")
     plt.close(fig)
 
     # --- Fig. 8: Liouvillian decay rate & dynamical scaling collapse z=2.0235 (1x3) ---
@@ -669,11 +711,12 @@ def plot_all_figures(d23: dict, d4, d678: dict):
         denom = max(abs(float(p_gc[idx2]) - p_ss), 1e-6)
         rel_p = np.abs(p_gc - p_ss) / denom
         m_t = (ts_L >= 1.0) & (ts_L <= 9.0) & (rel_p > 1e-3)
-        axes[0].semilogy(ts_L[m_t], rel_p[m_t], color=cols_L[i], lw=1.8, label=rf"${L}\times {L}$")
+        col = cols_L[i % len(cols_L)]
+        axes[0].semilogy(ts_L[m_t], rel_p[m_t], color=col, lw=1.8, label=rf"${L}\times {L}$")
 
         lam = d678[f"lam_L{L}"]
-        axes[1].plot(G6, lam, f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
-        axes[2].plot((G6 - Gc) * (L ** (1.0 / nu_is)), lam * (L**z_is), f"-{mks_L[i % 5]}", color=cols_L[i], ms=4.5, lw=1.4)
+        axes[1].plot(G6, lam, f"-{mks_L[i % 5]}", color=col, ms=4.5, lw=1.4, label=rf"${L}\times {L}$")
+        axes[2].plot((G6 - Gc) * (L ** (1.0 / nu_is)), lam * (L**z_is), f"-{mks_L[i % 5]}", color=col, ms=4.5, lw=1.4)
 
     axes[0].set_xlabel(r"$\gamma t$"); axes[0].set_ylabel(r"$|\Pi - \Pi_{\mathrm{ss}}| / |\Pi(\gamma t = 2) - \Pi_{\mathrm{ss}}|$")
     axes[0].set_xlim(1.0, 6.0); axes[0].set_ylim(0.08, 3.2)
@@ -683,10 +726,9 @@ def plot_all_figures(d23: dict, d4, d678: dict):
     axes[1].text(0.06, 0.92, "(b)", transform=axes[1].transAxes, fontsize=10)
     axes[2].set_xlabel(r"$(G - G_c) L^{1/\nu} / \gamma$"); axes[2].set_ylabel(r"$\lambda L^z$")
     axes[2].text(0.06, 0.92, "(c)", transform=axes[2].transAxes, fontsize=10)
-    fig.tight_layout()
-    savefig(fig, HERE / "fig_2507_8_gap.pdf", webp=ASSETS / "repro_2507_fig8_gap.webp")
+    _save(fig, "fig_2507_8_gap.pdf", "repro_2507_fig8_gap.webp")
     plt.close(fig)
-    print("[2507] All 6 standalone PDFs saved under benchmarks/lcgs_boson/fig_2507_*.pdf")
+    print(f"[2507] All 6 standalone PDFs saved under {out_dir}/fig_2507_*.pdf")
 
 
 def scaled_parity_crossings(G: np.ndarray, data, L_list: list[int], beta_over_nu: float) -> np.ndarray:
