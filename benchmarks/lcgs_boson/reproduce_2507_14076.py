@@ -238,31 +238,40 @@ def _ring_vmg_observe(s: WignerGaussianSum) -> tuple[Array, Array, Array]:
     return o["n_mean"], jnp.real(g1_m[0, 1] + g1_m[1, 2] + g1_m[2, 0]) / (3.0 * o["n_mean"]), o["trace"]
 
 
-def fig4_vmg_point(kappa: float, G_v: float, n_pairs: int = FIG4_PAIRS) -> Path:
-    """Dense-Cholesky VMG relaxation of the ring at one (kappa, G) from the frustrated seed; skip if saved."""
-    path = FIG4_PARTS / f"vmg_k{kappa:g}_G{G_v:g}_pairs{n_pairs}.nc"
-    if path.exists():
-        return path
-    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=float(G_v), gamma=1.0, eta=1.0, kappa=kappa)
-    t0 = time.perf_counter()
-    for dt_try, reg_try in ((0.002, 1e-5), (0.001, 1e-5), (0.0005, 1e-4)):
-        _, ts, (n_t, g1_t, tr_t) = evolve_wigner_vmg(
-            _frustrated_ring_seed(n_pairs, seed=7), spec, t_final=2.5, dt=dt_try, n_save=25, reg=reg_try,
-            preserve_trace=True, peak_normalized=False, integrator="rk4", observe=_ring_vmg_observe,
-        )
-        n_v = float(n_t[-1])
-        if np.isfinite(n_v) and 0.0 <= n_v < 100.0 and abs(float(tr_t[-1]) - 1.0) < 1e-3:
-            break
-    import xarray as xr
+class RingVmg(Config):
+    """Fig. 4 VMG relaxation of the ring at one (kappa, G), from the frustrated seed."""
 
-    run = xr.Dataset(
-        {"N": ("t", np.asarray(n_t)), "g1": ("t", np.asarray(g1_t)), "trace": ("t", np.asarray(tr_t))},
-        coords={"t": np.asarray(ts)},
-        attrs={"kappa": kappa, "G": G_v, "n_pairs": n_pairs, "dt": dt_try, "reg": reg_try, "wall_time_s": time.perf_counter() - t0},
-    )
-    write_arrays(path, run)
-    print(f"  VMG kappa={kappa:g} G={G_v:g}: N={n_v:.5f} g1={float(g1_t[-1]):.5f} dt={dt_try}", flush=True)
-    return path
+    kappa: float
+    G: float
+    n_pairs: int = FIG4_PAIRS
+    t_final: float = 2.5
+    dt: float = 0.002
+    reg: float = 1e-5
+
+    @property
+    def slug(self) -> str:
+        return f"ring-vmg-k{self.kappa:g}-G{self.G:g}"
+
+
+def run_ring_vmg(cfg: RingVmg, run: Run) -> dict[str, float]:
+    """Evolve the ring and save N, g1_12 and the trace on 10 points per unit time."""
+    spec = KerrLatticeSpec.nonlocal_ring(3, U=10.0, G=cfg.G, gamma=1.0, eta=1.0, kappa=cfg.kappa)
+    t0 = time.perf_counter()
+    with jax.enable_x64():
+        _, ts, obs = evolve_wigner_vmg(
+            _frustrated_ring_seed(cfg.n_pairs, seed=7), spec, t_final=cfg.t_final, dt=cfg.dt,
+            n_save=int(round(10 * cfg.t_final)), reg=cfg.reg, preserve_trace=True, peak_normalized=False,
+            integrator="rk4", observe=_ring_vmg_observe,
+        )
+    series = dict(zip(("t", "N", "g1", "trace"), map(np.asarray, (ts, *obs)), strict=True))
+    run.save_arrays(series, dims=dict.fromkeys(series, ("t",)))
+    return {
+        "N": series["N"][-1],
+        "g1": series["g1"][-1],
+        "trace_error": abs(series["trace"][-1] - 1.0),
+        "last_unit_change": _last_unit_change(series),
+        "wall_time_s": time.perf_counter() - t0,
+    }
 
 
 def fig4_exact_curve(kappa: float) -> Path:
@@ -280,9 +289,9 @@ def fig4_exact_curve(kappa: float) -> Path:
     return path
 
 
-def _last_unit_change(run) -> float:
-    """Largest change of N and g1_12 over the last unit of time of a saved relaxation."""
-    ts, n, g1 = (run[k].values for k in ("t", "N", "g1"))
+def _last_unit_change(series: dict[str, np.ndarray]) -> float:
+    """Largest change of N and g1_12 over the last unit of time of a relaxation."""
+    ts, n, g1 = (series[k] for k in ("t", "N", "g1"))
     i = int(np.searchsorted(ts, ts[-1] - 1.0))
     return max(abs(n[-1] - n[i]), abs(g1[-1] - g1[i]))
 
