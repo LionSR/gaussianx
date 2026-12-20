@@ -20,7 +20,23 @@ from gaussianx.observable import (
     pair_wavefunction_momentum,
     pairing_witness,
 )
-from gaussianx.vqs import QuartetGaussian
+from gaussianx.vqs import FermionGaussian, QuartetGaussian
+
+
+def test_pairing_normalizations():
+    """Both orders contribute to the anomalous norm of a single pair."""
+    with jax.enable_x64():
+        for p in (0.25, 0.5, 0.75):
+            amplitude = np.sqrt(p * (1 - p))
+            state = FermionGaussian.from_spin_block(
+                jnp.array([[1 - p, amplitude], [amplitude, p]])
+            )
+            np.testing.assert_allclose(gaussian_pairing(state), 2 * p * (1 - p), atol=1e-14)
+            np.testing.assert_allclose(gaussian_pairing_per_particle(state), 2 * (1 - p), atol=1e-14)
+            np.testing.assert_allclose(gaussian_pairing_per_particle(state) / 2, 1 - p, atol=1e-14)
+        vacuum = FermionGaussian.vacuum(2)
+        assert gaussian_pairing_per_particle(vacuum) == 0
+        assert gaussian_pairing(vacuum) == 0
 
 
 def _random_mixed_gaussian_fock(m_modes: int, seed: int):

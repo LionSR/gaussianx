@@ -395,3 +395,135 @@ def test_gaussian_bounds_domain():
     for shape, m, g in [((1,), 1, "1"), ((4,), 5, "1"), ((4,), 1, "-1")]:
         with pytest.raises(ValueError):
             eq.attractive_gaussian_bounds(shape, m, g, potential="0", gap="1")
+
+
+@pytest.mark.parametrize(
+    "coupling, h, fields, energy, number, numer, denom",
+    [
+        ("1", [[0.7, -1], [-1, 0.7]], [[0.5] * 2, [0] * 2], "-1.1", "2", 0, 1),
+        (
+            "2",
+            [[0.9625, -0.3375], [-0.3375, 0.9625]],
+            [[0.65] * 2, [0.45] * 2],
+            "-0.2",
+            "2.6",
+            41,
+            130,
+        ),
+    ],
+)
+def test_trapped_gaussian_dimer(coupling, h, fields, energy, number, numer, denom):
+    """The paired dimer has occupations 4/5 and 1/2, amplitudes 2/5 and 1/2."""
+    pytest.importorskip("flint")
+    b = eq.trapped_gaussian_bounds(h, coupling, fields)
+    assert b.energy_lower <= Decimal(energy) <= b.energy_upper
+    assert b.number_lower <= Decimal(number) <= b.number_upper
+    assert b.pairing_lower * denom <= numer <= b.pairing_upper * denom
+    assert b.pairing_lower >= 0
+    assert b.energy_upper - b.energy_lower < Decimal("1e-10")
+    assert b.number_upper - b.number_lower < Decimal("1e-10")
+    assert b.pairing_upper - b.pairing_lower < Decimal("1e-10")
+    assert b.gap_lower > 0 and b.residual_upper < (1 - b.derivative_upper) * Decimal(
+        "1e-8"
+    )
+
+
+def test_trapped_gaussian_failures():
+    pytest.importorskip("flint")
+    fields = [[0.5] * 2, [0] * 2]
+    h = [[0.7, -1], [-1, 0.7]]
+    for matrix, g, trial in (
+        ([[1, 0], [0, 2]], "1", fields),
+        ([[1, 1], [0, 2]], "1", fields),
+        (h, "1", fields[0]),
+        (h, "0", fields),
+        (h, "1", [[0.5] * 2, [-0.1] * 2]),
+        (h, "NaN", fields),
+    ):
+        with pytest.raises(ValueError):
+            eq.trapped_gaussian_bounds(matrix, g, trial)
+    # This normal state is exactly self-consistent but unstable to pairing.
+    with pytest.raises(ArithmeticError, match="contract"):
+        eq.trapped_gaussian_bounds([[2.1, -1], [-1, 2.1]], "4", fields)
+    with pytest.raises(ArithmeticError, match="contract"):
+        eq.trapped_gaussian_bounds(h, "1", [[0.51] * 2, [0] * 2])
+    with pytest.raises(ArithmeticError, match="separation"):
+        eq.trapped_gaussian_bounds([[0]], "1", [[0], [0]])
+    with pytest.raises(ArithmeticError, match="vacuum"):
+        eq.trapped_gaussian_bounds([[2]], "1", [[0], [0]])
+
+
+def test_normal_pairing_cost():
+    pytest.importorskip("flint")
+    h = [[0.7, -1], [-1, 0.7]]
+    result = eq.normal_gaussian_bounds(h, "-1", [0.5] * 2, "0.01")
+    assert result.number == 2
+    assert Decimal("0.799999999999") <= result.gap_lower <= Decimal("0.8")
+    assert 25 <= 48 * result.trace_upper < Decimal("25.0001")
+    assert result.residual_upper < Decimal("1e-12")
+    # q=25/48, D0=8/505 and the normal determinant is self-consistent.
+    assert Decimal("0.00759") < result.excess_lower <= Decimal(23 * 8) / (48 * 505)
+    with pytest.raises(ArithmeticError, match="stability"):
+        eq.normal_gaussian_bounds([[2.1, -1], [-1, 2.1]], "-4", [0.5] * 2, "0.01")
+    with pytest.raises(ArithmeticError, match="residual"):
+        eq.normal_gaussian_bounds(h, "-1", [0.51] * 2, "1e-8")
+    with pytest.raises(ArithmeticError, match="empty"):
+        eq.normal_gaussian_bounds([[1]], "-1", [0], "0.1")
+    with pytest.raises(ValueError):
+        eq.normal_gaussian_bounds(h, "-1", [0.5] * 2, "0")
+
+
+def test_pairing_cost_with_inhomogeneous_potential():
+    pytest.importorskip("flint")
+    # In the lower orbital the squared amplitudes are (4/5,1/5).
+    # Rotating it into a paired state leaves the other orbital empty.
+    # This gives N = 2 p, B/N = 1-p for p the pair probability.
+    h = [[0.2, -0.8], [-0.8, 0.8]]
+    b = eq.trapped_gaussian_bounds(h, "1", [[0.8, 0.2], [0, 0]])
+    assert b.energy_lower <= Decimal("-1.32") <= b.energy_upper
+    for p in (Decimal("0.3"), Decimal("0.95")):
+        result = eq.normal_gaussian_bounds(h, "-1", [0.8, 0.2], str(1 - p))
+        assert result.number == 2
+        assert result.gap_lower > Decimal("0.999999")
+        assert 0 < result.excess_lower <= Decimal("1.32") * (1 - p)
+
+
+@pytest.mark.parametrize("u", [-1, 1])
+def test_normal_bound_both_signs(u):
+    pytest.importorskip("flint")
+    # Keep the effective one-body matrix fixed as the interaction changes.
+    v = 0.2 - u / 2
+    b = eq.normal_gaussian_bounds([[v, -1], [-1, v]], str(u), [0.5] * 2)
+    assert b.excess_lower is None
+    target = Decimal("-1.6") - Decimal(u) / 2
+    assert b.energy_lower <= target <= b.energy_upper
+    assert b.energy_upper - b.energy_lower < Decimal("1e-10")
+    assert b.pairing_upper < Decimal("1e-10")
+    assert b.number == 2
+
+
+def test_collinear_product_enclosure():
+    pytest.importorskip("flint")
+    from gaussianx.vqs import CollinearGeminals
+
+    with jax.enable_x64():
+        h = [[0, -1], [-1, 0]]
+        # Bonding and antibonding orbitals, with an intentionally rounded frame.
+        frames = jnp.tile(jnp.array([[1.0, 1.0], [1.0, -1.0]]) * 0.70710678, (2, 1, 1))
+        dimer = CollinearGeminals(frames, jnp.array([0.0]), (True,))
+        box = eq.geminal_energy_bounds(h, "2", dimer)
+        assert box.lower <= -1 <= box.upper
+        assert box.upper - box.lower < Decimal("1e-5")
+        assert box.defect_upper > 0
+        # The optimal correlated dimer for U=4 has energy 2-sqrt(8).
+        state = CollinearGeminals(frames, jnp.array([jnp.pi / 8]), (True,)).retract()
+        box = eq.geminal_energy_bounds(h, "4", state)
+        assert box.lower <= 2 - Decimal(8).sqrt() <= box.upper
+        assert box.upper - box.lower < Decimal("1e-11")
+        expected = state.to_quartet().expect_hubbard(jnp.asarray(h), 4.0)
+        np.testing.assert_allclose(float(box.upper), expected, rtol=0, atol=1e-11)
+        singular = CollinearGeminals(jnp.zeros_like(frames), dimer.beta, dimer.occupied)
+        with pytest.raises(ArithmeticError, match="invertible"):
+            eq.geminal_energy_bounds(h, "2", singular)
+        with pytest.raises(ValueError):
+            eq.geminal_energy_bounds([[1]], "1", state)

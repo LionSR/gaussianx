@@ -31,7 +31,17 @@ def gaussian_pairing(state: FermionGaussian) -> Array:
 
 
 def gaussian_pairing_per_particle(state: FermionGaussian) -> Array:
-    r"""Pairing per particle $P_{\mathrm{pp}} = \frac{2}{N_{\mathrm{tot}}} \sum_{kl} |\langle a^\dagger_k a^\dagger_l\rangle|^2$ (`1005.5284` Figs. 18–19, 22)."""
+    r"""Pairing per particle $P_{\mathrm{pp}} = 2\|F\|_F^2/\langle N\rangle$.
+
+    Here $F_{kl}=\langle c_k c_l\rangle$ and the norm sums over both
+    orders of each pair. The denominator is floored at $10^{-12}$, so
+    the vacuum gives zero. The normalization of
+    `gaussian_pairing` instead uses the number of modes $M$.
+    On a half-filled spinful lattice $M=2\langle N\rangle$.
+    The trapped comparisons of arXiv:1005.5284 use
+    $P_{\mathrm{pp}}/2=\|F\|_F^2/\langle N\rangle$, which agrees with
+    Eq. (28) at that filling.
+    """
     F = state.pairing_matrix
     n_tot = jnp.real(jnp.trace(state.density_matrix))
     return (2.0 / jnp.maximum(n_tot, 1.0e-12)) * jnp.sum(jnp.abs(F) ** 2)

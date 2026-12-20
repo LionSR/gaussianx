@@ -34,6 +34,9 @@ For related results in generalized Hartree–Fock theory see
 We give the argument at fixed mean number since the inequalities in the
 proof also give computable error bounds.
 
+For a nonuniform external potential at fixed chemical potential, see
+[the Hubbard model in a trap](hubbard_trap.md).
+
 ## Reduction to occupation numbers
 
 Let $\rho_x$ be half the trace of the local spin density matrix and

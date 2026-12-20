@@ -22,7 +22,7 @@ from .. import solvers
 from ..driver.evolution import relax_stationary
 from ..gaussian import fermions
 from ..observable.mean_field import bcs_at_filling, bcs_at_potential, thermal_gap
-from ..vqs import FermionGaussian
+from ..vqs import CollinearGeminals, FermionGaussian
 
 
 class Uniform(NamedTuple):
@@ -383,6 +383,13 @@ def singlet_gibbs(
     )
 
 
+def _endpoint(z, up):
+    """Round a real ball outwards to fourteen decimal places."""
+    scaled = z * 10**14
+    integer = scaled.upper().ceil() if up else scaled.lower().floor()
+    return Decimal(f"{int(integer.unique_fmpz())}e-14")
+
+
 class GaussianBounds(NamedTuple):
     r"""Outward bounds for the total minimum and its mean double occupancy."""
 
@@ -452,11 +459,6 @@ def attractive_gaussian_bounds(
     if not all(x.is_finite() for x in values) or values[0] <= 0 or values[2] < 0:
         raise ValueError("Require finite inputs with g > 0 and gap >= 0.")
 
-    def endpoint(z, up):
-        scaled = z * 10**14
-        integer = scaled.upper().ceil() if up else scaled.lower().floor()
-        return Decimal(f"{int(integer.unique_fmpz())}e-14")
-
     with ctx.workprec(192):
         g, mu, delta = (arb(str(v)) for v in values)
         # Exact crystal momenta. Repeated energies keep their multiplicities.
@@ -506,8 +508,469 @@ def attractive_gaussian_bounds(
         d_lo = (kinetic - radius - upper) / (g * volume)
         d_hi = (kinetic + radius - lower) / (g * volume)
         return GaussianBounds(
-            endpoint(lower, False),
-            endpoint(upper, True),
-            endpoint(d_lo, False),
-            endpoint(d_hi, True),
+            _endpoint(lower, False),
+            _endpoint(upper, True),
+            _endpoint(d_lo, False),
+            _endpoint(d_hi, True),
+        )
+
+
+class TrapBounds(NamedTuple):
+    r"""Outward bounds for a Gaussian minimum at fixed external potential.
+
+    The energy includes the external potential. Pairing is the squared
+    Frobenius norm of the anomalous matrix divided by the mean number.
+    The gap is a bound for the one-body Bogoliubov operator. The residual
+    and derivative refer to the real density and pair fields in Euclidean norm.
+    """
+
+    energy_lower: Decimal
+    energy_upper: Decimal
+    number_lower: Decimal
+    number_upper: Decimal
+    pairing_lower: Decimal
+    pairing_upper: Decimal
+    gap_lower: Decimal
+    residual_upper: Decimal
+    derivative_upper: Decimal
+
+
+def _frob_bound(matrix):
+    """Frobenius norm bound, also for entries whose balls contain zero."""
+    from flint import arb
+
+    return sum((t.abs_upper() ** 2 for t in matrix.entries()), arb(0)).sqrt().upper()
+
+
+def _real_inputs(h, attraction, data, *, pair):
+    """Validate a real one-particle matrix and trial fields as decimals."""
+    from decimal import InvalidOperation
+
+    import numpy as np
+
+    H, z = np.asarray(h, dtype=object), np.asarray(data, dtype=object)
+    if H.ndim != 2 or not len(H) or H.shape[0] != H.shape[1]:
+        raise ValueError("Require a nonempty square matrix.")
+    if z.shape != ((2, len(H)) if pair else (len(H),)):
+        raise ValueError("The size of the fields must agree with the matrix.")
+    try:
+        H, z = (
+            np.vectorize(lambda a: Decimal(str(a)), otypes=[object])(m) for m in (H, z)
+        )
+        g = Decimal(str(attraction))
+    except InvalidOperation as exc:
+        raise ValueError("Input must consist of real numbers.") from exc
+    if (
+        not all(a.is_finite() for a in (*H.flat, *z.flat, g))
+        or g <= 0
+        or not np.array_equal(H, H.T)
+    ):
+        raise ValueError(
+            "Require real symmetric h, finite fields and positive attraction."
+        )
+    return H, g, z
+
+
+def _spectrum(matrix):
+    """Bound the defect relative to an exactly orthogonal diagonalization."""
+    import numpy as np
+    from flint import arb, arb_mat
+
+    values, columns = np.linalg.eigh(np.asarray(matrix.tolist(), dtype=float))
+    if not (
+        np.all(np.isfinite(values))
+        and np.all(np.isfinite(columns))
+        and np.all(np.diff(values) >= 0)
+    ):
+        raise ArithmeticError("No ordered finite trial spectrum.")
+    eigen = [arb(float(v)) for v in values]
+    basis = arb_mat(columns.tolist())
+    eye = arb_mat(np.eye(len(values)).tolist())
+    eta = _frob_bound(basis.transpose() * basis - eye)
+    if not eta < 1:
+        raise ArithmeticError("The approximate eigenbasis is singular.")
+    change = eta * (2 + eta)
+    diagonal = arb_mat(np.diag(values).tolist())
+    eps = _frob_bound(matrix - basis * diagonal * basis.transpose()) + change * max(
+        abs(v) for v in eigen
+    )
+    d = min(abs(v) for v in eigen)
+    if not d > eps:
+        raise ArithmeticError("No spectral separation at zero.")
+    return eigen, basis, columns, d, eps, change, eta
+
+
+def _gram_bound(gram):
+    """Propose an upper bound and verify it after a change of basis."""
+    import numpy as np
+    from flint import arb, arb_mat
+
+    mid = np.asarray(gram.tolist(), dtype=float)
+    eye = np.eye(len(mid))
+    s = float(np.linalg.eigvalsh(mid)[-1]) + 1e-6
+    factor = np.linalg.cholesky(s * eye - mid)
+    change = arb_mat(np.linalg.solve(factor, eye).tolist())
+    unit = arb_mat(eye.tolist())
+    defect = unit - change * (unit * arb(s) - gram) * change.transpose()
+    if not _frob_bound(defect) < 1:
+        raise ArithmeticError("Could not verify the Gram matrix bound.")
+    return arb(s)
+
+
+def _response_bound(basis, eigen, g):
+    r"""Bound the Gram matrix for the derivative of the positive projector.
+
+    The columns need not be exactly orthogonal here. The perturbation
+    from their polar factor is accounted for by the caller.
+    """
+    from flint import arb_mat
+
+    n = len(eigen) // 2
+    gram = arb_mat(2 * n, 2 * n)
+    # Each opposite-sign eigenpair contributes one rank-one matrix.
+    # Group by negative level to avoid a 2n by n² allocation.
+    rows = basis.tolist()
+    for i, negative in enumerate(eigen[:n]):
+        weight = [(g / (positive - negative)).sqrt() for positive in eigen[n:]]
+        a, b = [], []
+        for top, bottom in zip(rows[:n], rows[n:], strict=True):
+            for j, w in enumerate(weight, n):
+                a.append((bottom[i] * bottom[j] - top[i] * top[j]) * w)
+                b.append((top[i] * bottom[j] + bottom[i] * top[j]) * w)
+        matrix = arb_mat(2 * n, n, a + b)
+        gram += matrix * matrix.transpose()
+
+    return _gram_bound(gram)
+
+
+def trapped_gaussian_bounds(
+    h,
+    attraction: str,
+    fields,
+    *,
+    radius: str = "1e-8",
+) -> TrapBounds:
+    r"""Enclose the attractive Gaussian minimum at fixed potential.
+
+    For a finite connected graph with real symmetric hopping, minimize
+    $\sum_{ij\sigma}h_{ij}c_{i\sigma}^\dagger c_{j\sigma}
+    -g\sum_i n_{i\uparrow}n_{i\downarrow}$ over Gaussian states.
+    The diagonal of $h$ includes the potential. The theorem of Bach,
+    Lieb and Solovej reduces the problem to a convex minimization in
+    the local charge and squared length of the local charge-pair field.
+    A contraction test on a ball in the real fields identifies the
+    minimizing state up to a global phase. See the user guide for the
+    proof and the distinction from a fixed-mean-number problem.
+
+    This is a host calculation using the optional `certify` extra.
+    Decimal strings specify the inputs. Other entries are interpreted
+    by their decimal string representations.
+
+    Parameters
+    ----------
+    h
+        Real symmetric one-particle matrix of shape $(V,V)$.
+    attraction
+        Positive coupling $g$.
+    fields
+        Two rows of length $V$ giving approximate local densities per
+        spin and nonnegative pair amplitudes as in `singlet_fields`.
+    radius
+        Radius of the proposed Euclidean ball around the supplied fields.
+
+    Returns
+    -------
+    TrapBounds
+        Bounds on the grand potential, number and normalized pairing
+        of a global minimizer, with diagnostics for the proof.
+
+    Raises
+    ------
+    ValueError
+        If the input is outside the domain of the test.
+    ArithmeticError
+        If the gap, contraction or positive particle number cannot be
+        proved. Failure of this test makes no statement about optimality.
+    """
+    import numpy as np
+    from flint import arb, arb_mat, ctx
+    from scipy.sparse.csgraph import connected_components
+
+    H, g0, z = _real_inputs(h, attraction, fields, pair=True)
+    n = len(H)
+    r0 = Decimal(str(radius))
+    if not r0.is_finite() or r0 <= 0 or any(t < 0 for t in z[1]):
+        raise ValueError("Require nonnegative pairing and a positive radius.")
+    if connected_components(H != 0, directed=False, return_labels=False) != 1:
+        raise ValueError("The hopping graph must be connected.")
+
+    with ctx.workprec(192):
+        g, r = arb(str(g0)), arb(str(r0))
+        rho, pair = [[arb(str(a)) for a in row] for row in z]
+        K = arb_mat(2 * n, 2 * n)
+        for i, j in np.ndindex(n, n):
+            v = arb(str(H[i, j]))
+            if i == j:
+                v -= g * rho[i]
+                K[i, n + i] = K[n + i, i] = g * pair[i]
+            K[i, j], K[n + i, n + j] = v, -v
+        eigen, Q, columns, d, eps, change, eta = _spectrum(K)
+        if not eigen[n - 1] < 0 < eigen[n]:
+            raise ArithmeticError("No spectral separation at zero.")
+        Qp = arb_mat(columns[:, n:].tolist())
+        gap = d - eps - g * r
+        if not gap > 0:
+            raise ArithmeticError(
+                "Could not separate the positive and negative spectra on the ball."
+            )
+        P = Qp * Qp.transpose()
+        mapped = [(1 - P[i, i] + P[i + n, i + n]) / 2 for i in range(n)]
+        mapped += [P[i, n + i] for i in range(n)]
+        center_error = change + eps / (2 * gap)
+        diff = arb_mat(
+            1, 2 * n, [x - y for x, y in zip(mapped, rho + pair, strict=True)]
+        )
+        residual = _frob_bound(diff) + center_error / arb(2).sqrt()
+        derivative = _response_bound(Q, eigen, g)
+        derivative += (
+            g * change * (1 + (1 + eta) ** 2) / (2 * d) + g * (eps + g * r) / gap**2
+        )
+        if not (derivative < 1 and residual < (1 - derivative) * r):
+            raise ArithmeticError(
+                "The real singlet map did not contract the proposed ball into itself."
+            )
+
+        # A posteriori distance to the true fixed point and its projector.
+        distance = residual / (1 - derivative)
+        error = center_error + g * distance / (arb(2).sqrt() * gap)
+        number = 2 * sum(mapped[:n])
+        Nlo = number - arb(2 * n).sqrt() * error
+        Nhi = number + arb(2 * n).sqrt() * error
+        if not Nlo > 0:
+            raise ArithmeticError(
+                "Cannot bound the pairing per particle near the vacuum."
+            )
+        F = (
+            (2 * sum(P[i, n + j] ** 2 for i, j in np.ndindex(n, n)))
+            .nonnegative_part()
+            .sqrt()
+        )
+        # The positive spectral sum is sqrt(n)-Lipschitz in Frobenius norm.
+        center = sum(arb(str(H[i, i])) for i in range(n)) - sum(eigen[n:])
+        center += g * (sum(x * x for x in rho + pair) - sum(rho))
+        dE = arb(n).sqrt() * eps
+        return TrapBounds(
+            _endpoint(center - dE - g * residual * distance, False),
+            _endpoint(center + dE, True),
+            _endpoint(Nlo, False),
+            _endpoint(Nhi, True),
+            _endpoint((F - error).max(arb(0)) ** 2 / Nhi, False),
+            _endpoint((F + error) ** 2 / Nlo, True),
+            _endpoint(gap, False),
+            _endpoint(residual, True),
+            _endpoint(derivative, True),
+        )
+
+
+class NormalBounds(NamedTuple):
+    r"""Global energy and pairing bounds from a normal trial state.
+
+    The gap and particle number refer to the normal trial determinant.
+    The trace constant includes the absolute coupling, and the
+    residual bounds the norm of the mismatch in the local density per spin.
+    """
+
+    energy_lower: Decimal
+    energy_upper: Decimal
+    pairing_upper: Decimal
+    excess_lower: Decimal | None
+    number: int
+    gap_lower: Decimal
+    trace_upper: Decimal
+    residual_upper: Decimal
+
+
+def normal_gaussian_bounds(
+    h, u: str, density, pairing_min: str | None = None
+) -> NormalBounds:
+    r"""Enclose a normal minimum and bound the cost of nonzero pairing.
+
+    The interaction is $u\sum_i n_{i\uparrow}n_{i\downarrow}$ with either sign.
+    Use decimal inputs as in `trapped_gaussian_bounds`. For any even quasifree state with
+    $\|F\|_F^2/\langle N\rangle\ge p>0$ the excess over the unrestricted
+    Gaussian minimum is at least `excess_lower`. The estimate uses the
+    one-body gap and a weighted trace inequality. It allows variations of
+    particle number and all spin components, including triplet pairing.
+    Requires the `certify` extra.
+
+    Parameters
+    ----------
+    h
+        Real symmetric one-particle matrix including the potential.
+    u
+        Signed, nonzero Hubbard interaction.
+    density
+        Approximate density per spin, with one entry per site.
+    pairing_min
+        Optional positive threshold $p$ for the squared anomalous norm per
+        particle. If omitted, `excess_lower` is `None`.
+
+    Returns
+    -------
+    NormalBounds
+        Bounds on the minimum total energy and the pairing per particle at
+        that minimum. The excess bound, when requested, is in total energy
+        units and the number is that of the trial determinant.
+
+    Raises
+    ------
+    ArithmeticError
+        If the determinant is empty or the test fails to establish
+        a positive cost. A gap alone does not suffice.
+    """
+    from flint import arb, arb_mat, ctx
+
+    interaction = Decimal(str(u))
+    H, g0, x = _real_inputs(h, interaction.copy_abs(), density, pair=False)
+    threshold = None if pairing_min is None else Decimal(str(pairing_min))
+    if threshold is not None and (not threshold.is_finite() or threshold <= 0):
+        raise ValueError("The pairing threshold must be positive.")
+    n = len(H)
+    with ctx.workprec(192):
+        coupling, g = arb(str(interaction)), arb(str(g0))
+        rho = [arb(str(a)) for a in x]
+        A = arb_mat([[arb(str(a)) for a in row] for row in H])
+        for i in range(n):
+            A[i, i] += coupling * rho[i]
+        eigen, Q, columns, d, eps, change, eta = _spectrum(A)
+        gap = d - eps
+        m = sum(v < 0 for v in eigen)
+        if not m:
+            raise ArithmeticError("The normal determinant is empty.")
+        occupied = arb_mat(columns[:, :m].tolist())
+        P = occupied * occupied.transpose()
+        mismatch = arb_mat(1, n, [P[i, i] - rho[i] for i in range(n)])
+        residual = _frob_bound(mismatch) + change + eps / (2 * gap)
+
+        # The map M -> diag(M) in the eigenbasis of the normal field.
+        gram = arb_mat(n, n)
+        rows = Q.tolist()
+        for i, a in enumerate(eigen):
+            weights = [(g / (abs(a) + abs(b))).sqrt() for b in eigen]
+            block = arb_mat(
+                [
+                    [row[i] * v * w for v, w in zip(row, weights, strict=True)]
+                    for row in rows
+                ]
+            )
+            gram += block * block.transpose()
+        q = _gram_bound(gram) + g * change * (1 + (1 + eta) ** 2) / (2 * d)
+        # |A| >= (1 - eps/d) |W Lambda W^T| for the exact polar factor W.
+        q /= 1 - eps / d
+        if not q < 1:
+            raise ArithmeticError(
+                "The weighted trace inequality does not imply stability."
+            )
+        center = 2 * sum(eigen[:m]) - coupling * sum(a * a for a in rho)
+        error = 2 * arb(m).sqrt() * eps + g * residual**2
+        loss = g * q * residual**2 / (1 - q)
+        spread = 4 * loss / ((1 - q) * gap)
+        if not spread < 2 * m:
+            raise ArithmeticError("The residual does not exclude the vacuum.")
+        excess_lower = None
+        if threshold is not None:
+            p = arb(str(threshold))
+            excitation = gap * (2 * m) * p / (1 + p)
+            excess = (1 - q) * excitation - 2 * residual * (g * q * excitation).sqrt()
+            if not excess > 0:
+                raise ArithmeticError(
+                    "The residual is too large to prove a positive cost."
+                )
+            excess_lower = _endpoint(excess, False)
+        return NormalBounds(
+            _endpoint(center - error - loss, False),
+            _endpoint(center + error, True),
+            _endpoint(spread / (2 * m - spread), True),
+            excess_lower,
+            2 * m,
+            _endpoint(gap, False),
+            _endpoint(q, True),
+            _endpoint(residual, True),
+        )
+
+
+class GeminalEnergy(NamedTuple):
+    r"""Total energy interval for a particular normalized trial state."""
+
+    lower: Decimal
+    upper: Decimal
+    defect_upper: Decimal
+
+
+def geminal_energy_bounds(h, u: str, state: CollinearGeminals) -> GeminalEnergy:
+    r"""Enclose the energy of the product with the nearest orthogonal frames.
+
+    The inputs are real, and the spin order is down, up. Replace each
+    numerical frame $Q$ by its orthogonal polar factor $W$. Every entry
+    changes by at most $\|Q^TQ-I\|_F$ by comparison of singular values.
+    The energy is evaluated in real ball arithmetic with this uncertainty.
+    The upper endpoint is a variational bound at the specified particle
+    number and exact spin balance. The lower endpoint concerns the trial
+    state only. The optional `certify` extra is required.
+
+    Parameters
+    ----------
+    h
+        Real symmetric one-body matrix including any potential.
+    u
+        Signed coefficient of the unshifted Hubbard interaction.
+    state
+        A nonempty product of collinear geminals. Entries of the two
+        frames and the angles are interpreted as their decimal strings.
+
+    Returns
+    -------
+    GeminalEnergy
+        Outward bounds and the larger of the two frame defects.
+    """
+    import numpy as np
+    from flint import arb, arb_mat, ctx
+
+    n = 2 * len(state.occupied)
+    H = np.asarray(h)
+    X = np.asarray(state.orbitals)
+    angles = np.asarray(state.beta)
+    if (
+        H.shape != (n, n)
+        or X.shape != (2, n, n)
+        or angles.shape != (sum(state.occupied),)
+        or not any(state.occupied)
+        or not np.array_equal(H, H.T)
+        or any(np.iscomplexobj(a) for a in (H, X, angles))
+    ):
+        raise ValueError(
+            "Expected real hopping and two real frames on an even number of sites."
+        )
+    with ctx.workprec(192):
+
+        def balls(a):
+            result = np.vectorize(lambda x: arb(str(x)), otypes=[object])(a)
+            if not all(v.is_finite() for v in result.flat):
+                raise ValueError("Use finite inputs.")
+            return result
+
+        eye = arb_mat(np.eye(n).tolist())
+        frames = balls(X)
+        defect = arb(0)
+        for q in frames:
+            Q = arb_mat(q.tolist())
+            err = _frob_bound(Q.transpose() * Q - eye)
+            if not err < 1:
+                raise ArithmeticError("Could not verify an invertible orbital frame.")
+            defect = defect.max(err)
+            q += arb(0, err)
+        trial = CollinearGeminals(frames, balls(angles), state.occupied)
+        energy = trial._hubbard_energy(balls(H), balls(np.asarray(u)).item(), np)
+        return GeminalEnergy(
+            _endpoint(energy, False), _endpoint(energy, True), _endpoint(defect, True)
         )

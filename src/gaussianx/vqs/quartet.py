@@ -647,16 +647,20 @@ class CollinearGeminals(VariationalState):
         Within a geminal replace this product by the square of the amplitude
         for both electrons to occupy the site. No four-index tensor is needed.
         """
-        v = self.orbitals[:, :, 2*self._index]
-        w = self.orbitals[:, :, 2*self._index+1]
-        a = v * jnp.cos(self.beta)
-        b = w * jnp.sin(self.beta)
-        d = a*a + b*b
+        return self._hubbard_energy(hopping, U, jnp)
+
+    def _hubbard_energy(self, hopping, U, xp):
+        """Use the same formula for JAX arrays and host arrays of real balls."""
+        v = self.orbitals[:, :, 2 * self._index]
+        w = self.orbitals[:, :, 2 * self._index + 1]
+        a = v * xp.cos(self.beta)
+        b = w * xp.sin(self.beta)
+        d = a * a + b * b
         down, up = d.sum(axis=2)
-        pair = a[0]*v[1] - b[0]*w[1]
-        doublon = down*up + (pair*pair - d[0]*d[1]).sum(axis=1)
-        kinetic = jnp.sum(a * (hopping @ a) + b * (hopping @ b)).real
-        return kinetic + jnp.sum(U * doublon)
+        pair = a[0] * v[1] - b[0] * w[1]
+        doublon = down * up + (pair * pair - d[0] * d[1]).sum(axis=1)
+        kinetic = xp.sum(a * (hopping @ a) + b * (hopping @ b)).real
+        return kinetic + xp.sum(doublon * U)
 
     def retract(self) -> "CollinearGeminals":
         r"""Return the orthogonal polar factors and the unchanged angles."""

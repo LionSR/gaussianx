@@ -102,6 +102,8 @@ The **vacuum** has $\Delta_R = 0$, $\Gamma_b = I$, $\Gamma_m = -\sigma$, and $\G
 
 **Pure Gaussian states** satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$. Never enforce purity on a thermal physical block. Convert external sign or order conventions only at the import boundary.
 
+For fermions write $F_{ij}=\langle c_i c_j\rangle$ and include both orders of the indices in $\|F\|_F^2$. The measure `gaussian_pairing` in [Kraus and Cirac, Eq. (28)](https://arxiv.org/abs/1005.5284v2) is $2\|F\|_F^2/N_f$, where $N_f$ counts physical modes. The function `gaussian_pairing_per_particle` gives $2\|F\|_F^2/\langle N\rangle$ for $\langle N\rangle\geq10^{-12}$ and uses a denominator of $10^{-12}$ below this threshold. For the trap plots the benchmark divides this last value by two. This yields the normalization of Eq. (28) at one particle per site on a spinful lattice.
+
 ## Pure, thermal, and transformed states
 
 Pure states have the form $|\Psi_{\mathrm{GS}}\rangle = U_{\mathrm{GS}}|0\rangle$ and $|\Psi_{\mathrm{NGS}}\rangle = U_S|\Psi_{\mathrm{GS}}\rangle$. Thermal Gaussian reference states are
