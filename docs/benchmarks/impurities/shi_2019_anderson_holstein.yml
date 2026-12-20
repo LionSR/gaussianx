@@ -382,4 +382,4 @@ audit:
   by: Claude Opus 5.5 (independent audit agent)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/pull/360
-  digest: sha256:9d3e92a1faa6334c
+  digest: sha256:22a0fdcc370d1193
