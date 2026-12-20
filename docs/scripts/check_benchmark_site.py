@@ -243,6 +243,11 @@ def check_theories(page, site):
     page.goto(f"{url}?view-{key}=published,{second}#{task['anchor']}")
     check_panels(second)
     assert published.bounding_box()["x"] < theory.bounding_box()["x"]
+    page.set_viewport_size({"width": 375, "height": 800})
+    assert published.bounding_box()["y"] < theory.bounding_box()["y"]
+    assert abs(published.bounding_box()["x"] - theory.bounding_box()["x"]) < 1
+    page.set_viewport_size({"width": 1280, "height": 800})
+    assert published.bounding_box()["x"] < theory.bounding_box()["x"]
 
 
 def check_scores(page, scores, task, group):
@@ -268,7 +273,14 @@ def check_scores(page, scores, task, group):
     numbers = scores.locator(".fig-values")
     numbers.wait_for()
     assert observable.get_attribute("aria-expanded") == "true"
-    assert scores.get_by_role("button", name="Values", pressed=True).is_visible()
+    # The offline test server blocks the chart CDN. Preserve the active
+    # numerical view and the interval counts across a viewport change.
+    assert scores.get_by_role("button", name="Numbers", pressed=True).is_visible()
+    assert scores.get_by_text("Plot unavailable.", exact=False).is_visible()
+    assert numbers.locator("thead small").first.is_visible()
+    assert numbers.locator("thead small").first.bounding_box()["width"] > 30
+    page.set_viewport_size({"width": 1280, "height": 800})
+    assert scores.get_by_role("button", name="Numbers", pressed=True).is_visible()
     assert numbers.locator("tbody td[title]").evaluate_all(
         "cells => cells.map(c => c.title)"
     ) == [p["id"] for p in measurements]

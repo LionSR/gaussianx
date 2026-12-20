@@ -116,9 +116,9 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 <span>Measurements</span>
 {% endif %}
 </div>
-<div class="table-data" role="region" aria-label="Errors on shared measurements" tabindex="0">
+<div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
 <table>
-<thead{% if not available %} hidden{% endif %}><tr><th scope="col">Observable</th><th scope="col">Common points</th>
+<thead{% if not available %} hidden{% endif %}><tr><th scope="col">Observable</th><th scope="col">Points</th>
 {% for key in task.theories %}
 <th scope="col" data-score="{{ key|e }}">{{ page.theories[key].label|e }}</th>
 {% endfor %}
@@ -130,11 +130,12 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 {% if group.exclusion %}
 <td class="fig-excluded" colspan="{{ task.theories|length + 1 }}">{{ group.exclusion|e }}{% if group.total > 1 %} · {{ group.total }} points{% endif %}</td>
 {% else %}
-<td class="fig-common">{{ group.common }}{% if group.common != group.total %}/{{ group.total }}{% endif %}</td>
+<td class="fig-common">{% if group.methods %}{{ group.common }}{% if group.common != group.total %}/{{ group.total }}{% endif %} {{ "shared" if group.methods > 1 else "usable" }}{% else %}—{% endif %}</td>
 {% for key, score in group.scores.items() %}
 <td data-score="{{ key|e }}" data-label="{{ page.theories[key].label|e }}"{% if score.count %} data-within="{{ score.within }}/{{ score.count }}"{% endif %}>
 {% if score.mae is not none %}
-<span class="fig-error">{% if score.lowest_mae %}<strong>{% endif %}{{ "%.4g"|format(score.mae) }}{% if score.lowest_mae %}</strong>{% endif %}</span>
+<span class="fig-error">{{ "%.4g"|format(score.mae) }}</span>
+{% if score.reference %}<span class="fig-fit-count">({{ score.count }}/{{ group.total }})</span>{% endif %}
 {% else %}
 <span class="fig-unresolved">{% if score.missing == group.total %}No prediction{% elif score.usable %}No shared points{% else %}Inconclusive{% endif %}</span>
 {% endif %}
@@ -149,7 +150,7 @@ GaussianX{% if panel.label is defined %} · {{ panel.label|e }}{% endif %}
 
 {% if available and has_reference %}
 <div class="fig-key" markdown="span">
-The calibration uses its own points.
+Parentheses give the number of measurements used for the calibration curve.
 </div>
 {% endif %}
 <details class="fig-resources" markdown="1">

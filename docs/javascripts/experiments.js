@@ -15,11 +15,8 @@
     for (const [key, name] of Object.entries(items)) {
       const button = element("button", name);
       button.type = "button";
-      button.setAttribute("aria-pressed", String(group.childElementCount === 0));
-      button.addEventListener("click", () => {
-        for (const child of group.children) child.setAttribute("aria-pressed", String(child === button));
-        change(key);
-      });
+      button.value = key;
+      button.addEventListener("click", () => change(key));
       group.append(button);
     }
     return group;
@@ -75,6 +72,18 @@
     return reason[a.reason] ?? a.reason.replaceAll("_", " ");
   }
 
+  function finding(a) {
+    if (a.finding === "within" || a.finding === "outside") {
+      const result = a.finding === "within" ? "Within" : "Outside";
+      return a.included ? result : result + " · Not in mean";
+    }
+    return diagnostic(a);
+  }
+
+  function flagged(a) {
+    return a.prediction != null && a.finding === "inconclusive" && a.reason !== "no_reported_width";
+  }
+
   function byPoint(points, axes, methods, intervals) {
     const table = element("table", undefined, "fig-values");
     const header = table.createTHead().insertRow();
@@ -125,7 +134,7 @@
         if (a.residual != null) {
           td.append(element("small", "Δ " + (a.residual > 0 ? "+" : "") + number(a.residual)));
         }
-        if (a.reason && !commonReason) td.append(element("small", diagnostic(a)));
+        if (!commonReason) td.append(element("small", finding(a)));
       }
     }
     const view = element("div", undefined, "fig-numbers");
@@ -165,7 +174,7 @@
     if (!a) return label;
     return label + "\n" + theory + " " + number(a.prediction)
       + (a.se == null ? "" : " ± " + number(a.se)) + "\nΔ " + number(a.residual)
-      + (a.reason ? "\n" + diagnostic(a) : "");
+      + "\n" + finding(a);
   }
 
   function profile(values, xTitle, residual, {ink, muted, blue, rust}) {
@@ -187,7 +196,7 @@
           shape: {condition: {test: "datum.unresolved", value: "cross"}, value: "diamond"},
         }},
     ];
-    // Use a single horizontal baseline, including where a theory is missing.
+    // Experimental error bars about zero refer to actual differences only.
     if (residual) layers.unshift({
       mark: {type: "rule", color: muted, strokeWidth: 1},
       encoding: {x: null, y: {datum: 0, type: "quantitative"}},
@@ -239,7 +248,8 @@
     const palette = {ink, muted, blue: color("blue"), rust: color("rust")};
     const [ix, iy] = chart.axes;
     const map = iy !== undefined;
-    const panels = map && !residual ? new Map([[null, "Experiment"], ...methods]) : methods;
+    const panels = (map && !residual) || !methods.size
+      ? new Map([[null, "Experiment"], ...methods]) : methods;
     const labels = [...panels.values()];
     const limit = Math.max(1, Math.floor(width / 238));
     const columns = Math.ceil(panels.size / Math.ceil(panels.size / limit));
@@ -255,14 +265,15 @@
     }) : points;
     const values = displayed.flatMap((p, i) => [...panels].map(([key, theory]) => {
       const a = key === null ? null : p.predictions[key];
-      const estimate = !a ? p.value : residual ? a.residual : a.prediction;
+      const estimate = a ? (residual ? a.residual : a.prediction) : (map ? p.value : null);
       const x = measuredX ? p.x[ix] : i + 1;
       const item = {theory, x, estimate, label: observationLabel(p, axes, theory, a),
-        unresolved: a?.finding === "inconclusive" && a.reason !== "no_reported_width"};
+        unresolved: a != null && flagged(a)};
       if (map) {
         const row = p.x[iy];
         return {...item, row, left: x - 0.5, right: x + 0.5, bottom: row - 0.5, top: row + 0.5};
       }
+      if (residual && estimate == null) return {...item, y: null, low: null, high: null};
       const y = residual ? 0 : p.value;
       return {...item, y, low: p.lo == null ? null : y - p.lo, high: p.hi == null ? null : y + p.hi};
     }));
@@ -299,10 +310,18 @@
     const map = chart.axes.length === 2;
     const buttons = options("Inspect measurements", {
       values: "Values", residuals: "Residuals", numbers: "Numbers",
-    }, (key) => { mode = key; draw(); });
+    }, (key) => { selectMode(key); draw(); });
+    selectMode(mode);
     const controls = element("div", undefined, "fig-point-controls");
     controls.append(buttons, series.select, help);
     host.replaceChildren(controls, plot);
+
+    function selectMode(key) {
+      mode = key;
+      for (const button of buttons.children) {
+        button.setAttribute("aria-pressed", String(button.value === mode));
+      }
+    }
 
     function numbers() {
       series.select.hidden = true;
@@ -318,29 +337,37 @@
       view = null;
       if (mode === "numbers") return numbers();
       const slice = series.current();
-      const incomplete = slice.some(p => Object.values(p.predictions)
-        .some(a => a.finding === "inconclusive" && a.reason !== "no_reported_width"));
+      const visible = new Map([...methods].filter(([key]) =>
+        slice.some(p => p.predictions[key].prediction != null)));
+      buttons.querySelector('[value="residuals"]').disabled = !visible.size;
+      if (!visible.size && mode === "residuals") selectMode("values");
+      const warnings = new Set(slice.flatMap(p => Object.values(p.predictions)
+        .filter(flagged).map(diagnostic)));
       const legend = [];
       if (chart.inversion) legend.push("Opposite displacements count once");
-      if (!map) legend.push("○ Experiment", "◆ Theory");
-      if (incomplete) legend.push("+ Inconclusive");
+      if (!visible.size) legend.push("No predictions at these settings");
+      else if (!map) legend.push("○ Experiment", "◆ Theory");
+      if (warnings.size) legend.push("+ " + (warnings.size === 1 ? [...warnings][0] : "Inconclusive"));
       if (mode === "residuals" && !map) legend.push("Prediction − experiment");
-      if (slice.every(p => p.lo == null)) legend.push("No intervals reported");
+      if (slice.every(p => p.lo == null || p.hi == null)) legend.push("No experimental intervals reported");
       help.textContent = legend.join("   ");
       series.select.hidden = series.select.length < 2;
       plot.textContent = "Loading plot…";
       try {
         await loadGraphics();
         if (current !== version || !host.isConnected) return;
-        const spec = specification(slice, axes, methods, mode === "residuals", host.clientWidth, chart);
+        const spec = specification(slice, axes, visible, mode === "residuals", host.clientWidth, chart);
         const runtime = window.vega.parse(window.vegaLite.compile(spec).spec);
         plot.replaceChildren();
         view = new window.vega.View(runtime, {renderer: "svg", hover: false}).initialize(plot);
         await view.runAsync();
       } catch {
         if (current !== version) return;
+        view?.finalize();
+        view = null;
+        selectMode("numbers");
         numbers();
-        help.textContent = "Plot unavailable. Δ is prediction minus experiment.";
+        help.prepend("Plot unavailable. ");
       }
     }
 
@@ -349,7 +376,7 @@
       const width = Math.floor(entry.contentRect.width);
       if (width > 0 && width !== size) {
         size = width;
-        draw();
+        if (mode !== "numbers") draw();
       }
     });
     const theme = new MutationObserver(() => { if (mode !== "numbers") draw(); });

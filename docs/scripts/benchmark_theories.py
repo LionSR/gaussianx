@@ -145,10 +145,27 @@ def observations(task: dict, root: Path) -> dict:
     for record in measurements.values():
         if absent := task["theories"].keys() - record["predictions"].keys():
             raise ValueError(f"{name}: {sorted(absent)} must report each ID, including missing predictions")
+    # The table and the reader's point-by-point view must use identical IDs.
+    for series in groups.values():
+        _mark_comparison_points(task["theories"], series)
     data = dict(task=task["id"], coordinates=list(coords.values()), groups=dict(groups))
     if task.get("plots"):
         data["plots"] = _plots(task, groups)
     return data
+
+
+def _mark_comparison_points(theories, points):
+    """Intersect nonempty supports. A calibration retains its own measurements."""
+    support = {
+        key: {p["id"] for p in points if p["predictions"][key]["finding"] in _ELIGIBLE}
+        for key in theories
+    }
+    compared = [ids for k, ids in support.items() if ids and theories[k].get("coverage") != "reference"]
+    common = set.intersection(*compared) if compared else set()
+    for p in points:
+        for key, a in p["predictions"].items():
+            reference = theories[key].get("coverage") == "reference"
+            a["included"] = p["id"] in support[key] and (reference or p["id"] in common)
 
 
 def _exclusion(points, scores):
@@ -175,28 +192,26 @@ def score(task: dict, root: Path) -> list[dict]:
     references = {k for k, t in task["theories"].items() if t.get("coverage") == "reference"}
     results = []
     for label, points in sorted(data["groups"].items()):
-        methods = {k: {p["id"]: p["predictions"][k] for p in points} for k in task["theories"]}
-        valid = {k: {i for i, p in series.items() if p["finding"] in _ELIGIBLE}
-                 for k, series in methods.items()}
-        available = [ids for k, ids in valid.items() if ids and k not in references]
-        common = set.intersection(*available) if available else set()
         scores = {}
-        for key, series in methods.items():
-            n = Counter(p["finding"] for p in series.values())
-            ids = valid[key] if key in references else valid[key] & common
-            errors = [series[i]["residual"] for i in sorted(ids)]
+        for key in task["theories"]:
+            series = [p["predictions"][key] for p in points]
+            n = Counter(a["finding"] for a in series)
+            used = [a for a in series if a["included"]]
+            errors = [a["residual"] for a in used]
             scores[key] = dict(
-                usable=len(valid[key]), inconclusive=n["inconclusive"], missing=n["no_prediction"],
-                within=sum(series[i]["finding"] == "within" for i in ids) if ids else None,
-                count=len(ids), reference=key in references,
-                mae=fmean(map(abs, errors)) if ids else None,
+                usable=n["within"] + n["outside"], inconclusive=n["inconclusive"], missing=n["no_prediction"],
+                within=sum(a["finding"] == "within" for a in used) if used else None,
+                count=len(used), reference=key in references,
+                mae=fmean(map(abs, errors)) if used else None,
             )
         comparable = [s["mae"] for s in scores.values() if s["count"] and not s["reference"]]
         for s in scores.values():
             s["lowest_mae"] = (
                 not s["reference"] and len(comparable) > 1 and s["mae"] == min(comparable)
             )
-        results.append(dict(observable=label, total=len(points), common=len(common),
+        available = [s for s in scores.values() if s["usable"] and not s["reference"]]
+        common = available[0]["count"] if available else 0
+        results.append(dict(observable=label, total=len(points), common=common,
                             methods=len(available), scores=scores, exclusion=_exclusion(points, scores)))
     return results
 

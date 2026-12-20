@@ -141,7 +141,13 @@ class TheoryTest(unittest.TestCase):
                 *(row("fit", i) for i in "qrs"),
             ]
         )
-        (group,) = score(task("a", "b", "c", "fit", count=4), self.root)
+        comparison = task("a", "b", "c", "fit", count=4)
+        (group,) = score(comparison, self.root)
+        (points,) = observations(comparison, self.root)["groups"].values()
+        included = {k: {p["id"] for p in points if p["predictions"][k]["included"]}
+                    for k in comparison["theories"]}
+        self.assertEqual(included, {"a": {"p", "q"}, "b": {"p", "q"}, "c": set(),
+                                    "fit": {"q", "r", "s"}})
         self.assertEqual((group["total"], group["common"], group["methods"]), (4, 2, 2))
         a, b, c, fit = group["scores"].values()
         for result in (a, b):
@@ -227,6 +233,7 @@ class TheoryTest(unittest.TestCase):
                 residual=-2,
                 se=2,
                 finding="inconclusive",
+                included=False,
                 reason="chain_check",
             ),
         )
@@ -237,10 +244,12 @@ class TheoryTest(unittest.TestCase):
                 residual=None,
                 se=None,
                 finding="no_prediction",
+                included=False,
                 reason="not_run",
             ),
         )
         self.assertEqual(q["predictions"]["b"]["residual"], 3)
+        self.assertTrue(q["predictions"]["b"]["included"])
 
     def test_inversion_expands_only_the_map(self):
         self.write([row(), row(point="origin", time=0, distance=0)])
@@ -431,6 +440,8 @@ class TheoryTest(unittest.TestCase):
         self.assertIn('href="https://example.org/data/v6">Version 6</a>', header)
         self.assertEqual(text.count("The original experiment."), 1)
         self.assertEqual(text.count("Mean absolute error"), 1)
+        self.assertIn("1 shared", text)
+        self.assertNotIn('class="fig-error"><strong>', text)
         left, right = text.split('data-choice="a"')
         self.assertIn("Measured excitation gap.", left)
         self.assertIn('title="Example · Fig. 1">Published · Spins group</a>', left)

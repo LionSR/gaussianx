@@ -557,6 +557,13 @@
   border-block-start: var(--guide-rule);
 }
 
+/* When scripts are disabled, keep every calculation in the right column. */
+@media (min-width: 901px) {
+  .fig-pair[data-task] .fig-pair-grid:not(.stacked, .side) .fig-pane + .fig-pane {
+    grid-column: 2;
+  }
+}
+
 .fig-pair[data-task] .fig-pane {
   padding: 0.5rem 0 0;
   gap: 0.45rem;
@@ -715,6 +722,11 @@
   white-space: nowrap;
 }
 
+.fig-fit-count {
+  font-size: 0.94em;
+  color: var(--md-default-fg-color--light);
+}
+
 .fig-scores .is-selected {
   background: color-mix(in srgb, var(--blue) 6%, transparent);
 }
@@ -790,6 +802,11 @@
   min-height: 1.45rem;
   font-weight: 500;
   border-block-end: 2px solid transparent;
+}
+
+.fig-options button:disabled {
+  color: var(--md-default-fg-color--light);
+  cursor: default;
 }
 
 .fig-options [aria-pressed="true"] {
@@ -943,7 +960,8 @@
     display: block;
   }
 
-  .md-typeset .fig-scores table:not([class]) thead {
+  .md-typeset .fig-scores table:not([class]) > thead,
+  .md-typeset .fig-scores .fig-values th:not(:has(small)) {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
@@ -968,8 +986,21 @@
     text-align: start;
   }
 
-  .fig-common::before {
-    content: "Common points ";
+  .md-typeset .fig-scores table:not([class]) .fig-values thead {
+    display: block;
+  }
+
+  .md-typeset .fig-scores table:not([class]) .fig-values th:has(small) {
+    display: block;
+    position: static;
+    text-align: start;
+    white-space: normal;
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  .fig-scores .fig-fit-count {
+    grid-column: 2;
   }
 
   .md-typeset .fig-scores td[data-score] {
@@ -992,6 +1023,20 @@
 }
 
 @container experiment (max-width: 25rem) {
+  /* Preserve the chosen layout when the reader widens the window again. */
+  .fig-pair[data-task] .fig-pair-grid.side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fig-pair[data-task] .fig-pair-grid.side .fig-pane {
+    display: flex;
+    grid-row: auto;
+  }
+
+  .fig-pair[data-task] .fig-pair-grid.side .fig-pane + .fig-pane {
+    border-block-start: var(--guide-rule);
+  }
+
   .fig-pair[data-task] .fig-layout-btn {
     display: none;
   }
