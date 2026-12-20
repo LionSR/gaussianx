@@ -191,7 +191,12 @@ class QuartetGaussian(VariationalState):
         *,
         beta: Array | None = None,
     ) -> "QuartetGaussian":
-        r"""Embed a pure `FermionGaussian` state exactly at `beta = 0` (or perturb with `beta`)."""
+        r"""Embed a pure `FermionGaussian` exactly at `beta = 0` or perturb with `beta`.
+
+        The initial frame uses an eigenbasis of the covariance. Its
+        choice in a degenerate subspace is arbitrary. Differentiate
+        subsequent updates in the chosen frame.
+        """
         n_modes = state.n_modes
         if n_modes % 4 != 0:
             raise ValueError(
@@ -204,8 +209,7 @@ class QuartetGaussian(VariationalState):
         O_mat = jnp.zeros((2 * n_modes, 2 * n_modes), dtype=G.dtype)
         O_mat = O_mat.at[:, 0::2].set(s2 * jnp.real(v_pos))
         O_mat = O_mat.at[:, 1::2].set(-s2 * jnp.imag(v_pos))
-        u_p, _, vh_p = jnp.linalg.svd(O_mat, full_matrices=False)
-        O_mat = u_p @ vh_p
+        O_mat = polar_retract(O_mat, complete=True)
         if beta is None:
             beta_arr = jnp.zeros((n_modes // 4,), dtype=G.dtype)
         else:
@@ -303,7 +307,9 @@ class QuartetGaussian(VariationalState):
 
         Return the fitted state and its orbital matrix $V$. This is a fit
         to the frame, independent of the Hamiltonian. For an unrestricted
-        input the energy and observables may change.
+        input the energy and observables may change. The fit is smooth
+        at full rank. At rank loss the SVD selects one of the nearest
+        unitary frames.
         """
         occupied = jnp.asarray(occupied, dtype=bool)
         if occupied.shape != (self.n_quartets,):
@@ -314,7 +320,7 @@ class QuartetGaussian(VariationalState):
         frame = self.O * signs
         z = 0.5 * (frame[::2, ::2] + frame[1::2, 1::2]
                    + 1j * (frame[::2, 1::2] - frame[1::2, ::2]))
-        unitary, _ = jax.scipy.linalg.polar(z, method="svd")
+        unitary = polar_retract(z, complete=True)
         beta = jnp.where(occupied, self.beta, 0)
         fitted = passive_unitary_to_majorana_orthogonal(unitary) * signs
         return QuartetGaussian(fitted, beta), unitary

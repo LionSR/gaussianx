@@ -46,10 +46,10 @@ def _occupations(xi, gap, beta):
 def _observables(eps, u, mu, beta, n, f, e):
     density, anomalous = n.mean(), f.mean()
     energy = 2 * jnp.sum((eps + mu) * n) + eps.size * u * (density**2 + anomalous**2)
-    entropy = 2 * jnp.sum(
-        fermions.mode_entropy(jnp.where(jnp.isinf(beta), 0.0, beta) * e)
-    )
-    entropy = jnp.where(jnp.isinf(beta), 0.0, entropy)
+    # At zero temperature an unpaired zero mode is still half occupied.
+    zero_temperature = jnp.isinf(beta)
+    mode = fermions.mode_entropy(jnp.where(zero_temperature, 0.0, beta) * e)
+    entropy = 2 * jnp.sum(jnp.where(zero_temperature & (e > 0), 0.0, mode))
     return Uniform(
         energy,
         energy - entropy / beta,
@@ -87,7 +87,8 @@ def half_filled_bcs(
     r"""Solve the scalar gap equation at $u=-g$, $\mu=g/2$ by bracketing.
 
     The bipartite spectrum is symmetric about zero. At $g=0$ take the
-    unpaired state with half occupation on zero-energy levels.
+    unpaired state with half occupation on zero-energy levels. Each
+    such level contributes $2\ln 2$ to the entropy including spin.
     """
     delta = jnp.where(g > 0, thermal_gap(eps, g / 2, beta), 0.0)
     xi = jnp.where(abs(eps) < 32 * jnp.finfo(eps.dtype).eps, 0.0, eps)
