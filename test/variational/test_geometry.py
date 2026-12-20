@@ -340,3 +340,33 @@ def test_susceptibility_of_degenerate_oscillators():
     )
     np.testing.assert_allclose(chi_freq, chi_spectral, rtol=1e-12, atol=1e-13)
     np.testing.assert_allclose(jnp.sum(w_resp), 1.0, rtol=1e-12)
+
+
+def test_so_matrix_log_preserves_near_pi_and_mixed_pi_rotations():
+    """Near-pi rotations retain their skew part while exact -1 eigenspaces pair into pi blocks."""
+    from jax.scipy.linalg import expm
+
+    from gaussianx.geometry.manifolds import so_matrix_log
+
+    def rot2(theta: float) -> np.ndarray:
+        c, s = np.cos(theta), np.sin(theta)
+        return np.array([[c, -s], [s, c]], dtype=np.float64)
+
+    for eps in (1e-6, 1e-9, 1e-12, 0.0):
+        O2 = jnp.asarray(rot2(np.pi - eps))
+        L2 = so_matrix_log(O2)
+        np.testing.assert_allclose(L2 + L2.T, 0.0, atol=1e-14)
+        np.testing.assert_allclose(expm(L2), O2, atol=1e-13)
+
+    rng = np.random.default_rng(17)
+    Q, _ = np.linalg.qr(rng.normal(size=(6, 6)))
+    if np.linalg.det(Q) < 0:
+        Q[:, 0] *= -1
+    blk = np.zeros((6, 6))
+    blk[0:2, 0:2] = rot2(np.pi)
+    blk[2:4, 2:4] = rot2(np.pi - 1e-9)
+    blk[4:6, 4:6] = rot2(0.7)
+    O6 = jnp.asarray(Q @ blk @ Q.T)
+    L6 = so_matrix_log(O6)
+    np.testing.assert_allclose(L6 + L6.T, 0.0, atol=1e-14)
+    np.testing.assert_allclose(expm(L6), O6, atol=1e-13)

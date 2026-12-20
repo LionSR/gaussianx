@@ -728,7 +728,7 @@ def compute_fig1_and_7(
 
     fig1a_run = runs[0]
     fig1a_arr = fig1a_run.load_arrays()
-    fig1a_met = fig1a_run.metrics()
+    fig1a_met = fig1a_run.metrics
     out: dict[str, np.ndarray] = {
         "f1a_lvdw_a": fig1a_arr["f1a_lvdw_a"],
         "f1a_E_gs": fig1a_arr["f1a_E_gs"],
@@ -745,7 +745,7 @@ def compute_fig1_and_7(
     bounds = {tag: np.zeros(mass_grid.size) for tag, _ in dens_specs}
     for cfg, run in zip(tasks[1:], runs[1:], strict=True):
         maps[cfg.tag][cfg.row_index] = run.load_arrays()["ac_row"]
-        bounds[cfg.tag][cfg.row_index] = float(run.metrics()["ab_bound"])
+        bounds[cfg.tag][cfg.row_index] = float(run.metrics["ab_bound"])
     for tag, _ in dens_specs:
         out[f"ac_map_{tag}"] = maps[tag]
         out[f"ab_bound_{tag}"] = bounds[tag]

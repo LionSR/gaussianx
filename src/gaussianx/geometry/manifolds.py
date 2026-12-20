@@ -415,11 +415,14 @@ class OrthogonalGroupManifold:
 def so_matrix_log(O: Array) -> Array:
     r"""Principal real skew-symmetric logarithm $\log(O) \in \mathfrak{so}(n)$ for $O \in \mathrm{SO}(n)$.
 
-    Diagonalizes the symmetric part $C = \frac{1}{2}(O + O^{\mathsf{T}})$, applies
-    Cayley + Hermitian `eigh` on the non-$(-1)$ eigenspace, and adds exact
-    $\pi \sum_r (u_r v_r^{\mathsf{T}} - v_r u_r^{\mathsf{T}})$ pairing on the
-    even-dimensional $-1$ eigenspace. Pure JAX, batch-capable over `(..., n, n)`,
-    and safe across CPU, CUDA, and ROCm with zero nonsymmetric complex eigensolvers.
+    Splits the symmetric-part eigenspace $C = \frac{1}{2}(O + O^{\mathsf{T}})$ at
+    $\cos\theta = -1/2$ so every Cayley transform has condition number $\le 2$:
+    regular angles ($|\theta| \le 2\pi/3$) use $(D - I)(D + I)^{-1}$ directly,
+    while near-$\pi$ angles ($|\theta| > 2\pi/3$) apply Cayley to $-D$ so
+    angles such as $\pi - 10^{-6}$ retain their exact skew part without collapsing
+    to $-\mathrm{I}$. Only the exact $-1$ eigenspace ($|\tan(\phi/2)| \le \mathrm{tol}$)
+    is paired via $\pi \sum_r (q_{2r} q_{2r+1}^{\mathsf{T}} - q_{2r+1} q_{2r}^{\mathsf{T}})$.
+    Pure JAX, batch-capable over `(..., n, n)`, and safe across CPU, CUDA, and ROCm.
     """
     O_arr = jnp.asarray(O)
     n = O_arr.shape[-1]
@@ -430,40 +433,62 @@ def so_matrix_log(O: Array) -> Array:
     C = 0.5 * (O_arr + O_arr.mT)
     evals_c, V_c = jnp.linalg.eigh(C)
     D_v = V_c.mT @ O_arr @ V_c
-
-    tol = 1.0e-10 if dtype == jnp.float64 else 1.0e-5
-    is_neg = evals_c < jnp.asarray(-1.0 + tol, dtype=dtype)
-    keep = ~is_neg
-    mask2 = keep[..., :, None] & keep[..., None, :]
     eye = jnp.broadcast_to(jnp.eye(n, dtype=dtype), O_arr.shape)
-    D_reg = jnp.where(mask2, D_v, eye)
 
-    # Cayley transform Y = (D_reg - I)(D_reg + I)^{-1} is real skew-symmetric;
-    # i Y is Hermitian with eigenvalues tan(theta_k / 2).
-    Y = jnp.linalg.solve((D_reg + eye).mT, (D_reg - eye).mT).mT
-    Y = 0.5 * (Y - Y.mT)
-    t_vals, U = jnp.linalg.eigh(1j * Y)
-    theta_reg = 2.0 * jnp.arctan(t_vals)
-    L_reg = jnp.real((-1j * U * theta_reg[..., None, :]) @ U.conj().mT)
+    # Split at cos(theta) = -0.5 so both (D_reg + I) and (-D_neg + I) have cond <= 2.
+    is_near_pi = evals_c < jnp.asarray(-0.5, dtype=dtype)
+    is_reg = ~is_near_pi
+    mask_reg = is_reg[..., :, None] & is_reg[..., None, :]
+    mask_neg = is_near_pi[..., :, None] & is_near_pi[..., None, :]
+
+    # 1. Regular block (|theta| <= 2*pi/3): Cayley Y = (D_reg - I)(D_reg + I)^{-1}.
+    D_reg = jnp.where(mask_reg, D_v, eye)
+    Y_reg = jnp.linalg.solve((D_reg + eye).mT, (D_reg - eye).mT).mT
+    Y_reg = 0.5 * (Y_reg - Y_reg.mT)
+    t_reg, U_reg = jnp.linalg.eigh(1j * Y_reg)
+    theta_reg = 2.0 * jnp.arctan(t_reg)
+    L_reg = jnp.real((-1j * U_reg * theta_reg[..., None, :]) @ U_reg.conj().mT)
     L_reg = 0.5 * (L_reg - L_reg.mT)
 
-    # Exact pi-rotation pairing on the -1 eigenspace (sorted first by ascending eigh).
+    # 2. Near-pi block (|theta| > 2*pi/3): flip sign M_neg = -D_neg so angles phi = theta - pi
+    # lie in (-pi/3, pi/3). Shift the regular diagonal by +10 so eigh never mixes blocks.
+    M_neg = jnp.where(mask_neg, -D_v, eye)
+    Y_neg = jnp.linalg.solve((M_neg + eye).mT, (M_neg - eye).mT).mT
+    Y_neg = 0.5 * (Y_neg - Y_neg.mT)
+    shift = jnp.asarray(10.0, dtype=dtype) * is_reg.astype(dtype)
+    H_neg = 1j * Y_neg + shift[..., :, None] * eye
+    t_neg, U_neg = jnp.linalg.eigh(H_neg)
+
+    in_neg = t_neg < jnp.asarray(5.0, dtype=dtype)
+    tol_t = jnp.asarray(1.0e-13 if dtype == jnp.float64 else 1.0e-5, dtype=dtype)
+    is_near_nz = in_neg & (jnp.abs(t_neg) > tol_t)
+    is_exact_pi = in_neg & ~is_near_nz
+
+    phi = 2.0 * jnp.arctan(jnp.where(is_near_nz, t_neg, jnp.zeros_like(t_neg)))
+    pi_d = jnp.asarray(jnp.pi, dtype=dtype)
+    theta_near = jnp.where(is_near_nz, phi - jnp.sign(phi) * pi_d, jnp.zeros_like(phi))
+    L_near = jnp.real((-1j * U_neg * theta_near[..., None, :]) @ U_neg.conj().mT)
+    L_near = 0.5 * (L_near - L_near.mT)
+
+    # 3. Exact -1 eigenspace: extract a real orthonormal basis via the real projector P_{-1}.
+    L_pi = jnp.zeros_like(L_reg)
     n_pairs = n // 2
     if n_pairs > 0:
+        P_neg1 = jnp.real((U_neg * is_exact_pi.astype(dtype)[..., None, :]) @ U_neg.conj().mT)
+        P_neg1 = 0.5 * (P_neg1 + P_neg1.mT)
+        p_evals, Q = jnp.linalg.eigh(-P_neg1)
+        in_pi = p_evals < jnp.asarray(-0.5, dtype=dtype)
         ev_idx = jnp.arange(0, 2 * n_pairs, 2)
         od_idx = ev_idx + 1
-        pair_ok = is_neg[..., ev_idx] & is_neg[..., od_idx]
-        pi_val = jnp.where(
-            pair_ok, jnp.asarray(jnp.pi, dtype=dtype), jnp.asarray(0.0, dtype=dtype)
-        )
-        L_neg = jnp.zeros_like(L_reg)
-        L_neg = L_neg.at[..., ev_idx, od_idx].set(pi_val)
-        L_neg = L_neg.at[..., od_idx, ev_idx].set(-pi_val)
-        L_v = L_reg + L_neg
-    else:
-        L_v = L_reg
+        pair_ok = in_pi[..., ev_idx] & in_pi[..., od_idx]
+        pi_val = jnp.where(pair_ok, pi_d, jnp.asarray(0.0, dtype=dtype))
+        J_pi = jnp.zeros_like(L_reg)
+        J_pi = J_pi.at[..., ev_idx, od_idx].set(pi_val)
+        J_pi = J_pi.at[..., od_idx, ev_idx].set(-pi_val)
+        L_pi = Q @ J_pi @ Q.mT
+        L_pi = 0.5 * (L_pi - L_pi.mT)
 
-    L_full = V_c @ L_v @ V_c.mT
+    L_full = V_c @ (L_reg + L_near + L_pi) @ V_c.mT
     return 0.5 * (L_full - L_full.mT)
 
 
