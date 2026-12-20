@@ -50,7 +50,9 @@ FRIEDEL_X = tuple(float(x) for x in np.unique(np.concatenate([np.sqrt(np.linspac
 V_B, DV_B, V_SMALL = 0.8, 0.06, 0.06
 T_RELAX = 80.0  # the published insets end at t = 40; at L = 400 the reflection returns at t ~ 400
 RELAX_WINDOWS = ((6.0, 40.0), (10.0, 78.0))
-TIME = {"units": "1/t_h"}
+TIME = {"long_name": "time", "units": "1/t_h"}
+COUPLING = {"long_name": "isotropic Kondo coupling j = rho_F J", "units": "1"}
+SITE = {"long_name": "distance l from the impurity in lattice sites", "units": "1"}
 N_MAP = 101  # sites kept in the chi^z(t) maps of the Fig. 1 quenches
 SOURCE = "reproduce_1801_05825.py --stage assemble"
 RESEED = (0.15,)  # a different seed angle for the uniqueness checks of the ground states
@@ -391,16 +393,16 @@ def assemble(cfg: Repro) -> None:
         t, mz = (qa := q.load_arrays())["t"], qa["mz"]
         times[f"t_{name}"] = (f"t_{name}", t, TIME)
         fig1 |= {
-            f"gs_{name}": ("site", chi_z[:N_MAP], {"long_name": f"ground-state chi^z_l, case {name}"}),
-            f"mz_{name}": (f"t_{name}", mz, {"long_name": f"impurity <sigma^z>(t), case {name}"}),
-            f"map_{name}": ((f"t_{name}", "site"), qa["chi_z"], {"long_name": f"chi^z_l(t) after the quench, case {name}"}),
+            f"gs_{name}": ("site", chi_z[:N_MAP], {"long_name": f"ground-state chi^z_l on physical site l, case {name}", "units": "1"}),
+            f"mz_{name}": (f"t_{name}", mz, {"long_name": f"impurity <sigma^z>(t), case {name}", "units": "1"}),
+            f"map_{name}": ((f"t_{name}", "site"), qa["chi_z"], {"long_name": f"chi^z_l(t) on physical site l after the quench, case {name}", "units": "1"}),
         }
         summary["fig1"][name] = {
             "chi0": float(chi_z[0]), "residual": g.metrics["residual"], "mz_min": float(mz.min()), "t_mz_min": float(t[np.argmin(mz)]),
             "mz_t50": float(mz[-1]), "max_energy_drift": q.metrics["max_energy_drift"],
         }
-    attrs = {"L": cfg.L, "cases": json.dumps(CASES), "site": "physical site l >= 0 of the unfolded chain", "source": SOURCE}
-    write_arrays(DATA / "fig1_aniso.nc", xr.Dataset(fig1, coords={"site": np.arange(N_MAP)} | times, attrs=attrs))
+    attrs = {"L": cfg.L, "cases": json.dumps(CASES), "source": SOURCE}
+    write_arrays(DATA / "fig1_aniso.nc", xr.Dataset(fig1, coords={"site": ("site", np.arange(N_MAP), SITE)} | times, attrs=attrs))
 
     clouds = [load(Ground(L=cfg.L, j_par=j, j_perp=j), cfg) for j in J_CLOUD]
     chis = np.stack([g.load_arrays()["chi"] for g in clouds])
@@ -409,8 +411,8 @@ def assemble(cfg: Repro) -> None:
         for j, g, chi in zip(J_CLOUD, clouds, chis, strict=True)
     ]
     write_rows(DATA / "fig2_cloud.csv", rows)
-    chi = ("j", "site"), chis, {"long_name": "ground-state chi_l on folded site l (sum of the physical sites +l and -l)"}
-    write_arrays(DATA / "fig2_chi.nc", xr.Dataset({"chi": chi}, coords={"j": list(J_CLOUD), "site": np.arange(chis.shape[1])}, attrs={"L": cfg.L, "source": SOURCE}))
+    chi = ("j", "site"), chis, {"long_name": "ground-state chi_l on folded site l (sum of the physical sites +l and -l)", "units": "1"}
+    write_arrays(DATA / "fig2_chi.nc", xr.Dataset({"chi": chi}, coords={"j": ("j", list(J_CLOUD), COUPLING), "site": ("site", np.arange(chis.shape[1]), SITE)}, attrs={"L": cfg.L, "source": SOURCE}))
     inv_j = np.array([1.0 / r["j"] for r in rows])
     summary["fig2"] |= {
         "sum_chi_min": min(r["sum_chi"] for r in rows), "sum_chi_max": max(r["sum_chi"] for r in rows), "max_residual": max(r["residual"] for r in rows),
@@ -422,8 +424,11 @@ def assemble(cfg: Repro) -> None:
     summary["fig3"]["max_energy_drift"] = max(r["max_energy_drift"] for r in rows)
     relaxed = [load(relax(cfg.L, j), cfg).load_arrays() for j in J_RELAX]
     traces = xr.Dataset(
-        {k: (("j", "t"), np.stack([a[k] for a in relaxed])) for k in ("mz", "sigma_af")},
-        coords={"j": list(J_RELAX), "t": ("t", relaxed[0]["t"], TIME)},
+        {
+            "mz": (("j", "t"), np.stack([a["mz"] for a in relaxed]), {"long_name": "impurity <sigma^z>(t)", "units": "1"}),
+            "sigma_af": (("j", "t"), np.stack([a["sigma_af"] for a in relaxed]), {"long_name": "Sigma_AF(t), chi_m summed over even |m|", "units": "1"}),
+        },
+        coords={"j": ("j", list(J_RELAX), COUPLING), "t": ("t", relaxed[0]["t"], TIME)},
         attrs={"L": cfg.L, "source": SOURCE},
     )
     write_arrays(DATA / "fig3_traces.nc", traces)
@@ -432,7 +437,7 @@ def assemble(cfg: Repro) -> None:
         write_rows(DATA / "fig3_relaxation_half_length.csv", half)
         fine, coarse = (load(relax(cfg.L // 2, 0.30, dt), cfg).load_arrays() for dt in (0.025, 0.05))
         summary["fig3"]["dt_halving"] = {k: float(np.max(np.abs(fine[k][::2] - coarse[k]))) for k in ("mz", "sigma_af")}
-        # The front reflected at the end of the shorter chain returns to the impurity at t ~ L / 2 (Fermi velocity 2).
+        # The front from the impurity reaches the end of the shorter chain at t ~ L / 2 (Fermi velocity 2).
         t_ok = coarse["t"] < 0.5 * (cfg.L // 2)
         half_mz = np.stack([load(relax(cfg.L // 2, j), cfg).load_arrays()["mz"] for j in J_RELAX])
         summary["fig3"]["size_mz_before_reflection"] = float(np.max(np.abs(traces["mz"].to_numpy() - half_mz)[:, t_ok]))
@@ -583,7 +588,7 @@ def plot_fig3() -> None:
         ins.plot(d["t"], _exp_tail(d["t"], row30[f"a_{kind}_{w}"], row30[f"b_{kind}_{w}"], row30[f"tau_{kind}_{w}"]), ":", color=plotting.INK, lw=1.0)
         ins.set(xlim=(0, 40), xlabel=r"Time ($j = 0.3$)")
         if kind == "mag":
-            ins.set(yscale="log", ylim=(0.08, 1.05))
+            ins.set(yscale="log", ylim=(0.01, 1.05))
         else:
             ins.set(ylim=(-0.76, 0.02))
     save(fig, "3_dy")
