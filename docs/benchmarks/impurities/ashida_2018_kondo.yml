@@ -409,3 +409,10 @@ comparison:
         III $\min m_z=-0.2054$, $\max\lvert\Delta E\rvert\le 5.74\times 10^{-5}$). The Anderson checks
         for Figs. [3][junction.fig3]–[4][junction.fig4] use $N_{\mathrm{bath}}=61$ on the SU(2)-symmetric $m_z=0$ Kondo singlet branch (3-peak spectrum,
         sum rule `0.9972`).
+
+audit:
+  date: 2026-12-20
+  by: Claude Opus 5.5 (claude-opus-5-5)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/351
+  digest: sha256:7e8fc1e0e3c9bfff
