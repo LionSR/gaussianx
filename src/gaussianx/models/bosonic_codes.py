@@ -231,7 +231,13 @@ def gkp_tgate_pauli_readout(
         S2 = jnp.asarray(cov2, dtype=jnp.float64)
 
         S_pp = float(S2[3, 3])
-        p1s = wigner.sample_homodyne_1d(key, c_a, mu_a[:, 2], S_pp, n_samples=ns)
+        p1s, n_acc = wigner.sample_homodyne_1d(
+            key, c_a, mu_a[:, 2], S_pp, n_samples=ns, return_count=True
+        )
+        if int(n_acc) < ns:
+            raise RuntimeError(
+                f"wigner.sample_homodyne_1d exhausted max_rounds after {int(n_acc)}/{ns} accepted shots."
+            )
 
         S_AA = S2[:2, :2]
         S_Ap = S2[:2, 3]

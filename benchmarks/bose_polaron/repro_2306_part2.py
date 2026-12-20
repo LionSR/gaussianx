@@ -11,10 +11,7 @@ re-rendering from per-figure cached NetCDF files:
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor, as_completed
 import math
-import multiprocessing as mp
-import os
 from pathlib import Path
 import time
 
@@ -23,9 +20,10 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 from matplotlib.gridspec import GridSpec
 import numpy as np
+import xarray as xr
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.experiment import Config, Run, read_arrays, sweep, write_arrays
 from gaussianx.models import bose_polaron as bp
 from gaussianx.quadrature import QuadratureGrid
 
@@ -643,23 +641,59 @@ def _solve_stability_row(
     return ac_row, ab_bound
 
 
-def _worker_fig1a(n_grid_1a: int) -> dict[str, np.ndarray]:
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
-    os.environ["OMP_NUM_THREADS"] = "2"
-    with jax.enable_x64():
-        return _solve_fig1a_curves(n_grid_1a)
+class Fig17Task(Config):
+    """One cached unit of work for arXiv:2306.09075 Figs. 1 and 7."""
+
+    kind: str  # "fig1a" or "stability_row"
+    tag: str = ""
+    n0: float = 0.0
+    row_index: int = -1
+    mass_ratio: float = 0.0
+    n_grid_1a: int = 30
+    ia_scan: tuple[float, ...] = ()
 
 
-def _worker_stability_row(
-    args: tuple[str, float, int, float, np.ndarray, np.ndarray],
-) -> tuple[str, int, np.ndarray, float]:
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
-    os.environ["OMP_NUM_THREADS"] = "2"
-    tag, n0, row_i, mass_r, ab_grid, ia_scan = args
+_FIG17_AB_GRID = np.linspace(0.05, 1.70, 14)
+
+
+def _compute_fig17_task(cfg: Fig17Task, run: Run) -> dict[str, float]:
     with jax.enable_x64():
+        if cfg.kind == "fig1a":
+            out = _solve_fig1a_curves(cfg.n_grid_1a)
+            ds = xr.Dataset(
+                {
+                    "f1a_E_gs": ("f1a_lvdw_a", np.asarray(out["f1a_E_gs"]), {"units": "hbar^2/(mu L_g^2)"}),
+                    "f1a_E_de": ("f1a_lvdw_a", np.asarray(out["f1a_E_de"]), {"units": "hbar^2/(mu L_g^2)"}),
+                    "f1a_clu_E": ("f1a_clu_lvdw", np.asarray(out["f1a_clu_E"]), {"units": "hbar^2/(mu L_g^2)"}),
+                },
+                coords={
+                    "f1a_lvdw_a": ("f1a_lvdw_a", np.asarray(out["f1a_lvdw_a"]), {"units": "1"}),
+                    "f1a_clu_lvdw": ("f1a_clu_lvdw", np.asarray(out["f1a_clu_lvdw"]), {"units": "1"}),
+                },
+                attrs={"source": "arXiv:2306.09075", "kind": "fig1a"},
+            )
+            write_arrays(run.arrays_path, ds)
+            return {
+                "f1a_ac_lvdw": float(out["f1a_ac_lvdw"]),
+                "f1a_E_pol_ac": float(out["f1a_E_pol_ac"]),
+                "f1a_E_clu_ac": float(out["f1a_E_clu_ac"]),
+            }
+        ia_scan = np.asarray(cfg.ia_scan, dtype=np.float64)
         tpl = _make_sweep_template(1.0, n_grid=18, l_max=3)
-        ac_row, ab_bound = _solve_stability_row(tpl, n0, mass_r, ab_grid, ia_scan)
-    return tag, row_i, ac_row, ab_bound
+        ac_row, ab_bound = _solve_stability_row(tpl, cfg.n0, cfg.mass_ratio, _FIG17_AB_GRID, ia_scan)
+        ds = xr.Dataset(
+            {"ac_row": ("ab_grid", np.asarray(ac_row), {"units": "1/L_g"})},
+            coords={"ab_grid": ("ab_grid", _FIG17_AB_GRID, {"units": "L_U"})},
+            attrs={
+                "source": "arXiv:2306.09075",
+                "kind": "stability_row",
+                "tag": cfg.tag,
+                "n0": cfg.n0,
+                "mass_ratio": cfg.mass_ratio,
+            },
+        )
+        write_arrays(run.arrays_path, ds)
+        return {"ab_bound": float(ab_bound)}
 
 
 def compute_fig1_and_7(
@@ -667,59 +701,54 @@ def compute_fig1_and_7(
     workers: int = 1,
     n_grid_1a: int = 30,
     ia_scan: np.ndarray | None = None,
+    run_root: Path | None = None,
 ) -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     mass_grid = np.geomspace(0.016, 1.8, 13)
-    ab_grid = np.linspace(0.05, 1.70, 14)
+    ab_grid = _FIG17_AB_GRID
     if ia_scan is None:
         ia_scan = np.linspace(-0.52, 0.14, 17)
+    ia_tuple = tuple(float(x) for x in ia_scan)
     dens_specs = [("1e6", 1e-6), ("1e5", 1e-5), ("1e4", 1e-4)]
 
-    if workers > 1:
-        maps = {tag: np.full((mass_grid.size, ab_grid.size), np.nan) for tag, _ in dens_specs}
-        bounds = {tag: np.zeros(mass_grid.size) for tag, _ in dens_specs}
-        jobs = [
-            (tag, n0, i, float(m_r), ab_grid, ia_scan)
-            for tag, n0 in dens_specs
-            for i, m_r in enumerate(mass_grid)
-        ]
-        ctx = mp.get_context("spawn")
-        done = 0
-        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex:
-            f_1a = ex.submit(_worker_fig1a, n_grid_1a)
-            futs = [ex.submit(_worker_stability_row, jb) for jb in jobs]
-            for fut in as_completed(futs):
-                tag, row_i, ac_row, ab_b = fut.result()
-                maps[tag][row_i] = ac_row
-                bounds[tag][row_i] = ab_b
-                done += 1
-                if done % 6 == 0 or done == len(jobs):
-                    print(f"  Figs. 1 & 7 progress: {done}/{len(jobs)} rows ({time.perf_counter()-t0:.1f}s)", flush=True)
-            out = f_1a.result()
-        out["mass_grid"] = mass_grid
-        out["ab_grid"] = ab_grid
-        for tag, _ in dens_specs:
-            out[f"ac_map_{tag}"] = maps[tag]
-            out[f"ab_bound_{tag}"] = bounds[tag]
-    else:
-        out = _solve_fig1a_curves(n_grid_1a)
-        print(f"  Fig. 1a curves done: L_vdW/a_c = {float(out['f1a_ac_lvdw']):.4f} ({time.perf_counter()-t0:.1f}s)")
-        out["mass_grid"] = mass_grid
-        out["ab_grid"] = ab_grid
-        tpl_17 = _make_sweep_template(1.0, n_grid=18, l_max=3)
-        for tag, n0 in dens_specs:
-            t_map = time.perf_counter()
-            ac_map = np.full((mass_grid.size, ab_grid.size), np.nan)
-            ab_bound = np.zeros(mass_grid.size)
-            for i, mass_r in enumerate(mass_grid):
-                ac_map[i], ab_bound[i] = _solve_stability_row(tpl_17, n0, float(mass_r), ab_grid, ia_scan)
-            out[f"ac_map_{tag}"] = ac_map
-            out[f"ab_bound_{tag}"] = ab_bound
-            print(
-                f"  Stability map n0={n0:.0e} done in {time.perf_counter()-t_map:.1f}s | "
-                f"a_B_crit(M=0.016)={ab_bound[0]:.2f}, a_B_crit(M=0.1)={ab_bound[np.argmin(np.abs(mass_grid-0.1))]:.2f}",
-                flush=True,
-            )
+    tasks = [Fig17Task(kind="fig1a", n_grid_1a=n_grid_1a)] + [
+        Fig17Task(
+            kind="stability_row",
+            tag=tag,
+            n0=n0,
+            row_index=i,
+            mass_ratio=float(m_r),
+            ia_scan=ia_tuple,
+        )
+        for tag, n0 in dens_specs
+        for i, m_r in enumerate(mass_grid)
+    ]
+    root = OUT / "runs" / "fig1_7" if run_root is None else run_root
+    runs = sweep(tasks, _compute_fig17_task, root=root, workers=max(1, int(workers)))
+
+    fig1a_run = runs[0]
+    fig1a_arr = fig1a_run.load_arrays()
+    fig1a_met = fig1a_run.metrics()
+    out: dict[str, np.ndarray] = {
+        "f1a_lvdw_a": fig1a_arr["f1a_lvdw_a"],
+        "f1a_E_gs": fig1a_arr["f1a_E_gs"],
+        "f1a_E_de": fig1a_arr["f1a_E_de"],
+        "f1a_clu_lvdw": fig1a_arr["f1a_clu_lvdw"],
+        "f1a_clu_E": fig1a_arr["f1a_clu_E"],
+        "f1a_ac_lvdw": np.asarray(fig1a_met["f1a_ac_lvdw"], dtype=np.float64),
+        "f1a_E_pol_ac": np.asarray(fig1a_met["f1a_E_pol_ac"], dtype=np.float64),
+        "f1a_E_clu_ac": np.asarray(fig1a_met["f1a_E_clu_ac"], dtype=np.float64),
+        "mass_grid": mass_grid,
+        "ab_grid": ab_grid,
+    }
+    maps = {tag: np.full((mass_grid.size, ab_grid.size), np.nan) for tag, _ in dens_specs}
+    bounds = {tag: np.zeros(mass_grid.size) for tag, _ in dens_specs}
+    for cfg, run in zip(tasks[1:], runs[1:], strict=True):
+        maps[cfg.tag][cfg.row_index] = run.load_arrays()["ac_row"]
+        bounds[cfg.tag][cfg.row_index] = float(run.metrics()["ab_bound"])
+    for tag, _ in dens_specs:
+        out[f"ac_map_{tag}"] = maps[tag]
+        out[f"ab_bound_{tag}"] = bounds[tag]
 
     write_arrays(OUT / "data_2306_fig1_7.nc", out, DIMS["fig1_7"])
     print(f"=== Figs. 1 & 7 computed & cached in {time.perf_counter() - t0:.2f} s ===")

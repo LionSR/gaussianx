@@ -30,7 +30,7 @@ def harmonic_modes(
     When `return_ok=True`, returns `(omega, S_x, S_p, ok)` where `ok` is a boolean
     mask over batch elements checking positive-definiteness and finiteness.
     """
-    dtype = jnp.result_type(K_x, K_p)
+    dtype = jnp.result_type(K_x, K_p, 0.0)
     Kx_in = jnp.asarray(K_x, dtype=dtype)
     Kp_in = jnp.asarray(K_p, dtype=dtype)
     Kx = 0.5 * (Kx_in + Kx_in.mT)

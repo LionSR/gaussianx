@@ -532,3 +532,18 @@ def test_vmg_rejects_unknown_integrators():
     start = WignerGaussianSum.from_vacuum_spectators(1, 1, cov_kind="squeezed_cartesian", even_parity=False, seed=7)
     with pytest.raises(ValueError, match="Unknown integrator"):
         evolve_wigner_vmg(start, KerrLatticeSpec(n_modes=1), t_final=0.3, integrator="euler")
+
+
+def test_sample_homodyne_1d_signals_exhaustion_with_nan_and_count():
+    """Low-acceptance LCG envelopes leave unfilled slots NaN and report accepted count < n_samples."""
+    with jax.enable_x64():
+        c = jnp.array([1e9, 1.0 - 1e9], dtype=jnp.float64)
+        mu = jnp.array([0.0, 0.0], dtype=jnp.float64)
+        var = jnp.array([1.0, 1.0], dtype=jnp.float64)
+        samples, count = wigner.sample_homodyne_1d(
+            jax.random.PRNGKey(0), c, mu, var, n_samples=16, batch_size=8, max_rounds=1, return_count=True
+        )
+        n_acc = int(count)
+        assert n_acc < 16
+        assert bool(jnp.all(jnp.isfinite(samples[:n_acc])))
+        assert bool(jnp.all(jnp.isnan(samples[n_acc:])))

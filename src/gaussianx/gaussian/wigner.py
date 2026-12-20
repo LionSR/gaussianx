@@ -1344,7 +1344,7 @@ def _extract_1d_marginal_params(
 
 @partial(
     jax.jit,
-    static_argnames=("mode_idx", "quadrature", "quad_idx", "n_samples", "batch_size", "max_rounds"),
+    static_argnames=("mode_idx", "quadrature", "quad_idx", "n_samples", "batch_size", "max_rounds", "return_count"),
 )
 def sample_homodyne_1d(
     key: Array,
@@ -1359,7 +1359,8 @@ def sample_homodyne_1d(
     meas_var: float = 0.0,
     batch_size: int | None = None,
     max_rounds: int = 1000,
-) -> Array:
+    return_count: bool = False,
+) -> Array | tuple[Array, Array]:
     r"""Algorithm 1 rejection sampler for 1D homodyne measurement outcomes of an LCG state (`2103.05530`).
 
     Draws `n_samples` exact samples from the real marginal density
@@ -1369,12 +1370,17 @@ def sample_homodyne_1d(
     (omitting strictly non-positive real-centered negative-weight components).
     Accepts either multi-mode `(mu, cov)` (selecting `quad_idx` or `2*mode_idx + {0, 1}`)
     or pre-sliced 1D `(mu_1d, var_1d)`. Pure JAX and `jax.jit`-compatible.
+
+    If `max_rounds` is reached before `n_samples` proposals are accepted, any
+    unfilled tail slots remain `NaN` rather than zero. Pass `return_count=True`
+    to receive `(samples, accepted_count)` and detect exhaustion explicitly.
     """
     ns = int(n_samples)
     if ns < 0:
         raise ValueError(f"n_samples must be >= 0, got {n_samples}.")
     if ns == 0:
-        return jnp.empty((0,), dtype=jnp.float64)
+        empty = jnp.empty((0,), dtype=jnp.float64)
+        return (empty, jnp.asarray(0, dtype=jnp.int32)) if return_count else empty
 
     c_arr = _as_weight_array(c)
     mu_1d, var_raw = _extract_1d_marginal_params(
@@ -1431,10 +1437,12 @@ def sample_homodyne_1d(
         count = jnp.minimum(count + jnp.sum(accept, dtype=jnp.int32), ns_i32)
         return rng, buf, count, rounds + jnp.int32(1)
 
-    init_buf = jnp.zeros((ns,), dtype=jnp.float64)
-    _, samples, _, _ = jax.lax.while_loop(
+    init_buf = jnp.full((ns,), jnp.nan, dtype=jnp.float64)
+    _, samples, count, _ = jax.lax.while_loop(
         cond_fn, body_fn, (key, init_buf, jnp.asarray(0, dtype=jnp.int32), jnp.asarray(0, dtype=jnp.int32))
     )
+    if return_count:
+        return samples, count
     return samples
 
 

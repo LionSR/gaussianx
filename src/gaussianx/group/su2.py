@@ -177,10 +177,29 @@ def spin_matrices_np(
 def spin_matrices(
     S: float, *, pauli: bool = False, dtype=None
 ) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$ in $|S, +S\rangle, \dots, |S, -S\rangle$ order."""
+    r"""Exact $(2S + 1) \times (2S + 1)$ spin-$S$ matrices $(S_x, S_y, S_z, S_{+}, S_{-})$ in $|S, +S\rangle, \dots, |S, -S\rangle$ order.
+
+    When a real `dtype` is requested, $S_x, S_z, S_{+}, S_{-}$ use `dtype` while
+    $S_y$ uses the matching complex dtype so its imaginary entries are preserved.
+    """
     out_dtype = jnp.complex128 if dtype is None else dtype
-    mats = spin_matrices_np(S, pauli=pauli)
-    return tuple(jnp.asarray(m, dtype=out_dtype) for m in mats)
+    sx, sy, sz, sp, sm = spin_matrices_np(S, pauli=pauli)
+    if jnp.issubdtype(jnp.dtype(out_dtype), jnp.complexfloating):
+        return (
+            jnp.asarray(sx, dtype=out_dtype),
+            jnp.asarray(sy, dtype=out_dtype),
+            jnp.asarray(sz, dtype=out_dtype),
+            jnp.asarray(sp, dtype=out_dtype),
+            jnp.asarray(sm, dtype=out_dtype),
+        )
+    sy_dtype = jnp.result_type(out_dtype, 1j)
+    return (
+        jnp.asarray(sx.real, dtype=out_dtype),
+        jnp.asarray(sy, dtype=sy_dtype),
+        jnp.asarray(sz.real, dtype=out_dtype),
+        jnp.asarray(sp.real, dtype=out_dtype),
+        jnp.asarray(sm.real, dtype=out_dtype),
+    )
 
 
 def su2_to_spin_S_element(u2: Array, S: float, row: int, col: int) -> Array:

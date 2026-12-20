@@ -171,3 +171,22 @@ def test_free_energy_solvers(solver):
         F_f = float(fe_f.value.expect(H_f) - T * fe_f.value.entropy())
         assert bool(fe_f.value.is_mixed_interior())
         assert_allclose(F_f, F_exact_f, atol=1e-7)
+
+
+def test_harmonic_modes_promotes_integer_blocks_and_preserves_float32():
+    """Integer stiffness blocks promote to floating point; float32 inputs stay float32."""
+    with jax.enable_x64():
+        omega_i, sx_i, sp_i, ok_i = bosons.harmonic_modes(
+            jnp.array([[2]], dtype=jnp.int32), jnp.array([[3]], dtype=jnp.int32), return_ok=True
+        )
+        assert bool(ok_i)
+        assert jnp.issubdtype(omega_i.dtype, jnp.floating)
+        assert_allclose(omega_i, jnp.array([jnp.sqrt(6.0)]), atol=1e-14)
+        assert_allclose(sx_i @ sp_i.mT, jnp.eye(1), atol=1e-14)
+
+        omega_f32, sx_f32, sp_f32 = bosons.harmonic_modes(
+            jnp.array([[2.0]], dtype=jnp.float32), jnp.array([[3.0]], dtype=jnp.float32)
+        )
+        assert omega_f32.dtype == jnp.float32
+        assert sx_f32.dtype == jnp.float32
+        assert sp_f32.dtype == jnp.float32
