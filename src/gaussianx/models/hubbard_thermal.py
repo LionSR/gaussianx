@@ -20,11 +20,10 @@ import numpy as np
 from jax import Array
 
 from ..gaussian.fermions import slater_norm_path
-from ..lattice import PeriodicLattice
+from ..lattice import PeriodicLattice, space_group_perms
 from ..observable import microscope
 from ..observable.thermal import Trace, stream_trace, sum_trace, weighted_trace as weighted_trace
 from ..operator.hubbard import Hubbard
-from ..vqs import space_group_perms
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -153,7 +152,7 @@ class FockOrbits:
         last axis by the average of $C(gd-g0)$ over the group used to
         reduce the trace. An individual displacement need not be invariant
         under this group. Site zero represents the origin. Pass the
-        inverse translations given by `vqs.translation_perms(lattice)`.
+        inverse translations given by `lattice.translation_perms(lattice)`.
         """
         if values.shape[-1] != self.n_sites or translations.shape != (self.n_sites, self.n_sites):
             raise ValueError("Check the translation and correlation axes.")
@@ -510,7 +509,7 @@ def spin_multiplets(
 ) -> SpinMultiplets:
     r"""Total-spin blocks of an arbitrary family of Slater determinants at fixed $S_z$.
 
-    Pass `vqs.translation_perms(lattice)` to average the scalar correlator
+    Pass `lattice.translation_perms(lattice)` to average the scalar correlator
     $\frac{4}{3L}\sum_i\mathbf S_i\cdot\mathbf S_{i+d}$ over origins.
     Index `d` runs in lattice site order. Optionally pass the normalized
     characters `lattice.F_qr.conj()/sqrt(L)` of a translation-invariant

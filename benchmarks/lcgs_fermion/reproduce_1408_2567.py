@@ -1,6 +1,6 @@
 """Reproduce Tables I-II and Figs. 2-9 of Rodríguez-Guzmán, Jiménez-Hoyos & Scuseria (arXiv:1408.2567).
 
-Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.vqs.space_group_irrep`, and
+Uses `gaussianx.vqs.project_su2_spin`, `gaussianx.lattice.space_group_irrep`, and
 `gaussianx.models.hubbard_fed` (`greedy_fed_hubbard`, `fed_intrinsic_densities`,
 `fed_projected_observables`).
 

@@ -19,6 +19,7 @@ import jax.numpy as jnp
 
 from ...gaussian import transition
 from ...gaussian.fock_slater import slater_fock_amplitude
+from ...quadrature import su2_spin_grid
 from ...vqs.gaussian import BosonKet
 from ...vqs.gaussian_sum import (
     GaussianSum,
@@ -29,7 +30,6 @@ from ...vqs.gaussian_sum import (
     _pairwise_batched,
     _pairwise_map,
     project_su2_spin,
-    su2_spin_grid,
 )
 from ...vqs.slater import SpinSlater
 from .words import _overlap_and_matrix_element
@@ -133,7 +133,7 @@ def spin_projected_matrices(
     To project also onto lattice momenta, pass inverse site `permutations`
     of shape `(translations, sites)` and `characters` of shape
     `(momenta, translations)` including the group normalization. For
-    example use `vqs.translation_perms(lattice)` and
+    example use `lattice.translation_perms(lattice)` and
     `lattice.F_qr.conj()/sqrt(lattice.n_sites)`. The results then have an
     extra leading momentum axis. Each weighted sum of permutations must
     be Hermitian and commute with the observables. One can thus sum over

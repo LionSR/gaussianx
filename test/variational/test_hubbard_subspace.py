@@ -607,7 +607,7 @@ def test_one_sided_moments_respect_excluded_branches():
                  hs.SnapshotGrid(0, 10, exchange=True, transport=True))
         # Occupations 1,2,3 down and 4,5,6 up, with holes at sites 0 and 7.
         trace, _, _ = hs.transition_trace(
-            H, jnp.array([[14, 112]]), jnp.ones(1), ng.vqs.translation_perms(lat),
+            H, jnp.array([[14, 112]]), jnp.ones(1), ng.lattice.translation_perms(lat),
             1/jnp.array([.32, .43]), particles=6, grids=grids,
             exchange_bonds=np.argwhere(np.triu(np.asarray(H.hopping) != 0, 1)).astype(np.int32),
             chunk_size=12, linear_rows=hs.microscope_rows(lat, sites),
@@ -626,7 +626,7 @@ def test_one_sided_microscope_direct_and_lifted():
         sites = ht.Neighborhood.create(lat, [(1, 0), (1, 1), (2, 0)])
         masks, weights = orbits.sector(2, 2)
         space = ng.vqs.SpinSectorSpace.create(8, 2, 2)
-        translations = ng.vqs.translation_perms(lat)
+        translations = ng.lattice.translation_perms(lat)
         beta = jnp.array([0., 1.5, 4.])
         options = dict(
             grids=(hs.SnapshotGrid(1, 2, exchange=True, transport=True),),

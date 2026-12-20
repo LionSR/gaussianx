@@ -16,7 +16,7 @@ from gaussianx.observable import microscope, thermal
 
 def test_spin_projector_at_large_odd_population():
     # A pure spin-1/2 component must have no overlap with larger total spins.
-    from gaussianx.vqs.gaussian_sum import su2_spin_grid
+    from gaussianx.quadrature import su2_spin_grid
 
     for spin in (.5, 1.5, 31.5, 49.5, 72.5):
         (down, _, _, _), weights = su2_spin_grid(spin, .5, .5, n_beta=73)
@@ -242,7 +242,7 @@ def test_inactive_determinants_give_zero_rows_and_columns():
     with jax.enable_x64():
         lat = ng.lattice.PeriodicLattice.square(2, 2)
         H = ng.operator.Hubbard.triangular(lat, U=3., t_prime=.25, t=.5)
-        permutations = ng.vqs.translation_perms(lat)
+        permutations = ng.lattice.translation_perms(lat)
         orbitals = jnp.eye(4)[:, :, None]
         basis = ng.vqs.SpinSlater(orbitals, jnp.roll(orbitals, 1, axis=0))
         full = ht.spin_multiplets(H, basis, permutations, spins=(0, 1), chunk_size=3)
@@ -263,7 +263,7 @@ def test_all_momenta_and_spins_give_the_plaquette_trace():
     with jax.enable_x64():
         lat = ng.lattice.PeriodicLattice.square(2, 2)
         H = ng.operator.Hubbard.triangular(lat, U=3.0, t_prime=.25, t=.5)
-        translations = ng.vqs.translation_perms(lat)
+        translations = ng.lattice.translation_perms(lat)
         space = ng.vqs.SpinSectorSpace.create(4, 2, 2)
 
         def kets(occ):
@@ -544,7 +544,7 @@ def test_spin_polynomials_between_orthogonal_states():
         last = ng.vqs.SpinSlater.from_occupations(v[::-1], 2, 2)
         s = jax.tree.map(lambda *args: jnp.stack(args), first, random, last)
         H = ng.operator.Hubbard.from_lattice(lat, U=6.5)
-        matrices = ht.spin_multiplets(H, s, ng.vqs.translation_perms(lat), spins=(0., 1., 2.),
+        matrices = ht.spin_multiplets(H, s, ng.lattice.translation_perms(lat), spins=(0., 1., 2.),
                                        extra=hs.microscope_polynomials(lat, sites))
         psi = jax.vmap(lambda a: ng.fock.state_vector(a, space))(s)
         projected = project.apply(psi.T)
@@ -718,7 +718,7 @@ def test_spin_projection_discards_empty_momentum_sectors(wide):
         doubly_occupied = jnp.eye(4)[:, :2][None]
         basis = ng.vqs.SpinSlater(doubly_occupied, doubly_occupied)
         blocks = ht.spin_multiplets(
-            H, basis, ng.vqs.translation_perms(lat), spins=(0, 1, 2),
+            H, basis, ng.lattice.translation_perms(lat), spins=(0, 1, 2),
             characters=jnp.asarray(lat.F_qr, dtype=jnp.complex128 if wide else jnp.complex64).conj()/2,
         )
         # The two translates of the doublon pair are singlets. The

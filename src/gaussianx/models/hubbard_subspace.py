@@ -27,7 +27,7 @@ import numpy as np
 from .. import driver, fock
 from ..gaussian.fock_slater import relabel_fock_sign
 from ..geometry import safe_svd
-from ..lattice import PeriodicLattice
+from ..lattice import PeriodicLattice, translation_perms
 from ..observable.microscope import SpinProductPolynomials, SpinProductRows, SpinScalar
 from ..observable.thermal import (
     Trace, filter_amplitudes, host_trace, linear_amplitudes, log_boltzmann, square_filter, trajectory_basis,
@@ -36,7 +36,7 @@ from ..observable.thermal import (
 from ..operator.contraction import spin_projected_fock_rows, spin_projected_matrices
 from ..operator.hubbard import Hubbard
 from ..operator.terms import fermion_spin_exchange_word
-from ..vqs import SpinSectorSpace, SpinSlater, project_symmetry, translation_perms
+from ..vqs import SpinSectorSpace, SpinSlater, project_symmetry
 from .hubbard_thermal import FockOrbits, Neighborhood, spin_multiplets
 
 
@@ -889,7 +889,7 @@ def transition_term(
     order, followed by total energy. Also return the ranks in each spin
     block and the maximum error in the spin Casimir matrix identity.
 
-    Supply `vqs.translation_perms(lattice)` and, for exchange or transport,
+    Supply `lattice.translation_perms(lattice)` and, for exchange or transport,
     the unique undirected hopping bonds. All grids reuse the longest
     trajectories and their projected matrix elements. The work per seed
     is polynomial in the number of sites and branches. A complete sum

@@ -12,7 +12,7 @@ $$
 $$
 
 using continuous Gauss–Legendre / midpoint $\mathrm{SU}(2)$ spin projection
-(`gaussianx.vqs.project_su2_spin`), space-group irreps (`space_group_irrep`),
+(`gaussianx.vqs.project_su2_spin`), space-group irreps (`gaussianx.lattice.space_group_irrep`),
 greedy Thouless-parametrized VAP expansion (`greedy_fed_hubbard`), and exact
 symmetry-projected observables:
 
@@ -37,15 +37,14 @@ from jax import Array
 import numpy as np
 
 from ..gaussian import pfaffian, transition
-from ..lattice import PeriodicLattice, rectangular_hopping
+from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
 from ..minimizers.lcgs import rayleigh_ritz_energy, solve_generalized_eigen
 from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
+from ..quadrature import su2_spin_grid
 from ..vqs.gaussian_sum import (
     SlaterKet,
     SymmetryProjectedState,
     project_su2_spin,
-    space_group_irrep,
-    su2_spin_grid,
 )
 from ..vqs.slater import SpinSlater
 
