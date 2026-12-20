@@ -8,3 +8,9 @@ mean_field,2,scaled_M2,16,18,1.756,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)
 mean_field,2,U4,16,18,1.769,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
 sampling,2,scaled_M2,16,18,0.958,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
 sampling,2,U4,16,18,0.952,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
+sampling,2,combined,16,18,0.96,,Fig. 12(b) legend
+mean_field,1,combined,16,18,0.67,,"Sec. IV text, Fig. 5(a) legend"
+mean_field,2,combined,16,18,1.76,,Fig. 12(a) legend
+qmc,1,reference,,,0.42,0.04,"Sec. IV text, Fig. 5 legend"
+qmc,2,reference,,,1.05,,Fig. 12 legend
+qmc,2,reference,,,1.11,,Fig. 12 legend

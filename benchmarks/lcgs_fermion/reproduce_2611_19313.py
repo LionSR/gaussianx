@@ -65,7 +65,7 @@ from gaussianx.models.tv_beyond_mf import (
     tv_subsystem_entropy,
     tv_variance_pure,
 )
-from gaussianx.experiment import Config, read_arrays, runs, sweep, write_arrays
+from gaussianx.experiment import Config, read_arrays, read_rows, runs, sweep, write_arrays
 from gaussianx.observable import spectra
 from gaussianx.plotting import savefig, style
 from gaussianx.vqs import SlaterKet
@@ -298,9 +298,13 @@ T_MC = {
           np.array([0.65, 0.78, 0.88, 0.94, 0.97, 1.00, 1.08, 1.20, 1.35])),
 }
 IGA_RHAT_MAX = 1.05
-# The paper's iGasampling T_c/J (data_2611/published_crossings.csv), drawn when our data resolve no crossing: its combined
-# L = 16, 18 estimate at V/J = 1 and the mean of its two L = 16, 18 crossings at V/J = 2, which it does not combine.
-PAPER_TC = {"V1": 0.36, "V2": 0.955}
+# The paper's T_c/J from its text and figure legends: sampling and mean-field crossings and the QMC references it draws.
+PUBLISHED_TC = read_rows(DATA_DIR / "published_tc.csv", types={"V_over_J": float, "Tc_over_J": float})
+
+
+def published_tc(method: str, tag: str, observable: str = "combined") -> list[float]:
+    """The paper's T_c/J values for `method` at the interaction of `tag` ("V1" or "V2")."""
+    return [r["Tc_over_J"] for r in PUBLISHED_TC if (r["method"], r["V_over_J"], r["observable"]) == (method, float(tag[1:]), observable)]
 # Up to L = 12 a shard is 8 chains on one CPU core; from L = 14 it is 64 chains batched on one GPU.
 IGA_CHAINS = {L: 8 if L <= 12 else 64 for L in range(4, 20, 2)}
 IGA_SHARDS = {L: (8, 2) if L <= 12 else (1, 1) for L in range(4, 20, 2)}
@@ -1056,10 +1060,11 @@ def plot_all_figures(ed: Spectrum, mv: dict, kr: dict, cn: dict):
         if c["converged"] and len(est) == 2 and abs(est[0]["Tc"] - est[1]["Tc"]) < 2 * np.hypot(est[0]["err"], est[1]["err"]):
             t = 0.5 * (est[0]["Tc"] + est[1]["Tc"])
             return t, rf"ours ($L={c['L'][0]},{c['L'][1]}$): $T_c/J={t:.3f}$"
-        return PAPER_TC[tag], rf"paper ($L=16,18$): $T_c/J={PAPER_TC[tag]:.3f}$"
+        (t,) = published_tc("sampling", tag)
+        return t, rf"paper: $T_c/J \approx {t:.2f}$"
 
-    _plot_mf_vs_mc("V1", [0.42], tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
-    _plot_mf_vs_mc("V2", [1.05, 1.11], tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
+    _plot_mf_vs_mc("V1", published_tc("qmc", "V1", "reference"), tc_mf("V1"), *tc_sampling("V1"), (0.18, 1.28), (-0.004, 0.128), "fig_2611_5_igasampling_v1.pdf")
+    _plot_mf_vs_mc("V2", published_tc("qmc", "V2", "reference"), tc_mf("V2"), *tc_sampling("V2"), (0.48, 2.06), (-0.005, 0.20), "fig_2611_12_igasampling_v2.pdf")
 
     # --- Helper for Figs. 6, 11, 13, 14 (Crossings & scaling collapse) ---
     def _plot_crossing(
