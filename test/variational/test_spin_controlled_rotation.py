@@ -481,3 +481,18 @@ def test_only_the_target_spin_can_bunch():
         p = jnp.abs(U.amplitude(vqs.SpinSlater(down=down, up=jnp.eye(4, 2)), sd, su)) ** 2
         up_covariance = np.cov(fock_slater.indices_to_bits(su, 4).T, aweights=p, ddof=0)
         assert_allclose(up_covariance[0, 1], 0.25, atol=1e-13)
+
+
+@pytest.mark.parametrize("n_dn, n_up", [(2, 0), (0, 2), (0, 0)])
+def test_batched_samples_of_an_empty_spin_sector(n_dn, n_up):
+    """A batch of samples is evaluated like its rows when one spin species has no particle."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(11)
+        H = _peierls_hubbard(0.4)
+        reference = vqs.SpinSlater(down=_random_unitary(rng, 4)[:, :n_dn], up=_random_unitary(rng, 4)[:, :n_up])
+        sd, su = _sector_grid(4, n_dn, n_up)
+        for evaluate in (fock_hubbard.local_energy, fock_hubbard.hamiltonian_action):
+            batched = evaluate(H, reference, sd, su)
+            rows = [evaluate(H, reference, sd[i], su[i]) for i in range(len(sd))]
+            for got, want in zip(jax.tree.leaves(batched), jax.tree.leaves(jax.tree.map(lambda *x: jnp.stack(x), *rows))):
+                assert_allclose(got, want, atol=1e-13)

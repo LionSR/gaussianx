@@ -10,11 +10,9 @@ from jax import Array
 from ..gaussian import fermion_twist, fermions
 from ..gaussian.pfaffian import det_and_adjugate, det_smooth, pf
 from ..transformations.gauge_1d import (
-    bare_coulomb_kernel,
     electric_flux_obc,
-    neutral_symmetric_kernel,
+    electric_kernel,
     obc_boundary_flux_terms,
-    obc_electric_kernel,
     staggered_background_charge,
     su2_static_self_energy,
 )
@@ -96,13 +94,7 @@ class Schwinger1D:
     sector = "fermion"
 
     def electric_kernel(self, dtype=jnp.float64) -> Array:
-        if self.kernel == "obc":
-            return obc_electric_kernel(self.N, dtype=dtype)
-        if self.kernel == "neutral_sym":
-            return neutral_symmetric_kernel(self.N, dtype=dtype)
-        if self.kernel == "bare_coulomb":
-            return bare_coulomb_kernel(self.N, dtype=dtype)
-        raise ValueError(f"Unknown Schwinger1D kernel {self.kernel!r}.")
+        return electric_kernel(self.kernel, self.N, dtype=dtype)
 
     def _charge_offsets(self, dtype) -> Array:
         s = staggered_background_charge(self.N, dtype=dtype)
@@ -240,13 +232,7 @@ class SU2Gauge1D:
         return self.n1 is not None
 
     def electric_kernel(self, dtype=jnp.float64) -> Array:
-        if self.kernel == "obc":
-            return obc_electric_kernel(self.N, dtype=dtype)
-        if self.kernel == "neutral_sym":
-            return neutral_symmetric_kernel(self.N, dtype=dtype)
-        if self.kernel == "bare_coulomb":
-            return bare_coulomb_kernel(self.N, dtype=dtype)
-        raise ValueError(f"Unknown SU2Gauge1D kernel {self.kernel!r}.")
+        return electric_kernel(self.kernel, self.N, dtype=dtype)
 
     def _dynamical_charge_data(self, Gamma_f: Array) -> tuple[Array, Array, Array, Array]:
         r"""Return `(Qx, Qy, Qz, W_dyn)` where $W_{\mathrm{dyn}}[n, m] = \sum_a \langle Q_n^a Q_m^a \rangle$."""

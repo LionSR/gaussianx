@@ -38,12 +38,51 @@ import qutip
 from scipy.linalg import expm
 from scipy.special import comb
 
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.gaussian import wigner as gx_wigner
 from gaussianx.plotting import savepdf
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_2103"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Dimension names of the cached arrays. A Wigner function is stored as W[p, q]; where one
+# grid serves both axes it is stored along "q". Arrays left out are scalars.
+_PAULI_STATS = tuple(f"{pauli}_{stat}" for pauli in ("X", "Z", "Ym", "Yp") for stat in ("mean", "std"))
+DIMS = {
+    "fig5_fock_infidelity": {"rs": ("rs",), **{f"n{n}": ("rs",) for n in (1, 2, 3)}},
+    "fig7_cat_bs_fock50": {
+        "p_grid": ("p_grid",),
+        **{f"q_{i}": (f"q_{i}",) for i in range(3)},
+        **{f"W_{kind}_{i}": ("p_grid", f"q_{i}") for kind in ("lcg", "fock") for i in range(3)},
+    },
+    "fig8_gkp_teleport_fock50": {"grid_u": ("q",), "W_lcg": ("p", "q"), "W_fock": ("p", "q")},
+    "fig9_wigner_states": {"grid": ("q",), **{f"W_{state}": ("p", "q") for state in ("gkp", "cat", "fock")}},
+    "fig10_homodyne_sampling": {
+        "xs": ("xs",),
+        **{f"{state}_{quad}_samp": ("sample",) for state in ("cat", "gkp") for quad in "qp"},
+        **{f"{state}_{quad}_pdf": ("xs",) for state in ("cat", "gkp") for quad in "qp"},
+    },
+    "fig11_mb_squeezing": {
+        "r_targets": ("r_targets",),
+        **{f"S_{kind}_{i}": ("quadrature", "quadrature_2") for kind in ("id", "avg", "ss") for i in range(3)},
+        **{f"mu_ss_{i}": ("quadrature",) for i in range(3)},
+    },
+    "fig12_fig13_table1_pgate": {
+        "grid_u": ("q",),
+        "u_marg": ("u_marg",),
+        **{f"W_{panel}": ("p", "q") for panel in "abcd"},
+        **{f"pdf_{quad}_{panel}": ("u_marg",) for quad in ("qm", "qp") for panel in "abd"},
+    },
+    "fig14_gkp_teleport_contours": {
+        "losses": ("losses",),
+        "sq_dbs": ("sq_dbs",),
+        **{f"{stat}_{pauli}": ("sq_dbs", "losses") for stat in ("mean", "std") for pauli in "xz"},
+    },
+    "fig15_tgate_wigner": {"grid_u": ("q",), **{f"W_{panel}": ("p", "q") for panel in "abc"}},
+    "fig16_tgate_magic_sweep": {"dbs": ("dbs",), **{name: ("dbs",) for name in _PAULI_STATS}},
+    "fig17_tgate_loss": {"losses": ("losses",), **{name: ("losses",) for name in _PAULI_STATS}},
+}
 
 
 # ---------------------------------------------------------------------------
@@ -586,9 +625,9 @@ def _apply_bs_fock(psi_2d: np.ndarray, theta: float, phi: float = 0.0) -> np.nda
 
 
 def run_fig5(force: bool = False):
-    cache = DATA_DIR / "fig5_fock_infidelity.npz"
+    cache = DATA_DIR / "fig5_fock_infidelity.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 5 (Fock-state LCG approximation infidelity)...")
         rs = np.geomspace(1e-2, 0.5, 25)
@@ -616,7 +655,7 @@ def run_fig5(force: bool = False):
                 )
                 F_overlap += float(c1[i] * c_ref[j] * np.real(ov))
         data = {"rs": rs, **infid, "F_n1_r01_overlap_check": np.array(F_overlap)}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig5_fock_infidelity"])
 
     with paper_style():
         fig, ax = plt.subplots(figsize=(5.2, 4.2))
@@ -644,12 +683,12 @@ def run_fig5(force: bool = False):
 
 
 def run_fig7(force: bool = False):
-    cache = DATA_DIR / "fig7_cat_bs_fock50.npz"
+    cache = DATA_DIR / "fig7_cat_bs_fock50.nc"
     alphas = [2.0, 4.0, 6.0]
     eta = 0.99
     D = 50
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 7 (Two cat states through lossy 50:50 BS, Fock-50 vs LCG)...")
         p_grid = np.linspace(-2.0, 2.0, 121)
@@ -682,7 +721,7 @@ def run_fig7(force: bool = False):
             out[f"W_fock_{idx}"] = W_fock
             out[f"tr_fock_{idx}"] = np.array(float(np.real(np.trace(rho1_l))))
         data = out
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig7_cat_bs_fock50"])
 
     with paper_style():
         fig, axes = plt.subplots(2, 3, figsize=(11.2, 6.8), gridspec_kw={"wspace": 0.24, "hspace": 0.22})
@@ -736,9 +775,9 @@ def run_fig7(force: bool = False):
 
 
 def run_fig8(force: bool = False):
-    cache = DATA_DIR / "fig8_gkp_teleport_fock50.npz"
+    cache = DATA_DIR / "fig8_gkp_teleport_fock50.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 8 (20 dB GKP teleportation onto 15 dB squeezed state, Fock-50 vs LCG)...")
         grid_u = np.linspace(-5.0, 5.0, 201)
@@ -789,7 +828,7 @@ def run_fig8(force: bool = False):
         rho_out /= np.real(np.trace(rho_out))
         W_fock = math.pi * qutip.wigner(qutip.Qobj(rho_out), grid_q, grid_q, g=math.sqrt(2.0))
         data = {"grid_u": grid_u, "W_lcg": W_lcg, "W_fock": W_fock}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig8_gkp_teleport_fock50"])
 
     vmax = float(np.max(np.abs(data["W_lcg"])))
     with paper_style():
@@ -835,9 +874,9 @@ def run_fig8(force: bool = False):
 
 
 def run_fig9(force: bool = False):
-    cache = DATA_DIR / "fig9_wigner_states.npz"
+    cache = DATA_DIR / "fig9_wigner_states.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 9 (Wigner functions: GKP, cat, single-photon Fock)...")
         grid = np.linspace(-5.0, 5.0, 201)
@@ -848,7 +887,7 @@ def run_fig9(force: bool = False):
         W_cat = eval_wigner_grid_1mode(grid, grid, c_c, mu_c, S_c)
         W_fock = eval_wigner_grid_1mode(grid, grid, c_f, mu_f, S_f)
         data = {"grid": grid, "W_gkp": W_gkp, "W_cat": W_cat, "W_fock": W_fock}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig9_wigner_states"])
 
     vmax = 1.0 / math.pi
     with paper_style():
@@ -890,9 +929,9 @@ def run_fig9(force: bool = False):
 
 
 def run_fig10(force: bool = False):
-    cache = DATA_DIR / "fig10_homodyne_sampling.npz"
+    cache = DATA_DIR / "fig10_homodyne_sampling.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 10 (2000 homodyne samples via Algorithm 1 for Cat & GKP)...")
         rng = np.random.default_rng(202103)
@@ -924,7 +963,7 @@ def run_fig10(force: bool = False):
             "gkp_q_pdf": gkp_q_pdf,
             "gkp_p_pdf": gkp_p_pdf,
         }
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig10_homodyne_sampling"])
 
     with paper_style():
         fig, axes = plt.subplots(2, 2, figsize=(9.6, 8.0), gridspec_kw={"wspace": 0.22, "hspace": 0.52})
@@ -969,12 +1008,12 @@ def run_fig10(force: bool = False):
 
 
 def run_fig11(force: bool = False):
-    cache = DATA_DIR / "fig11_mb_squeezing.npz"
+    cache = DATA_DIR / "fig11_mb_squeezing.nc"
     r_targets = [0.3, 1.0, 2.0]
     r_anc = 1.2
     eta_det = 0.99
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 11 (Measurement-based squeezing on vacuum: ideal vs avg vs single-shot)...")
         rng = np.random.default_rng(16)
@@ -1010,7 +1049,7 @@ def run_fig11(force: bool = False):
             out[f"mu_ss_{idx}"] = mu_ss[0]
             out[f"tot_var_err_{idx}"] = np.array(tot_var_err)
         data = out
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig11_mb_squeezing"])
 
     lims = [1.7, 5.5, 11.3]
     with paper_style():
@@ -1084,10 +1123,10 @@ def run_fig11(force: bool = False):
 
 
 def run_fig12_fig13_table1(force: bool = False):
-    cache = DATA_DIR / "fig12_fig13_table1_pgate.npz"
+    cache = DATA_DIR / "fig12_fig13_table1_pgate.nc"
     tab_json = DATA_DIR / "table1_pgate_readout.json"
     if not force and cache.exists() and tab_json.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
         table1 = json.loads(tab_json.read_text())
     else:
         print("[2103] Computing Figs. 12, 13 & Table I (GKP phase gate Wigner, marginals & Pauli-Y readout)...")
@@ -1157,7 +1196,7 @@ def run_fig12_fig13_table1(force: bool = False):
             "literal_sqrt_eta_095": {"eta": 0.95**2, "gx_qm": p_qm_lit, "gx_qp": p_qp_lit},
         }
         data = out
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig12_fig13_table1_pgate"])
         tab_json.write_text(json.dumps(table1, indent=2))
 
     # Plot Fig. 12 (1x4 Wigner grid)
@@ -1233,9 +1272,9 @@ def run_fig12_fig13_table1(force: bool = False):
 
 
 def run_fig14(force: bool = False, cluster: bool = False):
-    cache = DATA_DIR / "fig14_gkp_teleport_contours.npz"
+    cache = DATA_DIR / "fig14_gkp_teleport_contours.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         n_shots = 1500 if cluster else 500
         n_loss = 21 if cluster else 15
@@ -1312,7 +1351,7 @@ def run_fig14(force: bool = False, cluster: bool = False):
             "std_z": std_z,
             "n_shots": np.array(n_shots),
         }
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig14_gkp_teleport_contours"])
         print(f"  Fig. 14 computed in {time.perf_counter() - t0:.2f}s")
 
     with paper_style():
@@ -1359,9 +1398,9 @@ def run_fig14(force: bool = False, cluster: bool = False):
 
 
 def run_fig15(force: bool = False):
-    cache = DATA_DIR / "fig15_tgate_wigner.npz"
+    cache = DATA_DIR / "fig15_tgate_wigner.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         print("[2103] Computing Fig. 15 (GKP magic state & T-gate teleportation Wigner functions)...")
         grid_u = np.linspace(-4.0, 4.0, 161)
@@ -1393,7 +1432,7 @@ def run_fig15(force: bool = False):
         W_c = math.pi * eval_wigner_grid_1mode(grid_q, grid_q, c_c, mu_c, S_c)
 
         data = {"grid_u": grid_u, "W_a": W_a, "W_b": W_b, "W_c": W_c}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig15_tgate_wigner"])
 
     vmax = float(np.max(np.abs(data["W_a"])))
     with paper_style():
@@ -1478,9 +1517,9 @@ def _plot_tgate_pauli(x_vals, data, xlabel, xlim, out_pdf, *, xticks=None):
 
 
 def run_fig16(force: bool = False, cluster: bool = False):
-    cache = DATA_DIR / "fig16_tgate_magic_sweep.npz"
+    cache = DATA_DIR / "fig16_tgate_magic_sweep.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         n_shots = 1500 if cluster else 500
         print(f"[2103] Computing Fig. 16 (Ideal T-gate Pauli readout vs magic squeezing 4–13 dB, {n_shots} shots)...")
@@ -1546,7 +1585,7 @@ def run_fig16(force: bool = False, cluster: bool = False):
             res["Yp_mean"][idx], res["Yp_std"][idx] = float(pyp.mean()), float(pyp.std())
 
         data = {"dbs": dbs, "n_shots": np.array(n_shots), **res}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig16_tgate_magic_sweep"])
         print(f"  Fig. 16 computed in {time.perf_counter() - t0:.2f}s")
 
     _plot_tgate_pauli(
@@ -1569,9 +1608,9 @@ def run_fig16(force: bool = False, cluster: bool = False):
 
 
 def run_fig17(force: bool = False, cluster: bool = False):
-    cache = DATA_DIR / "fig17_tgate_loss.npz"
+    cache = DATA_DIR / "fig17_tgate_loss.nc"
     if not force and cache.exists():
-        data = dict(np.load(cache))
+        data = read_arrays(cache, as_dict=True)
     else:
         n_shots = 1500 if cluster else 500
         print(f"[2103] Computing Fig. 17 (Noisy optical T-gate Pauli readout vs loss, {n_shots} shots)...")
@@ -1654,7 +1693,7 @@ def run_fig17(force: bool = False, cluster: bool = False):
             res["Yp_mean"][idx], res["Yp_std"][idx] = float(pyp.mean()), float(pyp.std())
 
         data = {"losses": losses, "n_shots": np.array(n_shots), **res}
-        np.savez(cache, **data)
+        write_arrays(cache, data, DIMS["fig17_tgate_loss"])
         print(f"  Fig. 17 computed in {time.perf_counter() - t0:.2f}s")
 
     _plot_tgate_pauli(

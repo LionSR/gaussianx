@@ -104,13 +104,19 @@ Choose a task to see what the paper reports and what still needs checking. You c
 ### Impurity screening and transport
 
 - [ ] **[Ashida et al. (2018 PRL) · Figs. 1–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-screening)<br>
-    **Partial** **System size** Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py` lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and second-seed checks. These published-size results are pending: they have not been assembled or compared, so the page still shows the reduced sizes.
+    **Partial** Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py` lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and second-seed checks. [**Partial**](https://github.com/LionSR/gaussianx/pull/351)
 
 - [ ] **[Ashida et al. (2018 PRB) · Figs. 7–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-transport)<br>
     **Partial** **System size** Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
 
 - [ ] **[Shi, Cirac & Demler (2019) · Figs. 7–11](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-pulses)<br>
-    **Partial** Repeat the bias and pulse scans. Compare the traces at the published phonon couplings. [**Partial**](https://github.com/LionSR/gaussianx/pull/219)
+    **Partial** Repeat the bias and pulse scans. Compare the traces at the published phonon couplings. [**Partial**](https://github.com/LionSR/gaussianx/pull/360)
+
+- [ ] **[Shi, Cirac & Demler (2019) · Figs. 8–9](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-8-pure-anderson-thz-pulse-transient-current-and-occupation-g-0)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-pulses-g0-rerun)<br>
+    **Inferred** **Convergence** Rerun Figs. 8-9 the way Figs. 10-11 are run, storing dt, Lambda and the quality numbers with each amplitude, and integrate all nine amplitudes to t = 100. About 40 core-hours on CPU nodes.
+
+- [ ] **[Shi, Cirac & Demler (2019) · Fig. 12](https://sirui-lu.com/gaussianx/benchmarks/impurities/shi_2019_anderson_holstein/#figure-12-appendix-e-tight-binding-resonant-level-model-under-a-thz-pulse)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-shi-rlm-zero-mode)<br>
+    **Partial** **Convention** Find the lead length and the initial occupation of the zero-energy level at eps_d = 0 behind Appendix E. Filling the level, chosen to match, gives N_tran(2) = 3.41e-3 (published 3.46e-3) but negative values for V_0 between 0.1 and 0.5, where the published curve is non-negative; leaving it empty gives 2.24e-3. Panel (c) is also 2-11% below the published curve.
 
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-transitions)<br>
     **Partial** **System size** Run the chain scan and compare the reported GPU traces before filling any gaps.
@@ -192,6 +198,9 @@ Choose a task to see what the paper reports and what still needs checking. You c
 
 - [ ] **[Tosca et al. (2025) · Figs. 6–8](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#figure-6-2d-driven-dissipative-bosehubbard-steady-state-parity-and-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-tosca-lattice)<br>
     **Partial** **System size** Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
+
+- [ ] **[Li & Tosca (2026) · Fig. 3(c,d)](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#fig-3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-lattice-gaussians)<br>
+    **Partial** **Basis cutoff** **Sampling** Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
 
 - [ ] **[Schindler et al. (2022) · Figs. 1–2, 6](https://sirui-lu.com/gaussianx/benchmarks/spin_glasses/schindler_2022_qsk/#figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-schindler-exact)<br>
     **Sampling** Check energy and magnetization against exact diagonalization. Average susceptibility over disorder.
@@ -321,6 +330,12 @@ Each open question links to the comparison and the evidence needed to resolve it
 
 - [ ] **[Lossy cavities · Initial displacement in Fig. 7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/tosca_2025_vmg/#note-initial-displacement-in-fig-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-initial-boson-occupation)<br>
     **S3** **C4** **Sampling** **Settings** Use the original displacement samples to predict the initial occupation without fitting its plotted value.
+
+- [ ] **[Monitored cavities · Slower convergence in the number of Gaussians than in Fig. A1](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-slower-convergence-in-the-number-of-gaussians-than-in-fig-a1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-gaussian-convergence)<br>
+    **S3** **C3** **Sampling** **Convergence** Run the ring with $N_c = 5$ and $6$ to see where the values stop falling, repeat the metric-shift check on the $6 \times 6$ lattice, count the step-guard actions per trajectory, and extend the ring runs to $\gamma t = 240$ with 512 trajectories. Compare with the paper once its averaging window and trajectory count are known ([li-sampling-settings](#note-sampling-settings-the-paper-does-not-give)).
+
+- [ ] **[Monitored cavities · Sampling settings the paper does not give](https://sirui-lu.com/gaussianx/benchmarks/lcgs/li_2026_vmg_trajectories/#note-sampling-settings-the-paper-does-not-give)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-li-sampling-settings)<br>
+    **Sampling** **Missing input** Ask the authors for the trajectory counts, windows, time steps and the $N_c$ of each curve in Fig. 3(c)–(d).
 
 - [ ] **[Photonic lattice bath · Compare the cut contributions at separation two in Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/cavity_qed/gonzalez_tudela_2017_structured_bath/#note-compare-the-cut-contributions-at-separation-two-in-fig-4)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-structured-bath-cut-contributions)<br>
     **S3** **C4** **Inferred** **Settings** Find the upper limit or the time used for the cut integrals in Fig. 4(d,e).

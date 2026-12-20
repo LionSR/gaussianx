@@ -10,12 +10,12 @@ Suites
 ------
 1. `fig1` (`arXiv:2607.08176` Fig. 1(a, c)): 1D Generalized Hubbard–Holstein
    ($u = 8$, $\omega/t = 0.12$, nonlocal $g_{lj} = g_0/\sqrt{1+(l-j)^2}$,
-   $r_g \in \{0, 1, 2, 4\}$) on $L = 8$ (`ExactMatterBackend` vs `QuimbMPSBackend`)
+   $r_g \in \{0, 1, 2, 4\}$) on $L = 8$ (`QuSpinEDBackend` vs `QuimbMPSBackend`)
    and $L = 16$ open chains at 25% doping ($N_e = 12$) and 12.5% doping ($N_e = 14$).
 2. `fig3` (`arXiv:2607.08176` Fig. 3 / Appendix C): 2D half-filled Hubbard–Holstein
    ($\omega = 5t$, $u = 4$, $\lambda$ scan across AFM $u > 2\lambda$, intermediate
    metallic/pairing window $u \approx 2\lambda$, and CDW $u < 2\lambda$) on
-   $2 \times 4$ (`QuimbMPSBackend` vs `ExactMatterBackend`) and $2 \times 6$ ladders.
+   $2 \times 4$ (`QuimbMPSBackend` vs `QuSpinEDBackend`) and $2 \times 6$ ladders.
 3. `multistat`: `quimb`-bridged 1D Bose–Hubbard ($L = 6$ vs exact `fock` ED;
    $L = 12$ Mott–SF transition & `tdvp2_step` quench dynamics) and 1D spinless
    Holstein ($L = 4$ vs exact `fock` ED; $L = 12$ CDW crossover).
@@ -40,6 +40,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import fock, lattice
+from gaussianx.ed import QuSpinEDBackend
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -66,7 +67,6 @@ from gaussianx.tn import (
     solve_spinless_holstein_ngsmps,
     tdvp2_step,
 )
-from gaussianx.vqs import ExactMatterBackend
 
 BENCH_DIR = Path(__file__).resolve().parent
 
@@ -81,7 +81,7 @@ class ReproTask(Choice):
 
 
 class Nonlocal1DCheckL8(ReproTask):
-    """L=8 1D Generalized Hubbard-Holstein (u=8, omega=0.12): QuimbMPSBackend vs ExactMatterBackend."""
+    """L=8 1D Generalized Hubbard-Holstein (u=8, omega=0.12): QuimbMPSBackend vs QuSpinEDBackend."""
 
     L: int = 8
     n_dn: int = 3
@@ -217,7 +217,7 @@ def _run_nonlocal_1d_l8(t: Nonlocal1DCheckL8) -> dict[str, Any]:
         sys_nl = ElectronPhononSystem.chain_1d(t.L, t=1.0, U=t.U, omega=t.omega, g0=g0, r_g=t.r_g)
         W_init = 0.05 * jnp.linalg.solve(sys_nl.omega, sys_nl.g_eph)
 
-        ed_be = ExactMatterBackend.from_sector(t.L, t.n_dn, t.n_up)
+        ed_be = QuSpinEDBackend(t.L, t.n_dn, t.n_up)
         res_ed = solve_ngsmps_ground(
             sys_nl, ed_be, tol=1e-9, squeezing="full", gauge="zero_far_field", init_W_x=W_init
         ).checked().value
@@ -379,7 +379,7 @@ def _run_ladder_2d(t: Ladder2DScan) -> dict[str, Any]:
         }
 
         if t.check_exact and N <= 8:
-            ed_be = ExactMatterBackend.from_sector(N, n_half, n_half)
+            ed_be = QuSpinEDBackend(N, n_half, n_half)
             res_ed = solve_ngsmps_ground(
                 sys_2d,
                 ed_be,
