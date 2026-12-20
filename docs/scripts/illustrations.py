@@ -832,7 +832,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
         note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
-    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
+    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.nc"
     yield Illustration(
         "screening",
         "Kondo cloud",
