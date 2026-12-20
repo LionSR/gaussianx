@@ -5,10 +5,10 @@ label: Chiral GfPEPS
 order: 320
 
 scope_note: |-
-  In Wahl et al. (2014), the bulk grid has 512 sites per side and the edge has 4,096 sites. The paper uses 2,000 and 20,000. The entropy and disorder comparisons also use smaller systems.
+  In Wahl et al. (2014), the bulk grid uses 512 sites per side and the edge uses 4,096 sites (compared with 2,000 and 20,000 in the paper), and the entropy and disorder comparisons likewise use smaller systems.
 
 intro: |-
-  How do correlations in the bulk compare with hopping along an edge? The three papers approach this question through local tensors, chiral states and boundary Hamiltonians.
+  These three studies compare bulk correlations with boundary hopping through local tensors, chiral states, and boundary Hamiltonians.
 
   [Kraus et al. (2010)](#kraus-2010) · [Wahl et al. (2013)](#wahl-2013) · [Wahl et al. (2014)](#wahl-2014)
 
@@ -70,26 +70,26 @@ notes:
     tags: [s5, c5, formula]
     refs: [0904-eq9, 0904-fig3, 1405-eq57]
     body: |-
-      For $\chi=2$, use $B_{2,8}=+1/2$ in the block $B$ of $M$. [Appendix B][0904-appb] of [arXiv:0904.4667v2](https://arxiv.org/pdf/0904.4667v2#page=5) prints $-1/2$. Changing this sign and its antisymmetric counterpart reduces $\max|MM^\top-I_{10}|$ from $0.5$ to $0$.
+      For $\chi=2$, purity requires $B_{2,8}=+1/2$ in the block $B$ of $M$, whereas [Appendix B][0904-appb] of [arXiv:0904.4667v2](https://arxiv.org/pdf/0904.4667v2#page=5) prints $-1/2$. Flipping this sign and its antisymmetric counterpart reduces $\max|MM^\top-I_{10}|$ from $0.5$ to $0$.
 
-      **Why the sign matters.** Take the normalized sum and difference of the two virtual Majoranas on each leg. With the plus sign, the sums decouple and the remaining block is the $\chi=1$ matrix used for [Fig. 3][0904-fig3]. It also appears in [Wahl et al., Eq. (57)][1405-eq57] (numbered 64 in HTML). Substitution in the Schur complement gives [Eq. (9)][0904-eq9] exactly wherever the inverse exists.
+      **Why the sign matters.** Changing basis to the normalized sum and difference of the two virtual Majoranas on each leg decouples the sum modes when the plus sign is used, leaving the $\chi=1$ matrix of [Fig. 3][0904-fig3] (which also appears in [Wahl et al., Eq. (57)][1405-eq57], numbered 64 in HTML). Substituting this block into the Schur complement reproduces [Eq. (9)][0904-eq9] exactly wherever the inverse exists.
 
-      **Numerical check.** At $(k_x,k_y)=(0.37,0.81)$, the largest absolute difference from Eq. (9) falls from $0.632$ to $7.8\times10^{-16}$. On a $64\times64$ grid shifted by half a step to avoid singular points, the maximum falls from $104$ to $1.8\times10^{-10}$ with the default regularized solve. A direct solve with the plus sign gives $6.4\times10^{-14}$ on the same grid. Both use double precision.
+      **Numerical check.** In double precision at $(k_x,k_y)=(0.37,0.81)$, the largest absolute difference from Eq. (9) drops from $0.632$ to $7.8\times10^{-16}$. On a $64\times64$ grid shifted by half a step to avoid singular points, the maximum difference drops from $104$ to $1.8\times10^{-10}$ with the default regularized solve, and to $6.4\times10^{-14}$ with a direct solve using the plus sign.
 
   - id: note-convert-the-majorana-basis-before-comparing-covariances
     note: Convert the Majorana basis before comparing covariances
     tags: [convention]
     body: |-
-      The papers interleave the two Majorana operators of each mode. To use the [gaussianx convention](../../notation.md), group the first operators together and negate the second operators. The vacuum then has $\Gamma_m=-\sigma$ in place of $\Gamma_{12}=+1$ for each interleaved pair. `GaussianFPEPS.to_fermion_gaussian` performs both steps. Apply the conversion only once.
+      The papers interleave the two Majorana operators of each mode, whereas the [gaussianx convention](../../notation.md) groups the first operators together and negates the second operators so that the vacuum has $\Gamma_m=-\sigma$ rather than $\Gamma_{12}=+1$ for each interleaved pair. `GaussianFPEPS.to_fermion_gaussian` performs both steps and should be applied only once.
 
   - id: note-check-how-the-grid-changes-the-tail-in-fig-3b
     note: Check how the grid changes the tail in Fig. 3(b)
     tags: [s3, c5, size]
     refs: [0904-fig3(b)]
     body: |-
-      On the [recorded grid](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/kraus_0904_correlations.csv) of $4097^2$ points, $|q_{n_1,1}|$ reaches $99\%$ of the cubic asymptote at $n_1=63$ but only $15\%$ at $255$. Holding $n_1=255$ fixed and increasing the grid to $8193^2$ and $16385^2$ raises that ratio to $79\%$ and $95\%$. This supports periodic wraparound as the source of the apparent downturn. Use distances stable under grid refinement to estimate the exponent.
+      On the [recorded grid](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/kraus_0904_correlations.csv) of $4097^2$ points, $|q_{n_1,1}|$ reaches $99\%$ of the cubic asymptote at $n_1=63$ but only $15\%$ at $255$. Holding $n_1=255$ fixed while refining the grid to $8193^2$ and $16385^2$ raises that ratio to $79\%$ and $95\%$, indicating that periodic wraparound causes the apparent downturn; exponent estimates should therefore use distances that are stable under grid refinement.
 
-      Run `python benchmarks/methods/check_reproduction.py` for both the sign and grid checks.
+      Both the sign and grid checks can be reproduced with `python benchmarks/methods/check_reproduction.py`.
 
   - id: note-check-the-correlation-slopes-in-fig-2
     note: Check the correlation slopes in Fig. 2
@@ -104,9 +104,9 @@ notes:
         directions: [axial, diagonal]
       observables: [covariance trace norm, decay exponent]
     body: |-
-      Eqs. [(3)][1308-eq3] and [(5)][1308-eq5] give the covariance used here. Omitting the $500^{-2}$ prefactor in the inverse Fourier transform increases all values by $250{,}000$. The published axial correlation is still about 15 times larger at step 10 and 402 times larger at step 100. A constant factor cannot reconcile both points.
+      The covariance used here follows Eqs. [(3)][1308-eq3] and [(5)][1308-eq5]. Even if the $500^{-2}$ prefactor in the inverse Fourier transform is omitted (increasing all values by $250{,}000$), the published axial correlation remains about 15 times larger at step 10 and 402 times larger at step 100, so no constant factor can reconcile both points.
 
-      The [image check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/check_wahl_fig2.py) gives a second test that cancels any common prefactor. At step 10, the ratio of the axial to diagonal value is about $16.9$ in [Fig. 2][1308-fig2] and $2.74$ in the calculation. Even changing two momentum modes can raise the ratio only to $3.50$ because each physical $4\times4$ block has trace norm at most four.
+      The [image check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/check_wahl_fig2.py) provides a second test that cancels any common prefactor: at step 10, the axial-to-diagonal ratio is about $16.9$ in [Fig. 2][1308-fig2] versus $2.74$ in our calculation. Because each physical $4\times4$ block has trace norm at most four, even modifying two momentum modes can raise this ratio only to $3.50$.
     next_check: |-
       Compare the original correlation data or plotting convention with the normalized trace norm at several distances along each direction.
 
@@ -115,56 +115,56 @@ notes:
     tags: [s3, c4, inferred, formula]
     refs: [1308-fig2]
     body: |-
-      The inset in [Fig. 2][1308-fig2] is consistent with the earlier dispersion. With the projection fixed by the printed axes, the median vertical distance to the upper edge of the mesh is 5 pixels for v1 and 116 for v3 over 2,140 image columns. This comparison cannot establish which formula generated the plot.
+      The inset in [Fig. 2][1308-fig2] is consistent with the earlier dispersion: with the projection fixed by the printed axes, the median vertical distance to the upper edge of the mesh across 2,140 image columns is 5 pixels for v1 versus 116 pixels for v3, though this image comparison alone cannot establish which formula generated the plot.
 
-      In v3 the parent has band separation $2q=2\det(D-G_{\rm in})=8\tilde q^2$. Using the reduced denominator $2\tilde q$ alone gives a median distance of 119 pixels. [Run the image check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/check_wahl_fig2.py) on the [v3 PDF](https://arxiv.org/pdf/1308.0316v3#page=3).
+      In v3, the parent Hamiltonian has band separation $2q=2\det(D-G_{\rm in})=8\tilde q^2$, and using the reduced denominator $2\tilde q$ alone gives a median distance of 119 pixels. These measurements come from the [image check](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/check_wahl_fig2.py) applied to the [v3 PDF](https://arxiv.org/pdf/1308.0316v3#page=3).
 
   - id: note-use-the-complex-trace-norm-for-fig-3a
     note: Use the complex trace norm for Fig. 3(a)
     tags: [convention]
     refs: [1308-fig3]
     body: |-
-      In [Fig. 3(a)][1308-fig3], the model has $\mathrm{U}(1)$ symmetry, so the $4\times4$ Majorana trace norm counts both particle and hole contributions. The $2\times2$ complex norm $\delta_{\mathbb C}=\delta_{\rm Maj}/2$ gives $0.8214$ at $\chi=2$, consistent with the plotted $0.82$. [Both norms](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_chi_convergence.csv) are available.
+      In [Fig. 3(a)][1308-fig3], the model has $\mathrm{U}(1)$ symmetry, so the $4\times4$ Majorana trace norm counts both particle and hole contributions. The $2\times2$ complex norm $\delta_{\mathbb C}=\delta_{\rm Maj}/2$ gives $0.8214$ at $\chi=2$, consistent with the plotted $0.82$; [both norms](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_chi_convergence.csv) are stored in the convergence table.
 
   - id: note-normalize-the-inverse-fourier-transforms-in-figs-2-and-10
     note: Normalize the inverse Fourier transforms in Figs. 2 and 10
     tags: [s3, c4, convention]
     refs: [1405-fig2, 1405-fig10]
     body: |-
-      For the [bulk correlations][1405-fig2] the inverse Fourier transform carries a factor $1/N^2$. For the [boundary hopping][1405-fig10] it carries $1/N_v$. Compare the paper’s amplitudes after dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include the inverse-transform factors. The opening plot also divides each series by its nearest-neighbor value to compare the decay rates.
+      The inverse Fourier transform carries a factor of $1/N^2$ for the [bulk correlations][1405-fig2] and $1/N_v$ for the [boundary hopping][1405-fig10], so the paper's amplitudes correspond to dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include these inverse-transform factors, and the opening plot additionally divides each series by its nearest-neighbor value to compare decay rates directly.
 
   - id: note-fit-the-fig-5-gaps-as-the-paper-does
     note: Fit the Fig. 5 gaps as the paper does
     tags: [sampling, method]
     refs: [1405-fig5]
     body: |-
-      The paper does not state a weighting. We report the unweighted fit and keep the weighted one as a check. The unweighted fit of $a e^{-bN_v}+c$ to our 2,250 samples gives $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), but $a=0.112\pm0.005$ and $b=0.040\pm0.004$ against $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and 3.1 at $N_v=10$; $a$ and $b$ are set mostly by the few smallest tori and our disorder realizations differ from the paper's, so only $c$ is compared closely. Weighting each sample by the inverse variance at its size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, $c=1.205\pm0.002$; this is not the paper's method and is kept only as a check.
+      Because the paper does not state a weighting, we report the unweighted fit and retain the inverse-variance-weighted fit only as a cross-check. The unweighted fit of $a e^{-bN_v}+c$ across our 2,250 samples yields $c=1.207\pm0.002$ against the paper's $1.204\pm0.003$ (95% intervals), whereas $a=0.112\pm0.005$ and $b=0.040\pm0.004$ differ from the published $0.101\pm0.005$ and $0.033\pm0.004$. Our per-size means lie within 2.1 standard errors of the paper's fitted curve for $N_v\ge20$ and within 3.1 standard errors at $N_v=10$; because $a$ and $b$ are determined primarily by the smallest tori and our disorder realizations differ from the paper's, only $c$ is compared closely. Weighting each sample by the inverse variance at its system size gives $a=0.106\pm0.007$, $b=0.036\pm0.004$, and $c=1.205\pm0.002$.
 
-      Above $15\times15$ the lowest eigenvalue of $H_{\mathrm{dis}}^2$ comes from SciPy's `eigsh` on matrix-free FFT products (`gaussianx.geometry.krylov.eigsh`), which raises unless every sample meets the residual tolerance $10^{-9}$. At $N_v=20$ these gaps agree with dense diagonalization to $2.9\times10^{-15}$. The earlier unchecked restarted-Lanczos kernel gave gaps up to $2.6\times10^{-5}$ higher (69 of 2,250 samples, largest at $N_v=90$); the fitted parameters are unchanged at the printed precision.
+      Above $15\times15$, the lowest eigenvalue of $H_{\mathrm{dis}}^2$ is computed with SciPy's `eigsh` on matrix-free FFT products (`gaussianx.geometry.krylov.eigsh`), which raises an error unless every sample meets the residual tolerance $10^{-9}$ and agrees with dense diagonalization at $N_v=20$ to $2.9\times10^{-15}$. An earlier unchecked restarted-Lanczos kernel produced gaps up to $2.6\times10^{-5}$ higher on 69 of the 2,250 samples (largest at $N_v=90$), without changing the fitted parameters at the printed precision.
 
   - id: note-restore-purity-of-the-rounded-matrix-in-sec-ivb
     note: Restore purity of the rounded matrix in Sec. IV.B
     tags: [s2, c4, precision]
     refs: [1405-fig13]
     body: |-
-      The $8\times8$ virtual block $D$ in [Sec. IV.B][1405-secivb] is rounded to three decimal places. Its largest singular value is $1.003$, above the bound $D^\top D\le I$. The second virtual symmetry pair has magnitude $0.9996$. We clip the singular values to $[0,1]$ and set the two symmetry pairs to $\pm1$. The purity residual is then $1.1\times10^{-15}$. The Chern number stays at $+2$, with boundary divergences at $k_y=\pm1$ and `spec(-i H^R(0)) = [-1.551, +1.551]`.
+      Because the $8\times8$ virtual block $D$ in [Sec. IV.B][1405-secivb] is rounded to three decimal places, its largest singular value is $1.003$ (exceeding the physical bound $D^\top D\le I$) and its second virtual symmetry pair has magnitude $0.9996$. Clipping the singular values to $[0,1]$ and restoring the two symmetry pairs to $\pm1$ reduces the purity residual to $1.1\times10^{-15}$ while preserving the Chern number $+2$, the boundary divergences at $k_y=\pm1$, and `spec(-i H^R(0)) = [-1.551, +1.551]`.
 
 methods:
   - name: Kraus and Wahl papers · Methods and code
     settings: |-
-      Gaussian fermionic projected entangled-pair states (GfPEPS) join local Majorana covariance matrices $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ through maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$. In two dimensions the Schur complement gives the physical covariance.
+      Gaussian fermionic projected entangled-pair states (GfPEPS) join local Majorana covariance matrices $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ through maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$, yielding the physical covariance in two dimensions via the Schur complement:
 
       $$
       G_{\mathrm{out}}(\mathbf{k}) = A + B\bigl(D - \Gamma_{\mathrm{in}}(\mathbf{k})\bigr)^{-1} B^\top.
       $$
 
-      `GaussianFPEPS` implements this momentum-space pullback with smooth anti-Hermitian Tikhonov regularization for automatic differentiation through removable chiral singularities. It also provides exact real-space FFT and dense Schur-complement contractions, Fukui–Hatsugai–Suzuki Chern numbers and $O(\log N)$ cylinder transfer-matrix boundary Hamiltonians.
+      `GaussianFPEPS` implements this momentum-space pullback with smooth anti-Hermitian Tikhonov regularization for automatic differentiation through removable chiral singularities, alongside exact real-space FFT and dense Schur-complement contractions, Fukui–Hatsugai–Suzuki Chern numbers, and $O(\log N)$ cylinder transfer-matrix boundary Hamiltonians.
 
-      `gaussianx.models.gfpeps` supplies the analytical families, disorder-gap Krylov solver, finite-cluster `FermionFock` projection check and variational L-BFGS fits on $\mathrm{SO}(2n_{\mathrm{tot}})$ and quaternionic $\mathrm{Sp}(1 + d\chi/2)$ charts.
+      `gaussianx.models.gfpeps` supplies the analytical families, disorder-gap Krylov solver, finite-cluster `FermionFock` projection check, and variational L-BFGS fits on $\mathrm{SO}(2n_{\mathrm{tot}})$ and quaternionic $\mathrm{Sp}(1 + d\chi/2)$ charts.
     modules: |-
       `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`eigsh`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
     compute: |-
-      The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 13 minutes on four CPU cores and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
+      The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon in `float64`. The Wahl (2014) run at the published sizes took 13 minutes on four CPU cores, peaking at 18 GB for the 4,000 × 4,000 bulk check, with its fits stored in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds, and the comparisons can be redrawn from the saved data with `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide`.
 
   - ledger:
       guide: Figures · Kraus et al. (2010)
@@ -202,7 +202,7 @@ methods:
           tags: [compared]
           detail: The inset follows the earlier dispersion.
         - refs: [1308-fig3]
-          description: Covariance error, entropy, Hall response and energy for the QWZ model
+          description: Covariance error, entropy, Hall response, and energy for the QWZ model
           tags: [compared]
           detail: Four panels on a 10 × 10 lattice
 
@@ -254,9 +254,9 @@ methods:
           description: Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$
           tags: [schematic]
         - refs: [1405-fig12]
-          description: Chern insulator. Boundary dispersion, right edge spectrum and coupling between boundaries
+          description: Chern insulator boundary dispersion, right edge spectrum, and coupling between boundaries
           tags: [compared]
-          detail: Top, middle and bottom panels
+          detail: Top, middle, and bottom panels
         - refs: [1405-fig13]
           description: Higher Chern number ($C = +2$, $\chi = 2$) two-band boundary dispersion diverging at $k_y = \pm 1$
           tags: [compared]
@@ -303,7 +303,7 @@ results:
         image: kraus_wahl_gfpeps/repro_0904_fig3b.webp
         alt: Same-type and different-type correlations compared with the asymptotic laws
       result: |-
-        At $\chi=1$, the ratio of $p_{64,1}$ to its Appendix B asymptote is $1.0002$. The $q$ correlations fall as $1/r^2$ along $(n,n)$ and $(n,2n)$ and as $1/r^3$ along $(n,1)$. The downturn in the last curve [moves with the grid size](#note-check-how-the-grid-changes-the-tail-in-fig-3b).
+        At $\chi=1$, $p_{64,1}$ equals $1.0002$ times its Appendix B asymptote, while the $q$ correlations decay as $1/r^2$ along $(n,n)$ and $(n,2n)$ and as $1/r^3$ along $(n,1)$, with the downturn in the last curve [moving with the grid size](#note-check-how-the-grid-changes-the-tail-in-fig-3b).
 
   - section: Additional checks
     id: kraus-2010-checks
@@ -318,7 +318,7 @@ results:
         image: kraus_wahl_gfpeps/repro_0904_crossover.webp
         alt: Correlations change from algebraic to exponential decay as the mass increases
       result: |-
-        The deformation in `kraus_gapped_gfpeps` opens a gap $m^2/(1+m^2)$. At $r=39$ the correlation falls to $1.42\times10^{-13}$ for $m=0.5$ and $1.13\times10^{-17}$ for $m=1$.
+        The deformation in `kraus_gapped_gfpeps` opens a gap $m^2/(1+m^2)$, driving the correlation at $r=39$ down to $1.42\times10^{-13}$ for $m=0.5$ and $1.13\times10^{-17}$ for $m=1$.
 
   - figure:
       calculation:
@@ -326,7 +326,7 @@ results:
         image: kraus_wahl_gfpeps/repro_0904_variational.webp
         alt: Variational energy errors decrease as the bond parameter increases from 1 to 3
       result: |-
-        On the $10\times10$ chiral $p+ip$ model, L-BFGS gives relative energy errors $0.153$, $0.00558$ and $0.00120$ at $\chi=1,2,3$. The Chern numbers are $0,-1,-1$. The purity defect stays below $6.7\times10^{-16}$.
+        On the $10\times10$ chiral $p+ip$ model, L-BFGS yields relative energy errors of $0.153$, $0.00558$, and $0.00120$ at $\chi=1,2,3$, with Chern numbers $0,-1,-1$ and a purity defect below $6.7\times10^{-16}$.
 
   - divider: true
 
@@ -354,7 +354,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1308_fig2.webp
         alt: Normalized axial and diagonal correlations with the v3 parent band separation in the inset
       result: |-
-        At $\lambda=1/\sqrt{2}$ the Chern number is $-1$. The two axial trace norms agree to $2.22\times10^{-16}$. For lattice steps from 5 to 60, the log-log slopes are $-2.985$ along an axis and $-3.012$ on the diagonal. Both curves decay faster than in the paper. The inset uses the determinant in v3. Its shape [differs from the printed inset](#wahl-2013-inset).
+        At $\lambda=1/\sqrt{2}$, the state has Chern number $-1$ and its two axial trace norms agree to $2.22\times10^{-16}$. Over lattice steps 5 through 60, the log-log slopes are $-2.985$ along an axis and $-3.012$ along the diagonal, so both curves decay faster than in the paper. The inset uses the determinant from v3, whose shape [differs from the printed inset](#wahl-2013-inset).
 
   - section: Fig. 2 inset · Comparing revisions
     id: wahl-2013-inset
@@ -366,7 +366,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1308_inset.webp
         alt: The v1 band separation peaks at the center, while the v3 separation is larger at the side
       result: |-
-        At $(0,0)$ and $(\pi,0)$, [v1](https://arxiv.org/pdf/1308.0316v1#page=3) gives band separations of $12.69$ and $4$. The determinant in [v3](https://arxiv.org/pdf/1308.0316v3#page=2) gives $3.77$ and $8$. Both gaps close at $(\pi,\pi)$.
+        At $(0,0)$ and $(\pi,0)$, [v1](https://arxiv.org/pdf/1308.0316v1#page=3) gives band separations of $12.69$ and $4$, whereas the determinant in [v3](https://arxiv.org/pdf/1308.0316v3#page=2) gives $3.77$ and $8$; both gaps close at $(\pi,\pi)$.
 
   - section: Fig. 3 · Variational fits to the QWZ model
     id: wahl-2013-fig-3
@@ -385,13 +385,13 @@ results:
         image: kraus_wahl_gfpeps/repro_1308_fig3.webp
         alt: Covariance fits at four bond parameters, thermal Hall response, free energy and topological transition
       result: |-
-        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$. From $\chi=4$ to $6$, the Hall error rises from $0.00083$ to $0.00113$ here and falls in the paper’s Fig. 3(a). The temperature scan gives a peak free-energy error of $0.0439$. The zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$. These scan points are nonconvex variational fits. Regenerating them on another machine changed the Chern number at some $e_S$ and moved the energies by up to 4%, so the stored scan is one set of local optima and the bracket is not uniquely determined.
+        As $\chi$ increases from 2 to 8, the complex covariance error falls from $0.8214$ to $0.002521$, while the Hall error increases slightly from $0.00083$ at $\chi=4$ to $0.00113$ at $\chi=6$ here (whereas it decreases in the paper's Fig. 3(a)). The temperature scan reaches a peak free-energy error of $0.0439$, and the zero-temperature scan brackets the transition between $e_S=-0.04$ and $+0.04$. Because these scan points come from nonconvex variational fits, regenerating them on another machine altered the Chern number at some $e_S$ values and shifted energies by up to 4%; the stored scan therefore represents one set of local optima and does not uniquely determine the transition bracket.
       details:
         - title: Fits and error ranges
           body: |-
-            - **(a) Covariance fits.** Two-stage $L_2\to L_{12}$ L-BFGS fits at $e_S=1$, $T=0$ give $\delta_{\mathbb C}=0.8214, 0.08031, 0.01303, 0.002521$ at $\chi=2,4,6,8$. Entropy per site falls from $0.597$ to $0.00469$. The column `hall_cond` stores $-\sigma_{xy}/(2\pi)$. Its distance from $C=-1$ is $|1-\sigma_{xy}/(2\pi)|$, which falls from $0.1659$ to $0.000677$ overall.
-            - **(b, c) Thermal fits.** At $\chi=2$, the free-energy minimization covers 18 temperatures from $0$ to $60$. The Hall response follows the exact curve over $S_{\mathrm{ex}}/N^2\in[0,2\ln 2]$. The free-energy error peaks at $0.0439$ near $S_{\mathrm{ex}}/N^2=0.30$, compared with $0.0417$ at $T=0$ and $1.12\times10^{-10}$ at $T=60$.
-            - **(d) Phase transition.** The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_es_scan.csv) gives $C=0$ at $e_S=-0.04$ and $C=-1$ at $e_S=+0.04$. These are the closest samples to the expected transition at $e_S=0$. The error ranges are $0.0272$–$0.0567$ and $0.0218$–$0.0417$, respectively.
+            - **(a) Covariance fits.** Two-stage $L_2\to L_{12}$ L-BFGS fits at $e_S=1$, $T=0$ give $\delta_{\mathbb C}=0.8214, 0.08031, 0.01303, 0.002521$ at $\chi=2,4,6,8$, while the entropy per site falls from $0.597$ to $0.00469$. The column `hall_cond` stores $-\sigma_{xy}/(2\pi)$, whose distance $|1-\sigma_{xy}/(2\pi)|$ from $C=-1$ falls from $0.1659$ to $0.000677$ overall.
+            - **(b, c) Thermal fits.** At $\chi=2$, free-energy minimization covers 18 temperatures from $0$ to $60$: the Hall response follows the exact curve over $S_{\mathrm{ex}}/N^2\in[0,2\ln 2]$, and the free-energy error peaks at $0.0439$ near $S_{\mathrm{ex}}/N^2=0.30$, compared with $0.0417$ at $T=0$ and $1.12\times10^{-10}$ at $T=60$.
+            - **(d) Phase transition.** The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_es_scan.csv) gives $C=0$ at $e_S=-0.04$ and $C=-1$ at $e_S=+0.04$, the closest sampled points to the expected transition at $e_S=0$, with error ranges of $0.0272$–$0.0567$ and $0.0218$–$0.0417$, respectively.
 
   - divider: true
 
@@ -419,7 +419,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig2.webp
         alt: Log-log decay along the axis and diagonal
       result: |-
-        On the paper's 2,000 × 2,000 lattice, the fitted slopes for steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, against the paper's $-3.05$. These depend on the distance range rather than the lattice: on 4,000 × 4,000 they change by less than $0.004$. Fits from step 10 to a quarter of the grid come within $0.005$ (axis) and $0.04$ (diagonal) of $3$ on 4,000 × 4,000, from $-3.01$ and $-3.07$ on 500 × 500; the paper states that the exponent converges to $3$.
+        On the paper's 2,000 × 2,000 lattice, the fitted slopes over steps 10 through 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, compared with the paper's $-3.05$. These slopes depend mainly on the fitting window rather than the lattice size, changing by less than $0.004$ on a 4,000 × 4,000 lattice. Fitting from step 10 to a quarter of the grid moves the exponents from $-3.01$ (axis) and $-3.07$ (diagonal) on 500 × 500 to within $0.005$ and $0.04$ of $3$ on 4,000 × 4,000, consistent with the paper's statement that the exponent converges to $3$.
 
   - section: Fig. 3 · Parent Hamiltonian
     id: wahl-2014-fig-3
@@ -437,11 +437,11 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig3.webp
         alt: Two bands touch at zero momentum and reach ±4 at the zone corners
       result: |-
-        For $\lambda=1/2$ the two bands touch quadratically at $(0,0)$ and reach $-4$ and $+4$ at $(\pi,\pi)$. The band separation there is $8$.
+        For $\lambda=1/2$, the two bands touch quadratically at $(0,0)$ and reach $-4$ and $+4$ at $(\pi,\pi)$, giving a band separation of $8$ there.
       details:
         - title: Energy scale
           body: |-
-            The plotted energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\cos k_x\cos k_y)/2$. The numerical eigenvalues of `wahl_frustration_free_hamiltonian_k` agree with these expressions to within $2.3\times10^{-15}$ on a $65\times65$ grid. An earlier GaussianX calculation doubled the unperturbed energies.
+            The plotted energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\cos k_x\cos k_y)/2$, and the numerical eigenvalues of `wahl_frustration_free_hamiltonian_k` agree with these expressions within $2.3\times10^{-15}$ on a $65\times65$ grid (an earlier GaussianX calculation doubled the unperturbed energies).
 
   - section: Fig. 4 · Phase diagram
     id: wahl-2014-fig-4
@@ -459,11 +459,11 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig4.webp
         alt: Three Chern phases separated by two gapless lines
       result: |-
-        All 410 gapped points have the expected Chern number. It is $-1$ on the left, $-2$ at the upper right and $0$ at the lower right. The remaining 31 points lie on the two gapless lines.
+        All 410 gapped points have the expected Chern number: $-1$ on the left, $-2$ at the upper right, and $0$ at the lower right, while the remaining 31 points lie on the two gapless lines.
       details:
         - title: Sampling the phase boundaries
           body: |-
-            The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_phases.csv) covers $21\times21$ pairs of $(\mu_0,\nu_0)$. A shifted $32\times32$ momentum grid can miss an exact band touching. We leave the Chern number undefined where $\mu_0=0$ or where $\mu_0>0$ and $\nu_0=0$. These 31 points are selected by the analytic condition, not by the computed gap, which stays between $0.0097$ and $0.085$ on the shifted grid. The two gapless lines in the figure are drawn from that condition and are not a numerical result. The gap column records the minimum on the sampled grid.
+            The [scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_phases.csv) evaluates $21\times21$ pairs of $(\mu_0,\nu_0)$ on a shifted $32\times32$ momentum grid. Because a shifted grid can miss an exact band touching, we leave the Chern number undefined on the 31 points satisfying $\mu_0=0$ or $(\mu_0>0, \nu_0=0)$; these points are selected by the analytic condition rather than by the computed grid minimum gap, which remains between $0.0097$ and $0.085$ (recorded in the gap column). Accordingly, the two gapless lines shown in the figure are drawn from the analytic condition rather than extracted numerically.
 
   - section: Fig. 5 · Gap under disorder
     id: wahl-2014-fig-5
@@ -481,7 +481,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig5.webp
         alt: Samples, means and exponential fit to the flat-band gap for six system sizes
       result: |-
-        With 225 samples per size for $N_v=10,20,\ldots,100$, as in the paper, the unweighted fit gives $c=1.207\pm0.002$, against the paper's $1.204\pm0.003$; the gap saturates at about 60% of the clean gap, as in the paper. The fitted $a=0.112\pm0.005$ and $b=0.040\pm0.004$ lie outside the paper's $0.101\pm0.005$ and $0.033\pm0.004$. The note on the Fig. 5 fit gives the reasons and the eigensolver check.
+        Using 225 samples per size for $N_v=10,20,\ldots,100$ as in the paper, the unweighted fit gives $c=1.207\pm0.002$ compared with the published $1.204\pm0.003$, confirming that the gap saturates at about 60% of the clean gap. The fitted parameters $a=0.112\pm0.005$ and $b=0.040\pm0.004$ lie outside the published intervals $0.101\pm0.005$ and $0.033\pm0.004$; the note on the Fig. 5 fit details the causes and the eigensolver check.
 
   - section: Fig. 7 · Chiral edge spectrum
     id: wahl-2014-fig-7
@@ -499,7 +499,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig7.webp
         alt: Three branches cross zero from above at π
       result: |-
-        For $\lambda=1/4,1/2,3/4$, the right boundary spectrum crosses zero once from above at $k_y=\pi$. It diverges at $k_y=0$. The net chirality is $-1$.
+        For $\lambda=1/4,1/2,3/4$, the right boundary spectrum diverges at $k_y=0$ and crosses zero once from above at $k_y=\pi$, giving a net chirality of $-1$.
 
   - section: Fig. 8 · Nonchiral edge spectrum
     id: wahl-2014-fig-8
@@ -517,7 +517,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig8.webp
         alt: Each of three spectra crosses zero twice with opposite slopes
       result: |-
-        Each value of $\mu$ gives two crossings with opposite slopes and zero net chirality. The peak magnitudes are $4.32$, $2.53$ and $1.31$ at $\mu=1/4,1/2,3/4$.
+        Each value of $\mu$ produces two zero crossings with opposite slopes and zero net chirality, with peak magnitudes of $4.32$, $2.53$, and $1.31$ at $\mu=1/4,1/2,3/4$.
 
   - section: Fig. 9 · Entanglement entropy
     id: wahl-2014-fig-9
@@ -535,11 +535,11 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig9.webp
         alt: Von Neumann and zero Rényi entropy versus cylinder circumference
       result: |-
-        A linear fit over the paper's 31 points from $N_v=4000$ to $4600$ gives $S_{\rm vN}=0.4940125\,N_v-2.0\times10^{-7}$, matching the paper's $0.49401\,N_v-2.0\times10^{-7}$. The zero Rényi entropy fit gives $S_0=\ln2\,N_v-\ln2$ to $10^{-12}$. Four more transfer-matrix doublings leave $S_{\rm vN}$ at $N_v=4600$ unchanged.
+        A linear fit over the paper's 31 points from $N_v=4000$ to $4600$ gives $S_{\rm vN}=0.4940125\,N_v-2.0\times10^{-7}$, matching the published $0.49401\,N_v-2.0\times10^{-7}$, while the zero Rényi entropy fit recovers $S_0=\ln2\,N_v-\ln2$ to $10^{-12}$. Four additional transfer-matrix doublings leave $S_{\rm vN}$ unchanged at $N_v=4600$.
       details:
         - title: Entropy cross-check
           body: |-
-            The points show even circumferences from 2 to 12. Real-space diagonalization gives $S_{\rm vN}$ within $6.1\times10^{-9}$ of the boundary calculation. The lines are the fits over $4000\le N_v\le4600$. Above $N_v\approx4440$ the modes next to $k_y=0$ are within $10^{-6}$ of purity, so $S_0$ counts any mode that is not pure to roundoff.
+            The plotted points cover even circumferences from 2 to 12, where real-space diagonalization agrees with the boundary calculation for $S_{\rm vN}$ within $6.1\times10^{-9}$, and the lines show the linear fits over $4000\le N_v\le4600$. Above $N_v\approx4440$, the modes adjacent to $k_y=0$ lie within $10^{-6}$ of purity, so $S_0$ counts every mode that is not pure to roundoff.
 
   - section: Fig. 10 · Long-range boundary hopping
     id: wahl-2014-fig-10
@@ -557,7 +557,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig10.webp
         alt: Hopping amplitude as a function of distance along the boundary
       result: |-
-        With the paper's $20{,}000$ boundary sites, periodic around the cylinder as for Fig. 9, the log-log slope over $100\le y\le2000$ is $-0.883$ and the local slope near $y=2000$ is $-0.926$. Antiperiodic boundaries change the amplitudes by up to 6.1% and give $-0.862$ and $-0.863$; on $80{,}000$ periodic sites the slopes are $-0.870$ and $-0.886$. So at $y\lesssim2000$ the curve on $20{,}000$ sites still carries finite-size effects of a few percent. The form $(A\ln y+B)/y$ of Appendix C fits the $20{,}000$-site curve for $y\ge100$ to 2.5%. The paper's slope of $-1$ is the asymptote, which the plotted range approaches only logarithmically. With periodic boundaries the $k_y=0$ term of the boundary Hamiltonian is exactly zero (the inter-edge mode), so the transform is well defined and that term does not change the slopes.
+        On the paper's $20{,}000$ boundary sites with periodic boundary conditions around the cylinder (as in Fig. 9), the log-log slope over $100\le y\le2000$ is $-0.883$ and the local slope near $y=2000$ is $-0.926$. Antiperiodic boundary conditions alter the amplitudes by up to 6.1% and yield slopes of $-0.862$ and $-0.863$, while $80{,}000$ periodic sites give $-0.870$ and $-0.886$, showing that the $20{,}000$-site curve still carries finite-size effects of a few percent at $y\lesssim2000$. The Appendix C form $(A\ln y+B)/y$ fits the $20{,}000$-site curve for $y\ge100$ within 2.5%, so the paper's slope of $-1$ is an asymptote that the plotted range approaches only logarithmically. Under periodic boundaries, the $k_y=0$ inter-edge term of the boundary Hamiltonian vanishes identically, leaving the transform well defined without affecting the slopes.
 
   - section: Fig. 12 · Edges of a Chern insulator
     id: wahl-2014-fig-12
@@ -579,7 +579,7 @@ results:
       calculation:
         image: kraus_wahl_gfpeps/repro_1405_fig12_top.webp
         alt: Three doubly degenerate spectra cross zero at zero momentum
-      result: At $k_y=-\pi/2$ the energies are $0.332$, $0.962$ and $2.390$ for $\eta=1/4,1/2,3/4$. Both bands coincide and cross zero at $k_y=0$.
+      result: At $k_y=-\pi/2$, the energies are $0.332$, $0.962$, and $2.390$ for $\eta=1/4,1/2,3/4$, and both bands coincide and cross zero at $k_y=0$.
       details:
         - title: Cylinder length and momentum grid
           body: |-
@@ -621,7 +621,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig12_bottom.webp
         alt: Inter-edge coupling drops as cylinder length grows except near the endpoints
       result: |-
-        At the sampled momentum nearest $\pi/2$, the coupling falls from $0.399$ at $N=1$ to $0.0585$, $4.72\times10^{-4}$ and $1.45\times10^{-42}$ at $N=3,8,100$. Near $k_y=\pm\pi$ it stays close to one.
+        At the sampled momentum nearest $\pi/2$, the coupling falls from $0.399$ at $N=1$ to $0.0585$, $4.72\times10^{-4}$, and $1.45\times10^{-42}$ at $N=3,8,100$, while remaining close to one near $k_y=\pm\pi$.
 
   - section: Fig. 13 · Two chiral modes
     id: wahl-2014-fig-13
@@ -640,7 +640,7 @@ results:
         image: kraus_wahl_gfpeps/repro_1405_fig13.webp
         alt: Two upward zero crossings and poles at momenta ±1
       result: |-
-        The two bands cross zero from below near $k_y=\pm0.645$ and diverge at $k_y=\pm1$. The net chirality is $+2$. We use a physical covariance reconstructed from the rounded matrix in the paper.
+        Using a physical covariance reconstructed from the rounded matrix in the paper, the two bands cross zero from below near $k_y=\pm0.645$ and diverge at $k_y=\pm1$, giving a net chirality of $+2$.
 
 comparison:
   order: 220
@@ -650,20 +650,20 @@ comparison:
     - target: "Kraus et al. (2010) · [Fig. 3(b)][chiral.0904-fig3]"
       calculation: "[Critical correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#kraus-2010-fig-3)"
       limits: >-
-        On a $4097^2$ grid $p_{64,1}$ reaches 1.0002 times its asymptote. Periodic wraparound affects $q_{255,1}$. The [Appendix B][chiral.0904-appb] sign check recovers [Eq. (9)][chiral.0904-eq9].
+        On a $4097^2$ grid, $p_{64,1}$ reaches 1.0002 times its asymptote, periodic wraparound affects $q_{255,1}$, and the [Appendix B][chiral.0904-appb] sign correction recovers [Eq. (9)][chiral.0904-eq9].
     - target: "Wahl et al. (2013) · [Fig. 2][chiral.1308-fig2]"
       calculation: "[Correlation decay and parent bands](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-2)"
       coverage: chiral.1308-fig2
       limits: >-
-        Fourier normalization alone cannot reconcile the two correlation curves. The earlier parent dispersion fits the inset more closely.
+        Fourier normalization alone cannot reconcile the two correlation curves, and the earlier parent dispersion fits the inset more closely.
     - target: "Wahl et al. (2013) · [Fig. 3][chiral.1308-fig3]"
       calculation: "[Variational fits on 10 × 10 sites](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2013-fig-3)"
       limits: >-
-        Increasing $\chi$ from 2 to 8 reduces the complex trace error from $0.8214$ to $0.002521$. The Chern number changes between $e_S=-0.04$ and $+0.04$.
+        Increasing $\chi$ from 2 to 8 reduces the complex trace error from $0.8214$ to $0.002521$, and the Chern number changes between $e_S=-0.04$ and $+0.04$.
     - target: "Wahl et al. (2014) · [Fig. 2][chiral.1405-fig2]"
       calculation: "[Bulk correlations](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)"
       limits: >-
-        On 2,000 × 2,000 the slopes for steps 10 to 80 are $-3.05$ along an axis and $-2.99$ along the diagonal. The paper reports $-3.05$.
+        On a 2,000 × 2,000 lattice, the slopes over steps 10 to 80 are $-3.05$ along an axis and $-2.99$ along the diagonal, compared with $-3.05$ in the paper.
     - target: "Wahl et al. (2014) · [Fig. 3][chiral.1405-fig3]"
       calculation: "[Parent Hamiltonian](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-3)"
       limits: >-
@@ -671,11 +671,11 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 4][chiral.1405-fig4]"
       calculation: "[Phase diagram](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-4)"
       limits: >-
-        All 410 gapped samples have the expected Chern number. We leave the other 31 points on gapless lines unclassified.
+        All 410 gapped samples yield the expected Chern number, while the 31 points on gapless lines are left unclassified.
     - target: "Wahl et al. (2014) · [Fig. 5][chiral.1405-fig5]"
       calculation: "[Gap under disorder](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-5)"
       limits: >-
-        With 225 samples per size through 100 × 100, the unweighted fit gives $c=1.207\pm0.002$, overlapping the paper's $1.204\pm0.003$. The fitted $a$ and $b$ lie outside the paper's intervals.
+        With 225 samples per size through 100 × 100, the unweighted fit gives $c=1.207\pm0.002$, overlapping the paper's $1.204\pm0.003$, whereas the fitted $a$ and $b$ lie outside the paper's intervals.
     - target: "Wahl et al. (2014) · [Fig. 7][chiral.1405-fig7]"
       calculation: "[Chiral edge spectrum](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-7)"
       limits: >-
@@ -691,14 +691,14 @@ comparison:
     - target: "Wahl et al. (2014) · [Fig. 10][chiral.1405-fig10]"
       calculation: "[Boundary hopping](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-10)"
       limits: >-
-        With 20,000 periodic sites the slope is $-0.883$ over $100\le y\le2000$; 80,000 sites give $-0.870$, and the local slope near $y=2000$ ($-0.926$, $-0.886$ on 80,000 sites) is not converged in size. The approach to the paper's asymptotic $-1$ follows $\ln(y)/y$. Antiperiodic boundaries give $-0.862$.
+        On 20,000 periodic sites the slope is $-0.883$ over $100\le y\le2000$ (versus $-0.870$ on 80,000 sites and $-0.862$ with antiperiodic boundaries), and the local slope near $y=2000$ ($-0.926$, or $-0.886$ on 80,000 sites) is not yet converged in size; the approach to the paper's asymptotic $-1$ follows $\ln(y)/y$.
     - target: "Wahl et al. (2014) · [Fig. 12][chiral.1405-fig12]"
       calculation: "[Boundary spectrum and edge coupling](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-12)"
       limits: >-
-        All three panels. The two bands coincide for each $\eta$. The edge coupling near $k_y=\pi/2$ falls to $1.45\times10^{-42}$ at $N=100$.
+        All three panels match: the two bands coincide for each $\eta$, and the edge coupling near $k_y=\pi/2$ drops to $1.45\times10^{-42}$ at $N=100$.
     - target: "Wahl et al. (2014) · [Fig. 13][chiral.1405-fig13]"
       calculation: "[Two chiral modes](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-13)"
       limits: >-
         Projecting the rounded covariance back to a physical state gives a purity defect of $1.1\times10^{-15}$ and preserves $C=+2$.
   footer: |-
-    [GfPEPS data and instructions](gfpeps/README.md) · Overview PDFs for [Kraus (2010)](gfpeps/fig1_kraus_0904_gfpeps.pdf), [Wahl (2013)](gfpeps/fig2_wahl_1308_chiral.pdf) and [Wahl (2014)](gfpeps/fig3_wahl_1405_boundary.pdf).
+    [GfPEPS data and instructions](gfpeps/README.md) · Overview PDFs for [Kraus (2010)](gfpeps/fig1_kraus_0904_gfpeps.pdf), [Wahl (2013)](gfpeps/fig2_wahl_1308_chiral.pdf), and [Wahl (2014)](gfpeps/fig3_wahl_1405_boundary.pdf).

@@ -22,7 +22,7 @@ Each stage is cached under `runs/`, and stage 6 saves one run per study and latt
 ## Output
 
 - `repro_1705_06673_fig1.pdf` to `fig3.pdf` and `repro_1705_06677_fig1.pdf` to `fig15.pdf`.
-- `data/van_hove_decay_2d.csv`: single-emitter population at the band centre for $g/J = 0.1, 0.2, 0.3$ (Fig. 8).
+- `data/van_hove_decay_2d.csv`: single-emitter population at the band center for $g/J = 0.1, 0.2, 0.3$ (Fig. 8).
 - `data/two_qe_subradiant_scaling.csv`: subradiant rate from the pole equation and from Eq. (49) (Fig. 12).
 - `data/four_qe_subradiance.csv`: trapped population at $tJ = 1000$ on each lattice side and from the resolvent, with Eq. (62) (Fig. 13).
 - `data/many_qe_superradiance.csv`: $1/e$ times and rate ratios $\Gamma_{N_e}/\Gamma_1$ on each lattice side for $g/J = 0.035$ to $0.1$ (Fig. 14). The last column takes the single-emitter time from the contour integral.

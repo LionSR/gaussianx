@@ -7,7 +7,7 @@ npm ci --prefix docs
 npm --prefix docs run dev
 ```
 
-Open [the local site](http://127.0.0.1:4321/gaussianx/). Astro and Starlight build the site under `/gaussianx/`. The API reference comes from Python docstrings via Griffe, which `uvx` runs in isolation. Guide notebooks display their saved outputs.
+Open [the local site](http://127.0.0.1:4321/gaussianx/). Astro and Starlight build the site under `/gaussianx/`, generating the API reference from Python docstrings via Griffe (run in isolation with `uvx`) and rendering user-guide notebooks with their saved outputs.
 
 ```sh
 npm --prefix docs test
@@ -20,16 +20,16 @@ GitHub Pages publishes `docs/dist/` from `main`.
 
 ## Benchmark pages
 
-The [subject schema](src/lib/schema.ts) describes a record. Astro loads the YAML as a [content collection](src/content.config.ts). Each build publishes JSON Schema for [subjects](https://sirui-lu.com/gaussianx/benchmarks/subject.schema.json), the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue.schema.json) and [contributions](https://sirui-lu.com/gaussianx/benchmarks/contribution.schema.json).
+Each benchmark record conforms to the [subject schema](src/lib/schema.ts) and is loaded by Astro as a [content collection](src/content.config.ts). Every build also emits JSON Schema files for [subjects](https://sirui-lu.com/gaussianx/benchmarks/subject.schema.json), the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue.schema.json), and [contributions](https://sirui-lu.com/gaussianx/benchmarks/contribution.schema.json).
 
 ### Add a paper
 
-1. Add `docs/benchmarks/<topic>/<name>.yml` beside a similar record. The path determines its URL. Use a unique `illustration` key with a matching [SVG](src/icons/). Navigation, the overview and search pick up the record automatically.
-2. Identify each paper by its versioned arXiv ID. Map `references` to the paper’s HTML anchors or PDF pages. Use those keys in `refs` on figures, comparison rows and findings.
-3. List figures, numerical tables and their interpretation in `results`. Put named setups and the comparison ledger in `methods`. Both lists render in the order you write them. A setup has a `name` and can include `settings`, `modules` and `compute`. Keep paper values independent of the run and state the units, normalization and limitations of each comparison. See the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
-4. Store a repeated quantity in `measurements`. A `local` value can select a saved `file` relative to `benchmarks/` and a `field`. For a CSV, use `where` to select one row. Reuse it as `{measurement:key.local}` in prose or list the key in `limits`.
+1. Create `docs/benchmarks/<topic>/<name>.yml` alongside a similar record (the file path determines its URL) and assign a unique `illustration` key with a matching [SVG](src/icons/). Navigation, the overview, and search pick up the new record automatically.
+2. Identify each paper by its versioned arXiv ID, map `references` to the paper’s HTML anchors or PDF pages, and reference those keys in `refs` on figures, comparison rows, and findings.
+3. List figures, numerical tables, and their interpretation under `results`, and place named setups and the comparison ledger under `methods` (both lists render in the order written). A setup declares a `name` and can include `settings`, `modules`, and `compute`. Keep published reference values independent of our runs and state the units, normalization, and limitations of each comparison as described in the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
+4. Store any repeated scalar quantity in `measurements`. A `local` entry can point to a saved `file` relative to `benchmarks/` and a `field` (with `where` to select a single CSV row), which can then be interpolated as `{measurement:key.local}` in prose or referenced in `limits`.
 
-For an experiment, keep the full paper citation in `citation`. Define each method once in `theories` and list the methods and settings used for each figure in its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**. Use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
+For an experiment, keep the full paper citation in `citation`, define each method once under `theories`, and list the methods and settings used for each figure under its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
 
 Apply the [classification criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#classifying-a-reproduction) separately to each paper. Give each entry in `papers` one classification in `tags`. A missing or reduced calculation precludes `full` and `calculated`. A `full` match requires every target calculation to be `matched`. Use `published` alongside the coverage tag for a calculation shown with a published reference, and `reference` for context alone. Audit status comes from the independent report.
 
@@ -43,13 +43,13 @@ A [timing table](../benchmarks/resources/hubbard/square_timings.csv) can show th
 
 ### Attach an observation
 
-Put a finding in `notes` with a stable `id`, a short `note` and the relevant `refs`. For a multi-part finding, give each observation its own references and evidence in `parts`.
+Add a finding under `notes` with a stable `id`, a concise `note` title, and the relevant `refs`; for multi-part findings, give each part its own references and evidence under `parts`.
 
-To cite an [existing submission](../benchmarks/contributions/README.md), add `sources: [{ submission: <filename-without-extension> }]` to the finding or part for the same panel and task. Credit comes from the submission.
+To cite an [existing submission](../benchmarks/contributions/README.md), add `sources: [{ submission: <filename-without-extension> }]` to the finding or part for the matching panel and task, which inherits contributor credit automatically.
 
 ### Update the queue and criteria
 
-Add a calculation under `runs` or an evidence request under `checks` in [queue.yml](benchmarks/queue.yml). A question specific to a finding belongs in that note’s `question`. The page key is its `illustration` value. For example, this check asks for data from two panels.
+Add a planned calculation under `runs` or an evidence request under `checks` in [queue.yml](benchmarks/queue.yml), using the page’s `illustration` key as `page` (questions specific to an existing finding belong in that note’s `question` field). For example, the check below requests data from two panels:
 
 ```yaml
 checks:
@@ -69,14 +69,14 @@ When further computation would answer a different question, a run may carry a `d
 
 ### Record an audit
 
-An [independent auditor](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) reviews the paper, code and saved results. The following command lists the inputs and prints a draft block. It leaves the record untouched.
+An [independent auditor](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) reviews the paper, code, and saved results. The following command lists the inputs and prints a draft block without modifying the record.
 
 ```sh
 npm --prefix docs run audit -- docs/benchmarks/experiments/guo_2026_dicke.yml
 ```
 
-Paste the completed `audit` block from the auditor’s report into the record. A changed digest calls for a new review. Never refresh it on its own.
+Paste the completed `audit` block from the auditor’s report into the record. If the digest changes, run a new audit rather than refreshing the digest directly.
 
 ## Figures
 
-Edit static guide diagrams in [assets](assets/), including the compact version where present. The [gallery](gallery.yml) selects saved data for the [figure templates](src/media/). The build renders SVGs, standalone pages and downloadable archives. Change the data selection once for all formats.
+Edit static guide diagrams in [assets](assets/), updating the `.compact.svg` version where present. The [gallery](gallery.yml) selects saved benchmark data for the [figure templates](src/media/), and the site build renders all SVGs, standalone pages, and downloadable archives from that single definition.

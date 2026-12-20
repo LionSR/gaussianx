@@ -12,13 +12,13 @@ import { protocol } from "../lib/tasks.ts";
       </a>
     </p>
     <label>
-      What did you find?
+      Finding
       <span class="queue-hint">{protocol.fields.Comparison}</span>
       <textarea name="comparison" required rows="3"></textarea>
     </label>
     <label>
-      Where can someone check it?
-      <span class="queue-hint">Link to the paper, a saved measurement or a run log.</span>
+      Evidence
+      <span class="queue-hint">Link to the paper, a saved measurement, or a run log.</span>
       <input
         name="evidence"
         required
@@ -28,7 +28,7 @@ import { protocol } from "../lib/tasks.ts";
       />
     </label>
     <label>
-      What still needs checking?
+      Limits
       <span class="queue-hint">{protocol.fields.Limits}</span>
       <textarea name="limits" required rows="2"></textarea>
     </label>
@@ -81,7 +81,7 @@ import { protocol } from "../lib/tasks.ts";
   <fieldset>
     <legend>Public credit</legend>
     <span class="queue-hint">
-      Only add details this contributor wants published. A display name is enough.
+      Include only details this contributor agrees to publish. A display name is sufficient.
     </span>
     <div class="queue-person-fields fields">
       <label>

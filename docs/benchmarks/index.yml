@@ -8,7 +8,7 @@ notes: |-
   [Browse findings by paper or type of difference](explore.md?kind=note). The [reproduction protocol](protocol.md) explains how we rate severity (S) and confidence (C).
 
 running: |-
-  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data and numerical limits.
+  Run the benchmark scripts from the repository root. See the [full comparison table](table.md) for commands, data, and numerical limits.
 
   ```sh
   uv pip install -e '.[benchmarks]'
@@ -22,11 +22,11 @@ coverage_aliases:
   - master-35-paper-coverage-rollup
   - master-36-paper-coverage-rollup
 coverage: |-
-  We count each paper once. The [classification protocol](protocol.md#classifying-a-reproduction) distinguishes the calculation, the sources of the reference data and the independent audit.
+  Each paper is counted once. The [classification protocol](protocol.md#classifying-a-reproduction) distinguishes the scope of the calculation, its agreement with published results, and the independent audit.
 
-  {tag:calculated} covers every target theoretical result at the stated settings. {tag:full} also requires quantitative agreement throughout. {tag:unconfirmed} identifies a discrepancy or an unresolved choice of settings. {tag:partial} identifies a missing or reduced calculation. {tag:theory-paper} identifies a paper without numerical targets.
+  {tag:calculated} means that all theoretical targets were computed at the stated settings. A {tag:full} match also requires quantitative agreement throughout. A discrepancy or an inferred setting can leave the result {tag:unconfirmed}. The {tag:partial} classification identifies missing or reduced calculations, while {tag:theory-paper} applies to papers without numerical targets.
 
-  {tag:published} marks comparison data from another source. Using an experimental measurement or a published Monte Carlo curve as a reference leaves the coverage of the theoretical calculation unchanged.
+  Figure and table numbers follow the cited revision. A {tag:published} reference, such as a measurement or an external Monte Carlo calculation, leaves the coverage of the theoretical prediction unchanged.
 
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.

@@ -131,7 +131,7 @@ def _products(powers: np.ndarray, elements: np.ndarray) -> np.ndarray | None:
 
 
 def _generators(group: np.ndarray, n_translations: int) -> tuple[tuple[int, int], ...]:
-    """Return pairs of generator index and order, preferring translations and site-centred maps."""
+    """Return pairs of generator index and order, preferring translations and site-centered maps."""
     powers = [_powers(p) for p in group]
     indices = sorted(
         range(1, len(group)),
