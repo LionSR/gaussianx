@@ -84,7 +84,7 @@ def test_rectangular_hopping_spectrum_and_momentum_lookup():
         assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
 
 
-def test_momentum_space_matvec_matches_weyl_lang_firsov(quspin_state):
+def test_momentum_space_matvec_matches_weyl_lang_firsov():
     """The momentum-space effective Hamiltonian equals the real-space one, and it gives the energy of the state."""
     rng = np.random.default_rng(2026)
     for lat, n_up, n_dn in [(PeriodicLattice.dimer(), 1, 1), (PeriodicLattice.square(2, 2), 2, 2)]:
@@ -136,13 +136,14 @@ def test_momentum_space_matvec_matches_weyl_lang_firsov(quspin_state):
         )
         H0 = EffectiveHubbardHamiltonian.from_ngsed_params(lat, params0, U=U_val, A_vec=A_vec)
         e_mv = float(jnp.real(fock.expect(fock.compile_operator(H0, space), psi.ravel())))
-        backend, sector_ket = quspin_state(ket)
+        backend = QuSpinEDBackend(ket.space.n_sites, ket.space.n_dn, ket.space.n_up)
+        sector_ket = backend.sector_state(ket.psi, ket.space.occ_dn, ket.space.occ_up)
         state = replace(state, matter_state=sector_ket)
         obs = ngsed_observables(lat, state, backend=backend, U=U_val, omega=om_val, g=g_val, t=t_val, A_vec=A_vec)
         np.testing.assert_allclose(float(obs["E"]), e_mv, rtol=1e-13, atol=1e-13)
 
 
-def test_observables_match_fock_space_on_four_sites(quspin_state):
+def test_observables_match_fock_space_on_four_sites():
     """Energy, phonon number, and dressed s- and d-wave pairing match the explicit state U_NGS |psi_e> |psi_ph>."""
     rng = np.random.default_rng(2026)
     lat4 = PeriodicLattice.square(2, 2)
@@ -163,7 +164,9 @@ def test_observables_match_fock_space_on_four_sites(quspin_state):
     psi_e = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
     psi_e /= np.linalg.norm(psi_e)
 
-    backend4, sector_ket = quspin_state(ExactKet(jnp.asarray(psi_e), space4))
+    ket4 = ExactKet(jnp.asarray(psi_e), space4)
+    backend4 = QuSpinEDBackend(ket4.space.n_sites, ket4.space.n_dn, ket4.space.n_up)
+    sector_ket = backend4.sector_state(ket4.psi, ket4.space.occ_dn, ket4.space.occ_up)
     state4 = HubbardHolsteinNGSState(
         sector_ket,
         jnp.asarray(u_q),

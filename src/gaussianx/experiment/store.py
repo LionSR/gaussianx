@@ -464,7 +464,8 @@ def sweep(
 ) -> list[Run]:
     r"""Run every configuration of a parameter scan once via :func:`cache_or_run`.
 
-    Configurations with the same identity digest are computed once. With
+    Configurations sharing the same run directory are computed once. Two
+    different experiment names may have identical parameter digests. With
     ``shard=(i, n)`` only the points whose digest falls in residue class ``i``
     modulo ``n`` are visited, so ``n`` concurrent tasks sharing ``root`` (for
     instance a Slurm job array) cover the scan without overlap. The class
@@ -494,10 +495,13 @@ def sweep(
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
-    points = {Run.of(config, root).id: config for config in configs}
+    points = {}
+    for config in configs:
+        run = Run.of(config, root)
+        points[run.path] = (run.id, config)
     return [
         cache_or_run(config, partial(compute_fn, config), root=root, force=force)
-        for tag, config in points.items()
+        for tag, config in points.values()
         if int(tag, 16) % count == index
     ]
 

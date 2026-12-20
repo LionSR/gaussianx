@@ -36,8 +36,10 @@ def _fermi_tanh(E: Array, beta: Array) -> Array:
 def _gap_residual(gap_squared: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
     r"""$1 - 1/(g\langle\tanh(\beta E_k/2)/E_k\rangle_k)$: positive below the gap, finite even where the mean diverges."""
     E = jnp.sqrt(eps_k * eps_k + gap_squared)
-    tiny = E < 1.0e-12
-    ratio = jnp.where(tiny, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(tiny, 1.0, E))
+    # The limiting value at E = 0 applies only at the zero mode. A
+    # positive energy of any size contributes 1/E at zero temperature.
+    zero = E == 0
+    ratio = jnp.where(zero, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(zero, 1.0, E))
     return 1.0 - 1.0 / (coupling * jnp.mean(ratio))
 
 
@@ -91,7 +93,7 @@ def _bcs_density(nu: Array, eps_k: Array, g: Array, beta: Array) -> tuple[Array,
     xi = eps_k - nu
     gap = thermal_gap(xi, g, beta)
     E = jnp.hypot(xi, gap)
-    return 0.5 * jnp.mean(1.0 - xi / jnp.maximum(E, 1.0e-12) * _fermi_tanh(E, beta)), gap
+    return 0.5 * jnp.mean(1.0 - xi / jnp.where(E == 0, 1.0, E) * _fermi_tanh(E, beta)), gap
 
 
 @jax.jit
@@ -128,8 +130,11 @@ def bcs_at_filling(
     Returns `(gap, nu)`, with $\nu$ the effective chemical potential of
     `bcs_at_potential`; the chemical potential itself is $\mu = \nu + u\,n$.
     Requires $u < 0$ and $0 < n < 1$. A closed shell below its critical coupling
-    has zero gap, and $\nu$ is then some point between its highest occupied and lowest
-    empty levels.
+    has zero gap at zero temperature. In that case choose the point $\nu$ in the
+    shell gap minimizing $\sum_k|\epsilon_k-\nu|^{-1}$. This is the limit of
+    the fixed-density chemical potential as the pairing field tends to zero.
+    The midpoint of the shell can already be unstable to pairing at fixed
+    potential when the density-constrained normal state is still stable.
     """
     eps_k = jnp.asarray(eps_k)
     u, filling, beta = (jnp.asarray(v, eps_k.dtype) for v in (u, filling, beta))
@@ -143,7 +148,23 @@ def bcs_at_filling(
     nu, _, _, gap = solvers.bracketed(
         residual, jnp.min(eps_k) - margin, jnp.max(eps_k) + margin, xtol=0.0, max_steps=200, has_aux=True
     )
-    return gap, nu
+    def closed_shell():
+        # The O(gap**2) terms in the number equation at fixed filling
+        # cancel precisely when the derivative of the susceptibility is zero.
+        lo = jnp.max(jnp.where(eps_k < nu, eps_k, -jnp.inf))
+        hi = jnp.min(jnp.where(eps_k > nu, eps_k, jnp.inf))
+        # Moving inwards by this amount keeps opposite signs even with
+        # the entire remaining band degenerate at the opposite edge.
+        d = (hi - lo) / (2 + 2 * jnp.sqrt(float(eps_k.size)))
+
+        def derivative(x):
+            z = eps_k - x
+            return jnp.sum(jnp.sign(z) / z**2)
+
+        return solvers.bracketed(derivative, lo + d, hi - d, xtol=0.0, max_steps=200)[0]
+
+    at_plateau = (gap == 0) & jnp.isposinf(beta) & (u < 0)
+    return gap, jax.lax.cond(at_plateau, closed_shell, lambda: nu)
 
 
 @jax.jit

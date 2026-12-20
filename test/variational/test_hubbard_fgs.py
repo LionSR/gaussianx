@@ -29,7 +29,7 @@ def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: 
 
 
 def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
-    """Exact Eq. (16) two-body binding energy matches 2-particle Fock ED to < 1e-10 in 1D and 2D."""
+    """The two-body energy in Eq. (23) agrees with exact diagonalization on a ring and a square."""
     with jax.enable_x64():
         for U in (-1.5, -10.0):
             # 1D finite L=6
@@ -241,3 +241,149 @@ def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():
             - (-0.3) * float(jnp.sum(obs.n_dn))
         )
         assert abs(e_imb - e_ref) < 1.0e-12
+
+
+def test_fermi_sea_occupancy_sweep():
+    with jax.enable_x64():
+        h = jnp.array([[1.0, -0.5j, 0.3], [0.5j, 0.2, 0.1], [0.3, 0.1, -2.0]])
+        sea = ng.vqs.FermionGaussian.fermi_sea
+        sweep = jax.jit(jax.vmap(lambda n: sea(h, n).density_matrix))
+        C = sweep(jnp.arange(4))
+        direct = jnp.stack([sea(h, n).density_matrix for n in range(4)])
+        np.testing.assert_allclose(C, direct, atol=1e-14)
+        np.testing.assert_allclose(C @ C, C, atol=1e-14)
+        np.testing.assert_allclose(jnp.trace(C, axis1=-2, axis2=-1), jnp.arange(4), atol=1e-14)
+
+
+def test_particle_hole_permutation_batched_and_involutive():
+    with jax.enable_x64():
+        state = ng.vqs.FermionGaussian
+        shape = (2, 4)
+        V = 8
+        rng = np.random.default_rng(456)
+        A = rng.normal(size=(2, 16, 16)) + 1j * rng.normal(size=(2, 16, 16))
+        x = jax.vmap(lambda h: state.fermi_sea(h + h.conj().T, 6))(jnp.asarray(A))
+        signs = (-1.)**np.indices(shape).sum(axis=0).ravel()
+        S, I, Z = np.diag(signs), np.eye(V), np.zeros((V,V))
+        W = np.block([[Z,Z,S,Z],[Z,I,Z,Z],[S,Z,Z,Z],[Z,Z,Z,I]])
+        ph = jax.jit(lambda x: hf.partial_particle_hole_state(x, shape))
+        actual = ph(x)
+        np.testing.assert_allclose(actual.Gamma_f,W@x.Gamma_f@W.T,atol=1e-14)
+        np.testing.assert_allclose(ph(actual).Gamma_f,x.Gamma_f,atol=1e-14)
+
+
+def test_spinor_orbital_flow_agrees_with_full_nambu():
+    """The horizontal orbital velocity induces the full covariance derivative."""
+    with jax.enable_x64():
+        h = ng.lattice.rectangular_hopping((6,), pbc=True)
+        for dtype in (jnp.float64, jnp.complex128):
+            x = jnp.linalg.qr(jax.random.normal(
+                jax.random.PRNGKey(300), (12, 4), dtype=dtype,
+            ))[0]
+            H = ng.operator.Hubbard(h, jnp.linspace(-2.0, 3.0, len(h)))
+
+            def covariance(x):
+                return ng.vqs.FermionGaussian.from_density(x.conj() @ x.mT)
+
+            dx = hf.orbital_imaginary_time_rhs(x, H)
+            state, velocity = jax.jvp(covariance, (x,), (dx,))
+            np.testing.assert_allclose(x.conj().T @ dx, 0, atol=1e-13)
+            np.testing.assert_allclose(H.orbital_energy(x), H.energy(state), atol=1e-13)
+            np.testing.assert_allclose(
+                velocity.Gamma_f, state.imaginary_time_rhs(H).Gamma_f, atol=1e-13,
+            )
+
+
+def test_determinant_flow_preserves_spin_blocks_and_reports_cutoff():
+    with jax.enable_x64():
+        h = ng.lattice.rectangular_hopping((6,), pbc=True)
+        H = ng.operator.Hubbard(h, 4.0)
+        x = hf.repulsive_hubbard_trial(h, (6,), 2, 4.0, 1, ansatz="collinear")
+        m = jax.scipy.linalg.block_diag(x.down, x.up)
+        ys = [
+            hf.relax_hubbard_determinant(H, x0, dt=0.075, max_steps=20, tol=1e-10)
+            for x0 in (x, m)
+        ]
+        for y in ys:
+            assert not y.converged and y.steps == 20
+            assert y.objective < H.energy(x)
+            C = y.value.density_matrix
+            np.testing.assert_allclose(C @ C, C, atol=2e-14)
+            np.testing.assert_allclose(jnp.trace(C[:6, :6]), 2.0, atol=2e-14)
+        np.testing.assert_allclose(ys[0].value.Gamma_f, ys[1].value.Gamma_f, atol=2e-13)
+        H0 = ng.operator.Hubbard(h, 0.0)
+        y = hf.relax_hubbard_determinant(H0, m, dt=0.15, max_steps=1000, tol=1e-10)
+        assert y.converged
+        np.testing.assert_allclose(y.objective, -6.0, atol=2e-12)
+
+
+
+def test_two_body_pole_below_an_absolute_root_tolerance():
+    """For weak attraction the normalized binding tends to one over the volume."""
+    with jax.enable_x64():
+        for solve, side, volume in [
+            (hf.exact_two_body_binding_energy_1d, 6, 6),
+            (hf.exact_two_body_binding_energy_2d, 4, 16),
+        ]:
+            g = 1.e-14
+            eb = solve(-g, L=side)
+            np.testing.assert_allclose(eb / g, 1 / volume, rtol=1.e-13, atol=0)
+            np.testing.assert_allclose(solve(-g, t=0., L=side), g, rtol=1.e-14, atol=0)
+
+        # A two-site ring counts its single bond once. The band bottom
+        # of the pair is -2t, while the paper shifts the energy by 4t.
+        g = 1.0
+        dimer = 0.5 * (g + np.hypot(g, 4.0))
+        np.testing.assert_allclose(
+            hf.exact_two_body_binding_energy_1d(-g, L=2), dimer - 4.0,
+            atol=2.e-15, rtol=0,
+        )
+
+
+def test_square_binding_infinite_volume_and_weak_attraction():
+    """The band edge is logarithmic on a square and a pole on any finite mesh."""
+    with jax.enable_x64():
+        for g in (4.0, 8.0, 12.0):
+            exact = hf.exact_two_body_binding_energy_2d(-g)
+            mesh = hf.exact_two_body_binding_energy_2d(-g, n_quad=256)
+            np.testing.assert_allclose(exact, mesh, atol=1e-12, rtol=0)
+        weak = hf.exact_two_body_binding_energy_2d(-1.0)
+        np.testing.assert_allclose(weak, 64*np.exp(-8*np.pi), rtol=3e-9, atol=0)
+        assert hf.exact_two_body_binding_energy_2d(-1.0, n_quad=256) > 1000*weak
+        np.testing.assert_allclose(hf.exact_two_body_binding_energy_2d(-2.0, t=2.0),2*weak,rtol=2e-13,atol=0)
+        assert hf.exact_two_body_binding_energy_2d(-3.0,t=0.0) == 3.0
+
+
+def test_paired_frame_flow_at_fixed_spin_imbalance():
+    """A determinant of down particles and up holes represents a paired state."""
+    with jax.enable_x64():
+        for dtype in (jnp.float64,jnp.complex128):
+            h, q = jax.random.split(jax.random.PRNGKey(192))
+            a = jax.random.normal(h,(4,4),dtype=dtype)
+            H = ng.operator.Hubbard(a+a.conj().T,jnp.linspace(-2.,3.,4))
+            x = jnp.linalg.qr(jax.random.normal(q,(8,5),dtype=dtype))[0]
+            def state(y):
+                return ng.vqs.FermionGaussian.from_spin_block(jnp.eye(8)-y @ y.conj().T)
+            dx = hf.orbital_imaginary_time_rhs(x,H,up_holes=True)
+            ini, deriv = jax.jvp(state,(x,),(dx,))
+            np.testing.assert_allclose(H.orbital_energy(x,up_holes=True),ini.expect(H),atol=2e-13)
+            np.testing.assert_allclose(deriv.Gamma_f,ini.imaginary_time_rhs(H).Gamma_f,atol=3e-13)
+            y = hf.relax_hubbard_determinant(H,x,dt=0.01,max_steps=12,up_holes=True)
+            assert y.objective < ini.expect(H)
+            a = y.value.spin_block
+            np.testing.assert_allclose(a@a,a,atol=1e-14)
+            np.testing.assert_allclose(jnp.trace(a),3,atol=1e-13)
+
+
+def test_collinear_wave_respects_site_and_bond_reflections():
+    with jax.enable_x64():
+        h = ng.lattice.rectangular_hopping((12,), pbc=True)
+        for offset in (0.0, 0.5):
+            x = hf.repulsive_hubbard_trial(
+                h, (12,), 3, 5.0, 0, ansatz="collinear", offset=offset
+            )
+            spin = np.diag(x.down @ x.down.T - x.up @ x.up.T)
+            mirror = (round(2 * offset) - np.arange(12)) % 12
+            np.testing.assert_allclose(spin, spin[mirror], atol=2e-14)
+            np.testing.assert_allclose(spin, -np.roll(spin, 2), atol=2e-14)
+            assert abs(spin[0]) > 0.2

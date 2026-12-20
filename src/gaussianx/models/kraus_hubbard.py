@@ -31,7 +31,7 @@ from jax.scipy.linalg import expm
 from .. import dynamics, fock
 from .._compat import replace
 from ..gaussian import fermions, lindblad
-from ..lattice import PeriodicLattice, dispersion_cubic
+from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
 from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
 from ..observable.mean_field import bcs_at_potential, thermal_gap
 from ..observable.pairing import (
@@ -44,7 +44,7 @@ from ..observable.pairing import (
 from ..operator.hubbard import Hubbard
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
-from ..vqs.quartet import QuartetGaussian, nambu_to_interleaved_majorana
+from ..vqs.quartet import CollinearGeminals, QuartetGaussian, nambu_to_interleaved_majorana
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def make_hubbard_ghft_seed(
 
     if kind == "bcs":
         h1 = jax.scipy.linalg.block_diag(h_mat, h_mat)
-        delta = max(abs(u) * pairing_seed, 0.1)
+        delta = jnp.maximum(jnp.abs(u) * pairing_seed, 0.1)
         eye = jnp.eye(n_sites, dtype=jnp.float64)
         zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
         D_pair = delta * jnp.block([[zero, eye], [-eye, zero]])
@@ -178,7 +178,7 @@ def make_hubbard_ghft_seed(
 
     if kind in ("afm", "normal"):
         stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
-        bias = max(abs(u) * afm_seed, 0.2)
+        bias = jnp.maximum(jnp.abs(u) * afm_seed, 0.2)
         potential = bias * jnp.diag(stag)
         h1 = jax.scipy.linalg.block_diag(
             h_mat + potential, h_mat + (potential if kind == "normal" and u < 0 else -potential)
@@ -423,6 +423,34 @@ def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
 # ---------------------------------------------------------------------------
 
 
+@jax.jit
+def quartet_alternating_step(
+    H: Hubbard, state: QuartetGaussian | CollinearGeminals, frame_step: Array, angle_step: Array
+) -> tuple[QuartetGaussian | CollinearGeminals, Array]:
+    r"""One frame step at fixed angles followed by an angle step at the new frame.
+
+    This implements the alternating descent of arXiv:1305.4577, Eq. (83)
+    and Appendix C, with the Frobenius metric for the orthogonal matrix
+    and the Euclidean metric for the angles. For $g=\partial E/\partial O$
+    the projected negative gradient is $A O$ with
+    $A=(O g^T-g O^T)/2$. The Cayley map has the same first derivative
+    as $\exp(h A)$ at $h=0$. The angle step uses $\partial_\beta E$
+    evaluated *after* the Cayley map.
+
+    Return the final state and the intermediate energy after the frame
+    step. Both step lengths are prescribed. Check both changes of energy
+    when using finite steps. The paper does not give the step lengths.
+    """
+    tangent = state.riemannian_grad(jax.grad(H.energy)(state))
+    rotated = state.retract_step(replace(tangent, beta=jnp.zeros_like(state.beta)), -frame_step)
+
+    def energy(beta):
+        return H.energy(replace(rotated, beta=beta))
+
+    value, slope = jax.value_and_grad(energy)(rotated.beta)
+    return replace(rotated, beta=rotated.beta - angle_step * slope), value
+
+
 def optimize_quartet_hubbard(
     H: Hubbard,
     init: QuartetGaussian,
@@ -586,12 +614,9 @@ def verify_alpha_metric_independence(
     rho_G = np.asarray(rho_of(theta0))
     tangents = np.moveaxis(np.asarray(jax.jacfwd(rho_of)(theta0)), -1, 0)
 
-    # Ring with unit hopping, u = 4 and mu = -2; for L = 2 both bonds join the same two sites.
-    hopping = -2.0 * np.eye(L)
-    for x in range(L):
-        hopping[x, (x + 1) % L] += 1.0
-        hopping[(x + 1) % L, x] += 1.0
-    H_fock = np.asarray(fock.to_dense(Hubbard(jnp.asarray(hopping), jnp.asarray(4.0)), fock.FermionFock(m_modes)))
+    # Each periodic bond contributes, including both bonds at L=2.
+    hopping = rectangular_hopping((L,),t=-1.,pbc=True,double_bonds=True) - 2*jnp.eye(L)
+    H_fock = np.asarray(fock.to_dense(Hubbard(hopping,4.),fock.FermionFock(m_modes)))
     drho = -1j * (H_fock @ rho_G - rho_G @ H_fock)
     for x in range(L):
         j = ad_ops[L + x] @ a_ops[x]
@@ -650,6 +675,7 @@ __all__ = [
     "pair_wavefunction_momentum",
     "pairing_witness",
     "pairing_witness_M",
+    "quartet_alternating_step",
     "rotate_spin_axis",
     "solve_ghft_ground_state",
     "solve_ghft_thermal",

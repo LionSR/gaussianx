@@ -1,5 +1,7 @@
 """Independent checks of signs, branches, derivatives, limits and a short quench."""
 
+import functools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -110,15 +112,17 @@ def quench():
         _, h, H = llp.fields(d, G, k, 1.0, ssh)
         return sigma @ h, bosons.real_time_rhs(G, H)
 
-    step = jax.jit(lambda state, dt, k, ssh: dynamics.rk4_step(rhs, state, dt, k, ssh))
+    @functools.partial(jax.jit, static_argnames=("ssh", "steps"))
+    def evolve(k, ssh, steps):
+        dts = jnp.full((1, steps), 0.5 / steps)
+        step = lambda state, dt: dynamics.rk4_step(rhs, state, dt, k, ssh)  # noqa: E731
+        return dynamics.record_steps(step, initial, dts, lambda state: ())[0]
+
     E = jax.jit(llp.energy)
     for ssh, k in [(False, 0.0), (False, np.pi / 2), (True, 0.0), (True, 0.88)]:
         samples = []
         for steps in [20, 40]:
-            state = initial
-            for _ in range(steps):
-                state = step(state, 0.5 / steps, k, ssh)
-            d, G = state
+            d, G = evolve(k, ssh, steps)
             drift = float(abs(E(d, G, k, 1.0, ssh) + 2 * np.cos(k)))
             purity = float(bosons.purity_defect(G))
             mean, cov = llp.cloud(d, G)

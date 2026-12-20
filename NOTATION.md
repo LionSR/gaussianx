@@ -102,6 +102,8 @@ The **vacuum** has $\Delta_R = 0$, $\Gamma_b = I$, $\Gamma_m = -\sigma$, and $\G
 
 **Pure Gaussian states** satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$. Never enforce purity on a thermal physical block. Convert external sign or order conventions only at the import boundary.
 
+For fermions write $F_{ij}=\langle c_i c_j\rangle$ and include both orders of the indices in $\|F\|_F^2$. The measure `gaussian_pairing` in [Kraus and Cirac, Eq. (28)](https://arxiv.org/abs/1005.5284v2) is $2\|F\|_F^2/N_f$, where $N_f$ counts physical modes. The function `gaussian_pairing_per_particle` gives $2\|F\|_F^2/\langle N\rangle$ for $\langle N\rangle\geq10^{-12}$ and uses a denominator of $10^{-12}$ below this threshold. For the trap plots the benchmark divides this last value by two. This yields the normalization of Eq. (28) at one particle per site on a spinful lattice.
+
 ## Pure, thermal, and transformed states
 
 Pure states have the form $|\Psi_{\mathrm{GS}}\rangle = U_{\mathrm{GS}}|0\rangle$ and $|\Psi_{\mathrm{NGS}}\rangle = U_S|\Psi_{\mathrm{GS}}\rangle$. Thermal Gaussian reference states are
@@ -144,5 +146,14 @@ The **projected thermal fields** $\Omega_{\mathrm{MF}} = \Omega_0 - T\Omega_b$ a
 The **electron–phonon coupling** $\lambda_{ln}$ is `lam` in Python because `lambda` is reserved. Hopping renormalization uses the difference $w_{l,nm} = \lambda_{ln} - \lambda_{lm}$. Pairing uses the sum. The [Holstein displacement benchmark](benchmarks/holstein/README.md) fixes the sign of $G$ across models.
 
 Keep the bosonic displacement $\Delta_R$ distinct from the superconducting gap $\Delta$. Name the trapped-ion stiffness `beta_trap` to distinguish it from inverse temperature $\beta$.
+
+For a **quartet** the interleaved Majoranas in `QuartetGaussian` are $c_{2j}=a_j^\dagger+a_j$ and $c_{2j+1}=-i(a_j^\dagger-a_j)$, with indices starting at zero. In the dimer basis the bonding orbitals precede the antibonding orbitals and the down spin precedes the up spin within each pair. A particle–hole transformation of both bonding orbitals maps the reference quartet to
+
+$$
+\left(\cos\beta\, b_\downarrow^\dagger b_\uparrow^\dagger
+-\sin\beta\, d_\downarrow^\dagger d_\uparrow^\dagger\right)|0\rangle .
+$$
+
+Indeed $b_\downarrow b_\uparrow b_\downarrow^\dagger b_\uparrow^\dagger|0\rangle=-|0\rangle$. An occupied dimer has total double occupancy $(1-\sin(2\beta))/2$. This fixes the sign in the description of `dimer_tiling` and leaves the stored states unchanged.
 
 Changing any mode order, normalization, unit, or sign breaks the scientific API. Record any change here and add a test checking both conventions first.

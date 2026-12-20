@@ -550,3 +550,22 @@ def test_data_root_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_
     assert data_root() == tmp_path and data_root("ed") == tmp_path / "ed"
     with pytest.raises(ValueError):
         data_root("../elsewhere")
+
+
+def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path):
+    class Trial(Config):
+        N: int
+
+    class FixedSpin(Trial):
+        pass
+
+    a, b = Trial(N=6), FixedSpin(N=6)
+    first, second = (Run.of(c, tmp_path) for c in (a, b))
+    assert first.path != second.path and first.id == second.id
+    shard = (int(first.id, 16) % 3, 3)
+    results = sweep(
+        [a, b, a], lambda c, _: {"fixed": isinstance(c, FixedSpin)},
+        root=tmp_path, shard=shard,
+    )
+    assert [r.path for r in results] == [first.path, second.path]
+    assert [r.metrics["fixed"] for r in results] == [False, True]
