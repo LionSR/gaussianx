@@ -9,8 +9,7 @@ window.MathJax = {
     packages: { "[+]": ["ams"] },
   },
   options: {
-    ignoreHtmlClass: ".*|",
-    // Material copies the heading text into the navigation without its wrapper.
-    processHtmlClass: "arithmatex|md-ellipsis",
+    ignoreHtmlClass: ".*",
+    processHtmlClass: "arithmatex",
   },
 };

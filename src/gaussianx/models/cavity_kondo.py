@@ -19,7 +19,7 @@ mode and the impurity spin:
    $\hat{P}_{\mathrm{e}}$ and disentangles the impurity spin into fixed sectors
    $\sigma^x_{\mathrm{imp}} \in \{+1, -1\}$, leaving a particle-number-conserving
    fermionic Gaussian variational problem solved via L-BFGS on the Grassmann manifold or
-   `minimizers.minimize`.
+   `minimizers.minimize` with `normal_only=True`.
 
 Conventions follow `NOTATION.md`: $\hbar = k_{\mathrm{B}} = 1$, spin-down modes
 $0, \dots, M - 1$ precede spin-up modes $M, \dots, 2M - 1$ before Nambu doubling, and

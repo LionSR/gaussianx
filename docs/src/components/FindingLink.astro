@@ -1,0 +1,12 @@
+---
+import type { Observation } from "../lib/catalog.ts";
+import { plain } from "../lib/search.ts";
+interface Props {
+  entry: Observation;
+}
+const { entry } = Astro.props;
+---
+
+<a class="finding-link" href={"#" + entry.id}>
+  {plain("note" in entry ? entry.note : (entry.title ?? entry.id))}
+</a>

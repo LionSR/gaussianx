@@ -1,0 +1,16 @@
+method,V_over_J,observable,L_small,L_large,Tc_over_J,err,source
+sampling,1,scaled_M2,16,18,0.353,0.008,"Sec. IV, paragraph that estimates T_c from Fig. 6"
+sampling,1,U4,16,18,0.374,0.007,"Sec. IV, paragraph that estimates T_c from Fig. 6"
+sampling,1,combined,16,18,0.36,0.02,"Sec. IV, paragraph that estimates T_c from Fig. 6"
+mean_field,1,scaled_M2,16,18,0.671,,"App. C, first paragraph (Fig. 11)"
+mean_field,1,U4,16,18,0.668,,"App. C, first paragraph (Fig. 11)"
+mean_field,2,scaled_M2,16,18,1.756,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
+mean_field,2,U4,16,18,1.769,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
+sampling,2,scaled_M2,16,18,0.958,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
+sampling,2,U4,16,18,0.952,,"App. C, paragraph on V/J = 2 (Figs. 13, 14)"
+sampling,2,combined,16,18,0.96,,Fig. 12(b) legend
+mean_field,1,combined,16,18,0.67,,"Sec. IV text, Fig. 5(a) legend"
+mean_field,2,combined,16,18,1.76,,Fig. 12(a) legend
+qmc,1,reference,,,0.42,0.04,"Sec. IV text, Fig. 5 legend"
+qmc,2,reference,,,1.05,,Fig. 12 legend
+qmc,2,reference,,,1.11,,Fig. 12 legend

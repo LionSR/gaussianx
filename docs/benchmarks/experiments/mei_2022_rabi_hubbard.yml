@@ -802,7 +802,7 @@ comparison:
         energy drifts by 3.25% over 400 μs. Convergence in the bond dimension is unresolved.
 
 audit:
-  date: 2026-12-20
+  date: '2026-12-20'
   by: Codex (independent GPT-6 reviewer)
   verdict: findings
   report: https://github.com/LionSR/gaussianx/pull/349
