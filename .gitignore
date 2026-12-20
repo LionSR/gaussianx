@@ -164,3 +164,7 @@ runs/
 benchmarks/*/runs/
 benchmarks/boson_kondo/points/
 
+benchmarks/lcgs_impurity/data_2105/figs123_L*/
+
+# Local future research plans and proposals
+future-plans/

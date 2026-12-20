@@ -29,19 +29,6 @@ runs:
     observables: [phase boundaries, RMS domain-wall width]
     compare: Compare both phase diagrams and extend the wall fit using the square root of the second moment.
 
-  kraus-axis-digitized:
-    group: resolution
-    page: hubbard
-    anchor: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
-    refs: [1005-fig10, 1005-fig11]
-    needs: data
-    target:
-      source: Figs. 10 and 11 digitized from the arXiv vector PDFs
-    baseline:
-      source: fit table in the record, without committed data or script
-    observables: [equal-time spin correlations, magnetic structure factor]
-    compare: The digitized curves arrive with PR #275 (digitize_1005_5284.py and published_1005_5284_fig10_11.csv). Once it is on main, cite its CSV in the note, regenerate the cos²θ table from it and check that it matches.
-
   kraus-trap-maps:
     group: resolution
     page: hubbard
@@ -51,12 +38,13 @@ runs:
     target:
       lattice: 10 × 10
       grid: 21 × 21 in (u, μ) for V_t = 0, 0.05, 0.1, 0.25
-      convergence: gradient below tolerance, seeds displaced from the symmetric antiferromagnet
+      convergence: gradient below tolerance, lowest of seeded, displaced, empty and cold starts
+      ramps: slow Fig. 21 ramps rerun past u = 0
     baseline:
       lattice: 10 × 10
       convergence: step-capped solves from an exactly symmetric seed
     observables: [trap-center density, pairing per particle, ramp energy]
-    compare: Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+    compare: The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
   kraus-table1-rerun:
     group: resolution
@@ -66,30 +54,12 @@ runs:
     needs: compute
     target:
       lattice: 10 × 10
-      ghft: lowest of the symmetric and three displaced seeds, converged flag stored
-      fsbs4: optimized to the gradient tolerance
+      fsbs4: several fixed-N starts per point, each optimized to the gradient tolerance
     baseline:
       lattice: 10 × 10
-      ghft: symmetric seed only, no stored flag
-      fsbs4: stopped at the 2200-step cap
+      fsbs4: one fixed-N and one Bogoliubov start, converged within 20,000 steps
     observables: [gHFT energy, FSBS₄ energy, pairing witness, spin correlations]
-    compare: Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
-
-  kraus-fsbs4-converge:
-    group: resolution
-    page: hubbard
-    anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
-    refs: [1305-tablei, 1305-fig2]
-    needs: compute
-    target:
-      lattice: 10 × 10
-      points: (3, −0.5), (5, −1), (6, −1.5)
-      convergence: gradient below tolerance before the step cap
-    baseline:
-      lattice: 10 × 10
-      convergence: stopped at the 2200-step cap (upper bounds)
-    observables: [FSBS4 energy, pairing witness, structure factor]
-    compare: Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    compare: The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
 
   guo-dicke-echo:
     group: electron-phonon
@@ -115,9 +85,9 @@ runs:
     refs: [figs5]
     needs: compute
     target:
-      max_ions: { measurement: ions, side: paper }
+      max_ions: 30
     baseline:
-      max_ions: 24
+      max_ions: 30
     observables: [finite-size scaling collapse]
     compare: Check whether the longer chains follow the same scaling curve near the transition.
 
@@ -238,7 +208,7 @@ runs:
       outcome: partial
       evidence: https://github.com/LionSR/gaussianx/pull/246
       finding: >-
-        Regenerated on tqo with the iteration caps removed and the converged flag, residual and steps
+        Regenerated on a cluster with the iteration caps removed and the converged flag, residual and steps
         stored per solve: Fig. 1 120 of 120, Fig. 3 152 of 152, Fig. 9 33 of 33 (three starts per doped
         point), Fig. 11 27 of 27 converged. Against a rerun of the code that made the earlier files (not
         stored), no energy rises.
@@ -257,17 +227,31 @@ runs:
     refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
     needs: compute
     target:
-      chain_length: { measurement: quench, side: paper }
-      sites_per_lead: { measurement: current, side: paper }
+      chain_length: 400
+      sites_per_lead: 200
     baseline:
-      chain_length: [63, 80, 200]
-      sites_per_lead: { measurement: current, side: local }
+      chain_length: 400
+      sites_per_lead: 200
     observables: [screening length, relaxation times, conductance]
     compare: >-
       Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
       lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
-      second-seed checks. These published-size results are pending: they have not been assembled or compared,
-      so the page still shows the reduced sizes.
+      second-seed checks.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/pull/351
+      finding: >-
+        All 124 points ran at the published sizes (L = 400, 200 sites per lead). Ground states converged
+        (residual at most 1e-8, a second seed agrees to 1.7e-11 in energy); halving the time step changes the
+        Fig. 3 traces by at most 2.9e-6 and G(j = 0.6) by 2e-5. The Fig. 3 magnetization slope over t in [6, 40]
+        is 1.95 +- 0.13 against the published 2.11 +- 0.08.
+      limits: >-
+        The paper does not state its fit window. Over [10, 78] the magnetization slope is 2.67 +- 0.06, and the
+        correlation slope (1.39 +- 0.22 over [6, 40]) falls to 0.97 +- 0.15 only in an ill-conditioned late fit
+        (amplitude about 0.04, tau not monotonic in 1/j); the published slopes are 0.96 +- 0.05 and 2.11 +- 0.08.
+        No digitized published curves are stored. Read off the panels, the Fig. 2(a) screening lengths lie
+        3-17% above the published markers, and the ends of Fig. 4(b) and the last points of Fig. 4(c) are off
+        by 0.06-0.16 e^2/h; Figs. 1(a) and 2(b) appear to plot folded sums of the correlations.
 
   ashida-transport:
     group: impurities
@@ -330,24 +314,22 @@ runs:
   boutin-screening:
     group: impurities
     page: screening
-    anchor: figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud
-    refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
+    anchor: figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling
+    refs: [fig4, fig5, fig6, fig7]
     needs: compute
     target:
-      energy_scan_sites: { measurement: energy, side: paper }
       cloud_sites: { measurement: tail, side: paper }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: paper }
       two_channel_sites_total: { measurement: channels, side: paper }
     baseline:
-      energy_scan_sites: { measurement: energy, side: local }
       cloud_sites: { measurement: tail, side: local }
       wilson_sites: 20
       entropy_scan_sites: { measurement: entropy, side: local }
       two_channel_sites_total: { measurement: channels, side: local }
-    observables: [extrapolated energy, screening profiles]
+    observables: [screening profiles]
     compare: |-
-      Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
+      Figs. 1–3 already run at the published L = 500 (see the record). Use `--cluster` to check the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows.
 
   bravyi-lower-bound:
     group: impurities
@@ -433,9 +415,9 @@ runs:
     refs: [2008-fig1(b–e), 2008-fig10]
     needs: compute
     target:
-      ground_states: converged to the solver's default tolerance, residual and iterations stored
+      ground_states: converged (residual at most 1e-10, the tolerance of ramsey_1d.py), residual and iterations stored
     baseline:
-      ground_states: step-capped at 100–400 iterations with tol 1e-6 to 1e-9, convergence not checked
+      ground_states: residual at most 1e-10 below a 4000-iteration cap, capped solves raise, residual and iterations stored; Q* bisected to 1e-6 k_F
     observables: [Q* of the sharp collective mode, collective-mode peak positions]
     compare: >-
       Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether
@@ -456,7 +438,7 @@ runs:
       lattice: 10 × 10
       neel_axis: along z, perpendicular to z and averaged over directions
     observables: [equal-time spin correlations, local moment, magnetic structure factor]
-    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    compare: Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
     tags: [convention]
 
   wahl-bulk:
@@ -527,9 +509,24 @@ runs:
       lattice: 4 × 4
       determinants: 1–160 by table row
     baseline:
-      determinants: 1, 4, 6 (collinear)
+      determinants: as published (GHF ≤40, UHF ≤160)
     observables: [projected ground-state energy]
     compare: Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+
+  rodriguez-uncapped:
+    group: basis
+    page: symmetry
+    anchor: arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units
+    refs: [fig2, fig6, fig7]
+    needs: compute
+    target:
+      starts: several per point
+      iteration_cap: none reached
+    baseline:
+      starts: 1
+      iteration_cap: 45 per determinant
+    observables: [projected ground-state energy, structure factors]
+    compare: Rerun the 4 × 4 figures (Figs. 2, 6, 7) without the iteration cap, keep the lowest of the starts and store its convergence flag. Tables I–II are grown separately from the published bases.
 
   cruz-sampling:
     group: basis

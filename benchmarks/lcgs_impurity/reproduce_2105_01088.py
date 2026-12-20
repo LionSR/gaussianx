@@ -1,51 +1,36 @@
-r"""1-to-1 Reproduction of Boutin & Bauer (arXiv:2105.01088, PRR 3, 033188, 2021).
+r"""Figures 1-7 of Boutin & Bauer (arXiv:2105.01088, PRR 3, 033188, 2021).
 
-Reproduces ALL 7 numerical figures of:
-    S. Boutin and B. Bauer, *Quantum impurity models using superpositions of
-    fermionic Gaussian states: Practical methods and applications*,
-    Phys. Rev. Research **3**, 033188 (2021), arXiv:2105.01088.
+S. Boutin and B. Bauer, *Quantum impurity models using superpositions of fermionic
+Gaussian states: Practical methods and applications*, Phys. Rev. Research **3**, 033188
+(2021). The comparison with the published figures lives in the benchmark record.
 
-Uses ``gaussianx`` APIs throughout:
-- ``gaussianx.minimizers.minimize_gaussian_sum(..., strategy="boutin_bauer")``
-- ``gaussianx.operator.Hubbard``, ``fermion_quadratic_word``, ``fermion_spin_exchange_word``
-- ``gaussianx.operator.contraction.energy_variance``, ``spin_spin_correlations``
-- ``gaussianx.observable.entanglement.gaussian_sum_renyi2_entropy``
-- ``gaussianx.vqs.GaussianSum``, ``SpinSlater``
-- ``gaussianx.plotting.style``, ``savepdf``
-
-Plus an unfolded 2-site DMRG reference (``gaussianx.tn.build_mpo`` + quimb ``DMRG2``)
-for Figs. 2(a) and 3(a--c) so every published DMRG vs. SGS comparison is reproduced
-with MPS data on the same SIAM Hamiltonian.
-
-Figures reproduced (7 / 7 numerical figures; 0 schematics; 0 tables):
-- Fig. 1 (``fig1_2105_convergence.pdf``): SIAM variance delta_H^2 vs rank R for 6
-  iteration budgets n, and linear extrapolation E_0(delta_H^2) -> E* +/- sigma_{E*}.
-- Fig. 2 (``fig2_2105_benchmark.pdf``): E_0 - E* for (a) DMRG vs bond dimension m
-  and (b) SGS vs rank R, with horizontal dashed benchmark line at best DMRG energy.
-- Fig. 3 (``fig3_2105_spinspin.pdf``): SIAM spin-spin correlations |C^o(r)|, |C^e(r)|,
-  and integrated screening cloud Sigma(j) comparing SGS (R=1,4,8,16) vs DMRG.
-- Fig. 4 (``fig4_2105_k1_collapse.pdf``): SIAM screening cloud -C^o(r) with Wilson tail,
-  scaling collapse -C^o(r) xi_K vs r/xi_K with power-law crossover fits, and
-  sqrt(U Gamma) xi_K vs U/Gamma comparing xi_K, xi_0.1, and xi_{K,S}.
-- Fig. 5 (``fig5_2105_entropy.pdf``): SIAM Rényi-2 entropy S_2(l) with/without impurity
-  and Sørensen uniform parts, S_imp(l)/ln(2), and near-impurity scaling collapse.
-- Fig. 6 (``fig6_2105_2ck_ku.pdf``): Symmetric 2CK uniform spin-spin correlation K_U(r)
-  on symlog axis across g in [0.15, 1.5], showing sign reversal at g* ~ 0.7.
-- Fig. 7 (``fig7_2105_2ck_xi.pdf``): Symmetric 2CK staggered correlation scaling collapse
-  xi_2CK K_{2k_F}(r) vs r/xi_2CK and exponential scaling xi_2CK(g) vs 1/g.
+- Figs. 1-3: SIAM rank growth with ``minimize_gaussian_sum(..., strategy="boutin_bauer")``,
+  the E(delta_H^2) extrapolation, and an unfolded two-site DMRG reference (``gaussianx.tn``).
+- Fig. 4: screening cloud with a Wilson tail and its scaling collapse.
+- Fig. 5: Rényi-2 entropy (``gaussian_sum_renyi2_entropy``).
+- Figs. 6-7: symmetric two-channel Kondo correlations.
 
 Usage::
 
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py
+    # Default sizes (L = 40 for Figs. 1-3), all figures, about 15 minutes on two cores.
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py
 
-    # Re-plot all 7 PDFs & WebP assets from cached data_2105/:
-    OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py --plot-only
+    # Redraw from data_2105/ (needs pdftoppm for the WebP copies).
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --plot-only --figs 1 2 3
 
-    # Cluster bath sizes (published L=500, 1000+20, 400; 2CK 2L=200 of the published 400, R=25):
-    PYTHONPATH=src .venv/bin/python \\
-        benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster
+    # Published sizes (--cluster; 2CK 2L = 200 of the published 400, R = 25). Figs. 1-3 at L = 500 run as
+    # separate jobs, one per iteration budget (shards 0-5, about 11 h on one core for the largest) plus the
+    # DMRG scan; each checkpoints under data_2105/figs123_L500/ and resumes. The last command assembles
+    # the fit and draws the figures.
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage dmrg
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 4 5 6 7
+
+    # Seed check of Figs. 1-3: shard k on the rotation seed of shard k + 3 (files *_seed3*), then
+    # assemble figs123_L500_seed3.nc; figures and summary_metrics.json stay on seed 0.
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --stage sgs --shard 0 --seed-shift 3
+    python benchmarks/lcgs_impurity/reproduce_2105_01088.py --cluster --figs 1 2 3 --seed-shift 3
 """
 
 from __future__ import annotations
@@ -54,22 +39,21 @@ import argparse
 import json
 import math
 import os
+import pickle
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import equinox as eqx
 import jax
-
-jax.config.update("jax_enable_x64", True)
-
 import jax.numpy as jnp
 import numpy as np
 import scipy.optimize as spopt
 
 import gaussianx as ng
 from gaussianx import tn
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
@@ -87,6 +71,50 @@ REPO_ROOT = BENCH_DIR.parents[1]
 DATA_DIR = BENCH_DIR / "data_2105"
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "boutin_bauer_2021_impurity"
 
+# Dimension names of the assembled figure caches. Each scan runs over its couplings (`ug_list`
+# or `g_list`); "site" is the chain site, "dmrg_run" every DMRG run including the reference,
+# and "weak" the weak couplings `weak_idx` of the two-channel collapse. Arrays left out are scalars.
+_GRID_123 = ("n_list", "R_vals")
+_UG, _G = ("ug_list",), ("g_list",)
+_RECORD = ("steps_all", "residual_all", "converged_all")
+DIMS = {
+    "figs123": {
+        "R_vals": ("R_vals",),
+        "n_list": ("n_list",),
+        **{name: _GRID_123 for name in ("E_grid", "var_grid", "sgs_wall", "steps_grid", "residual_grid", "converged_grid")},
+        "dmrg_bonds": ("dmrg_bonds",),
+        "dmrg_E": ("dmrg_bonds",),
+        **{f"dmrg_{name}": ("dmrg_run",) for name in ("wall", "max_bond", "converged")},
+        "sgs_plot_ranks": ("sgs_plot_ranks",),
+        "dmrg_plot_bonds": ("dmrg_plot_bonds",),
+    },
+    "fig4": {
+        **{name: _UG for name in ("ug_list", "E_all", "Sig_end", "xi_01", "xi_K", *_RECORD)},
+        "C_all": ("ug_list", "site"),
+        "r_odd": ("r_odd",),
+    },
+    "fig5": {
+        **{name: _UG for name in ("ug_list", "xi_KS_unit", *_RECORD)},
+        "full_ugs": ("full_ugs",),
+        **{name: ("l_all",) for name in ("l_all", "S2_free", "S2_free_U")},
+        **{name: ("ug_list", "l_all") for name in ("S2_raw", "S2_U", "S_imp_over_ln2")},
+        "l_col": ("l_col",),
+    },
+    "figs67": {
+        **{name: _G for name in ("g_list", "E_all", "n0_all", *_RECORD)},
+        "r_vals": ("r_vals",),
+        **{name: ("g_list", "r_vals") for name in ("K_all", "K_U_all", "K_2kf_all")},
+        "weak_idx": ("weak",),
+        "xi_2ck": ("weak",),
+        "r_col": ("r_col",),
+    },
+}
+
+
+def _figs123_dims(names) -> dict[str, tuple[str, ...]]:
+    """Dimension names of a Figs. 1-3 cache, whose correlation functions `C_*` depend on the plotted ranks and bonds."""
+    return DIMS["figs123"] | {name: ("site",) for name in names if name.startswith("C_")}
+
 
 # ---------------------------------------------------------------------------
 # Regime configuration (local CPU vs --cluster published sizes)
@@ -103,7 +131,11 @@ class ReproConfig:
     dmrg_bonds: tuple[int, ...] = (8, 12, 16, 20, 24, 28, 32)
     dmrg_plot_bonds: tuple[int, ...] = (16, 24, 32)
     dmrg_ref_bond: int = 64
-    dmrg_sweeps: int = 3
+    dmrg_sweeps: int = 10  # cap in full sweeps; a bond dimension that reaches it is flagged unconverged
+    dmrg_tol: float = 1.0e-10  # absolute energy change between half-sweeps
+    siam_chunk: int = 16  # branch pairs per batch; bounds memory (about 0.5 GB per pair at L = 500)
+    fit_threshold: float = 4.0e-5  # E(delta_H^2) fit window; the paper uses 2e-5
+    siam_seed_shift: int = 0  # shard k takes the rotation seed of shard k + shift (seed-sensitivity rerun)
     # Fig 4: SIAM + Wilson tail scaling collapse
     fig4_L_uni: int = 60
     fig4_L_wilson: int = 20
@@ -138,10 +170,14 @@ def make_config(cluster: bool) -> ReproConfig:
         siam_L=500,
         siam_R_max=16,
         siam_n_list=(50, 75, 100, 150, 200, 250),
-        dmrg_bonds=(600, 800, 1000, 1200, 1500, 2000, 2500, 3000),
-        dmrg_plot_bonds=(1000, 2000, 3000),
-        dmrg_ref_bond=3000,
-        dmrg_sweeps=5,
+        # DMRG is the paper's reference method, recomputed only where it is cheap (about an
+        # hour on one core); the published m = 600-3000 runs are not repeated.
+        dmrg_bonds=(32, 48, 64, 96, 128),
+        dmrg_plot_bonds=(64, 96, 128),
+        dmrg_ref_bond=128,
+        dmrg_tol=1.0e-9,
+        siam_chunk=4,
+        fit_threshold=2.0e-5,
         fig4_L_uni=1000,
         fig4_L_wilson=20,
         fig4_lambda=1.2,
@@ -189,13 +225,20 @@ def siam_expand_by_one(
 # ---------------------------------------------------------------------------
 
 
-_SIAM_SOLVER_CACHE: dict[tuple[int, int, bool, bool], Any] = {}
+_SIAM_SOLVER_CACHE: dict[tuple[int, int, bool, bool, int | None], Any] = {}
 
 
-def get_siam_solver(L: int, R: int, *, with_var: bool = True, with_corr: bool = True):
-    key = (int(L), int(R), bool(with_var), bool(with_corr))
+def pair_chunk(R: int, chunk: int = 16) -> int | None:
+    """Branch pairs evaluated at once: `chunk` of the R^2 pairs, or all of them when they fit in one chunk."""
+    return chunk if R * R > chunk else None
+
+
+def get_siam_solver(
+    L: int, R: int, *, with_var: bool = True, with_corr: bool = True, chunk: int = 16
+):
+    chunk = pair_chunk(R, chunk)
+    key = (int(L), int(R), bool(with_var), bool(with_corr), chunk)
     if key not in _SIAM_SOLVER_CACHE:
-        chunk = 16 if R * R > 16 else None
 
         @jax.jit
         def _solve(t_mat: jax.Array, U_vec: jax.Array, init_st: GaussianSum, max_steps: jax.Array):
@@ -336,17 +379,19 @@ def _siam_unfolded_mpo(t_mat: np.ndarray, U: float) -> Any:
     return tn.build_mpo(H, [tn.SpinlessFermionSite()] * (2 * L), site_order=order)
 
 
-def _dmrg_sweep(mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float) -> tuple[float, Any]:
+def _dmrg_sweep(
+    mps: Any, H_mpo: Any, max_bond: int, n_sweeps: int, eig_tol: float, tol: float
+) -> tn.DMRGResult:
     """Warm-started DMRG2 at fixed bond dimension; one sweep is a right-then-left pass."""
-    res = tn.solve_dmrg2(
+    return tn.solve_dmrg2(
         H_mpo,
         max_bond=max_bond,
         cutoffs=1.0e-14,
+        tol=tol,
         p0=mps,
         max_sweeps=2 * n_sweeps,
         local_eig_tol=eig_tol,
     )
-    return res.energy, res.mps
 
 
 def _mps_siam_correlations(psi: Any, L: int) -> np.ndarray:
@@ -560,87 +605,213 @@ def scaling_collapse_loglog(
 # ---------------------------------------------------------------------------
 
 
-def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
-    """Compute SIAM L=siam_L, U/Gamma=5 convergence (Fig. 1), DMRG (Fig. 2a), and C(r) (Fig. 3)."""
-    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}.npz"
-    if cache_path.exists() and not force:
-        print(f"[Figs 1-3] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+def _savez(path: Path, **arrays: Any) -> None:
+    """Write an npz file atomically, so an interrupted job never leaves a truncated checkpoint."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")
+    np.savez(tmp, **arrays)
+    tmp.replace(path)
 
+
+def _save_checkpoint(path: Path, state: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with tmp.open("wb") as f:
+        pickle.dump(state, f)
+    tmp.replace(path)
+
+
+def _figs123_dir(cfg: ReproConfig) -> Path:
+    """Per-shard results of Figs. 1-3: one file per iteration budget n, one for the DMRG scan."""
+    return DATA_DIR / f"figs123_L{cfg.siam_L}"
+
+
+def _seed_tag(cfg: ReproConfig) -> str:
+    """File-name suffix of a seed-shifted rank growth; the DMRG scan and rank-1 states are shared."""
+    return f"_seed{cfg.siam_seed_shift}" if cfg.siam_seed_shift else ""
+
+
+def _sgs_plot_ranks(cfg: ReproConfig) -> tuple[int, ...]:
+    return tuple(r for r in dict.fromkeys((1, 4, 8, cfg.siam_R_max)) if r <= cfg.siam_R_max)
+
+
+def siam_reference(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
+    """Rank-1 states of Figs. 1-3, computed once and shared by all shards.
+
+    The paramagnetic RHF saddle is the published R = 1 point (var = U^2/16, C^e(r) = 0,
+    Sigma(L-1) = 0); the lower spin-broken UHF minimum seeds the rank growth.
+    """
+    path = _figs123_dir(cfg) / "ref.pkl"
+    if path.exists() and not force:
+        return pickle.loads(path.read_bytes())
     L = cfg.siam_L
-    R_max = cfg.siam_R_max
-    n_list = cfg.siam_n_list
-    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, U=1.0, u_over_gamma=5.0, t=1.0)
+    t_mat, U_vec, _ = lcgs_impurity.siam_chain(L, U=1.0, u_over_gamma=5.0, t=1.0)
     t_j, U_j = jnp.asarray(t_mat), jnp.asarray(U_vec)
-
-    print(f"=== [Figs 1-3] SIAM L={L}, U=t=1, U/Gamma=5, R=1..{R_max}, n={n_list} ===")
-    E_grid = np.zeros((len(n_list), R_max), dtype=np.float64)
-    var_grid = np.zeros((len(n_list), R_max), dtype=np.float64)
-    # Optimizer record per (n, R); R = 1 is the analytic RHF saddle, not an optimizer call.
-    steps_grid = np.zeros((len(n_list), R_max), dtype=np.int32)
-    residual_grid = np.full((len(n_list), R_max), np.nan, dtype=np.float64)
-    converged_grid = np.zeros((len(n_list), R_max), dtype=bool)
-    C_sgs_map: dict[int, np.ndarray] = {}
-    sgs_plot_ranks = (1, 4, 8, R_max)
-
-    # Exact spin-restricted paramagnetic RHF stationary point (matches 2105.01088 Figs. 1-3 R=1:
-    # var = U^2/16 = 0.0625, C^e(r) == 0, Sigma(L-1) == 0).
+    H = Hubbard(t_j, U_j)
     t_rhf = t_mat.copy()
     t_rhf[0, 0] = 0.0
-    U_rhf = np.linalg.eigh(t_rhf)[1][:, : L // 2]
-    st_rhf = GaussianSum.from_branches(
-        jnp.array([1.0], dtype=jnp.float64),
-        [SpinSlater(down=jnp.asarray(U_rhf), up=jnp.asarray(U_rhf))],
+    U_rhf = jnp.asarray(np.linalg.eigh(t_rhf)[1][:, : L // 2])
+    st_rhf = GaussianSum.from_branches(jnp.ones((1,)), [SpinSlater(down=U_rhf, up=U_rhf)])
+    solve1 = get_siam_solver(L, 1, with_var=True, with_corr=False, chunk=cfg.siam_chunk)
+    st_uhf, E_uhf, var_uhf, _, _, _, uhf_ok = solve1(t_j, U_j, lcgs_impurity.siam_seed(t_mat), jnp.asarray(200, dtype=jnp.int32))
+    if not bool(uhf_ok):
+        raise RuntimeError(f"UHF seed did not converge in 200 steps at L = {L}")
+    ref = {
+        "E_rhf": float(st_rhf.expect(H)),
+        "var_rhf": float(contraction.energy_variance(H, st_rhf)),
+        "C_rhf": np.asarray(contraction.spin_spin_correlations(st_rhf, source_site=0)),
+        "E_uhf": float(E_uhf),
+        "var_uhf": float(var_uhf),
+        "st_uhf": jax.device_get(st_uhf),
+    }
+    print(
+        f"  RHF R=1 (saddle): E={ref['E_rhf']:.8f}, var={ref['var_rhf']:.6f}, "
+        f"max|Ce|={np.max(np.abs(ref['C_rhf'][2::2])):.2e}\n"
+        f"  UHF R=1 (min):    E={ref['E_uhf']:.8f}, var={ref['var_uhf']:.3e}"
     )
-    H_siam = Hubbard(t_j, U_j)
-    E_rhf = float(st_rhf.expect(H_siam))
-    var_rhf = float(contraction.energy_variance(H_siam, st_rhf))
-    C_rhf = np.asarray(contraction.spin_spin_correlations(st_rhf, source_site=0), dtype=np.float64)
-    print(f"  RHF R=1 (saddle): E={E_rhf:.8f}, var={var_rhf:.6f}, max|Ce|={np.max(np.abs(C_rhf[2::2])):.2e}")
-    C_sgs_map[1] = C_rhf
+    _save_checkpoint(path, ref)
+    return ref
 
-    # Also solve lower-energy spin-broken UHF minimum (used to seed singlet-paired R=2 growth)
-    t0 = time.perf_counter()
-    st1_init = lcgs_impurity.siam_seed(t_mat)
-    solve1 = get_siam_solver(L, 1, with_var=True, with_corr=False)
-    st1, E1, v1, *_ = solve1(t_j, U_j, st1_init, jnp.asarray(200, dtype=jnp.int32))
-    jax.block_until_ready(E1)
-    E_uhf, var_uhf = float(E1), float(v1)
-    print(f"  UHF R=1 (min):    E={E_uhf:.8f}, var={var_uhf:.3e} ({time.perf_counter()-t0:.1f}s)")
 
-    for ni, n_it in enumerate(n_list):
-        t_n0 = time.perf_counter()
-        rng = np.random.default_rng(100 + 37 * ni)
-        st_cur = st1
-        # Store RHF at R=1 to match published Figs. 1-3 paramagnetic R=1 baseline
-        E_grid[ni, 0] = E_rhf
-        var_grid[ni, 0] = max(var_rhf, 1.0e-15)
-        for R in range(2, R_max + 1):
-            st_cur = siam_expand_by_one(st_cur, rng, scale=0.35, win=16)
-            solver_R = get_siam_solver(L, R, with_var=True, with_corr=False)
-            st_cur, E_R, v_R, _, steps_R, res_R, conv_R = solver_R(
-                t_j, U_j, st_cur, jnp.asarray(n_it, dtype=jnp.int32)
-            )
-            jax.block_until_ready(E_R)
-            steps_grid[ni, R - 1], residual_grid[ni, R - 1] = int(steps_R), float(res_R)
-            converged_grid[ni, R - 1] = bool(conv_R)
-            E_grid[ni, R - 1] = float(E_R)
-            var_grid[ni, R - 1] = max(float(v_R), 1.0e-15)
-            if (ni == len(n_list) - 1) and (R in sgs_plot_ranks):
-                chunk = 16 if R >= 16 else None
-                C_sgs_map[R] = np.asarray(
-                    contraction.spin_spin_correlations(st_cur, source_site=0, chunk_size=chunk),
-                    dtype=np.float64,
+def sgs_sequence(cfg: ReproConfig, ni: int, force: bool = False) -> dict[str, Any]:
+    """Rank growth R = 2..R_max from the UHF state with n_list[ni] steps per rank (Sec. III C).
+
+    Checkpointed after every rank, so a resubmitted job resumes at the next rank.
+    """
+    L, R_max, n_it = cfg.siam_L, cfg.siam_R_max, cfg.siam_n_list[ni]
+    out_path = _figs123_dir(cfg) / f"sgs_n{n_it}{_seed_tag(cfg)}.npz"
+    ckpt_path = out_path.with_suffix(".ckpt")
+    if out_path.exists() and not force:
+        return dict(np.load(out_path))
+    ref = siam_reference(cfg)
+    t_mat, U_vec, _ = lcgs_impurity.siam_chain(L, U=1.0, u_over_gamma=5.0, t=1.0)
+    t_j, U_j = jnp.asarray(t_mat), jnp.asarray(U_vec)
+    plot_ranks = _sgs_plot_ranks(cfg)
+    if ckpt_path.exists() and not force:
+        state = pickle.loads(ckpt_path.read_bytes())
+        rng = np.random.default_rng()
+        rng.bit_generator.state = state.pop("rng")
+        print(f"  n={n_it}: resuming after R={state['R']}")
+    else:
+        rng = np.random.default_rng(100 + 37 * ((ni + cfg.siam_seed_shift) % len(cfg.siam_n_list)))
+        E, var = np.zeros(R_max), np.zeros(R_max)
+        # The published R = 1 point is the paramagnetic RHF saddle; growth starts from UHF.
+        E[0], var[0] = ref["E_rhf"], max(ref["var_rhf"], 1.0e-15)
+        state = {"R": 1, "E": E, "var": var, "C": {}, "st": ref["st_uhf"], "wall": np.zeros(R_max)}
+    st_cur = state["st"]
+    for R in range(state["R"] + 1, R_max + 1):
+        t0 = time.perf_counter()
+        st_cur = siam_expand_by_one(st_cur, rng, scale=0.35, win=16)
+        solver_R = get_siam_solver(L, R, with_var=True, with_corr=False, chunk=cfg.siam_chunk)
+        # A fixed budget of n steps per rank is the paper's protocol (Sec. III C): these points are not
+        # meant to converge, E* comes from the E(delta_H^2) extrapolation, so each energy is saved
+        # with its exact variance; steps, residual and converged are kept only as diagnostics.
+        st_cur, E_R, v_R, _, steps_R, res_R, conv_R = solver_R(t_j, U_j, st_cur, jnp.asarray(n_it, dtype=jnp.int32))
+        state["E"][R - 1], state["var"][R - 1] = float(E_R), max(float(v_R), 1.0e-15)
+        for key, value in (("steps", int(steps_R)), ("residual", float(res_R)), ("converged", bool(conv_R))):
+            state.setdefault(key, np.zeros(R_max, dtype=type(value)))[R - 1] = value
+        if R in plot_ranks:
+            state["C"][R] = np.asarray(
+                contraction.spin_spin_correlations(
+                    st_cur, source_site=0, chunk_size=pair_chunk(R, cfg.siam_chunk)
                 )
+            )
+        state["wall"][R - 1] = time.perf_counter() - t0
+        state |= {"R": R, "st": jax.device_get(st_cur)}
+        _save_checkpoint(ckpt_path, state | {"rng": rng.bit_generator.state})
         print(
-            f"  n={n_it:3d}: R={R_max} E={E_grid[ni,-1]:.8f}, var={var_grid[ni,-1]:.2e} "
-            f"({time.perf_counter()-t_n0:.1f}s)"
+            f"  n={n_it:3d} R={R:2d}: E={state['E'][R - 1]:.8f}, var={state['var'][R - 1]:.2e} "
+            f"({state['wall'][R - 1]:.1f}s)",
+            flush=True,
         )
+    out = {k: state[k] for k in ("E", "var", "wall", "steps", "residual", "converged") if k in state}
+    out |= {f"C_sgs_R{r}": c for r, c in state["C"].items()}
+    _savez(out_path, **out)
+    ckpt_path.unlink(missing_ok=True)
+    return out
+
+
+def dmrg_scan(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
+    """Unfolded 2-site DMRG reference of Figs. 2(a) and 3, warm-started in increasing m.
+
+    Checkpointed (state and MPS) after every bond dimension.
+    """
+    L = cfg.siam_L
+    out_path = _figs123_dir(cfg) / "dmrg.npz"
+    ckpt_path = out_path.with_suffix(".ckpt")
+    if out_path.exists() and not force:
+        return dict(np.load(out_path))
+    bonds = list(cfg.dmrg_bonds)
+    if cfg.dmrg_ref_bond > max(bonds):
+        bonds.append(cfg.dmrg_ref_bond)
+    t_mat, U_vec, _ = lcgs_impurity.siam_chain(L, U=1.0, u_over_gamma=5.0, t=1.0)
+    W_mpo = _siam_unfolded_mpo(t_mat, float(U_vec[0]))
+    if ckpt_path.exists() and not force:
+        with ckpt_path.open("rb") as f:
+            state = pickle.load(f)
+        print(f"  DMRG: resuming after m={bonds[state['done'] - 1]}")
+    else:
+        state = {
+            "done": 0,
+            "E": np.zeros(len(bonds)),
+            "wall": np.zeros(len(bonds)),
+            "max_bond": np.zeros(len(bonds), dtype=np.int32),
+            "converged": np.zeros(len(bonds), dtype=bool),
+            "C": {},
+            "mps": tn.random_mps([2] * (2 * L), bond_dim=8, seed=123),
+        }
+    for bi in range(state["done"], len(bonds)):
+        m_bond = bonds[bi]
+        t_d = time.perf_counter()
+        eig_tol = 1.0e-10 if m_bond == cfg.dmrg_ref_bond else 1.0e-9
+        res = _dmrg_sweep(state["mps"], W_mpo, m_bond, cfg.dmrg_sweeps, eig_tol, cfg.dmrg_tol)
+        E_m, mps, conv = res.energy, res.mps, res.converged
+        msg = f"  DMRG m={m_bond:4d}: E={E_m:.10f}{'' if conv else ' (sweep cap reached)'}"
+        if m_bond in cfg.dmrg_plot_bonds:
+            C_m = _mps_siam_correlations(mps, L)
+            state["C"][m_bond] = C_m
+            msg += f", Sig={1.0 + float(np.sum(C_m[1:])) / float(C_m[0]):.2e}, min(Ce)={float(np.min(C_m[2::2])):+.2e}"
+        state["E"][bi], state["wall"][bi] = E_m, time.perf_counter() - t_d
+        state["max_bond"][bi], state["converged"][bi] = mps.max_bond(), conv
+        state |= {"done": bi + 1, "mps": mps}
+        _save_checkpoint(ckpt_path, state)
+        print(f"{msg} (max bond {state['max_bond'][bi]}, {state['wall'][bi]:.1f}s)", flush=True)
+    out = {
+        "bonds": np.asarray(bonds, dtype=np.int32),
+        "E": state["E"],
+        "wall": state["wall"],
+        "max_bond": state["max_bond"],
+        "converged": state["converged"],
+    }
+    out |= {f"C_dmrg_m{m}": c for m, c in state["C"].items()}
+    _savez(out_path, **out)
+    ckpt_path.unlink(missing_ok=True)
+    return out
+
+
+def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
+    """Assemble SIAM L=siam_L, U/Gamma=5 convergence (Fig. 1), DMRG (Fig. 2a), and C(r) (Fig. 3).
+
+    Missing shards (`siam_reference`, one `sgs_sequence` per n, `dmrg_scan`) are computed in-process;
+    on a cluster run them as separate jobs with `--stage sgs --shard k` and `--stage dmrg` first.
+    """
+    cache_path = DATA_DIR / f"figs123_L{cfg.siam_L}{_seed_tag(cfg)}.nc"
+    if cache_path.exists() and not force:
+        print(f"[Figs 1-3] Loading cached {cache_path}")
+        return read_arrays(cache_path, as_dict=True)
+
+    L, n_list = cfg.siam_L, cfg.siam_n_list
+    print(f"=== [Figs 1-3] SIAM L={L}, U=t=1, U/Gamma=5, R=1..{cfg.siam_R_max}, n={n_list} ===")
+    shared_force = force and not cfg.siam_seed_shift  # a seed check reuses the rank-1 states and DMRG scan
+    ref = siam_reference(cfg, force=shared_force)
+    seqs = [sgs_sequence(cfg, ni, force=force) for ni in range(len(n_list))]
+    E_grid = np.stack([s["E"] for s in seqs])
+    var_grid = np.stack([s["var"] for s in seqs])
 
     # Linear extrapolation E_0(delta_H^2) -> E* on points with smallest variance
     all_v = var_grid.ravel()
     all_e = E_grid.ravel()
-    thresh = 4.0e-5
+    thresh = cfg.fit_threshold
     mask = all_v < thresh
     if int(np.sum(mask)) < 8:
         order = np.argsort(all_v)
@@ -658,76 +829,53 @@ def compute_figs123(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     sigma_E_star = float(np.sqrt(max(cov_fit[0, 0], 0.0)))
     print(f"  Extrapolated E* = {E_star:.8f} +/- {sigma_E_star:.2e} (n_pts={len(vx)}, thresh={thresh:.1e})")
 
-    # Genuine unfolded 2-site DMRG benchmark on the exact same SIAM
     print(f"=== [Figs 2a & 3] Unfolded 2-site DMRG on SIAM L={L}, bonds={cfg.dmrg_bonds} ===")
-    W_mpo = _siam_unfolded_mpo(t_mat, float(U_vec[0]))
-    mps = tn.random_mps([2] * (2 * L), bond_dim=8, seed=123)
-    dmrg_E = np.zeros(len(cfg.dmrg_bonds), dtype=np.float64)
-    dmrg_C_map: dict[int, np.ndarray] = {}
-    for bi, m_bond in enumerate(cfg.dmrg_bonds):
-        t_d = time.perf_counter()
-        E_m, mps = _dmrg_sweep(mps, W_mpo, max_bond=m_bond, n_sweeps=cfg.dmrg_sweeps, eig_tol=1.0e-9)
-        dmrg_E[bi] = E_m
-        msg = f"  DMRG m={m_bond:3d}: E={E_m:.8f} ({time.perf_counter()-t_d:.1f}s)"
-        if m_bond in cfg.dmrg_plot_bonds:
-            C_m = _mps_siam_correlations(mps, L)
-            dmrg_C_map[m_bond] = C_m
-            sig_m = 1.0 + float(np.sum(C_m[1:])) / float(C_m[0])
-            msg += f", Sig={sig_m:.2e}, min(Ce)={float(np.min(C_m[2::2])):+.2e}"
-        print(msg)
+    dm = dmrg_scan(cfg, force=shared_force)
+    n_bonds = len(cfg.dmrg_bonds)
+    E_dmrg_ref = float(dm["E"][-1])
+    print(f"  DMRG ref m={int(dm['bonds'][-1])}: E={E_dmrg_ref:.8f}, |E* - E_ref|={abs(E_star - E_dmrg_ref):.2e}")
 
-    # High-m exact reference check (m=64 at L=40)
-    if cfg.dmrg_ref_bond > max(cfg.dmrg_bonds):
-        t_ref = time.perf_counter()
-        E_dmrg_ref, mps_ref = _dmrg_sweep(
-            mps, W_mpo, max_bond=cfg.dmrg_ref_bond, n_sweeps=cfg.dmrg_sweeps, eig_tol=1.0e-10
-        )
-        print(
-            f"  DMRG ref m={cfg.dmrg_ref_bond}: E={E_dmrg_ref:.8f}, "
-            f"|E* - E_ref|={abs(E_star - E_dmrg_ref):.2e} ({time.perf_counter()-t_ref:.1f}s)"
-        )
-    else:
-        E_dmrg_ref = float(dmrg_E[-1])
-
+    sgs_plot_ranks = _sgs_plot_ranks(cfg)
     out: dict[str, Any] = {
         "L": np.asarray(L),
-        "R_vals": np.arange(1, R_max + 1, dtype=np.int32),
+        "R_vals": np.arange(1, cfg.siam_R_max + 1, dtype=np.int32),
         "n_list": np.asarray(n_list, dtype=np.int32),
         "E_grid": E_grid,
         "var_grid": var_grid,
-        "steps_grid": steps_grid,
-        "residual_grid": residual_grid,
-        "converged_grid": converged_grid,
-        "E_rhf": np.asarray(E_rhf),
-        "var_rhf": np.asarray(var_rhf),
-        "E_uhf": np.asarray(E_uhf),
-        "var_uhf": np.asarray(var_uhf),
+        "sgs_wall": np.stack([s["wall"] for s in seqs]),
+        # Optimizer record per (n, R); shards from before it was kept lack it. R = 1 is the RHF saddle.
+        **{f"{k}_grid": np.stack([s[k] for s in seqs]) for k in ("steps", "residual", "converged") if all(k in s for s in seqs)},
+        "E_rhf": np.asarray(ref["E_rhf"]),
+        "var_rhf": np.asarray(ref["var_rhf"]),
+        "E_uhf": np.asarray(ref["E_uhf"]),
+        "var_uhf": np.asarray(ref["var_uhf"]),
         "E_star": np.asarray(E_star),
         "sigma_E_star": np.asarray(sigma_E_star),
         "slope_fit": np.asarray(slope_fit),
         "fit_thresh": np.asarray(thresh),
-        "dmrg_bonds": np.asarray(cfg.dmrg_bonds, dtype=np.int32),
-        "dmrg_E": dmrg_E,
+        "dmrg_bonds": dm["bonds"][:n_bonds],
+        "dmrg_E": dm["E"][:n_bonds],
+        "dmrg_wall": dm["wall"],
+        "dmrg_max_bond": dm["max_bond"],
+        "dmrg_converged": dm["converged"],
         "E_dmrg_ref": np.asarray(E_dmrg_ref),
+        "dmrg_ref_bond": dm["bonds"][-1],
         "sgs_plot_ranks": np.asarray(sgs_plot_ranks, dtype=np.int32),
         "dmrg_plot_bonds": np.asarray(cfg.dmrg_plot_bonds, dtype=np.int32),
+        "C_sgs_R1": ref["C_rhf"],
     }
-    for r in sgs_plot_ranks:
-        out[f"C_sgs_R{r}"] = C_sgs_map[r]
-    for m in cfg.dmrg_plot_bonds:
-        out[f"C_dmrg_m{m}"] = dmrg_C_map[m]
-
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    out |= {f"C_sgs_R{r}": seqs[-1][f"C_sgs_R{r}"] for r in sgs_plot_ranks if r > 1}
+    out |= {f"C_dmrg_m{m}": dm[f"C_dmrg_m{m}"] for m in cfg.dmrg_plot_bonds}
+    write_arrays(cache_path, out, _figs123_dims(out))
     return out
 
 
 def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute SIAM + Wilson tail spin-spin correlations across 1/Gamma = 1..10 (Fig. 4)."""
-    cache_path = DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.npz"
+    cache_path = DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Fig 4] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L_uni, L_w, lam, R = cfg.fig4_L_uni, cfg.fig4_L_wilson, cfg.fig4_lambda, cfg.fig4_R
     L_tot = L_uni + L_w
@@ -842,17 +990,17 @@ def compute_fig4(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "converged_all": converged_all,
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["fig4"])
     ckpt.clear()
     return out
 
 
 def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute SIAM Rényi-2 entanglement entropy S_2(l) and collapse (Fig. 5)."""
-    cache_path = DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz"
+    cache_path = DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Fig 5] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L, R = cfg.fig5_L, cfg.fig5_R
     ug_list = cfg.fig5_ug_list
@@ -972,17 +1120,17 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "collapse_mse": np.asarray(loss_5),
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["fig5"])
     ckpt.clear()
     return out
 
 
 def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     """Compute symmetric 2CK correlations across all 15 g values (Figs. 6 & 7)."""
-    cache_path = DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.npz"
+    cache_path = DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.nc"
     if cache_path.exists() and not force:
         print(f"[Figs 6-7] Loading cached {cache_path}")
-        return dict(np.load(cache_path, allow_pickle=True))
+        return read_arrays(cache_path, as_dict=True)
 
     L_ch, R = cfg.tck_L_ch, cfg.tck_R
     g_list = cfg.tck_g_list
@@ -1117,7 +1265,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
         "converged_all": converged_all,
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, **out)
+    write_arrays(cache_path, out, DIMS["figs67"])
     ckpt.clear()
     return out
 
@@ -1258,19 +1406,21 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
         R_vals = d123["R_vals"]
         n_list = d123["n_list"]
         E_grid = d123["E_grid"]
-        E_star = float(d123["E_star"])
         dmrg_bonds = d123["dmrg_bonds"]
         dmrg_E = d123["dmrg_E"]
-        # Use best lower bound min(E_star, E_dmrg_ref) if E_star slightly exceeds exact ref
-        E_ref = min(E_star, float(d123["E_dmrg_ref"]) - 1.0e-9)
+        E_star = float(d123["E_star"])
+        # Energies at or below E* (within the fit error) have no place on the log axis; they are
+        # left out and counted in the summary rather than clamped.
+        dE_dmrg = dmrg_E - E_star
+        dE_grid = E_grid - E_star
 
         fig, (ax_a, ax_b) = plt.subplots(
             1, 2, figsize=(5.8, 3.6), sharey=True, gridspec_kw={"wspace": 0.14}
         )
 
         # Panel (a): DMRG
-        dE_dmrg = np.maximum(dmrg_E - E_ref, 1.0e-8)
-        ax_a.semilogy(dmrg_bonds, dE_dmrg, "o", color=colors[0], ms=5.5)
+        above = dE_dmrg > 0
+        ax_a.semilogy(dmrg_bonds[above], dE_dmrg[above], "o", color=colors[0], ms=5.5)
         ax_a.set_xlabel("$m$")
         ax_a.set_ylabel(r"$E_0 - E^*$")
         ax_a.text(0.28, 0.85, "(a) DMRG", transform=ax_a.transAxes, fontsize=10.5)
@@ -1278,16 +1428,16 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
 
         # Panel (b): SGS
         for i, n_it in enumerate(n_list):
-            dE_sgs = np.maximum(E_grid[i] - E_ref, 1.0e-8)
-            ax_b.semilogy(R_vals, dE_sgs, "o", color=colors[i % 10], ms=3.8, label=rf"$n={int(n_it)}$")
-        best_dmrg_dE = float(np.min(dE_dmrg))
+            row = dE_grid[i] > 0
+            ax_b.semilogy(R_vals[row], dE_grid[i][row], "o", color=colors[i % 10], ms=3.8, label=rf"$n={int(n_it)}$")
+        best_dmrg_dE = float(dE_dmrg[-1])
         ax_b.axhline(best_dmrg_dE, color="k", ls="--", lw=1.1)
         ax_b.set_xlabel("$R$")
         ax_b.set_xticks([4, 8, 12, 16])
         ax_b.text(0.45, 0.85, "(b) SGS", transform=ax_b.transAxes, fontsize=10.5)
         ax_b.legend(loc="upper right", bbox_to_anchor=(0.99, 0.80), frameon=False, fontsize=7.0, handletextpad=0.3)
 
-        y_min = min(float(np.min(np.maximum(E_grid - E_ref, 1.0e-7))), best_dmrg_dE) * 0.4
+        y_min = min(float(np.min(dE_grid[dE_grid > 0])), best_dmrg_dE) * 0.4
         ax_a.set_ylim(max(y_min, 5.0e-7), 0.12)
 
         ng.plotting.savepdf(fig, out_pdf)
@@ -1295,8 +1445,9 @@ def plot_fig2(d123: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     return {
         "best_dmrg_bond": int(dmrg_bonds[-1]),
         "best_dmrg_dE": best_dmrg_dE,
-        "best_sgs_dE": float(np.min(E_grid - E_ref)),
-        "E_ref_used": E_ref,
+        "best_sgs_dE": float(np.min(dE_grid)),
+        "n_sgs_at_or_below_E_star": int(np.sum(dE_grid <= 0)),
+        "n_dmrg_at_or_below_E_star": int(np.sum(dE_dmrg <= 0)),
     }
 
 
@@ -1856,22 +2007,23 @@ def plot_fig7(d67: dict[str, Any], out_pdf: Path) -> dict[str, Any]:
     }
 
 
-def render_webp_assets() -> None:
-    """Convert all generated fig*_2105_*.pdf to repro_2105_fig*.webp (dpi=200, max_width=1650)."""
-    pairs = [
-        ("fig1_2105_convergence.pdf", "repro_2105_fig1_convergence.webp"),
-        ("fig2_2105_benchmark.pdf", "repro_2105_fig2_benchmark.webp"),
-        ("fig3_2105_spinspin.pdf", "repro_2105_fig3_spinspin.webp"),
-        ("fig4_2105_k1_collapse.pdf", "repro_2105_fig4_k1_collapse.webp"),
-        ("fig5_2105_entropy.pdf", "repro_2105_fig5_entropy.webp"),
-        ("fig6_2105_2ck_ku.pdf", "repro_2105_fig6_2ck_ku.webp"),
-        ("fig7_2105_2ck_xi.pdf", "repro_2105_fig7_2ck_xi.webp"),
-    ]
+def render_webp_assets(figs: set[int]) -> None:
+    """Convert the generated fig*_2105_*.pdf of `figs` to repro_2105_fig*.webp (dpi=200, max_width=1650)."""
+    names = {
+        1: "fig1_2105_convergence",
+        2: "fig2_2105_benchmark",
+        3: "fig3_2105_spinspin",
+        4: "fig4_2105_k1_collapse",
+        5: "fig5_2105_entropy",
+        6: "fig6_2105_2ck_ku",
+        7: "fig7_2105_2ck_xi",
+    }
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    for pdf_name, webp_name in pairs:
-        src = BENCH_DIR / pdf_name
+    for k in sorted(figs):
+        src = BENCH_DIR / f"{names[k]}.pdf"
         if src.exists():
-            dst = ng.plotting.render_webp(src, ASSETS_DIR / webp_name, dpi=200, max_width=1650)
+            webp = ASSETS_DIR / f"repro_2105_{names[k].replace('_2105', '')}.webp"
+            dst = ng.plotting.render_webp(src, webp, dpi=200, max_width=1650)
             print(f"  Rendered {dst.name} ({dst.stat().st_size} bytes)")
 
 
@@ -1882,7 +2034,7 @@ def render_webp_assets() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="1-to-1 reproduction of all 7 figures of Boutin & Bauer (arXiv:2105.01088)."
+        description="Figures of Boutin & Bauer (arXiv:2105.01088)."
     )
     parser.add_argument(
         "--cluster",
@@ -1892,12 +2044,12 @@ def main() -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Force recomputation even if cached data_2105/*.npz exist.",
+        help="Force recomputation even if cached data_2105/*.nc exist.",
     )
     parser.add_argument(
         "--plot-only",
         action="store_true",
-        help="Skip computation and regenerate PDFs + WebP assets from cached data_2105/*.npz.",
+        help="Skip computation and regenerate PDFs + WebP assets from cached data_2105/*.nc.",
     )
     parser.add_argument(
         "--figs",
@@ -1906,52 +2058,70 @@ def main() -> None:
         default=[1, 2, 3, 4, 5, 6, 7],
         help="Subset of figure numbers (1..7) to run and plot.",
     )
+    parser.add_argument(
+        "--stage",
+        choices=("all", "sgs", "dmrg"),
+        default="all",
+        help="Figs. 1-3 shards for separate jobs: 'sgs' grows the rank for one iteration budget "
+        "(--shard indexes the n list), 'dmrg' runs the DMRG scan; 'all' computes what is missing and plots.",
+    )
+    parser.add_argument("--shard", type=int, default=0, help="Index into the n list for --stage sgs.")
+    parser.add_argument(
+        "--seed-shift",
+        type=int,
+        default=0,
+        help="Figs. 1-3 seed check: shard k uses the rotation seed of shard k + shift; results get a _seed<shift> suffix.",
+    )
     args = parser.parse_args()
+    assemble_only = args.stage == "all" and not args.plot_only and set(args.figs) <= {1, 2, 3}
+    if args.seed_shift and args.stage != "sgs" and not assemble_only:
+        parser.error("--seed-shift only reruns the Figs. 1-3 rank growth: use it with --stage sgs or --figs 1 2 3")
+    with jax.enable_x64(True):
+        cfg = replace(make_config(args.cluster), siam_seed_shift=args.seed_shift)
+        if args.stage == "sgs":
+            sgs_sequence(cfg, args.shard, force=args.force)
+        elif args.stage == "dmrg":
+            dmrg_scan(cfg, force=args.force)
+        elif args.seed_shift:
+            compute_figs123(cfg, force=args.force)  # seed-check data only: figures and summary stay on seed 0
+        else:
+            run(cfg, args)
 
+
+def run(cfg: ReproConfig, args: argparse.Namespace) -> None:
     t_start = time.perf_counter()
-    cfg = make_config(args.cluster)
     figs = set(args.figs)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     d123 = d4 = d5 = d67 = None
     if figs & {1, 2, 3}:
         if args.plot_only:
-            d123 = dict(np.load(DATA_DIR / f"figs123_L{cfg.siam_L}.npz", allow_pickle=True))
+            d123 = read_arrays(DATA_DIR / f"figs123_L{cfg.siam_L}.nc", as_dict=True)
         else:
             d123 = compute_figs123(cfg, force=args.force)
 
     if 5 in figs or 4 in figs:
         if 5 in figs:
             if args.plot_only:
-                d5 = dict(np.load(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz", allow_pickle=True))
+                d5 = read_arrays(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc", as_dict=True)
             else:
                 d5 = compute_fig5(cfg, force=args.force)
-        elif (DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz").exists():
-            d5 = dict(np.load(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.npz", allow_pickle=True))
+        elif (DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc").exists():
+            d5 = read_arrays(DATA_DIR / f"fig5_L{cfg.fig5_L}_R{cfg.fig5_R}.nc", as_dict=True)
 
     if 4 in figs:
         if args.plot_only:
-            d4 = dict(
-                np.load(
-                    DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.npz",
-                    allow_pickle=True,
-                )
-            )
+            d4 = read_arrays(DATA_DIR / f"fig4_L{cfg.fig4_L_uni}_W{cfg.fig4_L_wilson}_R{cfg.fig4_R}.nc", as_dict=True)
         else:
             d4 = compute_fig4(cfg, force=args.force)
 
     if figs & {6, 7}:
         if args.plot_only:
-            d67 = dict(
-                np.load(
-                    DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.npz",
-                    allow_pickle=True,
-                )
-            )
+            d67 = read_arrays(DATA_DIR / f"figs67_2L{2 * cfg.tck_L_ch}_R{cfg.tck_R}.nc", as_dict=True)
         else:
             d67 = compute_figs67(cfg, force=args.force)
 
-    summary: dict[str, Any] = {"cluster": cfg.cluster}
+    summary: dict[str, Any] = {}
     print("\n=== Rendering PDFs ===")
     if 1 in figs and d123 is not None:
         summary["fig1"] = plot_fig1(d123, BENCH_DIR / "fig1_2105_convergence.pdf")
@@ -1969,7 +2139,7 @@ def main() -> None:
         summary["fig7"] = plot_fig7(d67, BENCH_DIR / "fig7_2105_2ck_xi.pdf")
 
     print("\n=== Converting PDFs -> WebP ===")
-    render_webp_assets()
+    render_webp_assets(figs)
 
     summary_path = DATA_DIR / "summary_metrics.json"
     if summary_path.exists() and len(figs) < 7:

@@ -31,6 +31,7 @@ from benchmark_data import (
     rows,
     sources,
     tag_config,
+    target_label,
     targets,
     visible_tags,
 )
@@ -60,6 +61,7 @@ from benchmark_views import (
     linked_tasks,
     positions,
 )
+from gaussianx.experiment import write_arrays
 from paper_coverage import coverage_counts
 
 
@@ -341,6 +343,11 @@ class CatalogueTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check_page(page)
 
+    def test_extended_data_figure_labels(self):
+        self.assertEqual(target_label("2502-figed6(g,h)"), "Extended Data Fig. 6(g,h)")
+        self.assertEqual(target_label("figed12"), "Extended Data Fig. 12")
+        self.assertEqual(target_label("figs6"), "Fig. S6")
+
     def test_panels_match_individually_and_in_groups(self):
         page = self.pages["thermal-pairing"]
         for label in ("fig1", "fig1(a,b)", "fig1(a-b)", "fig1(a–b)"):
@@ -591,17 +598,21 @@ class CatalogueTest(unittest.TestCase):
             )
             (root / "table.csv").write_text("n,x\n8,1\n8,2\n", encoding="utf-8")
             (root.parent / "other.json").write_text('{"x":100}', encoding="utf-8")
-            np.savez(
-                root / "times.npz",
-                runs=np.zeros((3, 8)),
-                L=np.array(8, dtype=np.int32),
-                flag=np.array(True),
-            )
+            times = {
+                "runs": np.zeros((3, 8)),
+                "L": np.array(8, dtype=np.int32),
+                "flag": np.array(True),
+            }
+            np.savez(root / "times.npz", **times)
+            write_arrays(root / "times.nc", times, {"runs": ("g", "run")})
             for spec in (
                 {"file": "summary.json", "field": "run/count"},
                 {"file": "table.csv", "field": "n"},
-                {"file": "times.npz", "field": "runs", "axis": 1},
-                {"file": "times.npz", "field": "L"},
+                *(
+                    {"file": name, "field": "runs", "axis": 1}
+                    for name in ("times.npz", "times.nc")
+                ),
+                *({"file": name, "field": "L"} for name in ("times.npz", "times.nc")),
             ):
                 with self.subTest(source=spec):
                     self.assertEqual(scalar(spec, root), 8)
@@ -611,10 +622,17 @@ class CatalogueTest(unittest.TestCase):
                 {"file": "table.csv", "field": "missing"},
                 {"file": "summary.json", "field": "run"},
                 {"file": "summary.json", "field": "run/flag"},
-                {"file": "times.npz", "field": "runs", "axis": 2},
-                {"file": "times.npz", "field": "runs"},
-                {"file": "times.npz", "field": "flag"},
-                {"file": "times.npz", "field": "L", "axis": 0},
+                *(
+                    {"file": name, **selector}
+                    for name in ("times.npz", "times.nc")
+                    for selector in (
+                        {"field": "runs", "axis": 2},
+                        {"field": "runs"},
+                        {"field": "flag"},
+                        {"field": "missing"},
+                        {"field": "L", "axis": 0},
+                    )
+                ),
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)
@@ -669,6 +687,17 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(state(result=record["result"] + "."), "changed")
         (root / "gap.csv").write_text("N,gap\n8,0.13\n")
         self.assertEqual(state(), "changed")
+
+    def test_compressed_table_has_its_own_audit_digest(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root / "data.csv.gz"
+        path.write_bytes(b"first")
+        record = {"result": "[Evidence](benchmarks/data.csv.gz)"}
+        digest = audit_digest(record, root)
+        (root / "data.csv").write_text("Different table")
+        self.assertEqual(audit_digest(record, root), digest)
+        path.write_bytes(b"second")
+        self.assertNotEqual(audit_digest(record, root), digest)
 
 
 class NewPaperTest(unittest.TestCase):

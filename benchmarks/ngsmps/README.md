@@ -5,12 +5,14 @@ Real-space Non-Gaussian Matrix Product States (NGSMPS) and `quimb`-bridged tenso
 ## Files
 
 - [reproduce_2607_08176.py](reproduce_2607_08176.py): typed `gaussianx.experiment` driver reproducing `arXiv:2607.08176` Fig. 1(a, c) (1D nonlocal Hubbard–Holstein), Fig. 3 / Appendix C (2D half-filled Hubbard–Holstein ladders), 1D Bose–Hubbard `solve_dmrg2` + `tdvp2_step` quench, and 1D spinless Holstein NGSMPS.
-- [repro_2607_fig1_L8_exact.csv](repro_2607_fig1_L8_exact.csv): $L = 8$ ($N_e = 6$, $u = 8$, $\omega/t = 0.12$) nonlocal 1D Hubbard–Holstein exact cross-check (`QuimbMPSBackend` $\chi = 64$ vs `ExactMatterBackend`).
+- [repro_2607_fig1_L8_exact.csv](repro_2607_fig1_L8_exact.csv): $L = 8$ ($N_e = 6$, $u = 8$, $\omega/t = 0.12$) nonlocal 1D Hubbard–Holstein exact cross-check (`QuimbMPSBackend` $\chi = 64$ vs exact diagonalization).
 - [repro_2607_fig1_L16.csv](repro_2607_fig1_L16.csv): $L = 16$ open-chain nonlocal 1D Hubbard–Holstein ($\chi = 48$) at 25% doping ($N_e = 12$) and 12.5% doping ($N_e = 14$) across $r_g \in \{0, 1, 2, 4\}$.
-- [repro_2607_fig3_ladders.csv](repro_2607_fig3_ladders.csv): $2 \times 4$ (`QuimbMPSBackend` $\chi = 96$ vs `ExactMatterBackend`) and $2 \times 6$ ($\chi = 48$) half-filled Hubbard–Holstein ladders ($\omega = 5t$, $u = 4$) across $u = 2\lambda$.
+- [repro_2607_fig3_ladders.csv](repro_2607_fig3_ladders.csv): $2 \times 4$ (`QuimbMPSBackend` $\chi = 96$ vs exact diagonalization) and $2 \times 6$ ($\chi = 48$) half-filled Hubbard–Holstein ladders ($\omega = 5t$, $u = 4$) across $u = 2\lambda$.
 - [repro_bose_hubbard.csv](repro_bose_hubbard.csv): `quimb.tensor.DMRG2` 1D Bose–Hubbard (`BosonSite(cutoff=3)`, $\mu = U/2$) for $L = 6$ (vs exact `gaussianx.fock` ED) and $L = 12$ ($\chi = 32$).
-- [repro_spinless_holstein.csv](repro_spinless_holstein.csv): `quimb.tensor.DMRG2` 1D spinless Holstein NGSMPS ($\omega = 1.5t$) for $L = 4$ (vs exact `gaussianx.fock` ED) and $L = 12$ ($\chi = 32$).
+- [repro_spinless_holstein.csv](repro_spinless_holstein.csv): `quimb.tensor.DMRG2` 1D spinless Holstein NGSMPS ($\omega = 1.5t$) for $L = 4$ (vs `gaussianx.fock` diagonalization at phonon cutoff 5, which is not converged; see below) and $L = 12$ ($\chi = 32$).
 - [run_ngsmps.py](run_ngsmps.py): typed `gaussianx.experiment` driver for the 2-leg cylinder benchmarks (`exact_check_2x4.csv`, `cylinder_2x6_crossover.csv`, `bond_convergence_2x6.csv`, `fig1_ngsmps_cylinder.pdf`).
+
+The exact-diagonalization columns of the stored tables were computed with the sector solver that `gaussianx.ed.QuSpinEDBackend` has since replaced in the scripts; the tables were not regenerated.
 
 ## System, Ansatz, and Conventions
 
@@ -38,9 +40,9 @@ $$
 
 ## `quimb`-Bridged `arXiv:2607.08176` & Multi-Statistics Reproduction (`reproduce_2607_08176.py`)
 
-### Suite 1a — 1D Generalized Hubbard–Holstein $L = 8$ Exact Cross-Check (`ExactMatterBackend` vs `QuimbMPSBackend`)
+### Suite 1a — 1D Generalized Hubbard–Holstein $L = 8$ Exact Cross-Check (`QuSpinEDBackend` vs `QuimbMPSBackend`)
 
-Open $L = 8$ chain at 25% doping ($N_e = 6$, $N_\downarrow = N_\uparrow = 3$), $u = U/t = 8$, $\omega/t = 0.12$, $\lambda = g_0^2/(\omega t) = 0.15$, with nonlocal coupling $g_{lj} = g_0 / \sqrt{1 + (l-j)^2}$ for $|l-j| \le r_g$ (and $0$ otherwise), exact full squeezing (`2607.08176` Eq. (9)), and zero-far-field gauge for the effective interaction $V_{\mathrm{nn}} = \mathcal{V}^{\mathrm{inst}} + \mathcal{V}^{\mathrm{ret}}$ (`2607.08176` Eq. (10)). `QuimbMPSBackend` ($\chi = 64$) reproduces `ExactMatterBackend` across all ranges $r_g \in \{0, 1, 2, 4\}$ to $|\Delta E|/L \le 3.77 \times 10^{-9}$:
+Open $L = 8$ chain at 25% doping ($N_e = 6$, $N_\downarrow = N_\uparrow = 3$), $u = U/t = 8$, $\omega/t = 0.12$, $\lambda = g_0^2/(\omega t) = 0.15$, with nonlocal coupling $g_{lj} = g_0 / \sqrt{1 + (l-j)^2}$ for $|l-j| \le r_g$ (and $0$ otherwise), exact full squeezing (`2607.08176` Eq. (9)), and zero-far-field gauge for the effective interaction $V_{\mathrm{nn}} = \mathcal{V}^{\mathrm{inst}} + \mathcal{V}^{\mathrm{ret}}$ (`2607.08176` Eq. (10)). `QuimbMPSBackend` ($\chi = 64$) reproduces exact diagonalization across all ranges $r_g \in \{0, 1, 2, 4\}$ to $|\Delta E|/L \le 3.77 \times 10^{-9}$:
 
 | $r_g$ | $E/L$ (`Exact`) | $E/L$ (`QuimbMPS`) | $|\Delta E|/L$ | $\mathcal{V}^{\mathrm{inst}}_{\mathrm{nn}}$ | $\mathcal{V}^{\mathrm{ret}}_{\mathrm{nn}}$ | $V_{\mathrm{nn}}$ (`QuimbMPS`) | $V_{\mathrm{nn}}$ (`Exact`) | $\tilde{t}/t$ |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -75,7 +77,7 @@ Open $L = 16$ chain ($u = 8$, $\omega/t = 0.12$) at 25% doping ($N_e = 12$) and 
 
 ### Suite 2 — 2D Half-Filled Hubbard–Holstein Ladders ($\omega = 5t$, $u = 4$, `2607.08176` Fig. 3 / Appendix C)
 
-Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `ExactMatterBackend`) and $2\times 6$ ($N = 12$, `QuimbMPSBackend` $\chi = 48$) ladders scanned across the anti-adiabatic degeneracy point $u = 2\lambda$ ($\lambda = 2.0$), reporting charge structure factor $S_\rho(\pi,\pi)$, full SU(2) spin structure factor $S_\sigma(\pi,\pi) = N^{-1}\sum_{i,j} (-1)^{x_i+y_i+x_j+y_j}\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$, phonon-dressed onsite pairing $P_0^{\mathrm{dressed}}$ (`2607.08176` Eq. (B14)), double occupancy $n_d$, and renormalized hopping $\tilde{t}/t$:
+Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `QuSpinEDBackend`) and $2\times 6$ ($N = 12$, `QuimbMPSBackend` $\chi = 48$) ladders scanned across the anti-adiabatic degeneracy point $u = 2\lambda$ ($\lambda = 2.0$), reporting charge structure factor $S_\rho(\pi,\pi)$, full SU(2) spin structure factor $S_\sigma(\pi,\pi) = N^{-1}\sum_{i,j} (-1)^{x_i+y_i+x_j+y_j}\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$, phonon-dressed onsite pairing $P_0^{\mathrm{dressed}}$ (`2607.08176` Eq. (B14)), double occupancy $n_d$, and renormalized hopping $\tilde{t}/t$:
 
 | Ladder | $\lambda$ | $u - 2\lambda$ | $E/N$ (`QuimbMPS`) | $|\Delta E|/N$ vs ED | $S_\rho(\pi,\pi)$ | $S_\sigma(\pi,\pi)$ | $P_0^{\mathrm{dressed}}$ | $n_d$ | $\tilde{t}/t$ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -113,9 +115,9 @@ Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `ExactMa
 | 12 | 8.0 | `-4.44849699` | — | `1.0000` | `0.1068` | `0.2966` |
 
 2. **1D Spinless Holstein NGSMPS (`SpinlessFermionSite` + `BosonGaussian`, $\omega = 1.5t$, half-filled):**
-   On $L = 4$ ($N_p = 2$), `solve_spinless_holstein_ngsmps` satisfies the exact variational upper bound relative to full fermion–boson `fock.ProductSpace` ED (`BosonFock(cutoff=5)`, $D = 3{,}750$) at all couplings, and scales smoothly to $L = 12$ ($N_p = 6$, $\chi = 32$):
+   On $L = 4$ ($N_p = 2$), `solve_spinless_holstein_ngsmps` is compared with fermion–boson `fock.ProductSpace` diagonalization at `BosonFock(cutoff=5)` ($D = 3{,}750$); $L = 12$ ($N_p = 6$, $\chi = 32$) has no reference. The `fock` column is not a converged reference and not a variational bound: the phonon energy is built in quadrature form $(\omega/4)(x^2 + p^2)$ from truncated $x$ and $p$, which lowers the top level of each mode, so the truncated spectrum can lie below the true ground energy. The column $\Delta E / L$ therefore overstates the NGSMPS error at $\lambda \ge 0.5$. An independent Lanczos check with 12 levels per mode, run once during review and not part of the committed scripts or of `repro_spinless_holstein.csv`, gave $E/L = -0.648258, -0.738514, -0.922345, -1.111084, -1.305324$ at $\lambda = 0.25, 0.5, 1.0, 1.5, 2.0$; against those values the NGSMPS energies lie above by $0.00003, 0.00012, 0.00063, 0.00180, 0.00394$.
 
-| $L$ | $\lambda$ | $E/L$ (`NGSMPS`) | $E/L$ (`fock` ED) | $\Delta E / L$ | $S_\rho(\pi)$ | $\tilde{t}/t$ |
+| $L$ | $\lambda$ | $E/L$ (`NGSMPS`) | $E/L$ (`fock`, cutoff 5, not converged) | $\Delta E / L$ | $S_\rho(\pi)$ | $\tilde{t}/t$ |
 |---:|---:|---:|---:|---:|---:|---:|
 | 4 | 0.00 | `-0.559017` | `-0.559017` | `0.0000` | `0.5000` | `1.0000` |
 | 4 | 0.25 | `-0.648232` | `-0.648281` | `+0.00005` | `0.5013` | `0.9751` |
@@ -133,7 +135,7 @@ Half-filled open $2\times 4$ ($N = 8$, `QuimbMPSBackend` $\chi = 96$ vs `ExactMa
 ## 2-Leg Cylinder Crossover & Bond Convergence (`run_ngsmps.py`)
 
 1. **Exact $2\times 4$ cross-check ($N = 8$, $D = 4{,}900$, $\chi = 192$):**
-   Across all seven couplings $\lambda \in \{0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4\}$, `QuimbMPSBackend` reproduces `ExactMatterBackend` to $|\Delta E|/N \in [5.87\times 10^{-12},\, 3.24\times 10^{-8}]$, with particle-number variance $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow) \le 8.37\times 10^{-10}$ (dropping to $7.11\times 10^{-15}$ in the gapped CDW phase at $\lambda = 2.4$).
+   Across all seven couplings $\lambda \in \{0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4\}$, `QuimbMPSBackend` reproduces exact diagonalization to $|\Delta E|/N \in [5.87\times 10^{-12},\, 3.24\times 10^{-8}]$, with particle-number variance $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow) \le 8.37\times 10^{-10}$ (dropping to $7.11\times 10^{-15}$ in the gapped CDW phase at $\lambda = 2.4$).
 2. **Beyond-ED $2\times 6$ crossover ($N = 12$, $D = 853{,}776$, $\chi = 64$):**
    - **Transition shift:** Finite phonon frequency ($\omega_0 = 2t$) shifts the AFM–CDW transition above the anti-adiabatic value $\lambda = U/(2t) = 1.5$ to $\lambda_c \approx 2.0$. Between $\lambda = 1.9$ and $\lambda = 2.1$, $N(\pi, \pi)$ jumps from `0.898` to `4.905` (reaching `9.528` at $\lambda = 2.8$), $S(\pi, \pi)$ drops from `0.940` to `0.582` (`0.213` at $\lambda = 2.8$), and $n_d$ rises from `0.254` to `0.340` (`0.444` at $\lambda = 2.8$).
    - **Real-space polaron structure:** Below $\lambda_c$, open cylinder ends carry a larger local polaron dressing than bulk rungs ($\langle W_{ii}\rangle_{\mathrm{edge}}/(g/\omega_0) = 0.664$ vs. $\langle W_{ii}\rangle_{\mathrm{bulk}}/(g/\omega_0) = 0.565$ at $\lambda = 1.9$). Above $\lambda_c$, static checkerboard phonon distortion in $\Delta_R$ absorbs the charge order, lowering the residual quantum dressing $\langle W_{ii}\rangle_{\mathrm{bulk}}/(g/\omega_0)$ to `0.322` while $n_{\mathrm{ph}}$ climbs to `2.499`.

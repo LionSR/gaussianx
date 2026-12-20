@@ -14,7 +14,7 @@ Generates all CSV datasets and PDF figures in `benchmarks/qsk/`:
       Left top (Fig. 3 top): QSK GCS S_2(L; N) (bits) at g = 1 J, h = 0 for N = 30, 50, 100
       with Eq. (6) empirical fits.
       Left bottom (Fig. 3 bottom): Random WGS V(M)|+...+> at N = 50, 100, 150, 200 comparing
-      GOE off-diagonal variance 1/(2N) (matching plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
+      GOE off-diagonal variance 1/(2N) (1.6-2.5% above the plotted Fig. 3 peaks 1.07, 2.15, 3.23, 4.30;
       analytic slope C = 0.0874 bits/spin) and Eq. (21) variance 1/N (C = 0.1691 bits/spin).
       Right (Fig. 4): Volume-law slope C(N) = A(N) B(N) / N (bits/spin) vs g/J in [0, 3]
       for N = 30, 50, 100 showing peak sharpening toward g_c ~ 1.5 J.
@@ -65,7 +65,7 @@ if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
 import entanglement_mc as emc  # noqa: E402
-from gaussianx import plotting, solvers  # noqa: E402
+from gaussianx import minimizers, plotting, solvers  # noqa: E402
 from gaussianx.geometry import spin_cartan  # noqa: E402
 from gaussianx.models import qsk  # noqa: E402
 from gaussianx.operator import SpinHamiltonian  # noqa: E402
@@ -76,77 +76,11 @@ GOLD = "#C48B28"
 PLUM = "#7A4988"
 
 
-# ---------------------------------------------------------------------------
-# Multi-device CPU/GPU sharded execution helper
-# ---------------------------------------------------------------------------
-
-
 def _make_sharded_executor(single_fn):
-    """Wrap `single_fn(*args)` for parallel execution across all local devices.
-
-    On multi-device CPU (`n_dev > 1`), uses `pmap(lax.map)` so each realization's
-    `while_loop` exits immediately upon its own convergence. On single-device GPU/CPU,
-    uses `jit(vmap)` for full SIMD throughput.
-    """
-    n_dev = jax.local_device_count()
-    platform = jax.devices()[0].platform
-
-    if n_dev > 1 and platform == "cpu":
-        @jax.pmap
-        def _run_pmap(*sharded_args):
-            return jax.lax.map(lambda xs: single_fn(*xs), sharded_args)
-
-        def execute(*batch_args):
-            np_args = jax.tree.map(np.asarray, batch_args)
-            B = jax.tree.leaves(np_args)[0].shape[0]
-            pad = (-B) % n_dev
-            if pad > 0:
-                padded = jax.tree.map(
-                    lambda a: np.concatenate([a, np.repeat(a[:1], pad, axis=0)], axis=0),
-                    np_args,
-                )
-            else:
-                padded = np_args
-            B_pad = B + pad
-            chunk = B_pad // n_dev
-            sharded = jax.tree.map(
-                lambda a: a.reshape((n_dev, chunk) + a.shape[1:]), padded
-            )
-            out_sharded = _run_pmap(*sharded)
-            return jax.tree.map(
-                lambda a: jnp.asarray(np.asarray(a).reshape((B_pad,) + a.shape[2:])[:B]),
-                out_sharded,
-            )
-
-        return execute
-
-    _run_vmap = jax.jit(jax.vmap(single_fn))
-
-    def execute_vmap(*batch_args):
-        B = batch_args[0].shape[0]
-        max_b = (
-            int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
-            if jax.default_backend() == "gpu"
-            else B
-        )
-        if B <= max_b:
-            return _run_vmap(*batch_args)
-        parts = []
-        for start in range(0, B, max_b):
-            end = min(start + max_b, B)
-            n_cur = end - start
-            sliced = jax.tree.map(lambda a: a[start:end], batch_args)
-            if n_cur < max_b:
-                pad = max_b - n_cur
-                sliced = jax.tree.map(
-                    lambda a: jnp.concatenate([a, jnp.repeat(a[:1], pad, axis=0)], axis=0),
-                    sliced,
-                )
-            out = _run_vmap(*sliced)
-            parts.append(jax.tree.map(lambda a: np.asarray(a)[:n_cur], out))
-        return jax.tree.map(lambda *xs: jnp.asarray(np.concatenate(xs, axis=0)), *parts)
-
-    return execute_vmap
+    """Run `single_fn(*args)` over a batch: across the host devices on CPU, in vmapped chunks on GPU."""
+    batch = int(os.environ.get("GAUSSIANX_GPU_BATCH", "64"))
+    run = jax.jit(lambda args: minimizers.over_starts(lambda xs: single_fn(*xs), args, batch_size=batch))
+    return lambda *args: run(args)
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +92,7 @@ def exact_thermal_ed_qsk(
     J_mat: np.ndarray, h_z: np.ndarray, g: float, T_list: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Exact thermal `(F_ed, S_ed, chi_ed)` for all temperatures from the full QuSpin spectrum (small N)."""
-    from gaussianx.ed import to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():
@@ -166,8 +100,8 @@ def exact_thermal_ed_qsk(
     evals, evecs = np.linalg.eigh(H.toarray())
     e0 = evals[0]
     evecs_sq = np.abs(evecs) ** 2
-    # sigma^z of every basis state; chi_sg sums over all sites, so the bit order is immaterial.
-    sigma_z = 1.0 - 2.0 * ((H.basis.states[:, None] >> np.arange(N)) & 1)
+    # sigma^z of every basis state; chi_sg sums over all sites, so the sign convention is immaterial.
+    sigma_z = 1.0 - 2.0 * basis_occupations(H.basis)
 
     F_out = np.empty(len(T_list), dtype=np.float64)
     S_out = np.empty(len(T_list), dtype=np.float64)
@@ -611,7 +545,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
     energy is the larger of the two sectors. Otherwise the full basis is used. ARPACK raises
     if it does not converge.
     """
-    from gaussianx.ed import quspin_ground_state, to_quspin_hamiltonian
+    from gaussianx.ed import basis_occupations, quspin_ground_state, to_quspin_hamiltonian
 
     N = J_mat.shape[0]
     with jax.enable_x64():  # the bridge returns JAX arrays, which would otherwise be float32
@@ -629,7 +563,7 @@ def transverse_ising_extremes(J_mat: np.ndarray, h_z: np.ndarray, g: float, tol:
         # sigma^z_n sigma^z_m and sigma^x_n commute with the spin flip, so both are evaluated in
         # the basis of the solve; chi_sg and M_x sum over all sites, so the bit order is immaterial.
         basis = hams[0].basis
-        sigma_z = 1.0 - 2.0 * ((basis.states[:, None] >> np.arange(N)) & 1)  # (states, N)
+        sigma_z = 1.0 - 2.0 * basis_occupations(basis)  # (states, N)
         C_zz = (sigma_z.T * np.abs(psi) ** 2) @ sigma_z
         sum_x = to_quspin_hamiltonian(SpinHamiltonian.transverse_ising(np.zeros((N, N)), -1.0), basis=basis)
         chi = float(qsk.spin_glass_susceptibility(C_zz))

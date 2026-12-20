@@ -30,6 +30,7 @@ HERE = Path(__file__).parent
 AMBER = "#C68623"
 TEAL = "#1F8A70"
 PURPLE = "#6A4C93"
+OLIVE = "#5B7F2B"
 APRICOT = "#F6D9BD"
 LIGHT_BLUE = "#D7E8F5"
 LIGHT_RED = "#F5D0CE"
@@ -559,7 +560,7 @@ def run_fig7_8():
 
     # Fig. 8: real-time 1-particle survival probability W_k(t) via O(N) bh_beliaev_survival
     t_grid = np.linspace(0.0, 500.0, 251)
-    # Include both exact pre-merge / merge-edge momenta (50, 60, 69) AND paper inset momenta (75, 88, 125):
+    # Paper inset momenta (50, 75, 88, 125) plus two momenta bracketing our merge point 0.271pi (60, 69):
     ks8 = [50, 60, 69, 75, 88, 125]
     data8: dict[int, np.ndarray] = {}
     rows8: list[dict] = []
@@ -643,12 +644,15 @@ def plot_fig7_8(data7, data8, t_grid, env) -> None:
     ins7.spines["right"].set_visible(True)
 
     # Panel (b): Fig. 8 — Beliaev damping survival probability W_k(t)
+    # Paper inset momenta (1907.04837 Fig. 8): 0.20pi, 0.30pi, 0.35pi, 0.50pi -> k = 50, 75, 88, 125.
+    # k = 60 and k = 69 are additional momenta on either side of our merge point 0.271pi.
     plot_specs8 = [
-        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated"),
+        (50, plotting.BLUE, "-", r"$0.20\pi\ (k=50)$: isolated [paper]"),
         (60, TEAL, "-", r"$0.24\pi\ (k=60)$: pre-merge"),
         (69, AMBER, "-", r"$0.275\pi\ (k=69)$: merge edge"),
-        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged"),
-        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay"),
+        (75, OLIVE, "-.", r"$0.30\pi\ (k=75)$: merged [paper]"),
+        (88, plotting.RUST, "--", r"$0.35\pi\ (k=88)$: merged [paper]"),
+        (125, PURPLE, "-", r"$0.50\pi\ (k=125)$: Beliaev decay [paper]"),
     ]
     for k, col, ls, lab in plot_specs8:
         ax8.plot(t_grid, data8[k], color=col, ls=ls, lw=1.25, label=lab)

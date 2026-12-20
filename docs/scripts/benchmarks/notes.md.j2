@@ -5,8 +5,9 @@
 <a class="finding-link" href="#{{ entry.id }}">{{ plain_label(entry.title|default(entry.note))|e|replace("|","&#124;") }}</a>
 {%- endmacro %}
 
-{% macro sources(entry) %}
-{% if entry.id in citations %}
+{% macro sources(entry) -%}
+{% if entry.id in citations -%}
+{% set compact = page.experiment_group is defined and citations[entry.id]|length == 1 -%}
 <span class="finding-sources">
 {% for source in citations[entry.id] %}
 {% if source.commit is defined %}
@@ -14,15 +15,16 @@
 {% elif source.submission is defined %}
 <a href="{{ repo }}/blob/main/{{ source.file|e }}">Submission {{ source.submission|e }}</a>{% if source.contributors is defined %} by {{ people(source.contributors) }}{% endif %}
 {% else %}
-<a href="{{ repo }}/blob/main/{{ source.file|e }}">{{ source.label|e }}</a>
+<a href="{{ repo }}/blob/main/{{ source.file|e }}"{% if compact %} title="{{ source.label|e }}" aria-label="Source · {{ source.label|e }}"{% endif %}>{% if compact %}Source{% else %}{{ source.label|e }}{% endif %}</a>
 {% endif %}
 {% endfor %}
 </span>
-{% endif %}
-{% endmacro %}
+{%- endif %}
+{%- endmacro %}
 
 {% macro contents(note) -%}
-{% if note.refs|default([]) %}
+{% set compact_refs = page.experiment_group is defined and note.refs|default([]) %}
+{% if note.refs|default([]) and not compact_refs %}
 {{ refs(note.refs) }}
 
 {% endif %}
@@ -59,11 +61,11 @@
 
 {% set scores = visible_tags(note, "scores") %}
 {% set labels = visible_tags(note,"note")|reject("in",scores)|list %}
-{% if scores or labels or note.limits is defined %}
-<span class="finding-meta">{{ tags(labels) }} {{ limits(note) }}{% for code in scores %}{% set score = vocabulary()[code] %} <a class="finding-score" href="{{ filter_link(explore,score.kind,code)|e }}" title="{{ score.meaning|e }}">{{ tag_config().groups[score.kind].title|e }} {{ score.label[1:] }}</a>{% endfor %}</span>
-
-{% endif %}
+{% if scores or labels or note.limits is defined or compact_refs %}
+<span class="finding-meta">{% if compact_refs %}{{ refs(note.refs) }} {% endif %}{{ tags(labels) }} {{ limits(note) }}{% for code in scores %}{% set score = vocabulary()[code] %} <a class="finding-score" href="{{ filter_link(explore,score.kind,code)|e }}" title="{{ score.meaning|e }}">{{ tag_config().groups[score.kind].title|e }} {{ score.label[1:] }}</a>{% endfor %}{{ sources(note) }}</span>
+{% else %}
 {{ sources(note) }}
+{% endif %}
 {%- endmacro %}
 
 {% macro observation(note) %}

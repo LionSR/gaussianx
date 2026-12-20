@@ -7,8 +7,10 @@ Pick one claim in the [queue](https://sirui-lu.com/gaussianx/benchmarks/queue/).
 ## Reproduction philosophy
 
 - **Start with the published claim.** Follow the cited version’s figure, panel, table or equation numbers. Put the evidence beside the result it concerns, even when one local plot combines several figures.
+- **Plain titles.** Name the system, observable or method in page, section and figure titles. Use “Energy variance after a quench” rather than a rhetorical question. State the result directly and omit prompts or explanations that repeat the title.
 - **Record each fact once.** Link saved measurements, observations and tasks to the same comparison. The guide, coverage ledger, queue and downloads are views of those records. New results should fit the shared data format and rendering code.
 - **Use categories that work across papers.** In [the Hubbard–Holstein example](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-2-ngsed-iteration-convergence), **Partial** describes coverage and **System size** explains what differs. The actual site counts belong beside the figure and remain searchable.
+- **Make sure the comparison can fail.** Take the reference from the paper’s printed or digitized values, an exact solution or a different method. A reference rebuilt from our own result, or a second evaluation of the same formula, agrees by construction. Label it a consistency check and keep it out of **Matched**.
 - **Give the result a fair test.** Keep the published settings as a baseline. If the context suggests a physically plausible convention or parameter, explain why, try it and check an independent prediction without retuning where possible. Record both outcomes.
 - **Separate impact from certainty.** Score the effect on this claim and the evidence for the difference independently. Either score can be left blank. If the evidence runs out, record what agreed, what remains open and the next useful check.
 
@@ -22,7 +24,9 @@ The optional **Use a coding assistant** section includes the paper, settings and
 
 [File format and example](https://github.com/LionSR/gaussianx/tree/main/benchmarks/contributions) · [Discuss a discrepancy](https://github.com/LionSR/gaussianx/issues/new?template=reproduction.yml)
 
-### What counts as evidence?
+<a id="what-counts-as-evidence"></a>
+
+### Evidence requirements
 
 - **Check a source** Link the paper, code or author clarification. Name the page, equation or line that settles the convention.
 - **Share data** Link the original or saved data. Identify the row, column or trace and say how it was obtained.
@@ -74,9 +78,37 @@ Show me the diff and draft PR. Wait for approval before publishing.
 
 **Open** If several explanations fit or a required input is missing, say what evidence would distinguish them. A discrepancy alone does not establish an error in the paper.
 
+### Compare several methods with an experiment
+
+**Keep two questions separate.** Does the approximation solve the stated model, and does that model describe the measurements? In the [Rabi–Hubbard comparison](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#note-match-the-phonon-cutoffs-and-trap-calibration), one can check the phonon cutoff against exact evolution on a short chain. The comparison with measured ion populations also depends on the ramp, calibration and detection. Cite the source of each measurement separately from the paper’s theory curves.
+
+**Use the authors’ data.** Look for the data release, supplementary tables and code for both the experiment and the published numerical calculation. When the values are available, read them directly, including uncertainties, units, masks and calibration parameters. Record the version, source, table or sheet and row or cell. Keep a checksum for each input file. A plot can check the correspondence of panels and labels. It cannot replace a released number. If the table and figure disagree, display the tabulated value, record the discrepancy separately and mark the comparison inconclusive until it is resolved. If no numerical source exists, identify any values read from the figure and give their extraction uncertainty.
+
+1. **Fix the comparison first.** Specify the measured quantity, units, averaging window, preparation, system size and input uncertainties. Save the measured values and their errors. Name the baseline, the numerical checks, the points to be compared and the rule for judging a difference. Mark any quantity used to calibrate a parameter, including a thermometer. Test the chosen parameter on another observable without retuning.
+2. **Try alternatives on the same points.** Keep the baseline. Compare with an independent calculation in a controlled limit where possible. If a difference persists, vary one physically motivated assumption or improve the approximation. Record the reason for each change and the outcome even when agreement worsens. Distinguish a smaller time step or larger basis from a change of Hamiltonian.
+3. **Report each attempt.** Give the method, settings, convergence test, prediction and signed residual (prediction minus measurement) for each point. Distinguish experimental uncertainty, sampling error, changes under refinement and uncertainty in model parameters. State which enter any comparison interval. A count inside quoted error bars is descriptive. Overlapping samples, shared calibrations and fitted quantities need their covariances for a joint statistical test.
+
+| Finding for one method | What to record |
+|---|---|
+| Within or outside the stated interval | Give the residual and interval. For a persistent difference, mark the question **Open**, name the affected regime and give the next discriminating check. |
+| Inconclusive | Record a failed convergence check, missing uncertainty or ambiguous input. Preserve the diagnostic. Exclude the point from counts of agreement and disagreement. |
+| No prediction | Keep the measurement and give the reason for the gap, such as a distance outside the simulated lattice. |
+
+**Display the evidence.** Keep the paper and its data release visible. Put the original panel on the left. On the right give each theory its own rendering, brief conclusion, numerical settings and limits. Retain the panel order, ranges, units, symbols and data grouping. If the original range clips a prediction, mark it and supply its value. Select representative curves by a stated physical or numerical criterion independent of the residuals. Provide the full set of attempts, including failures. Never form a curve by choosing the closest theory at each point.
+
+**Compare like quantities.** For one observable at a time let $I_m$ consist of the measurements for which method $m$ gives a resolved prediction. Report missing and inconclusive points separately. In the comparison table take the intersection $I$ of the nonempty $I_m$ and give its size. A method without a resolved estimate receives no score. On $I$ report the mean absolute error in the original units,
+
+$$
+\frac{1}{|I|}\sum_{i\in I}\left|p_{mi}-y_i\right|.
+$$
+
+Here $p_{mi}$ is the predicted value and $y_i$ the observation. An empty intersection gives no comparison. A single eligible method gives no ranking. Show a curve used to calibrate the experiment separately on its own points and exclude it from the ranking. The table summarizes the common measurements. Inspect the values with error bars and the signed residuals to locate a discrepancy. Keep interval counts with the numerical details. A smaller mean error need not give a larger count.
+
+These findings concern individual predictions. Use **Partial** for a restricted comparison and **Inferred** for an unconfirmed setting. Reserve **Matched** for a complete run meeting the review criterion below. A new equilibrium calculation against an experiment is a prediction even when the paper supplies no theory curve.
+
 ## Review a result
 
-A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper.
+A reviewer checks the cited evidence against the task’s target and records a finding and an evidence link. **Matched** closes a run. **Verified** closes a check or question. All other outcomes stay open. A single panel cannot establish agreement for an entire paper, and a comparison that could not have failed establishes none.
 
 | Outcome | Evidence |
 |---|---|
@@ -93,13 +125,16 @@ Tests check the code. An audit checks the record against the paper and the saved
 Answer each question with yes or no from the files. Every no is a finding and needs a file and line. If the files cannot settle a question, say what is missing. The auditor edits nothing.
 
 1. Is every reference value read from the paper or another cited source, and never computed from our own result or from the paper’s printed error?
-2. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
-3. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
-4. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
-5. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
-6. Does every stated precision, and every match, rest on published values that are saved in the repository?
-7. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
-8. Does one cheap point, rerun from scratch, give the saved number?
+2. Do the two sides of every comparison come from different calculations, and is every identity, closed-form line or second call to one routine labelled as a consistency check?
+3. Is every number taken from the paper labelled as the paper’s in the figures, tables and text, and never as our estimate?
+4. Do the observations and the authors’ numerical references agree with the released data files, down to uncertainties and units? Are conflicts and any values available only as graphics identified separately?
+5. Does every stated precision, and every match, rest on published values that are saved in the repository?
+6. Does the record name every parameter, gauge, threshold, scale factor, schedule or starting point that was chosen by looking at the target, wherever it claims agreement, and not count that agreement as evidence?
+7. Is each plotted state, seed or trajectory the only candidate, or does the record say how it was chosen and what the others give?
+8. Did every run meet a convergence criterion that is stored with the data, or does the record say which runs did not?
+9. Do all the saved data the record relies on support its text, including rows and panels that the text leaves out?
+10. Does every numerical check of a theorem or an identity include an input for which it must fail?
+11. Does one cheap point, rerun from scratch, give the saved number?
 
 The auditor returns the report with an `audit` block for the [record](https://github.com/LionSR/gaussianx/blob/main/docs/scripts/README.md#record-an-audit). Its digest covers the record and the data files it cites, so cite the files behind the reported numbers. A later change to either one marks the page as changed since the audit. A change to the code alone does not.
 
@@ -119,20 +154,28 @@ for errors that tests cannot catch.
 Answer each question with yes, no or cannot tell.
 1. Is every reference value read from the paper or another cited source, and
 never computed from our own result or from the paper’s printed error?
-2. Is every number taken from the paper labelled as the paper’s in the
+2. Do the two sides of every comparison come from different calculations,
+and is every identity, closed-form line or second call to one routine
+labelled as a consistency check?
+3. Is every number taken from the paper labelled as the paper’s in the
 figures, tables and text, and never as our estimate?
-3. Does the record name every parameter, gauge, threshold, scale factor,
+4. Do the observations and the authors’ numerical references agree with the
+released data files, down to uncertainties and units? Are conflicts and any
+values available only as graphics identified separately?
+5. Does every stated precision, and every match, rest on published values
+that are saved in the repository?
+6. Does the record name every parameter, gauge, threshold, scale factor,
 schedule or starting point that was chosen by looking at the target,
 wherever it claims agreement, and not count that agreement as evidence?
-4. Did every run meet a convergence criterion that is stored with the data,
-or does the record say which runs did not?
-5. Is each plotted state, seed or trajectory the only candidate, or does the
+7. Is each plotted state, seed or trajectory the only candidate, or does the
 record say how it was chosen and what the others give?
-6. Does every stated precision, and every match, rest on published values
-that are saved in the repository?
-7. Do all the saved data the record relies on support its text, including
+8. Did every run meet a convergence criterion that is stored with the data,
+or does the record say which runs did not?
+9. Do all the saved data the record relies on support its text, including
 rows and panels that the text leaves out?
-8. Does one cheap point, rerun from scratch, give the saved number?
+10. Does every numerical check of a theorem or an identity include an input
+for which it must fail?
+11. Does one cheap point, rerun from scratch, give the saved number?
 
 For each no, give the file and line, the claim, what the code or data show,
 and the smallest correction. Open the cited lines again before you report

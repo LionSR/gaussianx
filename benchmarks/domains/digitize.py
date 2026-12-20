@@ -1,8 +1,8 @@
 """Read the colour bars and contour levels of 1912.11907 Fig. 1(b).
 
-Render fig0.pdf of the arXiv source with ``pdftoppm -r 600 -png fig0.pdf fig0``
-and pass the PNG. The bars carry no tick marks, so the calibration uses the
-vertical centres of the printed tick labels; nothing here uses a computed result.
+Pass fig0.pdf of the arXiv source, which is rendered at 600 dpi.
+The bars carry no tick marks, so the calibration uses the vertical centres of the
+printed tick labels; nothing here uses a computed result.
 """
 
 from pathlib import Path
@@ -10,9 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import tyro
-from matplotlib.image import imread
 
-from ..sublattice.scans.digitize import centres, runs
+from gaussianx.experiment.digitize import calibrate, centres, misfit, render, runs
 
 HERE = Path(__file__).parent
 # Bars from top to bottom, with their printed tick labels in the same order.
@@ -30,7 +29,7 @@ def fills(panel, ramp):
     share = counts / counts.sum()
     colours, share = colours[share > 0.003], share[share > 0.003]
     distance = abs(colours[:, None] - ramp).sum(axis=-1)
-    keep = distance.min(axis=1) < 10 / 255
+    keep = distance.min(axis=1) < 10
     found = pd.DataFrame(
         {
             "position": distance.argmin(axis=1)[keep] / (len(ramp) - 1),
@@ -42,7 +41,7 @@ def fills(panel, ramp):
     return best["position"].to_numpy(), best["share"].iloc[-1]
 
 
-def bars(path):
+def bars(image):
     """Ends of each colour bar and the filled contours of the two panels beside it.
 
     A filled contour plot has one colour per level and one below the lowest,
@@ -51,20 +50,19 @@ def bars(path):
     above the bar; `level_residual` is the largest distance of a fill colour
     of the right panel from its equally spaced place on the bar.
     """
-    image = imread(path)[..., :3]
-    coloured = np.ptp(image, axis=-1) > 0.2
+    coloured = np.ptp(image, axis=-1) > 51
     # The rightmost coloured blocks are the two panels and the bars; the tick
     # labels stand to the right of the bars.
     *_, first, second, (left, right) = runs(coloured.mean(axis=0) > 0.3)
     centre = (left + right) // 2
     ends = [r for r in runs(coloured[:, centre]) if r[1] - r[0] > 100]
-    labels = centres((image[:, right + 25 :].max(axis=-1) < 0.4).any(axis=1))
+    labels = centres((image[:, right + 25 :].max(axis=-1) < 102).any(axis=1))
     rows = []
     for (quantity, ticks), (top, bottom), marks in zip(
         BARS.items(), ends, labels.reshape(len(BARS), -1), strict=True
     ):
-        line = np.polyfit(marks, ticks, 1)
-        low, high = np.polyval(line, [bottom + 0.5, top - 0.5])
+        to_value = calibrate(marks, ticks)
+        low, high = to_value(np.array([bottom + 0.5, top - 0.5]))
         # From the bottom of the bar upwards; the panels clear of their frames.
         ramp = image[bottom : top - 1 : -1, centre]
         (left_levels, _), (levels, share) = (
@@ -77,9 +75,8 @@ def bars(path):
                 "quantity": quantity,
                 "low": low,
                 "high": high,
-                "value_per_pixel": -line[0],
-                "tick_residual_pixels": abs(np.polyval(line, marks) - ticks).max()
-                / abs(line[0]),
+                "value_per_pixel": abs(to_value.coef[1]),
+                "tick_residual_pixels": misfit(to_value, marks, ticks),
                 "fills_left": len(left_levels),
                 "fills_right": len(levels),
                 "spacing": spacing,
@@ -93,13 +90,13 @@ def bars(path):
     return pd.DataFrame(rows)
 
 
-def main(image: Path, /) -> None:
+def main(figure: Path, /) -> None:
     """Write fig1b_bars.csv.
 
     Args:
-        image: The figure rendered at 600 dpi.
+        figure: fig0.pdf from the arXiv e-print of 1912.11907.
     """
-    table = bars(image).round(6)
+    table = bars(render(figure, 600)).round(6)
     table.to_csv(HERE / "fig1b_bars.csv", index=False, lineterminator="\n")
     print(table.T.to_string())
 

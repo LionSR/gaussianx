@@ -38,6 +38,15 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Bello, Platero, Cirac & González-Tudela (2019) · Fig. S5(a-c)](https://sirui-lu.com/gaussianx/benchmarks/waveguide_qed/bello_2019_topological_wqed/#bello-2019-fig-s5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bello-emitter-position)<br>
      Identify the site meant by the middle of the bath and compare the oscillation period.
 
+- [ ] **[Guo et al. (2026) · Figs. 1(c), 1(d), 1(e), 1(f)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1cf)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1cf)<br>
+    **Partial** **Method** Compare all three Pauli components and the prefix means for both preparations.
+
+- [ ] **[Guo et al. (2026) · Fig. 1(g)](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig1g)<br>
+     Compare the normalized total spin from both preparations at all 17 times.
+
+- [ ] **[Guo et al. (2026) · Fig. 8](https://sirui-lu.com/gaussianx/benchmarks/experiments/guo_2026_dicke/#guo-fig8)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-fig8)<br>
+    **Partial** **Method** Compare the three magnetization components for each initial state without fitting the input phases.
+
 
 ## To reproduce
 
@@ -50,7 +59,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
      Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times. Where does the variational trace depart from the two-cluster reference?
 
 - [ ] **[Mei et al. (2022) · Fig. S5](https://sirui-lu.com/gaussianx/benchmarks/experiments/mei_2022_rabi_hubbard/#arxiv211003227-sm-fig-s5-uniform-chain-dmrgngsmps-finite-size-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-mei-uniform-chain)<br>
-    **Partial** **System size** Check whether the longer chains follow the same scaling curve near the transition.
+     Check whether the longer chains follow the same scaling curve near the transition.
 
 - [ ] **[Wang et al. (2020) · Figs. 2–10](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/wang_2020_ngsed/#arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wang-equilibrium)<br>
     **Partial** **System size** Finish the missing scans and check the phase maps and gap per site against the paper. NGSED on the half-filled 4 x 4 cluster is the paper's own method, so this stays open, but it does not fit the library yet: the first step of a single Fig. 2 point (D = 1.66e8) used more than 200 GB and about one core before it was killed. The sector matvec builds full-size temporaries (peak memory near 40 vectors, independent of the Krylov depth) and runs on one thread, so it needs a memory-lean, multithreaded sector matvec first. A symmetry-resolved matter solve (QuSpin with translations, inversion and spin flip; refactor/quspin-backend) fits the half-filled 4 x 4 problem in about 6 GB, so the run waits for that backend, a scan of every momentum sector and both spin-flip parities, and a memory estimate of the observable stage (moments and pair correlations).
@@ -68,7 +77,7 @@ Choose a task to see what the paper reports and what still needs checking. You c
 ### Impurity screening and transport
 
 - [ ] **[Ashida et al. (2018 PRL) · Figs. 1–4](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-screening)<br>
-    **Partial** **System size** Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py` lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and second-seed checks. These published-size results are pending: they have not been assembled or compared, so the page still shows the reduced sizes.
+    **Partial** Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py` lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and second-seed checks. [**Partial**](https://github.com/LionSR/gaussianx/pull/351)
 
 - [ ] **[Ashida et al. (2018 PRB) · Figs. 7–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/ashida_2018_kondo/#arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-transport)<br>
     **Partial** **System size** Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
@@ -79,8 +88,8 @@ Choose a task to see what the paper reports and what still needs checking. You c
 - [ ] **[Wei, Shi et al. (2025) · Figs. 1–10](https://sirui-lu.com/gaussianx/benchmarks/impurities/wei_2025_sc_kondo/#fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wei-transitions)<br>
     **Partial** **System size** Run the chain scan and compare the reported GPU traces before filling any gaps.
 
-- [ ] **[Boutin & Bauer (2021) · Figs. 1–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/boutin_bauer_2021_impurity/#figure-3-siam-spin-spin-correlations-and-integrated-screening-cloud)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-boutin-screening)<br>
-    **Partial** **System size** Use `--cluster` to check the large-bath extrapolation and the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows. The DMRG curves of Figs. 2(a) and 3 ($m = 600\text{–}3000$ at L = 500) are reference data, not reproduced by us: compare the SGS energies and correlations with the published DMRG values and $E^*$ of Boutin & Bauer (2021).
+- [ ] **[Boutin & Bauer (2021) · Figs. 4–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/boutin_bauer_2021_impurity/#figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-boutin-screening)<br>
+    **Partial** **System size** Figs. 1–3 already run at the published L = 500 (see the record). Use `--cluster` to check the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows.
 
 - [ ] **[Bravyi & Gosset (2017) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/lcgs/bravyi_gosset_2017_impurity/#bravyi-2017-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-bravyi-lower-bound)<br>
     **Partial** **Method** Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
@@ -91,32 +100,26 @@ Choose a task to see what the paper reports and what still needs checking. You c
 
 ### Bath resolution and lattice size
 
-- [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-axis-digitized)<br>
-    **Convention** The digitized curves arrive with PR
-
 - [ ] **[Kraus & Cirac (2010) · Figs. 15, 17, 21](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-trap-maps)<br>
-    **Partial** Recompute the Fig. 15 and Fig. 17 maps to convergence, store the converged flag for every point, and keep the lowest of the symmetric and displaced starts. Rerun the slow Fig. 21 ramps and record where they stop being reproducible. Then compare the maps and the late ramp with the paper.
+     The Fig. 15 and Fig. 17 maps are converged (1,763 of 1,764 points). Rerun the slow Fig. 21 ramps, record where they stop being reproducible, and compare the late ramp with the paper.
 
 - [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-table1-rerun)<br>
-    **Partial** Rerun Table I and the Fig. 2 state with the committed script, store the converged flags, and compare the matched-N gHFT and FSBS₄ energies, the pairing witness and S(π,π) with the paper.
-
-- [ ] **[Kraus, Lewenstein & Cirac (2013) · Table I, Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-fsbs4-converge)<br>
-    **Partial** Run after PRs 217 and 235 have landed. Rerun the three Table I points with a larger step cap, store the converged flag, and start each run from its stored state if one was saved. Then compare the converged energies with Table I.
+    **Partial** The converged FSBS₄ lies below the published energy at (3, −0.5) and (6, −1.5) and 0.42 above it at (5, −1). Try more fixed-N starts at (5, −1), and compare S(π,π) at (6, −1.5), 48.1 here against the published 8.0.
 
 - [ ] **[Ashida et al. (2019 PRL) · Fig. 4](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905-fig4)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-magnetization)<br>
-    **Partial** **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the converged result. The peaks depend on the unreported penalty strength (the density law follows its schedule), and in the field scan the peak rises slowly with the field instead of following the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
+    **Partial** **Inferred** **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points; 192 and 256 modes agree to within 2 kHz). The paper used 80 modes, which put the peaks off by up to 21% against the converged result. The peaks depend on the unreported penalty strength (the density law follows its schedule), and in the field scan the peak rises slowly with the field instead of following the paper's shift. Compare again once the penalty strength and the tabulated scattering potentials are known (question rydberg-spin-traces).
 
 - [ ] **[Ashida et al. (2019 PRA) · Figs. 1, 3](https://sirui-lu.com/gaussianx/benchmarks/polarons/ashida_2019_boson_kondo/#1905b-fig1)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-ashida-revivals)<br>
     **Basis cutoff** **Settings** The page shows the converged basis (160 modes, 4,800 grid points); the paper used 80 modes, which put the precession peaks off by up to 21% against it. The revivals decay far more slowly than in the paper, also in the exact mean-field overlap. Compare again with the tabulated scattering potentials (question rydberg-spin-traces).
 
 - [ ] **[Dolgirev et al. (2021) · Fig. 3(c–f)](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig3)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-ramsey)<br>
-     Compare the time traces and peak positions at both momenta.
+    **Inferred** Compare the time traces and peak positions at both momenta.
 
 - [ ] **[Dolgirev et al. (2021) · Figs. 1(b–e), 10](https://sirui-lu.com/gaussianx/benchmarks/polarons/dolgirev_qu_fermi_polaron/#2008-fig1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-dolgirev-collective-mode)<br>
-     Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
+    **Inferred** Rerun the Q* bisection and the DOS ground states to convergence, refuse capped solves, and check whether the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
 - [ ] **[Kraus & Cirac (2010) · Figs. 10–11](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/#fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-kraus-spin-profile)<br>
-    **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is tracked by kraus-axis-digitized; once its data and script are committed, check the axial points and the Fig. 11 peak S(π,π) against them.
+    **Convention** Compare the profile along the published path, returning along the diagonal. The per-u Néel axis fit to the digitized Figs. 10 and 11 is stored in 1005_5284_fig10_axis_fit.csv; the paper's own axis choice remains unknown.
 
 - [ ] **[Wahl, Haßler, Tu, Cirac & Schuch (2014) · Fig. 2](https://sirui-lu.com/gaussianx/benchmarks/gaussian_tn/kraus_wahl_gfpeps/#wahl-2014-fig-2)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-wahl-bulk)<br>
      Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
@@ -143,7 +146,10 @@ Choose a task to see what the paper reports and what still needs checking. You c
 ### Basis size, sampling and timing
 
 - [ ] **[Rodríguez-Guzmán et al. (2014) · Table I, Table II](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-projection)<br>
-    **Partial** **Basis cutoff** Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+    **Basis cutoff** **Convergence** Match each published basis. Compare energy per site in Table I and total energy in Table II after symmetry projection.
+
+- [ ] **[Rodríguez-Guzmán et al. (2014) · Figs. 2, 6–7](https://sirui-lu.com/gaussianx/benchmarks/lcgs/rodriguez_guzman_2014_fed/#arxiv14082567-table-i-4times-4-ground-state-energies-per-site-en-in-t-units)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-rodriguez-uncapped)<br>
+    **Partial** **Basis cutoff** Rerun the 4 × 4 figures (Figs. 2, 6, 7) without the iteration cap, keep the lowest of the starts and store its convergence flag. Tables I–II are grown separately from the published bases.
 
 - [ ] **[Cruz, Cirac & Wild (2026) · Figs. 5(b), 6, 12(b), 14](https://sirui-lu.com/gaussianx/benchmarks/lcgs/cruz_2026_beyond_mf/#figure-6-finite-size-scaling-crossings-2d-ising-collapse-igasampling-vj-1)** · [Run a calculation](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-cruz-sampling)<br>
     **Partial** **System size** **Convergence** Blocked on method. Single-fermion Metropolis chains do not equilibrate near T_c at L ≥ 8 (split R-hat 1.06–1.38 after up to 312 sweeps; 3 GPU-hours leave L = 18 far from equilibrium), so the published grid would need of order 10^3 GPU-hours. Add parallel tempering or cluster moves, then extend the sampling runs and compare both interactions with the published Ising scaling.
@@ -221,7 +227,7 @@ Each open question links to the comparison and the evidence needed to resolve it
     **S2** **C4** **Inferred** **Convention** Confirm the norm and the window of sites used for the published curve.
 
 - [ ] **[Electron–phonon · Peak heights and widths in Fig. 5](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights-and-widths-in-fig-5)** · [Check a source](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-polaron-linewidths)<br>
-    **S3** **C4** **Sampling** **Settings** Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
+    **S3** **C4** **Inferred** **Sampling** **Settings** Recalculate all peaks with the original window, damping and normalization, keeping one setting across the spectrum.
 
 - [ ] **[Electron–phonon · Variance minima in Figs. 6 and 7](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima-in-figs-6-and-7)** · [Share data](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-phonon-variance-minima)<br>
     **S2** **C3** Compare the variance arrays before applying a color scale to separate plotting effects from dynamics.

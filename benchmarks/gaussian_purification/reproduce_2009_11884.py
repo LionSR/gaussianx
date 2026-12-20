@@ -20,7 +20,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -34,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -441,16 +441,10 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
 
 def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str, np.ndarray]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with (DATA_DIR / "table5_conjecture1.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow([
-            "d",
-            "pub_ng", "pub_g",
-            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
-            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
-        ])
-        for i, d in enumerate(DISTANCES):
-            w.writerow([
+    write_rows(
+        DATA_DIR / "table5_conjecture1.csv",
+        (
+            [
                 d,
                 f"{PUBLISHED_TABLE5_NG[d]:.8f}",
                 f"{PUBLISHED_TABLE5_G[d]:.8f}",
@@ -464,35 +458,49 @@ def save_csvs(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict[str
                 f"{t5['even_ng_u4_pinched'][i]:.10f}",
                 f"{t5['even_ng_u4_qubit'][i]:.10f}",
                 f"{t5['even_mi_half'][i]:.10f}",
-            ])
+            ]
+            for i, d in enumerate(DISTANCES)
+        ),
+        [
+            "d",
+            "pub_ng", "pub_g",
+            "gx_odd_gauss", "gx_odd_ng_parity", "gx_odd_ng_u4_pinched", "gx_odd_ng_u4_qubit", "gx_odd_mi_half",
+            "gx_even_gauss", "gx_even_ng_parity", "gx_even_ng_u4_pinched", "gx_even_ng_u4_qubit", "gx_even_mi_half",
+        ],
+    )
 
-    with (DATA_DIR / "table6_conjecture2.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"])
-        for model_name, pub_mat, gx_mat, res_mat in (
-            ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
-            ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
-        ):
-            for i, d in enumerate(DISTANCES):
-                for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS):
-                    pub_v = float(pub_mat[i, j])
-                    gx_v = float(gx_mat[i, j])
-                    w.writerow([
-                        model_name, d, n_A, n_B, n_Ap, n_Bp,
-                        f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
-                    ])
+    write_rows(
+        DATA_DIR / "table6_conjecture2.csv",
+        (
+            [
+                model_name, d, n_A, n_B, n_Ap, n_Bp,
+                f"{pub_v:.8f}", f"{gx_v:.10f}", f"{gx_v - pub_v:+.3e}", f"{float(res_mat[i, j]):.2e}",
+            ]
+            for model_name, pub_mat, gx_mat, res_mat in (
+                ("klein_gordon", PUBLISHED_TABLE6_KG, t6["kg_vals"], t6["kg_res"]),
+                ("critical_ising", PUBLISHED_TABLE6_ISING, t6["ising_vals"], t6["ising_res"]),
+            )
+            for i, d in enumerate(DISTANCES)
+            for j, (n_A, n_B, n_Ap, n_Bp) in enumerate(TABLE6_PARTITIONS)
+            for pub_v, gx_v in [(float(pub_mat[i, j]), float(gx_mat[i, j]))]
+        ),
+        ["model", "d", "n_A", "n_B", "n_Ap", "n_Bp", "published", "gaussianx", "diff", "residual"],
+    )
 
-    with (DATA_DIR / "notebook_cop_eop.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"])
-        rows = [
-            ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
-            ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
-            ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
-            ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
-        ]
-        for label, pub_v, gx_v, eq_v in rows:
-            w.writerow([label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"])
+    notebook = [
+        ("Bosonic EoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_eop"], float(nb["nb_boson_eop"]), float(nb["nb_boson_eop"])),
+        ("Bosonic CoP (KG 1+3, d=5)", PUBLISHED_NOTEBOOK["boson_cop"], float(nb["nb_boson_cop"]), float(nb["nb_boson_cop"])),
+        ("Fermionic EoP (XY J=1.7,h=1, 1+3, d=1)", PUBLISHED_NOTEBOOK["fermion_eop"], float(nb["nb_fermion_eop"]), float(nb["nb_fermion_eop"])),
+        ("Fermionic CoP (XY J=2.5,h=2, 1+3, d=5)", PUBLISHED_NOTEBOOK["fermion_cop_nb_erratum"], float(nb["nb_fermion_cop"]), float(nb["nb_fermion_cop_div_sqrt2"])),
+    ]
+    write_rows(
+        DATA_DIR / "notebook_cop_eop.csv",
+        (
+            [label, f"{pub_v:.10f}", f"{gx_v:.10f}", f"{eq_v:.10f}", f"{eq_v - pub_v:+.3e}"]
+            for label, pub_v, gx_v, eq_v in notebook
+        ),
+        ["benchmark", "published_notebook", "gaussianx_exact", "gaussianx_erratum_equiv", "diff"],
+    )
 
 
 def render_published_table_snapshots(pdf_path: Path | None) -> None:
@@ -751,21 +759,40 @@ def print_summary(t5: dict[str, np.ndarray], t6: dict[str, np.ndarray], nb: dict
     print(json.dumps(timings, indent=2))
 
 
+def cache_dims(packed: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Dimension names of the cached arrays; scalars are left out.
+
+    "distance" runs over DISTANCES and "partition" over TABLE6_PARTITIONS. Each optimizer
+    trace has its own length, shared by its values ("_v") and gradient norms ("_g").
+    """
+    dims: dict[str, tuple[str, ...]] = {}
+    for name, value in packed.items():
+        if name.startswith("nb_tr_"):
+            dims[name] = (f"{name[:-2]}_step",)
+        elif name.startswith("nb_cop_"):
+            dims[name] = ("nb_cop_dists",)
+        elif np.ndim(value) == 2:
+            dims[name] = ("distance", "partition")
+        elif np.ndim(value) == 1:
+            dims[name] = ("distance",)
+    return dims
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce arXiv:2009.11884 (Windt et al., 2021)")
-    parser.add_argument("--plot-only", action="store_true", help="Load cached .npz data and regenerate figures only.")
+    parser.add_argument("--plot-only", action="store_true", help="Load cached .nc data and regenerate figures only.")
     parser.add_argument("--pdf", type=Path, default=DEFAULT_PDF, help="Path to 2009.11884.pdf for cropping published tables.")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = DATA_DIR / "results_2009_11884.npz"
+    cache_path = DATA_DIR / "results_2009_11884.nc"
     timing_path = DATA_DIR / "timings.json"
 
     if args.plot_only and cache_path.exists():
-        raw = np.load(cache_path)
-        t5 = {k[3:]: raw[k] for k in raw.files if k.startswith("t5_")}
-        t6 = {k[3:]: raw[k] for k in raw.files if k.startswith("t6_")}
-        nb = {k[3:]: raw[k] for k in raw.files if k.startswith("nb_")}
+        raw = read_arrays(cache_path, as_dict=True)
+        t5 = {k[3:]: v for k, v in raw.items() if k.startswith("t5_")}
+        t6 = {k[3:]: v for k, v in raw.items() if k.startswith("t6_")}
+        nb = {k[3:]: v for k, v in raw.items() if k.startswith("nb_")}
         timings = json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else {}
     else:
         with jax.enable_x64():
@@ -792,7 +819,7 @@ def main() -> None:
             packed[f"t6_{k}"] = v
         for k, v in nb.items():
             packed[f"nb_{k}"] = v
-        np.savez(cache_path, **packed)
+        write_arrays(cache_path, packed, cache_dims(packed))
         save_csvs(t5, t6, nb)
 
         t0 = time.perf_counter()

@@ -46,7 +46,9 @@ Let an electron [shift a thermal oscillator](moving_frame.py). The position and 
 
 On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solve one momentum at a time. Compare the low-frequency mode with the real-space result at the same chemical potential.
 
-## What stays fixed after a quench?
+<a id="what-stays-fixed-after-a-quench"></a>
+
+## Conservation laws after a quench
 
 For [six sites](operator_sum_and_drivers.py), check that `OperatorSum` and `BoseHubbard` give the same energy. Switch off the interaction and track the new Hamiltonian’s energy. It should stay constant.
 

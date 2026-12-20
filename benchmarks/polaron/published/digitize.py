@@ -1,9 +1,9 @@
 """Read the line panels of 1707.05902v1 Figs. 1–4 from the embedded rasters.
 
-Extract the images first, in a directory of their own, with
-`pdfimages -png H1DEZ.pdf H1DEZ` (likewise H1DRG, S1DEZ, S1DRG). Axis limits
-are the centres of the two-pixel frame lines and were checked against the
-tick marks. Pixel coordinates are (column, row) of those images.
+The panels are the bitmaps of H1DEZ.pdf, H1DRG.pdf, S1DEZ.pdf and S1DRG.pdf in
+the arXiv source. Axis limits are the centres of the two-pixel frame lines and
+were checked against the tick marks. Pixel coordinates are (column, row) of
+those images. Needs the `digitize` extra.
 """
 
 from pathlib import Path
@@ -11,56 +11,56 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import tyro
-from matplotlib.image import imread
 from scipy.optimize import minimize
 
 from benchmarks.polaron.published.grid import LATTICE
+from gaussianx.experiment.digitize import dominant, embedded_images, runs
 
 HERE = Path(__file__).parent
 PI = np.pi
 # panel: image, (column, x) twice, (row, value) twice, legend box (col0, col1, row0, row1).
 PANELS = {
     "1a": (
-        "H1DEZ-003",
+        ("H1DEZ", 3),
         (60.5, 0, 541.5, PI),
         (17.5, 0, 431.5, -10),
         (340, 541, 225, 345),
     ),
     "1b": (
-        "H1DEZ-002",
+        ("H1DEZ", 2),
         (53.5, 0, 510.0, PI),
         (15.5, 1, 382.5, 0),
         (355, 470, 140, 285),
     ),
-    "1c": ("H1DEZ-001", (47.5, 0, 482.5, 8), (11.5, -2, 370.5, -8), None),
-    "1d": ("H1DEZ-000", (63.5, 0, 491.5, 8), (16.5, 1, 361.5, 0), None),
+    "1c": (("H1DEZ", 1), (47.5, 0, 482.5, 8), (11.5, -2, 370.5, -8), None),
+    "1d": (("H1DEZ", 0), (63.5, 0, 491.5, 8), (16.5, 1, 361.5, 0), None),
     "2a": (
-        "H1DRG-001",
+        ("H1DRG", 1),
         (125.5, -20, 508.5, 20),
         (34.5, 0.5, 419.5, -2),
         (405, 547, 140, 255),
     ),
     "2b": (
-        "H1DRG-000",
+        ("H1DRG", 0),
         (125.5, -20, 508.5, 20),
         (35.5, 1, 419.5, -3),
         (405, 547, 195, 305),
     ),
     "3a": (
-        "S1DEZ-000",
+        ("S1DEZ", 0),
         (59.5, 0, 512.5, PI),
         (17.5, 0, 374.5, -10),
         (355, 512, 255, 372),
     ),
-    "3b": ("S1DEZ-001", (53.5, 0, 506.5, PI), (10.5, 1, 382.5, 0), (345, 470, 55, 185)),
+    "3b": (("S1DEZ", 1), (53.5, 0, 506.5, PI), (10.5, 1, 382.5, 0), (345, 470, 55, 185)),
     "4a": (
-        "S1DRG-001",
+        ("S1DRG", 1),
         (125.5, -20, 508.5, 20),
         (107.5, 0.5, 347.5, -0.5),
         (425, 547, 36, 155),
     ),
     "4b": (
-        "S1DRG-000",
+        ("S1DRG", 0),
         (125.5, -20, 508.5, 20),
         (35.5, 1, 419.5, -1),
         (425, 547, 36, 155),
@@ -73,35 +73,24 @@ STROKE_PX = 1.5  # half stroke width plus half a pixel of frame calibration
 VERTEX_PX = 2.0  # polyline vertices, from the left–right asymmetry of 2(a), 4(a)
 
 
-def read_raster(path):
-    """RGB of an extracted PNG as floats on a 0–255 scale."""
-    image = imread(path)[..., :3].astype(float)
-    return image * 255 if image.max() <= 1 else image
-
-
 def strokes(image):
-    r, g, b = np.moveaxis(image, -1, 0)
-    colour = {
-        "blue": b - np.maximum(r, g) > 40,
-        "red": r - np.maximum(g, b) > 60,
-        "green": g - np.maximum(r, b) > 50,
-    }
+    # At least 40, 60 and 50 levels above both other channels.
+    thresholds = {"blue": 39, "red": 59, "green": 49}
+    colour = {name: dominant(image, name, by) for name, by in thresholds.items()}
     near = np.zeros_like(colour["blue"])
     for mask in colour.values():
         for shift in np.ndindex(5, 5):
             near |= np.roll(mask, np.subtract(shift, 2), (0, 1))
     # Dark fringes of the coloured strokes are not the black series.
-    colour["black"] = (r < 90) & (g < 90) & (b < 90) & ~near
+    colour["black"] = (image.max(axis=-1) < 90) & ~near
     return colour
 
 
 def column_centre(mask, column):
     """Centre row of the longest run of stroke pixels in one pixel column."""
-    rows = np.flatnonzero(mask[:, int(np.floor(column + 0.5))])
-    if rows.size == 0:
-        return None
-    run = max(np.split(rows, np.flatnonzero(np.diff(rows) > 2) + 1), key=len)
-    return run.mean()
+    line = mask[:, int(np.floor(column + 0.5))]
+    pixels = [a + np.flatnonzero(line[a : b + 1]) for a, b in runs(line, gap=1)]
+    return max(pixels, key=len).mean() if pixels else None
 
 
 def distance2(points, columns, rows):
@@ -145,12 +134,14 @@ def main(source: Path, write: bool = False):
     """Digitize the ten line panels.
 
     Args:
-        source: Directory holding the PNGs written by `pdfimages -png`.
+        source: Directory with the extracted arXiv e-print of 1707.05902v1.
         write: Regenerate `digitized.csv`.
     """
+    figures = {name for (name, _), *_ in PANELS.values()}
+    images = {name: embedded_images(source / f"{name}.pdf") for name in figures}
     records = []
-    for panel, (stem, (c0, x0, c1, x1), (r0, y0, r1, y1), legend) in PANELS.items():
-        image = read_raster(source / f"{stem}.png")
+    for panel, ((name, index), (c0, x0, c1, x1), (r0, y0, r1, y1), legend) in PANELS.items():
+        image = images[name][index]
         px_x, px_y = (c1 - c0) / (x1 - x0), (r1 - r0) / (y1 - y0)
         inside = np.zeros(image.shape[:2], bool)
         top, bottom = (37.5, 417.5) if panel == "4a" else sorted((r0, r1))
@@ -186,6 +177,8 @@ def main(source: Path, write: bool = False):
                 print(f"{panel} {series}: orthogonal rms {residual:.2f} px")
                 for site, knot, row, n in zip(SITES, knots, rows, support, strict=True):
                     if abs(site) < SITES[-1] and n >= 4:
+                        if not top <= row <= bottom:
+                            raise RuntimeError(f"{panel} {series}: vertex {site} left the panel")
                         record(series, colour, site, knot, row, VERTEX_PX, **scale)
             continue
         if panel[1] in "ab":

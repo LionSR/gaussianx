@@ -476,7 +476,7 @@ def plot_fig4() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fig. 5: Zero-T magnetization m(h_z/T_K) vs Bethe Ansatz (4 couplings, L=200)
+# Fig. 5: Zero-T magnetization m(h_z/T_K) vs Bethe Ansatz (j = 0.35, 0.45 at L=200; j = 0.40, 0.50 at L=100)
 # ---------------------------------------------------------------------------
 
 
@@ -503,7 +503,9 @@ def run_fig5(L: int = 200) -> None:
             )
 
     need_j = [j for j in [0.35, 0.40, 0.45, 0.50] if j not in done_j]
-    L_run = min(L, 100)  # For j>=0.40, xi_K <= 8 << 100, so L=100 agrees with L=200 to <1e-4 at 8x speed!
+    # Couplings not cached in fig1_kondo_qpt.csv (j = 0.40, 0.50) are computed at L = 100, not L = 200. The
+    # committed data hold no L = 200 run at these couplings, so the finite-size shift is not measured here.
+    L_run = min(L, 100)
     print(f"[1802 Fig 5] L_cached={L}: cached j={sorted(done_j)}, computing j={need_j} at L={L_run}")
     if need_j:
         H_b0 = kp.folded_kondo_chain(L_run, 1.0, 1.0)
@@ -559,6 +561,7 @@ def plot_fig5() -> None:
     for jv, col, mk in styles:
         sub = df[np.isclose(df["j"], jv)].sort_values("h_over_tk")
         tk = float(sub["T_K"].iloc[0])
+        L_j = int(sub["L"].iloc[0])
         ax.plot(
             sub["h_over_tk"],
             sub["m"],
@@ -567,14 +570,14 @@ def plot_fig5() -> None:
             mfc="white" if mk != "*" else col,
             ms=4.8 if mk != "*" else 5.8,
             lw=1.2,
-            label=rf"$j={jv:g}$ ($T_K={tk:.2f}$)",
+            label=rf"$j={jv:g}$ ($L={L_j}$, $T_K={tk:.2f}$)",
         )
     ax.set(
         xlim=(0.0, 3.0),
         ylim=(0.0, 0.50),
         xlabel=r"$h_z / T_K$",
         ylabel=r"Magnetization $m = \langle \hat{\sigma}_{\mathrm{imp}}^z \rangle / 2$",
-        title=r"Zero-$T$ magnetization vs Bethe ansatz ($L = 200$)",
+        title=r"Zero-$T$ magnetization vs Bethe ansatz",
     )
     ax.legend(loc="upper left", fontsize=8.0)
     plotting.savepdf(fig, HERE / "fig_1802_5_bethe.pdf")
@@ -727,8 +730,10 @@ def run_fig8(L_lead: int = 44, dt: float = 0.08, workers: int = 6) -> None:
     t0 = time.perf_counter()
     j_val = 0.40
     J_val = math.pi * j_val
-    # Equilibrium T_K at j=0.40 (two-lead paper Zeeman convention: T_K_paper = 2 * T_K_single ~ 0.702)
-    T_K_paper = 0.702
+    # Time-axis scale only. 0.702 = 2 * 0.3508, twice our own single-channel T_K = 1/(4 chi_0) at j = 0.40,
+    # L = 100 (data_1802/fig5_bethe.csv). It is not a value quoted in the paper; the factor 2 follows the
+    # inferred two-lead Zeeman convention (see the note before run_fig9).
+    T_K_axis = 0.702
     t_max = 0.94 * L_lead
     stride = 2
     n_steps = (int(round(t_max / dt)) // stride) * stride
@@ -749,7 +754,7 @@ def run_fig8(L_lead: int = 44, dt: float = 0.08, workers: int = 6) -> None:
     np.savez_compressed(
         DATA_DIR / "fig8_plateaus.npz",
         L_lead=np.array(L_lead, dtype=np.int32),
-        T_K=np.array(T_K_paper),
+        T_K=np.array(T_K_axis),
         t=t_arr,
         V=V_arr,
         I_eth=I_mat,
@@ -793,7 +798,10 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     t0 = time.perf_counter()
     j_val = 0.35
     J_val = math.pi * j_val
-    T_K_paper = 0.4414
+    # Time-axis scale only: the value quoted in the Fig. 10 caption of arXiv:1802.03861. Our own susceptibility
+    # gives 2 * 0.1993 = 0.3986 at j = 0.35, L = 200 (data_1802/fig5_bethe.csv), about 10% smaller, so Fig. 9(b)
+    # uses the paper's scale while Fig. 8 uses ours.
+    T_K_caption = 0.4414
     t_max = 0.86 * L_lead
     stride = 2
     n_steps = (int(round(t_max / dt)) // stride) * stride
@@ -803,8 +811,9 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     hz_grid = [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.25, 1.5, 2.0]
     trace_hz = {0.0, 0.5, 1.0, 1.5}
     jobs = []
-    # Note: 1802.03861 two-lead Figs. 9 & 10 use H_Z = -(h_z/4) sigma^z_imp (half of Eq. 554;
-    # confirmed by T_K=0.4414, G(V=0,hz=2)=0.54, peak at hz=V, and mz plateaus — documented as Source Erratum).
+    # Inferred setting: Figs. 9 & 10 here use H_Z = -(h_z/4) sigma^z_imp, half of the Zeeman term the paper
+    # writes. The halving was chosen because it reproduces the caption value T_K = 0.4414 ~ 2 * T_K_single and
+    # the published G(h_z) and m_z plateaus; the paper does not state it.
     for hz_p in hz_grid:
         hz_eff = 0.5 * hz_p
         jobs.append((f"V0_hz{hz_p:.2f}", J_val, hz_eff, dV, win_lo, win_hi, False))
@@ -833,7 +842,7 @@ def run_fig9(L_lead: int = 32, dt: float = 0.08, workers: int = 6) -> None:
     pd.DataFrame(rows).to_csv(DATA_DIR / "fig9_G_hz.csv", index=False)
     tr_npz = {
         "L_lead": np.array(L_lead, dtype=np.int32),
-        "T_K": np.array(T_K_paper),
+        "T_K": np.array(T_K_caption),
         "t": by_tag["tr_hz0.00"]["t"],
     }
     for hz_p in sorted(trace_hz):

@@ -309,7 +309,7 @@ def compute_all_2d() -> dict:
             flush=True,
         )
 
-        # Lorentzian damping per panel (E_F), chosen to match the published peak heights of Figs. 5 & 6
+        # Lorentzian damping per panel (E_F): our choice, since the paper does not state its broadening
         eta_5 = (0.20, 0.14)  # Fig. 5(b) x = 1, Fig. 5(e) x = 4
         eta_2d = 0.14  # Fig. 6(b, e)
         w_p1 = np.linspace(-10.0, 40.0, 1501)
@@ -765,9 +765,12 @@ def render_all_2d():
         fig, ax = plt.subplots(figsize=(5.8, 4.8), layout="none")
         w7 = d["fig7_w"]
         norm7 = float(np.max(d["fig7_dos_g0"]))
-        ax.plot(w7, d["fig7_dos_g0"] / norm7, "-", color=plotting.INK, lw=2.0, label=r"$g = 0$")
-        ax.plot(w7, d["fig7_dos_x1"] / norm7, "--", color="#D8B365", lw=2.0, label=r"$(k_F a_{\mathrm{2D}})^{-1} = 1$")
-        ax.plot(w7, d["fig7_dos_x4"] / norm7, ":", color="#5AB4AC", lw=2.0, label=r"$(k_F a_{\mathrm{2D}})^{-1} = 4$")
+        # Gaussian broadening widths set in compute_all_2d: 0.28 E_F for g = 0 and 0.22 E_F for the other two.
+        ax.plot(w7, d["fig7_dos_g0"] / norm7, "-", color=plotting.INK, lw=2.0, label=r"$g = 0$ (width $0.28\,E_F$)")
+        ax.plot(w7, d["fig7_dos_x1"] / norm7, "--", color="#D8B365", lw=2.0,
+                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 1$ (width $0.22\,E_F$)")
+        ax.plot(w7, d["fig7_dos_x4"] / norm7, ":", color="#5AB4AC", lw=2.0,
+                label=r"$(k_F a_{\mathrm{2D}})^{-1} = 4$ (width $0.22\,E_F$)")
         ax.set_xlim(0.0, 40.0)
         ax.set_ylim(0.0, 1.12)
         ax.set_yticks([])

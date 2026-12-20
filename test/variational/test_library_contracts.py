@@ -593,8 +593,8 @@ def test_no_personal_paths_or_cluster_hostnames():
     """Public repo files must not hardcode personal home directories or internal cluster hostnames."""
     repo_root = SRC_ROOT.parents[1]
     this_file = Path(__file__).resolve()
-    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog\d+|viper\d*|\bMPCDF\b)", re.IGNORECASE)
-    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt"}
+    pattern = re.compile(r"(/Users/|/ptmp/|/home/|tqog?\d*\b|viper\d*|\bMPCDF\b|\bjob \d{6,})", re.IGNORECASE)
+    text_suffixes = {".py", ".md", ".yml", ".yaml", ".sh", ".toml", ".cff", ".txt", ".json", ".ipynb"}
     offenders: list[str] = []
     for root_name in ("src", "benchmarks", "docs", "test"):
         base = repo_root / root_name
@@ -708,7 +708,6 @@ def test_benchmarks_and_examples_use_only_public_names():
 # Scripts that use a minimizer without looking at its convergence flag, as {file: reason}. Only remove entries.
 UNCHECKED_RESULTS_ALLOWED = {
     "benchmarks/bravyi_gosset/reproduce_1609_00735.py": "edited by an open pull request",
-    "benchmarks/parity_impurity/bench_fig7_anderson_holstein.py": "reports observables of parity solves that were not checked before they returned SolveResult; audit pending",
 }
 RESULT_TYPES = re.compile(r"\bSolveResult\b")
 

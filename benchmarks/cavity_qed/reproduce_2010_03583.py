@@ -1,6 +1,6 @@
 """Reproduce Ashida, Imamoglu & Demler (PRL 126, 153603 (2021), arXiv:2010.03583v3).
 
-Stages `fig1`, `fig2`, `fig2_stated_depth`, `fig3` and `figS2` write `data/*.npz`, and `figS1` writes a
+Stages `fig1`, `fig2`, `fig2_stated_depth`, `fig3` and `figS2` write `data/*.nc`, and `figS1` writes a
 table of its closed form. Each numerical stage repeats part of its calculation at other settings and stores
 the differences and its wall time in `data/convergence_<stage>.csv`.
 `--plot-only` draws Figs. 1, 2, 3, S1 and S2 from the stored arrays.
@@ -32,7 +32,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import cavity_qed
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -50,6 +50,26 @@ DW_GRID = dict(n_grid=480, x_max=4.0)
 FIG2_PANELS = {"a": (0.1, 24), "b": (1.0, 24), "c": (10.0, 24), "d": (100.0, 16)}
 FIG2_TB_COUPLINGS = (0.1, 1.0, 2.0, 10.0)
 S2_COUPLINGS = (2.0, 5.0, 10.0, 50.0)
+# Dimension names of the stored arrays; `v` is a scalar. "level" counts energies upward at fixed
+# momentum and coupling, and "model" is exact, AD tight binding, Coulomb tight binding.
+DIMS = {
+    "fig1": {
+        "g": ("g",), "k": ("k",), "spec": ("g", "k", "level"), "xi": ("g",),
+        "g_var": ("g_var",), "e_var": ("g_var",), "n_var": ("g_var",),
+    },
+    "fig2": {
+        "k": ("k",),
+        "bare": ("k", "level_bare"),
+        **{f"bands_{panel}": ("k", f"level_{panel}") for panel in FIG2_PANELS},
+        **{f"tb_{g:g}": ("model", "k") for g in FIG2_TB_COUPLINGS},
+    },
+    "fig3": {
+        "g_ad": ("g_ad",), "g_pzw": ("g_pzw",),
+        **{f"ad_{well}": ("g_ad", "level") for well in WELLS},
+        **{f"pzw_{well}": ("g_pzw", "level") for well in WELLS},
+    },
+    "figS2": {"n_c": ("n_c",), "g": ("g",), "ad": ("g", "n_c", "level"), "pzw": ("g", "n_c", "level")},
+}
 FIG1_LEVELS = 25  # levels per momentum drawn in Fig. 1, counted from the published fan at g = 5, 20 and 100
 
 
@@ -113,10 +133,13 @@ def compute_fig1(quick: bool, checks: list[dict]) -> None:
     exact = spec[:: 2 if quick else 16, 0, 0]
     gap = np.asarray(var.energy) - exact
     record(checks, "fig1", "min of Gaussian bound minus exact", gap.min(), "k = 0")
-    np.savez(
-        DATA_DIR / "fig1.npz",
-        g=g, k=k, spec=spec, xi=np.asarray(cavity_qed.ad_frame_params(g).xi_g),
-        g_var=g_var, e_var=np.asarray(var.energy), n_var=np.asarray(var.mean_photon_number),
+    write_arrays(
+        DATA_DIR / "fig1.nc",
+        dict(
+            g=g, k=k, spec=spec, xi=np.asarray(cavity_qed.ad_frame_params(g).xi_g),
+            g_var=g_var, e_var=np.asarray(var.energy), n_var=np.asarray(var.mean_photon_number),
+        ),
+        DIMS["fig1"],
     )
     write_csv(
         "fig1_periodic_spectrum.csv",
@@ -160,7 +183,7 @@ def compute_fig2(v: float, name: str, quick: bool, checks: list[dict]) -> None:
                 max_ad_tb_err=f"{np.abs(ad - exact).max():.3e}", max_coulomb_tb_err=f"{np.abs(coulomb - exact).max():.3e}",
             )
         )
-    np.savez(DATA_DIR / f"{name}.npz", **data)
+    write_arrays(DATA_DIR / f"{name}.nc", data, DIMS["fig2"])
     write_csv(f"{name}_tight_binding.csv", rows)
 
 
@@ -176,15 +199,13 @@ def double_well_gaps(g, *, well: str, frame: str, n_m: int, n_c: int, levels: in
 def double_well_sweep(g, *, checkpoint: bool = False, **settings) -> np.ndarray:
     """Excitation energies on a coupling grid, compiled once. A checkpoint saves each coupling as it finishes."""
     solve = jax.jit(lambda gg: double_well_gaps(gg, **settings))
-    path = DATA_DIR / "checkpoints" / ("_".join(f"{value}" for value in settings.values()) + ".npz")
-    done = dict(np.load(path)) if checkpoint and path.exists() else {}
+    path = DATA_DIR / "checkpoints" / ("_".join(f"{value}" for value in settings.values()) + ".nc")
+    done = read_arrays(path, as_dict=True) if checkpoint and path.exists() else {}
     for gg in g:
         if (key := f"{gg:.12g}") not in done:
             done[key] = np.asarray(solve(gg))
             if checkpoint:
-                path.parent.mkdir(exist_ok=True)
-                np.savez(path.with_suffix(".tmp.npz"), **done)
-                path.with_suffix(".tmp.npz").replace(path)
+                write_arrays(path, done, dict.fromkeys(done, ("level",)))
     return np.stack([done[f"{gg:.12g}"] for gg in g])
 
 
@@ -224,7 +245,7 @@ def compute_fig3(quick: bool, checks: list[dict]) -> None:
             | {f"pzw_E{j + 1}": f"{p[j]:.6f}" for j in range(3)}
             for gg, a, p in zip(g_pzw, ad[::3], pzw, strict=True)
         ]
-    np.savez(DATA_DIR / "fig3.npz", **data)
+    write_arrays(DATA_DIR / "fig3.nc", data, DIMS["fig3"])
     write_csv("fig3_double_well_spectra.csv", rows)
     shutil.rmtree(DATA_DIR / "checkpoints")
 
@@ -276,7 +297,7 @@ def compute_figS2(quick: bool, checks: list[dict]) -> None:
             | {f"pzw_E{j + 1}": f"{data['pzw'][i, c, j]:.6f}" for j in range(3)}
             for c, n_c in enumerate(cutoffs)
         ]
-    np.savez(DATA_DIR / "figS2.npz", **data)
+    write_arrays(DATA_DIR / "figS2.nc", data, DIMS["figS2"])
     write_csv("figS2_cutoff_convergence.csv", rows)
 
 
@@ -303,7 +324,7 @@ def plot_fig1() -> None:
     import matplotlib as mpl
     import matplotlib.pyplot as plt
 
-    d = np.load(DATA_DIR / "fig1.npz")
+    d = read_arrays(DATA_DIR / "fig1.nc", as_dict=True)
     cmap, norm = k_colors()
     fig = plt.figure(figsize=(6.4, 6.2), layout="constrained")
     top, bottom = fig.subplots(2, 1, sharex=True, height_ratios=[1.0, 3.3])
@@ -329,7 +350,7 @@ def plot_fig2(name: str, stem: str) -> None:
     import matplotlib as mpl
     import matplotlib.pyplot as plt
 
-    d = np.load(DATA_DIR / f"{name}.npz")
+    d = read_arrays(DATA_DIR / f"{name}.nc", as_dict=True)
     k = d["k"]
     cmap, norm = k_colors()
 
@@ -377,7 +398,7 @@ def plot_fig2(name: str, stem: str) -> None:
 def plot_fig3() -> None:
     import matplotlib.pyplot as plt
 
-    d = np.load(DATA_DIR / "fig3.npz")
+    d = read_arrays(DATA_DIR / "fig3.nc", as_dict=True)
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 5.2), sharey=True, layout="constrained")
     marker = dict(color=PZW_RED, ls=":", lw=1.1, marker="o", ms=3.6, mfc="white", mec=PZW_RED, mew=1.0)
     for ax, well, label in zip(axes, WELLS, "ab", strict=True):
@@ -410,7 +431,7 @@ def plot_figS1() -> None:
 def plot_figS2() -> None:
     import matplotlib.pyplot as plt
 
-    d = np.load(DATA_DIR / "figS2.npz")
+    d = read_arrays(DATA_DIR / "figS2.nc", as_dict=True)
     fig, axes = plt.subplots(2, 2, figsize=(8.8, 8.2), layout="constrained")
     marker = dict(color=PZW_RED, ls=":", lw=1.0, marker="o", ms=3.3, mfc="white", mec=PZW_RED, mew=0.95)
     for ax, g, ad, pzw, top in zip(axes.flat, d["g"], d["ad"], d["pzw"], (3.5, 1.0, 0.5, 0.2), strict=True):
@@ -447,7 +468,7 @@ STAGES = {
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("stages", nargs="*", help=f"Stages to compute, from {list(STAGES)} (default: all).")
-    parser.add_argument("--plot-only", action="store_true", help="Draw the figures from data/*.npz.")
+    parser.add_argument("--plot-only", action="store_true", help="Draw the figures from data/*.nc.")
     parser.add_argument("--no-plot", action="store_true", help="Compute without drawing.")
     parser.add_argument("--quick", action="store_true", help="Coarse grids for a smoke test. Do not commit the output.")
     args = parser.parse_args()

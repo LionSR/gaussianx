@@ -167,7 +167,8 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
         flush=True,
     )
 
-    # Exact coupled electron-phonon Fock ED vs TD-NGSED verification on 4-site (2×2) at Fig. 5 params!
+    # Exact coupled electron-phonon Fock ED vs TD-NGSED verification on 4-site (2×2) at the Fig. 5 couplings,
+    # but with a shorter pulse (sigma=1.5 at t0=2.5, t in [0, 5], n_ph_max=4), not the Fig. 5 pulse (sigma=2.5).
     t0_w = time.perf_counter()
     lat4 = PeriodicLattice.square(2, 2)
     A_fn_4 = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5)
@@ -211,8 +212,10 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
                 "Omega": 5.0,
                 "t": float(tv),
                 "A_t": float(A_fn_4(tv)[0] * math.sqrt(2.0)),
-                "E_per_site": float(ed_row["S_pi"]),  # store ED S_pi here for CSV compactness
-                "N_pi": float(ed_row["P_d"]),  # store ED P_d here
+                # NOTE: in these rows three columns are mislabelled in the CSV: "E_per_site" holds ED S_pi,
+                # "N_pi" holds ED P_d and "P_d_bare" holds ED P_s. Kept as is so the committed CSV stays valid.
+                "E_per_site": float(ed_row["S_pi"]),
+                "N_pi": float(ed_row["P_d"]),
                 "S_pi": float(arrs_4[0][i]),
                 "P_s": float(arrs_4[2][i]),
                 "P_d": float(arrs_4[1][i]),

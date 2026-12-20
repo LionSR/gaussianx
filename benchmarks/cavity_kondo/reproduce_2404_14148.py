@@ -15,7 +15,6 @@ Caches all computed datasets in `benchmarks/cavity_kondo/data/` and supports `--
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import os
@@ -27,12 +26,41 @@ import jax
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import cavity_kondo as ck
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 REPO_ROOT = ROOT.parents[1]
 ASSETS_DIR = REPO_ROOT / "docs" / "assets" / "benchmarks" / "mochida_2024_cavity_kondo"
+
+# Dimension names of the cached arrays: Kondo couplings j and light-matter couplings eta
+# (g = eta / sqrt(N_e) shares the eta axis). Arrays left out are scalars.
+_J_ETA = ("j_vals", "etas")
+DIMS = {
+    "fig2a": {"j_vals": ("j_vals",), "etas": ("etas",), "tk_eq9": _J_ETA, "tk_a12": _J_ETA},
+    "fig2c_fig4": {"j_vals": ("j_vals",), "etas": ("etas",), "g_vals": ("etas",), "tk_mat": _J_ETA},
+    "fig2bd": {
+        "j_vals": ("j_vals",),
+        "tk0_vals": ("j_vals",),
+        "etas": ("etas",),
+        "g_vals": ("etas",),
+        "xi_over_L": _J_ETA,
+        "sum_chi": _J_ETA,
+    },
+    "fig3": {
+        "j_3a": ("j_3a",),
+        "tk0_3a": ("j_3a",),
+        "etas_3a": ("etas_3a",),
+        "g_3a": ("etas_3a",),
+        "p2_3a": ("j_3a", "etas_3a"),
+        "dNph_over_tk0": ("j_3a", "etas_3a"),
+        "j_3b": ("j_3b",),
+        "etas_3b": ("etas_3b",),
+        "p2_3b": ("j_3b", "etas_3b"),
+        "see_3b": ("j_3b", "etas_3b"),
+    },
+}
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +72,9 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(a) for both main-text Eq. (13) and Appendix A Eq. (A18) J_{kk'}."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 35, 17, 70
-    L_ring = 90.0  # E_F = 0.746 (matches Fig. 2a J_{kk'} curvature at eta = 1 and eta = 3)
+    # The paper prints no ring length L. Each L below is our choice, made per panel to reproduce the published
+    # axis range or peak values; see compute_fig3 for the two panels that no single L reproduces.
+    L_ring = 90.0  # E_F = 0.746 (chosen to reproduce the published Fig. 2a values at eta = 1 and eta = 3)
     j_vals = np.array([0.6, 0.7, 0.8], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0],
@@ -97,7 +127,7 @@ def compute_fig2a() -> tuple[dict[str, np.ndarray], float]:
         "max_res": np.array(max_res),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2a.npz", **data)
+    write_arrays(DATA_DIR / "fig2a.nc", data, DIMS["fig2a"])
     print(f"[Stage 1: Fig. 2a] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
     for ij, jv in enumerate(j_vals):
         r1_a = tk_a12[ij, 10] / tk_a12[ij, 0]
@@ -117,7 +147,9 @@ def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(c) and Fig. 4 variational curves at N_e = 70, N_lam = 35."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 35, 17, 70
-    L_ring = 31.0  # E_F = 6.29 (matches published g / T_K0 range [0, 0.022] up to eta = 1.4)
+    # Chosen so the g / T_K0 axis spans the published range [0, 0.022] up to eta = 1.4; Fig. 2(a) uses L = 90
+    # at the same N_e.
+    L_ring = 31.0  # E_F = 6.29
     j_vals = np.array([0.85, 0.90, 0.95, 1.00], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4],
@@ -156,7 +188,7 @@ def compute_fig2c_fig4() -> tuple[dict[str, np.ndarray], float]:
         "max_res": np.array(max_res),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2c_fig4.npz", **data)
+    write_arrays(DATA_DIR / "fig2c_fig4.nc", data, DIMS["fig2c_fig4"])
     print(f"[Stage 2: Fig. 2c & Fig. 4] done in {dt:.2f}s (max |mz|={max_mz:.2e}, max res={max_res:.2e})")
     for ij, jv in enumerate(j_vals):
         tk0 = tk_mat[ij, 0]
@@ -176,7 +208,7 @@ def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 2(b) and Fig. 2(d) screening lengths xi_K at N_e = 122, N_lam = 61."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 61, 30, 122
-    L_ring = 90.0  # E_F = 2.27 (matches Fig. 2d and Fig. 3a g / T_K0 scale)
+    L_ring = 90.0  # E_F = 2.27 (chosen to reproduce the Fig. 2d and Fig. 3a g / T_K0 axis range)
     j_vals = np.array([0.75, 0.85, 0.90], dtype=np.float64)
     etas = np.array(
         [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8],
@@ -220,7 +252,7 @@ def compute_fig2bd() -> tuple[dict[str, np.ndarray], float]:
         "max_mz": np.array(max_mz),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig2bd.npz", **data)
+    write_arrays(DATA_DIR / "fig2bd.nc", data, DIMS["fig2bd"])
     print(f"[Stage 3: Fig. 2b & 2d] done in {dt:.2f}s (max |mz|={max_mz:.2e})")
     for ij, jv in enumerate(j_vals):
         print(
@@ -240,8 +272,12 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
     """Compute Fig. 3(a) Kondo-induced photon energy and Fig. 3(b) entanglement entropy at N_e = 122."""
     t0 = time.perf_counter()
     n_cut, n_shell, N_e = 61, 30, 122
-    L_3a = 90.0   # E_F = 2.27 (matches published g / T_K0 range [0, 0.045] for eta <= 1.0)
-    L_3b = 115.0  # E_F = 1.39 (matches published S_EE peak 0.068–0.073)
+    # The two panels use different L at the same N_e, each chosen to reproduce that panel's published scale.
+    # No single L does both: rescaling the saved data by (2 pi / L)^2, L = 90 gives S_EE peaks 0.103–0.109
+    # (published 0.068–0.073), and L = 115 gives Fig. 3(a) end points g / T_K0 = 0.066, 0.059, 0.054
+    # (published 0.040, 0.036, 0.033).
+    L_3a = 90.0   # E_F = 2.27 (chosen to reproduce the published g / T_K0 range [0, 0.045] for eta <= 1.0)
+    L_3b = 115.0  # E_F = 1.39 (chosen to reproduce the published S_EE peaks 0.068–0.073)
     U0, sx = ck.singlet_orbital_seed(n_cut, n_shell, fill_mode="open_above")
 
     # Fig. 3(a): j = 0.75, 0.80, 0.85 over eta in [0.05, 1.00]
@@ -303,7 +339,7 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
         "n_cut": np.array(n_cut),
         "wall_s": np.array(dt),
     }
-    np.savez(DATA_DIR / "fig3.npz", **data)
+    write_arrays(DATA_DIR / "fig3.nc", data, DIMS["fig3"])
     print(f"[Stage 4: Fig. 3a & 3b] done in {dt:.2f}s")
     for ij, jv in enumerate(j_3a):
         print(
@@ -326,59 +362,73 @@ def compute_fig3() -> tuple[dict[str, np.ndarray], float]:
 
 def write_csv_tables(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
     """Export clean flat CSV tables for archival inspection."""
-    with (DATA_DIR / "fig2a_tk_eta.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "T_K_over_T_K0_eq9", "T_K_over_T_K0_appA_Jkk"])
-        for ij, jv in enumerate(d2a["j_vals"]):
-            for ie, ev in enumerate(d2a["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2a['tk_eq9'][ij, ie] / d2a['tk_eq9'][ij, 0]:.8f}",
-                    f"{d2a['tk_a12'][ij, ie] / d2a['tk_a12'][ij, 0]:.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2a_tk_eta.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2a['tk_eq9'][ij, ie] / d2a['tk_eq9'][ij, 0]:.8f}",
+                f"{d2a['tk_a12'][ij, ie] / d2a['tk_a12'][ij, 0]:.8f}",
+            ]
+            for ij, jv in enumerate(d2a["j_vals"])
+            for ie, ev in enumerate(d2a["etas"])
+        ),
+        ["j", "eta", "T_K_over_T_K0_eq9", "T_K_over_T_K0_appA_Jkk"],
+    )
 
-    with (DATA_DIR / "fig2c_fig4_universal_tk.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "g_over_T_K0", "T_K_over_T_K0_ngs", "T_K_over_T_K0_pp_Ne70", "T_K_over_T_K0_pp_Ne122"])
-        for ij, jv in enumerate(d2c["j_vals"]):
-            tk0 = float(d2c["tk_mat"][ij, 0])
-            for ie, ev in enumerate(d2c["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2c['g_vals'][ie] / tk0:.8f}",
-                    f"{d2c['tk_mat'][ij, ie] / tk0:.8f}",
-                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 70.0)):.8f}",
-                    f"{float(ck.poor_mans_kondo_temperature(ev, jv, 122.0)):.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2c_fig4_universal_tk.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2c['g_vals'][ie] / tk0:.8f}",
+                f"{d2c['tk_mat'][ij, ie] / tk0:.8f}",
+                f"{float(ck.poor_mans_kondo_temperature(ev, jv, 70.0)):.8f}",
+                f"{float(ck.poor_mans_kondo_temperature(ev, jv, 122.0)):.8f}",
+            ]
+            for ij, jv in enumerate(d2c["j_vals"])
+            for tk0 in [float(d2c["tk_mat"][ij, 0])]
+            for ie, ev in enumerate(d2c["etas"])
+        ),
+        ["j", "eta", "g_over_T_K0", "T_K_over_T_K0_ngs", "T_K_over_T_K0_pp_Ne70", "T_K_over_T_K0_pp_Ne122"],
+    )
 
-    with (DATA_DIR / "fig2bd_kondo_length.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["j", "eta", "g_over_T_K0", "xi_over_L", "xi_over_xi0", "sum_chi"])
-        for ij, jv in enumerate(d2bd["j_vals"]):
-            tk0 = float(d2bd["tk0_vals"][ij])
-            xi0 = float(d2bd["xi_over_L"][ij, 0])
-            for ie, ev in enumerate(d2bd["etas"]):
-                w.writerow([
-                    f"{jv:.2f}",
-                    f"{ev:.2f}",
-                    f"{d2bd['g_vals'][ie] / tk0:.8f}",
-                    f"{d2bd['xi_over_L'][ij, ie]:.8f}",
-                    f"{d2bd['xi_over_L'][ij, ie] / xi0:.8f}",
-                    f"{d2bd['sum_chi'][ij, ie]:.8f}",
-                ])
+    write_rows(
+        DATA_DIR / "fig2bd_kondo_length.csv",
+        (
+            [
+                f"{jv:.2f}",
+                f"{ev:.2f}",
+                f"{d2bd['g_vals'][ie] / tk0:.8f}",
+                f"{d2bd['xi_over_L'][ij, ie]:.8f}",
+                f"{d2bd['xi_over_L'][ij, ie] / xi0:.8f}",
+                f"{d2bd['sum_chi'][ij, ie]:.8f}",
+            ]
+            for ij, jv in enumerate(d2bd["j_vals"])
+            for tk0, xi0 in [(float(d2bd["tk0_vals"][ij]), float(d2bd["xi_over_L"][ij, 0]))]
+            for ie, ev in enumerate(d2bd["etas"])
+        ),
+        ["j", "eta", "g_over_T_K0", "xi_over_L", "xi_over_xi0", "sum_chi"],
+    )
 
-    with (DATA_DIR / "fig3_photons_entanglement.csv").open("w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["panel", "j", "eta", "x_axis", "y_axis"])
-        for ij, jv in enumerate(d3["j_3a"]):
-            tk0 = float(d3["tk0_3a"][ij])
-            for ie, ev in enumerate(d3["etas_3a"]):
-                w.writerow(["3a", f"{jv:.2f}", f"{ev:.2f}", f"{d3['g_3a'][ie] / tk0:.8f}", f"{d3['dNph_over_tk0'][ij, ie]:.8e}"])
-        for ij, jv in enumerate(d3["j_3b"]):
-            for ie, ev in enumerate(d3["etas_3b"]):
-                w.writerow(["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"])
+    panel_3a = [
+        ["3a", f"{jv:.2f}", f"{ev:.2f}", f"{d3['g_3a'][ie] / tk0:.8f}", f"{d3['dNph_over_tk0'][ij, ie]:.8e}"]
+        for ij, jv in enumerate(d3["j_3a"])
+        for tk0 in [float(d3["tk0_3a"][ij])]
+        for ie, ev in enumerate(d3["etas_3a"])
+    ]
+    panel_3b = [
+        ["3b", f"{jv:.2f}", f"{ev:.2f}", f"{ev:.2f}", f"{d3['see_3b'][ij, ie]:.8f}"]
+        for ij, jv in enumerate(d3["j_3b"])
+        for ie, ev in enumerate(d3["etas_3b"])
+    ]
+    write_rows(
+        DATA_DIR / "fig3_photons_entanglement.csv",
+        panel_3a + panel_3b,
+        ["panel", "j", "eta", "x_axis", "y_axis"],
+    )
 
 
 def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
@@ -644,15 +694,15 @@ def plot_all(d2a: dict, d2c: dict, d2bd: dict, d3: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reproduce Mochida & Ashida (arXiv:2404.14148) Figs. 2–4.")
-    parser.add_argument("--plot-only", action="store_true", help="Re-render plots from cached .npz files.")
+    parser.add_argument("--plot-only", action="store_true", help="Re-render plots from cached .nc files.")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if args.plot_only:
-        d2a = dict(np.load(DATA_DIR / "fig2a.npz"))
-        d2c = dict(np.load(DATA_DIR / "fig2c_fig4.npz"))
-        d2bd = dict(np.load(DATA_DIR / "fig2bd.npz"))
-        d3 = dict(np.load(DATA_DIR / "fig3.npz"))
+        d2a = read_arrays(DATA_DIR / "fig2a.nc", as_dict=True)
+        d2c = read_arrays(DATA_DIR / "fig2c_fig4.nc", as_dict=True)
+        d2bd = read_arrays(DATA_DIR / "fig2bd.nc", as_dict=True)
+        d3 = read_arrays(DATA_DIR / "fig3.nc", as_dict=True)
         plot_all(d2a, d2c, d2bd, d3)
         return
 

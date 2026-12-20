@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 import msgspec
 
-DATA_FILE = re.compile(r"[\w./+-]+\.(?:csv|json|npy|npz)\b")
+DATA_FILE = re.compile(r"[\w./+-]+\.(?:csv(?:\.gz)?|json|nc|npy|npz)\b")
 
 
 class Audit(msgspec.Struct, forbid_unknown_fields=True):

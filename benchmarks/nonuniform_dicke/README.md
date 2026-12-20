@@ -2,9 +2,27 @@
 
 **Partial reproduction of [arXiv:2603.27627v3](https://arxiv.org/abs/2603.27627v3), Figs. 1(c–g) and 8.** Task: [guo-dicke-echo](https://sirui-lu.com/gaussianx/benchmarks/queue/#task-guo-dicke-echo). The model is tested on two initial states and all 17 times, not the distribution, tomography or entropy panels. The total-spin curves are new predictions, not the authors’ theory.
 
-![Total-spin comparison](../../docs/assets/benchmarks/guo_2026_dicke/total_spin.webp)
+## M=60 · One spin per ion
 
-![Magnetization comparison](../../docs/assets/benchmarks/guo_2026_dicke/magnetization.webp)
+The published panels stop at three groups. On the right each spin has its own digitized magnitude. The default uses three phase means, **not** three spin groups. Neither phase assumption recovers the missing individual phases. [Inputs, scores, convergence checks and the separate 200-site endpoint](individual/README.md).
+
+| Published · Guo et al. v3 | M=60 · phase means | M=60 · zero phases |
+|---|---|---|
+| ![Fig. 1(c–f), published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1cf.webp) | ![Fig. 1(c–f), phase means](../../docs/assets/benchmarks/guo_2026_dicke/fig1cf_group3.webp) | ![Fig. 1(c–f), zero phases](../../docs/assets/benchmarks/guo_2026_dicke/fig1cf_zero.webp) |
+| ![Fig. 1(g), published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1g.webp) | ![Fig. 1(g), phase means](../../docs/assets/benchmarks/guo_2026_dicke/fig1g_group3.webp) | ![Fig. 1(g), zero phases](../../docs/assets/benchmarks/guo_2026_dicke/fig1g_zero.webp) |
+| ![Fig. 8, published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig8.webp) | ![Fig. 8, phase means](../../docs/assets/benchmarks/guo_2026_dicke/fig8_group3.webp) | ![Fig. 8, zero phases](../../docs/assets/benchmarks/guo_2026_dicke/fig8_zero.webp) |
+
+The plot script reads the fixed 17-point site runs. It writes one comparison CSV per figure. The raw traces in Figs. 1 and 8 use the same measurement IDs. Cumulative means are derived quantities, not independent samples. The site predictions are marked inconclusive for interval scoring because their individual phases are unavailable. The second-moment archive lacks uncertainty estimates for all models.
+
+## M=1, 2 and 3 · Grouped spins
+
+| [Published, v3](https://arxiv.org/abs/2603.27627v3) | GaussianX |
+|---|---|
+| ![Fig. 1(c–f) raw and cumulative echoes published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1cf.webp) | ![Fig. 1(c–f) raw and cumulative echoes GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig1cf.webp) |
+| ![Fig. 1(g) normalized total spin published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig1g.webp) | ![Fig. 1(g) normalized total spin GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig1g.webp) |
+| ![Fig. 8 subensemble comparison published](../../docs/assets/benchmarks/guo_2026_dicke/orig_fig8.webp) | ![Fig. 8 subensemble comparison GaussianX](../../docs/assets/benchmarks/guo_2026_dicke/repro_fig8.webp) |
+
+The left column uses crops of Guo et al. [v3, p. 2](https://arxiv.org/pdf/2603.27627v3#page=2) and [p. 10](https://arxiv.org/pdf/2603.27627v3#page=10). To regenerate those assets, pass `--paper /path/to/2603.27627v3.pdf` to the plot script below (requires Poppler). The default redraws only the right column from the saved CSVs. The panels share the 0–4 ms time axis. In Fig. 1(g), the right axis extends below 0.5 to keep both late-time predictions visible. The measured second moments carry no errors in the archive. For (e,f), the experimental markers use cumulative means and the published plotting convention for error bars (mean of the first k standard errors divided by √k, dataplotrecord.py lines 266–269).
 
 ## Repeat the comparison
 
@@ -82,3 +100,7 @@ Run from the repository root with the same extras:
 
     python benchmarks/nonuniform_dicke/check_fock.py
     JAX_PLATFORMS=cpu JAX_ENABLE_COMPILATION_CACHE=false python benchmarks/nonuniform_dicke/scale.py
+
+## One spin per site
+
+The [site-resolved runs](individual/README.md) keep 60 distinct spins, with digitized magnitudes and two assumptions about missing phases. The separate 200-site workload checks one endpoint, not Fig. 3 entropy. The grouped baselines above are unchanged.

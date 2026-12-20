@@ -39,6 +39,7 @@ from matplotlib.patches import Polygon
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.observable import spectra
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
@@ -175,6 +176,29 @@ EQ_TOL = 1e-10
 EQ_STARTS = ("weak", "strong", "cdw", "warm_up", "warm_down")
 EQ_ROWS = DATA_DIR / "fig2_eq_rows"
 
+# Dimension names of the saved arrays, per file; arrays not listed are scalars.
+_LINE = ("u",)
+EQ_LINE_DIMS = {name: _LINE for name in ("us", "winner", "mz2", "nd", "e", "open_shell", "mz2_cdw", "nd_cdw", "e_cdw")} | {
+    name: ("u", "start") for name in ("energy", "steps", "converged")
+}
+EQ_MAP_DIMS = (
+    {"us_map": ("u",), "lams_map": ("lam",), "us_cut": ("u_cut",), "starts": ("start",)}
+    | {name: ("lam", "u") for name in ("mz2_map", "nd_map", "e_map", "winner_map", "open_shell_map")}
+    | {name: ("lam", "u", "start") for name in ("steps_map", "converged_map")}
+    | {name: ("u_cut",) for name in ("mz2_cut_gl", "nd_cut_gl", "e_cut_gl", "winner_cut", "mz2_cut_cdw", "nd_cut_cdw", "e_cut_cdw")}
+    | {name: ("u_cut", "start") for name in ("steps_cut", "converged_cut", "energy_cut_starts")}
+)
+PUMP_DIMS = (
+    {"u_sets": ("u",), "A0_list": ("A0",), "times": ("t",), "q_grid": ("q", "xy"), "e0": ("u",)}
+    | {name: ("u", "A0", "t", "q") for name in ("N_q", "S_q")}
+    | {name: ("u", "A0", "t") for name in ("P_d", "xi_d", "xi_c")}
+    | {"snap_A0s": ("snap_A0",), "snap_times": ("snap_t",), "real_snaps": ("u", "snap_A0", "snap_t", "site")}
+)
+FREQ_DIMS = {"Omegas": ("Omega",), "times": ("t",)} | {name: ("Omega", "t") for name in ("N_pi", "P_d", "xi_d")}
+ED_DIMS = {name: ("t8",) for name in ("ts8", "Npi8", "Spi8", "Pd8", "Ps8", "E8")} | {
+    name: ("t4",) for name in ("ts4", "Npi4_ng", "Spi4_ng", "Pd4_ng", "Ps4_ng", "Npi4_ed", "Spi4_ed", "Pd4_ed", "Ps4_ed")
+}
+
 
 def _eq_starts(lattice, n_up, n_dn, u: float, lam: float, warm):
     """`SolveResult`s at one (u, lambda): uniform weak and strong polaron starts, the CDW seed,
@@ -273,8 +297,8 @@ def compute_fig2_eq_line(lattice, n_up: int, n_dn: int, index: int) -> Path:
     t0 = time.perf_counter()
     row = fig2_eq_row(lattice, n_up, n_dn, lam, us)
     EQ_ROWS.mkdir(parents=True, exist_ok=True)
-    path = EQ_ROWS / f"{lattice.name}_line{index:02d}.npz"
-    np.savez(path, **row)
+    path = EQ_ROWS / f"{lattice.name}_line{index:02d}.nc"
+    write_arrays(path, row, EQ_LINE_DIMS)
     unconverged = int((~row["converged"] & (row["steps"] > 0)).sum())
     print(f"[fig2_eq] line {index} (lambda={lam:g}) in {time.perf_counter() - t0:.1f}s, {unconverged} unconverged starts; wrote {path}", flush=True)
     return path
@@ -282,15 +306,15 @@ def compute_fig2_eq_line(lattice, n_up: int, n_dn: int, index: int) -> Path:
 
 def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False) -> dict:
     """Fig. 2(a) (u, lambda) map and Fig. 2(b) lambda = 4 cut from the per-line files."""
-    cache = DATA_DIR / f"fig2_eq_{lattice.name}.npz"
+    cache = DATA_DIR / f"fig2_eq_{lattice.name}.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
     lines = []
     for index in range(len(fig2_eq_lines())):
-        path = EQ_ROWS / f"{lattice.name}_line{index:02d}.npz"
+        path = EQ_ROWS / f"{lattice.name}_line{index:02d}.nc"
         if force or not path.exists():
             compute_fig2_eq_line(lattice, n_up, n_dn, index)
-        lines.append(dict(np.load(path)))
+        lines.append(read_arrays(path, as_dict=True))
     *rows, cut = lines
     n_fill = (n_up + n_dn) / lattice.n_sites
     data = {
@@ -318,7 +342,7 @@ def compute_fig2_eq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool 
         "starts": np.asarray(EQ_STARTS),
         "max_steps": np.asarray(EQ_MAX_ITER),
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, EQ_MAP_DIMS)
     print(f"[2101] wrote {cache}", flush=True)
     return data
 
@@ -347,9 +371,9 @@ def _pump_start(lattice, n_up: int, n_dn: int, u: float, start: str):
 def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
     """Pump trajectories of Set 1 (u=6.6) and Set 2 (u=7.0) for A0 = 0.1..1.0 (Figs. 2, 3, 6, 7, 8), from
     the CDW-seeded branch (start="cdw") or from the lowest state of Fig. 2(b) (start="lowest")."""
-    cache = DATA_DIR / (f"pump_sweep_{lattice.name}.npz" if start == "cdw" else f"pump_lowest_{lattice.name}.npz")
+    cache = DATA_DIR / (f"pump_sweep_{lattice.name}.nc" if start == "cdw" else f"pump_lowest_{lattice.name}.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     om = 1.0
@@ -456,16 +480,16 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
         "real_snaps": real_snaps,
         "e0": e0,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, PUMP_DIMS)
     print(f"[2101] Saved {cache} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
 
 def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bool = False, start: str = "cdw") -> dict:
     """Compute Fig. 4 frequency sweep: Omega = 1..10 t_h at u=7.0, lambda=4, omega_0=1, A0=0.8."""
-    cache = DATA_DIR / (f"fig4_freq_{lattice.name}.npz" if start == "cdw" else f"fig4_freq_lowest_{lattice.name}.npz")
+    cache = DATA_DIR / (f"fig4_freq_{lattice.name}.nc" if start == "cdw" else f"fig4_freq_lowest_{lattice.name}.nc")
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     u_val, om, lam, A0, sigma = 7.0, 1.0, 4.0, 0.8, 2.5
@@ -524,7 +548,7 @@ def compute_fig4_freq(lattice: PeriodicLattice, n_up: int, n_dn: int, force: boo
         "P_d": Pd_all,
         "xi_d": xid_all,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, FREQ_DIMS)
     print(f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s", flush=True)
     return data
 
@@ -579,9 +603,9 @@ def check_fig5_widths() -> None:
 
 def compute_fig5_ed_benchmark(force: bool = False) -> dict:
     """Compute the Fig. 5 baseline and a separate 2x2 Fock ED check."""
-    cache = DATA_DIR / "fig5_ed_benchmark.npz"
+    cache = DATA_DIR / "fig5_ed_benchmark.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return read_arrays(cache, as_dict=True)
 
     t0 = time.perf_counter()
     lat8 = PeriodicLattice.tilted_8()
@@ -657,7 +681,7 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
         "Pd4_ed": Pd_4_ed,
         "Ps4_ed": Ps_4_ed,
     }
-    np.savez(cache, **data)
+    write_arrays(cache, data, ED_DIMS)
     print(
         f"[2101] Saved {cache.name} in {time.perf_counter()-t0:.1f}s "
         f"(2x2 max|dS|={np.max(np.abs(data['Spi4_ng']-Spi_4_ed)):.2e}, "

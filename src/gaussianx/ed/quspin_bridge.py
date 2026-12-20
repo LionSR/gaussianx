@@ -650,6 +650,24 @@ def build_quspin_basis(
     return qs_basis.spin_basis_general(eff_sites, **kwargs)
 
 
+def basis_occupations(basis: Any) -> np.ndarray:
+    r"""Return the bit of every site in every state of a QuSpin basis with two states per site.
+
+    The result has shape `(basis.Ns, n_columns)` and integer entries 0 or 1. For a spin-1/2 or
+    spinless fermion basis the columns are the sites. A spinful fermion basis has $2N$ columns
+    in gaussianx order, all $\downarrow$ sites before all $\uparrow$ sites, although QuSpin
+    stores the $\uparrow$ bits first. Each state integer has its first site in the highest bit.
+    """
+    if int(basis.sps) != 2:
+        raise ValueError(f"Expected two states per site, got {basis.sps}.")
+    # `basis.N` counts bits, which is 2N for a spinful basis.
+    bits = (np.asarray(basis.states)[:, None] >> np.arange(int(basis.N) - 1, -1, -1)) & 1
+    if type(basis).__name__.startswith("spinful_fermion_basis"):  # the general and 1d bases share the layout
+        up, down = np.split(bits, 2, axis=1)
+        bits = np.concatenate((down, up), axis=1)
+    return bits
+
+
 def to_quspin_hamiltonian(
     op: Any,
     *,
@@ -1175,8 +1193,11 @@ class QuSpinEDBackend:
     Notes
     -----
     QuSpin builds the matrices of a sector once, one for each symmetry orbit of hopping
-    bonds and of density products, and a new Hamiltonian changes only their coefficients. The
-    backend checks the couplings before each solve. For instance, a Peierls field that
+    bonds and of density products, and a new Hamiltonian changes only their coefficients.
+    The backend keeps the matrices of every sector it has solved, so its memory is the sum over
+    `sectors`. For the ground state alone, plan with `unique_ground=True`: on the half-filled
+    4 x 4 Hubbard square that keeps 8 small blocks, while the complete plan, whose blocks span
+    the whole space, exceeded 24 GB. The backend checks the couplings before each solve. For instance, a Peierls field that
     breaks inversion is incompatible with a sector of fixed inversion parity. At half
     filling, `solve_ground` skips odd total spin when the singlet criterion holds.
 
@@ -1211,6 +1232,31 @@ class QuSpinEDBackend:
         if sector not in self._operators:
             self._operators[sector] = _SectorOperators(self.n_sites, self.n_dn, self.n_up, sector)
         return self._operators[sector]
+
+    def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
+        r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.
+
+        Row `a` of `occ_dn` and row `b` of `occ_up` are the site occupations, 0 or 1, of the
+        down and up electrons, as in `vqs.SpinSectorSpace` (`ExactKet.psi` with
+        `ket.space.occ_dn` and `ket.space.occ_up`). The amplitudes are reordered into the QuSpin
+        basis with no fermionic sign: both conventions create the electrons of each spin in
+        increasing site order, so they differ at most by one sign common to every configuration.
+        """
+        n_s = self.n_sites
+        bits = basis_occupations(self.sector_operators(SymmetrySector()).basis)
+        weights = 1 << np.arange(n_s)
+
+        def rows(table: Any, occupied: np.ndarray) -> np.ndarray:
+            codes = np.asarray(table, dtype=np.int64) @ weights
+            order = np.argsort(codes)
+            position = np.searchsorted(codes, occupied @ weights, sorter=order)
+            found = order[np.minimum(position, codes.size - 1)]
+            if not np.array_equal(codes[found], occupied @ weights):
+                raise ValueError("The occupation tables do not span the backend's sector.")
+            return found
+
+        amplitudes = np.asarray(psi)[rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])]
+        return SectorState(psi=amplitudes, sector=SymmetrySector())
 
     def solve_ground(
         self,
@@ -1417,6 +1463,7 @@ __all__ = [
     "QuSpinOperatorSpec",
     "SectorEnergy",
     "SectorState",
+    "basis_occupations",
     "build_quspin_basis",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
