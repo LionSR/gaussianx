@@ -42,11 +42,6 @@ from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coef
 _GAUSSIAN_ATTRACTION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
 
 
-def _inv_a_over_Lg_numerov(mug_arr: np.ndarray, xmax: float = 7.0, nsteps: int = 500) -> np.ndarray:
-    r"""Solve $u''(x) = (\mu_r g) e^{-x^2} u(x)$ via 4th-order Numerov to extract $L_g / a_{IB}$."""
-    return gaussian_scattering_length(mug_arr, xmax=xmax, nsteps=nsteps, inverse=True)
-
-
 def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.ndarray:
     r"""Exact bare coupling $\mu_r g < 0$ reproducing $L_g / a_{IB}$ for $V_{IB}(r) = \frac{g}{2 L_g^2} e^{-r^2 / L_g^2}$."""
     global _GAUSSIAN_ATTRACTION_CACHE
@@ -54,7 +49,7 @@ def gaussian_attraction_mug(inv_a_over_Lg: float | np.ndarray) -> float | np.nda
         mug_grid = np.concatenate(
             [-np.linspace(13.8, 0.01, 2400), -np.geomspace(1e-2, 1e-7, 500)[1:]]
         )
-        inva_grid = _inv_a_over_Lg_numerov(mug_grid)
+        inva_grid = gaussian_scattering_length(mug_grid, xmax=7.0, nsteps=500, inverse=True)
         _GAUSSIAN_ATTRACTION_CACHE = (inva_grid[::-1], mug_grid[::-1])
     inva_asc, mug_asc = _GAUSSIAN_ATTRACTION_CACHE
     val = np.interp(inv_a_over_Lg, inva_asc, mug_asc)
