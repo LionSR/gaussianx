@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def scalar(source: dict, root: Path) -> int | float | str:
-    """Read a JSON field, CSV column or row, or an NPZ scalar or dimension."""
+    """Read a JSON field, CSV column or row, or an NPZ or NetCDF scalar or dimension."""
     if not all(
         isinstance(source.get(k), str) and source[k].strip() for k in ("file", "field")
     ):
@@ -19,6 +19,8 @@ def scalar(source: dict, root: Path) -> int | float | str:
     keys = {"file", "field"}
     if path.suffix == ".npz" and "axis" in source:
         keys.add("axis")
+    if path.suffix == ".nc" and "dim" in source:
+        keys.add("dim")
     if path.suffix == ".csv" and "where" in source:
         keys.add("where")
     if set(source) != keys:
@@ -83,6 +85,23 @@ def scalar(source: dict, root: Path) -> int | float | str:
                 raise ValueError(f"{path.name}: invalid dimension {field}[{axis}]")
             else:
                 value = array.shape[axis]
+    elif path.suffix == ".nc":
+        import netCDF4
+
+        dim = source.get("dim")
+        with netCDF4.Dataset(path) as data:
+            if field not in data.variables:
+                raise ValueError(f"{path.name}: missing array {field}")
+            variable = data.variables[field]
+            if dim is None:
+                if variable.ndim:
+                    raise ValueError(f"{path.name}: {field} is not a scalar; give a dim")
+                variable.set_auto_mask(False)
+                value = variable[...].item()
+            elif not isinstance(dim, str) or dim not in variable.dimensions:
+                raise ValueError(f"{path.name}: {field} has no dimension {dim!r}")
+            else:
+                value = len(data.dimensions[dim])
     else:
         raise ValueError(f"Unsupported benchmark file {path.name}")
     if (

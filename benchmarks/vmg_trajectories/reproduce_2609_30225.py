@@ -39,7 +39,7 @@ import numpy as np
 import qutip
 
 from gaussianx.dynamics import record_steps
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import vmg_trajectories as vt
 from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savefig, style
 
@@ -211,10 +211,55 @@ def _stack_states(states: list[vt.MultiGaussianWavefunction]) -> vt.MultiGaussia
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *states)
 
 
+# Named dimensions of the stored arrays; the remaining entries of every file are scalar settings.
+UNIT_DIMS = {
+    "F": ("drive",), "per_traj": ("drive", "traj"), "window_means": ("drive", "traj", "window"),
+    "series_mean": ("drive", "time"), "series_se": ("drive", "time"), "ts": ("time",),
+}
+SHARD_DIMS = UNIT_DIMS | {
+    "per_traj": ("traj",), "window_means": ("traj", "window"), "flat_index": ("traj",),
+    "series_sum": ("drive", "time"), "series_sumsq": ("drive", "time"),
+}
+
+
+def array_dims(stem: str, arrays: dict[str, np.ndarray]) -> dict[str, tuple[str, ...]]:
+    """Named dimensions of the arrays of the cached file `stem`."""
+    def on(dim: str) -> dict[str, tuple[str, ...]]:
+        return {key: (dim,) for key, value in arrays.items() if np.ndim(value) == 1}
+
+    match stem:
+        case "fig2ab_single_traj":
+            return on("time")
+        case "fig2cd_dimer_sweep":
+            return on("drive") | {"F_lindblad": ("lindblad_drive",), "npi_lindblad": ("lindblad_drive",)}
+        case "fig2cd_fock_cutoff":
+            return {"n_cut": ("cutoff",), "ts": ("time",), "npi": ("cutoff", "traj", "time"), "s2": ("cutoff", "traj", "time")}
+        case "fig2ef_rescaled_dimer":
+            return on("mf_drive") | {
+                "F_grid": ("drive",), "N_list": ("scale",), "npi_norm": ("scale", "drive"), "s2_mean": ("scale", "drive")
+            }
+        case "fig3ab_single_lattices":
+            return {
+                "ts": ("time",), "stats_1d": ("time", "stat"), "stats_2d": ("time", "stat"),
+                "snap_1d_t50": ("site",), "snap_2d_t50": ("x", "y"),
+            }
+        case "fig3cd_mean_field":
+            return on("drive")
+        case _ if ".shard" in stem:
+            return SHARD_DIMS
+        case _:
+            return UNIT_DIMS
+
+
 def _save(path: Path, arrays: dict[str, np.ndarray]) -> None:
-    """Write a dataset and print its path, so that a cluster log names every file the job produced."""
-    np.savez(path, **arrays)
+    """Write a dataset as NetCDF and print its path, so that a cluster log names every file the job produced."""
+    write_arrays(path, arrays, array_dims(path.stem, arrays))
     print(f"  wrote {path}", flush=True)
+
+
+def _load(path: Path) -> dict[str, np.ndarray]:
+    """Read a dataset written by `_save`."""
+    return read_arrays(path, as_dict=True)
 
 
 # ---------------------------------------------------------------------------
@@ -224,9 +269,9 @@ def _save(path: Path, arrays: dict[str, np.ndarray]) -> None:
 
 def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
     """Fig. 2(a)-(b): Single dimer trajectory at F=3*gamma, gamma*dt=1e-4 with `cluster` (2e-4 otherwise), Nc in {1,2,4,6} vs exact Fock SSE."""
-    cache = DATA_DIR / "fig2ab_single_traj.npz"
+    cache = DATA_DIR / "fig2ab_single_traj.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
 
     t0 = time.perf_counter()
     spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
@@ -296,9 +341,9 @@ def compute_fig2ab(*, force: bool = False, cluster: bool = False) -> dict[str, n
 
 def compute_fig2cd(*, force: bool = False, cluster: bool = False, workers: int = 1) -> dict[str, np.ndarray]:
     """Fig. 2(c)-(d): Dimer steady-state <n_pi> and S_2 vs F/gamma for Exact, sVMG(Nc=6), GTA(Nc=1), TWA."""
-    cache = DATA_DIR / "fig2cd_dimer_sweep.npz"
+    cache = DATA_DIR / "fig2cd_dimer_sweep.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
 
     t0 = time.perf_counter()
     F_grid = np.linspace(1.5, 4.5, 16)
@@ -397,9 +442,9 @@ def compute_fock_cutoff(*, force: bool = False) -> dict[str, np.ndarray]:
     Both cutoffs see the same noise, the first keys of the exact sweep at that drive, so the difference is
     the truncation error alone.
     """
-    cache = DATA_DIR / "fig2cd_fock_cutoff.npz"
+    cache = DATA_DIR / "fig2cd_fock_cutoff.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
     t0 = time.perf_counter()
     spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=4.5, gamma=1.0)
     n_cuts, n_traj, dt, t_tot, t_obs = np.array([16, 32]), 4, 0.001, 40.0, 0.2
@@ -425,9 +470,9 @@ def compute_fock_cutoff(*, force: bool = False) -> dict[str, np.ndarray]:
 
 def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
     """Fig. 2(e)-(f): Rescaled dimer (F -> F*sqrt(N), U -> U/N) for N in {8..1024} + exact MF & Bogoliubov S2."""
-    cache = DATA_DIR / "fig2ef_rescaled_dimer.npz"
+    cache = DATA_DIR / "fig2ef_rescaled_dimer.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
 
     t0 = time.perf_counter()
     F_mf = np.linspace(1.0, 5.0, 81)
@@ -533,9 +578,9 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
 
 def compute_fig3ab(*, force: bool = False, cluster: bool = False) -> dict[str, np.ndarray]:
     """Fig. 3(a)-(b): Single trajectories at F=4*gamma on 1D 36x1 chain and 2D 6x6 lattice (gamma*t in [0, 60])."""
-    cache = DATA_DIR / "fig3ab_single_lattices.npz"
+    cache = DATA_DIR / "fig3ab_single_lattices.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
 
     t0 = time.perf_counter()
     dt = 0.005 if cluster else 0.01
@@ -690,7 +735,7 @@ def finalize_stats(stats: dict[str, np.ndarray], n_drives: int) -> dict[str, np.
 
 def _merge_shards(paths: list[Path], n_drives: int) -> dict[str, np.ndarray]:
     """Join the shards of one unit: per-trajectory arrays in trajectory order, sums added."""
-    shards = [dict(np.load(p)) for p in paths]
+    shards = [_load(p) for p in paths]
     if sorted(int(s["shard"]) for s in shards) != list(range(int(shards[0]["n_shards"]))):
         raise RuntimeError(f"incomplete shards: {[p.name for p in paths]}")
     order = np.argsort(np.concatenate([s["flat_index"] for s in shards]))
@@ -712,19 +757,19 @@ def compute_lattice_unit(
     The keys do not depend on `workers` or `shard`, so every split runs the same trajectories (up to roundoff,
     which a different batch size changes and the chaotic dynamics amplifies).
     """
-    cache = DATA_DIR / f"{name}.npz"
+    cache = DATA_DIR / f"{name}.nc"
     shard_dir = DATA_DIR / "shards"
     cfg = lattice_units(cluster)[name]
     F_values = np.asarray(cfg["F_values"], dtype=np.float64)
     settings = {"F": F_values} | {key: np.array(cfg[key]) for key in ("nc", "dt", "t_tot", "t_burn", "reg", "seed")}
-    if shard is None and (paths := sorted(shard_dir.glob(f"{name}.shard*.npz"))):
+    if shard is None and (paths := sorted(shard_dir.glob(f"{name}.shard???of???.nc"))):
         out = settings | _merge_shards(paths, F_values.size)
         _save(cache, out)
         for path in paths:
             path.unlink()
         return out
     if shard is None and cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
 
     t0 = time.perf_counter()
     spec = lattice_spec(cfg["tag"])
@@ -744,25 +789,23 @@ def compute_lattice_unit(
     if shard is None:
         npi = _parallel(run, F_flat, keys, workers=workers)
     else:
-        # One trajectory at a time, saved after each (temporary file, then os.replace), so that a job stopped at
+        # One trajectory at a time, saved after each (atomically, by `write_arrays`), so that a job stopped at
         # its time limit loses at most one trajectory and a resubmission continues where it stopped. The file name
         # carries a digest of the settings, so a run with other settings never resumes from it.
         shard_dir.mkdir(exist_ok=True)
         digest = hashlib.sha256(repr(sorted(cfg.items())).encode()).hexdigest()[:12]
-        partial = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.{digest}.partial.npy"
-        done = list(np.load(partial)) if partial.exists() else []
+        partial = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.{digest}.partial.nc"
+        done = list(_load(partial)["npi"]) if partial.exists() else []
         for F_v, key in zip(F_flat[len(done) :], keys[len(done) :]):
             done.append(run(F_v[None], key[None])[0])
-            tmp = partial.with_suffix(".tmp.npy")
-            np.save(tmp, np.stack(done))
-            os.replace(tmp, partial)
+            write_arrays(partial, {"npi": np.stack(done)}, {"npi": ("traj", "observable", "time")})
         npi = np.stack(done)
     npi = npi / spec.n_modes
     stats = trajectory_stats(npi.reshape(flat.size, -1), flat // n_traj, F_values.size, t_obs, cfg["t_burn"])
     ts = t_obs * np.arange(1, stats["series_sum"].shape[-1] + 1)
     wall = np.array(time.perf_counter() - t0)
     if shard is not None:
-        path = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.npz"
+        path = shard_dir / f"{name}.shard{shard[0]:03d}of{shard[1]:03d}.nc"
         _save(path, stats | dict(flat_index=flat, shard=np.array(shard[0]), n_shards=np.array(shard[1]), ts=ts, wall_s=wall))
         partial.unlink()
         print(f"  [{name}] shard {shard[0]} of {shard[1]}: {flat.size} trajectories, {float(wall):.1f}s", flush=True)
@@ -792,9 +835,9 @@ def compute_units(prefix: str, **kwargs) -> dict[str, dict[str, np.ndarray]]:
 
 def compute_fig3_mean_field(*, force: bool = False) -> dict[str, np.ndarray]:
     """Fig. 3(c)-(d) dashed line: dimer mean field at U=1, zJ=-2.5, Delta=-1.4, n_pi/N = |alpha_A - alpha_B|^2 / 4."""
-    cache = DATA_DIR / "fig3cd_mean_field.npz"
+    cache = DATA_DIR / "fig3cd_mean_field.nc"
     if cache.exists() and not force:
-        return dict(np.load(cache))
+        return _load(cache)
     F_mf = np.linspace(1.0, 7.0, 121)
     with jax.enable_x64():
         curve = vt.mean_field_dimer_curve(F_mf, U=1.0, zJ=-2.5, Delta=-1.4, gamma=1.0, t_final=200.0, dt=0.01)
@@ -1132,7 +1175,7 @@ def main() -> None:
     parser.add_argument("--stage", choices=stage_names, nargs="+", metavar="STAGE", help="Compute these cached stages in order and exit.")
     parser.add_argument("--list-stages", action="store_true", help="Print the stage names and exit.")
     parser.add_argument("--plot-only", action="store_true", help="Ignore --force; stages missing from the cache are still computed.")
-    parser.add_argument("--force", action="store_true", help="Recompute even if cached .npz exists.")
+    parser.add_argument("--force", action="store_true", help="Recompute even if a cached .nc exists.")
     parser.add_argument("--cluster", action="store_true", help="Finer time steps, longer averaging and more trajectories.")
     parser.add_argument("--workers", type=int, default=1, help="Processes sharing the trajectories of a sweep.")
     parser.add_argument(

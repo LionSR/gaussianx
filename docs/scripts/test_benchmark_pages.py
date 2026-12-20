@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import msgspec
 import numpy as np
+import xarray as xr
 from benchmark_audit import audit_digest, resolve_audit
 from benchmark_data import (
     DATA,
@@ -603,14 +604,20 @@ class CatalogueTest(unittest.TestCase):
                 L=np.array(8, dtype=np.int32),
                 flag=np.array(True),
             )
+            xr.Dataset(
+                {"runs": (("drive", "traj"), np.zeros((3, 8))), "L": 8, "x": 0.5}
+            ).to_netcdf(root / "times.nc", engine="netcdf4")
             for spec in (
                 {"file": "summary.json", "field": "run/count"},
                 {"file": "table.csv", "field": "n"},
                 {"file": "times.npz", "field": "runs", "axis": 1},
                 {"file": "times.npz", "field": "L"},
+                {"file": "times.nc", "field": "runs", "dim": "traj"},
+                {"file": "times.nc", "field": "L"},
             ):
                 with self.subTest(source=spec):
                     self.assertEqual(scalar(spec, root), 8)
+            self.assertEqual(scalar({"file": "times.nc", "field": "x"}, root), 0.5)
             for spec in (
                 {"file": "../other.json", "field": "x"},
                 {"file": "table.csv", "field": "x"},
@@ -621,6 +628,10 @@ class CatalogueTest(unittest.TestCase):
                 {"file": "times.npz", "field": "runs"},
                 {"file": "times.npz", "field": "flag"},
                 {"file": "times.npz", "field": "L", "axis": 0},
+                {"file": "times.nc", "field": "runs"},
+                {"file": "times.nc", "field": "runs", "dim": "time"},
+                {"file": "times.nc", "field": "runs", "axis": 1},
+                {"file": "times.nc", "field": "missing"},
             ):
                 with self.subTest(source=spec), self.assertRaises(ValueError):
                     scalar(spec, root)

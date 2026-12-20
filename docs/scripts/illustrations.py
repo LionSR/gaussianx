@@ -1075,7 +1075,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
-    source = "vmg_trajectories/data_2609/fig2cd_dimer_sweep.npz"
+    source = "vmg_trajectories/data_2609/fig2cd_dimer_sweep.nc"
     yield Illustration(
         "trajectories",
         "Monitored cavities",

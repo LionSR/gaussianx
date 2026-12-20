@@ -38,7 +38,7 @@ method: |-
 
   with $\Delta = -1.4\gamma$ and total hopping $zJ = -2.5\gamma$. Heterodyne detection of the lost light gives a stochastic Schrödinger equation for a pure state. The state is a superposition of $N_c$ Gaussian wave packets ([Eq. (11)][eq11]) whose widths carry rank-$K$ correlations, and each stochastic step is projected onto this family ([Eq. (8)][eq8]). The observable is the population of the staggered mode $\hat{a}_\pi = N^{-1/2} \sum_i (-1)^{i_x + i_y} \hat{a}_i$, which grows with the number of sites when the two sublattices fill unequally.
 
-  `gaussianx.models.vmg_trajectories` integrates the projected equation with the Stratonovich Euler–Heun scheme named in the paper, compiled once and batched over noise realizations and drive strengths. The diagonal shift of the metric is $10^{-7}$ for the dimer and $10^{-6}$ for lattices, inside the range $10^{-12}$–$10^{-6}$ given in the paper. Smaller shifts make single trajectories depend on roundoff: in one-off checks (not stored) a $10^{-13}$ relative change of the initial state moved a dimer trajectory by about $10^{-2}$ at a shift of $10^{-9}$ and by less than $10^{-6}$ at $10^{-7}$. The test `test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff` checks that the default $10^{-7}$ keeps that change below $10^{-5}$ up to $\gamma t = 5$. A different shift sends each trajectory on a different path within $\gamma t \approx 1$, so the shift is tested on paired ensembles (see [Fig. A1](#fig-a1)). The exact reference for the dimer, `fock_dimer_sse` in the benchmark script, integrates the same stochastic equation with the same noise in Fock space with 16 levels per site: detuning and Kerr phases exactly by Strang splitting, Euler–Heun for the drive, hopping and measurement. The cutoff is converged: at the largest drive, $F = 4.5\gamma$, four trajectories over $\gamma t \le 40$ with the same noise change by at most $8 \times 10^{-12}$ in $\langle \hat{n}_\pi \rangle$ and $4 \times 10^{-12}$ in $S_2$ between 16 and 32 levels per site (`fig2cd_fock_cutoff.npz`). As a check only, `qutip.steadystate` solves for the steady state of the Lindblad equation with 12 levels per site.
+  `gaussianx.models.vmg_trajectories` integrates the projected equation with the Stratonovich Euler–Heun scheme named in the paper, compiled once and batched over noise realizations and drive strengths. The diagonal shift of the metric is $10^{-7}$ for the dimer and $10^{-6}$ for lattices, inside the range $10^{-12}$–$10^{-6}$ given in the paper. Smaller shifts make single trajectories depend on roundoff: in one-off checks (not stored) a $10^{-13}$ relative change of the initial state moved a dimer trajectory by about $10^{-2}$ at a shift of $10^{-9}$ and by less than $10^{-6}$ at $10^{-7}$. The test `test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff` checks that the default $10^{-7}$ keeps that change below $10^{-5}$ up to $\gamma t = 5$. A different shift sends each trajectory on a different path within $\gamma t \approx 1$, so the shift is tested on paired ensembles (see [Fig. A1](#fig-a1)). The exact reference for the dimer, `fock_dimer_sse` in the benchmark script, integrates the same stochastic equation with the same noise in Fock space with 16 levels per site: detuning and Kerr phases exactly by Strang splitting, Euler–Heun for the drive, hopping and measurement. The cutoff is converged: at the largest drive, $F = 4.5\gamma$, four trajectories over $\gamma t \le 40$ with the same noise change by at most $8 \times 10^{-12}$ in $\langle \hat{n}_\pi \rangle$ and $4 \times 10^{-12}$ in $S_2$ between 16 and 32 levels per site (`fig2cd_fock_cutoff.nc`). As a check only, `qutip.steadystate` solves for the steady state of the Lindblad equation with 12 levels per site.
 
 modules: |-
   `gaussianx.models.vmg_trajectories` (`MultiGaussianWavefunction`, `DrivenBoseHubbardSpec`, `evolve_trajectory`, `evolve_parameter_batch`, `twa_dimer_steady`, `mean_field_dimer_curve`), QuTiP (`steadystate`) · **Benchmark script:** [reproduce_2609_30225.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/vmg_trajectories/reproduce_2609_30225.py)
@@ -68,13 +68,13 @@ measurements:
     paper: up to 4
   trajectories:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/fig3cd_2d_4x4.npz, field: per_traj, axis: 1 }
+    local: { file: vmg_trajectories/data_2609/fig3cd_2d_4x4.nc, field: per_traj, dim: traj }
   ring:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/figA1_1d_32x1_nc1.npz, field: per_traj, axis: 1 }
+    local: { file: vmg_trajectories/data_2609/figA1_1d_32x1_nc1.nc, field: per_traj, dim: traj }
   square:
     metric: samples
-    local: { file: vmg_trajectories/data_2609/figA1_2d_6x6_nc1.npz, field: per_traj, axis: 1 }
+    local: { file: vmg_trajectories/data_2609/figA1_2d_6x6_nc1.nc, field: per_traj, dim: traj }
   rescaled: { metric: gaussians, local: 2, paper: 4 }
 
 notes:

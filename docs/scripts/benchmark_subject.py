@@ -23,6 +23,7 @@ class SavedField(Record):
     file: Text
     field: Text
     axis: int | UnsetType = UNSET
+    dim: Text | UnsetType = UNSET
     where: dict[Text, Scalar] | UnsetType = UNSET
 
 
