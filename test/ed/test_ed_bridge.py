@@ -52,9 +52,9 @@ from gaussianx.operator import (
     fermion_spin_exchange_word,
     local_spin_word,
 )
+from gaussianx.vqs.exact_sector import SpinSectorSpace
 from gaussianx.vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
-    ExactMatterBackend,
     MatterBackend,
 )
 
@@ -750,8 +750,9 @@ def _install_fake_netket(monkeypatch, *, down_first: bool):
 
 
 @pytest.mark.parametrize("down_first", [True, False])
-def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, down_first):
-    """`NetKetEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
+def test_netket_ed_backend_matches_quspin_via_mock(monkeypatch, down_first):
+    """`NetKetEDBackend` on a stand-in for NetKet matches `QuSpinEDBackend` on ground state, moments, real time, dC/dt, and pairing."""
+    pytest.importorskip("quspin")
     _install_fake_netket(monkeypatch, down_first=down_first)
     with jax.enable_x64():
         L = 3
@@ -767,7 +768,7 @@ def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, do
             const_shift=jnp.asarray(-0.75),
         )
         # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify spin-block ordering!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
+        ref_be = QuSpinEDBackend(L, 1, 2, config=QuSpinEDConfig(dense_threshold=4, tol=1e-13))
         nk_be = NetKetEDBackend(L, 1, 2, config=NetKetEDConfig(tol=1e-13))
         assert isinstance(nk_be, MatterBackend)
 
@@ -819,9 +820,10 @@ def test_netket_ed_backend_matches_exact_matter_backend_via_mock(monkeypatch, do
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
-def test_live_quspin_backend_matches_exact_matter_backend():
-    """`QuSpinEDBackend` matches `ExactMatterBackend` on ground state, moments, real time, dC/dt, and pairing."""
+@pytest.mark.slow
+@pytest.mark.skipif(not (has_quspin() and has_netket()), reason="optional quspin and netket extras not installed")
+def test_live_quspin_backend_matches_netket():
+    """`QuSpinEDBackend` matches `NetKetEDBackend` on ground state, moments, real time, dC/dt, and pairing, and `fock` on the energy."""
     with jax.enable_x64():
         L = 3
         lat = PeriodicLattice.chain(L)
@@ -836,13 +838,15 @@ def test_live_quspin_backend_matches_exact_matter_backend():
             const_shift=jnp.asarray(-0.75),
         )
         # Asymmetric electron counts (n_dn=1, n_up=2) explicitly verify Nf=(n_up, n_dn) translation!
-        ref_be = ExactMatterBackend.from_sector(L, 1, 2)
+        ref_be = NetKetEDBackend(L, 1, 2, config=NetKetEDConfig(tol=1e-13))
         qs_be = QuSpinEDBackend(L, 1, 2, config=QuSpinEDConfig(dense_threshold=4, tol=1e-13))
         assert isinstance(qs_be, MatterBackend)
 
         st_ref, mom_ref = ref_be.solve_ground(H_eff, tol=1e-13)
         st_qs, mom_qs = qs_be.solve_ground(H_eff, tol=1e-13)
 
+        e_fock, _ = fock.ground_state(fock.compile_operator(H_eff, SpinSectorSpace.create(L, 1, 2)))
+        np.testing.assert_allclose(mom_qs.energy, e_fock, atol=1e-11)
         np.testing.assert_allclose(mom_qs.energy, mom_ref.energy, atol=1e-11)
         np.testing.assert_allclose(mom_qs.density, mom_ref.density, atol=1e-11)
         np.testing.assert_allclose(mom_qs.one_rdm_dn, mom_ref.one_rdm_dn, atol=1e-11)
@@ -960,3 +964,34 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         np.testing.assert_allclose(e_s_qs, e_s_ref, atol=1e-10)
     with jax.enable_x64(False):  # the result does not pass through single precision
         np.testing.assert_allclose(quspin_ground_state(H_tfim)[0], e_s_ref, atol=1e-10)
+
+
+def test_sector_state_keeps_the_energy_of_an_exact_ket():
+    """Reordering into the QuSpin basis keeps every relative sign: all-to-all complex hopping gives the same energy."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+    from gaussianx.vqs import EffectiveHubbardHamiltonian, SpinSectorSpace
+
+    rng = np.random.default_rng(3)
+    for n, n_dn, n_up in [(4, 2, 1), (5, 3, 2), (6, 3, 3)]:
+        a = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
+        v = rng.normal(size=(n, n))
+        v = v + v.T - 2 * np.diag(np.diag(v))
+        H = EffectiveHubbardHamiltonian(
+            t_mat=jnp.asarray(a + a.conj().T),
+            U=jnp.asarray(2.3),
+            h_n=jnp.asarray(rng.normal(size=n)),
+            V_nn=jnp.asarray(v),
+            const_shift=jnp.asarray(0.0),
+        )
+        space = SpinSectorSpace.create(n, n_dn, n_up)
+        psi = rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape)
+        psi /= np.linalg.norm(psi)
+        H_psi = space.hubbard_holstein_matvec(H.t_mat, U=H.U, h_n=H.h_n, V_nn=H.V_nn)(jnp.asarray(psi))
+        backend = QuSpinEDBackend(n, n_dn, n_up)
+        state = backend.sector_state(psi, space.occ_dn, space.occ_up)
+        np.testing.assert_allclose(backend.expect_operator(state, H), np.vdot(psi, H_psi).real, atol=1e-12)
+
+    small = SpinSectorSpace.create(4, 2, 1)
+    with pytest.raises(ValueError, match="do not span"):
+        QuSpinEDBackend(4, 2, 1).sector_state(np.ones((2, 4)), small.occ_dn[:2], small.occ_up)

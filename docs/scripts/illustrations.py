@@ -458,11 +458,9 @@ def systems() -> Iterator[Illustration]:
         explanation="Counting photons per spin reveals how the onset sharpens as the number of spins grows.",
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
-    source = "cavity_qed/data/fig2.npz"
-    with np.load(BENCH / source, allow_pickle=False) as data:
-        bands = np.vstack(
-            [data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]]
-        )
+    source = "cavity_qed/data/fig2.nc"
+    data = arrays(BENCH / source)
+    bands = np.vstack([data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]])
     yield Illustration(
         "polariton",
         "Electron in a cavity",
@@ -832,7 +830,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The curve starts near half the phonon frequency and levels off at three quarters, where the mode is bound to the two surfaces.",
         note="The slab is one phonon wavelength thick (d = c/Ω) with coupling g = 3.5 Ω and plasma frequency 5 Ω. Phonon interactions, which decide whether the mode reaches zero, are not included in this curve.",
     )
-    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.npz"
+    source = "lcgs_impurity/data_2105/fig4_L60_W20_R10.nc"
     yield Illustration(
         "screening",
         "Kondo cloud",
@@ -965,7 +963,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Squaring each correlation before averaging keeps aligned and oppositely aligned pairs from canceling.",
         note="The calculation averages over 1,000 random coupling patterns for 200 spins. Each spin also correlates with itself, leaving a small background even at high field.",
     )
-    source = "lcgs_fermion/data_2611/minvar_figs1_2.npz"
+    source = "lcgs_fermion/data_2611/minvar_figs1_2.nc"
     initial, final = columns(source, "V4_init V4_opt")
     # Compare quantiles. The state at a given rank may change after optimization.
     ranks = np.arange(1, initial.size + 1)
@@ -994,7 +992,7 @@ def systems() -> Iterator[Illustration]:
         note="The median variance falls from 6.63 to 1.15 in units of hopping squared. We rank the same 126 trial states independently before and after optimization, so a given rank can refer to different states.",
     )
 
-    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.npz"
+    source = "lcgs_fermion/data_1408/fig3_kappa_6x6_8x8.nc"
     (fraction,) = columns(source, "kappa_L6")
     yield Illustration(
         "symmetry",
@@ -1048,7 +1046,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the cycle, opposite lobes nearly cancel in the mean position even though the wave packet still has structure.",
         note="The Kerr oscillator starts in a coherent state of amplitude 1.2. The six-packet solution stays above 99.9% fidelity with exact Fock-space evolution at every recorded time.",
     )
-    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.npz"
+    source = "lcgs_boson/data_2103/fig10_homodyne_sampling.nc"
     yield Illustration(
         "bosonic-code",
         "Bosonic qubits",
@@ -1075,7 +1073,7 @@ def systems() -> Iterator[Illustration]:
         explanation="The finite energy of the oscillator suppresses the outer peaks, so most readings lie near the center.",
         note="The grid encodes a qubit in one oscillator. The curve is the position density in units of √π for the finite-width grid state.",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     time, number = columns(source, "ts3 n_NG12")
     window = time <= 20
     yield Illustration(
@@ -1180,7 +1178,7 @@ def systems() -> Iterator[Illustration]:
         explanation="Halfway through the first turn only the real part vanishes, so the two states still overlap.",
         note="This two-mode control calculation tracks the sign of a fermionic state relative to the starting state. Its covariance alone cannot reveal the sign.",
     )
-    source = "gaussian_purification/data/results_2009_11884.npz"
+    source = "gaussian_purification/data/results_2009_11884.nc"
     # Table VI, first column. Physical sites 0 and d+1 each get one auxiliary mode.
     (table,) = columns(source, "t6_ising_vals")
     yield Illustration(
@@ -1539,7 +1537,7 @@ def methods() -> Iterator[Illustration]:
         explanation="A mixture adds probabilities, so its smooth curve fills the gaps between bright fringes.",
         note="The two unit-width packets sit at positions ±2.5. For equal, in-phase amplitudes, multiply the mixture’s standard normal density by (1 + cos(2.5p)) / (1 + exp(−2.5²/2)).",
     )
-    source = "lcgs_boson/data_2507/fig2_fig3_1mode.npz"
+    source = "lcgs_boson/data_2507/fig2_fig3_1mode.nc"
     errors = columns(source, "err_NG6 err_NG12 err_NG24")
     yield Illustration(
         "wigner",
