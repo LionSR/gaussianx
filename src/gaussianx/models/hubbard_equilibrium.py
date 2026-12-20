@@ -22,19 +22,28 @@ from .. import minimizers, solvers
 from .._compat import replace
 from ..gaussian import fermions
 from ..geometry.tangent import symmetric_function
-from ..observable.mean_field import bcs_at_filling, bcs_at_potential, thermal_gap
+from ..observable.mean_field import bcs_at_filling, bcs_at_potential, bcs_occupations, thermal_gap
 from ..vqs import CollinearGeminals
 
 
-class Uniform(NamedTuple):
-    r"""Extensive energies and entropy, per-spin density and gap."""
+class ExactGHFTResult(NamedTuple):
+    r"""Homogeneous Hubbard solution with total energies and entropy in nats.
 
-    energy: Array
-    free_energy: Array
-    entropy: Array
-    density: Array
-    gap: Array
-    pairing: Array
+    The density is per spin. Pairing is twice the mean squared anomalous
+    amplitude in momentum space. The Néel branch has no pairing.
+    """
+
+    energy: Array | float
+    free_energy: Array | float
+    n_per_spin: Array | float
+    gap: Array | float
+    pairing: Array | float
+    entropy: Array | float
+
+    @property
+    def density(self):
+        """Mean number per site and spin."""
+        return self.n_per_spin
 
 
 def _level_tolerance(eps):
@@ -45,13 +54,6 @@ def _level_tolerance(eps):
 def _free_levels(eps, xi, u, beta):
     shell = (u == 0) & jnp.isinf(beta) & (jnp.abs(xi) <= _level_tolerance(eps))
     return jnp.where(shell, 0.0, xi)
-
-
-def _occupations(xi, gap, beta):
-    e = jnp.hypot(xi, gap)
-    nonzero = jnp.where(e > 0, e, 1.0)
-    scale = jnp.where(e > 0, jnp.tanh(0.5 * beta * nonzero) / nonzero, 0.0)
-    return (1.0 - xi * scale) / 2, gap * scale / 2, e
 
 
 def _observables(eps, u, mu, beta, n, f, e):
@@ -65,20 +67,20 @@ def _observables(eps, u, mu, beta, n, f, e):
         zero_temperature = jnp.isinf(beta)
         mode = fermions.mode_entropy(jnp.where(zero_temperature, 0.0, beta) * e)
         entropy = 2 * jnp.sum(jnp.where(zero_temperature & (e > 0), 0.0, mode))
-    return Uniform(
-        energy,
-        energy - entropy / beta,
-        entropy,
-        density,
-        abs(u * anomalous),
-        2 * jnp.mean(f**2),
+    return ExactGHFTResult(
+        energy=energy,
+        free_energy=energy - entropy / beta,
+        n_per_spin=density,
+        gap=abs(u * anomalous),
+        pairing=2 * jnp.mean(f**2),
+        entropy=entropy,
     )
 
 
 @jax.jit
 def uniform_bcs(
     eps: Array, u: float | Array, mu: float | Array, beta: float | Array = jnp.inf
-) -> Uniform:
+) -> ExactGHFTResult:
     r"""Solve the gap and number equations for a uniform attraction $u\leq0$.
 
     The potential is $+\mu N$. The one-particle spectrum of the hopping
@@ -88,14 +90,14 @@ def uniform_bcs(
     """
     delta, density, _ = bcs_at_potential(eps, u, -mu, beta)
     xi = _free_levels(eps, eps + mu + u * density, u, beta)
-    return _observables(eps, u, mu, beta, *_occupations(xi, delta, beta))
+    return _observables(eps, u, mu, beta, *bcs_occupations(xi, delta, beta))
 
 
 @jax.jit
 def half_filled_bcs(
     eps: Array, g: float | Array, beta: float | Array = jnp.inf
-) -> Uniform:
-    r"""Solve the scalar gap equation at $u=-g$, $\mu=g/2$ by bracketing.
+) -> ExactGHFTResult:
+    r"""Solve the gap equation for $u=-g$ and potential $+\mu N$ with $\mu=g/2$.
 
     The bipartite spectrum is symmetric about zero. At $g=0$ take the
     unpaired state with half occupation on zero-energy levels. Each
@@ -103,7 +105,7 @@ def half_filled_bcs(
     """
     delta = jnp.where(g > 0, thermal_gap(eps, g / 2, beta), 0.0)
     xi = _free_levels(eps, eps, -g, beta)
-    return _observables(eps, -g, g / 2, beta, *_occupations(xi, delta, beta))
+    return _observables(eps, -g, g / 2, beta, *bcs_occupations(xi, delta, beta))
 
 
 class FixedFilling(NamedTuple):
@@ -185,7 +187,7 @@ def filling_modes(eps: Array, u: float | Array, rho: float | Array) -> FillingMo
     )
 
     def paired():
-        n, f, _ = _occupations(shifted - nu, gap, jnp.inf)
+        n, f, _ = bcs_occupations(shifted - nu, gap, jnp.inf)
         return n, f, nu
 
     def sea():
@@ -253,7 +255,7 @@ def uniform_descent(
 ):
     r"""Relax a pure uniform singlet state by imaginary-time evolution.
 
-    With $n_k=(1-\cos\theta_k)/2$ and $f_k=\sin\theta_k/2$, the projected
+    The potential is $+\mu N$. With $n_k=(1-\cos\theta_k)/2$ and $f_k=\sin\theta_k/2$, the projected
     equation is $\dot\theta_k=2(\Delta\cos\theta_k-\xi_k\sin\theta_k)$,
     where $\xi_k=\varepsilon_k+\mu+u\bar n$ and $\Delta=-u\bar f$.
     The angular parametrization preserves purity. Use a nonzero seed gap
@@ -286,7 +288,7 @@ def half_filled_update(
     and $f_k=\Delta\tanh(\beta E_k/2)/(2E_k)$ at the *input* gap.
     A single update need not satisfy the self-consistency equation.
     """
-    f = _occupations(eps, gap, beta)[1]
+    f = bcs_occupations(eps, gap, beta)[1]
     return g * jnp.mean(f), f
 
 
@@ -330,11 +332,15 @@ def half_filled_gibbs(
     r"""Iterate the Gibbs equation at half filling for $u=-g<0$.
 
     Return the gap as the solution and the unshifted thermodynamics
-    at $\mu=g/2$ as auxiliary data. For an even bipartite spectrum,
+    with potential $+\mu N$ at $\mu=g/2$. For an even bipartite spectrum,
     $\bar n=1/2$ at every iteration. Reflection of $\varepsilon$ therefore
     reduces the fixed point to one real scalar. The normal solution is
     stationary even below the critical temperature. Start the iteration
     with a positive gap when approaching the transition from below.
+
+    Use this iteration to measure the dependence on the initial field or
+    the number of Gibbs updates near the transition. For the equilibrium
+    state alone, `half_filled_bcs` brackets the nonzero root directly.
     """
 
     def mapping(gap):
@@ -344,7 +350,8 @@ def half_filled_gibbs(
     sol = solvers.fixed_point(
         mapping, initial, mixing=mixing, tol=tol, max_steps=max_steps
     )
-    obs = _observables(eps, -g, g / 2, beta, *_occupations(eps, sol.value, beta))
+    xi = _free_levels(eps, eps, -g, beta)
+    obs = _observables(eps, -g, g / 2, beta, *bcs_occupations(xi, sol.value, beta))
     return solvers.SolveResult(
         sol.value, sol.residual, sol.steps, sol.converged, obs.free_energy, aux=obs
     )
@@ -466,12 +473,13 @@ def attractive_gaussian_bounds(
     *,
     potential: str,
     gap: str,
+    double_bonds: bool = False,
 ) -> GaussianBounds:
     r"""Enclose the global Gaussian minimum on a periodic attractive lattice.
 
     Fix $\langle N\rangle=2m$ and write $H=K-g\sum_x n_{x\downarrow}n_{x\uparrow}$
-    with nearest-neighbour hopping one, counting both directions on an axis
-    of length two. The bound includes mixed states, nonuniform densities,
+    with nearest-neighbour hopping one. A periodic axis of length two
+    has one bond by default. The bound includes mixed states, nonuniform densities,
     spin mixing and anomalous averages. It does not impose an exact number
     of particles on each component of the state.
 
@@ -501,6 +509,9 @@ def attractive_gaussian_bounds(
         Decimal guesses for the coefficient of $+N$ in the auxiliary
         Hamiltonian and for the gap. These choose $\nu$ and the weights. Poor
         guesses can widen the bounds without invalidating them.
+    double_bonds
+        With `True` count the two coincident neighbours on a length-two
+        axis separately. Use the same convention for the trial dispersion.
 
     Returns
     -------
@@ -522,7 +533,10 @@ def attractive_gaussian_bounds(
     with ctx.workprec(192):
         g, mu, delta = (arb(str(v)) for v in values)
         # Exact crystal momenta. Repeated energies keep their multiplicities.
-        axes = [[-2 * (arb(2 * j) / n).cos_pi() for j in range(n)] for n in shape]
+        axes = [
+            [-(2 if n > 2 or double_bonds else 1) * (arb(2 * j) / n).cos_pi() for j in range(n)]
+            for n in shape
+        ]
         energies = [sum(t) for t in product(*axes)]
         nu = g * pairs / volume - mu
         xi = [e - nu for e in energies]

@@ -380,6 +380,21 @@ def test_pure_real_relaxation_in_majorana_coordinates():
             assert end.value.is_pure()
 
 
+def test_real_fermion_flow_requires_a_physical_stationary_point():
+    """Zero velocity alone cannot certify a mixed input in the pure-state chart."""
+    from gaussianx.driver import relax_real_fermions
+
+    with jax.enable_x64():
+        H = Hubbard(jnp.zeros((2, 2)), 0.)
+        pure = FermionGaussian.vacuum(4)
+        mixed = FermionGaussian.from_density(.5 * jnp.eye(4))
+        for state, valid in ((pure, True), (mixed, False)):
+            res = relax_real_fermions(state, H, dt=.1, tol=1e-10, max_steps=0)
+            assert res.residual == 0 and res.steps == 0
+            assert bool(res.converged) == valid
+            assert bool(jnp.isfinite(res.objective)) == valid
+
+
 def test_closed_shell_is_stable_at_the_number_equation_potential():
     """A closed shell may be unstable at the midpoint of the level spacing."""
     with jax.enable_x64():
@@ -395,6 +410,19 @@ def test_closed_shell_is_stable_at_the_number_equation_potential():
         y = eq.uniform_descent(eps, u, mu, 0.3)
         assert y.converged
         np.testing.assert_allclose(y.aux.density, rho, atol=1e-12)
+
+
+@pytest.mark.parametrize("L,count,g", [(6, 9, 1.), (10, 5, 2.), (10, 25, 1.)])
+def test_closed_shell_check_is_independent_of_the_numerical_gap(L, count, g):
+    r"""The fixed-density normal state minimizes the susceptibility within the gap."""
+    with jax.enable_x64():
+        eps = dispersion_cubic((L, L), double_bonds=False)
+        sol = eq.filling_modes(eps, -g, count / eps.size)
+        assert sol.gap == 0 and sol.residual < 1e-13
+        z = eps - sol.nu
+        assert jnp.sum(z < 0) == count
+        assert (g / 2) * jnp.mean(1 / jnp.abs(z)) < 1
+        np.testing.assert_allclose(jnp.mean(jnp.sign(z) / z**2), 0., atol=1e-12)
 
 
 def test_real_spin_constraint_survives_unstable_flow():
@@ -436,7 +464,7 @@ def test_global_bounds_dimer(g, delta, energy, double):
     flint = pytest.importorskip("flint")
     original = flint.ctx.prec
     bounds = eq.attractive_gaussian_bounds(
-        (2,), 1, g, potential=str(Decimal(g) / 2), gap=delta
+        (2,), 1, g, potential=str(Decimal(g) / 2), gap=delta, double_bonds=True
     )
     assert flint.ctx.prec == original
     assert bounds.energy_lower <= Decimal(energy) <= bounds.energy_upper
@@ -445,10 +473,29 @@ def test_global_bounds_dimer(g, delta, energy, double):
     assert bounds.double_upper - bounds.double_lower < Decimal("1e-12")
 
 
+def test_single_bond_dimer_agrees_in_momentum_space_real_space_and_bounds():
+    r"""At $g=4$ the levels $\pm1$ give $\Delta=\sqrt{3}$ and $E=-9/2$."""
+    pytest.importorskip("flint")
+    from gaussianx.models.hubbard_fgs import solve_balanced_hubbard_fgs
+
+    with jax.enable_x64():
+        eps = dispersion_cubic((2,), double_bonds=False)
+        obs, mu = eq.fixed_filling(eps, -4., .5)
+        site = solve_balanced_hubbard_fgs((2,), .5, -4.)
+        assert site.converged
+        np.testing.assert_allclose([obs.energy, site.observables.energy_total], -4.5, atol=1e-13)
+        np.testing.assert_allclose(obs.gap, np.sqrt(3), atol=1e-13)
+        box = eq.attractive_gaussian_bounds(
+            (2,), 1, "4", potential=str(float(mu)), gap=str(float(obs.gap))
+        )
+        assert box.energy_lower <= Decimal("-4.5") <= box.energy_upper
+        assert box.energy_upper - box.energy_lower < Decimal("1e-12")
+
+
 def test_fixed_number_singlet_can_beat_the_gaussian_bound():
     pytest.importorskip("flint")
     b = eq.attractive_gaussian_bounds(
-        (2,), 1, "8", potential="4", gap="3.4641016151377546"
+        (2,), 1, "8", potential="4", gap="3.4641016151377546", double_bonds=True
     )
     # In the zero-momentum pair basis the interaction has all entries -g/2.
     H = np.diag([-4.0, 4.0]) - 4.0 * np.ones((2, 2))
@@ -458,7 +505,7 @@ def test_fixed_number_singlet_can_beat_the_gaussian_bound():
 def test_bounds_allow_inaccurate_guesses_and_singular_shells():
     pytest.importorskip("flint")
     for mu in ("6", "-100", "100"):
-        b = eq.attractive_gaussian_bounds((2,), 1, "8", potential=mu, gap="0")
+        b = eq.attractive_gaussian_bounds((2,), 1, "8", potential=mu, gap="0", double_bonds=True)
         assert b.energy_lower <= -9 <= b.energy_upper
         assert b.double_lower <= Decimal("0.4375") <= b.double_upper
     for m in (0, 9):
@@ -692,3 +739,51 @@ def test_singlet_gibbs_limit_at_an_exact_zero_level():
         fields = jnp.zeros_like(h)
         for beta in (1., jnp.inf):
             np.testing.assert_allclose(eq.singlet_block(h, -2., fields, beta), 0.5*np.eye(4))
+
+
+def test_uniform_zero_mode_and_density_endpoints():
+    """The susceptibility and the anomalous expectation have different limits."""
+    from gaussianx.observable.mean_field import bcs_at_potential, bcs_occupations
+
+    with jax.enable_x64():
+        zero = jnp.zeros(())
+        for beta in (0., 1.75, jnp.inf):
+            n, amplitude, energy = bcs_occupations(zero, zero, beta)
+            np.testing.assert_array_equal([n, amplitude, energy], [.5, 0., 0.])
+        # The finite-temperature slope of f at zero field is beta / 4.
+        df = jax.grad(lambda gap: bcs_occupations(zero, gap, 1.75)[1])(zero)
+        assert df == pytest.approx(1.75 / 4)
+        eps = dispersion_cubic((10, 10), double_bonds=False)
+        # 1/100 is not binary exact. The density bracket must retain its endpoints.
+        for mu, expected in ((-6., 0.), (0.8, 1.)):
+            delta, n, _ = bcs_at_potential(eps, -4., mu)
+            assert delta == 0 and n == expected
+            state = eq.uniform_bcs(eps, -4., -mu)
+            assert state.density == expected and state.entropy == 0
+            assert np.isfinite(state.energy)
+
+
+def test_homogeneous_hubbard_has_one_thermodynamic_result():
+    """Check the chemical potential and the energy shift on the single-bond square."""
+    with jax.enable_x64():
+        shape = (2, 4)
+        eps = dispersion_cubic(shape, double_bonds=False)
+        V = eps.size
+        for beta in (0.9, jnp.inf):
+            for u in (-4., 0., 4.):
+                mu = 0.125
+                unshifted = kh.exact_homogeneous_ghft_2d(
+                    shape, u=u, mu=mu-u/2, beta=beta, shifted_interaction=False
+                )
+                shifted = kh.exact_homogeneous_ghft_2d(shape, u=u, mu=mu, beta=beta)
+                assert isinstance(shifted, eq.ExactGHFTResult)
+                np.testing.assert_allclose(shifted.energy, unshifted.energy + u*V/4, atol=1e-13)
+                assert shifted.free_energy == pytest.approx(shifted.energy - shifted.entropy/beta)
+                if u <= 0:
+                    direct = eq.uniform_bcs(eps, u, mu-u/2, beta)
+                    np.testing.assert_allclose(unshifted, direct, atol=1e-13)
+                else:
+                    ref = eq.half_filled_bcs(eps, u, beta)
+                    assert shifted.energy == pytest.approx(ref.energy + (mu-u/4)*V)
+                    assert shifted.pairing == 0
+                    assert shifted.n_per_spin == pytest.approx(.5)

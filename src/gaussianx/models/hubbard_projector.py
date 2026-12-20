@@ -98,6 +98,9 @@ def project(
 ) -> Projection:
     r"""Sample a finite imaginary-time projector using local heat-bath sweeps.
 
+    Use `observable.mcmc.diagnostics` on a sequence of sweep averages
+    to estimate the autocorrelation time and the standard error.
+
     Parameters
     ----------
     key : Array
