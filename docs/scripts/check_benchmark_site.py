@@ -258,7 +258,7 @@ def check_theories(page, site):
         second for score in task["scores"]
         if not score["exclusion"] and second not in task["column_notes"]
     ]
-    check_scores(page, scores, task, group)
+    check_scores(page, scores, task, group, picker, second)
 
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(f"{url}?view-{key}=published,{second}#{task['anchor']}")
@@ -271,7 +271,7 @@ def check_theories(page, site):
     assert published.bounding_box()["x"] < theory.bounding_box()["x"]
 
 
-def check_scores(page, scores, task, group):
+def check_scores(page, scores, task, group, picker, selected):
     """Check the mean absolute errors and signed differences for one observable."""
     row = scores.locator("tr[data-observable]").filter(
         has=page.get_by_role("button", name=group["observable"], exact=True)
@@ -305,6 +305,19 @@ def check_scores(page, scores, task, group):
     assert numbers.locator("tbody td[title]").evaluate_all(
         "cells => cells.map(c => c.title)"
     ) == [p["id"] for p in measurements]
+    # The chosen prediction follows the measurement, including after a switch.
+    def check_first(key):
+        heading = numbers.locator("thead th.is-selected")
+        assert heading.count() == 1
+        assert numbers.locator("tbody tr").first.locator("td[title] + td.is-selected").count() == 1
+        assert heading.text_content().startswith(picker.locator("option:checked").inner_text())
+        assert picker.input_value() == key
+
+    check_first(selected)
+    picker.select_option(index=0)
+    check_first(next(iter(task["theories"])))
+    picker.select_option(selected)
+    check_first(selected)
     # The numerical view prints prediction minus experiment to five significant digits.
     actual = [
         float(s[2:].replace("−", "-"))
@@ -314,7 +327,7 @@ def check_scores(page, scores, task, group):
     expected = [
         value - p["value"]
         for p in measurements
-        for k in task["theories"]
+        for k in dict.fromkeys([selected, *task["theories"]])
         if (value := p["predictions"][k]["prediction"]) is not None
     ]
     assert actual and all(

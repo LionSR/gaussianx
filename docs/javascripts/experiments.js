@@ -74,7 +74,7 @@
     return a.finding === "inconclusive" && a.diagnostic?.source === "prediction";
   }
 
-  function byPoint(points, axes, methods, intervals) {
+  function byPoint(points, axes, methods, intervals, selected) {
     const table = element("table", undefined, "fig-values");
     const header = table.createTHead().insertRow();
     const used = axes.map((_, i) => i).filter(i => points.some(p => p.x[i] != null));
@@ -90,6 +90,7 @@
     for (const name of [...columns, "Experiment"]) column(name);
     for (const [key, name] of methods) {
       const th = column(name);
+      if (key === selected) th.classList.add("is-selected");
       const n = points.reduce((count, p) => {
         const state = p.predictions[key].finding;
         if (state === "inconclusive") count.unresolved++;
@@ -119,6 +120,7 @@
         const a = p.predictions[key];
         const td = tr.insertCell();
         td.dataset.label = methods.get(key);
+        if (key === selected) td.classList.add("is-selected");
         td.textContent = number(a.prediction);
         if (a.se != null) td.append(" ± " + number(a.se));
         if (a.residual != null) {
@@ -344,12 +346,20 @@
       }
     }
 
+    const theory = host.closest("[data-task]").querySelector("select.fig-theory");
+
     function numbers() {
       series.select.hidden = true;
       help.textContent = chart.inversion
         ? "Opposite displacements count once. Δ is prediction minus experiment."
         : "All settings. Δ is prediction minus experiment.";
-      plot.replaceChildren(byPoint(points, axes, methods, intervals));
+      // Keep the experiment and the chosen prediction adjacent even in a wide table.
+      const key = theory?.value;
+      const order = methods.has(key) ? new Map([[key, methods.get(key)], ...methods]) : methods;
+      const top = plot.querySelector(".fig-numbers")?.scrollTop ?? 0;
+      const table = byPoint(points, axes, order, intervals, key);
+      plot.replaceChildren(table);
+      table.scrollTop = top;
     }
 
     async function draw() {
@@ -405,12 +415,15 @@
       }
     });
     const theme = new MutationObserver(() => { if (mode !== "numbers") draw(); });
+    const follow = () => { if (mode === "numbers") numbers(); };
+    theory?.addEventListener("change", follow);
     resize.observe(host);
     theme.observe(document.body, {attributes: true, attributeFilter: ["data-md-color-scheme"]});
     return () => {
       ++version;
       resize.disconnect();
       theme.disconnect();
+      theory?.removeEventListener("change", follow);
       view?.finalize();
     };
   }

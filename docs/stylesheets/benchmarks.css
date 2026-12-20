@@ -693,6 +693,27 @@
 
 .fig-scores .table-data {
   overflow-x: auto;
+  isolation: isolate;
+}
+
+/* Keep one scroll area for the labels, results and expanded measurements. */
+.md-typeset .fig-scores .md-typeset__scrollwrap {
+  overflow: visible;
+}
+
+@container experiment (width > 32rem) {
+  .fig-scores table:not([class]) > :is(thead, tbody) > tr > th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--md-default-bg-color);
+  }
+
+  .fig-point-view {
+    position: sticky;
+    inset-inline-start: 0;
+    width: min(100%, 100cqi);
+  }
 }
 
 .md-typeset .fig-scores :is(.md-typeset__table, .md-typeset__scrollwrap) {
@@ -921,6 +942,10 @@
   white-space: nowrap;
   text-align: end;
   vertical-align: top;
+}
+
+.md-typeset .fig-values thead th.is-selected {
+  background: color-mix(in srgb, var(--blue) 6%, var(--paper));
 }
 
 .md-typeset .fig-values thead th {
