@@ -1,16 +1,25 @@
 ---
 import Page from "../../../components/Page.astro";
+import { config } from "../../../lib/files.ts";
 import { pages } from "../../../lib/site.ts";
 import { url, markup } from "../../../lib/markup.ts";
+const { experiments: expProtocol } = config<{ experiments: string }>("protocol");
 const experiments = Object.values(pages).filter((p) => p.experiment_group);
-const headings = experiments.map((p) => ({
-  text: p.title,
-  slug: p.illustration,
-  depth: 2,
-}));
+const headings = [
+  ...experiments.map((p) => ({
+    text: p.title,
+    slug: p.illustration,
+    depth: 2,
+  })),
+  { text: "Comparison protocol", slug: "comparison-protocol", depth: 2 },
+];
 ---
 
 <Page title="Experiments" headings={headings}>
+  <p>
+    Benchmarks comparing variational and exact methods directly against published experimental
+    measurements, following the protocol below.
+  </p>
   {experiments.map((page, i) => {
     const dest = url("benchmarks/" + page.slug + "/");
     const results = new Set(Array.from(page.experiments.values(), (task) => task.anchor));
@@ -34,4 +43,6 @@ const headings = experiments.map((p) => ({
       </>
     );
   })}
+  <h2 id="comparison-protocol">Comparison protocol</h2>
+  <Fragment set:html={markup(expProtocol, "docs/benchmarks/experiments/index.md")} />
 </Page>

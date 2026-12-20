@@ -41,7 +41,31 @@ def mode_entropy(D_b: Array) -> Array:
     return D_b * jnp.exp(-D_b) / norm - jnp.log(norm)
 
 
-def _blocked_indices(n_modes: int, sites) -> Array:
+def mode_free_energy(omega: Array, beta: Array) -> Array:
+    r"""Harmonic-oscillator free energy per mode $\frac{1}{2}\omega + \beta^{-1}\ln(1 - e^{-\beta\omega})$ ($\hbar = k_B = 1$).
+
+    Handles large $\beta\omega$ and the zero-temperature limit ($\beta = \infty$) without
+    underflow or NaN derivatives.
+    """
+    w = jnp.asarray(omega)
+    b = jnp.asarray(beta)
+    dtype = jnp.result_type(w, b, 0.0)
+    w = w.astype(dtype)
+    b = b.astype(dtype)
+    finite_pos = jnp.isfinite(b) & (b > 0)
+    safe_b = jnp.where(finite_pos, b, jnp.ones_like(b))
+    eps_x = jnp.asarray(1.0e-14 if dtype == jnp.float64 else 1.0e-6, dtype=dtype)
+    floor = jnp.asarray(1.0e-300 if dtype == jnp.float64 else 1.0e-30, dtype=dtype)
+    x = jnp.maximum(safe_b * w, eps_x)
+    thermal = jnp.where(
+        finite_pos,
+        jnp.log(jnp.maximum(-jnp.expm1(-x), floor)) / safe_b,
+        jnp.zeros((), dtype=dtype),
+    )
+    return 0.5 * w + thermal
+
+
+def blocked_indices(n_modes: int, sites) -> Array:
     """Return blocked `(sites, sites + n_modes)` index vector for subsystem slicing."""
     idx = jnp.asarray(sites, dtype=jnp.int32)
     return jnp.concatenate((idx, idx + n_modes))
@@ -49,21 +73,77 @@ def _blocked_indices(n_modes: int, sites) -> Array:
 
 def _slice_blocked_matrix(matrix: Array, sites) -> Array:
     """Extract the `(..., 2*|sites|, 2*|sites|)` blocked submatrix for `sites`."""
-    idx2 = _blocked_indices(matrix.shape[-1] // 2, sites)
+    idx2 = blocked_indices(matrix.shape[-1] // 2, sites)
     return matrix[..., idx2, :][..., :, idx2]
 
 
-def _apply_sigma(matrix: Array, axis: int = -2) -> Array:
+def apply_sigma(matrix: Array, axis: int = -2) -> Array:
     r"""Apply $\sigma$ to rows ($\sigma M$) or columns ($M \sigma^{\mathsf{T}}$) without a dense product."""
     x, p = jnp.split(matrix, 2, axis=axis)
     return jnp.concatenate((p, -x), axis=axis)
 
 
+def symplectic_matrix(n: int, dtype=jnp.float64) -> Array:
+    r"""Standard blocked symplectic matrix $\sigma = \begin{pmatrix} 0 & I_n \\ -I_n & 0 \end{pmatrix}$ of shape `(2*n, 2*n)`."""
+    return apply_sigma(jnp.eye(2 * n, dtype=dtype))
+
+
+def symplectic_inverse(S: Array) -> Array:
+    r"""Exact inverse $S^{-1} = -\sigma S^{\mathsf{T}} \sigma$ for $S \in \mathrm{Sp}(2N, \mathbb{R})$."""
+    # apply_sigma(..., axis=-1) multiplies by sigma^T = -sigma, so
+    # apply_sigma(apply_sigma(S.mT), axis=-1) == (sigma S^T)(-sigma) == -sigma S^T sigma == S^{-1}.
+    return apply_sigma(apply_sigma(S.mT), axis=-1)
+
+
 def _symplectic_problem(matrix: Array) -> tuple[Array, Array]:
     r"""For $M = L L^{\mathsf{T}}$, return $\sigma L$ and Hermitian $i L^{\mathsf{T}} \sigma L$, similar to $i \sigma M$."""
     L = jnp.linalg.cholesky(matrix)
-    sigma_L = _apply_sigma(L)
+    sigma_L = apply_sigma(L)
     return sigma_L, 1j * (L.mT @ sigma_L)
+
+
+def normal_moments(Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array, Array]:
+    r"""Return $(\alpha, \rho, \kappa)$ with $\alpha_i = \langle b_i \rangle$, $\rho_{ij} = \langle b_i^\dagger b_j \rangle$, $\kappa_{ij} = \langle b_i b_j \rangle$.
+
+    Supports arbitrary leading batch axes on `Delta_R` `(..., 2*N)` and `Gamma_b` `(..., 2*N, 2*N)`.
+    """
+    dx, dp = jnp.split(Delta_R, 2, axis=-1)
+    n = dx.shape[-1]
+    alpha = 0.5 * (dx + 1j * dp)
+    Gxx = Gamma_b[..., :n, :n]
+    Gpp = Gamma_b[..., n:, n:]
+    Gxp = Gamma_b[..., :n, n:]
+    Gpx = Gamma_b[..., n:, :n]
+    eye = jnp.eye(n, dtype=Gamma_b.dtype)
+    rho = (
+        0.25 * (Gxx + Gpp + 1j * (Gxp - Gpx))
+        - 0.5 * eye
+        + alpha.conj()[..., :, None] * alpha[..., None, :]
+    )
+    kap = (
+        0.25 * (Gxx - Gpp + 1j * (Gxp + Gpx))
+        + alpha[..., :, None] * alpha[..., None, :]
+    )
+    return alpha, rho, kap
+
+
+def quartic_normal_matrix(Delta_R: Array, Gamma_b: Array) -> Array:
+    r"""Return the normal-ordered quartic matrix $q_{ij} = \langle b_i^\dagger b_j^\dagger b_j b_i \rangle_G$.
+
+    Uses polynomial `real**2 + imag**2` norms so derivatives remain smooth at vacuum.
+    Supports arbitrary leading batch axes.
+    """
+    alpha, rho, kap = normal_moments(Delta_R, Gamma_b)
+    n_vec = jnp.real(jnp.diagonal(rho, axis1=-2, axis2=-1))
+    a2 = alpha.real**2 + alpha.imag**2
+    abs2_rho = rho.real**2 + rho.imag**2
+    abs2_kap = kap.real**2 + kap.imag**2
+    return (
+        n_vec[..., :, None] * n_vec[..., None, :]
+        + abs2_rho
+        + abs2_kap
+        - 2.0 * (a2[..., :, None] * a2[..., None, :])
+    )
 
 
 def thermal_covariance(Omega_b: Array) -> Array:
@@ -118,8 +198,8 @@ def entropy(Gamma_b: Array) -> Array:
 
 def purity_defect(Gamma_b: Array) -> Array:
     r"""Return $\max |\Gamma_b \sigma \Gamma_b - \sigma|$, vanishing identically for a pure state."""
-    sigma = _apply_sigma(jnp.eye(Gamma_b.shape[-1], dtype=Gamma_b.dtype))
-    return jnp.max(abs(-_apply_sigma(Gamma_b, axis=-1) @ Gamma_b - sigma), (-2, -1))
+    sigma = symplectic_matrix(Gamma_b.shape[-1] // 2, dtype=Gamma_b.dtype)
+    return jnp.max(abs(-apply_sigma(Gamma_b, axis=-1) @ Gamma_b - sigma), (-2, -1))
 
 
 def log_purity(Gamma_b: Array) -> Array:
@@ -146,7 +226,7 @@ def retract_pure_covariance(Gamma_b: Array, *, min_eig: float = 1e-6) -> Array:
     G_spd = (V * w[..., None, :]) @ V.mT
     G_spd = 0.5 * (G_spd + G_spd.mT)
     L = jnp.linalg.cholesky(G_spd)
-    H = 1j * (L.mT @ _apply_sigma(L))
+    H = 1j * (L.mT @ apply_sigma(L))
     energies, vectors = jnp.linalg.eigh(H)
     n = n2 // 2
     nu = energies[..., n:]
@@ -156,29 +236,15 @@ def retract_pure_covariance(Gamma_b: Array, *, min_eig: float = 1e-6) -> Array:
     return 0.5 * (G_pure + G_pure.mT)
 
 
-def pure_covariance_from_xk(X: Array, K: Array) -> Array:
-    r"""Construct exact pure bosonic covariance $\Gamma_b = \begin{pmatrix} X & X K \\ K X & X^{-1} + K X K \end{pmatrix}$."""
-    n = X.shape[-1]
-    X_sym = 0.5 * (X + X.mT)
-    K_sym = 0.5 * (K + K.mT)
-    L = jnp.linalg.cholesky(X_sym)
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
-    Linv = solve_triangular(L, eye, lower=True)
-    P = Linv.mT @ Linv
-    Y = X_sym @ K_sym
-    Z = P + K_sym @ Y
-    Z = 0.5 * (Z + Z.mT)
-    top = jnp.concatenate((X_sym, Y), axis=-1)
-    bot = jnp.concatenate((Y.mT, Z), axis=-1)
-    return jnp.concatenate((top, bot), axis=-2)
+def siegel_factors(
+    Gamma_b: Array,
+) -> tuple[Array, Array, Array, Array, Array, Array]:
+    r"""Extract Siegel / Cholesky factors `(X, L, Linv, P, K, log_det_X)` from a pure covariance $\Gamma_b$.
 
-
-def retract_pure_siegel(Gamma_b: Array) -> Array:
-    r"""Siegel/Cholesky projection onto exact symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$.
-
-    Preserves the position-wavefunction width $A = X^{-1} - i K$ identically, leaving
-    position-gauge overlaps, matrix elements, and energies unchanged to machine precision.
-    Supports arbitrary leading batch axes `(..., 2*N_b, 2*N_b)`.
+    Here $X = \mathrm{sym}(\Gamma_{xx}) = L L^{\mathsf{T}}$, $L_{\mathrm{inv}} = L^{-1}$,
+    $P = X^{-1} = L_{\mathrm{inv}}^{\mathsf{T}} L_{\mathrm{inv}}$,
+    $K = \mathrm{sym}(P \Gamma_{xp})$, and $\ln\det X = 2 \sum_i \ln L_{ii}$.
+    Supports arbitrary leading batch axes `(..., 2*N, 2*N)`.
     """
     n = Gamma_b.shape[-1] // 2
     X = 0.5 * (Gamma_b[..., :n, :n] + Gamma_b[..., :n, :n].mT)
@@ -189,12 +255,61 @@ def retract_pure_siegel(Gamma_b: Array) -> Array:
     P = Linv.mT @ Linv
     K = P @ Y
     K = 0.5 * (K + K.mT)
-    Y_p = X @ K
-    Z_p = P + K @ Y_p
-    Z_p = 0.5 * (Z_p + Z_p.mT)
-    top = jnp.concatenate((X, Y_p), axis=-1)
-    bot = jnp.concatenate((Y_p.mT, Z_p), axis=-1)
+    log_det_X = 2.0 * jnp.sum(jnp.log(jnp.linalg.diagonal(L)), axis=-1)
+    return X, L, Linv, P, K, log_det_X
+
+
+def pure_covariance_from_xk(
+    X: Array, K: Array, *, P: Array | None = None
+) -> Array:
+    r"""Construct exact pure bosonic covariance $\Gamma_b = \begin{pmatrix} X & X K \\ K X & X^{-1} + K X K \end{pmatrix}$.
+
+    Pass precomputed $P = X^{-1}$ when already available (for example from `siegel_factors`)
+    to avoid a second Cholesky factorization.
+    """
+    X_sym = 0.5 * (X + X.mT)
+    K_sym = 0.5 * (K + K.mT)
+    if P is None:
+        n = X_sym.shape[-1]
+        L = jnp.linalg.cholesky(X_sym)
+        eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
+        Linv = solve_triangular(L, eye, lower=True)
+        P = Linv.mT @ Linv
+    Y = X_sym @ K_sym
+    Z = P + K_sym @ Y
+    Z = 0.5 * (Z + Z.mT)
+    top = jnp.concatenate((X_sym, Y), axis=-1)
+    bot = jnp.concatenate((Y.mT, Z), axis=-1)
     return jnp.concatenate((top, bot), axis=-2)
+
+
+def pure_covariance_from_cholesky(L: Array) -> Array:
+    r"""Construct block-diagonal pure covariance $\mathrm{diag}((L L^{\mathsf{T}})^{-1},\, L L^{\mathsf{T}})$ from lower-triangular `L`.
+
+    Computes $L^{-1}$ via `solve_triangular` so the $x$-block is $L^{-\mathsf{T}} L^{-1}$
+    and the $p$-block is $L L^{\mathsf{T}}$, satisfying $\Gamma_b \sigma \Gamma_b = \sigma$.
+    Supports arbitrary leading batch axes `(..., N, N)`.
+    """
+    n = L.shape[-1]
+    eye = jnp.broadcast_to(jnp.eye(n, dtype=L.dtype), L.shape)
+    inv_L = solve_triangular(L, eye, lower=True)
+    xx = inv_L.mT @ inv_L
+    pp = L @ L.mT
+    zero = jnp.zeros_like(pp)
+    top = jnp.concatenate((xx, zero), axis=-1)
+    bot = jnp.concatenate((zero, pp), axis=-1)
+    return jnp.concatenate((top, bot), axis=-2)
+
+
+def retract_pure_siegel(Gamma_b: Array) -> Array:
+    r"""Siegel/Cholesky projection onto exact symplectic purity $\Gamma_b \sigma \Gamma_b = \sigma$.
+
+    Preserves the position-wavefunction width $A = X^{-1} - i K$ identically, leaving
+    position-gauge overlaps, matrix elements, and energies unchanged to machine precision.
+    Supports arbitrary leading batch axes `(..., 2*N_b, 2*N_b)`.
+    """
+    X, _, _, P, K, _ = siegel_factors(Gamma_b)
+    return pure_covariance_from_xk(X, K, P=P)
 
 
 def symplectic_geodesic_retract(
@@ -237,7 +352,7 @@ def symplectic_geodesic_retract(
         tr = G[..., 0, 0] + G[..., 1, 1]
         s = jnp.sqrt(jnp.maximum(tr + 2.0, jnp.asarray(4.0, dtype=dtype)))
         G_half = (G + eye) / s[..., None, None]
-        G_inv = _apply_sigma(_apply_sigma(G, axis=-2), axis=-1)
+        G_inv = apply_sigma(apply_sigma(G, axis=-2), axis=-1)
         G_mhalf = (G_inv + eye) / s[..., None, None]
 
         M = G_mhalf @ dG @ G_mhalf
@@ -273,9 +388,9 @@ def symplectic_geodesic_retract(
         return G_new / jnp.sqrt(jnp.maximum(det_new, jnp.asarray(1.0e-30, dtype=dtype)))[..., None, None]
 
     # General N_b > 1: exact symplectic congruence S Gamma_b S^T with K in sp(2 N_b, R).
-    dG_sig_G = dG @ _apply_sigma(G, axis=-2)
+    dG_sig_G = dG @ apply_sigma(G, axis=-2)
     A = 0.5 * (dG_sig_G + dG_sig_G.mT)
-    K = 0.5 * _apply_sigma(A, axis=-1)
+    K = 0.5 * apply_sigma(A, axis=-1)
     a_mat = step_arr[..., None, None] if step_arr.ndim > 0 else step_arr
     S = jax.scipy.linalg.expm(a_mat * K)
     G_new = S @ G @ S.mT
@@ -283,7 +398,7 @@ def symplectic_geodesic_retract(
     L = jnp.linalg.cholesky(G_new)
     eye_n2 = jnp.broadcast_to(jnp.eye(n2, dtype=dtype), G_new.shape)
     inv_L = jax.lax.linalg.triangular_solve(L, eye_n2, left_side=True, lower=True)
-    sig_inv_LT = _apply_sigma(inv_L.mT, axis=-2)
+    sig_inv_LT = apply_sigma(inv_L.mT, axis=-2)
     G_pol = 0.5 * (G_new + sig_inv_LT @ sig_inv_LT.mT)
     return 0.5 * (G_pol + G_pol.mT)
 
@@ -294,13 +409,13 @@ def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
     Pass $\Omega_{\mathrm{MF}} = \Omega_0 - T \Omega_b$ at fixed temperature, or the
     energy field $h_b$ for pure states. No thermal logarithm is needed on a pure covariance.
     """
-    rotated = _apply_sigma(_apply_sigma(Omega_MF), axis=-1)
+    rotated = apply_sigma(apply_sigma(Omega_MF), axis=-1)
     return rotated - Gamma_b @ Omega_MF @ Gamma_b
 
 
 def real_time_rhs(Gamma_b: Array, h_b: Array) -> Array:
     r"""Fixed-frame $\partial_t \Gamma_b = \sigma h_b \Gamma_b - \Gamma_b h_b \sigma$ (`1707.05902`, E29)."""
-    term = _apply_sigma(h_b @ Gamma_b)
+    term = apply_sigma(h_b @ Gamma_b)
     return term + term.mT
 
 

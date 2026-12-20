@@ -21,6 +21,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
+from . import bosons
+
 
 def _blocks(Gamma_b):
     n = Gamma_b.shape[-1] // 2
@@ -32,13 +34,8 @@ def _logdet_cholesky(L):
 
 
 def _width(Gamma_b):
-    X, Y = _blocks(Gamma_b)
-    L = jnp.linalg.cholesky(X)
-    eye = jnp.broadcast_to(jnp.eye(X.shape[-1], dtype=L.dtype), L.shape)
-    inv = solve_triangular(L, eye, lower=True)
-    P = inv.mT @ inv
-    K = P @ Y
-    return P - 0.5j * (K + K.mT), _logdet_cholesky(L)
+    _, _, _, P, K, log_det_X = bosons.siegel_factors(Gamma_b)
+    return P - 1j * K, log_det_X
 
 
 @jax.custom_jvp

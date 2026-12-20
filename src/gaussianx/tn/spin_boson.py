@@ -459,7 +459,6 @@ def _get_trs_lbfgs_kernel(
 ):
     """Compile and cache pure-JAX TRS L-BFGS boson optimizer for `(N_b, N)`."""
     eye_b = jnp.eye(N_b, dtype=jnp.float64)
-    idx_r, idx_c = np.tril_indices(N_b)
 
     def _unpack_gamma(g_param: Array) -> tuple[Array, Array]:
         if squeezing == "none":
@@ -467,10 +466,7 @@ def _get_trs_lbfgs_kernel(
         if squeezing == "diagonal":
             d_pp = jnp.exp(jnp.clip(g_param, -6.0, 6.0))
             return jnp.diag(d_pp), jnp.diag(1.0 / d_pp)
-        L = jnp.zeros((N_b, N_b), dtype=jnp.float64).at[idx_r, idx_c].set(g_param)
-        diag_pos = jnp.exp(jnp.clip(jnp.diagonal(L), -6.0, 6.0))
-        L = L.at[jnp.arange(N_b), jnp.arange(N_b)].set(diag_pos)
-        G_pp = 0.5 * (L @ L.T + (L @ L.T).T)
+        G_pp = _spd_from_lower_tri(g_param, N_b)
         Lc = jnp.linalg.cholesky(G_pp + 1e-14 * eye_b)
         Linv = jax.lax.linalg.triangular_solve(Lc, eye_b, left_side=True, lower=True)
         G_xx = Linv.T @ Linv

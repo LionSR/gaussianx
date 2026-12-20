@@ -15,8 +15,8 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
 - **Solvers, seeds & analysis:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`,
   `two_impurity_kondo_seed`, `bcs_gap_profile`, `bcs_parity_seeds`, `anderson_seed`,
   `solve_parity_ground`, `evolve_parity_quench`, `bethe_ansatz_magnetization`
-  (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`, `extract_kondo_length`,
-  `harmonic_dc_ac`, and `differential_conductance`.
+  (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`, `yosida_spin_correlation_z`,
+  `extract_kondo_length`, `harmonic_dc_ac`, and `differential_conductance`.
 
 **Mode-ordering conventions** (matching gaussianx `SpinParityDecoupling`):
 
@@ -34,6 +34,7 @@ from .analytics import (
     extract_kondo_length,
     harmonic_dc_ac,
     yosida_anisotropic_energy_and_m,
+    yosida_spin_correlation_z,
 )
 from .anderson import AndersonParityHamiltonian, anderson_chain
 from .d4 import (
@@ -109,4 +110,5 @@ __all__ = [
     "two_lead_kondo_chain",
     "unfold_spin_correlations",
     "yosida_anisotropic_energy_and_m",
+    "yosida_spin_correlation_z",
 ]

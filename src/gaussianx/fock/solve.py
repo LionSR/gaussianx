@@ -451,17 +451,9 @@ def partial_trace(
     raise TypeError(f"Unsupported space type {type(space).__name__} in partial_trace.")
 
 
-def _entropy_scale(units: str) -> float:
-    if units == "nats":
-        return 1.0
-    if units == "bits":
-        return 1.0 / math.log(2.0)
-    raise ValueError(f"Unknown entropy units {units!r}; expected 'nats' or 'bits'.")
-
-
 def vn_entropy(rho: Array, *, units: str = "nats") -> Array:
     r"""Exact von Neumann entropy $S(\rho) = -\mathrm{Tr}(\rho \ln \rho)$ (`"nats"` or `"bits"`)."""
-    scale = _entropy_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     M = jnp.asarray(rho)
     tr = jnp.trace(M)
     M_n = M / jnp.where(jnp.abs(tr) > 0.0, tr, 1.0)
@@ -470,7 +462,7 @@ def vn_entropy(rho: Array, *, units: str = "nats") -> Array:
 
 def renyi2_entropy(rho: Array, *, units: str = "nats") -> Array:
     r"""Exact Rényi-2 entropy $S_2(\rho) = -\ln \mathrm{Tr}(\rho^2)$ (`"nats"` or `"bits"`)."""
-    scale = _entropy_scale(units)
+    scale = fermions.entropy_unit_scale(units)
     M = jnp.asarray(rho)
     tr = jnp.trace(M)
     M_n = M / jnp.where(jnp.abs(tr) > 0.0, tr, 1.0)

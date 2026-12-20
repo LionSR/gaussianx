@@ -829,14 +829,14 @@ def _kappa_np(
     B_bare: np.ndarray,
     W_x: np.ndarray,
     G_pp: np.ndarray,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     K_w = W_x.T @ G_pp @ W_x
     d_w = np.diag(K_w)
     fc = np.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
     M_eff = B_bare * fc
     L_M = np.diag(np.sum(M_eff, axis=1)) - M_eff
     kappa = 4.0 * (W_x @ L_M @ W_x.T)
-    return 0.5 * (kappa + kappa.T)
+    return 0.5 * (kappa + kappa.T), L_M
 
 
 def natural_gradient_phonon_step(
@@ -901,13 +901,7 @@ def natural_gradient_phonon_step(
     B_bare = np.where(off_mask, np.real(t_use * rho_arr), 0.0)
     B_bare = 0.5 * (B_bare + B_bare.T)
 
-    K_w = W_cur.T @ G_pp_cur @ W_cur
-    d_w = np.diag(K_w)
-    fc = np.exp(K_w - 0.5 * (d_w[:, None] + d_w[None, :]))
-    M_eff = B_bare * fc
-    L_M = np.diag(np.sum(M_eff, axis=1)) - M_eff
-    kappa = 4.0 * (W_cur @ L_M @ W_cur.T)
-    kappa = 0.5 * (kappa + kappa.T)
+    kappa, L_M = _kappa_np(B_bare, W_cur, G_pp_cur)
     om_minus_k = 0.5 * ((om - kappa) + (om - kappa).T)
     min_soft_eig = float(np.linalg.eigvalsh(om_minus_k)[0])
 
@@ -996,7 +990,7 @@ def natural_gradient_phonon_step(
 
     dtau_used = alpha if accepted else 0.0
     if accepted:
-        kappa_new = _kappa_np(B_bare, W_new, G_pp_new)
+        kappa_new, _ = _kappa_np(B_bare, W_new, G_pp_new)
         min_soft_new = float(
             np.linalg.eigvalsh(0.5 * ((om - kappa_new) + (om - kappa_new).T))[0]
         )

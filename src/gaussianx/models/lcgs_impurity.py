@@ -8,10 +8,12 @@ rank.
 
 import math
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..minimizers.lcgs import perturb_sites, spin_flip_pair
 from ..operator import fermion_quadratic_word, fermion_spin_exchange_word
 from ..vqs import GaussianSum, SpinSlater
 
@@ -87,30 +89,34 @@ def two_channel_kondo(t_mat: Array, J: float | Array):
     return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat, sites=(0, 1, L))
 
 
+def _rng_to_key(rng: np.random.Generator | Array) -> Array:
+    if isinstance(rng, np.random.Generator):
+        return jax.random.key(int(rng.integers(0, 2**31 - 1)))
+    return rng
+
+
 def cayley_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
     r"""Random $\mathrm{SO}(n)$ Cayley rotation $Q = (I - A/2)^{-1}(I + A/2)$ with $\lVert A \rVert_F$ = `scale`."""
     if n <= 1:
         return np.eye(n, dtype=np.float64)
-    G = rng.normal(size=(n, n))
-    A = G - G.T
-    norm_a = float(np.linalg.norm(A))
-    if norm_a > 0.0:
-        A = (scale / norm_a) * A
-    return np.linalg.solve(np.eye(n) - 0.5 * A, np.eye(n) + 0.5 * A)
+    with jax.enable_x64():
+        return np.asarray(
+            perturb_sites(
+                jnp.eye(n, dtype=jnp.float64),
+                slice(None),
+                _rng_to_key(rng),
+                scale=scale,
+            ),
+            dtype=np.float64,
+        )
 
 
 def rotated_branch(
     parent: SpinSlater, rng: np.random.Generator, *, scale: float = 0.35, win: int = 16
 ) -> SpinSlater:
     r"""Copy of `parent` with independent Cayley rotations of both spin orbitals on the first `win` sites."""
-    down = np.asarray(parent.down).copy()
-    up = np.asarray(parent.up).copy()
-    w = min(down.shape[-2], win)
-    Qd = cayley_rotation(w, rng, scale)
-    Qu = cayley_rotation(w, rng, scale)
-    down[:w, :] = Qd @ down[:w, :]
-    up[:w, :] = Qu @ up[:w, :]
-    return SpinSlater(down=jnp.asarray(down), up=jnp.asarray(up))
+    w = min(parent.down.shape[-2], win)
+    return perturb_sites(parent, slice(0, w), _rng_to_key(rng), scale=scale, spin="both")
 
 
 def siam_seed(t_mat: np.ndarray) -> GaussianSum:
@@ -132,16 +138,32 @@ def siam_expand(state: GaussianSum, R: int, seed: int = 7) -> GaussianSum:
     r"""Grow a superposition of `SpinSlater` branches to rank `R` with equal coefficients.
 
     A single branch is first paired with its spin flip. Further branches rotate the first
-    one near the impurity (`rotated_branch`) and again come in spin-flipped pairs.
+    one near the impurity (`perturb_sites`) and again come in spin-flipped pairs.
     """
-    branches = [state.branch(i) for i in range(state.n_branches)]
-    if len(branches) == 1 and R >= 2:
-        branches.append(SpinSlater(down=branches[0].up, up=branches[0].down))
-    rng = np.random.default_rng(seed)
-    while len(branches) < R:
-        new = rotated_branch(branches[0], rng)
-        branches += [new, SpinSlater(down=new.up, up=new.down)]
-    return GaussianSum.from_branches(jnp.ones((R,), dtype=jnp.float64), branches[:R])
+    b0 = state.branch(0)
+    w = min(b0.down.shape[-2], 16)
+    coeffs = jnp.ones((R,), dtype=jnp.finfo(b0.down.dtype).dtype)
+    if state.n_branches == 1:
+        return spin_flip_pair(
+            b0,
+            coeffs=coeffs,
+            target_branches=R,
+            sites=slice(0, w),
+            key=jax.random.key(seed),
+            scale=0.35,
+        )
+    branches = [state.branch(i) for i in range(min(state.n_branches, R))]
+    n_add = R - len(branches)
+    if n_add > 0:
+        extra = spin_flip_pair(
+            b0,
+            target_branches=2 + n_add,
+            sites=slice(0, w),
+            key=jax.random.key(seed),
+            scale=0.35,
+        )
+        branches.extend(extra.branch(i) for i in range(2, 2 + n_add))
+    return GaussianSum.from_branches(coeffs, branches)
 
 
 def two_channel_kondo_seed(t_mat: np.ndarray, R: int, seed: int = 7) -> GaussianSum:
@@ -159,16 +181,12 @@ def two_channel_kondo_seed(t_mat: np.ndarray, R: int, seed: int = 7) -> Gaussian
     Ud0[1:, 1:] = v_bath[:, : L - 1]
     Uu0 = np.zeros((n_sites, L), dtype=np.float64)
     Uu0[1:, :] = v_bath[:, :L]
-    rng = np.random.default_rng(seed)
-    branches: list[SpinSlater] = []
-    for k in range((R + 1) // 2):
-        Ud, Uu = Ud0.copy(), Uu0.copy()
-        if k > 0:
-            Qd = cayley_rotation(n_sites - 1, rng, 0.85)
-            Qu = cayley_rotation(n_sites - 1, rng, 0.85)
-            Ud[1:, 1:] = Qd @ Ud0[1:, 1:]
-            Uu[1:, :] = Qu @ Uu0[1:, :]
-        branches.append(SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)))
-        if len(branches) < R:
-            branches.append(SpinSlater(down=jnp.asarray(Uu), up=jnp.asarray(Ud)))
-    return GaussianSum.from_branches(jnp.ones((R,), dtype=jnp.float64), branches)
+    base = SpinSlater(down=jnp.asarray(Ud0), up=jnp.asarray(Uu0))
+    return spin_flip_pair(
+        base,
+        coeffs=jnp.ones((R,), dtype=jnp.finfo(base.down.dtype).dtype),
+        target_branches=R,
+        sites=slice(1, None),
+        key=jax.random.key(seed),
+        scale=0.85,
+    )

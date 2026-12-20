@@ -68,11 +68,9 @@ for (const [kind, attr] of [
       : self.renderToken(tokens, i, options);
   };
 }
-export function badge(key: string, link = true) {
+export function badge(key: string) {
   const t = required(tags[key], `Unknown tag ${key}`);
-  const href = link && !["paper", "audit"].includes(t.kind);
-  const el = href ? "a" : "span";
-  return `<${el} class="bench-tag tone-${t.tone}" data-tag="${key}" data-tone="${t.tone}" title="${escape(t.meaning)}"${href ? ` href="${url("benchmarks/explore/")}?${t.kind}=${key}"` : ""}>${escape(t.label)}</${el}>`;
+  return `<span class="bench-tag tone-${t.tone}" data-tag="${key}" data-tone="${t.tone}" title="${escape(t.meaning)}">${escape(t.label)}</span>`;
 }
 
 export function markup(content: string, source: Page | string = "docs/README.md", inline = false) {

@@ -13,6 +13,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, _is_traced
+
 
 _STATIC_AUX_TYPES = (int, bool, str, type(None))
 
@@ -494,3 +496,56 @@ def factor_word(
         coeff=jnp.asarray(1.0),
         aux={"factor_index": factor_idx, "word": word},
     )
+
+
+def to_operator_sum(op: Any, **kwargs) -> OperatorSum:
+    r"""Normalize a supported Hamiltonian or operator into a Layer-2 `OperatorSum`.
+
+    Dispatches `OperatorSum` (returned unchanged), `OperatorWord` (wrapped in a
+    single-term `OperatorSum`), any Hamiltonian implementing `.to_operator_sum()`
+    (forwarding optional keyword arguments such as `boson_factor` / `fermion_factor`
+    on `DensityPhonon`), and `EffectiveHubbardHamiltonian` when `peierls_omega`
+    vanishes.
+    """
+    if isinstance(op, OperatorSum):
+        if kwargs:
+            raise TypeError(f"Unexpected keyword arguments {tuple(kwargs)} for OperatorSum.")
+        return op
+    if isinstance(op, OperatorWord):
+        if kwargs:
+            raise TypeError(f"Unexpected keyword arguments {tuple(kwargs)} for OperatorWord.")
+        return OperatorSum(
+            (op,),
+            constant=0.0,
+            sector=op.sector,
+            complex_frame=op.complex_frame,
+        )
+    if hasattr(op, "to_operator_sum"):
+        return op.to_operator_sum(**kwargs)
+    if isinstance(op, EffectiveHubbardHamiltonian):
+        if kwargs:
+            raise TypeError(
+                f"Unexpected keyword arguments {tuple(kwargs)} for EffectiveHubbardHamiltonian."
+            )
+        if op.peierls_omega is not None:
+            if (
+                _is_traced(op.peierls_omega)
+                or float(jnp.max(jnp.abs(op.peierls_omega))) > 1e-14
+            ):
+                raise NotImplementedError(
+                    "Nonzero density-dependent peierls_omega in EffectiveHubbardHamiltonian "
+                    "cannot be represented as a static OperatorSum."
+                )
+        t_eff = jnp.asarray(op.t_mat) + jnp.diag(jnp.asarray(op.h_n))
+        V_arr = jnp.asarray(op.V_nn)
+        V_sym = 0.5 * (V_arr + V_arr.T)
+        return OperatorSum(
+            (
+                fermion_quadratic_word(t_eff, kind="fermion_hopping", sector="fermion"),
+                OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=op.U_vec),
+                fermion_density_density_word(V_sym, sector="fermion"),
+            ),
+            constant=op.const_shift,
+            sector="fermion",
+        )
+    raise TypeError(f"Operator {type(op).__name__} cannot be converted to an OperatorSum.")
