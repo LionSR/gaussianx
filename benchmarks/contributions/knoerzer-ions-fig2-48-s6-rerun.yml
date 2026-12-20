@@ -1,0 +1,29 @@
+task: knoerzer-ions
+evidence: benchmarks/ions/fig2_points.csv
+comparison: >-
+  Partial 48-ion Fig. 2 scan and point-by-point Fig. S6 rerun of arXiv:2108.13730v2 using
+  benchmarks/ions/compute_figS6_and_fig2.py (--fig2-shard / --fig2-merge and --s6-point / --s6-merge).
+  For Fig. 2 (N = 48, nu = 1/2 and 1/4, 21 xi in [-3, 3], 16 log-spaced F_z in [0.8, 5.0], 8 Slater
+  starts per point, gtol = 1e-6, cap 10,000 extended to 17,000 for 22 ps starts via the resumable
+  L-BFGS prototype at commit 423cd181), 4,248 starts are stored in benchmarks/ions/fig2_starts.csv
+  (3,755 converged, 476 max_steps, 17 line_search). Across the 672 grid points, 415 are complete
+  (224/336 at nu = 1/2, 191/336 at nu = 1/4), 397 have a converged lowest start, and 18 complete
+  points have an unconverged lowest start (17 max_steps ps:0.5 starts whose lowest converged start is
+  already PS, plus 1 line_search point at nu = 1/2, xi = 3.0, F_z = 5.000 whose PS energy lies 6.397
+  below the six converged uniform starts). benchmarks/ions/fig2_boundaries.csv brackets 16 of 21
+  uniform-to-PS lines at nu = 1/2 (15 converged at both endpoints, 7 converged linear crossings:
+  2.755, 2.375, 2.018, 1.726, 1.497, 1.334 at xi = -2.7 to -1.2 and 1.934 at xi = 2.1; bracket
+  [4.425, 5.000] at xi = 3.0) and at nu = 1/4 brackets 11 uniform-to-pCDW lines (all converged) and
+  2 pCDW-to-PS lines (xi = -1.2 crossing 1.335 and xi = 0.0 in [1.154, 1.304]). For Fig. S6,
+  benchmarks/ions/s6_domain_wall.csv covers 34 points across N = 32, 48, 64, 96 (5, 13, 9, 7 points)
+  at xi = 3, nu = 1/2 from independent ps starts; at F_z = 8, sqrt(W_z,S46) = 2.99, 1.58, 1.10, 0.72
+  sites and at F_z = 5, 9.51, 5.53, 3.30 sites for N = 48, 64, 96.
+limits: >-
+  257 of 672 Fig. 2 grid points remain incomplete (112 at nu = 1/2, 145 at nu = 1/4, concentrated on
+  the PS side for F_z >= 1.2 and xi in [0, 2.4]), and 18 complete points retain an unconverged lowest
+  start. At nu = 1/4, the contrast > 0.3 classifier labels broad density-imbalanced states at xi >= -0.9
+  (|cdw| <= 0.011, adjacency 0.37 to 0.50) alongside staggered pCDW states at xi <= -1.2 (|cdw| >= 0.171).
+  All 34 Fig. S6 runs report SciPy L-BFGS-B success in 28 to 128 iterations under ftol = 1e-11 and
+  gtol = 1e-5, but 33 of 34 stopped on ftol above gtol = 1e-5 and 19 of 34 exceed 1e-4 (max 8.81e-4
+  at N = 96, F_z = 10), so the widths remain estimates with unresolved gradient convergence. Extending
+  Fig. S6 to 400 ions remains blocked on nested Pfaffian updates.
