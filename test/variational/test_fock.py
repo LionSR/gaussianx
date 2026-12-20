@@ -1116,6 +1116,56 @@ def test_normal_sector_density_lifts_probabilities_and_coherences():
 
 
 
+def test_normal_sector_density_derivative_at_equal_occupations():
+    """For two modes the one-particle block is C.T - det(C) I."""
+    with jax.enable_x64():
+        space = fock.FermionFock(2, 1)
+        eye = jnp.eye(2)
+        dC = jnp.array([[.4, .2+.1j], [.2-.1j, .7]])
+        weight = jnp.array([[.8, .2+.6j], [.2-.6j, -.3]])
+
+        def block(c):
+            return fock.normal_sector_density(c, space)
+
+        for p in (0., .5, 1.):
+            C = (p * eye).astype(dC.dtype)
+            expected = dC.T - p * jnp.trace(dC) * eye
+            _, tangent = jax.jvp(block, (C,), (dC,))
+            np.testing.assert_allclose(tangent, expected, rtol=0., atol=1e-14)
+            slope = jax.grad(lambda t: jnp.vdot(weight, block(C + t * dC)).real)(0.)
+            np.testing.assert_allclose(slope, jnp.vdot(weight, expected).real, atol=1e-14)
+
+
+def test_normal_sector_density_derivative_in_rotated_shells():
+    """Replacing columns of I-R by columns of R gives the sector minors."""
+    with jax.enable_x64():
+        m = 4
+        U, D = [jax.random.normal(jax.random.key(i), (m, m), dtype=jnp.complex128)
+                for i in (27, 55)]
+        U = jnp.linalg.qr(U)[0]
+        D = (D + D.conj().T) / 2
+        C = (U * jnp.array([.0, .35, .35, 1.])) @ U.conj().T
+        for k in (0, 2, 4):
+            space = fock.FermionFock(m, k)
+            occ = list(itertools.combinations(range(m), k))
+
+            def minors(c):
+                r = np.asarray(c.T)
+                out = np.empty((len(occ), len(occ)), dtype=complex)
+                for i, rows in enumerate(occ):
+                    for j, cols in enumerate(occ):
+                        matrix = np.eye(m) - r
+                        matrix[:, rows] = r[:, cols]
+                        out[i, j] = np.linalg.det(matrix)
+                return out
+
+            val, tangent = jax.jvp(lambda c: fock.normal_sector_density(c, space), (C,), (D,))
+            np.testing.assert_allclose(val, minors(C), atol=1e-13)
+            step = 1e-5
+            difference = (minors(C + step * D) - minors(C - step * D)) / (2 * step)
+            np.testing.assert_allclose(tangent, difference, rtol=0., atol=2e-9)
+
+
 def test_second_quantization_and_independent_occupation_probabilities():
     with jax.enable_x64():
         U, V = [jnp.linalg.qr(jax.random.normal(

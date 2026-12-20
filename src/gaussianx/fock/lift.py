@@ -11,7 +11,7 @@ transformation directly on Fock kets or density matrices.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import combinations
 import math
 from typing import Any
@@ -370,6 +370,15 @@ def occupation_probabilities(p: Array, space: FermionFock) -> Array:
     return jnp.prod(jnp.where(space.occupations > 0, p[..., None, :], 1 - p[..., None, :]), axis=-1)
 
 
+def _sector_basis(C: Array, space: FermionFock):
+    p, U = jnp.linalg.eigh(C.mT)
+    # The single basis ket of either extreme sector needs no phase.
+    if space.n_particles in (0, space.n_modes):
+        return p, U, jnp.ones((1, 1), dtype=U.dtype)
+    return p, U, orbital_lift(U, space)
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(1,))
 def normal_sector_density(C: Array, space: FermionFock) -> Array:
     r"""Block of a number-conserving Gaussian density matrix at fixed total number.
 
@@ -395,17 +404,43 @@ def normal_sector_density(C: Array, space: FermionFock) -> Array:
     $\prod_{i\in I}p_i\prod_{j\notin I}(1-p_j)$. Lift those eigenvectors
     by their Slater determinants. This construction includes zero and
     unit eigenvalues without forming a logarithm of the density matrix.
+
+    For a first variation in the natural basis, only the diagonal and
+    single orbital substitutions contribute. For a hop $j\to i$ the
+    difference of the two weights contains a factor $p_j-p_i$. Cancelling
+    it against the orbital rotation denominator leaves the signed hopping
+    entry times the probabilities of the unchanged modes. This polynomial
+    formula also holds when occupations coincide.
     """
     m, k = space.n_modes, space.n_particles
     C = jnp.asarray(C)
     if C.shape != (m, m) or not isinstance(k, int):
         raise ValueError("Expected (M, M) correlations and a fixed total particle number.")
-    p, U = jnp.linalg.eigh(C.mT)
-    weights = occupation_probabilities(p, space)
-    if k == 0 or k == m:
-        return weights.reshape(1, 1).astype(U.dtype)
-    rotation = orbital_lift(U, space)
-    return (rotation * weights) @ rotation.conj().T
+    p, _, rotation = _sector_basis(C, space)
+    return (rotation * occupation_probabilities(p, space)) @ rotation.conj().T
+
+
+@normal_sector_density.defjvp
+def _normal_sector_density_jvp(space, primals, tangents):
+    (C,), (dC,) = primals, tangents
+    p, U, rotation = _sector_basis(C, space)
+    # Match the Hermitian projection in eigh. Differentiate the density
+    # in the natural basis, without differentiating that basis itself.
+    delta = U.conj().T @ ((dC.mT + dC.conj()) / 2) @ U
+    weights, diagonal = jax.jvp(
+        lambda q: occupation_probabilities(q, space), (p,), (jnp.diag(delta).real,)
+    )
+    change = jnp.diag(diagonal).astype(delta.dtype)
+    if space.n_particles not in (0, space.n_modes):
+        src, dst, sign, i, j = space.hop_table
+        factors = jnp.where(space.occupations > 0, p, 1 - p)
+        modes = jnp.arange(space.n_modes)
+        skip = (modes == i[:, None]) | (modes == j[:, None])
+        spectators = jnp.prod(jnp.where(skip, 1, factors[src]), axis=1)
+        entry = sign.astype(p.dtype) * spectators * delta[i, j]
+        change = change.at[dst, src].set(entry, unique_indices=True)
+    value = (rotation * weights) @ rotation.conj().T
+    return value, rotation @ change @ rotation.conj().T
 
 
 def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:

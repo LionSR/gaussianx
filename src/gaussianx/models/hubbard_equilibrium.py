@@ -46,10 +46,14 @@ def _occupations(xi, gap, beta):
 def _observables(eps, u, mu, beta, n, f, e):
     density, anomalous = n.mean(), f.mean()
     energy = 2 * jnp.sum((eps + mu) * n) + eps.size * u * (density**2 + anomalous**2)
-    # At zero temperature an unpaired zero mode is still half occupied.
-    zero_temperature = jnp.isinf(beta)
-    mode = fermions.mode_entropy(jnp.where(zero_temperature, 0.0, beta) * e)
-    entropy = 2 * jnp.sum(jnp.where(zero_temperature & (e > 0), 0.0, mode))
+    if e is None:
+        # A pure angular state has no thermal mode occupations.
+        entropy = jnp.zeros_like(energy)
+    else:
+        # A Gibbs state retains half occupation of a zero mode as beta grows.
+        zero_temperature = jnp.isinf(beta)
+        mode = fermions.mode_entropy(jnp.where(zero_temperature, 0.0, beta) * e)
+        entropy = 2 * jnp.sum(jnp.where(zero_temperature & (e > 0), 0.0, mode))
     return Uniform(
         energy,
         energy - entropy / beta,
@@ -262,7 +266,7 @@ def uniform_descent(
         jnp.inf,
         (1 - jnp.cos(theta)) / 2,
         jnp.sin(theta) / 2,
-        jnp.zeros_like(eps),
+        None,
     )
     return solvers.SolveResult(
         theta, residual, steps, residual <= tol, observations.energy, aux=observations
