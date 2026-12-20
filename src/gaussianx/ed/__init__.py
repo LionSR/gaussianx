@@ -59,6 +59,7 @@ from .quspin_bridge import (
     build_quspin_basis,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
+    quspin_eta_squared,
     quspin_ground_state,
     to_quspin_hamiltonian,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
     "plan",
+    "quspin_eta_squared",
     "quspin_ground_state",
     "solve_problem",
     "to_netket_operator",

@@ -459,6 +459,70 @@ class QuSpinOperatorSpec:
     static: list[list[Any]]
 
 
+def quspin_eta_squared(
+    sublattice: Sequence[int] | Array,
+    *,
+    n_particles: tuple[int, int] | None = None,
+) -> QuSpinOperatorSpec:
+    r"""Hubbard pseudospin Casimir, with one staggered sign per site.
+
+    For $L$ sites, set $\eta_z=(N-L)/2$ and
+    $\eta^+=\sum_i \epsilon_i c^\dagger_{i\uparrow}c^\dagger_{i\downarrow}$.
+    The operator
+
+    $$
+    \boldsymbol{\eta}^2=\eta^+\eta^-+\eta_z(\eta_z-1)
+    $$
+
+    commutes with the Hubbard Hamiltonian for real hopping between opposite
+    sublattices, uniform onsite interaction and uniform chemical potential.
+    Within a given particle sector its eigenvalues are $\eta(\eta+1)$.
+
+    Parameters
+    ----------
+    sublattice
+        Signs $\epsilon_i=\pm1$, for example `lattice.sublattice_signs()`.
+    n_particles
+        Optional fixed $(N_\downarrow,N_\uparrow)$. This replaces the
+        $\eta_z$ term by a constant. Use that specification only in the
+        indicated particle sector. Omitting it gives the full operator.
+
+    Returns
+    -------
+    QuSpinOperatorSpec
+        Spinful static list for `to_quspin_hamiltonian`. At half filling
+        the fixed-sector expression consists solely of staggered pair hops.
+    """
+    signs = np.asarray(sublattice)
+    if signs.ndim != 1 or not signs.size or not np.isrealobj(signs) or not np.isin(signs, (-1, 1)).all():
+        raise ValueError("Provide a nonempty vector of sublattice signs ±1.")
+    L = signs.size
+    if n_particles is None:
+        # Expand (N-L)(N-L-2)/4 using n_i^2 = n_i for individual modes.
+        constant = L * (L + 2) / 4
+        diagonal = tuple((i, i, -(2 * L + 1) / 4) for i in range(2 * L))
+        density = tuple((i, j, 0.5) for i in range(2 * L) for j in range(i + 1, 2 * L))
+    else:
+        numbers = np.asarray(n_particles)
+        if (numbers.shape != (2,) or not np.issubdtype(numbers.dtype, np.integer)
+                or not np.all((0 <= numbers) & (numbers <= L))):
+            raise ValueError("Expected integer populations (down, up) between 0 and the site count.")
+        m = (int(numbers.sum()) - L) / 2
+        constant, diagonal, density = m * (m - 1), (), ()
+    canon = FermionCanonical(
+        n_modes=2 * L, spinful=True, constant=constant, one_body=diagonal,
+        pair_create=(), pair_annihilate=(), density_density=density, bilinear_products=(),
+        two_body_normal=tuple(
+            (L + i, i, j, L + j, float(x * y))
+            for i, x in enumerate(signs) for j, y in enumerate(signs)
+        ),
+    )
+    return QuSpinOperatorSpec(
+        kind="fermion", n_sites=L, n_modes=2 * L, spinful=True, spin=None, pauli=False,
+        static=_fermion_canonical_to_static(canon, tol=0.0),
+    )
+
+
 def operator_sum_to_quspin_spec(
     op: Any,
     *,
@@ -1442,6 +1506,7 @@ __all__ = [
     "build_quspin_basis",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
+    "quspin_eta_squared",
     "quspin_ground_state",
     "to_quspin_hamiltonian",
 ]
