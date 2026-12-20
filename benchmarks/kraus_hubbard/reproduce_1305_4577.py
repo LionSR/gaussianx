@@ -37,12 +37,14 @@ from gaussianx.models import kraus_hubbard as kh
 from gaussianx.observable import pairing_witness
 from gaussianx.solvers import SolveResult
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
-from gaussianx.experiment import Config, sweep, write_rows
+from gaussianx.experiment import Config, read_arrays, sweep, write_arrays, write_rows
 
 OUT_DIR = Path(__file__).resolve().parent
 WEB_DIR = OUT_DIR.parents[1] / "docs" / "assets" / "benchmarks" / "kraus_hubbard"
 SHAPE = (10, 10)
-CORR_CACHE = OUT_DIR / "1305_4577_corr6.npz"
+CORR_CACHE = OUT_DIR / "1305_4577_corr6.nc"
+# Dimension names of the cached 10 x 10 maps: displacement (dx, dy) and momentum index (kx, ky).
+DIMS = {"C_y": ("dx", "dy"), "A_y": ("dx", "dy"), "S_k": ("kx", "ky")}
 TABLE1_CSV = OUT_DIR / "1305_4577_table1.csv"
 TABLE1_DIR = OUT_DIR / "runs" / "table1_1305"
 
@@ -214,7 +216,7 @@ def run_table1_10x10() -> dict[str, np.ndarray]:
         "E_FSBS4_doped": np.asarray(fig2.metrics["E_FSBS4_doped"]),
         "converged": np.asarray(fig2.metrics["converged_FSBS4_doped"]),
     }
-    np.savez_compressed(CORR_CACHE, **corr_6)
+    write_arrays(CORR_CACHE, corr_6, DIMS)
     return corr_6
 
 
@@ -281,7 +283,7 @@ def make_figure(corr_6: dict[str, np.ndarray]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="1-to-1 reproduction of Kraus, Lewenstein & Cirac (arXiv:1305.4577)")
-    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1305_4577_corr6.npz")
+    parser.add_argument("--plot-only", action="store_true", help="Re-plot Fig. 2 from cached 1305_4577_corr6.nc")
     parser.add_argument("--force", action="store_true", help="Rebuild Table I and Fig. 2 from the point runs, running missing ones")
     parser.add_argument("--table1-point", type=int, metavar="I", help="Run only Table I point I (one task of a job array).")
     args = parser.parse_args()
@@ -291,7 +293,7 @@ def main() -> None:
             sweep([Table1Point(index=args.table1_point)], table1_point, root=TABLE1_DIR)
             return
         if args.plot_only or (not args.force and CORR_CACHE.exists()):
-            corr_6 = dict(np.load(CORR_CACHE, allow_pickle=False))
+            corr_6 = read_arrays(CORR_CACHE, as_dict=True)
         else:
             verify_h4_limits()
             verify_2x2_exact()
