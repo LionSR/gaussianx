@@ -25,19 +25,8 @@ papers:
       fig5: S4.F5
       fig6: S4.F6
       seciv: S4
-method_label: Shi, He, Liu & Zhang (2023) · Method and code
-
 citation: |-
   Y.-R. Shi, Y.-Y. He, R. Liu, and W. Zhang, *Gaussian variational method to Fermi–Hubbard model in one and two dimensions*, New J. Phys. **25**, 093049 (2023), [arXiv:2308.06700](https://arxiv.org/abs/2308.06700) (DOI `10.1088/1367-2630/acfbf2`).
-
-method: |-
-  The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
-
-modules: |-
-  `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
-
-compute: |-
-  The saved CPU calculations used double precision. The four stages took 20.3, 187.7, 7.7 and 112.3 seconds. The historical time for the second stage includes 186.4 seconds for five matrix product state checks. These are excluded from the comparison. The script now uses published MPS data only. The archives store observables, with no residual or stopping flag for each variational point. The imbalanced chain calculations keep the lowest of two spin-mixed starts and a separate collinear solution. The squares use one spin-mixed start at each imbalance. The other endpoints of the chain descents were not saved.
 
 notes:
   - id: note-compare-the-1d-curves-with-bethe-ansatz-and-identify-the-2d-reference-data
@@ -68,7 +57,15 @@ notes:
     body: |-
       The four archives contain [two-body binding](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage1_two_body.npz), [balanced rings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage2_1d.npz), [balanced squares](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage3_2d.nc), [spin imbalance](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/data_2308/stage4_imbalanced.npz). The figures can be redrawn with `--plot-only`.
 
-content:
+methods:
+  - name: Shi, He, Liu & Zhang (2023) · Method and code
+    settings: |-
+      The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
+    modules: |-
+      `gaussianx.models.hubbard_fgs`, `gaussianx.vqs.FermionGaussian`, `gaussianx.vqs.SpinSlater`, `gaussianx.operator.Hubbard`, `gaussianx.minimizers.minimize`, `gaussianx.solvers.bracketed` · **Benchmark script:** [reproduce_2308_06700.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/reproduce_2308_06700.py)
+    compute: |-
+      The saved CPU calculations used double precision. The four stages took 20.3, 187.7, 7.7 and 112.3 seconds. The historical time for the second stage includes 186.4 seconds for five matrix product state checks. These are excluded from the comparison. The script now uses published MPS data only. The archives store observables, with no residual or stopping flag for each variational point. The imbalanced chain calculations keep the lowest of two spin-mixed starts and a separate collinear solution. The squares use one spin-mixed start at each imbalance. The other endpoints of the chain descents were not saved.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -96,6 +93,7 @@ content:
           tags: [compared, published, method]
           detail: The one-dimensional errors are evaluated against both the Bethe ansatz and published matrix product state energies. The two-dimensional repulsive double occupancies agree with the Gaussian curve in (d) at its coordinate precision.
 
+results:
   - divider: true
 
   - section: Fig. 1 — Two-Body Binding Energy in 1D and 2D

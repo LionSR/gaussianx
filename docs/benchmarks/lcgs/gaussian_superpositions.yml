@@ -8,16 +8,9 @@ nav_order: 10
 subtitle: Wave packet revivals
 intro: Five studies use Gaussian superpositions or mixtures. Three additional examples below compare the solvers with exact diagonalization.
 papers: []
-method_label: Papers, methods and code
 
 citation: |-
   E. Cruz, J. I. Cirac, and D. S. Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)); R. Rodríguez-Guzmán, C. A. Jiménez-Hoyos, and G. E. Scuseria ([arXiv:1408.2567](https://arxiv.org/abs/1408.2567)); S. Boutin and B. Bauer ([arXiv:2105.01088](https://arxiv.org/abs/2105.01088)); J. E. Bourassa et al. ([arXiv:2103.05530](https://arxiv.org/abs/2103.05530)); J. Tosca, F. Carnazza, L. Giacomelli, and C. Ciuti ([arXiv:2507.14076](https://arxiv.org/abs/2507.14076)).
-
-modules: |-
-  `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
-
-compute: |-
-  Single CPU workstation (float64) & GPU (float64) · fermionic $t\text{--}V$ / 2D Hubbard suite: 66 chains (22 M-chains × 3 starts, `--starts 3 --max_steps 20000`) on two CPU cores each, about 70 allocated core-hours, the longest chain 81 min · ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suite: 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
 
 notes:
   - id: note-check-the-entropy-bound-when-increasing-temperature
@@ -32,7 +25,14 @@ notes:
     body: |-
       Regularization at $\lambda_{\mathrm{reg}} = 10^{-6}$ prevents singular metric inversions when branches coalesce. This adds a small long-time phase bias in the dimer that shrinks as $M$ grows. Full reproductions of bosonic phase-space qubits and open-system Lindblad VMG appear on [Bourassa et al. (2103.05530)](bourassa_2021_bosonic.md) and [Tosca et al. (2507.14076)](tosca_2025_vmg.md).
 
-content:
+methods:
+  - name: Papers, methods and code
+    modules: |-
+      `gaussianx.gaussian.transition`, `gaussianx.gaussian.wigner`, `gaussianx.vqs.gaussian_sum`, `gaussianx.vqs.wigner_sum`, `gaussianx.operator.contraction`, `gaussianx.observable.entanglement`, `gaussianx.models.{tv_beyond_mf,hubbard_fed,wigner_vmg}` · **Benchmark scripts:** [benchmarks/lcgs_fermion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_fermion), [benchmarks/lcgs_impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_impurity), [benchmarks/lcgs_boson](https://github.com/LionSR/gaussianx/tree/main/benchmarks/lcgs_boson)
+    compute: |-
+      Single CPU workstation (float64) & GPU (float64) · fermionic $t\text{--}V$ / 2D Hubbard suite: 66 chains (22 M-chains × 3 starts, `--starts 3 --max_steps 20000`) on two CPU cores each, about 70 allocated core-hours, the longest chain 81 min · ~60 s Boutin–Bauer impurity (26 runs), 185.9 s bosonic GL4 AD-TDVP (8 runs) · GPU scaling suite: 14,853 s (4 h 8 m) for $L \le 100$ SIAM / $2L \le 100$ 2CK.
+
+results:
   - divider: true
 
   - section: "Paper comparisons"

@@ -40,23 +40,10 @@ papers:
       eq95: page=18
       eq99: page=18
       appb: page=21
-method_label: Ashida et al. (2022) · Method and code
 
 citation: |-
   Y. Ashida, T. Yokota, A. İmamoğlu and E. Demler, *Nonperturbative waveguide quantum electrodynamics*, Phys. Rev. Research **4**, 023194 (2022), [arXiv:2105.08833](https://arxiv.org/abs/2105.08833).
 
-method: |-
-  The Coulomb-gauge Hamiltonian of [Eq. (1)][eq1] couples the momentum of one emitter to the vector potential of many photon modes. A Bogoliubov transformation absorbs the $\hat A^2$ term, and the asymptotically decoupling (AD) unitary $\hat U=\exp(-i\hat P\hat\Xi)$ gives [Eq. (14)][eq14],
-
-  $$
-  \hat H_U=\frac{\hat P^2}{2m_{\mathrm{eff}}}+V(\hat Q+\hat\Xi)+\sum_n\Omega_n\hat b_n^\dagger\hat b_n .
-  $$
-
-  We diagonalize $\hat H_U$ on a sinc grid for the emitter and a Fock space with at most $N_c$ dressed photons ([Eq. (31)][eq31], [Appendix B][appb]). The two parity sectors are solved separately. The emitter moves in the double well $V(Q)=v(Q^2-d^2)^2/d^4$ of [Eq. (46)][eq46] and the waveguide is an array of $L$ cavities with frequency $\omega_c=1$ and hopping $J$. Photon numbers in the Coulomb gauge follow from the inverse transformation of the mode operators.
-
-modules: |-
-  `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
-compute: Four cores of an x86-64 CPU node in double precision. The stages take `13 s` (static), `178 s` (spectrum) and `47 s` (quench), with a peak memory of `5.5 GB`. The photon-cutoff runs of Fig. 6 use one V100 GPU. At $N_c=6$ they take `28 min` (a, $t\le21$), `66 min` (b, $t\le50$) and `13 min` (c, $t\le200$) with `1.3 GB` of host memory. On the shorter array of the cutoff scan, $N_c=8$ and $10$ of (d) take `13 min` and `69 min` on a P100 GPU, and $N_c=8$ of (e) `27 min`. Plotting from the saved arrays takes `13 s`. On one V100 GPU the spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` against `135 ms` per coupling, batched).
 measurements:
   fig2-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig2/cavities } }
   fig2c-length: { metric: length, local: { file: waveguide_qed/settings.json, field: fig2/cavities_c } }
@@ -137,7 +124,20 @@ notes:
       The caption of [Fig. 2][fig2] gives $J=0.2$ and no array length, and plots only some of the modes. The displacements of the modes $n\ne0$ in [Eq. (11)][eq11] scale as $L^{-1/2}$, so the height of the dashed curves fixes $L$. Read from the published panel, they peak at $0.0475\pm0.001$ near $g=0.42$ and their upper edge at $g=0.1$ is $0.0182\pm0.0003$. Our maximum is $0.0495$, $0.0477$ and $0.0461$ for $L=79$, $85$ and $91$, always at $g=0.42$, and the edge at $g=0.1$ is $0.0184$ for $L={measurement:fig2-length.local}$. **Inferred.** The published panel is consistent with $L={measurement:fig2-length.local}\pm4$, and panels (a, b) are drawn at that length. The scan is stored in `benchmarks/waveguide_qed/fig_xi_size_scan.csv`.
     next_check: Confirm the array length and the plotted subset of modes.
 
-content:
+methods:
+  - name: Ashida et al. (2022) · Method and code
+    settings: |-
+      The Coulomb-gauge Hamiltonian of [Eq. (1)][eq1] couples the momentum of one emitter to the vector potential of many photon modes. A Bogoliubov transformation absorbs the $\hat A^2$ term, and the asymptotically decoupling (AD) unitary $\hat U=\exp(-i\hat P\hat\Xi)$ gives [Eq. (14)][eq14],
+
+      $$
+      \hat H_U=\frac{\hat P^2}{2m_{\mathrm{eff}}}+V(\hat Q+\hat\Xi)+\sum_n\Omega_n\hat b_n^\dagger\hat b_n .
+      $$
+
+      We diagonalize $\hat H_U$ on a sinc grid for the emitter and a Fock space with at most $N_c$ dressed photons ([Eq. (31)][eq31], [Appendix B][appb]). The two parity sectors are solved separately. The emitter moves in the double well $V(Q)=v(Q^2-d^2)^2/d^4$ of [Eq. (46)][eq46] and the waveguide is an array of $L$ cavities with frequency $\omega_c=1$ and hopping $J$. Photon numbers in the Coulomb gauge follow from the inverse transformation of the mode operators.
+    modules: |-
+      `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
+    compute: Four cores of an x86-64 CPU node in double precision. The stages take `13 s` (static), `178 s` (spectrum) and `47 s` (quench), with a peak memory of `5.5 GB`. The photon-cutoff runs of Fig. 6 use one V100 GPU. At $N_c=6$ they take `28 min` (a, $t\le21$), `66 min` (b, $t\le50$) and `13 min` (c, $t\le200$) with `1.3 GB` of host memory. On the shorter array of the cutoff scan, $N_c=8$ and $10$ of (d) take `13 min` and `69 min` on a P100 GPU, and $N_c=8$ of (e) `27 min`. Plotting from the saved arrays takes `13 s`. On one V100 GPU the spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` against `135 ms` per coupling, batched).
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -189,6 +189,7 @@ content:
           detail: The $N_c=0$ points differ, array length inferred
           limits: [fig10-length]
 
+results:
   - divider: true
   - section: Fig. 2 · Renormalized frequencies, displacements and photon numbers
     id: fig-2-renormalized-frequencies-displacements-and-photon-numbers

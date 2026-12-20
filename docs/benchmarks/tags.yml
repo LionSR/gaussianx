@@ -2,10 +2,8 @@
 views:
   summary: [partial, theory]
   calculations: [compared, matched, partial, theory]
-  comparisons: [partial, theory, provenance, open, inferred]
   figure: [partial, theory, provenance, inferred]
   ledger: [coverage, provenance, inferred]
-  action: [work]
   inherit: [evidence]
   explore: [partial, theory, schematic, reference, matched, provenance, inferred, severity, confidence, work]
   queue_context: [partial, theory, evidence, reason]

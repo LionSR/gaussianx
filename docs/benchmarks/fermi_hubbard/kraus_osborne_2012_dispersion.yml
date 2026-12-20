@@ -26,23 +26,9 @@ papers:
       tableii: S0.T2
       tableiii: S0.T3
       tableiv: S0.T4
-method_label: Kraus & Osborne (2012) · Method and code
 
 citation: |-
   C. V. Kraus & T. J. Osborne, *Generalized Hartree–Fock theory for the dispersion relations of interacting fermionic lattice systems*, Phys. Rev. B **88**, 195126 (2013), [arXiv:1205.5113](https://arxiv.org/abs/1205.5113) (tracking issue [#123](https://github.com/LionSR/gaussianx/issues/123); `1205.5113v1` comparison [#124](https://github.com/LionSR/gaussianx/issues/124)).
-
-method: |-
-  Linearizing the fermionic Gaussian time-dependent variational principle (TDVP, or Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around the stationary state $\Gamma_0$ gives the generalized random-phase approximation (RPA) for collective modes and two-quasiparticle excitations.
-
-  On translation-invariant 2D spin-$1/2$ Hubbard lattices, the full linearized TDVP separates by total momentum transfer $\mathbf{Q}$. The $\mathcal{O}(N)$ low-rank Woodbury solver (`gaussianx.observable.fermion_rpa`) matches dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices and runs on $31 \times 31$ and $32 \times 32$ grids.
-
-  [Fig. 1][fig1] illustrates the TDVP projection. For Figs. [2][fig2]–[3][fig3] and Tables [I][tablei]–[IV][tableiv], we use the paper’s truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks. A separate calculation couples the momentum blocks to resolve Anderson–Bogoliubov sound and Néel antiferromagnetic magnons.
-
-modules: |-
-  `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
-
-compute: |-
-  Single Apple Silicon CPU workstation (`arm64`, `float64`) — `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive & repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
 
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
@@ -88,7 +74,19 @@ notes:
     next_check: |-
       Evaluate all three columns from the original pairing matrix and averaging code.
 
-content:
+methods:
+  - name: Kraus & Osborne (2012) · Method and code
+    settings: |-
+      Linearizing the fermionic Gaussian time-dependent variational principle (TDVP, or Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around the stationary state $\Gamma_0$ gives the generalized random-phase approximation (RPA) for collective modes and two-quasiparticle excitations.
+
+      On translation-invariant 2D spin-$1/2$ Hubbard lattices, the full linearized TDVP separates by total momentum transfer $\mathbf{Q}$. The $\mathcal{O}(N)$ low-rank Woodbury solver (`gaussianx.observable.fermion_rpa`) matches dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices and runs on $31 \times 31$ and $32 \times 32$ grids.
+
+      [Fig. 1][fig1] illustrates the TDVP projection. For Figs. [2][fig2]–[3][fig3] and Tables [I][tablei]–[IV][tableiv], we use the paper’s truncation to independent $(\mathbf{k}, -\mathbf{k})$ blocks. A separate calculation couples the momentum blocks to resolve Anderson–Bogoliubov sound and Néel antiferromagnetic magnons.
+    modules: |-
+      `gaussianx.observable.fermion_rpa`, `gaussianx.observable.tangent`, `gaussianx.models.kraus_dispersion`, `gaussianx.models.kraus_hubbard` · **Benchmark scripts:** [benchmarks/kraus_dispersion](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion)
+    compute: |-
+      Single Apple Silicon CPU workstation (`arm64`, `float64`) — `84.36 s` total end-to-end wall time for `benchmarks/kraus_dispersion/reproduce_1205_5113.py` (TDVP vs. $\mathcal{O}(N)$ Woodbury RPA validation, $31\times 31$ attractive & repulsive gHFT dispersions, $32\times 32$ Néel AFM spin-wave RPA path, CSV/NPZ export, and all 4 PDF/WebP figures).
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -116,6 +114,7 @@ content:
           tags: [compared]
           detail: New exact extension (verified vs. `observable.tangent.linearize`)
 
+results:
   - text: |-
       Linearizing the fermionic Gaussian time-dependent variational principle (Gaussification, $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around a stationary ground state $\Gamma_0$ yields the generalized random-phase approximation (RPA) for low-lying collective and two-quasiparticle excitations. On translation-invariant 2D spin-$1/2$ Hubbard lattices, the exact linearized TDVP decomposes by total momentum transfer $\mathbf{Q}$ into an $\mathcal{O}(N)$ low-rank Woodbury problem (`gaussianx.observable.fermion_rpa`), matching dense `gaussianx.observable.tangent.linearize` to machine precision on small lattices while scaling effortlessly to $31 \times 31$ and $32 \times 32$. The comparisons with Tables I–IV and Figs. 2–3 use independent $(\mathbf{k}, -\mathbf{k})$ blocks. The full momentum-coupled generalized RPA restores the gapless Anderson–Bogoliubov sound and Néel AFM magnon Goldstone modes.
 

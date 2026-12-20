@@ -32,23 +32,9 @@ papers:
       figs4: S4.F4
       figs5: S4.F5
       figs6: S5.F6
-method_label: Knörzer et al. (2021) · Method and code
 
 citation: |-
   J. Knörzer, T. Shi, E. Demler, and J. I. Cirac, *Spin-Holstein models in trapped-ion systems*, [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2).
-
-method: |-
-  The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons.
-
-  The variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states. A string expectation is one Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians, or two for real $\Gamma_f$, without dividing by $\langle P_{ij}\rangle$.
-
-  The texture and structure-factor files for Figs. S4–S5 omit convergence diagnostics. The phase and width scans for Figs. 2 and S6 omit termination flags.
-
-modules: |-
-  `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
-
-compute: |-
-  The phase scans used 8–16 CPU cores and float64. The [kernel profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L48-L59) uses one shared Apple M5 CPU and measures a single calculation of the dipolar sum and gradient. A phase scan also requires optimization from multiple starts.
 
 measurements:
   phase: { metric: ions, local: { file: ions/fig2_boundaries.csv, field: N } }
@@ -179,7 +165,19 @@ notes:
       1. **Width convention.** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}}=\tfrac12\sum_{n=1}^N(z_n-z_c)^2(1-|\langle\sigma_n^z\rangle|)$ in sites squared. We inferred that [Fig. S6(b)][figs6] might show its square root in sites. The curves narrow with increasing force. At $F_z=5$ we obtain $9.51$ sites for $N=48$, while the published curve reads about $7$ by eye. The caption gives no chain length.
       2. **Finite-size onset.** Published Fig. S6(b) starts near $F_z=3.5$. At $\xi=3$, interpolation between [the saved energies](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/sizes.csv) gives a Slater crossing near $F_z=4.62$ for $N=48$ and $2.68$ for $N=96$. The width scan includes a phase-separated solution at $F_z=4.5$ for $N=48$. The largest chain we studied has 96 ions. We did not time a 400-ion gradient or repeat the paper’s extrapolation.
 
-content:
+methods:
+  - name: Knörzer et al. (2021) · Method and code
+    settings: |-
+      The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons.
+
+      The variational Lang–Firsov transform $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states. A string expectation is one Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians, or two for real $\Gamma_f$, without dividing by $\langle P_{ij}\rangle$.
+
+      The texture and structure-factor files for Figs. S4–S5 omit convergence diagnostics. The phase and width scans for Figs. 2 and S6 omit termination flags.
+    modules: |-
+      `gaussianx.models.ions`, `gaussianx.gaussian.strings`, `gaussianx.gaussian.pfaffian`, `gaussianx.minimizers` · **Benchmark scripts:** [benchmarks/ions](https://github.com/LionSR/gaussianx/tree/main/benchmarks/ions)
+    compute: |-
+      The phase scans used 8–16 CPU cores and float64. The [kernel profile](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L48-L59) uses one shared Apple M5 CPU and measures a single calculation of the dipolar sum and gradient. A phase scan also requires optimization from multiple starts.
+
   - section: What was checked
     id: coverage-ledger
 
@@ -243,6 +241,7 @@ content:
           tags: [partial]
           limits: [width]
 
+results:
   - section: Figure 1 — Normal-mode spectrum and spin–phonon coupling $g_{in}$
 
   - figure:

@@ -39,18 +39,9 @@ papers:
       fig20: A6.F20
       secva: S5.SS1
       secvib: S6.SS2
-method_label: Schmidt et al. (2018) · Method and code
 
 citation: |-
   R. Schmidt, M. Knap, D. A. Ivanov, J.-S. You, M. Cetina, and E. Demler, *Universal many-body response of heavy impurities coupled to a Fermi sea*, Rep. Prog. Phys. **81**, 024401 (2018), [arXiv:1702.08587](https://arxiv.org/abs/1702.08587) (tracking issue [#141](https://github.com/LionSR/gaussianx/issues/141), comparison [#147](https://github.com/LionSR/gaussianx/issues/147)).
-
-method: |-
-  For quadratic fermionic Hamiltonians, the Levitov–Klich functional determinant gives the finite-temperature grand-canonical overlap from single-particle evolution. We check `gaussianx.observable.fermion_fda` against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$.
-
-  We use the two-channel Anderson–Fano model in a spherical box and Toeplitz–Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) to compute the theory curves for all 17 numerical figures on CPU.
-
-modules: |-
-  `gaussianx.observable.fermion_fda`, `gaussianx.models.fermi_polaron.heavy_fda`, `gaussianx.fock` · **Benchmark script:** [benchmarks/fermi_polaron/reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)
 
 notes:
   - id: note-match-the-spectral-weight-scattering-lengths-and-units-of-the-plotted-curves
@@ -95,7 +86,15 @@ notes:
       The bottom-of-band factor is Eq. (22) of the pinned v2, $S_{-1}^{\rm (FB)}(t) \propto\int_0^\infty \frac{dE}{\sqrt{\epsilon_F E}} \sin^2\delta(E)\, e^{iEt}$, printed without a prefactor, and its normalized form is Eq. (D13), $S_{-1}^{\rm (FB)}(t)=\frac{1}{\pi}\int_0^\infty \frac{dE}{\sqrt{E\epsilon_F}} \sin^2 \delta(E)\, e^{i E t}$. Neither accounts for the script's factor $1/0.25 = 4$: at $T/T_F = 0.05$ in panel (e) the fitted $\lvert\tilde C_B\rvert$ is $0.086$, $0.345$ and $1.08$ with the script's factor, the bare Eq. (22) integral and Eq. (D13), against $\lvert\tilde C_A\rvert = 0.386$ in all three. The paper fits rescaled coefficients $\tilde C_\alpha$ that absorb any constant (and the Fermi-surface envelope convention differs by $(2\pi)^\alpha$), so no printed normalization fixes the published absolute scale of these weights.
     next_check: Compare only ratios or slopes of the weights in Fig. 11(e, f), or obtain the authors' rescaling of $\tilde C_\alpha$.
 
-content:
+methods:
+  - name: Schmidt et al. (2018) · Method and code
+    settings: |-
+      For quadratic fermionic Hamiltonians, the Levitov–Klich functional determinant gives the finite-temperature grand-canonical overlap from single-particle evolution. We check `gaussianx.observable.fermion_fda` against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$.
+
+      We use the two-channel Anderson–Fano model in a spherical box and Toeplitz–Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) to compute the theory curves for all 17 numerical figures on CPU.
+    modules: |-
+      `gaussianx.observable.fermion_fda`, `gaussianx.models.fermi_polaron.heavy_fda`, `gaussianx.fock` · **Benchmark script:** [benchmarks/fermi_polaron/reproduce_1702_08587.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/fermi_polaron/reproduce_1702_08587.py)
+
   - ledger:
       rows:
         - id: coverage-1-1
@@ -199,6 +198,7 @@ content:
   - text: |-
       The Levitov–Klich Functional Determinant Approach (`gaussianx.observable.fermion_fda`) reduces any finite-temperature grand-canonical many-body dynamical overlap of quadratic fermionic Hamiltonians to a single-particle determinant verified against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$. Coupling this layer to the composite spherical-box two-channel Anderson–Fano model and Toeplitz Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) computes all 17 numerical figures on CPU. No published data are digitized, so the comparison with the published panels is visual.
 
+results:
   - section: Figure 3 — Scattering Phase Shift in the Three Interaction Regimes
 
   - figure:

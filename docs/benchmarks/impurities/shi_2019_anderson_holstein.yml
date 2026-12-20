@@ -34,25 +34,9 @@ papers:
       fig11: S4.F11
       fig12: A5.F12
       seciiid: S3.SS4
-method_label: Shi, Cirac & Demler (2019) · Method and code
 
 citation: |-
   T. Shi, J. I. Cirac & E. Demler, *Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson–Holstein model*, [arXiv:1904.00932](https://arxiv.org/abs/1904.00932).
-
-method: |-
-  The highest occupied molecular orbital (HOMO) has Coulomb repulsion $U$ and hybridization $\Gamma = V^2$ with two metallic tight-binding leads. The Holstein interaction $g(2 - n_d)(b^\dagger + b)$ couples the orbital to a vibration of frequency $\omega_b$.
-
-  We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the finite-bias conductance and coherent vibrations after a single-cycle terahertz (THz) pulse. Fig. 7 also checks the small-bias conductance against the Friedel value $2\sin^2(\pi n_d/2)\,e^2/h$, with the double-occupation regime as the case where the unitary value $2e^2/h$ must fail.
-
-  Published values for Figs. 4 and 6–12 are the vertices of the curves in the vector figures of the arXiv source, read by [digitize_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/digitize_1904_00932.py) on axes calibrated on the ticks and saved in [benchmarks/parity_impurity/data_1904/published_1904_00932.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/data_1904/published_1904_00932.csv). Figs. 3 and 5 are compared by eye only, and the text quotes no published number for them.
-
-  The equilibrium data of Figs. 3–6 come from the current script, which raises if a solve does not converge; each solve is stored with its final residual and step count. The stationarity tolerance is $4\times 10^{-8}\sqrt{N_{\mathrm{bath}}} = 4.0\times 10^{-7}$, just above the float64 floor of the line search (largest stored residual $3.7\times 10^{-7}$). Every stored value moved by at most $4\times 10^{-6}$ relative to the earlier data, so no number quoted below changed; in Fig. 4(a) the larger of two equal maxima now falls at $\omega = -0.02$ instead of $+0.02$.
-
-modules: |-
-  `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
-
-compute: |-
-  Single CPU workstation & CPU node (float64) · 19.3 s for the pure Anderson check in `bench_fig4_anderson_parity.py` ($N_{\mathrm{bath}} = 61$; the paper figures below use 101) · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 100$ real-time pulses, one cached, checkpointed run per pulse amplitude (Figs. 8–11).
 
 measurements:
   equilibrium:
@@ -97,7 +81,21 @@ notes:
     body: |-
       In published `RTMtb.pdf`, panels (c) and (d) show horizontal ticks `0, 50, 100` with the label `t`. Yet [Appendix E][appe] states *"The transport electron number $N_{\mathrm{tran}}$ as a function of $V_0$ is shown in Figs. [12c][fig12] and 12d."* The vertices of the published curves sit at the integer positions 1 to 101 of that axis, so the curves are $N_{\mathrm{tran}}(V_0)$ on the grid $V_0 = 0, 0.02, \dots, 2$, plotted against the array index with a copied `t` label. We read $V_0 = (\text{index} - 1)/50$. Our figure restores the physical horizontal axis $V_0 \in [0, 2]$.
 
-content:
+methods:
+  - name: Shi, Cirac & Demler (2019) · Method and code
+    settings: |-
+      The highest occupied molecular orbital (HOMO) has Coulomb repulsion $U$ and hybridization $\Gamma = V^2$ with two metallic tight-binding leads. The Holstein interaction $g(2 - n_d)(b^\dagger + b)$ couples the orbital to a vibration of frequency $\omega_b$.
+
+      We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the finite-bias conductance and coherent vibrations after a single-cycle terahertz (THz) pulse. Fig. 7 also checks the small-bias conductance against the Friedel value $2\sin^2(\pi n_d/2)\,e^2/h$, with the double-occupation regime as the case where the unitary value $2e^2/h$ must fail.
+
+      Published values for Figs. 4 and 6–12 are the vertices of the curves in the vector figures of the arXiv source, read by [digitize_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/digitize_1904_00932.py) on axes calibrated on the ticks and saved in [benchmarks/parity_impurity/data_1904/published_1904_00932.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/data_1904/published_1904_00932.csv). Figs. 3 and 5 are compared by eye only, and the text quotes no published number for them.
+
+      The equilibrium data of Figs. 3–6 come from the current script, which raises if a solve does not converge; each solve is stored with its final residual and step count. The stationarity tolerance is $4\times 10^{-8}\sqrt{N_{\mathrm{bath}}} = 4.0\times 10^{-7}$, just above the float64 floor of the line search (largest stored residual $3.7\times 10^{-7}$). Every stored value moved by at most $4\times 10^{-6}$ relative to the earlier data, so no number quoted below changed; in Fig. 4(a) the larger of two equal maxima now falls at $\omega = -0.02$ instead of $+0.02$.
+    modules: |-
+      `gaussianx.models.anderson_holstein` (`AndersonHolsteinState`, `AndersonHolsteinHamiltonian`), `gaussianx.models.kondo_parity` (`AndersonParityHamiltonian`), `gaussianx.transformations.parity` (`AndersonParity`) · **Benchmark scripts:** [benchmarks/parity_impurity/reproduce_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/reproduce_1904_00932.py), [benchmarks/parity_impurity/bench_fig7_anderson_holstein.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/bench_fig7_anderson_holstein.py)
+    compute: |-
+      Single CPU workstation & CPU node (float64) · 19.3 s for the pure Anderson check in `bench_fig4_anderson_parity.py` ($N_{\mathrm{bath}} = 61$; the paper figures below use 101) · 822.7 s (13.7 min) on a CPU node for the full $L_{\mathrm{lead}} = 80$ moving-polaron THz-STM benchmark · gallery (Figs. 3–12) runs $N_{\mathrm{bath}} = 100$ or $101$ at equilibrium and $L_{\mathrm{lead}} = 100$ real-time pulses, one cached, checkpointed run per pulse amplitude (Figs. 8–11).
+
   - section: Coverage Summary
 
   - text: |-
@@ -187,6 +185,7 @@ content:
           tags: [partial]
           detail: zero mode and lead length open
 
+results:
   - divider: true
 
   - section: Figure 3 — Pure Anderson Spin Correlations ($g = 0$)

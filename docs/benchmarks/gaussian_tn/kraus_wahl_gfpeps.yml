@@ -60,27 +60,9 @@ papers:
       1405-fig12: S4.F12
       1405-fig13: S4.F13
       1405-secivb: S4.SS2
-method_label: Kraus and Wahl papers · Methods and code
 
 citation: |-
   C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac, *Fermionic Projected Entangled Pair States*, Phys. Rev. A **81**, 052338 (2010), [arXiv:0904.4667](https://arxiv.org/abs/0904.4667); T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac, *Projected Entangled-Pair States Can Describe Chiral Topological States*, Phys. Rev. Lett. **111**, 236805 (2013), [arXiv:1308.0316](https://arxiv.org/abs/1308.0316); T. B. Wahl, S. T. Haßler, H.-H. Tu, J. I. Cirac, and N. Schuch, *Symmetries and boundary theories for chiral Projected Entangled Pair States*, Phys. Rev. B **90**, 115133 (2014), [arXiv:1405.0447](https://arxiv.org/abs/1405.0447).
-
-method: |-
-  Gaussian fermionic projected entangled-pair states (GfPEPS) join local Majorana covariance matrices $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ through maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$. In two dimensions the Schur complement gives the physical covariance.
-
-  $$
-  G_{\mathrm{out}}(\mathbf{k}) = A + B\bigl(D - \Gamma_{\mathrm{in}}(\mathbf{k})\bigr)^{-1} B^\top.
-  $$
-
-  `GaussianFPEPS` implements this momentum-space pullback with smooth anti-Hermitian Tikhonov regularization for automatic differentiation through removable chiral singularities. It also provides exact real-space FFT and dense Schur-complement contractions, Fukui–Hatsugai–Suzuki Chern numbers and $O(\log N)$ cylinder transfer-matrix boundary Hamiltonians.
-
-  `gaussianx.models.gfpeps` supplies the analytical families, disorder-gap Krylov solver, finite-cluster `FermionFock` projection check and variational L-BFGS fits on $\mathrm{SO}(2n_{\mathrm{tot}})$ and quaternionic $\mathrm{Sp}(1 + d\chi/2)$ charts.
-
-modules: |-
-  `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`eigsh`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
-
-compute: |-
-  The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 13 minutes on four CPU cores and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
 
 notes:
   - id: note-restore-purity-in-the-appendix-b-covariance-matrix
@@ -167,15 +149,25 @@ notes:
     body: |-
       The $8\times8$ virtual block $D$ in [Sec. IV.B][1405-secivb] is rounded to three decimal places. Its largest singular value is $1.003$, above the bound $D^\top D\le I$. The second virtual symmetry pair has magnitude $0.9996$. We clip the singular values to $[0,1]$ and set the two symmetry pairs to $\pm1$. The purity residual is then $1.1\times10^{-15}$. The Chern number stays at $+2$, with boundary divergences at $k_y=\pm1$ and `spec(-i H^R(0)) = [-1.551, +1.551]`.
 
-content:
-  - divider: true
+methods:
+  - name: Kraus and Wahl papers · Methods and code
+    settings: |-
+      Gaussian fermionic projected entangled-pair states (GfPEPS) join local Majorana covariance matrices $M = \begin{pmatrix} A & B \\ -B^\top & D \end{pmatrix}$ through maximally entangled virtual Majorana bonds $\Gamma_{\mathrm{in}}(\mathbf{k})$. In two dimensions the Schur complement gives the physical covariance.
 
-  - section: Kraus et al. (2010) · Critical correlations
-    id: kraus-2010
-    aliases:
-      - part-i-kraus-schuch-verstraete-cirac-arxiv09044667-critical-gapped-gfpeps
+      $$
+      G_{\mathrm{out}}(\mathbf{k}) = A + B\bigl(D - \Gamma_{\mathrm{in}}(\mathbf{k})\bigr)^{-1} B^\top.
+      $$
+
+      `GaussianFPEPS` implements this momentum-space pullback with smooth anti-Hermitian Tikhonov regularization for automatic differentiation through removable chiral singularities. It also provides exact real-space FFT and dense Schur-complement contractions, Fukui–Hatsugai–Suzuki Chern numbers and $O(\log N)$ cylinder transfer-matrix boundary Hamiltonians.
+
+      `gaussianx.models.gfpeps` supplies the analytical families, disorder-gap Krylov solver, finite-cluster `FermionFock` projection check and variational L-BFGS fits on $\mathrm{SO}(2n_{\mathrm{tot}})$ and quaternionic $\mathrm{Sp}(1 + d\chi/2)$ charts.
+    modules: |-
+      `gaussianx.vqs.GaussianFPEPS`, `gaussianx.models.gfpeps`, `gaussianx.minimizers` (`LBFGS`), `gaussianx.geometry.krylov` (`eigsh`), `gaussianx.fock` (`FermionFock`) · **Benchmark script:** [reproduce_gfpeps.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/reproduce_gfpeps.py) · **Data & PDFs:** [benchmarks/gfpeps](https://github.com/LionSR/gaussianx/tree/main/benchmarks/gfpeps)
+    compute: |-
+      The Kraus (2010) and Wahl (2013) [CPU runs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/timings.json) took 13.81 and 91.31 seconds on Apple Silicon with `float64`. The Wahl (2014) run at the published sizes took 13 minutes on four CPU cores and peaked at 18 GB for the 4,000 × 4,000 bulk check. Its fits are in [wahl_1405_fits.json](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1405_fits.json). Rendering took 6.04 seconds. Run `python benchmarks/gfpeps/reproduce_gfpeps.py --suite guide` to redraw the comparisons from the saved data.
 
   - ledger:
+      guide: Figures · Kraus et al. (2010)
       columns:
         item: Paper
         description: Observable
@@ -193,6 +185,94 @@ content:
           description: Parent Hamiltonian and correlations along three lattice directions
           tags: [compared]
           detail: Hopping diagram in (a), numerical comparison in (b)
+
+  - ledger:
+      guide: Figures · Wahl et al. (2013)
+      columns:
+        item: Paper
+        description: Observable
+        status: Comparison
+      rows:
+        - id: coverage-2-1
+          item: Fig. 1
+          description: Schematic of a 2D GfPEPS with virtual Majorana bonds and Gaussian map
+          tags: [schematic]
+        - refs: [1308-fig2]
+          description: Correlations and parent Hamiltonian at $\lambda=1/\sqrt{2}$
+          tags: [compared]
+          detail: The inset follows the earlier dispersion.
+        - refs: [1308-fig3]
+          description: Covariance error, entropy, Hall response and energy for the QWZ model
+          tags: [compared]
+          detail: Four panels on a 10 × 10 lattice
+
+  - ledger:
+      guide: Figures · Wahl et al. (2014)
+      columns:
+        item: Paper
+        description: Observable
+        status: Comparison
+      rows:
+        - id: coverage-3-1
+          item: Fig. 1
+          description: Schematic construction of a 2D GfPEPS column by column
+          tags: [schematic]
+        - refs: [1405-fig2]
+          description: Bulk correlation decay $\|\gamma(\mathbf{r}-\mathbf{r}')\|_{\mathrm{tr}} \sim 1/r^3$ for $\lambda = 1/2$
+          tags: [compared]
+        - refs: [1405-fig3]
+          description: Frustration-free parent Hamiltonian dispersion $\mathcal{H}_{\mathrm{ff}}$ ($\lambda = 1/2$, band touching at $(0,0)$)
+          tags: [compared]
+          detail: Two energy bands
+        - refs: [1405-fig4]
+          description: Phase diagram of perturbed $\tilde{\mathcal{H}}_{\mathrm{ff}}(\lambda, \mu_0, \nu_0)$ with $C = 0, -1, -2$
+          tags: [compared]
+          detail: 410 gapped points and 31 boundary points
+        - refs: [1405-fig5]
+          description: Disordered flat-band gap $\Delta(N_v)$ vs. torus size $N_v$ with exponential fit $a e^{-bN_v} + c$
+          tags: [compared]
+        - id: coverage-3-6
+          item: Fig. 6
+          description: Schematic cylinder cut and closed virtual string operators on a torus
+          tags: [schematic]
+        - refs: [1405-fig7]
+          description: Chiral superconductor ($C = -1$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\lambda = 1/4, 1/2, 3/4$)
+          tags: [compared]
+          detail: Three values of $\lambda$
+        - refs: [1405-fig8]
+          description: Non-chiral ($C = 0$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\mu = 1/4, 1/2, 3/4$)
+          tags: [compared]
+          detail: Three values of $\mu$
+        - refs: [1405-fig9]
+          description: Cylinder entanglement entropies $S_{\mathrm{vN}}(N_v)$ and $S_0(N_v)$ vs. $N_v$ ($\lambda = 1/2$)
+          tags: [compared]
+        - refs: [1405-fig10]
+          description: Boundary Hamiltonian hopping amplitude $\lvert [H^R_\infty]_{1,1+y}\rvert \sim \ln(y)/y$ vs. $y$
+          tags: [compared]
+        - id: coverage-3-11
+          item: Fig. 11
+          description: Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$
+          tags: [schematic]
+        - refs: [1405-fig12]
+          description: Chern insulator. Boundary dispersion, right edge spectrum and coupling between boundaries
+          tags: [compared]
+          detail: Top, middle and bottom panels
+        - refs: [1405-fig13]
+          description: Higher Chern number ($C = +2$, $\chi = 2$) two-band boundary dispersion diverging at $k_y = \pm 1$
+          tags: [compared]
+          detail: Two bands after restoring purity
+        - id: coverage-3-14
+          item: Fig. 14
+          description: Schematic concatenation of a single-site symmetry along a column
+          tags: [schematic]
+
+results:
+  - divider: true
+
+  - section: Kraus et al. (2010) · Critical correlations
+    id: kraus-2010
+    aliases:
+      - part-i-kraus-schuch-verstraete-cirac-arxiv09044667-critical-gapped-gfpeps
 
   - section: Fig. 3 · Hopping and correlations
     id: kraus-2010-fig-3
@@ -254,25 +334,6 @@ content:
     id: wahl-2013
     aliases:
       - part-ii-wahl-tu-schuch-cirac-arxiv13080316-chiral-topological-gfpeps
-
-  - ledger:
-      columns:
-        item: Paper
-        description: Observable
-        status: Comparison
-      rows:
-        - id: coverage-2-1
-          item: Fig. 1
-          description: Schematic of a 2D GfPEPS with virtual Majorana bonds and Gaussian map
-          tags: [schematic]
-        - refs: [1308-fig2]
-          description: Correlations and parent Hamiltonian at $\lambda=1/\sqrt{2}$
-          tags: [compared]
-          detail: The inset follows the earlier dispersion.
-        - refs: [1308-fig3]
-          description: Covariance error, entropy, Hall response and energy for the QWZ model
-          tags: [compared]
-          detail: Four panels on a 10 × 10 lattice
 
   - section: Fig. 2 · Correlations in the chiral state
     id: wahl-2013-fig-2
@@ -339,65 +400,6 @@ content:
     aliases:
       - part-iii-wahl-haler-tu-cirac-schuch-arxiv14050447-symmetries-chiral-boundary-theories
       - fig-3-phase-diagram-chiral-edge-spectra-cylinder-convergence-entropy-disorder-gap-14050447
-
-  - ledger:
-      columns:
-        item: Paper
-        description: Observable
-        status: Comparison
-      rows:
-        - id: coverage-3-1
-          item: Fig. 1
-          description: Schematic construction of a 2D GfPEPS column by column
-          tags: [schematic]
-        - refs: [1405-fig2]
-          description: Bulk correlation decay $\|\gamma(\mathbf{r}-\mathbf{r}')\|_{\mathrm{tr}} \sim 1/r^3$ for $\lambda = 1/2$
-          tags: [compared]
-        - refs: [1405-fig3]
-          description: Frustration-free parent Hamiltonian dispersion $\mathcal{H}_{\mathrm{ff}}$ ($\lambda = 1/2$, band touching at $(0,0)$)
-          tags: [compared]
-          detail: Two energy bands
-        - refs: [1405-fig4]
-          description: Phase diagram of perturbed $\tilde{\mathcal{H}}_{\mathrm{ff}}(\lambda, \mu_0, \nu_0)$ with $C = 0, -1, -2$
-          tags: [compared]
-          detail: 410 gapped points and 31 boundary points
-        - refs: [1405-fig5]
-          description: Disordered flat-band gap $\Delta(N_v)$ vs. torus size $N_v$ with exponential fit $a e^{-bN_v} + c$
-          tags: [compared]
-        - id: coverage-3-6
-          item: Fig. 6
-          description: Schematic cylinder cut and closed virtual string operators on a torus
-          tags: [schematic]
-        - refs: [1405-fig7]
-          description: Chiral superconductor ($C = -1$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\lambda = 1/4, 1/2, 3/4$)
-          tags: [compared]
-          detail: Three values of $\lambda$
-        - refs: [1405-fig8]
-          description: Non-chiral ($C = 0$) right boundary dispersion $-i\hat{H}^R_\infty(k_y)$ ($\mu = 1/4, 1/2, 3/4$)
-          tags: [compared]
-          detail: Three values of $\mu$
-        - refs: [1405-fig9]
-          description: Cylinder entanglement entropies $S_{\mathrm{vN}}(N_v)$ and $S_0(N_v)$ vs. $N_v$ ($\lambda = 1/2$)
-          tags: [compared]
-        - refs: [1405-fig10]
-          description: Boundary Hamiltonian hopping amplitude $\lvert [H^R_\infty]_{1,1+y}\rvert \sim \ln(y)/y$ vs. $y$
-          tags: [compared]
-        - id: coverage-3-11
-          item: Fig. 11
-          description: Schematic bipartition into region $\mathcal{R}$ and complement $\bar{\mathcal{R}}$
-          tags: [schematic]
-        - refs: [1405-fig12]
-          description: Chern insulator. Boundary dispersion, right edge spectrum and coupling between boundaries
-          tags: [compared]
-          detail: Top, middle and bottom panels
-        - refs: [1405-fig13]
-          description: Higher Chern number ($C = +2$, $\chi = 2$) two-band boundary dispersion diverging at $k_y = \pm 1$
-          tags: [compared]
-          detail: Two bands after restoring purity
-        - id: coverage-3-14
-          item: Fig. 14
-          description: Schematic concatenation of a single-site symmetry along a column
-          tags: [schematic]
 
   - section: Fig. 2 · Bulk correlations
     id: wahl-2014-fig-2

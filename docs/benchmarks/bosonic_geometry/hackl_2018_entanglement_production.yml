@@ -33,27 +33,10 @@ papers:
       fig7: page=14
       thm1: page=8
       thm2: page=9
-method_label: Hackl et al. (2018) · Method and code
 
 citation: |-
   L. Hackl, E. Bianchi, R. Modak, and M. Rigol, *Entanglement production in bosonic systems: Linear and logarithmic growth*, Phys. Rev. A **97**, 032321 (2018), [arXiv:1710.04279](https://arxiv.org/abs/1710.04279).
 
-method: |-
-  The model of [Eq. (80)][eq80] has two modes,
-
-  $$
-  \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big),
-  $$
-
-  and conserves $\hat{n}_1 - \hat{n}_2$. For $U = 0$ the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each twice. The entropy of mode 1 then grows as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
-
-  **Lines.** `observable.entanglement.boson_gaussian_entanglement_trajectory` evolves a covariance matrix with $e^{tK}$ and reads the entropy from singular values, so that it stays finite when $e^{2\lambda t}$ overflows. `subsystem_lyapunov_rate` returns $(\Lambda_A, C_A)$ of [Theorems 1][thm1] and [2][thm2] from the Jordan chains of $K^{\mathsf T}$.
-
-  **Symbols.** States $\sum_n c_n \lvert n, n\rangle$ with $n \le T$ evolve under the tridiagonal matrix $H_{n,n} = 2n + Un^2$, $H_{n,n+1} = \Delta(n+1)$ of [Eq. (79)][eq79]. `dynamics.tridiagonal_pade_evolve` applies a product of unitary Padé factors with one tridiagonal solve each. The entropy is $-\sum_n p_n \ln p_n$ with $p_n = \lvert c_n\rvert^2$. All entropies are in nats.
-
-modules: |-
-  `gaussianx.observable.entanglement`, `gaussianx.models.bosonic_instability`, `gaussianx.dynamics` (`pade_poles`, `tridiagonal_pade_evolve`), `gaussianx.fock` · **Benchmark script:** [reproduce_1710_04279.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/reproduce_1710_04279.py)
-compute: One CPU core, `343 s` for the 92 trajectories of Figs. 1–7 (Apple `arm64`; the random-state runs at $\Delta = 1$ on a Xeon batch node) and `16 s` to redraw from the cache. The step-halving audit and the seed scan took 9 minutes on two cores.
 notes:
   - id: note-draw-the-random-state-of-figs-3-and-7-from-the-original-coefficients
     note: Draw the random state of Figs. 3 and 7 from the original coefficients
@@ -109,7 +92,24 @@ notes:
 
       Halving the time step of every trajectory in Figs. 1–7 changes the entropy by at most $4.2 \times 10^{-4}$ nats ([table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/data/dt_convergence.csv)).
 
-content:
+methods:
+  - name: Hackl et al. (2018) · Method and code
+    settings: |-
+      The model of [Eq. (80)][eq80] has two modes,
+
+      $$
+      \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big),
+      $$
+
+      and conserves $\hat{n}_1 - \hat{n}_2$. For $U = 0$ the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each twice. The entropy of mode 1 then grows as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
+
+      **Lines.** `observable.entanglement.boson_gaussian_entanglement_trajectory` evolves a covariance matrix with $e^{tK}$ and reads the entropy from singular values, so that it stays finite when $e^{2\lambda t}$ overflows. `subsystem_lyapunov_rate` returns $(\Lambda_A, C_A)$ of [Theorems 1][thm1] and [2][thm2] from the Jordan chains of $K^{\mathsf T}$.
+
+      **Symbols.** States $\sum_n c_n \lvert n, n\rangle$ with $n \le T$ evolve under the tridiagonal matrix $H_{n,n} = 2n + Un^2$, $H_{n,n+1} = \Delta(n+1)$ of [Eq. (79)][eq79]. `dynamics.tridiagonal_pade_evolve` applies a product of unitary Padé factors with one tridiagonal solve each. The entropy is $-\sum_n p_n \ln p_n$ with $p_n = \lvert c_n\rvert^2$. All entropies are in nats.
+    modules: |-
+      `gaussianx.observable.entanglement`, `gaussianx.models.bosonic_instability`, `gaussianx.dynamics` (`pade_poles`, `tridiagonal_pade_evolve`), `gaussianx.fock` · **Benchmark script:** [reproduce_1710_04279.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bosonic_entanglement/reproduce_1710_04279.py)
+    compute: One CPU core, `343 s` for the 92 trajectories of Figs. 1–7 (Apple `arm64`; the random-state runs at $\Delta = 1$ on a Xeon batch node) and `16 s` to redraw from the cache. The step-halving audit and the seed scan took 9 minutes on two cores.
+
   - ledger:
       rows:
         - refs: [fig1]
@@ -141,6 +141,7 @@ content:
           tags: [partial, missing]
           detail: Own random coefficients · (a) differs at $T = 10{,}000$
 
+results:
   - section: Fig. 1 · Three regimes of the quadratic Hamiltonian
     id: hackl-2018-fig-1
 
