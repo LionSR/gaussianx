@@ -2,7 +2,7 @@
 
 How does a trapped ion’s spin respond when it can set the whole chain in motion? We compare nine figures from Q.-X. Mei et al., *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022) ([arXiv:2110.03227](https://arxiv.org/abs/2110.03227)).
 
-[Fig. S5](fig_s5_dmrg_scaling.pdf) reads the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv) and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/electron_phonon/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
+[Fig. S5](fig_s5_dmrg_scaling.pdf) reads the [stored uniform chains](qpt_uniform_scaling.csv), their [crossings](qpt_uniform_crossings.csv) and a [bond-dimension check](qpt_uniform_bond_check.csv); the comparison with the paper is in its [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml). The 16-ion curves in [Fig. 3(h–i)](fig_main3_dynamics.pdf) and the baselines in [Fig. S7](fig_s7_adiabatic_quench.pdf) add theory to experimental panels.
 
 ## Physical model and library architecture
 
@@ -44,7 +44,7 @@ All calculations are cached under `benchmarks/rabi_hubbard/runs/` via `gaussianx
 
 ## Results
 
-The numbers, the comparison with each figure and the limits are in the [benchmark record](../../docs/benchmarks/electron_phonon/mei_2022_rabi_hubbard.yml), which is the single source for them. The data files in this directory are:
+The numbers, the comparison with each figure and the limits are in the [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml), which is the single source for them. The data files in this directory are:
 
 - `mode_calibration_s2.csv`: normal modes of the calibrated chains (SM Fig. S2).
 - `exact_qpt_n2_n4.csv`: NGSMPS against exact Fock on two and four ions.

@@ -156,13 +156,47 @@ def absorption(
         dt_steps = t_arr[1:] - t_arr[:-1]
         trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt_steps).at[1:].add(0.5 * dt_steps)
 
-    weights = jnp.exp(-jnp.asarray(eta, dtype=rdtype) * t_arr) * trap_w
-    integrand = corr * weights
-    kernel_T = jnp.exp(1j * jnp.outer(t_arr, om))
-    A = jnp.real(integrand @ kernel_T)
+    A = jnp.real(_trapezoid_transform(corr, t_arr, trap_w, om, eta))
     if pi_norm:
         A = A / jnp.pi
     return om, A
+
+
+def _trapezoid_transform(signal, t, trap_w, omega, eta, window=None):
+    weights = jnp.exp(-jnp.asarray(eta, dtype=t.dtype) * t) * trap_w
+    if window is not None:
+        weights = weights * window
+    return (signal * weights) @ jnp.exp(1j * jnp.outer(t, omega))
+
+
+def transform(
+    signal: Array, t: Array, omega: Array, *, eta: float = 0.0, window: Array | None = None
+) -> Array:
+    r"""Return the trapezoid Fourier transform of samples on any time grid.
+
+    For samples $x(t_k)$ of shape `(..., M)` at increasing times $t_k$ and weights $w_k$,
+
+    $$
+    F(\omega) = \int_{t_0}^{t_{M-1}} \mathrm{d}t\, e^{(i\omega - \eta) t}\, w(t)\, x(t),
+    $$
+
+    evaluated with the trapezoid rule; `window` holds the $w_k$ (default 1). `absorption`
+    is the real part of this transform over a correlation starting at $t_0 = 0$.
+
+    Returns
+    -------
+    Array
+        Complex $F(\omega)$ of shape `(..., N_omega)`.
+    """
+    t_arr = jnp.asarray(t)
+    om = jnp.asarray(omega)
+    if t_arr.ndim != 1 or om.ndim != 1:
+        raise ValueError("t and omega must be 1D arrays.")
+    dtype = jnp.result_type(jnp.asarray(signal).real, t_arr, om, eta)
+    t_arr, om = t_arr.astype(dtype), om.astype(dtype)
+    steps = t_arr[1:] - t_arr[:-1]
+    trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * steps).at[1:].add(0.5 * steps)
+    return _trapezoid_transform(jnp.asarray(signal), t_arr, trap_w, om, eta, window)
 
 
 def lag_matrix(correlation: Array) -> Array:

@@ -22,8 +22,7 @@ from math import comb, prod
 
 import numpy as np
 
-from ..lattice import PeriodicLattice
-from ..vqs.gaussian_sum import space_group_perms, translation_perms
+from ..lattice import PeriodicLattice, space_group_perms, translation_perms
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 from .netket_bridge import _require_netket, build_netket_hilbert
 from .sectors import (
