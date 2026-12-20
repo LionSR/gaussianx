@@ -153,7 +153,7 @@ A cell map defaults to unit spacing along each axis. Omitted cells stay empty. U
 
 All maps of one observable at one setting share a colour scale. The default is linear and symmetric about zero. Use `color_domain: nonnegative` when all measured and calculated values are nonnegative. Residuals always have a signed scale. For a wide range of magnitudes, `symlog: 0.1` sets the transition from approximately linear to logarithmic spacing at 0.1 in the units of the observable. The legend and the table use the original units.
 
-The site writes the points to `benchmarks/points/<task>.json`. Opening a row loads those measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. Numerical values and signed residuals remain available if the chart library cannot load.
+The site writes the points to `benchmarks/points/<task>.json`. Selecting an observable loads its measurements and the [Vega-Lite](https://vega.github.io/vega-lite/) renderer. The original comparison and summary table are static. When more than four methods outnumber the observables and each observable has a score, the table lists methods down the page. Select a column heading to inspect the measurements. The numerical view places the selected prediction beside the experiment and remains available if the chart library cannot load.
 
 ### Add a paper
 

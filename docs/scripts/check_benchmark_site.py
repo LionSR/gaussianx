@@ -273,15 +273,20 @@ def check_theories(page, site):
 
 def check_scores(page, scores, task, group, picker, selected):
     """Check the mean absolute errors and signed differences for one observable."""
-    row = scores.locator("tr[data-observable]").filter(
+    entry = scores.locator("[data-observable]").filter(
         has=page.get_by_role("button", name=group["observable"], exact=True)
     )
-    observable = row.locator(".fig-observable")
-    assert row.locator(".fig-error").all_text_contents() == [
+    observable = entry.locator(".fig-observable")
+    if scores.locator("table[data-theory-rows]").count():
+        column = entry.evaluate("th => th.cellIndex + 1")
+        cells = scores.locator(f"table[data-theory-rows] > tbody > tr > td:nth-child({column})")
+    else:
+        cells = entry.locator("td[data-score]")
+    assert cells.locator(".fig-error").all_text_contents() == [
         f"{s['mae']:.4g}" for s in group["scores"].values() if s["count"]
     ]
-    assert row.locator("[data-within]").evaluate_all(
-        "cells => cells.map(c => c.dataset.within)"
+    assert cells.evaluate_all(
+        "cells => cells.map(c => c.dataset.within).filter(Boolean)"
     ) == [f"{s['within']}/{s['count']}" for s in group["scores"].values() if s["count"]]
 
     collapsed = scores.locator('.fig-observable[aria-expanded="false"]')

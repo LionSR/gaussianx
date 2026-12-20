@@ -756,6 +756,55 @@
   font-weight: 550;
 }
 
+@container experiment (width > 32rem) {
+  .fig-scores table[data-theory-rows] {
+    table-layout: fixed;
+    min-width: calc(5.3rem * var(--observables));
+  }
+
+  .fig-scores [data-theory-rows] thead th:first-child {
+    width: 23%;
+  }
+
+  .md-typeset .fig-scores [data-theory-rows]:not([class]) th[scope="row"] {
+    white-space: normal;
+  }
+
+  .fig-scores [data-theory-rows] .fig-observable {
+    text-align: end;
+    line-height: 1.3;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+
+@container experiment (32rem < width < 42rem) {
+  .fig-scores [data-theory-rows] thead th:first-child {
+    width: 20%;
+  }
+
+  .md-typeset .fig-scores [data-theory-rows]:not([class]) > :is(thead, tbody) > tr > :is(td, th) {
+    padding-inline: 0.18rem;
+  }
+
+  .fig-scores [data-theory-rows] .fig-observable {
+    font-size: 0.95em;
+  }
+
+  .fig-scores [data-theory-rows] .fig-observable::before {
+    margin-inline: 0.1rem 0.2rem;
+  }
+}
+
+.fig-scores [data-theory-rows] th[data-observable] small {
+  margin-block-start: 0.1rem;
+}
+
+.md-typeset .fig-scores [data-theory-rows] th[scope="row"].is-selected {
+  background: color-mix(in srgb, var(--blue) 6%, var(--paper));
+  font-weight: 600;
+}
+
 .fig-scores td[data-score] {
   white-space: nowrap;
 }
@@ -1009,6 +1058,37 @@
     width: 1px;
     height: 1px;
     overflow: hidden;
+  }
+
+  .md-typeset .fig-scores table[data-theory-rows]:not([class]) > thead {
+    display: table-header-group;
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+
+  .md-typeset .fig-scores table[data-theory-rows]:not([class]) > thead > tr {
+    display: block;
+    border: 0;
+  }
+
+  .md-typeset .fig-scores table[data-theory-rows]:not([class]) > thead th:first-child {
+    display: none;
+  }
+
+  .md-typeset .fig-scores table[data-theory-rows]:not([class]) th[data-observable] {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    width: auto;
+    padding-inline: 0;
+    white-space: normal;
+    gap: 0.6rem;
+  }
+
+  .fig-scores [data-theory-rows] th[data-score] {
+    grid-column: 1 / -1;
   }
 
   .md-typeset .fig-scores table:not([class]) tr {

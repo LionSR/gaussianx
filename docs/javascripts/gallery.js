@@ -121,7 +121,7 @@
     const viewport = scores?.querySelector(".table-data");
     function revealScore() {
       if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return;
-      const column = viewport.querySelector("th[data-score].is-selected");
+      const column = viewport.querySelector("thead th[data-score].is-selected");
       if (!column) return;
       const bounds = viewport.getBoundingClientRect();
       const labels = column.parentElement.cells[0].getBoundingClientRect();

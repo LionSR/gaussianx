@@ -454,6 +454,30 @@ class TheoryTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     observations(task("a"), self.root)
 
+    def test_many_theories_keep_a_column_per_observable(self):
+        names = "abcde"
+        page = subject()
+        for key in names[2:]:
+            page["theories"][key] = dict(page["theories"]["a"], label=key.upper())
+            page["implementations"]["solve-" + key] = {"modules": ["spin"]}
+        page["content"][-1]["figure"]["task"] = task(*names, count=2)
+        self.write([
+            *(row(k, "q", observable="Moment") for k in names),
+            *(row(k) for k in names[:-1]),
+            row("e", "p", None, "no_prediction", reason="absent"),
+        ])
+        validate_subject(page, "chain.yml")
+        page.update(path="experiments/chain.md", urls=sources(page))
+        resolve_theories(page, self.root)
+        pages = {"chain": page}
+        text = paper_page(page, "https://example.org/", "https://example.org/repo", work_queue(pages))
+        self.assertIn("data-theory-rows", text)
+        self.assertEqual(text.count('scope="col" data-observable='), 2)
+        self.assertEqual(text.count('scope="row" data-score='), len(names))
+        self.assertEqual(text.count('data-within="1/1"'), 9)
+        self.assertIn('aria-label="No prediction"', text)
+        self.assertIn('data-score="e" data-label="Moment"', text)
+
     def test_only_theories_supply_alternative_calculations(self):
         self.write([row(), row("b")])
         page = subject()

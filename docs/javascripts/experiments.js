@@ -439,9 +439,11 @@
     let data;
     const task = pair.dataset.task;
     const url = section.dataset.points;
-    const rows = [...table.querySelectorAll("tr[data-observable]")];
-    rows.forEach((row, i) => {
-      const heading = row.querySelector("th");
+    const columns = table.hasAttribute("data-theory-rows");
+    const rows = [...table.tBodies[0].rows];
+    table.querySelectorAll("[data-observable]").forEach((row, i) => {
+      const heading = row.querySelector(columns ? "span" : "th");
+      const cells = columns ? rows.map(tr => tr.cells[row.cellIndex]) : [...row.cells];
       const button = element("button", row.dataset.observable, "fig-observable");
       button.type = "button";
       button.setAttribute("aria-expanded", "false");
@@ -455,7 +457,8 @@
       const host = element("div", undefined, "fig-point-view");
       host.id = id;
       cell.append(host);
-      row.after(extra);
+      if (columns) table.tBodies[0].prepend(extra);
+      else row.after(extra);
       let release;
       button.addEventListener("click", async () => {
         if (!extra.hidden) {
@@ -464,6 +467,10 @@
           button.setAttribute("aria-expanded", "false");
           extra.hidden = true;
           return;
+        }
+        // A column inspection spans the whole table just below the headings.
+        if (columns) {
+          table.tHead.querySelector(".fig-observable[aria-expanded=true]")?.click();
         }
         extra.hidden = false;
         button.setAttribute("aria-expanded", "true");
@@ -480,7 +487,7 @@
           release?.();
           const axes = [...payload.coordinates];
           if (axes.length) axes[0] = points[0].x_label || axes[0];
-          const intervals = new Map([...row.querySelectorAll("[data-within]")]
+          const intervals = new Map(cells.filter(cell => cell.hasAttribute("data-within"))
             .map(cell => [cell.dataset.score, cell.dataset.within]));
           release = inspect(host, points, axes, methods, intervals, payload.plots?.[row.dataset.observable]);
         } catch {
