@@ -324,6 +324,124 @@ def test_slater_hubbard_interaction_double_zero_overlap():
     assert_allclose(pred_hub, ed_hub, atol=1e-13)
 
 
+@pytest.mark.parametrize("rank_deficiency", [0, 1, 2])
+def test_spinor_hubbard_and_wick_densities_at_zero_overlap(rank_deficiency):
+    """Spinor Hubbard elements, their derivative and pair densities match Fock space, also at S_ab = 0."""
+    n_sites, n_occ = 3, 3
+    rng = np.random.default_rng(11)
+    h = rng.normal(size=(n_sites, n_sites))
+    h = h + h.T
+    U_site = np.array([2.5, 1.0, 4.0])
+    sp_f = fock.FermionFock(2 * n_sites, n_occ)
+    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
+    H_dense = np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(np.eye(2), h))), sp_f)) + sum(
+        U_site[i] * n_ops[i] @ n_ops[n_sites + i] for i in range(n_sites)
+    )
+    Q, _ = np.linalg.qr(rng.normal(size=(2 * n_sites, 2 * n_sites)) + 1j * rng.normal(size=(2 * n_sites, 2 * n_sites)))
+    Ua = Q[:, :n_occ]
+    Ub = Q[:, :n_occ].copy()
+    Ub[:, :rank_deficiency] = Q[:, n_occ : n_occ + rank_deficiency]  # orthogonal to Ua: S_ab = 0
+    if rank_deficiency == 0:
+        Ub = np.linalg.qr(Ub + 0.3 * rng.normal(size=Ub.shape))[0]
+    dU = rng.normal(size=Ub.shape) + 1j * rng.normal(size=Ub.shape)
+    psi_a = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua)), sp_f))
+
+    def frame(t):
+        return Ub + t * dU  # not orthonormal off t = 0; both sides use the same frame
+
+    def exact(t):
+        return np.vdot(psi_a, H_dense @ np.asarray(fock.state_vector(SlaterKet(jnp.asarray(frame(t))), sp_f)))
+
+    def kernel(t):
+        _, h_ab = transition.slater_spinor_hubbard(jnp.asarray(Ua), jnp.asarray(frame(t)), jnp.asarray(h), U_site)
+        return jnp.stack([h_ab.real, h_ab.imag])
+
+    assert_allclose(complex(*kernel(0.0)), exact(0.0), atol=1e-12)
+    d_exact = (exact(1e-6) - exact(-1e-6)) / 2e-6
+    assert_allclose(complex(*jax.jacfwd(kernel)(0.0)), d_exact, atol=1e-7)
+    assert_allclose(complex(*jax.jacrev(kernel)(0.0)), d_exact, atol=1e-7)
+
+    def pair_density(G):
+        n = jnp.diagonal(G)
+        return jnp.outer(n, n) + jnp.diag(n) - G.T * G  # <n_p n_q>
+
+    psi_b = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
+    S, nn = transition.slater_quadratic_transition(jnp.asarray(Ua), jnp.asarray(Ub), pair_density)
+    nn_exact = np.array([[np.vdot(psi_a, n_p @ n_q @ psi_b) for n_q in n_ops] for n_p in n_ops])
+    assert_allclose(S, np.vdot(psi_a, psi_b), atol=1e-14)
+    assert np.abs(nn_exact).max() > 1e-2
+    assert_allclose(nn, nn_exact, atol=1e-13)
+
+
+def test_spinor_hubbard_batched_mixed_singular_gradient_and_edges():
+    """Batched mixed well-conditioned/singular spinor Hubbard contractions match single pairs and finite differences."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(29)
+        n, k = 3, 3
+        h = rng.normal(size=(n, n))
+        h = jnp.asarray(0.5 * (h + h.T))
+        u_site = jnp.array([2.5, 1.0, 3.5])
+
+        # Unbroadcast (B, 1, 2N, K) vs (1, C, 2N, K) with size = 100 > 64 so gathered singular groups run.
+        B, C = 5, 20
+        bras = np.stack(
+            [np.linalg.qr(rng.normal(size=(2 * n, k)) + 1j * rng.normal(size=(2 * n, k)))[0] for _ in range(B)]
+        )
+        kets = np.stack(
+            [np.linalg.qr(rng.normal(size=(2 * n, k)) + 1j * rng.normal(size=(2 * n, k)))[0] for _ in range(C)]
+        )
+        # Inject rank-1, rank-2, near-singular (cond > 1e5), and a singular last slot (B - 1, C - 1).
+        for bi, ki, rdef in [(0, 3, 1), (2, 11, 2), (B - 1, C - 1, 1)]:
+            proj_orth = np.eye(2 * n) - bras[bi] @ bras[bi].conj().T
+            tmp = kets[ki].copy()
+            for col in range(rdef):
+                tmp[:, col] = proj_orth @ tmp[:, col]
+            kets[ki] = np.linalg.qr(tmp)[0]
+        proj_orth = np.eye(2 * n) - bras[1] @ bras[1].conj().T
+        orth_vec = proj_orth @ kets[7][:, 0]
+        orth_vec /= np.linalg.norm(orth_vec)
+        near = bras[1].copy()
+        near[:, 0] = 1e-6 * bras[1][:, 0] + np.sqrt(1.0 - 1e-12) * orth_vec
+        kets[7] = np.linalg.qr(near)[0]
+
+        bras_j, kets_j = jnp.asarray(bras), jnp.asarray(kets)
+        S_b, E_b = transition.slater_spinor_hubbard(bras_j[:, None], kets_j[None, :], h, u_site)
+        for bi, ki in [(0, 0), (0, 3), (1, 7), (2, 11), (B - 1, C - 1)]:
+            s1, e1 = transition.slater_spinor_hubbard(bras_j[bi], kets_j[ki], h, u_site)
+            assert_allclose(S_b[bi, ki], s1, atol=1e-13)
+            assert_allclose(E_b[bi, ki], e1, atol=1e-12)
+
+        w = jnp.asarray(rng.normal(size=(B, C)) + 1j * rng.normal(size=(B, C)))
+        da = jnp.asarray(rng.normal(size=bras.shape) + 1j * rng.normal(size=bras.shape))
+        db = jnp.asarray(rng.normal(size=kets.shape) + 1j * rng.normal(size=kets.shape))
+
+        def scalar_loss(t):
+            s_t, e_t = transition.slater_spinor_hubbard((bras_j + t * da)[:, None], (kets_j + t * db)[None, :], h, u_site)
+            return jnp.real(jnp.sum(w * (e_t + 0.4 * s_t)))
+
+        _, g_ad = jax.value_and_grad(scalar_loss)(0.0)
+        g_fd = (scalar_loss(1e-6) - scalar_loss(-1e-6)) / 2e-6
+        assert_allclose(g_ad, g_fd, rtol=1e-7, atol=1e-7)
+
+        # Empty batch and vacuum (N_occ = 0) edges.
+        s_emp, e_emp = transition.slater_spinor_hubbard(
+            jnp.zeros((0, 2 * n, k), dtype=jnp.complex128), jnp.zeros((0, 2 * n, k), dtype=jnp.complex128), h, u_site
+        )
+        assert s_emp.shape == (0,) and e_emp.shape == (0,)
+        s_vac, e_vac = transition.slater_spinor_hubbard(
+            jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128), jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128), h, u_site
+        )
+        assert_allclose(s_vac, jnp.ones(2, dtype=jnp.complex128), atol=1e-15)
+        assert_allclose(e_vac, jnp.zeros(2, dtype=jnp.complex128), atol=1e-15)
+        s_q, n_q = transition.slater_quadratic_transition(
+            jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128),
+            jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128),
+            lambda G: jnp.diagonal(G) + 1.0,
+        )
+        assert_allclose(s_q, jnp.ones(2, dtype=jnp.complex128), atol=1e-15)
+        assert_allclose(n_q, jnp.ones((2, 2 * n), dtype=jnp.complex128), atol=1e-15)
+
+
 # ---------------------------------------------------------------------------
 # 3. Fermionic Paired HFB / Bogoliubov Pfaffian Engine Tests (N = 4)
 # ---------------------------------------------------------------------------

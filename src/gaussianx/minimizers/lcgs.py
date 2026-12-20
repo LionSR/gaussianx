@@ -14,7 +14,7 @@ from jax import Array
 
 from copy import replace
 from ..solvers import SolveResult
-from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet
+from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet, SymmetryProjector
 from ..vqs.slater import SpinSlater
 from ._base import AbstractMinimizer, ManifoldProblem
 from .lbfgs import LBFGS
@@ -625,7 +625,7 @@ def minimize_gaussian_sum(
 def minimize_projected_gaussian_sum(
     H,
     init: GaussianSum,
-    perms: Array,
+    perms: Array | SymmetryProjector,
     *,
     weights: Array | None = None,
     spin_flip: bool = False,
@@ -643,13 +643,16 @@ def minimize_projected_gaussian_sum(
     bb_eps: float = 1.0e-6,
     chunk_size: int | None = None,
 ) -> SolveResult:
-    r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$."""
+    r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$.
+
+    `perms` is an inverse site-permutation table `(Q, N)` or a `SymmetryProjector`.
+    """
     from ..operator.contraction import (
         projected_hamiltonian_matrix,
         projected_row_matrix_elements,
     )
 
-    p_arr = jnp.asarray(perms, dtype=jnp.int32)
+    p_arr = perms if isinstance(perms, SymmetryProjector) else jnp.asarray(perms, dtype=jnp.int32)
     c_dtype = init.coeffs.dtype
 
     def _sh_matrix_fn(b):
