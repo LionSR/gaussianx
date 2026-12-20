@@ -30,6 +30,26 @@ def _frames(rng, dtype):
     return (a[:, :8] @ unitary(8)).astype(dtype), (b @ unitary(8)).astype(dtype)
 
 
+def test_large_transition_density_is_affine_in_each_rank_one_term():
+    r"""A transition between nearby and nearly orthogonal frames gives the same Wick polynomial."""
+    from gaussianx.observable.microscope import SpinProductPolynomials
+
+    rng = np.random.default_rng(42)
+    with jax.enable_x64():
+        q, _ = np.linalg.qr(rng.normal(size=(10, 10)) + 1j*rng.normal(size=(10, 10)))
+        # Rotate one bra orbital towards an unoccupied ket orbital. At
+        # tangent t the normalized transition density is P + t uv*.
+        P = q[:, :5] @ q[:, :5].conj().T
+        pole = np.outer(q[:, 0], q[:, 5].conj())
+        words = [[(1., c, spins)] for c in (None, 0) for spins in ((), (1, 2), (1, 2, 3, 4))]
+        poly = SpinProductPolynomials.create(5, words, doublon="both")
+        # Every minor contains this direction at most once.
+        a = poly.wick(P)
+        b = poly.wick(P + pole)
+        for t in (1.e4, -1.e4j):
+            assert_allclose(poly.wick(P + t*pole), a + t*(b-a), rtol=2e-10, atol=1e-8)
+
+
 def test_repeated_spin_transitions():
     r"""A pair of opposite spins has a regular diagonal and a singular spin flip."""
     from gaussianx.observable.microscope import SpinProductPolynomials

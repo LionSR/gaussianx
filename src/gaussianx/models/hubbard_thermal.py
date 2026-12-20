@@ -398,6 +398,13 @@ class SpinMultiplets(NamedTuple):
             raise ValueError("The absolute Gram cutoff must be nonnegative.")
         return atol
 
+    def _sum_multiplets(self, terms: Trace) -> Trace:
+        # A common offset in -beta E can be larger than the precision
+        # needed to resolve log(2S+1). Center the two factors separately.
+        shape = (-1,) + (1,) * (terms.log_z.ndim - 1)
+        measure = jnp.log(2 * self.spins + 1).reshape(shape)
+        return weighted_trace(*terms, log_measure=measure)
+
     @partial(jax.jit, static_argnames=("rtol", "atol", "batch_size", "ground_atol"))
     def trace(self, beta: Array, *, rtol: float = 1e-10, atol: float | None = None,
               batch_size: int | None = None, ground_atol: float | None = None):
@@ -444,8 +451,7 @@ class SpinMultiplets(NamedTuple):
             mass = jnp.where(active, jnp.log(2*self.spins[:,None]+1), -jnp.inf)
             return level_trace(levels, observations, beta, log_measure=mass,
                                ground_atol=ground_atol), ranks, minima
-        multiplicities = (2 * self.spins + 1).reshape((-1,) + (1,) * jnp.ndim(beta))
-        return weighted_trace(terms.log_z + jnp.log(multiplicities), terms.moments), ranks, minima
+        return self._sum_multiplets(terms), ranks, minima
 
     @partial(jax.jit, static_argnames=("rtol", "atol", "evaluate_spectrum"))
     def seed_term(self, beta: Array, *, rtol: float = 1e-10, atol: float | None = None,
@@ -496,8 +502,7 @@ class SpinMultiplets(NamedTuple):
             return term, p.rank
 
         terms, ranks = jax.vmap(sector)(self.gram, self.hamiltonian, self.observables(), linear_rows)
-        multiplicities = (2 * self.spins + 1).reshape((-1,) + (1,) * (terms.log_z.ndim - 1))
-        return weighted_trace(terms.log_z + jnp.log(multiplicities), terms.moments), ranks
+        return self._sum_multiplets(terms), ranks
 
 
 @partial(jax.jit, static_argnames=("spins", "n_beta", "chunk_size"))

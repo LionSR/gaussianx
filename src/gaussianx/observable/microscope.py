@@ -15,7 +15,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ..gaussian import transition
+from ..gaussian import pfaffian, transition
 from ..lattice import PeriodicLattice
 
 
@@ -752,6 +752,28 @@ class _MinorSum(NamedTuple):
         slope = (plus - minus)/(2*radius)
         return ((joint + shift*(slope + shift*bare)) @ self.weights.T).ravel()
 
+    def _factorized(self, rho):
+        r"""Evaluate the minors by pivoted factorization for large transition densities."""
+        size = self.modes.shape[-1]
+        if size <= 4:
+            return self(rho)
+        count = 2 * (size // 4)
+        charged = size % 4 == 2
+        left, right, coefficients = _spin_tensor(count)
+        i, j = 2*np.arange(count) + left, 2*np.arange(count) + right
+        if charged:
+            center = np.broadcast_to([size-2, size-1], (len(i), 2))
+            i, j = np.column_stack((i, center)), np.column_stack((j, center))
+        rows, cols = self.modes[:, i], self.modes[:, j]
+        matrices = rho[rows[..., :, None], cols[..., None, :]]
+        if charged:
+            shift = jnp.diag(jnp.arange(count+2) >= count)
+            matrices = matrices[None] - self.subtract[:, None, None, None, None] * shift
+        products = pfaffian.det_smooth(matrices) @ jnp.asarray(coefficients, dtype=matrices.dtype)
+        if charged:
+            return (products @ self.weights.T).ravel()
+        return jnp.tile(self.weights @ products, self.subtract.size)
+
 
 class SpinProductPolynomials(NamedTuple):
     r"""Exact matrix elements of isotropic spin products between Slater kets.
@@ -793,14 +815,32 @@ class SpinProductPolynomials(NamedTuple):
             blocks.append(_MinorSum(jnp.asarray(loc), jnp.asarray(shifts), jnp.asarray(weights)))
         return cls(tuple(blocks))
 
-    def wick(self, rho: Array) -> Array:
-        r"""Evaluate on a single normalized transition density in down, up mode order."""
+    def _bounded_wick(self, rho):
         return sum(block(rho) for block in self.blocks)
+
+    @jax.jit
+    def wick(self, rho: Array) -> Array:
+        r"""Evaluate on a single normalized density in down, up mode order.
+
+        Transition densities can have arbitrarily large entries.
+        Beyond the range of the bounded Wick expansion, factor each
+        minor separately to avoid cancellation of high powers of a
+        nearly singular direction. When both Slater frames are
+        available, `between` also handles zero overlap.
+        """
+        rho = jnp.asarray(rho, dtype=jnp.result_type(rho, 1.))
+        # Match the bound for direct evaluation in slater_wick.
+        return jax.lax.cond(
+            jnp.max(jnp.abs(rho)) <= 4,
+            lambda r: self._bounded_wick(r),
+            lambda r: sum(b._factorized(r) for b in self.blocks),
+            rho,
+        )
 
     @jax.jit
     def between(self, tr: transition.SlaterTransition) -> Array:
         r"""Unnormalized matrix elements, including orthogonal kets."""
-        return transition.slater_wick(tr, self.wick)
+        return transition.slater_wick(tr, self._bounded_wick)
 
 
 class SpinProductRows(NamedTuple):

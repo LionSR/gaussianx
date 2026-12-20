@@ -317,6 +317,38 @@ def test_padded_spin_batches_match_the_dimer_partition_function():
         assert check < 1e-12
 
 
+def test_common_filter_scale_preserves_orbit_and_spin_multiplicities():
+    r"""At fixed $N=2$ the dimer has two doublons and three triplet states among six states."""
+    with jax.enable_x64():
+        lat = ng.lattice.PeriodicLattice.dimer()
+        H = ng.operator.Hubbard.from_lattice(lat, U=4.)
+        space = ng.vqs.SpinSectorSpace.create(2, 1, 1)
+        orbits = ht.FockOrbits.create(lat, H)
+        projectors = hs.SpinProjectors.create(space)
+        masks, weights = orbits.sector(1, 1)
+        doubles = (space.occ_dn @ space.occ_up.T).reshape(space.dim, 1)
+
+        def constant_filter(energies, parameters):
+            return parameters[..., None] + jnp.zeros_like(energies)
+
+        def calculate(shifts, retain=False):
+            return hs.projected_trace(
+                H, space, masks, weights, jnp.array(shifts), doubles,
+                grids=(hs.SnapshotGrid(0),), spin_projectors=projectors,
+                log_filter=constant_filter, retain_kets=retain,
+            )
+
+        trace = calculate([0., 1e18, -1e18]).trace
+        np.testing.assert_allclose(trace.log_z, [[np.log(6.), 1e18, -1e18]], rtol=0, atol=1e-14)
+        np.testing.assert_allclose(trace.moments[..., 0], 1/3, rtol=0, atol=1e-14)
+        kets = calculate([1e18], retain=True)
+        state = kets.mixture(space, projectors, orbits)
+        np.testing.assert_allclose(state.probabilities, [.5, .5], rtol=0, atol=1e-14)
+        log_z, rho = kets.symmetrized_operator(kets, space, orbits)
+        assert state.log_z == log_z == 1e18
+        np.testing.assert_allclose(rho, state.rho, rtol=0, atol=1e-14)
+
+
 def test_spin_resolved_dimer_uses_the_projected_seed_mass():
     r"""Two singlet charge states and the singlet and triplet on different sites."""
     with jax.enable_x64():
@@ -502,9 +534,11 @@ def test_spin_mixture_is_normalized_after_a_large_energy_shift():
     logs = jnp.tile(jnp.array([1.e8, -jnp.inf], jnp.float32), (2, 1))
     kets = hs.FilteredKets(logs, vectors)
     mix = kets.mixture(space, projectors, orbits)
+    count = hs._average_permutations._cache_size()
     np.testing.assert_allclose(mix.probabilities, [1., 0.])
     np.testing.assert_allclose(mix.rho, np.diag([.5, 0., 0., .5]), atol=1e-7)
     scale, rho = kets.symmetrized_operator(kets, space, orbits)
+    assert hs._average_permutations._cache_size() == count
     np.testing.assert_allclose(scale, mix.log_z)
     np.testing.assert_allclose(rho, mix.rho, atol=1e-7)
 

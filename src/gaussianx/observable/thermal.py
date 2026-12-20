@@ -434,8 +434,21 @@ def _normalized_filter(amplitudes, log_weights, *, linear):
     denom = jnp.where(mass == 0, 1, mass)
     shift = origin + jnp.log(denom)
     result = scaled(centered + log_size - shift) if linear else v / jnp.sqrt(denom)
-    log_z = jnp.where(mass == 0, -jnp.inf, offset + shift)
-    return log_z[..., 0], result
+    relative = jnp.where(mass == 0, -jnp.inf, shift)
+    return offset[..., 0], relative[..., 0], result
+
+
+def scaled_filter_amplitudes(amplitudes: Array, log_weights: Array) -> tuple[Array, Array, Array]:
+    r"""Keep the spectral scale separate when combining filtered states.
+
+    Return $(s,\ell,v)$, where $v$ is the normalized ket of
+    `filter_amplitudes` and $s+\ell$ is the log squared norm before
+    normalization. The scale $s$ is the largest log weight on the
+    support of the input. For several kets subtract a common maximum
+    from their scales before adding $\ell$ and any log multiplicities.
+    Empty support gives $(0,-\infty,0)$.
+    """
+    return _normalized_filter(amplitudes, log_weights, linear=False)
 
 
 def filter_amplitudes(amplitudes: Array, log_weights: Array) -> tuple[Array, Array]:
@@ -446,7 +459,8 @@ def filter_amplitudes(amplitudes: Array, log_weights: Array) -> tuple[Array, Arr
     and the normalized complex amplitudes. Zero spectral support gives
     `(-inf, zeros)`. The phase convention is that of the input ket.
     """
-    return _normalized_filter(amplitudes, log_weights, linear=False)
+    scale, relative, result = scaled_filter_amplitudes(amplitudes, log_weights)
+    return scale + relative, result
 
 
 def linear_amplitudes(amplitudes: Array, log_weights: Array) -> tuple[Array, Array]:
@@ -457,7 +471,8 @@ def linear_amplitudes(amplitudes: Array, log_weights: Array) -> tuple[Array, Arr
     $\sum_j a_j^* b_j=1$ whenever $Z>0$. These coefficients need not
     have unit Euclidean norm. Zero support gives `(-inf, zeros)`.
     """
-    return _normalized_filter(amplitudes, log_weights, linear=True)
+    scale, relative, result = _normalized_filter(amplitudes, log_weights, linear=True)
+    return scale + relative, result
 
 
 def _snapshot(state, H, initial):

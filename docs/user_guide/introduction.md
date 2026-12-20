@@ -136,7 +136,7 @@ trace = thermal.sum_trace(evaluate, seeds)
 chains = sampling.metropolis(key, starts, evaluate, propose, burn=100, half=1000)
 ```
 
-For a nonuniform measure include $\log \nu_x$ in the sampled log weight or pass it as `log_measure` to `sum_trace`. The [four-spin example](https://github.com/LionSR/gaussianx/blob/main/examples/thermal_filters.py) checks the sum, a Markov chain and integration over energy windows. Check convergence of independent chains separately from the approximation to $v_x$.
+For a nonuniform measure pass $\log \nu_x$ as `log_measure` to `sum_trace`. If all log weights contain a large common offset, adding the two logarithms term by term can erase the multiplicities. `scaled_filter_amplitudes` separates the spectral scale from the relative log norm. `FilteredKets` keeps a single `log_scale` for all blocks. It cancels in their relative probabilities. The [four-spin example](https://github.com/LionSR/gaussianx/blob/main/examples/thermal_filters.py) checks the sum, a Markov chain and integration over energy windows. Check convergence of independent chains separately from the approximation to $v_x$.
 
 One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
 

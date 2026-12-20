@@ -30,7 +30,7 @@ from ..geometry import safe_svd
 from ..lattice import PeriodicLattice, translation_perms
 from ..observable.microscope import SpinProductPolynomials, SpinProductRows, SpinScalar
 from ..observable.thermal import (
-    ScaledTrace, Trace, filter_amplitudes, host_trace, linear_amplitudes, log_boltzmann, square_filter,
+    ScaledTrace, Trace, host_trace, linear_amplitudes, log_boltzmann, scaled_filter_amplitudes, square_filter,
     trajectory_basis,
     weighted_trace,
 )
@@ -545,9 +545,9 @@ def translation_sectors(space: SpinSectorSpace, lattice: PeriodicLattice, orbits
     return tuple(sectors)
 
 
-def _orbit_average(matrix, space, orbits):
-    images, signs = orbit_action(space, orbits)
-
+@jax.jit
+def _average_permutations(matrix, images, signs):
+    r"""Average the conjugates of a matrix under signed basis permutations."""
     def add(i, acc):
         p, s = images[i], signs[i]
         return acc + s[:, None] * matrix[p[:, None], p[None, :]] * s[None, :]
@@ -560,11 +560,14 @@ class FilteredKets(NamedTuple):
 
     Both arrays start with a seed and symmetry-block index. The vectors
     have a trailing Fock index. The weights include orbit and multiplet
-    factors. Empty blocks have zero vectors and log weight $-\infty$.
+    factors. The log mass of each block is `log_scale + log_weights`.
+    The common scale cancels from normalized observables. Empty
+    blocks have zero vectors and log weight $-\infty$.
     """
 
     log_weights: Array
     vectors: Array
+    log_scale: Array = 0.
 
     def mixture(self, space: SpinSectorSpace, projectors: SpinProjectors, orbits: FockOrbits):
         r"""Restore all symmetry images in the density matrix before computing its entropy.
@@ -576,13 +579,13 @@ class FilteredKets(NamedTuple):
         """
         if self.vectors.shape != (*self.log_weights.shape, space.dim) or orbits.n_sites != space.n_sites:
             raise ValueError("The spin sector, group and filtered kets must use the same space.")
-        log_z = jax.scipy.special.logsumexp(self.log_weights)
+        log_z = self.log_scale + jax.scipy.special.logsumexp(self.log_weights)
         # A common energy offset can make log_z round to the largest
         # log weight. Normalize before putting the offset back.
         weights = jax.nn.softmax(self.log_weights, axis=None)
         probabilities = weights.reshape(-1, projectors.spins.size).sum(axis=0)
         v = (self.vectors * jnp.sqrt(weights[..., None])).reshape(-1, space.dim)
-        rho = _orbit_average(v.T @ v.conj(), space, orbits)
+        rho = _average_permutations(v.T @ v.conj(), *orbit_action(space, orbits))
         return SpinMixture(log_z, rho, projectors.spins, probabilities)
 
     def symmetrized_operator(self, other: FilteredKets, space: SpinSectorSpace, orbits: FockOrbits):
@@ -611,7 +614,9 @@ class FilteredKets(NamedTuple):
         matrix = u.T @ v.conj()
         mass = jnp.trace(matrix).real
         hermitian = (matrix + matrix.conj().T) / (2 * mass)
-        return shift + jnp.log(mass), _orbit_average(hermitian, space, orbits)
+        origin = self.log_scale / 2 + other.log_scale / 2
+        log_z = origin + (shift + jnp.log(mass))
+        return log_z, _average_permutations(hermitian, *orbit_action(space, orbits))
 
 
 class MomentumProjectors(NamedTuple):
@@ -1083,7 +1088,7 @@ def _filtered_kets(basis: Array, H: Array, keep: Array, betas: Array, log_filter
     E, C = fock.eigh(reduced + jnp.diag(ceiling * ~keep))
     active = jnp.arange(E.size) < keep.sum()
     log_weights = jnp.where(active, log_filter(jnp.where(active, E, E[0]), betas), -jnp.inf)
-    log_z, spectral = filter_amplitudes(C[0].conj(), log_weights)
+    scale, logs, spectral = scaled_filter_amplitudes(C[0].conj(), log_weights)
     coeffs = spectral.T
     energy = E @ (jnp.abs(coeffs) ** 2)
     projected = C @ coeffs
@@ -1092,7 +1097,14 @@ def _filtered_kets(basis: Array, H: Array, keep: Array, betas: Array, log_filter
         linear = basis @ (C @ coefficients.T)
     else:
         linear = ()
-    return log_z, basis @ projected, basis @ (reduced @ projected), energy, linear
+    return scale, logs, basis @ projected, basis @ (reduced @ projected), energy, linear
+
+
+def _center_blocks(scales, logs, axis=None):
+    r"""Express all nonempty spin or seed blocks in a common unit."""
+    maximum = jnp.max(jnp.where(jnp.isneginf(logs), -jnp.inf, scales), axis=axis)
+    shift = jax.lax.stop_gradient(jnp.where(jnp.isneginf(maximum), 0., maximum))
+    return shift, (scales - shift) + logs
 
 
 @partial(jax.jit, static_argnames=(
@@ -1233,13 +1245,13 @@ def projected_trace(
                 size += 1
             return (*_filtered_kets(U, h, keep, betas, log_filter, form), keep.sum(), jnp.asarray(size))
 
-        logs, a, b, energy, linear, rank, size = jax.tree.map(
+        scale, logs, a, b, energy, linear, rank, size = jax.tree.map(
             lambda *xs: jnp.stack(xs), *(evaluate(g) for g in grids)
         )
         # Lift the filtered kets only once. Q is a tall matrix in a large sector.
         psi = Q @ a
         if retain_kets:
-            return logs[0, 0], psi[0, :, 0]
+            return scale[0, 0], logs[0, 0], psi[0, :, 0]
         probability = jnp.abs(psi) ** 2
         action = HQ @ a
         leakage = (jnp.abs(action - Q @ b) ** 2).sum(axis=1)
@@ -1270,7 +1282,7 @@ def projected_trace(
             moments = jnp.concatenate((moments, jnp.stack(squares, axis=-1)), axis=-1)
         values = jnp.concatenate((moments, energy[..., None], leakage[..., None]), axis=-1)
         error = jnp.max(jnp.abs(probability.sum(axis=1) - jnp.isfinite(logs)), axis=-1)
-        return logs, values, rank, size, error
+        return scale, logs, values, rank, size, error
 
     def sample(pair):
         V, active = _snapshot_vectors(
@@ -1309,21 +1321,23 @@ def projected_trace(
 
         output = jax.lax.map(filter_spin, (present, blocks))
         if retain_kets:
-            logs, vectors = output
-            return logs + jnp.log(mass), vectors
-        logs, values, rank, size, error = output
-        trace = weighted_trace(logs, values, log_measure=jnp.log(mass)[:, None, None])
-        return (trace.log_z, trace.moments, present @ rank, present @ size,
+            scales, logs, vectors = output
+            return scales, logs + jnp.log(mass), vectors
+        scales, logs, values, rank, size, error = output
+        origin, relative = _center_blocks(scales, logs + jnp.log(mass)[:, None, None], axis=0)
+        trace = weighted_trace(relative, values)
+        return (origin, trace.log_z, trace.moments, present @ rank, present @ size,
                 jnp.max(jnp.where(present[:, None], error, 0), axis=0))
 
     batch = None if batch_size == 1 else batch_size
     result = jax.lax.map(sample, masks, batch_size=batch)
     if retain_kets:
-        logs, vectors = result
-        return FilteredKets(logs + jnp.log(multiplicities.astype(logs.dtype))[:, None], vectors)
-    logs, moments, rank, size, error = result
+        scales, logs, vectors = result
+        origin, relative = _center_blocks(scales, logs + jnp.log(multiplicities.astype(logs.dtype))[:, None])
+        return FilteredKets(relative, vectors, origin)
+    scales, logs, moments, rank, size, error = result
     mult = multiplicities.astype(logs.dtype)
-    trace = weighted_trace(logs, moments, log_measure=jnp.log(mult)[:, None, None])
+    trace = weighted_trace(scales, moments, log_measure=logs + jnp.log(mult)[:, None, None])
     return Projection(
         trace, rank.min(axis=0), rank.max(axis=0),
         mult @ rank / mult.sum(), mult @ size / mult.sum(), error.max(axis=0),

@@ -14,6 +14,18 @@ from gaussianx.models import hubbard_thermal as ht
 from gaussianx.observable import microscope, thermal
 
 
+def test_spin_multiplicity_survives_a_large_common_energy_offset():
+    # One singlet and one triplet with the same energy. We measure the
+    # triplet projector in the representative magnetic sector.
+    gram = jnp.ones((2, 1, 1), dtype=jnp.float32)
+    spins = jnp.arange(2, dtype=jnp.float32)
+    blocks = ht.SpinMultiplets(spins, gram, -1.e8 * gram, spins[:, None, None, None])
+    beta = jnp.array([[0., .5], [1., 2.]], dtype=jnp.float32)
+    for tr in (blocks.trace(beta)[0], blocks.seed_term(beta)[0]):
+        assert_allclose(tr.moments[..., 0], .75, atol=1e-6)
+        assert_allclose(tr.log_z[0, 0], np.log(4.), atol=1e-6)
+
+
 def test_spin_projector_at_large_odd_population():
     # A pure spin-1/2 component must have no overlap with larger total spins.
     from gaussianx.quadrature import su2_spin_grid
