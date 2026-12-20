@@ -27,12 +27,13 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
+import xarray as xr
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from scipy.optimize import curve_fit
 
-from gaussianx import plotting
-from gaussianx.experiment import Config, Run, cache_or_run, read_rows, run_cli, write_rows
+from gaussianx import plotting, solvers
+from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, run_cli, write_arrays, write_rows
 from gaussianx.models import kondo_parity as kp
 
 HERE = Path(__file__).resolve().parent
@@ -49,6 +50,9 @@ FRIEDEL_X = tuple(float(x) for x in np.unique(np.concatenate([np.sqrt(np.linspac
 V_B, DV_B, V_SMALL = 0.8, 0.06, 0.06
 T_RELAX = 80.0  # the published insets end at t = 40; at L = 400 the reflection returns at t ~ 400
 RELAX_WINDOWS = ((6.0, 40.0), (10.0, 78.0))
+TIME = {"units": "1/t_h"}
+N_MAP = 101  # sites kept in the chi^z(t) maps of the Fig. 1 quenches
+SOURCE = "reproduce_1801_05825.py --stage assemble"
 RESEED = (0.15,)  # a different seed angle for the uniqueness checks of the ground states
 CHUNK = 100  # real-time steps between checkpoints, about 30 min at L = 400 on one core
 
@@ -159,7 +163,7 @@ def points(cfg: Repro) -> list[Point]:
     L, Ll = cfg.L, cfg.L_lead
     pts: list[Point] = [tk_point(cfg, j, hz) for j in (0.35, 0.40) for hz in (0.0, 1e-3)]
     pts += [Ground(L=L, j_par=jp, j_perp=jq, thetas=(0.05, 0.24)) for jp, jq, _ in CASES.values()]
-    pts += [Quench(L=L, j_par=jp, j_perp=jq, dt=dt, t_max=50.0, n_map=101) for jp, jq, dt in CASES.values()]
+    pts += [Quench(L=L, j_par=jp, j_perp=jq, dt=dt, t_max=50.0, n_map=N_MAP) for jp, jq, dt in CASES.values()]
     pts += [Ground(L=L, j_par=j, j_perp=j) for j in J_CLOUD]
     pts += [relax(L, j) for j in J_RELAX]
     pts += [Friedel(L=Ll, j=0.35)]
@@ -214,15 +218,18 @@ def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int):
 
 def ground(_run: Run, p: Ground):
     h_bath = chain(p.L, 0.0, 0.0).h_bath
-    best, best_E, H = None, math.inf, None
-    for theta in p.thetas:
+
+    def solve(theta: float) -> solvers.SolveResult:
+        """Converged ground state from one seed angle; its chain (the seed fixes sigma_x) rides along in `aux`."""
         seed, sx = kp.kondo_singlet_seed(h_bath, theta=theta * math.pi)
-        Hp = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
-        res = kp.solve_parity_ground(Hp, seed, tol=p.tol, max_steps=p.max_steps).checked()
-        if (E := float(Hp.energy(res.value))) < best_E:
-            best, best_E, H = res, E, Hp
+        H = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
+        res = kp.solve_parity_ground(H, seed, tol=p.tol, max_steps=p.max_steps).checked()
+        return copy.replace(res, objective=float(H.energy(res.value)), aux=H)
+
+    best = solvers.lowest(solve(theta) for theta in p.thetas)
+    H = best.aux
     sc = H.spin_correlations(best.value)
-    metrics = {"E": best_E, "m": float(H.impurity_sz(best.value)), "sum_chi": float(sc.sum_chi), "residual": best.residual, "steps": best.steps}
+    metrics = {"E": best.objective, "m": float(H.impurity_sz(best.value)), "sum_chi": float(sc.sum_chi), "residual": best.residual, "steps": best.steps}
     return metrics, {"chi": np.asarray(sc.chi), "chi_z": np.asarray(sc.chi_z)}
 
 
@@ -376,18 +383,24 @@ def assemble(cfg: Repro) -> None:
     DATA.mkdir(exist_ok=True)
     summary: dict = {"checks": cfg.checks, "fig1": {"L": cfg.L}, "fig2": {"L": cfg.L}, "fig3": {"L": cfg.L}, "fig4": {"L_lead": cfg.L_lead}}
 
-    fig1 = {"L": cfg.L, "sites": np.arange(17)}
+    fig1, times = {}, {}
     for name, (jp, jq, dt) in CASES.items():
         g = load(Ground(L=cfg.L, j_par=jp, j_perp=jq, thetas=(0.05, 0.24)), cfg)
-        q = load(Quench(L=cfg.L, j_par=jp, j_perp=jq, dt=dt, t_max=50.0, n_map=101), cfg)
+        q = load(Quench(L=cfg.L, j_par=jp, j_perp=jq, dt=dt, t_max=50.0, n_map=N_MAP), cfg)
         chi_z = np.asarray(kp.unfold_spin_correlations(g.load_arrays()["chi_z"]))
         t, mz = (qa := q.load_arrays())["t"], qa["mz"]
-        fig1 |= {f"gs_{name}": chi_z[:17], f"t_{name}": t, f"mz_{name}": mz, f"map_{name}": qa["chi_z"]}
+        times[f"t_{name}"] = (f"t_{name}", t, TIME)
+        fig1 |= {
+            f"gs_{name}": ("site", chi_z[:N_MAP], {"long_name": f"ground-state chi^z_l, case {name}"}),
+            f"mz_{name}": (f"t_{name}", mz, {"long_name": f"impurity <sigma^z>(t), case {name}"}),
+            f"map_{name}": ((f"t_{name}", "site"), qa["chi_z"], {"long_name": f"chi^z_l(t) after the quench, case {name}"}),
+        }
         summary["fig1"][name] = {
             "chi0": float(chi_z[0]), "residual": g.metrics["residual"], "mz_min": float(mz.min()), "t_mz_min": float(t[np.argmin(mz)]),
             "mz_t50": float(mz[-1]), "max_energy_drift": q.metrics["max_energy_drift"],
         }
-    np.savez_compressed(DATA / "fig1_aniso.npz", **fig1)
+    attrs = {"L": cfg.L, "cases": json.dumps(CASES), "site": "physical site l >= 0 of the unfolded chain", "source": SOURCE}
+    write_arrays(DATA / "fig1_aniso.nc", xr.Dataset(fig1, coords={"site": np.arange(N_MAP)} | times, attrs=attrs))
 
     clouds = [load(Ground(L=cfg.L, j_par=j, j_perp=j), cfg) for j in J_CLOUD]
     chis = np.stack([g.load_arrays()["chi"] for g in clouds])
@@ -396,7 +409,8 @@ def assemble(cfg: Repro) -> None:
         for j, g, chi in zip(J_CLOUD, clouds, chis, strict=True)
     ]
     write_rows(DATA / "fig2_cloud.csv", rows)
-    np.savez_compressed(DATA / "fig2_chi.npz", L=cfg.L, j=np.array(J_CLOUD), chi=chis)
+    chi = ("j", "site"), chis, {"long_name": "ground-state chi_l on folded site l (sum of the physical sites +l and -l)"}
+    write_arrays(DATA / "fig2_chi.nc", xr.Dataset({"chi": chi}, coords={"j": list(J_CLOUD), "site": np.arange(chis.shape[1])}, attrs={"L": cfg.L, "source": SOURCE}))
     inv_j = np.array([1.0 / r["j"] for r in rows])
     summary["fig2"] |= {
         "sum_chi_min": min(r["sum_chi"] for r in rows), "sum_chi_max": max(r["sum_chi"] for r in rows), "max_residual": max(r["residual"] for r in rows),
@@ -406,7 +420,13 @@ def assemble(cfg: Repro) -> None:
     rows, summary["fig3"]["fits"] = relaxation_table(cfg, cfg.L)
     write_rows(DATA / "fig3_relaxation.csv", rows)
     summary["fig3"]["max_energy_drift"] = max(r["max_energy_drift"] for r in rows)
-    np.savez_compressed(DATA / "fig3_traces.npz", t=load(relax(cfg.L, 0.30), cfg).load_arrays()["t"], j=np.array(J_RELAX), **{k: np.stack([load(relax(cfg.L, j), cfg).load_arrays()[k] for j in J_RELAX]) for k in ("mz", "sigma_af")})
+    relaxed = [load(relax(cfg.L, j), cfg).load_arrays() for j in J_RELAX]
+    traces = xr.Dataset(
+        {k: (("j", "t"), np.stack([a[k] for a in relaxed])) for k in ("mz", "sigma_af")},
+        coords={"j": list(J_RELAX), "t": ("t", relaxed[0]["t"], TIME)},
+        attrs={"L": cfg.L, "source": SOURCE},
+    )
+    write_arrays(DATA / "fig3_traces.nc", traces)
     if cfg.checks:
         half, summary["fig3"]["fits_half_length"] = relaxation_table(cfg, cfg.L // 2)
         write_rows(DATA / "fig3_relaxation_half_length.csv", half)
@@ -414,9 +434,8 @@ def assemble(cfg: Repro) -> None:
         summary["fig3"]["dt_halving"] = {k: float(np.max(np.abs(fine[k][::2] - coarse[k]))) for k in ("mz", "sigma_af")}
         # The front reflected at the end of the shorter chain returns to the impurity at t ~ L / 2 (Fermi velocity 2).
         t_ok = coarse["t"] < 0.5 * (cfg.L // 2)
-        traces = np.load(DATA / "fig3_traces.npz")["mz"]
         half_mz = np.stack([load(relax(cfg.L // 2, j), cfg).load_arrays()["mz"] for j in J_RELAX])
-        summary["fig3"]["size_mz_before_reflection"] = float(np.max(np.abs(traces - half_mz)[:, t_ok]))
+        summary["fig3"]["size_mz_before_reflection"] = float(np.max(np.abs(traces["mz"].to_numpy() - half_mz)[:, t_ok]))
 
     T_a, T_c = kondo_temperature(cfg, 0.35), kondo_temperature(cfg, 0.40)
     fr = load(Friedel(L=cfg.L_lead, j=0.35), cfg)
@@ -459,8 +478,8 @@ def inset(ax, bounds):
 
 @plotting.style()
 def plot_fig1() -> None:
-    d = np.load(DATA / "fig1_aniso.npz")
-    L = int(d["L"])
+    d = read_arrays(DATA / "fig1_aniso.nc")
+    L = int(d.attrs["L"])
     fig = Figure(figsize=(8.6, 7.6))
     gs = GridSpec(2, 2, figure=fig, height_ratios=[1.0, 1.08], hspace=0.30, wspace=0.24)
     styles = {"I": (plotting.BLUE, ":s", "-", "FM"), "II": (plotting.RUST, ":v", "-.", "AFM"), "III": ("#B87A14", ":o", "-", "AFM")}
@@ -468,7 +487,8 @@ def plot_fig1() -> None:
     ax_a = fig.add_subplot(gs[0, 0])
     for name, (col, mk, _, phase) in styles.items():
         jp, jq, _ = CASES[name]
-        ax_a.plot(d["sites"], d[f"gs_{name}"], mk, color=col, ms=4.0, mfc="white", lw=0.95, label=rf"{name} $({jp:g}, {jq:g})$ {phase}")
+        gs_l = d[f"gs_{name}"].sel(site=slice(0, 16))
+        ax_a.plot(gs_l["site"], gs_l, mk, color=col, ms=4.0, mfc="white", lw=0.95, label=rf"{name} $({jp:g}, {jq:g})$ {phase}")
     ax_a.axhline(0.0, color=plotting.GRAY, lw=0.6, ls="--")
     ax_a.set(xlim=(-0.6, 16.4), ylim=(-0.25, 0.11), xlabel="Lattice site $l$", ylabel=r"Correlation $\chi_l^z$", title=rf"(a) Ground-state correlations ($L = {L}$)")
     ax_a.legend(loc="lower right", fontsize=7.4)
@@ -480,15 +500,15 @@ def plot_fig1() -> None:
     ax_b.set(xlim=(0.0, 50.0), ylim=(-0.24, 1.03), xlabel=r"Time $t\;[1/t_{\mathrm{h}}]$", ylabel=r"Magnetization $\langle\hat{\sigma}_{\mathrm{imp}}^z(t)\rangle$", title=rf"(b) Impurity quench dynamics ($L = {L}$)")
     ax_b.legend(loc="center right", bbox_to_anchor=(0.98, 0.38), fontsize=7.4)
     ins = inset(ax_b, [0.46, 0.54, 0.48, 0.34])
-    m = (d["t_I"] >= 25.0) & (d["t_I"] <= 35.0)
-    ins.plot(d["t_I"][m], d["mz_I"][m], "-", color=plotting.BLUE, lw=1.0)
+    tail = d["mz_I"].sel(t_I=slice(25.0, 35.0))
+    ins.plot(tail["t_I"], tail, "-", color=plotting.BLUE, lw=1.0)
     ins.set(xlim=(25.0, 35.0), xticks=[25, 30, 35])
 
     gs_c = gs[1, :].subgridspec(1, 4, wspace=0.06)
     cmap = plotting.signed_colors()["cmap"]
     for i, (tag, name, vmax) in enumerate((("I", "I", 0.02), ("II", "II", 0.02), ("III", "III", 0.07), ("IV", "III", 0.005))):
         ax = fig.add_subplot(gs_c[0, i])
-        mp, ts = d[f"map_{name}"], d[f"t_{name}"]
+        mp, ts = d[f"map_{name}"].to_numpy(), d[f"t_{name}"].to_numpy()
         im = ax.imshow(mp, aspect="auto", origin="lower", extent=[0, mp.shape[1] - 1, ts[0], ts[-1]], cmap=cmap, vmin=-vmax, vmax=vmax)
         ax.text(0.12, 0.90, tag, transform=ax.transAxes, fontsize=10, fontweight="bold", color=plotting.INK)
         ax.set_xlabel("Site $l$" if i == 1 else "")
@@ -506,8 +526,8 @@ def plot_fig1() -> None:
 @plotting.style()
 def plot_fig2() -> None:
     rows = read_rows(DATA / "fig2_cloud.csv", default=float)
-    d = np.load(DATA / "fig2_chi.npz")
-    L, js, chis = int(d["L"]), d["j"].tolist(), d["chi"]
+    d = read_arrays(DATA / "fig2_chi.nc")
+    L, js, chis = int(d.attrs["L"]), d["j"].values.tolist(), d["chi"].to_numpy()
     inv_j = np.array([1.0 / r["j"] for r in rows])
     fig = Figure(figsize=(8.8, 4.1))
     ax_a, ax_b = fig.subplots(1, 2)
@@ -545,8 +565,8 @@ def plot_fig2() -> None:
 @plotting.style()
 def plot_fig3() -> None:
     rows = sorted(read_rows(DATA / "fig3_relaxation.csv", default=float), key=lambda r: r["inv_j"])
-    d = np.load(DATA / "fig3_traces.npz")
-    L, w, k30 = int(rows[0]["L"]), window_tag(RELAX_WINDOWS[0]), d["j"].tolist().index(0.30)
+    d = read_arrays(DATA / "fig3_traces.nc")
+    L, w, k30 = int(rows[0]["L"]), window_tag(RELAX_WINDOWS[0]), d["j"].values.tolist().index(0.30)
     row30 = next(r for r in rows if r["j"] == 0.30)
     inv_j = np.array([r["inv_j"] for r in rows])
     xg = np.linspace(2.5, 4.0, 80)

@@ -227,17 +227,16 @@ runs:
     refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
     needs: compute
     target:
-      chain_length: { measurement: quench, side: paper }
-      sites_per_lead: { measurement: current, side: paper }
+      chain_length: 400
+      sites_per_lead: 200
     baseline:
-      chain_length: [63, 80, 200]
-      sites_per_lead: { measurement: current, side: local }
+      chain_length: 400
+      sites_per_lead: 200
     observables: [screening length, relaxation times, conductance]
     compare: >-
       Check the quench and cloud curves first, then repeat the conductance scan. `reproduce_1801_05825.py`
       lists, runs and assembles the 124 points at the published sizes, including half-length, half-step and
-      second-seed checks. These published-size results are pending: they have not been assembled or compared,
-      so the page still shows the reduced sizes.
+      second-seed checks.
 
   ashida-transport:
     group: impurities
