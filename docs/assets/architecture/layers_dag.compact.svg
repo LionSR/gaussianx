@@ -129,6 +129,6 @@
   <path class="line muted" d="M4 26V242m-3 -5 3 5 3 -5"/>
   <path class="line rule" d="M4 270H316"/>
   <text x="4" y="295" class="heading">Optional adapters</text>
-  <text x="4" y="319"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="22">ed</tspan> · NetKet, QuSpin</text>
+  <text x="4" y="319"><tspan class="code blue">tn</tspan> · quimb<tspan class="code blue" dx="22">ed</tspan> · QuSpin</text>
   </g>
 </svg>

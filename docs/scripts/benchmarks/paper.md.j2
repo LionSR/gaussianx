@@ -161,7 +161,7 @@
 
 {% endfor %}
 {% if block.figure is defined and block.figure.task is defined %}
-{{ figures.alternatives(block.figure, block.ids|first|default("")) }}
+{{ figures.experiment(block.figure, block.ids|first|default("")) }}
 {% elif block.figure is defined %}
 {{ figures.comparison(block.figure, block.ids|first|default("")) }}
 {% elif block.ledger is defined %}

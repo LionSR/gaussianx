@@ -67,7 +67,6 @@ from .pairing import (
 )
 from .purification import (
     OrthogonalGroupManifold,
-    PurificationResult,
     SymplecticGroupManifold,
     boson_canonical_purification,
     boson_gaussian_complexity,
@@ -107,7 +106,6 @@ __all__ = [
     "NodeQualificationReport",
     "OrthogonalGroupManifold",
     "PairingWitnessResult",
-    "PurificationResult",
     "SubsystemLyapunovRate",
     "SymplecticGroupManifold",
     "SymplecticLyapunovSpectrum",

@@ -1,18 +1,15 @@
-r"""Optional external exact-diagonalization bridges (`gaussianx[ed]` / `gaussianx[quspin]`).
+r"""Optional exact diagonalization with QuSpin (`gaussianx[quspin]`).
 
 `gaussianx.fock` provides Fock-space verification, time evolution, partial
 traces and entanglement entropies. It uses dense JAX diagonalization for small
 spaces and `geometry.krylov.eigsh` (SciPy or CuPy) for larger ground-state problems.
 
-Import `gaussianx.ed` explicitly to use external solvers and resolve spatial and
-spin symmetries. The availability probes `has_netket` and `has_quspin` work
-without importing either external package.
-
-- Install `gaussianx[ed]` for `to_netket_operator`, `netket_lanczos_ground_state`
-  and `NetKetEDBackend`.
-- Install `gaussianx[quspin]` for `to_quspin_hamiltonian`, `quspin_ground_state`
-  and `QuSpinEDBackend`. This extra includes NetKet, which `plan` uses to
-  decompose the effective Hubbard Hamiltonian into symmetry sectors.
+Import `gaussianx.ed` explicitly to use QuSpin and resolve spatial and spin
+symmetries. The availability probe `has_quspin` works without importing QuSpin.
+Install `gaussianx[quspin]` for `to_quspin_hamiltonian`, `quspin_ground_state`,
+`QuSpinEDBackend` and the result store `exact`. This extra includes NetKet, whose
+group tables `plan` uses to decompose the effective Hubbard Hamiltonian into
+symmetry sectors.
 
 On the half-filled four-site ring the equilibrium phonon dressing preserves
 translations, inversion and spin exchange. The same sectors apply at each
@@ -40,15 +37,6 @@ from __future__ import annotations
 
 import importlib.util
 
-from .netket_bridge import (
-    NetKetEDBackend,
-    NetKetEDConfig,
-    NetKetOperatorIR,
-    build_netket_hilbert,
-    netket_lanczos_ground_state,
-    operator_sum_to_netket_terms,
-    to_netket_operator,
-)
 from .quspin_bridge import (
     QuSpinEDBackend,
     QuSpinEDConfig,
@@ -83,11 +71,6 @@ from .store import (
 from .symmetry import plan
 
 
-def has_netket() -> bool:
-    """Return `True` if optional dependency `netket` is discoverable without importing it."""
-    return importlib.util.find_spec("netket") is not None
-
-
 def has_quspin() -> bool:
     """Return `True` if optional dependency `quspin` is discoverable without importing it."""
     return importlib.util.find_spec("quspin") is not None
@@ -101,9 +84,6 @@ __all__ = [
     "SpinlessTV",
     "Lattice",
     "Lowest",
-    "NetKetEDBackend",
-    "NetKetEDConfig",
-    "NetKetOperatorIR",
     "Problem",
     "QuSpinEDBackend",
     "QuSpinEDConfig",
@@ -115,20 +95,15 @@ __all__ = [
     "SymmetrySector",
     "Thermal",
     "basis_occupations",
-    "build_netket_hilbert",
     "build_quspin_basis",
     "exact",
-    "has_netket",
     "has_quspin",
     "import_result",
-    "netket_lanczos_ground_state",
-    "operator_sum_to_netket_terms",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
     "plan",
     "quspin_eta_squared",
     "quspin_ground_state",
     "solve_problem",
-    "to_netket_operator",
     "to_quspin_hamiltonian",
 ]

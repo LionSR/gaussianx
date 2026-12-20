@@ -81,7 +81,7 @@ def _plot_fig8(eq: pd.DataFrame) -> None:
         ax.set_yticks([0.0, 0.5, 1.0])
     axes[1, 0].set_xticks([0.0, 0.5, 1.0])
 
-    plotting.savepdf(fig, ROOT / "fig8_spin_boson.pdf")
+    plotting.savefig(fig, ROOT / "fig8_spin_boson.pdf")
     plt.close(fig)
 
 
@@ -145,7 +145,7 @@ def _plot_fig9() -> None:
         ax.xaxis.pane.fill = False
         ax.yaxis.pane.fill = False
         ax.zaxis.pane.fill = False
-    plotting.savepdf(fig, ROOT / "fig9_squeezing.pdf")
+    plotting.savefig(fig, ROOT / "fig9_squeezing.pdf")
     plt.close(fig)
 
 
@@ -175,7 +175,7 @@ def main() -> None:
             ax.set_xlabel(r"radius $r$")
             ax.set_xlim(0.0, 60.0)
         axes[0].set_ylabel(r"$\rho^+_{\mathrm{spin}}(r)$")
-        plotting.savepdf(fig10, ROOT / "fig10_kondo_clouds.pdf")
+        plotting.savefig(fig10, ROOT / "fig10_kondo_clouds.pdf")
         plt.close(fig10)
 
         # --- Fig. 11(a-f): Spin-boson quenches (top) and space-time Kondo clouds (bottom) ---
@@ -235,7 +235,7 @@ def main() -> None:
             cb.ax.tick_params(labelsize=7)
         axes11[1, 0].set_ylabel(r"$t$")
 
-        plotting.savepdf(fig11, ROOT / "fig11_impurity_quench.pdf")
+        plotting.savefig(fig11, ROOT / "fig11_impurity_quench.pdf")
         plt.close(fig11)
 
 

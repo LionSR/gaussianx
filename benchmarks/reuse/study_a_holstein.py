@@ -762,7 +762,7 @@ def make_figure(part1_rows, loss_rows, quench_summary, ts, traj_q, traj_c, p_exa
         color=plotting.INK,
     )
 
-    plotting.savepdf(fig, HERE / "study_a_holstein.pdf")
+    plotting.savefig(fig, HERE / "study_a_holstein.pdf")
 
 
 def main():

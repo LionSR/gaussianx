@@ -643,7 +643,7 @@ def plot_fig1(outdir: Path) -> None:
         ax.set_xlim(-2.55, 2.55)
         ax.legend(loc="upper right", fontsize=6.7, handlelength=1.4)
 
-        plotting.savepdf(fig, outdir / "fig1_kahler_metaplectic_u3.pdf")
+        plotting.savefig(fig, outdir / "fig1_kahler_metaplectic_u3.pdf")
         plt.close(fig)
 
 
@@ -758,7 +758,7 @@ def plot_fig2(outdir: Path) -> None:
         ax_e.set_ylim(3.0e-5, 3.0e-2)
         ax_e.legend(loc="lower left", fontsize=5.3, handlelength=0.95, borderpad=0.15)
 
-        plotting.savepdf(fig, outdir / "fig2_two_impurity_kondo_joint.pdf")
+        plotting.savefig(fig, outdir / "fig2_two_impurity_kondo_joint.pdf")
         plt.close(fig)
 
 

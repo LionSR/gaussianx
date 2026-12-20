@@ -6,7 +6,6 @@ together. The renderer only maps coordinates. No fitting or smoothing.
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from math import pi
@@ -15,6 +14,7 @@ from typing import Literal
 
 import numpy as np
 from benchmark_data import catalog, coverage, visible_tags, vocabulary
+from benchmark_measurements import saved
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "benchmarks"
@@ -31,33 +31,12 @@ def wrap(sentence: str, limit: int) -> list[str]:
     return [sentence[:split], sentence[split + 1 :]]
 
 
-def arrays(path: Path) -> dict[str, np.ndarray]:
-    """Read every array of a NetCDF file of a local benchmark."""
-    from gaussianx.experiment import read_arrays  # imports JAX: only when a figure needs it
-
-    return read_arrays(path, as_dict=True)
-
-
 def columns(source: str, names: str, **where: str | float) -> np.ndarray:
     """Read just the selected columns of a local benchmark. Return one row per variable."""
-    path = BENCH / source
-    if path.suffix == ".npz":
-        with np.load(path, allow_pickle=False) as data:
-            return np.stack([data[key] for key in names.split()])
-    if path.suffix == ".nc":
-        data = arrays(path)
+    data = saved(BENCH / source, where)
+    if isinstance(data, dict):
         return np.stack([data[key] for key in names.split()])
-    with path.open(newline="") as stream:
-        return np.array(
-            [
-                [float(row[key]) for key in names.split()]
-                for row in csv.DictReader(stream)
-                if all(
-                    (row[k] if isinstance(v, str) else float(row[k])) == v
-                    for k, v in where.items()
-                )
-            ]
-        ).T
+    return np.array([[float(row[key]) for key in names.split()] for row in data]).T
 
 
 @dataclass(frozen=True)
@@ -429,7 +408,7 @@ def systems() -> Iterator[Illustration]:
         note="The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31. Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model prediction for one of the two initial states in Fig. 1g.",
     )
     source = "dicke_ising/data/fig2_dicke.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     sizes = data["sizes"].tolist()
     photons = np.vstack(
         [data["g_grid"], data["n_ref"][[sizes.index(100), sizes.index(10)]]]
@@ -459,7 +438,7 @@ def systems() -> Iterator[Illustration]:
         note="All spins couple to one light mode with no direct spin interaction. The photon count rises near g = 0.5. At g = 0.8 the ground state of 100 spins holds about 54 photons.",
     )
     source = "cavity_qed/data/fig2.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     bands = np.vstack([data["k"] * 4 / pi, data["tb_0.1"][0], data["tb_2"][0]])
     yield Illustration(
         "polariton",
@@ -1264,7 +1243,7 @@ def systems() -> Iterator[Illustration]:
     )
 
     source = "topological_wqed/data/fig2.nc"
-    data = arrays(BENCH / source)
+    data = saved(BENCH / source)
     decay = np.vstack([data["t"], data["pop"][[1, 4]]])[:, ::5]
     yield Illustration(
         "waveguide",

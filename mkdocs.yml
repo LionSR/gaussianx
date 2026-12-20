@@ -96,6 +96,7 @@ markdown_extensions:
       permalink: true
 
 extra_css:
+  - stylesheets/palette.css
   - stylesheets/guide.css
   - stylesheets/figures.css
   - stylesheets/benchmarks.css

@@ -45,7 +45,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import minimizers, plotting
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models.anderson_holstein import solve_anderson_holstein_best_ground
 from gaussianx.experiment import read_rows, write_rows
@@ -54,15 +54,13 @@ DEFAULT_OUT_DIR = Path(__file__).resolve().parent
 
 
 def lead_tol(L_lead: int) -> float:
-    """Stationarity tolerance of the two-lead solves, just above the float64 floor of their energy.
+    """Stationarity tolerance of the two-lead solves, whose energy is about 2.5 per lead site.
 
-    With |E| of about 2.5 per lead site, float64 resolves energy changes of about 5.5e-16 L, and a
-    step at residual r changes the energy by about r**2, so no line search reaches a residual below
-    about 2.4e-8 sqrt(L) reliably: whether it does depends on the rounding of the machine (at L = 24
-    and tol = 1e-8, g/w = 0.72 and 0.85 failed on one cluster node and converged on another, with
-    energies equal to 1e-14). The L = 1 ED comparisons keep 1e-8.
+    A fixed 1e-8 lies below the float64 floor here: at L = 24, g/w = 0.72 and 0.85 failed on one
+    cluster node and converged on another, with energies equal to 1e-14. The L = 1 ED comparisons
+    keep 1e-8.
     """
-    return 4e-8 * math.sqrt(L_lead)
+    return minimizers.float_floor_tol(2.5 * L_lead)
 
 
 def run_calculations(
@@ -559,7 +557,7 @@ def plot_figure(rows: list[dict], pdf_path: Path) -> None:
         ax_d_bot.set_xlim(float(t_ref[0]), float(t_ref[-1]))
         ax_d_bot.legend(loc="upper right", fontsize=7.0, ncol=2, columnspacing=0.7, handlelength=1.4)
 
-        plotting.savepdf(fig, pdf_path)
+        plotting.savefig(fig, pdf_path)
         plt.close(fig)
 
 

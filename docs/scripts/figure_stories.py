@@ -92,11 +92,11 @@ def stories(
         )
     template = templates.get_template("story.html.j2")
     yield "stories/index.html", template.render(groups=groups, first=None, site=site)
-    for static in ("story.css", "story.js"):
-        yield (
-            f"stories/{static}",
-            (SCRIPTS / "diagrams" / static).read_text(encoding="utf-8"),
-        )
+    yield "stories/story.css", templates.get_template("story.css.j2").render() + "\n"
+    yield (
+        "stories/story.js",
+        (SCRIPTS / "diagrams" / "story.js").read_text(encoding="utf-8"),
+    )
     posts = ["# Short posts and image descriptions"]
     for key, first in plates.items():
         next_key, bridge = RELATED[key]

@@ -351,7 +351,7 @@ def plot_fig4(data: dict[str, np.ndarray | float]) -> None:
             ax.set_title(title, loc="center", fontsize=10)
         axes[0].set_ylabel(r"$\arg\,\langle J | e^{\widehat{K}} | J \rangle$")
         axes[1].legend(loc="lower left", fontsize=7.8, frameon=True, facecolor="white", framealpha=0.92)
-        plotting.savepdf(fig, OUT_DIR / "fig4_2409_phase_evolution.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_2409_phase_evolution.pdf")
         plt.close(fig)
 
 
@@ -417,7 +417,7 @@ def _plot_domain_figure(
             cb_mod.ax.axhline(lv, color="white", lw=1.1)
         cb_mod.ax.set_xlabel(r"$|\langle J|e^{\widehat{K}}|J\rangle|$", fontsize=8.5, labelpad=8)
 
-        plotting.savepdf(fig, out_pdf)
+        plotting.savefig(fig, out_pdf)
         plt.close(fig)
 
 

@@ -422,20 +422,20 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
 
         n_op = sites[0].op("n")
         n2_op = sites[0].op("n2")
-        n_avg = mps_expect_local(res.mps, n_op).real
-        n2_avg = mps_expect_local(res.mps, n2_op).real
+        n_avg = mps_expect_local(res.value, n_op).real
+        n2_avg = mps_expect_local(res.value, n2_op).real
         var_n = float(jnp.mean(n2_avg - n_avg**2))
-        s_vn = mps_entanglement_entropy(res.mps, t.L // 2 - 1)
+        s_vn = mps_entanglement_entropy(res.value, t.L // 2 - 1)
 
         out: dict[str, Any] = {
             "L": t.L,
             "U": t.U,
             "mu": mu,
-            "E_per_site_dmrg": res.energy / t.L,
+            "E_per_site_dmrg": res.objective / t.L,
             "n_mean": float(jnp.mean(n_avg)),
             "var_n_mean": var_n,
             "S_vN_half": s_vn,
-            "max_bond_used": res.max_bond,
+            "max_bond_used": res.aux["max_bond"],
         }
         if t.check_exact and (t.cutoff + 1) ** t.L <= 4096:
             e_ed, _ = fock.ground_state(
@@ -444,7 +444,7 @@ def _run_bose_hubbard(t: BoseHubbardBench) -> dict[str, Any]:
                 tol=1e-11,
             )
             out["E_per_site_ed"] = float(e_ed) / t.L
-            out["dE_total"] = abs(res.energy - float(e_ed))
+            out["dE_total"] = abs(res.objective - float(e_ed))
         out["wall_s"] = time.perf_counter() - t0
         return out
 
@@ -468,7 +468,7 @@ def _run_bose_hubbard_quench(t: BoseHubbardQuenchL12) -> dict[str, Any]:
             max_sweeps=8,
             tol=1e-10,
             seed=29,
-        ).mps
+        ).value
 
         n_op, n2_op = sites[0].op("n"), sites[0].op("n2")
         E0 = mps_expect_mpo(gs, mpo_fin)

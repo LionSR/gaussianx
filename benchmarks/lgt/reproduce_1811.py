@@ -143,7 +143,7 @@ def plot_1811_fig1() -> None:
             cbar.set_ticks([-1, -0.5, 0, 0.5, 1])
             cbar.ax.set_title(r"$\langle L_n \rangle$", fontsize=8.5, pad=4)
 
-        plotting.savepdf(fig, OUT_DIR / "fig1_1811_u1.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig1_1811_u1.pdf")
         plt.close(fig)
 
 
@@ -246,7 +246,7 @@ def plot_1811_fig2() -> None:
         ax.set_ylabel(r"$C_2(t)$")
         ax.set_title(r"(d) External-charge $C_2(t)$", fontsize=8.5)
 
-        plotting.savepdf(fig, OUT_DIR / "fig2_1811_su2.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig2_1811_su2.pdf")
         plt.close(fig)
 
 

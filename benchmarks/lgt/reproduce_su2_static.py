@@ -74,10 +74,10 @@ def compute_table1() -> dict[tuple[float, float], tuple[float, FermionGaussian]]
             N, jnp.asarray(1.0), jnp.asarray(m_val), jnp.asarray(g_val), kernel="obc", normal_only=True
         )
         res = lgt.solve_su2_ground(H, tol=1.0e-10, max_steps=600)
-        e_flow = res.energy
+        e_flow = res.objective
         delta_mps_pct = 100.0 * (e_flow - paper_mps) / abs(paper_mps)
         diff_paper_g = e_flow - paper_g
-        vac_map[(m_val, g_val)] = (e_flow, res.state)
+        vac_map[(m_val, g_val)] = (e_flow, res.value)
         rows.append(
             {
                 "N": N,
@@ -152,12 +152,12 @@ def compute_fig4_5(vac_map: dict[tuple[float, float], tuple[float, FermionGaussi
             best_m1 = None
             for sd in seeds_m1:
                 res = lgt.solve_su2_ground(H_m1, init=sd, tol=1.0e-8, max_steps=600)
-                if best_m1 is None or res.energy < best_m1.energy:
+                if best_m1 is None or res.objective < best_m1.objective:
                     best_m1 = res
             assert best_m1 is not None
-            prev_m1m1 = best_m1.state
-            V_m1 = best_m1.energy - E_vac
-            C2_m1 = float(H_m1.static_correlation(best_m1.state))
+            prev_m1m1 = best_m1.value
+            V_m1 = best_m1.objective - E_vac
+            C2_m1 = float(H_m1.static_correlation(best_m1.value))
 
             # 2. Sector (s1=+1, s2=-1): relevant for EVEN L (N_tot = N + 2 = 42)
             V_p1 = np.nan
@@ -182,21 +182,21 @@ def compute_fig4_5(vac_map: dict[tuple[float, float], tuple[float, FermionGaussi
                     seeds_p1.append(prev_p1m1)
                 for sd in seeds_p1:
                     res = lgt.solve_su2_ground(H_p1, init=sd, tol=1.0e-8, max_steps=600)
-                    if best_p1 is None or res.energy < best_p1.energy:
+                    if best_p1 is None or res.objective < best_p1.objective:
                         best_p1 = res
                 assert best_p1 is not None
-                prev_p1m1 = best_p1.state
-                V_p1 = best_p1.energy - E_vac
-                C2_p1 = float(H_p1.static_correlation(best_p1.state))
+                prev_p1m1 = best_p1.value
+                V_p1 = best_p1.objective - E_vac
+                C2_p1 = float(H_p1.static_correlation(best_p1.value))
 
             # Global ground state across parity sectors
             if best_p1 is not None and V_p1 < V_m1:
-                gs_state, gs_H = best_p1.state, H_p1
+                gs_state, gs_H = best_p1.value, H_p1
                 V_gs, C2_gs = V_p1, C2_p1
                 s1_gs, s2_gs = 1.0, -1.0
                 res_gs = best_p1.residual
             else:
-                gs_state, gs_H = best_m1.state, H_m1
+                gs_state, gs_H = best_m1.value, H_m1
                 V_gs, C2_gs = V_m1, C2_m1
                 s1_gs, s2_gs = -1.0, -1.0
                 res_gs = best_m1.residual
@@ -370,7 +370,7 @@ def plot_fig4() -> None:
                 ax.set_ylabel(r"$C_2(L)$")
             ax.set_title(f"{panel_labels[3][ci]} Static correlation")
 
-        plotting.savepdf(fig, OUT_DIR / "fig4_su2_static.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig4_su2_static.pdf")
         plt.close(fig)
 
 
@@ -397,7 +397,7 @@ def plot_fig5() -> None:
             ax.set_ylabel(r"$C_{\mathrm{dyn}}^\alpha(n_1, n)$")
             ax.set_title(title)
             ax.legend(loc="lower right", fontsize=8)
-        plotting.savepdf(fig, OUT_DIR / "fig5_su2_correlations.pdf")
+        plotting.savefig(fig, OUT_DIR / "fig5_su2_correlations.pdf")
         plt.close(fig)
 
 

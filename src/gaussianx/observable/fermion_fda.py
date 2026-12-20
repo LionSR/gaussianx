@@ -27,6 +27,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from .. import solvers
 from ..quadrature import QuadratureGrid
 from . import spectra
 
@@ -45,6 +46,12 @@ def fermi_dirac(
     z = jnp.clip((e - mu_arr) / safe_t, -500.0, 500.0)
     finite_t = jax.nn.sigmoid(-z)
     return jnp.where(temp > 0.0, finite_t, zero_t)
+
+
+def _density_excess(mu, nodes, measure, target, temperature):
+    r"""Particle number at chemical potential `mu` minus its target, on the substituted grid $E = u^2$."""
+    z = jnp.clip((nodes**2 - mu) / temperature, -500.0, 500.0)
+    return jnp.sum(measure / (jnp.exp(z) + 1.0)) - target
 
 
 def chemical_potential_free_fermi(
@@ -67,22 +74,16 @@ def chemical_potential_free_fermi(
             return float(ef)
         return float(temperature * math.log(math.expm1(x)))
 
-    from scipy.optimize import brentq
-
     # Panels narrow around the Fermi edge; E = u^2 removes the 1/sqrt(E) singularity for d = 1.
     edges = ef + temperature * np.array([-40.0, -12.0, 0.0, 12.0, 45.0])
     grid = QuadratureGrid.composite_gauss_legendre(np.sqrt(np.unique([0.0, *edges.clip(0.0)])), 64)
-    measure = 2.0 * grid.nodes ** (dim - 1) * grid.weights
-    target = (2.0 / dim) * ef ** (0.5 * dim)
+    args = (grid.nodes, 2.0 * grid.nodes ** (dim - 1) * grid.weights, (2.0 / dim) * ef ** (0.5 * dim), temperature)
 
-    def excess(mu: float) -> float:
-        z = np.clip((grid.nodes**2 - mu) / temperature, -500.0, 500.0)
-        return float(np.sum(measure / (np.exp(z) + 1.0))) - target
-
-    lo = ef - 25.0 * temperature
-    while excess(lo) > 0.0:
-        lo -= 25.0 * temperature
-    return float(brentq(excess, lo, ef + 2.0 * temperature, xtol=1e-15))
+    with jax.enable_x64():
+        lo = ef - 25.0 * temperature
+        while _density_excess(lo, *args) > 0.0:
+            lo -= 25.0 * temperature
+        return float(solvers.zero(_density_excess, lo, ef + 2.0 * temperature, *args, xtol=1e-15)[0])
 
 
 @partial(jax.jit, static_argnames=("kernel", "batch_size"))

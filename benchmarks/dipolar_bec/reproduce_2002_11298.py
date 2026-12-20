@@ -140,19 +140,6 @@ def render_original_webps() -> None:
     print(f"Rendered 6 original WebP panels into {ASSETS_DIR}")
 
 
-def pdf_to_webp(pdf_path: Path, webp_path: Path, dpi: int = 220) -> None:
-    """Convert a generated PDF figure to a crisp WebP image."""
-    tmp_prefix = Path("/tmp") / f"repro_dip_{pdf_path.stem}"
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", str(dpi), "-singlefile", str(pdf_path), str(tmp_prefix)],
-        check=True,
-    )
-    png_path = Path(f"{tmp_prefix}.png")
-    img = _trim_whitespace(Image.open(png_path).convert("RGB"), pad=10)
-    img.save(webp_path, format="WEBP", quality=92, method=6)
-    png_path.unlink(missing_ok=True)
-
-
 def compute_all_datasets() -> dict[str, np.ndarray]:
     """Run all first-principles GST and eGPE calculations and cache results."""
     t_start = time.perf_counter()
@@ -625,9 +612,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax.set_ylabel("Relative counts (bin prob.)")
         ax.legend(loc="upper right", frameon=True, framealpha=0.92, fontsize=8.5)
         p1 = BENCH_DIR / "repro_2002_fig1.pdf"
-        ng.plotting.savepdf(fig, p1)
-        plt.close(fig)
-        pdf_to_webp(p1, ASSETS_DIR / "repro_2002_fig1.webp")
+        ng.plotting.savefig(fig, p1, webp=ASSETS_DIR / "repro_2002_fig1.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 2: Phase diagram + dual cuts + energy components (matched to phnum.pdf)
@@ -703,9 +688,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax_c.text(1.26, 1.72, "(c)", fontsize=10.5)
 
         p2 = BENCH_DIR / "repro_2002_fig2.pdf"
-        ng.plotting.savepdf(fig, p2)
-        plt.close(fig)
-        pdf_to_webp(p2, ASSETS_DIR / "repro_2002_fig2.webp")
+        ng.plotting.savefig(fig, p2, webp=ASSETS_DIR / "repro_2002_fig2.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 3: Peak density log10(n_peak) and radial width sigma_rho (matched to denwid.pdf)
@@ -745,9 +728,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         c2.set_label(r"$\sigma_\rho\;(\mu\mathrm{m})$", fontsize=9)
 
         p3 = BENCH_DIR / "repro_2002_fig3.pdf"
-        ng.plotting.savepdf(fig, p3)
-        plt.close(fig)
-        pdf_to_webp(p3, ASSETS_DIR / "repro_2002_fig3.webp")
+        ng.plotting.savefig(fig, p3, webp=ASSETS_DIR / "repro_2002_fig3.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 4: 162Dy Critical Atom Number (matched to dy162.pdf)
@@ -778,9 +759,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         ax.set_ylabel(r"$N$")
         ax.legend(loc="upper left", frameon=True, framealpha=0.95, edgecolor="#666666", fontsize=8.5)
         p4 = BENCH_DIR / "repro_2002_fig4.pdf"
-        ng.plotting.savepdf(fig, p4)
-        plt.close(fig)
-        pdf_to_webp(p4, ASSETS_DIR / "repro_2002_fig4.webp")
+        ng.plotting.savefig(fig, p4, webp=ASSETS_DIR / "repro_2002_fig4.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 5: Contour plot of NPSMs (matched to squmodes.pdf)
@@ -803,9 +782,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         c5.set_ticks(sorted(set(ticks5)))
         c5.set_label("NPSMs", fontsize=9)
         p5 = BENCH_DIR / "repro_2002_fig5.pdf"
-        ng.plotting.savepdf(fig, p5)
-        plt.close(fig)
-        pdf_to_webp(p5, ASSETS_DIR / "repro_2002_fig5.webp")
+        ng.plotting.savefig(fig, p5, webp=ASSETS_DIR / "repro_2002_fig5.webp", close=True)
 
         # ------------------------------------------------------------------
         # Fig. 6: Density profiles at N=700 (matched to wave.pdf)
@@ -860,9 +837,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         axs[1, 1].text(2.60, 4.35, "(d)", fontsize=10.5)
 
         p6 = BENCH_DIR / "repro_2002_fig6.pdf"
-        ng.plotting.savepdf(fig, p6)
-        plt.close(fig)
-        pdf_to_webp(p6, ASSETS_DIR / "repro_2002_fig6.webp")
+        ng.plotting.savefig(fig, p6, webp=ASSETS_DIR / "repro_2002_fig6.webp", close=True)
 
     plot_s = time.perf_counter() - t_plot
     print(f"Plotted and exported all 6 reproduced PDF+WebP figures in {plot_s:.1f}s")

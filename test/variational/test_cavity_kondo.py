@@ -199,7 +199,7 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
         )
         # The opposite relative spin sign is a triplet, whose descent stops on a saddle point at +0.976.
         U_triplet = U_sing.at[M:, -1].multiply(-1.0)
-        energies = [ck.solve_cavity_kondo_ground(H_v, U).energy for U in (U_sing, U_triplet)]
+        energies = [ck.solve_cavity_kondo_ground(H_v, U).objective for U in (U_sing, U_triplet)]
         # Build exact H_full for H_v and project to N_e = 3 sector
         eps_np = np.asarray(H_v.eps_k)
         k_np = np.asarray(H_v.k_vec)
@@ -242,11 +242,11 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
                 n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=eta, L=30.0, sigma_x_imp=sx
             )
             gs = ck.solve_cavity_kondo_ground(H, U_cur, gtol=1e-12)
-            U_cur = gs.orbitals
-            assert abs(gs.mz) < 1e-9
+            U_cur = gs.value
+            assert abs(gs.aux["impurity_mz"]) < 1e-9
             sus = ck.extract_kondo_temperature(H, U_cur, gtol=1e-12)
             tks.append(sus.T_K)
-            p2s.append(gs.P2_expect)
+            p2s.append(gs.aux["momentum_squared"])
             chi_kk = H.momentum_spin_correlations_orbitals(U_cur)
             chis.append(chi_kk)
 
@@ -280,14 +280,14 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
                 n_cutoff=n_cut, n_electrons=N_e, j=0.8, eta=eta, L=60.0, sigma_x_imp=sx
             )
             gs1_2L = ck.solve_cavity_kondo_ground(H_2L, U_2L, gtol=1e-12)
-            U_2L = gs1_2L.orbitals
+            U_2L = gs1_2L.value
             tks_2L[eta] = ck.extract_kondo_temperature(H_2L, U_2L, gtol=1e-12).T_K
         tk0_2L = tks_2L[0.0]
         tk1_2L = tks_2L[1.0]
 
         np.testing.assert_allclose(tk0_2L, tks[0] / 4.0, rtol=1e-10)
         np.testing.assert_allclose(tk1_2L / tk0_2L, tks[2] / tks[0], rtol=1e-10)
-        dn1_2L = float(ck.kondo_induced_photons(gs1_2L.P2_expect, 1.0, N_e))
+        dn1_2L = float(ck.kondo_induced_photons(gs1_2L.aux["momentum_squared"], 1.0, N_e))
         np.testing.assert_allclose(dn1_2L / tk0_2L, dn1 / tks[0], rtol=1e-10)
 
         # 5. Analytic squeezing identity N_ph(0, g) == sinh^2(r)
