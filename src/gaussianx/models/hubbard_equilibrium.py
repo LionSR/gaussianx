@@ -21,8 +21,9 @@ from jax import Array
 from .. import solvers
 from ..driver.evolution import relax_stationary
 from ..gaussian import fermions
+from ..geometry.tangent import symmetric_function
 from ..observable.mean_field import bcs_at_filling, bcs_at_potential, thermal_gap
-from ..vqs import CollinearGeminals, FermionGaussian
+from ..vqs import CollinearGeminals
 
 
 class Uniform(NamedTuple):
@@ -34,6 +35,16 @@ class Uniform(NamedTuple):
     density: Array
     gap: Array
     pairing: Array
+
+
+def _level_tolerance(eps):
+    """Roundoff in a level scales with the band, including for a flat zero band."""
+    return 32 * jnp.finfo(eps.dtype).eps * jnp.max(jnp.abs(eps))
+
+
+def _free_levels(eps, xi, u, beta):
+    shell = (u == 0) & jnp.isinf(beta) & (jnp.abs(xi) <= _level_tolerance(eps))
+    return jnp.where(shell, 0.0, xi)
 
 
 def _occupations(xi, gap, beta):
@@ -76,11 +87,7 @@ def uniform_bcs(
     the sum of squared anomalous matrix elements divided by the site count.
     """
     delta, density, _ = bcs_at_potential(eps, u, -mu, beta)
-    xi = eps + mu + u * density
-    # Avoid a spurious polarization from roundoff on a degenerate shell.
-    xi = jnp.where(
-        (u == 0) & jnp.isinf(beta) & (abs(xi) < 32 * jnp.finfo(eps.dtype).eps), 0.0, xi
-    )
+    xi = _free_levels(eps, eps + mu + u * density, u, beta)
     return _observables(eps, u, mu, beta, *_occupations(xi, delta, beta))
 
 
@@ -95,7 +102,7 @@ def half_filled_bcs(
     such level contributes $2\ln 2$ to the entropy including spin.
     """
     delta = jnp.where(g > 0, thermal_gap(eps, g / 2, beta), 0.0)
-    xi = jnp.where(abs(eps) < 32 * jnp.finfo(eps.dtype).eps, 0.0, eps)
+    xi = _free_levels(eps, eps, -g, beta)
     return _observables(eps, -g, g / 2, beta, *_occupations(xi, delta, beta))
 
 
@@ -185,9 +192,7 @@ def filling_modes(eps: Array, u: float | Array, rho: float | Array) -> FillingMo
         k = jnp.rint(count).astype(jnp.int32)
         integer = abs(count - k) < 32 * jnp.finfo(e.dtype).eps * e.size
         full = jnp.zeros_like(e).at[order].set((jnp.arange(e.size) < k).astype(e.dtype))
-        shell = abs(e - level) < 64 * jnp.finfo(e.dtype).eps * jnp.maximum(
-            1, abs(e).max()
-        )
+        shell = abs(e - level) <= 2 * _level_tolerance(e)
         below = (e < level) & ~shell
         share = (count - below.sum()) / shell.sum()
         occ = jnp.where(integer, full, below + share * shell).reshape(eps.shape)
@@ -352,6 +357,12 @@ def singlet_fields(block: Array) -> Array:
     return jnp.stack([jnp.diag(block[V:, V:]), jnp.diag(block[:V, V:])])
 
 
+def _gibbs_weight(energy, beta):
+    cold = jnp.isinf(beta)
+    scaled = jnp.where(cold, 0.0, beta) * energy
+    return jnp.where(cold, (1 + jnp.sign(energy)) / 2, jax.nn.sigmoid(scaled))
+
+
 @jax.jit
 def singlet_block(
     h: Array, u: float | Array, fields: Array, beta: float | Array = jnp.inf
@@ -363,7 +374,10 @@ def singlet_block(
     and $\langle c_{i\downarrow}c_{i\uparrow}\rangle$. In the spin block
     the diagonal and off-diagonal fields are $h+u\mathrm{diag}(n)$ and
     $-u\mathrm{diag}(f)$ respectively. At zero temperature project onto
-    the positive quasiparticle levels, assuming a gap at zero.
+    the positive quasiparticle levels. An exactly zero level has weight
+    one half in the Gibbs limit. The derivative requires a gap about
+    zero at zero temperature. Repeated levels away from this cut are
+    permitted.
     """
     if h.ndim != 2 or h.shape[0] != h.shape[1] or fields.shape != (2, len(h)):
         raise ValueError("Expected square hopping and two fields per site.")
@@ -372,11 +386,7 @@ def singlet_block(
     xi = h + jnp.diag(u * fields[0])
     d = jnp.diag(-u * fields[1])
     K = jnp.block([[xi, d], [d, -xi]])
-    return jax.lax.cond(
-        jnp.isinf(beta),
-        lambda: FermionGaussian.ground_state_bdg(K).Gamma_f,
-        lambda: fermions.thermal_covariance(beta * K),
-    )
+    return symmetric_function(_gibbs_weight, K, beta)[1]
 
 
 @jax.jit

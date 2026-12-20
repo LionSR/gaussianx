@@ -118,6 +118,8 @@ Use **dimensionless generators** `Omega_b`, `Omega_m`, and `Omega_f`. Do not pas
 
 For **one fermion mode** of energy $\epsilon > 0$, $\Omega_f = \mathrm{diag}(\beta\epsilon, -\beta\epsilon)$ gives occupation $1/(1 + e^{\beta\epsilon})$.
 
+In the Hubbard singlet block the Gibbs limit assigns weight $1/2$ to each zero mode. At zero temperature the derivative of the spectral projector requires a gap about zero. For the free uniform gas the numerical tolerance at the Fermi level is $32\epsilon_{\mathrm{mach}}\max_k|\varepsilon_k|$. Comparing two computed levels in a partially occupied shell uses twice this tolerance.
+
 For **one harmonic oscillator** of frequency $\omega$, $\Omega_b = \beta\omega I$ gives $\Gamma_b = \coth(\beta\omega / 2)\,I$.
 
 Transformed thermal states and their purifications are

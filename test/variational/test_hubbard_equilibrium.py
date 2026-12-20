@@ -635,3 +635,60 @@ def test_collinear_product_enclosure():
             eq.geminal_energy_bounds(h, "2", singular)
         with pytest.raises(ValueError):
             eq.geminal_energy_bounds([[1]], "1", state)
+
+
+@pytest.mark.parametrize("dtype, scale", [(jnp.float32, 1.e-6), (jnp.float64, 1.e-16)])
+def test_resolving_a_small_band_does_not_depend_on_the_energy_unit(dtype, scale):
+    with jax.enable_x64():
+        eps = jnp.array([-scale, scale], dtype=dtype)
+        for state in (eq.half_filled_bcs(eps, 0.), eq.uniform_bcs(eps, 0., 0.)):
+            np.testing.assert_allclose(state.energy, -2*scale, atol=0, rtol=2.e-7)
+            assert state.entropy == 0 and state.density == 0.5
+        # A nonzero potential places one level exactly on the chemical potential.
+        shifted = eq.uniform_bcs(eps, 0., scale)
+        np.testing.assert_allclose(shifted.entropy, 2*np.log(2), rtol=2.e-7)
+        assert shifted.density == 0.25
+        for levels, expected in ((eps, [0.5, 0.]), (jnp.zeros_like(eps), [0.25, 0.25])):
+            modes = eq.filling_modes(levels, 0., 0.25)
+            np.testing.assert_allclose(modes.occupation, expected)
+            assert modes.residual == 0
+
+
+@pytest.mark.parametrize("beta", [0.0, 1.3, jnp.inf])
+def test_repeated_singlet_levels_have_a_regular_first_derivative(beta):
+    """For K^2 = a^2 I split a perturbation into its commuting and anticommuting parts."""
+    with jax.enable_x64():
+        h = jnp.zeros((2, 2))
+        fields = jnp.array([[0.5, 0.5], [0.25, 0.25]])
+        dh = jnp.array([[0.4, -0.3], [-0.3, 0.7]])
+        df = jnp.array([[0.2, -0.4], [0.23, -0.33]])
+        a = np.sqrt(1.25)
+        sign = np.kron([[-1., 0.5], [0.5, 1.]], np.eye(2)) / a
+        dx = dh - 2 * np.diag(df[0])
+        dd = 2 * np.diag(df[1])
+        d = np.block([[dx, dd], [dd, -dx]])
+        even = (d + sign @ d @ sign)/2
+        odd = d - even
+        p = 1/(1+np.exp(-beta*a))
+        slope = 0. if np.isinf(beta) else beta*p*(1-p)
+        expected = slope*even + (2*p-1)/(2*a)*odd
+
+        def update(t):
+            return eq.singlet_block(h+t*dh, -2., fields+t*df, beta)
+
+        value, tangent = jax.jvp(update, (0.,), (1.,))
+        np.testing.assert_allclose(value, 0.5*np.eye(4) + (p-0.5)*sign, atol=2.e-14)
+        np.testing.assert_allclose(tangent, expected, atol=2.e-14)
+        derivative = jax.grad(lambda t: jnp.sum(update(t) * d))(0.)
+        np.testing.assert_allclose(derivative, np.sum(expected*d), atol=2.e-14)
+        if not np.isinf(beta):
+            db = jax.jacfwd(lambda b: eq.singlet_block(h,-2.,fields,b))(beta)
+            np.testing.assert_allclose(db, a*p*(1-p)*sign, atol=2.e-14)
+
+
+def test_singlet_gibbs_limit_at_an_exact_zero_level():
+    with jax.enable_x64():
+        h = jnp.zeros((2,2))
+        fields = jnp.zeros_like(h)
+        for beta in (1., jnp.inf):
+            np.testing.assert_allclose(eq.singlet_block(h, -2., fields, beta), 0.5*np.eye(4))
