@@ -3,13 +3,17 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 import gaussianx as ng
 from gaussianx.models import hubbard_fgs as hf
 
 
 def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: float):
-    """Exact small-cluster ground-state energy and double occupancy via `ExactMatterBackend`."""
+    """Exact small-cluster ground-state energy and double occupancy via `gaussianx.ed.QuSpinEDBackend`."""
+    pytest.importorskip("quspin")
+    from gaussianx.ed import QuSpinEDBackend
+
     h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
     n_sites = int(h0.shape[0])
     H_eff = ng.vqs.matter_backend.EffectiveHubbardHamiltonian(
@@ -19,15 +23,13 @@ def _fock_hubbard_ground_state(shape: tuple[int, ...], n_up: int, n_dn: int, U: 
         V_nn=jnp.zeros((n_sites, n_sites), dtype=jnp.float64),
         const_shift=jnp.asarray(0.0, dtype=jnp.float64),
     )
-    be = ng.vqs.matter_backend.ExactMatterBackend.from_sector(
-        n_sites, n_dn=n_dn, n_up=n_up
-    )
+    be = QuSpinEDBackend(n_sites, n_dn, n_up)
     _, mom = be.solve_ground(H_eff)
     return float(mom.energy), float(np.mean(np.diag(np.asarray(mom.nn_du))))
 
 
 def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
-    """Exact Eq. (16) two-body binding energy matches 2-particle Fock ED to < 1e-10 in 1D and 2D."""
+    """The two-body energy in Eq. (23) agrees with exact diagonalization on a ring and a square."""
     with jax.enable_x64():
         for U in (-1.5, -10.0):
             # 1D finite L=6
@@ -314,6 +316,28 @@ def test_determinant_flow_preserves_spin_blocks_and_reports_cutoff():
         assert y.converged
         np.testing.assert_allclose(y.objective, -6.0, atol=2e-12)
 
+
+
+def test_two_body_pole_below_an_absolute_root_tolerance():
+    """For weak attraction the normalized binding tends to one over the volume."""
+    with jax.enable_x64():
+        for solve, side, volume in [
+            (hf.exact_two_body_binding_energy_1d, 6, 6),
+            (hf.exact_two_body_binding_energy_2d, 4, 16),
+        ]:
+            g = 1.e-14
+            eb = solve(-g, L=side)
+            np.testing.assert_allclose(eb / g, 1 / volume, rtol=1.e-13, atol=0)
+            np.testing.assert_allclose(solve(-g, t=0., L=side), g, rtol=1.e-14, atol=0)
+
+        # A two-site ring counts its single bond once. The band bottom
+        # of the pair is -2t, while the paper shifts the energy by 4t.
+        g = 1.0
+        dimer = 0.5 * (g + np.hypot(g, 4.0))
+        np.testing.assert_allclose(
+            hf.exact_two_body_binding_energy_1d(-g, L=2), dimer - 4.0,
+            atol=2.e-15, rtol=0,
+        )
 
 
 def test_square_binding_infinite_volume_and_weak_attraction():

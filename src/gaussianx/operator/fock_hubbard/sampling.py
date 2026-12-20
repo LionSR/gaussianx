@@ -8,6 +8,8 @@ down-spin density covariance (`exact_density_correlations_down`), together
 with the helpers that unwrap the state and the `Hubbard` couplings.
 """
 
+from typing import NamedTuple
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -23,6 +25,21 @@ from ...transformations.fock_unitary import (
 from ...vqs.composite import NonGaussian
 from ...vqs.slater import CanonicalSpinSlater, SpinSlater
 from ..hubbard import Hubbard
+
+
+def _reference_shape(ref: SpinSlater | CanonicalSpinSlater) -> tuple[int, int, int]:
+    """Return `(n_sites, n_dn, n_up)` of a spinful Slater reference and validate its type."""
+    if isinstance(ref, CanonicalSpinSlater):
+        return ref.n_sites, ref.n_dn, ref.n_up
+    if isinstance(ref, SpinSlater):
+        L_dn, n_dn = ref.down.shape
+        L_up, n_up = ref.up.shape
+        if L_dn != L_up:
+            raise ValueError(f"SpinSlater down/up site counts mismatch: {L_dn} vs {L_up}.")
+        return int(L_dn), int(n_dn), int(n_up)
+    raise TypeError(
+        f"Expected SpinSlater or CanonicalSpinSlater reference, got {type(ref).__name__}."
+    )
 
 
 def _unwrap_fock_state(
@@ -64,18 +81,7 @@ def _unwrap_fock_state(
             f"SpinSlater, or CanonicalSpinSlater, got {type(state).__name__}."
         )
 
-    if isinstance(ref, CanonicalSpinSlater):
-        L, n_dn, n_up = ref.n_sites, ref.n_dn, ref.n_up
-    elif isinstance(ref, SpinSlater):
-        L_dn, n_dn = ref.down.shape
-        L_up, n_up = ref.up.shape
-        if L_dn != L_up:
-            raise ValueError(f"SpinSlater down/up site counts mismatch: {L_dn} vs {L_up}.")
-        L, n_dn, n_up = int(L_dn), int(n_dn), int(n_up)
-    else:
-        raise TypeError(
-            f"Expected SpinSlater or CanonicalSpinSlater reference, got {type(ref).__name__}."
-        )
+    L, n_dn, n_up = _reference_shape(ref)
 
     if isinstance(U, SpinSymmetricControlLayer) and U.n_sites != L:
         raise ValueError(
@@ -129,6 +135,142 @@ def _ref_frames(
     ]
 
 
+class _SampleFrames(NamedTuple):
+    """Reference frames, rotated frames and factor amplitudes of one occupation sample."""
+
+    bits_dn: Array
+    bits_up: Array
+    W_dn: Array
+    W_up: Array
+    W_dn_0: Array
+    W_up_0: Array
+    psi_dn: Array
+    psi_up: Array
+    rotations: tuple[Array, ...]
+
+
+def _sample_frames(
+    ref: SpinSlater | CanonicalSpinSlater,
+    U: SpinControlledRotation | SpinSymmetricControlLayer,
+    L: int,
+    sd: Array,
+    su: Array,
+    ad: Array | None,
+    au: Array | None,
+) -> _SampleFrames:
+    W_dn, W_up = _ref_frames(ref, ad, au)
+    bits_dn = fock_slater.indices_to_bits(sd, L)
+    bits_up = fock_slater.indices_to_bits(su, L)
+    if isinstance(U, SpinSymmetricControlLayer):
+        rotations = U.spin_rotation_matrices(bits_dn, bits_up)
+        W_dn_0 = rotations[0] @ W_dn
+        W_up_0 = rotations[1] @ W_up
+    else:
+        rotations = (U.rotation_matrix(bits_dn),)
+        W_dn_0 = W_dn
+        W_up_0 = rotations[0] @ W_up
+    psi_dn = fock_slater.slater_fock_amplitude(W_dn_0, sd)
+    psi_up = fock_slater.slater_fock_amplitude(W_up_0, su)
+    return _SampleFrames(bits_dn, bits_up, W_dn, W_up, W_dn_0, W_up_0, psi_dn, psi_up, rotations)
+
+
+def _control_phase(
+    U: SpinControlledRotation | SpinSymmetricControlLayer, bits_dn: Array, bits_up: Array
+) -> Array:
+    if isinstance(U, SpinSymmetricControlLayer):
+        return U.phase(bits_dn, bits_up)
+    return U.phase(bits_dn)
+
+
+def _hopped_amplitudes(
+    U: SpinControlledRotation | SpinSymmetricControlLayer,
+    f: _SampleFrames,
+    sd: Array,
+    su: Array,
+    hops: fock_slater.HubbardConnectedHops,
+    spin: str,
+    stale_control: bool,
+) -> tuple[Array | None, Array | None, Array | None]:
+    r"""Factors $(\psi_\downarrow, \psi_\uparrow, \chi)$ of the amplitude on every hop of one spin.
+
+    `None` marks a factor that the hop leaves at its value on the sample: the
+    other spin when the control is unchanged or frozen (`stale_control`) or
+    when that spin sector is empty, and the phase angle $\chi$ when the
+    control is unchanged or the layer has no phase.
+    """
+    is_sym = isinstance(U, SpinSymmetricControlLayer)
+    if spin == "up":
+        if not is_sym or stale_control:
+            return None, fock_slater.slater_fock_amplitude(f.W_up_0, hops.up_indices), None
+        d_bits = jnp.broadcast_to(f.bits_dn, hops.up_bits.shape)
+        u_bits = hops.up_bits
+        R_dn, R_up = U.spin_rotation_matrices(d_bits, u_bits)
+        psi_dn = (
+            fock_slater.slater_fock_amplitude(jnp.matmul(R_dn, f.W_dn), sd)
+            if sd.shape[-1] > 0
+            else None
+        )
+        psi_up = fock_slater.slater_fock_amplitude(jnp.matmul(R_up, f.W_up), hops.up_indices)
+    elif stale_control:
+        return fock_slater.slater_fock_amplitude(f.W_dn_0, hops.dn_indices), None, None
+    elif is_sym:
+        d_bits = hops.dn_bits
+        u_bits = jnp.broadcast_to(f.bits_up, hops.dn_bits.shape)
+        R_dn, R_up = U.spin_rotation_matrices(d_bits, u_bits)
+        psi_dn = fock_slater.slater_fock_amplitude(jnp.matmul(R_dn, f.W_dn), hops.dn_indices)
+        psi_up = (
+            fock_slater.slater_fock_amplitude(jnp.matmul(R_up, f.W_up), su)
+            if su.shape[-1] > 0
+            else None
+        )
+    else:
+        d_bits = u_bits = hops.dn_bits
+        psi_dn = fock_slater.slater_fock_amplitude(f.W_dn, hops.dn_indices)
+        psi_up = (
+            fock_slater.slater_fock_amplitude(
+                jnp.matmul(U.rotation_matrix(hops.dn_bits), f.W_up), su
+            )
+            if su.shape[-1] > 0
+            else None
+        )
+    return psi_dn, psi_up, _control_phase(U, d_bits, u_bits) if U.has_phase else None
+
+
+def _map_samples(
+    one,
+    n_dn: int,
+    n_up: int,
+    s_dn_idx: Array,
+    s_up_idx: Array,
+    a_dn_idx: Array | None,
+    a_up_idx: Array | None,
+):
+    """Apply the per-sample kernel `one(sd, su, ad, au)` over the broadcast leading axes."""
+    s_dn = jnp.asarray(s_dn_idx, dtype=jnp.int32)
+    s_up = jnp.asarray(s_up_idx, dtype=jnp.int32)
+    a_dn = None if a_dn_idx is None else jnp.asarray(a_dn_idx, dtype=jnp.int32)
+    a_up = None if a_up_idx is None else jnp.asarray(a_up_idx, dtype=jnp.int32)
+
+    batch = jnp.broadcast_shapes(
+        s_dn.shape[:-1],
+        s_up.shape[:-1],
+        () if a_dn is None else a_dn.shape[:-1],
+        () if a_up is None else a_up.shape[:-1],
+    )
+    if not batch:
+        return one(s_dn, s_up, a_dn, a_up)
+
+    s_dn_f = jnp.broadcast_to(s_dn, batch + (n_dn,)).reshape((-1, n_dn))
+    s_up_f = jnp.broadcast_to(s_up, batch + (n_up,)).reshape((-1, n_up))
+    if a_dn is None:
+        out = jax.vmap(lambda sd, su: one(sd, su, None, None))(s_dn_f, s_up_f)
+    else:
+        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
+        a_up_f = jnp.broadcast_to(a_up, batch + (n_up,)).reshape((-1, n_up))
+        out = jax.vmap(one)(s_dn_f, s_up_f, a_dn_f, a_up_f)
+    return jax.tree.map(lambda x: x.reshape(batch), out)
+
+
 def hamiltonian_action(
     H: Hubbard,
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
@@ -151,43 +293,16 @@ def hamiltonian_action(
     _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
-    s_dn = jnp.asarray(s_dn_idx, dtype=jnp.int32)
-    s_up = jnp.asarray(s_up_idx, dtype=jnp.int32)
-    a_dn = None if a_dn_idx is None else jnp.asarray(a_dn_idx, dtype=jnp.int32)
-    a_up = None if a_up_idx is None else jnp.asarray(a_up_idx, dtype=jnp.int32)
-
-    batch = jnp.broadcast_shapes(
-        s_dn.shape[:-1],
-        s_up.shape[:-1],
-        () if a_dn is None else a_dn.shape[:-1],
-        () if a_up is None else a_up.shape[:-1],
-    )
-
     def _one(sd: Array, su: Array, ad: Array | None, au: Array | None) -> tuple[Array, Array]:
-        W_dn, W_up = _ref_frames(ref, ad, au)
-        bits_dn = fock_slater.indices_to_bits(sd, L)
-        bits_up = fock_slater.indices_to_bits(su, L)
-
-        is_sym = isinstance(U, SpinSymmetricControlLayer)
-        if is_sym:
-            R_dn_0, R_up_0 = U.spin_rotation_matrices(bits_dn, bits_up)
-            W_dn_0 = R_dn_0 @ W_dn
-            W_up_0 = R_up_0 @ W_up
-            psi_dn = fock_slater.slater_fock_amplitude(W_dn_0, sd)
-            psi_up = fock_slater.slater_fock_amplitude(W_up_0, su)
-            phase_0 = jnp.exp(1j * U.phase(bits_dn, bits_up)) if U.has_phase else None
-        else:
-            R_0 = U.rotation_matrix(bits_dn)
-            W_dn_0 = W_dn
-            W_up_0 = R_0 @ W_up
-            psi_dn = fock_slater.slater_fock_amplitude(W_dn, sd)
-            psi_up = fock_slater.slater_fock_amplitude(W_up_0, su)
-            phase_0 = jnp.exp(1j * U.phase(bits_dn)) if U.has_phase else None
-        psi_s = psi_dn * psi_up if phase_0 is None else phase_0 * psi_dn * psi_up
+        f = _sample_frames(ref, U, L, sd, su, ad, au)
+        phase_0 = (
+            jnp.exp(1j * _control_phase(U, f.bits_dn, f.bits_up)) if U.has_phase else None
+        )
+        psi_s = f.psi_dn * f.psi_up if phase_0 is None else phase_0 * f.psi_dn * f.psi_up
 
         rdtype = psi_s.real.dtype
-        d_f = bits_dn.astype(rdtype)
-        u_f = bits_up.astype(rdtype)
+        d_f = f.bits_dn.astype(rdtype)
+        u_f = f.bits_up.astype(rdtype)
         E_diag = jnp.sum(onsite * (d_f + u_f)) + jnp.sum(U_int * d_f * u_f)
         Hpsi = E_diag * psi_s
 
@@ -195,75 +310,28 @@ def hamiltonian_action(
             return psi_s, Hpsi.astype(jnp.result_type(Hpsi, t_edge))
 
         hops = fock_slater.hubbard_connected_hops(
-            bits_dn, bits_up, edges_arr, t_edge, n_dn=n_dn, n_up=n_up
+            f.bits_dn, f.bits_up, edges_arr, t_edge, n_dn=n_dn, n_up=n_up
         )
+
+        def _amplitude(psi_dn: Array | None, psi_up: Array | None, chi: Array | None) -> Array:
+            amp = (f.psi_dn if psi_dn is None else psi_dn) * (f.psi_up if psi_up is None else psi_up)
+            if chi is not None:
+                return jnp.exp(1j * chi) * amp
+            return amp if phase_0 is None else phase_0 * amp
 
         # Up-spin hops: control-preserving for SpinControlledRotation, potentially control-changing for SpinSymmetricControlLayer.
         if 0 < n_up < L:
-            if not is_sym or stale_control:
-                psi_up_hops = fock_slater.slater_fock_amplitude(W_up_0, hops.up_indices)
-                amp_up_new = psi_dn * psi_up_hops
-                if phase_0 is not None:
-                    amp_up_new = phase_0 * amp_up_new
-            else:
-                d_bcast = jnp.broadcast_to(bits_dn, hops.up_bits.shape)
-                R_dn_u, R_up_u = U.spin_rotation_matrices(d_bcast, hops.up_bits)
-                psi_dn_u = fock_slater.slater_fock_amplitude(jnp.matmul(R_dn_u, W_dn), sd)
-                psi_up_u = fock_slater.slater_fock_amplitude(
-                    jnp.matmul(R_up_u, W_up), hops.up_indices
-                )
-                amp_up_new = psi_dn_u * psi_up_u
-                if U.has_phase:
-                    amp_up_new = jnp.exp(1j * U.phase(d_bcast, hops.up_bits)) * amp_up_new
-            up_contrib = jnp.sum(
-                jnp.where(hops.up_valid, hops.up_matrix_elements * amp_up_new, 0)
-            )
-            Hpsi = Hpsi + up_contrib
+            amp_up = _amplitude(*_hopped_amplitudes(U, f, sd, su, hops, "up", stale_control))
+            Hpsi = Hpsi + jnp.sum(jnp.where(hops.up_valid, hops.up_matrix_elements * amp_up, 0))
 
         # Down-spin hops: control-changing unless stale_control=True.
         if 0 < n_dn < L:
-            if stale_control:
-                psi_dn_hops = fock_slater.slater_fock_amplitude(W_dn_0, hops.dn_indices)
-                amp_new = psi_dn_hops * psi_up
-                if phase_0 is not None:
-                    amp_new = phase_0 * amp_new
-            elif is_sym:
-                u_bcast = jnp.broadcast_to(bits_up, hops.dn_bits.shape)
-                R_dn_d, R_up_d = U.spin_rotation_matrices(hops.dn_bits, u_bcast)
-                psi_dn_d = fock_slater.slater_fock_amplitude(
-                    jnp.matmul(R_dn_d, W_dn), hops.dn_indices
-                )
-                psi_up_d = fock_slater.slater_fock_amplitude(jnp.matmul(R_up_d, W_up), su)
-                amp_new = psi_dn_d * psi_up_d
-                if U.has_phase:
-                    amp_new = jnp.exp(1j * U.phase(hops.dn_bits, u_bcast)) * amp_new
-            else:
-                psi_dn_hops = fock_slater.slater_fock_amplitude(W_dn, hops.dn_indices)
-                R_new = U.rotation_matrix(hops.dn_bits)
-                W_up_new = jnp.matmul(R_new, W_up)
-                psi_up_new = fock_slater.slater_fock_amplitude(W_up_new, su)
-                amp_new = psi_dn_hops * psi_up_new
-                if U.has_phase:
-                    amp_new = jnp.exp(1j * U.phase(hops.dn_bits)) * amp_new
-            dn_contrib = jnp.sum(
-                jnp.where(hops.dn_valid, hops.dn_matrix_elements * amp_new, 0)
-            )
-            Hpsi = Hpsi + dn_contrib
+            amp_dn = _amplitude(*_hopped_amplitudes(U, f, sd, su, hops, "dn", stale_control))
+            Hpsi = Hpsi + jnp.sum(jnp.where(hops.dn_valid, hops.dn_matrix_elements * amp_dn, 0))
 
         return psi_s, Hpsi
 
-    if not batch:
-        return _one(s_dn, s_up, a_dn, a_up)
-
-    s_dn_f = jnp.broadcast_to(s_dn, batch + (n_dn,)).reshape((-1, n_dn))
-    s_up_f = jnp.broadcast_to(s_up, batch + (n_up,)).reshape((-1, n_up))
-    if a_dn is None:
-        psi_b, Hpsi_b = jax.vmap(lambda sd, su: _one(sd, su, None, None))(s_dn_f, s_up_f)
-    else:
-        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
-        a_up_f = jnp.broadcast_to(a_up, batch + (n_up,)).reshape((-1, n_up))
-        psi_b, Hpsi_b = jax.vmap(_one)(s_dn_f, s_up_f, a_dn_f, a_up_f)
-    return psi_b.reshape(batch), Hpsi_b.reshape(batch)
+    return _map_samples(_one, n_dn, n_up, s_dn_idx, s_up_idx, a_dn_idx, a_up_idx)
 
 
 def local_energy(
@@ -288,124 +356,54 @@ def local_energy(
     ref, U, L, n_dn, n_up = _unwrap_fock_state(state)
     _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
-
-    s_dn = jnp.asarray(s_dn_idx, dtype=jnp.int32)
-    s_up = jnp.asarray(s_up_idx, dtype=jnp.int32)
-    a_dn = None if a_dn_idx is None else jnp.asarray(a_dn_idx, dtype=jnp.int32)
-    a_up = None if a_up_idx is None else jnp.asarray(a_up_idx, dtype=jnp.int32)
-
-    batch = jnp.broadcast_shapes(
-        s_dn.shape[:-1],
-        s_up.shape[:-1],
-        () if a_dn is None else a_dn.shape[:-1],
-        () if a_up is None else a_up.shape[:-1],
-    )
+    is_sym = isinstance(U, SpinSymmetricControlLayer)
 
     def _one(sd: Array, su: Array, ad: Array | None, au: Array | None) -> Array:
-        W_dn, W_up = _ref_frames(ref, ad, au)
-        bits_dn = fock_slater.indices_to_bits(sd, L)
-        bits_up = fock_slater.indices_to_bits(su, L)
+        f = _sample_frames(ref, U, L, sd, su, ad, au)
+        out_dt = jnp.result_type(f.W_dn, f.W_up, *f.rotations, t_edge)
+        rdtype = jnp.finfo(out_dt).dtype
 
-        is_sym = isinstance(U, SpinSymmetricControlLayer)
-        if is_sym:
-            R_dn_0, R_up_0 = U.spin_rotation_matrices(bits_dn, bits_up)
-            W_dn_0 = R_dn_0 @ W_dn
-            W_up_0 = R_up_0 @ W_up
-            psi_dn = fock_slater.slater_fock_amplitude(W_dn_0, sd)
-            psi_up = fock_slater.slater_fock_amplitude(W_up_0, su)
-            rdtype = jnp.finfo(jnp.result_type(W_dn, W_up, R_dn_0, R_up_0, t_edge)).dtype
-            out_dt = jnp.result_type(W_dn, W_up, R_dn_0, R_up_0, t_edge)
-        else:
-            R_0 = U.rotation_matrix(bits_dn)
-            W_dn_0 = W_dn
-            W_up_0 = R_0 @ W_up
-            psi_dn = fock_slater.slater_fock_amplitude(W_dn, sd)
-            psi_up = fock_slater.slater_fock_amplitude(W_up_0, su)
-            rdtype = jnp.finfo(jnp.result_type(W_dn, W_up, R_0, t_edge)).dtype
-            out_dt = jnp.result_type(W_dn, W_up, R_0, t_edge)
-
-        d_f = bits_dn.astype(rdtype)
-        u_f = bits_up.astype(rdtype)
+        d_f = f.bits_dn.astype(rdtype)
+        u_f = f.bits_up.astype(rdtype)
         E_loc = jnp.sum(onsite * (d_f + u_f)) + jnp.sum(U_int * d_f * u_f)
 
         if E == 0:
             return E_loc.astype(jnp.result_type(E_loc, out_dt))
 
         hops = fock_slater.hubbard_connected_hops(
-            bits_dn, bits_up, edges_arr, t_edge, n_dn=n_dn, n_up=n_up
+            f.bits_dn, f.bits_up, edges_arr, t_edge, n_dn=n_dn, n_up=n_up
         )
+
+        def _phase_ratio(chi: Array) -> Array:
+            return jnp.exp(1j * (chi - _control_phase(U, f.bits_dn, f.bits_up)))
 
         # Up-spin hops.
         if 0 < n_up < L:
-            if not is_sym or stale_control:
-                psi_up_hops = fock_slater.slater_fock_amplitude(W_up_0, hops.up_indices)
-                up_ratio = psi_up_hops / psi_up
-            else:
-                d_bcast = jnp.broadcast_to(bits_dn, hops.up_bits.shape)
-                R_dn_u, R_up_u = U.spin_rotation_matrices(d_bcast, hops.up_bits)
-                psi_up_u = fock_slater.slater_fock_amplitude(
-                    jnp.matmul(R_up_u, W_up), hops.up_indices
-                )
-                up_ratio = psi_up_u / psi_up
-                if n_dn > 0:
-                    psi_dn_u = fock_slater.slater_fock_amplitude(jnp.matmul(R_dn_u, W_dn), sd)
-                    up_ratio = up_ratio * (psi_dn_u / psi_dn)
-                if U.has_phase:
-                    up_ratio = up_ratio * jnp.exp(
-                        1j * (U.phase(d_bcast, hops.up_bits) - U.phase(bits_dn, bits_up))
-                    )
-            E_up = jnp.sum(jnp.where(hops.up_valid, hops.up_matrix_elements * up_ratio, 0))
-            E_loc = E_loc + E_up
+            psi_dn, psi_up, chi = _hopped_amplitudes(U, f, sd, su, hops, "up", stale_control)
+            ratio = psi_up / f.psi_up
+            if psi_dn is not None:
+                ratio = ratio * (psi_dn / f.psi_dn)
+            if chi is not None:
+                ratio = ratio * _phase_ratio(chi)
+            E_loc = E_loc + jnp.sum(jnp.where(hops.up_valid, hops.up_matrix_elements * ratio, 0))
 
         # Down-spin hops.
         if 0 < n_dn < L:
-            if stale_control:
-                psi_dn_hops = fock_slater.slater_fock_amplitude(W_dn_0, hops.dn_indices)
-                ratio = psi_dn_hops / psi_dn
-            elif is_sym:
-                u_bcast = jnp.broadcast_to(bits_up, hops.dn_bits.shape)
-                R_dn_d, R_up_d = U.spin_rotation_matrices(hops.dn_bits, u_bcast)
-                psi_dn_d = fock_slater.slater_fock_amplitude(
-                    jnp.matmul(R_dn_d, W_dn), hops.dn_indices
-                )
-                ratio = psi_dn_d / psi_dn
-                if n_up > 0:
-                    psi_up_d = fock_slater.slater_fock_amplitude(jnp.matmul(R_up_d, W_up), su)
-                    ratio = ratio * (psi_up_d / psi_up)
-                if U.has_phase:
-                    ratio = ratio * jnp.exp(
-                        1j * (U.phase(hops.dn_bits, u_bcast) - U.phase(bits_dn, bits_up))
-                    )
-            else:
-                psi_dn_hops = fock_slater.slater_fock_amplitude(W_dn, hops.dn_indices)
-                dn_ratio = psi_dn_hops / psi_dn
-                if n_up == 0:
-                    up_ratio = jnp.ones_like(dn_ratio)
-                else:
-                    R_new = U.rotation_matrix(hops.dn_bits)
-                    W_up_new = jnp.matmul(R_new, W_up)
-                    psi_up_new = fock_slater.slater_fock_amplitude(W_up_new, su)
-                    up_ratio = psi_up_new / psi_up
-                ratio = dn_ratio * up_ratio
-                if U.has_phase:
-                    ratio = ratio * jnp.exp(1j * (U.phase(hops.dn_bits) - U.phase(bits_dn)))
-            E_dn = jnp.sum(jnp.where(hops.dn_valid, hops.dn_matrix_elements * ratio, 0))
-            E_loc = E_loc + E_dn
+            psi_dn, psi_up, chi = _hopped_amplitudes(U, f, sd, su, hops, "dn", stale_control)
+            ratio = psi_dn / f.psi_dn
+            if psi_up is not None:
+                ratio = ratio * (psi_up / f.psi_up)
+            elif not is_sym and not stale_control:
+                # Kept from the directed kernel: outside `jit` this turns a complex
+                # infinite ratio at a node of the down amplitude into NaN.
+                ratio = ratio * jnp.ones_like(ratio)
+            if chi is not None:
+                ratio = ratio * _phase_ratio(chi)
+            E_loc = E_loc + jnp.sum(jnp.where(hops.dn_valid, hops.dn_matrix_elements * ratio, 0))
 
         return E_loc
 
-    if not batch:
-        return _one(s_dn, s_up, a_dn, a_up)
-
-    s_dn_f = jnp.broadcast_to(s_dn, batch + (n_dn,)).reshape((-1, n_dn))
-    s_up_f = jnp.broadcast_to(s_up, batch + (n_up,)).reshape((-1, n_up))
-    if a_dn is None:
-        out = jax.vmap(lambda sd, su: _one(sd, su, None, None))(s_dn_f, s_up_f)
-    else:
-        a_dn_f = jnp.broadcast_to(a_dn, batch + (n_dn,)).reshape((-1, n_dn))
-        a_up_f = jnp.broadcast_to(a_up, batch + (n_up,)).reshape((-1, n_up))
-        out = jax.vmap(_one)(s_dn_f, s_up_f, a_dn_f, a_up_f)
-    return out.reshape(batch)
+    return _map_samples(_one, n_dn, n_up, s_dn_idx, s_up_idx, a_dn_idx, a_up_idx)
 
 
 def down_marginal_energy(

@@ -34,7 +34,7 @@ def _chemical_potential(Delta, xi, T, filling):
     # Stop on the number itself or when no distinct midpoint remains.
     # Near a partially filled shell even one ulp of μ can matter.
     lo, hi, ok = solvers.expand_bracket(residual, lo, hi, max_expansions=16)
-    mu, _, _ = solvers.bisect(residual, lo, hi, xtol=0.0)
+    mu, _, _ = solvers.bracketed(residual, lo, hi, xtol=0.0)
     return jnp.where(ok, mu, jnp.nan)
 
 

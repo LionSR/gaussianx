@@ -143,6 +143,48 @@ $2\sqrt{\xi_k^2+\Delta^2}$ and equality holds in (3) at that solution.
 The bounds remain valid for approximate solutions. If a denominator
 vanishes, one may take any positive weight there.
 
+## The free determinant and the limit of weak attraction
+
+Suppose the highest occupied shell has $s$ orbitals and contains
+$r$ particles per spin, with $0<r<s$ an integer. At $g=0$ a determinant
+filling any $r$ plane waves in the shell gives $D=\rho^2$ for the
+double occupancy per site. For $g>0$ the term with $f$ in (1) favours
+equal occupations within each degenerate shell, by strict concavity of
+$f$. As $g\downarrow0$, only the highest occupied shell contributes to
+the anomalous density. Its contribution tends to $s f(r/s)/V$. Thus
+
+$$
+ \lim_{g\downarrow0}D=\rho^2+\frac{r(s-r)}{V^2}.
+$$
+
+For instance on the $10\times10$ square at $\rho=0.1$, nine levels lie
+strictly below a shell of multiplicity four. The free determinant gives
+$0.0100$ and the paired states approach $0.0103$.
+
+`hubbard_equilibrium.filling_modes` supplies the momentum occupations
+and pair amplitudes to both `fixed_filling` and the real-space construction
+in `hubbard_fgs.solve_balanced_hubbard_fgs`. Write
+$E_k=\sqrt{(\epsilon_k-\nu)^2+\Delta^2}$. For $g>0$, a positive gap
+requires $(g/2V)\sum_k 1/E_k=1$. At zero gap one checks that the left
+side is at most one and that the number of levels below $\nu$ gives
+the prescribed filling. The reported residual includes both tests.
+
+For comparison, the exact two-body equation on a finite lattice has
+a pole at the band minimum. Let $\epsilon_*$ denote this minimum and
+write the energy of the pair as $2\epsilon_*-gx$. Then
+
+$$
+ \frac1V\sum_k\frac{g}{2(\epsilon_k-\epsilon_*)+gx}=1 .
+$$
+
+Retaining just one lowest orbital gives $x\ge 1/V$, and replacing all
+orbital energies by the minimum gives $x\le1$. Solving for $x$ keeps a
+fixed interval even when the binding energy is much smaller than $t$.
+For the rings and squares in the paper the band minimum is $-2Dt$
+in spatial dimension $D$. A two-site ring with a single bond has
+$\epsilon_*=-t$ instead. The functions that compare with the paper
+use its shift $-E-4Dt$ on every size.
+
 ## A pair on forty sites
 
 Install the `certify` extra for interval arithmetic with

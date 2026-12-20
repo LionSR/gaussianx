@@ -45,9 +45,9 @@ from ..geometry.tangent import qr_orthonormalize
 from ..results import SolveResult
 from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
 from ..minimizers import minimize, minimize_multistart
-from ..observable.mean_field import bcs_at_filling
 from ..operator.hubbard import Hubbard
 from ..vqs.gaussian import FermionGaussian
+from .hubbard_equilibrium import filling_modes
 from ..vqs.slater import SpinSlater
 
 
@@ -190,15 +190,24 @@ def hubbard_fgs_observables(
 
 
 @jax.jit
-def _exact_eb_bisect_jit(eps_p: Array, target: Array, eb_hi: Array) -> Array:
-    """Compiled pure-JAX bisection for Eq. (23) two-body binding energy."""
+def _exact_eb_root(eps_p: Array, g: Array) -> Array:
+    r"""Solve the finite-volume two-body equation (23) for $g=|U|>0$.
 
-    def _residual(eb: Array) -> Array:
-        return jnp.sum(1.0 / (2.0 * eps_p + eb)) - target
+    Write $b=\min_k\varepsilon'_k$ and $x=(E_b+2b)/g$. The lowest
+    orbital contributes $1/(Vx)$ to the mean and each term is at most
+    $1/x$. Thus $1/V\le x\le 1$, however weak the attraction.
+    """
+    bottom = eps_p.min()
+    offset = 2 * (eps_p - bottom)
 
-    eb_lo = jnp.asarray(1.0e-14, dtype=eps_p.dtype)
-    eb, _, _ = solvers.bisect(_residual, eb_lo, eb_hi, xtol=1.0e-14, max_steps=120)
-    return eb
+    def residual(x: Array) -> Array:
+        return jnp.mean(g / (offset + g * x)) - 1
+
+    # Leave room for rounding on both sides, including the flat band.
+    lo = jnp.asarray(0.5 / eps_p.size, dtype=eps_p.dtype)
+    hi = jnp.asarray(2.0, dtype=eps_p.dtype)
+    x, _, _ = solvers.bracketed(residual, lo, hi, xtol=0.0, max_steps=120)
+    return g * x - 2 * bottom
 
 
 def exact_two_body_binding_energy_1d(
@@ -212,7 +221,7 @@ def exact_two_body_binding_energy_1d(
     In the thermodynamic limit (`L=None`), Eq. (23) integrates in closed form to
     $E_b = \sqrt{U^2 + (4t)^2} - 4t$. For finite periodic chain length `L`, solves
     $-L/U = \sum_k (2\varepsilon_k' + E_b)^{-1}$ with $\varepsilon_k' = 2t(1 - \cos k)$
-    using `gaussianx.solvers.bisect`.
+    using `gaussianx.solvers.bracketed`.
     """
     u_val = float(U)
     t_val = float(t)
@@ -222,9 +231,7 @@ def exact_two_body_binding_energy_1d(
         return float(u_val**2 / (np.hypot(u_val, 4.0 * t_val) + 4.0 * t_val))
 
     eps_p = 2.0 * t_val + dispersion_cubic((int(L),), J=t_val, double_bonds=False)
-    target = jnp.asarray(-float(L) / u_val, dtype=jnp.float64)
-    eb_hi = jnp.asarray(abs(u_val) + 4.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_bisect_jit(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, -u_val))
 
 
 def exact_two_body_binding_energy_2d(
@@ -238,7 +245,7 @@ def exact_two_body_binding_energy_2d(
 
     Solves $-V/U = \sum_{\mathbf{k}} (2\varepsilon_{\mathbf{k}}' + E_b)^{-1}$
     with $\varepsilon_{\mathbf{k}}' = 2t(2 - \cos k_x - \cos k_y)$ using
-    a periodic square of side `L`. An explicit `n_quad` when
+    `gaussianx.solvers.bracketed` on a periodic square of side `L`. An explicit `n_quad` when
     `L=None` selects the corresponding uniform quadrature.
 
     With neither size specified, integrate over the Brillouin zone.
@@ -277,9 +284,7 @@ def exact_two_body_binding_energy_2d(
         return float(np.exp(brentq(residual, lower, upper, xtol=2e-14)))
     grid_n = int(n_quad) if L is None else int(L)
     eps_p = 4.0 * t_val + dispersion_cubic((grid_n, grid_n), J=t_val, double_bonds=False)
-    target = jnp.asarray(-float(grid_n * grid_n) / u_val, dtype=jnp.float64)
-    eb_hi = jnp.asarray(abs(u_val) + 8.0 * t_val + 1.0, dtype=jnp.float64)
-    return float(_exact_eb_bisect_jit(eps_p, target, eb_hi))
+    return float(_exact_eb_root(eps_p, -u_val))
 
 
 # ---------------------------------------------------------------------------
@@ -556,25 +561,6 @@ def _bcs_realspace_state(
     return FermionGaussian(fermions.project_pure(jnp.asarray(G, dtype=dtype_j)))
 
 
-def _normal_occupations(eps: np.ndarray, n_target: float) -> tuple[np.ndarray, np.ndarray, float]:
-    r"""Occupations $v_k^2$, amplitudes $u_kv_k$, and Fermi level of `n_target` free fermions per spin.
-
-    An integer count fills single levels, with the Fermi level midway to the next one. Otherwise the open shell is filled evenly, which a
-    pure Gaussian state realizes with $u_kv_k \ne 0$ there: the limit $U \to 0^-$ of the paired state.
-    """
-    order = np.argsort(eps)
-    n_int = int(round(n_target))
-    v2 = np.zeros_like(eps)
-    if abs(n_target - n_int) < 1e-11:
-        v2[order[:n_int]] = 1.0
-        return v2, np.zeros_like(eps), 0.5 * float(eps[order[n_int - 1]] + eps[order[n_int]])
-    e_fermi = float(eps[order[int(n_target)]])
-    shell = np.abs(eps - e_fermi) < 1e-9
-    v2[(eps < e_fermi) & ~shell] = 1.0
-    v2[shell] = (n_target - v2.sum()) / shell.sum()
-    return v2, np.sqrt(v2 * (1.0 - v2)), e_fermi
-
-
 def solve_balanced_hubbard_fgs(
     shape: tuple[int, ...],
     rho: float,
@@ -588,15 +574,16 @@ def solve_balanced_hubbard_fgs(
 ) -> BalancedHubbardFGSResult:
     r"""Solve the spin-balanced fixed-filling attractive Fermi–Hubbard FGS ground state.
 
-    Supports both:
+    The methods have the following convergence tests.
 
     - `method="bcs"` (default for translationally invariant PBC lattices): solves the
       exact momentum-space BCS gap and number equations via `observable.mean_field.bcs_at_filling`
-      (which by the Bach–Lieb–Solovej theorem is the exact global `FermionGaussian`
-      minimum for uniform $U \le 0$ at $\rho_\uparrow = \rho_\downarrow$) and returns
-      the full real-space `4V x 4V` pure `FermionGaussian` state.
+      and returns the full pure `FermionGaussian` state in real space.
+      The convergence flag checks the number and gap residuals of
+      `hubbard_equilibrium.filling_modes` against `tol`, including the
+      stability inequality for the normal state.
     - `method="riemannian"`: directly optimizes the full real-space `FermionGaussian`
-      via `minimizers.minimize` while tuning $\mu$ via `solvers.bisect`
+      via `minimizers.minimize` while tuning $\mu$ via `solvers.bracketed`
       to hit target filling $\rho = N_\uparrow / V = N_\downarrow / V$.
     """
     t_val = float(t)
@@ -609,27 +596,21 @@ def solve_balanced_hubbard_fgs(
 
     h0 = rectangular_hopping(shape, t_val, pbc=pbc)
     V = int(h0.shape[0])
-    n_target = rho_val * float(V)
 
     if method == "bcs":
         if not pbc:
             raise ValueError("method='bcs' requires periodic boundary conditions (pbc=True).")
-        eps = np.asarray(dispersion_cubic(shape, J=t_val, double_bonds=False))
-        gap, mu_eff = map(float, bcs_at_filling(eps, u_val, rho_val)) if u_val < 0.0 else (0.0, 0.0)
-        if gap > 0.0:
-            xi = eps - mu_eff
-            E = np.sqrt(xi * xi + gap * gap)
-            v2, uv = 0.5 * (1.0 - xi / E), 0.5 * gap / E
-        else:
-            v2, uv, shell_midpoint = _normal_occupations(eps, n_target)
-            if u_val == 0:
-                mu_eff = shell_midpoint
-        state = _bcs_realspace_state(shape, v2, uv)
+        eps = dispersion_cubic(shape, J=t_val, double_bonds=False)
+        modes = jax.device_get(filling_modes(eps, u_val, rho_val))
+        state = _bcs_realspace_state(shape, modes.occupation, modes.pair)
         obs = hubbard_fgs_observables(state, h0, u_val)
-        return BalancedHubbardFGSResult(state, obs, mu_eff + u_val * rho_val, gap, "bcs", True)
+        return BalancedHubbardFGSResult(
+            state, obs, float(modes.nu) + u_val * rho_val, float(modes.gap),
+            "bcs", bool(modes.residual <= tol),
+        )
 
     if method == "riemannian":
-        # Direct real-space L-BFGS in Cayley coordinates with bisection in mu
+        # Direct real-space L-BFGS with a bracketed search in mu
         eye_v = jnp.eye(V, dtype=jnp.float64)
         zero_v = jnp.zeros((V, V), dtype=jnp.float64)
         delta_seed = max(0.25 * abs(u_val), 0.15)
@@ -651,12 +632,9 @@ def solve_balanced_hubbard_fgs(
         bw = 2.0 * len(shape) * t_val
         mu_lo = -bw - abs(u_val) - 4.0
         mu_hi = bw + 4.0
-        last_state: FermionGaussian | None = None
 
         def _rho_res_host(mu_x: float) -> float:
-            nonlocal last_state
-            st, r_got, _ = _solve_at_mu(mu_x)
-            last_state = st
+            _, r_got, _ = _solve_at_mu(mu_x)
             return r_got - rho_val
 
         mu_star, _, _ = solvers.zero(

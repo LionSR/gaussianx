@@ -129,17 +129,32 @@ def momentum_observables(
     return FixedFilling(e, rho, d, cp, abs(u * amp))
 
 
-@jax.jit
-def fixed_filling(
-    eps: Array, u: float | Array, rho: float | Array
-) -> tuple[FixedFilling, Array]:
-    r"""Uniform paired or normal state at a prescribed mean density per spin.
+class FillingModes(NamedTuple):
+    r"""Momentum occupations, pair amplitudes and the two scalar equations.
 
-    Use $u\leq 0$ and $0<\rho<1$. The second output is the potential
-    $\mu$ in $H+\mu N$ for the imaginary-time equation. The first output
-    excludes this term. At zero interaction occupy a set of plane waves
-    when the number per spin is integral. A fractional particle count
-    requires a paired state on the open shell.
+    The dispersion relative to the effective potential is $\epsilon_k-\nu$.
+    The gap is nonnegative. At zero gap the stationarity condition on the
+    gap is a one-sided inequality.
+    """
+
+    occupation: Array
+    pair: Array
+    nu: Array
+    gap: Array
+    residual: Array
+
+
+@jax.jit
+def filling_modes(eps: Array, u: float | Array, rho: float | Array) -> FillingModes:
+    r"""Solve the uniform attractive problem at fixed mean density per spin.
+
+    Use $u\le 0$ and $0<\rho<1$. When $u=0$, an integer particle count
+    gives a determinant. A fractional count gives a pure paired state on
+    the partially filled shell. For $u<0$ put
+    $R=\frac{|u|}{2}\langle[(\epsilon_k-\nu)^2+\Delta^2]^{-1/2}\rangle_k-1$.
+    The residual is the maximum of the number error per spin and site
+    and either $|R|$ for $\Delta>0$ or $\max(R,0)$ for $\Delta=0$.
+    A zero gap also requires the Fermi level to give the prescribed count.
     """
     u = jnp.asarray(u, dtype=eps.dtype)
     rho = jnp.asarray(rho, dtype=eps.dtype)
@@ -175,7 +190,33 @@ def fixed_filling(
         )
 
     n, f, nu = jax.lax.cond(gap > 0, paired, sea)
-    return momentum_observables(eps, u, n, f), -nu - u * rho
+    energy = jnp.hypot(eps - nu, gap)
+    # The free determinant can occupy only part of a degenerate shell.
+    # An attractive normal state at such a level is unstable.
+    denom = jnp.where(u < 0, energy, 1)
+    r = (-u / 2) * jnp.mean(1 / denom) - 1
+    gap_error = jnp.where(gap > 0, abs(r), jnp.maximum(r, 0))
+    count = jnp.where((gap == 0) & (u < 0), (eps < nu).astype(eps.dtype), n)
+    residual = jnp.maximum(abs(count.mean() - rho), gap_error)
+    finite = jnp.isfinite(nu) & jnp.isfinite(gap) & (gap >= 0)
+    return FillingModes(n, f, nu, gap, jnp.where(finite, residual, jnp.inf))
+
+
+@jax.jit
+def fixed_filling(
+    eps: Array, u: float | Array, rho: float | Array
+) -> tuple[FixedFilling, Array]:
+    r"""Uniform paired or normal state at a prescribed mean density per spin.
+
+    Use $u\leq 0$ and $0<\rho<1$. The second output is the potential
+    $\mu$ in $H+\mu N$ for the imaginary-time equation. The first output
+    excludes this term. At zero interaction occupy a set of plane waves
+    when the number per spin is integral. A fractional particle count
+    requires a paired state on the open shell.
+    """
+    modes = filling_modes(eps, u, rho)
+    obs = momentum_observables(eps, u, modes.occupation, modes.pair)
+    return obs, -modes.nu - u * rho
 
 
 def _angle_rhs(theta, eps, u, mu):

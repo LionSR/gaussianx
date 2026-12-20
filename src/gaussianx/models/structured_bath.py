@@ -30,7 +30,7 @@ Architecture & Layer-4 reuse:
 
 - Uses `gaussianx.lattice` for periodic 1D/2D tight-binding dispersion grids,
   `gaussianx.quadrature.QuadratureGrid` for Gauss–Legendre branch-cut and
-  continuum integrals, `gaussianx.solvers` (`bisect`, `newton`, `expand_bracket`)
+  continuum integrals, `gaussianx.solvers` (`bracketed`, `newton`, `expand_bracket`)
   for exact bound-state, unstable-pole, and Lambert-$W$ equations, and
   `gaussianx.geometry.krylov` (`krylov_expm_multiply`) for Schrödinger
   propagation alongside $O(L_x L_y \log(L_x L_y))$ 2D-FFT spectral
@@ -353,7 +353,7 @@ def _closed_form_sigma_2d(
 
 
 def lambert_w0(x: Array | float) -> Array:
-    r"""Principal real branch $W_0(x)$ of the Lambert $W$ function for $x \ge 0$ via `solvers.bisect`.
+    r"""Principal real branch $W_0(x)$ of the Lambert $W$ function for $x \ge 0$ via `solvers.bracketed`.
 
     Solves $w e^w = x$ in pure JAX (`jit`/`vmap`/`grad` compatible).
     """
@@ -364,7 +364,7 @@ def lambert_w0(x: Array | float) -> Array:
             return w * jnp.exp(w) - x_arg
 
         hi = jnp.maximum(jnp.log1p(jnp.maximum(xv, 0.0)) + 1.0, 1.0)
-        w_sol, _, _ = solvers.bisect(f, 0.0, hi, xv, xtol=1e-14)
+        w_sol, _, _ = solvers.bracketed(f, 0.0, hi, xv, xtol=1e-14)
         return jnp.where(xv <= 0.0, 0.0, w_sol)
 
     if x_arr.ndim == 0:
@@ -751,7 +751,7 @@ def _cached_subradiant_diag_solver(n_quad_panel: int):
         num = 1.0 - sgn_f * jnp.cos(2.0 * n_f * q)
         c2 = 16.0 * (J_a * J_a) * cos_q_sq
         g2 = g_a * g_a
-        log_y0, _, _ = solvers.bisect(_residual, -35.0, 5.0, g2, num, c2, xtol=1e-13)
+        log_y0, _, _ = solvers.bracketed(_residual, -35.0, 5.0, g2, num, c2, xtol=1e-13)
         y0 = jnp.exp(log_y0)
         d_rhs_dy = -(2.0 * g2 / jnp.pi) * y0 * jnp.sum(w * num / ((y0 * y0 + c2) ** 1.5))
         R_sb = 1.0 / (1.0 - d_rhs_dy)
@@ -777,7 +777,7 @@ def subradiant_pole_2d_diagonal(
     $$
 
     using `gaussianx.quadrature.QuadratureGrid.composite_gauss_legendre` and
-    `gaussianx.solvers.bisect` in $\log y_0$. Works accurately for arbitrarily
+    `gaussianx.solvers.bracketed` in $\log y_0$. Works accurately for arbitrarily
     large separations ($n_{\mathrm{diag}} \le 400$) and weak couplings
     ($g/J \ge 10^{-5}$).
     """
@@ -858,7 +858,7 @@ def _cached_bs_2d_solver(sign: float, r_key: tuple[int, int] | None, parity: int
     def _solve(Delta_a, g_a, J_a):
         f_lo = F_u(jnp.asarray(u_lo, dtype=jnp.float64), Delta_a, g_a, J_a)
         exists = f_lo < 0.0
-        u_sol, _, _ = solvers.bisect(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
+        u_sol, _, _ = solvers.bracketed(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
         delta = jnp.where(exists, jnp.exp(u_sol), 0.0)
         energy = jnp.where(exists, sign * (4.0 * J_a + delta), jnp.nan)
         # Note: for delta < 1e-150, dSigma/dE ~ -1/delta -> -inf so residue -> 0 cleanly
@@ -886,7 +886,7 @@ def find_bound_states_2d(
     r"""Find exact lower (`LBS`, $E < -4J$) and upper (`UBS`, $E > +4J$) 2D atom–photon bound states.
 
     Solves $E_{\mathrm{BS}} = \Delta + \Sigma(E_{\mathrm{BS}})$ in log-gap
-    coordinates $u = \ln(|E_{\mathrm{BS}}| - 4J)$ using `gaussianx.solvers.bisect`,
+    coordinates $u = \ln(|E_{\mathrm{BS}}| - 4J)$ using `gaussianx.solvers.bracketed`,
     eliminating cancellation near the band edges $\pm 4J$ even for exponentially
     weakly bound states. When `L` is given (and `r is None`), computes the exact
     real-space photon wavefunction
@@ -958,7 +958,7 @@ def _cached_bs_1d_solver(sign: float, r_abs: int, parity: int | None):
     def _solve(Delta_a, g_a, J_a):
         f_lo = F_u(jnp.asarray(u_lo, dtype=jnp.float64), Delta_a, g_a, J_a)
         exists = f_lo < 0.0
-        u_sol, _, _ = solvers.bisect(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
+        u_sol, _, _ = solvers.bracketed(F_u, u_lo, u_hi, Delta_a, g_a, J_a, xtol=1e-13)
         delta = jnp.where(exists, jnp.exp(u_sol), 0.0)
         energy = jnp.where(exists, sign * (2.0 * J_a + delta), jnp.nan)
         dSig = jnp.where(
@@ -980,7 +980,7 @@ def find_bound_states_1d(
     r: int = 0,
     parity: int | None = None,
 ) -> tuple[BoundStateResult, BoundStateResult]:
-    r"""Find exact lower (`LBS`, $E < -2J$) and upper (`UBS`, $E > +2J$) 1D bound states via `solvers.bisect`."""
+    r"""Find exact lower (`LBS`, $E < -2J$) and upper (`UBS`, $E > +2J$) 1D bound states via `solvers.bracketed`."""
     Delta_a = jnp.asarray(Delta, dtype=jnp.float64)
     g_a = jnp.asarray(g, dtype=jnp.float64)
     J_a = jnp.asarray(J, dtype=jnp.float64)

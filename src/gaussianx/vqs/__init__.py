@@ -38,7 +38,6 @@ from .gaussian_sum import (
 )
 from .matter_backend import (
     EffectiveHubbardHamiltonian,
-    ExactMatterBackend,
     MatterBackend,
     MatterMoments,
     PairCorrelations,
@@ -56,7 +55,6 @@ __all__ = [
     "Coherent",
     "EffectiveHubbardHamiltonian",
     "ExactKet",
-    "ExactMatterBackend",
     "FermionGaussian",
     "GaussianFPEPS",
     "GaussianMixture",

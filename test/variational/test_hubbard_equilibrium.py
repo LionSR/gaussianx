@@ -17,6 +17,40 @@ from gaussianx.vqs import FermionGaussian
 from gaussianx.vqs._base import fermion_field
 
 
+def test_fixed_filling_open_shell_limit():
+    """The paired limit need not equal a free Slater value on a finite lattice."""
+    with jax.enable_x64():
+        eps = dispersion_cubic((10, 10), double_bonds=False)
+        levels = np.sort(np.asarray(eps))
+        assert np.count_nonzero(levels < levels[9] - 1.e-10) == 9
+        assert np.count_nonzero(abs(levels - levels[9]) < 1.e-10) == 4
+        free, _ = eq.fixed_filling(eps, 0., 0.1)
+        weak, _ = eq.fixed_filling(eps, -1.e-5, 0.1)
+        np.testing.assert_allclose(free.double_occupancy, 0.01, rtol=0., atol=1.e-14)
+        np.testing.assert_allclose(weak.double_occupancy, 0.0103, rtol=0., atol=3.e-9)
+        assert abs(weak.double_occupancy - free.double_occupancy) > 2.9e-4
+
+
+def test_filling_modes_reject_spurious_roots(monkeypatch):
+    """A number solution can violate the gap test, including when the gap vanishes."""
+    from gaussianx.models import hubbard_fgs as hf
+
+    with jax.enable_x64(), jax.disable_jit():
+        def solve(g):
+            return hf.solve_balanced_hubbard_fgs((6,), 0.5, -g)
+
+        # The six-site ring at half filling is a closed shell. At zero
+        # effective potential the criterion is g < 2 / mean(1 / |eps|).
+        assert solve(1.).converged
+        assert solve(4.).converged
+        for gap, nu in [(0., 0.), (0.25, 0.), (0., 3.), (0., np.nan)]:
+            def wrong(eps, u, rho, gap=gap, nu=nu):
+                return jnp.asarray(gap), jnp.asarray(nu)
+
+            monkeypatch.setattr(eq, "bcs_at_filling", wrong)
+            assert not solve(4.).converged
+
+
 @pytest.mark.parametrize("beta", [0.6, 1.8, jnp.inf])
 def test_singlet_gibbs(beta):
     with jax.enable_x64():
@@ -221,6 +255,7 @@ def test_fixed_filling_observables_against_site_covariance(shape, n, g):
         rho = float(n) / eps.size
         fast, mu = eq.fixed_filling(eps, -float(g), rho)
         sol = hf.solve_balanced_hubbard_fgs(shape, rho, -float(g))
+        assert sol.converged
         full = sol.observables
         np.testing.assert_allclose(
             [
