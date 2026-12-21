@@ -9,9 +9,11 @@ import pytest
 from gaussianx.lattice import (
     Lattice,
     dispersion_cubic,
+    power_law_coupling,
     rectangular_hopping,
     translation_perms,
 )
+from gaussianx.models import ions
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import SpinSlater
 
@@ -301,3 +303,54 @@ def test_hubbard_energy_and_flux_derivative_on_a_ring():
     angles = (k - np.asarray(A)[:, None]) * np.arange(1, 3)
     assert_allclose(values, 4 / n - 2 * np.cos(angles) @ t, atol=2e-15)
     assert_allclose(slopes, -2 * np.sin(angles) @ (np.arange(1, 3) * t), atol=2e-15)
+
+
+def test_power_law_coupling():
+    square = Lattice.rectangular((3, 3), pbc=False)
+    strength = 2.0 * np.pi * 0.25
+    K = power_law_coupling(square, exponent=3.0, strength=strength)
+    sites = np.indices((3, 3)).reshape(2, 9).T
+    dist = np.linalg.norm(sites[:, None] - sites[None], axis=-1)
+    ref = strength * ((dist + np.eye(9)) ** -3 - np.eye(9))
+    assert_allclose(K, ref, rtol=1e-14, atol=1e-15)
+    assert_allclose(np.diag(K), 0.0, atol=0.0)
+
+    # 1D open chain matches ions.dipolar
+    assert_allclose(power_law_coupling(jnp.arange(6), 3.0), ions.dipolar(6), rtol=0, atol=1e-15)
+
+    # Cutoff retains only bonds with r <= cutoff
+    K_cut = power_law_coupling(square, exponent=6.0, strength=1.5, cutoff=1.01)
+    assert_allclose(K_cut, np.where((dist > 0) & (dist <= 1.01), 1.5, 0.0), atol=1e-15)
+
+    # Smooth differentiation w.r.t. coordinates, exponent, and strength under jit
+    coords = jnp.array([[0.0, 0.0], [1.2, 0.3], [0.4, 1.5]])
+
+    def loss(pos, alpha, J):
+        return jnp.sum(power_law_coupling(pos, alpha, J) ** 2)
+
+    g_pos, g_alpha, g_J = jax.jit(jax.grad(loss, (0, 1, 2)))(coords, 3.0, 0.7)
+    assert np.all(np.isfinite(g_pos)) and np.isfinite(g_alpha) and np.isfinite(g_J)
+    eps = 1e-6
+    assert_allclose(
+        g_alpha,
+        (loss(coords, 3.0 + eps, 0.7) - loss(coords, 3.0 - eps, 0.7)) / (2 * eps),
+        rtol=1e-7,
+    )
+    assert_allclose(
+        g_J,
+        (loss(coords, 3.0, 0.7 + eps) - loss(coords, 3.0, 0.7 - eps)) / (2 * eps),
+        rtol=1e-7,
+    )
+
+    # Batched strength broadcasts cleanly
+    batched = power_law_coupling(coords, exponent=3.0, strength=jnp.array([1.0, 2.5]))
+    assert batched.shape == (2, 3, 3)
+    assert_allclose(batched[1], 2.5 * batched[0], atol=1e-15)
+
+    # Reject periodic lattices, complex inputs, and non-positive cutoffs
+    with pytest.raises(ValueError):
+        power_law_coupling(Lattice.rectangular((3, 3), pbc=True))
+    with pytest.raises(ValueError):
+        power_law_coupling(coords + 1j)
+    with pytest.raises(ValueError):
+        power_law_coupling(coords, cutoff=0.0)

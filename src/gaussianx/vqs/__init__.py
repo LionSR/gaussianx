@@ -10,6 +10,7 @@ from ._base import (
     fermion_field,
     state_gradient,
 )
+from .bargmann import boson_ket_from_branch
 from .bloch_boson import BlochBosonGaussian
 from .coherent import ClusterState, SpinCoherent, SUnCoherent, ThermalSpinCoherent
 from .composite import NonGaussian, ProductGaussian, ProductState, TransformedState
@@ -84,6 +85,7 @@ __all__ = [
     "VariationalState",
     "WignerGaussianSum",
     "boson_fields",
+    "boson_ket_from_branch",
     "branch_overlap",
     "dirac_to_majorana_hamiltonian_k",
     "fermion_field",
