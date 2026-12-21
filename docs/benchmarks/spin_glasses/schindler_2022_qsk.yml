@@ -7,10 +7,10 @@ scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1
 
 audit:
   date: 2026-12-21
-  by: Antigravity (independent audit)
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/428#issuecomment-7927293825
-  digest: sha256:f770b6780038f70f
+  report: https://github.com/LionSR/gaussianx/pull/429#issuecomment-7928980191
+  digest: sha256:f6a9edb1af17c12a
 
 intro: |-
   The paper presents an ansatz for the ground states of the quantum Sherrington–Kirkpatrick (QSK) model, a paradigmatic model for quantum spin glasses. It studies the ground-state energy, the position of the spin-glass transition and the entanglement structure of the ground states.
