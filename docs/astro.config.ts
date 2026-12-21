@@ -85,6 +85,7 @@ export default defineConfig({
             { label: "Quickstart", link: "/user_guide/quickstart/" },
             { label: "Introduction to methods", link: "/user_guide/introduction/" },
             { label: "Short examples", link: "/user_guide/examples/" },
+            { label: "Lattice models", link: "/user_guide/lattice/" },
             { label: "Architecture", link: "/user_guide/architecture/" },
             { label: "Writing a new model", link: "/user_guide/new_model/" },
             { label: "Non-Gaussian states", link: "/user_guide/non_gaussian/" },

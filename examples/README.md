@@ -44,11 +44,54 @@ The [harmonic oscillator](oscillator.py) verifies the quadrature units against t
 
 In the [moving-frame example](moving_frame.py), an electron conditionally displaces a thermal oscillator, correlating position and occupation while keeping the total von Neumann entropy fixed.
 
-At the Dirac point of the [honeycomb lattice](honeycomb_hubbard.py), nearest-neighbor hopping cancels and second neighbors shift both bands by $3t'$.
-
 On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solving one momentum block at a time reproduces the low-frequency excitation mode from the real-space solver at the same chemical potential.
 
 On a [four-spin Ising ring](thermal_filters.py), compute the same energy by summing product states, integrating cosine windows and sampling a Markov chain. A real-time return amplitude provides a separate check of the filter.
+
+## Lattice models
+
+On a [kagome cylinder](lattice_models.py), each squared vibration frequency equals twice the corresponding spin-flip energy. The [lattice notebook](../docs/user_guide/lattice.ipynb) compares the modes of two open arrays with collective photon loss.
+
+At the Dirac point of the [honeycomb lattice](honeycomb_hubbard.py), nearest-neighbor hopping cancels and second neighbors shift both bands by $3t'$.
+
+```python
+from gaussianx import lattice, operator as op
+
+lat = lattice.Lattice.rectangular((6, 4), pbc=(False, True), shells=2)
+H = op.Hubbard.from_lattice(lat, U=4.0, t=(1.0, -0.25))
+i, j = lat.site_index([[0, 0], [1, 3]])
+print(H.hopping[j, i])  # 0.25 across the periodic boundary
+```
+
+In this example, a pair of strengths sets the axial and diagonal couplings. A scalar applies to both shells. For a large set of orbitals, `lat.apply_hopping(orbitals, t)` applies the kinetic term directly.
+
+Each class below takes `lat` as the first argument of `from_lattice`.
+
+| System | Class and keyword arguments |
+|---|---|
+| Transverse-field Ising | [`SpinHamiltonian`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.SpinHamiltonian.from_lattice) `h=(0.5, 0, 0)` |
+| Heisenberg antiferromagnet | [`SpinHamiltonian`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.SpinHamiltonian.from_lattice) `J_xy=-1, J_zz=-1, pauli=False` |
+| Coupled oscillators | [`Harmonic`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.Harmonic.from_lattice) `omega_sq=0, coupling=0.8` |
+| Spinless pairing | [`QuadraticFermion`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.QuadraticFermion.from_lattice) `pairing=0.3` |
+| Bose–Hubbard | [`BoseHubbard`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.BoseHubbard.from_lattice) `U=2, mu=0.1` |
+| Holstein | [`DensityPhonon`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.DensityPhonon.from_lattice) `omega_b=1, g=0.4` |
+| Holstein with spin | [`DensityPhonon`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.DensityPhonon.from_lattice) `omega_b=1, g=0.4, spinful=True, U=2` |
+| Rabi–Hubbard | [`SpinBosonSystem`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.SpinBosonSystem.from_lattice) `omega_0=1, omega_b=10, g=0.2` |
+
+For spinless fermions with repulsion between neighbors, [`op.spinless_t_v(lat, V=1.5, offset=-0.5)`](https://sirui-lu.com/gaussianx/reference/gaussianx/operator/#gaussianx.operator.spinless_t_v) measures density relative to half filling.
+
+### Impurities and cavities
+
+The [Kondo impurity](https://sirui-lu.com/gaussianx/reference/gaussianx/models/kondo_parity/#gaussianx.models.kondo_parity.sc_kondo_lattice) can occupy any site. The [driven cavities](https://sirui-lu.com/gaussianx/reference/gaussianx/models/vmg_trajectories/#gaussianx.models.vmg_trajectories.DrivenBoseHubbardSpec.from_lattice) use the two sublattices for the staggered mode. [Kerr oscillators](https://sirui-lu.com/gaussianx/reference/gaussianx/models/wigner_vmg/#gaussianx.models.wigner_vmg.KerrLatticeSpec.from_lattice) can share a loss channel on each neighboring pair.
+
+```python
+from gaussianx.models import kondo_parity, vmg_trajectories, wigner_vmg
+
+chain = lattice.Lattice.rectangular((8,), pbc=False)
+impurity = kondo_parity.sc_kondo_lattice(chain, U=2, J=1, impurity=3)
+driven = vmg_trajectories.DrivenBoseHubbardSpec.from_lattice(chain, J=0.4, F=1)
+kerr = wigner_vmg.KerrLatticeSpec.from_lattice(chain, U=1, kappa=0.25)
+```
 
 <a id="what-stays-fixed-after-a-quench"></a>
 
