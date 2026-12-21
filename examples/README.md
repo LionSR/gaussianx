@@ -48,6 +48,8 @@ On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solving one momentu
 
 On a [four-spin Ising ring](thermal_filters.py), compute the same energy by summing product states, integrating cosine windows and sampling a Markov chain. A real-time return amplitude provides a separate check of the filter.
 
+On open $3\times 3$ and $4\times 4$ dipolar squares, [conditional XY spin squeezing](conditional_xy_squeezing.py) pairs `lattice.power_law_coupling` with magnetization-conditioned Bargmann Gaussian branches to compute the Wineland squeezing trajectory.
+
 ## Lattice models
 
 On a [kagome cylinder](lattice_models.py), each squared vibration frequency equals twice the corresponding spin-flip energy. The [lattice notebook](../docs/user_guide/lattice.ipynb) compares the modes of two open arrays with collective photon loss.

@@ -28,4 +28,4 @@ conclusion: |-
 
   ## Scaling and open work
 
-  For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time and $O(N)$ memory. Dense real-space steps take $O(N^3)$ time per iteration. All-interval ion string sweeps take $O(N^5)$ time; reaching $N = 400$ needs nested Pfaffian updates. The [open Ising check](ising/README.md) is a standalone benchmark outside the papers above. The [Rydberg array study](rydberg/README.md) compares magnetization-conditioned Gaussian dynamics with ideal spin squeezing and the experimental readout.
+  For $N$ sites, periodic single-cell and folded updates take $O(N\log N)$ time and $O(N)$ memory. Dense real-space steps take $O(N^3)$ time per iteration. All-interval ion string sweeps take $O(N^5)$ time; reaching $N = 400$ needs nested Pfaffian updates. The [open Ising check](ising/README.md) is a standalone benchmark outside the papers above.
