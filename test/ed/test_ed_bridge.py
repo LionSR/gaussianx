@@ -23,7 +23,7 @@ from gaussianx.ed import (
     to_quspin_hamiltonian,
 )
 from gaussianx.ed.quspin_bridge import _normalize_quspin_blocks
-from gaussianx.lattice import PeriodicLattice
+from gaussianx.lattice import Lattice, PeriodicLattice
 from gaussianx.operator import (
     Hubbard,
     OperatorWord,
@@ -518,6 +518,18 @@ def test_symmetry_sectors_reproduce_the_full_space():
 
         with pytest.raises(ValueError, match="symmetry that the hopping lacks"):
             by_sector.solve_ground(copy.replace(H, t_mat=lat.hopping_matrix(1.0, A_vec=jnp.array([0.2]))))
+
+
+@pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
+def test_heisenberg_dimer_in_a_rotated_field():
+    dimer = Lattice.rectangular((2,), pbc=False)
+    for field in ((0.5, 0, 0), (0.3, 0.4, 0)):
+        H = SpinHamiltonian.from_lattice(
+            dimer, J_xy=0.8, J_zz=0.8, h=field, pauli=False
+        )
+        # Triplet energies -J/4 - m |h| and an unchanged singlet at 3J/4.
+        levels = np.linalg.eigvalsh(to_quspin_hamiltonian(H).toarray())
+        np.testing.assert_allclose(levels, [-0.7, -0.2, 0.3, 0.6], rtol=0, atol=1e-14)
 
 
 @pytest.mark.skipif(not has_quspin(), reason="optional quspin extra not installed")
