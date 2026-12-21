@@ -58,12 +58,12 @@ $$
 
 ## Methods
 
-| Method                                                                                                                 | Provides                                 | Status                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------- |
-| Gaussian states with boson correlations [[5](https://arxiv.org/abs/2108.03175), [6](https://arxiv.org/abs/2306.09075)] | Energies and stability at $T = 0$        | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md) |
-| Coherent-state dynamics [[21](https://arxiv.org/abs/1604.06469)]                                                       | Injection spectra at $T = 0$             | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md) |
-| Bosonic functional determinants [[12](https://arxiv.org/abs/2403.13582)]                                               | Exact spectra of an ideal gas at $T > 0$ | ○ To be developed                                                         |
-| Thermal Gaussian states at nonzero momentum                                                                            | Interacting gas away from $T_c$          | ○ To be developed                                                         |
+| Method                                                                                                                 | Provides                                 | Status                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Gaussian states with boson correlations [[5](https://arxiv.org/abs/2108.03175), [6](https://arxiv.org/abs/2306.09075)] | Energies and stability at $T = 0$        | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
+| Coherent-state dynamics [[21](https://arxiv.org/abs/1604.06469)]                                                       | Injection spectra at $T = 0$             | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
+| Bosonic functional determinants [[12](https://arxiv.org/abs/2403.13582)]                                               | Exact spectra of an ideal gas at $T > 0$ | ◐ [Implemented](https://sirui-lu.com/gaussianx/reference/gaussianx/observable/boson_fda/), not yet compared |
+| Thermal Gaussian states at nonzero momentum                                                                            | Interacting gas away from $T_c$          | ○ To be developed                                                                                           |
 
 ## References
 
