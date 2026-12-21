@@ -81,10 +81,8 @@ In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleave
 
 In `lattice.Lattice`, the rows of $A$ are primitive vectors $a_\alpha$. Site $b$ in integer cell $n$ has fractional offset $f_b$ and Cartesian position $r_{n,b}=(n+f_b)A$. The basis index varies fastest. Rectangular cells follow row-major order, so a square grid with one site per cell has site index $xL_y+y$.
 
-| Constructor | Site coordinates | Bond convention |
-|---|---|---|
-| `Lattice.from_geometry` | Cartesian `site_offsets` | One link per distinct pair. Open faces cut links. Periodic wrapping drops self-links and keeps the first template for each pair. Automatic shells start at color 0, shortest first. |
-| `Lattice.from_unit_cell` | Fractional `basis` | Each listed bond and its adjoint contribute in every cell, including repeated paths and paths back to the same site. |
+- `Lattice.from_geometry` takes Cartesian `site_offsets` and keeps one link per distinct pair. Open faces cut links. Periodic wrapping drops self-links and keeps the first template for each pair. Automatic shells start at color 0, shortest first.
+- `Lattice.from_unit_cell` takes a fractional `basis`. Each listed bond and its adjoint contribute in every cell, including repeated paths and paths back to the same site.
 
 A template $(b,b',\delta)$ has integer cell offset $\delta$ and unwrapped displacement $d=(\delta+f_{b'}-f_b)A$. Custom edges in `from_geometry` specify $d$ directly. With a uniform vector potential $A_{\mathrm{ext}}$, the entry at **target row, source column** is $-t\exp(i A_{\mathrm{ext}}\cdot d)$ and the reverse entry is its conjugate. For a link equal to its own reverse modulo the periods, `from_geometry` gives each path half weight. A two-site ring with real $t$ and phase $\phi$ therefore has hopping $-t\cos\phi$. An open dimer has a single directed path and its adjoint.
 
