@@ -4,7 +4,7 @@ import { systems, tools } from "./methods.ts";
 import { dark, light, variables } from "./palette.ts";
 import type { Plate } from "./plots.ts";
 
-const iconSvg = (name: string) => read(`src/icons/${name}.svg`).trim();
+export const iconSvg = (name: string) => read(`src/icons/${name}.svg`).trim();
 const markSvg = read("assets/overview/mark.svg").trim();
 
 const round = (n: number, digits = 1) => Number(n.toFixed(digits));

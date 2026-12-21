@@ -25,8 +25,11 @@
 .bench-record > a {
   flex: 1 1 18rem;
 }
-.bench-record > p {
-  flex: 1 0 100%;
+.bench-record > div {
+  flex: 1 1 12rem;
+}
+.bench-record p {
+  margin: 0;
 }
 .queue-hint,
 .queue-history,

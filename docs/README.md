@@ -16,8 +16,14 @@ A `GaussianSum` of six coherent states evolved under `RealTime` reproduces the c
 
 </figure>
 
-## Selected benchmarks
+<figure class="doc-figure">
 
-- [Hubbard–Holstein model](benchmarks/electron_phonon/wang_2020_ngsed.md) (Wang et al., 2020)
-- [String breaking in lattice gauge theory](benchmarks/lgt/sala_2018_lgt.md) (Sala et al., 2018)
-- [Bose polarons](benchmarks/polarons/christianen_bose_polaron.md) (Christianen et al., 2022)
+[![Four fermions on a ring. As more Slater determinants are superposed, the mean energy barely moves and the spread of measured energies narrows.](assets/user_guide/slater_convergence.svg)](assets/user_guide/slater_convergence.svg)
+
+<figcaption>
+
+Superposing additional Slater determinants narrows the energy spread while barely shifting the mean energy ([LCGS notebook](user_guide/lcgs.ipynb#adding-determinants-on-the-ring)).
+
+</figcaption>
+
+</figure>

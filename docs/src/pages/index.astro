@@ -3,10 +3,31 @@ import Page from "../components/Page.astro";
 import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
 import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
+import { overview } from "../lib/catalog.ts";
+import { pages } from "../lib/site.ts";
+import { collection } from "../media/gallery.ts";
+import { iconSvg } from "../media/templates.ts";
 const { body, ...props } = guide(read("README.md"), "docs/README.md");
 const software = softwareCitation();
+// One drawing from each benchmark topic, in the order of the sidebar.
+const systems = Object.keys(overview.groups).flatMap((group) => {
+  const page = Object.values(pages).find(
+    (p) => p.slug.startsWith(group + "/") && collection.plates[p.illustration],
+  );
+  return page ? [collection.plates[page.illustration]] : [];
+});
 ---
 
 <Page {...props} head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
   <Fragment set:html={body} />
+  <div class="doc-gallery">
+    {systems.map((plate) => (
+      <a class="doc-card doc-card-body" href={url(plate.link)}>
+        <Fragment set:html={iconSvg(plate.key)} />
+        <strong>{plate.topic}</strong>
+        <br />
+        {plate.answer}
+      </a>
+    ))}
+  </div>
 </Page>

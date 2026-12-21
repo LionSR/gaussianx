@@ -4,6 +4,7 @@ import Tags from "../../components/Tags.astro";
 import { overview, tags, views, visible } from "../../lib/catalog.ts";
 import { pages, index } from "../../lib/site.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
+import { iconSvg } from "../../media/templates.ts";
 const all = Object.values(pages);
 const papers = Object.values(index.papers);
 const scopes = views.papers.map((id) => ({
@@ -47,18 +48,18 @@ const headings = [
         {topic.items.flatMap((page) =>
           page.papers.map((paper) => (
             <li class="bench-record toolbar">
-              <a
-                href={url(
-                  "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),
-                )}
-              >
-                {paper.authors}
-              </a>
-              <span class="bench-meta">
-                {paper.comparison} · <a href={"https://arxiv.org/abs/" + paper.arxiv}>arXiv</a>
-              </span>
+              <Fragment set:html={iconSvg(page.illustration)} />
+              <div>
+                <a
+                  href={url(
+                    "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),
+                  )}
+                >
+                  {paper.authors}
+                </a>
+                <p set:html={md(page.expand(paper.coverage), true)} />
+              </div>
               <Tags codes={visible(paper.tags, "papers")} />
-              <p set:html={md(page.expand(paper.coverage), true)} />
             </li>
           )),
         )}

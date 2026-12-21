@@ -13,6 +13,7 @@ import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citat
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
+import { collection, picture } from "../../media/gallery.ts";
 export function getStaticPaths() {
   return Object.values(pages).map((p) => ({
     params: { slug: p.slug },
@@ -24,6 +25,7 @@ const { audit, experiment_group: group, results, methods } = page;
 const citation = recordCitation(page, tasks);
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
+const plate = collection.plates[page.illustration];
 const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
 const captions = figures.flatMap(({ paper, calculation, task }) =>
   paper?.caption && (calculation || task) ? [paper] : [],
@@ -67,6 +69,7 @@ const headings = [
     </p>
   )}
   {page.intro && <Fragment set:html={md(page.intro)} />}
+  {plate && <figure class="doc-figure" set:html={picture(plate, true)} />}
   <div class="bench-meta">
     {page.scope_note && (
       <p>
@@ -125,7 +128,6 @@ const headings = [
   )}
   <Cite citation={citation} />
   <p class="bench-meta">
-    <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
     {audit && (
       <>
