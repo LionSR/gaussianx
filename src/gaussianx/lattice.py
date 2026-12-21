@@ -2,10 +2,8 @@
 
 Provides:
 
-- `Lattice`: arbitrary primitive vectors, multi-site unit cells,
-  open/mixed/periodic boundaries, automatic neighbor shells or colored custom bonds,
-  real-space hopping, and site lookup. Fully periodic instances also provide tilted
-  supercells, Bloch hopping matrices, band energies, and translation permutations.
+- `Lattice`: finite crystals with a basis, open or periodic axes, and hopping
+  specified by neighbor shell or by oriented unit-cell bonds.
 - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
   arbitrary $d$-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
   inversion symmetry tables, bond lists, sublattice signs, adjacency matrices,
@@ -25,7 +23,7 @@ Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import permutations as _itertools_permutations
@@ -37,6 +35,8 @@ import numpy as np
 from jax import Array
 
 from . import _lattice
+
+type Hopping = complex | Sequence[complex | Array] | np.ndarray | Array
 
 
 def _wrap_angle_pi(q: np.ndarray) -> np.ndarray:
@@ -56,19 +56,11 @@ def _hermitian(size, source, target, amplitude):
 
 @dataclass(frozen=True, eq=False)
 class Lattice:
-    r"""Finite crystal with a basis, directed bond templates and a real-space graph.
+    r"""A finite lattice of unit cells with one or more sites per cell.
 
-    Use `from_geometry` for one edge per pair and Euclidean neighbor shells.
-    Use `from_unit_cell` to specify all periodic paths, including multiplicities
-    and tilted supercells. The basis index varies fastest within each cell.
-
-    Geometry is static NumPy data. Build it once and pass hopping amplitudes and
-    vector potentials to JAX. The dense Fourier array is constructed on demand.
-
-    For edge `e`, `sources[e]` and `targets[e]` are site indices. Its template
-    `b = edge_bonds[e]` determines the basis pair `bond_basis[b]`, integer
-    cell offset `bond_offsets[b]`, Cartesian displacement `bond_vectors[b]`
-    and color `bond_colors[b]`.
+    The basis index varies fastest. Path `e` joins `sources[e]` to `targets[e]`.
+    Its unit-cell bond `b = edge_bonds[e]` has Cartesian displacement
+    `bond_vectors[b]` and weight `bond_weights[b]`.
     """
 
     name: str
@@ -77,138 +69,100 @@ class Lattice:
     pbc: np.ndarray
     bond_basis: np.ndarray
     bond_offsets: np.ndarray
-    bond_colors: np.ndarray
+    bond_shells: np.ndarray | None
+    bond_weights: np.ndarray
     sources: np.ndarray
     targets: np.ndarray
     edge_bonds: np.ndarray
     _grid: _lattice.CellGrid
-    _weights: np.ndarray
+
+    @classmethod
+    def rectangular(cls, shape, *, pbc=True, shells: int = 1) -> "Lattice":
+        r"""Unit spacing along each axis, one site per cell, row-major site order.
+
+        For a cylinder open along $x$, use `pbc=(False, True)`. On a square
+        lattice `shells=2` includes the axial and diagonal bonds.
+        """
+        return cls.from_unit_cell(np.eye(len(shape)), shape, pbc=pbc, shells=shells)
 
     @classmethod
     def from_unit_cell(
         cls,
         primitive_vectors,
-        *,
-        bonds,
         supercell,
+        *,
         basis=None,
+        pbc=True,
+        shells: int | None = None,
+        bonds=None,
+        atol: float = 1e-6,
         name: str | None = None,
     ) -> "Lattice":
-        r"""Repeat an oriented bond list on a periodic supercell.
+        r"""Repeat a unit cell over a finite region.
 
         Parameters
         ----------
         primitive_vectors : array_like
-            Independent primitive vectors as the rows of a square matrix.
-        bonds : iterable
-            Each `(source_basis, target_basis, cell_offset)` adds one directed
-            hopping and its adjoint in every cell. Repeated bonds, coincident
-            periodic images and paths back to the same site all contribute.
+            Primitive vectors as rows of a square matrix $A$.
         supercell : array_like
-            Integer periods or an integer matrix $S$ of period vectors as rows.
-            There are $|\det S|$ cells.
+            Cell counts along each axis or a matrix of integer periods as rows.
         basis : array_like, optional
-            Fractional coordinates within the cell. The default is one site at
-            the origin.
+            Fractional coordinates $f_b$. Site $b$ in cell $n$ lies at
+            $(n+f_b)A$. The default is one site at the origin.
+        pbc : bool or sequence of bool
+            Periodic axes. Open faces cut bonds. Tilted cells require all axes
+            to be periodic.
+        shells : int, optional
+            Number of neighbor shells in order of increasing distance.
+            The default is one shell. Shortest paths between distinct sites
+            share unit weight. Periodic paths back to the same site are omitted.
+        bonds : iterable, optional
+            Alternative to `shells`. Each `(source, target, offset)` connects
+            two basis sites across an integer cell offset. Every listed path
+            and its adjoint contribute at full weight in each cell.
+        atol : float
+            Absolute tolerance for grouping bond lengths into shells.
         name : str, optional
-            Label for the crystal.
+            Lattice name.
         """
         primitive, basis = _lattice.unit_cell(primitive_vectors, basis)
-        templates = _lattice.bond_templates(bonds, primitive, basis)
-        grid = _lattice.CellGrid.create(supercell, len(primitive))
-        pbc = np.ones(len(primitive), dtype=bool)
-        return cls._build(primitive, basis, grid, pbc, templates, name, simple=False)
-
-    @classmethod
-    def from_geometry(
-        cls,
-        basis_vectors,
-        extent,
-        *,
-        pbc=True,
-        site_offsets=None,
-        distance_atol: float = 1e-5,
-        max_neighbor_order: int | None = None,
-        custom_edges=None,
-        name: str | None = None,
-    ) -> "Lattice":
-        r"""Build a simple graph from Cartesian positions and boundary conditions.
-
-        Parameters
-        ----------
-        basis_vectors : array_like
-            Rows of the square matrix of primitive vectors.
-        extent : sequence of int
-            Positive cell counts in row-major order. The last axis varies fastest.
-        pbc : bool or sequence of bool
-            Periodic boundary conditions on all axes or one flag per axis.
-        site_offsets : array_like, optional
-            Cartesian coordinates of the sites in the home cell. Defaults to
-            one site at the origin.
-        distance_atol : float
-            Absolute tolerance in Cartesian length units.
-        max_neighbor_order : int, optional
-            Include this many distinct distance shells of the infinite crystal.
-            The nearest shell has color 0 and is the default.
-        custom_edges : iterable, optional
-            Instead of shells, supply `(source, target, displacement[, color])`
-            with a Cartesian source-to-target vector. Color defaults to the
-            template index.
-        name : str, optional
-            Label for the lattice.
-
-        Notes
-        -----
-        Open faces cut bonds. Periodic wrapping drops self-links and keeps the
-        first template for each undirected pair, so the shortest shell wins.
-        For a half-period link the two opposite paths share unit weight.
-        Use `from_unit_cell` to count both paths at full weight.
-        """
-        primitive, sites = _lattice.unit_cell(basis_vectors, site_offsets)
         dim = len(primitive)
-        extent = _lattice.integers(extent, (dim,), "Extent")
-        if np.any(extent < 1):
-            raise ValueError("Every extent must be positive.")
         boundary = np.asarray(pbc)
         if boundary.dtype.kind != "b" or boundary.shape not in ((), (dim,)):
-            raise ValueError("Supply a boolean boundary flag or one boolean per axis.")
+            raise ValueError("pbc must be a boolean or one boolean per axis.")
         boundary = np.broadcast_to(boundary, (dim,)).copy()
-        if not np.isfinite(distance_atol) or distance_atol <= 0:
-            raise ValueError("The distance tolerance must be finite and positive.")
-        basis = sites @ np.linalg.inv(primitive)
-        if custom_edges is None:
-            order = 1 if max_neighbor_order is None else max_neighbor_order
-            templates = _lattice.neighbor_shells(primitive, basis, order, distance_atol)
-        elif max_neighbor_order is not None:
-            raise ValueError("Choose either custom_edges or max_neighbor_order.")
-        else:
-            templates = _lattice.bond_templates(
-                custom_edges, primitive, basis, cartesian_atol=distance_atol
+        grid = _lattice.CellGrid.create(supercell, dim)
+        if grid.adjugate is not None and not boundary.all():
+            raise ValueError(
+                "Tilted supercells require periodic boundaries on all axes."
             )
-        grid = _lattice.CellGrid.create(extent, dim)
-        return cls._build(
-            primitive, basis, grid, boundary, templates, name, simple=True
-        )
 
-    @classmethod
-    def _build(cls, primitive, basis, grid, pbc, templates, name, *, simple):
-        pairs, offsets, colors = templates
-        start, end, bonds, weights = _lattice.realize(
-            grid, pbc, pairs, offsets, simple=simple
+        if bonds is None:
+            order = 1 if shells is None else shells
+            pairs, offsets, orders = _lattice.neighbor_shells(
+                primitive, basis, order, atol
+            )
+        else:
+            if shells is not None:
+                raise ValueError("Specify either shells or bonds.")
+            pairs, offsets = _lattice.oriented_bonds(bonds, len(basis), dim)
+            orders = None
+        start, end, paths, weights = _lattice.realize(
+            grid, boundary, pairs, offsets, orders
         )
         return cls(
             name=name or f"crystal_{len(grid.coords)}_{len(basis)}",
             primitive_vectors=primitive,
             basis=basis,
-            pbc=pbc,
+            pbc=boundary,
             bond_basis=pairs,
             bond_offsets=offsets,
-            bond_colors=colors,
-            sources=len(basis) * start + pairs[bonds, 0],
-            targets=len(basis) * end + pairs[bonds, 1],
-            edge_bonds=bonds,
+            bond_shells=orders,
+            bond_weights=weights,
+            sources=len(basis) * start + pairs[paths, 0],
+            targets=len(basis) * end + pairs[paths, 1],
+            edge_bonds=paths,
             _grid=grid,
-            _weights=weights,
         )
 
     @property
@@ -260,16 +214,6 @@ class Lattice:
             self.bond_offsets + (self.basis[j] - self.basis[i])
         ) @ self.primitive_vectors
 
-    @property
-    def site_offsets(self) -> np.ndarray:
-        r"""Cartesian positions within the home cell."""
-        return self.basis @ self.primitive_vectors
-
-    @property
-    def basis_coords(self) -> np.ndarray:
-        r"""Integer `(cell..., basis)` coordinates in site order."""
-        return np.column_stack((self.cell_coords, self.basis_index))
-
     @cached_property
     def reciprocal_vectors(self) -> np.ndarray:
         r"""Rows $b_j$ satisfying $a_i \cdot b_j=2\pi\delta_{ij}$."""
@@ -317,15 +261,19 @@ class Lattice:
 
     @property
     def F_qr(self) -> Array | None:
-        r"""Density phases $e^{-ik\cdot r}/\sqrt{N_{\mathrm{cells}}}$ of shape `(n_cells, n_sites)`.
+        r"""Unitary Fourier matrix from site order to `(momentum, basis)` order.
 
-        For multiple sites per cell, restrict columns to one basis index at a
-        time to obtain the unitary Fourier transform of each sublattice.
+        $F_{(k,b),(n,c)}=\delta_{bc}e^{-ik\cdot r_{n,c}}/\sqrt{N_c}$
+        for $N_c$ cells. The matrix is dense and computed on request.
         """
         if self.q_grid is None:
             return None
         phase = self.q_grid @ (self.cell_coords + self.basis[self.basis_index]).T
-        return jnp.asarray(np.exp(-1j * phase) / math.sqrt(self.n_cells))
+        waves = np.exp(-1j * phase) / math.sqrt(self.n_cells)
+        mask = np.arange(self.n_basis)[:, None] == self.basis_index
+        return jnp.asarray(
+            (waves[:, None, :] * mask).reshape(self.n_sites, self.n_sites)
+        )
 
     def peierls_factors(self, A_vec: Array | None = None) -> Array:
         r"""Return $\exp(i A\cdot d)$ for each unwrapped bond vector $d$."""
@@ -339,58 +287,75 @@ class Lattice:
         return jnp.exp(1j * (jnp.asarray(self.bond_vectors) @ potential))
 
     def _amplitudes(self, t, A_vec, dtype):
-        if isinstance(t, Mapping):
-            colors, indices = np.unique(self.bond_colors, return_inverse=True)
-            if set(t) != set(colors):
-                raise ValueError(
-                    f"Supply one hopping per bond color {colors.tolist()}."
-                )
-            t = jnp.stack([jnp.asarray(t[int(c)]) for c in colors])[indices]
         t = jnp.asarray(t)
         count = len(self.bond_offsets)
         if t.ndim == 0:
             t = jnp.broadcast_to(t, (count,))
-        if t.shape != (count,):
+        elif self.bond_shells is not None and t.shape == (self.bond_shells[-1],):
+            t = t[self.bond_shells - 1]
+        elif t.shape != (count,):
             raise ValueError(
-                f"Expected a scalar, a color mapping or {count} hopping amplitudes."
+                "Expected a scalar, one hopping per shell or one per unit-cell bond."
             )
         amps = -t.astype(jnp.result_type(t, 1.0))
         if A_vec is not None:
             amps = amps * self.peierls_factors(A_vec)
-        if (
-            dtype is not None
-            and jnp.iscomplexobj(amps)
-            and not jnp.issubdtype(dtype, jnp.complexfloating)
-        ):
-            raise ValueError(
-                "Choose a complex dtype for complex or Peierls-dressed hoppings."
-            )
-        return amps if dtype is None else amps.astype(dtype)
+        if dtype is not None:
+            if not jnp.issubdtype(dtype, jnp.inexact):
+                raise ValueError("Hopping requires a floating or complex dtype.")
+            if jnp.iscomplexobj(amps) and not jnp.issubdtype(
+                dtype, jnp.complexfloating
+            ):
+                raise ValueError("Complex hopping requires a complex dtype.")
+            amps = amps.astype(dtype)
+        return amps * jnp.asarray(self.bond_weights, dtype=amps.real.dtype)
 
     def hopping_matrix(
         self,
-        t: float | Array | Mapping[int, float | Array] = 1.0,
+        t: Hopping = 1.0,
         A_vec: Array | None = None,
         dtype=None,
     ) -> Array:
-        r"""Hermitian real-space hopping with $-t_b e^{iA\cdot d_b}$ at `[target, source]`.
+        r"""Hermitian hopping matrix in site order.
 
-        Supply a scalar, one value per template in `bond_offsets` order, or a
-        mapping from each bond color to its amplitude. A geometry link spanning
-        half a period averages the forward path and the conjugate reverse path,
-        giving $-\mathrm{Re}(t_b e^{iA\cdot d_b})$.
+        A path of displacement $d$ and weight $w$ contributes
+        $-wt\exp(iA\cdot d)$ at `[target, source]` and its conjugate at
+        `[source, target]`. The hopping `t` can be a scalar, a sequence in
+        shell order or a sequence in `bond_offsets` order.
         """
         amps = self._amplitudes(t, A_vec, dtype)
-        if jnp.iscomplexobj(amps):
-            amps = jnp.where(self._weights == 0.5, amps.real, amps)
         return _hermitian(
             self.n_sites, self.sources, self.targets, amps[self.edge_bonds]
         )
 
+    def apply_hopping(
+        self, x: Array, t: Hopping = 1.0, A_vec: Array | None = None
+    ) -> Array:
+        r"""Apply the kinetic term directly to a vector or a block of orbitals.
+
+        For `x` of shape `(n_sites,)` or `(..., n_sites, n_orbitals)`, the result
+        equals `hopping_matrix(t, A_vec) @ x`. Storage per orbital scales with
+        the number of sites and bonds.
+        """
+        x = jnp.asarray(x)
+        vector = x.ndim == 1
+        if vector:
+            x = x[:, None]
+        if x.ndim < 2 or x.shape[-2] != self.n_sites:
+            raise ValueError(
+                f"Expected a vector or orbital matrix with {self.n_sites} rows."
+            )
+        i, j = self.sources, self.targets
+        a = self._amplitudes(t, A_vec, None)[self.edge_bonds, None]
+        y = jnp.zeros_like(x, dtype=jnp.result_type(x, a))
+        y = y.at[..., j, :].add(a * x[..., i, :])
+        y = y.at[..., i, :].add(a.conj() * x[..., j, :])
+        return y[:, 0] if vector else y
+
     def bloch_hopping(
         self,
         k,
-        t: float | Array | Mapping[int, float | Array] = 1.0,
+        t: Hopping = 1.0,
         A_vec: Array | None = None,
         dtype=None,
     ) -> Array:
@@ -409,67 +374,58 @@ class Lattice:
             )
         amps = self._amplitudes(t, A_vec, dtype)
         phases = jnp.exp(-1j * (k @ self.bond_vectors.T))
-        values = phases * (amps * self._weights)
+        values = phases * amps
         if dtype is not None:
             values = values.astype(jnp.result_type(dtype, 1j))
         return _hermitian(self.n_basis, *self.bond_basis.T, values)
 
     def dispersion(
         self,
-        J: float | Array | Mapping[int, float | Array] = 1.0,
+        t: Hopping = 1.0,
         mu: float | Array = 0.0,
         *,
         A_vec: Array | None = None,
     ) -> Array:
         r"""Band energies minus $\mu$ in `q_grid` order, shape `(n_cells, n_basis)`."""
         self._require_periodic()
-        blocks = self.bloch_hopping(self.momenta, J, A_vec)
+        blocks = self.bloch_hopping(self.momenta, t, A_vec)
         energies = (
             blocks[..., 0].real if self.n_basis == 1 else jnp.linalg.eigvalsh(blocks)
         )
         return energies - jnp.asarray(mu)
 
     def adjacency_matrix(self, dtype=None) -> Array:
-        r"""Symmetric adjacency matrix with the multiplicities of `hopping_matrix`."""
-        ones = jnp.ones(len(self.sources), dtype=dtype)
-        return _hermitian(self.n_sites, self.sources, self.targets, ones)
+        r"""Symmetric adjacency matrix with the same path weights as the hopping."""
+        adjacency = jnp.rint(self.hopping_matrix(t=-1.0))
+        return adjacency if dtype is None else adjacency.astype(dtype)
 
-    def edges(
-        self, *, return_color: bool = False, filter_color: int | None = None
-    ) -> np.ndarray:
-        r"""Return distinct undirected pairs $i<j$, optionally with their color."""
-        colors = self.bond_colors[self.edge_bonds]
+    def edges(self, *, shell: int | None = None) -> np.ndarray:
+        r"""Distinct undirected pairs $i<j$. Shell 1 denotes nearest neighbors."""
         mask = self.sources != self.targets
-        if filter_color is not None:
-            mask &= colors == filter_color
-        pairs = np.sort(
-            np.column_stack((self.sources[mask], self.targets[mask])), axis=1
-        )
-        rows = np.column_stack((pairs, colors[mask])) if return_color else pairs
-        _, first = np.unique(rows, axis=0, return_index=True)
-        return rows[np.sort(first)]
+        if shell is not None:
+            if self.bond_shells is None:
+                raise ValueError("Explicit bonds have no shell index.")
+            mask &= self.bond_shells[self.edge_bonds] == shell
+        pairs = np.column_stack((self.sources[mask], self.targets[mask]))
+        return np.unique(np.sort(pairs, axis=1), axis=0)
 
-    def id_from_basis_coords(self, coords):
-        r"""Resolve `(..., dim + 1)` integer coordinates to site indices without wrapping."""
-        coords = np.asarray(coords)
-        if coords.shape[-1:] != (self.dim + 1,):
-            raise ValueError(f"Supply coordinates of shape (..., {self.dim + 1}).")
-        coords = _lattice.integers(coords, coords.shape, "Basis coordinates")
-        cell, basis = coords[..., :-1], coords[..., -1]
+    def site_index(self, cell, basis=0):
+        r"""Site indices for integer cell coordinates and basis indices, without wrapping."""
+        cell, basis = np.asarray(cell), np.asarray(basis)
+        if cell.shape[-1:] != (self.dim,):
+            raise ValueError(f"Expected cell coordinates of shape (..., {self.dim}).")
+        cell = _lattice.integers(cell, cell.shape, "Cell coordinates")
+        basis = _lattice.integers(basis, basis.shape, "Basis indices")
         ids = self._grid.indices(cell)
         if np.any(self.cells[ids] != cell) or np.any(
             (basis < 0) | (basis >= self.n_basis)
         ):
-            raise ValueError("No lattice site has the supplied basis coordinates.")
+            raise ValueError("Cell or basis index outside the lattice.")
         result = ids * self.n_basis + basis
         return int(result) if result.ndim == 0 else result
 
-    def position_from_basis_coords(self, coords) -> np.ndarray:
-        r"""Return Cartesian positions for one basis coordinate or a batch."""
-        return self.positions[self.id_from_basis_coords(coords)]
-
-    def id_from_position(self, position, *, atol: float = 1e-5):
-        r"""Match Cartesian positions of shape `(..., dim)` to unique sites within `atol`."""
+    def position_index(self, position, *, atol: float = 1e-6):
+        r"""Site indices for Cartesian positions within distance `atol` of a unique site."""
         points = np.asarray(position, dtype=float)
         if points.shape[-1:] != (self.dim,):
             raise ValueError(f"Supply positions of shape (..., {self.dim}).")
@@ -519,23 +475,6 @@ class Lattice:
         self._require_periodic()
         q = self.primitive_vectors @ np.asarray(k, dtype=float)
         return int(np.argmin(np.linalg.norm(_wrap_angle_pi(self.q_grid - q), axis=1)))
-
-    def momentum_to_real_matrix(self, v_q: Array) -> Array:
-        r"""Expand an inversion-even scalar momentum function into a real site matrix."""
-        self._require_periodic()
-        F = self.F_qr
-        return jnp.real(jnp.einsum("qi,q,qj->ij", F.conj(), v_q, F))
-
-    def real_to_momentum_corr(self, C_ij: Array) -> Array:
-        r"""Return $\sum_{i,j}e^{ik\cdot(r_i-r_j)}C_{ij}/N_{\mathrm{cells}}$ for a Hermitian correlation."""
-        self._require_periodic()
-        F = self.F_qr
-        return jnp.real(jnp.einsum("qi,ij,qj->q", F.conj(), C_ij, F))
-
-    def symmetrize_q(self, arr_q: Array) -> Array:
-        r"""Enforce inversion symmetry along axis 0."""
-        self._require_periodic()
-        return 0.5 * (arr_q + arr_q[self.q_neg_idx])
 
 
 @dataclass(frozen=True, eq=False)

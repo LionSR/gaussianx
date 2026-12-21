@@ -8,20 +8,15 @@ import gaussianx as ng
 
 
 def main():
-    # A and B share a triangular Bravais lattice. The offsets are Cartesian.
     a = np.array([[1.0, 0.0], [0.5, np.sqrt(3) / 2]])
-    lattice = ng.lattice.Lattice.from_geometry(
-        a,
-        extent=(3, 3),
-        site_offsets=[[0.0, 0.0], (a[0] + a[1]) / 3],
-        max_neighbor_order=2,
+    lattice = ng.lattice.Lattice.from_unit_cell(
+        a, (3, 3), basis=[[0, 0], [1 / 3, 1 / 3]], shells=2
     )
     t, t_prime, U = 1.0, -0.1, 4.0
-    hopping = {0: t, 1: t_prime}
+    hopping = (t, t_prime)
     H = ng.operator.Hubbard.from_lattice(lattice, U=U, t=hopping)
 
-    # At K the three nearest-neighbor phases sum to zero. Hopping between
-    # sites on the same sublattice shifts both bands by 3 t' there.
+    # At K the nearest-neighbor terms cancel. Second neighbors shift both bands.
     K = (lattice.reciprocal_vectors[0] - lattice.reciprocal_vectors[1]) / 3
     bands = lattice.dispersion(hopping)
     at_K = bands[lattice.momentum_index(K)]
@@ -31,9 +26,8 @@ def main():
     )
     print(f"One-particle energies at K: {at_K}")
 
-    # Put one electron of each spin in the uniform orbital. Each site has
-    # three first neighbors and six second neighbors. The pair meets with
-    # probability 1/N, so the interaction contributes U/N to the total.
+    # Each site has three first and six second neighbors. Two electrons
+    # in the uniform orbital occupy the same site with probability 1/N.
     orbital = jnp.ones((lattice.n_sites, 1)) / jnp.sqrt(lattice.n_sites)
     state = ng.vqs.SpinSlater(down=orbital, up=orbital)
     energy = state.expect(H)

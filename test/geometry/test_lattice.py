@@ -22,10 +22,11 @@ def _check_fourier_blocks(lat, t, A):
     # Project the real-space operator onto independent plane waves on each
     # sublattice. Sorting eigenvalues would hide k -> -k and basis phase errors.
     waves = np.exp(-1j * lat.momenta @ lat.positions.T) / np.sqrt(lat.n_cells)
-    assert_allclose(lat.F_qr, waves, atol=1e-14)
-    transform = (waves[:, None, :] * np.eye(lat.n_basis)[:, lat.basis_index]).reshape(
-        lat.n_sites, lat.n_sites
-    )
+    transform = np.zeros((lat.n_sites, lat.n_sites), dtype=complex)
+    for b in range(lat.n_basis):
+        sub = slice(b, None, lat.n_basis)
+        transform[sub, sub] = waves[:, sub]
+    assert_allclose(lat.F_qr, transform, atol=1e-14)
     assert_allclose(transform @ transform.conj().T, np.eye(lat.n_sites), atol=1e-14)
     real = np.asarray(Hubbard.from_lattice(lat, U=3.0, t=t, A_vec=A).hopping)
     assert_allclose(real, real.conj().T, atol=1e-14)
@@ -42,7 +43,7 @@ def _check_fourier_blocks(lat, t, A):
 
 
 def test_triangular_shell_and_analytic_dispersion():
-    lat = Lattice.from_geometry(TRIANGULAR, (3, 3))
+    lat = Lattice.from_unit_cell(TRIANGULAR, (3, 3))
     explicit = Lattice.from_unit_cell(
         TRIANGULAR,
         bonds=[(0, 0, (1, 0)), (0, 0, (0, 1)), (0, 0, (-1, 1))],
@@ -99,13 +100,13 @@ def test_tilted_cell_with_complex_hopping_and_basis_phases(periods):
 
 def test_long_thin_crystal_and_cylinder():
     shape = (200, 2, 2)
-    torus = Lattice.from_geometry(np.eye(3), shape)
+    torus = Lattice.rectangular(shape)
     assert_allclose(
         torus.dispersion()[:, 0],
         dispersion_cubic(shape, double_bonds=False),
         atol=5e-15,
     )
-    cylinder = Lattice.from_geometry(np.eye(3), shape, pbc=(False, True, True))
+    cylinder = Lattice.rectangular(shape, pbc=(False, True, True))
     assert cylinder.q_grid is None and cylinder.F_qr is None
     with pytest.raises(ValueError, match="periodic boundaries"):
         cylinder.dispersion()
@@ -115,7 +116,7 @@ def test_long_thin_crystal_and_cylinder():
 @pytest.mark.parametrize("width", [1, 2, 4])
 def test_cylinder_matches_rectangular_hopping(width):
     shape = (3, width)
-    lat = Lattice.from_geometry(np.eye(2), shape, pbc=(False, True))
+    lat = Lattice.rectangular(shape, pbc=(False, True))
     reference = rectangular_hopping(shape, pbc=(False, True))
     assert_array_equal(lat.hopping_matrix(), reference)
     assert_array_equal(lat.adjacency_matrix(), -reference)
@@ -134,8 +135,8 @@ def test_square_hubbard_dresses_both_diagonals_across_the_seam():
 
 
 def test_open_and_periodic_short_links_have_different_phases():
-    open_pair = Lattice.from_geometry([[1]], (2,), pbc=False)
-    ring = Lattice.from_geometry([[1]], (2,))
+    open_pair = Lattice.rectangular((2,), pbc=False)
+    ring = Lattice.rectangular((2,))
     paths = Lattice.from_unit_cell([[1]], supercell=(2,), bonds=[(0, 0, (1,))])
     A = np.array([np.pi / 2])
     assert_allclose(open_pair.hopping_matrix(A_vec=A), [[0, 1j], [-1j, 0]], atol=1e-15)
@@ -149,19 +150,20 @@ def test_open_and_periodic_short_links_have_different_phases():
 
 
 def test_wrapped_aliases_keep_shortest_shell_across_the_seam():
-    ring = Lattice.from_geometry([[1]], (5,), max_neighbor_order=5)
+    ring = Lattice.rectangular((5,), shells=5)
     i = np.arange(5)
     distance = np.abs(i[:, None] - i)
     distance = np.minimum(distance, 5 - distance)
-    t = {0: 0.7, 1: 0.2, 2: 8.0, 3: 9.0, 4: 10.0}
+    t = (0.7, 0.2, 8.0, 9.0, 10.0)
     assert_array_equal(ring.hopping_matrix(t), -np.array([0, 0.7, 0.2])[distance])
-    src, dst, colors = ring.edges(return_color=True).T
-    assert_array_equal(colors, distance[src, dst] - 1)
+    for shell in range(1, 6):
+        src, dst = np.nonzero(np.triu(distance == shell, 1))
+        assert_array_equal(ring.edges(shell=shell), np.column_stack((src, dst)))
     _check_fourier_blocks(ring, t, [0.3])
 
 
 def test_skew_lattice_and_shifted_basis_shells():
-    lat = Lattice.from_geometry([[1, 0], [2, 0.1]], (7, 5), max_neighbor_order=2)
+    lat = Lattice.from_unit_cell([[1, 0], [2, 0.1]], (7, 5), shells=2)
     assert_allclose(np.linalg.norm(lat.bond_vectors, axis=1), [0.1, 0.2], atol=1e-15)
     for order in (1, 2):
         # (2,-1) cancels the long horizontal component of the second vector.
@@ -169,63 +171,102 @@ def test_skew_lattice_and_shifted_basis_shells():
             (lat.cells + order * np.array([2, -1])).T, (7, 5), mode="wrap"
         )
         expected = {tuple(sorted(pair)) for pair in enumerate(targets)}
-        assert set(map(tuple, lat.edges(filter_color=order - 1))) == expected
+        assert set(map(tuple, lat.edges(shell=order))) == expected
     # The nearest B is three cells away in this choice of home-cell coordinates.
-    chain = Lattice.from_geometry([[2.0]], (6,), site_offsets=[[0.0], [6.25]])
+    chain = Lattice.from_unit_cell([[2.0]], (6,), basis=[[0.0], [3.125]])
     assert_array_equal(chain.bond_offsets, [[-3]])
     assert_allclose(chain.bond_vectors, [[0.25]])
 
 
-def test_kagome_geometry_and_batched_site_lookup():
-    offsets = np.array([TRIANGULAR[0], TRIANGULAR[1], TRIANGULAR.sum(axis=0)]) / 2
-    lat = Lattice.from_geometry(TRIANGULAR, (3, 3), site_offsets=offsets)
+def test_kagome_sites():
+    basis = np.array([[0, 0], [0.5, 0], [0, 0.5]])
+    lat = Lattice.from_unit_cell(TRIANGULAR, (3, 3), basis=basis)
     assert_array_equal(lat.adjacency_matrix().sum(axis=1), np.full(27, 4))
     ids = np.array([[0, 1, 2], [9, 10, 11]])
-    points = offsets + np.array([[0.0, 0.0], TRIANGULAR[0]])[:, None, :]
-    assert_array_equal(lat.id_from_position(points), ids)
-    assert_allclose(
-        lat.position_from_basis_coords(lat.basis_coords[ids]), points, atol=2e-15
-    )
-    assert lat.id_from_basis_coords([1, 0, 1]) == 10
-    assert lat.id_from_position(points[1, 1]) == 10
+    points = basis @ TRIANGULAR + np.array([[0.0, 0.0], TRIANGULAR[0]])[:, None, :]
+    assert_array_equal(lat.position_index(points), ids)
+    assert_allclose(lat.positions[ids], points, atol=2e-15)
+    assert_array_equal(lat.site_index([[[0, 0]], [[1, 0]]], np.arange(3)), ids)
+    assert lat.site_index([1, 0], 1) == lat.position_index(points[1, 1]) == 10
     with pytest.raises(ValueError):
-        lat.id_from_position(points[0, 0] + 3 * TRIANGULAR[0])
+        lat.position_index(points[0, 0] + 3 * TRIANGULAR[0])
     with pytest.raises(ValueError):
-        lat.id_from_position(points[0].mean(axis=0), atol=0.6)
+        lat.position_index(points[0].mean(axis=0), atol=0.6)
 
 
-def test_custom_cartesian_edges_and_shared_colors():
-    lat = Lattice.from_geometry(
+def test_open_chain_with_two_sites_per_cell():
+    lat = Lattice.from_unit_cell(
         [[2.0]],
         (3,),
         pbc=False,
-        site_offsets=[[0.0], [0.5]],
-        custom_edges=[(0, 1, [0.5], 7), (1, 0, [1.5], 3), (0, 0, [2.0], 3)],
+        basis=[[0.0], [0.25]],
+        bonds=[(0, 1, (0,)), (1, 0, (1,)), (0, 0, (1,))],
     )
-    assert_array_equal(lat.edges(filter_color=7), [[0, 1], [2, 3], [4, 5]])
+    assert_array_equal(lat.bond_vectors[:, 0], [0.5, 1.5, 2.0])
     h = np.zeros((6, 6))
     h[[0, 2, 4], [1, 3, 5]] = -1.2
     h[[1, 3, 0, 2], [2, 4, 2, 4]] = 0.3
-    assert_array_equal(lat.hopping_matrix({3: -0.3, 7: 1.2}), h + h.T)
-    with pytest.raises(ValueError, match="color"):
-        lat.hopping_matrix({7: 1.2})
-    # The mismatch is small in fractional coordinates but too large in Cartesian units.
-    with pytest.raises(ValueError):
-        Lattice.from_geometry([[100.0]], (3,), custom_edges=[(0, 0, [100.0001])])
+    assert_array_equal(lat.hopping_matrix((1.2, -0.3, -0.3)), h + h.T)
+
+
+def test_two_leg_cylinder_respects_reflection():
+    # The paths (+1, +1) and (+1, -1) have the same endpoints. Reflection
+    # exchanges them and leaves both site indices fixed on a two-leg cylinder.
+    x, y = 0.23, 0.49
+
+    def hopping(phase):
+        return Hubbard.square(
+            (3, 2), U=3.0, t_prime=-0.25, pbc=(False, True), A_vec=[x, phase]
+        ).hopping
+
+    matrix = hopping(y)
+    assert_allclose(matrix[3, 0], 0.25 * np.exp(1j * x) * np.cos(y), atol=1e-15)
+    assert_allclose(matrix, hopping(-y), rtol=0, atol=1e-15)
+
+
+def test_hopping_on_orbitals_and_its_flux_response():
+    lat = Lattice.rectangular((4, 2), pbc=(False, True), shells=2)
+    x = jnp.arange(48.0).reshape(2, 8, 3) / 48
+    t = jnp.array([1.0, -0.3])
+    A = jnp.array([0.11, 0.37])
+    dA = jnp.array([-0.5, 0.4])
+    apply = jax.jit(lat.apply_hopping)
+    H, dH = jax.jvp(lambda a: lat.hopping_matrix(t, a), (A,), (dA,))
+    y, dy = jax.jvp(lambda a: apply(x, t, a), (A,), (dA,))
+    assert_allclose(y, H @ x, rtol=0, atol=2e-15)
+    assert_allclose(dy, dH @ x, rtol=0, atol=2e-15)
+    v = x[0, :, 0] + 1j * x[1, :, 2]
+    assert_allclose(apply(v, t, A), H @ v, rtol=0, atol=2e-15)
+
+
+def test_shortest_paths_on_a_tilted_square():
+    # Modulo (1, 1), a step right and a step down reach the same site.
+    lat = Lattice.from_unit_cell(np.eye(2), [[1, 1], [0, 5]], shells=2)
+    x, y = 0.15, -0.37
+    t = (1.0, -0.4)
+    h = lat.hopping_matrix(t, [x, y])
+    origin = lat.site_index([0, 0])
+    assert_allclose(
+        h[lat.site_index([0, 4]), origin],
+        -(np.exp(1j * x) + np.exp(-1j * y)) / 2,
+        atol=1e-15,
+    )
+    assert_allclose(
+        h[lat.site_index([0, 3]), origin], 0.4 * np.exp(1j * (x - y)), atol=1e-15
+    )
+    _check_fourier_blocks(lat, t, [x, y])
 
 
 def test_hubbard_energy_and_flux_derivative_on_a_ring():
     n = 7
-    lattice = Lattice.from_geometry([[1]], (n,), max_neighbor_order=2)
+    lattice = Lattice.rectangular((n,), shells=2)
     k = 2 * np.pi / n
     down = jnp.exp(1j * k * jnp.arange(n))[:, None] / jnp.sqrt(n)
     up = jnp.eye(n)[:, :1]
     psi = SpinSlater(down=down, up=up)
 
     def energy(A, t):
-        H = Hubbard.from_lattice(
-            lattice, U=4.0, t={0: t[0], 1: t[1]}, A_vec=jnp.array([A])
-        )
+        H = Hubbard.from_lattice(lattice, U=4.0, t=t, A_vec=jnp.array([A]))
         return psi.expect(H)
 
     t = jnp.array([0.9, -0.23])

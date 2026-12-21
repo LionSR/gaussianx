@@ -79,20 +79,20 @@ In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleave
 
 ## Lattice coordinates and hopping
 
-In `lattice.Lattice`, the rows of $A$ are primitive vectors $a_\alpha$. Site $b$ in integer cell $n$ has fractional offset $f_b$ and Cartesian position $r_{n,b}=(n+f_b)A$. The basis index varies fastest. Rectangular cells follow row-major order, so a square grid with one site per cell has site index $xL_y+y$.
+The rows of $A$ are primitive vectors $a_\alpha$. In `Lattice.from_unit_cell`, basis site $b$ has fractional coordinates $f_b$ and position $r_{n,b}=(n+f_b)A$ in cell $n$. The basis index varies fastest. Rectangular cells follow row-major order.
 
-- `Lattice.from_geometry` takes Cartesian `site_offsets` and keeps one link per distinct pair. Open faces cut links. Periodic wrapping drops self-links and keeps the first template for each pair. Automatic shells start at color 0, shortest first.
-- `Lattice.from_unit_cell` takes a fractional `basis`. Each listed bond and its adjoint contribute in every cell, including repeated paths and paths back to the same site.
+A bond $(b,b',\delta)$ has integer cell offset $\delta$ and displacement $d=(\delta+f_{b'}-f_b)A$ before periodic wrapping. Open faces cut bonds.
 
-A template $(b,b',\delta)$ has integer cell offset $\delta$ and unwrapped displacement $d=(\delta+f_{b'}-f_b)A$. Custom edges in `from_geometry` specify $d$ directly. With a uniform vector potential $A_{\mathrm{ext}}$, the entry at **target row, source column** is $-t\exp(i A_{\mathrm{ext}}\cdot d)$ and the reverse entry is its conjugate. For a link equal to its own reverse modulo the periods, `from_geometry` gives each path half weight. A two-site ring with real $t$ and phase $\phi$ therefore has hopping $-t\cos\phi$. An open dimer has a single directed path and its adjoint.
+- `shells` counts neighbor shells in order of increasing distance. The shortest paths between distinct sites share unit weight. On a two-leg cylinder the two diagonals between a given pair each have weight $1/2$.
+- `bonds` lists oriented paths explicitly. Each path and its adjoint have unit weight, including repeated paths.
 
-For a periodic supercell with integer rows $S$, the number of cells is $N_c=|\det S|$. Reciprocal vectors satisfy $a_\alpha\cdot b_\beta=2\pi\delta_{\alpha\beta}$. The dimensionless row $q$ in `q_grid` and Cartesian momentum $k$ in `momenta` obey $q_\alpha=a_\alpha\cdot k$ and $S q^T\in 2\pi\mathbb{Z}^d$. For each sublattice, the Fourier matrix is $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$. In $F H F^\dagger$ a directed bond with weight $w$ contributes
+With vector potential $A_{\mathrm{ext}}$, a path of weight $w$ contributes $-wt\exp(i A_{\mathrm{ext}}\cdot d)$ at the target row and source column. The reverse entry is its conjugate. With `shells=1` and real $t$, the hopping on a two-site ring is $-t\cos\phi$ with $\phi=A_{\mathrm{ext}}\cdot d$.
+
+A periodic supercell with integer period matrix $S$ contains $N_c=|\det S|$ cells. The phases $q$ in `q_grid` satisfy $S q^T\in 2\pi\mathbb{Z}^d$ and $q_\alpha=a_\alpha\cdot k$ for Cartesian momentum $k$. The Fourier matrix `F_qr` acts separately on each sublattice. With $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$, the path contributes to the Bloch block of $F H F^\dagger$ as
 
 $$
 \Delta H_{b'b}(k)=-w t\exp\!\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
 $$
-
-The phase includes both basis offsets. `bloch_hopping` takes Cartesian $k$, and `dispersion` returns the one-particle energies in grid order.
 
 ## Gaussian reference
 

@@ -20,7 +20,7 @@ def integers(values, shape, label):
     return values.astype(np.int64)
 
 
-def unit_cell(vectors, sites):
+def unit_cell(vectors, basis):
     primitive = np.array(vectors, dtype=float)
     if (
         primitive.ndim != 2
@@ -33,70 +33,42 @@ def unit_cell(vectors, sites):
             "Primitive vectors must form a finite, full-rank square matrix."
         )
     dim = len(primitive)
-    sites = (
-        np.zeros((1, dim))
-        if sites is None
-        else np.atleast_2d(np.array(sites, dtype=float))
-    )
+    if basis is None:
+        basis = np.zeros((1, dim))
+    else:
+        basis = np.atleast_2d(np.array(basis, dtype=float))
     if (
-        sites.ndim != 2
-        or not len(sites)
-        or sites.shape[1] != dim
-        or not np.isfinite(sites).all()
+        basis.ndim != 2
+        or not len(basis)
+        or basis.shape[1] != dim
+        or not np.isfinite(basis).all()
     ):
-        raise ValueError(f"Supply finite site coordinates of shape (n_basis, {dim}).")
-    return primitive, sites
+        raise ValueError(
+            f"Expected fractional basis coordinates of shape (n_basis, {dim})."
+        )
+    return primitive, basis
 
 
-def bond_templates(bonds, primitive, basis, *, cartesian_atol=None):
-    r"""Validate endpoints before indexing the basis and recover integer cell offsets."""
-    dim = len(primitive)
-    inverse = np.linalg.inv(primitive) if cartesian_atol is not None else None
-    pairs, offsets, colors = [], [], []
-    for index, bond in enumerate(bonds):
-        if len(bond) != 3 and not (cartesian_atol is not None and len(bond) == 4):
-            raise ValueError(
-                "Supply source, target and displacement, with an optional color for custom edges."
-            )
-        source, target, delta = bond[:3]
+def oriented_bonds(bonds, n_basis, dim):
+    r"""Each bond joins two basis sites separated by an integer cell offset."""
+    pairs, offsets = [], []
+    for source, target, delta in bonds:
         if not all(
-            isinstance(i, (int, np.integer)) and 0 <= i < len(basis)
+            isinstance(i, (int, np.integer)) and 0 <= i < n_basis
             for i in (source, target)
         ):
-            raise ValueError(
-                f"Bond basis indices must be integers in [0, {len(basis)})."
-            )
-        if inverse is None:
-            offset = integers(delta, (dim,), "Bond offset")
-            color = 0
-        else:
-            color = bond[3] if len(bond) == 4 else index
-            if not isinstance(color, (int, np.integer)):
-                raise ValueError("A bond color must be an integer.")
-            delta = np.asarray(delta, dtype=float)
-            if delta.shape != (dim,) or not np.isfinite(delta).all():
-                raise ValueError(
-                    f"Supply a finite Cartesian displacement of shape ({dim},)."
-                )
-            shift = basis[target] - basis[source]
-            offset = np.rint(delta @ inverse - shift).astype(np.int64)
-            if np.linalg.norm((offset + shift) @ primitive - delta) > cartesian_atol:
-                raise ValueError(
-                    "A custom edge must end on a translated copy of its target site."
-                )
+            raise ValueError(f"Bond indices must be integers in [0, {n_basis}).")
+        offset = integers(delta, (dim,), "Bond offset")
         if source == target and not offset.any():
-            raise ValueError(
-                "A zero-offset bond cannot connect a basis site to itself."
-            )
+            raise ValueError("A bond within one cell must join different basis sites.")
         pairs.append((source, target))
         offsets.append(offset)
-        colors.append(color)
     if not pairs:
-        raise ValueError("Supply at least one bond template.")
-    return np.array(pairs), np.array(offsets), np.array(colors)
+        raise ValueError("Expected at least one bond.")
+    return np.array(pairs), np.array(offsets)
 
 
-def _offsets_in_ball(triangular, shift, radius):
+def _offsets_in_ball(triangular, shift, radius, restore):
     r"""Enumerate integer offsets n with |R (n + shift)| <= radius, R upper triangular.
 
     Fixing the last coordinates fixes the corresponding rows of R. The next
@@ -106,7 +78,7 @@ def _offsets_in_ball(triangular, shift, radius):
 
     def visit(i, remaining):
         if i < 0:
-            yield tuple(offset)
+            yield tuple(offset[restore])
             return
         tail = triangular[i, i + 1 :] @ (offset[i + 1 :] + shift[i + 1 :])
         center = -shift[i] - tail / triangular[i, i]
@@ -121,14 +93,17 @@ def _offsets_in_ball(triangular, shift, radius):
 def neighbor_shells(primitive, basis, order, atol):
     r"""Find complete Euclidean shells on the infinite crystal before taking a finite cut."""
     if not isinstance(order, (int, np.integer)) or order < 1:
-        raise ValueError("The maximum neighbor order must be a positive integer.")
-    if np.min(np.linalg.norm(primitive, axis=1)) <= atol:
-        raise ValueError(
-            "distance_atol must be smaller than the separation between sites."
-        )
-    # Orthogonal rotation preserves distances. Start small and grow until the
-    # last shell, including its tolerance interval, fits entirely inside the ball.
-    triangular = np.linalg.qr(primitive.T, mode="r")
+        raise ValueError("shells must be a positive integer.")
+    if not np.isfinite(atol) or atol <= 0:
+        raise ValueError("atol must be finite and positive.")
+    lengths = np.linalg.norm(primitive, axis=1)
+    if lengths.min() <= atol:
+        raise ValueError("atol must be smaller than the separation between sites.")
+    # Put short vectors first so a long, nearly parallel vector does not
+    # leave a tiny last diagonal and a wide integer search interval.
+    axes = np.argsort(lengths)
+    restore = np.argsort(axes)
+    triangular = np.linalg.qr(primitive[axes].T, mode="r")
     spacing = max(atol, np.min(np.abs(triangular.diagonal())))
     radius = spacing * order ** (1 / len(primitive)) + 2 * atol
     while True:
@@ -136,14 +111,12 @@ def neighbor_shells(primitive, basis, order, atol):
         for source in range(len(basis)):
             for target in range(source, len(basis)):
                 shift = basis[target] - basis[source]
-                for delta in _offsets_in_ball(triangular, shift, radius):
+                for delta in _offsets_in_ball(triangular, shift[axes], radius, restore):
                     if source == target and delta <= (0,) * len(primitive):
                         continue
                     distance = np.linalg.norm((delta + shift) @ primitive)
                     if distance <= atol:
-                        raise ValueError(
-                            "Distinct lattice sites coincide within distance_atol."
-                        )
+                        raise ValueError("Distinct lattice sites coincide within atol.")
                     candidates.append((distance, source, target, delta))
         shells = []
         selected = []
@@ -152,11 +125,11 @@ def neighbor_shells(primitive, basis, order, atol):
                 if len(shells) == order:
                     break
                 shells.append(distance)
-            selected.append((len(shells) - 1, (source, target), delta))
+            selected.append((len(shells), (source, target), delta))
         if len(shells) == order and shells[-1] + atol < radius:
             # Stable template order within each shell, independent of roundoff in lengths.
-            colors, pairs, offsets = zip(*sorted(selected), strict=True)
-            return np.array(pairs), np.array(offsets), np.array(colors)
+            orders, pairs, offsets = zip(*sorted(selected), strict=True)
+            return np.array(pairs), np.array(offsets), np.array(orders)
         radius *= 2
 
 
@@ -191,7 +164,10 @@ class CellGrid:
     def create(cls, supercell, dim):
         raw = np.asarray(supercell)
         if raw.ndim == 1:
-            raw = np.diag(integers(raw, (dim,), "Periods"))
+            lengths = integers(raw, (dim,), "Periods")
+            if np.any(lengths <= 0):
+                raise ValueError("Cell counts must be positive.")
+            raw = np.diag(lengths)
         periods = integers(raw, (dim, dim), "Supercell")
         lengths = np.diag(periods)
         if np.array_equal(periods, np.diag(lengths)) and np.all(lengths > 0):
@@ -238,31 +214,51 @@ class CellGrid:
         return (2 * np.pi * signed) / lengths, negative
 
 
-def realize(grid, pbc, pairs, offsets, *, simple):
-    r"""Map home-cell templates to finite edges. Resolve aliases for whole translation orbits."""
-    cells = grid.coords
-    n_cells, n_bonds = len(cells), len(pairs)
-    weights = np.ones(n_bonds)
-    if simple:
-        lengths = grid.periods.diagonal()
-        seen = set()
-        for b, ((i, j), d) in enumerate(zip(pairs, offsets, strict=True)):
-            forward = (i, j, tuple(np.where(pbc, d % lengths, d)))
-            reverse = (j, i, tuple(np.where(pbc, -d % lengths, -d)))
-            key = min(forward, reverse)
-            if (i == j and not any(forward[2])) or key in seen:
-                weights[b] = 0
-            elif forward == reverse:
-                weights[b] = 0.5
-            seen.add(key)
+def _path_weights(grid, pbc, pairs, offsets, shells):
+    r"""Group paths by their endpoints up to translation and reversal.
 
-    unwrapped = cells[:, None, :] + offsets
-    active = np.broadcast_to(weights > 0, (n_cells, n_bonds))
-    if not pbc.all():
-        inside = (unwrapped >= 0) & (unwrapped < grid.periods.diagonal())
-        active = active & np.all(pbc | inside, axis=-1)
-    source_cell, bonds = np.nonzero(active)
-    target_cell = grid.indices(unwrapped[active])
-    # A half-period template visits each pair twice. Store one representative.
-    keep = (weights[bonds] == 1) | (source_cell < target_cell)
-    return source_cell[keep], target_cell[keep], bonds[keep], weights
+    Each pair has unit total weight in its shortest shell. A path equal to
+    its reverse modulo the periods visits the same pair twice per orbit.
+    """
+
+    def image(d):
+        if grid.adjugate is not None:
+            return tuple((d @ grid.adjugate) % len(grid.coords))
+        return tuple(np.where(pbc, d % grid.periods.diagonal(), d))
+
+    groups = {}
+    for b, ((i, j), d) in enumerate(zip(pairs, offsets, strict=True)):
+        forward = (i, j, image(d))
+        reverse = (j, i, image(-d))
+        if i == j and not any(forward[2]):
+            continue
+        key = (min(forward, reverse), forward == reverse)
+        # Shells are in order of increasing length.
+        group = groups.setdefault(key, [])
+        if not group or shells[group[0]] == shells[b]:
+            group.append(b)
+
+    weights = np.zeros(len(pairs))
+    for (_, self_inverse), group in groups.items():
+        weights[group] = 1.0 / (len(group) * (2 if self_inverse else 1))
+    return weights
+
+
+def realize(grid, pbc, pairs, offsets, shells):
+    r"""Cell and bond indices for the paths inside the finite lattice."""
+    weights = (
+        np.ones(len(pairs))
+        if shells is None
+        else _path_weights(grid, pbc, pairs, offsets, shells)
+    )
+    bonds = np.flatnonzero(weights)
+    unwrapped = grid.coords[:, None, :] + offsets[bonds]
+    if pbc.all():
+        source = np.repeat(np.arange(len(grid.coords)), len(bonds))
+        target = grid.indices(unwrapped).ravel()
+        return source, target, np.tile(bonds, len(grid.coords)), weights
+
+    inside = (unwrapped >= 0) & (unwrapped < grid.periods.diagonal())
+    active = np.all(pbc | inside, axis=-1)
+    source, column = np.nonzero(active)
+    return source, grid.indices(unwrapped[active]), bonds[column], weights

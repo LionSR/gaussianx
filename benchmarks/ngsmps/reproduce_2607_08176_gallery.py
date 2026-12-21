@@ -121,9 +121,7 @@ def cylinder_hopping(
     Lx: int, Ly: int, *, pbc_y: bool = True
 ) -> tuple[jnp.ndarray, np.ndarray]:
     """Hopping matrix and site coordinates of an Lx x Ly cylinder or ladder (`site = x * Ly + y`)."""
-    geometry = lattice.Lattice.from_geometry(
-        np.eye(2), (Lx, Ly), pbc=(False, pbc_y), name="cylinder"
-    )
+    geometry = lattice.Lattice.rectangular((Lx, Ly), pbc=(False, pbc_y))
     return geometry.hopping_matrix(), geometry.positions
 
 
@@ -134,9 +132,7 @@ def extended_1d_coupling(
     coupling = g0 * np.eye(L)
     order = min(r_g, L // 2 if pbc else L - 1)
     if order > 0:
-        chain = lattice.Lattice.from_geometry(
-            [[1.0]], (L,), pbc=pbc, max_neighbor_order=order
-        )
+        chain = lattice.Lattice.rectangular((L,), pbc=pbc, shells=order)
         i, j = chain.sources, chain.targets
         d = chain.bond_vectors[chain.edge_bonds, 0]
         coupling[i, j] = coupling[j, i] = g0 / np.sqrt(1.0 + d**2)

@@ -1,14 +1,12 @@
 """Hubbard Hamiltonian and Slater variance components."""
 
-from collections.abc import Mapping
 from typing import NamedTuple
 
 import jax.numpy as jnp
-import numpy as np
 from jax import Array
 
 from ..gaussian import fermions
-from ..lattice import Lattice, PeriodicLattice
+from ..lattice import Hopping, Lattice, PeriodicLattice
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
 from .terms import OperatorSum, OperatorWord, fermion_quadratic_word
 
@@ -43,15 +41,17 @@ class Hubbard(NamedTuple):
         pbc: bool | tuple[bool, bool] = True,
         A_vec: Array | None = None,
     ) -> "Hubbard":
-        r"""Square Hubbard model with axial $-t$ and both diagonal $-t'$ bonds.
+        r"""Square Hubbard model with axial $-t$ and diagonal $-t'$ hopping.
 
-        Site $x L_y+y$ has no chemical potential or Hartree shift. Open and
-        periodic boundaries can be set independently, e.g. `pbc=(False, True)`
-        for a cylinder. Each pair counts once, including on a length-two axis.
-        A constant Cartesian vector potential dresses both shells.
+        The site index is $x L_y+y$. For a cylinder open along $x$, set
+        `pbc=(False, True)`. On a two-leg cylinder the two diagonal paths
+        between a pair of sites each have weight $1/2$.
+        The Hamiltonian has no chemical potential or Hartree shift.
         """
-        lattice = Lattice.from_geometry(np.eye(2), shape, pbc=pbc, max_neighbor_order=2)
-        return cls.from_lattice(lattice, U=U, t={0: t, 1: t_prime}, A_vec=A_vec)
+        if len(shape) != 2:
+            raise ValueError("A square lattice needs two lengths.")
+        lattice = Lattice.rectangular(shape, pbc=pbc, shells=2)
+        return cls.from_lattice(lattice, U=U, t=jnp.stack((t, t_prime)), A_vec=A_vec)
 
     @classmethod
     def from_lattice(
@@ -59,19 +59,16 @@ class Hubbard(NamedTuple):
         lattice: PeriodicLattice | Lattice,
         *,
         U: float | Array,
-        t: float | Array | Mapping[int, float | Array] = 1.0,
+        t: Hopping = 1.0,
         A_vec: Array | None = None,
     ) -> "Hubbard":
-        r"""Build a Hubbard model in the lattice's site order.
+        r"""Hubbard Hamiltonian in lattice site order.
 
-        Supply scalar or site-resolved $U$. For a `Lattice`, `t` can be a
-        scalar, one value per bond template, or a color mapping such as
-        `{0: 1.0, 1: -0.2}` for two neighbor shells. `PeriodicLattice`
-        accepts scalar or per-direction hopping. A vector potential `A_vec`
-        adds the phase $e^{i A\cdot d}$ along displacement $d$.
+        The interaction $U$ is uniform or site dependent. For a `Lattice`,
+        `t` is a scalar or a sequence of hoppings in shell or bond order.
+        For a `PeriodicLattice`, it is a scalar or one hopping per direction.
+        A vector potential `A_vec` adds the phase $e^{i A\cdot d}$ along $d$.
         """
-        if isinstance(t, Mapping) and isinstance(lattice, PeriodicLattice):
-            raise ValueError("Hopping by bond color requires a Lattice.")
         return cls(lattice.hopping_matrix(t=t, A_vec=A_vec), U)
 
     def with_potential(self, values: float | Array) -> "Hubbard":
