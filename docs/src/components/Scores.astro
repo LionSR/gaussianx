@@ -1,4 +1,5 @@
 ---
+import { sum } from "d3-array";
 import type { Experiment } from "../lib/experiments.ts";
 import type { Subject } from "../lib/schema.ts";
 import { unique, repo } from "../lib/files.ts";
@@ -15,6 +16,25 @@ const available = scored.length;
 const transpose = available > 0 && columns.length > Math.max(4, available);
 const unscored = transpose ? groups.filter((g) => g.exclusion) : [];
 const label = (k: string) => theories[k].label;
+// Every scored figure reports one dimensionless quantity, so its errors share a scale.
+// Only methods scored on all of the shared measurements are ranked.
+const shared = sum(scored, (g) => g.common);
+const ranking = Object.keys(task.theories)
+  .map((key) => {
+    const cells = scored.map((g) => g.scores[key]).filter((s) => s.count);
+    const count = sum(cells, (s) => s.count);
+    return {
+      key,
+      count,
+      error: sum(cells, (s) => s.mae! * s.count) / count,
+      within: sum(cells, (s) => s.within!),
+      reference: task.theories[key].coverage === "reference",
+    };
+  })
+  .filter((row) => row.count > 0 && row.count === shared)
+  .sort((a, b) => a.error - b.error);
+const largest = Math.max(...ranking.map((row) => row.error));
+const unranked = Object.keys(task.theories).filter((k) => !ranking.some((row) => row.key === k));
 const sample = (g: (typeof groups)[number]) =>
   g.methods
     ? g.common +
@@ -27,6 +47,31 @@ const lines = transpose
 const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 4 });
 ---
 
+{ranking.length > 1 && (
+  <div class="fig-ranking not-content">
+    <p>
+      <strong>Closest to experiment</strong> · mean absolute error, shorter is better
+    </p>
+    <ol>
+      {ranking.map((row) => (
+        <li class:list={{ reference: row.reference }}>
+          <span>
+            {label(row.key)}
+            {row.reference && <small>Reference</small>}
+          </span>
+          <span class="bar" style={`--share: ${row.error / largest}`} />
+          <span>
+            {row.error.toPrecision(2)}
+            <small>
+              {row.within} of {row.count} within error bars
+            </small>
+          </span>
+        </li>
+      ))}
+    </ol>
+    {unranked.length > 0 && <p>Not ranked: {unranked.map(label).join(", ")}.</p>}
+  </div>
+)}
 <details
   id={"scores-" + task.id}
   class="fig-scores"

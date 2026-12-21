@@ -22,7 +22,7 @@ hamiltonian: |-
   H_{\mathrm{QSK}} = -\frac{1}{2} \sum_{n,m=1}^N J_{nm} \sigma_n^z \sigma_m^z - g \sum_{n=1}^N \sigma_n^x - \sum_{n=1}^N h_n \sigma_n^z .
   $$
 
-  The $J_{nm}$ and $h_n$ are independent normal random numbers with zero mean, and $h_n$ has variance $h^2$. The paper mostly takes $h = 0$. For $J_{nm}$ the paper prints the variance $J/N$; the calculation uses $J^2/N$ and omits the constant terms $n = m$.
+  The $J_{nm}$ and $h_n$ are independent normal random numbers with zero mean, and $h_n$ has variance $h^2$. The paper mostly takes $h = 0$. For $J_{nm}$ the paper prints the variance $J/N$; the calculation draws $J_{nm} = J_{mn}$ with variance $J^2/N$ and omits the constant terms $n = m$.
 
 papers:
   - arxiv: 2204.02923v2
