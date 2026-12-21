@@ -9,8 +9,18 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import bosons, overlap
+from ..gaussian import bosons, fermions, overlap
+from ..lattice import (
+    Coupling,
+    Hopping,
+    Lattice,
+    PeriodicLattice,
+    coupling_matrix,
+    laplacian,
+    site_values,
+)
 from ..vqs import Coherent, TransformedState
+from .quadratic import one_body_matrix
 from .terms import (
     OperatorSum,
     bose_fermi_density_word,
@@ -167,7 +177,8 @@ class Holstein(NamedTuple):
     nearest_neighbor = staticmethod(_holstein_nearest_neighbor)
 
 
-@dataclass(frozen=True)
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, eq=False)
 class SpinBosonSystem:
     r"""Spin-1/2 sites coupled linearly to bosonic modes through $\sigma^x$.
 
@@ -187,40 +198,73 @@ class SpinBosonSystem:
     Omega: Array
     g: Array
 
+    @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        omega_0: Coupling,
+        omega_b: Coupling,
+        g: Coupling,
+        t: Coupling = 1.0,
+    ) -> SpinBosonSystem:
+        r"""One spin and oscillator per site with local $g_i\sigma_i^x x_i$.
+
+        The boson matrix has onsite frequencies `omega_b` and real hopping
+        $-t$. The spin transition frequencies are `omega_0`.
+        """
+        hopping = lattice.hopping_matrix(t=t)
+        if jnp.iscomplexobj(hopping):
+            raise ValueError("SpinBosonSystem requires real boson hopping.")
+        omega = hopping + jnp.diag(site_values(lattice, omega_b))
+        return cls(site_values(lattice, omega_0), omega, site_values(lattice, g))
+
     def __post_init__(self) -> None:
-        Om = jnp.asarray(self.Omega, dtype=jnp.float64)
-        if Om.ndim != 2 or Om.shape[0] != Om.shape[1] or Om.shape[0] < 1:
-            raise ValueError(f"Omega must be square (N_b, N_b), got shape {Om.shape}.")
-        n_b = Om.shape[0]
-        g = jnp.asarray(self.g, dtype=jnp.float64)
+        # eval_shape reconstructs the system with abstract leaves.
+        if isinstance(self.Omega, jax.ShapeDtypeStruct):
+            return
+        Om = jnp.asarray(self.Omega, dtype=float)
+        if Om.ndim < 2 or Om.shape[-2] != Om.shape[-1] or not Om.shape[-1]:
+            raise ValueError(
+                f"Expected Omega of shape (..., N_b, N_b), got {Om.shape}."
+            )
+        batch, n_b = Om.shape[:-2], Om.shape[-1]
+        g = jnp.asarray(self.g, dtype=float)
         if g.ndim == 0:
-            g = jnp.full((n_b,), g)
-        if g.shape[0] != n_b or g.ndim > 2:
-            raise ValueError(f"g must be scalar, ({n_b},) or ({n_b}, N), got shape {g.shape}.")
-        n = n_b if g.ndim == 1 else g.shape[1]
-        w0 = jnp.asarray(self.omega_0, dtype=jnp.float64)
+            g = jnp.full((*batch, n_b), g)
+        if g.shape == (*batch, n_b):
+            n = n_b
+        elif g.shape[:-1] == (*batch, n_b):
+            n = g.shape[-1]
+        else:
+            raise ValueError(
+                f"Expected one coupling per mode or mode-spin pair, got {g.shape}."
+            )
+        w0 = jnp.asarray(self.omega_0, dtype=float)
         if w0.ndim == 0:
-            w0 = jnp.full((n,), w0)
-        if w0.shape != (n,):
-            raise ValueError(f"omega_0 must be scalar or shape ({n},), got {w0.shape}.")
+            w0 = jnp.full((*batch, n), w0)
+        if w0.shape != (*batch, n):
+            raise ValueError(f"Expected one frequency per spin, got {w0.shape}.")
         object.__setattr__(self, "omega_0", w0)
-        object.__setattr__(self, "Omega", (Om + Om.T) / 2)
+        object.__setattr__(self, "Omega", (Om + Om.mT) / 2)
         object.__setattr__(self, "g", g)
 
     @property
     def coupling(self) -> Array:
         r"""Coupling matrix $g_{lj}$ of shape $(N_b, N)$."""
-        return jnp.diag(self.g) if self.g.ndim == 1 else self.g
+        if self.g.ndim == self.Omega.ndim:
+            return self.g
+        return self.g[..., :, None] * jnp.eye(self.n_modes, dtype=self.g.dtype)
 
     @property
     def n_sites(self) -> int:
         """Number of spins $N$."""
-        return int(self.omega_0.shape[0])
+        return int(self.omega_0.shape[-1])
 
     @property
     def n_modes(self) -> int:
         """Number of bosonic modes $N_b$."""
-        return int(self.Omega.shape[0])
+        return int(self.Omega.shape[-1])
 
 
 class SpinBoson(NamedTuple):
@@ -275,6 +319,49 @@ class DensityPhonon(NamedTuple):
     V: Array | None = None
     constant: float = 0.0
     sector = "bose_fermi"
+
+    @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        omega_b: Coupling,
+        g: Coupling,
+        t: Hopping = 1.0,
+        mu: Coupling | None = None,
+        A_vec: Array | None = None,
+        V: Coupling | None = None,
+        springs: Coupling | None = None,
+        spinful: bool = False,
+        U: Coupling | None = None,
+    ) -> DensityPhonon:
+        r"""Holstein model with one phonon per site.
+
+        The local terms are $\omega_i(x_i^2+p_i^2)/4 + g_i x_i n_i$,
+        including the zero-point energy. Each pair can also carry a density
+        interaction $V_{ij}n_i n_j$ and a spring $K_{ij}(x_i-x_j)^2/4$.
+        The vector potential acts on the fermions. With `spinful=True`,
+        $n_i$ is the total density of both spins and `U` adds
+        $U_i n_{i\downarrow} n_{i\uparrow}$. All down orbitals precede all up orbitals.
+        """
+        h = one_body_matrix(lattice, t, mu=mu, A_vec=A_vec)
+        K_p = jnp.diag(site_values(lattice, omega_b))
+        K_x = K_p if springs is None else K_p + laplacian(lattice, springs)
+        B = jnp.diag(site_values(lattice, g))
+        interaction = None if V is None else coupling_matrix(lattice, V)
+        if spinful:
+            h = fermions.spin_block_orbitals(h, h)
+            B = jnp.tile(B, (1, 2))
+            if interaction is not None:
+                interaction = jnp.tile(interaction, (2, 2))
+            if U is not None:
+                onsite = jnp.diag(site_values(lattice, U))
+                zero = jnp.zeros_like(onsite)
+                cross = jnp.block([[zero, onsite], [onsite, zero]])
+                interaction = cross if interaction is None else interaction + cross
+        elif U is not None:
+            raise ValueError("An onsite Hubbard interaction requires spinful=True.")
+        return cls(h, K_x, K_p, B, interaction)
 
     def energy(self, state):
         m = state.density_moments()

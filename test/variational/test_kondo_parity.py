@@ -167,6 +167,22 @@ def test_kondo_sites_restrict_the_dense_coupling_sum():
     np.testing.assert_allclose(values[0][1], values[1][1], atol=1e-11)
 
 
+def test_kondo_exchange_on_a_basis_site():
+    bath = lattice.Lattice.from_unit_cell([[1.0]], (2,), basis=[[0.0], [0.5]])
+    site = bath.site_index((1,), basis=0)
+    H = kp.sc_kondo_lattice(bath, U=0.0, J=1.2, impurity=site)
+
+    def energy(j, sign):
+        # A localized electron in the parity frame. At the impurity the
+        # two spinors give the singlet and a triplet component.
+        orbital = jnp.zeros(8).at[j].set(1).at[4 + j].set(sign)
+        return FermionGaussian.from_density(jnp.outer(orbital, orbital) / 2).expect(H)
+
+    np.testing.assert_allclose(
+        [energy(2, -1), energy(2, 1), energy(3, -1)], [-0.9, 0.3, 0.0], atol=1e-14
+    )
+
+
 def test_sc_kondo_bcs_seeds_and_parity_sectors():
     """`2501.05562`: the even sector holds a doublet and the odd sector a singlet, which wins at strong coupling."""
     N, U = 3, 2.0

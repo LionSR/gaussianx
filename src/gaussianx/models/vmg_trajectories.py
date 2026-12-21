@@ -48,7 +48,7 @@ import numpy as np
 
 from ..dynamics import max_abs, record_steps, rk4_step, strided
 from ..gaussian.overlap import continuous_logdet
-from ..lattice import PeriodicLattice
+from ..lattice import Lattice, PeriodicLattice
 
 # Diagonal shift of the metric in every projected solve. With smaller shifts the trajectories depend on roundoff.
 # One trajectory of the driven dimer (N_c = 4, gamma*dt = 1e-4, against the exact trajectory with the same noise):
@@ -97,8 +97,8 @@ class DrivenBoseHubbardSpec:
     edges : tuple[tuple[int, int], ...]
         Undirected nearest-neighbor bonds $\langle i, j \rangle$.
     sublattice_signs : tuple[float, ...]
-        Bipartite staggered phases $s_i = (-1)^{i_x + i_y} \in \{+1, -1\}$
-        defining the $\pi$-momentum mode $\hat{a}_\pi = N^{-1/2}\sum_i s_i \hat{a}_i$.
+        Signs $s_i \in \{+1, -1\}$ defining the staggered mode
+        $\hat{a}_\pi = N^{-1/2}\sum_i s_i \hat{a}_i$.
     """
 
     n_modes: int
@@ -199,7 +199,14 @@ class DrivenBoseHubbardSpec:
         r"""Construct a periodic 1D Bose–Hubbard ring of $L$ sites ($z = 2$, $J = zJ / 2$; $L = 2$ is the dimer, $J = zJ$)."""
         if L < 2:
             raise ValueError(f"1D chain length must be >= 2, got {L}.")
-        return cls._on_lattice(PeriodicLattice.chain(L), U=U, zJ=zJ, Delta=Delta, F=F, gamma=gamma)
+        return cls.from_lattice(
+            PeriodicLattice.chain(L),
+            U=U,
+            J=zJ / (1 if L == 2 else 2),
+            Delta=Delta,
+            F=F,
+            gamma=gamma,
+        )
 
     @classmethod
     def square_2d(
@@ -221,23 +228,40 @@ class DrivenBoseHubbardSpec:
         """
         if L < 2:
             raise ValueError(f"2D lattice side L must be >= 2, got {L}.")
-        return cls._on_lattice(PeriodicLattice.square(L, L), U=U, zJ=zJ, Delta=Delta, F=F, gamma=gamma)
+        return cls.from_lattice(
+            PeriodicLattice.square(L, L),
+            U=U,
+            J=zJ / (2 if L == 2 else 4),
+            Delta=Delta,
+            F=F,
+            gamma=gamma,
+        )
 
     @classmethod
-    def _on_lattice(
-        cls, lat: PeriodicLattice, *, U: float, zJ: float, Delta: float, F: float, gamma: float
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        J: float,
+        U: float = 0.0,
+        Delta: float = 0.0,
+        F: float = 0.0,
+        gamma: float = 1.0,
     ) -> "DrivenBoseHubbardSpec":
-        """Spec on the distinct bonds of `lat`, each carrying `zJ` divided by the number of distinct bonds per site."""
-        edges = lat.edges()
+        r"""Uniform drive and loss with hopping $-J$ per distinct neighboring pair.
+
+        The staggered mode uses `lattice.sublattice_signs()`. A `Lattice`
+        must be bipartite. A `PeriodicLattice` uses its coordinate checkerboard.
+        """
         return cls(
-            n_modes=lat.n_sites,
+            n_modes=lattice.n_sites,
             U=float(U),
             Delta=float(Delta),
             F=float(F),
-            J=float(zJ) * lat.n_sites / (2 * len(edges)),
+            J=float(J),
             gamma=float(gamma),
-            edges=tuple((int(i), int(j)) for i, j in edges),
-            sublattice_signs=tuple(float(s) for s in lat.sublattice_signs()),
+            edges=tuple((int(i), int(j)) for i, j in lattice.edges()),
+            sublattice_signs=tuple(float(s) for s in lattice.sublattice_signs()),
         )
 
 
