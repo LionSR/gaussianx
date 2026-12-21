@@ -119,18 +119,28 @@ def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: f
 
 def cylinder_hopping(Lx: int, Ly: int, *, pbc_y: bool = True) -> tuple[jnp.ndarray, np.ndarray]:
     """Hopping matrix and site coordinates of an Lx x Ly cylinder or ladder (`site = x * Ly + y`)."""
-    return lattice.rectangular_hopping((Lx, Ly), pbc=(False, pbc_y)), np.indices((Lx, Ly)).reshape(2, -1).T
+    geometry = lattice.Lattice.from_geometry(
+        np.eye(2), (Lx, Ly), pbc=(False, pbc_y), name="cylinder"
+    )
+    return geometry.hopping_matrix(), geometry.positions
 
 
 def extended_1d_coupling(L: int, g0: float, r_g: int, *, pbc: bool = True) -> np.ndarray:
     """Build 1D finite-range coupling matrix g_{lj} = g0 / sqrt(1 + d(l,j)^2) for d <= r_g."""
-    B = np.zeros((L, L), dtype=np.float64)
-    for l in range(L):
-        for j in range(L):
-            d = min(abs(l - j), L - abs(l - j)) if pbc else abs(l - j)
-            if d <= r_g:
-                B[l, j] = g0 / math.sqrt(1.0 + d * d)
-    return B
+    if pbc:
+        distances = sorted({min(d % L, (-d) % L) for d in range(1, r_g + 1)} - {0})
+    else:
+        distances = list(range(1, min(r_g, L - 1) + 1))
+    if not distances:
+        return g0 * np.eye(L, dtype=np.float64)
+    geometry = lattice.Lattice.from_geometry(
+        [[1.0]],
+        (L,),
+        pbc=pbc,
+        custom_edges=[(0, 0, (d,), d - 1) for d in distances],
+    )
+    amplitudes = [-g0 / math.sqrt(1.0 + d * d) for d in distances]
+    return g0 * np.eye(L, dtype=np.float64) + np.asarray(geometry.hopping_matrix(amplitudes))
 
 
 def localized_polaron_V(W_x: np.ndarray, B: np.ndarray, omega: float, *, pbc_1d: bool = False) -> np.ndarray:
