@@ -15,7 +15,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 | Layer 2 (operators and contractions) | `operator` (`terms`, `contraction`, analytic Hamiltonians, `fock_hubbard`) | Layers 0–2. |
 | Layer 3 (solvers, drivers, exact Fock, observables) | `solvers`, `minimizers/` (`lbfgs`, `riemannian`, `lcgs`), `driver/`, `fock/` (`spaces`, `compile`, `lift`, `solve`), `observable/`, `plotting` | Layers 0–3. `driver` must never import `fock`, `observable`, `models`, `tn`, or `ed`; `fock` must never import `driver`, `observable`, `models`, `tn`, or `ed`; `observable` must never import `models`, `tn`, or `ed`. |
 | Layer 4 (specialized models and workflows) | `models.*` (including `models/ising.py`), `experiment/` | Layers 0–4. |
-| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[quspin]` QuSpin) | Explicit import only; zero imports from core `gaussianx`. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
+| Optional leaf adapters | `tn/` (`[tn]` Quimb), `ed/` (`[quspin]` QuSpin) | Optional extras with deferred third-party imports; the rest of `gaussianx` never imports them. `tn` must never import `driver`, `models`, `observable`, or `ed`; `ed` must never import `driver`, `observable`, `models`, or `tn`. |
 
 Directory roles:
 
@@ -114,7 +114,7 @@ Use plain titles and direct technical prose in the README, guides, tutorials, an
 
 ## 5. Verification commands
 
-Run these checks before committing or updating a pull request:
+Run the checks that match what you changed. While working, run the test files that cover the change (`.venv/bin/python -m pytest -q test/<dir>/test_<name>.py`), once per change to the code. CI runs lint and the fast tier on pull requests that touch code, the full suite on `main` and nightly, and the documentation checks on every pull request, so a local run of a whole tier is optional; if you run one, run it once, at the end.
 
 ```sh
 # 1. Zero invalid escape sequences or SyntaxWarnings
@@ -125,38 +125,37 @@ uvx ruff check src test examples benchmarks
 
 # 3. Fast test tier, as run on pull requests (includes DAG, PyTree, and smooth-AD contracts).
 #    Mark a test `@pytest.mark.slow` when it takes more than about ten seconds; main and the
-#    nightly run execute the full suite (`pytest -q`).
+#    nightly run include those.
 .venv/bin/python -m pytest -q -m "not slow"
 
 # 4. Adapters to quimb and QuSpin, after a change to `tn/` or `ed/`
-#    (needs the `tn` and `quspin` extras; CI runs these nightly, not on pull requests).
+#    (needs the `tn` and `quspin` extras; CI runs test/ed on pull requests, test/tn only nightly).
 .venv/bin/python -m pytest -q test/tn test/ed
 
-# 5. Documentation and benchmark data (Node.js 26 LTS and uv)
+# 5. After a change to docs/, docstrings, benchmark data, or citation metadata (Node.js 26 LTS and uv)
 npm ci --prefix docs
 npm --prefix docs test
 npm --prefix docs run check
 npm --prefix docs run build
 
-# 6. Optional: memory staging and donation check (CPU or GPU)
+# 6. Optional, after a change to state donation or staging: memory check (CPU or GPU)
 .venv/bin/python benchmarks/methods/memory.py
 JAX_PLATFORMS=cuda .venv/bin/python benchmarks/methods/memory.py
 ```
 
 ## 6. Periodic architecture, unification, and HPC audits
 
-At the end of every major wave of new models or benchmarks, run a structured cleanup pass to consolidate shared primitives:
+At the end of every major wave of new models or benchmarks, run one structured cleanup pass to consolidate shared primitives:
 
 1. **Unify the models:** Inspect `src/gaussianx/models/` for repeated mathematical primitives (manifold retractions, Cayley/geodesic steps, L-BFGS/Krylov loops, Ramsey overlap pipelines, recoil operators, symmetry projections) and for kernels that the [reuse rule](#precision-devices-and-dependencies) already covers. Hoist the shared ones into Layers 0–3.
 2. **Empty the benchmarks of library code:** Apply the [directory roles](#1-package-layering-and-directory-boundaries) to Hamiltonian builders, analytical baselines, and correlation, conductance, and entropy post-processors.
-3. **Profile and match HPC hardware:** Benchmark wall time and memory before scaling (`CPU` vs `V100`/`P100` vs `MI300A`). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
+3. **Match HPC hardware:** [Profile before scaling](#running-benchmarks-profile-first-then-scale) on the available hardware (CPU, V100/P100, MI300A). Cancel redundant or queue-blocked runs and route jobs to the fastest available hardware for their linear-algebra profile (dense $O(n^3)$ Pfaffians and large-batch QSK on GPU/APU; moderate-size parallel scans on idle multi-core CPU nodes).
 4. **Keep every page self-contained and direct:** Audit user guides, benchmark pages, and API docstrings so each page states the physical system, ansatz, regime of validity, and comparison limits cleanly without promotional language.
 
 ## 7. Project scope
 
 - Neural tensor networks (`FeedforwardTNS`) and Rényi VMC live in separate repositories. Cross-benchmarks compare matched Hamiltonians, boundary conditions, units, and observables without adding a runtime dependency.
-- Optional tensor-network and external exact-diagonalization adapters (`gaussianx.tn` via `gaussianx[tn]`, `gaussianx.ed` via `gaussianx[quspin]`) must remain optional extras with deferred third-party imports and zero top-level imports in the core package.
-- The distribution name is `gaussianx`, imported as `gaussianx`. The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.
+- The table in [section 1](#1-package-layering-and-directory-boundaries) names the packages; the [API reference](https://sirui-lu.com/gaussianx/reference/gaussianx/) lists every module.
 
 ## 8. Citation and Agentic Publication Protocol
 
