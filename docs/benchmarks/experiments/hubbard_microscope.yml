@@ -210,7 +210,7 @@ comparison:
 
 audit:
   date: 2026-12-21
-  by: Codex (independent reviewer)
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_microscope/square/audit.md
-  digest: sha256:129385d5ffc37215
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
+  digest: sha256:a661b59afeefb96b
