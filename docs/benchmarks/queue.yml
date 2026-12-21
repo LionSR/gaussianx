@@ -713,13 +713,30 @@ runs:
     refs: [2204-fig5]
     needs: compute
     target:
-      spins: { measurement: disorder, side: paper }
+      spins: 150
       longitudinal_field: h/J = 0 to 1 in steps of 0.1
     baseline:
-      spins: { measurement: disorder, side: local }
-      longitudinal_field: h/J = 0, 0.2, 0.5, 1
+      spins: "150 (100 realizations, 130-step GCS cap; prior baseline 50 spins, 1000 realizations)"
+      longitudinal_field: h/J = 0 to 1 in steps of 0.1
     observables: [susceptibility per site, entropy slope]
     compare: Compare the crossover with the shorter scan at matching longitudinal fields.
+    result:
+      outcome: partial
+      evidence: https://github.com/LionSR/gaussianx/blob/main/benchmarks/qsk/fig5_finite_h.csv
+      finding: >-
+        Computed all 11 published longitudinal fields h/J = 0, 0.1, ..., 1 across g/J = 0, 0.1, ..., 3
+        at the published size N = 150 (100 realizations, 16,384 MC samples). Introducing h > 0 rounds
+        the transition kink smoothly: at g = 1.5J, chi_sg/N rises from 0.00830 +/- 0.00018 (h = 0)
+        to 0.09387 +/- 0.00150 (h = 1), while the C(N) peak drops and shifts from 0.08137 +/- 0.00011
+        at g = 1.5J (h = 0) to 0.03389 +/- 0.00022 at g = 1.1J (h = 1). Relative to the earlier N = 50
+        baseline at matching h, the h = 0 kink sharpens (chi_sg/N at 1.5J drops from 0.0233 to 0.00830,
+        C peak shifts from 0.0949 at 1.35J to 0.0814 at 1.5J) while the finite-h peaks stay closely aligned.
+      limits: >-
+        Uses 100 realizations (visible small-g sampling spread in C for g <= 0.6J) and a 130-step GCS cap
+        (90-100% capped at g <= 0.3J, 45-47% at h = 0, g = 1.4-1.5J; a 10-realization check at 500 steps
+        shifts peak C by <= 6e-5 bits/spin and g = 0.1J chi_sg/N by +0.0137). Compared by eye because
+        arXiv:2204.02923 publishes no numerical table for Fig. 5; our h = 0 peak sits slightly lower and
+        one grid step higher than the published plot (~0.087 at 1.4J by eye).
 
   mendonca-timing:
     group: basis

@@ -3,7 +3,7 @@ illustration: spins
 label: Spin glasses
 order: 230
 nav_title: Quantum spin glass
-scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins and 1000 realizations across 19 field values (15 of which lie on the published grid). Figure 5 uses {measurement:disorder.local} spins here and {measurement:disorder.paper} in the paper.
+scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins and 1000 realizations across 19 field values (15 of which lie on the published grid). Figure 5 uses the published 150 spins across all 11 longitudinal fields $h/J = 0, 0.1, \dots, 1$ with 100 realizations.
 
 intro: |-
   A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
@@ -14,7 +14,7 @@ papers:
     anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
     authors: Schindler et al. (2022)
     comparison: Figs. 1–6
-    coverage: "Up to 200 spins, {measurement:disorder} in Fig. 5"
+    coverage: "Up to 200 spins; Fig. 5 at published 150 spins (100 realizations); Figs. 3–4 omit 150 spins"
     references:
       2204-eq6: S0.E6
       2204-eq7: S0.E7
@@ -35,7 +35,6 @@ citation: |-
   P. M. Schindler, T. Guaita, T. Shi, E. Demler, and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [arXiv:2204.02923](https://arxiv.org/abs/2204.02923); T. Guaita, L. Hackl, T. Shi, E. Demler, and J. I. Cirac, *Generalization of group-theoretic coherent states for variational calculations*, Phys. Rev. Research **3**, 023090 (2021), [arXiv:2012.12162](https://arxiv.org/abs/2012.12162).
 
 measurements:
-  disorder: { metric: spins, local: 50, paper: 150 }
   entropy_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '50, 100, 150, 200' }
   slope_sizes: { metric: spins, local: '30, 50, 100, 200', paper: '30, 50, 100, 150, 200' }
 
@@ -64,7 +63,16 @@ notes:
 
       At $g = 0$, both CS and GCS reduce to a classical Ising minimization. Whereas the paper takes the best of about 10,000 random initial coherent states, we retain the best of 8; our search therefore misses the classical ground state in $3\%$, $6\%$, $11\%$, and $30\%$ of realizations for $N = 8, 12, 16, 22$, causing $\varepsilon(0)$ to reach $4.3 \times 10^{-3}$ at $N = 22$ where the paper shows zero. This offset reflects our restart budget rather than a limitation of the ansatz; CS likewise lies above the published error at $g = 0.1J$ ($1.9 \times 10^{-3}$ at $N = 22$).
 
-      Some GCS solves reach the 160-step cap before satisfying their $10^{-6}$ tolerance. On 64 realizations at $N = 12$ (`gcs_cap_check.csv`, `--exact-cap-check 160 640`), $42\%$ and $34\%$ of solves hit the 160-step cap at $g = 0.1$ and $0.25J$ and at most $5\%$ at other fields (the main shards do not store step counts, so cap rates at $N = 16$ and $22$ are unmeasured). Raising the cap to 640 steps leaves $2\%$ and $6\%$ of solves at the cap, while changing mean $E/N$ by at most $10^{-7}$ (largest single-realization change $2.5 \times 10^{-6}$), mean $\chi_{\mathrm{sg}}$ by at most $0.0013$ ($0.039$ for one realization), and $M_x$ by at most $0.004$, all well below the differences discussed for Figs. 1, 2, and 6.
+      Some GCS solves reach the 160-step cap before satisfying their $10^{-6}$ tolerance. On 64 realizations at $N = 12$ (`benchmarks/qsk/gcs_cap_check.csv`, `--exact-cap-check 160 640`), $42\%$ and $34\%$ of solves hit the 160-step cap at $g = 0.1$ and $0.25J$ and at most $5\%$ at other fields (the main shards do not store step counts, so cap rates at $N = 16$ and $22$ are unmeasured). Raising the cap to 640 steps leaves $2\%$ and $6\%$ of solves at the cap, while changing mean $E/N$ by at most $10^{-7}$ (largest single-realization change $2.5 \times 10^{-6}$), mean $\chi_{\mathrm{sg}}$ by at most $0.0013$ ($0.039$ for one realization), and $M_x$ by at most $0.004$, all well below the differences discussed for Figs. 1, 2, and 6.
+
+  - id: note-finite-h-step-cap-and-sampling
+    note: Finite-longitudinal-field step cap and disorder sample count
+    tags: [sampling, convergence]
+    refs: [2204-fig5]
+    body: |-
+      Figure 5 (`benchmarks/qsk/fig5_finite_h.csv`) uses the published system size $N = 150$ and full grids $h/J = 0, 0.1, \dots, 1$ (11 fields) and $g/J = 0, 0.1, \dots, 3$ (31 fields), averaged over `100` disorder realizations with `16,384` spin-1 Monte Carlo samples per realization (`--finite-h-size 150 --samples 100 --finite-h-shards 100 --mc-samples 16384`). The paper does not state $n_{\mathrm{samples}}$ for Fig. 5 (whereas Figs. 1, 2, and 6 state `1000`). At `100` realizations, single-site entropy spread ($\mathrm{SE}(S_2(1)) \approx 0.002\text{–}0.003$ bits for $g \le 0.6J$) produces visible curve jitter in the fitted slope $C(N)$ at small $g$.
+
+      Each GCS solve terminates at tolerance $5 \times 10^{-5}$ or `FINITE_H_GCS_MAX_STEPS = 130`, and the fraction hitting the cap is stored per $(h, g)$ in the `gcs_at_cap` column of `benchmarks/qsk/fig5_finite_h.csv`. Across all 341 $(h, g)$ points, 139 have nonzero `gcs_at_cap`: none reach the cap for $g \ge 1.8J$ (at any $h$) or for $g \ge 1.4J$ at $h \ge 0.4J$; at $h = 0$, $45\%$ hit the cap at $g = 1.4J$ and $47\%$ at $g = 1.5J$ (falling to $15\%$ and $8\%$ at $h = 0.1J$); and at $g = 0.1\text{–}0.3J$, $90\%\text{–}100\%$ hit the cap across all $h$. In a separate one-off 10-realization check at $N = 150, h = 0$ on one V100 GPU (not stored in the repository), raising the cap from 130 to 500 steps eliminated all capped solves for $g \ge 0.5J$ (dropping $60\% \to 0\%$ at $1.4J$ and $50\% \to 0\%$ at $1.5J$) while shifting mean $E/N$ by at most $4.7 \times 10^{-7}$, mean $\chi_{\mathrm{sg}}/N$ by at most $3.8 \times 10^{-6}$ for $g \ge 1.0J$, and $C(N)$ by at most $6 \times 10^{-5}$ bits/spin near the peak ($+2 \times 10^{-5}$ at $1.4J$, $+6 \times 10^{-5}$ at $1.5J$). At $g = 0.1\text{–}0.3J$, $10\%\text{–}40\%$ of solves still reached 500 steps, shifting $\chi_{\mathrm{sg}}/N$ by $+0.0137$ and $C(N)$ by $-0.0011$ bits/spin at $g = 0.1J$ (and one realization at $g = 0.7J$ shifted mean $\chi_{\mathrm{sg}}/N$ by $+0.0049$ and $C$ by $-0.0008$).
 
   - id: note-thermal-cs-sweep-and-a-new-disorder-draw
     note: Thermal CS sweep and a new disorder draw
@@ -72,9 +80,9 @@ notes:
     body: |-
       The earlier thermal CS cooling sweep initialized each temperature solely from the previous temperature's solution. Because the iteration relaxes the $z$ components to roughly $10^{-12}$ above the transition, they remained trapped near zero below it and left the sweep on the unstable paramagnet; on the present 64 realizations, that sweep leaves up to 27 realizations on the paramagnet at $g = 0.5$ ($T = 1.4$) and 30 at $g = 1.2$ ($T = 0.8$ and $1.0$), raising mean $F/N$ by up to $0.006$ and individual realizations by up to $0.05$. Each temperature now selects the lowest free energy among the previous solution perturbed by a finite random $z$ kick, the default initialization, and four seeded random starts (verified by `test_thermal_cs_cooling_sweep_leaves_the_paramagnet`).
 
-      In addition, the thermal stage now draws its couplings from an independent key so that it can run standalone (`--thermal-only`), making these 64 realizations a fresh disorder draw whose values differ from the earlier `thermal_qsk.csv` through both sampling and the updated solver.
+      In addition, the thermal stage now draws its couplings from an independent key so that it can run standalone (`--thermal-only`), making these 64 realizations a fresh disorder draw whose values differ from the earlier `benchmarks/qsk/thermal_qsk.csv` through both sampling and the updated solver.
 
-      For step caps, Thermal Chart B terminates at a gradient tolerance of $10^{-7}$ or 80,000 steps, while thermal CS terminates at a change below $10^{-10}$ or 20,000 steps. At $g = 0.5$, 9, 12, 13, 7, 6, 2, 1, and 1 of the 64 Thermal Chart B solves reach the cap across $T = 0.15$ to $2$; raising that cap from 20,000 to 80,000 steps (`thermal_qsk_lower_caps.csv` stores the 20,000-step run on the same realizations) shifts mean $F/N$ by at most $4.5 \times 10^{-4}$ and mean $\chi_{\mathrm{sg}}$ by at most $0.04$. All selected thermal CS solves converge at $g = 0.5$, whereas at $g = 1.2$, 1, 1, and 2 of the 64 solves reach the cap at $T = 0.15$, $0.25$, and $1$ (`n_at_step_cap` in `thermal_qsk.csv`).
+      For step caps, Thermal Chart B terminates at a gradient tolerance of $10^{-7}$ or 80,000 steps, while thermal CS terminates at a change below $10^{-10}$ or 20,000 steps. At $g = 0.5$, 9, 12, 13, 7, 6, 2, 1, and 1 of the 64 Thermal Chart B solves reach the cap across $T = 0.15$ to $2$; raising that cap from 20,000 to 80,000 steps (`benchmarks/qsk/thermal_qsk_lower_caps.csv` stores the 20,000-step run on the same realizations) shifts mean $F/N$ by at most $4.5 \times 10^{-4}$ and mean $\chi_{\mathrm{sg}}$ by at most $0.04$. All selected thermal CS solves converge at $g = 0.5$, whereas at $g = 1.2$, 1, 1, and 2 of the 64 solves reach the cap at $T = 0.15$, $0.25$, and $1$ (`n_at_step_cap` in `benchmarks/qsk/thermal_qsk.csv`).
 
 methods:
   - name: Spin glass and coherent-state papers · Methods and code
@@ -83,9 +91,9 @@ methods:
 
       We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
     modules: |-
-      `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk)
+      `gaussianx.models.qsk`, `gaussianx.geometry.spin_cartan`, `gaussianx.observable.entanglement`, `gaussianx.operator.SpinHamiltonian` · **Benchmark scripts:** [benchmarks/qsk](https://github.com/LionSR/gaussianx/tree/main/benchmarks/qsk) · **Saved data:** `benchmarks/qsk/fig1_energy.csv`, `benchmarks/qsk/fig2_chi_sg.csv`, `benchmarks/qsk/fig3_entropy.csv`, `benchmarks/qsk/fig4_C_vs_g.csv`, `benchmarks/qsk/fig5_finite_h.csv`, `benchmarks/qsk/thermal_qsk.csv`, `benchmarks/qsk/thermal_qsk_lower_caps.csv`, `benchmarks/qsk/gcs_cap_check.csv`, `benchmarks/qsk/published_fig2_left.csv`
     compute: |-
-      1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · exact comparisons at $N = 8$–$22$ (`1000` realizations; the stored data used a matrix-free restarted Lanczos solve, and the script now uses QuSpin, an optional dependency) about 350 core-hours on Intel Xeon CPUs, one core per shard · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
+      1× AMD MI300A GPU (float64) · 6,426.9 s (1 h 47 m) for full-scale $h = 0$ production ($N \le 200$, 1,000 disorder realizations, 16,384 spin-1 MC samples, `batch=256`, $O(N^2)$ memory; 4,637.0 s for $N = 200$) · exact comparisons at $N = 8$–$22$ (`1000` realizations; the stored data used a matrix-free restarted Lanczos solve, and the script now uses QuSpin, an optional dependency) about 350 core-hours on Intel Xeon CPUs, one core per shard · Fig. 5 $N = 150$ finite-$h$ sweep (`100` realizations × `11` longitudinal fields × `31` transverse fields, `16,384` MC samples, float64): 1,058 of 1,100 `(shard, h)` files in 3,759.2 Intel Xeon CPU core-hours (1 core per shard) plus the final 42 files in 0.45 NVIDIA V100 GPU-hours (1.8 CPU core-hours; 3:26–4:12 per 6-field shard; a one-off V100 vs. CPU check on one saved shard matched $\chi_{\mathrm{sg}}$ to $< 10^{-6}$ relative and $S_2$ to $< 8 \times 10^{-6}$ with identical `at_cap`) · local reduced-scale suite finishes in ~5.8 min on an 8-core CPU workstation (float64).
 
   - ledger:
       columns:
@@ -119,8 +127,8 @@ methods:
         - refs: [2204-fig5]
           paper: "`2204.02923`"
           description: Susceptibility and entropy in a longitudinal field
-          tags: [partial]
-          limits: [disorder]
+          tags: [compared, sampling, convergence]
+          detail: 100 realizations; 130-step GCS cap; compared by eye
         - refs: [2204-fig6]
           paper: "`2204.02923`"
           description: Transverse magnetization
@@ -136,7 +144,7 @@ methods:
       This benchmark reproduces Figs. 1–6 of Schindler et al. (2022) for the all-to-all transverse-field Quantum Sherrington–Kirkpatrick (QSK) spin glass using the pole-free Chart B manifold of spin-$1/2$ generalized coherent states (GCS) from Guaita et al. (2021), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, together with a Fixed-Ancilla Thermal Chart B extension.
 
   - text: |-
-      States are optimized with a division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) in $O(N^3)$ time and $O(N^2)$ memory, and subsystem Rényi-2 entropies are estimated with a spin-1 Monte Carlo purity estimator (`16,384` samples per realization). Because arXiv:2012.12162 is purely analytical with no numerical figures, all published panels come from arXiv:2204.02923. The largest runs reach $N = 200$ across $n_{\mathrm{samples}} = 1000$ disorder realizations in a total walltime of `6,426.9 s` on one AMD Instinct MI300A APU, while the QSK entropies use $N = 30, 50, 100, 200$ in place of the published $50, 100, 150, 200$ and Fig. 5 uses $N = 50$ instead of $150$.
+      States are optimized with a division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) in $O(N^3)$ time and $O(N^2)$ memory, and subsystem Rényi-2 entropies are estimated with a spin-1 Monte Carlo purity estimator (`16,384` samples per realization). Because arXiv:2012.12162 is purely analytical with no numerical figures, all published panels come from arXiv:2204.02923. The largest $h = 0$ runs reach $N = 200$ across $n_{\mathrm{samples}} = 1000$ disorder realizations in a total walltime of `6,426.9 s` on one AMD Instinct MI300A APU, the QSK entropies of Figs. 3–4 use $N = 30, 50, 100, 200$ in place of the published $50, 100, 150, 200$, and Fig. 5 uses the published $N = 150$ across $h/J = 0, 0.1, \dots, 1$ with `100` realizations.
 
 results:
   - section: Figure 1 — Ground-state energy accuracy and extensive GCS energy gain
@@ -169,7 +177,7 @@ results:
         image: schindler_2022_qsk/repro_fig2_chi_sg.webp
         alt: gaussianx Fig. 2 Susceptibility
       result: |-
-        We compute the spin-glass susceptibility $\chi_{\mathrm{sg}} = N^{-1}\sum_{n,m} \overline{\langle \sigma_n^z \sigma_m^z \rangle^2}$ (including the diagonal $n = m$ term). The left panel covers $N = 8, 12, 16, 22$ with `1000` realizations, as in the paper. At $g = J$, GCS gives $1.339 \pm 0.011$ against the exact $1.426 \pm 0.010$ at $N = 8$ and $2.519 \pm 0.036$ against $2.235 \pm 0.027$ at $N = 22$, while CS gives $1.817$ and $4.915$. Below $g = J$, our GCS susceptibility lies above the exact curve with a gap that grows with $N$: at $g = 0.75J$, GCS exceeds the exact value by $0.01$, $0.26$, $0.54$, and $0.88$ for $N = 8, 12, 16, 22$ (standard errors $0.03$–$0.05$), or up to $18\%$ ($5.79 \pm 0.05$ against $4.91$ at $N = 22$). Our Fig. 2 (left) differs from the published panel for both methods. Digitized from the arXiv source PNG and provisional until the digitized panel is committed with its digitizer (digitize-lib PR, pending; reading error $0.04$–$0.05$, $g = 0$ readings within $0.02$ of $N$), the published values at $g = 0.5J$ are $5.51$, $7.51$, and $10.72$ for ED at $N = 12, 16, 22$ (against our $5.11 \pm 0.05$, $7.04 \pm 0.06$, and $10.06 \pm 0.07$), and $5.17$, $6.97$, and $9.92$ for GCS (against our $5.59 \pm 0.05$, $7.60 \pm 0.05$, and $10.87 \pm 0.06$). Thus the ordering of the two methods reverses: the paper shows GCS below ED at all three sizes, whereas we obtain GCS above ED. At $g = J$, published ED lies below ours ($1.32$, $1.50$, and $2.06$ against $1.65$, $1.89$, and $2.24$; the $N = 12$ marker is only $45\%$ visible), and published GCS at $N = 22$ is $2.22$ against our $2.52$; at $g = 0$ and $0.1J$ the two agree within $0.13$, and $N = 8$ differs less. Because the ratio of the published curve to ours varies with $g$, neither a different normalization of $\chi_{\mathrm{sg}}$ (such as $1/(N-1)$ instead of $1/N$, or omitting the diagonal, which would shift $g = 0$ to $N - 1$) nor a rescaling of the coupling variance or of $g$ maps one onto the other at both $0.5J$ and $J$. The paper's stated Hamiltonian, coupling variance, and $\chi_{\mathrm{sg}}$ definition (diagonal included) match ours, and our exact values agree with dense diagonalization to $10^{-9}$ on checked realizations; the cause of the discrepancy remains open, and the queue check `schindler-exact-chi` lists the quantities to compare. The right panels plot $\chi_{\mathrm{sg}}/N$ over $g/J \in [1.0, 2.3]$ for $N = 20, 50, 100, 200$ (`1000` realizations each). At $N = 200$ (`1000` realizations), glassy order shifts from the Wigner semicircle mean-field edge $g_c^{\mathrm{CS}} = 2.0J$ down to $g_c^{\mathrm{GCS}} \approx 1.5J$ (the dotted line at $1.5J$ is placed by hand rather than fitted, while the data place the upturn between $1.45J$ and $1.5J$). Down to $1.5J$, GCS remains close to the paramagnetic baseline $1/N = 0.005$ ($0.00538$ at $2.0J$, $0.00567$ at $1.6J$, $0.00612$ at $1.5J$) before turning upward at $1.45J$ ($0.00739$) and $1.35J$ ($0.01631$), whereas CS rises immediately below $2.0J$ ($0.00501$ at $2.0J$, $0.01208$ at $1.75J$, $0.02915$ at $1.6J$, $0.04781$ at $1.5J$).
+        We compute the spin-glass susceptibility $\chi_{\mathrm{sg}} = N^{-1}\sum_{n,m} \overline{\langle \sigma_n^z \sigma_m^z \rangle^2}$ (including the diagonal $n = m$ term). The left panel covers $N = 8, 12, 16, 22$ with `1000` realizations, as in the paper. At $g = J$, GCS gives $1.339 \pm 0.011$ against the exact $1.426 \pm 0.010$ at $N = 8$ and $2.519 \pm 0.036$ against $2.235 \pm 0.027$ at $N = 22$, while CS gives $1.817$ and $4.915$. Below $g = J$, our GCS susceptibility lies above the exact curve with a gap that grows with $N$: at $g = 0.75J$, GCS exceeds the exact value by $0.01$, $0.26$, $0.54$, and $0.88$ for $N = 8, 12, 16, 22$ (standard errors $0.03$–$0.05$), or up to $18\%$ ($5.79 \pm 0.05$ against $4.91$ at $N = 22$). Our Fig. 2 (left) differs from the published panel for both methods. Digitized from the arXiv source PNG (`benchmarks/qsk/published_fig2_left.csv`, reading allowance $0.03\text{–}0.04$, $g = 0$ readings within $0.02$ of $N$), the published values at $g = 0.5J$ are $5.51$, $7.51$, and $10.72$ for ED at $N = 12, 16, 22$ (against our $5.11 \pm 0.05$, $7.04 \pm 0.06$, and $10.06 \pm 0.07$), and $5.17$, $6.97$, and $9.92$ for GCS (against our $5.59 \pm 0.05$, $7.60 \pm 0.05$, and $10.87 \pm 0.06$). Thus the ordering of the two methods reverses: the paper shows GCS below ED at all three sizes, whereas we obtain GCS above ED. At $g = J$, published ED lies below ours ($1.32$, $1.50$, and $2.06$ against $1.65$, $1.89$, and $2.24$; the $N = 12$ marker is only $45\%$ visible), and published GCS at $N = 22$ is $2.22$ against our $2.52$; at $g = 0$ and $0.1J$ the two agree within $0.13$, and $N = 8$ differs less. Because the ratio of the published curve to ours varies with $g$, neither a different normalization of $\chi_{\mathrm{sg}}$ (such as $1/(N-1)$ instead of $1/N$, or omitting the diagonal, which would shift $g = 0$ to $N - 1$) nor a rescaling of the coupling variance or of $g$ maps one onto the other at both $0.5J$ and $J$. The paper's stated Hamiltonian, coupling variance, and $\chi_{\mathrm{sg}}$ definition (diagonal included) match ours, and our exact values agree with dense diagonalization to $10^{-9}$ on checked realizations; the cause of the discrepancy remains open, and the queue check `schindler-exact-chi` lists the quantities to compare. The right panels plot $\chi_{\mathrm{sg}}/N$ over $g/J \in [1.0, 2.3]$ for $N = 20, 50, 100, 200$ (`1000` realizations each). At $N = 200$ (`1000` realizations), glassy order shifts from the Wigner semicircle mean-field edge $g_c^{\mathrm{CS}} = 2.0J$ down to $g_c^{\mathrm{GCS}} \approx 1.5J$ (the dotted line at $1.5J$ is placed by hand rather than fitted, while the data place the upturn between $1.45J$ and $1.5J$). Down to $1.5J$, GCS remains close to the paramagnetic baseline $1/N = 0.005$ ($0.00538$ at $2.0J$, $0.00567$ at $1.6J$, $0.00612$ at $1.5J$) before turning upward at $1.45J$ ($0.00739$) and $1.35J$ ($0.01631$), whereas CS rises immediately below $2.0J$ ($0.00501$ at $2.0J$, $0.01208$ at $1.75J$, $0.02915$ at $1.6J$, $0.04781$ at $1.5J$).
 
   - section: Figure 3 — Subsystem Rényi-2 entanglement entropy and random WGS variance audit
 
@@ -217,7 +225,7 @@ results:
         image: schindler_2022_qsk/repro_fig5_finite_h.webp
         alt: gaussianx Fig. 5 Finite h
       result: |-
-        The plot shows the spin-glass susceptibility per site $\chi_{\mathrm{sg}}/N$ (solid, left axis) and entropy slope $C(N)$ (dashed, right axis) versus $g/J$ for longitudinal disorder $h/J \in \{0, 0.2, 0.5, 1.0\}$ at $N = 50$ (`1000` realizations; published Fig. 5 uses $N = 150$, and our $N = 150$ run is pending). Introducing $h > 0$ rounds the transition kink: near $g \approx 1.5J$, $\chi_{\mathrm{sg}}/N$ rises from $0.0233$ ($h = 0$) to $0.1149$ ($h = 1.0$), while the peak of $C(N)$ drops from $0.0949$ ($h = 0$) to $0.0325$ ($h = 1.0$).
+        The plot shows the spin-glass susceptibility per site $\chi_{\mathrm{sg}}/N$ (green squares, left axis) and entropy slope $C(N)$ (blue circles, right axis) versus $g/J \in [0, 3]$ (step $0.1$) for all 11 published longitudinal disorder strengths $h/J = 0, 0.1, \dots, 1.0$ (dark to light) at the published size $N = 150$, averaged over `100` disorder realizations with `16,384` spin-1 MC samples per realization (`benchmarks/qsk/fig5_finite_h.csv`). Because the paper publishes no numerical table for Fig. 5, the comparison with the published panel is by eye. Introducing $h > 0$ rounds the $h = 0$ transition kink smoothly, with no secondary transition signature at finite $h$: at $g = 1.5J$, $\chi_{\mathrm{sg}}/N$ rises monotonically from $0.00830 \pm 0.00018$ ($h = 0$, just above the $1/N = 0.00667$ paramagnetic floor) through $0.00900 \pm 0.00012$ ($h = 0.1$), $0.01262 \pm 0.00035$ ($h = 0.2$), and $0.03368 \pm 0.00077$ ($h = 0.5$) to $0.09387 \pm 0.00150$ ($h = 1.0$), while at $g = 1.4J$ it rises from $0.01280 \pm 0.00059$ ($h = 0$) to $0.11086 \pm 0.00172$ ($h = 1.0$). Across the same sequence of $h/J$, the peak of $C(N)$ drops and shifts to smaller $g$: from $0.08137 \pm 0.00011$ at $g = 1.5J$ ($h = 0$; $0.07952 \pm 0.00026$ at $g = 1.4J$), through $0.07625 \pm 0.00029$ at $1.4J$ ($h = 0.1$), $0.06809 \pm 0.00015$ at $1.4J$ ($h = 0.2$), and $0.05046 \pm 0.00029$ at $1.3J$ ($h = 0.5$), down to $0.03389 \pm 0.00022$ at $1.1J$ ($h = 1.0$); at $g = 3.0J$ and $h = 0$, $C = 0.02032 \pm 0.00002$ bits/spin matches the large-$g$ PT2 value ($0.01993$). Relative to the published plot (read by eye), our $h = 0$ peak sits slightly lower and one grid step higher in $g$ ($0.0814$ at $1.5J$ and $0.0795$ at $1.4J$ versus about $0.087$ at $1.4J$ and $0.081$ at $1.5J$ in the published figure). Compared with our earlier $N = 50$ scan (`1000` realizations at $h/J \in \{0, 0.2, 0.5, 1.0\}$), moving to $N = 150$ sharpens the $h = 0$ kink ($\chi_{\mathrm{sg}}/N$ at $1.5J$ falls from $0.0233$ to $0.00830$ and the $C(N)$ peak shifts from $0.0949$ at $1.35J$ to $0.0814$ at $1.5J$), while the finite-$h$ peaks remain closely aligned ($0.0698 \to 0.0681$ at $h = 0.2$, $0.0515 \to 0.0505$ at $h = 0.5$, $0.0325 \to 0.0339$ at $h = 1.0$). See the [note on the finite-$h$ step cap and sampling](#note-finite-h-step-cap-and-sampling) for the stored `gcs_at_cap` rates and small-$g$ sampling spread.
 
   - section: Fig. 6 · Total transverse magnetization $M_x$
     id: figure-s1-total-transverse-magnetization-m_x
@@ -259,20 +267,22 @@ comparison:
         [Figs. 3–4](qsk/fig3_4_entropy.pdf), [field, magnetization, and thermal checks](qsk/fig5_finite_h_and_thermal.pdf))
         across $N=8$–$200$. The last plot compares (a) with [Fig. 5][spins.2204-fig5] and (b) with
         [Fig. 6][spins.2204-fig6], while panels (c–d) test the thermal extension. [GPU Slurm script](qsk/submit_slurm.sh)
-      coverage: spins.2204-fig5
+      coverage: spins.2204-fig3
       limits: >-
-        **Fig. 5 uses 50 of 150 spins, and the QSK entropies of Fig. 3 use 30 in place of 150;
-        exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins on 19 of 31 field values.**
-        Larger runs use `N=20, 30, 50, 100, 200`, `1000` disorder realizations, and `16,384` spin-1 MC
-        samples on an AMD Instinct MI300A APU in `6,426.9 s`. The calculation reproduces the Fig. 1
-        error peaks at $N=8$–$22$ (`1000` samples; CS $0.029 \to 0.024$, GCS $0.0047 \to 0.0034$),
-        the PT2 energy gain $(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N \to 0.04155$ at $N=100$ (within
-        $0.7\%$ of PT2), the shift of the $N=200$ $\chi_{\mathrm{sg}}/N$ kink from
-        $g_c^{\mathrm{CS}}=2J$ to $g_c^{\mathrm{GCS}}\approx 1.45$–$1.5J$ (the plotted marker at
-        $1.5J$ is placed by hand), the sharpening of the $C(N)$ peak up to $N=200$
-        ($g=1.20\to 1.45J$), the finite-$h$ crossover ($N=50$, `1000` samples), $M_x$, and the
-        Fixed-Ancilla Thermal Chart B extension ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}$ on all
-        `1,152` solves, $F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on `1,151`). Whereas
+        **The QSK entropies of Figs. 3–4 use 30 in place of 150 spins; Fig. 5 uses the published
+        150 spins across $h/J = 0, 0.1, \dots, 1$ with 100 realizations (130-step GCS cap;
+        compared by eye); exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins on
+        19 of 31 field values.**
+        Larger $h = 0$ runs use `N=20, 30, 50, 100, 200`, `1000` disorder realizations, and
+        `16,384` spin-1 MC samples on an AMD Instinct MI300A APU in `6,426.9 s`. The calculation
+        reproduces the Fig. 1 error peaks at $N=8$–$22$ (`1000` samples; CS $0.029 \to 0.024$,
+        GCS $0.0047 \to 0.0034$), the PT2 energy gain $(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N \to
+        0.04155$ at $N=100$ (within $0.7\%$ of PT2), the shift of the $N=200$ $\chi_{\mathrm{sg}}/N$
+        kink from $g_c^{\mathrm{CS}}=2J$ to $g_c^{\mathrm{GCS}}\approx 1.45$–$1.5J$ (the plotted
+        marker at $1.5J$ is placed by hand), the sharpening of the $C(N)$ peak up to $N=200$
+        ($g=1.20\to 1.45J$), the finite-$h$ crossover ($N=150$, `100` realizations, 11 fields),
+        $M_x$, and the Fixed-Ancilla Thermal Chart B extension ($F_{\mathrm{ED}}\le F_{\mathrm{TB}}$
+        on all `1,152` solves, $F_{\mathrm{TB}}\le F_{\mathrm{CS}}$ on `1,151`). Whereas
         [Eq. (21)][spins.2204-eq21] states $\mathrm{Var}=1/N$ ($C=0.1691$), the lower panel of
         [Fig. 3][spins.2204-fig3] is consistent across all four sizes with an inferred variance of
         $1/(2N)$ ($C=0.0874$ bits/spin); both ensembles are plotted (`2012.12162` is purely
