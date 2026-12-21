@@ -1,6 +1,6 @@
 # Spin correlations in three Fermi–Hubbard experiments
 
-How much of the observed spin correlation can be obtained from a thermal sum of Slater determinants? [Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) tested this construction on the spinless $t$–$V$ model. We use GaussianX to test its proposed application to the spinful Hubbard model. The equilibrium comparisons cover selected observables in three experiments.
+[Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) tested a thermal sum of Slater determinants on the spinless $t$–$V$ model. We use GaussianX to apply this construction to the spinful Hubbard model and compare short-range spin correlations with two experiments. A third comparison tests the effect of virtual hopping on the spin observable in an equilibrium spin model.
 
 | Result | Experiment | Finding |
 |---|---|---|
@@ -15,7 +15,9 @@ In every comparison the measurements come from the authors’ tables. The figure
 
 ## Reproduction
 
-From the repository root, create a Python 3.14 environment. The versions below use the JAX interface required by `fermix` 0.2.0. QuSpin is needed for the finite-cell reference, and `openpyxl` is needed only to import the cooling workbook.
+The checkout contains the extracted measurements, numerical summaries and published panels. After installation, the comparisons and all eight theory panels can be rebuilt offline. The original source tables and papers are needed only to repeat the extraction or check the published illustrations.
+
+From the repository root, create a Python 3.14 environment. The versions below use the JAX interface required by `fermix` 0.2.0. QuSpin is needed to recompute the finite-cell reference, and `openpyxl` is needed only to import the cooling workbook.
 
 ```sh
 uv venv --python 3.14
@@ -29,7 +31,17 @@ python cooling/compare.py --check
 python bounds.py --check
 ```
 
-These commands verify the density fits, all pointwise comparisons and the two inequalities from the supplied measurements and numerical summaries. To check a solver on a small sector from the Hamiltonian, run
+These commands verify the density fits, all pointwise comparisons and the two inequalities. To render all eight theory panels as PDF and WebP files, install Poppler and run the following in the same directory.
+
+```sh
+python square/figure.py --pdf figures --assets figures
+python frustration/plot.py --output figures --assets figures
+python cooling/figure.py --pdf figures --assets figures
+```
+
+The eight theory panels were rendered with Matplotlib 3.11.2, Poppler 26.12.0 and Pillow 13.0.0. The installed fonts and rendering libraries can affect the output pixels. Numerical checks use the tables.
+
+To check all four solvers directly from the Hamiltonian, run
 
 ```sh
 OMP_NUM_THREADS=1 python short_range/sectors.py

@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import matplotlib as mpl
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
@@ -112,7 +112,8 @@ def figure(data, predictions, method):
         "axes.labelcolor": "black", "text.color": "black", "axes.linewidth": 0.59,
         "xtick.labelsize": 6.2, "ytick.labelsize": 6.2, "savefig.pad_inches": 0.04,
     }):
-        fig = plt.figure(figsize=(338/72, 117/72), layout="none")
+        # A GUI window can round the page dimensions to whole screen pixels.
+        fig = Figure(figsize=(4.69, 1.62), layout="none")
         fig.text(0.012, 0.897, "a", fontsize=7.6, weight="bold")
         off_scale = 0
         for j, (starts, temp) in enumerate(zip(PROFILES, ("0.27", "0.41", "0.55"), strict=True)):
