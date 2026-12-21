@@ -77,11 +77,24 @@ The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R
 
 In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleaved conventions use $I \otimes \sigma^y$. Always **permute both axes** when importing interleaved matrices, because a single-mode test cannot detect this ordering mismatch.
 
-## Periodic crystals
+## Lattice coordinates and hopping
 
-`lattice.Lattice` stores primitive vectors $a_\alpha$ as rows of $A$ and fractional basis coordinates $f_b$. The Cartesian position of basis site $b$ in integer cell $n$ is $r_{n,b}=(n+f_b)A$, and sites are ordered by cell and then basis index. `from_geometry` accepts Cartesian site offsets, per-axis open or periodic boundaries, automatic neighbor shells, and colored custom edges. Realized edges are stored directly and mapped to unit-cell bond templates for hopping amplitudes and Bloch multiplicities. Integer supercell vectors are also rows; the absolute determinant of their matrix is the number of cells.
+In `lattice.Lattice`, the rows of $A$ are primitive vectors $a_\alpha$. Site $b$ in integer cell $n$ has fractional offset $f_b$ and Cartesian position $r_{n,b}=(n+f_b)A$. The basis index varies fastest. Rectangular cells follow row-major order, so a square grid with one site per cell has site index $xL_y+y$.
 
-A bond $(b,b',\delta)$ connects $b$ in cell $n$ to $b'$ in cell $n+\delta$, with displacement $d=(\delta+f_{b'}-f_b)A$. Real-space hopping includes both $-t e^{iA_{\mathrm{ext}}\cdot d}|n+\delta,b'\rangle\langle n,b|$ and its adjoint. Dimensionless and Cartesian momenta obey $q_\alpha=a_\alpha\cdot k$, and reciprocal vectors satisfy $a_\alpha\cdot b_\beta=2\pi\delta_{\alpha\beta}$. `bloch_hopping` uses the periodic gauge, including the full basis displacement in $e^{iq\cdot(\delta+f_{b'}-f_b)}$.
+| Constructor | Site coordinates | Bond convention |
+|---|---|---|
+| `Lattice.from_geometry` | Cartesian `site_offsets` | One link per distinct pair. Open faces cut links. Periodic wrapping drops self-links and keeps the first template for each pair. Automatic shells start at color 0, shortest first. |
+| `Lattice.from_unit_cell` | Fractional `basis` | Each listed bond and its adjoint contribute in every cell, including repeated paths and paths back to the same site. |
+
+A template $(b,b',\delta)$ has integer cell offset $\delta$ and unwrapped displacement $d=(\delta+f_{b'}-f_b)A$. Custom edges in `from_geometry` specify $d$ directly. With a uniform vector potential $A_{\mathrm{ext}}$, the entry at **target row, source column** is $-t\exp(i A_{\mathrm{ext}}\cdot d)$ and the reverse entry is its conjugate. For a link equal to its own reverse modulo the periods, `from_geometry` gives each path half weight. A two-site ring with real $t$ and phase $\phi$ therefore has hopping $-t\cos\phi$. An open dimer has a single directed path and its adjoint.
+
+For a periodic supercell with integer rows $S$, the number of cells is $N_c=|\det S|$. Reciprocal vectors satisfy $a_\alpha\cdot b_\beta=2\pi\delta_{\alpha\beta}$. The dimensionless row $q$ in `q_grid` and Cartesian momentum $k$ in `momenta` obey $q_\alpha=a_\alpha\cdot k$ and $S q^T\in 2\pi\mathbb{Z}^d$. For each sublattice, the Fourier matrix is $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$. In $F H F^\dagger$ a directed bond with weight $w$ contributes
+
+$$
+\Delta H_{b'b}(k)=-w t\exp\!\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
+$$
+
+The phase includes both basis offsets. `bloch_hopping` takes Cartesian $k$, and `dispersion` returns the one-particle energies in grid order.
 
 ## Gaussian reference
 

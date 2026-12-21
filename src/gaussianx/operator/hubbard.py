@@ -1,12 +1,14 @@
 """Hubbard Hamiltonian and Slater variance components."""
 
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ..gaussian import fermions
-from ..lattice import Lattice, PeriodicLattice, open_chain_hopping
+from ..lattice import Lattice, PeriodicLattice
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
 from .terms import OperatorSum, OperatorWord, fermion_quadratic_word
 
@@ -36,34 +38,20 @@ class Hubbard(NamedTuple):
         shape: tuple[int, int],
         *,
         U: float | Array,
-        t: float = 1.0,
-        t_prime: float = 0.0,
-        pbc: bool = True,
-    ):
+        t: float | Array = 1.0,
+        t_prime: float | Array = 0.0,
+        pbc: bool | tuple[bool, bool] = True,
+        A_vec: Array | None = None,
+    ) -> "Hubbard":
         r"""Square Hubbard model with axial $-t$ and both diagonal $-t'$ bonds.
 
-        Uses site index $x L_y + y$, one entry per directed pair, periodic in both
-        directions if `pbc` is `True` and open otherwise. Includes no $-\mu$ term
-        or Hartree shift. Coincident periodic neighbors on a length-two axis count
-        once. For complex hoppings supply an explicit Hermitian hopping matrix.
+        Site $x L_y+y$ has no chemical potential or Hartree shift. Open and
+        periodic boundaries can be set independently, e.g. `pbc=(False, True)`
+        for a cylinder. Each pair counts once, including on a length-two axis.
+        A constant Cartesian vector potential dresses both shells.
         """
-
-        dtype = jnp.result_type(t, t_prime, 1.0)
-
-        def adjacent(L):
-            if L <= 1:
-                return jnp.zeros((L, L), dtype=dtype)
-            if pbc:
-                return PeriodicLattice.chain(L).adjacency_matrix(dtype=dtype)
-            return -open_chain_hopping(L, t=1.0, dtype=dtype)
-
-        Lx, Ly = shape
-        A, B = adjacent(Lx), adjacent(Ly)
-        H = -t * (
-            jnp.kron(A, jnp.eye(Ly, dtype=dtype))
-            + jnp.kron(jnp.eye(Lx, dtype=dtype), B)
-        )
-        return cls(H - t_prime * jnp.kron(A, B), U)
+        lattice = Lattice.from_geometry(np.eye(2), shape, pbc=pbc, max_neighbor_order=2)
+        return cls.from_lattice(lattice, U=U, t={0: t, 1: t_prime}, A_vec=A_vec)
 
     @classmethod
     def from_lattice(
@@ -71,10 +59,20 @@ class Hubbard(NamedTuple):
         lattice: PeriodicLattice | Lattice,
         *,
         U: float | Array,
-        t: float | Array = 1.0,
+        t: float | Array | Mapping[int, float | Array] = 1.0,
+        A_vec: Array | None = None,
     ) -> "Hubbard":
-        r"""Build a `Hubbard` model matching `lattice`'s exact site ordering via `lattice.hopping_matrix(t=t)`."""
-        return cls(lattice.hopping_matrix(t=t), U)
+        r"""Build a Hubbard model in the lattice's site order.
+
+        Supply scalar or site-resolved $U$. For a `Lattice`, `t` can be a
+        scalar, one value per bond template, or a color mapping such as
+        `{0: 1.0, 1: -0.2}` for two neighbor shells. `PeriodicLattice`
+        accepts scalar or per-direction hopping. A vector potential `A_vec`
+        adds the phase $e^{i A\cdot d}$ along displacement $d$.
+        """
+        if isinstance(t, Mapping) and isinstance(lattice, PeriodicLattice):
+            raise ValueError("Hopping by bond color requires a Lattice.")
+        return cls(lattice.hopping_matrix(t=t, A_vec=A_vec), U)
 
     def with_potential(self, values: float | Array) -> "Hubbard":
         r"""Add $\sum_i v_i(n_{i\downarrow}+n_{i\uparrow})$ to the Hamiltonian.

@@ -117,7 +117,9 @@ def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: f
 # ---------------------------------------------------------------------------
 
 
-def cylinder_hopping(Lx: int, Ly: int, *, pbc_y: bool = True) -> tuple[jnp.ndarray, np.ndarray]:
+def cylinder_hopping(
+    Lx: int, Ly: int, *, pbc_y: bool = True
+) -> tuple[jnp.ndarray, np.ndarray]:
     """Hopping matrix and site coordinates of an Lx x Ly cylinder or ladder (`site = x * Ly + y`)."""
     geometry = lattice.Lattice.from_geometry(
         np.eye(2), (Lx, Ly), pbc=(False, pbc_y), name="cylinder"
@@ -125,22 +127,20 @@ def cylinder_hopping(Lx: int, Ly: int, *, pbc_y: bool = True) -> tuple[jnp.ndarr
     return geometry.hopping_matrix(), geometry.positions
 
 
-def extended_1d_coupling(L: int, g0: float, r_g: int, *, pbc: bool = True) -> np.ndarray:
+def extended_1d_coupling(
+    L: int, g0: float, r_g: int, *, pbc: bool = True
+) -> np.ndarray:
     """Build 1D finite-range coupling matrix g_{lj} = g0 / sqrt(1 + d(l,j)^2) for d <= r_g."""
-    if pbc:
-        distances = sorted({min(d % L, (-d) % L) for d in range(1, r_g + 1)} - {0})
-    else:
-        distances = list(range(1, min(r_g, L - 1) + 1))
-    if not distances:
-        return g0 * np.eye(L, dtype=np.float64)
-    geometry = lattice.Lattice.from_geometry(
-        [[1.0]],
-        (L,),
-        pbc=pbc,
-        custom_edges=[(0, 0, (d,), d - 1) for d in distances],
-    )
-    amplitudes = [-g0 / math.sqrt(1.0 + d * d) for d in distances]
-    return g0 * np.eye(L, dtype=np.float64) + np.asarray(geometry.hopping_matrix(amplitudes))
+    coupling = g0 * np.eye(L)
+    order = min(r_g, L // 2 if pbc else L - 1)
+    if order > 0:
+        chain = lattice.Lattice.from_geometry(
+            [[1.0]], (L,), pbc=pbc, max_neighbor_order=order
+        )
+        i, j = chain.sources, chain.targets
+        d = chain.bond_vectors[chain.edge_bonds, 0]
+        coupling[i, j] = coupling[j, i] = g0 / np.sqrt(1.0 + d**2)
+    return coupling
 
 
 def localized_polaron_V(W_x: np.ndarray, B: np.ndarray, omega: float, *, pbc_1d: bool = False) -> np.ndarray:
