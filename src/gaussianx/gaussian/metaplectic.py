@@ -28,9 +28,9 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
+from jax.scipy.linalg import expm, solve_triangular
 
-from . import bosons, fermions, overlap, pfaffian
+from . import _batch, bosons, fermions, overlap, pfaffian
 
 # ---------------------------------------------------------------------------
 # Internal helpers (Layer-0 pure)
@@ -503,6 +503,184 @@ def metaplectic_overlap(g1: MetaplecticElement, g2: MetaplecticElement) -> Array
     return metaplectic_vacuum_amplitude(metaplectic_compose(metaplectic_inverse(g1), g2))
 
 
+@jax.custom_jvp
+def _continuous_logdet_rhp(X: Array) -> Array:
+    r"""Continuous $\ln\det(X)$ for complex matrices with strictly positive-definite Hermitian part.
+
+    Writes $X = H + i S$ with $H = \frac{1}{2}(X + X^\dagger) \succ 0$ and Hermitian
+    $S = \frac{1}{2i}(X - X^\dagger)$, factors $H = L L^\dagger$, and evaluates
+    $\ln\det(X) = 2\sum_k \ln L_{kk} + \sum_k \ln(1 + i \lambda_k(L^{-1} S L^{-\dagger}))$.
+    Avoids branch cuts across $\mathrm{Re}(\det X) < 0$ and carries a degeneracy-free JVP.
+    """
+    H = 0.5 * (X + X.conj().mT)
+    S = -0.5j * (X - X.conj().mT)
+    L = jnp.linalg.cholesky(H)
+    W = solve_triangular(L, S, lower=True)
+    C = solve_triangular(L, W.conj().mT, lower=True)
+    C = 0.5 * (C + C.conj().mT)
+    # Shift by I to avoid GPU all-zero eigvalsh NaN bug (same guard as overlap._continuous_logdet).
+    shifted = jnp.linalg.eigvalsh(jnp.eye(C.shape[-1], dtype=C.dtype) + C)
+    logdet_H = 2.0 * jnp.sum(
+        jnp.log(jnp.real(jnp.diagonal(L, axis1=-2, axis2=-1))), axis=-1
+    )
+    return logdet_H + jnp.sum(jnp.log(1.0 + 1j * (shifted - 1.0)), axis=-1)
+
+
+@_continuous_logdet_rhp.defjvp
+def _continuous_logdet_rhp_jvp(primals, tangents):
+    (X,), (dX,) = primals, tangents
+    val = _continuous_logdet_rhp(X)
+    return val, jnp.linalg.trace(jnp.linalg.solve(X, dX)).astype(val.dtype)
+
+
+def _star_basis(M_real: Array, cdtype) -> Array:
+    r"""Transform real $2N \times 2N$ blocked matrix $M$ into $T^* M T^{\mathsf{T}}$ with $T = \frac{1}{\sqrt{2}}\begin{pmatrix}I & iI \\ I & -iI\end{pmatrix}$."""
+    c_blk, d_blk = _cd_complex_blocks(M_real)
+    c_blk = c_blk.astype(cdtype)
+    d_blk = d_blk.astype(cdtype)
+    return jnp.block([[c_blk, d_blk], [jnp.conj(d_blk), jnp.conj(c_blk)]])
+
+
+def _metaplectic_thermal_trace_single(
+    Delta_R: Array,
+    Gamma_b: Array,
+    g: MetaplecticElement,
+) -> Array:
+    r"""Single-instance $2N \times 2N$ Bargmann–Siegel kernel for `metaplectic_thermal_trace`."""
+    rdtype = jnp.result_type(Delta_R, Gamma_b, g.M, g.d, 0.0)
+    if jnp.issubdtype(rdtype, jnp.complexfloating):
+        rdtype = jnp.finfo(rdtype).dtype
+    cdtype = jnp.result_type(rdtype, g.phase, 1j)
+
+    delta_r = jnp.asarray(Delta_R, dtype=rdtype)
+    gamma_raw = jnp.asarray(Gamma_b, dtype=rdtype)
+    gamma_b = 0.5 * (gamma_raw + gamma_raw.T)
+    M = jnp.asarray(g.M, dtype=rdtype)
+    d = jnp.asarray(g.d, dtype=rdtype)
+    phase = jnp.asarray(g.phase, dtype=cdtype)
+
+    n = M.shape[-1] // 2
+    if n == 0:
+        return phase
+
+    # Shift trace to a centered Gaussian via D(-Delta_R) U(g) D(Delta_R).
+    M_delta = M @ delta_r
+    d_tilde = d + M_delta - delta_r
+    w1 = -0.25 * jnp.dot(d, bosons.apply_sigma(M_delta, axis=-1))
+    w2 = 0.25 * jnp.dot(delta_r, bosons.apply_sigma(d + M_delta, axis=-1))
+    phase_tilde = phase * jnp.exp(1j * (w1 + w2))
+
+    C_c, D_c = _cd_complex_blocks(M)
+    C_c = C_c.astype(cdtype)
+    D_c = D_c.astype(cdtype)
+    _, log_abs_det_C = jnp.linalg.slogdet(C_c)
+
+    eye_n = jnp.eye(n, dtype=cdtype)
+    C_inv = jnp.linalg.solve(C_c, eye_n)
+    Z_M = jnp.linalg.solve(C_c, D_c)
+    Z_M = 0.5 * (Z_M + Z_M.T)
+    W_M = jnp.conj(D_c) @ C_inv
+    W_M = 0.5 * (W_M + W_M.T)
+
+    # Unitary Bargmann operator matrix X A_M where A_M = [[W_M, C_M^{-T}], [C_M^{-1}, -Z_M]].
+    XA_M = jnp.block([[C_inv, -Z_M], [W_M, C_inv.T]])
+
+    # Cancellation-free whitened determinant matrix Y = I + (L_*^\dagger - L_*^{-1})(I - X A_M) L_*,
+    # where L_* L_*^\dagger = (T^* Gamma_b T^T + I) / 2, det(Y) = det((Gamma_b + I)/2) det(I - Q_rho A_M),
+    # and Y + Y^\dagger > 0 strictly everywhere.
+    eye_2n = jnp.eye(2 * n, dtype=rdtype)
+    L_real = jnp.linalg.cholesky(0.5 * (gamma_b + eye_2n))
+    inv_L_real = solve_triangular(L_real, eye_2n, lower=True)
+    L_star = _star_basis(L_real, cdtype)
+    L_star_dag = L_star.conj().T
+    L_star_inv = _star_basis(inv_L_real, cdtype)
+
+    eye_2n_c = jnp.eye(2 * n, dtype=cdtype)
+    diff_L = L_star_dag - L_star_inv
+    Y = eye_2n_c + diff_L @ (eye_2n_c - XA_M) @ L_star
+    logdet_Y = _continuous_logdet_rhp(Y)
+
+    # Exact Bargmann displacement quadratic form.
+    q_t, p_t = d_tilde[:n], d_tilde[n:]
+    alpha = 0.5 * (q_t + 1j * p_t)
+    alpha_c = jnp.conj(alpha)
+    ell1 = alpha - W_M @ alpha_c
+    ell2 = -(C_inv @ alpha_c)
+    ell = jnp.concatenate((ell1, ell2), axis=-1)
+    X_ell = jnp.concatenate((ell2, ell1), axis=-1)
+    disp_quad = (
+        -0.5 * jnp.sum(alpha.real**2 + alpha.imag**2)
+        + 0.5 * jnp.dot(alpha_c, W_M @ alpha_c)
+        + 0.5 * jnp.dot(L_star.T @ ell, jnp.linalg.solve(Y, diff_L @ X_ell))
+    )
+    return phase_tilde * jnp.exp(-0.5 * log_abs_det_C - 0.5 * logdet_Y + disp_quad)
+
+
+@jax.jit
+def metaplectic_thermal_trace(
+    Delta_R: Array,
+    Gamma_b: Array,
+    g: MetaplecticElement,
+) -> Array:
+    r"""Exact complex thermal trace $\mathrm{Tr}\!\big[\rho_G(\Delta_R, \Gamma_b)\, U(g)\big]$ for pure or mixed bosonic Gaussians.
+
+    Evaluates the Bargmann–Siegel Gaussian integral directly in $2N \times 2N$ dimension:
+
+    $$
+    \mathrm{Tr}\!\big[\rho_G(\Delta_R, \Gamma_b)\, U(g)\big]
+    = \tilde{\gamma}\,\psi^*\, |\det C_M|^{-1/2}\, \det(Y)^{-1/2}\, \exp(\Phi_{\mathrm{disp}}),
+    $$
+
+    where $U(g)$ is conjugated by $D(\Delta_R)$ to center the state, $L_* L_*^\dagger =
+    \frac{1}{2}(T^* \Gamma_b T^{\mathsf{T}} + I)$, and the whitened matrix
+    $Y = I + (L_*^\dagger - L_*^{-1})(I - X \mathcal{A}_M) L_*$ satisfies
+    $Y + Y^\dagger \succ 0$ strictly for every $\Gamma_b \succ 0$ and every
+    $M \in \mathrm{Sp}(2N, \mathbb{R})$ (with $Y = I$ identically at $\Gamma_b = I$ or
+    $M = I$).
+
+    Because $Y$ stays strictly inside the right-half-plane cone along the homotopy
+    from vacuum ($\Gamma_b = I$) to $\Gamma_b$, the continuous logarithm of $\det(Y)$
+    tracks the exact metaplectic double-cover sign and Weyl phase without branch cuts,
+    without Williamson decompositions, and remains smooth to all orders across the pure
+    boundary ($\nu_k = 1$). Supports arbitrary broadcastable leading batch axes.
+    """
+    delta_arr = jnp.asarray(Delta_R)
+    gamma_arr = jnp.asarray(Gamma_b)
+    g_arr = MetaplecticElement(
+        M=jnp.asarray(g.M),
+        d=jnp.asarray(g.d),
+        phase=jnp.asarray(g.phase),
+    )
+    if (
+        delta_arr.ndim < 1
+        or gamma_arr.ndim < 2
+        or g_arr.M.ndim < 2
+        or g_arr.d.ndim < 1
+    ):
+        raise ValueError(
+            "Expected trailing shapes (2*N,) for Delta_R/g.d and (2*N, 2*N) for Gamma_b/g.M."
+        )
+    n2 = gamma_arr.shape[-1]
+    if (
+        n2 % 2 != 0
+        or gamma_arr.shape[-2] != n2
+        or delta_arr.shape[-1] != n2
+        or g_arr.M.shape[-2:] != (n2, n2)
+        or g_arr.d.shape[-1] != n2
+    ):
+        raise ValueError(
+            f"Incompatible bosonic moment shapes: Delta_R {delta_arr.shape}, "
+            f"Gamma_b {gamma_arr.shape}, g.M {g_arr.M.shape}, g.d {g_arr.d.shape}."
+        )
+    return _batch.run_batched(
+        _metaplectic_thermal_trace_single,
+        delta_arr,
+        gamma_arr,
+        g_arr,
+        ndims=(1, 2, MetaplecticElement(M=2, d=1, phase=0)),
+    )
+
+
 def metaplectic_from_generator(
     h_quad: Array,
     d_lin: Array | None = None,
@@ -901,6 +1079,7 @@ __all__ = [
     "metaplectic_from_generator",
     "metaplectic_inverse",
     "metaplectic_overlap",
+    "metaplectic_thermal_trace",
     "metaplectic_vacuum_amplitude",
     "restrict_boson_covariance",
     "restrict_fermion_covariance",

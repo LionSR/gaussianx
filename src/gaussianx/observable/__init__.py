@@ -2,6 +2,7 @@
 
 from ..operator.contraction import spin_spin_correlations
 from . import (
+    boson_fda,
     coexistence,
     entanglement,
     fermion_fda,
@@ -113,6 +114,7 @@ __all__ = [
     "UNSUPPORTED_DERIVATIVE_REGIMES",
     "bath_natural_orbitals",
     "boson_canonical_purification",
+    "boson_fda",
     "boson_gaussian_complexity",
     "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
