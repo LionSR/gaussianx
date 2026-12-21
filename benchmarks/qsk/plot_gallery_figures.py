@@ -29,73 +29,108 @@ GOLD = plotting.GOLD
 
 @plotting.style()
 def render_fig5_finite_h() -> Path:
+    from matplotlib import colormaps
+
     df5 = pd.read_csv(HERE / "fig5_finite_h.csv")
     sub_h = df5[df5["panel"] == "fig5_finite_h"]
+    N_h = int(sub_h["N"].iloc[0])
+    n_h = int(sub_h["n_samples"].iloc[0])
 
     fig = Figure(figsize=(6.4, 3.9))
     ax = fig.subplots(1, 1)
     ax_r = ax.twinx()
     ax_r.spines["right"].set_visible(True)
-    ax_r.spines["right"].set_color(plotting.GRAY)
     ax_r.spines["top"].set_visible(False)
 
-    h_vals = sorted(sub_h["h"].unique())
-    h_cols = [plotting.BLUE, TEAL, GOLD, plotting.RUST]
-    lines_a = []
-    labels_a = []
-    for ih, hv in enumerate(h_vals):
+    h_vals = sorted(float(v) for v in sub_h["h"].unique())
+    n_fields = len(h_vals)
+    shades = [0.85] if n_fields == 1 else list(np.linspace(0.92, 0.30, n_fields))
+    green_dark = colormaps["Greens"](0.88)
+    blue_dark = colormaps["Blues"](0.88)
+    for ih, (hv, sh_val) in enumerate(zip(h_vals, shades)):
         sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
-        col = h_cols[ih % len(h_cols)]
-        (l1,) = ax.plot(sh["g"], sh["chi_sg_per_N"], "-", color=col, lw=1.35, marker="o", ms=3.0)
+        z = 2 + (n_fields - ih)
+        ax.plot(
+            sh["g"],
+            sh["chi_sg_per_N"],
+            "-",
+            color=colormaps["Greens"](sh_val),
+            lw=1.2,
+            marker="s",
+            mfc="white",
+            ms=3.1,
+            mew=0.85,
+            zorder=z,
+        )
         ax_r.plot(
             sh["g"],
             sh["C_bits"],
-            "--",
-            color=col,
+            "-",
+            color=colormaps["Blues"](sh_val),
             lw=1.2,
-            marker="^",
+            marker="o",
             mfc="white",
-            ms=3.0,
+            ms=3.1,
+            mew=0.85,
+            zorder=z,
         )
-        lines_a.append(l1)
-        labels_a.append(f"$h/J={hv:g}$")
 
-    (ls_sol,) = ax.plot([], [], "-", color=plotting.INK, lw=1.3)
-    (ls_das,) = ax.plot([], [], "--", color=plotting.INK, lw=1.15)
+    ax.spines["left"].set_color(green_dark)
+    ax.tick_params(axis="y", colors=green_dark)
+    ax.yaxis.label.set_color(green_dark)
+    ax_r.spines["right"].set_color(blue_dark)
+    ax_r.tick_params(axis="y", colors=blue_dark)
+    ax_r.yaxis.label.set_color(blue_dark)
+
+    if n_fields > 4 and np.allclose(np.diff(h_vals), h_vals[1] - h_vals[0], atol=1e-9):
+        h_label = rf"$h/J = {h_vals[0]:g}, {h_vals[1]:g}, \dots, {h_vals[-1]:g}$ (dark $\to$ light)"
+    else:
+        h_label = rf"$h/J \in \{{{', '.join(f'{hv:g}' for hv in h_vals)}\}}$ (dark $\to$ light)"
+
     ax.set(
         xlabel=r"Transverse field $g / J$",
-        ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid)",
+        ylabel=r"$\chi_{\mathrm{sg}} / N$",
         xlim=(-0.06, 3.06),
         ylim=(-0.03, 1.07),
-        title=r"Longitudinal disorder crossover ($N = 50$, 1000 realizations)",
+        title=rf"Longitudinal disorder crossover ($N = {N_h}$, {n_h} realizations)",
     )
     ax_r.set(
-        ylabel=r"Slope $C(N)$ [bits/spin] (dashed)",
-        ylim=(-0.006, max(0.145, float(sub_h["C_bits"].max()) * 1.48)),
+        ylabel=r"Entropy slope $C(N)$ [bits/spin]",
+        ylim=(-0.004, max(0.05, float(sub_h["C_bits"].max()) * 1.16)),
     )
-    ax.legend(
-        lines_a + [ls_sol, ls_das],
-        labels_a + [r"$\chi_{\mathrm{sg}}/N$ (solid)", r"$C$ (dashed)"],
+    (h_chi,) = ax.plot([], [], "-", color=green_dark, lw=1.25, marker="s", mfc="white", ms=3.5, mew=0.9)
+    (h_ent,) = ax.plot([], [], "-", color=blue_dark, lw=1.25, marker="o", mfc="white", ms=3.5, mew=0.9)
+    leg = ax_r.legend(
+        [h_chi, h_ent],
+        [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C(N)$ (right)"],
+        title=h_label,
         loc="upper right",
-        fontsize=7.6,
-        ncol=2,
-        columnspacing=0.9,
-        handlelength=1.5,
+        fontsize=7.5,
+        title_fontsize=7.2,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
     )
+    leg._legend_box.align = "left"
 
     return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig5_finite_h.webp")
 
 
 @plotting.style()
 def render_figS1_magnetization() -> Path:
+    from matplotlib import colormaps
+
     df5 = pd.read_csv(HERE / "fig5_finite_h.csv")
     sub_mx = df5[df5["panel"] == "figS1_Mx"]
+    mx_sizes = sorted(int(v) for v in sub_mx["N"].unique())
+    shades = colormaps["Blues"](np.linspace(0.45, 0.95, len(mx_sizes)))
 
     fig = Figure(figsize=(6.4, 3.9))
     ax = fig.subplots(1, 1)
 
     h_b, lbl_b = [], []
-    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+    for N_val, col in zip(mx_sizes, shades):
         s_ed = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "ED")].sort_values("g")
         s_g = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "GCS")].sort_values("g")
         s_c = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "CS")].sort_values("g")
@@ -119,10 +154,10 @@ def render_figS1_magnetization() -> Path:
         xlabel=r"Transverse field $g / J$",
         ylabel=r"Total transverse magnetization $M_x$",
         xlim=(-0.06, 3.06),
-        ylim=(-0.3, 12.6),
+        ylim=(-0.3, 1.05 * max(mx_sizes)),
         title=r"Transverse magnetization $M_x = \sum_n \overline{\langle\sigma_n^x\rangle}$ ($h = 0$)",
     )
-    ax.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
+    ax.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.5, columnspacing=0.9)
 
     return plotting.savefig(fig, webp=ASSET_DIR / "repro_figS1_magnetization.webp")
 

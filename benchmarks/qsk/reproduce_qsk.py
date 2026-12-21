@@ -794,20 +794,41 @@ def finite_h_shard(
 
 
 def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
-    """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N."""
+    """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N.
+
+    When at least two equal-size shards are present, `C_se` is computed by leave-one-shard-out
+    jackknife of the Eq. (6) slope fit (capturing cross-L correlation and disorder variance);
+    otherwise it falls back to the residual-scaled curve-fit error.
+    """
     import pandas as pd
 
     Ls = finite_h_subsystems(N)
     rows = []
     for h_val in FINITE_H_FIELDS:
         parts = [np.load(FINITE_H_SHARD_DIR / f"N{N}_h{h_val:.1f}_shard{i:04d}of{shards}.npz") for i in range(shards)]
-        n = sum(int(p["count"]) for p in parts)
+        counts = [int(p["count"]) for p in parts]
+        n = sum(counts)
+        s2_sums = np.stack([p["S2_sum"] for p in parts])  # (K, n_g, n_L)
+        s2_sumsqs = np.stack([p["S2_sumsq"] for p in parts])
+        tot_s2 = s2_sums.sum(axis=0)
+        tot_s2sq = s2_sumsqs.sum(axis=0)
         stat = {k: sum(p[k] for p in parts) / n for k in ("chi_sum", "chi_sumsq", "S2_sum", "S2_sumsq", "at_cap")}
         se = {k: np.sqrt(np.maximum(stat[f"{k}_sumsq"] - stat[f"{k}_sum"] ** 2, 0.0) * n / (n - 1) / n) for k in ("chi", "S2")}
+        equal_shards = shards >= 2 and len(set(counts)) == 1 and (n - counts[0]) > 1
         for gi, g_val in enumerate(FINITE_H_G_GRID):
-            C_hat, se_C = (
-                emc.fit_entropy_profile(Ls, stat["S2_sum"][gi], N, se["S2"][gi])[:2] if g_val > 0 else (0.0, 0.0)
-            )
+            if g_val > 0:
+                C_hat, se_C = emc.fit_entropy_profile(Ls, stat["S2_sum"][gi], N, se["S2"][gi])[:2]
+                if equal_shards:
+                    n_loo = n - counts[0]
+                    c_jk = np.empty(shards, dtype=np.float64)
+                    for k in range(shards):
+                        m_k = (tot_s2[gi] - s2_sums[k, gi]) / n_loo
+                        sq_k = (tot_s2sq[gi] - s2_sumsqs[k, gi]) / n_loo
+                        se_k = np.sqrt(np.maximum(sq_k - m_k**2, 0.0) / (n_loo - 1))
+                        c_jk[k] = emc.fit_entropy_profile(Ls, m_k, N, se_k)[0]
+                    se_C = float(np.sqrt(((shards - 1) / shards) * np.sum((c_jk - c_jk.mean()) ** 2)))
+            else:
+                C_hat, se_C = 0.0, 0.0
             rows.append(
                 dict(
                     panel="fig5_finite_h",
@@ -1709,44 +1730,95 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax5a, ax5b = axes5[0, 0], axes5[0, 1]
     ax5c, ax5d = axes5[1, 0], axes5[1, 1]
 
-    # (a) Fig. 5 dual y-axis chi_sg/N (left, solid) & C(N) (right, dashed) for h in {0, 0.2, 0.5, 1.0}
+    def _format_h_range(h_vals: list[float]) -> str:
+        if len(h_vals) > 4:
+            diffs = np.diff(h_vals)
+            if np.allclose(diffs, diffs[0], atol=1e-9):
+                return rf"$h/J = {h_vals[0]:g}, {h_vals[1]:g}, \dots, {h_vals[-1]:g}$ (dark $\to$ light)"
+        joined = ", ".join(f"{hv:g}" for hv in h_vals)
+        return rf"$h/J \in \{{{joined}\}}$ (dark $\to$ light)"
+
+    def _plot_finite_h_panel(ax, sub_h: pd.DataFrame, *, title: str, ms: float = 3.0) -> None:
+        ax_r = ax.twinx()
+        ax_r.spines["right"].set_visible(True)
+        ax_r.spines["top"].set_visible(False)
+        h_vals = sorted(float(v) for v in sub_h["h"].unique())
+        n_h = len(h_vals)
+        shades = [0.85] if n_h == 1 else list(np.linspace(0.92, 0.30, n_h))
+        green_dark = colormaps["Greens"](0.88)
+        blue_dark = colormaps["Blues"](0.88)
+        for ih, (hv, sh_val) in enumerate(zip(h_vals, shades)):
+            sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
+            c_chi = colormaps["Greens"](sh_val)
+            c_ent = colormaps["Blues"](sh_val)
+            z = 2 + (n_h - ih)
+            ax.plot(
+                sh["g"],
+                sh["chi_sg_per_N"],
+                "-",
+                color=c_chi,
+                lw=1.15,
+                marker="s",
+                mfc="white",
+                ms=ms,
+                mew=0.85,
+                zorder=z,
+            )
+            ax_r.plot(
+                sh["g"],
+                sh["C_bits"],
+                "-",
+                color=c_ent,
+                lw=1.15,
+                marker="o",
+                mfc="white",
+                ms=ms,
+                mew=0.85,
+                zorder=z,
+            )
+        ax.spines["left"].set_color(green_dark)
+        ax.tick_params(axis="y", colors=green_dark)
+        ax.yaxis.label.set_color(green_dark)
+        ax_r.spines["right"].set_color(blue_dark)
+        ax_r.tick_params(axis="y", colors=blue_dark)
+        ax_r.yaxis.label.set_color(blue_dark)
+        c_max = float(sub_h["C_bits"].max())
+        ax.set(
+            xlabel=r"Transverse field $g / J$",
+            ylabel=r"$\chi_{\mathrm{sg}} / N$",
+            xlim=(-0.06, 3.06),
+            ylim=(-0.03, 1.07),
+            title=title,
+        )
+        ax_r.set(
+            ylabel=r"Entropy slope $C(N)$ [bits/spin]",
+            ylim=(-0.004, max(0.05, c_max * 1.16)),
+        )
+        (h_chi,) = ax.plot([], [], "-", color=green_dark, lw=1.2, marker="s", mfc="white", ms=ms + 0.5, mew=0.9)
+        (h_ent,) = ax.plot([], [], "-", color=blue_dark, lw=1.2, marker="o", mfc="white", ms=ms + 0.5, mew=0.9)
+        leg = ax_r.legend(
+            [h_chi, h_ent],
+            [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C(N)$ (right)"],
+            title=_format_h_range(h_vals),
+            loc="upper right",
+            fontsize=7.3,
+            title_fontsize=7.0,
+            frameon=True,
+            facecolor="white",
+            framealpha=0.92,
+            edgecolor="none",
+        )
+        leg._legend_box.align = "left"
+
+    # (a) Fig. 5 dual y-axis chi_sg/N (left, green squares) & C(N) (right, blue circles)
     sub_h = df5[df5["panel"] == "fig5_finite_h"]
-    ax5a_r = ax5a.twinx()
-    ax5a_r.spines["right"].set_visible(True)
-    ax5a_r.spines["right"].set_color(plotting.GRAY)
-    ax5a_r.spines["top"].set_visible(False)
-    h_vals = sorted(sub_h["h"].unique())
-    h_cols = [plotting.BLUE, plotting.TEAL, plotting.GOLD, plotting.RUST]
-    lines_a = []
-    labels_a = []
-    for ih, hv in enumerate(h_vals):
-        sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
-        col = h_cols[ih % len(h_cols)]
-        (l1,) = ax5a.plot(sh["g"], sh["chi_sg_per_N"], "-", color=col, lw=1.25, marker="o", ms=2.6)
-        ax5a_r.plot(sh["g"], sh["C_bits"], "--", color=col, lw=1.1, marker="^", mfc="white", ms=2.6)
-        lines_a.append(l1)
-        labels_a.append(f"$h/J={hv:g}$")
-    # Style indicators
-    (ls_sol,) = ax5a.plot([], [], "-", color=plotting.INK, lw=1.2, label=r"$\chi_{\mathrm{sg}}/N$ (left)")
-    (ls_das,) = ax5a.plot([], [], "--", color=plotting.INK, lw=1.1, label=r"$C(N)$ (right)")
-    ax5a.set(
-        xlabel=r"Transverse field $g / J$",
-        ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid)",
-        xlim=(-0.06, 3.06),
-        ylim=(-0.03, 1.06),
-        title=r"(a) Longitudinal disorder crossover ($N=50$, Fig. 5)",
-    )
-    ax5a_r.set(
-        ylabel=r"Slope $C(N)$ [bits/spin] (dashed)",
-        ylim=(-0.008, max(0.24, float(sub_h["C_bits"].max()) * 1.25)),
-    )
-    ax5a.legend(
-        lines_a + [ls_sol, ls_das],
-        labels_a + [r"$\chi_{\mathrm{sg}}/N$ (solid)", r"$C$ (dashed)"],
-        loc="upper right",
-        fontsize=7.2,
-        ncol=2,
-        columnspacing=0.8,
+    N_h_plot = int(sub_h["N"].iloc[0])
+    n_h_plot = int(sub_h["n_samples"].iloc[0])
+    _plot_finite_h_panel(
+        ax5a,
+        sub_h,
+        title=rf"(a) Longitudinal disorder crossover ($N={N_h_plot}$, Fig. 5)",
+        ms=2.6,
     )
 
     # (b) Fig. 6: Total transverse magnetization. Keep the saved CSV key for replay.
@@ -1910,23 +1982,12 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
 
     fig5_s = Figure(figsize=(7.0, 3.8))
     ax5s = fig5_s.add_subplot(111)
-    ax5s_r = ax5s.twinx()
-    ax5s_r.spines["right"].set_visible(True)
-    ax5s_r.spines["right"].set_color(plotting.GRAY)
-    ax5s_r.spines["top"].set_visible(False)
-    l5s, lbl5s = [], []
-    for ih, hv in enumerate(h_vals):
-        sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
-        col = h_cols[ih % len(h_cols)]
-        (l1,) = ax5s.plot(sh["g"], sh["chi_sg_per_N"], "-", color=col, lw=1.3, marker="s", ms=3.0)
-        ax5s_r.plot(sh["g"], sh["C_bits"], "--", color=col, lw=1.15, marker="o", mfc="white", ms=3.0)
-        l5s.append(l1)
-        lbl5s.append(f"$h/J={hv:g}$")
-    (l_sol,) = ax5s.plot([], [], "-", color=plotting.INK, lw=1.2)
-    (l_das,) = ax5s.plot([], [], "--", color=plotting.INK, lw=1.1)
-    ax5s.set(xlabel=r"Transverse field $g / J$", ylabel=r"$\chi_{\mathrm{sg}} / N$ (solid, squares)", xlim=(-0.06, 3.06), ylim=(-0.03, 1.06), title=r"Longitudinal disorder crossover ($N = 50$, $1000$ realizations)")
-    ax5s_r.set(ylabel=r"Slope $C(N)$ [bits/spin] (dashed, circles)", ylim=(-0.005, max(0.115, float(sub_h["C_bits"].max()) * 1.22)))
-    ax5s.legend(l5s + [l_sol, l_das], lbl5s + [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C$ (right)"], loc="upper right", fontsize=7.6, ncol=2, columnspacing=0.9)
+    _plot_finite_h_panel(
+        ax5s,
+        sub_h,
+        title=rf"Longitudinal disorder crossover ($N = {N_h_plot}$, {n_h_plot} realizations)",
+        ms=3.1,
+    )
     plotting.savefig(fig5_s, outdir / "fig5_finite_h.pdf")
 
     figS1_s = Figure(figsize=(7.0, 3.6))

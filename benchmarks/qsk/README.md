@@ -1,6 +1,6 @@
 # Quantum Sherrington–Kirkpatrick model (QSK) — Chart B GCS & Thermal Chart B
 
-[Schindler, Guaita, Shi, Demler & Cirac, *Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923v2) · [Guaita, Hackl, Shi, Hubig, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
+[Schindler, Guaita, Shi, Demler & Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923v2) · [Guaita, Hackl, Shi, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
 
 [Reproduction script](reproduce_qsk.py) · [Spin-1 MC Rényi-2 estimator](entanglement_mc.py) · [GPU Slurm template](submit_slurm.sh) · [Library model](../../src/gaussianx/models/qsk.py) · [Chart B geometry](../../src/gaussianx/geometry/spin_cartan.py)
 
@@ -17,7 +17,11 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/entanglement_mc.py
 # 2. Regenerate all 6 CSV datasets and 4 PDF figures (~5.8 min on 8-way Apple Silicon CPU)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py
 
-# 3. Re-render figures only from saved CSVs (~2 s)
+# 3. Run one sharded N = 150 Fig. 5 finite-h job (100 realizations, 11 h values, 31 g values) and merge all 100 shards
+JAX_PLATFORMS=cuda .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --finite-h-size 150 --samples 100 --finite-h-shards 100 --finite-h-shard 0 --mc-samples 16384
+JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --finite-h-size 150 --finite-h-shards 100
+
+# 4. Re-render figures only from saved CSVs (~2 s)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --plot-only
 ~~~
 
@@ -30,7 +34,7 @@ This benchmark was verified with JAX 0.12.1 (CPU, 8 host devices, scoped `jax.en
 | [fig1_energy.pdf](fig1_energy.pdf) | [fig1_energy.csv](fig1_energy.csv) | Fig. 1 main ($\epsilon$ vs $g/J$ for CS, GCS, ED at $N=8,12,16,22$, `1000` samples) + inset ($(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N$ vs $N \in \{8,12,16,22,32,64,100\}$ + PT2 asymptote) |
 | [fig2_chi_sg.pdf](fig2_chi_sg.pdf) | [fig2_chi_sg.csv](fig2_chi_sg.csv) | Fig. 2 left ($\chi_{\mathrm{sg}}$ ED vs GCS, CS at $N=8,12,16,22$, `1000` samples) + right zoom ($\chi_{\mathrm{sg}}/N$ on $g/J \in [1.0,2.3]$ for $N=20,50,100,200$, `1000` samples each: GCS kink near $1.5J$ vs CS kink at $2.0J$) |
 | [fig3_4_entropy.pdf](fig3_4_entropy.pdf) | [fig3_entropy.csv](fig3_entropy.csv), [fig4_C_vs_g.csv](fig4_C_vs_g.csv) | Fig. 3 top (QSK GCS $S_2(L;N)$ at $g=J, h=0$ for $N=30,50,100,200$, `1000` samples + Eq. (6) fit), Fig. 3 bottom (Random WGS at $N=50,100,150,200$ for both $\mathrm{Var}=1/(2N)$ and $1/N$), Fig. 4 ($C(N)$ vs $g/J$ sharpening at $g_c^{\mathrm{GCS}}\approx 1.5J$ up to $N=200$) |
-| [fig5_finite_h_and_thermal.pdf](fig5_finite_h_and_thermal.pdf) | [fig5_finite_h.csv](fig5_finite_h.csv), [thermal_qsk.csv](thermal_qsk.csv) | (a) [Fig. 5](https://arxiv.org/html/2204.02923v2#S0.F5) dual-axis $\chi_{\mathrm{sg}}/N$ & $C(N)$ for $h/J \in \{0, 0.2, 0.5, 1\}$ at $N=50$; (b) [Fig. 6](https://arxiv.org/html/2204.02923v2#S0.F6) total $M_x$ (ED vs GCS, CS at $N=8,12,16,22$); (c–d) Independent check of fixed-ancilla thermal Chart B vs Thermal CS vs exact thermal ED at $N=8$ |
+| [fig5_finite_h_and_thermal.pdf](fig5_finite_h_and_thermal.pdf), [fig5_finite_h.pdf](fig5_finite_h.pdf) | [fig5_finite_h.csv](fig5_finite_h.csv), [thermal_qsk.csv](thermal_qsk.csv) | (a) [Fig. 5](https://arxiv.org/html/2204.02923v2#S0.F5) dual-axis $\chi_{\mathrm{sg}}/N$ & $C(N)$ for $h/J = 0, 0.1, \dots, 1$ at $N=150$ (`100` realizations, `16,384` MC samples); (b) [Fig. 6](https://arxiv.org/html/2204.02923v2#S0.F6) total $M_x$ (ED vs GCS, CS at $N=8,12,16,22$); (c–d) Independent check of fixed-ancilla thermal Chart B vs Thermal CS vs exact thermal ED at $N=8$ |
 
 ## Conventions, observables, and literature discrepancies
 
@@ -76,5 +80,6 @@ with symmetric zero-diagonal couplings $J_{nm} \sim \mathcal{N}(0, J^2/N)$ for $
 - **Algorithmic complexity:** Product CS optimization costs $O(N^2)$ per step. Pure and thermal Chart B natural-gradient steps cost $O(N^3)$ time and $O(N^2)$ RAM via the spatially tiled `_q_products` `custom_vjp`, zero-scatter `_interleave_2x2` Gram assembly, and division-free Schur complement in [`spin_cartan.py`](../../src/gaussianx/geometry/spin_cartan.py). Spin-1 Monte Carlo purity estimation costs one batched GEMM `(batch_size, nA) @ (nA, nB)` per chunk.
 - **Full-scale GPU/APU production timing:** On a single AMD Instinct MI300A APU (`GAUSSIANX_GPU_BATCH=256`, `1000` realizations up to `N = 200`, `16,384` MC samples), the entire 6-stage paper reproduction completed in **`6,426.9 s` (`1 h 47 m`)**:
   - Large-$N$ sweeps `N=20..200 × 1000` samples: `40.9 s / 79.5 s / 231.0 s / 724.8 s / 4637.0 s`.
-  - Random WGS `N=50..200`: `7.9 s`; finite-$h$ `N=50 × 1000`: `351.1 s`; Thermal Chart B `N=8 × 64`: `29.2 s`.
+  - Random WGS `N=50..200`: `7.9 s`; Thermal Chart B `N=8 × 64`: `29.2 s`.
+  - Sharded Fig. 5 production `N=150 × 100` realizations × `11` fields $h/J = 0, 0.1, \dots, 1$ × `31` fields $g/J = 0, 0.1, \dots, 3$ (`16,384` MC samples): `1,058` of `1,100` `(shard, h)` files in `3,759.2` Intel Xeon CPU core-hours (1 core per shard) plus the remaining `42` files in `0.45` NVIDIA V100 GPU-hours (`3:26–4:12` per 6-field shard on 1× V100).
   - Replacing strided 2D scatter operations in `build_local_gram_blocks` with contiguous `stack + reshape` produced a `69.4×` kernel speedup and an `18.0×` end-to-end MI300A speedup.
