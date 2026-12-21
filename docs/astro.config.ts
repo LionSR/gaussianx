@@ -118,6 +118,17 @@ export default defineConfig({
             ...(experiments?.items ?? []),
           ],
         },
+        {
+          label: "Open problems",
+          collapsed: true,
+          items: [
+            { label: "Overview", link: "/open_problems/" },
+            { label: "Spin–motion squeezing & Dicke", link: "/open_problems/spin_motion_squeezing/" },
+            { label: "Dark-cavity competing orders", link: "/open_problems/cavity_competing_orders/" },
+            { label: "Finite-T Bose polarons", link: "/open_problems/finite_t_bose_polaron/" },
+            { label: "Holstein/SSH & THz pumping", link: "/open_problems/ssh_holstein_pump_and_ps/" },
+          ],
+        },
         pydocsSidebarGroup,
         { label: "Citing", link: "/citing/" },
       ],
