@@ -4,7 +4,7 @@ The Hubbard dimer shows that a stationary variational state can still have nonze
 
 ## Running the scripts
 
-From the repository root, use Python 3.12 or later to run the [Hubbard dimer](hubbard.py).
+From the repository root, use Python 3.13 or later to run the [Hubbard dimer](hubbard.py).
 
 ```sh
 uv venv
@@ -43,6 +43,8 @@ On a [six-spin glass](spin_cartan_qsk.py), pairwise phases lower the product-sta
 The [harmonic oscillator](oscillator.py) verifies the quadrature units against the exact Gaussian ground state, $\langle x^2\rangle=1/(2m\omega)=1/6$.
 
 In the [moving-frame example](moving_frame.py), an electron conditionally displaces a thermal oscillator, correlating position and occupation while keeping the total von Neumann entropy fixed.
+
+On the [honeycomb lattice](honeycomb_hubbard.py), nearest-neighbor hopping cancels at the Dirac point. Second neighbors shift both bands by $3t'$. The same two hopping amplitudes enter the total energy of a pair of opposite-spin electrons in the uniform orbital.
 
 On a uniform [Bose–Hubbard ring](bose_hubbard_spectra.py), solving one momentum block at a time reproduces the low-frequency excitation mode from the real-space solver at the same chemical potential.
 

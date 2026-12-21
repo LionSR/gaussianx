@@ -91,6 +91,27 @@ Because the hopping energy is fixed and the two electrons occupy the same site w
 ### More examples
 
 <details>
+<summary>Hubbard hopping on a cylinder</summary>
+
+On a grid open along $x$ and periodic along $y$, shell 0 connects axial neighbors and shell 1 connects diagonals. The hopping from $(0,0)$ to $(1,3)$ crosses the periodic seam.
+
+```python
+import numpy as np
+import gaussianx as ng
+
+lat = ng.lattice.Lattice.from_geometry(
+    np.eye(2), extent=(6, 4), pbc=(False, True), max_neighbor_order=2
+)
+H = ng.operator.Hubbard.from_lattice(lat, U=4.0, t={0: 1.0, 1: -0.25})
+i, j = lat.id_from_position([[0, 0], [1, 3]])
+print(H.hopping[j, i])  # 0.25
+```
+
+For this square grid, `ng.operator.Hubbard.square((6, 4), U=4.0, t_prime=-0.25, pbc=(False, True))` builds the same model. The [honeycomb example](examples/honeycomb_hubbard.py) uses a two-site cell and checks the band crossing and the total energy of a two-electron state.
+
+</details>
+
+<details>
 <summary>Quench an eight-site ring</summary>
 
 Switching off the repulsion causes the density to oscillate under a time-independent Hamiltonian, so energy drift measures numerical error.
