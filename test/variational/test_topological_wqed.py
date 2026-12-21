@@ -11,6 +11,49 @@ import gaussianx as ng
 from gaussianx.models import topological_wqed as twq
 
 
+def test_periodic_ssh_bath_has_both_bands_at_every_momentum():
+    # In a one-cell ring the intra- and intercell bonds have the same endpoints.
+    for n in (1, 2, 7):
+        k = 2 * np.pi * np.arange(n) / n
+        h = twq.build_ssh_bath_hamiltonian(n, J=1.0, delta=0.2, periodic=True)
+        plane_waves = np.exp(1j * np.outer(np.arange(n), k)) / np.sqrt(n)
+        f = -1.2 - 0.8 * np.exp(-1j * k)
+        np.testing.assert_allclose(
+            h[::2, 1::2] @ plane_waves, plane_waves * f, rtol=0, atol=2e-15
+        )
+
+
+def test_disorder_on_a_cut_ssh_bond_has_zero_response():
+    def hoppings(noise):
+        h = twq.build_ssh_single_excitation_hamiltonian(
+            3, 1.0, 0.2, [(0, 1, 0.1, 0.3)], eps_2=noise
+        )
+        return h[2, 3] + h[4, 5] + h[6, 1]
+
+    x = jnp.array([0.1, -0.3, 0.2])
+    value, derivative = jax.jit(jax.value_and_grad(hoppings))(x)
+    np.testing.assert_allclose(value, -1.8, rtol=0, atol=1e-15)
+    np.testing.assert_array_equal(derivative, [1.0, 1.0, 0.0])
+
+
+def test_ssh_bond_phases_preserve_the_midgap_decay_length():
+    # On an open chain all bond phases can be removed by site rotations.
+    # The zero mode on B decays by |t_inter/t_intra| = 1/3 per cell.
+    phase = np.exp(0.37j * np.arange(9))
+    h = twq.build_ssh_single_excitation_hamiltonian(
+        9,
+        1.0,
+        0.5,
+        [(4, 0, 0.0, 0.4j)],
+        eps_1=1.5 * (1 - phase),
+        eps_2=0.5 * (1 - phase**2),
+    )
+    np.testing.assert_array_equal(h, h.T.conj())
+    assert h[9, 0] == 0.4j
+    energy, decay = twq.disorder_bound_state_inv_length(h, 4, one_sided=True)
+    np.testing.assert_allclose([energy, decay], [0.0, np.log(3)], rtol=0, atol=1e-13)
+
+
 def test_ssh_band_structure_topology_and_greens_functions():
     """Verify SSH dispersion, Zak phase, winding number, and complex Green's functions vs k-integral."""
     with jax.enable_x64():

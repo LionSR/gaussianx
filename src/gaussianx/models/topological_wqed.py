@@ -43,7 +43,9 @@ from jax.tree_util import Partial
 import numpy as np
 
 from .. import fock
+from ..lattice import Lattice
 from ..operator import SpinHamiltonian, local_spin_word
+from ..operator.quadratic import one_body_matrix
 from ..quadrature import branch_cut_detour_rule
 from ..solvers import bracketed, newton, scan_roots
 from ..vqs import FermionGaussian
@@ -759,50 +761,60 @@ def exact_dipolar_coupling_midgap(
 # ---------------------------------------------------------------------------
 
 
+@partial(jax.jit, static_argnames=("n_cells", "periodic"))
 def build_ssh_bath_hamiltonian(
     n_cells: int,
     J: float = 1.0,
     delta: float = 0.2,
     *,
     periodic: bool = False,
-    eps_a: np.ndarray | float = 0.0,
-    eps_b: np.ndarray | float = 0.0,
-    eps_1: np.ndarray | float = 0.0,
-    eps_2: np.ndarray | float = 0.0,
+    eps_a: Array | np.ndarray | float = 0.0,
+    eps_b: Array | np.ndarray | float = 0.0,
+    eps_1: Array | np.ndarray | complex = 0.0,
+    eps_2: Array | np.ndarray | complex = 0.0,
 ) -> Array:
     r"""Build the $2N \times 2N$ single-excitation SSH bath Hamiltonian in $(A_0, B_0, \dots, A_{N-1}, B_{N-1})$ order.
 
     The disorder terms are $\epsilon_{a,j} a_j^\dagger a_j + \epsilon_{b,j} b_j^\dagger b_j$ (diagonal) and
     $\epsilon_{1,j} b_j^\dagger a_j + \epsilon_{2,j} a_{j+1}^\dagger b_j + \mathrm{H.c.}$ (off-diagonal).
-    Each is a scalar or an array of shape `(..., N)`; leading axes are broadcast
-    into a batch of Hamiltonians of shape `(..., 2N, 2N)`.
+    Site energies are real. Bond amplitudes may be complex.
+    Each is a scalar or an array of shape `(..., N)`. Leading axes broadcast
+    into a batch of shape `(..., 2N, 2N)`. In a one-cell ring the intra-
+    and intercell bonds connect the same pair and both contribute.
     """
-    N = int(n_cells)
-    eps = np.broadcast_arrays(*(np.atleast_1d(np.asarray(e, dtype=np.float64)) for e in (eps_a, eps_b, eps_1, eps_2)))
-    eps_a, eps_b, eps_1, eps_2 = (np.broadcast_to(e, e.shape[:-1] + (N,)) for e in eps)
-    H = np.zeros(eps_a.shape[:-1] + (2 * N, 2 * N), dtype=np.float64)
-    a = 2 * np.arange(N)
-    b = a + 1
-    H[..., a, a] = eps_a
-    H[..., b, b] = eps_b
-    H[..., a, b] = H[..., b, a] = -float(J) * (1.0 + float(delta)) + eps_1
-    n_inter = N if periodic else N - 1
-    b, a_next = b[:n_inter], (a[:n_inter] + 2) % (2 * N)
-    H[..., b, a_next] = H[..., a_next, b] = -float(J) * (1.0 - float(delta)) + eps_2[..., :n_inter]
-    return jnp.asarray(H)
+    bath = Lattice.from_unit_cell(
+        [[1.0]],
+        (n_cells,),
+        basis=[[0.0], [0.5]],
+        pbc=periodic,
+        bonds=[(0, 1, (0,)), (1, 0, (1,))],
+    )
+    eps = jnp.broadcast_arrays(
+        *(jnp.atleast_1d(e) for e in (eps_a, eps_b, eps_1, eps_2))
+    )
+    batch = eps[0].shape[:-1]
+    a, b, intra, inter = (jnp.broadcast_to(e, batch + (n_cells,)) for e in eps)
+    onsite = jnp.stack((a, b), axis=-1).reshape(-1, bath.n_sites)
+    t = jnp.stack((J * (1 + delta) - intra, J * (1 - delta) - inter), axis=-1)
+
+    def matrix(hopping, potential):
+        return one_body_matrix(bath, hopping, mu=-potential)
+
+    matrices = jax.vmap(matrix)(t.reshape(-1, n_cells, 2), onsite)
+    return matrices.reshape(batch + (bath.n_sites, bath.n_sites))
 
 
 def build_ssh_single_excitation_hamiltonian(
     n_cells: int,
     J: float,
     delta: float,
-    emitters: Sequence[tuple[int, int, float, float]],
+    emitters: Sequence[tuple[int, int, float, complex]],
     *,
     periodic: bool = False,
-    eps_a: np.ndarray | float = 0.0,
-    eps_b: np.ndarray | float = 0.0,
-    eps_1: np.ndarray | float = 0.0,
-    eps_2: np.ndarray | float = 0.0,
+    eps_a: Array | np.ndarray | float = 0.0,
+    eps_b: Array | np.ndarray | float = 0.0,
+    eps_1: Array | np.ndarray | complex = 0.0,
+    eps_2: Array | np.ndarray | complex = 0.0,
 ) -> Array:
     r"""Build the $(N_e + 2N) \times (N_e + 2N)$ single-excitation QE + SSH bath Hamiltonian.
 
@@ -814,10 +826,11 @@ def build_ssh_single_excitation_hamiltonian(
         Bath hopping and dimerization parameters.
     emitters : sequence of (cell, sublattice, Delta, g)
         Each entry specifies an emitter coupled to unit cell `cell` ($0 \le j < N$),
-        sublattice `0` ($A$) or `1` ($B$), detuning `Delta`, and coupling `g`.
+        sublattice `0` ($A$) or `1` ($B$), with real detuning `Delta`.
+        The amplitude from emitter to bath is `g` and the reverse is $g^*$.
     periodic : bool, optional
         If `True`, uses periodic boundary conditions on the SSH bath; otherwise open.
-    eps_a, eps_b, eps_1, eps_2 : np.ndarray or float, optional
+    eps_a, eps_b, eps_1, eps_2 : array_like, optional
         Bath disorder as in `build_ssh_bath_hamiltonian`, batched over leading axes.
 
     Returns
@@ -825,22 +838,39 @@ def build_ssh_single_excitation_hamiltonian(
     Array
         Hermitian matrix (or batch) in basis $[e_0, \dots, e_{N_e-1}, A_0, B_0, \dots, A_{N-1}, B_{N-1}]$.
     """
-    n_e = len(emitters)
     N = int(n_cells)
-    H_bath = np.asarray(
-        build_ssh_bath_hamiltonian(
-            N, J=J, delta=delta, periodic=periodic, eps_a=eps_a, eps_b=eps_b, eps_1=eps_1, eps_2=eps_2
-        )
-    )
-    H = np.zeros(H_bath.shape[:-2] + (n_e + 2 * N,) * 2, dtype=np.float64)
-    H[..., n_e:, n_e:] = H_bath
-    for idx, (cell, sub, Delta_m, g_m) in enumerate(emitters):
+    links = []
+    for cell, sub, detuning, coupling in emitters:
         if not (0 <= int(cell) < N) or int(sub) not in (0, 1):
-            raise ValueError(f"Invalid emitter site (cell={cell}, sub={sub}) for n_cells={N}.")
-        bath_idx = n_e + 2 * int(cell) + int(sub)
-        H[..., idx, idx] = float(Delta_m)
-        H[..., idx, bath_idx] = H[..., bath_idx, idx] = float(g_m)
-    return jnp.asarray(H)
+            raise ValueError(
+                f"Invalid emitter site (cell={cell}, sub={sub}) for n_cells={N}."
+            )
+        links.append((2 * int(cell) + int(sub), detuning, coupling))
+    H_bath = build_ssh_bath_hamiltonian(
+        N,
+        J=J,
+        delta=delta,
+        periodic=periodic,
+        eps_a=eps_a,
+        eps_b=eps_b,
+        eps_1=eps_1,
+        eps_2=eps_2,
+    )
+    return _add_emitters(H_bath, tuple(links)) if links else H_bath
+
+
+@jax.jit
+def _add_emitters(bath, links):
+    sites, detuning, coupling = (jnp.asarray(x) for x in zip(*links, strict=True))
+    if jnp.iscomplexobj(detuning):
+        raise ValueError("Emitter detunings must be real.")
+    bath = bath.astype(jnp.result_type(bath, detuning, coupling))
+    n = len(links)
+    i, j = jnp.arange(n), n + sites
+    H = jnp.pad(bath, [(0, 0)] * (bath.ndim - 2) + [(n, 0)] * 2)
+    H = H.at[..., i, i].set(detuning)
+    H = H.at[..., i, j].set(coupling.conj())
+    return H.at[..., j, i].set(coupling)
 
 
 def disorder_bound_state_inv_length(
@@ -854,18 +884,19 @@ def disorder_bound_state_inv_length(
 
     The bound state is the eigenstate with the largest emitter weight $|C_e|^2$ of
     a one-emitter Hamiltonian from `build_ssh_single_excitation_hamiltonian`. With
-    $p_j = C_{j,a}^2 + C_{j,b}^2$ the unit-cell probability, $1/\lambda_{\mathrm{BS}}$
+    $p_j = |C_{j,a}|^2 + |C_{j,b}|^2$ the unit-cell probability, $1/\lambda_{\mathrm{BS}}$
     is minus the least-squares slope of $\frac{1}{2}\ln p_j$ against the distance
     $|j - j_{\mathrm{QE}}| \le$ `fit_radius`, over both sides of the emitter or, for
     `one_sided=True` (chiral mid-gap state), over the side carrying more weight.
 
     Returns `(E_bs, 1 / lambda_bs)` with the batch shape of `H`.
     """
-    evals, evecs = np.linalg.eigh(np.asarray(H, dtype=np.float64))
+    dtype = np.complex128 if np.iscomplexobj(H) else np.float64
+    evals, evecs = np.linalg.eigh(np.asarray(H, dtype=dtype))
     idx = np.argmax(np.abs(evecs[..., 0, :]), axis=-1)[..., None]
     e_bs = np.take_along_axis(evals, idx, axis=-1)[..., 0]
     vec = np.take_along_axis(evecs, idx[..., None, :], axis=-1)[..., 0]
-    p_cell = vec[..., 1::2] ** 2 + vec[..., 2::2] ** 2
+    p_cell = np.abs(vec[..., 1::2]) ** 2 + np.abs(vec[..., 2::2]) ** 2
     c0 = int(qe_cell)
     r_max = min(int(fit_radius), c0, p_cell.shape[-1] - 1 - c0)
     dist = np.arange(r_max + 1)
