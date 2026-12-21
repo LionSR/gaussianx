@@ -652,3 +652,58 @@ def test_spin_matrices_preserve_sy_when_real_dtype_requested():
         assert ox.dtype == jnp.float64 and oz.dtype == jnp.float64
         assert jnp.issubdtype(oy.dtype, jnp.complexfloating)
         np.testing.assert_allclose(ox @ oy - oy @ ox, 2j * oz, atol=1e-14)
+
+
+def test_chart_b_identities_reject_wrong_pair_factor_and_non_symplectic_flow():
+    """Negative controls: doubling M breaks energy and purity identities; imaginary-time flow does not conserve energy."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(42)
+        N = 4
+        J_j, h_j = qsk.sample_qsk_couplings(jax.random.PRNGKey(42), N, J=1.0, h=0.4)
+        J_np, h_np = np.asarray(J_j), np.asarray(h_j)
+        g_val = 0.9
+        H = SpinHamiltonian.transverse_ising(J_j, g=g_val, h_z=h_j)
+
+        phi_np = _rand_su_d(rng, N, 2)[:, :, 0]
+        w_np = _rand_su_d(rng, N, 2)
+        M_raw = rng.normal(scale=1.0, size=(N, N))
+        M_np = np.triu(M_raw, 1) + np.triu(M_raw, 1).T
+        phi, w, M = jnp.asarray(phi_np), jnp.asarray(w_np), jnp.asarray(M_np)
+
+        st = qsk.ChartBState(phi, w, M)
+        psi_ok = _dense_chart_b_tangents(phi_np, w_np, M_np)[0]
+        psi_2M = _dense_chart_b_tangents(phi_np, w_np, 2.0 * M_np)[0]
+
+        # Build exact dense 2^N QSK Hamiltonian
+        H_mat = np.zeros((1 << N, 1 << N), dtype=np.complex128)
+        for i in range(N):
+            H_mat -= g_val * _kron_all([SX if k == i else I2 for k in range(N)])
+            H_mat -= h_np[i] * _kron_all([SZ if k == i else I2 for k in range(N)])
+            for j in range(i + 1, N):
+                H_mat -= J_np[i, j] * _kron_all([SZ if k in (i, j) else I2 for k in range(N)])
+
+        # 1. Exact energy matches V(M) = exp(-i/4 sum_{p<q} M_pq sz_p sz_q), and fails when M is doubled
+        E_an, g_u, g_w, g_M = st.energy_and_chart_b_grad(H)
+        E_exact = float(np.real(psi_ok.conj() @ (H_mat @ psi_ok)))
+        E_wrong = float(np.real(psi_2M.conj() @ (H_mat @ psi_2M)))
+        np.testing.assert_allclose(float(E_an), E_exact, rtol=1e-12, atol=1e-12)
+        assert abs(float(E_an) - E_wrong) > 1e-2
+
+        # 2. Exact Renyi-2 purity matches reduced density matrix of V(M), and fails when M is doubled
+        q_an = float(entanglement.renyi2_purity_exact(phi, M, (0, 1)))
+        psi_mat_ok = psi_ok.reshape(4, 4)
+        rho_ok = psi_mat_ok @ psi_mat_ok.conj().T
+        psi_mat_2M = psi_2M.reshape(4, 4)
+        rho_2M = psi_mat_2M @ psi_mat_2M.conj().T
+        np.testing.assert_allclose(q_an, float(np.real(np.trace(rho_ok @ rho_ok))), atol=1e-12)
+        assert abs(q_an - float(np.real(np.trace(rho_2M @ rho_2M)))) > 1e-2
+
+        # 3. Presymplectic real-time direction conserves energy (dE/dt = 0), whereas natural gradient descent lowers it
+        du_rt, dw_rt, dM_rt = spin_cartan.solve_presymplectic_cubic(phi, M, g_u, g_w, g_M, rtol=1e-10)
+        du_it, dw_it, dM_it = spin_cartan.solve_metric_schur(
+            phi, M, -g_u, -g_w, -g_M, eps_v=1e-6, lam_local=1e-6
+        )
+        dE_rt = float(jnp.sum(g_u * du_rt) + jnp.sum(g_w * dw_rt) + 0.5 * jnp.sum(g_M * dM_rt))
+        dE_it = float(jnp.sum(g_u * du_it) + jnp.sum(g_w * dw_it) + 0.5 * jnp.sum(g_M * dM_it))
+        assert abs(dE_rt) < 1e-10
+        assert dE_it < -1e-2

@@ -794,20 +794,41 @@ def finite_h_shard(
 
 
 def merge_finite_h_shards(N: int, shards: int, outdir: Path) -> None:
-    """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N."""
+    """Replace the Fig. 5 rows in `fig5_finite_h.csv` with the merged shards at size N.
+
+    When at least two equal-size shards are present, `C_se` is computed by leave-one-shard-out
+    jackknife of the Eq. (6) slope fit (capturing cross-L correlation and disorder variance);
+    otherwise it falls back to the residual-scaled curve-fit error.
+    """
     import pandas as pd
 
     Ls = finite_h_subsystems(N)
     rows = []
     for h_val in FINITE_H_FIELDS:
         parts = [np.load(FINITE_H_SHARD_DIR / f"N{N}_h{h_val:.1f}_shard{i:04d}of{shards}.npz") for i in range(shards)]
-        n = sum(int(p["count"]) for p in parts)
+        counts = [int(p["count"]) for p in parts]
+        n = sum(counts)
+        s2_sums = np.stack([p["S2_sum"] for p in parts])  # (K, n_g, n_L)
+        s2_sumsqs = np.stack([p["S2_sumsq"] for p in parts])
+        tot_s2 = s2_sums.sum(axis=0)
+        tot_s2sq = s2_sumsqs.sum(axis=0)
         stat = {k: sum(p[k] for p in parts) / n for k in ("chi_sum", "chi_sumsq", "S2_sum", "S2_sumsq", "at_cap")}
         se = {k: np.sqrt(np.maximum(stat[f"{k}_sumsq"] - stat[f"{k}_sum"] ** 2, 0.0) * n / (n - 1) / n) for k in ("chi", "S2")}
+        equal_shards = shards >= 2 and len(set(counts)) == 1 and (n - counts[0]) > 1
         for gi, g_val in enumerate(FINITE_H_G_GRID):
-            C_hat, se_C = (
-                emc.fit_entropy_profile(Ls, stat["S2_sum"][gi], N, se["S2"][gi])[:2] if g_val > 0 else (0.0, 0.0)
-            )
+            if g_val > 0:
+                C_hat, se_C = emc.fit_entropy_profile(Ls, stat["S2_sum"][gi], N, se["S2"][gi])[:2]
+                if equal_shards:
+                    n_loo = n - counts[0]
+                    c_jk = np.empty(shards, dtype=np.float64)
+                    for k in range(shards):
+                        m_k = (tot_s2[gi] - s2_sums[k, gi]) / n_loo
+                        sq_k = (tot_s2sq[gi] - s2_sumsqs[k, gi]) / n_loo
+                        se_k = np.sqrt(np.maximum(sq_k - m_k**2, 0.0) / (n_loo - 1))
+                        c_jk[k] = emc.fit_entropy_profile(Ls, m_k, N, se_k)[0]
+                    se_C = float(np.sqrt(((shards - 1) / shards) * np.sum((c_jk - c_jk.mean()) ** 2)))
+            else:
+                C_hat, se_C = 0.0, 0.0
             rows.append(
                 dict(
                     panel="fig5_finite_h",

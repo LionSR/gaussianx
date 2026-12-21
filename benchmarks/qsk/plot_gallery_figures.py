@@ -119,14 +119,18 @@ def render_fig5_finite_h() -> Path:
 
 @plotting.style()
 def render_figS1_magnetization() -> Path:
+    from matplotlib import colormaps
+
     df5 = pd.read_csv(HERE / "fig5_finite_h.csv")
     sub_mx = df5[df5["panel"] == "figS1_Mx"]
+    mx_sizes = sorted(int(v) for v in sub_mx["N"].unique())
+    shades = colormaps["Blues"](np.linspace(0.45, 0.95, len(mx_sizes)))
 
     fig = Figure(figsize=(6.4, 3.9))
     ax = fig.subplots(1, 1)
 
     h_b, lbl_b = [], []
-    for N_val, col in [(8, TEAL), (12, plotting.BLUE)]:
+    for N_val, col in zip(mx_sizes, shades):
         s_ed = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "ED")].sort_values("g")
         s_g = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "GCS")].sort_values("g")
         s_c = sub_mx[(sub_mx["N"] == N_val) & (sub_mx["method"] == "CS")].sort_values("g")
@@ -150,10 +154,10 @@ def render_figS1_magnetization() -> Path:
         xlabel=r"Transverse field $g / J$",
         ylabel=r"Total transverse magnetization $M_x$",
         xlim=(-0.06, 3.06),
-        ylim=(-0.3, 12.6),
+        ylim=(-0.3, 1.05 * max(mx_sizes)),
         title=r"Transverse magnetization $M_x = \sum_n \overline{\langle\sigma_n^x\rangle}$ ($h = 0$)",
     )
-    ax.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.8, columnspacing=1.0)
+    ax.legend(h_b, lbl_b, loc="lower right", ncol=2, fontsize=7.5, columnspacing=0.9)
 
     return plotting.savefig(fig, webp=ASSET_DIR / "repro_figS1_magnetization.webp")
 
