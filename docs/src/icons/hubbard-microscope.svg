@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 88" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <g opacity=".34" stroke-width="1.25">
+    <path d="M12 14H132M12 44H132M12 74H132M12 14V74M42 14V74M72 14V74M102 14V74M132 14V74"/>
+  </g>
+  <g fill="var(--paper)">
+    <circle cx="72" cy="44" r="9" stroke-dasharray="2 4"/>
+  </g>
+  <g stroke-width="2.5">
+    <path d="M12 22V6l-5 5m5-5 5 5m50 0 5-5 5 5m-5-5v16m60 0V6l-5 5m5-5 5 5M42 52V36l-5 5m5-5 5 5m50 0 5-5 5 5m-5-5v16M12 82V66l-5 5m5-5 5 5m50 0 5-5 5 5m-5-5v16m60 0V66l-5 5m5-5 5 5"/>
+    <path class="warm" d="M42 6v16l-5-5m5 5 5-5m50 0 5 5 5-5m-5 5V6M12 36v16l-5-5m5 5 5-5m110 0 5 5 5-5m-5 5V36M42 66v16l-5-5m5 5 5-5m50 0 5 5 5-5m-5 5V66"/>
+  </g>
+</svg>
