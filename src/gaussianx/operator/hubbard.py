@@ -6,7 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
-from ..lattice import CrystalLattice, PeriodicLattice, open_chain_hopping
+from ..lattice import Lattice, PeriodicLattice, open_chain_hopping
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
 from .terms import OperatorSum, OperatorWord, fermion_quadratic_word
 
@@ -68,7 +68,7 @@ class Hubbard(NamedTuple):
     @classmethod
     def from_lattice(
         cls,
-        lattice: PeriodicLattice | CrystalLattice,
+        lattice: PeriodicLattice | Lattice,
         *,
         U: float | Array,
         t: float | Array = 1.0,

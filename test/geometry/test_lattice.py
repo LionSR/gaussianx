@@ -3,12 +3,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx.lattice import CrystalLattice, Lattice, rectangular_hopping, translation_perms
+from gaussianx.lattice import Lattice, rectangular_hopping, translation_perms
 from gaussianx.operator import Hubbard
 
 
 def _triangular(supercell):
-    return CrystalLattice.from_unit_cell(
+    return Lattice.from_unit_cell(
         [[1.0, 0.0], [0.5, np.sqrt(3.0) / 2.0]],
         bonds=[(0, 0, (1, 0)), (0, 0, (0, 1)), (0, 0, (-1, 1))],
         supercell=supercell,
@@ -16,7 +16,7 @@ def _triangular(supercell):
 
 
 def _honeycomb(supercell):
-    return CrystalLattice.from_unit_cell(
+    return Lattice.from_unit_cell(
         [[1.0, 0.0], [0.5, np.sqrt(3.0) / 2.0]],
         basis=[[0.0, 0.0], [1.0 / 3.0, 1.0 / 3.0]],
         bonds=[(0, 1, (0, 0)), (0, 1, (-1, 0)), (0, 1, (0, -1))],

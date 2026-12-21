@@ -2,7 +2,7 @@
 
 Provides:
 
-- `Lattice` / `CrystalLattice`: arbitrary primitive vectors, multi-site unit cells,
+- `Lattice`: arbitrary primitive vectors, multi-site unit cells,
   open/mixed/periodic boundaries, automatic neighbor shells or colored custom bonds,
   real-space hopping, and site lookup. Fully periodic instances also provide tilted
   supercells, Bloch hopping matrices, band energies, and translation permutations.
@@ -162,7 +162,7 @@ def _automatic_bonds(
 
 
 @dataclass(frozen=True, eq=False)
-class CrystalLattice:
+class Lattice:
     r"""A lattice with an arbitrary unit cell, bond graph, and boundary conditions.
 
     Primitive vectors and integer supercell vectors are rows. Basis coordinates are
@@ -188,8 +188,9 @@ class CrystalLattice:
     bond_basis: np.ndarray  # (n_bonds, 2) source and target basis indices
     bond_offsets: np.ndarray  # (n_bonds, dim) integer target-cell offsets
     bond_vectors: np.ndarray  # (n_bonds, dim) Cartesian source-to-target displacements
-    sources: np.ndarray  # (n_cells, n_bonds) source site for every cell and bond
-    targets: np.ndarray  # (n_cells, n_bonds) target site for every cell and bond
+    sources: np.ndarray  # (n_edges,) source site of every realized edge
+    targets: np.ndarray  # (n_edges,) target site of every realized edge
+    edge_bonds: np.ndarray  # (n_edges,) unit-cell bond template for every realized edge
     q_grid: np.ndarray | None  # (n_cells, dim) dimensionless momenta in (-pi, pi]^dim
     momenta: np.ndarray | None  # (n_cells, dim) Cartesian momenta
     q_idx_zero: int | None
@@ -198,7 +199,6 @@ class CrystalLattice:
     F_qr: Array | None  # (n_cells, n_sites), exp(-i q . r) / sqrt(n_cells)
     pbc: np.ndarray | None = None  # (dim,) boundary flag per primitive direction
     bond_colors: np.ndarray | None = None  # (n_bonds,) integer bond color
-    active: np.ndarray | None = None  # (n_cells, n_bonds) mask after open-boundary trimming
 
     @classmethod
     def from_unit_cell(
@@ -209,7 +209,7 @@ class CrystalLattice:
         supercell,
         basis=None,
         name: str | None = None,
-    ) -> "CrystalLattice":
+    ) -> "Lattice":
         r"""Construct a finite periodic crystal from its unit cell and bond graph.
 
         Parameters
@@ -337,8 +337,9 @@ class CrystalLattice:
             bond_basis=bond_basis,
             bond_offsets=bond_offsets,
             bond_vectors=bond_vectors,
-            sources=sources,
-            targets=targets,
+            sources=sources.ravel(),
+            targets=targets.ravel(),
+            edge_bonds=np.tile(np.arange(len(parsed_basis), dtype=np.int64), n_cells),
             q_grid=q_grid,
             momenta=momenta,
             q_idx_zero=q_idx_zero,
@@ -347,7 +348,6 @@ class CrystalLattice:
             F_qr=jnp.asarray(F_np, dtype=jnp.complex128),
             pbc=np.ones(dim, dtype=bool),
             bond_colors=np.zeros(len(parsed_basis), dtype=np.int64),
-            active=np.ones((n_cells, len(parsed_basis)), dtype=bool),
         )
 
     @classmethod
@@ -362,7 +362,7 @@ class CrystalLattice:
         max_neighbor_order: int | None = None,
         custom_edges=None,
         name: str | None = None,
-    ) -> "CrystalLattice":
+    ) -> "Lattice":
         r"""Construct a lattice from extents, boundary flags, and unit-cell geometry.
 
         This is the NetKet-style geometry interface. `site_offsets` are Cartesian
@@ -439,16 +439,25 @@ class CrystalLattice:
             if not boundary[axis]:
                 active &= (unwrapped[:, :, axis] >= 0) & (unwrapped[:, :, axis] < extents[axis])
         seen: set[tuple[int, int]] = set()
+        n_bonds = lattice.bond_offsets.shape[0]
         for cell in range(lattice.n_cells):
-            for bond in range(lattice.bond_offsets.shape[0]):
+            for bond in range(n_bonds):
                 if not active[cell, bond]:
                     continue
-                pair = tuple(sorted((int(lattice.sources[cell, bond]), int(lattice.targets[cell, bond]))))
+                edge = cell * n_bonds + bond
+                pair = tuple(sorted((int(lattice.sources[edge]), int(lattice.targets[edge]))))
                 if pair in seen:
                     active[cell, bond] = False
                 else:
                     seen.add(pair)
-        updates = {"pbc": boundary, "bond_colors": colors, "active": active}
+        realized = active.ravel()
+        updates = {
+            "pbc": boundary,
+            "bond_colors": colors,
+            "sources": lattice.sources[realized],
+            "targets": lattice.targets[realized],
+            "edge_bonds": lattice.edge_bonds[realized],
+        }
         if not np.all(boundary):
             updates.update(
                 q_grid=None,
@@ -469,11 +478,6 @@ class CrystalLattice:
     def basis_coords(self) -> np.ndarray:
         """Integer `(cell..., basis)` coordinates of every site."""
         return np.concatenate([self.cell_coords, self.basis_index[:, None]], axis=1)
-
-    def _bond_mask(self, bond: int) -> np.ndarray:
-        if self.active is None:
-            return np.ones(self.n_cells, dtype=bool)
-        return self.active[:, bond]
 
     def _require_periodic(self) -> None:
         if self.q_grid is None or self.momenta is None or self.F_qr is None:
@@ -516,10 +520,9 @@ class CrystalLattice:
         r"""Build the Hermitian real-space hopping matrix with $-t_b e^{iA\cdot d_b}$ on each bond."""
         amps = self._amplitudes(t, A_vec, dtype)
         matrix = jnp.zeros((self.n_sites, self.n_sites), dtype=amps.dtype)
-        for bond in range(self.bond_offsets.shape[0]):
-            mask = self._bond_mask(bond)
-            source = jnp.asarray(self.sources[mask, bond], dtype=jnp.int32)
-            target = jnp.asarray(self.targets[mask, bond], dtype=jnp.int32)
+        for edge, bond in enumerate(self.edge_bonds):
+            source = int(self.sources[edge])
+            target = int(self.targets[edge])
             matrix = matrix.at[target, source].add(amps[bond])
             matrix = matrix.at[source, target].add(jnp.conj(amps[bond]))
         return matrix
@@ -541,8 +544,8 @@ class CrystalLattice:
             raise ValueError(f"The momentum must have shape ({self.dim},).")
         q = jnp.asarray(self.primitive_vectors, dtype=jnp.float64) @ k_arr
         amps = self._amplitudes(t, A_vec, dtype)
-        if self.active is not None:
-            amps = amps * jnp.asarray(np.mean(self.active, axis=0), dtype=amps.dtype)
+        multiplicities = np.bincount(self.edge_bonds, minlength=self.bond_offsets.shape[0]) / self.n_cells
+        amps = amps * jnp.asarray(multiplicities, dtype=amps.dtype)
         fractional_bonds = (
             self.bond_offsets + self.basis[self.bond_basis[:, 1]] - self.basis[self.bond_basis[:, 0]]
         )
@@ -564,22 +567,14 @@ class CrystalLattice:
         """Return the symmetric adjacency matrix, retaining periodic bond multiplicities."""
         matrix = jnp.zeros((self.n_sites, self.n_sites), dtype=dtype)
         one = jnp.asarray(1.0, dtype=dtype)
-        for bond in range(self.bond_offsets.shape[0]):
-            mask = self._bond_mask(bond)
-            source = jnp.asarray(self.sources[mask, bond], dtype=jnp.int32)
-            target = jnp.asarray(self.targets[mask, bond], dtype=jnp.int32)
+        for source, target in zip(self.sources, self.targets, strict=True):
             matrix = matrix.at[target, source].add(one).at[source, target].add(one)
         return matrix
 
     def edges(self, *, return_color: bool = False, filter_color: int | None = None) -> np.ndarray:
         """Return distinct non-self undirected edges, optionally with their colors."""
-        if self.active is None:
-            mask = np.ones(self.sources.shape, dtype=bool)
-        else:
-            mask = self.active.copy()
-        colors = np.broadcast_to(self.bond_colors, self.sources.shape)
-        if filter_color is not None:
-            mask &= colors == filter_color
+        colors = self.bond_colors[self.edge_bonds]
+        mask = np.ones(self.sources.shape, dtype=bool) if filter_color is None else colors == filter_color
         pairs = np.sort(np.stack([self.sources[mask], self.targets[mask]], axis=1), axis=1)
         edge_colors = colors[mask]
         nonself = pairs[:, 0] != pairs[:, 1]
@@ -663,10 +658,6 @@ class CrystalLattice:
         self._require_periodic()
         idx = jnp.asarray(self.q_neg_idx, dtype=jnp.int32)
         return 0.5 * (arr_q + arr_q[idx])
-
-
-Lattice = CrystalLattice
-"""General lattice geometry; alias of `CrystalLattice`."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -1372,13 +1363,13 @@ def _deduplicate_perms(perms_list: list[np.ndarray]) -> np.ndarray:
     return np.stack(unique, axis=0)
 
 
-def translation_perms(lattice: PeriodicLattice | CrystalLattice) -> Array:
+def translation_perms(lattice: PeriodicLattice | Lattice) -> Array:
     r"""Return translation inverse-permutations with shape `(n_cells, n_sites)`.
 
     Row `a` satisfies $(P_a v)_i = v_{\mathrm{perms}[a, i]}$ for lattice shift
     $\mathbf{r}_a$. For `PeriodicLattice`, `n_cells == n_sites`.
     """
-    if isinstance(lattice, CrystalLattice):
+    if isinstance(lattice, Lattice):
         perms = np.empty((lattice.n_cells, lattice.n_sites), dtype=np.int32)
         sites = np.arange(lattice.n_sites)
         for cell, displacement in enumerate(lattice.cells):
@@ -1571,7 +1562,6 @@ def space_group_irrep(
 
 __all__ = [
     "chain_branch_sqrt",
-    "CrystalLattice",
     "Lattice",
     "PeriodicLattice",
     "circulant_matrix",
