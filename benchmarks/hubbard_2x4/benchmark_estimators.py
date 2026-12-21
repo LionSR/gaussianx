@@ -83,6 +83,7 @@ from gaussianx.operator.fock_hubbard import (
     down_marginal_energy,
     exact_density_correlations_down,
     local_energy,
+    select_spin_controlled_chart,
 )
 from gaussianx.transformations import SpinControlledRotation
 
@@ -132,6 +133,7 @@ class RegimeConfig(Config):
     n_val_samples: int = 4096
     seeds: tuple[int, ...] = (42, 43, 44)
     snapshot_seed: int = 101
+    chart: str = "auto"
     resources: Resources = Resources()
 
     @property
@@ -153,6 +155,7 @@ class BenchmarkConfig(Config):
     n_val_samples: int = 4096
     seeds: tuple[int, ...] = (42, 43, 44)
     snapshot_seed: int = 101
+    chart: str = "auto"
     force: bool = False
     runs_dir: str = str(HERE / "runs")
     resources: Resources = Resources()
@@ -236,11 +239,14 @@ def dedup_down_samples(
 def ansatz_state(
     base_ref: vqs.SpinSlater | vqs.CanonicalSpinSlater,
     params: dict[str, Array],
+    *,
+    mode: str = "linear",
 ) -> vqs.NonGaussian:
     """Construct exact-unitary `NonGaussian(ref, SpinControlledRotation)` around `base_ref`."""
     U_rot = SpinControlledRotation(
         B_k=skew_matrix_from_vec(params["bk"]),
         B_0=skew_matrix_from_vec(params["b0"]),
+        mode=mode,
     )
     if isinstance(base_ref, vqs.CanonicalSpinSlater):
         ref = vqs.CanonicalSpinSlater(
@@ -259,24 +265,34 @@ def ansatz_state(
     return vqs.NonGaussian(ref, U_rot)
 
 
-@functools.partial(jax.jit, static_argnames=("n_samples",))
-def _jit_sample_joint(base_ref, params, key: Array, *, n_samples: int):
-    st = ansatz_state(base_ref, params)
+@functools.partial(jax.jit, static_argnames=("n_samples", "mode"))
+def _jit_sample_joint(
+    base_ref, params, key: Array, *, n_samples: int, mode: str = "linear"
+):
+    st = ansatz_state(base_ref, params, mode=mode)
     return st.transformation.sample_joint(key, st.reference, n_samples=n_samples)
 
 
-@functools.partial(jax.jit, static_argnames=("stale_control",))
-def _jit_eval_cov(H, base_ref, params, samp, *, stale_control: bool = False):
+@functools.partial(jax.jit, static_argnames=("stale_control", "mode"))
+def _jit_eval_cov(
+    H, base_ref, params, samp, *, stale_control: bool = False, mode: str = "linear"
+):
     return fock_covariance_force(
-        H, lambda p: ansatz_state(base_ref, p), params, samp, stale_control=stale_control
+        H,
+        lambda p: ansatz_state(base_ref, p, mode=mode),
+        params,
+        samp,
+        stale_control=stale_control,
     )
 
 
-@functools.partial(jax.jit, static_argnames=("stale_control",))
-def _jit_eval_ck(H, base_ref, params, samp, *, stale_control: bool = False):
+@functools.partial(jax.jit, static_argnames=("stale_control", "mode"))
+def _jit_eval_ck(
+    H, base_ref, params, samp, *, stale_control: bool = False, mode: str = "linear"
+):
     return fock_connected_ket_force(
         H,
-        lambda p: ansatz_state(base_ref, p),
+        lambda p: ansatz_state(base_ref, p, mode=mode),
         params,
         samp,
         mode="sampled",
@@ -284,18 +300,25 @@ def _jit_eval_ck(H, base_ref, params, samp, *, stale_control: bool = False):
     )
 
 
-@jax.jit
-def _jit_eval_ff(H, base_ref, params, samp):
+@functools.partial(jax.jit, static_argnames=("mode",))
+def _jit_eval_ff(H, base_ref, params, samp, *, mode: str = "linear"):
     return fock_collapsed_kernel_force(
-        H, lambda p: ansatz_state(base_ref, p), params, samp, kernel="full_fock", mode="sampled"
+        H,
+        lambda p: ansatz_state(base_ref, p, mode=mode),
+        params,
+        samp,
+        kernel="full_fock",
+        mode="sampled",
     )
 
 
-@functools.partial(jax.jit, static_argnames=("stale_control",))
-def _jit_eval_dm(H, base_ref, params, samp, *, stale_control: bool = False):
+@functools.partial(jax.jit, static_argnames=("stale_control", "mode"))
+def _jit_eval_dm(
+    H, base_ref, params, samp, *, stale_control: bool = False, mode: str = "linear"
+):
     return fock_collapsed_kernel_force(
         H,
-        lambda p: ansatz_state(base_ref, p),
+        lambda p: ansatz_state(base_ref, p, mode=mode),
         params,
         samp,
         kernel="down_marginal",
@@ -304,7 +327,7 @@ def _jit_eval_dm(H, base_ref, params, samp, *, stale_control: bool = False):
     )
 
 
-@functools.partial(jax.jit, static_argnames=("is_thermal",))
+@functools.partial(jax.jit, static_argnames=("is_thermal", "mode"))
 def _jit_sr_step(
     H,
     base_ref,
@@ -317,8 +340,9 @@ def _jit_sr_step(
     damping: Array,
     *,
     is_thermal: bool,
+    mode: str = "linear",
 ):
-    sfn = lambda p: ansatz_state(base_ref, p)
+    sfn = lambda p: ansatz_state(base_ref, p, mode=mode)
     res = fock_collapsed_kernel_force(
         H, sfn, params, fs_dedup, kernel="down_marginal", mode="sampled"
     )
@@ -348,9 +372,9 @@ def _jit_sr_step(
     return restore(th - step_vec), new_vel, obj, res.energy, S_val, gram_res.rank
 
 
-@jax.jit
-def _jit_val_eval(H, base_ref, params, val_samp):
-    st = ansatz_state(base_ref, params)
+@functools.partial(jax.jit, static_argnames=("mode",))
+def _jit_val_eval(H, base_ref, params, val_samp, *, mode: str = "linear"):
+    st = ansatz_state(base_ref, params, mode=mode)
     ref = st.reference
     U_rot = st.transformation
 
@@ -593,6 +617,19 @@ def solve_gaussian_baseline(
     return out
 
 
+def select_initial_chart(
+    H: operator.Hubbard,
+    T: float,
+    *,
+    chart: str = "auto",
+) -> tuple[vqs.SpinSlater | vqs.CanonicalSpinSlater, str, dict[str, float], float | None]:
+    """Select the initial variational chart (`'linear'` vs `'conditional_permutation'`) without ED input."""
+    gauss_ref, gauss_obs = solve_gaussian_baseline(H, T)
+    sel = select_spin_controlled_chart(H, gauss_ref, T, chart=chart)  # type: ignore[arg-type]
+    mott_F = None if sel.mott_free_energy is None else float(sel.mott_free_energy)
+    return sel.reference, sel.mode, gauss_obs, mott_F
+
+
 # ---------------------------------------------------------------------------
 # Ansatz parameterization helpers
 # ---------------------------------------------------------------------------
@@ -601,6 +638,8 @@ def solve_gaussian_baseline(
 def build_ansatz(
     base_ref: vqs.SpinSlater | vqs.CanonicalSpinSlater,
     T: float,
+    *,
+    mode: str = "linear",
 ) -> tuple[Any, Any, dict[str, int]]:
     """Build `(state_fn, make_params, probe_indices)` for `base_ref` and temperature `T`."""
     is_thermal = T > 0.0
@@ -648,7 +687,7 @@ def build_ansatz(
             }
 
     def state_fn(params: dict[str, Array]) -> vqs.NonGaussian:
-        return ansatz_state(base_ref, params)
+        return ansatz_state(base_ref, params, mode=mode)
 
     bond_01_idx = _edge_skew_index(0, 1)
     p_zero = make_params(0, b0_scale=0.0, bk_scale=0.0, a_scale=0.0)
@@ -723,6 +762,7 @@ def run_paired_snapshot_benchmark(
     z_tol: float = 3.5,
     seed: int = 101,
     stale_control: bool = False,
+    mode: str = "linear",
 ) -> dict[str, Any]:
     """Evaluate all 3 exact-entropy estimators on the same frozen snapshot and paired Born draws.
 
@@ -746,7 +786,7 @@ def run_paired_snapshot_benchmark(
         chunk_size = n_cur // k_eff
 
         samp_raw = _jit_sample_joint(
-            base_ref, params, jax.random.PRNGKey(seed + 1000 * attempt), n_samples=n_cur
+            base_ref, params, jax.random.PRNGKey(seed + 1000 * attempt), n_samples=n_cur, mode=mode
         )
         jax.block_until_ready(samp_raw.s_dn_idx)
         w_unif = jnp.full((n_cur,), 1.0 / n_cur, dtype=jnp.float64)
@@ -762,16 +802,19 @@ def run_paired_snapshot_benchmark(
         rejected_moves = 0
 
         cov_res, cov_t, cov_mem = _time_and_mem(
-            lambda s: _jit_eval_cov(H, base_ref, params, s, stale_control=stale_control), samp
+            lambda s: _jit_eval_cov(H, base_ref, params, s, stale_control=stale_control, mode=mode),
+            samp,
         )
         ck_res, ck_t, ck_mem = _time_and_mem(
-            lambda s: _jit_eval_ck(H, base_ref, params, s, stale_control=stale_control), samp
+            lambda s: _jit_eval_ck(H, base_ref, params, s, stale_control=stale_control, mode=mode),
+            samp,
         )
         ff_res, ff_t, ff_mem = _time_and_mem(
-            lambda s: _jit_eval_ff(H, base_ref, params, s), samp_dm
+            lambda s: _jit_eval_ff(H, base_ref, params, s, mode=mode), samp_dm
         )
         dm_res, dm_t, dm_mem = _time_and_mem(
-            lambda s: _jit_eval_dm(H, base_ref, params, s, stale_control=stale_control), samp_dm
+            lambda s: _jit_eval_dm(H, base_ref, params, s, stale_control=stale_control, mode=mode),
+            samp_dm,
         )
 
         e_cov_vec = np.asarray(cov_res.E_loc.real, dtype=np.float64)
@@ -814,10 +857,10 @@ def run_paired_snapshot_benchmark(
                     log_prob=None,
                 )
                 sl_dm = _down_fock_samples(sl_raw, weights=w_c)
-            rc = _jit_eval_cov(H, base_ref, params, sl, stale_control=stale_control)
-            rk = _jit_eval_ck(H, base_ref, params, sl, stale_control=stale_control)
-            rf = _jit_eval_ff(H, base_ref, params, sl_dm)
-            rd = _jit_eval_dm(H, base_ref, params, sl_dm, stale_control=stale_control)
+            rc = _jit_eval_cov(H, base_ref, params, sl, stale_control=stale_control, mode=mode)
+            rk = _jit_eval_ck(H, base_ref, params, sl, stale_control=stale_control, mode=mode)
+            rf = _jit_eval_ff(H, base_ref, params, sl_dm, mode=mode)
+            rd = _jit_eval_dm(H, base_ref, params, sl_dm, stale_control=stale_control, mode=mode)
             f_chunks["joint_cov"][b] = [
                 float(rc.force_flat[idx_ctrl]) * bessel,
                 float(rc.force_flat[idx_ang]) * bessel,
@@ -1121,14 +1164,15 @@ def evaluate_state_validation(
     *,
     n_val_samples: int = 4096,
     seed: int = 9999,
+    mode: str = "linear",
 ) -> dict[str, float]:
     """Evaluate a state on `n_val_samples` fresh uncorrelated Born draws using cached JAX kernels."""
     edges = open_2x4_edges(H)
     val_samp = _jit_sample_joint(
-        base_ref, params, jax.random.PRNGKey(seed), n_samples=n_val_samples
+        base_ref, params, jax.random.PRNGKey(seed), n_samples=n_val_samples, mode=mode
     )
     e_dm_j, e_joint_j, S_j, dbl_rb_j, orth_j, u_err_j, cov_dd_j = _jit_val_eval(
-        H, base_ref, params, val_samp
+        H, base_ref, params, val_samp, mode=mode
     )
     e_dm = np.asarray(e_dm_j, dtype=np.float64)
     e_joint = np.asarray(e_joint_j, dtype=np.float64)
@@ -1200,9 +1244,10 @@ def train_damped_sr_multi_seed(
     n_train_samples: int = 512,
     n_val_samples: int = 4096,
     seeds: tuple[int, ...] = (42, 43, 44),
+    mode: str = "linear",
 ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
     """Run `n_steps` damped natural-gradient (SR) updates across `seeds` and validate on `n_val_samples` draws."""
-    _, make_params, _ = build_ansatz(base_ref, T)
+    _, make_params, _ = build_ansatz(base_ref, T, mode=mode)
     is_thermal = T > 0.0
     damping = 0.125 * float(U)
     dt0 = 0.6 / (float(U) * (1.0 + float(U) / 8.0))
@@ -1216,7 +1261,7 @@ def train_damped_sr_multi_seed(
         t_seed = time.perf_counter()
         p = make_params(seed, b0_scale=0.01, bk_scale=0.01, a_scale=0.0)
         init_val = evaluate_state_validation(
-            H, base_ref, p, T, n_val_samples=n_val_samples, seed=10_000 + 100 * seed
+            H, base_ref, p, T, n_val_samples=n_val_samples, seed=10_000 + 100 * seed, mode=mode
         )
 
         th0, _ = real_chart(p)
@@ -1224,7 +1269,11 @@ def train_damped_sr_multi_seed(
         ranks: list[int] = []
         for step in range(n_steps):
             raw = _jit_sample_joint(
-                base_ref, p, jax.random.PRNGKey(20_000 + 1000 * seed + step), n_samples=n_train_samples
+                base_ref,
+                p,
+                jax.random.PRNGKey(20_000 + 1000 * seed + step),
+                n_samples=n_train_samples,
+                mode=mode,
             )
             fs = dedup_down_samples(raw.s_dn_idx)
             decay = 0.5 * (1.0 + math.cos(math.pi * step / max(n_steps, 1))) * 0.6 + 0.4
@@ -1239,12 +1288,13 @@ def train_damped_sr_multi_seed(
                 T_arr,
                 damp_arr,
                 is_thermal=is_thermal,
+                mode=mode,
             )
             trajectories[s_idx, step] = float(obj_s)
             ranks.append(int(rank_s))
 
         final_val = evaluate_state_validation(
-            H, base_ref, p, T, n_val_samples=n_val_samples, seed=30_000 + 100 * seed
+            H, base_ref, p, T, n_val_samples=n_val_samples, seed=30_000 + 100 * seed, mode=mode
         )
         seed_records.append(
             {
@@ -1327,9 +1377,11 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
     H = open_2x4_hubbard(cfg.U)
 
     ref_entry = exact_reference(cfg.U, cfg.T)
-    base_ref, gaussian_obs = solve_gaussian_baseline(H, cfg.T)
+    base_ref, rotation_mode, gaussian_obs, mott_F = select_initial_chart(
+        H, cfg.T, chart=cfg.chart
+    )
 
-    _, make_params, probe_indices = build_ansatz(base_ref, cfg.T)
+    _, make_params, probe_indices = build_ansatz(base_ref, cfg.T, mode=rotation_mode)
     snap_params = make_params(cfg.snapshot_seed, b0_scale=0.08, bk_scale=0.08, a_scale=0.04)
     paired_report = run_paired_snapshot_benchmark(
         H,
@@ -1341,6 +1393,7 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
         n_chunks=cfg.n_chunks,
         z_tol=cfg.z_tol,
         seed=cfg.snapshot_seed,
+        mode=rotation_mode,
     )
 
     if not paired_report["gate_passed"]:
@@ -1360,6 +1413,7 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
         n_train_samples=cfg.n_train_samples,
         n_val_samples=cfg.n_val_samples,
         seeds=cfg.seeds,
+        mode=rotation_mode,
     )
 
     exact_obj = float(ref_entry["free_energy"])
@@ -1367,6 +1421,8 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
     final_obj = float(training_report["summary"]["final_objective_mean"])
     init_obj = float(training_report["summary"]["initial_objective_mean"])
 
+    training_report["summary"]["rotation_mode"] = rotation_mode
+    training_report["summary"]["atomic_mott_free_energy"] = mott_F
     training_report["summary"]["exact_objective"] = exact_obj
     training_report["summary"]["gaussian_objective"] = gauss_obj
     training_report["summary"]["remaining_bias_vs_exact"] = final_obj - exact_obj
@@ -1376,6 +1432,8 @@ def execute_regime(cfg: RegimeConfig) -> tuple[dict[str, Any], dict[str, np.ndar
     metrics = {
         "U": float(cfg.U),
         "T": float(cfg.T),
+        "rotation_mode": rotation_mode,
+        "atomic_mott_free_energy": mott_F,
         "exact_reference": ref_entry,
         "gaussian_baseline": gaussian_obs,
         "paired_snapshot": paired_report,
@@ -1392,7 +1450,8 @@ def _print_summary(regime_runs: list[Run], node_run: Run) -> None:
         ps = m["paired_snapshot"]
         print(
             f"\nRegime U={m['U']:g}, T={m['T']:g} "
-            f"(N_paired={ps['n_paired_used']}, rejected_moves={ps['rejected_moves']}, "
+            f"(mode={m.get('rotation_mode', 'linear')}, N_paired={ps['n_paired_used']}, "
+            f"rejected_moves={ps['rejected_moves']}, "
             f"gate_passed={ps['gate_passed']}, max_z={ps['max_z_overall']:.2f})"
         )
         print(
@@ -1476,6 +1535,7 @@ def run_benchmark(cfg: BenchmarkConfig) -> tuple[list[Run], Run]:
                 n_val_samples=cfg.n_val_samples,
                 seeds=cfg.seeds,
                 snapshot_seed=cfg.snapshot_seed,
+                chart=cfg.chart,
                 resources=cfg.resources,
             )
             run = cache_or_run(
