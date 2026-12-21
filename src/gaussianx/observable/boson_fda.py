@@ -276,7 +276,8 @@ def _boson_determinants(
             phase_act = jnp.exp(1j * e_act * t)
             u_act_p = u_act * phase_f[None, :]
             K_tt = phase_act[:, None] * (u_act_p @ u_act.conj().T)
-            mat = jnp.diag(1.0 + occ) - occ[:, None] * K_tt
+            eye_act = jnp.eye(occ.shape[0], dtype=cdtype)
+            mat = eye_act + occ[:, None] * (eye_act - K_tt)
             if use_condensate:
                 k0t = phase_0 * (u_act.conj() @ u0_p)
                 kt0 = phase_act * (u_act_p @ jnp.conj(u0))
@@ -608,9 +609,19 @@ def ejection_from_injection_detailed_balance(
                 "satisfying omega == -omega[::-1]."
             )
 
-    max_exp = float(np.log(np.finfo(np.dtype(rdtype)).max)) - 2.0
-    exponent = jnp.clip((df + om) / temp, -max_exp, max_exp)
-    return jnp.exp(exponent) * a_inj[..., ::-1]
+    a_rev = a_inj[..., ::-1]
+    abs_a = jnp.abs(a_rev)
+    nz = abs_a > 0.0
+    safe_abs = jnp.where(nz, abs_a, jnp.asarray(1.0, dtype=rdtype))
+    # Combine the Boltzmann exponent with log(|A_inj(-omega)|) before exp() so large
+    # opposing exponents cancel cleanly without premature clipping or 0 * inf NaNs.
+    log_prod = (df + om) / temp + jnp.log(safe_abs)
+    safe_log_prod = jnp.where(nz, log_prod, jnp.asarray(-jnp.inf, dtype=rdtype))
+    return jnp.where(
+        nz,
+        jnp.sign(a_rev) * jnp.exp(safe_log_prod),
+        jnp.asarray(0.0, dtype=rdtype),
+    )
 
 
 def detailed_balance_free_energy(

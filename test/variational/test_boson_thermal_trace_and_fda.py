@@ -598,6 +598,40 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         assert math.isfinite(df_cold)
         np.testing.assert_allclose(df_cold, expected_df_cold, atol=1e-4, rtol=1e-4)
 
+        # 4b. High-occupation identity preservation in float32 (no 1 + occ - occ cancellation at t = 0).
+        s_hi_occ = boson_fda.boson_fda_ramsey_overlap(
+            jnp.array([0.0], dtype=jnp.float32),
+            jnp.array([1.0], dtype=jnp.float32),
+            jnp.ones((1, 1), dtype=jnp.complex64),
+            jnp.array([1.0e8], dtype=jnp.float32),
+            jnp.array([0.0], dtype=jnp.float32),
+        )
+        assert bool(jnp.isfinite(s_hi_occ[0]))
+        np.testing.assert_allclose(complex(s_hi_occ[0]), 1.0 + 0.0j, atol=1e-6, rtol=0)
+
+        # 4c. Low-T detailed balance combines log(|A_inj(-omega)|) with beta*(DF + omega) before exp().
+        om_ext = jnp.array([-1.0, 0.0, 1.0], dtype=jnp.float64)
+        t_ext = 1.0 / 720.0
+        a_ext = jnp.array([math.exp(-700.0), 0.0, -math.exp(-700.0)], dtype=jnp.float64)
+        ej_ext = boson_fda.ejection_from_injection_detailed_balance(om_ext, a_ext, 0.0, t_ext)
+        np.testing.assert_allclose(float(ej_ext[2]), math.exp(20.0), rtol=1e-12, atol=0)
+        assert float(ej_ext[1]) == 0.0
+        assert float(ej_ext[0]) == 0.0
+
+        a_ext_neg = jnp.array([-math.exp(-700.0), 0.0, 0.0], dtype=jnp.float64)
+        ej_ext_neg = boson_fda.ejection_from_injection_detailed_balance(om_ext, a_ext_neg, 0.0, t_ext)
+        np.testing.assert_allclose(float(ej_ext_neg[2]), -math.exp(20.0), rtol=1e-12, atol=0)
+
+        # Zero entries must remain finite under reverse-mode AD even when beta * omega > 710.
+        om_ad = jnp.array([-2.0, 0.0, 2.0], dtype=jnp.float64)
+        a_ad = jnp.array([0.0, 1.0, 0.0], dtype=jnp.float64)
+        grad_ej = jax.grad(
+            lambda spec: jnp.sum(
+                boson_fda.ejection_from_injection_detailed_balance(om_ad, spec, 0.0, t_ext)
+            )
+        )(a_ad)
+        assert bool(jnp.all(jnp.isfinite(grad_ej)))
+
         # 5. Explicit validation errors on invalid inputs.
         with pytest.raises(ValueError, match="symmetric"):
             boson_fda.ejection_from_injection_detailed_balance(
