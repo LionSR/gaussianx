@@ -1,6 +1,6 @@
 ---
 import type { Figure } from "../lib/schema.ts";
-import { visible, type Page } from "../lib/catalog.ts";
+import { readable, visible, type Page } from "../lib/catalog.ts";
 import { repo } from "../lib/files.ts";
 import { markup, url } from "../lib/markup.ts";
 import Scores from "./Scores.astro";
@@ -12,6 +12,7 @@ interface Props {
 }
 const { page, figure, id } = Astro.props;
 const { paper, calculation } = figure;
+const source = paper && readable(paper.source, page.papers);
 const task = figure.task ? page.experiments.get(figure.task.id) : undefined;
 const row = paper ? page.byRef[paper.ref] : undefined;
 const caveat = calculation && row && visible(page.codes(row), "figure").length ? row : undefined;
@@ -31,7 +32,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
       <div
         class="fig-pane"
         data-choice={task ? "published" : undefined}
-        data-label={task ? "Published · " + paper.source : undefined}
+        data-label={task ? "Published · " + source : undefined}
       >
         <div class="fig-pane-label">
           <a
@@ -42,7 +43,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
                 : undefined
             }
           >
-            Published · {page.experiment_group ? page.experiment_group + " group" : paper.source}
+            Published · {page.experiment_group ? page.experiment_group + " group" : source}
           </a>
         </div>
         <div class="fig-pane-canvas">

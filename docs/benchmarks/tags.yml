@@ -5,7 +5,7 @@ views:
   figure: [partial, theory, provenance, inferred]
   ledger: [coverage, provenance, inferred]
   inherit: [evidence]
-  explore: [partial, theory, schematic, reference, matched, provenance, inferred, severity, confidence, work]
+  explore: [partial, theory, schematic, reference, matched, provenance, inferred, work]
   queue_context: [partial, theory, evidence, reason]
   queue: [severity, confidence, partial, theory, evidence, reason, matched]
   scores: [severity, confidence]

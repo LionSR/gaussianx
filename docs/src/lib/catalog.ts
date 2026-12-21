@@ -99,6 +99,36 @@ export function label(ref: string) {
   return key;
 }
 
+/**
+ * Name papers by author in headings, where the record gives an arXiv number. A figure of the
+ * first paper, or one nested below a paper heading, needs no name. Anchors keep the original text.
+ */
+export function readable(
+  text: string,
+  papers: { arxiv: string; authors: string }[],
+  nested = false,
+) {
+  const find = (id: string) => papers.find((p) => p.arxiv.split("v")[0] === id);
+  return text
+    .replace(/^Part [IVX]+ — /, "")
+    .replace(/ \(`?(arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?`?\)/g, (all, cited, id: string) => {
+      const authors = find(id)?.authors;
+      if (!authors) return all;
+      return !cited || text.includes(authors.split(/[ ,]/)[0]) ? "" : ", " + authors;
+    })
+    .replace(/^arXiv:([\d.]+)(?:v\d+)? (.*)$/, (all, id: string, rest: string) => {
+      const paper = find(id);
+      if (!paper) return all;
+      // A parenthesis holds the whole title, or a journal reference before the dash.
+      const body = rest.replace(/^\((.*)\)$/, "$1").replace(/^(\(.*?\) )?— /, "");
+      const figure = /^(Fig|Table)/.test(body);
+      if (papers.length === 1 || (figure && (nested || paper === papers[0])))
+        return body[0].toUpperCase() + body.slice(1);
+      return paper.authors + (figure ? ", " : " — ") + body;
+    })
+    .replace(/arXiv:([\d.]+)(?:v\d+)?/g, (all, id: string) => find(id)?.authors ?? all);
+}
+
 type Part = NonNullable<Finding["parts"]>[number];
 export type Observation = (Part & { id: string }) | Finding;
 export const targets = (entry: { refs?: string[]; parts?: Part[] }) =>

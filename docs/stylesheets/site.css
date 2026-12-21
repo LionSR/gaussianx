@@ -14,13 +14,14 @@
   --sl-sidebar-width: 17.5rem;
   --sl-text-body: 1rem;
   --sl-text-h1: clamp(1.75rem, 2.5vw, 2.125rem);
-  --sl-text-h2: var(--sl-text-3xl);
-  --sl-text-h3: var(--sl-text-2xl);
-  --sl-text-h4: var(--sl-text-xl);
+  --sl-text-h2: var(--sl-text-2xl);
+  --sl-text-h3: var(--sl-text-xl);
+  --sl-text-h4: var(--sl-text-lg);
   --sl-nav-height: 3.75rem;
   --sl-color-text-accent: var(--blue);
   --sl-color-text: var(--ink);
   --sl-color-bg: var(--paper);
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --border: 1px solid var(--sl-color-hairline-light);
   --tint: color-mix(in srgb, var(--blue) 8%, transparent);
   --radius: 0.3rem;
@@ -31,11 +32,23 @@ sl-sidebar-pane [aria-current="page"] {
   color: var(--blue);
 }
 
+/* Nested topics read as links, so only the top level of the sidebar is bold. */
+sl-sidebar-pane ul ul .large {
+  font-size: var(--sl-text-sm);
+  font-weight: 400;
+}
+
+.content-panel + .content-panel {
+  border: none;
+  padding-block-start: 0;
+}
+
 .sl-markdown-content {
   & [hidden] {
     display: none;
   }
   & :where(a) {
+    color: var(--blue);
     text-decoration: none;
   }
   & :where(a:hover) {
@@ -60,7 +73,9 @@ sl-sidebar-pane [aria-current="page"] {
     vertical-align: top;
     text-align: start;
   }
-  & :where(details) {
+  & details {
+    border-inline-start: none;
+    padding-inline-start: 0;
     border-block-start: var(--border);
   }
   & :where(summary) {
@@ -100,7 +115,7 @@ sl-sidebar-pane [aria-current="page"] {
   & :where(select, button, .button) {
     cursor: pointer;
   }
-  & :where(input:not([type="radio"]), textarea) {
+  & :where(input:not([type="radio"]), textarea, .fields select) {
     width: 100%;
   }
   & :where(button, .button):is(:hover, [aria-pressed="true"]) {

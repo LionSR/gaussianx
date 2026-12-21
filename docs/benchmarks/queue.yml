@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://sirui-lu.com/gaussianx/benchmarks/queue.schema.json
-title: Reproduction queue
+title: Open tasks
 
 intro: |-
-  Choose a task to see what the paper reports and what still needs checking. You can share a finding on GitHub with a citation or a single row of data.
+  Each task says what the paper reports and what still needs checking. A citation or a single row of data is enough to help. [What to report](protocol.md#what-to-report).
 
 groups:
   electron-phonon: Electron–phonon models

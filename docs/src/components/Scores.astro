@@ -40,7 +40,7 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
     Select an observable to see individual measurements and predictions.
   </p>
   <div class="table-data" role="region" aria-label="Comparison with experiment" tabindex="0">
-    <table data-theory-rows={transpose ? "" : undefined}>
+    <table>
       <thead hidden={!available}>
         <tr>
           {transpose ? (
@@ -87,7 +87,6 @@ const format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSigni
                     return (
                       <td
                         data-score={k}
-                        data-label={transpose ? g.observable : label(k)}
                         data-within={s.count ? s.within + "/" + s.count : undefined}
                       >
                         {s.mae !== null ? (

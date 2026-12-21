@@ -47,7 +47,7 @@
 }
 .method-api,
 .transformation-api {
-  font-family: var(--sl-font-mono, monospace);
+  font-family: var(--sl-font-mono);
 }
 .method-tools,
 .transformation-api {

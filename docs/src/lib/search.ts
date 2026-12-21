@@ -6,6 +6,7 @@ import {
   rowId,
   tags,
   targets,
+  views,
   type Page,
   type Pages,
 } from "./catalog.ts";
@@ -151,7 +152,6 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
   const spec = config<{
     title: string;
     intro: string;
-    kinds: Record<string, string>;
     filters: Record<string, string>;
     alphabetical: string[];
     advanced: string[];
@@ -167,10 +167,13 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
   }>("explore");
   const choices: Record<string, Record<string, string>> = {
     system: index.systems,
-    kind: spec.kinds,
     target: {},
   };
-  for (const [id, t] of Object.entries(tags)) (choices[t.kind] ??= {})[id] = t.label;
+  for (const [id, t] of Object.entries(tags)) {
+    (choices[t.kind] ??= {})[id] = views.scores.includes(id)
+      ? `${t.label} · ${t.meaning}`
+      : t.label;
+  }
   const tables = Object.entries(index.tables).flatMap(([system, tables]) =>
     Object.values(tables).map((t) => ({
       system,
@@ -186,7 +189,7 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
   );
   const records = [...index.records, ...tables].map((item) => {
     const { system, kind } = item;
-    const fields: Record<string, string[]> = { system: [system], kind: [kind] };
+    const fields: Record<string, string[]> = { system: [system] };
     for (const k of item.tags) (fields[tags[k].kind] ??= []).push(k);
     const search: string[] = [];
     if (kind === "comparison") search.push(item.description);
@@ -207,19 +210,20 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
       const base = baseRef(ref);
       const revision = index.sources[system][base].split("/").at(-1)!.split("#")[0];
       const version = revision.split("v")[0];
-      search.push(revision, index.papers[revision].authors);
+      const { authors } = index.papers[revision];
+      search.push("arXiv:" + revision, label(ref), authors);
       const multiple = Object.values(index.papers).filter((p) => p.system === system).length > 1;
       for (const key of unique([base, ref])) {
         const id = system + "." + key;
         (fields.target ??= []).push(id);
         choices.target[id] = label(key) + (multiple ? " · " + version : "");
       }
-      return { label: label(ref), value: system + "." + ref, version };
+      return authors;
     });
     return {
       ...item,
       fields,
-      refs,
+      authors: unique(refs),
       search: unique(search.filter(Boolean)).join(" "),
       label: plain(item.label),
       detail: plain(item.detail),

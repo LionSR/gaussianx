@@ -1,7 +1,7 @@
 ---
 import Page from "../../components/Page.astro";
 import Tags from "../../components/Tags.astro";
-import { visible } from "../../lib/catalog.ts";
+import { limitText, visible } from "../../lib/catalog.ts";
 import { index } from "../../lib/site.ts";
 import { explorer } from "../../lib/search.ts";
 import { markup, url } from "../../lib/markup.ts";
@@ -10,9 +10,6 @@ const { records, filters, spec } = explorer(index);
 
 <Page title={spec.title} search={false}>
   <Fragment set:html={markup(spec.intro, "docs/benchmarks/explore.md")} />
-  <p class="bench-meta">
-    <a href="../data.json">Download index (JSON)</a>
-  </p>
   <div class="bench-explorer not-content">
     <form class="bench-filters" role="search" hidden>
       {[false, true].map((extra) => (
@@ -56,60 +53,32 @@ const { records, filters, spec } = explorer(index);
         {records.length} {spec.results}
       </output>
     </p>
-    {["above", "below"].map((position) => (
-      <>
-        <nav
-          class="bench-actions bench-pages toolbar"
-          aria-label={`Results ${position} list`}
-          hidden
+    <ol class="bench-records" id="bench-results">
+      {records.map((row) => (
+        <li
+          class="bench-record toolbar"
+          data-fields={JSON.stringify(row.fields)}
+          data-search={[row.search, row.detail, ...row.limits.map(limitText)].join(" ")}
         >
-          <button type="button" data-move="-1" aria-controls="bench-results">
-            Previous page
-          </button>
-          <span></span>
-          <button type="button" data-move="1" aria-controls="bench-results">
-            Next page
-          </button>
-        </nav>
-        {position === "above" && (
-          <ol class="bench-records" id="bench-results">
-            {records.map((row) => (
-              <li data-fields={JSON.stringify(row.fields)} data-search={row.search}>
-                <div class="bench-record toolbar">
-                  <a href={url("benchmarks/" + row.url)}>
-                    {index.systems[row.system]} · {row.label}
-                  </a>
-                  <span class="bench-tags">
-                    <Tags codes={visible(row.tags, "explore")} />
-                  </span>
-                </div>
-                {!!(row.refs.length || row.limits.length || row.detail) && (
-                  <p>
-                    {row.refs.length > 0 && (
-                      <span class="bench-targets">
-                        {row.refs.map((ref, i) => (
-                          <>
-                            {i > 0 && " · "}
-                            <span>
-                              arXiv:{ref.version}
-                              {row.label !== ref.label && " " + ref.label}
-                            </span>
-                          </>
-                        ))}
-                      </span>
-                    )}
-                    {!!row.refs.length && !!(row.limits.length || row.detail) && " · "}
-                    <Tags limits={row.limits} />
-                    {!!row.limits.length && row.detail && " · "}
-                    {row.detail}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </>
-    ))}
+          <a href={url("benchmarks/" + row.url)}>
+            {index.systems[row.system]} · {row.label}
+          </a>
+          <span class="bench-meta">{row.authors.join(", ")}</span>
+          <span class="bench-tags">
+            <Tags codes={visible(row.tags, "explore")} />
+          </span>
+        </li>
+      ))}
+    </ol>
+    <nav class="bench-actions bench-pages toolbar" aria-label="Result pages" hidden>
+      <button type="button" data-move="-1" aria-controls="bench-results">
+        Previous page
+      </button>
+      <span></span>
+      <button type="button" data-move="1" aria-controls="bench-results">
+        Next page
+      </button>
+    </nav>
   </div>
   <script src="../../../javascripts/benchmarks.js"></script>
 </Page>

@@ -42,10 +42,6 @@ const headings = sections.flatMap((s) => [
 
 <Page title={title} headings={headings}>
   <Fragment set:html={markup(intro, "docs/benchmarks/queue.md")} />
-  <p class="bench-meta">
-    <a href="../protocol/#what-to-report">Reporting guidelines</a> ·{" "}
-    <a href="../queue.json">Queue JSON</a>
-  </p>
   <noscript>
     <p class="bench-meta">
       Without JavaScript, submit a YAML file directly under{" "}
@@ -65,11 +61,7 @@ const headings = sections.flatMap((s) => [
       ))}
     </fieldset>
     <div class="queue-search">
-      <input
-        type="search"
-        aria-label="Search tasks"
-        placeholder="Search by system, author, or task ID"
-      />
+      <input type="search" aria-label="Search tasks" placeholder="System or author" />
       <output aria-live="polite"></output>
     </div>
   </div>

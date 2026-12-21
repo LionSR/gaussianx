@@ -5,6 +5,7 @@
   border-block: var(--border);
   padding-block: 1rem;
 }
+.bench-fields + .bench-fields,
 .bench-actions,
 .queue-actions {
   margin-block-start: 0.75rem;
@@ -18,22 +19,18 @@
 }
 .bench-records li {
   margin: 0;
-  padding-block: 0.85rem;
+  padding-block: 0.5rem;
   border-top: var(--border);
 }
-.bench-record {
-  justify-content: space-between;
-}
 .bench-record > a {
-  font-weight: 600;
-  font-size: 1rem;
+  flex: 1 1 18rem;
 }
-.bench-records p,
+.bench-record > p {
+  flex: 1 0 100%;
+}
 .queue-hint,
 .queue-history,
 .queue-feedback {
-  font-size: var(--sl-text-sm);
-  color: var(--muted);
   margin-block: 0.35rem;
 }
 .queue-tools fieldset,
@@ -84,7 +81,7 @@
 }
 .queue-prompt,
 .queue-file textarea {
-  font-family: var(--sl-font-mono, monospace);
+  font-family: var(--sl-font-mono);
 }
 .queue-primary {
   background: var(--blue);

@@ -8,7 +8,7 @@ import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
 import { pages, tasks } from "../../lib/site.ts";
-import { visible } from "../../lib/catalog.ts";
+import { readable, visible } from "../../lib/catalog.ts";
 import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
@@ -32,7 +32,13 @@ const headings = [
   { slug: "results", depth: 2, text: "Results" },
   ...results.flatMap((b) =>
     b.section && (b.level ?? 2) === 2
-      ? [{ slug: b.id ?? slug(b.section), depth: 3, text: plain(b.section) }]
+      ? [
+          {
+            slug: b.id ?? slug(b.section),
+            depth: 3,
+            text: plain(readable(b.section, page.papers)),
+          },
+        ]
       : [],
   ),
   { slug: "methods", depth: 2, text: "Methods" },
@@ -64,9 +70,7 @@ const headings = [
   <div class="bench-meta">
     {page.scope_note && (
       <p>
-        {page.papers.length === 1 && (
-          <Tags codes={visible(page.papers[0].tags, "papers")} />
-        )}{" "}
+        {page.papers.length === 1 && <Tags codes={visible(page.papers[0].tags, "papers")} />}{" "}
         <Fragment set:html={inline(page.scope_note)} />
       </p>
     )}

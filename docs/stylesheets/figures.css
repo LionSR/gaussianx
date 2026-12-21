@@ -26,8 +26,6 @@
 
 .doc-figure {
   margin-block: 1.5rem;
-  padding-block: 1rem;
-  border-block: var(--border);
   break-inside: avoid;
   & :is(picture, img, figcaption) {
     display: block;
@@ -160,10 +158,4 @@
 }
 .fig-reading {
   line-height: 1.5;
-}
-.fig-announcement {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
 }

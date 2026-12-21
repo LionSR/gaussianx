@@ -90,17 +90,14 @@
       const labels = used.length ? used.map((i) => number(p.x[i])) : [p.id];
       for (const [j, value] of labels.entries()) {
         const td = tr.insertCell();
-        td.dataset.label = columns[j];
         td.textContent = value;
       }
       const obs = tr.insertCell();
-      obs.dataset.label = "Experiment";
       obs.textContent = measurement(p);
       obs.title = p.id;
       for (const key of methods.keys()) {
         const a = p.predictions[key];
         const td = tr.insertCell();
-        td.dataset.label = methods.get(key);
         if (key === selected) td.classList.add("is-selected");
         td.textContent = number(a.prediction);
         if (a.se != null) td.append(" ± " + number(a.se));

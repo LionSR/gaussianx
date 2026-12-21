@@ -15,11 +15,12 @@
     const output = root.querySelector("output");
     const search = form.querySelector('input[type="search"]');
     const toggle = form.querySelector("[aria-controls]");
+    const reset = form.querySelector('[type="reset"]');
     const moreLabel = (toggle.dataset.label ||= toggle.textContent.trim());
     const extra = document.getElementById(toggle.getAttribute("aria-controls"));
     const menus = Array.from(form.querySelectorAll("select"));
     const list = root.querySelector(".bench-records");
-    const pages = root.querySelectorAll(".bench-pages");
+    const nav = root.querySelector(".bench-pages");
     const pageSize = 50;
     let current = 1;
     const options = new Map(menus.map((menu) => [menu, Array.from(menu.options)]));
@@ -69,6 +70,7 @@
       }
       const advanced = active.filter((menu) => extra.contains(menu)).length;
       toggle.textContent = moreLabel + (advanced ? " (" + advanced + ")" : "");
+      reset.hidden = !phrase && !active.length;
       const count = matches.length;
       const total = Math.ceil(count / pageSize);
       current = Number.isSafeInteger(page) ? Math.max(1, Math.min(total, page)) : 1;
@@ -77,12 +79,10 @@
       // even when only one page participates in browser layout.
       list.start = start + 1;
       list.replaceChildren(...matches.slice(start, start + pageSize));
-      for (const nav of pages) {
-        nav.hidden = total < 2;
-        nav.querySelector("span").textContent = "Page " + current + " of " + total;
-        nav.querySelector('[data-move="-1"]').disabled = current === 1;
-        nav.querySelector('[data-move="1"]').disabled = current >= total;
-      }
+      nav.hidden = total < 2;
+      nav.querySelector("span").textContent = "Page " + current + " of " + total;
+      nav.querySelector('[data-move="-1"]').disabled = current === 1;
+      nav.querySelector('[data-move="1"]').disabled = current >= total;
       const range = total > 1 ? start + 1 + "–" + Math.min(start + pageSize, count) + " of " : "";
       output.textContent = count
         ? range + count + " " + (count === 1 ? output.dataset.one : output.dataset.many)

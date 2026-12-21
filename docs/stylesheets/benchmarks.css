@@ -41,6 +41,10 @@
   gap: 0.25rem 0.4rem;
 }
 .bench-meta,
+.cite-feedback,
+.queue-hint,
+.queue-history,
+.queue-feedback,
 .reproduction,
 .fig-scores,
 .bench-limit {
@@ -69,9 +73,6 @@
 .cite-actions {
   margin-block-start: 0.5rem;
 }
-.cite-feedback {
-  color: var(--muted);
-}
 
 .table-data {
   max-width: 100%;
@@ -93,9 +94,6 @@
 }
 
 /* Observation results and interactive plots */
-.fig-scores :is(th, td) {
-  font-size: var(--sl-text-sm);
-}
 .fig-scores .is-selected,
 .fig-options [aria-pressed="true"] {
   background: var(--tint);
@@ -131,13 +129,11 @@
 .fig-values td {
   white-space: nowrap;
 }
-/* Keep column labels next to the values when several theories share a narrow page. */
 .fig-scores .table-data {
   container-type: inline-size;
 
   & :is(td, th) {
     padding: 0.4rem clamp(0.19rem, 0.61cqi, 0.65rem);
-    font-variant-numeric: tabular-nums;
     vertical-align: baseline;
   }
   & [data-score],
@@ -165,72 +161,6 @@
 }
 .fig-reading > .bench-tag + p {
   display: inline;
-}
-@container (width < 39rem) {
-  .fig-scores .table-data {
-    & :is(thead, tbody, tr, td, th, small) {
-      margin-block: 0;
-    }
-    & > table,
-    & :is(thead, tbody),
-    & tr.fig-points > td {
-      display: block;
-    }
-    & tr:not([hidden]) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: baseline;
-      padding-block: 0.35rem;
-      border-bottom: var(--border);
-    }
-    & :is(td, th) {
-      padding: 0.125rem 0.25rem;
-      border: none;
-    }
-    & th[data-score],
-    & th[data-observable],
-    & td:not(.fig-common) {
-      grid-column: 1 / -1;
-    }
-    & :is(td[data-label], th[data-observable]) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) fit-content(55%);
-      align-items: baseline;
-      gap: 0 0.5rem;
-    }
-    & td[data-label] {
-      text-align: end;
-      overflow-wrap: anywhere;
-      white-space: normal;
-    }
-    & td[data-label]::before {
-      content: attr(data-label);
-      text-align: start;
-    }
-    & td[data-label] small,
-    & .fig-fit-count {
-      grid-column: 2;
-    }
-    & th[data-observable] span {
-      text-align: start;
-    }
-    & .fig-values th {
-      position: static;
-      grid-column: 1 / -1;
-    }
-    & .fig-values td[title] {
-      font-weight: 600;
-    }
-    & table:not([data-theory-rows], .fig-values) > thead,
-    & table[data-theory-rows] > thead th:first-child,
-    & .fig-values th:not(:has(small)) {
-      position: absolute;
-      clip-path: inset(50%);
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-    }
-  }
 }
 .fig-point-controls,
 .fig-options {
