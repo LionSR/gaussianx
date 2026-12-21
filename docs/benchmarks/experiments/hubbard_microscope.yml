@@ -1,0 +1,187 @@
+title: Spin correlations on a square lattice
+illustration: hubbard-microscope
+label: Square lattice
+experiment_group: Bloch
+nav_title: Spin correlations
+nav_order: 85
+order: 48
+scope_note: The thermal calculations cover two distances on twelve sites. The Gaussian bound uses five distances in the 145-site measurement region.
+papers:
+  - arxiv: 2412.17801v2
+    authors: Chalopin et al. (2026)
+    tags: [partial]
+    comparison: Fig. 2a and Fig. S6
+    coverage: Axial and diagonal spin correlations across 119 temperatures and densities
+    panels: { fig2: [a, b] }
+    references:
+      fig2: S1.F2
+      profiles: page=18
+      window: page=17
+      fit: page=15
+citation: |-
+  T. Chalopin et al., *Observation of emergent scaling of spin-charge correlations at the onset of the pseudogap*, [PNAS (2026)](https://pmc.ncbi.nlm.nih.gov/articles/PMC12846843/), [arXiv:2412.17801v2](https://arxiv.org/abs/2412.17801v2).
+source_data:
+  Edmond, version 1.0: https://doi.org/10.17617/3.QRVUYR
+conventions: |-
+  The square lattice has nearest-neighbour hopping $-t$ and repulsion $U/t=6.5(5)$. Write $m_i=n_{i\uparrow}-n_{i\downarrow}=2S_i^z$ and $\delta=n-1$. We use $t=\hbar=k_B=1$. The physical correlation $C_{\mathbf d}=\langle m_i m_{i+\mathbf d}\rangle_c$ is negative for antiferromagnetic nearest neighbours. The figure multiplies it by $(-1)^{|\mathbf d|^2}$.
+
+  [Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) tested their thermal sums on a spinless $t$–$V$ model and proposed applying them to the Fermi–Hubbard model. Here each thermal calculation uses the same periodic cell with periods $(2,-2)$ and $(3,3)$. We fix $U/t=6.5$ and choose one chemical potential per method and profile to reproduce the measured density.
+theories:
+  exchange:
+    label: Spin projection and exchange
+    model: Fermi–Hubbard
+    method: Extend Eq. (14) by resolving total spin and including nearest-neighbour spin exchanges. The thermal filter acts on a coherent sum in each spin sector.
+    origin: gaussianx
+  tdvp:
+    label: One Slater determinant · Eq. (13)
+    model: Fermi–Hubbard
+    method: Evolve each occupation to imaginary time $1/(2T)$ as a single determinant using the time-dependent variational principle. Its squared norm supplies its weight in the thermal sum.
+    origin: gaussianx
+  real20:
+    label: Real-time basis · Eq. (14)
+    model: Fermi–Hubbard
+    method: Project the Hamiltonian into the span of each occupation and its real-time Slater determinants. Apply the imaginary-time exponential in that space and retain the squared norm as the thermal weight.
+    origin: gaussianx
+  ed:
+    label: Exact diagonalization
+    model: Fermi–Hubbard
+    method: Diagonalize the Hamiltonian in symmetry sectors with the GaussianX adapter to QuSpin. Retain all levels with their multiplicities in the grand canonical trace.
+    origin: independent
+implementations:
+  traces:
+    compute: Sum over all occupations by symmetry. Combine the unnormalized traces at each particle number before matching the density. All calculations use double precision on CPUs.
+    modules: [gaussianx.models.hubbard_thermal, gaussianx.models.hubbard_subspace, gaussianx.observable.thermal]
+    code:
+      Thermal sums: hubbard_microscope/short_range/sectors.py
+      Grand canonical comparison: hubbard_microscope/short_range/compare.py
+  diagonalization:
+    compute: Resolve translation momentum and spin inversion for equal populations. The largest matrix has dimension 60,984. The trace accounts for $2^{24}$ occupation states across all sectors.
+    modules: [gaussianx.ed, QuSpin, gaussianx.observable.thermal]
+    code:
+      Symmetry sectors: hubbard_microscope/short_range/sectors.py
+      Density fit: hubbard_microscope/short_range/compare.py
+
+results:
+  - section: Axial and diagonal neighbours · Fig. 2a
+    id: hubbard-2412-fig2
+  - figure:
+      paper:
+        source: arXiv:2412.17801v2 Fig. 2a
+        ref: fig2
+        panels: [a]
+        image: hubbard_microscope/orig_2412_fig2a.webp
+        alt: Eight measured staggered correlation profiles and the determinant Monte Carlo fits used to estimate temperature.
+      task:
+        id: chalopin-bonds
+        observation: |-
+          At $T/t=0.288$ near half filling, the axial and diagonal spin products are $-0.2472(94)$ and $+0.1161(24)$. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
+        compare: |-
+          Diamonds mark the two short bonds. The figure shows eight profiles. The table covers those two bonds in all [119 profiles][profiles] and uses the signed correlations. Both distances entered the [temperature fit][fit]. The authors extrapolated the calibration for the 17 doped profiles below $T/t=0.25$.
+        target: { sites: 12, profiles: 119, measurements: 238 }
+        data: hubbard_microscope/square/comparison.csv
+        coordinates: { T: Temperature T/t, delta: Doping δ }
+        plots: [{axes: [delta, T], mark: point}]
+        resources:
+          Figure and sources: hubbard_microscope/square/README.md
+          Figure script: hubbard_microscope/square/figure.py
+          Experimental correlations: hubbard_microscope/square/measurements.csv
+          Source extraction: hubbard_microscope/square/measurements.py
+          Thermal calculation: hubbard_microscope/short_range/README.md
+          Canonical traces: hubbard_microscope/short_range/canonical.csv.gz
+          Integration grid: hubbard_microscope/short_range/mesh.csv
+          Predictions: hubbard_microscope/short_range/predictions.csv
+          Mean errors: hubbard_microscope/short_range/summary.csv
+          Gaussian bound: hubbard_microscope/bounds.py
+          Proof: hubbard_microscope/bounds.md
+          Profile sums: hubbard_microscope/square/bounds.csv
+        theories:
+          exchange:
+            implementation: traces
+            image: hubbard_microscope/chalopin_fig2a_exchange.webp
+            alt: The projected spin calculation follows the first axial value closely and overestimates the diagonal near half filling.
+            coverage: partial
+            settings: |-
+              Use the seed and ten imaginary-time snapshots spaced by $0.1/t$. Exchange each adjacent pair of opposite singly occupied spins in turn and add its determinant at $\tau=0.5/t$. Weight total spin $S$ by $2S+1$ and measure $\tfrac43\mathbf S_i\cdot\mathbf S_j$.
+            result: |-
+              Near half filling at $T/t=0.288$, spin projection gives $-0.2626$ and $+0.1662$. The diagonal correlation exceeds the measurement by $0.0501$.
+            limits: |-
+              The basis and the spin treatment both change relative to the real-time calculation. The comparison measures their combined effect.
+          tdvp:
+            implementation: traces
+            image: hubbard_microscope/chalopin_fig2a_tdvp.webp
+            alt: The single-determinant values exceed the plotted range at five short bonds.
+            coverage: partial
+            settings: Integrate in imaginary time with steps no larger than $1/(32t)$ and measure $4S_i^z S_j^z$.
+            result: |-
+              At the same temperature and density the single determinant gives $-0.4978$ and $+0.4417$. Triangles mark five predictions above the main axes.
+            limits: |-
+              Longitudinal spin correlations in the collinear approximation can differ from a spin-rotation average.
+          real20:
+            implementation: traces
+            image: hubbard_microscope/chalopin_fig2a_real20.webp
+            alt: Twenty real-time snapshots reduce both correlations near half filling. Three staggered predictions lie above the axes.
+            coverage: partial
+            settings: Keep the initial occupation and 20 real-time snapshots with spacing $0.05/t$. The relative cutoff on the remaining Gram eigenvalues is $10^{-10}$. Measure $4S_i^zS_j^z$.
+            result: |-
+              The real-time basis gives $-0.4613$ and $+0.4028$ near half filling at $T/t=0.288$. Triangles mark three predictions above the main axes.
+            limits: The projected trace depends on the span generated by each initial occupation.
+          ed:
+            implementation: diagonalization
+            image: hubbard_microscope/chalopin_fig2a_ed.webp
+            alt: The exact finite-cell value on the diagonal exceeds the near-half-filled measurement in all three temperature columns.
+            coverage: reference
+            settings: Use the same twelve sites, densities and temperatures as in the three approximations.
+            result: |-
+              Exact diagonalization gives $-0.2608$ and $+0.1771$ near half filling at $T/t=0.288$. The diagonal remains high even with the whole finite-cell spectrum.
+            limits: The periodic cell has two inequivalent diagonal directions. We average them with equal weights.
+
+  - section: What changes on the same twelve sites?
+    id: hubbard-finite-check
+  - table:
+      id: short-bond-errors
+      refs: [fig2(a), profiles]
+      guide: Mean absolute differences in the spin products, on the same 238 measurements.
+      columns: [Calculation, From exact trace, From experiment, Inside interval]
+      align: [left, right, right, right]
+      rows:
+        - [One determinant, "0.07609", "0.08877", 15/238]
+        - [Real-time basis, "0.07058", "0.08138", 23/238]
+        - [Spin projection and exchange, "0.00859", "0.01658", 40/238]
+        - [Exact diagonalization, "—", "0.01806", 58/238]
+  - text: |-
+      Spin projection with exchange gives the smallest mean deviation from experiment. Exact diagonalization places more values inside the reported intervals. An approximation error can partly cancel a finite-size error. The density bins overlap, and the interval counts have no assigned joint confidence level.
+  - section: A bound for Gaussian mixtures
+    id: square-gaussian-bound
+  - text: |-
+      Consider the five shortest distances. For a spin-isotropic convex mixture of Gaussian states, the [weighted sum](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_microscope/bounds.md) $B$ of these correlations is at least $-1/3$. The weights count all ordered pairs at each distance in the [145-site region][window] and assume a uniform average within each shell.
+
+      At $T/t=0.287677$ near half filling, $B=-0.42445$. Raising all five measurements to their upper endpoints gives $-0.39331$. In **21 of 119 profiles** the sum remains below the bound at these endpoints. The inequality allows paired states. It need not hold for coherent superpositions of determinants.
+
+methods:
+  - ledger:
+      rows:
+        - id: coverage-short-bonds
+          item: Fig. 2a and Fig. S6
+          refs: [fig2(a), profiles]
+          description: The two shortest distances in each profile enter both the experimental temperature fit and this comparison.
+          detail: The longer distances supply context in the figure. The thermal calculations make no prediction there.
+          tags: [partial, method, size, published]
+        - refs: [window]
+          description: The bound uses the experimental mask and signed spin products. It requires spin isotropy.
+          tags: [compared, method]
+  - text: |-
+      {tag:open} A change in the size and shape of the cell at fixed density and temperature would test the contribution of the periodic boundary to the diagonal residual.
+comparison:
+  order: 167
+  heading: Short-range spin correlations
+  rows:
+    - target: Chalopin et al. · Axial and diagonal neighbours
+      calculation: "[Thermal traces and exact reference on twelve sites](hubbard_microscope/short_range/README.md)"
+      limits: The diagonal residual persists with exact diagonalization. Both distances enter thermometry.
+
+audit:
+  date: 2026-12-21
+  by: Codex (independent reviewer)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_microscope/square/audit.md
+  digest: sha256:129385d5ffc37215
