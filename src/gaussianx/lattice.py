@@ -304,37 +304,50 @@ class Lattice:
         r"""Return $\exp(i A\cdot d)$ for each unwrapped bond vector $d$."""
         return _peierls_factors(self.bond_vectors, A_vec)
 
-    def _bond_values(self, t):
+    def _bond_values(self, t, A_vec, dtype):
         t = jnp.asarray(t)
         count = len(self.bond_offsets)
         if t.ndim == 0:
             t = jnp.broadcast_to(t, (count,))
         elif self.bond_shells is not None and t.shape == (self.bond_shells[-1],):
             t = t[self.bond_shells - 1]
-        elif t.shape != (count,):
+        elif t.shape not in ((count,), (self.n_cells, count)):
             raise ValueError(
-                "Expected a scalar, one value per shell or one per unit-cell bond."
+                "Expected a scalar, one value per shell or bond, or "
+                f"an array of shape ({self.n_cells}, {count}) in cell and bond order."
             )
-        return t.astype(jnp.result_type(t, 1.0))
-
-    def _amplitudes(self, t, A_vec, dtype):
-        amps = -self._bond_values(t)
+        t = t.astype(jnp.result_type(t, 1.0))
         if A_vec is not None:
-            amps = amps * self.peierls_factors(A_vec)
-        amps = _cast_hopping(amps, dtype)
-        return amps * jnp.asarray(self.bond_weights, dtype=amps.real.dtype)
+            t = t * self.peierls_factors(A_vec)
+        t = _cast_hopping(t, dtype)
+        return t * jnp.asarray(self.bond_weights, dtype=t.real.dtype)
+
+    def edge_values(
+        self, strengths: Hopping, *, A_vec: Array | None = None, dtype=None
+    ) -> Array:
+        r"""Weighted strengths in the order of `sources` and `targets`.
+
+        Accept a scalar, a vector in shell or bond order, or a matrix with
+        one row per source cell and one column per unit-cell bond. The
+        optional vector potential contributes a Peierls phase. The result
+        excludes the minus sign of the hopping Hamiltonian.
+        """
+        values = self._bond_values(strengths, A_vec, dtype)
+        if values.ndim == 1:
+            return values[self.edge_bonds]
+        return values[self.sources // self.n_basis, self.edge_bonds]
 
     def pairing_matrix(self, pairing: Hopping) -> Array:
         r"""Antisymmetric spinless pairing on oriented bonds.
 
         For a path from $i$ to $j$, the coefficient of $c_i^\dagger c_j^\dagger$
         is $w\Delta$. Reversing the path changes the sign. Use explicit
-        `bonds` to choose the orientation. The result satisfies $D^T=-D$.
+        `bonds` to choose the orientation. As in `hopping_matrix`, amplitudes
+        can vary by source cell. The result satisfies $D^T=-D$.
         """
-        delta = self._bond_values(pairing)
-        values = delta * jnp.asarray(self.bond_weights, dtype=delta.real.dtype)
+        delta = self.edge_values(pairing)
         D = jnp.zeros((self.n_sites, self.n_sites), dtype=delta.dtype)
-        D = D.at[self.sources, self.targets].add(values[self.edge_bonds])
+        D = D.at[self.sources, self.targets].add(delta)
         return D - D.T
 
     def hopping_matrix(
@@ -348,12 +361,12 @@ class Lattice:
         A path of displacement $d$ and weight $w$ contributes
         $-wt\exp(iA\cdot d)$ at `[target, source]` and its conjugate at
         `[source, target]`. The hopping `t` can be a scalar, a sequence in
-        shell order or a sequence in `bond_offsets` order.
+        shell order or a sequence in `bond_offsets` order. An array of shape
+        `(n_cells, len(bond_offsets))` sets each hopping by source cell and
+        bond. Open faces remove paths without changing the array indices.
         """
-        amps = self._amplitudes(t, A_vec, dtype)
-        return _hermitian(
-            self.n_sites, self.sources, self.targets, amps[self.edge_bonds]
-        )
+        amps = -self.edge_values(t, A_vec=A_vec, dtype=dtype)
+        return _hermitian(self.n_sites, self.sources, self.targets, amps)
 
     def apply_hopping(
         self, x: Array, t: Hopping = 1.0, A_vec: Array | None = None
@@ -373,7 +386,7 @@ class Lattice:
                 f"Expected a vector or orbital matrix with {self.n_sites} rows."
             )
         i, j = self.sources, self.targets
-        a = self._amplitudes(t, A_vec, None)[self.edge_bonds, None]
+        a = -self.edge_values(t, A_vec=A_vec)[:, None]
         y = jnp.zeros_like(x, dtype=jnp.result_type(x, a))
         y = y.at[..., j, :].add(a * x[..., i, :])
         y = y.at[..., i, :].add(a.conj() * x[..., j, :])
@@ -391,7 +404,8 @@ class Lattice:
         The transform $F H F^\dagger$ uses $F_{k,r}\propto e^{-ik\cdot r}$.
         Each directed hopping therefore acquires $e^{-ik\cdot d}$ including
         the basis displacement. The last two axes index the target and source
-        sites within a cell.
+        sites within a cell. Use cell-independent strengths in shell or
+        bond order. For spatially varying hopping use `hopping_matrix`.
         """
         self._require_periodic()
         k = jnp.asarray(k)
@@ -399,7 +413,9 @@ class Lattice:
             raise ValueError(
                 f"Supply real Cartesian momenta of shape (..., {self.dim})."
             )
-        amps = self._amplitudes(t, A_vec, dtype)
+        amps = -self._bond_values(t, A_vec, dtype)
+        if amps.ndim != 1:
+            raise ValueError("Bloch hopping requires the same bonds in every cell.")
         phases = jnp.exp(-1j * (k @ self.bond_vectors.T))
         values = phases * amps
         if dtype is not None:
@@ -1057,7 +1073,8 @@ def coupling_matrix(lattice: Lattice | PeriodicLattice, J: Coupling = 1.0) -> Ar
     r"""Real symmetric couplings between distinct sites.
 
     Each path contributes $+wJ$ to a pair. For a `Lattice`, strengths follow
-    shell or bond order. For a `PeriodicLattice`, opposite directions are
+    the same cell, shell and bond conventions as `Lattice.edge_values`.
+    For a `PeriodicLattice`, opposite directions are
     averaged. The diagonal is zero.
     """
     J = jnp.asarray(J)

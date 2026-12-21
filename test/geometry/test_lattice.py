@@ -18,6 +18,24 @@ from gaussianx.vqs import SpinSlater
 TRIANGULAR = np.array([[1.0, 0.0], [0.5, np.sqrt(3) / 2]])
 
 
+def test_flux_through_each_open_plaquette():
+    # Landau gauge on a three-by-four sample. Each y bond depends on its source x.
+    lat = Lattice.from_unit_cell(
+        np.eye(2), (3, 4), pbc=False, bonds=[(0, 0, (1, 0)), (0, 0, (0, 1))]
+    )
+    flux = 0.41
+    phase = np.exp(1j * flux * lat.cells[:, 0])
+    amplitudes = np.column_stack((np.ones(lat.n_cells), phase))
+    h = np.asarray(lat.hopping_matrix(amplitudes))
+    for x, y in np.ndindex(2, 3):
+        a = 4 * x + y
+        loop = [a, a + 4, a + 5, a + 1]
+        assert_allclose(
+            h[np.roll(loop, -1), loop].prod(), np.exp(1j * flux), rtol=0, atol=1e-15
+        )
+    assert_allclose(lat.apply_hopping(phase, amplitudes), h @ phase, rtol=0, atol=1e-15)
+
+
 def _check_fourier_blocks(lat, t, A):
     # Project the real-space operator onto independent plane waves on each
     # sublattice. Sorting eigenvalues would hide k -> -k and basis phase errors.
