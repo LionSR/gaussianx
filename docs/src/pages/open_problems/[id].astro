@@ -1,0 +1,24 @@
+---
+import { globSync } from "node:fs";
+import { basename, extname } from "node:path";
+import Page from "../../components/Page.astro";
+import { read } from "../../lib/files.ts";
+import { guide } from "../../lib/markup.ts";
+
+export function getStaticPaths() {
+  return globSync("open_problems/*.md")
+    .filter((file) => basename(file) !== "README.md")
+    .sort()
+    .map((file) => ({
+      params: { id: basename(file, extname(file)) },
+      props: { file },
+    }));
+}
+
+const { file } = Astro.props;
+const doc = guide(read(file), "docs/" + file);
+---
+
+<Page title={doc.title} headings={doc.headings}>
+  <Fragment set:html={doc.body} />
+</Page>

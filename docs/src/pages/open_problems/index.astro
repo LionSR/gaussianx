@@ -1,0 +1,11 @@
+---
+import Page from "../../components/Page.astro";
+import { read } from "../../lib/files.ts";
+import { guide } from "../../lib/markup.ts";
+
+const doc = guide(read("open_problems/README.md"), "docs/open_problems/README.md");
+---
+
+<Page title={doc.title} headings={doc.headings}>
+  <Fragment set:html={doc.body} />
+</Page>
