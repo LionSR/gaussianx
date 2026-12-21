@@ -57,6 +57,28 @@ def _hermitian(size, source, target, amplitude):
     return matrix.at[..., source, target].add(amplitude.conj())
 
 
+def _peierls_factors(vectors, A_vec):
+    count, dim = vectors.shape
+    if A_vec is None:
+        return jnp.ones(count, dtype=complex)
+    potential = jnp.asarray(A_vec)
+    if potential.ndim == 0:
+        potential = jnp.broadcast_to(potential, (dim,))
+    if potential.shape != (dim,) or jnp.iscomplexobj(potential):
+        raise ValueError(f"Supply a real vector potential of shape ({dim},).")
+    return jnp.exp(1j * (jnp.asarray(vectors, dtype=float) @ potential))
+
+
+def _cast_hopping(amps, dtype):
+    if dtype is None:
+        return amps
+    if not jnp.issubdtype(dtype, jnp.inexact):
+        raise ValueError("Hopping requires a floating or complex dtype.")
+    if jnp.iscomplexobj(amps) and not jnp.issubdtype(dtype, jnp.complexfloating):
+        raise ValueError("Complex hopping requires a complex dtype.")
+    return amps.astype(dtype)
+
+
 @dataclass(frozen=True, eq=False)
 class Lattice:
     r"""A finite lattice of unit cells with one or more sites per cell.
@@ -280,14 +302,7 @@ class Lattice:
 
     def peierls_factors(self, A_vec: Array | None = None) -> Array:
         r"""Return $\exp(i A\cdot d)$ for each unwrapped bond vector $d$."""
-        if A_vec is None:
-            return jnp.ones(len(self.bond_offsets), dtype=complex)
-        potential = jnp.asarray(A_vec)
-        if potential.ndim == 0:
-            potential = jnp.broadcast_to(potential, (self.dim,))
-        if potential.shape != (self.dim,) or jnp.iscomplexobj(potential):
-            raise ValueError(f"Supply a real vector potential of shape ({self.dim},).")
-        return jnp.exp(1j * (jnp.asarray(self.bond_vectors) @ potential))
+        return _peierls_factors(self.bond_vectors, A_vec)
 
     def _bond_values(self, t):
         t = jnp.asarray(t)
@@ -306,14 +321,7 @@ class Lattice:
         amps = -self._bond_values(t)
         if A_vec is not None:
             amps = amps * self.peierls_factors(A_vec)
-        if dtype is not None:
-            if not jnp.issubdtype(dtype, jnp.inexact):
-                raise ValueError("Hopping requires a floating or complex dtype.")
-            if jnp.iscomplexobj(amps) and not jnp.issubdtype(
-                dtype, jnp.complexfloating
-            ):
-                raise ValueError("Complex hopping requires a complex dtype.")
-            amps = amps.astype(dtype)
+        amps = _cast_hopping(amps, dtype)
         return amps * jnp.asarray(self.bond_weights, dtype=amps.real.dtype)
 
     def pairing_matrix(self, pairing: Hopping) -> Array:
@@ -857,21 +865,14 @@ class PeriodicLattice:
             neighbors=neighbors,
             pos_neighbors=pos_neighbors,
             neg_neighbors=neg_neighbors,
-            F_qr=jnp.asarray(F_np, dtype=jnp.complex128),
-            one_minus_cos_qd=jnp.asarray(one_minus_cos, dtype=jnp.float64),
+            F_qr=jnp.asarray(F_np, dtype=complex),
+            one_minus_cos_qd=jnp.asarray(one_minus_cos, dtype=float),
             is_dimer=is_dimer,
         )
 
     def peierls_factors(self, A_vec: Array | None = None) -> Array:
         r"""Return $\exp(i A \cdot d)$ for each directed bond $d$, with shape `(n_dirs,)`."""
-        n_dirs = self.bond_dirs.shape[0]
-        if A_vec is None:
-            return jnp.ones((n_dirs,), dtype=jnp.complex128)
-        A_arr = jnp.asarray(A_vec, dtype=jnp.float64)
-        if A_arr.ndim == 0:
-            A_arr = jnp.full((self.dim,), A_arr)
-        dots = jnp.asarray(self.bond_dirs, dtype=jnp.float64) @ A_arr
-        return jnp.exp(1j * dots)
+        return _peierls_factors(self.bond_dirs, A_vec)
 
     def translation_order(self, displacement: tuple[int, ...]) -> int:
         r"""Least positive $k$ for which $k$ copies of the displacement give a period."""
@@ -956,58 +957,65 @@ class PeriodicLattice:
             adj = adj.at[dst, src].add(one)
         return adj
 
+    def _forward_hopping(self, t, A_vec):
+        t = jnp.asarray(t)
+        t = t.astype(jnp.result_type(t, jnp.float64))
+        if t.ndim == 0:
+            t = jnp.broadcast_to(t, (self.dim,))
+        elif t.shape != (len(self.bond_dirs),):
+            raise ValueError(
+                f"Expected scalar hopping or one value per direction, got {t.shape}."
+            )
+        elif not self.is_dimer:
+            # bond_dirs lists (+x, -x, +y, -y, ...).
+            t = (t[::2] + t[1::2].conj()) / 2
+        if A_vec is not None:
+            t = t * _peierls_factors(self.pos_bond_dirs, A_vec)
+        return t
+
     def hopping_matrix(
         self,
-        t: float | Array = 1.0,
+        t: Hopping = 1.0,
         A_vec: Array | None = None,
         dtype=None,
     ) -> Array:
-        r"""Build the Hermitian `(N, N)` nearest-neighbor hopping matrix $t_{\mathrm{dst}, \mathrm{src}} = -\sum_d t_d e^{i A \cdot d}$.
+        r"""Hermitian nearest-neighbor hopping in site order.
 
-        Accepts either a scalar hopping `t` or a per-direction array of shape `(n_dirs,)`.
-        Returns a real symmetric matrix when `A_vec is None` (and `t` is real), and a complex
-        Hermitian matrix when `A_vec` is provided.
+        A positive step $d$ carries $-t\exp(i A\cdot d)$ and the reverse
+        step carries its conjugate. For an array in `bond_dirs` order,
+        the forward amplitude is $(t_d+t_{-d}^*)/2$. Each positive step
+        counts once per site, except on the single-bond `dimer`.
         """
-        N = self.n_sites
-        n_dirs = self.bond_dirs.shape[0]
-        t_arr = jnp.asarray(t)
-        if t_arr.ndim == 0:
-            t_dirs = jnp.full((n_dirs,), t_arr)
-        elif t_arr.shape == (n_dirs,):
-            t_dirs = t_arr
-        else:
-            raise ValueError(
-                f"Expected scalar hopping t or array of shape ({n_dirs},), got {t_arr.shape}."
-            )
-
-        if A_vec is None:
-            out_dtype = jnp.result_type(t_dirs, jnp.float64) if dtype is None else dtype
-            amps = (-t_dirs).astype(out_dtype)
-        else:
-            pf = self.peierls_factors(A_vec)
-            out_dtype = jnp.result_type(t_dirs, pf, jnp.complex128) if dtype is None else dtype
-            amps = (-t_dirs * pf).astype(out_dtype)
-
-        t_mat = jnp.zeros((N, N), dtype=out_dtype)
+        amps = _cast_hopping(-self._forward_hopping(t, A_vec), dtype)
         if self.is_dimer:
-            amp = amps[0]
-            return t_mat.at[1, 0].set(amp).at[0, 1].set(jnp.conj(amp))
+            return _hermitian(2, 0, 1, amps[0])
+        src = np.arange(self.n_sites)[:, None]
+        return _hermitian(self.n_sites, src, self.pos_neighbors, amps)
 
-        src = jnp.arange(N, dtype=jnp.int32)
-        for d_idx in range(n_dirs):
-            dst = jnp.asarray(self.neighbors[:, d_idx], dtype=jnp.int32)
-            t_mat = t_mat.at[dst, src].add(amps[d_idx])
-        return t_mat
+    def dispersion(
+        self,
+        J: Hopping = 1.0,
+        mu: float | Array = 0.0,
+        *,
+        A_vec: Array | None = None,
+    ) -> Array:
+        r"""Tight-binding energies in `q_grid` order.
 
-    def dispersion(self, J: float | Array = 1.0, mu: float | Array = 0.0) -> Array:
-        r"""Tight-binding dispersion $\varepsilon(q) = -2 J \sum_\alpha \cos(q \cdot d_\alpha) - \mu$ on `self.q_grid`.
-
-        For the single-bond 2-site dimer (`is_dimer=True`), returns $-J \cos(q) - \mu$,
-        matching the eigenvalues of `hopping_matrix(J) - mu * I`.
+        Each positive direction contributes
+        $-2\mathrm{Re}[J_d\exp(i(A-q)\cdot d)]$. For the single-bond
+        dimer, real hopping gives $-J\cos q-\mu$. A phase on its only
+        bond can be gauged away, giving the levels $-\mu\pm |J|$ in
+        increasing order for complex hopping.
         """
-        qd = self.bond_dirs.astype(np.float64) @ self.q_grid.T  # (n_dirs, N)
-        cos_sum = jnp.asarray(np.sum(np.cos(qd), axis=0), dtype=jnp.float64)
-        return -jnp.asarray(J) * cos_sum - jnp.asarray(mu)
+        t = self._forward_hopping(J, A_vec)
+        if self.is_dimer:
+            hop = jnp.abs(t[0]) if jnp.iscomplexobj(t) else t[0]
+            return hop * jnp.array([-1, 1]) - jnp.asarray(mu)
+        qd = self.q_grid @ self.pos_bond_dirs.T
+        band = jnp.asarray(np.cos(qd)) @ t.real
+        if jnp.iscomplexobj(t):
+            band += jnp.asarray(np.sin(qd)) @ t.imag
+        return -2 * band - jnp.asarray(mu)
 
     def momentum_index(self, q) -> int:
         r"""Index of the point of `self.q_grid` nearest to `q` modulo $2\pi$ per component."""
@@ -1056,8 +1064,6 @@ def coupling_matrix(lattice: Lattice | PeriodicLattice, J: Coupling = 1.0) -> Ar
     if jnp.iscomplexobj(J):
         raise ValueError("Pair couplings must be real.")
     matrix = -lattice.hopping_matrix(t=J)
-    if isinstance(lattice, PeriodicLattice):
-        matrix = (matrix + matrix.T) / 2
     return matrix.at[jnp.diag_indices(lattice.n_sites)].set(0)
 
 

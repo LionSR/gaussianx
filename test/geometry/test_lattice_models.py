@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose
 import pytest
 
 from gaussianx import fock, operator, vqs
-from gaussianx.lattice import Lattice
+from gaussianx.lattice import Lattice, PeriodicLattice
 from gaussianx.models.vmg_trajectories import DrivenBoseHubbardSpec
 from gaussianx.models.wigner_vmg import KerrLatticeSpec
 
@@ -40,6 +40,30 @@ def test_open_spring_chain_has_a_translation_mode():
     expected = 4 * 0.7 * np.sin(np.pi * np.arange(n) / (2 * n)) ** 2
     assert_allclose(np.linalg.eigvalsh(H.h_b[:n, :n]), expected, rtol=0, atol=1e-14)
     assert_allclose(H.h_b[n:, n:], np.eye(n))
+
+
+def test_complex_hopping_shifts_the_ring_momenta():
+    ring = PeriodicLattice.chain(5)
+    q = 2 * np.pi * np.arange(5) / 5
+    phase, twist = 0.4, -0.15
+    t = 0.8 * np.exp(1j * phase)
+    waves = np.exp(1j * np.outer(np.arange(5), q)) / np.sqrt(5)
+    band = -1.6 * np.cos(q - phase - twist)
+    for hopping in (t, (t, t.conjugate()), (t + 0.1, t.conjugate() - 0.1)):
+        H = operator.BoseHubbard.from_lattice(ring, U=0, t=hopping, A_vec=twist)
+        assert_allclose(H.t @ waves, waves * band, rtol=0, atol=2e-15)
+        assert_allclose(ring.dispersion(hopping, A_vec=twist), band, rtol=0, atol=2e-15)
+
+    # A single bond has no flux. Two periodic paths interfere on a two-site ring.
+    dimer = PeriodicLattice.dimer()
+    pair = PeriodicLattice.hypercube((2,))
+    for lat, energy in ((dimer, 0.8), (pair, 1.6 * np.cos(phase))):
+        H = operator.QuadraticFermion.from_lattice(lat, t=t)
+        assert_allclose(H.H_f, H.H_f.conj().T)
+        assert_allclose(
+            np.linalg.eigvalsh(H.H_f[:2, :2]), [-energy, energy], atol=1e-15
+        )
+        assert_allclose(lat.dispersion(t), [-energy, energy], atol=1e-15)
 
 
 def test_oriented_pairing_and_normal_ordering_in_fock_space():

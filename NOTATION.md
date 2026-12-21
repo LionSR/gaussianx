@@ -88,6 +88,8 @@ A bond $(b,b',\delta)$ has integer cell offset $\delta$ and displacement $d=(\de
 
 With vector potential $A_{\mathrm{ext}}$, a path of weight $w$ contributes $-wt\exp(i A_{\mathrm{ext}}\cdot d)$ at the target row and source column. The reverse entry is its conjugate. With `shells=1` and real $t$, the hopping on a two-site ring is $-t\cos\phi$ with $\phi=A_{\mathrm{ext}}\cdot d$.
 
+`PeriodicLattice` counts one forward step per site along each axis. A scalar $t$ sets the forward amplitude. For values in `bond_dirs` order, the forward amplitude is $(t_d+t_{-d}^*)/2$. For real $t$, `hypercube((2,))` gives $-2t\cos\phi$, while `chain(2)` is a dimer with a single bond and levels $\pm |t|$.
+
 A periodic supercell with integer period matrix $S$ contains $N_c=|\det S|$ cells. The phases $q$ in `q_grid` satisfy $S q^T\in 2\pi\mathbb{Z}^d$ and $q_\alpha=a_\alpha\cdot k$ for Cartesian momentum $k$. The Fourier matrix `F_qr` acts separately on each sublattice. With $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$, the path contributes to the Bloch block of $F H F^\dagger$ as
 
 $$
