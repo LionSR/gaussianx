@@ -11,7 +11,8 @@ license = {file = "LICENSE"}
 authors = [{name = "Sirui Lu"}]
 requires-python = ">=3.13"
 dependencies = [
-    "jax>=0.12.1",
+    # fermix 0.2.0 imports jax.experimental.pallas.triton, absent in JAX 0.12.2.
+    "jax>=0.12.1,!=0.12.2",
     "equinox>=0.13",
     "msgspec>=0.19",
     "numpy>=2",
