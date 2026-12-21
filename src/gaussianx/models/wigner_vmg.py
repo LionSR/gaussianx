@@ -39,7 +39,7 @@ import numpy as np
 
 from .. import dynamics
 from ..gaussian import wigner
-from ..lattice import PeriodicLattice
+from ..lattice import Lattice, PeriodicLattice
 from ..vqs.wigner_sum import WignerGaussianSum
 
 
@@ -84,6 +84,39 @@ class KerrLatticeSpec:
     kappa: float = 0.0
 
     @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        J_hop: float = 0.0,
+        U: float = 0.0,
+        Delta: float = 0.0,
+        G: complex = 0.0,
+        gamma: float = 0.0,
+        eta: float = 0.0,
+        kappa: float = 0.0,
+    ) -> "KerrLatticeSpec":
+        r"""Kerr oscillators with hopping and collective loss on neighboring pairs.
+
+        Each distinct pair $i<j$ in `lattice.edges()` carries hopping
+        $-J_{\mathrm{hop}}$ and, for $\kappa>0$, one jump
+        $\sqrt{\kappa}(a_i+a_j)$. Both strengths are per pair.
+        """
+        edges = tuple((int(i), int(j)) for i, j in lattice.edges())
+        return cls(
+            n_modes=lattice.n_sites,
+            U=U,
+            Delta=Delta,
+            G=G,
+            gamma=gamma,
+            eta=eta,
+            hop_edges=edges,
+            J_hop=J_hop,
+            nonlocal_edges=edges if kappa else (),
+            kappa=kappa,
+        )
+
+    @classmethod
     def square_2d(
         cls,
         L: int,
@@ -98,17 +131,14 @@ class KerrLatticeSpec:
         r"""Construct a periodic $L \times L$ 2D driven-dissipative Bose–Hubbard lattice (`2507.14076` Eq. 17)."""
         if L < 2:
             raise ValueError(f"2D lattice side L must be >= 2, got {L}.")
-        lat = PeriodicLattice.square(L, L)
-        edges = lat.edges()
-        return cls(
-            n_modes=lat.n_sites,
+        return cls.from_lattice(
+            Lattice.rectangular((L, L)),
             U=U,
             Delta=Delta,
             G=G,
             gamma=gamma,
             eta=eta,
-            hop_edges=tuple((int(i), int(j)) for i, j in edges),
-            J_hop=float(J) * lat.n_sites / (2 * len(edges)),
+            J_hop=float(J) / (2 if L == 2 else 4),
         )
 
     @classmethod

@@ -8,6 +8,7 @@ import numpy as np
 from jax import Array
 
 from ..group import su2
+from ..lattice import Coupling, Lattice, PeriodicLattice, coupling_matrix, site_values
 from ..transformations import CartanPhase
 from ..vqs import ClusterState, SpinCoherent, ThermalSpinCoherent, TransformedState
 
@@ -38,6 +39,34 @@ class SpinHamiltonian:
     sector = "spin"
 
     @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        J_zz: Coupling = 1.0,
+        J_xy: Coupling | None = None,
+        h: Array | None = None,
+        pauli: bool = True,
+    ) -> "SpinHamiltonian":
+        r"""Ising or XXZ exchange with a uniform or site-dependent field.
+
+        A pair contributes $-J_{xy}(X_iX_j+Y_iY_j)-J_{zz}Z_iZ_j$.
+        Set `J_xy=J_zz` for Heisenberg exchange. The field `h` has shape
+        `(3,)`, `(n_basis, 3)` or `(n_sites, 3)` in Cartesian order. With `pauli=False`,
+        the operators are spin components $S^a$.
+        """
+        zz = coupling_matrix(lattice, J_zz)
+        xy = jnp.zeros_like(zz) if J_xy is None else coupling_matrix(lattice, J_xy)
+        if h is not None:
+            h = jnp.asarray(h)
+            if h.ndim not in (1, 2) or h.shape[-1] != 3:
+                raise ValueError("Supply the three Cartesian components of the field.")
+            h = jnp.stack(
+                [site_values(lattice, component) for component in h.T], axis=1
+            )
+        return cls.xxz_exchange(xy, zz, h=h, pauli=pauli)
+
+    @classmethod
     def transverse_ising(
         cls,
         J_zz: Array,
@@ -47,7 +76,7 @@ class SpinHamiltonian:
         pauli: bool = True,
     ) -> "SpinHamiltonian":
         r"""Transverse-field Ising Hamiltonian $H = -\tfrac{1}{2}\sum_{i \ne j} J_{ij} \sigma_i^z \sigma_j^z - \sum_i g_i \sigma_i^x - \sum_i h_i \sigma_i^z$."""
-        J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
+        J_zz = jnp.asarray(J_zz, dtype=float)
         N = J_zz.shape[0]
         J_zz = 0.5 * (J_zz + J_zz.T)
         J_zz = jnp.where(jnp.eye(N, dtype=bool), 0.0, J_zz)
@@ -68,13 +97,9 @@ class SpinHamiltonian:
         periodic: bool = True,
         pauli: bool = True,
     ) -> "SpinHamiltonian":
-        """1D nearest-neighbor TFIM (Study B Local system)."""
-        J_mat = jnp.zeros((N, N), dtype=jnp.float64)
-        idx = jnp.arange(N - 1)
-        J_mat = J_mat.at[idx, idx + 1].set(J).at[idx + 1, idx].set(J)
-        if periodic and N > 2:
-            J_mat = J_mat.at[0, N - 1].set(J).at[N - 1, 0].set(J)
-        return cls.transverse_ising(J_mat, g, h_z, pauli=pauli)
+        r"""Transverse-field Ising chain with one bond per pair of neighboring sites."""
+        chain = Lattice.rectangular((N,), pbc=periodic)
+        return cls.transverse_ising(coupling_matrix(chain, J), g, h_z, pauli=pauli)
 
     @classmethod
     def xxz_exchange(
@@ -86,8 +111,8 @@ class SpinHamiltonian:
         pauli: bool = True,
     ) -> "SpinHamiltonian":
         r"""Spin Hamiltonian with both transverse exchange $J_{xy}$ ($XX + YY$) and Ising coupling $J_{zz}$."""
-        J_xy = jnp.asarray(J_xy, dtype=jnp.float64)
-        J_zz = jnp.asarray(J_zz, dtype=jnp.float64)
+        J_xy = jnp.asarray(J_xy, dtype=float)
+        J_zz = jnp.asarray(J_zz, dtype=float)
         N = J_zz.shape[0]
         eye = jnp.eye(N, dtype=bool)
         J_xy = jnp.where(eye, 0.0, 0.5 * (J_xy + J_xy.T))

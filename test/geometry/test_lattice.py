@@ -1,4 +1,4 @@
-"""Finite bond graphs, reciprocal boundary conditions and Hubbard hopping."""
+"""Finite crystals, reciprocal boundary conditions and hopping."""
 
 import jax
 import jax.numpy as jnp
@@ -28,7 +28,7 @@ def _check_fourier_blocks(lat, t, A):
         transform[sub, sub] = waves[:, sub]
     assert_allclose(lat.F_qr, transform, atol=1e-14)
     assert_allclose(transform @ transform.conj().T, np.eye(lat.n_sites), atol=1e-14)
-    real = np.asarray(Hubbard.from_lattice(lat, U=3.0, t=t, A_vec=A).hopping)
+    real = np.asarray(lat.hopping_matrix(t=t, A_vec=A))
     assert_allclose(real, real.conj().T, atol=1e-14)
     blocks = lat.bloch_hopping(lat.momenta, t, A)
     expected = np.einsum("ij,iab->iajb", np.eye(lat.n_cells), blocks).reshape(
@@ -75,6 +75,8 @@ def test_honeycomb_dirac_points_and_translation_permutations():
     assert np.count_nonzero(energy < 1e-14) == 2
 
     hopping = np.asarray(lat.hopping_matrix())
+    signs = lat.sublattice_signs()
+    assert_array_equal(signs[:, None] * hopping * signs, -hopping)
     perms = np.asarray(translation_perms(lat))
     for delta, perm in zip(lat.cells, perms, strict=True):
         assert_array_equal(lat.translate(tuple(delta))[perm], np.arange(18))
@@ -181,6 +183,9 @@ def test_skew_lattice_and_shifted_basis_shells():
 def test_kagome_sites():
     basis = np.array([[0, 0], [0.5, 0], [0, 0.5]])
     lat = Lattice.from_unit_cell(TRIANGULAR, (3, 3), basis=basis)
+    assert not lat.is_bipartite
+    with pytest.raises(ValueError):
+        lat.sublattice_signs()
     assert_array_equal(lat.adjacency_matrix().sum(axis=1), np.full(27, 4))
     ids = np.array([[0, 1, 2], [9, 10, 11]])
     points = basis @ TRIANGULAR + np.array([[0.0, 0.0], TRIANGULAR[0]])[:, None, :]

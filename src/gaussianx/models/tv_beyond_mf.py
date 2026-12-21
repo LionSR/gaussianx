@@ -45,10 +45,10 @@ from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
-from ..lattice import PeriodicLattice, dispersion_cubic
+from ..lattice import Lattice, PeriodicLattice, dispersion_cubic
 from ..minimizers import ManifoldProblem, SolveResult, minimize
 from ..observable.thermal import HamiltonianMoments
-from ..operator.terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
+from ..operator import OperatorSum, spinless_t_v
 from ..vqs.gaussian_sum import SlaterKet
 
 
@@ -93,12 +93,9 @@ class TVLatticeSpec:
 
     def as_operator_sum(self) -> OperatorSum:
         r"""Build Layer-2 `OperatorSum` for exact `hamiltonian_squared_matrix` contractions."""
-        A = self.adjacency
-        t_mat = float(self.J) * A
-        # fermion_density_density_word represents (1/2) sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j)
-        V_mat = float(self.V) * A
-        offset = jnp.full((self.n_sites,), -0.5, dtype=jnp.float64)
-        return fermion_quadratic_word(t_mat) + fermion_density_density_word(V_mat, offset=offset)
+        # This model uses +J for the hopping and densities relative to half filling.
+        grid = Lattice.rectangular((self.Lx, self.Ly))
+        return spinless_t_v(grid, t=-self.J, V=self.V, offset=-0.5)
 
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,8 @@ Provides:
 
 - `Lattice`: finite crystals with a basis, open or periodic axes, and hopping
   specified by neighbor shell or by oriented unit-cell bonds.
+- `site_values`, `coupling_matrix` and `laplacian`: site fields, exchange
+  interactions and spring matrices in lattice site order.
 - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
   arbitrary $d$-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
   inversion symmetry tables, bond lists, sublattice signs, adjacency matrices,
@@ -37,6 +39,7 @@ from jax import Array
 from . import _lattice
 
 type Hopping = complex | Sequence[complex | Array] | np.ndarray | Array
+type Coupling = float | Sequence[float | Array] | np.ndarray | Array
 
 
 def _wrap_angle_pi(q: np.ndarray) -> np.ndarray:
@@ -286,7 +289,7 @@ class Lattice:
             raise ValueError(f"Supply a real vector potential of shape ({self.dim},).")
         return jnp.exp(1j * (jnp.asarray(self.bond_vectors) @ potential))
 
-    def _amplitudes(self, t, A_vec, dtype):
+    def _bond_values(self, t):
         t = jnp.asarray(t)
         count = len(self.bond_offsets)
         if t.ndim == 0:
@@ -295,9 +298,12 @@ class Lattice:
             t = t[self.bond_shells - 1]
         elif t.shape != (count,):
             raise ValueError(
-                "Expected a scalar, one hopping per shell or one per unit-cell bond."
+                "Expected a scalar, one value per shell or one per unit-cell bond."
             )
-        amps = -t.astype(jnp.result_type(t, 1.0))
+        return t.astype(jnp.result_type(t, 1.0))
+
+    def _amplitudes(self, t, A_vec, dtype):
+        amps = -self._bond_values(t)
         if A_vec is not None:
             amps = amps * self.peierls_factors(A_vec)
         if dtype is not None:
@@ -309,6 +315,19 @@ class Lattice:
                 raise ValueError("Complex hopping requires a complex dtype.")
             amps = amps.astype(dtype)
         return amps * jnp.asarray(self.bond_weights, dtype=amps.real.dtype)
+
+    def pairing_matrix(self, pairing: Hopping) -> Array:
+        r"""Antisymmetric spinless pairing on oriented bonds.
+
+        For a path from $i$ to $j$, the coefficient of $c_i^\dagger c_j^\dagger$
+        is $w\Delta$. Reversing the path changes the sign. Use explicit
+        `bonds` to choose the orientation. The result satisfies $D^T=-D$.
+        """
+        delta = self._bond_values(pairing)
+        values = delta * jnp.asarray(self.bond_weights, dtype=delta.real.dtype)
+        D = jnp.zeros((self.n_sites, self.n_sites), dtype=delta.dtype)
+        D = D.at[self.sources, self.targets].add(values[self.edge_bonds])
+        return D - D.T
 
     def hopping_matrix(
         self,
@@ -408,6 +427,44 @@ class Lattice:
             mask &= self.bond_shells[self.edge_bonds] == shell
         pairs = np.column_stack((self.sources[mask], self.targets[mask]))
         return np.unique(np.sort(pairs, axis=1), axis=0)
+
+    @cached_property
+    def _bipartition(self) -> np.ndarray | None:
+        neighbors = [[] for _ in range(self.n_sites)]
+        for i, j in zip(self.sources, self.targets, strict=True):
+            neighbors[i].append(j)
+            neighbors[j].append(i)
+        signs = np.zeros(self.n_sites)
+        for root in range(self.n_sites):
+            if signs[root]:
+                continue
+            signs[root] = 1.0
+            stack = [root]
+            while stack:
+                i = stack.pop()
+                for j in neighbors[i]:
+                    if signs[j] == signs[i]:
+                        return None
+                    if not signs[j]:
+                        signs[j] = -signs[i]
+                        stack.append(j)
+        signs.setflags(write=False)
+        return signs
+
+    @property
+    def is_bipartite(self) -> bool:
+        r"""Whether all bonds join opposite sublattices, including wrapped bonds."""
+        return self._bipartition is not None
+
+    def sublattice_signs(self) -> np.ndarray:
+        r"""Staggered signs on a bipartite lattice.
+
+        The first site of each connected component has sign $+1$. An odd
+        cycle, including a path wrapping back to its source, raises `ValueError`.
+        """
+        if self._bipartition is None:
+            raise ValueError("An odd cycle prevents a bipartite sign assignment.")
+        return self._bipartition
 
     def site_index(self, cell, basis=0):
         r"""Site indices for integer cell coordinates and basis indices, without wrapping."""
@@ -972,6 +1029,44 @@ class PeriodicLattice:
         return 0.5 * (arr_q + arr_q[idx])
 
 
+def site_values(lattice: Lattice | PeriodicLattice, values: Coupling) -> Array:
+    r"""Expand a real scalar, basis vector or site vector in lattice site order.
+
+    A vector of length `lattice.n_basis` repeats in every unit cell.
+    """
+    x = jnp.asarray(values)
+    if jnp.iscomplexobj(x):
+        raise ValueError("Site values must be real.")
+    x = x.astype(jnp.result_type(x, 1.0))
+    if isinstance(lattice, Lattice) and x.shape == (lattice.n_basis,):
+        return x[lattice.basis_index]
+    if x.shape not in ((), (lattice.n_sites,)):
+        raise ValueError("Expected a scalar, one value per basis site or one per site.")
+    return jnp.broadcast_to(x, (lattice.n_sites,))
+
+
+def coupling_matrix(lattice: Lattice | PeriodicLattice, J: Coupling = 1.0) -> Array:
+    r"""Real symmetric couplings between distinct sites.
+
+    Each path contributes $+wJ$ to a pair. For a `Lattice`, strengths follow
+    shell or bond order. For a `PeriodicLattice`, opposite directions are
+    averaged. The diagonal is zero.
+    """
+    J = jnp.asarray(J)
+    if jnp.iscomplexobj(J):
+        raise ValueError("Pair couplings must be real.")
+    matrix = -lattice.hopping_matrix(t=J)
+    if isinstance(lattice, PeriodicLattice):
+        matrix = (matrix + matrix.T) / 2
+    return matrix.at[jnp.diag_indices(lattice.n_sites)].set(0)
+
+
+def laplacian(lattice: Lattice | PeriodicLattice, coupling: Coupling = 1.0) -> Array:
+    r"""Weighted Laplacian $L$ with $x^T L x=\sum_{i<j} K_{ij}(x_i-x_j)^2$."""
+    K = coupling_matrix(lattice, coupling)
+    return jnp.diag(K.sum(axis=1)) - K
+
+
 def dispersion_cubic(
     shape: tuple[int, ...],
     mu: float = 0.0,
@@ -1444,10 +1539,13 @@ __all__ = [
     "Lattice",
     "PeriodicLattice",
     "circulant_matrix",
+    "coupling_matrix",
     "dispersion_cubic",
     "even_folded_chain_hopping",
+    "laplacian",
     "open_chain_hopping",
     "rectangular_hopping",
+    "site_values",
     "space_group_irrep",
     "space_group_perms",
     "square_d4_perms",

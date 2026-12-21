@@ -6,6 +6,14 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..lattice import (
+    Coupling,
+    Hopping,
+    Lattice,
+    PeriodicLattice,
+    laplacian,
+    site_values,
+)
 from ..vqs import BosonKet, Coherent
 from .terms import (
     OperatorSum,
@@ -13,6 +21,20 @@ from .terms import (
     boson_quadratic_word,
     fermion_quadratic_word,
 )
+
+
+def one_body_matrix(
+    lattice: Lattice | PeriodicLattice,
+    t: Hopping = 1.0,
+    *,
+    mu: Coupling | None = None,
+    A_vec: Array | None = None,
+) -> Array:
+    r"""Hopping matrix with chemical potential $-\mu_i$ on the diagonal."""
+    h = lattice.hopping_matrix(t=t, A_vec=A_vec)
+    if mu is None:
+        return h
+    return h - jnp.diag(site_values(lattice, mu))
 
 
 class Harmonic(NamedTuple):
@@ -26,6 +48,30 @@ class Harmonic(NamedTuple):
     constant: float = 0.0
 
     sector = "boson"
+
+    @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        omega_sq: Coupling = 1.0,
+        coupling: Coupling = 1.0,
+    ) -> "Harmonic":
+        r"""Unit-mass oscillators with springs between sites.
+
+        $$
+        H = \frac14\sum_i(p_i^2 + \omega_i^2 x_i^2)
+          + \frac14\sum_{i<j} K_{ij}(x_i-x_j)^2.
+        $$
+
+        `omega_sq` is the onsite curvature. The spring strengths `coupling`
+        follow shell or bond order. Open faces remove the corresponding springs.
+        """
+        K = jnp.diag(site_values(lattice, omega_sq)) + laplacian(lattice, coupling)
+        zero = jnp.zeros_like(K)
+        return cls(
+            jnp.block([[K, zero], [zero, jnp.eye(lattice.n_sites, dtype=K.dtype)]])
+        )
 
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False) or isinstance(
@@ -70,6 +116,32 @@ class QuadraticFermion(NamedTuple):
     constant: float = 0.0
 
     sector = "fermion"
+
+    @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        t: Hopping = 1.0,
+        mu: Coupling | None = None,
+        pairing: Hopping | None = None,
+        A_vec: Array | None = None,
+    ) -> "QuadraticFermion":
+        r"""Spinless fermions with hopping, chemical potential and optional pairing.
+
+        The normal block is $h=T-\mathrm{diag}(\mu)$. On a `Lattice`,
+        `pairing` multiplies $c_i^\dagger c_j^\dagger$ on each oriented bond
+        $i\to j$. The vector potential acts on hopping. The trace constant
+        cancels the vacuum shift from Nambu doubling.
+        """
+        h = one_body_matrix(lattice, t, mu=mu, A_vec=A_vec)
+        if pairing is None:
+            D = jnp.zeros_like(h)
+        elif isinstance(lattice, Lattice):
+            D = lattice.pairing_matrix(pairing)
+        else:
+            raise ValueError("Spinless pairing requires a Lattice with oriented bonds.")
+        return cls(jnp.block([[h, D], [D.conj().T, -h.T]]), jnp.trace(h).real / 2)
 
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False):

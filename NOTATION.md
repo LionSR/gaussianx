@@ -94,6 +94,20 @@ $$
 \Delta H_{b'b}(k)=-w t\exp\!\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
 $$
 
+### Site fields and pair couplings
+
+Scalar site parameters are uniform. A vector with one entry per basis site repeats in each cell. A vector of length `n_sites` follows site order. The chemical potential contributes $-\mu_i n_i$.
+
+`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i<j$ contributes once.
+
+| Model | Pair contribution |
+|---|---|
+| Spins | $-J_{xy}(X_iX_j+Y_iY_j)-J_{zz}Z_iZ_j$, with Pauli matrices by default and spin components for `pauli=False` |
+| Springs | $K_{ij}(x_i-x_j)^2/4$ in the quadratures $[x_i,p_j]=2i\delta_{ij}$ |
+| Spinless fermions | $V_{ij}(n_i+o_i)(n_j+o_j)$ with `offset` $o_i=0$ by default |
+
+On an oriented path $i\to j$, spinless pairing contributes $w\Delta c_i^\dagger c_j^\dagger$ and its adjoint. The pairing block satisfies $D^T=-D$. For the normal block $h$, the Nambu Hamiltonian includes the constant $\mathrm{tr}(h)/2$ so that the vacuum has zero expectation.
+
 ## Gaussian reference
 
 Take $\langle\cdot\rangle_G$ in the Gaussian reference before any non-Gaussian transformation $U(\xi_u)$. The shifted quadrature $\tilde{R} = R - \Delta_R$ is $\delta R$ in Shi, Demler & Cirac (2018).
