@@ -1,7 +1,6 @@
-# Dark-cavity control of competing charge order and superconductivity across the passive-cavity no-go boundary
+# Can an empty cavity strengthen superconductivity?
 
-- **Status:** `open` (fact-checked against literature and repository files, 2026-12-21)
-- **Domain:** Cavity quantum materials, strongly coupled electron–phonon–photon systems, finite-temperature variational physics
+Some theories say that the vacuum field of an empty cavity can only weaken superconductivity. Others leave a way around this: the cavity could weaken a competing charge order and so help pairing indirectly. No finite-temperature lattice calculation has tested this without approximating the cavity as weak. The figure shows the competition without a cavity, which is the starting point.
 
 ## 1. Disputed claim
 

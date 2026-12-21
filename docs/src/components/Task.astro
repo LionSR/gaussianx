@@ -1,7 +1,7 @@
 ---
 import Tags from "./Tags.astro";
 import People from "./People.astro";
-import { visible } from "../lib/catalog.ts";
+import { publication, visible } from "../lib/catalog.ts";
 import { repo } from "../lib/files.ts";
 import { url, markup } from "../lib/markup.ts";
 import { tasks, pages } from "../lib/site.ts";
@@ -66,7 +66,7 @@ const open = t.status === "open";
       {sources.map((s, i) => (
         <>
           {i > 0 && ", "}
-          {s.arxiv !== sources[i - 1]?.arxiv && s.authors + " "}
+          {s.arxiv !== sources[i - 1]?.arxiv && publication(s.arxiv).journal + ", "}
           <a href={s.url}>{s.panel}</a>
         </>
       ))}

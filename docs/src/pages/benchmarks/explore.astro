@@ -63,7 +63,7 @@ const { records, filters, spec } = explorer(index);
           <a href={url("benchmarks/" + row.url)}>
             {index.systems[row.system]} · {row.label}
           </a>
-          <span class="bench-meta">{row.authors.join(", ")}</span>
+          <span class="bench-meta">{row.journals.join(" · ")}</span>
           <span class="bench-tags">
             <Tags codes={visible(row.tags, "explore")} />
           </span>

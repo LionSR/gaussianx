@@ -1,8 +1,10 @@
 ---
 import type { Figure } from "../lib/schema.ts";
-import { readable, visible, type Page } from "../lib/catalog.ts";
+import { publication, readable, visible, type Page } from "../lib/catalog.ts";
+import { excerpt, marked } from "../lib/captions.ts";
 import { repo } from "../lib/files.ts";
 import { markup, url } from "../lib/markup.ts";
+import Method from "./Method.astro";
 import Scores from "./Scores.astro";
 import Tags from "./Tags.astro";
 interface Props {
@@ -11,7 +13,7 @@ interface Props {
   id?: string;
 }
 const { page, figure, id } = Astro.props;
-const { paper, calculation } = figure;
+const { paper, calculation, details = [] } = figure;
 const source = paper && readable(paper.source, page.papers);
 const task = figure.task ? page.experiments.get(figure.task.id) : undefined;
 const row = paper ? page.byRef[paper.ref] : undefined;
@@ -19,6 +21,20 @@ const caveat = calculation && row && visible(page.codes(row), "figure").length ?
 const limits = caveat ? page.limits(caveat) : [];
 const md = (s: string) => markup(s, page);
 const image = (name: string) => url("assets/benchmarks/" + name);
+const implementation = calculation?.implementation;
+const caption = (calculation || task) && paper?.caption;
+const short = caption && excerpt(caption, paper?.panels);
+const full = caption && marked(caption);
+const complete = short === full;
+// Measured points list their own files.
+const files = task?.evidence === "visual" ? Object.entries(task.resources ?? {}) : [];
+const summary = [
+  (implementation || details.length > 0 || (caption && task)) && "Details",
+  files.length > 0 && "Data files",
+  !complete && "Full caption",
+]
+  .filter(Boolean)
+  .join(" · ");
 const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
   key,
   result,
@@ -39,11 +55,11 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
             href={page.urls[paper.ref]}
             title={
               page.experiment_group
-                ? page.paperByRef[paper.ref].authors + " · " + paper.source
+                ? publication(page.paperByRef[paper.ref].arxiv).journal + " · " + paper.source
                 : undefined
             }
           >
-            Published · {page.experiment_group ? page.experiment_group + " group" : source}
+            {page.experiment_group ? "Published" : "Published · " + source}
           </a>
         </div>
         <div class="fig-pane-canvas">
@@ -51,7 +67,8 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
             <img loading="lazy" src={image(paper.image)} alt={paper.alt} />
           </a>
         </div>
-        {task && <div class="fig-reading" set:html={md(task.observation)} />}
+        {short && <blockquote class="fig-reading" set:html={markup(short, page, true)} />}
+        {task && !caption && <div class="fig-reading" set:html={md(task.observation)} />}
       </div>
     )}
     {calculation && (
@@ -79,7 +96,8 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
             </a>
           </div>
           <div class="fig-reading">
-            <Tags codes={[result.coverage]} /> <Fragment set:html={md(result.result)} />
+            {result.coverage !== "compared" && <Tags codes={[result.coverage]} />}{" "}
+            <Fragment set:html={md(result.result)} />
           </div>
         </div>
       ))}
@@ -92,16 +110,34 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
       <Tags limits={limits} />
     </p>
   )}
-  {task?.evidence === "visual" && task.resources && Object.keys(task.resources).length > 0 && (
-    <p class="bench-meta">
-      {Object.entries(task.resources).map(([label, file], i) => (
-        <>
-          {i > 0 && " · "}
-          <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
-        </>
-      ))}
-    </p>
-  )}
   {paper?.caption && !calculation && !task && <Fragment set:html={md(paper.caption)} />}
 </div>
 {task?.evidence === "measurements" && <Scores theories={page.theories!} task={task} />}
+{summary && (
+  <details>
+    <summary>{summary}</summary>
+    {implementation && <Method page={page} id={implementation} />}
+    {caption && task && <Fragment set:html={md(task.observation)} />}
+    {details.map((d) => (
+      <>
+        {d.title !== "Calculation setup" && <strong>{d.title}</strong>}
+        <Fragment set:html={md(d.body)} />
+      </>
+    ))}
+    {files.length > 0 && (
+      <ul>
+        {files.map(([label, file]) => (
+          <li>
+            <a href={repo + "/blob/main/benchmarks/" + file}>{label}</a>
+          </li>
+        ))}
+      </ul>
+    )}
+    {full && !complete && (
+      <>
+        <strong>Full caption</strong>
+        <Fragment set:html={md(full)} />
+      </>
+    )}
+  </details>
+)}

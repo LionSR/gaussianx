@@ -1,0 +1,20 @@
+---
+import { url } from "../lib/markup.ts";
+import type { Plate } from "../media/plots.ts";
+import { iconSvg } from "../media/templates.ts";
+
+interface Props {
+  plates: Plate[];
+}
+---
+
+<div class="doc-gallery">
+  {Astro.props.plates.map((plate) => (
+    <a class="doc-card doc-card-body" href={url(plate.link)}>
+      <Fragment set:html={iconSvg(plate.icon)} />
+      <strong>{plate.topic}</strong>
+      <br />
+      {plate.question}
+    </a>
+  ))}
+</div>

@@ -1,0 +1,32 @@
+---
+import { cite, publication, visible, type Page } from "../lib/catalog.ts";
+import { markup, url } from "../lib/markup.ts";
+import { iconSvg } from "../media/templates.ts";
+import Tags from "./Tags.astro";
+
+interface Props {
+  pages: Page[];
+}
+---
+
+<ul class="bench-records">
+  {Astro.props.pages.flatMap((page) =>
+    page.papers.map((paper) => {
+      const { title } = publication(paper.arxiv);
+      const anchor = paper.anchor ? "#" + paper.anchor : "";
+      return (
+        <li class="bench-record toolbar">
+          <Fragment set:html={iconSvg(page.illustration)} />
+          <div>
+            <a
+              href={url("benchmarks/" + page.slug + "/" + anchor)}
+              set:html={markup(title, page, true)}
+            />
+            <p class="bench-meta">{cite(paper)}</p>
+          </div>
+          <Tags codes={visible(paper.tags, "papers")} />
+        </li>
+      );
+    }),
+  )}
+</ul>

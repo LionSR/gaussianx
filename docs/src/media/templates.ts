@@ -193,7 +193,7 @@ export function illustration(plate: Plate, layout: Layout, inline = false) {
     <rect class="paper" width="100%" height="100%"/>
     ${header}
     <g transform="translate(${middle} ${artY})">
-      <svg x="${-size / 2}" width="${size}" height="${round(artH)}">${iconSvg(plate.key)}</svg>
+      <svg x="${-size / 2}" width="${size}" height="${round(artH)}">${iconSvg(plate.icon)}</svg>
       ${callouts}
     </g>
     <g transform="translate(${middle} ${setupY})">

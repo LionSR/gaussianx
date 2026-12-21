@@ -83,6 +83,10 @@ sl-sidebar-pane ul ul .large {
     font-weight: 550;
     padding-block: 0.55rem;
   }
+  & summary h2 {
+    display: inline;
+    font-size: 1.05rem;
+  }
   & :where(summary:hover) {
     color: var(--blue);
   }

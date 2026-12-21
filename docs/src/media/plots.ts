@@ -32,6 +32,8 @@ type Plot = {
 };
 type Illustration = {
   topic: string;
+  /** Drawing in src/icons, if it differs from the key. */
+  icon?: string;
   question: string;
   answer: string;
   setup: string;
@@ -221,7 +223,17 @@ export async function gallery(pages: Pages) {
       : "";
     const chart_description = `${plot.ylabel} vs ${plot.xlabel}.${legend} ${setup_caption}.`;
     const description = p.answer + " " + chart_description;
-    return { ...p, plot, key, link, scope, setup_caption, chart_description, description };
+    return {
+      ...p,
+      icon: p.icon ?? key,
+      plot,
+      key,
+      link,
+      scope,
+      setup_caption,
+      chart_description,
+      description,
+    };
   }
   const groups = Object.fromEntries(
     await Promise.all(

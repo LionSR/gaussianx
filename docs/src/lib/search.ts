@@ -9,6 +9,7 @@ import {
   views,
   type Page,
   type Pages,
+  publication,
 } from "./catalog.ts";
 import { config, unique } from "./files.ts";
 import { recordCitation, softwareCitation } from "./citation.ts";
@@ -206,24 +207,24 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
         ...table.rows.flat().map((cell) => plain(String(cell))),
       );
     }
-    const refs = item.targets.map((ref) => {
+    const journals = item.targets.map((ref) => {
       const base = baseRef(ref);
       const revision = index.sources[system][base].split("/").at(-1)!.split("#")[0];
-      const version = revision.split("v")[0];
       const { authors } = index.papers[revision];
-      search.push("arXiv:" + revision, label(ref), authors);
+      const { title, journal } = publication(revision);
+      search.push("arXiv:" + revision, label(ref), authors, title, journal);
       const multiple = Object.values(index.papers).filter((p) => p.system === system).length > 1;
       for (const key of unique([base, ref])) {
         const id = system + "." + key;
         (fields.target ??= []).push(id);
-        choices.target[id] = label(key) + (multiple ? " · " + version : "");
+        choices.target[id] = label(key) + (multiple ? " · " + journal : "");
       }
-      return authors;
+      return journal;
     });
     return {
       ...item,
       fields,
-      authors: unique(refs),
+      journals: unique(journals),
       search: unique(search.filter(Boolean)).join(" "),
       label: plain(item.label),
       detail: plain(item.detail),

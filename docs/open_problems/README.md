@@ -1,6 +1,6 @@
 # Open problems
 
-Unresolved physical controversies formulated as reproducible, falsifiable benchmarks in `gaussianx`. Unlike [Benchmarks](../benchmarks/index.md) (reproductions of published theory) and [Experiments](../benchmarks/experiments/index.md) (comparisons with published measurements), each page here fixes a contested Hamiltonian or measured dataset, specifies discriminating observables and mandatory failure checks, lists existing local baselines alongside missing library kernels, and invites independent theory or experimental submissions under the [reproduction protocol](../benchmarks/protocol.md).
+Questions on which published theories or experiments disagree. Each page states the dispute, what we can calculate today, and what would settle it. Contributions are welcome.
 
 ## Scope and publication boundary
 
@@ -20,11 +20,9 @@ Every page follows the verification standards in the [reproduction protocol](../
 7. **Starter workflow and external submissions:** Planned `gaussianx.experiment` driver layout and how independent solvers (QMC, DMRG, ED, or experimental tables) enter the shared comparison table.
 8. **Fact-check log:** Independent verification notes against external literature and local repository files.
 
-## Open problems index
+## Problems
 
-| Problem | Status | Primary physics focus | Committed baselines on disk |
-|---|---|---|---|
-| [Finite-range squeezing & 2D Dicke spin–motion dynamics](spin_motion_squeezing.md) | `open` | 2D dipolar Rydberg squeezing variance budget and 60–100 ion nonuniform Dicke spin–motion dynamics | `benchmarks/nonuniform_dicke/` |
-| [Dark-cavity control of competing orders](cavity_competing_orders.md) | `open` | Passive-cavity no-go boundary, irreducible superfluid stiffness, and competing CDW/SC order | `benchmarks/cavity_qed/`, `benchmarks/cavity_ferroelectric/`, `benchmarks/coexistence/`, `benchmarks/reuse/` |
-| [Strong-coupling and finite-temperature Bose polarons](finite_t_bose_polaron.md) | `open` | Injection vs. ejection spectra across $T_c$, Efimov/trimer hybridization, and thermal narrowing | `benchmarks/bose_polaron/` |
-| [Holstein/SSH–Hubbard phase separation and THz pumping](ssh_holstein_pump_and_ps.md) | `open` | Phase separation vs. superconductivity and transverse-Meissner / optical criteria for light-induced pairing | `benchmarks/ngsmps/`, `benchmarks/ngsed/`, `benchmarks/coexistence/`, `benchmarks/domains/` |
+- [Missing squeezing and spin in large quantum simulators](spin_motion_squeezing.md)
+- [Can an empty cavity strengthen superconductivity?](cavity_competing_orders.md)
+- [Bose polarons at strong coupling and finite temperature](finite_t_bose_polaron.md)
+- [Superconductivity or phase separation from lattice vibrations](ssh_holstein_pump_and_ps.md)

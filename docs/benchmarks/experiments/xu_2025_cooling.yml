@@ -61,6 +61,14 @@ results:
         panels: [c, d, e, f]
         image: hubbard_microscope/orig_2502_fig3.webp
         alt: Real-space spin correlations, radial averages, structure factor and squared staggered moment in the Greiner experiment.
+      details:
+        - title: Numbers
+          body: |-
+            **Published:** The nearest-neighbour product is $-0.3563(138)$ and the diagonal product is $0.2350(160)$. The squared staggered moment $0.166(16)$ gives $T/t=0.046^{+0.056}_{-0.046}$.
+
+            **Heisenberg with virtual hopping:** Virtual hopping brings the nearest-neighbour prediction to $-0.35055(28)$. The diagonal remains low at $0.20040(36)$. The corrected product lies in 26 of the 36 measured intervals.
+
+            **Heisenberg:** The nearest-neighbour product is $-0.44592(37)$. Only 2 of the 36 predictions lie within the reported intervals. The squared moment $0.19845(52)$ exceeds its measured interval.
       task:
         id: xu-cold-spin
         data: hubbard_microscope/cooling/comparison.csv
@@ -71,7 +79,7 @@ results:
           temperature_calibration: {source: experiment, label: Used to estimate the temperature}
           sampling_checks: {source: prediction, label: Numerical uncertainty exceeds the experimental width}
         observation: |-
-          The nearest-neighbour product is $-0.3563(138)$ and the diagonal product is $0.2350(160)$. The squared staggered moment $0.166(16)$ gives $T/t=0.046^{+0.056}_{-0.046}$.
+          The measured spins alternate over long distances. The size of this staggered order gives the temperature, $T/t=0.046^{+0.056}_{-0.046}$.
         compare: |-
           Use all 36 measured distances in **d** at $T/t=0.046$. The plotted curves follow the paper’s 26 theory distances. The moment in **f** sets the temperature and uses the same spin products out to $d=6$. The interval count describes agreement at that temperature. It excludes the moment and the maps, which lack individual error bars.
         resources:
@@ -92,7 +100,7 @@ results:
             settings: |-
               In **d** the coldest theory curve uses $T/t=0.046$ in place of the published $T=0$ reference. The other curves use $T/t=0.10,0.15,0.25$. The moment in **f** averages the 113 displacements with $d\le6$, including the origin.
             result: |-
-              Virtual hopping brings the nearest-neighbour prediction to $-0.35055(28)$. The diagonal remains low at $0.20040(36)$. The corrected product lies in 26 of the 36 measured intervals.
+              Nearest neighbours agree with the measurement and the diagonal correlation is too weak. Of 36 distances, 26 agree within the reported intervals.
             limits: |-
               The spin state retains only the leading exchange. At fixed $T/J$ the first omitted correction to the state is of the same order as the correction to the observable.
 
@@ -105,7 +113,7 @@ results:
             settings: |-
               The spin samples and temperatures are the same as for the corrected products. Each displacement is averaged over translations, rotations and reflections of the square.
             result: |-
-              The nearest-neighbour product is $-0.44592(37)$. Only 2 of the 36 predictions lie within the reported intervals. The squared moment $0.19845(52)$ exceeds its measured interval.
+              The correlations are too strong at most distances. Only 2 of 36 agree within the reported intervals.
             limits: |-
               Unit single occupancy fixes $C_{00}=1$ whereas the measured value is $0.8902$. Triangles mark predictions outside the axes. Three curves in **d** exceed the upper limit at $d=1$.
   - text: |-

@@ -36,6 +36,17 @@ export const overview = config<{
   groups: Record<string, { title: string; intro?: string }>;
 }>("index");
 
+const publications = config<Record<string, { title: string; journal?: string }>>("papers");
+export function publication(arxiv: string) {
+  const id = arxiv.split("v")[0];
+  const { title, journal } = required(publications[id], `Add ${id} to benchmarks/papers.yml`);
+  return { title, journal: journal ?? `arXiv:${id} (20${id.slice(0, 2)})` };
+}
+
+/** "Shi, Demler & Cirac, Ann. Phys. 390, 245 (2018)": the journal gives the year. */
+export const cite = (paper: { arxiv: string; authors: string }) =>
+  paper.authors.replace(/ \(.*$/, "") + ", " + publication(paper.arxiv).journal;
+
 export function visible(selected: string[], view: string) {
   return views[view].filter((k) => selected.includes(k));
 }
@@ -100,7 +111,7 @@ export function label(ref: string) {
 }
 
 /**
- * Name papers by author in headings, where the record gives an arXiv number. A figure of the
+ * Name papers by journal in headings, where the record gives an arXiv number. A figure of the
  * first paper, or one nested below a paper heading, needs no name. Anchors keep the original text.
  */
 export function readable(
@@ -114,7 +125,9 @@ export function readable(
     .replace(/ \(`?(arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?`?\)/g, (all, cited, id: string) => {
       const authors = find(id)?.authors;
       if (!authors) return all;
-      return !cited || text.includes(authors.split(/[ ,]/)[0]) ? "" : ", " + authors;
+      return !cited || text.includes(authors.split(/[ ,]/)[0])
+        ? ""
+        : ", " + publication(id).journal;
     })
     .replace(/^arXiv:([\d.]+)(?:v\d+)? (.*)$/, (all, id: string, rest: string) => {
       const paper = find(id);
@@ -124,9 +137,11 @@ export function readable(
       const figure = /^(Fig|Table)/.test(body);
       if (papers.length === 1 || (figure && (nested || paper === papers[0])))
         return body[0].toUpperCase() + body.slice(1);
-      return paper.authors + (figure ? ", " : " — ") + body;
+      return publication(id).journal + (figure ? ", " : " — ") + body;
     })
-    .replace(/arXiv:([\d.]+)(?:v\d+)?/g, (all, id: string) => find(id)?.authors ?? all);
+    .replace(/arXiv:([\d.]+)(?:v\d+)?/g, (all, id: string) =>
+      find(id) ? publication(id).journal : all,
+    );
 }
 
 type Part = NonNullable<Finding["parts"]>[number];

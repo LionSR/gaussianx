@@ -29,9 +29,7 @@ const topics = Object.entries(groups).flatMap(([group, meta]) => {
     }));
   return items.length ? [{ label: meta.nav_title ?? meta.title, items, collapsed: true }] : [];
 });
-topics
-  .find((t) => t.items[0].link.startsWith("/benchmarks/experiments/"))
-  ?.items.unshift({ label: "Overview", link: "/benchmarks/experiments/" });
+const experiments = topics.find((t) => t.items[0].link.startsWith("/benchmarks/experiments/"));
 
 export default defineConfig({
   site: site.origin,
@@ -119,7 +117,7 @@ export default defineConfig({
           items: [
             { label: "All papers", link: "/benchmarks/" },
             { label: "Find a result", link: "/benchmarks/explore/" },
-            ...topics,
+            ...topics.filter((t) => t !== experiments),
             {
               label: "Contribute",
               collapsed: true,
@@ -128,6 +126,15 @@ export default defineConfig({
                 { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
               ],
             },
+          ],
+        },
+        {
+          label: "Experiments",
+          collapsed: true,
+          items: [
+            { label: "All experiments", link: "/benchmarks/experiments/" },
+            ...(experiments?.items ?? []),
+            { label: "Protocol", link: "/benchmarks/experiments/protocol/" },
           ],
         },
         {

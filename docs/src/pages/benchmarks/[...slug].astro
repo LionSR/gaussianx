@@ -3,12 +3,11 @@ import Page from "../../components/Page.astro";
 import BenchmarkContent from "../../components/BenchmarkContent.astro";
 import Cite from "../../components/Cite.astro";
 import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
-import Method from "../../components/Method.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
 import { pages, tasks } from "../../lib/site.ts";
-import { readable, visible } from "../../lib/catalog.ts";
+import { cite, readable, visible } from "../../lib/catalog.ts";
 import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
@@ -21,15 +20,11 @@ export function getStaticPaths() {
   }));
 }
 const page = pages[Astro.props.key];
-const { audit, experiment_group: group, results, methods } = page;
+const { audit, results, methods } = page;
 const citation = recordCitation(page, tasks);
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
 const plate = collection.plates[page.illustration];
-const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
-const captions = figures.flatMap(({ paper, calculation, task }) =>
-  paper?.caption && (calculation || task) ? [paper] : [],
-);
 const headings = [
   { slug: "results", depth: 2, text: "Results" },
   ...results.flatMap((b) =>
@@ -52,11 +47,6 @@ const headings = [
   headings={headings}
   head={citationMeta(citation, url(bibPath(page.slug)), url(jsonPath(page.slug)))}
 >
-  {group && (
-    <p>
-      <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
-    </p>
-  )}
   {page.source_data && (
     <p class="bench-meta">
       Source data
@@ -71,42 +61,28 @@ const headings = [
   {page.intro && <Fragment set:html={md(page.intro)} />}
   {plate && <figure class="doc-figure" set:html={picture(plate, true)} />}
   <div class="bench-meta">
-    {page.scope_note && (
+    {page.papers.map((paper) => (
       <p>
-        {page.papers.length === 1 && <Tags codes={visible(page.papers[0].tags, "papers")} />}{" "}
-        <Fragment set:html={inline(page.scope_note)} />
+        <Tags codes={visible(paper.tags, "papers")} />{" "}
+        <a href={"https://arxiv.org/abs/" + paper.arxiv}>{cite(paper)}</a> · {paper.comparison}
       </p>
+    ))}
+    {page.scope_note && (
+      <details>
+        <summary>Differences from the paper</summary>
+        <p set:html={inline(page.scope_note)} />
+      </details>
     )}
-    {(page.papers.length > 1 || !page.scope_note) &&
-      page.papers.map((paper) => (
-        <p>
-          <Tags codes={visible(paper.tags, "papers")} />{" "}
-          <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a> · {paper.comparison}
-        </p>
-      ))}
     <Costs page={page} />
   </div>
   <h2 id="results">Results</h2>
   <BenchmarkContent page={page} blocks={results} />
 
   <h2 id="methods">Methods</h2>
-  {!group && <p set:html={inline(page.citation)} />}
+  <p set:html={inline(page.citation)} />
   {page.conventions && <Fragment set:html={md(page.conventions)} />}
   {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
   <BenchmarkContent page={page} blocks={methods} />
-  {figures.map(({ paper, calculation, details }) => (
-    <>
-      {calculation?.implementation && <Method page={page} id={calculation.implementation} />}
-      {details?.map((d) => (
-        <details>
-          <summary>
-            {paper?.source ?? calculation?.label} · {d.title}
-          </summary>
-          <Fragment set:html={md(d.body)} />
-        </details>
-      ))}
-    </>
-  ))}
   {page.notes.length > 0 && (
     <>
       <h3>Checks</h3>
@@ -114,17 +90,6 @@ const headings = [
         <Finding page={page} note={note} />
       ))}
     </>
-  )}
-  {captions.length > 0 && (
-    <details>
-      <summary>Original captions</summary>
-      {captions.map((paper) => (
-        <>
-          <a href={page.urls[paper.ref]}>{paper.source}</a>
-          <Fragment set:html={md(paper.caption!)} />
-        </>
-      ))}
-    </details>
   )}
   <Cite citation={citation} />
   <p class="bench-meta">

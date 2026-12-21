@@ -1,12 +1,12 @@
 ---
 import Page from "../../components/Page.astro";
-import Tags from "../../components/Tags.astro";
-import { overview, tags, views, visible } from "../../lib/catalog.ts";
-import { pages, index } from "../../lib/site.ts";
-import { markup, slug, url } from "../../lib/markup.ts";
-import { iconSvg } from "../../media/templates.ts";
-const all = Object.values(pages);
-const papers = Object.values(index.papers);
+import Papers from "../../components/Papers.astro";
+import { overview, tags, views } from "../../lib/catalog.ts";
+import { pages } from "../../lib/site.ts";
+import { markup, slug } from "../../lib/markup.ts";
+// Experiments have their own list.
+const all = Object.values(pages).filter((p) => !p.experiment_group);
+const papers = all.flatMap((p) => p.papers);
 const scopes = views.papers.map((id) => ({
   id,
   label: tags[id].label,
@@ -44,26 +44,7 @@ const headings = [
     <section class="paper-topic">
       <h2 id={slug(topic.title)}>{topic.title}</h2>
       {topic.intro && <Fragment set:html={md(topic.intro)} />}
-      <ul class="bench-records">
-        {topic.items.flatMap((page) =>
-          page.papers.map((paper) => (
-            <li class="bench-record toolbar">
-              <Fragment set:html={iconSvg(page.illustration)} />
-              <div>
-                <a
-                  href={url(
-                    "benchmarks/" + page.slug + "/" + (paper.anchor ? "#" + paper.anchor : ""),
-                  )}
-                >
-                  {paper.authors}
-                </a>
-                <p set:html={md(page.expand(paper.coverage), true)} />
-              </div>
-              <Tags codes={visible(paper.tags, "papers")} />
-            </li>
-          )),
-        )}
-      </ul>
+      <Papers pages={topic.items} />
     </section>
   ))}
   <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>

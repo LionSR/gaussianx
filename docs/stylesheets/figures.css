@@ -162,3 +162,11 @@ a.doc-card {
 .fig-reading {
   line-height: 1.5;
 }
+blockquote.fig-reading {
+  color: var(--muted);
+  margin: 0;
+}
+mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--rust) 18%, transparent);
+}

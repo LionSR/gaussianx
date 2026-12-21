@@ -2,7 +2,7 @@
 
 Compute ground states, thermal equilibrium properties, and real-time dynamics with Gaussian and non-Gaussian variational states in JAX.
 
-[**Quickstart**](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Architecture](user_guide/architecture.md)
+[**Quickstart**](user_guide/quickstart.ipynb) · [Methods](user_guide/introduction.md) · [Benchmarks](https://sirui-lu.com/gaussianx/benchmarks/) · [Experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/)
 
 <figure class="doc-figure">
 
