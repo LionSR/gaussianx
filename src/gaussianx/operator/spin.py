@@ -43,20 +43,27 @@ class SpinHamiltonian:
         cls,
         lattice: Lattice | PeriodicLattice,
         *,
-        J_zz: Coupling = 1.0,
+        J_zz: Coupling | None = None,
         J_xy: Coupling | None = None,
+        exchange: Array | None = None,
         h: Array | None = None,
         pauli: bool = True,
     ) -> "SpinHamiltonian":
-        r"""Ising or XXZ exchange with a uniform or site-dependent field.
+        r"""Spin exchange with a uniform or site-dependent field.
 
         A pair contributes $-J_{xy}(X_iX_j+Y_iY_j)-J_{zz}Z_iZ_j$.
-        Set `J_xy=J_zz` for Heisenberg exchange. The field `h` has shape
-        `(3,)`, `(n_basis, 3)` or `(n_sites, 3)` in Cartesian order. With `pauli=False`,
-        the operators are spin components $S^a$.
+        The default is Ising exchange with $J_{zz}=1$. Set `J_xy=J_zz`
+        for Heisenberg exchange.
+
+        For anisotropic exchange, set `exchange` to a real $3\times3$ matrix
+        $J$ or an array of matrices by shell, bond or (cell, bond). A path
+        $i\to j$ of weight $w$ contributes $-w\mathbf O_i^T J \mathbf O_j$.
+        The reverse block is $J^T$. Paths back to the same site are omitted.
+
+        The components of $\mathbf O$ are Pauli matrices by default and spin
+        operators $S^a$ for `pauli=False`. The field `h` has shape `(3,)`,
+        `(n_basis, 3)` or `(n_sites, 3)` in Cartesian order.
         """
-        zz = coupling_matrix(lattice, J_zz)
-        xy = jnp.zeros_like(zz) if J_xy is None else coupling_matrix(lattice, J_xy)
         if h is not None:
             h = jnp.asarray(h)
             if h.ndim not in (1, 2) or h.shape[-1] != 3:
@@ -64,7 +71,30 @@ class SpinHamiltonian:
             h = jnp.stack(
                 [site_values(lattice, component) for component in h.T], axis=1
             )
-        return cls.xxz_exchange(xy, zz, h=h, pauli=pauli)
+        if exchange is None:
+            zz = coupling_matrix(lattice, 1.0 if J_zz is None else J_zz)
+            xy = jnp.zeros_like(zz) if J_xy is None else coupling_matrix(lattice, J_xy)
+            return cls.xxz_exchange(xy, zz, h=h, pauli=pauli)
+
+        if J_xy is not None or J_zz is not None:
+            raise ValueError("Supply either exchange or the XXZ couplings.")
+        if not isinstance(lattice, Lattice):
+            raise ValueError("Matrix exchange requires a Lattice with oriented bonds.")
+        J = jnp.asarray(exchange)
+        if J.shape[-2:] != (3, 3) or jnp.iscomplexobj(J):
+            raise ValueError("Exchange requires real matrices of shape (..., 3, 3).")
+        # Expand all nine Cartesian components in the same path order.
+        components = J.reshape(*J.shape[:-2], 9)
+        paths = jax.vmap(lattice.edge_values, in_axes=-1, out_axes=-1)(components)
+        n = lattice.n_sites
+        tensor = jnp.zeros((n, n, 3, 3), dtype=paths.dtype)
+        tensor = tensor.at[lattice.sources, lattice.targets].add(
+            paths.reshape(-1, 3, 3)
+        )
+        tensor = tensor.at[jnp.diag_indices(n)].set(0)
+        if h is None:
+            h = jnp.zeros((n, 3), dtype=tensor.dtype)
+        return cls(tensor + tensor.transpose(1, 0, 3, 2), h, pauli=pauli)
 
     @classmethod
     def transverse_ising(
@@ -162,22 +192,14 @@ class SpinHamiltonian:
             tr = state.transformation
             if isinstance(ref, (SpinCoherent, ThermalSpinCoherent)):
                 if ref.spin == 0.5 and self.pauli:
-                    # Fast O(N³) spin-1/2 Cartan contraction via geometry.spin_cartan!
                     from ..geometry import spin_cartan
 
-                    u2 = ref.su2_matrices()
-                    if isinstance(ref, SpinCoherent):
-                        n_in = ref.bloch_vectors()
-                        c = n_in[:, 2]
-                        s_plus = 0.5 * (n_in[:, 0] + 1j * n_in[:, 1])
-                    else:
-                        r_in = 2.0 * ref.spin_expectations()
-                        c = r_in[:, 2]
-                        s_plus = 0.5 * (r_in[:, 0] + 1j * r_in[:, 1])
-                    # NOTE convention: CartanPhase uses V(M) = exp(-i/2 sum M_{ij} Sz_i Sz_j)
-                    # = exp(-i/8 sum M_{ij} sz_i sz_j) = exp(-i/4 sum_{i<j} M_{ij} sz_i sz_j),
-                    # which matches spin_cartan.body_moments's M EXACTLY!
-                    m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, tr.sym_M())
+                    sx, sy, sz = ref.spin_expectations().T
+                    s_plus = sx + 1j * sy
+                    if tr.ell is not None:
+                        # The local z rotations commute with the quadratic phase.
+                        s_plus = s_plus * jnp.exp(1j * tr.ell)
+                    m_vec, C, *_ = spin_cartan.body_moments(2 * sz, s_plus, tr.sym_M())
                     if tr.outer is not None:
                         R = tr.outer.so3_matrices()  # (N, 3, 3): u† σ_a u = ∑_b R[a, b] σ_b
                         m_lab = jnp.einsum("nab,nb->na", R, m_vec)

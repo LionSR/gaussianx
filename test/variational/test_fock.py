@@ -742,7 +742,7 @@ def test_spin_cartan_phase_frames_and_composition():
         # Check <psi|U† H U|psi> == <U psi|H|U psi> == ng_s.expect(H_sp)
         e_inframe = fock.expect(fock.compile_operator(InFrame(H_sp, U_cartan), sp_s), fock.state_vector(sc, sp_s))
         np.testing.assert_allclose(fock.expect(op_sp, psi_ng), e_inframe, atol=1e-12)
-        # Note: SpinHamiltonian.energy handles CartanPhase with ell=None; test ell=None against SpinHamiltonian.energy!
+        np.testing.assert_allclose(ng_s.expect(H_sp), e_inframe, atol=1e-12)
         U_cartan_noell = CartanPhase(M_s, outer=LocalRotation(outer_q, group="su2"))
         np.testing.assert_allclose(
             fock.expect(op_sp, fock.state_vector(NonGaussian(sc, U_cartan_noell), sp_s)),

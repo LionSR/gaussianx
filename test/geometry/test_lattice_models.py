@@ -6,10 +6,62 @@ import numpy as np
 from numpy.testing import assert_allclose
 import pytest
 
-from gaussianx import fock, operator, vqs
+from gaussianx import fock, operator, transformations, vqs
 from gaussianx.lattice import Lattice, PeriodicLattice
 from gaussianx.models.vmg_trajectories import DrivenBoseHubbardSpec
 from gaussianx.models.wigner_vmg import KerrLatticeSpec
+
+
+def _star():
+    return Lattice.from_unit_cell(
+        [[1.0]],
+        (1,),
+        basis=[[0], [0.25], [0.5], [0.75]],
+        bonds=[(0, j, (0,)) for j in (1, 2, 3)],
+    )
+
+
+def test_kitaev_star_has_three_anticommuting_bonds():
+    star = _star()
+    strengths = np.array([0.3, -0.5, 0.7])
+    exchange = np.stack([np.diag(row) for row in np.diag(strengths)])
+    H = operator.SpinHamiltonian.from_lattice(star, exchange=exchange)
+    matrix = fock.to_dense(H, fock.SpinFock(4))
+    # X, Y and Z anticommute on the central spin. Each bond squares to K_a².
+    energy = np.linalg.norm(strengths)
+    assert_allclose(
+        np.linalg.eigvalsh(matrix), [-energy] * 8 + [energy] * 8, rtol=0, atol=1e-14
+    )
+
+
+def test_chiral_exchange_reverses_the_spin_wave_velocity():
+    n = 5
+    wave_number = 2 * np.pi * np.arange(n) / n
+    waves = np.exp(1j * np.outer(np.arange(n), wave_number)) / np.sqrt(n)
+    # D (S_i^x S_j^y - S_i^y S_j^x) moves one flipped spin from i to j with -iD/2.
+    exchange = np.array([[0, -0.6, 0], [0.6, 0, 0], [0, 0, 0]])
+    for step in (1, -1):
+        ring = Lattice.from_unit_cell([[1]], (n,), bonds=[(0, 0, (step,))])
+        H = operator.SpinHamiltonian.from_lattice(ring, exchange=exchange, pauli=False)
+        matrix = fock.to_dense(H, fock.SpinFock(n, n_up=1))
+        band = -0.6 * np.sin(step * wave_number)
+        assert_allclose(matrix @ waves, waves * band, rtol=0, atol=2e-15)
+
+
+def test_chiral_energy_measures_the_relative_spin_angle():
+    dimer = Lattice.from_unit_cell([[1]], (2,), pbc=False, bonds=[(0, 0, (1,))])
+    exchange = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 0]])
+    H = operator.SpinHamiltonian.from_lattice(dimer, exchange=exchange)
+    ref = vqs.SpinCoherent.aligned(2, "+x")
+
+    def energy(angles):
+        rotation = transformations.CartanPhase(jnp.zeros((2, 2)), ell=angles)
+        return vqs.NonGaussian(ref, rotation).expect(H)
+
+    # X₀Y₁ - Y₀X₁ is the sine of the relative angle in the xy plane.
+    value, gradient = jax.value_and_grad(energy)(jnp.array([-0.2, 0.7]))
+    assert_allclose(value, np.sin(0.9), rtol=0, atol=1e-14)
+    assert_allclose(gradient, [-np.cos(0.9), np.cos(0.9)], rtol=0, atol=1e-14)
 
 
 def test_frustrated_four_spin_ring():
@@ -85,6 +137,22 @@ def test_oriented_pairing_and_normal_ordering_in_fock_space():
     kitaev = operator.QuadraticFermion.from_lattice(chain, t=1.0, pairing=1.0)
     assert_allclose(
         np.linalg.eigvalsh(kitaev.H_f), [-2] * 5 + [0, 0] + [2] * 5, rtol=0, atol=1e-14
+    )
+
+
+def test_local_phase_rotation_of_a_paired_ring():
+    ring = Lattice.from_unit_cell([[1]], (4,), bonds=[(0, 0, (1,))])
+    model = operator.QuadraticFermion.from_lattice
+    uniform = model(ring, t=0.8, pairing=0.3)
+    # A hop creates one particle and removes one. A pair creates both.
+    u = np.exp(1j * np.array([0.3, -0.5, 0.1, 0.7]))
+    v = np.roll(u, -1)
+    rotated = model(
+        ring, t=(0.8 * v * u.conj())[:, None], pairing=(0.3 * u * v)[:, None]
+    )
+    gauge = np.diag(np.r_[u, u.conj()])
+    assert_allclose(
+        rotated.H_f, gauge @ uniform.H_f @ gauge.conj().T, rtol=0, atol=1e-15
     )
 
 
@@ -187,12 +255,7 @@ def test_spin_boson_normal_modes_under_a_hopping_sweep():
 
 def test_collective_loss_has_a_dark_staggered_mode():
     qutip = pytest.importorskip("qutip")
-    star = Lattice.from_unit_cell(
-        [[1.0]],
-        (1,),
-        basis=[[0], [0.25], [0.5], [0.75]],
-        bonds=[(0, j, (0,)) for j in (1, 2, 3)],
-    )
+    star = _star()
     a = qutip.enr_destroy([2] * 4, excitations=1)
     driven = DrivenBoseHubbardSpec.from_lattice(star, J=0.6)
     kerr = KerrLatticeSpec.from_lattice(star, J_hop=0.6, kappa=0.15)

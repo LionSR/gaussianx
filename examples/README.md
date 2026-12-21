@@ -52,6 +52,12 @@ On a [four-spin Ising ring](thermal_filters.py), compute the same energy by summ
 
 On a [kagome cylinder](lattice_models.py), each squared vibration frequency equals twice the corresponding spin-flip energy. The [lattice notebook](../docs/user_guide/lattice.ipynb) compares the modes of two open arrays with collective photon loss.
 
+In the [Kitaev honeycomb model](kitaev_honeycomb.py), the three bond directions couple different spin components. Applying $Z$ at one site flips the flux of the two hexagons that share its $z$ bond.
+
+In the [Hofstadter model](hofstadter.py) on a three-by-three torus, the phase around each plaquette is $2\pi/3$. A spin flip with Dzyaloshinskii–Moriya and XY exchange has the same hopping matrix as a particle in this magnetic field.
+
+In the [SSH dimer](ssh_dimer.py), stretching the bond changes the electron hopping. The two oscillators displace in opposite directions and lower the ground energy by $2g^2/\omega$.
+
 At the Dirac point of the [honeycomb lattice](honeycomb_hubbard.py), nearest-neighbor hopping cancels and second neighbors shift both bands by $3t'$.
 
 ```python
@@ -64,6 +70,8 @@ print(H.hopping[j, i])  # 0.25 across the periodic boundary
 ```
 
 In this example, a pair of strengths sets the axial and diagonal couplings. A scalar applies to both shells. For a large set of orbitals, `lat.apply_hopping(orbitals, t)` applies the kinetic term directly.
+
+For disorder or a magnetic field, use one row of hopping amplitudes per source cell and one column per unit-cell bond. The [SSH waveguide](../src/gaussianx/models/topological_wqed.py) uses two columns for intracell and intercell hopping. For spin exchange, each entry in this array is a real $3\times3$ matrix.
 
 Each class below takes `lat` as the first argument of `from_lattice`.
 

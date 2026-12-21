@@ -86,6 +86,8 @@ A bond $(b,b',\delta)$ has integer cell offset $\delta$ and displacement $d=(\de
 - `shells` counts neighbor shells in order of increasing distance. The shortest paths between distinct sites share unit weight. On a two-leg cylinder the two diagonals between a given pair each have weight $1/2$.
 - `bonds` lists oriented paths explicitly. Each path and its adjoint have unit weight, including repeated paths.
 
+For parameters that vary across the sample, row $c$ of an array of shape `(n_cells, len(bond_offsets))` contains the bond strengths leaving cell $c$. The columns follow `bond_offsets`. Cutting a boundary removes paths and leaves the column order unchanged. The Bloch matrix requires cell-independent strengths.
+
 With vector potential $A_{\mathrm{ext}}$, a path of weight $w$ contributes $-wt\exp(i A_{\mathrm{ext}}\cdot d)$ at the target row and source column. The reverse entry is its conjugate. With `shells=1` and real $t$, the hopping on a two-site ring is $-t\cos\phi$ with $\phi=A_{\mathrm{ext}}\cdot d$.
 
 `PeriodicLattice` counts one forward step per site along each axis. A scalar $t$ sets the forward amplitude. For values in `bond_dirs` order, the forward amplitude is $(t_d+t_{-d}^*)/2$. For real $t$, `hypercube((2,))` gives $-2t\cos\phi$, while `chain(2)` is a dimer with a single bond and levels $\pm |t|$.
@@ -107,6 +109,8 @@ Scalar site parameters are uniform. A vector with one entry per basis site repea
 | Spins | $-J_{xy}(X_iX_j+Y_iY_j)-J_{zz}Z_iZ_j$, with Pauli matrices by default and spin components for `pauli=False` |
 | Springs | $K_{ij}(x_i-x_j)^2/4$ in the quadratures $[x_i,p_j]=2i\delta_{ij}$ |
 | Spinless fermions | $V_{ij}(n_i+o_i)(n_j+o_j)$ with `offset` $o_i=0$ by default |
+
+For matrix exchange, an oriented path $i\to j$ contributes $-w\sum_{a,b}J^{ab}O_i^a O_j^b$ with $O^a=\sigma^a$ by default and $O^a=S^a$ for `pauli=False`. The last two array axes are the Cartesian components $(a,b)$. The reverse block is the transpose. Setting $J^{xy}=-D$ and $J^{yx}=D$ gives $wD(O_i^x O_j^y-O_i^y O_j^x)$.
 
 On an oriented path $i\to j$, spinless pairing contributes $w\Delta c_i^\dagger c_j^\dagger$ and its adjoint. The pairing block satisfies $D^T=-D$. For the normal block $h$, the Nambu Hamiltonian includes the constant $\mathrm{tr}(h)/2$ so that the vacuum has zero expectation.
 
