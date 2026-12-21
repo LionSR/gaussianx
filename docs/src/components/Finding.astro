@@ -1,5 +1,5 @@
 ---
-import { registry, type Page } from "../lib/catalog.ts";
+import { registry, visible, type Page } from "../lib/catalog.ts";
 import type { Finding } from "../lib/schema.ts";
 import { tasks } from "../lib/site.ts";
 import { markup, url } from "../lib/markup.ts";
@@ -18,7 +18,10 @@ const md = (s: string) => markup(s, page);
 ---
 
 <details class="reproduction" open={collapsed === false}>
-  <summary id={id} class="note-title" set:html={markup(note.note, page, true)} />
+  <summary>
+    <span id={id} class="note-title" set:html={markup(note.note, page, true)} />{" "}
+    <Tags codes={visible(note.tags ?? [], "scores")} />
+  </summary>
   <Refs page={page} refs={note.refs} />
   {note.body && <Fragment set:html={md(note.body)} />}
   {note.parts?.map((p) => {

@@ -33,7 +33,6 @@
   font-variant-numeric: tabular-nums;
   text-wrap: balance;
 }
-.bench-tags,
 .bench-targets {
   display: inline-flex;
   flex-wrap: wrap;

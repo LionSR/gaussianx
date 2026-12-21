@@ -51,6 +51,23 @@ implementations:
       Loop updates: hubbard_microscope/cooling/loops.jl
       Thermal samples: hubbard_microscope/cooling/sample.py
       Spin products: hubbard_microscope/cooling/compare.py
+notes:
+  - id: note-cooling-diagonal
+    note: Diagonal correlation too weak with virtual hopping
+    refs: [fig3(d)]
+    tags: [s2, c3, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/cooling/comparison.csv
+    body: |-
+      At $T/t=0.046$ the corrected spin product gives $0.200$ for diagonal neighbours, against the measured $0.235(16)$. The spin state includes only the leading exchange. The next-order exchange terms have not been tested.
+  - id: note-cooling-heisenberg
+    note: Heisenberg model overestimates nearest-neighbour correlations
+    refs: [fig3(d)]
+    tags: [s3, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/cooling/comparison.csv
+    body: |-
+      With one spin per site, the nearest-neighbour product is $-0.446$, against the measured $-0.356(14)$. Including virtual hopping on the same spin samples gives $-0.351$, inside the error bar.
 results:
   - section: Spin correlations and thermometry · Fig. 3c–f
     id: xu-cold-spin
@@ -79,7 +96,7 @@ results:
           temperature_calibration: {source: experiment, label: Used to estimate the temperature}
           sampling_checks: {source: prediction, label: Numerical uncertainty exceeds the experimental width}
         observation: |-
-          The measured spins alternate over long distances. The size of this staggered order gives the temperature, $T/t=0.046^{+0.056}_{-0.046}$.
+          The measured spins alternate over long distances. The size of this staggered order, compared with the authors’ simulations, gives the temperature, $T/t=0.046^{+0.056}_{-0.046}$.
         compare: |-
           Use all 36 measured distances in **d** at $T/t=0.046$. The plotted curves follow the paper’s 26 theory distances. The moment in **f** sets the temperature and uses the same spin products out to $d=6$. The interval count describes agreement at that temperature. It excludes the moment and the maps, which lack individual error bars.
         resources:
@@ -108,12 +125,12 @@ results:
           heisenberg:
             implementation: spin-sampling
             image: hubbard_microscope/xu25_fig3_heisenberg.webp
-            alt: The uncorrected spin products overestimate the measured staggered correlation at most distances. Triangles mark off-scale predictions.
+            alt: The uncorrected spin products overestimate the measured staggered correlation at every distance. Triangles mark off-scale predictions.
             coverage: partial
             settings: |-
               The spin samples and temperatures are the same as for the corrected products. Each displacement is averaged over translations, rotations and reflections of the square.
             result: |-
-              The correlations are too strong at most distances. Only 2 of 36 agree within the reported intervals.
+              The correlations are too strong at every distance. Only 2 of 36 agree within the reported intervals.
             limits: |-
               Unit single occupancy fixes $C_{00}=1$ whereas the measured value is $0.8902$. Triangles mark predictions outside the axes. Three curves in **d** exceed the upper limit at $d=1$.
   - text: |-

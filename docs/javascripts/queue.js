@@ -1,16 +1,18 @@
 /* Search the rendered records so the checklist also works offline and without JS. */
+import { systemText, updateSystems } from "./systems.js";
+
 (function () {
   const controls = document.querySelector(".queue-tools");
   const search = controls.querySelector("input[type=search]");
   const options = controls.querySelectorAll("input[type=radio]");
   const status = controls.querySelector("output");
-  const groups = document.querySelectorAll(".queue-group");
   const normalize = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const tasks = [...document.querySelectorAll(".queue-task")].map((row) => ({
     row,
     text: normalize(
       [
         row.id,
+        systemText(row),
         ...[...row.children]
           .filter((child) => !child.classList.contains("queue-contribute"))
           .map((child) => child.textContent),
@@ -29,13 +31,7 @@
         !words.every((word) => text.includes(word));
       if (!row.hidden && row.dataset.status === "open") count++;
     }
-    for (const group of groups) {
-      group.hidden = !group.querySelector(".queue-task:not([hidden])");
-      const heading = group.querySelector("h2, h3");
-      for (const link of document.querySelectorAll('starlight-toc a[href="#' + heading.id + '"]')) {
-        link.closest("li").hidden = group.hidden;
-      }
-    }
+    updateSystems(need !== "all" || search.value.trim() !== "");
     status.textContent = count + (count === 1 ? " open task" : " open tasks");
   }
 
@@ -47,6 +43,7 @@
       search.value = "";
       filter();
     }
+    row.closest(".bench-system").open = true;
     row.open = true;
     row.scrollIntoView({ block: "start" });
   }

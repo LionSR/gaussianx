@@ -5,7 +5,7 @@ order: 45
 experiment_group: Duan
 nav_title: Nonuniform Dicke dynamics
 nav_order: 80
-scope_note: This comparison covers two initial states of 60 ions (without the unavailable individual optical phases) and includes a single-endpoint check at 200 ions.
+scope_note: This comparison covers two initial states of 60 ions (without the unavailable individual optical phases) and includes a single-endpoint check at 200 ions. For the magnetization, the authors attribute the differences left in their own simulations mainly to drift of the experimental parameters. We have not modelled this drift.
 papers:
   - arxiv: 2603.27627v3
     tags: [partial]
@@ -75,9 +75,9 @@ implementations:
 
 notes:
   - id: note-guo-total-spin
-    note: Late-time total spin from negative y
+    note: Predicted total spin from negative y is too low
     refs: [fig1(g)]
-    tags: [method, convergence]
+    tags: [s4, c3, method, convergence]
     sources:
       - file: benchmarks/nonuniform_dicke/echo.csv
       - file: benchmarks/nonuniform_dicke/fock.csv
@@ -96,7 +96,7 @@ notes:
       - file: benchmarks/nonuniform_dicke/reference.csv
       - file: benchmarks/nonuniform_dicke/checks.csv
     body: |-
-      Doubling the two-cluster substeps changes the normalized total spin by less than 0.0001, and an explicit Fock oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation thus closes only 0.023 of the 0.339 gap under the same two-group echo convention, leaving the source of the remaining residual open.
+      At 4 ms the two-group model gives 0.258, against the measured 0.596. Doubling the two-cluster substeps changes the normalized total spin by less than 0.0001, and an explicit Fock oscillator gives 0.280481 at both 96 and 128 levels. Removing the Gaussian approximation thus closes only 0.023 of the 0.339 gap under the same two-group echo convention, leaving the source of the remaining residual open.
   - id: note-guo-field
     note: Keep the published transverse field
     refs: [fig8]
@@ -173,7 +173,7 @@ results:
             settings: 60 magnitudes and zero phases, without spin grouping.
             coverage: partial
             result: |-
-              Setting all phases to zero does not help. The final $z$ magnetization from $-y$ still has the wrong sign.
+              Setting all phases to zero brings the final $z$ magnetization from $-y$ slightly closer, but it still has the wrong sign.
           m1:
             implementation: cluster-echo
             image: guo_2026_dicke/fig1cf_m1.webp
@@ -189,7 +189,7 @@ results:
             settings: Couplings 0.23 and 0.09 kHz.
             coverage: partial
             result: |-
-              Of the four models, two groups end closest to the measured $z$ magnetization from $-y$, but still too high.
+              Two groups end closest to the measured $z$ magnetization from $-y$, but the value is too high and has the wrong sign.
   - text: |-
       The point table uses only raw measurements, whereas panels (e, f) average the same data up to each time point. Raw error bars show the authors’ standard errors, and cumulative error bars follow their plotting code by dividing the mean of the first $k$ errors by $\sqrt{k}$.
   - section: Total spin · Fig. 1(g)
@@ -306,7 +306,7 @@ results:
       task:
         id: guo-fig8
         observation: |-
-          The paper compares one, two and three groups with the same measurements as Fig. 1(c, d).
+          The paper compares one, two and three groups with the same measurements as Fig. 1(c, d). We rank the fits by their weighted residual.
         compare: Compare the three magnetization components for each initial state without fitting the input phases.
         target: {ions: 60, times: 17, measurements: 102}
         data: nonuniform_dicke/guo-fig8.csv
@@ -347,7 +347,7 @@ results:
             settings: Couplings 0.23 and 0.09 kHz.
             coverage: partial
             result: |-
-              The fit is much better than with equal couplings, but worse than with more groups.
+              The weighted residual is much smaller than with equal couplings, but larger than with more groups.
           m3:
             implementation: cluster-echo
             image: guo_2026_dicke/fig8_m3.webp
@@ -355,7 +355,7 @@ results:
             settings: Couplings 0.26, 0.14 and 0.07 kHz.
             coverage: partial
             result: |-
-              A third group improves the fit from both starting states, only slightly from $-y$.
+              A third group lowers the weighted residual from both starting states. From $-y$ the gain is slight, and the unweighted error rises a little.
   - section: Weighted residuals against the measurements
     id: guo-residuals
     level: 3

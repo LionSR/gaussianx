@@ -72,9 +72,7 @@ const check = z.strictObject({
 export const queue = z.strictObject({
   title: text,
   intro: text,
-  groups: strings,
-  questions: text,
-  runs: z.record(key, check.extend({ group: key, deferred: text.optional() })),
+  runs: z.record(key, check.extend({ deferred: text.optional() })),
   checks: z.record(key, check),
 });
 

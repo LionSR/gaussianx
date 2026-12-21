@@ -7,7 +7,7 @@ import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
 import { pages, tasks } from "../../lib/site.ts";
-import { cite, readable, visible } from "../../lib/catalog.ts";
+import { cite, readable, scores, visible, worstFirst } from "../../lib/catalog.ts";
 import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
@@ -24,6 +24,7 @@ const { audit, results, methods } = page;
 const citation = recordCitation(page, tasks);
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
+const findings = page.notes.toSorted(worstFirst);
 const plate = collection.plates[page.illustration];
 const headings = [
   { slug: "results", depth: 2, text: "Results" },
@@ -67,10 +68,20 @@ const headings = [
         <a href={"https://arxiv.org/abs/" + paper.arxiv}>{cite(paper)}</a> · {paper.comparison}
       </p>
     ))}
-    {page.scope_note && (
+    {(page.scope_note || findings.length > 0) && (
       <details>
         <summary>Differences from the paper</summary>
-        <p set:html={inline(page.scope_note)} />
+        {page.scope_note && <p set:html={inline(page.scope_note)} />}
+        {findings.some((note) => scores(note.tags ?? []).severity) && (
+          <p>
+            <a href={url("benchmarks/protocol/#scoring-criteria")}>Severity</a> runs from 1, a
+            minimal effect, to 5, a changed conclusion. Confidence runs from 1, a first indication,
+            to 5, independent checks that agree.
+          </p>
+        )}
+        {findings.map((note) => (
+          <Finding page={page} note={note} />
+        ))}
       </details>
     )}
     <Costs page={page} />
@@ -83,14 +94,6 @@ const headings = [
   {page.conventions && <Fragment set:html={md(page.conventions)} />}
   {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
   <BenchmarkContent page={page} blocks={methods} />
-  {page.notes.length > 0 && (
-    <>
-      <h3>Checks</h3>
-      {page.notes.map((note) => (
-        <Finding page={page} note={note} />
-      ))}
-    </>
-  )}
   <Cite citation={citation} />
   <p class="bench-meta">
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>

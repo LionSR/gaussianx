@@ -1,146 +1,4 @@
-/* Without JavaScript the complete, linked catalog remains available. The
-   build supplies the fields, their choices and the relations between them. */
 (() => {
-  const normalize = (text) =>
-    text
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .replace(/(\d),(?=\d{3}\b)/g, "$1")
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .trim();
-
-  function prepare(root) {
-    const form = root.querySelector("form");
-    const output = root.querySelector("output");
-    const search = form.querySelector('input[type="search"]');
-    const toggle = form.querySelector("[aria-controls]");
-    const reset = form.querySelector('[type="reset"]');
-    const moreLabel = (toggle.dataset.label ||= toggle.textContent.trim());
-    const extra = document.getElementById(toggle.getAttribute("aria-controls"));
-    const menus = Array.from(form.querySelectorAll("select"));
-    const list = root.querySelector(".bench-records");
-    const nav = root.querySelector(".bench-pages");
-    const pageSize = 50;
-    let current = 1;
-    const options = new Map(menus.map((menu) => [menu, Array.from(menu.options)]));
-    const records = Array.from(root.querySelectorAll("[data-fields]"), (node) => ({
-      node,
-      fields: JSON.parse(node.dataset.fields),
-      text: normalize(node.textContent + " " + node.dataset.search),
-    }));
-
-    function expand(open) {
-      toggle.setAttribute("aria-expanded", String(open));
-      extra.hidden = !open;
-    }
-
-    function refresh(save, page = 1) {
-      const phrase = normalize(search.value);
-      const active = menus.filter((menu) => menu.value);
-      const available = new Map(menus.map((menu) => [menu.name, new Set()]));
-      const matches = [];
-      for (const { node, fields, text } of records) {
-        const match = text.includes(phrase);
-        const conflicts = active.filter((menu) => !fields[menu.name]?.includes(menu.value));
-        if (match && !conflicts.length) matches.push(node);
-        // Keep choices for a field when only that field differs.
-        if (!match || conflicts.length > 1) continue;
-        for (const [key, values] of Object.entries(fields)) {
-          if (
-            conflicts.length &&
-            conflicts[0].name !== key &&
-            conflicts[0].dataset.requires !== key
-          )
-            continue;
-          for (const value of values) available.get(key)?.add(value);
-        }
-      }
-      for (const menu of menus) {
-        const parent = form.elements.namedItem(menu.dataset.requires);
-        menu.parentElement.hidden = parent && !parent.value;
-        const choices = available.get(menu.name);
-        const value = menu.value;
-        // Native menus in Safari can display hidden options. Only retain
-        // applicable choices, particularly for a paper-specific reference.
-        menu.replaceChildren(
-          ...options.get(menu).filter((o) => !o.value || o.value === value || choices.has(o.value)),
-        );
-        menu.value = value;
-      }
-      const advanced = active.filter((menu) => extra.contains(menu)).length;
-      toggle.textContent = moreLabel + (advanced ? " (" + advanced + ")" : "");
-      reset.hidden = !phrase && !active.length;
-      const count = matches.length;
-      const total = Math.ceil(count / pageSize);
-      current = Number.isSafeInteger(page) ? Math.max(1, Math.min(total, page)) : 1;
-      const start = (current - 1) * pageSize;
-      // Reuse the server-rendered elements. Every result remains searchable
-      // even when only one page participates in browser layout.
-      list.start = start + 1;
-      list.replaceChildren(...matches.slice(start, start + pageSize));
-      nav.hidden = total < 2;
-      nav.querySelector("span").textContent = "Page " + current + " of " + total;
-      nav.querySelector('[data-move="-1"]').disabled = current === 1;
-      nav.querySelector('[data-move="1"]').disabled = current >= total;
-      const range = total > 1 ? start + 1 + "–" + Math.min(start + pageSize, count) + " of " : "";
-      output.textContent = count
-        ? range + count + " " + (count === 1 ? output.dataset.one : output.dataset.many)
-        : output.dataset.empty;
-      if (save) {
-        const url = new URL(location.href);
-        if (current > 1) url.searchParams.set("page", current);
-        else url.searchParams.delete("page");
-        for (const field of [search, ...menus]) {
-          if (field.value) url.searchParams.set(field.name, field.value);
-          else url.searchParams.delete(field.name);
-        }
-        history.replaceState(history.state, "", url);
-      }
-    }
-
-    function apply(params, save) {
-      for (const [name, value] of params) {
-        const field = menus.find((m) => m.name === name);
-        if (!field || !options.get(field).some((o) => o.value === value)) continue;
-        field.replaceChildren(...options.get(field));
-        field.value = value;
-        const parent = form.elements.namedItem(field.dataset.requires);
-        if (parent) {
-          const row = records.find((r) => r.fields[name]?.includes(value));
-          parent.value = row.fields[parent.name][0];
-        }
-      }
-      if (menus.some((menu) => extra.contains(menu) && menu.value)) expand(true);
-      refresh(save, Number(params.get("page")));
-    }
-
-    for (const button of root.querySelectorAll("[data-move]")) {
-      button.addEventListener("click", () => {
-        refresh(true, current + Number(button.dataset.move));
-        output.focus({ preventScroll: true });
-        output.scrollIntoView({ block: "start" });
-      });
-    }
-
-    toggle.addEventListener("click", () => expand(extra.hidden));
-    form.addEventListener("input", (event) => {
-      for (const menu of menus) if (menu.dataset.requires === event.target.name) menu.value = "";
-      refresh(true);
-    });
-    form.addEventListener("submit", (event) => event.preventDefault());
-    form.addEventListener("reset", () =>
-      setTimeout(() => {
-        expand(false);
-        refresh(true);
-      }),
-    );
-    const params = new URLSearchParams(location.search);
-    search.value = params.get(search.name) || "";
-    apply(params, false);
-    form.hidden = false;
-  }
-
   // Keep the full table (and its published precision) as the only data source.
   function prepareTable(details) {
     const region = details.querySelector(".table-data");
@@ -192,16 +50,11 @@
     draw();
   }
 
-  function init() {
-    document.querySelectorAll(".bench-explorer").forEach(prepare);
-    for (const details of document.querySelectorAll("details[data-row-headers]")) {
-      if (details.open) prepareTable(details);
-      else
-        details.addEventListener("toggle", () => prepareTable(details), {
-          once: true,
-        });
-    }
+  for (const details of document.querySelectorAll("details[data-row-headers]")) {
+    if (details.open) prepareTable(details);
+    else
+      details.addEventListener("toggle", () => prepareTable(details), {
+        once: true,
+      });
   }
-
-  init();
 })();

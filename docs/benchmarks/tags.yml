@@ -5,7 +5,7 @@ views:
   figure: [partial, theory, provenance, inferred]
   ledger: [coverage, provenance, inferred]
   inherit: [evidence]
-  explore: [partial, theory, schematic, reference, matched, provenance, inferred, work]
+  explore: [partial, theory, schematic, reference, matched, provenance, inferred, severity, confidence]
   queue_context: [partial, theory, evidence, reason]
   queue: [severity, confidence, partial, theory, evidence, reason, matched]
   scores: [severity, confidence]
@@ -193,23 +193,23 @@ groups:
     exclusive: true
     tags:
       s1:
-        label: S1
+        label: Severity 1/5
         tone: blue
         meaning: Minimal effect
       s2:
-        label: S2
+        label: Severity 2/5
         tone: teal
         meaning: Small shift
       s3:
-        label: S3
+        label: Severity 3/5
         tone: amber
         meaning: Noticeable change
       s4:
-        label: S4
+        label: Severity 4/5
         tone: orange
         meaning: Large change
       s5:
-        label: S5
+        label: Severity 5/5
         tone: red
         meaning: Changes the conclusion or validity
 
@@ -218,23 +218,23 @@ groups:
     exclusive: true
     tags:
       c1:
-        label: C1
+        label: Confidence 1/5
         tone: neutral
         meaning: Preliminary indication
       c2:
-        label: C2
+        label: Confidence 2/5
         tone: neutral
         meaning: Limited evidence
       c3:
-        label: C3
+        label: Confidence 3/5
         tone: neutral
         meaning: Direct comparison
       c4:
-        label: C4
+        label: Confidence 4/5
         tone: neutral
         meaning: Consistent checks
       c5:
-        label: C5
+        label: Confidence 5/5
         tone: neutral
         meaning: Independent checks agree
 

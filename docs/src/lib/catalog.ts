@@ -50,6 +50,9 @@ export const cite = (paper: { arxiv: string; authors: string }) =>
 export function visible(selected: string[], view: string) {
   return views[view].filter((k) => selected.includes(k));
 }
+/** Severity and confidence, from the tags "s1" to "s5" and "c1" to "c5". */
+export const scores = (codes: string[]): { severity?: number; confidence?: number } =>
+  Object.fromEntries(visible(codes, "scores").map((k) => [tags[k].kind, Number(k.slice(1))]));
 export type Measurement = {
   id: string;
   metric: string;
@@ -68,6 +71,11 @@ export function limitText({ metric, local, paper }: Measurement) {
         ? fmt(local)
         : `${fmt(local)} vs ${fmt(paper)}`;
   return format.replace("{label}", label).replace("{value}", value);
+}
+/** Sorts findings by severity, then confidence, with unrated ones last. */
+export function worstFirst(a: { tags?: string[] }, b: { tags?: string[] }) {
+  const [x, y] = [a, b].map((f) => ({ severity: 0, confidence: 0, ...scores(f.tags ?? []) }));
+  return y.severity - x.severity || y.confidence - x.confidence;
 }
 
 export const baseRef = (s: string) => s.split("(")[0];

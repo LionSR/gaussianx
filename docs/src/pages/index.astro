@@ -4,16 +4,13 @@ import Page from "../components/Page.astro";
 import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
 import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
-import { overview } from "../lib/catalog.ts";
-import { pages } from "../lib/site.ts";
+import { topics } from "../lib/site.ts";
 import { collection } from "../media/gallery.ts";
 const { body, ...props } = guide(read("README.md"), "docs/README.md");
 const software = softwareCitation();
 // One drawing from each benchmark topic, in the order of the sidebar.
-const systems = Object.keys(overview.groups).flatMap((group) => {
-  const page = Object.values(pages).find(
-    (p) => p.slug.startsWith(group + "/") && collection.plates[p.illustration],
-  );
+const systems = topics.flatMap((topic) => {
+  const page = topic.systems.find((p) => collection.plates[p.illustration]);
   return page ? [collection.plates[page.illustration]] : [];
 });
 ---

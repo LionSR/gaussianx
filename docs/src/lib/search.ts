@@ -150,26 +150,20 @@ export const plain = (s: string) =>
   s.replace(/\[([^\n\]]+)\](?:\[[^\n\]]*\]|\([^)]*\))/g, "$1").replace(/\*\*|\x60/g, "");
 
 export function explorer(index: ReturnType<typeof buildIndex>) {
-  const spec = config<{
+  const { kinds, ...spec } = config<{
     title: string;
     intro: string;
+    kinds: Record<"comparison" | "note" | "table", string>;
     filters: Record<string, string>;
-    alphabetical: string[];
-    advanced: string[];
     search: string;
     placeholder: string;
-    more: string;
     reset: string;
     empty: string;
     result: string;
     results: string;
     all: string;
-    requires: Record<string, string>;
   }>("explore");
-  const choices: Record<string, Record<string, string>> = {
-    system: index.systems,
-    target: {},
-  };
+  const choices: Record<string, Record<string, string>> = { kind: kinds };
   for (const [id, t] of Object.entries(tags)) {
     (choices[t.kind] ??= {})[id] = views.scores.includes(id)
       ? `${t.label} · ${t.meaning}`
@@ -188,9 +182,11 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
       detail: "",
     })),
   );
-  const records = [...index.records, ...tables].map((item) => {
+  // Tasks have their own page.
+  const results = index.records.filter((r) => r.kind !== "task");
+  const records = [...results, ...tables].map((item) => {
     const { system, kind } = item;
-    const fields: Record<string, string[]> = { system: [system] };
+    const fields: Record<string, string[]> = { kind: [kind] };
     for (const k of item.tags) (fields[tags[k].kind] ??= []).push(k);
     const search: string[] = [];
     if (kind === "comparison") search.push(item.description);
@@ -207,34 +203,28 @@ export function explorer(index: ReturnType<typeof buildIndex>) {
         ...table.rows.flat().map((cell) => plain(String(cell))),
       );
     }
-    const journals = item.targets.map((ref) => {
+    for (const ref of item.targets) {
       const base = baseRef(ref);
       const revision = index.sources[system][base].split("/").at(-1)!.split("#")[0];
       const { authors } = index.papers[revision];
       const { title, journal } = publication(revision);
       search.push("arXiv:" + revision, label(ref), authors, title, journal);
-      const multiple = Object.values(index.papers).filter((p) => p.system === system).length > 1;
-      for (const key of unique([base, ref])) {
-        const id = system + "." + key;
-        (fields.target ??= []).push(id);
-        choices.target[id] = label(key) + (multiple ? " · " + journal : "");
-      }
-      return journal;
-    });
+    }
     return {
       ...item,
       fields,
-      journals: unique(journals),
+      // "Numerical (spectra)" says no more than "spectra", and "Numerical" says nothing.
+      summary:
+        kind === "comparison" ? item.description.replace(/^Numerical(?: \((.*)\))?$/s, "$1") : "",
       search: unique(search.filter(Boolean)).join(" "),
       label: plain(item.label),
       detail: plain(item.detail),
     };
   });
-  const filters = Object.entries(spec.filters).map(([name, title]) => {
-    const options = Object.entries(choices[name]);
-    if (spec.alphabetical.includes(name))
-      options.sort((a, b) => a[1].localeCompare(b[1], "en", { numeric: true }));
-    return { name, title, options };
-  });
-  return { spec, filters, records };
+  const filters = Object.entries(spec.filters).map(([name, title]) => ({
+    name,
+    title,
+    options: Object.entries(choices[name]),
+  }));
+  return { spec, kinds, filters, records };
 }

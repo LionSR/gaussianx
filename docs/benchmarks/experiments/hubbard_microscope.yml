@@ -61,6 +61,23 @@ implementations:
       Symmetry sectors: hubbard_microscope/short_range/sectors.py
       Density fit: hubbard_microscope/short_range/compare.py
 
+notes:
+  - id: note-microscope-diagonal
+    note: Diagonal correlation too strong on twelve sites
+    refs: [fig2(a), profiles]
+    tags: [s3, c4, size]
+    sources:
+      - file: benchmarks/hubbard_microscope/square/comparison.csv
+    body: |-
+      Near half filling at $T/t=0.288$, exact diagonalization gives a diagonal correlation of $+0.177$, against the measured $+0.116(2)$. It lies above the measurement in all 26 profiles with $|\delta|<0.03$, and outside the error bar in 25 of them. The calculation is exact for this small periodic cell, so cell size is the first thing to test.
+  - id: note-microscope-determinant
+    note: One determinant overestimates short-range order
+    refs: [fig2(a)]
+    tags: [s4, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/square/comparison.csv
+    body: |-
+      Near half filling at $T/t=0.288$, a single determinant gives $-0.498$ for nearest neighbours and $+0.442$ for diagonal neighbours. The measured values are $-0.247(9)$ and $+0.116(2)$. Exact diagonalization on the same cell gives $-0.261$ and $+0.177$, so most of the excess comes from the approximation.
 results:
   - section: Axial and diagonal neighbours · Fig. 2a
     id: hubbard-2412-fig2
@@ -86,7 +103,7 @@ results:
       task:
         id: chalopin-bonds
         observation: |-
-          Neighbouring spins point in opposite directions and diagonal neighbours in the same direction. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
+          Near half filling, neighbouring spins tend to point in opposite directions and diagonal neighbours in the same direction. At strong doping the diagonal correlation is weak and can change sign. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
         compare: |-
           Diamonds mark the two short bonds. The figure shows eight profiles. The table covers those two bonds in all [119 profiles][profiles] and uses the signed correlations. Both distances entered the [temperature fit][fit]. The authors extrapolated the calibration for the 17 doped profiles below $T/t=0.25$.
         target: { sites: 12, profiles: 119, measurements: 238 }
@@ -115,7 +132,7 @@ results:
             settings: |-
               Use the seed and ten imaginary-time snapshots spaced by $0.1/t$. Exchange each adjacent pair of opposite singly occupied spins in turn and add its determinant at $\tau=0.5/t$. Weight total spin $S$ by $2S+1$ and measure $\tfrac43\mathbf S_i\cdot\mathbf S_j$.
             result: |-
-              Near half filling at $T/t=0.288$, nearest neighbours agree within two error bars. The diagonal correlation is too strong.
+              Near half filling at $T/t=0.288$, the nearest-neighbour value is close, 1.6 error bars too strong. The diagonal correlation is much too strong.
             limits: |-
               The basis and the spin treatment both change relative to the real-time calculation. The comparison measures their combined effect.
           tdvp:
@@ -144,7 +161,7 @@ results:
             coverage: reference
             settings: Use the same twelve sites, densities and temperatures as in the three approximations.
             result: |-
-              Near half filling at $T/t=0.288$, nearest neighbours agree within two error bars. The diagonal correlation is too strong even in this exact solution of a small lattice.
+              Near half filling at $T/t=0.288$, the nearest-neighbour value is close, 1.4 error bars too strong. The diagonal correlation is much too strong even in this exact solution of a small lattice.
             limits: The periodic cell has two inequivalent diagonal directions. We average them with equal weights.
 
   - section: What changes on the same twelve sites?

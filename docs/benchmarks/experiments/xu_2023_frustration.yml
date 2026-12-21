@@ -48,6 +48,23 @@ implementations:
       Measurements and Fourier sums: hubbard_microscope/frustration/compare.py
       Figure: hubbard_microscope/frustration/plot.py
 
+notes:
+  - id: note-frustration-longitudinal
+    note: Longitudinal correlations too strong near the square lattice
+    refs: [fig2(a–b)]
+    tags: [s4, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/frustration/comparison.csv
+    body: |-
+      At $t'/t=0.0265$ the longitudinal estimate gives $+0.276$ on the hopping diagonal, against the measured $+0.125(10)$. The axial bond is also too strong, $-0.400$ against $-0.269(6)$. The axial excess falls steadily, from $0.131$ here to $0.005$ at $t'/t=0.97$.
+  - id: note-frustration-rotated
+    note: Rotation average too weak on nearest neighbours
+    refs: [fig2(b)]
+    tags: [s3, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/frustration/comparison.csv
+    body: |-
+      Averaging over spin rotations reduces the axial correlation to about half the measured strength at all five couplings. At $t'/t=0.0265$ it gives $-0.143$, against $-0.269(6)$. The diagonal correlation is also too weak at all five couplings.
 results:
   - section: Spin correlations from square to triangular geometry · Fig. 2
     id: hubbard-2212-fig2
@@ -95,7 +112,7 @@ results:
             coverage: partial
             settings: Longitudinal spin products on 64 sites at half filling.
             result: |-
-              The sign change is reproduced. Before it, the correlation is more than twice as strong as measured. After it, the value agrees within the error bar.
+              The sign change is reproduced. Before it, the correlation is too strong. Just after it, at $t'/t=0.75$, the value agrees within the error bar, but at $0.97$ it is again too strong.
             limits: |-
               In **a**, 18 of 76 estimates lie within one experimental error, and in **b** one of 15 does. In **d**, the peak at $M$ for $t'/t=0.0265$ is $11.47(16)$ against $5.15$ reconstructed from the authors’ measured map. Triangles mark two values beyond the axes in **b** and five in **d**. At the smallest diagonal hopping all four axial neighbours in **a** fall below the colour scale.
           rotated:

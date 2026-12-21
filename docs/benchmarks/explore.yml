@@ -1,23 +1,19 @@
 title: Find a result
-intro: Search figures, tables, and findings by paper, quantity, or value.
+intro: Every figure, table and finding we compared, by system. Open a system, or search for a paper, quantity or value.
 search: Search
 placeholder: Paper, topic, or value
-more: More filters
 reset: Clear filters
 empty: No results match these filters.
 result: result
 results: results
 all: All
+kinds:
+  comparison: Figures and tables
+  note: Findings
+  table: Saved data
 filters:
-  system: System
+  kind: Show
   coverage: Coverage
   reason: Difference type
-  performance: Performance
-  work: Next step
-  target: Paper reference
   severity: Severity
   confidence: Confidence
-advanced: [target, performance, work, severity, confidence]
-requires:
-  target: system
-alphabetical: [system, target]
