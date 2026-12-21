@@ -5,6 +5,13 @@ order: 230
 nav_title: Quantum spin glass
 scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins and 1000 realizations across 19 field values (15 of which lie on the published grid); Fig. 1's inset stops at 100 spins (omitting 150 and 200), Fig. 2 (right) and Fig. 4 use 11 and 17 non-uniform field values respectively, and Fig. 5 uses the published 150 spins across all 11 longitudinal fields $h/J = 0, 0.1, \dots, 1$ with 100 realizations.
 
+audit:
+  date: 2026-12-21
+  by: Antigravity (independent audit)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/428#issuecomment-7927293825
+  digest: sha256:f770b6780038f70f
+
 intro: |-
   A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
 
