@@ -30,9 +30,15 @@ Each benchmark record conforms to the [subject schema](src/lib/schema.ts) and is
 4. List figures, numerical tables, and their interpretation under `results`, and place named setups and the comparison ledger under `methods` (both lists render in the order written). A setup declares a `name` and can include `settings`, `modules`, and `compute`. Keep published reference values independent of our runs and state the units, normalization, and limitations of each comparison as described in the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/).
 5. Store any repeated scalar quantity in `measurements`. A `local` entry can point to a saved `file` relative to `benchmarks/` and a `field` (with `where` to select a single CSV row), which can then be interpolated as `{measurement:key.local}` in prose or referenced in `limits`.
 
-For an experiment, follow the [protocol for experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/protocol/): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods and settings used for each figure under its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
-
 Apply the [classification criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#classifying-a-reproduction) separately to each paper. Give each entry in `papers` one classification in `tags`. A missing or reduced calculation precludes `full` and `calculated`. A `full` match requires every target calculation to be `matched`. Use `published` alongside the coverage tag for a calculation shown with a published reference, and `reference` for context alone. Audit status comes from the independent report.
+
+### Add an experiment
+
+Follow the [protocol for experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/protocol/): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods and settings used for each figure under its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
+
+### Add an open problem
+
+Create `docs/open_problems/<name>.md` with the sections of an existing page: an introduction, **Model**, **Open questions**, **Requirements for a resolution**, **Methods** and **References**. Cite the source of every statement about published work. Show the disagreement with a figure where possible: reproduce one only if its licence allows it, with credit, and otherwise redraw the data and name the source ([figures.py](../benchmarks/open_problems/figures.py)). Add a link to the [list](open_problems/README.md) and the sidebar, and a drawing under **Open problems** in the [gallery](gallery.yml).
 
 ### Record computational cost
 

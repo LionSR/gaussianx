@@ -84,9 +84,9 @@ const headings = [
       {page.scope_note && <p set:html={inline(page.scope_note)} />}
       {findings.some((note) => scores(note.tags ?? []).severity) && (
         <p class="bench-meta">
-          <a href={url("benchmarks/protocol/#scoring-criteria")}>Severity</a> runs from 1, a minimal
-          effect, to 5, a changed conclusion. Confidence runs from 1, a first indication, to 5,
-          independent checks that agree.
+          <a href={url("benchmarks/protocol/#when-results-differ")}>Severity</a> runs from 1, a
+          minimal effect, to 5, a changed conclusion. Confidence runs from 1, a first indication, to
+          5, independent checks that agree.
         </p>
       )}
       {findings.map((note) => (

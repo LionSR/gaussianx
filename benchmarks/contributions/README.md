@@ -42,4 +42,4 @@ npm --prefix docs run prompt -- polaron-linewidths
 npm --prefix docs run build
 ```
 
-Open a pull request with the task ID in the title. Once merged, the evidence appears on the task page, and reviewers apply the [reproduction protocol](https://sirui-lu.com/gaussianx/benchmarks/protocol/#review-a-result) to determine whether it closes the task. To [propose a new task](https://sirui-lu.com/gaussianx/benchmarks/protocol/#propose-a-task), define the target settings and comparison criterion instead.
+Open a pull request with the task ID in the title. Once merged, the evidence appears on the task page, and reviewers apply the [review criteria](https://sirui-lu.com/gaussianx/contribute/#review-a-result) to determine whether it closes the task. To [propose a new task](https://sirui-lu.com/gaussianx/contribute/#propose-a-task), define the target settings and comparison criterion instead.

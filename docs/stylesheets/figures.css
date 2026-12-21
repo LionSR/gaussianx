@@ -33,9 +33,11 @@ a.doc-card {
   & :is(picture, img, figcaption) {
     display: block;
     width: 100%;
-    max-width: 52rem;
     height: auto;
-    margin-inline: auto;
+    margin-inline: 0;
+  }
+  &.narrow img {
+    max-width: var(--measure);
   }
   & :is(picture, img) {
     cursor: zoom-in;

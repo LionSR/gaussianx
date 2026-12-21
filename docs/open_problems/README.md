@@ -2,7 +2,7 @@
 
 Questions on which published theories or experiments disagree, or which remain untested. Each page states the model, the open questions, what a resolution requires, and the status of the available methods: ● completed, ◐ partial or not yet applied, ○ to be developed.
 
-To contribute a calculation, follow the [reproduction protocol](../benchmarks/protocol.md).
+To add evidence or a new problem, see [Contribute](https://sirui-lu.com/gaussianx/contribute/).
 
 ## Problems
 

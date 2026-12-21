@@ -1,0 +1,121 @@
+---
+import Page from "../components/Page.astro";
+import Tags from "../components/Tags.astro";
+import { config, repo } from "../lib/files.ts";
+import { markup, slug, url } from "../lib/markup.ts";
+import { protocol } from "../lib/tasks.ts";
+const p = config<{ example: string; proposal: string; review: string }>("protocol");
+const md = (s: string) => markup(s, "docs/benchmarks/protocol.md");
+const guide = repo + "/blob/main/docs/CONTRIBUTING.md";
+const headings = ["What to report", "Propose a task", "Review a result"].map((text) => ({
+  text,
+  slug: slug(text),
+  depth: 2,
+}));
+---
+
+<Page title="Contribute" headings={headings}>
+  <p>
+    Corrections, evidence and new calculations are welcome. The{" "}
+    <a href={url("benchmarks/queue/")}>open tasks</a> list what is needed now.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Contribution</th>
+        <th>Content</th>
+        <th>Rules</th>
+        <th>Files</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Benchmark</td>
+        <td>A published calculation, repeated</td>
+        <td>
+          <a href={url("benchmarks/protocol/")}>Reproduction protocol</a>
+        </td>
+        <td>
+          <a href={guide + "#add-a-paper"}>Add a paper</a>
+        </td>
+      </tr>
+      <tr>
+        <td>Experiment</td>
+        <td>Theory compared with measured data</td>
+        <td>
+          <a href={url("benchmarks/experiments/protocol/")}>Protocol for experiments</a>
+        </td>
+        <td>
+          <a href={guide + "#add-an-experiment"}>Add an experiment</a>
+        </td>
+      </tr>
+      <tr>
+        <td>Open problem</td>
+        <td>A question that published work leaves unsettled, or evidence that bears on one</td>
+        <td>Every statement cites its source</td>
+        <td>
+          <a href={guide + "#add-an-open-problem"}>Add an open problem</a>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <h2 id="what-to-report">What to report</h2>
+  <p>
+    Use <strong>Report a finding on GitHub</strong> on a{" "}
+    <a href={url("benchmarks/queue/")}>queue task</a> to open or extend an issue, or{" "}
+    <strong>Prepare a pull request</strong> to submit a structured YAML record (optional assistant
+    prompts are available on each task; review cited evidence before submitting).{" "}
+    <a href={repo + "/tree/main/benchmarks/contributions"}>File format</a> ·{" "}
+    <a href={repo + "/issues/new?template=reproduction.yml"}>Issue template</a>
+  </p>
+  <h3 id="evidence-requirements">Evidence requirements</h3>
+  <ul>
+    {Object.entries(protocol.needs).map(([k, need]) => (
+      <li>
+        <Tags codes={[k]} /> {need.evidence}
+      </li>
+    ))}
+  </ul>
+  {Object.entries(protocol.fields).map(
+    ([k, hint]) =>
+      !["Claim", "Evidence"].includes(k) && (
+        <p>
+          <strong>{k}.</strong> {hint}
+        </p>
+      ),
+  )}
+  <details id="example">
+    <summary>Report format example</summary>
+    <Fragment set:html={md(p.example)} />
+  </details>
+  <h2 id="propose-a-task">Propose a task</h2>
+  <p>
+    Add one figure or table, target settings, and comparison criterion using the{" "}
+    <a href={guide + "#update-the-queue-and-criteria"}>YAML schema</a> or the prompt below, then
+    open a pull request.
+  </p>
+  <details id="proposal-prompt">
+    <summary>Task proposal prompt</summary>
+    <pre><code>{p.proposal}</code></pre>
+  </details>
+  <h2 id="review-a-result">Review a result</h2>
+  <Fragment set:html={md(p.review)} />
+  <table>
+    <thead>
+      <tr>
+        <th>Outcome</th>
+        <th>Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {Object.entries(protocol.outcomes).map(([k, rule]) => (
+        <tr>
+          <td>
+            <Tags codes={[k]} />
+          </td>
+          <td>{rule}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</Page>
