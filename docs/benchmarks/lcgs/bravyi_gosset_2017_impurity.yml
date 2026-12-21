@@ -7,6 +7,18 @@ nav_order: 45
 
 scope_note: Fig. 1 follows the elliptic parameter $m=\mu$ where the text implies $m=\mu^2$. Fig. 2 is compared against upper bounds only, because the semidefinite lower bound is not implemented.
 
+intro: |-
+  Quantum impurity models describe a bath of free fermions coupled to a small interacting subsystem, the impurity. The paper gives a classical algorithm that estimates their ground-state energy and finds a low-energy state in the form of a superposition of fermionic Gaussian states.
+
+hamiltonian: |-
+  The numerical benchmark is a single-impurity Anderson model on $n$ fermionic modes, with a critical Majorana chain as the bath ([Sec. 5.4][sec54]):
+
+  $$
+  H = i \sum_{j=1}^{2n} c_j c_{j+1} + U a_1^\dagger a_1 a_2^\dagger a_2 .
+  $$
+
+  The Majorana operators are $c_{2j-1} = a_j + a_j^\dagger$ and $c_{2j} = -i(a_j - a_j^\dagger)$, with periodic boundary conditions $c_{2n+1} \equiv c_1$, and $U \ge 0$.
+
 papers:
   - arxiv: 1609.00735v1
     tags: [unconfirmed]
@@ -22,6 +34,7 @@ papers:
       fig1: S3.F1
       fig2: S5.F2
       lemma2: page=23
+      sec54: S5.SS4
       thm2: page=6
 
 citation: |-
@@ -67,7 +80,7 @@ notes:
 methods:
   - name: Bravyi & Gosset (2017) · Method and code
     settings: |-
-      For a quadratic bath coupled to a few interacting modes, [Theorem 2][thm2] bounds the eigenvalues of the bath covariance matrix by an exponential, and [Corollary 1][cor1] turns the bound into an approximation by a superposition of few Gaussian states. `gaussianx.models.impurity_rank` provides the Zolotarev approximation used in the proof and the Majorana chain of Sec. 5.4, $H = i\sum_{j=1}^{2n} c_j c_{j+1} + U a_1^\dagger a_1 a_2^\dagger a_2$. The energies come from `GaussianSum` states optimized with `minimizers.minimize_gaussian_sum`.
+      For a quadratic bath coupled to a few interacting modes, [Theorem 2][thm2] bounds the eigenvalues of the bath covariance matrix by an exponential, and [Corollary 1][cor1] turns the bound into an approximation by a superposition of few Gaussian states. `gaussianx.models.impurity_rank` provides the Zolotarev approximation used in the proof and the Majorana chain of Sec. 5.4. The energies come from `GaussianSum` states optimized with `minimizers.minimize_gaussian_sum`.
 
       The paper brackets the ground energy between a variational upper bound and a semidefinite lower bound. Only the upper bounds are computed here.
     modules: |-

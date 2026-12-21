@@ -7,9 +7,16 @@ subtitle: Chains and squares
 scope_note: The Gaussian calculations cover all six figures. At seven points the reported binding energy exceeds the largest value attainable by a Gaussian state with the prescribed mean number. The matrix product state data are published references.
 
 intro: |-
-  At equal mean spin populations a bound on the one-body density matrix gives the least energy attainable by any Gaussian state on the periodic attractive lattice. It distinguishes errors in the minimization from discrepancies that persist even at the minimum. For unequal populations the choice of stationary state matters, and an energy curve can also be tested by its slope.
+  The paper introduces a variational method based on fermionic Gaussian states for the ground states of one- and two-dimensional attractive Hubbard models. It benchmarks the total energy over a wide range of interaction strengths and fillings.
 
-  This paper provides an independent test of the Gaussian variational method on rings and squares. It compares energies, double occupancies and errors across different fillings. The comparison below uses the figure numbers and numerical data of [arXiv:2308.06700v1](https://arxiv.org/abs/2308.06700v1).
+hamiltonian: |-
+  Spin-½ fermions hop between nearest neighbours of a $D$-dimensional square lattice ([Eq. (1)][eq1]):
+
+  $$
+  \hat H = -t \sum_{\langle \mathbf{i}\mathbf{j}\rangle\sigma} c^\dagger_{\mathbf{i}\sigma} c_{\mathbf{j}\sigma} + U \sum_{\mathbf{i}} \hat n_{\mathbf{i}\uparrow} \hat n_{\mathbf{i}\downarrow} - \mu \sum_{\mathbf{i}\sigma} c^\dagger_{\mathbf{i}\sigma} c_{\mathbf{i}\sigma} .
+  $$
+
+  The interaction is attractive for $U<0$, and $\mu$ controls the filling.
 
 papers:
   - arxiv: 2308.06700v1
@@ -18,6 +25,7 @@ papers:
     comparison: Figs. 1–6
     coverage: Gaussian energies and double occupancies on rings of 20, 40 and 60 sites and squares of side 4, 6, 8 and 10. Several published ordinates and estimates of the relative error remain unexplained.
     references:
+      eq1: S2.E1
       eq23: S3.E25
       fig1: S2.F1
       fig2: S3.F2
@@ -149,7 +157,11 @@ notes:
 methods:
   - name: Shi, He, Liu & Zhang (2023) · Method and code
     settings: |-
-      The hopping is $-t$ on nearest-neighbour bonds with periodic boundary conditions. The on-site interaction is $U n_{i\uparrow}n_{i\downarrow}$. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
+      The lattice has periodic boundary conditions. We write $V$ for the number of sites and $\rho_\sigma=\langle N_\sigma\rangle/V$ for the density of each spin. In the balanced case both densities equal $\rho$. The Gaussian calculation imposes the densities in expectation. A particle–hole transformation on one spin maps $U<0$, $\rho_\downarrow=1-\rho_\uparrow$ to a balanced repulsive model. The transformation is exact. The energy minimization in the transformed frame is variational.
+
+      At equal mean spin populations a bound on the one-body density matrix gives the least energy attainable by any Gaussian state on the periodic attractive lattice. It distinguishes errors in the minimization from discrepancies that persist even at the minimum. For unequal populations the choice of stationary state matters, and an energy curve can also be tested by its slope.
+
+      We compare energies, double occupancies and errors across different fillings, using the figure numbers and numerical data of [arXiv:2308.06700v1](https://arxiv.org/abs/2308.06700v1).
 
       All reported energies exclude the chemical potential. The two-body comparison shifts the bottom of the one-particle band to zero. Elsewhere energies are per site in units of $t$. A matrix product state (MPS) energy or double occupancy used for comparison is read from the paper. The one-dimensional Lieb–Wu calculation and the projector Monte Carlo estimates on squares are separate checks.
     modules: |-
@@ -347,8 +359,8 @@ comparison:
         All six figures have Gaussian calculations at the published sizes. Seven binding energies in Fig. 1 exceed the fixed-mean Gaussian limit. Figs. 2, 5 and 6 have further discrepancies. MPS and experimental values are published references. The ratio checks use independently read denominators where available.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2023_hubbard_fgs.md
-  digest: sha256:5538f0c37e358f5f
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:5ecc76f1f3b1cc5c

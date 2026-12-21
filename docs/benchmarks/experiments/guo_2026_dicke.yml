@@ -6,6 +6,19 @@ experiment_group: Duan
 nav_title: Nonuniform Dicke dynamics
 nav_order: 80
 scope_note: This comparison covers two initial states of 60 ions (without the unavailable individual optical phases) and includes a single-endpoint check at 200 ions. For the magnetization, the authors attribute the differences left in their own simulations mainly to drift of the experimental parameters. We have not modelled this drift.
+
+intro: |-
+  The paper simulates a Dicke-like model with nonuniform spin–phonon coupling in a two-dimensional crystal of up to 200 ions. It examines how sensitive few-spin observables and multi-spin distributions are to this spatial inhomogeneity.
+
+hamiltonian: |-
+  The $N$ ion spins couple to one phonon mode ([Eq. (1)][eq1]):
+
+  $$
+  H = \eta \sum_{i=1}^N b_i \Omega_i \left(I + \sigma_z^i\right)\left(a e^{i\varphi_i} + a^\dagger e^{-i\varphi_i}\right) - \delta\, a^\dagger a + B \sum_{i=1}^N \sigma_x^i .
+  $$
+
+  The light shift $\Omega_i$, mode vector $b_i$ and motional phase $\varphi_i$ vary between ions. $\eta$ is the Lamb–Dicke parameter, $\delta$ the laser detuning and $B$ the transverse field. [Eq. (2)][model] groups ions with similar couplings $g_i=\eta\sqrt{N}\,b_i\Omega_i$ into collective spins.
+
 papers:
   - arxiv: 2603.27627v3
     tags: [partial]
@@ -15,6 +28,7 @@ papers:
     coverage: |-
       60-ion magnetization and a new total-spin calculation for Fig. 1(g)
     references:
+      eq1: Sx2.E1
       fig1: page=2
       fig8: page=10
       model: page=9
@@ -24,7 +38,7 @@ citation: |-
 source_data:
   Figshare, version 6: https://doi.org/10.6084/m9.figshare.31307455.v6
 conventions: |-
-  For the 60-ion crystal, [Eq. (2)][model] gives the oscillator energy $-\delta a^\dagger a$, with $\delta/2\pi=0.5\,\mathrm{kHz}$ and transverse field $B/2\pi=90\,\mathrm{Hz}$. For each endpoint, the echo reverses the spin-independent force halfway through the evolution while keeping the sign of the spin-dependent force fixed.
+  For the 60-ion crystal, $\delta/2\pi=0.5\,\mathrm{kHz}$ and $B/2\pi=90\,\mathrm{Hz}$. For each endpoint, the echo reverses the spin-independent force halfway through the evolution while keeping the sign of the spin-dependent force fixed.
 
 theories:
   group3:
@@ -407,5 +421,5 @@ audit:
   date: 2026-12-21
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
-  digest: sha256:70251abc3b24139e
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:d8fc4229b1295322

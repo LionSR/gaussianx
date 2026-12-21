@@ -9,7 +9,22 @@ scope_note: |-
   The four numerical figures of arXiv:1801.05825 are computed at the published sizes by `reproduce_1801_05825.py`: chains of $2L + 1$ sites with $L = 400$ (Figs. 1–3) and $200$ sites per lead (Fig. 4). The assembled outputs are stored under `benchmarks/parity_impurity/data_1801/`, comprising the summary checks in `benchmarks/parity_impurity/data_1801/summary.json`, the tables `benchmarks/parity_impurity/data_1801/fig2_cloud.csv`, `benchmarks/parity_impurity/data_1801/fig3_relaxation.csv`, `benchmarks/parity_impurity/data_1801/fig3_relaxation_half_length.csv`, and `benchmarks/parity_impurity/data_1801/fig4_transport.csv`, and the NetCDF arrays `benchmarks/parity_impurity/data_1801/fig1_aniso.nc`, `benchmarks/parity_impurity/data_1801/fig2_chi.nc`, and `benchmarks/parity_impurity/data_1801/fig3_traces.nc`. Because no digitized published curves are stored, agreement with a published panel is described as visual consistency; the only stored published numbers compared directly are the fit labels of Fig. 3, while values read from the published panels by eye are marked "about" and are not stored. The arXiv:1802.03861 transport runs use shorter leads, and its MPS reference curves are taken from the paper.
 
 intro: |-
-  Each impurity spin flip switches the number of spin-up electrons in the leads between even and odd. This symmetry lets `gaussianx` solve for the electrons alone.
+  The papers develop a variational approach to quantum spin-impurity systems in and out of equilibrium. They apply it to the anisotropic and two-lead Kondo models, studying spatiotemporal dynamics, correlations, relaxation times and conductance.
+
+hamiltonian: |-
+  In the anisotropic Kondo model, a spin-½ impurity couples to site $l=0$ of a fermion chain ([Eq. (7)][1801-eq7]):
+
+  $$
+  \hat H = -t_{\mathrm{h}} \sum_{l=-L}^{L} \left(\hat c^\dagger_{l,\alpha} \hat c_{l+1,\alpha} + \mathrm{h.c.}\right) + \frac{J_\perp}{4} \sum_{\gamma=x,y} \hat\sigma^\gamma_{\mathrm{imp}}\, \hat c^\dagger_{0,\alpha} \sigma^\gamma_{\alpha\beta} \hat c_{0,\beta} + \frac{J_\parallel}{4}\, \hat\sigma^z_{\mathrm{imp}}\, \hat c^\dagger_{0,\alpha} \sigma^z_{\alpha\beta} \hat c_{0,\beta} .
+  $$
+
+  In the two-lead model ([Eq. (8)][1801-eq8]), leads $\eta=\mathrm{L},\mathrm{R}$ have bias potentials $V_{\mathrm{L},\mathrm{R}}=\pm V/2$ and an isotropic coupling $J$:
+
+  $$
+  \hat H_{\mathrm{two}} = \sum_{l\eta} \left[-t_{\mathrm{h}} \left(\hat c^\dagger_{l,\alpha\eta} \hat c_{l+1,\alpha\eta} + \mathrm{h.c.}\right) + e V_\eta\, \hat c^\dagger_{l,\alpha\eta} \hat c_{l,\alpha\eta}\right] + \frac{J}{4} \sum_{\eta\eta'} \hat{\boldsymbol\sigma}_{\mathrm{imp}} \cdot \hat c^\dagger_{0,\alpha\eta} \boldsymbol\sigma_{\alpha\beta} \hat c_{0,\beta\eta'} .
+  $$
+
+  Repeated spin indices $\alpha,\beta$ are summed. With a magnetic field $h_z$ the impurity also has the term $-\tfrac{h_z}{2}\hat\sigma^z_{\mathrm{imp}}$.
 
 papers:
   - arxiv: 1801.05825v4
@@ -20,6 +35,8 @@ papers:
     coverage: |-
       Published sizes: L = 400, 200 sites per lead
     references:
+      1801-eq7: S0.E7
+      1801-eq8: S0.E8
       1801-fig1: S0.F1
       1801-fig2: S0.F2
       1801-fig3: S0.F3
@@ -71,7 +88,9 @@ notes:
 methods:
   - name: Ashida et al. (2018) · Methods and code
     settings: |-
-      `SpinParityDecoupling(mode="spin_up")` applies a unitary transformation that couples the spin-$1/2$ impurity to the spin-up fermion parity of one or two noninteracting metallic leads, and within each sector the transformed state is approximated by a fermionic Gaussian state.
+      The papers define $j=\rho_{\mathrm F}J$ with $\rho_{\mathrm F}=1/(2\pi t_{\mathrm h})$. We use $J=2\pi j$ for the single chain and $J=\pi j$ for each contact of the two-lead model, so that the even combination of the leads sees $2\pi j$.
+
+      `SpinParityDecoupling(mode="spin_up")` applies a unitary transformation that couples the spin-$1/2$ impurity to the spin-up fermion parity of one or two noninteracting metallic leads, and within each sector the transformed state is approximated by a fermionic Gaussian state. Each impurity spin flip switches the number of spin-up electrons in the leads between even and odd. This symmetry lets `gaussianx` solve for the electrons alone.
 
       The division-free Pfaffian and adjugate calculation remains exact even where $\langle P \rangle = 0$ and agrees with dense exact diagonalization to $< 10^{-12}$. Ground states are minimized in imaginary time along Bogoliubov Cayley geodesics, and all numerical figures from both papers are compared.
     modules: |-
@@ -348,7 +367,7 @@ results:
         image: ashida_2018_kondo/repro_1802_fig8_current_plateau.webp
         alt: gaussianx 1802.03861 Fig. 8
       result: |-
-        We evolve all 12 bias traces ($V_0 = 0.0, 0.1, \dots, 1.1\,t_{\mathrm{h}}$, $V = V_0 + 0.005\,t_{\mathrm{h}}$) at coupling $j = 0.4$ on $L = 44$ per lead. Each run reaches $t_{\max} = 41.3$ with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 3.04 \times 10^{-5}$. Time is scaled by $T_{\mathrm{K}} = 0.702\,t_{\mathrm{h}}$, twice our own single-channel value at $j = 0.40$, $L = 100$ (see the note on the Zeeman field scale). The time-averaged plateaus are $\bar{I} = 0.010, 0.211, 0.410, 0.605, 0.801, 0.992, 1.179, 1.358, 1.529, 1.692, 1.838, 1.957\,e t_{\mathrm{h}}/h$. These plateaus and the initial peak at $t T_{\mathrm{K}} \approx 1.0$ are visually consistent with the 12 published curves; no digitized published values are stored, so no percentage agreement is quoted. At $L = 44$, the pre-reflection window reaches $t T_{\mathrm{K}} \approx 29$, compared with $35$ at $L = 100$.
+        We evolve all 12 bias traces ($V_0 = 0.0, 0.1, \dots, 1.1\,t_{\mathrm{h}}$, $V = V_0 + 0.005\,t_{\mathrm{h}}$) at coupling $j = 0.4$ on $L = 44$ per lead. Each run reaches $t_{\max} = 41.3$ with time step $\Delta t = 0.08$ and energy drift $\max|\Delta E| = 3.04 \times 10^{-5}$. Time is scaled by $T_{\mathrm{K}} = 0.702\,t_{\mathrm{h}}$, twice our own single-channel value at $j = 0.40$, $L = 100$ (see the note on the Zeeman field scale). The time-averaged plateaus are $\bar{I} = 0.010$, $0.211$, $0.410$, $0.605$, $0.801$, $0.992$, $1.179$, $1.358$, $1.529$, $1.692$, $1.838$, $1.957\,e t_{\mathrm{h}}/h$. These plateaus and the initial peak at $t T_{\mathrm{K}} \approx 1.0$ are visually consistent with the 12 published curves; no digitized published values are stored, so no percentage agreement is quoted. At $L = 44$, the pre-reflection window reaches $t T_{\mathrm{K}} \approx 29$, compared with $35$ at $L = 100$.
 
   - section: arXiv:1802.03861 Fig. 9 — Finite-Bias Magnetoconductance and Impurity Magnetization
 
@@ -409,8 +428,8 @@ comparison:
         on the SU(2)-symmetric $m_z=0$ Kondo singlet branch (3-peak spectrum, sum rule `0.9972`).
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893653257
-  digest: sha256:8cb2fff2d18a2ab5
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:499b6bf9d6686375

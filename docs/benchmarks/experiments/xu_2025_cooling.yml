@@ -6,6 +6,10 @@ nav_title: Cooling
 nav_order: 87
 order: 50
 scope_note: Both calculations use the same equilibrium spin state. The preparation ramp, trap and particle reservoir are omitted.
+
+intro: |-
+  The paper demonstrates a substantial reduction in the temperature of cold-atom simulations of the Hubbard model on a two-dimensional square lattice. At half filling it compares the measured spin correlations with exact numerical results.
+
 papers:
   - arxiv: 2502.00095v2
     authors: Xu et al. (2025)
@@ -163,5 +167,5 @@ audit:
   date: 2026-12-21
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
-  digest: sha256:c4de23a84f2589db
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:b526f3c8b1a93db7

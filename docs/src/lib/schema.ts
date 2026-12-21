@@ -293,6 +293,7 @@ export const subject = z.strictObject({
   theories: z.record(key, theory).optional(),
   nav_order: z.number().optional(),
   order: z.number().optional(),
+  hamiltonian: text.optional(),
   intro: text.optional(),
   subtitle: text.optional(),
   scope_note: text.optional(),

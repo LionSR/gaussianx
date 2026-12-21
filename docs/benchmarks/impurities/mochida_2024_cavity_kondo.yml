@@ -6,7 +6,16 @@ nav_order: 40
 subtitle: A spin in a light field
 
 intro: |-
-  We replace the cavity field with an effective attraction between electrons. Separating the impurity spin then leaves only the electron orbitals to optimize.
+  The paper studies how the Kondo effect, in which conduction electrons screen a magnetic impurity, can be influenced by ultrastrong coupling to the quantum electromagnetic field confined in a cavity.
+
+hamiltonian: |-
+  The paper starts from the single-impurity Anderson model, with on-site repulsion $U$ and hybridization $V_0$, coupled to one cavity mode ([Eq. (1)][eq1]). After a unitary transformation, the limit $U\gg V_0$ gives an effective model without cavity photons ([Eq. (13)][eq13]):
+
+  $$
+  \hat H_{\mathrm{cK}} = \sum_{k,\sigma} \varepsilon_k \hat c^\dagger_{k\sigma} \hat c_{k\sigma} + J\, \vec s(0) \cdot \vec S_{\mathrm{imp}} - \frac{\hbar^2 g^2}{m\Omega^2} \hat P_{\mathrm{e}}^2 .
+  $$
+
+  Here $\varepsilon_k$ is the electron energy, $J=4V_0^2/U$ the Kondo exchange, $\vec s(0)$ the electron spin at the impurity and $\vec S_{\mathrm{imp}}$ the impurity spin-½. $\hat P_{\mathrm{e}}$ is the total electron momentum, $m$ the electron mass, $g$ the light–matter coupling and $\Omega$ the renormalized photon frequency.
 
 papers:
   - arxiv: 2404.14148v1
@@ -17,6 +26,7 @@ papers:
     references:
       appa: A1
       appc: A3
+      eq1: S2.E1
       eq12: S2.EGx9
       eq13: S2.E13
       eq21: S3.E21
@@ -94,7 +104,7 @@ notes:
 methods:
   - name: Mochida & Ashida (2024) · Method and code
     settings: |-
-      A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with $-\frac{g^2}{m\Omega^2}\hat{P}_{\mathrm{e}}^2$. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors.
+      A single cavity mode couples the conduction electrons of a normal metal to vacuum fluctuations. A Bogoliubov squeeze and the asymptotically decoupling transformation $\hat{U}_{\mathrm{AD}}$ replace the linear light–matter coupling with an effective attraction between electrons, the last term of [Eq. (13)][eq13]. The spin-parity unitary $\hat{U}_{\mathrm{K}}$ commutes with the electron momentum $\hat{P}_{\mathrm{e}}$ and separates the impurity into fixed $\sigma_{\mathrm{imp}}^x = \pm 1$ sectors, leaving only the electron orbitals to optimize.
 
       We minimize the transformed energy over particle-number-conserving Slater determinants on the Grassmann manifold; the reported runs used conjugate gradients, whereas the current solver uses Optax L-BFGS. The three numerical figures of Mochida and Ashida (2024) compare the Kondo temperature $T_{\mathrm{K}}$, screening length $\xi_{\mathrm{K}}$, virtual photon occupation $\delta N_{\mathrm{ph}}$, cavity–electron entanglement $S_{\mathrm{EE}}$, and poor person’s scaling.
     modules: |-

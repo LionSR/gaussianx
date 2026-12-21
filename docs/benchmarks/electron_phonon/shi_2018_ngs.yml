@@ -5,7 +5,20 @@ order: 10
 nav_title: Polarons and impurities
 nav_order: 10
 subtitle: Lattice distortions
-intro: GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
+intro: |-
+  The paper presents a variational method for the ground state and out-of-equilibrium dynamics of many-body systems of bosons and fermions. Its examples are a single polaron in the Holstein and Su–Schrieffer–Heeger (SSH) models, dynamics in the spin–boson and Kondo models, and the transition from superconductivity to a charge density wave in the Holstein model.
+
+hamiltonian: |-
+  The electron–phonon examples follow from one lattice model ([Eq. (50)][eq50]), and the impurity examples from the spin–boson model ([Eq. (77)][eq77]), which is closely related to the Kondo model:
+
+  $$
+  \begin{aligned}
+  H &= \sum_{nm} t_{nm} c_n^\dagger c_m + \sum_q \omega_q b_q^\dagger b_q + \sum_{nm,q} c_n^\dagger c_m \left[g_{nm}(q)\, b_q + g_{mn}^*(-q)\, b_{-q}^\dagger\right], \\
+  H_{\mathrm{SB}} &= \frac{\Delta}{2} \sigma_x + \sum_k \varepsilon_k b_k^\dagger b_k - \frac{1}{2} \sigma_z \sum_k g_k (b_k + b_k^\dagger) .
+  \end{aligned}
+  $$
+
+  Here $t_{nm}$ is the hopping amplitude, $\omega_q$ the phonon frequency, and $g_k$ the coupling of boson mode $k$ to the spin. In the Holstein model, phonons couple to the on-site energy of the electrons; in the SSH model, they modulate the tunneling. At finite electron density, the Holstein model also has spin and a chemical potential ([Eq. (118)][eq118]).
 
 papers:
   - arxiv: 1707.05902v1
@@ -15,7 +28,10 @@ papers:
     coverage: 50-site polarons, spin impurities and 2D Holstein lattices. Fig. 5 peak positions agree, but the widths depend on the spectral window.
     references:
       eq14: S2.E14
+      eq50: S3.E55
+      eq77: S4.E82
       eq115: S4.E123
+      eq118: S5.E126
       fig1: S3.F1
       fig2: S3.F2
       fig3: S3.F3
@@ -148,7 +164,7 @@ notes:
 methods:
   - name: Shi, Demler & Cirac (2018) · Method and code
     settings: |-
-      Shi, Demler, and Cirac (2018) apply different frames across four models: the Lee–Low–Pines (LLP) frame for single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons, parity decoupling for the Ohmic spin–boson and anisotropic Kondo impurities, and a zero-temperature variational Lang–Firsov transformation for the 2D spinful Holstein model.
+      Shi, Demler, and Cirac (2018) apply different frames across four models: the Lee–Low–Pines (LLP) frame for single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons, parity decoupling for the Ohmic spin–boson and anisotropic Kondo impurities, and a zero-temperature variational Lang–Firsov transformation for the 2D spinful Holstein model. For the polarons, GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
 
       We compare deterministic GaussianX results, including linearized tangent-space dynamics, with readings digitized from the arXiv figures without fitting any parameters.
     modules: |-

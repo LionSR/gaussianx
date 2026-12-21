@@ -4,6 +4,18 @@ label: Dephasing wires
 order: 285
 scope_note: The heating curve of Fig. 3(a) agrees at $t=N/v_m$ rather than at the stated $t=N/2v_m$, and both the ring size of Fig. 2(c) and the matrix norm of Fig. S3(b) are inferred, while trajectory counts match the published values.
 
+intro: |-
+  The paper studies an extended fermionic wire coupled to a local stochastic field. It investigates the properties of the nonequilibrium steady state and the role of dissipation-induced fluctuations.
+
+hamiltonian: |-
+  Fermions with momentum $k$ hop between neighboring sites with amplitude $J$ ([Eq. (1)][eq1]):
+
+  $$
+  \hat H_0 = \sum_k \xi_k \hat c_k^\dagger \hat c_k, \qquad \xi_k = -2J\cos k - \mu,
+  $$
+
+  where $\mu$ is the chemical potential. The density matrix follows a master equation with the jump operator $\hat n_0$, which dephases site 0 at rate $\gamma$ ([Eq. (2)][eq2]).
+
 papers:
   - arxiv: 2004.07797v5
     tags: [unconfirmed]
@@ -11,6 +23,8 @@ papers:
     comparison: Figs. 2–3, 5, S3
     coverage: "Relaxation, steady state and number statistics of a dephased site at the published trajectory counts ($10^4$, $10^3$ and $10^6$). Fig. 3(a) agrees at $t=N/v_m$ and not at the stated $t=N/2v_m$."
     references:
+      eq1: S0.E1
+      eq2: S0.E2
       eq3: S0.E3
       eq7: S0.E7
       eqs18: S3.E18
@@ -79,7 +93,7 @@ notes:
 methods:
   - name: Dolgirev, Marino, Sels & Demler (2020) · Method and code
     settings: |-
-      Spinless fermions hop on a ring under $\hat H_0=\sum_k \xi_k \hat c_k^\dagger \hat c_k$ with $\xi_k=-2J\cos k$, while a single site is dephased by the jump operator $\sqrt{\gamma}\,\hat n_0$. `gaussianx.models.dephasing_wire` integrates both the closed linear equation for the two-point function $C_{ij}=\langle \hat c_i^\dagger \hat c_j\rangle$ ([Eq. (3)][eq3]) and the linear equation for the connected four-point function driven by $C$ ([Eq. (S25)][eqs25]). It also averages the stochastic Schrödinger equation, where each noise realization remains a Slater determinant so that the averaged state is a mixture of Gaussian states.
+      The calculation uses spinless fermions on a ring. `gaussianx.models.dephasing_wire` integrates both the closed linear equation for the two-point function $C_{ij}=\langle \hat c_i^\dagger \hat c_j\rangle$ ([Eq. (3)][eq3]) and the linear equation for the connected four-point function driven by $C$ ([Eq. (S25)][eqs25]). It also averages the stochastic Schrödinger equation, where each noise realization remains a Slater determinant so that the averaged state is a mixture of Gaussian states.
 
       `gaussianx.observable.non_gaussianity` returns the connected four-point function and the relative entropy $S(\rho\Vert\rho_G)$ to the Gaussian state with the same two-point function.
     modules: |-

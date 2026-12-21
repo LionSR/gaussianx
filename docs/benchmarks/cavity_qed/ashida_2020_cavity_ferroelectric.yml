@@ -6,7 +6,19 @@ subtitle: A phonon softened by confined light
 scope_note: The polariton spectra, mode profiles, and loss curves follow the paper, whereas the phase boundaries, free energies, and softened mode come from a simpler estimate of the slab fluctuations and differ from the published values.
 
 intro: |-
-  An optical phonon in a thin insulating slab mixes with light confined between two metal mirrors. The lowest mixed mode lies below the phonon frequency, and phonon interactions determine when it reaches zero and the slab becomes ferroelectric.
+  The paper considers a dipolar insulator embedded in a cavity made of metal mirrors, and formulates a framework to manipulate its equilibrium properties through the quantum light–matter interaction. In quantum paraelectrics, it finds that the cavity softens the infrared optical phonons and enhances the ferroelectric phase compared with the bulk.
+
+hamiltonian: |-
+  The insulator fills the region $\mathrm{I}$ ($|z| < d/2$) between metals in the region $\mathrm{M}$ ([Eqs. (24)–(27)][eq24]):
+
+  $$
+  \begin{aligned}
+  \hat{H} ={}& \hat{H}_{\mathrm{light}} + \int_{\mathrm{I}} \frac{d^3 r}{v} \left[\frac{\hat{\boldsymbol\pi}^2}{2M} + \frac{1}{2} M \Omega^2 \hat{\boldsymbol\phi}^2 + U (\hat{\boldsymbol\phi} \cdot \hat{\boldsymbol\phi})^2\right] + \int_{\mathrm{M}} d^3 r\, \frac{\epsilon_0 \omega_p^2}{2} \hat{\mathbf{A}}^2 \\
+  &+ \int_{\mathrm{I}} \frac{d^3 r}{v} \left[-\frac{Z^* e}{M} \hat{\boldsymbol\pi}^\perp \cdot \hat{\mathbf{A}} + \frac{(Z^* e)^2}{2M} \hat{\mathbf{A}}^2\right] + V_{\mathrm{C}} .
+  \end{aligned}
+  $$
+
+  Here $\hat{\boldsymbol\phi}$ is the phonon field with conjugate field $\hat{\boldsymbol\pi}$, frequency $\Omega$, effective mass $M$, effective charge $Z^* e$ and interaction $U$. The metals have plasma frequency $\omega_p$, $v$ is the unit-cell volume, $\hat{H}_{\mathrm{light}}$ is the energy of the free electromagnetic field, $\hat{\mathbf{A}}$ is the vector potential, and $V_{\mathrm{C}}$ is the Coulomb term of the longitudinal phonons.
 
 papers:
   - arxiv: 2003.13695v3
@@ -17,6 +29,7 @@ papers:
     references:
       eq21: page=7
       eq23: page=7
+      eq24: page=8
       eq32: page=8
       eq33: page=8
       eq40: page=12
@@ -90,11 +103,11 @@ notes:
 methods:
   - name: Ashida et al. (2020) · Method and code
     settings: |-
-      A dipolar insulator of thickness $d$ with phonon frequency $\Omega$ and light–matter coupling $g$ sits between two semi-infinite Drude metals with plasma frequency $\omega_p$, described by permittivities $\xi(\omega)=1+g^2/(\Omega^2-\omega^2)$ in the insulator and $\epsilon_p(\omega)=1-\omega_p^2/\omega^2$ in the metals.
+      The slab and the two semi-infinite Drude metals are described by permittivities $\xi(\omega)=1+g^2/(\Omega^2-\omega^2)$ in the insulator, with light–matter coupling $g$, and $\epsilon_p(\omega)=1-\omega_p^2/\omega^2$ in the metals. The phonon mixes with light confined between the mirrors. The lowest mixed mode lies below the phonon frequency, and phonon interactions determine when it reaches zero and the slab becomes ferroelectric.
 
       **Quadratic theory.** The bulk branches follow [Eq. (21)][eq21], while in the slab each branch is obtained by bracketing and bisecting the roots of the boundary conditions at $z=\pm d/2$ for a given in-plane momentum $q$, polarization (TM or TE), and parity. Mode functions follow [Table II][tableii], and the lossy mode is tracked by solving the complex [Eq. (D1)][eqd1] with Newton iteration continued in the loss rate $\gamma$.
 
-      **Interacting theory.** The paper replaces $\Omega^2$ with a tuning parameter $r$, adds a quartic phonon interaction $U$, and minimizes a Gaussian free energy over a single effective parameter $r_{\mathrm{eff}}$, summing over all cavity eigenmodes in Appendix G. Our calculation instead uses a simpler estimate that evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each branch by the fraction of its energy inside the insulator, fitting two unspecified inputs to one published value (see the first note).
+      **Interacting theory.** The paper replaces $\Omega^2$ with a tuning parameter $r$, includes the quartic phonon interaction $U$, and minimizes a Gaussian free energy over a single effective parameter $r_{\mathrm{eff}}$, summing over all cavity eigenmodes in Appendix G. Our calculation instead uses a simpler estimate that evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each branch by the fraction of its energy inside the insulator, fitting two unspecified inputs to one published value (see the first note).
     modules: |-
       `gaussianx.models.cavity_ferroelectric`, `gaussianx.solvers`, `gaussianx.quadrature` · **Benchmark script:** [reproduce_2003_13695.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/cavity_ferroelectric/reproduce_2003_13695.py)
     compute: Two cores of an Intel Xeon (Ice Lake) node, `61.3 s` for all stages including compilation, 1.5 GB peak memory.

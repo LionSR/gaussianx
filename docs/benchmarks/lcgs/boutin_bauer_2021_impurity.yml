@@ -5,6 +5,18 @@ order: 190
 nav_order: 40
 scope_note: Figs. 1–3 use the published chain of {measurement:energy.paper} sites; their DMRG reference stops at bond dimension $m = 128$ (paper $600\text{–}3000$), and the rank growth takes L-BFGS steps instead of the paper's imaginary-time steps. Figs. 4–7 run at smaller sizes; the table gives the sizes for each comparison.
 
+intro: |-
+  The paper presents a variational method for the ground states of quantum impurity problems that uses superpositions of non-orthogonal fermionic Gaussian states. It applies the method to the screening clouds of an Anderson impurity and of the two-channel Kondo model.
+
+hamiltonian: |-
+  In the single-impurity Anderson model, an impurity at site 0 couples to a chain of $L-1$ free-fermion sites (Eqs. [(19)][eq19] and [(20)][eq20]):
+
+  $$
+  H = -t \sum_{r=2}^{L-1} \left(d_{r-1}^\dagger d_r + \mathrm{h.c.}\right) - \mu \sum_{r=1}^{L-1} n_r - t' \left(d_0^\dagger d_1 + \mathrm{h.c.}\right) + \epsilon_d n_0 + U n_{0,\uparrow} n_{0,\downarrow}.
+  $$
+
+  Here $t$ and $\mu$ are the hopping and chemical potential of the chain, $t'$ is the hopping between the impurity and the chain, $\epsilon_d$ is the impurity level and $U > 0$ the repulsion on the impurity. Omitted spin indices are summed, and the particle–hole symmetric point has $\epsilon_d = -U/2$ and $\mu = 0$. In the two-channel Kondo model of Figs. 6 and 7 (Eqs. [(31)][eq31] and (32)), the impurity spin instead couples to the first site of each of two channels through $J\, \mathbf{S}_{\mathrm{imp}} \cdot \mathbf{S}_\alpha(1)$, $\alpha = 1, 2$, and an additional site at the far end joins the channels.
+
 papers:
   - arxiv: 2105.01088v1
     tags: [partial]
@@ -12,6 +24,9 @@ papers:
     comparison: Figs. 1–7
     coverage: "{measurement:energy} in Figs. 1–3"
     references:
+      eq19: S4.E19
+      eq20: S4.E20
+      eq31: S5.E31
       eq34: S5.E34
       fig1: S4.F1
       fig2: S4.F2

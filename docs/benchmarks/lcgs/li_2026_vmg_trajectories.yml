@@ -6,7 +6,16 @@ nav_order: 70
 scope_note: The paper does not report trajectory counts, averaging windows, or lattice time steps, and the lattice sweeps use {measurement:gaussians.local} Gaussians where the paper allows {measurement:gaussians.paper}. In Fig. A1, our values do not show the published plateau from two to four Gaussians; on the ring they continue to fall, and on the $6 \times 6$ lattice they scatter by more than their errors while lying well above the paper.
 
 intro: |-
-  When the light leaving a driven cavity array is measured, each run stays in a pure state that GaussianX tracks with a few Gaussian wave packets. Fig. 2(c) compares six packets with the exact average for two coupled cavities.
+  The paper simulates single quantum trajectories of interacting bosons with superpositions of Gaussian wave packets. In extended lattices it finds a symmetry-breaking phase transition in two dimensions that is absent in one.
+
+hamiltonian: |-
+  Each site of a driven Bose–Hubbard lattice ([Eq. (9)][eq9]) loses photons at rate $\gamma$. In the frame of the drive,
+
+  $$
+  \hat{H} = \sum_i \left[-\Delta\, \hat{a}_i^\dagger \hat{a}_i + \frac{U}{2} \hat{a}_i^{\dagger 2} \hat{a}_i^2 + F (\hat{a}_i^\dagger + \hat{a}_i)\right] - J \sum_{\langle i, j \rangle} (\hat{a}_i^\dagger \hat{a}_j + \hat{a}_j^\dagger \hat{a}_i).
+  $$
+
+  Here $\Delta$ is the detuning between the drive and the cavities, $U$ the on-site interaction, $F$ the drive amplitude, $J$ the hopping and $z$ the number of neighbors of a site. The calculations use $\Delta = -1.4\gamma$ and $zJ = -2.5\gamma$.
 
 papers:
   - arxiv: 2609.30225v1
@@ -122,13 +131,7 @@ notes:
 methods:
   - name: Li & Tosca (2026) · Method and code
     settings: |-
-      Each site of a driven Bose–Hubbard lattice ([Eq. (9)][eq9]) loses photons at rate $\gamma$. In the frame of the drive,
-
-      $$
-      \hat{H} = \sum_i \left[-\Delta\, \hat{a}_i^\dagger \hat{a}_i + \frac{U}{2} \hat{a}_i^{\dagger 2} \hat{a}_i^2 + F (\hat{a}_i^\dagger + \hat{a}_i)\right] - J \sum_{\langle i, j \rangle} (\hat{a}_i^\dagger \hat{a}_j + \hat{a}_j^\dagger \hat{a}_i),
-      $$
-
-      with $\Delta = -1.4\gamma$ and total hopping $zJ = -2.5\gamma$. Heterodyne detection of the lost light gives a stochastic Schrödinger equation for a pure state. The state is a superposition of $N_c$ Gaussian wave packets ([Eq. (11)][eq11]) whose widths carry rank-$K$ correlations, and each stochastic step is projected onto this family ([Eq. (8)][eq8]). The observable is the population of the staggered mode $\hat{a}_\pi = N^{-1/2} \sum_i (-1)^{i_x + i_y} \hat{a}_i$, which grows with the number of sites when the two sublattices fill unequally.
+      Heterodyne detection of the lost light gives a stochastic Schrödinger equation for a pure state. The state is a superposition of $N_c$ Gaussian wave packets ([Eq. (11)][eq11]) whose widths carry rank-$K$ correlations, and each stochastic step is projected onto this family ([Eq. (8)][eq8]). The observable is the population of the staggered mode $\hat{a}_\pi = N^{-1/2} \sum_i (-1)^{i_x + i_y} \hat{a}_i$, which grows with the number of sites when the two sublattices fill unequally. Fig. 2(c) compares six packets with the exact average for two coupled cavities.
 
       `gaussianx.models.vmg_trajectories` integrates the projected equation with the Stratonovich Euler–Heun scheme named in the paper, compiled once and batched over noise realizations and drive strengths. The diagonal shift of the metric is $10^{-7}$ for the dimer and $10^{-6}$ for lattices, inside the range $10^{-12}$–$10^{-6}$ given in the paper. The dimer shift was selected in part using the error of the Fig. 2(a)–(b) trajectory against the exact one, so that panel's agreement is not independent of the choice: in one-off runs (not stored), the median error at $N_c = 4$ was $1.4 \times 10^{-3}$ at $10^{-8}$, $1.1 \times 10^{-3}$ at $10^{-7}$, and larger at $10^{-6}$. Smaller shifts make single trajectories sensitive to roundoff: in one-off checks (not stored), a $10^{-13}$ relative change of the initial state moved a dimer trajectory by about $10^{-2}$ at a shift of $10^{-9}$ and by less than $10^{-6}$ at $10^{-7}$. The test `test_default_metric_shift_keeps_a_dimer_trajectory_independent_of_roundoff` verifies that the default $10^{-7}$ keeps that change below $10^{-5}$ up to $\gamma t = 5$, whereas a shift of $10^{-9}$ does not. Because a different shift sends each trajectory on a different path within $\gamma t \approx 1$, the shift is tested on paired ensembles (see [Fig. A1](#fig-a1)). The exact reference for the dimer, `fock_dimer_sse` in the benchmark script, integrates the same stochastic equation with the same noise in Fock space with 16 levels per site, treating detuning and Kerr phases exactly by Strang splitting and using Euler–Heun for the drive, hopping, and measurement. The cutoff is converged: at the largest drive, $F = 4.5\gamma$, four trajectories over $\gamma t \le 40$ with the same noise change by at most $8 \times 10^{-12}$ in $\langle \hat{n}_\pi \rangle$ and $4 \times 10^{-12}$ in $S_2$ between 16 and 32 levels per site (`vmg_trajectories/data_2609/fig2cd_fock_cutoff.nc`). As a check only, `qutip.steadystate` solves for the steady state of the Lindblad equation with 12 levels per site.
     modules: |-
@@ -302,8 +305,8 @@ results:
         (a) Ensemble mean of $\langle \hat{n}_\pi \rangle/N$ against time for the Fig. A1 runs (solid, 512 trajectories) and the runs to $\gamma t = 240$ (dashed, 64 trajectories), with the averaging windows shaded. (b) The average over $\gamma t \in [60, 120]$ against the metric shift, for $N_c = 2$ and $3$ with 128 trajectories that share their keys with the Fig. A1 run. (c) $N_c = 3$: the Fig. A1 run, the run without update limits, and the run at half the time step.
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893654531
-  digest: sha256:8df8e1efce2652f9
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:4c23a199cd4d7adc

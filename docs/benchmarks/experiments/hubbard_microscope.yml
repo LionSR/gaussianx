@@ -6,6 +6,19 @@ nav_title: Spin correlations
 nav_order: 85
 order: 48
 scope_note: The thermal calculations cover two distances on twelve sites. The Gaussian bound uses five distances in the 145-site measurement region.
+
+intro: |-
+  The paper uses a quantum gas microscope to explore the Fermi–Hubbard model over a wide range of dopings and temperatures, in a regime where a pseudogap is known to develop. It measures multi-point correlation functions up to fifth order.
+
+hamiltonian: |-
+  Ultracold atoms with two spin states move on a square optical lattice ([Eq. (1)][eq1]):
+
+  $$
+  \hat H = -t \sum_{\langle \mathbf{i},\mathbf{j}\rangle,\sigma} \hat c^\dagger_{\mathbf{i},\sigma} \hat c_{\mathbf{j},\sigma} + \mathrm{h.c.} + U \sum_{\mathbf{i}} \hat n_{\mathbf{i},\uparrow} \hat n_{\mathbf{i},\downarrow} .
+  $$
+
+  The tunnelling $t$ connects nearest neighbours, and the on-site interaction is $U/t=6.5(5)$.
+
 papers:
   - arxiv: 2412.17801v2
     authors: Chalopin et al. (2026)
@@ -14,6 +27,7 @@ papers:
     coverage: Axial and diagonal spin correlations across 119 temperatures and densities
     panels: { fig2: [a, b] }
     references:
+      eq1: S1.E1
       fig2: S1.F2
       profiles: page=18
       window: page=17
@@ -23,7 +37,7 @@ citation: |-
 source_data:
   Edmond, version 1.0: https://doi.org/10.17617/3.QRVUYR
 conventions: |-
-  The square lattice has nearest-neighbour hopping $-t$ and repulsion $U/t=6.5(5)$. Write $m_i=n_{i\uparrow}-n_{i\downarrow}=2S_i^z$ and $\delta=n-1$. We use $t=\hbar=k_B=1$. The physical correlation $C_{\mathbf d}=\langle m_i m_{i+\mathbf d}\rangle_c$ is negative for antiferromagnetic nearest neighbours. The figure multiplies it by $(-1)^{|\mathbf d|^2}$.
+  Write $m_i=n_{i\uparrow}-n_{i\downarrow}=2S_i^z$ and $\delta=n-1$. We use $t=\hbar=k_B=1$. The physical correlation $C_{\mathbf d}=\langle m_i m_{i+\mathbf d}\rangle_c$ is negative for antiferromagnetic nearest neighbours. The figure multiplies it by $(-1)^{|\mathbf d|^2}$.
 
   [Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) tested their thermal sums on a spinless $t$–$V$ model and proposed applying them to the Fermi–Hubbard model. Here each thermal calculation uses the same periodic cell with periods $(2,-2)$ and $(3,3)$. We fix $U/t=6.5$ and choose one chemical potential per method and profile to reproduce the measured density.
 theories:
@@ -212,5 +226,5 @@ audit:
   date: 2026-12-21
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
-  digest: sha256:a661b59afeefb96b
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:94bedc02223bbd4b

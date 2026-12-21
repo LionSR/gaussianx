@@ -7,7 +7,19 @@ nav_order: 30
 subtitle: Hidden modes
 
 intro: |-
-  GaussianX adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
+  The entanglement of purification of a mixed state shared by $A$ and $B$ is the minimal entanglement entropy $S_{AA'}$ over all its purifications with auxiliary systems $A'$ and $B'$. The paper collects evidence for the conjecture that, for mixed Gaussian states, Gaussian purifications are sufficient to compute it.
+
+hamiltonian: |-
+  The numerical tests use two models: a Klein–Gordon field on a periodic lattice of $N$ sites ([Eq. (182)][eq182]) and the transverse-field Ising model ([Eq. (183)][eq183]):
+
+  $$
+  \begin{aligned}
+  \hat{H}_{\mathrm{KG}} &= \frac{\delta}{2} \sum_{i=1}^N \left[\hat\pi_i^2 + \frac{m^2}{\delta^2} \hat\varphi_i^2 + \frac{1}{\delta^4} (\hat\varphi_i - \hat\varphi_{i+1})^2\right], \\
+  \hat{H}_{\mathrm{Ising}} &= -\sum_{i=1}^N \left(2J\, \hat{S}^{\mathrm{x}}_i \hat{S}^{\mathrm{x}}_{i+1} + h\, \hat{S}^{\mathrm{z}}_i\right).
+  \end{aligned}
+  $$
+
+  Here $m$ is the field mass and $\delta$ the lattice spacing. In these tests the Ising model is critical, $J = h$.
 
 papers:
   - arxiv: 2009.11884v3
@@ -19,6 +31,8 @@ papers:
       eq165: S5.E221
       eq170: S5.EGx142
       eq180: S5.E240
+      eq182: S6.E242
+      eq183: S6.E243
       tableiv: S5.T4
       tablev: S6.T5
       tablevi: S6.T6
@@ -80,7 +94,7 @@ notes:
 methods:
   - name: Windt et al. (2021) · Method and code
     settings: |-
-      The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI), and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`.
+      The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI), and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`. GaussianX adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
 
       `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and Optax L-BFGS from multiple starts on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
     modules: |-

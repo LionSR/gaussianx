@@ -5,7 +5,17 @@ order: 290
 nav_title: Non-Kähler dynamics
 nav_order: 20
 subtitle: Tangent projections
-intro: An independent Fock-space calculation identifies the two orbits in Fig. 4(a) and reveals a swap in the published legend.
+intro: |-
+  The paper presents a geometric framework for studying closed quantum systems with variational families of states, and shows why Kähler and non-Kähler families must be distinguished. One example compares the Lagrangian and McLachlan variational principles, which generally disagree when the family is not Kähler.
+
+hamiltonian: |-
+  The example has two bosonic modes with excitation energies $\epsilon_1$ and $\epsilon_2$ ([Eq. (101)][eq101]):
+
+  $$
+  \hat{H} = \tfrac{1}{2}\left\{\epsilon_+ (\hat{n}_1 + \hat{n}_2) + \epsilon_- \left[(\hat{n}_1 - \hat{n}_2) \cos\phi + (\hat{a}_1^\dagger \hat{a}_2 + \hat{a}_1 \hat{a}_2^\dagger) \sin\phi\right]\right\}.
+  $$
+
+  Here $\epsilon_\pm = \epsilon_1 \pm \epsilon_2$, and $\phi$ couples the modes. The calculation follows [Eq. (272)][eq272], where $2\phi$ takes the place of $\phi$.
 
 papers:
   - arxiv: 2004.01015v4
@@ -47,7 +57,7 @@ notes:
 methods:
   - name: Hackl et al. (2020) · Method and code
     settings: |-
-      For Example 20 and Fig. 4, the 256-dimensional Fock calculation verifies the projections in panel (a) on a non-Kähler family of coherent states. `gaussianx.geometry.project_flow` supports the `lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time` principles alongside conserved-quantity projections and Berry-phase tracking, while the extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
+      For Example 20 and Fig. 4, the 256-dimensional Fock calculation verifies the projections in panel (a) on a non-Kähler family of coherent states. This independent calculation identifies the two orbits in Fig. 4(a) and reveals a swap in the published legend. `gaussianx.geometry.project_flow` supports the `lagrangian`, `mclachlan`, `kahlerized`, and `imaginary_time` principles alongside conserved-quantity projections and Berry-phase tracking, while the extensions cover a four-dimensional partially Kähler manifold and the excitation and linear-response methods of Sec. IV.B–C.
     modules: |-
       `gaussianx.geometry.projection`, `gaussianx.geometry.phase`, `gaussianx.driver.evolution`, `gaussianx.observable.tangent`, `gaussianx.observable.response` · **Benchmark scripts:** [benchmarks/geometry](https://github.com/LionSR/gaussianx/tree/main/benchmarks/geometry)
     compute: |-

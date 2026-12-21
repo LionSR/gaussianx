@@ -4,6 +4,18 @@ label: Fermi polarons
 order: 140
 nav_order: 30
 
+intro: |-
+  The papers study a mobile impurity interacting with a Fermi gas. In one dimension, the first paper studies the dynamics of an impurity that the fermions repel. In two dimensions, the second paper develops a variational approach to the equilibrium and far-from-equilibrium physics of the polaron, including the transition from polaron to molecule.
+
+hamiltonian: |-
+  In the reference frame of the impurity, only the fermions remain, and the Hamiltonian depends on the total momentum $Q$. In one dimension ([Eq. (1)][2008-eq1]),
+
+  $$
+  \hat H_Q = \sum_{k,k'} \hat c_k^\dagger \left[\frac{k^2}{2m} \delta_{kk'} + \frac{g}{L}\right] \hat c_{k'} + \frac{(Q - \hat P_f)^2}{2M}, \qquad \hat P_f = \sum_k k\, \hat c_k^\dagger \hat c_k .
+  $$
+
+  Here $m$ and $M$ are the masses of the fermions and the impurity, $g$ is the contact interaction and $L$ the system size. The two-dimensional model ([Eq. (8)][2209-eq8]) has the same form, with an attractive $g/L^2$, total momentum $\mathbf{K}_0$ and masses $m_{\mathrm{b}}$ and $m_{\mathrm{imp}}$.
+
 papers:
   - arxiv: 2008.02416v5
     tags: [partial]
@@ -14,6 +26,7 @@ papers:
       The Fig. 3 bath has the published 251 fermions. The trace stops at $140\,t_F$, while the published curve extends to $150\,t_F$. In Figs. 1, 9 and 10 the response calculation retains 46 of 204 empty orbitals. Figs. 5–7 use published Bethe-ansatz curves. The spectral window for Fig. 3 is unspecified.
     references:
       2008-fig1: S2.F1
+      2008-eq1: S2.E1
       2008-fig2: S3.F2
       2008-fig3: S3.F3
       2008-fig4: A1.F4
@@ -31,6 +44,7 @@ papers:
     coverage: In two dimensions Figs. 5–6 use $\delta_p=k_F/20$ in place of $k_F/40$. Fig. 7 uses a reduced excitation basis.
     references:
       2209-eq13: S2.EGx7
+      2209-eq8: S2.E8
       2209-eq21: S2.E21
       2209-eq24: S2.E24
       2209-fig1: S3.F1
@@ -237,7 +251,7 @@ methods:
           detail: The response calculation retains 45 empty orbitals per channel.
 
   - text: |-
-      A mobile impurity of mass $M$ (or $m_{\mathrm{imp}}$) interacts through contact attraction or repulsion with a spin-polarized Fermi sea. At fixed total momentum $\mathbf{Q}$ (or $\mathbf{K}_0$), the Lee–Low–Pines canonical transformation maps this system to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
+      At fixed total momentum, the Lee–Low–Pines canonical transformation maps the impurity and a spin-polarized Fermi sea to an effective fermionic Hamiltonian with quartic momentum-recoil interactions. In the impurity rest frame, fermionic Slater-determinant Gaussian states already represent non-Gaussian correlated wavefunctions in the laboratory frame.
 
 results:
   - text: |-
@@ -569,11 +583,11 @@ comparison:
         agrees with the derivative of [Eq. (24)][fermi-polaron.2209-eq24].
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/dolgirev_qu_fermi_polaron.md
-  digest: sha256:3ef75784df4e82b0
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:d80c9619f1594595
 # The digest covers the record and these data files:
 #   benchmarks/fermi_polaron/data_2008/fig3_ramsey.json
 #   benchmarks/fermi_polaron/data_2008/fig3_ramsey_spectra.csv

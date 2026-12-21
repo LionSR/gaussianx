@@ -7,6 +7,18 @@ nav_title: Rabi–Hubbard ion chains
 nav_order: 70
 scope_note: Because the experimental traces are unavailable as numerical tables, all comparisons are visual; Fig. 3(h, i) and Fig. S7 add theoretical predictions to the published measurements.
 
+intro: |-
+  The paper realizes the Rabi–Hubbard model with up to 16 trapped ions. It observes the ground-state quantum phase transition by slowly quenching the coupling strength, and measures the quantum dynamics in various parameter regimes.
+
+hamiltonian: |-
+  The spin of each ion couples to its local phonon mode, and phonons hop between ions ([Eq. (1)][eq1], $\hbar=1$):
+
+  $$
+  H = \sum_i \left[\frac{\omega_0}{2} \sigma_z^i + \omega_i a_i^\dagger a_i + g\, \sigma_x^i (a_i + a_i^\dagger)\right] + \sum_{i<j} t_{ij} (a_i^\dagger a_j + a_j^\dagger a_i) .
+  $$
+
+  Here $\omega_0$ is the spin frequency, $\omega_i$ the local phonon frequency and $g$ the spin–phonon coupling. The hopping $t_{ij}$ decays as the inverse cube of the distance.
+
 papers:
   - arxiv: 2110.03227v3
     tags: [partial]
@@ -15,6 +27,7 @@ papers:
     coverage: |-
       Nine visual comparisons, including every chain length in Fig. S5 and predictions for Fig. 3(h,i) and Fig. S7. Fig. S9 at local cutoff 14 is missing, and the 16-ion prediction is not converged.
     references:
+      eq1: S0.E1
       fig2: S0.F2
       fig3: S0.F3
       figs2: as1_S3.F2
@@ -31,15 +44,6 @@ papers:
 
 citation: |-
   Q.-X. Mei, B.-W. Li, Y.-K. Wu, M.-L. Cai, Y. Wang, L. Yao, Z.-C. Zhou, and L.-M. Duan, *Experimental Realization of the Rabi–Hubbard Model with Trapped Ions*, Phys. Rev. Lett. **128**, 160504 (2022), [arXiv:2110.03227v3](https://arxiv.org/abs/2110.03227v3).
-
-conventions: |-
-  With $\hbar=1$, the phonon matrix $\Omega_{ij}$ and the on-site spin–phonon coupling $g$ enter the Hamiltonian as
-
-  $$
-  H_{\mathrm{RH}} = \sum_{i=1}^N \frac{\omega_0}{2}\sigma_i^z
-  + \sum_{i,j=1}^N \Omega_{ij}\, a_i^\dagger a_j
-  + \sum_{i=1}^N g\,\sigma_i^x (a_i + a_i^\dagger).
-  $$
 
 theories:
   projected:
@@ -891,5 +895,5 @@ audit:
   date: 2026-12-21
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
-  digest: sha256:1fdb047bd6b55382
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:cd03c9cf69bed2b5

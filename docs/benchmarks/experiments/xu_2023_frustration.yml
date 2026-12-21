@@ -6,6 +6,10 @@ nav_title: Frustration
 nav_order: 86
 order: 49
 scope_note: Both calculations place the sign change of the diagonal spin correlation between the observed couplings. Neither gives its magnitude throughout the scan.
+
+intro: |-
+  The paper probes the local spin order of a Hubbard model with controllable frustration and doping, using ultracold fermions in optical lattices tunable from a square to a triangular geometry. At half filling it observes how frustration reduces the range of magnetic correlations.
+
 papers:
   - arxiv: 2212.13983v2
     authors: Xu, Kendrick et al. (2023)
@@ -151,5 +155,5 @@ audit:
   date: 2026-12-21
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7926875335
-  digest: sha256:01e3700e4744f357
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:adcd47d256310602

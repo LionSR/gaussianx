@@ -6,7 +6,16 @@ nav_title: Quantum spin glass
 scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1, 2, and 6 use the published 8–22 spins and 1000 realizations across 19 field values (15 of which lie on the published grid). Figure 5 uses {measurement:disorder.local} spins here and {measurement:disorder.paper} in the paper.
 
 intro: |-
-  A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
+  The paper presents an ansatz for the ground states of the quantum Sherrington–Kirkpatrick (QSK) model, a paradigmatic model for quantum spin glasses. It studies the ground-state energy, the position of the spin-glass transition and the entanglement structure of the ground states.
+
+hamiltonian: |-
+  Each of the $N$ spins couples to all others in a transverse field $g$ and random longitudinal fields $h_n$ ([Eq. (1)][2204-eq1]):
+
+  $$
+  H_{\mathrm{QSK}} = -\frac{1}{2} \sum_{n,m=1}^N J_{nm} \sigma_n^z \sigma_m^z - g \sum_{n=1}^N \sigma_n^x - \sum_{n=1}^N h_n \sigma_n^z .
+  $$
+
+  The $J_{nm}$ and $h_n$ are independent normal random numbers with zero mean, and $h_n$ has variance $h^2$. The paper mostly takes $h = 0$. For $J_{nm}$ the paper prints the variance $J/N$; the calculation uses $J^2/N$ and omits the constant terms $n = m$.
 
 papers:
   - arxiv: 2204.02923v2
@@ -16,6 +25,7 @@ papers:
     comparison: Figs. 1–6
     coverage: "Up to 200 spins, {measurement:disorder} in Fig. 5"
     references:
+      2204-eq1: S0.E1
       2204-eq6: S0.E6
       2204-eq7: S0.E7
       2204-eq21: S0.E21
@@ -79,7 +89,9 @@ notes:
 methods:
   - name: Spin glass and coherent-state papers · Methods and code
     settings: |-
-      In the all-to-all transverse-field quantum Sherrington–Kirkpatrick (QSK) model, every spin couples to every other spin. We compare Figs. 1–6 of Schindler et al. (2022, `arXiv:2204.02923`), while Guaita et al. (2021, `arXiv:2012.12162`) provide the underlying analytical framework without numerical figures.
+      A product state lets each spin point in its own direction. Figure 1 shows how much the energy falls when pairwise Ising phases entangle the spins.
+
+      We compare Figs. 1–6 of Schindler et al. (2022, `arXiv:2204.02923`), while Guaita et al. (2021, `arXiv:2012.12162`) provide the underlying analytical framework without numerical figures.
 
       We use pole-free Chart B coordinates for spin-$1/2$ generalized coherent states (GCS), $|\Psi\rangle = U(w)V(M)\bigotimes_n |\phi_n\rangle$, and add a fixed-ancilla thermal extension. The division-free Schur natural-gradient solver (`gaussianx.geometry.spin_cartan`) takes $O(N^3)$ time and $O(N^2)$ memory. To estimate subsystem Rényi-2 entropies, we sample the purity with spin-1 Monte Carlo using `16,384` samples per disorder realization.
     modules: |-

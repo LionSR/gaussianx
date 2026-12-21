@@ -9,7 +9,16 @@ scope_note: |-
   GaussianX solves the electrons exactly on up to 12 sites, whereas the paper reaches 120-site chains and {measurement:compact.paper} cylinders with matrix product states.
 
 intro: |-
-  Each iteration averages over the phonons to solve for the electrons, and the resulting electronic correlations then guide the next update of the phonon cloud.
+  The paper investigates strongly correlated electron–phonon systems. It studies phase separation in one-dimensional generalized Hubbard–Holstein models, and in two dimensions the phase diagram at half filling and the role of soft phonons in stabilizing stripe phases upon doping.
+
+hamiltonian: |-
+  Electrons with Hubbard repulsion $U$ couple to phonons of frequency $\omega$ ([Eq. (14)][eq14]):
+
+  $$
+  H = -t \sum_{\langle ij \rangle \sigma} c_{i\sigma}^\dagger c_{j\sigma} + U \sum_i n_{i\uparrow} n_{i\downarrow} + \omega \sum_l b_l^\dagger b_l + \sum_{lj\sigma} x_l\, g_{lj}\, n_{j\sigma} .
+  $$
+
+  Here $x_l = b_l + b_l^\dagger$, and the finite-range coupling $g_{lj}$ depends on the distance $|l-j|$. The dimensionless parameters are $u = U/t$ and $\lambda = g^2/(\omega t)$. For the long-range coupling $g_{lj} = g_0/\sqrt{1+(l-j)^2}$, the paper uses $\lambda = g_0^2/(\omega t)$.
 
 papers:
   - arxiv: 2607.08176v1
@@ -21,6 +30,7 @@ papers:
     references:
       appb1: A2.SS1
       eq10: S2.E10
+      eq14: S3.E14
       eq17b: S3.E17.2
       eqa23: A1.E41
       eqa25: A1.E43
@@ -143,7 +153,7 @@ notes:
 methods:
   - name: Jiang & Shi (2026) · Method and code
     settings: |-
-      The solvers work in real space (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) or, for translation-invariant systems, in momentum space (`solve_ngsed_ground`). The [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `gaussianx.ed.QuSpinEDBackend` ($D \to \infty$ for the electrons) on small chains, cylinders, ladders, and tori; the stored data were computed with the sector solver that it replaced and were not regenerated. The [matrix product state driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) uses `quimb` DMRG2/TDVP through `gaussianx.tn`.
+      Each iteration averages over the phonons to solve for the electrons, and the resulting electronic correlations then guide the next update of the phonon cloud. The solvers work in real space (`gaussianx.models.ngsed.solve_ngsmps_realspace_ground`) or, for translation-invariant systems, in momentum space (`solve_ngsed_ground`). The [gallery script](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176_gallery.py) uses `gaussianx.ed.QuSpinEDBackend` ($D \to \infty$ for the electrons) on small chains, cylinders, ladders, and tori; the stored data were computed with the sector solver that it replaced and were not regenerated. The [matrix product state driver](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ngsmps/reproduce_2607_08176.py) uses `quimb` DMRG2/TDVP through `gaussianx.tn`.
 
       The gallery option `--cluster` selects `gaussianx.tn.QuimbMPSBackend` for the published $L = 80\text{–}120$ chains, $48 \times 4$ and $48 \times 3$ cylinders, and $4 \times 4$ torus.
     modules: |-

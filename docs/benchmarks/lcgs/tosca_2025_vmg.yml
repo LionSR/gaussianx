@@ -7,7 +7,16 @@ nav_order: 60
 scope_note: The 2D calculations use sides of {measurement:side.local} sites (compared with {measurement:side.paper} in the paper), and Fig. 4 also uses a smaller basis.
 
 intro: |-
-  For a driven, lossy cavity, GaussianX evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
+  The paper introduces a variational method for the dynamics of interacting open bosonic systems, based on a sum of Gaussians in Wigner phase space. It studies a two-dimensional Bose–Hubbard lattice with two-boson driving and two-body losses, and computes the finite-size scaling of its Liouvillian gap.
+
+hamiltonian: |-
+  Each of the $M$ lattice sites is a Kerr parametric oscillator, coupled to its nearest neighbors by hopping ([Eq. (19)][eq19]):
+
+  $$
+  \hat H = \sum_{j=1}^M \left[-\Delta\, \hat a_j^\dagger \hat a_j + \frac{U}{2} \hat a_j^{\dagger 2} \hat a_j^2 + \frac{G}{2} \hat a_j^{\dagger 2} + \frac{G^*}{2} \hat a_j^2\right] - \sum_{\langle j,j'\rangle} \frac{J}{z} \left(\hat a_j^\dagger \hat a_{j'} + \hat a_{j'}^\dagger \hat a_j\right).
+  $$
+
+  Here $\Delta$ is the detuning, $U$ the Kerr nonlinearity, $G$ the two-boson drive and $z$ the coordination number. One- and two-boson losses have jump operators $\sqrt{\gamma}\,\hat a_j$ and $\sqrt{\eta}\,\hat a_j^2$ ([Eq. (21)][eq21]). Figs. 2 and 3 treat a single site ([Eq. (16)][eq16]). Fig. 4 treats three sites without detuning or hopping ([Eq. (17)][eq17]), coupled by the nonlocal losses $\sqrt{\kappa}\,(\hat a_j + \hat a_{j+1})$.
 
 papers:
   - arxiv: 2507.14076v2
@@ -19,7 +28,9 @@ papers:
     references:
       appiv: A4
       eq16: S5.E16
+      eq17: S6.E17
       eq19: S7.E19
+      eq21: S7.E21
       eqb8: A2.E47
       eqb14: A2.E53
       eqb15: A2.E54
@@ -107,6 +118,8 @@ notes:
 methods:
   - name: Tosca et al. (2025) · Method and code
     settings: |-
+      For a driven, lossy cavity, GaussianX evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
+
       The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, and `gaussianx.models.wigner_vmg`.
 
       The solver computes the Gaussian geometric tensor $T$ and Lindblad force vector $\mathbf{V}$ analytically from parity-even Gaussian pairs with complex centers, without Fock truncation or Monte Carlo sampling. Trace-retracted RK4 supports block-diagonal squeezed covariances (`cov_kind="squeezed_cartesian"`) and full multimode Cholesky covariances (`cov_kind="cholesky"`).
@@ -266,8 +279,8 @@ results:
         For $L = 2, 3, 4$ ($N_G = 8$, 9 drives vs. 15 in the paper), panel (a) shows log-scale parity relaxation at $G = 1.0\gamma$ (normalized by the nearest saved frame to $\gamma t = 2$, which is $\gamma t = 2.1$ at $L = 4$, and clipped to $\gamma t \in [1, 6]$ and $y \in [0.08, 3.2]$; `P_gc_L4` still fluctuates by $\sim 7 \times 10^{-3}$ peak-to-peak over the last 10 frames), and panel (b) shows the extracted decay rate $\lambda(G, L)$. Panel (c) plots $\lambda L^z$ vs. $[(G - G_c)/\gamma] L^{1/\nu}$ using the paper's external $G_c = 1.0\gamma$, $z = 2.0235$, and $\nu = 0.6300$ as inputs. At $L = 4$, $\lambda$ peaks at $1.227\gamma$ ($G = 0.85\gamma$) and then falls smoothly to $0.870\gamma$, $0.747\gamma$, and $0.582\gamma$ at $G/\gamma = 1.0, 1.1, 1.5$; at $L = 3$, $\lambda(G)$ is non-monotonic; at $L = 2$, $\lambda$ stays near the single-body loss floor $\lambda \approx 1.0\gamma$. At these small sizes there is no sharp drop and the rescaled curves in panel (c) do not collapse ($\lambda L^z$ spans $4.0\text{–}4.3$ for $L = 2$, $7.8\text{–}10.1$ for $L = 3$, and $9.6\text{–}20.3$ for $L = 4$).
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/405#issuecomment-7896348594
-  digest: sha256:93a95da87bf27568
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:47c99551913cd3cd

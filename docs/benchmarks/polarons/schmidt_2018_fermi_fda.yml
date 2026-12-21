@@ -4,7 +4,17 @@ label: Heavy impurities
 order: 150
 nav_order: 40
 scope_note: In Figs. 4 and 17, GaussianX computes the theory curves, while the experimental points appear only in the published figures.
-intro: The Ramsey signal compares how the Fermi gas evolves under the two impurity spin states, with the many-body overlap given by a single determinant.
+intro: |-
+  The paper studies the dynamical response of heavy impurities immersed in a Fermi gas at zero and at finite temperature, in both the frequency and the time domain.
+
+hamiltonian: |-
+  An immobile impurity interacts with the fermions near a Feshbach resonance through a closed-channel molecule ([Eq. (5)][eq5]):
+
+  $$
+  \hat H = \epsilon_m \hat m^\dagger \hat m + \sum_{\mathbf{k}} \epsilon_{\mathbf{k}} \hat c_{\mathbf{k}}^\dagger \hat c_{\mathbf{k}} + \frac{g}{\sqrt{V}} \sum_{\mathbf{k}} \chi_{\mathbf{k}} \left(\hat m^\dagger \hat c_{\mathbf{k}} + \mathrm{h.c.}\right).
+  $$
+
+  Here $\hat m^\dagger$ turns the impurity into the molecule, whose energy is $\epsilon_m$; $\hat c_{\mathbf{k}}^\dagger$ creates a fermion with energy $\epsilon_{\mathbf{k}} = \hbar^2\mathbf{k}^2/2m$; and $\chi_{\mathbf{k}}$ is the form factor of the coupling $g$. In its other spin state the impurity does not interact, and $g = 0$.
 
 papers:
   - arxiv: 1702.08587v2
@@ -14,6 +24,7 @@ papers:
     coverage: |-
       Impurity response and decay. [Notes on five discrepancies](https://github.com/LionSR/gaussianx/issues/147)
     references:
+      eq5: S2.E5
       eq8: S3.E8
       eq9: S3.E9
       eq41: S6.E41
@@ -88,7 +99,7 @@ notes:
 methods:
   - name: Schmidt et al. (2018) · Method and code
     settings: |-
-      For quadratic fermionic Hamiltonians, the Levitov–Klich functional determinant gives the finite-temperature grand-canonical overlap from single-particle evolution. We check `gaussianx.observable.fermion_fda` against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$.
+      The Ramsey signal compares how the Fermi gas evolves under the two impurity spin states. For quadratic fermionic Hamiltonians, the Levitov–Klich functional determinant gives the finite-temperature grand-canonical overlap from single-particle evolution. We check `gaussianx.observable.fermion_fda` against full $2^N$-dimensional `gaussianx.fock.FermionFock` traces to $< 10^{-13}$.
 
       We use the two-channel Anderson–Fano model in a spherical box and Toeplitz–Szegő asymptotics (`gaussianx.models.fermi_polaron.heavy_fda`) to compute the theory curves for all 17 numerical figures on CPU.
     modules: |-

@@ -26,7 +26,9 @@ const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
 const findings = page.notes.toSorted(worstFirst);
 const plate = collection.plates[page.illustration];
+const differences = page.scope_note || findings.length > 0;
 const headings = [
+  { slug: "introduction", depth: 2, text: "Introduction" },
   { slug: "results", depth: 2, text: "Results" },
   ...results.flatMap((b) =>
     b.section && (b.level ?? 2) === 2
@@ -39,6 +41,7 @@ const headings = [
         ]
       : [],
   ),
+  ...(differences ? [{ slug: "differences", depth: 2, text: "Differences from the paper" }] : []),
   { slug: "methods", depth: 2, text: "Methods" },
 ];
 ---
@@ -59,7 +62,9 @@ const headings = [
       ))}
     </p>
   )}
+  <h2 id="introduction">Introduction</h2>
   {page.intro && <Fragment set:html={md(page.intro)} />}
+  {page.hamiltonian && <Fragment set:html={md(page.hamiltonian)} />}
   {plate && <figure class="doc-figure" set:html={picture(plate, true)} />}
   <div class="bench-meta">
     {page.papers.map((paper) => (
@@ -68,26 +73,27 @@ const headings = [
         <a href={"https://arxiv.org/abs/" + paper.arxiv}>{cite(paper)}</a> · {paper.comparison}
       </p>
     ))}
-    {(page.scope_note || findings.length > 0) && (
-      <details>
-        <summary>Differences from the paper</summary>
-        {page.scope_note && <p set:html={inline(page.scope_note)} />}
-        {findings.some((note) => scores(note.tags ?? []).severity) && (
-          <p>
-            <a href={url("benchmarks/protocol/#scoring-criteria")}>Severity</a> runs from 1, a
-            minimal effect, to 5, a changed conclusion. Confidence runs from 1, a first indication,
-            to 5, independent checks that agree.
-          </p>
-        )}
-        {findings.map((note) => (
-          <Finding page={page} note={note} />
-        ))}
-      </details>
-    )}
     <Costs page={page} />
   </div>
   <h2 id="results">Results</h2>
   <BenchmarkContent page={page} blocks={results} />
+
+  {differences && (
+    <>
+      <h2 id="differences">Differences from the paper</h2>
+      {page.scope_note && <p set:html={inline(page.scope_note)} />}
+      {findings.some((note) => scores(note.tags ?? []).severity) && (
+        <p class="bench-meta">
+          <a href={url("benchmarks/protocol/#scoring-criteria")}>Severity</a> runs from 1, a minimal
+          effect, to 5, a changed conclusion. Confidence runs from 1, a first indication, to 5,
+          independent checks that agree.
+        </p>
+      )}
+      {findings.map((note) => (
+        <Finding page={page} note={note} />
+      ))}
+    </>
+  )}
 
   <h2 id="methods">Methods</h2>
   <p set:html={inline(page.citation)} />

@@ -272,7 +272,7 @@ Physical systems:
       row: 0
       scale_x: 1.2732395447351628
       xlabel: Crystal momentum (π/d)
-      ylabel: Energy (cavity frequency units)
+      ylabel: Energy / cavity frequency
       xticks: [-1, -0.5, 0, 0.5, 1]
       yticks: [0.1, 0.2, 0.3, 0.4, 0.5]
       labels: [Coupling 0.1, Coupling 2]
@@ -544,7 +544,7 @@ Physical systems:
       columns: [g, n_ad_gs, n_coul_gs]
       range: [0.1, 5]
       xlabel: Light–matter coupling / cavity frequency
-      ylabel: Ground-state photon number
+      ylabel: Ground-state photons
       xticks: [0, 1, 2, 3, 4, 5]
       yticks: [0.0001, 0.001, 0.01, 0.1, 1, 10]
       labels: [Decoupled frame, Coulomb gauge]
@@ -831,7 +831,7 @@ Physical systems:
     plot:
       columns: [F_grid, npi_svmg, npi_exact]
       xlabel: Drive strength (loss-rate units)
-      ylabel: Photons in the antisymmetric mode
+      ylabel: Antisymmetric photons
       xticks: [1.5, 2.5, 3.5, 4.5]
       yticks: [0, 0.2, 0.4, 0.6]
       labels: [Six Gaussians, Exact]

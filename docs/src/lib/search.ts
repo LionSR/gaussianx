@@ -129,6 +129,7 @@ export function buildIndex(pages: Pages, tasks: Tasks) {
     theory_tasks,
     experiment_groups: byPage((p) => p.experiment_group),
     implementations: byPage((p) => p.implementations),
+    hamiltonian: byPage((p) => p.hamiltonian),
     conventions: byPage((p) => p.conventions),
     source_data: byPage((p) => p.source_data),
     papers,

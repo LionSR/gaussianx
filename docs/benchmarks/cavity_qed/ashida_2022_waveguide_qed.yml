@@ -5,7 +5,17 @@ order: 185
 subtitle: Bound photons in a cavity array
 
 intro: |-
-  A unitary transformation absorbs the photons bound to an emitter into its effective mass and potential, so only a few dressed photons are needed for exact diagonalization at any coupling strength.
+  The paper studies in- and out-of-equilibrium properties of quantum emitters coupled to quantized electromagnetic modes in a waveguide. It addresses regimes where the light–matter coupling is comparable to or exceeds the energies of elementary excitations.
+
+hamiltonian: |-
+  The emitter is a particle of mass $m$ and charge $q$ trapped in a potential $V$. In the Coulomb gauge its momentum couples to the vector potential of many photon modes ([Eq. (1)][eq1]):
+
+  $$
+  \hat{H}_{\mathrm{C}} = \frac{(\hat{P} - q\hat{A})^2}{2m} + V(\hat{Q}) + \sum_k \hbar\omega_k\, \hat{a}_k^\dagger \hat{a}_k,
+  \qquad \hat{A} = \sum_k f_k (\hat{a}_k + \hat{a}_k^\dagger).
+  $$
+
+  Here $\hat{Q}$ and $\hat{P}$ are the position and momentum of the emitter, and mode $k$ has frequency $\omega_k$ and electromagnetic amplitude $f_k$.
 
 papers:
   - arxiv: 2105.08833v5
@@ -126,13 +136,13 @@ notes:
 methods:
   - name: Ashida et al. (2022) · Method and code
     settings: |-
-      The Coulomb-gauge Hamiltonian of [Eq. (1)][eq1] couples the momentum of one emitter to the vector potential of many photon modes. A Bogoliubov transformation absorbs the $\hat A^2$ term, and the asymptotically decoupling (AD) unitary $\hat U=\exp(-i\hat P\hat\Xi)$ gives [Eq. (14)][eq14],
+      A Bogoliubov transformation absorbs the $\hat A^2$ term, and the asymptotically decoupling (AD) unitary $\hat U=\exp(-i\hat P\hat\Xi)$ gives [Eq. (14)][eq14],
 
       $$
       \hat H_U=\frac{\hat P^2}{2m_{\mathrm{eff}}}+V(\hat Q+\hat\Xi)+\sum_n\Omega_n\hat b_n^\dagger\hat b_n .
       $$
 
-      We diagonalize $\hat H_U$ separately in each parity sector using a sinc grid for the emitter and a Fock space truncated at $N_c$ dressed photons ([Eq. (31)][eq31], [Appendix B][appb]). The emitter moves in the double-well potential $V(Q)=v(Q^2-d^2)^2/d^4$ of [Eq. (46)][eq46], coupled to a waveguide formed by an array of $L$ cavities with frequency $\omega_c=1$ and hopping $J$, and Coulomb-gauge photon numbers are obtained by applying the inverse transformation to the mode operators.
+      This frame absorbs the photons bound to the emitter into its effective mass and potential, so only a few dressed photons are needed for exact diagonalization at any coupling strength. We diagonalize $\hat H_U$ separately in each parity sector using a sinc grid for the emitter and a Fock space truncated at $N_c$ dressed photons ([Eq. (31)][eq31], [Appendix B][appb]). The emitter moves in the double-well potential $V(Q)=v(Q^2-d^2)^2/d^4$ of [Eq. (46)][eq46], coupled to a waveguide formed by an array of $L$ cavities with frequency $\omega_c=1$ and hopping $J$, and Coulomb-gauge photon numbers are obtained by applying the inverse transformation to the mode operators.
     modules: |-
       `gaussianx.models.waveguide_qed`, `gaussianx.fock`, `gaussianx.quadrature`, `gaussianx.solvers.bracketed`, `gaussianx.minimizers.lbfgs` · **Benchmark script:** [reproduce_2105_08833.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/waveguide_qed/reproduce_2105_08833.py)
     compute: Executed in double precision on four cores of an x86-64 CPU node, taking `13 s` (static), `178 s` (spectrum), and `47 s` (quench) with `5.5 GB` peak memory. The photon-cutoff runs for Fig. 6 execute on a single V100 GPU; at $N_c=6$, they take `28 min` for (a, $t\le21$), `66 min` for (b, $t\le50$), and `13 min` for (c, $t\le200$) with `1.3 GB` of host memory. On the shorter array used in the cutoff scan, $N_c=8$ and $10$ for (d) take `13 min` and `69 min` on a P100 GPU, while $N_c=8$ for (e) takes `27 min`. Plotting from the saved arrays takes `13 s`. On one V100 GPU, the batched spectrum kernel runs 10 times faster than on four CPU cores (`14 ms` versus `135 ms` per coupling).
