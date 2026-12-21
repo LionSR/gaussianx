@@ -77,6 +77,39 @@ The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R
 
 In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleaved conventions use $I \otimes \sigma^y$. Always **permute both axes** when importing interleaved matrices, because a single-mode test cannot detect this ordering mismatch.
 
+## Lattice coordinates and hopping
+
+The rows of $A$ are primitive vectors $a_\alpha$. In `Lattice.from_unit_cell`, basis site $b$ has fractional coordinates $f_b$ and position $r_{n,b}=(n+f_b)A$ in cell $n$. The basis index varies fastest. Rectangular cells follow row-major order.
+
+A bond $(b,b',\delta)$ has integer cell offset $\delta$ and displacement $d=(\delta+f_{b'}-f_b)A$ before periodic wrapping. Open faces cut bonds.
+
+- `shells` counts neighbor shells in order of increasing distance. The shortest paths between distinct sites share unit weight. On a two-leg cylinder the two diagonals between a given pair each have weight $1/2$.
+- `bonds` lists oriented paths explicitly. Each path and its adjoint have unit weight, including repeated paths.
+
+With vector potential $A_{\mathrm{ext}}$, a path of weight $w$ contributes $-wt\exp(i A_{\mathrm{ext}}\cdot d)$ at the target row and source column. The reverse entry is its conjugate. With `shells=1` and real $t$, the hopping on a two-site ring is $-t\cos\phi$ with $\phi=A_{\mathrm{ext}}\cdot d$.
+
+`PeriodicLattice` counts one forward step per site along each axis. A scalar $t$ sets the forward amplitude. For values in `bond_dirs` order, the forward amplitude is $(t_d+t_{-d}^*)/2$. For real $t$, `hypercube((2,))` gives $-2t\cos\phi$, while `chain(2)` is a dimer with a single bond and levels $\pm |t|$.
+
+A periodic supercell with integer period matrix $S$ contains $N_c=|\det S|$ cells. The phases $q$ in `q_grid` satisfy $S q^T\in 2\pi\mathbb{Z}^d$ and $q_\alpha=a_\alpha\cdot k$ for Cartesian momentum $k$. The Fourier matrix `F_qr` acts separately on each sublattice. With $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$, the path contributes to the Bloch block of $F H F^\dagger$ as
+
+$$
+\Delta H_{b'b}(k)=-w t\exp\!\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
+$$
+
+### Site fields and pair couplings
+
+Scalar site parameters are uniform. A vector with one entry per basis site repeats in each cell. A vector of length `n_sites` follows site order. The chemical potential contributes $-\mu_i n_i$.
+
+`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i<j$ contributes once.
+
+| Model | Pair contribution |
+|---|---|
+| Spins | $-J_{xy}(X_iX_j+Y_iY_j)-J_{zz}Z_iZ_j$, with Pauli matrices by default and spin components for `pauli=False` |
+| Springs | $K_{ij}(x_i-x_j)^2/4$ in the quadratures $[x_i,p_j]=2i\delta_{ij}$ |
+| Spinless fermions | $V_{ij}(n_i+o_i)(n_j+o_j)$ with `offset` $o_i=0$ by default |
+
+On an oriented path $i\to j$, spinless pairing contributes $w\Delta c_i^\dagger c_j^\dagger$ and its adjoint. The pairing block satisfies $D^T=-D$. For the normal block $h$, the Nambu Hamiltonian includes the constant $\mathrm{tr}(h)/2$ so that the vacuum has zero expectation.
+
 ## Gaussian reference
 
 Take $\langle\cdot\rangle_G$ in the Gaussian reference before any non-Gaussian transformation $U(\xi_u)$. The shifted quadrature $\tilde{R} = R - \Delta_R$ is $\delta R$ in Shi, Demler & Cirac (2018).

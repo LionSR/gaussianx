@@ -91,6 +91,24 @@ Because the hopping energy is fixed and the two electrons occupy the same site w
 ### More examples
 
 <details>
+<summary>Spins and springs on a cylinder</summary>
+
+The cylinder is open along $x$ and periodic along $y$. Nearest neighbors interact along the axes, second neighbors along the diagonals.
+
+```python
+import gaussianx as ng
+
+lat = ng.lattice.Lattice.rectangular((6, 4), pbc=(False, True), shells=2)
+J = (1.0, 0.25)
+spins = ng.operator.SpinHamiltonian.from_lattice(lat, J_zz=J, J_xy=J, pauli=False)
+springs = ng.operator.Harmonic.from_lattice(lat, omega_sq=0.0, coupling=J)
+```
+
+The [kagome example](examples/lattice_models.py) compares spin waves, vibrations and a single fermion on a 12-site cylinder. The [lattice notebook](docs/user_guide/lattice.ipynb) compares honeycomb and kagome arrays with a shared photon loss channel on each bond.
+
+</details>
+
+<details>
 <summary>Quench an eight-site ring</summary>
 
 Switching off the repulsion causes the density to oscillate under a time-independent Hamiltonian, so energy drift measures numerical error.
@@ -100,11 +118,10 @@ import jax
 import gaussianx as ng
 
 with jax.enable_x64():
-    lat = ng.lattice.PeriodicLattice.chain(8)
+    lat = ng.lattice.Lattice.rectangular((8,))
     t_mat = lat.hopping_matrix(t=1.0)
     hopping = ng.operator.fermion_quadratic_word(t_mat)
-    V = 1.5 * lat.adjacency_matrix()
-    H = hopping + ng.operator.fermion_density_density_word(V)
+    H = ng.operator.spinless_t_v(lat, V=1.5)
 
     init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=4)
     gs = ng.minimizers.minimize(

@@ -10,7 +10,7 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
   attractive-Hubbard SC bath decoupled via global $\mathrm{SU}(2)$ $\pi$-rotations.
 - `AndersonParityHamiltonian`: pure Anderson impurity model (`1904.00932`) with
   exact $\mathrm{SU}(2)$-symmetric spin correlations and Appendix C spectral function.
-- **Lattice builders:** `folded_kondo_chain`, `sc_kondo_chain`, `sc_kondo_two_leads`,
+- **Lattice builders:** `folded_kondo_chain`, `sc_kondo_lattice`, `sc_kondo_chain`, `sc_kondo_two_leads`,
   `sc_kondo_square_2d`, `two_lead_kondo_chain`, and `anderson_chain`.
 - **Solvers, seeds & analysis:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`,
   `two_impurity_kondo_seed`, `bcs_gap_profile`, `bcs_parity_seeds`, `anderson_seed`,
@@ -54,6 +54,7 @@ from .kondo import (
     junction_current,
     lead_profiles,
     sc_kondo_chain,
+    sc_kondo_lattice,
     sc_kondo_square_2d,
     sc_kondo_two_leads,
     two_lead_kondo_chain,
@@ -99,6 +100,7 @@ __all__ = [
     "lead_profiles",
     "project_pure_fermion",
     "sc_kondo_chain",
+    "sc_kondo_lattice",
     "sc_kondo_square_2d",
     "sc_kondo_square_2d_d4",
     "sc_kondo_two_leads",

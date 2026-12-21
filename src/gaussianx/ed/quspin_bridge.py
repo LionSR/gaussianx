@@ -345,7 +345,10 @@ def _spin_canonical_to_static(canon: SpinCanonical, tol: float) -> tuple[list[li
 
 
 def _static_needs_complex(static: Sequence[Sequence[Any]]) -> bool:
-    for _, rows in static:
+    for opstr, rows in static:
+        # A product with an odd number of S^y factors is imaginary in the z basis.
+        if opstr.count("y") % 2:
+            return True
         for row in rows:
             if isinstance(row[0], complex) and abs(row[0].imag) > 1e-15:
                 return True
@@ -757,9 +760,9 @@ def to_quspin_hamiltonian(
 ) -> Any:
     r"""Convert a gaussianx operator into a QuSpin `hamiltonian` object.
 
-    A real operator can have complex matrix elements in a momentum
-    sector. With `dtype=None`, use complex double precision for symmetry
-    blocks or complex coefficients and real double precision otherwise.
+    With `dtype=None`, the matrix uses complex double precision for symmetry
+    blocks, complex coefficients or any term with an odd number of $S^y$
+    factors. Otherwise it uses real double precision.
     """
     _, _, qs_operators = _require_quspin()
     spec = (

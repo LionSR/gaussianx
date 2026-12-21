@@ -7,14 +7,14 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._state import VariationalState
 from ..gaussian.bosons import mode_entropy_from_nu
+from ._base import EnergyState
 from .gaussian import BosonGaussian
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BlochBosonGaussian(VariationalState):
+class BlochBosonGaussian(EnergyState):
     r"""Homogeneous $d$-dimensional bosonic Gaussian state stored in momentum space ($\mathcal{O}(N)$).
 
     Stores the condensate amplitude `beta0` (with local $\langle b_i \rangle = \beta_0 / \sqrt{N}$,

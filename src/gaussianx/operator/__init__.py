@@ -3,7 +3,7 @@
 from . import contraction, fock_hubbard, terms
 from .bose_hubbard import BoseHubbard, BosePolaronRecoil
 from .coupled import DensityPhonon, Holstein, InFrame, Polaron, SpinBoson, SpinBosonSystem
-from .hubbard import Hubbard, SlaterVariance
+from .hubbard import Hubbard, SlaterVariance, spinless_t_v
 from .quadratic import Harmonic, QuadraticFermion
 from .schwinger import SU2Gauge1D, Schwinger1D
 from .spin import SpinHamiltonian
@@ -53,6 +53,7 @@ __all__ = [
     "fock_hubbard",
     "local_spin_word",
     "product_word",
+    "spinless_t_v",
     "terms",
     "to_operator_sum",
 ]

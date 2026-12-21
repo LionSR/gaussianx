@@ -29,8 +29,9 @@ import numpy as np
 
 from .. import dynamics, fock
 from ..gaussian import bosons
-from ..lattice import PeriodicLattice, open_chain_hopping
+from ..lattice import Lattice
 from ..observable.entanglement import boson_mode_renyi_entropy_from_log_nu
+from ..operator import Harmonic
 from ..operator.terms import (
     OperatorSum,
     boson_density_density_word,
@@ -157,8 +158,7 @@ def coupled_inverted_oscillators(
       + \frac{c}{2}\sum_{\langle i, j \rangle} (\hat{q}_i - \hat{q}_j)^2,
     $$
 
-    built via Layer-0 `lattice.PeriodicLattice.chain` (periodic) or `lattice.open_chain_hopping`
-    (open). Yields:
+    Each neighboring pair contributes one spring.
 
     - Hyperbolic instability when $\omega^2 < 0$ (all momenta with $\omega^2 + 4 c \sin^2(k/2) < 0$
       contribute real Lyapunov exponents $\lambda_k = \sqrt{|\omega^2 + 4 c \sin^2(k/2)|}$).
@@ -169,17 +169,8 @@ def coupled_inverted_oscillators(
     n = int(n_modes)
     if n < 1:
         raise ValueError(f"n_modes must be >= 1, got {n_modes}.")
-    if periodic:
-        lat = PeriodicLattice.chain(n)
-        adj = np.asarray(lat.adjacency_matrix(), dtype=np.float64)
-    else:
-        adj = -np.asarray(open_chain_hopping(n, t=1.0), dtype=np.float64)
-    deg = np.sum(adj, axis=1)
-    lap = np.diag(deg) - adj
-    h_q = float(omega_sq) * np.eye(n, dtype=np.float64) + float(coupling) * lap
-    h_p = np.eye(n, dtype=np.float64)
-    zeros = np.zeros((n, n), dtype=np.float64)
-    h_b = jnp.asarray(np.block([[h_q, zeros], [zeros, h_p]]), dtype=jnp.float64)
+    chain = Lattice.rectangular((n,), pbc=periodic)
+    h_b = Harmonic.from_lattice(chain, omega_sq=omega_sq, coupling=coupling).h_b
     return h_b, bosons.apply_sigma(h_b)
 
 
