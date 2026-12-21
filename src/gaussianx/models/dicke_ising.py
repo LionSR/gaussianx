@@ -903,11 +903,8 @@ def _pauli_sum(
 
 def _adjacency(model: DickeIsingModel) -> np.ndarray:
     """Symmetric matrix with entry 1 for every bond."""
-    if model.pbc and model.n_sites >= 3:
-        adj = lattice.PeriodicLattice.chain(model.n_sites).adjacency_matrix(double_bonds=False)
-    else:
-        adj = -lattice.open_chain_hopping(model.n_sites, t=1.0)
-    return np.asarray(adj, dtype=np.float64)
+    chain = lattice.Lattice.rectangular((model.n_sites,), pbc=model.pbc)
+    return np.asarray(chain.adjacency_matrix(), dtype=np.float64)
 
 
 def _exact_spin_solver(moments: dict[str, fock.FockOperator], dense_threshold: int = 1024) -> SpinSolverCallback:

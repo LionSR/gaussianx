@@ -9,6 +9,7 @@ from jax import Array
 
 from ... import lattice
 from ...gaussian import fermion_twist, fermions
+from ...operator.quadratic import one_body_matrix
 from ...transformations.parity import SpinParityDecoupling, TwoSpinParityDecoupling
 from ...vqs import FermionGaussian
 from ._common import LeadProfiles, SpinCorrelations, _bath_spin_squared
@@ -504,6 +505,49 @@ def unfold_spin_correlations(chi_folded: Array) -> Array:
     return chi.at[1:].multiply(0.5)
 
 
+def sc_kondo_lattice(
+    bath: lattice.Lattice | lattice.PeriodicLattice,
+    U: float | Array,
+    J: float | Array,
+    *,
+    impurity: int,
+    t_h: lattice.Hopping = 1.0,
+    mu: lattice.Coupling | None = None,
+    A_vec: Array | None = None,
+    hz: float = 0.0,
+    sigma_x_imp: float = 1.0,
+    fixed_parity: int | None = None,
+    bcs_only: bool = False,
+) -> ParityKondoHamiltonian:
+    r"""A spin-$1/2$ impurity with exchange $J$ at one site of an attractive bath.
+
+    The interaction is $-U n_{i\uparrow} n_{i\downarrow}$. The default
+    $\mu=-U/2$ gives half filling for particle-hole symmetric hopping.
+    In the pairing-only approximation (`bcs_only=True`), $\mu$ defaults to zero.
+    Use `bath.site_index(cell, basis)` to select the impurity on a unit cell.
+    """
+    if not isinstance(impurity, (int, np.integer)) or not 0 <= impurity < bath.n_sites:
+        raise ValueError("The impurity site must lie in the bath.")
+    if mu is None:
+        mu = 0.0 if bcs_only else -0.5 * U
+    h = one_body_matrix(bath, t_h, mu=mu, A_vec=A_vec)
+    weight = jnp.zeros_like(h).at[impurity, impurity].set(1.0)
+    return ParityKondoHamiltonian.create(
+        h,
+        Jx=J,
+        Jy=J,
+        Jz=J,
+        kondo_weights=weight,
+        hz=hz,
+        U_attr=U,
+        sigma_x_imp=sigma_x_imp,
+        mode="global_sc",
+        kondo_sites=(int(impurity),),
+        fixed_parity=fixed_parity,
+        bcs_only=bcs_only,
+    )
+
+
 def sc_kondo_chain(
     N: int,
     U: float,
@@ -521,23 +565,16 @@ def sc_kondo_chain(
     At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ (so $h_{jj} = -\mu = +U / 2$),
     or $\mu = 0$ when `bcs_only=True` (Bogoliubov pairing channel only, dropping Hartree–Fock terms).
     """
-    mu_val = (0.0 if bcs_only else -0.5 * U) if mu is None else mu
-    h = lattice.open_chain_hopping(N, t=t_h) - mu_val * jnp.eye(N, dtype=jnp.float64)
-    center = N // 2
-    W = np.zeros((N, N), dtype=np.float64)
-    W[center, center] = 1.0
-    return ParityKondoHamiltonian.create(
-        h,
-        Jx=J,
-        Jy=J,
-        Jz=J,
-        kondo_weights=jnp.asarray(W),
+    bath = lattice.Lattice.rectangular((N,), pbc=False)
+    return sc_kondo_lattice(
+        bath,
+        U,
+        J,
+        impurity=N // 2,
+        t_h=t_h,
+        mu=mu,
         hz=hz,
-        U_attr=U,
-        Delta_bcs=0.0,
         sigma_x_imp=sigma_x_imp,
-        mode="global_sc",
-        kondo_sites=(center,),
         fixed_parity=fixed_parity,
         bcs_only=bcs_only,
     )
@@ -594,34 +631,28 @@ def sc_kondo_square_2d(
 ) -> ParityKondoHamiltonian:
     r"""2D $L_x \times L_y$ attractive Fermi–Hubbard SC bath with Kondo impurity at center $(\lfloor L_x/2 \rfloor, \lfloor L_y/2 \rfloor)$ (`2501.05562` Eq. 13).
 
-    Uses row-major site indexing `idx(ix, iy) = ix * Ly + iy`, built via
-    `gaussianx.lattice.rectangular_hopping`.
+    Sites follow row-major order. Along a periodic direction of length two,
+    both hoppings between each pair contribute.
     At half-filling, particle–hole symmetry fixes $\mu = -U / 2$ ($h_{jj} = +U / 2$), or
     $\mu = 0$ when `bcs_only=True`.
     """
     if Lx < 1 or Ly < 1:
         raise ValueError(f"Require Lx >= 1 and Ly >= 1, got ({Lx}, {Ly}).")
-    N = Lx * Ly
-    h_hop = lattice.rectangular_hopping(
-        (Lx, Ly), t=t_h, pbc=periodic, double_bonds=True, dtype=jnp.float64
+    bath = lattice.Lattice.from_unit_cell(
+        np.eye(2),
+        (Lx, Ly),
+        pbc=(periodic and Lx > 1, periodic and Ly > 1),
+        bonds=[(0, 0, (1, 0)), (0, 0, (0, 1))],
     )
-
-    mu_val = (0.0 if bcs_only else -0.5 * U) if mu is None else mu
-    h = h_hop - mu_val * jnp.eye(N, dtype=jnp.float64)
-    center = (Lx // 2) * Ly + (Ly // 2)
-    W = jnp.zeros((N, N), dtype=jnp.float64).at[center, center].set(1.0)
-    return ParityKondoHamiltonian.create(
-        h,
-        Jx=J,
-        Jy=J,
-        Jz=J,
-        kondo_weights=W,
+    return sc_kondo_lattice(
+        bath,
+        U,
+        J,
+        impurity=bath.site_index((Lx // 2, Ly // 2)),
+        t_h=t_h,
+        mu=mu,
         hz=hz,
-        U_attr=U,
-        Delta_bcs=0.0,
         sigma_x_imp=sigma_x_imp,
-        mode="global_sc",
-        kondo_sites=(center,),
         fixed_parity=fixed_parity,
         bcs_only=bcs_only,
     )

@@ -93,7 +93,8 @@ sl-sidebar-pane ul ul .large {
   & :where(pre, .katex-display) {
     overflow: auto;
   }
-  & :where(pre) {
+  /* API signatures supply their own padding for hanging indents. */
+  & :where(pre:not(.pyd-signature)) {
     border: var(--border);
     border-radius: var(--radius);
     padding: 1rem;

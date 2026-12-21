@@ -7,8 +7,16 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import bosons
-from ..lattice import PeriodicLattice
+from ..lattice import (
+    Coupling,
+    Hopping,
+    Lattice,
+    PeriodicLattice,
+    circulant_matrix,
+    site_values,
+)
 from ..vqs import BosonKet
+from .quadratic import one_body_matrix
 from .terms import (
     OperatorSum,
     OperatorWord,
@@ -60,8 +68,9 @@ class BoseHubbard:
     H = \sum_{ij} t_{ij}\, b_i^\dagger b_j + \tfrac{1}{2} \sum_i U_i\, b_i^\dagger b_i^\dagger b_i b_i.
     $$
 
-    Works with real-space `BosonGaussian` (pure or thermal) via $\mathcal{O}(N)$
-    quartic Wick contractions and AD-free analytic `fields(state)`.
+    `energy` accepts real-space and Bloch Gaussian states. For a homogeneous
+    state only the diagonal of the one-body matrix in momentum space and
+    the mean onsite interaction contribute. `fields` takes a real-space state.
     """
 
     t: Array  # (N, N) Hermitian hopping + diagonal (-mu) matrix
@@ -69,16 +78,30 @@ class BoseHubbard:
     sector = "boson"
 
     @classmethod
+    def from_lattice(
+        cls,
+        lattice: Lattice | PeriodicLattice,
+        *,
+        U: Coupling,
+        t: Hopping = 1.0,
+        mu: Coupling | None = None,
+        A_vec: Array | None = None,
+    ) -> "BoseHubbard":
+        r"""Bosons with onsite energy $U_i n_i(n_i-1)/2-\mu_i n_i$.
+
+        `U` and `mu` can be uniform, per basis site or per lattice site.
+        Hopping amplitudes follow the lattice's shell or bond order.
+        """
+        return cls(
+            one_body_matrix(lattice, t, mu=mu, A_vec=A_vec), site_values(lattice, U)
+        )
+
+    @classmethod
     def ring_1d(cls, N: int, J: float = 1.0, U: float = 1.0, mu: float = 0.0) -> "BoseHubbard":
         r"""Periodic 1D ring with dispersion $\varepsilon_k = -2J \cos(2\pi k / N) - \mu$."""
-        if N == 1:
-            t_mat = jnp.array([[-mu - 2.0 * J]], dtype=jnp.float64)
-        else:
-            t_mat = (
-                PeriodicLattice.hypercube((N,)).hopping_matrix(t=J, dtype=jnp.float64)
-                - mu * jnp.eye(N, dtype=jnp.float64)
-            )
-        return cls(t_mat, jnp.full((N,), U, dtype=jnp.float64))
+        # A forward step from every site retains both paths even for N = 1 or 2.
+        ring = Lattice.from_unit_cell([[1.0]], (N,), bonds=[(0, 0, (1,))])
+        return cls.from_lattice(ring, U=U, t=J, mu=mu)
 
     def energy(self, state) -> Array:
         r"""Exact Gaussian expectation $E = \langle H \rangle$ in $\mathcal{O}(N^2)$ (quadratic) plus $\mathcal{O}(N)$ (quartic Wick)."""
@@ -89,7 +112,16 @@ class BoseHubbard:
 
             return evaluate(self, state)
         if getattr(state, "sector", None) == "bloch_boson":
-            return state.energy(self)
+            n = state.n_sites
+            if self.t.shape != (n, n):
+                raise ValueError(
+                    "The Bloch state and hopping matrix must have the same site count."
+                )
+            # Group t_ij by r_i - r_j to compute diag(F t F†) with one FFT.
+            displacement = circulant_matrix(jnp.arange(n).reshape(state.shape))
+            sums = jnp.zeros(n, self.t.dtype).at[displacement].add(self.t)
+            eps = jnp.fft.fftn(sums.reshape(state.shape)).real.ravel() / n
+            return state.energy_from_dispersion(eps, jnp.mean(self.U))
         Delta_R, Gamma_b = state.Delta_R, state.Gamma_b
         h0 = hopping_to_h0(self.t)
         E_quad = 0.25 * (

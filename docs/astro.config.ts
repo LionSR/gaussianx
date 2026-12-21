@@ -95,6 +95,7 @@ export default defineConfig({
               label: "Examples",
               items: [
                 { label: "Short examples", link: "/user_guide/examples/" },
+                { label: "Lattice models", link: "/user_guide/lattice/" },
                 { label: "A Gaussian energy bound", link: "/user_guide/hubbard_minimum/" },
                 { label: "Minima in a Hubbard trap", link: "/user_guide/hubbard_trap/" },
                 { label: "Figure gallery", link: "/illustrations/" },

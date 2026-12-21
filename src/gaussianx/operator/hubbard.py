@@ -1,4 +1,4 @@
-"""Hubbard Hamiltonian and Slater variance components."""
+r"""Hubbard and spinless $t$–$V$ Hamiltonians."""
 
 from typing import NamedTuple
 
@@ -6,9 +6,44 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
-from ..lattice import PeriodicLattice, open_chain_hopping
+from ..lattice import (
+    Coupling,
+    Hopping,
+    Lattice,
+    PeriodicLattice,
+    coupling_matrix,
+    site_values,
+)
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
-from .terms import OperatorSum, OperatorWord, fermion_quadratic_word
+from .quadratic import one_body_matrix
+from .terms import (
+    OperatorSum,
+    OperatorWord,
+    fermion_density_density_word,
+    fermion_quadratic_word,
+)
+
+
+def spinless_t_v(
+    lattice: Lattice | PeriodicLattice,
+    *,
+    V: Coupling,
+    t: Hopping = 1.0,
+    mu: Coupling | None = None,
+    offset: Coupling | None = None,
+    A_vec: Array | None = None,
+) -> OperatorSum:
+    r"""Spinless fermions with hopping $-t$ and pair interactions.
+
+    The interaction is $\sum_{i<j} V_{ij}(n_i+o_i)(n_j+o_j)$.
+    The default offset $o_i=0$ gives the density product. Use `offset=-0.5`
+    for deviations from half filling. The constant term is retained.
+    """
+    h = one_body_matrix(lattice, t, mu=mu, A_vec=A_vec)
+    o = None if offset is None else site_values(lattice, offset)
+    return fermion_quadratic_word(h) + fermion_density_density_word(
+        coupling_matrix(lattice, V), offset=o
+    )
 
 
 class SlaterVariance(NamedTuple):
@@ -36,45 +71,47 @@ class Hubbard(NamedTuple):
         shape: tuple[int, int],
         *,
         U: float | Array,
-        t: float = 1.0,
-        t_prime: float = 0.0,
-        pbc: bool = True,
-    ):
-        r"""Square Hubbard model with axial $-t$ and both diagonal $-t'$ bonds.
+        t: float | Array = 1.0,
+        t_prime: float | Array = 0.0,
+        pbc: bool | tuple[bool, bool] = True,
+        A_vec: Array | None = None,
+    ) -> "Hubbard":
+        r"""Square Hubbard model with axial $-t$ and diagonal $-t'$ hopping.
 
-        Uses site index $x L_y + y$, one entry per directed pair, periodic in both
-        directions if `pbc` is `True` and open otherwise. Includes no $-\mu$ term
-        or Hartree shift. Coincident periodic neighbors on a length-two axis count
-        once. For complex hoppings supply an explicit Hermitian hopping matrix.
+        The site index is $x L_y+y$. For a cylinder open along $x$, set
+        `pbc=(False, True)`. On a two-leg cylinder the two diagonal paths
+        between a pair of sites each have weight $1/2$.
+        The Hamiltonian has no chemical potential or Hartree shift.
         """
-
-        dtype = jnp.result_type(t, t_prime, 1.0)
-
-        def adjacent(L):
-            if L <= 1:
-                return jnp.zeros((L, L), dtype=dtype)
-            if pbc:
-                return PeriodicLattice.chain(L).adjacency_matrix(dtype=dtype)
-            return -open_chain_hopping(L, t=1.0, dtype=dtype)
-
-        Lx, Ly = shape
-        A, B = adjacent(Lx), adjacent(Ly)
-        H = -t * (
-            jnp.kron(A, jnp.eye(Ly, dtype=dtype))
-            + jnp.kron(jnp.eye(Lx, dtype=dtype), B)
-        )
-        return cls(H - t_prime * jnp.kron(A, B), U)
+        if len(shape) != 2:
+            raise ValueError("A square lattice needs two lengths.")
+        lattice = Lattice.rectangular(shape, pbc=pbc, shells=2)
+        return cls.from_lattice(lattice, U=U, t=jnp.stack((t, t_prime)), A_vec=A_vec)
 
     @classmethod
     def from_lattice(
         cls,
-        lattice: PeriodicLattice,
+        lattice: PeriodicLattice | Lattice,
         *,
-        U: float | Array,
-        t: float | Array = 1.0,
+        U: Coupling,
+        t: Hopping = 1.0,
+        mu: Coupling | None = None,
+        A_vec: Array | None = None,
     ) -> "Hubbard":
-        r"""Build a `Hubbard` model matching `lattice`'s exact site ordering via `lattice.hopping_matrix(t=t)`."""
-        return cls(lattice.hopping_matrix(t=t), U)
+        r"""Hubbard Hamiltonian in lattice site order.
+
+        The interaction $U$ and chemical potential $\mu$ can be uniform,
+        per basis site or per lattice site. For a `Lattice`,
+        `t` is a scalar or a sequence of hoppings in shell or bond order.
+        For a `PeriodicLattice`, it is a scalar or one hopping per direction.
+        A vector potential `A_vec` adds the phase $e^{i A\cdot d}$ along $d$.
+        """
+        interaction = jnp.asarray(U)
+        if jnp.iscomplexobj(interaction):
+            raise ValueError("The onsite interaction must be real.")
+        if interaction.ndim:
+            interaction = site_values(lattice, interaction)
+        return cls(one_body_matrix(lattice, t, mu=mu, A_vec=A_vec), interaction)
 
     def with_potential(self, values: float | Array) -> "Hubbard":
         r"""Add $\sum_i v_i(n_{i\downarrow}+n_{i\uparrow})$ to the Hamiltonian.

@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 
 from gaussianx.gaussian import bosons, wick
+from gaussianx.lattice import Lattice
 from gaussianx.models import bose_hubbard as bh_model
 from gaussianx.observable import low_rank, response, tangent
 from gaussianx.observable.low_rank import MomentumSector
@@ -189,6 +190,20 @@ def test_bloch_solution_is_stationary_in_real_space(T_r, expected_phase):
     if T_r == 0.0:
         it = st_rs.imaginary_time_rhs(H_r)
         assert max(float(jnp.max(jnp.abs(it.Delta_R))), float(jnp.max(jnp.abs(it.Gamma_b)))) < 1e-12
+
+
+def test_bloch_expectation_on_an_open_chain():
+    # A homogeneous state can probe an inhomogeneous Hamiltonian.
+    shape = (6,)
+    eps = bh_model.dispersion_cubic(shape, mu=0.1)
+    state = bh_model.solve_bloch(eps, shape, U=1.0, T=0.5)
+    chain = Lattice.from_unit_cell([[1.0]], (3,), basis=[[0.0], [0.5]], pbc=False)
+    H = BoseHubbard.from_lattice(
+        chain, t=0.7, U=(0.6, 1.2), mu=(0.1, -0.2), A_vec=[0.35]
+    )
+    np.testing.assert_allclose(
+        state.expect(H), state.to_real_space_1d().expect(H), rtol=1e-13
+    )
 
 
 def test_bloch_solver_selects_the_lower_free_energy():
