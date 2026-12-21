@@ -6,7 +6,7 @@ import numpy as np
 from numpy.testing import assert_allclose
 import pytest
 
-from gaussianx import fock, operator, vqs
+from gaussianx import fock, operator, transformations, vqs
 from gaussianx.lattice import Lattice, PeriodicLattice
 from gaussianx.models.vmg_trajectories import DrivenBoseHubbardSpec
 from gaussianx.models.wigner_vmg import KerrLatticeSpec
@@ -46,6 +46,22 @@ def test_chiral_exchange_reverses_the_spin_wave_velocity():
         matrix = fock.to_dense(H, fock.SpinFock(n, n_up=1))
         band = -0.6 * np.sin(step * wave_number)
         assert_allclose(matrix @ waves, waves * band, rtol=0, atol=2e-15)
+
+
+def test_chiral_energy_measures_the_relative_spin_angle():
+    dimer = Lattice.from_unit_cell([[1]], (2,), pbc=False, bonds=[(0, 0, (1,))])
+    exchange = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 0]])
+    H = operator.SpinHamiltonian.from_lattice(dimer, exchange=exchange)
+    ref = vqs.SpinCoherent.aligned(2, "+x")
+
+    def energy(angles):
+        rotation = transformations.CartanPhase(jnp.zeros((2, 2)), ell=angles)
+        return vqs.NonGaussian(ref, rotation).expect(H)
+
+    # X₀Y₁ - Y₀X₁ is the sine of the relative angle in the xy plane.
+    value, gradient = jax.value_and_grad(energy)(jnp.array([-0.2, 0.7]))
+    assert_allclose(value, np.sin(0.9), rtol=0, atol=1e-14)
+    assert_allclose(gradient, [-np.cos(0.9), np.cos(0.9)], rtol=0, atol=1e-14)
 
 
 def test_frustrated_four_spin_ring():

@@ -192,22 +192,14 @@ class SpinHamiltonian:
             tr = state.transformation
             if isinstance(ref, (SpinCoherent, ThermalSpinCoherent)):
                 if ref.spin == 0.5 and self.pauli:
-                    # Fast O(N³) spin-1/2 Cartan contraction via geometry.spin_cartan!
                     from ..geometry import spin_cartan
 
-                    u2 = ref.su2_matrices()
-                    if isinstance(ref, SpinCoherent):
-                        n_in = ref.bloch_vectors()
-                        c = n_in[:, 2]
-                        s_plus = 0.5 * (n_in[:, 0] + 1j * n_in[:, 1])
-                    else:
-                        r_in = 2.0 * ref.spin_expectations()
-                        c = r_in[:, 2]
-                        s_plus = 0.5 * (r_in[:, 0] + 1j * r_in[:, 1])
-                    # NOTE convention: CartanPhase uses V(M) = exp(-i/2 sum M_{ij} Sz_i Sz_j)
-                    # = exp(-i/8 sum M_{ij} sz_i sz_j) = exp(-i/4 sum_{i<j} M_{ij} sz_i sz_j),
-                    # which matches spin_cartan.body_moments's M EXACTLY!
-                    m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, tr.sym_M())
+                    sx, sy, sz = ref.spin_expectations().T
+                    s_plus = sx + 1j * sy
+                    if tr.ell is not None:
+                        # The local z rotations commute with the quadratic phase.
+                        s_plus = s_plus * jnp.exp(1j * tr.ell)
+                    m_vec, C, *_ = spin_cartan.body_moments(2 * sz, s_plus, tr.sym_M())
                     if tr.outer is not None:
                         R = tr.outer.so3_matrices()  # (N, 3, 3): u† σ_a u = ∑_b R[a, b] σ_b
                         m_lab = jnp.einsum("nab,nb->na", R, m_vec)
