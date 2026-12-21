@@ -1,12 +1,21 @@
 ---
+import Cards from "../components/Cards.astro";
 import Page from "../components/Page.astro";
 import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
 import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
+import { topics } from "../lib/site.ts";
+import { collection } from "../media/gallery.ts";
 const { body, ...props } = guide(read("README.md"), "docs/README.md");
 const software = softwareCitation();
+// One drawing from each benchmark topic, in the order of the sidebar.
+const systems = topics.flatMap((topic) => {
+  const page = topic.systems.find((p) => collection.plates[p.illustration]);
+  return page ? [collection.plates[page.illustration]] : [];
+});
 ---
 
 <Page {...props} head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
   <Fragment set:html={body} />
+  <Cards plates={systems} />
 </Page>

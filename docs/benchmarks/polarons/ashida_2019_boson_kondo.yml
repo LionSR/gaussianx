@@ -5,6 +5,18 @@ order: 160
 nav_order: 20
 scope_note: The precession and Ramsey figures use the converged basis of {measurement:bath-modes} radial modes and 4,800 grid points, whereas the papers used 80 modes, shifting the precession peaks by up to 21%. Checks from 64 to 256 modes and with fixed penalties confirm basis convergence and show that the frequencies depend on the unreported penalty strength.
 
+intro: |-
+  The papers study the dynamics of a Rydberg impurity in a cloud of ultracold bosonic atoms, where the Rydberg electron can undergo spin-changing collisions with the surrounding atoms. They develop a variational approach for a localized quantum spin coupled to a bath of mobile bosons with spin.
+
+hamiltonian: |-
+  The spin $\hat{\mathbf{S}}_e$ of the Rydberg electron couples to the spin density $\hat{\mathbf{S}}_{\mathbf{r}}$ of atoms with two internal states $\alpha = \Uparrow, \Downarrow$ ([Eq. (1)][1905a-eq1]):
+
+  $$
+  \hat H = \sum_\alpha \int d\mathbf{r}\, \hat\Psi_{\mathbf{r}\alpha}^\dagger h_0 \hat\Psi_{\mathbf{r}\alpha} + \hat{\mathbf{S}}_e \cdot \int d\mathbf{r}\, g_{\mathbf{r}} \hat{\mathbf{S}}_{\mathbf{r}} + h_z \hat S_e^z .
+  $$
+
+  Here $h_0 = -\hbar^2\nabla^2/2m + (3V_{\mathrm{T}} + V_{\mathrm{S}})/4$ and $g_{\mathbf{r}} = V_{\mathrm{T}} - V_{\mathrm{S}}$, where $V_{\mathrm{T}}$ and $V_{\mathrm{S}}$ are the triplet and singlet potentials of the Rydberg electron, $m$ is the mass of the atoms, and $h_z$ is the difference between the Zeeman energies of the impurity and the bath spins. In the anisotropic case ([Sec. III][1905b-seciii]), the transverse couplings are larger by a factor $\sqrt{2}$.
+
 papers:
   - arxiv: 1905.08523v5
     tags: [partial]
@@ -15,6 +27,7 @@ papers:
       {measurement:bath-modes} in the precession figures (the paper used 80)
     references:
       1905a-fig2: S0.F2
+      1905a-eq1: S0.E1
       1905a-fig3: S0.F3
       1905a-fig4: S0.F4
       1905a-fig5: S0.F5
@@ -28,6 +41,7 @@ papers:
       1905b-fig6: A2.F6
       1905b-appb: A2
       1905b-appc: A3
+      1905b-seciii: S3
       1905b-eq6: S2.E6
       1905b-eq25: S2.E25
       1905b-fig1: S3.F1

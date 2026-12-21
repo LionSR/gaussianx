@@ -72,9 +72,7 @@ const check = z.strictObject({
 export const queue = z.strictObject({
   title: text,
   intro: text,
-  groups: strings,
-  questions: text,
-  runs: z.record(key, check.extend({ group: key, deferred: text.optional() })),
+  runs: z.record(key, check.extend({ deferred: text.optional() })),
   checks: z.record(key, check),
 });
 
@@ -295,6 +293,7 @@ export const subject = z.strictObject({
   theories: z.record(key, theory).optional(),
   nav_order: z.number().optional(),
   order: z.number().optional(),
+  hamiltonian: text.optional(),
   intro: text.optional(),
   subtitle: text.optional(),
   scope_note: text.optional(),

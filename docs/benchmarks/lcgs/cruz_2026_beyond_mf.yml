@@ -7,7 +7,16 @@ nav_order: 20
 scope_note: The thermal mean-field scan reaches L = 18. The sampling runs stop at L = 10 and do not pass an equilibration check near T_c; the Krylov runs reach Jt = 320 with capped bases.
 
 intro: |-
-  For spinless fermions on a half-filled square lattice, GaussianX reduces the energy variance while holding the mean energy fixed. Fig. 7 checks thermal predictions against exact diagonalization on $4\times 4$ sites.
+  Mean-field methods for interacting fermions often fail to capture genuine many-body correlations. The paper goes beyond them with superpositions of Gaussian states for the microcanonical ensemble and with a sampling algorithm based on convex combinations of Gaussian states for the canonical ensemble.
+
+hamiltonian: |-
+  The methods are tested on the $t\text{--}V$ model on a square lattice with periodic boundary conditions ([Eq. (5)][eq5]):
+
+  $$
+  H = J \sum_{\langle i,j\rangle} \left(a_i^\dagger a_j + \mathrm{h.c.}\right) + V \sum_{\langle i,j\rangle} \left(n_i - \tfrac{1}{2}\right)\left(n_j - \tfrac{1}{2}\right).
+  $$
+
+  The sums run over nearest-neighbor pairs, and $n_i = a_i^\dagger a_i$. The paper writes the hopping as $J$, not $t$, because $t$ denotes time.
 
 papers:
   - arxiv: 2611.19313v1
@@ -17,6 +26,7 @@ papers:
     coverage: |-
       L ≤ 10 for sampling and L ≤ 18 for mean field. Krylov bases capped at {measurement:blocks.local} states
     references:
+      eq5: S2.E5
       eq13: S4.E13
       fig1: S3.F1
       fig2: S3.F2
@@ -140,6 +150,8 @@ notes:
 methods:
   - name: Cruz, Cirac & Wild (2026) · Method and code
     settings: |-
+      For spinless fermions on a half-filled square lattice, GaussianX reduces the energy variance while holding the mean energy fixed. Fig. 7 checks thermal predictions against exact diagonalization on $4\times 4$ sites.
+
       `gaussianx.models.tv_beyond_mf` covers all 14 numerical figures in [arXiv:2611.19313](https://arxiv.org/abs/2611.19313) for the periodic 2D $t\text{--}V$ model, computing the exact energy variance in $O(N^2)$ and the staggered cumulants $(M_2,U_4)$ with the Levitov–Lesovik formula. Constrained Riemannian flow minimizes the variance on the Slater Grassmannian, while real-time TDVP builds Krylov subspaces $V_\Psi$ using stabilized Hermitian Gram projection and the exact `hamiltonian_squared_matrix`.
 
       `thermal_mf_tv` solves the $2\times2$ bipartite Bloch mean-field problem directly ($L=18$, 41 temperatures in `1.67 s`), `igasampling_tv` uses vectorized imaginary-time TDVP with Metropolis–Hastings sampling, `rgasampling_tv_exact_or_mcmc` uses stratified real-time Krylov Boltzmann sampling, and exact diagonalization in momentum blocks covers $4\times4$ sites ($D=12{,}870$).
@@ -492,8 +504,8 @@ results:
         Local `igasampling_tv` across $L = 4, 6, 8, 10$ does not resolve a crossing: for $T/J \le 0.94$, the $L = 10$ curve of $U_4$ lies below those of $L = 6$ and $8$, and the $L = 8, 10$ errors are `0.03–0.12`, as large as the differences. Because the chains are not equilibrated near the transition, this figure is not converged, and the first downward crossings of the $L = 8, 10$ curves (`1.077` and `1.035`) lie within the noise (see the crossing note). The vertical line and the collapse insets use the paper's $T_c/J \approx 0.96$ (its Fig. 12(b) legend, from the $L = 16, 18$ crossings `0.958` and `0.952`) rather than our own estimate.
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893654135
-  digest: sha256:b3b79570478b60a2
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:32654f815f763795

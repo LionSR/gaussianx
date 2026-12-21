@@ -2,7 +2,17 @@ title: Energy filtering in a periodic free-fermion chain
 illustration: energy-filter
 label: Energy filtering
 intro: |-
-  A narrow energy window selects states near a chosen total energy. Evaluating the trace directly on this chain tracks how the mean occupation per site varies toward the ground state and identifies where Monte Carlo sampling becomes unreliable.
+  The paper introduces two kinds of quantum algorithms for the microcanonical and canonical properties of many-body systems. The first uses a filter that projects out energies outside a chosen interval. The second is a Monte Carlo sampling method assisted by a quantum computer.
+
+hamiltonian: |-
+  The benchmark model has an even number $N$ of fermionic modes with periodic boundary conditions, $a_{N+1} = a_1$ ([Eq. (13)][eq13]):
+
+  $$
+  H = \frac{g}{2} \sum_{n=1}^N \left(a_n + a_n^\dagger\right)\left(a_{n+1} - a_{n+1}^\dagger\right) + h \sum_{n=1}^N \left(a_n^\dagger a_n - \tfrac{1}{2}\right).
+  $$
+
+  The Jordan–Wigner transformation maps it to the Ising Hamiltonian $\frac{g}{2}\sum_n \sigma_{n,x}\sigma_{n+1,x} + \frac{h}{2}\sum_n \sigma_{n,z}$ with appropriate boundary conditions.
+
 scope_note: Covers only the free-fermion calculations in Figs. 2–6; the random states are freshly drawn, and the Monte Carlo runs are pilots with unresolved mixing failures.
 papers:
   - arxiv: 2006.03032v3
@@ -11,6 +21,7 @@ papers:
     comparison: Figs. 2–6
     coverage: Fresh Fock states, deterministic magnetization curves and Monte Carlo diagnostics for the free-fermion chain only.
     references:
+      eq13: S2.E13
       fig2: page=6
       fig3: page=7
       fig4: page=8
@@ -43,6 +54,8 @@ notes:
 methods:
   - name: Lu, Bañuls & Cirac (2021) · Method and code
     settings: |-
+      A narrow energy window selects states near a chosen total energy. Evaluating the trace directly on this chain tracks how the mean occupation per site varies toward the ground state and identifies where Monte Carlo sampling becomes unreliable.
+
       For the periodic chain of Eq. (13), opposite momenta are paired to evaluate the complex return amplitude of each momentum Fock state, and the filter weight $D$ is the expectation of $\cos^M((H-E)/s)$ at total energy $E$. The convention inferred from the solid curves selects the nearest even power to $(s/\delta)^2$, **rounding ties upward**, which at the original scale $s=N$ and $\delta=4$ gives $M=26$ for $N=20$ and $626$ for $N=100$. While the full traces retain all harmonics, the state and sampling calculations use the truncated expansion with $x=3$.
 
       For Figs. 2–3, 50 uniform occupation strings are drawn once (NumPy seed 200603032) and reused at $N=100$, $(g,h)=(1,2)$ to compare the original scale with $s=r\sqrt N$. Because the paper's plotted energies differ between figures, the comparison evaluates distributions rather than row-by-row matches.
@@ -123,8 +136,8 @@ comparison:
       limits: Partial coverage with fresh random states and Monte Carlo pilots; no Fig. 6 point passes the joint mixing test.
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893654950
-  digest: sha256:a613bb624da192d3
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:48bfbaf9c30c9d2b

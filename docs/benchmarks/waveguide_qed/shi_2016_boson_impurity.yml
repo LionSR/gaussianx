@@ -4,7 +4,12 @@ label: Boson impurity bound states
 scope_note: Exact markers come from diagonalization on shorter chains and stop at stronger coupling than the DMRG markers of the paper for three or more excitations.
 
 intro: |-
-  A two-level impurity traps a bound cloud of bosons below the continuum band of a lattice, and two bath modes with three variational amplitudes describe this cloud for any number of excitations.
+  The paper shows that free bosons coupled to an impurity can form an infinite number of many-particle bound states, and tests a family of wavefunctions for them against exact calculations.
+
+hamiltonian: |-
+  A two-level impurity with detuning $\Delta$ is coupled with strength $\Omega$ to one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
+
+  $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
 
 papers:
   - arxiv: 1512.07238v1
@@ -110,10 +115,6 @@ notes:
 methods:
   - name: Shi et al. (2016) · Method and code
     settings: |-
-      A two-level impurity with detuning $\Delta$ exchanges excitations at rate $\Omega$ with one site of a tight-binding chain, $\varepsilon_k = 2J(1-\cos k)$:
-
-      $$H = \Delta\,\lvert e\rangle\langle e\rvert + \sum_k \varepsilon_k a_k^\dagger a_k + \Omega\left(a_0^\dagger\,\lvert g\rangle\langle e\rvert + \mathrm{h.c.}\right).$$
-
       The total excitation number $N$ is conserved; Shi et al. show that a bound state forms below the band for every $N$ and is described by two bath modes $A$ and $B$ with three amplitudes:
 
       $$\lvert B_N\rangle = \alpha A^{\dagger N-1}\lvert e\rangle + \left[\beta A^{\dagger N} + \gamma A^{\dagger N-1} B^\dagger\right]\lvert g\rangle .$$

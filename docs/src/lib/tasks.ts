@@ -6,6 +6,7 @@ import {
   overlaps,
   panelRefs,
   registry,
+  scores,
   tags,
   targets,
   views,
@@ -34,7 +35,6 @@ export const protocol = {
 
 type Request = Queue["checks"][string] & {
   kind: "run" | "check" | "question";
-  group?: string;
   deferred?: string;
   title?: string;
   severity?: number;
@@ -90,9 +90,6 @@ function* requests(pages: Pages): Generator<[string, Request]> {
       if (!note.question) continue;
       const { id, ...question } = note.question;
       const codes = p.codes(note);
-      const scores = Object.fromEntries(
-        visible(codes, "scores").map((k) => [tags[k].kind, Number(k.slice(1))]),
-      );
       yield [
         id,
         {
@@ -104,7 +101,7 @@ function* requests(pages: Pages): Generator<[string, Request]> {
           title: note.note,
           compare: required(note.next_check, `Missing next step for ${id}`),
           tags: codes,
-          ...scores,
+          ...scores(codes),
         },
       ];
     }
@@ -112,7 +109,7 @@ function* requests(pages: Pages): Generator<[string, Request]> {
 }
 
 export function buildQueue(pages: Pages) {
-  const { title, intro, groups, questions } = spec;
+  const { title, intro } = spec;
   const tasks: Tasks = {};
   for (const [id, { refs, baseline, target, tags: own, ...request }] of requests(pages)) {
     if (Object.hasOwn(tasks, id)) throw new Error(`Duplicate task ${id}`);
@@ -174,7 +171,7 @@ export function buildQueue(pages: Pages) {
     const task = required(tasks[submission.task], `${file}: unknown task ${submission.task}`);
     (task.contributions ??= []).push({ ...submission, file });
   }
-  return { version: 1, title, intro, questions, groups, protocol, tasks };
+  return { version: 2, title, intro, protocol, tasks };
 }
 
 export function citations(page: Page, tasks: Tasks, entry: Observation) {

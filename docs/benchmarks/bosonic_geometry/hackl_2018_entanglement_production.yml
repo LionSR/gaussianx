@@ -6,7 +6,16 @@ nav_order: 25
 subtitle: Unstable and metastable modes
 
 intro: |-
-  Two bosonic modes that create particles in pairs become entangled linearly in time when pair creation is unstable and logarithmically at the threshold. The vacuum and twin-Fock curves follow the published panels, whereas the random states in Figs. 3 and 7 use independently drawn coefficients, and Fig. 7(a) exhibits a truncation dependence not seen in the paper.
+  The paper studies how the entanglement entropy of bosonic systems evolves in time. For quadratic Hamiltonians and Gaussian initial states, unstable parts give linear growth, stable parts bounded oscillations and metastable parts logarithmic growth. Numerical calculations extend the study to non-Gaussian states and non-quadratic Hamiltonians.
+
+hamiltonian: |-
+  The numerical examples use the two-mode model of [Eq. (80)][eq80],
+
+  $$
+  \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big).
+  $$
+
+  The free parameters are $\Delta$ and $U$, and the model conserves $\hat{n}_1 - \hat{n}_2$.
 
 papers:
   - arxiv: 1710.04279v2
@@ -94,13 +103,9 @@ notes:
 methods:
   - name: Hackl et al. (2018) · Method and code
     settings: |-
-      The two-mode model of [Eq. (80)][eq80],
+      The vacuum and twin-Fock curves follow the published panels, whereas the random states in Figs. 3 and 7 use independently drawn coefficients, and Fig. 7(a) exhibits a truncation dependence not seen in the paper.
 
-      $$
-      \hat{H}(\Delta, U) = \hat{n}_1 + \hat{n}_2 + \Delta\big(\hat{a}_1^\dagger \hat{a}_2^\dagger + \hat{a}_1 \hat{a}_2\big) + \frac{U}{2}\big(\hat{n}_1^2 + \hat{n}_2^2\big),
-      $$
-
-      conserves $\hat{n}_1 - \hat{n}_2$. For $U = 0$, the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each with multiplicity two, so the entropy of mode 1 grows linearly as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, grows logarithmically as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
+      For $U = 0$, the generator $K = \sigma h_b$ has eigenvalues $\pm\sqrt{\Delta^2 - 1}$, each with multiplicity two, so the entropy of mode 1 grows linearly as $\Lambda_A t$ with $\Lambda_A = 2\sqrt{\Delta^2 - 1}$ for $\Delta > 1$, grows logarithmically as $2\ln t$ at $\Delta = 1$, and oscillates for $\Delta < 1$.
 
       **Lines.** `observable.entanglement.boson_gaussian_entanglement_trajectory` evolves the covariance matrix with $e^{tK}$ and extracts the entropy from singular values so that the calculation remains finite even when $e^{2\lambda t}$ overflows, while `subsystem_lyapunov_rate` computes $(\Lambda_A, C_A)$ of [Theorems 1][thm1] and [2][thm2] from the Jordan chains of $K^{\mathsf T}$.
 

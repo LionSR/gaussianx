@@ -1,33 +1,19 @@
-title: Explore benchmarks
-intro: Search by paper, quantity, or value, and filter findings by difference type or performance.
+title: Find a result
+intro: Every figure, table and finding we compared, by system. Open a system, or search for a paper, quantity or value.
 search: Search
 placeholder: Paper, topic, or value
-more: More filters
 reset: Clear filters
 empty: No results match these filters.
 result: result
 results: results
 all: All
 kinds:
-  comparison: Comparison
-  table: Numerical table
-  note: Finding
-  task: Task
+  comparison: Figures and tables
+  note: Findings
+  table: Saved data
 filters:
+  kind: Show
   coverage: Coverage
-  provenance: Reference data
   reason: Difference type
-  performance: Performance
-  support: Performance evidence
-  work: Next step
-  system: System
-  target: Paper reference
   severity: Severity
   confidence: Confidence
-  evidence: Evidence
-  need: Contribution
-  kind: Record
-advanced: [system, target, severity, confidence, evidence, need, kind, support, provenance]
-requires:
-  target: system
-alphabetical: [system, target]

@@ -1,0 +1,20 @@
+---
+// Fold each section of a long page under its own heading.
+// gallery.js opens a `.fig-calculation` section when a link points into it.
+interface Props {
+  body: string;
+}
+const [lead, ...sections] = Astro.props.body.split(/(?=<h2 )/);
+---
+
+<Fragment set:html={lead} />
+<slot />
+{sections.map((section) => {
+  const end = section.indexOf("</h2>") + 5;
+  return (
+    <details class="fig-calculation">
+      <summary set:html={section.slice(0, end)} />
+      <Fragment set:html={section.slice(end)} />
+    </details>
+  );
+})}

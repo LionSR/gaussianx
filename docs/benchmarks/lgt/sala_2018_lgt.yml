@@ -6,7 +6,18 @@ nav_title: U(1) and SU(2) chains
 subtitle: String breaking
 
 intro: |-
-  On an open chain, Gauss’s law determines the electric field from the charges and the boundary field at one end, allowing the solver to replace the gauge links with long-range interactions between charges.
+  The paper studies static and dynamic aspects of string breaking in $\mathrm{U}(1)$ and $\mathrm{SU}(2)$ lattice gauge models in 1+1 dimensions.
+
+hamiltonian: |-
+  Fermions on an open chain couple to a gauge field $U_n$ on each link ([Eq. (1)][1805-eq1]):
+
+  $$
+  H = \varepsilon \sum_n \left(\boldsymbol{\phi}_n^\dagger U_n \boldsymbol{\phi}_{n+1} + \mathrm{H.c.}\right)
+  + m \sum_n (-1)^n \boldsymbol{\phi}_n^\dagger \boldsymbol{\phi}_n
+  + \frac{g^2}{2} \sum_n \mathbf{L}_n^2 .
+  $$
+
+  Here $\varepsilon$ is the hopping, $m$ the staggered mass, $g$ the gauge coupling and $\mathbf{L}_n$ the electric field. For $\mathrm{U}(1)$ the fermions have one component; for $\mathrm{SU}(2)$ they have two colors.
 
 papers:
   - arxiv: 1805.05190v2
@@ -16,6 +27,7 @@ papers:
     comparison: Figs. 1–6, Table I
     coverage: Static potentials and string breaking. Fig. 4 minimizes over one or two of the four parity sectors.
     references:
+      1805-eq1: S2.E1
       1805-fig1: S4.F1
       1805-fig2: S4.F2
       1805-fig3: S4.F3
@@ -74,6 +86,8 @@ notes:
 methods:
   - name: Sala et al. (2018) · Methods and code
     settings: |-
+      On an open chain, Gauss’s law determines the electric field from the charges and the boundary field at one end, allowing the solver to replace the gauge links with long-range interactions between charges.
+
       In 1+1 dimensions, the long-range interactions act on the densities or color charges of staggered Kogut–Susskind fermions. The $\mathrm{U}(1)$ Schwinger model uses fermionic Gaussian states, whereas the $\mathrm{SU}(2)$ ansatz with static external charges spans four parity sectors: the static driver searches $(s_1,s_2)=(-1,-1)$ at all lengths and $(+1,-1)$ at even lengths, while real-time evolution uses $(-1,-1)$.
 
       Although the current solver uses Optax L-BFGS with unitary Cayley retractions, the reported data were generated with Barzilai–Borwein descent on the same manifold using positive-semidefinite Gauss-law kernels (`obc` and reflection-symmetric `neutral_sym`). Real-time string breaking is integrated with fourth-order Runge–Kutta steps together with a division-free hybrid LU and SVD parity evaluation.
@@ -384,11 +398,11 @@ comparison:
         from `1805.05190`.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/sala_2018_lgt.md
-  digest: sha256:4383fa21bd2b5ad2
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:045e4118dec51506
 # The digest covers the record and these data files:
 #   benchmarks/lgt/fig1_u1_potential.csv
 #   benchmarks/lgt/fig2_3_u1_dynamics.csv

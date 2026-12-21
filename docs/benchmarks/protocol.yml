@@ -89,26 +89,7 @@ proposal: |-
 when_different: |-
   Use {tag:inferred} when an unconfirmed alternative setting reproduces the published result, and {tag:open} when multiple explanations fit or required inputs are missing (stating what evidence would distinguish them; a discrepancy alone does not imply an error in the paper).
 
-  For comparisons against laboratory measurements, see the [experimental comparison protocol](experiments/index.md#comparison-protocol).
-
-experiments: |-
-  **Numerical versus model error.** Distinguish solver error for a given Hamiltonian (discretization, basis cutoff, sampling) from model error against experiment (unmodeled terms, calibration, noise), and cite experimental measurements separately from published theory curves.
-
-  **Primary data and workflow.** Prefer released numerical tables (recording version, source, units, uncertainties, and checksums) over digitized figures; mark digitized values with extraction uncertainty, and mark figure–table conflicts inconclusive until resolved. Fix the observable, units, baseline, and comparison points before testing alternatives. Vary one assumption or numerical parameter at a time, validate any calibrated parameter on an independent observable without retuning, retain failed or disagreeing runs, and never stitch a composite curve from the closest method at each point. Keep experimental, sampling, discretization, and model-parameter uncertainties distinct.
-
-  | Method status | What to record |
-  |---|---|
-  | Resolved | Signed residual (prediction minus measurement) and stated uncertainty interval; if a discrepancy persists, mark {tag:open} and state the next discriminating check. |
-  | Inconclusive | Failed convergence checks, missing uncertainties, or ambiguous inputs; preserve diagnostics and exclude the point from agreement summaries. |
-  | No prediction | Retain the measurement and state why the method produces no prediction at that point. |
-
-  **Presentation and shared-set scoring.** Present published panels alongside predictions with consistent axes, units, and explicit clipping notes where needed. For each observable, score methods on the shared intersection $I$ of measurements where each compared method produces a resolved prediction, reporting $|I|$ and the mean absolute error in physical units:
-
-  $$
-  \frac{1}{|I|}\sum_{i\in I}\left|p_{mi}-y_i\right|,
-  $$
-
-  where $p_{mi}$ is the prediction and $y_i$ is the measurement. Exclude calibration curves from rankings, report no comparison when $I$ is empty and no ranking when only one method is eligible, and inspect signed residuals alongside interval counts rather than relying on MAE alone. Predictions against measurements without a published theory curve still use the same classifications ({tag:partial}, {tag:inferred}, {tag:matched}).
+  For comparisons against laboratory measurements, follow the [protocol for experiments](experiments/protocol.md).
 
 review: |-
   Reviewers verify the cited evidence against the task target and record an outcome with an evidence link: {tag:matched} closes a run, {tag:verified} closes a check or question, and all other outcomes remain open.

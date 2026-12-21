@@ -6,7 +6,16 @@ nav_title: Hubbard phases
 scope_note: The figures distinguish the published settings from alternatives suggested by other panels. Two density readings in Fig. 12 are incompatible with any Gaussian ground state.
 
 intro: |-
-  Three papers study the ordering of Gaussian states as the interaction changes sign, the energy gained by entangling four modes, and the evolution of spin correlations in a dissipative system.
+  The first paper presents numerical methods for generalized Hartree–Fock theory and benchmarks them on the two-dimensional Hubbard model with and without external confinement. The second applies variational wave functions beyond that theory to the same model. The third extends the time-dependent variational principle to dissipative dynamics, illustrated by a Hubbard chain subject to spin decoherence.
+
+hamiltonian: |-
+  The first study uses a square lattice with periodic boundaries ([Eq. (27)][1005-eq27]):
+
+  $$
+  H = t \sum_{\langle x,y\rangle,\sigma} a^\dagger_{x,\sigma} a_{y,\sigma} + u \sum_x \left(n_{x\uparrow} - \tfrac12\right)\left(n_{x\downarrow} - \tfrac12\right) + \mu \sum_{x,\sigma} n_{x,\sigma} .
+  $$
+
+  The trapped system ([Eq. (30)][1005-eq30]) has open boundaries, a position-dependent $\mu_x$ and the interaction $u\sum_x n_{x\uparrow}n_{x\downarrow}$. For both we use hopping $-t$, which matches the momentum distribution in [Fig. 8][1005-fig8]. On these lattices the sign of $t$ does not change energies, and only shifts momenta by $(\pi,\pi)$. The second study also writes the hopping as $-t$ ([Eq. (84)][1305-eq84]). The third uses hopping $J$ and the unshifted interaction on a chain, with jump operators $a^\dagger_{x,\uparrow}a_{x,\downarrow}$ at rate $\kappa$ ([Sec. V][1206-secv]).
 
 papers:
   - arxiv: 1005.5284v2
@@ -69,6 +78,7 @@ papers:
     comparison: Fig. 2
     coverage: The exact dynamics agrees at all 77 readings. A finite Gaussian projection interval accounts for all 1,017 Gaussian readings at positive times. Its value is inferred, and five initial values remain unexplained.
     references:
+      1206-secv: S5
       1206-fig2: S4.F2
 citation: |-
   C. V. Kraus and J. I. Cirac, *Generalized Hartree–Fock theory for interacting fermions in lattices: numerical methods*, New J. Phys. **12**, 113004 (2010), [arXiv:1005.5284](https://arxiv.org/abs/1005.5284); C. V. Kraus, M. Lewenstein, and J. I. Cirac, *Ground states of fermionic lattice Hamiltonians with permutation symmetry*, Phys. Rev. A **88**, 022335 (2013), [arXiv:1305.4577](https://arxiv.org/abs/1305.4577); C. V. Kraus and T. J. Osborne, *Time-dependent variational principle for dissipative dynamics*, Phys. Rev. A **86**, 062115 (2012), [arXiv:1206.3102](https://arxiv.org/abs/1206.3102).
@@ -1154,8 +1164,8 @@ comparison:
         All positive-time readings agree at an inferred projection interval $h=0.05$. The first Gaussian spin counts sum to less than four.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_hubbard.md
-  digest: sha256:1b7f889a4ac93b0d
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:ee8690993e67c839

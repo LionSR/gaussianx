@@ -7,7 +7,16 @@ nav_order: 40
 scope_note: The electronic solver uses {measurement:combined.local} sites, compared with {measurement:combined.paper} in the papers, while some mean-field and Gaussian checks use all {measurement:combined.paper}.
 
 intro: |-
-  GaussianX solves the electrons exactly on a small cluster and lets the phonons follow the charge. For longer systems, compare the [matrix product state approach](jiang_2026_ngsmps.md).
+  The first paper studies ground-state properties of the two-dimensional Hubbard–Holstein model and provides evidence for intervening phases between the spin- and charge-ordered states. The second investigates light-enhanced $d$-wave superconductivity in the same model when a pulsed laser suppresses a competing charge order.
+
+hamiltonian: |-
+  Electrons repel on site with strength $U$ and couple with strength $g$ to local phonons (second paper, [Eq. (1)][2101-eq1]):
+
+  $$
+  H = -t_h \sum_{\langle \mathbf{i}, \mathbf{j} \rangle, \sigma} \left(c_{\mathbf{i}\sigma}^\dagger c_{\mathbf{j}\sigma} + \mathrm{H.c.}\right) + U \sum_{\mathbf{i}} n_{\mathbf{i}\uparrow} n_{\mathbf{i}\downarrow} + g \sum_{\mathbf{i}\sigma} (a_{\mathbf{i}} + a_{\mathbf{i}}^\dagger)\, n_{\mathbf{i}\sigma} + \omega_0 \sum_{\mathbf{i}} a_{\mathbf{i}}^\dagger a_{\mathbf{i}} .
+  $$
+
+  The first paper ([Eq. (26)][1910-eq26]) writes the same model with the phonons in momentum space, and $t$ and $\omega$ for $t_h$ and $\omega_0$. The dimensionless couplings are $u = U/t_h$ and $\lambda = g^2/(\omega_0 t_h)$. In the second paper, the laser enters through the Peierls substitution, which multiplies each hopping term by a phase set by the vector potential $\mathbf{A}(t)$.
 
 papers:
   - arxiv: 1910.01792v3
@@ -18,6 +27,7 @@ papers:
     coverage: |-
       {measurement:combined.local} sites for NGSED. Selected checks use all {measurement:combined.paper}
     references:
+      1910-eq26: S3.E26
       1910-eq29: S3.E29
       1910-eq31: S3.E31
       1910-eqb9: A2.E40
@@ -45,6 +55,7 @@ papers:
     coverage: |-
       {measurement:cluster} for doped runs. [Fig. 5](electron_phonon/wang_2020_ngsed.md#note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5) uses all 8 sites with the pulse width open
     references:
+      2101-eq1: S2.E1
       2101-fig2: S3.F2
       2101-fig3: S4.F3
       2101-fig4: S5.F4
@@ -166,6 +177,8 @@ notes:
 methods:
   - name: Wang et al. (2020, 2021) · Methods and code
     settings: |-
+      GaussianX solves the electrons exactly on a small cluster and lets the phonons follow the charge. For longer systems, compare the [matrix product state approach](jiang_2026_ngsmps.md).
+
       The papers used multi-node Arnoldi runs on $4 \times 4$ clusters, where the electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. By contrast, our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry ($4{,}900$ states at half filling and $3{,}136$ when doped), along with a closed-shell ten-site cluster ($63{,}504$ states) for selected cuts.
 
       Each NGSED solve alternates a matter solve with a phonon step; the 1910.01792 data were computed with the earlier default cap of 120 steps (the library default is now 200). The excitation gaps stored for the 1910.01792 cuts do not depend on this cap at the points checked with `gap_steps.py`: on eight sites at $\omega = 5t$, $\lambda = 4$, and $u = 10$, the solve converges after 14 steps and gives $\Delta E/N = 0.011981\,t$ with caps of 40, 120, and 400 (and 18 steps, $0.003120\,t$ for all three at $u = 8.1$), equal to the stored values. The ten-site gaps of `fig2_hh_phase_diagram.py` converge more slowly at $\omega = t$: at $\lambda = 2$ and $u = 2.75$ (cold two-start solve), a cap of 40 steps gives $\Delta E/N = 0.070194\,t$, a cap of 120 stops unconverged at $0.069740\,t$, and a cap of 400 converges after 209 steps at $0.069740\,t$. Although the stored value ($0.069740\,t$) is unchanged at this resolution, a cold rerun of these cuts needs a cap above the current default of 200.

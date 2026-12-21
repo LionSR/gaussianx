@@ -1,115 +1,86 @@
 ---
 import Page from "../../components/Page.astro";
+import System from "../../components/System.astro";
 import Tags from "../../components/Tags.astro";
-import { visible } from "../../lib/catalog.ts";
-import { index } from "../../lib/site.ts";
+import { limitText, visible, worstFirst } from "../../lib/catalog.ts";
+import { index, topics } from "../../lib/site.ts";
 import { explorer } from "../../lib/search.ts";
-import { markup, url } from "../../lib/markup.ts";
-const { records, filters, spec } = explorer(index);
+import { markup, slug, url } from "../../lib/markup.ts";
+const { records, filters, kinds, spec } = explorer(index);
+const bySystem = Object.groupBy(records, (row) => row.system);
+const headings = topics.map((t) => ({ text: t.title, slug: slug(t.title), depth: 2 }));
 ---
 
-<Page title={spec.title} search={false}>
+<Page title={spec.title} headings={headings} search={false}>
   <Fragment set:html={markup(spec.intro, "docs/benchmarks/explore.md")} />
-  <p class="bench-meta">
-    <a href="../data.json">Download index (JSON)</a>
-  </p>
-  <div class="bench-explorer not-content">
-    <form class="bench-filters" role="search" hidden>
-      {[false, true].map((extra) => (
-        <div class="bench-fields fields" id={extra ? "extra-fields" : undefined} hidden={extra}>
-          {!extra && (
-            <label>
-              {spec.search}
-              <input type="search" name="find" placeholder={spec.placeholder} />
-            </label>
-          )}
-          {filters
-            .filter((f) => spec.advanced.includes(f.name) === extra)
-            .map((field) => (
-              <label>
-                {field.title}
-                <select name={field.name} data-requires={spec.requires[field.name]}>
-                  <option value="">{spec.all}</option>
-                  {field.options.map(([value, name]) => (
-                    <option value={value}>{name}</option>
-                  ))}
-                </select>
-              </label>
+  <form class="bench-filters not-content" role="search" hidden>
+    <div class="fields">
+      <label>
+        {spec.search}
+        <input type="search" name="find" placeholder={spec.placeholder} />
+      </label>
+      {filters.map((field) => (
+        <label>
+          {field.title}
+          <select name={field.name}>
+            <option value="">{spec.all}</option>
+            {field.options.map(([value, name]) => (
+              <option value={value}>{name}</option>
             ))}
-        </div>
+          </select>
+        </label>
       ))}
-      <div class="bench-actions toolbar">
-        <button type="button" aria-expanded="false" aria-controls="extra-fields">
-          {spec.more}
-        </button>
-        <button type="reset">{spec.reset}</button>
-      </div>
-    </form>
-    <p>
+    </div>
+    <p class="toolbar">
       <output
-        tabindex="-1"
         aria-live="polite"
         data-empty={spec.empty}
         data-one={spec.result}
         data-many={spec.results}
-      >
-        {records.length} {spec.results}
-      </output>
+      />
+      <button type="reset">{spec.reset}</button>
     </p>
-    {["above", "below"].map((position) => (
-      <>
-        <nav
-          class="bench-actions bench-pages toolbar"
-          aria-label={`Results ${position} list`}
-          hidden
-        >
-          <button type="button" data-move="-1" aria-controls="bench-results">
-            Previous page
-          </button>
-          <span></span>
-          <button type="button" data-move="1" aria-controls="bench-results">
-            Next page
-          </button>
-        </nav>
-        {position === "above" && (
-          <ol class="bench-records" id="bench-results">
-            {records.map((row) => (
-              <li data-fields={JSON.stringify(row.fields)} data-search={row.search}>
-                <div class="bench-record toolbar">
-                  <a href={url("benchmarks/" + row.url)}>
-                    {index.systems[row.system]} · {row.label}
-                  </a>
-                  <span class="bench-tags">
-                    <Tags codes={visible(row.tags, "explore")} />
-                  </span>
+  </form>
+  {topics.map((topic) => (
+    <section class="bench-topic">
+      <h2 id={slug(topic.title)}>{topic.title}</h2>
+      {topic.systems.map((page) => (
+        <System page={page} count={bySystem[page.illustration]!.length} unit={spec.result}>
+          {Object.entries(kinds).map(([kind, title]) => {
+            const rows = bySystem[page.illustration]!.filter((row) => row.kind === kind).sort(
+              worstFirst,
+            );
+            return (
+              rows.length > 0 && (
+                <div class="bench-kind">
+                  <h3>{title}</h3>
+                  <ul class="bench-records">
+                    {rows.map((row) => (
+                      <li
+                        class="bench-record toolbar"
+                        data-entry
+                        data-fields={JSON.stringify(row.fields)}
+                        data-search={[row.search, row.detail, ...row.limits.map(limitText)].join(
+                          " ",
+                        )}
+                      >
+                        <div>
+                          <a href={url("benchmarks/" + row.url)}>{row.label}</a>{" "}
+                          {row.summary && (
+                            <span class="bench-meta" set:html={markup(row.summary, page, true)} />
+                          )}
+                        </div>
+                        <Tags codes={visible(row.tags, "explore")} />
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                {!!(row.refs.length || row.limits.length || row.detail) && (
-                  <p>
-                    {row.refs.length > 0 && (
-                      <span class="bench-targets">
-                        {row.refs.map((ref, i) => (
-                          <>
-                            {i > 0 && " · "}
-                            <span>
-                              arXiv:{ref.version}
-                              {row.label !== ref.label && " " + ref.label}
-                            </span>
-                          </>
-                        ))}
-                      </span>
-                    )}
-                    {!!row.refs.length && !!(row.limits.length || row.detail) && " · "}
-                    <Tags limits={row.limits} />
-                    {!!row.limits.length && row.detail && " · "}
-                    {row.detail}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </>
-    ))}
-  </div>
-  <script src="../../../javascripts/benchmarks.js"></script>
+              )
+            );
+          })}
+        </System>
+      ))}
+    </section>
+  ))}
+  <script src="../../../javascripts/explore.js"></script>
 </Page>

@@ -3,16 +3,16 @@ import Page from "../../components/Page.astro";
 import BenchmarkContent from "../../components/BenchmarkContent.astro";
 import Cite from "../../components/Cite.astro";
 import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
-import Method from "../../components/Method.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
 import { pages, tasks } from "../../lib/site.ts";
-import { visible } from "../../lib/catalog.ts";
+import { cite, readable, scores, visible, worstFirst } from "../../lib/catalog.ts";
 import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
 import { plain } from "../../lib/search.ts";
 import { markup, slug, url } from "../../lib/markup.ts";
 import { repo } from "../../lib/files.ts";
+import { collection, picture } from "../../media/gallery.ts";
 export function getStaticPaths() {
   return Object.values(pages).map((p) => ({
     params: { slug: p.slug },
@@ -20,21 +20,28 @@ export function getStaticPaths() {
   }));
 }
 const page = pages[Astro.props.key];
-const { audit, experiment_group: group, results, methods } = page;
+const { audit, results, methods } = page;
 const citation = recordCitation(page, tasks);
 const md = (s: string) => markup(s, page);
 const inline = (s: string) => markup(s, page, true);
-const figures = page.content.flatMap((b) => (b.figure ? [b.figure] : []));
-const captions = figures.flatMap(({ paper, calculation, task }) =>
-  paper?.caption && (calculation || task) ? [paper] : [],
-);
+const findings = page.notes.toSorted(worstFirst);
+const plate = collection.plates[page.illustration];
+const differences = page.scope_note || findings.length > 0;
 const headings = [
+  { slug: "introduction", depth: 2, text: "Introduction" },
   { slug: "results", depth: 2, text: "Results" },
   ...results.flatMap((b) =>
     b.section && (b.level ?? 2) === 2
-      ? [{ slug: b.id ?? slug(b.section), depth: 3, text: plain(b.section) }]
+      ? [
+          {
+            slug: b.id ?? slug(b.section),
+            depth: 3,
+            text: plain(readable(b.section, page.papers)),
+          },
+        ]
       : [],
   ),
+  ...(differences ? [{ slug: "differences", depth: 2, text: "Differences from the paper" }] : []),
   { slug: "methods", depth: 2, text: "Methods" },
 ];
 ---
@@ -44,11 +51,6 @@ const headings = [
   headings={headings}
   head={citationMeta(citation, url(bibPath(page.slug)), url(jsonPath(page.slug)))}
 >
-  {group && (
-    <p>
-      <strong>{group} group</strong> · <Fragment set:html={inline(page.citation)} />
-    </p>
-  )}
   {page.source_data && (
     <p class="bench-meta">
       Source data
@@ -60,68 +62,46 @@ const headings = [
       ))}
     </p>
   )}
+  <h2 id="introduction">Introduction</h2>
   {page.intro && <Fragment set:html={md(page.intro)} />}
+  {page.hamiltonian && <Fragment set:html={md(page.hamiltonian)} />}
+  {plate && <figure class="doc-figure" set:html={picture(plate, true)} />}
   <div class="bench-meta">
-    {page.scope_note && (
+    {page.papers.map((paper) => (
       <p>
-        {page.papers.length === 1 && (
-          <Tags codes={visible(page.papers[0].tags, "papers")} />
-        )}{" "}
-        <Fragment set:html={inline(page.scope_note)} />
+        <Tags codes={visible(paper.tags, "papers")} />{" "}
+        <a href={"https://arxiv.org/abs/" + paper.arxiv}>{cite(paper)}</a> · {paper.comparison}
       </p>
-    )}
-    {(page.papers.length > 1 || !page.scope_note) &&
-      page.papers.map((paper) => (
-        <p>
-          <Tags codes={visible(paper.tags, "papers")} />{" "}
-          <a href={"https://arxiv.org/abs/" + paper.arxiv}>{paper.authors}</a> · {paper.comparison}
-        </p>
-      ))}
+    ))}
     <Costs page={page} />
   </div>
   <h2 id="results">Results</h2>
   <BenchmarkContent page={page} blocks={results} />
 
-  <h2 id="methods">Methods</h2>
-  {!group && <p set:html={inline(page.citation)} />}
-  {page.conventions && <Fragment set:html={md(page.conventions)} />}
-  {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
-  <BenchmarkContent page={page} blocks={methods} />
-  {figures.map(({ paper, calculation, details }) => (
+  {differences && (
     <>
-      {calculation?.implementation && <Method page={page} id={calculation.implementation} />}
-      {details?.map((d) => (
-        <details>
-          <summary>
-            {paper?.source ?? calculation?.label} · {d.title}
-          </summary>
-          <Fragment set:html={md(d.body)} />
-        </details>
-      ))}
-    </>
-  ))}
-  {page.notes.length > 0 && (
-    <>
-      <h3>Checks</h3>
-      {page.notes.map((note) => (
+      <h2 id="differences">Differences from the paper</h2>
+      {page.scope_note && <p set:html={inline(page.scope_note)} />}
+      {findings.some((note) => scores(note.tags ?? []).severity) && (
+        <p class="bench-meta">
+          <a href={url("benchmarks/protocol/#scoring-criteria")}>Severity</a> runs from 1, a minimal
+          effect, to 5, a changed conclusion. Confidence runs from 1, a first indication, to 5,
+          independent checks that agree.
+        </p>
+      )}
+      {findings.map((note) => (
         <Finding page={page} note={note} />
       ))}
     </>
   )}
-  {captions.length > 0 && (
-    <details>
-      <summary>Original captions</summary>
-      {captions.map((paper) => (
-        <>
-          <a href={page.urls[paper.ref]}>{paper.source}</a>
-          <Fragment set:html={md(paper.caption!)} />
-        </>
-      ))}
-    </details>
-  )}
+
+  <h2 id="methods">Methods</h2>
+  <p set:html={inline(page.citation)} />
+  {page.conventions && <Fragment set:html={md(page.conventions)} />}
+  {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
+  <BenchmarkContent page={page} blocks={methods} />
   <Cite citation={citation} />
   <p class="bench-meta">
-    <a href={url("benchmarks/protocol/#classifying-a-reproduction")}>Classification criteria</a> ·{" "}
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
     {audit && (
       <>

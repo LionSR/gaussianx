@@ -1,7 +1,6 @@
-# Strong-coupling and finite-temperature Bose polarons near the BEC transition
+# Bose polarons at strong coupling and finite temperature
 
-- **Status:** `open` (fact-checked against literature and repository files, 2026-12-21)
-- **Domain:** Ultracold quantum gases, continuum Bose polarons, Efimov few-body-to-many-body crossover, finite-temperature injection and ejection spectroscopy
+An impurity that strongly attracts the bosons around it may stay a single dressed particle or bind them into a cluster. Experiments also disagree on what heating does: one method sees the spectral line narrow, another sees it broaden. A single calculation covering both methods, from low temperature to above condensation, could settle this. The figure shows the zero-temperature starting point.
 
 ## 1. Disputed claim
 

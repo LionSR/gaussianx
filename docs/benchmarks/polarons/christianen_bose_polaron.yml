@@ -6,7 +6,19 @@ nav_order: 10
 scope_note: The 2022 cloud calculation omits the unstable branch, the 2023 cluster profiles use a different basis, and in the 2016 Fig. 4(b) the self-consistent T-matrix is iterated once.
 
 intro: |-
-  A mobile impurity recoils when it exchanges momentum with the gas. In the impurity’s rest frame, `gaussianx` treats that recoil as an interaction between excitations of the condensate.
+  The papers study an impurity immersed in a Bose–Einstein condensate, which forms a Bose polaron. They examine the impact of the Efimov effect, the interplay between the impurity-mediated attraction of the bosons and their intrinsic repulsion, and the dynamics of the polaron near a Feshbach resonance.
+
+hamiltonian: |-
+  An impurity with position $\hat{\mathbf{R}}$, momentum $\hat{\mathbf{P}}$ and mass $M$ interacts with bosons of mass $m$ in three dimensions ([Eq. (1)][2108-eq1]):
+
+  $$
+  \begin{aligned}
+  \hat{\mathcal{H}}_0 ={}& \int d\mathbf{k}\, \frac{\mathbf{k}^2}{2m} \hat a_{\mathbf{k}}^\dagger \hat a_{\mathbf{k}} + \frac{\hat{\mathbf{P}}^2}{2M} + g \int d\mathbf{r}\, \delta(\mathbf{r} - \hat{\mathbf{R}})\, \hat a_{\mathbf{r}}^\dagger \hat a_{\mathbf{r}} \\
+  &+ \frac{g_B}{2} \int\!\!\int d\mathbf{r}\, d\mathbf{r}'\, \delta(\mathbf{r} - \mathbf{r}')\, \hat a_{\mathbf{r}'}^\dagger \hat a_{\mathbf{r}}^\dagger \hat a_{\mathbf{r}'} \hat a_{\mathbf{r}} .
+  \end{aligned}
+  $$
+
+  Here $\int d\mathbf{k}$ stands for $\int d^3k/(2\pi)^3$, and $g$ and $g_B$ are the impurity–boson and boson–boson couplings. The 2022 paper and the 2016 paper ([Eq. (1)][1604-eq1]) treat the bosons in the Bogoliubov approximation. The 2023 paper replaces the contact interactions by potentials $V_{IB}$ and $V_{BB}$, and includes a chemical potential $\mu_B$ and the energy offset of the background condensate ([Eq. (1)][2306-eq1]).
 
 papers:
   - arxiv: 2108.03175v1
@@ -17,6 +29,7 @@ papers:
     coverage: Bose polarons and three-body thresholds for six atomic species. Fig. 7 omits unstable branches.
     references:
       2108-eq33: S3.E33
+      2108-eq1: S2.E1
       2108-fig2: S3.F2
       2108-fig3: S3.F3
       2108-fig4: S3.F4
@@ -34,6 +47,7 @@ papers:
       Fig. 4 uses a momentum grid in place of Gaussian orbitals. The peaks are taller. Fig. 6 differs at two of six endpoints.
     references:
       2306-eq44: S6.E44
+      2306-eq1: S2.E1
       2306-eq91: A3.E91
       2306-fig1: S1.F1
       2306-fig2: S4.F2
@@ -162,7 +176,7 @@ notes:
 methods:
   - name: Christianen et al. (2022, 2023), Shchadilova et al. (2016) · Methods and code
     settings: |-
-      The Lee–Low–Pines transformation takes an impurity of mass $M$ into its rest frame in a 3D Bose–Einstein condensate of atoms with mass $m$ and density $n_0$, where the recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ acts as a quartic interaction across all momenta that couples neighboring angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
+      The Lee–Low–Pines transformation takes the impurity into its rest frame in a condensate of density $n_0$, where the recoil term $\frac{1}{2M}(\sum_{\mathbf{k}} \mathbf{k}\,b_{\mathbf{k}}^\dagger b_{\mathbf{k}})^2$ acts as a quartic interaction across all momenta that couples neighboring angular-momentum channels $\ell \leftrightarrow \ell \pm 1$.
 
       We compare **7/7 numerical figures and Table I** from `arXiv:2108.03175` and **13/13 numerical figures** from `arXiv:2306.09075`, including Fig. 13 in Appendix C. At zero density we check the exact tangent-space identity $T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$.
 

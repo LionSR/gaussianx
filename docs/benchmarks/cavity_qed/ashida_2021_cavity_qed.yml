@@ -7,7 +7,16 @@ scope_note: |-
   Although the captions of Figs. 1 and 2 state a lattice depth of $v=5$, the plotted energies follow $v=5/16$, which is the value used in this calculation.
 
 intro: |-
-  A unitary transformation absorbs the coupling between a charge and a cavity mode into a displacement of the charge’s position. In this frame, only a few photon states are needed at any coupling strength, so small Hamiltonian matrices suffice to obtain the spectrum.
+  The paper proposes a nonperturbative approach to light–matter correlations at all interaction strengths. It applies the approach to models of electrons in a crystal potential and electric dipoles interacting with a cavity mode.
+
+hamiltonian: |-
+  One particle of mass $m$ in a potential $V$ couples to a cavity mode of frequency $\omega_c$ with strength $g$. In the Coulomb gauge, after a Bogoliubov transformation of the photon ([Eq. (2)][eq2]),
+
+  $$
+  \hat{H}_{\mathrm{C}} = \frac{\hat{p}^2}{2m} + V(x) - g x_\Omega\, \hat{p}\, (\hat{b} + \hat{b}^\dagger) + \hbar\Omega\, \hat{b}^\dagger \hat{b},
+  $$
+
+  with $\Omega=\sqrt{\omega_c^2+2g^2}$ and $x_\Omega=\sqrt{\hbar/m\Omega}$. This is the paper’s many-electron Hamiltonian written for one particle.
 
 papers:
   - arxiv: 2010.03583v3
@@ -83,14 +92,14 @@ notes:
 methods:
   - name: Ashida, İmamoğlu & Demler (2021) · Method and code
     settings: |-
-      One particle of mass $m$ couples to a cavity mode of frequency $\omega_c$ with strength $g$. After a Bogoliubov transformation of the photon, the Coulomb-gauge Hamiltonian is $\hat p^2/2m + V(x) - g x_\Omega\,\hat p\,(\hat b + \hat b^\dagger) + \hbar\Omega\,\hat b^\dagger\hat b$ with $\Omega=\sqrt{\omega_c^2+2g^2}$ and $x_\Omega=\sqrt{\hbar/m\Omega}$ ([Eq. (2)][eq2]). The transformation $\hat U=\exp(-i\xi_g\hat p\hat\pi/\hbar)$ with $\hat\pi=i(\hat b^\dagger-\hat b)$ and $\xi_g=g x_\Omega/\Omega$ ([Eq. (3)][eq3]) gives the asymptotically decoupled (AD) Hamiltonian of [Eq. (5)][eq5],
+      A unitary transformation absorbs the coupling between the charge and the cavity mode into a displacement of the charge’s position. The transformation $\hat U=\exp(-i\xi_g\hat p\hat\pi/\hbar)$ with $\hat\pi=i(\hat b^\dagger-\hat b)$ and $\xi_g=g x_\Omega/\Omega$ ([Eq. (3)][eq3]) gives the asymptotically decoupled (AD) Hamiltonian of [Eq. (5)][eq5],
 
       $$
       \hat H_U = \frac{\hat p^2}{2m_{\mathrm{eff}}} + V(x+\xi_g\hat\pi) + \hbar\Omega\,\hat b^\dagger\hat b,
       \qquad m_{\mathrm{eff}} = m\left[1+2(g/\omega_c)^2\right].
       $$
 
-      Following the paper, we diagonalize $\hat H_U$ numerically. For the periodic lattice $V=v[1+\cos(2\pi x/d)]$, the calculation uses plane waves at fixed crystal momentum combined with photon Fock states; for the double well $V=-\lambda x^2/2+\mu x^4/4$, it uses the lowest eigenstates of the bare matter Hamiltonian on a sine grid. The Coulomb gauge and the Power–Zienau–Woolley (PZW) frame of [Eq. (S31)][eqs31] are implemented independently, and their converged spectra agree with the AD frame. A product of a Bloch state and a squeezed photon vacuum (`BosonGaussian`) provides a variational upper bound on the lowest band.
+      In this frame, only a few photon states are needed at any coupling strength, so small Hamiltonian matrices suffice to obtain the spectrum. Following the paper, we diagonalize $\hat H_U$ numerically. For the periodic lattice $V=v[1+\cos(2\pi x/d)]$, the calculation uses plane waves at fixed crystal momentum combined with photon Fock states; for the double well $V=-\lambda x^2/2+\mu x^4/4$, it uses the lowest eigenstates of the bare matter Hamiltonian on a sine grid. The Coulomb gauge and the Power–Zienau–Woolley (PZW) frame of [Eq. (S31)][eqs31] are implemented independently, and their converged spectra agree with the AD frame. A product of a Bloch state and a squeezed photon vacuum (`BosonGaussian`) provides a variational upper bound on the lowest band.
 
       All numerical values use units of $\omega_c=\hbar=m=1$.
     modules: |-

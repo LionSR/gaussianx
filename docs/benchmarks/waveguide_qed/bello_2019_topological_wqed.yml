@@ -7,7 +7,16 @@ subtitle: An atom in a band gap
 scope_note: All eight numerical figures use the published parameters and system sizes, whereas only the SSH row of Table S1 (which compares four baths) is computed here.
 
 intro: |-
-  An emitter tuned into a band gap of a dimerized cavity chain cannot radiate and instead binds a localized photon. In the middle of the gap, the photon sits on one sublattice and on one side of the emitter, so two emitters interact only in one spatial order.
+  The paper studies quantum emitters coupled to a photonic analogue of the Su–Schrieffer–Heeger model. When the emitter frequency lies in the band gap, a bound state forms around the emitter and mediates interactions between emitters. In the middle of the gap, the photon sits on one sublattice and on one side of the emitter, so two emitters interact only in one spatial order.
+
+hamiltonian: |-
+  Emitters with detuning $\Delta$ from the cavity frequency couple with strength $g$ to single sites of a chain of cavities whose hoppings alternate between $J(1+\delta)$ and $J(1-\delta)$ (Eqs. [(1)][eq1], [(3) and (4)][eq3]):
+
+  $$
+  H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
+  $$
+
+  Here $c_{x_m}$ is $a_{x_m}$ or $b_{x_m}$, depending on the sublattice to which emitter $m$ couples, and $\sigma^m_{\mu\nu} = \lvert\mu\rangle_m\langle\nu\rvert$. Energies are measured from the cavity frequency.
 
 papers:
   - arxiv: 1811.04390v2
@@ -16,6 +25,8 @@ papers:
     comparison: Figs. 2–5, S2–S5
     coverage: Bound states, disorder, directional coupling, a 20-spin phase diagram, scattering and finite baths at the published sizes. Table S1 is limited to its SSH row. The amplitude scale in Fig. 3A, the fit in Fig. 3B and the chemical potentials in Fig. 4B are inferred.
     references:
+      eq1: S2.E1
+      eq3: S2.EGx1
       eq6: S2.E6
       eq7: S2.E7
       eq10: S3.E10
@@ -173,12 +184,6 @@ notes:
 methods:
   - name: Bello et al. (2019) · Method and code
     settings: |-
-      An emitter with transition frequency $\Delta$ couples with strength $g$ to one site of a chain of cavities whose hoppings alternate between $J(1+\delta)$ and $J(1-\delta)$:
-
-      $$
-      H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
-      $$
-
       Photons propagate in two bands, $2\lvert\delta\rvert J \le \lvert\omega\rvert \le 2J$. `gaussianx.models.topological_wqed` evaluates the bath Green's functions in closed form, solves the pole equations for the bound states in the three gaps, integrates the branch-cut detours by Gauss–Legendre quadrature, and diagonalizes finite chains for comparison. The effective spin chain of [Eq. (16)][eq16] is solved by Lanczos iteration in sectors of fixed magnetization.
     modules: |-
       `gaussianx.models.topological_wqed`, `gaussianx.fock` (`SpinFock`, `evolve`), `gaussianx.solvers` (`newton`, `scan_roots`), `gaussianx.quadrature`, `gaussianx.geometry.krylov` · **Benchmark script:** [reproduce_1811_04390.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/topological_wqed/reproduce_1811_04390.py)

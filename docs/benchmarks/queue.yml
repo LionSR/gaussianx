@@ -1,20 +1,11 @@
 # yaml-language-server: $schema=https://sirui-lu.com/gaussianx/benchmarks/queue.schema.json
-title: Reproduction queue
+title: Open tasks
 
 intro: |-
-  Choose a task to see what the paper reports and what still needs checking. You can share a finding on GitHub with a citation or a single row of data.
-
-groups:
-  electron-phonon: Electron–phonon models
-  impurities: Impurity screening and transport
-  resolution: Bath resolution and lattice size
-  basis: Basis size, sampling and timing
-  waveguide-qed: Cavity and waveguide QED
-  cavity: Cavity modes and light–matter coupling
+  Each task says what the paper reports and what still needs checking. A citation or a single row of data is enough to help. [What to report](protocol.md#what-to-report).
 
 runs:
   knoerzer-ions:
-    group: electron-phonon
     page: trapped-ions
     anchor: figure-2-spinholstein-phase-diagram
     refs: [fig2, figs6(b)]
@@ -30,7 +21,6 @@ runs:
     compare: Finish the remaining 257 incomplete points of the 48-ion Fig. 2 scan (and tighten the 18 complete points whose lowest start did not reach gtol), tighten the Fig. S6 gradient residuals below gtol, and extend the wall fit toward 400 ions using nested Pfaffian updates.
 
   kraus-trap-maps:
-    group: resolution
     page: hubbard
     anchor: fig-15-10055284-trap-center-density-phase-maps-n_mathrmcenteru-mu
     refs: [1005-fig15, 1005-fig17, 1005-fig21]
@@ -52,7 +42,6 @@ runs:
       limits: The stated ramp rate leaves discrepancies. At two attractive points the minimum gives a central density below the Fig. 15 interval. None of 24 additional descents explains both density and pairing. Two inferred pairing values at zero interaction are incompatible with stationarity.
 
   kraus-table1-rerun:
-    group: resolution
     page: hubbard
     anchor: table-i-13054577-10times-10-repulsive-hubbard-energies-and-pairing-witness-mathcalmrho
     refs: [1305-tablei, 1305-fig2]
@@ -72,7 +61,6 @@ runs:
       limits: At $U=6$, $N=98$ the primary search gives $-209.92783t$. A separate search at fixed spin populations gives $-209.92822t$. Neither state accounts for the complete spin profiles in Fig. 2.
 
   guo-dicke-echo:
-    group: electron-phonon
     page: nonuniform-dicke
     anchor: guo-fig1
     refs: [fig1(g)]
@@ -89,7 +77,6 @@ runs:
     compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times, and identify where the variational trace departs from the two-cluster reference.
 
   mei-uniform-chain:
-    group: electron-phonon
     page: rabi
     anchor: rabi-scaling
     refs: [figs5]
@@ -102,7 +89,6 @@ runs:
     compare: Check whether the longer chains follow the same scaling curve near the transition.
 
   wang-equilibrium:
-    group: electron-phonon
     page: charge-order
     anchor: arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t
     refs:
@@ -140,7 +126,6 @@ runs:
       observable stage (moments and pair correlations).
 
   wang-pump:
-    group: electron-phonon
     page: charge-order
     anchor: companion-benchmark-td-ngsed-pump-dynamics-arxiv210103495
     refs: [2101-fig2, 2101-fig3, 2101-fig4, 2101-fig6, 2101-fig7, 2101-fig8]
@@ -165,7 +150,6 @@ runs:
       the lowest state, as the paper does, and check its charge and spin order first.
 
   jiang-stripes:
-    group: electron-phonon
     page: cylinder
     anchor: arxiv260708176-fig-2-1d-macroscopic-phase-separation-and-luttinger-liquid-correlations
     refs: [fig2, fig3, fig4, fig5, fig6]
@@ -190,7 +174,6 @@ runs:
       minutes per solve already for a 16-site chain at bond dimension 32.
 
   jiang-gallery-converged:
-    group: electron-phonon
     page: cylinder
     anchor: arxiv260708176-fig-9-appendix-b2-torus-benchmark-ngs-mps-vs-ngs-ed
     refs: [fig1, fig3, fig9, fig11]
@@ -230,7 +213,6 @@ runs:
         impose the translation-invariant NGS-MPS* restriction of panels (a, c).
 
   ashida-screening:
-    group: impurities
     page: kondo
     anchor: arxiv180105825-fig-2-kondo-screening-length-scaling-and-universal-cloud-collapse
     refs: [1801-fig1, 1801-fig2, 1801-fig3, 1801-fig4]
@@ -263,7 +245,6 @@ runs:
         by 0.06-0.16 e^2/h; Figs. 1(a) and 2(b) appear to plot folded sums of the correlations.
 
   ashida-transport:
-    group: impurities
     page: kondo
     anchor: arxiv180203861-fig-8-steady-state-current-plateaus-across-bias-potentials
     refs: [1802-fig7, 1802-fig8, 1802-fig9, 1802-fig10]
@@ -276,7 +257,6 @@ runs:
     compare: Recover the reported GPU traces, fill missing biases and compare both curves with the paper.
 
   shi-pulses:
-    group: impurities
     page: junction
     anchor: figure-7-pure-anderson-nonlinear-dc-differential-conductance-g-0
     refs: [fig7, fig8, fig9, fig10, fig11]
@@ -307,7 +287,6 @@ runs:
         (rerun queued as shi-pulses-g0-rerun).
 
   shi-pulses-g0-rerun:
-    group: impurities
     page: junction
     anchor: figure-8-pure-anderson-thz-pulse-transient-current-and-occupation-g-0
     refs: [fig8, fig9]
@@ -322,7 +301,6 @@ runs:
     tags: [convergence]
 
   shi-rlm-zero-mode:
-    group: impurities
     page: junction
     anchor: figure-12-appendix-e-tight-binding-resonant-level-model-under-a-thz-pulse
     refs: [fig12]
@@ -339,7 +317,6 @@ runs:
     tags: [convention]
 
   wei-transitions:
-    group: impurities
     page: josephson
     anchor: fig-1d-e-1d-and-2d-ysr-singletdoublet-transitions-and-phase-boundaries
     refs: [fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10]
@@ -357,7 +334,6 @@ runs:
     tags: [size]
 
   boutin-screening:
-    group: impurities
     page: screening
     anchor: figure-4-siam-screening-cloud-collapse-and-exponential-kondo-length-scaling
     refs: [fig4, fig5, fig6, fig7]
@@ -377,7 +353,6 @@ runs:
       Figs. 1–3 already run at the published L = 500 (see the record). Use `--cluster` to check the collapse of the screening curves. Compare the exponents and screening lengths of Figs. 4 and 7 with the captions. The `--cluster` 2CK runs use 2L = 200. The published 2L = 400 at R = 25 takes 101 s per optimizer step on 2 CPU cores with the upper-triangle pair evaluation of PR #213, about 3,430 steps in all; it is running, and will continue from its checkpoint after the cluster maintenance of 22–24 December 2026. All SGS points are fixed-budget runs: quote the paper-size values with the drift band the record's note measures at local size (energies below 1e-4 relative; xi_K and the 2CK sign-change coupling g* fall with budget, so the fixed-budget values are upper estimates), and the exponents with their spread over fit windows.
 
   bravyi-lower-bound:
-    group: impurities
     page: impurity-rank
     anchor: bravyi-2017-fig-2
     refs: [fig2]
@@ -394,7 +369,6 @@ runs:
     compare: Compute the semidefinite lower bound and plot the separation for one and two Gaussian states. Check that the rank-2 separation stays below $2\times10^{-6}$.
 
   ashida-magnetization:
-    group: resolution
     page: rydberg
     anchor: 1905-fig4
     refs: [1905a-fig4]
@@ -415,7 +389,6 @@ runs:
       known (question rydberg-spin-traces).
 
   ashida-revivals:
-    group: resolution
     page: rydberg
     anchor: 1905b-fig1
     refs: [1905b-fig1, 1905b-fig3]
@@ -434,7 +407,6 @@ runs:
       potentials (question rydberg-spin-traces).
 
   dolgirev-ramsey:
-    group: resolution
     page: fermi-polaron
     anchor: 2008-fig3
     refs: [2008-fig3(c–f)]
@@ -456,7 +428,6 @@ runs:
     compare: Compare the time traces and peak positions at both momenta.
 
   dolgirev-collective-mode:
-    group: resolution
     page: fermi-polaron
     anchor: 2008-fig1
     refs: [2008-fig1(b–e), 2008-fig10]
@@ -471,7 +442,6 @@ runs:
       the equal-mass collective peak settles at 0.690 or 0.720 against the paper's 0.71.
 
   kraus-spin-profile:
-    group: resolution
     page: hubbard
     anchor: fig-10-10055284-equal-time-spinspin-correlation-function-cmathbfy
     refs: [1005-fig10, 1005-fig11]
@@ -494,7 +464,6 @@ runs:
       limits: The paper does not specify these axes. The peak for $u=10$ is above the displayed range.
 
   wahl-bulk:
-    group: resolution
     page: chiral
     anchor: wahl-2014-fig-2
     refs: [1405-fig2]
@@ -507,7 +476,6 @@ runs:
     compare: Compare the axial and diagonal slopes with the paper's exponent and check them against the other grid sizes.
 
   wahl-disorder:
-    group: resolution
     page: chiral
     anchor: wahl-2014-fig-5
     refs: [1405-fig5]
@@ -522,7 +490,6 @@ runs:
     compare: Fit an exponential plus a constant and compare the extrapolated value with the paper.
 
   wahl-entropy:
-    group: resolution
     page: chiral
     anchor: wahl-2014-fig-9
     refs: [1405-fig9]
@@ -539,7 +506,6 @@ runs:
     compare: Fit the area-law coefficient at evenly spaced circumferences.
 
   wahl-edge:
-    group: resolution
     page: chiral
     anchor: wahl-2014-fig-10
     refs: [1405-fig10]
@@ -552,7 +518,6 @@ runs:
     compare: Compare the long-distance slopes after normalizing each inverse Fourier transform.
 
   rodriguez-projection:
-    group: basis
     deferred: >-
       The saved bases already test spin and lattice projection on a 4 × 4 square. Revisit the remaining
       convergence questions if a prediction requires more accurate projected energies.
@@ -569,7 +534,6 @@ runs:
     compare: Match each published basis, and compare energy per site in Table I and total energy in Table II after symmetry projection.
 
   rodriguez-uncapped:
-    group: basis
     deferred: >-
       The existing calculations establish the dependence on the starting determinant and the iteration cap.
       Reopen this comparison only if a prediction requires converged projected correlations.
@@ -587,7 +551,6 @@ runs:
     compare: Rerun the 4 × 4 figures (Figs. 2, 6, 7) without the iteration cap, keep the lowest of the starts and store its convergence flag. Tables I–II are grown separately from the published bases.
 
   cruz-sampling:
-    group: basis
     page: fermions
     anchor: figure-6-finite-size-scaling-crossings-2d-ising-collapse-igasampling-vj-1
     refs: [fig5(b), fig6, fig12(b), fig14]
@@ -606,7 +569,6 @@ runs:
       and compare both interactions with the published Ising scaling.
 
   cruz-minvar:
-    group: basis
     page: fermions
     anchor: figure-1-constrained-variance-minimization-flow-vj-1
     refs: [fig1, fig2]
@@ -621,7 +583,6 @@ runs:
       manifold, store the convergence flag, and compare the variance density and the M2, entropy and IPR panels with the paper.
 
   cruz-krylov:
-    group: basis
     page: fermions
     anchor: figure-9-long-time-krylov-variance-and-subspace-dimension-l-4-vj-1
     refs: [fig4, fig8, fig9, fig10]
@@ -640,7 +601,6 @@ runs:
     compare: Compare both curves at L = 4, 6, and 8, and extend the L = 4 trace to the published final time Jt.
 
   tosca-ring:
-    group: basis
     page: cavity
     anchor: figure-4-three-mode-nonlocal-dissipative-kerr-ring-n-and-g1_12
     refs: [fig4]
@@ -656,7 +616,6 @@ runs:
     compare: Compare the Gaussian and Fock predictions across drive strengths and dissipation rates.
 
   tosca-lattice:
-    group: basis
     deferred: >-
       The small lattices test the time evolution and parity observable. Resume the larger squares
       when the finite-size dependence of the relaxation gap or parity is itself the question.
@@ -675,7 +634,6 @@ runs:
     compare: Check the finite-size scaling of both quantities and the relaxation trace at the largest size.
 
   li-lattice-gaussians:
-    group: basis
     page: trajectories
     anchor: fig-3
     refs: ['fig3(c,d)']
@@ -692,7 +650,6 @@ runs:
     compare: Repeat the drive sweeps with four Gaussians once the convergence question for Fig. A1 is settled, and compare the peak heights.
 
   schindler-exact:
-    group: basis
     page: spins
     anchor: figure-1-ground-state-energy-accuracy-and-extensive-gcs-energy-gain
     refs: [2204-fig1, 2204-fig2, 2204-fig6]
@@ -707,7 +664,6 @@ runs:
     compare: Check energy and magnetization against exact diagonalization, and average the susceptibility over disorder.
 
   schindler-disorder:
-    group: basis
     page: spins
     anchor: figure-5-finite-longitudinal-disorder-crossover
     refs: [2204-fig5]
@@ -744,7 +700,6 @@ runs:
         1.4J by eye).
 
   mendonca-timing:
-    group: basis
     page: dicke
     anchor: fig-5-computational-cost-bond-dimension-convergence-and-runtime-j-08
     refs: [fig5(c)]
@@ -758,7 +713,6 @@ runs:
     compare: Compare the timing bars and record differences in hardware and software.
 
   ashida-frg-boundary:
-    group: waveguide-qed
     page: decoupling
     anchor: fig-9-circuit-phase-boundary
     refs: [fig9]
@@ -773,7 +727,6 @@ runs:
     compare: Implement the flow of the effective potential and compare the boundary with the digitized curve on both sides of the peak.
 
   ashida-photon-cutoff:
-    group: waveguide-qed
     page: decoupling
     anchor: fig-6-quench-dynamics
     refs: [fig3, fig5, 'fig6(d–f)']
@@ -800,7 +753,6 @@ runs:
         at most 1.5% (Fig. 10).
 
   bello-bath-table:
-    group: impurities
     page: waveguide
     anchor: bello-2019-table-s1
     refs: [tables1]
@@ -812,7 +764,6 @@ runs:
     observables: [Zak phase, edge states, middle bound-state energy, sublattice weights, response to disorder]
     compare: Add the three other baths and check each Yes or No entry of the table for an emitter in the middle of the gap.
   gonzalez-tudela-lattice:
-    group: resolution
     page: structured-bath
     anchor: pra-fig-13
     refs: ['pra-fig13(a,c)', 'pra-fig14(b)']
@@ -832,7 +783,6 @@ runs:
       finding: The runs on 512, 1024 and 2048 sites per side settle the ripples. The published $n = 8$ curve of Fig. 13(a) follows the $512^2$ run to $3\times10^{-4}$. The rate ratio at 15 emitters is $4.613$ on all three lattices.
       limits: The $g = 0.05J$ series of Fig. 14(b) still reaches $5.10$ in the paper. A larger lattice cannot change it, so the remaining step is the source question on that series.
   ashida-eigenmode-sum:
-    group: cavity
     page: ferroelectric
     anchor: ashida-2020-fig-8
     refs: [fig3(c), fig8, fig14]
@@ -846,7 +796,6 @@ runs:
     observables: [phase boundary, free-energy minimum, effective phonon frequency]
     compare: Sum the fluctuation over all cavity branches up to the cutoff and compare the boundaries for all three interaction strengths.
   mochida-one-length:
-    group: cavity
     page: cavity-kondo
     anchor: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
     refs: [fig2, fig3, fig4]
@@ -862,7 +811,6 @@ runs:
     observables: [Fig. 2(a) dip ratio, g/T_K0 range, entanglement-entropy peak]
     compare: Fix one ring length per electron count and predict the other L-dependent features without retuning. Report the Eq. (A18) dip ratio over a range of L.
   shchadilova-sct:
-    group: basis
     page: bose-polaron
     anchor: shchadilova-2016-fig-4
     refs: ['1604-fig4(b)']
@@ -879,7 +827,6 @@ runs:
     compare: Check that the first iteration gives the single-excitation spectrum of panel (a), then compare the converged map with panel (b).
 
   shi-2016-weak-coupling-energies:
-    group: resolution
     page: bound-state
     anchor: shi-2016-fig-2
     refs: [fig2]
@@ -901,7 +848,6 @@ runs:
     compare: Add reference energies at the missing weak couplings, whose sectors are too large for exact diagonalization, and compare them with the ansatz lines.
 
   shi-2016-weak-coupling-lengths:
-    group: resolution
     page: bound-state
     anchor: shi-2016-fig-3
     refs: [fig3]
@@ -1043,4 +989,3 @@ checks:
     observables: [oscillation period, photon density map]
     compare: Identify the site meant by the middle of the bath and compare the oscillation period.
 
-questions: Each open question links to the comparison and the evidence needed to resolve it.

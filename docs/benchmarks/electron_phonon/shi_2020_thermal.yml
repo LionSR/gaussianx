@@ -7,7 +7,16 @@ nav_order: 20
 subtitle: Thermal phases
 
 intro: |-
-  GaussianX minimizes the free energy at fixed temperature. Letting each site vary independently reveals where paired and charge-ordered regions coexist.
+  The paper builds a variational approach to equilibrium states of many-body systems at finite temperature. It benchmarks the method on a BCS lattice Hamiltonian and applies it to the two-dimensional Holstein model, which shows phase separation between superconducting and charge-density-wave phases.
+
+hamiltonian: |-
+  In the [Holstein model][holstein], electrons on a two-dimensional lattice interact with optical phonons of frequency $\omega_b$:
+
+  $$
+  H = -t \sum_{\langle n,m \rangle, \sigma} c_{n\sigma}^\dagger c_{m\sigma} + \omega_b \sum_n b_n^\dagger b_n + g \sum_{n\sigma} x_n c_{n\sigma}^\dagger c_{n\sigma},
+  $$
+
+  with $x_n = b_n + b_n^\dagger$ and coupling strength $g$. The BCS benchmark ([Eq. (11)][eq11]) has the same hopping and an on-site attraction $U < 0$ in place of the phonons.
 
 papers:
   - arxiv: 1912.11907v1
@@ -19,6 +28,8 @@ papers:
       fig1: [a, b]
       fig3: [a, b, c, d]
     references:
+      eq11: S0.E11
+      holstein: p14
       fig1: S0.F1
       fig2: S0.F2
       fig3: S0.F3
@@ -75,7 +86,7 @@ notes:
 methods:
   - name: Shi, Demler & Cirac (2020) · Method and code
     settings: |-
-      The fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) runs on periodic square lattices, covering the half-filled attractive Hubbard model ($U/t = -2$ on $50 \times 50$ sites) and the spinful Holstein model ($\omega_b/t = 10$), using $50 \times 50$ two-sublattice Bloch states and unrestricted real-space states from $8 \times 8$ to $32 \times 32$.
+      The fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) runs on periodic square lattices, covering the half-filled attractive Hubbard model ($U/t = -2$ on $50 \times 50$ sites) and the spinful Holstein model ($\omega_b/t = 10$), using $50 \times 50$ two-sublattice Bloch states and unrestricted real-space states from $8 \times 8$ to $32 \times 32$. GaussianX minimizes the free energy at fixed temperature. Letting each site vary independently reveals where paired and charge-ordered regions coexist.
 
       We compare converged roots and real-space fixed points with curves digitized from `fig0.pdf`, `fig1.pdf`, and `fig2.pdf` in the arXiv source (Figs. 1, 2, and 3 of the Letter).
     modules: |-
@@ -282,8 +293,8 @@ comparison:
         a finite increment more closely than a derivative.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/shi_2020_thermal.md
-  digest: sha256:6a279b5952dd9a2c
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:48d92749bc18d6cf

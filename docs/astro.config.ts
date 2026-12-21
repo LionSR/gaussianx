@@ -77,46 +77,65 @@ export default defineConfig({
         "./stylesheets/reproduction.css",
       ],
       sidebar: [
-        { label: "Overview", link: "/" },
         {
           label: "User guide",
           collapsed: true,
           items: [
             { label: "Quickstart", link: "/user_guide/quickstart/" },
-            { label: "Introduction to methods", link: "/user_guide/introduction/" },
-            { label: "Short examples", link: "/user_guide/examples/" },
-            { label: "Lattice models", link: "/user_guide/lattice/" },
-            { label: "Architecture", link: "/user_guide/architecture/" },
-            { label: "Writing a new model", link: "/user_guide/new_model/" },
-            { label: "Non-Gaussian states", link: "/user_guide/non_gaussian/" },
-            { label: "Gaussian superpositions (LCGS)", link: "/user_guide/lcgs/" },
-            { label: "Non-Gaussian MPS", link: "/user_guide/ngsmps/" },
-            { label: "Reproducible experiments", link: "/user_guide/experiments/" },
-            { label: "Notation and units", link: "/notation/" },
-            { label: "A Gaussian energy bound", link: "/user_guide/hubbard_minimum/" },
-            { label: "Gaussian minima in a Hubbard trap", link: "/user_guide/hubbard_trap/" },
-            { label: "Figure gallery", link: "/illustrations/" },
+            {
+              label: "Methods",
+              items: [
+                { label: "Introduction", link: "/user_guide/introduction/" },
+                { label: "Non-Gaussian states", link: "/user_guide/non_gaussian/" },
+                { label: "Gaussian superpositions", link: "/user_guide/lcgs/" },
+                { label: "Non-Gaussian MPS", link: "/user_guide/ngsmps/" },
+              ],
+            },
+            {
+              label: "Examples",
+              items: [
+                { label: "Short examples", link: "/user_guide/examples/" },
+                { label: "Lattice models", link: "/user_guide/lattice/" },
+                { label: "A Gaussian energy bound", link: "/user_guide/hubbard_minimum/" },
+                { label: "Minima in a Hubbard trap", link: "/user_guide/hubbard_trap/" },
+                { label: "Figure gallery", link: "/illustrations/" },
+              ],
+            },
+            {
+              label: "Building with gaussianx",
+              items: [
+                { label: "Architecture", link: "/user_guide/architecture/" },
+                { label: "Writing a new model", link: "/user_guide/new_model/" },
+                { label: "Reproducible experiments", link: "/user_guide/experiments/" },
+                { label: "Notation and units", link: "/notation/" },
+              ],
+            },
           ],
         },
         {
           label: "Benchmarks",
           collapsed: true,
           items: [
-            { label: "Overview", link: "/benchmarks/" },
-            { label: "Explore benchmarks", link: "/benchmarks/explore/" },
-            { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
-            { label: "Reproduction queue", link: "/benchmarks/queue/" },
-            { label: "Hubbard reference software", link: "/benchmarks/hubbard_software/" },
+            { label: "All papers", link: "/benchmarks/" },
+            { label: "Find a result", link: "/benchmarks/explore/" },
             ...topics.filter((t) => t !== experiments),
-            { label: "Full comparison table", link: "/benchmarks/table/" },
+            {
+              label: "Contribute",
+              collapsed: true,
+              items: [
+                { label: "Open tasks", link: "/benchmarks/queue/" },
+                { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
+              ],
+            },
           ],
         },
         {
           label: "Experiments",
           collapsed: true,
           items: [
-            { label: "Overview", link: "/benchmarks/experiments/" },
+            { label: "All experiments", link: "/benchmarks/experiments/" },
             ...(experiments?.items ?? []),
+            { label: "Protocol", link: "/benchmarks/experiments/protocol/" },
           ],
         },
         {
@@ -124,10 +143,19 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: "Overview", link: "/open_problems/" },
-            { label: "Spin–motion squeezing & Dicke", link: "/open_problems/spin_motion_squeezing/" },
-            { label: "Dark-cavity competing orders", link: "/open_problems/cavity_competing_orders/" },
+            {
+              label: "Spin–motion squeezing & Dicke",
+              link: "/open_problems/spin_motion_squeezing/",
+            },
+            {
+              label: "Dark-cavity competing orders",
+              link: "/open_problems/cavity_competing_orders/",
+            },
             { label: "Finite-T Bose polarons", link: "/open_problems/finite_t_bose_polaron/" },
-            { label: "Holstein/SSH & THz pumping", link: "/open_problems/ssh_holstein_pump_and_ps/" },
+            {
+              label: "Holstein/SSH & THz pumping",
+              link: "/open_problems/ssh_holstein_pump_and_ps/",
+            },
           ],
         },
         pydocsSidebarGroup,

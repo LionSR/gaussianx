@@ -7,7 +7,22 @@ nav_order: 20
 scope_note: Figures 3, 4, 5a–b, and 6 use {measurement:equilibrium.local} bath sites, compared with the system size of {measurement:equilibrium.paper} stated for Figs. 4 and 6. Figures 7–12 use {measurement:pulse.local} sites per lead; the paper states {measurement:pulse.paper} sites per lead only for Fig. 9, and we assume the same length for Figs. 7, 8, and 10–12.
 
 intro: |-
-  A brief voltage pulse changes the charge on the molecule; Fig. 10 tracks the transient current and persistent molecular vibrations after the pulse ends.
+  The paper analyzes tunneling experiments in which a single-cycle terahertz pulse induces electron transport through a localized orbital, with electron–electron and electron–phonon interactions on the orbital. It considers the singly occupied Kondo regime and the doubly occupied regime.
+
+hamiltonian: |-
+  The orbital couples to a phonon and to two leads ([Eqs. (1)–(5)][eq5]):
+
+  $$
+  \mathcal H(t) = \varepsilon_d n_d + U n_\uparrow n_\downarrow + \omega_b b^\dagger b + g (2 - n_d)(b^\dagger + b) + V \sum_{\sigma,\mathrm{a}} \left(c^\dagger_{0,\sigma,\mathrm{a}} d_\sigma + \mathrm{H.c.}\right) + \sum_{\mathrm{a}=\mathrm{L},\mathrm{R}} \mathcal H_{\mathrm{a}}(t) .
+  $$
+
+  The leads are tight-binding chains ([Eq. (2)][eq2]),
+
+  $$
+  \mathcal H_{\mathrm{a}} = -t_0 \sum_{\langle ij\rangle,\sigma} c^\dagger_{i,\sigma,\mathrm{a}} c_{j,\sigma,\mathrm{a}} - \mu_{\mathrm{a}} \sum_{j,\sigma} c^\dagger_{j,\sigma,\mathrm{a}} c_{j,\sigma,\mathrm{a}} ,
+  $$
+
+  with bias $V_{\mathrm{e}}(t)=\mu_{\mathrm{R}}(t)-\mu_{\mathrm{L}}$. The orbital is the highest occupied molecular orbital (HOMO), with $n_d=n_\uparrow+n_\downarrow$ electrons and local repulsion $U$. Here $g$ is its coupling to a phonon of frequency $\omega_b$ and $V$ its hybridization with the leads.
 
 papers:
   - arxiv: 1904.00932v1
@@ -18,6 +33,8 @@ papers:
       {measurement:equilibrium} in Figs. 3, 4, 5a–b and 6. {measurement:transient.local} sites per lead in Fig. 7, {measurement:pulse.local} in Figs. 8–9 and {measurement:polaron.local} in Figs. 10–11; the paper states 100 sites per lead only for Fig. 9.
     references:
       appe: A5
+      eq2: S1.E2
+      eq5: S1.E5
       eq45: S3.E53
       eq60: S4.E60
       eq53: S4.Ex31
@@ -83,9 +100,9 @@ notes:
 methods:
   - name: Shi, Cirac & Demler (2019) · Method and code
     settings: |-
-      The highest occupied molecular orbital (HOMO) has Coulomb repulsion $U$ and hybridization $\Gamma = V^2$ with two metallic tight-binding leads. The Holstein interaction $g(2 - n_d)(b^\dagger + b)$ couples the orbital to a vibration of frequency $\omega_b$.
+      We write $\Gamma = V^2$, with $V$ the hybridization above.
 
-      We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the finite-bias conductance, and coherent vibrations after a single-cycle terahertz (THz) pulse. Fig. 7 also checks the small-bias conductance against the Friedel value $2\sin^2(\pi n_d/2)\,e^2/h$, with the double-occupation regime as the case where the unitary value $2e^2/h$ must fail.
+      We use `AndersonParity` and the moving-polaron state `AndersonHolsteinState` for all numerical figures in [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) (Figs. 3–12, including Appendix E). The comparisons cover Kondo screening, polaronic charge switching, phonon sidebands, the finite-bias conductance, and coherent vibrations after a single-cycle terahertz (THz) pulse. Fig. 10 tracks the transient current and the molecular vibrations that persist after the pulse ends. Fig. 7 also checks the small-bias conductance against the Friedel value $2\sin^2(\pi n_d/2)\,e^2/h$, with the double-occupation regime as the case where the unitary value $2e^2/h$ must fail.
 
       Published values for Figs. 4 and 6–12 are the vertices of the curves in the vector figures of the arXiv source, read by [digitize_1904_00932.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/digitize_1904_00932.py) on axes calibrated on the ticks and saved in [benchmarks/parity_impurity/data_1904/published_1904_00932.csv](https://github.com/LionSR/gaussianx/blob/main/benchmarks/parity_impurity/data_1904/published_1904_00932.csv). Figs. 3 and 5 are compared by eye only, and the text does not quote published numbers for them.
 
@@ -378,8 +395,8 @@ comparison:
         ($\Delta n_b = -7\times 10^{-5}$ against $+1.18\times 10^{-3}$).
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/414#issuecomment-7893653722
-  digest: sha256:2229aea38e682f98
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:b9472ef85f12b5e3

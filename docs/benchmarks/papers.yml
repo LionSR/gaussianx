@@ -1,0 +1,181 @@
+# Title and journal of each paper, by arXiv number: from arXiv and Crossref. Leave out `journal` for a preprint.
+"0904.4667":
+  title: "Fermionic Projected Entangled Pair States"
+  journal: "Phys. Rev. A 81, 052338 (2010)"
+"1005.5284":
+  title: "Generalized Hartree-Fock Theory for Interacting Fermions in Lattices: Numerical Methods"
+  journal: "New J. Phys. 12, 113004 (2010)"
+"1205.5113":
+  title: "Generalized Hartree Fock Theory for Dispersion Relations of Interacting Fermionic Lattice Systems"
+  journal: "Phys. Rev. B 88, 195126 (2013)"
+"1206.3102":
+  title: "A time-dependent variational principle for dissipative dynamics"
+  journal: "Phys. Rev. A 86, 062115 (2012)"
+"1305.4577":
+  title: "Ground States of Fermionic lattice Hamiltonians with Permutation Symmetry"
+  journal: "Phys. Rev. A 88, 022335 (2013)"
+"1308.0316":
+  title: "Projected entangled-pair states can describe chiral topological states"
+  journal: "Phys. Rev. Lett. 111, 236805 (2013)"
+"1405.0447":
+  title: "Symmetries and boundary theories for chiral Projected Entangled Pair States"
+  journal: "Phys. Rev. B 90, 115133 (2014)"
+"1408.2567":
+  title: "Variational description of the ground state of the repulsive two-dimensional Hubbard model in terms of nonorthogonal symmetry-projected Slater determinants"
+  journal: "Phys. Rev. B 90, 195110 (2014)"
+"1507.08837":
+  title: "Fermionic Projected Entangled Pair States and Local U(1) Gauge Theories"
+  journal: "Ann. Phys. 363, 385 (2015)"
+"1512.07238":
+  title: "Bound states in boson impurity models"
+  journal: "Phys. Rev. X 6, 021027 (2016)"
+"1604.06469":
+  title: "Quantum dynamics of ultracold Bose polarons"
+  journal: "Phys. Rev. Lett. 117, 113002 (2016)"
+"1609.00735":
+  title: "Complexity of quantum impurity problems"
+  journal: "Commun. Math. Phys. 356, 451 (2017)"
+"1702.08587":
+  title: "Universal many-body response of heavy impurities coupled to a Fermi sea"
+  journal: "Rep. Prog. Phys. 81, 024401 (2018)"
+"1705.06673":
+  title: "Quantum Emitters in Two-dimensional Structured Reservoirs in the Non-Perturbative Regime"
+  journal: "Phys. Rev. Lett. 119, 143602 (2017)"
+"1705.06677":
+  title: "Markovian and Non-Markovian Dynamics of Quantum Emitters coupled to Two-dimensional Structured Reservoirs"
+  journal: "Phys. Rev. A 96, 043811 (2017)"
+"1707.05902":
+  title: "Variational Study of Fermionic and Bosonic Systems with Non-Gaussian States: Theory and Applications"
+  journal: "Ann. Phys. 390, 245 (2018)"
+"1710.04279":
+  title: "Entanglement production in bosonic systems: Linear and logarithmic growth"
+  journal: "Phys. Rev. A 97, 032321 (2018)"
+"1801.05825":
+  title: "Solving quantum impurity problems in and out of equilibrium with variational approach"
+  journal: "Phys. Rev. Lett. 121, 026805 (2018)"
+"1802.03861":
+  title: "Variational principle for quantum impurity systems in and out of equilibrium: application to Kondo problems"
+  journal: "Phys. Rev. B 98, 024103 (2018)"
+"1805.05190":
+  title: "Variational study of U(1) and SU(2) lattice gauge theories with Gaussian states in 1+1 dimensions"
+  journal: "Phys. Rev. D 98, 034505 (2018)"
+"1811.04390":
+  title: "Unconventional quantum optics in topological waveguide QED"
+  journal: "Sci. Adv. 5, eaaw0297 (2019)"
+"1811.04899":
+  title: "Gaussian states for the variational study of (1+1)-dimensional lattice gauge models"
+  journal: "PoS LATTICE2018, 230 (2019)"
+"1904.00932":
+  title: "Ultrafast molecular dynamics in terahertz-STM experiments: Theoretical analysis using Anderson-Holstein model"
+  journal: "Phys. Rev. Research 2, 033379 (2020)"
+"1905.08523":
+  title: "Quantum Rydberg Central Spin Model"
+  journal: "Phys. Rev. Lett. 123, 183001 (2019)"
+"1905.09615":
+  title: "Efficient variational approach to dynamics of a spatially extended bosonic Kondo model"
+  journal: "Phys. Rev. A 100, 043618 (2019)"
+"1907.04837":
+  title: "Gaussian time dependent variational principle for the Bose-Hubbard model"
+  journal: "Phys. Rev. B 100, 094529 (2019)"
+"1910.01792":
+  title: "Zero-Temperature Phases of the 2D Hubbard-Holstein Model: A Non-Gaussian Exact Diagonalization Study"
+  journal: "Phys. Rev. Research 2, 043258 (2020)"
+"1912.11907":
+  title: "A variational approach for many-body systems at finite temperature"
+  journal: "Phys. Rev. Lett. 125, 180602 (2020)"
+"2002.11298":
+  title: "Theory for Self-Bound States of Dipolar Bose-Einstein Condensates"
+  journal: "Phys. Rev. Research 2, 043074 (2020)"
+"2003.13695":
+  title: "Quantum Electrodynamic Control of Matter: Cavity-Enhanced Ferroelectric Phase Transition"
+  journal: "Phys. Rev. X 10, 041027 (2020)"
+"2004.01015":
+  title: "Geometry of variational methods: dynamics of closed quantum systems"
+  journal: "SciPost Phys. 9, 048 (2020)"
+"2004.07797":
+  title: "Non-Gaussian correlations imprinted by local dephasing in fermionic wires"
+  journal: "Phys. Rev. B 102, 100301 (2020)"
+"2006.03032":
+  title: "Algorithms for quantum simulation at finite energies"
+  journal: "PRX Quantum 2, 020321 (2021)"
+"2008.02416":
+  title: "Emergence of a sharp quantum collective mode in a one-dimensional Fermi polaron"
+  journal: "Phys. Rev. X 11, 041015 (2021)"
+"2009.11884":
+  title: "Local optimization on pure Gaussian state manifolds"
+  journal: "SciPost Phys. 10, 066 (2021)"
+"2010.03583":
+  title: "Cavity Quantum Electrodynamics at Arbitrary Light-Matter Coupling Strengths"
+  journal: "Phys. Rev. Lett. 126, 153603 (2021)"
+"2010.15518":
+  title: "Bosonic and fermionic Gaussian states from Kähler structures"
+  journal: "SciPost Phys. Core 4, 025 (2021)"
+"2012.12162":
+  title: "Generalization of group-theoretic coherent states for variational calculations"
+  journal: "Phys. Rev. Research 3, 023090 (2021)"
+"2101.03495":
+  title: "Fluctuating Nature of Light-Enhanced $d$-Wave Superconductivity: A Time-Dependent Variational Non-Gaussian Exact Diagonalization Study"
+  journal: "Phys. Rev. X 11, 041028 (2021)"
+"2103.05530":
+  title: "Fast simulation of bosonic qubits via Gaussian functions in phase space"
+  journal: "PRX Quantum 2, 040315 (2021)"
+"2105.01088":
+  title: "Quantum impurity models using superpositions of fermionic Gaussian states: Practical methods and applications"
+  journal: "Phys. Rev. Research 3, 033188 (2021)"
+"2105.08833":
+  title: "Nonperturbative Waveguide Quantum Electrodynamics"
+  journal: "Phys. Rev. Research 4, 023194 (2022)"
+"2108.03175":
+  title: "From Efimov Physics to the Bose Polaron using Gaussian States"
+  journal: "Phys. Rev. A 105, 053302 (2022)"
+"2108.13730":
+  title: "Spin-Holstein models in trapped-ion systems"
+  journal: "Phys. Rev. Lett. 128, 120404 (2022)"
+"2110.03227":
+  title: "Experimental Realization of the Rabi-Hubbard Model with Trapped Ions"
+  journal: "Phys. Rev. Lett. 128, 160504 (2022)"
+"2204.02923":
+  title: "A Variational Ansatz for the Ground State of the Quantum Sherrington-Kirkpatrick Model"
+  journal: "Phys. Rev. Lett. 129, 220401 (2022)"
+"2209.10998":
+  title: "Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium"
+  journal: "Phys. Rev. Research 8, 023071 (2026)"
+"2212.13983":
+  title: "Frustration- and doping-induced magnetism in a Fermi-Hubbard simulator"
+  journal: "Nature 620, 971 (2023)"
+"2303.08053":
+  title: "Scalable spin squeezing in a dipolar Rydberg atom array"
+  journal: "Nature 621, 728 (2023)"
+"2306.09075":
+  title: "Phase diagram for strong-coupling Bose polarons"
+  journal: "SciPost Phys. 16, 067 (2024)"
+"2308.06700":
+  title: "Gaussian variational method to Fermi Hubbard model in one and two dimensions"
+  journal: "New J. Phys. 25, 093049 (2023)"
+"2404.14148":
+  title: "Cavity-enhanced Kondo effect"
+  journal: "Phys. Rev. B 110, 035158 (2024)"
+"2409.11628":
+  title: "Representation theory of Gaussian unitary transformations for bosonic and fermionic systems"
+  journal: "Ann. Phys. 495, 170757 (2026)"
+"2412.17801":
+  title: "Observation of emergent scaling of spin-charge correlations at the onset of the pseudogap"
+  journal: "PNAS 123, e2525539123 (2026)"
+"2501.05562":
+  title: "Kondo impurity in an attractive Fermi-Hubbard bath: Equilibrium and dynamics"
+"2502.00095":
+  title: "A neutral-atom Hubbard quantum simulator in the cryogenic regime"
+  journal: "Nature 642, 909 (2025)"
+"2507.14076":
+  title: "Variational Multi-Gaussian Phase-Space Dynamics via Automatic Differentiation"
+  journal: "Phys. Rev. X 16, 031077 (2026)"
+"2603.27627":
+  title: "Quantum simulation of a nonuniform Dicke model in a two-dimensional trapped-ion crystal"
+"2607.08176":
+  title: "Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States"
+"2607.17934":
+  title: "Variational non-gaussian approach to interacting spin-boson models"
+"2609.30225":
+  title: "Variational Multi-Gaussian Quantum Trajectories"
+"2611.19313":
+  title: "Probing equilibrium properties with Gaussian states beyond mean-field"

@@ -36,9 +36,23 @@ export const overview = config<{
   groups: Record<string, { title: string; intro?: string }>;
 }>("index");
 
+const publications = config<Record<string, { title: string; journal?: string }>>("papers");
+export function publication(arxiv: string) {
+  const id = arxiv.split("v")[0];
+  const { title, journal } = required(publications[id], `Add ${id} to benchmarks/papers.yml`);
+  return { title, journal: journal ?? `arXiv:${id} (20${id.slice(0, 2)})` };
+}
+
+/** "Shi, Demler & Cirac, Ann. Phys. 390, 245 (2018)": the journal gives the year. */
+export const cite = (paper: { arxiv: string; authors: string }) =>
+  paper.authors.replace(/ \(.*$/, "") + ", " + publication(paper.arxiv).journal;
+
 export function visible(selected: string[], view: string) {
   return views[view].filter((k) => selected.includes(k));
 }
+/** Severity and confidence, from the tags "s1" to "s5" and "c1" to "c5". */
+export const scores = (codes: string[]): { severity?: number; confidence?: number } =>
+  Object.fromEntries(visible(codes, "scores").map((k) => [tags[k].kind, Number(k.slice(1))]));
 export type Measurement = {
   id: string;
   metric: string;
@@ -57,6 +71,11 @@ export function limitText({ metric, local, paper }: Measurement) {
         ? fmt(local)
         : `${fmt(local)} vs ${fmt(paper)}`;
   return format.replace("{label}", label).replace("{value}", value);
+}
+/** Sorts findings by severity, then confidence, with unrated ones last. */
+export function worstFirst(a: { tags?: string[] }, b: { tags?: string[] }) {
+  const [x, y] = [a, b].map((f) => ({ severity: 0, confidence: 0, ...scores(f.tags ?? []) }));
+  return y.severity - x.severity || y.confidence - x.confidence;
 }
 
 export const baseRef = (s: string) => s.split("(")[0];
@@ -97,6 +116,40 @@ export function label(ref: string) {
   if (key.startsWith("eq"))
     return "Eq. (" + key.slice(2).replace(/^[a-z]+/, (t) => t.toUpperCase()) + ")";
   return key;
+}
+
+/**
+ * Name papers by journal in headings, where the record gives an arXiv number. A figure of the
+ * first paper, or one nested below a paper heading, needs no name. Anchors keep the original text.
+ */
+export function readable(
+  text: string,
+  papers: { arxiv: string; authors: string }[],
+  nested = false,
+) {
+  const find = (id: string) => papers.find((p) => p.arxiv.split("v")[0] === id);
+  return text
+    .replace(/^Part [IVX]+ — /, "")
+    .replace(/ \(`?(arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?`?\)/g, (all, cited, id: string) => {
+      const authors = find(id)?.authors;
+      if (!authors) return all;
+      return !cited || text.includes(authors.split(/[ ,]/)[0])
+        ? ""
+        : ", " + publication(id).journal;
+    })
+    .replace(/^arXiv:([\d.]+)(?:v\d+)? (.*)$/, (all, id: string, rest: string) => {
+      const paper = find(id);
+      if (!paper) return all;
+      // A parenthesis holds the whole title, or a journal reference before the dash.
+      const body = rest.replace(/^\((.*)\)$/, "$1").replace(/^(\(.*?\) )?— /, "");
+      const figure = /^(Fig|Table)/.test(body);
+      if (papers.length === 1 || (figure && (nested || paper === papers[0])))
+        return body[0].toUpperCase() + body.slice(1);
+      return publication(id).journal + (figure ? ", " : " — ") + body;
+    })
+    .replace(/arXiv:([\d.]+)(?:v\d+)?/g, (all, id: string) =>
+      find(id) ? publication(id).journal : all,
+    );
 }
 
 type Part = NonNullable<Finding["parts"]>[number];

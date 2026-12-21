@@ -1,7 +1,6 @@
-# Finite-range squeezing deficits and spin–motion dynamics in large 2D quantum simulators
+# Missing squeezing and spin in large quantum simulators
 
-- **Status:** `open` (fact-checked against literature and repository files, 2026-12-21)
-- **Domain:** AMO quantum simulators, 2D dipolar spin arrays, 2D trapped-ion Dicke crystals
+Two experiments with large arrays of quantum spins disagree with theory. Atom arrays reach less squeezing than ideal theory predicts, and known imperfections explain only part of the gap. In a 60-ion crystal, the measured total spin stays well above the model at late times. For both, we ask how much comes from missing physics and how much from noise or from approximations in the theory.
 
 ## 1. Disputed claim
 

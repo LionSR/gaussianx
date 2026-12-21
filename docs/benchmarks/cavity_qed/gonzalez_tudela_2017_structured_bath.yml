@@ -6,9 +6,18 @@ nav_title: Emitters in a square lattice
 subtitle: Decay that is not exponential
 
 intro: |-
-  When light propagates on a square photonic lattice, the density of states diverges at the band center, producing nonexponential decay, directional emission along the diagonals, and bound photon states trapped among four emitters.
+  The papers study the dynamics of quantum emitters coupled to a two-dimensional reservoir of bosonic modes with square symmetry. The emitters start with a single excitation and the reservoir starts empty. The papers focus on emitter frequencies within the band.
 
   [Letter](#prl) · [Long paper](#pra)
+
+hamiltonian: |-
+  Two-level emitters couple with strength $g$ to single sites $\mathbf{n}_j$ of a square lattice with hopping $J$ (long paper, [Eq. (1)][pra-eq1] and [Eq. (3)][pra-eq3]):
+
+  $$
+  H = \Delta \sum_{j=1}^{N_e} \sigma_{ee}^j - J \sum_{\langle \mathbf{n}, \mathbf{m} \rangle} \left(a_{\mathbf{n}}^\dagger a_{\mathbf{m}} + \mathrm{h.c.}\right) + g \sum_{j=1}^{N_e} \left(a_{\mathbf{n}_j} \sigma_{eg}^j + \mathrm{h.c.}\right).
+  $$
+
+  Here $\Delta$ is the detuning of the emitters from the middle of the band $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$.
 
 papers:
   - arxiv: 1705.06673v3
@@ -33,6 +42,8 @@ papers:
     coverage: |-
       Contour decompositions, pole rates, lattice dynamics and bath loss. Four comparisons stay open: the scale of [Fig. 1(b)](cavity_qed/gonzalez_tudela_2017_structured_bath.md#pra-fig-1), the cut contributions of [Fig. 4(d,e)](cavity_qed/gonzalez_tudela_2017_structured_bath.md#pra-fig-4), the solid lines of [Fig. 12](cavity_qed/gonzalez_tudela_2017_structured_bath.md#pra-fig-12) and one series of [Fig. 14(b)](cavity_qed/gonzalez_tudela_2017_structured_bath.md#pra-fig-14).
     references:
+      pra-eq1: page=2
+      pra-eq3: page=3
       pra-eq4: page=3
       pra-eq32: page=10
       pra-eq34: page=11
@@ -168,7 +179,7 @@ notes:
 methods:
   - name: González-Tudela & Cirac (2017) · Method and code
     settings: |-
-      Two-level emitters with detuning $\Delta$ couple with strength $g$ to single sites of a square lattice of bosonic modes with $\omega(\mathbf{k}) = -2J(\cos k_x + \cos k_y)$. With one excitation, the state is a vector of emitter and bath amplitudes, requiring no variational ansatz. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
+      On the square photonic lattice, the density of states diverges at the band center, producing nonexponential decay, directional emission along the diagonals, and bound photon states trapped among four emitters. With one excitation, the state is a vector of emitter and bath amplitudes, requiring no variational ansatz. The emitter amplitude follows from the resolvent $G_e(z) = 1/(z - \Delta - \Sigma_e(z))$ with the self-energy of [Eq. (32)][pra-eq32],
 
       $$
       \Sigma_e(z) = \frac{2g^2}{\pi z}\,K\!\left(\frac{16J^2}{z^2}\right).

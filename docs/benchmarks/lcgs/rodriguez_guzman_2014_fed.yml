@@ -7,7 +7,16 @@ nav_order: 30
 scope_note: All lattice sizes match the paper; Tables I–II grow each published basis ({measurement:tables.local} determinants), whereas Figures 2–9 use 1–6 collinear determinants compared with 10–40 in the paper.
 
 intro: |-
-  GaussianX combines symmetry-related copies of each Slater determinant to restore total spin zero and the lattice symmetries of the Hubbard model.
+  The paper adapts the few-determinant (FED) method to the repulsive two-dimensional Hubbard model at half filling and at finite doping. It expands a ground state with well-defined spin and space-group quantum numbers in a nonorthogonal basis of symmetry-projected states.
+
+hamiltonian: |-
+  Electrons hop between nearest-neighbor sites $\mathbf{j}$ of the lattice and repel each other on the same site ([Eq. (1)][eq1]):
+
+  $$
+  \hat H = -t \sum_{\mathbf{j},\sigma} \left(\hat c_{\mathbf{j}+\mathbf{x}\,\sigma}^\dagger \hat c_{\mathbf{j}\sigma} + \hat c_{\mathbf{j}+\mathbf{y}\,\sigma}^\dagger \hat c_{\mathbf{j}\sigma} + \mathrm{h.c.}\right) + U \sum_{\mathbf{j}} \hat n_{\mathbf{j}\uparrow} \hat n_{\mathbf{j}\downarrow},
+  $$
+
+  with hopping vectors $\mathbf{x} = (1,0)$ and $\mathbf{y} = (0,1)$, $t > 0$ and $U > 0$.
 
 papers:
   - arxiv: 1408.2567v1
@@ -17,6 +26,7 @@ papers:
     coverage: |-
       Tables I–II with {measurement:tables.local} determinants. Figures 2–9 with 1–6 vs 10–40
     references:
+      eq1: S2.E1
       fig2: S1.F2
       fig3: S3.F3
       fig4: S3.F4

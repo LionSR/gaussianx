@@ -10,7 +10,16 @@ scope_note: |-
   The calculations use the published chain sizes up to 100 spins. Each Fig. 5(c) timing bar uses {measurement:runs.local} runs, as in the paper ({measurement:runs.paper}), and 100 runs for our phase-informed start window, measured on different hardware and software.
 
 intro: |-
-  With no direct interaction between spins, GaussianX treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
+  The paper seeks the ground states of interacting spin–boson models without truncating the photon field, and tests its method on the Dicke and Dicke–Ising models.
+
+hamiltonian: |-
+  The spins couple to one light mode, while the Ising coupling $J$ acts between neighbors on the ring:
+
+  $$
+  H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
+  $$
+
+  with $s_j^\alpha = \sigma_j^\alpha/2$ and $\omega = \varepsilon = 1$ (Eqs. [(2)][eq2] and (3)). The constant $\omega/2$ in Eq. (2) is omitted here, as in the paper's plots.
 
 papers:
   - arxiv: 2607.17934v1
@@ -135,13 +144,9 @@ notes:
 methods:
   - name: Mendonça, Wang & Jachymski (2026) · Method and code
     settings: |-
-      The spins couple to one light mode, while the Ising coupling $J$ acts between neighbors on the ring:
+      With no direct interaction between spins, GaussianX treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
 
-      $$
-      H_{\mathrm{DI}} = \omega\, a^\dagger a + \varepsilon \sum_{j=1}^N s_j^z + \frac{2g}{\sqrt{N}} \sum_{j=1}^N s_j^x (a + a^\dagger) - 4J \sum_{\langle i,j\rangle} s_i^z s_j^z,
-      $$
-
-      with $\omega = \varepsilon = 1$. The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
+      The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
     modules: |-
       `gaussianx.models.dicke_ising`, `gaussianx.tn.dicke_ising` (optional `[tn]`), `gaussianx.minimizers.lbfgs`, `gaussianx.group.su2`, `gaussianx.fock` · **Benchmark script:** [reproduce_2607_17934.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dicke_ising/reproduce_2607_17934.py)
     compute: |-

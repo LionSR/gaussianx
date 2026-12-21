@@ -1,7 +1,7 @@
 ---
 import Tags from "./Tags.astro";
 import People from "./People.astro";
-import { visible } from "../lib/catalog.ts";
+import { publication, visible } from "../lib/catalog.ts";
 import { repo } from "../lib/files.ts";
 import { url, markup } from "../lib/markup.ts";
 import { tasks, pages } from "../lib/site.ts";
@@ -17,16 +17,30 @@ const page = pages[t.page],
 const compare = t.compare.replace(/\]\((#[\w.-]+)\)/g, "](" + path + "$1)");
 const sources = Object.values(t.sources);
 const open = t.status === "open";
+const observed = t.observables.join(", ");
+const panels = sources.map((s) => s.panel);
+const where = panels.length > 3 ? `${panels[0]} to ${panels.at(-1)}` : panels.join(", ");
+const figure = Object.keys(t.sources)
+  .flatMap((ref) => page.display(ref))
+  .map((ref) => page.locations.get(ref)?.figure)
+  .find((f) => f?.paper);
+const ours = figure?.calculation ?? Object.values(figure?.task?.theories ?? {})[0];
+const images = [
+  { label: "Published", image: figure?.paper },
+  { label: "GaussianX", image: ours },
+].flatMap(({ label, image }) => (image ? [{ ...image, label }] : []));
 ---
 
-<details class="queue-task" id={"task-" + id} data-needs={t.needs} data-status={t.status}>
-  <summary>
-    <span class="queue-name">
-      {t.subject} · {t.title ?? t.observables.join(", ")}
-    </span>
-    <span class="bench-tags">
-      <Tags codes={[open ? t.needs : t.status]} />
-    </span>
+<details
+  class="queue-task"
+  data-entry
+  id={"task-" + id}
+  data-needs={t.needs}
+  data-status={t.status}
+>
+  <summary class="toolbar">
+    <span class="queue-name">{t.title ?? `${where}: ${observed}`}</span>
+    <Tags codes={[open ? t.needs : t.status]} />
   </summary>
   {t.deferred && (
     <>
@@ -37,6 +51,16 @@ const open = t.status === "open";
     </>
   )}
   <Fragment set:html={markup(compare, page)} />
+  {images.length > 0 && (
+    <div class="fig-pair-grid not-content">
+      {images.map(({ label, image, alt }) => (
+        <a href={path + "#" + t.anchor}>
+          <span class="bench-meta">{label}</span>
+          <img loading="lazy" src={url("assets/benchmarks/" + image)} alt={alt} />
+        </a>
+      ))}
+    </div>
+  )}
   <div class="queue-fields">
     <table class="queue-settings" aria-label={"Settings for " + id}>
       <thead>
@@ -58,7 +82,7 @@ const open = t.status === "open";
     </table>
     {t.title && (
       <p>
-        <strong>Observe</strong> {t.observables.join(", ")}
+        <strong>Observe</strong> {observed}
       </p>
     )}
     <p>
@@ -66,7 +90,7 @@ const open = t.status === "open";
       {sources.map((s, i) => (
         <>
           {i > 0 && ", "}
-          {s.arxiv !== sources[i - 1]?.arxiv && s.authors + " "}
+          {s.arxiv !== sources[i - 1]?.arxiv && publication(s.arxiv).journal + ", "}
           <a href={s.url}>{s.panel}</a>
         </>
       ))}

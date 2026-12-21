@@ -7,7 +7,16 @@ nav_order: 30
 scope_note: Figure 2 partially scans {measurement:phase} (224/336 points at half filling and 191/336 at quarter filling), Figure S6 covers {measurement:width}, and the DMRG data come from the paper.
 
 intro: |-
-  A spin can displace even a distant ion; GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
+  The paper studies a spin–Holstein model that can be implemented with arrays of ions confined by individual microtraps. It inspects the competition between charge-density-wave order, fermion pairing and phase separation.
+
+hamiltonian: |-
+  The ion spins interact through a dipolar exchange $J$ and couple with strength $F_z$ to the collective vibrations of the chain ([Eq. (1)][eq1] and [Eq. (2)][eq2]):
+
+  $$
+  H_{\mathrm{eff}} = \sum_n \Omega_n a_n^\dagger a_n + \sum_{\substack{i \neq j \\ \alpha = x, y}} \frac{J}{|i-j|^3}\, \sigma_i^\alpha \sigma_j^\alpha - F_z \sum_{i,n} g_{in} (a_n + a_n^\dagger)(1 + \sigma_i^z) .
+  $$
+
+  Here $\Omega_n$ are the frequencies of the phonon normal modes, and $g_{in}$ describes the non-local coupling of mode $n$ to spin $i$.
 
 papers:
   - arxiv: 2108.13730v2
@@ -17,6 +26,8 @@ papers:
     coverage: |-
       {measurement:phase} in Fig. 2 (415/672 complete points). {measurement:width} in S6
     references:
+      eq1: S0.E1
+      eq2: S0.E2
       eq7: S0.E7
       eqs4: S1.E4
       eqs13: S4.E13
@@ -173,7 +184,7 @@ notes:
 methods:
   - name: Knörzer et al. (2021) · Method and code
     settings: |-
-      The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons.
+      The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons. A spin can displace even a distant ion; GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
 
       The variational Lang–Firsov transformation $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states, where each string expectation reduces to a single Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians (or two when $\Gamma_f$ is real) without dividing by $\langle P_{ij}\rangle$.
 
@@ -452,8 +463,8 @@ comparison:
         but 19 of 34 stored gradient norms still exceed $10^{-4}$ (4 of 7 at $N=96$, max $8.81\times10^{-4}$).
 
 audit:
-  date: 2026-12-20
-  by: Antigravity (independent subagent)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/239#issuecomment-7894911434
-  digest: sha256:fc81a965c6e2149c
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:00f8a8c5ae088699

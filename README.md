@@ -1,7 +1,7 @@
 # gaussianx
 
 [![Papers covered and full numerical matches](https://sirui-lu.com/gaussianx/assets/overview/papers.svg)](https://sirui-lu.com/gaussianx/benchmarks/#paper-coverage)
-[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/#energy-variance-in-slater-determinant-expansions)
+[![Runnable notebooks](docs/assets/overview/notebooks.svg)](https://sirui-lu.com/gaussianx/user_guide/lcgs/#adding-determinants-on-the-ring)
 [![Tests on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/test.yml?branch=main&label=tests)](https://github.com/LionSR/gaussianx/actions/workflows/test.yml)
 [![Docs on main](https://img.shields.io/github/actions/workflow/status/LionSR/gaussianx/docs.yml?branch=main&label=docs)](https://sirui-lu.com/gaussianx/)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-176597?logo=python&logoColor=white)](#try-a-hubbard-dimer)
@@ -215,7 +215,7 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 
-Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/README.md#building-the-documentation-locally), run `npm ci --prefix docs` and `npm --prefix docs run dev` with Node.js 26 LTS and uv installed. See the [contributor guide](AGENTS.md) for the full checks.
+Run tests with `uv pip install -e '.[test]'` and `python -m pytest -q`. To [preview the docs](docs/CONTRIBUTING.md), run `npm ci --prefix docs` and `npm --prefix docs run dev` with Node.js 26 LTS and uv installed. See the [contributor guide](AGENTS.md) for the full checks.
 
 </details>
 

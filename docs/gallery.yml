@@ -272,7 +272,7 @@ Physical systems:
       row: 0
       scale_x: 1.2732395447351628
       xlabel: Crystal momentum (π/d)
-      ylabel: Energy (cavity frequency units)
+      ylabel: Energy / cavity frequency
       xticks: [-1, -0.5, 0, 0.5, 1]
       yticks: [0.1, 0.2, 0.3, 0.4, 0.5]
       labels: [Coupling 0.1, Coupling 2]
@@ -544,7 +544,7 @@ Physical systems:
       columns: [g, n_ad_gs, n_coul_gs]
       range: [0.1, 5]
       xlabel: Light–matter coupling / cavity frequency
-      ylabel: Ground-state photon number
+      ylabel: Ground-state photons
       xticks: [0, 1, 2, 3, 4, 5]
       yticks: [0.0001, 0.001, 0.01, 0.1, 1, 10]
       labels: [Decoupled frame, Coulomb gauge]
@@ -831,7 +831,7 @@ Physical systems:
     plot:
       columns: [F_grid, npi_svmg, npi_exact]
       xlabel: Drive strength (loss-rate units)
-      ylabel: Photons in the antisymmetric mode
+      ylabel: Antisymmetric photons
       xticks: [1.5, 2.5, 3.5, 4.5]
       yticks: [0, 0.2, 0.4, 0.6]
       labels: [Six Gaussians, Exact]
@@ -1318,3 +1318,125 @@ Methods:
     paper: '2004.01015'
     note: Projecting a time step onto the tangent plane keeps the state in the chosen family. The plot tracks position
       on the same two-mode trajectory as the energy comparison.
+
+Open problems:
+  missing-squeezing:
+    topic: Spin squeezing in atom arrays
+    icon: hubbard-microscope
+    question: Why do atom arrays squeeze less than theory predicts?
+    answer: The gap between ideal theory and experiment widens with the number of atoms.
+    setup: Square arrays · 4–100 atoms
+    source: open_problems/bornet_squeezing.csv
+    plot:
+      columns: [atoms, ideal_db, corrected_db]
+      xlabel: Number of atoms
+      ylabel: Best squeezing (dB)
+      xticks: [0, 25, 50, 75, 100]
+      yticks: [-10, -8, -6, -4, -2, 0]
+      labels: [Ideal, Measured]
+      kind: points
+    drawing: [[Atom, 42, 6], [Empty site, 80, 49]]
+    motivation: Interacting atoms can share quantum noise and measure more precisely than independent ones.
+    link: open_problems/spin_motion_squeezing/
+    paper: "2303.08053"
+    note:
+      Values are read from Fig. A2. The measured points are corrected for detection errors, with an uncertainty
+      of 0.30 dB. More negative values mean stronger squeezing.
+
+  spin-deficit:
+    topic: Total spin of an ion crystal
+    icon: nonuniform-dicke
+    question: Why does the model lose more total spin than the ions do?
+    answer: At late times the measured total spin stays well above the prediction.
+    setup: 60 ions · two-group model
+    source: nonuniform_dicke/guo-fig1g.csv
+    plot:
+      columns: [time_ms, prediction, value]
+      where:
+        theory: m2
+        observable: Normalized S² from −y
+      xlabel: Time (ms)
+      ylabel: Normalized total spin
+      xticks: [0, 1, 2, 3, 4]
+      yticks: [0, 0.25, 0.5, 0.75, 1]
+      labels: [Model, Measured]
+      kind: points
+    drawing: [[Spins, 26, 15], [Shared mode, 116, 71]]
+    motivation: The ions couple unequally to one shared vibration, which breaks up their collective spin.
+    link: open_problems/spin_motion_squeezing/
+    paper: "2603.27627"
+    note:
+      The initial state points along −y. The released data give no error bars for the total spin. The model divides the
+      ions into two groups with different couplings and approximates the vibration by a Gaussian state.
+
+  cavity-orders:
+    topic: Superconductivity in a dark cavity
+    icon: polariton
+    question: Can an empty cavity strengthen superconductivity?
+    answer: Pairing vanishes at half filling, where charge order takes over.
+    setup: No cavity · 50 × 50 lattice
+    source: coexistence/fig3_samples.csv
+    plot:
+      columns: [nu, Delta_0]
+      range: [0.495, 0.705]
+      xlabel: Electrons per site and spin
+      ylabel: Pair amplitude / hopping energy
+      xticks: [0.5, 0.55, 0.6, 0.65, 0.7]
+      yticks: [0, 0.5, 1, 1.5, 2]
+      kind: points
+    drawing: [[Cavity mode, 45, 14], [Electron, 100, 58]]
+    motivation: A cavity might help superconductivity by weakening the charge order that competes with it.
+    link: open_problems/cavity_competing_orders/
+    paper: "1912.11907"
+    note:
+      Values are read from Fig. 3. This is the starting point without a cavity, for the Holstein model at coupling 5 and temperature 0.2 in units
+      of the hopping energy. No calculation with a cavity has been made yet.
+
+  polaron-or-cluster:
+    topic: Bose polarons at strong coupling
+    icon: bose-polaron
+    question: Is the strongly coupled impurity still a single particle?
+    answer: Correlated bosons lower the energy sharply as the attraction grows.
+    setup: Light impurity · zero temperature
+    source: bose_polaron/fig5_beyond_bogoliubov_curves.csv
+    plot:
+      columns: [inv_a_n13, E_CS_En, E_GS_En]
+      where:
+        regime: LiCs_aB2.7
+      range: [-15, -2.5]
+      xlabel: Particle spacing / scattering length
+      ylabel: Energy / density scale
+      xticks: [-15, -12, -9, -6, -3, 0]
+      yticks: [-12, -9, -6, -3, 0]
+      labels: [Independent, Correlated]
+      kind: points
+    drawing: [[Impurity, 66, 39], [Bosons, 104, 57]]
+    motivation: An impurity in a Bose gas may carry a loose cloud of bosons or bind them into a cluster.
+    link: open_problems/finite_t_bose_polaron/
+    paper: "2306.09075"
+    note:
+      Both curves are variational energies at zero temperature. One treats the bosons as independent, the other includes
+      correlations between pairs. The finite-temperature calculation has not been made yet.
+
+  phase-separation:
+    topic: Electrons coupled to a lattice
+    icon: charge-order
+    question: Do the electrons superconduct or separate into two phases?
+    answer: Where the curve falls, a single phase is unstable and splits in two.
+    setup: Holstein model · 50 × 50 lattice
+    source: coexistence/fig3_samples.csv
+    plot:
+      columns: [nu, mu]
+      range: [0.505, 0.705]
+      xlabel: Electrons per site and spin
+      ylabel: Chemical potential / hopping energy
+      xticks: [0.5, 0.55, 0.6, 0.65, 0.7]
+      yticks: [-5, -4.8, -4.6, -4.4]
+      kind: points
+    drawing: [[More charge, 17, 7], [Less charge, 105, 78]]
+    motivation: Lattice vibrations bind electrons into pairs, which can flow freely or clump together.
+    link: open_problems/ssh_holstein_pump_and_ps/
+    paper: "1912.11907"
+    note:
+      Values are read from Fig. 3. In a stable phase, adding electrons raises the chemical potential. The curve is for coupling 5 and temperature
+      0.2 in units of the hopping energy, without direct repulsion between electrons.

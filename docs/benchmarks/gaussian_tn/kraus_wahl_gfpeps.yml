@@ -7,9 +7,18 @@ scope_note: |-
   In Wahl et al. (2014), the bulk grid uses 512 sites per side and the edge uses 4,096 sites (compared with 2,000 and 20,000 in the paper), and the entropy and disorder comparisons likewise use smaller systems.
 
 intro: |-
-  These three studies compare bulk correlations with boundary hopping through local tensors, chiral states, and boundary Hamiltonians.
+  The first paper introduces fermionic projected entangled-pair states (PEPS) and shows that they arise as exact ground states of certain fermionic Hamiltonians. The second constructs PEPS with a nonzero Chern number, and the third investigates the topological character of such chiral Gaussian states and builds their boundary theory.
 
   [Kraus et al. (2010)](#kraus-2010) · [Wahl et al. (2013)](#wahl-2013) · [Wahl et al. (2014)](#wahl-2014)
+
+hamiltonian: |-
+  A pure Gaussian fermionic PEPS is the ground state of a class of quadratic parent Hamiltonians ([Eq. (4)][1308-eq4]):
+
+  $$
+  H_f = -i \sum_{\mathbf{k}} \sum_{s,t} \varepsilon(\mathbf{k})\, [G_{\mathrm{out}}(\mathbf{k})]_{st}\, d_{\mathbf{k},s} d^\dagger_{\mathbf{k},t} .
+  $$
+
+  Here $G_{\mathrm{out}}$ is the covariance matrix of the state, $d_{\mathbf{k},s}$ are the Fourier-transformed physical Majorana modes, and the spectrum satisfies $\varepsilon(\mathbf{k})=\varepsilon(-\mathbf{k})\ge0$. The 2010 paper gives a critical example ([Sec. V][0904-secv]). The 2014 paper uses a flat-band Hamiltonian ([Eq. (8)][1405-eq8]) and a local, frustration-free one ([Eq. (11)][1405-eq11]).
 
 papers:
   - arxiv: 0904.4667v2
@@ -21,6 +30,7 @@ papers:
       Critical correlations on a $4097^2$ grid. Finite size distorts the tail in Fig. 3(b). [Appendix B sign check](gaussian_tn/kraus_wahl_gfpeps.md#note-restore-purity-in-the-appendix-b-covariance-matrix) and separate tests of finite lattices, gapped states and variational energies.
     references:
       0904-appb: A2
+      0904-secv: S5
       0904-eq9: S5.E9
       0904-fig3: S5.F3
   - arxiv: 1308.0316v3
@@ -32,6 +42,7 @@ papers:
       $500^2$ chiral state and $10\times10$ QWZ fits. [The inset of Fig. 2](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2013-inset) depends on the parent Hamiltonian. From $\chi=4$ to $6$, the Hall error rises here and falls in Fig. 3(a).
     references:
       1308-eq3: S0.E3
+      1308-eq4: S0.E4
       1308-eq5: S0.E5
       1308-fig2: S0.F2
       1308-fig3: S0.F3
@@ -44,6 +55,8 @@ papers:
       Figs. 2, 5, 9 and 10 at the paper's lattice sizes and disorder sample count. All three panels of [Fig. 12](gaussian_tn/kraus_wahl_gfpeps.md#wahl-2014-fig-12).
     references:
       1405-appa: A1
+      1405-eq8: S2.E8
+      1405-eq11: S2.E11
       1405-eq12: S2.E12
       1405-eq55: S4.E62
       1405-eq56: S4.E63

@@ -3,6 +3,14 @@
   color: var(--blue);
   fill: none;
 }
+.bench-record > .gx-art {
+  width: 4.5rem;
+}
+.doc-card > .gx-art {
+  display: block;
+  width: 7rem;
+  margin-inline: auto;
+}
 .gx-art .warm {
   color: var(--rust);
 }
@@ -47,7 +55,7 @@
 }
 .method-api,
 .transformation-api {
-  font-family: var(--sl-font-mono, monospace);
+  font-family: var(--sl-font-mono);
 }
 .method-tools,
 .transformation-api {

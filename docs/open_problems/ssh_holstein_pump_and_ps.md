@@ -1,7 +1,6 @@
-# Phase separation vs. superconductivity in Holstein/SSH–Hubbard models and electromagnetic criteria for light-induced pairing
+# Superconductivity or phase separation from lattice vibrations
 
-- **Status:** `open` (fact-checked against literature and repository files, 2026-12-21)
-- **Domain:** Strongly correlated electron–phonon systems, competing CDW/BOW/AFM/SC orders, ultrafast pump–probe spectroscopy
+Vibrations of a crystal can bind electrons into pairs. It is disputed whether those pairs superconduct or clump into separate regions, and how the answer depends on the type of coupling. It is also disputed whether a light pulse can create superconductivity or only the appearance of it. The figure shows a model in which the electrons separate.
 
 ## 1. Disputed claim
 

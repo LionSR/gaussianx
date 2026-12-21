@@ -1,0 +1,26 @@
+---
+// One benchmark system, folded, with its drawing, papers and number of entries.
+import { cite, type Page } from "../lib/catalog.ts";
+import { iconSvg } from "../media/templates.ts";
+interface Props {
+  page: Page;
+  count: number;
+  unit: string;
+}
+const { page, count, unit } = Astro.props;
+---
+
+<details class="bench-system">
+  <summary class="bench-record toolbar">
+    <Fragment set:html={iconSvg(page.illustration)} />
+    <div>
+      <strong>{page.label}</strong>
+      <p class="bench-meta">{page.papers.map(cite).join(" · ")}</p>
+    </div>
+    <span class="bench-count" data-unit={unit}>
+      {count}
+      {unit + (count === 1 ? "" : "s")}
+    </span>
+  </summary>
+  <slot />
+</details>

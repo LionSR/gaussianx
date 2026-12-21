@@ -8,7 +8,16 @@ scope_note: |-
   The calculation covers the two numerical figures and four tables of the preprint. The plotted frequencies can be recovered with inferred choices. The pairing sum, some channels and the relation of the reference states to the ground state remain open.
 
 intro: |-
-  Which excitations of a Gaussian state does an independent pair of momenta describe? The frequencies in the published plots provide a particularly sensitive check. The small splittings distinguish two signs of the variation of the mean field, even when the two spectra look identical on the scale of the figure.
+  The paper describes a method to study low-lying excited states of interacting fermionic lattice systems by linearizing the equation of motion of fermionic Gaussian states around the ground state. It applies the method to the attractive and repulsive Hubbard model on a two-dimensional lattice.
+
+hamiltonian: |-
+  The model has nearest-neighbour hopping on a square lattice ([Eq. (4)][eq4]):
+
+  $$
+  H_{\mathrm{Hubb}} = -t \sum_{\langle \mathbf{x},\mathbf{y}\rangle,\sigma} a^\dagger_{\mathbf{x},\sigma} a_{\mathbf{y},\sigma} + u \sum_{\mathbf{x}} n_{\mathbf{x}\uparrow} n_{\mathbf{x}\downarrow} - \mu \sum_{\mathbf{x},\sigma} n_{\mathbf{x}\sigma} .
+  $$
+
+  Positive $u$ is repulsive and negative $u$ attractive. The chemical potential $\mu$ fixes the filling.
 
 papers:
   - arxiv: 1205.5113v1
@@ -83,9 +92,9 @@ notes:
 methods:
   - name: Kraus & Osborne (2012) · Method and code
     settings: |-
-      We take a periodic $31\times31$ square, $t=1$, and $\epsilon_k=-2(\cos k_x+\cos k_y)$. Write $M=31^2$, $n=N/(2M)$ and $H=K+u\sum_x n_{x\uparrow}n_{x\downarrow}+\lambda N$. We evaluate both $\lambda=-\mu$ as in [Eq. (4)][eq4] and $\lambda=+\mu$. In the attractive model we solve the homogeneous singlet gap and number equations. In the repulsive model we minimize the energy over all pairs of collinear spin populations, as well as over equal populations.
+      We take a periodic $31\times31$ square, $t=1$, and $\epsilon_k=-2(\cos k_x+\cos k_y)$. Write $M=31^2$ and $n=N/(2M)$, with $N$ the particle number. We evaluate the chemical-potential term both as $-\mu N$, as in [Eq. (4)][eq4], and as $+\mu N$. In the attractive model we solve the homogeneous singlet gap and number equations. In the repulsive model we minimize the energy over all pairs of collinear spin populations, as well as over equal populations.
 
-      Each pair $k,-k$ of distinct momenta gives four fermion modes and an eight-dimensional Majorana space. We diagonalize the linearized equation on the 28 independent entries of its antisymmetric covariance. A separate calculation couples different momenta at fixed total momentum transfer.
+      Each pair $k,-k$ of distinct momenta gives four fermion modes and an eight-dimensional Majorana space. We diagonalize the linearized equation on the 28 independent entries of its antisymmetric covariance. A separate calculation couples different momenta at fixed total momentum transfer. The small splittings between the published frequencies distinguish two signs of the variation of the mean field, even when the two spectra look identical on the scale of the figure.
     modules: |-
       [Calculation, extraction scripts and data](https://github.com/LionSR/gaussianx/tree/main/benchmarks/kraus_dispersion) · `gaussianx.models.kraus_dispersion` · `gaussianx.observable.fermion_rpa` · `gaussianx.observable.tangent`
     compute: |-
@@ -248,8 +257,8 @@ results:
       The two sign columns give the minimum within the spin-balanced homogeneous family. At $u<0$ the reported pairing sum uses the $+\mu N$ solution. At $u>0$ the normal solutions are unpaired. The [state table](https://github.com/LionSR/gaussianx/blob/main/benchmarks/kraus_dispersion/1205_5113_states.csv) gives three energies per site for the repulsive interaction with $+\mu N$. These are the minimum over the two spin populations, the minimum at equal populations and the energy of the inferred split shells. For $-\mu N$ and the unsplit bare sea the table gives only the fillings.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/kraus_osborne_2012_dispersion.md
-  digest: sha256:6d71ed4a75291de8
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:92231e8970bf9108

@@ -8,11 +8,13 @@ running: |-
   ```
 
 coverage: |-
-  Each paper is counted once. The [classification protocol](protocol.md#classifying-a-reproduction) distinguishes the scope of the calculation, its agreement with published results, and the independent audit.
+  Each paper has one [classification](protocol.md#classifying-a-reproduction):
 
-  {tag:calculated} means that all theoretical targets were computed at the stated settings. A {tag:full} match also requires quantitative agreement throughout. A discrepancy or an inferred setting can leave the result {tag:unconfirmed}. The {tag:partial} classification identifies missing or reduced calculations, while {tag:theory-paper} applies to papers without numerical targets.
-
-  Figure and table numbers follow the cited revision. A {tag:published} reference, such as a measurement or an external Monte Carlo calculation, leaves the coverage of the theoretical prediction unchanged.
+  - {tag:full} Every theoretical target agrees quantitatively at the stated settings.
+  - {tag:calculated} Every theoretical target was computed at the stated settings.
+  - {tag:unconfirmed} A discrepancy or an inferred setting remains.
+  - {tag:partial} Some calculations are missing or reduced.
+  - {tag:theory-paper} The paper has no numerical targets.
 
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.

@@ -7,7 +7,16 @@ scope_note: |-
   All twelve numerical figures are evaluated at the published system sizes, with three caveats: Fig. 10 matches the published points only on a cylinder of circumference 4 with the loops placed one row further apart than the caption states, one curve of Fig. 13 matches only at a different parameter point, and the paper does not state the circumference used in Fig. 19.
 
 intro: |-
-  Zohar et al. gauge a Gaussian fermionic PEPS to test static-charge confinement and dynamical matter screening via Wilson loops, meson strings, and the transfer-operator gap on a cylinder.
+  The paper extends projected entangled-pair states (PEPS) to include local gauge invariance, constructing states of a truncated $\mathrm{U}(1)$ lattice gauge theory in 2+1 dimensions with a gauge field and fermionic matter. It finds confined and deconfined phases in the pure gauge limit and discusses screening in the presence of dynamical matter.
+
+hamiltonian: |-
+  Before gauging, the Gaussian fermionic state is a ground state of a local parent Hamiltonian ([Eq. (64)][eq64]):
+
+  $$
+  H = \sum_{\mathbf{x},\mathbf{x}'} \hat R_0(\mathbf{x}'-\mathbf{x}) \left(\psi^\dagger_{\mathbf{x}} \psi_{\mathbf{x}'} + \psi^\dagger_{\mathbf{x}'} \psi_{\mathbf{x}} - \delta_{\mathbf{x},\mathbf{x}'}\right) + \sum_{\mathbf{x},\mathbf{x}'} \left(\hat\Delta_0(\mathbf{x}'-\mathbf{x})\, \psi^\dagger_{\mathbf{x}} \psi^\dagger_{\mathbf{x}'} + \mathrm{H.c.}\right) .
+  $$
+
+  It describes spinless fermions with p-wave pairing. The hopping $\hat R_0$ and pairing $\hat\Delta_0$ follow from the covariance matrix of the state and have finite range.
 
 papers:
   - arxiv: 1507.08837v2
@@ -18,6 +27,7 @@ papers:
       Cylinders of circumference 6 and 8 at the published sizes. [Fig. 10](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-10) matches only for circumference 4 and [one curve of Fig. 13](gaussian_tn/zohar_2015_gauged_gfpeps.md#zohar-2015-fig-13) only at $(y,z)=(0,3.5)$.
     references:
       eq51: page=12
+      eq64: S3.E64
       statement6: page=17
       eq131: page=25
       eq136: page=27

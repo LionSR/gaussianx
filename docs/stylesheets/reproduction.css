@@ -5,12 +5,8 @@
   border-block: var(--border);
   padding-block: 1rem;
 }
-.bench-actions,
 .queue-actions {
   margin-block-start: 0.75rem;
-}
-.bench-pages {
-  justify-content: space-between;
 }
 .bench-records {
   list-style: none;
@@ -18,22 +14,18 @@
 }
 .bench-records li {
   margin: 0;
-  padding-block: 0.85rem;
+  padding-block: 0.5rem;
   border-top: var(--border);
 }
-.bench-record {
-  justify-content: space-between;
+.bench-record > div {
+  flex: 1 1 12rem;
 }
-.bench-record > a {
-  font-weight: 600;
-  font-size: 1rem;
+.bench-record p {
+  margin: 0;
 }
-.bench-records p,
 .queue-hint,
 .queue-history,
 .queue-feedback {
-  font-size: var(--sl-text-sm);
-  color: var(--muted);
   margin-block: 0.35rem;
 }
 .queue-tools fieldset,
@@ -57,8 +49,34 @@
   font-size: var(--sl-text-sm);
 }
 .queue-name {
-  margin-inline-end: 0.5rem;
+  flex: 1 1 0;
   overflow-wrap: anywhere;
+}
+.bench-system > summary {
+  font-weight: 400;
+}
+.bench-kind,
+.queue-task {
+  /* Align with the system name: its 4.5rem icon plus the toolbar gap. */
+  margin-inline-start: 5rem;
+}
+.bench-kind h3 {
+  font-size: var(--sl-text-base);
+}
+.queue-task {
+  container-type: inline-size;
+  & > summary {
+    font-weight: 400;
+  }
+  &[open] > summary {
+    font-weight: 600;
+  }
+}
+@media (width < 40rem) {
+  .bench-kind,
+  .queue-task {
+    margin-inline-start: 0;
+  }
 }
 .queue-fields {
   font-size: var(--sl-text-sm);
@@ -84,7 +102,7 @@
 }
 .queue-prompt,
 .queue-file textarea {
-  font-family: var(--sl-font-mono, monospace);
+  font-family: var(--sl-font-mono);
 }
 .queue-primary {
   background: var(--blue);

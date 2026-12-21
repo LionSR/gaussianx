@@ -56,7 +56,7 @@
     const source = pair.querySelector('[data-choice="published"]').dataset.label;
     select.setAttribute("aria-label", "Theory for " + source);
     const status = document.createElement("span");
-    status.className = "fig-announcement";
+    status.className = "sr-only";
     status.setAttribute("role", "status");
     const options = new Map();
 
@@ -150,9 +150,9 @@
     const topics = [...document.querySelectorAll(".paper-topic")];
     filter.onchange = () => {
       for (const topic of topics) {
-        const rows = [...topic.querySelectorAll("tbody tr")];
+        const rows = [...topic.querySelectorAll("li")];
         for (const row of rows) {
-          const label = row.querySelector("td [data-tag]").dataset.tag;
+          const label = row.querySelector("[data-tag]").dataset.tag;
           row.hidden = !!filter.value && label !== filter.value;
         }
         topic.hidden = rows.every((row) => row.hidden);

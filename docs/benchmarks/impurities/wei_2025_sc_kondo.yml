@@ -9,7 +9,16 @@ scope_note: |-
   Some panels use the published 41 × 41 lattice while others use smaller baths or shorter leads; separate large runs are listed under compute details.
 
 intro: |-
-  Superconducting pairing competes with screening of the impurity spin. The transition occurs where the energies of the screened singlet and unscreened doublet cross.
+  The paper investigates equilibrium and dynamical properties of a single Kondo impurity coupled to one- or two-dimensional superconductors. It considers spin dynamics after a polarized impurity is connected to a two-dimensional superconductor, and transport between two superconducting leads at finite bias voltage.
+
+hamiltonian: |-
+  The superconductor is an attractive Fermi–Hubbard bath coupled to a spin-½ impurity ([Eqs. (1)–(4)][eq1]):
+
+  $$
+  H = \sum_{\mathbf{j}\mathbf{l},\alpha} h_{\mathbf{j}\mathbf{l}}\, c^\dagger_{\mathbf{j},\alpha} c_{\mathbf{l},\alpha} - U \sum_{\mathbf{j}} c^\dagger_{\mathbf{j},\uparrow} c^\dagger_{\mathbf{j},\downarrow} c_{\mathbf{j},\downarrow} c_{\mathbf{j},\uparrow} + \frac12 \sum_{\gamma} \hat s^\gamma_{\mathrm{imp}} \sum_{\mathbf{j}\mathbf{l},\alpha\beta} J^\gamma_{\mathbf{j}\mathbf{l}}\, c^\dagger_{\mathbf{j},\alpha} \hat\sigma^\gamma_{\alpha\beta} c_{\mathbf{l},\beta} .
+  $$
+
+  Here $\hat s^\gamma_{\mathrm{imp}}=\hat\sigma^\gamma_{\mathrm{imp}}/2$ is the impurity spin, $h_{\mathbf{j}\mathbf{l}}$ the single-particle Hamiltonian, $U>0$ the strength of the attraction and $J^\gamma_{\mathbf{j}\mathbf{l}}$ the Kondo coupling for $\gamma=x,y,z$.
 
 papers:
   - arxiv: 2501.05562v1
@@ -20,6 +29,7 @@ papers:
       41 × 41 in selected panels, smaller baths and leads elsewhere
     references:
       appc: A3
+      eq1: S3.E1
       eq18: S5.E18
       eqc1: A3.E53
       fig1: S1.F1
@@ -109,7 +119,7 @@ notes:
 methods:
   - name: Wei, Shi et al. (2025) · Method and code
     settings: |-
-      A spin-$1/2$ impurity couples to an attractive Fermi–Hubbard bath ($U > 0$), where the competition between $s$-wave pairing ($\Delta$) and Kondo screening ($T_K$) drives a first-order Yu–Shiba–Rusinov (YSR) transition between an even-bath-parity doublet and an odd-bath-parity singlet.
+      The competition between $s$-wave pairing ($\Delta$) and Kondo screening ($T_K$) drives a first-order Yu–Shiba–Rusinov (YSR) transition between an even-bath-parity doublet and an odd-bath-parity singlet. The transition occurs where the energies of the screened singlet and the unscreened doublet cross.
 
       `SpinParityDecoupling(mode="global_sc")` uses the exact fermion-number twist $P_{\mathrm{bath}} = i^{(1-p)/2}\exp[i\frac{\pi}{2}(N_\uparrow - N_\downarrow)]$ for bath parity $p$. On square lattices, exact block reduction under the $D_4$ point group agrees with unreduced 2D simulations to $< 1.5\times 10^{-13}$ in equilibrium and $< 5\times 10^{-8}$ in real time. For fixed-parity transport between two leads, a BLAS-3 LU Pfaffian routine tracks sign continuity and matches `pf_and_adjugate` to $2.2\times 10^{-16}$.
     modules: |-

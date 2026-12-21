@@ -13,7 +13,7 @@
 }
 
 .jp-Prompt {
-  font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--sl-font-mono);
   font-size: 0.78rem;
   line-height: 1.5;
   text-align: end;
@@ -34,7 +34,7 @@
 
 .jp-InputArea-editor {
   min-width: 0;
-  border: 1px solid var(--sl-color-hairline-light);
+  border: var(--border);
   border-radius: var(--radius);
   overflow: hidden;
   & pre {
@@ -48,7 +48,7 @@
     background: light-dark(#f7f8fa, #181c24) !important;
   }
   & code {
-    font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-family: var(--sl-font-mono);
     font-size: inherit;
     background: none;
     padding: 0;
@@ -70,7 +70,7 @@
 .jp-plain,
 .jp-error,
 .jp-RawCell {
-  font-family: var(--sl-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--sl-font-mono);
   font-size: 0.83rem;
   line-height: 1.45;
   padding: 0.45rem 0.9rem;
@@ -120,7 +120,7 @@
 .jp-RawCell {
   margin-block: 1rem;
   white-space: pre-wrap;
-  border: 1px solid var(--sl-color-hairline-light);
+  border: var(--border);
   border-radius: var(--radius);
 }
 

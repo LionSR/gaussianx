@@ -6,6 +6,19 @@ nav_title: Spin correlations
 nav_order: 85
 order: 48
 scope_note: The thermal calculations cover two distances on twelve sites. The Gaussian bound uses five distances in the 145-site measurement region.
+
+intro: |-
+  The paper uses a quantum gas microscope to explore the Fermi–Hubbard model over a wide range of dopings and temperatures, in a regime where a pseudogap is known to develop. It measures multi-point correlation functions up to fifth order.
+
+hamiltonian: |-
+  Ultracold atoms with two spin states move on a square optical lattice ([Eq. (1)][eq1]):
+
+  $$
+  \hat H = -t \sum_{\langle \mathbf{i},\mathbf{j}\rangle,\sigma} \hat c^\dagger_{\mathbf{i},\sigma} \hat c_{\mathbf{j},\sigma} + \mathrm{h.c.} + U \sum_{\mathbf{i}} \hat n_{\mathbf{i},\uparrow} \hat n_{\mathbf{i},\downarrow} .
+  $$
+
+  The tunnelling $t$ connects nearest neighbours, and the on-site interaction is $U/t=6.5(5)$.
+
 papers:
   - arxiv: 2412.17801v2
     authors: Chalopin et al. (2026)
@@ -14,6 +27,7 @@ papers:
     coverage: Axial and diagonal spin correlations across 119 temperatures and densities
     panels: { fig2: [a, b] }
     references:
+      eq1: S1.E1
       fig2: S1.F2
       profiles: page=18
       window: page=17
@@ -23,7 +37,7 @@ citation: |-
 source_data:
   Edmond, version 1.0: https://doi.org/10.17617/3.QRVUYR
 conventions: |-
-  The square lattice has nearest-neighbour hopping $-t$ and repulsion $U/t=6.5(5)$. Write $m_i=n_{i\uparrow}-n_{i\downarrow}=2S_i^z$ and $\delta=n-1$. We use $t=\hbar=k_B=1$. The physical correlation $C_{\mathbf d}=\langle m_i m_{i+\mathbf d}\rangle_c$ is negative for antiferromagnetic nearest neighbours. The figure multiplies it by $(-1)^{|\mathbf d|^2}$.
+  Write $m_i=n_{i\uparrow}-n_{i\downarrow}=2S_i^z$ and $\delta=n-1$. We use $t=\hbar=k_B=1$. The physical correlation $C_{\mathbf d}=\langle m_i m_{i+\mathbf d}\rangle_c$ is negative for antiferromagnetic nearest neighbours. The figure multiplies it by $(-1)^{|\mathbf d|^2}$.
 
   [Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) tested their thermal sums on a spinless $t$–$V$ model and proposed applying them to the Fermi–Hubbard model. Here each thermal calculation uses the same periodic cell with periods $(2,-2)$ and $(3,3)$. We fix $U/t=6.5$ and choose one chemical potential per method and profile to reproduce the measured density.
 theories:
@@ -61,6 +75,23 @@ implementations:
       Symmetry sectors: hubbard_microscope/short_range/sectors.py
       Density fit: hubbard_microscope/short_range/compare.py
 
+notes:
+  - id: note-microscope-diagonal
+    note: Diagonal correlation too strong on twelve sites
+    refs: [fig2(a), profiles]
+    tags: [s3, c4, size]
+    sources:
+      - file: benchmarks/hubbard_microscope/square/comparison.csv
+    body: |-
+      Near half filling at $T/t=0.288$, exact diagonalization gives a diagonal correlation of $+0.177$, against the measured $+0.116(2)$. It lies above the measurement in all 26 profiles with $|\delta|<0.03$, and outside the error bar in 25 of them. The calculation is exact for this small periodic cell, so cell size is the first thing to test.
+  - id: note-microscope-determinant
+    note: One determinant overestimates short-range order
+    refs: [fig2(a)]
+    tags: [s4, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/square/comparison.csv
+    body: |-
+      Near half filling at $T/t=0.288$, a single determinant gives $-0.498$ for nearest neighbours and $+0.442$ for diagonal neighbours. The measured values are $-0.247(9)$ and $+0.116(2)$. Exact diagonalization on the same cell gives $-0.261$ and $+0.177$, so most of the excess comes from the approximation.
 results:
   - section: Axial and diagonal neighbours · Fig. 2a
     id: hubbard-2412-fig2
@@ -71,10 +102,22 @@ results:
         panels: [a]
         image: hubbard_microscope/orig_2412_fig2a.webp
         alt: Eight measured staggered correlation profiles and the determinant Monte Carlo fits used to estimate temperature.
+      details:
+        - title: Numbers
+          body: |-
+            **Published:** At $T/t=0.288$ near half filling, the axial and diagonal spin products are $-0.2472(94)$ and $+0.1161(24)$. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
+
+            **Spin projection and exchange:** Near half filling at $T/t=0.288$, spin projection gives $-0.2626$ and $+0.1662$. The diagonal correlation exceeds the measurement by $0.0501$.
+
+            **One Slater determinant · Eq. (13):** At the same temperature and density the single determinant gives $-0.4978$ and $+0.4417$. Triangles mark five predictions above the main axes.
+
+            **Real-time basis · Eq. (14):** The real-time basis gives $-0.4613$ and $+0.4028$ near half filling at $T/t=0.288$. Triangles mark three predictions above the main axes.
+
+            **Exact diagonalization:** Exact diagonalization gives $-0.2608$ and $+0.1771$ near half filling at $T/t=0.288$. The diagonal remains high even with the whole finite-cell spectrum.
       task:
         id: chalopin-bonds
         observation: |-
-          At $T/t=0.288$ near half filling, the axial and diagonal spin products are $-0.2472(94)$ and $+0.1161(24)$. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
+          Near half filling, neighbouring spins tend to point in opposite directions and diagonal neighbours in the same direction. At strong doping the diagonal correlation is weak and can change sign. The published curves are the authors’ temperature fits. The error bars give 68% bootstrap intervals.
         compare: |-
           Diamonds mark the two short bonds. The figure shows eight profiles. The table covers those two bonds in all [119 profiles][profiles] and uses the signed correlations. Both distances entered the [temperature fit][fit]. The authors extrapolated the calibration for the 17 doped profiles below $T/t=0.25$.
         target: { sites: 12, profiles: 119, measurements: 238 }
@@ -103,7 +146,7 @@ results:
             settings: |-
               Use the seed and ten imaginary-time snapshots spaced by $0.1/t$. Exchange each adjacent pair of opposite singly occupied spins in turn and add its determinant at $\tau=0.5/t$. Weight total spin $S$ by $2S+1$ and measure $\tfrac43\mathbf S_i\cdot\mathbf S_j$.
             result: |-
-              Near half filling at $T/t=0.288$, spin projection gives $-0.2626$ and $+0.1662$. The diagonal correlation exceeds the measurement by $0.0501$.
+              Near half filling at $T/t=0.288$, the nearest-neighbour value is close, 1.6 error bars too strong. The diagonal correlation is much too strong.
             limits: |-
               The basis and the spin treatment both change relative to the real-time calculation. The comparison measures their combined effect.
           tdvp:
@@ -113,7 +156,7 @@ results:
             coverage: partial
             settings: Integrate in imaginary time with steps no larger than $1/(32t)$ and measure $4S_i^z S_j^z$.
             result: |-
-              At the same temperature and density the single determinant gives $-0.4978$ and $+0.4417$. Triangles mark five predictions above the main axes.
+              Near half filling at $T/t=0.288$, both correlations are far too strong. Triangles mark five predictions above the main axes.
             limits: |-
               Longitudinal spin correlations in the collinear approximation can differ from a spin-rotation average.
           real20:
@@ -123,7 +166,7 @@ results:
             coverage: partial
             settings: Keep the initial occupation and 20 real-time snapshots with spacing $0.05/t$. The relative cutoff on the remaining Gram eigenvalues is $10^{-10}$. Measure $4S_i^zS_j^z$.
             result: |-
-              The real-time basis gives $-0.4613$ and $+0.4028$ near half filling at $T/t=0.288$. Triangles mark three predictions above the main axes.
+              Near half filling at $T/t=0.288$, both correlations are far too strong, though slightly closer than with one determinant. Triangles mark three predictions above the main axes.
             limits: The projected trace depends on the span generated by each initial occupation.
           ed:
             implementation: diagonalization
@@ -132,7 +175,7 @@ results:
             coverage: reference
             settings: Use the same twelve sites, densities and temperatures as in the three approximations.
             result: |-
-              Exact diagonalization gives $-0.2608$ and $+0.1771$ near half filling at $T/t=0.288$. The diagonal remains high even with the whole finite-cell spectrum.
+              Near half filling at $T/t=0.288$, the nearest-neighbour value is close, 1.4 error bars too strong. The diagonal correlation is much too strong even in this exact solution of a small lattice.
             limits: The periodic cell has two inequivalent diagonal directions. We average them with equal weights.
 
   - section: What changes on the same twelve sites?
@@ -181,7 +224,7 @@ comparison:
 
 audit:
   date: 2026-12-21
-  by: Codex (independent reviewer)
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_microscope/square/audit.md
-  digest: sha256:129385d5ffc37215
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:94bedc02223bbd4b

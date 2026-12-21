@@ -1,5 +1,5 @@
 ---
-import { refId, type Page } from "../lib/catalog.ts";
+import { readable, refId, type Page } from "../lib/catalog.ts";
 import type { Block, Setup } from "../lib/schema.ts";
 import { markup, slug, destination, url } from "../lib/markup.ts";
 import Tags from "./Tags.astro";
@@ -36,7 +36,12 @@ const inline = (s: string) => markup(s, page, true);
       {ids.slice(table ? 0 : 1).map((id) => (
         <span id={id} data-display={table?.id ?? ids[0]}></span>
       ))}
-      {section && <H id={block.id ?? slug(section)} set:html={inline(section)} />}
+      {section && (
+        <H
+          id={block.id ?? slug(section)}
+          set:html={inline(readable(section, page.papers, (block.level ?? 2) > 2))}
+        />
+      )}
       {figure && <Figure page={page} figure={figure} id={ids[0]} />}
       {ledger && <Ledger page={page} ledger={ledger} />}
       {table && <Values page={page} table={table} />}

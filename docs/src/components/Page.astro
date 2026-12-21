@@ -9,13 +9,16 @@ interface Props {
   head?: HeadTag[];
 }
 const { title, headings = [], search = true, head } = Astro.props;
+// Only the user guide is read in order.
+const sequential = Astro.url.pathname.includes("/user_guide/");
 ---
 
 <StarlightPage
   frontmatter={{
     title,
     pagefind: search,
-    tableOfContents: headings.length ? { minHeadingLevel: 2, maxHeadingLevel: 4 } : false,
+    ...(!sequential && { prev: false, next: false }),
+    tableOfContents: headings.length ? { minHeadingLevel: 2, maxHeadingLevel: 3 } : false,
     ...(head?.length ? { head } : {}),
   }}
   headings={headings}

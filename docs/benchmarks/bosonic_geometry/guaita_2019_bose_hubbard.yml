@@ -5,7 +5,17 @@ order: 80
 nav_title: Bose–Hubbard spectra
 nav_order: 10
 subtitle: Collective excitations
-intro: On a uniform lattice, the calculation follows collective modes from their dispersion to their decay into pairs of excitations.
+intro: |-
+  The paper extends Bogoliubov theory of the Bose–Hubbard model in the superfluid phase beyond the mean-field approximation, using the family of all Gaussian states. It computes the ground state, the one- and two-particle excitation spectrum, and the linear response to density variation and lattice modulation.
+
+hamiltonian: |-
+  Bosons hop between nearest-neighbor sites and interact with strength $U$ on the same site ([Eq. (1)][eq1]):
+
+  $$
+  \hat{H} = -\sum_{\langle i,j\rangle} \hat{b}_i^\dagger \hat{b}_j + \frac{U}{2} \sum_i \hat{b}_i^\dagger \hat{b}_i^\dagger \hat{b}_i \hat{b}_i - \mu \sum_i \hat{b}_i^\dagger \hat{b}_i .
+  $$
+
+  The hopping amplitude is set to 1, and $\mu$ is the chemical potential.
 
 papers:
   - arxiv: 1907.04837v2
@@ -15,6 +25,7 @@ papers:
     coverage: Bose–Hubbard excitations in one to three dimensions. The upper edge of the bare pair band in Fig. 3 is missing. In Fig. 5 only the spectra at $U=0.1$ are saved.
     references:
       appe: A5
+      eq1: S1.E1
       eq15: S3.E15
       eq20: S4.E20
       eq21: S4.E21
@@ -88,7 +99,7 @@ notes:
 methods:
   - name: Guaita et al. (2019) · Method and code
     settings: |-
-      The comparison includes all ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds a finite-temperature extension. The ground state is a translation-invariant Gaussian state. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density. The archived spectra and gaps omit pointwise convergence diagnostics. The [root solver](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L363-L391) can use a bracket midpoint when a root is nonfinite. The saved files do not distinguish these cases.
+      The comparison includes all ten numerical figures (Figs. 1–8 and Appendix Figs. 9 and 11) and adds a finite-temperature extension. The ground state is a translation-invariant Gaussian state. On a uniform lattice, the calculation follows collective modes from their dispersion to their decay into pairs of excitations. The dispersion calculation fixes the chemical potential and the gap calculation fixes the density. The archived spectra and gaps omit pointwise convergence diagnostics. The [root solver](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/observable/low_rank.py#L363-L391) can use a bracket midpoint when a root is nonfinite. The saved files do not distinguish these cases.
     modules: |-
       `gaussianx.models.bose_hubbard`, `gaussianx.observable.low_rank`, `gaussianx.geometry.krylov` · **Benchmark scripts:** [benchmarks/bose_hubbard](https://github.com/LionSR/gaussianx/tree/main/benchmarks/bose_hubbard)
     compute: |-
@@ -271,7 +282,7 @@ results:
         image: guaita_2019_bose_hubbard/repro_fig8_beliaev_time.webp
         alt: gaussianx Fig. 8 Beliaev Time
       result: |-
-        Strong decay of a prepared state does not establish that the isolated mode has disappeared. The neighboring [sampled modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig3_merge_zoom.csv#L39-L40) at $k=74,76$ lie below the pair edge by $1.69\times10^{-4}$ and $4.38\times10^{-5}$. The table does not give a pole at $k=75$. We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759,0.88348,0.19658,0.01037,0.01817,0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L532-L541) shows all six curves. The inset suggests momenta near $0.20,0.30,0.35,0.50$ in units of $\pi$, to about $0.01$ by line width. At $N=501$ the nearest modes are $50,75,88,125$. With that identification the paper gives approximately $0.86$ and $0.23$ at the two middle momenta, with reading uncertainty about $0.01$. The corresponding calculated endpoints are $0.01037$ and $0.01817$. The test `test_survival_probability_matches_the_dense_propagator` compares the Krylov propagator with a dense matrix exponential at $U=0.05$ for 13 times at each of $N=41,101$ with a shared generator, absolute tolerance $10^{-10}$ and relative tolerance $10^{-7}$. The $N=501$ archive has no dense time series.
+        Strong decay of a prepared state does not establish that the isolated mode has disappeared. The neighboring [sampled modes](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig3_merge_zoom.csv#L39-L40) at $k=74,76$ lie below the pair edge by $1.69\times10^{-4}$ and $4.38\times10^{-5}$. The table does not give a pole at $k=75$. We use the $h$-skew Krylov propagator for $0\le t\le500$. [All six saved trajectories](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig8_beliaev_survival.csv#L252) give $W_k(500)=0.93759$, $0.88348$, $0.19658$, $0.01037$, $0.01817$, $0.01647$ for $k=50,60,69,75,88,125$, respectively. The [local plot](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/plot_gallery_figures.py#L532-L541) shows all six curves. The inset suggests momenta near $0.20,0.30,0.35,0.50$ in units of $\pi$, to about $0.01$ by line width. At $N=501$ the nearest modes are $50,75,88,125$. With that identification the paper gives approximately $0.86$ and $0.23$ at the two middle momenta, with reading uncertainty about $0.01$. The corresponding calculated endpoints are $0.01037$ and $0.01817$. The test `test_survival_probability_matches_the_dense_propagator` compares the Krylov propagator with a dense matrix exponential at $U=0.05$ for 13 times at each of $N=41,101$ with a shared generator, absolute tolerance $10^{-10}$ and relative tolerance $10^{-7}$. The $N=501$ archive has no dense time series.
 
   - section: Figure 9 (Appendix A) — Bogoliubov 1-, 2-, and $n$-particle excitation spectrum
 
@@ -346,8 +357,8 @@ comparison:
         The thermal scan’s last finite superfluid sample leaves the spinodal unresolved.
 
 audit:
-  date: 2026-12-20
-  by: OpenAI Codex (GPT-6)
+  date: 2026-12-21
+  by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/blob/main/benchmarks/audits/guaita_2019_bose_hubbard.md
-  digest: sha256:06664275fcac41de
+  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
+  digest: sha256:799a3371474b7682

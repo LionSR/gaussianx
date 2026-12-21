@@ -1,51 +1,45 @@
 ---
 import Page from "../../components/Page.astro";
+import System from "../../components/System.astro";
 import Task from "../../components/Task.astro";
 import ContributionForm from "../../components/ContributionForm.astro";
-import { queueData, tasks } from "../../lib/site.ts";
-import { tags } from "../../lib/catalog.ts";
+import { queueData, tasks, topics } from "../../lib/site.ts";
 import { repo } from "../../lib/files.ts";
 import { markup, slug } from "../../lib/markup.ts";
-const { title, intro, groups, questions, protocol } = queueData;
-const open = Object.keys(tasks).filter((id) => tasks[id].status === "open");
-const reviewed = Object.keys(tasks).filter((id) => tasks[id].status === "done");
+const { title, intro, protocol } = queueData;
+const ids = Object.keys(tasks);
+const open = ids.filter((id) => tasks[id].status === "open");
+const closed = ids.filter((id) => tasks[id].status !== "open");
 const needs = {
   all: "All",
   ...Object.fromEntries(Object.entries(protocol.needs).map(([k, v]) => [k, v.label])),
 };
+// The easiest contributions come first.
+const order = Object.keys(protocol.needs);
+const select = (systems: (typeof topics)[number]["systems"], selected: string[]) =>
+  systems
+    .map((page) => ({
+      page,
+      ids: selected
+        .filter((id) => tasks[id].page === page.illustration)
+        .sort((a, b) => order.indexOf(tasks[a].needs) - order.indexOf(tasks[b].needs)),
+    }))
+    .filter(({ ids }) => ids.length);
 const sections = [
-  { name: tags.check.label, ids: open.filter((k) => tasks[k].kind === "check") },
+  ...topics.map(({ title, systems }) => ({ title, systems: select(systems, open) })),
   {
-    name: tags.run.label,
-    ids: [],
-    groups: Object.entries(groups).map(([key, name]) => ({
-      name,
-      ids: open.filter((k) => tasks[k].group === key),
-    })),
+    title: "Reviewed and deferred",
+    systems: select(
+      topics.flatMap((t) => t.systems),
+      closed,
+    ),
   },
-  {
-    name: "Open questions",
-    intro: questions,
-    ids: open.filter((k) => tasks[k].kind === "question"),
-  },
-  { name: "Reviewed results", ids: reviewed },
-  {
-    name: "Deferred calculations",
-    ids: Object.keys(tasks).filter((id) => tasks[id].status === "deferred"),
-  },
-].filter((s) => s.groups || s.ids.length);
-const headings = sections.flatMap((s) => [
-  { text: s.name, slug: slug(s.name), depth: 2 },
-  ...(s.groups?.map((g) => ({ text: g.name, slug: slug(g.name), depth: 3 })) ?? []),
-]);
+].filter(({ systems }) => systems.length);
+const headings = sections.map((s) => ({ text: s.title, slug: slug(s.title), depth: 2 }));
 ---
 
 <Page title={title} headings={headings}>
   <Fragment set:html={markup(intro, "docs/benchmarks/queue.md")} />
-  <p class="bench-meta">
-    <a href="../protocol/#what-to-report">Reporting guidelines</a> ·{" "}
-    <a href="../queue.json">Queue JSON</a>
-  </p>
   <noscript>
     <p class="bench-meta">
       Without JavaScript, submit a YAML file directly under{" "}
@@ -65,28 +59,19 @@ const headings = sections.flatMap((s) => [
       ))}
     </fieldset>
     <div class="queue-search">
-      <input
-        type="search"
-        aria-label="Search tasks"
-        placeholder="Search by system, author, or task ID"
-      />
+      <input type="search" aria-label="Search tasks" placeholder="System or author" />
       <output aria-live="polite"></output>
     </div>
   </div>
-  {sections.map((s) => (
-    <section class="queue-group">
-      <h2 id={slug(s.name)}>{s.name}</h2>
-      {s.intro && <Fragment set:html={markup(s.intro, "docs/benchmarks/queue.md")} />}
-      {s.ids.map((id) => (
-        <Task taskId={id} />
-      ))}
-      {s.groups?.map((g) => (
-        <section class="queue-group">
-          <h3 id={slug(g.name)}>{g.name}</h3>
-          {g.ids.map((id) => (
+  {sections.map((section) => (
+    <section class="bench-topic">
+      <h2 id={slug(section.title)}>{section.title}</h2>
+      {section.systems.map(({ page, ids }) => (
+        <System page={page} count={ids.length} unit="task">
+          {ids.map((id) => (
             <Task taskId={id} />
           ))}
-        </section>
+        </System>
       ))}
     </section>
   ))}

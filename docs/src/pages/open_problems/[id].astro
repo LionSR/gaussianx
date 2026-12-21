@@ -1,9 +1,12 @@
 ---
 import { globSync } from "node:fs";
 import { basename, extname } from "node:path";
+import Folded from "../../components/Folded.astro";
 import Page from "../../components/Page.astro";
 import { read } from "../../lib/files.ts";
+import { publication } from "../../lib/catalog.ts";
 import { guide } from "../../lib/markup.ts";
+import { collection, picture } from "../../media/gallery.ts";
 
 export function getStaticPaths() {
   return globSync("open_problems/*.md")
@@ -17,8 +20,19 @@ export function getStaticPaths() {
 
 const { file } = Astro.props;
 const doc = guide(read(file), "docs/" + file);
+const plates = collection.all.filter((p) => p.link === `open_problems/${Astro.params.id}/`);
 ---
 
 <Page title={doc.title} headings={doc.headings}>
-  <Fragment set:html={doc.body} />
+  <Folded body={doc.body}>
+    {plates.map((plate) => (
+      <figure class="doc-figure">
+        <Fragment set:html={picture(plate)} />
+        <figcaption>
+          <strong>{plate.question}</strong> {plate.answer} {plate.note}{" "}
+          <a href={`https://arxiv.org/abs/${plate.paper}`}>{publication(plate.paper!).journal}</a>
+        </figcaption>
+      </figure>
+    ))}
+  </Folded>
 </Page>
