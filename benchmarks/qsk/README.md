@@ -1,6 +1,6 @@
 # Quantum Sherrington–Kirkpatrick model (QSK) — Chart B GCS & Thermal Chart B
 
-[Schindler, Guaita, Shi, Demler & Cirac, *Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923v2) · [Guaita, Hackl, Shi, Hubig, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
+[Schindler, Guaita, Shi, Demler & Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923v2) · [Guaita, Hackl, Shi, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
 
 [Reproduction script](reproduce_qsk.py) · [Spin-1 MC Rényi-2 estimator](entanglement_mc.py) · [GPU Slurm template](submit_slurm.sh) · [Library model](../../src/gaussianx/models/qsk.py) · [Chart B geometry](../../src/gaussianx/geometry/spin_cartan.py)
 
