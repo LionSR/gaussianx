@@ -77,6 +77,12 @@ The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R
 
 In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleaved conventions use $I \otimes \sigma^y$. Always **permute both axes** when importing interleaved matrices, because a single-mode test cannot detect this ordering mismatch.
 
+## Periodic crystals
+
+`lattice.Lattice` (also named `CrystalLattice`) stores primitive vectors $a_\alpha$ as rows of $A$ and fractional basis coordinates $f_b$. The Cartesian position of basis site $b$ in integer cell $n$ is $r_{n,b}=(n+f_b)A$, and sites are ordered by cell and then basis index. `from_geometry` accepts Cartesian site offsets, per-axis open or periodic boundaries, automatic neighbor shells, and colored custom edges. Integer supercell vectors are also rows; the absolute determinant of their matrix is the number of cells.
+
+A bond $(b,b',\delta)$ connects $b$ in cell $n$ to $b'$ in cell $n+\delta$, with displacement $d=(\delta+f_{b'}-f_b)A$. Real-space hopping includes both $-t e^{iA_{\mathrm{ext}}\cdot d}|n+\delta,b'\rangle\langle n,b|$ and its adjoint. Dimensionless and Cartesian momenta obey $q_\alpha=a_\alpha\cdot k$, and reciprocal vectors satisfy $a_\alpha\cdot b_\beta=2\pi\delta_{\alpha\beta}$. `bloch_hopping` uses the periodic gauge, including the full basis displacement in $e^{iq\cdot(\delta+f_{b'}-f_b)}$.
+
 ## Gaussian reference
 
 Take $\langle\cdot\rangle_G$ in the Gaussian reference before any non-Gaussian transformation $U(\xi_u)$. The shifted quadrature $\tilde{R} = R - \Delta_R$ is $\delta R$ in Shi, Demler & Cirac (2018).
