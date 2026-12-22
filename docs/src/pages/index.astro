@@ -23,13 +23,13 @@ const systems = ["thermal-pairing", "phonon", "junction", "bose-polaron"].map((k
     </div>
     <figure class="kerr" hidden>
       <canvas role="img" aria-label="Quantum state of an oscillator at the selected time"></canvas>
-      <label>
-        Time
-        <input type="range" min="0" max="1" step="0.005" value="0.25" />
-      </label>
+      <div>
+        <button type="button">Pause</button>
+        <input type="range" aria-label="Time" min="0" max="1" step="0.005" value="0.25" />
+      </div>
       <figcaption>
-        The quantum state of an oscillator, which returns to its starting point. Blue marks negative
-        values, which an ordinary probability cannot have.{" "}
+        The quantum state of an oscillator over time. It returns to its starting point. Blue marks
+        negative values, which an ordinary probability cannot have.{" "}
         <a href={url("user_guide/lcgs/#collapse-and-revival-in-a-kerr-oscillator")}>Details</a>
       </figcaption>
     </figure>
