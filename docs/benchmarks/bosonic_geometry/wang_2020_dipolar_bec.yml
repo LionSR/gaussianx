@@ -99,7 +99,7 @@ notes:
 methods:
   - name: Wang, Guo, Yi & Shi (2020) · Method and code
     settings: |-
-      For all six figures, `gaussianx.models.dipolar_bec` models continuum $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ condensates with contact, magnetic dipole–dipole, and conservative three-body interactions at $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$. GaussianX optimizes the shape of the dysprosium cloud and its quantum fluctuations together. Figure 3 shows the sharp compression at the gas-to-liquid transition.
+      For all six figures, `gaussianx.models.dipolar_bec` models continuum $^{164}\mathrm{Dy}$ and $^{162}\mathrm{Dy}$ condensates with contact, magnetic dipole–dipole, and conservative three-body interactions at $g_3^* = 6.73 \times 10^{-40}\hbar\,\mathrm{m}^6/\mathrm{s}$. gaussianx optimizes the shape of the dysprosium cloud and its quantum fluctuations together. Figure 3 shows the sharp compression at the gas-to-liquid transition.
     modules: |-
       `gaussianx.models.dipolar_bec`, `gaussianx.quadrature.QuadratureGrid`, `gaussianx.geometry.tangent.symmetric_function`, `gaussianx.minimizers.LBFGS` · **Benchmark script:** [reproduce_2002_11298.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/dipolar_bec/reproduce_2002_11298.py)
     compute: Apple M1 Ultra CPU (`OMP_NUM_THREADS=2`), `1196.2 s` total (`1189.3 s` compute + `6.9 s` plotting and PDF renders).

@@ -3,7 +3,7 @@ illustration: ramsey
 label: Heavy impurities
 order: 150
 nav_order: 40
-scope_note: In Figs. 4 and 17, GaussianX computes the theory curves, while the experimental points appear only in the published figures.
+scope_note: In Figs. 4 and 17, gaussianx computes the theory curves, while the experimental points appear only in the published figures.
 intro: |-
   The paper studies the dynamical response of heavy impurities immersed in a Fermi gas at zero and at finite temperature, in both the frequency and the time domain.
 

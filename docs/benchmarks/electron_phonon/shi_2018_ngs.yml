@@ -164,9 +164,9 @@ notes:
 methods:
   - name: Shi, Demler & Cirac (2018) · Method and code
     settings: |-
-      Shi, Demler, and Cirac (2018) apply different frames across four models: the Lee–Low–Pines (LLP) frame for single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons, parity decoupling for the Ohmic spin–boson and anisotropic Kondo impurities, and a zero-temperature variational Lang–Firsov transformation for the 2D spinful Holstein model. For the polarons, GaussianX moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
+      Shi, Demler, and Cirac (2018) apply different frames across four models: the Lee–Low–Pines (LLP) frame for single-electron 1D Holstein and Su–Schrieffer–Heeger (SSH) polarons, parity decoupling for the Ohmic spin–boson and anisotropic Kondo impurities, and a zero-temperature variational Lang–Firsov transformation for the 2D spinful Holstein model. For the polarons, gaussianx moves to the electron’s frame and approximates the phonon cloud with a displaced, squeezed Gaussian state.
 
-      We compare deterministic GaussianX results, including linearized tangent-space dynamics, with readings digitized from the arXiv figures without fitting any parameters.
+      We compare deterministic gaussianx results, including linearized tangent-space dynamics, with readings digitized from the arXiv figures without fitting any parameters.
     modules: |-
       `gaussianx.models.polaron`, `gaussianx.models.impurity`, `gaussianx.models.holstein.two_sublattice`, `gaussianx.gaussian.overlap`, `gaussianx.observable.spectra`, `gaussianx.observable.tangent` · **Benchmark scripts:** [benchmarks/polaron](https://github.com/LionSR/gaussianx/tree/main/benchmarks/polaron), [benchmarks/overlap](https://github.com/LionSR/gaussianx/tree/main/benchmarks/overlap), [benchmarks/impurity](https://github.com/LionSR/gaussianx/tree/main/benchmarks/impurity), [benchmarks/sublattice](https://github.com/LionSR/gaussianx/tree/main/benchmarks/sublattice), [benchmarks/tangent](https://github.com/LionSR/gaussianx/tree/main/benchmarks/tangent)
     compute: |-

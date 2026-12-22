@@ -1,5 +1,7 @@
 title: Benchmarks
 
+intro: Published theory papers, recalculated with gaussianx. Each page sets the paper's results beside ours and lists the differences.
+
 running: |-
   Run benchmark scripts from the repository root after installing the optional benchmark dependencies:
 

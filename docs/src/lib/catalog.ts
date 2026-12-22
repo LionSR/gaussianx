@@ -31,6 +31,7 @@ export const views = Object.fromEntries(
 );
 export const overview = config<{
   title: string;
+  intro: string;
   coverage: string;
   running: string;
   groups: Record<string, { title: string; intro?: string }>;

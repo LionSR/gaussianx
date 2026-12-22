@@ -144,7 +144,7 @@ notes:
 methods:
   - name: Mendonça, Wang & Jachymski (2026) · Method and code
     settings: |-
-      With no direct interaction between spins, GaussianX treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
+      With no direct interaction between spins, gaussianx treats them as one collective spin. When neighboring spins interact, a matrix product state tracks correlations along the ring.
 
       The pure-JAX module `gaussianx.models.dicke_ising` computes mean-field and perturbative phase boundaries, optimizes the bosonic parameters $(\lambda, \xi)$ with compiled `minimizers.lbfgs`, and solves the symmetric-$S$ Dicke problem up to $N = 100$. Small-$N$ checks use `gaussianx.fock`. The optional `[tn]` adapter `gaussianx.tn.dicke_ising` supplies real `float64` FSA MPOs and $O(N \chi^3)$ `quimb` DMRG2 solvers.
     modules: |-

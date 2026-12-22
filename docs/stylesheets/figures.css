@@ -19,9 +19,6 @@
   max-height: 15rem;
   object-fit: contain;
 }
-a.doc-card {
-  color: inherit;
-}
 .doc-card-body {
   font-size: var(--sl-text-sm);
   padding: 0.75rem;

@@ -5,6 +5,12 @@
   border-block: var(--border);
   padding-block: 1rem;
 }
+.bench-filters .fields {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  & label:first-child {
+    grid-column: 1 / -1;
+  }
+}
 .queue-actions {
   margin-block-start: 0.75rem;
 }
@@ -18,7 +24,7 @@
   border-top: var(--border);
 }
 .bench-record > div {
-  flex: 1 1 12rem;
+  flex: 1 1 9rem;
 }
 .bench-record p {
   margin: 0;

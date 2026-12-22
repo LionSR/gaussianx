@@ -1,5 +1,4 @@
 ---
-import Cards from "../components/Cards.astro";
 import Page from "../components/Page.astro";
 import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
 import { guide, url } from "../lib/markup.ts";
@@ -35,7 +34,16 @@ const systems = ["thermal-pairing", "phonon", "junction", "bose-polaron"].map((k
       </figcaption>
     </figure>
     <h2 id="systems">What you can study</h2>
-    <Cards plates={systems} />
+    <div class="examples">
+      {systems.map((plate) => (
+        <a href={url(plate.link)}>
+          <Fragment set:html={iconSvg(plate.icon)} />
+          <strong>{plate.topic}</strong>
+          <br />
+          {plate.question}
+        </a>
+      ))}
+    </div>
   </div>
 </Page>
 <script src="../../javascripts/kerr.js"></script>

@@ -52,7 +52,7 @@ notes:
           In panel (a), the `lagrangian`, `mclachlan`, and energy-constrained `mclachlan` projections are verified against an independent 256-dimensional Fock-space projection in `benchmarks/geometry/fig4_principles.py` (the `kahlerized` and `imaginary_time` principles are not checked in Fock space there). Along non-Kähler trajectories, Lagrangian flow conserves energy identically on closed orbits, whereas McLachlan flow does not.
       - role: resolution
         body: |-
-          GaussianX plots both projected flows with corrected labels, with the Fock-space verification performed on panel (a).
+          gaussianx plots both projected flows with corrected labels, with the Fock-space verification performed on panel (a).
 
 methods:
   - name: Hackl et al. (2020) · Method and code

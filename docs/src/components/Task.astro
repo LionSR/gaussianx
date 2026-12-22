@@ -27,7 +27,7 @@ const figure = Object.keys(t.sources)
 const ours = figure?.calculation ?? Object.values(figure?.task?.theories ?? {})[0];
 const images = [
   { label: "Published", image: figure?.paper },
-  { label: "GaussianX", image: ours },
+  { label: "gaussianx", image: ours },
 ].flatMap(({ label, image }) => (image ? [{ ...image, label }] : []));
 ---
 
