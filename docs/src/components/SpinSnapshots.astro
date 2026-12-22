@@ -1,0 +1,144 @@
+---
+// Simulated snapshots beside the calculated and measured correlations of the same four couplings.
+import { array, repo, required, selectedRows } from "../lib/files.ts";
+const folder = "hubbard_microscope/frustration";
+const couplings = [0.0265, 0.57, 0.75, 0.97];
+const L = 8;
+const reach = 3;
+
+const file = `${folder}/snapshots.nc`;
+const [tps, occupation] = await Promise.all([
+  array(file, "tp") as Promise<Float64Array>,
+  array(file, "occupation") as Promise<Int8Array>,
+]);
+const [chains, shots] = await Promise.all(
+  [1, 2].map((axis) => array(file, "occupation", axis) as Promise<number>),
+);
+const sites = L * L;
+
+/** Occupation of each site, 0 empty, 1 down, 2 up, 3 both, in the last snapshot of each chain. */
+function snapshots(tp: number) {
+  const block = Array.from(tps).indexOf(tp) * chains * shots * 2 * sites;
+  return Array.from({ length: chains }, (_, chain) => {
+    const start = block + (chain * shots + shots - 1) * 2 * sites;
+    return Array.from(
+      { length: sites },
+      (_, i) => occupation[start + i]! + 2 * occupation[start + sites + i]!,
+    ).join("");
+  });
+}
+
+const offsets = Array.from(
+  { length: (2 * reach + 1) ** 2 },
+  (_, i) => [(i % (2 * reach + 1)) - reach, Math.floor(i / (2 * reach + 1)) - reach] as const,
+).filter(([x, y]) => (x || y) && Math.abs(x - y) <= reach);
+
+function correlations(tp: number) {
+  const table = (name: string, where: object, column: string) =>
+    new Map(
+      selectedRows(`${folder}/${name}.csv`, { tp, ...where }).map((r) => [
+        `${r.dx},${r.dy}`,
+        Number(r[column]),
+      ]),
+    );
+  const calculated = table("estimates", { theory: "longitudinal" }, "prediction");
+  const measured = table("measurements", { panel: "a" }, "value");
+  return {
+    // The model is symmetric under inversion and exchange of the axes, the measurement under inversion.
+    calculated: offsets.map(([x, y]) => {
+      const [a, b] = [Math.abs(x), Math.abs(y)].sort((p, q) => q - p) as [number, number];
+      return required(
+        calculated.get(`${a},${x * y < 0 ? -b : b}`),
+        `calculated correlation at ${x},${y}`,
+      );
+    }),
+    measured: offsets.map(([x, y]) =>
+      required(
+        measured.get(`${x},${y}`) ?? measured.get(`${-x},${-y}`),
+        `measured correlation at ${x},${y}`,
+      ),
+    ),
+  };
+}
+
+/** A circle whose outer area is proportional to the correlation, open for a negative one. */
+function mark(value: number, i: number) {
+  const outer = 0.72 * Math.sqrt(Math.abs(value));
+  const width = value < 0 ? Math.min(0.09, outer / 2) : 0;
+  return {
+    class: value < 0 ? "down" : "up",
+    r: (outer - width / 2).toFixed(3),
+    "stroke-width": width.toFixed(3),
+    title: `(${offsets[i]!.join(", ")}): ${value.toFixed(3)}`,
+  };
+}
+
+const data = couplings.map((tp) => {
+  const { calculated, measured } = correlations(tp);
+  const { U, T } = selectedRows(`${folder}/estimates.csv`, { tp })[0]!;
+  return {
+    label: `t′/t = ${tp}, U/t = ${U}, T/t = ${T}`,
+    snapshots: snapshots(tp),
+    calculated: calculated.map(mark),
+    measured: measured.map(mark),
+  };
+});
+const first = data[0]!;
+const spin = ["empty", "down", "up", "both"];
+const maps = [
+  { key: "calculated", title: "Calculated correlation" },
+  { key: "measured", title: "Measured correlation" },
+] as const;
+---
+
+<figure class="doc-figure spin-snapshots">
+  <div class="spin-controls" hidden>
+    <label>
+      Diagonal hopping
+      <input type="range" min="0" max={data.length - 1} step="1" value="0" />
+    </label>
+    <button type="button">Next snapshot</button>
+  </div>
+  <p class="spin-setting">{first.label}</p>
+  <div class="spin-panels">
+    <div>
+      <p>Simulated snapshot</p>
+      <svg viewBox="-0.5 -0.5 8 8" role="img" aria-label="Occupation of each site in one snapshot">
+        {Array.from(first.snapshots[0]!, (state, i) => (
+          <circle
+            data-site
+            stroke-width="0.09"
+            class={spin[Number(state)]}
+            cx={Math.floor(i / L)}
+            cy={L - 1 - (i % L)}
+            r="0.34"
+          />
+        ))}
+      </svg>
+    </div>
+    {maps.map(({ key, title }) => (
+      <div>
+        <p>{title}</p>
+        <svg viewBox="-4 -4 8 8" role="img" aria-label={`${title} against displacement`}>
+          <path d="M-0.15 0H0.15M0-0.15V0.15" />
+          {offsets.map(([x, y], i) => {
+            const { title, ...attributes } = first[key][i]!;
+            return (
+              <circle data-map={key} cx={x} cy={-y} {...attributes}>
+                <title>{title}</title>
+              </circle>
+            );
+          })}
+        </svg>
+      </div>
+    ))}
+  </div>
+  <figcaption>
+    Filled: spin up or positive. Open: spin down or negative. Gray: two particles. Dot: none.
+    <br />
+    The calculation overestimates the order at small t′/t.{" "}
+    <a href={`${repo}/tree/main/benchmarks/${folder}`}>Data and code</a>
+  </figcaption>
+  <script type="application/json" set:html={JSON.stringify(data)} />
+</figure>
+<script src="../../javascripts/snapshots.js"></script>
