@@ -34,7 +34,7 @@ Apply the [classification criteria](https://sirui-lu.com/gaussianx/benchmarks/pr
 
 ### Add an experiment
 
-Follow the [protocol for experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/protocol/): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods and settings used for each figure under its `task.theories`. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
+Follow the [protocol for experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/protocol/): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods used for each figure under its `task.theories`. The page is a briefing: state each result in a few sentences, and put settings, limits and further numbers in a `details.md` beside the code, named by `details` in the record. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
 
 ### Add an open problem
 

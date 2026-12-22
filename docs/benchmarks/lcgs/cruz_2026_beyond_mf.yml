@@ -150,7 +150,7 @@ notes:
 methods:
   - name: Cruz, Cirac & Wild (2026) · Method and code
     settings: |-
-      For spinless fermions on a half-filled square lattice, GaussianX reduces the energy variance while holding the mean energy fixed. Fig. 7 checks thermal predictions against exact diagonalization on $4\times 4$ sites.
+      For spinless fermions on a half-filled square lattice, gaussianx reduces the energy variance while holding the mean energy fixed. Fig. 7 checks thermal predictions against exact diagonalization on $4\times 4$ sites.
 
       `gaussianx.models.tv_beyond_mf` covers all 14 numerical figures in [arXiv:2611.19313](https://arxiv.org/abs/2611.19313) for the periodic 2D $t\text{--}V$ model, computing the exact energy variance in $O(N^2)$ and the staggered cumulants $(M_2,U_4)$ with the Levitov–Lesovik formula. Constrained Riemannian flow minimizes the variance on the Slater Grassmannian, while real-time TDVP builds Krylov subspaces $V_\Psi$ using stabilized Hermitian Gram projection and the exact `hamiltonian_squared_matrix`.
 

@@ -21,6 +21,7 @@ papers:
       fig3: page=3
       spin: page=4
       thermometer: page=24
+details: hubbard_microscope/cooling/details.md
 citation: |-
   M. Xu et al., *A neutral-atom Hubbard quantum simulator in the cryogenic regime*, [Nature **642**, 909–915 (2025)](https://www.nature.com/articles/s41586-025-09112-w), [arXiv:2502.00095v2](https://arxiv.org/abs/2502.00095v2).
 source_data:
@@ -28,7 +29,7 @@ source_data:
 conventions: |-
   The measured spin is $m_i = n_{i\uparrow}-n_{i\downarrow} = 2S_i^z$. With zero mean spin the [connected product][spin] is $C_{ij}=\langle m_i m_j\rangle$. The Hubbard repulsion $U/t=8.3(2)$ sets the exchange $J=4t^2/U$. We use the central $U/t$ and [temperature estimate][thermometer] without propagating their uncertainties.
 
-  [SpinMonteCarlo.jl](https://github.com/yomichi/SpinMonteCarlo.jl/tree/v1.2.2) samples all magnetization sectors of the spin-½ Heisenberg antiferromagnet with 2,048 spins and periods $(32,\pm32)$. GaussianX computes the two observables on these samples. The quoted numerical errors are standard errors over eight independent chains.
+  [SpinMonteCarlo.jl](https://github.com/yomichi/SpinMonteCarlo.jl/tree/v1.2.2) samples all magnetization sectors of the spin-½ Heisenberg antiferromagnet with 2,048 spins and periods $(32,\pm32)$. gaussianx computes the two observables on these samples. The quoted numerical errors are standard errors over eight independent chains.
 theories:
   dressed:
     label: Heisenberg with virtual hopping
@@ -43,14 +44,12 @@ theories:
 implementations:
   spin-sampling:
     modules: [SpinMonteCarlo, gaussianx.experiment, gaussianx.observable.sampling, gaussianx.observable.microscope]
-    compute: Each chain contributes 4,096 loop updates after at least 1,024 warm-up updates. The 512-spin control tests the volume dependence.
     code:
       Loop updates: hubbard_microscope/cooling/loops.jl
       Thermal samples: hubbard_microscope/cooling/sample.py
       Spin products: hubbard_microscope/cooling/compare.py
   corrected-products:
     modules: [SpinMonteCarlo, gaussianx.models.hubbard_exchange, gaussianx.observable.microscope]
-    compute: The transformation acts on each chain before averaging. The sampling check compares successive halves of each chain, two estimators and two volumes.
     code:
       Loop updates: hubbard_microscope/cooling/loops.jl
       Thermal samples: hubbard_microscope/cooling/sample.py
@@ -82,14 +81,6 @@ results:
         panels: [c, d, e, f]
         image: hubbard_microscope/orig_2502_fig3.webp
         alt: Real-space spin correlations, radial averages, structure factor and squared staggered moment in the Greiner experiment.
-      details:
-        - title: Numbers
-          body: |-
-            **Published:** The nearest-neighbour product is $-0.3563(138)$ and the diagonal product is $0.2350(160)$. The squared staggered moment $0.166(16)$ gives $T/t=0.046^{+0.056}_{-0.046}$.
-
-            **Heisenberg with virtual hopping:** Virtual hopping brings the nearest-neighbour prediction to $-0.35055(28)$. The diagonal remains low at $0.20040(36)$. The corrected product lies in 26 of the 36 measured intervals.
-
-            **Heisenberg:** The nearest-neighbour product is $-0.44592(37)$. Only 2 of the 36 predictions lie within the reported intervals. The squared moment $0.19845(52)$ exceeds its measured interval.
       task:
         id: xu-cold-spin
         data: hubbard_microscope/cooling/comparison.csv
@@ -118,25 +109,16 @@ results:
             image: hubbard_microscope/xu25_fig3_dressed.webp
             alt: The corrected spin products agree with the nearest neighbour but underestimate the diagonal. The temperature curve stays below the measured central moment.
             coverage: partial
-            settings: |-
-              In **d** the coldest theory curve uses $T/t=0.046$ in place of the published $T=0$ reference. The other curves use $T/t=0.10,0.15,0.25$. The moment in **f** averages the 113 displacements with $d\le6$, including the origin.
             result: |-
-              Nearest neighbours agree with the measurement and the diagonal correlation is too weak. Of 36 distances, 26 agree within the reported intervals.
-            limits: |-
-              The spin state retains only the leading exchange. At fixed $T/J$ the first omitted correction to the state is of the same order as the correction to the observable.
-
-              {tag:open} Testing the diagonal residual requires the next-order exchange terms at fixed $U/t$ and $T/t$.
+              Nearest neighbours agree with the measurement and the diagonal correlation is too weak. Of 36 distances, 26 agree within the reported intervals. The omitted correction to the spin state is of the same order as the correction included here.
           heisenberg:
             implementation: spin-sampling
             image: hubbard_microscope/xu25_fig3_heisenberg.webp
             alt: The uncorrected spin products overestimate the measured staggered correlation at every distance. Triangles mark off-scale predictions.
             coverage: partial
-            settings: |-
-              The spin samples and temperatures are the same as for the corrected products. Each displacement is averaged over translations, rotations and reflections of the square.
             result: |-
               The correlations are too strong at every distance. Only 2 of 36 agree within the reported intervals.
-            limits: |-
-              Unit single occupancy fixes $C_{00}=1$ whereas the measured value is $0.8902$. Triangles mark predictions outside the axes. Three curves in **d** exceed the upper limit at $d=1$.
+
   - text: |-
       In **e** the dashed line follows the tabulated cut, which passes one pixel from $(\pi,\pi)$ and has the opposite slope to the printed guide. The dashed curves show the measured cut in **e** and the published calibration in **f**. The colour scale saturates at $\pm0.4$ in **c**. In **e** we use zero and the workbook peak $32.4352$ as the limits.
 

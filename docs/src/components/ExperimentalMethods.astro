@@ -1,5 +1,6 @@
 ---
 import type { Page } from "../lib/catalog.ts";
+import { repo } from "../lib/files.ts";
 import { markup } from "../lib/markup.ts";
 import Method from "./Method.astro";
 
@@ -7,17 +8,13 @@ interface Props {
   page: Page;
 }
 const { page } = Astro.props;
-const md = (s: string) => markup(s, page);
 const titles = new Map(page.content.filter((b) => b.section).map((b) => [b.id, b.section!]));
 const tasks = Array.from(page.experiments.values());
 
-// A method can be shared by several panels, with a different setup in each.
-function setups(key: string) {
+// Several figures can share one calculation.
+function implementations(key: string) {
   const uses = tasks.filter((task) => key in task.theories);
-  return Map.groupBy(uses, (task) => {
-    const { implementation, settings, limits, details } = task.theories[key];
-    return JSON.stringify([implementation, settings, limits, details]);
-  }).values();
+  return Map.groupBy(uses, (task) => task.theories[key].implementation);
 }
 ---
 
@@ -27,29 +24,25 @@ function setups(key: string) {
     <p>
       {theory.model}. <Fragment set:html={markup(theory.method, page, true)} />
     </p>
-    {Array.from(setups(key), (uses) => {
-      const result = uses[0].theories[key];
-      return (
-        <section>
-          <p>
-            {uses.map((task, i) => (
-              <>
-                {i > 0 && " · "}
-                <Fragment set:html={markup(titles.get(task.anchor)!, page, true)} />
-              </>
-            ))}
-          </p>
-          <Fragment set:html={md(result.settings)} />
-          {result.limits && <Fragment set:html={md("**Limits.** " + result.limits)} />}
-          <Method page={page} id={result.implementation} />
-          {result.details?.map((d) => (
+    {Array.from(implementations(key), ([id, uses]) => (
+      <section>
+        <p>
+          {uses.map((task, i) => (
             <>
-              <strong>{d.title}</strong>
-              <Fragment set:html={md(d.body)} />
+              {i > 0 && " · "}
+              <Fragment set:html={markup(titles.get(task.anchor)!, page, true)} />
             </>
           ))}
-        </section>
-      );
-    })}
+        </p>
+        <Method page={page} id={id} />
+      </section>
+    ))}
   </details>
 ))}
+{page.details && (
+  <p>
+    <a href={repo + "/blob/main/benchmarks/" + page.details}>
+      Settings, limits and further numbers
+    </a>
+  </p>
+)}

@@ -184,7 +184,7 @@ notes:
 methods:
   - name: Knörzer et al. (2021) · Method and code
     settings: |-
-      The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons. A spin can displace even a distant ion; GaussianX tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
+      The nine figures in [arXiv:2108.13730v2](https://arxiv.org/abs/2108.13730v2) (Figs. 1–3 and S1–S6) cover a spin–Holstein chain with long-range dipolar $XY$ exchange and dispersive longitudinal phonons. A spin can displace even a distant ion; gaussianx tracks this effect by letting each ion’s equilibrium position depend on the spin configuration.
 
       The variational Lang–Firsov transformation $U_S = \exp(i\,p^T \lambda n)$ acts on Slater or paired Jordan–Wigner Gaussian states, where each string expectation reduces to a single Pfaffian of contractions. The [Majorana implementation](https://github.com/LionSR/gaussianx/blob/main/src/gaussianx/gaussian/strings.py#L12-L22) combines four real Pfaffians (or two when $\Gamma_f$ is real) without dividing by $\langle P_{ij}\rangle$.
 

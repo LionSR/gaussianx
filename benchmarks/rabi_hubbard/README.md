@@ -39,6 +39,7 @@ python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite exact
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite qpt
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite dynamics
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite supplement
+python benchmarks/rabi_hubbard/phonon_cutoff.py --workers 5
 python benchmarks/rabi_hubbard/reproduce_2110_03227.py --suite plot
 ```
 
@@ -48,11 +49,12 @@ All calculations are cached under `benchmarks/rabi_hubbard/runs/` via `gaussianx
 
 ## Results
 
-The numbers, the comparison with each figure and the limits are in the [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml), which is the single source for them. The data files in this directory are:
+The [benchmark record](../../docs/benchmarks/experiments/mei_2022_rabi_hubbard.yml) gives the comparison with each figure in brief. [`details.md`](details.md) keeps the settings, limits and further numbers. The data files in this directory are:
 
 - `mode_calibration_s2.csv`: normal modes of the calibrated chains (SM Fig. S2).
 - `exact_qpt_n2_n4.csv`: NGSMPS against exact Fock on two and four ions.
 - `qpt_uniform_scaling.csv`: the uniform chains of SM Fig. S5, with the energies of both NGSMPS frames (the $\mathbb{Z}_2$-symmetric one and the symmetry-broken one projected onto the even sector); the figure uses the lower one at each point. Also `qpt_uniform_crossings.csv`, `qpt_uniform_bond_check.csv` and `qpt_uniform_summary.json` (crossings, bond and seed checks, iteration counts, and the coupling from which the projected frame is lower, per chain length).
 - `qpt_exp_n10_pairs.csv`, `qpt_exp_sizes.csv` and `qpt_exp_sizes_bands.csv`: the calibrated chains of Fig. 2 and SM Fig. S6.
+- `phonon_cutoff.csv`: DMRG with 10 to 40 phonons per ion, for the calibrated ten-ion chain and the uniform 30-ion chain. The published calculation keeps 10.
 - `adiabatic_quench_s7.csv` and `adiabatic_quench_n2_fock.csv`: SM Fig. S7.
 - `exact_dynamics_n2.csv`, `exact_dynamics_n4.csv`, `exact_dynamics_n4_cutoff_s8.csv`, `td_ngsmps_n2.csv`, `td_ngsmps_n4.csv`, `td_ngsmps_n16.csv`, `td_ngsmps_n16_collective.csv` and `hp_dynamics_n4_n16.csv`: Fig. 3 and SM Figs. S8–S10.

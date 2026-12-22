@@ -135,16 +135,12 @@ const theory = z.strictObject({
   method: text,
   origin: z.enum(["gaussianx", "authors", "independent"]),
 });
-const details = z.array(z.strictObject({ title: text, body: text })).optional();
 const prediction = z.strictObject({
   implementation: key,
   image: text,
   alt: text,
-  settings: text,
   result: text,
   coverage: z.enum(["compared", "partial", "reference", "theory"]),
-  limits: text.optional(),
-  details,
 });
 const plot = z.strictObject({
   axes: words.min(1).max(2),
@@ -202,7 +198,7 @@ const figure = z
       .optional(),
     task: task.optional(),
     result: text.optional(),
-    details,
+    details: z.array(z.strictObject({ title: text, body: text })).optional(),
   })
   .refine((f) => !f.paper || f.task || f.paper.caption, "Missing paper caption");
 const table = z.strictObject({
@@ -290,6 +286,8 @@ export const subject = z.strictObject({
   conventions: text.optional(),
   implementations: z.record(key, implementation).optional(),
   source_data: strings.optional(),
+  /** A file under benchmarks/ with the settings, limits and numbers left out of the page. */
+  details: text.optional(),
   theories: z.record(key, theory).optional(),
   nav_order: z.number().optional(),
   order: z.number().optional(),

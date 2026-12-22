@@ -31,6 +31,15 @@ md.use(
     defaultColor: "light-dark()",
     langs: ["python", "bash", "yaml", "json"],
     themes: { light: "github-light", dark: "github-dark" },
+    transformers: [
+      {
+        /* Wrapped lines hang from the indentation of their first line. */
+        line(node, number) {
+          const indent = this.source.split("\n")[number - 1].search(/\S|$/);
+          node.properties.style = `--indent: ${indent + 2}ch`;
+        },
+      },
+    ],
   }),
 );
 

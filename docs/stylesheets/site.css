@@ -117,6 +117,7 @@ sl-sidebar-pane ul ul .large {
   & :where(th, td) {
     vertical-align: top;
     text-align: start;
+    overflow-wrap: break-word;
   }
   & td code {
     padding: 0;
@@ -154,7 +155,13 @@ sl-sidebar-pane ul ul .large {
     padding: 1rem;
   }
   & :where(pre code) {
-    overflow-wrap: normal;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & pre .line {
+    display: inline-block;
+    padding-inline-start: var(--indent);
+    text-indent: calc(-1 * var(--indent));
   }
   & :where(input, select, textarea, button, .button) {
     font: inherit;

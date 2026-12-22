@@ -19,6 +19,7 @@ papers:
     references:
       fig2: page=3
     panels: { fig2: [a, b, c, d] }
+details: hubbard_microscope/frustration/details.md
 citation: |-
   M. Xu, L. H. Kendrick et al., *Frustration- and doping-induced magnetism in a Fermi–Hubbard simulator*, [Nature **620**, 971–976 (2023)](https://doi.org/10.1038/s41586-023-06280-5), [arXiv:2212.13983v2](https://arxiv.org/abs/2212.13983v2).
 source_data:
@@ -43,9 +44,7 @@ implementations:
     method: |-
       [Cruz, Cirac and Wild](https://arxiv.org/pdf/2611.19313v1#page=13) tested Eq. (13) on the spinless $t$–$V$ model. We apply it to the spinful Hubbard model. For each initial occupation, imaginary-time variational evolution to $1/(2T)$ gives a Slater determinant whose squared norm sets its statistical weight. Both estimators use a collinear occupation basis.
 
-      The [experimental calibration](https://www.nature.com/articles/s41586-023-06280-5#Sec2) uses the axial bond and determinant Monte Carlo to infer $T/t$. We keep $U/t$ and $T/t$ at the central values in Extended Data Tables 1 and 2. Neither GaussianX estimator is fitted. The axial comparison is a check at the calibrated temperature.
-    compute: |-
-      At each coupling, 24 independent chains sample 64 particles on a periodic $8\times8$ lattice, allowing both spin populations to vary. Each discards 4,096 proposals and retains 16,384. The largest split $\widehat R$ is below $1.004$. The computation uses double precision on CPU and an imaginary-time step at most $1/32$. Numerical widths measure sampling error alone. Finite size, discretization and parameter uncertainty remain separate.
+      The [experimental calibration](https://www.nature.com/articles/s41586-023-06280-5#Sec2) uses the axial bond and determinant Monte Carlo to infer $T/t$. We keep $U/t$ and $T/t$ at the central values in Extended Data Tables 1 and 2. Neither gaussianx estimator is fitted. The axial comparison is a check at the calibrated temperature.
     modules: [gaussianx.models.hubbard_sampling, gaussianx.models.hubbard_thermal, gaussianx.observable.microscope]
     code:
       Occupation sampling: hubbard_microscope/frustration/sample.py
@@ -79,14 +78,6 @@ results:
         panels: [a, b, c, d]
         image: hubbard_microscope/orig_2212_fig2.webp
         alt: Four spin maps, three bond averages, and the splitting of the staggered peak in the structure factor.
-      details:
-        - title: Numbers
-          body: |-
-            **Published:** On the hopping diagonal in **b**, the measured correlation changes from $+0.0193(51)$ at $t'/t=0.57$ to $-0.0277(54)$ at $0.75$.
-
-            **CCW (13) · longitudinal:** The longitudinal calculation gives $+0.0450(5)$ and $-0.0259(9)$. The first value exceeds twice the measured correlation. Only the second falls within its experimental interval.
-
-            **CCW (13) + rotation average:** The rotation average gives $+0.01280(15)$ and $-0.01325(31)$. Both magnitudes are too small.
       task:
         id: xu-frustration-half
         observation: |-
@@ -114,22 +105,15 @@ results:
             image: hubbard_microscope/xu23_fig2_longitudinal.webp
             alt: The longitudinal estimate changes sign on the diagonal and overshoots the staggered peak near the square limit.
             coverage: partial
-            settings: Longitudinal spin products on 64 sites at half filling.
             result: |-
-              The sign change is reproduced. Before it, the correlation is too strong. Just after it, at $t'/t=0.75$, the value agrees within the error bar, but at $0.97$ it is again too strong.
-            limits: |-
-              In **a**, 18 of 76 estimates lie within one experimental error, and in **b** one of 15 does. In **d**, the peak at $M$ for $t'/t=0.0265$ is $11.47(16)$ against $5.15$ reconstructed from the authors’ measured map. Triangles mark two values beyond the axes in **b** and five in **d**. At the smallest diagonal hopping all four axial neighbours in **a** fall below the colour scale.
+              The sign change is reproduced. Before it, the correlation is too strong. Just after it, at $t'/t=0.75$, the value agrees within the error bar, but at $0.97$ it is again too strong. Near the square lattice the peak in **d** is about twice the measured one. Triangles mark values beyond the axes.
           rotated:
             implementation: collinear
             image: hubbard_microscope/xu23_fig2_rotated.webp
             alt: The rotation average suppresses the diagonal correlation on both sides of the sign change.
             coverage: partial
-            settings: Common spin rotation on the same 64-site sample.
             result: |-
               The sign change is reproduced, but the correlation is too weak on both sides of it.
-            limits: |-
-              In **a**, 32 of 76 estimates lie within one experimental error, and in **b** two of 15 do. The axial mean absolute error in **b** increases from $0.0515$ to $0.1055$ under rotation averaging.
-
 methods:
   - ledger:
       rows:
