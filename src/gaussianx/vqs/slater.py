@@ -508,3 +508,43 @@ class CanonicalSpinSlater(_EnergyState):
         if N > 0:
             x = x - jnp.mean(x)
         return cls(V_dn=V, V_up=V, x_dn=x, x_up=x, n_dn=nd, n_up=nu)
+
+    @classmethod
+    def atomic_mott(
+        cls,
+        n_sites: int,
+        n_dn: int,
+        n_up: int,
+        beta_U: float | Array,
+        *,
+        dtype=None,
+    ) -> "CanonicalSpinSlater":
+        r"""Atomic-limit Mott reference paired with `SpinControlledRotation(mode='conditional_permutation')`.
+
+        Sets site-localized frames $V_\downarrow = V_\uparrow = I_L$, uniform
+        down-spin mode costs $x_\downarrow = 0$, and zero-centered up-spin mode
+        costs assigning penalty $\beta U$ to slots $0, \dots, n_\downarrow - 1$
+        (mapped onto occupied down sites by the conditional permutation) and $0$
+        to slots $n_\downarrow, \dots, L - 1$.
+        """
+        L = canonical._to_index(n_sites, "n_sites")
+        if L < 0:
+            raise ValueError(f"n_sites must be non-negative, got {L}.")
+        nd = canonical._validate_count(n_dn, L, name="n_dn")
+        nu = canonical._validate_count(n_up, L, name="n_up")
+        bU = jnp.asarray(beta_U)
+        if jnp.iscomplexobj(bU) or bU.ndim != 0:
+            raise ValueError(
+                f"Expected scalar real beta_U, got shape {bU.shape} and dtype {bU.dtype}."
+            )
+        if dtype is not None:
+            dt = jnp.dtype(dtype)
+            rdt = jnp.zeros((), dtype=dt).real.dtype
+        else:
+            rdt = jnp.result_type(bU.real.dtype, jnp.asarray(0.0).dtype)
+            dt = rdt
+        bU = bU.astype(rdt)
+        eye = jnp.eye(L, dtype=dt)
+        x_dn = jnp.zeros((L,), dtype=rdt)
+        x_up = _center_costs(jnp.where(jnp.arange(L) < nd, bU, jnp.asarray(0.0, dtype=rdt)))
+        return cls(V_dn=eye, V_up=eye, x_dn=x_dn, x_up=x_up, n_dn=nd, n_up=nu)

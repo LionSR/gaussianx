@@ -9,7 +9,7 @@ with the helpers that unwrap the state and the `Hubbard` couplings.
 """
 
 import math
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -538,3 +538,148 @@ def exact_density_correlations_down(
     A = V[:, None, :] * V.conj()[None, :, :]
     T_b = jnp.sum((A @ Sigma.astype(A.dtype)) * A.conj(), axis=-1).real
     return base + T_a - T_b
+
+
+class SpinControlledChartSelection(NamedTuple):
+    r"""Result of variational chart selection between `'linear'` and `'conditional_permutation'`."""
+
+    reference: SpinSlater | CanonicalSpinSlater
+    mode: Literal["linear", "conditional_permutation"]
+    gaussian_free_energy: Array
+    mott_free_energy: Array | None
+
+
+def atomic_mott_reference(
+    H: Hubbard,
+    n_dn: int,
+    n_up: int,
+    T: float | Array,
+) -> tuple[CanonicalSpinSlater, Array]:
+    r"""Exact atomic-limit Mott reference and variational free energy for `Hubbard` at $T > 0$.
+
+    Constructs `ref = CanonicalSpinSlater.atomic_mott(L, n_dn, n_up, U_mean / T)`
+    paired with `SpinControlledRotation.conditional_permutation(L)`, where
+    $\bar{U} = \frac{1}{L}\sum_{i=0}^{L-1} U_i$. Because both spin sectors are
+    diagonal in the site basis with uniform site marginals
+    $\langle n_{i\sigma} \rangle = n_\sigma / L$ and
+    $\langle n_{i\downarrow} n_{i\uparrow} \rangle = \langle D \rangle_{\mathrm{atomic}} / L$,
+    every off-diagonal hopping expectation vanishes identically and the exact
+    variational Helmholtz free energy of
+    `NonGaussian(ref, SpinControlledRotation.conditional_permutation(L))` is
+
+    $$
+    F_{\mathrm{Mott}}(H, T)
+    = \frac{n_\downarrow + n_\uparrow}{L}\,\mathrm{Re}\,\mathrm{tr}(h)
+      + T\,F_{\beta,\mathrm{atomic}}(L, n_\downarrow, n_\uparrow, \bar{U}/T).
+    $$
+    """
+    h = jnp.asarray(H.hopping)
+    if h.ndim != 2 or h.shape[0] != h.shape[1]:
+        raise ValueError(f"Expected square 2D Hubbard hopping matrix, got shape {h.shape}.")
+    L = h.shape[0]
+    nd = canonical._validate_count(n_dn, L, name="n_dn")
+    nu = canonical._validate_count(n_up, L, name="n_up")
+
+    T_raw = jnp.asarray(T)
+    if jnp.iscomplexobj(T_raw) or T_raw.ndim != 0:
+        raise ValueError(
+            f"Expected scalar real temperature T, got shape {T_raw.shape} and dtype {T_raw.dtype}."
+        )
+    if not isinstance(T_raw, jax.core.Tracer) and float(T_raw) <= 0.0:
+        raise ValueError(f"Atomic-limit Mott reference requires T > 0, got T={float(T_raw)}.")
+
+    U_arr = jnp.asarray(H.U)
+    if jnp.iscomplexobj(U_arr):
+        raise ValueError("Hubbard onsite interaction U must be real.")
+    rdtype = jnp.result_type(
+        h.real.dtype, U_arr.real.dtype, T_raw.real.dtype, jnp.asarray(0.0).dtype
+    )
+    T_arr = T_raw.astype(rdtype)
+
+    if L == 0:
+        U_mean = jnp.asarray(0.0, dtype=rdtype)
+        diag_shift = jnp.asarray(0.0, dtype=rdtype)
+    else:
+        U_mean = jnp.mean(jnp.broadcast_to(U_arr.astype(rdtype), (L,)))
+        diag_shift = jnp.asarray((nd + nu) / L, dtype=rdtype) * jnp.sum(
+            jnp.diagonal(h).real
+        ).astype(rdtype)
+
+    beta_U = U_mean / T_arr
+    ref = CanonicalSpinSlater.atomic_mott(L, nd, nu, beta_U, dtype=rdtype)
+    atomic = canonical.atomic_hubbard_canonical(L, nd, nu, beta_U)
+    free_energy = diag_shift + T_arr * atomic.free_energy_beta
+    return ref, free_energy
+
+
+def select_spin_controlled_chart(
+    H: Hubbard,
+    gaussian_ref: SpinSlater | CanonicalSpinSlater,
+    T: float | Array,
+    *,
+    chart: Literal["auto", "linear", "conditional_permutation"] = "auto",
+) -> SpinControlledChartSelection:
+    r"""Select `'linear'` vs `'conditional_permutation'` chart variationally without ED input.
+
+    Compares the exact Helmholtz free energy of `gaussian_ref` (starting in the
+    itinerant `'linear'` chart) against the exact atomic-limit Mott reference
+    from `atomic_mott_reference` (starting in `'conditional_permutation'`):
+
+    - At $T = 0$, returns `gaussian_ref` with `mode='linear'` and
+      `mott_free_energy=None` (raising `ValueError` if
+      `chart='conditional_permutation'`).
+    - At $T > 0$, evaluates both exact free energies and selects
+      `'conditional_permutation'` when `chart='conditional_permutation'` or
+      (`chart='auto'` and $F_{\mathrm{Mott}} < F_{\mathrm{Gauss}}$), otherwise
+      selecting `'linear'`.
+    """
+    if chart not in ("auto", "linear", "conditional_permutation"):
+        raise ValueError(
+            f"Unknown chart {chart!r}; expected 'auto', 'linear', or 'conditional_permutation'."
+        )
+    L, n_dn, n_up = _reference_shape(gaussian_ref)
+    h = jnp.asarray(H.hopping)
+    if h.shape != (L, L):
+        raise ValueError(
+            f"Hubbard hopping shape {h.shape} does not match reference site count {L}."
+        )
+    T_arr = jnp.asarray(T)
+    if jnp.iscomplexobj(T_arr) or T_arr.ndim != 0:
+        raise ValueError(
+            f"Expected scalar real temperature T, got shape {T_arr.shape} and dtype {T_arr.dtype}."
+        )
+    T_val = float(T_arr)
+    if T_val < 0.0:
+        raise ValueError(f"Temperature T must be non-negative, got T={T_val}.")
+
+    if isinstance(gaussian_ref, CanonicalSpinSlater):
+        gauss_F = gaussian_ref.expect(H) if T_val == 0.0 else gaussian_ref.free_energy(H, T_arr)
+    else:
+        gauss_F = gaussian_ref.expect(H)
+
+    if T_val == 0.0:
+        if chart == "conditional_permutation":
+            raise ValueError("Atomic-limit Mott chart ('conditional_permutation') requires T > 0.")
+        return SpinControlledChartSelection(
+            reference=gaussian_ref,
+            mode="linear",
+            gaussian_free_energy=gauss_F,
+            mott_free_energy=None,
+        )
+
+    mott_ref, mott_F = atomic_mott_reference(H, n_dn, n_up, T_arr)
+    if chart == "conditional_permutation" or (
+        chart == "auto" and float(mott_F) < float(gauss_F)
+    ):
+        return SpinControlledChartSelection(
+            reference=mott_ref,
+            mode="conditional_permutation",
+            gaussian_free_energy=gauss_F,
+            mott_free_energy=mott_F,
+        )
+    return SpinControlledChartSelection(
+        reference=gaussian_ref,
+        mode="linear",
+        gaussian_free_energy=gauss_F,
+        mott_free_energy=mott_F,
+    )

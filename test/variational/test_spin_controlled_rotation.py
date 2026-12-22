@@ -313,6 +313,154 @@ def test_conditional_permutation_solves_the_atomic_limit(n_sites, n_dn, n_up):
             assert_allclose(beta_U * exact.doublons - entropy, exact.free_energy_beta, rtol=1e-12, atol=1e-12)
 
 
+def test_conditional_permutation_with_trainable_rotation():
+    """Composed conditional_permutation applies exp(A(d)) P(d), preserves entropy, and differentiates smoothly."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(1706)
+        L = 4
+        controls = jnp.array([[0, 0, 1, 1], [1, 0, 1, 0], [0, 1, 0, 1], [1, 1, 0, 0]])
+        U_perm = SpinControlledRotation.conditional_permutation(L)
+        U_zero = SpinControlledRotation.zero(L, mode="conditional_permutation", dtype=jnp.float64)
+        assert_allclose(U_zero.rotation_matrix(controls), U_perm.rotation_matrix(controls), atol=1e-14)
+
+        B_k = jnp.asarray(0.2 * rng.normal(size=(L, L, L)))
+        B_0 = jnp.asarray(0.2 * rng.normal(size=(L, L)))
+        U_lin = SpinControlledRotation(B_k=B_k, B_0=B_0, mode="linear")
+        U_comp = SpinControlledRotation(B_k=B_k, B_0=B_0, mode="conditional_permutation")
+
+        R_comp = U_comp.rotation_matrix(controls)
+        R_expected = U_lin.rotation_matrix(controls) @ U_perm.rotation_matrix(controls)
+        assert_allclose(R_comp, R_expected, atol=1e-13)
+        assert_allclose(R_comp.conj().mT @ R_comp, np.broadcast_to(np.eye(L), (4, L, L)), atol=1e-13)
+
+        # Complex generators also compose smoothly into unitary rotations.
+        B_k_c = B_k + 1j * jnp.asarray(0.1 * rng.normal(size=(L, L, L)))
+        B_0_c = B_0 + 1j * jnp.asarray(0.1 * rng.normal(size=(L, L)))
+        U_comp_c = SpinControlledRotation(B_k=B_k_c, B_0=B_0_c, mode="conditional_permutation")
+        R_comp_c = U_comp_c.rotation_matrix(controls)
+        assert_allclose(
+            R_comp_c,
+            SpinControlledRotation(B_k=B_k_c, B_0=B_0_c, mode="linear").rotation_matrix(controls)
+            @ U_perm.rotation_matrix(controls),
+            atol=1e-13,
+        )
+        assert_allclose(R_comp_c.conj().mT @ R_comp_c, np.broadcast_to(np.eye(L), (4, L, L)), atol=1e-13)
+
+        H = _peierls_hubbard(0.25)
+        ref = _random_thermal(rng, 2, 2)
+        sd, su = _sector_grid(L, 2, 2)
+        rows, cols = _pairs(sd, su)
+        psi = jax.jit(U_comp.amplitude)(ref, *rows, *cols)
+        assert_allclose(psi.conj().T @ psi, jnp.eye(len(sd)), atol=1e-12)
+
+        state = vqs.NonGaussian(ref, U_comp)
+        e_full = _exact_full_fock_expectation(H, state).real
+        e_dm = _exact_down_marginal_expectation(H, state).real
+        assert_allclose(e_dm, e_full, atol=1e-12)
+
+        def energy_of_theta(theta):
+            u = SpinControlledRotation(
+                B_k=B_k.at[0, 0, 1].add(theta),
+                B_0=B_0.at[1, 2].add(0.5 * theta),
+                mode="conditional_permutation",
+            )
+            return _exact_down_marginal_expectation(H, vqs.NonGaussian(ref, u)).real
+
+        g_ad = float(jax.grad(energy_of_theta)(0.0))
+        eps = 1e-6
+        g_fd = float((energy_of_theta(eps) - energy_of_theta(-eps)) / (2.0 * eps))
+        assert_allclose(g_ad, g_fd, rtol=1e-6, atol=1e-7)
+
+
+def test_canonical_spin_slater_atomic_mott_and_free_energy():
+    """CanonicalSpinSlater.atomic_mott and fock_hubbard.atomic_mott_reference match dense Fock traces."""
+    with jax.enable_x64():
+        L = 4
+        # Nonzero complex Peierls hopping, site-dependent diagonal potential, and site-dependent U_i.
+        base = _peierls_hubbard(0.4)
+        onsite = jnp.array([-0.7, 0.3, -0.2, 0.9])
+        U_sites = jnp.array([5.0, 7.0, 9.0, 11.0])
+        H = operator.Hubbard(base.hopping + jnp.diag(onsite), U_sites)
+
+        for n_dn, n_up in ((2, 2), (2, 1), (0, 2)):
+            for T in (0.7, 2.3):
+                ref, mott_F = fock_hubbard.atomic_mott_reference(H, n_dn, n_up, T)
+                direct = vqs.CanonicalSpinSlater.atomic_mott(
+                    L, n_dn, n_up, float(jnp.mean(U_sites)) / T, dtype=jnp.float64
+                )
+                assert_allclose(ref.V_dn, jnp.eye(L), atol=1e-15)
+                assert_allclose(ref.V_up, jnp.eye(L), atol=1e-15)
+                assert_allclose(jnp.mean(ref.x_dn), 0.0, atol=1e-15)
+                assert_allclose(jnp.mean(ref.x_up), 0.0, atol=1e-15)
+                assert_allclose(ref.x_up, direct.x_up, atol=1e-14)
+
+                state = vqs.NonGaussian(ref, SpinControlledRotation.conditional_permutation(L))
+                e_full = _exact_full_fock_expectation(H, state).real
+                e_dm = _exact_down_marginal_expectation(H, state).real
+                assert_allclose(e_dm, e_full, atol=1e-12)
+                assert_allclose(e_full - T * state.entropy(), mott_F, atol=1e-12)
+
+        # Attractive interaction and smooth jit/grad w.r.t. temperature T.
+        H_attr = operator.Hubbard(base.hopping, -3.5)
+        f_of_T = jax.jit(lambda temp: fock_hubbard.atomic_mott_reference(H_attr, 2, 2, temp)[1])
+        T0, eps = 1.25, 1e-6
+        g_ad = float(jax.grad(f_of_T)(T0))
+        g_fd = float((f_of_T(T0 + eps) - f_of_T(T0 - eps)) / (2.0 * eps))
+        assert_allclose(g_ad, g_fd, rtol=1e-6, atol=1e-7)
+
+
+def test_select_spin_controlled_chart():
+    """Variational chart selection picks 'linear' at weak coupling and 'conditional_permutation' at strong coupling."""
+    with jax.enable_x64():
+        T = 1.0
+        H_weak = operator.Hubbard.square((2, 2), U=2.0, t=1.0, pbc=False)
+        gauss_weak = vqs.CanonicalSpinSlater.thermal_fermi_sea(H_weak.hopping, n_dn=2, n_up=2, beta=1.0 / T)
+        sel_weak = fock_hubbard.select_spin_controlled_chart(H_weak, gauss_weak, T, chart="auto")
+        assert sel_weak.mode == "linear"
+        assert sel_weak.reference is gauss_weak
+        assert sel_weak.mott_free_energy is not None
+        assert float(sel_weak.gaussian_free_energy) < float(sel_weak.mott_free_energy)
+
+        H_strong = operator.Hubbard.square((2, 2), U=12.0, t=1.0, pbc=False)
+        gauss_strong = vqs.CanonicalSpinSlater.thermal_fermi_sea(H_strong.hopping, n_dn=2, n_up=2, beta=1.0 / T)
+        sel_strong = fock_hubbard.select_spin_controlled_chart(H_strong, gauss_strong, T, chart="auto")
+        assert sel_strong.mode == "conditional_permutation"
+        assert sel_strong.mott_free_energy is not None
+        assert float(sel_strong.mott_free_energy) < float(sel_strong.gaussian_free_energy)
+        mott_state = vqs.NonGaussian(
+            sel_strong.reference, SpinControlledRotation.conditional_permutation(4)
+        )
+        assert_allclose(
+            _exact_full_fock_expectation(H_strong, mott_state).real - T * mott_state.entropy(),
+            sel_strong.mott_free_energy,
+            atol=1e-12,
+        )
+
+        # Explicit overrides and T = 0 handling.
+        assert fock_hubbard.select_spin_controlled_chart(H_strong, gauss_strong, T, chart="linear").mode == "linear"
+        assert (
+            fock_hubbard.select_spin_controlled_chart(
+                H_weak, gauss_weak, T, chart="conditional_permutation"
+            ).mode
+            == "conditional_permutation"
+        )
+
+        _, V0 = jnp.linalg.eigh(H_weak.hopping)
+        slater = vqs.SpinSlater(down=V0[:, :2], up=V0[:, :2])
+        sel_t0 = fock_hubbard.select_spin_controlled_chart(H_weak, slater, 0.0, chart="auto")
+        assert sel_t0.mode == "linear"
+        assert sel_t0.reference is slater
+        assert sel_t0.mott_free_energy is None
+        assert_allclose(sel_t0.gaussian_free_energy, slater.expect(H_weak), atol=1e-13)
+
+        with pytest.raises(ValueError, match="T > 0"):
+            fock_hubbard.select_spin_controlled_chart(H_weak, slater, 0.0, chart="conditional_permutation")
+        with pytest.raises(ValueError, match="Unknown chart"):
+            fock_hubbard.select_spin_controlled_chart(H_weak, gauss_weak, T, chart="bogus")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="non-negative"):
+            fock_hubbard.select_spin_controlled_chart(H_weak, gauss_weak, -0.5)
+
+
 def test_hubbard_dimer():
     """One angle solves the two-site Hubbard model: the local energy is constant, and the thermal limits are exact."""
     with jax.enable_x64():

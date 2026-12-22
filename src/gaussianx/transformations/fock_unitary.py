@@ -207,10 +207,12 @@ class SpinControlledRotation(Unitary):
     $$
 
     with optional real scalar control phase $\chi(d) = \chi_0 + \chi_1 \cdot d$.
-    In `'conditional_permutation'` mode, $R_\uparrow(d)$ is the exact permutation
-    matrix mapping up-orbital slots $0, \dots, n_\downarrow - 1$ bijectively onto
-    the occupied down sites of $d$ (in ascending order) and the remaining slots
-    onto the empty down sites.
+    In `'conditional_permutation'` mode, $P(d)$ is the exact permutation matrix
+    mapping up-orbital slots $0, \dots, n_\downarrow - 1$ bijectively onto the
+    occupied down sites of $d$ (in ascending order) and the remaining slots
+    onto the empty down sites; when `B_k` or `B_0` is supplied, the layer
+    composes the physical-space rotation $R_\uparrow(d) = \exp\!\bigl(A(d)\bigr)\,P(d)$,
+    and otherwise reduces to $R_\uparrow(d) = P(d)$.
     """
 
     B_k: Array | None = None
@@ -254,10 +256,11 @@ class SpinControlledRotation(Unitary):
         cls,
         n_sites: int,
         *,
+        mode: str = "linear",
         include_phase: bool = False,
         dtype=None,
     ) -> "SpinControlledRotation":
-        r"""Identity rotation $R_\uparrow(d) = I_L$ with trainable zero generators."""
+        r"""Trainable zero-generator rotation ($R_\uparrow(d) = I_L$ or $P(d)$)."""
         L = fock_slater._to_index(n_sites, "n_sites")
         if L < 0:
             raise ValueError(f"n_sites must be non-negative, got {L}.")
@@ -267,7 +270,7 @@ class SpinControlledRotation(Unitary):
         B_0 = jnp.zeros((L, L), dtype=dt)
         chi_1 = jnp.zeros((L,), dtype=rdt) if include_phase else None
         chi_0 = jnp.zeros((), dtype=rdt) if include_phase else None
-        return cls(B_k=B_k, B_0=B_0, chi_1=chi_1, chi_0=chi_0, mode="linear")
+        return cls(B_k=B_k, B_0=B_0, chi_1=chi_1, chi_0=chi_0, mode=mode)
 
     @classmethod
     def dimer(
@@ -328,12 +331,17 @@ class SpinControlledRotation(Unitary):
             raise ValueError(f"Expected d_bits with shape (..., L), got {d.shape}.")
         L = d.shape[-1]
         batch = d.shape[:-1]
+        arrays = [x for x in (self.B_k, self.B_0) if x is not None]
 
         if self.mode == "conditional_permutation":
-            rdtype = jnp.asarray(0.0).dtype
+            dt = (
+                jnp.result_type(*arrays, jnp.asarray(0.0).dtype)
+                if arrays
+                else jnp.asarray(0.0).dtype
+            )
             if L == 0:
-                return jnp.zeros(batch + (0, 0), dtype=rdtype)
-            eye = jnp.eye(L, dtype=rdtype)
+                return jnp.zeros(batch + (0, 0), dtype=dt)
+            eye = jnp.eye(L, dtype=dt)
             d_int = d.astype(jnp.int32)
             idx_L = jnp.arange(L, dtype=jnp.int32)
 
@@ -343,16 +351,20 @@ class SpinControlledRotation(Unitary):
                 return eye[pi].T
 
             if not batch:
-                return _perm_one(d_int)
-            flat = d_int.reshape((-1, L))
-            return jax.vmap(_perm_one)(flat).reshape(batch + (L, L))
+                P = _perm_one(d_int)
+            else:
+                flat = d_int.reshape((-1, L))
+                P = jax.vmap(_perm_one)(flat).reshape(batch + (L, L))
+            if not arrays:
+                return P
+        else:
+            if not arrays:
+                rdtype = jnp.asarray(0.0).dtype
+                return jnp.broadcast_to(jnp.eye(L, dtype=rdtype), batch + (L, L))
+            dt = jnp.result_type(*arrays, jnp.asarray(0.0).dtype)
+            P = None
 
-        # Linear mode: R_up(d) = exp(0.5 * (B(d) - B(d)^dagger)).
-        arrays = [x for x in (self.B_k, self.B_0) if x is not None]
-        if not arrays:
-            rdtype = jnp.asarray(0.0).dtype
-            return jnp.broadcast_to(jnp.eye(L, dtype=rdtype), batch + (L, L))
-        dt = jnp.result_type(*arrays, jnp.asarray(0.0).dtype)
+        # Smooth physical-space rotation: exp(0.5 * (B(d) - B(d)^dagger)), left-composed with P(d) if set.
         B = jnp.zeros(batch + (L, L), dtype=dt)
         if self.B_k is not None:
             if self.B_k.ndim < 3 or self.B_k.shape[-3:] != (L, L, L):
@@ -363,7 +375,8 @@ class SpinControlledRotation(Unitary):
                 raise ValueError(f"B_0 must have trailing shape ({L}, {L}), got {self.B_0.shape}.")
             B = B + self.B_0.astype(dt)
         A = 0.5 * (B - B.conj().mT)
-        return expm(A)
+        R = expm(A)
+        return R if P is None else jnp.matmul(R, P)
 
     def rotated_up_frame(self, ref_up_frame: Array, d_bits: Array) -> Array:
         r"""Apply $R_\uparrow(d)$ to an up-spin orbital frame `(..., L, K)`."""
