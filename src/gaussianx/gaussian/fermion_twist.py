@@ -27,6 +27,7 @@ from .pfaffian import (
     det_and_adjugate,
     pf,
     pf_and_adjugate,
+    pf_small,
 )
 
 
@@ -564,3 +565,89 @@ def slater_spin_parity_2pt(
     G_ud = V_dag @ A_ud
     G_du = -(R_ud.conj().mT @ (s_adj.astype(dtype) @ V))
     return p_val, G_dd, G_uu, G_ud, G_du
+
+
+@jax.jit
+def twisted_pair_products(
+    Gamma_m: Array, alpha: Array, P: Array, W: Array, *,
+    select: Array | None = None, keep: Array | None = None, shift: Array | None = None,
+) -> Array:
+    r"""Twisted expectations of many products of operator pairs from one Pfaffian per twist.
+
+    Let $L_a$ be linear forms in Majorana operators, which may act outside the modes of
+    `Gamma_m`. For each twist $\alpha$ and each choice of $K$ pairs of these forms evaluate
+
+    $$
+    \Big\langle e^{i\alpha\cdot n}\prod_{k=1}^{K}(w_k\,L_{2k-1}L_{2k}+s_k)\Big\rangle .
+    $$
+
+    With $w_k=0$, $s_k=1$ a pair is omitted. With $w_k=s_k=1$ and forms $(i a_{1},a_{2})$
+    the factor is $2n$. The Schur complement of the twisted matrix is shared by all
+    products. If any $|\langle e^{i\alpha\cdot n}\rangle|<10^{-8}$ use bordered Pfaffians,
+    which need no division.
+
+    Parameters
+    ----------
+    Gamma_m : Array
+        Real Majorana covariance, shape `(2N, 2N)`.
+    alpha : Array
+        Twist angles, shape `(T, N)`.
+    P : Array
+        Contractions $\langle A_p L_a\rangle$ in the untwisted state, shape `(T, X, 2N, R)`.
+    W : Array
+        Contractions $\langle L_a L_b\rangle$ in this operator order, shape `(T, X, R, R)`.
+    select : Array | None
+        Ordered indices of the $2K$ forms in each product, shape `(M, 2K)`. By default all in order.
+    keep, shift : Array | None
+        Factors $w$ and $s$: scalars or arrays of shape `(1, K)` or `(M, K)`. The defaults are
+        one and $1-w$.
+
+    Returns
+    -------
+    Array
+        Shape `(T, X, M)`.
+    """
+    P, W = jnp.asarray(P), jnp.asarray(W)
+    R = P.shape[-1]
+    select = jnp.arange(R)[None] if select is None else jnp.asarray(select)
+    K = select.shape[-1] // 2
+    if select.shape[-1] % 2:
+        raise ValueError("Operators must come in pairs.")
+    keep = jnp.ones((1, K)) if keep is None else jnp.asarray(keep, dtype=Gamma_m.dtype)
+    shift = 1.0 - keep if shift is None else jnp.asarray(shift, dtype=Gamma_m.dtype)
+    M = jnp.broadcast_shapes(select.shape[:1], keep.shape[:1], shift.shape[:1])[0]
+    select = jnp.broadcast_to(select, (M, 2 * K))
+    w = jnp.repeat(jnp.broadcast_to(keep, (M, K)), 2, axis=-1)
+    units = jnp.zeros((M, 2 * K, 2 * K), dtype=w.dtype)
+    units = units.at[:, 2 * jnp.arange(K), 2 * jnp.arange(K) + 1].set(jnp.broadcast_to(shift, (M, K)))
+
+    def prepare(a):
+        B, scale, sign = twist_matrix(Gamma_m, a)
+        B = jnp.triu(B, 1)
+        B = B - B.T
+        return (B, scale, *pf_and_adjugate(B), jnp.asarray(sign))
+
+    B, scale, weight, adjugate, sign = jax.vmap(prepare)(alpha)
+    regular = jax.lax.stop_gradient(jnp.abs(weight) > 1e-8)
+    Q = scale[:, None, :, None] * P
+
+    def product(S):
+        S = S[..., select[:, :, None], select[:, None, :]] * (w[:, :, None] * w[:, None, :]) + units
+        S = jnp.triu(S, 1)
+        return S - S.mT
+
+    def schur(_):
+        inverse = jnp.where(regular, 1.0 / jnp.where(regular, weight, 1.0), 0.0)
+        S = product(W + inverse[:, None, None, None] * (Q.mT @ (adjugate[:, None] @ Q)))
+        return (sign * weight)[:, None, None] * (pf_small(S) if 2 * K <= 8 else pf(S))
+
+    def bordered(_):
+        side = jnp.moveaxis(Q[..., select] * w, -2, -3)
+        corner = product(W)
+        body = jnp.broadcast_to(B[:, None, None], (*side.shape[:-2], *B.shape[-2:]))
+        top = jnp.concatenate([body, side], axis=-1)
+        return sign[:, None, None] * pf(
+            jnp.concatenate([top, jnp.concatenate([-side.mT, corner], axis=-1)], axis=-2)
+        )
+
+    return jax.lax.cond(jnp.all(regular), schur, bordered, None)

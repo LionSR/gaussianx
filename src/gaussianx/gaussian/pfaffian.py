@@ -610,3 +610,26 @@ def _det_smooth_jvp(primals, tangents):
         return jnp.ones(M.shape[:-2], dtype=M.dtype), jnp.zeros(M.shape[:-2], dtype=M.dtype)
     det_M, adj_M = det_and_adjugate(M)
     return det_M, jnp.sum(adj_M.mT * dM, axis=(-2, -1))
+
+
+def pf_small(A: Array) -> Array:
+    r"""Pfaffian of batched skew matrices of size at most eight by expansion along the first row.
+
+    Reads the upper triangle only. No factorization is called, so large batches of small
+    matrices stay cheap and the result is a polynomial in the entries.
+    """
+    n = A.shape[-1]
+    if n % 2 or n > 8:
+        raise ValueError(f"Expected an even size of at most eight, got {n}.")
+
+    def expand(rows):
+        if not rows:
+            return jnp.ones(A.shape[:-2], dtype=A.dtype)
+        i, rest = rows[0], rows[1:]
+        if len(rest) == 1:
+            return A[..., i, rest[0]]
+        return sum(
+            (-1) ** k * A[..., i, j] * expand(rest[:k] + rest[k + 1:]) for k, j in enumerate(rest)
+        )
+
+    return expand(tuple(range(n)))

@@ -267,3 +267,44 @@ def test_twist_matrix_pfaffian_matches_ed():
         B, _, perm_sign = fermion_twist.twist_matrix(jnp.asarray(_majorana_cov_ed(rho, sp_f)), alpha)
         twist = fock.expm_herm(sum(a * np.asarray(n) for a, n in zip(np.asarray(alpha), sp_f.number_ops())), 1j)
         np.testing.assert_allclose(perm_sign * pfaffian.pf(B), np.trace(rho @ np.asarray(twist)), atol=1e-12)
+
+
+@pytest.mark.parametrize("zero", [False, True])
+def test_twisted_pair_products_match_fock(zero):
+    """Products of pairs, omitted pairs and shifts, also where the bare twist vanishes."""
+    with jax.enable_x64():
+        space = fock.FermionFock(4)
+        A = np.array(sum(space.majorana_ops(), []))
+        if zero:
+            # (|00> + |11>)/sqrt(2) on modes 0, 1 and vacuum elsewhere: <exp(i pi n_0)> = 0.
+            psi = np.zeros(16, dtype=complex)
+            psi[[0, 12]] = 2**-0.5
+            rho, alpha = np.outer(psi, psi), jnp.array([[math.pi, 0.0, 0.0, 0.0]])
+        else:
+            K = np.random.default_rng(3).normal(size=(8, 8))
+            rho = np.asarray(fock.expm_herm(jnp.asarray(np.einsum("pq,pij,qjk->ik", 0.25j * (K - K.T), A, A)), -0.6))
+            rho, alpha = rho / np.trace(rho), jnp.array([[0.4, -1.3, 2.9, 0.2]])
+        Gm = jnp.asarray(_majorana_cov_ed(rho, space))
+        L = np.random.default_rng(4).normal(size=(6, 8, 2)) @ [1.0, 1j]
+        C = np.eye(8) - 1j * np.asarray(Gm)
+        keep, shift = np.array([[1, 1, 1], [1, 0, 1], [1, 1, 0]]), np.array([[0, 0, 0], [0, 1, 0], [0.5, 0.3, 1]])
+        values = fermion_twist.twisted_pair_products(
+            Gm, alpha, (C @ L.T)[None, None], (L @ C @ L.T)[None, None], keep=keep, shift=shift
+        )[0, 0]
+        ops = np.einsum("ap,pij->aij", L, A)
+        twist = np.asarray(fock.expm_herm(sum(a * n for a, n in zip(alpha[0], space.number_ops())), 1j))
+        for value, w, s in zip(values, keep, shift):
+            factors = [w[k] * ops[2 * k] @ ops[2 * k + 1] + s[k] * np.eye(16) for k in range(3)]
+            exact = np.trace(rho @ twist @ factors[0] @ factors[1] @ factors[2])
+            np.testing.assert_allclose(value, exact, atol=1e-11)
+
+
+def test_small_pfaffian_squares_to_the_determinant():
+    from gaussianx.gaussian import pfaffian
+
+    with jax.enable_x64():
+        A = np.random.default_rng(5).normal(size=(3, 8, 8))
+        A = A - A.swapaxes(-1, -2)
+        np.testing.assert_allclose(pfaffian.pf_small(jnp.asarray(A)) ** 2, np.linalg.det(A), rtol=1e-10)
+        J = jnp.asarray(np.kron(np.eye(4), [[0.0, 1.0], [-1.0, 0.0]]))
+        assert pfaffian.pf_small(J) == 1.0

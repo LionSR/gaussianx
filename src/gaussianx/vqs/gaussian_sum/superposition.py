@@ -19,6 +19,7 @@ import numpy as np
 from ..._state import gaussian_noise_like
 from ...gaussian import bosons, overlap
 from ...geometry import TangentGeometry, project_flow
+from ...geometry.tangent import tikhonov_inverse, tikhonov_solve
 from .._base import _PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 from .branches import _normalize_boson_ket, _pairwise_batched, _stack_branches
@@ -27,7 +28,6 @@ from .siegel import (
     _boson_inner_kind,
     _extract_pure_boson_lk,
     _fast_squeezed_overlap,
-    _smooth_tikhonov_filter,
     _sym_from_triu,
 )
 
@@ -285,9 +285,7 @@ def gaussian_sum_tdvp_rhs(
 
     if is_imag:
         if reg > 0.0:
-            evals_g, V = jnp.linalg.eigh(g)
-            f_inv = _smooth_tikhonov_filter(evals_g, reg)
-            xdot = -(V @ (f_inv * (V.T @ dE)))
+            xdot = -tikhonov_solve(g, dE, reg)
         else:
             xdot = project_flow(
                 TangentGeometry(g, w), dE, principle="imaginary_time", rtol_g=rtol
@@ -295,7 +293,7 @@ def gaussian_sum_tdvp_rhs(
     elif principle in ("lagrangian", "dirac_frenkel"):
         if reg > 0.0:
             evals_g, V = jnp.linalg.eigh(g)
-            f_inv = _smooth_tikhonov_filter(evals_g, reg)
+            f_inv = tikhonov_inverse(evals_g, reg)
             # Strictly skew-symmetric Omega = -F_2(g) w F_2(g) acting on -dE => +F_2(g) w F_2(g) dE.
             u = V @ (f_inv * (V.T @ dE))
             xdot = V @ (f_inv * (V.T @ (w @ u)))
