@@ -4,8 +4,8 @@ Provides:
 
 - `Lattice`: finite crystals with a basis, open or periodic axes, and hopping
   specified by neighbor shell or by oriented unit-cell bonds.
-- `site_values`, `coupling_matrix` and `laplacian`: site fields, exchange
-  interactions and spring matrices in lattice site order.
+- `site_values`, `coupling_matrix`, `power_law_coupling`, and `laplacian`: site fields,
+  short-range and power-law exchange interactions, and spring matrices in lattice site order.
 - `PeriodicLattice`: periodic 1D, 2D (rectangular or Betts-tilted supercell), and
   arbitrary $d$-dimensional hypercubic Bravais lattices with exact unitary DFT matrices,
   inversion symmetry tables, bond lists, sublattice signs, adjacency matrices,
@@ -32,6 +32,7 @@ from itertools import permutations as _itertools_permutations
 from itertools import product as _itertools_product
 import math
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -1090,6 +1091,86 @@ def laplacian(lattice: Lattice | PeriodicLattice, coupling: Coupling = 1.0) -> A
     return jnp.diag(K.sum(axis=1)) - K
 
 
+def power_law_coupling(
+    positions: Lattice | Array | np.ndarray,
+    exponent: float | Array = 3.0,
+    strength: float | Array = 1.0,
+    *,
+    cutoff: float | None = None,
+    dtype=None,
+) -> Array:
+    r"""Pairwise power-law interaction matrix $K_{ij} = J / \|\mathbf{r}_i - \mathbf{r}_j\|^\alpha$ with zero diagonal.
+
+    Parameters
+    ----------
+    positions : Lattice or Array
+        Open `Lattice` (all axes non-periodic, using `positions.positions`) or
+        real coordinates of shape `(N,)` in 1D or `(..., N, dim)` in `dim`
+        spatial dimensions.
+    exponent : float or Array
+        Power-law decay exponent $\alpha$ (for example `3.0` for dipolar or
+        `6.0` for van der Waals interactions).
+    strength : float or Array
+        Overall real prefactor $J$, broadcastable with any leading batch axes.
+    cutoff : float, optional
+        Positive Euclidean distance cutoff; pairs with $r_{ij} > \mathrm{cutoff}$
+        are set to zero.
+    dtype : dtype, optional
+        Floating output dtype; defaults to the promoted real dtype of the inputs.
+
+    Returns
+    -------
+    Array
+        Real symmetric matrix of shape `(..., N, N)` with zero diagonal.
+    """
+    if isinstance(positions, Lattice):
+        if positions.pbc.any():
+            raise ValueError(
+                "power_law_coupling uses open Euclidean distances and requires all lattice axes to be open."
+            )
+        coords = jnp.asarray(positions.positions)
+    else:
+        coords = jnp.asarray(positions)
+        if jnp.iscomplexobj(coords):
+            raise ValueError("Site positions must be real.")
+        if coords.ndim == 0:
+            raise ValueError("Expected 1D positions (N,) or coordinates (..., N, dim).")
+        if coords.ndim == 1:
+            coords = coords[:, None]
+        elif coords.shape[-1] == 0:
+            raise ValueError("Spatial dimension must be positive.")
+
+    alpha = jnp.asarray(exponent)
+    scale = jnp.asarray(strength)
+    if jnp.iscomplexobj(alpha) or jnp.iscomplexobj(scale):
+        raise ValueError("Exponent and strength must be real.")
+
+    out_dtype = jnp.result_type(coords, alpha, scale, 1.0) if dtype is None else dtype
+    if not jnp.issubdtype(out_dtype, jnp.floating):
+        raise ValueError("Power-law couplings require a real floating dtype.")
+
+    coords = coords.astype(out_dtype)
+    alpha = alpha.astype(out_dtype)
+    scale = scale.astype(out_dtype)
+
+    n = coords.shape[-2]
+    diff = coords[..., :, None, :] - coords[..., None, :, :]
+    dist_sq = jnp.sum(diff * diff, axis=-1)
+    eye = jnp.eye(n, dtype=bool)
+    safe_sq = jnp.where(eye, jnp.asarray(1.0, dtype=out_dtype), dist_sq)
+    dist = jnp.sqrt(safe_sq)
+    mask = ~eye
+    if cutoff is not None:
+        cut = jnp.asarray(cutoff)
+        if jnp.iscomplexobj(cut) or cut.ndim != 0:
+            raise ValueError("Distance cutoff must be a real scalar.")
+        if not isinstance(cut, jax.core.Tracer) and not (float(cut) > 0.0):
+            raise ValueError("Distance cutoff must be positive.")
+        mask = mask & (dist <= cut.astype(out_dtype))
+    values = scale[..., None, None] * (dist ** (-alpha[..., None, None]))
+    return jnp.where(mask, values, jnp.asarray(0.0, dtype=out_dtype))
+
+
 def dispersion_cubic(
     shape: tuple[int, ...],
     mu: float = 0.0,
@@ -1567,6 +1648,7 @@ __all__ = [
     "even_folded_chain_hopping",
     "laplacian",
     "open_chain_hopping",
+    "power_law_coupling",
     "rectangular_hopping",
     "site_values",
     "space_group_irrep",

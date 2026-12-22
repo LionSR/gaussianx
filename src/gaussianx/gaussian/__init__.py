@@ -1,6 +1,7 @@
 """Bosonic and fermionic covariances, ordered moments and signed overlaps."""
 
 from . import (
+    boson_branch,
     boson_twist,
     bosons,
     canonical,
@@ -12,6 +13,7 @@ from . import (
     low_rank,
     metaplectic,
     overlap,
+    overlap_number,
     pfaffian,
     position,
     strings,
@@ -21,6 +23,7 @@ from . import (
 )
 
 __all__ = [
+    "boson_branch",
     "boson_twist",
     "bosons",
     "canonical",
@@ -32,6 +35,7 @@ __all__ = [
     "low_rank",
     "metaplectic",
     "overlap",
+    "overlap_number",
     "pfaffian",
     "position",
     "strings",
