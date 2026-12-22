@@ -62,3 +62,13 @@ With hopping $-t'$ along $(1,1)$, source displacements $(i,j)$ become $(-j,i)$. 
 Each coupling uses 12 ordered and 12 random starts. After 4,096 discarded proposals each chain contributes two halves of 8,192 proposals. We require split $\widehat R\le1.05$ for every sampled quantity and visits to unequal spin populations by at least two chains of each start type in each half. All five settings pass these diagnostics. We compare only estimates whose standard error across chains is at most the reported experimental error. For **d** we transform each chain before taking the standard error to retain the covariance between displacements. The numerical intervals do not include finite-size errors, calibration uncertainty, the variational approximation, or errors from the imaginary-time step of at most $1/32$.
 
 The experiment averages over about 200 sites. The periodic calculation also enforces equality of the axial correlations. At the smallest diagonal hopping the corresponding two experimental values are $-0.2942$ and $-0.2256$. An equal-hopping model cannot yield both central values. A comparison with unequal axial hoppings can test how much of this discrepancy comes from the lattice model.
+
+## Snapshots
+
+A sampled initial occupation is not a measurement of the thermal state. [snapshots.py](snapshots.py) therefore draws a second occupation from the normalized determinant evolved from it. Averages over these snapshots sample the same diagonal density matrix as the longitudinal estimate. Each coupling has 24 chains with 32 snapshots each, separated by 256 proposals after 4,096 discarded ones. [snapshots.nc](snapshots.nc) holds the occupations and [snapshot_correlations.csv](snapshot_correlations.csv) their spin correlations.
+
+These correlations agree with [estimates.csv](estimates.csv) within the sampling error at four couplings. At $t'/t=0.26$ the axial bond is $-0.2682(35)$ against $-0.2814(9)$, a difference of 3.6 standard errors. A repetition with 48 new chains gave $-0.2817(24)$, so we attribute the difference to sampling. The repetition is not included in the files. The website shows the last snapshot of each chain at the four couplings with a measured map.
+
+```sh
+python snapshots.py --root runs/xu-snapshots --output .
+```

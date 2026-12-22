@@ -47,6 +47,64 @@
   }
 }
 
+.spin-snapshots {
+  & p {
+    margin-block: 0.5rem;
+  }
+  & .spin-setting {
+    font-variant-numeric: tabular-nums;
+  }
+  & .spin-controls:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+  }
+  & label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    white-space: nowrap;
+  }
+  & input {
+    min-width: 0;
+    accent-color: var(--blue);
+  }
+  & .spin-panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 1rem;
+    font-size: var(--sl-text-sm);
+    & > div {
+      margin: 0;
+    }
+  }
+  & svg {
+    display: block;
+    width: 100%;
+    max-width: 20rem;
+    border: var(--border);
+  }
+  & path {
+    stroke: var(--muted);
+    stroke-width: 0.05;
+  }
+  & .up {
+    fill: var(--rust);
+  }
+  & .down {
+    fill: none;
+    stroke: var(--blue);
+  }
+  & .both {
+    fill: var(--muted);
+  }
+  & .empty {
+    fill: var(--muted);
+    r: 0.07;
+  }
+}
+
 .fig-lightbox {
   border: 0;
   padding: 0;

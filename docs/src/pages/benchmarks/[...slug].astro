@@ -6,6 +6,7 @@ import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
+import SpinSnapshots from "../../components/SpinSnapshots.astro";
 import { pages, tasks } from "../../lib/site.ts";
 import { cite, readable, scores, visible, worstFirst } from "../../lib/catalog.ts";
 import { bibPath, citationMeta, jsonPath, recordCitation } from "../../lib/citation.ts";
@@ -66,6 +67,7 @@ const headings = [
   {page.intro && <Fragment set:html={md(page.intro)} />}
   {page.hamiltonian && <Fragment set:html={md(page.hamiltonian)} />}
   {plate && <figure class="doc-figure" set:html={picture(plate, true)} />}
+  {page.illustration === "hubbard-frustration" && <SpinSnapshots />}
   <div class="bench-meta">
     {page.papers.map((paper) => (
       <p>
