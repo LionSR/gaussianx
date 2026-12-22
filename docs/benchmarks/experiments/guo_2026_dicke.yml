@@ -362,8 +362,8 @@ comparison:
         Two clusters improve both initial states, but the Fig. 1(g) prediction misses the late-time total spin from $-y$, and neither distributions nor subsystem entropies are compared.
 
 audit:
-  date: 2026-12-21
+  date: 2026-12-22
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
-  digest: sha256:d8fc4229b1295322
+  report: https://github.com/LionSR/gaussianx/pull/435#issuecomment-7932285452
+  digest: sha256:ff48b0f055f55b73

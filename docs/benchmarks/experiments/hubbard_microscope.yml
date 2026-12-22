@@ -199,8 +199,8 @@ comparison:
       limits: The diagonal residual persists with exact diagonalization. Both distances enter thermometry.
 
 audit:
-  date: 2026-12-21
+  date: 2026-12-22
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
-  digest: sha256:94bedc02223bbd4b
+  report: https://github.com/LionSR/gaussianx/pull/435#issuecomment-7932285452
+  digest: sha256:350ed12d98b41af8

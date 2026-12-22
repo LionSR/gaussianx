@@ -504,8 +504,8 @@ results:
         Local `igasampling_tv` across $L = 4, 6, 8, 10$ does not resolve a crossing: for $T/J \le 0.94$, the $L = 10$ curve of $U_4$ lies below those of $L = 6$ and $8$, and the $L = 8, 10$ errors are `0.03–0.12`, as large as the differences. Because the chains are not equilibrated near the transition, this figure is not converged, and the first downward crossings of the $L = 8, 10$ curves (`1.077` and `1.035`) lie within the noise (see the crossing note). The vertical line and the collapse insets use the paper's $T_c/J \approx 0.96$ (its Fig. 12(b) legend, from the $L = 16, 18$ crossings `0.958` and `0.952`) rather than our own estimate.
 
 audit:
-  date: 2026-12-21
+  date: 2026-12-22
   by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
-  digest: sha256:32654f815f763795
+  report: https://github.com/LionSR/gaussianx/pull/435#issuecomment-7932285452
+  digest: sha256:08280fec17cdfda9
