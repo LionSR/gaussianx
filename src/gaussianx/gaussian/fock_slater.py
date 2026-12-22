@@ -430,3 +430,28 @@ def relabel_fock_sign(indices: Array, perm: Array) -> Array:
     inv_mapped = jnp.sum(upper & (mapped[..., :, None] > mapped[..., None, :]), axis=(-2, -1))
     inv_orig = jnp.sum(upper & (idx[..., :, None] > idx[..., None, :]), axis=(-2, -1))
     return jnp.where(((inv_mapped ^ inv_orig) & jnp.int32(1)) == 0, jnp.int32(1), jnp.int32(-1))
+
+
+@jax.jit
+def sample_occupations(key: Array, P: Array) -> Array:
+    r"""Draw one occupation pattern of a number-conserving Gaussian state.
+
+    `P` is the Hermitian matrix $\langle c_i^\dagger c_j\rangle$ or its transpose, with eigenvalues
+    in $[0,1]$: a projector for a Slater determinant, otherwise a thermal state. Each mode is
+    measured in turn and `P` is conditioned on the outcome. The particle number need not
+    be known, so one compiled program serves all sectors. The cost is $O(L^3)$; for a
+    determinant with a known number of orbitals `sample_slater_fock` is cheaper.
+
+    Returns a Boolean array of shape `(L,)`. Use `jax.vmap` for many draws.
+    """
+    L = P.shape[-1]
+
+    def measure(P, x):
+        i, u = x
+        p = P[i, i].real
+        occupied = u < p
+        # p - 1 < 0 for an empty mode, which adds the hole contribution.
+        P = P - jnp.outer(P[:, i], P[i, :]) / jnp.where(occupied, p, p - 1.0)
+        return P, occupied
+
+    return lax.scan(measure, P, (jnp.arange(L), jax.random.uniform(key, (L,), dtype=P.real.dtype)))[1]

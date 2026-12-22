@@ -238,6 +238,33 @@ def _symmetric_function_jvp(f, primals, tangents):
     return primal, tang
 
 
+def tikhonov_inverse(evals: Array, reg: float) -> Array:
+    r"""Regularized inverse $\lambda/(\lambda^2+\varepsilon^2)$ of the eigenvalues of a metric.
+
+    Here $\varepsilon$ is `reg` times the larger of one and the largest eigenvalue. Negative
+    eigenvalues, from roundoff or a truncated metric, give zero. `reg` must be positive.
+    """
+    rdtype = evals.dtype
+    g_scale = jnp.maximum(jnp.max(evals), jnp.asarray(1.0, dtype=rdtype))
+    eps = jnp.asarray(reg, dtype=rdtype) * g_scale
+    lam = jnp.maximum(evals, jnp.asarray(0.0, dtype=rdtype))
+    big = lam > eps
+    safe_lam = jnp.where(big, lam, eps)
+    inv_r = eps / safe_lam
+    r = lam / eps
+    return jnp.where(
+        big,
+        1.0 / (safe_lam * (1.0 + inv_r * inv_r)),
+        (r / (r * r + 1.0)) / eps,
+    )
+
+
+def tikhonov_solve(g: Array, rhs: Array, reg: float) -> Array:
+    r"""Solve $gx=b$ for a symmetric positive semidefinite metric and a vector $b$ with `tikhonov_inverse`."""
+    evals, V = jnp.linalg.eigh(g)
+    return V @ (tikhonov_inverse(evals, reg) * (V.T @ rhs))
+
+
 def _sym_pinv(A: Array, rtol: float) -> Array:
     A_sym = 0.5 * (A + A.T)
     evals, evecs = jnp.linalg.eigh(A_sym)

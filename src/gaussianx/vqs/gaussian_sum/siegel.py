@@ -75,20 +75,3 @@ def _boson_inner_kind(branches: Any) -> tuple[bool, bool, Any]:
     if isinstance(st, BosonGaussian):
         return is_ket, False, st
     raise TypeError(f"Unsupported BosonKet inner state {type(st).__name__}.")
-
-
-def _smooth_tikhonov_filter(evals_g: Array, reg: float) -> Array:
-    r"""Smooth 2nd-order rational filter $F_2(\lambda) = \lambda / (\lambda^2 + \varepsilon^2)$ for $\lambda \ge 0$."""
-    rdtype = evals_g.dtype
-    g_scale = jnp.maximum(jnp.max(evals_g), jnp.asarray(1.0, dtype=rdtype))
-    eps = jnp.asarray(reg, dtype=rdtype) * g_scale
-    lam = jnp.maximum(evals_g, jnp.asarray(0.0, dtype=rdtype))
-    big = lam > eps
-    safe_lam = jnp.where(big, lam, eps)
-    inv_r = eps / safe_lam
-    r = lam / eps
-    return jnp.where(
-        big,
-        1.0 / (safe_lam * (1.0 + inv_r * inv_r)),
-        (r / (r * r + 1.0)) / eps,
-    )
