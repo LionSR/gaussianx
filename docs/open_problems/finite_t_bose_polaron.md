@@ -17,9 +17,9 @@ The observables are the injection and ejection spectra $A_{\mathrm{inj}}(\omega)
 
 ## Open questions
 
-1. **Is the polaron the lowest state?** For a light impurity, a variational calculation finds that the polaron is metastable and can decay into larger clusters [[5](https://arxiv.org/abs/2108.03175)]. Pump–probe ejection finds spectral weight well below the polaron energy, tentatively compared with an impurity dressed by many bosons and with a bipolaron [[10](https://arxiv.org/abs/2604.18033)]. Potassium impurities in sodium show hybridization with dimers and trimers [[11](https://arxiv.org/abs/2606.20440)].
+1. **Is the polaron the lowest state?** For a light impurity and sufficiently strong attraction, a variational calculation finds that the polaron is metastable and can decay into larger clusters [[5](https://arxiv.org/abs/2108.03175)]. Pump–probe ejection finds spectral weight well below the polaron energy, tentatively compared with an impurity dressed by many bosons and with a bipolaron [[10](https://arxiv.org/abs/2604.18033)]. Potassium impurities in sodium show hybridization with dimers and trimers [[11](https://arxiv.org/abs/2606.20440)].
 2. **Does the spectrum narrow or broaden on warming?** Ideal-gas theory gives the narrowing only qualitatively [[8](https://arxiv.org/abs/2508.06493), [12](https://arxiv.org/abs/2403.13582)]. The broadening was measured in a different mixture [[9](https://arxiv.org/abs/1904.02685)], where density and coupling vary together with $T/T_c$; theories of a mobile impurity also predict broadening [[13](https://arxiv.org/abs/1909.12856), [14](https://arxiv.org/abs/1910.02620)]. It is disputed whether the quasiparticle survives at $T_c$ [[15](https://arxiv.org/abs/1708.08861)] or disappears [[16](https://arxiv.org/abs/2105.07738)]. For a single impurity in equilibrium the two spectra are related exactly [[17](https://arxiv.org/abs/2002.01224)], so one method can address both.
-3. **What is the role of interactions between the bosons?** They determine whether large bound clusters form at zero temperature [[6](https://arxiv.org/abs/2306.09075)]. Their effect on the spectra near $T_c$ is open.
+3. **What is the role of interactions between the bosons?** Together with the mass ratio, they determine whether large bound clusters form at zero temperature [[6](https://arxiv.org/abs/2306.09075)]. Near $T_c$ their effect on the spectra has been calculated for a repulsive impurity [[18](https://arxiv.org/abs/2412.08546)], but an accurate theory of the critical region is lacking [[3](https://arxiv.org/abs/2501.09618)].
 
 <figure class="doc-figure narrow">
 
@@ -52,16 +52,16 @@ $$
 A_{\mathrm{ej}}(\omega) = e^{\beta(\Delta F + \omega)} A_{\mathrm{inj}}(-\omega).
 $$
 
-- The two- and three-body bound states are recovered at zero density, since three-body correlations affect the polaron energy [[18](https://arxiv.org/abs/1505.04530), [19](https://arxiv.org/abs/1710.02968)].
+- The two- and three-body bound states are recovered at zero density, since three-body correlations affect the polaron energy [[19](https://arxiv.org/abs/1505.04530), [20](https://arxiv.org/abs/1710.02968)].
 - The initial momentum distribution of the impurity matches each experiment.
-- Gaussian theory of the condensate is not used in the critical region around $T_c$, where mean-field theory fails [[20](https://arxiv.org/abs/0704.1439)].
+- Gaussian theory of the condensate is not used in the critical region around $T_c$, where mean-field theory fails [[21](https://arxiv.org/abs/0704.1439)].
 
 ## Methods
 
 | Method                                                                                                                 | Provides                                 | Status                                                                                                      |
 | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Gaussian states with boson correlations [[5](https://arxiv.org/abs/2108.03175), [6](https://arxiv.org/abs/2306.09075)] | Energies and stability at $T = 0$        | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
-| Coherent-state dynamics [[21](https://arxiv.org/abs/1604.06469)]                                                       | Injection spectra at $T = 0$             | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
+| Coherent-state dynamics [[22](https://arxiv.org/abs/1604.06469)]                                                       | Injection spectra at $T = 0$             | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
 | Bosonic functional determinants [[12](https://arxiv.org/abs/2403.13582)]                                               | Exact spectra of an ideal gas at $T > 0$ | ◐ [Implemented](https://sirui-lu.com/gaussianx/reference/gaussianx/observable/boson_fda/), not yet compared |
 | Thermal Gaussian states at nonzero momentum                                                                            | Interacting gas away from $T_c$          | ○ To be developed                                                                                           |
 
@@ -84,7 +84,8 @@ $$
 15. N.-E. Guenther _et al._, [Phys. Rev. Lett. **120**, 050405 (2018)](https://doi.org/10.1103/PhysRevLett.120.050405), arXiv:1708.08861.
 16. G. Pascual and J. Boronat, [Phys. Rev. Lett. **127**, 205301 (2021)](https://doi.org/10.1103/PhysRevLett.127.205301), arXiv:2105.07738.
 17. W. E. Liu _et al._, [Phys. Rev. Lett. **125**, 065301 (2020)](https://doi.org/10.1103/PhysRevLett.125.065301), arXiv:2002.01224.
-18. J. Levinsen _et al._, [Phys. Rev. Lett. **115**, 125302 (2015)](https://doi.org/10.1103/PhysRevLett.115.125302), arXiv:1505.04530.
-19. S. M. Yoshida _et al._, [Phys. Rev. X **8**, 011024 (2018)](https://doi.org/10.1103/PhysRevX.8.011024), arXiv:1710.02968.
-20. T. Donner _et al._, [Science **315**, 1556 (2007)](https://doi.org/10.1126/science.1138807), arXiv:0704.1439.
-21. Y. E. Shchadilova _et al._, [Phys. Rev. Lett. **117**, 113002 (2016)](https://doi.org/10.1103/PhysRevLett.117.113002), arXiv:1604.06469.
+18. P. Comaron _et al._, [arXiv:2412.08546](https://arxiv.org/abs/2412.08546) (2024).
+19. J. Levinsen _et al._, [Phys. Rev. Lett. **115**, 125302 (2015)](https://doi.org/10.1103/PhysRevLett.115.125302), arXiv:1505.04530.
+20. S. M. Yoshida _et al._, [Phys. Rev. X **8**, 011024 (2018)](https://doi.org/10.1103/PhysRevX.8.011024), arXiv:1710.02968.
+21. T. Donner _et al._, [Science **315**, 1556 (2007)](https://doi.org/10.1126/science.1138807), arXiv:0704.1439.
+22. Y. E. Shchadilova _et al._, [Phys. Rev. Lett. **117**, 113002 (2016)](https://doi.org/10.1103/PhysRevLett.117.113002), arXiv:1604.06469.

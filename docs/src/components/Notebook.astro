@@ -18,21 +18,11 @@ const { cells } = Astro.props;
     }
     return (
       <div class="jp-CodeCell not-content">
-        <div class="jp-InputArea">
-          <div class="jp-Prompt jp-InputPrompt" aria-hidden="true">
-            In [{cell.executionCount ?? " "}]:
-          </div>
-          <div class="jp-InputArea-editor" set:html={cell.codeHtml} />
-        </div>
+        <div class="jp-InputArea-editor" set:html={cell.codeHtml} />
         {cell.outputs.length > 0 && (
           <div class="jp-OutputArea">
             {cell.outputs.map((out) => (
-              <div class="jp-OutputArea-child">
-                <div class="jp-Prompt jp-OutputPrompt" aria-hidden="true">
-                  {"executionCount" in out && out.executionCount != null
-                    ? `Out[${out.executionCount}]:`
-                    : ""}
-                </div>
+              <>
                 {out.kind === "stream" && <pre
                   class={`jp-OutputArea-output jp-stream jp-${out.name}`}
                 >{out.text}</pre>}
@@ -55,7 +45,7 @@ const { cells } = Astro.props;
                 {out.kind === "html" && (
                   <div class="jp-OutputArea-output jp-html" set:html={out.html} />
                 )}
-              </div>
+              </>
             ))}
           </div>
         )}

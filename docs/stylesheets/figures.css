@@ -36,9 +36,6 @@ a.doc-card {
     height: auto;
     margin-inline: 0;
   }
-  &.narrow img {
-    max-width: var(--measure);
-  }
   & :is(picture, img) {
     cursor: zoom-in;
   }

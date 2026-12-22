@@ -10,7 +10,6 @@ type RawOutput = {
   name?: "stdout" | "stderr";
   text?: Multiline;
   data?: Record<string, Multiline>;
-  execution_count?: number | null;
   ename?: string;
   evalue?: string;
   traceback?: string[];
@@ -19,7 +18,6 @@ type RawOutput = {
 type RawCell = {
   cell_type: "markdown" | "code" | "raw";
   source: Multiline;
-  execution_count?: number | null;
   outputs?: RawOutput[];
 };
 
@@ -38,15 +36,14 @@ export type NotebookOutput =
       mime: "image/png" | "image/jpeg" | "image/svg+xml";
       data: string;
       alt: string;
-      executionCount?: number | null;
     }
-  | { kind: "html"; html: string; executionCount?: number | null }
-  | { kind: "text"; text: string; executionCount?: number | null }
+  | { kind: "html"; html: string }
+  | { kind: "text"; text: string }
   | { kind: "error"; text: string };
 
 export type NotebookCell =
   | { kind: "markdown"; html: string }
-  | { kind: "code"; executionCount: number | null; codeHtml: string; outputs: NotebookOutput[] }
+  | { kind: "code"; codeHtml: string; outputs: NotebookOutput[] }
   | { kind: "raw"; text: string };
 
 const join = (value?: Multiline) => (Array.isArray(value) ? value.join("") : (value ?? ""));
@@ -54,7 +51,6 @@ const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
 
 function renderOutputs(
   rawOutputs: RawOutput[] | undefined,
-  cellCount: number | null | undefined,
   src: string,
   section: string,
 ): NotebookOutput[] {
@@ -82,8 +78,6 @@ function renderOutputs(
 
     if (out.output_type !== "display_data" && out.output_type !== "execute_result") continue;
     const data = out.data ?? {};
-    const executionCount =
-      out.output_type === "execute_result" ? (out.execution_count ?? cellCount ?? null) : undefined;
 
     if (data["image/svg+xml"]) {
       outputs.push({
@@ -91,7 +85,6 @@ function renderOutputs(
         mime: "image/svg+xml",
         data: join(data["image/svg+xml"]).trim(),
         alt: section,
-        executionCount,
       });
     } else if (data["image/png"]) {
       outputs.push({
@@ -99,7 +92,6 @@ function renderOutputs(
         mime: "image/png",
         data: join(data["image/png"]).trim(),
         alt: section,
-        executionCount,
       });
     } else if (data["image/jpeg"]) {
       outputs.push({
@@ -107,10 +99,9 @@ function renderOutputs(
         mime: "image/jpeg",
         data: join(data["image/jpeg"]).trim(),
         alt: section,
-        executionCount,
       });
     } else if (data["text/html"]) {
-      outputs.push({ kind: "html", html: join(data["text/html"]), executionCount });
+      outputs.push({ kind: "html", html: join(data["text/html"]) });
     } else if (data["text/latex"]) {
       outputs.push({
         kind: "html",
@@ -120,16 +111,14 @@ function renderOutputs(
             .trim(),
           true,
         ),
-        executionCount,
       });
     } else if (data["text/markdown"]) {
       outputs.push({
         kind: "html",
         html: markup(join(data["text/markdown"]), src),
-        executionCount,
       });
     } else if (data["text/plain"]) {
-      outputs.push({ kind: "text", text: stripAnsi(join(data["text/plain"])), executionCount });
+      outputs.push({ kind: "text", text: stripAnsi(join(data["text/plain"])) });
     }
   }
   return outputs;
@@ -166,11 +155,10 @@ export function loadNotebook(file: string, src: string) {
     }
 
     if (raw.cell_type === "code") {
-      const outputs = renderOutputs(raw.outputs, raw.execution_count, src, section);
+      const outputs = renderOutputs(raw.outputs, src, section);
       if (!source.trim() && !outputs.length) continue;
       cells.push({
         kind: "code",
-        executionCount: raw.execution_count ?? null,
         codeHtml: highlight(source, lang),
         outputs,
       });

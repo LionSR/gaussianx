@@ -84,7 +84,7 @@
     line-height: 1.45;
   }
   & :is(td, th) {
-    padding: 0.45rem 0.65rem;
+    padding-block: 0.45rem;
     border-bottom: var(--border);
   }
 }

@@ -5,7 +5,11 @@ import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citati
 import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
 import { collection } from "../media/gallery.ts";
+import { iconSvg } from "../media/templates.ts";
 const { title, body } = guide(read("README.md"), "docs/README.md");
+// Each entry of the list has a drawing, in the order of the README.
+const drawings = ["start", "sum", "repeat", "measure", "differ"].map(iconSvg);
+const entries = body.replaceAll("<li>", () => "<li>" + (drawings.shift() ?? ""));
 const software = softwareCitation();
 const systems = ["thermal-pairing", "phonon", "junction", "bose-polaron"].map((key) => ({
   ...collection.plates[key],
@@ -16,7 +20,7 @@ const systems = ["thermal-pairing", "phonon", "junction", "bose-polaron"].map((k
 <Page title={title} landing head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
   <div class="landing not-content">
     <div class="landing-text">
-      <Fragment set:html={body} />
+      <Fragment set:html={entries} />
     </div>
     <figure class="kerr" hidden>
       <canvas role="img" aria-label="Quantum state of an oscillator at the selected time"></canvas>

@@ -13,7 +13,10 @@ hamiltonian: |-
   Emitters with detuning $\Delta$ from the cavity frequency couple with strength $g$ to single sites of a chain of cavities whose hoppings alternate between $J(1+\delta)$ and $J(1-\delta)$ (Eqs. [(1)][eq1], [(3) and (4)][eq3]):
 
   $$
-  H = \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] + g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
+  \begin{aligned}
+  H ={}& \Delta \sum_m \sigma^m_{ee} - J \sum_j \left[(1+\delta)\, a_j^\dagger b_j + (1-\delta)\, a_{j+1}^\dagger b_j + \mathrm{H.c.}\right] \\
+  &+ g \sum_m \left(\sigma^m_{eg} c_{x_m} + \mathrm{H.c.}\right).
+  \end{aligned}
   $$
 
   Here $c_{x_m}$ is $a_{x_m}$ or $b_{x_m}$, depending on the sublattice to which emitter $m$ couples, and $\sigma^m_{\mu\nu} = \lvert\mu\rangle_m\langle\nu\rvert$. Energies are measured from the cavity frequency.

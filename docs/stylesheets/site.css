@@ -12,15 +12,15 @@
   --sl-nav-gap: 0.75rem;
   --sl-content-width: 57rem;
   --sl-sidebar-width: 17.5rem;
-  --sl-text-body: 1rem;
-  /* Sizes 14, 16, 18, 24 and 36 on a line of 28; small text takes three quarters of a line. */
+  --sl-text-body: 1.125rem;
+  /* Sizes 14, 18, 24 and 36 on a line of 28; small text takes three quarters of a line. */
   --sl-text-h1: clamp(1.75rem, 3.5vw, 2.25rem);
   --sl-text-h2: 1.5rem;
   --sl-text-h3: 1.125rem;
-  --sl-text-h4: 1rem;
+  --sl-text-h4: 1.125rem;
   --line: 1.75rem;
   --line-small: 1.3125rem;
-  --measure: 34rem; /* About 70 characters. */
+  --measure: 40rem; /* About 75 characters. */
   --sl-nav-height: 3.75rem;
   --sl-color-text-accent: var(--blue);
   --sl-color-text: var(--ink);
@@ -47,6 +47,20 @@ sl-sidebar-pane ul ul .large {
   padding-block-start: 0;
 }
 
+/* Text, tables and code share one column. Only figures may be wider. */
+.sl-container {
+  container-type: inline-size;
+}
+.sl-markdown-content:not(:has(.landing)) {
+  max-inline-size: var(--measure);
+
+  & :is(.fig-pair, .doc-figure:not(.narrow), .doc-gallery) {
+    inline-size: 100cqi;
+  }
+  & :is(figcaption, .fig-pair p:not(:has(img))) {
+    max-inline-size: var(--measure);
+  }
+}
 .sl-markdown-content {
   & [hidden] {
     display: none;
@@ -71,9 +85,6 @@ sl-sidebar-pane ul ul .large {
     font-size: var(--sl-text-sm);
     line-height: var(--line-small);
   }
-  & :is(p:not(:has(> img)), ul, ol, blockquote, figcaption) {
-    max-inline-size: var(--measure);
-  }
   & :is(h2, h3, h4) {
     line-height: var(--line);
   }
@@ -83,9 +94,21 @@ sl-sidebar-pane ul ul .large {
   & :where(table) {
     font-variant-numeric: tabular-nums;
   }
+  & :is(th, td):not(:last-child) {
+    padding-inline: 0 0.75rem;
+  }
+  & :is(th, td):last-child {
+    padding-inline: 0;
+  }
   & :where(th, td) {
     vertical-align: top;
     text-align: start;
+  }
+  & td code {
+    padding: 0;
+    background: none;
+    font-size: 0.75rem;
+    overflow-wrap: break-word;
   }
   & details {
     border-inline-start: none;
@@ -199,6 +222,33 @@ sl-sidebar-pane ul ul .large {
   & > :is(.landing-text, .kerr) {
     grid-column: span 2;
   }
+  /* The text is as tall as the square figure: its first and last lines meet the frame. */
+  & > .landing-text {
+    align-content: space-between;
+    aspect-ratio: 1;
+  }
+  & p {
+    text-box: trim-both cap alphabetic;
+  }
+  & li {
+    position: relative;
+    align-items: center;
+
+    & .gx-art {
+      grid-row: span 2;
+      width: min(9rem, 100%);
+    }
+    & a {
+      align-self: end;
+      font-weight: 600;
+    }
+    /* The whole entry is the link. */
+    & a::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+  }
   & > :is(.kerr, h2) {
     display: block;
   }
@@ -210,12 +260,14 @@ sl-sidebar-pane ul ul .large {
     margin-block-end: var(--line);
   }
   & ul {
+    row-gap: 1.25rem;
     padding: 0;
     list-style: none;
   }
   & canvas {
     display: block;
     width: 100%;
+    border: var(--border);
   }
   & :is(label, figcaption) {
     font-size: var(--sl-text-sm);
@@ -236,9 +288,13 @@ sl-sidebar-pane ul ul .large {
     padding: 0;
   }
   & .doc-card > .gx-art {
-    margin-inline: 0;
+    margin-inline: -0.4rem 0; /* The drawings have a margin of their own. */
   }
   @media (max-width: 50rem) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > .landing-text {
+      aspect-ratio: auto;
+    }
   }
 }
