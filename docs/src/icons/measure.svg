@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="gx-art" aria-hidden="true" viewBox="0 0 144 64" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1 4V60H143" stroke-opacity=".35"/>
+  <path d="M6 51.7 10.8 51.6 15.6 51.4 20.4 51.1 25.1 50.7 29.9 50.2 34.7 49.4 39.5 48.3 44.3 46.9 49.1 45 53.9 42.6 58.6 39.6 63.4 36.2 68.2 32.4 73 28.6 77.8 24.9 82.6 21.6 87.4 18.7 92.1 16.5 96.9 14.7 101.7 13.4 106.5 12.4 111.3 11.7 116.1 11.2 120.9 10.8 125.6 10.6 130.4 10.4 135.2 10.3 140 10.2" stroke-width="2.4"/>
+  <g class="warm">
+    <path d="M18 41.2V55.2"/><circle cx="18" cy="48.2" r="2.8" fill="currentColor"/>
+    <path d="M38 44.7V58.7"/><circle cx="38" cy="51.7" r="2.8" fill="currentColor"/>
+    <path d="M57 29.7V43.7"/><circle cx="57" cy="36.7" r="2.8" fill="currentColor"/>
+    <path d="M76 23.2V37.2"/><circle cx="76" cy="30.2" r="2.8" fill="currentColor"/>
+    <path d="M95 6.4V20.4"/><circle cx="95" cy="13.4" r="2.8" fill="currentColor"/>
+    <path d="M114 8.4V22.4"/><circle cx="114" cy="15.4" r="2.8" fill="currentColor"/>
+    <path d="M132 2.4V16.4"/><circle cx="132" cy="9.4" r="2.8" fill="currentColor"/>
+  </g>
+</svg>
