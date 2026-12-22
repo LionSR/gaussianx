@@ -23,17 +23,17 @@ from ...quadrature import su2_spin_grid
 from ...vqs.gaussian import BosonKet
 from ...vqs.gaussian_sum import GaussianSum, SlaterKet, SymmetryProjector
 from ...vqs.gaussian_sum.branches import (
-    _normalize_boson_ket,
-    _pairwise_batched,
-    _pairwise_map,
+    normalize_boson_ket,
+    pairwise_batched,
+    pairwise_map,
 )
 from ...vqs.gaussian_sum.projection import (
-    _apply_symmetry_perms,
-    _normalize_symmetry_weights,
+    apply_symmetry_perms,
+    normalize_symmetry_weights,
     project_su2_spin,
 )
 from ...vqs.slater import SpinSlater
-from .words import _overlap_and_matrix_element
+from .words import overlap_and_matrix_element
 
 
 def hamiltonian_matrix(
@@ -50,9 +50,9 @@ def hamiltonian_matrix(
     `chunk_size` chunking). For a Hermitian `operator`, `hermitian=True` evaluates only the
     $M(M+1)/2$ pairs $a \le b$ and fills $H_{ba} = H_{ab}^*$.
     """
-    mapper = _pairwise_batched if isinstance(state.branches, (SlaterKet, SpinSlater)) else _pairwise_map
+    mapper = pairwise_batched if isinstance(state.branches, (SlaterKet, SpinSlater)) else pairwise_map
     S_mat, H_mat = mapper(
-        lambda a, b: _overlap_and_matrix_element(operator, a, b),
+        lambda a, b: overlap_and_matrix_element(operator, a, b),
         state.branches,
         chunk_size=chunk_size,
         hermitian=hermitian,
@@ -71,11 +71,11 @@ def row_matrix_elements(
     Returns `s_vec[a] = <a | new_branch>` and `h_vec[a] = <a | operator | new_branch>`,
     enabling $O(M N^3)$ incremental subspace updates during greedy FED growth.
     """
-    nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
+    nb = normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
     if isinstance(state.branches, (SlaterKet, SpinSlater)):
         nb_b = jax.tree.map(lambda x: x[None, ...], nb)
-        return _overlap_and_matrix_element(operator, state.branches, nb_b)
-    return jax.vmap(lambda a: _overlap_and_matrix_element(operator, a, nb))(state.branches)
+        return overlap_and_matrix_element(operator, state.branches, nb_b)
+    return jax.vmap(lambda a: overlap_and_matrix_element(operator, a, nb))(state.branches)
 
 
 def _spin_rotations(branches, spins, n_beta, permutations, characters):
@@ -161,7 +161,7 @@ def spin_projected_matrices(
         translated = jax.lax.map(lambda perm: elements(right[..., perm, :]), indices)
         return jax.tree.map(lambda x: jnp.einsum("ka,aps...->pks...", characters, x), translated)
 
-    matrices = _pairwise_batched(pair, branches, chunk_size=chunk_size, hermitian=True, active=active)
+    matrices = pairwise_batched(pair, branches, chunk_size=chunk_size, hermitian=True, active=active)
     return jax.tree.map(lambda x: jnp.moveaxis(x, (0, 1), (-2, -1)), matrices)
 
 
@@ -244,8 +244,8 @@ def _symmetry_images(symmetry: Array | SymmetryProjector, weights, spin_flip: bo
             raise ValueError("A SymmetryProjector carries its own weights; pass neither `weights` nor `spin_flip`.")
         return symmetry.images, symmetry.weights.astype(jnp.result_type(symmetry.weights, ref_dtype))
     p_arr = jnp.asarray(symmetry, dtype=jnp.int32)
-    w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
-    return (lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip)), w_q
+    w_q = normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
+    return (lambda b: apply_symmetry_perms(b, p_arr, spin_flip=spin_flip)), w_q
 
 
 def projected_hamiltonian_matrix(
@@ -289,19 +289,19 @@ def projected_hamiltonian_matrix(
                 a_c,
             )
             b_q = jax.tree.map(lambda x: x.reshape((c_n * q_n, *x.shape[2:])), b_imgs)
-            sq, hq = _overlap_and_matrix_element(operator, a_q, b_q)
+            sq, hq = overlap_and_matrix_element(operator, a_q, b_q)
             return jnp.sum(w_q * sq.reshape((c_n, q_n)), axis=-1), jnp.sum(
                 w_q * hq.reshape((c_n, q_n)), axis=-1
             )
 
-        mapper = _pairwise_batched
+        mapper = pairwise_batched
     else:
 
         def _pair_sh(a, b_imgs):
-            sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(b_imgs)
+            sq, hq = jax.vmap(lambda img: overlap_and_matrix_element(operator, a, img))(b_imgs)
             return jnp.sum(w_q * sq), jnp.sum(w_q * hq)
 
-        mapper = _pairwise_map
+        mapper = pairwise_map
 
     S_p, H_p = mapper(_pair_sh, branches, kets=transformed, chunk_size=chunk_size)
     S_p = 0.5 * (S_p + S_p.conj().mT)
@@ -341,7 +341,7 @@ def projected_row_matrix_elements(
     reverse-mode memory is set by `chunk_size` and not by the number of branches (`None`: all pairs at
     once). Each step picks the well-conditioned or the singular contraction for itself.
     """
-    nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
+    nb = normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(state.branches)))
     images, w_q = _symmetry_images(perms, weights, spin_flip, ref_dtype)
     nb_imgs = images(nb)
@@ -369,7 +369,7 @@ def projected_row_matrix_elements(
             i, j = ij
             block = jax.tree.map(lambda x: x[i], blocks)
             chunk = jax.tree.map(lambda x: x[j], chunks)
-            sq, hq = _overlap_and_matrix_element(operator, block, chunk)
+            sq, hq = overlap_and_matrix_element(operator, block, chunk)
             return sq @ w_chunks[j], hq @ w_chunks[j]
 
         if n_blocks * n_chunks == 1:
@@ -381,7 +381,7 @@ def projected_row_matrix_elements(
         return s_all[:m], h_all[:m], s_all[m], h_all[m]
 
     def _pair_sh(a):
-        sq, hq = jax.vmap(lambda img: _overlap_and_matrix_element(operator, a, img))(nb_imgs)
+        sq, hq = jax.vmap(lambda img: overlap_and_matrix_element(operator, a, img))(nb_imgs)
         return jnp.sum(w_q * sq), jnp.sum(w_q * hq)
 
     s_vec, h_vec = jax.vmap(_pair_sh)(state.branches)

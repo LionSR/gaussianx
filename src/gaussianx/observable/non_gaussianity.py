@@ -548,10 +548,6 @@ class BathNaturalOrbitals:
     def n_frozen_filled(self) -> int:
         return len(self.frozen_filled_indices)
 
-    @property
-    def n_frozen_empty(self) -> int:
-        return len(self.frozen_empty_indices)
-
 
 def bath_natural_orbitals(
     C_full: Array,
@@ -652,7 +648,7 @@ def bath_natural_orbitals(
 
     n_act = len(active_raw)
     n_fil = len(filled_raw)
-    active_pos = tuple(range(0, n_act))
+    active_pos = tuple(range(n_act))
     filled_pos = tuple(range(n_act, n_act + n_fil))
     empty_pos = tuple(range(n_act + n_fil, n_bath))
 

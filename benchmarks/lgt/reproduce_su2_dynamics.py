@@ -16,7 +16,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import driver, plotting
 from gaussianx.models import lgt
 from gaussianx.operator import SU2Gauge1D
 from gaussianx.experiment import read_rows, write_rows
@@ -80,9 +80,7 @@ def compute_fig6() -> None:
             return h.color_flux_sq(st), h.static_correlation(st), h.energy(st)
 
         t_ev = time.perf_counter()
-        final_st, (flux_t, c2_t, e_t) = lgt.evolve_lgt(
-            H_dyn, vac_st, dt, n_steps, obs, stride=stride
-        )
+        final_st, (flux_t, c2_t, e_t) = driver.RealTime(H_dyn, vac_st, dt=dt).trajectory(n_steps, obs, stride=stride)
         flux_arr = np.asarray(flux_t)
         c2_arr = np.asarray(c2_t)
         e_arr = np.asarray(e_t)

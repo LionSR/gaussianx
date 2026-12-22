@@ -6,12 +6,11 @@ import jax
 import jax.numpy as jnp
 
 from gaussianx.gaussian import bosons, wick
-from gaussianx.lattice import Lattice
+from gaussianx.lattice import Lattice, dispersion_cubic
 from gaussianx.models import bose_hubbard as bh_model
 from gaussianx.observable import low_rank, response, tangent
 from gaussianx.observable.low_rank import MomentumSector
 from gaussianx.operator import BoseHubbard
-from gaussianx.operator.bose_hubbard import hopping_to_h0
 from gaussianx.vqs import BosonGaussian
 import pytest
 
@@ -178,7 +177,7 @@ def test_energy_matches_fock_space_on_two_sites():
 def test_bloch_solution_is_stationary_in_real_space(T_r, expected_phase):
     """The Bloch solution has the right phase, energy, and entropy, and it does not evolve in real time."""
     N_r, U_r, mu_r = 6, 1.0, 0.1
-    eps_k = bh_model.dispersion_cubic((N_r,), mu=mu_r, J=1.0)
+    eps_k = dispersion_cubic((N_r,), mu=mu_r, J=1.0)
     sol = bh_model.solve_bloch(eps_k, (N_r,), U=U_r, T=T_r)
     assert sol.phase == expected_phase
     st_rs = sol.to_real_space_1d()
@@ -195,7 +194,7 @@ def test_bloch_solution_is_stationary_in_real_space(T_r, expected_phase):
 def test_bloch_expectation_on_an_open_chain():
     # A homogeneous state can probe an inhomogeneous Hamiltonian.
     shape = (6,)
-    eps = bh_model.dispersion_cubic(shape, mu=0.1)
+    eps = dispersion_cubic(shape, mu=0.1)
     state = bh_model.solve_bloch(eps, shape, U=1.0, T=0.5)
     chain = Lattice.from_unit_cell([[1.0]], (3,), basis=[[0.0], [0.5]], pbc=False)
     H = BoseHubbard.from_lattice(
@@ -209,7 +208,7 @@ def test_bloch_expectation_on_an_open_chain():
 def test_bloch_solver_selects_the_lower_free_energy():
     """Where superfluid and normal solutions coexist, the solver returns the one with the lower free energy."""
     shape, U = (16,), 1.0
-    eps_k = bh_model.dispersion_cubic(shape, mu=0.0, J=1.0)
+    eps_k = dispersion_cubic(shape, mu=0.0, J=1.0)
     for T, stable in ((2.0, "superfluid"), (2.5, "normal")):
         branches = bh_model.solve_bloch_branches(eps_k, shape, U=U, T=T)
         assert set(branches) == {"superfluid", "normal"}
@@ -224,7 +223,7 @@ def test_bloch_solver_selects_the_lower_free_energy():
 def test_bloch_solver_at_fixed_density(U, n, T, phase):
     """The canonical solver finds the chemical potential at which the grand-canonical solution has density n."""
     state, mu = bh_model.solve_bloch_fixed_density((8,), U=U, n=n, T=T)
-    branches = bh_model.solve_bloch_branches(bh_model.dispersion_cubic((8,), mu=mu, J=1.0), (8,), U=U, T=T)
+    branches = bh_model.solve_bloch_branches(dispersion_cubic((8,), mu=mu, J=1.0), (8,), U=U, T=T)
     assert state.phase == phase
     np.testing.assert_allclose([state.density, branches[phase].density], n, rtol=1e-9)
 
@@ -240,7 +239,7 @@ def test_momentum_response_matches_the_dense_linearization(T):
     """
     N, U, mu = 5, 1.0, 0.1
     probes = ["density", "x"] if T == 6.0 else ["density", "kinetic"]
-    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=mu, J=1.0), (N,), U=U, T=T)
+    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=mu, J=1.0), (N,), U=U, T=T)
     H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
     real_space = solution.to_real_space_1d()
     dense = response.linearize(H, real_space)
@@ -260,7 +259,7 @@ def test_momentum_response_matches_the_dense_linearization(T):
 def test_goldstone_mode_and_collective_frequencies():
     """The uniform sector of a superfluid has a zero mode; a secular matrix is singular at its collective frequencies."""
     N, U = 5, 1.0
-    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
+    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
     uniform, finite = (response.linearize(U, solution, tangent=MomentumSector(k)) for k in (0, 1))
     assert uniform.goldstone_mode()["residual"] < 1e-12
 
@@ -273,7 +272,7 @@ def test_goldstone_mode_and_collective_frequencies():
 def test_lanczos_spectrum_reproduces_the_susceptibility():
     """Lanczos frequencies and weights of the density probe sum to the momentum-space susceptibility."""
     N, U = 5, 0.9
-    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
+    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
     sector = response.linearize(U, solution, tangent=MomentumSector(1))
     spectrum = sector.lanczos_spectrum(probe="density", steps=20)
     w, weight = spectrum["frequencies"], spectrum["weights"]
@@ -284,7 +283,7 @@ def test_lanczos_spectrum_reproduces_the_susceptibility():
 def test_ward_identity_in_three_dimensions():
     """The uniform density response of a thermal superfluid vanishes on a 5^3 lattice, unlike that at finite momentum."""
     shape = (5, 5, 5)
-    solution = bh_model.solve_bloch(bh_model.dispersion_cubic(shape, mu=0.0, J=1.0), shape, U=2.0, T=0.5)
+    solution = bh_model.solve_bloch(dispersion_cubic(shape, mu=0.0, J=1.0), shape, U=2.0, T=0.5)
     assert solution.phase == "superfluid"
     uniform, finite = (
         response.linearize(2.0, solution, tangent=MomentumSector(k)).susceptibility("density", z=Z_GRID)
@@ -304,7 +303,7 @@ def test_flow_susceptibility_of_a_forced_oscillator():
 
 def test_branch_derivative_includes_the_explicit_part():
     """A phase-twisted bond follows its twist, so paramagnetic and diamagnetic currents cancel along the branch."""
-    current = lambda theta, phi: 3.4 * jnp.sin(theta - phi)  # noqa: E731
+    current = lambda theta, phi: 3.4 * jnp.sin(theta - phi)
     du, readouts, residual, converged = response.branch_derivative(
         current, jnp.array(0.0), jnp.array(0.0), jnp.array(1.0), readouts={"current": current}, method="dense"
     )
@@ -318,7 +317,7 @@ def test_survival_probability_matches_the_dense_propagator(N, k, t_max):
     from scipy.linalg import expm
 
     U = 0.05
-    solution = bh_model.solve_bloch(bh_model.dispersion_cubic((N,), mu=0.0, J=1.0), (N,), U=U, T=0.0)
+    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.0, J=1.0), (N,), U=U, T=0.0)
     times = np.linspace(0.0, t_max, 13)
     survival = low_rank.bh_beliaev_survival(solution, U, k, times)
 

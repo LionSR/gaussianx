@@ -1,6 +1,6 @@
 """Fast pure-JAX unit tests for calibrated trapped-ion Rabi–Hubbard physics (`arXiv:2110.03227`).
 
-Runs with ZERO `quimb` dependency in core CPU CI (< 15 s):
+Runs with zero `quimb` dependency in core CPU CI (< 15 s):
 - Verifies 171Yb+ Coulomb chain collective modes against measured ones (SM Eqs. (S4)–(S9)) and the uniform chain of SM Sec. V.B;
 - Verifies exact `gaussianx.fock` local & collective ground states and Schrödinger dynamics on N=2;
 - Verifies exact 4N x 4N Holstein–Primakoff weak-coupling accuracy and strong-coupling parametric instability (SM Sec. VI.C, Fig. S10).
@@ -32,13 +32,13 @@ def test_ion_chain_modes_match_measured_frequencies():
     """Spacings and detunings alone give the local and collective frequencies measured on the ion trap."""
     with jax.enable_x64():
         s2 = _two_ions(7.0)
-        np.testing.assert_allclose(s2.omega_0_khz, 2.0, atol=1e-12)
-        np.testing.assert_allclose(s2.local_omega_khz, [0.0, 0.0], atol=0.1)
+        np.testing.assert_allclose(s2.omega_0 / rh.TWO_PI, 2.0, atol=1e-12)
+        np.testing.assert_allclose(jnp.diag(s2.Omega) / rh.TWO_PI, [0.0, 0.0], atol=0.1)
         np.testing.assert_allclose(s2.delta_k_khz, [-29.25, 29.25], atol=0.15)
 
         s4 = _four_ions(6.0)
-        np.testing.assert_allclose(s4.omega_0_khz, 2.0, atol=1e-12)
-        np.testing.assert_allclose(s4.local_omega_khz, [11.5, -6.5, -6.5, 11.5], atol=0.15)
+        np.testing.assert_allclose(s4.omega_0 / rh.TWO_PI, 2.0, atol=1e-12)
+        np.testing.assert_allclose(jnp.diag(s4.Omega) / rh.TWO_PI, [11.5, -6.5, -6.5, 11.5], atol=0.15)
         np.testing.assert_allclose(s4.delta_k_khz, [-29.4, -5.1, 15.2, 29.3], atol=0.2)
 
         measured_mhz = [2.3527, 2.386, 2.415, 2.439, 2.459, 2.4732]
@@ -48,11 +48,7 @@ def test_ion_chain_modes_match_measured_frequencies():
         np.testing.assert_allclose(s6.lab_modes_mhz, measured_mhz, atol=0.5e-3)
         assert 1.8 < float(s6.delta_k_khz[0]) < 2.4
         assert float(s6.g_c_mf_khz) == pytest.approx(
-            0.5 * np.sqrt(float(s6.omega_0_khz[0]) * float(s6.delta_k_khz[0])), rel=1e-12
-        )
-        # A trap-frequency shift moves all collective modes rigidly
-        np.testing.assert_allclose(
-            s6.with_trap_shift(0.3).delta_k_khz - s6.delta_k_khz, 0.3, atol=1e-12
+            0.5 * np.sqrt(float(s6.omega_0[0]) * float(s6.delta_k[0])) / rh.TWO_PI, rel=1e-12
         )
 
 
@@ -61,7 +57,7 @@ def test_uniform_chain_lowest_mode_and_central_spin_frequency():
     with jax.enable_x64():
         u10 = rh.rabi_hubbard_uniform_chain(10, rh.TWO_PI * 4.8)
         assert float(u10.delta_k_khz[0]) == pytest.approx(2.0, abs=1e-11)
-        assert float(u10.omega_0_khz[0]) == pytest.approx(float(u10.local_omega_khz[5]), abs=1e-11)
+        np.testing.assert_allclose(u10.omega_0[0], u10.Omega[5, 5], atol=1e-10)
 
 
 def test_exact_fock_ground_and_dynamics_n2():

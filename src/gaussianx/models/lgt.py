@@ -1,19 +1,13 @@
 r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger and $\mathrm{SU}(2)$ Lattice Gauge Theory states, solvers, and dynamics (`1805.05190`, `1811.04899`)."""
 
-from collections.abc import Callable
 
-import jax
 import jax.numpy as jnp
 import numpy as np
-from jax import Array
 
-from .. import fock, minimizers, solvers
+from .. import minimizers, solvers
 from copy import replace
-from ..driver import RealTime
 from ..operator.schwinger import SU2Gauge1D, Schwinger1D
 from ..results import SolveResult
-from ..transformations.gauge_1d import su2_static_self_energy
-from ..transformations.parity import TwoSpinParityDecoupling
 from ..vqs import FermionGaussian
 
 
@@ -201,145 +195,11 @@ def solve_su2_ground(
     return solvers.lowest([r for r in branches if r.converged] or branches)
 
 
-def evolve_lgt[O](
-    H: Schwinger1D | SU2Gauge1D,
-    state0: FermionGaussian,
-    dt: float,
-    n_steps: int,
-    observe: Callable[[FermionGaussian, object, FermionGaussian], O],
-    *,
-    stride: int = 1,
-) -> tuple[FermionGaussian, O]:
-    r"""Real-time Gaussian TDVP trajectory for $(1+1)\mathrm{D}$ $\mathrm{U}(1)$/$\mathrm{SU}(2)$ LGT via `driver.RealTime`."""
-    return RealTime(H, state0, dt=dt).trajectory(n_steps, observe, stride=stride)
-
-
-def su2_two_charge_dense_check(
-    N: int,
-    K: np.ndarray,
-    *,
-    eps: float = 1.0,
-    mass: float = 0.7,
-    g: float = 1.15,
-    n1: int = 0,
-    n2: int = 1,
-) -> dict[str, np.ndarray]:
-    r"""Exact dense $(1+1)\mathrm{D}$ $\mathrm{SU}(2)$ LGT with two static charges at `(n1, n2)` and $V_2 V_1$ decoupled form.
-
-    Built directly on `gaussianx.fock` (`ProductSpace((SpinFock(2), FermionFock(2*N)))`,
-    `TwoSpinParityDecoupling`, and `fock.expm_herm`). Retains exact static self-energies
-    $\frac{3 g^2}{8}(K_{n_1 n_1} + K_{n_2 n_2})$ and exact $i^N$ factor in the analytic
-    decoupled Hamiltonian $H_2(\sigma_1^x, \sigma_2^z)$ on the even-$N$ subspace.
-    """
-    sp_spin = fock.SpinFock(2, spin=0.5)
-    sp_ferm = fock.FermionFock(2 * N)
-    prod = fock.ProductSpace((sp_spin, sp_ferm))
-
-    c, cd = sp_ferm.fermion_ops(bit_order="msb", dtype=jnp.complex128)
-    c_r, cd_r = c[:N], cd[:N]
-    c_g, cd_g = c[N:], cd[N:]
-    dim_f = sp_ferm.dim
-    I_f = jnp.eye(dim_f, dtype=jnp.complex128)
-    I4 = jnp.eye(4, dtype=jnp.complex128)
-
-    Qx = [0.5 * (cd_r[n] @ c_g[n] + cd_g[n] @ c_r[n]) for n in range(N)]
-    Qy = [0.5 * (-1j * cd_r[n] @ c_g[n] + 1j * cd_g[n] @ c_r[n]) for n in range(N)]
-    Qz = [0.5 * (cd_r[n] @ c_r[n] - cd_g[n] @ c_g[n]) for n in range(N)]
-    Q_vec = [Qx, Qy, Qz]
-
-    sx_l, sy_l, sz_l = sp_spin.spin_ops(pauli=True, dtype=jnp.complex128)
-    s1 = [sx_l[0], sy_l[0], sz_l[0]]
-    s2 = [sx_l[1], sy_l[1], sz_l[1]]
-
-    g2 = float(g) * float(g)
-    K_np = np.asarray(K, dtype=np.float64)
-    H_kin_mass = jnp.zeros((dim_f, dim_f), dtype=jnp.complex128)
-    for n in range(N - 1):
-        H_kin_mass = H_kin_mass + eps * (
-            cd_r[n] @ c_r[n + 1]
-            + cd_r[n + 1] @ c_r[n]
-            + cd_g[n] @ c_g[n + 1]
-            + cd_g[n + 1] @ c_g[n]
-        )
-    for n in range(N):
-        H_kin_mass = H_kin_mass + mass * ((-1) ** (n + 1)) * (
-            cd_r[n] @ c_r[n] + cd_g[n] @ c_g[n]
-        )
-
-    H_full = jnp.kron(I4, H_kin_mass)
-    for a in range(3):
-        Qtot = []
-        for n in range(N):
-            op = jnp.kron(I4, Q_vec[a][n])
-            if n == n1:
-                op = op + 0.5 * jnp.kron(s1[a], I_f)
-            if n == n2:
-                op = op + 0.5 * jnp.kron(s2[a], I_f)
-            Qtot.append(op)
-        for n in range(N):
-            for m in range(N):
-                if K_np[n, m] != 0.0:
-                    H_full = H_full + 0.5 * g2 * K_np[n, m] * (Qtot[n] @ Qtot[m])
-
-    N_op = jnp.diag(jnp.sum(sp_ferm.occupations, axis=-1).astype(jnp.complex128))
-    Pz = fock.expm_herm(2.0 * sum(Qz) + N_op, 0.5j * np.pi)
-    Px = fock.expm_herm(2.0 * sum(Qx) + N_op, 0.5j * np.pi)
-    Py = fock.expm_herm(2.0 * sum(Qy) + N_op, 0.5j * np.pi)
-    iN_op = fock.expm_herm(N_op, 0.5j * np.pi)
-
-    H_transformed = fock.apply_transformation(
-        TwoSpinParityDecoupling(), H_full, prod, dagger=True
-    )
-
-    H_e_dyn = sum(
-        K_np[n, m] * (Q_vec[a][n] @ Q_vec[a][m])
-        for a in range(3)
-        for n in range(N)
-        for m in range(N)
-        if K_np[n, m] != 0.0
-    )
-    self_energy = float(su2_static_self_energy(jnp.asarray(K_np), g, n1, n2))
-    H_dec = jnp.kron(I4, H_kin_mass + 0.5 * g2 * H_e_dyn + self_energy * I_f)
-    H_dec = H_dec + 0.25 * g2 * K_np[n1, n2] * (
-        -jnp.kron(s1[0] @ s2[2], Px)
-        + jnp.kron(s2[2], iN_op @ Py)
-        + jnp.kron(s1[0], Pz)
-    )
-    for m in range(N):
-        if K_np[n1, m] != 0.0:
-            H_dec = H_dec + 0.5 * g2 * K_np[n1, m] * (
-                jnp.kron(s1[0], Qx[m])
-                - 1j * jnp.kron(s2[2], Pz @ Qy[m])
-                + jnp.kron(s1[0] @ s2[2], Pz @ Qz[m])
-            )
-        if K_np[n2, m] != 0.0:
-            H_dec = H_dec + 0.5 * g2 * K_np[n2, m] * (
-                -jnp.kron(s2[2], Px @ Qx[m])
-                - 1j * jnp.kron(I4, Px @ Qy[m])
-                + jnp.kron(s2[2], Qz[m])
-            )
-
-    H_tr_np = np.asarray(H_transformed)
-    H_dec_np = np.asarray(H_dec)
-    N_diag = np.round(np.diag(np.asarray(jnp.kron(I4, N_op))).real).astype(int)
-    even_mask = (N_diag % 2) == 0
-    return {
-        "H_transformed_even": H_tr_np[np.ix_(even_mask, even_mask)],
-        "H_decoupled_even": H_dec_np[np.ix_(even_mask, even_mask)],
-        "self_energy": np.asarray(self_energy),
-        "Px": np.asarray(Px),
-        "Pz": np.asarray(Pz),
-        "iN": np.asarray(iN_op),
-    }
-
-
 __all__ = [
-    "evolve_lgt",
     "solve_su2_ground",
     "solve_u1_ground",
     "su2_bare_vacuum",
     "su2_broken_string_seed",
-    "su2_two_charge_dense_check",
     "u1_bare_vacuum",
     "u1_string_seed",
 ]

@@ -121,10 +121,8 @@ def test_lag_matrix_detects_returns_without_a_positive_measure():
     assert spectra.fejer(jnp.asarray(kets @ kets.T), 0.5, n_fft=64)[1].min() > -1e-15
 
 
-def test_absorption_spectrum_and_model_wrappers():
-    """Verify spectra.absorption on FFT, uniform, and non-uniform grids and exact model wrapper delegation."""
-    from gaussianx.models import boson_kondo, fermi_polaron
-
+def test_absorption_spectrum():
+    """`spectra.absorption` on FFT, uniform and non-uniform grids."""
     with jax.enable_x64():
         dt, eta = 0.08, 0.15
         t_u = np.arange(33, dtype=np.float64) * dt
@@ -164,14 +162,6 @@ def test_absorption_spectrum_and_model_wrappers():
             )
         )
         assert_allclose(A_nu, ref_nu, atol=1e-13)
-
-        # 3. Model thin wrappers match spectra.absorption identically
-        om_fp, A_fp = fermi_polaron.ramsey_spectrum(S_j, dt, eta=eta, omega_grid=om_custom)
-        assert_allclose(om_fp, om_custom, atol=0.0)
-        assert_allclose(A_fp, A_cust, atol=0.0)
-
-        A_bk = boson_kondo.absorption_spectrum(jnp.asarray(t_nu), jnp.asarray(S_nu), om_custom, gamma=eta)
-        assert_allclose(A_bk, A_nu, atol=0.0)
 
 
 def test_hann_amplitude_peak_and_first_downward_zero():

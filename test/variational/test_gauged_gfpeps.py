@@ -84,7 +84,6 @@ def test_u1_gapless_phase_boundaries_and_chern_numbers():
     """The gap closes on the lines (A)-(E) of Sec. III B 2 with Chern numbers (0, -2, +2, -2, 0)."""
     with jax.enable_x64():
         t = 0.7
-        assert set(gpeps.u1_gapless_phase_boundaries()) == {"A", "B", "C", "D", "E"}
         cases = [
             ("gapped", 0.3, 0.4, False, False, 0),
             ("A", 0.6, 1.6, True, False, 0),  # z = y + 1

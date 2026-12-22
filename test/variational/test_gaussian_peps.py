@@ -36,7 +36,7 @@ def test_gfpeps_pytree_jit_vmap_grad_equinox_and_manifold():
                 jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st, restored)
             )
 
-        # Smooth jit + grad RIGHT ON TOP of the singular band-touching point k=(0, 0)!
+        # Smooth jit + grad right on top of the singular band-touching point k=(0, 0)
         def singular_loss(state: GaussianFPEPS):
             G00 = state.bloch_covariance(0.0, 0.0)
             Ggen = state.bloch_covariance(0.4, -0.7)

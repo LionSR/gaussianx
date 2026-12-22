@@ -40,9 +40,10 @@ def _spin_boson_free(k: Array, g: Array) -> tuple[Array, Array]:
     return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
 
 
-def _spin_boson_energy_terms(
+def spin_boson_energy_terms(
     d: Array, Gamma_b: Array | None, k: Array, g: Array, Delta: float | Array
 ) -> tuple[Array, Array, Array]:
+    r"""Energy, $\langle\sigma_x\rangle$ and its exponent; `Gamma_b=None` denotes the coherent chart."""
     w, force = _spin_boson_free(k, g)
     if Gamma_b is None:
         s, occupation = d @ d, d**2
@@ -54,7 +55,7 @@ def _spin_boson_energy_terms(
     return E, mx, s
 
 
-def _spin_boson_fields(
+def spin_boson_fields(
     state: tuple[Array, Array], k: Array, g: Array, Delta: float | Array
 ) -> tuple[Array, Array]:
     r"""$h_\Delta$ and $h_b$ from the inverse-covariance extension of Eq. (99)."""
@@ -77,7 +78,7 @@ def _polaron_logdet(G: Array, D: Array) -> Array:
     return overlap.continuous_logdet(A + 1j * jnp.diag(b)) - jnp.log(1 + 1j * b).sum()
 
 
-def _polaron_energy(
+def polaron_energy(
     Delta_R: Array,
     Gamma_b: Array | None,
     k,
@@ -88,6 +89,10 @@ def _polaron_energy(
     *,
     real_chart: bool = False,
 ) -> Array:
+    """`polaron_energy_sym` for a covariance that is already symmetric.
+
+    `real_chart=True` assumes a pure state without position–momentum correlations.
+    """
     n = Delta_R.size // 2
     x, p = jnp.split(Delta_R, 2)
     f = jnp.exp(2j * jnp.pi * jnp.arange(n) / n)
@@ -135,30 +140,13 @@ def _polaron_energy(
     return omega * number - 2 * t0 * translation.real + g * coupling / jnp.sqrt(n)
 
 
-def _polaron_energy_sym(
+def polaron_energy_sym(
     Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
 ) -> Array:
     """Holstein (Eq. 56) or SSH (Eq. 51). `Gamma_b=None` denotes the coherent chart."""
     if Gamma_b is not None:
         Gamma_b = (Gamma_b + Gamma_b.T) / 2
-    return _polaron_energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
-
-
-def _holstein_nearest_neighbor(
-    shape: tuple[int, ...], omega_b: float, g: float, t: float = 1.0
-) -> Holstein:
-    """Periodic hyperrectangle, counting a two-site direction as one bond."""
-    if not 1 <= len(shape) <= 3 or any(L < 2 or L % 2 for L in shape) or omega_b <= 0:
-        raise ValueError(
-            "Require positive ω_b and one to three even lattice lengths ≥ 2."
-        )
-    hopping = jnp.zeros(shape)
-    for axis in range(len(shape)):
-        idx = [0] * len(shape)
-        for offset in (-1, 1):
-            idx[axis] = offset
-            hopping = hopping.at[tuple(idx)].set(-t)
-    return Holstein(hopping, omega_b, g)
+    return polaron_energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +162,22 @@ class Holstein(NamedTuple):
     g: float
     sector = "lang_firsov"
 
-    nearest_neighbor = staticmethod(_holstein_nearest_neighbor)
+    @staticmethod
+    def nearest_neighbor(
+        shape: tuple[int, ...], omega_b: float, g: float, t: float = 1.0
+    ) -> Holstein:
+        """Periodic hyperrectangle, counting a two-site direction as one bond."""
+        if not 1 <= len(shape) <= 3 or any(L < 2 or L % 2 for L in shape) or omega_b <= 0:
+            raise ValueError(
+                "Require positive ω_b and one to three even lattice lengths ≥ 2."
+            )
+        hopping = jnp.zeros(shape)
+        for axis in range(len(shape)):
+            idx = [0] * len(shape)
+            for offset in (-1, 1):
+                idx[axis] = offset
+                hopping = hopping.at[tuple(idx)].set(-t)
+        return Holstein(hopping, omega_b, g)
 
 
 @jax.tree_util.register_dataclass
@@ -279,10 +282,10 @@ class SpinBoson(NamedTuple):
 
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
-        return _spin_boson_energy_terms(state.Delta_R, G, *self)[0]
+        return spin_boson_energy_terms(state.Delta_R, G, *self)[0]
 
     def fields(self, state):
-        return _spin_boson_fields((state.Delta_R, state.Gamma_b), *self)
+        return spin_boson_fields((state.Delta_R, state.Gamma_b), *self)
 
 
 class Polaron(NamedTuple):
@@ -299,7 +302,7 @@ class Polaron(NamedTuple):
 
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
-        return _polaron_energy_sym(state.Delta_R, G, *self)
+        return polaron_energy_sym(state.Delta_R, G, *self)
 
 
 class DensityPhonon(NamedTuple):

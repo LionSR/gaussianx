@@ -36,7 +36,6 @@ from gaussianx.vqs import (
     HFBKet,
     SlaterKet,
     SpinSlater,
-    SymmetryProjectedState,
     branch_overlap,
     project_parity,
     project_translation,

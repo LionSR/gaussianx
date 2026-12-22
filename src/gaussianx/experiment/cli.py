@@ -10,12 +10,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from .config import load
-
-T = TypeVar("T")
-R = TypeVar("R")
 
 
 def _import_tyro() -> Any:
@@ -30,7 +27,7 @@ def _import_tyro() -> Any:
     return tyro
 
 
-def run_cli(
+def run_cli[T, R](
     config_type: type[T],
     fn: Callable[[T], R],
     *,

@@ -16,6 +16,7 @@ from ..lattice import (
     site_values,
 )
 from ..vqs import BosonKet
+from . import contraction
 from .quadratic import one_body_matrix
 from .terms import (
     OperatorSum,
@@ -108,9 +109,7 @@ class BoseHubbard:
         if getattr(state, "_uses_transition_contraction", False) or isinstance(
             state, BosonKet
         ):
-            from .contraction import evaluate
-
-            return evaluate(self, state)
+            return contraction.evaluate(self, state)
         if getattr(state, "sector", None) == "bloch_boson":
             n = state.n_sites
             if self.t.shape != (n, n):
@@ -190,9 +189,7 @@ class BosePolaronRecoil:
         if getattr(state, "_uses_transition_contraction", False) or isinstance(
             state, BosonKet
         ):
-            from .contraction import evaluate
-
-            return evaluate(self, state)
+            return contraction.evaluate(self, state)
         M = self.omega.shape[0]
         Delta_R = state.Delta_R
         Gamma_b = getattr(state, "Gamma_b", jnp.eye(2 * M, dtype=Delta_R.dtype))

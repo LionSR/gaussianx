@@ -55,7 +55,7 @@ def test_dimer_energy_and_correlations_match_fock(dimer):
     state, vector, A = dimer
     with jax.enable_x64():
         psi = np.asarray(vector(state))
-        mean = lambda O: np.vdot(psi, O @ psi).real  # noqa: E731
+        mean = lambda O: np.vdot(psi, O @ psi).real
         assert_allclose(jax.jit(hp.energy)(state, U, MU), mean(_hamiltonian(A)) / 2, atol=1e-11)
 
         ops, result = hp.site_operators(), hp.correlations(state, ((0, 1),))

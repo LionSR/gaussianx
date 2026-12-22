@@ -78,7 +78,7 @@ class SpinImbalancedHubbard:
         mu_up: float = 0.0,
         mu_dn: float = 0.0,
         pbc: bool = True,
-    ) -> "SpinImbalancedHubbard":
+    ) -> SpinImbalancedHubbard:
         r"""Construct a 1D or 2D Fermi–Hubbard Hamiltonian with chemical potentials $-\mu_\uparrow \hat{N}_\uparrow - \mu_\downarrow \hat{N}_\downarrow$."""
         h0 = rectangular_hopping(shape, t, pbc=pbc)
         eye = jnp.eye(h0.shape[0], dtype=jnp.float64)

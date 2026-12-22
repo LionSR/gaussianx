@@ -112,8 +112,8 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
 
         # 3. Exact singular (<P> = 0) normal Slater singlet state (N_fill = 3: 1 pair + 1 singlet)
         U_sing, _ = ck.singlet_orbital_seed(n_cut, n_fermi_shell=0, fill_mode="open_above")
-        # Wait: n_fermi_shell=0 gives 1 cos pair (n=0) + 1 cos singlet (n=1) = 3 electrons!
-        # Lift U_sing to exact Fock state!
+        # n_fermi_shell=0 gives one cos pair (n=0) and one cos singlet (n=1), so 3 electrons
+        # Lift U_sing to exact Fock state
         U_np = np.asarray(U_sing)
         psi_sing = np.zeros(dim_b, dtype=np.complex128)
         psi_sing[0] = 1.0
@@ -193,7 +193,7 @@ def test_cavity_kondo_exact_fock_ed_crosscheck():
                         H_ck.momentum_spin_correlations_orbitals(U_opt), chi_ck, atol=1e-12
                     )
 
-        # Also check variational upper bound against exact Fock ground state in N_e = 3 sector!
+        # Also check variational upper bound against exact Fock ground state in N_e = 3 sector
         H_v = ck.CavityKondoHamiltonian.from_ring(
             n_cutoff=1, n_electrons=6, j=0.8, eta=1.5, L=5.0, sigma_x_imp=-1.0
         )

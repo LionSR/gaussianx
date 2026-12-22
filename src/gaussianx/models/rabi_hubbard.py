@@ -127,16 +127,6 @@ class RabiHubbardSystem(SpinBosonSystem):
         return self.delta_k / TWO_PI
 
     @property
-    def local_omega_khz(self) -> Array:
-        r"""Interaction-picture local phonon frequencies $\Omega_{ii} / (2\pi)$ in kHz."""
-        return jnp.diagonal(self.Omega) / TWO_PI
-
-    @property
-    def omega_0_khz(self) -> Array:
-        r"""Spin transition frequencies $\omega_{0,i} / (2\pi)$ in kHz."""
-        return self.omega_0 / TWO_PI
-
-    @property
     def g_khz(self) -> Array:
         r"""Spin–phonon couplings $g_i / (2\pi)$ in kHz."""
         return self.g / TWO_PI
@@ -158,21 +148,6 @@ class RabiHubbardSystem(SpinBosonSystem):
     def with_g(self, g: float | Array) -> RabiHubbardSystem:
         """Return a copy of this system with updated spin–phonon coupling `g` (in rad/ms)."""
         return replace(self, g=jnp.asarray(g, dtype=jnp.float64))
-
-    def with_trap_shift(self, shift_khz: float) -> RabiHubbardSystem:
-        r"""Return a copy with uniform transverse trap-frequency drift $\Omega \to \Omega + (2\pi\,\Delta f_{\mathrm{trap}}) I$."""
-        shift = TWO_PI * float(shift_khz)
-        return replace(
-            self,
-            Omega=self.Omega + shift * jnp.eye(self.n_sites, dtype=jnp.float64),
-        )
-
-    def to_collective_basis(self) -> tuple[Array, Array, Array]:
-        r"""Return `(omega_0, delta_k, g_col)` where $g_{\mathrm{col}, ki} = g_i V_{ik}$ (`SM Eq. (S11)`)."""
-        delta_k, V = self.collective_modes()
-        # a_i = sum_k V_{ik} b_k => sum_i g_i sigma_x^i (a_i + a_i^\dag) = sum_{k,i} (g_i V_{ik}) sigma_x^i (b_k + b_k^\dag)
-        g_col = V.T * self.g[None, :]
-        return self.omega_0, delta_k, g_col
 
 
 # ---------------------------------------------------------------------------

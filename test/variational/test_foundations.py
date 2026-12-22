@@ -99,8 +99,8 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 
         sites_A = (0, 2)
         sites_B = mp.complement_sites(n, sites_A)
-        Gamma_A = mp.restrict_fermion_covariance(Gamma_f, sites_A)
-        Gamma_B = mp.restrict_fermion_covariance(Gamma_f, sites_B)
+        Gamma_A = mp.restrict_covariance(Gamma_f, sites_A)
+        Gamma_B = mp.restrict_covariance(Gamma_f, sites_B)
 
         spec_A = mp.fermion_schmidt_spectrum(Gamma_A)
         spec_B = mp.fermion_schmidt_spectrum(Gamma_B)
@@ -111,7 +111,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
         np.testing.assert_allclose(spec_A.von_neumann_entropy, fermions.entropy(Gamma_A), atol=1.0e-13)
         np.testing.assert_allclose(spec_A.renyi2_entropy, -fermions.log_purity(Gamma_A), atol=1.0e-13)
 
-        # Majorana Schur normal form (including exact maximally mixed zero-mode case!)
+        # Majorana Schur normal form (including exact maximally mixed zero-mode case)
         Gamma_m_A = fermions.majorana_covariance(Gamma_A)
         O_A, lam_A = mp.majorana_schur_decomposition(Gamma_m_A, special_orthogonal=True)
         m = len(sites_A)
@@ -144,7 +144,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
     """Bosonic 2pi rotation flips ket sign to -1 while returning covariance identically; cocycle matches ED < 1e-12."""
     with jax.enable_x64():
-        # 1a. Pure 2pi and 4pi rotations of H = n + 1/2 on vacuum AND on squeezed+displaced state
+        # 1a. Pure 2pi and 4pi rotations of H = n + 1/2 on vacuum and on squeezed+displaced state
         g_2pi = mp.metaplectic_from_generator(jnp.eye(2), t=2.0 * jnp.pi)
         g_4pi = mp.metaplectic_from_generator(jnp.eye(2), t=4.0 * jnp.pi)
         np.testing.assert_allclose(g_2pi.M, jnp.eye(2), atol=1.0e-13)
@@ -340,7 +340,7 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
 
 
 def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
-    """Verify R_x/R_y/R_z TwoSpinParityDecoupling on BOTH normal & BCS-paired states against dense ED."""
+    """Verify R_x/R_y/R_z TwoSpinParityDecoupling on both normal & BCS-paired states against dense ED."""
     with jax.enable_x64():
         L = 2
         n_modes = 2 * L  # gaussianx ordering: (dn_0, dn_1, up_0, up_1)
@@ -363,7 +363,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
         N_tot = sum(cd_dn[j] @ c_dn[j] + cd_up[j] @ c_up[j] for j in range(L))
         even_mask = (np.round(np.diag(N_tot).real).astype(int) % 2) == 0
 
-        # Check R_a are commuting Hermitian involutions on the ENTIRE even-N subspace & commute with s-wave BCS pairing!
+        # Check R_a are commuting Hermitian involutions on the entire even-N subspace & commute with s-wave BCS pairing
         pair_op = sum(cd_up[j] @ cd_dn[j] + c_dn[j] @ c_up[j] for j in range(L))
         for Ra in (Rx, Ry, Rz):
             np.testing.assert_allclose(Ra @ pair_op - pair_op @ Ra, 0.0, atol=1.0e-13)
@@ -416,7 +416,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
             + 0.5 * J_k * (-s2 * (Rx @ sx_j[1]) - 1j * (Rx @ sy_j[1]) + s2 * sz_j[1])
         )
 
-        # Compare matrix blocks on even-N subspace to < 1e-13!
+        # Compare matrix blocks on even-N subspace to < 1e-13
         P_spin = np.kron(v_spin.conj()[None, :], I_f)
         H_rot_sec = P_spin @ H_rot @ P_spin.conj().T
         np.testing.assert_allclose(
@@ -425,7 +425,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
             atol=1.0e-13,
         )
 
-        # Verify exact singlet ground-state redistribution identity <S1.S2> + sum_j <S1.s_j> == -3/4!
+        # Verify exact singlet ground-state redistribution identity <S1.S2> + sum_j <S1.s_j> == -3/4
         H_even = H_dec_sec[np.ix_(even_mask, even_mask)]
         _, vecs = np.linalg.eigh(H_even)
         gs_even = vecs[:, 0]
@@ -438,7 +438,7 @@ def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
         val_1b = float(np.vdot(gs_full, S1sb_op @ gs_full).real)
         np.testing.assert_allclose(val_12 + val_1b, -0.75, atol=1.0e-13)
 
-        # Also verify our gaussianx fermion_twist Gaussian evaluator matches dense ED on a random paired Gaussian state!
+        # Also verify our gaussianx fermion_twist Gaussian evaluator matches dense ED on a random paired Gaussian state
         rng = np.random.default_rng(777)
         Hb = _random_bdg(n_modes, rng)
         g_f = mp.spin_from_generator(jnp.asarray(Hb), 1.1)

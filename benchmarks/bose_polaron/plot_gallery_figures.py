@@ -31,14 +31,11 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter
 
+from benchmarks.bose_polaron.efimov_and_clusters import load_clusters
+from benchmarks.bose_polaron.polaron_phase_maps import fill_below_a_star, load_polaron_maps
 from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
 from gaussianx.experiment import read_rows, write_rows
-
-try:
-    from benchmarks.bose_polaron.polaron_phase_maps import _fill_below_a_star_for_gouraud
-except ModuleNotFoundError:
-    from polaron_phase_maps import _fill_below_a_star_for_gouraud
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
@@ -61,51 +58,7 @@ def _neg_log_formatter(val: float, _pos: int) -> str:
 
 
 def render_2108_efimov_and_clusters() -> None:
-    a_minus_cs = float(read_rows(BENCH_DIR / "fig1_efimov_table.csv")[1]["a_minus_Lambda"])  # 133Cs row
-
-    a_c_pairs: list[tuple[float, float]] = []
-    grid_entries: list[tuple[float, float, float, float]] = []
-    fig4_entries: dict[float, list[tuple[float, float, float]]] = {}
-    for row in read_rows(BENCH_DIR / "fig1_clusters.csv"):
-        p = row["panel"]
-        if p == "a_c_curve":
-            a_c_pairs.append((float(row["N"]), float(row["a_Lambda"])))
-        elif p == "fig2_3_grid":
-            grid_entries.append(
-                (float(row["N"]), float(row["a_Lambda"]), float(row["E_per_N_invM"]), float(row["R_Lambda"]))
-            )
-        elif p == "fig4_energy_ratio":
-            n_v = float(row["N"])
-            fig4_entries.setdefault(n_v, []).append(
-                (float(row["a_Lambda"]), float(row["E_kin_bos_over_abs_Eint"]), float(row["E_kin_imp_over_abs_Eint"]))
-            )
-
-    N_grid = np.array([x[0] for x in a_c_pairs])
-    a_c_vals = np.array([x[1] for x in a_c_pairs])
-    a_grid = np.array(
-        [-7.0, -6.5, -6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.6, -1.3, -1.0, -0.8, -0.6, -0.5, -0.4],
-        dtype=np.float64,
-    )
-    E_per_N_map = np.zeros((a_grid.size, N_grid.size))
-    R_map = np.full((a_grid.size, N_grid.size), np.nan)
-    for n_v, a_v, e_v, r_v in grid_entries:
-        j = int(np.argmin(np.abs(N_grid - n_v)))
-        i = int(np.argmin(np.abs(a_grid - a_v)))
-        E_per_N_map[i, j] = e_v
-        R_map[i, j] = r_v
-
-    a_fig3_list = [-7.0, -6.0, -5.0, -4.0, -3.0, -2.0]
-    R_fig3 = {}
-    for a_val in a_fig3_list:
-        i = int(np.argmin(np.abs(a_grid - a_val)))
-        mask = np.isfinite(R_map[i])
-        R_fig3[a_val] = (N_grid[mask], R_map[i, mask])
-
-    N_fig4 = sorted(fig4_entries.keys())
-    fig4_data = {
-        n_v: (np.array([x[0] for x in pts]), np.array([x[1] for x in pts]), np.array([x[2] for x in pts]))
-        for n_v, pts in fig4_entries.items()
-    }
+    N_grid, a_grid, E_per_N_map, a_c_vals, a_minus_cs, a_fig3_list, R_fig3, N_fig4, fig4_data = load_clusters()
 
     with plotting.style():
         # 2108 Fig. 2: Cooperative binding contours E/<N>
@@ -178,96 +131,9 @@ def render_2108_efimov_and_clusters() -> None:
 
 
 def render_2108_polaron_maps_and_cuts() -> None:
-    rows2 = read_rows(BENCH_DIR / "fig2_polaron_phase_map.csv")
-    r_n_lics = np.array(sorted({float(r["r_n_Lambda"]) for r in rows2}))
-    a_lics = np.array(sorted({float(r["a_Lambda"]) for r in rows2}, reverse=True))
-    r_idx = {v: i for i, v in enumerate(r_n_lics)}
-    a_idx = {v: i for i, v in enumerate(a_lics)}
-
-    def blank_map(na: int, nr: int) -> dict[str, np.ndarray]:
-        return {
-            "Z": np.zeros((na, nr)),
-            "rel_dE": np.full((na, nr), np.nan),
-            "stable": np.zeros((na, nr), dtype=bool),
-            "a_star": np.full(nr, np.nan),
-        }
-
-    map_001 = blank_map(a_lics.size, r_n_lics.size)
-    map_010 = blank_map(a_lics.size, r_n_lics.size)
-    for row in rows2:
-        mp = map_001 if abs(float(row["a_B_Lambda"]) - 0.01) < 1e-6 else map_010
-        i = a_idx[float(row["a_Lambda"])]
-        j = r_idx[float(row["r_n_Lambda"])]
-        mp["Z"][i, j] = float(row["Z"])
-        mp["rel_dE"][i, j] = float(row["rel_dE"])
-        mp["stable"][i, j] = row["stable"] == "True"
-        mp["a_star"][j] = float(row["a_star_Lambda"])
-
-    cut_densities = [5.0, 10.0, 20.0, 50.0, 100.0]
-    cuts_raw: dict[tuple[float, float], list[tuple[float, float]]] = {}
-    na_rows: list[dict[str, str]] = []
-    r_na_set, a_na_set = set(), set()
-    for row in read_rows(BENCH_DIR / "fig3_polaron_cuts.csv"):
-        if row["section"] == "fig7_lics_cut":
-            key = (float(row["a_B_Lambda"]), float(row["r_n_Lambda"]))
-            cuts_raw.setdefault(key, []).append((float(row["a_Lambda"]), float(row["N_ex_GS"])))
-        elif row["section"] == "fig9_lina_map":
-            na_rows.append(row)
-            r_na_set.add(float(row["r_n_Lambda"]))
-            a_na_set.add(float(row["a_Lambda"]))
-
-    with jax.enable_x64():
-        grid_pol = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0,
-            breakpoints=(0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0),
-            n_per_segment=4,
-        )
-        a_cut_grid = np.linspace(-0.08, -5.85, 80)
-        cuts_data = {}
-        for a_B_val in [0.01, 0.1]:
-            for r_n in cut_densities:
-                pts = cuts_raw[(a_B_val, r_n)]
-                n_mf = np.array(
-                    [
-                        float(
-                            bp.SphericalBosePolaron.create(
-                                6.0 / 133.0, float(av), r_n ** (-3), a_B_val, grid_pol, l_max=1
-                            ).mean_field_benchmark()["N_MF"]
-                        )
-                        for av in a_cut_grid
-                    ]
-                )
-                a_gs = np.array([p[0] for p in pts])
-                n_gs = np.array([p[1] for p in pts])
-                cuts_data[(a_B_val, r_n)] = {
-                    "a_gs": a_gs,
-                    "N_gs": n_gs,
-                    "a_all": a_cut_grid,
-                    "N_mf": n_mf,
-                    "a_star": float(a_gs[-1]),
-                    "N_star": float(n_gs[-1]),
-                }
-
-    r_n_lina = np.array(sorted(r_na_set))
-    a_lina = np.array(sorted(a_na_set, reverse=True))
-    rna_i = {v: i for i, v in enumerate(r_n_lina)}
-    ana_i = {v: i for i, v in enumerate(a_lina)}
-    map_lina = blank_map(a_lina.size, r_n_lina.size)
-    for row in na_rows:
-        i = ana_i[float(row["a_Lambda"])]
-        j = rna_i[float(row["r_n_Lambda"])]
-        map_lina["Z"][i, j] = float(row["Z"])
-        map_lina["rel_dE"][i, j] = float(row["rel_dE"])
-        map_lina["stable"][i, j] = np.isfinite(float(row["rel_dE"]))
-        map_lina["a_star"][j] = float(row["a_star_Lambda"])
-
-    nc_a, nc_N = [], []
-    for row in read_rows(BENCH_DIR / "fig1_clusters.csv"):
-        if row["panel"] == "a_c_curve":
-            nc_a.append(float(row["a_Lambda"]))
-            nc_N.append(float(row["N"]))
-    nc_a_arr = np.array(nc_a)
-    nc_N_arr = np.array(nc_N)
+    (
+        r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, nc_a_arr, nc_N_arr, r_n_lina, a_lina, map_lina
+    ) = load_polaron_maps()
 
     yellow_zero = plt.cm.viridis_r(0.0)
 
@@ -298,7 +164,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
             (axes[1], map_010, r"(b) $a_B\Lambda = 0.1$", True),
         ]
         for ax, mp, title, show_ref in specs_e:
-            dE_smooth = np.clip(_fill_below_a_star_for_gouraud(mp["rel_dE"], mp["stable"]), 0.0, 0.085)
+            dE_smooth = np.clip(fill_below_a_star(mp["rel_dE"], mp["stable"]), 0.0, 0.085)
             pcm_e = ax.pcolormesh(RR, AA, dE_smooth, shading="gouraud", cmap="PuBu", norm=norm_e)
             ax.fill_between(
                 r_n_lics, -6.0, mp["a_star"], facecolor="white", hatch="/", edgecolor="#9AA3AC", lw=0.0, zorder=3
@@ -372,7 +238,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
         # 2108 Fig. 9: Li-Na Mass-Ratio Scaling (1x2 horizontal matching orig)
         RR_na, AA_na = np.meshgrid(r_n_lina, a_lina_ext)
         fig, (ax_z, ax_e) = plt.subplots(1, 2, figsize=(9.0, 4.3), sharey=True)
-        Z_na_smooth = _fill_below_a_star_for_gouraud(map_lina["Z"], map_lina["stable"])
+        Z_na_smooth = fill_below_a_star(map_lina["Z"], map_lina["stable"])
         pcm_nz = ax_z.pcolormesh(RR_na, AA_na, Z_na_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0)
         ax_z.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
         ax_z.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.2, zorder=5)
@@ -389,7 +255,7 @@ def render_2108_polaron_maps_and_cuts() -> None:
         cb_nz.set_ticks([0.0, 0.5, 1.0])
 
         norm_na = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.18)
-        dE_na_smooth = np.clip(_fill_below_a_star_for_gouraud(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.18)
+        dE_na_smooth = np.clip(fill_below_a_star(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.18)
         pcm_ne = ax_e.pcolormesh(RR_na, AA_na, dE_na_smooth, shading="gouraud", cmap="PuBu", norm=norm_na)
         ax_e.fill_between(
             r_n_lina, -20.0, map_lina["a_star"], facecolor="white", hatch="/", edgecolor="#9AA3AC", lw=0.0, zorder=3
@@ -465,13 +331,9 @@ def render_2306_landau_figures() -> None:
             if b["has_first_order"]:
                 inv_a_1st[j] = b["inv_a_first_order"]
                 inv_a_inst[j] = b["inv_a_instability"]
-            M_val = float(mod.M)
-            for i, inva in enumerate(inva_grid_11):
-                info = mod.analyze_landscape(1.0 / float(inva), n0_11, phi_norm_max=7.0, n_grid=800)
-                if not info["valid"]:
-                    continue
-                E_show = info["E_polaron"] if info["is_double_well"] else info["E_ground"]
-                E_map_11[i, j] = abs(E_show) * M_val
+            info = mod.analyze_landscape(1.0 / inva_grid_11, n0_11, phi_norm_max=7.0, n_grid=800)
+            E_show = np.where(info["is_double_well"], info["E_polaron"], info["E_ground"])
+            E_map_11[:, j] = np.abs(E_show) * float(mod.M)
             # Extend last valid value below inv_a_minus so the smooth gray mask has zero seam
             ok = np.where(np.isfinite(E_map_11[:, j]))[0]
             if ok.size > 0:

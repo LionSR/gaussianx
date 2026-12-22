@@ -7,13 +7,13 @@ Covers:
   $P_{\mathrm{bath}}^{\mathrm{glob}} = \frac{1+i}{2} e^{i\frac{\pi}{2}(N_\uparrow - N_\downarrow)} + \frac{1-i}{2} e^{-i\frac{\pi}{2}(N_\uparrow - N_\downarrow)}$),
   evaluating both ordered twists via `fermion_twist` with zero $\sqrt{\sin}$ singularities
   and smooth AD through exact singular Yosida singlets $\langle P \rangle = 0$.
-- `AndersonParity`: `1904.00932` $U_A = (I + i \Sigma^y P_z)/\sqrt{2}$ (supports arbitrary
-  twist angles $\theta_f$ with smooth `jax.jvp` at $\theta_f = 0$).
+- `AndersonParity`: `1904.00932` $U_A = (I + i \Sigma^y P_z)/\sqrt{2}$ with
+  $P_z = \exp(i\pi N_{\uparrow,\mathrm{bath}})$.
 - `BosonParityDecoupling`: `1905.08523` / `1905.09615` partial-mode boson parity
   $U_B = (I + i \sigma^y P_S)/\sqrt{2}$ backed by real $2|S|\times 2|S|$ SPD Cholesky
   `boson_parity_2pt`.
 - `TwoSpinParityDecoupling`: `1805.05190` two-static-charge $\mathrm{SU}(2)$ parity
-  decoupling $V_2 V_1$ (with exact $i^N$ factor and allowed singlet sectors).
+  decoupling $V_2 V_1$ (with exact $i^N$ factor).
 """
 
 from dataclasses import dataclass, field
@@ -21,46 +21,9 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.special import logsumexp
 
 from ..gaussian import boson_twist, fermion_twist, fermions
 from .base import Unitary
-
-
-def twisted_nambu_moments(Gamma_f: Array, theta: Array) -> tuple[Array, Array]:
-    r"""Return root-free, division-free $\left(\langle \exp(i \boldsymbol{\theta} \cdot n) \rangle_G,\, \langle \exp(i \boldsymbol{\theta} \cdot n)\, C C^\dagger \rangle_G\right)$.
-
-    Works identically for pure even, pure odd, thermal mixed, and exact singular
-    $\langle P \rangle = 0$ states, with smooth `jax.jvp` and `jax.grad` through
-    $\boldsymbol{\theta} = 0$ and $\langle P \rangle = 0$.
-    """
-    n_modes = Gamma_f.shape[-1] // 2
-    cdtype = jnp.result_type(Gamma_f, theta, 1j)
-    Gamma_m = fermions.majorana_covariance(Gamma_f)
-    p_val = fermion_twist.fermion_twisted_expect(Gamma_m, theta, is_majorana=True)
-    rows_C, rows_Cdag = fermion_twist.nambu_majorana_rows(
-        n_modes, dtype=cdtype, doubled=True
-    )
-    G_P = fermion_twist.fermion_twisted_2pt(
-        Gamma_m, theta, rows_C, rows_Cdag, is_majorana=True
-    )
-    return p_val, G_P
-
-
-def combine_sector_free_energies(F_sectors: Array, T: float | Array) -> Array:
-    r"""Exact multi-sector free energy $F_{\mathrm{tot}} = -T \ln \sum_s \exp(-F_s / T)$.
-
-    Valid only across mutually orthogonal admissible physical sectors (e.g.,
-    $\sigma^x = \pm 1$ parity sectors of Kondo/Anderson or allowed gauge-singlet sectors).
-    Never folds sector mixing entropy into single-sector Gaussian entropy.
-    """
-    F_arr = jnp.asarray(F_sectors)
-    T_val = jnp.asarray(T, dtype=F_arr.dtype)
-    return jnp.where(
-        T_val > 0.0,
-        -T_val * logsumexp(-F_arr / jnp.where(T_val > 0.0, T_val, 1.0)),
-        jnp.min(F_arr),
-    )
 
 
 @jax.tree_util.register_dataclass
@@ -154,98 +117,16 @@ class SpinParityDecoupling(Unitary):
             return c_p * p_p + c_m * p_m, c_p * G_p + c_m * G_m
         raise ValueError(f"Unknown SpinParityDecoupling mode {self.mode!r}.")
 
-    def parity_moments(self, Gamma_f: Array) -> tuple[Array, Array]:
-        r"""Return $\left(\langle P_{\mathrm{bath}} \rangle_G,\, \langle P_{\mathrm{bath}} C C^\dagger \rangle_G\right)$ for `Gamma_f` in gaussianx $(\downarrow, \uparrow)$ ordering."""
-        n_modes = Gamma_f.shape[-1] // 2
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        rows_C, rows_Cdag = fermion_twist.nambu_majorana_rows(
-            n_modes, dtype=cdtype, doubled=True
-        )
-        return self.parity_moments_rows(Gamma_f, rows_C, rows_Cdag)
-
-    def kondo_energy(
-        self,
-        Gamma_f: Array,
-        h_bath: Array,
-        *,
-        U_attr: float | Array = 0.0,
-        J_vec: tuple[float, float, float] = (1.0, 1.0, 1.0),
-        kondo_weights: Array | None = None,
-        h_z: float | Array = 0.0,
-        Delta_sc: float | Array = 0.0,
-    ) -> Array:
-        r"""Exact Gaussian expectation of the decoupled sector Hamiltonian $H_s$ (`s = sector_sign`).
-
-        $$
-        H_s = H_{\mathrm{bath}} + H_{\mathrm{pair}} + \frac{s}{2}\Sigma_x
-        + P_{\mathrm{bath}}\!\left(-\frac{i}{2}\Sigma_y + \frac{s}{2}\Sigma_z - \frac{s}{2} h_z\right),
-        $$
-
-        where $\Sigma_\gamma = \frac{1}{2} J_\gamma \sum_{jl} w_{jl} (c_\uparrow^\dagger, c_\downarrow^\dagger)_j \sigma^\gamma (c_\uparrow, c_\downarrow)_l^T$,
-        and gaussianx ordering places spin-down on $0, \dots, L-1$ and spin-up on $L, \dots, 2L-1$.
-        """
-        n_modes = Gamma_f.shape[-1] // 2
-        L = n_modes // 2
-        s = self.sector_sign
-        Jx, Jy, Jz = J_vec
-        W = jnp.zeros((L, L), dtype=Gamma_f.dtype).at[0, 0].set(1.0) if kondo_weights is None else kondo_weights
-
-        # Ordinary bath one-body density matrix: ρ_{ab} = ⟨c_a† c_b⟩ = Gamma_f[n + a, n + b]
-        rho = Gamma_f[n_modes:, n_modes:]
-        rho_dn = rho[:L, :L]
-        rho_up = rho[L:, L:]
-        rho_up_dn = rho[L:, :L]
-        rho_dn_up = rho[:L, L:]
-
-        # Bath kinetic + onsite attractive Hubbard −U ∑ n_↑ n_↓ (exact Wick for paired Gaussian!)
-        E_kin = jnp.sum(h_bath * (rho_dn + rho_up))
-        # ⟨c_up† c_up c_dn† c_dn⟩ = n_up n_dn - |⟨c_up† c_dn⟩|² + |⟨c_up† c_dn†⟩|²
-        # Check pairing ⟨c_up† c_dn†⟩ = Gamma_f[n + L + j, j]!
-        n_dn = jnp.diagonal(rho_dn)
-        n_up = jnp.diagonal(rho_up)
-        cross_ex = jnp.diagonal(rho_up_dn)
-        pair_up_dn = jnp.diagonal(Gamma_f[n_modes + L :, :L])  # ⟨c_{j,up}† c_{j,dn}†⟩
-        E_hubb = -U_attr * jnp.sum(
-            n_up * n_dn
-            - (cross_ex.real**2 + cross_ex.imag**2)
-            + (pair_up_dn.real**2 + pair_up_dn.imag**2)
-        )
-
-        # Optional explicit s-wave BCS pairing Δ ∑_j (c_{j,up}† c_{j,dn}† + c_{j,dn} c_{j,up})
-        E_pair = Delta_sc * jnp.sum(pair_up_dn + jnp.conj(pair_up_dn))
-
-        # Untwisted (s/2) Σ_x = (s/4) J_x ∑ w_{jl} (c_{j,up}† c_{l,dn} + c_{j,dn}† c_{l,up})
-        E_Sx = 0.25 * s * Jx * jnp.sum(W * (rho_up_dn + rho_dn_up))
-
-        # Twisted P_bath terms via division-free parity_moments!
-        p_val, G_P = self.parity_moments(Gamma_f)
-        rho_P = G_P[n_modes:, n_modes:]  # ⟨P_bath c_a† c_b⟩
-        rho_P_dn = rho_P[:L, :L]
-        rho_P_up = rho_P[L:, L:]
-        rho_P_up_dn = rho_P[L:, :L]
-        rho_P_dn_up = rho_P[:L, L:]
-
-        # -i/2 Σ_y = -i/4 J_y ∑ w_{jl} (-i c_up† c_dn + i c_dn† c_up) = ¼ J_y ∑ w (-c_up† c_dn + c_dn† c_up)
-        E_PSy = 0.25 * Jy * jnp.sum(W * (-rho_P_up_dn + rho_P_dn_up))
-        # +(s/2) Σ_z = (s/4) J_z ∑ w_{jl} (c_up† c_up - c_dn† c_dn)
-        E_PSz = 0.25 * s * Jz * jnp.sum(W * (rho_P_up - rho_P_dn))
-        # -(s/2) h_z P_bath
-        E_Phz = -0.5 * s * h_z * p_val
-
-        return jnp.real(E_kin + E_hubb + E_pair + E_Sx + E_PSy + E_PSz + E_Phz)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class AndersonParity(Unitary):
-    r"""Anderson / Anderson–Holstein parity decoupling $U_A = (I + i \Sigma^y P(\theta_f)) / \sqrt{2}$ (`1904.00932`).
+    r"""Anderson / Anderson–Holstein parity decoupling $U_A = (I + i \Sigma^y P_z) / \sqrt{2}$ (`1904.00932`).
 
-    Uses root-free `twisted_nambu_moments` (avoiding $\sqrt{\sin\theta_f}$ singularities),
-    so arbitrary twist angles $\theta_f$ differentiate smoothly with `jax.jvp` / `jax.grad`
-    through $\theta_f = 0$ and $\theta_f = \pi$.
+    $P_z = \exp(i\pi N_{\uparrow,\mathrm{bath}})$ is the parity of the spin-up bath electrons. Its moments are
+    division-free, so they stay differentiable where $\langle P_z \rangle = 0$.
     """
 
-    theta_f: Array  # scalar twist angle (π for exact parity decoupling, smooth at 0)
     sector_sign: float = 1.0
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
@@ -288,13 +169,6 @@ class AndersonParity(Unitary):
         p_z, p_f = self.impurity_parity_moments(Gamma_f)
         return self.sector_sign * (p_z - p_f)
 
-    def bath_parity_moments(self, Gamma_f: Array, bath_up_indices: tuple[int, ...]) -> tuple[Array, Array]:
-        r"""Return $\left(\langle \exp(i \theta_f N_{\uparrow,\mathrm{bath}}) \rangle_G,\, \langle \exp(i \theta_f N_{\uparrow,\mathrm{bath}})\, C C^\dagger \rangle_G\right)$ smoothly for all $\theta_f$."""
-        n_modes = Gamma_f.shape[-1] // 2
-        theta_vec = jnp.zeros(n_modes, dtype=jnp.result_type(self.theta_f, 0.0))
-        theta_vec = theta_vec.at[jnp.asarray(bath_up_indices, dtype=jnp.int32)].set(self.theta_f)
-        return twisted_nambu_moments(Gamma_f, theta_vec)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -327,16 +201,10 @@ class TwoSpinParityDecoupling(Unitary):
 
     Maps the two static color charges into commuting labels `(s1_x, s2_z)` $\in \{\pm 1\}^2$
     on the even-fermion-number physical subspace, retaining the exact $i^N$ factor.
+    The color singlets with $N$ dynamical fermions lie in the sector $(-i^N, -1)$.
     """
 
     s1_x: float = -1.0
     s2_z: float = -1.0
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
-
-    def allowed_singlet_labels(self, n_fermions_even: int) -> tuple[float, float]:
-        r"""Return the physical $\mathrm{SU}(2)$ color-singlet sector labels $(-i^N, -1)$ for even $N$."""
-        if n_fermions_even % 2 != 0:
-            raise ValueError("Two-static-charge SU(2) singlet requires even dynamical fermion number N.")
-        iN = 1.0 if (n_fermions_even // 2) % 2 == 0 else -1.0
-        return (-iN, -1.0)

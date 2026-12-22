@@ -16,9 +16,8 @@ Provides:
 - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
 - `rectangular_hopping`: open, cylindrical, or periodic hopping on a rectangular grid.
 - `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
-- `translation_perms`, `square_d4_perms`, `space_group_perms`: site inverse-permutation tables of
-  lattice translations, point groups and space groups; `space_group_irrep` adds the characters of
-  a 2D space-group irrep.
+- `translation_perms`, `space_group_perms`: site inverse-permutation tables of lattice
+  translations and space groups; `space_group_irrep` adds the characters of a 2D space-group irrep.
 
 Layer-0 purity: imports only stdlib, `numpy`, and `jax`.
 """
@@ -103,7 +102,7 @@ class Lattice:
     _grid: _lattice.CellGrid
 
     @classmethod
-    def rectangular(cls, shape, *, pbc=True, shells: int = 1) -> "Lattice":
+    def rectangular(cls, shape, *, pbc=True, shells: int = 1) -> Lattice:
         r"""Unit spacing along each axis, one site per cell, row-major site order.
 
         For a cylinder open along $x$, use `pbc=(False, True)`. On a square
@@ -123,7 +122,7 @@ class Lattice:
         bonds=None,
         atol: float = 1e-6,
         name: str | None = None,
-    ) -> "Lattice":
+    ) -> Lattice:
         r"""Repeat a unit cell over a finite region.
 
         Parameters
@@ -582,7 +581,7 @@ class PeriodicLattice:
     is_dimer: bool = False  # True for single-bond 2-site dimer (1 undirected bond)
 
     @classmethod
-    def dimer(cls) -> "PeriodicLattice":
+    def dimer(cls) -> PeriodicLattice:
         r"""2-site 1D single-bond dimer (1 undirected bond, $q \in \{0, \pi\}$)."""
         coords = np.array([[0], [1]], dtype=np.int64)
         q_grid = np.array([[0.0], [np.pi]], dtype=np.float64)
@@ -606,7 +605,7 @@ class PeriodicLattice:
         )
 
     @classmethod
-    def chain(cls, n_sites: int) -> "PeriodicLattice":
+    def chain(cls, n_sites: int) -> PeriodicLattice:
         r"""1D periodic chain of $N$ sites (`n_sites` $\ge 2$; `n_sites=2` is a 1-bond dimer)."""
         if n_sites == 2:
             return cls.dimer()
@@ -639,7 +638,7 @@ class PeriodicLattice:
         T2: tuple[int, int],
         *,
         name: str | None = None,
-    ) -> "PeriodicLattice":
+    ) -> PeriodicLattice:
         """Construct an arbitrary 2D periodic Bravais cluster from integer supercell vectors."""
         T = np.array([[T1[0], T2[0]], [T1[1], T2[1]]], dtype=np.int64)
         det = int(T[0, 0] * T[1, 1] - T[0, 1] * T[1, 0])
@@ -735,7 +734,7 @@ class PeriodicLattice:
         )
 
     @classmethod
-    def square(cls, lx: int, ly: int) -> "PeriodicLattice":
+    def square(cls, lx: int, ly: int) -> PeriodicLattice:
         r"""Periodic $L_x \times L_y$ lattice with the row-major order of `hypercube` and `operator.Hubbard.square`."""
         return cls.hypercube((lx, ly), name=f"square_{lx}x{ly}")
 
@@ -745,7 +744,7 @@ class PeriodicLattice:
         shape: tuple[int, ...],
         *,
         name: str | None = None,
-    ) -> "PeriodicLattice":
+    ) -> PeriodicLattice:
         """Arbitrary $d$-dimensional periodic hypercubic lattice (1D, 2D, 3D, ...).
 
         Orders both real-space sites and reciprocal momenta in row-major (`C`) order
@@ -805,12 +804,12 @@ class PeriodicLattice:
         )
 
     @classmethod
-    def tilted_8(cls) -> "PeriodicLattice":
+    def tilted_8(cls) -> PeriodicLattice:
         r"""8-site tilted $2\sqrt{2} \times 2\sqrt{2}$ Betts square cluster ($T_1 = (2, 2)$, $T_2 = (2, -2)$; `2101.03495` Fig. 5)."""
         return cls.from_supercell((2, 2), (2, -2), name="tilted_8")
 
     @classmethod
-    def tilted_10(cls) -> "PeriodicLattice":
+    def tilted_10(cls) -> PeriodicLattice:
         r"""10-site tilted $\sqrt{10} \times \sqrt{10}$ Betts square cluster ($T_1 = (3, 1)$, $T_2 = (-1, 3)$; closed shell at half filling)."""
         return cls.from_supercell((3, 1), (-1, 3), name="tilted_10")
 
@@ -827,7 +826,7 @@ class PeriodicLattice:
         pos_neighbors: np.ndarray,
         neg_neighbors: np.ndarray,
         is_dimer: bool = False,
-    ) -> "PeriodicLattice":
+    ) -> PeriodicLattice:
         N, dim = coords.shape
         # Locate q = 0 and q = (π, ..., π)
         norms = np.linalg.norm(q_grid, axis=1)
@@ -1457,59 +1456,6 @@ def translation_perms(lattice: PeriodicLattice | Lattice) -> Array:
     return jnp.asarray(_translation_inverse_perms(lattice), dtype=jnp.int32)
 
 
-def square_d4_perms(Lx: int, Ly: int, *, unique: bool = True) -> Array:
-    r"""Return point-group site inverse-permutations for a periodic $L_x \times L_y$ lattice.
-
-    Uses row-major site indexing `site(x, y) = (x % Lx) * Ly + (y % Ly)` matching
-    `PeriodicLattice.hypercube((Lx, Ly))` and `operator.Hubbard.square((Lx, Ly))`.
-
-    - When `Lx == Ly`: generates the full 8-element dihedral group $D_4$
-      ($E, C_4, C_2, C_4^3, \sigma_x, \sigma_y, \sigma_d, \sigma_{d'}$).
-    - When `Lx != Ly`: generates the 4-element rectangular point group $D_2$
-      ($E, C_2, \sigma_x, \sigma_y$).
-    - When `unique=True` (default), removes redundant permutations that act identically on
-      small periodic grids (e.g. $-x \equiv x \pmod 2$ when $L_x = 2$), keeping the identity
-      at row 0.
-    """
-    lx, ly = int(Lx), int(Ly)
-    if lx < 1 or ly < 1:
-        raise ValueError(f"Expected positive grid dimensions (Lx, Ly), got ({Lx}, {Ly}).")
-    n = lx * ly
-
-    def _make_inv_perm(fn) -> np.ndarray:
-        inv_p = np.empty(n, dtype=np.int32)
-        for x in range(lx):
-            for y in range(ly):
-                nx, ny = fn(x, y)
-                src = x * ly + y
-                dst = (nx % lx) * ly + (ny % ly)
-                inv_p[dst] = src
-        return inv_p
-
-    if lx == ly:
-        ops = [
-            lambda x, y: (x, y),
-            lambda x, y: (-y, x),
-            lambda x, y: (-x, -y),
-            lambda x, y: (y, -x),
-            lambda x, y: (-x, y),
-            lambda x, y: (x, -y),
-            lambda x, y: (y, x),
-            lambda x, y: (-y, -x),
-        ]
-    else:
-        ops = [
-            lambda x, y: (x, y),
-            lambda x, y: (-x, -y),
-            lambda x, y: (-x, y),
-            lambda x, y: (x, -y),
-        ]
-
-    raw = [_make_inv_perm(op) for op in ops]
-    arr = _deduplicate_perms(raw) if unique else np.stack(raw, axis=0)
-    return jnp.asarray(arr, dtype=jnp.int32)
-
-
 def _point_group_inverse_perms(lattice: PeriodicLattice) -> np.ndarray:
     r"""Enumerate all exact orthogonal integer point-group inverse permutations of `lattice`."""
     n = lattice.n_sites
@@ -1653,8 +1599,8 @@ __all__ = [
     "site_values",
     "space_group_irrep",
     "space_group_perms",
-    "square_d4_perms",
     "translation_perms",
     "twist_vector",
     "two_lead_hopping",
+    "square_disk_cover",
 ]

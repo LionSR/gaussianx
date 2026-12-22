@@ -4,9 +4,8 @@ Holds the evaluators of $\mathrm{Tr}(\rho_0 U^\dagger O U)$ that sum over the
 occupations of the control sites: the Hubbard energy
 (`prelayer_hubbard_expectation`), the post-layer one-body density matrices
 (`prelayer_one_body_density`), density covariances
-(`prelayer_density_correlations`), total spin (`total_spin_squared`) and
-`spin_balance_diagnostics`, with their result tuples. The single-spin traces
-come from `conditional`.
+(`prelayer_density_correlations`) and total spin (`total_spin_squared`).
+The single-spin traces come from `conditional`.
 """
 
 import itertools
@@ -39,18 +38,6 @@ class PrelayerHubbardBreakdown(NamedTuple):
     control_target_hops: Array
     doublons_control: Array
     doublons_target: Array
-
-
-class SpinBalanceDiagnostics(NamedTuple):
-    r"""Particle-number, spin-balance, total-spin $\langle S^2 \rangle$, and 1-RDM non-idempotency diagnostics."""
-
-    n_dn: Array
-    n_up: Array
-    sz: Array
-    spin_imbalance: Array
-    total_spin_squared: Array
-    one_rdm_idempotency_defect_dn: Array
-    one_rdm_idempotency_defect_up: Array
 
 
 def _precompute_control_tables(
@@ -317,7 +304,7 @@ def _prelayer_hubbard_core(
     else:
         onsite_ctrl = zero_r
 
-    # 2. Non-control (target + spectator) hops + onsite energy AND target doublons.
+    # 2. Non-control (target + spectator) hops + onsite energy and target doublons.
     m_bar = len(non_ctrl_sites)
     if m_bar > 0:
         nc_idx = jnp.asarray(non_ctrl_sites, dtype=jnp.int32)
@@ -493,7 +480,7 @@ def prelayer_one_body_density(
             P_dn = P_dn.at[j, i].set(val_dn.astype(dt)).at[i, j].set(jnp.conj(val_dn).astype(dt))
             P_up = P_up.at[j, i].set(val_up.astype(dt)).at[i, j].set(jnp.conj(val_up).astype(dt))
 
-    # Off-diagonal A-barA entries batched over all j in barA simultaneously!
+    # Off-diagonal A-barA entries batched over all j in barA simultaneously
     if ctrl_sites and non_ctrl_sites:
         all_bits = tables["all_bits"]
         bit_to_idx = tables["bit_to_idx"]
@@ -611,7 +598,7 @@ def _conditional_same_spin_nn_bar(
         return diag_n[:, None]
 
     if kind == "slater":
-        # P_{b_A} |W> is a single (unnormalized) Slater determinant => conditional Wick is exact!
+        # P_{b_A} |W> is a single (unnormalized) Slater determinant => conditional Wick is exact
         eps = jnp.asarray(1e-30 if rdtype == jnp.float64 else 1e-12, dtype=rdtype)
         safe_p0 = jnp.where(p0 > eps, p0, jnp.ones_like(p0))
         off = jnp.where(
@@ -870,33 +857,31 @@ def total_spin_squared(
     # Helper for joint spin-flip term <U^dag (c_{i,dn}^dag c_{j,dn})(c_{j,up}^dag c_{i,up}) U>.
     ctrl_set = set(ctrl_sites)
 
+    def _unit_rows(sites) -> Array:
+        return eye_L[jnp.asarray(sites, dtype=jnp.int32), :]
+
+    def _conditional_overlaps(d_bra: int, d_ket: int, u_bra: int, u_ket: int):
+        """Rotations of the two control settings, their overlaps by spin, and the relative phase."""
+        R_dn_bra, R_dn_ket = R_dn_grid[d_bra, u_bra], R_dn_grid[d_ket, u_ket]
+        R_up_bra, R_up_ket = R_up_grid[d_bra, u_bra], R_up_grid[d_ket, u_ket]
+        phase = (
+            jnp.exp(1j * (chi_grid[d_ket, u_ket] - chi_grid[d_bra, u_bra]))
+            if chi_grid is not None
+            else jnp.asarray(1.0, dtype=base_dt)
+        )
+        M_dn, M_up = R_dn_bra.conj().T @ R_dn_ket, R_up_bra.conj().T @ R_up_ket
+        return (R_dn_bra, R_dn_ket, R_up_bra, R_up_ket), M_dn, M_up, phase
+
     def _joint_flip(i: int, j: int) -> Array:
         dn_pairs = _control_hop_pairs(i, j, ctrl_sites, all_bits, bit_to_idx)
         up_pairs = _control_hop_pairs(j, i, ctrl_sites, all_bits, bit_to_idx)
         acc = jnp.asarray(0.0, dtype=base_dt)
         for d_bra, d_ket, d_common in dn_pairs:
-            d_com_rows = (
-                eye_L[jnp.asarray(d_common, dtype=jnp.int32), :]
-                if d_common
-                else jnp.zeros((0, L), dtype=base_dt)
-            )
+            d_com_rows = _unit_rows(d_common)
             for u_bra, u_ket, u_common in up_pairs:
-                u_com_rows = (
-                    eye_L[jnp.asarray(u_common, dtype=jnp.int32), :]
-                    if u_common
-                    else jnp.zeros((0, L), dtype=base_dt)
-                )
-                R_dn_bra = R_dn_grid[d_bra, u_bra]
-                R_dn_ket = R_dn_grid[d_ket, u_ket]
-                R_up_bra = R_up_grid[d_bra, u_bra]
-                R_up_ket = R_up_grid[d_ket, u_ket]
-                M_dn = R_dn_bra.conj().T @ R_dn_ket
-                M_up = R_up_bra.conj().T @ R_up_ket
-                phase_fac = (
-                    jnp.exp(1j * (chi_grid[d_ket, u_ket] - chi_grid[d_bra, u_bra]))
-                    if chi_grid is not None
-                    else jnp.asarray(1.0, dtype=base_dt)
-                )
+                u_com_rows = _unit_rows(u_common)
+                rotations, M_dn, M_up, phase_fac = _conditional_overlaps(d_bra, d_ket, u_bra, u_ket)
+                R_dn_bra, R_dn_ket, R_up_bra, R_up_ket = rotations
 
                 d_row_bra = eye_L[i] if i in ctrl_set else R_dn_bra[i].astype(base_dt)
                 d_row_ket = eye_L[j] if j in ctrl_set else R_dn_ket[j].astype(base_dt)
@@ -922,7 +907,7 @@ def total_spin_squared(
         for j in ctrl_sites[idx_a + 1 :]:
             exch_sum = exch_sum + (2.0 * _joint_flip(i, j).real).astype(rdtype)
 
-    # 4. i in A, j in barA (and conjugate j in barA, i in A), batched over all j in barA!
+    # 4. i in A, j in barA (and conjugate j in barA, i in A), batched over all j in barA
     if ctrl_sites and non_ctrl_sites:
         m_bar = len(non_ctrl_sites)
         nc_idx = jnp.asarray(non_ctrl_sites, dtype=jnp.int32)
@@ -931,37 +916,17 @@ def total_spin_squared(
             up_pairs = _control_hop_pairs(non_ctrl_sites[0], i, ctrl_sites, all_bits, bit_to_idx)
             acc = jnp.asarray(0.0, dtype=base_dt)
             for d_bra, d_ket, d_common in dn_pairs:
-                d_com_rows = (
-                    eye_L[jnp.asarray(d_common, dtype=jnp.int32), :]
-                    if d_common
-                    else jnp.zeros((0, L), dtype=base_dt)
-                )
-                d_com_b = jnp.broadcast_to(d_com_rows[None, :, :], (m_bar, len(d_common), L))
+                d_com_b = jnp.broadcast_to(_unit_rows(d_common), (m_bar, len(d_common), L))
                 d_row_bra = jnp.broadcast_to(eye_L[i][None, None, :], (m_bar, 1, L))
                 E_dn_bra = jnp.concatenate((d_row_bra, d_com_b), axis=-2)
 
                 for u_bra, u_ket, u_common in up_pairs:
-                    u_com_rows = (
-                        eye_L[jnp.asarray(u_common, dtype=jnp.int32), :]
-                        if u_common
-                        else jnp.zeros((0, L), dtype=base_dt)
-                    )
-                    u_com_b = jnp.broadcast_to(u_com_rows[None, :, :], (m_bar, len(u_common), L))
+                    u_com_b = jnp.broadcast_to(_unit_rows(u_common), (m_bar, len(u_common), L))
                     u_row_ket = jnp.broadcast_to(eye_L[i][None, None, :], (m_bar, 1, L))
                     E_up_ket = jnp.concatenate((u_row_ket, u_com_b), axis=-2)
 
-                    R_dn_bra = R_dn_grid[d_bra, u_bra]
-                    R_dn_ket = R_dn_grid[d_ket, u_ket]
-                    R_up_bra = R_up_grid[d_bra, u_bra]
-                    R_up_ket = R_up_grid[d_ket, u_ket]
-                    M_dn = R_dn_bra.conj().T @ R_dn_ket
-                    M_up = R_up_bra.conj().T @ R_up_ket
-                    phase_fac = (
-                        jnp.exp(1j * (chi_grid[d_ket, u_ket] - chi_grid[d_bra, u_bra]))
-                        if chi_grid is not None
-                        else jnp.asarray(1.0, dtype=base_dt)
-                    )
-
+                    rotations, M_dn, M_up, phase_fac = _conditional_overlaps(d_bra, d_ket, u_bra, u_ket)
+                    _, R_dn_ket, R_up_bra, _ = rotations
                     E_dn_ket = jnp.concatenate(
                         (R_dn_ket[nc_idx, :][:, None, :].astype(base_dt), d_com_b), axis=-2
                     )
@@ -980,32 +945,3 @@ def total_spin_squared(
     nd_f = jnp.asarray(n_dn, dtype=rdtype)
     nu_f = jnp.asarray(n_up, dtype=rdtype)
     return 0.25 * (nu_f - nd_f) ** 2 + 0.5 * (nu_f + nd_f) - exch_sum
-
-
-def spin_balance_diagnostics(
-    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
-    *,
-    max_exact_control_sites: int = 6,
-) -> SpinBalanceDiagnostics:
-    r"""Exact spin-balance, total-spin $\langle S^2 \rangle$, and 1-RDM idempotency diagnostics."""
-    P_dn, P_up = prelayer_one_body_density(
-        state, max_exact_control_sites=max_exact_control_sites
-    )
-    n_dn_sites = jnp.diagonal(P_dn).real
-    n_up_sites = jnp.diagonal(P_up).real
-    n_dn_tot = jnp.sum(n_dn_sites)
-    n_up_tot = jnp.sum(n_up_sites)
-    sz = 0.5 * (n_up_tot - n_dn_tot)
-    imbalance = jnp.max(jnp.abs(n_up_sites - n_dn_sites)) if n_dn_sites.size > 0 else jnp.zeros_like(sz)
-    s2 = total_spin_squared(state, max_exact_control_sites=max_exact_control_sites)
-    idem_dn = jnp.trace(P_dn - P_dn @ P_dn).real
-    idem_up = jnp.trace(P_up - P_up @ P_up).real
-    return SpinBalanceDiagnostics(
-        n_dn=n_dn_tot,
-        n_up=n_up_tot,
-        sz=sz,
-        spin_imbalance=imbalance,
-        total_spin_squared=s2,
-        one_rdm_idempotency_defect_dn=idem_dn,
-        one_rdm_idempotency_defect_up=idem_up,
-    )

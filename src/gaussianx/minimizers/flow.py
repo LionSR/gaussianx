@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 
 from .. import dynamics
-from ..solvers import SolveResult
+from ..results import SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem
 
 def _resolve_retract_fn(state, retract_fn):

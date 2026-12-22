@@ -24,13 +24,15 @@ import numpy as np
 from jax import Array
 from jax.tree_util import Partial
 
-from ... import minimizers
 from copy import replace
+from ... import fock, minimizers
 from ...gaussian import bosons
 from ...geometry.krylov import eigsh
 from ...geometry.tangent import symmetric_function, whitened_decompose
+from ...observable import tangent as obs_tangent
 from ...quadrature import QuadratureGrid, pchip_interpolate
 from ...results import SolveResult
+from ...vqs import BosonGaussian, Coherent
 from ._numerov import gaussian_scattering_length
 from .landau import gaussian_repulsion_mU
 from .spherical import SphericalBosePolaron, SphericalMomentumGrid, _recoil_coeffs
@@ -111,61 +113,6 @@ def _pchip_amplitudes(k: np.ndarray, w: np.ndarray, V: np.ndarray, cutoff: float
             k_dense, np.concatenate([[0.0], k, [cutoff]]), np.concatenate([np.zeros_like(tail), psi, tail])
         )
     return np.asarray(dense, dtype=np.float64)
-
-
-def spherical_bessel_transform_alias_free(
-    k: np.ndarray | Array,
-    w: np.ndarray | Array,
-    vec: np.ndarray | Array,
-    r_eval: np.ndarray | Array,
-    *,
-    l: int = 0,
-    cutoff: float | None = None,
-    n_ir: int = 1600,
-    n_uv: int = 4401,
-) -> np.ndarray:
-    r"""Alias-free radial spherical-Bessel (Hankel) transform from discrete quadrature modes to real space.
-
-    Maps quadrature-weighted momentum amplitudes $v_i = \sqrt{w_i}\, \psi(k_i)$ to the
-    exact continuum spherical-wave transform
-
-    $$
-    \psi_\ell(r) = \sqrt{\frac{2}{\pi}} \int_0^\Lambda \mathrm{d}k\, k\, j_\ell(k r)\, \psi(k)
-    $$
-
-    by Fritsch–Carlson shape-preserving PCHIP interpolation of $\psi(k) = v_i / \sqrt{w_i}$
-    onto an IR-refined dense momentum grid before integrating against $j_\ell(k r)$.
-    Eliminates coarse-quadrature aliasing ripples at large $r \gg 1/\Delta k$.
-
-    Parameters
-    ----------
-    k, w : Array or ndarray
-        Radial momentum quadrature nodes and positive weights of shape `(Nk,)`.
-    vec : Array or ndarray
-        Quadrature-weighted momentum amplitude(s) of shape `(Nk,)` or `(Nk, m)`.
-    r_eval : Array or ndarray
-        Target radial evaluation points of shape `(Nr,)`.
-    l : int, optional
-        Angular momentum channel $\ell \ge 0$ (default `0`).
-    cutoff : float or None, optional
-        Momentum cutoff $\Lambda$ (defaults to `float(np.sum(w))`).
-    n_ir, n_uv : int, optional
-        Dense momentum sample counts in the IR and UV zones.
-
-    Returns
-    -------
-    ndarray
-        Real-space transform $\psi_\ell(r)$ of shape `(Nr,)` (for 1D `vec`) or `(Nr, m)`.
-    """
-    from scipy.special import spherical_jn
-
-    k_np, w_np = np.asarray(k, dtype=np.float64), np.asarray(w, dtype=np.float64)
-    r_np, v_np = np.asarray(r_eval, dtype=np.float64), np.asarray(vec, dtype=np.float64)
-    lam = float(np.sum(w_np)) if cutoff is None else float(cutoff)
-    k_dense, wk = _dense_hankel_grid(lam, n_ir, n_uv)
-    V_dense = _pchip_amplitudes(k_np, w_np, v_np.reshape((k_np.size, -1)), lam, k_dense)
-    out = (spherical_jn(int(l), np.outer(r_np, k_dense)) * wk) @ V_dense
-    return out.reshape(r_np.shape + v_np.shape[1:])
 
 
 # ---------------------------------------------------------------------------
@@ -453,7 +400,7 @@ class BeyondBogoliubovBosePolaron:
         self._kk = np.outer(self.k, self.k)
         self.mult, self._ls, self._c_up, self._c_dn = _recoil_coeffs(self.l_max)
 
-        # Invariant unit momentum-space kernels (reused across with_params sweeps!):
+        # Invariant unit momentum-space kernels (reused across with_params sweeps):
         self._f_unit = (
             (math.sqrt(math.pi) * self.L_g / (2.0 * math.sqrt(2.0)))
             * np.sqrt(self.w)
@@ -611,16 +558,10 @@ class BeyondBogoliubovBosePolaron:
         r"""BEC Fermi-like density wavenumber $k_n = (6\pi^2 n_0)^{1/3}$."""
         return float((6.0 * (math.pi**2) * self.n0) ** (1.0 / 3.0)) if self.n0 > 0.0 else 0.0
 
-    @property
-    def E_n(self) -> float:
-        r"""Characteristic BEC energy scale $E_n = k_n^2 / (2 m)$ (`2306.09075` Fig. 2)."""
-        kn = self.k_n
-        return float(kn * kn / (2.0 * self.m)) if kn > 0.0 else 0.0
-
     def _jax_static_buffers(self) -> tuple[Array, Array, Array, Array, Array, Array]:
         bufs = self._jax_static_slot[0]
         if bufs is None:
-            j = lambda x: jnp.asarray(x, dtype=jnp.float64)  # noqa: E731
+            j = lambda x: jnp.asarray(x, dtype=jnp.float64)
             bufs = (j(self.mult), j(self._ls), j(self.T), j(self.T_phi), j(self.K_unit), j(self.W_pair_unit))
             self._jax_static_slot[0] = bufs
         return bufs
@@ -632,7 +573,7 @@ class BeyondBogoliubovBosePolaron:
             # "GSU" keeps the uncorrelated-bath (no anomalous U_2/U_3) energy with unrenormalized U.
             born = gs_mode == "GS" and self.hybrid_born
             mult_j, ls_j, T_j, T_phi_j, K_unit_j, W_pair_unit_j = self._jax_static_buffers()
-            j = lambda x: jnp.asarray(x, dtype=jnp.float64)  # noqa: E731
+            j = lambda x: jnp.asarray(x, dtype=jnp.float64)
             self._jax_params[gs_mode] = _BBParams(
                 E0=j(self.E0),
                 n0=j(self.n0),
@@ -654,22 +595,6 @@ class BeyondBogoliubovBosePolaron:
         return self._jax_params[gs_mode]
 
     # --- Pure-JAX GS energy and compiled AD fields ---
-
-    def gs_energy_jax(self, phi: Array, G: Array, F: Array) -> Array:
-        r"""Exact beyond-Bogoliubov Gaussian energy $\langle \mathrm{GS} | H | \mathrm{GS} \rangle$ in JAX (`2306.09075` Eq. 88)."""
-        return _gs_energy_jax(phi, G, F, self._params_jax())
-
-    def gs_energy_and_fields(
-        self, phi: np.ndarray | Array, G: np.ndarray | Array, F: np.ndarray | Array
-    ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-        r"""Return `(E_tot, eta, E_mat, D_mat)` via compiled `jax.value_and_grad(gs_energy_jax)`."""
-        E_tot, eta, E_mat, D_mat = _gs_energy_and_fields_jit(
-            jnp.asarray(phi, dtype=jnp.float64),
-            jnp.asarray(G, dtype=jnp.float64),
-            jnp.asarray(F, dtype=jnp.float64),
-            self._params_jax(),
-        )
-        return float(E_tot), np.asarray(eta, dtype=np.float64), np.asarray(E_mat, dtype=np.float64), np.asarray(D_mat, dtype=np.float64)
 
     # --- Real-space radial bath density profiles rho(r) & dN/dR (2306.09075 Eq. (13)) ---
 
@@ -715,7 +640,12 @@ class BeyondBogoliubovBosePolaron:
         n_ir: int = 1600,
         n_uv: int = 4401,
     ) -> dict[str, np.ndarray]:
-        r"""Evaluate alias-free radial density $\rho(r)$ and $\mathrm{d}N/\mathrm{d}R$ on `r_eval` via PCHIP Bessel quadrature."""
+        r"""Radial density $\rho(r)$ and $\mathrm{d}N/\mathrm{d}R$ on `r_eval`, without aliasing at large $r$.
+
+        The amplitudes $v_i = \sqrt{w_i}\, \psi(k_i)$ are interpolated (PCHIP) onto a dense momentum grid before
+        $\psi_\ell(r) = \sqrt{2/\pi} \int_0^\Lambda \mathrm{d}k\, k\, j_\ell(k r)\, \psi(k)$ is integrated, so that the node
+        spacing of the quadrature grid causes no ripples at $r \gg 1/\Delta k$.
+        """
         r_np = np.asarray(r_eval, dtype=np.float64)
         cutoff = float(self.grid.cutoff)
         k_dense, wk = _dense_hankel_grid(cutoff, n_ir, n_uv)
@@ -1263,26 +1193,6 @@ class BeyondBogoliubovBosePolaron:
             "N_bwd": N_bwd,
         }
 
-    def solve_all_ansatze(
-        self,
-        *,
-        cs_mode: str = "CS1",
-        gs_init: tuple[np.ndarray, np.ndarray] | None = None,
-        gs_cluster_init: tuple[np.ndarray, np.ndarray] | None = None,
-        include_cluster_branch: bool = False,
-        de_init: np.ndarray | None = None,
-        de_max_iter: int = 120,
-    ) -> dict[str, dict]:
-        """Solve Coherent, Correlated Gaussian, and 0/1/2-excitation DE side-by-side on the same basis & Hamiltonian."""
-        out = {
-            "CS": self.solve_coherent(mode=cs_mode),
-            "GS": self.solve_gaussian(init=gs_init, branch="polaron"),
-            "DE": self.solve_double_excitation(init_vec=de_init, max_iter=de_max_iter),
-        }
-        if include_cluster_branch:
-            out["GS_cluster"] = self.solve_gaussian(init=gs_cluster_init, branch="cluster")
-        return out
-
 
 # ---------------------------------------------------------------------------
 # Zero-density exact H_1 (+) H_2 tangent equivalence theorem
@@ -1311,10 +1221,6 @@ def verify_zero_density_tangent_equivalence(
     s2: np.ndarray | None = None,
 ) -> dict[str, float | int | np.ndarray]:
     r"""Verify the zero-density $T_0 \mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$ tangent equivalence theorem."""
-    from ... import fock
-    from ...observable import tangent as obs_tangent
-    from ...vqs import BosonGaussian, Coherent
-
     M = int(H_vac.omega.shape[0])
     n_pairs = M * (M + 1) // 2
     times_arr = np.linspace(0.0, 8.0, 81, dtype=np.float64) if times is None else np.asarray(times, dtype=np.float64)
@@ -1462,6 +1368,6 @@ def verify_zero_density_tangent_equivalence(
 __all__ = [
     "BeyondBogoliubovBosePolaron",
     "gaussian_attraction_mug",
-    "spherical_bessel_transform_alias_free",
+    "spherical_bessel_j",
     "verify_zero_density_tangent_equivalence",
 ]

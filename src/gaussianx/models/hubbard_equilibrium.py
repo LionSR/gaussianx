@@ -10,13 +10,14 @@ solution to the Néel solution for repulsion on a bipartite lattice.
 from __future__ import annotations
 
 from copy import replace
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from itertools import product
 from math import prod
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from .. import minimizers, solvers
@@ -618,10 +619,6 @@ def _frob_bound(matrix):
 
 def _real_inputs(h, attraction, data, *, pair):
     """Validate a real one-particle matrix and trial fields as decimals."""
-    from decimal import InvalidOperation
-
-    import numpy as np
-
     H, z = np.asarray(h, dtype=object), np.asarray(data, dtype=object)
     if H.ndim != 2 or not len(H) or H.shape[0] != H.shape[1]:
         raise ValueError("Require a nonempty square matrix.")
@@ -647,7 +644,6 @@ def _real_inputs(h, attraction, data, *, pair):
 
 def _spectrum(matrix):
     """Bound the defect relative to an exactly orthogonal diagonalization."""
-    import numpy as np
     from flint import arb, arb_mat
 
     values, columns = np.linalg.eigh(np.asarray(matrix.tolist(), dtype=float))
@@ -676,7 +672,6 @@ def _spectrum(matrix):
 
 def _gram_bound(gram):
     """Propose an upper bound and verify it after a change of basis."""
-    import numpy as np
     from flint import arb, arb_mat
 
     mid = np.asarray(gram.tolist(), dtype=float)
@@ -766,7 +761,6 @@ def trapped_gaussian_bounds(
         If the gap, contraction or positive particle number cannot be
         proved. Failure of this test makes no statement about optimality.
     """
-    import numpy as np
     from flint import arb, arb_mat, ctx
     from scipy.sparse.csgraph import connected_components
 
@@ -1007,7 +1001,6 @@ def geminal_energy_bounds(h, u: str, state: CollinearGeminals) -> GeminalEnergy:
     GeminalEnergy
         Outward bounds and the larger of the two frame defects.
     """
-    import numpy as np
     from flint import arb, arb_mat, ctx
 
     n = 2 * len(state.occupied)

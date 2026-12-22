@@ -25,7 +25,7 @@ pools the stored shards:
 from __future__ import annotations
 
 import argparse
-from functools import lru_cache, partial
+from functools import partial, cache
 import json
 import math
 import time
@@ -185,7 +185,7 @@ class MinvarPoint(Config):
     max_steps: int = 20000
 
 
-@lru_cache(maxsize=None)
+@cache
 def _minvar_starts(L: int):
     seeds, taus, seed0 = MINVAR_STARTS[L]
     return _sample_it_states(TVLatticeSpec(L, L, J=1.0, V=1.0), n_seeds=seeds, taus=np.array(taus), seed0=seed0)
@@ -545,7 +545,7 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
         U_use = U_sel_all
         idx_use = idx_all
         S_full, H_full, H2_full = build_krylov_gram_matrices(U_use, spec4, chunk_size=32)
-        # Precompute Fock vectors of the selected basis ONCE for Fig. 3 LDOS
+        # Precompute Fock vectors of the selected basis once for Fig. 3 LDOS
         fock_basis = np.stack([_slater_vector(U_use[b_i], spec4) for b_i in range(m_cap)], axis=0)
 
         for ti, tm in enumerate(t_max_ldos):
@@ -644,7 +644,7 @@ def compute_krylov_figs(ed: Spectrum, force: bool = False, cluster: bool = False
         E_h = np.asarray(E_h)
         q_h = (E_h - eg0_l) / max(emax_l - eg0_l, 1e-9)
 
-        # Share ONE trajectory and ONE Gram matrix build per (L, q) for BOTH Fig. 8 and Fig. 10!
+        # Share one trajectory and one Gram matrix build per (L, q) for both Fig. 8 and Fig. 10
         var8 = np.zeros((4, len(t_fig8)))
         t10 = np.array([0.1, 0.3, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0]) if L == 8 else np.array(
             [0.1, 0.3, 0.5, 1.0, 2.0, 4.0, 10.0, 20.0]
@@ -747,7 +747,7 @@ def compute_canonical_figs(ed: Spectrum, force: bool = False, cluster: bool = Fa
     t0 = time.perf_counter()
     out: dict[str, np.ndarray] = {}
 
-    # 1. Thermal mean-field up to FULL L=18 for BOTH V/J=1 and V/J=2 (super fast: ~10s total!)
+    # 1. Thermal mean-field up to full L=18 for both V/J=1 and V/J=2 (about 10 s in total)
     L_mf_list = [4, 6, 8, 10, 12, 14, 16, 18]
     T_v1_wide = np.array([0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.64, 0.66, 0.67, 0.68, 0.72, 0.80, 0.90, 1.05, 1.25])
     T_v1_crit_mf = np.linspace(0.52, 0.74, 23)

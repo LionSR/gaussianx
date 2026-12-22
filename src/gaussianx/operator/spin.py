@@ -7,7 +7,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..group import su2
+from ..geometry import spin_cartan
+from ..group import su2, sun
 from ..lattice import Coupling, Lattice, PeriodicLattice, coupling_matrix, site_values
 from ..transformations import CartanPhase
 from ..vqs import ClusterState, SpinCoherent, ThermalSpinCoherent, TransformedState
@@ -192,8 +193,6 @@ class SpinHamiltonian:
             tr = state.transformation
             if isinstance(ref, (SpinCoherent, ThermalSpinCoherent)):
                 if ref.spin == 0.5 and self.pauli:
-                    from ..geometry import spin_cartan
-
                     sx, sy, sz = ref.spin_expectations().T
                     s_plus = sx + 1j * sy
                     if tr.ell is not None:
@@ -239,7 +238,7 @@ class SpinHamiltonian:
         raise TypeError(f"SpinHamiltonian does not support state of type {type(state).__name__}.")
 
     def _energy_cluster(self, ref: ClusterState, tr: CartanPhase | None) -> Array:
-        r"""Exact energy on partitioned 2-spin pair clusters ($d_c = 4$, PRD Study B)."""
+        r"""Exact energy on partitioned 2-spin pair clusters ($d_c = 4$)."""
         N_c, _, d_c = ref.charges.shape
         if d_c != 4:
             raise ValueError(f"SpinHamiltonian cluster evaluation expects pair clusters d_c=4, got {d_c}.")
@@ -272,8 +271,6 @@ class SpinHamiltonian:
                 for b in range(3):
                     H_loc = H_loc - self.J[i0, i1, a, b] * (local_ops[0][a] @ local_ops[1][b])
             total = total + eval_1(c_idx, H_loc)
-
-        from ..group import sun
 
         for c1 in range(N_c):
             for c2 in range(c1 + 1, N_c):

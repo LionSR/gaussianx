@@ -177,7 +177,7 @@ def test_realtime_td_ngsmps_n2_n4_and_n16_smoke():
         np.testing.assert_allclose(td2.n_local[:, 0], ex2.n_local[:, 0], atol=0.03)
 
         # 2. N=4 strong coupling g = 2*pi*6 kHz (two negative modes delta_0, delta_1 < 0):
-        #    TD-NGSMPS stays physical & tracks exact Fock while HP diverges past -1 by t = 50 us!
+        #    TD-NGSMPS stays physical & tracks exact Fock while HP diverges past -1 by t = 50 us
         s4 = rh.rabi_hubbard_ion_chain(
             (6.536, 6.113, 6.536), 2.4607, 31.28, -27.28, rh.TWO_PI * 6.0
         )

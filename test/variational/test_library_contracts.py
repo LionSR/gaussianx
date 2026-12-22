@@ -26,14 +26,26 @@ FORBIDDEN_TOP_LEVEL = {
     "quspin",
     "lrux",
 }
-LAYER0_PACKAGES = {"dynamics", "results", "geometry", "group", "lattice", "quadrature", "gaussian"}
-LAYER0_FORBIDDEN = {"vqs", "operator", "driver", "fock", "models", "observable", "tn", "ed"}
-LAYER1_PACKAGES = {"vqs", "transformations"}
-LAYER1_TOP_FORBIDDEN = {"operator", "driver", "fock", "observable", "models", "tn", "ed"}
-LAYER2_FORBIDDEN = {"driver", "fock", "observable", "models", "tn", "ed"}
+# A module imports only packages listed before its own. Packages that are not listed are optional
+# adapters, which no other package imports.
+PACKAGE_ORDER = (
+    *("_jit", "_lattice", "results", "lattice", "group", "quadrature", "geometry", "dynamics", "gaussian"),  # Layer 0
+    *("_state", "_words", "transformations", "vqs"),  # Layer 1
+    "operator",  # Layer 2
+    *("solvers", "minimizers", "driver", "fock", "observable", "plotting"),  # Layer 3
+    *("experiment", "models"),  # Layer 4
+)
+# Library imports inside a function, each breaking a cycle that a module-level import would close.
+DEFERRED_IMPORTS = {
+    # The evaluator of an operator word contracts every state, and the states contract words.
+    ("_words", "operator.contraction"),
+    # An operator in a moving frame applies its transformation, which compiles its generators.
+    ("fock.compile", "fock.lift"),
+    # Fock-basis rotations distinguish the two references that they accept.
+    ("transformations.fock_unitary", "vqs.slater"),
+}
 DRIVER_FORBIDDEN = {"fock", "observable", "models", "tn", "ed"}
 FOCK_FORBIDDEN = {"driver", "observable", "models", "tn", "ed"}
-OBSERVABLE_FORBIDDEN = {"models", "tn", "ed"}
 TN_FORBIDDEN = {"driver", "models", "observable", "ed"}
 ED_FORBIDDEN = {"driver", "observable", "models", "tn"}
 
@@ -96,21 +108,6 @@ def test_strict_dag_and_forbidden_imports():
         if bad_ext:
             violations.append(f"{rel}: forbidden top-level import {sorted(bad_ext)}")
 
-        if subpkg in LAYER0_PACKAGES:
-            bad = all_imports & LAYER0_FORBIDDEN
-            if bad:
-                violations.append(f"{rel} (Layer 0): forbidden import {sorted(bad)}")
-
-        if subpkg in LAYER1_PACKAGES:
-            bad = top_imports & LAYER1_TOP_FORBIDDEN
-            if bad:
-                violations.append(f"{rel} (Layer 1 top-level): forbidden import {sorted(bad)}")
-
-        if subpkg == "operator":
-            bad = all_imports & LAYER2_FORBIDDEN
-            if bad:
-                violations.append(f"{rel} (Layer 2): forbidden import {sorted(bad)}")
-
         if subpkg == "driver":
             bad = all_imports & DRIVER_FORBIDDEN
             if bad:
@@ -120,11 +117,6 @@ def test_strict_dag_and_forbidden_imports():
             bad = all_imports & FOCK_FORBIDDEN
             if bad:
                 violations.append(f"{rel} (fock): forbidden import {sorted(bad)}")
-
-        if subpkg == "observable":
-            bad = all_imports & OBSERVABLE_FORBIDDEN
-            if bad:
-                violations.append(f"{rel} (observable): forbidden import {sorted(bad)}")
 
         if subpkg == "tn":
             bad = all_imports & TN_FORBIDDEN
@@ -141,6 +133,42 @@ def test_strict_dag_and_forbidden_imports():
             violations.append(f"{rel} (core): forbidden import of optional leaf package ['ed']")
 
     assert not violations, "Architecture DAG violations:\n" + "\n".join(violations)
+
+
+def _library_imports(path: Path):
+    """Yield `(target, name, at_module_level)` for each name that `path` imports from the library."""
+    package = path.relative_to(SRC_ROOT).parent.parts
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            base = package[: len(package) - node.level + 1]
+            for alias in node.names:
+                target = (*base, node.module) if node.module else (*base, alias.name)
+                yield ".".join(target), alias.name, node in tree.body
+
+
+def test_library_imports_follow_the_package_order():
+    """Imports point to earlier packages, sit at module level unless they break a cycle, and use public names."""
+    rank = {name: position for position, name in enumerate(PACKAGE_ORDER)}
+    violations, deferred = [], set()
+    for path in sorted(SRC_ROOT.rglob("*.py")):
+        module = ".".join(path.relative_to(SRC_ROOT).with_suffix("").parts)
+        if module == "__init__":
+            continue
+        own = module.split(".")[0]
+        for target, name, at_module_level in _library_imports(path):
+            other = target.split(".")[0]
+            if (module, target) in DEFERRED_IMPORTS and not at_module_level:
+                deferred.add((module, target))
+                continue
+            if not at_module_level:
+                violations.append(f"{module}: imports {target} inside a function")
+            if other != own and rank.get(other, len(rank)) >= rank.get(own, len(rank)):
+                violations.append(f"{module}: imports {target}, which is not in an earlier package")
+            if other != own and name.startswith("_") and target != name:
+                violations.append(f"{module}: imports the private name {name} of {target}")
+    assert not violations, "Import violations:\n" + "\n".join(violations)
+    assert deferred == DEFERRED_IMPORTS, f"Remove unused entries: {sorted(DEFERRED_IMPORTS - deferred)}"
 
 
 def _sample_states():

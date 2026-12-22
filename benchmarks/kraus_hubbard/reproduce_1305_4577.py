@@ -23,7 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, plotting
-from gaussianx.solvers import SolveResult
+from gaussianx.results import SolveResult
 from gaussianx.models import kraus_hubbard as kh
 from gaussianx.models.hubbard_fgs import align_spin_sz_zero, spin_spiral_determinant
 from gaussianx.observable import pairing_witness, geminal_pairing

@@ -466,7 +466,7 @@ def render_fig6(data: dict[str, np.ndarray]) -> None:
             ax6a.plot(xs_line, ys_line, color=col, lw=1.55, label=f"{aB:.1f}")
         ax6a.set_xscale("log")
         ax6a.set_xlim(1e-6, 1e-2)
-        ax6a.set_ylim(0.0, -0.92)  # Inverted y-axis matching published Fig. 6!
+        ax6a.set_ylim(0.0, -0.92)  # Inverted y-axis matching published Fig. 6
         ax6a.set_xlabel(r"$n_0 L_g^3$", fontsize=10)
         ax6a.set_ylabel(r"$a^{-1} L_g$", fontsize=10)
         ax6a.text(0.04, 0.95, "a)", transform=ax6a.transAxes, ha="left", va="top", fontsize=10)

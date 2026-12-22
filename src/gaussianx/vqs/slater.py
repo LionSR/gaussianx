@@ -12,7 +12,7 @@ from .._state import VariationalState, gaussian_noise_like
 from ..gaussian import canonical, fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal, wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize
-from ._base import _EnergyState, _ProjectedFlow, _PureState
+from ._base import EnergyState, ProjectedFlow, PureState
 
 
 def _project_unitary(V: Array, Z: Array) -> Array:
@@ -60,7 +60,7 @@ def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SpinSlater(_PureState, _ProjectedFlow):
+class SpinSlater(PureState, ProjectedFlow):
     r"""Two independent occupied orbital frames at fixed $(N_\downarrow, N_\uparrow)$ without pairing.
 
     Each real or complex matrix has shape `(n_sites, n_spin)` with orthonormal
@@ -218,7 +218,7 @@ class CanonicalSpinSample(NamedTuple):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class CanonicalSpinSlater(_EnergyState):
+class CanonicalSpinSlater(EnergyState):
     r"""Canonical (fixed-count) spin-separated fermionic thermal reference state.
 
     Represents the product density operator $\rho_0 = \rho_{0,\downarrow} \otimes \rho_{0,\uparrow}$
@@ -500,8 +500,8 @@ class CanonicalSpinSlater(_EnergyState):
         if h.ndim != 2 or h.shape[0] != h.shape[1]:
             raise ValueError(f"Expected square 2D h_mat, got shape {h.shape}.")
         N = h.shape[0]
-        nd = canonical._validate_count(n_dn, N, name="n_dn")
-        nu = canonical._validate_count(n_up, N, name="n_up")
+        nd = canonical.validate_count(n_dn, N, name="n_dn")
+        nu = canonical.validate_count(n_up, N, name="n_up")
         h_sym = 0.5 * (h + h.conj().mT)
         eps, V = jnp.linalg.eigh(h_sym)
         x = beta * eps
@@ -527,11 +527,11 @@ class CanonicalSpinSlater(_EnergyState):
         (mapped onto occupied down sites by the conditional permutation) and $0$
         to slots $n_\downarrow, \dots, L - 1$.
         """
-        L = canonical._to_index(n_sites, "n_sites")
+        L = canonical.to_index(n_sites, "n_sites")
         if L < 0:
             raise ValueError(f"n_sites must be non-negative, got {L}.")
-        nd = canonical._validate_count(n_dn, L, name="n_dn")
-        nu = canonical._validate_count(n_up, L, name="n_up")
+        nd = canonical.validate_count(n_dn, L, name="n_dn")
+        nu = canonical.validate_count(n_up, L, name="n_up")
         bU = jnp.asarray(beta_U)
         if jnp.iscomplexobj(bU) or bU.ndim != 0:
             raise ValueError(

@@ -19,10 +19,20 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..gaussian import transition
 from ..gaussian.fermions import slater_norm_path
 from ..lattice import PeriodicLattice, space_group_perms
 from ..observable import microscope
-from ..observable.thermal import ScaledTrace, Trace, stream_trace, weighted_trace as weighted_trace
+from ..observable.thermal import (
+    ProjectedSpectrum,
+    ScaledTrace,
+    Trace,
+    level_trace,
+    log_boltzmann,
+    stream_trace,
+    weighted_trace,
+)
+from ..operator.contraction import spin_projected_matrices
 from ..operator.hubbard import Hubbard
 
 
@@ -430,8 +440,6 @@ class SpinMultiplets(NamedTuple):
         returns the log multiplicity at zero temperature, as in
         `observable.thermal.level_trace`.
         """
-        from ..observable.thermal import ProjectedSpectrum, level_trace, log_boltzmann
-
         atol = self._gram_floor(atol)
 
         def sector(s, h, values):
@@ -487,8 +495,6 @@ class SpinMultiplets(NamedTuple):
         observables in the rows, in that order. This changes the
         numerator while keeping the same trial spaces and masses.
         """
-        from ..observable.thermal import ProjectedSpectrum, log_boltzmann
-
         if linear_rows is not None and (evaluate_spectrum is not None or self.extra is not None):
             raise ValueError("Use one-sided rows or sandwich matrices with a spectral estimator.")
 
@@ -537,9 +543,6 @@ def spin_multiplets(
     imbalance, for example, can be supplied as `microscope.OneBodySpinScalars`.
     For momentum projection these must also be translation invariant.
     """
-    from ..gaussian import transition
-    from ..operator.contraction import spin_projected_matrices
-
     L = H.hopping.shape[-1]
     if translations.shape != (L, L) or branches.down.shape[-2] != L:
         raise ValueError("Use all translations of the same lattice as the trial states.")
@@ -584,9 +587,6 @@ def neel_multiplets(
     double occupancies by translation invariance after projection. This
     avoids a dense many-body state even for large cells.
     """
-    from ..gaussian import transition
-    from ..operator.contraction import spin_projected_matrices
-
     L = H.hopping.shape[-1]
     if branches.down.shape != branches.up.shape or 2 * branches.down.shape[-1] != L:
         raise ValueError("The trajectories must be spin balanced and half filled.")

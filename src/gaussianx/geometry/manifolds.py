@@ -17,8 +17,6 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm
 
-from ..gaussian.bosons import symplectic_inverse
-from ..gaussian.fermions import cayley_unitary
 from .tangent import qr_orthonormalize, symmetric_function
 
 
@@ -36,6 +34,24 @@ def tree_frob_inner(u: Any, v: Any) -> Array:
     return sum(
         jnp.real(jnp.sum(a.conj() * b)) for a, b in zip(lu, lv, strict=True)
     )
+
+
+def cayley_unitary(K: Array, alpha: float | Array = 1.0) -> Array:
+    r"""Cayley transform $U(\alpha) = (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ for anti-Hermitian `K`."""
+    eye = jnp.eye(K.shape[-1], dtype=K.dtype)
+    a = jnp.asarray(alpha, dtype=K.real.dtype)
+    if a.ndim > 0:
+        a = a[..., None, None]
+    half = (0.5 * a) * K
+    return jnp.linalg.solve(eye - half, eye + half)
+
+
+def symplectic_inverse(S: Array) -> Array:
+    r"""Exact inverse $S^{-1} = -\sigma S^{\mathsf{T}} \sigma$ for $S \in \mathrm{Sp}(2N, \mathbb{R})$."""
+    n = S.shape[-1] // 2
+    A, B = S[..., :n, :n], S[..., :n, n:]
+    C, D = S[..., n:, :n], S[..., n:, n:]
+    return jnp.block([[D.mT, -B.mT], [-C.mT, A.mT]])
 
 
 def retract_orthonormal(Y: Array) -> Array:
@@ -141,6 +157,13 @@ def project_hfb_uv(
     )
     PG = 0.5 * (GW - W @ GW.conj().mT @ W)
     return PG[..., :n, :n], PG[..., n:, :n]
+
+
+def retract_su2(u: Array) -> Array:
+    r"""QR retraction projecting `(..., 2, 2)` complex matrices onto $\mathrm{SU}(2)$ ($u^\dagger u = I$, $\det u = 1$)."""
+    u_unit = qr_orthonormalize(u)
+    det = u_unit[..., 0, 0] * u_unit[..., 1, 1] - u_unit[..., 0, 1] * u_unit[..., 1, 0]
+    return u_unit / jnp.sqrt(det)[..., None, None]
 
 
 def retract_bloch(
@@ -335,11 +358,6 @@ class SymplecticGroupManifold:
         r"""Orthogonal projection of $A$ onto $\mathfrak{sp}(2m, \mathbb{R})$: $\frac{1}{2}(A + \sigma A^{\mathsf{T}} \sigma)$."""
         return 0.5 * (A - symplectic_inverse(A))
 
-    @staticmethod
-    def _inv(M: Array) -> Array:
-        r"""Exact symplectic inverse $M^{-1} = -\sigma M^{\mathsf{T}} \sigma$."""
-        return symplectic_inverse(M)
-
     def retract(self, M: Array) -> Array:
         r"""One Newton–Schulz symplectic polish step $M \mapsto \frac{1}{2}(M - \sigma M^{-\mathsf{T}} \sigma)$ onto $\mathrm{Sp}(2m, \mathbb{R})$."""
         return 0.5 * (M + symplectic_inverse(jnp.linalg.inv(M)))
@@ -499,14 +517,16 @@ __all__ = [
     "OrthogonalGroupManifold",
     "SymplecticGroupManifold",
     "UnitaryGroupManifold",
+    "cayley_unitary",
     "polar_retract",
     "project_grassmann",
     "project_hfb_uv",
-    "qr_orthonormalize",
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",
+    "retract_su2",
     "so_matrix_log",
+    "symplectic_inverse",
     "tree_frob_inner",
     "wirtinger_to_euc",
 ]

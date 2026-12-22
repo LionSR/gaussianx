@@ -7,7 +7,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import gaussianx as ng
 from gaussianx.models import cavity_ferroelectric as cf
 
 

@@ -11,7 +11,7 @@ import pytest
 from scipy.special import zeta
 
 from gaussianx.gaussian import boson_twist, bosons, metaplectic
-from gaussianx.observable import boson_fda
+from gaussianx.observable import boson_fda, fermion_fda
 
 
 def _fock_annihilation(dim: int) -> np.ndarray:
@@ -370,12 +370,12 @@ def test_boson_fda_three_factor_matches_exact_fock_and_metaplectic():
         )
         np.testing.assert_allclose(np.asarray(res_fock.total), exact_fock, atol=1e-11, rtol=1e-11)
 
-        # Must-fail negative control: dropping S_c(t) (using S_0 * S_t alone) fails by O(10^-2)!
+        # Must-fail negative control: dropping S_c(t) (using S_0 * S_t alone) fails by O(10^-2)
         dropped_sc_fock = np.asarray(res_fock.condensate * res_fock.thermal)
         assert float(np.max(np.abs(dropped_sc_fock - exact_fock))) > 0.05
 
         # 2. Coherent-state condensate |alpha_0><alpha_0| (x) rho_th (including non-integer N_0 = 3.5)
-        #    is an exact Gaussian state and matches Layer-0 metaplectic_thermal_trace to ~1e-12!
+        #    is an exact Gaussian state and matches Layer-0 metaplectic_thermal_trace to ~1e-12
         n0_coh = 3.5
         res_coh = boson_fda.boson_fda_ramsey_overlap(
             jnp.asarray(e_i),
@@ -416,7 +416,7 @@ def test_boson_fda_three_factor_matches_exact_fock_and_metaplectic():
         s_mp_coh = metaplectic.metaplectic_thermal_trace(Delta_coh, Gamma_coh, g_batch)
         np.testing.assert_allclose(np.asarray(res_coh.total), np.asarray(s_mp_coh), atol=1e-11, rtol=1e-11)
 
-        # Must-fail negative control for coherent ensemble: dropping S_c fails by O(10^-2)!
+        # Must-fail negative control for coherent ensemble: dropping S_c fails by O(10^-2)
         dropped_sc_coh = np.asarray(res_coh.condensate * res_coh.thermal)
         assert float(np.max(np.abs(dropped_sc_coh - np.asarray(s_mp_coh)))) > 0.01
 
@@ -454,7 +454,7 @@ def test_boson_fda_three_factor_matches_exact_fock_and_metaplectic():
         e_f2 = jnp.array([-0.5 * math.pi, 0.5 * math.pi], dtype=jnp.float64)
         u2 = jnp.array([[1.0, 1.0], [-1.0, 1.0]], dtype=jnp.complex128) / math.sqrt(2.0)
         occ2 = jnp.array([0.0, 0.6], dtype=jnp.float64)
-        t_swap = jnp.asarray(1.0, dtype=jnp.float64)  # scalar times supported too!
+        t_swap = jnp.asarray(1.0, dtype=jnp.float64)  # scalar times supported too
 
         # Analytical swap at t=1: K = [[0, -i], [-i, 0]], M = 1 + n_1, Delta K_00 = -n_1 / (1 + n_1).
         # Fock N_0 = 2: S = (1 / (1 + n_1)) * (-n_1 / (1 + n_1))^2 = n_1^2 / (1 + n_1)^3.
@@ -474,7 +474,7 @@ def test_boson_fda_three_factor_matches_exact_fock_and_metaplectic():
             atol=1e-13,
         )
 
-        # 5. jax.jit + jax.vmap over traced thermal occupations (no host sync!).
+        # 5. jax.jit + jax.vmap over traced thermal occupations (no host sync).
         occ_batch = jnp.stack([jnp.asarray(occ), 0.5 * jnp.asarray(occ)], axis=0)
         vmapped = jax.jit(
             jax.vmap(
@@ -564,7 +564,7 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         )
         sigma = 0.08
         om_grid = jnp.linspace(-8.0, 8.0, 4001, dtype=jnp.float64)
-        a_inj = boson_fda.boson_fda_rf_spectrum(t_grid, s_grid, om_grid, gaussian_sigma=sigma)
+        a_inj = fermion_fda.fda_rf_spectrum(t_grid, s_grid, om_grid, gaussian_sigma=sigma)
 
         norm = float(jnp.trapezoid(a_inj, om_grid) / (2.0 * math.pi))
         np.testing.assert_allclose(norm, 1.0, atol=2e-3, rtol=0)
@@ -583,9 +583,9 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         norm_ej = float(jnp.trapezoid(a_ej, om_grid) / (2.0 * math.pi))
         np.testing.assert_allclose(norm_ej, 1.0, atol=5e-3, rtol=0)
 
-        # 4. Low-T overflow safety in detailed_balance_free_energy (beta * max(|omega|) = 1200!).
+        # 4. Low-T overflow safety in detailed_balance_free_energy (beta * max(|omega|) = 1200).
         om_cold = jnp.linspace(-6.0, 6.0, 4001, dtype=jnp.float64)
-        t_cold = 0.005  # beta = 200 -> -beta * omega in [-1200, +1200]!
+        t_cold = 0.005  # beta = 200 -> -beta * omega in [-1200, +1200]
         w0 = -1.25
         sig_cold = 0.05
         a_gauss = (2.0 * math.pi / (math.sqrt(2.0 * math.pi) * sig_cold)) * jnp.exp(

@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._words import OperatorSum, OperatorWord, as_operator_sum
 from ..gaussian import boson_twist, fermion_twist, fermions
 from ..geometry.manifolds import retract_bloch
 from ..geometry.tangent import qr_orthonormalize
@@ -49,14 +50,6 @@ def _transition_table(d: int):
     p_idx = jnp.array([0] + [p for p, _ in pairs], dtype=jnp.int32)
     q_idx = jnp.array([0] + [q for _, q in pairs], dtype=jnp.int32)
     return masks, p_idx, q_idx
-
-
-def _as_operator_sum(operator):
-    from ..operator.terms import OperatorSum
-
-    if isinstance(operator, OperatorSum):
-        return operator
-    return OperatorSum((operator,), complex_frame=getattr(operator, "complex_frame", False))
 
 
 @jax.tree_util.register_dataclass
@@ -100,9 +93,7 @@ class LocalRotation(Unitary):
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull a structured `OperatorSum` back through $U_{\mathrm{outer}} = \bigotimes_k u_k$: $O \mapsto U_{\mathrm{outer}}^\dagger O U_{\mathrm{outer}}$."""
-        from ..operator.terms import OperatorSum, OperatorWord
-
-        op = _as_operator_sum(operator)
+        op = as_operator_sum(operator)
         pulled_terms: list[OperatorWord] = []
         constant = jnp.asarray(op.constant)
 
@@ -317,8 +308,6 @@ class CartanPhase(Unitary):
         indices `site` of shape `(B,)` and component indices `choice` of shape `(C,)`, as an
         array of shape `(B, C, *shape[1:])` or `(1, C, *shape[1:])`.
         """
-        from ..operator.terms import OperatorWord
-
         unbatched = word.sites.ndim == 1
         sites = word.sites[None, :] if unbatched else word.sites
         ops = word.ops[None, ...] if unbatched else word.ops
@@ -409,8 +398,6 @@ class CartanPhase(Unitary):
         return self._pull_local(word, table)
 
     def _pull_hopping_matrix(self, word, base_kind: str):
-        from ..operator.terms import OperatorWord
-
         M_s = self.sym_M()
         diag_M = jnp.diagonal(M_s)
         theta_mat = M_s[:, None, :] - M_s[None, :, :]  # (N, N, N)
@@ -432,9 +419,7 @@ class CartanPhase(Unitary):
 
     def pull_terms(self, operator, *, reference=None):
         r"""Pull a structured `OperatorSum` back through $U = U_{\mathrm{outer}} \exp\!\left(-\frac{i}{2} Q^{\mathsf{T}} M Q - i \boldsymbol{\ell}^{\mathsf{T}} Q\right)$."""
-        from ..operator.terms import OperatorSum
-
-        op = _as_operator_sum(operator)
+        op = as_operator_sum(operator)
         if self.outer is not None:
             op = self.outer.pull_terms(op, reference=reference)
 
@@ -677,7 +662,7 @@ class CartanPhase(Unitary):
         clusters: tuple[int, ...],
         ops: tuple[Array, ...],
     ) -> Array:
-        """Exact partitioned-cluster Cartan expectation (PRD Study B)."""
+        """Exact partitioned-cluster Cartan expectation."""
         u1 = None if self.outer is None else self.outer.params
         return sun.cluster_cartan_expect(psi, charges, self.sym_M(), clusters, ops, outer=u1)
 

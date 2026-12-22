@@ -214,21 +214,21 @@ def _pair_kernels(
     return gp, hp, gm, hm
 
 
+def _squeeze_factors(state: BlochBosonGaussian, k_tuple: tuple[int, ...]) -> tuple[Array, Array, Array, Array]:
+    r"""Return $s_p s_q$, its inverse, $s_p / s_q$ and $s_q / s_p$ for $q = k - p$.
+
+    Here $s_p = r_p^{1/2} = ((U_p - V_p) / E_p)^{1/2}$.
+    """
+    s_p = state.u_k + state.v_k
+    s_q = _reflect_shift(s_p, state.shape, k_tuple)
+    return s_p * s_q, 1.0 / (s_p * s_q), s_p / s_q, s_q / s_p
+
+
 def _prep_sector_arrays(state: BlochBosonGaussian, k_tuple: tuple[int, ...]):
     shape = state.shape
-    E_p = state.E_k
-    nu_p = state.nu_k
-    s_p = state.u_k + state.v_k  # r_p^{1/2} = ((U_p - V_p) / E_p)^{1/2}
-    E_q = _reflect_shift(E_p, shape, k_tuple)
-    nu_q = _reflect_shift(nu_p, shape, k_tuple)
-    s_q = _reflect_shift(s_p, shape, k_tuple)
-
-    sp_sq = s_p * s_q
-    inv_sp_sq = 1.0 / sp_sq
-    sp_inv_sq = s_p / s_q
-    inv_sp_sq_cross = s_q / s_p
-    k_flat = _flat_index(k_tuple, shape)
-    return (E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, k_flat)
+    E_p, nu_p = state.E_k, state.nu_k
+    E_q, nu_q = _reflect_shift(E_p, shape, k_tuple), _reflect_shift(nu_p, shape, k_tuple)
+    return (E_p, E_q, nu_p, nu_q, *_squeeze_factors(state, k_tuple), _flat_index(k_tuple, shape))
 
 
 def _assemble_5x5_blocks(
@@ -247,7 +247,7 @@ def _assemble_5x5_blocks(
     C_u = (0.5 * U * x0) * jnp.array([[3.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=cdtype)
 
     M_mat = jnp.zeros((M_z, 5, 5), dtype=cdtype)
-    # Condensate rows (0, 1): zero division by z ± E_k!
+    # Condensate rows (0, 1): zero division by z ± E_k
     M_mat = M_mat.at[:, 0, 0].set(-1j * z_chunk)
     M_mat = M_mat.at[:, 0, 1].set(-(Uk - Vk))
     M_mat = M_mat.at[:, 0, 4].set(-0.5 * U * x0)
@@ -631,7 +631,7 @@ def bh_woodbury_susceptibility(
 
         chi_u = 0.5 * jnp.einsum("a,za->z", f_A, u_sol)
         if const_A:
-            # F_A independent of p -> readout depends ONLY on v̄ = v_sol!
+            # F_A independent of p -> readout depends only on v̄ = v_sol
             FA0 = F_A_p[0]
             chi_cov = 0.25 * (
                 FA0[0, 0] * v_sol[:, 0]
@@ -767,15 +767,15 @@ def _pure_tangent_ops(
     $\tilde{V}_p = \begin{pmatrix} a_p & b_p \\ b_p & -a_p \end{pmatrix}$ symmetric under
     $p \leftrightarrow k - p$. Under the intrinsic energy Hessian $h = -\omega K_k$,
     $K_k$ is strictly skew-adjoint.
+
+    `K_op` applies $K_k$, `omega_op` the symplectic form $\omega$, `P_op` the map
+    $-\omega^{-1}$ on covectors and `h_op` the Hessian $h$. `s_p` and `sp_factors` are the
+    factors of `_squeeze_factors`, and `k_flat` is the flat index of $k$.
     """
     shape = state.shape
     N = state.n_sites
     s_p = state.u_k + state.v_k
-    s_q = _reflect_shift(s_p, shape, k_tuple)
-    sp_sq = s_p * s_q
-    inv_sp_sq = 1.0 / sp_sq
-    sp_inv_sq = s_p / s_q
-    inv_sp_sq_cross = s_q / s_p
+    sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross = _squeeze_factors(state, k_tuple)
     k_flat = _flat_index(k_tuple, shape)
     matvec_raw = bh_momentum_matvec(state, U, k_tuple)
 
@@ -964,7 +964,7 @@ def bh_beliaev_survival(
         W_flat = eval_single(jnp.asarray(t_flat, dtype=dtype))
         return W_flat.reshape(orig_shape)
 
-    # Case 2: Long-time horizon -> exact O(N) Krylov time-stepping with g_skew_tridiagonal!
+    # Case 2: Long-time horizon -> exact O(N) Krylov time-stepping with g_skew_tridiagonal
     # Choose Krylov substep m_step <= min(steps, 68) and dt_safe = 0.58 * m_step / w_max (< 1e-12 err):
     m_step = min(int(steps), 68)
     dt_safe = 0.58 * m_step / max(w_max, 1.0)

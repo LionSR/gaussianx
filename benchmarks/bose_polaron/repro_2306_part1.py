@@ -202,7 +202,7 @@ def compute_fig3() -> dict[str, np.ndarray]:
         out[f"f3_{tag}_E_GS"] = E_GS
 
         if track_cluster:
-            # Locate instability jump and refine a_c^{-1} by bisection!
+            # Locate instability jump and refine a_c^{-1} by bisection
             ratios = np.abs(E_GS[1:]) / np.maximum(np.abs(E_GS[:-1]), 1e-30)
             j_idx = int(np.argmax(ratios))
             lo_a, hi_a = float(inv_a_grid[j_idx]), float(inv_a_grid[j_idx + 1])

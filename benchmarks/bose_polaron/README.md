@@ -44,7 +44,7 @@ Drop `--plot-only` to recompute any figure's numerical dataset from scratch.
 All continuum physics and solvers live in JAX and NumPy, with Bessel functions from SciPy, inside [`src/gaussianx/models/bose_polaron/`](../../src/gaussianx/models/bose_polaron/):
 
 - `SphericalMomentumGrid`: Gauss–Legendre, exponential log-mapped, and composite piecewise Gauss–Legendre radial grids on $[0, \Lambda]$.
-- `SphericalBosePolaron`, `efimov_trimer_threshold`, `solve_vacuum_cluster`, `solve_bose_polaron`, `find_polaron_instability_a`: spherical-wave Bogoliubov + quartic Lee–Low–Pines recoil solvers (`2108.03175`).
+- `SphericalBosePolaron`, `efimov_trimer_threshold`, `solve_vacuum_cluster`, `solve_bose_polaron`, `refine_polaron_instability_a`: spherical-wave Bogoliubov + quartic Lee–Low–Pines recoil solvers (`2108.03175`).
 - `LandauBosePolaron`, `gaussian_repulsion_mU`: analytical Landau beyond-Bogoliubov model (`2306.09075` Sec. 6).
 - `BeyondBogoliubovBosePolaron`, `gaussian_attraction_mug`, `verify_zero_density_tangent_equivalence`: full finite-range $V_{IB} + V_{BB}$ CS / GS / DE solvers (`2306.09075` Figs. 1–8 & App. C Fig. 13) and exact zero-density tangent-space verification.
 - `quench_dynamics`: `BosePolaronQuenchModel` (polaron branches, bound states, dimer at the cutoff), `coherent_quench` (exact propagation of the linear coherent-state equations), `chevy_hamiltonian`, `chevy_levels` and `chevy_quench`, `pair_propagator` and `tmatrix_spectra` (bare and first self-consistent T-matrix, `1604.06469` Figs. 1–4). Spectra use `gaussianx.observable.spectra.absorption`.

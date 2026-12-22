@@ -19,7 +19,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 import math
-from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -29,9 +28,6 @@ import numpy as np
 
 from .. import dynamics, fock
 from ..gaussian import bosons
-from ..lattice import Lattice
-from ..observable.entanglement import boson_mode_renyi_entropy_from_log_nu
-from ..operator import Harmonic
 from ..operator.terms import (
     OperatorSum,
     boson_density_density_word,
@@ -42,35 +38,6 @@ from ..operator.terms import (
 # ---------------------------------------------------------------------------
 # Quadratic bosonic prototype & lattice Hamiltonians
 # ---------------------------------------------------------------------------
-
-
-def single_mode_prototype(
-    kind: Literal["unstable", "stable", "metastable"] = "unstable",
-    *,
-    omega: float = 1.0,
-) -> tuple[Array, Array]:
-    r"""Return `(h_b, K)` for the three single-mode quadratic prototypes of `1710.04279` Sec. II.A.
-
-    - ``"unstable"``: inverted harmonic oscillator $\hat{H} = \frac{1}{2}(\hat{p}^2 - \omega^2 \hat{q}^2)$
-      with real eigenvalues $\pm \omega$.
-    - ``"stable"``: harmonic oscillator $\hat{H} = \frac{1}{2}(\hat{p}^2 + \omega^2 \hat{q}^2)$
-      with purely imaginary eigenvalues $\pm i\omega$.
-    - ``"metastable"``: free particle $\hat{H} = \frac{1}{2}\hat{p}^2$ with a single $2 \times 2$
-      nilpotent Jordan block $K = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix}$ (correcting the
-      $h = \mathrm{diag}(1, 0)$ typo in `1710.04279` Sec. II.A item (c)).
-    """
-    w2 = float(omega) ** 2
-    if kind == "unstable":
-        h_b = jnp.array([[-w2, 0.0], [0.0, 1.0]], dtype=jnp.float64)
-    elif kind == "stable":
-        h_b = jnp.array([[w2, 0.0], [0.0, 1.0]], dtype=jnp.float64)
-    elif kind == "metastable":
-        h_b = jnp.array([[0.0, 0.0], [0.0, 1.0]], dtype=jnp.float64)
-    else:
-        raise ValueError(
-            f"Unknown prototype kind {kind!r}; expected 'unstable', 'stable', or 'metastable'."
-        )
-    return h_b, bosons.apply_sigma(h_b)
 
 
 def two_site_bose_hubbard_quadratic(delta: float) -> tuple[Array, Array]:
@@ -143,97 +110,9 @@ def two_site_bose_hubbard_operator(delta: float, U: float = 0.0) -> OperatorSum:
     return OperatorSum(terms=tuple(words), constant=0.0)
 
 
-def coupled_inverted_oscillators(
-    n_modes: int,
-    *,
-    omega_sq: float = -1.0,
-    coupling: float = 0.5,
-    periodic: bool = True,
-) -> tuple[Array, Array]:
-    r"""Return `(h_b, K)` for a 1D harmonic / Klein–Gordon lattice with mass-squared $\omega^2$.
-
-    $$
-    \hat{H} = \frac{1}{2}\sum_{j=0}^{N-1} \hat{p}_j^2
-      + \frac{1}{2}\sum_{j=0}^{N-1} \omega^2 \hat{q}_j^2
-      + \frac{c}{2}\sum_{\langle i, j \rangle} (\hat{q}_i - \hat{q}_j)^2,
-    $$
-
-    Each neighboring pair contributes one spring.
-
-    - Hyperbolic instability when $\omega^2 < 0$ (all momenta with $\omega^2 + 4 c \sin^2(k/2) < 0$
-      contribute real Lyapunov exponents $\lambda_k = \sqrt{|\omega^2 + 4 c \sin^2(k/2)|}$).
-    - Metastable Jordan dynamics when $\omega^2 = 0$ (zero mode forms a $2 \times 2$ Jordan block,
-      giving $S_A(t) \sim \ln t$).
-    - Stable elliptic oscillations when $\omega^2 > 0$.
-    """
-    n = int(n_modes)
-    if n < 1:
-        raise ValueError(f"n_modes must be >= 1, got {n_modes}.")
-    chain = Lattice.rectangular((n,), pbc=periodic)
-    h_b = Harmonic.from_lattice(chain, omega_sq=omega_sq, coupling=coupling).h_b
-    return h_b, bosons.apply_sigma(h_b)
-
-
-def jordan_metastable_chain(
-    n_modes: int,
-    *,
-    n_jordan: int | None = None,
-    omega_stable: float = 1.0,
-    mixing_angle: float = 0.37,
-) -> tuple[Array, Array]:
-    r"""Return `(h_b, K)` with `n_jordan` generic $2 \times 2$ metastable Jordan blocks and `n_modes - n_jordan` stable modes.
-
-    Constructs diagonal normal modes ($n_J$ free-particle modes $\frac{1}{2}\hat{p}_k^2$
-    and $N - n_J$ harmonic modes $\frac{1}{2}(\hat{p}_k^2 + \omega^2 \hat{q}_k^2)$) and
-    applies a dense symplectic passive beam-splitter rotation $O \oplus O \in \mathrm{Sp}(2N, \mathbb{R}) \cap \mathrm{O}(2N)$
-    so every proper subsystem $A$ with $2 N_A \in [n_J, 2N - n_J]$ is generic and attains
-    exact logarithmic entanglement growth $S_A(t) \sim n_J \ln(t) = \frac{n_{\mathrm{meta}}}{2}\ln(t)$.
-    """
-    n = int(n_modes)
-    if n < 2:
-        raise ValueError(f"n_modes must be >= 2, got {n_modes}.")
-    nj = n if n_jordan is None else int(n_jordan)
-    if not (1 <= nj <= n):
-        raise ValueError(f"n_jordan must lie in [1, {n}], got {nj}.")
-
-    diag_q = np.array(
-        [0.0] * nj + [float(omega_stable) ** 2] * (n - nj), dtype=np.float64
-    )
-    # Deterministic dense orthogonal mixing matrix via Householder/Givens chain.
-    O_mat = np.eye(n, dtype=np.float64)
-    for k in range(n - 1):
-        th = float(mixing_angle) * (1.0 + 0.31 * k)
-        c, s = math.cos(th), math.sin(th)
-        G = np.eye(n, dtype=np.float64)
-        G[k, k], G[k, k + 1] = c, -s
-        G[k + 1, k], G[k + 1, k + 1] = s, c
-        O_mat = G @ O_mat
-    if n >= 3:
-        th = float(mixing_angle) * 1.73
-        c, s = math.cos(th), math.sin(th)
-        G = np.eye(n, dtype=np.float64)
-        G[0, 0], G[0, n - 1] = c, -s
-        G[n - 1, 0], G[n - 1, n - 1] = s, c
-        O_mat = G @ O_mat
-
-    h_q = O_mat @ np.diag(diag_q) @ O_mat.T
-    h_p = np.eye(n, dtype=np.float64)
-    zeros = np.zeros((n, n), dtype=np.float64)
-    h_b = jnp.asarray(np.block([[h_q, zeros], [zeros, h_p]]), dtype=jnp.float64)
-    return h_b, bosons.apply_sigma(h_b)
-
-
 # ---------------------------------------------------------------------------
 # Pair-sector initial states and Gaussian-part covariance builders
 # ---------------------------------------------------------------------------
-
-
-def fock_pair_gaussian_covariance(n_fock: int) -> Array:
-    r"""Exact covariance matrix $\Gamma_0(\varrho_{|n, n\rangle}) = (2 n + 1) I_4$ (`1710.04279` Sec. IV)."""
-    n = int(n_fock)
-    if n < 0:
-        raise ValueError(f"n_fock must be >= 0, got {n_fock}.")
-    return jnp.asarray((2.0 * n + 1.0) * np.eye(4, dtype=np.float64))
 
 
 def pair_sector_gaussian_covariance(coeffs: Array | np.ndarray) -> Array:
@@ -289,40 +168,6 @@ def random_pair_state(
     psi = np.zeros(T + 1, dtype=np.complex128)
     psi[: int(n_max) + 1] = c
     return psi
-
-
-def two_site_analytic_entropy(
-    delta: float,
-    times: Array | Sequence[float] | np.ndarray,
-    *,
-    n_bar: float = 0.0,
-    mu: float = 0.0,
-) -> Array:
-    r"""Closed-form Gaussian entanglement entropy $S_A(t)$ in nats for $\hat{H}(\Delta, 0)$ from $\Gamma_0(\bar{n}, \mu)$.
-
-    Evaluates the single-mode symplectic eigenvalue $\nu_1(t) = 2\bar{n}_1(t) + 1$
-    in log form in all three regimes ($|\Delta| < 1$ stable, $|\Delta| = 1$
-    metastable, $|\Delta| > 1$ unstable) for real $\mu = \langle \hat{a}_1 \hat{a}_2 \rangle$.
-    """
-    t = jnp.asarray(times, dtype=jnp.float64)
-    d = float(delta)
-    diag0 = 2.0 * float(n_bar) + 1.0
-    # nu = diag0 + growth * s(t)^2 with s = t, sin(w t) / w or sinh(lam t) / lam.
-    growth = 2.0 * (d * d * diag0 + 2.0 * d * float(mu))
-    if abs(abs(d) - 1.0) <= 1e-12:
-        log_nu = jnp.log(diag0 + growth * t * t)
-    elif abs(d) < 1.0:
-        w = math.sqrt(1.0 - d * d)
-        log_nu = jnp.log(diag0 + growth * (jnp.sin(w * t) / w) ** 2)
-    else:
-        # sinh(x)^2 = exp(2x) (1 - exp(-2x))^2 / 4 keeps exp(2x) out of the logarithm.
-        lam = math.sqrt(d * d - 1.0)
-        x = lam * jnp.abs(t)
-        decay = jnp.exp(-2.0 * x)
-        log_nu = 2.0 * x + jnp.log(
-            diag0 * decay + 0.25 * growth * (1.0 - decay) ** 2 / (lam * lam)
-        )
-    return boson_mode_renyi_entropy_from_log_nu(log_nu, 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -533,15 +378,10 @@ def find_first_entropy_maximum(
 
 __all__ = [
     "PairSectorTrajectory",
-    "coupled_inverted_oscillators",
     "evolve_pair_sector_trajectory",
     "find_first_entropy_maximum",
-    "fock_pair_gaussian_covariance",
-    "jordan_metastable_chain",
     "pair_sector_gaussian_covariance",
     "random_pair_state",
-    "single_mode_prototype",
-    "two_site_analytic_entropy",
     "two_site_bose_hubbard_operator",
     "two_site_bose_hubbard_quadratic",
     "two_site_full_fock_quench",

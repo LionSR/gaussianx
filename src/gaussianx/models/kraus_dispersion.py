@@ -37,7 +37,6 @@ from ..observable.fermion_rpa import (
     bcs_rpa_susceptibility,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
-    fermion_majorana_tdvp_rhs,
     solve_hubbard_afm,
     solve_hubbard_bcs,
 )
@@ -311,7 +310,7 @@ def kraus_osborne_k_block_modes(
     U_k = (vertex / float(n_sites)) * U_unit
     scale = 4.0 if factor4 else 1.0
 
-    # Precompute index maps and the linear map X_vec -> dH(X_vec) (28 -> 8x8) ONCE.
+    # Precompute index maps and the linear map X_vec -> dH(X_vec) (28 -> 8x8) once.
     idx_i = np.array([p[0] for p in pairs], dtype=np.int32)
     idx_j = np.array([p[1] for p in pairs], dtype=np.int32)
     basis_X = np.zeros((28, 8, 8), dtype=np.float64)
@@ -398,7 +397,7 @@ def _high_symmetry_path_2d(shape: tuple[int, int]) -> tuple[list[tuple[int, int]
     hx, hy = lx // 2, ly // 2
     pts: list[tuple[int, int]] = []
     # Gamma -> X
-    for ix in range(0, hx + 1):
+    for ix in range(hx + 1):
         pts.append((ix, 0))
     # X -> M
     for iy in range(1, hy + 1):
@@ -445,61 +444,38 @@ def hubbard_rpa_path(
         else:
             phase = "paramagnetic"
 
-    n_q = len(pts)
-    w_coll = np.full(n_q, np.nan, dtype=np.float64)
-    w_edge = np.zeros(n_q, dtype=np.float64)
-
     if phase == "afm":
-        state_afm = solve_hubbard_afm(shape, u=u, t=t)
-        w_max = float(2.2 * np.max(state_afm.E_k))
-        w_grid = (
-            np.linspace(0.01, w_max, 220, dtype=np.float64)
-            if omegas_grid is None
-            else np.asarray(omegas_grid, dtype=np.float64)
-        )
-        z_grid = jnp.asarray(w_grid + 1j * eta)
-        spec_phase = np.zeros((n_q, w_grid.size), dtype=np.float64)
-        spec_charge = np.zeros((n_q, w_grid.size), dtype=np.float64)
-        for i, q in enumerate(pts):
-            E_q = np.roll(np.roll(np.asarray(state_afm.E_k), -q[0], axis=0), -q[1], axis=1)
-            w_edge[i] = float(np.min(np.asarray(state_afm.E_k) + E_q))
-            w_coll[i] = afm_spinwave_mode(state_afm, q)
-            K2, chi0 = afm_rpa_woodbury(state_afm, q, z_grid)
-            chi_rpa = jnp.linalg.solve(K2, chi0)
-            spec_phase[i] = np.maximum(np.asarray(chi_rpa[:, 0, 0].imag) / np.pi, 0.0)
-            spec_charge[i] = np.maximum(np.asarray(chi_rpa[:, 1, 1].imag) / np.pi, 0.0)
-        return RPAPathResult(
-            q_indices=pts,
-            q_coords=q_coords,
-            path_s=path_s,
-            tick_positions=tick_pos,
-            tick_labels=tick_labels,
-            omega_collective=w_coll,
-            omega_2qp_edge=w_edge,
-            omegas_grid=w_grid,
-            spectral_phase=spec_phase,
-            spectral_charge=spec_charge,
-            state=state_afm,
-        )
-
-    state_bcs = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
-    w_max = float(max(2.1 * np.max(state_bcs.E_k), 4.0))
+        state = solve_hubbard_afm(shape, u=u, t=t)
+        w_max = float(2.2 * np.max(state.E_k))
+    else:
+        state = solve_hubbard_bcs(shape, u=u, mu=mu, t=t, shifted_interaction=False)
+        w_max = float(max(2.1 * np.max(state.E_k), 4.0))
     w_grid = (
         np.linspace(0.01, w_max, 220, dtype=np.float64)
         if omegas_grid is None
         else np.asarray(omegas_grid, dtype=np.float64)
     )
     z_grid = jnp.asarray(w_grid + 1j * eta)
-    spec_phase = np.zeros((n_q, w_grid.size), dtype=np.float64)
-    spec_charge = np.zeros((n_q, w_grid.size), dtype=np.float64)
+
+    n_q = len(pts)
+    w_coll, w_edge = np.zeros(n_q), np.zeros(n_q)
+    spec_phase, spec_charge = np.zeros((n_q, w_grid.size)), np.zeros((n_q, w_grid.size))
     for i, q in enumerate(pts):
-        w_edge[i] = bcs_rpa_two_qp_edge(state_bcs, q)
-        w_coll[i] = bcs_rpa_collective_mode(state_bcs, q)
-        chi_rpa = bcs_rpa_susceptibility(state_bcs, q, z_grid)
-        # Channel 1 = Goldstone phase, Channel 2 = Charge density (or Channel 3 = Spin-z for u > 0)
-        spec_phase[i] = np.maximum(np.asarray(chi_rpa[:, 1, 1].imag) / np.pi, 0.0)
-        ch_idx = 2 if u < 0.0 else 3
-        spec_charge[i] = np.maximum(np.asarray(chi_rpa[:, ch_idx, ch_idx].imag) / np.pi, 0.0)
+        if isinstance(state, HubbardAFMState):
+            E_q = np.roll(np.roll(np.asarray(state.E_k), -q[0], axis=0), -q[1], axis=1)
+            w_edge[i] = float(np.min(np.asarray(state.E_k) + E_q))
+            w_coll[i] = afm_spinwave_mode(state, q)
+            K2, chi0 = afm_rpa_woodbury(state, q, z_grid)
+            chi_rpa = jnp.linalg.solve(K2, chi0)
+            phase_channel, charge_channel = 0, 1
+        else:
+            w_edge[i] = bcs_rpa_two_qp_edge(state, q)
+            w_coll[i] = bcs_rpa_collective_mode(state, q)
+            chi_rpa = bcs_rpa_susceptibility(state, q, z_grid)
+            # Goldstone phase; charge density for u < 0 and spin-z for u > 0
+            phase_channel, charge_channel = 1, 2 if u < 0.0 else 3
+        for spectrum, ch in ((spec_phase, phase_channel), (spec_charge, charge_channel)):
+            spectrum[i] = np.maximum(np.asarray(chi_rpa[:, ch, ch].imag) / np.pi, 0.0)
     return RPAPathResult(
         q_indices=pts,
         q_coords=q_coords,
@@ -511,7 +487,7 @@ def hubbard_rpa_path(
         omegas_grid=w_grid,
         spectral_phase=spec_phase,
         spectral_charge=spec_charge,
-        state=state_bcs,
+        state=state,
     )
 
 
@@ -524,8 +500,9 @@ def tdvp_rpa_spectra(
     r"""Compare a full Gaussian linearization with all momentum sectors.
 
     For a periodic attractive Hubbard lattice, return the sorted frequencies
-    of the dense tangent calculation, the sorted RPA frequencies, and the
-    diagnostics of `verify_tdvp_rpa_equivalence`. The two arrays each have
+    of the dense tangent calculation, the sorted RPA frequencies, and a
+    dictionary with the stationarity residual, the Kähler defect, and the
+    largest energy and frequency differences. The two arrays each have
     $V(2V-1)$ entries on $V$ sites, counting zero modes. This small-system
     check includes momenta along length-two axes with a single bond.
     """
@@ -562,33 +539,10 @@ def tdvp_rpa_spectra(
     return exact_sorted, rpa_sorted, diagnostics
 
 
-def verify_tdvp_rpa_equivalence(
-    shape: tuple[int, int] = (2, 3),
-    *,
-    u: float = -4.0,
-    mu: float = 1.0,
-) -> dict[str, float]:
-    r"""Return the errors and stationarity diagnostics of `tdvp_rpa_spectra`."""
-    return tdvp_rpa_spectra(shape, u=u, mu=mu)[2]
-
-
 __all__ = [
-    "HubbardAFMState",
-    "HubbardBCSState",
     "KBlockSpectrumResult",
     "RPAPathResult",
-    "afm_rpa_woodbury",
-    "afm_spinwave_mode",
-    "bcs_rpa_collective_mode",
-    "bcs_rpa_sector_spectrum",
-    "bcs_rpa_susceptibility",
-    "bcs_rpa_two_qp_edge",
-    "bcs_rpa_woodbury",
-    "fermion_majorana_tdvp_rhs",
     "hubbard_rpa_path",
     "kraus_osborne_k_block_modes",
-    "solve_hubbard_afm",
-    "solve_hubbard_bcs",
     "tdvp_rpa_spectra",
-    "verify_tdvp_rpa_equivalence",
 ]

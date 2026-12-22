@@ -45,9 +45,7 @@ from .. import fock, quadrature
 from ..operator.terms import OperatorSum, product_word
 from ..transformations.asymptotic_decoupling import (
     ADFrameParams,
-    MultimodeADParams,
     ad_frame_params,
-    multimode_ad_params,
 )
 from ..vqs.gaussian import BosonGaussian
 
@@ -470,16 +468,12 @@ def ad_gaussian_photon_periodic(
 
 
 __all__ = [
-    "ADFrameParams",
     "ADGaussianResult",
     "ADTightBindingParams",
     "MatterBasis",
-    "MultimodeADParams",
-    "ad_frame_params",
     "ad_gaussian_photon_periodic",
     "double_well_cavity_spectrum",
     "double_well_matter_eigenbasis",
-    "multimode_ad_params",
     "periodic_ad_tight_binding_params",
     "periodic_ad_tight_binding_spectrum",
     "periodic_bloch_bands",

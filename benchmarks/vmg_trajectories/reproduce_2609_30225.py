@@ -19,14 +19,11 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
 import dataclasses
 import functools
 import hashlib
 import json
 import math
-import multiprocessing
-import os
 from pathlib import Path
 import time
 
@@ -38,7 +35,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import qutip
 
-from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
+from gaussianx.experiment import process_map, read_arrays, read_rows, write_arrays, write_rows
 from gaussianx.models import vmg_trajectories as vt
 from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL, savefig, style
 
@@ -58,18 +55,8 @@ def _mean_se(per_traj: Array | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _parallel(fn: Callable[..., np.ndarray], *arrays: np.ndarray, workers: int, **kwargs) -> np.ndarray:
     """Apply `fn` to chunks of the leading axis of `arrays` in separate processes and concatenate along it."""
     n_chunks = min(workers, len(arrays[0]))
-    call = functools.partial(fn, **kwargs)
-    if n_chunks == 1:
-        return call(*arrays)
     chunks = [np.array_split(np.asarray(a), n_chunks) for a in arrays]
-    # Spawn, not fork: JAX is multithreaded once initialised. These kernels gain nothing from XLA's intra-op
-    # threads, and one thread pool per worker oversubscribes the cores, so the workers inherit a single-threaded setup.
-    os.environ |= {
-        "OMP_NUM_THREADS": "1",
-        "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
-    }
-    with ProcessPoolExecutor(n_chunks, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return np.concatenate(list(pool.map(call, *chunks)), axis=0)
+    return np.concatenate(list(process_map(functools.partial(fn, **kwargs), *chunks, workers=n_chunks)), axis=0)
 
 
 def _variational_series(
@@ -403,7 +390,7 @@ def compute_fig2ef(*, force: bool = False, cluster: bool = False) -> dict[str, n
     n_traj = 16 if cluster else 6
 
     with jax.enable_x64():
-        # 1. Exact MF and deterministic Bogoliubov Riccati S2 curve (single compile!)
+        # 1. Exact MF and deterministic Bogoliubov Riccati S2 curve (single compile)
         mf_curve = vt.mean_field_dimer_curve(F_mf, U=2.0, zJ=-2.5, Delta=-1.4, gamma=1.0, t_final=220.0, dt=0.01)
         npi_mf = np.asarray(mf_curve["n_pi_dimer"])
         s2_mf = np.asarray(mf_curve["S2_mf"])

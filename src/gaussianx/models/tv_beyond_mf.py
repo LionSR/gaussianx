@@ -11,10 +11,10 @@ $$
 
 including:
 
-1. **Minimum variance at fixed energy:** minimization of $\operatorname{Var}_H(P)$ over the
-   Slater Grassmannian ($P^2 = P$, $\operatorname{Tr} P = N/2$) with $E(P) = E(P_0)$, by L-BFGS
+1. **Minimum variance at fixed energy:** minimization of $\mathrm{Var}_H(P)$ over the
+   Slater Grassmannian ($P^2 = P$, $\mathrm{Tr}\,P = N/2$) with $E(P) = E(P_0)$, by L-BFGS
    in charts of the energy shell.
-2. **Real-time TDVP Krylov Gaussian subspace** $V_\Psi = \operatorname{span}\{|\Psi_G(k\Delta t)\rangle\}$
+2. **Real-time TDVP Krylov Gaussian subspace** $V_\Psi = \mathrm{span}\{|\Psi_G(k\Delta t)\rangle\}$
    with greedy orthogonal filtering ($\|(I - \Pi_\Psi)|\Psi_G^k\rangle\|^2 > \eta_{\mathrm{tol}}$)
    and exact variance-minimizing superposition $|\mu_\Psi\rangle$ from
    $K_\Psi \mathbf{c} = \lambda S \mathbf{c}$ using Layer-2 `hamiltonian_squared_matrix`.
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache, partial
+from itertools import combinations
 import math
 from typing import Any
 
@@ -45,8 +46,10 @@ from ..driver.mcmc import metropolis_scan
 from ..gaussian import fermions, transition
 from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
-from ..lattice import Lattice, PeriodicLattice, dispersion_cubic
-from ..minimizers import ManifoldProblem, SolveResult, minimize
+from ..lattice import Lattice, PeriodicLattice, circulant_matrix, dispersion_cubic
+from ..minimizers import ManifoldProblem, minimize
+from ..results import SolveResult
+from ..observable.mean_field import tanh_over_energy
 from ..observable.thermal import HamiltonianMoments
 from ..operator import OperatorSum, spinless_t_v
 from ..vqs.gaussian_sum import SlaterKet
@@ -131,7 +134,7 @@ def tv_variance_pure(
     J: float | Array = 1.0,
     V: float | Array = 1.0,
 ) -> Array:
-    r"""Exact energy variance $\operatorname{Var}_H(P)$ for a pure Slater 1-RDM ($P^2 = P$) in $O(|E|^2) = O(N^2)$."""
+    r"""Exact energy variance $\mathrm{Var}_H(P)$ for a pure Slater 1-RDM ($P^2 = P$) in $O(|E|^2) = O(N^2)$."""
     N = P.shape[0]
     Q = jnp.eye(N, dtype=P.dtype) - P
     _, h = tv_energy_and_mf(P, adj, J=J, V=V)
@@ -253,7 +256,7 @@ def minimize_variance(
     max_steps: int = 2000,
     grad_tol: float = 1e-6,
 ) -> SolveResult:
-    r"""Minimize $\operatorname{Var}_H(P)$ over Slater determinants with the mean energy of the projector $P_0$.
+    r"""Minimize $\mathrm{Var}_H(P)$ over Slater determinants with the mean energy of the projector $P_0$.
 
     Uses `minimizers.minimize` (L-BFGS) in charts of the Grassmannian that return to the energy
     shell $E(P) = E(P_0)$. The variance has many local minima: compare several `P0`.
@@ -272,22 +275,16 @@ def minimize_variance(
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=64)
-def _build_rt_tdvp_jit(Lx: int, Ly: int, n_steps: int, sub_steps: int):
-    @jax.jit
-    def _run(U_start: Array, adj: Array, dt: Array, J: Array, V: Array) -> Array:
-        def _rhs(U: Array) -> Array:
-            P = U @ U.conj().T
-            _, hm = tv_energy_and_mf(P, adj, J=J, V=V)
-            return -1j * (hm @ U)
+@partial(jax.jit, static_argnames=("n_steps", "sub_steps"))
+def _tdvp_real_time_orbitals(U0, adj, dt, J, V, n_steps, sub_steps) -> Array:
+    def rhs(U: Array) -> Array:
+        return -1j * (tv_energy_and_mf(U @ U.conj().T, adj, J=J, V=V)[1] @ U)
 
-        def _step(U: Array, h: Array) -> Array:
-            return polar_retract(dynamics.rk4_step(_rhs, U, h))
+    def step(U: Array, h: Array) -> Array:
+        return polar_retract(dynamics.rk4_step(rhs, U, h))
 
-        dts = jnp.full((n_steps, sub_steps), dt / sub_steps)
-        return dynamics.record_steps(_step, U_start, dts, lambda U: U)[1]
-
-    return _run
+    dts = jnp.full((n_steps, sub_steps), dt / sub_steps)
+    return dynamics.record_steps(step, U0, dts, lambda U: U)[1]
 
 
 def tdvp_real_time_orbitals(
@@ -301,17 +298,10 @@ def tdvp_real_time_orbitals(
     r"""Evolve orthonormal Slater orbitals $U(t) \in \mathbb{C}^{N \times N_e}$ under real-time TDVP $\dot{U} = -i h(U U^\dagger) U$.
 
     Uses 4th-order RK4 with polar re-orthonormalization preserving $U^\dagger U = I$
-    and mean energy $E(t) = E(0)$. Compiled kernels are cached per `(Lx, Ly, n_steps, sub_steps)`.
+    and mean energy $E(t) = E(0)$.
     """
-    adj = spec.adjacency
-    U_init = jnp.asarray(U0, dtype=jnp.complex128)
-    fn = _build_rt_tdvp_jit(spec.Lx, spec.Ly, int(n_steps), int(sub_steps))
-    return fn(
-        U_init,
-        adj,
-        jnp.asarray(dt, dtype=jnp.float64),
-        jnp.asarray(spec.J, dtype=jnp.float64),
-        jnp.asarray(spec.V, dtype=jnp.float64),
+    return _tdvp_real_time_orbitals(
+        jnp.asarray(U0, dtype=jnp.complex128), spec.adjacency, dt, spec.J, spec.V, int(n_steps), int(sub_steps)
     )
 
 
@@ -524,66 +514,44 @@ def krylov_m2_matrix(U_basis: Array, eta: Array) -> np.ndarray:
     return np.asarray(M_mat, dtype=np.complex128)
 
 
-def krylov_m2_expectation(U_basis: Array, coeffs: Array, eta: Array) -> float:
-    r"""Exact staggered density order parameter $M_2 = \frac{1}{N^2}\langle (\sum_i \eta_i n_i)^2 \rangle$ on a `SlaterKet` superposition."""
-    N = int(U_basis.shape[1])
-    M_mat = krylov_m2_matrix(U_basis, eta)
-    c_np = np.asarray(coeffs, dtype=np.complex128)
-    val = float(np.real(np.vdot(c_np, M_mat @ c_np))) / float(N * N)
-    return val
-
-
 # ---------------------------------------------------------------------------
 # 4. Thermal Gaussian Mean-Field & Canonical iGasampling / rGasampling (Sec. IV)
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=32)
-def _build_thermal_mf_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
-    @jax.jit
-    def _solve(P_init: Array, adj: Array, eta: Array, beta: Array, J: Array, V: Array):
-        def _gibbs(P: Array) -> Array:
-            _, h = tv_energy_and_mf(P, adj, J=J, V=V)
-            evals, evecs = jnp.linalg.eigh(h)
-            occ = jax.nn.sigmoid(-beta * evals)
-            P_new = (evecs * occ[None, :]) @ evecs.T
-            return 0.5 * (P_new + P_new.T)
+@partial(jax.jit, static_argnames=("max_iter", "tol", "mixing"))
+def _thermal_mf_sites(P0, adj, beta, J, V, max_iter, tol, mixing) -> SolveResult:
+    """Self-consistent density matrix in real space."""
 
-        # `max_iter` counts evaluations of the map, the first one included.
-        sol = solvers.fixed_point(
-            _gibbs, P_init, mixing=mixing, tol=tol, max_steps=max_iter - 1
-        )
-        E_fin, _ = tv_energy_and_mf(sol.value, adj, J=J, V=V)
-        M2, m4 = tv_staggered_moments(sol.value, eta)
-        return sol.value, E_fin, M2, m4, sol.residual, sol.steps + 1
+    def gibbs(P: Array) -> Array:
+        _, h = tv_energy_and_mf(P, adj, J=J, V=V)
+        evals, evecs = jnp.linalg.eigh(h)
+        P_new = (evecs * jax.nn.sigmoid(-beta * evals)) @ evecs.T
+        return 0.5 * (P_new + P_new.T)
 
-    return _solve
+    # `max_iter` counts evaluations of the map, the first one included.
+    return solvers.fixed_point(gibbs, P0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
 
 
-@lru_cache(maxsize=32)
-def _build_thermal_bloch_jit(Lx: int, Ly: int, max_iter: int, tol: float, mixing: float):
-    @jax.jit
-    def _solve(seed_order: Array, beta: Array, J: Array, V: Array):
-        eps = dispersion_cubic((Lx, Ly), J=-1.0).reshape(Lx, Ly)
+@partial(jax.jit, static_argnames=("shape", "max_iter", "tol", "mixing"))
+def _thermal_mf_bloch(seed_order, beta, J, V, shape, max_iter, tol, mixing) -> SolveResult:
+    r"""Self-consistent $(n_{\mathbf{k}}, d_{\mathbf{k}})$ of the $2\times2$ Bloch blocks, for even lengths $\ge 4$."""
+    eps = dispersion_cubic(shape, J=-1.0).reshape(shape)
 
-        def _bloch(x: Array) -> tuple[Array, Array, Array]:
-            delta = 4.0 * V * x[0]
-            t_eff = J - V * x[1]
-            Ek = jnp.sqrt(delta**2 + (t_eff * eps) ** 2)
-            ok = Ek > 1e-15
-            th = jnp.where(ok, jnp.tanh(0.5 * beta * Ek) / jnp.where(ok, Ek, 1.0), 0.5 * beta)
-            return delta, t_eff, th
+    def bloch(x: Array) -> tuple[Array, Array, Array]:
+        delta = 4.0 * V * x[0]
+        t_eff = J - V * x[1]
+        Ek = jnp.sqrt(delta**2 + (t_eff * eps) ** 2)
+        return delta, t_eff, tanh_over_energy(Ek, beta)
 
-        def _update(x: Array) -> Array:
-            delta, t_eff, th = _bloch(x)
-            return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
+    def update(x: Array) -> Array:
+        delta, t_eff, th = bloch(x)
+        return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
 
-        x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
-        sol = solvers.fixed_point(_update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
-        delta, t_eff, th = _bloch(sol.value)
-        return 0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th, sol.residual, sol.steps + 1
-
-    return _solve
+    x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
+    sol = solvers.fixed_point(update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
+    delta, t_eff, th = bloch(sol.value)
+    return replace(sol, value=(0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th))
 
 
 def thermal_mf_tv(
@@ -606,58 +574,26 @@ def thermal_mf_tv(
     adj = spec.adjacency
     eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
     Lx, Ly = int(spec.Lx), int(spec.Ly)
-    J_f, V_f, beta_f = float(spec.J), float(spec.V), float(beta)
+    options = {"max_iter": int(max_iter), "tol": float(tol), "mixing": float(mixing)}
 
-    if Lx >= 4 and Ly >= 4 and (Lx % 2 == 0) and (Ly % 2 == 0):
-        fn_k = _build_thermal_bloch_jit(Lx, Ly, int(max_iter), float(tol), float(mixing))
-        n_k, d_k, diff_k, it_k = fn_k(
-            jnp.asarray(seed_order, dtype=jnp.float64),
-            jnp.asarray(beta_f, dtype=jnp.float64),
-            jnp.asarray(J_f, dtype=jnp.float64),
-            jnp.asarray(V_f, dtype=jnp.float64),
-        )
-        g0 = np.real(np.fft.ifft2(np.asarray(n_k)))
-        gQ = np.real(np.fft.ifft2(np.asarray(d_k)))
-        xs = np.repeat(np.arange(Lx), Ly)
-        ys = np.tile(np.arange(Ly), Lx)
-        dx = (xs[:, None] - xs[None, :]) % Lx
-        dy = (ys[:, None] - ys[None, :]) % Ly
-        eta_np = np.asarray(eta)
-        P_fin = jnp.asarray(g0[dx, dy] + eta_np[:, None] * gQ[dx, dy], dtype=jnp.float64)
-        E_fin, _ = tv_energy_and_mf(P_fin, adj, J=J_f, V=V_f)
-        M2, m4 = tv_staggered_moments(P_fin, eta)
-        M2_f, m4_f = float(M2), float(m4)
-        U4 = 1.0 - m4_f / max(3.0 * M2_f * M2_f, 1e-30)
-        return {
-            "P": P_fin,
-            "E": float(E_fin),
-            "M2": M2_f,
-            "m4": m4_f,
-            "U4": float(U4),
-            "residual": float(diff_k),
-            "n_iter": int(it_k),
-        }
-
-    P = jnp.diag(0.5 + seed_order * eta).astype(jnp.float64)
-    fn = _build_thermal_mf_jit(Lx, Ly, int(max_iter), float(tol), float(mixing))
-    P_fin, E_fin, M2, m4, diff_fin, it_fin = fn(
-        P,
-        adj,
-        eta,
-        jnp.asarray(beta_f, dtype=jnp.float64),
-        jnp.asarray(J_f, dtype=jnp.float64),
-        jnp.asarray(V_f, dtype=jnp.float64),
-    )
-    M2_f, m4_f = float(M2), float(m4)
-    U4 = 1.0 - m4_f / max(3.0 * M2_f * M2_f, 1e-30)
+    if Lx >= 4 and Ly >= 4 and Lx % 2 == 0 and Ly % 2 == 0:
+        seed = jnp.asarray(seed_order, dtype=jnp.float64)
+        sol = _thermal_mf_bloch(seed, beta, spec.J, spec.V, (Lx, Ly), **options)
+        g0, gQ = (circulant_matrix(jnp.fft.ifft2(a).real) for a in sol.value)
+        P = g0 + eta[:, None] * gQ
+    else:
+        P0 = jnp.diag(0.5 + seed_order * eta).astype(jnp.float64)
+        sol = _thermal_mf_sites(P0, adj, beta, spec.J, spec.V, **options)
+        P = sol.value
+    M2, m4 = (float(m) for m in tv_staggered_moments(P, eta))
     return {
-        "P": P_fin,
-        "E": float(E_fin),
-        "M2": M2_f,
-        "m4": m4_f,
-        "U4": float(U4),
-        "residual": float(diff_fin),
-        "n_iter": int(it_fin),
+        "P": P,
+        "E": float(tv_energy_and_mf(P, adj, J=spec.J, V=spec.V)[0]),
+        "M2": M2,
+        "m4": m4,
+        "U4": 1.0 - m4 / max(3.0 * M2 * M2, 1e-30),
+        "residual": float(sol.residual),
+        "n_iter": int(sol.steps) + 1,
     }
 
 
@@ -666,47 +602,40 @@ def thermal_mf_tv(
 _IGASAMPLING_CHUNK = 200
 
 
-@lru_cache(maxsize=32)
-def _build_igasampling_jit(Lx: int, Ly: int, n_chains: int, n_steps: int, n_it: int):
-    @jax.jit
-    def _run_mcmc(occ0: Array, master_key: Array, adj: Array, eta: Array, tau: Array, J: Array, V: Array):
-        def _eval_one_fock(occ: Array) -> tuple[Array, Array, Array]:
-            P0 = jnp.diag(occ.astype(jnp.float64))
-            P_fin, log_w = tdvp_imag_time_1rdm(P0, adj, tau_final=tau, n_steps=n_it, J=J, V=V)
-            M2, m4 = tv_staggered_moments(P_fin, eta)
-            return log_w, M2, m4
+@partial(jax.jit, static_argnames=("n_steps", "n_it"))
+def _igasampling_chains(occ0, key, adj, eta, tau, J, V, n_steps, n_it):
+    """Advance every chain of `occ0` by `n_steps` Metropolis steps; return the configurations and the series."""
+    n_chains = occ0.shape[0]
 
-        _eval_batch = jax.vmap(_eval_one_fock)
+    def evaluate(occ: Array) -> tuple[Array, Array, Array]:
+        P0 = jnp.diag(occ.astype(jnp.float64))
+        P_fin, log_w = tdvp_imag_time_1rdm(P0, adj, tau_final=tau, n_steps=n_it, J=J, V=V)
+        return log_w, *tv_staggered_moments(P_fin, eta)
 
-        def _propose_one(occ: Array, key: Array) -> Array:
-            k1, k2 = jax.random.split(key)
-            occ_logits = jnp.where(occ == 1, 0.0, -1e9)
-            emp_logits = jnp.where(occ == 0, 0.0, -1e9)
-            i_rem = jax.random.categorical(k1, occ_logits)
-            j_add = jax.random.categorical(k2, emp_logits)
-            return occ.at[i_rem].set(0).at[j_add].set(1)
+    evaluate = jax.vmap(evaluate)
 
-        log_w0, m2_0, m4_0 = _eval_batch(occ0)
+    @jax.vmap
+    def hop(occ: Array, key: Array) -> Array:
+        k1, k2 = jax.random.split(key)
+        i_rem = jax.random.categorical(k1, jnp.where(occ == 1, 0.0, -1e9))
+        j_add = jax.random.categorical(k2, jnp.where(occ == 0, 0.0, -1e9))
+        return occ.at[i_rem].set(0).at[j_add].set(1)
 
-        def _propose(carry, step_key):
-            occ, log_w, _, _ = carry
-            k_prop, k_acc = jax.random.split(step_key)
-            prop_keys = jax.random.split(k_prop, n_chains)
-            occ_prop = jax.vmap(_propose_one)(occ, prop_keys)
-            lw_p, m2_p, m4_p = _eval_batch(occ_prop)
-            u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
-            return (occ_prop, lw_p, m2_p, m4_p), lw_p - log_w, u, None
+    def propose(carry, step_key):
+        occ, log_w, _, _ = carry
+        k_prop, k_acc = jax.random.split(step_key)
+        occ_new = hop(occ, jax.random.split(k_prop, n_chains))
+        log_w_new, m2, m4 = evaluate(occ_new)
+        u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
+        return (occ_new, log_w_new, m2, m4), log_w_new - log_w, u, None
 
-        def _measure(state, accept, _):
-            return state[2], state[3], accept.astype(jnp.float64)
+    def measure(state, accept, _):
+        return state[2], state[3], accept.astype(jnp.float64)
 
-        keys = jax.random.split(master_key, n_steps)
-        (occ_f, *_), series = metropolis_scan(
-            (occ0, log_w0, m2_0, m4_0), keys, propose=_propose, measure=_measure
-        )
-        return occ_f, series
-
-    return _run_mcmc
+    (occ, *_), series = metropolis_scan(
+        (occ0, *evaluate(occ0)), jax.random.split(key, n_steps), propose=propose, measure=measure
+    )
+    return occ, series
 
 
 def binder_chain_statistics(m2_chain: np.ndarray, m4_chain: np.ndarray) -> dict[str, Any]:
@@ -750,7 +679,7 @@ def igasampling_tv(
     $\pi_\Psi = \|\Psi_G(\beta/2)\|^2 = \exp(-2\int_0^{\beta/2} E(\tau)\,\mathrm{d}\tau)$
     via vectorized parallel Markov chains (half initialized from checkerboard
     order, half from random half-filled Fock states) using single particle–hole
-    hop proposals. Compiled MCMC kernel is cached across temperatures `beta`.
+    hop proposals.
     The per-step series `m2_samples` and `m4_samples` of shape `(n_samples, n_chains)` are returned for
     autocorrelation and burn-in analysis.
     """
@@ -775,12 +704,11 @@ def igasampling_tv(
             occ_init[c, idx] = 1
 
     n_total = int(n_burnin) + int(n_samples)
-    fn = _build_igasampling_jit(spec.Lx, spec.Ly, int(n_chains), min(n_total, _IGASAMPLING_CHUNK), n_it)
-    params = tuple(jnp.asarray(x, dtype=jnp.float64) for x in (tau, spec.J, spec.V))
+    chunk = min(n_total, _IGASAMPLING_CHUNK)
     occ, key, chunks = jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), []
     for _ in range(-(-n_total // _IGASAMPLING_CHUNK)):
         key, sub = jax.random.split(key)
-        occ, series = fn(occ, sub, adj, eta, *params)
+        occ, series = _igasampling_chains(occ, sub, adj, eta, tau, spec.J, spec.V, chunk, n_it)
         chunks.append(np.asarray(series))
     m2_s, m4_s, acc_s = np.concatenate(chunks, axis=1)[:, n_burnin:n_total]
     return {
@@ -845,8 +773,6 @@ def rgasampling_tv_exact_or_mcmc(
     sample_occ_list: list[np.ndarray] = []
     sample_log_mult: list[float] = []
     if N <= 18:
-        from itertools import combinations
-
         edges = spec.lattice.edges()
         states = np.fromiter(
             (sum(1 << i for i in comb) for comb in combinations(range(N), n_occ)),
@@ -932,8 +858,8 @@ __all__ = [
     "binder_chain_statistics",
     "build_krylov_gram_matrices",
     "igasampling_tv",
-    "krylov_m2_expectation",
     "krylov_m2_matrix",
+    "krylov_subspace_dimension",
     "minimize_variance",
     "orbitals_from_1rdm",
     "random_half_filled_slater",

@@ -50,7 +50,7 @@ class QuadratureGrid:
         return int(self.nodes.shape[0])
 
     @classmethod
-    def gauss_legendre(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
+    def gauss_legendre(cls, n: int, a: float = 0.0, b: float = 1.0) -> QuadratureGrid:
         """Single-panel $n$-point Gauss–Legendre quadrature on $[a, b]$."""
         n_int = int(n)
         a_f, b_f = float(a), float(b)
@@ -77,7 +77,7 @@ class QuadratureGrid:
         k_max: float,
         *,
         shift: float = 0.0,
-    ) -> "QuadratureGrid":
+    ) -> QuadratureGrid:
         r"""Exponentially graded Gauss–Legendre quadrature on $[k_{\min}, k_{\max}]$.
 
         Uses the smooth exponential coordinate map
@@ -127,7 +127,7 @@ class QuadratureGrid:
         cls,
         breakpoints: Sequence[float],
         counts: Sequence[int] | int,
-    ) -> "QuadratureGrid":
+    ) -> QuadratureGrid:
         """Composite Gauss–Legendre quadrature over adjacent panels defined by `breakpoints`."""
         bps = [float(x) for x in breakpoints]
         if len(bps) < 2:
@@ -165,7 +165,7 @@ class QuadratureGrid:
         )
 
     @classmethod
-    def uniform_midpoint(cls, n: int, a: float = 0.0, b: float = 1.0) -> "QuadratureGrid":
+    def uniform_midpoint(cls, n: int, a: float = 0.0, b: float = 1.0) -> QuadratureGrid:
         """Uniform $n$-point midpoint rule on $[a, b]$."""
         n_int = int(n)
         a_f, b_f = float(a), float(b)
@@ -179,7 +179,7 @@ class QuadratureGrid:
         return cls(nodes=nodes, weights=weights, domain=(a_f, b_f))
 
     @classmethod
-    def gauss_hermite(cls, n: int, *, normalized: bool = False) -> "QuadratureGrid":
+    def gauss_hermite(cls, n: int, *, normalized: bool = False) -> QuadratureGrid:
         r"""Physicists' $n$-point Gauss–Hermite quadrature on $(-\infty, \infty)$.
 
         With `normalized=False` (default), weights integrate against $e^{-x^2}$
@@ -264,7 +264,7 @@ def pchip_interpolate(xq: Array, x: Array, y: Array) -> Array:
     else:
         same = delta[:-1] * delta[1:] > 0.0
         w1, w2 = 2.0 * h[1:] + h[:-1], h[1:] + 2.0 * h[:-1]
-        safe = lambda v: jnp.where(same, v, 1.0)  # noqa: E731
+        safe = lambda v: jnp.where(same, v, 1.0)
         inner = jnp.where(same, (w1 + w2) / (w1 / safe(delta[:-1]) + w2 / safe(delta[1:])), 0.0)
         d = jnp.concatenate(
             [

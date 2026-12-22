@@ -174,7 +174,7 @@ def run():
     rows.extend([uniform(m.g, nu_star), uniform(g_star, NU)])
     assert max(abs(p["db_dr"]) for p in rows[-2:]) < 1e-8
     print("Local soft mode, not coexistence:", nu_star, g_star)
-    # Condition on ONE plotted ordinate. This is not a zero-source prediction.
+    # Condition on one plotted ordinate. This is not a zero-source prediction.
     target = printed()
     r, _, _ = solvers.zero(
         staggered_pairing, 0.03, 0.04, center, m, target["Dpi"], xtol=1e-11

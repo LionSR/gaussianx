@@ -1,7 +1,6 @@
-r"""$\mathcal{O}(N)$ Woodbury generalized RPA and linearized Majorana TDVP for fermionic lattices (`1205.5113`).
+r"""$\mathcal{O}(N)$ Woodbury generalized RPA of fermionic lattices (`1205.5113`).
 
-Implements the exact linearization of fermionic Gaussian TDVP (Gaussification,
-$\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$) around homogeneous 2D spin-$1/2$
+Linearizes the Gaussian flow of Kraus and Osborne around homogeneous 2D spin-$1/2$
 Hubbard ground states without forming the dense $(2M)^2 \times (2M)^2$ Jacobian:
 
 - **Attractive BCS superfluid & paramagnetic metal:** Exact $4 \times 4$
@@ -16,9 +15,6 @@ Hubbard ground states without forming the dense $(2M)^2 \times (2M)^2$ Jacobian:
   vanishing identically at $\mathbf{Q} = (0, 0)$ and $(\pi, \pi)$ by the AFM
   gap equation and converging to the Heisenberg magnon dispersion
   $2J\sqrt{1 - \gamma_{\mathbf{Q}}^2}$ ($J = 4t^2/u$) at large $u$.
-- **General Majorana TDVP linearization (`1205.5113` Eqs. 1–3):** Exact
-  superoperator on $\mathfrak{so}(2M)$ for arbitrary quartic Majorana
-  Hamiltonians, matching `observable.tangent.linearize` on small lattices.
 """
 
 from __future__ import annotations
@@ -469,58 +465,6 @@ def afm_spinwave_mode(
     )
 
 
-def fermion_majorana_tdvp_rhs(
-    Gamma_maj: Array,
-    T_maj: Array,
-    U_maj: Array,
-) -> Array:
-    r"""Exact Majorana TDVP / Gaussification RHS $\dot{\Gamma} = 4[h^{(6)}(\Gamma), \Gamma]$ (`1205.5113` Sec. II).
-
-    For $H = i\sum_{kl} T_{kl} c_k c_l + \sum_{klmn} U_{klmn} c_k c_l c_m c_n$
-    (real antisymmetric $T$, totally antisymmetric $U$) and $\Gamma_{kl} = \tfrac{i}{2}\langle[c_k, c_l]\rangle$:
-    $h^{(6)}_{kl}(\Gamma) = T_{kl} - 6\sum_{mn} U_{klmn}\Gamma_{mn}$.
-    """
-    h6 = T_maj - 6.0 * jnp.einsum("klmn,mn->kl", U_maj, Gamma_maj)
-    return 4.0 * (h6 @ Gamma_maj - Gamma_maj @ h6)
-
-
-def fermion_majorana_linearized_generator(
-    Gamma0_maj: Array,
-    T_maj: Array,
-    U_maj: Array,
-    *,
-    factor4: bool = True,
-) -> tuple[Array, list[tuple[int, int]]]:
-    r"""Build the linearized Majorana TDVP matrix on $\mathfrak{so}(2M)$ (`1205.5113` Eqs. 2–3).
-
-    With `factor4=True` (physical TDVP), returns the generator of
-    $\dot{\Gamma}_1 = 4[h^{(6)}(\Gamma_0), \Gamma_1] - 24[\mathrm{tr}_2(U\Gamma_1), \Gamma_0]$.
-    With `factor4=False`, omits the overall factor of $4$ to match `1205.5113v1` Eq. (2).
-    """
-    n_maj = int(Gamma0_maj.shape[0])
-    pairs = [(i, j) for i in range(n_maj) for j in range(i + 1, n_maj)]
-    dim = len(pairs)
-    scale = 4.0 if factor4 else 1.0
-    h6 = T_maj - 6.0 * jnp.einsum("klmn,mn->kl", U_maj, Gamma0_maj)
-    idx_i = jnp.asarray([p[0] for p in pairs], dtype=jnp.int32)
-    idx_j = jnp.asarray([p[1] for p in pairs], dtype=jnp.int32)
-
-    def _mat_from_vec(v: Array) -> Array:
-        X = jnp.zeros((n_maj, n_maj), dtype=v.dtype)
-        X = X.at[idx_i, idx_j].set(v)
-        X = X.at[idx_j, idx_i].set(-v)
-        return X
-
-    def _apply_one(v: Array) -> Array:
-        X = _mat_from_vec(v)
-        dH = -6.0 * jnp.einsum("klmn,mn->kl", U_maj, X)
-        Y = scale * ((h6 @ X - X @ h6) + (dH @ Gamma0_maj - Gamma0_maj @ dH))
-        return Y[idx_i, idx_j]
-
-    gen = jax.vmap(_apply_one, in_axes=1, out_axes=1)(jnp.eye(dim, dtype=Gamma0_maj.dtype))
-    return gen, pairs
-
-
 __all__ = [
     "HubbardAFMState",
     "HubbardBCSState",
@@ -531,8 +475,6 @@ __all__ = [
     "bcs_rpa_susceptibility",
     "bcs_rpa_two_qp_edge",
     "bcs_rpa_woodbury",
-    "fermion_majorana_linearized_generator",
-    "fermion_majorana_tdvp_rhs",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
 ]

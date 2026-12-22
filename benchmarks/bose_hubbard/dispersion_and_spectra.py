@@ -20,7 +20,7 @@ from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
 from gaussianx.experiment import write_rows
@@ -64,7 +64,7 @@ def run_fig2_3():
 
     for dim, shape, kxs in fig2_specs:
         Lx = shape[0]
-        eps = bh.dispersion_cubic(shape, mu=0.0, J=1.0)
+        eps = lattice.dispersion_cubic(shape, mu=0.0, J=1.0)
         bog = bh.bogoliubov_ground_state(eps, 1.0)
         Ec_arr = np.asarray(bog["E_c_k"]).reshape(shape)
         for U in (0.1, 1.0):
@@ -118,7 +118,7 @@ def run_fig2_3():
     # Fig. 3: 1D N=501, mu=0, U=0.01 dense merge strip
     N3 = 501
     U3 = 0.01
-    eps3 = bh.dispersion_cubic((N3,), mu=0.0, J=1.0)
+    eps3 = lattice.dispersion_cubic((N3,), mu=0.0, J=1.0)
     st3 = bh.solve_bloch(eps3, (N3,), U=U3, T=0.0)
     Ec3 = np.asarray(bh.bogoliubov_ground_state(eps3, U3)["E_c_k"])
     kxs3 = np.unique(np.concatenate([np.arange(0, 251, 2), [250]]))
@@ -304,7 +304,7 @@ def run_fig5_6():
     for dim, shape, kxs, w_max, eta_map in specs:
         Lx = shape[0]
         t0 = time.perf_counter()
-        eps = bh.dispersion_cubic(shape, mu=0.0, J=1.0)
+        eps = lattice.dispersion_cubic(shape, mu=0.0, J=1.0)
         st = bh.solve_bloch(eps, shape, U=U, T=0.0)
 
         w_map = np.linspace(0.05, w_max, 140)
@@ -345,7 +345,7 @@ def run_fig5_6():
                     )
             slices[(dim, probe)] = sl_list
 
-        # Fig. 6: k = 0 lattice modulation vs k = 0 density (Ward ID!) vs k = 2pi/L density!
+        # Fig. 6: k = 0 lattice modulation vs k = 0 density (Ward ID) vs k = 2pi/L density
         w6 = np.linspace(0.1, w_max, 260)
         eta6 = 0.15 if dim == 1 else (0.25 if dim == 2 else 0.35)
         z6 = jnp.asarray(w6 + 1j * eta6)
@@ -457,14 +457,14 @@ def plot_fig5_6(heatmaps, slices, fig6_data) -> None:
                 )
 
     # Colorbar alongside top 3 rows? Place cleanly on right of row 0..2 via figure colorbar:
-    # Bottom row (Fig. 6): 3 wide panels spanning the 4 columns using subgridspec!
+    # Bottom row (Fig. 6): 3 wide panels spanning the 4 columns using subgridspec
     gs_bot = gs[3, :].subgridspec(1, 3, wspace=0.22)
     for col_i, dim in enumerate((1, 2, 3)):
         ax6 = fig.add_subplot(gs_bot[0, col_i])
         d6 = fig6_data[dim]
         w6 = d6["w"]
-        # Exclude the k=1 Goldstone peak below the k=0 continuum edge when showing continuum comparison,
-        # OR show full spectrum on log scale so BOTH the k=0 kinetic continuum and k=2pi/L density are crystal-clear!
+        # Log scale, so that the k=0 kinetic continuum
+        # and the k=2pi/L density peak are both visible
         ax6.plot(w6, np.maximum(d6["Z0_kin"], 1e-9), color=AMBER, lw=1.35, label=r"$Z_0^{\mathrm{kinetic}}(\omega)$ ($k=0$)")
         ax6.plot(
             w6,
@@ -511,7 +511,7 @@ def run_fig7_8():
     """Compute Fig. 7 (density spectra k=2,30,60,90) and Fig. 8 (Beliaev survival W_k(t))."""
     N = 501
     U = 0.01
-    eps = bh.dispersion_cubic((N,), mu=0.0, J=1.0)
+    eps = lattice.dispersion_cubic((N,), mu=0.0, J=1.0)
     st = bh.solve_bloch(eps, (N,), U=U, T=0.0)
 
     # Fig. 7: density response at k = 2, 30, 60, 90 with sharp pole-clustered grid
@@ -686,7 +686,7 @@ def run_thermal_extension():
     # (a) 1D N=101, U=1, mu=0 across T in [0, 3.6]
     N_a = 101
     U_a = 1.0
-    eps_a = bh.dispersion_cubic((N_a,), mu=0.0, J=1.0)
+    eps_a = lattice.dispersion_cubic((N_a,), mu=0.0, J=1.0)
     Ts = np.unique(np.concatenate([np.linspace(0.0, 3.5, 71), np.linspace(2.0, 2.6, 31)]))
 
     rows_br: list[dict] = []
@@ -737,7 +737,7 @@ def run_thermal_extension():
     rows_l: list[dict] = []
     branch_rows = []
     for dim, shape, k_t, w_grid, eta in landau_specs:
-        eps = bh.dispersion_cubic(shape, mu=0.0, J=1.0)
+        eps = lattice.dispersion_cubic(shape, mu=0.0, J=1.0)
         z_grid = jnp.asarray(w_grid + 1j * eta)
         curves = {}
         bounds = {}

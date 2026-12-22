@@ -67,7 +67,7 @@ def _tilt_residual(b, normal, center):
 
 
 def start(p, rng, normal, pairing, pairs, amplitudes, kernels, energies):
-    # Independent draws tilted toward the requested energy, used ONLY as starts.
+    # Independent draws tilted toward the requested energy, used only as starts.
     # Include the diagonal energy minimizer if the target is deep in a tail.
     n = len(normal)
     canonical = p.figure == 6

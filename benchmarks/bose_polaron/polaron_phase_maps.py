@@ -1,7 +1,5 @@
 """Reproduce 2108.03175 Figs. 6, 7, 8 & 9: Polaron phase maps, excitation cuts, and Li–Na mass scaling."""
 
-import csv
-import math
 from pathlib import Path
 import sys
 import time
@@ -13,7 +11,7 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_rows, write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
@@ -272,16 +270,7 @@ def main() -> None:
         print(f"=== Fig. 7 excitation cuts done in {time.perf_counter() - t3:.2f} s ===")
 
         # Load vacuum critical curve N_c(a) from fig1_clusters.csv if present:
-        nc_a, nc_N = [], []
-        f1_csv = OUT / "fig1_clusters.csv"
-        if f1_csv.exists():
-            with open(f1_csv) as fh:
-                for row in csv.DictReader(fh):
-                    if row["panel"] == "a_c_curve":
-                        nc_a.append(float(row["a_Lambda"]))
-                        nc_N.append(float(row["N"]))
-        nc_a_arr = np.array(nc_a)
-        nc_N_arr = np.array(nc_N)
+        nc_a_arr, nc_N_arr = load_critical_curve() if (OUT / "fig1_clusters.csv").exists() else (np.array([]),) * 2
 
         # ------------------------------------------------------------------
         # 3. Fig. 3 right (2108 Fig. 9): Li-Na (M/m = 6/23, a_B = 0.1) phase map
@@ -331,7 +320,7 @@ def main() -> None:
     print(f"Saved fig_2108_{{6,7,8,9}}_*.pdf + CSVs in {time.perf_counter() - t0:.2f} s total.")
 
 
-def _fill_below_a_star_for_gouraud(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
+def fill_below_a_star(arr: np.ndarray, stable: np.ndarray) -> np.ndarray:
     """Extend last stable value downward per density column so Gouraud shading has zero white seams along a*."""
     out = arr.copy()
     for j in range(out.shape[1]):
@@ -382,7 +371,7 @@ def render_standalone_figs(
         ]
         for ax, mp, lbl, mf_lvls, show_ref in specs_z:
             plotting.box_spines(ax)
-            _, Z_smooth = _pad_a0(a_lics, _fill_below_a_star_for_gouraud(mp["Z"], mp["stable"]), 1.0)
+            _, Z_smooth = _pad_a0(a_lics, fill_below_a_star(mp["Z"], mp["stable"]), 1.0)
             _, Z_mf_0 = _pad_a0(a_lics, mp["Z_MF"], 1.0)
             pcm = ax.pcolormesh(RR, AA, Z_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)
             ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
@@ -466,7 +455,7 @@ def render_standalone_figs(
         ]
         for ax, mp, lbl, show_ref in specs_e:
             plotting.box_spines(ax)
-            _, dE_smooth = _pad_a0(a_lics, np.clip(_fill_below_a_star_for_gouraud(mp["rel_dE"], mp["stable"]), 0.0, 0.085), 0.0)
+            _, dE_smooth = _pad_a0(a_lics, np.clip(fill_below_a_star(mp["rel_dE"], mp["stable"]), 0.0, 0.085), 0.0)
             pcm_e = ax.pcolormesh(RR, AA, dE_smooth, shading="gouraud", cmap="PuBu", norm=norm_e, rasterized=True)
             ax.fill_between(r_n_lics, -6.0, mp["a_star"], facecolor="white", hatch="/", edgecolor="#7B8794", lw=0.0, zorder=3)
             ax.plot(r_n_lics, mp["a_star"], color="black", lw=2.3, zorder=5)
@@ -505,7 +494,7 @@ def render_standalone_figs(
         plotting.box_spines(ax9a)
         plotting.box_spines(ax9b)
 
-        _, Z_na_smooth = _pad_a0(a_lina, _fill_below_a_star_for_gouraud(map_lina["Z"], map_lina["stable"]), 1.0)
+        _, Z_na_smooth = _pad_a0(a_lina, fill_below_a_star(map_lina["Z"], map_lina["stable"]), 1.0)
         pcm_nz = ax9a.pcolormesh(RR_na, AA_na, Z_na_smooth, shading="gouraud", cmap="viridis_r", vmin=0.0, vmax=1.0, rasterized=True)
         ax9a.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor=yellow_zero, edgecolor="none", zorder=3)
         ax9a.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.3, zorder=5)
@@ -520,7 +509,7 @@ def render_standalone_figs(
         cb9a.ax.set_xlabel(r"$Z$", fontsize=10, labelpad=6)
 
         norm_na = PowerNorm(gamma=1.0 / 3.0, vmin=0.0, vmax=0.20)
-        _, dE_na_smooth = _pad_a0(a_lina, np.clip(_fill_below_a_star_for_gouraud(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.20), 0.0)
+        _, dE_na_smooth = _pad_a0(a_lina, np.clip(fill_below_a_star(map_lina["rel_dE"], map_lina["stable"]), 0.0, 0.20), 0.0)
         pcm_ne = ax9b.pcolormesh(RR_na, AA_na, dE_na_smooth, shading="gouraud", cmap="PuBu", norm=norm_na, rasterized=True)
         ax9b.fill_between(r_n_lina, -20.0, map_lina["a_star"], facecolor="white", hatch="/", edgecolor="#7B8794", lw=0.0, zorder=3)
         ax9b.plot(r_n_lina, map_lina["a_star"], color="black", lw=2.3, zorder=5)
@@ -539,103 +528,81 @@ def render_standalone_figs(
         plt.close(fig9)
 
 
-def plot_from_csv() -> None:
-    """Re-render standalone 2108.03175 Figs. 6, 7, 8, and 9 directly from saved CSVs."""
-    # Reconstruct Fig. 2 maps:
-    r_set, a_set = set(), set()
-    rows2 = []
-    with open(OUT / "fig2_polaron_phase_map.csv") as fh:
-        for row in csv.DictReader(fh):
-            rows2.append(row)
-            r_set.add(float(row["r_n_Lambda"]))
-            a_set.add(float(row["a_Lambda"]))
-    r_n_lics = np.array(sorted(r_set))
-    a_lics = np.array(sorted(a_set, reverse=True))
-    r_idx = {v: i for i, v in enumerate(r_n_lics)}
-    a_idx = {v: i for i, v in enumerate(a_lics)}
+def _phase_map(rows, *, stable) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Densities, scattering lengths and the maps over both; `stable(row)` tells whether a point has a bound minimum."""
+    r_n = np.array(sorted({float(r["r_n_Lambda"]) for r in rows}))
+    a = np.array(sorted({float(r["a_Lambda"]) for r in rows}, reverse=True))
+    out = {
+        "Z": np.zeros((a.size, r_n.size)),
+        "Z_MF": np.zeros((a.size, r_n.size)),
+        "rel_dE": np.full((a.size, r_n.size), np.nan),
+        "stable": np.zeros((a.size, r_n.size), dtype=bool),
+        "a_star": np.full(r_n.size, np.nan),
+    }
+    for row in rows:
+        j = np.flatnonzero(r_n == float(row["r_n_Lambda"]))[0]
+        at = np.flatnonzero(a == float(row["a_Lambda"]))[0], j
+        for name in {"Z", "Z_MF", "rel_dE"} & row.keys():
+            out[name][at] = float(row[name])
+        out["stable"][at] = stable(row)
+        out["a_star"][j] = float(row["a_star_Lambda"])
+    return r_n, a, out
 
-    def blank_map(na, nr):
-        return {
-            "Z": np.zeros((na, nr)),
-            "Z_MF": np.zeros((na, nr)),
-            "rel_dE": np.full((na, nr), np.nan),
-            "stable": np.zeros((na, nr), dtype=bool),
-            "a_star": np.full(nr, np.nan),
-        }
 
-    map_001 = blank_map(a_lics.size, r_n_lics.size)
-    map_010 = blank_map(a_lics.size, r_n_lics.size)
-    for row in rows2:
-        mp = map_001 if abs(float(row["a_B_Lambda"]) - 0.01) < 1e-6 else map_010
-        i = a_idx[float(row["a_Lambda"])]
-        j = r_idx[float(row["r_n_Lambda"])]
-        mp["Z"][i, j] = float(row["Z"])
-        mp["Z_MF"][i, j] = float(row["Z_MF"])
-        mp["rel_dE"][i, j] = float(row["rel_dE"])
-        mp["stable"][i, j] = row["stable"] == "True"
-        mp["a_star"][j] = float(row["a_star_Lambda"])
+def load_critical_curve() -> np.ndarray:
+    """Scattering lengths and critical boson numbers N_c(a) of the vacuum cluster."""
+    rows = [r for r in read_rows(OUT / "fig1_clusters.csv") if r["panel"] == "a_c_curve"]
+    return np.array([(float(r["a_Lambda"]), float(r["N"])) for r in rows]).T
 
-    # Reconstruct Fig. 3 cuts & Li-Na map:
+
+def load_polaron_maps() -> tuple:
+    """Arguments of `render_standalone_figs` from the saved tables; the mean-field cuts are evaluated here."""
+    rows = read_rows(OUT / "fig2_polaron_phase_map.csv")
+    r_n_lics, a_lics, map_001 = _phase_map(
+        [r for r in rows if float(r["a_B_Lambda"]) == 0.01], stable=lambda r: r["stable"] == "True"
+    )
+    _, _, map_010 = _phase_map([r for r in rows if float(r["a_B_Lambda"]) == 0.1], stable=lambda r: r["stable"] == "True")
+
+    rows = read_rows(OUT / "fig3_polaron_cuts.csv")
+    r_n_lina, a_lina, map_lina = _phase_map(
+        [r for r in rows if r["section"] == "fig9_lina_map"], stable=lambda r: np.isfinite(float(r["rel_dE"]))
+    )
     cut_densities = [5.0, 10.0, 20.0, 50.0, 100.0]
-    cuts_raw: dict[tuple[float, float], list[tuple[float, float]]] = {}
-    na_rows = []
-    r_na_set, a_na_set = set(), set()
-    with open(OUT / "fig3_polaron_cuts.csv") as fh:
-        for row in csv.DictReader(fh):
-            if row["section"] == "fig7_lics_cut":
-                key = (float(row["a_B_Lambda"]), float(row["r_n_Lambda"]))
-                cuts_raw.setdefault(key, []).append((float(row["a_Lambda"]), float(row["N_ex_GS"])))
-            elif row["section"] == "fig9_lina_map":
-                na_rows.append(row)
-                r_na_set.add(float(row["r_n_Lambda"]))
-                a_na_set.add(float(row["a_Lambda"]))
-
+    cuts_data = {}
     with jax.enable_x64():
         grid_pol = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
             cutoff=1.0, breakpoints=(0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=4
         )
         a_cut_grid = np.linspace(-0.08, -5.85, 80)
-        cuts_data = {}
         for a_B_val in [0.01, 0.1]:
             for r_n in cut_densities:
-                pts = cuts_raw[(a_B_val, r_n)]
-                n_mf = np.array(
+                n_mf = [
+                    bp.SphericalBosePolaron.create(6.0 / 133.0, float(av), r_n ** (-3), a_B_val, grid_pol, l_max=1)
+                    .mean_field_benchmark()["N_MF"]
+                    for av in a_cut_grid
+                ]
+                a_gs, n_gs = np.array(
                     [
-                        float(bp.SphericalBosePolaron.create(6.0 / 133.0, float(av), r_n ** (-3), a_B_val, grid_pol, l_max=1).mean_field_benchmark()["N_MF"])
-                        for av in a_cut_grid
+                        (float(r["a_Lambda"]), float(r["N_ex_GS"]))
+                        for r in rows
+                        if r["section"] == "fig7_lics_cut"
+                        and (float(r["a_B_Lambda"]), float(r["r_n_Lambda"])) == (a_B_val, r_n)
                     ]
-                )
-                a_gs = np.array([p[0] for p in pts])
-                n_gs = np.array([p[1] for p in pts])
+                ).T
                 cuts_data[(a_B_val, r_n)] = {
                     "a_gs": a_gs,
                     "N_gs": n_gs,
                     "a_all": a_cut_grid,
-                    "N_mf": n_mf,
+                    "N_mf": np.array(n_mf, dtype=float),
                     "a_star": float(a_gs[-1]),
                     "N_star": float(n_gs[-1]),
                 }
+    return r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, *load_critical_curve(), r_n_lina, a_lina, map_lina
 
-    r_n_lina = np.array(sorted(r_na_set))
-    a_lina = np.array(sorted(a_na_set, reverse=True))
-    rna_i = {v: i for i, v in enumerate(r_n_lina)}
-    ana_i = {v: i for i, v in enumerate(a_lina)}
-    map_lina = blank_map(a_lina.size, r_n_lina.size)
-    for row in na_rows:
-        i = ana_i[float(row["a_Lambda"])]
-        j = rna_i[float(row["r_n_Lambda"])]
-        map_lina["Z"][i, j] = float(row["Z"])
-        map_lina["rel_dE"][i, j] = float(row["rel_dE"])
-        map_lina["stable"][i, j] = np.isfinite(float(row["rel_dE"]))
-        map_lina["a_star"][j] = float(row["a_star_Lambda"])
 
-    nc_a, nc_N = [], []
-    with open(OUT / "fig1_clusters.csv") as fh:
-        for row in csv.DictReader(fh):
-            if row["panel"] == "a_c_curve":
-                nc_a.append(float(row["a_Lambda"]))
-                nc_N.append(float(row["N"]))
-    render_standalone_figs(r_n_lics, a_lics, map_001, map_010, cut_densities, cuts_data, np.array(nc_a), np.array(nc_N), r_n_lina, a_lina, map_lina)
+def plot_from_csv() -> None:
+    """Re-render standalone 2108.03175 Figs. 6, 7, 8, and 9 directly from saved CSVs."""
+    render_standalone_figs(*load_polaron_maps())
     print("Re-rendered fig_2108_{6,7,8,9}_*.pdf from CSV.")
 
 

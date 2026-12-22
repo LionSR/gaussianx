@@ -18,7 +18,7 @@ import numpy as np
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 
 
-def _normalize_boson_ket(ket: BosonKet) -> BosonKet:
+def normalize_boson_ket(ket: BosonKet) -> BosonKet:
     r"""Ensure `BosonKet.phase` is a JAX array matching `Delta_R.dtype` for PyTree/vmap safety."""
     rdtype = ket.state.Delta_R.dtype
     phase = jnp.asarray(ket.phase, dtype=rdtype)
@@ -30,7 +30,7 @@ def _stack_branches(branches: Sequence[Any]) -> Any:
     items = list(branches)
     if not items:
         raise ValueError("Cannot stack an empty sequence of branches.")
-    normed = [_normalize_boson_ket(b) if isinstance(b, BosonKet) else b for b in items]
+    normed = [normalize_boson_ket(b) if isinstance(b, BosonKet) else b for b in items]
     return jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *normed)
 
 
@@ -56,7 +56,7 @@ def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian:
     return jax.tree.map(place, flat)
 
 
-def _pairwise_batched(
+def pairwise_batched(
     fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False,
     active: Array | None = None,
 ):
@@ -117,7 +117,7 @@ def _pairwise_batched(
     return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
-def _pairwise_map(
+def pairwise_map(
     fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False
 ):
     r"""Evaluate `fn(branch_a, ket_b)` over branch pairs via `vmap` or chunked `lax.map`.
@@ -144,7 +144,7 @@ def _pairwise_map(
     return _pair_matrices(flat, m, ia, ib, hermitian)
 
 
-def _extract_boson_moments(ket: BosonKet | Coherent | BosonGaussian):
+def boson_moments(ket: BosonKet | Coherent | BosonGaussian):
     r"""Return `(Delta_R, Gamma_b_or_None, phase, is_coherent)` with batch-safe shapes."""
     if isinstance(ket, BosonKet):
         st = ket.state
@@ -161,7 +161,7 @@ def _extract_boson_moments(ket: BosonKet | Coherent | BosonGaussian):
     raise TypeError(f"Unsupported BosonKet inner state {type(st).__name__}.")
 
 
-def _coherent_eye_like(Delta_R: Array) -> Array:
+def coherent_eye_like(Delta_R: Array) -> Array:
     r"""Return identity covariance $I_{2N}$ broadcast to `(*Delta_R.shape[:-1], 2*N, 2*N)`."""
     n2 = Delta_R.shape[-1]
     eye = jnp.eye(n2, dtype=Delta_R.dtype)

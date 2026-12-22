@@ -32,6 +32,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
+from gaussianx.observable import spectra
 from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 
 try:
@@ -397,7 +398,7 @@ def render_all_1to1():
         ax.text(0.05, 0.62, r"$m \to \infty$", transform=ax.transAxes, fontsize=9.5, color=INK)
         ax.legend(loc="upper left", fontsize=7.6, frameon=False)
 
-        # (d) Immobile m -> inf m_z(t) — 3 stacked subpanels matching published Fig. 2(d)!
+        # (d) Immobile m -> inf m_z(t) — 3 stacked subpanels matching published Fig. 2(d)
         gs_d = gs[1, 1].subgridspec(3, 1, hspace=0.0)
         for i, (rho, col, _, lbl) in enumerate(rhos_f2):
             axd = fig.add_subplot(gs_d[i, 0])
@@ -449,7 +450,7 @@ def render_all_1to1():
         ax.set_ylabel(r"$C(\nu)/C(0)$")
         ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.35), fontsize=8.5, frameon=False)
 
-        # Left inset: dominant bound state in V_mean(r) (exact bath data!)
+        # Left inset: dominant bound state in V_mean(r) (exact bath data)
         ax_l = inset_axes(ax, width="31%", height="27%", loc="upper left", borderpad=0.6)
         ax_l.set_facecolor("white")
         ax_l.set_zorder(10)
@@ -659,7 +660,7 @@ def render_all_1to1():
 
             # Bottom panel: A(omega)
             ax_b = axes[1, col_i]
-            A_om = np.asarray(bk.absorption_spectrum(jnp.asarray(t_np[m1]), jnp.asarray(S_np[m1]), om_f1, gamma=gam_a))
+            A_om = np.asarray(spectra.absorption(jnp.asarray(S_np[m1]), jnp.asarray(t_np[m1]), eta=gam_a, omega_grid=om_f1, pi_norm=False)[1])
             # Scale roughly to paper arb. units (area normalized)
             area = float(np.trapezoid(np.maximum(A_om, 0.0), om_f1_np))
             A_s = np.maximum(A_om, 0.0) / max(area, 1e-12) * 50.0
@@ -879,7 +880,7 @@ def render_all_1to1():
         u2 = np.array([float(r["y3"]) for r in bath_r])
         u3 = np.array([float(r["y4"]) for r in bath_r])
         # Match published App. Fig. 1 sign/scale (paper normalizes on coarser plot units ~2.3x u(r))
-        # Keep exact normalized a_0^{-1/2} values clearly labeled!
+        # Keep exact normalized a_0^{-1/2} values clearly labeled
         # Orient u1 positive at outermost peak (13600), u2 positive at middle peak (9200), u3 positive at 7500
         if u1[np.argmin(np.abs(r_a0 - 13600.0))] < 0:
             u1 = -u1

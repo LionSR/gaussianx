@@ -16,8 +16,8 @@ import jax
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
-    PeriodicLattice,
     exact_hubbard_holstein_ed,
 )
 from gaussianx.experiment import read_rows, write_rows
@@ -354,7 +354,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
             lams = [r["lambda"] for r in sub]
             col = pal_om[om]
             ax_c.plot(lams, [r["E_per_site"] for r in sub], ls, color=col, label=lbl)
-            ax_d.plot(lams, [r["N_pi"] for r in sub], ls, color=col, label=lbl)
+            ax_d.plot(lams, [r["N_pi"] / r["N"] for r in sub], ls, color=col, label=lbl)
 
         # Overlay 10-site finite-size check markers
         sub10_1 = [r for r in rows if r["panel"] == "cd_holstein_10site" and abs(r["omega"] - 1.0) < 1e-9]
@@ -372,12 +372,13 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
             )
             ax_d.plot(
                 [r["lambda"] for r in sub10_1],
-                [r["N_pi"] / (10.0 / 8.0) for r in sub10_1],  # wait: plot raw N(π,π)/N or raw N(π,π)?
+                [r["N_pi"] / r["N"] for r in sub10_1],
                 "o",
                 color=pal_om[1.0],
                 mfc="white",
                 ms=4.3,
                 mew=1.0,
+                label=r"10-site ($\omega=t$)",
             )
         if sub10_5:
             ax_c.plot(
@@ -389,37 +390,6 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
                 ms=4.3,
                 mew=1.0,
             )
-            ax_d.plot(
-                [r["lambda"] for r in sub10_5],
-                [r["N_pi"] / (10.0 / 8.0) for r in sub10_5],
-                "s",
-                color=pal_om[5.0],
-                mfc="white",
-                ms=4.3,
-                mew=1.0,
-            )
-
-        # Wait: plot intensive N(π,π)/N in panel (d) OR raw N(π,π) consistently!
-        # Let's plot intensive N(π,π)/N on a clean [0, 1] order-parameter scale so 8-site and 10-site
-        # are directly comparable with ZERO rescaling tricks!
-        ax_d.cla()
-        for om, lbl, ls in om_labels:
-            sub = [r for r in rows if r["panel"] == "cd_holstein_main" and abs(r["omega"] - om) < 1e-9]
-            lams = [r["lambda"] for r in sub]
-            col = pal_om[om]
-            ax_d.plot(lams, [r["N_pi"] / r["N"] for r in sub], ls, color=col, label=lbl)
-        if sub10_1:
-            ax_d.plot(
-                [r["lambda"] for r in sub10_1],
-                [r["N_pi"] / r["N"] for r in sub10_1],
-                "o",
-                color=pal_om[1.0],
-                mfc="white",
-                ms=4.3,
-                mew=1.0,
-                label=r"10-site ($\omega=t$)",
-            )
-        if sub10_5:
             ax_d.plot(
                 [r["lambda"] for r in sub10_5],
                 [r["N_pi"] / r["N"] for r in sub10_5],

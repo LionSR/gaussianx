@@ -90,7 +90,7 @@ def _conditional_prob_and_1rdm_jit(
     A_bb = A_tilde[non_ctrl_idx[:, None], non_ctrl_idx[None, :]]
     m_fft = m_bar + 1 + (m_bar % 2)
     cdtype = jnp.result_type(dt, jnp.complex64)
-    s = canonical._auto_tilt(A_bb, r)
+    s = canonical.auto_tilt(A_bb, r)
     k = jnp.arange(m_fft, dtype=rdt)
     angles = jnp.asarray(2.0 * jnp.pi / m_fft, dtype=rdt) * k
     im = jnp.asarray(1j, dtype=cdtype)
@@ -225,7 +225,7 @@ def _conditional_generalized_trace_jit(
     m_fft = m_bar + 1 + (m_bar % 2)
     rdt = jnp.zeros((), dtype=out_dt).real.dtype
     cdtype = jnp.result_type(out_dt, jnp.complex64)
-    s = canonical._auto_tilt(B11_b, r)
+    s = canonical.auto_tilt(B11_b, r)
     idx_f = jnp.arange(m_fft, dtype=rdt)
     angles = jnp.asarray(2.0 * jnp.pi / m_fft, dtype=rdt) * idx_f
     im = jnp.asarray(1j, dtype=cdtype)

@@ -139,14 +139,15 @@ def _lanczos_reconstruct(matvec, v0: Array, coeffs: Array, alphas: Array, betas:
     return acc
 
 
-def _build_tridiag(alphas: Array, betas: Array) -> Array:
+def tridiagonal(alphas: Array, betas: Array) -> Array:
+    """Symmetric tridiagonal matrix with diagonal `alphas` and off-diagonal `betas`."""
     T = jnp.diag(alphas)
     if betas.shape[0] > 0:
         T = T + jnp.diag(betas, k=1) + jnp.diag(betas, k=-1)
     return T
 
 
-def _lanczos_reorth(matvec, v0: Array, m: int):
+def lanczos_reorth(matvec, v0: Array, m: int):
     """Single-pass full-reorthogonalized (CGS2) Hermitian Lanczos returning `(V, alphas, betas, norm0)`.
 
     The recursion ends at a breakdown; the remaining steps of the scan apply no `matvec`.
@@ -332,10 +333,10 @@ def krylov_expm_multiply(
 ) -> Array:
     r"""Krylov action of $\exp(-i\,\mathrm{d}t\,H) v_0$ (`imag=True`) or $\exp(-\mathrm{d}t\,H) v_0$ (`imag=False`)."""
     if reorth:
-        V, alphas, betas, norm0 = _lanczos_reorth(matvec, v0, m)
+        V, alphas, betas, norm0 = lanczos_reorth(matvec, v0, m)
     else:
         alphas, betas, norm0 = _lanczos_tridiag(matvec, v0, m)
-    T = _build_tridiag(alphas, betas)
+    T = tridiagonal(alphas, betas)
     evals, evecs = jnp.linalg.eigh(T)
     factor = (-1j * dt) if imag else (-dt)
     # exp(factor * T) e_0 = evecs @ (exp(factor * evals) * evecs[0, :])

@@ -12,7 +12,6 @@ from gaussianx import fock
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.operator import (
     Hubbard,
-    QuadraticFermion,
     contraction,
     fermion_density_density_word,
     fermion_quadratic_word,
@@ -138,7 +137,7 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
 
 
 def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
-    """Exercise ALL 1/2/3/4-body terms (N=8, K=4, 70-dim ED) across fast R-path and rank-1..4 zero-overlap Löwdin path."""
+    """Exercise all 1/2/3/4-body terms (N=8, K=4, 70-dim ED) across fast R-path and rank-1..4 zero-overlap Löwdin path."""
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2026)

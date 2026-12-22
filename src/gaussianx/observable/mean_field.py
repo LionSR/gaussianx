@@ -14,6 +14,7 @@ $T \to T_c$; a bracketed search does not.
 - `bcs_at_potential`, `bcs_at_filling`: the attractive Hubbard model with its
   Hartree shift, at fixed chemical potential or fixed filling.
 - `bdg_gap_step`: one self-consistency update of a site-dependent gap.
+- `tanh_over_energy`: the thermal factor of these equations, with its limit at zero energy.
 
 Pass `beta = inf` (the default) for zero temperature.
 """
@@ -33,8 +34,8 @@ def _fermi_tanh(E: Array, beta: Array) -> Array:
     return jnp.where(cold, 1.0, jnp.tanh(0.5 * jnp.where(cold, 1.0, beta) * E))
 
 
-def _tanh_over_energy(E: Array, beta: Array) -> Array:
-    r"""At zero energy the susceptibility is $\beta/2$, infinite at zero temperature."""
+def tanh_over_energy(E: Array, beta: Array) -> Array:
+    r"""$\tanh(\beta E/2)/E$ for $E \ge 0$, equal to $\beta/2$ at $E = 0$ (infinite at zero temperature)."""
     zero = E == 0
     return jnp.where(zero, 0.5 * beta, _fermi_tanh(E, beta) / jnp.where(zero, 1.0, E))
 
@@ -53,7 +54,7 @@ def bcs_occupations(
     # before differentiating the smooth finite-temperature expectations.
     origin = (xi == 0) & (gap == 0)
     E = jnp.where(origin, 0.0, jnp.hypot(jnp.where(origin, 1.0, xi), gap))
-    ratio = _tanh_over_energy(E, beta)
+    ratio = tanh_over_energy(E, beta)
     scale = jnp.where((E == 0) & jnp.isinf(beta), 0.0, ratio)
     # A cold normal band has integer occupations away from the Fermi
     # surface. Multiplying xi by its reciprocal can move an empty or
@@ -66,7 +67,7 @@ def bcs_occupations(
 def _gap_residual(gap_squared: Array, beta: Array, eps_k: Array, coupling: Array) -> Array:
     r"""$1 - 1/(g\langle\tanh(\beta E_k/2)/E_k\rangle_k)$ is positive below the gap."""
     E = jnp.sqrt(eps_k * eps_k + gap_squared)
-    ratio = _tanh_over_energy(E, beta)
+    ratio = tanh_over_energy(E, beta)
     return 1.0 - 1.0 / (coupling * jnp.mean(ratio))
 
 
@@ -229,5 +230,6 @@ __all__ = [
     "bcs_occupations",
     "bdg_gap_step",
     "critical_beta",
+    "tanh_over_energy",
     "thermal_gap",
 ]

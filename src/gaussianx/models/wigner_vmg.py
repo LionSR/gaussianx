@@ -28,9 +28,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -95,7 +96,7 @@ class KerrLatticeSpec:
         gamma: float = 0.0,
         eta: float = 0.0,
         kappa: float = 0.0,
-    ) -> "KerrLatticeSpec":
+    ) -> KerrLatticeSpec:
         r"""Kerr oscillators with hopping and collective loss on neighboring pairs.
 
         Each distinct pair $i<j$ in `lattice.edges()` carries hopping
@@ -127,7 +128,7 @@ class KerrLatticeSpec:
         J: float,
         gamma: float = 1.0,
         eta: float = 1.0,
-    ) -> "KerrLatticeSpec":
+    ) -> KerrLatticeSpec:
         r"""Construct a periodic $L \times L$ 2D driven-dissipative Bose–Hubbard lattice (`2507.14076` Eq. 17)."""
         if L < 2:
             raise ValueError(f"2D lattice side L must be >= 2, got {L}.")
@@ -151,7 +152,7 @@ class KerrLatticeSpec:
         gamma: float = 1.0,
         eta: float = 1.0,
         kappa: float = 1.0,
-    ) -> "KerrLatticeSpec":
+    ) -> KerrLatticeSpec:
         r"""Construct a periodic ring of Kerr parametric oscillators with non-local losses $\sqrt{\kappa}(\hat{a}_j + \hat{a}_{j+1})$."""
         nl_edges = tuple((j, (j + 1) % n_modes) for j in range(n_modes))
         return cls(
@@ -214,7 +215,7 @@ def _unpack_one(theta_i: Array, M: int, cov_kind: str, min_eig: float) -> tuple[
 def _peak_shifts_for_packed(theta_mat: Array, M: int, cov_kind: str, min_eig: float) -> Array:
     r"""Compute per-component $-\tfrac{1}{2}\boldsymbol{\beta}_i^{\mathsf{T}}\Sigma_i^{-1}\boldsymbol{\beta}_i \le 0$."""
     is_block = cov_kind in ("squeezed", "squeezed_cartesian")
-    shift_fn = wigner._peak_beta_shift_block if is_block else wigner._peak_beta_shift_dense
+    shift_fn = wigner.peak_beta_shift_block if is_block else wigner.peak_beta_shift_dense
 
     def _one(th_i: Array) -> Array:
         _, mu_i, S_i = _unpack_one(th_i, M, cov_kind, min_eig)
@@ -247,12 +248,12 @@ def _build_pair_kernels(
     hop_arr: Array | None,
     nl_arr: Array | None,
     *,
-    U: float | Array,
+    U: float | Array = 0.0,
     Delta: float | Array,
     G_re: float | Array,
     G_im: float | Array,
     gamma: float | Array,
-    eta: float | Array,
+    eta: float | Array = 0.0,
     J_hop: float | Array,
     kappa: float | Array,
     peak_normalized: bool = False,
@@ -414,88 +415,68 @@ def _tdvp_velocity(
     return _kkt_trace_solve(T, V, a, _effective_reg(T, reg, relative_reg)).reshape(theta_mat.shape)
 
 
-@lru_cache(maxsize=64)
-def _build_rk4_scan_jit(
+@partial(
+    jax.jit,
+    static_argnames=(
+        "M", "cov_kind", "even_parity", "min_eig", "hop_edges", "nonlocal_edges",
+        "n_save", "sub_steps", "relative_reg", "preserve_trace", "peak_normalized",
+    ),
+)
+def _rk4_trajectory(
+    theta0: Array,
+    h: Array,
+    reg: Array,
+    couplings: dict[str, Array],
     M: int,
     cov_kind: str,
     even_parity: bool,
     min_eig: float,
+    *,
     hop_edges: tuple[tuple[int, int], ...],
     nonlocal_edges: tuple[tuple[int, int], ...],
     n_save: int,
     sub_steps: int,
+    relative_reg: bool,
     preserve_trace: bool,
     peak_normalized: bool,
-    relative_reg: bool,
-    has_U: bool,
-    has_eta: bool,
-):
-    """Build and cache a single compiled RK4 scan accepting dynamic `(U, Delta, G, gamma, eta, J_hop, kappa, reg, h)`."""
-    hop_arr = _edge_array(hop_edges)
-    nl_arr = _edge_array(nonlocal_edges)
-    target_sum = 0.5 if even_parity else 1.0
+) -> tuple[Array, Array]:
+    """Fixed-step RK4 flow with traced `couplings`; a conserved trace is restored after each step."""
+    ov_pair, lv_pair = _build_pair_kernels(
+        M,
+        cov_kind,
+        even_parity,
+        min_eig,
+        _edge_array(hop_edges),
+        _edge_array(nonlocal_edges),
+        **couplings,
+        peak_normalized=peak_normalized,
+    )
+    target = 0.5 if even_parity else 1.0
 
-    @jax.jit
-    def _run(
-        th_init: Array,
-        h: Array,
-        U: Array,
-        Delta: Array,
-        G_re: Array,
-        G_im: Array,
-        gamma: Array,
-        eta: Array,
-        J_hop: Array,
-        kappa: Array,
-        reg: Array,
-    ):
-        ov_pair, lv_pair = _build_pair_kernels(
+    def velocity(theta: Array) -> Array:
+        return _tdvp_velocity(
+            theta,
+            ov_pair,
+            lv_pair,
             M,
             cov_kind,
-            even_parity,
             min_eig,
-            hop_arr,
-            nl_arr,
-            U=U if has_U else 0.0,
-            Delta=Delta,
-            G_re=G_re,
-            G_im=G_im,
-            gamma=gamma,
-            eta=eta if has_eta else 0.0,
-            J_hop=J_hop,
-            kappa=kappa,
+            reg=reg,
+            relative_reg=relative_reg,
+            preserve_trace=preserve_trace,
             peak_normalized=peak_normalized,
         )
 
-        def _rhs(th_mat: Array) -> Array:
-            return _tdvp_velocity(
-                th_mat,
-                ov_pair,
-                lv_pair,
-                M,
-                cov_kind,
-                min_eig,
-                reg=reg,
-                relative_reg=relative_reg,
-                preserve_trace=preserve_trace,
-                peak_normalized=peak_normalized,
-            )
+    def step(theta: Array, _) -> Array:
+        # Scanned stages trace the velocity twice instead of four times, which shortens compilation.
+        theta = dynamics.rk4_step(velocity, theta, h, scan_stages=True)
+        if not preserve_trace:
+            return theta
+        total = _packed_trace(theta, M, cov_kind, min_eig, peak_normalized)
+        return theta.at[:, 0].multiply(jnp.where(jnp.abs(total) > 1e-12, target / total, 1.0))
 
-        def _retract_trace(th_chart: Array) -> Array:
-            if not preserve_trace:
-                return th_chart
-            cur_sum = _packed_trace(th_chart, M, cov_kind, min_eig, peak_normalized)
-            scale = jnp.where(jnp.abs(cur_sum) > 1e-12, target_sum / cur_sum, 1.0)
-            return th_chart.at[:, 0].multiply(scale)
-
-        def _step(th: Array, _) -> Array:
-            # Scanned stages trace _rhs twice instead of four times, which shortens compilation.
-            return _retract_trace(dynamics.rk4_step(_rhs, th, h, scan_stages=True))
-
-        xs = dynamics.strided(n_save * sub_steps, sub_steps)[0]
-        return dynamics.record_steps(_step, th_init, xs, lambda th: th)
-
-    return _run
+    steps, _ = dynamics.strided(n_save * sub_steps, sub_steps)
+    return dynamics.record_steps(step, theta0, steps, lambda theta: theta)
 
 
 def vmg_metric_and_force(
@@ -703,33 +684,32 @@ def evolve_wigner_vmg(
     sub_steps = max(1, int(math.ceil(dt_save / float(dt))))
     h = dt_save / sub_steps
 
-    scan_fn = _build_rk4_scan_jit(
+    couplings = {
+        "Delta": spec.Delta,
+        "G_re": float(np.real(spec.G)),
+        "G_im": float(np.imag(spec.G)),
+        "gamma": spec.gamma,
+        "J_hop": spec.J_hop,
+        "kappa": spec.kappa,
+    }
+    # The kernels compile without the terms of an absent nonlinearity.
+    couplings |= {name: rate for name, rate in (("U", spec.U), ("eta", spec.eta)) if rate != 0.0}
+    th_final, traj_blocks = _rk4_trajectory(
+        theta0,
+        h,
+        reg,
+        couplings,
         M,
         cov_kind,
         even_parity,
         float(min_eig),
-        spec.hop_edges,
-        spec.nonlocal_edges,
-        int(n_save),
-        int(sub_steps),
-        bool(preserve_trace),
-        bool(peak_normalized),
-        bool(relative_reg),
-        bool(spec.U != 0.0),
-        bool(spec.eta != 0.0),
-    )
-    th_final, traj_blocks = scan_fn(
-        theta0,
-        jnp.asarray(h, dtype=jnp.float64),
-        jnp.asarray(spec.U, dtype=jnp.float64),
-        jnp.asarray(spec.Delta, dtype=jnp.float64),
-        jnp.asarray(float(np.real(spec.G)), dtype=jnp.float64),
-        jnp.asarray(float(np.imag(spec.G)), dtype=jnp.float64),
-        jnp.asarray(spec.gamma, dtype=jnp.float64),
-        jnp.asarray(spec.eta, dtype=jnp.float64),
-        jnp.asarray(spec.J_hop, dtype=jnp.float64),
-        jnp.asarray(spec.kappa, dtype=jnp.float64),
-        jnp.asarray(reg, dtype=jnp.float64),
+        hop_edges=spec.hop_edges,
+        nonlocal_edges=spec.nonlocal_edges,
+        n_save=int(n_save),
+        sub_steps=sub_steps,
+        relative_reg=bool(relative_reg),
+        preserve_trace=bool(preserve_trace),
+        peak_normalized=bool(peak_normalized),
     )
     st_final = _to_state(th_final)
     if observe is None:

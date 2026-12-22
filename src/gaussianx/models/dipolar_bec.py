@@ -131,7 +131,7 @@ class DipolarSpecies:
         a_dd_aB: float | None = None,
         g3_si: float = DEFAULT_G3_SI,
         length_unit_m: float = 1e-6,
-    ) -> "DipolarSpecies":
+    ) -> DipolarSpecies:
         r"""Preset for $^{164}\mathrm{Dy}$ ($\mu = 9.93\,\mu_B$, $a_{\mathrm{dd}} \approx 130.76\,a_B$)."""
         mass = 163.9291748 * ATOMIC_MASS_UNIT_SI
         if a_dd_aB is None:
@@ -154,7 +154,7 @@ class DipolarSpecies:
         a_dd_aB: float = 129.0,
         g3_si: float = DEFAULT_G3_SI,
         length_unit_m: float = 1e-6,
-    ) -> "DipolarSpecies":
+    ) -> DipolarSpecies:
         r"""Preset for $^{162}\mathrm{Dy}$ (default $a_{\mathrm{dd}} = 129\,a_B$ as in Fig. 4 of `2002.11298`)."""
         mass = 161.9267984 * ATOMIC_MASS_UNIT_SI
         return cls(
@@ -243,7 +243,7 @@ class CylindricalDipolarGrid:
         Z_max: float = 3.6,
         *,
         m_max: int = 0,
-    ) -> "CylindricalDipolarGrid":
+    ) -> CylindricalDipolarGrid:
         r"""Construct a cylindrical QDHT $\times$ $z$-parity grid with zero-aliasing dipolar kernels.
 
         Parameters
@@ -392,16 +392,6 @@ def gf_from_S(S: Array) -> tuple[Array, Array]:
     derivatives stay finite and exact at degenerate eigenvalues (including vacuum $S = 0$).
     """
     return bosons.pure_squeezing_gf(S, chart="sinh")
-
-
-def boson_covariance_block(S: Array) -> Array:
-    r"""Construct the exact $2D \times 2D$ blocked quadrature covariance $\Gamma_b = \mathrm{diag}(X, X^{-1})$ from $S$.
-
-    Satisfies $\Gamma_b \sigma \Gamma_b = \sigma$ identically, verifiable with
-    `gaussianx.gaussian.bosons.purity_defect`.
-    """
-    G, F = gf_from_S(S)
-    return bosons.pure_covariance_from_gf(G, F, blocked=True)
 
 
 @jax.tree_util.register_dataclass
@@ -578,73 +568,6 @@ def gst_mean_field(
         0.5 * (g_Go + jnp.swapaxes(g_Go, -1, -2)) * inv_m,
         0.5 * (g_Fo + jnp.swapaxes(g_Fo, -1, -2)) * inv_m,
     )
-
-
-def gst_imaginary_time_rhs(
-    grid: CylindricalDipolarGrid,
-    state: DipolarGSTState,
-    g0: Array | float,
-    c_dd: Array | float,
-    g3: Array | float,
-    mu: Array | float | None = None,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Evaluate exact imaginary-time GST EOM $(\partial_\tau\phi, \partial_\tau X_e, \partial_\tau X_o, \mu)$ of Eq. (5).
-
-    In real quadrature coordinates $X_m = I + 2G_m + 2F_m$, $H_{x,m} = \mathcal{E}_m + \Delta_m$,
-    and $H_{p,m} = \mathcal{E}_m - \Delta_m$, Eqs. (5a)–(5b) take the exact closed form
-
-    $$
-    \partial_\tau \phi = -X_{0,e}(\eta - \mu\phi), \qquad
-    \partial_\tau X_m = (H_{p,m} - \mu I) - X_m (H_{x,m} - \mu I) X_m.
-    $$
-
-    When `mu=None`, computes the exact instantaneous chemical potential $\mu$ enforcing
-    $\partial_\tau N = 0$ via the exact Wick number-variance denominator.
-    """
-    eta, E_e, D_e, E_o, D_o = gst_mean_field(grid, state, g0, c_dd, g3)
-    G_e, F_e, G_o, F_o = state.correlations()
-    D = grid.D
-    eye = jnp.eye(D, dtype=state.phi.dtype)
-    X_e = eye[None, :, :] + 2.0 * G_e + 2.0 * F_e
-    X_o = eye[None, :, :] + 2.0 * G_o + 2.0 * F_o
-    P_e = eye[None, :, :] + 2.0 * G_e - 2.0 * F_e
-    P_o = eye[None, :, :] + 2.0 * G_o - 2.0 * F_o
-    Hx_e, Hp_e = E_e + D_e, E_e - D_e
-    Hx_o, Hp_o = E_o + D_o, E_o - D_o
-
-    if mu is None:
-        m_max = grid.m_max
-        mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=state.phi.dtype)
-        dN0_phi = -2.0 * jnp.dot(state.phi, X_e[0] @ eta)
-        # tr((I - P^2)(Hp - X Hx X)) = tr(Hp) - tr(P^2 Hp) - tr(X^2 Hx) + tr(Hx)
-        Xe2 = jnp.matmul(X_e, X_e)
-        Pe2 = jnp.matmul(P_e, P_e)
-        Xo2 = jnp.matmul(X_o, X_o)
-        Po2 = jnp.matmul(P_o, P_o)
-        dN0_e = 0.25 * (
-            jnp.trace(Hp_e, axis1=-2, axis2=-1)
-            - jnp.sum(Pe2 * Hp_e, axis=(-2, -1))
-            - jnp.sum(Xe2 * Hx_e, axis=(-2, -1))
-            + jnp.trace(Hx_e, axis1=-2, axis2=-1)
-        )
-        dN0_o = 0.25 * (
-            jnp.trace(Hp_o, axis1=-2, axis2=-1)
-            - jnp.sum(Po2 * Hp_o, axis=(-2, -1))
-            - jnp.sum(Xo2 * Hx_o, axis=(-2, -1))
-            + jnp.trace(Hx_o, axis1=-2, axis2=-1)
-        )
-        dN0 = dN0_phi + jnp.sum(mult * (dN0_e + dN0_o))
-        C_N = 2.0 * jnp.dot(state.phi, X_e[0] @ state.phi) + 4.0 * jnp.sum(
-            mult * (jnp.sum(F_e ** 2, axis=(-2, -1)) + jnp.sum(F_o ** 2, axis=(-2, -1)))
-        )
-        mu_val = -dN0 / jnp.maximum(C_N, 1e-30)
-    else:
-        mu_val = jnp.asarray(mu, dtype=state.phi.dtype)
-
-    dphi = -(X_e[0] @ (eta - mu_val * state.phi))
-    dXe = (Hp_e - mu_val * eye[None, :, :]) - jnp.matmul(jnp.matmul(X_e, Hx_e - mu_val * eye[None, :, :]), X_e)
-    dXo = (Hp_o - mu_val * eye[None, :, :]) - jnp.matmul(jnp.matmul(X_o, Hx_o - mu_val * eye[None, :, :]), X_o)
-    return dphi, dXe, dXo, mu_val
 
 
 # ---------------------------------------------------------------------------
@@ -1296,13 +1219,11 @@ __all__ = [
     "CylindricalDipolarGrid",
     "DipolarGSTState",
     "DipolarSpecies",
-    "boson_covariance_block",
     "dipolar_lhy_q5",
     "dipolar_observables",
     "egpe_energy_and_mu",
     "gf_from_S",
     "gst_energy_components",
-    "gst_imaginary_time_rhs",
     "gst_mean_field",
     "initial_gst_state",
     "make_dipolar_gst_solver",

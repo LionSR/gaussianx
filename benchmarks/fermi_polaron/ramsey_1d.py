@@ -20,6 +20,7 @@ import numpy as np
 
 from gaussianx.experiment import Config, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable import spectra
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2008"
@@ -127,7 +128,7 @@ class Trajectory:
     def spectrum(self, eta: float = ETA) -> np.ndarray:
         with jax.enable_x64():
             omega = jnp.asarray(OMEGA + self.metrics["w_gs"])
-            _, A = fp.ramsey_spectrum(jnp.asarray(self.S), self.point.dt_tF, eta=eta, omega_grid=omega)
+            _, A = spectra.absorption(jnp.asarray(self.S), self.point.dt_tF, eta=eta, omega_grid=omega)
         return np.asarray(A)
 
     def peaks(self, eta: float = ETA) -> dict:

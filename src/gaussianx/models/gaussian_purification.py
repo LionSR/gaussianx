@@ -206,46 +206,24 @@ def xy_ring_covariance(
     k_idx = np.arange(n_sites, dtype=np.float64)
     phase = np.exp(1j * 2.0 * np.pi * k_idx / float(n_sites))
 
-    if sector == "even":
-        _, c_diag, s_off = _xy_bogoliubov_angles(
-            n_sites, J, h, gamma, antiperiodic=True
-        )
-        cor = np.exp(1j * np.pi * (k_idx + 1.0) / float(n_sites))
-        ft = np.real(np.fft.ifft(c_diag * phase) * cor) + np.imag(
-            np.fft.ifft(s_off * phase) * cor
-        )
-        # Anti-periodic Toeplitz block Omega_Windt matching XYcm / XYcmRes
-        i_grid, j_grid = np.meshgrid(np.arange(n_sites), np.arange(n_sites), indexing="ij")
-        diff = (i_grid - j_grid) % n_sites
-        Om_w = np.where(diff == 0, -ft[-1], np.sign(i_grid - j_grid) * ft[(diff - 1) % n_sites])
-    elif sector == "odd":
-        _, c_diag, s_off = _xy_bogoliubov_angles(
-            n_sites, J, h, gamma, antiperiodic=False
-        )
-        ft = np.real(np.fft.ifft(c_diag * phase)) + np.imag(
-            np.fft.ifft(s_off * phase)
-        )
-        # Periodic Toeplitz block (no anti-periodic sign flip)
-        i_grid, j_grid = np.meshgrid(np.arange(n_sites), np.arange(n_sites), indexing="ij")
-        diff = (i_grid - j_grid) % n_sites
-        Om_w = np.where(diff == 0, ft[-1], ft[(diff - 1) % n_sites])
-    elif sector == "odd_notebook_erratum":
-        _, c_diag, s_off = _xy_bogoliubov_angles(
-            n_sites, J, h, gamma, antiperiodic=False
-        )
-        cor = np.exp(1j * np.pi * (k_idx + 1.0) / float(n_sites))
-        ft = np.real(np.fft.ifft(c_diag * phase) * cor) + np.imag(
-            np.fft.ifft(s_off * phase) * cor
-        )
-        i_grid, j_grid = np.meshgrid(np.arange(n_sites), np.arange(n_sites), indexing="ij")
-        diff = (i_grid - j_grid) % n_sites
-        Om_w = np.where(diff == 0, -ft[-1], np.sign(i_grid - j_grid) * ft[(diff - 1) % n_sites])
-    else:
+    if sector not in ("even", "odd", "odd_notebook_erratum"):
         raise ValueError(
             f"Unknown sector {sector!r}; expected 'even', 'odd', or 'odd_notebook_erratum'."
         )
+    _, c_diag, s_off = _xy_bogoliubov_angles(n_sites, J, h, gamma, antiperiodic=sector == "even")
 
-    # Convert Windt Omega_Windt -> NOTATION.md Gamma_m = -Omega_Windt!
+    # Toeplitz block Omega_Windt, matching XYcm / XYcmRes; the notebook keeps the anti-periodic
+    # phase and sign in its odd sector.
+    twisted = sector != "odd"
+    cor = np.exp(1j * np.pi * (k_idx + 1.0) / float(n_sites)) if twisted else 1.0
+    ft = np.real(np.fft.ifft(c_diag * phase) * cor) + np.imag(np.fft.ifft(s_off * phase) * cor)
+    i_grid, j_grid = np.meshgrid(np.arange(n_sites), np.arange(n_sites), indexing="ij")
+    diff = (i_grid - j_grid) % n_sites
+    Om_w = ft[(diff - 1) % n_sites]
+    if twisted:
+        Om_w = np.where(diff == 0, -ft[-1], np.sign(i_grid - j_grid) * Om_w)
+
+    # Convert Windt Omega_Windt -> NOTATION.md Gamma_m = -Omega_Windt
     Z = np.zeros((n_sites, n_sites), dtype=np.float64)
     Gm_np = -np.block([[Z, Om_w], [-Om_w.T, Z]])
     return jnp.asarray(Gm_np, dtype=dtype)
@@ -272,7 +250,7 @@ def xy_interval_covariance(
         n_sites, J=J, h=h, gamma=gamma, sector=sector, dtype=dtype
     )
     sites = tuple(range(n_A)) + tuple(range(n_A + distance, n_A + distance + n_B))
-    return metaplectic.restrict_majorana_covariance(Gamma_full, sites)
+    return metaplectic.restrict_covariance(Gamma_full, sites)
 
 
 # ---------------------------------------------------------------------------

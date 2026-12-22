@@ -120,7 +120,7 @@ def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
 
         if do_spec:
             ts = time.perf_counter()
-            # Use delta = 0.015 (matching 1904.00932 Fig. 4 delta = 0.01 while smoothing finite-size N=61 ripples!)
+            # Use delta = 0.015 (matching 1904.00932 Fig. 4 delta = 0.01 while smoothing finite-size N=61 ripples)
             Aw = np.asarray(
                 H.spectral_function(
                     res.value, omega_grid, delta=0.015, t_max=300.0, n_t=3000

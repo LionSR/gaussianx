@@ -1,11 +1,10 @@
-"""Intrinsic non-Kähler variational geometry, horizontal lifts, Krylov, and Chart B QSK.
+"""Intrinsic non-Kähler variational geometry, Krylov methods, and Chart B of the quantum SK model.
 
-This package depends only on JAX/NumPy and NEVER imports `gaussianx.vqs` or
-`gaussianx.models`, keeping the geometric engine completely decoupled from
-specific variational state representations.
+This package depends only on JAX and NumPy and never imports `gaussianx.vqs` or
+`gaussianx.models`.
 """
 
-from . import horizontal, krylov, manifolds, phase, projection, spin_cartan, tangent
+from . import krylov, manifolds, phase, projection, spin_cartan, tangent
 from .manifolds import (
     EuclideanManifold,
     GrassmannManifold,
@@ -13,17 +12,20 @@ from .manifolds import (
     OrthogonalGroupManifold,
     SymplecticGroupManifold,
     UnitaryGroupManifold,
+    cayley_unitary,
     project_grassmann,
     project_hfb_uv,
     retract_bloch,
     retract_hfb_uv,
     retract_orthonormal,
+    retract_su2,
     so_matrix_log,
+    symplectic_inverse,
     tree_frob_inner,
     wirtinger_to_euc,
 )
 from .phase import PhasedState, berry_phase_rhs, plaquette_chern_number
-from .projection import conserve_projector, entropy_velocity, project_flow
+from .projection import conserve_projector, project_flow
 from .tangent import (
     TangentGeometry,
     kahler_defect,
@@ -46,9 +48,8 @@ __all__ = [
     "TangentGeometry",
     "UnitaryGroupManifold",
     "berry_phase_rhs",
+    "cayley_unitary",
     "conserve_projector",
-    "entropy_velocity",
-    "horizontal",
     "kahler_defect",
     "krylov",
     "lowest_projector",
@@ -65,10 +66,12 @@ __all__ = [
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",
+    "retract_su2",
     "safe_svd",
     "so_matrix_log",
     "spin_cartan",
     "symmetric_function",
+    "symplectic_inverse",
     "tangent",
     "tree_frob_inner",
     "whitened_decompose",

@@ -32,6 +32,7 @@ import numpy as np
 
 import gaussianx as ng
 from gaussianx.experiment import hardware_label, read_arrays, write_arrays, write_rows
+from gaussianx.geometry import manifolds
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -171,7 +172,7 @@ def run_table6() -> dict[str, np.ndarray]:
     ising_vals = np.zeros((n_d, n_p), dtype=np.float64)
     ising_res = np.zeros((n_d, n_p), dtype=np.float64)
 
-    # Precompute full ring covariances once!
+    # Precompute full ring covariances once
     Gb_ring = gp.klein_gordon_ring_covariance(100, mass=0.1, spacing=1.0)
     Gm_ring = gp.xy_ring_covariance(100, J=1.0, h=1.0, gamma=1.0, sector="even")
     zero_r = jnp.zeros((200,), dtype=jnp.float64)
@@ -181,7 +182,7 @@ def run_table6() -> dict[str, np.ndarray]:
         for i, d in enumerate(DISTANCES):
             sites = tuple(range(n_A)) + tuple(range(n_A + d, n_A + d + n_B))
             _, Gb_ab = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites)
-            Gm_ab = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring, sites)
+            Gm_ab = ng.gaussian.metaplectic.restrict_covariance(Gm_ring, sites)
 
             res_b = pur.gaussian_eop_boson(
                 Gb_ab, n_A, n_B, n_Ap, n_Bp,
@@ -199,7 +200,7 @@ def run_table6() -> dict[str, np.ndarray]:
     # Also test extra-ancilla invariance (1+1 -> 2+2 vs 1+1 -> 1+1 at d=10)
     sites_11_10 = (0, 11)
     _, Gb_11 = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites_11_10)
-    Gm_11 = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring, sites_11_10)
+    Gm_11 = ng.gaussian.metaplectic.restrict_covariance(Gm_ring, sites_11_10)
     kg_extra = float(
         pur.gaussian_eop_boson(Gb_11, 1, 1, 2, 2, n_restarts=8, tol=1e-10, max_steps=500, seed=77).objective
     )
@@ -214,7 +215,7 @@ def run_table6() -> dict[str, np.ndarray]:
     for i, d in enumerate(DISTANCES):
         sites = (0, 1 + d)
         _, Gb_ab = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites)
-        Gm_ab = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring, sites)
+        Gm_ab = ng.gaussian.metaplectic.restrict_covariance(Gm_ring, sites)
         bb = pur.eop_analytical_bounds_boson(Gb_ab, 1, 1)
         bf = pur.eop_analytical_bounds_fermion(Gm_ab, 1, 1)
         for k in bound_keys:
@@ -241,7 +242,7 @@ def run_table6() -> dict[str, np.ndarray]:
 
 
 def _historical_descent_trace(
-    manifold: pur.SymplecticGroupManifold | pur.OrthogonalGroupManifold,
+    manifold: manifolds.SymplecticGroupManifold | manifolds.OrthogonalGroupManifold,
     obj_fn,
     M0: jax.Array,
     *,
@@ -362,7 +363,7 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
     for idx_d, d in enumerate(cop_dists):
         sites = (0, 1 + int(d), 2 + int(d), 3 + int(d))
         _, Gb_sub = ng.gaussian.metaplectic.restrict_boson_covariance(zero_r, Gb_ring, sites)
-        Gm_sub = ng.gaussian.metaplectic.restrict_majorana_covariance(Gm_ring_xy, sites)
+        Gm_sub = ng.gaussian.metaplectic.restrict_covariance(Gm_ring_xy, sites)
         cop_kg[idx_d] = float(
             pur.gaussian_cop_boson(Gb_sub, n_anc=4, n_restarts=6, tol=1e-10, max_steps=400, seed=300 + idx_d).objective
         )
@@ -381,7 +382,7 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
         return pur.boson_gaussian_entropy(G_aa)
 
     M0_b = jnp.eye(8, dtype=jnp.float64)
-    man_sp = pur.SymplecticGroupManifold()
+    man_sp = manifolds.SymplecticGroupManifold()
     tr_b_gd_v, tr_b_gd_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="windt_gd", max_steps=180, tol=1e-11)
     tr_b_rcg_v, tr_b_rcg_g = _historical_descent_trace(man_sp, obj_b_eop, M0_b, method="rcg", max_steps=180, tol=1e-11)
 
@@ -394,7 +395,7 @@ def run_notebook_and_diagnostics() -> dict[str, np.ndarray]:
         G_t = pur.transform_ancilla(Gm_pure0, M, 4, 4)
         return pur.fermion_gaussian_complexity_sq(G_t, Gm_R)
 
-    man_o = pur.OrthogonalGroupManifold()
+    man_o = manifolds.OrthogonalGroupManifold()
     K0_f = man_o.project_algebra(jax.random.normal(jax.random.PRNGKey(9), (2, 8, 8), dtype=jnp.float64)[1])
     M0_f = jax.scipy.linalg.expm(0.8 * K0_f / jnp.linalg.norm(K0_f))
     tr_f_gd_v, tr_f_gd_g = _historical_descent_trace(man_o, obj_f_cop_sq, M0_f, method="windt_gd", max_steps=150, tol=1e-11)

@@ -37,8 +37,8 @@ from matplotlib.patches import Rectangle
 import numpy as np
 
 from gaussianx import lattice, plotting, solvers
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
-    PeriodicLattice,
     ngsed_observables,
     ngsmps_realspace_seeds,
     solve_ngsed_ground,
@@ -418,7 +418,7 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
     # (a) Phase-separated / inhomogeneous density profile: seed with domain-wall W_x to test PS stability
     be_ps = make_backend(L, n_ps[1], n_ps[0], cluster=cluster)
     W_seed = 0.12 * (B / om)
-    # Mild left-right initial asymmetry (purely in initial W_x guess; Hamiltonian itself is strictly symmetric!)
+    # Mild left-right initial asymmetry (purely in initial W_x guess; Hamiltonian itself is strictly symmetric)
     asym = np.linspace(1.15, 0.85, L)[:, None]
     res_ps = solve_ngsmps_realspace_ground(
         t_obc, U, jnp.asarray(B), om, be_ps, tol=1e-7, init_W_x=jnp.asarray(W_seed * asym), multi_start=False
@@ -786,7 +786,7 @@ def compute_fig5_and_7(cluster: bool = False, force: bool = False) -> dict:
             t_over_dE[ic, x] = float(np.mean(td_l))
             t2_over_dE[ic, x] = float(np.mean(t2d_l))
 
-        # Perturbative double occupancy estimate Eq. (A29) summed over ALL neighbors of site i
+        # Perturbative double occupancy estimate Eq. (A29) summed over all neighbors of site i
         t_adj = np.abs(np.asarray(t_cyl)) > 1e-8
         est_site = np.zeros(N)
         for i in range(N):
@@ -874,8 +874,8 @@ def compute_fig6(cluster: bool = False, force: bool = False) -> dict:
 def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
     """Fig. 8: 1D Maxwell construction E_hole(delta) = (E(delta) - E(0)) / (N delta).
 
-    Evaluates BOTH the actual Fig. 2 extended coupling g_lj = 0.3 d_lj + 0.15 d_{l,j+-1}
-    (matching published y-axis 1.74–1.83) AND the literal caption value (onsite lambda=1)
+    Evaluates both the actual Fig. 2 extended coupling g_lj = 0.3 d_lj + 0.15 d_{l,j+-1}
+    (matching published y-axis 1.74–1.83) and the literal caption value (onsite lambda=1)
     to document the printed caption erratum.
     """
     cache = DATA_DIR / ("fig8_cluster.nc" if cluster else "fig8_local.nc")
@@ -889,7 +889,7 @@ def compute_fig8(cluster: bool = False, force: bool = False) -> dict:
         L_list = [120]
         hole_sets = {120: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]}
     else:
-        # Combine spin-singlet (even-hole) dopings across L=8, L=10, and L=12 PBC rings for dense delta grid!
+        # Combine spin-singlet (even-hole) dopings across L=8, L=10, and L=12 PBC rings for dense delta grid
         L_list = [10, 8, 12]
         hole_sets = {10: [0, 2, 4], 8: [0, 2], 12: [0, 2]}
 
@@ -1147,7 +1147,7 @@ def compute_fig11(cluster: bool = False, force: bool = False) -> dict:
     n_conv = log_3.converged.sum() + log_4.converged.sum()
     print(f"  [fig11] lambda scan: {n_conv} of {2 * len(lams_scan)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
-    # (b)-(f) Representative frustrated point: (lam=4, u=10, om=5) on 4x3 cylinder (N=12, 6+6 spin-singlet, PBC in y=3!)
+    # (b)-(f) Representative frustrated point: (lam=4, u=10, om=5) on 4x3 cylinder (N=12, 6+6 spin-singlet, PBC in y=3)
     Lx3, Ly3 = (48, 3) if cluster else (4, 3)
     N3 = Lx3 * Ly3
     t_cyl3, coords3 = cylinder_hopping(Lx3, Ly3, pbc_y=True)

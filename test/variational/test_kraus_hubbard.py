@@ -118,8 +118,8 @@ def test_lindblad_dissipators_match_exact_fock():
         assert np.max(np.abs(dG_q - _nambu_deriv(drho_q))) < 1e-14
 
         # 4) Exact Fock Gaussian density reconstruction roundtrip via `gaussianx.fock`
-        rho_rec = kh.gaussian_density_matrix_fock(Gf)
-        assert np.max(np.abs(rho_rec - rho)) < 1e-13
+        rho_rec = fock.density_matrix(FermionGaussian(Gf), fock.FermionFock(Gf.shape[-1] // 2))
+        np.testing.assert_allclose(rho_rec, rho, atol=1e-13)
 
 
 def test_1206_3102_theorem1_alpha_metric_independence():
@@ -274,7 +274,7 @@ def test_tilting_the_neel_axis_mixes_the_spin_correlations():
         corr = {}
         for theta in (0.0, 0.7, 0.5 * np.pi):
             state = kh.rotate_spin_axis(neel, theta)
-            rho = kh.gaussian_density_matrix_fock(state.Gamma_f)
+            rho = np.asarray(fock.density_matrix(state, fock.FermionFock(8)))
             exact = np.array([np.trace(rho @ m @ mag[0]).real for m in mag]).reshape(2, 2)
             corr[theta] = np.asarray(kh.hubbard_ghft_observables(state, shape).C_y)
             np.testing.assert_allclose(corr[theta], exact, atol=1e-12)

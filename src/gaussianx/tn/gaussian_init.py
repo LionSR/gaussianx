@@ -34,7 +34,6 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
-import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
@@ -137,67 +136,6 @@ class GivensGate:
             zr = float(z.real)
             return np.array([[c, s * zr], [-s * zr, c]], dtype=np.float64)
         return np.array([[c, s * z], [-s * np.conj(z), c]], dtype=np.complex128)
-
-    def spinless_gate(self, *, dtype: Any = None) -> Array:
-        """Return exact `(2, 2, 2, 2)` two-site gate tensor on `SpinlessFermionSite`."""
-        force_cplx = dtype is not None and bool(
-            jnp.issubdtype(jnp.dtype(dtype), jnp.complexfloating)
-        )
-        mat = _exact_fermionic_givens_matrix(
-            _SL_T, _SL_T_DAG, _SL_PROJ, _SL_I4, self.theta, self.phi, force_complex=force_cplx
-        )
-        arr = jnp.asarray(mat.reshape(2, 2, 2, 2))
-        return arr if dtype is None else arr.astype(dtype)
-
-    def spinful_gate(self, spin: str = "both", *, dtype: Any = None) -> Array:
-        """Return exact `(4, 4, 4, 4)` two-site gate tensor on `SpinfulFermionSite`."""
-        force_cplx = dtype is not None and bool(
-            jnp.issubdtype(jnp.dtype(dtype), jnp.complexfloating)
-        )
-        if spin == "up":
-            mat = _exact_fermionic_givens_matrix(
-                _SF_T_UP,
-                _SF_T_UP_DAG,
-                _SF_PROJ_UP,
-                _SF_I16,
-                self.theta,
-                self.phi,
-                force_complex=force_cplx,
-            )
-        elif spin == "dn":
-            mat = _exact_fermionic_givens_matrix(
-                _SF_T_DN,
-                _SF_T_DN_DAG,
-                _SF_PROJ_DN,
-                _SF_I16,
-                self.theta,
-                self.phi,
-                force_complex=force_cplx,
-            )
-        elif spin == "both":
-            g_up = _exact_fermionic_givens_matrix(
-                _SF_T_UP,
-                _SF_T_UP_DAG,
-                _SF_PROJ_UP,
-                _SF_I16,
-                self.theta,
-                self.phi,
-                force_complex=force_cplx,
-            )
-            g_dn = _exact_fermionic_givens_matrix(
-                _SF_T_DN,
-                _SF_T_DN_DAG,
-                _SF_PROJ_DN,
-                _SF_I16,
-                self.theta,
-                self.phi,
-                force_complex=force_cplx,
-            )
-            mat = g_up @ g_dn
-        else:
-            raise ValueError(f"spin must be 'up', 'dn', or 'both', got {spin!r}.")
-        arr = jnp.asarray(mat.reshape(4, 4, 4, 4))
-        return arr if dtype is None else arr.astype(dtype)
 
 
 # ---------------------------------------------------------------------------

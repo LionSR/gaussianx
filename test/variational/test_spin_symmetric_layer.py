@@ -322,11 +322,12 @@ def test_singlet_witness_has_positive_same_spin_covariance():
         assert_allclose(slope, -0.5 * math.cos(4.0 * 0.27), atol=1e-12)
 
         state = vqs.NonGaussian(reference, SpinSymmetricControlLayer.singlet_witness(theta=-math.pi / 8.0))
-        balance = jax.jit(fock_hubbard.spin_balance_diagnostics)(state)
-        assert_allclose([balance.n_dn, balance.n_up], 2.0, atol=1e-13)
-        assert_allclose([balance.sz, balance.spin_imbalance, balance.total_spin_squared], 0.0, atol=1e-13)
-        # Natural occupations 1/4, 1/4, 3/4, 3/4
-        assert_allclose(balance.one_rdm_idempotency_defect_dn, 0.75, atol=1e-13)
+        spin_squared, (down, up) = jax.jit(
+            lambda s: (fock_hubbard.total_spin_squared(s), fock_hubbard.prelayer_one_body_density(s))
+        )(state)
+        assert_allclose(spin_squared, 0.0, atol=1e-13)
+        assert_allclose(down, up, atol=1e-13)
+        assert_allclose(jnp.linalg.eigvalsh(down), [0.25, 0.25, 0.75, 0.75], atol=1e-13)
 
 
 def test_layer_is_unitary_and_keeps_the_entropy():
@@ -544,7 +545,7 @@ def test_invalid_supports_and_shapes_raise():
                 chi_1=jnp.zeros((3,)), n_sites=4, control_sites=(0, 1), target_sites=(2, 3)
             ).phase_from_control(jnp.array([1, 0]), jnp.array([0, 1]))
 
-        # Misuse guardrails: directed-only routines reject SpinSymmetricControlLayer; large |A| guard fires!
+        # Misuse guardrails: directed-only routines reject SpinSymmetricControlLayer; large |A| guard fires
         W4 = jnp.eye(4, 2, dtype=jnp.float64)
         st4 = vqs.NonGaussian(vqs.SpinSlater(W4, W4), SpinSymmetricControlLayer.singlet_witness())
         H4 = operator.Hubbard(jnp.zeros((4, 4)), 1.0)

@@ -474,7 +474,7 @@ def test_three_particles_on_a_periodic_plaquette():
         space, doubles, balanced = direct(1)
         _, _, polarized = direct(0)
         logs, moments = jax.tree.map(lambda a, b: jnp.stack((a, b)), balanced, polarized)
-        exact = ht.weighted_trace(logs + jnp.log(2.0), moments)
+        exact = ng.observable.thermal.weighted_trace(logs + jnp.log(2.0), moments)
         orbits = ht.FockOrbits.create(lat, H)
         masks, weights = orbits.sector(1, 2)
         projectors = hs.SpinProjectors.create(space)

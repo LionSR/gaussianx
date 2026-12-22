@@ -54,21 +54,9 @@ def test_ssh_bond_phases_preserve_the_midgap_decay_length():
     np.testing.assert_allclose([energy, decay], [0.0, np.log(3)], rtol=0, atol=1e-13)
 
 
-def test_ssh_band_structure_topology_and_greens_functions():
-    """Verify SSH dispersion, Zak phase, winding number, and complex Green's functions vs k-integral."""
+def test_ssh_dispersion_and_greens_functions():
+    """The SSH band edges, and the complex Green's functions against their momentum integrals."""
     with jax.enable_x64():
-        # Winding number & Zak phase
-        assert twq.ssh_winding_number(0.3) == 0
-        assert twq.ssh_winding_number(-0.3) == 1
-        assert twq.ssh_zak_phase(0.3) == pytest.approx(0.0, abs=1e-12)
-        assert twq.ssh_zak_phase(-0.3) == pytest.approx(math.pi, abs=1e-12)
-
-        # Dispersion edges
-        e_lo, e_mid_lo, e_mid_hi, e_hi = twq.ssh_band_edges(J=1.2, delta=-0.25)
-        assert e_lo == pytest.approx(-2.4)
-        assert e_mid_lo == pytest.approx(-0.6)
-        assert e_mid_hi == pytest.approx(0.6)
-        assert e_hi == pytest.approx(2.4)
         assert float(twq.ssh_dispersion(0.0, J=1.2, delta=-0.25)) == pytest.approx(2.4)
         assert float(twq.ssh_dispersion(math.pi, J=1.2, delta=-0.25)) == pytest.approx(0.6)
 
@@ -128,8 +116,7 @@ def test_chiral_midgap_bound_state_exact_properties(delta):
             assert np.max(np.abs(bs.C_b[js >= 0])) < 1e-14
 
         # Exact localization length xi = 1 / ln((1 + |delta|) / (1 - |delta|))
-        xi_exact = float(twq.chiral_localization_length(delta))
-        assert bs.inv_length == pytest.approx(1.0 / xi_exact, rel=1e-14)
+        assert bs.inv_length == pytest.approx(math.log((1.0 + abs(delta)) / (1.0 - abs(delta))), rel=1e-14)
 
         # Normalization |C_e|^2 + sum(|C_a|^2 + |C_b|^2) == 1
         norm = bs.C_e**2 + float(np.sum(bs.C_a**2 + bs.C_b**2))
@@ -302,7 +289,7 @@ def test_scattering_matches_t_matrix_and_published_formula():
                 wk, phi = np.abs(fk), np.angle(fk)
                 E = band * wk
                 z = E + 1j * eta
-                v_g = np.abs(np.asarray(twq.ssh_group_velocity(ks, J=J, delta=delta)))
+                v_g = np.abs(jax.vmap(jax.grad(lambda k: twq.ssh_dispersion(k, J=J, delta=delta)))(jnp.asarray(ks)))
                 # Bloch amplitudes of the incoming wave on (A_0, B_0) and (A_0, B_x)
                 amp_a, amp_b = 1.0 / math.sqrt(2.0), band * np.exp(-1j * phi) / math.sqrt(2.0)
 
@@ -370,8 +357,8 @@ def test_batched_disorder_and_localization_length():
         assert inv_off.shape == (6,) and np.all(inv_off > 0.0)
 
 
-def test_topological_spin_chain_matches_fock_ed_and_fermion_gaussian():
-    """Cross-check U(1)-sector ED, SpinHamiltonian, SpinFock ED, and xi->0 FermionGaussian."""
+def test_topological_spin_chain_matches_fock_space():
+    """The spin Hamiltonian, its fixed-magnetization solver and the correlations match the full spin space."""
     with jax.enable_x64():
         n_cells = 4  # N_e = 8 spins -> dim = 256 in SpinFock
         n_e = 2 * n_cells
@@ -429,20 +416,6 @@ def test_topological_spin_chain_matches_fock_ed_and_fermion_gaussian():
                     cx_ref = float(ng.fock.expect(sx_ops[2] @ sx_ops[2 + r], psi_fock).real)
                     assert abs(cz_u1[r] - cz_ref) < 1e-12
                     assert abs(cx_u1[r] - cx_ref) < 1e-12
-
-        # Exact xi -> 0+ free-fermion FermionGaussian limit vs SpinFock ED (<1e-13)
-        for delta_sign, mu in [(+1, 0.3), (+1, 1.4), (-1, 0.3)]:
-            fg, e_fg, mz_fg = twq.nearest_neighbor_fermion_gaussian_limit(
-                n_cells, mu=mu, delta_sign=delta_sign
-            )
-            assert isinstance(fg, ng.vqs.FermionGaussian)
-            H_spin_0 = twq.build_topological_spin_hamiltonian(n_cells, xi=0.0, mu=mu, delta_sign=delta_sign)
-            e0_ed, _ = ng.fock.ground_state(ng.fock.compile_operator(H_spin_0, space))
-            assert abs(e_fg - float(e0_ed)) < 1e-13
-            if delta_sign > 0 and mu < 1.0:
-                assert mz_fg == pytest.approx(0.0, abs=1e-14)
-            elif delta_sign > 0 and mu > 1.0:
-                assert mz_fg == pytest.approx(1.0, abs=1e-14)
 
 
 def test_single_photon_scattering_unitarity_and_eit():

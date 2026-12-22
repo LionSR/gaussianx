@@ -29,7 +29,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import json
 import math
 import os
@@ -43,7 +42,7 @@ import jax
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.experiment import process_map, read_arrays, write_arrays
 from gaussianx.models import dicke_ising as di
 from gaussianx.tn import dicke_ising as tn_di
 
@@ -347,7 +346,7 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
     J_inset = np.array([-0.38, -0.36, -0.34, -0.33, -0.32, -0.31, -0.30, -0.29, -0.28, -0.27, -0.26])
     hx_inset = np.concatenate([np.linspace(0.0, 0.24, 25), np.linspace(0.28, 0.88, 13)])
 
-    # 4. Also compute high-resolution N=100 GS mixed-field curves for the 4 Fig. 3(b-e) cuts!
+    # 4. Also compute high-resolution N=100 GS mixed-field curves for the 4 Fig. 3(b-e) cuts
     J_cuts = list(FIG3_CUTS.values())
     hx_cuts = {
         0.4: np.concatenate([np.linspace(0.0, 0.30, 13), np.linspace(0.35, 3.00, 28)]),
@@ -367,11 +366,7 @@ def run_stage2_phase_diagram(*, workers: int = 4, force: bool = False) -> dict[s
         tasks.append(("cut100", float(Jv), 100, hx_cuts[Jv]))
 
     worker_args = [(t[1], t[2], t[3]) for t in tasks]
-    if workers > 1:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(_solve_phase_slice_worker, worker_args))
-    else:
-        results = [_solve_phase_slice_worker(a) for a in worker_args]
+    results = list(process_map(_solve_phase_slice_worker, worker_args, workers=workers))
 
     with jax.enable_x64():
         from scipy.interpolate import CubicSpline
@@ -635,11 +630,7 @@ def run_stage3_multi_N(*, workers: int = 4, force: bool = False) -> dict[str, An
     t0 = time.perf_counter()
     # Order largest N first so parallel workers load-balance optimally
     tasks = [(rk, N) for N in reversed(SIZES) for rk in REGIME_SPECS]
-    if workers > 1:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(_run_regime_size_worker, tasks))
-    else:
-        results = [_run_regime_size_worker(t) for t in tasks]
+    results = list(process_map(_run_regime_size_worker, tasks, workers=workers))
 
     # Assemble structured arrays per regime
     save_dict: dict[str, Any] = {"sizes": np.array(SIZES, dtype=np.int64)}
@@ -950,13 +941,7 @@ def run_stage5_fig6_truncation(*, workers: int = 4, force: bool = False) -> dict
     nmax_list = (40, 60, 80, 100, 120, 160)
     g_grid = np.linspace(0.8, 1.2, 33)
 
-    if workers > 1:
-        with ProcessPoolExecutor(max_workers=min(workers, len(nmax_list))) as ex:
-            results = list(ex.map(_run_truncation_worker, nmax_list))
-    else:
-        results = [_run_truncation_worker(nm) for nm in nmax_list]
-
-    by_nm = dict(results)
+    by_nm = dict(process_map(_run_truncation_worker, nmax_list, workers=min(workers, len(nmax_list))))
     energies = np.stack([by_nm[nm] for nm in nmax_list], axis=0)
     wall = time.perf_counter() - t0
     data = dict(

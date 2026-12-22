@@ -44,9 +44,9 @@ from __future__ import annotations
 
 from copy import replace
 from dataclasses import dataclass, field
-from functools import lru_cache, partial
+from functools import partial
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 import jax
 import jax.numpy as jnp
@@ -372,6 +372,16 @@ def bath_dos_2d(E: Array | float, J: float | Array = 1.0) -> Array:
 # ---------------------------------------------------------------------------
 
 
+def _chain_roots(z, g, J, sheet: int) -> tuple[Array, Array, Array, Array]:
+    r"""Return $z$, $g^2$, $s(z)$ and $y = (s - z)/2J$ of the 1D chain on Riemann sheet `sheet`."""
+    z_c, g_c, J_c = (jnp.asarray(x, dtype=jnp.complex128) for x in (z, g, J))
+    if sheet not in (1, 2):
+        raise ValueError(f"1D sheet must be 1 or 2; got {sheet}.")
+    s = lattice.chain_branch_sqrt(z_c, J_c)
+    s = -s if sheet == 2 else s
+    return z_c, g_c**2, s, (-z_c + s) / (2.0 * J_c)
+
+
 def bath_self_energy_1d(
     z: Array | complex | float,
     g: float | Array,
@@ -393,19 +403,8 @@ def bath_self_energy_1d(
     where $s(z) = \pm \sqrt{z - 2J}\sqrt{z + 2J}$ ($+$ on sheet I with cut on $[-2J, 2J]$,
     $-$ on sheet II analytically continued from the upper half-plane across $(-2J, 2J)$).
     """
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    g2 = jnp.asarray(g, dtype=jnp.complex128) ** 2
-    J_c = jnp.asarray(J, dtype=jnp.complex128)
-    s = lattice.chain_branch_sqrt(z_c, J_c)
-    if sheet == 2:
-        s = -s
-    elif sheet != 1:
-        raise ValueError(f"1D sheet must be 1 or 2; got {sheet}.")
-    y_in = (-z_c + s) / (2.0 * J_c)
-    n_abs = abs(int(r))
-    if n_abs == 0:
-        return g2 / s
-    return (g2 / s) * (y_in**n_abs)
+    _, g2, s, y_in = _chain_roots(z, g, J, sheet)
+    return (g2 / s) * y_in ** abs(int(r))
 
 
 def bath_dself_energy_1d(
@@ -417,22 +416,11 @@ def bath_dself_energy_1d(
     sheet: int = 1,
 ) -> Array:
     r"""Exact complex derivative $\partial_z \Sigma_{12,1\mathrm{D}}^{(s)}(z; r)$."""
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    g2 = jnp.asarray(g, dtype=jnp.complex128) ** 2
-    J_c = jnp.asarray(J, dtype=jnp.complex128)
-    s = lattice.chain_branch_sqrt(z_c, J_c)
-    if sheet == 2:
-        s = -s
-    elif sheet != 1:
-        raise ValueError(f"1D sheet must be 1 or 2; got {sheet}.")
-    y_in = (-z_c + s) / (2.0 * J_c)
+    z_c, g2, s, y_in = _chain_roots(z, g, J, sheet)
     n_abs = abs(int(r))
     # ds/dz = z / s; dy_in/dz = (-1 + z/s)/(2J) = (z - s)/(2Js) = -y_in / s
     # d/dz [g^2 / s * y_in^n] = g^2 * y_in^n * (-z/s^3 - n/s^2)
-    base = g2 * (-z_c / (s**3) - n_abs / (s**2))
-    if n_abs == 0:
-        return base
-    return base * (y_in**n_abs)
+    return g2 * (-z_c / (s**3) - n_abs / (s**2)) * y_in**n_abs
 
 
 def bath_self_energy_2d(
@@ -533,7 +521,7 @@ def bath_self_energy_2d_retarded(
         # Exact E(1/x -/+ i0^+) = (1/sqrt(x)) [E(x) - (1-x)K(x) +/- i (E(1-x) - x K(1-x))]
         # Inside band: (2/m - 1) K(m) - (2/m) E(m) with m = 1/x, E = sgn_E * 4J sqrt(x):
         # 2g^2/(pi E) * [(2x - 1) sqrt(x)(K_x - i sgn_E K_omx) - 2 sqrt(x) (E_x - (1-x)K_x + i sgn_E (E_omx - x K_omx))]
-        # = (g^2 / (2 pi J)) * [sgn_E * (K_x - 2 E_x) + i * (K_omx - 2 E_omx)]!
+        # = (g^2 / (2 pi J)) * [sgn_E * (K_x - 2 E_x) + i * (K_omx - 2 E_omx)]
         s11_in = (g2 / (2.0 * jnp.pi * J_a)) * (
             sgn_E * (jnp.real(K_x) - 2.0 * jnp.real(E_x))
             + 1.0j * (jnp.real(K_omx) - 2.0 * jnp.real(E_omx))
@@ -578,7 +566,7 @@ def bath_dself_energy_2d(
         return -(se + z_c * dse) / (4.0 * J_c)
 
     # Holomorphic derivative along the imaginary/real direction scaled to |z|
-    # Use a step along the imaginary axis when Re(z) is close to a vertical cut so we never cross Re(z)=0!
+    # Use a step along the imaginary axis when Re(z) is close to a vertical cut so we never cross Re(z)=0
     h = jnp.maximum(jnp.abs(z_c) * 1e-6, 1e-11) * 1.0j
     fp = bath_self_energy_2d(z_c + h, g, J, r=r, sheet=sheet)
     fm = bath_self_energy_2d(z_c - h, g, J, r=r, sheet=sheet)
@@ -681,8 +669,8 @@ def subradiant_rate_2d_asymptotic(
     return (g_a * g_a / (jnp.pi * J_a)) * (EULER_GAMMA + jnp.log(8.0 * n_a))
 
 
-@lru_cache(maxsize=8)
-def _cached_subradiant_diag_solver(n_quad_panel: int):
+@partial(jax.jit, static_argnames="n_quad_panel")
+def _subradiant_diag_pole(n_f, sgn_f, g_a, J_a, n_quad_panel):
     half_pi = 0.5 * math.pi
     coarse = np.linspace(0.0, half_pi - 0.05, 65)
     fine_tail = half_pi - np.array([0.05, 0.01, 0.002, 4e-4, 8e-5, 1e-5, 0.0])
@@ -697,18 +685,14 @@ def _cached_subradiant_diag_solver(n_quad_panel: int):
         rhs = (2.0 * g2_arg / jnp.pi) * jnp.sum(w * num_arg / jnp.sqrt(y * y + c2_arg))
         return y - rhs
 
-    @jax.jit
-    def _solve(n_f, sgn_f, g_a, J_a):
-        num = 1.0 - sgn_f * jnp.cos(2.0 * n_f * q)
-        c2 = 16.0 * (J_a * J_a) * cos_q_sq
-        g2 = g_a * g_a
-        log_y0, _, _ = solvers.bracketed(_residual, -35.0, 5.0, g2, num, c2, xtol=1e-13)
-        y0 = jnp.exp(log_y0)
-        d_rhs_dy = -(2.0 * g2 / jnp.pi) * y0 * jnp.sum(w * num / ((y0 * y0 + c2) ** 1.5))
-        R_sb = 1.0 / (1.0 - d_rhs_dy)
-        return 2.0 * y0, R_sb
-
-    return _solve
+    num = 1.0 - sgn_f * jnp.cos(2.0 * n_f * q)
+    c2 = 16.0 * (J_a * J_a) * cos_q_sq
+    g2 = g_a * g_a
+    log_y0, _, _ = solvers.bracketed(_residual, -35.0, 5.0, g2, num, c2, xtol=1e-13)
+    y0 = jnp.exp(log_y0)
+    d_rhs_dy = -(2.0 * g2 / jnp.pi) * y0 * jnp.sum(w * num / ((y0 * y0 + c2) ** 1.5))
+    R_sb = 1.0 / (1.0 - d_rhs_dy)
+    return 2.0 * y0, R_sb
 
 
 def subradiant_pole_2d_diagonal(
@@ -734,12 +718,8 @@ def subradiant_pole_2d_diagonal(
     """
     n_int = int(n_diag)
     sgn = -1.0 if (n_int % 2 == 1) else 1.0
-    return _cached_subradiant_diag_solver(int(n_quad_panel))(
-        jnp.asarray(float(n_int), dtype=jnp.float64),
-        jnp.asarray(sgn, dtype=jnp.float64),
-        jnp.asarray(g, dtype=jnp.float64),
-        jnp.asarray(J, dtype=jnp.float64),
-    )
+    n_f, sgn_f, g_a, J_a = (jnp.asarray(x, dtype=jnp.float64) for x in (n_int, sgn, g, J))
+    return _subradiant_diag_pole(n_f, sgn_f, g_a, J_a, int(n_quad_panel))
 
 
 # ---------------------------------------------------------------------------
@@ -826,27 +806,23 @@ def _solve_log_gap_bound_state(
     return energy, delta, residue, exists
 
 
-@lru_cache(maxsize=64)
-def _cached_bs_2d_solver(sign: float, r_key: tuple[int, int] | None, parity: int | None):
+@partial(jax.jit, static_argnames=("sign", "r_key", "parity"))
+def _bound_state_2d(Delta_a, g_a, J_a, sign, r_key, parity):
     """Compiled scalar bound-state solver in log-gap coordinate u = ln(|E| - 4J)."""
     u_lo = -680.0 if (r_key is None or r_key == (0, 0) or parity is None) else -28.0
 
-    @jax.jit
-    def _solve(Delta_a, g_a, J_a):
-        return _solve_log_gap_bound_state(
-            Delta_a,
-            g_a,
-            J_a,
-            band_edge=4.0 * J_a,
-            sign=sign,
-            u_lo=u_lo,
-            u_hi=20.0,
-            sig_fn=lambda d, g_, J_: _sigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
-            dsig_fn=lambda d, g_, J_: _dsigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
-            min_delta_for_dsig=1e-150,
-        )
-
-    return _solve
+    return _solve_log_gap_bound_state(
+        Delta_a,
+        g_a,
+        J_a,
+        band_edge=4.0 * J_a,
+        sign=sign,
+        u_lo=u_lo,
+        u_hi=20.0,
+        sig_fn=lambda d, g_, J_: _sigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
+        dsig_fn=lambda d, g_, J_: _dsigma_2d_outside_gap(d, sign, g_, J_, r=r_key, parity=parity),
+        min_delta_for_dsig=1e-150,
+    )
 
 
 def find_bound_states_2d(
@@ -881,9 +857,7 @@ def find_bound_states_2d(
     p_key = None if r_key is None else (1 if parity >= 0 else -1)
 
     def _solve_side(sign: float) -> BoundStateResult:
-        energy, delta, residue, exists = _cached_bs_2d_solver(sign, r_key, p_key)(
-            Delta_a, g_a, J_a
-        )
+        energy, delta, residue, exists = _bound_state_2d(Delta_a, g_a, J_a, sign, r_key, p_key)
         bath_profile = None
         if L is not None and r_key is None:
             L_int = int(L)
@@ -910,10 +884,9 @@ def find_bound_states_2d(
     return _solve_side(-1.0), _solve_side(+1.0)
 
 
-@lru_cache(maxsize=64)
-def _cached_bs_1d_solver(sign: float, r_abs: int, parity: int | None):
+@partial(jax.jit, static_argnames=("sign", "r_abs", "parity"))
+def _bound_state_1d(Delta_a, g_a, J_a, sign, r_abs, parity):
     """Compiled 1D bound-state solver in log-gap coordinate u = ln(|E| - 2J)."""
-
     def _sig_1d_gap(delta, g_a, J_a):
         E_abs = 2.0 * J_a + delta
         E = sign * E_abs
@@ -924,22 +897,18 @@ def _cached_bs_1d_solver(sign: float, r_abs: int, parity: int | None):
         y_in = (-E + s) / (2.0 * J_a)
         return se * (1.0 + float(parity) * (y_in**r_abs))
 
-    @jax.jit
-    def _solve(Delta_a, g_a, J_a):
-        return _solve_log_gap_bound_state(
-            Delta_a,
-            g_a,
-            J_a,
-            band_edge=2.0 * J_a,
-            sign=sign,
-            u_lo=-34.0,
-            u_hi=20.0,
-            sig_fn=_sig_1d_gap,
-            dsig_fn=lambda d, g_, J_: sign * jax.grad(lambda dv: _sig_1d_gap(dv, g_, J_))(d),
-            min_delta_for_dsig=0.0,
-        )
-
-    return _solve
+    return _solve_log_gap_bound_state(
+        Delta_a,
+        g_a,
+        J_a,
+        band_edge=2.0 * J_a,
+        sign=sign,
+        u_lo=-34.0,
+        u_hi=20.0,
+        sig_fn=_sig_1d_gap,
+        dsig_fn=lambda d, g_, J_: sign * jax.grad(lambda dv: _sig_1d_gap(dv, g_, J_))(d),
+        min_delta_for_dsig=0.0,
+    )
 
 
 def find_bound_states_1d(
@@ -958,9 +927,7 @@ def find_bound_states_1d(
     p_key = None if (r_abs == 0 or parity is None) else (1 if parity >= 0 else -1)
 
     def _solve_side(sign: float) -> BoundStateResult:
-        energy, delta, residue, exists = _cached_bs_1d_solver(sign, r_abs, p_key)(
-            Delta_a, g_a, J_a
-        )
+        energy, delta, residue, exists = _bound_state_1d(Delta_a, g_a, J_a, sign, r_abs, p_key)
         return BoundStateResult(
             energy=energy,
             gap=delta,
@@ -984,18 +951,9 @@ def _nearest_root(zs: Array, residuals: Array) -> Array:
     return jnp.where(jnp.any(ok), z, jnp.nan + 0.0j)
 
 
-def _cut_rule(n_quad: int, J: Array, *singularities: tuple[Array | float, Array]) -> tuple[Array, Array]:
-    r"""Nodes and weights for $\int_0^\infty dy$ along the vertical cuts $z = \mathrm{edge} - iy$.
-
-    Delegates to `gaussianx.quadrature.branch_cut_detour_rule`.
-    """
-    return quadrature.branch_cut_detour_rule(n_quad, J, singularities=singularities)
-
-
-@lru_cache(maxsize=32)
-def _cached_up_1d_solver(r_abs: int):
+@partial(jax.jit, static_argnames="r_abs")
+def _unstable_pole_1d(Delta_a, g_a, J_a, parity_coeff, r_abs):
     """Compiled multi-start 1D sheet-II unstable-pole solver via `solvers.newton` (dynamic parity_coeff in {-1, 0, +1})."""
-
     def _sig_and_dsig(z_c, g_a, J_a, parity_coeff):
         s = bath_self_energy_1d(z_c, g_a, J_a, r=0, sheet=2)
         ds = bath_dself_energy_1d(z_c, g_a, J_a, r=0, sheet=2)
@@ -1008,42 +966,36 @@ def _cached_up_1d_solver(r_abs: int):
         s, _ = _sig_and_dsig(z_c, g_arg, J_arg, p_arg)
         return z_c - D_arg - s
 
-    @jax.jit
-    def _solve(Delta_a, g_a, J_a, parity_coeff):
-        gamma_est = jnp.maximum(0.5 * g_a * g_a / J_a, 1e-4 * J_a)
-        x_clip = jnp.clip(Delta_a, -1.85 * J_a, 1.85 * J_a)
-        seeds = x_clip - 1.0j * gamma_est * jnp.array([1.0, 0.25, 2.5])
+    gamma_est = jnp.maximum(0.5 * g_a * g_a / J_a, 1e-4 * J_a)
+    x_clip = jnp.clip(Delta_a, -1.85 * J_a, 1.85 * J_a)
+    seeds = x_clip - 1.0j * gamma_est * jnp.array([1.0, 0.25, 2.5])
 
-        def _solve_seed(z0):
-            z, _, res = solvers.newton(
-                _F, z0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
-            )
-            in_strip = (z.real > -2.0 * J_a) & (z.real < 2.0 * J_a) & (z.imag <= 1e-11)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
-            score = jnp.where(ok, res, jnp.inf)
-            return z, ok, score, res
+    def _solve_seed(z0):
+        z, _, res = solvers.newton(
+            _F, z0, Delta_a, g_a, J_a, parity_coeff, atol=1e-13, max_steps=60
+        )
+        in_strip = (z.real > -2.0 * J_a) & (z.real < 2.0 * J_a) & (z.imag <= 1e-11)
+        ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
+        score = jnp.where(ok, res, jnp.inf)
+        return z, ok, score, res
 
-        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
-        best = jnp.argmin(scores)
-        valid = oks[best]
-        z_best = zs[best]
-        z_sol = jax.lax.complex(z_best.real, jnp.minimum(z_best.imag, 0.0))
-        _, ds = _sig_and_dsig(z_sol, g_a, J_a, parity_coeff)
-        residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
-
-    return _solve
+    zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+    best = jnp.argmin(scores)
+    valid = oks[best]
+    z_best = zs[best]
+    z_sol = jax.lax.complex(z_best.real, jnp.minimum(z_best.imag, 0.0))
+    _, ds = _sig_and_dsig(z_sol, g_a, J_a, parity_coeff)
+    residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
+    return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
 
-@lru_cache(maxsize=8)
-def _cached_up_2d_solver(r_mode: str):
+@partial(jax.jit, static_argnames="r_mode")
+def _newton_pole_2d(Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, seeds, r_mode):
     """Compiled multi-start 2D sheet-II/III unstable-pole solver via `solvers.newton`.
 
-    Uses dynamic `sheet_sgn` (+1 for sheet II, -1 for sheet III), `parity_coeff`
-    (-1, 0, +1), and `n_diag` (for `r_mode == 'diag'`) so at most 3 XLA compilations
-    serve single-emitter, nearest-neighbor `(1, 0)`, and arbitrary diagonal `(n, n)`!
+    `sheet_sgn` is +1 on sheet II and -1 on sheet III, and `n_diag` is read for `r_mode == "diag"`.
+    Both are traced, as is `parity_coeff` in {-1, 0, +1}, so each separation class compiles once.
     """
-
     def _sig_dyn(z_c, g_a, J_a, parity_coeff, sheet_sgn, n_diag):
         g2 = g_a * g_a
         K_s, E_s = _ke_continued_2d(z_c, J_a, sheet_sgn)
@@ -1066,29 +1018,25 @@ def _cached_up_2d_solver(r_mode: str):
     def _F(z_c, D_arg, g_arg, J_arg, p_arg, sh_arg, n_arg):
         return z_c - D_arg - _sig_dyn(z_c, g_arg, J_arg, p_arg, sh_arg, n_arg)
 
-    @jax.jit
-    def _solve(Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, seeds):
-        x_lo = jnp.where(sheet_sgn > 0.0, -4.0 * J_a, 0.0)
-        x_hi = jnp.where(sheet_sgn > 0.0, 0.0, 4.0 * J_a)
+    x_lo = jnp.where(sheet_sgn > 0.0, -4.0 * J_a, 0.0)
+    x_hi = jnp.where(sheet_sgn > 0.0, 0.0, 4.0 * J_a)
 
-        def _solve_seed(z0):
-            z, _, res = solvers.newton(
-                _F, z0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
-            )
-            in_strip = (z.real > x_lo) & (z.real < x_hi) & (z.imag < -1e-14)
-            ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
-            score = jnp.where(ok, res, jnp.inf)
-            return z, ok, score, res
+    def _solve_seed(z0):
+        z, _, res = solvers.newton(
+            _F, z0, Delta_a, g_a, J_a, parity_coeff, sheet_sgn, n_diag, atol=1e-13, max_steps=60
+        )
+        in_strip = (z.real > x_lo) & (z.real < x_hi) & (z.imag < -1e-14)
+        ok = (res < 1e-10) & in_strip & jnp.isfinite(z)
+        score = jnp.where(ok, res, jnp.inf)
+        return z, ok, score, res
 
-        zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
-        best = jnp.argmin(scores)
-        valid = oks[best]
-        z_sol = zs[best]
-        ds = _dsig_dyn(z_sol, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
-        residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
-        return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
-
-    return _solve
+    zs, oks, scores, res_all = jax.vmap(_solve_seed)(seeds)
+    best = jnp.argmin(scores)
+    valid = oks[best]
+    z_sol = zs[best]
+    ds = _dsig_dyn(z_sol, g_a, J_a, parity_coeff, sheet_sgn, n_diag)
+    residue = jnp.where(valid, 1.0 / (1.0 - ds), 0.0 + 0.0j)
+    return jnp.where(valid, z_sol, jnp.nan + 0.0j), residue, valid, _nearest_root(zs, res_all)
 
 
 def find_unstable_pole_2d(
@@ -1158,8 +1106,8 @@ def _unstable_pole_2d(
     else:
         near = [jnp.asarray(z0, dtype=jnp.complex128), x_near - 1.0j * gamma_est, x_mid - 0.5j * gamma_est]
     seeds = jnp.stack(near + edge)
-    return _cached_up_2d_solver(r_mode)(
-        Delta_a, g_a, J_a, jnp.asarray(p_coeff, jnp.float64), sheet_sgn, jnp.asarray(n_diag, jnp.int32), seeds
+    return _newton_pole_2d(
+        Delta_a, g_a, J_a, jnp.asarray(p_coeff, jnp.float64), sheet_sgn, jnp.asarray(n_diag, jnp.int32), seeds, r_mode
     )
 
 
@@ -1168,32 +1116,30 @@ def _unstable_pole_2d(
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=32)
-def _cached_bc_1d(r_abs: int, n_quad: int):
-    @jax.jit
-    def _eval(Delta_a, g_a, J_a, parity_coeff, z_up, e_lbs, e_ubs):
-        lo, hi = -2.0 * J_a, 2.0 * J_a
-        y, w = _cut_rule(n_quad, J_a, (lo, z_up), (lo, e_lbs), (hi, z_up), (hi, e_ubs))
+@partial(jax.jit, static_argnames=("r_abs", "n_quad"))
+def _branch_cuts_1d(Delta_a, g_a, J_a, parity_coeff, z_up, e_lbs, e_ubs, r_abs, n_quad):
+    lo, hi = -2.0 * J_a, 2.0 * J_a
+    y, w = quadrature.branch_cut_detour_rule(
+        n_quad, J_a, singularities=((lo, z_up), (lo, e_lbs), (hi, z_up), (hi, e_ubs))
+    )
 
-        def _sig(z_c, sheet: int):
-            se = bath_self_energy_1d(z_c, g_a, J_a, r=0, sheet=sheet)
-            if r_abs == 0:
-                return se
-            return se + parity_coeff * bath_self_energy_1d(z_c, g_a, J_a, r=r_abs, sheet=sheet)
+    def _sig(z_c, sheet: int):
+        se = bath_self_energy_1d(z_c, g_a, J_a, r=0, sheet=sheet)
+        if r_abs == 0:
+            return se
+        return se + parity_coeff * bath_self_energy_1d(z_c, g_a, J_a, r=r_abs, sheet=sheet)
 
-        eps = 1e-13 * J_a
-        zl_1 = (-2.0 * J_a - eps) - 1.0j * y
-        zl_2 = (-2.0 * J_a + eps) - 1.0j * y
-        zu_2 = (2.0 * J_a - eps) - 1.0j * y
-        zu_1 = (2.0 * J_a + eps) - 1.0j * y
+    eps = 1e-13 * J_a
+    zl_1 = (-2.0 * J_a - eps) - 1.0j * y
+    zl_2 = (-2.0 * J_a + eps) - 1.0j * y
+    zu_2 = (2.0 * J_a - eps) - 1.0j * y
+    zu_1 = (2.0 * J_a + eps) - 1.0j * y
 
-        gl_diff = 1.0 / (zl_2 - Delta_a - _sig(zl_2, 2)) - 1.0 / (zl_1 - Delta_a - _sig(zl_1, 1))
-        gu_diff = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_2 - Delta_a - _sig(zu_2, 2))
-        bc_l = jnp.sum(w * gl_diff) / (2.0 * jnp.pi)
-        bc_u = jnp.sum(w * gu_diff) / (2.0 * jnp.pi)
-        return bc_l, bc_u, bc_l + bc_u
-
-    return _eval
+    gl_diff = 1.0 / (zl_2 - Delta_a - _sig(zl_2, 2)) - 1.0 / (zl_1 - Delta_a - _sig(zl_1, 1))
+    gu_diff = 1.0 / (zu_1 - Delta_a - _sig(zu_1, 1)) - 1.0 / (zu_2 - Delta_a - _sig(zu_2, 2))
+    bc_l = jnp.sum(w * gl_diff) / (2.0 * jnp.pi)
+    bc_u = jnp.sum(w * gu_diff) / (2.0 * jnp.pi)
+    return bc_l, bc_u, bc_l + bc_u
 
 
 def decompose_resolvent_1d(
@@ -1207,7 +1153,7 @@ def decompose_resolvent_1d(
 ) -> ContourDecomposition:
     r"""Exact $t = 0$ Bromwich-contour decomposition of a 1D single- or two-emitter resolvent (`1705.06677` Figs. 3–4).
 
-    `n_quad` is the number of Gauss–Legendre nodes per panel of `_cut_rule`.
+    `n_quad` is the number of Gauss–Legendre nodes per panel of `quadrature.branch_cut_detour_rule`.
 
     For two emitters at $|r| \ge 2$ the coupling $\Sigma_{12}$ grows linearly with $z$ on
     the second sheet, so each cut integrand falls only as $1/y$ and `bc_lower`,
@@ -1224,9 +1170,9 @@ def decompose_resolvent_1d(
     )
 
     lbs, ubs = find_bound_states_1d(Delta_a, g_a, J_a, r=r_abs, parity=parity)
-    z_up, r_up, v_up, z_raw = _cached_up_1d_solver(r_abs)(Delta_a, g_a, J_a, p_coeff)
-    bc_l, bc_u, bc_tot = _cached_bc_1d(r_abs, int(n_quad))(
-        Delta_a, g_a, J_a, p_coeff, z_raw, lbs.energy, ubs.energy
+    z_up, r_up, v_up, z_raw = _unstable_pole_1d(Delta_a, g_a, J_a, p_coeff, r_abs)
+    bc_l, bc_u, bc_tot = _branch_cuts_1d(
+        Delta_a, g_a, J_a, p_coeff, z_raw, lbs.energy, ubs.energy, r_abs, int(n_quad)
     )
 
     zero_c = jnp.asarray(0.0 + 0.0j, dtype=jnp.complex128)
@@ -1281,23 +1227,20 @@ def _branch_cut_jumps_2d(
     return dl, dm, du
 
 
-@lru_cache(maxsize=32)
-def _cached_bc_2d(r_key: tuple[int, int] | None, n_quad: int):
-    @jax.jit
-    def _eval(Delta_a, g_a, J_a, parity_coeff, z_ii, z_iii, e_lbs, e_ubs):
-        lo, hi = -4.0 * J_a, 4.0 * J_a
-        y, w = _cut_rule(
-            n_quad, J_a, (lo, z_ii), (lo, e_lbs), (0.0, z_ii), (0.0, z_iii), (hi, z_iii), (hi, e_ubs)
-        )
-        dl, dm, du = _branch_cut_jumps_2d(
-            y, Delta_a, g_a, J_a, r_key=r_key, parity_coeff=parity_coeff
-        )
-        bc_l = jnp.sum(w * dl) / (2.0 * jnp.pi)
-        bc_m = jnp.sum(w * dm) / (2.0 * jnp.pi)
-        bc_u = jnp.sum(w * du) / (2.0 * jnp.pi)
-        return bc_l, bc_m, bc_u, bc_l + bc_m + bc_u
-
-    return _eval
+@partial(jax.jit, static_argnames=("r_key", "n_quad"))
+def _branch_cuts_2d(Delta_a, g_a, J_a, parity_coeff, z_ii, z_iii, e_lbs, e_ubs, r_key, n_quad):
+    lo, hi = -4.0 * J_a, 4.0 * J_a
+    y, w = quadrature.branch_cut_detour_rule(
+        n_quad, J_a,
+        singularities=((lo, z_ii), (lo, e_lbs), (0.0, z_ii), (0.0, z_iii), (hi, z_iii), (hi, e_ubs)),
+    )
+    dl, dm, du = _branch_cut_jumps_2d(
+        y, Delta_a, g_a, J_a, r_key=r_key, parity_coeff=parity_coeff
+    )
+    bc_l = jnp.sum(w * dl) / (2.0 * jnp.pi)
+    bc_m = jnp.sum(w * dm) / (2.0 * jnp.pi)
+    bc_u = jnp.sum(w * du) / (2.0 * jnp.pi)
+    return bc_l, bc_m, bc_u, bc_l + bc_m + bc_u
 
 
 def decompose_resolvent_2d(
@@ -1313,7 +1256,7 @@ def decompose_resolvent_2d(
 
     Evaluates the three vertical branch-cut integrals (`LBC` at $-4J - iy$, `MBC` at
     $-iy$, and `UBC` at $+4J - iy$) with `n_quad` Gauss–Legendre nodes per panel of
-    `_cut_rule`, refined around the unstable poles and bound states. At the detuning
+    `quadrature.branch_cut_detour_rule`, refined around the unstable poles and bound states. At the detuning
     where a pole crosses a cut (for one emitter $\Delta = \pm g^2/2J$) the split
     between pole and cut is undefined and the sum rule is not met.
 
@@ -1332,8 +1275,8 @@ def decompose_resolvent_2d(
     lbs, ubs = find_bound_states_2d(Delta_a, g_a, J_a, r=r_key, parity=parity)
     z2, r2, v2, z2_raw = _unstable_pole_2d(Delta_a, g_a, J_a, sheet=2, r=r_key, parity=parity)
     z3, r3, v3, z3_raw = _unstable_pole_2d(Delta_a, g_a, J_a, sheet=3, r=r_key, parity=parity)
-    bc_l, bc_m, bc_u, bc_tot = _cached_bc_2d(r_key, int(n_quad))(
-        Delta_a, g_a, J_a, p_coeff, z2_raw, z3_raw, lbs.energy, ubs.energy
+    bc_l, bc_m, bc_u, bc_tot = _branch_cuts_2d(
+        Delta_a, g_a, J_a, p_coeff, z2_raw, z3_raw, lbs.energy, ubs.energy, r_key, int(n_quad)
     )
 
     return ContourDecomposition(
@@ -1814,7 +1757,6 @@ __all__ = [
     "bath_self_energy_1d",
     "bath_self_energy_2d",
     "bath_self_energy_2d_retarded",
-    "complete_elliptic_ke",
     "decompose_resolvent_1d",
     "decompose_resolvent_2d",
     "diagonal_emission_fraction",

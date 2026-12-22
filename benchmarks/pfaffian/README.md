@@ -11,7 +11,7 @@ Direct CPU x64 accuracy and latency comparison between installed `fermix` (gener
 
 ## Using the library
 
-Install reference dependencies with `uv pip install -e '.[reference]'` (`fermix` is a core dependency). [Full even Thouless overlaps](../../src/gaussianx/gaussian/fermion_overlap.py) combine one Fermix `slogpf` for the complex cross amplitude with two JAX QR factorizations for the positive norms: for $[F;I]=QR$, $\log\|F\|_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$, avoiding the branch ambiguity of taking a square root of the overlap determinant.
+Install the PFAPACK reference with `uv pip install -e . pfapack==1.1.1` (`fermix` is a core dependency). [Full even Thouless overlaps](../../src/gaussianx/gaussian/fermion_overlap.py) combine one Fermix `slogpf` for the complex cross amplitude with two JAX QR factorizations for the positive norms: for $[F;I]=QR$, $\log\|F\|_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$, avoiding the branch ambiguity of taking a square root of the overlap determinant.
 
 In a separate interleaved CPU x64 comparison of four complex pairs of order 64, median runtime was 14.1 ms versus 38.2 ms for three Pfaffians, with compiler temporary estimates of 3.15 versus 4.20 MB; signed phase and log-magnitude differences across orders 16, 32, and 64 stayed below $8\times10^{-15}$. For single-orbital updates in a fixed pairing table, see the microbenchmark [UPDATES.md](UPDATES.md) and the full end-to-end VMC chain, control-changing, backflow, and rank-crossover benchmark [CHAIN.md](CHAIN.md) (normalized full overlaps recompute cross and norm factors because global state changes are generally full rank).
 

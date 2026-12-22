@@ -19,16 +19,6 @@ from jax import Array
 import numpy as np
 
 
-def _pow_int(x: Array, n: int) -> Array:
-    """AD-smooth integer power using pure multiplication (no $0^0$ or `pow` singularity)."""
-    if n == 0:
-        return jnp.ones_like(x)
-    out = x
-    for _ in range(n - 1):
-        out = out * x
-    return out
-
-
 def paulis(dtype=jnp.complex128) -> tuple[Array, Array, Array]:
     r"""Return the $2 \times 2$ Pauli matrices $(\sigma_x, \sigma_y, \sigma_z)$ with the requested `dtype`."""
     sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=dtype)
@@ -75,15 +65,6 @@ def su2_to_so3(u: Array) -> Array:
 def quat_to_so3(q: Array) -> Array:
     r"""Return $R \in \mathrm{SO}(3)$ such that $u(q)^{\dagger} S_a u(q) = \sum_b R_{ab} S_b$."""
     return su2_to_so3(quat_to_su2(q))
-
-
-def retract_su2(u: Array) -> Array:
-    r"""QR retraction projecting `(..., 2, 2)` complex matrices onto $\mathrm{SU}(2)$ ($u^\dagger u = I$, $\det u = 1$)."""
-    from ..geometry.tangent import qr_orthonormalize
-
-    u_unit = qr_orthonormalize(u)
-    det = u_unit[..., 0, 0] * u_unit[..., 1, 1] - u_unit[..., 0, 1] * u_unit[..., 1, 0]
-    return u_unit / jnp.sqrt(det)[..., None, None]
 
 
 def euler_to_su2(theta: Array, phi: Array, psi: Array | None = None) -> Array:
@@ -144,7 +125,7 @@ def su2_coherent_ket(u2: Array, S: float) -> Array:
         return u2_c[..., :, 1]
     u01, u11 = u2_c[..., 0, 1], u2_c[..., 1, 1]
     comps = [
-        math.sqrt(math.comb(n2s, p)) * _pow_int(u01, n2s - p) * _pow_int(u11, p)
+        math.sqrt(math.comb(n2s, p)) * u01 ** (n2s - p) * u11**p
         for p in range(n2s + 1)
     ]
     return jnp.stack(comps, axis=-1)
@@ -222,7 +203,7 @@ def su2_to_spin_S_element(u2: Array, S: float, row: int, col: int) -> Array:
     a, b = abs(p - q), abs(n2s - p - q)
     k = min(p, q, n2s - p, n2s - q)
     scale = math.sqrt(math.comb(k + a + b, a) / math.comb(k + a, a))
-    front = _pow_int(u01 if p < q else u10, a) * _pow_int(u00 if p + q < n2s else u11, b)
+    front = (u01 if p < q else u10) ** a * (u00 if p + q < n2s else u11) ** b
     if k == 0:
         return scale * front
     x, y = u00 * u11, u01 * u10

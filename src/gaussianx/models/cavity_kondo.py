@@ -246,7 +246,7 @@ class CavityKondoHamiltonian:
         include_momentum_exchange: bool = False,
         n_F: float | None = None,
         dtype=jnp.float64,
-    ) -> "CavityKondoHamiltonian":
+    ) -> CavityKondoHamiltonian:
         r"""Build a 1D periodic-ring cavity-Kondo Hamiltonian with $k_n = 2\pi n / L$ ($|n| \le N_\Lambda$).
 
         Parameters

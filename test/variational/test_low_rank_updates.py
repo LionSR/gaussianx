@@ -148,17 +148,15 @@ def test_slater_and_pfaffian_k_hop_ratios(dtype, k):
 
 
 @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
-def test_pfaffian_lrux_chain_and_delayed_slater(dtype):
-    """Verify multi-step Pfaffian chain and delayed Slater updates with merge cycles."""
+def test_pfaffian_lrux_chain(dtype):
+    """Twenty successive Pfaffian hop ratios match freshly computed Pfaffians."""
     pytest.importorskip("lrux")
     with jax.enable_x64():
         rng = np.random.default_rng(303)
         n_modes, n_occ = 16, 8
         F = _random_skew(41, n_modes, dtype)
-        W = _random_orbitals(42, n_modes, n_occ, dtype)
         occ0 = jnp.asarray(rng.choice(n_modes, size=n_occ, replace=False), dtype=jnp.int32)
 
-        # Pfaffian 20-step chain
         pc = low_rank.init_pfaffian_cache(F, occ0)
         s0 = jnp.sort(occ0)
         cur_pf = fermix.pf(F[s0[:, None], s0[None, :]])
@@ -173,27 +171,6 @@ def test_pfaffian_lrux_chain_and_delayed_slater(dtype):
             np.testing.assert_allclose(r, nxt_pf / cur_pf, rtol=1e-11, atol=1e-11)
             assert float(low_rank.pfaffian_inverse_residual(F, pc)) < 1e-10
             cur_pf = nxt_pf
-
-        # Delayed Slater updates over 2 full merge cycles
-        max_delay = 4
-        carrier, cur_amp, _ = low_rank.init_slater_delayed_carrier(
-            W, occ0, max_delay=max_delay, max_rank=1
-        )
-        cur_occ = occ0
-        for step in range(2 * max_delay):
-            slot = int(rng.integers(n_occ))
-            occ_set = set(np.asarray(cur_occ).tolist())
-            unocc = [m for m in range(n_modes) if m not in occ_set]
-            new_mode = int(rng.choice(unocc))
-            d_idx = step % max_delay
-            r, carrier, cur_occ = low_rank.slater_delayed_hop_ratio(
-                W, cur_occ, carrier, slot, new_mode, return_update=True, current_delay=d_idx
-            )
-            nxt_ref = fermix.det(W[jnp.sort(cur_occ)])
-            np.testing.assert_allclose(r, nxt_ref / cur_amp, rtol=1e-11, atol=1e-11)
-            cur_amp = nxt_ref
-            if d_idx == max_delay - 1:
-                carrier = low_rank.merge_slater_delayed_carrier(carrier)
 
 
 def test_control_changing_move_and_global_backflow_negative_control():
@@ -245,7 +222,7 @@ def test_control_changing_move_and_global_backflow_negative_control():
         np.testing.assert_allclose(r_up, psi_up_exact / psi0, rtol=1e-12, atol=1e-12)
 
         # 2. Control-changing down-spin hop (s_dn[0]: 0 -> 4, crossing 2):
-        #    down-spin uses rank-1 lrux, up-spin MUST refresh R_up(d') W_up and include phase delta.
+        #    down-spin uses rank-1 lrux, up-spin must refresh R_up(d') W_up and include phase delta.
         r_dn, cache_dn_1 = low_rank.slater_hop_ratio(W_dn, cache_dn, 0, 4, return_update=True)
         bits_dn_1 = fock_slater.indices_to_bits(cache_dn_1.occ, L)
         W_up_eff1 = U.rotation_matrix(bits_dn_1) @ W_up
@@ -257,7 +234,7 @@ def test_control_changing_move_and_global_backflow_negative_control():
         psi_dn_exact = exact_amp(cache_dn_1.occ, cache_up_1.occ)
         np.testing.assert_allclose(r_ctrl_exact, psi_dn_exact / psi_up_exact, rtol=1e-12)
 
-        # Stale-control negative control MUST fail substantially:
+        # Stale-control negative control must fail substantially:
         assert abs(r_dn - psi_dn_exact / psi_up_exact) > 1e-2
 
         # 3. Global-backflow negative control: W_bf(I) shifts all rows on any hop

@@ -6,10 +6,10 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from gaussianx import fock
+from gaussianx import driver, fock
 from gaussianx.models import lgt
-from gaussianx.models.lgt import su2_two_charge_dense_check
 from gaussianx.operator import QuadraticFermion, SU2Gauge1D, Schwinger1D
+from gaussianx.transformations import TwoSpinParityDecoupling
 from gaussianx.transformations.gauge_1d import obc_electric_kernel
 from gaussianx.vqs import FermionGaussian, SlaterKet
 
@@ -108,12 +108,11 @@ def _random_states_and_ladder_operators():
     return (FermionGaussian(jnp.asarray(Gf_p)), psi_p), (st_n, psi_n), even, (c, cd)
 
 
-def test_su2_vacuum_energy_and_flux_vs_ed():
-    """Without static charges the energy and the color flux match Fock space for paired and normal states."""
-    N, (eps, mass, g) = _N, _COUPLINGS
-    K = np.asarray(obc_electric_kernel(N))
-    paired, normal, _, (c, cd) = _random_states_and_ladder_operators()
-    # Vacuum Hamiltonian without static charges, from color charges Q^a_n.
+@functools.cache
+def _su2_color_charges_and_hopping():
+    """Color charges `Q[a, n]` and the hopping plus staggered mass on the dynamical fermions."""
+    N, (eps, mass, _) = _N, _COUPLINGS
+    *_, (c, cd) = _random_states_and_ladder_operators()
     red, green = (c[:N], cd[:N]), (c[N:], cd[N:])
     raising = [red[1][n] @ green[0][n] for n in range(N)]
     Q = np.array(
@@ -123,13 +122,28 @@ def test_su2_vacuum_energy_and_flux_vs_ed():
             [0.5 * (red[1][n] @ red[0][n] - green[1][n] @ green[0][n]) for n in range(N)],
         ]
     )
-    H_vac_ed = 0.5 * g**2 * np.einsum("nm,anij,amjk->ik", K, Q, Q)
+    H_free = np.zeros_like(Q[0, 0])
     for c_color, cd_color in (red, green):
         for n in range(N):
-            H_vac_ed = H_vac_ed + mass * (-1) ** (n + 1) * cd_color[n] @ c_color[n]
+            H_free += mass * (-1) ** (n + 1) * cd_color[n] @ c_color[n]
         for n in range(N - 1):
             hop = cd_color[n] @ c_color[n + 1]
-            H_vac_ed = H_vac_ed + eps * (hop + hop.conj().T)
+            H_free += eps * (hop + hop.conj().T)
+    return Q, H_free
+
+
+def _electric_energy(Q, g):
+    """Coulomb energy `g^2 / 2 sum K_nm Q[a, n] Q[a, m]` of the open chain."""
+    field = np.tensordot(np.asarray(obc_electric_kernel(Q.shape[1])), Q, axes=(1, 1)).swapaxes(0, 1)
+    return 0.5 * g**2 * np.einsum("anij,anjk->ik", Q, field, optimize=True)
+
+
+def test_su2_vacuum_energy_and_flux_vs_ed():
+    """Without static charges the energy and the color flux match Fock space for paired and normal states."""
+    N, (eps, mass, g) = _N, _COUPLINGS
+    paired, normal, *_ = _random_states_and_ladder_operators()
+    Q, H_free = _su2_color_charges_and_hopping()
+    H_vac_ed = H_free + _electric_energy(Q, g)
 
     H = _su2(N, eps, mass, g, kernel="obc")
     for state, psi in (paired, normal):
@@ -143,17 +157,25 @@ def test_su2_two_charge_energy_and_observables_vs_ed():
     """In all four static-charge sectors the energy matches Fock space, and both evaluation routes agree."""
     N, (eps, mass, g) = _N, _COUPLINGS
     charges = (0, N - 1)
-    (st_p, psi_p), (st_n, psi_n), even, _ = _random_states_and_ladder_operators()
-    K = np.asarray(obc_electric_kernel(N))
-    ed = su2_two_charge_dense_check(N, K, eps=eps, mass=mass, g=g, n1=charges[0], n2=charges[1])
+    (st_p, psi_p), (st_n, psi_n), *_ = _random_states_and_ladder_operators()
+    # The static charges are spins 1/2 that add to the color charge of their sites.
+    Q, H_free = _su2_color_charges_and_hopping()
+    spins = fock.SpinFock(2, spin=0.5)
+    space = fock.ProductSpace((spins, fock.FermionFock(2 * N)))
+    Q = np.array([[np.kron(np.eye(4), q) for q in component] for component in Q])
+    for a, component in enumerate(spins.spin_ops()):
+        for site, spin in zip(charges, component, strict=True):
+            Q[a, site] += np.kron(spin, np.eye(len(H_free)))
+    H_full = np.kron(np.eye(4), H_free) + _electric_energy(Q, g)
+    H_decoupled = np.asarray(fock.apply_transformation(TwoSpinParityDecoupling(), H_full, space, dagger=True))
     without_field = _su2_energy(_su2(N, eps, mass, 0.0, kernel="obc"), st_p)
     for s1 in (-1.0, 1.0):
         for s2 in (-1.0, 1.0):
             static = np.kron(np.array([1.0, s1]) / np.sqrt(2.0), [1.0, 0.0] if s2 > 0 else [0.0, 1.0])
 
             def exact(psi):
-                ket = np.kron(static, psi[even])
-                return np.vdot(ket, ed["H_transformed_even"] @ ket).real
+                ket = np.kron(static, psi)
+                return np.vdot(ket, H_decoupled @ ket).real
 
             general, normal = (
                 _su2(N, eps, mass, g, charges=charges, sector=(s1, s2), kernel="obc", normal_only=flag)
@@ -244,16 +266,13 @@ def test_u1_string_seed_and_solvers():
     with np.testing.assert_raises_regex(ValueError, "already full"):
         lgt.u1_string_seed(st_str, n1, 0)
 
-    # Solve U(1) ground state and evolve dynamical string — check energy conservation & purity!
+    # Solve U(1) ground state and evolve dynamical string — check energy conservation & purity
     H_u1 = Schwinger1D(N, jnp.asarray(1.0), jnp.asarray(0.5), jnp.asarray(1.0), kernel="obc")
     gs = lgt.solve_u1_ground(H_u1, tol=1e-10)
     assert gs.residual <= 1e-10 and gs.aux["purity_error"] < 1e-13
     st0 = lgt.u1_string_seed(gs.value, 1, 4)
-    _, obs = lgt.evolve_lgt(
-        H_u1, st0, dt=0.02, n_steps=50,
-        observe=lambda s, h, _: (h.energy(s), h.electric_flux(s)),
-        stride=10,
+    _, (energies, fluxes) = driver.RealTime(H_u1, st0, dt=0.02).trajectory(
+        50, lambda s, h, _: (h.energy(s), h.electric_flux(s)), stride=10
     )
-    energies, fluxes = obs
     np.testing.assert_allclose(energies, energies[0], atol=1e-10)
     assert fluxes.shape == (6, N - 1)

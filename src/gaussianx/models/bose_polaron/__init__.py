@@ -29,7 +29,6 @@ from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
     gaussian_attraction_mug,
     spherical_bessel_j,
-    spherical_bessel_transform_alias_free,
     verify_zero_density_tangent_equivalence,
 )
 from .landau import (
@@ -49,7 +48,6 @@ from .spherical import (
     SphericalMomentumGrid,
     efimov_trimer_energy,
     efimov_trimer_threshold,
-    find_polaron_instability_a,
     refine_polaron_instability_a,
     solve_bose_polaron,
     solve_vacuum_cluster,
@@ -70,7 +68,6 @@ __all__ = [
     "coherent_quench",
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
-    "find_polaron_instability_a",
     "gaussian_attraction_mug",
     "gaussian_scattering_length",
     "gaussian_repulsion_mU",
@@ -81,7 +78,6 @@ __all__ = [
     "solve_vacuum_cluster",
     "spherical",
     "spherical_bessel_j",
-    "spherical_bessel_transform_alias_free",
     "vacuum_cluster_critical_a",
     "verify_zero_density_tangent_equivalence",
 ]

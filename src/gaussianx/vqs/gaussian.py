@@ -11,7 +11,7 @@ from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
 from ..geometry.tangent import lowest_projector, symmetric_function
-from ._base import _gradient, _ProjectedFlow, _PureState, boson_fields, fermion_field
+from ._base import state_gradient, ProjectedFlow, PureState, boson_fields, fermion_field
 
 
 def _interior_margin(G):
@@ -198,7 +198,7 @@ def _contract_fermion_word(Gamma_f: Array, word) -> Array:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class Coherent(_PureState, _ProjectedFlow):
+class Coherent(PureState, ProjectedFlow):
     """Pure displacement-only bosonic Gaussian state with fixed identity covariance (no squeezing)."""
 
     sector = "boson"
@@ -244,7 +244,7 @@ class Coherent(_PureState, _ProjectedFlow):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class BosonGaussian(_ProjectedFlow):
+class BosonGaussian(ProjectedFlow):
     r"""First moments $\Delta_R$ and centered covariance $\Gamma_b$ in blocked $(x, p)$ order."""
 
     sector = "boson"
@@ -293,7 +293,7 @@ class BosonGaussian(_ProjectedFlow):
         if T is None and hasattr(H, "fields"):
             return H.fields(self)
 
-        return boson_fields(_gradient(self, H, T))
+        return boson_fields(state_gradient(self, H, T))
 
     def _project(self, grad, *, real_time):
         h_Delta, h_b = boson_fields(grad)
@@ -439,7 +439,7 @@ class BosonGaussian(_ProjectedFlow):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class FermionGaussian(_ProjectedFlow):
+class FermionGaussian(ProjectedFlow):
     r"""Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$. Independent coordinates obey particle–hole symmetry."""
 
     sector = "fermion"

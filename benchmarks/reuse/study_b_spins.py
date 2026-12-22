@@ -1,4 +1,4 @@
-"""PRD §4 Study B: Combine independently developed spin ingredients.
+"""Study B: Combine independently developed spin ingredients.
 
 Demonstrates three orthogonal axes of composition with zero bespoke energy formulas:
   1. 2×2 spin composition matrix ({Local TFIM chain, Dense disordered QSK} ×
@@ -12,13 +12,13 @@ Demonstrates three orthogonal axes of composition with zero bespoke energy formu
      B = (1/2)(X_2 X_3 + Y_2 Y_3), curve ψ(u) dressed by `CartanPhase` + outer
      cluster Hadamards. Verifies exact analytic curves ⟨H_0 - h B⟩, ⟨B⟩ = (1/8)cos(2u),
      ⟨Y_3⟩ = (√3/4)cos(2u) (and sign flip under opposite phase), minimum u_* = π/8
-     (curvature 2√2), and uses ONE unified `branch_derivative` procedure to verify
+     (curvature 2√2), and uses one unified `branch_derivative` procedure to verify
      du_*/dh = -1/16, d⟨B⟩_*/dh = √2/128, and constrained conjugate-field slope
      dh/d⟨B⟩ = 64√2. Also verifies generic complex pairs with spectator Z_1 Z_3 phase
      and outer rotations against a 16-dim statevector, demonstrating that omitting
      the spectator contribution breaks the prediction.
   3. Cross-statistics single conjugation rule (library_architecture.md §4):
-     A spin in |+⟩ coupled by U = exp(-i φ |0⟩⟨0| ⊗ N) through ONE `CartanPhase.expect_product`
+     A spin in |+⟩ coupled by U = exp(-i φ |0⟩⟨0| ⊗ N) through one `CartanPhase.expect_product`
      rule to (i) a second spin, (ii) a 2-site shared fermion, and (iii) a coherent boson
      (n̄ = 1.5), verifying ⟨σ_+⟩(φ), ⟨σ_+ N⟩(φ), and their JVP identity across φ ∈ [0, 2π]
      including the singular zero-overlap point φ = π (⟨σ_+⟩ = 0, ⟨σ_+ N⟩ = -1/4 without
@@ -107,7 +107,7 @@ def run_part1_composition_matrix():
         E_embed = float(H_op.energy(st_embed))
         np.testing.assert_allclose(E_embed, E_prod, rtol=0, atol=1e-14)
 
-        # 2. CartanPhase-dressed SpinCoherent (EXACT SAME H_op.energy, zero bespoke formulas!):
+        # 2. CartanPhase-dressed SpinCoherent (same H_op.energy):
         def loss_cartan(params):
             q_in, q_out, m_up = params
             st = NonGaussian(
@@ -148,7 +148,7 @@ def run_part1_composition_matrix():
         E_cart_ed = fock.expect(H_mat, fock.state_vector(st_cart, spins)).real
         np.testing.assert_allclose(E_cart, E_cart_ed, atol=1e-11)
 
-        # Strict energy lowering by Cartan entanglement on BOTH local and disordered graphs:
+        # Strict energy lowering by Cartan entanglement on both local and disordered graphs:
         gain = E_prod - E_cart
         corr_total = E_prod - E_ed
         corr_frac = gain / corr_total
@@ -247,12 +247,12 @@ def run_part2_cluster_exchange():
     np.testing.assert_allclose(Eh_vals, Eh_exact, atol=1e-13)
     np.testing.assert_allclose(B_vals, B_exact, atol=1e-13)
     np.testing.assert_allclose(Y3_pos, Y3_exact, atol=1e-13)
-    # Opposite phase -π/6 preserves ⟨H_0⟩ identically while flipping ⟨Y_3⟩ sign!
+    # Opposite phase -π/6 preserves ⟨H_0⟩ identically while flipping ⟨Y_3⟩ sign
     np.testing.assert_allclose(E_neg, E_vals, atol=1e-13)
     np.testing.assert_allclose(Y3_neg, -Y3_pos, atol=1e-13)
 
-    # 2. Verify minimum u_* = π/8, curvature 2√2, and BOTH branch-derivative experiments
-    #    using ONE unified `branch_derivative` procedure:
+    # 2. Verify minimum u_* = π/8, curvature 2√2, and both branch-derivative experiments
+    #    using one unified `branch_derivative` procedure:
     u_star = jnp.asarray(math.pi / 8.0)
     grad_E = jax.grad(E_curve, argnums=0)
     hess_E = jax.grad(grad_E, argnums=0)
@@ -309,7 +309,7 @@ def run_part2_cluster_exchange():
     rng = np.random.default_rng(77)
     psi_gen = rng.normal(size=(2, 4)) + 1j * rng.normal(size=(2, 4))
     psi_gen /= np.linalg.norm(psi_gen, axis=-1, keepdims=True)
-    # Random 4×4 outer unitaries per pair (product of 4 site SU(2)s so we can also drop spectator site 0!)
+    # Random 4×4 outer unitaries per pair (product of 4 site SU(2)s so we can also drop spectator site 0)
     u_sites = []
     for _ in range(4):
         Z_r = rng.normal(size=(2, 2)) + 1j * rng.normal(size=(2, 2))
@@ -320,7 +320,7 @@ def run_part2_cluster_exchange():
 
     M_gen = np.zeros((4, 4), dtype=np.float64)
     M_gen[1, 2] = M_gen[2, 1] = 0.71  # active cross-pair Z_2 Z_3
-    M_gen[0, 2] = M_gen[2, 0] = 0.53  # spectator Z_1 Z_3 phase!
+    M_gen[0, 2] = M_gen[2, 0] = 0.53  # spectator Z_1 Z_3 phase
 
     cart_gen = CartanPhase(
         jnp.asarray(M_gen), outer=LocalRotation(jnp.asarray(U_out_gen), group="cluster")
@@ -376,7 +376,7 @@ def run_part2_cluster_exchange():
     dB_fd_ed = (B_ed_eps(eps_fd) - B_ed_eps(-eps_fd)) / (2.0 * eps_fd)
     np.testing.assert_allclose(float(dB_ad), dB_fd_ed, rtol=1e-9, atol=1e-10)
 
-    # Demonstrate omitting spectator Z_1 Z_3 phase breaks both ⟨B⟩ and ⟨σ_2^+ σ_3^-⟩!
+    # Demonstrate omitting spectator Z_1 Z_3 phase breaks both ⟨B⟩ and ⟨σ_2^+ σ_3^-⟩
     M_no_spec = M_gen.copy()
     M_no_spec[0, 2] = M_no_spec[2, 0] = 0.0
     cart_no_spec = CartanPhase(
@@ -431,7 +431,7 @@ def run_part2_cluster_exchange():
 def run_part3_cross_statistics():
     """Part 3: Single CartanPhase conjugation rule across spin, fermion, and boson statistics."""
     # Coupling: U = exp(-i φ |0⟩⟨0| ⊗ N) = exp(-i/2 Q^T M Q) with Q = (|0⟩⟨0|, N), M = [[0, φ], [φ, 0]].
-    # For L = σ_+ = |0⟩⟨1|, charge change is η = (+1, 0), giving θ = M η = (0, φ) and phase = 1!
+    # For L = σ_+ = |0⟩⟨1|, charge change is η = (+1, 0), giving θ = M η = (0, φ) and phase = 1
     eta_sp = jnp.array([1.0, 0.0], dtype=jnp.float64)
 
     # Probe spin reference: |+⟩ = (|0⟩ + |1⟩)/√2 = u_plus |1⟩ (with |1⟩ = |S=-1/2⟩ = [0, 1]ᵀ)
@@ -454,9 +454,8 @@ def run_part3_cross_statistics():
         pref = jnp.exp(0.5j * th)
         if not insert_N:
             return pref * su2.su2_single_site_twisted(u_plus, th, S=0.5, ops=())
-        # Note: su2_single_site_twisted applies 0.5 * op for S=1/2!
-        # Let's check su2.py:L186: d1 = 0.5 * (g @ P_rot)[1,1] because Pauli ops have factor 1/2 for S_a = σ_a/2!
-        # Passing 2 * op_P0 gives exact ⟨e^{i θ S_z} P_0⟩!
+        # su2_single_site_twisted takes Pauli operators and returns the value for S_a = σ_a/2,
+        # so 2 * op_P0 gives ⟨e^{i θ S_z} P_0⟩.
         return pref * su2.su2_single_site_twisted(u_plus, th, S=0.5, ops=(2.0 * op_P0,))
 
     # Bath (ii): single fermion equally shared between 2 sites (bonding orbital (c_0† + c_1†)/√2 |0⟩), N = n_0
@@ -488,8 +487,7 @@ def run_part3_cross_statistics():
             return boson_twist.boson_twisted_expect(Delta_R_b, Gamma_b, beta, None)
         return boson_twist.boson_twisted_expect(Delta_R_b, Gamma_b, beta, rows_nb)
 
-    # Wait: check eval_probe_spin factor of 2 in su2_single_site_twisted!
-    # In su2.py:L186, for S=1/2 (n2s=1), d1 = 0.5 * (g @ P_rot)[1, 1], so ops=(2 * op_sp,) gives exact ⟨σ_+⟩!
+    # The factor 2 is the same normalization as in eval_bath_spin.
     def eval_probe_spin_exact(theta_0):
         th = theta_0[0]
         return jnp.exp(0.5j * th) * su2.su2_single_site_twisted(
@@ -511,7 +509,7 @@ def run_part3_cross_statistics():
             (eval_probe_spin_exact, lambda th: bath_fn(th, insert_N)),
         )
 
-    phis = np.linspace(0.0, 2.0 * math.pi, 129)  # includes exact φ = π at index 64!
+    phis = np.linspace(0.0, 2.0 * math.pi, 129)  # includes exact φ = π at index 64
     assert abs(phis[64] - math.pi) < 1e-15
 
     curves = {}
@@ -519,7 +517,7 @@ def run_part3_cross_statistics():
     for name, bfn in baths.items():
         fn_sp = jax.jit(lambda p, _b=bfn: measure_one(_b, p, False))
         fn_spN = jax.jit(lambda p, _b=bfn: measure_one(_b, p, True))
-        # Independent derivative check: ⟨σ_+ N⟩ = (1/i) d/dφ ⟨σ_+⟩!
+        # Independent derivative check: ⟨σ_+ N⟩ = (1/i) d/dφ ⟨σ_+⟩
         def fn_jvp(p, _b=bfn):
             _, d_re = jax.jvp(lambda x: measure_one(_b, x, False).real, (p,), (jnp.asarray(1.0),))
             _, d_im = jax.jvp(lambda x: measure_one(_b, x, False).imag, (p,), (jnp.asarray(1.0),))
@@ -579,7 +577,7 @@ def run_part3_cross_statistics():
 
 
 @plotting.style()
-def make_figure(mat_rows, cl_summary, us, E_vals, B_vals, Y3_pos, Y3_neg, phis, curves):
+def make_figure(mat_rows, us, E_vals, B_vals, Y3_pos, Y3_neg, phis, curves):
     """Build clean three-panel publication figure `study_b_spins.pdf`."""
     fig = Figure(figsize=(10.2, 3.25))
     ax1, ax2, ax3 = fig.subplots(1, 3)
@@ -673,7 +671,7 @@ def main():
     stat_rows, phis, curves = run_part3_cross_statistics()
     all_rows = mat_rows + [cl_summary] + stat_rows
     pd.DataFrame(all_rows).to_csv(HERE / "study_b_spins.csv", index=False, lineterminator="\n")
-    make_figure(mat_rows, cl_summary, us, E_vals, B_vals, Y3_pos, Y3_neg, phis, curves)
+    make_figure(mat_rows, us, E_vals, B_vals, Y3_pos, Y3_neg, phis, curves)
     print("Saved study_b_spins.csv and study_b_spins.pdf successfully.")
 
 

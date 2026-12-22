@@ -70,8 +70,8 @@ def test_1d_energy_gradient_and_equations_of_motion():
         Gh = 0.5 * (Z + Z.conj().T)
         return H.energy(Gh)
 
-    # Note: for real f(Z) = Re(sum h_{k'k} Z_{kk'}), jax.grad(f)(Z) = (h^T)^* = h on Hermitian h!
-    # Check both via directional JVP against Tr(h dGamma) AND directly on real/complex Gamma!
+    # Note: for real f(Z) = Re(sum h_{k'k} Z_{kk'}), jax.grad(f)(Z) = (h^T)^* = h on Hermitian h
+    # Check both via directional JVP against Tr(h dGamma) and directly on real/complex Gamma
     h_an = H.hartree_fock(Gamma)
     A_dir = rng.normal(size=(Nsp, Nsp)) + 1j * rng.normal(size=(Nsp, Nsp))
     dG = jnp.asarray(0.5 * (A_dir + A_dir.conj().T), dtype=jnp.complex128)
@@ -81,7 +81,7 @@ def test_1d_energy_gradient_and_equations_of_motion():
 
     grad_Z = jax.grad(E_herm)(Gamma)
     # JAX complex grad satisfies dE = Re sum(grad_Z * dZ); for E = Re sum(h^T dG),
-    # grad_Z == h^T == h.conj() on Hermitian h!
+    # grad_Z == h^T == h.conj() on Hermitian h
     assert_allclose(grad_Z.conj(), h_an, rtol=1e-13, atol=1e-13)
 
     # 3. Verify FermionGaussian real_time_rhs and imaginary_time_rhs match closed-form EOMs
@@ -130,7 +130,7 @@ def test_1d_ramsey_unitarity_energy_and_observables():
     assert abs(res.S[0] - 1.0) < 1e-14
 
     # Cross-check evolved density matrix against gaussianx.driver.RealTime(H, FermionGaussian)
-    st_fs = H.fermi_sea_state()
+    st_fs = FermionGaussian.from_density(X_fs @ X_fs.T)
     st_rt = driver.RealTime(H, st_fs, dt / 2.0).run(2 * n_steps)
     G_orb = res.X_final.conj() @ res.X_final.T
     assert_allclose(G_orb, st_rt.density_matrix, rtol=1e-7, atol=1e-7)
@@ -152,14 +152,14 @@ def test_1d_ramsey_unitarity_energy_and_observables():
 
     # Pair correlator normalization: (1/L) int_0^L G2(x) dx == 1
     xs = np.linspace(0.0, float(H.L), 256, endpoint=False)
-    g2 = np.asarray(fp.pair_correlator_1d(sol.X, H.k, float(H.L), H.N, jnp.asarray(xs)))
+    g2 = np.asarray(fp.pair_correlator_1d(sol.X, H.k, H.N, jnp.asarray(xs)))
     assert_allclose(np.mean(g2), 1.0, rtol=0, atol=1e-11)
     assert abs(np.mean(g2 * (H.N - 1) / H.N) - 1.0) > 0.1
 
     # Residue consistency: orbital formula vs dense det formula
     assert_allclose(
         fp.residue(sol.X, X_fs),
-        fp.residue(sol.Gamma, H.fermi_sea_density()),
+        fp.residue(sol.Gamma, X_fs @ X_fs.T),
         rtol=1e-13,
         atol=1e-13,
     )
@@ -210,14 +210,14 @@ def test_2d_radial_energy_gradient_bound_state_and_ramsey():
     # Check the orbital and density-matrix forms of Eq. (24).
     assert_allclose(H.energy_orbitals(X0, Xr), H.energy(Gs), rtol=1e-13, atol=1e-13)
 
-    # Check directional JVP dE_0 == sum_n Tr(H^n (dGamma^n)^T) AND jax.grad on Hermitian parameterization!
+    # Check directional JVP dE_0 == sum_n Tr(H^n (dGamma^n)^T) and jax.grad on Hermitian parameterization
     def E_herm_radial(Zs):
         Ghs = 0.5 * (Zs + jnp.swapaxes(Zs.conj(), -1, -2))
         return H.energy(Ghs)
 
     Hn_an = H.hartree_fock(Gs)
     # JAX complex grad satisfies dE = Re sum(grad * dZ); since E_0 = Re sum(H^n * Gamma^n),
-    # jax.grad(E_herm_radial)(Gs) == H^n directly!
+    # jax.grad(E_herm_radial)(Gs) == H^n directly
     grad_Zs = jax.grad(E_herm_radial)(Gs)
     assert_allclose(grad_Zs, Hn_an, rtol=1e-13, atol=1e-13)
 

@@ -46,7 +46,7 @@ The system is a `gaussianx.operator.SpinBosonSystem`. The pullback is an
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 import math
 from typing import Any
 
@@ -470,69 +470,22 @@ def _lower_tri_from_spd(G: Array) -> Array:
     return L_chart[idx_r, idx_c]
 
 
-@lru_cache(maxsize=32)
-def _get_trs_lbfgs_kernel(
-    N_b: int,
-    N: int,
-    z2_symmetric: bool,
-    squeezing: str,
-    max_steps: int,
-    gtol: float,
-):
-    """Compile and cache pure-JAX TRS L-BFGS boson optimizer for `(N_b, N)`."""
+def _quadrature_covariances(g_param: Array, N_b: int, squeezing: str) -> tuple[Array, Array]:
+    """Covariances `(Gamma_pp, Gamma_xx)`, inverse to each other, of the squeezing chart."""
     eye_b = jnp.eye(N_b, dtype=jnp.float64)
-
-    def _unpack_gamma(g_param: Array) -> tuple[Array, Array]:
-        if squeezing == "none":
-            return eye_b, eye_b
-        if squeezing == "diagonal":
-            d_pp = jnp.exp(jnp.clip(g_param, -6.0, 6.0))
-            return jnp.diag(d_pp), jnp.diag(1.0 / d_pp)
-        G_pp = _spd_from_lower_tri(g_param, N_b)
-        Lc = jnp.linalg.cholesky(G_pp + 1e-14 * eye_b)
-        Linv = jax.lax.linalg.triangular_solve(Lc, eye_b, left_side=True, lower=True)
-        G_xx = Linv.T @ Linv
-        return G_pp, 0.5 * (G_xx + G_xx.T)
-
-    @jax.jit
-    def kernel(
-        w0: Array,
-        Om_sym: Array,
-        G: Array,
-        mx: Array,
-        Sxx: Array,
-        mz: Array,
-        lam_x_init: Array,
-        dx_init: Array,
-        g_init: Array,
-    ) -> tuple[Array, Array, Array, Array]:
-        tr_Om = jnp.trace(Om_sym)
-        e_scale = jnp.maximum(jnp.max(jnp.abs(Om_sym)) + jnp.max(jnp.abs(w0)), 1.0)
-
-        def loss(params: tuple[Array, Array, Array]) -> Array:
-            lx, dx_p, g_p = params
-            G_pp, G_xx = _unpack_gamma(g_p)
-            dx = jnp.zeros((N_b,), dtype=jnp.float64) if z2_symmetric else dx_p
-            E_b = 0.25 * (
-                jnp.trace(Om_sym @ G_xx) + jnp.trace(Om_sym @ G_pp) + dx @ Om_sym @ dx
-            ) - 0.5 * tr_Om
-            E_lin = dx @ ((0.5 * (Om_sym @ lx) + G) @ mx)
-            M_xx = 0.25 * (lx.T @ Om_sym @ lx) + lx.T @ G
-            E_quad = jnp.sum(M_xx * Sxx)
-            q_diag = jnp.einsum("ai,ab,bi->i", lx, G_pp, lx)
-            E_sz = 0.5 * jnp.sum(w0 * mz * jnp.exp(-0.5 * q_diag))
-            return (E_b + E_lin + E_quad + E_sz) / e_scale
-
-        sol = _lbfgs(loss, (lam_x_init, dx_init, g_init), gtol=gtol, max_steps=max_steps)
-        lx_opt, dx_opt, g_opt = sol.value
-        G_pp_opt, G_xx_opt = _unpack_gamma(g_opt)
-        if z2_symmetric:
-            dx_opt = jnp.zeros((N_b,), dtype=jnp.float64)
-        return lx_opt, dx_opt, G_pp_opt, G_xx_opt
-
-    return kernel
+    if squeezing == "none":
+        return eye_b, eye_b
+    if squeezing == "diagonal":
+        d_pp = jnp.exp(jnp.clip(g_param, -6.0, 6.0))
+        return jnp.diag(d_pp), jnp.diag(1.0 / d_pp)
+    G_pp = _spd_from_lower_tri(g_param, N_b)
+    Lc = jnp.linalg.cholesky(G_pp + 1e-14 * eye_b)
+    Linv = jax.lax.linalg.triangular_solve(Lc, eye_b, left_side=True, lower=True)
+    G_xx = Linv.T @ Linv
+    return G_pp, 0.5 * (G_xx + G_xx.T)
 
 
+@partial(jax.jit, static_argnames=("z2_symmetric", "squeezing", "max_steps", "gtol"))
 def _optimize_trs_bosons_lbfgs(
     w0: Array,
     Om: Array,
@@ -544,14 +497,16 @@ def _optimize_trs_bosons_lbfgs(
     Delta_x_init: Array,
     Gamma_pp_init: Array,
     *,
-    z2_symmetric: bool = True,
-    squeezing: str = "full",
-    max_steps: int = 120,
-    gtol: float = 1e-10,
+    z2_symmetric: bool,
+    squeezing: str,
+    max_steps: int,
+    gtol: float,
 ) -> tuple[Array, Array, Array, Array]:
-    r"""Minimize exact TRS Spin–Boson variational energy over $(\lambda_x, \Delta_x, \Gamma_{pp})$ via cached JIT `minimizers.lbfgs`."""
-    N_b, N = int(G.shape[0]), int(G.shape[1])
+    r"""Minimize exact TRS Spin–Boson variational energy over $(\lambda_x, \Delta_x, \Gamma_{pp})$ via `minimizers.lbfgs`."""
+    N_b = G.shape[0]
     Om_sym = 0.5 * (Om + Om.T)
+    tr_Om = jnp.trace(Om_sym)
+    e_scale = jnp.maximum(jnp.max(jnp.abs(Om_sym)) + jnp.max(jnp.abs(w0)), 1.0)
 
     if squeezing == "none":
         g_init = jnp.zeros((1,), dtype=jnp.float64)
@@ -560,12 +515,26 @@ def _optimize_trs_bosons_lbfgs(
     else:
         g_init = _lower_tri_from_spd(Gamma_pp_init)
 
-    dx_init = jnp.zeros((N_b,), dtype=jnp.float64) if z2_symmetric else Delta_x_init
-    kernel = _get_trs_lbfgs_kernel(
-        N_b, N, bool(z2_symmetric), str(squeezing), int(max_steps), float(gtol)
-    )
-    with jax.enable_x64():
-        return kernel(w0, Om_sym, G, mx, Sxx, mz, lam_x_init, dx_init, g_init)
+    def displacement(dx_p: Array) -> Array:
+        return jnp.zeros((N_b,), dtype=jnp.float64) if z2_symmetric else dx_p
+
+    def loss(params: tuple[Array, Array, Array]) -> Array:
+        lx, dx_p, g_p = params
+        G_pp, G_xx = _quadrature_covariances(g_p, N_b, squeezing)
+        dx = displacement(dx_p)
+        E_b = 0.25 * (
+            jnp.trace(Om_sym @ G_xx) + jnp.trace(Om_sym @ G_pp) + dx @ Om_sym @ dx
+        ) - 0.5 * tr_Om
+        E_lin = dx @ ((0.5 * (Om_sym @ lx) + G) @ mx)
+        M_xx = 0.25 * (lx.T @ Om_sym @ lx) + lx.T @ G
+        E_quad = jnp.sum(M_xx * Sxx)
+        q_diag = jnp.einsum("ai,ab,bi->i", lx, G_pp, lx)
+        E_sz = 0.5 * jnp.sum(w0 * mz * jnp.exp(-0.5 * q_diag))
+        return (E_b + E_lin + E_quad + E_sz) / e_scale
+
+    x0 = (lam_x_init, displacement(Delta_x_init), g_init)
+    lx, dx, g_p = _lbfgs(loss, x0, gtol=gtol, max_steps=max_steps).value
+    return lx, displacement(dx), *_quadrature_covariances(g_p, N_b, squeezing)
 
 
 def _mean_field_gap(b0: Array, w0: Array, g0: Array, d0: Array) -> Array:
@@ -875,7 +844,7 @@ def solve_spin_boson_ngsmps_ground(
 
 
 # ---------------------------------------------------------------------------
-# Real-Time Moving-Frame Lagrangian TD-NGSMPS (handles negative delta_k < 0!)
+# Real-Time Moving-Frame Lagrangian TD-NGSMPS (handles negative delta_k < 0)
 # ---------------------------------------------------------------------------
 
 

@@ -822,7 +822,7 @@ def local_dephasing_ness_density_profile(
         )
 
     # Term 4a: (2 n0 - 1) * (alpha / pi) * int_0^1 dt / (alpha + sqrt(1 - t^2))^2
-    # Substitute t = sin(u), u in [0, pi/2] to eliminate endpoint square-root singularity!
+    # Substitute t = sin(u), u in [0, pi/2] to eliminate endpoint square-root singularity
     gl4a = quadrature.QuadratureGrid.gauss_legendre(n_quad, 0.0, 0.5 * math.pi)
     I4a = jnp.sum(
         gl4a.weights * jnp.cos(gl4a.nodes) / ((alpha + jnp.cos(gl4a.nodes)) ** 2)
@@ -830,8 +830,8 @@ def local_dephasing_ness_density_profile(
 
     # Term 4b: int_1^infty dt (sqrt(t^2-1) - t)^{2|x|} / (alpha^2 + t^2 - 1)
     # Substitute t = cosh(u), u in [0, u_max]: dt = sinh(u) du, sqrt(t^2-1) - t = -exp(-u),
-    # t^2 - 1 = sinh^2(u), so integrand is exp(-2|x| u) sinh(u) / (alpha^2 + sinh^2(u))!
-    # Map u = tan(theta) for theta in [0, pi/2) to capture u -> infty cleanly even at x=0!
+    # t^2 - 1 = sinh^2(u), so integrand is exp(-2|x| u) sinh(u) / (alpha^2 + sinh^2(u))
+    # Map u = tan(theta) for theta in [0, pi/2) to capture u -> infty cleanly even at x=0
     gl4b = quadrature.QuadratureGrid.gauss_legendre(n_quad, 0.0, 0.5 * math.pi - 1.0e-7)
     u = jnp.tan(gl4b.nodes)
     du = gl4b.weights / (jnp.cos(gl4b.nodes) ** 2)
@@ -1034,22 +1034,6 @@ def evolve_local_dephasing_sse(
     )
 
 
-def momentum_distribution(C: Array) -> tuple[np.ndarray, np.ndarray]:
-    r"""Return sorted momentum grid and occupations `(ks_sorted, nk_sorted)` for a periodic chain.
-
-    Evaluates $n_k = \frac{1}{N} \sum_{x, y} e^{i k (x - y)} C_{xy}$ from the real-space
-    two-point correlation matrix $C_{xy} = \langle c_x^\dagger c_y \rangle$.
-    """
-    C_np = np.asarray(C)
-    n = int(C_np.shape[0])
-    ks = _periodic_chain_momenta(n)
-    order = np.argsort(ks)
-    ks_s = ks[order]
-    F_mat = np.exp(-1j * np.outer(np.arange(n, dtype=np.float64), ks_s)) / math.sqrt(n)
-    nk = np.real(np.sum(F_mat.conj() * (C_np @ F_mat), axis=0))
-    return ks_s, nk
-
-
 def equilibrium_number_variance(
     T_vals: Array,
     *,
@@ -1108,7 +1092,6 @@ __all__ = [
     "local_dephasing_ness_density_origin",
     "local_dephasing_ness_density_profile",
     "local_dephasing_retarded_greens",
-    "momentum_distribution",
     "solve_four_point_cumulant_ness",
     "solve_two_point_ness",
     "two_point_linear_action",

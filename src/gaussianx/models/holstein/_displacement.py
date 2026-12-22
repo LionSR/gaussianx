@@ -2,7 +2,7 @@
 
 import jax.numpy as jnp
 
-from ._blocks import _function
+from ...geometry.tangent import symmetric_function
 
 
 def _displacement_step(gradient, metric, omega):
@@ -12,7 +12,7 @@ def _displacement_step(gradient, metric, omega):
     number-null components unchanged; stationarity must be checked against
     the unprojected gradient. Works on dense real or batched Bloch blocks.
     """
-    return -gradient @ _function(_supported_inverse, metric, omega)[1]
+    return -gradient @ symmetric_function(_supported_inverse, metric, omega)[1]
 
 
 def _supported_inverse(d, omega):

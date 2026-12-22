@@ -119,6 +119,16 @@ def multi_hop_parity(occ: Array, slots: Array, new_modes: Array) -> Array:
     return permutation_parity(occ_i) * permutation_parity(new_occ)
 
 
+def _hop(update, args, cache, slots, new_modes, parity, return_update):
+    """Signed ratio of the `lrux` update `update(cache.inv, *args)`, with the updated cache if `return_update`."""
+    if not return_update:
+        return parity * update(cache.inv, *args, return_update=False)
+    raw_ratio, inv = update(cache.inv, *args, return_update=True)
+    ratio = parity * raw_ratio
+    occ = cache.occ.at[slots].set(new_modes)
+    return ratio, type(cache)(occ=occ, inv=inv, amp=cache.amp * ratio, sign=cache.sign * parity)
+
+
 # ---------------------------------------------------------------------------
 # Slater determinant low-rank cache & updates (`fermix.det` + `lrux.det_lru`)
 # ---------------------------------------------------------------------------
@@ -176,19 +186,7 @@ def slater_hop_ratio(
     delta = orbitals[m] - orbitals[old_mode]
     parity = single_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    if return_update:
-        raw_ratio, new_inv = lrux.det_lru(cache.inv, delta, s, return_update=True)
-        ratio = parity * raw_ratio
-        new_cache = SlaterCache(
-            occ=cache.occ.at[s].set(m),
-            inv=new_inv,
-            amp=cache.amp * ratio,
-            sign=cache.sign * parity,
-        )
-        return ratio, new_cache
-
-    raw_ratio = lrux.det_lru(cache.inv, delta, s, return_update=False)
-    return parity * raw_ratio
+    return _hop(lrux.det_lru, (delta, s), cache, s, m, parity, return_update)
 
 
 def slater_k_hop_ratio(
@@ -207,73 +205,7 @@ def slater_k_hop_ratio(
     delta_cols = (orbitals[m] - orbitals[cache.occ[s]]).T
     parity = multi_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    if return_update:
-        raw_ratio, new_inv = lrux.det_lru(cache.inv, delta_cols, s, return_update=True)
-        ratio = parity * raw_ratio
-        new_cache = SlaterCache(
-            occ=cache.occ.at[s].set(m),
-            inv=new_inv,
-            amp=cache.amp * ratio,
-            sign=cache.sign * parity,
-        )
-        return ratio, new_cache
-
-    raw_ratio = lrux.det_lru(cache.inv, delta_cols, s, return_update=False)
-    return parity * raw_ratio
-
-
-def init_slater_delayed_carrier(
-    orbitals: Array, occ: Array, *, max_delay: int, max_rank: int = 1
-) -> tuple[Any, Array, Array]:
-    r"""Initialize an `lrux.DetCarrier` for delayed Slater low-rank updates.
-
-    Returns `(carrier, canonical_amp, sign)` where `carrier = lrux.init_det_carrier(minor, max_delay, max_rank)`.
-    """
-    lrux = _require_lrux()
-    occ_i = jnp.asarray(occ, dtype=jnp.int32)
-    minor = orbitals[occ_i]
-    det_val = _fermix_det(minor, return_inv=False)
-    carrier = lrux.init_det_carrier(minor, max_delay, max_rank)
-    sign = permutation_parity(occ_i).astype(det_val.real.dtype)
-    return carrier, sign * det_val, sign
-
-
-def slater_delayed_hop_ratio(
-    orbitals: Array,
-    occ: Array,
-    carrier: Any,
-    slot: Array,
-    new_mode: Array,
-    *,
-    return_update: bool = False,
-    current_delay: int | None = None,
-) -> Array | tuple[Array, Any, Array]:
-    r"""Evaluate (and optionally record) a delayed single-particle Slater hop via `lrux.det_lru_delayed`.
-
-    When `return_update=True`, returns `(canonical_ratio, new_carrier, new_occ)`.
-    """
-    lrux = _require_lrux()
-    s = jnp.asarray(slot, dtype=jnp.int32)
-    m = jnp.asarray(new_mode, dtype=jnp.int32)
-    delta = orbitals[m] - orbitals[occ[s]]
-    parity = single_hop_parity(occ, s, m).astype(orbitals.real.dtype)
-
-    if return_update:
-        raw_ratio, new_carrier = lrux.det_lru_delayed(
-            carrier, delta, s, return_update=True, current_delay=current_delay
-        )
-        return parity * raw_ratio, new_carrier, occ.at[s].set(m)
-
-    raw_ratio = lrux.det_lru_delayed(
-        carrier, delta, s, return_update=False, current_delay=current_delay
-    )
-    return parity * raw_ratio
-
-
-def merge_slater_delayed_carrier(carrier: Any) -> Any:
-    """Flush accumulated delayed rank-1 updates into `carrier.Ainv` via `lrux.merge_det_delays`."""
-    lrux = _require_lrux()
-    return lrux.merge_det_delays(carrier)
+    return _hop(lrux.det_lru, (delta_cols, s), cache, s, m, parity, return_update)
 
 
 def slater_inverse_residual(orbitals: Array, cache: SlaterCache) -> Array:
@@ -342,19 +274,7 @@ def pfaffian_hop_ratio(
     delta = (pairing[m, cache.occ] - pairing[old_mode, cache.occ]).at[s].set(0)
     parity = single_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    if return_update:
-        raw_ratio, new_inv = lrux.pf_lru(cache.inv, (delta, s), return_update=True)
-        ratio = parity * raw_ratio
-        new_cache = PfaffianCache(
-            occ=cache.occ.at[s].set(m),
-            inv=new_inv,
-            amp=cache.amp * ratio,
-            sign=cache.sign * parity,
-        )
-        return ratio, new_cache
-
-    raw_ratio = lrux.pf_lru(cache.inv, (delta, s), return_update=False)
-    return parity * raw_ratio
+    return _hop(lrux.pf_lru, ((delta, s),), cache, s, m, parity, return_update)
 
 
 def pfaffian_k_hop_ratio(
@@ -386,19 +306,7 @@ def pfaffian_k_hop_ratio(
     D = D.at[s, :].set(0.5 * delta_kk)
     parity = multi_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    if return_update:
-        raw_ratio, new_inv = lrux.pf_lru(cache.inv, (D, s), return_update=True)
-        ratio = parity * raw_ratio
-        new_cache = PfaffianCache(
-            occ=cache.occ.at[s].set(m),
-            inv=new_inv,
-            amp=cache.amp * ratio,
-            sign=cache.sign * parity,
-        )
-        return ratio, new_cache
-
-    raw_ratio = lrux.pf_lru(cache.inv, (D, s), return_update=False)
-    return parity * raw_ratio
+    return _hop(lrux.pf_lru, ((D, s),), cache, s, m, parity, return_update)
 
 
 def pfaffian_inverse_residual(pairing: Array, cache: PfaffianCache) -> Array:
@@ -414,15 +322,12 @@ __all__ = [
     "SlaterCache",
     "init_pfaffian_cache",
     "init_slater_cache",
-    "init_slater_delayed_carrier",
-    "merge_slater_delayed_carrier",
     "multi_hop_parity",
     "permutation_parity",
     "pfaffian_hop_ratio",
     "pfaffian_inverse_residual",
     "pfaffian_k_hop_ratio",
     "single_hop_parity",
-    "slater_delayed_hop_ratio",
     "slater_hop_ratio",
     "slater_inverse_residual",
     "slater_k_hop_ratio",

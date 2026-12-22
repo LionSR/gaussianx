@@ -1,4 +1,4 @@
-"""Strict 1-to-1 figure reproductions of ALL 6 numerical figures in arXiv:2209.10998
+"""Strict 1-to-1 figure reproductions of all 6 numerical figures in arXiv:2209.10998
 (Qu, Dolgirev, Demler & Shi, 2022: Figs. 1, 2(a), 3, 5, 6, 7; Fig. 4 is a schematic)
 using `gaussianx.models.fermi_polaron`.
 
@@ -8,9 +8,9 @@ and renders 6 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 6 WebPs
 """
 
 import argparse
-import math
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -23,6 +23,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
 from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable import spectra
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
@@ -36,7 +37,7 @@ def compute_all_2d() -> dict:
     data = {}
     with jax.enable_x64():
         # =====================================================================
-        # 1. Fig. 1: Heavy impurity (m_imp = 5 m_b) at EXACT paper grid k_lam = 5 k_F, dp = k_F / 8!
+        # 1. Fig. 1: Heavy impurity (m_imp = 5 m_b) at exact paper grid k_lam = 5 k_F, dp = k_F / 8
         # =====================================================================
         print("[1/5] Computing 2209.10998 Fig. 1 (m_imp=5 m_b, k_lam=5 k_F, dp=k_F/8)...", flush=True)
         t0 = time.perf_counter()
@@ -44,7 +45,7 @@ def compute_all_2d() -> dict:
             inv_kFa=1.1, m_imp=5.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 8.0, k_lam_over_kF=5.0, K0=(0.0, 0.0)
         )
         print(f"      Cartesian disk: n_modes={H_c.n_modes}, N_F={H_c.N_F}, EF={H_c.E_F:.4f}", flush=True)
-        k0_f1 = np.linspace(0.0, 1.5, 13)  # exact 0.125 k_F spacing matching Fig. 1a markers!
+        k0_f1 = np.linspace(0.0, 1.5, 13)  # exact 0.125 k_F spacing matching Fig. 1a markers
         xs_f1 = np.array([1.1, 1.2, 1.3, 1.4, 1.5])
         data["fig1_k0"] = k0_f1
         data["fig1_xs"] = xs_f1
@@ -132,9 +133,9 @@ def compute_all_2d() -> dict:
         print(f"      Fig. 1 heavy-impurity crossing x_c = {xc1:.3f} (paper: 1.37) in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
-        # 2. Figs. 2(a) & 3: Equal-mass 2D radial at ALL 3 convergence grids + continuum extrapolation!
+        # 2. Figs. 2(a) & 3: Equal-mass 2D radial at all 3 convergence grids + continuum extrapolation
         #    Grid A: k_lam=40, dp=k_F/20 (N_p=800, N_F=20)
-        #    Grid B: k_lam=20, dp=k_F/40 (N_p=800, N_F=40)  <-- EXACT Fig. 2(a) grid!
+        #    Grid B: k_lam=20, dp=k_F/40 (N_p=800, N_F=40)  <-- exact Fig. 2(a) grid
         #    Grid C: k_lam=40, dp=k_F/40 (N_p=1600, N_F=40)
         # =====================================================================
         print("[2/5] Computing 2209.10998 Figs. 2(a) & 3 (3 radial grids + continuum extrapolation)...", flush=True)
@@ -201,7 +202,7 @@ def compute_all_2d() -> dict:
         print(f"      All 3 radial grids + continuum extrapolation complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
-        # 3. Figs. 5 & 6: 2D Polaronic Ramsey & Molecular RF Spectroscopy INCLUDING delta rho(r, t)!
+        # 3. Figs. 5 & 6: 2D Polaronic Ramsey & Molecular RF Spectroscopy including delta rho(r, t)
         # =====================================================================
         print("[3/5] Computing 2209.10998 Fig. 5 (Polaronic Ramsey + delta rho(r,t))...", flush=True)
         t0 = time.perf_counter()
@@ -249,10 +250,10 @@ def compute_all_2d() -> dict:
         w_p4 = np.linspace(-40.0, 10.0, 1501)
         w_b1 = np.linspace(-10.0, 20.0, 1201)
         w_b4 = np.linspace(-40.0, -10.0, 1201)
-        _, Ap1 = fp.ramsey_spectrum(ram_p1.S, dt1_EF, eta=eta_5[0], omega_grid=jnp.asarray(w_p1))
-        _, Ap4 = fp.ramsey_spectrum(ram_p4.S, dt4_EF, eta=eta_5[1], omega_grid=jnp.asarray(w_p4))
-        _, Ab1 = fp.ramsey_spectrum(ram_b1.S, dt1_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b1))
-        _, Ab4 = fp.ramsey_spectrum(ram_b4.S, dt4_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b4))
+        _, Ap1 = spectra.absorption(ram_p1.S, dt1_EF, eta=eta_5[0], omega_grid=jnp.asarray(w_p1))
+        _, Ap4 = spectra.absorption(ram_p4.S, dt4_EF, eta=eta_5[1], omega_grid=jnp.asarray(w_p4))
+        _, Ab1 = spectra.absorption(ram_b1.S, dt1_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b1))
+        _, Ab4 = spectra.absorption(ram_b4.S, dt4_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b4))
 
         t1_EF = ram_p1.t * EF
         t4_EF = ram_p4.t * EF
@@ -316,7 +317,7 @@ def compute_all_2d() -> dict:
         data["fig7_w"] = w_cm_grid
         data["fig7_width"] = np.asarray([0.28, 0.22, 0.22])  # Gaussian width (E_F) for g = 0, x = 1, x = 4
         for key, w_cm, width in zip(("g0", "x1", "x4"), (w_cm_0, w_cm_1, w_cm_4), data["fig7_width"]):
-            data[f"fig7_dos_{key}"] = np.asarray(fp.broadened_dos(w_cm, w_cm_grid, width=float(width), kind="gaussian"))
+            data[f"fig7_dos_{key}"] = np.asarray(spectra.broadened_dos(w_cm, w_cm_grid, width=float(width), kind="gaussian"))
         print(
             f"      Fig. 7 CM DOS complete in {time.perf_counter()-t0:.1f}s: "
             f"peaks at w/EF = ({w_cm_grid[np.argmax(data['fig7_dos_g0'])]:.2f}, "
@@ -327,6 +328,74 @@ def compute_all_2d() -> dict:
     np.savez_compressed(CACHE_PATH, **data)
     print(f"ALL 2D DATA CACHED TO {CACHE_PATH} in {time.perf_counter()-t_all:.1f}s!", flush=True)
     return data
+
+
+class _Response(NamedTuple):
+    """One column of Figs. 5 and 6: overlap, spectrum and density change after a quench."""
+
+    t: np.ndarray
+    S: np.ndarray
+    t_max: float
+    widths: tuple[float, float]  # line widths of |S| and Re S
+    w: np.ndarray
+    A: np.ndarray
+    w_range: tuple[float, float]
+    eta: float
+    t_rho: np.ndarray
+    drho: np.ndarray
+    t_rho_max: float
+    t_rho_cut: float  # last time drawn, one step beyond the axis
+    drho_ticks: tuple[int, ...]
+
+
+def _response_figure(r: np.ndarray, *, r_max: float, wspace: float, overlap: str, spectrum: str, columns):
+    r"""Overlap (top), spectrum (middle) and $\delta\rho(r, t)$ (bottom) at $(k_F a_{\mathrm{2D}})^{-1} = 1$ and $4$."""
+    fig, axes = plt.subplots(3, 2, figsize=(7.8, 9.4), layout="none", gridspec_kw={"wspace": wspace, "hspace": 0.34})
+    titles = (r"Polaronic G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 1$", r"Molecular G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 4$")
+    for col, (c, title) in enumerate(zip(columns, titles, strict=True)):
+        ax_s, ax_a, ax_r = axes[:, col]
+        for ax, tag in zip(axes[:, col], "def" if col else "abc", strict=True):
+            ax.text(-0.10 if col else -0.20, 1.08, f"({tag})", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
+            if col:
+                ax.tick_params(labelleft=False)
+
+        ax_s.plot(c.t, np.abs(c.S), "-", color="#52B788", lw=c.widths[0], label=rf"$|{overlap}|$")
+        ax_s.plot(c.t, c.S.real, "-", color="#1F77B4", lw=c.widths[1], label=rf"$\mathrm{{Re}}({overlap})$")
+        ax_s.set_xlim(0.0, c.t_max)
+        ax_s.set_ylim(-1.0, 1.0)
+        ax_s.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
+        ax_s.set_xlabel(r"$t E_F$")
+        ax_s.set_title(title, fontsize=9.8, loc="center", pad=8)
+
+        ax_a.plot(c.w, c.A, "-", color="#D62728", lw=1.35)
+        ax_a.set_xlim(*c.w_range)
+        ax_a.set_ylim(-0.02, 2.05)
+        ax_a.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
+        ax_a.text(0.51, 0.90, rf"$\eta / E_F = {c.eta:.2f}$", transform=ax_a.transAxes, fontsize=8.5, ha="center")
+        ax_a.set_xlabel(r"$\omega / E_F$")
+
+        shown = c.t_rho <= c.t_rho_cut
+        im = ax_r.imshow(
+            c.drho[shown].T,
+            origin="upper",
+            aspect="auto",
+            extent=[0.0, float(c.t_rho[shown][-1]), float(r[-1]), float(r[0])],
+            cmap="viridis",
+            vmin=c.drho_ticks[0],
+            vmax=c.drho_ticks[-1],
+        )
+        ax_r.set_xlim(0.0, c.t_rho_max)
+        ax_r.set_ylim(r_max, 0.0)
+        ax_r.set_yticks(np.arange(0.0, r_max + 0.05, 0.1))
+        ax_r.set_xlabel(r"$t E_F$")
+        fig.colorbar(im, ax=ax_r, fraction=0.048, pad=0.03).set_ticks(c.drho_ticks)
+
+    axes[0, 0].legend(loc="lower right", fontsize=8.2, frameon=False)
+    axes[0, 0].set_ylabel(rf"${overlap}$")
+    axes[1, 0].set_ylabel(rf"${spectrum} E_F$")
+    axes[2, 0].set_ylabel(r"$r k_F$")
+    fig.subplots_adjust(left=0.12, right=0.94, top=0.94, bottom=0.06)
+    return fig, axes
 
 
 def render_all_2d():
@@ -492,215 +561,43 @@ def render_all_2d():
         plotting.savefig(fig, OUT_DIR / "repro_2209_fig3_residues.pdf", webp=ASSET_DIR / "repro_2209_fig3_residues.webp", close=True)
 
         # =====================================================================
-        # FIG 5 — 3x2 Polaronic Ramsey S(t), A(w), and real-space delta rho(r, t)!
+        # FIG 5 — 3x2 Polaronic Ramsey S(t), A(w), and real-space delta rho(r, t)
         # =====================================================================
         print("Rendering 2209.10998 Fig. 5 (with real-space density heatmaps c, f)...", flush=True)
-        fig, axes = plt.subplots(3, 2, figsize=(7.8, 9.4), layout="none", gridspec_kw={"wspace": 0.24, "hspace": 0.34})
-        r5 = d["fig5_r"]
-
-        # (a) x=1 S(t)
-        ax = axes[0, 0]
-        ax.plot(d["fig5_t1"], np.abs(d["fig5_S1"]), "-", color="#52B788", lw=1.35, label=r"$|S|$")
-        ax.plot(d["fig5_t1"], d["fig5_S1"].real, "-", color="#1F77B4", lw=1.2, label=r"$\mathrm{Re}(S)$")
-        ax.set_xlim(0.0, 25.0)
-        ax.set_ylim(-1.0, 1.0)
-        ax.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_ylabel(r"$S$")
-        ax.set_title(r"Polaronic G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 1$", fontsize=9.8, loc="center", pad=8)
-        ax.text(-0.20, 1.08, "(a)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.legend(loc="lower right", fontsize=8.2, frameon=False)
-
-        # (d) x=4 S(t)
-        ax = axes[0, 1]
-        ax.plot(d["fig5_t4"], np.abs(d["fig5_S4"]), "-", color="#52B788", lw=1.0)
-        ax.plot(d["fig5_t4"], d["fig5_S4"].real, "-", color="#1F77B4", lw=0.9)
-        ax.set_xlim(0.0, 25.0)
-        ax.set_ylim(-1.0, 1.0)
-        ax.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_title(r"Molecular G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 4$", fontsize=9.8, loc="center", pad=8)
-        ax.text(-0.10, 1.08, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (b) x=1 A(w), damping d["fig5_eta"]
-        ax = axes[1, 0]
-        ax.plot(d["fig5_w1"], d["fig5_A1"], "-", color="#D62728", lw=1.35)
-        ax.set_xlim(-10.0, 40.0)
-        ax.set_ylim(-0.02, 2.05)
-        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
-        width = d["fig5_eta"][0]
-        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
-                fontsize=8.5, ha="center")
-        ax.set_xlabel(r"$\omega / E_F$")
-        ax.set_ylabel(r"$\mathcal{A} E_F$")
-        ax.text(-0.20, 1.08, "(b)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (e) x=4 A(w)
-        ax = axes[1, 1]
-        ax.plot(d["fig5_w4"], d["fig5_A4"], "-", color="#D62728", lw=1.35)
-        ax.set_xlim(-40.0, 10.0)
-        ax.set_ylim(-0.02, 2.05)
-        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
-        width = d["fig5_eta"][1]
-        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
-                fontsize=8.5, ha="center")
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$\omega / E_F$")
-        ax.text(-0.10, 1.08, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (c) x=1 delta rho(r, t)
-        ax = axes[2, 0]
-        t5c = d["fig5_t1_rho"]
-        m5c = t5c <= 20.05
-        im5c = ax.imshow(
-            d["fig5_drho1"][m5c].T,
-            origin="upper",
-            aspect="auto",
-            extent=[0.0, float(t5c[m5c][-1]), float(r5[-1]), float(r5[0])],
-            cmap="viridis",
-            vmin=0.0,
-            vmax=3.0,
+        fig, axes = _response_figure(
+            d["fig5_r"], r_max=0.20, wspace=0.24, overlap="S", spectrum=r"\mathcal{A}",
+            columns=(
+                _Response(
+                    d["fig5_t1"], d["fig5_S1"], 25.0, (1.35, 1.2), d["fig5_w1"], d["fig5_A1"], (-10.0, 40.0),
+                    d["fig5_eta"][0], d["fig5_t1_rho"], d["fig5_drho1"], 20.0, 20.05, (0, 1, 2, 3),
+                ),
+                _Response(
+                    d["fig5_t4"], d["fig5_S4"], 25.0, (1.0, 0.9), d["fig5_w4"], d["fig5_A4"], (-40.0, 10.0),
+                    d["fig5_eta"][1], d["fig5_t4_rho"], d["fig5_drho4"], 4.0, 4.05, (0, 1, 2),
+                ),
+            ),
         )
-        ax.set_xlim(0.0, 20.0)
-        ax.set_ylim(0.20, 0.0)
-        ax.set_yticks([0.0, 0.1, 0.2])
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_ylabel(r"$r k_F$")
-        ax.text(-0.20, 1.08, "(c)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        cb5c = fig.colorbar(im5c, ax=ax, fraction=0.048, pad=0.03)
-        cb5c.set_ticks([0, 1, 2, 3])
-
-        # (f) x=4 delta rho(r, t)
-        ax = axes[2, 1]
-        t5f = d["fig5_t4_rho"]
-        m5f = t5f <= 4.05
-        im5f = ax.imshow(
-            d["fig5_drho4"][m5f].T,
-            origin="upper",
-            aspect="auto",
-            extent=[0.0, float(t5f[m5f][-1]), float(r5[-1]), float(r5[0])],
-            cmap="viridis",
-            vmin=0.0,
-            vmax=2.0,
-        )
-        ax.set_xlim(0.0, 4.0)
-        ax.set_ylim(0.20, 0.0)
-        ax.set_yticks([0.0, 0.1, 0.2])
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$t E_F$")
-        ax.text(-0.10, 1.08, "(f)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        cb5f = fig.colorbar(im5f, ax=ax, fraction=0.048, pad=0.03)
-        cb5f.set_ticks([0, 1, 2])
-
-        fig.subplots_adjust(left=0.12, right=0.94, top=0.94, bottom=0.06)
         plotting.savefig(fig, OUT_DIR / "repro_2209_fig5_pol_ramsey.pdf", webp=ASSET_DIR / "repro_2209_fig5_pol_ramsey.webp", close=True)
 
         # =====================================================================
-        # FIG 6 — 3x2 Molecular RF S_B(t), A_B(w), and real-space delta rho(r, t)!
+        # FIG 6 — 3x2 Molecular RF S_B(t), A_B(w), and real-space delta rho(r, t)
         # =====================================================================
         print("Rendering 2209.10998 Fig. 6 (with real-space density heatmaps c, f)...", flush=True)
-        fig, axes = plt.subplots(3, 2, figsize=(7.8, 9.4), layout="none", gridspec_kw={"wspace": 0.26, "hspace": 0.34})
-        r6 = d["fig6_r"]
-
-        # (a) x=1 S_B(t)
-        ax = axes[0, 0]
-        ax.plot(d["fig6_t1"], np.abs(d["fig6_S1"]), "-", color="#52B788", lw=1.35, label=r"$|S_B|$")
-        ax.plot(d["fig6_t1"], d["fig6_S1"].real, "-", color="#1F77B4", lw=1.2, label=r"$\mathrm{Re}(S_B)$")
-        ax.set_xlim(0.0, 25.0)
-        ax.set_ylim(-1.0, 1.0)
-        ax.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_ylabel(r"$S_B$")
-        ax.set_title(r"Polaronic G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 1$", fontsize=9.8, loc="center", pad=8)
-        ax.text(-0.20, 1.08, "(a)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        ax.legend(loc="lower right", fontsize=8.2, frameon=False)
-
-        # (d) x=4 S_B(t) on [0, 4]
-        ax = axes[0, 1]
-        m6d = d["fig6_t4"] <= 4.05
-        ax.plot(d["fig6_t4"][m6d], np.abs(d["fig6_S4"][m6d]), "-", color="#52B788", lw=1.35)
-        ax.plot(d["fig6_t4"][m6d], d["fig6_S4"][m6d].real, "-", color="#1F77B4", lw=1.15)
-        ax.set_xlim(0.0, 4.0)
-        ax.set_ylim(-1.0, 1.0)
-        ax.set_yticks([-1.0, -0.5, 0.0, 0.5, 1.0])
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_title(r"Molecular G.S.: $(k_F a_{\mathrm{2D}})^{-1} = 4$", fontsize=9.8, loc="center", pad=8)
-        ax.text(-0.10, 1.08, "(d)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (b) x=1 A_B(w)
-        ax = axes[1, 0]
-        ax.plot(d["fig6_w1"], d["fig6_A1"], "-", color="#D62728", lw=1.35)
-        ax.set_xlim(-10.0, 20.0)
-        ax.set_ylim(-0.02, 2.05)
-        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
-        width = d["fig6_eta"]
-        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
-                fontsize=8.5, ha="center")
-        ax.set_xlabel(r"$\omega / E_F$")
-        ax.set_ylabel(r"$\mathcal{A}_B E_F$")
-        ax.text(-0.20, 1.08, "(b)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (e) x=4 A_B(w)
-        ax = axes[1, 1]
-        ax.plot(d["fig6_w4"], d["fig6_A4"], "-", color="#D62728", lw=1.35)
-        ax.set_xlim(-40.0, -10.0)
-        ax.set_ylim(-0.02, 2.05)
-        ax.set_yticks([0.0, 0.5, 1.0, 1.5, 2.0])
-        width = d["fig6_eta"]
-        ax.text(0.51, 0.90, rf"$\eta / E_F = {width:.2f}$", transform=ax.transAxes,
-                fontsize=8.5, ha="center")
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$\omega / E_F$")
-        ax.text(-0.10, 1.08, "(e)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-
-        # (c) x=1 delta rho(r, t)
-        ax = axes[2, 0]
-        t6c = d["fig6_t1_rho"]
-        m6c = t6c <= 2.52
-        im6c = ax.imshow(
-            d["fig6_drho1"][m6c].T,
-            origin="upper",
-            aspect="auto",
-            extent=[0.0, float(t6c[m6c][-1]), float(r6[-1]), float(r6[0])],
-            cmap="viridis",
-            vmin=-12.0,
-            vmax=0.0,
+        shown = d["fig6_t4"] <= 4.05
+        fig, axes = _response_figure(
+            d["fig6_r"], r_max=0.30, wspace=0.26, overlap="S_B", spectrum=r"\mathcal{A}_B",
+            columns=(
+                _Response(
+                    d["fig6_t1"], d["fig6_S1"], 25.0, (1.35, 1.2), d["fig6_w1"], d["fig6_A1"], (-10.0, 20.0),
+                    d["fig6_eta"], d["fig6_t1_rho"], d["fig6_drho1"], 2.5, 2.52, (-12, -8, -4, 0),
+                ),
+                _Response(
+                    d["fig6_t4"][shown], d["fig6_S4"][shown], 4.0, (1.35, 1.15), d["fig6_w4"], d["fig6_A4"], (-40.0, -10.0),
+                    d["fig6_eta"], d["fig6_t4_rho"], d["fig6_drho4"] * 10.0, 2.5, 2.52, (-5, -4, -3, -2, -1, 0),
+                ),
+            ),
         )
-        ax.set_xlim(0.0, 2.5)
-        ax.set_ylim(0.30, 0.0)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3])
-        ax.set_xlabel(r"$t E_F$")
-        ax.set_ylabel(r"$r k_F$")
-        ax.text(-0.20, 1.08, "(c)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        cb6c = fig.colorbar(im6c, ax=ax, fraction=0.048, pad=0.03)
-        cb6c.set_ticks([-12, -8, -4, 0])
-
-        # (f) x=4 delta rho(r, t)
-        ax = axes[2, 1]
-        t6f = d["fig6_t4_rho"]
-        m6f = t6f <= 2.52
-        im6f = ax.imshow(
-            d["fig6_drho4"][m6f].T * 10.0,
-            origin="upper",
-            aspect="auto",
-            extent=[0.0, float(t6f[m6f][-1]), float(r6[-1]), float(r6[0])],
-            cmap="viridis",
-            vmin=-5.0,
-            vmax=0.0,
-        )
-        ax.set_xlim(0.0, 2.5)
-        ax.set_ylim(0.30, 0.0)
-        ax.set_yticks([0.0, 0.1, 0.2, 0.3])
-        ax.tick_params(labelleft=False)
-        ax.set_xlabel(r"$t E_F$")
-        ax.text(-0.10, 1.08, "(f)", transform=ax.transAxes, fontsize=10.5, fontweight="bold", va="top")
-        cb6f = fig.colorbar(im6f, ax=ax, fraction=0.048, pad=0.03)
-        cb6f.set_ticks([-5, -4, -3, -2, -1, 0])
-        cb6f.ax.set_title(r"$\times 10^{-1}$", fontsize=8.0, pad=5)
-
-        fig.subplots_adjust(left=0.12, right=0.94, top=0.94, bottom=0.06)
+        fig.axes[-1].set_title(r"$\times 10^{-1}$", fontsize=8.0, pad=5)
         plotting.savefig(fig, OUT_DIR / "repro_2209_fig6_mol_rf.pdf", webp=ASSET_DIR / "repro_2209_fig6_mol_rf.webp", close=True)
 
         # =====================================================================

@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ...gaussian import fermion_twist, fermions
+from ...gaussian import fermion_twist
 
 
 class SpinCorrelations(NamedTuple):

@@ -227,8 +227,8 @@ def _mean_field_spectral_terms(
     eps_j = jnp.asarray(eps)
     t_j = jnp.asarray(t_grid)
 
-    # Fast exact determinant path when Gm_bar_rot is block-off-diagonal (all real ground states!),
-    # falling back to general root-free fermion_twisted_expect otherwise!
+    # Fast exact determinant path when Gm_bar_rot is block-off-diagonal (all real ground states),
+    # falling back to general root-free fermion_twisted_expect otherwise
     diag_err = max(
         float(np.max(np.abs(Gm_bar_rot[:n_modes, :n_modes]))),
         float(np.max(np.abs(Gm_bar_rot[n_modes:, n_modes:]))),
@@ -268,7 +268,6 @@ class AndersonParityHamiltonian:
     V: Array
     hz: Array
     gamma: Array
-    theta_f: Array
     hybrid_site: int = field(default=0, metadata={"static": True})
     spin_symmetric: bool = field(default=False, metadata={"static": True})
     sector = "fermion"
@@ -293,11 +292,10 @@ class AndersonParityHamiltonian:
         hz: float | Array = 0.0,
         gamma: float | Array = 1.0,
         hybrid_site: int = 0,
-        theta_f: float | Array = math.pi,
         spin_symmetric: bool = False,
     ) -> "AndersonParityHamiltonian":
         h = jnp.asarray(h_bath)
-        dtype = jnp.result_type(h, eps_d, U, V, hz, gamma, theta_f)
+        dtype = jnp.result_type(h, eps_d, U, V, hz, gamma)
         rdtype = jnp.finfo(dtype).dtype if jnp.issubdtype(dtype, jnp.complexfloating) else dtype
         return cls(
             h_bath=h.astype(dtype),
@@ -306,7 +304,6 @@ class AndersonParityHamiltonian:
             V=jnp.asarray(V, dtype=rdtype),
             hz=jnp.asarray(hz, dtype=rdtype),
             gamma=jnp.asarray(gamma, dtype=rdtype),
-            theta_f=jnp.asarray(theta_f, dtype=rdtype),
             hybrid_site=hybrid_site,
             spin_symmetric=spin_symmetric,
         )
@@ -322,15 +319,7 @@ class AndersonParityHamiltonian:
 
     @property
     def unitary(self) -> AndersonParity:
-        return AndersonParity(theta_f=self.theta_f, sector_sign=self.gamma)
-
-    def _bath_parity_2pt(
-        self, Gamma_m: Array, rows_left: Array, rows_right: Array
-    ) -> tuple[Array, Array]:
-        L = self.n_bath
-        return self.unitary.parity_moments_rows(
-            Gamma_m, jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), rows_left, rows_right, is_majorana=True
-        )
+        return AndersonParity(sector_sign=self.gamma)
 
     def energy(self, state: FermionGaussian) -> Array:
         r"""Exact parity-decoupled Anderson energy $\langle H_2 \rangle_G$ (`1904.00932` Eqs. 19–20)."""

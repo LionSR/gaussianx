@@ -7,7 +7,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import gaussianx as ng
 from gaussianx.models import dipolar_bec as db
 
 
@@ -54,10 +53,10 @@ def test_gst_purity_gradients_and_coherent_reduction():
         # Symplectic purity and positivity on every block
         for m in range(grid.m_max + 1):
             for S_blk in (state.S_e[m], state.S_o[m]):
-                Gamma_b = db.boson_covariance_block(S_blk)
-                assert float(ng.gaussian.bosons.purity_defect(Gamma_b)) < 1e-12
-                eigs = np.linalg.eigvalsh(np.asarray(Gamma_b))
-                assert float(np.min(eigs)) > 0.0
+                G, F = (np.asarray(a) for a in db.gf_from_S(S_blk))
+                Gamma_x, Gamma_p = np.eye(D) + 2 * (G + F), np.eye(D) + 2 * (G - F)
+                np.testing.assert_allclose(Gamma_x @ Gamma_p, np.eye(D), atol=1e-12)
+                assert np.linalg.eigvalsh(Gamma_x).min() > 0.0
 
         # Pack/unpack exact N conservation
         N_target = 500.0
@@ -114,21 +113,6 @@ def test_gst_purity_gradients_and_coherent_reduction():
         np.testing.assert_allclose(gfe / mult, D_e, rtol=1e-11, atol=1e-11)
         np.testing.assert_allclose(ggo / mult, E_o, rtol=1e-11, atol=1e-11)
         np.testing.assert_allclose(gfo / mult, D_o, rtol=1e-11, atol=1e-11)
-
-        # Imaginary-time RHS conserves N instantaneously (dN/dtau == 0)
-        dphi, dXe, dXo, _ = db.gst_imaginary_time_rhs(grid, st_n, g0, species.c_dd, species.g3)
-        eye = jnp.eye(D)
-        P_e = eye[None, :, :] + 2.0 * G_e - 2.0 * F_e
-        P_o = eye[None, :, :] + 2.0 * G_o - 2.0 * F_o
-        # dN = 2 phi . dphi + 0.25 sum_m g_m tr((I - P^2) dX)
-        dN = 2.0 * jnp.dot(st_n.phi, dphi) + 0.25 * jnp.sum(
-            jnp.asarray([1.0, 2.0])
-            * (
-                jnp.sum((eye[None, :, :] - jnp.matmul(P_e, P_e)) * dXe, axis=(-2, -1))
-                + jnp.sum((eye[None, :, :] - jnp.matmul(P_o, P_o)) * dXo, axis=(-2, -1))
-            )
-        )
-        assert abs(float(dN)) < 1e-12 * max(float(jnp.linalg.norm(dphi)) * N_target, 1.0)
 
         # Pure coherent limit (S_e = S_o = 0, g3 = 0) equals eGPE with gamma_qf = 0
         coh = db.initial_gst_state(grid, N_target, fc_init=1.0)

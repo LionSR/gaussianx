@@ -30,7 +30,6 @@ import time
 import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
 
 from gaussianx import plotting
@@ -142,7 +141,7 @@ def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False
     for U, Ne, irrep, cpqmc, rcqmc, pub_ghf, pub_n, ed in TABLE1_SPEC:
         spec = HubbardFEDSpec(4, 4, Ne, t=1.0, U=float(U))
         nd = 1 if Ne == 4 else (n_det_f2 if Ne == 16 else n_det_t1)
-        # UHF-FED with exact SU(2) spin projection + full T_r x D4 space-group irrep!
+        # UHF-FED with exact SU(2) spin projection + full T_r x D4 space-group irrep
         res = greedy_fed_hubbard(
             spec, n_det=nd, ansatz="uhf", S=0.0, M=0.0, irrep=irrep,
             n_beta=6, max_opt_iter=45 if not cluster else 120, chunk_size=128, seed=100 * U + Ne,
@@ -159,7 +158,7 @@ def compute_table1_and_fig2_fig6_fig7(force: bool = False, cluster: bool = False
             obs_ne14[f"nk_U{U}"] = obs["nk"]
             obs_ne14[f"Sq_U{U}"] = obs["S_q"]
 
-    # Also compute U=2 and U=16 half-filled 4x4 for Fig. 2!
+    # Also compute U=2 and U=16 half-filled 4x4 for Fig. 2
     fig2_U = np.array([2, 4, 8, 12, 16], dtype=np.int32)
     fig2_sr_err = np.zeros(5)
     fig2_fed_err = np.zeros(5)

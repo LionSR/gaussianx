@@ -17,8 +17,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
-    PeriodicLattice,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
 )
@@ -111,7 +111,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
         )
     print(f"[fig3] Panel (a) 2101.03495 Fig. 5 ({lattice_name}) done in {time.perf_counter() - t0_w:.2f}s", flush=True)
 
-    # Undriven A_0 = 0 exact energy conservation check (nontrivial U=6 -> 8 quench on 8-site tilted!)
+    # Undriven A_0 = 0 exact energy conservation check (nontrivial U=6 -> 8 quench on 8-site tilted)
     t0_w = time.perf_counter()
     st_q0 = solve_ngsed_ground(lat, n_half, n_half, U=6.0, omega=om_f5, g=g_f5, multi_start=True)
 
@@ -234,7 +234,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     # ------------------------------------------------------------------
     # Panels (b)–(d): Light-driven doped 8-site cluster (N_↑=N_↓=3, ω_0=t) near CDW-AFM boundary
     #   U = 2.0, ω_0 = 1.0, λ = 2.60 (g = √2.6 = 1.6125), σ = 2.5, t ∈ [-7.5, 17.5]
-    #   Sweep A_0 ∈ {0.2, 0.5, 0.8} at Ω = 4t AND Ω ∈ {2t, 4t, 8t} at A_0 = 0.5!
+    #   Sweep A_0 ∈ {0.2, 0.5, 0.8} at Ω = 4t and Ω ∈ {2t, 4t, 8t} at A_0 = 0.5
     # ------------------------------------------------------------------
     t0_w = time.perf_counter()
     n_dop = max(1, n_half - 1)
@@ -363,7 +363,7 @@ def plot_figure(rows: list[dict], out_pdf: Path) -> None:
         ax_a.set_title(rf"(a) 2101.03495 Fig. 5 (${N_a}$-site, $U=8, \omega_0=5, g=1$)")
         ax_a.legend(loc="upper right", fontsize=6.7, ncol=1, frameon=True, facecolor="white", framealpha=0.92, edgecolor="none")
 
-        # Inset: 2x2 exact Fock ED vs TD-NGSED + undriven energy conservation bound (clean lower-right!)
+        # Inset: 2x2 exact Fock ED vs TD-NGSED + undriven energy conservation bound (clean lower-right)
         ins_box = [0.51, 0.08, 0.46, 0.29] if ya_min < -0.9 else [0.52, 0.13, 0.45, 0.40]
         ins_a = ax_a.inset_axes(ins_box)
         sub_4 = [r for r in rows if r["panel"] == "a_2x2_ed_vs_tdngsed"]

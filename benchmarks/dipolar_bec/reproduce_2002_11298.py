@@ -280,7 +280,7 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     pd_npsm = np.zeros((nN, nE), dtype=np.int32)
     pd_converged = np.zeros((nN, nE), dtype=bool)
 
-    # Sweep top-down in N and right-to-left in eps_dd for super-fast warm starts!
+    # Sweep top-down in N and right-to-left in eps_dd for warm starts
     top_row_states: list[db.DipolarGSTState | None] = [None] * nE
     for iN in range(nN - 1, -1, -1):
         Nv = float(pd_N[iN])
@@ -325,8 +325,8 @@ def compute_all_datasets() -> dict[str, np.ndarray]:
     dy162_Nc_gst = np.zeros_like(dy162_as_gst)
     dy162_gst_converged = np.ones(dy162_as_gst.shape, dtype=bool)  # all solves of a bisection
 
-    # Bracketed bisection on SBL transition (fc crosses 0.72) with continuation brackets!
-    # At a_s=80 -> N ~ 1700; monotonically rises to ~12000 at a_s=106!
+    # Bracketed bisection on SBL transition (fc crosses 0.72) with continuation brackets
+    # At a_s=80 -> N ~ 1700; monotonically rises to ~12000 at a_s=106
     prev_nc = 1700.0
     for idx, a_s in enumerate(dy162_as_gst):
         g0 = species162.g0_from_as_aB(float(a_s))
@@ -598,7 +598,7 @@ def plot_all_figures(data: dict[str, np.ndarray]) -> float:
         mesh = ax_a.pcolormesh(
             pd_eps, pd_N, pd_fc, cmap=cmap_jet, shading="gouraud", vmin=0.0, vmax=1.0
         )
-        # Smooth white EG mask left of the E_tot = 0 contour (zero staircase!)
+        # Smooth white EG mask left of the E_tot = 0 contour (zero staircase)
         valid_eg = ~np.isnan(eg_eps)
         if np.any(valid_eg):
             eg_x = np.concatenate([[1.20], eg_eps[valid_eg], [1.20]])

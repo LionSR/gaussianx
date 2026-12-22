@@ -149,7 +149,7 @@ def boson_canonical_purification(
     Z_tot = jnp.zeros_like(X_std)
     G_std = jnp.block([[X_std, Z_tot], [Z_tot, P_std]])
 
-    # Apply S_ab (+) I_anc in blocked order!
+    # Apply S_ab (+) I_anc in blocked order
     S_ab_emb = _embed_phys_blocked(S_ab, n_ab, n_a)
     G_pure = S_ab_emb @ G_std @ S_ab_emb.T
     G_pure = 0.5 * (G_pure + G_pure.T)
@@ -216,9 +216,8 @@ def fermion_canonical_purification(
     n_extra = n_a - n_ab
     # In blocked (a1_AB, a1_anc, a2_AB, a2_anc) order:
     # For each pair (phys i, anc i):
-    # Gamma_m = [[0, B], [-B^T, 0]] where B = [[ -c_i, -s_i ], [ +s_i, -c_i ]] is orthogonal!
-    # Check: B B^T = [[c^2+s^2, 0], [0, s^2+c^2]] = I -> Gamma_m^2 = -I!
-    # Top-left physical block has -c_i on (a1, a2), matching -sigma diag(lam, lam) at lam=1!
+    # Gamma_m = [[0, B], [-B^T, 0]] where B = [[ -c_i, -s_i ], [ +s_i, -c_i ]] is orthogonal
+    # because c^2 + s^2 = 1, so Gamma_m^2 = -I. The top-left block -c_i on (a1, a2) is -sigma diag(lam, lam).
     c_ab = -jnp.diag(lam_c)
     s_mat = jnp.concatenate(
         (jnp.diag(s_vec), jnp.zeros((n_ab, n_extra), dtype=dtype)), axis=1
@@ -249,41 +248,26 @@ def boson_gaussian_entropy(Gamma_b: Array) -> Array:
     degeneracy-free reverse-mode gradient (Windt et al., Eq. 171) free of $1/(\nu_i - \nu_j)$
     poles.
     """
-    G = 0.5 * (Gamma_b + Gamma_b.mT)
-    n = G.shape[-1] // 2
-    L = jnp.linalg.cholesky(G)
-    H = 1j * (L.mT @ bosons.apply_sigma(L))
-    nu = jnp.linalg.eigvalsh(H)[..., n:]
-    eps = jnp.asarray(1.0e-14 if G.dtype == jnp.float64 else 1.0e-6, dtype=G.dtype)
-    occ = jnp.maximum(0.5 * (nu - 1.0), jnp.asarray(0.0, dtype=G.dtype))
-    safe_occ = jnp.where(occ > eps, occ, jnp.asarray(1.0, dtype=G.dtype))
-    terms = jnp.where(
-        occ > eps,
-        jnp.log1p(occ) + occ * jnp.log1p(1.0 / safe_occ),
-        jnp.asarray(0.0, dtype=G.dtype),
-    )
-    return jnp.sum(terms, axis=-1)
+    _, H = _symplectic_spectrum_matrix(Gamma_b)
+    return _entropy_from_nu(jnp.linalg.eigvalsh(H)[..., H.shape[-1] // 2 :])
+
+
+def _symplectic_spectrum_matrix(Gamma_b: Array) -> tuple[Array, Array]:
+    r"""Return $L$ and the Hermitian $i L^{\mathsf{T}} \sigma L$, with eigenvalues $\pm\nu_k$, for $\Gamma_b = L L^{\mathsf{T}}$."""
+    L = jnp.linalg.cholesky(0.5 * (Gamma_b + Gamma_b.mT))
+    return L, 1j * (L.mT @ bosons.apply_sigma(L))
+
+
+def _entropy_from_nu(nu: Array) -> Array:
+    return jnp.sum(bosons.mode_entropy_from_nu(jnp.maximum(nu, 1.0)), axis=-1)
 
 
 def _boson_entropy_fwd(Gamma_b: Array):
-    G = 0.5 * (Gamma_b + Gamma_b.mT)
-    n = G.shape[-1] // 2
-    L = jnp.linalg.cholesky(G)
-    H = 1j * (L.mT @ bosons.apply_sigma(L))
+    L, H = _symplectic_spectrum_matrix(Gamma_b)
+    n = H.shape[-1] // 2
     evals, U = jnp.linalg.eigh(H)
     nu = evals[..., n:]
-    eps = jnp.asarray(1.0e-14 if G.dtype == jnp.float64 else 1.0e-6, dtype=G.dtype)
-    occ = jnp.maximum(0.5 * (nu - 1.0), jnp.asarray(0.0, dtype=G.dtype))
-    safe_occ = jnp.where(occ > eps, occ, jnp.asarray(1.0, dtype=G.dtype))
-    val = jnp.sum(
-        jnp.where(
-            occ > eps,
-            jnp.log1p(occ) + occ * jnp.log1p(1.0 / safe_occ),
-            jnp.asarray(0.0, dtype=G.dtype),
-        ),
-        axis=-1,
-    )
-    return val, (L, nu, U[..., :, n:])
+    return _entropy_from_nu(nu), (L, nu, U[..., :, n:])
 
 
 def _boson_entropy_bwd(res, g_out: Array):
@@ -318,42 +302,36 @@ def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     $M = L_R^{-1} \Gamma_{b,T} L_R^{-\mathsf{T}}$ ($\Gamma_{b,R} = L_R L_R^{\mathsf{T}}$):
     $\mathcal{C}^2 = \frac{1}{8}\sum_k (\ln \lambda_k)^2$.
     """
-    G_T = 0.5 * (Gamma_b_T + Gamma_b_T.mT)
-    G_R = 0.5 * (Gamma_b_R + Gamma_b_R.mT)
-    L_R = jnp.linalg.cholesky(G_R)
-    n2 = G_R.shape[-1]
-    eye = jnp.broadcast_to(jnp.eye(n2, dtype=G_R.dtype), G_R.shape)
-    L_inv = solve_triangular(L_R, eye, lower=True)
-    M = L_inv @ G_T @ L_inv.mT
-    M = 0.5 * (M + M.mT)
-    lam = jnp.maximum(jnp.linalg.eigvalsh(M), jnp.asarray(1.0e-30, dtype=G_R.dtype))
-    log_lam = jnp.log(lam)
+    _, M = _relative_covariance(Gamma_b_T, Gamma_b_R)
+    log_lam = jnp.log(jnp.maximum(jnp.linalg.eigvalsh(M), 1.0e-30))
     return jnp.sum(log_lam * log_lam, axis=-1) / 8.0
 
 
-def _boson_cop_sq_fwd(Gamma_b_T: Array, Gamma_b_R: Array):
+def _relative_covariance(Gamma_b_T: Array, Gamma_b_R: Array) -> tuple[Array, Array]:
+    r"""Return $L_R^{-1}$ and the symmetric $M = L_R^{-1} \Gamma_{b,T} L_R^{-\mathsf{T}}$."""
     G_T = 0.5 * (Gamma_b_T + Gamma_b_T.mT)
     G_R = 0.5 * (Gamma_b_R + Gamma_b_R.mT)
-    L_R = jnp.linalg.cholesky(G_R)
-    n2 = G_R.shape[-1]
-    eye = jnp.broadcast_to(jnp.eye(n2, dtype=G_R.dtype), G_R.shape)
-    L_inv = solve_triangular(L_R, eye, lower=True)
+    eye = jnp.broadcast_to(jnp.eye(G_R.shape[-1], dtype=G_R.dtype), G_R.shape)
+    L_inv = solve_triangular(jnp.linalg.cholesky(G_R), eye, lower=True)
     M = L_inv @ G_T @ L_inv.mT
-    M = 0.5 * (M + M.mT)
+    return L_inv, 0.5 * (M + M.mT)
+
+
+def _boson_cop_sq_fwd(Gamma_b_T: Array, Gamma_b_R: Array):
+    L_inv, M = _relative_covariance(Gamma_b_T, Gamma_b_R)
     lam, U = jnp.linalg.eigh(M)
-    lam = jnp.maximum(lam, jnp.asarray(1.0e-30, dtype=G_R.dtype))
+    lam = jnp.maximum(lam, 1.0e-30)
     log_lam = jnp.log(lam)
-    val = jnp.sum(log_lam * log_lam, axis=-1) / 8.0
-    return val, (G_T, L_inv, lam, log_lam, U)
+    return jnp.sum(log_lam * log_lam, axis=-1) / 8.0, (L_inv, lam, log_lam, U)
 
 
 def _boson_cop_sq_bwd(res, g_out: Array):
-    G_T, L_inv, lam, log_lam, U = res
+    L_inv, lam, log_lam, U = res
     # d(C^2) = (1/4) Tr(log(Delta) Delta^{-1} dDelta)
     # With Delta = G_T G_R^{-1}:
     #   d_T(C^2) = (1/4) Tr( L_inv^T (U diag(log(lam)/lam) U^T) L_inv dG_T )
     #   d_R(C^2) = -(1/4) Tr( G_R^{-1} log(Delta) dG_R ) = -(1/4) Tr( L_inv^T (U diag(log(lam)) U^T) L_inv dG_R )
-    # Check: Delta = L_R M L_R^{-1}, so G_R^{-1} log(Delta) = L_R^{-T} L_R^{-1} L_R log(M) L_R^{-1} = L_inv^T log(M) L_inv!
+    # since Delta = L_R M L_R^{-1} gives G_R^{-1} log(Delta) = L_R^{-T} L_R^{-1} L_R log(M) L_R^{-1} = L_inv^T log(M) L_inv
     w_T = 0.25 * (log_lam / lam)
     mid_T = (U * w_T[..., None, :]) @ U.mT
     grad_T = L_inv.mT @ mid_T @ L_inv
@@ -387,12 +365,7 @@ def fermion_gaussian_complexity_sq(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
     even as $\theta_k \to 0$, with exact analytical reverse-mode gradient
     $d\mathcal{C}^2 = -\frac{1}{4}\mathrm{tr}(\log(\Delta)\,\Delta^{\mathsf{T}}\,d\Delta)$.
     """
-    Delta = -(Gamma_m_T @ Gamma_m_R)
-    n = Delta.shape[-1]
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=Delta.dtype), Delta.shape)
-    s = jnp.linalg.svd(Delta - eye, compute_uv=False)
-    theta = 2.0 * jnp.arcsin(jnp.clip(0.5 * s, 0.0, 1.0))
-    return jnp.sum(theta * theta, axis=-1) / 8.0
+    return _fermion_cop_sq_fwd(Gamma_m_T, Gamma_m_R)[0]
 
 
 def _fermion_cop_sq_fwd(Gamma_m_T: Array, Gamma_m_R: Array):
@@ -858,8 +831,6 @@ def eop_analytical_bounds_fermion(
 
 
 __all__ = [
-    "OrthogonalGroupManifold",
-    "SymplecticGroupManifold",
     "boson_canonical_purification",
     "boson_gaussian_complexity",
     "boson_gaussian_complexity_sq",

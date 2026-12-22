@@ -11,7 +11,7 @@ from gaussianx import fock
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
 from gaussianx.transformations import CartanPhase, LocalRotation
-from gaussianx.vqs import Coherent
+from gaussianx.vqs import Coherent, FermionGaussian
 import pytest
 
 
@@ -96,13 +96,12 @@ def test_boson_cartan_phase_expectations(mode):
             U.expect_boson(Dr, Gamma, (0, 1), (False, False)),
             boson_twist.boson_twisted_expect(Dr, Gamma, pi_twist),
             boson_twist.boson_twisted_expect(Dr, Gamma, pi_twist, active=(0,)),
-            boson_twist.boson_parity_moments(Dr, Gamma, subset=(0,)),
         )
 
     b0, b1 = b_ops
     parity = np.sum(weights * np.sum(np.abs(kets) ** 2 * ((-1.0) ** n0)[:, None], axis=0))
     exact = [np.sum(weights * np.sum(phased.conj() * (O @ phased), axis=0)) for O in (b0, b0.T @ b1, b0 @ b1)]
-    np.testing.assert_allclose(moments(jnp.asarray(Delta_R), Gamma_b), [*exact, parity, parity, parity], atol=1e-9)
+    np.testing.assert_allclose(moments(jnp.asarray(Delta_R), Gamma_b), [*exact, parity, parity], atol=1e-9)
 
 
 def test_boson_twist_at_small_angles():
@@ -113,7 +112,7 @@ def test_boson_twist_at_small_angles():
     np.testing.assert_allclose(jnp.abs(chi), np.exp(-0.5 * 1e12 * np.sin(0.5e-8) ** 2), rtol=1e-11)
 
     Gamma_b = jnp.asarray(S2 @ S2.T)
-    twist = lambda b: boson_twist.boson_twisted_expect(jnp.asarray(Delta_R), Gamma_b, b).real  # noqa: E731
+    twist = lambda b: boson_twist.boson_twisted_expect(jnp.asarray(Delta_R), Gamma_b, b).real
     probabilities = np.abs(D_ed @ U_sq[:, 0]) ** 2
     exact = (occupations * probabilities) @ occupations.T
     np.testing.assert_allclose(-jax.jit(jax.hessian(twist))(jnp.zeros(2)), exact, atol=1e-9)
@@ -192,14 +191,14 @@ def test_cartan_phase_couples_fermions_to_spins_and_bosons(partner):
         U = np.asarray(su2.su2_to_spin_S(u, 1.0))
         thermal = np.asarray(fock.expm_herm(Sz, spin_lam))
         rho, charge, op, shift = U @ thermal @ U.conj().T / np.trace(thermal), Sz, Sp, 1.0
-        factor = lambda th: su2.su2_single_site_twisted(u, th[0], S=1.0, lam=jnp.asarray(spin_lam), ops=("+",))  # noqa: E731
+        factor = lambda th: su2.su2_single_site_twisted(u, th[0], S=1.0, lam=jnp.asarray(spin_lam), ops=("+",))
     else:
         space, displacement = fock.BosonFock(1, 16), jnp.array([0.22, -0.18])
         psi = np.asarray(fock.state_vector(Coherent(displacement), space))
         op = np.asarray(space.boson_ops()[0][0])
         rho, charge, shift = np.outer(psi, psi.conj()), op.T @ op, -1.0
         row = boson_twist.boson_row_b(1, 0, dagger=False)[None, :]
-        factor = lambda th: boson_twist.boson_twisted_expect(displacement, jnp.eye(2), th, row)  # noqa: E731
+        factor = lambda th: boson_twist.boson_twisted_expect(displacement, jnp.eye(2), th, row)
 
     M = np.random.default_rng(13).normal(scale=0.7, size=(3, 3))
     M = 0.5 * (M + M.T)
@@ -212,7 +211,7 @@ def test_cartan_phase_couples_fermions_to_spins_and_bosons(partner):
         hop = jnp.stack(
             [fermion_twist.majorana_row_c(2, 0, dagger=True), fermion_twist.majorana_row_c(2, 1, dagger=False)]
         )
-        fermion = lambda th: fermion_twist.fermion_twisted_expect(Gm, th, hop, is_majorana=True)  # noqa: E731
+        fermion = lambda th: fermion_twist.fermion_twisted_expect(Gm, th, hop, is_majorana=True)
         return CartanPhase(jnp.asarray(M)).expect_product(jnp.array([shift, 1.0, -1.0]), (1, 2), (factor, fermion))
 
     assert abs(exact) > 1e-3
@@ -232,7 +231,7 @@ def test_fermion_twist_is_smooth_where_it_vanishes():
         return jnp.stack([value.real, value.imag])
 
     def with_derivatives(f):
-        real = lambda a: pair(f(a))  # noqa: E731
+        real = lambda a: pair(f(a))
         return jax.jit(lambda a: (real(a), jax.jacfwd(real)(a), jax.hessian(lambda b: f(b).real)(a)))(alpha)
 
     # <exp(i a.n)> = (1 + e) / 2 and <exp(i a.n) c0^dag c0> = e / 2 with e = exp(i (a0 + a1)) = -1
@@ -250,6 +249,28 @@ def test_fermion_twist_is_smooth_where_it_vanishes():
     exact = psi @ np.asarray(fock.expm_herm(math.pi * np.asarray(n_ops[0]), 1j) @ c_ops[0] @ c_ops[1]) @ psi
     np.testing.assert_allclose(fermion_twist.fermion_twisted_expect(Gm, alpha, jnp.stack([c0, c1])), exact, atol=1e-13)
     np.testing.assert_allclose(fermion_twist.fermion_twisted_2pt(Gm, alpha, c0, c1), exact, atol=1e-13)
+
+
+def test_fermion_twist_derivatives_at_zero_angle():
+    """At alpha = 0 the slopes of <exp(i alpha n_1)> and <exp(i alpha n_1) C C^dag> are i <n_1> and i <n_1 C C^dag>."""
+    space = fock.FermionFock(3)
+    A, B = np.random.default_rng(14).normal(size=(2, 3, 3, 2)) @ np.array([1.0, 1j])
+    h, d = 0.5 * (A + A.conj().T), 0.5 * (B - B.T)
+    state = FermionGaussian.thermal(jnp.asarray(np.block([[h, d], [d.conj().T, -h.T]])))
+    rho = np.asarray(fock.density_matrix(state, space))
+    c, cd = space.fermion_ops()
+    C = np.array([*c, *cd])
+    rows = fermion_twist.nambu_majorana_rows(3, dtype=jnp.complex128, doubled=True)
+
+    def moments(angle):
+        alpha = jnp.array([0.0, angle, 0.0])
+        return fermion_twist.fermion_twisted_2pt(state.Gamma_f, alpha, *rows, is_majorana=False, return_expect=True)
+
+    (norm, _), (slope, slope_2pt) = jax.jvp(moments, (0.0,), (1.0,))
+    rho_n = rho @ C[4] @ C[1]
+    np.testing.assert_allclose(norm, 1.0, atol=1e-13)
+    np.testing.assert_allclose(slope, 1j * np.trace(rho_n), atol=1e-12)
+    np.testing.assert_allclose(slope_2pt, 1j * np.einsum("ab,ibc,jac->ij", rho_n, C, C.conj()), atol=1e-12)
 
 
 def test_twist_matrix_pfaffian_matches_ed():

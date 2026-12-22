@@ -33,7 +33,8 @@ def _logdet_cholesky(L):
     return 2 * jnp.log(jnp.linalg.diagonal(L)).sum(axis=-1)
 
 
-def _width(Gamma_b):
+def complex_width(Gamma_b):
+    r"""Return the Siegel width $P - iK$ of a pure Gaussian ket and $\ln\det X$."""
     _, _, _, P, K, log_det_X = bosons.siegel_factors(Gamma_b)
     return P - 1j * K, log_det_X
 
@@ -69,24 +70,21 @@ def continuous_logdet(M: Array) -> Array:
     return _continuous_logdet(jnp.asarray(M, jnp.result_type(M, 1j)))
 
 
-_logdet = continuous_logdet
-
-
 def _dot(a, b):
     return (a * b).sum(axis=-1)  # Bilinear, no conjugation.
 
 
-def _log_amplitude_from_widths(
+def log_amplitude_from_widths(
     qa: Array,
     pa: Array,
     A: Array,
-    log_Xa: Array,
+    log_Xa: Array | float,
     qb: Array,
     pb: Array,
     B: Array,
-    log_Xb: Array,
-    phase_a=0.0,
-    phase_b=0.0,
+    log_Xb: Array | float,
+    phase_a: Array | float = 0.0,
+    phase_b: Array | float = 0.0,
     *,
     M: Array | None = None,
     d: Array | None = None,
@@ -107,7 +105,7 @@ def _log_amplitude_from_widths(
     return (
         1j * angle
         - (log_Xa + log_Xb) / 4
-        - _logdet(M) / 2
+        - continuous_logdet(M) / 2
         - _dot(d, jnp.matvec(M, d)) / 8
         + _dot(u, shift) / 2
     )
@@ -128,9 +126,9 @@ def log_amplitude(
     """
     qa, pa = jnp.split(Delta_R_a, 2, axis=-1)
     qb, pb = jnp.split(Delta_R_b, 2, axis=-1)
-    A, log_Xa = _width(Gamma_b_a)
-    B, log_Xb = _width(Gamma_b_b)
-    return _log_amplitude_from_widths(qa, pa, A, log_Xa, qb, pb, B, log_Xb, phase_a, phase_b)
+    A, log_Xa = complex_width(Gamma_b_a)
+    B, log_Xb = complex_width(Gamma_b_b)
+    return log_amplitude_from_widths(qa, pa, A, log_Xa, qb, pb, B, log_Xb, phase_a, phase_b)
 
 
 def coherent_amplitude(

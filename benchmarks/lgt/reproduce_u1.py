@@ -18,7 +18,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import lattice, plotting
+from gaussianx import driver, lattice, plotting
 from gaussianx.models import lgt
 from gaussianx.operator import Schwinger1D
 from gaussianx.results import SolveResult
@@ -282,11 +282,11 @@ def compute_figs2_3() -> dict[str, np.ndarray]:
             return h.electric_flux(st), h.energy(st)
 
         # Fig. 2: static string on interacting vacuum
-        _, (flux_stat, E_stat) = lgt.evolve_lgt(H_stat, vac_int, dt, n_steps, obs, stride=stride)
+        _, (flux_stat, E_stat) = driver.RealTime(H_stat, vac_int, dt=dt).trajectory(n_steps, obs, stride=stride)
         # Fig. 3(a-c): free string on interacting vacuum
-        _, (flux_int, E_int) = lgt.evolve_lgt(H_free, int_str, dt, n_steps, obs, stride=stride)
+        _, (flux_int, E_int) = driver.RealTime(H_free, int_str, dt=dt).trajectory(n_steps, obs, stride=stride)
         # Fig. 3(d-f): free string on bare vacuum (global quench)
-        _, (flux_bare, E_bare) = lgt.evolve_lgt(H_free, bare_str, dt, n_steps, obs, stride=stride)
+        _, (flux_bare, E_bare) = driver.RealTime(H_free, bare_str, dt=dt).trajectory(n_steps, obs, stride=stride)
 
         f_stat = np.asarray(flux_stat)
         f_int = np.asarray(flux_int)

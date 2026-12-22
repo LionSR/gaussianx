@@ -1,4 +1,4 @@
-"""Shared Slater-orbital, LLP contact-recoil, DOS, and Ramsey spectrum helpers for `fermi_polaron`."""
+"""Shared Slater-orbital, RPA and LLP contact-recoil kernels for `fermi_polaron`."""
 
 from functools import partial
 
@@ -10,7 +10,6 @@ import numpy as np
 from ... import minimizers
 from ...gaussian import bosons, fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
-from ...observable import spectra
 from ...vqs.gaussian import FermionGaussian
 
 
@@ -78,35 +77,6 @@ def residue(state_or_X, ref_or_X) -> Array:
     eye = jnp.eye(G.shape[-1], dtype=jnp.result_type(G, Gr))
     val = jnp.linalg.det(eye + 2.0 * (G @ Gr) - G - Gr)
     return jnp.maximum(val.real, 0.0)
-
-
-def broadened_dos(
-    omegas: Array,
-    grid: Array,
-    *,
-    width: float = 0.03,
-    kind: str = "gaussian",
-) -> Array:
-    r"""Evaluate broadened density of states $\nu(\omega) = \sum_i \delta_\eta(\omega - \omega_i)$.
-
-    Delegates directly to `gaussianx.observable.spectra.broadened_dos`.
-    """
-    return spectra.broadened_dos(omegas, grid, width=width, kind=kind)
-
-
-def ramsey_spectrum(
-    S: Array,
-    dt: float,
-    *,
-    eta: float = 0.02,
-    omega_grid: Array | None = None,
-    n_fft: int | None = None,
-) -> tuple[Array, Array]:
-    r"""Compute absorption spectrum $A(\omega) = \frac{1}{\pi}\mathrm{Re}\,\int_0^T \mathrm{d}t\, e^{(i\omega - \eta) t} S(t)$.
-
-    Delegates directly to `gaussianx.observable.spectra.absorption`.
-    """
-    return spectra.absorption(S, dt, eta=eta, omega_grid=omega_grid, n_fft=n_fft, pi_norm=True)
 
 
 # ---------------------------------------------------------------------------
@@ -185,25 +155,6 @@ def _llp_contact_hartree_fock(
     diag = k2 / (2.0 * m) + 0.5 * inv_M * k2 + inv_M * ((Pf - K_vec) @ k_vecs)
     kdot = k_vecs.T @ k_vecs
     return jnp.diag(diag) + g_over_vol - inv_M * kdot * Gamma
-
-
-def _llp_contact_apply_hartree_fock(
-    X: Array,
-    k_vecs: Array,
-    K_vec: Array,
-    m: Array | float,
-    inv_M: Array | float,
-    g_over_vol: Array | float,
-) -> Array:
-    r"""$O(D N_{\mathrm{modes}} N_{\mathrm{occ}}^2)$ action $h^*[\Gamma] X$ for $\Gamma = X^* X^{\mathsf{T}}$."""
-    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
-    n = jnp.sum((X.conj() * X).real, axis=1)
-    Pf = k_vecs @ n
-    diag = k2 / (2.0 * m) + 0.5 * inv_M * k2 + inv_M * ((Pf - K_vec) @ k_vecs)
-    sumX = jnp.sum(X, axis=0)
-    M_k = X.conj().mT @ (k_vecs[:, :, None] * X[None, :, :])
-    ex_X = jnp.sum(k_vecs[:, :, None] * (X[None, :, :] @ M_k), axis=0)
-    return diag[:, None] * X + g_over_vol * sumX[None, :] - inv_M * ex_X
 
 
 def _llp_contact_preconditioner(

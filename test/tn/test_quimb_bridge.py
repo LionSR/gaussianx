@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from gaussianx import fock, vqs
-from gaussianx.lattice import PeriodicLattice
 from gaussianx.operator.bose_hubbard import BoseHubbard, BosePolaronRecoil
 from gaussianx.operator.coupled import DensityPhonon
 from gaussianx.operator.hubbard import Hubbard
@@ -20,11 +19,6 @@ from gaussianx.operator.terms import (
     fermion_density_density_word,
     fermion_quadratic_word,
     fermion_spin_exchange_word,
-)
-from gaussianx.transformations.displacement import WeylLangFirsov
-
-pytestmark = pytest.mark.skipif(
-    False, reason="quimb guarded per test via pytest.importorskip('quimb')"
 )
 
 
@@ -288,7 +282,7 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
         )
         assert abs(res_tv.objective - float(e_tv_ed)) < 1e-10
 
-        # 3. 1D Spin-1/2 Heisenberg with complex transverse y-field (tests transpose_mpo_phys!)
+        # 3. 1D Spin-1/2 Heisenberg with complex transverse y-field (tests transpose_mpo_phys)
         L_s = 6
         adj_s = jnp.diag(jnp.ones(L_s - 1), 1) + jnp.diag(jnp.ones(L_s - 1), -1)
         h_s = jnp.zeros((L_s, 3)).at[:, 1].set(0.25).at[0, 2].set(0.1)
@@ -352,7 +346,7 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
 
     with jax.enable_x64():
         L_b = 4
-        # Include next-nearest-neighbor hopping so MPO is genuinely long-range!
+        # Include next-nearest-neighbor hopping so MPO is genuinely long-range
         t_b = (
             -jnp.diag(jnp.ones(L_b - 1), 1)
             - jnp.diag(jnp.ones(L_b - 1), -1)
@@ -376,7 +370,7 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
         psi0 = jnp.asarray(mps0.to_dense().ravel(), dtype=jnp.complex128)
         E_init = mps_expect_mpo(mps0, H_mpo)
 
-        # Real-time quench: 4 steps dt=0.05 (also exercise krylov_dim keyword!)
+        # Real-time quench: 4 steps dt=0.05 (also exercise krylov_dim keyword)
         dt = 0.05
         mps_rt = mps0
         psi_rt = psi0
@@ -390,7 +384,7 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
         )
         assert abs(mps_expect_mpo(mps_rt, H_mpo) - E_init) < 1e-11
 
-        # Imaginary-time evolution: 4 steps dtau=0.02 (preserves real dtype!)
+        # Imaginary-time evolution: 4 steps dtau=0.02 (preserves real dtype)
         dtau = 0.02
         mps_it = mps0
         psi_it = psi0

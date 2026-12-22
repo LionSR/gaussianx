@@ -1,75 +1,42 @@
-"""Plot clean standalone 1-to-1 gaussianx reproductions of Shi, Demler & Cirac (1707.05902) Figs. 6 & 7.
+"""Plot standalone gaussianx versions of Shi, Demler & Cirac (1707.05902) Figs. 6 & 7.
 
 Evolves the four N=50 LLP vacuum-injection trajectories (Holstein k=0, pi/2;
-SSH k=0, 0.88 at g=1, omega_0=0.5, t_0=1) to t=100 via ``maps.evolve`` (or loads
-precomputed archives when ``--maps`` points to a directory containing them) and
-renders standalone 2x3 figures ``fig6_holstein_quench.pdf`` and
-``fig7_ssh_quench.pdf`` in ``gaussianx.plotting.style()``.
+SSH k=0, 0.88 at g=1, omega_0=0.5, t_0=1) to t=100 via ``maps.evolve``, each once
+in its own run directory, and renders the 2x3 figures ``fig6_holstein_quench.pdf``
+and ``fig7_ssh_quench.pdf`` in ``gaussianx.plotting.style()``.
 """
 
-from __future__ import annotations
-
-import os
-from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import get_context
 from pathlib import Path
 
+import jax
 import matplotlib.pyplot as plt
 import numpy as np
 import tyro
 
+from benchmarks.polaron.quench.maps import CASES, evolve
 from gaussianx import plotting
+from gaussianx.experiment import Config, Run, sweep
 
 ROOT = Path(__file__).resolve().parent
 
 
-def _run_case(
-    args: tuple[str, int, float, float, float, str | None],
-) -> tuple[str, dict[str, np.ndarray]]:
-    """Compute one quench trajectory in a single-threaded worker process."""
-    name, n, duration, spacing, step, cache_dir = args
-    os.environ.setdefault("OMP_NUM_THREADS", "1")
-    os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+class Quench(Config):
+    case: str
+    n: int = 50
+    duration: float = 100.0
+    spacing: float = 0.05
+    step: float = 0.005
 
-    cache_path = (
-        Path(cache_dir) / f"{name}_N{n}_dt{spacing:g}_h{step:g}.npz"
-        if cache_dir is not None
-        else None
+
+@jax.enable_x64()
+def compute(cfg: Quench, run: Run) -> dict[str, float]:
+    y = evolve(CASES[cfg.case], cfg.n, cfg.duration, cfg.spacing, cfg.step)
+    site = ("time", "site")
+    run.save_arrays(
+        {"t": cfg.spacing * np.arange(len(y.energy)), "x": y.x, "p": y.p, "var_x": y.var_x},
+        dims={"t": ("time",), "x": site, "p": site, "var_x": site},
     )
-    if cache_path is not None and cache_path.exists():
-        with np.load(cache_path) as data:
-            return name, {
-                "t": data["t"].copy(),
-                "x": data["x"].copy(),
-                "p": data["p"].copy(),
-                "var_x": data["var_x"].copy(),
-            }
-
-    import jax
-
-    from benchmarks.polaron.quench.maps import CASES, evolve
-
-    with jax.enable_x64():
-        y = evolve(CASES[name], n, duration, spacing, step)
-    drift = float(np.abs(y.energy - y.energy[0]).max())
-    print(
-        f"{name} N={n} h={step:g}: drift={drift:.2e}, "
-        f"x in [{y.x.min():.4f}, {y.x.max():.4f}], "
-        f"p in [{y.p.min():.4f}, {y.p.max():.4f}], "
-        f"var_x in [{y.var_x.min():.4f}, {y.var_x.max():.4f}]",
-        flush=True,
-    )
-    t = spacing * np.arange(len(y.energy))
-    payload = {
-        "t": t,
-        "x": np.asarray(y.x),
-        "p": np.asarray(y.p),
-        "var_x": np.asarray(y.var_x),
-    }
-    if cache_path is not None:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(cache_path, **payload)
-    return name, payload
+    return {"energy_drift": float(np.abs(y.energy - y.energy[0]).max())}
 
 
 def _plot_quench_figure(
@@ -126,7 +93,6 @@ def _plot_quench_figure(
 
 
 def main(
-    maps: Path | None = None,
     n: int = 50,
     duration: float = 100.0,
     spacing: float = 0.05,
@@ -136,25 +102,15 @@ def main(
     """Compute or load the four quench maps and save Figs. 6 and 7.
 
     Args:
-        maps: Optional directory to read/write cached ``.npz`` trajectories.
         n: Lattice sites (paper uses 50).
         duration: Final time in units of 1/t_0 (paper shows 100).
         spacing: Sampling interval in time.
         step: RK4 time step.
         jobs: Parallel worker processes across the four cases.
     """
-    case_names = ["fig6_k0", "fig6_khalfpi", "fig7_k0", "fig7_k088"]
-    cache_str = str(maps) if maps is not None else None
-    tasks = [(name, n, duration, spacing, step, cache_str) for name in case_names]
-
-    if jobs > 1:
-        with ProcessPoolExecutor(
-            max_workers=min(jobs, len(tasks)),
-            mp_context=get_context("spawn"),
-        ) as pool:
-            results = dict(pool.map(_run_case, tasks))
-    else:
-        results = dict(map(_run_case, tasks))
+    grid = [Quench(case=case, n=n, duration=duration, spacing=spacing, step=step) for case in CASES]
+    runs = sweep(grid, compute, root=ROOT / "runs", workers=jobs)
+    results = {point.case: run.load_arrays() for point, run in zip(grid, runs, strict=True)}
 
     _plot_quench_figure(
         rows=[

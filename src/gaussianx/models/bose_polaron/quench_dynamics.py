@@ -65,7 +65,7 @@ class BosePolaronQuenchModel:
         m_i: float = 1.0,
         n0: float = 1.0,
         n_k: int = 160,
-    ) -> "BosePolaronQuenchModel":
+    ) -> BosePolaronQuenchModel:
         r"""Use a composite Gauss–Legendre grid on $[0, \Lambda]$, refined below the healing momentum."""
         edges = (0.0, min(0.5, 0.05 * cutoff), min(2.5, 0.2 * cutoff), min(7.0, 0.45 * cutoff), cutoff)
         counts = (max(16, n_k // 5), max(24, n_k // 4), max(24, n_k // 4))

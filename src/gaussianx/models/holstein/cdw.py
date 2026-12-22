@@ -13,8 +13,9 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
-from ...solvers import SolveResult
+from ...results import SolveResult
 from . import _iteration
+from ._blocks import _modes
 from ._displacement import _stationary_displacement
 from .model import Model
 
@@ -47,9 +48,7 @@ def _reference(state, model, T):
     z, y = _ifft(xi * factor), _ifft(b * factor)
     # 2ρ_ij = δ_ij − z_(i−j) − (−1)^i y_(i−j); z and y have disjoint support.
     D = (1 - _fft(z**2 + y**2)) / 2
-    scale = jnp.sqrt(K_p / omega_b)
-    D_b = beta * omega_b * scale
-    nu = jnp.where(T == 0, 1.0, bosons.thermal_variance(D_b))
+    scale, nu, D_b = _modes(K_p, omega_b, beta, T)
     X, P = nu * scale, nu / scale
     kernel = _ifft(P * lam**2)
     dressed = hopping * jnp.exp(kernel - kernel.ravel()[0])

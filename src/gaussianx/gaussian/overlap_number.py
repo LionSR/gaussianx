@@ -47,7 +47,7 @@ def bargmann_parameters(
     gb = jnp.asarray(Gamma_b, dtype)
     if gb.shape[-2:] != (2 * n, 2 * n):
         raise ValueError("Gamma_b must match Delta_R on both trailing axes.")
-    width, log_x = overlap._width(gb)
+    width, log_x = overlap.complex_width(gb)
     eye = jnp.eye(n, dtype=width.dtype)
     M = (eye + width) / 2
     inv = jnp.linalg.solve(M, jnp.broadcast_to(eye, M.shape))
@@ -56,7 +56,7 @@ def bargmann_parameters(
     # Vacuum bra: the transition x mean is u. Reuse the solve and the
     # continuous determinant gauge, never log an exponentiated overlap.
     zero = jnp.zeros_like(q)
-    c = overlap._log_amplitude_from_widths(
+    c = overlap.log_amplitude_from_widths(
         zero,
         zero,
         eye,

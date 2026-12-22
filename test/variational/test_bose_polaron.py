@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.gaussian import overlap
+from gaussianx.gaussian import bosons, overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.models.bose_polaron import gaussian_scattering_length
 from gaussianx.operator import BosePolaronRecoil
@@ -45,7 +45,7 @@ def test_spherical_polaron_fields_match_jax_grad():
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
     """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
     with jax.enable_x64():
-        # 2 radial shells x 6 octahedral unit vectors = 12 3D momentum modes (exact spherical 3-design for l = 0, 1!)
+        # 2 radial shells x 6 octahedral unit vectors = 12 3D momentum modes (exact spherical 3-design for l = 0, 1)
         k_rad = np.array([0.35, 0.85], dtype=np.float64)
         w_rad = np.array([0.5, 0.5], dtype=np.float64)
         grid = bp.SphericalMomentumGrid(k=jnp.asarray(k_rad), w=jnp.asarray(w_rad), cutoff=1.0)
@@ -58,7 +58,7 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         #   e_{0} = (1/sqrt(6)) [1, 1, 1, 1, 1, 1]
         #   e_{1,alpha} = sqrt(3/6) * dirs[:, alpha] = (1/sqrt(2)) * dirs[:, alpha]
         # Note: in plane-wave -> spherical wave: b_k = sum_{lm} (-i)^l Y_{lm}(Omega) b_{klm}, so the l=1 phase (-i)^1
-        # flips the sign of F^{(1)} relative to F^{(0)} in real-space Cartesian basis!
+        # flips the sign of F^{(1)} relative to F^{(0)} in real-space Cartesian basis
         U_ang = np.zeros((6, 4), dtype=np.complex128)
         U_ang[:, 0] = 1.0 / math.sqrt(6.0)
         for alpha in range(3):
@@ -87,20 +87,20 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
             omega=jnp.asarray(omega_3d), V=jnp.asarray(V_3d), W=jnp.asarray(W_3d)
         )
 
-        # Construct a general pure spherical-wave Gaussian state (phi, xi^{(0)}, xi^{(1)}) and map to 12-mode BosonGaussian!
+        # Construct a general pure spherical-wave Gaussian state (phi, xi^{(0)}, xi^{(1)}) and map to 12-mode BosonGaussian
         rng = np.random.default_rng(123)
         phi_s = rng.normal(scale=0.3, size=2)
         A0 = rng.normal(scale=0.15, size=(2, 2)); xi0 = 0.5 * (A0 + A0.T)
         A1 = rng.normal(scale=0.15, size=(2, 2)); xi1 = 0.5 * (A1 + A1.T)
         xi = jnp.asarray(np.stack([xi0, xi1], axis=0))
-        G_s, F_s = model.xi_to_GF(xi)
+        G_s, F_s = bosons.pure_squeezing_gf(xi, chart="xi")
 
         # Embed into 12-mode plane-wave (rho = <b^dag b>, kap = <b b>, alpha = <b>) via U_full = kron(I_2, U_ang):
         # For real (phi_s, G_s, F_s):
         #   alpha_pw = kron(phi_s, U_ang[:, 0])
         #   rho_pw = <b_j^dag b_i> = sum_{l,a} U_{ia} G^{(l)} U_{ja}^* + alpha_i alpha_j^*
         #   kap_pw = <b_i b_j>     = sum_{l,a} U_{ia} F^{(l)} U_{ja}   + alpha_i alpha_j
-        # (Notice U_{ia} * U_{ja} automatically supplies (-i)^2 = -1 on l=1, matching the (-1)^l sign in F!)
+        # (Notice U_{ia} * U_{ja} automatically supplies (-i)^2 = -1 on l=1, matching the (-1)^l sign in F)
         alpha_pw = np.kron(phi_s, U_ang[:, 0])
         G_pw = np.zeros((12, 12), dtype=np.complex128)
         F_pw = np.zeros((12, 12), dtype=np.complex128)
@@ -115,7 +115,7 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
                 G_pw[6 * r1 : 6 * (r1 + 1), 6 * r2 : 6 * (r2 + 1)] = blk_G
                 F_pw[6 * r1 : 6 * (r1 + 1), 6 * r2 : 6 * (r2 + 1)] = blk_F
 
-        # Note: all G_pw, F_pw, alpha_pw are REAL (since (-i)*(-i) = -1 is real and (-i)*(+i) = +1 is real!)
+        # Note: all G_pw, F_pw, alpha_pw are real (since (-i)*(-i) = -1 is real and (-i)*(+i) = +1 is real)
         assert np.max(np.abs(alpha_pw.imag)) < 1e-15
         assert np.max(np.abs(G_pw.imag)) < 1e-15
         assert np.max(np.abs(F_pw.imag)) < 1e-15
@@ -133,17 +133,14 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         E_sph = float(model.energy(jnp.asarray(phi_s), G_s, F_s))
         np.testing.assert_allclose(E_sph, E_3d, rtol=1e-13, atol=1e-13)
 
-        # Cross-check quasiparticle residue Z against gaussianx `gaussian.overlap.amplitude`!
+        # Cross-check quasiparticle residue Z against gaussianx `gaussian.overlap.amplitude`
         vac_3d = BosonGaussian.vacuum(12)
         Z_overlap = float(jnp.abs(overlap.amplitude(vac_3d.Delta_R, vac_3d.Gamma_b, st_3d.Delta_R, st_3d.Gamma_b)) ** 2)
-        Z_sph_GF = float(model.quasiparticle_residue(jnp.asarray(phi_s), G_s, F_s))
-        Z_sph_xi = float(model.quasiparticle_residue_from_xi(jnp.asarray(phi_s), xi))
-        np.testing.assert_allclose(Z_sph_GF, Z_overlap, rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(Z_sph_xi, Z_overlap, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(model.residue_from_xi(jnp.asarray(phi_s), xi), Z_overlap, rtol=1e-13, atol=1e-13)
 
-        # Cross-check exact 2-boson bound-state energy on 12-mode BosonFock(12, 2, total_cutoff=True) vs `efimov_trimer_energy`!
+        # Cross-check exact 2-boson bound-state energy on 12-mode BosonFock(12, 2, total_cutoff=True) vs `efimov_trimer_energy`
         # Project H_012 onto the exact l <= 1 spherical-wave L=0 2-boson subspace (6-vertex octahedron also contains
-        # two l=2 e_g modes, so restricting to l=0,1 isolates the exact l_max=1 truncation!):
+        # two l=2 e_g modes, so restricting to l=0,1 isolates the exact l_max=1 truncation):
         a_strong = -12.0
         model_s = bp.SphericalBosePolaron.create(M_over_m, a=a_strong, n0=0.0, a_B=0.0, grid=grid, l_max=1, m=m)
         V_3d_s = (float(model_s.g) / (2.0 * np.pi**2)) * np.outer(u_3d, u_3d)
@@ -256,14 +253,15 @@ def test_bose_polaron_weak_coupling_and_instability():
         assert res_w.converged
         assert abs(res_w.aux["rel_dE"]) < 1e-2
         assert 0.9 < res_w.aux["Z"] < 1.0
-        # Verify E_p <= E_MF (variational improvement over coherent state!):
+        # Verify E_p <= E_MF (variational improvement over coherent state):
         assert res_w.objective <= res_w.aux["E_MF"] + 1e-12
 
         # Low-density breakdown approaches a_- = -5.69:
-        inst = bp.find_polaron_instability_a(
-            6.0 / 133.0, n0=300.0 ** (-3), a_B=0.1, grid=grid, l_max=8, a_start=-5.0, a_min=-6.0, coarse_step=0.1
+        a_star, last_stable = bp.refine_polaron_instability_a(
+            6.0 / 133.0, 300.0 ** (-3), 0.1, grid, hi=-5.0, lo=-6.0, l_max=8, refine_steps=8
         )
-        assert -5.72 < inst["a_star"] < -5.55
+        assert last_stable.converged
+        assert -5.72 < a_star < -5.55
 
 
 def test_landau_bose_polaron_2306_09075():
@@ -392,11 +390,10 @@ def test_bose_polaron_alias_free_hankel_transform():
             k_np, w_np = np.asarray(grid.k, dtype=np.float64), np.asarray(grid.w, dtype=np.float64)
             psi_k = k_np * np.exp(-0.5 * sigma * k_np**2)
             vec = np.sqrt(w_np) * psi_k
-            psi_r = bp.spherical_bessel_transform_alias_free(k_np, w_np, vec, r_eval, l=0, cutoff=12.0)
-            two_col = bp.spherical_bessel_transform_alias_free(
-                k_np, w_np, np.stack([vec, 2.0 * vec], axis=1), r_eval, l=0, cutoff=12.0
-            )
-            np.testing.assert_allclose(two_col, np.stack([psi_r, 2.0 * psi_r], axis=1), rtol=1e-13, atol=1e-15)
+            # Without a condensate the coherent density is (psi_0(r) Y_00)^2, and psi_0 is positive here.
+            vacuum = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, 0.0, 0.02, l_max=0, grid=grid)
+            rho = vacuum.radial_profiles_alias_free(r_eval, cs={"phi": vec})["rho_cs"]
+            psi_r = np.sqrt(4.0 * math.pi * rho)
             direct = math.sqrt(2.0 / math.pi) * (spherical_jn(0, np.outer(r_eval, k_np)) * (w_np * k_np * psi_k)).sum(1)
             return np.abs(psi_r - psi_exact), np.abs(direct - psi_exact)
 
@@ -411,7 +408,6 @@ def test_bose_polaron_alias_free_hankel_transform():
         far = r_eval >= 9.0
         assert np.all(d12[far] > 20.0 * e12[far])
 
-        # radial_profiles_alias_free on BeyondBogoliubovBosePolaron
         n0 = 1e-4
         bb = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, cutoff=4.0, n_grid=14)
         sol = bb.solve_gaussian(max_iter=60, tol=1e-8)
@@ -452,36 +448,21 @@ def test_bose_polaron_gsu_and_fix_phi_zero():
         np.testing.assert_allclose(res_again["E"], res_phi0["E"], rtol=0.0, atol=1e-9)
 
 
-def test_landau_bose_polaron_vmap_landscape():
-    """Verify `jax.vmap` landscape grid and 2D sweep match scalar `analyze_landscape` pointwise."""
+def test_landau_bose_polaron_landscape_on_arrays():
+    """`with_params` rebuilds the model, and `analyze_landscape` on an array equals its value at each point."""
     with jax.enable_x64():
         model = bp.LandauBosePolaron.create(1.0, 0.05)
-        model_w = model.with_params(aB_over_LU=0.08)
-        np.testing.assert_allclose(model_w.U, bp.LandauBosePolaron.create(1.0, 0.08).U, rtol=1e-14)
+        shifted = model.with_params(aB_over_LU=0.08)
+        np.testing.assert_allclose(shifted.U, bp.LandauBosePolaron.create(1.0, 0.08).U, rtol=1e-14)
         np.testing.assert_allclose(model.with_params(M_over_m=3.0).M, 3.0, rtol=1e-14)
 
-        n0 = 1e-3
-        # Span invalid (<=0), polaron-only, double-well, and cluster regimes
-        a_eff_grid = np.array([-0.5, 0.2, 0.5, 1.0, 1.8, 3.0, 6.0, 15.0, -4.0], dtype=np.float64)
-
-        def check(vec, refs):
-            for key in ("valid", "is_double_well", "ground_phase"):
-                np.testing.assert_array_equal(vec[key], np.array([r[key] for r in refs], dtype=vec[key].dtype))
-            for key in ("phi_polaron", "E_polaron", "phi_cluster", "E_cluster", "E_ground"):
-                expected = np.array([r[key] for r in refs], dtype=np.float64)
-                np.testing.assert_allclose(vec[key], expected, rtol=1e-12, atol=1e-12, equal_nan=True)
-
-        refs = [model.analyze_landscape(float(ae), n0, n_grid=250) for ae in a_eff_grid]
-        check(model.analyze_landscape_grid(a_eff_grid, n0, n_grid=250), refs)
-        check(model.analyze_landscape_grid(inv_a_grid=1.0 / a_eff_grid, n0=n0, n_grid=250), refs)
-        assert len({r["ground_phase"] for r in refs}) >= 2
-
-        # 2D sweep over (aB_over_LU, inv_a)
-        aB_grid = np.array([0.02, 0.08], dtype=np.float64)
-        inv_a_2d = np.array([-1.0, 0.2, 1.0], dtype=np.float64)
-        sweep = bp.LandauBosePolaron.analyze_landscape_sweep(1.0, aB_grid[:, None], inv_a_2d[None, :], n0, n_grid=200)
-        assert sweep["E_polaron"].shape == (2, 3)
-        for i, aB in enumerate(aB_grid):
-            m_i = bp.LandauBosePolaron.create(1.0, float(aB))
-            refs_i = [m_i.analyze_landscape(1.0 / float(ia), n0, n_grid=200) for ia in inv_a_2d]
-            check({k: v[i] for k, v in sweep.items()}, refs_i)
+        a_eff = np.array([-0.5, 0.2, 0.5, 1.0, 1.8, 3.0, 6.0, 15.0, -4.0])
+        grid = model.analyze_landscape(a_eff, 1e-3, n_grid=250)
+        assert len(set(grid["ground_phase"])) >= 2
+        for i, a in enumerate(a_eff):
+            point = model.analyze_landscape(a, 1e-3, n_grid=250)
+            for key, values in grid.items():
+                if values.dtype.kind == "f":
+                    np.testing.assert_allclose(point[key], values[i], rtol=1e-12, atol=1e-12)
+                else:
+                    assert point[key] == values[i]

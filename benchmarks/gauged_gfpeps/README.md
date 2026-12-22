@@ -39,7 +39,7 @@ A gap map saves its finished points about once a minute and an interrupted run r
 
 ## Reusable library modules
 
-- `gaussianx.models.gauged_gfpeps` (Layer 4). Globally invariant state: `u1_t_matrix`, `u1_matter_gfpeps` (a `GaussianFPEPS`), `u1_bloch_components`, `u1_parent_dispersion`, `u1_realspace_correlators`, `u1_chern_number_bcs`, `u1_gapless_phase_boundaries`. Gauged state on an infinite cylinder: `gauged_site_tensors`, `build_gauged_row_mpo`, `apply_gauged_row_mpo`, `gauged_cylinder_fixed_point`, `gauged_transfer_spectrum`, `gauged_leading_degeneracy`, `wilson_loop_correlator`, `rectangular_wilson_loop`, `creutz_ratio`, `thooft_loop_expectation`, `meson_string_expectation`, `fredenhagen_marcu_horseshoe`.
+- `gaussianx.models.gauged_gfpeps` (Layer 4). Globally invariant state: `u1_t_matrix`, `u1_matter_gfpeps` (a `GaussianFPEPS`), `u1_bloch_components`, `u1_parent_dispersion`, `u1_realspace_correlators`, `u1_chern_number_bcs`. Gauged state on an infinite cylinder: `gauged_site_tensors`, `build_gauged_row_mpo`, `apply_gauged_row_mpo`, `gauged_cylinder_fixed_point`, `gauged_transfer_spectrum`, `gauged_leading_degeneracy`, `wilson_loop_correlator`, `rectangular_wilson_loop`, `creutz_ratio`, `thooft_loop_expectation`, `meson_string_expectation`, `fredenhagen_marcu_horseshoe`.
 - `gaussianx.geometry.krylov.eigsh` (Layer 0): extremal eigenpairs of a matrix-free operator with SciPy, or CuPy on a GPU (`which="LA"`, `"SA"` or `"LM"`).
 
 The tests in `test/variational/test_gauged_gfpeps.py` compare the row-transfer contraction with an operator-level construction of the gauged state on small cylinders, and with dense transfer matrices at $L_1 = 4$.

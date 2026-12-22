@@ -28,8 +28,6 @@ from gaussianx.observable.fermion_rpa import (
     bcs_rpa_sector_spectrum,
     bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
-    fermion_majorana_linearized_generator,
-    fermion_majorana_tdvp_rhs,
     solve_hubbard_afm,
     solve_hubbard_bcs,
 )
@@ -54,55 +52,30 @@ def test_thermal_gap_opens_at_critical_beta_and_reaches_ground_state_gap():
     assert np.isinf(critical_beta(jnp.array([1.0, -1.0]), 0.5))
 
 
-def test_majorana_tdvp_matches_fock_wick_and_fermions_rhs():
-    """Verify 1205.5113 Eq. (1)-(3) Majorana TDVP against Fock Wick & fermions.real_time_rhs."""
-    U_unit, _, _ = _four_mode_majorana_tensors()
+def _majorana_rhs(Gamma, T, U):
+    """Majorana flow of 1205.5113 for H = i T_kl c_k c_l + U_klmn c_k c_l c_m c_n and Gamma_kl = (i/2)<[c_k, c_l]>."""
+    h = T - 6.0 * jnp.einsum("klmn,mn->kl", U, Gamma)
+    return 4.0 * (h @ Gamma - Gamma @ h)
+
+
+def test_majorana_flow_of_1205_5113_matches_the_nambu_flow():
+    """The Majorana flow and `fermions.real_time_rhs` agree after the change of basis; the BCS state is stationary."""
     G0, h6 = _bcs_4mode_majorana_G0_h6(xi_up=-1.7, xi_dn=-1.7, gap=0.8)
-    # Stationarity of G0 under h6
     assert np.max(np.abs(h6 @ G0 - G0 @ h6)) < 1.0e-14
-    # Pure-state condition G0^2 = -I
     assert np.max(np.abs(G0 @ G0 + np.eye(8))) < 1.0e-14
 
-    # Check Majorana TDVP RHS agrees with Nambu fermions.real_time_rhs on a rotated state
-    rng = np.random.default_rng(42)
-    A = rng.normal(size=(8, 8))
-    A = 0.25 * (A - A.T)
-    orth = np.asarray(jax.scipy.linalg.expm(jnp.asarray(A)))
-    G_rot = orth @ G0 @ orth.T
-    T_zero = h6
-    U_zero = np.zeros_like(U_unit)
-    rhs_maj = np.asarray(fermion_majorana_tdvp_rhs(jnp.asarray(G_rot), jnp.asarray(T_zero), jnp.asarray(U_zero)))
-    # Convert Kraus Majorana (c_j = a^dag + a, c_{j+4} = -i(a^dag - a)) to gaussianx Majorana
-    # (a1 = c + c^dag, a2 = i(c^dag - c)): flip the sign of the second block via S = diag(I, -I).
-    S_flip = np.diag([1.0] * 4 + [-1.0] * 4)
-    G_rot_gx = S_flip @ G_rot @ S_flip
-    h6_gx = S_flip @ h6 @ S_flip
-    rhs_maj_gx = S_flip @ rhs_maj @ S_flip
-    # Convert to gaussianx Nambu Gamma_f = <C C^dag> and h_f (where H = 1/2 C^dag h_f C):
-    # With W_m C = a, a = W_m C => i a^T h6_gx a = i C^dag (W_m^dag h6_gx W_m) C,
-    # Wait: fermions.nambu_covariance uses Gamma_f = 1/2 I - i/4 W_m^dag Gamma_m W_m
-    # so dGamma_f/dt = -i/4 W_m^dag (dGamma_m/dt) W_m, and h_f = 4i * (W_m^dag h6_gx W_m) / 2?
-    # Check directly using W_m = [[I, I], [-iI, iI]] (since a1 = c+c^dag, a2 = i(c^dag-c) = -i c + i c^dag):
-    eye4 = np.eye(4, dtype=np.complex128)
-    W_m = np.block([[eye4, eye4], [-1j * eye4, 1j * eye4]])
-    Gamma_f = np.asarray(fermions.nambu_covariance(jnp.asarray(G_rot_gx)))
-    # H = i a^T h6_gx a = i C^dag (W_m^dag h6_gx W_m) C = (1/2) C^dag (2i W_m^dag h6_gx W_m) C;
-    # in gaussianx fermions.real_time_rhs(Gamma_f, h_f) = -i [h_f, Gamma_f] where H = (1/2) C^dag h_f C?
-    # Note: W_m^dag W_m = 2 I, so [2i W_m^dag h6 W_m, -i/4 W_m^dag G W_m] = (1/2) W_m^dag [h6, G] W_m * 2 = W_m^dag [h6, G] W_m!
-    # Therefore -i [h_f, Gamma_f] = -i * (1/4) * W_m^dag (4 [h6, G]) W_m -> h_f = 2i W_m^dag h6_gx W_m!
-    h_f = 2j * (W_m.conj().T @ h6_gx @ W_m)
-    rhs_nambu = np.asarray(fermions.real_time_rhs(jnp.asarray(Gamma_f), jnp.asarray(h_f)))
-    rhs_from_maj = -0.25j * (W_m.conj().T @ rhs_maj_gx @ W_m)
-    assert np.max(np.abs(rhs_nambu - rhs_from_maj)) < 1.0e-13
-
-    # Check linearized generator factor4=True vs factor4=False scaling is exactly 4x
-    gen4, _ = fermion_majorana_linearized_generator(
-        jnp.asarray(G0), jnp.asarray(h6), jnp.asarray(0.01 * U_unit), factor4=True
-    )
-    gen1, _ = fermion_majorana_linearized_generator(
-        jnp.asarray(G0), jnp.asarray(h6), jnp.asarray(0.01 * U_unit), factor4=False
-    )
-    assert np.max(np.abs(np.asarray(gen4) - 4.0 * np.asarray(gen1))) < 1.0e-14
+    A = np.random.default_rng(42).normal(size=(8, 8))
+    orth = np.asarray(jax.scipy.linalg.expm(jnp.asarray(0.25 * (A - A.T))))
+    G = orth @ G0 @ orth.T
+    rhs = np.asarray(_majorana_rhs(jnp.asarray(G), jnp.asarray(h6), jnp.zeros((8, 8, 8, 8))))
+    # The second Majorana of the paper, -i(c^dag - c), has the opposite sign of a_2 in NOTATION.md.
+    # With a = W C, H = i a^T h a = C^dag (2i W^dag h W) C / 2 and dGamma_f = -(i/4) W^dag dGamma_m W.
+    flip = np.diag([1.0] * 4 + [-1.0] * 4)
+    eye = np.eye(4)
+    W = flip @ np.block([[eye, eye], [-1j * eye, 1j * eye]])
+    Gamma_f = fermions.nambu_covariance(jnp.asarray(flip @ G @ flip))
+    rhs_nambu = fermions.real_time_rhs(Gamma_f, jnp.asarray(2j * W.conj().T @ h6 @ W))
+    assert np.max(np.abs(np.asarray(rhs_nambu) + 0.25j * W.conj().T @ rhs @ W)) < 1.0e-13
 
 
 @pytest.mark.slow
@@ -234,7 +207,7 @@ def test_spin_split_reference_and_order_of_contracted_indices():
         e = eps[k] + mu
         G, h = _bcs_4mode_majorana_G0_h6(e + u * n_dn, e + u * n_up, 0, (occ[1][k], occ[0][k]))
         T = h + 6 * np.einsum("ijab,ab->ij", U, G)
-        _, derivative = jax.linearize(lambda A: fermion_majorana_tdvp_rhs(A, T, U), jnp.asarray(G))
+        _, derivative = jax.linearize(lambda A: _majorana_rhs(A, T, U), jnp.asarray(G))
         D = np.asarray(jax.vmap(derivative)(jnp.asarray(X)))[:, i, j]
         w = np.linalg.eigvals(D).imag
         np.testing.assert_allclose(result.omegas[k], np.sort(w[w > 1e-9]), atol=2e-13)

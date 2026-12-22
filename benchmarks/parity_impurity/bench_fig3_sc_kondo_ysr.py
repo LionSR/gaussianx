@@ -191,7 +191,7 @@ def run_calculations(
 
     # ------------------------------------------------------------------
     # Panel (c): Two-lead SC Kondo (L_lead=30, N=60, U=2.0) — 2501 Fig. 5b
-    # Compare BOTH 0-junction and pi-junction candidates in each sector!
+    # Compare both 0-junction and pi-junction candidates in each sector
     # ------------------------------------------------------------------
     t2 = time.perf_counter()
     N_2l = 2 * L_lead

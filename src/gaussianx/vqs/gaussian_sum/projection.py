@@ -17,16 +17,16 @@ import jax.numpy as jnp
 
 from ...lattice import PeriodicLattice, translation_perms
 from ...quadrature import QuadratureGrid, exact_su2_grid, su2_spin_grid
-from .._base import _PureState
+from .._base import PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 from ..slater import SpinSlater
-from .branches import _normalize_boson_ket, _stack_branches
+from .branches import normalize_boson_ket, _stack_branches
 from .kets import HFBKet, SlaterKet, branch_overlap
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SymmetryProjectedState(_PureState):
+class SymmetryProjectedState(PureState):
     r"""Symmetry-projected pure Gaussian state $\hat{P}_G |\psi\rangle = \sum_{q=1}^Q w_q \chi_q^* \hat{U}(g_q) |\psi\rangle$.
 
     Exploiting idempotency $\hat{P}_G^2 = \hat{P}_G$ and left-invariance $[H, \hat{U}(g_q)] = 0$,
@@ -130,7 +130,7 @@ def project_parity(
         raise ValueError(f"Parity sector must be +1 or -1, got {sector}.")
 
     if isinstance(ket, BosonKet):
-        ref = _normalize_boson_ket(ket)
+        ref = normalize_boson_ket(ket)
         st = ref.state
         if isinstance(st, Coherent):
             flipped = BosonKet(state=Coherent(-st.Delta_R), phase=ref.phase)
@@ -158,7 +158,7 @@ def project_parity(
     )
 
 
-def _apply_symmetry_perms(
+def apply_symmetry_perms(
     ket: SlaterKet | SpinSlater | HFBKet | BosonKet,
     perms: Array,
     *,
@@ -222,7 +222,7 @@ def _apply_symmetry_perms(
     if isinstance(ket, BosonKet):
         if spin_flip:
             raise ValueError("spin_flip=True is not supported on BosonKet.")
-        ref = _normalize_boson_ket(ket)
+        ref = normalize_boson_ket(ket)
         st = ref.state
         if st.Delta_R.shape[-1] != 2 * n:
             raise ValueError(
@@ -244,7 +244,7 @@ def _apply_symmetry_perms(
     )
 
 
-def _normalize_symmetry_weights(
+def normalize_symmetry_weights(
     perms: Array,
     weights: Array | None,
     *,
@@ -279,8 +279,8 @@ def project_symmetry(
     ket : SlaterKet, SpinSlater, HFBKet, or BosonKet
         Reference pure Gaussian ket.
     perms : Array
-        Integer inverse-permutation table of shape `(Q, N)` (e.g. from `translation_perms`,
-        `square_d4_perms`, or `space_group_perms`).
+        Integer inverse-permutation table of shape `(Q, N)` (e.g. from `translation_perms`
+        or `space_group_perms`).
     weights : Array or None, optional
         Optional real or complex character weights $\tilde{w}_q = \frac{1}{Q} \chi^*(g_q)$
         of shape `(Q,)`. Defaults to uniform trivial-irrep weights $1 / Q$.
@@ -290,10 +290,10 @@ def project_symmetry(
         $(U_\downarrow, U_\uparrow) \leftrightarrow (U_\uparrow, U_\downarrow)$
         representing $\frac{1}{2}(I + (-1)^K \hat{\mathcal{S}})$.
     """
-    ref = _normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
-    transformed = _apply_symmetry_perms(ref, perms, spin_flip=spin_flip)
+    ref = normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
+    transformed = apply_symmetry_perms(ref, perms, spin_flip=spin_flip)
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(ref)))
-    w = _normalize_symmetry_weights(perms, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
+    w = normalize_symmetry_weights(perms, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
     return SymmetryProjectedState(reference=ref, transformed=transformed, weights=w)
 
 
@@ -318,7 +318,7 @@ def project_translation(
     inv_perm = translation_perms(lattice)
     # F_qr[k, a] = exp(-i k · r_a) / sqrt(N) -> exp(+i k · r_a) / N = conj(F_qr[k, a]) / sqrt(N).
     w_base = jnp.conj(lattice.F_qr[k_idx]) / math.sqrt(N)
-    ref = _normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
+    ref = normalize_boson_ket(ket) if isinstance(ket, BosonKet) else ket
     cdtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(ref)), jnp.complex64)
     return project_symmetry(ref, inv_perm, weights=w_base.astype(cdtype), spin_flip=False)
 
@@ -450,7 +450,7 @@ class SymmetryProjector:
             p_arr = jnp.asarray(perms, dtype=jnp.int32)
             if p_arr.ndim != 2 or int(p_arr.shape[1]) != n_sites:
                 raise ValueError(f"perms must have shape (Q_space, {n_sites}), got {p_arr.shape}.")
-            w_sp = _normalize_symmetry_weights(p_arr, perm_weights, spin_flip=False, ref_dtype=dtype).astype(dtype)
+            w_sp = normalize_symmetry_weights(p_arr, perm_weights, spin_flip=False, ref_dtype=dtype).astype(dtype)
         q_spin, q_space = rot.shape[0], p_arr.shape[0]
         return cls(
             perms=jnp.tile(p_arr, (q_spin, 1)),

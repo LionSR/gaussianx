@@ -14,7 +14,7 @@ from jax import Array
 from .. import dynamics
 from ..gaussian import fermions
 from ..geometry.tangent import real_chart
-from ..solvers import SolveResult
+from ..results import SolveResult
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ._base import ManifoldProblem, _tree_all_finite
@@ -40,10 +40,6 @@ def projector_problem(energy) -> ManifoldProblem:
         return dynamics.max_abs(k @ C - C @ k)
 
     return ManifoldProblem(energy, chart, norm)
-
-
-def _normal_fermion_problem(energy) -> ManifoldProblem:
-    return projector_problem(lambda C: energy(FermionGaussian.from_density(C)))
 
 
 @eqx.filter_jit

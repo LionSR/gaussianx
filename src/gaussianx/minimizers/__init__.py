@@ -11,7 +11,7 @@ import jax.numpy as jnp
 
 from copy import replace
 from ..geometry.manifolds import retract_orthonormal
-from ..solvers import SolveResult
+from ..results import SolveResult
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.gaussian_sum import GaussianSum
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite, over_starts
@@ -19,6 +19,7 @@ from .flow import ImaginaryTimeFlow
 from .lbfgs import LBFGS, LBFGSState, float_floor_tol, lbfgs, lbfgs_screened
 from .lcgs import (
     BoutinBauer,
+    GaussianSumMinimizer,
     GreedyFED,
     VarPro,
     minimize_gaussian_mixture,
@@ -30,14 +31,13 @@ from .lcgs import (
     spin_flip_pair,
 )
 from .riemannian import (
-    _normal_fermion_problem,
     projector_problem,
     fermion_gibbs_fixed_point,
     riemannian_armijo,
 )
 from .stability import lowest_curvature, minimize_past_saddles
 
-_LCGS_SOLVERS = (VarPro, GreedyFED, BoutinBauer)
+_GAUSSIAN_SUM_SOLVERS = {solver.strategy: solver for solver in (VarPro, GreedyFED, BoutinBauer)}
 
 
 def _resolve_solver(
@@ -63,12 +63,8 @@ def _resolve_solver(
         return LBFGS(gtol=tol, max_steps=max_steps, **solver_kwargs)
     if key == "flow":
         return ImaginaryTimeFlow(tol=tol, max_steps=max_steps, **solver_kwargs)
-    if key == "varpro":
-        return VarPro(tol=tol, max_steps=max_steps, **solver_kwargs)
-    if key == "greedy_fed":
-        return GreedyFED(tol=tol, max_steps=max_steps, **solver_kwargs)
-    if key == "boutin_bauer":
-        return BoutinBauer(tol=tol, max_steps=max_steps, **solver_kwargs)
+    if key in _GAUSSIAN_SUM_SOLVERS:
+        return _GAUSSIAN_SUM_SOLVERS[key](tol=tol, max_steps=max_steps, **solver_kwargs)
     raise ValueError(
         f"Unknown minimizer {solver!r}. Expected one of "
         "'lbfgs', 'flow', 'varpro', 'greedy_fed', 'boutin_bauer'."
@@ -133,7 +129,7 @@ def minimize(
     solver_obj = _resolve_solver(
         solver, x0, tol=tol, max_steps=max_steps, solver_kwargs=solver_kwargs
     )
-    if isinstance(solver_obj, _LCGS_SOLVERS):
+    if isinstance(solver_obj, GaussianSumMinimizer):
         if isinstance(problem_or_H, ManifoldProblem):
             raise TypeError(
                 f"{type(solver_obj).__name__} requires a Hamiltonian `H` and `GaussianSum`, "
@@ -162,7 +158,8 @@ def minimize(
     if normal_only:
         if problem.prepare_fn is not None:
             x0 = problem.prepare_fn(x0)
-        problem = _normal_fermion_problem(problem.energy_fn)
+        energy = problem.energy_fn
+        problem = projector_problem(lambda C: energy(FermionGaussian.from_density(C)))
         result = solve(problem, x0.density_matrix)
         return replace(result, value=FermionGaussian.from_density(result.value))
     return solve(problem, x0)
@@ -221,6 +218,7 @@ def minimize_multistart(
 __all__ = [
     "AbstractMinimizer",
     "BoutinBauer",
+    "GaussianSumMinimizer",
     "GreedyFED",
     "ImaginaryTimeFlow",
     "LBFGS",

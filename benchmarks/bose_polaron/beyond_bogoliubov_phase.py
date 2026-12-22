@@ -133,13 +133,9 @@ def compute_all() -> dict[str, np.ndarray]:
             if b["has_first_order"]:
                 inv_a_1st[j] = b["inv_a_first_order"]
                 inv_a_inst[j] = b["inv_a_instability"]
-            M_val = float(mod.M)
-            for i, inva in enumerate(inva_grid_11):
-                info = mod.analyze_landscape(1.0 / float(inva), n0_11, phi_norm_max=7.0, n_grid=800)
-                if not info["valid"]:
-                    continue
-                E_show = info["E_polaron"] if info["is_double_well"] else info["E_ground"]
-                E_map_11[i, j] = abs(E_show) * M_val  # units of M^{-1} sigma_g^{-1}
+            info = mod.analyze_landscape(1.0 / inva_grid_11, n0_11, phi_norm_max=7.0, n_grid=800)
+            E_show = np.where(info["is_double_well"], info["E_polaron"], info["E_ground"])
+            E_map_11[:, j] = np.abs(E_show) * float(mod.M)  # units of M^{-1} sigma_g^{-1}
 
             rows.append(
                 {

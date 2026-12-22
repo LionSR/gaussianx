@@ -1,18 +1,15 @@
 """Reproduce 2108.03175 Table I and Figs. 2–4: Efimov thresholds and many-body cooperative binding."""
 
-import csv
-import math
 from pathlib import Path
 import sys
 import time
 
 import jax
 import matplotlib.pyplot as plt
-from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import write_rows
+from gaussianx.experiment import read_rows, write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
@@ -87,7 +84,7 @@ def main() -> None:
         )
 
         N_grid = np.geomspace(0.1, 50.0, 18)
-        # Include exact integer Fig. 3 values (-7, -6, -5, -4, -3, -2) directly in a_grid to avoid duplicate solves!
+        # Include exact integer Fig. 3 values (-7, -6, -5, -4, -3, -2) directly in a_grid to avoid duplicate solves
         a_grid = np.array(
             [-7.0, -6.5, -6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.6, -1.3, -1.0, -0.8, -0.6, -0.5, -0.4],
             dtype=np.float64,
@@ -150,7 +147,7 @@ def main() -> None:
             )
             a_c_vals[j] = a_c_j
 
-        # Extract Fig. 3 curves directly from the computed grid (zero duplicate solves!):
+        # Extract Fig. 3 curves directly from the computed grid (zero duplicate solves):
         a_fig3_list = [-7.0, -6.0, -5.0, -4.0, -3.0, -2.0]
         R_fig3: dict[float, tuple[np.ndarray, np.ndarray]] = {}
         for a_val in a_fig3_list:
@@ -204,7 +201,7 @@ def main() -> None:
                 )
             fig4_data[N_val] = (np.array(a_ok), np.array(r_bos), np.array(r_imp))
 
-        # Save critical curve a_c(<N>) rows too so Fig. 3 can reuse N_c(a) directly from CSV!
+        # Save critical curve a_c(<N>) rows too so Fig. 3 can reuse N_c(a) directly from CSV
         for j, N_val in enumerate(N_grid):
             cluster_rows.append(
                 {
@@ -347,29 +344,22 @@ def render_standalone_figs(
         plt.close(fig4)
 
 
-def plot_from_csv() -> None:
-    """Re-render standalone 2108.03175 Figs. 2, 3, and 4 directly from saved CSVs."""
-    table_rows = []
-    with open(OUT / "fig1_efimov_table.csv") as fh:
-        for row in csv.DictReader(fh):
-            table_rows.append({"species": row["species"], "a_minus_Lambda": float(row["a_minus_Lambda"])})
-    a_c_pairs = []
-    grid_entries = []
+def load_clusters() -> tuple:
+    """Arguments of `render_standalone_figs` from the saved tables."""
+    a_minus = float(read_rows(OUT / "fig1_efimov_table.csv")[1]["a_minus_Lambda"])  # 133Cs
+    a_c_pairs, grid_entries = [], []
     fig4_entries: dict[float, list[tuple[float, float, float]]] = {}
-    with open(OUT / "fig1_clusters.csv") as fh:
-        for row in csv.DictReader(fh):
-            p = row["panel"]
-            if p == "a_c_curve":
-                a_c_pairs.append((float(row["N"]), float(row["a_Lambda"])))
-            elif p == "fig2_3_grid":
-                grid_entries.append((float(row["N"]), float(row["a_Lambda"]), float(row["E_per_N_invM"]), float(row["R_Lambda"])))
-            elif p == "fig4_energy_ratio":
-                n_v = float(row["N"])
-                fig4_entries.setdefault(n_v, []).append(
-                    (float(row["a_Lambda"]), float(row["E_kin_bos_over_abs_Eint"]), float(row["E_kin_imp_over_abs_Eint"]))
-                )
-    N_grid = np.array([x[0] for x in a_c_pairs])
-    a_c_vals = np.array([x[1] for x in a_c_pairs])
+    for row in read_rows(OUT / "fig1_clusters.csv"):
+        n_v, a_v = float(row["N"]), float(row["a_Lambda"])
+        if row["panel"] == "a_c_curve":
+            a_c_pairs.append((n_v, a_v))
+        elif row["panel"] == "fig2_3_grid":
+            grid_entries.append((n_v, a_v, float(row["E_per_N_invM"]), float(row["R_Lambda"])))
+        elif row["panel"] == "fig4_energy_ratio":
+            fig4_entries.setdefault(n_v, []).append(
+                (a_v, float(row["E_kin_bos_over_abs_Eint"]), float(row["E_kin_imp_over_abs_Eint"]))
+            )
+    N_grid, a_c_vals = np.array(a_c_pairs).T
     a_grid = np.array(
         [-7.0, -6.5, -6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.6, -1.3, -1.0, -0.8, -0.6, -0.5, -0.4],
         dtype=np.float64,
@@ -377,32 +367,20 @@ def plot_from_csv() -> None:
     E_per_N_map = np.zeros((a_grid.size, N_grid.size))
     R_map = np.full((a_grid.size, N_grid.size), np.nan)
     for n_v, a_v, e_v, r_v in grid_entries:
-        j = int(np.argmin(np.abs(N_grid - n_v)))
-        i = int(np.argmin(np.abs(a_grid - a_v)))
-        E_per_N_map[i, j] = e_v
-        R_map[i, j] = r_v
+        at = np.argmin(np.abs(a_grid - a_v)), np.argmin(np.abs(N_grid - n_v))
+        E_per_N_map[at], R_map[at] = e_v, r_v
     a_fig3_list = [-7.0, -6.0, -5.0, -4.0, -3.0, -2.0]
     R_fig3 = {}
     for a_val in a_fig3_list:
-        i = int(np.argmin(np.abs(a_grid - a_val)))
-        mask = np.isfinite(R_map[i])
-        R_fig3[a_val] = (N_grid[mask], R_map[i, mask])
-    N_fig4 = sorted(fig4_entries.keys())
-    fig4_data = {
-        n_v: (np.array([x[0] for x in pts]), np.array([x[1] for x in pts]), np.array([x[2] for x in pts]))
-        for n_v, pts in fig4_entries.items()
-    }
-    render_standalone_figs(
-        N_grid,
-        a_grid,
-        E_per_N_map,
-        a_c_vals,
-        float(table_rows[1]["a_minus_Lambda"]),
-        a_fig3_list,
-        R_fig3,
-        N_fig4,
-        fig4_data,
-    )
+        R = R_map[np.argmin(np.abs(a_grid - a_val))]
+        R_fig3[a_val] = N_grid[np.isfinite(R)], R[np.isfinite(R)]
+    fig4_data = {n_v: tuple(np.array(pts).T) for n_v, pts in fig4_entries.items()}
+    return N_grid, a_grid, E_per_N_map, a_c_vals, a_minus, a_fig3_list, R_fig3, sorted(fig4_data), fig4_data
+
+
+def plot_from_csv() -> None:
+    """Re-render standalone 2108.03175 Figs. 2, 3, and 4 directly from saved CSVs."""
+    render_standalone_figs(*load_clusters())
     print("Re-rendered fig_2108_2_coopbind.pdf, fig_2108_3_clustersize.pdf, fig_2108_4_coopekin.pdf from CSV.")
 
 

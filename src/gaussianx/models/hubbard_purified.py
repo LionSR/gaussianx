@@ -852,6 +852,15 @@ def cool(
 
 
 __all__ = [
-    "Checkerboard", "Cooling", "PurifiedHubbard", "checkerboard", "cool", "correlations",
-    "energy", "metric_and_force", "site_operators", "velocity",
+    "Checkerboard",
+    "Cooling",
+    "PurifiedHubbard",
+    "Strings",
+    "checkerboard",
+    "cool",
+    "correlations",
+    "energy",
+    "metric_and_force",
+    "site_operators",
+    "velocity",
 ]

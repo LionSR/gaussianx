@@ -19,7 +19,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
-from gaussianx.observable.spectra import extract_dos_peak
+from gaussianx.observable import spectra
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -29,8 +29,8 @@ def _extract_rpa_collective_peak(
 ) -> tuple[float, np.ndarray, np.ndarray]:
     """Find the most prominent sharp collective-mode peak in the broadened RPA DOS."""
     grid = np.linspace(0.0, 2.5, 501)
-    dos = np.asarray(fp.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
-    best_w = extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
+    dos = np.asarray(spectra.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
+    best_w = spectra.extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
     return float(best_w), grid, dos
 
 
@@ -48,8 +48,8 @@ def run_fig1() -> dict:
             kF, EF = H0.k_F, H0.E_F
             sol0 = fp.solve_1d_polaron(H0, tol=1e-7, max_iter=250)
             E0 = sol0.energy
-            # Sweep forward from Q=0 (unshifted branch) AND backward from Q=2kF (shifted+1 branch),
-            # taking the lower-energy branch at every Q (captures the sharp attractive cusp at Q = kF!).
+            # Sweep forward from Q=0 (unshifted branch) and backward from Q=2kF (shifted+1 branch),
+            # taking the lower-energy branch at every Q (captures the sharp attractive cusp at Q = kF).
             X_fwd = sol0.X
             e_fwd = np.empty(len(q_grid))
             for i, q in enumerate(q_grid):
@@ -127,7 +127,7 @@ def run_fig1() -> dict:
         if abs(M_val - 1.0) < 1e-9:
             w_0 = fp.rpa_collective_modes_1d(H_m, sol0.Gamma, max_empty=46) / EF
             dos_grid = grid
-            dos_q0 = np.asarray(fp.broadened_dos(w_0, grid, width=0.025, kind="gaussian"))
+            dos_q0 = np.asarray(spectra.broadened_dos(w_0, grid, width=0.025, kind="gaussian"))
             dos_qkf = dos_star
             q_star_m1 = q_star / H_m.k_F
 
@@ -297,9 +297,9 @@ def run_fig2() -> dict:
 
     xkF_grid = np.linspace(0.0, 2.0 * math.pi, 200)
     x_grid = jnp.asarray(xkF_grid / kF)
-    g2_rep0 = np.asarray(fp.pair_correlator_1d(sol_rep0.X, H_rep0.k, float(H_rep0.L), H_rep0.N, x_grid))
-    g2_repk = np.asarray(fp.pair_correlator_1d(sol_repk.X, H_rep0.k, float(H_rep0.L), H_rep0.N, x_grid))
-    g2_att0 = np.asarray(fp.pair_correlator_1d(sol_att0.X, H_att0.k, float(H_att0.L), H_att0.N, x_grid))
+    g2_rep0 = np.asarray(fp.pair_correlator_1d(sol_rep0.X, H_rep0.k, H_rep0.N, x_grid))
+    g2_repk = np.asarray(fp.pair_correlator_1d(sol_repk.X, H_rep0.k, H_rep0.N, x_grid))
+    g2_att0 = np.asarray(fp.pair_correlator_1d(sol_att0.X, H_att0.k, H_att0.N, x_grid))
     print(
         f"  G2(0): gamma=+10 Q=0 -> {g2_rep0[0]:.4f}, Q=kF -> {g2_repk[0]:.4f}; "
         f"gamma=-10 Q=0 -> {g2_att0[0]:.4f}"
@@ -352,7 +352,7 @@ def run_fig2() -> dict:
     )
 
     dt_tF = 0.035
-    n_steps = 1800  # T = 63 t_F (well below revival time pi*N/2 ~ 158 t_F!)
+    n_steps = 1800  # T = 63 t_F (well below revival time pi*N/2 ~ 158 t_F)
     T_tF = dt_tF * n_steps
     dt = dt_tF * tF_r
     X_fs_r = H_ram0.fermi_sea_orbitals()
@@ -367,7 +367,7 @@ def run_fig2() -> dict:
         f"|S(10)|={abs(ramk.S[int(round(10.0/dt_tF))]):.4f}, |S(T)|={abs(ramk.S[-1]):.4f}"
     )
 
-    # Shift frequency so omega = 0 corresponds to the respective ground-state oscillation!
+    # Shift frequency so omega = 0 corresponds to the respective ground-state oscillation
     # In S(t) = exp(i E_Q^(0) t) <FS| e^{-i H_Q t} |FS>, the GS oscillates at E_GS(Q) - E_Q^(0).
     E_ref0 = float(H_ram0.with_g(0.0).energy_orbitals(X_fs_r))
     E_refk = float(H_ramk.with_g(0.0).energy_orbitals(X_fs_r))
@@ -376,10 +376,10 @@ def run_fig2() -> dict:
     w_pm_ram = 1.0 - (sol_rk.energy - sol_r0.energy) / EF_r
 
     w_shift_grid = np.linspace(-0.5, 3.5, 801)
-    _, A0 = fp.ramsey_spectrum(
+    _, A0 = spectra.absorption(
         ram0.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gs0)
     )
-    _, Ak = fp.ramsey_spectrum(
+    _, Ak = spectra.absorption(
         ramk.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gsk)
     )
     A0_np, Ak_np = np.asarray(A0), np.asarray(Ak)

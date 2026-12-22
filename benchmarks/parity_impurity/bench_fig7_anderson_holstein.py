@@ -123,7 +123,7 @@ def run_calculations(
 
     # -----------------------------------------------------------------------
     # Panel (a2): Exact unrestricted grand-canonical Fock ED validation (L_lead = 1, n_ph_max = 16)
-    # Compares Exact Fock ED vs Moving-Polaron NGS vs Pure Gaussian (lam = 0) across crossover!
+    # Compares Exact Fock ED vs Moving-Polaron NGS vs Pure Gaussian (lam = 0) across crossover
     # -----------------------------------------------------------------------
     print("=== Panel (a inset): Exact Fock ED validation (L_lead=1, n_ph_max=16) ===")
     g_ed_grid = np.array([0.0, 0.15, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80])
@@ -436,7 +436,7 @@ def plot_figure(rows: list[dict], pdf_path: Path) -> None:
 
         # -------------------------------------------------------------------
         # Panel (b): Impurity occupation Delta <n_d(t)> & coherent phonon <X(t)>
-        # Aligned zero lines on left & right axes!
+        # Aligned zero lines on left & right axes
         # -------------------------------------------------------------------
         ax_b = fig.add_subplot(outer[0, 1])
         col_map = {0.0: plotting.GRAY, 0.3: TEAL, 0.6: plotting.BLUE, 0.9: plotting.RUST, 1.2: plotting.INK}
@@ -483,7 +483,7 @@ def plot_figure(rows: list[dict], pdf_path: Path) -> None:
         )
 
         # -------------------------------------------------------------------
-        # Panel (c): Stacked I(t) (top) + Delta <n_b(t)> (bottom), zero overlap!
+        # Panel (c): Stacked I(t) (top) + Delta <n_b(t)> (bottom), zero overlap
         # -------------------------------------------------------------------
         gs_c = outer[1, 0].subgridspec(2, 1, height_ratios=[1.45, 1.0], hspace=0.08)
         ax_c_top = fig.add_subplot(gs_c[0, 0])

@@ -1,6 +1,6 @@
 """Pure-JAX exact unit tests for `gaussianx.tn` (`sites`, `ngsmps`, Givens circuit, dressed Cooper pairs).
 
-Runs with ZERO `quimb` import in `gaussianx/cpu` CI (< 15 s).
+Runs with zero `quimb` import in `gaussianx/cpu` CI (< 15 s).
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from gaussianx.tn import (
     cooper_channel_bonds,
     correlation_matrix_to_givens_circuit,
     dressed_cooper_pair_correlations,
-    dressed_one_rdm,
     dressed_pair_correlations,
     effective_V_nn,
     natural_gradient_phonon_step,
@@ -216,8 +215,7 @@ def test_phonon_natural_gradient_matches_lbfgs():
             Delta_x=res_ng.bosons.Delta_R[:L],
         )
         assert abs(float(H_pb.expect_from_moments(res_ng.moments)) - res_ng.energy) < 1e-12
-        rho_dr = dressed_one_rdm(res_ng.weyl, res_ng.bosons, res_ng.one_rdm)
-        np.testing.assert_allclose(np.diag(np.asarray(rho_dr)), np.asarray(res_ng.density), atol=1e-12)
+        np.testing.assert_allclose(jnp.diag(res_ng.one_rdm), res_ng.density, atol=1e-12)
 
 
 def test_translation_invariant_phonons_agree_between_solvers():

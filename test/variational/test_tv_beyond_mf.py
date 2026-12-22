@@ -14,7 +14,7 @@ from gaussianx.models.tv_beyond_mf import (
     binder_chain_statistics,
     build_krylov_gram_matrices,
     igasampling_tv,
-    krylov_m2_expectation,
+    krylov_m2_matrix,
     minimize_variance,
     random_half_filled_slater,
     rgasampling_tv_exact_or_mcmc,
@@ -110,7 +110,8 @@ def test_real_time_krylov_subspace_lowers_variance():
         U_sel, _ = select_krylov_orbitals(U_traj, eta_tol=1e-10)
         res = solve_krylov_min_variance(U_sel, spec)
         assert res["variance"] < 0.6 * var0
-        m2_k = krylov_m2_expectation(U_sel, res["coeffs"], jnp.asarray(spec.lattice.sublattice_signs()))
+        M2 = krylov_m2_matrix(U_sel, jnp.asarray(spec.lattice.sublattice_signs()))
+        m2_k = np.vdot(res["coeffs"], M2 @ res["coeffs"]).real / spec.lattice.n_sites**2
         assert 0.0 <= m2_k <= 1.0
 
 

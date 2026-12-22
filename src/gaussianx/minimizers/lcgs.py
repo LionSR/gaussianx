@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import replace
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, fields
+from functools import partial
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax
@@ -15,7 +16,14 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..geometry.projection import generalized_eigh
-from ..solvers import SolveResult
+from ..operator.contraction import (
+    hamiltonian_matrix,
+    projected_hamiltonian_matrix,
+    projected_row_matrix_elements,
+    row_matrix_elements,
+)
+from ..operator.contraction.words import overlap_and_matrix_element
+from ..results import SolveResult
 from ..vqs.gaussian_sum import GaussianMixture, GaussianSum, HFBKet, SlaterKet, SymmetryProjector
 from ..vqs.slater import SpinSlater
 from ._base import AbstractMinimizer, ManifoldProblem
@@ -71,7 +79,7 @@ def rayleigh_ritz_energy(H_mat: Array, S_mat: Array, *, rtol: float = 1.0e-10) -
     return jnp.vdot(c, H_mat @ c).real / jnp.vdot(c, S_mat @ c).real
 
 
-def _border_hermitian(M_prev: Array, col: Array, diag: Array) -> Array:
+def border_hermitian(M_prev: Array, col: Array, diag: Array) -> Array:
     r"""Extend `(k, k)` Hermitian matrix `M_prev` by column `col` (`<a|O|new>`) and diagonal `diag`."""
     dtype = jnp.result_type(M_prev, col, diag)
     M_p = jnp.asarray(M_prev, dtype=dtype)
@@ -395,6 +403,12 @@ def _minimize_lcgs_core(
             return chart_fn(parent)(jax.tree.map(jnp.subtract, child, parent))
         return child
 
+    def ground_state(sol):
+        """The lowest generalized eigenstate in the span of the branches `sol.value`."""
+        S_fin, H_fin = sh_matrix_fn(sol.value)
+        E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
+        return replace(sol, value=GaussianSum(coeffs=c_fin, branches=sol.value), objective=E_fin)
+
     if strategy == "varpro":
         sol = _minimize_branches(
             _varpro_rayleigh_objective(sh_matrix_fn, rtol),
@@ -406,16 +420,7 @@ def _minimize_lcgs_core(
             saddle_checks=saddle_checks,
             curvature_weights=_amplitude_weights(sh_matrix_fn, rtol, 1.0e-3),
         )
-        S_fin, H_fin = sh_matrix_fn(sol.value)
-        E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-        return SolveResult(
-            value=GaussianSum(coeffs=c_fin, branches=sol.value),
-            objective=E_fin,
-            residual=sol.residual,
-            steps=sol.steps,
-            converged=sol.converged,
-            aux=sol.aux,
-        )
+        return ground_state(sol)
 
     if strategy == "boutin_bauer":
         m_init = init.n_branches
@@ -424,89 +429,35 @@ def _minimize_lcgs_core(
             raise ValueError(
                 f"boutin_bauer requires target_branches ({m_target}) >= init.n_branches ({m_init})."
             )
+        phase = partial(
+            _boutin_bauer_phase, sh_matrix_fn, tol=tol, rtol=rtol, lr=lr, chart_fn=chart_fn, bb_eps=bb_eps
+        )
         if m_target == m_init:
-            sol = _boutin_bauer_phase(
-                sh_matrix_fn,
-                branches0,
-                tol=tol,
-                max_steps=max_steps,
-                rtol=rtol,
-                lr=lr,
-                chart_fn=chart_fn,
-                bb_eps=bb_eps,
-                saddle_checks=saddle_checks,
-            )
-            S_fin, H_fin = sh_matrix_fn(sol.value)
-            E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-            return SolveResult(
-                value=GaussianSum(coeffs=c_fin, branches=sol.value),
-                objective=E_fin,
-                residual=sol.residual,
-                steps=sol.steps,
-                converged=sol.converged,
-                aux=sol.aux,
-            )
+            return ground_state(phase(branches0, max_steps=max_steps, saddle_checks=saddle_checks))
 
         # Gradual rank growth R -> R + 1 every grow_every steps (Boutin & Bauer Sec. III.C)
         grow_steps = max(1, int(grow_every))
-        sol_cur = _boutin_bauer_phase(
-            sh_matrix_fn,
-            branches0,
-            tol=tol,
-            max_steps=grow_steps,
-            rtol=rtol,
-            lr=lr,
-            chart_fn=chart_fn,
-            bb_eps=bb_eps,
-        )
-        cur_branches = sol_cur.value
-        total_steps = sol_cur.steps
-        last_grad = sol_cur.residual
-        last_conv = sol_cur.converged
-        last_aux = None
-
+        sol = phase(branches0, max_steps=grow_steps)
+        total_steps = sol.steps
         for r in range(m_init, m_target):
-            S_r, H_r = sh_matrix_fn(cur_branches)
+            S_r, H_r = sh_matrix_fn(sol.value)
             _, c_r = solve_generalized_eigen(H_r, S_r, rtol=rtol)
             idx_max = jnp.argmax(jnp.abs(c_r))
-            parent = jax.tree.map(lambda x: x[idx_max], cur_branches)
+            parent = jax.tree.map(lambda x: x[idx_max], sol.value)
             new_branch = perturb(
                 parent, jax.random.PRNGKey(seed + r), scale=perturb_scale, unitary=True
             )
-            cur_branches = jax.tree.map(
-                lambda x, y: jnp.concatenate((x, y[None, ...]), axis=0),
-                cur_branches,
-                new_branch,
+            grown = jax.tree.map(
+                lambda x, y: jnp.concatenate((x, y[None, ...]), axis=0), sol.value, new_branch
             )
             is_final = r + 1 == m_target
-            stage_steps = max_steps if is_final else grow_steps
-            sol_r = _boutin_bauer_phase(
-                sh_matrix_fn,
-                cur_branches,
-                tol=tol,
-                max_steps=stage_steps,
-                rtol=rtol,
-                lr=lr,
-                chart_fn=chart_fn,
-                bb_eps=bb_eps,
+            sol = phase(
+                grown,
+                max_steps=max_steps if is_final else grow_steps,
                 saddle_checks=saddle_checks if is_final else 0,
             )
-            cur_branches = sol_r.value
-            total_steps = total_steps + sol_r.steps
-            last_grad = sol_r.residual
-            last_conv = sol_r.converged
-            last_aux = sol_r.aux
-
-        S_fin, H_fin = sh_matrix_fn(cur_branches)
-        E_fin, c_fin = solve_generalized_eigen(H_fin, S_fin, rtol=rtol)
-        return SolveResult(
-            value=GaussianSum(coeffs=c_fin, branches=cur_branches),
-            objective=E_fin,
-            residual=last_grad,
-            steps=total_steps,
-            converged=last_conv,
-            aux=last_aux,
-        )
+            total_steps = total_steps + sol.steps
+        return ground_state(replace(sol, steps=total_steps))
 
     # strategy == "greedy_fed": incremental O(M N^3) single-row/column growth
     m_init = init.n_branches
@@ -514,14 +465,18 @@ def _minimize_lcgs_core(
     if m_target < 1:
         raise ValueError(f"target_branches must be >= 1, got {m_target}.")
 
+    minimize = partial(
+        _minimize_branches, tol=tol, max_steps=max_steps, lr=lr, chart_fn=chart_fn, saddle_checks=saddle_checks
+    )
     if freeze_init and m_init <= m_target:
         S_cur, H_cur = sh_matrix_fn(branches0)
         acc_branches = [jax.tree.map(lambda x, i=idx: x[i], branches0) for idx in range(m_init)]
-        start_k = m_init
-        total_steps = jnp.asarray(0, dtype=jnp.int32)
-        last_grad = jnp.asarray(0.0, dtype=S_cur.real.dtype)
-        last_conv = jnp.asarray(True)
-        last_aux = None
+        sol = SolveResult(
+            value=branches0,
+            residual=jnp.asarray(0.0, dtype=S_cur.real.dtype),
+            steps=jnp.asarray(0, dtype=jnp.int32),
+            converged=jnp.asarray(True),
+        )
     else:
         b0_init = jax.tree.map(lambda x: x[0], branches0)
 
@@ -530,25 +485,12 @@ def _minimize_lcgs_core(
             s1, h1 = sh_matrix_fn(b1)
             return jnp.real(h1[0, 0] / s1[0, 0])
 
-        sol0 = _minimize_branches(
-            _single_energy,
-            b0_init,
-            tol=tol,
-            max_steps=max_steps,
-            lr=lr,
-            chart_fn=chart_fn,
-            saddle_checks=saddle_checks,
-        )
-        b0_opt = sol0.value
-        S_cur, H_cur = sh_matrix_fn(jax.tree.map(lambda x: x[None, ...], b0_opt))
-        acc_branches = [b0_opt]
-        start_k = 1
-        total_steps = sol0.steps
-        last_grad = sol0.residual
-        last_conv = sol0.converged
-        last_aux = sol0.aux
+        sol = minimize(_single_energy, b0_init)
+        S_cur, H_cur = sh_matrix_fn(jax.tree.map(lambda x: x[None, ...], sol.value))
+        acc_branches = [sol.value]
 
-    for k in range(start_k, m_target):
+    total_steps = sol.steps
+    for k in range(len(acc_branches), m_target):
         prev_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
         if k < m_init:
             bk_init = jax.tree.map(lambda x: x[k], branches0)
@@ -560,33 +502,17 @@ def _minimize_lcgs_core(
 
         def _aug_matrices(b_new, pb=prev_branches, sp=S_prev_fixed, hp=H_prev_fixed):
             s_vec, h_vec, s_diag, h_diag = row_sh_fn(pb, b_new)
-            return _border_hermitian(sp, s_vec, s_diag), _border_hermitian(hp, h_vec, h_diag)
+            return border_hermitian(sp, s_vec, s_diag), border_hermitian(hp, h_vec, h_diag)
 
-        sol_k = _minimize_branches(
-            _varpro_rayleigh_objective(_aug_matrices, rtol),
-            bk_init,
-            tol=tol,
-            max_steps=max_steps,
-            lr=lr,
-            chart_fn=chart_fn,
-            saddle_checks=saddle_checks,
-        )
-        acc_branches.append(sol_k.value)
-        S_cur, H_cur = _aug_matrices(sol_k.value)
-        total_steps = total_steps + sol_k.steps
-        last_grad = sol_k.residual
-        last_conv = sol_k.converged
-        last_aux = sol_k.aux
+        sol = minimize(_varpro_rayleigh_objective(_aug_matrices, rtol), bk_init)
+        acc_branches.append(sol.value)
+        S_cur, H_cur = _aug_matrices(sol.value)
+        total_steps = total_steps + sol.steps
 
     final_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
     E_fin, c_fin = solve_generalized_eigen(H_cur, S_cur, rtol=rtol)
-    return SolveResult(
-        value=GaussianSum(coeffs=c_fin, branches=final_branches),
-        objective=E_fin,
-        residual=last_grad,
-        steps=total_steps,
-        converged=last_conv,
-        aux=last_aux,
+    return replace(
+        sol, value=GaussianSum(coeffs=c_fin, branches=final_branches), objective=E_fin, steps=total_steps
     )
 
 
@@ -625,9 +551,6 @@ def minimize_gaussian_sum(
     the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
     without an error.
     """
-    from ..operator.contraction import hamiltonian_matrix, row_matrix_elements
-    from ..operator.contraction.words import _overlap_and_matrix_element
-
     c_dtype = init.coeffs.dtype
 
     def _sh_matrix_fn(b):
@@ -643,7 +566,7 @@ def minimize_gaussian_sum(
         k = int(jax.tree.leaves(prev_b)[0].shape[0])
         ps = GaussianSum(coeffs=jnp.ones((k,), dtype=c_dtype), branches=prev_b)
         s_vec, h_vec = row_matrix_elements(H, ps, new_b)
-        s_diag, h_diag = _overlap_and_matrix_element(H, new_b, new_b)
+        s_diag, h_diag = overlap_and_matrix_element(H, new_b, new_b)
         return s_vec, h_vec, s_diag, h_diag
 
     return _minimize_lcgs_core(
@@ -695,11 +618,6 @@ def minimize_projected_gaussian_sum(
     `perms` is an inverse site-permutation table `(Q, N)` or a `SymmetryProjector`.
     With positive `saddle_checks`, tests the endpoint curvature via `minimize_past_saddles`.
     """
-    from ..operator.contraction import (
-        projected_hamiltonian_matrix,
-        projected_row_matrix_elements,
-    )
-
     p_arr = perms if isinstance(perms, SymmetryProjector) else jnp.asarray(perms, dtype=jnp.int32)
     c_dtype = init.coeffs.dtype
 
@@ -784,196 +702,74 @@ def minimize_gaussian_mixture(
 
 
 @dataclass(frozen=True, slots=True)
-class VarPro(AbstractMinimizer):
-    """Golub–Pereyra Variable Projection minimizer for `GaussianSum` states."""
+class GaussianSumMinimizer(AbstractMinimizer):
+    """Options shared by the `GaussianSum` minimizers. Each subclass names its `strategy`."""
 
+    strategy: ClassVar[str]
     tol: float = 1.0e-8
     max_steps: int = 200
     rtol: float = 1.0e-10
     lr: float = 0.05
     reorth_fn: Any = None
     chunk_size: int | None = None
-    perms: Array | None = None
+    perms: Array | SymmetryProjector | None = None
     weights: Array | None = None
     spin_flip: bool = False
     saddle_checks: int = 0
 
     def minimize_state(self, H: Any, init: GaussianSum) -> SolveResult:
-        if self.perms is not None:
-            sol = minimize_projected_gaussian_sum(
-                H,
-                init,
-                self.perms,
-                weights=self.weights,
-                spin_flip=self.spin_flip,
-                strategy="varpro",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        else:
-            sol = minimize_gaussian_sum(
-                H,
-                init,
-                strategy="varpro",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        return sol
+        """Minimize the energy of `init`, projected on the symmetry sector of `perms` when given."""
+        options = {f.name: getattr(self, f.name) for f in fields(self)}
+        perms, weights, spin_flip = (options.pop(name) for name in ("perms", "weights", "spin_flip"))
+        if perms is None:
+            return minimize_gaussian_sum(H, init, strategy=self.strategy, **options)
+        return minimize_projected_gaussian_sum(
+            H, init, perms, weights=weights, spin_flip=spin_flip, strategy=self.strategy, **options
+        )
 
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
+        name = type(self).__name__
         raise TypeError(
-            "VarPro operates on a Hamiltonian `H` and `GaussianSum`; call "
-            "`minimizers.minimize(H, gsum, solver=VarPro(...))` or `solver.minimize_state(H, gsum)`."
+            f"{name} operates on a Hamiltonian `H` and `GaussianSum`; call "
+            f"`minimizers.minimize(H, gsum, solver={name}(...))` or `solver.minimize_state(H, gsum)`."
         )
 
 
 @dataclass(frozen=True, slots=True)
-class GreedyFED(AbstractMinimizer):
+class VarPro(GaussianSumMinimizer):
+    """Golub–Pereyra Variable Projection minimizer for `GaussianSum` states."""
+
+    strategy: ClassVar[str] = "varpro"
+
+
+@dataclass(frozen=True, slots=True)
+class GreedyFED(GaussianSumMinimizer):
     """Incremental $O(M N^3)$ greedy branch-growth minimizer for `GaussianSum` states."""
 
-    tol: float = 1.0e-8
-    max_steps: int = 200
-    rtol: float = 1.0e-10
-    lr: float = 0.05
-    reorth_fn: Any = None
+    strategy: ClassVar[str] = "greedy_fed"
     target_branches: int | None = None
     freeze_init: bool = False
     seed: int = 0
-    chunk_size: int | None = None
-    perms: Array | None = None
-    weights: Array | None = None
-    spin_flip: bool = False
-    saddle_checks: int = 0
-
-    def minimize_state(self, H: Any, init: GaussianSum) -> SolveResult:
-        if self.perms is not None:
-            sol = minimize_projected_gaussian_sum(
-                H,
-                init,
-                self.perms,
-                weights=self.weights,
-                spin_flip=self.spin_flip,
-                strategy="greedy_fed",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                target_branches=self.target_branches,
-                freeze_init=self.freeze_init,
-                seed=self.seed,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        else:
-            sol = minimize_gaussian_sum(
-                H,
-                init,
-                strategy="greedy_fed",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                target_branches=self.target_branches,
-                freeze_init=self.freeze_init,
-                seed=self.seed,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        return sol
-
-    def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
-        raise TypeError(
-            "GreedyFED operates on a Hamiltonian `H` and `GaussianSum`; call "
-            "`minimizers.minimize(H, gsum, solver=GreedyFED(...))` or `solver.minimize_state(H, gsum)`."
-        )
 
 
 @dataclass(frozen=True, slots=True)
-class BoutinBauer(AbstractMinimizer):
+class BoutinBauer(GaussianSumMinimizer):
     """Amplitude-preconditioned orthogonal imaginary-time rank-growth LCGS minimizer."""
 
-    tol: float = 1.0e-8
-    max_steps: int = 200
-    rtol: float = 1.0e-10
-    lr: float = 0.05
-    reorth_fn: Any = None
+    strategy: ClassVar[str] = "boutin_bauer"
     target_branches: int | None = None
     seed: int = 0
     grow_every: int = 20
     perturb_scale: float = 0.25
     bb_eps: float = 1.0e-6
-    chunk_size: int | None = None
-    perms: Array | None = None
-    weights: Array | None = None
-    spin_flip: bool = False
-    saddle_checks: int = 0
-
-    def minimize_state(self, H: Any, init: GaussianSum) -> SolveResult:
-        if self.perms is not None:
-            sol = minimize_projected_gaussian_sum(
-                H,
-                init,
-                self.perms,
-                weights=self.weights,
-                spin_flip=self.spin_flip,
-                strategy="boutin_bauer",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                target_branches=self.target_branches,
-                seed=self.seed,
-                grow_every=self.grow_every,
-                perturb_scale=self.perturb_scale,
-                bb_eps=self.bb_eps,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        else:
-            sol = minimize_gaussian_sum(
-                H,
-                init,
-                strategy="boutin_bauer",
-                tol=self.tol,
-                max_steps=self.max_steps,
-                rtol=self.rtol,
-                lr=self.lr,
-                reorth_fn=self.reorth_fn,
-                target_branches=self.target_branches,
-                seed=self.seed,
-                grow_every=self.grow_every,
-                perturb_scale=self.perturb_scale,
-                bb_eps=self.bb_eps,
-                chunk_size=self.chunk_size,
-                saddle_checks=self.saddle_checks,
-            )
-        return sol
-
-    def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
-        raise TypeError(
-            "BoutinBauer operates on a Hamiltonian `H` and `GaussianSum`; call "
-            "`minimizers.minimize(H, gsum, solver=BoutinBauer(...))` or `solver.minimize_state(H, gsum)`."
-        )
 
 
 __all__ = [
     "BoutinBauer",
+    "GaussianSumMinimizer",
     "GreedyFED",
     "VarPro",
-    "_border_hermitian",
+    "border_hermitian",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
     "minimize_projected_gaussian_sum",

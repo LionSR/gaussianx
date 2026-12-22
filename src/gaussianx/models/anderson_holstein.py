@@ -364,7 +364,7 @@ class AndersonHolsteinState(EnergyState):
         if real_time:
             # Exact Lagrangian/symplectic projection: (-Im G) dlam/dt = f_perp / 2,
             # with Im G = <P_c^2> sigma -> dlam/dt = sigma f_perp / (2 <P_c^2>).
-            # Smooth Tikhonov weight preserves exact energy conservation f_perp^T dlam/dt == 0!
+            # Smooth Tikhonov weight preserves exact energy conservation f_perp^T dlam/dt == 0
             inv_2pc2 = pc2 / (2.0 * (pc2 * pc2 + reg * reg))
             dlm = inv_2pc2 * bosons.apply_sigma(f_perp, axis=0)
         else:
@@ -524,10 +524,7 @@ class AndersonHolsteinHamiltonian:
 
     @property
     def unitary(self) -> AndersonParity:
-        return AndersonParity(
-            theta_f=jnp.asarray(math.pi, dtype=self.gamma.dtype),
-            sector_sign=self.gamma,
-        )
+        return AndersonParity(sector_sign=self.gamma)
 
     def with_static_frame(self, static_frame: bool = True) -> AndersonHolsteinHamiltonian:
         """Return a copy with moving-frame polaron evolution disabled (`static_frame=True`) or enabled."""
@@ -745,20 +742,6 @@ class AndersonHolsteinHamiltonian:
         r"""Exact lab-frame impurity spin polarization $\langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
         return self.unitary.impurity_mz(state.Gamma_f)
 
-    def phonon_quadratures(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact lab-frame phonon quadratures $(\langle x \rangle, \langle p \rangle)^{\mathsf{T}} = \Delta_R - 2(n_0 - \langle n_d \rangle)\sigma\boldsymbol{\lambda}$."""
-        p_f = self._pf_expect_from_gamma(state.Gamma_f)
-        q0 = (self.n_0 - 1.0) - self.gamma * p_f
-        return state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
-
-    def phonon_displacement(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact lab-frame phonon displacement $\langle X \rangle = \langle b^\dagger + b \rangle$."""
-        return self.phonon_quadratures(state)[0]
-
-    def phonon_momentum(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact lab-frame phonon momentum $\langle P \rangle = i\langle b^\dagger - b \rangle$."""
-        return self.phonon_quadratures(state)[1]
-
     def phonon_number(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame phonon occupation $\langle b^\dagger b \rangle$ including polaron-cloud fluctuations."""
         n_m = self.n_modes
@@ -773,16 +756,6 @@ class AndersonHolsteinHamiltonian:
             + pc2 * jnp.dot(state.lam, state.lam)
         )
 
-    def lead_occupations(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        r"""Return $(\langle N_L \rangle, \langle N_R \rangle)$, the total electron numbers in the left and right leads."""
-        n_m = self.n_modes
-        L = self.n_bath
-        rho = state.Gamma_f[n_m:, n_m:]
-        n_site = jnp.real(jnp.diagonal(rho[1 : 1 + L, 1 : 1 + L]) + jnp.diagonal(rho[1 + L :, 1 + L :]))
-        if self.n_left > 0:
-            return jnp.sum(n_site[: self.n_left]), jnp.sum(n_site[self.n_left :])
-        return jnp.sum(n_site), jnp.zeros((), dtype=n_site.dtype)
-
     def spin_numbers(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
         r"""Exact total spin-resolved electron numbers $(\langle N_\uparrow \rangle, \langle N_\downarrow \rangle)$ (`1904.00932` Eq. 51)."""
         n_m = self.n_modes
@@ -794,11 +767,6 @@ class AndersonHolsteinHamiltonian:
         n_up = 0.5 * (1.0 + self.gamma * p_z_re) + n_bath_up
         n_dn = 0.5 * (1.0 - self.gamma * p_z_re) + self.gamma * p_f_re + n_bath_dn
         return n_up, n_dn
-
-    def total_electron_number(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact total electron number $\langle N_{\mathrm{tot}} \rangle = \langle n_d \rangle + \langle N_L \rangle + \langle N_R \rangle$."""
-        N_L, N_R = self.lead_occupations(state)
-        return self.impurity_occupancy(state) + N_L + N_R
 
     def lead_currents(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
         r"""Exact lab-frame particle currents $(I_L, I_R)$ flowing from left to right.
@@ -816,21 +784,6 @@ class AndersonHolsteinHamiltonian:
         r"""Symmetrized L $\to$ R particle current $\frac{1}{2}(I_L + I_R)$ (or $I_L$ for a single lead)."""
         I_L, I_R = self.lead_currents(state)
         return 0.5 * (I_L + I_R) if self.has_right_lead else I_L
-
-    def effective_parameters(self, state: AndersonHolsteinState) -> dict[str, Array]:
-        r"""Return polaron-renormalized $\tilde{\varepsilon}_d$, $\tilde{U}$, Franck–Condon factor, $\alpha$, and $V_{\mathrm{eff},L/R}$."""
-        lm = state.lam
-        kappa = self.omega_b * jnp.dot(lm, lm) - 2.0 * self.g * lm[1]
-        alpha = jnp.dot(lm, state.Gamma_b @ lm)
-        fc = jnp.exp(-0.5 * alpha)
-        return {
-            "eps_tilde": self.eps_d - (2.0 * self.n_0 - 1.0) * kappa,
-            "U_tilde": self.U + 2.0 * kappa,
-            "alpha": alpha,
-            "fc_factor": fc,
-            "V_eff_L": self.V_L * fc,
-            "V_eff_R": self.V_R * fc,
-        }
 
     def observables(self, state: AndersonHolsteinState) -> AndersonHolsteinObservables:
         """Compute all physical laboratory-frame observables in one parity-kernel pass."""
@@ -1212,7 +1165,7 @@ def unfold_even_to_two_leads(
     L2 = 2 * L_eff
     n_2 = 1 + 2 * L2
     G_eo = np.zeros((2 * n_2, 2 * n_2), dtype=Gf_e.dtype)
-    idx_e = list(range(0, n_e)) + list(range(n_2, n_2 + n_e))
+    idx_e = list(range(n_e)) + list(range(n_2, n_2 + n_e))
     G_eo[np.ix_(idx_e, idx_e)] = Gf_e
     for spin_off in (0, L_eff):
         s0 = n_e + spin_off
@@ -1571,6 +1524,46 @@ def evolve_anderson_holstein(
 # ---------------------------------------------------------------------------
 
 
+def _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, space: fock.ProductSpace) -> OperatorSum:
+    r"""Unbiased Hamiltonian on fermions (dot at site 0) times one phonon, with dot coupling $-g x (n_d - n_0)$."""
+    omega_b, linear = jnp.asarray(omega_b, dtype=jnp.float64), jnp.asarray(g * n_0, dtype=jnp.float64)
+    H_f = OperatorSum(
+        (
+            fermion_quadratic_word(h_full, kind="fermion_hopping", sector="fermion"),
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=u_vec),
+        ),
+        constant=0.0,
+        sector="fermion",
+    )
+    H_b = boson_quadratic_word(omega_b[None, None], kind="boson_hopping") + boson_linear_word(
+        jnp.stack([linear, jnp.zeros_like(linear)]), kind="boson_quadrature_linear"
+    )
+    G_ep = jnp.zeros((1, u_vec.shape[0]), dtype=jnp.float64).at[0, 0].set(-g)
+    return (
+        factor_word(0, H_f, sector=space.sector)
+        + factor_word(1, H_b, sector=space.sector)
+        + bose_fermi_density_word(G_ep)
+    )
+
+
+def _fock_phonon_operators(space: fock.ProductSpace) -> tuple[fock.FockOperator, ...]:
+    r"""Matrix-free $x$, $p$ and $n_b$ of the phonon, the second factor of `space`."""
+    words = (
+        boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear"),
+        boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear"),
+        boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping"),
+    )
+    return tuple(fock.compile_operator(factor_word(1, w, sector=space.sector), space, mode="matvec") for w in words)
+
+
+def _fock_fermion_diagonals(space: fock.FermionFock, L_lead: int) -> Array:
+    r"""Rows $n_d$, $n_{d\uparrow} n_{d\downarrow}$, $n_{d\uparrow} - n_{d\downarrow}$, $N_L$, $N_R$ on the basis states of `space`."""
+    down, up = jnp.split(space.occupations, 2, axis=1)
+    sites = down + up
+    N_L, N_R = jnp.sum(sites[:, 1 : 1 + L_lead], axis=1), jnp.sum(sites[:, 1 + L_lead :], axis=1)
+    return jnp.stack((sites[:, 0], up[:, 0] * down[:, 0], up[:, 0] - down[:, 0], N_L, N_R))
+
+
 @partial(
     jax.jit,
     static_argnames=("L_lead", "n_ph_max", "n_particles", "bias_mode"),
@@ -1604,35 +1597,11 @@ def _evolve_anderson_holstein_fock_ed_jit(
     b_space = fock.BosonFock(1, n_ph_max)
     prod_space = fock.ProductSpace((f_space, b_space))
 
-    H_f_sum = OperatorSum(
-        (
-            fermion_quadratic_word(h_full, kind="fermion_hopping", sector="fermion"),
-            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=u_vec),
-        ),
-        constant=0.0,
-        sector="fermion",
+    H0_op = fock.compile_operator(
+        _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, prod_space), prod_space, mode="matvec"
     )
-    H_b_sum = boson_quadratic_word(
-        omega_b[None, None], kind="boson_hopping"
-    ) + boson_linear_word(
-        jnp.stack([g * n_0, jnp.zeros((), dtype=g.dtype)]), kind="boson_quadrature_linear"
-    )
-    G_ep = jnp.zeros((1, n_sites), dtype=g.dtype).at[0, 0].set(-g)
-    H0_sum = (
-        factor_word(0, H_f_sum, sector=prod_space.sector)
-        + factor_word(1, H_b_sum, sector=prod_space.sector)
-        + bose_fermi_density_word(G_ep)
-    )
-    H0_op = fock.compile_operator(H0_sum, prod_space, mode="matvec")
 
-    def _factor_op(idx: int, word: OperatorWord | OperatorSum) -> fock.FockOperator:
-        return fock.compile_operator(
-            factor_word(idx, word, sector=prod_space.sector), prod_space, mode="matvec"
-        )
-
-    x_op = _factor_op(1, boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear"))
-    p_op = _factor_op(1, boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear"))
-    nb_op = _factor_op(1, boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping"))
+    x_op, p_op, nb_op = _fock_phonon_operators(prod_space)
 
     def _current_op(contact: int, amp: Array) -> fock.FockOperator:
         h_c = (
@@ -1642,18 +1611,15 @@ def _evolve_anderson_holstein_fock_ed_jit(
             .at[contact, 0]
             .set(jnp.conj(amp))
         )
-        return _factor_op(0, fermion_quadratic_word(h_c, kind="fermion_hopping", sector="fermion"))
+        word = fermion_quadratic_word(h_c, kind="fermion_hopping", sector="fermion")
+        return fock.compile_operator(factor_word(0, word, sector=prod_space.sector), prod_space, mode="matvec")
 
     IL_op = _current_op(j_L_site, -1j * V_L.astype(jnp.complex128))
     IR_op = _current_op(j_R_site, 1j * v_right.astype(jnp.complex128))
 
     dim_f = f_space.dim
-    occ_f = f_space.occupations
-    n_d_dn, n_d_up = occ_f[:, 0], occ_f[:, n_sites]
-    n_d_f = n_d_up + n_d_dn
-    NL_f = jnp.sum(occ_f[:, 1 : 1 + L_lead] + occ_f[:, n_sites + 1 : n_sites + 1 + L_lead], axis=1)
-    NR_f = jnp.sum(occ_f[:, 1 + L_lead : n_sites] + occ_f[:, n_sites + 1 + L_lead :], axis=1)
-    diag_f_table = jnp.stack((n_d_f, n_d_up * n_d_dn, n_d_up - n_d_dn, NL_f, NR_f), axis=0)
+    diag_f_table = _fock_fermion_diagonals(f_space, L_lead)
+    NL_f, NR_f = diag_f_table[3], diag_f_table[4]
     bias_f = -NR_f if bias_mode == "right" else 0.5 * (NL_f - NR_f)
     bias_diag = jnp.repeat(bias_f, n_ph_max)
 
@@ -1747,29 +1713,11 @@ def exact_anderson_holstein_fock_ed(
     z_sites = jnp.zeros_like(h_base)
     h_full = jnp.block([[h_base.at[0, 0].set(eps_d + hz), z_sites], [z_sites, h_base.at[0, 0].set(eps_d - hz)]])
     u_vec = jnp.zeros((n_sites,), dtype=jnp.float64).at[0].set(U)
-    H_f_sum = OperatorSum(
-        (
-            fermion_quadratic_word(h_full, kind="fermion_hopping", sector="fermion"),
-            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=u_vec),
-        ),
-        constant=0.0,
-        sector="fermion",
-    )
     b_space = fock.BosonFock(1, n_ph_max)
-    H_b_sum = boson_quadratic_word(
-        jnp.asarray([[omega_b]], dtype=jnp.float64), kind="boson_hopping"
-    ) + boson_linear_word(
-        jnp.asarray([g * n_0, 0.0], dtype=jnp.float64), kind="boson_quadrature_linear"
-    )
-    G_ep = jnp.zeros((1, n_sites), dtype=jnp.float64).at[0, 0].set(-g)
 
     def _compile_and_solve(f_sp: fock.FermionFock):
         p_sp = fock.ProductSpace((f_sp, b_space))
-        H0_sum = (
-            factor_word(0, H_f_sum, sector=p_sp.sector)
-            + factor_word(1, H_b_sum, sector=p_sp.sector)
-            + bose_fermi_density_word(G_ep)
-        )
+        H0_sum = _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, p_sp)
         H0_compiled = fock.compile_operator(H0_sum, p_sp, mode="auto")
         e_val, ket = fock.ground_state(H0_compiled)
         return f_sp, p_sp, H0_compiled, e_val, ket.astype(jnp.complex128)
@@ -1792,21 +1740,9 @@ def exact_anderson_holstein_fock_ed(
         )
 
     dim_f = f_space.dim
-    occ_f = f_space.occupations
-    n_d_dn, n_d_up = occ_f[:, 0], occ_f[:, n_sites]
-    n_d_f = n_d_up + n_d_dn
-    NL_f = jnp.sum(occ_f[:, 1 : 1 + L_lead] + occ_f[:, n_sites + 1 : n_sites + 1 + L_lead], axis=1)
-    NR_f = jnp.sum(occ_f[:, 1 + L_lead : n_sites] + occ_f[:, n_sites + 1 + L_lead :], axis=1)
-    diag_f_table = jnp.stack((n_d_f, n_d_up * n_d_dn, n_d_up - n_d_dn, NL_f, NR_f), axis=0)
+    diag_f_table = _fock_fermion_diagonals(f_space, L_lead)
 
-    def _factor_op(idx: int, word: OperatorWord | OperatorSum) -> fock.FockOperator:
-        return fock.compile_operator(
-            factor_word(idx, word, sector=prod_space.sector), prod_space, mode="matvec"
-        )
-
-    x_op = _factor_op(1, boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear"))
-    p_op = _factor_op(1, boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear"))
-    nb_op = _factor_op(1, boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping"))
+    x_op, p_op, nb_op = _fock_phonon_operators(prod_space)
 
     if n_steps <= 0:
         p_f0 = jnp.sum(jnp.abs(psi0.reshape(dim_f, n_ph_max)) ** 2, axis=1)

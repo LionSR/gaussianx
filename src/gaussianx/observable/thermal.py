@@ -33,6 +33,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 import numpy as np
+import optimistix as optx
 
 from .. import driver
 from .._jit import kernel_callback
@@ -1184,8 +1185,6 @@ def match_charge(
     implements the grand-canonical average of
     [Gros](https://arxiv.org/abs/cond-mat/9511113).
     """
-    import optimistix as optx
-
     logs = jnp.asarray(sectors.log_z, dtype=jnp.result_type(sectors.log_z, 1.))
     if logs.ndim != (1 if weights is None else 2) or not logs.size or (
             jnp.shape(charges) != logs.shape[-1:] or jnp.ndim(target)):

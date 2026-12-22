@@ -601,7 +601,7 @@ def _csv_cell(x: float, spec: str = ".9f") -> str:
     return format(x, spec) if np.isfinite(x) else ""
 
 
-def _export_csvs(d1: dict, d2: dict, d3: dict) -> None:
+def _export_csvs(d2: dict, d3: dict) -> None:
     bath = _compressed_bath_bounds(d2["sizes"], d2["couplings"])
     best = _lowest_upper_bound(d2, bath)
     rows = []
@@ -680,7 +680,7 @@ def _run_suite(cfg: BravyiGossetSuiteConfig, run: Run) -> None:
             metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             print("  " + ", ".join(f"{k}={v:.6g}" for k, v in stage_metrics.items()), flush=True)
 
-        _export_csvs(*(data[stage] for stage in STAGES))
+        _export_csvs(data["fig2"], data["fig3"])
         plot_all(*(data[stage] for stage in STAGES))
         run.save_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
 

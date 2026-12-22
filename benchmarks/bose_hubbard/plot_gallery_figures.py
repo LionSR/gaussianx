@@ -24,7 +24,7 @@ from matplotlib.gridspec import GridSpec
 
 matplotlib.use("Agg")
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
 from gaussianx.experiment import read_rows
@@ -238,7 +238,7 @@ def _compute_fig5_data() -> tuple[dict[tuple[int, str], dict], dict[tuple[int, s
     for dim, shape, kxs, w_max, eta_map in specs:
         Lx = shape[0]
         t0 = time.perf_counter()
-        eps = bh.dispersion_cubic(shape, mu=0.0, J=1.0)
+        eps = lattice.dispersion_cubic(shape, mu=0.0, J=1.0)
         st = bh.solve_bloch(eps, shape, U=U, T=0.0)
 
         w_map = np.linspace(0.05, w_max, 140)

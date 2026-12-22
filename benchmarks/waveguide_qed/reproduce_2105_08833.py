@@ -61,6 +61,7 @@ from gaussianx.experiment import (
     peak_rss_bytes,
 )
 from gaussianx.models import waveguide_qed as wq
+from gaussianx.transformations.asymptotic_decoupling import gaussian_convolved_potential
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
@@ -268,14 +269,14 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         for gs in g_samples:
             x2 = float(veff_ad(jnp.asarray(gs)))
             prof_d10[gs] = np.asarray(
-                wq.waveguide_effective_potential(
+                gaussian_convolved_potential(
                     lambda q: 0.5 * (1.0 - (q / 1.0) ** 2) ** 2,
                     jnp.asarray(q_prof),
                     x2,
                 )
             )
             prof_d06[gs] = np.asarray(
-                wq.waveguide_effective_potential(
+                gaussian_convolved_potential(
                     lambda q: 0.5 * (1.0 - (q / 0.6) ** 2) ** 2,
                     jnp.asarray(q_prof),
                     x2,
@@ -490,7 +491,7 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
 
         # --- Fig. 10 (fig_nc): Convergence vs N_c = 0..4 across 6 couplings ---
         nc_couplings = (0.1, 0.5, 1.0, 5.0, 10.0, 50.0)
-        nc_vals = list(range(0, task.nc_max + 1))
+        nc_vals = list(range(task.nc_max + 1))
         n_lvls = 7
         nc_ex = np.zeros((len(nc_couplings), len(nc_vals), n_lvls))
         for j, nc in enumerate(nc_vals):
@@ -1489,7 +1490,7 @@ def _plot_all(static_run, spec_run, quench_run, scat_run, cutoff_runs) -> float:
         _save_fig_and_webp(fig, "repro_2105_fig_nc")
         plt.close(fig)
 
-    # 9. repro_2105_scattering_continuum (clean 2x2 grid with ZERO overlapping insets!)
+    # 9. repro_2105_scattering_continuum (clean 2x2 grid with zero overlapping insets)
     with plotting.style():
         fig, axes = plt.subplots(2, 2, figsize=(9.6, 6.8))
 

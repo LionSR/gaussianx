@@ -22,15 +22,15 @@ from ...geometry.manifolds import (
     wirtinger_to_euc,
 )
 from ...geometry.tangent import qr_orthonormalize as _qr_orthonormalize
-from .._base import _PureState
+from .._base import PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 from ..slater import SpinSlater
-from .branches import _coherent_eye_like, _extract_boson_moments
+from .branches import coherent_eye_like, boson_moments
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SlaterKet(_PureState):
+class SlaterKet(PureState):
     r"""Oriented fixed-particle-number spinless Slater determinant ket.
 
     Encodes the normalized ket
@@ -115,7 +115,7 @@ class SlaterKet(_PureState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class HFBKet(_PureState):
+class HFBKet(PureState):
     r"""Oriented paired HFB / Bogoliubov fermionic Gaussian ket in canonical Robledo gauge.
 
     Stores Bogoliubov blocks `U` and `V` of shape `(..., N, N)` forming the unitary
@@ -212,12 +212,12 @@ def branch_overlap(a: Any, b: Any) -> Array:
     if isinstance(a, (BosonKet, Coherent, BosonGaussian)) and isinstance(
         b, (BosonKet, Coherent, BosonGaussian)
     ):
-        da, Ga, pa, ca = _extract_boson_moments(a)
-        db, Gb, pb, cb = _extract_boson_moments(b)
+        da, Ga, pa, ca = boson_moments(a)
+        db, Gb, pb, cb = boson_moments(b)
         if ca and cb:
             return overlap.coherent_amplitude(da, db, pa, pb)
-        Ga_full = _coherent_eye_like(da) if ca else Ga
-        Gb_full = _coherent_eye_like(db) if cb else Gb
+        Ga_full = coherent_eye_like(da) if ca else Ga
+        Gb_full = coherent_eye_like(db) if cb else Gb
         return overlap.amplitude(da, Ga_full, db, Gb_full, pa, pb)
 
     if isinstance(a, SlaterKet) and isinstance(b, SlaterKet):

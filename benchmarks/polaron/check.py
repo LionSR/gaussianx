@@ -115,7 +115,7 @@ def quench():
     @functools.partial(jax.jit, static_argnames=("ssh", "steps"))
     def evolve(k, ssh, steps):
         dts = jnp.full((1, steps), 0.5 / steps)
-        step = lambda state, dt: dynamics.rk4_step(rhs, state, dt, k, ssh)  # noqa: E731
+        step = lambda state, dt: dynamics.rk4_step(rhs, state, dt, k, ssh)
         return dynamics.record_steps(step, initial, dts, lambda state: ())[0]
 
     E = jax.jit(llp.energy)

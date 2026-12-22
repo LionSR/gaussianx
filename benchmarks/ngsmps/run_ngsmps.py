@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import math
 import time
+from copy import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -293,34 +294,34 @@ def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
         }
 
 
-def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
+def _backend_2x6(cfg: CylinderCrossover2x6 | BondConvergence2x6):
+    """Half-filled matrix-product backend with the sites in snake order."""
     from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
 
+    n_half = cfg.Lx * cfg.Ly // 2
+    config = QuimbMPSConfig(
+        max_bond=cfg.max_bond,
+        cutoff=1e-10,
+        mpo_cutoff=1e-9,
+        max_sweeps=8,
+        dmrg_tol=cfg.tol,
+        penalty=cfg.penalty,
+        max_number_var=1e-4,
+        local_eig_tol=1e-6,
+        local_eig_ncv=12,
+        site_order=snake_order_2d(cfg.Lx, cfg.Ly),
+    )
+    return QuimbMPSBackend(2 * n_half, n_half, n_half, config=config)
+
+
+def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
     with jax.enable_x64():
         N = cfg.Lx * cfg.Ly
-        n_half = N // 2
         g = math.sqrt(cfg.lam * cfg.omega)
         t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
-        order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
-        mps_be = QuimbMPSBackend(
-            N,
-            n_half,
-            n_half,
-            config=QuimbMPSConfig(
-                max_bond=cfg.max_bond,
-                cutoff=1e-10,
-                mpo_cutoff=1e-9,
-                max_sweeps=8,
-                dmrg_tol=cfg.tol,
-                penalty=cfg.penalty,
-                max_number_var=1e-4,
-                local_eig_tol=1e-6,
-                local_eig_ncv=12,
-                site_order=order,
-            ),
-        )
+        mps_be = _backend_2x6(cfg)
         # Multi-start across the retarded crossover window [1.4, 2.3]
         use_multi = 1.4 <= cfg.lam <= 2.3
         init_frac = None if use_multi else (0.15 if cfg.lam < 1.4 else 0.92)
@@ -354,33 +355,13 @@ def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
 
 
 def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
-
     with jax.enable_x64():
         N = cfg.Lx * cfg.Ly
-        n_half = N // 2
         g = math.sqrt(cfg.lam * cfg.omega)
         t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
-        order = snake_order_2d(cfg.Lx, cfg.Ly)
 
         t0 = time.perf_counter()
-        mps_be = QuimbMPSBackend(
-            N,
-            n_half,
-            n_half,
-            config=QuimbMPSConfig(
-                max_bond=cfg.max_bond,
-                cutoff=1e-10,
-                mpo_cutoff=1e-9,
-                max_sweeps=8,
-                dmrg_tol=cfg.tol,
-                penalty=cfg.penalty,
-                max_number_var=1e-4,
-                local_eig_tol=1e-6,
-                local_eig_ncv=12,
-                site_order=order,
-            ),
-        )
+        mps_be = _backend_2x6(cfg)
 
         if cfg.ansatz == "full_lf":
             # Static full Lang–Firsov frame: W_x = (g / omega) * I, vacuum phonons
@@ -393,15 +374,7 @@ def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
             H_eff = EffectiveHubbardHamiltonian.from_weyl(
                 weyl, Delta_R, Gamma_b, t_bare, K, K, B_x, U=cfg.U, subtract_zpe=True
             )
-            H_eff = EffectiveHubbardHamiltonian(
-                t_mat=H_eff.t_mat,
-                U=H_eff.U,
-                h_n=H_eff.h_n,
-                V_nn=H_eff.V_nn,
-                const_shift=H_eff.const_shift,
-                peierls_omega=None,
-            )
-            m_st, mom = mps_be.solve_ground(H_eff, tol=cfg.tol)
+            m_st, mom = mps_be.solve_ground(replace(H_eff, peierls_omega=None), tol=cfg.tol)
             energy = float(mom.energy)
             iters = 1
             obs = measure_realspace_observables(
@@ -687,7 +660,7 @@ def plot_figure(
 
 
 # ---------------------------------------------------------------------------
-# Suite runner (CLI entrypoint via gaussianx.experiment.run_cli — ZERO argparse!)
+# Suite runner
 # ---------------------------------------------------------------------------
 
 

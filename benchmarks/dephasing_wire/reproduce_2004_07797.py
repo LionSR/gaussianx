@@ -420,7 +420,7 @@ def compute_figS3_ngmap(n_sse_max: int) -> tuple[dict[str, np.ndarray], dict[str
     n0_ex_np = np.asarray(d_ex[:, 0])
     win_idx = np.array([(x % N) for x in range(-l_win, l_win + 1)])
     pi_win_ex = np.asarray(pi_ex)[:, win_idx[:, None], win_idx[None, :]]
-    # Spectral 2-norm (matching MATLAB norm(M) in published Fig. S3b!) & Frobenius norm
+    # Spectral 2-norm (matching MATLAB norm(M) in published Fig. S3b) & Frobenius norm
     spec_norm_ex = np.array([np.linalg.norm(m, ord=2) for m in pi_win_ex])
     frob_norm_ex = np.sqrt(np.sum(pi_win_ex**2, axis=(-2, -1)))
     pi_map_t10 = pi_win_ex[-1]

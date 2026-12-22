@@ -18,11 +18,12 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
+from ...geometry.tangent import symmetric_function
 from ...lattice import circulant_matrix
-from ...solvers import SolveResult
+from ...results import SolveResult
 from ...transformations import lang_firsov
 from . import _iteration
-from ._blocks import _function, _modes, _occupation, _symmetric, _variances
+from ._blocks import _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
 
@@ -83,8 +84,8 @@ def reference(state: State, model: Model, T: float) -> Reference:
     h, Delta, K_p = state.h, state.Delta, state.K_p
     beta = 1 / jnp.where(T == 0, 1.0, T)
     bdg = jnp.block([[h, Delta], [Delta, -h.T]])
-    e, occupation = _function(_occupation, bdg, beta, T)
-    k, (X, P) = _function(_variances, K_p, beta, model.omega_b, T)
+    e, occupation = symmetric_function(_occupation, bdg, beta, T)
+    k, (X, P) = symmetric_function(_variances, K_p, beta, model.omega_b, T)
     D_b = _modes(k, model.omega_b, beta, T)[2]
     # Only the upper rows of ⟨(c↑, c↓†)(c↑, c↓†)†⟩ are needed.
     z, x = jnp.split(occupation[: h.shape[0]], 2, axis=1)

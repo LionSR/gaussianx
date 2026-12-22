@@ -94,11 +94,12 @@ def unwrap_fock_state(
     return ref, U, L, n_dn, n_up
 
 
-def _extract_hubbard_parts(
+def hubbard_parts(
     H: Hubbard,
     n_sites: int,
     edges: Array | None,
 ) -> tuple[Array, Array, Array, Array, Array]:
+    """Return `(hopping, edges, t_edge, onsite, U)`, with the nonzero bonds as `edges` when none are given."""
     h = jnp.asarray(H.hopping)
     if h.shape != (n_sites, n_sites):
         raise ValueError(
@@ -279,7 +280,7 @@ def hamiltonian_action(
     negative control.
     """
     ref, U, L, n_dn, n_up = unwrap_fock_state(state)
-    _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
+    _, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
     def _one(sd: Array, su: Array, ad: Array | None, au: Array | None) -> tuple[Array, Array]:
@@ -343,7 +344,7 @@ def local_energy(
     $R_\uparrow(d)$ and $\chi(d)$ across down-spin hops.
     """
     ref, U, L, n_dn, n_up = unwrap_fock_state(state)
-    _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
+    _, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
     is_sym = isinstance(U, SpinSymmetricControlLayer)
 
@@ -419,7 +420,7 @@ def down_marginal_energy(
       times $e^{i(\chi(d') - \chi(d))}$.
     """
     ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=(SpinControlledRotation,))
-    h, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
+    h, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
     d = jnp.asarray(d_bits, dtype=jnp.int32)
@@ -453,7 +454,7 @@ def down_marginal_energy(
         if E == 0 or n_dn == 0 or n_dn == L:
             return total
 
-        dn_valid, _, _, dn_me, dn_bits, dn_idx = fock_slater._single_spin_hops(
+        dn_valid, _, _, dn_me, dn_bits, dn_idx = fock_slater.single_spin_hops(
             d_row, edges_arr, t_edge, n_dn
         )
         d_idx = fock_slater.bits_to_indices(d_row, n_dn)
@@ -577,8 +578,8 @@ def atomic_mott_reference(
     if h.ndim != 2 or h.shape[0] != h.shape[1]:
         raise ValueError(f"Expected square 2D Hubbard hopping matrix, got shape {h.shape}.")
     L = h.shape[0]
-    nd = canonical._validate_count(n_dn, L, name="n_dn")
-    nu = canonical._validate_count(n_up, L, name="n_up")
+    nd = canonical.validate_count(n_dn, L, name="n_dn")
+    nu = canonical.validate_count(n_up, L, name="n_up")
 
     T_raw = jnp.asarray(T)
     if jnp.iscomplexobj(T_raw) or T_raw.ndim != 0:

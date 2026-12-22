@@ -443,7 +443,7 @@ def _run_tv_thermal(
         sol_best = opt_fn(cand_fresh, T_arr)
 
         # Candidate 2 (if M > 1): warm-start from converged M/2 mixture + new excited determinants
-        # Guarantees monotonic decrease F_M <= F_{M/2} even at low temperatures!
+        # Guarantees monotonic decrease F_M <= F_{M/2} even at low temperatures
         if prev_mix is not None and prev_mix.n_branches < M:
             m_prev = prev_mix.n_branches
             n_add = M - m_prev
@@ -693,7 +693,7 @@ def _run_hubbard_2d(
                 assert prev_state is not None
                 existing = [prev_state.branch(i) for i in range(prev_state.n_branches)]
                 extra = []
-                # Distinct translation-inequivalent bond excitations for k=0 VAP!
+                # Distinct translation-inequivalent bond excitations for k=0 VAP
                 vap_bonds = (
                     [(0, 1), (0, 4), (0, 5), (0, 2), (0, 6), (0, 3), (0, 7)]
                     if (Lx, Ly) == (2, 4)

@@ -344,7 +344,7 @@ def test_criterion1_pfaffian_and_thouless_overlaps_through_nodes(complex_, n_zer
         if eps == 0.0 and n_zero_pairs == 2:
             assert abs(o0) < 1e-14 and abs(o1) < 1e-14 and abs(o2) > 1e-3
 
-    # 3. thouless_overlap(F, G(t)) on full skew matrices (n=5 odd modes, rotated dense skew basis!)
+    # 3. thouless_overlap(F, G(t)) on full skew matrices (n=5 odd modes, rotated dense skew basis)
     n = 5
     U5 = np.asarray(_random_unitary(rng, n, complex_entries=complex_))
     f_pair = np.array([1.6, 1.1], dtype=dtype)
@@ -518,8 +518,8 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     # Exact 2-site Hubbard dimer:
     # U(alpha)|+,+> = cos(alpha)(|0,0>+|1,1>)/sqrt(2) + sin(alpha)(|0,1>+|1,0>)/sqrt(2)
     # E(alpha) = U cos^2(alpha) - 2t sin(2 alpha), dE/dalpha = -U sin(2 alpha) - 4t cos(2 alpha).
-    # At alpha* = pi/2: |0,0> and |1,1> are EXACT MOVING NODES (psi = 0, dpsi = -1/sqrt(2), Hpsi = -sqrt(2) t != 0),
-    # exact force is +4t = +4.0, and exact <H^2> = 4 t^2 = 4.0!
+    # At alpha* = pi/2: |0,0> and |1,1> are exact moving nodes (psi = 0, dpsi = -1/sqrt(2), Hpsi = -sqrt(2) t != 0),
+    # exact force is +4t = +4.0, and exact <H^2> = 4 t^2 = 4.0
     t_val, U_val = 1.0, 4.0
     H_dimer = operator.Hubbard(jnp.array([[0.0, -t_val], [-t_val, 0.0]], dtype=jnp.float64), U_val)
     bonding = jnp.array([[1.0], [1.0]], dtype=jnp.float64) / math.sqrt(2.0)
@@ -533,7 +533,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     exact_force_node = 4.0 * t_val
     exact_H2_node = 4.0 * (t_val**2)
 
-    # Active Born support at alpha* = pi/2: ONLY |0,1> and |1,0> (|0,0> and |1,1> have zero probability!)
+    # Active Born support at alpha* = pi/2: only |0,1> and |1,0> (|0,0> and |1,1> have zero probability)
     active_sup = FockSamples(
         s_dn_idx=jnp.array([[0], [1]], dtype=jnp.int32),
         s_up_idx=jnp.array([[1], [0]], dtype=jnp.int32),
@@ -567,7 +567,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
     assert_allclose(imp_node.ess, 2.0, atol=1e-13)
 
     # 4. Near-node variance blowup scaling: as delta -> 0, covariance force_var diverges as ~1/delta^2,
-    #    while sampled connected-ket force_var stays O(1) bounded (also verifies outer jax.jit compatibility)!
+    #    while sampled connected-ket force_var stays O(1) bounded (also verifies outer jax.jit compatibility)
     @jax.jit
     def _eval_near_node(a):
         st_a = dimer_state_fn(a)
@@ -592,7 +592,7 @@ def test_criterion2_moving_fock_node_divergence_and_division_free_recovery():
         ck_vars.append(float(k_res.force_var[0]))
 
     # Covariance variance grows by ~100x per decade in delta (>1e7 at delta=1e-4),
-    # while connected-ket variance converges to the exact finite limit 4*U^2 = 64.0!
+    # while connected-ket variance converges to the exact finite limit 4*U^2 = 64.0
     assert cov_vars[-1] > 1e7
     assert cov_vars[-1] / cov_vars[0] > 1e5
     assert max(ck_vars) < 100.0
@@ -624,8 +624,8 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
     V_up = _random_unitary(rng, L, complex_entries=False)
     sl_ref = vqs.SpinSlater(down=V_dn[:, :1], up=V_up[:, :1])
 
-    # Parameter 0 rotates up orbitals ONLY when down-spin occupies site 0 (d = [1, 0, 0]).
-    # Parameter 1 rotates up orbitals ONLY when down-spin occupies site 2 (d = [0, 0, 1]).
+    # Parameter 0 rotates up orbitals only when down-spin occupies site 0 (d = [1, 0, 0]).
+    # Parameter 1 rotates up orbitals only when down-spin occupies site 2 (d = [0, 0, 1]).
     J01 = jnp.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=jnp.float64)
     J12 = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]], dtype=jnp.float64)
 
@@ -641,7 +641,7 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
     amps_full = st0.transformation.amplitude(st0.reference, full_sup.s_dn_idx, full_sup.s_up_idx)
     probs_full = jnp.abs(amps_full) ** 2
 
-    # Partial sampled support: ONLY configurations with down-spin at site 0 or 1 (omits site 2!)
+    # Partial sampled support: only configurations with down-spin at site 0 or 1 (omits site 2)
     keep = full_sup.s_dn_idx[:, 0] != 2
     partial_probs = probs_full[keep]
     partial_probs = partial_probs / jnp.sum(partial_probs)
@@ -651,8 +651,8 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
         weights=partial_probs,
     )
 
-    # Sampled log-score for parameter 1 is FINITE and IDENTICALLY ZERO on every sampled config,
-    # so covariance force returns 0.0 while true full-support force in direction 1 is nonzero!
+    # Sampled log-score for parameter 1 is finite and identically zero on every sampled config,
+    # so covariance force returns 0.0 while true full-support force in direction 1 is nonzero
     cov_partial, ck_full = jax.jit(
         lambda p: (
             fock_covariance_force(H, state_fn, p, partial_samp),

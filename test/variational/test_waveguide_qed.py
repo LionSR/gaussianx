@@ -11,6 +11,7 @@ import pytest
 
 from gaussianx import fock
 from gaussianx.models import waveguide_qed as wq
+from gaussianx.transformations.asymptotic_decoupling import gaussian_convolved_potential
 
 
 def test_exact_harmonic_polariton_and_gauge_invariance():
@@ -128,12 +129,12 @@ def test_effective_potential_gauss_hermite_and_barrier_collapse():
         V_fn = lambda q: v * (1.0 - (q / d) ** 2) ** 2
 
         for xi_sq in (0.0, 0.05, 0.12, 0.25):
-            v_gh = wq.waveguide_effective_potential(V_fn, xs, xi_sq, n_quad=12)
+            v_gh = gaussian_convolved_potential(V_fn, xs, xi_sq, n_quad=12)
             v_eff, d_eff = wq.double_well_effective_barrier(v, d, xi_sq)
             # Exact analytic shift + renormalized barrier
             v_min_analytic = float(jnp.min(v_gh))
-            v_zero_gh = float(wq.waveguide_effective_potential(V_fn, jnp.array(0.0), xi_sq))
-            v_at_deff = float(wq.waveguide_effective_potential(V_fn, d_eff, xi_sq))
+            v_zero_gh = float(gaussian_convolved_potential(V_fn, jnp.array(0.0), xi_sq))
+            v_at_deff = float(gaussian_convolved_potential(V_fn, d_eff, xi_sq))
             assert abs((v_zero_gh - v_at_deff) - float(v_eff)) < 1e-13
             if xi_sq >= d**2 / 3.0:
                 assert float(v_eff) == 0.0
@@ -252,14 +253,14 @@ def test_two_level_models_quench_multi_emitter_and_circuit_qed():
         lossy = wq.waveguide_quench(p2, p_far, n_photon_cutoff=1, alpha_cutoff=4, n_grid=81, x_max=5.5)
         assert float(lossy.initial_norm) < 0.999
 
-        # Two-emitter & multi-emitter consistency
+        # Two emitters: the closed form is the inverse of 1 + 2 G (Eqs. 69-70)
         rs = jnp.array([0.0, 1.0, 2.0, 5.0])
         te = wq.two_emitter_waveguide_parameters(rs, g=2.0, J=0.2)
         assert float(te["mu_21"][0]) < 0.0
         assert float(te["m_eff"][-1]) > float(te["m_eff"][0])
-        me = wq.multi_emitter_waveguide_parameters(jnp.array([0.0, 2.0]), g=2.0, J=0.2)
-        assert abs(float(me["mu"][1, 0]) - float(te["mu_21"][2])) < 1e-12
-        assert abs(float(me["m_eff"][0]) - float(te["m_eff"][2])) < 1e-12
+        G = np.where(np.eye(2, dtype=bool), te["G0"], te["Gr"][2])
+        inverse = np.linalg.inv(np.eye(2) + 2.0 * G)
+        np.testing.assert_allclose([te["mu_21"][2], 1.0 / te["m_eff"][2]], inverse[:, 0][::-1], rtol=1e-12)
 
         # Circuit-QED reentrant phase boundary cusp at eta = 1.0
         etas = jnp.array([0.3, 0.7, 1.0, 1.2, 1.4])

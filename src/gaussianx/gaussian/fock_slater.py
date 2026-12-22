@@ -49,7 +49,8 @@ class HubbardConnectedHops(NamedTuple):
     up_indices: Array
 
 
-def _to_index(val: int, name: str) -> int:
+def to_index(val: int, name: str) -> int:
+    """Return `val` as a Python integer; `name` labels the error for a Boolean or non-integer."""
     if isinstance(val, bool) or not hasattr(val, "__index__"):
         raise TypeError(f"{name} must be an integer, got {type(val).__name__}.")
     return int(val.__index__())
@@ -57,7 +58,7 @@ def _to_index(val: int, name: str) -> int:
 
 def indices_to_bits(indices: Array, n_sites: int) -> Array:
     r"""Convert occupied site indices `(..., n_occ)` into binary occupation bitstrings `(..., n_sites)`."""
-    L = _to_index(n_sites, "n_sites")
+    L = to_index(n_sites, "n_sites")
     if L < 0:
         raise ValueError(f"n_sites must be non-negative, got {L}.")
     idx = jnp.asarray(indices, dtype=jnp.int32)
@@ -79,7 +80,7 @@ def indices_to_bits(indices: Array, n_sites: int) -> Array:
 
 def bits_to_indices(bits: Array, n_occ: int) -> Array:
     r"""Convert binary occupation bitstrings `(..., L)` into sorted indices `(..., n_occ)`."""
-    n = _to_index(n_occ, "n_occ")
+    n = to_index(n_occ, "n_occ")
     b = jnp.asarray(bits, dtype=jnp.int32)
     if b.ndim < 1:
         raise ValueError(f"Expected bits with at least 1 axis, got shape {b.shape}.")
@@ -189,7 +190,7 @@ def sample_slater_fock(
     if n > L:
         raise ValueError(f"Frame has more occupied columns ({n}) than sites ({L}).")
     if n_samples is not None:
-        ns = _to_index(n_samples, "n_samples")
+        ns = to_index(n_samples, "n_samples")
         if ns < 0:
             raise ValueError(f"n_samples must be non-negative, got {ns}.")
     else:
@@ -289,12 +290,18 @@ def single_hop_sign(bits: Array, i: Array | int, j: Array | int) -> Array:
     return jnp.where((n_between & jnp.int32(1)) == 0, jnp.int32(1), jnp.int32(-1))
 
 
-def _single_spin_hops(
+def single_spin_hops(
     bits: Array,
     edges: Array,
     t_edge: Array,
     n_occ: int,
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
+    """Hops of one spin species along every edge, starting from the occupation `bits`.
+
+    Returns `(valid, signs, hop_weights, matrix_elements, out_bits, out_indices)`
+    with one row per edge; a blocked hop has `valid=False`, zero weight, and the
+    input configuration as output.
+    """
     L = bits.shape[0]
     E = edges.shape[0]
     dtype = t_edge.dtype
@@ -383,11 +390,11 @@ def hubbard_connected_hops(
             f"t_edge must have shape ({edges_arr.shape[0]},), got {t_arr.shape}."
         )
 
-    nd = _to_index(n_dn, "n_dn") if n_dn is not None else int(jnp.sum(b_dn))
-    nu = _to_index(n_up, "n_up") if n_up is not None else int(jnp.sum(b_up))
+    nd = to_index(n_dn, "n_dn") if n_dn is not None else int(jnp.sum(b_dn))
+    nu = to_index(n_up, "n_up") if n_up is not None else int(jnp.sum(b_up))
 
-    dn_valid, dn_signs, dn_w, dn_me, dn_bits, dn_idx = _single_spin_hops(b_dn, edges_arr, t_arr, nd)
-    up_valid, up_signs, up_w, up_me, up_bits, up_idx = _single_spin_hops(b_up, edges_arr, t_arr, nu)
+    dn_valid, dn_signs, dn_w, dn_me, dn_bits, dn_idx = single_spin_hops(b_dn, edges_arr, t_arr, nd)
+    up_valid, up_signs, up_w, up_me, up_bits, up_idx = single_spin_hops(b_up, edges_arr, t_arr, nu)
     return HubbardConnectedHops(
         dn_valid=dn_valid,
         dn_signs=dn_signs,

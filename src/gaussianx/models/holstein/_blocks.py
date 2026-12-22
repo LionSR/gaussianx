@@ -3,7 +3,6 @@
 import jax.numpy as jnp
 
 from ...gaussian import bosons
-from ...geometry.tangent import symmetric_function as _function
 
 
 def _symmetric(A):
@@ -26,6 +25,3 @@ def _variances(k, beta, omega, T):
     """Position and momentum variances of a mode, as functions of K_p."""
     scale, nu, _ = _modes(k, omega, beta, T)
     return nu * scale, nu / scale
-
-
-__all__ = ["_function", "_modes", "_occupation", "_symmetric", "_variances"]

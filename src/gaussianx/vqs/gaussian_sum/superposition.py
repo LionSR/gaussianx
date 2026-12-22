@@ -20,9 +20,9 @@ from ..._state import gaussian_noise_like
 from ...gaussian import bosons, overlap
 from ...geometry import TangentGeometry, project_flow
 from ...geometry.tangent import tikhonov_inverse, tikhonov_solve
-from .._base import _PureState
+from .._base import PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
-from .branches import _normalize_boson_ket, _pairwise_batched, _stack_branches
+from .branches import normalize_boson_ket, pairwise_batched, _stack_branches
 from .kets import branch_overlap
 from .siegel import (
     _boson_inner_kind,
@@ -329,7 +329,7 @@ def gaussian_sum_tdvp_rhs(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class GaussianSum(_PureState):
+class GaussianSum(PureState):
     r"""Linear combination of non-orthogonal Gaussian branches $|\Psi\rangle = \sum_{a=1}^M c_a |\psi_a\rangle$.
 
     Attributes
@@ -366,12 +366,12 @@ class GaussianSum(_PureState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
+        S = pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def row_overlap(self, new_branch: Any) -> Array:
         r"""Return the `(M,)` overlap vector $\langle a | b_{\mathrm{new}} \rangle$ in $O(M)$ evaluations."""
-        nb = _normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
+        nb = normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
         return branch_overlap(self.branches, jax.tree.map(lambda x: jnp.asarray(x)[None, ...], nb))
 
     def norm_squared(self, chunk_size: int | None = None) -> Array:

@@ -21,12 +21,10 @@ from gaussianx.operator import (
     Harmonic,
     Hubbard,
     InFrame,
-    OperatorSum,
     OperatorWord,
     QuadraticFermion,
     Schwinger1D,
     SpinHamiltonian,
-    bose_fermi_density_word,
     boson_density_density_word,
     boson_linear_word,
     boson_quadratic_word,
@@ -73,7 +71,6 @@ from gaussianx.vqs import (
     SpinSlater,
     SUnCoherent,
     ThermalSpinCoherent,
-    TransformedState,
     project_parity,
     project_translation,
     project_u1_number,
@@ -639,7 +636,7 @@ def test_lifted_projected_states_have_the_exact_norm():
         proj_u1 = project_u1_number(hfb1, n_target=2, n_quad=8)
         psi_u1 = fock.state_vector(proj_u1, sp_f, normalize=False)
         np.testing.assert_allclose(jnp.vdot(psi_u1, psi_u1), proj_u1.norm_squared(), atol=1e-12)
-        # All weight is strictly in N=2 sector!
+        # All weight is strictly in N=2 sector
         n_tot_diag = jnp.sum(sp_f.occupations, axis=-1)
         np.testing.assert_allclose(jnp.where(n_tot_diag != 2.0, jnp.abs(psi_u1), 0.0), 0.0, atol=1e-12)
 
@@ -875,7 +872,7 @@ def test_parity_decouplings_are_unitary():
             (fock.ProductSpace((spin, fock.FermionFock(4, spinful=True))), SpinParityDecoupling(-1.0, mode="spin_up")),
             (fock.ProductSpace((spin, fock.FermionFock(4, spinful=True))), SpinParityDecoupling(-1.0, mode="global_sc")),
             (fock.ProductSpace((spin, fock.BosonFock(2, 4))), BosonParityDecoupling(subset=(0,), sector_sign=1.0)),
-            (fock.ProductSpace((spin, fock.FermionFock(3))), AndersonParity(jnp.asarray(math.pi), sector_sign=1.0)),
+            (fock.ProductSpace((spin, fock.FermionFock(3))), AndersonParity(sector_sign=1.0)),
             (
                 fock.ProductSpace((fock.SpinFock(2, spin=0.5), fock.FermionFock(4))),
                 TwoSpinParityDecoupling(s1_x=-1.0, s2_z=-1.0),
@@ -969,7 +966,7 @@ def test_fermionic_partial_trace_of_separated_modes():
         rho_A_from_rho = fock.partial_trace(jnp.outer(psi4, psi4.conj()), sp_f4, keep_A)
         np.testing.assert_allclose(rho_A, rho_A_from_rho, atol=1e-13)
 
-        # Exact operator agreement Tr(rho_A O_A) == <psi|O_full|psi> for c_0† c_2 and c_0 c_2!
+        # Exact operator agreement Tr(rho_A O_A) == <psi|O_full|psi> for c_0† c_2 and c_0 c_2
         c4, cd4 = sp_f4.fermion_ops()
         sp_f2 = fock.FermionFock(2)
         c2, cd2 = sp_f2.fermion_ops()

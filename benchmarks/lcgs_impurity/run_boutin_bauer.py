@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import math
 import time
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -158,9 +159,6 @@ class SuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 
-_ED_CACHE: dict[str, tuple[float, np.ndarray]] = {}
-
-
 def _ed_hamiltonian(model: str):
     """6-site Hamiltonian and hopping matrix of the ED verification panel."""
     if model == "siam":
@@ -174,63 +172,63 @@ def _ed_hamiltonian(model: str):
     return H, t_mat
 
 
+@cache
 def get_ed_reference(model: str) -> tuple[float, np.ndarray]:
     """Exact ground-state energy and C(r) = <S_0 . S_r> in the (3, 3) sector of 6 sites."""
-    if model not in _ED_CACHE:
-        n_sites = 6
-        space = fock.FermionFock(2 * n_sites, (3, 3))
-        E0, psi0 = fock.ground_state(fock.compile_operator(_ed_hamiltonian(model)[0], space))
-        C_ed = np.zeros(n_sites, dtype=np.float64)
-        for r in range(n_sites):
-            # sum_ij J_ij S_i . S_j / 2 equals S_0 . S_r for J_0r = J_r0 = 1 (J_00 = 2 at r = 0)
-            J = jnp.zeros((n_sites, n_sites)).at[0, r].add(1.0).at[r, 0].add(1.0)
-            S0_Sr = fock.compile_operator(fermion_spin_exchange_word(J), space)
-            C_ed[r] = float(jnp.real(fock.expect(S0_Sr, psi0)))
-        _ED_CACHE[model] = (float(E0), C_ed)
-    return _ED_CACHE[model]
+    n_sites = 6
+    space = fock.FermionFock(2 * n_sites, (3, 3))
+    E0, psi0 = fock.ground_state(fock.compile_operator(_ed_hamiltonian(model)[0], space))
+    C_ed = np.zeros(n_sites, dtype=np.float64)
+    for r in range(n_sites):
+        # sum_ij J_ij S_i . S_j / 2 equals S_0 . S_r for J_0r = J_r0 = 1 (J_00 = 2 at r = 0)
+        J = jnp.zeros((n_sites, n_sites)).at[0, r].add(1.0).at[r, 0].add(1.0)
+        S0_Sr = fock.compile_operator(fermion_spin_exchange_word(J), space)
+        C_ed[r] = float(jnp.real(fock.expect(S0_Sr, psi0)))
+    return float(E0), C_ed
 
 
 # ---------------------------------------------------------------------------
-# Compiled JIT caches (avoid recompilation across coupling sweeps)
+# Compiled solves, shared by all couplings of one shape
 # ---------------------------------------------------------------------------
 
-_2CK_SOLVER_CACHE: dict[tuple[int, int, int, float], Any] = {}
+
+def _chunk_size(M: int) -> int | None:
+    return 16 if M >= 16 else None
 
 
-def _get_2ck_solver(L: int, M: int, max_steps: int, tol: float, t: float = 0.5):
-    key = (int(L), int(M), int(max_steps), float(tol))
-    if key not in _2CK_SOLVER_CACHE:
-        n_sites = 2 * L
-        t_j = jnp.asarray(lcgs_impurity.two_channel_kondo_hopping(L, t=t))
-        n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
-        V_2n = (
-            jnp.zeros((2 * n_sites, 2 * n_sites))
-            .at[0, n_sites]
-            .set(2.0)
-            .at[n_sites, 0]
-            .set(2.0)
-        )
-        n0_sq_op = n0_op + fermion_density_density_word(V_2n)
-        chunk = 16 if M >= 16 else None
+@partial(
+    jax.jit,
+    static_argnames=("strategy", "max_steps", "tol", "lr", "chunk_size", "target_branches", "freeze_init", "seed"),
+)
+def _minimize(
+    H, state: GaussianSum, *, strategy, max_steps, tol, lr=0.25, chunk_size=None, target_branches=None, freeze_init=False, seed=0
+):
+    return minimize_gaussian_sum(
+        H,
+        state,
+        strategy=strategy,
+        max_steps=max_steps,
+        tol=tol,
+        lr=lr,
+        chunk_size=chunk_size,
+        target_branches=target_branches,
+        freeze_init=freeze_init,
+        seed=seed,
+    )
 
-        @jax.jit
-        def _solve(J_val: jax.Array, init_st: GaussianSum):
-            sol = minimize_gaussian_sum(
-                lcgs_impurity.two_channel_kondo(t_j, J_val),
-                init_st,
-                strategy="boutin_bauer",
-                max_steps=max_steps,
-                tol=tol,
-                lr=0.25,
-                chunk_size=chunk,
-            )
-            C_r = contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
-            n0_v = sol.value.expect(n0_op)
-            n0_sq = sol.value.expect(n0_sq_op)
-            return sol.value, sol.objective, sol.steps, sol.residual, C_r, n0_v, n0_sq
 
-        _2CK_SOLVER_CACHE[key] = _solve
-    return _2CK_SOLVER_CACHE[key]
+@partial(jax.jit, static_argnames=("max_steps", "tol"))
+def _solve_two_channel_kondo(t_mat, J_val, init: GaussianSum, *, max_steps: int, tol: float):
+    """Boutin–Bauer minimum, its correlations C(r) and the impurity occupation moments <n_0> and <n_0^2>."""
+    n_sites = t_mat.shape[0]
+    chunk = _chunk_size(init.n_branches)
+    n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
+    V_2n = jnp.zeros((2 * n_sites, 2 * n_sites)).at[0, n_sites].set(2.0).at[n_sites, 0].set(2.0)
+    H = lcgs_impurity.two_channel_kondo(t_mat, J_val)
+    sol = _minimize(H, init, strategy="boutin_bauer", max_steps=max_steps, tol=tol, chunk_size=chunk)
+    C_r = contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
+    n0_sq = sol.value.expect(n0_op + fermion_density_density_word(V_2n))
+    return sol, C_r, sol.value.expect(n0_op), n0_sq
 
 
 # ---------------------------------------------------------------------------
@@ -260,162 +258,52 @@ def _run_siam_task(
 
     def _compute(_run: Run):
         t0 = time.perf_counter()
-        chunk = 16 if M >= 16 else None
+        chunk = _chunk_size(M)
+        minimize = partial(_minimize, H, max_steps=spec.max_steps, tol=spec.tol, chunk_size=chunk)
 
         if task.method == "boutin_bauer":
+            minimize = partial(minimize, strategy="boutin_bauer")
             if prev_state is not None and prev_state.n_branches < M:
-                init_st = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 17 * M)
-                sol = jax.jit(
-                    lambda st: minimize_gaussian_sum(
-                        H,
-                        st,
-                        strategy="boutin_bauer",
-                        max_steps=spec.max_steps,
-                        tol=spec.tol,
-                        lr=0.25,
-                        chunk_size=chunk,
-                    )
-                )(init_st)
-                state_opt = sol.value
-                E_opt = float(sol.objective)
+                sol = minimize(lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 17 * M))
                 steps = int(sol.steps)
-                grad_norm = float(sol.residual)
             elif M == 1:
-                init_st = lcgs_impurity.siam_seed(t_mat)
-                sol = jax.jit(
-                    lambda st: minimize_gaussian_sum(
-                        H,
-                        st,
-                        strategy="boutin_bauer",
-                        max_steps=spec.max_steps,
-                        tol=spec.tol,
-                        lr=0.25,
-                        chunk_size=chunk,
-                    )
-                )(init_st)
-                state_opt = sol.value
-                E_opt = float(sol.objective)
+                sol = minimize(lcgs_impurity.siam_seed(t_mat))
                 steps = int(sol.steps)
-                grad_norm = float(sol.residual)
             else:
                 # Staged rank growth 1 -> 2 -> ... -> M without amplitude collapse
-                st_cur = lcgs_impurity.siam_seed(t_mat)
-                s1 = jax.jit(
-                    lambda st: minimize_gaussian_sum(
-                        H, st, strategy="boutin_bauer", max_steps=140, tol=spec.tol, lr=0.25
+                sol = minimize(lcgs_impurity.siam_seed(t_mat), max_steps=140, chunk_size=None)
+                steps = int(sol.steps)
+                for rank in [r for r in (2, 4, 8, 16) if r < M] + [M]:
+                    sol = minimize(
+                        lcgs_impurity.siam_expand(sol.value, rank, seed=task.seed + 17 * rank),
+                        max_steps=spec.max_steps if rank == M else min(spec.max_steps, 180),
+                        chunk_size=_chunk_size(rank),
                     )
-                )(st_cur)
-                st_cur = s1.value
-                steps = int(s1.steps)
-                ranks = [r for r in (2, 4, 8, 16) if r < M] + [M]
-                sol_last = s1
-                for r_next in ranks:
-                    st_exp = lcgs_impurity.siam_expand(st_cur, r_next, seed=task.seed + 17 * r_next)
-                    n_st = spec.max_steps if r_next == M else min(spec.max_steps, 180)
-                    sol_last = jax.jit(
-                        lambda st, ns=n_st: minimize_gaussian_sum(
-                            H,
-                            st,
-                            strategy="boutin_bauer",
-                            max_steps=ns,
-                            tol=spec.tol,
-                            lr=0.25,
-                            chunk_size=16 if r_next >= 16 else None,
-                        )
-                    )(st_exp)
-                    st_cur = sol_last.value
-                    steps += int(sol_last.steps)
-                state_opt = st_cur
-                E_opt = float(sol_last.objective)
-                grad_norm = float(sol_last.residual)
+                    steps += int(sol.steps)
         elif task.method == "greedy_fed_varpro":
             if M == 1 or prev_state is None:
-                init_st = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
-                sol = jax.jit(
-                    lambda st: minimize_gaussian_sum(
-                        H,
-                        st,
-                        strategy="varpro",
-                        max_steps=spec.max_steps,
-                        tol=spec.tol,
-                        lr=0.25,
-                        chunk_size=chunk,
-                    )
-                )(init_st)
-                state_opt = sol.value
-                E_opt = float(sol.objective)
-                steps = int(sol.steps)
-                grad_norm = float(sol.residual)
+                start = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
+                steps = 0
             else:
-                # Expand with spin-flipped / Frobenius-rotated seeds then run greedy_fed + varpro polish
-                init_exp = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 100 * M)
+                grow = partial(
+                    minimize, strategy="greedy_fed", max_steps=min(spec.max_steps, 120), chunk_size=None, target_branches=M
+                )
+                # Expand with spin-flipped / Frobenius-rotated seeds
+                expanded = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 100 * M)
                 if prev_state.n_branches == 1 and M == 2:
-                    fed = jax.jit(
-                        lambda st: minimize_gaussian_sum(
-                            H,
-                            st,
-                            strategy="greedy_fed",
-                            target_branches=2,
-                            freeze_init=False,
-                            max_steps=min(spec.max_steps, 120),
-                            tol=spec.tol,
-                            lr=0.25,
-                        )
-                    )(init_exp)
+                    fed = grow(expanded)
+                    start = fed.value
                 else:
-                    # Freeze previous branches and optimize each new branch incrementally via greedy_fed
-                    fed = jax.jit(
-                        lambda st: minimize_gaussian_sum(
-                            H,
-                            st,
-                            strategy="greedy_fed",
-                            target_branches=M,
-                            freeze_init=True,
-                            max_steps=min(spec.max_steps, 120),
-                            tol=spec.tol,
-                            lr=0.25,
-                            seed=task.seed + 100 * M,
-                        )
-                    )(prev_state)
-                    # If random greedy_fed didn't improve over Frobenius expansion, polish the better seed
-                    if float(fed.objective) > float(init_exp.expect(H)):
-                        fed_x = init_exp
-                    else:
-                        fed_x = fed.value
-                    pol = jax.jit(
-                        lambda st: minimize_gaussian_sum(
-                            H,
-                            st,
-                            strategy="varpro",
-                            max_steps=spec.max_steps,
-                            tol=spec.tol,
-                            lr=0.25,
-                            chunk_size=chunk,
-                        )
-                    )(fed_x)
-                    state_opt = pol.value
-                    E_opt = float(pol.objective)
-                    steps = int(fed.steps) + int(pol.steps)
-                    grad_norm = float(pol.residual)
-                    fed = None
-                if fed is not None:
-                    pol = jax.jit(
-                        lambda st: minimize_gaussian_sum(
-                            H,
-                            st,
-                            strategy="varpro",
-                            max_steps=spec.max_steps,
-                            tol=spec.tol,
-                            lr=0.25,
-                            chunk_size=chunk,
-                        )
-                    )(fed.value)
-                    state_opt = pol.value
-                    E_opt = float(pol.objective)
-                    steps = int(fed.steps) + int(pol.steps)
-                    grad_norm = float(pol.residual)
+                    # Freeze the previous branches and grow the new ones; if their random seeds
+                    # did not improve on the expansion, polish the expansion
+                    fed = grow(prev_state, freeze_init=True, seed=task.seed + 100 * M)
+                    start = expanded if float(fed.objective) > float(expanded.expect(H)) else fed.value
+                steps = int(fed.steps)
+            sol = minimize(start, strategy="varpro")
+            steps += int(sol.steps)
         else:
             raise ValueError(f"Unsupported SIAM method {task.method!r}.")
+        state_opt, E_opt, grad_norm = sol.value, float(sol.objective), float(sol.residual)
 
         var_tot = max(
             float(jax.jit(lambda st: contraction.energy_variance(H, st, chunk_size=chunk))(state_opt)),
@@ -501,9 +389,8 @@ def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
     def _compute(_run: Run):
         t0 = time.perf_counter()
         init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
-        solver = _get_2ck_solver(L, M, spec.max_steps, spec.tol, t=task.t)
-        state_opt, E_val, steps, grad_norm, C_r, n0_v, n0_sq = solver(
-            jnp.asarray(J_val, dtype=jnp.float64), init_st
+        sol, C_r, n0_v, n0_sq = _solve_two_channel_kondo(
+            jnp.asarray(t_mat), J_val, init_st, max_steps=spec.max_steps, tol=spec.tol
         )
         C_np = np.asarray(C_r, dtype=np.float64)
         # Channel-summed correlation K(r) = <S_0 . (S_1(r) + S_2(r))> for r = 1..L-1
@@ -517,26 +404,26 @@ def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
         wall = time.perf_counter() - t0
         metrics = {
             "J": J_val,
-            "E_total": float(E_val),
+            "E_total": float(sol.objective),
             "n0_mean": n0_mean,
             "var_n0": var_n0,
             "C0": float(C_np[0]),
             "K1": float(K_r[0]),
             "K_U_r3": float(K_U[2]) if K_U.size > 2 else float("nan"),
             "K_U_mid": float(K_U[L // 2 - 1]) if K_U.size > 2 else float("nan"),
-            "gradient": float(grad_norm),
-            "steps": int(steps),
+            "gradient": float(sol.residual),
+            "steps": int(sol.steps),
             "wall_s": wall,
         }
         arrays = {
-            "coeffs": np.asarray(state_opt.coeffs),
+            "coeffs": np.asarray(sol.value.coeffs),
             "C_r": C_np,
             "r_vals": r_vals,
             "K_r": K_r,
             "K_U": K_U,
             "K_2kf": K_2kf,
         }
-        return metrics, arrays, state_opt
+        return metrics, arrays, sol.value
 
     return cache_or_run(spec, _compute, root=runs_root, force=force, state_like=template)
 
@@ -573,16 +460,7 @@ def _run_ed_verification_task(
         else:
             init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
 
-        sol = jax.jit(
-            lambda st: minimize_gaussian_sum(
-                H,
-                st,
-                strategy="boutin_bauer",
-                max_steps=spec.max_steps,
-                tol=spec.tol,
-                lr=0.3,
-            )
-        )(init_st)
+        sol = _minimize(H, init_st, strategy="boutin_bauer", max_steps=spec.max_steps, tol=spec.tol, lr=0.3)
         E_opt = float(sol.objective)
         C_ng = np.asarray(contraction.spin_spin_correlations(sol.value, source_site=0), dtype=np.float64)
         abs_err = max(E_opt - E_ed, 1.0e-15)

@@ -14,7 +14,7 @@ from optax._src.linesearch import zoom_linesearch
 from .. import dynamics
 from ..geometry.tangent import real_chart
 from ._base import over_starts
-from ..solvers import SolveResult
+from ..results import SolveResult
 from ._base import AbstractMinimizer, ManifoldProblem, _tree_all_finite
 
 
@@ -305,4 +305,10 @@ class LBFGS(AbstractMinimizer):
         )
 
 
-__all__ = ["LBFGS", "lbfgs"]
+__all__ = [
+    "LBFGS",
+    "LBFGSState",
+    "float_floor_tol",
+    "lbfgs",
+    "lbfgs_screened",
+]

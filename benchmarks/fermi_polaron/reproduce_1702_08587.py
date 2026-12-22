@@ -204,7 +204,7 @@ def make_fig05_and_fig07_rf_cuts(grid: hfda.HeavyFermiPolaronGrid) -> None:
         plotting.savefig(fig, OUT_DIR / "repro_1702_fig05_inverse_rf.pdf", webp=ASSETS_DIR / "repro_1702_fig05_inverse_rf.webp", close=True)
     write_rows(OUT_DIR / "fig05_inverse_rf_summary.csv", csv_rows)
 
-    # Fig. 7: Standard RF (use k_max=15 + fine dt=0.01 to guarantee zero UV aliasing!)
+    # Fig. 7: Standard RF (use k_max=15 + fine dt=0.01 to guarantee zero UV aliasing)
     grid_std = hfda.build_radial_box_grid(box_radius=160.0, k_dense=2.6, k_max=15.0, n_uv=90)
     times_std = np.linspace(0.0, 90.0, 9001)
     w_std = np.linspace(-0.5, 3.0, 526)
@@ -916,7 +916,7 @@ def make_fig19_high_freq_tail() -> None:
     print("Fig. 19 (HighFrequencyTail3)...", flush=True)
     # Contact interactions (r* = 0), 1/(k_F a_i) = -0.5, 1/(k_F a_f) = -4.0, T = 0.01.
     # Dense uniform k-grid up to k = 16 (E = 256 > 200) keeps discrete UV spacing small
-    # across the entire [0.5, 200] omega range while active subspace stays O(40 x 40)!
+    # across the entire [0.5, 200] omega range while active subspace stays O(40 x 40)
     grid_hf = hfda.build_radial_box_grid(box_radius=120.0, k_dense=16.5, k_max=55.0, n_uv=120)
     t_part1 = np.linspace(0.0, 1.5, 3001)  # dt = 0.0005 -> Nyquist = 6283 > E_max
     t_part2 = np.linspace(1.5, 26.0, 2451)[1:]  # dt = 0.01

@@ -23,6 +23,9 @@ from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
+import jax
+import numpy as np
+
 from .config import _atomic_open
 
 if TYPE_CHECKING:
@@ -46,8 +49,6 @@ def compare_intervals(prediction, observed, lower, upper=None, *, eligible=True,
     These are descriptive pointwise comparisons. They require no
     assumption of independent errors.
     """
-    import numpy as np
-
     y, x, lo, hi, valid, available = np.broadcast_arrays(
         *[np.asarray(a, dtype=float) for a in
           (prediction, observed, lower, lower if upper is None else upper)],
@@ -234,7 +235,6 @@ def write_arrays(
         The written path.
     """
     if not hasattr(dataset, "data_vars"):  # a plain mapping; a Dataset is a Mapping too
-        import numpy as np
         import xarray as xr
 
         dims = {} if dims is None else dims
@@ -348,9 +348,6 @@ def timed(repeats: int, f: Callable[..., Any], *args: Any) -> tuple[Any, float]:
     milliseconds : float
         Median wall time of the timed calls.
     """
-    import jax
-    import numpy as np
-
     jax.block_until_ready(f(*args))
     samples = []
     for _ in range(repeats):
@@ -381,8 +378,6 @@ def hardware_summary(*, precision: str | None = None) -> dict[str, Any]:
     `cpu_count`, `machine`, `system`, `python_version`, `jax_version`, and `precision`)
     with zero hostnames, user paths, or `sysctl` queries.
     """
-    import jax
-
     backend = str(jax.default_backend())
     devices = jax.devices()
     device_kind = str(getattr(devices[0], "device_kind", backend)) if devices else backend

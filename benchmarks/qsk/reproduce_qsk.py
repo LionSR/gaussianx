@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import os
 
-# Configure multi-device host CPU parallelism BEFORE importing JAX unless GPU/TPU requested.
+# Configure multi-device host CPU parallelism before importing JAX unless GPU/TPU requested.
 if os.environ.get("JAX_PLATFORMS", "").lower() not in ("cuda", "rocm", "gpu", "tpu"):
     os.environ.setdefault("JAX_PLATFORMS", "cpu")
     os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -47,7 +47,6 @@ import argparse
 import dataclasses
 import math
 import time
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -61,6 +60,7 @@ if TYPE_CHECKING:  # pandas (the `benchmarks` extra) is imported where CSVs are 
 from benchmarks.qsk import entanglement_mc as emc
 from gaussianx import minimizers, plotting, solvers
 from gaussianx.geometry import spin_cartan
+from gaussianx.group import su2
 from gaussianx.models import qsk
 from gaussianx.observable.entanglement import renyi2_purity_profile_mc_jit, spin_variance
 from gaussianx.operator import SpinHamiltonian
@@ -315,7 +315,7 @@ def run_gcs_and_cs_sweep(
             # Prepare warm-start candidate; break Z2 symmetry along CS order parameter when h=0
             phi_in, w_in, M_in = phi_warm, w_warm, M_warm
             if (not has_h) and (g_val <= 1.85):
-                # Check lab-frame |m_z| of warm state; if still Z2-symmetric, blend 25% of CS m_z!
+                # Check lab-frame |m_z| of warm state; if still Z2-symmetric, blend 25% of CS m_z
                 m_cs_lab = qsk.spinors_to_bloch(phi_cs)
                 # Also add tiny random z-kick in case CS is still paramagnetic (e.g. g=1.7)
                 rand_z = 0.02 * jax.random.normal(k_kick, (B, N))
@@ -326,7 +326,7 @@ def run_gcs_and_cs_sweep(
                 )
                 # Check current warm state's body c_n via lab Bloch vector
                 m_w_body = qsk.spinors_to_bloch(phi_warm)
-                R_w = spin_cartan.su2_to_so3(w_warm)
+                R_w = su2.su2_to_so3(w_warm)
                 m_w_lab = jnp.einsum("rnab,rnb->rna", R_w, m_w_body)
                 is_sym = jnp.max(jnp.abs(m_w_lab[..., 2]), axis=-1) < 0.04
                 # Perturb lab Bloch vector and map back into w_warm frame
@@ -338,7 +338,7 @@ def run_gcs_and_cs_sweep(
                 )
                 phi_in = jnp.where(is_sym[:, None, None], phi_kick_body, phi_warm)
 
-            # For very small g <= 0.3 when not doing dual-init, seed directly from CS + PT M!
+            # For very small g <= 0.3 when not doing dual-init, seed directly from CS + PT M
             M_pt_scale = float(g_val) / (float(g_val) * float(g_val) + 1.0)
             if (g_val <= 0.3) and (g_val > dual_init_below):
                 phi_in = jnp.einsum("nij,bnj->bni", w_rot_h, phi_cs)
@@ -349,7 +349,7 @@ def run_gcs_and_cs_sweep(
                 J_batch, h_batch, g_arr, phi_in, w_in, M_in
             )
 
-            # Deep in spin-glass phase (or small N), also try CS-seeded Chart B start and keep lower E!
+            # Deep in spin-glass phase (or small N), also try CS-seeded Chart B start and keep lower E
             if g_val <= dual_init_below:
                 phi_cs_body = jnp.einsum("nij,bnj->bni", w_rot_h, phi_cs)
                 M_cs_init = M_pt_scale * J_batch
@@ -412,72 +412,49 @@ def run_gcs_and_cs_sweep(
 THERMAL_CS_TOL, THERMAL_CS_MAX_STEPS, THERMAL_TB_MAX_STEPS = 1e-10, 20000, 80000
 
 
-def solve_thermal_cs_single(
-    J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_init: np.ndarray | None = None, *,
-    max_steps: int = THERMAL_CS_MAX_STEPS,
-) -> solvers.SolveResult:
-    """Damped Weiss mean-field (Thermal CS, M=0) from one start.
-
-    `value` is the Bloch-vector field `r`, `objective` the free energy F and `aux` holds
-    `(S, chi_sg)`; `converged` is False when the iteration stops at `max_steps`.
-    """
-    N = J_mat.shape[0]
-    h_vec = np.zeros((N, 3), dtype=np.float64)
-    h_vec[:, 0] = g
-    h_vec[:, 2] = h_z
-    beta = 1.0 / T
-
-    if r_init is None:
-        r = np.zeros((N, 3), dtype=np.float64)
-        r[:, 0] = math.tanh(beta * max(g, 0.1))
-        r[:, 2] = 0.05 * np.sign(np.sum(J_mat, axis=1) + 1e-6)
-    else:
-        r = r_init.copy()
-
-    change, steps = np.inf, 0
-    while change >= THERMAL_CS_TOL and steps < max_steps:
-        b = h_vec.copy()
-        b[:, 2] += J_mat @ r[:, 2]
-        bnorm = np.linalg.norm(b, axis=-1, keepdims=True)
-        safe_bn = np.where(bnorm > 1e-14, bnorm, 1.0)
-        r_target = np.where(bnorm > 1e-14, np.tanh(beta * safe_bn) * (b / safe_bn), 0.0)
-        r_next = 0.6 * r + 0.4 * r_target
-        change = float(np.max(np.abs(r_next - r)))
-        r, steps = r_next, steps + 1
-
-    E = float(-np.sum(h_vec * r) - 0.5 * (r[:, 2] @ (J_mat @ r[:, 2])))
-    rmag = np.clip(np.linalg.norm(r, axis=-1), 0.0, 1.0 - 1e-15)
-    p_up = 0.5 * (1.0 + rmag)
-    p_dn = 0.5 * (1.0 - rmag)
-    S = float(-np.sum(p_up * np.log(p_up) + p_dn * np.log(p_dn)))
-    C_zz = np.outer(r[:, 2], r[:, 2])
-    np.fill_diagonal(C_zz, 1.0)
-    chi_sg = float(np.sum(C_zz * C_zz) / N)
-    return solvers.SolveResult(r, change, steps, change < THERMAL_CS_TOL, E - T * S, (S, chi_sg))
+@jax.jit
+def _thermal_cs_runs(H, starts, T):
+    mixing = 0.4  # THERMAL_CS_TOL bounds the change of one damped step
+    return jax.vmap(
+        lambda r0: qsk.optimize_thermal_product_spin(
+            H, r0, T, mixing=mixing, tol=THERMAL_CS_TOL / mixing, max_steps=THERMAL_CS_MAX_STEPS
+        )
+    )(starts)
 
 
 def solve_thermal_cs(
     J_mat: np.ndarray, h_z: np.ndarray, g: float, T: float, r_prev: np.ndarray | None, seed: int | tuple[int, ...],
     n_random: int = 4,
 ) -> solvers.SolveResult:
-    """Thermal CS of lowest free energy over several starts; `aux` adds `(converged, steps)` of every start.
+    """Thermal CS (Weiss mean field, M=0) of lowest free energy over several starts.
 
-    The starts are the previous temperature's solution with a finite random z component (a
-    paramagnet carried down from high T keeps z ~ 1e-12 and would not leave it), the default
-    start and `n_random` random Bloch vectors, all seeded by `seed`.
+    `value` holds the Bloch vectors, `objective` the free energy and `aux` the entropy, `chi_sg`
+    and the number of starts that stopped at the step cap. The starts are the previous
+    temperature's solution with a finite random z component (a paramagnet carried down from
+    high T keeps z ~ 1e-12 and would not leave it), the default start and `n_random` random
+    Bloch vectors, all seeded by `seed`.
     """
+    N = J_mat.shape[0]
     rng = np.random.default_rng(seed)
-    starts = [None, *(0.9 * rng.uniform(-1.0, 1.0, (n_random, J_mat.shape[0], 3)) / np.sqrt(3.0))]
+    default = np.zeros((N, 3))
+    default[:, 0] = math.tanh(max(g, 0.1) / T)
+    default[:, 2] = 0.05 * np.sign(np.sum(J_mat, axis=1) + 1e-6)
+    starts = [default, *(0.9 * rng.uniform(-1.0, 1.0, (n_random, N, 3)) / np.sqrt(3.0))]
     if r_prev is not None:
         kicked = r_prev.copy()
-        kicked[:, 2] += 0.3 * rng.standard_normal(J_mat.shape[0])
+        kicked[:, 2] += 0.3 * rng.standard_normal(N)
         starts.append(kicked / np.maximum(1.0, np.linalg.norm(kicked, axis=-1, keepdims=True) / 0.99))
-    runs = [solve_thermal_cs_single(J_mat, h_z, g, T, r0) for r0 in starts]
-    best = solvers.lowest(runs)
-    return dataclasses.replace(best, aux=(*best.aux, [(bool(r.converged), int(r.steps)) for r in runs]))
+    runs = jax.device_get(
+        _thermal_cs_runs(SpinHamiltonian.transverse_ising(J_mat, g=g, h_z=h_z), np.stack(starts), T)
+    )
+    best = solvers.lowest(jax.tree.map(lambda a: a[i], runs) for i in range(len(starts)))
+    C_zz = np.outer(best.value[:, 2], best.value[:, 2])
+    np.fill_diagonal(C_zz, 1.0)
+    chi_sg = float(qsk.spin_glass_susceptibility(C_zz))
+    return dataclasses.replace(best, aux=(best.aux, chi_sg, int(np.sum(~runs.converged))))
 
 
-def make_thermal_chart_b_solver(N: int, max_steps: int = 200, tol: float = 1e-7):
+def make_thermal_chart_b_solver(max_steps: int = 200, tol: float = 1e-7):
     """Compiled sharded Thermal Chart B solver returning `(u, lam, w, M, F, S, chi_sg, steps)`."""
 
     def single(J_mat, h_z, g_val, T_val, u0, lam0, w0, M0):
@@ -861,7 +838,7 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
     T_grid = np.array([0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0], dtype=np.float64)
     T_desc = T_grid[::-1]
     w_rot_th, _ = _w_rot_frame(N_th)
-    th_exec = make_thermal_chart_b_solver(N_th, max_steps=THERMAL_TB_MAX_STEPS, tol=1e-7)
+    th_exec = make_thermal_chart_b_solver(max_steps=THERMAL_TB_MAX_STEPS, tol=1e-7)
 
     # The stage has its own key so that it can run alone (--thermal-only).
     key, k_s = jax.random.split(jax.random.fold_in(jax.random.PRNGKey(seed), 6))
@@ -896,9 +873,8 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
                 )
                 r_prev[i] = res.value
                 tcs_F[i, ti] = res.objective
-                tcs_S[i, ti], tcs_chi[i, ti] = res.aux[:2]
+                tcs_S[i, ti], tcs_chi[i, ti], tcs_starts_capped[i, ti] = res.aux
                 tcs_unconverged[i, ti] = not res.converged
-                tcs_starts_capped[i, ti] = sum(not converged for converged, _ in res.aux[2])
 
         # Thermal Chart B (Cartan entangled) cooling sweep from high T -> low T
         u_cur = jnp.broadcast_to(
@@ -922,7 +898,7 @@ def run_thermal_benchmark(n_th: int, seed: int) -> list[dict]:
             S_tb_np = np.asarray(S_tb, dtype=np.float64)
             chi_tb_np = np.asarray(chi_tb, dtype=np.float64)
 
-            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED!
+            # Verify Gibbs-Bogoliubov variational bound F_var >= F_ED
             min_gap_tb = float(np.min(F_tb_np - ed_F[:, ti]))
             min_gap_cs = float(np.min(tcs_F[:, ti] - ed_F[:, ti]))
             assert min_gap_tb >= -1e-8, f"ThermalChartB below ED: {min_gap_tb:.3e}"
@@ -981,7 +957,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 
     key = jax.random.PRNGKey(args.seed)
 
-    def n_samp_for(N: int, default_n: int) -> int:
+    def n_samp_for(default_n: int) -> int:
         return args.samples if args.samples > 0 else default_n
 
     # ------------------------------------------------------------------
@@ -997,13 +973,13 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     print(f"  Done exact comparisons in {time.perf_counter() - t0:.1f}s.")
 
     # ------------------------------------------------------------------
-    # 2. Fig. 1 Inset scaling sizes N in {16, 32, 64} (N=100 shared below!)
+    # 2. Fig. 1 Inset scaling sizes N in {16, 32, 64} (N=100 shared below)
     # ------------------------------------------------------------------
     print("\n[2/6] Fig. 1 inset energy gain scaling for N = 16, 32, 64...")
     t0 = time.perf_counter()
     g_inset = np.array([0.1, 1.0, 1.5, 2.0, 3.0], dtype=np.float64)
     for N_in, n_def in [(16, 32), (32, 24), (64, 8)]:
-        ns = n_samp_for(N_in, n_def)
+        ns = n_samp_for(n_def)
         key, k_s, k_sw = jax.random.split(key, 3)
         J_b, h_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_in, J=1.0, h=0.0))(
             jax.random.split(k_s, ns)
@@ -1061,7 +1037,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 
     fig3_rows = []
     fig4_rows = []
-    n50_h0_cache = {}  # Reuse N=50, h=0 for Fig. 5!
+    n50_h0_cache = {}  # Reuse N=50, h=0 for Fig. 5
 
     for N_val in all_large_N:
         need_zoom = N_val in zoom_sizes
@@ -1079,16 +1055,16 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 
         # Calibrated default realization counts for ~2-4 min local CPU run
         if N_val <= 20:
-            ns = n_samp_for(N_val, 32)
+            ns = n_samp_for(32)
             tol_n, max_st = 3e-5, 140
         elif N_val <= 35:
-            ns = n_samp_for(N_val, 24)
+            ns = n_samp_for(24)
             tol_n, max_st = 3e-5, 140
         elif N_val <= 60:
-            ns = n_samp_for(N_val, 16)
+            ns = n_samp_for(16)
             tol_n, max_st = 5e-5, 130
         else:
-            ns = n_samp_for(N_val, 8)
+            ns = n_samp_for(8)
             tol_n, max_st = 8e-5, 100
 
         # Half-arch subsystem sizes L in [1, N/2] (mirrored symmetrically for Fig. 3 via Schmidt symmetry)
@@ -1174,7 +1150,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
                     if ns > 1
                     else np.zeros_like(S2_mean)
                 )
-                # Fit Eq. (6) on L in (0, N/2] (symmetric arch!)
+                # Fit Eq. (6) on L in (0, N/2] (symmetric arch)
                 half_mask = (Ls_ent > 0) & (Ls_ent <= N_val // 2)
                 C_hat, se_C, A_hat, B_hat, rmse = emc.fit_entropy_profile(
                     Ls_ent[half_mask], S2_mean[half_mask], N_val, S2_se[half_mask]
@@ -1236,11 +1212,11 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
     print(f"  Done large-N sweeps in {time.perf_counter() - t0:.1f}s.")
 
     # ------------------------------------------------------------------
-    # 4. Random Weighted Graph States (Fig. 3 bottom: BOTH Var=1/(2N) & Var=1/N)
+    # 4. Random Weighted Graph States (Fig. 3 bottom: both Var=1/(2N) & Var=1/N)
     # ------------------------------------------------------------------
     print("\n[4/6] Random WGS V(M)|+...+> for N = 50, 100, 150, 200 (Var=1/(2N) & 1/N)...")
     t0 = time.perf_counter()
-    n_wgs = n_samp_for(100, 24)
+    n_wgs = n_samp_for(24)
     wgs_mc = min(args.mc_samples, 8192)
     for ens_name, var_factor in [
         ("WGS_GOE_1over2N", 0.5),
@@ -1329,7 +1305,7 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
             )
         )
 
-    n_h_samp = n_samp_for(N_h, 8)
+    n_h_samp = n_samp_for(8)
     for h_val in (0.2, 0.5, 1.0):
         key, k_s, k_sw = jax.random.split(key, 3)
         J_b, h_b = jax.vmap(lambda k: qsk.sample_qsk_couplings(k, N_h, J=1.0, h=h_val))(
@@ -1400,6 +1376,91 @@ def run_all_benchmarks(args) -> dict[str, pd.DataFrame]:
 # ---------------------------------------------------------------------------
 
 
+def _format_h_range(h_vals: list[float]) -> str:
+    if len(h_vals) > 4:
+        diffs = np.diff(h_vals)
+        if np.allclose(diffs, diffs[0], atol=1e-9):
+            return rf"$h/J = {h_vals[0]:g}, {h_vals[1]:g}, \dots, {h_vals[-1]:g}$ (dark $\to$ light)"
+    joined = ", ".join(f"{hv:g}" for hv in h_vals)
+    return rf"$h/J \in \{{{joined}\}}$ (dark $\to$ light)"
+
+
+def plot_finite_h_panel(ax, sub_h: pd.DataFrame, *, title: str, ms: float = 3.0, lw: float = 1.15) -> None:
+    r"""Fig. 5: $\chi_{\mathrm{sg}}/N$ (left axis) and the entropy slope $C(N)$ (right axis) for every longitudinal field."""
+    from matplotlib import colormaps
+
+    ax_r = ax.twinx()
+    ax_r.spines["right"].set_visible(True)
+    ax_r.spines["top"].set_visible(False)
+    h_vals = sorted(float(v) for v in sub_h["h"].unique())
+    n_h = len(h_vals)
+    shades = [0.85] if n_h == 1 else list(np.linspace(0.92, 0.30, n_h))
+    green_dark = colormaps["Greens"](0.88)
+    blue_dark = colormaps["Blues"](0.88)
+    for ih, (hv, sh_val) in enumerate(zip(h_vals, shades)):
+        sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
+        c_chi = colormaps["Greens"](sh_val)
+        c_ent = colormaps["Blues"](sh_val)
+        z = 2 + (n_h - ih)
+        ax.plot(
+            sh["g"],
+            sh["chi_sg_per_N"],
+            "-",
+            color=c_chi,
+            lw=lw,
+            marker="s",
+            mfc="white",
+            ms=ms,
+            mew=0.85,
+            zorder=z,
+        )
+        ax_r.plot(
+            sh["g"],
+            sh["C_bits"],
+            "-",
+            color=c_ent,
+            lw=lw,
+            marker="o",
+            mfc="white",
+            ms=ms,
+            mew=0.85,
+            zorder=z,
+        )
+    ax.spines["left"].set_color(green_dark)
+    ax.tick_params(axis="y", colors=green_dark)
+    ax.yaxis.label.set_color(green_dark)
+    ax_r.spines["right"].set_color(blue_dark)
+    ax_r.tick_params(axis="y", colors=blue_dark)
+    ax_r.yaxis.label.set_color(blue_dark)
+    c_max = float(sub_h["C_bits"].max())
+    ax.set(
+        xlabel=r"Transverse field $g / J$",
+        ylabel=r"$\chi_{\mathrm{sg}} / N$",
+        xlim=(-0.06, 3.06),
+        ylim=(-0.03, 1.07),
+        title=title,
+    )
+    ax_r.set(
+        ylabel=r"Entropy slope $C(N)$ [bits/spin]",
+        ylim=(-0.004, max(0.05, c_max * 1.16)),
+    )
+    (h_chi,) = ax.plot([], [], "-", color=green_dark, lw=lw + 0.05, marker="s", mfc="white", ms=ms + 0.5, mew=0.9)
+    (h_ent,) = ax.plot([], [], "-", color=blue_dark, lw=lw + 0.05, marker="o", mfc="white", ms=ms + 0.5, mew=0.9)
+    leg = ax_r.legend(
+        [h_chi, h_ent],
+        [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C(N)$ (right)"],
+        title=_format_h_range(h_vals),
+        loc="upper right",
+        fontsize=7.3,
+        title_fontsize=7.0,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
+    leg._legend_box.align = "left"
+
+
 @plotting.style()
 def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     """Render all 4 publication-grade PDF figures from the CSV dataframes."""
@@ -1452,7 +1513,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     )
     ax.legend(loc="upper left", ncol=2, columnspacing=1.0, fontsize=7.0)
 
-    # Inset: (E_CS - E_GCS)/N vs N + 2nd-order PT asymptote (clear of main CS curve!)
+    # Inset: (E_CS - E_GCS)/N vs N + 2nd-order PT asymptote (clear of main CS curve)
     ins = ax.inset_axes([0.52, 0.54, 0.46, 0.44])
     ins.set_facecolor("white")
     ins.patch.set_alpha(0.96)
@@ -1647,7 +1708,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     )
     ax3_top.legend(loc="upper right", fontsize=7.5)
 
-    # Fig. 3 bottom: Random WGS (BOTH GOE Var=1/(2N) solid & Text Var=1/N dashed!)
+    # Fig. 3 bottom: Random WGS (both GOE Var=1/(2N) solid & Text Var=1/N dashed)
     sub_goe = df3[df3["ensemble"] == "WGS_GOE_1over2N"]
     sub_txt = df3[df3["ensemble"] == "WGS_text_1overN"]
     wgs_Ns = sorted(sub_goe["N"].unique())
@@ -1730,91 +1791,11 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
     ax5a, ax5b = axes5[0, 0], axes5[0, 1]
     ax5c, ax5d = axes5[1, 0], axes5[1, 1]
 
-    def _format_h_range(h_vals: list[float]) -> str:
-        if len(h_vals) > 4:
-            diffs = np.diff(h_vals)
-            if np.allclose(diffs, diffs[0], atol=1e-9):
-                return rf"$h/J = {h_vals[0]:g}, {h_vals[1]:g}, \dots, {h_vals[-1]:g}$ (dark $\to$ light)"
-        joined = ", ".join(f"{hv:g}" for hv in h_vals)
-        return rf"$h/J \in \{{{joined}\}}$ (dark $\to$ light)"
-
-    def _plot_finite_h_panel(ax, sub_h: pd.DataFrame, *, title: str, ms: float = 3.0) -> None:
-        ax_r = ax.twinx()
-        ax_r.spines["right"].set_visible(True)
-        ax_r.spines["top"].set_visible(False)
-        h_vals = sorted(float(v) for v in sub_h["h"].unique())
-        n_h = len(h_vals)
-        shades = [0.85] if n_h == 1 else list(np.linspace(0.92, 0.30, n_h))
-        green_dark = colormaps["Greens"](0.88)
-        blue_dark = colormaps["Blues"](0.88)
-        for ih, (hv, sh_val) in enumerate(zip(h_vals, shades)):
-            sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
-            c_chi = colormaps["Greens"](sh_val)
-            c_ent = colormaps["Blues"](sh_val)
-            z = 2 + (n_h - ih)
-            ax.plot(
-                sh["g"],
-                sh["chi_sg_per_N"],
-                "-",
-                color=c_chi,
-                lw=1.15,
-                marker="s",
-                mfc="white",
-                ms=ms,
-                mew=0.85,
-                zorder=z,
-            )
-            ax_r.plot(
-                sh["g"],
-                sh["C_bits"],
-                "-",
-                color=c_ent,
-                lw=1.15,
-                marker="o",
-                mfc="white",
-                ms=ms,
-                mew=0.85,
-                zorder=z,
-            )
-        ax.spines["left"].set_color(green_dark)
-        ax.tick_params(axis="y", colors=green_dark)
-        ax.yaxis.label.set_color(green_dark)
-        ax_r.spines["right"].set_color(blue_dark)
-        ax_r.tick_params(axis="y", colors=blue_dark)
-        ax_r.yaxis.label.set_color(blue_dark)
-        c_max = float(sub_h["C_bits"].max())
-        ax.set(
-            xlabel=r"Transverse field $g / J$",
-            ylabel=r"$\chi_{\mathrm{sg}} / N$",
-            xlim=(-0.06, 3.06),
-            ylim=(-0.03, 1.07),
-            title=title,
-        )
-        ax_r.set(
-            ylabel=r"Entropy slope $C(N)$ [bits/spin]",
-            ylim=(-0.004, max(0.05, c_max * 1.16)),
-        )
-        (h_chi,) = ax.plot([], [], "-", color=green_dark, lw=1.2, marker="s", mfc="white", ms=ms + 0.5, mew=0.9)
-        (h_ent,) = ax.plot([], [], "-", color=blue_dark, lw=1.2, marker="o", mfc="white", ms=ms + 0.5, mew=0.9)
-        leg = ax_r.legend(
-            [h_chi, h_ent],
-            [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C(N)$ (right)"],
-            title=_format_h_range(h_vals),
-            loc="upper right",
-            fontsize=7.3,
-            title_fontsize=7.0,
-            frameon=True,
-            facecolor="white",
-            framealpha=0.92,
-            edgecolor="none",
-        )
-        leg._legend_box.align = "left"
-
     # (a) Fig. 5 dual y-axis chi_sg/N (left, green squares) & C(N) (right, blue circles)
     sub_h = df5[df5["panel"] == "fig5_finite_h"]
     N_h_plot = int(sub_h["N"].iloc[0])
     n_h_plot = int(sub_h["n_samples"].iloc[0])
-    _plot_finite_h_panel(
+    plot_finite_h_panel(
         ax5a,
         sub_h,
         title=rf"(a) Longitudinal disorder crossover ($N={N_h_plot}$, Fig. 5)",
@@ -1982,7 +1963,7 @@ def plot_all_figures(dfs: dict[str, pd.DataFrame], outdir: Path) -> None:
 
     fig5_s = Figure(figsize=(7.0, 3.8))
     ax5s = fig5_s.add_subplot(111)
-    _plot_finite_h_panel(
+    plot_finite_h_panel(
         ax5s,
         sub_h,
         title=rf"Longitudinal disorder crossover ($N = {N_h_plot}$, {n_h_plot} realizations)",

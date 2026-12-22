@@ -1,4 +1,4 @@
-"""PRD §4 Three Independent Comparisons & Cross-System Benchmarks.
+"""Three Independent Comparisons & Cross-System Benchmarks.
 
 Consolidates all four required verification comparisons in one reproducible script:
   1. Thermal 4-combo (M_i, w_j) cross-table (library_architecture.md §5):
@@ -6,14 +6,14 @@ Consolidates all four required verification comparisons in one reproducible scri
          equalities/inequalities F_{10} = F_{00}, F_{01} > F_{00}, F_{11} < F_{00},
          4-term basis-population interaction (entropy cancels), three zero-bias
          responses -∂_δ⟨D⟩ (p/T full Gibbs, p²/T restricted 2-bit via unified
-         `branch_derivative`, 0 isolated unitary), AND phase-twisted hopping bond
+         `branch_derivative`, 0 isolated unitary), and phase-twisted hopping bond
          diamagnetic cancellation d⟨I⟩/dφ = -2j + 2j = 0!
      (b) Mapped quartic oscillator (H = (P² + X²)/2 + 0.1 X⁴, T = 1): optimize
          Gaussian (M_0, w_0) and squeezed `asinh`-mapped (M_1, w_1) via
          `transformations.pullback_log_kernel`, evaluate all four (M_i, w_j)
          without re-optimization (E, S, F, ⟨X⁶⟩) against 60-level Fock ED, and
-         verify quadrature refinement convergence of kinetic energy AND ∂E_kin/∂a
-         at a common nonstationary point!
+         verify quadrature refinement convergence of kinetic energy and ∂E_kin/∂a
+         at a common nonstationary point
   2. Matter representation & moving-phonon closed-orbit bond phase:
      (a) Dressed bond (j=1, U=2, ω=2, g=1): compare `SpinSlater` vs `ExactKet`
          on the bonding determinant (E = U_*/2 - 2j_*, pair transfer a/2),
@@ -23,15 +23,15 @@ Consolidates all four required verification comparisons in one reproducible scri
      (b) Moving-phonon closed orbit (j=U=0, ω=2, g=1, α=1/2): evolve `ExactKet`
          with moving `WeylLangFirsov` over t ∈ [0, 2π/ω], tracking |z(t)| returning
          to 0 while one-spin RDM purity Tr((C C†)²) drops from 1 to 1/2
-         (rank-1 -> rank-2, C = ½[[i,1],[1,i]]), matching coupled Fock ED!
+         (rank-1 -> rank-2, C = ½[[i,1],[1,i]]), matching coupled Fock ED
   3. Forced harmonic oscillator integrators & linear response:
      Compare RK4 vs Heun across step sizes on step force and smooth pulse,
      verifying O(dt⁴) vs O(dt²) convergence, and verify `flow_susceptibility`
-     matches analytic 2/(1 - z²) across complex frequencies z = ω + iη!
+     matches analytic 2/(1 - z²) across complex frequencies z = ω + iη
   4. Bose-polaron vacuum agreement:
      4-mode recoil Hamiltonian comparing `tangent.linearize` on `BosonGaussian`
      vacuum against `truncated_boson_012_hamiltonian` on all 14 excitation
-     frequencies AND 1-boson / 2-boson spectral weights!
+     frequencies and 1-boson / 2-boson spectral weights
 """
 
 from pathlib import Path
@@ -130,7 +130,7 @@ def run_part1a_thermal_bond():
     np.testing.assert_allclose(F01 - F00, T * (math.log(2.0) - s_p), atol=1e-14)
     np.testing.assert_allclose(F11 - F00, -T * math.log(math.cosh(U / (2.0 * T))), atol=1e-14)
     assert F01 > F00 and F11 < F00
-    # 4-term interaction: entropy cancels identically!
+    # 4-term interaction: entropy cancels identically
     inter_F = F11 - F10 - F01 + F00
     inter_E = E11 - E10 - E01 + E00
     np.testing.assert_allclose(inter_F, inter_E, atol=1e-14)
@@ -194,7 +194,7 @@ def run_part1a_thermal_bond():
     np.testing.assert_allclose(float(du_2b[1]), -p_exact / (2.0 * T), rtol=1e-13)
     np.testing.assert_allclose(resp_2bit, p_exact**2 / T, rtol=1e-13)
 
-    # (3) Isolated unitary evolution under H(δ): [H(δ), D] = 0 => ⟨D(t)⟩ ≡ 0 => response = 0!
+    # (3) Isolated unitary evolution under H(δ): [H(δ), D] = 0 => ⟨D(t)⟩ ≡ 0 => response = 0
     rho0_gibbs = np.diag([0.5 * p_exact, 0.5 * (1.0 - p_exact), 0.5 * (1.0 - p_exact), 0.5 * p_exact])
     delta_iso = 0.2
     U_t = np.diag(np.exp(-1j * 1.7 * (U * np.asarray(D2_diag) + delta_iso * np.asarray(D_diag))))
@@ -394,7 +394,7 @@ def run_part1b_quartic_oscillator():
             gh = np.asarray(
                 [float(v) for v in measure_hermite(jnp.asarray(nu_val), jnp.asarray(sig), jnp.asarray(a_val))]
             )
-            # Verify trace == 1 and exact agreement between physical-space pullback_log_kernel & Gauss-Hermite!
+            # Verify trace == 1 and exact agreement between physical-space pullback_log_kernel & Gauss-Hermite
             np.testing.assert_allclose(gl[0], 1.0, atol=1e-12)
             np.testing.assert_allclose(gl[1:], gh, rtol=1e-11, atol=1e-11)
             F_osc[(i, j)] = float(gl[5])
@@ -425,7 +425,7 @@ def run_part1b_quartic_oscillator():
     inter_osc_E = E_osc[(1, 1)] - E_osc[(1, 0)] - E_osc[(0, 1)] + E_osc[(0, 0)]
     np.testing.assert_allclose(inter_osc_F, inter_osc_E, atol=1e-13)
 
-    # Quadrature convergence of kinetic energy AND ∂E_kin/∂a at nonstationary point (ν=1.5, σ=1, a=0.3):
+    # Quadrature convergence of kinetic energy and ∂E_kin/∂a at nonstationary point (ν=1.5, σ=1, a=0.3):
     nu_ns, sig_ns, a_ns = 1.5, 1.0, 0.3
     ekin_ref = float(measure_hermite(jnp.asarray(nu_ns), jnp.asarray(sig_ns), jnp.asarray(a_ns))[0])
     dekin_ref = float(
@@ -461,7 +461,7 @@ def run_part1b_quartic_oscillator():
         f"F01={F_osc[(0,1)]:.8f}, F11={F_osc[(1,1)]:.8f}, Δ_int={inter_osc_F:+.6e}; "
         f"quad(256) err(E_kin)={quad_rows[-1]['E_kin_err']:.2e}, err(∂E_kin/∂a)={quad_rows[-1]['dE_kin_da_err']:.2e}"
     )
-    return osc_rows, quad_rows, {"E_ed": E_ed, "S_ed": S_ed, "F_ed": F_ed, "X6_ed": X6_ed}
+    return osc_rows, quad_rows
 
 
 # ---------------------------------------------------------------------------
@@ -490,7 +490,7 @@ def run_part2_matter_and_moving_orbit():
     )
     mv_eff = lambda psi: mv_eff_raw(psi) - 0.5 * omega * psi
 
-    # SpinSlater bonding determinant via DensityPhonon + LangFirsov (EXACT same operator reduction!):
+    # SpinSlater bonding determinant via DensityPhonon + LangFirsov (exact same operator reduction):
     orb_b = jnp.array([[1.0], [1.0]]) / math.sqrt(2.0)
     slater_bond = vqs.SpinSlater(down=orb_b, up=orb_b)
     lf_bond = transformations.LangFirsov(
@@ -549,7 +549,7 @@ def run_part2_matter_and_moving_orbit():
     np.testing.assert_allclose(pair_sym, +a_pair, atol=1e-13)
     np.testing.assert_allclose(pair_anti, -a_pair, atol=1e-13)
     np.testing.assert_allclose(var_anti_red, 0.0, atol=1e-13)
-    # Verify all three states (sym, anti, mix) have IDENTICAL one-body density matrices!
+    # Verify all three states (sym, anti, mix) have identical one-body density matrices
     np.testing.assert_allclose(rdm_sym, rdm_mix, atol=1e-14)
     np.testing.assert_allclose(rdm_anti, rdm_mix, atol=1e-14)
 
@@ -647,10 +647,10 @@ def run_part2_matter_and_moving_orbit():
         branch_LL = mat_ep[0] / np.linalg.norm(mat_ep[0])
         z_mag_ed[k_idx] = float(abs(np.vdot(branch_LL, b_op @ branch_LL)))
 
-        # Un-displace coupled ED state by U_Weyl(t)† to compare electronic amplitude matrix C(t) directly!
+        # Un-displace coupled ED state by U_Weyl(t)† to compare electronic amplitude matrix C(t) directly
         wx_now = alpha * (1.0 - math.cos(omega * t_cur))
         wp_now = alpha * math.sin(omega * t_cur)
-        # U_Weyl(t) = exp(i (p w_x - x w_p) D) = exp((z b† - z* b) D) with z = -(w_x + i w_p) = α(e^{-iωt}-1)!
+        # U_Weyl(t) = exp(i (p w_x - x w_p) D) = exp((z b† - z* b) D) with z = -(w_x + i w_p) = α(e^{-iωt}-1)
         z_disp = -(wx_now + 1j * wp_now)
         U_disp_LL = np.asarray(fock.expm_herm(1j * (z_disp * bd_op - np.conj(z_disp) * b_op), -1j))
         U_disp_RR = np.asarray(fock.expm_herm(1j * (-z_disp * bd_op + np.conj(z_disp) * b_op), -1j))
@@ -714,7 +714,7 @@ def run_part3_integrators_and_response():
     Omega_p = 1.3
     w_p = 2.0 * Omega_p
     T_end = 4.0
-    t_checks = np.linspace(0.4, T_end, 10)  # common physical times divisible by all dt!
+    t_checks = np.linspace(0.4, T_end, 10)  # common physical times divisible by all dt
 
     def force_step(t):
         return jnp.asarray(f0)
@@ -761,7 +761,7 @@ def run_part3_integrators_and_response():
                         "max_err": err,
                     }
                 )
-            # Verify convergence order on finest pair: log2(err(2dt)/err(dt)) ≈ 4 (RK4) or 2 (Heun)!
+            # Verify convergence order on finest pair: log2(err(2dt)/err(dt)) ≈ 4 (RK4) or 2 (Heun)
             order_est = math.log2(errs[-2] / errs[-1])
             expected_ord = 4.0 if method == "rk4" else 2.0
             assert abs(order_est - expected_ord) < 0.15, f"{f_name} {method}: order={order_est}"
@@ -785,7 +785,7 @@ def run_part3_integrators_and_response():
     assert max_chi_err < 1e-13
 
     # Independent time-domain Laplace transform of impulse/step response χ_TD(z) = -i z ∫_0^∞ x_step(t)/f_0 e^{i z t} dt:
-    # Since x_step(t) / f_0 = 2 (1 - cos t), its derivative is the impulse response g(t) = 2 sin t = p_step(t) / f_0!
+    # Since x_step(t) / f_0 = 2 (1 - cos t), its derivative is the impulse response g(t) = 2 sin t = p_step(t) / f_0
     # Check using RK4 trajectory of step force over t ∈ [0, 120] (e^{-η T} ≈ 1.5e-8):
     dt_lr = 0.02
     T_lr = 120.0
@@ -836,7 +836,7 @@ def run_part4_bose_polaron_vacuum():
     lin_g = tangent.linearize(H_bp, vac_g)
     modes_g = lin_g.modes()
 
-    # Displacement-only Coherent control (misses all 10 2-boson modes!):
+    # Displacement-only Coherent control (misses all 10 2-boson modes):
     lin_c = tangent.linearize(H_bp, vqs.Coherent(jnp.zeros(2 * M)))
     modes_c = lin_c.modes()
 
@@ -844,7 +844,7 @@ def run_part4_bose_polaron_vacuum():
     H_012 = np.asarray(fock.to_dense(H_bp, sp_012))
     basis = list(sp_012.basis_tuples)
     eigs_012, evecs_012 = np.linalg.eigh(H_012)
-    # 1 vacuum + 4 one-boson + 10 two-boson = 15 states -> 14 positive excitation frequencies!
+    # 1 vacuum + 4 one-boson + 10 two-boson = 15 states -> 14 positive excitation frequencies
     assert len(eigs_012) == 15 and modes_g.frequencies.shape == (14,) and modes_c.frequencies.shape == (4,)
     np.testing.assert_allclose(modes_g.frequencies, eigs_012[1:], rtol=1e-12, atol=1e-12)
 
@@ -872,7 +872,7 @@ def run_part4_bose_polaron_vacuum():
     np.testing.assert_allclose(W_g2, W_ed2, rtol=1e-11, atol=1e-11)
     np.testing.assert_allclose(np.sum(W_g2), 1.0, atol=1e-12)
 
-    # Verify Coherent matches ONLY the 4 one-boson modes:
+    # Verify Coherent matches only the 4 one-boson modes:
     eigs_1b = np.linalg.eigvalsh(np.asarray(jnp.diag(omega_k) + V_1b))
     np.testing.assert_allclose(modes_c.frequencies, eigs_1b, rtol=1e-12, atol=1e-12)
 
@@ -902,8 +902,6 @@ def run_part4_bose_polaron_vacuum():
 def make_figure(
     bond_rows,
     osc_rows,
-    osc_ed,
-    quad_rows,
     ts_orb,
     z_mag_weyl,
     z_mag_ed,
@@ -924,7 +922,7 @@ def make_figure(
     (ax1, ax2), (ax3, ax4) = fig.subplots(2, 2)
 
     # Panel (a): Thermal 4-combo (M_i, w_j) free-energy shifts ΔF = F_{ij} - F_{00}
-    # Show BOTH fixed-count bond AND mapped quartic oscillator side by side!
+    # Show both fixed-count bond and mapped quartic oscillator side by side
     b_F00 = [r["free_energy"] for r in bond_rows if (r["i"], r["j"]) == (0, 0)][0]
     b_dF = [r["free_energy"] - b_F00 for r in bond_rows]
     o_F00 = [r["free_energy"] for r in osc_rows if (r["i"], r["j"]) == (0, 0)][0]
@@ -1033,7 +1031,7 @@ def make_figure(
 
 def main():
     bond_rows, bond_summary = run_part1a_thermal_bond()
-    osc_rows, quad_rows, osc_ed = run_part1b_quartic_oscillator()
+    osc_rows, quad_rows = run_part1b_quartic_oscillator()
     matter_summary, ts_orb, z_mag_weyl, z_mag_ed, purity_weyl, vac_fid_ed = (
         run_part2_matter_and_moving_orbit()
     )
@@ -1061,8 +1059,6 @@ def main():
     make_figure(
         bond_rows,
         osc_rows,
-        osc_ed,
-        quad_rows,
         ts_orb,
         z_mag_weyl,
         z_mag_ed,

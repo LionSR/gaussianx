@@ -53,7 +53,6 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from . import fermion_fda
 
 
 class BosonFDAFactors(NamedTuple):
@@ -561,20 +560,6 @@ def boson_fda_free_energy_shift(
     return omega_f - omega_i
 
 
-def boson_fda_rf_spectrum(
-    times: Array,
-    overlap: Array,
-    omega: Array,
-    *,
-    eta: float = 0.0,
-    gaussian_sigma: float = 0.0,
-) -> Array:
-    r"""RF absorption spectrum $A(\omega) = 2\,\mathrm{Re}\int_0^{t_{\max}} \mathrm{d}t\,e^{(i\omega - \eta)t - \frac{1}{2}\sigma^2 t^2} S(t)$."""
-    return fermion_fda.fda_rf_spectrum(
-        times, overlap, omega, eta=eta, gaussian_sigma=gaussian_sigma
-    )
-
-
 def ejection_from_injection_detailed_balance(
     omega: Array,
     injection_spectrum: Array,
@@ -670,7 +655,6 @@ __all__ = [
     "bose_einstein",
     "boson_fda_free_energy_shift",
     "boson_fda_ramsey_overlap",
-    "boson_fda_rf_spectrum",
     "chemical_potential_free_bose",
     "condensate_fraction_free_bose",
     "detailed_balance_free_energy",

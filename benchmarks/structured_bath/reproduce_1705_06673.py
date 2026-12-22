@@ -292,7 +292,7 @@ def _compute_stage2(cfg: Chain1DTask):
                     bath_5b = np.abs(np.asarray(b_hist[:, lo_s:hi_s])) ** 2
 
             # Panel (c): Delta = -sqrt(2) J (k = pi/4), n12 = 8n for n = 1..6, tJ in [0, 80]
-            # cos(pi/4 * 8n) = +1 -> ANTISYMMETRIC |Phi_-> is subradiant!
+            # cos(pi/4 * 8n) = +1 -> antisymmetric |Phi_-> is subradiant
             t_5c = np.linspace(0.0, 80.0, 321)
             n_5c = np.array([1, 2, 3, 4, 5, 6])
             pops_5c = np.zeros((len(n_5c), len(t_5c)))
@@ -499,7 +499,7 @@ def _compute_stage4(cfg: TwoQE2DTask):
 
             # 3. PRA Fig. 11: 2D two-QE diagonal poles vs n in {1, 3, 5, ..., 25} for 8 log-spaced g/J in [5e-4, 1e-1]
             gs_11 = np.geomspace(5e-4, 1e-1, 8)
-            ns_11 = np.arange(1, cfg.n_diag_max + 1, 2)  # odd n = 1, 3, ..., 25 (matches published markers!)
+            ns_11 = np.arange(1, cfg.n_diag_max + 1, 2)  # odd n = 1, 3, ..., 25 (matches published markers)
             gam_e_11 = np.zeros(len(gs_11))
             del_e_11 = np.zeros(len(gs_11))
             gam_sp_11 = np.zeros((len(gs_11), len(ns_11)))
@@ -1673,9 +1673,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dic
 # ---------------------------------------------------------------------------
 
 
-def export_summary_tables(
-    s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dict, stage_wall_s: dict[str, float]
-) -> None:
+def export_summary_tables(s3: dict, s4: dict, s5: dict, s6: dict, stage_wall_s: dict[str, float]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     # 1. Single-QE Van Hove decay table (PRL Fig. 2 & PRA Fig. 8)
     rows_vh = [
@@ -1773,7 +1771,7 @@ def main(cfg: BenchmarkCLI) -> None:
         t_plot = render_all_figures(s1, s2, s3, s4, s5, s6, dpi=cfg.dpi)
         peak_rss_mb = peak_rss_bytes() / 2**20
         stage_wall_s = {name: float(run.metrics.get("wall_s", 0.0)) for name, run in runs.items()}
-        export_summary_tables(s1, s2, s3, s4, s5, s6, stage_wall_s)
+        export_summary_tables(s3, s4, s5, s6, stage_wall_s)
         print(
             f"[Plot & Export] rendered 18 PDFs + 18 WebPs in {t_plot:.2f}s | "
             f"compute sum={sum(stage_wall_s.values()):.2f}s | "

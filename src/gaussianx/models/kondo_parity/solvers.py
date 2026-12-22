@@ -1,13 +1,12 @@
-"""Variational ground-state and real-time quench drivers for parity-decoupled impurity models."""
+"""Variational ground states of parity-decoupled impurity models."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ... import driver, minimizers
+from ... import minimizers
 from copy import replace
 from ...results import SolveResult
 from ...gaussian import fermions
@@ -85,18 +84,3 @@ def solve_parity_ground(
     if method == "rk4" and solver.retract_every == 0:
         res = replace(res, value=project_pure_fermion(res.value))
     return res.to_host()
-
-
-def evolve_parity_quench[O](
-    H: ParityKondoHamiltonian | AndersonParityHamiltonian | TwoImpurityKondoHamiltonian,
-    state0: FermionGaussian,
-    dt: float,
-    n_steps: int,
-    observe: Callable[[FermionGaussian, object, FermionGaussian], O],
-    *,
-    stride: int = 1,
-) -> tuple[FermionGaussian, O]:
-    r"""Real-time quench evolution using gaussianx `driver.RealTime.trajectory`."""
-    return driver.RealTime(H, state0, dt=dt).trajectory(n_steps, observe, stride=stride)
-
-

@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass, field
 import math
-from typing import Any, Callable, NamedTuple
+from typing import Any, NamedTuple
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -16,12 +17,10 @@ from ...gaussian import fermion_overlap, fermions
 from ...vqs.gaussian import FermionGaussian
 from ._common import (
     _as_orbitals_or_density,
-    _llp_contact_apply_hartree_fock,
     _llp_contact_energy,
     _llp_contact_energy_orbitals,
     _llp_contact_hartree_fock,
     _solve_llp_contact,
-    ramsey_spectrum,
     residue,
     rpa_frequencies,
 )
@@ -238,16 +237,6 @@ class FermiPolaron1D:
             idx, jnp.arange(self.N)
         ].set(1.0)
 
-    def fermi_sea_density(self, *, dtype=jnp.float64) -> Array:
-        r"""Diagonal `(N_sp, N_sp)` Fermi-sea density matrix $\Gamma_{\mathrm{FS}}$."""
-        idx = self.fermi_sea_indices
-        diag = jnp.zeros(self.n_modes, dtype=dtype).at[idx].set(1.0)
-        return jnp.diag(diag)
-
-    def fermi_sea_state(self, *, dtype=jnp.float64) -> FermionGaussian:
-        """`FermionGaussian` state of the unperturbed Fermi sea."""
-        return FermionGaussian.from_density(self.fermi_sea_density(dtype=dtype))
-
     @property
     def E_FS(self) -> float:
         k_fs = np.asarray(self.k)[self.fermi_sea_indices]
@@ -278,10 +267,6 @@ class FermiPolaron1D:
     def hartree_fock(self, Gamma: Array) -> Array:
         r"""Mean-field matrix $h_{kk'} = \partial E / \partial \Gamma_{k'k}$ (`arXiv:2008.02416`, Eq. 4)."""
         return _llp_contact_hartree_fock(Gamma, *self._llp_params())
-
-    def apply_hartree_fock(self, X: Array) -> Array:
-        r"""$O(N_{\mathrm{sp}} N^2)$ action $h^*[\Gamma] X$ where $\Gamma = X^* X^{\mathsf{T}}$."""
-        return _llp_contact_apply_hartree_fock(X, *self._llp_params())
 
     def imaginary_time_rhs(self, Gamma: Array) -> Array:
         r"""Imaginary-time EOM $\partial_\tau \Gamma = 2\Gamma h \Gamma - \{h, \Gamma\}$ (Eq. 3)."""
@@ -347,8 +332,7 @@ def find_zero_velocity_momentum(
     lo_over_kF: float = 0.98,
     hi_over_kF: float = 1.12,
     pre_sweep: bool = False,
-    q_tol: float | None = None,
-    n_bisect: int = 7,
+    q_tol: float = 1e-3,
     tol: float = 1e-9,
     max_iter: int = 350,
     check_converged: bool = False,
@@ -369,12 +353,8 @@ def find_zero_velocity_momentum(
     pre_sweep : bool, optional
         When `True`, adiabatically continues `X_seed` through $Q / k_F = (0.35, 0.70, 1.02)$
         before entering bisection.
-    q_tol : float or None, optional
-        If `None` (default), performs `n_bisect` fixed bisection steps and returns the midpoint
-        together with the last evaluated solution. If given, bisects until
-        `hi - lo <= q_tol * k_F` and evaluates the final solution at `0.5 * (lo + hi)`.
-    n_bisect : int, optional
-        Number of fixed bisection iterations used when `q_tol is None`.
+    q_tol : float, optional
+        Bisects until `hi - lo <= q_tol * k_F` and evaluates the final solution at `0.5 * (lo + hi)`.
     tol, max_iter : float, int, optional
         Convergence tolerance and iteration limit passed to `solve_1d_polaron`.
     check_converged : bool, optional
@@ -398,21 +378,6 @@ def find_zero_velocity_momentum(
             X_cur = _solve(qf * kF, X_cur).X
 
     lo, hi = float(lo_over_kF) * kF, float(hi_over_kF) * kF
-    if q_tol is None:
-        sol_mid: Polaron1DSolution | None = None
-        for _ in range(int(n_bisect)):
-            mid = 0.5 * (lo + hi)
-            sol_mid = _solve(mid, X_cur)
-            X_cur = sol_mid.X
-            if sol_mid.P_f < mid:
-                lo = mid
-            else:
-                hi = mid
-        q_star = 0.5 * (lo + hi)
-        if sol_mid is None:
-            sol_mid = _solve(q_star, X_cur)
-        return q_star, sol_mid
-
     while hi - lo > float(q_tol) * kF:
         mid = 0.5 * (lo + hi)
         sol_mid = _solve(mid, X_cur)
@@ -480,9 +445,7 @@ def rpa_collective_modes_1d(
     return rpa_frequencies(M_plus, M_minus)
 
 
-def pair_correlator_1d(
-    Gamma_or_X, k: Array, L: float, N: int, x_grid: Array
-) -> Array:
+def pair_correlator_1d(Gamma_or_X, k: Array, N: int, x_grid: Array) -> Array:
     r"""Real-space impurity–fermion pair correlator $G_2(x) = (L/N)\langle c_x^\dagger c_x\rangle$."""
     X, G = _as_orbitals_or_density(Gamma_or_X)
     k_arr = jnp.asarray(k)
@@ -543,7 +506,7 @@ def momentum_distribution_1d(
     X_j = jnp.asarray(X_np, dtype=jnp.complex128)
     xs_j = jnp.asarray(xs)
 
-    char_fn = np.asarray(_sylvester_det_curve_1d(k_j, X_j, xs_j))  # C(x) = <exp(i P_f x)>, strictly L-periodic!
+    char_fn = np.asarray(_sylvester_det_curve_1d(k_j, X_j, xs_j))  # C(x) = <exp(i P_f x)>, strictly L-periodic
     # Evaluating on the exact shifted lab-frame grid k_m = Q + (2π/L) m avoids
     # Gibbs aliasing whenever Q is not an integer multiple of 2π/L:
     #   n_{k_m}(Q) = (1/M) ∑_j exp(i (k_m - Q) x_j) C(x_j) = ifft(C)[m] = <δ_{P_f, -2π m / L}>.

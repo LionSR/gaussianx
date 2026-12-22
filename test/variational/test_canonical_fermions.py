@@ -51,21 +51,11 @@ def _log_binom_scalar(n: int, k: int) -> float:
 
 
 def test_canonical_dp_exact_tiny_enumeration_and_ad():
-    """Verify DP tables, logZ, marginals, covariance, HVP, entropy, and AD on M=5, n=2."""
+    """Log partition, marginals, covariance, entropy, and AD match enumeration on M=5, n=2."""
     with jax.enable_x64():
         x = jnp.array([-1.7, -0.4, 0.3, 1.1, 2.2], dtype=jnp.float64)
         n_occ = 2
         log_Z_ref, m_ref, Sigma_ref, S_ref = _exact_subset_stats(np.asarray(x), n_occ)
-
-        tables = canonical.canonical_dp_tables(x, n_occ)
-        assert tables.log_table.shape == (6, 3)
-        assert tables.entropy_table.shape == (6, 3)
-        assert_allclose(tables.log_table[5, 2] - 2 * tables.center, log_Z_ref, atol=1e-13)
-        assert_allclose(tables.entropy_table[5, 2], S_ref, atol=1e-13)
-        # Unreachable cells (r > j) are -inf in log_table and 0 in entropy_table.
-        assert bool(jnp.isneginf(tables.log_table[0, 1]))
-        assert bool(jnp.isneginf(tables.log_table[1, 2]))
-        assert float(tables.entropy_table[0, 1]) == 0.0
 
         stats = canonical.canonical_stats(x, n_occ)
         assert_allclose(stats.log_partition, log_Z_ref, atol=1e-13)
@@ -80,10 +70,6 @@ def test_canonical_dp_exact_tiny_enumeration_and_ad():
         assert_allclose(Sigma, Sigma.T, atol=1e-14)
         assert_allclose(Sigma @ jnp.ones_like(x), 0.0, atol=1e-13)
 
-        v = jnp.array([0.5, -1.2, 0.7, 2.0, -0.3], dtype=jnp.float64)
-        hvp = canonical.canonical_covariance_hvp(x, n_occ, v)
-        assert_allclose(hvp, Sigma @ v, atol=1e-13)
-
         # Fundamental thermodynamic identity: grad_x S = -Sigma @ x.
         grad_S = jax.grad(canonical.canonical_entropy)(x, n_occ)
         assert_allclose(grad_S, -(Sigma @ x), atol=1e-13)
@@ -93,11 +79,6 @@ def test_canonical_dp_exact_tiny_enumeration_and_ad():
         hess_S_zero = jax.hessian(canonical.canonical_entropy)(zeros, n_occ)
         Sigma_zero = canonical.canonical_covariance(zeros, n_occ)
         assert_allclose(hess_S_zero, -Sigma_zero, atol=1e-13)
-
-        # Differentiating through canonical_dp_tables produces zero NaNs.
-        g_tab = jax.grad(lambda z: canonical.canonical_dp_tables(z, n_occ).log_table[-1, -1])(x)
-        assert bool(jnp.all(jnp.isfinite(g_tab)))
-        assert_allclose(-g_tab, m_ref - n_occ / 5.0, atol=1e-13)
 
         # Binary entropy matches fermions.mode_entropy identically.
         deltas = jnp.array([-80.0, -2.5, 0.0, 1.3, 80.0], dtype=jnp.float64)
@@ -162,7 +143,6 @@ def test_canonical_edge_sectors_validation_and_shift_invariance():
     """Check empty (n=0), full (n=M), validation errors, and uniform shift invariance."""
     with jax.enable_x64():
         x = jnp.array([-2.3, 0.5, 1.1, 3.4], dtype=jnp.float64)
-        v = jnp.array([1.0, -0.5, 0.25, -2.0], dtype=jnp.float64)
 
         # Empty sector n = 0
         s0 = canonical.canonical_stats(x, 0)
@@ -170,7 +150,6 @@ def test_canonical_edge_sectors_validation_and_shift_invariance():
         assert_allclose(s0.marginals, jnp.zeros(4), atol=0.0)
         assert float(s0.entropy) == 0.0
         assert_allclose(canonical.canonical_covariance(x, 0), jnp.zeros((4, 4)), atol=0.0)
-        assert_allclose(canonical.canonical_covariance_hvp(x, 0, v), jnp.zeros(4), atol=0.0)
         assert_allclose(jax.grad(canonical.canonical_entropy)(x, 0), jnp.zeros(4), atol=0.0)
         samp0 = canonical.canonical_sample(jax.random.PRNGKey(0), x, 0, n_samples=8)
         assert samp0.bits.shape == (8, 4) and bool(jnp.all(samp0.bits == 0))
@@ -183,7 +162,6 @@ def test_canonical_edge_sectors_validation_and_shift_invariance():
         assert_allclose(sM.marginals, jnp.ones(4), atol=0.0)
         assert float(sM.entropy) == 0.0
         assert_allclose(canonical.canonical_covariance(x, 4), jnp.zeros((4, 4)), atol=0.0)
-        assert_allclose(canonical.canonical_covariance_hvp(x, 4, v), jnp.zeros(4), atol=0.0)
         assert_allclose(jax.grad(canonical.canonical_log_partition)(x, 4), -jnp.ones(4), atol=0.0)
         assert_allclose(jax.grad(canonical.canonical_entropy)(x, 4), jnp.zeros(4), atol=0.0)
         sampM = canonical.canonical_sample(jax.random.PRNGKey(1), x, 4, n_samples=8)

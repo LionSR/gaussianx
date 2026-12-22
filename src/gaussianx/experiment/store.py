@@ -20,19 +20,20 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any
 
+import equinox as eqx
 import msgspec
+import numpy as np
 
 from .config import _atomic_open, digest, dump, identity, load
-
-if TYPE_CHECKING:
-    import numpy as np
-
-T = TypeVar("T")
+from .harness import read_arrays, write_arrays
 
 ROOT = Path("runs")
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -261,7 +262,7 @@ class Run:
         self.path.mkdir(parents=True, exist_ok=True)
         dump(self.config_path, config)
 
-    def load_config(self, kind: type[T]) -> T:
+    def load_config[T](self, kind: type[T]) -> T:
         r"""Load and validate ``config.json`` as ``kind``."""
         return load(self.config_path, kind)
 
@@ -311,17 +312,11 @@ class Run:
             Dimension names per array. Arrays without an entry get
             ``<name>_0, <name>_1, ...``.
         """
-        import numpy as np
-
-        from .harness import write_arrays
-
         defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
         write_arrays(self.arrays_path, arrays, {**defaults, **(dims or {})})
 
     def load_arrays(self) -> dict[str, np.ndarray]:
         r"""Load all arrays stored in ``arrays.nc`` into a plain dictionary."""
-        from .harness import read_arrays
-
         if not self.arrays_path.is_file():
             raise FileNotFoundError(f"{self.arrays_path} does not exist.")
         return read_arrays(self.arrays_path, as_dict=True)
@@ -336,13 +331,11 @@ class Run:
         name : str, optional
             Checkpoint filename relative to the run directory.
         """
-        import equinox as eqx
-
         target = self.state_path(name)
         with _atomic_open(target) as handle:
             eqx.tree_serialise_leaves(handle, pytree)
 
-    def load_state(self, like: T, name: str = "state.eqx") -> T:
+    def load_state[T](self, like: T, name: str = "state.eqx") -> T:
         r"""Deserialize an Equinox PyTree checkpoint matching template ``like``.
 
         Parameters
@@ -357,15 +350,13 @@ class Run:
         T
             Restored PyTree with leaves loaded from disk.
         """
-        import equinox as eqx
-
         target = self.state_path(name)
         if not target.is_file():
             raise FileNotFoundError(f"{target} does not exist.")
         return eqx.tree_deserialise_leaves(target, like)
 
 
-    def checkpointed(self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
+    def checkpointed[T](self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
         r"""Iterate `state = advance(state)` until `finished(state)`, saving each state, and resume after a stop.
 
         A long solve or evolution split into chunks: `advance` runs one chunk and
@@ -483,7 +474,7 @@ def cache_or_run(
     )
 
 
-def sweep(
+def sweep[T](
     configs: Iterable[T],
     compute_fn: Callable[[T, Run], Any],
     *,
@@ -540,26 +531,72 @@ def sweep(
     mine = list(points.values())
     if workers == 1:
         return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
-    from concurrent.futures import ProcessPoolExecutor
-    from multiprocessing import get_context
-
     # A point in residue class index + j * count modulo count * workers is in class index modulo count.
-    with ProcessPoolExecutor(workers, get_context("spawn"), initializer=_single_thread) as pool:
-        parts = [
-            pool.submit(sweep, mine, compute_fn, shard=(index + j * count, count * workers), root=root, force=force)
-            for j in range(workers)
-        ]
-        done = {run.path: run for part in parts for run in part.result()}
+    shards = [(index + j * count, count * workers) for j in range(workers)]
+    parts = process_map(partial(_sweep_shard, mine, compute_fn, root, force), shards, workers=workers)
+    done = {run.path: run for part in parts for run in part}
     return [done[path] for path in points]
 
 
-def _single_thread() -> None:
-    """Give a sweep worker one XLA and BLAS thread before JAX starts its backend."""
+def _sweep_shard(configs, compute_fn, root, force, shard) -> list[Run]:
+    return sweep(configs, compute_fn, shard=shard, root=root, force=force)
+
+
+def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int = 1) -> Iterator[Any]:
+    r"""Yield ``fn(*args)`` in order, like :func:`map`, from ``workers`` spawned processes.
+
+    Each process has one XLA and one BLAS thread, as suits a set of small
+    problems on one node. With ``workers=1`` the calls run in this process.
+    For a scan of configurations use :func:`sweep`, which also stores each
+    point.
+
+    Parameters
+    ----------
+    fn : Callable[..., Any]
+        A module-level function, or a ``functools.partial`` of one: it is
+        pickled, as are its arguments and results.
+    *iterables : Iterable[Any]
+        Arguments, one iterable per parameter. A generator is read while the
+        first calls already run.
+    workers : int, optional
+        Number of processes.
+    """
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
+    if workers == 1:
+        yield from map(fn, *iterables)
+        return
+    results = []
+    with ProcessPoolExecutor(workers, get_context("spawn")) as pool:
+        try:
+            for args in zip(*iterables):
+                with _one_thread():  # `submit` starts the process
+                    results.append(pool.submit(fn, *args))
+            for result in results:
+                yield result.result()
+        finally:
+            for result in results:
+                result.cancel()
+
+
+@contextmanager
+def _one_thread() -> Iterator[None]:
+    """Let processes started here use one XLA and one BLAS thread; both libraries read the environment as they load."""
+    names = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+    environment: dict[str, str] = dict.fromkeys(names, "1")
     flags = os.environ.get("XLA_FLAGS", "")
     if "intra_op_parallelism_threads" not in flags:
-        os.environ["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
-    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(name, "1")
+        environment["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
+    before = {name: os.environ.get(name) for name in environment}
+    os.environ.update(environment)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                del os.environ[name]
+            else:
+                os.environ[name] = value
 
 
 def runs(root: str | Path = ROOT) -> Iterator[Run]:
@@ -604,6 +641,7 @@ __all__ = [
     "Run",
     "cache_or_run",
     "data_root",
+    "process_map",
     "records",
     "runs",
     "sweep",

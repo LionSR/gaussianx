@@ -5,7 +5,7 @@ combination of complex-centered phase-space Gaussians:
 
 $$
 W_{\boldsymbol{\theta}}(\boldsymbol{\xi})
-= \sum_{i=1}^{N_{\mathrm{G}}} \operatorname{Re}\!\left[G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i)\right],
+= \sum_{i=1}^{N_{\mathrm{G}}} \mathrm{Re}\!\left[G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i)\right],
 \qquad \boldsymbol{\mu}_i = \boldsymbol{\alpha}_i + i\boldsymbol{\beta}_i,
 $$
 
@@ -13,7 +13,7 @@ or, when `even_parity=True`, the explicitly $\mathbb{Z}_2$-symmetric sum
 
 $$
 W_{\boldsymbol{\theta}}(\boldsymbol{\xi})
-= \sum_{i=1}^{N_{\mathrm{G}}} \operatorname{Re}\!\left[
+= \sum_{i=1}^{N_{\mathrm{G}}} \mathrm{Re}\!\left[
     G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i)
   + G(\boldsymbol{\xi}; c_i, -\boldsymbol{\mu}_i, \Sigma_i)
 \right],
@@ -209,7 +209,7 @@ class WignerGaussianSum(VariationalState):
         return c, mu, Sigma, is_shared
 
     @classmethod
-    def _from_dense_lcg(cls, c: Array, mu: Array, Sigma: Array) -> "WignerGaussianSum":
+    def _from_dense_lcg(cls, c: Array, mu: Array, Sigma: Array) -> WignerGaussianSum:
         is_shared = Sigma.ndim == 2
         return cls(
             c=c,
@@ -221,7 +221,7 @@ class WignerGaussianSum(VariationalState):
             min_eig=0.0,
         )
 
-    def kron(self, other: "WignerGaussianSum") -> "WignerGaussianSum":
+    def kron(self, other: WignerGaussianSum) -> WignerGaussianSum:
         r"""Tensor product $W_a(\boldsymbol{\xi}_a) W_b(\boldsymbol{\xi}_b)$ of two multi-mode LCG states.
 
         Can be called either as `a.kron(b)` or `WignerGaussianSum.kron(a, b)`.
@@ -233,7 +233,7 @@ class WignerGaussianSum(VariationalState):
         c12, mu12, S12 = wigner.lcg_kron(c1, mu1, S1, c2, mu2, S2)
         return self._from_dense_lcg(c12, mu12, S12)
 
-    def prune(self, tol: float = 1e-10, *, relative: bool = True) -> "WignerGaussianSum":
+    def prune(self, tol: float = 1e-10, *, relative: bool = True) -> WignerGaussianSum:
         r"""Drop negligible-weight components with $|c_i| \le \mathrm{tol}$ (or $\mathrm{tol}\max_j|c_j|$)."""
         c, mu, Sigma, _ = self._to_explicit_dense_lcg()
         c_p, mu_p, S_p = wigner.lcg_prune(c, mu, Sigma, tol=tol, relative=relative)
@@ -241,13 +241,13 @@ class WignerGaussianSum(VariationalState):
 
     def compress(
         self, tol: float = 1e-10, *, merge_tol: float = 1e-8, relative: bool = True
-    ) -> "WignerGaussianSum":
+    ) -> WignerGaussianSum:
         r"""Merge identical-mean/covariance duplicates within `merge_tol` and prune weights below `tol`."""
         c, mu, Sigma, _ = self._to_explicit_dense_lcg()
         c_c, mu_c, S_c = wigner.lcg_compress(c, mu, Sigma, tol=tol, merge_tol=merge_tol, relative=relative)
         return self._from_dense_lcg(c_c, mu_c, S_c)
 
-    def apply_cptp(self, X: Array, Y: Array) -> "WignerGaussianSum":
+    def apply_cptp(self, X: Array, Y: Array) -> WignerGaussianSum:
         r"""Apply a Gaussian CPTP channel $(\boldsymbol{\mu}, \Sigma) \mapsto (X\boldsymbol{\mu}, X\Sigma X^{\mathsf{T}} + Y)$."""
         c, mu, Sigma, _ = self._to_explicit_dense_lcg()
         mu_out, S_out = wigner.gaussian_cptp_channel(mu, Sigma, jnp.asarray(X, dtype=jnp.float64), jnp.asarray(Y, dtype=jnp.float64))
@@ -282,7 +282,7 @@ class WignerGaussianSum(VariationalState):
         quadrature: str = "q",
         meas_cov: Array | None = None,
         return_prob: bool = False,
-    ) -> "WignerGaussianSum | tuple[WignerGaussianSum, Array]":
+    ) -> WignerGaussianSum | tuple[WignerGaussianSum, Array]:
         r"""Condition the remaining modes on homodyne outcomes on `modes` (`2103.05530` Eqs. 11–14)."""
         m_tuple, a_tuple = _resolve_modes_and_angles(self.n_modes, modes, angles, quadrature)
         if len(m_tuple) >= self.n_modes:
@@ -336,7 +336,7 @@ class WignerGaussianSum(VariationalState):
             axis=1,
         )
 
-    def unpack_per_component(self, theta_mat: Array) -> "WignerGaussianSum":
+    def unpack_per_component(self, theta_mat: Array) -> WignerGaussianSum:
         """Reconstruct `WignerGaussianSum` from `(N_G, p_comp)` packed parameters."""
         if self.cov_kind == "shared":
             raise ValueError("unpack_per_component is not supported for cov_kind='shared'.")
@@ -366,7 +366,7 @@ class WignerGaussianSum(VariationalState):
         parity: int = 1,
         *,
         even_parity: bool = False,
-    ) -> "WignerGaussianSum":
+    ) -> WignerGaussianSum:
         r"""Build exact 1-mode cat state $|\mathrm{cat}_\pm(\alpha)\rangle \propto |\alpha\rangle + \mathrm{parity}|-\alpha\rangle$ (`2103.05530` Eq. 27)."""
         c, mu, Sigma = wigner.cat_lcg_params(alpha, parity=parity)
         if even_parity:
@@ -389,7 +389,7 @@ class WignerGaussianSum(VariationalState):
         n: int,
         *,
         r: float | None = None,
-    ) -> "WignerGaussianSum":
+    ) -> WignerGaussianSum:
         r"""Build 1-mode Fock state $|n\rangle\langle n|$ as an $(n+1)$-term thermal Gaussian sum (`2103.05530` Eq. 64)."""
         c, mu, Sigmas = wigner.fock_lcg_params(n, r=r)
         return cls._from_dense_lcg(c, mu, Sigmas)
@@ -403,7 +403,7 @@ class WignerGaussianSum(VariationalState):
         theta: float = 0.0,
         phi: float = 0.0,
         weight_tol: float = 1e-10,
-    ) -> "WignerGaussianSum":
+    ) -> WignerGaussianSum:
         r"""Build 1-mode finite-energy square-lattice GKP state $|\psi_\Delta\rangle$ (`2103.05530` Eq. 17).
 
         Envelope parameter `delta` $= \Delta > 0$ ($\varepsilon = \Delta^2$, squeezing
@@ -430,13 +430,13 @@ class WignerGaussianSum(VariationalState):
         alpha_offset: float = 0.0,
         seed: int = 0,
         min_eig: float = 1e-6,
-    ) -> "WignerGaussianSum":
+    ) -> WignerGaussianSum:
         r"""Initialize one dominant vacuum Gaussian plus $N_{\mathrm{G}}-1$ well-separated small-weight spectator Gaussians.
 
         Eliminates the near-rank-1 metric degeneracy of piled vacuum perturbations
         during strong nonlinear Kerr cat transients while preserving
         $W(t=0) = W_{\mathrm{vac}} + O(\text{spectator\_weight})$ and exact
-        unit trace $\operatorname{Tr}\hat{\rho} = 1$.
+        unit trace $\mathrm{Tr}\,\hat{\rho} = 1$.
         """
         rng = np.random.default_rng(seed)
         d = 2 * n_modes
