@@ -73,7 +73,7 @@ const methods = Object.entries(task?.theories ?? {}).map(([key, result]) => ({
     )}
     {calculation && (
       <div class="fig-pane">
-        <div class="fig-pane-label">GaussianX{calculation.label && " · " + calculation.label}</div>
+        <div class="fig-pane-label">gaussianx{calculation.label && " · " + calculation.label}</div>
         <div class="fig-pane-canvas">
           <a href={image(calculation.image)}>
             <img loading="lazy" src={image(calculation.image)} alt={calculation.alt} />

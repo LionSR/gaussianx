@@ -6,7 +6,7 @@ nav_title: Hubbard–Holstein (MPS)
 nav_order: 50
 
 scope_note: |-
-  GaussianX solves the electrons exactly on up to 12 sites, whereas the paper reaches 120-site chains and {measurement:compact.paper} cylinders with matrix product states.
+  gaussianx solves the electrons exactly on up to 12 sites, whereas the paper reaches 120-site chains and {measurement:compact.paper} cylinders with matrix product states.
 
 intro: |-
   The paper investigates strongly correlated electron–phonon systems. It studies phase separation in one-dimensional generalized Hubbard–Holstein models, and in two dimensions the phase diagram at half filling and the role of soft phonons in stabilizing stripe phases upon doping.

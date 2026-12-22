@@ -23,6 +23,7 @@ const headings = [
 ---
 
 <Page title={overview.title} headings={headings}>
+  <Fragment set:html={md(overview.intro)} />
   <div class="paper-controls toolbar" hidden>
     <label>
       Show{" "}

@@ -142,7 +142,7 @@ notes:
     tags: [s3, c4, convention]
     refs: [1405-fig2, 1405-fig10]
     body: |-
-      The inverse Fourier transform carries a factor of $1/N^2$ for the [bulk correlations][1405-fig2] and $1/N_v$ for the [boundary hopping][1405-fig10], so the paper's amplitudes correspond to dividing by $2000^2$ and $20{,}000$, respectively. Both GaussianX plots include these inverse-transform factors, and the opening plot additionally divides each series by its nearest-neighbor value to compare decay rates directly.
+      The inverse Fourier transform carries a factor of $1/N^2$ for the [bulk correlations][1405-fig2] and $1/N_v$ for the [boundary hopping][1405-fig10], so the paper's amplitudes correspond to dividing by $2000^2$ and $20{,}000$, respectively. Both gaussianx plots include these inverse-transform factors, and the opening plot additionally divides each series by its nearest-neighbor value to compare decay rates directly.
 
   - id: note-fit-the-fig-5-gaps-as-the-paper-does
     note: Fit the Fig. 5 gaps as the paper does
@@ -439,7 +439,7 @@ results:
       details:
         - title: Energy scale
           body: |-
-            The plotted energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\cos k_x\cos k_y)/2$, and the numerical eigenvalues of `wahl_frustration_free_hamiltonian_k` agree with these expressions within $2.3\times10^{-15}$ on a $65\times65$ grid (an earlier GaussianX calculation doubled the unperturbed energies).
+            The plotted energies are $\pm q$ with $q=(3-2\cos k_x-2\cos k_y+\cos k_x\cos k_y)/2$, and the numerical eigenvalues of `wahl_frustration_free_hamiltonian_k` agree with these expressions within $2.3\times10^{-15}$ on a $65\times65$ grid (an earlier gaussianx calculation doubled the unperturbed energies).
 
   - section: Fig. 4 · Phase diagram
     id: wahl-2014-fig-4

@@ -16,4 +16,3 @@ filters:
   coverage: Coverage
   reason: Difference type
   severity: Severity
-  confidence: Confidence

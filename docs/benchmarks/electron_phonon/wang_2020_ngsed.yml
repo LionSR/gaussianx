@@ -177,7 +177,7 @@ notes:
 methods:
   - name: Wang et al. (2020, 2021) · Methods and code
     settings: |-
-      GaussianX solves the electrons exactly on a small cluster and lets the phonons follow the charge. For longer systems, compare the [matrix product state approach](jiang_2026_ngsmps.md).
+      gaussianx solves the electrons exactly on a small cluster and lets the phonons follow the charge. For longer systems, compare the [matrix product state approach](jiang_2026_ngsmps.md).
 
       The papers used multi-node Arnoldi runs on $4 \times 4$ clusters, where the electronic basis has $1.66 \times 10^8$ states at half filling and $1.31 \times 10^8$ at $12.5\%$ doping. By contrast, our NGSED and Kählerized TD-NGSED runs use a tilted, periodic eight-site cluster with $C_4$ symmetry ($4{,}900$ states at half filling and $3{,}136$ when doped), along with a closed-shell ten-site cluster ($63{,}504$ states) for selected cuts.
 

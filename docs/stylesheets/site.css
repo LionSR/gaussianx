@@ -47,6 +47,16 @@ sl-sidebar-pane ul ul .large {
   padding-block-start: 0;
 }
 
+/* Every page starts at the same left edge, with or without a table of contents. */
+[data-has-sidebar] {
+  & .main-pane {
+    --sl-content-margin-inline: 0 auto;
+  }
+  & .header {
+    --__main-column-fr: 0rem;
+  }
+}
+
 /* Text, tables and code share one column. Only figures may be wider. */
 .sl-container {
   container-type: inline-size;
@@ -88,7 +98,11 @@ sl-sidebar-pane ul ul .large {
   & :is(h2, h3, h4) {
     line-height: var(--line);
   }
-  & h2:not(:first-child) {
+  & h4 {
+    font-weight: 500;
+  }
+  /* A page's script comes before its first heading. */
+  & :not(script) + h2 {
     margin-block-start: calc(2 * var(--line));
   }
   & :where(table) {
@@ -211,8 +225,7 @@ sl-sidebar-pane ul ul .large {
 
   & > *,
   & ul,
-  & li,
-  & .doc-gallery {
+  & li {
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
@@ -269,26 +282,37 @@ sl-sidebar-pane ul ul .large {
     width: 100%;
     border: var(--border);
   }
-  & :is(label, figcaption) {
+  & figcaption {
     font-size: var(--sl-text-sm);
     line-height: var(--line-small);
     color: var(--muted);
   }
-  & label {
+  & .kerr > div {
     display: flex;
+    align-items: center;
     gap: 0.75rem;
+    margin-block-end: 0.75rem;
+  }
+  & button {
+    width: 4.5rem; /* The same for "Pause" and "Play". */
+    padding-inline: 0;
   }
   & input {
     flex: 1;
+    min-width: 0;
     accent-color: var(--blue);
   }
-  & .doc-card {
-    border: none;
-    border-radius: 0;
-    padding: 0;
-  }
-  & .doc-card > .gx-art {
-    margin-inline: -0.4rem 0; /* The drawings have a margin of their own. */
+  & .examples {
+    font-size: var(--sl-text-sm);
+
+    & a {
+      color: inherit;
+    }
+    & .gx-art {
+      display: block;
+      width: 7rem;
+      margin-inline-start: -0.4rem; /* The drawings have a margin of their own. */
+    }
   }
   @media (max-width: 50rem) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

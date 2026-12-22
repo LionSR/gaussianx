@@ -127,7 +127,7 @@ notes:
 methods:
   - name: Bourassa et al. (2021) · Method and code
     settings: |-
-      GaussianX represents a bosonic qubit’s Wigner function as a sum of Gaussians. Gates and measurements update the sum directly, without a photon-number cutoff.
+      gaussianx represents a bosonic qubit’s Wigner function as a sum of Gaussians. Gates and measurements update the sum directly, without a photon-number cutoff.
 
       `gaussianx.gaussian.wigner` covers every numerical figure and table in [arXiv:2103.05530](https://arxiv.org/abs/2103.05530), with cached outputs stored in `benchmarks/lcgs_boson/data_2103/`.
 

@@ -54,7 +54,7 @@ const inline = (s: string) => markup(s, page, true);
         </details>
       )}
       {gallery && (
-        <div class="doc-gallery grid-3">
+        <div class="doc-gallery">
           {gallery.map((card) => {
             const src = url("assets/benchmarks/" + card.path);
             return (

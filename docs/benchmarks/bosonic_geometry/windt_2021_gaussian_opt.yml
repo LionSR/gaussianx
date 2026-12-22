@@ -94,7 +94,7 @@ notes:
 methods:
   - name: Windt et al. (2021) · Method and code
     settings: |-
-      The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI), and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`. GaussianX adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
+      The comparison covers Conjecture 1 (Table V), all 90 entries for Conjecture 2 (Table VI), and four examples of entanglement and complexity of purification from `anc/GaussianOptimizationExamples.nb`. gaussianx adds auxiliary modes to two regions of a ring and minimizes the entanglement across the cut. Table VI compares ways to divide those modes between the regions.
 
       `gaussianx.observable.purification` uses canonical Williamson and Schur purifications, smooth `@jax.custom_vjp` derivatives of entropy and circuit complexity, and Optax L-BFGS from multiple starts on `SymplecticGroupManifold` and `OrthogonalGroupManifold`. `gaussianx.models.gaussian_purification` supplies Klein–Gordon and XY/Ising ring covariances and uses `gaussianx.fock` for exact non-Gaussian entanglement of purification.
     modules: |-

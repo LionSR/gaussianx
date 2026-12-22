@@ -4,6 +4,8 @@ const alpha = 1.2;
 const levels = 14; // The Fock states above this carry less than 1e-8 of the norm.
 const extent = 5; // Quadratures have unit vacuum variance, as in the rest of the site.
 const size = 640;
+const nodes = size / 2 + 1; // The function is smooth, so it is summed at every second pixel and interpolated.
+const period = 30; // Seconds in which the figure plays one revival.
 const step = 0.1; // Contour spacing relative to the peak of a coherent state.
 
 const amplitude = [Math.exp((-alpha * alpha) / 2)];
@@ -46,11 +48,11 @@ function wigner(time, out) {
     });
     return { re, im };
   });
-  for (let row = 0; row < size; row++)
-    for (let column = 0; column < size; column++) {
-      const q = (2 * (column + 0.5)) / size - 1;
-      const p = 1 - (2 * (row + 0.5)) / size;
-      const r = Math.hypot(q, p);
+  for (let row = 0; row < nodes; row++)
+    for (let column = 0; column < nodes; column++) {
+      const q = (2 * column) / (nodes - 1) - 1;
+      const p = 1 - (2 * row) / (nodes - 1);
+      const r = Math.sqrt(q * q + p * p) || 1e-12;
       const position = (r / Math.SQRT2) * (radii - 1);
       const i = Math.min(Math.floor(position), radii - 2);
       const f = position - i;
@@ -65,17 +67,42 @@ function wigner(time, out) {
         sk = sk * c + ck * s;
         ck = next;
       }
-      out[row * size + column] = sum;
+      out[row * nodes + column] = sum;
     }
+}
+
+function interpolate(coarse, out) {
+  for (let row = 0; row < size; row++) {
+    const y = (row + 0.5) / 2;
+    const top = Math.floor(y) * nodes;
+    const fy = y % 1;
+    for (let column = 0; column < size; column++) {
+      const x = (column + 0.5) / 2;
+      const i = top + Math.floor(x);
+      const fx = x % 1;
+      const above = coarse[i] + fx * (coarse[i + 1] - coarse[i]);
+      const below = coarse[i + nodes] + fx * (coarse[i + nodes + 1] - coarse[i + nodes]);
+      out[row * size + column] = above + fy * (below - above);
+    }
+  }
 }
 
 function enable(figure) {
   const canvas = figure.querySelector("canvas");
   const slider = figure.querySelector("input");
+  const button = figure.querySelector("button");
   const context = canvas.getContext("2d");
   const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const coarse = new Float64Array(nodes * nodes);
   const values = new Float64Array(size * size);
   const image = context.createImageData(size, size);
+  const { data } = image;
+  let positive, negative;
+  let time = Number(slider.value);
+  let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let visible = false;
+  let frame = 0;
+  let last;
   canvas.width = canvas.height = size;
 
   function rgb(name) {
@@ -84,27 +111,65 @@ function enable(figure) {
     return probe.getImageData(0, 0, 1, 1).data;
   }
   function draw() {
+    slider.value = time;
     slider.setAttribute("aria-valuetext", `${slider.value} of the revival period`);
-    const [positive, negative] = [rgb("--rust"), rgb("--blue")];
-    wigner(Number(slider.value), values);
+    wigner(time, coarse);
+    interpolate(coarse, values);
     for (let i = 0; i < values.length; i++) {
       const level = values[i] / step;
       const across = values[i + 1] / step - level;
       const down = values[i + size] / step - level;
       const nearest = Math.abs(level - Math.round(level - 0.5) - 0.5);
-      const slope = Math.hypot(across, down);
+      const slope = Math.sqrt(across * across + down * down);
       const line = slope > 0 ? Math.max(0, 1.4 - nearest / slope) : 0; // The last row has no neighbour.
       const band = Math.min(0.6, 0.09 * Math.floor(Math.abs(level) + 0.5));
       const color = level > 0 ? positive : negative;
-      image.data.set(color, 4 * i);
-      image.data[4 * i + 3] = 255 * Math.max(band, Math.min(1, line));
+      data[4 * i] = color[0];
+      data[4 * i + 1] = color[1];
+      data[4 * i + 2] = color[2];
+      data[4 * i + 3] = 255 * Math.max(band, Math.min(1, line));
     }
     context.putImageData(image, 0, 0);
   }
 
-  slider.addEventListener("input", draw);
-  new MutationObserver(draw).observe(document.documentElement, { attributeFilter: ["data-theme"] });
-  draw();
+  function recolor() {
+    [positive, negative] = [rgb("--rust"), rgb("--blue")];
+    draw();
+  }
+
+  function advance(now) {
+    frame = requestAnimationFrame(advance);
+    if (now - last < 30) return; // At most about 30 frames a second.
+    // A long gap, as after the tab was hidden, does not skip ahead.
+    time = (time + Math.min(now - (last ?? now), 100) / 1000 / period) % 1;
+    last = now;
+    draw();
+  }
+  function update() {
+    button.textContent = playing ? "Pause" : "Play";
+    cancelAnimationFrame(frame);
+    last = undefined;
+    if (playing && visible) frame = requestAnimationFrame(advance);
+  }
+
+  button.addEventListener("click", () => {
+    playing = !playing;
+    update();
+  });
+  slider.addEventListener("input", () => {
+    time = Number(slider.value);
+    playing = false;
+    update();
+    draw();
+  });
+  new MutationObserver(recolor).observe(document.documentElement, {
+    attributeFilter: ["data-theme"],
+  });
+  new IntersectionObserver((entries) => {
+    visible = entries.at(-1).isIntersecting;
+    update();
+  }).observe(canvas);
+  recolor();
   figure.hidden = false;
 }
 document.querySelectorAll(".kerr").forEach(enable);

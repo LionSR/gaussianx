@@ -963,7 +963,7 @@ Physical systems:
       anchor: critical-transverse-field-ising-model-n-100-j-h-1-gaussianx-vs-published-table-vi
       refs: [tablevi]
     paper: '2009.11884'
-    note: Each side contains one physical site and one auxiliary mode, and GaussianX minimizes the entanglement between
+    note: Each side contains one physical site and one auxiliary mode, and gaussianx minimizes the entanglement between
       them (points from the first column of Table VI).
 
   chiral:
@@ -1096,7 +1096,7 @@ Questions:
       label: Thermal mixtures
       anchor: 1-fermionic-superpositions-exact-variance-and-repulsive-2d-hubbard
       page: superposition
-    note: GaussianX minimizes the free energy for four fermions on eight sites at a repulsion of 1.5 times the hopping
+    note: gaussianx minimizes the free energy for four fermions on eight sites at a repulsion of 1.5 times the hopping
       energy. The eight-state mixture can hold up to three bits. The linked comparison shows the free energy for the
       same runs.
 

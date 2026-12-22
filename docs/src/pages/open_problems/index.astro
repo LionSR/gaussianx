@@ -1,16 +1,26 @@
 ---
-import Cards from "../../components/Cards.astro";
 import Page from "../../components/Page.astro";
 import { read } from "../../lib/files.ts";
-import { guide } from "../../lib/markup.ts";
+import { guide, url } from "../../lib/markup.ts";
 import { collection } from "../../media/gallery.ts";
+import { iconSvg } from "../../media/templates.ts";
 
-// The cards replace the list of links that GitHub readers see.
+// This list, with drawings, replaces the list of links that GitHub readers see.
 const [text] = read("open_problems/README.md").split("## Problems");
 const doc = guide(text, "docs/open_problems/README.md");
 ---
 
 <Page title={doc.title} headings={doc.headings}>
   <Fragment set:html={doc.body} />
-  <Cards plates={collection.groups["Open problems"]} />
+  <ul class="bench-records">
+    {collection.groups["Open problems"].map((plate) => (
+      <li class="bench-record toolbar">
+        <Fragment set:html={iconSvg(plate.icon)} />
+        <div>
+          <a href={url(plate.link)}>{plate.topic}</a>
+          <p class="bench-meta">{plate.question}</p>
+        </div>
+      </li>
+    ))}
+  </ul>
 </Page>
