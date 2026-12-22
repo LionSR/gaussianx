@@ -4,14 +4,11 @@ import { globSync, readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 
 const REQUIRED_SECTIONS = [
-  "## 1. Disputed claim",
-  "## 2. Fixed benchmark target",
-  "## 3. Discriminating observables and falsification criteria",
-  "## 4. Mandatory null and failure checks",
-  "## 5. Existing `gaussianx` baselines",
-  "## 6. Known pitfalls and confounding artifacts",
-  "## 7. Starter workflow and external submissions",
-  "## 8. Fact-check log",
+  /^## Models?$/m,
+  /^## Open questions$/m,
+  /^## Requirements for a resolution$/m,
+  /^## Methods$/m,
+  /^## References$/m,
 ];
 
 test("open problem pages follow required structure, sidebar sync, and markdown math hygiene", () => {
@@ -32,13 +29,16 @@ test("open problem pages follow required structure, sidebar sync, and markdown m
       `astro.config.ts sidebar must link to /open_problems/${id}/`,
     );
     for (const heading of REQUIRED_SECTIONS) {
-      assert.ok(text.includes(heading), `${name} is missing section starting with "${heading}"`);
+      assert.match(text, heading, `${name} is missing a section`);
     }
     for (const [idx, line] of text.split("\n").entries()) {
       if (line.startsWith("#")) {
         assert.ok(!line.includes("$"), `${name}:${idx + 1} must not put LaTeX $...$ in headings`);
       }
-      assert.ok(!/\\operatorname|\\bm\b/.test(line), `${name}:${idx + 1} uses forbidden LaTeX macro`);
+      assert.ok(
+        !/\\operatorname|\\bm\b/.test(line),
+        `${name}:${idx + 1} uses forbidden LaTeX macro`,
+      );
     }
   }
 });

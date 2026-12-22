@@ -3,7 +3,7 @@ description: Check one published claim with a source, saved data, or a calculati
 body:
 - type: markdown
   attributes:
-    value: Choose a [task](https://sirui-lu.com/gaussianx/benchmarks/queue/) or report another comparison ([review criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#review-a-result)).
+    value: Choose a [task](https://sirui-lu.com/gaussianx/benchmarks/queue/) or report another comparison ([review criteria](https://sirui-lu.com/gaussianx/contribute/#review-a-result)).
 - type: textarea
   id: claim
   attributes:

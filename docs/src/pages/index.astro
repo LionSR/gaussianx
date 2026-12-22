@@ -4,18 +4,34 @@ import Page from "../components/Page.astro";
 import { bibPath, citationMeta, jsonPath, softwareCitation } from "../lib/citation.ts";
 import { guide, url } from "../lib/markup.ts";
 import { read } from "../lib/files.ts";
-import { topics } from "../lib/site.ts";
 import { collection } from "../media/gallery.ts";
-const { body, ...props } = guide(read("README.md"), "docs/README.md");
+const { title, body } = guide(read("README.md"), "docs/README.md");
 const software = softwareCitation();
-// One drawing from each benchmark topic, in the order of the sidebar.
-const systems = topics.flatMap((topic) => {
-  const page = topic.systems.find((p) => collection.plates[p.illustration]);
-  return page ? [collection.plates[page.illustration]] : [];
-});
+const systems = ["thermal-pairing", "phonon", "junction", "bose-polaron"].map((key) => ({
+  ...collection.plates[key],
+  question: collection.plates[key].motivation,
+}));
 ---
 
-<Page {...props} head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
-  <Fragment set:html={body} />
-  <Cards plates={systems} />
+<Page title={title} landing head={citationMeta(software, url(bibPath()), url(jsonPath()))}>
+  <div class="landing not-content">
+    <div class="landing-text">
+      <Fragment set:html={body} />
+    </div>
+    <figure class="kerr" hidden>
+      <canvas role="img" aria-label="Quantum state of an oscillator at the selected time"></canvas>
+      <label>
+        Time
+        <input type="range" min="0" max="1" step="0.005" value="0.25" />
+      </label>
+      <figcaption>
+        The quantum state of an oscillator, which returns to its starting point. Blue marks negative
+        values, which an ordinary probability cannot have.{" "}
+        <a href={url("user_guide/lcgs/#collapse-and-revival-in-a-kerr-oscillator")}>Details</a>
+      </figcaption>
+    </figure>
+    <h2 id="systems">What you can study</h2>
+    <Cards plates={systems} />
+  </div>
 </Page>
+<script src="../../javascripts/kerr.js"></script>

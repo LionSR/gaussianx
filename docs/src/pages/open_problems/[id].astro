@@ -1,7 +1,6 @@
 ---
 import { globSync } from "node:fs";
 import { basename, extname } from "node:path";
-import Folded from "../../components/Folded.astro";
 import Page from "../../components/Page.astro";
 import { read } from "../../lib/files.ts";
 import { publication } from "../../lib/catalog.ts";
@@ -20,19 +19,21 @@ export function getStaticPaths() {
 
 const { file } = Astro.props;
 const doc = guide(read(file), "docs/" + file);
+// The figures follow the introduction.
+const [lead, ...sections] = doc.body.split(/(?=<h2 )/);
 const plates = collection.all.filter((p) => p.link === `open_problems/${Astro.params.id}/`);
 ---
 
 <Page title={doc.title} headings={doc.headings}>
-  <Folded body={doc.body}>
-    {plates.map((plate) => (
-      <figure class="doc-figure">
-        <Fragment set:html={picture(plate)} />
-        <figcaption>
-          <strong>{plate.question}</strong> {plate.answer} {plate.note}{" "}
-          <a href={`https://arxiv.org/abs/${plate.paper}`}>{publication(plate.paper!).journal}</a>
-        </figcaption>
-      </figure>
-    ))}
-  </Folded>
+  <Fragment set:html={lead} />
+  {plates.map((plate) => (
+    <figure class="doc-figure">
+      <Fragment set:html={picture(plate)} />
+      <figcaption>
+        <strong>{plate.topic}.</strong> {plate.answer} {plate.note}{" "}
+        <a href={`https://arxiv.org/abs/${plate.paper}`}>{publication(plate.paper!).journal}</a>
+      </figcaption>
+    </figure>
+  ))}
+  <Fragment set:html={sections.join("")} />
 </Page>

@@ -1340,8 +1340,8 @@ Open problems:
     link: open_problems/spin_motion_squeezing/
     paper: "2303.08053"
     note:
-      Values are read from Fig. A2. The measured points are corrected for detection errors, with an uncertainty
-      of 0.30 dB. More negative values mean stronger squeezing.
+      Values are read from Fig. A2. The measured points are corrected for detection errors, with a stated uncertainty
+      of 0.3 dB at 36 and 100 atoms. More negative values mean stronger squeezing.
 
   spin-deficit:
     topic: Total spin of an ion crystal

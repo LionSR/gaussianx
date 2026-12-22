@@ -1,80 +1,81 @@
-# Can an empty cavity strengthen superconductivity?
+# Superconductivity and charge order in a dark cavity
 
-Some theories say that the vacuum field of an empty cavity can only weaken superconductivity. Others leave a way around this: the cavity could weaken a competing charge order and so help pairing indirectly. No finite-temperature lattice calculation has tested this without approximating the cavity as weak. The figure shows the competition without a cavity, which is the starting point.
+It is disputed whether the vacuum field of a cavity can strengthen superconductivity in equilibrium [[1](https://arxiv.org/abs/1804.07142), [2](https://arxiv.org/abs/2210.10371)]. At leading order in minimal coupling to a passive mode, Ginzburg–Landau theory forbids an enhancement [[3](https://arxiv.org/abs/2608.14784)], whereas a circuit model of a small film with phase fluctuations finds an increase of $T_c$ of about 1% [[4](https://arxiv.org/abs/2610.40222)]. The former work also identifies a way around the restriction: the cavity may weaken an order that competes with superconductivity [[3](https://arxiv.org/abs/2608.14784)]. Quantized light has been treated without perturbation theory in the ground state of a superconducting chain [[5](https://arxiv.org/abs/2612.09299)] and, at finite temperature, in a repulsive Hubbard model [[6](https://arxiv.org/abs/2606.03733)]. We know of no such finite-temperature calculation for superconductivity competing with charge order, which has been studied with density-functional [[7](https://arxiv.org/abs/2607.27769)] and mean-field [[8](https://arxiv.org/abs/2509.07865)] theory.
 
-## 1. Disputed claim
+## Model
 
-Whether vacuum electromagnetic fluctuations inside a passive ("dark") cavity can enhance equilibrium superconductivity—and under which microscopic coupling mechanisms—is actively debated across experiments and theory:
+We propose the two-dimensional Holstein model, in which superconductivity competes with charge order [[9](https://arxiv.org/abs/1912.11907), [10](https://arxiv.org/abs/2011.11703)], coupled to cavity modes through the Peierls phase [[11](https://arxiv.org/abs/2405.08642)]:
 
-- **Position A (Passive-cavity no-go for direct pairing enhancement):** In passive, gauge-invariant cavity electrodynamics, positive diamagnetic renormalization and negative paramagnetic current–current exchange constrain equilibrium shifts:
-  - Continuum Ginzburg–Landau minimal-coupling analysis (Q.-D. Jiang, *No-Go Theorem and Routes towards Cavity-Enhanced Superconductivity*, `arXiv:2608.14784`, Aug 2026) proves that passive dark-cavity fluctuations inherently suppress rather than enhance superconductivity in a single-order superconductor, reinforcing earlier photon-condensation and Amperean-SC no-go theorems (Andolina et al., *PRB* **100**, 121109(R) (2019), `arXiv:1905.11227`; *PRB* **109**, 104513 (2024), `arXiv:2210.10371`; `arXiv:2511.04744`).
-  - Full multi-mode transverse continua can reverse single-mode enhancement and confine effects to surfaces (Curtis, Michael, and Demler, *PRR* **5**, 043118 (2023), `arXiv:2301.01884`), and Peierls-coupled lattice calculations on intertwined CDW/SC orders find that cavity vacuum fluctuations can actually *enhance* CDW over SC (Li and Eckstein, *PRL* **125**, 217402 (2020), `arXiv:2005.07643`).
-- **Position B (Experimental dark-cavity shifts and routes past no-go):**
-  - **Experiments:** Keren, Webb, ..., Cavalleri, Rubio, Pasupathy, and Basov (*Cavity-altered superconductivity*, *Nature* **650**, 864–868 (2026), `arXiv:2505.17378`) interface hyperbolic hBN with $\kappa$-(BEDT-TTF)$_2$Cu[N(CN)$_2$]Br ($\kappa$-ET), resonantly coupling hyperbolic phonon-polaritons to the IR-active $\mathrm{C=C}$ mode, and observe **strong suppression** of local superfluid density via MFM—confirming that a dark cavity modifies equilibrium superconductivity, though with suppressing sign. By contrast, Thomas et al. / Ebbesen (*J. Chem. Phys.* **162**, 134701 (2025), `arXiv:1911.01459`) report dark-cavity **$T_c$ enhancement** in YBCO/polymers.
-  - **Theoretical routes past no-go:** Jiang (`arXiv:2608.14784`) identifies two specific loopholes—(i) **competing-order suppression** (selectively weakening a competing order such as CDW) and (ii) **collective-mode / multi-mode exchange**—while tight-binding Peierls band narrowing can raise mean-field $T_c^{\mathrm{MF}}$ in weak coupling (Kozin, Thingstad, Loss, and Klinovaja, *PRB* **111**, 035410 (2025), `arXiv:2405.08642`) even as superfluid stiffness drops. Recent related work includes *ab initio* QEDFT cavity tuning of CDW–SC interplay in kagome $\mathrm{CsV}_3\mathrm{Sb}_5$ (Shi, Lu, ..., Rubio, `arXiv:2607.27769`, Jul 2026) and non-thermal ($T_{\mathrm{cav}} \neq T_{\mathrm{el}}$) cavity Eliashberg SC–CDW competition (Islam, Pini, Flores-Calderón, and Piazza, `arXiv:2509.07865`, Sep 2025).
-- **Open benchmark gap:** No non-perturbative, gauge-invariant, finite-temperature lattice calculation yet tests whether equilibrium dark-cavity fluctuations genuinely raise *both* the true Maxwell-coexistence $T_c$ and the irreducible superfluid stiffness $D_s^{\mathrm{irr}}$ (and 2D BKT temperature $T_{\mathrm{BKT}}$) in a competing CDW–SC Holstein model.
+$$
+H = -t\sum_{\langle ij\rangle\sigma} e^{i\hat{\theta}_{ij}} c_{i\sigma}^\dagger c_{j\sigma} + \omega_b\sum_i b_i^\dagger b_i + g\sum_{i\sigma} (b_i + b_i^\dagger)\, n_{i\sigma} + \sum_{\mathbf{q}} \omega_{\mathbf{q}}\, a_{\mathbf{q}}^\dagger a_{\mathbf{q}} .
+$$
 
-## 2. Fixed benchmark target
+Here $\hat{\theta}_{ij}$ is the line integral of the quantized vector potential along the bond. The sum over bonds runs over both directions, with $\hat{\theta}_{ji} = -\hat{\theta}_{ij}$. A uniform mode whose volume grows with the sample changes the free energy per site only as $1/N$ [[6](https://arxiv.org/abs/2606.03733)], so a bulk effect requires a continuum of modes, which can reverse the single-mode prediction [[12](https://arxiv.org/abs/2301.01884)].
 
-A minimal, gauge-invariant, finite-temperature lattice Hamiltonian combining the competing CDW–SC physics of the 2D spinful Holstein model with three explicitly separated cavity-coupling channels (so momentum conservation and $N$-scaling are never conflated):
+## Open questions
 
-- **Matter sector (anchored on `shi_2020_thermal`):** Periodic $L \times L$ square lattice ($L = 20, 40, 50$) spinful Holstein model with hopping $t = 1$, Einstein phonon frequency $\omega_b / t = 10$ (plus an adiabatic check $\omega_b / t = 1$), coupling $g / t \in [3, 6]$, temperature $T / t \in [0, 1]$, and per-spin filling $\nu \in [0.50, 0.72]$ (extending past the converged CDW–SC common-tangent endpoint $\nu_{\mathrm{SC}} = 0.686336$ at anchor point $P$: $g/t = 5, T/t = 0.2$).
-- **Why momentum conservation and volume scaling force three separate cavity channels:** A spatially uniform $\mathbf{k} = 0$ mode cannot couple linearly to a $\mathbf{Q} = (\pi, \pi)$ checkerboard CDW phonon (forbidden by momentum and $\mathcal{P}/\mathcal{T}$ symmetry), and single-mode $\mathbf{q} = 0$ Holstein dipolar coupling couples only to total number $N_e = \sum_i n_i$. Moreover, a single Peierls mode with physical volume scaling $e A_0 = \eta_0 / \sqrt{N}$ shifts intensive free energy $f = F/N$ only by $O(1/N) \to 0$. Therefore define three distinct benchmarks with explicit UV cutoff $\Lambda_c$:
-  1. **Channel 1 — Single-mode $\mathbf{k} = 0$ Peierls / dipolar control ($g_c \propto 1/\sqrt{N}$):** Serves explicitly as the $O(1/N)$ finite-size control verifying that intensive equilibrium shifts vanish as $L \to \infty$ (and testing fixed local mode volume $\langle A^2 \rangle = O(1)$ separately to isolate Peierls Debye–Waller narrowing $t_{\mathrm{eff}} = t e^{-\frac{1}{2}e^2 \langle A^2 \rangle}$, which raises $g / t_{\mathrm{eff}}$ toward CDW).
-  2. **Channel 2 — Multi-mode transverse EM Peierls continuum ($M_c \propto N$):** Full Peierls phase $c_{i\sigma}^\dagger c_{j\sigma} \exp[i e \int_{\mathbf{r}_j}^{\mathbf{r}_i} \hat{\mathbf{A}}(\mathbf{r})\cdot d\mathbf{l}]$ over transverse cavity dispersion $\omega_c(\mathbf{q})$ up to cutoff $\Lambda_c$ (extensive $O(N)$ Casimir / Meissner-vs-CDW electromagnetic self-energy difference).
-  3. **Channel 3 — Finite-$\mathbf{q}$ hyperbolic/near-field polariton or nonlinear two-phonon cavity channel:** Either finite-$\mathbf{q}$ cavity–phonon hybridization across $\mathbf{q}$ (recording the scale ratio $q_{\mathrm{cav}}/Q_{\mathrm{BZ}}$) or an explicit two-mode matter sector coupling an IR-active polar phonon $Q_{\mathrm{IR}}(\mathbf{q} = 0)$ to the CDW phonon via $Q_{\mathrm{IR}}^2 Q_{\mathrm{CDW}}^2$.
-- **Units:** $\hbar = k_B = t = 1$; report $\eta_c$, cavity dispersion $\omega_c(\mathbf{q})$, and UV cutoff $\Lambda_c$ explicitly.
+1. **Can the cavity favour pairing by weakening charge order?** The no-go result covers a single order parameter [[3](https://arxiv.org/abs/2608.14784)]. For intertwined orders, one calculation finds that vacuum fluctuations enhance the charge-density wave instead [[13](https://arxiv.org/abs/2005.07643)]; first-principles theory for CsV₃Sb₅ finds a wider charge-density-wave region and, outside it, a higher estimated $T_c$ [[7](https://arxiv.org/abs/2607.27769)].
+2. **Does a larger gap imply a higher transition temperature?** Mean-field theory with the full Peierls phase gives a larger gap [[11](https://arxiv.org/abs/2405.08642)]. In two dimensions the transition also depends on the superfluid stiffness [[14](https://doi.org/10.1103/PhysRevLett.39.1201)], which band narrowing can reduce [[15](https://arxiv.org/abs/1811.12428)].
+3. **What determines the sign in experiment?** Coupling to a cavity suppresses the superfluid density of an organic superconductor [[16](https://arxiv.org/abs/2505.17378)], but raises the inferred superfluid weight of an underdoped cuprate [[17](https://arxiv.org/abs/2606.18084)] and, near resonance, $T_c$ of bilayer NbSe₂ [[18](https://arxiv.org/abs/2606.19171)]. Coupling to surface plasmons lowers $T_c$ in YBCO and raises it in Rb₃C₆₀ [[19](https://arxiv.org/abs/1911.01459)].
 
-## 3. Discriminating observables and falsification criteria
+<figure class="doc-figure narrow">
 
-Note on notation: `gaussianx.models.holstein` reserves $\rho_s = (n_A - n_B)/4$ for signed staggered CDW density; superfluid stiffness is denoted $D_s$ throughout.
+![Predicted change of the transition temperature against the suppression of a competing order](../assets/open_problems/jiang_2026_fig3.webp)
 
-- **Primary equilibrium observables:**
-  1. **True equilibrium pairing boundary $\Delta T_c / T_c^{(0)}$:** Track both the uniform pairing onset $T_c^{\mathrm{MF}}$ and the **common-tangent (Maxwell) coexistence boundary** (`gaussianx.observable.coexistence`), plus the 2D Nelson–Kosterlitz BKT estimate $T_{\mathrm{BKT}} = \frac{\pi}{8} D_s^{\mathrm{irr}}(T_{\mathrm{BKT}}^-)$ (where the factor of $1/4$ converts single-electron Peierls-twist curvature $D_s^{\mathrm{irr}} = \partial^2 f / \partial\phi^2|_{\phi=0}$ to Cooper-pair phase stiffness $D_s^{\mathrm{irr}}/4$, since a pair acquires phase $2\phi$; Liang et al., *PRB* **95**, 024515 (2017), App. A).
-  2. **Irreducible (1PI) vs. cavity-screened reducible superfluid stiffness ($D_s^{\mathrm{irr}}$ vs. $D_s^{\mathrm{red}}$):** Inside a cavity where an external twist $\phi$ enters as $\phi + e \hat{A}$, letting $\langle \hat{A} \rangle$ relax freely produces an $O(1)$ classical RPA screening reduction $D_s^{\mathrm{red}} = D_s^{(0)} / [1 + (\lambda^2 / \omega_c) D_s^{(0)}]$ even for an *unperturbed* superconductor. Always compute and report **$D_s^{\mathrm{irr}}(T)$** at fixed total vector potential ($\langle \hat{A} \rangle = 0$) separately from $D_s^{\mathrm{red}}(T)$, resolving diamagnetic and paramagnetic parts via `branch_derivative`.
-  3. **Competing CDW order and binodal width:** Staggered density $\rho_s$, compressibility $d\nu / d\mu$, and CDW–SC coexistence width $\Delta \nu_{\mathrm{PS}}(T)$.
-- **Falsification criterion:** Claiming genuine equilibrium cavity-enhanced superconductivity requires demonstrating $\Delta T_c > 0$ (on the true common-tangent / BKT boundary, not merely a metastable uniform branch) **and** $\Delta D_s^{\mathrm{irr}} > 0$ at fixed physical volume scaling and converged UV cutoff $\Lambda_c$, while passing all four null checks below.
+<figcaption>
 
-## 4. Mandatory null and failure checks
+**Theory.** Predicted change of $T_c$, in arbitrary units, against the suppression of a competing order (CO) in a phenomenological model. $T_c$ rises only beyond a threshold. Lower panel of Fig. 3 of Q.-D. Jiang, [arXiv:2608.14784](https://arxiv.org/abs/2608.14784), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-1. **Gauge-invariance and normal-state diamagnetic cancellation:**
-   - *Pure-gauge twist (open BC or longitudinal gauge $\phi_i - \phi_j$ on PBC):* $d\langle I \rangle / d\phi = 0$ to machine precision ($< 10^{-14}$) at any $L$ and $T$ (generalizing the 2-site open-bond test in `benchmarks/reuse/comparisons.py`, where `dI/dphi = 0.0` to `atol=1e-14`).
-   - *Periodic-torus normal-state convergence ($\Delta = 0, T > 0$):* On a periodic $L \times L$ lattice with uniform Aharonov–Bohm twist $\phi$, finite-$L$ persistent-current stiffness is nonzero at finite $L$ and must decay exponentially toward $0$ as $L T / v_F \to \infty$ (verified across $L = 20, 40, 80$).
-2. **Passive-cavity no-go and scaling checks (removing half-filled $\mathrm{SO}(4)$ degeneracy):**
-   - Use **doped** attractive Hubbard ($U/t = -2, \nu = 0.60$, or $t' \neq 0$) so the exact half-filled $\mathrm{SO}(4)$ SC–CDW degeneracy is genuinely broken (or restrict explicitly to the uniform BCS manifold).
-   - *(2a) Single-$\mathbf{k}=0$ scaling check:* With $g_c \propto 1/\sqrt{N}$, both $|\Delta T_c|$ and $|\Delta D_s^{\mathrm{irr}}|$ must scale as $O(1/N) \to 0$.
-   - *(2b) Fixed-local-mode-volume stiffness check (low-temperature condensed regime):* Even when $\langle A^2 \rangle = O(1)$ raises mean-field $T_c^{\mathrm{MF}}$ via Peierls band narrowing (Kozin et al., `arXiv:2405.08642`)—which inside the narrow window $T_c^{(0)} < T < T_c^{\mathrm{MF}}$ trivially gives $D_s^{\mathrm{irr}} > 0 = D_s^{(0)}$ within uniform BCS because the bare state is already normal—in the **deeply condensed low-temperature regime** ($T \ll T_c^{(0)}$, e.g. $T \le 0.5\,T_c^{(0)}$, where both states are well inside the paired phase and bandwidth narrowing suppresses kinetic weight $\langle -k_x \rangle$), the irreducible stiffness must satisfy $\Delta D_s^{\mathrm{irr}} \le 0$ (and $\Delta T_{\mathrm{BKT}} \le 0$ in the phase-stiffness-limited regime). Near $T_c^{(0)}$, compare $D_s^{\mathrm{irr}}(T)$ against an independently calculated band-narrowed uniform-BCS reference rather than imposing a temperature-independent sign bound. Any approximation yielding $\Delta D_s^{\mathrm{irr}} > 0$ at $T \le 0.5\,T_c^{(0)}$ in this null limit fails.
-3. **Few-mode gauge-frame equivalence check:** On small 1D/few-site clusters, Coulomb, PZW, and AD frames must agree on exact spectra (verified in `test/variational/test_cavity_qed.py`: `1e-10` AD vs. Coulomb on the 1D cosine lattice; `1e-8` against exact harmonic-dipole normal modes; `1e-6`–`2e-5` across all three frames in double wells).
-4. **Volume and UV-cutoff convergence ($L = 10, 20, 40, 50$ and varying $\Lambda_c$):** Explicitly separate $O(1/N)$ finite-size effects and UV-cutoff drift from thermodynamic-limit $O(1)$ shifts.
+</figcaption>
+</figure>
 
-## 5. Existing `gaussianx` baselines and required kernels
+<figure class="doc-figure narrow">
 
-- **Matter baseline (`docs/benchmarks/electron_phonon/shi_2020_thermal.yml`, `benchmarks/reuse/README.md`):**
-  - Converged $50 \times 50$ finite-$T$ two-sublattice Bloch Holstein phase diagram ($\omega_b/t = 10, \nu = 0.60$; boundary shift $< 10^{-7}$ for $L \ge 40$) and $20 \times 20\text{–}32 \times 32$ real-space CDW–SC domains with $1/L$ domain-wall tension $\sigma \approx 0.046\,t$.
-  - Single-tangent implicit differentiation on $50 \times 50$ (`20,001` unknowns, `gaussianx.observable.response.branch_derivative`) matches Richardson finite differences to `1.12e-10` in `52.8 ms` on the mixed branch (`4.32e-09` in `50.6 ms` on uniform SC), with exact reciprocity $K_{12} = K_{21} = +0.68698148$ and $df/d\nu = 2\mu$ to $< 10^{-10}$, and documents the uniform-SC local checkerboard instability $K_{22} = -0.008044 < 0$ at $P$ (`benchmarks/reuse/README.md`, Study A).
-- **Cavity baselines:** Layer-1 asymptotic decoupling helpers (`gaussianx.transformations.asymptotic_decoupling`), 1-particle 1D AD/PZW/Coulomb frames (`gaussianx.models.cavity_qed`), multi-mode slab polariton eigenmodes (`gaussianx.models.cavity_ferroelectric`, noting the open standing-wave/fitted-input caveat in `ashida_2020_cavity_ferroelectric.yml`), and ultrastrong-coupling cavity Kondo (`gaussianx.models.cavity_kondo`, `arXiv:2404.14148`).
-- **Required new library kernels (not yet available out-of-the-box):**
-  1. **Complex-twist / Kubo stiffness kernel for Holstein:** `gaussianx.models.holstein.{two_sublattice,sublattice}` currently reject complex hopping/fields (`ValueError("Require even axes and real singlet fields.")`), so evaluating $D_s^{\mathrm{irr}} = \partial^2 f / \partial \phi^2|_{\phi=0}$ requires a momentum-shifted Bloch extension or linear-response Kubo kernel.
-  2. **Many-body Peierls / phonon–photon contraction kernel:** `ComposedTransformation` (`src/gaussianx/transformations/composition.py`) does not currently implement `density_moments` or `imaginary_time_tangent`, and `LangFirsov` lacks `pull_terms`. Coupling finite-$T$ Holstein electrons+phonons to quantized cavity modes requires an explicit joint boson (phonon + photon) pullback/contraction kernel.
-  3. **Correlated-electron cross-check scope:** `QuSpinEDBackend` is a $T = 0$ pure-matter solver; exact correlated cross-checks mean either **$T = 0$ extended NGSED** (Gaussian phonons+photons + `QuSpinEDBackend` electrons on `2x4` / `tilted_8`) or tiny-cluster coupled boson+fermion Fock ED (`gaussianx.fock`, 2–4 sites).
+![Measured superfluid density under hBN and under RuCl3 against thickness](../assets/open_problems/keren_2025_fig3.webp)
 
-## 6. Known pitfalls and confounding artifacts
+<figcaption>
 
-- **Linearized $\mathbf{p}\cdot\mathbf{A}$ truncation:** Dropping $A^2$ or truncating the Peierls exponential creates spurious superradiance and artificial pairing enhancement.
-- **Confusing $D_s^{\mathrm{red}}$ with $D_s^{\mathrm{irr}}$ or $T_c^{\mathrm{MF}}$ with $T_{\mathrm{BKT}}$:** Classical cavity screening depresses $D_s^{\mathrm{red}}$ even when matter stiffness is unchanged; conversely, tight-binding Peierls band narrowing can raise weak-coupling $T_c^{\mathrm{MF}}$ while lowering $D_s^{\mathrm{irr}}$.
-- **Confusing uniform-branch onset with true equilibrium $T_c$:** At $P$ ($g/t = 5, T/t = 0.2, \nu = 0.60$), the uniform-SC branch is locally unstable to checkerboard perturbations ($K_{22} = -0.008044 < 0$); true boundaries require Maxwell common-tangent construction.
-- **Wrong volume scaling or UV cutoff dependence:** Fixing single-mode $g$ while letting $N \to \infty$ produces unphysical thermodynamic shifts; multi-mode sums require explicit plasma/band cutoffs.
+**Experiment.** Superfluid density of κ-ET relative to its value without a cover, under hBN (blue) and RuCl₃ (magenta). In the regions of strongest effect it falls to 20–50% under hBN, whose modes couple to a molecular vibration. Fig. 3 of I. Keren _et al._, [arXiv:2505.17378](https://arxiv.org/abs/2505.17378), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped.
 
-## 7. Starter workflow and external submissions
+</figcaption>
+</figure>
 
-- **Existing modules:** `gaussianx.models.holstein.{two_sublattice,sublattice}`, `gaussianx.transformations.asymptotic_decoupling`, `gaussianx.models.cavity_qed`, `gaussianx.models.cavity_ferroelectric`, `gaussianx.observable.{coexistence,response}`, `gaussianx.ed.QuSpinEDBackend`, `gaussianx.fock`.
-- **Starter plan (`benchmarks/problems/cavity_competing_orders/` to be created):**
-  1. Add a momentum-shifted Bloch stiffness kernel to `models.holstein` and verify Check 1 (open-bond machine-zero + periodic normal-state exponential decay) and Check 2 (doped attractive Hubbard $O(1/N)$ scaling + $D_s^{\mathrm{irr}} \le 0$).
-  2. Implement Channels 1–3 on $L = 20, 40$ across the Holstein CDW–SC boundary at $T/t = 0.2$ and map $\Delta T_c$, $\Delta T_{\mathrm{BKT}}$, and $\Delta D_s^{\mathrm{irr}}$.
-  3. Cross-check sign and magnitude on `2x4` / `tilted_8` via $T = 0$ extended NGSED (and 2–4 site `gaussianx.fock` ED).
-- **External contributions:** QEDFT, QMC, fRG, or Eliashberg evaluations on the same fixed Hamiltonians can be submitted via `benchmarks/contributions/`.
+## Requirements for a resolution
 
-## 8. Fact-check log (2026-12-21)
+- Both the transition temperature and the superfluid stiffness increase. The transition is taken from the coexistence construction [[9](https://arxiv.org/abs/1912.11907)], not from the onset of pairing on a uniform branch.
+- The stiffness is evaluated at fixed total vector potential, which separates it from screening by the cavity.
+- The result converges with lattice size and with the photon cutoff.
+- The stiffness vanishes in the normal state [[20](https://doi.org/10.1103/PhysRevB.47.7995)], and the results do not depend on the choice of gauge, which truncating the matter states can violate [[21](https://arxiv.org/abs/1809.08749)].
 
-- **Fixed citations:** Removed unrelated `arXiv:2608.01344` (`cs.AI` stellarator paper); confirmed Q.-D. Jiang (`arXiv:2608.14784`, continuum GL no-go); updated Keren et al. (`arXiv:2505.17378`) to *Nature* **650**, 864–868 (2026) and clarified it observes superfluid-density *suppression*; reclassified Kozin et al. (`arXiv:2405.08642`, *PRB* **111**, 035410 (2025)) as a Peierls band-narrowing *enhancement* proposal; added Thomas/Ebbesen (`1911.01459`), Shi/Rubio (`2607.27769`), Islam/Piazza (`2509.07865`), Li/Eckstein (*PRL* 2020), Curtis/Michael/Demler (*PRR* 2023), Andolina et al. (`1905.11227`, `2210.10371`, `2511.04744`), and Bretscher et al. (`2604.08666`).
-- **Fixed physics & codebase claims:** Separated three momentum/volume-consistent cavity channels; distinguished $D_s^{\mathrm{irr}}$ from cavity-screened $D_s^{\mathrm{red}}$, renamed superfluid stiffness from $\rho_s$ to $D_s$ to avoid colliding with staggered density, and corrected the electronic-Peierls-twist BKT criterion to $T_{\mathrm{BKT}} = \frac{\pi}{8} D_s^{\mathrm{irr}}(T_{\mathrm{BKT}}^-)$ (Cooper-pair stiffness $D_s^{\mathrm{irr}}/4$, Liang et al. *PRB* 2017); fixed Check 1 (open-bond pure-gauge vs. periodic normal-state $L T/v_F$ decay) and Check 2 (doped attractive Hubbard removing $\mathrm{SO}(4)$ degeneracy, restricting the $\Delta D_s^{\mathrm{irr}} \le 0$ sign bound to the deeply condensed $T \le 0.5\,T_c^{(0)}$ regime so the uniform-BCS window $T_c^{(0)} < T < T_c^{\mathrm{MF}}$ is handled cleanly); extended $\nu$ to `0.72`; corrected `K22` source attribution, `cavity_qed` precision numbers, and explicit `ComposedTransformation` / `holstein` / `QuSpinEDBackend` prerequisites; added `gaussianx.transformations.asymptotic_decoupling` hoisted on `main`.
+## Methods
+
+| Method                                                                                                   | Provides                       | Status                                                            |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| Finite-temperature Gaussian states with a polaron transformation [[9](https://arxiv.org/abs/1912.11907)] | Phase diagram without a cavity | ● [Calculated](../benchmarks/electron_phonon/shi_2020_thermal.md) |
+| Coulomb, dipole and decoupled frames                                                                     | Gauge check for one electron   | ● Tested                                                          |
+| Response to a complex twist                                                                              | Superfluid stiffness           | ○ To be developed                                                 |
+| Joint phonon and photon transformation                                                                   | Phase diagram with a cavity    | ○ To be developed                                                 |
+
+## References
+
+1. F. Schlawin _et al._, [Phys. Rev. Lett. **122**, 133602 (2019)](https://doi.org/10.1103/PhysRevLett.122.133602), arXiv:1804.07142.
+2. G. M. Andolina _et al._, [Phys. Rev. B **109**, 104513 (2024)](https://doi.org/10.1103/PhysRevB.109.104513), arXiv:2210.10371.
+3. Q.-D. Jiang, [arXiv:2608.14784](https://arxiv.org/abs/2608.14784) (2026).
+4. F. Lindel _et al._, [arXiv:2610.40222](https://arxiv.org/abs/2610.40222) (2026).
+5. H. Shi _et al._, [arXiv:2612.09299](https://arxiv.org/abs/2612.09299) (2026).
+6. J. C. Inácio _et al._, [arXiv:2606.03733](https://arxiv.org/abs/2606.03733) (2026).
+7. L.-T. Shi _et al._, [arXiv:2607.27769](https://arxiv.org/abs/2607.27769) (2026).
+8. M. M. Islam _et al._, [arXiv:2509.07865](https://arxiv.org/abs/2509.07865) (2025).
+9. T. Shi _et al._, [Phys. Rev. Lett. **125**, 180602 (2020)](https://doi.org/10.1103/PhysRevLett.125.180602), arXiv:1912.11907.
+10. O. Bradley _et al._, [Phys. Rev. B **103**, 235104 (2021)](https://doi.org/10.1103/PhysRevB.103.235104), arXiv:2011.11703.
+11. V. K. Kozin _et al._, [Phys. Rev. B **111**, 035410 (2025)](https://doi.org/10.1103/PhysRevB.111.035410), arXiv:2405.08642.
+12. J. B. Curtis _et al._, [Phys. Rev. Research **5**, 043118 (2023)](https://doi.org/10.1103/PhysRevResearch.5.043118), arXiv:2301.01884.
+13. J. Li and M. Eckstein, [Phys. Rev. Lett. **125**, 217402 (2020)](https://doi.org/10.1103/PhysRevLett.125.217402), arXiv:2005.07643.
+14. D. R. Nelson and J. M. Kosterlitz, [Phys. Rev. Lett. **39**, 1201 (1977)](https://doi.org/10.1103/PhysRevLett.39.1201).
+15. T. Hazra _et al._, [Phys. Rev. X **9**, 031049 (2019)](https://doi.org/10.1103/PhysRevX.9.031049), arXiv:1811.12428.
+16. I. Keren _et al._, [Nature **650**, 864 (2026)](https://doi.org/10.1038/s41586-025-10062-6), arXiv:2505.17378.
+17. A. Montanaro _et al._, [arXiv:2606.18084](https://arxiv.org/abs/2606.18084) (2026).
+18. H. Zhang _et al._, [arXiv:2606.19171](https://arxiv.org/abs/2606.19171) (2026).
+19. A. Thomas _et al._, [J. Chem. Phys. **162**, 134701 (2025)](https://doi.org/10.1063/5.0231202), arXiv:1911.01459.
+20. D. J. Scalapino _et al._, [Phys. Rev. B **47**, 7995 (1993)](https://doi.org/10.1103/PhysRevB.47.7995).
+21. O. Di Stefano _et al._, [Nat. Phys. **15**, 803 (2019)](https://doi.org/10.1038/s41567-019-0534-4), arXiv:1809.08749.

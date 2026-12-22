@@ -1,70 +1,61 @@
 title: Reproduction protocol
 
 intro: |-
-  Standards for reproducing published theory results and auditing benchmark records.
+  Rules for repeating a published calculation and for checking the record of it. To compare theory with a measurement, use the [protocol for experiments](experiments/protocol.md). To take part, see [Contribute](https://sirui-lu.com/gaussianx/contribute/).
 
 philosophy:
   title: Principles
   principles:
     - title: Traceable claims
-      body: Tie every comparison to the cited revision (figure, panel, table, or equation) and keep primary references independent of local plots.
+      body: Tie each comparison to a figure, panel, table or equation in a stated version of the paper.
     - title: Independent references
-      body: Compare against an independent source (tabulated or digitized published values, an exact solution, or a distinct method). Self-referential checks and repeated evaluations of one formula agree by construction and are labeled as consistency checks rather than {tag:matched}.
-    - title: Fixed baselines and fair alternatives
-      body: Keep published settings as the baseline. When testing a plausible alternative convention or parameter, state the rationale, verify on an independent observable without retuning where possible, and record both outcomes.
-    - title: Complete diagnostics
-      body: Report units, uncertainties, convergence status, and modified settings alongside every result, keeping runs that disagree or fail to converge.
-    - title: Separated impact and evidence
-      body: Rate how strongly a discrepancy affects a claim (**severity**) independently from the strength of evidence (**confidence**), and leave unresolved differences {tag:open} with the next discriminating check.
+      body: Compare with published values, an exact solution or a different method. Repeating one formula is a consistency check, not a match.
+    - title: Fixed baselines
+      body: Keep the published settings as the baseline. Give the reason for any alternative, test it on another observable without retuning where possible, and record both results.
+    - title: Complete results
+      body: Give units, uncertainties, convergence and changed settings. Keep the runs that disagree or fail to converge.
 
 selection: |-
-  **Scientific scope.** Start with the scientific question. Identify the paper, its revision, the proposed calculation and the part of gaussianx it tests. Explain why this paper is informative. A shared Hamiltonian makes two results comparable only after checking the state, regime and observable. It gives no reason by itself to reproduce every figure.
+  Decide the scope **before using compute**.
 
-  For the Gaussian variational methods developed by Cirac and collaborators, give priority to papers that develop the method or test a specific extension. Establish the connection from the authors and the argument of the paper. A citation alone does not establish a collaboration. Independent work that makes a distinct prediction can be an important test of the same method.
-
-  Decide the scope **before allocating resources**.
-
-  | Purpose | Scope of the calculation |
+  | Purpose | Scope |
   | --- | --- |
-  | Reproduce a paper | List the theoretical predictions to be calculated, including their figures and tables. Record exclusions explicitly. |
-  | Test a method | Choose the smallest set of cases that distinguishes the predictions. State what a failure would mean. |
-  | Supply a reference | Identify which claim needs the reference, its provenance and the precision required. Reuse an existing calculation when the settings agree. |
+  | Reproduce a paper | List the predictions to calculate, by figure and table, and any exclusions. |
+  | Test a method | Use the fewest cases that distinguish the predictions. Say what a failure would mean. |
+  | Supply a reference | Name the claim that needs it, its source and the precision required. Reuse an existing calculation if the settings agree. |
 
-  In [Shi et al.](https://arxiv.org/abs/2308.06700v1), the Gaussian variational energies are the predictions under study. The published matrix product state (MPS) energies and double occupancies are references. Read them from the paper, quote the precision, and use the directly observed MPS energies for any ratios that can be checked. For a curve with no separately published denominator, record the missing datum. Repeating the MPS calculations is outside the scope of this comparison.
-
-  For example, [Kraus and Cirac](https://arxiv.org/abs/1005.5284v2) study Gaussian states in the Hubbard model. [Rodríguez-Guzmán, Jiménez-Hoyos and Scuseria](https://arxiv.org/abs/1408.2567v1) vary a sum of symmetry-projected determinants. The latter is a useful test of overlaps, spin projection and the generalized eigenvalue problem. Testing its two $4\times4$ tables does not require the $10\times10$ calculation discussed in the text. A task in the queue, a pull request or a common subject heading does not extend the agreed scope. Retain the original targets when reporting a calculation that stopped early.
-
-  A calculation can stop because it has answered the question that justified its cost. When the remaining targets would serve a different purpose, mark the run **deferred** and state what would warrant reopening it. Preserve its evidence, costs, unresolved discrepancies and original targets. Deferral changes the work planned. It leaves the assessment of the published claim unchanged.
+  - Name the paper version, the calculation and the part of gaussianx that it tests. Say why the paper is informative. Two results are comparable only if the state, regime and observable agree, not just the Hamiltonian.
+  - Papers that develop the Gaussian variational methods of Cirac and collaborators, or test an extension of them, come first. Establish that connection from the authors and the argument, not from a citation alone. Independent work with a distinct prediction is also a useful test.
+  - Read curves shown only for comparison from the paper. They need not be recalculated. A curve that the paper presents as its own result is a target. Record any value that was not published.
+  - A queue task, a pull request or a shared topic does not widen the scope. If a calculation stops early, keep its original targets.
+  - Mark a run **deferred** when it has answered its question and the remaining targets serve another purpose. Say what would reopen it, and keep its evidence, cost, discrepancies and targets. Deferral does not change the assessment of the paper.
 
 resources: |-
-  Record the cost of substantial calculations alongside the results. A reader should be able to tell **which prediction used the resources**, how much was spent on independent checks, and what another calculation would resolve. State the time interval and what was counted. Mark an unfinished calculation with an observation time. For older results with no surviving measurements leave the cost unknown.
+  Record the cost of any substantial calculation next to its result. Cost does not affect the classification or the audit.
 
-  - **Attribution.** Give the paper revision, figure or table, method, implementation and role. Distinguish the primary result, an independent reference, convergence tests and software validation. List every beneficiary of a shared run. Count that run once in the total. Exclude imported reference values from local computing time.
-  - **Work.** Give lattice and sector, number of independent starts, basis size, samples or steps as appropriate. Record the stopping rule, successful and capped runs, and the remaining uncertainty. Preserve the cost of failed attempts and retries. Keep their contribution identifiable.
-  - **Resources.** Give the processor or accelerator, precision, parallel layout, elapsed time, allocated CPU core-hours and accelerator-hours. Report measured CPU time and peak memory when available. Specify which programs were timed, whether compilation and input were included, and how concurrency affects the elapsed time. Omit private paths and machine identifiers.
-  - **Scaling.** Time a small representative case first. Estimate the cost of the intended grid, explain the source of the dominant work and identify a stopping point. Reconsider the next batch if the estimate changes substantially or another calculation has already answered the question. For an optimization, compare the same inputs and numerical tolerances before and after the change. Check the observables and residuals as well as the time.
+  - **Purpose.** Name the paper version, figure, method and role: main result, reference, convergence test or software check. Count a shared run once and list everything that used it. Exclude imported values.
+  - **Work.** Give the lattice, sector, starts, basis size, samples or steps, the stopping rule and the remaining uncertainty. Include failed, capped and repeated runs, and list them separately.
+  - **Resources.** Give the hardware, precision, parallel layout, elapsed time, and allocated core-hours and accelerator-hours, reported separately. Add CPU time and peak memory if measured. Say what was timed, including compilation, and when an unfinished run was observed. Omit private paths and machine names. Leave unmeasured costs unknown.
+  - **Scaling.** Time a small case first, estimate the full grid and set a stopping point. Reconsider if the estimate changes or another calculation has answered the question. Give the first point and later points separately when they share a basis or compiled program.
 
-  For allocations $j$ of $c_j$ CPU cores and $g_j$ accelerators lasting $t_j$ seconds, report $\sum_j c_j t_j/3600$ and $\sum_j g_j t_j/3600$ separately. For instance, four simultaneous jobs of eight cores lasting fifteen minutes each use eight core-hours in fifteen minutes. If one supplies two papers, the total remains eight. A solver timer and the CPU time accumulated by all threads answer different questions. Neither should be added to the allocation.
-
-  When several couplings share the same basis or compiled program, give the time for the first point and the time for subsequent points separately. State how many points were read from an earlier calculation. In [one measured scan](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/square_timings.csv) on a periodic $4\times4$ Hubbard lattice at half filling, building the symmetric sector and solving for its first eigenstate took 5,942 seconds on two cores. The next ten couplings took 86 seconds in total on the same cores. A twelfth eigenstate was already available. Multiplying the first time by the number of couplings would overstate the cost of the scan.
-
-  The cost and the reason for selecting a paper do not determine the [classification](#classifying-a-reproduction) or the [audit](#independent-audit).
+  An allocation of $c_j$ cores and $g_j$ accelerators for $t_j$ seconds costs $c_j t_j/3600$ core-hours and $g_j t_j/3600$ accelerator-hours. Do not add solver timers or thread CPU time to it.
 
 classification: |-
-  First identify the theoretical claims in the cited revision, figure by figure and table by table. For each panel, specify the Hamiltonian, state or ensemble, observable, system size and other settings that define the calculation. State which curves are the authors’ predictions and which provide a comparison. Make this distinction before examining the numerical agreement.
+  Before looking at the agreement, list each panel's Hamiltonian, state, observable, size and settings, and say which curves the authors calculated and which they show for comparison.
 
-  **Find the numerical source.** Look for the authors’ data release, supplementary tables and code. Use the tabulated values when available. Specify the version, file, rows, units, conventions and uncertainties. A drawing helps identify the corresponding curve. If it disagrees with the table, record the discrepancy and withhold a verdict. Where only the drawing is available, retain the coordinates, calibration and reading uncertainty. The [Hubbard source inventory](https://github.com/LionSR/gaussianx/blob/main/benchmarks/resources/hubbard/sources.csv) gives a revision, location and checksum for each input.
+  1. **Find the numbers.** Use the authors' tables, data or code, and record the version, file, rows, units, conventions and uncertainties. If only a drawing exists, save the digitized points, the calibration and the reading uncertainty. If a table and a drawing disagree, record it and give no verdict.
+  2. **Fix the comparison.** Set the parameters, stopping rule, points and error measure first. If a choice came from the results, say so and keep the original run. Give signed differences, calculation minus reference, and compare methods on their shared points. Report missing values, unconverged values and ambiguous inputs separately. Counting overlapping error bars does not test correlated points jointly.
+  3. **Mark the coverage.** Use {tag:compared} for an independent calculation that has been compared with the paper. Use {tag:partial} if a target is missing, stops before the required time or accuracy, or uses a smaller system, basis or sample than stated, and give both settings. Mark a copied curve {tag:published}, and one shown only for context {tag:reference}. Neither reduces the coverage. If the paper presents the copied curve as its own calculation, that target is still missing.
+  4. **Mark the agreement.** Use {tag:matched} only for a converged calculation at the stated settings that agrees within the numerical and reading uncertainties. A parameter or reference value inferred from the same data cannot establish agreement. Never compute a reference value from a published error and the local result. If only the error is published, show it and say which check is not possible. One panel's discrepancy does not change another panel.
+  5. **Classify the paper.** Judge each paper on its own. A missing audit, an overlay or an omitted experimental curve does not lower the result.
 
-  **Separate calibration from prediction.** Fix the physical parameters, stopping rule, comparison points and error criterion before comparing the predictions. If a choice came from inspecting the results, say so and keep the original calculation visible. For each observable report the signed difference (calculation minus reference) in the stated units. When comparing methods use their common set of resolved points. Report missing values, failed convergence tests and ambiguous inputs separately. A count of overlapping intervals describes the drawing or the estimates. It does not test a joint hypothesis about correlated points.
-
-  1. **Theoretical coverage.** Use {tag:compared} for an independent calculation and comparison. Use {tag:partial} when a target is missing, stops before the required time or accuracy, or uses a smaller lattice, basis or sample in place of the stated one. Identify the affected quantity and give both settings. An alternative calculation can be useful evidence even if it leaves the original target open.
-  2. **Comparison data.** Mark an accompanying curve or measurement {tag:published} and cite its source. Give the panel and reading uncertainty for digitized values. A measurement, calibration or external solution shown only for context is {tag:reference}. Neither case reduces the scope of the theoretical calculation. If a paper presents the Monte Carlo or tensor network calculation itself as a target, copying that curve leaves the target outstanding.
-  3. **Numerical agreement.** Use {tag:matched} only when the calculation at the stated settings passes the convergence checks and agrees within justified numerical and reading uncertainties. Record the differences, including negative results. A parameter inferred from the same ordinate cannot establish agreement there. Check another observable without retuning. A discrepancy in one panel does not change the calculation performed in another.
-  4. **Independent audit.** Report the [audit](#independent-audit) separately. It concerns the accuracy of the record. An audit can pass when a calculation disagrees with a paper.
-
-  **Example.** Suppose a paper plots a variational energy $E$ against a published Monte Carlo energy $E_{\mathrm{MC}}$. Compute $E$ independently. If the paper also plots $|E-E_{\mathrm{MC}}|/|E_{\mathrm{MC}}|$, read the reference energy directly and propagate its reading uncertainty into this ratio. Compare with the separately read error. When only the error is published, show it as reference data and identify the unavailable check. Never solve for a reference energy using the error and the local result.
-
-  **Paper classification.** Review each paper separately, including papers that share a page. Use {tag:theory-paper} when there are no numerical targets. Identify missing or reduced calculations with {tag:partial}. Use {tag:unconfirmed} when the main unresolved question is a discrepancy, an inferred setting or convergence. Use {tag:calculated} for complete theoretical coverage without a claim of quantitative agreement throughout, and {tag:full} only if every target is also matched. A reference overlay, an omitted experimental trace or a pending audit alone cannot justify a lower classification.
+  | Classification | When to use it |
+  | --- | --- |
+  | {tag:full} | Every target is calculated and matched. |
+  | {tag:calculated} | Every target is calculated at the stated settings. The comparisons say where they agree and differ. |
+  | {tag:partial} | A calculation is missing or reduced. |
+  | {tag:unconfirmed} | A discrepancy, an inferred setting or convergence is the main open question and prevents a verdict. |
+  | {tag:theory-paper} | The paper has no numerical targets. |
 
 report:
   version: 1
@@ -87,16 +78,16 @@ proposal: |-
   Run npm --prefix docs run build, show the diff and draft PR, and wait for approval before publishing.
 
 when_different: |-
-  Use {tag:inferred} when an unconfirmed alternative setting reproduces the published result, and {tag:open} when multiple explanations fit or required inputs are missing (stating what evidence would distinguish them; a discrepancy alone does not imply an error in the paper).
+  Use {tag:inferred} when an unconfirmed setting reproduces the published result. Use {tag:open} when several explanations fit, an input is missing or the difference persists, and say what check would settle it. A discrepancy alone does not mean that the paper is wrong.
 
-  For comparisons against laboratory measurements, follow the [protocol for experiments](experiments/protocol.md).
+  Rate **severity**, the effect on the claim, separately from **confidence**, the strength of the evidence. Leave either blank if uncertain.
 
 review: |-
-  Reviewers verify the cited evidence against the task target and record an outcome with an evidence link: {tag:matched} closes a run, {tag:verified} closes a check or question, and all other outcomes remain open.
+  A reviewer checks the evidence against the target and records an outcome with a link. {tag:matched} closes a run and {tag:verified} closes a check or question. All other outcomes stay open.
 
 audit:
   intro: |-
-    An independent auditor (human or model who did not write the code or record) verifies a benchmark record against the cited paper, repository code, and saved data before merge and after any change to claims or cited data. Answer each checklist item `yes`, `no`, or `cannot tell` without modifying the repository; every `no` requires a file path and line number, and every `cannot tell` states what is missing.
+    Someone who did not write the code or the record, a person or a model, checks it against the paper, code and saved data. This happens before merge and after any change to the claims or data. The auditor edits nothing and answers `yes`, `no` or `cannot tell`. A `no` needs a file and line number. A `cannot tell` says what is missing. An audit concerns the accuracy of the record, so it can pass when the calculation disagrees with the paper.
   checklist:
     - Does the classification identify the independent theoretical targets, distinguish external reference curves, and state any missing calculation?
     - Is every reference value taken from the cited source rather than computed from local output or printed errors, and clearly labeled as external in figures, tables, and text?
@@ -108,10 +99,7 @@ audit:
     - Does every numerical check of a theorem or identity include an input for which it must fail?
     - Does rerunning one fast point from scratch reproduce the saved value?
   record: |-
-    Paste the auditor's `audit` block into the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Its digest covers the record and cited data files, so subsequent edits to either mark the page as changed since audit.
-
-scoring: |-
-  Assign **Severity** (impact on the claim) and **Confidence** (strength of evidence) independently, leaving either blank when uncertain.
+    Paste the auditor's `audit` block into the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Later edits to the record or its data mark the page as changed since audit.
 
 scales: [severity, confidence]
-legend: [paper, coverage, provenance, evidence, work, reason, performance, support, audit]
+legend: [coverage, provenance, evidence, work, reason, performance, support, audit]

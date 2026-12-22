@@ -119,14 +119,6 @@ export default defineConfig({
             { label: "All papers", link: "/benchmarks/" },
             { label: "Find a result", link: "/benchmarks/explore/" },
             ...topics.filter((t) => t !== experiments),
-            {
-              label: "Contribute",
-              collapsed: true,
-              items: [
-                { label: "Open tasks", link: "/benchmarks/queue/" },
-                { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
-              ],
-            },
           ],
         },
         {
@@ -135,7 +127,6 @@ export default defineConfig({
           items: [
             { label: "All experiments", link: "/benchmarks/experiments/" },
             ...(experiments?.items ?? []),
-            { label: "Protocol", link: "/benchmarks/experiments/protocol/" },
           ],
         },
         {
@@ -156,6 +147,16 @@ export default defineConfig({
               label: "Holstein/SSH & THz pumping",
               link: "/open_problems/ssh_holstein_pump_and_ps/",
             },
+          ],
+        },
+        {
+          label: "Contribute",
+          collapsed: true,
+          items: [
+            { label: "Overview", link: "/contribute/" },
+            { label: "Open tasks", link: "/benchmarks/queue/" },
+            { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
+            { label: "Protocol for experiments", link: "/benchmarks/experiments/protocol/" },
           ],
         },
         pydocsSidebarGroup,

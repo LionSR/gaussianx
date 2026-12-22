@@ -7,8 +7,9 @@ interface Props {
   headings?: MarkdownHeading[];
   search?: boolean;
   head?: HeadTag[];
+  landing?: boolean;
 }
-const { title, headings = [], search = true, head } = Astro.props;
+const { title, headings = [], search = true, head, landing } = Astro.props;
 // Only the user guide is read in order.
 const sequential = Astro.url.pathname.includes("/user_guide/");
 ---
@@ -20,6 +21,8 @@ const sequential = Astro.url.pathname.includes("/user_guide/");
     ...(!sequential && { prev: false, next: false }),
     tableOfContents: headings.length ? { minHeadingLevel: 2, maxHeadingLevel: 3 } : false,
     ...(head?.length ? { head } : {}),
+    // The landing page has no sidebar.
+    ...(landing && { template: "splash" }),
   }}
   headings={headings}
 >

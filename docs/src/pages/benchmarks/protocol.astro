@@ -4,7 +4,6 @@ import Tags from "../../components/Tags.astro";
 import Costs from "../../components/Costs.astro";
 import { config, repo } from "../../lib/files.ts";
 import { registry, tags } from "../../lib/catalog.ts";
-import { protocol } from "../../lib/tasks.ts";
 import { markup, slug } from "../../lib/markup.ts";
 const p = config<{
   title: string;
@@ -13,12 +12,8 @@ const p = config<{
   selection: string;
   resources: string;
   classification: string;
-  example: string;
-  proposal: string;
   when_different: string;
-  review: string;
   audit: { intro: string; checklist: string[]; record: string };
-  scoring: string;
   scales: string[];
   legend: string[];
 }>("protocol");
@@ -27,14 +22,10 @@ const md = (s: string, inline = false) => markup(s, src, inline);
 const headings = [
   p.philosophy.title,
   "Choosing a paper and its targets",
-  "Computational cost",
   "Classifying a reproduction",
-  "What to report",
-  "Propose a task",
   "When results differ",
-  "Review a result",
   "Independent audit",
-  "Scoring criteria",
+  "Computational cost",
   "Benchmark tags",
 ].map((text) => ({
   text,
@@ -66,85 +57,10 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
   </ul>
   <h2 id="choosing-a-paper">Choosing a paper and its targets</h2>
   <Fragment set:html={md(p.selection)} />
-  <h2 id="computational-cost">Computational cost</h2>
-  <Fragment set:html={md(p.resources)} />
-  <Costs />
   <h2 id="classifying-a-reproduction">Classifying a reproduction</h2>
   <Fragment set:html={md(p.classification)} />
-  <h2 id="what-to-report">What to report</h2>
-  <p>
-    Use <strong>Report a finding on GitHub</strong> on a <a href="../queue/">queue task</a> to open
-    or extend an issue, or <strong>Prepare a pull request</strong> to submit a structured YAML
-    record (optional assistant prompts are available on each task; review cited evidence before
-    submitting). <a href={repo + "/tree/main/benchmarks/contributions"}>File format</a> ·{" "}
-    <a href={repo + "/issues/new?template=reproduction.yml"}>Issue template</a>
-  </p>
-  <h3 id="evidence-requirements">Evidence requirements</h3>
-  <ul>
-    {Object.entries(protocol.needs).map(([k, need]) => (
-      <li>
-        <Tags codes={[k]} /> {need.evidence}
-      </li>
-    ))}
-  </ul>
-  {Object.entries(protocol.fields).map(
-    ([k, hint]) =>
-      !["Claim", "Evidence"].includes(k) && (
-        <p>
-          <strong>{k}.</strong> {hint}
-        </p>
-      ),
-  )}
-  <details id="example">
-    <summary>Report format example</summary>
-    <Fragment set:html={md(p.example)} />
-  </details>
-  <h2 id="propose-a-task">Propose a task</h2>
-  <p>
-    Add one figure or table, target settings, and comparison criterion using the{" "}
-    <a href={repo + "/blob/main/docs/CONTRIBUTING.md#update-the-queue-and-criteria"}>YAML schema</a>{" "}
-    or the prompt below, then open a pull request.
-  </p>
-  <details id="proposal-prompt">
-    <summary>Task proposal prompt</summary>
-    <pre><code>{p.proposal}</code></pre>
-  </details>
   <h2 id="when-results-differ">When results differ</h2>
   <Fragment set:html={md(p.when_different)} />
-  <h2 id="review-a-result">Review a result</h2>
-  <Fragment set:html={md(p.review)} />
-  <table>
-    <thead>
-      <tr>
-        <th>Outcome</th>
-        <th>Evidence</th>
-      </tr>
-    </thead>
-    <tbody>
-      {Object.entries(protocol.outcomes).map(([k, rule]) => (
-        <tr>
-          <td>
-            <Tags codes={[k]} />
-          </td>
-          <td>{rule}</td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-  <h2 id="independent-audit">Independent audit</h2>
-  <Fragment set:html={md(p.audit.intro)} />
-  <ol>
-    {p.audit.checklist.map((q) => (
-      <li set:html={md(q, true)} />
-    ))}
-  </ol>
-  <Fragment set:html={md(p.audit.record)} />
-  <details id="audit-prompt">
-    <summary>Audit prompt</summary>
-    <pre><code>{audit}</code></pre>
-  </details>
-  <h2 id="scoring-criteria">Scoring criteria</h2>
-  <Fragment set:html={md(p.scoring)} />
   <table>
     <thead>
       <tr>
@@ -165,6 +81,21 @@ Finish with the audited commit hash and the output of npm --prefix docs run audi
       ))}
     </tbody>
   </table>
+  <h2 id="independent-audit">Independent audit</h2>
+  <Fragment set:html={md(p.audit.intro)} />
+  <ol>
+    {p.audit.checklist.map((q) => (
+      <li set:html={md(q, true)} />
+    ))}
+  </ol>
+  <Fragment set:html={md(p.audit.record)} />
+  <details id="audit-prompt">
+    <summary>Audit prompt</summary>
+    <pre><code>{audit}</code></pre>
+  </details>
+  <h2 id="computational-cost">Computational cost</h2>
+  <Fragment set:html={md(p.resources)} />
+  <Costs />
   <h2 id="benchmark-tags">Benchmark tags</h2>
   {p.legend.map((key) => {
     const g = registry.groups[key];

@@ -1,6 +1,5 @@
 ---
 import Cards from "../../components/Cards.astro";
-import Folded from "../../components/Folded.astro";
 import Page from "../../components/Page.astro";
 import { read } from "../../lib/files.ts";
 import { guide } from "../../lib/markup.ts";
@@ -12,7 +11,6 @@ const doc = guide(text, "docs/open_problems/README.md");
 ---
 
 <Page title={doc.title} headings={doc.headings}>
-  <Folded body={doc.body}>
-    <Cards plates={collection.groups["Open problems"]} />
-  </Folded>
+  <Fragment set:html={doc.body} />
+  <Cards plates={collection.groups["Open problems"]} />
 </Page>

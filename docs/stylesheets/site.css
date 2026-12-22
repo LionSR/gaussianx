@@ -13,10 +13,14 @@
   --sl-content-width: 57rem;
   --sl-sidebar-width: 17.5rem;
   --sl-text-body: 1rem;
-  --sl-text-h1: clamp(1.75rem, 2.5vw, 2.125rem);
-  --sl-text-h2: var(--sl-text-2xl);
-  --sl-text-h3: var(--sl-text-xl);
-  --sl-text-h4: var(--sl-text-lg);
+  /* Sizes 14, 16, 18, 24 and 36 on a line of 28; small text takes three quarters of a line. */
+  --sl-text-h1: clamp(1.75rem, 3.5vw, 2.25rem);
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.125rem;
+  --sl-text-h4: 1rem;
+  --line: 1.75rem;
+  --line-small: 1.3125rem;
+  --measure: 34rem; /* About 70 characters. */
   --sl-nav-height: 3.75rem;
   --sl-color-text-accent: var(--blue);
   --sl-color-text: var(--ink);
@@ -65,6 +69,16 @@ sl-sidebar-pane ul ul .large {
   }
   & :where(table, figcaption) {
     font-size: var(--sl-text-sm);
+    line-height: var(--line-small);
+  }
+  & :is(p:not(:has(> img)), ul, ol, blockquote, figcaption) {
+    max-inline-size: var(--measure);
+  }
+  & :is(h2, h3, h4) {
+    line-height: var(--line);
+  }
+  & h2:not(:first-child) {
+    margin-block-start: calc(2 * var(--line));
   }
   & :where(table) {
     font-variant-numeric: tabular-nums;
@@ -92,6 +106,9 @@ sl-sidebar-pane ul ul .large {
   }
   & :where(pre, .katex-display) {
     overflow: auto;
+  }
+  & .katex-display > .katex {
+    text-align: start;
   }
   /* API signatures supply their own padding for hanging indents. */
   & :where(pre:not(.pyd-signature)) {
@@ -161,4 +178,67 @@ sl-sidebar-pane ul ul .large {
 :root[data-theme="light"] picture:has([src$="#only-dark"]),
 :root[data-theme="dark"] picture:has([src$="#only-light"]) {
   display: none;
+}
+
+/* Landing page: text, figure and drawings share four columns. */
+.landing {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--line);
+
+  & > *,
+  & ul,
+  & li,
+  & .doc-gallery {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    align-content: start;
+  }
+  & > :is(.landing-text, .kerr) {
+    grid-column: span 2;
+  }
+  & > :is(.kerr, h2) {
+    display: block;
+  }
+  & > [hidden] {
+    display: none;
+  }
+  & :is(p, canvas) {
+    grid-column: 1 / -1;
+    margin-block-end: var(--line);
+  }
+  & ul {
+    padding: 0;
+    list-style: none;
+  }
+  & canvas {
+    display: block;
+    width: 100%;
+  }
+  & :is(label, figcaption) {
+    font-size: var(--sl-text-sm);
+    line-height: var(--line-small);
+    color: var(--muted);
+  }
+  & label {
+    display: flex;
+    gap: 0.75rem;
+  }
+  & input {
+    flex: 1;
+    accent-color: var(--blue);
+  }
+  & .doc-card {
+    border: none;
+    border-radius: 0;
+    padding: 0;
+  }
+  & .doc-card > .gx-art {
+    margin-inline: 0;
+  }
+  @media (max-width: 50rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

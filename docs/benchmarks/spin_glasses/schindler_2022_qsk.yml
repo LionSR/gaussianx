@@ -7,10 +7,10 @@ scope_note: The largest runs reach 200 spins, while exact comparisons in Figs. 1
 
 audit:
   date: 2026-12-21
-  by: Antigravity (independent audit)
+  by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/428#issuecomment-7927293825
-  digest: sha256:f770b6780038f70f
+  report: https://github.com/LionSR/gaussianx/pull/429#issuecomment-7928980191
+  digest: sha256:f6a9edb1af17c12a
 
 intro: |-
   The paper presents an ansatz for the ground states of the quantum Sherrington–Kirkpatrick (QSK) model, a paradigmatic model for quantum spin glasses. It studies the ground-state energy, the position of the spin-glass transition and the entanglement structure of the ground states.
@@ -22,7 +22,7 @@ hamiltonian: |-
   H_{\mathrm{QSK}} = -\frac{1}{2} \sum_{n,m=1}^N J_{nm} \sigma_n^z \sigma_m^z - g \sum_{n=1}^N \sigma_n^x - \sum_{n=1}^N h_n \sigma_n^z .
   $$
 
-  The $J_{nm}$ and $h_n$ are independent normal random numbers with zero mean, and $h_n$ has variance $h^2$. The paper mostly takes $h = 0$. For $J_{nm}$ the paper prints the variance $J/N$; the calculation uses $J^2/N$ and omits the constant terms $n = m$.
+  The $J_{nm}$ and $h_n$ are independent normal random numbers with zero mean, and $h_n$ has variance $h^2$. The paper mostly takes $h = 0$. For $J_{nm}$ the paper prints the variance $J/N$; the calculation draws $J_{nm} = J_{mn}$ with variance $J^2/N$ and omits the constant terms $n = m$.
 
 papers:
   - arxiv: 2204.02923v2

@@ -1,79 +1,90 @@
 # Bose polarons at strong coupling and finite temperature
 
-An impurity that strongly attracts the bosons around it may stay a single dressed particle or bind them into a cluster. Experiments also disagree on what heating does: one method sees the spectral line narrow, another sees it broaden. A single calculation covering both methods, from low temperature to above condensation, could settle this. The figure shows the zero-temperature starting point.
+An impurity in a Bose–Einstein condensate forms a quasiparticle, the Bose polaron [[1](https://arxiv.org/abs/1605.00729), [2](https://arxiv.org/abs/1604.07883), [3](https://arxiv.org/abs/2501.09618)]. Near a Feshbach resonance the spectrum broadens strongly [[2](https://arxiv.org/abs/1604.07883), [4](https://arxiv.org/abs/2402.14816)], and this description is incomplete in two respects. Theory predicts bound states of the impurity with many bosons [[5](https://arxiv.org/abs/2108.03175), [6](https://arxiv.org/abs/2306.09075), [7](https://arxiv.org/abs/2305.00835)]. Experiments also report different trends with temperature. Injection spectra narrow on warming near unitarity but broaden at weak coupling [[8](https://arxiv.org/abs/2508.06493)]. Ejection spectra of a trapped gas broaden relative to $E_n$ as the local $T/T_c$ rises towards one [[9](https://arxiv.org/abs/1904.02685)], where $E_n = k_n^2/4m_r$ is set by the density, $k_n = (6\pi^2 n)^{1/3}$, and $m_r$ is the reduced mass.
 
-## 1. Disputed claim
+## Model
 
-Near an impurity–boson Feshbach resonance ($1/(k_n a_{\mathrm{IB}}) \approx 0$) and at finite temperatures approaching the BEC transition $T_c$, the single-quasiparticle Bose polaron picture faces two sharp, experimentally active controversies:
+A mobile impurity of mass $M$ interacts with bosons of mass $m$ and density $n$ in three dimensions through finite-range potentials:
 
-- **Position A (Metastable quasiparticle above Efimov/many-body clusters at low $T$):** At strong attractive coupling near unitarity, the prominent attractive peak seen in RF injection spectroscopy is not the true few-/many-body ground state; three-body Efimov physics and multi-boson clusters push the true ground state well below the polaron branch and induce short-range three-body-parameter sensitivity even where free Efimov trimers are unpopulated (Levinsen, Parish, and Bruun, *PRL* **115**, 125302 (2015), `arXiv:1505.04530`; Yoshida, Endo, Levinsen, and Parish, *PRX* **8**, 011024 (2018), `arXiv:1710.02968`; Christianen, Cirac, and Schmidt, *PRA* **105**, 053302 (2022), `arXiv:2108.03175` and *SciPost Phys.* **16**, 067 (2024), `arXiv:2306.09075`; Mostaan, Goldman, and Grusdt, *PRR* **7**, 043349 (2025), `arXiv:2305.00835`). Two 2026 experiments directly probe this deep sector: Robens, Christianen, ..., Schmidt, and Zwierlein (`arXiv:2606.20440`, $^{40}\mathrm{K}$–$^{23}\mathrm{Na}$ atom–dimer–trimer hybridization) and Morgen et al. (`arXiv:2604.18033`, Aarhus $^{39}\mathrm{K}$ pump–probe ejection revealing low-lying spectral weight below the polaron branch).
-- **Position B (Finite-temperature spectra across $T_c$: injection narrowing vs. ejection broadening):**
-  - **Injection spectroscopy (Cambridge–Heidelberg box trap):** Etrych, Morris, Fischer, Martirosyan, Ho, Drescher, Salmhofer, Hadzibabic, Enss, and Eigen (*Fate of an impurity strongly interacting with a thermal Bose gas*, *Phys. Rev. Lett.* **137**, 193405 (2026), `arXiv:2508.06493`; low-$T$ companion *PRX* **15**, 021070 (2025), `arXiv:2402.14816`) probe a homogeneous box-trapped Bose gas across $T_c$ and observe **spectral narrowing** and **suppression of the energy shift** as temperature rises at strong coupling, closely tracked by the ideal-Bose-gas bosonic functional determinant approach (Bosonic FDA: Drescher, Salmhofer, and Enss, *PRA* **110**, 063303 (2024), `arXiv:2403.13582`).
-  - **Ejection spectroscopy (MIT):** By contrast, Yan, Ni, Robens, and Zwierlein (*Science* **368**, 190 (2020), `arXiv:1904.02685`, $^{40}\mathrm{K}$ in $^{23}\mathrm{Na}$) use local **ejection** RF spectroscopy and observe **Planckian linear-$T$ broadening** and disappearance of the quasiparticle peak near $T_c$.
-  - **Ensemble dependence (single impurity vs. polaron–polaron interactions):** Earlier finite-$T$ single-polaron theory debated thermal branch splitting vs. single broadened peaks (Guenther et al., *PRL* **120**, 050405 (2018), `arXiv:1708.08861`; Field, Levinsen, and Parish, *PRA* **101**, 013623 (2020), `arXiv:1910.02620`; Pascual and Boronat PIMC, *PRL* **127**, 205301 (2021), `arXiv:2105.07738`). Recent Levinsen–Parish work (*PRL* **135**, 113402 (2025) [Erratum *PRL* **136**, 089901 (2026)], `arXiv:2409.03406`; *SciPost Phys.* **21**, 025 (2026), `arXiv:2512.01413`) shows that **fixed-$n$ vs. fixed-$\mu$ medium constraints** sharply separate **polaron–polaron (two-/multi-impurity) interactions** (via bath compressibility $\kappa_T$), whereas single-impurity exact thermodynamics $\Delta F$ is ensemble-independent at matched $(n, T) \leftrightarrow (\mu(n, T), T)$—making ensemble mismatches a diagnostic of approximate baths or finite impurity density.
+$$
+\begin{aligned}
+H ={}& \sum_{\mathbf{k}} \frac{k^2}{2m}\, a_{\mathbf{k}}^\dagger a_{\mathbf{k}} + \frac{\hat{\mathbf{P}}^2}{2M} + \int d\mathbf{r}\, V_{IB}(\mathbf{r}-\hat{\mathbf{R}})\, a_{\mathbf{r}}^\dagger a_{\mathbf{r}} \\
+&+ \frac{1}{2}\int\!\!\int d\mathbf{r}\, d\mathbf{r}'\, V_{BB}(\mathbf{r}-\mathbf{r}')\, a_{\mathbf{r}}^\dagger a_{\mathbf{r}'}^\dagger a_{\mathbf{r}'} a_{\mathbf{r}} .
+\end{aligned}
+$$
 
-## 2. Fixed benchmark target
+The observables are the injection and ejection spectra $A_{\mathrm{inj}}(\omega)$ and $A_{\mathrm{ej}}(\omega)$ for $0 \le T/T_c \le 1.2$ on both sides of the resonance.
 
-A continuum 3D mobile impurity of mass $m_I$ immersed in a homogeneous Bose gas of mass $m_B$, total density $n$, boson–boson scattering length $a_{\mathrm{BB}} n^{1/3} \in [0, 0.05]$ (including both $a_{\mathrm{BB}} = 0$ exact ideal-Bose-gas FDA benchmarks and Cambridge $^{39}\mathrm{K}$ values $\sim 0.001\text{–}0.01$), and finite-range impurity–boson potential calibrated via Numerov to exact $(a_{\mathrm{IB}}, r_e)$ or $R_{\mathrm{vdW}}$:
+## Open questions
 
-- **Three-regime thermal bath protocol (respecting the breakdown of Gaussian BEC theory near $T_c$):** Standard self-consistent Gaussian BEC theory (HFB) faces the **Hohenberg–Martin dilemma** (conserving HFB is gapped; Popov is gapless but non-variational with a spurious first-order jump in $n_0(T)$ at $T_c$), and fails inside the 3D $O(2)$ Ginzburg critical window $|T - T_c| / T_c \lesssim (a_{\mathrm{BB}} n^{1/3})^2$. The benchmark therefore separates three regimes explicitly:
-  1. **$a_{\mathrm{BB}} = 0$ ideal Bose bath** with canonical condensate $n_0(T) = n[1 - (T/T_c^0)^{3/2}]_+$ (directly benchmarkable against exact Bosonic FDA `arXiv:2403.13582` and Etrych et al. `arXiv:2508.06493`).
-  2. **Weakly interacting Popov / Hartree–Fock bath away from the critical window** ($T/T_c \le 0.85$ and $T/T_c \ge 1.1$, where $n_0 = 0$ identically above $T_c$).
-  3. **Critical window ($|T - T_c|/T_c \lesssim 0.1$):** Explicitly flagged as requiring external QMC/PIMC bath inputs $n_0(T)$ and $S(k, \omega)$ rather than claiming Gaussian-bath critical exponents.
-- **Two impurity-momentum tiers:** (i) Fixed $\mathbf{P} = 0$ (spherical symmetry, matching existing `gaussianx.models.bose_polaron` and $m_I \to \infty$ Bosonic FDA), and (ii) **thermally momentum-averaged** $\langle S(t; \mathbf{P}) \rangle_{\mathbf{P}}$ with $P(\mathbf{P}) \propto e^{-\beta P^2/(2 m_I)}$ (adding $-\frac{\mathbf{P}}{m_I}\cdot \sum_{\mathbf{k}} \mathbf{k} b_{\mathbf{k}}^\dagger b_{\mathbf{k}}$ in the LLP frame, breaking spherical to axial symmetry as required for mobile box-trap experiments).
-- **Mass ratios and units:** Equal mass $m_I / m_B = 1$ (homonuclear $^{39}\mathrm{K}$ / $^{87}\mathrm{Rb}$), heavy impurity $m_I / m_B = 40/23$ ($^{40}\mathrm{K}$ in $^{23}\mathrm{Na}$, MIT) and $m_I / m_B \to \infty$ (`2306.09075` Figs. 2 & 13), and light $^6\mathrm{Li}$ species (`2108.03175` Table I, $m_I / m_B \in [0.0357, 0.857]$). Units: $k_n = (6\pi^2 n)^{1/3} \approx 3.898\,n^{1/3}$ and $E_n = \hbar^2 k_n^2 / (2 m_B)$ (noting $E_n = \hbar^2 k_n^2 / (4 \mu_{\mathrm{red}})$ only for $m_I = m_B$; state mass-ratio conversions explicitly for heteronuclear mixtures).
+1. **Is the polaron the lowest state?** For a light impurity, a variational calculation finds that the polaron is metastable and can decay into larger clusters [[5](https://arxiv.org/abs/2108.03175)]. Pump–probe ejection finds spectral weight well below the polaron energy, tentatively compared with an impurity dressed by many bosons and with a bipolaron [[10](https://arxiv.org/abs/2604.18033)]. Potassium impurities in sodium show hybridization with dimers and trimers [[11](https://arxiv.org/abs/2606.20440)].
+2. **Does the spectrum narrow or broaden on warming?** Ideal-gas theory gives the narrowing only qualitatively [[8](https://arxiv.org/abs/2508.06493), [12](https://arxiv.org/abs/2403.13582)]. The broadening was measured in a different mixture [[9](https://arxiv.org/abs/1904.02685)], where density and coupling vary together with $T/T_c$; theories of a mobile impurity also predict broadening [[13](https://arxiv.org/abs/1909.12856), [14](https://arxiv.org/abs/1910.02620)]. It is disputed whether the quasiparticle survives at $T_c$ [[15](https://arxiv.org/abs/1708.08861)] or disappears [[16](https://arxiv.org/abs/2105.07738)]. For a single impurity in equilibrium the two spectra are related exactly [[17](https://arxiv.org/abs/2002.01224)], so one method can address both.
+3. **What is the role of interactions between the bosons?** They determine whether large bound clusters form at zero temperature [[6](https://arxiv.org/abs/2306.09075)]. Their effect on the spectra near $T_c$ is open.
 
-## 3. Discriminating observables and falsification criteria
+<figure class="doc-figure narrow">
 
-- **Both RF injection and ejection spectra:** $S(t) = \mathrm{Tr}[\rho_T e^{i H_0 t} e^{-i H t}]$, $A_{\mathrm{inj}}(\omega) = 2\,\mathrm{Re} \int_0^\infty dt\,e^{i\omega t} S(t)$ (normalized to $\int \frac{d\omega}{2\pi} A_{\mathrm{inj}}(\omega) = 1$), and $A_{\mathrm{ej}}(\omega)$ across $1/(k_n a_{\mathrm{IB}}) \in [-2, +2]$ and $T/T_c \in [0, 1.2]$.
-- **Key discriminating quantities:**
-  1. Injection vs. ejection peak positions $E_{\mathrm{att}}(T)$, linewidths (FWHM) $\Gamma(T)$, and low-lying spectral weight below $E_{\mathrm{att}}$—reconciling Etrych et al.'s injection narrowing (`2508.06493`) with Yan et al.'s ejection broadening (`1904.02685`) and Morgen/Robens's 2026 deep cluster weight (`2604.18033`, `2606.20440`).
-  2. Exact detailed-balance consistency between $A_{\mathrm{inj}}(\omega)$ and the equilibrium free-energy shift $\Delta F(T)$ (Liu, Shi, Levinsen, and Parish, *PRL* **125**, 065301 (2020), `arXiv:2002.01224`):
-     $$A_{\mathrm{ej}}(\omega) = e^{\beta(\Delta F + \omega)} A_{\mathrm{inj}}(-\omega), \qquad e^{-\beta\Delta F} = \int_{-\infty}^{\infty}\frac{d\omega}{2\pi}\,e^{-\beta\omega} A_{\mathrm{inj}}(\omega).$$
-  3. Three-body-parameter ($r_e$ / $L_U$) sensitivity of $E_{\mathrm{att}}$, cluster occupation $\langle N_{\mathrm{ex}} \rangle$, and dynamical BdG instability rates near $a^*$.
-  4. Mediated two-polaron interaction shift (computed via thermodynamic derivative $-\frac{\partial\mu}{\partial n}(\partial \Delta F / \partial \mu)^2$ or a dedicated two-impurity benchmark) comparing fixed-$n$ vs. fixed-$\mu$ medium constraints (`2409.03406`, `2512.01413`).
-- **Falsification criterion:** A candidate solver must pass detailed balance between $\Delta F$ and $A_{\mathrm{inj}}(\omega)$ and reproduce *both* $T = 0$ Efimov/cluster thresholds and the observed non-monotonic thermal narrowing (injection) vs. broadening (ejection) across $T/T_c$ with zero per-temperature empirical broadening fits.
+![Energies of the polaron and of a lower impurity state against interaction strength](../assets/open_problems/morgen_2026_fig3.webp)
 
-## 4. Mandatory null and failure checks
+<figcaption>
 
-1. **Zero-density few-body limit ($n \to 0$):** Exact two-body dimer energy (Numerov calibration in `gaussianx.models.bose_polaron._numerov`), exact 4-mode vacuum recoil tangent spectrum (verified to `3.55e-15` in `benchmarks/reuse/README.md`), and three-body Efimov thresholds (`christianen_bose_polaron.yml`).
-2. **Exact injection, ejection, and detailed-balance sum rules:**
-   - *Zeroth moment:* $\int \frac{d\omega}{2\pi} A_{\mathrm{inj}}(\omega) = 1$.
-   - *Injection first moment (bare Born shift, NOT Tan contact):* Because the initial impurity is uncorrelated with the bath ($C_2(0) = 0$), $\int \frac{d\omega}{2\pi} \omega A_{\mathrm{inj}}(\omega) = n\,\tilde{V}_{\mathrm{IB}}(\mathbf{q} = 0)$ (independent of $T$ at fixed $n$, vanishing as $g_\Lambda n \to 0^-$ in the 3D contact limit where $A_{\mathrm{inj}}(\omega) \sim \omega^{-5/2}$ and short-time contrast decays as $1 - (1 - i)\,\mathrm{const}\cdot n\, t^{3/2}$, Skou et al., *Nat. Phys.* (2021), `arXiv:2005.00424`).
-   - *Ejection Tan-contact tail & detailed balance:* Equilibrium Tan contact $C_2 = -8\pi\mu_{\mathrm{red}} \partial\Delta F / \partial(1/a_{\mathrm{IB}})$ must govern the $\omega^{-3/2}$ high-frequency tail of $A_{\mathrm{ej}}(\omega)$, and $e^{-\beta\Delta F} = \int \frac{d\omega}{2\pi} e^{-\beta\omega} A_{\mathrm{inj}}(\omega)$ must hold consistently. A truncated single-excitation ansatz must fail to capture the multi-boson continuum below the attractive peak.
-3. **High-temperature classical virial limit ($T \gg T_c$, $n_0 = 0$):** Linear Fröhlich coupling vanishes identically above $T_c$, leaving only the non-Gaussian normal-ordered quartic LLP recoil; recovering the exact two-body $S$-matrix / Beth–Uhlenbeck virial limit (both at $\mathbf{P} = 0$ and thermally averaged $\mathbf{P}$) directly tests whether a Gaussian/non-Gaussian solver handles relative-coordinate scattering without spurious Wick-contraction errors.
-4. **Static vs. dynamical breakdown check:** Linearized BdG fluctuation spectrum around the stationary $\ell$-coupled Gaussian state must detect dynamical instability near $a^*$ (an explicit open gap in `christianen_bose_polaron.yml`).
+**A state below the polaron.** Measured energies of the polaron (green) and of the lower state (blue). Lines: Chevy ansatz (green), coherent ansatz (orange) and bipolaron (black). Fig. 3 of A. M. Morgen _et al._, [arXiv:2604.18033](https://arxiv.org/abs/2604.18033), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped.
 
-## 5. Existing `gaussianx` baselines and required kernels
+</figcaption>
+</figure>
 
-- **Saved $T = 0$ baselines (`benchmarks/bose_polaron/`, `docs/benchmarks/polarons/christianen_bose_polaron.yml`):**
-  - *Bogoliubov contact + Efimov thresholds* (`arXiv:2108.03175` Figs. 2–4, 6–9, Table I): stable Gaussian polaron minimum up to breakdown $a^*$ and vacuum cluster thresholds across six light $^6\mathrm{Li}$ mixtures ($0.07\%\text{–}0.70\%$ match).
-  - *Finite-range beyond-Bogoliubov phase diagram & Landau model* (`arXiv:2306.09075`, *SciPost Phys.* **16**, 067 (2024), Figs. 1–13): converged orthogonal momentum quadrature ($N_k = 40, l_{\max} = 4$ in Fig. 4; `n_grid = 26–81`, $l_{\max} = 3\text{–}4$ across other figures), reaching deeper cluster energies than the published 5–20 non-orthogonal Gaussian orbitals, with three verified dimensional corrections to the printed Landau equations.
-  - *$T = 0$ coherent-state quench & RF absorption* (`arXiv:1604.06469`, *PRL* **117**, 113002 (2016), Figs. 1–4): `quench_dynamics.py` implements coherent-state (displacement-only, $\Gamma_b = I$) and single-excitation (`chevy_quench`) dynamics plus 1-iteration T-matrix checks; identifies the dynamical instability window $-0.65 \lesssim 1/(n^{1/3} a_{\mathrm{IB}}) < 1.286$ (equivalently $-0.167 \lesssim 1/(k_n a_{\mathrm{IB}}) < 0.330$) at $a_{\mathrm{BB}} n^{1/3} = 0.05$, $\Lambda n^{-1/3} = 20$, $m_I = m_B$.
-- **Existing finite-$T$ bosonic trace and FDA primitives (`gaussianx` library):**
-  - *Mixed-state bosonic trace (`gaussianx.gaussian.metaplectic.metaplectic_thermal_trace`):* Exact $2N \times 2N$ Bargmann–Siegel kernel computing $\mathrm{Tr}[\rho_G(\Delta_R, \Gamma_b)\, U(g)]$ for arbitrary pure or thermal displaced/squeezed bosonic Gaussians with continuous right-half-plane log-determinant (zero branch cuts, smooth AD across the pure boundary $\nu_k = 1$, and broadcastable leading batch axes).
-  - *Bosonic FDA (`gaussianx.observable.boson_fda`):* Exact three-factor Ramsey overlap $S(t) = S_0(t)\,S_t(t)\,S_c(t)$ of Drescher–Salmhofer–Enss (`arXiv:2403.13582v2`, Eq. (3)) for both canonical Fock (`"fock"`) and coherent-state / thermodynamic-limit (`"coherent"`) condensates via a single LU factorization per time step, alongside ideal-Bose $\mu(T)$, grand-canonical free-energy shifts $\Delta\Omega$, RF injection spectra, and exact injection–ejection detailed-balance transforms (`arXiv:2002.01224`).
-- **Required new library kernels (not yet in `gaussianx`):**
-  1. **Thermal & finite-$\mathbf{P}$ spherical/axial polaron solver:** Existing `SphericalBosePolaron` and `BeyondBogoliubovBosePolaron` use custom pure-state `(phi, G, F)` spherical-wave arrays at $\mathbf{P} = 0$; extending to interacting $T > 0$ baths and thermally averaged $\mathbf{P} \neq 0$ requires thermal covariance updates (or TFD-purified Gaussian TDVP via `boson_canonical_purification`) with an **axially symmetric, $m$-resolved covariance structure**—restricting only the coherent displacement $\phi_{\ell m}$ to $m = 0$ while retaining all $|m| \le \ell$ angular-momentum sectors (normal covariances within each $m$ block and anomalous $(+m, -m)$ pairs, as required by the LLP recoil coupling between $m=0$ and $(m=+1, -1)$ pairs in `arXiv:2108.03175` App. B Eq. (44))—plus `GaussianMixture` or purified `GaussianSum` for multi-Gaussian cluster mixing at $T > 0$.
-  2. **Linearized BdG stability around the $\ell$-coupled Gaussian minimum** near $a^*$.
+<figure class="doc-figure">
 
-## 6. Known pitfalls and confounding artifacts
+![Spectral half width against temperature in one experiment and against interaction strength at three temperatures in another](../assets/open_problems/polaron_width.webp)
 
-- **Empirical broadening masking true damping:** Adding an ad hoc Lorentzian width $\eta$ (such as $\eta = 0.25$ inferred for `arXiv:1604.06469` Fig. 2) obscures intrinsic dynamical decay and thermal narrowing.
-- **Contact-potential UV divergences:** Zero-range 3D beyond-Fröhlich recoil depends on momentum cutoff $\Lambda$; quantitative unitarity benchmarks must use Numerov-calibrated finite-range potentials.
-- **Gaussian BEC failure inside the Ginzburg critical region:** Do not mistake a Popov spurious jump at $T_c$ or grand-canonical condensate-number fluctuations (at $a_{\mathrm{BB}} \to 0$) for physical polaron criticality.
-- **Conflating injection and ejection spectra, or $\mathbf{P} = 0$ and thermal $\mathbf{P}$:** Comparing $\mathbf{P} = 0$ injection theory directly to thermal ejection data (or vice versa) produces false discrepancies.
+<figcaption>
 
-## 7. Starter workflow and external submissions
+**Two experiments on the width.** Left: ejection from a trapped gas. The local $T/T_c$ rises where the density falls, which also lowers $E_n$ and weakens the coupling from its peak value. The width relative to $E_n$ grows below $T_c$; above about $1.3\,T_c$ it is close to the resolution. Right: injection into a uniform gas. Near unitarity the spectra are narrowest at $4\,T_c$; at weak coupling they are narrowest in the condensate. The vertical scales differ, and the dotted line on the right marks the peak coupling of the left panel. Redrawn from Fig. 3B of [Yan _et al._](https://arxiv.org/abs/1904.02685) and Fig. 2 of [Etrych _et al._](https://arxiv.org/abs/2508.06493)
 
-- **Existing modules:** `gaussianx.models.bose_polaron.{spherical,beyond_bogoliubov,landau,quench_dynamics,_numerov}`, `gaussianx.gaussian.{bosons,metaplectic,overlap}`, `gaussianx.observable.{boson_fda,purification,spectra,tangent}`, `gaussianx.driver.{RealTime,FreeEnergy}`.
-- **Starter plan (`benchmarks/problems/finite_t_bose_polaron/` to be created):**
-  1. Use `metaplectic_thermal_trace` and the three-factor `S_0 S_t S_c` `observable.boson_fda` module to reproduce Drescher–Salmhofer–Enss (`arXiv:2403.13582v2`, Eq. (3)) and Etrych et al. (`arXiv:2508.06493`) at $a_{\mathrm{BB}} = 0$, verifying detailed balance $e^{-\beta\Delta F} = \int \frac{d\omega}{2\pi} e^{-\beta\omega} A_{\mathrm{inj}}(\omega)$.
-  2. Extend to interacting finite-range baths via TFD-purified Gaussian TDVP away from the Ginzburg window ($T/T_c \le 0.85$ and $\ge 1.1$) for both $\mathbf{P} = 0$ and thermally averaged $\mathbf{P}$, comparing injection (Etrych 2026) and ejection (Yan 2020; Morgen 2026).
-  3. Add linearized BdG stability near $a^*$ and test multi-Gaussian superpositions against PIMC (`arXiv:2105.07738`) and 2026 trimer-hybridization data (`arXiv:2606.20440`).
-- **External contributions:** Released experimental RF/Ramsey CSV tables, PIMC imaginary-time correlators, or multi-excitation T-matrix spectra can be integrated via `benchmarks/contributions/` (referencing reviews Grusdt et al., *Rep. Prog. Phys.* **88**, 066401 (2025), `arXiv:2410.09413`; Massignan et al., *Rev. Mod. Phys.* **98**, 035002 (2026), `arXiv:2501.09618`).
+</figcaption>
+</figure>
 
-## 8. Fact-check log (2026-12-21)
+## Requirements for a resolution
 
-- **Fixed citations:** Replaced non-existent "Yoshida et al., 2026" with Yoshida et al., *PRX* **8**, 011024 (2018) (`1710.02968`) plus genuine 2025–2026 Efimov/cluster works (`2305.00835`, `2604.18033`, `2606.20440`); added exact Cambridge–Heidelberg finite-$T$ citation Etrych et al., *PRL* **137**, 193405 (2026) (`2508.06493`), Bosonic FDA (`2403.13582`), MIT ejection contrast Yan et al., *Science* **368**, 190 (2020) (`1904.02685`), PIMC (`2105.07738`), detailed balance (`2002.01224`), and clarified Levinsen et al. (`2409.03406`, `2512.01413`) as two-polaron / impurity-statistics ensemble constraints.
-- **Fixed physics & codebase claims:** Corrected the injection first-moment sum rule (bare Born shift $n\tilde{V}_{\mathrm{IB}}(0)$, not Tan contact) and added exact injection–ejection detailed balance; added the three-regime bath protocol addressing the Hohenberg–Martin dilemma and Ginzburg critical window near $T_c$; separated $\mathbf{P} = 0$ from thermally averaged $\mathbf{P}$ and specified full $m$-resolved axially symmetric covariances (normal $m$ blocks and anomalous $(+m, -m)$ pairs, not $m=0$-only modes, per `2108.03175` App. B Eq. (44)); included the condensate–thermal correlation factor $S_c(t)$ in the exact Bosonic FDA specification (`2403.13582v2` Eq. (3)); corrected `1/(n^{1/3} a_IB)` units (`-0.65` to `1.286` vs. `-0.167` to `+0.330` in $k_n$ units); aligned `metaplectic` / `boson_fda` scope with `main` (listed under required new library kernels until merged); corrected `quench_dynamics.py` coherent-state scope and `2108.03175` Table I light-$^6\mathrm{Li}$ scope.
+- One method describes both spectra at all temperatures, without a fitted linewidth.
+- In equilibrium the spectra satisfy the exact relation for a single impurity, with $\Delta F$ the free-energy shift [[17](https://arxiv.org/abs/2002.01224)]:
+
+$$
+A_{\mathrm{ej}}(\omega) = e^{\beta(\Delta F + \omega)} A_{\mathrm{inj}}(-\omega).
+$$
+
+- The two- and three-body bound states are recovered at zero density, since three-body correlations affect the polaron energy [[18](https://arxiv.org/abs/1505.04530), [19](https://arxiv.org/abs/1710.02968)].
+- The initial momentum distribution of the impurity matches each experiment.
+- Gaussian theory of the condensate is not used in the critical region around $T_c$, where mean-field theory fails [[20](https://arxiv.org/abs/0704.1439)].
+
+## Methods
+
+| Method                                                                                                                 | Provides                                 | Status                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Gaussian states with boson correlations [[5](https://arxiv.org/abs/2108.03175), [6](https://arxiv.org/abs/2306.09075)] | Energies and stability at $T = 0$        | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
+| Coherent-state dynamics [[21](https://arxiv.org/abs/1604.06469)]                                                       | Injection spectra at $T = 0$             | ◐ [Partly reproduced](../benchmarks/polarons/christianen_bose_polaron.md)                                   |
+| Bosonic functional determinants [[12](https://arxiv.org/abs/2403.13582)]                                               | Exact spectra of an ideal gas at $T > 0$ | ◐ [Implemented](https://sirui-lu.com/gaussianx/reference/gaussianx/observable/boson_fda/), not yet compared |
+| Thermal Gaussian states at nonzero momentum                                                                            | Interacting gas away from $T_c$          | ○ To be developed                                                                                           |
+
+## References
+
+1. M.-G. Hu _et al._, [Phys. Rev. Lett. **117**, 055301 (2016)](https://doi.org/10.1103/PhysRevLett.117.055301), arXiv:1605.00729.
+2. N. B. Jørgensen _et al._, [Phys. Rev. Lett. **117**, 055302 (2016)](https://doi.org/10.1103/PhysRevLett.117.055302), arXiv:1604.07883.
+3. P. Massignan _et al._, [Rev. Mod. Phys. **98**, 035002 (2026)](https://doi.org/10.1103/4nng-bb9z), arXiv:2501.09618.
+4. J. Etrych _et al._, [Phys. Rev. X **15**, 021070 (2025)](https://doi.org/10.1103/PhysRevX.15.021070), arXiv:2402.14816.
+5. A. Christianen _et al._, [Phys. Rev. A **105**, 053302 (2022)](https://doi.org/10.1103/PhysRevA.105.053302), arXiv:2108.03175.
+6. A. Christianen _et al._, [SciPost Phys. **16**, 067 (2024)](https://doi.org/10.21468/SciPostPhys.16.3.067), arXiv:2306.09075.
+7. N. Mostaan _et al._, [Phys. Rev. Research **7**, 043349 (2025)](https://doi.org/10.1103/7vdd-8vb4), arXiv:2305.00835.
+8. J. Etrych _et al._, [Phys. Rev. Lett. **137**, 193405 (2026)](https://doi.org/10.1103/g8gh-vsyq), arXiv:2508.06493.
+9. Z. Z. Yan _et al._, [Science **368**, 190 (2020)](https://doi.org/10.1126/science.aax5850), arXiv:1904.02685.
+10. A. M. Morgen _et al._, [arXiv:2604.18033](https://arxiv.org/abs/2604.18033) (2026).
+11. C. Robens _et al._, [arXiv:2606.20440](https://arxiv.org/abs/2606.20440) (2026).
+12. M. Drescher _et al._, [Phys. Rev. A **110**, 063303 (2024)](https://doi.org/10.1103/PhysRevA.110.063303), arXiv:2403.13582.
+13. D. Dzsotjan _et al._, [Phys. Rev. Lett. **124**, 223401 (2020)](https://doi.org/10.1103/PhysRevLett.124.223401), arXiv:1909.12856.
+14. B. Field _et al._, [Phys. Rev. A **101**, 013623 (2020)](https://doi.org/10.1103/PhysRevA.101.013623), arXiv:1910.02620.
+15. N.-E. Guenther _et al._, [Phys. Rev. Lett. **120**, 050405 (2018)](https://doi.org/10.1103/PhysRevLett.120.050405), arXiv:1708.08861.
+16. G. Pascual and J. Boronat, [Phys. Rev. Lett. **127**, 205301 (2021)](https://doi.org/10.1103/PhysRevLett.127.205301), arXiv:2105.07738.
+17. W. E. Liu _et al._, [Phys. Rev. Lett. **125**, 065301 (2020)](https://doi.org/10.1103/PhysRevLett.125.065301), arXiv:2002.01224.
+18. J. Levinsen _et al._, [Phys. Rev. Lett. **115**, 125302 (2015)](https://doi.org/10.1103/PhysRevLett.115.125302), arXiv:1505.04530.
+19. S. M. Yoshida _et al._, [Phys. Rev. X **8**, 011024 (2018)](https://doi.org/10.1103/PhysRevX.8.011024), arXiv:1710.02968.
+20. T. Donner _et al._, [Science **315**, 1556 (2007)](https://doi.org/10.1126/science.1138807), arXiv:0704.1439.
+21. Y. E. Shchadilova _et al._, [Phys. Rev. Lett. **117**, 113002 (2016)](https://doi.org/10.1103/PhysRevLett.117.113002), arXiv:1604.06469.
