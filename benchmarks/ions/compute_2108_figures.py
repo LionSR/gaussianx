@@ -62,7 +62,7 @@ def _fast_observables(H, state) -> dict[str, np.ndarray]:
 
 
 def _make_slater_solver(N: int, N_e: int):
-    """Compile ONE JAX value_and_grad kernel reusable across all (xi, F_z) at fixed (N, N_e)."""
+    """Compile one JAX value_and_grad kernel reusable across all (xi, F_z) at fixed (N, N_e)."""
     chart_dummy = {
         "orbitals": jnp.zeros((N, N_e), dtype=jnp.float64),
         "lam": jnp.zeros((N, N), dtype=jnp.float64),
@@ -182,7 +182,7 @@ def compute_s4(maxiter: int = 20000) -> None:
 
 
 def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> tuple[list[dict], dict]:
-    """Compute S5(a) and Fig. S6 at N=48, N_e=24 using ONE compiled kernel."""
+    """Compute S5(a) and Fig. S6 at N=48, N_e=24 using one compiled kernel."""
     run = _make_slater_solver(48, 24)
 
     # S5(a): nu=1/2, xi=-2.4, F_z=2.1
@@ -211,7 +211,7 @@ def compute_s5_and_s6_n48(maxiter_s5: int = 20000, maxiter_s6: int = 20000) -> t
     )
     print(f"Saved {HERE / 's5_structure.nc'}", flush=True)
 
-    # Fig. S6 (N=48, nu=1/2, xi=3.0): sweep F_z downward from 10.0 to 4.5 (warm-started!)
+    # Fig. S6 (N=48, nu=1/2, xi=3.0): sweep F_z downward from 10.0 to 4.5 (warm-started)
     Fz_list = [10.0, 9.0, 8.0, 7.0, 6.5, 6.0, 5.5, 5.0, 4.75, 4.5]
     rows: list[dict] = []
     profile_data: dict[str, np.ndarray] = {}

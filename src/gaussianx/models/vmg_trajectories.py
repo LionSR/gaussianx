@@ -39,7 +39,8 @@ import dataclasses
 from dataclasses import dataclass, field
 import functools
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import jax
 from jax import Array
@@ -123,7 +124,7 @@ class DrivenBoseHubbardSpec:
         U: float = 0.0,
         F: float = 1.0,
         gamma: float = 1.0,
-    ) -> "DrivenBoseHubbardSpec":
+    ) -> DrivenBoseHubbardSpec:
         r"""Construct a single driven-dissipative nonlinear (or linear when $U=0$) bosonic cavity."""
         return cls(
             n_modes=1,
@@ -146,7 +147,7 @@ class DrivenBoseHubbardSpec:
         F: float = 3.0,
         gamma: float = 1.0,
         scale_N: float = 1.0,
-    ) -> "DrivenBoseHubbardSpec":
+    ) -> DrivenBoseHubbardSpec:
         r"""Construct the Bose–Hubbard dimer ($N=2$) with optional thermodynamic rescaling.
 
         Under `scale_N =` $\mathcal{N}$, applies $F \to F\sqrt{\mathcal{N}}$ and
@@ -195,7 +196,7 @@ class DrivenBoseHubbardSpec:
         Delta: float = -1.4,
         F: float = 4.0,
         gamma: float = 1.0,
-    ) -> "DrivenBoseHubbardSpec":
+    ) -> DrivenBoseHubbardSpec:
         r"""Construct a periodic 1D Bose–Hubbard ring of $L$ sites ($z = 2$, $J = zJ / 2$; $L = 2$ is the dimer, $J = zJ$)."""
         if L < 2:
             raise ValueError(f"1D chain length must be >= 2, got {L}.")
@@ -218,7 +219,7 @@ class DrivenBoseHubbardSpec:
         Delta: float = -1.4,
         F: float = 4.0,
         gamma: float = 1.0,
-    ) -> "DrivenBoseHubbardSpec":
+    ) -> DrivenBoseHubbardSpec:
         r"""Construct a periodic 2D $L \times L$ square Bose–Hubbard lattice ($z = 4$).
 
         For $L \ge 3$, every site has 4 distinct neighbors with per-edge hopping
@@ -247,7 +248,7 @@ class DrivenBoseHubbardSpec:
         Delta: float = 0.0,
         F: float = 0.0,
         gamma: float = 1.0,
-    ) -> "DrivenBoseHubbardSpec":
+    ) -> DrivenBoseHubbardSpec:
         r"""Uniform drive and loss with hopping $-J$ per distinct neighboring pair.
 
         The staggered mode uses `lattice.sublattice_signs()`. A `Lattice`
@@ -363,18 +364,9 @@ class MultiGaussianWavefunction:
             return 1 + 2 * n + n * (n - 1) // 2
         return 1 + 2 * n + n * self.rank
 
-    @property
-    def n_real_parameters(self) -> int:
-        """Total number of real variational parameters $N_p$."""
-        return 2 * self.n_components * self.n_complex_per_component
-
     def width_matrices(self) -> Array:
         """Return complex symmetric width matrices $A_k$ of shape `(N_c, N, N)`."""
         return _build_A_all(self.lam, self.off, self.rank)
-
-    def coherent_amplitudes(self) -> Array:
-        r"""Return per-component complex displacements $\alpha_{k,j} = (q_{k,j} + i p_{k,j})/\sqrt{2}$."""
-        return _INV_SQRT2 * (self.q + 1j * self.p)
 
     def norm(self) -> Array:
         r"""Return squared norm $\langle \psi | \psi \rangle$."""
@@ -382,7 +374,7 @@ class MultiGaussianWavefunction:
         ov = jnp.conj(self.C)[:, None] * self.C[None, :] * ov_unit
         return jnp.sum(ov).real
 
-    def normalized(self) -> "MultiGaussianWavefunction":
+    def normalized(self) -> MultiGaussianWavefunction:
         r"""Return a copy rescaled by $C_k \leftarrow C_k / \sqrt{\langle\psi|\psi\rangle}$."""
         nrm = self.norm()
         scale = 1.0 / jnp.sqrt(jnp.maximum(nrm, 1e-30))
@@ -406,7 +398,7 @@ class MultiGaussianWavefunction:
         pos_spread: float = 0.05,
         width_spread: float = 0.02,
         seed: int = 0,
-    ) -> "MultiGaussianWavefunction":
+    ) -> MultiGaussianWavefunction:
         r"""Initialize a coherent state $|\boldsymbol{\alpha}\rangle$ with optional $N_c - 1$ perturbed spectators.
 
         When `n_components == 1` and `rank is None` (or `rank == 0`), this is
@@ -479,7 +471,7 @@ class MultiGaussianWavefunction:
         pos_spread: float = 0.05,
         width_spread: float = 0.02,
         seed: int = 0,
-    ) -> "MultiGaussianWavefunction":
+    ) -> MultiGaussianWavefunction:
         r"""Initialize the bosonic vacuum $|0\rangle^{\otimes N}$ with optional perturbed spectators."""
         return cls.coherent(
             np.zeros((n_modes,), dtype=np.complex128),

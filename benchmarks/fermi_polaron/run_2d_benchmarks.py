@@ -20,6 +20,7 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
+from gaussianx.observable import spectra
 
 OUT_DIR = Path(__file__).resolve().parent
 
@@ -205,7 +206,6 @@ def run_fig3(
     rad_dp_inv: int = 20,
     cart_dp_inv: int = 6,
     cart_klam: float = 4.0,
-    outdir: Path = OUT_DIR,
 ) -> dict:
     """Compute Fig. 3 data (2D radial polaron-molecule crossing, residues, & heavy-impurity jump)."""
     t0 = time.perf_counter()
@@ -466,7 +466,7 @@ def run_fig4() -> dict:
     t0 = time.perf_counter()
     print("=== Running Fig. 4: 2D Polaronic Ramsey & Molecular RF Spectroscopy (2209.10998 Figs. 5 & 6) ===")
 
-    # Use dp = k_F/20 (N_p = 400), k_lam = 20 k_F, n_lam = 6 with Yoshida 4th-order Woodbury integrator!
+    # Use dp = k_F/20 (N_p = 400), k_lam = 20 k_F, n_lam = 6 with Yoshida 4th-order Woodbury integrator
     H1 = fp.FermiPolaron2DRadial.from_scattering(
         inv_kFa=1.0, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 20.0, k_lam_over_kF=20.0, n_lam=6
     )
@@ -475,7 +475,7 @@ def run_fig4() -> dict:
 
     # Fast, exact average-density Woodbury midpoint (order=2):
     # At x=1 (|w| <= 5 E_F), dt_EF=0.02 gives dE < 1e-9 and <0.05% phase error.
-    # At x=4 (|w| ~ 32.5 E_F), dt_EF=0.008 beats Yoshida order=4 in speed, dE (<1e-8), and phase accuracy!
+    # At x=4 (|w| ~ 32.5 E_F), dt_EF=0.008 beats Yoshida order=4 in speed, dE (<1e-8), and phase accuracy
     T_EF = 18.0
     dt1_EF, n_steps1 = 0.02, int(round(T_EF / 0.02))
     dt4_EF, n_steps4 = 0.008, int(round(T_EF / 0.008))
@@ -486,7 +486,7 @@ def run_fig4() -> dict:
         H1, X0_fs0, Xr_fs, dt1_EF / EF, n_steps1, extra_n0=0, order=2, n_fp=5
     )
 
-    # 2. Polaronic Ramsey at x = 4 (N_f + 1 fermions in n=0 per 2209.10998 Sec. IV.B!)
+    # 2. Polaronic Ramsey at x = 4 (N_f + 1 fermions in n=0 per 2209.10998 Sec. IV.B)
     X0_fs1, _ = H4.fermi_sea_orbitals(extra_n0=1)
     ram_p4 = fp.evolve_2d_radial_ramsey(
         H4, X0_fs1, Xr_fs, dt4_EF / EF, n_steps4, extra_n0=1, order=2, n_fp=4
@@ -522,10 +522,10 @@ def run_fig4() -> dict:
     w_x4 = np.linspace(-38.0, 8.0, 1841)
     w_b4 = np.linspace(-38.0, -24.0, 561)
 
-    _, Ap1 = fp.ramsey_spectrum(ram_p1.S, dt1_EF, eta=eta, omega_grid=jnp.asarray(w_x1))
-    _, Ap4 = fp.ramsey_spectrum(ram_p4.S, dt4_EF, eta=eta, omega_grid=jnp.asarray(w_x4))
-    _, Ab1 = fp.ramsey_spectrum(ram_b1.S, dt1_EF, eta=eta, omega_grid=jnp.asarray(w_x1))
-    _, Ab4 = fp.ramsey_spectrum(ram_b4.S, dt4_EF, eta=eta, omega_grid=jnp.asarray(w_b4))
+    _, Ap1 = spectra.absorption(ram_p1.S, dt1_EF, eta=eta, omega_grid=jnp.asarray(w_x1))
+    _, Ap4 = spectra.absorption(ram_p4.S, dt4_EF, eta=eta, omega_grid=jnp.asarray(w_x4))
+    _, Ab1 = spectra.absorption(ram_b1.S, dt1_EF, eta=eta, omega_grid=jnp.asarray(w_x1))
+    _, Ab4 = spectra.absorption(ram_b4.S, dt4_EF, eta=eta, omega_grid=jnp.asarray(w_b4))
     Ap1, Ap4, Ab1, Ab4 = np.asarray(Ap1), np.asarray(Ap4), np.asarray(Ab1), np.asarray(Ab4)
 
     def top_peaks(w, A, thresh=0.025):
@@ -691,7 +691,6 @@ def main():
             rad_dp_inv=args.rad_dp_inv,
             cart_dp_inv=args.cart_dp_inv,
             cart_klam=args.cart_klam,
-            outdir=OUT_DIR,
         )
         s4 = run_fig4()
     print(f"\nALL 2D BENCHMARKS COMPLETE in {time.perf_counter() - t_all:.1f} s")

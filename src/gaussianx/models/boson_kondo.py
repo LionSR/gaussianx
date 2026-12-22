@@ -552,7 +552,7 @@ class BosonicKondoHamiltonian:
         H0_d = H0_mat @ d
         E0 = 0.25 * jnp.sum(H0_mat * G) + 0.25 * (d @ H0_d) - 0.25 * jnp.trace(H0_mat)
 
-        # Single 2N_b x 2N_b real SPD Cholesky of G_SS (same Cholesky kernel as boson_twist!)
+        # Single 2N_b x 2N_b real SPD Cholesky of G_SS (same Cholesky kernel as boson_twist)
         G_SS = 0.5 * (G[idx_S][:, idx_S] + G[idx_S][:, idx_S].T)
         G_SC = G[idx_S][:, idx_C]
         G_CC = G[idx_C][:, idx_C]
@@ -624,9 +624,9 @@ class BosonicKondoHamiltonian:
         H_phi_C = H0_d[idx_C] - 0.5 * p_val * (B_d_C + BT_d_C)
 
         # Assemble H_Gamma (Eq. 21) in (S, C) blocks:
-        # term_1 = outer(u_vec, u_vec) - K_lam  (supported ONLY on SS!)
-        # B @ (2 Phi - I): Phi has S-col = outer(d, v_S) and C-col = 0!
-        # So (B @ Phi)_SS = outer(B_d_S, v_S), (B @ Phi)_CS = outer(B_d_C, v_S), C-cols = 0!
+        # term_1 = outer(u_vec, u_vec) - K_lam  (supported only on SS)
+        # B @ (2 Phi - I): Phi has S-col = outer(d, v_S) and C-col = 0
+        # So (B @ Phi)_SS = outer(B_d_S, v_S), (B @ Phi)_CS = outer(B_d_C, v_S), C-cols = 0
         vv = jnp.outer(v_S, v_S)
         B2P_SS = 2.0 * jnp.outer(B_d_S, v_S) - B_SS
         B2P_SC = -B_SC
@@ -637,7 +637,7 @@ class BosonicKondoHamiltonian:
         H_G_SC = H0_mat[idx_S][:, idx_C] + 0.5 * p_val * (B2P_SC + B2P_CS.T)
         H_G_CC = H0_mat[idx_C][:, idx_C] + 0.5 * p_val * (B2P_CC + B2P_CC.T)
 
-        # App. C penalty V_pen and fields (supported purely on S block!)
+        # App. C penalty V_pen and fields (supported purely on S block)
         # Tr[M_SS] = 0.25 * (M - Tr[K] + ||v_S||^2)
         tr_Om_up = -0.25 * p_val * (M - jnp.trace(K) + jnp.sum(v_S * v_S))
         cal_P = 2.0 * tr_Om_up - p_val
@@ -829,18 +829,6 @@ def mean_field_ramsey(
     return S_mf, Delta_mf
 
 
-def absorption_spectrum(
-    t: Array,
-    S_t: Array,
-    omega_grid: Array,
-    *,
-    gamma: float = 0.0,
-) -> Array:
-    r"""Compute absorption spectrum $A(\omega) = \mathrm{Re}\,\int_0^T \mathrm{d}t\, e^{(i\omega - \gamma) t} S(t)$."""
-    _, A = spectra.absorption(S_t, t, eta=gamma, omega_grid=omega_grid, pi_norm=False)
-    return A
-
-
 def magnetization_spectrum(
     t: Array,
     mz_t: Array,
@@ -951,7 +939,7 @@ def _static_central_spin_map(
         V_tot = jnp.sum(v0)
         G_tot = jnp.sum(gp)
         # Exact (max_atoms + 1) x (max_atoms + 1) arrowhead matrix (1905.09615 Eqs. 33-34):
-        # Inactive slots have g_perp = 0 so they decouple identically with zero weight |V[0, l]|^2 = 0!
+        # Inactive slots have g_perp = 0 so they decouple identically with zero weight |V[0, l]|^2 = 0
         diag = jnp.concatenate(
             [
                 jnp.array([V_tot - 0.25 * G_tot + 0.5 * hz]),

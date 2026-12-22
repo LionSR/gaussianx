@@ -52,9 +52,9 @@ Layer-4 pure-JAX/NumPy module (zero `tn`, `quimb`, or `scipy` imports):
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import partial
 import math
 from typing import Any
 
@@ -125,11 +125,6 @@ class DickeIsingModel:
         return 2.0 * math.sqrt(2.0) * float(self.g) / math.sqrt(self.n_sites)
 
     @property
-    def is_pure_dicke(self) -> bool:
-        """Whether direct Ising interactions vanish ($J = 0$)."""
-        return abs(float(self.J)) == 0.0
-
-    @property
     def bonds(self) -> tuple[tuple[int, int], ...]:
         """Ordered nearest-neighbor bond pairs `(i, j)` on the 1D chain."""
         N = self.n_sites
@@ -139,11 +134,6 @@ class DickeIsingModel:
         if self.pbc and N >= 3:
             pairs.append((N - 1, 0))
         return tuple(pairs)
-
-    @property
-    def dicke_critical_g(self) -> float:
-        r"""Thermodynamic-limit Dicke critical coupling $g_c = \sqrt{\omega \varepsilon} / 2$."""
-        return 0.5 * math.sqrt(float(self.omega) * float(self.eps))
 
 
 @dataclass(frozen=True)
@@ -496,6 +486,16 @@ def _variational_energy_scalar(
     )
 
 
+def _energy_parameters(model: DickeIsingModel, moments: SpinExpectations, break_z2: bool) -> tuple[Array, ...]:
+    """Arguments of `_variational_energy_scalar` after `(lam, xi)`; `Sx` is zero in the symmetric phase."""
+    sx = moments.Sx if break_z2 else 0.0
+    values = (
+        model.n_sites, model.omega, model.eps, model.g, model.J,
+        sx, moments.Sz, moments.Sx2, moments.nn_zz, moments.nn_yy,
+    )
+    return tuple(jnp.asarray(x, dtype=jnp.float64) for x in values)
+
+
 def variational_energy(
     model: DickeIsingModel,
     lam: Array | float,
@@ -505,63 +505,20 @@ def variational_energy(
     break_z2: bool = True,
 ) -> Array:
     r"""Evaluate exact NGS variational energy functional $\mathcal{E}(\lambda, \xi)$ (`Eq. (15)` + dressed Ising)."""
-    return _variational_energy_scalar(
-        jnp.asarray(lam, dtype=jnp.float64),
-        jnp.asarray(xi, dtype=jnp.float64),
-        float(model.n_sites),
-        jnp.asarray(model.omega, dtype=jnp.float64),
-        jnp.asarray(model.eps, dtype=jnp.float64),
-        jnp.asarray(model.g, dtype=jnp.float64),
-        jnp.asarray(model.J, dtype=jnp.float64),
-        jnp.asarray(moments.Sx if break_z2 else 0.0, dtype=jnp.float64),
-        jnp.asarray(moments.Sz, dtype=jnp.float64),
-        jnp.asarray(moments.Sx2, dtype=jnp.float64),
-        jnp.asarray(moments.nn_zz, dtype=jnp.float64),
-        jnp.asarray(moments.nn_yy, dtype=jnp.float64),
-    )
+    lam, xi = jnp.asarray(lam, dtype=jnp.float64), jnp.asarray(xi, dtype=jnp.float64)
+    return _variational_energy_scalar(lam, xi, *_energy_parameters(model, moments, break_z2))
 
 
-@lru_cache(maxsize=16)
-def _get_boson_lbfgs_kernel(break_z2: bool, max_steps: int, gtol: float):
-    """Compile and cache pure-JAX 2-parameter `(lam, xi)` L-BFGS minimizer."""
+@partial(jax.jit, static_argnames=("gtol", "max_steps"))
+def _minimize_boson_energy(p0: Array, parameters: tuple[Array, ...], gtol: float, max_steps: int) -> SolveResult:
+    def clipped(p: Array) -> Array:
+        return p.at[1].set(jnp.clip(p[1], -6.0, 6.0))
 
-    @jax.jit
-    def kernel(
-        p_init: Array,
-        N: Array,
-        w: Array,
-        e: Array,
-        g: Array,
-        J: Array,
-        sx_s: Array,
-        sz_s: Array,
-        sx2_s: Array,
-        nn_zz: Array,
-        nn_yy: Array,
-    ) -> SolveResult:
-        sx_use = sx_s if break_z2 else jnp.asarray(0.0, dtype=jnp.float64)
+    def energy(p: Array) -> Array:
+        return _variational_energy_scalar(*clipped(p), *parameters)
 
-        def loss(p: Array) -> Array:
-            return _variational_energy_scalar(
-                p[0],
-                jnp.clip(p[1], -6.0, 6.0),
-                N,
-                w,
-                e,
-                g,
-                J,
-                sx_use,
-                sz_s,
-                sx2_s,
-                nn_zz,
-                nn_yy,
-            )
-
-        sol = _lbfgs(loss, p_init, gtol=gtol, max_steps=max_steps)
-        p_opt = jnp.array([sol.value[0], jnp.clip(sol.value[1], -6.0, 6.0)], dtype=jnp.float64)
-        return replace(sol, value=p_opt, objective=loss(p_opt))
-
-    return kernel
+    sol = _lbfgs(energy, p0, gtol=gtol, max_steps=max_steps)
+    return replace(sol, value=clipped(sol.value), objective=energy(sol.value))
 
 
 def optimize_boson_parameters(
@@ -579,21 +536,10 @@ def optimize_boson_parameters(
     The result is unchecked: `value` is `(lam_opt, xi_opt)` as floats and `objective` the energy;
     `converged` reports whether the gradient fell below `gtol` within `max_steps`.
     """
-    kernel = _get_boson_lbfgs_kernel(bool(break_z2), int(max_steps), float(gtol))
     with jax.enable_x64():
-        sol = kernel(
-            jnp.array([float(lam_init), float(xi_init)], dtype=jnp.float64),
-            jnp.asarray(float(model.n_sites), dtype=jnp.float64),
-            jnp.asarray(float(model.omega), dtype=jnp.float64),
-            jnp.asarray(float(model.eps), dtype=jnp.float64),
-            jnp.asarray(float(model.g), dtype=jnp.float64),
-            jnp.asarray(float(model.J), dtype=jnp.float64),
-            jnp.asarray(float(moments.Sx), dtype=jnp.float64),
-            jnp.asarray(float(moments.Sz), dtype=jnp.float64),
-            jnp.asarray(float(moments.Sx2), dtype=jnp.float64),
-            jnp.asarray(float(moments.nn_zz), dtype=jnp.float64),
-            jnp.asarray(float(moments.nn_yy), dtype=jnp.float64),
-        )
+        p0 = jnp.array([lam_init, xi_init], dtype=jnp.float64)
+        parameters = _energy_parameters(model, moments, break_z2)
+        sol = _minimize_boson_energy(p0, parameters, float(gtol), int(max_steps))
     return replace(sol, value=(float(sol.value[0]), float(sol.value[1])), objective=float(sol.objective))
 
 

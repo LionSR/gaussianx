@@ -32,7 +32,7 @@ from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from scipy.optimize import curve_fit
 
-from gaussianx import plotting, solvers
+from gaussianx import driver, plotting, solvers
 from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, run_cli, write_arrays, write_rows
 from gaussianx.models import kondo_parity as kp
 
@@ -198,7 +198,7 @@ def chain(L: int, j_par: float, j_perp: float, hz: float = 0.0, sx: float = 1.0)
 
 
 def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int, *, chunk: int = CHUNK):
-    """`evolve_parity_quench` in chunks of `chunk` steps, resuming via `run.checkpointed`."""
+    """Real-time trajectory in chunks of `chunk` steps, resuming via `run.checkpointed`."""
     state = state.evolution_state(H, real_time=True)
     n_samples = n // stride + 1
     obs0 = jax.tree.map(np.asarray, observe(state, H, state))
@@ -206,7 +206,7 @@ def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int, *,
         lambda x: np.concatenate([x[None], np.zeros((n_samples - 1, *x.shape), dtype=x.dtype)], axis=0),
         obs0,
     )
-    step = jax.jit(lambda s, k: kp.evolve_parity_quench(H, s, dt, k, observe, stride=stride), static_argnums=1)
+    step = jax.jit(lambda s, k: driver.RealTime(H, s, dt=dt).trajectory(k, observe, stride=stride), static_argnums=1)
     chunk_steps = max(stride, (chunk // stride) * stride)
 
     def advance(carry):

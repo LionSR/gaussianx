@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import partial
 import math
 from typing import Any
 
@@ -38,7 +38,7 @@ import numpy as np
 
 from ..gaussian import transition
 from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
-from ..minimizers.lcgs import _border_hermitian, rayleigh_ritz_energy, solve_generalized_eigen
+from ..minimizers.lcgs import border_hermitian, rayleigh_ritz_energy, solve_generalized_eigen
 from ..operator import Hubbard
 from ..operator.contraction import projected_row_matrix_elements
 from ..quadrature import exact_su2_grid
@@ -90,7 +90,7 @@ def _uhf_param_to_orbitals(Z_dn: Array, Z_up: Array, U0_dn: Array, U0_up: Array)
 
 
 def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
-    """Map general $2N \times N_e$ perturbation `Z` around `U0` to orthonormal GHF spinor orbitals via smooth QR."""
+    r"""Map general $2N \times N_e$ perturbation `Z` around `U0` to orthonormal GHF spinor orbitals via smooth QR."""
     U, _ = jnp.linalg.qr(U0 + Z, mode="reduced")
     return U.astype(jnp.complex128)
 
@@ -101,59 +101,40 @@ _GEP_RTOL = 1.0e-9
 _GEP_RTOL_TIGHTER = (1.0e-11, 1.0e-13)
 
 
-@lru_cache(maxsize=64)
-def _build_fed_step_vg(
-    N: int,
-    Ne: int,
-    k_dn: int,
-    k_up: int,
-    m_prev: int,
-    ansatz: str,
-    complex_orbitals: bool,
-    chunk_size: int | None,
-):
-    """Build and cache compiled `value_and_grad` for a greedy FED step accepting all dynamic arrays."""
-    n_p_dn = N * k_dn
-    n_p_up = N * k_up
-    n_p_ghf = 2 * N * Ne
+def _step_orbitals(x: Array, seeds: tuple[Array, ...], complex_orbitals: bool) -> Array:
+    """Orbitals of a new determinant from the real vector `x` around its seed orbitals.
 
-    def _vec_to_U(x: Array, U0_a: Array, U0_b: Array) -> Array:
-        if ansatz == "uhf":
-            if complex_orbitals:
-                zd = (x[:n_p_dn] + 1j * x[n_p_dn : 2 * n_p_dn]).reshape((N, k_dn))
-                zu = (
-                    x[2 * n_p_dn : 2 * n_p_dn + n_p_up] + 1j * x[2 * n_p_dn + n_p_up :]
-                ).reshape((N, k_up))
-            else:
-                zd = x[:n_p_dn].reshape((N, k_dn))
-                zu = x[n_p_dn:].reshape((N, k_up))
-            return _uhf_param_to_orbitals(zd, zu, U0_a, U0_b)
-        if complex_orbitals:
-            z = (x[:n_p_ghf] + 1j * x[n_p_ghf:]).reshape((2 * N, Ne))
-        else:
-            z = x.reshape((2 * N, Ne))
-        return _ghf_param_to_orbitals(z, U0_a)
+    `seeds` is `(U_dn, U_up)` for UHF and `(U,)` for GHF. With `complex_orbitals`, the real
+    parts of each block of `x` come before its imaginary parts.
+    """
+    blocks, start, parts = [], 0, 2 if complex_orbitals else 1
+    for U0 in seeds:
+        z = x[start : start + parts * U0.size].reshape(parts, *U0.shape)
+        blocks.append(z[0] + 1j * z[1] if complex_orbitals else z[0])
+        start += parts * U0.size
+    from_blocks = _ghf_param_to_orbitals if len(seeds) == 1 else _uhf_param_to_orbitals
+    return from_blocks(*blocks, *seeds)
 
-    @jax.jit
-    def _vg(x: Array, U0_a: Array, U0_b: Array, H: Hubbard, projector: SymmetryProjector, U_prev: Array,
-            S_prev: Array, H_prev: Array):
-        prev = GaussianSum(coeffs=jnp.ones((m_prev,), dtype=U_prev.dtype), branches=SlaterKet(orbitals=U_prev))
 
-        def _loss(x_in: Array) -> Array:
-            new = SlaterKet(orbitals=_vec_to_U(x_in, U0_a, U0_b))
-            s_row, h_row, s_nn, h_nn = projected_row_matrix_elements(H, prev, new, projector, chunk_size=chunk_size)
-            S_full = _border_hermitian(S_prev, s_row, s_nn)
-            H_full = _border_hermitian(H_prev, h_row, h_nn)
-            return rayleigh_ritz_energy(H_full, S_full, rtol=_GEP_RTOL)
+@partial(jax.jit, static_argnames="chunk_size")
+def _step_rows(U_new: Array, H: Hubbard, projector: SymmetryProjector, U_prev: Array, chunk_size: int | None):
+    """Projected `(s_row, h_row, s_nn, h_nn)` of a new determinant with the previous ones."""
+    coeffs = jnp.ones((U_prev.shape[0],), dtype=U_prev.dtype)
+    previous = GaussianSum(coeffs=coeffs, branches=SlaterKet(orbitals=U_prev))
+    return projected_row_matrix_elements(H, previous, SlaterKet(orbitals=U_new), projector, chunk_size=chunk_size)
 
-        return jax.value_and_grad(_loss)(x)
 
-    @jax.jit
-    def _rows(U_new: Array, H: Hubbard, projector: SymmetryProjector, U_prev: Array):
-        prev = GaussianSum(coeffs=jnp.ones((m_prev,), dtype=U_prev.dtype), branches=SlaterKet(orbitals=U_prev))
-        return projected_row_matrix_elements(H, prev, SlaterKet(orbitals=U_new), projector, chunk_size=chunk_size)
+@partial(jax.jit, static_argnames=("complex_orbitals", "chunk_size"))
+def _step_energy_and_gradient(x, seeds, H, projector, U_prev, S_prev, H_prev, complex_orbitals, chunk_size):
+    """Rayleigh–Ritz energy of the previous determinants and the new one, and its gradient in `x`."""
 
-    return _vg, _vec_to_U, _rows
+    def energy(x: Array) -> Array:
+        U_new = _step_orbitals(x, seeds, complex_orbitals)
+        s_row, h_row, s_nn, h_nn = _step_rows(U_new, H, projector, U_prev, chunk_size)
+        S, h = border_hermitian(S_prev, s_row, s_nn), border_hermitian(H_prev, h_row, h_nn)
+        return rayleigh_ritz_energy(h, S, rtol=_GEP_RTOL)
+
+    return jax.value_and_grad(energy)(x)
 
 
 def greedy_fed_hubbard(
@@ -183,7 +164,7 @@ def greedy_fed_hubbard(
     At each step $k = 1, \dots, n_{\mathrm{det}}$, adds one new intrinsic Slater
     determinant $|{\cal D}^k\rangle$, holds $|{\cal D}^1\rangle, \dots, |{\cal D}^{k-1}\rangle$
     fixed, and minimizes the projected Rayleigh–Ritz ground-state energy $E^{(k)}$
-    via SciPy L-BFGS-B driven by cached `jax.value_and_grad`.
+    via SciPy L-BFGS-B with gradients from `jax.value_and_grad`.
 
     Quadrature sizes left as `None` take the exact values of :func:`gaussianx.quadrature.exact_su2_grid`.
 
@@ -278,12 +259,12 @@ def greedy_fed_hubbard(
         seeds = _random_seed_orbitals(step)
         m_prev = len(U_list)
         U_prev = jnp.asarray(np.stack(U_list, axis=0) if m_prev else np.zeros((0, 2 * N, Ne)), dtype=jnp.complex128)
-        vg_jit, vec_to_U, rows_jit = _build_fed_step_vg(
-            N, Ne, k_dn, k_up, m_prev, ansatz, bool(complex_orbitals), chunk_size
-        )
 
         def _scipy_fg(x_np: np.ndarray) -> tuple[float, np.ndarray]:
-            v, g = vg_jit(jnp.asarray(x_np, dtype=jnp.float64), U0_a, U0_b, H, projector, U_prev, S_prev, H_prev)
+            x = jnp.asarray(x_np, dtype=jnp.float64)
+            v, g = _step_energy_and_gradient(
+                x, start, H, projector, U_prev, S_prev, H_prev, bool(complex_orbitals), chunk_size
+            )
             v_f = float(v)
             g_np = np.asarray(g, dtype=np.float64)
             if not np.isfinite(v_f) or not np.all(np.isfinite(g_np)):
@@ -299,8 +280,7 @@ def greedy_fed_hubbard(
             for attempt in range(1 + max_redraws):
                 if attempt > 0:  # a separate stream, so that `fixed` keeps the main seeds in step
                     seeds = _random_seed_orbitals(step, np.random.default_rng((seed, step, attempt)))
-                U0_a = jnp.asarray(seeds[0], dtype=seed_dtype)
-                U0_b = jnp.asarray(seeds[1], dtype=seed_dtype) if ansatz == "uhf" else jnp.zeros((1, 1), dtype=seed_dtype)
+                start = tuple(jnp.asarray(U0, dtype=seed_dtype) for U0 in seeds)
                 # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in
                 # 1.1-1.5x the wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
                 res = minimize(
@@ -312,12 +292,12 @@ def greedy_fed_hubbard(
                 )
                 if res.nit > 0:
                     break
-            U_opt = vec_to_U(jnp.asarray(res.x, dtype=jnp.float64), U0_a, U0_b)
+            U_opt = _step_orbitals(jnp.asarray(res.x, dtype=jnp.float64), start, complex_orbitals)
             iterations.append(int(res.nit))
             converged.append(bool(res.success))
-        s_row, h_row, s_nn, h_nn = rows_jit(U_opt, H, projector, U_prev)
-        S_prev = _border_hermitian(S_prev, s_row, s_nn)
-        H_prev = _border_hermitian(H_prev, h_row, h_nn)
+        s_row, h_row, s_nn, h_nn = _step_rows(U_opt, H, projector, U_prev, chunk_size)
+        S_prev = border_hermitian(S_prev, s_row, s_nn)
+        H_prev = border_hermitian(H_prev, h_row, h_nn)
         cut = _GEP_RTOL
         if m_prev == 0:
             e_step = float(np.real(h_nn / s_nn))
@@ -380,65 +360,62 @@ def fed_intrinsic_densities(U: Array) -> tuple[np.ndarray, np.ndarray]:
     return xi_spin, xi_ch
 
 
-@lru_cache(maxsize=16)
-def _build_observable_block(N: int, compute_pairing: bool, chunk_size: int | None):
-    """Compile once per lattice size: weighted sums over the images of one ket against one bra."""
+def _wick(G: Array, bonds: tuple[Array, ...]) -> tuple[Array, ...]:
+    r"""Observables `(rho1_tot, S_ij, D_ij[, M2s_ij, M2d_ij])` of one normalized density $G_{pq} = \langle c_q^\dagger c_p \rangle$."""
+    N = G.shape[-1] // 2
+    rho = G.T  # rho[p, q] = <c_p^dag c_q>
+    rho_dd, rho_uu, rho_du, rho_ud = rho[:N, :N], rho[N:, N:], rho[:N, N:], rho[N:, :N]
+    n_tot = jnp.diag(rho_dd) + jnp.diag(rho_uu)
+    m_z = jnp.diag(rho_uu) - jnp.diag(rho_dd)
+    diag_n = jnp.diag(n_tot)
 
-    def _wick(G: Array, bonds: tuple[Array, Array]) -> tuple[Array, ...]:
-        r"""Observables `(rho1_tot, S_ij, D_ij[, M2s_ij, M2d_ij])` of one normalized density $G_{pq} = \langle c_q^\dagger c_p \rangle$."""
-        rho = G.T  # rho[p, q] = <c_p^dag c_q>
-        rho_dd, rho_uu, rho_du, rho_ud = rho[:N, :N], rho[N:, N:], rho[:N, N:], rho[N:, :N]
-        n_tot = jnp.diag(rho_dd) + jnp.diag(rho_uu)
-        m_z = jnp.diag(rho_uu) - jnp.diag(rho_dd)
-        diag_n = jnp.diag(n_tot)
+    # <c_is^dag c_is c_jt^dag c_jt> = n_is n_jt + delta_ij delta_st n_is - rho_st[i, j] rho_ts[j, i]
+    ex_same = rho_uu * rho_uu.T + rho_dd * rho_dd.T
+    ex_flip = rho_ud * rho_du.T + rho_du * rho_ud.T
+    D_ij = jnp.outer(n_tot, n_tot) + diag_n - (ex_same + ex_flip)
+    # S[i, j] = (4/3) <S_i . S_j>
+    sz_sz = 0.25 * (jnp.outer(m_z, m_z) + diag_n - (ex_same - ex_flip))
+    s_plus, s_minus = jnp.diag(rho_ud), jnp.diag(rho_du)  # <c_iu^dag c_id>, <c_id^dag c_iu>
+    sxy = 0.5 * (
+        jnp.outer(s_plus, s_minus) + jnp.outer(s_minus, s_plus) + diag_n - (rho_uu * rho_dd.T + rho_dd * rho_uu.T)
+    )
+    out = (rho_dd + rho_uu, (4.0 / 3.0) * (sz_sz + sxy), D_ij)
+    if not bonds:
+        return out
 
-        # <c_is^dag c_is c_jt^dag c_jt> = n_is n_jt + delta_ij delta_st n_is - rho_st[i, j] rho_ts[j, i]
-        ex_same = rho_uu * rho_uu.T + rho_dd * rho_dd.T
-        ex_flip = rho_ud * rho_du.T + rho_du * rho_ud.T
-        D_ij = jnp.outer(n_tot, n_tot) + diag_n - (ex_same + ex_flip)
-        # S[i, j] = (4/3) <S_i . S_j>
-        sz_sz = 0.25 * (jnp.outer(m_z, m_z) + diag_n - (ex_same - ex_flip))
-        s_plus, s_minus = jnp.diag(rho_ud), jnp.diag(rho_du)  # <c_iu^dag c_id>, <c_id^dag c_iu>
-        sxy = 0.5 * (
-            jnp.outer(s_plus, s_minus) + jnp.outer(s_minus, s_plus) + diag_n - (rho_uu * rho_dd.T + rho_dd * rho_uu.T)
-        )
-        out = (rho_dd + rho_uu, (4.0 / 3.0) * (sz_sz + sxy), D_ij)
-        if not compute_pairing:
-            return out
+    # M[i, j] = <Delta_j Delta_i^dag>, Delta_j = sum_{k in nn(j)} f(k) (c_{j,u} c_{r_jk,d} - c_{j,d} c_{r_jk,u}),
+    # with hole propagator Hb[a, d] = <c_a c_d^dag> = (I - G)[a, d].
+    Hb = jnp.eye(2 * N, dtype=G.dtype) - G
+    Hb_dd, Hb_uu, Hb_du, Hb_ud = Hb[:N, :N], Hb[N:, N:], Hb[:N, N:], Hb[N:, :N]
 
-        # M[i, j] = <Delta_j Delta_i^dag>, Delta_j = sum_{k in nn(j)} f(k) (c_{j,u} c_{r_jk,d} - c_{j,d} c_{r_jk,u}),
-        # with hole propagator Hb[a, d] = <c_a c_d^dag> = (I - G)[a, d].
-        Hb = jnp.eye(2 * N, dtype=G.dtype) - G
-        Hb_dd, Hb_uu, Hb_du, Hb_ud = Hb[:N, :N], Hb[N:, N:], Hb[:N, N:], Hb[N:, :N]
+    def _pair_mat(A: Array) -> Array:
+        At = A.T
+        t1 = Hb_uu * (A @ Hb_dd @ At) - (Hb_ud @ At) * (A @ Hb_du)
+        t2 = -(Hb_ud * (A @ Hb_du @ At) - (Hb_uu @ At) * (A @ Hb_dd))
+        t3 = -(Hb_du * (A @ Hb_ud @ At) - (Hb_dd @ At) * (A @ Hb_uu))
+        t4 = Hb_dd * (A @ Hb_uu @ At) - (Hb_du @ At) * (A @ Hb_ud)
+        return (t1 + t2 + t3 + t4).T  # output[i, j] = <Delta_j Delta_i^dag>
 
-        def _pair_mat(A: Array) -> Array:
-            At = A.T
-            t1 = Hb_uu * (A @ Hb_dd @ At) - (Hb_ud @ At) * (A @ Hb_du)
-            t2 = -(Hb_ud * (A @ Hb_du @ At) - (Hb_uu @ At) * (A @ Hb_dd))
-            t3 = -(Hb_du * (A @ Hb_ud @ At) - (Hb_dd @ At) * (A @ Hb_uu))
-            t4 = Hb_dd * (A @ Hb_uu @ At) - (Hb_du @ At) * (A @ Hb_ud)
-            return (t1 + t2 + t3 + t4).T  # output[i, j] = <Delta_j Delta_i^dag>
+    return (*out, *(_pair_mat(A) for A in bonds))
 
-        return (*out, *(_pair_mat(A) for A in bonds))
 
-    @jax.jit
-    def _eval_block(Ua: Array, Ub_imgs: Array, weights: Array, bonds: tuple[Array, Array]):
-        q_n = Ub_imgs.shape[0]
-        cs = q_n if chunk_size is None else min(int(chunk_size), q_n)
-        n_chunks = -(-q_n // cs)
-        pad = n_chunks * cs - q_n  # copies of the first image at zero weight
-        imgs = jnp.concatenate([Ub_imgs, jnp.broadcast_to(Ub_imgs[:1], (pad, *Ub_imgs.shape[1:]))])
-        w = jnp.pad(weights, (0, pad))
+@partial(jax.jit, static_argnames="chunk_size")
+def _observable_block(Ua: Array, Ub_imgs: Array, weights: Array, bonds: tuple[Array, ...], chunk_size: int | None):
+    """Weighted sums over the images of one ket against one bra; the pairing matrices need the two `bonds`."""
+    q_n = Ub_imgs.shape[0]
+    cs = q_n if chunk_size is None else min(int(chunk_size), q_n)
+    n_chunks = -(-q_n // cs)
+    pad = n_chunks * cs - q_n  # copies of the first image at zero weight
+    imgs = jnp.concatenate([Ub_imgs, jnp.broadcast_to(Ub_imgs[:1], (pad, *Ub_imgs.shape[1:]))])
+    w = jnp.pad(weights, (0, pad))
 
-        def _chunk(x):
-            imgs_c, w_c = x
-            S, vals = transition.slater_quadratic_transition(Ua, imgs_c, lambda G: _wick(G, bonds))
-            return (w_c @ S, *(jnp.tensordot(w_c, v, axes=1) for v in vals))
+    def _chunk(x):
+        imgs_c, w_c = x
+        S, vals = transition.slater_quadratic_transition(Ua, imgs_c, lambda G: _wick(G, bonds))
+        return (w_c @ S, *(jnp.tensordot(w_c, v, axes=1) for v in vals))
 
-        outs = jax.lax.map(_chunk, (imgs.reshape((n_chunks, cs, *imgs.shape[1:])), w.reshape((n_chunks, cs))))
-        return tuple(jnp.sum(o, axis=0) for o in outs)
-
-    return _eval_block
+    outs = jax.lax.map(_chunk, (imgs.reshape((n_chunks, cs, *imgs.shape[1:])), w.reshape((n_chunks, cs))))
+    return tuple(jnp.sum(o, axis=0) for o in outs)
 
 
 def fed_projected_observables(
@@ -467,9 +444,8 @@ def fed_projected_observables(
     lattice = PeriodicLattice.hypercube((Lx, Ly))  # neighbour columns (+x, -x, +y, -y), -t per bond
     A2s = np.asarray(lattice.hopping_matrix(-1.0))
     A2d = np.asarray(lattice.hopping_matrix(jnp.asarray([-1.0, -1.0, 1.0, 1.0])))
-    bonds = (jnp.asarray(A2s, dtype=jnp.complex128), jnp.asarray(A2d, dtype=jnp.complex128))
+    bonds = tuple(jnp.asarray(A, dtype=jnp.complex128) for A in (A2s, A2d)) if compute_pairing else ()
 
-    eval_block = _build_observable_block(N, compute_pairing, chunk_size)
     acc = None
     for b in range(n_det):
         imgs_b = projector.images(SlaterKet(orbitals=U_arr[b])).orbitals
@@ -477,7 +453,8 @@ def fed_projected_observables(
             w_ab = np.conj(c_np[a]) * c_np[b]
             if abs(w_ab) < 1e-16:
                 continue
-            block = [w_ab * np.asarray(x) for x in eval_block(U_arr[a], imgs_b, projector.weights, bonds)]
+            block = _observable_block(U_arr[a], imgs_b, projector.weights, bonds, chunk_size)
+            block = [w_ab * np.asarray(x) for x in block]
             acc = block if acc is None else [x + y for x, y in zip(acc, block)]
     norm_acc, rho1_acc, S_acc, D_acc, *pairing = acc
     if not compute_pairing:

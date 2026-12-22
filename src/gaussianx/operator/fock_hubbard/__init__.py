@@ -14,11 +14,9 @@ Supports both pure `SpinSlater` and thermal `CanonicalSpinSlater` reference stat
 
 from .prelayer import (
     PrelayerHubbardBreakdown,
-    SpinBalanceDiagnostics,
     prelayer_density_correlations,
     prelayer_hubbard_expectation,
     prelayer_one_body_density,
-    spin_balance_diagnostics,
     total_spin_squared,
 )
 from .sampling import (

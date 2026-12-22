@@ -113,7 +113,7 @@ def _block_twist_det(Gamma_m: Array, alpha: Array) -> Array:
     u = 0.5 * (1.0 + exp_ia)
     v = 0.5 * (1.0 - exp_ia)
     M = jnp.asarray(Gamma_m[:N, N:], dtype=cdtype)
-    # B[:N, N:] = diag(u) - v[:, None] * M; perm_sign * blk_sign == +1 identically!
+    # B[:N, N:] = diag(u) - v[:, None] * M; perm_sign * blk_sign == +1 identically
     K = (-v[:, None] * M).at[jnp.arange(N), jnp.arange(N)].add(u)
     return _fermix_det(K)
 

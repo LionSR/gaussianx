@@ -15,7 +15,7 @@ Generates two publication-grade figures + CSV datasets:
            `transformations.ParityFilter` + `boson_twist` + `metaplectic_overlap` vs Fock ED.
   2. `fig2_two_impurity_kondo_joint.pdf`:
      - Cross-Paper Joint Experiment: Two spin-1/2 Kondo impurities
-       at separation R in BOTH a normal 1D bath (U=0) and an attractive superconducting
+       at separation R in both a normal 1D bath (U=0) and an attractive superconducting
        bath (U=2.0, below & above the single-impurity YSR critical coupling J_c ~ 1.91),
        using `TwoSpinParityDecoupling` + SU(2) pi-rotations (R_x, R_y, R_z) + `minimize`.
        Plots <S_1 . S_2>(R), sum_j <S_1 . s_j>(R), their exact total-singlet sum -3/4,
@@ -46,6 +46,7 @@ from gaussianx.vqs import FermionGaussian
 from gaussianx.experiment import read_rows, write_rows
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
+ASSET_DIR = DEFAULT_OUTDIR.parents[1] / "docs/assets/benchmarks/foundations_u3"
 
 
 # ---------------------------------------------------------------------------
@@ -121,8 +122,8 @@ def compute_fig1_kahler() -> tuple[list[dict[str, object]], dict[str, float]]:
         # Fermionic bipartition
         gf = mp.spin_from_generator(jnp.asarray(H_bdg), t=float(t))
         Gamma_f = gf.nambu_covariance()
-        GA_f = mp.restrict_fermion_covariance(Gamma_f, sites_A)
-        GB_f = mp.restrict_fermion_covariance(Gamma_f, sites_B)
+        GA_f = mp.restrict_covariance(Gamma_f, sites_A)
+        GB_f = mp.restrict_covariance(Gamma_f, sites_B)
         spA_f = mp.fermion_schmidt_spectrum(GA_f)
         spB_f = mp.fermion_schmidt_spectrum(GB_f)
         s1_err_f = abs(float(spA_f.von_neumann_entropy - spB_f.von_neumann_entropy))
@@ -244,7 +245,7 @@ def compute_fig1_metaplectic() -> tuple[list[dict[str, object]], list[dict[str, 
 
     # 3. Two-path Gaussian interference fringe:
     #    Path 1: U_1 = U_disp(d_1) U_sq(h_1, t_1)
-    #    Path 2a (same canonical map, 2pi metaplectic sheet flip!): U_2a = U(2pi) U_1
+    #    Path 2a (same canonical map, 2pi metaplectic sheet flip): U_2a = U(2pi) U_1
     #    Path 2b (distinct preparation with non-trivial cocycle): U_2b = U_rot(0.7) U_sq(h_2, 0.5)
     g_2pi = mp.metaplectic_from_generator(jnp.eye(2), t=2.0 * np.pi)
     g_p1 = g0_b
@@ -647,6 +648,7 @@ def plot_fig1(outdir: Path) -> None:
         plt.close(fig)
 
 
+@plotting.style()
 def plot_fig2(outdir: Path) -> None:
     s_rows = read_rows(outdir / "fig2_two_impurity_kondo_R.csv")
     p_rows = read_rows(outdir / "fig2_two_impurity_kondo_profiles.csv")
@@ -661,105 +663,100 @@ def plot_fig2(outdir: Path) -> None:
         err = np.array([float(r["sum_err"]) for r in sub])
         return R, s12, chi, tot, err
 
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.65))
+    fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.8))
 
-        # --- Panel (a): Normal 1D Metal Bath (U = 0) ---
-        ax = axes[0]
-        ax.axhline(-0.75, color=plotting.GRAY, ls="--", lw=0.85, label=r"Singlet sum $-3/4$")
-        ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6)
+    # Panel (a): Normal 1D Metal Bath (U = 0)
+    ax = axes[0]
+    ax.axhline(-0.75, color=plotting.GRAY, ls="--", lw=0.85, label=r"Singlet sum $-3/4$")
+    ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6)
+    R_n1, s12_n1, chi_n1, _, _ = _get("normal_J1.4")
+    R_n2, s12_n2, chi_n2, tot_n2, err_n2 = _get("normal_J2.0")
+    ax.plot(R_n1, s12_n1, "--o", color=plotting.BLUE, mfc="none", ms=3.8, lw=1.0, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=1.4$)")
+    ax.plot(R_n1, chi_n1, "--s", color=plotting.RUST, mfc="none", ms=3.5, lw=1.0, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=1.4$)")
+    ax.plot(R_n2, s12_n2, "-o", color=plotting.BLUE, ms=4.0, lw=1.35, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=2.0$)")
+    ax.plot(R_n2, chi_n2, "-s", color=plotting.RUST, ms=3.8, lw=1.35, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=2.0$)")
+    ax.plot(R_n2, tot_n2, "-", color=plotting.INK, lw=1.25, label=r"Sum ($J=2.0$)")
+    ax.set_xlabel(r"Impurity separation $R$")
+    ax.set_ylabel(r"Spin correlation")
+    ax.set_title(rf"(a) Normal 1D bath ($U=0,\; L={L_val}$)")
+    ax.set_xlim(0.6, float(np.max(R_n2)) + 0.4)
+    ax.set_ylim(-0.84, 0.36)
+    ax.legend(
+        loc="upper center",
+        ncol=2,
+        fontsize=6.1,
+        columnspacing=0.65,
+        handlelength=1.35,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
 
-        R_n1, s12_n1, chi_n1, tot_n1, err_n1 = _get("normal_J1.4")
-        R_n2, s12_n2, chi_n2, tot_n2, err_n2 = _get("normal_J2.0")
+    # Panel (b): Attractive SC Bath (U = 2.0)
+    ax = axes[1]
+    ax.axhline(-0.75, color=plotting.GRAY, ls="--", lw=0.85, label=r"Singlet sum $-3/4$")
+    ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6)
+    R_s1, s12_s1, chi_s1, _, err_s1 = _get("sc_J1.4")
+    R_s2, s12_s2, chi_s2, tot_s2, err_s2 = _get("sc_J2.6")
+    ax.plot(R_s1, s12_s1, "--o", color=plotting.BLUE, mfc="none", ms=3.8, lw=1.05, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=1.4 < J_c$)")
+    ax.plot(R_s1, chi_s1, "--s", color=plotting.RUST, mfc="none", ms=3.5, lw=1.05, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=1.4$)")
+    ax.plot(R_s2, s12_s2, "-o", color=plotting.BLUE, ms=4.0, lw=1.35, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=2.6 > J_c$)")
+    ax.plot(R_s2, chi_s2, "-s", color=plotting.RUST, ms=3.8, lw=1.35, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=2.6$)")
+    ax.plot(R_s2, tot_s2, "-", color=plotting.INK, lw=1.25, label=r"Sum ($J=2.6$)")
+    ax.set_xlabel(r"Impurity separation $R$")
+    ax.set_ylabel(r"Spin correlation")
+    ax.set_title(rf"(b) Attractive SC bath ($U=2.0,\; L={L_val}$)")
+    ax.set_xlim(0.6, float(np.max(R_s2)) + 0.4)
+    ax.set_ylim(-0.84, 0.08)
+    ax.legend(loc="center right", fontsize=6.5, handlelength=1.4)
 
-        ax.plot(R_n1, s12_n1, "--o", color=plotting.BLUE, mfc="none", ms=3.8, lw=1.0, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=1.4$)")
-        ax.plot(R_n1, chi_n1, "--s", color=plotting.RUST, mfc="none", ms=3.5, lw=1.0, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=1.4$)")
-        ax.plot(R_n2, s12_n2, "-o", color=plotting.BLUE, ms=4.0, lw=1.35, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=2.0$)")
-        ax.plot(R_n2, chi_n2, "-s", color=plotting.RUST, ms=3.8, lw=1.35, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=2.0$)")
-        ax.plot(R_n2, tot_n2, "-", color=plotting.INK, lw=1.25, label=r"Sum ($J=2.0$)")
+    # Panel (c): Screening cloud + SC pairing + clean inset
+    ax = axes[2]
+    ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6, zorder=0)
+    R_prof = int(p_rows[0]["R"])
+    ax.axvline(0, color=plotting.GRAY, ls="--", lw=0.75, zorder=0)
+    ax.axvline(R_prof, color=plotting.GRAY, ls="--", lw=0.75, zorder=0)
+    for tag, col, mk, lbl in [
+        ("normal_J2.0", plotting.BLUE, "o", r"Normal $\chi_{1,j}$ ($J=2.0$)"),
+        ("sc_J1.4", plotting.TEAL, "^", r"SC $\chi_{1,j}$ ($J=1.4 < J_c$)"),
+        ("sc_J2.6", plotting.RUST, "s", r"SC $\chi_{1,j}$ ($J=2.6 > J_c$)"),
+    ]:
+        sub = sorted([r for r in p_rows if r["regime"] == tag], key=lambda r: int(r["rel_site"]))
+        x_rel = np.array([int(r["rel_site"]) for r in sub])
+        chi1 = np.array([float(r["chi1"]) for r in sub])
+        ax.plot(x_rel, chi1, f"-{mk}", color=col, mfc="none" if mk == "^" else col, ms=3.3, lw=1.15, label=lbl)
 
-        ax.set_xlabel(r"impurity separation $R$")
-        ax.set_ylabel(r"Spin correlation")
-        ax.set_title(rf"(a) Normal 1D bath ($U=0,\; L={L_val}$)")
-        ax.set_xlim(0.6, float(np.max(R_n2)) + 0.4)
-        ax.set_ylim(-0.84, 0.34)
-        ax.legend(
-            loc="upper center",
-            ncol=2,
-            fontsize=6.0,
-            columnspacing=0.65,
-            handlelength=1.35,
-            frameon=True,
-            facecolor="white",
-            framealpha=0.92,
-            edgecolor="none",
-        )
+    sub_sc2 = sorted([r for r in p_rows if r["regime"] == "sc_J2.6"], key=lambda r: int(r["rel_site"]))
+    x_sc2 = np.array([int(r["rel_site"]) for r in sub_sc2])
+    d_sc2 = np.array([float(r["Delta_j"]) for r in sub_sc2])
+    ax.plot(x_sc2, d_sc2, ":", color=plotting.INK, lw=1.25, label=r"SC $\Delta_j$ ($J=2.6$, $\pi$-domain)")
+    ax.set_xlabel(r"Relative site $j - j_1$ ($j_2 - j_1 = " + str(R_prof) + r"$)")
+    ax.set_ylabel(r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle,\;\Delta_j$")
+    ax.set_title(rf"(c) Screening cloud & pairing ($R={R_prof}$)")
+    ax.set_xlim(-6.5, R_prof + 6.5)
+    ax.set_ylim(-0.52, 0.80)
+    ax.legend(loc="lower right", fontsize=6.2, handlelength=1.35)
 
-        # --- Panel (b): Attractive SC Bath (U = 2.0, YSR competition) ---
-        ax = axes[1]
-        ax.axhline(-0.75, color=plotting.GRAY, ls="--", lw=0.85, label=r"Singlet sum $-3/4$")
-        ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6)
+    # Inset: sum-rule residual cleanly positioned in upper-right with non-overlapping legend
+    ax_in = ax.inset_axes([0.55, 0.54, 0.42, 0.41])
+    ax_in.set_facecolor("white")
+    ax_in.set_zorder(6)
+    ax_in.semilogy(R_n2, err_n2, "-o", color=plotting.BLUE, ms=2.4, lw=0.9, label="Norm")
+    ax_in.semilogy(R_s1, err_s1, "-^", color=plotting.TEAL, ms=2.4, lw=0.9, label=r"SC$<$")
+    ax_in.semilogy(R_s2, err_s2, "-s", color=plotting.RUST, ms=2.4, lw=0.9, label=r"SC$>$")
+    ax_in.set_ylim(2.5e-5, 4.5e-2)
+    ax_in.set_xlabel(r"$R$", fontsize=6.4, labelpad=1)
+    ax_in.set_ylabel(r"$|\Sigma_1 + \frac{3}{4}|$", fontsize=6.4, labelpad=1)
+    ax_in.tick_params(labelsize=5.8)
+    ax_in.legend(loc="upper right", ncol=3, fontsize=4.8, columnspacing=0.45, handlelength=0.85, borderpad=0.15)
 
-        R_s1, s12_s1, chi_s1, tot_s1, err_s1 = _get("sc_J1.4")
-        R_s2, s12_s2, chi_s2, tot_s2, err_s2 = _get("sc_J2.6")
-
-        ax.plot(R_s1, s12_s1, "--o", color=plotting.BLUE, mfc="none", ms=3.8, lw=1.05, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=1.4 < J_c$)")
-        ax.plot(R_s1, chi_s1, "--s", color=plotting.RUST, mfc="none", ms=3.5, lw=1.05, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=1.4$)")
-        ax.plot(R_s2, s12_s2, "-o", color=plotting.BLUE, ms=4.0, lw=1.35, label=r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{S}_2\rangle$ ($J=2.6 > J_c$)")
-        ax.plot(R_s2, chi_s2, "-s", color=plotting.RUST, ms=3.8, lw=1.35, label=r"$\sum_j\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle$ ($J=2.6$)")
-        ax.plot(R_s2, tot_s2, "-", color=plotting.INK, lw=1.25, label=r"Sum ($J=2.6$)")
-
-        ax.set_xlabel(r"impurity separation $R$")
-        ax.set_ylabel(r"Spin correlation")
-        ax.set_title(rf"(b) Attractive SC bath ($U=2.0,\; L={L_val}$)")
-        ax.set_xlim(0.6, float(np.max(R_s2)) + 0.4)
-        ax.set_ylim(-0.84, 0.08)
-        ax.legend(loc="center right", fontsize=6.4, handlelength=1.4)
-
-        # --- Panel (c): Site-resolved screening cloud + SC pairing texture + sum-rule residual inset ---
-        ax = axes[2]
-        ax.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6, zorder=0)
-        R_prof = int(p_rows[0]["R"])
-        ax.axvline(0, color=plotting.GRAY, ls="--", lw=0.75, zorder=0)
-        ax.axvline(R_prof, color=plotting.GRAY, ls="--", lw=0.75, zorder=0)
-
-        for tag, col, mk, lbl in [
-            ("normal_J2.0", plotting.BLUE, "o", r"Normal $\chi_{1,j}$ ($J=2.0$)"),
-            ("sc_J1.4", "#2E7D32", "^", r"SC $\chi_{1,j}$ ($J=1.4 < J_c$)"),
-            ("sc_J2.6", plotting.RUST, "s", r"SC $\chi_{1,j}$ ($J=2.6 > J_c$)"),
-        ]:
-            sub = sorted([r for r in p_rows if r["regime"] == tag], key=lambda r: int(r["rel_site"]))
-            x_rel = np.array([int(r["rel_site"]) for r in sub])
-            chi1 = np.array([float(r["chi1"]) for r in sub])
-            ax.plot(x_rel, chi1, f"-{mk}", color=col, mfc="none" if mk == "^" else col, ms=3.3, lw=1.15, label=lbl)
-
-        sub_sc2 = sorted([r for r in p_rows if r["regime"] == "sc_J2.6"], key=lambda r: int(r["rel_site"]))
-        x_sc2 = np.array([int(r["rel_site"]) for r in sub_sc2])
-        d_sc2 = np.array([float(r["Delta_j"]) for r in sub_sc2])
-        ax.plot(x_sc2, d_sc2, ":", color=plotting.INK, lw=1.25, label=r"SC $\Delta_j$ ($J=2.6$, $\pi$-domain)")
-
-        ax.set_xlabel(r"relative site $j - j_1$ ($j_2 - j_1 = " + str(R_prof) + r"$)")
-        ax.set_ylabel(r"$\langle\mathbf{S}_1\!\cdot\!\mathbf{s}_j\rangle,\;\Delta_j$")
-        ax.set_title(rf"(c) Screening cloud & pairing ($R={R_prof}$)")
-        ax.set_xlim(-6.5, R_prof + 6.5)
-        ax.set_ylim(-0.52, 0.72)
-        ax.legend(loc="lower right", fontsize=6.1, handlelength=1.35)
-
-        # Inset: Singlet sum-rule residual |<S1.S2> + sum <S1.sj> + 3/4| across R
-        ax_e = ax.inset_axes([0.55, 0.59, 0.42, 0.37])
-        ax_e.set_facecolor("white")
-        ax_e.set_zorder(6)
-        ax_e.semilogy(R_n2, err_n2, "-o", color=plotting.BLUE, ms=2.6, lw=0.9, label="Norm.")
-        ax_e.semilogy(R_s1, err_s1, "--^", color="#2E7D32", ms=2.6, lw=0.9, label="SC<")
-        ax_e.semilogy(R_s2, err_s2, "-s", color=plotting.RUST, ms=2.6, lw=0.9, label="SC>")
-        ax_e.set_xlabel(r"$R$", fontsize=6.4, labelpad=1)
-        ax_e.set_ylabel(r"$|\Sigma_1 + \frac{3}{4}|$", fontsize=6.4, labelpad=1)
-        ax_e.tick_params(labelsize=5.9)
-        ax_e.set_ylim(3.0e-5, 3.0e-2)
-        ax_e.legend(loc="lower left", fontsize=5.3, handlelength=0.95, borderpad=0.15)
-
-        plotting.savefig(fig, outdir / "fig2_two_impurity_kondo_joint.pdf")
-        plt.close(fig)
+    plotting.savefig(
+        fig,
+        outdir / "fig2_two_impurity_kondo_joint.pdf",
+        webp=ASSET_DIR / "repro_fig2_two_impurity_kondo_joint.webp" if outdir == DEFAULT_OUTDIR else None,
+        close=True,
+    )
 
 
 def main() -> None:
@@ -768,7 +765,7 @@ def main() -> None:
     )
     parser.add_argument("--L-kondo", type=int, default=20, help="Even bath length L for two-impurity Kondo (default: 20; 60 for full-scale cluster run).")
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUTDIR, help="Output directory for CSVs and PDFs.")
-    parser.add_argument("--plot-only", action="store_true", help="Re-render PDFs from saved CSVs without recomputing.")
+    parser.add_argument("--plot-only", action="store_true", help="Re-render the figures from saved CSVs without recomputing.")
     args = parser.parse_args()
 
     outdir: Path = args.outdir

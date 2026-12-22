@@ -26,7 +26,7 @@ from jax import Array
 
 from .._state import VariationalState
 from ..gaussian import fermions
-from ..geometry.manifolds import polar_retract
+from ..geometry.manifolds import cayley_unitary, polar_retract
 from .gaussian import FermionGaussian
 
 # Fixed 6 diagonal and 8 off-diagonal 4-Majorana index tuples inside one 8-Majorana quartet.
@@ -139,7 +139,7 @@ class QuartetGaussian(VariationalState):
     sector = "fermion"
     needs_retraction = True
 
-    O: Array  # noqa: E741
+    O: Array
     beta: Array
 
     @property
@@ -152,28 +152,28 @@ class QuartetGaussian(VariationalState):
 
     # --- Layer-1 Riemannian manifold protocol on O(2M) x R^m ---
 
-    def retract(self) -> "QuartetGaussian":
+    def retract(self) -> QuartetGaussian:
         r"""Return the orthogonal polar factor of the full-rank frame `O`."""
         return QuartetGaussian(O=polar_retract(self.O), beta=self.beta)
 
-    def riemannian_grad(self, euc_grad: "QuartetGaussian") -> "QuartetGaussian":
+    def riemannian_grad(self, euc_grad: QuartetGaussian) -> QuartetGaussian:
         r"""Riemannian gradient on $\mathrm{O}(2M) \times \mathbb{R}^m$: $\mathrm{grad}_O f = \frac{1}{2}(g_O O^\top - O g_O^\top) O$."""
         gO = jnp.real(euc_grad.O).astype(self.O.dtype)
         gb = jnp.real(euc_grad.beta).astype(self.beta.dtype)
         A = 0.5 * (gO @ self.O.T - self.O @ gO.T)
         return QuartetGaussian(O=A @ self.O, beta=gb)
 
-    def retract_step(self, tangent: "QuartetGaussian", step) -> "QuartetGaussian":
+    def retract_step(self, tangent: QuartetGaussian, step) -> QuartetGaussian:
         r"""Advance along `tangent` via exact Cayley geodesic on $\mathrm{O}(2M)$ and Euclidean step on $\mathbb{R}^m$."""
         A = tangent.O @ self.O.T
         A = 0.5 * (A - A.T)
-        Q = fermions.cayley_unitary(A, step)
+        Q = cayley_unitary(A, step)
         return QuartetGaussian(O=Q @ self.O, beta=self.beta + step * tangent.beta)
 
     # --- Constructors ---
 
     @classmethod
-    def vacuum(cls, n_modes: int, *, dtype=jnp.float64) -> "QuartetGaussian":
+    def vacuum(cls, n_modes: int, *, dtype=jnp.float64) -> QuartetGaussian:
         """Create the vacuum state (`O = I`, `beta = 0`) for `n_modes` divisible by 4."""
         if n_modes % 4 != 0:
             raise ValueError(
@@ -190,7 +190,7 @@ class QuartetGaussian(VariationalState):
         state: FermionGaussian,
         *,
         beta: Array | None = None,
-    ) -> "QuartetGaussian":
+    ) -> QuartetGaussian:
         r"""Embed a pure `FermionGaussian` exactly at `beta = 0` or perturb with `beta`.
 
         The initial frame uses an eigenbasis of the covariance. Its
@@ -227,7 +227,7 @@ class QuartetGaussian(VariationalState):
         bog_scale: float = 0.0,
         key: Array | None = None,
         dtype=jnp.float64,
-    ) -> "QuartetGaussian":
+    ) -> QuartetGaussian:
         r"""Build a real-space nearest-neighbor singlet-dimer quartet tiling for a 2D spin-$1/2$ lattice.
 
         Tiles an $L_x \times L_y$ lattice ($L_x L_y$ even) with $m = L_x L_y / 2$
@@ -295,7 +295,7 @@ class QuartetGaussian(VariationalState):
 
     # --- Covariances & expectations ---
 
-    def geminal_product(self, occupied: Array) -> tuple["QuartetGaussian", Array]:
+    def geminal_product(self, occupied: Array) -> tuple[QuartetGaussian, Array]:
         r"""Fit a product of two-electron states in disjoint four-mode spaces.
 
         Each true entry of `occupied` specifies two particles in a quartet,
@@ -610,7 +610,7 @@ class CollinearGeminals(VariationalState):
     @classmethod
     def from_quartet(
         cls, state: QuartetGaussian, occupied, *, atol: float = 1.e-9
-    ) -> "CollinearGeminals":
+    ) -> CollinearGeminals:
         r"""Read the real spin frames of a quartet state in the dimer convention.
 
         This conversion checks the supplied frame and does not search for an
@@ -668,11 +668,11 @@ class CollinearGeminals(VariationalState):
         kinetic = xp.sum(a * (hopping @ a) + b * (hopping @ b)).real
         return kinetic + xp.sum(doublon * U)
 
-    def retract(self) -> "CollinearGeminals":
+    def retract(self) -> CollinearGeminals:
         r"""Return the polar factors of the two full-rank frames and the same angles."""
         return CollinearGeminals(polar_retract(self.orbitals), self.beta, self.occupied)
 
-    def riemannian_grad(self, grad: "CollinearGeminals") -> "CollinearGeminals":
+    def riemannian_grad(self, grad: CollinearGeminals) -> CollinearGeminals:
         r"""Use the metric induced by the embedding into the Majorana frame.
 
         Each real frame occurs twice in the orthogonal Majorana matrix.
@@ -686,10 +686,10 @@ class CollinearGeminals(VariationalState):
         r"""Frobenius product of the two tangent vectors in the Majorana representation."""
         return 2 * jnp.vdot(u.orbitals, v.orbitals) + jnp.vdot(u.beta, v.beta)
 
-    def retract_step(self, tangent: "CollinearGeminals", step) -> "CollinearGeminals":
+    def retract_step(self, tangent: CollinearGeminals, step) -> CollinearGeminals:
         r"""Apply the spin-block Cayley transforms and the additive angle update."""
         a = tangent.orbitals @ self.orbitals.mT
-        x = fermions.cayley_unitary(0.5 * (a-a.mT), step) @ self.orbitals
+        x = cayley_unitary(0.5 * (a-a.mT), step) @ self.orbitals
         return CollinearGeminals(x, self.beta + step*tangent.beta, self.occupied)
 
 

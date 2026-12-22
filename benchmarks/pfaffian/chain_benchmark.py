@@ -118,7 +118,6 @@ def _build_chain_runners(
     table: jax.Array,
     *,
     n_modes: int,
-    n_occ: int,
     pairing: bool,
     n_steps: int,
     refresh_every: int,
@@ -303,7 +302,6 @@ def run_fixed_table_chains(
                 burn_fn, _ = _build_chain_runners(
                     table,
                     n_modes=n_modes,
-                    n_occ=n,
                     pairing=pairing,
                     n_steps=64,
                     refresh_every=0,
@@ -318,7 +316,6 @@ def run_fixed_table_chains(
                 v_full, v_lrux = _build_chain_runners(
                     table,
                     n_modes=n_modes,
-                    n_occ=n,
                     pairing=pairing,
                     n_steps=verify_steps,
                     refresh_every=min(50, verify_steps // 2 - 5),
@@ -350,7 +347,6 @@ def run_fixed_table_chains(
                 full_fn, lrux_fn = _build_chain_runners(
                     table,
                     n_modes=n_modes,
-                    n_occ=n,
                     pairing=pairing,
                     n_steps=n_steps,
                     refresh_every=refresh_every,
@@ -358,7 +354,6 @@ def run_fixed_table_chains(
                 _, lrux_noref_fn = _build_chain_runners(
                     table,
                     n_modes=n_modes,
-                    n_occ=n,
                     pairing=pairing,
                     n_steps=n_steps,
                     refresh_every=0,
@@ -562,7 +557,7 @@ def run_control_changing_benchmark(
             return out, r_seq, acc_seq
 
         # Hybrid lrux chain: up-spin hops use O(n^2) lrux.det_lru on cached R_up(d) W_up;
-        # down-spin hops use lrux.det_lru on W_dn AND refresh R_up(d') W_up + phase!
+        # down-spin hops use lrux.det_lru on W_dn and refresh R_up(d') W_up + phase
         def run_lrux_ctrl(sd0, su0, keys0):
             cd0 = jax.vmap(lambda o: low_rank.init_slater_cache(W_dn, o, sort_occ=True))(sd0)
             bd0 = jax.vmap(lambda o: fock_slater.indices_to_bits(o, L))(sd0)
@@ -764,7 +759,7 @@ def run_global_backflow_negative_control(
                 w0, inv, o0, s, m
             )
         )
-        # Exact rank-n lrux update A1 - A0 = I @ (A1 - A0)^T (EXACT but O(n^3) + overhead)
+        # Exact rank-n lrux update A1 - A0 = I @ (A1 - A0)^T (exact but O(n^3) + overhead)
         row_idx = jnp.arange(n, dtype=jnp.int32)
         fullrank_lru_fn = jax.jit(
             lambda inv, a0, a1, p: p

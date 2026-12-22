@@ -49,7 +49,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Main saves the compiled programs and pull requests only read them, so the branches
       # do not push each other's caches out of the 10 GB limit. The nightly run starts afresh.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule'
         with:
           path: /tmp/jax_cache
@@ -74,12 +74,13 @@ jobs:
       - run: uvx ruff check src test examples benchmarks
       # Pull requests run the fast tier; main, the nightly run and manual runs include tests marked slow.
       - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn ${{ github.event_name == 'pull_request' && '-m "not slow"' || '' }}
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && !cancelled()
         with:
           path: /tmp/jax_cache
           key: *cache_key
-  # The adapters to quimb, NetKet and QuSpin, on the nightly run and on manual runs.
+  # The adapters to quimb, NetKet and QuSpin, and the tests that skip without another optional
+  # package, on the nightly run and on manual runs.
   optional:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -90,6 +91,7 @@ jobs:
         include:
           - {extras: "tn,quspin", tests: test/tn}
           - {extras: "quspin", tests: test/ed}
+          - {extras: "tn,quspin,vmc,certify,digitize,benchmarks", tests: "$(grep -rl importorskip test/variational test/*.py)"}
     env: *env
     steps:
       - *checkout

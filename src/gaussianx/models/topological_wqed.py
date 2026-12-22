@@ -48,7 +48,6 @@ from ..operator import SpinHamiltonian, local_spin_word
 from ..operator.quadratic import one_body_matrix
 from ..quadrature import branch_cut_detour_rule
 from ..solvers import bracketed, newton, scan_roots
-from ..vqs import FermionGaussian
 
 
 # ---------------------------------------------------------------------------
@@ -121,62 +120,6 @@ def ssh_dispersion(k: Array | float, J: Array | float = 1.0, delta: Array | floa
 def ssh_bloch_phase(k: Array | float, J: Array | float = 1.0, delta: Array | float = 0.2) -> Array:
     r"""Bloch phase $\phi(k) = \arg f(k) \in (-\pi, \pi]$ such that $f(k) = \omega(k) e^{i\phi(k)}$."""
     return jnp.angle(ssh_bloch_coupling(k, J=J, delta=delta))
-
-
-def ssh_group_velocity(
-    k: Array | float,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    *,
-    band: int = 1,
-) -> Array:
-    r"""Band group velocity $v_g(k) = \pm \frac{\mathrm{d}\omega}{\mathrm{d}k} = \mp \frac{J^2(1 - \delta^2)\sin k}{\omega(k)}$."""
-    J_arr = jnp.asarray(J)
-    d_arr = jnp.asarray(delta)
-    w = ssh_dispersion(k, J=J_arr, delta=d_arr)
-    safe_w = jnp.where(w > 0.0, w, 1.0)
-    dw = -(J_arr**2) * (1.0 - d_arr**2) * jnp.sin(jnp.asarray(k)) / safe_w
-    return jnp.where(w > 0.0, float(band) * dw, 0.0)
-
-
-def ssh_band_edges(J: float = 1.0, delta: float = 0.2) -> tuple[float, float, float, float]:
-    r"""Return ordered band edges $(-2J, -2|\delta|J, +2|\delta|J, +2J)$."""
-    J_f = abs(float(J))
-    ad = abs(float(delta))
-    return (-2.0 * J_f, -2.0 * ad * J_f, 2.0 * ad * J_f, 2.0 * J_f)
-
-
-def ssh_winding_number(delta: float) -> int:
-    r"""Bulk topological winding number $\nu \in \{0, 1\}$ ($\nu = 0$ for $\delta > 0$, $\nu = 1$ for $\delta < 0$)."""
-    d = float(delta)
-    if d == 0.0:
-        raise ValueError("Winding number is undefined at the gap-closing point delta = 0.")
-    return 1 if d < 0.0 else 0
-
-
-def ssh_zak_phase(delta: float, *, n_k: int = 256) -> float:
-    r"""Discretized Wilson-loop Zak phase $\mathcal{Z} \in [0, 2\pi)$ ($\mathcal{Z} = 0$ trivial, $\mathcal{Z} = \pi$ topological)."""
-    d = float(delta)
-    if d == 0.0:
-        raise ValueError("Zak phase is undefined at the gap-closing point delta = 0.")
-    ks = np.linspace(-np.pi, np.pi, int(n_k), endpoint=False)
-    fk = -((1.0 + d) + (1.0 - d) * np.exp(-1j * ks))
-    phi = np.angle(fk)
-    # Lower-band Bloch states |u_-(k)> = (1/sqrt(2)) (1, -exp(-i phi(k)))^T
-    u_vecs = np.stack([np.ones_like(phi), -np.exp(-1j * phi)], axis=-1) / math.sqrt(2.0)
-    overlaps = np.sum(np.conj(u_vecs) * np.roll(u_vecs, -1, axis=0), axis=-1)
-    # Discrete Berry phase -Im log prod <u_k | u_{k+dk}> in [0, 2pi)
-    zak = float(-np.sum(np.angle(overlaps))) % (2.0 * math.pi)
-    # Snap tiny wrap near 2pi to 0
-    if abs(zak - 2.0 * math.pi) < 1e-10:
-        zak = 0.0
-    return zak
-
-
-def chiral_localization_length(delta: Array | float) -> Array:
-    r"""Exact chiral mid-gap bound-state localization length $\xi(\delta) = 1 / \ln\!\left(\frac{1 + |\delta|}{1 - |\delta|}\right)$."""
-    ad = jnp.abs(jnp.asarray(delta, dtype=jnp.float64))
-    return 1.0 / jnp.log((1.0 + ad) / (1.0 - ad))
 
 
 # ---------------------------------------------------------------------------
@@ -1039,36 +982,6 @@ def build_topological_spin_hamiltonian(
     return SpinHamiltonian.xxz_exchange(J_xy, J_zz, h=h, pauli=True)
 
 
-def nearest_neighbor_fermion_gaussian_limit(
-    n_cells: int,
-    mu: float = 0.0,
-    *,
-    J0: float = 1.0,
-    delta_sign: int = 1,
-) -> tuple[FermionGaussian, float, float]:
-    r"""Exact Jordan–Wigner `FermionGaussian` ground state of the $\xi \to 0^+$ dimerized XY limit.
-
-    At $\xi \to 0^+$, $H_{\mathrm{spin}}$ reduces to decoupled nearest-neighbor dimers
-    ($A_m \leftrightarrow B_m$ for $\delta > 0$, or $B_m \leftrightarrow A_{m+1}$ for $\delta < 0$),
-    mapping without Jordan–Wigner strings to quadratic spinless fermions
-    $H_{\mathrm{JW}} = \sum_{i,j} h_{ij} c_i^\dagger c_j + \frac{\mu N_e}{2}$ with
-    $n_i = \frac{1 + \sigma_i^z}{2}$.
-
-    Returns `(state, energy, avg_magnetization)` via `gaussianx.vqs.FermionGaussian.fermi_sea`.
-    """
-    n_e = 2 * int(n_cells)
-    h_f = np.asarray(chiral_spin_couplings(n_cells, xi=0.0, J0=J0, delta_sign=delta_sign))
-    h_f = h_f - float(mu) * np.eye(n_e, dtype=np.float64)
-    evals = np.linalg.eigvalsh(h_f)
-    n_occ = int(np.sum(evals < 0.0))
-    state = FermionGaussian.fermi_sea(jnp.asarray(h_f), n_occ=n_occ)
-    # Exact energy: sum_{occ} evals + 0.5 * mu * n_e
-    energy = float(np.sum(evals[:n_occ]) + 0.5 * float(mu) * n_e)
-    # Magnetization <sum sigma_z> / N_e = (2 n_occ - N_e) / N_e
-    avg_mz = float((2 * n_occ - n_e) / n_e)
-    return state, energy, avg_mz
-
-
 @partial(jax.jit, static_argnames=("n_cells", "n_up", "delta_sign"))
 def _apply_chiral_exchange(weights: Array, psi: Array, *, n_cells: int, n_up: int, delta_sign: int) -> Array:
     """Chiral XY exchange on `SpinFock(2 * n_cells, n_up)`, compiled once for all `weights`."""
@@ -1341,7 +1254,6 @@ __all__ = [
     "build_ssh_bath_hamiltonian",
     "build_ssh_single_excitation_hamiltonian",
     "build_topological_spin_hamiltonian",
-    "chiral_localization_length",
     "chiral_spin_couplings",
     "disorder_bound_state_inv_length",
     "exact_dipolar_coupling_midgap",
@@ -1351,7 +1263,6 @@ __all__ = [
     "markov_coupling_ab",
     "markov_decay_rate_single",
     "markov_dipolar_midgap",
-    "nearest_neighbor_fermion_gaussian_limit",
     "scattering_1qe",
     "scattering_2qe",
     "self_energy_aa",
@@ -1366,7 +1277,6 @@ __all__ = [
     "solve_two_qe_bound_states",
     "spin_chain_correlations_u1",
     "spin_chain_phase_diagram",
-    "ssh_band_edges",
     "ssh_bloch_coupling",
     "ssh_bloch_phase",
     "ssh_branch_sqrt",
@@ -1375,9 +1285,6 @@ __all__ = [
     "ssh_greens_aa",
     "ssh_greens_ab",
     "ssh_greens_ba",
-    "ssh_group_velocity",
-    "ssh_winding_number",
-    "ssh_zak_phase",
     "two_qe_critical_detunings",
     "two_qe_eit_frequency",
 ]

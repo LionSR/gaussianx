@@ -19,10 +19,12 @@ from jax import Array
 from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
-from ...solvers import SolveResult
+from ...geometry.tangent import symmetric_function
+from ...observable.response import implicit_jvp
+from ...results import SolveResult
 from ...transformations import lang_firsov
 from . import _iteration
-from ._blocks import _function, _modes, _occupation, _symmetric, _variances
+from ._blocks import _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
 
@@ -116,9 +118,9 @@ def _reference(state, omega, T):
     # Matrix functions, not eigenvectors, enter the equations: their
     # derivatives exist at degenerate levels and at T = 0 across a gap.
     beta = _beta(T)
-    e, occupation = _function(_occupation, _bdg(state), beta, T)
+    e, occupation = symmetric_function(_occupation, _bdg(state), beta, T)
     rho, F = _densities(occupation[..., :2, :])
-    k, (_, P) = _function(_variances, state.K_p, beta, omega, T)
+    k, (_, P) = symmetric_function(_variances, state.K_p, beta, omega, T)
     scale, nu, D_b = _modes(k, omega, beta, T)
     S = 2 * jnp.mean(fermions.mode_entropy(beta * e)) + jnp.mean(
         bosons.mode_entropy(D_b)
@@ -140,7 +142,7 @@ def phonon_variances(state: State, model: Model, T: float) -> tuple[Array, Array
     with vacuum value one and vanishing position–momentum block. Unfold
     either with `zone`.
     """
-    return _function(_variances, state.K_p, _beta(T), model.omega_b, T)[1]
+    return symmetric_function(_variances, state.K_p, _beta(T), model.omega_b, T)[1]
 
 
 def zone(blocks: Array) -> tuple[Array, Array]:
@@ -323,8 +325,8 @@ def constrained_residual(
     """
     omega = model.omega_b
     beta = 1 / jnp.where(T > 0, T, jnp.nan)
-    X = _function(_fermion, _bdg(state), beta)[1]
-    P = _function(_phonon, state.K_p, beta, omega)[1]
+    X = symmetric_function(_fermion, _bdg(state), beta)[1]
+    P = symmetric_function(_phonon, state.K_p, beta, omega)[1]
     rho, F = _densities(X[..., :2, :])
     raw, _, n = _fields(state, model, mu, rho, F, P)
     fields = replace(raw, lam=-raw.lam / omega)
@@ -349,8 +351,6 @@ def density_stiffness(
     keyword options are forwarded to `response.implicit_jvp` (keep `restart`
     static under JIT).
     """
-    from ...observable.response import implicit_jvp
-
     scale = model.hopping.size**0.5
     directions = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=state.h.dtype)
 

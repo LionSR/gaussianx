@@ -7,7 +7,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import gaussianx as ng
 from gaussianx.models import dicke_ising as di
 from gaussianx.models.ising import OpenIsingChain
 
@@ -163,7 +162,7 @@ def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
     from gaussianx.tn import dicke_ising as tn_di
 
     with jax.enable_x64():
-        # 1. Exact agreement of ALL 7 O(N chi^3) MPS moments vs exact 2^N spin ED (PBC & OBC, with Jyy != 0)
+        # 1. Exact agreement of all 7 O(N chi^3) MPS moments vs exact 2^N spin ED (PBC & OBC, with Jyy != 0)
         for pbc in (True, False):
             eff = di.EffectiveSpinParameters(
                 n_sites=6,

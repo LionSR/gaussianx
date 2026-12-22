@@ -251,7 +251,7 @@ def test_projected_neel_dimer_has_two_singlets_and_one_triplet():
 
 def test_masked_branch_pairs_use_the_transformed_kets():
     """The ket batch has an extra image index, including in the padded last block."""
-    from gaussianx.vqs.gaussian_sum.branches import _pairwise_batched
+    from gaussianx.vqs.gaussian_sum.branches import pairwise_batched
 
     bra = jnp.arange(1., 4.)
     ket = jnp.stack([bra + 1, -bra], axis=1)
@@ -263,8 +263,8 @@ def test_masked_branch_pairs_use_the_transformed_kets():
         return a[:, None] * b
 
     for size in (None, 2):
-        all_pairs = _pairwise_batched(product, bra, kets=ket, chunk_size=size)
-        masked = _pairwise_batched(product, bra, kets=ket, chunk_size=size, active=active)
+        all_pairs = pairwise_batched(product, bra, kets=ket, chunk_size=size)
+        masked = pairwise_batched(product, bra, kets=ket, chunk_size=size, active=active)
         np.testing.assert_array_equal(all_pairs, expected)
         np.testing.assert_array_equal(masked, jnp.where(keep, expected, 0.))
 

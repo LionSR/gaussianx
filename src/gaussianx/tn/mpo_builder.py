@@ -35,7 +35,6 @@ from .sites import (
     LocalSite,
     SpinSite,
     SpinfulFermionSite,
-    SpinlessFermionSite,
 )
 
 
@@ -595,7 +594,7 @@ class _FSMBuilder:
         if M < 2:
             return
 
-        # Eigendecompose FULL V_sym (without zeroing diagonal!) for low-rank MPO channels
+        # Eigendecompose full V_sym (without zeroing diagonal) for low-rank MPO channels
         v_norm = float(np.max(np.abs(V_sym)))
         if v_norm <= 1e-14:
             return

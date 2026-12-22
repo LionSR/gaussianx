@@ -14,7 +14,6 @@ from gaussianx.ed import (
     QuSpinEDBackend,
     QuSpinEDConfig,
     QuSpinOperatorSpec,
-    build_quspin_basis,
     has_quspin,
     operator_sum_to_quspin_spec,
     operator_sum_to_quspin_static,
@@ -219,7 +218,7 @@ def test_quadratic_fermion_bdg_spinless_and_spinful_ir_match_fock():
             atol=1e-13,
         )
 
-        # Spinful L=2 (N=4): exercises cross-spin hopping (+|-, -|+) AND cross-spin pairing (+|+, -|-)!
+        # Spinful L=2 (N=4): exercises cross-spin hopping (+|-, -|+) and cross-spin pairing (+|+, -|-)
         sp_sf = fock.FermionFock(N, spinful=True)
         H_ref_sf = np.asarray(fock.to_dense(H_qf, sp_sf), dtype=np.complex128)
         qs_sf = operator_sum_to_quspin_spec(H_qf, spinful=True)
@@ -320,7 +319,7 @@ def test_spin_hamiltonian_and_local_product_ir_match_fock():
             assert qs_spec.pauli is pauli_flag
             np.testing.assert_allclose(_reconstruct_quspin_spin_dense(qs_spec), H_ref, atol=1e-13)
 
-            # Explicit pauli override on QuSpin still reproduces the identical physical Hamiltonian!
+            # Explicit pauli override on QuSpin still reproduces the identical physical Hamiltonian
             qs_override = operator_sum_to_quspin_spec(H_sp, pauli=not pauli_flag)
             assert qs_override.pauli is (not pauli_flag)
             np.testing.assert_allclose(_reconstruct_quspin_spin_dense(qs_override), H_ref, atol=1e-13)

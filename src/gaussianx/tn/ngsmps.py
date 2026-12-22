@@ -39,8 +39,7 @@ Key components:
   `init_slater`, or `solve_spinless_holstein_ngsmps`.
 - `solve_spinless_holstein_ngsmps`: spinless fermion + Gaussian boson NGSMPS
   backed by `SpinlessFermionSite` + `build_mpo` + `solve_dmrg2` (`quimb.tensor.DMRG2`).
-- `dressed_one_rdm`, `dressed_pair_correlations`, and
-  `dressed_cooper_pair_correlations`: exact polaron-dressed physical observables
+- `dressed_pair_correlations` and `dressed_cooper_pair_correlations`: exact polaron-dressed observables
   (`2607.08176` Sec. III.B.1 & App. A.3 / Eqs. (B13)–(B14)).
 """
 
@@ -359,7 +358,7 @@ def pullback_effective_hamiltonian(
     Uses the exact Hellmann–Feynman displacement
     $\Delta_x^* = -2 \omega^{-1} \tilde{g} \langle n \rangle_e$ ($\tilde{g} = g - \omega W_x$)
     when `Delta_x is None`, and pure covariance
-    $\Gamma_b = \operatorname{block\_diag}(\Gamma_{pp}^{-1}, \Gamma_{pp})$,
+    $\Gamma_b = \mathrm{block\_diag}(\Gamma_{pp}^{-1}, \Gamma_{pp})$,
     separating $\mathcal{V}^{\mathrm{inst}} = -2 g^\top \omega^{-1} g$ and
     $\mathcal{V}^{\mathrm{ret}} = +2 \tilde{g}^\top \omega^{-1} \tilde{g}$ (`2607.08176` Eq. (10)).
     """
@@ -388,26 +387,13 @@ def pullback_effective_hamiltonian(
     Delta_R = jnp.concatenate([Delta_x_arr, jnp.zeros((N_b,), dtype=jnp.float64)], axis=0)
     bos = BosonGaussian(Delta_R, Gamma_b)
 
-    V_ph, V_inst, V_ret = effective_V_nn(system, weyl)
-    V_nn = V_ph if system.V_bare is None else (V_ph + system.V_bare)
-    V_nn = 0.5 * (V_nn + V_nn.T)
-
-    h_n = g_tilde.T @ Delta_x_arr
-
-    E_const = (
-        0.25 * (Delta_x_arr @ om @ Delta_x_arr + jnp.sum(om * G_xx) + jnp.sum(om * G_pp))
-        - 0.5 * jnp.trace(om)
-    )
-
-    dress = jnp.real(weyl.hopping_dressing(Delta_R, Gamma_b))
-    t_eff = system.t_bare * dress
-
-    H_eff = EffectiveHubbardHamiltonian(
-        t_mat=t_eff,
-        U=system.U,
-        h_n=h_n,
-        V_nn=V_nn,
-        const_shift=E_const,
+    _, V_inst, V_ret = effective_V_nn(system, weyl)
+    H_eff = EffectiveHubbardHamiltonian.from_weyl(weyl, Delta_R, Gamma_b, system.t_bare, om, om, g, U=system.U)
+    # At W_p = 0 and p = 0 the hopping factor is real and there is no Peierls phase.
+    H_eff = replace(
+        H_eff,
+        t_mat=H_eff.t_mat if jnp.iscomplexobj(system.t_bare) else H_eff.t_mat.real,
+        V_nn=H_eff.V_nn if system.V_bare is None else H_eff.V_nn + system.V_bare,
         peierls_omega=None,
     )
     return H_eff, V_inst, V_ret, weyl, bos
@@ -530,7 +516,7 @@ def _make_toeplitz_map(N: int) -> Array:
     return jnp.asarray(np.abs(idx[:, None] - idx[None, :]), dtype=jnp.int32)
 
 
-def _subtract_far_field_gauge(W_x: Array, system: ElectronPhononSystem) -> Array:
+def _subtract_far_field_gauge(W_x: Array) -> Array:
     """Remove arbitrary row-constant gauge pedestal from $W_x$ using far-field entries."""
     N_b, N = W_x.shape
     if N < 4 or N_b != N:
@@ -720,7 +706,7 @@ def _optimize_polaron_frame(
                 param_next = param_next - param_next[-1]
                 W_next = param_next[dist_map]
             else:
-                W_next = _subtract_far_field_gauge(W_next, system)
+                W_next = _subtract_far_field_gauge(W_next)
                 param_next = W_next
         G_pp_next, G_xx_next = optimal_squeezing_gamma_pp(
             om, t_arr, rho_arr, W_next, Gamma_pp_init=G_pp_cur, squeezing=squeezing
@@ -768,7 +754,7 @@ def phonon_softening_matrix(
     \kappa_{ll'}
     = 2 \sum_{i, j, \sigma}
       \Lambda_{l, ij\sigma}\, \Lambda_{l', ij\sigma}\,
-      \tilde{t}_{ij\sigma}\, \operatorname{Re}\langle c_{i\sigma}^\dagger c_{j\sigma}\rangle.
+      \tilde{t}_{ij\sigma}\, \mathrm{Re}\langle c_{i\sigma}^\dagger c_{j\sigma}\rangle.
     $$
     """
     W_arr = jnp.asarray(W_x, dtype=jnp.float64)
@@ -1141,7 +1127,7 @@ def optimize_phonons_natural_gradient(
             if translation_invariant and N_b == N:
                 W_gauged = W_cur - W_cur[0, -1]
             else:
-                W_gauged = _subtract_far_field_gauge(W_cur, system)
+                W_gauged = _subtract_far_field_gauge(W_cur)
         dW_gauge = W_gauged - W_cur
         Dx_cur = Dx_cur + 2.0 * (dW_gauge @ n_vec)
         W_cur = W_gauged
@@ -1168,15 +1154,6 @@ def optimize_phonons_natural_gradient(
 # ---------------------------------------------------------------------------
 # Dressed physical observables (arXiv:2607.08176 Eqs. (12a)-(12d) & App. A.3)
 # ---------------------------------------------------------------------------
-
-
-def dressed_one_rdm(
-    weyl: WeylLangFirsov,
-    bosons: BosonGaussian,
-    one_rdm_bare: Array,
-) -> Array:
-    r"""Return polaron-dressed physical 1-RDM $\langle \Psi | c_{i\sigma}^\dagger c_{j\sigma} | \Psi \rangle$ (`2607.08176` Eq. (B13))."""
-    return weyl.hopping_dressing(bosons.Delta_R, bosons.Gamma_b) * jnp.asarray(one_rdm_bare)
 
 
 def dressed_pair_correlations(
@@ -1248,29 +1225,15 @@ def cooper_channel_bonds(
             unique_bonds.append(key)
         return bond_to_idx[key]
 
-    if ch in ("s*", "s_star", "extended_s"):
-        if shape is None:
-            limit = N if pbc_x and N > 2 else N - 1
-            for i in range(limit):
-                j = (i + 1) % N
-                idx = _reg_bond(i, j)
-                ref_list.append(i)
-                rows.append([(idx, 1.0)])
-        else:
-            for x in range(Lx):
-                for y in range(Ly):
-                    has_x = (x + 1 < Lx) or (pbc_x and Lx > 1)
-                    has_y = (y + 1 < Ly) or (pbc_y and Ly > 1)
-                    if not (has_x and has_y):
-                        continue
-                    i = x * Ly + y
-                    ix = ((x + 1) % Lx) * Ly + y
-                    iy = x * Ly + ((y + 1) % Ly)
-                    ref_list.append(i)
-                    rows.append([(_reg_bond(i, iy), 1.0), (_reg_bond(i, ix), 1.0)])
-    elif ch in ("d_x2y2", "d_x2-y2"):
+    extended_s = ch in ("s*", "s_star", "extended_s")
+    if extended_s and shape is None:
+        for i in range(N if pbc_x and N > 2 else N - 1):
+            ref_list.append(i)
+            rows.append([(_reg_bond(i, (i + 1) % N), 1.0)])
+    elif extended_s or ch in ("d_x2y2", "d_x2-y2"):
         if shape is None:
             raise ValueError("channel='d_x2y2' requires 2D `shape=(Lx, Ly)`.")
+        x_sign = 1.0 if extended_s else -1.0
         for x in range(Lx):
             for y in range(Ly):
                 has_x = (x + 1 < Lx) or (pbc_x and Lx > 1)
@@ -1281,7 +1244,7 @@ def cooper_channel_bonds(
                 ix = ((x + 1) % Lx) * Ly + y
                 iy = x * Ly + ((y + 1) % Ly)
                 ref_list.append(i)
-                rows.append([(_reg_bond(i, iy), 1.0), (_reg_bond(i, ix), -1.0)])
+                rows.append([(_reg_bond(i, iy), 1.0), (_reg_bond(i, ix), x_sign)])
     elif ch in ("d_plaquette", "d_square", "d_box", "d_rung"):
         if shape is None:
             raise ValueError("channel='d_plaquette' requires 2D `shape=(Lx, Ly)`.")
@@ -1834,7 +1797,6 @@ __all__ = [
     "NGSMPSState",
     "cooper_channel_bonds",
     "dressed_cooper_pair_correlations",
-    "dressed_one_rdm",
     "dressed_pair_correlations",
     "effective_V_nn",
     "natural_gradient_phonon_step",

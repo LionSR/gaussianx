@@ -1,10 +1,10 @@
-"""PRD §4 Study A: Carry a Holstein preparation across experiments.
+"""Study A: Carry a Holstein preparation across experiments.
 
 Demonstrates two forms of reuse without re-deriving equations or re-scanning:
   1. Saved-root branch derivative reuse (50×50, g=5, ω_b=10, T=0.2, ν=0.60):
      Recover the mixed-order and uniform SC roots via `benchmarks.temperature.cuts`,
      invoke unified `gaussianx.observable.response.branch_derivative` (GMRES)
-     ONCE per root to obtain BOTH dμ/dν and the reconstructed staggered density
+     once per root to obtain both dμ/dν and the reconstructed staggered density
      slope dρ_s/dν (plus df/dν = 2μ) from the exact same 20,001-component tangent,
      verify against refined independent finite-difference solves (h and h/2) and
      the stiffness reciprocity identity (K = ∂(μ,b)/∂(ν,ρ_s)), and record the
@@ -84,9 +84,9 @@ def uniform_to_sublattice(state_u: uni.State, omega_b: float, T: float) -> sub.S
 
 
 def uniform_to_product_gaussian(
-    state_u: uni.State, model: holstein.Model, T: float
+    state_u: uni.State, model: holstein.Model
 ) -> tuple[vqs.ProductGaussian, transformations.LangFirsov]:
-    """Embed ANY `uniform.State` (even outside the thermal-generator domain) into ProductGaussian + LangFirsov."""
+    """Embed a `uniform.State`, inside or outside the thermal-generator domain, into ProductGaussian + LangFirsov."""
     _, r, _, _, X_k, P_k = uni.reference(state_u)
     x_r, z_r = jnp.fft.ifftn(r, axes=(1, 2)).real
     rho_r = 0.5 * (jnp.zeros_like(z_r).at[0, 0].set(1.0) - z_r)
@@ -361,7 +361,7 @@ def run_part2_inclusion_and_quench():
     # 2. Embed into two_sublattice, site-resolved sublattice, and full ProductGaussian + LangFirsov:
     state_two = uniform_to_two_sublattice(state_u_cd, omega_b, T)
     state_sub = uniform_to_sublattice(state_u_cd, omega_b, T)
-    ref_pg, lf = uniform_to_product_gaussian(state_u_cd, model_minus, T)
+    ref_pg, lf = uniform_to_product_gaussian(state_u_cd, model_minus)
     ng_state = vqs.NonGaussian(ref_pg, lf)
     H_minus_dp = build_density_phonon(model_minus)
     H_plus_dp = build_density_phonon(model_plus)
@@ -391,7 +391,7 @@ def run_part2_inclusion_and_quench():
     F_diag = jnp.diag(ref_pg.fermions.Gamma_f[:N, 3 * N :]).real
     pair_pg = float(jnp.mean(jnp.exp(-2.0 * a_diag) * F_diag))
 
-    # Assert exact agreement across ALL FOUR descriptions!
+    # Assert exact agreement across all four descriptions
     for label, obs_d in (("two_sublattice", obs_two), ("sublattice", obs_sub)):
         np.testing.assert_allclose(obs_d["energy"], obs_u_cd["energy"], rtol=0, atol=1e-12, err_msg=label)
         np.testing.assert_allclose(obs_d["entropy"], obs_u_cd["entropy"], rtol=0, atol=1e-12, err_msg=label)
@@ -423,11 +423,11 @@ def run_part2_inclusion_and_quench():
             "free_energy"
         ]
     )
-    ref_ns, lf_ns = uniform_to_product_gaussian(state_u_ns, model_minus, T)
+    ref_ns, lf_ns = uniform_to_product_gaussian(state_u_ns, model_minus)
     f_pg_ns = float(H_minus_dp.energy(vqs.NonGaussian(ref_ns, lf_ns)) - T * ref_ns.entropy()) / N
     np.testing.assert_allclose([f_two_ns, f_sub_ns, f_pg_ns], f_u_ns, rtol=0, atol=1e-12)
 
-    # Verify directional derivative along the shared nonstationary variation matches between uniform & ProductGaussian!
+    # Verify directional derivative along the shared nonstationary variation matches between uniform & ProductGaussian
     def f_uni_alpha(alpha):
         s_a = state_u_ns.squeeze + alpha * 0.1
         st = uni.State(state_u_ns.q, s_a, state_u_ns.lam, omega_b * jnp.exp(s_a) / T)
@@ -436,7 +436,7 @@ def run_part2_inclusion_and_quench():
     def f_pg_alpha(alpha):
         s_a = state_u_ns.squeeze + alpha * 0.1
         st = uni.State(state_u_ns.q, s_a, state_u_ns.lam, omega_b * jnp.exp(s_a) / T)
-        r_a, l_a = uniform_to_product_gaussian(st, model_minus, T)
+        r_a, l_a = uniform_to_product_gaussian(st, model_minus)
         return (H_minus_dp.energy(vqs.NonGaussian(r_a, l_a)) - T * r_a.entropy()) / N
 
     df_uni_dir = float(jax.grad(f_uni_alpha)(0.0))
@@ -450,8 +450,8 @@ def run_part2_inclusion_and_quench():
     obs_u_ood = {
         k: float(v) for k, v in jax.device_get(uni.observables(state_u_ood, model_minus, T)).items()
     }
-    # ProductGaussian still represents it EXACTLY (arbitrary Γ_b), whereas sublattice forces D_b = √(ω_b k)/T:
-    ref_ood, lf_ood = uniform_to_product_gaussian(state_u_ood, model_minus, T)
+    # ProductGaussian still represents it exactly (arbitrary Γ_b), whereas sublattice forces D_b = √(ω_b k)/T:
+    ref_ood, lf_ood = uniform_to_product_gaussian(state_u_ood, model_minus)
     f_pg_ood = float(H_minus_dp.energy(vqs.NonGaussian(ref_ood, lf_ood)) - T * ref_ood.entropy()) / N
     f_sub_ood = float(
         sub.observables(uniform_to_sublattice(state_u_ood, omega_b, T), model_minus, T, mu_half)[
@@ -463,7 +463,7 @@ def run_part2_inclusion_and_quench():
     assert ood_discrepancy > 1e-3, f"Expected sublattice out-of-domain discrepancy, got {ood_discrepancy}"
 
     # 5. Release spatial restrictions on 4×4 (search from independent staggered / random seeds at ν = 1/2):
-    # Note: at the uniform point itself, staggered slope vanishes by symmetry; verify raw residual == 0!
+    # Note: at the uniform point itself, staggered slope vanishes by symmetry; verify raw residual == 0
     _, raw_uniform_in_sub, _ = sub.correction(state_sub, model_minus, T, mu_half)
     assert float(raw_uniform_in_sub) < 1e-8
     # Search from independent seeds: (a) checkerboard CDW seed, (b) random spatial seed + signed staggered perturbation:
@@ -500,7 +500,7 @@ def run_part2_inclusion_and_quench():
     )
 
     # 6. Fixed-frame quench g_- = 4 -> g_+ = 3 using `operator.InFrame` + `driver.RealTime`:
-    # Retain original prepared state `ref_pg` and fixed `lf` (with λ from g_- = 4)!
+    # Retain original prepared state `ref_pg` and fixed `lf` (with λ from g_- = 4)
     H_frame_quench = operator.InFrame(H_plus_dp, lf)
     H_frame_control = operator.InFrame(H_minus_dp, lf)
 
@@ -672,11 +672,11 @@ def run_part2_inclusion_and_quench():
         "ood_f_sublattice": f_sub_ood,
         "ood_discrepancy": ood_discrepancy,
     }
-    return inclusion_rows, quench_summary, ts, traj_q, traj_c, p_exact, x_exact
+    return inclusion_rows, quench_summary, ts, traj_q, traj_c, p_exact
 
 
 @plotting.style()
-def make_figure(part1_rows, loss_rows, quench_summary, ts, traj_q, traj_c, p_exact, x_exact):
+def make_figure(part1_rows, quench_summary, ts, traj_q, traj_c, p_exact):
     """Build clean two-panel publication figure `study_a_holstein.pdf`."""
     fig = Figure(figsize=(8.8, 3.25))
     ax1, ax2 = fig.subplots(1, 2)
@@ -762,12 +762,10 @@ def make_figure(part1_rows, loss_rows, quench_summary, ts, traj_q, traj_c, p_exa
 
 def main():
     part1_rows, loss_rows = run_part1_saved_roots()
-    inclusion_rows, quench_summary, ts, traj_q, traj_c, p_exact, x_exact = (
-        run_part2_inclusion_and_quench()
-    )
+    inclusion_rows, quench_summary, ts, traj_q, traj_c, p_exact = run_part2_inclusion_and_quench()
     all_rows = part1_rows + loss_rows + inclusion_rows + [quench_summary]
     pd.DataFrame(all_rows).to_csv(HERE / "study_a_holstein.csv", index=False, lineterminator="\n")
-    make_figure(part1_rows, loss_rows, quench_summary, ts, traj_q, traj_c, p_exact, x_exact)
+    make_figure(part1_rows, quench_summary, ts, traj_q, traj_c, p_exact)
     print("Saved study_a_holstein.csv and study_a_holstein.pdf successfully.")
 
 

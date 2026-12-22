@@ -15,7 +15,7 @@ from time import perf_counter
 import jax
 import jax.numpy as jnp
 import numpy as np
-import quimb.tensor  # Load the optional dependency outside the timed region.
+import quimb.tensor  # noqa: F401  Load the optional dependency outside the timed region.
 
 from gaussianx.experiment import Config, cache_or_run, run_cli, write_rows
 from gaussianx.tn import ClusteredDicke

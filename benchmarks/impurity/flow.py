@@ -1,10 +1,8 @@
 """Imaginary-time histories of Eq. (30) against the fixed-point solver of Fig. 8."""
 
 import time
-from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from itertools import product
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +12,7 @@ import numpy as np
 import pandas as pd
 import tyro
 
+from gaussianx.experiment import process_map
 from gaussianx.gaussian import bosons
 from gaussianx.models import impurity as sb
 
@@ -121,21 +120,20 @@ def main(
     runs = list(product(points, ("vacuum", "displaced")))
     one = partial(history, modes=modes, step=step, horizon=horizon, sample=sample)
     histories, summary = [], []
-    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
-        for rows, row in pool.map(one, *zip(*runs, strict=True)):
-            histories.append(rows)
-            summary.append(row)
-            for suffix, table in (
-                ("", pd.concat(histories)),
-                ("_summary", pd.DataFrame(summary)),
-            ):
-                table.to_csv(
-                    output / f"flow_{study}{suffix}.csv",
-                    index=False,
-                    lineterminator="\n",
-                    float_format="%.12g",
-                )
-            print(row, flush=True)
+    for rows, row in process_map(one, *zip(*runs, strict=True), workers=jobs):
+        histories.append(rows)
+        summary.append(row)
+        for suffix, table in (
+            ("", pd.concat(histories)),
+            ("_summary", pd.DataFrame(summary)),
+        ):
+            table.to_csv(
+                output / f"flow_{study}{suffix}.csv",
+                index=False,
+                lineterminator="\n",
+                float_format="%.12g",
+            )
+        print(row, flush=True)
 
 
 if __name__ == "__main__":

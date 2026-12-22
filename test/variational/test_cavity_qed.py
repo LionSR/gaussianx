@@ -8,13 +8,14 @@ import numpy as np
 import pytest
 
 from gaussianx.models import cavity_qed
+from gaussianx.transformations import ad_frame_params, multimode_ad_params
 
 
 def test_ad_frame_params_linear_circular_and_multimode():
     """Verify exact linear/circular peaks at g=1, asymptotic scalings, and multimode reduction."""
     with jax.enable_x64():
-        p_lin = cavity_qed.ad_frame_params(1.0, polarization="linear")
-        p_circ = cavity_qed.ad_frame_params(1.0, polarization="circular")
+        p_lin = ad_frame_params(1.0, polarization="linear")
+        p_circ = ad_frame_params(1.0, polarization="circular")
         np.testing.assert_allclose(p_lin.omega_dressed, math.sqrt(3.0), rtol=1e-13)
         np.testing.assert_allclose(p_lin.xi_g, 3.0 ** (-0.75), rtol=1e-13)
         np.testing.assert_allclose(p_lin.m_eff, 3.0, rtol=1e-13)
@@ -24,23 +25,23 @@ def test_ad_frame_params_linear_circular_and_multimode():
 
         # Asymptotic large-g scalings: xi_lin ~ (2g)^(-1/2) / 2^(1/4), xi_circ ~ 1/g
         g_big = 1000.0
-        pl = cavity_qed.ad_frame_params(g_big, polarization="linear")
-        pc = cavity_qed.ad_frame_params(g_big, polarization="circular")
+        pl = ad_frame_params(g_big, polarization="linear")
+        pc = ad_frame_params(g_big, polarization="circular")
         np.testing.assert_allclose(pl.xi_g, 2.0 ** (-0.75) * g_big ** (-0.5), rtol=1e-5)
         np.testing.assert_allclose(pc.xi_g, 1.0 / g_big, rtol=1e-5)
 
         # Single-mode multimode_ad_params matches ad_frame_params exactly
-        mm1 = cavity_qed.multimode_ad_params(
+        mm1 = multimode_ad_params(
             jnp.array([1.2]), jnp.array([2.5]), jnp.array([[1.0, 0.0]])
         )
-        sm1 = cavity_qed.ad_frame_params(2.5, omega_c=1.2, polarization="linear")
+        sm1 = ad_frame_params(2.5, omega_c=1.2, polarization="linear")
         np.testing.assert_allclose(mm1.omega_dressed[0], sm1.omega_dressed, rtol=1e-13)
         np.testing.assert_allclose(abs(mm1.xi[0, 0]), sm1.xi_g, rtol=1e-13)
         np.testing.assert_allclose(mm1.inv_mass_tensor[0, 0], 1.0 / sm1.m_eff, rtol=1e-13)
         np.testing.assert_allclose(mm1.inv_mass_tensor[1, 1], 1.0, rtol=1e-13)
 
         # Two orthogonal + oblique modes yield SPD inverse-mass tensor
-        mm2 = cavity_qed.multimode_ad_params(
+        mm2 = multimode_ad_params(
             jnp.array([1.0, 1.7, 2.3]),
             jnp.array([0.8, 1.4, 0.5]),
             jnp.array([[1.0, 0.0], [0.6, 0.8], [0.0, 1.0]]),
@@ -74,7 +75,7 @@ def test_periodic_ad_coulomb_unitary_equivalence_and_esc_narrowing():
         # Flat bands across the entire Brillouin zone
         np.testing.assert_allclose(ev_k0, ev_kpi, atol=1e-7)
         # Harmonic spacing at potential minimum: V(x) ~ (1/2) v K^2 (x - d/2)^2
-        ad_esc = cavity_qed.ad_frame_params(g_esc)
+        ad_esc = ad_frame_params(g_esc)
         K = 2.0 * math.pi / 4.0
         omega_ho = math.sqrt(v_fig * K * K / float(ad_esc.m_eff))
         spacings = np.diff(np.asarray(ev_k0[:5]))
@@ -139,7 +140,7 @@ def test_harmonic_dipole_matches_normal_modes_in_all_frames():
         modes = np.sqrt(np.linalg.eigvalsh([[kappa + 2.0 * g * g, coupling], [coupling, omega_c**2]]))
         quanta = np.arange(6)
         levels = np.sort(np.add.outer(quanta * modes[0], quanta * modes[1]).ravel())[:6]
-        omega_dressed = float(cavity_qed.ad_frame_params(g, omega_c=omega_c).omega_dressed)
+        omega_dressed = float(ad_frame_params(g, omega_c=omega_c).omega_dressed)
         for frame, zero_point in (("ad", omega_dressed), ("coulomb", omega_dressed), ("pzw", omega_c)):
             energies = cavity_qed.double_well_cavity_spectrum(
                 g, lam=-kappa, mu=0.0, omega_c=omega_c, n_m=40, n_c=40, frame=frame,
@@ -170,7 +171,7 @@ def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
             cavity_qed.double_well_cavity_spectrum(g_mod, frame=frame, **shallow)
             for frame in ("ad", "pzw", "coulomb")
         )
-        ad_p = cavity_qed.ad_frame_params(g_mod)
+        ad_p = ad_frame_params(g_mod)
         np.testing.assert_allclose(e_ad, e_c, rtol=1e-6, atol=1e-6)
         np.testing.assert_allclose(
             e_ad + 0.5 * (float(ad_p.omega_dressed) - 1.0), e_pzw, rtol=1e-6, atol=1e-6
@@ -197,7 +198,7 @@ def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
         gaps_ad_20 = e_ad_20 - e_ad_20[0]
         np.testing.assert_allclose(e_ad_6 - e_ad_6[0], gaps_ad_20, atol=1e-6)
         assert float(gaps_ad_20[1]) < 1e-6
-        omega_well = math.sqrt(2.0 * 3.0 / float(cavity_qed.ad_frame_params(50.0).m_eff))
+        omega_well = math.sqrt(2.0 * 3.0 / float(ad_frame_params(50.0).m_eff))
         np.testing.assert_allclose(float(gaps_ad_20[2]), omega_well, rtol=3e-2)
         assert float(jnp.max(jnp.abs(e_pzw_50 - e_pzw_50[0] - gaps_ad_20))) > 2e-2
 

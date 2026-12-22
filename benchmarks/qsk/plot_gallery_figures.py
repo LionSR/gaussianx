@@ -17,6 +17,7 @@ from matplotlib.figure import Figure
 
 matplotlib.use("Agg")
 
+from benchmarks.qsk.reproduce_qsk import plot_finite_h_panel
 from gaussianx import plotting
 
 HERE = Path(__file__).resolve().parent
@@ -29,91 +30,18 @@ GOLD = plotting.GOLD
 
 @plotting.style()
 def render_fig5_finite_h() -> Path:
-    from matplotlib import colormaps
-
     df5 = pd.read_csv(HERE / "fig5_finite_h.csv")
     sub_h = df5[df5["panel"] == "fig5_finite_h"]
-    N_h = int(sub_h["N"].iloc[0])
-    n_h = int(sub_h["n_samples"].iloc[0])
+    N_h, n_h = int(sub_h["N"].iloc[0]), int(sub_h["n_samples"].iloc[0])
 
     fig = Figure(figsize=(6.4, 3.9))
-    ax = fig.subplots(1, 1)
-    ax_r = ax.twinx()
-    ax_r.spines["right"].set_visible(True)
-    ax_r.spines["top"].set_visible(False)
-
-    h_vals = sorted(float(v) for v in sub_h["h"].unique())
-    n_fields = len(h_vals)
-    shades = [0.85] if n_fields == 1 else list(np.linspace(0.92, 0.30, n_fields))
-    green_dark = colormaps["Greens"](0.88)
-    blue_dark = colormaps["Blues"](0.88)
-    for ih, (hv, sh_val) in enumerate(zip(h_vals, shades)):
-        sh = sub_h[np.isclose(sub_h["h"], hv)].sort_values("g")
-        z = 2 + (n_fields - ih)
-        ax.plot(
-            sh["g"],
-            sh["chi_sg_per_N"],
-            "-",
-            color=colormaps["Greens"](sh_val),
-            lw=1.2,
-            marker="s",
-            mfc="white",
-            ms=3.1,
-            mew=0.85,
-            zorder=z,
-        )
-        ax_r.plot(
-            sh["g"],
-            sh["C_bits"],
-            "-",
-            color=colormaps["Blues"](sh_val),
-            lw=1.2,
-            marker="o",
-            mfc="white",
-            ms=3.1,
-            mew=0.85,
-            zorder=z,
-        )
-
-    ax.spines["left"].set_color(green_dark)
-    ax.tick_params(axis="y", colors=green_dark)
-    ax.yaxis.label.set_color(green_dark)
-    ax_r.spines["right"].set_color(blue_dark)
-    ax_r.tick_params(axis="y", colors=blue_dark)
-    ax_r.yaxis.label.set_color(blue_dark)
-
-    if n_fields > 4 and np.allclose(np.diff(h_vals), h_vals[1] - h_vals[0], atol=1e-9):
-        h_label = rf"$h/J = {h_vals[0]:g}, {h_vals[1]:g}, \dots, {h_vals[-1]:g}$ (dark $\to$ light)"
-    else:
-        h_label = rf"$h/J \in \{{{', '.join(f'{hv:g}' for hv in h_vals)}\}}$ (dark $\to$ light)"
-
-    ax.set(
-        xlabel=r"Transverse field $g / J$",
-        ylabel=r"$\chi_{\mathrm{sg}} / N$",
-        xlim=(-0.06, 3.06),
-        ylim=(-0.03, 1.07),
+    plot_finite_h_panel(
+        fig.subplots(1, 1),
+        sub_h,
         title=rf"Longitudinal disorder crossover ($N = {N_h}$, {n_h} realizations)",
+        ms=3.1,
+        lw=1.2,
     )
-    ax_r.set(
-        ylabel=r"Entropy slope $C(N)$ [bits/spin]",
-        ylim=(-0.004, max(0.05, float(sub_h["C_bits"].max()) * 1.16)),
-    )
-    (h_chi,) = ax.plot([], [], "-", color=green_dark, lw=1.25, marker="s", mfc="white", ms=3.5, mew=0.9)
-    (h_ent,) = ax.plot([], [], "-", color=blue_dark, lw=1.25, marker="o", mfc="white", ms=3.5, mew=0.9)
-    leg = ax_r.legend(
-        [h_chi, h_ent],
-        [r"$\chi_{\mathrm{sg}}/N$ (left)", r"$C(N)$ (right)"],
-        title=h_label,
-        loc="upper right",
-        fontsize=7.5,
-        title_fontsize=7.2,
-        frameon=True,
-        facecolor="white",
-        framealpha=0.92,
-        edgecolor="none",
-    )
-    leg._legend_box.align = "left"
-
     return plotting.savefig(fig, webp=ASSET_DIR / "repro_fig5_finite_h.webp")
 
 

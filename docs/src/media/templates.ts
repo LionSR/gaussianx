@@ -286,7 +286,7 @@ const transformationRows: [string, string, string, string, string, string[]][] =
     "Electric flux",
     "Charge interaction",
     "Gauss’s law couples distant charges on an open U(1) chain.",
-    ["GaussLawElimination1D"],
+    ["operator.Schwinger1D"],
   ],
   [
     "spins",
@@ -386,7 +386,9 @@ export function transformationsHtml(url: (route: string) => string) {
         .map((name) => {
           const target = name.startsWith("models.")
             ? `models/${name.split(".")[1]}/`
-            : `transformations/#gaussianx.transformations.${name}`;
+            : name.startsWith("operator.")
+              ? `operator/#gaussianx.${name}`
+              : `transformations/#gaussianx.transformations.${name}`;
           const note = transformationNotes[name]
             ? ` <span>(${transformationNotes[name]})</span>`
             : "";

@@ -201,7 +201,7 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
         )
         assert_allclose(db_ds, 1.0 / 27.0, rtol=1e-12)
 
-        # Decreasing function + cached endpoints (f_lower/f_upper) must skip evaluating fun at lo/hi!
+        # Decreasing function + cached endpoints (f_lower/f_upper) must skip evaluating fun at lo/hi
         seen: list[float] = []
 
         def _host_decreasing(x: float) -> float:

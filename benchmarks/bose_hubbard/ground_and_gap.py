@@ -15,7 +15,7 @@ import jax
 import numpy as np
 from matplotlib.figure import Figure
 
-from gaussianx import plotting
+from gaussianx import lattice, plotting
 from gaussianx.models import bose_hubbard as bh
 from gaussianx.observable import low_rank as lr
 from gaussianx.experiment import write_rows
@@ -36,7 +36,7 @@ def run_fig1() -> list[dict[str, float]]:
     rows: list[dict[str, float]] = []
     for U in (1.0, 20.0):
         for mu in mus:
-            eps = bh.dispersion_cubic((N,), mu=float(mu), J=1.0)
+            eps = lattice.dispersion_cubic((N,), mu=float(mu), J=1.0)
             bog = bh.bogoliubov_ground_state(eps, U)
             st = bh.solve_bloch(eps, (N,), U=U, T=0.0)
             E_g = float(st.energy_from_dispersion(eps, U)) / N

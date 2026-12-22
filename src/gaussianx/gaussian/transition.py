@@ -24,6 +24,7 @@ Conventions match `NOTATION.md`:
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -93,7 +94,7 @@ def boson_transition_moments(
     $$
 
     where $\delta\mathbf{R} = \mathbf{R} - \Delta_{ab}$. With complex width matrices
-    $A = X_a^{-1} - i K_a$ and $B = X_b^{-1} - i K_b$ from `overlap._width`,
+    $A = X_a^{-1} - i K_a$ and $B = X_b^{-1} - i K_b$ from `overlap.complex_width`,
     $M = \tfrac{1}{2}(A^* + B)$ has strictly positive-definite real part
     $\mathrm{Re}\, M = \tfrac{1}{2}(X_a^{-1} + X_b^{-1}) \succ 0$, so $M^{-1}$
     exists globally without singularities.
@@ -110,8 +111,8 @@ def boson_transition_moments(
 
     qa, pa = jnp.split(Delta_R_a, 2, axis=-1)
     qb, pb = jnp.split(Delta_R_b, 2, axis=-1)
-    A, log_Xa = overlap._width(Gamma_b_a)
-    B, log_Xb = overlap._width(Gamma_b_b)
+    A, log_Xa = overlap.complex_width(Gamma_b_a)
+    B, log_Xb = overlap.complex_width(Gamma_b_b)
     Ac = A.conj()
     M = 0.5 * (Ac + B)
     M = 0.5 * (M + M.mT)
@@ -130,7 +131,7 @@ def boson_transition_moments(
     u = 0.25 * jnp.matvec(B_minus_Ac, d) + 0.5j * (pb - pa)
     shift = jnp.matvec(M_inv, u)
     S_ab = jnp.exp(
-        overlap._log_amplitude_from_widths(
+        overlap.log_amplitude_from_widths(
             qa,
             pa,
             A,
@@ -239,8 +240,8 @@ def boson_transition_quadratic(
     return quad + jnp.asarray(constant, dtype=quad.dtype)
 
 
-def boson_transition_1rdm(Delta_ab: Array, Gamma_ab: Array) -> Array:
-    r"""Complex bosonic transition 1-RDM $N_{ij} = \langle a | b_i^\dagger b_j | b \rangle / S_{ab}$."""
+def _boson_ladder_moments(Delta_ab: Array, Gamma_ab: Array) -> tuple[Array, Array, Array, tuple[Array, ...]]:
+    r"""Return $\beta$, $\bar\beta$, the 1-RDM $\langle b_i^\dagger b_j \rangle_{ab}$ and the $xx, xp, px, pp$ blocks of $\Gamma_{ab}$."""
     dx, dp = jnp.split(Delta_ab, 2, axis=-1)
     n_modes = dx.shape[-1]
     gxx = Gamma_ab[..., :n_modes, :n_modes]
@@ -251,31 +252,26 @@ def boson_transition_1rdm(Delta_ab: Array, Gamma_ab: Array) -> Array:
     beta_bar = 0.5 * (dx - 1j * dp)
     eye = jnp.eye(n_modes, dtype=Delta_ab.dtype)
     g_bdb = 0.25 * (gxx + gpp + 1j * (gxp - gpx) - 2.0 * eye)
-    return beta_bar[..., :, None] * beta[..., None, :] + g_bdb
+    return beta, beta_bar, beta_bar[..., :, None] * beta[..., None, :] + g_bdb, (gxx, gxp, gpx, gpp)
 
 
-def _boson_transition_quartic_with_1rdm(
+def boson_transition_1rdm(Delta_ab: Array, Gamma_ab: Array) -> Array:
+    r"""Complex bosonic transition 1-RDM $N_{ij} = \langle a | b_i^\dagger b_j | b \rangle / S_{ab}$."""
+    return _boson_ladder_moments(Delta_ab, Gamma_ab)[2]
+
+
+def boson_transition_quartic_with_1rdm(
     Delta_ab: Array,
     Gamma_ab: Array,
 ) -> tuple[Array, BosonQuarticDiag]:
-    dx, dp = jnp.split(Delta_ab, 2, axis=-1)
-    n_modes = dx.shape[-1]
-    gxx = Gamma_ab[..., :n_modes, :n_modes]
-    gxp = Gamma_ab[..., :n_modes, n_modes:]
-    gpx = Gamma_ab[..., n_modes:, :n_modes]
-    gpp = Gamma_ab[..., n_modes:, n_modes:]
-
-    beta = 0.5 * (dx + 1j * dp)
-    beta_bar = 0.5 * (dx - 1j * dp)
-    eye = jnp.eye(n_modes, dtype=Delta_ab.dtype)
+    beta, beta_bar, N_mat, (gxx, gxp, gpx, gpp) = _boson_ladder_moments(Delta_ab, Gamma_ab)
+    eye = jnp.eye(beta.shape[-1], dtype=Delta_ab.dtype)
 
     # Centered 2-point contractions <dO_i dO_j>_{ab}
-    g_bdb = 0.25 * (gxx + gpp + 1j * (gxp - gpx) - 2.0 * eye)
     g_bb = 0.25 * (gxx - gpp + 1j * (gxp + gpx))
     g_bdbd = 0.25 * (gxx - gpp - 1j * (gxp + gpx))
 
-    # Full transition 2-point tables (bilinear: no conjugation!)
-    N_mat = beta_bar[..., :, None] * beta[..., None, :] + g_bdb
+    # Full transition 2-point tables (bilinear: no conjugation)
     K_mat = beta[..., :, None] * beta[..., None, :] + g_bb
     Kbar_mat = beta_bar[..., :, None] * beta_bar[..., None, :] + g_bdbd
 
@@ -315,7 +311,7 @@ def boson_transition_quartic_diag(
     = \langle b_i^\dagger b_j^\dagger b_j b_i \rangle_{ab} + \delta_{ij} N_{ii}.
     $$
     """
-    return _boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)[1]
+    return boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -345,7 +341,7 @@ class SlaterTransition(NamedTuple):
 _SLATER_NDIMS = SlaterTransition(0, 2, 2, 2, 1, 0)
 
 
-def _slater_transition_well_cond(tr: SlaterTransition) -> Array:
+def slater_transition_well_cond(tr: SlaterTransition) -> Array:
     r"""Stopped-gradient well-conditioning mask for `SlaterTransition` (supports arbitrary batch axes)."""
     n_occ = tr.U_a_bio.shape[-1]
     rdtype = tr.singular_vals.dtype
@@ -389,7 +385,7 @@ def _slater_from_svd(U_a, U_b, L, s_const, Rh):
     )
 
 
-def _ensure_slater_svd(tr: SlaterTransition) -> SlaterTransition:
+def ensure_slater_svd(tr: SlaterTransition) -> SlaterTransition:
     """Return `tr` unchanged if already biorthogonal SVD, else biorthogonalize `(U_a_bio, U_b_bio)`."""
     M = tr.U_a_bio.conj().T @ tr.U_b_bio
     tol = 1.0e-11 if tr.singular_vals.dtype == jnp.float64 else 1.0e-5
@@ -404,9 +400,21 @@ def _ensure_slater_svd(tr: SlaterTransition) -> SlaterTransition:
     )
 
 
-def _slater_transition_impl(
+@partial(jax.jit, static_argnames="max_cond")
+def slater_transition(
     U_a: Array, U_b: Array, *, max_cond: float | None = None
 ) -> SlaterTransition:
+    r"""Compute division-free Slater transition data for orthonormal frames `U_a, U_b` of shape `(..., N, N_occ)`.
+
+    Well-conditioned batches route via chunk-hoisted `jax.lax.cond` through a
+    single `fermix.det(..., return_inv=True)` pass with recursive Jacobi AD
+    (avoiding SVD on GPU). Near-singular or rank-deficient batches fall
+    back to the Löwdin biorthogonal SVD $U_a^\dagger U_b = L \mathrm{diag}(s) R^\dagger$
+    with hoisted diagonal-perturbation `custom_jvp` rules, giving NaN-free
+    derivatives everywhere including degenerate singular values ($a = b$) and
+    exact rank-1/rank-2 zero overlaps ($S_{ab} = 0$). `max_cond` overrides the condition
+    number of $U_a^\dagger U_b$ above which the batch takes the SVD branch.
+    """
     if U_a.ndim < 2 or U_b.ndim < 2:
         raise ValueError("Slater orbital frames must have shape (..., N, N_occ)")
     if U_a.shape[-2:] != U_b.shape[-2:]:
@@ -470,21 +478,6 @@ def _slater_transition_impl(
     return lax.cond(all_ok, _fast_fermix_lu, _singular_svd, (Ua_b, Ub_b, M, S0, Minv0))
 
 
-@jax.jit
-def slater_transition(U_a: Array, U_b: Array) -> SlaterTransition:
-    r"""Compute division-free Slater transition data for orthonormal frames `U_a, U_b` of shape `(..., N, N_occ)`.
-
-    Well-conditioned batches route via chunk-hoisted `jax.lax.cond` through a
-    single `fermix.det(..., return_inv=True)` pass with recursive Jacobi AD
-    (avoiding SVD on GPU). Near-singular or rank-deficient batches fall
-    back to the Löwdin biorthogonal SVD $U_a^\dagger U_b = L \mathrm{diag}(s) R^\dagger$
-    with hoisted diagonal-perturbation `custom_jvp` rules, giving NaN-free
-    derivatives everywhere including degenerate singular values ($a = b$) and
-    exact rank-1/rank-2 zero overlaps ($S_{ab} = 0$).
-    """
-    return _slater_transition_impl(U_a, U_b)
-
-
 def slater_1body(tr: SlaterTransition, h: Array) -> Array:
     r"""Exact division-free 1-body Slater transition $\langle a | \sum_{ij} h_{ij} c_i^\dagger c_j | b \rangle = \mathrm{Tr}(h W^{(1)})$.
 
@@ -503,7 +496,7 @@ def _slater_wick_interpolated(tr: SlaterTransition, wick) -> Array:
     the shifted matrix at least $0.1$. The physical point corresponds to
     $x=-5/4$ under $z^2=0.20+0.16x$.
     """
-    t = _ensure_slater_svd(tr)
+    t = ensure_slater_svd(tr)
     a, b = t.U_a_bio, t.U_b_bio
     s = t.singular_vals
     small = s < .1
@@ -550,7 +543,7 @@ def slater_wick(tr: SlaterTransition, wick) -> Array:
 
     For regular overlaps this gives $\langle a|b\rangle$ times the Wick
     polynomial. For small or zero overlaps use the polynomial extension.
-    Indeed, for $G=a^\dagger b$ and index sets $I,J$ of equal length,
+    For $G=a^\dagger b$ and index sets $I,J$ of equal length,
 
     $$
     \det G \det (bG^{-1}a^\dagger)_{I,J}
@@ -631,7 +624,7 @@ def _slater_2body_density_singular(
 
     `V_sym` is either form of `V` in `_apply_V`.
     """
-    _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
+    _, c2, _, _, _ = pfaffian.complementary_products(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_density_primal_w2(Ua, Ub, V_sym, w2)
 
@@ -690,7 +683,7 @@ def _slater_2body_density_one(
     tr: SlaterTransition, V_sym: Array, idx: Array | None = None
 ) -> Array:
     r"""Single unbatched Slater density-density 2-body transition element."""
-    well_cond = _slater_transition_well_cond(tr)
+    well_cond = slater_transition_well_cond(tr)
 
     def _singular(args):
         tr_, V_ = args
@@ -709,7 +702,7 @@ def _slater_2body_density_one(
     )
 
 
-def _slater_2body_density_on_support(
+def slater_2body_density_on_support(
     tr: SlaterTransition, V_sub: Array, active_modes: Array | None = None
 ) -> Array:
     r"""Exact division-free Slater 2-body density contraction on `active_modes` (or all modes when `None`)."""
@@ -722,7 +715,7 @@ def _slater_2body_density_on_support(
         return jnp.zeros(batch, dtype=dtype)
     V_c = V_arr.astype(dtype)
     V_sym = 0.5 * (V_c + V_c.mT)
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
+    all_wc = jnp.all(slater_transition_well_cond(tr))
     return lax.cond(
         all_wc,
         lambda args: _slater_2body_density_fast(args[0], args[1], all_wc, idx),
@@ -752,10 +745,10 @@ def slater_2body_density(
     V_arr = jnp.asarray(V)
     if active_modes is not None:
         idx = jnp.asarray(active_modes, dtype=jnp.int32)
-        return _slater_2body_density_on_support(
+        return slater_2body_density_on_support(
             tr, V_arr[..., idx, :][..., :, idx], active_modes=idx
         )
-    return _slater_2body_density_on_support(tr, V_arr, active_modes=None)
+    return slater_2body_density_on_support(tr, V_arr, active_modes=None)
 
 
 def _slater_general_mo_tensor(Ua: Array, Ub: Array, V_ijkl: Array) -> Array:
@@ -779,7 +772,7 @@ def _slater_2body_general_singular(
     M_hat: Array, Ua: Array, Ub: Array, V_ijkl: Array, s_const: Array, phase: Array
 ) -> Array:
     r"""Exact division-free general two-body Slater contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
-    _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
+    _, c2, _, _, _ = pfaffian.complementary_products(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_general_primal_w2(Ua, Ub, V_ijkl, w2)
 
@@ -830,7 +823,7 @@ def _slater_2body_general_fast(tr: SlaterTransition, V_arr: Array, mask: Array) 
 
 def _slater_2body_general_one(tr: SlaterTransition, V_arr: Array) -> Array:
     r"""Single unbatched general two-body Slater transition element."""
-    well_cond = _slater_transition_well_cond(tr)
+    well_cond = slater_transition_well_cond(tr)
 
     def _singular(args):
         tr_, V_ = args
@@ -861,7 +854,7 @@ def slater_2body_general(tr: SlaterTransition, V_ijkl: Array) -> Array:
     if n_occ < 2:
         return jnp.zeros(batch, dtype=dtype)
     V_c = V_arr.astype(dtype)
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
+    all_wc = jnp.all(slater_transition_well_cond(tr))
     return lax.cond(
         all_wc,
         lambda args: _slater_2body_general_fast(args[0], args[1], all_wc),
@@ -901,7 +894,7 @@ def _wick_quadratic_one(U_a: Array, U_b: Array, f):
     f0 = f(jnp.zeros_like(W1))
     lin = jax.tree.map(lambda p, m: 0.5 * (p - m), f(W1), f(-W1))
     # S q(G) = phase sum_{k != l} c2_kl B(g_k, g_l) with g_k = B_k A_k^dag; c2 = sum_r lam_r v_r v_r^T.
-    _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr.singular_vals)
+    _, c2, _, _, _ = pfaffian.complementary_products(tr.singular_vals)
     lam, V = jnp.linalg.eigh(c2)
 
     def _quad(v):
@@ -1059,10 +1052,8 @@ def slater_spinor_hubbard(U_a: Array, U_b: Array, h: Array, U: Array | float) ->
     return lax.cond(jnp.all(ok), lambda SE: SE, _add_singular, (S, E))
 
 
-def _slater_spin_exchange_ff_primal_w2(
-    Ua: Array, Ub: Array, J_sym: Array, w2: Array
-) -> Array:
-    r"""Evaluate $-\frac{1}{2} \sum_{p \neq q} w^{(2)}_{pq} (H_{ppqq} - H_{pqqp})$ for $2N$-mode spin flip-flop."""
+def _spin_exchange_tables(Ua: Array, Ub: Array, J_sym: Array) -> tuple[Array, Array, Array, Array, Array]:
+    r"""Orbital-pair tables $X^{\uparrow\downarrow}$, $J X^{\downarrow\uparrow}$, their diagonals, and $H_{ppqq} - H_{pqqp}$."""
     n_sites = J_sym.shape[-1]
     n_occ = Ua.shape[-1]
     Ad, Au = Ua[:n_sites].conj(), Ua[n_sites:].conj()
@@ -1075,7 +1066,14 @@ def _slater_spin_exchange_ff_primal_w2(
     Y_du_diag = J_sym @ D_du  # (N, K)
     H_dir = jnp.einsum("ipq,iqp->pq", X_ud, Y_du)
     H_exc = D_ud.T @ Y_du_diag
-    return -0.5 * jnp.sum(w2 * (H_dir - H_exc))
+    return X_ud, Y_du, D_ud, Y_du_diag, H_dir - H_exc
+
+
+def _slater_spin_exchange_ff_primal_w2(
+    Ua: Array, Ub: Array, J_sym: Array, w2: Array
+) -> Array:
+    r"""Evaluate $-\frac{1}{2} \sum_{p \neq q} w^{(2)}_{pq} (H_{ppqq} - H_{pqqp})$ for $2N$-mode spin flip-flop."""
+    return -0.5 * jnp.sum(w2 * _spin_exchange_tables(Ua, Ub, J_sym)[-1])
 
 
 @jax.custom_jvp
@@ -1083,7 +1081,7 @@ def _slater_spin_exchange_ff_singular(
     M_hat: Array, Ua: Array, Ub: Array, J_sym: Array, s_const: Array, phase: Array
 ) -> Array:
     r"""Exact division-free $2N$-mode spin flip-flop contraction at diagonal primal $\hat{M} = \mathrm{diag}(s)$."""
-    _, c2, _, _, _ = pfaffian._excl_prods_1_2(s_const.astype(M_hat.dtype))
+    _, c2, _, _, _ = pfaffian.complementary_products(s_const.astype(M_hat.dtype))
     w2 = phase * c2
     return _slater_spin_exchange_ff_primal_w2(Ua, Ub, J_sym, w2)
 
@@ -1103,25 +1101,13 @@ def _slater_spin_exchange_ff_singular_jvp(primals, tangents):
         (dUa, dUb, dJ),
     )
 
-    n_sites = J_sym.shape[-1]
-    n_occ = Ua.shape[-1]
-    Ad, Au = Ua[:n_sites].conj(), Ua[n_sites:].conj()
-    Bd, Bu = Ub[:n_sites], Ub[n_sites:]
-    X_ud = Au[:, :, None] * Bd[:, None, :]
-    X_du = Ad[:, :, None] * Bu[:, None, :]
-    Y_du = (J_sym @ X_du.reshape(n_sites, n_occ * n_occ)).reshape(n_sites, n_occ, n_occ)
-    D_ud = Au * Bd
-    D_du = Ad * Bu
-    Y_du_diag = J_sym @ D_du
-
-    H_dir = jnp.einsum("ipq,iqp->pq", X_ud, Y_du)
-    H_exc = D_ud.T @ Y_du_diag
+    X_ud, Y_du, D_ud, Y_du_diag, H_pair = _spin_exchange_tables(Ua, Ub, J_sym)
     H_prqq = jnp.einsum("ipq,iqr->prq", X_ud, Y_du)
     H_ppqr = jnp.einsum("ipr,iqp->qrp", X_ud, Y_du)
     H_pqqr = jnp.einsum("ipr,iq->prq", X_ud, Y_du_diag)
     H_prqp = jnp.einsum("ip,iqr->rqp", D_ud, Y_du)
 
-    term12 = jnp.einsum("pqr,pq,r->", w3, H_dir - H_exc, jnp.diagonal(F))
+    term12 = jnp.einsum("pqr,pq,r->", w3, H_pair, jnp.diagonal(F))
     term3 = -jnp.einsum("pqr,prq,rp->", w3, H_prqq, F)
     term4 = -jnp.einsum("pqr,qrp,rq->", w3, H_ppqr, F)
     term5 = jnp.einsum("pqr,prq,rp->", w3, H_pqqr, F)
@@ -1156,7 +1142,7 @@ def _slater_spin_exchange_ff_one(
     tr: SlaterTransition, J_sym: Array, idx2: Array | None = None
 ) -> Array:
     dtype = jnp.result_type(tr.overlap, J_sym)
-    well_cond = _slater_transition_well_cond(tr)
+    well_cond = slater_transition_well_cond(tr)
 
     def _sing_ff(args):
         tr_, Js = args
@@ -1223,13 +1209,13 @@ def slater_spin_exchange(
         ),
         axis=-2,
     )
-    val_zz = _slater_2body_density_on_support(tr, V_zz, active_modes=idx2).astype(dtype) + 0.5 * jnp.sum(
+    val_zz = slater_2body_density_on_support(tr, V_zz, active_modes=idx2).astype(dtype) + 0.5 * jnp.sum(
         jnp.diagonal(V_zz, axis1=-2, axis2=-1) * n_eff, axis=-1
     )
     if n_occ < 2:
         return val_zz + val_diag
 
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
+    all_wc = jnp.all(slater_transition_well_cond(tr))
     val_ff = lax.cond(
         all_wc,
         lambda args: _slater_spin_exchange_ff_fast(args[0], args[1], all_wc, idx2),
@@ -1257,12 +1243,12 @@ def _slater_density_row_fast(tr: SlaterTransition, s_idx: int, mask: Array) -> A
 
 def _slater_density_row_one(tr: SlaterTransition, s_idx: int) -> Array:
     dtype = tr.overlap.dtype
-    well_cond = _slater_transition_well_cond(tr)
+    well_cond = slater_transition_well_cond(tr)
 
     def _singular(tr_):
         Ua_c = tr_.U_a_bio.conj()
         Ub = tr_.U_b_bio
-        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_.singular_vals.astype(dtype))
+        _, c2, _, _, _ = pfaffian.complementary_products(tr_.singular_vals.astype(dtype))
         w2 = tr_.phase * c2
         D = Ua_c * Ub
         dir_r = D @ (w2 @ D[s_idx])
@@ -1292,7 +1278,7 @@ def slater_density_row(tr: SlaterTransition, site: int | Array) -> Array:
             tr.rho_weighted[..., s_idx, s_idx]
         )
 
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
+    all_wc = jnp.all(slater_transition_well_cond(tr))
     return lax.cond(
         all_wc,
         lambda tr_: _slater_density_row_fast(tr_, s_idx, all_wc),
@@ -1320,12 +1306,12 @@ def _slater_spin_exchange_row_ff_fast(tr: SlaterTransition, s_idx: int, mask: Ar
 def _slater_spin_exchange_row_ff_one(tr: SlaterTransition, s_idx: int) -> Array:
     n_sites = tr.U_a_bio.shape[-2] // 2
     dtype = tr.overlap.dtype
-    well_cond = _slater_transition_well_cond(tr)
+    well_cond = slater_transition_well_cond(tr)
 
     def _sing_ff(tr_):
         Ad, Au = tr_.U_a_bio[:n_sites].conj(), tr_.U_a_bio[n_sites:].conj()
         Bd, Bu = tr_.U_b_bio[:n_sites], tr_.U_b_bio[n_sites:]
-        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_.singular_vals.astype(dtype))
+        _, c2, _, _, _ = pfaffian.complementary_products(tr_.singular_vals.astype(dtype))
         w2 = tr_.phase * c2
         D_ud = Au * Bd
         D_du = Ad * Bu
@@ -1371,7 +1357,7 @@ def slater_spin_exchange_row(tr: SlaterTransition, source_site: int | Array) -> 
     if n_occ < 2:
         return zz + diag_term
 
-    all_wc = jnp.all(_slater_transition_well_cond(tr))
+    all_wc = jnp.all(slater_transition_well_cond(tr))
     ff = lax.cond(
         all_wc,
         lambda tr_: _slater_spin_exchange_row_ff_fast(tr_, s_idx, all_wc),
@@ -1455,7 +1441,7 @@ def _slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
         return jax.vmap(lambda i: slater_spin_exchange_row(t, i), out_axes=-2)(sites)
 
     def one(t):
-        return lax.cond(_slater_transition_well_cond(t), rows, _spin_exchange_singular_matrix, t)
+        return lax.cond(slater_transition_well_cond(t), rows, _spin_exchange_singular_matrix, t)
 
     def single_transitions(t):
         shape = t.overlap.shape
@@ -1467,7 +1453,7 @@ def _slater_spin_exchange_matrix(tr: SlaterTransition) -> Array:
     if not tr.overlap.ndim:
         return one(tr)
     return lax.cond(
-        jnp.all(_slater_transition_well_cond(tr)), rows, single_transitions, tr,
+        jnp.all(slater_transition_well_cond(tr)), rows, single_transitions, tr,
     )
 
 
@@ -1569,19 +1555,6 @@ class HFBTransition(NamedTuple):
     scale: Array  # (...,) phase s = (-1)^{N(N+1)/2} det(Q_a) det(Q_b)^*
     K_ab: Array  # (..., 2*N, 2*N) couplings of the rows of M_ab to (c, c^\dagger)
     E_ab: Array  # (..., 2*N, 2*N) ordered contraction of C_p C_q, with <c^\dagger_i c_i> = 1
-
-    def normalized_covariance(self, *, tol: float | None = None) -> Array:
-        r"""Return normalized transition Nambu covariance $R_{ab} = W^{(1)}_{ab} / S_{ab}$ safely when $S_{ab} \neq 0$."""
-        return hfb_transition_covariance(self, tol=tol)
-
-
-def hfb_transition_covariance(tr: HFBTransition, *, tol: float | None = None) -> Array:
-    r"""Return normalized transition Nambu covariance $R_{ab} = W^{(1)}_{ab} / S_{ab}$ (zeroed safely when $|S_{ab}| \le \mathrm{tol}$)."""
-    if tol is None:
-        tol = 1.0e-12 if tr.overlap.real.dtype == jnp.float64 else 1.0e-6
-    ok = jnp.abs(tr.overlap) > tol
-    safe_S = jnp.where(ok, tr.overlap, jnp.ones_like(tr.overlap))
-    return jnp.where(ok[..., None, None], tr.W1 / safe_S[..., None, None], jnp.zeros_like(tr.W1))
 
 
 def _hfb_polar_gauge(U: Array, V: Array) -> tuple[Array, Array, Array]:
@@ -1838,7 +1811,6 @@ __all__ = [
     "hfb_2body_density",
     "hfb_from_thouless",
     "hfb_transition",
-    "hfb_transition_covariance",
     "slater_1body",
     "slater_2body_density",
     "slater_2body_general",
@@ -1849,4 +1821,11 @@ __all__ = [
     "slater_spin_exchange_matrix",
     "slater_wick",
     "slater_transition",
+    "boson_transition_1rdm",
+    "boson_transition_quartic_with_1rdm",
+    "ensure_slater_svd",
+    "slater_2body_density_on_support",
+    "slater_quadratic_transition",
+    "slater_spinor_hubbard",
+    "slater_transition_well_cond",
 ]

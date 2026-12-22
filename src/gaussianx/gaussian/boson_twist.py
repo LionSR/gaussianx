@@ -99,7 +99,7 @@ def _boson_twisted_core(
 
     # Cancellation-free quadratic kernel M0 = Q - Q E K^{-1} E^T Q
     # = (1/2) Q E K^{-1} (D_L E^{-1}), where
-    # D_L E^{-1} = -i sin(beta) I - 2i sin^2(beta/2) sigma  (exact for all beta!).
+    # D_L E^{-1} = -i sin(beta) I - 2i sin^2(beta/2) sigma  (exact for all beta).
     sin_2N = jnp.concatenate([sin_b, sin_b]).astype(cdtype)
     ts2_2N = jnp.concatenate([two_sin2, two_sin2]).astype(cdtype)
     DL_Einv = -1j * jnp.diag(sin_2N) - 1j * (ts2_2N[:, None] * sigma)
@@ -167,45 +167,6 @@ def boson_twisted_expect(
     return _boson_twisted_core(
         Delta_R, Gamma_b, beta, rows, metaplectic_zpe=metaplectic_zpe
     )
-
-
-def boson_parity_moments(
-    Delta_R: Array,
-    Gamma_b: Array,
-    subset: Array | tuple[int, ...] | list[int] | None = None,
-    rows: Array | None = None,
-) -> Array:
-    r"""Pure-real SPD Cholesky fast path for partial-mode boson parity $\beta_S = \pi$ (`1905.09615`).
-
-    Computes $\mathrm{Tr}\!\big(\rho_G \exp(i\pi \sum_{j \in S} n_j)\, L_1 \cdots L_k\big)$
-    without complex Cholesky or determinants whenever `rows` is real or `None`.
-    For $S$ equal to all modes, $\exp(i\pi \sum_j n_j) = (-1)^{N_{\mathrm{tot}}}$
-    has real SPD kernel $\Gamma_b$, simplifying to the exact Wigner value at the origin.
-    """
-    N = Gamma_b.shape[-1] // 2
-    if subset is None:
-        subset = tuple(range(N))
-    idx_m = jnp.asarray(subset, dtype=jnp.int32)
-    idx_2 = blocked_indices(N, idx_m)
-    # Exact marginalization onto S if rows is None (or supported only on S):
-    # Check directly: if rows is None, only the S-marginal enters!
-    if rows is None:
-        Delta_s = jnp.asarray(Delta_R)[idx_2]
-        Gamma_s = jnp.asarray(Gamma_b)[idx_2][:, idx_2]
-        Gamma_s = 0.5 * (Gamma_s + Gamma_s.T)
-        # For full parity on the marginalized S-modes:
-        # Tr(ρ_S (-1)^{N_S}) = det(Gamma_s)^{-1/2} exp(-1/2 Delta_s^T Gamma_s^{-1} Delta_s)
-        # Check: at vacuum Gamma_s = I, Delta_s = 0 -> 1.
-        # At thermal nu*I: nu^{-s} = (tanh(D/2))^s = (1-e^{-D})/(1+e^{-D}) = sum (-1)^n p_n! EXACT!
-        L = jnp.linalg.cholesky(Gamma_s)
-        logdet = 2.0 * jnp.sum(jnp.log(jnp.diag(L)))
-        v = solve_triangular(L, Delta_s, lower=True)
-        return jnp.exp(-0.5 * logdet - 0.5 * jnp.sum(v * v))
-
-    # When insertions L_1 ... L_k act on any modes (including bath modes outside S),
-    # use beta_j = pi on S and 0 outside S.
-    beta = jnp.zeros(N, dtype=jnp.result_type(Delta_R, Gamma_b, 0.0)).at[idx_m].set(jnp.pi)
-    return _boson_twisted_core(Delta_R, Gamma_b, beta, rows, metaplectic_zpe=False)
 
 
 def boson_parity_2pt(

@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
-from itertools import combinations, combinations_with_replacement
+from itertools import combinations_with_replacement
 import math
 from typing import Any, Protocol, runtime_checkable
 
@@ -29,7 +29,7 @@ from jax import Array
 import numpy as np
 
 from ..group import su2
-from ..vqs.exact_sector import SpinSectorSpace, _hop_table, _spin_sector_basis
+from ..vqs.exact_sector import SpinSectorSpace, hopping_transitions, spin_sector_basis
 
 
 @runtime_checkable
@@ -125,9 +125,6 @@ def _kron_list(factors: Sequence[Array]) -> Array:
     return out
 
 
-_kron_vecs = _kron_list
-
-
 @lru_cache(maxsize=32)
 def _fermion_full_occupations_np(n_modes: int) -> np.ndarray:
     """Return `(2**N, N)` MSB occupation matrix as float64 NumPy array."""
@@ -142,9 +139,9 @@ def _fermion_fixed_k_tables(
     n_modes: int, n_particles: int
 ) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     """Precompute pure-NumPy masks, occupations, and JW hopping table for fixed-K spinless sector."""
-    masks_np, occ_np, idx_map = _spin_sector_basis(n_modes, n_particles)
+    masks_np, occ_np, idx_map = spin_sector_basis(n_modes, n_particles)
     with jax.ensure_compile_time_eval():
-        hop = _hop_table(n_modes, masks_np, idx_map)
+        hop = hopping_transitions(n_modes, masks_np, idx_map)
         hop_np = tuple(np.asarray(x) for x in hop)
     return masks_np, occ_np, hop_np  # type: ignore[return-value]
 
@@ -408,7 +405,7 @@ class FermionFock:
             - `"msb"` (default, canonical per `NOTATION.md`): mode $m$ occupies bit
               $N - 1 - m$ so flat vectors reshape directly to `(2,)*N` with mode 0 outermost.
             - `"lsb"`: mode $m$ occupies bit $m$ (`1 << m`), with the identical JW phase
-              $(-1)^{\sum_{k < m} n_k}$ (useful for legacy bit-mask checks).
+              $(-1)^{\sum_{k < m} n_k}$ (the order of bit masks).
         dtype : jnp.dtype, optional
             Matrix dtype (default `jnp.complex128`).
         """
@@ -436,16 +433,8 @@ class FermionFock:
             has_bit = (states & bit) != 0
             src = states[has_bit]
             dst = src ^ bit
-            # Popcount of occ_before[has_bit]
-            ob = occ_before[has_bit]
-            parity = np.zeros_like(ob)
-            tmp = ob.copy()
-            while np.any(tmp):
-                parity ^= tmp & 1
-                tmp >>= 1
-            sgn = np.where(parity == 1, -1.0, 1.0)
             mat = np.zeros((dim, dim), dtype=np.complex128)
-            mat[dst, src] = sgn
+            mat[dst, src] = 1.0 - 2.0 * (np.bitwise_count(occ_before[has_bit]) & 1)
             c_m = jnp.asarray(mat, dtype=dtype)
             c_list.append(c_m)
             cd_list.append(c_m.conj().T)
@@ -924,10 +913,6 @@ class ProductSpace:
             if mv is not None:
                 cur = _apply_matvec_on_axis(cur, mv, axis)
         return cur.reshape(-1)
-
-    def find_sector(self, sector_name: str) -> list[int]:
-        """Return all factor indices matching `sector_name`."""
-        return [i for i, s in enumerate(self.sector) if s == sector_name]
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Plot clean standalone 1-to-1 gaussianx reproductions of Shi, Demler & Cirac (1707.05902) Figs. 8–11.
+r"""Plot clean standalone 1-to-1 gaussianx reproductions of Shi, Demler & Cirac (1707.05902) Figs. 8–11.
 
 Reads the computed ``N_b = 200`` CSVs in ``benchmarks/impurity/`` (and evaluates the two 1D
 ``Delta`` slices for Fig. 9 squeezing $S_X(k, \alpha)$) to render standalone figures in

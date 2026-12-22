@@ -16,6 +16,7 @@ from jax import Array, nn
 from jax.scipy.special import xlogy
 
 from .. import dynamics
+from ..geometry.manifolds import cayley_unitary
 
 
 def slater_norm_step(energy_and_field, state, dt):
@@ -398,16 +399,6 @@ def project_pure(Gamma_f: Array) -> Array:
     return G_proj.real if not jnp.iscomplexobj(Gamma_f) else G_proj
 
 
-def cayley_unitary(K: Array, alpha: float | Array = 1.0) -> Array:
-    r"""Cayley transform $U(\alpha) = (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ for anti-Hermitian `K`."""
-    eye = jnp.eye(K.shape[-1], dtype=K.dtype)
-    a = jnp.asarray(alpha, dtype=K.real.dtype)
-    if a.ndim > 0:
-        a = a[..., None, None]
-    half = (0.5 * a) * K
-    return jnp.linalg.solve(eye - half, eye + half)
-
-
 def cayley_woodbury(
     d_stat: Array, W: Array, weights: float | Array, dt: float | Array, X: Array
 ) -> Array:
@@ -552,7 +543,6 @@ def small_unitary_rotation(
 __all__ = [
     "apply_paired_cayley_generator",
     "bipartite_ground_state",
-    "cayley_unitary",
     "cayley_woodbury",
     "density_correlations",
     "spin_moments",
@@ -578,6 +568,8 @@ __all__ = [
     "spin_exchange_wick",
     "symmetrize_nambu_covariance",
     "thermal_covariance",
+    "fock_pair_table",
+    "paired_fock_return",
 ]
 
 
@@ -619,8 +611,6 @@ def fock_pair_table(dispersion: Array, pairing: Array, partners, times: Array) -
     grouped two at a time. In each pair the first mode is the low bit.
     Supply a static involution and an even number of modes.
     """
-    import numpy as np
-
     p = np.asarray(partners)
     idx = np.arange(len(p))
     if (p.shape != dispersion.shape or pairing.shape != p.shape or len(p) % 2

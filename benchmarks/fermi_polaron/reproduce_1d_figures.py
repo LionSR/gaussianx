@@ -1,4 +1,4 @@
-"""Strict 1-to-1 figure reproductions of ALL 10 numerical figures in arXiv:2008.02416
+"""Strict 1-to-1 figure reproductions of all 10 numerical figures in arXiv:2008.02416
 (Dolgirev et al., PRX 11, 041015, 2021) using `gaussianx.models.fermi_polaron`.
 
 Computes and caches all datasets to `benchmarks/fermi_polaron/fermi_polaron_1d_cache.npz`
@@ -24,7 +24,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from gaussianx import plotting
 from gaussianx.experiment import read_rows
 from gaussianx.models import fermi_polaron as fp
-from gaussianx.observable.spectra import extract_dos_peak
+from gaussianx.observable import spectra
 from ramsey_1d import MAX_ITER, TOL  # one ground-state tolerance and iteration cap for all 2008 figures
 
 OUT_DIR = Path(__file__).resolve().parent
@@ -50,12 +50,37 @@ def _ground(H: fp.FermiPolaron1D, X_init: jax.Array | None = None) -> fp.Polaron
     return sol
 
 
+def _zero_velocity(H: fp.FermiPolaron1D, start: fp.Polaron1DSolution) -> tuple[float, fp.Polaron1DSolution]:
+    """Momentum Q* near k_F at which the impurity group velocity vanishes, and the ground state there."""
+    q_star, sol = fp.find_zero_velocity_momentum(
+        H,
+        start.X,
+        lo_over_kF=0.99,
+        hi_over_kF=1.08,
+        pre_sweep=True,
+        q_tol=Q_STAR_TOL,
+        tol=TOL,
+        max_iter=MAX_ITER,
+        check_converged=True,
+    )
+    SOLVES.append((sol.residual, sol.iters))
+    return q_star, sol
+
+
+def _mass_ratio_modes(M: float) -> tuple[fp.Polaron1DSolution, fp.Polaron1DSolution, np.ndarray, float]:
+    """Ground states at Q = 0 and Q*, RPA modes at Q* in units of E_F, and E_F, for impurity mass `M` at gamma = 5."""
+    H = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=M, lam_mult=5.0, Q=0.0)
+    at_rest = _ground(H)
+    q_star, sol = _zero_velocity(H, at_rest)
+    return at_rest, sol, fp.rpa_collective_modes_1d(H.with_Q(q_star), sol.Gamma, max_empty=46) / H.E_F, H.E_F
+
+
 def _extract_rpa_peak(
     omegas_over_EF: np.ndarray, *, w_lo: float = 0.35, w_hi: float = 1.15, sigma: float = 0.035
 ) -> tuple[float, np.ndarray, np.ndarray]:
     grid = np.linspace(0.0, 3.0, 601)
-    dos = np.asarray(fp.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
-    best_w = extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
+    dos = np.asarray(spectra.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
+    best_w = spectra.extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
     return float(best_w), grid, dos
 
 
@@ -71,24 +96,13 @@ def _compute_2d_dos_map(M_val: float, q_grid_over_kF: np.ndarray, w_grid: np.nda
         solq = _ground(Hq, X_init=X_cur)
         X_cur = solq.X
         w_rpa = fp.rpa_collective_modes_1d(Hq, solq.Gamma, max_empty=max_empty) / EF
-        dos_map[:, j] = np.asarray(fp.broadened_dos(w_rpa, w_grid, width=sigma, kind="gaussian"))
+        dos_map[:, j] = np.asarray(spectra.broadened_dos(w_rpa, w_grid, width=sigma, kind="gaussian"))
     # Also compute exact Q=0 and Q=Q* high-res cuts
-    q_star, sol_star = fp.find_zero_velocity_momentum(
-        H0,
-        sol0.X,
-        lo_over_kF=0.99,
-        hi_over_kF=1.08,
-        pre_sweep=True,
-        q_tol=Q_STAR_TOL,
-        tol=TOL,
-        max_iter=MAX_ITER,
-        check_converged=True,
-    )
-    SOLVES.append((sol_star.residual, sol_star.iters))
+    q_star, sol_star = _zero_velocity(H0, sol0)
     w_q0 = fp.rpa_collective_modes_1d(H0, sol0.Gamma, max_empty=max_empty) / EF
     w_qs = fp.rpa_collective_modes_1d(H0.with_Q(q_star), sol_star.Gamma, max_empty=max_empty) / EF
     w_pk, w_cut_grid, dos_qs = _extract_rpa_peak(w_qs, w_lo=0.35, w_hi=1.15, sigma=DOS_WIDTH_CUT)
-    dos_q0 = np.asarray(fp.broadened_dos(w_q0, w_cut_grid, width=DOS_WIDTH_CUT, kind="gaussian"))
+    dos_q0 = np.asarray(spectra.broadened_dos(w_q0, w_cut_grid, width=DOS_WIDTH_CUT, kind="gaussian"))
     return dos_map, w_cut_grid, dos_q0, dos_qs, w_pk, q_star / kF
 
 
@@ -209,45 +223,17 @@ def compute_all_1d() -> dict:
 
         wpk_1e, wpm_1e = [], []
         for M_val in mr_fig1e:
-            Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
-            s0 = _ground(Hm)
-            q_st, sst = fp.find_zero_velocity_momentum(
-                Hm,
-                s0.X,
-                lo_over_kF=0.99,
-                hi_over_kF=1.08,
-                pre_sweep=True,
-                q_tol=Q_STAR_TOL,
-                tol=TOL,
-                max_iter=MAX_ITER,
-                check_converged=True,
-            )
-            SOLVES.append((sst.residual, sst.iters))
-            wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
+            s0, sst, wr, E_F = _mass_ratio_modes(float(M_val))
             wpk, _, _ = _extract_rpa_peak(wr, w_lo=0.40, w_hi=1.05, sigma=DOS_WIDTH_CUT)
             wpk_1e.append(wpk)
-            wpm_1e.append(1.0 - (sst.energy - s0.energy) / Hm.E_F)
+            wpm_1e.append(1.0 - (sst.energy - s0.energy) / E_F)
         data["wpk_fig1e"] = np.asarray(wpk_1e)
         data["wpm_fig1e"] = np.asarray(wpm_1e)
 
         dos_fig10 = np.empty((len(w_fig10), len(mr_fig10)), dtype=np.float64)
         for j, M_val in enumerate(mr_fig10):
-            Hm = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
-            s0 = _ground(Hm)
-            q_st, sst = fp.find_zero_velocity_momentum(
-                Hm,
-                s0.X,
-                lo_over_kF=0.99,
-                hi_over_kF=1.08,
-                pre_sweep=True,
-                q_tol=Q_STAR_TOL,
-                tol=TOL,
-                max_iter=MAX_ITER,
-                check_converged=True,
-            )
-            SOLVES.append((sst.residual, sst.iters))
-            wr = fp.rpa_collective_modes_1d(Hm.with_Q(q_st), sst.Gamma, max_empty=46) / Hm.E_F
-            dos_fig10[:, j] = np.asarray(fp.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
+            _, _, wr, _ = _mass_ratio_modes(float(M_val))
+            dos_fig10[:, j] = np.asarray(spectra.broadened_dos(wr, w_fig10, width=DOS_WIDTH_MAP, kind="gaussian"))
         data["dos_fig10"] = dos_fig10
         print(f"      Mass-ratio scan + Fig. 10 map complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
@@ -272,7 +258,7 @@ def compute_all_1d() -> dict:
         print(f"      Fig. 2 soft quench ({time.perf_counter()-t0:.1f}s): dG2 range=({dG2_f2.min():.3e}, {dG2_f2.max():.3e})", flush=True)
 
         # =====================================================================
-        # 5. Figs. 5 & 6: G_2(x) and n_k(Q) for BOTH gamma = +10 and -10 (N=51, Lambda=15kF)
+        # 5. Figs. 5 & 6: G_2(x) and n_k(Q) for both gamma = +10 and -10 (N=51, Lambda=15kF)
         # =====================================================================
         print("[6/8] Computing Figs. 5 & 6 (G_2(x) & n_k(Q) for gamma=+-10, N=51, Lambda=15kF)...", flush=True)
         t0 = time.perf_counter()
@@ -288,9 +274,9 @@ def compute_all_1d() -> dict:
         xkF_f5 = np.linspace(0.0, 2.0 * math.pi, 241)
         x_f5 = jnp.asarray(xkF_f5 / kF10)
         data["fig5_xkF"] = xkF_f5
-        data["fig5_g2_p10_q0"] = np.asarray(fp.pair_correlator_1d(sp0.X, H_p10.k, float(H_p10.L), H_p10.N, x_f5))
-        data["fig5_g2_p10_qk"] = np.asarray(fp.pair_correlator_1d(spk.X, H_p10.k, float(H_p10.L), H_p10.N, x_f5))
-        data["fig5_g2_m10_q0"] = np.asarray(fp.pair_correlator_1d(sm0.X, H_m10.k, float(H_m10.L), H_m10.N, x_f5))
+        data["fig5_g2_p10_q0"] = np.asarray(fp.pair_correlator_1d(sp0.X, H_p10.k, H_p10.N, x_f5))
+        data["fig5_g2_p10_qk"] = np.asarray(fp.pair_correlator_1d(spk.X, H_p10.k, H_p10.N, x_f5))
+        data["fig5_g2_m10_q0"] = np.asarray(fp.pair_correlator_1d(sm0.X, H_m10.k, H_m10.N, x_f5))
         # Exact McGuire Hellmann-Feynman contact value G_2^BA(0) = (pi^2 / 2) * d(E0/EF)/d(gamma)
         eps_g = 1e-4
         g2_0_ba_p10 = (math.pi**2 / 2.0) * (fp.mcguire_1d_ground_energy(10.0 + eps_g) - fp.mcguire_1d_ground_energy(10.0 - eps_g)) / (2 * eps_g)
@@ -342,7 +328,7 @@ def compute_all_1d() -> dict:
         print(f"      Fig. 7 flutter ({time.perf_counter()-t0:.1f}s): dn5 range=({dn5.min():.2f}, {dn5.max():.2f}), dn25=({dn25.min():.2f}, {dn25.max():.2f})", flush=True)
 
         # =====================================================================
-        # 7. Fig. 8: Residue log R vs log L + E_0/E_F & m_eff/m vs gamma (all 3 panels of Residue.pdf!)
+        # 7. Fig. 8: Residue log R vs log L + E_0/E_F & m_eff/m vs gamma (all 3 panels of Residue.pdf)
         # =====================================================================
         print("[8/8] Computing Fig. 8 (orthogonality catastrophe + E_0 & m_eff vs gamma)...", flush=True)
         t0 = time.perf_counter()

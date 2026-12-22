@@ -18,9 +18,7 @@ PDFs:       `benchmarks/parity_impurity/fig_1802_*.pdf`
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import math
-import os
 from pathlib import Path
 import time
 
@@ -31,7 +29,8 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import plotting
+from gaussianx import driver, plotting
+from gaussianx.experiment import process_map
 from gaussianx.models import kondo_parity as kp
 
 HERE = Path(__file__).resolve().parent
@@ -83,8 +82,6 @@ def _draw_rg_inset(ax_in, *, mode: str = "points") -> None:
 
 def _two_lead_batch_worker(task_args: tuple) -> list[dict]:
     """Run a batch of (tag, L_lead, J_val, hz_val, V_val, dt, n_steps, stride, win_lo, win_hi, keep_trace) jobs."""
-    os.environ["OMP_NUM_THREADS"] = "2"
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
     with jax.enable_x64():
         L_lead, dt, n_steps, stride, jobs = task_args
         st0, sx0 = kp.two_lead_fermi_sea_seed(L_lead, folded=True)
@@ -98,7 +95,7 @@ def _two_lead_batch_worker(task_args: tuple) -> list[dict]:
             H = kp.two_lead_kondo_chain(
                 L_lead, J_val, J_val, hz=hz_val, V_bias=V_val, folded=True, sigma_x_imp=sx0
             )
-            _, ser = kp.evolve_parity_quench(H, st0, dt, n_steps, obs, stride=stride)
+            _, ser = driver.RealTime(H, st0, dt=dt).trajectory(n_steps, obs, stride=stride)
             return ser
 
         out = []
@@ -140,15 +137,8 @@ def _run_parallel_two_lead(
     L_lead: int, dt: float, n_steps: int, stride: int, jobs: list[tuple], workers: int = 6
 ) -> list[dict]:
     n_w = min(max(1, workers), len(jobs))
-    if n_w == 1:
-        return _two_lead_batch_worker((L_lead, dt, n_steps, stride, jobs))
-    chunks = [jobs[i::n_w] for i in range(n_w)]
-    tasks = [(L_lead, dt, n_steps, stride, ch) for ch in chunks if ch]
-    results = []
-    with ProcessPoolExecutor(max_workers=len(tasks)) as ex:
-        for res in ex.map(_two_lead_batch_worker, tasks):
-            results.extend(res)
-    return results
+    tasks = [(L_lead, dt, n_steps, stride, jobs[i::n_w]) for i in range(n_w)]
+    return [rec for part in process_map(_two_lead_batch_worker, tasks, workers=n_w) for rec in part]
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +194,7 @@ def plot_fig2() -> None:
     L = int(d["L"])
 
     # Note: 1802.03861 Eq. (362) & Fig. 2 plot the folded-basis chi^z_l = <sigma^z_imp sigma^z_l>/4
-    # (check: at (-0.4, 0.1), folded chi[0]=+0.073, chi[1]=-0.039, chi[2]=+0.020 matching published exactly!).
+    # (check: at (-0.4, 0.1), folded chi[0]=+0.073, chi[1]=-0.039, chi[2]=+0.020 matching published exactly).
     fig = Figure(figsize=(10.5, 5.1))
     gs = GridSpec(2, 3, figure=fig, wspace=0.25, hspace=0.30)
 
@@ -589,7 +579,7 @@ def run_fig7(L_lead: int = 48, dt: float = 0.08) -> None:
         )
 
     print(f"[1802 Fig 7] L_lead={L_lead}, j={j_val}, V={V_val}, t_max={n_steps*dt:.1f} ({n_steps} steps)...")
-    _, (I_j, mz_j, en_j, dn_j, chiz_j) = kp.evolve_parity_quench(H, st0, dt, n_steps, obs, stride=stride)
+    _, (I_j, mz_j, en_j, dn_j, chiz_j) = driver.RealTime(H, st0, dt=dt).trajectory(n_steps, obs, stride=stride)
     I_eth = 2.0 * math.pi * np.asarray(I_j)
     mz = np.asarray(mz_j)
     en = np.asarray(en_j)

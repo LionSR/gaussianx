@@ -15,11 +15,11 @@ import numpy as np
 
 from ..._state import VariationalState
 from ...gaussian.fermions import (
-    cayley_unitary,
     entropy_unit_scale,
     majorana_interleaved_to_blocked,
     nambu_covariance,
 )
+from ...geometry.manifolds import cayley_unitary
 from ...geometry.phase import plaquette_chern_number
 from ...geometry.tangent import symmetric_function
 from ..gaussian import FermionGaussian
@@ -903,11 +903,11 @@ class GaussianFPEPS(VariationalState):
         H_sig_full = 0.5 * (H_sig_full + H_sig_full.conj().mT)
         ev_full = jnp.linalg.eigvalsh(H_sig_full)  # (Ly, 2*chi)
         # Note: if |D_RL| = 1 (pure inter-edge mode), the mode's |ev| = 1 in exact arithmetic.
-        # Because Tikhonov reg can soften a singular 0/0 mode at exact ky=0, also detect pure modes from D_N directly!
+        # Because Tikhonov reg can soften a singular 0/0 mode at exact ky=0, also detect pure modes from D_N directly
         H_D = -1.0j * D_N
         H_D = 0.5 * (H_D + H_D.conj().mT)
         ev_D = jnp.linalg.eigvalsh(H_D)
-        # A mode in D_N with |ev_D| > 1 - 1e-7 is pure (entangled between L and R) -> contributes 0 to entropy!
+        # A mode in D_N with |ev_D| > 1 - 1e-7 is pure (entangled between L and R) -> contributes 0 to entropy
         is_pure_D = jnp.abs(ev_D) > (1.0 - 1e-6)
         ev_eff = jnp.where(is_pure_D, jnp.sign(ev_D), ev_full)
 

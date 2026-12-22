@@ -28,7 +28,7 @@ from jax import Array, lax
 from ..geometry.tangent import safe_svd
 from ._batch import run_batched
 
-_PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
+PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(range(4)))
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ def _is_well_cond(
 # ---------------------------------------------------------------------------
 
 
-def _excl_prods_1_2(t: Array):
+def complementary_products(t: Array):
     r"""Division-free complementary products `c1[i]` and `c2[i, j]` (zero on diagonal)."""
     m = t.shape[0]
     one = jnp.ones(1, dtype=t.dtype)
@@ -156,13 +156,13 @@ def _c3_from_parts(before: Array, between_u: Array, after: Array) -> Array:
 
 def excl_prods_1_2_3(t: Array) -> tuple[Array, Array, Array]:
     r"""Division-free leave-1, leave-2, and leave-3-out products `(c1, c2, c3)` for 1D `t`."""
-    c1, c2, before, between_u, after = _excl_prods_1_2(t)
+    c1, c2, before, between_u, after = complementary_products(t)
     return c1, c2, _c3_from_parts(before, between_u, after)
 
 
 def excl_prods_1_2_3_4(t: Array) -> tuple[Array, Array, Array, Array]:
     r"""Division-free leave-1, leave-2, leave-3, and leave-4-out products `(c1, c2, c3, c4)` for 1D `t`."""
-    c1, c2, before, between_u, after = _excl_prods_1_2(t)
+    c1, c2, before, between_u, after = complementary_products(t)
     c3 = _c3_from_parts(before, between_u, after)
     c4_u = (
         before[:, None, None, None]
@@ -172,7 +172,7 @@ def excl_prods_1_2_3_4(t: Array) -> tuple[Array, Array, Array, Array]:
         * after[None, None, None, :]
     )
     c4 = jnp.zeros_like(c4_u)
-    for perm in _PERMS4:
+    for perm in PERMS4:
         c4 = c4 + c4_u.transpose(perm)
     return c1, c2, c3, c4
 
@@ -238,7 +238,7 @@ def _diag_blocks(diag_val: Array, dtype) -> Array:
 
 
 def _adj_from_congruence(t: Array, L: Array, s: Array) -> tuple[Array, Array]:
-    c1, _, _, _, _ = _excl_prods_1_2(t)
+    c1, _, _, _, _ = complementary_products(t)
     L_ev, L_od = L[0::2], L[1::2]
     G_A = s * ((L_od * c1[:, None]).T @ L_ev - (L_ev * c1[:, None]).T @ L_od)
     return s * jnp.prod(t), G_A
@@ -248,7 +248,7 @@ def _dG_T0(t: Array, F: Array) -> Array:
     r"""Exact division-free 1st differential $dG(T_0)[F]$ for $T_0 = \bigoplus_i t_i \sigma_2$."""
     m = t.shape[0]
     n = 2 * m
-    _, c2, _, _, _ = _excl_prods_1_2(t)
+    _, c2, _, _, _ = complementary_products(t)
     Fb = F.reshape(m, 2, m, 2)
     c2_ = c2[:, None, :, None]
     dG_off = c2_ * jnp.stack(
@@ -503,7 +503,7 @@ def _det_inv_from_precomp_jvp(primals, tangents):
 
 def _det_adj_d1_eval(s: Array, F: Array) -> tuple[Array, Array]:
     r"""Exact 1st differential `(d_det, d_adj)` of $(\det M, \mathrm{adj}\, M)$ at $M = \mathrm{diag}(s)$."""
-    c1, c2, _, _, _ = _excl_prods_1_2(s)
+    c1, c2, _, _, _ = complementary_products(s)
     f_diag = jnp.diagonal(F)
     return jnp.sum(c1 * f_diag), jnp.diag(c2 @ f_diag) - c2 * F
 
@@ -547,7 +547,7 @@ def _det_adj_d1_diag_jvp(primals, tangents):
 def _det_and_adj_from_diag(M_hat: Array, s_const: Array) -> tuple[Array, Array]:
     r"""Division-free $(\det \hat{M}, \mathrm{adj}\, \hat{M})$ at diagonal primal $\hat{M} = \mathrm{diag}(s)$, exact to order 2."""
     s = s_const.astype(M_hat.dtype)
-    c1, _, _, _, _ = _excl_prods_1_2(s)
+    c1, _, _, _, _ = complementary_products(s)
     return jnp.prod(s), jnp.diag(c1)
 
 

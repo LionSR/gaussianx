@@ -555,7 +555,7 @@ def _run_qpt_exp_size(task: CalibratedQPTSizeTask) -> dict[str, Any]:
     mid_l, mid_r = N // 2 - 1, N // 2
     rows: list[dict[str, Any]] = []
     for ratio in task.g_ratios:
-        # Keep physical g identical to nominal g/g_c_mf_nom when computing ±300 Hz trap-shift bands!
+        # Keep physical g identical to nominal g/g_c_mf_nom when computing ±300 Hz trap-shift bands
         sys_rh = base.with_g(ratio * gc_nom)
         st = solve_spin_boson_ngsmps_ground(
             sys_rh,

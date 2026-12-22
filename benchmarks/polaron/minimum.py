@@ -16,7 +16,7 @@ HERE = Path(__file__).parent
 slope = jax.jit(jax.grad(llp.stationary_energy, argnums=1))
 
 
-def minimum(n, g, bracket, seed):
+def minimum(g, bracket, seed):
     """Zero of dE/dk along the reoptimized branch (Hellmann–Feynman slope)."""
     z = seed
 
@@ -56,7 +56,7 @@ def main(
     band = table.loc[table.groupby("k").E.idxmin()].reset_index(drop=True)
     lowest = band.loc[band.E.idxmin()]
     lo, hi = band.k[band.E.idxmin() - 1], band.k[band.E.idxmin() + 1]
-    k_min, values = minimum(n, g, (lo, hi), best[sectors[momenta.index(lowest.k)]])
+    k_min, values = minimum(g, (lo, hi), best[sectors[momenta.index(lowest.k)]])
     print(f"continuous minimum k*={k_min:.8f} E={values[0]:.12f} Z={values[1]:.10f}")
 
     rng = np.random.default_rng(1707)

@@ -23,6 +23,7 @@ from gaussianx.experiment import (
     dump,
     identity,
     load,
+    process_map,
     records,
     replace,
     run_cli,
@@ -454,6 +455,21 @@ def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
     assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
     assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
     assert os.getpid() not in {r.metrics["pid"] for r in runs}
+
+
+def _blas_threads(task: int) -> tuple[int, list[int]]:
+    from threadpoolctl import threadpool_info
+
+    return task, [library["num_threads"] for library in threadpool_info()]
+
+
+def test_process_map_keeps_the_order_and_gives_each_process_one_blas_thread():
+    pytest.importorskip("threadpoolctl")
+    tasks, threads = zip(*process_map(_blas_threads, range(3), workers=2))
+    assert tasks == (0, 1, 2)
+    assert {n for libraries in threads for n in libraries} <= {1}
+    with pytest.raises(ValueError, match="workers"):
+        next(process_map(_blas_threads, range(3), workers=0))
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(

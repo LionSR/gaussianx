@@ -52,7 +52,7 @@ from jax import Array
 from ..gaussian import canonical, fock_slater
 from ..geometry.tangent import real_chart
 from ..operator.fock_hubbard.sampling import (
-    _extract_hubbard_parts,
+    hubbard_parts,
     down_marginal_energy,
     hamiltonian_action,
     unwrap_fock_state,
@@ -204,9 +204,9 @@ def enumerate_fock_support(
     include_labels: bool = False,
 ) -> FockSamples:
     r"""Enumerate the complete Fock basis for `(n_sites, n_dn, n_up)` (optionally paired with all eigenlabels)."""
-    L = fock_slater._to_index(n_sites, "n_sites")
-    nd = fock_slater._to_index(n_dn, "n_dn")
-    nu = fock_slater._to_index(n_up, "n_up")
+    L = fock_slater.to_index(n_sites, "n_sites")
+    nd = fock_slater.to_index(n_dn, "n_dn")
+    nu = fock_slater.to_index(n_up, "n_up")
     dn_all = _all_sector_indices(L, nd)
     up_all = _all_sector_indices(L, nu)
     n_d, n_u = int(dn_all.shape[0]), int(up_all.shape[0])
@@ -326,7 +326,7 @@ def _collapsed_Hrho_diag_one(
 ) -> tuple[Array, Array]:
     r"""Division-free `(rho(s, s), <s | H rho | s>)` summing analytically over all eigenlabels."""
     ref, U, L, n_dn, n_up = unwrap_fock_state(state)
-    _, edges_arr, t_edge, onsite, U_int = _extract_hubbard_parts(H, L, edges)
+    _, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
 
     bits_dn = fock_slater.indices_to_bits(s_dn, L)
@@ -699,7 +699,7 @@ def fock_connected_ket_force(
     r"""Division-free connected-ket force estimator using $\psi$, $\partial_\theta \psi$, $H\psi$, and $\partial_\theta(H\psi)$.
 
     - `mode="exact_support"` (default): completely division-free sum over the
-      given support (zero division by $\psi(x)$ anywhere!), exact to machine
+      given support (zero division by $\psi(x)$ anywhere), exact to machine
       precision even when an exact moving Fock node ($\psi(x_0) = 0,
       \partial_\theta \psi(x_0) \neq 0$) lies inside the support.
     - `mode="sampled"`: unbiased Born-sampled connected-ket estimator
@@ -707,7 +707,7 @@ def fock_connected_ket_force(
       (+ $\partial_\theta \ln p_0(a)(\mathrm{Re}\,E_{\mathrm{loc}} - \hat{E})$
       for canonical states). Because $(H\psi)(x)$ differentiates connected nodal
       neighbors through `det_smooth`, this estimator remains unbiased and
-      finite-variance even across moving Fock nodes!
+      finite-variance even across moving Fock nodes
     """
     if mode not in ("exact_support", "sampled"):
         raise ValueError(f"Unknown mode {mode!r}; expected 'exact_support' or 'sampled'.")

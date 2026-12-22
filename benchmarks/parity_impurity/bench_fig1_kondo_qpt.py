@@ -141,7 +141,7 @@ def run_calculations(
             f"[Cloud] j={j_val:.2f}: sum_chi={sum_chi:+.6f} (err={abs(sum_chi + 0.75)/0.75*100:.3f}%), "
             f"xi_K(0.05)={xi_k:.3f}, xi_K(0.08)={xi_k_08:.3f}, steps={res.steps}, res={res.residual:.2e}"
         )
-        for site in range(0, L_cloud + 1):
+        for site in range(L_cloud + 1):
             rows.append(
                 {
                     "panel": "cloud",

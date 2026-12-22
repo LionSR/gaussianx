@@ -6,8 +6,6 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..gaussian import fermion_overlap
-
 
 def needs_retraction(state) -> bool:
     """Return whether `state` requires a manifold retraction after each integration step."""
@@ -79,7 +77,7 @@ def plaquette_chern_number(frames: Array, weights: Array | None = None) -> Array
     U_xy = jnp.roll(U_x, -1, axis=1)
 
     def link(A: Array, B: Array) -> Array:
-        det = fermion_overlap.slater_overlap(A, B)
+        det = jnp.linalg.det(A.conj().mT @ B)
         mag = jnp.abs(det)
         return jnp.where(mag > 0, det / jnp.where(mag > 0, mag, 1.0), jnp.ones_like(det))
 

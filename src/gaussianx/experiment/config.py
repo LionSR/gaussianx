@@ -14,11 +14,9 @@ import os
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, BinaryIO, TypeVar
+from typing import Any, BinaryIO
 
 import msgspec
-
-T = TypeVar("T")
 
 replace = msgspec.structs.replace
 
@@ -89,7 +87,7 @@ def _atomic_open(path: str | Path) -> Iterator[BinaryIO]:
         raise
 
 
-def load(path: str | Path, kind: type[T]) -> T:
+def load[T](path: str | Path, kind: type[T]) -> T:
     r"""Load and validate a configuration of type ``kind`` from TOML or JSON.
 
     Parameters

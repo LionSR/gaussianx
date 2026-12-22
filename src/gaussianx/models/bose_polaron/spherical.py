@@ -13,7 +13,7 @@ Use `with jax.enable_x64():` for continuum radial quadratures and high-precision
 """
 
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import partial
 import math
 
 import jax
@@ -182,12 +182,6 @@ class SphericalBosePolaron:
         return jnp.sqrt(k**4 / (4.0 * self.m**2) + self.g_B * self.n0 * k**2 / self.m)
 
     @property
-    def W_k(self) -> Array:
-        r"""Bogoliubov coherence factor $W_k = k / \sqrt{2 m \omega_k}$ (IR-guarded at $n_0 = 0$)."""
-        two_m_om = jnp.maximum(2.0 * self.m * self.omega_k, 1e-300)
-        return self.grid.k / jnp.sqrt(two_m_om)
-
-    @property
     def eps_1b(self) -> Array:
         r"""Normal-ordered single-quasiparticle energy $\omega_k + k^2 / (2 M)$."""
         return self.omega_k + self.grid.k**2 / (2.0 * self.M)
@@ -215,10 +209,6 @@ class SphericalBosePolaron:
         r"""Anomalous $\ell = 0$ quadratic interaction matrix $V^{(2)}_{ij}$."""
         u, v = self._uv_vectors()
         return (0.5 * self.g / (2.0 * jnp.pi**2)) * (jnp.outer(u, u) - jnp.outer(v, v))
-
-    def fundamental_lower_bound(self) -> Array:
-        r"""Fundamental variational-independent cluster bound $a_{c,\mathrm{lim}} = -\pi M / (2 m \Lambda)$ (`2108.03175` Eq. 24)."""
-        return -(jnp.pi * self.M) / (2.0 * self.m * self.grid.cutoff)
 
     def energy_components(self, phi: Array, G: Array, F: Array) -> dict[str, Array]:
         r"""Decompose exact Gaussian expectation $\langle H \rangle$ into physical energy terms."""
@@ -294,10 +284,6 @@ class SphericalBosePolaron:
             "Z_MF": jnp.exp(-N_MF),
         }
 
-    def mean_field_energy(self) -> Array:
-        r"""Coherent-state mean-field energy $E_{\mathrm{MF}} = 2\pi n_0 / \big(\mu_r (a^{-1} - a_0^{-1})\big)$."""
-        return self.mean_field_benchmark()["E_MF"]
-
     def excitation_number(self, phi: Array, G: Array) -> Array:
         r"""Total number of Bogoliubov excitations $\langle N_{\mathrm{ex}}\rangle = \|\phi\|^2 + \sum_\ell (2\ell + 1)\mathrm{Tr}[G^{(\ell)}]$."""
         mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
@@ -312,27 +298,13 @@ class SphericalBosePolaron:
         )
         return jnp.sqrt(self.excitation_number(phi, G) / jnp.maximum(k2_avg, 1e-300))
 
-    def quasiparticle_residue(self, phi: Array, G: Array, F: Array) -> Array:
-        r"""Exact Gaussian-state quasiparticle residue $Z = |\langle \mathrm{BEC} | \mathrm{GS} \rangle|^2$ (`2108.03175` Eq. 26)."""
-        eye = jnp.eye(phi.shape[0], dtype=jnp.float64)
-        Gxx, Gpp = self.GF_to_quadrature(G, F)
-        mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64) + 1.0
-        _, ld_x = jnp.linalg.slogdet(0.5 * (Gxx + eye[None, :, :]))
-        _, ld_p = jnp.linalg.slogdet(0.5 * (Gpp + eye[None, :, :]))
-        logZ = -2.0 * jnp.dot(phi, jnp.linalg.solve(Gxx[0] + eye, phi)) - 0.5 * jnp.sum(mult * (ld_x + ld_p))
-        return jnp.exp(logZ)
-
     @staticmethod
     def residue_from_xi(phi: Array, xi: Array) -> Array:
-        r"""Condition-number-free residue $Z = \exp\!\big(-\phi^{\mathsf{T}}(I - \xi_0)\phi\big) \prod_\ell \det(I - \xi_\ell^2)^{(2\ell + 1)/2}$."""
+        r"""Quasiparticle residue $Z = |\langle \mathrm{BEC} | \mathrm{GS} \rangle|^2 = \exp\!\big(-\phi^{\mathsf{T}}(I - \xi_0)\phi\big) \prod_\ell \det(I - \xi_\ell^2)^{(2\ell + 1)/2}$ (`2108.03175` Eq. 26)."""
         eye = jnp.eye(phi.shape[0], dtype=jnp.float64)
         mult = 2.0 * jnp.arange(xi.shape[0], dtype=jnp.float64) + 1.0
         _, ld = jnp.linalg.slogdet(eye[None, :, :] - jnp.matmul(xi, xi))
         return jnp.exp(jnp.maximum(-jnp.dot(phi, (eye - xi[0]) @ phi) + 0.5 * jnp.sum(mult * ld), -700.0))
-
-    def quasiparticle_residue_from_xi(self, phi: Array, xi: Array) -> Array:
-        r"""Condition-number-free residue $Z = \exp\!\big(-\phi^{\mathsf{T}}(I - \xi_0)\phi\big) \prod_\ell \det(I - \xi_\ell^2)^{(2\ell + 1)/2}$."""
-        return self.residue_from_xi(phi, xi)
 
     @staticmethod
     def xi_to_GFX(xi: Array) -> tuple[Array, Array, Array, Array]:
@@ -343,16 +315,6 @@ class SphericalBosePolaron:
         ok = jnp.all(jnp.isfinite(G)) & jnp.all(jnp.isfinite(F))
         nan = jnp.asarray(jnp.nan, dtype=G.dtype)
         return jnp.where(ok, G, nan), jnp.where(ok, F, nan), jnp.where(ok, X, nan), ok
-
-    @staticmethod
-    def xi_to_GF(xi: Array) -> tuple[Array, Array]:
-        r"""Convert pure real squeezing matrix $\xi$ ($\|\xi\|_2 < 1$) to exact $(G, F)$ without purity drift."""
-        return bosons.pure_squeezing_gf(xi, chart="xi")
-
-    @staticmethod
-    def GF_to_quadrature(G: Array, F: Array) -> tuple[Array, Array]:
-        r"""Convert $(G^{(\ell)}, F^{(\ell)})$ to gaussianx real quadrature covariance blocks $(\Gamma_{xx}^{(\ell)}, \Gamma_{pp}^{(\ell)})$."""
-        return bosons.pure_covariance_from_gf(G, F, blocked=False)
 
 
 # ---------------------------------------------------------------------------
@@ -391,32 +353,29 @@ def _stm_kernel(k: Array, w: Array, mu_r: Array, M: Array, E: float | Array = 0.
     return 0.5 * (K + K.T)
 
 
-@lru_cache(maxsize=16)
-def _efimov_kernels(l_max: int | None):
-    def _lam_max(E_val, k, w, mu_r, M):
-        return jnp.linalg.eigvalsh(_stm_kernel(k, w, mu_r, M, E=E_val, l_max=l_max))[-1]
+@partial(jax.jit, static_argnames="l_max")
+def _stm_threshold(k, w, mu_r, M, l_max) -> tuple[Array, Array]:
+    """Largest eigenvalue and its eigenvector at the three-body threshold."""
+    evals, evecs = jnp.linalg.eigh(_stm_kernel(k, w, mu_r, M, E=0.0, l_max=l_max))
+    return evals[-1], evecs[:, -1]
 
-    @jax.jit
-    def threshold(k, w, mu_r, M):
-        evals, evecs = jnp.linalg.eigh(_stm_kernel(k, w, mu_r, M, E=0.0, l_max=l_max))
-        return evals[-1], evecs[:, -1]
 
-    def _res(e, k_, w_, mu_r_, M_, tgt_):
-        return _lam_max(e, k_, w_, mu_r_, M_) - tgt_
+@partial(jax.jit, static_argnames="l_max")
+def _stm_binding_energy(k, w, mu_r, M, target, l_max) -> Array:
+    """Energy at which the largest eigenvalue falls to `target`; zero if it is below `target` at threshold."""
+    zero = jnp.asarray(0.0, dtype=jnp.float64)
+    args = (k, w, mu_r, M, target)
 
-    @jax.jit
-    def binding_energy(k, w, mu_r, M, target):
-        zero = jnp.asarray(0.0, dtype=jnp.float64)
+    def residual(E, k, w, mu_r, M, target):
+        return jnp.linalg.eigvalsh(_stm_kernel(k, w, mu_r, M, E=E, l_max=l_max))[-1] - target
 
-        def _solve():
-            E_lo, E_hi, _ = solvers.expand_bracket(
-                _res, -1e-4 / M, zero, k, w, mu_r, M, target, max_expansions=20, direction="left"
-            )
-            return solvers.bracketed(_res, E_lo, E_hi, k, w, mu_r, M, target, xtol=1e-12, max_steps=100)[0]
+    def solve():
+        E_lo, E_hi, _ = solvers.expand_bracket(
+            residual, -1e-4 / M, zero, *args, max_expansions=20, direction="left"
+        )
+        return solvers.bracketed(residual, E_lo, E_hi, *args, xtol=1e-12, max_steps=100)[0]
 
-        return jax.lax.cond(_lam_max(zero, k, w, mu_r, M) <= target, lambda: zero, _solve)
-
-    return threshold, binding_energy
+    return jax.lax.cond(residual(zero, *args) <= 0.0, lambda: zero, solve)
 
 
 def efimov_trimer_threshold(
@@ -433,9 +392,7 @@ def efimov_trimer_threshold(
         )
     Lambda, M = float(grid.cutoff), float(M_over_m) * float(m)
     mu_r = (float(m) * M) / (float(m) + M)
-    lam_max_j, vec_j = _efimov_kernels(None if l_max is None else int(l_max))[0](
-        grid.k, grid.w, jnp.asarray(mu_r, dtype=jnp.float64), jnp.asarray(M, dtype=jnp.float64)
-    )
+    lam_max_j, vec_j = _stm_threshold(grid.k, grid.w, mu_r, M, l_max)
     lam_max = float(lam_max_j)
     a_minus = float(mu_r / (2.0 * np.pi * (mu_r * Lambda / (np.pi**2) - lam_max)))
     return {
@@ -463,15 +420,7 @@ def efimov_trimer_energy(
     Lambda, M = float(grid.cutoff), float(M_over_m) * float(m)
     mu_r = (float(m) * M) / (float(m) + M)
     target = mu_r * Lambda / (np.pi**2) - mu_r / (2.0 * np.pi * float(a))
-    return float(
-        _efimov_kernels(None if l_max is None else int(l_max))[1](
-            grid.k,
-            grid.w,
-            jnp.asarray(mu_r, dtype=jnp.float64),
-            jnp.asarray(M, dtype=jnp.float64),
-            jnp.asarray(target, dtype=jnp.float64),
-        )
-    )
+    return float(_stm_binding_energy(grid.k, grid.w, mu_r, M, target, l_max))
 
 
 # ---------------------------------------------------------------------------
@@ -862,7 +811,7 @@ def _solve_bose_polaron_jit(
         "iters": it1 + it2,
         "E_p": jnp.where(converged, model.energy(phi_f, G_f, F_f), jnp.nan),
         "N_ex": jnp.where(converged, model.excitation_number(phi_f, G_f), jnp.nan),
-        "Z": jnp.where(converged, model.quasiparticle_residue_from_xi(phi_f, xi_f), 0.0),
+        "Z": jnp.where(converged, model.residue_from_xi(phi_f, xi_f), 0.0),
         "phi": phi_f,
         "xi": xi_f,
         "G": G_f,
@@ -985,57 +934,11 @@ def refine_polaron_instability_a(
     return hi_cur, res_hi
 
 
-def find_polaron_instability_a(
-    M_over_m: float,
-    n0: float,
-    a_B: float,
-    grid: SphericalMomentumGrid | None = None,
-    *,
-    l_max: int = 8,
-    m: float = 1.0,
-    a_start: float = -0.1,
-    a_min: float = -20.0,
-    coarse_step: float = 0.2,
-    refine_steps: int = 6,
-) -> dict[str, float | SolveResult | None]:
-    r"""Locate the polaronic instability $a^*(n_0)$ by warm-started continuation + bisection refinement."""
-    a_cur, prev_state, last_ok, last_a = float(a_start), None, None, float(a_start)
-    while a_cur >= a_min:
-        res = solve_bose_polaron(M_over_m, a_cur, n0, a_B, grid, l_max=l_max, m=m, init=prev_state)
-        if not res.converged:
-            break
-        prev_state, last_ok, last_a = res.value, res, a_cur
-        a_cur -= coarse_step
-    if last_ok is None:
-        return {"a_star": float("nan"), "last_stable": None}
-
-    hi, lo = last_a, float(max(a_min, last_a - coarse_step))
-    if refine_steps <= 0 or hi <= lo:
-        return {"a_star": hi, "last_stable": last_ok}
-
-    best_a, refined_res = refine_polaron_instability_a(
-        M_over_m,
-        n0,
-        a_B,
-        grid,
-        hi=hi,
-        lo=lo,
-        init=prev_state,
-        l_max=l_max,
-        max_iter=500,
-        refine_steps=refine_steps,
-        tol=1e-8,
-        m=m,
-    )
-    return {"a_star": best_a, "last_stable": last_ok if refined_res is None else refined_res}
-
-
 __all__ = [
     "SphericalBosePolaron",
     "SphericalMomentumGrid",
     "efimov_trimer_energy",
     "efimov_trimer_threshold",
-    "find_polaron_instability_a",
     "refine_polaron_instability_a",
     "solve_bose_polaron",
     "solve_vacuum_cluster",

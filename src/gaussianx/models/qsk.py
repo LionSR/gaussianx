@@ -10,6 +10,7 @@ Provides:
   $O(N^3)/O(N^2)$ $2N\times 2N$ Schur free-energy descent and exact Cartan–Gibbs entropy.
 - `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`: reusable
   QSK disorder sampling and observable helpers matching `2204.02923`.
+- `optimize_thermal_product_spin`: Weiss mean field at finite temperature.
 - `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`: `jit`/`vmap`-compatible
   Riemannian / Schur natural-gradient ground-state and finite-temperature solvers with
   monotone energy/free-energy step acceptance.
@@ -20,11 +21,12 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.scipy.special import entr
 
-from .. import dynamics, minimizers
+from .. import dynamics, minimizers, solvers
 from copy import replace
 from ..geometry import spin_cartan
-from ..geometry.manifolds import retract_bloch
+from ..geometry.manifolds import retract_bloch, retract_su2
 from ..group import su2
 from ..results import SolveResult
 from ..vqs import EnergyState
@@ -32,7 +34,7 @@ from ..vqs import EnergyState
 
 def _rotate_cartan_moments(c: Array, s_plus: Array, M: Array, w: Array) -> tuple[Array, Array]:
     m_vec, C, _, _, _, _, _ = spin_cartan.body_moments(c, s_plus, M)
-    R = spin_cartan.su2_to_so3(w)
+    R = su2.su2_to_so3(w)
     m_lab = jnp.einsum("nab,nb->na", R, m_vec)
     C_lab = jnp.einsum("iac,ijcd,jbd->ijab", R, C, R)
     return m_lab, C_lab
@@ -108,8 +110,8 @@ class ChartBState(EnergyState):
         E, (g_u, g_omega, g_M_raw) = jax.value_and_grad(loss, argnums=(0, 1, 2))(
             zero_u, zero_w, zero_M
         )
-        # Note: in M_p = M + 0.5(dM + dM^T), varying independent pair M_{pq} (p<q) shifts BOTH
-        # (p,q) and (q,p) by dM_{pq}, so dE/dM_{pq} = g_M_raw[p,q] + g_M_raw[q,p] = 2 * sym(g_M_raw)!
+        # Note: in M_p = M + 0.5(dM + dM^T), varying independent pair M_{pq} (p<q) shifts both
+        # (p,q) and (q,p) by dM_{pq}, so dE/dM_{pq} = g_M_raw[p,q] + g_M_raw[q,p] = 2 * sym(g_M_raw)
         g_M = g_M_raw + g_M_raw.T
         g_M = jnp.where(jnp.eye(N, dtype=bool), 0.0, g_M)
         return E, g_u, g_omega, g_M
@@ -143,7 +145,7 @@ class ChartBState(EnergyState):
 
     def retract(self) -> "ChartBState":
         phi_r = self.phi / jnp.linalg.norm(self.phi, axis=-1, keepdims=True)
-        w_r = su2.retract_su2(self.w)
+        w_r = retract_su2(self.w)
         M_r = 0.5 * (self.M + self.M.T)
         M_r = jnp.where(jnp.eye(self.phi.shape[0], dtype=bool), 0.0, M_r)
         return ChartBState(phi_r, w_r, M_r, self.eps_v, self.lam_local)
@@ -186,7 +188,7 @@ class ThermalChartBState(EnergyState):
 
     def moments(self) -> tuple[Array, Array]:
         r_mag = jnp.tanh(0.5 * self.lam)
-        R_u = spin_cartan.su2_to_so3(self.u)
+        R_u = su2.su2_to_so3(self.u)
         r_vec = r_mag[:, None] * R_u[:, :, 2]
         c = r_vec[:, 2]
         s_plus = 0.5 * (r_vec[:, 0] + 1j * r_vec[:, 1])
@@ -255,7 +257,7 @@ class ThermalChartBState(EnergyState):
     def retract(self) -> "ThermalChartBState":
         M_r = jnp.where(jnp.eye(self.lam.shape[0], dtype=bool), 0.0, 0.5 * (self.M + self.M.T))
         return ThermalChartBState(
-            su2.retract_su2(self.u), self.lam, su2.retract_su2(self.w), M_r, self.eps_v, self.lam_local
+            retract_su2(self.u), self.lam, retract_su2(self.w), M_r, self.eps_v, self.lam_local
         )
 
     def retract_step(self, tangent: "ThermalChartBState", h) -> "ThermalChartBState":
@@ -410,6 +412,40 @@ def optimize_product_spin(
         adaptive=True,
     )
     return replace(sol, value=bloch_to_spinors(sol.value))
+
+
+@jax.jit
+def optimize_thermal_product_spin(
+    H, r0: Array, T: float | Array, *, mixing: float = 0.4, max_steps: int = 20000, tol: float = 1e-10
+) -> SolveResult:
+    r"""Weiss mean field: a stationary product state $\rho = \bigotimes_i \frac12 (1 + \mathbf{r}_i \cdot \boldsymbol{\sigma}_i)$ at $T > 0$.
+
+    Damped iteration of $\mathbf{r}_i = \tanh(|\mathbf{b}_i| / T)\, \mathbf{b}_i / |\mathbf{b}_i|$ in the local
+    field $\mathbf{b}_i = \mathbf{h}_i + \sum_j J_{ij} \mathbf{r}_j$, from the Bloch vectors `r0` of shape
+    `(N, 3)`. Returns a `SolveResult` whose `value` holds the Bloch vectors, `objective` the
+    free energy $F = E - T S$ and `aux` the entropy $S$.
+
+    A start on a paramagnet stays there even where it is unstable, so compare the free
+    energies of several starts.
+    """
+    scale = 1.0 if H.pauli else 0.5
+    h, J = scale * H.h, scale * scale * H.J
+
+    def field(r):
+        return h + jnp.einsum("ijab,jb->ia", J, r)
+
+    def polarize(r):
+        b = field(r)
+        b2 = jnp.sum(b * b, axis=-1, keepdims=True)
+        norm = jnp.sqrt(jnp.where(b2 > 0.0, b2, 1.0))
+        return jnp.where(b2 > 0.0, jnp.tanh(norm / T) / norm, 1.0 / T) * b
+
+    sol = solvers.fixed_point(polarize, r0, mixing=mixing, tol=tol, max_steps=max_steps)
+    r = sol.value
+    energy = -0.5 * jnp.sum((h + field(r)) * r)
+    length = jnp.minimum(jnp.linalg.norm(r, axis=-1), 1.0)
+    entropy = jnp.sum(entr(0.5 * (1.0 + length)) + entr(0.5 * (1.0 - length)))
+    return replace(sol, objective=energy - T * entropy, aux=entropy)
 
 
 @jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))

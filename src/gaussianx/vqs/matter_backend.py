@@ -20,7 +20,7 @@ from ..lattice import PeriodicLattice
 from ..transformations.displacement import WeylLangFirsov
 
 
-def _is_traced(arr: Any) -> bool:
+def is_traced(arr: Any) -> bool:
     """Return True when ``arr`` is a JAX abstract tracer (inside ``jit`` / ``vmap``)."""
     return isinstance(arr, jax.core.Tracer)
 
@@ -69,10 +69,10 @@ class EffectiveHubbardHamiltonian:
         u_arr = jnp.asarray(self.U, dtype=jnp.float64)
         return jnp.broadcast_to(u_arr, (self.n_sites,))
 
-    def expect_from_moments(self, moments: "MatterMoments") -> Array:
+    def expect_from_moments(self, moments: MatterMoments) -> Array:
         r"""Evaluate exact $\langle H_{\mathrm{eff}}^{\mathrm{el}} \rangle$ from `MatterMoments` when $\omega = 0$."""
         if self.peierls_omega is not None:
-            if not _is_traced(self.peierls_omega) and float(
+            if not is_traced(self.peierls_omega) and float(
                 jnp.max(jnp.abs(self.peierls_omega))
             ) > 1e-14:
                 raise ValueError(
@@ -106,7 +106,7 @@ class EffectiveHubbardHamiltonian:
         *,
         U: float | Array,
         A_vec: Array | None = None,
-    ) -> "EffectiveHubbardHamiltonian":
+    ) -> EffectiveHubbardHamiltonian:
         r"""Build `EffectiveHubbardHamiltonian` from `models.ngsed.effective_hamiltonian_params`.
 
         Parameters
@@ -151,7 +151,7 @@ class EffectiveHubbardHamiltonian:
         dW_x: Array | None = None,
         dW_p: Array | None = None,
         subtract_zpe: bool = True,
-    ) -> "EffectiveHubbardHamiltonian":
+    ) -> EffectiveHubbardHamiltonian:
         r"""Build `EffectiveHubbardHamiltonian` by contracting a real-space `WeylLangFirsov` boson frame.
 
         Partially contracts
@@ -191,152 +191,6 @@ class EffectiveHubbardHamiltonian:
             V_nn=jnp.asarray(V_nn, dtype=jnp.float64),
             const_shift=jnp.asarray(E_const, dtype=jnp.float64),
             peierls_omega=omega_mat,
-        )
-
-    @classmethod
-    def from_operator_sum(
-        cls,
-        op_sum: Any,
-        n_sites: int,
-    ) -> "EffectiveHubbardHamiltonian":
-        r"""Canonicalize a spinful electronic `OperatorSum` or `OperatorWord` into `EffectiveHubbardHamiltonian`.
-
-        Supports `fermion_hopping` (and `fermion_quadratic`), `hubbard_onsite`,
-        `fermion_density_density` (both site-summed `(N, N)` and spin-orbital
-        `(2*N, 2*N)` in gaussianx down-then-up order), `constant`, and `factor` wrappers.
-        """
-        N = int(n_sites)
-        if hasattr(op_sum, "terms"):
-            terms = op_sum.terms
-            const_shift = jnp.asarray(op_sum.constant, dtype=jnp.float64)
-        else:
-            terms = (op_sum,)
-            const_shift = jnp.asarray(0.0, dtype=jnp.float64)
-
-        t_mat: Array = jnp.zeros((N, N), dtype=jnp.float64)
-        U_vec: Array = jnp.zeros((N,), dtype=jnp.float64)
-        h_n: Array = jnp.zeros((N,), dtype=jnp.float64)
-        V_nn: Array = jnp.zeros((N, N), dtype=jnp.float64)
-
-        def _accumulate(word: Any, scale: Any = 1.0) -> None:
-            nonlocal t_mat, U_vec, h_n, V_nn, const_shift
-
-            kind = word.kind
-            if kind == "factor":
-                inner = word.aux["word"]
-                factor_scale = scale * word.coeff
-                if hasattr(inner, "terms"):
-                    const_shift = const_shift + factor_scale * jnp.asarray(
-                        inner.constant, dtype=jnp.float64
-                    )
-                    for sub in inner.terms:
-                        _accumulate(sub, factor_scale)
-                else:
-                    _accumulate(inner, factor_scale)
-                return
-
-            if getattr(word, "twist", None) is not None:
-                raise ValueError(
-                    f"Twisted OperatorWord ({kind!r}) cannot be canonicalized into EffectiveHubbardHamiltonian."
-                )
-
-            if kind == "constant":
-                const_shift = const_shift + jnp.real(scale * jnp.asarray(word.coeff))
-                return
-
-            if kind == "fermion_hopping":
-                M = jnp.asarray(word.coeff) * scale
-                if M.shape == (N, N):
-                    M_site = M
-                elif M.shape == (2 * N, 2 * N):
-                    M_dn = M[:N, :N]
-                    M_up = M[N:, N:]
-                    if not _is_traced(M):
-                        off = max(
-                            float(jnp.max(jnp.abs(M[:N, N:]))),
-                            float(jnp.max(jnp.abs(M[N:, :N]))),
-                        )
-                        if off > 1e-12:
-                            raise ValueError(
-                                "Spin-flipping fermion_hopping blocks are not supported by EffectiveHubbardHamiltonian."
-                            )
-                        if float(jnp.max(jnp.abs(M_dn - M_up))) > 1e-12:
-                            raise ValueError(
-                                "Spin-asymmetric fermion_hopping blocks are not supported by EffectiveHubbardHamiltonian."
-                            )
-                    M_site = M_dn
-                else:
-                    raise ValueError(
-                        f"Expected fermion_hopping matrix of shape ({N}, {N}) or ({2 * N}, {2 * N}), got {M.shape}."
-                    )
-                t_mat = jnp.asarray(t_mat, dtype=jnp.result_type(t_mat, M_site)) + M_site
-                return
-
-            if kind == "hubbard_onsite":
-                u_arr = jnp.real(jnp.asarray(word.coeff) * scale)
-                U_vec = U_vec + jnp.broadcast_to(u_arr, (N,))
-                return
-
-            if kind == "fermion_density_density":
-                V = jnp.real(jnp.asarray(word.coeff) * scale)
-                offset = word.aux
-                if V.shape == (N, N):
-                    V_sym = 0.5 * (V + V.T)
-                    V_nn = V_nn + V_sym
-                    if offset is not None:
-                        o = jnp.real(jnp.asarray(offset, dtype=jnp.float64))
-                        h_n = h_n + V_sym @ o
-                        const_shift = const_shift + 0.5 * jnp.sum(o * (V_sym @ o))
-                elif V.shape == (2 * N, 2 * N):
-                    V_sym = 0.5 * (V + V.T)
-                    V_dd = V_sym[:N, :N]
-                    V_uu = V_sym[N:, N:]
-                    V_du = 0.5 * (V_sym[:N, N:] + V_sym[N:, :N].T)
-                    diff_u = V_du - V_dd
-                    if not _is_traced(V_sym):
-                        if float(jnp.max(jnp.abs(V_dd - V_uu))) > 1e-12:
-                            raise ValueError(
-                                "Spin-asymmetric density-density interaction (V_dd != V_uu) "
-                                "is not supported by EffectiveHubbardHamiltonian."
-                            )
-                        off_du = diff_u - jnp.diag(jnp.diag(diff_u))
-                        if float(jnp.max(jnp.abs(off_du))) > 1e-12:
-                            raise ValueError(
-                                "Off-diagonal spin-dependent density-density interaction (V_du - V_dd not diagonal) "
-                                "is not supported by EffectiveHubbardHamiltonian."
-                            )
-                    V_nn = V_nn + V_dd
-                    U_vec = U_vec + jnp.diag(diff_u)
-                    if offset is not None:
-                        o = jnp.real(jnp.asarray(offset, dtype=jnp.float64))
-                        o_d, o_u = o[:N], o[N:]
-                        if not _is_traced(o) and float(jnp.max(jnp.abs(o_d - o_u))) > 1e-12:
-                            raise ValueError(
-                                "Spin-asymmetric density offset is not supported by EffectiveHubbardHamiltonian."
-                            )
-                        h_n = h_n + (V_dd + V_du) @ o_d
-                        const_shift = const_shift + 0.5 * jnp.sum(o * (V_sym @ o))
-                else:
-                    raise ValueError(
-                        f"Expected fermion_density_density matrix of shape ({N}, {N}) or ({2 * N}, {2 * N}), got {V.shape}."
-                    )
-                return
-
-            raise ValueError(
-                f"Unsupported OperatorWord kind {kind!r} in EffectiveHubbardHamiltonian.from_operator_sum."
-            )
-
-        for term in terms:
-            _accumulate(term, 1.0)
-
-        V_nn = 0.5 * (V_nn + V_nn.T)
-        return cls(
-            t_mat=t_mat,
-            U=U_vec,
-            h_n=h_n,
-            V_nn=V_nn,
-            const_shift=jnp.real(const_shift),
-            peierls_omega=None,
         )
 
 
@@ -566,8 +420,14 @@ class MatterBackend(Protocol):
 
 
 __all__ = [
+    "CouplingLayer",
     "EffectiveHubbardHamiltonian",
     "MatterBackend",
     "MatterMoments",
     "PairCorrelations",
+    "SectorMatrices",
+    "SparseTerms",
+    "hubbard_couplings",
+    "is_traced",
+    "moments_from_terms",
 ]

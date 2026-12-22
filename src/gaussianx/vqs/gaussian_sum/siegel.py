@@ -51,7 +51,7 @@ def _fast_squeezed_overlap(
     qa, pa_m = jnp.split(da, 2, axis=-1)
     qb, pb_m = jnp.split(db, 2, axis=-1)
     return jnp.exp(
-        overlap._log_amplitude_from_widths(
+        overlap.log_amplitude_from_widths(
             qa, pa_m, Pa - 1j * Ka, log_Xa, qb, pb_m, Pb - 1j * Kb, log_Xb, pa, pb
         )
     )

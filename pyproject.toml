@@ -24,15 +24,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["gaussianx[arrays]", "pytest>=8", "diffrax>=0.7.2,<0.8", "qutip>=5.2"]
+test = ["gaussianx[arrays,solvers]", "pytest>=8", "qutip>=5.2"]
 solvers = ["diffrax>=0.7.2,<0.8"]
-reference = ["pfapack==1.1.1"]
 vmc = ["lrux>=0.2.2"]
 tn = ["quimb>=1.10", "cotengra>=0.7", "threadpoolctl>=3.5"]
 ed = ["netket>=3.16"]
 quspin = ["gaussianx[ed]", "quspin>=1.0"]
-figures = ["matplotlib>=3.9", "numpy>=2"]
-digitize = ["gaussianx[figures]", "pdfplumber>=0.11", "scipy>=1.14"]
+figures = ["matplotlib>=3.9"]
+digitize = ["gaussianx[figures]", "pdfplumber>=0.11"]
 arrays = ["xarray>=2025.1", "netCDF4>=1.7"]
 certify = ["python-flint>=0.9"]
 benchmarks = ["gaussianx[arrays,figures,solvers]", "pandas>=3.1", "tyro>=1.0"]
@@ -52,9 +51,12 @@ include = ["src/gaussianx", "NOTATION.md", "README.md", "LICENSE", "CITATION.cff
 target-version = "py313"
 
 [tool.ruff.lint]
-# Syntax errors, undefined names and unused variables; packages may re-export names.
-select = ["E9", "F"]
-ignore = ["F401"]
+# Syntax errors, undefined or unused names, outdated syntax, and suppressions that suppress nothing.
+select = ["E9", "F", "PIE808", "PLC0414", "RUF100", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Packages re-export names.
+"__init__.py" = ["F401"]
 
 [tool.pytest.ini_options]
 testpaths = ["test"]

@@ -17,8 +17,8 @@ from jax import Array
 from .. import dynamics
 from ..gaussian import bosons
 from ..operator.coupled import (
-    _polaron_energy as _energy,
-    _polaron_energy_sym as energy,
+    polaron_energy as _energy,
+    polaron_energy_sym as energy,
 )
 from ..vqs import BosonGaussian
 

@@ -30,7 +30,6 @@ from .spaces import (
     ProductSpace,
     SpinFock,
     _as_fock_space,
-    _space_dim,
 )
 
 

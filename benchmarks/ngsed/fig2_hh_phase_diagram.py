@@ -23,7 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.models.ngsed import PeriodicLattice
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.experiment import read_rows, write_rows
 
 from clusters import CLUSTERS, ngsed_excitation_gap, ngsed_observables, solve_ngsed_ground
@@ -35,7 +35,7 @@ def _closed_shell_twist(lattice_name: str, bc: str) -> jnp.ndarray | None:
     if bc == "pbc":
         return None
     if lattice_name == "tilted_8":
-        # Exact APBC along both T1=(2,2) and T2=(2,-2): A·T1 = π, A·T2 = π, time-reversal symmetric!
+        # Exact APBC along both T1=(2,2) and T2=(2,-2): A·T1 = π, A·T2 = π, time-reversal symmetric
         return jnp.array([0.5 * math.pi, 0.0], dtype=jnp.float64)
     return None
 

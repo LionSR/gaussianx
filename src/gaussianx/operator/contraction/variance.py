@@ -26,10 +26,10 @@ from ...vqs.gaussian_sum import (
     SymmetryProjectedState,
     project_symmetry,
 )
-from ...vqs.gaussian_sum.branches import _pairwise_map
+from ...vqs.gaussian_sum.branches import pairwise_map
 from ...vqs.gaussian_sum.projection import (
-    _apply_symmetry_perms,
-    _normalize_symmetry_weights,
+    apply_symmetry_perms,
+    normalize_symmetry_weights,
 )
 from ...vqs.slater import SpinSlater
 from ..hubbard import Hubbard
@@ -59,14 +59,14 @@ def projected_energy_variance(
     p_arr = jnp.asarray(perms, dtype=jnp.int32)
     branches = state.branches
     ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(branches)))
-    w_q = _normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
-    transformed = jax.vmap(lambda b: _apply_symmetry_perms(b, p_arr, spin_flip=spin_flip))(branches)
+    w_q = normalize_symmetry_weights(p_arr, weights, spin_flip=spin_flip, ref_dtype=ref_dtype)
+    transformed = jax.vmap(lambda b: apply_symmetry_perms(b, p_arr, spin_flip=spin_flip))(branches)
 
     def _pair_all(a, b_imgs):
         sq, hq, h2q = jax.vmap(lambda img: _overlap_h_h2_pair(operator, a, img))(b_imgs)
         return jnp.sum(w_q * sq), jnp.sum(w_q * hq), jnp.sum(w_q * h2q)
 
-    S_p, H_p, H2_p = _pairwise_map(_pair_all, branches, kets=transformed, chunk_size=chunk_size)
+    S_p, H_p, H2_p = pairwise_map(_pair_all, branches, kets=transformed, chunk_size=chunk_size)
     S_p = 0.5 * (S_p + S_p.conj().mT)
     H_p = 0.5 * (H_p + H_p.conj().mT)
     H2_p = 0.5 * (H2_p + H2_p.conj().mT)
@@ -81,66 +81,73 @@ def projected_energy_variance(
 # Exact fermionic energy variance <H^2> - <H>^2 (division-free, zero Fock basis)
 # ---------------------------------------------------------------------------
 
-def _extract_slater_canonical(
-    operator: Any, n_modes: int, dtype: jnp.dtype
-) -> tuple[Array, Array, Array]:
-    r"""Reduce a spinless fermionic operator to normal-ordered $c_0 + \sum_{ij} h_{ij} c_i^\dagger c_j + \frac{1}{2}\sum_{ij} W_{ij} c_i^\dagger c_j^\dagger c_j c_i$.
+def _normal_ordered_form(
+    operator: Any, n_modes: int, dtype: jnp.dtype, *, pairing: bool
+) -> tuple[Array, Array, Array, Array, bool]:
+    r"""Reduce a fermionic operator to one- and two-body normal-ordered coefficients.
 
-    Returns `(const, h_mat, W_mat)` where $W = W^{\mathsf{T}}$ has zero diagonal.
+    Returns `(const, h, Delta, W, has_W)` for
+    $c_0 + \sum_{ij} h_{ij} c_i^\dagger c_j
+    + \frac{1}{2}\sum_{ij} (\Delta_{ij} c_i^\dagger c_j^\dagger + \mathrm{h.c.})
+    + \frac{1}{2}\sum_{ij} W_{ij} c_i^\dagger c_j^\dagger c_j c_i$,
+    where $W = W^{\mathsf{T}}$ has zero diagonal. With `pairing=False`, for Slater states,
+    pairing words raise and $\Delta$ holds only the anomalous blocks of Nambu matrices.
     """
     const = jnp.zeros((), dtype=dtype)
-    h_mat = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    W_mat = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    zero_diag_mask = 1.0 - jnp.eye(n_modes, dtype=dtype)
-
-    def _add_word(word: OperatorWord, c_acc: Array, h_acc: Array, w_acc: Array):
-        if word.twist is not None:
-            raise NotImplementedError(
-                f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in energy_variance."
-            )
-        kind = word.kind
-        if kind == "fermion_hopping":
-            return c_acc, h_acc + jnp.asarray(word.coeff, dtype=dtype), w_acc
-        if kind == "fermion_pairing":
-            raise NotImplementedError(
-                "Pairing OperatorWord ('fermion_pairing') does not conserve particle number "
-                "for SlaterKet energy_variance; use HFBKet."
-            )
-        if kind == "fermion_nambu":
-            c_word, h_word, _ = fermions.nambu_normal_form(jnp.asarray(word.coeff, dtype=dtype))
-            return c_acc + c_word, h_acc + h_word, w_acc
-        if kind == "fermion_density_density":
-            V = jnp.asarray(word.coeff, dtype=dtype)
-            V_sym = 0.5 * (V + V.mT)
-            v_diag = jnp.diagonal(V_sym)
-            h_new = h_acc + jnp.diag(0.5 * v_diag)
-            w_new = w_acc + V_sym * zero_diag_mask
-            c_new = c_acc
-            if word.aux is not None:
-                o = jnp.asarray(word.aux, dtype=dtype)
-                h_new = h_new + jnp.diag(V_sym @ o)
-                c_new = c_new + 0.5 * jnp.sum(o * (V @ o))
-            return c_new, h_new, w_new
-        raise NotImplementedError(
-            f"Unsupported Slater OperatorWord kind {kind!r} for energy_variance."
-        )
-
-    if isinstance(operator, OperatorWord):
-        return _add_word(operator, const, h_mat, W_mat)
-    if isinstance(operator, OperatorSum):
-        const = const + jnp.asarray(operator.constant, dtype=dtype)
-        for word in operator.terms:
-            const, h_mat, W_mat = _add_word(word, const, h_mat, W_mat)
-        return const, h_mat, W_mat
+    h = Delta = W = jnp.zeros((n_modes, n_modes), dtype=dtype)
 
     if isinstance(operator, QuadraticFermion):
-        c_quad, h_mat, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
-        const = jnp.asarray(operator.constant, dtype=dtype) + c_quad
-        return const, h_mat, W_mat
+        c_quad, h, Delta = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
+        return jnp.asarray(operator.constant, dtype=dtype) + c_quad, h, Delta, W, False
+    if isinstance(operator, Hubbard):
+        n_sites = operator.hopping.shape[0]
+        if n_modes != 2 * n_sites:
+            raise ValueError(f"Hubbard expects 2*N={2 * n_sites} spin orbitals, got {n_modes}.")
+        h = jnp.kron(jnp.eye(2, dtype=dtype), jnp.asarray(operator.hopping, dtype=dtype))
+        u_vec = jnp.broadcast_to(jnp.asarray(operator.U, dtype=dtype), (n_sites,))
+        dn, up = jnp.arange(n_sites), n_sites + jnp.arange(n_sites)
+        return const, h, Delta, W.at[dn, up].set(u_vec).at[up, dn].set(u_vec), True
 
-    raise TypeError(
-        f"Unsupported operator {type(operator).__name__} for SlaterKet energy_variance."
-    )
+    if isinstance(operator, OperatorSum):
+        const = const + jnp.asarray(operator.constant, dtype=dtype)
+        words = operator.terms
+    elif isinstance(operator, OperatorWord):
+        words = (operator,)
+    else:
+        raise TypeError(f"Unsupported operator {type(operator).__name__} for energy_variance.")
+
+    has_W = False
+    for word in words:
+        kind = word.kind
+        if word.twist is not None:
+            raise NotImplementedError(
+                f"Twisted fermionic OperatorWord ({kind!r}) is not supported in energy_variance."
+            )
+        coeff = jnp.asarray(word.coeff, dtype=dtype)
+        if kind == "fermion_hopping":
+            h = h + coeff
+        elif kind == "fermion_pairing":
+            if not pairing:
+                raise NotImplementedError(
+                    "Pairing OperatorWord ('fermion_pairing') does not conserve particle number "
+                    "for SlaterKet energy_variance; use HFBKet."
+                )
+            Delta = Delta + 0.5 * (coeff - coeff.mT)
+        elif kind == "fermion_nambu":
+            c_word, h_word, D_word = fermions.nambu_normal_form(coeff)
+            const, h, Delta = const + c_word, h + h_word, Delta + D_word
+        elif kind == "fermion_density_density":
+            V_sym = 0.5 * (coeff + coeff.mT)
+            h = h + jnp.diag(0.5 * jnp.diagonal(V_sym))
+            W = W + V_sym * (1.0 - jnp.eye(n_modes, dtype=dtype))
+            has_W = True
+            if word.aux is not None:
+                o = jnp.asarray(word.aux, dtype=dtype)
+                h = h + jnp.diag(V_sym @ o)
+                const = const + 0.5 * jnp.sum(o * (coeff @ o))
+        else:
+            raise NotImplementedError(f"Unsupported OperatorWord kind {kind!r} for energy_variance.")
+    return const, h, Delta, W, has_W
 
 
 def _slater_htilde2_fast(tr: transition.SlaterTransition, h: Array, W: Array) -> Array:
@@ -209,7 +216,7 @@ def _slater_htilde2_singular(tr: transition.SlaterTransition, h: Array, W: Array
     if n_occ == 0:
         return jnp.zeros((), dtype=dtype)
 
-    tr = transition._ensure_slater_svd(tr)
+    tr = transition.ensure_slater_svd(tr)
     Ua = tr.U_a_bio.astype(dtype)
     Ub = tr.U_b_bio.astype(dtype)
     s = tr.singular_vals.astype(dtype)
@@ -321,7 +328,7 @@ def _slater_h_h2_pair(
 ) -> tuple[Array, Array, Array]:
     r"""Return exact `(S_ab, <a|H|b>, <a|H^2|b>)` for two `SlaterKet` branches."""
     rdtype_in = jnp.finfo(jnp.result_type(branch_a.orbitals, branch_b.orbitals)).dtype
-    tr = transition._slater_transition_impl(
+    tr = transition.slater_transition(
         branch_a.orbitals,
         branch_b.orbitals,
         max_cond=5.0 if rdtype_in == jnp.float64 else 3.0,
@@ -379,7 +386,7 @@ def _spin_sector_h2_moments(tr: transition.SlaterTransition, h: Array):
     if n_occ < 2:
         return s, t1, t2_1b, n1, tn_1b, n2_1b
 
-    well_cond = transition._slater_transition_well_cond(tr)
+    well_cond = transition.slater_transition_well_cond(tr)
 
     def _fast_2b(args):
         tr_, h_ = args
@@ -396,12 +403,12 @@ def _spin_sector_h2_moments(tr: transition.SlaterTransition, h: Array):
 
     def _sing_2b(args):
         tr_, h_ = args
-        tr_s = transition._ensure_slater_svd(tr_)
+        tr_s = transition.ensure_slater_svd(tr_)
         Ua = tr_s.U_a_bio.astype(dtype)
         Ub = tr_s.U_b_bio.astype(dtype)
         Ua_c = Ua.conj()
         phi = tr_s.phase.astype(dtype)
-        _, c2, _, _, _ = pfaffian._excl_prods_1_2(tr_s.singular_vals.astype(dtype))
+        _, c2, _, _, _ = pfaffian.complementary_products(tr_s.singular_vals.astype(dtype))
         w2 = phi * c2
 
         h_tilde = Ua_c.T @ (h_ @ Ub)
@@ -467,97 +474,11 @@ def _spin_slater_to_slater_ket(branch: SpinSlater) -> SlaterKet:
     return SlaterKet(orbitals=jnp.concatenate((top, bot), axis=-2))
 
 
-def _extract_hfb_canonical(
-    operator: Any, n_modes: int, dtype: jnp.dtype
-) -> tuple[Array, Array, Array, Array, bool]:
-    r"""Reduce a fermionic operator on `HFBKet` to `(const, h_mat, Delta_mat, W_mat, has_W)`."""
-    const = jnp.zeros((), dtype=dtype)
-    h_mat = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    Delta = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    W_mat = jnp.zeros((n_modes, n_modes), dtype=dtype)
-    has_W = False
-    zero_diag_mask = 1.0 - jnp.eye(n_modes, dtype=dtype)
-
-    def _add_word(word: OperatorWord, c_acc, h_acc, d_acc, w_acc, hw):
-        if word.twist is not None:
-            raise NotImplementedError(
-                f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in energy_variance."
-            )
-        kind = word.kind
-        if kind == "fermion_hopping":
-            return c_acc, h_acc + jnp.asarray(word.coeff, dtype=dtype), d_acc, w_acc, hw
-        if kind == "fermion_pairing":
-            D = jnp.asarray(word.coeff, dtype=dtype)
-            D_skew = 0.5 * (D - D.mT)
-            return c_acc, h_acc, d_acc + D_skew, w_acc, hw
-        if kind == "fermion_nambu":
-            c_word, h_word, D_skew = fermions.nambu_normal_form(
-                jnp.asarray(word.coeff, dtype=dtype)
-            )
-            return c_acc + c_word, h_acc + h_word, d_acc + D_skew, w_acc, hw
-        if kind == "fermion_density_density":
-            V = jnp.asarray(word.coeff, dtype=dtype)
-            V_sym = 0.5 * (V + V.mT)
-            v_diag = jnp.diagonal(V_sym)
-            h_new = h_acc + jnp.diag(0.5 * v_diag)
-            w_new = w_acc + V_sym * zero_diag_mask
-            c_new = c_acc
-            if word.aux is not None:
-                o = jnp.asarray(word.aux, dtype=dtype)
-                h_new = h_new + jnp.diag(V_sym @ o)
-                c_new = c_new + 0.5 * jnp.sum(o * (V @ o))
-            return c_new, h_new, d_acc, w_new, True
-        raise NotImplementedError(
-            f"Unsupported HFB OperatorWord kind {kind!r} for energy_variance."
-        )
-
-    if isinstance(operator, OperatorWord):
-        return _add_word(operator, const, h_mat, Delta, W_mat, has_W)
-    if isinstance(operator, OperatorSum):
-        const = const + jnp.asarray(operator.constant, dtype=dtype)
-        for word in operator.terms:
-            const, h_mat, Delta, W_mat, has_W = _add_word(
-                word, const, h_mat, Delta, W_mat, has_W
-            )
-        return const, h_mat, Delta, W_mat, has_W
-
-    if isinstance(operator, QuadraticFermion):
-        c_quad, h_mat, Delta = fermions.nambu_normal_form(jnp.asarray(operator.H_f, dtype=dtype))
-        const = jnp.asarray(operator.constant, dtype=dtype) + c_quad
-        return const, h_mat, Delta, W_mat, False
-    if isinstance(operator, Hubbard):
-        n_sites = operator.hopping.shape[0]
-        if n_modes != 2 * n_sites:
-            raise ValueError(
-                f"Hubbard expects 2*N={2 * n_sites} spin orbitals on HFBKet, got {n_modes}."
-            )
-        t_arr = jnp.asarray(operator.hopping, dtype=dtype)
-        z = jnp.zeros((n_sites, n_sites), dtype=dtype)
-        h_mat = jnp.concatenate(
-            (jnp.concatenate((t_arr, z), axis=-1), jnp.concatenate((z, t_arr), axis=-1)),
-            axis=-2,
-        )
-        u_vec = jnp.broadcast_to(jnp.asarray(operator.U, dtype=dtype), (n_sites,))
-        idx = jnp.arange(n_sites)
-        W_mat = (
-            jnp.zeros((n_modes, n_modes), dtype=dtype)
-            .at[idx, n_sites + idx]
-            .set(u_vec)
-            .at[n_sites + idx, idx]
-            .set(u_vec)
-        )
-        return const, h_mat, Delta, W_mat, True
-
-    raise TypeError(
-        f"Unsupported operator {type(operator).__name__} for HFBKet energy_variance."
-    )
-
-
 def _hfb_single_h_h2(operator: Any, branch: HFBKet) -> tuple[Array, Array, Array]:
     r"""Exact single-branch `(1, E_0, E_0^2 + Var(H))` for `HFBKet` via Bogoliubov $H^{20}, H^{40}$."""
     n = branch.n_modes
     dtype = jnp.result_type(branch.U, branch.V, *(jax.tree.leaves(operator)))
-    const, h_mat, Delta, W_mat, has_W = _extract_hfb_canonical(operator, n, dtype)
+    const, h_mat, Delta, W_mat, has_W = _normal_ordered_form(operator, n, dtype, pairing=True)
 
     U = jnp.asarray(branch.U, dtype=dtype)
     V = jnp.asarray(branch.V, dtype=dtype)
@@ -596,8 +517,8 @@ def _hfb_single_h_h2(operator: Any, branch: HFBKet) -> tuple[Array, Array, Array
         K = 0.5 * jnp.einsum("iad,ibc->abcd", A, WA)  # (N, N, N, N)
         H40 = jnp.zeros_like(K)
         with jax.ensure_compile_time_eval():
-            signs = low_rank.permutation_parity(jnp.asarray(pfaffian._PERMS4)).tolist()
-        for sgn, perm in zip(signs, pfaffian._PERMS4):
+            signs = low_rank.permutation_parity(jnp.asarray(pfaffian.PERMS4)).tolist()
+        for sgn, perm in zip(signs, pfaffian.PERMS4):
             H40 = H40 + sgn * K.transpose(perm)
         var_4qp = (1.0 / 24.0) * jnp.sum(H40.real * H40.real + H40.imag * H40.imag)
 
@@ -613,7 +534,7 @@ def _hfb_quadratic_h_h2_pair(
     n = branch_a.n_modes
     tr = transition.hfb_transition(branch_a.U, branch_a.V, branch_b.U, branch_b.V)
     dtype = jnp.result_type(tr.overlap, *(jax.tree.leaves(operator)))
-    const, h_mat, Delta, _, has_W = _extract_hfb_canonical(operator, n, dtype)
+    const, h_mat, Delta, _, has_W = _normal_ordered_form(operator, n, dtype, pairing=True)
     if has_W:
         raise NotImplementedError(
             "Interacting H^2 transition elements across distinct HFBKet branches are not yet "
@@ -653,7 +574,7 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
         dtype = jnp.result_type(
             branch_a.orbitals, branch_b.orbitals, *(jax.tree.leaves(operator))
         )
-        const, h_mat, W_mat = _extract_slater_canonical(operator, branch_a.n_modes, dtype)
+        const, h_mat, _, W_mat, _ = _normal_ordered_form(operator, branch_a.n_modes, dtype, pairing=False)
         return _slater_h_h2_pair(branch_a, branch_b, const, h_mat, W_mat)
 
     if isinstance(branch_a, SpinSlater) and isinstance(branch_b, SpinSlater):
@@ -711,7 +632,7 @@ def _overlap_h_h2_pair(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Arr
             # General 2N-mode spin-conserving OperatorSum: embed into 2N-mode SlaterKet
             sa = _spin_slater_to_slater_ket(branch_a)
             sb = _spin_slater_to_slater_ket(branch_b)
-            const, h_mat, W_mat = _extract_slater_canonical(operator, 2 * n_sites, dtype)
+            const, h_mat, _, W_mat, _ = _normal_ordered_form(operator, 2 * n_sites, dtype, pairing=False)
             return _slater_h_h2_pair(sa, sb, const, h_mat, W_mat)
 
         raise TypeError(
@@ -738,7 +659,7 @@ def hamiltonian_squared_matrix(
     Returns exact `(M, M)` matrices $S_{ab} = \langle a | b \rangle$,
     $H_{ab} = \langle a | H | b \rangle$, and $(H^2)_{ab} = \langle a | H^2 | b \rangle$.
     """
-    S_mat, H_mat, H2_mat = _pairwise_map(
+    S_mat, H_mat, H2_mat = pairwise_map(
         lambda a, b: _overlap_h_h2_pair(operator, a, b),
         state.branches,
         chunk_size=chunk_size,

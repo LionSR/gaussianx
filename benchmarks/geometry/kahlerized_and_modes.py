@@ -147,7 +147,7 @@ def run_part_a_4d(*, dt: float = 0.002, stride: int = 10) -> dict:
     defect = float(kahler_defect(geom.metric, geom.symplectic))
     np.testing.assert_allclose(defect, np.tanh(2.0 * R_NK) ** 2, atol=1e-14)
 
-    # Verify GL(4) coordinate invariance for ALL THREE principles (lagrangian, mclachlan, kahlerized)
+    # Verify GL(4) coordinate invariance for all three principles (lagrangian, mclachlan, kahlerized)
     dE0 = jax.grad(lambda zt: H.energy(PartialKahlerState(zt, r=R_NK)))(st0.zt)
     fim0 = st0.imaginary_force(H)
     rng = np.random.default_rng(7)
@@ -197,7 +197,7 @@ def run_part_a_4d(*, dt: float = 0.002, stride: int = 10) -> dict:
     # 2. Particle number conservation for exact and mclachlan; violation for lagrangian and kahlerized
     assert np.max(np.abs(trajs["mclachlan"][2] - N0)) < 1e-11
     assert np.ptp(trajs["lagrangian"][2]) > 0.20
-    # 3. Kählerized freezes the non-Kähler sector (c < 1) identically while evolving Kähler sector!
+    # 3. Kählerized freezes the non-Kähler sector (c < 1) identically while evolving Kähler sector
     assert np.max(np.abs(trajs["kahlerized"][0][:, 2:] - ZT0_4D[2:])) < 1e-14
     assert np.ptp(trajs["kahlerized"][0][:, 0]) > 1.0
     # 4. All three variational principles diverge cleanly from each other
@@ -331,7 +331,7 @@ def compute_linear_response_crosscheck(
     eb, ef = tangent.quasiparticle_energies(H, state)
     qp_w = np.sort(np.array([float(eb[0]), 2.0 * float(eb[0]), float(jnp.sum(ef))]))
 
-    # Covector dV for V = x = Δ_R[0] (matching lin.state's complex Gamma_f dtype!)
+    # Covector dV for V = x = Δ_R[0] (matching lin.state's complex Gamma_f dtype)
     cov_x = vqs.ProductGaussian(
         vqs.BosonGaussian(jnp.array([1.0, 0.0], dtype=jnp.float64), jnp.zeros((2, 2), dtype=jnp.float64)),
         vqs.FermionGaussian(jnp.zeros_like(lin.state.fermions.Gamma_f)),

@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import driver, plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.experiment import read_rows, write_rows
 
@@ -44,7 +44,7 @@ def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np
     t_start = time.perf_counter()
 
     # Use odd L (e.g. L = 63 -> 64 folded sites, or L = 151 -> 152 folded / 303 unfolded sites;
-    # boundary reflection arrives at t ~ L / t_h >> t_max = 20..30!).
+    # boundary reflection arrives at t ~ L / t_h >> t_max = 20..30).
     H_dummy = kp.folded_kondo_chain(L, 1.0, 1.0)
     state0, sx = kp.kondo_fermi_sea_seed(H_dummy.h_bath)
     assert abs(float(H_dummy.impurity_mz(state0)) - 1.0) < 1e-12
@@ -70,7 +70,7 @@ def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np
             L, 2.0 * math.pi * j_perp, 2.0 * math.pi * j_par, sigma_x_imp=sx
         )
         n_steps = int(round(t_max / dt))
-        _, series = kp.evolve_parity_quench(H, state0, dt, n_steps, obs_mz_energy, stride=stride)
+        _, series = driver.RealTime(H, state0, dt=dt).trajectory(n_steps, obs_mz_energy, stride=stride)
         arr = np.asarray(series)
         times = np.arange(len(arr)) * (dt * stride)
         mz = arr[:, 0]
@@ -110,8 +110,8 @@ def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np
         )
         n_steps = int(round(t_max / dt))
         if record_map:
-            _, (mz_j, en_j, chiz_j) = kp.evolve_parity_quench(
-                H, state0, dt, n_steps, obs_mz_energy_chiz, stride=stride
+            _, (mz_j, en_j, chiz_j) = driver.RealTime(H, state0, dt=dt).trajectory(
+                n_steps, obs_mz_energy_chiz, stride=stride
             )
             mz = np.asarray(mz_j)
             energy = np.asarray(en_j)
@@ -119,7 +119,7 @@ def run_calculations(L: int = 63) -> tuple[list[dict[str, object]], dict[str, np
             times = np.arange(len(mz)) * (dt * stride)
             map_data = {"t": times, "sites": np.arange(chiz_map.shape[1]), "chi_z": chiz_map}
         else:
-            _, series = kp.evolve_parity_quench(H, state0, dt, n_steps, obs_mz_energy, stride=stride)
+            _, series = driver.RealTime(H, state0, dt=dt).trajectory(n_steps, obs_mz_energy, stride=stride)
             arr = np.asarray(series)
             mz = arr[:, 0]
             energy = arr[:, 1]

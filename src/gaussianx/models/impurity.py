@@ -17,8 +17,8 @@ from copy import replace
 from .. import dynamics, solvers
 from ..gaussian import bosons
 from ..operator.coupled import (
-    _spin_boson_energy_terms as _energy_terms,
-    _spin_boson_fields as fields,
+    spin_boson_energy_terms as _energy_terms,
+    spin_boson_fields as fields,
 )
 
 State = tuple[Array, Array]

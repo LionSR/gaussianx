@@ -167,7 +167,7 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
 
             # 2. Exact 4097x4097 odd-lattice critical correlations (0904.4667 Fig. 3b / Corr.pdf)
             # Note: p_k is odd under k -> -k, so ifft2(p_k) is purely imaginary (i.e. |ifft2(p_k)| = |ifft2(i p_k).real|);
-            # q_k is even under k -> -k, so ifft2(q_k) is purely real!
+            # q_k is even under k -> -k, so ifft2(q_k) is purely real
             N = task.n_corr
             k = 2.0 * np.pi * np.arange(N, dtype=np.float64) / N
             kx, ky = np.meshgrid(k, k, indexing="ij")

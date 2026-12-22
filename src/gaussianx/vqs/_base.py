@@ -63,13 +63,6 @@ def state_gradient(state, H, T=None):
     return jax.grad(objective)(state)
 
 
-# Internal compatibility aliases kept for downstream modules and open PRs.
-_EnergyState = EnergyState
-_PureState = PureState
-_ProjectedFlow = ProjectedFlow
-_gradient = state_gradient
-
-
 def boson_fields(grad):
     r"""Mean and covariance fields $(2\,\partial E/\partial \Delta_R,\, 4\mathrm{sym}(\partial E/\partial \Gamma_b))$ from an energy gradient."""
     G = grad.Gamma_b

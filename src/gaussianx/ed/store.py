@@ -27,10 +27,18 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Literal
 
+import jax
 import msgspec
 import numpy as np
 
 from ..experiment import Choice, Config, Run, cache_or_run, data_root
+from ..lattice import PeriodicLattice, rectangular_hopping
+from ..operator.hubbard import Hubbard as HubbardOperator
+from ..operator.spin import SpinHamiltonian
+from ..operator.terms import fermion_density_density_word, fermion_quadratic_word
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian
+from .quspin_bridge import QuSpinEDBackend, basis_occupations, quspin_ground_state, to_quspin_hamiltonian
+from .symmetry import plan
 
 Boundary = Literal["periodic", "open"]
 
@@ -281,13 +289,6 @@ class ExactResult:
 
 def _hamiltonian(problem: Problem) -> Any:
     """Build the problem's Hamiltonian with the library operators."""
-    import jax
-
-    from ..lattice import rectangular_hopping
-    from ..operator.hubbard import Hubbard as HubbardOperator
-    from ..operator.spin import SpinHamiltonian
-    from ..operator.terms import fermion_density_density_word, fermion_quadratic_word
-
     model, lattice = problem.model, problem.lattice
     with jax.enable_x64():
         if isinstance(model, Hubbard):
@@ -312,8 +313,6 @@ def _symmetric_lattice(problem: Problem) -> Any:
     )
     if not usable:
         return None
-    from ..lattice import PeriodicLattice
-
     return PeriodicLattice.chain(*lattice.shape) if lattice.kind == "chain" else PeriodicLattice.square(*lattice.shape)
 
 
@@ -326,8 +325,6 @@ def _degeneracy(levels: np.ndarray, weights: np.ndarray | None = None) -> int:
 
 def _double_occupancy(basis: Any, psi: np.ndarray) -> float:
     """Mean of $\\langle n_{i\\downarrow} n_{i\\uparrow} \\rangle$ over sites in a fermion basis."""
-    from .quspin_bridge import basis_occupations
-
     occ = basis_occupations(basis)
     n = occ.shape[1] // 2
     return float(np.abs(psi) ** 2 @ (occ[:, :n] * occ[:, n:]).mean(axis=1))
@@ -341,18 +338,11 @@ def _backend(n_sites: int, n_dn: int, n_up: int, sectors: tuple) -> Any:
     nearly all of a large solve (about 900 s of 950 s per block of the half-filled 4 x 4 square).
     One backend is kept, holding the matrices of its sectors until a different geometry is solved.
     """
-    from .quspin_bridge import QuSpinEDBackend
-
     return QuSpinEDBackend(n_sites, n_dn, n_up, sectors=sectors)
 
 
 def _solve_blocks(problem: Problem, lattice: Any) -> tuple[dict, dict]:
     """Ground state of a Hubbard problem over the symmetry blocks of `plan`."""
-    import jax
-
-    from ..vqs.matter_backend import EffectiveHubbardHamiltonian
-    from .symmetry import plan
-
     model, s = problem.model, problem.sector
     counts = (s.n_dn, s.n_up)
     with jax.enable_x64():
@@ -383,8 +373,6 @@ def _solve_blocks(problem: Problem, lattice: Any) -> tuple[dict, dict]:
 
 def _solve_full(problem: Problem) -> tuple[dict, dict]:
     """Solve in the whole sector at fixed particle numbers or $S^z$, without spatial symmetries."""
-    from .quspin_bridge import quspin_ground_state, to_quspin_hamiltonian
-
     s, target, n = problem.sector, problem.target, problem.lattice.n_sites
     if isinstance(problem.model, Hubbard):
         kwargs: dict[str, Any] = {"n_particles": None if s.n_dn is None else (s.n_dn, s.n_up)}
@@ -517,6 +505,7 @@ __all__ = [
     "Problem",
     "Sector",
     "Spectrum",
+    "SpinlessTV",
     "Target",
     "Thermal",
     "exact",

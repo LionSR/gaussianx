@@ -287,16 +287,14 @@ def density(page):
             rows[i, j] = dict(V_t=trap, h=i, v=j, **read((x, y), i, j))
         if len(rows) != 100:
             raise ValueError("Missing or repeated lattice sites")
-        for key in sorted(rows):
-            yield rows[key]
+        yield from (rows[key] for key in sorted(rows))
 
 
 def frames(page):
     boxes = [r for r in page.rects if r["width"] > 100][2::2]
     if len(boxes) != 4:
         raise ValueError("Expected four panels")
-    for vt, box in zip(TRAPS, boxes, strict=True):
-        yield vt, box
+    yield from zip(TRAPS, boxes, strict=True)
 
 
 def palette(page):

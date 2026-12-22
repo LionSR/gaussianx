@@ -10,9 +10,9 @@ import jax.numpy as jnp
 from jax import Array
 
 from copy import replace
-from ..geometry.krylov import _build_tridiag, _lanczos_reorth
+from ..geometry.krylov import tridiagonal, lanczos_reorth
 from ..geometry.tangent import real_chart
-from ..solvers import SolveResult
+from ..results import SolveResult
 from ._base import ManifoldProblem
 
 _LANCZOS_STEPS = 30
@@ -56,11 +56,11 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
         return (gradient(h * v) - gradient(-h * v)) / (2 * h)
 
     start = jax.random.normal(jax.random.PRNGKey(0), zero.shape, zero.dtype)
-    V, alphas, betas, _ = _lanczos_reorth(hessian, start, min(steps, zero.size))
+    V, alphas, betas, _ = lanczos_reorth(hessian, start, min(steps, zero.size))
     # The rows after a breakdown are zero and must not add a zero eigenvalue.
     used = jnp.any(V != 0, axis=1)
     alphas = jnp.where(used, alphas, jnp.max(jnp.where(used, alphas, -jnp.inf)))
-    evals, evecs = jnp.linalg.eigh(_build_tridiag(alphas, betas))
+    evals, evecs = jnp.linalg.eigh(tridiagonal(alphas, betas))
     lowest, highest = evals[0], evals[-1]
     saddle = lowest < -10 * h * jnp.maximum(jnp.abs(lowest), jnp.abs(highest))
     return Curvature(lowest, highest, evecs[:, 0] @ V, saddle)

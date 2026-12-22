@@ -30,6 +30,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
+from ..geometry.manifolds import symplectic_inverse
 from . import _batch, bosons, fermions, overlap, pfaffian
 
 # ---------------------------------------------------------------------------
@@ -94,6 +95,19 @@ def complement_sites(n_modes: int, sites: tuple[int, ...] | list[int] | Array) -
     return tuple(i for i in range(n_modes) if i not in chosen)
 
 
+def restrict_covariance(Gamma: Array, sites: tuple[int, ...] | list[int] | Array) -> Array:
+    r"""Restrict a covariance in blocked doubled order to subsystem `sites`.
+
+    The reduced Gaussian state $\rho_A$ keeps the `(..., 2*|A|, 2*|A|)` subblock of
+    $\Gamma_b$ in $(x, p)$ order, of the Nambu covariance
+    $\Gamma_f = \langle C C^\dagger \rangle_G$ in $(c, c^\dagger)$ order, and of the
+    Majorana covariance $\Gamma_m$ (`arXiv:2010.15518`, Propositions 12–13).
+    Leading batch axes are preserved.
+    """
+    idx2 = bosons.blocked_indices(Gamma.shape[-1] // 2, sites)
+    return Gamma[..., idx2, :][..., :, idx2]
+
+
 def restrict_boson_covariance(
     Delta_R: Array,
     Gamma_b: Array,
@@ -101,32 +115,10 @@ def restrict_boson_covariance(
 ) -> tuple[Array, Array]:
     r"""Restrict bosonic $(\Delta_R, \Gamma_b)$ in blocked $(x, p)$ order to subsystem `sites`.
 
-    Implements Proposition 13 of Hackl & Bianchi (`arXiv:2010.15518`): the reduced
-    Gaussian state $\rho_A = \mathrm{Tr}_B |J, z\rangle\langle J, z|$ has moments
-    $(\Delta_A, \Gamma_A)$ given by the $(x_A, p_A)$ subblocks. Leading batch axes are preserved.
+    Implements Proposition 13 of Hackl & Bianchi (`arXiv:2010.15518`) for
+    $\rho_A = \mathrm{Tr}_B |J, z\rangle\langle J, z|$. Leading batch axes are preserved.
     """
-    idx2 = bosons.blocked_indices(Gamma_b.shape[-1] // 2, sites)
-    return Delta_R[..., idx2], Gamma_b[..., idx2, :][..., :, idx2]
-
-
-def restrict_fermion_covariance(
-    Gamma_f: Array,
-    sites: tuple[int, ...] | list[int] | Array,
-) -> Array:
-    r"""Restrict fermionic Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle_G$ to subsystem `sites`.
-
-    Extracts the blocked $(c_A, c_A^\dagger)$ submatrix of shape `(..., 2*|A|, 2*|A|)`
-    (`arXiv:2010.15518`, Propositions 12–13). Leading batch axes are preserved.
-    """
-    return bosons._slice_blocked_matrix(Gamma_f, sites)
-
-
-def restrict_majorana_covariance(
-    Gamma_m: Array,
-    sites: tuple[int, ...] | list[int] | Array,
-) -> Array:
-    r"""Restrict real skew-symmetric Majorana covariance $\Gamma_m$ to subsystem `sites`."""
-    return bosons._slice_blocked_matrix(Gamma_m, sites)
+    return Delta_R[..., bosons.blocked_indices(Gamma_b.shape[-1] // 2, sites)], restrict_covariance(Gamma_b, sites)
 
 
 def williamson_decomposition(Gamma_b: Array) -> tuple[Array, Array]:
@@ -364,7 +356,7 @@ def boson_cocycle(M1: Array, M2: Array) -> Array:
     Z1 = jnp.linalg.solve(C1, D1)
     Z1 = 0.5 * (Z1 + Z1.T)
 
-    M2_inv = bosons.symplectic_inverse(M2)
+    M2_inv = symplectic_inverse(M2)
     C2i, D2i = _cd_complex_blocks(M2_inv)
     Z2 = jnp.linalg.solve(C2i, D2i)
     Z2 = 0.5 * (Z2 + Z2.T)
@@ -422,7 +414,7 @@ class MetaplecticElement:
         return 0.5 * (q + 1j * p)
 
     @classmethod
-    def identity(cls, n_modes: int, *, dtype=jnp.float64) -> "MetaplecticElement":
+    def identity(cls, n_modes: int, *, dtype=jnp.float64) -> MetaplecticElement:
         cdtype = jnp.result_type(dtype, 1j)
         return cls(
             M=jnp.eye(2 * n_modes, dtype=dtype),
@@ -437,7 +429,7 @@ class MetaplecticElement:
         *,
         alpha: Array | None = None,
         phase: complex | Array = 1.0 + 0.0j,
-    ) -> "MetaplecticElement":
+    ) -> MetaplecticElement:
         r"""Construct a pure Weyl displacement $D(\mathbf{d})$ from real $\mathbf{d} = (q, p)^{\mathsf{T}}$ or complex $\alpha = (q + i p)/2$."""
         if (d is None) == (alpha is None):
             raise ValueError("Provide exactly one of `d` or `alpha`.")
@@ -456,14 +448,10 @@ class MetaplecticElement:
         r"""Return $(\Delta_R, \Gamma_b) = (\mathbf{d}, M M^{\mathsf{T}})$ of the Gaussian state $U |0\rangle$."""
         return self.d, self.M @ self.M.T
 
-    def transform_moments(self, Delta_R: Array, Gamma_b: Array) -> tuple[Array, Array]:
-        r"""Map Gaussian moments $(\Delta_R, \Gamma_b)$ under $|\psi'\rangle = U |\psi\rangle$."""
-        return self.d + self.M @ Delta_R, self.M @ Gamma_b @ self.M.T
-
 
 def metaplectic_inverse(g: MetaplecticElement) -> MetaplecticElement:
     r"""Exact group inverse $g^{-1}$ in $H(2N) \rtimes \mathrm{Mp}(2N)$ corresponding to $U^\dagger$."""
-    M_inv = bosons.symplectic_inverse(g.M)
+    M_inv = symplectic_inverse(g.M)
     d_inv = -(M_inv @ g.d)
     return MetaplecticElement(M=M_inv, d=d_inv, phase=jnp.conj(g.phase))
 
@@ -871,7 +859,7 @@ class SpinGroupElement:
         return int(self.M.shape[-1] // 2)
 
     @classmethod
-    def identity(cls, n_modes: int, *, dtype=jnp.float64) -> "SpinGroupElement":
+    def identity(cls, n_modes: int, *, dtype=jnp.float64) -> SpinGroupElement:
         cdtype = jnp.result_type(dtype, 1j)
         eye = jnp.eye(2 * n_modes, dtype=dtype)
         return cls(M=eye, phase=jnp.asarray(1.0 + 0.0j, dtype=cdtype), T_ref=eye)
@@ -1082,8 +1070,7 @@ __all__ = [
     "metaplectic_thermal_trace",
     "metaplectic_vacuum_amplitude",
     "restrict_boson_covariance",
-    "restrict_fermion_covariance",
-    "restrict_majorana_covariance",
+    "restrict_covariance",
     "spin_change_frame",
     "spin_compose",
     "spin_from_generator",

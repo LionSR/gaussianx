@@ -5,10 +5,8 @@ named seed. A seed is a history, not a label: `order` names what the
 solve reached. Energies are per site in units of the hopping.
 """
 
-from concurrent.futures import ProcessPoolExecutor
 from copy import replace
 from itertools import pairwise, product
-from multiprocessing import get_context
 from pathlib import Path
 
 import jax
@@ -18,6 +16,7 @@ import pandas as pd
 import tyro
 
 from gaussianx import solvers
+from gaussianx.experiment import process_map
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
 from gaussianx.models.holstein import two_sublattice as two
@@ -191,8 +190,7 @@ def main(sizes: tuple[int, ...] = (), jobs: int = 1):
     """
     names = ("sizes.csv", "size_edges.csv") if sizes else ("scan.csv", "edges.csv")
     tasks = product(sizes or (10,), WINDOWS, (bool(sizes),))
-    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
-        results = list(pool.map(panel, *zip(*tasks, strict=True)))
+    results = process_map(panel, *zip(*tasks, strict=True), workers=jobs)
     for name, tables in zip(names, zip(*results, strict=True), strict=True):
         pd.concat(tables).to_csv(HERE / name, index=False, lineterminator="\n")
 

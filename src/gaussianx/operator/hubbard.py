@@ -15,6 +15,7 @@ from ..lattice import (
     site_values,
 )
 from ..vqs import CanonicalSpinSlater, CollinearGeminals, QuartetGaussian, SpinSlater
+from . import contraction
 from .quadratic import one_body_matrix
 from .terms import (
     OperatorSum,
@@ -201,9 +202,7 @@ class Hubbard(NamedTuple):
 
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False):
-            from .contraction import evaluate
-
-            return evaluate(self, state)
+            return contraction.evaluate(self, state)
         if isinstance(state, (QuartetGaussian, CollinearGeminals)):
             return state.expect_hubbard(self.hopping, self.U)
         if isinstance(state, CanonicalSpinSlater):

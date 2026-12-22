@@ -24,7 +24,6 @@ from .fock_unitary import (
     SpinControlledRotation,
     SpinSymmetricControlLayer,
 )
-from .gauge_1d import GaussLawElimination1D
 from .parity import (
     AndersonParity,
     BosonParityDecoupling,
@@ -41,7 +40,6 @@ __all__ = [
     "ComposedTransformation",
     "ConditionalWeyl",
     "Filter",
-    "GaussLawElimination1D",
     "JointFockSample",
     "LangFirsov",
     "LocalRotation",

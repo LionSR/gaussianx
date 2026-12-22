@@ -425,7 +425,7 @@ class SUnCoherent(EnergyState):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ClusterState(PureState, ProjectedFlow):
-    """Product of entangled local $d_c$-dimensional cluster kets (PRD Study B).
+    """Product of entangled local $d_c$-dimensional cluster kets.
 
     Stores complex unit vectors `psi` of shape `(N_c, d_c)` (one per cluster,
     e.g., $d_c = 4$ for entangled spin pairs) and fixed diagonal Cartan

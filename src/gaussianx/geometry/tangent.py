@@ -466,38 +466,3 @@ class TangentGeometry:
             )
             return Omega @ rhs
         raise ValueError(f"Unknown symplectic mode {mode!r}; expected 'lagrangian' or 'kahlerized'.")
-
-    def two_pass_saddle_solve(self, rhs: Array, *, rcond: float = 1e-12) -> Array:
-        r"""Coordinate-invariant two-pass symmetric saddle-point solve for $\omega x = b$.
-
-        Solves with the symmetric indefinite saddle matrix (never squaring $\kappa(S)$):
-
-        $$
-        S = \begin{pmatrix} g & -\omega \\ \omega & 0 \end{pmatrix},
-        $$
-
-        in two passes:
-
-        1. Solve $S \begin{pmatrix} r \\ x_0 \end{pmatrix} = \begin{pmatrix} -b \\ 0 \end{pmatrix}$
-           to obtain the $g$-projection of $b$ onto $\ker\omega$.
-        2. Solve $S \begin{pmatrix} x \\ \lambda \end{pmatrix} = \begin{pmatrix} 0 \\ b + g r \end{pmatrix}$.
-
-        Matches `solve_symplectic(rhs)` to machine precision even when $b \notin \mathrm{im}(\omega)$.
-        """
-        g_s = self.metric
-        w_s = self.symplectic
-        n = g_s.shape[0]
-        S = jnp.block([[g_s, -w_s], [w_s, jnp.zeros((n, n), dtype=g_s.dtype)]])
-        S_pinv = _sym_pinv_indefinite(S, rcond)
-        sol1 = S_pinv @ jnp.concatenate([-rhs, jnp.zeros(n, dtype=rhs.dtype)])
-        r = sol1[:n]
-        sol2 = S_pinv @ jnp.concatenate([jnp.zeros(n, dtype=rhs.dtype), rhs + g_s @ r])
-        return sol2[:n]
-
-
-def _sym_pinv_indefinite(S: Array, rcond: float) -> Array:
-    evals, evecs = jnp.linalg.eigh(0.5 * (S + S.T))
-    s_max = jnp.max(jnp.abs(evals), initial=0.0)
-    keep = jnp.abs(evals) > rcond * jnp.maximum(s_max, 1.0)
-    inv_e = jnp.where(keep, 1.0 / jnp.where(keep, evals, 1.0), 0.0)
-    return (evecs * inv_e[None, :]) @ evecs.T

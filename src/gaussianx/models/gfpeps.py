@@ -5,7 +5,7 @@ Reproduces and generalizes the three foundational Cirac-circle GfPEPS studies:
 1. C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac,
    *Fermionic Projected Entangled Pair States*, Phys. Rev. A **81**, 052338 (2010),
    ``arXiv:0904.4667`` (:func:`kraus_critical_gfpeps`, :func:`kraus_gapped_gfpeps`,
-   :func:`kraus_critical_asymptotics`, :func:`kraus_critical_parent_hamiltonian_k`).
+   :func:`kraus_critical_asymptotics`).
 2. T. B. Wahl, H.-H. Tu, N. Schuch, and J. I. Cirac,
    *Projected Entangled-Pair States Can Describe Chiral Topological States*,
    Phys. Rev. Lett. **111**, 236805 (2013), ``arXiv:1308.0316``
@@ -41,6 +41,7 @@ from jax import Array
 from jax.tree_util import Partial
 import numpy as np
 
+from ..fock import FermionFock, state_vector
 from ..gaussian import fermions, metaplectic
 from ..geometry.krylov import eigsh
 from ..geometry.phase import plaquette_chern_number
@@ -52,7 +53,6 @@ from ..vqs.gaussian_peps import (
     bdg_to_majorana_hamiltonian_k,
     dirac_to_majorana_hamiltonian_k,
     fiducial_cm_from_generator,
-    fhs_chern_number,
     quaternion_to_complex_matrix,
 )
 
@@ -147,32 +147,6 @@ def kraus_critical_asymptotics(
     p_val = ((1.0 - parity) / jnp.pi) * jnp.real(K)
     q_val = ((1.0 + parity) / jnp.pi) * jnp.imag(K)
     return p_val, q_val
-
-
-def kraus_critical_parent_hamiltonian_k(kx: Array, ky: Array) -> tuple[Array, Array]:
-    r"""Momentum-space parent Hamiltonian $H_{\mathrm{crit}}$ of `0904.4667` Sec. V.
-
-    Returns `(H_maj_k, h_maj_energy_k)` where `H_maj_k` is the traceless Hermitian
-    single-particle Majorana operator $-i d(\mathbf{k}) G_{\mathrm{out}}(\mathbf{k})$
-    (with dispersion $\pm |1 - \sin k_x \sin k_y|$ vanishing at the Dirac points
-    $(\pi/2, \pi/2)$ and $(3\pi/2, 3\pi/2)$) and `h_maj_energy_k` is formatted for
-    :meth:`GaussianFPEPS.bloch_energy`.
-    """
-    kx_a, ky_a = jnp.broadcast_arrays(jnp.asarray(kx, dtype=jnp.float64), jnp.asarray(ky, dtype=jnp.float64))
-    p_k = jnp.sin(kx_a) - jnp.sin(ky_a)
-    q_k = jnp.cos(kx_a) * jnp.cos(ky_a)
-    # From G_out = (1/d) [[i p, -q], [q, -i p]] with d = -1 + sin(kx) sin(ky) <= 0,
-    # H_parent = -i (-d) G_out = [[p, i q], [-i q, -p]] has eigenvalues +- (1 - sin kx sin ky) >= 0!
-    # Check: p^2 + q^2 = (sin kx - sin ky)^2 + cos^2 kx cos^2 ky = (1 - sin kx sin ky)^2!
-    cdtype = jnp.complex128
-    H = jnp.zeros(kx_a.shape + (2, 2), dtype=cdtype)
-    H = H.at[..., 0, 0].set(p_k)
-    H = H.at[..., 1, 1].set(-p_k)
-    H = H.at[..., 0, 1].set(1.0j * q_k)
-    H = H.at[..., 1, 0].set(-1.0j * q_k)
-    # In bloch_energy: E = mean(Re(tr M + i tr(M G_out))) = (1/4) mean(Re(i tr(H_maj G_out)))
-    # Since H_maj = -i |d| G_out, i tr(H_maj G_out) = |d| tr(G_out^2) = -2 |d| -> E_site = -0.5 * |d|!
-    return H, 0.25 * H
 
 
 def kraus_gapped_gfpeps(mass: float = 0.5, *, reg: float = 1e-12) -> GaussianFPEPS:
@@ -695,7 +669,7 @@ def flat_band_disorder_gap(
 
         return jax.jit(jax.vmap(_one_dense))(mus)
 
-    # Matrix-free 2D-FFT Lanczos on H_dis^2 (exact O(N^2 log N) matvec, works cleanly at N=100!)
+    # Matrix-free 2D-FFT Lanczos on H_dis^2 (exact O(N^2 log N) matvec, works cleanly at N=100)
     _, _, G_k = state.bloch_grid(lx, ly, bc_x=bc, bc_y=bc)
     H_fb_k = -1.0j * G_k
     H_fb_k = 0.5 * (H_fb_k + H_fb_k.conj().mT)  # (lx, ly, p, p)
@@ -837,10 +811,10 @@ def quaternion_gfpeps_from_chart(
     Sj = 0.5 * (X_j + X_j.T)
     Sk = 0.5 * (X_k + X_k.T)
     X_c = quaternion_to_complex_matrix(Sr, Si, Sj, Sk)  # (2m, 2m) anti-Hermitian
-    U_c = jax.scipy.linalg.expm(X_c)  # in Sp(m) subset U(2m)!
+    U_c = jax.scipy.linalg.expm(X_c)  # in Sp(m) subset U(2m)
 
     # Canonical diagonal anti-Hermitian quaternionic matrix i * diag(w_1, ..., w_m):
-    # In 2x2 complex rep, i * w_a is diag(+i w_a, -i w_a)!
+    # In 2x2 complex rep, i * w_a is diag(+i w_a, -i w_a)
     if theta is None:
         w = jnp.ones((m,), dtype=jnp.float64)
     else:
@@ -863,14 +837,13 @@ def _quaternion_chart_from_state(state: GaussianFPEPS, *, pure: bool) -> tuple:
     """Extract initial Sp(m) chart coordinates from an existing quaternionic `GaussianFPEPS` (or near-identity lift)."""
     m = 1 + state.dim * (state.chi // 2)
     # Build inverse permutation from standard (L..L, R..R, U..U, D..D) to quaternion-interleaved complex basis
-    # Check if state already satisfies M = Re(M_c) x I2 + Im(M_c) x w2:
+    # M = Re(M_c) x I2 + Im(M_c) x w2 for a quaternionic state
     M_np = np.asarray(state.M, dtype=np.float64)
     M_c_ord = M_np[0::2, 0::2] + 1.0j * M_np[0::2, 1::2]
     inv_perm = np.argsort(state.quaternion_bond_order(state.dim, state.chi))
     M_c = M_c_ord[inv_perm, :][:, inv_perm]
-    # Diagonalize -i M_c inside Sp(m) using symplectic pairs:
-    # Check if M_c is non-trivial; extract U_c such that M_c = U_c diag(+i w, -i w) U_c^dag
-    # Symplectic J = kron(I_m, [[0, 1], [-1, 0]]): U in Sp(m) satisfies U^* = J U J^T!
+    # Diagonalize -i M_c inside Sp(m) with symplectic pairs: M_c = U_c diag(+i w, -i w) U_c^dag
+    # Symplectic J = kron(I_m, [[0, 1], [-1, 0]]): U in Sp(m) satisfies U^* = J U J^T
     J_sp = np.kron(np.eye(m), np.array([[0.0, 1.0], [-1.0, 0.0]]))
     H_c = -1.0j * M_c
     H_c = 0.5 * (H_c + H_c.conj().T)
@@ -891,7 +864,7 @@ def _quaternion_chart_from_state(state: GaussianFPEPS, *, pure: bool) -> tuple:
         v_partner /= np.linalg.norm(v_partner)
         basis[:, 2 * a] = v
         basis[:, 2 * a + 1] = v_partner
-    # Logarithm of U = basis in Sp(m): via eigendecomposition of unitary U!
+    # Logarithm of U = basis in Sp(m): via eigendecomposition of unitary U
     u_vals, u_vecs = np.linalg.eig(basis)
     log_vals = 1.0j * np.angle(u_vals)
     X_c = (u_vecs * log_vals[None, :]) @ u_vecs.conj().T
@@ -1341,115 +1314,46 @@ def fock_project_gfpeps(
             [-np.kron(I_s, B_np.T), np.kron(I_s, D_np)],
         ]
     )
-    # Convert Kraus-Wahl interleaved -> NOTATION.md blocked Majorana (a1 = +c1, a2 = -c2) -> FermionGaussian!
-    from ..fock import FermionFock, state_vector
-    from ..gaussian.fermions import majorana_interleaved_to_blocked, nambu_covariance
+    # Convert Kraus-Wahl interleaved -> NOTATION.md blocked Majorana (a1 = +c1, a2 = -c2) -> FermionGaussian
+    Gamma_m = jnp.asarray(fermions.majorana_interleaved_to_blocked(Gamma_kw_tot), dtype=jnp.float64)
+    psi = state_vector(FermionGaussian(fermions.nambu_covariance(Gamma_m)), FermionFock(n_tot))
+    psi = np.asarray(psi, dtype=np.complex128)
+    states = np.arange(1 << n_tot)
 
-    Gamma_m = jnp.asarray(majorana_interleaved_to_blocked(Gamma_kw_tot), dtype=jnp.float64)
+    def majorana(vec: np.ndarray, m: int) -> np.ndarray:
+        r"""Apply the Kraus–Wahl Majorana $c_m$: $c + c^\dagger$ of mode `m // 2` for even `m`, $i(c - c^\dagger)$ for odd."""
+        bit = n_tot - 1 - m // 2
+        phase = 1.0 - 2.0 * (np.bitwise_count(states >> (bit + 1)) & 1)  # Jordan–Wigner string
+        if m % 2:
+            phase = phase * np.where((states >> bit) & 1, -1.0j, 1.0j)
+        return phase * vec[states ^ (1 << bit)]
 
-    fg_tot = FermionGaussian(nambu_covariance(Gamma_m))
-    space = FermionFock(n_tot)
-    psi = state_vector(fg_tot, space)
+    def virtual(x: int, y: int, v: int) -> int:
+        """Majorana index of virtual mode `v` at a site; legs L, R, U, D hold `chi` modes each."""
+        return 2 * (n_phys_tot + (x * ly + y) * v_dirac) + v
 
-    # Build Kraus-Wahl Majorana operators on FermionFock(n_tot):
-    # FermionFock.majorana_ops gives a1 = c + c^d, a2 = i(c^d - c), so Kraus-Wahl has c1 = +a1, c2 = -a2!
-    # Apply bond projectors matrix-free using sparse bit-flip operations? For n_tot <= 12 (dim <= 4096),
-    # matrix-free Majorana action c_m |psi> is O(dim) and takes < 1 ms even at n_tot = 14!
-    dim_h = 1 << n_tot
-    states = np.arange(dim_h, dtype=np.int64)
+    # A bond of sign s has the input covariance [Gamma_in]_{ab} = s in Bravyi's Schur complement
+    # Gamma_out = A + B (D - Gamma_in)^{-1} B^T. Its projector is (1 - i s c_a c_b) / 2, which is
+    # (1 + i c_R c_L) / 2 and (1 + i c_D c_U) / 2 of 1405.0447 Eq. (30).
+    for axis, (length, bc) in enumerate(((lx, bc_x), (ly, bc_y))[: state.dim]):
+        for x, y in np.ndindex(lx, ly):
+            neighbor = ((x + 1) % lx, y) if axis == 0 else (x, (y + 1) % ly)
+            wraps = (x, y)[axis] + 1 == length
+            sign = -1.0 if wraps and bc != "PBC" else 1.0
+            for c in range(state.chi):
+                a = virtual(x, y, 2 * axis * state.chi + c)
+                b = virtual(*neighbor, (2 * axis + 1) * state.chi + c)
+                psi = 0.5 * (psi - 1.0j * sign * majorana(majorana(psi, b), a))
 
-    def _apply_kw_majorana(vec: np.ndarray, mode_idx: int, which: int) -> np.ndarray:
-        """Apply Kraus-Wahl Majorana c_{mode_idx, which} (which=0 -> a1 = c+c^d, which=1 -> -a2 = -i(c^d-c)) in O(2^N)."""
-        bit_pos = n_tot - 1 - mode_idx
-        bit = 1 << bit_pos
-        # JW parity of modes k < mode_idx (bits strictly above bit_pos)
-        occ_before = states >> (bit_pos + 1)
-        # Fast popcount mod 2 for <= 14 bits:
-        par = occ_before ^ (occ_before >> 8)
-        par ^= par >> 4
-        par ^= par >> 2
-        par ^= par >> 1
-        jw = np.where((par & 1) == 1, -1.0, 1.0)
-        flipped = states ^ bit
-        has_occ = (states & bit) != 0
-        # c_m |n> has coeff jw when has_occ (maps state -> state^bit, so out[state^bit] += jw * vec[state])
-        # Equivalently: out[s] gets contribution from s_src = s ^ bit!
-        # Wait: (c^d + c)|n>: if n_m=0 -> c^d gives +jw|n^bit>; if n_m=1 -> c gives +jw|n^bit>.
-        # So for which=0 (c1 = c^d + c): out[s] = jw[s] * vec[s ^ bit]!
-        # For which=1 (c2 = -i(c^d - c)):
-        #   if s_src has bit=0 (s has bit=1): c^d acts -> coeff = -i * jw[s]
-        #   if s_src has bit=1 (s has bit=0): -c acts -> coeff = +i * jw[s]
-        if which == 0:
-            return jw * vec[flipped]
-        phase = np.where(has_occ, -1.0j, 1.0j)
-        return (phase * jw) * vec[flipped]
-
-    def _virt_maj(site: int, local_v_idx: int) -> tuple[int, int]:
-        dirac_idx = n_phys_tot + site * v_dirac + (local_v_idx // 2)
-        return dirac_idx, local_v_idx % 2
-
-    def _site_idx(x: int, y: int) -> int:
-        return x * ly + y
-
-    psi_np = np.asarray(psi, dtype=np.complex128)
-    chi = state.chi
-
-    # Apply exact bond projectors matching Bravyi's Schur complement Gamma_out = A + B (D - Gamma_in)^{-1} B^T:
-    # For [Gamma_in]_{a, b} = +sgn, the projected bond state |omega><omega| has CM omega = -Gamma_in
-    # (so omega^{-1} = +omega^T = -Gamma_in), i.e., P = 0.5 * (1 - i * sgn * c_a c_b) = 0.5 * (1 + i * sgn * c_b c_a),
-    # matching 1405.0447 Eq. (30) (1 + i c_R c_L) and (1 + i c_D c_U) verbatim.
-    def _project_bond(vec: np.ndarray, s1: int, v1: int, s2: int, v2: int, sgn: float) -> np.ndarray:
-        m1, w1 = _virt_maj(s1, v1)
-        m2, w2 = _virt_maj(s2, v2)
-        c2_v = _apply_kw_majorana(vec, m2, w2)
-        c1c2_v = _apply_kw_majorana(c2_v, m1, w1)
-        return 0.5 * (vec - 1.0j * sgn * c1c2_v)
-
-    for x in range(lx):
-        for y in range(ly):
-            s1 = _site_idx(x, y)
-            if x + 1 < lx:
-                s2 = _site_idx(x + 1, y)
-                sgn = 1.0
-            else:
-                s2 = _site_idx(0, y)
-                sgn = 1.0 if bc_x == "PBC" else -1.0
-            for c in range(chi):
-                psi_np = _project_bond(psi_np, s1, c, s2, chi + c, sgn)
-
-    if state.dim == 2:
-        for x in range(lx):
-            for y in range(ly):
-                s1 = _site_idx(x, y)
-                if y + 1 < ly:
-                    s2 = _site_idx(x, y + 1)
-                    sgn = 1.0
-                else:
-                    s2 = _site_idx(x, 0)
-                    sgn = 1.0 if bc_y == "PBC" else -1.0
-                for c in range(chi):
-                    psi_np = _project_bond(psi_np, s1, 2 * chi + c, s2, 3 * chi + c, sgn)
-
-    proj_norm = float(np.linalg.norm(psi_np))
+    proj_norm = float(np.linalg.norm(psi))
     if proj_norm < 1e-14:
         raise ValueError(
             f"Projected Fock GfPEPS has zero norm ({proj_norm:.2e}); use APBC or odd lattice size."
         )
-    psi_np = psi_np / proj_norm
 
-    # Measure physical Majorana covariance matrix Gamma_fock[a, b] = i * <psi | c_a c_b | psi> (a != b)
-    n_pm = 2 * n_phys_tot
-    c_psi = [
-        _apply_kw_majorana(psi_np, m // 2, m % 2) for m in range(n_pm)
-    ]
-    Gamma_fock = np.zeros((n_pm, n_pm), dtype=np.float64)
-    for a in range(n_pm):
-        for b in range(a + 1, n_pm):
-            # <psi | c_a c_b | psi> = <c_a psi | c_b psi> since c_a is Hermitian!
-            val = float(np.real(1.0j * np.vdot(c_psi[a], c_psi[b])))
-            Gamma_fock[a, b] = val
-            Gamma_fock[b, a] = -val
-
+    # Gamma[a, b] = i <c_a c_b> = i <c_a psi | c_b psi> for a != b, because every c_a is Hermitian.
+    images = np.stack([majorana(psi / proj_norm, m) for m in range(2 * n_phys_tot)])
+    Gamma_fock = -(images.conj() @ images.T).imag
     return jnp.asarray(Gamma_fock, dtype=jnp.float64), jnp.asarray(proj_norm, dtype=jnp.float64)
 
 
@@ -1461,7 +1365,6 @@ __all__ = [
     "fock_project_gfpeps",
     "kraus_critical_asymptotics",
     "kraus_critical_gfpeps",
-    "kraus_critical_parent_hamiltonian_k",
     "kraus_gapped_gfpeps",
     "optimize_gfpeps_ground",
     "qwz_chern_hamiltonian_k",

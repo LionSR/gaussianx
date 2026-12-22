@@ -46,7 +46,7 @@ import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import driver, plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import differential_conductance, harmonic_dc_ac
 from gaussianx.observable import spectra
@@ -96,7 +96,7 @@ def _run_bias_sweep(
             mode=mode,
             sigma_x_imp=1.0,
         )
-        _, ser = kp.evolve_parity_quench(H_v, st_init, dt, n_steps, obs_fn, stride=stride)
+        _, ser = driver.RealTime(H_v, st_init, dt=dt).trajectory(n_steps, obs_fn, stride=stride)
         return ser
 
     # Compile once cleanly on the first bias point, then fan out remaining points across CPU threads
@@ -197,8 +197,8 @@ def run_calculations(
                 sc.chi_z,
             )
 
-        _, (I_f_j, mz_f_j, E_f_j, dn_f_j, chiz_f_j) = kp.evolve_parity_quench(
-            H_front, st_normal_A, dt, n_steps_f, obs_front, stride=stride_f
+        _, (I_f_j, mz_f_j, E_f_j, dn_f_j, chiz_f_j) = driver.RealTime(H_front, st_normal_A, dt=dt).trajectory(
+            n_steps_f, obs_front, stride=stride_f
         )
         I_f = np.asarray(I_f_j)
         mz_f = np.asarray(mz_f_j)
@@ -413,7 +413,7 @@ def run_calculations(
             H_j = kp.two_lead_kondo_chain(
                 L_lead, j_val, j_val, t_h=1.0, V_bias=V_jos, U_attr=U_sc, t_link=1.0, mode="global_sc"
             )
-            _, ser = kp.evolve_parity_quench(H_j, st_init, dt, n_steps, obs_jos, stride=stride)
+            _, ser = driver.RealTime(H_j, st_init, dt=dt).trajectory(n_steps, obs_jos, stride=stride)
             return ser
 
         first_j = np.asarray(_evolve_jos(jnp.asarray(jos_inits[0][1], dtype=jnp.float64), jos_inits[0][2]))

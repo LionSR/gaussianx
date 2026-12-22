@@ -504,15 +504,3 @@ def test_bcs_only_drops_hartree_fock_terms():
     shift = 0.5 * U * jnp.sum(rho_dn + rho_up)
     np.testing.assert_allclose(H_mu0.energy(state) - H_bcs.energy(state), hartree_fock, atol=1e-11)
     np.testing.assert_allclose(H.energy(state) - H_bcs.energy(state), shift + hartree_fock, atol=1e-11)
-
-
-def test_two_lead_singlet_seed():
-    """Folded and unfolded two-lead seeds are pure odd-electron singlets."""
-    L_lead = 5
-    for folded in (False, True):
-        state, sx = kp.two_lead_singlet_seed(L_lead, folded=folded)
-        H = kp.two_lead_kondo_chain(L_lead, 1.5, 1.5, folded=folded, sigma_x_imp=sx)
-        assert bool(state.is_pure())
-        number, spin_squared = jax.jit(lambda s: (H.bath_number(s), H.total_spin_squared(s)))(state)
-        np.testing.assert_allclose(number, 4 * (L_lead // 2) + 1, atol=1e-10)
-        np.testing.assert_allclose(spin_squared, 0.0, atol=1e-10)

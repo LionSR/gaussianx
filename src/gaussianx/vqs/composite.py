@@ -8,25 +8,12 @@ import jax.numpy as jnp
 from jax import Array
 
 from copy import replace
+from .._words import as_operator_sum, contract_words, evaluate_pulled, unwrap_transformations
 from ..gaussian import bosons, fermions
 from ..geometry.manifolds import tree_frob_inner, wirtinger_to_euc
 from ..transformations import Transformation, Unitary
-from ._base import _EnergyState, _gradient, _ProjectedFlow, boson_fields, fermion_field
+from ._base import EnergyState, state_gradient, ProjectedFlow, boson_fields, fermion_field
 from .gaussian import BosonGaussian, FermionGaussian
-
-
-def _contract_sub(sub_state, sub_op):
-    """Contract a single `OperatorWord` or `OperatorSum` on one product factor."""
-    from ..operator.terms import OperatorSum, OperatorWord
-
-    if isinstance(sub_op, OperatorWord):
-        return sub_state.contract_terms(sub_op)
-    if isinstance(sub_op, OperatorSum):
-        total = jnp.asarray(sub_op.constant)
-        for term in sub_op.terms:
-            total = total + sub_state.contract_terms(term)
-        return total
-    raise TypeError(f"Expected OperatorWord or OperatorSum, got {type(sub_op).__name__}.")
 
 
 def _find_bose_fermi_indices(sub_states: tuple) -> tuple[int, int]:
@@ -64,27 +51,11 @@ def _fermion_factor_density(fer, n_cols: int) -> Array:
 
 def _contract_product_word(sub_states: tuple, word):
     """Contract a structured `OperatorWord` across independent product factors."""
-    from ..operator.terms import OperatorWord
-
     kind = word.kind
     if kind == "factor":
         idx = word.aux["factor_index"]
         inner = word.aux["word"]
-        return word.coeff * _contract_sub(sub_states[idx], inner)
-
-    if isinstance(word.aux, dict) and "factor_index" in word.aux:
-        idx = word.aux["factor_index"]
-        inner = OperatorWord(
-            kind=word.kind,
-            sector=sub_states[idx].sector,
-            coeff=word.coeff,
-            sites=word.sites,
-            ops=word.ops,
-            twist=word.twist,
-            charge_change=word.charge_change,
-            aux=word.aux.get("aux", None),
-        )
-        return sub_states[idx].contract_terms(inner)
+        return word.coeff * contract_words(inner, sub_states[idx])
 
     if kind == "product":
         factor_words = word.aux
@@ -95,7 +66,7 @@ def _contract_product_word(sub_states: tuple, word):
         val = word.coeff
         for st, fw in zip(sub_states, factor_words, strict=True):
             if fw is not None:
-                val = val * _contract_sub(st, fw)
+                val = val * contract_words(fw, st)
         return val
 
     if kind == "bose_fermi_density":
@@ -116,152 +87,15 @@ def _contract_product_word(sub_states: tuple, word):
     )
 
 
-def _partial_contract_product(
-    sub_states: tuple,
-    operator,
-    *,
-    keep_index: int,
-):
-    """Contract all product factors except `keep_index` into an effective `OperatorSum`."""
-    from ..operator.terms import (
-        OperatorSum,
-        OperatorWord,
-        boson_linear_word,
-        fermion_quadratic_word,
-    )
-
-    constant = jnp.asarray(operator.constant)
-    kept_terms = []
-
-    for word in operator.terms:
-        kind = word.kind
-        if kind == "factor":
-            idx = word.aux["factor_index"]
-            inner = word.aux["word"]
-            if idx == keep_index:
-                if isinstance(inner, OperatorWord):
-                    kept_terms.append(inner * word.coeff)
-                elif isinstance(inner, OperatorSum):
-                    scaled = inner * word.coeff
-                    kept_terms.extend(scaled.terms)
-                    constant = constant + scaled.constant
-            else:
-                constant = constant + word.coeff * _contract_sub(sub_states[idx], inner)
-            continue
-
-        if isinstance(word.aux, dict) and "factor_index" in word.aux:
-            idx = word.aux["factor_index"]
-            inner = OperatorWord(
-                kind=word.kind,
-                sector=sub_states[idx].sector,
-                coeff=word.coeff,
-                sites=word.sites,
-                ops=word.ops,
-                twist=word.twist,
-                charge_change=word.charge_change,
-                aux=word.aux.get("aux", None),
-            )
-            if idx == keep_index:
-                kept_terms.append(inner)
-            else:
-                constant = constant + sub_states[idx].contract_terms(inner)
-            continue
-
-        if kind == "product":
-            factor_words = word.aux
-            if len(factor_words) != len(sub_states):
-                raise ValueError(
-                    f"product_word has {len(factor_words)} factors, expected {len(sub_states)}."
-                )
-            scale = word.coeff
-            for m, (st, fw) in enumerate(zip(sub_states, factor_words, strict=True)):
-                if m != keep_index and fw is not None:
-                    scale = scale * _contract_sub(st, fw)
-            kept = factor_words[keep_index]
-            if kept is None:
-                constant = constant + scale
-            elif isinstance(kept, OperatorWord):
-                kept_terms.append(kept * scale)
-            elif isinstance(kept, OperatorSum):
-                scaled = kept * scale
-                kept_terms.extend(scaled.terms)
-                constant = constant + scaled.constant
-            continue
-
-        if kind == "bose_fermi_density":
-            b_idx, f_idx = _find_bose_fermi_indices(sub_states)
-            bos, fer = sub_states[b_idx], sub_states[f_idx]
-            N_b = bos.Delta_R.shape[-1] // 2
-            if keep_index == f_idx:
-                x = bos.Delta_R[:N_b]
-                kept_terms.append(
-                    fermion_quadratic_word(
-                        jnp.diag(x @ word.coeff),
-                        kind="fermion_hopping",
-                        sector=fer.sector,
-                    )
-                )
-            elif keep_index == b_idx:
-                n = _fermion_factor_density(fer, word.coeff.shape[-1])
-                f_x = word.coeff @ n
-                f_vec = jnp.concatenate([f_x, jnp.zeros_like(f_x)])
-                kept_terms.append(
-                    boson_linear_word(f_vec, kind="boson_quadrature_linear")
-                )
-            else:
-                x = bos.Delta_R[:N_b]
-                n = _fermion_factor_density(fer, word.coeff.shape[-1])
-                constant = constant + jnp.einsum("a,ai,i->", x, word.coeff, n)
-            continue
-
-        matches = [i for i, st in enumerate(sub_states) if st.sector == word.sector]
-        if len(matches) == 1:
-            idx = matches[0]
-            if idx == keep_index:
-                kept_terms.append(word)
-            else:
-                constant = constant + sub_states[idx].contract_terms(word)
-            continue
-
-        raise ValueError(
-            f"Unsupported or ambiguous OperatorWord kind={kind!r} in partial_contract_terms."
-        )
-
-    return OperatorSum(
-        tuple(kept_terms),
-        constant=constant,
-        sector=sub_states[keep_index].sector,
-        complex_frame=operator.complex_frame,
-    )
-
-
 def _contract_word_via_density_moments(m, word):
     """Evaluate density-phonon structured words on `DensityMoments` (for `LangFirsov` / `ConditionalWeyl`)."""
-    from ..operator.terms import OperatorSum, OperatorWord
-
     kind = word.kind
     if kind == "factor":
-        inner = word.aux["word"]
-        if isinstance(inner, OperatorWord):
-            return word.coeff * _contract_word_via_density_moments(m, inner)
-        if isinstance(inner, OperatorSum):
-            total = jnp.asarray(inner.constant)
-            for t in inner.terms:
-                total = total + _contract_word_via_density_moments(m, t)
-            return word.coeff * total
-
-    if isinstance(word.aux, dict) and "factor_index" in word.aux:
-        inner = OperatorWord(
-            kind=word.kind,
-            sector=word.sector,
-            coeff=word.coeff,
-            sites=word.sites,
-            ops=word.ops,
-            twist=word.twist,
-            charge_change=word.charge_change,
-            aux=word.aux.get("aux", None),
-        )
-        return _contract_word_via_density_moments(m, inner)
+        inner = as_operator_sum(word.aux["word"])
+        total = jnp.asarray(inner.constant)
+        for t in inner.terms:
+            total = total + _contract_word_via_density_moments(m, t)
+        return word.coeff * total
 
     if word.twist is not None:
         raise TypeError("DensityMoments evaluation does not support twisted words.")
@@ -316,7 +150,7 @@ class DensityMoments(NamedTuple):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductGaussian(_ProjectedFlow):
+class ProductGaussian(ProjectedFlow):
     """Independent oscillator and Nambu Gaussian factors, jointly optimized."""
 
     sector = "bose_fermi"
@@ -404,15 +238,10 @@ class ProductGaussian(_ProjectedFlow):
     def contract_terms(self, word):
         return _contract_product_word((self.bosons, self.fermions), word)
 
-    def partial_contract_terms(self, operator, *, keep_index: int):
-        return _partial_contract_product(
-            (self.bosons, self.fermions), operator, keep_index=keep_index
-        )
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductState(_ProjectedFlow):
+class ProductState(ProjectedFlow):
     """Generic tensor product of arbitrary independent variational states."""
 
     factors: tuple
@@ -518,13 +347,10 @@ class ProductState(_ProjectedFlow):
     def contract_terms(self, word):
         return _contract_product_word(self.factors, word)
 
-    def partial_contract_terms(self, operator, *, keep_index: int):
-        return _partial_contract_product(self.factors, operator, keep_index=keep_index)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class TransformedState[R, U: Transformation](_EnergyState):
+class TransformedState[R, U: Transformation](EnergyState):
     """Any variational reference dressed by a unitary or nonunitary transformation."""
 
     reference: R
@@ -700,7 +526,7 @@ class TransformedState[R, U: Transformation](_EnergyState):
         ref = state.reference
         if hasattr(U, "full_tangent"):
             return type(self)(*U.full_tangent(ref, H, T, real_time=real_time))
-        grad = _gradient(state, H, T)
+        grad = state_gradient(state, H, T)
         v = ref._project(grad.reference, real_time=real_time)
         project = U.real_time_tangent if real_time else U.imaginary_time_tangent
         return type(self)(*project(ref, v, grad.reference, grad.transformation))
@@ -714,50 +540,28 @@ class TransformedState[R, U: Transformation](_EnergyState):
         return self._project(H, None, real_time=True)
 
     def _can_pull_back(self) -> bool:
-        from ..operator.contraction import unwrap_transformations
-
         _, chain = unwrap_transformations(self)
         if chain and not getattr(chain[-1], "is_unitary", True):
             return hasattr(chain[-1], "expect_filtered")
         return all(hasattr(U, "pull_terms") for U in chain)
 
-    def _contract_operator_raw(self, operator):
-        from ..operator.contraction.pullback import _evaluate_pulled
-        from ..operator.terms import OperatorSum
-
-        if self._can_pull_back():
-            _, total = _evaluate_pulled(operator, self)
-            return total
-        if hasattr(self.transformation, "density_moments"):
-            op_sum = operator if isinstance(operator, OperatorSum) else OperatorSum((operator,))
-            m = self.density_moments()
-            total = jnp.asarray(op_sum.constant)
-            for word in op_sum.terms:
-                total = total + _contract_word_via_density_moments(m, word)
-            return total
-        _, total = _evaluate_pulled(operator, self)
-        return total
+    def _contract(self, operator):
+        """Return the operator sum that was contracted and its raw (possibly complex) value."""
+        if self._can_pull_back() or not hasattr(self.transformation, "density_moments"):
+            return evaluate_pulled(operator, self)
+        op = as_operator_sum(operator)
+        moments = self.density_moments()
+        total = jnp.asarray(op.constant)
+        for word in op.terms:
+            total = total + _contract_word_via_density_moments(moments, word)
+        return op, total
 
     def contract_operator(self, operator):
-        from ..operator.contraction.pullback import _evaluate_pulled
-        from ..operator.terms import OperatorSum
-
-        if self._can_pull_back():
-            pulled, total = _evaluate_pulled(operator, self)
-            return jnp.real(total) if not pulled.complex_frame else total
-        if hasattr(self.transformation, "density_moments"):
-            is_complex = (
-                operator.complex_frame
-                if isinstance(operator, OperatorSum)
-                else getattr(operator, "complex_frame", False)
-            )
-            total = self._contract_operator_raw(operator)
-            return jnp.real(total) if not is_complex else total
-        pulled, total = _evaluate_pulled(operator, self)
-        return jnp.real(total) if not pulled.complex_frame else total
+        op, total = self._contract(operator)
+        return total if op.complex_frame else jnp.real(total)
 
     def contract_terms(self, word):
-        return self._contract_operator_raw(word)
+        return self._contract(word)[1]
 
 
 @jax.tree_util.register_dataclass

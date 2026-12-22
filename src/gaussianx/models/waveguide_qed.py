@@ -11,7 +11,8 @@ Electrodynamics*, Phys. Rev. Research **4**, 023194 (2022) (`arXiv:2105.08833`):
   (`gaussianx.quadrature.QuadratureGrid.gauss_legendre`), and gapless
   circuit-QED transmission lines (Sec. VI.B).
 - Exact Gauss–Hermite vacuum-dressed effective potentials $V_{\mathrm{eff}}(Q)$
-  (`waveguide_effective_potential`, `double_well_effective_barrier`, Eqs. 23 and 52).
+  (`transformations.asymptotic_decoupling.gaussian_convolved_potential`,
+  `double_well_effective_barrier`, Eqs. 23 and 52).
 - Real-symmetric polynomial-scaling few-photon AD exact diagonalization on
   `gaussianx.fock.BosonFock(M, N_c, total_cutoff=True)` with exact $\mathbb{Z}_2$
   parity splitting and optional variational polaron optimization via
@@ -45,7 +46,6 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array
-import numpy as np
 
 from .. import fock, minimizers, quadrature, solvers
 from ..operator.terms import OperatorSum, product_word
@@ -151,31 +151,6 @@ class WaveguideQEDState:
 def _matter_states(p2_op: Array, potential: Array, mass: Array, n_states: int) -> tuple[Array, Array]:
     r"""Lowest eigenpairs of $\hat{P}^2 / (2m) + V(Q)$ for a symmetric potential, alternately even and odd."""
     return quadrature.parity_eigh(0.5 * p2_op / mass + jnp.diag(potential), n_states)
-
-
-def waveguide_effective_potential(
-    V_fn: Callable[[Array], Array],
-    x: Array,
-    sigma_sq: float | Array,
-    *,
-    n_quad: int = 16,
-) -> Array:
-    r"""Exact vacuum-dressed effective potential $V_{\mathrm{eff}}(Q)$ via Gauss–Hermite quadrature (`2105.08833` Eq. 23).
-
-    Evaluates the Gaussian convolution with zero-point electromagnetic
-    fluctuations of variance $\sigma^2 = \xi^2 = \sum_n \xi_n^2$:
-
-    $$
-    V_{\mathrm{eff}}(Q) = \langle 0 | V(Q + \hat{\Xi}) | 0 \rangle
-      = \int_{-\infty}^{\infty} \frac{dz}{\sqrt{2\pi}} e^{-z^2 / 2}
-        V(Q + \sigma z)
-      = \sum_{j=1}^{n_{\mathrm{quad}}} w_j^{\mathrm{GH}} V\!\left(Q + \sqrt{2 \sigma^2}\, u_j^{\mathrm{GH}}\right),
-    $$
-
-    reusing `gaussianx.transformations.asymptotic_decoupling.gaussian_convolved_potential`.
-    Exact to machine precision for all polynomials of degree $\le 2 n_{\mathrm{quad}} - 1$.
-    """
-    return _ad.gaussian_convolved_potential(V_fn, x, sigma_sq, n_quad=n_quad)
 
 
 def double_well_effective_barrier(
@@ -1121,35 +1096,6 @@ def two_emitter_waveguide_parameters(
     }
 
 
-def multi_emitter_waveguide_parameters(
-    positions: Array,
-    *,
-    g: float | Array = 1.0,
-    J: float | Array = 0.2,
-    omega_c: float | Array = 1.0,
-    mass: float | Array = 1.0,
-    n_quad: int = 512,
-) -> dict[str, Array]:
-    r"""General $N$-emitter waveguide matrix $G_{ij}$, effective masses $m_{\mathrm{eff}, j}$, and mediated couplings $\mu_{ij}$ (`2105.08833` Eqs. 69–70)."""
-    xs = jnp.asarray(positions, dtype=jnp.float64)
-    g_a = jnp.asarray(g, dtype=jnp.float64)
-    J_a = jnp.asarray(J, dtype=jnp.float64)
-    wc = jnp.asarray(omega_c, dtype=jnp.float64)
-    m = jnp.asarray(mass, dtype=jnp.float64)
-
-    diff = xs[:, None] - xs[None, :]
-    G_mat = _waveguide_green_1d(diff, g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
-    N = int(xs.shape[0])
-    inv_mat = jnp.linalg.inv(jnp.eye(N, dtype=jnp.float64) + 2.0 * G_mat)
-    m_eff_vec = m / jnp.diag(inv_mat)
-    mu_mat = inv_mat / m
-    return {
-        "G": G_mat,
-        "m_eff": m_eff_vec,
-        "mu": mu_mat,
-    }
-
-
 # ---------------------------------------------------------------------------
 # Gapless circuit-QED reentrant localization–delocalization boundary (Sec. VI.B)
 # ---------------------------------------------------------------------------
@@ -1264,13 +1210,11 @@ __all__ = [
     "WaveguideQuench",
     "circuit_qed_reentrant_phase",
     "double_well_effective_barrier",
-    "multi_emitter_waveguide_parameters",
     "solve_waveguide_coulomb_reference",
     "solve_waveguide_qed_ground",
     "solve_waveguide_two_level_models",
     "two_emitter_waveguide_parameters",
     "waveguide_ad_diagonalize",
-    "waveguide_effective_potential",
     "waveguide_qed_bath",
     "waveguide_quench",
     "waveguide_single_photon_scattering",

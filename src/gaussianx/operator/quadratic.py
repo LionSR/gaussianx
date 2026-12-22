@@ -15,6 +15,7 @@ from ..lattice import (
     site_values,
 )
 from ..vqs import BosonKet, Coherent
+from . import contraction
 from .terms import (
     OperatorSum,
     boson_linear_word,
@@ -77,9 +78,7 @@ class Harmonic(NamedTuple):
         if getattr(state, "_uses_transition_contraction", False) or isinstance(
             state, BosonKet
         ):
-            from .contraction import evaluate
-
-            return evaluate(self, state)
+            return contraction.evaluate(self, state)
         d = state.Delta_R
         trace = (
             jnp.trace(self.h_b)
@@ -145,9 +144,7 @@ class QuadraticFermion(NamedTuple):
 
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False):
-            from .contraction import evaluate
-
-            return evaluate(self, state)
+            return contraction.evaluate(self, state)
         # Γ_f = ⟨C C†⟩, not the one-particle density matrix.
         return (
             jnp.trace(self.H_f) - jnp.vdot(self.H_f, state.Gamma_f)

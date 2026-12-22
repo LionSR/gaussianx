@@ -361,7 +361,7 @@ def build_anderson_fano_hamiltonian(
       s-wave modes (indices $1\\dots N$), with exact finite-grid Lippmann–Schwinger
       counterterm $\\epsilon_m = (-1/a + \\Sigma_0) / r^*$.
     - For ``r_star == 0``: $N\\times N$ rank-1 separable contact potential
-      $h = \\operatorname{diag}(k_j^2) + g_0 u u^{\\mathsf{T}}$ with
+      $h = \\mathrm{diag}(k_j^2) + g_0 u u^{\\mathsf{T}}$ with
       $g_0 = (1/a - \\Sigma_0)^{-1}$.
 
     Returns ``(h_matrix, has_closed_channel)``.

@@ -9,7 +9,7 @@ evolution on the 2-mode non-Kähler bosonic coherent submanifold of Example 20
 Conventions bridge:
   - 2004.01015 uses [q_j, p_k] = i δ_jk with ξ = (q_1, q_2, p_1, p_2), Γ = I_4.
   - gaussianx `BosonGaussian` uses [x_j, p_k] = 2i δ_jk with R = √2 ξ, so
-    Δ_R = √2 z and Γ_b = I_4. Exact evolution is cross-checked against BOTH
+    Δ_R = √2 z and Γ_b = I_4. Exact evolution is cross-checked against both
     expm(t K) and `BosonGaussian` + `Harmonic` as well as an independent
     256-dimensional two-mode Fock-space calculation.
 
@@ -77,8 +77,8 @@ def embedding_matrix(r: float) -> Array:
 def readout_matrix(r: float) -> Array:
     """2×4 canonical observable readout P_obs (P_obs T = I_2) of 2004.01015 Eq. (271).
 
-    Note: P_obs also equals the symplectic (Lagrangian) projector ω_ind⁻¹ Tᵀ Ω,
-    NOT the g-orthogonal (McLachlan) projector P_orth = (Tᵀ T)⁻¹ Tᵀ = sech(2r) Tᵀ.
+    P_obs also equals the symplectic (Lagrangian) projector ω_ind⁻¹ Tᵀ Ω,
+    not the g-orthogonal (McLachlan) projector P_orth = (Tᵀ T)⁻¹ Tᵀ = sech(2r) Tᵀ.
     """
     cr, sr = np.cosh(r), np.sinh(r)
     return jnp.array(
@@ -358,7 +358,7 @@ def simulate_panel(
     np.testing.assert_allclose(defect, np.tanh(2.0 * r) ** 2, atol=1e-14)
 
     # 2. Exact evolution via exact skew-symmetric eigendecomposition of K_exact
-    #    (cross-checked against gaussianx BosonGaussian + Harmonic!)
+    #    (cross-checked against gaussianx BosonGaussian + Harmonic)
     z0 = st0.displacement()
     e_k, U_k = jnp.linalg.eigh(-1j * K_exact)
     z_exact = jax.vmap(
@@ -392,7 +392,7 @@ def simulate_panel(
         H, st0, dt=dt, principle="mclachlan", track_phase=True
     ).trajectory(n_iter, observe_phased, stride=stride)
 
-    # Cross-check driver trajectories against exact closed-form exp(t K2) and exp(t K1) to < 1e-13!
+    # Cross-check driver trajectories against exact closed-form exp(t K2) and exp(t K1) to < 1e-13
     def _exp_2x2_offdiag(K: Array, t_arr: Array, zt_init: Array) -> Array:
         ap, am = K[0, 1], K[1, 0]
         w = jnp.sqrt(-ap * am)
@@ -423,7 +423,7 @@ def simulate_panel(
     err_mcl = jax.vmap(lambda zt, v: schrodinger_residual(zt, v, H, r))(zt_mcl, v_mcl_t)
 
     # Integrate geometric Berry phase φ_geom(t) = -∫ A(z̃)·z̃̇ dt directly along trajectory
-    # Verify identity φ_total(t) == φ_geom(t) - ∫ E(t) dt (from berry_phase_rhs)!
+    # Verify identity φ_total(t) == φ_geom(t) - ∫ E(t) dt (from berry_phase_rhs)
     def berry_rate(zt: Array, v: Array) -> Array:
         return -jnp.dot(Ex20State(zt, r=r).berry_connection(), v)
 
@@ -434,7 +434,7 @@ def simulate_panel(
     geom_lag = jnp.concatenate([jnp.zeros(1), jnp.cumsum(0.5 * (br_lag[:-1] + br_lag[1:]) * dt_sample)])
     geom_mcl = jnp.concatenate([jnp.zeros(1), jnp.cumsum(0.5 * (br_mcl[:-1] + br_mcl[1:]) * dt_sample)])
     dyn_mcl = -jnp.concatenate([jnp.zeros(1), jnp.cumsum(0.5 * (E_mcl[:-1] + E_mcl[1:]) * dt_sample)])
-    assert float(jnp.max(jnp.abs(phi_lag))) < 1e-12  # Exact Berry + dynamic cancellation!
+    assert float(jnp.max(jnp.abs(phi_lag))) < 1e-12  # Exact Berry + dynamic cancellation
     assert float(jnp.max(jnp.abs((geom_mcl + dyn_mcl) - phi_mcl))) < 1e-5
     # Exact instantaneous berry_phase_rhs check at t = 0:
     np.testing.assert_allclose(
@@ -465,7 +465,7 @@ def simulate_panel(
         geom_mcl_E = jnp.concatenate(
             [jnp.zeros(1), jnp.cumsum(0.5 * (br_mcl_E[:-1] + br_mcl_E[1:]) * dt_sample)]
         )
-        # Same-state comparison along zt_lag(t): McLachlan <= McL(conserve E) < Lagrangian at EVERY t!
+        # Same-state comparison along zt_lag(t): McLachlan <= McL(conserve E) < Lagrangian at every t
         v_mcl_at_lag = zt_lag @ K1.T
         v_mcl_E_at_lag = jax.vmap(vel_mcl_E)(zt_lag)
         err_at_lag_mcl = jax.vmap(lambda zt, v: schrodinger_residual(zt, v, H, r))(zt_lag, v_mcl_at_lag)

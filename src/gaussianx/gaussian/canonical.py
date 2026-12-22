@@ -26,15 +26,7 @@ from jax.scipy.special import gammaln, logsumexp
 
 from . import pfaffian
 from ._batch import run_batched
-from .fock_slater import _to_index
-
-
-class CanonicalDPTables(NamedTuple):
-    r"""Centered log-ESP and recursive canonical entropy DP tables of shape `(..., M + 1, n_occ + 1)`."""
-
-    log_table: Array
-    entropy_table: Array
-    center: Array
+from .fock_slater import to_index
 
 
 class CanonicalStats(NamedTuple):
@@ -62,8 +54,9 @@ class AtomicHubbardResult(NamedTuple):
     free_energy_beta: Array
 
 
-def _validate_count(n_occ: int, n_modes: int, name: str = "n_occ") -> int:
-    n = _to_index(n_occ, name)
+def validate_count(n_occ: int, n_modes: int, name: str = "n_occ") -> int:
+    r"""Return the particle number as a Python integer after checking $0 \le n \le M$."""
+    n = to_index(n_occ, name)
     if n < 0 or n > n_modes:
         raise ValueError(f"{name}={n} out of range [0, {n_modes}].")
     return n
@@ -142,41 +135,6 @@ def _canonical_scan_1d(x: Array, n_occ: int) -> tuple[Array, Array, Array]:
     return L_finite, S_table, center
 
 
-def canonical_dp_tables(x: Array, n_occ: int) -> CanonicalDPTables:
-    r"""Shift-centered log-ESP table $L_{j,r}$ and recursive entropy table $S_{j,r}$.
-
-    Parameters
-    ----------
-    x : Array
-        Real mode costs of shape `(..., M)` with single-mode weights $w_j = e^{-x_j}$.
-    n_occ : int
-        Fixed occupation number $0 \le n_{\mathrm{occ}} \le M$.
-
-    Returns
-    -------
-    CanonicalDPTables
-        NamedTuple `(log_table, entropy_table, center)` where `log_table` and
-        `entropy_table` have shape `(..., M + 1, n_occ + 1)` and `center` has
-        shape `(...,)`. For reachable entries ($0 \le r \le j$),
-        $\ln e_r(e^{-x_0}, \dots, e^{-x_{j-1}}) = L_{j, r} - r\,c$; unreachable
-        entries ($r > j$) are $-\infty$ in `log_table` and $0$ in `entropy_table`.
-    """
-    x = _as_real_float(x)
-    if x.ndim < 1:
-        raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
-    M = x.shape[-1]
-    n = _validate_count(n_occ, M)
-
-    def _one(x1: Array) -> CanonicalDPTables:
-        L_finite, S_table, center = _canonical_scan_1d(x1, n)
-        reachable = jnp.arange(n + 1)[None, :] <= jnp.arange(M + 1)[:, None]
-        neg_inf = jnp.asarray(-jnp.inf, dtype=x1.dtype)
-        log_table = jnp.where(reachable, L_finite, neg_inf)
-        return CanonicalDPTables(log_table=log_table, entropy_table=S_table, center=center)
-
-    return run_batched(_one, x, ndims=(1,))
-
-
 def _log_Z_and_S_1d(x: Array, n: int) -> tuple[Array, Array]:
     M = x.shape[0]
     dtype = x.dtype
@@ -200,7 +158,7 @@ def canonical_log_partition(x: Array, n_occ: int) -> Array:
     x = _as_real_float(x)
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
-    n = _validate_count(n_occ, x.shape[-1])
+    n = validate_count(n_occ, x.shape[-1])
     return run_batched(lambda x1: _log_Z_and_S_1d(x1, n)[0], x, ndims=(1,))
 
 
@@ -222,7 +180,7 @@ def canonical_entropy(x: Array, n_occ: int) -> Array:
     x = _as_real_float(x)
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
-    n = _validate_count(n_occ, x.shape[-1])
+    n = validate_count(n_occ, x.shape[-1])
     return run_batched(lambda x1: _log_Z_and_S_1d(x1, n)[1], x, ndims=(1,))
 
 
@@ -241,7 +199,7 @@ def canonical_marginals(x: Array, n_occ: int) -> Array:
     x = _as_real_float(x)
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
-    n = _validate_count(n_occ, x.shape[-1])
+    n = validate_count(n_occ, x.shape[-1])
     return run_batched(lambda x1: _marginals_1d(x1, n), x, ndims=(1,))
 
 
@@ -252,7 +210,7 @@ def canonical_stats(x: Array, n_occ: int) -> CanonicalStats:
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
     M = x.shape[-1]
-    n = _validate_count(n_occ, M)
+    n = validate_count(n_occ, M)
 
     def _one(x1: Array) -> CanonicalStats:
         dtype = x1.dtype
@@ -267,33 +225,6 @@ def canonical_stats(x: Array, n_occ: int) -> CanonicalStats:
     return run_batched(_one, x, ndims=(1,))
 
 
-def canonical_covariance_hvp(x: Array, n_occ: int, v: Array) -> Array:
-    r"""Exact $O(M n)$ covariance-vector product $\Sigma v = -\mathrm{jvp}(m, (x,), (v,))$.
-
-    Satisfies $\Sigma_{ij} = \mathrm{Cov}(b_i, b_j) = -\partial_{x_j} m_i$,
-    $\Sigma \mathbf{1} = 0$, and $\nabla_x S = -\Sigma x$.
-    """
-    x = _as_real_float(x)
-    v = _as_real_float(v)
-    if x.ndim < 1:
-        raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
-    if v.shape != x.shape:
-        raise ValueError(f"Tangent v shape {v.shape} must match x shape {x.shape}.")
-    dtype = jnp.result_type(x.dtype, v.dtype)
-    x = x.astype(dtype, copy=False)
-    v = v.astype(dtype, copy=False)
-    M = x.shape[-1]
-    n = _validate_count(n_occ, M)
-
-    def _one(x1: Array, v1: Array) -> Array:
-        if n == 0 or n == M:
-            return jnp.zeros_like(x1)
-        _, dm = jax.jvp(lambda z: _marginals_1d(z, n), (x1,), (v1,))
-        return -dm
-
-    return run_batched(_one, x, v, ndims=(1, 1))
-
-
 @jax.jit(static_argnames="n_occ")
 def canonical_covariance(x: Array, n_occ: int) -> Array:
     r"""Exact $M \times M$ canonical occupation covariance $\Sigma_{ij} = \mathrm{Cov}(b_i, b_j)$."""
@@ -301,7 +232,7 @@ def canonical_covariance(x: Array, n_occ: int) -> Array:
     if x.ndim < 1:
         raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
     M = x.shape[-1]
-    n = _validate_count(n_occ, M)
+    n = validate_count(n_occ, M)
 
     def _one(x1: Array) -> Array:
         if n == 0 or n == M:
@@ -332,9 +263,9 @@ def canonical_sample(
     if x.ndim != 1:
         raise ValueError(f"canonical_sample expects 1D mode costs x, got shape {x.shape}.")
     M = x.shape[0]
-    n = _validate_count(n_occ, M)
+    n = validate_count(n_occ, M)
     if n_samples is not None:
-        ns = _to_index(n_samples, "n_samples")
+        ns = to_index(n_samples, "n_samples")
         if ns < 0:
             raise ValueError(f"n_samples must be non-negative, got {ns}.")
     else:
@@ -411,7 +342,7 @@ def canonical_sample(
     return jax.vmap(_draw_one)(keys)
 
 
-def _auto_tilt(A: Array, n_occ: int) -> Array:
+def auto_tilt(A: Array, n_occ: int) -> Array:
     r"""Stop-gradient positive tilt $s$ keeping $s^n C_n(A)$ and its derivatives $O(1)$-balanced.
 
     Uses $s^{-1} = \max(\sqrt{\sigma_n \sigma_{n+1}}, \frac{1}{2}\sigma_n)$ whenever
@@ -468,7 +399,7 @@ def exterior_trace_fourier(
     if not (jnp.issubdtype(A.dtype, jnp.floating) or jnp.issubdtype(A.dtype, jnp.complexfloating)):
         A = A.astype(jnp.asarray(0.0).dtype)
     M = A.shape[-1]
-    n = _validate_count(n_occ, M)
+    n = validate_count(n_occ, M)
 
     if n == 0:
         return jnp.ones(A.shape[:-2], dtype=A.dtype)
@@ -480,7 +411,7 @@ def exterior_trace_fourier(
     cdtype = jnp.result_type(A.dtype, jnp.complex64)
 
     if tilt is None:
-        s = _auto_tilt(A, n)
+        s = auto_tilt(A, n)
     else:
         s = jnp.asarray(tilt, dtype=rdtype)
 
@@ -529,11 +460,11 @@ def atomic_hubbard_canonical(
     $S = \ln Z_{\mathcal{C}} + (\beta U)\langle D \rangle$, and
     $\beta F = -\ln Z_{\mathcal{C}}$.
     """
-    L = _to_index(n_sites, "n_sites")
+    L = to_index(n_sites, "n_sites")
     if L < 0:
         raise ValueError(f"n_sites must be non-negative, got {L}.")
-    nd = _validate_count(n_dn, L, name="n_dn")
-    nu = _validate_count(n_up, L, name="n_up")
+    nd = validate_count(n_dn, L, name="n_dn")
+    nu = validate_count(n_up, L, name="n_up")
 
     bU = _as_real_float(beta_U)
     dtype = bU.dtype

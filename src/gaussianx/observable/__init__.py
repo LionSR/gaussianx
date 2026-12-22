@@ -27,7 +27,6 @@ from .entanglement import (
     SymplecticLyapunovSpectrum,
     boson_gaussian_entanglement_trajectory,
     boson_mode_renyi_entropy_from_log_nu,
-    boson_subsystem_log_symplectic_eigenvalues,
     subsystem_lyapunov_rate,
     symplectic_lyapunov_spectrum,
 )
@@ -68,8 +67,6 @@ from .pairing import (
     pairing_witness,
 )
 from .purification import (
-    OrthogonalGroupManifold,
-    SymplecticGroupManifold,
     boson_canonical_purification,
     boson_gaussian_complexity,
     boson_gaussian_entropy,
@@ -105,11 +102,9 @@ __all__ = [
     "MomentumLinearization",
     "MomentumSector",
     "NodeQualificationReport",
-    "OrthogonalGroupManifold",
     "GeminalPairingResult",
     "PairingWitnessResult",
     "SubsystemLyapunovRate",
-    "SymplecticGroupManifold",
     "SymplecticLyapunovSpectrum",
     "UNSUPPORTED_DERIVATIVE_REGIMES",
     "bath_natural_orbitals",
@@ -119,7 +114,6 @@ __all__ = [
     "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
     "boson_mode_renyi_entropy_from_log_nu",
-    "boson_subsystem_log_symplectic_eigenvalues",
     "branch_derivative",
     "coexistence",
     "entanglement",

@@ -1,6 +1,5 @@
 """Jordan–Wigner strings in paired Gaussians, checked against spin matrices."""
 
-import math
 from functools import reduce
 
 import jax
@@ -219,26 +218,6 @@ def test_pairing_fixed_number_fast_path():
     assert_allclose(jit_pair(G_mix_batch), _pairing(G_mix_batch), atol=1e-14)
 
 
-def _random_fermion_cov(rng: np.random.Generator, N: int, *, complex_val: bool = True, paired: bool = True) -> jnp.ndarray:
-    r"""Build a valid Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$, $C = (c, c^\dagger)$, of shape (2N, 2N)."""
-    if paired:
-        # Random Hermitian BdG Hamiltonian -> mixed thermal covariance at beta = 1.1
-        A = rng.normal(size=(N, N)) + (1j * rng.normal(size=(N, N)) if complex_val else 0.0)
-        h = 0.5 * (A + A.conj().T)
-        B = rng.normal(size=(N, N)) + (1j * rng.normal(size=(N, N)) if complex_val else 0.0)
-        delta = 0.4 * (B - B.T)
-        H_bdg = np.block([[h, delta], [delta.conj().T, -h.T]])
-        return fermions.thermal_covariance(jnp.asarray(1.1 * H_bdg))
-    # Number-conserving half-filled translation-invariant ring with n_l = 1/2 on every site
-    k = 2.0 * np.pi * np.arange(N) / N
-    occ_k = np.zeros(N, dtype=np.float64)
-    occ_k[np.argsort(-np.cos(k), kind="stable")[: N // 2]] = 1.0
-    F = np.exp(1j * np.outer(np.arange(N), k)) / math.sqrt(N)
-    rho = (F.conj() * occ_k[None, :]) @ F.T  # rho_ij = <c_i^dag c_j>
-    zero = np.zeros((N, N), dtype=np.complex128)
-    return jnp.asarray(np.block([[np.eye(N) - rho.T, zero], [zero, rho]]))
-
-
 _TABLES = {
     "hopping": strings.hopping,
     "pairing": strings.pairing,
@@ -271,13 +250,13 @@ def test_jw_string_tables_match_exact_spin_chain():
 
         Z = [site(sz, l) for l in range(N)]
         Sp = [site(sp, l) for l in range(N)]
-        chain = lambda ops: np.linalg.multi_dot([np.eye(2**N), np.eye(2**N), *ops])  # noqa: E731
+        chain = lambda ops: np.linalg.multi_dot([np.eye(2**N), np.eye(2**N), *ops])
         cdag = [chain([-Z[k] for k in range(l)]) @ Sp[l] for l in range(N)]
         C = [c.conj().T for c in cdag] + cdag
         H = 0.5 * sum(Omega[a, b] * C[a].conj().T @ C[b] for a in range(2 * N) for b in range(2 * N))
         rho = expm(-H)
         rho /= np.trace(rho)
-        avg = lambda op: np.trace(rho @ op)  # noqa: E731
+        avg = lambda op: np.trace(rho @ op)
         np.testing.assert_allclose(
             Gf, [[avg(C[a] @ C[b].conj().T) for b in range(2 * N)] for a in range(2 * N)], atol=1e-12
         )

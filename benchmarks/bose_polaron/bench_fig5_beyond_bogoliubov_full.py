@@ -1,6 +1,6 @@
 """Reproduce 2306.09075 Figs. 1–8 & verify zero-density H_1 (+) H_2 tangent equivalence.
 
-Side-by-side comparison on the EXACT same continuum spherical-wave momentum quadrature basis
+Side-by-side comparison on the exact same continuum spherical-wave momentum quadrature basis
 and finite-range V_IB / V_BB Hamiltonian (`gaussianx.models.bose_polaron.BeyondBogoliubovBosePolaron`):
   (i)   Coherent-state (mean-field Gross–Pitaevskii, CS1),
   (ii)  Correlated Gaussian state (displaced + squeezed BosonGaussian, polaron & cluster branches),
@@ -349,7 +349,7 @@ def _plot_figure(
         gs = GridSpec(2, 2, figure=fig, left=0.07, right=0.98, top=0.94, bottom=0.07, wspace=0.28, hspace=0.33)
 
         # ------------------------------------------------------------------
-        # Panel (a): Polaron energy |E| / E_n (inverted log scale, 2306 Fig. 3 style!)
+        # Panel (a): Polaron energy |E| / E_n (inverted log scale, 2306 Fig. 3 style)
         #            Nested 1x2: (a1) Instability regime vs (a2) Crossover & mass control
         # ------------------------------------------------------------------
         gs_a = GridSpecFromSubplotSpec(1, 2, subplot_spec=gs[0, 0], wspace=0.14)
@@ -398,7 +398,7 @@ def _plot_figure(
 
         ax_a1.axvline(0.0, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.6)
         ax_a1.set_yscale("log")
-        ax_a1.set_ylim(3e5, 6e-2)  # Inverted log scale so deeper binding goes downward (2306 Fig. 3!)
+        ax_a1.set_ylim(3e5, 6e-2)  # Inverted log scale so deeper binding goes downward (2306 Fig. 3)
         ax_a1.set_xlim(-21.0, 18.5)
         ax_a1.set_xlabel(r"$(a_{IB} n_0^{1/3})^{-1}$")
         ax_a1.set_ylabel(r"$-E / E_n$")

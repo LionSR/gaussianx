@@ -11,8 +11,8 @@ from jax.scipy.linalg import expm
 import numpy as np
 import pytest
 
-import gaussianx as ng
 from gaussianx.gaussian import bosons, fermions, metaplectic
+from gaussianx.geometry import manifolds
 from gaussianx.models import gaussian_purification as gp
 from gaussianx.observable import purification as pur
 
@@ -49,7 +49,7 @@ def test_canonical_purifications_purity_and_restriction():
             assert Gm_pure.shape == (2 * (2 + n_anc), 2 * (2 + n_anc))
             np.testing.assert_allclose(Gm_pure + Gm_pure.T, 0.0, atol=1e-14)
             np.testing.assert_allclose(Gm_pure @ Gm_pure, -jnp.eye(Gm_pure.shape[0]), atol=1e-13)
-            Gm_res = metaplectic.restrict_majorana_covariance(Gm_pure, (0, 1))
+            Gm_res = metaplectic.restrict_covariance(Gm_pure, (0, 1))
             np.testing.assert_allclose(Gm_res, Gm_ab, atol=1e-13)
             np.testing.assert_allclose(jnp.sort(lam), c, atol=1e-12)
             np.testing.assert_allclose(O_ab @ O_ab.T, jnp.eye(4), atol=1e-13)
@@ -95,10 +95,10 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
             np.testing.assert_allclose(an, fd, rtol=1e-6, atol=1e-8)
 
         # 3. Bosonic complexity squared gradient along symplectic perturbation
-        K_b = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(4, 4)) * 0.4))
+        K_b = manifolds.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(4, 4)) * 0.4))
         S_b = expm(K_b)
         Gb_R = jnp.eye(4)
-        H_b = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(4, 4)) * 0.3))
+        H_b = manifolds.SymplecticGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(4, 4)) * 0.3))
 
         def f_b(M):
             return pur.boson_gaussian_complexity_sq(M @ M.T, Gb_R)
@@ -109,10 +109,10 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         np.testing.assert_allclose(an_b, fd_b, rtol=1e-6, atol=1e-8)
 
         # 4. Fermionic complexity squared gradient along orthogonal perturbation
-        K_f = pur.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.6))
+        K_f = manifolds.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.6))
         O_f = expm(K_f)
         Gm_R = -bosons.symplectic_matrix(3, jnp.float64)
-        H_f = pur.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.3))
+        H_f = manifolds.OrthogonalGroupManifold.project_algebra(jnp.asarray(rng.normal(size=(6, 6)) * 0.3))
 
         def f_f(M):
             return pur.fermion_gaussian_complexity_sq(M @ Gm_R @ M.T, Gm_R)
@@ -205,7 +205,7 @@ def test_boson_entanglement_of_purification_is_locally_invariant():
         rng = np.random.default_rng(99)
         S = jnp.zeros((4, 4))
         for modes in (jnp.array([0, 2]), jnp.array([1, 3])):
-            generator = pur.SymplecticGroupManifold.project_algebra(jnp.asarray(0.25 * rng.normal(size=(2, 2))))
+            generator = manifolds.SymplecticGroupManifold.project_algebra(jnp.asarray(0.25 * rng.normal(size=(2, 2))))
             S = S.at[jnp.ix_(modes, modes)].set(expm(generator))
         Gb = gp.klein_gordon_interval_covariance(100, 1, 1, 4, mass=0.1, spacing=1.0)
         values = [

@@ -5,8 +5,8 @@ Covers:
   2. Exact truncated multi-mode Fock-space ED check (`N_b = 2` spatial modes = 4 bosonic
      spin-modes x 1 spin-1/2 impurity, both parity sectors s = +/-1) for `energy` and
      App. C spin-conservation penalty.
-  3. Exact verification of `BosonicKondoHamiltonian.fields` vs BOTH `jax.grad(H.energy)`
-     AND `1905.09615` Eqs. (18)-(22) & App. C analytic formulas `< 1e-12`.
+  3. Exact verification of `BosonicKondoHamiltonian.fields` vs both `jax.grad(H.energy)`
+     and `1905.09615` Eqs. (18)-(22) & App. C analytic formulas `< 1e-12`.
   4. Exact verification of `BosonKet` (`overlap.amplitude`) real-time return amplitude S(t)
      against `1905.09615` Eqs. (26)-(29) normal-ordered (theta(t), Xi(t)) Riccati ODE `< 1e-10`.
   5. Exact quadratic H_parallel return amplitude vs `mean_field_ramsey`, energy/purity
@@ -270,7 +270,7 @@ def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
         )
         S_paper = np.asarray(_run_paper_riccati(y0))
         np.testing.assert_allclose(np.asarray(traj.S), S_paper, rtol=1e-10, atol=1e-10)
-        # Also verify energy and symplectic purity conservation!
+        # Also verify energy and symplectic purity conservation
         np.testing.assert_allclose(np.asarray(traj.E), float(traj.E[0]), rtol=1e-9, atol=1e-9)
         assert float(bosons.purity_defect(traj.final_ket.state.Gamma_b)) < 1e-11
 
@@ -288,7 +288,7 @@ def test_rydberg_bound_states_and_mean_field_ramsey_signal():
         v_out = float(np.min(np.asarray(bath.V_mean)[r_np > 13000.0]))
         assert -64.0 < v_out < -58.0
 
-        # H_parallel real-time trajectory must match exact analytical mean_field_ramsey to < 1e-10!
+        # H_parallel real-time trajectory must match exact analytical mean_field_ramsey to < 1e-10
         H_mf = bk.BosonicKondoHamiltonian.mean_field(bath, hz=12.5)
         ket0 = bk.initial_state(bath, rho_cm3=1.2e12, ket=True)
         traj_mf = bk.evolve_bosonic_kondo(H_mf, ket0, dt=0.00025, n_steps=100, stride=20)
@@ -348,9 +348,9 @@ def test_ground_state_imaginary_time_vs_fock_ed():
             + 0.5 * np.kron(SZ, Sz_b)
             + 0.5 * hz * np.kron(SZ, I_b)
         )
-        # Project onto parity sector P = sigma_e^z exp(i pi N_up) = -1 (where |dn>_e |0,0> lives -> E = -hz/2!)
+        # Project onto parity sector P = sigma_e^z exp(i pi N_up) = -1 (where |dn>_e |0,0> lives -> E = -hz/2)
         P_tot = np.kron(SZ, np.asarray(sp_b2.parity_op((0,))))
-        # Verify lowest eigenvalue in s = -1 sector is exact -hz/2 (vacuum!) and in s = +1 sector
+        # Verify lowest eigenvalue in s = -1 sector is exact -hz/2 (vacuum) and in s = +1 sector
         eigs_full, vecs_full = np.linalg.eigh(0.5 * (H_phys + H_phys.conj().T))
         p_vals = np.real(np.sum(vecs_full.conj() * (P_tot @ vecs_full), axis=0))
         E_ed_minus = float(np.min(eigs_full[p_vals < 0]))
@@ -371,7 +371,7 @@ def test_ground_state_imaginary_time_vs_fock_ed():
             E_var = float(H_bk.energy(res.value))
             assert res.residual <= 1e-9
             assert E_var >= E_ed - 1e-11
-            # For positive eps and subcritical |g| < eps, the vacuum (E = s * hz / 2) is exact in s = -1!
+            # For positive eps and subcritical |g| < eps, the vacuum (E = s * hz / 2) is exact in s = -1
             if s_val < 0:
                 np.testing.assert_allclose(E_var, E_ed, rtol=1e-10, atol=1e-10)
 
@@ -427,11 +427,11 @@ def test_ground_state_warm_start_and_energy_tolerance():
     with jax.enable_x64():
         eps = jnp.array([1.2, 1.5, 1.2, 1.5])
         g = -4.0 * jnp.array([[1.0, 0.25], [0.25, 0.7]])  # supercritical: displaced, hz-dependent ground state
-        ham = lambda hz: bk.BosonicKondoHamiltonian(  # noqa: E731
+        ham = lambda hz: bk.BosonicKondoHamiltonian(
             eps=eps, gx=g, gy=g, gz=g, hz=jnp.asarray(hz), lam=jnp.asarray(0.0), sector_sign=1.0
         )
         seed = BosonGaussian.coherent(jnp.array([0.2, -0.15, 0.1, 0.05]))
-        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw).checked()  # noqa: E731
+        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw).checked()
         sol1 = solve(0.35, seed)
         assert float(jnp.max(jnp.abs(sol1.value.Delta_R))) > 0.5
         sol2_cold, sol2_warm = solve(0.38, seed), solve(0.38, sol1.value)

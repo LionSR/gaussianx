@@ -213,7 +213,7 @@ def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
     h_j, V_j, V4_j = jnp.asarray(h), jnp.asarray(V), jnp.asarray(V4)
     pa = np.asarray(fock.state_vector(SlaterKet(Ua_j), sp_f))
 
-    # Compile ONCE and reuse across all 4 regimes!
+    # Compile once and reuse across all 4 regimes
     def eval_all(ub_r, ub_i):
         t = transition.slater_transition(Ua_j, ub_r + 1j * ub_i)
         e1 = transition.slater_1body(t, h_j)
@@ -294,7 +294,7 @@ def test_slater_k3_rank1_and_rank2_w3_gradient():
 
 
 def test_slater_hubbard_interaction_double_zero_overlap():
-    """Verify spinful Hubbard interaction when BOTH spin overlaps vanish simultaneously."""
+    """Verify spinful Hubbard interaction when both spin overlaps vanish simultaneously."""
     N = 4
     sp_f = fock.FermionFock(N)
     n_ops = [np.asarray(x) for x in sp_f.number_ops()]
@@ -525,9 +525,6 @@ def test_hfb_paired_general_and_singular_vs_fock_ed():
         assert_allclose(tr.W1, W1_ed, atol=1e-13, err_msg=name)
         assert_allclose(h1_pred, h1_ed, atol=1e-13, err_msg=name)
         assert_allclose(h2_pred, h2_ed, atol=1e-12, err_msg=name)
-
-        if not expect_S_zero:
-            assert_allclose(tr.normalized_covariance(), W1_ed / S_ed, atol=1e-12)
 
 
 def test_hfb_gradients_at_orthogonal_kets():

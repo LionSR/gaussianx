@@ -41,9 +41,9 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.observable import spectra
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
-    PeriodicLattice,
     charge_correlation_length,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
@@ -360,7 +360,7 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
     t_init = -10.0
     dt = 0.025
     n_steps = 2400  # t in [-10, 50]
-    stride = 8      # dt_out = 0.2 -> 301 time samples (Nyquist freq = 15.7 t_h > 10 t_h for Fig. 8!)
+    stride = 8      # dt_out = 0.2 -> 301 time samples (Nyquist freq = 15.7 t_h > 10 t_h for Fig. 8)
     n_out = n_steps // stride + 1
     N = lattice.n_sites
 

@@ -2,7 +2,7 @@ r"""Transition contractions of operator words between two Gaussian branches.
 
 Holds the division-free word contractions $\langle a | \hat{W} | b \rangle$ for
 bosonic (`BosonKet`), Slater (`SlaterKet`), spinful Slater (`SpinSlater`) and
-paired (`HFBKet`) branch pairs, the dispatch `_overlap_and_matrix_element`
+paired (`HFBKet`) branch pairs, the dispatch `overlap_and_matrix_element`
 returning `(S_ab, <a | O | b>)` for an `OperatorSum`, an `OperatorWord` or a
 supported Hamiltonian in one transition factorization, and its public wrapper
 `matrix_element`.
@@ -19,7 +19,7 @@ import jax.numpy as jnp
 from ...gaussian import fermions, transition
 from ...vqs.gaussian import BosonGaussian, BosonKet, Coherent
 from ...vqs.gaussian_sum import HFBKet, SlaterKet
-from ...vqs.gaussian_sum.branches import _coherent_eye_like, _extract_boson_moments
+from ...vqs.gaussian_sum.branches import coherent_eye_like, boson_moments
 from ...vqs.slater import SpinSlater
 from ..bose_hubbard import BoseHubbard, BosePolaronRecoil
 from ..hubbard import Hubbard
@@ -34,12 +34,12 @@ from ..terms import OperatorSum, OperatorWord
 
 def _boson_transition_moments_pair(branch_a: Any, branch_b: Any) -> tuple[Array, Array, Array]:
     r"""Compute `(S_ab, Delta_ab, Gamma_ab)` for a bosonic Gaussian branch pair."""
-    da, Ga, pa, ca = _extract_boson_moments(branch_a)
-    db, Gb, pb, cb = _extract_boson_moments(branch_b)
+    da, Ga, pa, ca = boson_moments(branch_a)
+    db, Gb, pb, cb = boson_moments(branch_b)
     if ca and cb:
         return transition.coherent_transition_moments(da, db, pa, pb)
-    Ga_full = _coherent_eye_like(da) if ca else Ga
-    Gb_full = _coherent_eye_like(db) if cb else Gb
+    Ga_full = coherent_eye_like(da) if ca else Ga
+    Gb_full = coherent_eye_like(db) if cb else Gb
     return transition.boson_transition_moments(da, Ga_full, db, Gb_full, pa, pb)
 
 
@@ -89,8 +89,8 @@ def _contract_boson_word_transition(
     raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r} for transition contraction.")
 
 
-def _spin_exchange_support(word: OperatorWord, n_sites: int) -> Array | None:
-    """Return sparse active site indices for `fermion_spin_exchange` if support < `n_sites`, else `None`."""
+def _spin_exchange_support(word: OperatorWord) -> Array | None:
+    """Return the active sites of a `fermion_spin_exchange` word, or `None` when it acts on all of them."""
     if word.sites is not None:
         return jnp.asarray(word.sites, dtype=jnp.int32)
     if not isinstance(word.coeff, jax.core.Tracer):
@@ -139,7 +139,7 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
 
     if kind == "fermion_spin_exchange":
         J = jnp.asarray(word.coeff)
-        support = _spin_exchange_support(word, J.shape[-1])
+        support = _spin_exchange_support(word)
         return transition.slater_spin_exchange(tr, J, active_sites=support)
 
     if kind == "fermion_2body_general":
@@ -225,7 +225,7 @@ def _contract_spin_slater_word_transition(
                 f"Expected spin-exchange matrix of size {n_sites} for SpinSlater, got {J.shape}."
             )
         J_sym = 0.5 * (J + J.mT)
-        support = _spin_exchange_support(word, n_sites)
+        support = _spin_exchange_support(word)
         if support is not None:
             if support.shape[0] == 0:
                 return jnp.zeros(S_ab.shape, dtype=jnp.result_type(S_ab, J_sym))
@@ -238,7 +238,7 @@ def _contract_spin_slater_word_transition(
             val_dd = (
                 0.25
                 * (
-                    transition._slater_2body_density_on_support(tr_dn, J_sub, support)
+                    transition.slater_2body_density_on_support(tr_dn, J_sub, support)
                     + 0.5 * jnp.sum(j_diag_sub * n_dn_sub, axis=-1)
                 )
                 * s_up
@@ -247,7 +247,7 @@ def _contract_spin_slater_word_transition(
                 0.25
                 * s_dn
                 * (
-                    transition._slater_2body_density_on_support(tr_up, J_sub, support)
+                    transition.slater_2body_density_on_support(tr_up, J_sub, support)
                     + 0.5 * jnp.sum(j_diag_sub * n_up_sub, axis=-1)
                 )
             )
@@ -344,13 +344,13 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
             )
         S = tr.overlap
         safe_S = jnp.where(jnp.abs(S) > 0, S, jnp.ones_like(S))
-        active_sites = _spin_exchange_support(word, n_sites)
+        active_sites = _spin_exchange_support(word)
         return S * fermions.spin_exchange_wick(tr.W1 / safe_S, J, active_sites=active_sites)
 
     raise ValueError(f"Unsupported HFB OperatorWord kind {kind!r} for transition contraction.")
 
 
-def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Array, Array]:
+def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Array, Array]:
     r"""Compute `(S_ab, <a | operator | b>)` in a single transition factorization pass."""
     # --- Bosonic branches ---
     if isinstance(branch_a, (BosonKet, Coherent, BosonGaussian)) and isinstance(
@@ -375,13 +375,13 @@ def _overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> 
                 Delta_ab, Gamma_ab, operator.h_b, d_lin=lin, constant=operator.constant
             )
         if isinstance(operator, BoseHubbard):
-            N_mat, qdiag = transition._boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
+            N_mat, qdiag = transition.boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
             return S_ab, S_ab * (
                 jnp.sum(operator.t * N_mat) + 0.5 * jnp.sum(operator.U * qdiag.n_n_minus_1)
             )
         if isinstance(operator, BosePolaronRecoil):
             H1 = jnp.diag(operator.omega) + operator.V
-            N_mat, qdiag = transition._boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
+            N_mat, qdiag = transition.boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
             E2 = 0.5 * (
                 jnp.sum(operator.W * qdiag.nn)
                 - jnp.sum(jnp.diagonal(operator.W, axis1=-2, axis2=-1) * qdiag.n)
@@ -493,4 +493,4 @@ def matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> Array:
     `BosePolaronRecoil`, and `Hubbard` across `BosonKet`, `SlaterKet`, `SpinSlater`, and `HFBKet`
     (`Hubbard` on a `SlaterKet` requires $2N$ spin-orbitals).
     """
-    return _overlap_and_matrix_element(operator, branch_a, branch_b)[1]
+    return overlap_and_matrix_element(operator, branch_a, branch_b)[1]

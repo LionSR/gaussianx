@@ -11,7 +11,7 @@ import jax
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import ngsed
-from gaussianx.solvers import SolveResult
+from gaussianx.results import SolveResult
 from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 CLUSTERS = {

@@ -44,7 +44,7 @@ def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
             if abs(U) >= 4.0:
                 assert abs(eb_tdl - eb_60) < 1.0e-8
 
-            # 2D finite 4x4 (Wait: 4x4 has 16 sites, 2-particle sector dim = 16*16 = 256!)
+            # 2D finite 4x4: 16 sites, 2-particle sector dim = 16*16 = 256
             eb_2d = hf.exact_two_body_binding_energy_2d(U, L=4)
             e_ed_2d, _ = _fock_hubbard_ground_state((4, 4), n_up=1, n_dn=1, U=U)
             eb_ed_2d = -(e_ed_2d + 8.0)  # band bottom shift 2 * 2D * t = 8

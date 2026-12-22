@@ -37,7 +37,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache, partial
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -61,7 +62,7 @@ from ..operator.terms import (
 )
 from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
-from ..vqs.exact_sector import SpinSectorSpace, _annihilation_tables
+from ..vqs.exact_sector import SpinSectorSpace, annihilation_tables
 from ..vqs.gaussian import BosonGaussian
 from ..vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
@@ -156,10 +157,6 @@ class HubbardHolsteinNGSState:
     def phi_q(self) -> Array:
         r"""Polaron rotating-frame phase $\varphi_{\mathbf{q}} = \mathrm{atan2}(v_{\mathbf{q}}, u_{\mathbf{q}})$."""
         return _cartesian_to_polar_q(self.u_q, self.v_q)[1]
-
-    def to_real_space_weyl_and_boson(self) -> tuple[WeylLangFirsov, Array, Array]:
-        """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
-        return _to_real_space_weyl_and_boson(self.lattice, self.u_q, self.v_q, self.Gamma_q, self.Delta_R0)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -307,19 +304,17 @@ def _positive_bonds(lattice: PeriodicLattice) -> list[tuple[int, int]]:
 # ---------------------------------------------------------------------------
 
 
+@partial(jax.jit, static_argnames="lattice")
 def _optimize_phonons_equilibrium(
     lattice: PeriodicLattice,
     K_dirs: Array,
     N_q: Array,
     lam_init: Array,
     s_init: Array,
-    *,
-    omega: float,
-    g: float | Array,
-    t: float = 1.0,
-    max_inner: int = 80,
-    tol: float = 1e-13,
-) -> tuple[Array, Array, Array]:
+    omega: Array,
+    g: Array,
+    t: Array,
+) -> tuple[Array, Array]:
     r"""Minimize variational phonon energy $E(\lambda_{\mathbf{q}}, s_{\mathbf{q}})$ at fixed `(K_dirs, N_q)` via `minimizers.lbfgs`."""
     N, q0 = lattice.n_sites, lattice.q_idx_zero
     omc = lattice.one_minus_cos_qd
@@ -344,22 +339,7 @@ def _optimize_phonons_equilibrium(
 
     lam0 = lattice.symmetrize_q(lam_init.at[q0].set(lam_0))
     log_s0 = jnp.log(lattice.symmetrize_q(jnp.clip(s_init, 1e-4, 1.0).at[q0].set(1.0)))
-    sol = _lbfgs(phonon_energy, (lam0, log_s0), gtol=tol, max_steps=max_inner)
-    lam_f, s_f = _unpack(sol.value)
-    return lam_f, s_f, _diag_gamma_q(s_f)
-
-
-@lru_cache(maxsize=32)
-def _get_phonon_step(lattice: PeriodicLattice):
-    """Compile the equilibrium phonon optimization once per lattice, for every matter solver."""
-
-    @jax.jit
-    def phonon_step(K_dirs, N_q, lam_q, s_q, omega, g, t):
-        return _optimize_phonons_equilibrium(
-            lattice, K_dirs, N_q, lam_q, s_q, omega=omega, g=g, t=t, max_inner=100, tol=1e-14
-        )
-
-    return phonon_step
+    return _unpack(_lbfgs(phonon_energy, (lam0, log_s0), gtol=1e-14, max_steps=100).value)
 
 
 def _solve_ngsed_alternating(
@@ -390,7 +370,6 @@ def _solve_ngsed_alternating(
     v_zero = jnp.zeros((N,), dtype=jnp.float64)
 
     om_j, t_j = jnp.asarray(omega, dtype=jnp.float64), jnp.asarray(t, dtype=jnp.float64)
-    phonon_step = _get_phonon_step(lattice)
 
     def step(x, m_state):
         lam_c, s_c = x
@@ -403,8 +382,8 @@ def _solve_ngsed_alternating(
             return x, m_state, float(mom.energy)
         K_d = _directed_bond_kinetic(lattice, mom.one_rdm, A_vec=A_vec)
         N_q_c = lattice.symmetrize_q(lattice.real_to_momentum_corr(mom.density_density))
-        lam_c, s_c, _ = phonon_step(K_d, N_q_c, lam_c, s_c, om_j, g_q, t_j)
-        return (lam_c, s_c), m_state, float(mom.energy)
+        x = _optimize_phonons_equilibrium(lattice, K_d, N_q_c, lam_c, s_c, om_j, g_q, t_j)
+        return x, m_state, float(mom.energy)
 
     result = solvers.alternate(step, (lam_q, s_q), matter_init, tol=tol, x_tol=1e-9, max_steps=max_iter)
     (lam_q, s_q), m_state = result.value
@@ -558,34 +537,7 @@ def _dressed_hopping(
     return EffectiveHubbardHamiltonian.from_hopping(lattice.hopping_matrix(t_dirs, A_vec=A_vec))
 
 
-@lru_cache(maxsize=32)
-def _get_boson_wlf_rhs_kernel(lattice: PeriodicLattice, n_dn: int, n_up: int):
-    """Compile and cache pure-JAX Kählerized TD-NGSED boson/WLF RHS from `MatterMoments`."""
-    N = lattice.n_sites
-    n_bar = (n_dn + n_up) / N
-
-    @jax.jit
-    def kernel(one_rdm, density_density, dC_ij, u_q, v_q, Gamma_q, Delta_R0, U, omega, g, t_hop, A_vec):
-        t_dirs = t_hop * jnp.exp(-(lattice.one_minus_cos_qd @ _w_gamma_w(u_q, v_q, Gamma_q)) / N)
-        K_dirs = _directed_bond_kinetic(lattice, one_rdm, A_vec=A_vec)
-        N_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(density_density))
-        dN_q = lattice.symmetrize_q(lattice.real_to_momentum_corr(dC_ij))
-
-        du_q, dv_q, dGamma_q, dDelta_R0 = _boson_wlf_derivatives(
-            lattice, n_bar, K_dirs, N_q, dN_q, t_dirs,
-            u_q, v_q, Gamma_q, Delta_R0, omega=omega, g=g,
-        )
-        params_rot = effective_hamiltonian_params(
-            lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g, t=t_hop, du_q=du_q, dv_q=dv_q
-        )
-        q0 = lattice.q_idx_zero
-        h_n = params_rot["h_n"] + (Delta_R0[1] * du_q[q0] - Delta_R0[0] * dv_q[q0])
-        t_mat = lattice.hopping_matrix(params_rot["t_dirs"], A_vec=A_vec)
-        return du_q, dv_q, dGamma_q, dDelta_R0, t_mat, h_n, params_rot["V_nn"], params_rot["E_const"]
-
-    return kernel
-
-
+@partial(jax.jit, static_argnames=("lattice", "n_dn", "n_up"))
 def _boson_wlf_rhs_from_moments(
     lattice: PeriodicLattice,
     n_dn: int,
@@ -604,17 +556,29 @@ def _boson_wlf_rhs_from_moments(
     A_vec: Array | None,
 ) -> tuple[Array, Array, Array, Array, EffectiveHubbardHamiltonian]:
     r"""Evaluate exact Kählerized TD-NGSED boson/WLF derivatives and rotating-frame `EffectiveHubbardHamiltonian`."""
-    A_j = jnp.zeros((lattice.dim,), dtype=jnp.float64) if A_vec is None else jnp.asarray(A_vec, dtype=jnp.float64)
-    U_j = jnp.asarray(U, dtype=jnp.float64)
+    N, q0 = lattice.n_sites, lattice.q_idx_zero
     g_q = _normalize_gq(lattice, g)
-    du_q, dv_q, dGamma_q, dDelta_R0, t_mat, h_n, V_nn, E_const = _get_boson_wlf_rhs_kernel(lattice, n_dn, n_up)(
-        jnp.asarray(mom.one_rdm, dtype=jnp.complex128),
-        jnp.asarray(mom.density_density, dtype=jnp.float64),
-        jnp.asarray(dC_ij, dtype=jnp.float64),
-        u_q, v_q, Gamma_q, Delta_R0,
-        U_j, jnp.asarray(omega, dtype=jnp.float64), g_q, jnp.asarray(t_hop, dtype=jnp.float64), A_j,
+    t_dirs = t_hop * jnp.exp(-(lattice.one_minus_cos_qd @ _w_gamma_w(u_q, v_q, Gamma_q)) / N)
+    K_dirs = _directed_bond_kinetic(lattice, jnp.asarray(mom.one_rdm, dtype=jnp.complex128), A_vec=A_vec)
+    N_q, dN_q = (
+        lattice.symmetrize_q(lattice.real_to_momentum_corr(jnp.asarray(c, dtype=jnp.float64)))
+        for c in (mom.density_density, dC_ij)
     )
-    H_rot = EffectiveHubbardHamiltonian(t_mat=t_mat, U=U_j, h_n=h_n, V_nn=V_nn, const_shift=E_const, peierls_omega=None)
+    du_q, dv_q, dGamma_q, dDelta_R0 = _boson_wlf_derivatives(
+        lattice, (n_dn + n_up) / N, K_dirs, N_q, dN_q, t_dirs,
+        u_q, v_q, Gamma_q, Delta_R0, omega=omega, g=g_q,
+    )
+    rotated = effective_hamiltonian_params(
+        lattice, u_q, v_q, Gamma_q, Delta_R0, U=U, omega=omega, g=g_q, t=t_hop, du_q=du_q, dv_q=dv_q
+    )
+    H_rot = EffectiveHubbardHamiltonian(
+        t_mat=lattice.hopping_matrix(rotated["t_dirs"], A_vec=A_vec),
+        U=jnp.asarray(U, dtype=jnp.float64),
+        h_n=rotated["h_n"] + (Delta_R0[1] * du_q[q0] - Delta_R0[0] * dv_q[q0]),
+        V_nn=rotated["V_nn"],
+        const_shift=rotated["E_const"],
+        peierls_omega=None,
+    )
     return du_q, dv_q, dGamma_q, dDelta_R0, H_rot
 
 
@@ -746,8 +710,8 @@ def _evolve_td_ngsed_backend(
         bos_out = dynamics.gl4_step_t(stage_rhs, bos_in, t_start, h_dt, k1=dbos0, fixed_iters=max(gl4_iters, 4))
         return _retract_boson_tuple(lattice, bos_out)
 
-    step_single = lambda matter, H0, h_dt: backend.step_real_time(matter[0], H0, h_dt)  # noqa: E731
-    step_pair = lambda matter, w1, H1, w2, H2, h_dt: backend.step_real_time(  # noqa: E731
+    step_single = lambda matter, H0, h_dt: backend.step_real_time(matter[0], H0, h_dt)
+    step_pair = lambda matter, w1, H1, w2, H2, h_dt: backend.step_real_time(
         matter[0], _combine_effective_hamiltonians(w1, H1, w2, H2), h_dt
     )
 
@@ -1116,7 +1080,7 @@ def exact_hubbard_holstein_ed(
         dense_threshold=0,
     )
 
-    (idx_dn, sgn_dn_g), (idx_up, sgn_up_g) = _annihilation_tables(N, n_dn), _annihilation_tables(N, n_up)
+    (idx_dn, sgn_dn_g), (idx_up, sgn_up_g) = annihilation_tables(N, n_dn), annihilation_tables(N, n_up)
 
     def measure_ed(v_flat: Array) -> dict[str, Array]:
         psi_3 = v_flat.reshape(D_dn, D_up, D_b)
@@ -1398,15 +1362,7 @@ def _build_realspace_frame(
         weyl, Delta_R, Gamma_b, t_mat, K_x, K_p, B_x, U=U_arr, subtract_zpe=True
     )
     # W_p == 0 so symplectic area peierls_omega is identically zero
-    H_eff = EffectiveHubbardHamiltonian(
-        t_mat=H_eff.t_mat,
-        U=H_eff.U,
-        h_n=H_eff.h_n,
-        V_nn=H_eff.V_nn,
-        const_shift=H_eff.const_shift,
-        peierls_omega=None,
-    )
-    return weyl, BosonGaussian(Delta_R, Gamma_b), H_eff
+    return weyl, BosonGaussian(Delta_R, Gamma_b), replace(H_eff, peierls_omega=None)
 
 
 @partial(jax.jit, static_argnames=("squeezing", "lbfgs_gtol", "lbfgs_steps"))
@@ -1604,7 +1560,6 @@ def charge_correlation_length(lattice: PeriodicLattice, N_q: Array) -> Array:
 
 __all__ = [
     "HubbardHolsteinNGSState",
-    "PeriodicLattice",
     "RealSpaceNGSState",
     "adiabatic_mft_solve",
     "bond_form_factor",

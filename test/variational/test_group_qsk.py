@@ -9,9 +9,8 @@ import numpy as np
 
 from gaussianx import fock
 from gaussianx.geometry import spin_cartan
-from gaussianx.geometry.projection import entropy_velocity
 from gaussianx.geometry.tangent import masked_symplectic_solve
-from gaussianx.group import su2, sun
+from gaussianx.group import su2
 from gaussianx.models import qsk
 from gaussianx.observable import entanglement
 from gaussianx.operator import SpinHamiltonian
@@ -21,7 +20,6 @@ from gaussianx.vqs import (
     NonGaussian,
     SpinCoherent,
     SUnCoherent,
-    ThermalSpinCoherent,
 )
 import pytest
 
@@ -294,13 +292,13 @@ def test_spin_energies_match_dense_matrices():
         np.testing.assert_allclose(_eval_spin_energy(H_op, st_prod), fock.expect(Hd, psi_prod_ed).real, rtol=1e-12, atol=1e-13)
         np.testing.assert_allclose(_eval_spin_energy(H_op, st_cart), fock.expect(Hd, psi_cart_ed).real, rtol=1e-12, atol=1e-13)
 
-    # Entangled pair-product ClusterState (2 pairs of 2 spins = 4 spins) + spectator rotation + cross-pair XXZ exchange!
+    # Entangled pair-product ClusterState (2 pairs of 2 spins = 4 spins) + spectator rotation + cross-pair XXZ exchange
     psi_pairs = rng.normal(size=(2, 4)) + 1j * rng.normal(size=(2, 4))
     psi_pairs /= np.linalg.norm(psi_pairs, axis=-1, keepdims=True)
     # Local Cartan charges S_z^(0), S_z^(1) on each 2-spin pair basis {|00>, |01>, |10>, |11>}:
     q_pair = np.array([[0.5, 0.5, -0.5, -0.5], [0.5, -0.5, 0.5, -0.5]])
     charges = jnp.asarray(np.stack([q_pair, q_pair], axis=0))  # (N_c=2, k_c=2, d_c=4)
-    u_outer_cl = _rand_su_d(rng, 2, 4)  # arbitrary 4x4 local cluster rotations (spectator rotation!)
+    u_outer_cl = _rand_su_d(rng, 2, 4)  # arbitrary 4x4 local cluster rotations (spectator rotation)
     cl_ref = ClusterState(jnp.asarray(psi_pairs), charges)
     cl_state = NonGaussian(cl_ref, CartanPhase(jnp.asarray(M_b), outer=LocalRotation(jnp.asarray(u_outer_cl), group="cluster")))
 
@@ -370,7 +368,7 @@ def test_chart_b_tangent_solvers_match_dense_projections():
         M = 0.5 * (M_raw + M_raw.T)
         np.fill_diagonal(M, 0.0)
         if m_kind == "near_cz":
-            # Exact cancellation trap: c_0 = c_1 = 0, M_{01} = pi - 1e-9 => |a_{01}| = 5e-10!
+            # Exact cancellation trap: c_0 = c_1 = 0, M_{01} = pi - 1e-9 => |a_{01}| = 5e-10
             M[0, 1] = M[1, 0] = math.pi - 1e-9
         elif m_kind == "exact_cz":
             M[0, 1] = M[1, 0] = math.pi
@@ -383,7 +381,7 @@ def test_chart_b_tangent_solvers_match_dense_projections():
         h_z = rng.normal(scale=0.3, size=N)
         H_op = SpinHamiltonian.transverse_ising(jnp.asarray(J), g=0.9, h_z=jnp.asarray(h_z))
 
-        # 1. Energy & automatic Chart B gradient via _q_products custom_vjp vs exact dense ED!
+        # 1. Energy & automatic Chart B gradient via _q_products custom_vjp vs exact dense ED
         psi_ed, V_ed, g_ed, w_ed, (p_idx, q_idx) = _dense_chart_b_tangents(phi, w, M)
         H_mat = np.asarray(fock.to_dense(H_op, fock.SpinFock(N, spin=0.5)))
 
@@ -411,26 +409,26 @@ def test_chart_b_tangent_solvers_match_dense_projections():
         np.testing.assert_allclose(E_pred, E_ed, rtol=1e-12, atol=1e-12, err_msg=f"{name} energy")
         np.testing.assert_allclose(dE_pred, dE_ed, rtol=1e-11, atol=1e-11, err_msg=f"{name} VJP grad")
 
-        # 2. Division-free Schur metric solve vs exact dense ED metric solve!
-        #    For pole/zero-M cases (where cond(g) >= 1e16), verify regularized Schur against exact regularized dense g!
+        # 2. Division-free Schur metric solve vs exact dense ED metric solve
+        #    For pole/zero-M cases (where cond(g) >= 1e16), verify regularized Schur against exact regularized dense g
         sol_schur = np.concatenate([np.asarray(du_s).ravel(), np.asarray(dw_s).ravel(), np.asarray(dM_s)[p_idx, q_idx]])
         if not use_reg:
             res_schur = np.linalg.norm(g_ed @ sol_schur + dE_ed) / max(np.linalg.norm(dE_ed), 1.0)
             assert res_schur < 1e-11, f"{name}: metric Schur residual = {res_schur:.3e}"
         else:
-            # Verify pole-safe v = 4 |alpha|^2 |beta|^2 AND exact finite regularized Schur output!
+            # Verify pole-safe v = 4 |alpha|^2 |beta|^2 and exact finite regularized Schur output
             v_ours = 4.0 * (np.abs(phi[:, 0]) ** 2) * (np.abs(phi[:, 1]) ** 2)
             np.testing.assert_allclose(v_ours, np.sin(thetas) ** 2, rtol=1e-14, atol=1e-30)
             assert np.all(np.isfinite(sol_schur))
 
-        # 3. Exact cubic metric-weighted presymplectic projection vs dense masked_symplectic_solve!
+        # 3. Exact cubic metric-weighted presymplectic projection vs dense masked_symplectic_solve
         #    Use conditioning-aware rtol = 1e-8 on near_CZ (where cond(g) ~ 1e6 inflates null ω
         #    FP64 roundoff to ~1e-11) and 1e-12 everywhere else. On singular charts (ker g != 0:
         #    exact_pole, near_pole, zero_M), coordinate vectors differ only by gauge components in
-        #    ker(g), so compare the coordinate-invariant physical state velocity V_ed @ xdot!
+        #    ker(g), so compare the coordinate-invariant physical state velocity V_ed @ xdot
         sol_cubic = np.concatenate([np.asarray(du_p).ravel(), np.asarray(dw_p).ravel(), np.asarray(dM_p)[p_idx, q_idx]])
         sol_dense = np.asarray(sol_dense_j)
-        # Verify energy conservation AND agreement with dense metric-weighted pseudoinverse!
+        # Verify energy conservation and agreement with dense metric-weighted pseudoinverse
         assert abs(float(dE_ed @ sol_cubic)) < 1e-12 * max(np.linalg.norm(dE_ed) * np.linalg.norm(sol_cubic), 1.0), name
         phys_diff = np.linalg.norm(V_ed @ (sol_cubic - sol_dense)) / max(np.linalg.norm(V_ed @ sol_dense), 1.0)
         # Near the rank-jump boundary theta_0 = 1e-7 (v_0 = 1e-14 < rtol), truncation differs by O(theta_0) ~ 7e-8.
@@ -569,7 +567,7 @@ def test_thermal_chart_b_metric_flow_matches_the_dense_purification():
     grad_all = np.array([2.0 * np.sum(t.conj() * F_Psi).real for t in T_all])
     sol_ed = -np.linalg.solve(g_full, grad_all)
 
-    # Compare against our O(N³) 2N×2N Schur Thermal Chart B solve!
+    # Compare against our O(N³) 2N×2N Schur Thermal Chart B solve
     F_pred, dlam, dXt, dXs, dY, dM = _eval_thermal_chart_b(
         jnp.asarray(u), jnp.asarray(lam), jnp.asarray(w), jnp.asarray(M), H_op, jnp.asarray(T_temp)
     )
@@ -595,47 +593,30 @@ def test_thermal_chart_b_flow_is_finite_in_extreme_limits():
             assert jnp.all(jnp.isfinite(leaf))
 
 
-def test_entropy_velocity_descends_to_the_gibbs_state():
-    """The free energy of two spin-1 fields decreases monotonically, and the flow ends at lambda = -h / T."""
-    T_g = 0.7
-    h_g = jnp.array([0.85, -1.15])
-
-    @jax.jit
-    def _run_entropy_velocity_descent(lam0):
-        def _step(lam, _):
-            S_val, mu, var = su2.su2_entropy_and_moments(1.0, lam)
-            f_val = jnp.sum(h_g * mu) - T_g * S_val
-            dlam = entropy_velocity(T_g, lam, dE_lam=h_g * var, C_lam=var)
-            return lam + 0.05 * dlam, f_val
-
-        return jax.lax.scan(_step, lam0, None, length=400)
-
-    lam_cur, f_vals = _run_entropy_velocity_descent(jnp.array([2.5, -0.3]))
-    assert bool(np.all(np.diff(np.asarray(f_vals)) <= 1e-14))
-    np.testing.assert_allclose(lam_cur, -h_g / T_g, rtol=1e-12, atol=1e-13)
-
-
-def test_thermal_cs_cooling_sweep_leaves_the_paramagnet():
-    """Cooling from the previous solution alone keeps an N = 8 sample on the paramagnet; the restarts find the lower F."""
-    import importlib.util
-    from pathlib import Path
-
-    script = Path(__file__).parents[2] / "benchmarks" / "qsk" / "reproduce_qsk.py"
-    if not script.exists():
-        pytest.skip("benchmarks/ is not checked out")
-    spec = importlib.util.spec_from_file_location("reproduce_qsk", script)
-    rq = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rq)
-
+def test_thermal_product_state_cooled_from_one_start_stays_on_the_paramagnet():
+    """Continuing one solution in T keeps an N = 8 sample on the paramagnet; random starts find a lower F."""
     with jax.enable_x64():
-        J, h = (np.asarray(a) for a in qsk.sample_qsk_couplings(jax.random.PRNGKey(11), 8, J=1.0, h=0.0))
-    old = new = None
-    for ti, T in enumerate((3.0, 2.0, 1.4, 1.0, 0.8, 0.6, 0.4)):
-        old = rq.solve_thermal_cs_single(J, h, 0.5, T, None if old is None else old.value)
-        new = rq.solve_thermal_cs(J, h, 0.5, T, None if new is None else new.value, seed=(2204, ti, 11))
-    assert old.converged and new.converged
-    assert np.max(np.abs(old.value[:, 2])) < 1e-6 < np.max(np.abs(new.value[:, 2]))
-    assert new.objective < old.objective - 0.3
+        J, h = qsk.sample_qsk_couplings(jax.random.PRNGKey(11), 8, J=1.0, h=0.0)
+        H = SpinHamiltonian.transverse_ising(J, g=0.5, h_z=h)
+        r = jnp.tile(jnp.array([0.2, 0.0, 0.05]), (8, 1))
+        for T in (3.0, 2.0, 1.4, 1.0, 0.8, 0.6, 0.4):
+            cooled = qsk.optimize_thermal_product_spin(H, r, T)
+            r = cooled.value
+        starts = jax.random.uniform(jax.random.PRNGKey(0), (4, 8, 3), minval=-0.5, maxval=0.5)
+        runs = jax.vmap(lambda r0: qsk.optimize_thermal_product_spin(H, r0, T))(starts)
+        best = jax.tree.map(lambda a: a[jnp.argmin(runs.objective)], runs)
+        assert cooled.converged and jnp.all(runs.converged)
+        assert jnp.max(jnp.abs(cooled.value[:, 2])) < 1e-6 < jnp.max(jnp.abs(best.value[:, 2]))
+        assert best.objective < cooled.objective - 0.3
+
+        # F of the same state from its dense density matrix
+        rho = _kron_all([0.5 * (I2 + sum(x * s for x, s in zip(np.asarray(v), PAULIS))) for v in best.value])
+        z = _z_eigs(8)
+        energy = -0.5 * np.einsum("ni,ij,nj,n->", z, np.asarray(J), z, np.diag(rho).real)
+        for i in range(8):
+            energy -= 0.5 * np.trace(rho @ _kron_all([SX if k == i else I2 for k in range(8)])).real
+        p = np.linalg.eigvalsh(rho)
+        np.testing.assert_allclose(best.objective, energy + T * np.sum(p * np.log(p)), rtol=1e-10)
 
 
 def test_spin_matrices_preserve_sy_when_real_dtype_requested():

@@ -18,20 +18,11 @@ from gaussianx.models.ngsed import (
     ngsed_observables,
     solve_ngsed_ground,
 )
-from gaussianx.operator.terms import (
-    OperatorSum,
-    OperatorWord,
-    bose_fermi_density_word,
-    fermion_density_density_word,
-    fermion_quadratic_word,
-)
 from gaussianx.transformations.displacement import WeylLangFirsov
 from gaussianx.vqs import (
-    BosonGaussian,
     EffectiveHubbardHamiltonian,
     ExactKet,
     MatterBackend,
-    ProductState,
     SpinSectorSpace,
 )
 from gaussianx.vqs.exact_sector import ngsed_effective_matvec
@@ -53,7 +44,7 @@ def _random_squeezed_gamma_q(
 
 
 # ---------------------------------------------------------------------------
-# Test 1 (Pure JAX — ALWAYS runs even without optional `quimb`)
+# Test 1 (Pure JAX — always runs even without optional `quimb`)
 # ---------------------------------------------------------------------------
 
 
@@ -137,69 +128,23 @@ def test_stepped_and_compiled_ngsed_agree():
         assert float(jnp.max(jnp.abs(dets - 1.0))) < 1e-13
 
 
-def test_effective_hamiltonian_from_operator_sum_and_composite_guard():
-    """EffectiveHubbardHamiltonian.from_operator_sum matches ngsed_effective_matvec to < 1e-13."""
+def test_effective_hamiltonian_of_a_phonon_frame():
+    """`EffectiveHubbardHamiltonian.from_weyl` acts like `ngsed_effective_matvec`, including the density-dependent phases."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
         N = 4
-        lat = PeriodicLattice.square(2, 2)
         space = SpinSectorSpace.create(N, 2, 2)
-
-        # Build random WeylLangFirsov (W_p = 0 for untwisted OperatorSum match)
-        W_x = jnp.asarray(rng.normal(scale=0.3, size=(N, N)))
-        W_p = jnp.zeros((N, N), dtype=jnp.float64)
-        weyl = WeylLangFirsov(W_x, W_p)
+        weyl = WeylLangFirsov(*jnp.asarray(rng.normal(scale=0.3, size=(2, N, N))))
         Delta_R = jnp.asarray(rng.normal(scale=0.2, size=(2 * N,)))
         Gamma_b = jnp.eye(2 * N, dtype=jnp.float64)
-        t_bare = lat.hopping_matrix(1.1, A_vec=jnp.array([0.25, -0.3]))
-        K_x = 1.8 * jnp.eye(N)
-        K_p = 1.8 * jnp.eye(N)
-        B_x = 0.75 * jnp.eye(N)
-        U_val = 2.6
+        t_bare = PeriodicLattice.square(2, 2).hopping_matrix(1.1, A_vec=jnp.array([0.25, -0.3]))
+        K, B_x = 1.8 * jnp.eye(N), 0.75 * jnp.eye(N)
 
-        H_weyl = EffectiveHubbardHamiltonian.from_weyl(
-            weyl, Delta_R, Gamma_b, t_bare, K_x, K_p, B_x, U=U_val, subtract_zpe=False
-        )
-        mv_ref = ngsed_effective_matvec(space, Delta_R, Gamma_b, weyl, t_bare, K_x, K_p, B_x, U=U_val)
-
-        # Equivalent spin-orbital OperatorSum (including hubbard_onsite, fermion_hopping, density_density, constant)
-        op_sum = OperatorSum(
-            (
-                fermion_quadratic_word(H_weyl.t_mat + jnp.diag(H_weyl.h_n)),
-                OperatorWord(kind="hubbard_onsite", sector="exact_fermion", coeff=jnp.asarray(U_val)),
-                fermion_density_density_word(H_weyl.V_nn),
-            ),
-            constant=H_weyl.const_shift,
-        )
-        H_from_sum = EffectiveHubbardHamiltonian.from_operator_sum(op_sum, N)
-
+        H = EffectiveHubbardHamiltonian.from_weyl(weyl, Delta_R, Gamma_b, t_bare, K, K, B_x, U=2.6, subtract_zpe=False)
+        reference = ngsed_effective_matvec(space, Delta_R, Gamma_b, weyl, t_bare, K, K, B_x, U=2.6)
         psi = jnp.asarray(rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape))
-        psi = psi / jnp.linalg.norm(psi)
-        ket = ExactKet(psi, space)
-
-        H_psi = fock.compile_operator(H_from_sum, space, mode="matvec").matvec(psi.ravel())
-        np.testing.assert_allclose(np.asarray(H_psi).reshape(space.shape), np.asarray(mv_ref(psi)), atol=1e-13)
-        np.testing.assert_allclose(
-            float(jnp.real(jnp.vdot(psi.ravel(), H_psi))),
-            float(jnp.real(jnp.vdot(psi, mv_ref(psi)))),
-            atol=1e-13,
-        )
-
-        # Also test spin-orbital (2N, 2N) fermion_density_density & composite.py partial_contract guard on ExactKet
-        bos = BosonGaussian(Delta_R, Gamma_b)
-        prod = ProductState((bos, ket))
-        H_bf = (
-            fermion_quadratic_word(t_bare, sector="exact_fermion")
-            + bose_fermi_density_word(B_x)
-        )
-        eff_sum = prod.partial_contract_terms(H_bf, keep_index=1)
-        H_pc = EffectiveHubbardHamiltonian.from_operator_sum(eff_sum, N)
-        expected_h = Delta_R[:N] @ B_x
-        np.testing.assert_allclose(
-            np.asarray(jnp.real(jnp.diag(H_pc.t_mat)) + H_pc.h_n),
-            np.asarray(jnp.real(jnp.diag(t_bare)) + expected_h),
-            atol=1e-13,
-        )
+        H_psi = fock.compile_operator(H, space, mode="matvec").matvec(psi.ravel()).reshape(space.shape)
+        np.testing.assert_allclose(H_psi, reference(psi), atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +207,7 @@ def test_mpo_action_and_observables_match_exact_ket(shape, sector, use_snake):
         ket_rt = mps_to_exact_ket(mps, space, site_order=site_order)
         np.testing.assert_allclose(np.asarray(ket_rt.psi), np.asarray(ket.psi), atol=1e-13)
 
-        # 1. Exact H_mpo |psi> vs to_mps(H_ed |psi>) BEFORE and AFTER compress
+        # 1. Exact H_mpo |psi> vs to_mps(H_ed |psi>) before and after compress
         Hpsi_ed = ExactKet(fock.compile_operator(H_eff, space, mode="matvec").matvec(psi.ravel()).reshape(space.shape), space)
         Hpsi_ed_dense = np.asarray(
             exact_ket_to_mps(Hpsi_ed, site_order=site_order, cutoff=0.0).to_dense()
@@ -329,7 +274,7 @@ def test_mpo_noncommuting_weyl_peierls_omega_and_penalty():
         site_order = snake_order_2d(2, 2)
         space = SpinSectorSpace.create(N, 2, 2)
 
-        # Non-commuting real-space WeylLangFirsov -> nonzero skew symplectic area peierls_omega!
+        # Non-commuting real-space WeylLangFirsov -> nonzero skew symplectic area peierls_omega
         W_x = jnp.asarray(rng.normal(scale=0.35, size=(N, N)))
         W_p = jnp.asarray(rng.normal(scale=0.35, size=(N, N)))
         weyl = WeylLangFirsov(W_x, W_p)

@@ -27,7 +27,7 @@ satisfy $\Gamma = X^* X^{\mathsf{T}}$.
 """
 
 from . import heavy_fda
-from ._common import broadened_dos, ramsey_spectrum, residue
+from ._common import residue
 from .cartesian_2d import (
     FermiPolaron2DCartesian,
     Polaron2DCartesianSolution,
@@ -70,7 +70,6 @@ __all__ = [
     "Polaron2DRadialSolution",
     "Ramsey1DResult",
     "Ramsey2DRadialResult",
-    "broadened_dos",
     "coupling_2d_cartesian",
     "coupling_2d_radial",
     "evolve_1d_ramsey",
@@ -83,7 +82,6 @@ __all__ = [
     "momentum_distribution_1d",
     "pair_correlator_1d",
     "plasmon_1d_dispersion",
-    "ramsey_spectrum",
     "residue",
     "residue_radial",
     "rpa_2d_radial_L0",

@@ -39,7 +39,7 @@ def sud_single_site_twisted(
     cdtype = jnp.result_type(u2, theta, 1j)
     u2 = jnp.asarray(u2, dtype=cdtype)
     e_it = jnp.exp(1j * jnp.asarray(theta, dtype=cdtype))
-    # Pure state |ψ⟩ = u2[:, 0]: ⟨ψ| diag(e^{iθ}) O |ψ⟩ directly in O(d^2) without LU!
+    # Pure state |ψ⟩ = u2[:, 0]: ⟨ψ| diag(e^{iθ}) O |ψ⟩ directly in O(d^2) without LU
     if lam is None:
         psi = u2[..., :, 0]  # (..., d)
         bra = psi.conj() * e_it
@@ -127,7 +127,7 @@ def sud_cartan_expect(
         A1 = pull_outer(s1, ops[0])
         A2 = pull_outer(s2, ops[1])
         if s1 == s2:
-            # Same-site product collapses to a single operator A1 @ A2!
+            # Same-site product collapses to a single operator A1 @ A2
             return sud_cartan_expect(M, u2, (s1,), (A1 @ A2,), u1=None, lam=lam)
 
         def eval_pqrs(p1, q1, p2, q2):
@@ -166,7 +166,7 @@ def cluster_cartan_expect(
     *,
     outer: Array | None = None,
 ) -> Array:
-    r"""Exact expectation on a Cartan-entangled product of local clusters (PRD Study B).
+    r"""Exact expectation on a Cartan-entangled product of local clusters.
 
     Each cluster $c \in \{0, \dots, N_c - 1\}$ carries a local normalized state
     `psi[c]` $\in \mathbb{C}^{d_c}$ and $k_c$ diagonal Cartan charges $q_{c, a}(m)$
@@ -180,74 +180,48 @@ def cluster_cartan_expect(
     $|m\rangle\langle n|$ on cluster $c$ has exact root vector
     $\eta_{c, a} = q_{c, a}(m) - q_{c, a}(n)$.
     """
-    N_c, k_c, d_c = charges.shape
-    cdtype = jnp.result_type(psi, M, 1j)
-    psi_c = jnp.asarray(psi, dtype=cdtype)
-    q_c = jnp.asarray(charges, dtype=jnp.result_type(charges, 0.0))
-    M_4 = jnp.asarray(M, dtype=jnp.result_type(M, 0.0)).reshape(N_c, k_c, N_c, k_c)
-    # Precompute cluster basis-state twists: for each (c, m), phase weights over all (l, n):
-    # W[c, m, l, n] = ∑_{a,b} q_c[c, a, m] M_4[c, a, l, b] q_c[l, b, n]
-    W = jnp.einsum("cam,calb,lbn->cmln", q_c, M_4, q_c)
-
-    def pull_outer(c, O):
-        O_c = jnp.asarray(O, dtype=cdtype)
-        if outer is None:
-            return O_c
-        u = jnp.asarray(outer[c], dtype=cdtype)
-        return u.conj().T @ O_c @ u
-
-    def prod_spectators(theta_ln, skip: tuple[int, ...]):
-        # theta_ln: (N_c, d_c); cluster expectation <psi_l| diag(e^{i theta_l}) |psi_l>
-        vals = jnp.sum((psi_c.conj() * psi_c) * jnp.exp(1j * theta_ln), axis=-1)
-        for s in skip:
-            vals = vals.at[s].set(1.0 + 0.0j)
-        return jnp.prod(vals)
-
-    if len(clusters) == 1:
-        c1 = int(clusters[0])
-        A1 = pull_outer(c1, ops[0])
-
-        def eval_mn(m, n):
-            theta = W[c1, m] - W[c1, n]  # (N_c, d_c)
-            eta_M_eta = theta[c1, m] - theta[c1, n]
-            phase = jnp.exp(-0.5j * eta_M_eta)
-            # <psi_{c1}| e^{i theta_{c1}} |m><n| |psi_{c1}>
-            loc = psi_c[c1, m].conj() * jnp.exp(1j * theta[c1, m]) * psi_c[c1, n]
-            return A1[m, n] * phase * loc * prod_spectators(theta, (c1,))
-
-        idx = jnp.arange(d_c)
-        mg, ng = jnp.meshgrid(idx, idx, indexing="ij")
-        return jnp.sum(jax.vmap(eval_mn)(mg.ravel(), ng.ravel()))
-
     if len(clusters) == 2:
         c1, c2 = int(clusters[0]), int(clusters[1])
-        A1 = pull_outer(c1, ops[0])
-        A2 = pull_outer(c2, ops[1])
-        if c1 == c2:
-            return cluster_cartan_expect(psi_c, q_c, M, (c1,), (A1 @ A2,), outer=None)
+        O1, O2 = (jnp.asarray(O) for O in ops)
+        if c1 != c2:
+            H12 = jnp.einsum("ik,jl->ijkl", O1, O2)
+            return cluster_cartan_expect_pair_tensor(psi, charges, M, c1, c2, H12, outer=outer)
+        clusters, ops = (c1,), (O1 @ O2,)
+    if len(clusters) != 1:
+        raise ValueError("cluster_cartan_expect supports 1-body and 2-body cluster operators.")
 
-        def eval_m1n1m2n2(m1, n1, m2, n2):
-            theta = W[c1, m1] - W[c1, n1] + W[c2, m2] - W[c2, n2]
-            eta_M_eta = (
-                theta[c1, m1] - theta[c1, n1] + theta[c2, m2] - theta[c2, n2]
-            )
-            phase = jnp.exp(-0.5j * eta_M_eta)
-            loc1 = psi_c[c1, m1].conj() * jnp.exp(1j * theta[c1, m1]) * psi_c[c1, n1]
-            loc2 = psi_c[c2, m2].conj() * jnp.exp(1j * theta[c2, m2]) * psi_c[c2, n2]
-            return (
-                A1[m1, n1]
-                * A2[m2, n2]
-                * phase
-                * loc1
-                * loc2
-                * prod_spectators(theta, (c1, c2))
-            )
+    psi_c, W = _cluster_twists(psi, charges, M)
+    c = int(clusters[0])
+    A = jnp.asarray(ops[0], dtype=psi_c.dtype)
+    if outer is not None:
+        u = jnp.asarray(outer[c], dtype=psi_c.dtype)
+        A = u.conj().T @ A @ u
 
-        idx = jnp.arange(d_c)
-        g = jnp.meshgrid(idx, idx, idx, idx, indexing="ij")
-        return jnp.sum(jax.vmap(eval_m1n1m2n2)(*(x.ravel() for x in g)))
+    def eval_mn(m, n):
+        theta = W[c, m] - W[c, n]  # (N_c, d_c)
+        phase = jnp.exp(-0.5j * (theta[c, m] - theta[c, n]))
+        # <psi_c| e^{i theta_c} |m><n| |psi_c>
+        loc = psi_c[c, m].conj() * jnp.exp(1j * theta[c, m]) * psi_c[c, n]
+        return A[m, n] * phase * loc * _spectators(psi_c, theta, (c,))
 
-    raise ValueError("cluster_cartan_expect supports 1-body and 2-body cluster operators.")
+    idx = jnp.arange(charges.shape[-1])
+    mg, ng = jnp.meshgrid(idx, idx, indexing="ij")
+    return jnp.sum(jax.vmap(eval_mn)(mg.ravel(), ng.ravel()))
+
+
+def _cluster_twists(psi: Array, charges: Array, M: Array) -> tuple[Array, Array]:
+    r"""Complex cluster states and the twists $W_{cm,ln} = \sum_{ab} q_{ca}(m) M_{ca,lb} q_{lb}(n)$ of basis state $m$ on cluster $c$."""
+    N_c, k_c, _ = charges.shape
+    q_c = jnp.asarray(charges, dtype=jnp.result_type(charges, 0.0))
+    M_4 = jnp.asarray(M, dtype=jnp.result_type(M, 0.0)).reshape(N_c, k_c, N_c, k_c)
+    W = jnp.einsum("cam,calb,lbn->cmln", q_c, M_4, q_c)
+    return jnp.asarray(psi, dtype=jnp.result_type(psi, M, 1j)), W
+
+
+def _spectators(psi_c: Array, theta: Array, skip: tuple[int, ...]) -> Array:
+    r"""Product of $\langle \psi_l | e^{i \theta_l} | \psi_l \rangle$ over the clusters $l$ not in `skip`."""
+    vals = jnp.sum((psi_c.conj() * psi_c) * jnp.exp(1j * theta), axis=-1)
+    return jnp.prod(vals.at[jnp.asarray(skip)].set(1.0))
 
 
 def cluster_cartan_expect_pair_tensor(
@@ -264,17 +238,10 @@ def cluster_cartan_expect_pair_tensor(
 
     Eliminates $36\times$ redundant Cartan contractions when summing cross-pair spin exchanges.
     """
-    N_c, k_c, d_c = charges.shape
-    cdtype = jnp.result_type(psi, M, 1j)
-    psi_c = jnp.asarray(psi, dtype=cdtype)
-    q_c = jnp.asarray(charges, dtype=jnp.result_type(charges, 0.0))
-    M_4 = jnp.asarray(M, dtype=jnp.result_type(M, 0.0)).reshape(N_c, k_c, N_c, k_c)
-    W = jnp.einsum("cam,calb,lbn->cmln", q_c, M_4, q_c)
-
-    A12 = jnp.asarray(H12, dtype=cdtype)
+    psi_c, W = _cluster_twists(psi, charges, M)
+    A12 = jnp.asarray(H12, dtype=psi_c.dtype)
     if outer is not None:
-        u1 = jnp.asarray(outer[c1], dtype=cdtype)
-        u2 = jnp.asarray(outer[c2], dtype=cdtype)
+        u1, u2 = (jnp.asarray(outer[c], dtype=psi_c.dtype) for c in (c1, c2))
         A12 = jnp.einsum("im,jn,ijab,ak,bl->mnkl", u1.conj(), u2.conj(), A12, u1, u2)
 
     def eval_m1n1m2n2(m1, n1, m2, n2):
@@ -283,10 +250,8 @@ def cluster_cartan_expect_pair_tensor(
         phase = jnp.exp(-0.5j * eta_M_eta)
         loc1 = psi_c[c1, m1].conj() * jnp.exp(1j * theta[c1, m1]) * psi_c[c1, n1]
         loc2 = psi_c[c2, m2].conj() * jnp.exp(1j * theta[c2, m2]) * psi_c[c2, n2]
-        vals = jnp.sum((psi_c.conj() * psi_c) * jnp.exp(1j * theta), axis=-1)
-        vals = vals.at[c1].set(1.0 + 0.0j).at[c2].set(1.0 + 0.0j)
-        return A12[m1, m2, n1, n2] * phase * loc1 * loc2 * jnp.prod(vals)
+        return A12[m1, m2, n1, n2] * phase * loc1 * loc2 * _spectators(psi_c, theta, (c1, c2))
 
-    idx = jnp.arange(d_c)
+    idx = jnp.arange(charges.shape[-1])
     g = jnp.meshgrid(idx, idx, idx, idx, indexing="ij")
     return jnp.sum(jax.vmap(eval_m1n1m2n2)(*(x.ravel() for x in g)))

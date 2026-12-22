@@ -9,14 +9,14 @@ import jax
 from jax import Array
 import jax.numpy as jnp
 
-from .._base import _EnergyState
-from .branches import _pairwise_batched, _stack_branches
+from .._base import EnergyState
+from .branches import pairwise_batched, _stack_branches
 from .kets import branch_overlap
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class GaussianMixture(_EnergyState):
+class GaussianMixture(EnergyState):
     r"""Convex mixture of pure Gaussian states $\rho = \sum_{a=1}^M p_a |\psi_a\rangle\langle\psi_a|$.
 
     Stores unconstrained real `logits` of shape `(M,)` mapped to convex probabilities
@@ -60,7 +60,7 @@ class GaussianMixture(_EnergyState):
 
     def gram_matrix(self, chunk_size: int | None = None) -> Array:
         r"""Return the `(M, M)` Hermitian overlap Gram matrix $S_{ab} = \langle a | b \rangle$."""
-        S = _pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
+        S = pairwise_batched(branch_overlap, self.branches, chunk_size=chunk_size, hermitian=True)
         return 0.5 * (S + S.conj().mT)
 
     def entropy(self, chunk_size: int | None = None) -> Array:

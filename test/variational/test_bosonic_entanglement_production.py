@@ -7,13 +7,33 @@ import math
 import jax
 import jax.numpy as jnp
 from jax.scipy.linalg import expm
+from scipy.linalg import block_diag
 import numpy as np
 import pytest
 
 from gaussianx import dynamics
 from gaussianx.gaussian import bosons
+from gaussianx.lattice import Lattice
 from gaussianx.models import bosonic_instability as bi
 from gaussianx.observable import entanglement as ent
+from gaussianx.operator import Harmonic
+
+
+def _oscillators(omega_sq):
+    """Symplectic generator of `H = (p^T p + q^T omega_sq q) / 2`."""
+    omega_sq = np.asarray(omega_sq)
+    return bosons.apply_sigma(jnp.asarray(block_diag(omega_sq, np.eye(len(omega_sq)))))
+
+
+def _two_site_entropy(delta, t, n_bar=0.0, mu=0.0):
+    """Closed-form entropy of one site for |delta| > 1, from n_bar bosons per site and real mu = <a_1 a_2>."""
+    lam = math.sqrt(delta**2 - 1.0)
+    diag = 2.0 * n_bar + 1.0
+    growth = 2.0 * (delta**2 * diag + 2.0 * delta * mu)
+    # The symplectic eigenvalue is diag + growth (sinh(lam t) / lam)^2; exp(2 lam t) stays out of the logarithm.
+    decay = np.exp(-2.0 * lam * t)
+    log_nu = 2.0 * lam * t + np.log(diag * decay + 0.25 * growth * (1.0 - decay) ** 2 / lam**2)
+    return np.asarray(ent.boson_mode_renyi_entropy_from_log_nu(log_nu, 1.0))
 
 
 def test_symplectic_preservation_and_overflow_free_log_svd_to_large_lambda_t():
@@ -38,7 +58,7 @@ def test_symplectic_preservation_and_overflow_free_log_svd_to_large_lambda_t():
         traj = ent.boson_gaussian_entanglement_trajectory(
             G0, K, times, [0], renyi_alphas=(1.0, 2.0, 3.0)
         )
-        s1_exact = np.asarray(bi.two_site_analytic_entropy(delta, times, n_bar=0.0, mu=0.0))
+        s1_exact = _two_site_entropy(delta, times)
 
         assert bool(jnp.all(jnp.isfinite(traj.von_neumann)))
         assert bool(jnp.all(jnp.isfinite(traj.renyi2)))
@@ -92,14 +112,9 @@ def test_interacting_pair_sector_propagator_matches_full_boson_fock():
 def test_lyapunov_classification_linear_log_and_bounded_regimes():
     """Verify hyperbolic linear rate Lambda_A = h_KS, metastable Jordan C_A = n_meta/2, and stable oscillations."""
     with jax.enable_x64():
-        # 1. Single-mode prototypes (Sec. II.A)
-        for kind, expected_cls in (
-            ("unstable", "hyperbolic"),
-            ("metastable", "metastable_jordan"),
-            ("stable", "stable"),
-        ):
-            _, K1 = bi.single_mode_prototype(kind)
-            spec = ent.symplectic_lyapunov_spectrum(K1)
+        # 1. Inverted oscillator, free particle and harmonic oscillator (Sec. II.A)
+        for omega_sq, expected_cls in ((-1.0, "hyperbolic"), (0.0, "metastable_jordan"), (1.0, "stable")):
+            spec = ent.symplectic_lyapunov_spectrum(_oscillators([[omega_sq]]))
             assert spec.classification == expected_cls
             assert spec.symplectic_defect < 1e-14
 
@@ -139,9 +154,10 @@ def test_lyapunov_classification_linear_log_and_bounded_regimes():
         )
         assert abs(slope_log2 - 2.0) < 1e-6
 
-        # Case 3b: Multi-mode Jordan chain with n_jordan in {1, 2} blocks (n_meta = 2*n_jordan)
+        # Case 3b: n_j free particles mixed with 4 - n_j oscillators by a rotation have n_j Jordan blocks (n_meta = 2 n_j)
+        rotation = np.linalg.qr(np.random.default_rng(5).normal(size=(4, 4)))[0]
         for n_j in (1, 2):
-            _, K_jm = bi.jordan_metastable_chain(4, n_jordan=n_j)
+            K_jm = _oscillators(rotation @ np.diag([0.0] * n_j + [1.0] * (4 - n_j)) @ rotation.T)
             rate_jm = ent.subsystem_lyapunov_rate(K_jm, [0, 1])
             assert rate_jm.spectrum.classification == "metastable_jordan"
             assert rate_jm.spectrum.metastable_dim == 2 * n_j
@@ -178,7 +194,8 @@ def test_multimode_chain_and_nongeneric_decoupled_subsystem():
     """Verify multi-mode Klein-Gordon chain rates (pure hyperbolic and mixed hyperbolic+Jordan) and decoupled zero rate."""
     with jax.enable_x64():
         # 1a. Pure hyperbolic 1D Klein-Gordon chain (N = 6, omega^2 = -1.2, c = 0.5 -> C_A = 0)
-        _, K_pure_hyp = bi.coupled_inverted_oscillators(6, omega_sq=-1.2, coupling=0.5, periodic=True)
+        ring = Lattice.rectangular((6,), pbc=True)
+        K_pure_hyp = bosons.apply_sigma(Harmonic.from_lattice(ring, omega_sq=-1.2, coupling=0.5).h_b)
         rate_pure = ent.subsystem_lyapunov_rate(K_pure_hyp, [0, 1])
         assert rate_pure.spectrum.classification == "hyperbolic"
         assert rate_pure.log_coeff_A == 0
@@ -193,7 +210,7 @@ def test_multimode_chain_and_nongeneric_decoupled_subsystem():
         assert abs(slope_pure - rate_pure.lambda_A) < 5e-3
 
         # 1b. Simultaneous hyperbolic + metastable Jordan chain (omega^2 = -1.5 -> k = +/-2pi/3 zero modes, C_A = 1)
-        _, K_mix = bi.coupled_inverted_oscillators(6, omega_sq=-1.5, coupling=0.5, periodic=True)
+        K_mix = bosons.apply_sigma(Harmonic.from_lattice(ring, omega_sq=-1.5, coupling=0.5).h_b)
         rate_mix = ent.subsystem_lyapunov_rate(K_mix, [0, 1])
         assert rate_mix.spectrum.classification == "hyperbolic"
         assert rate_mix.log_coeff_A == 1
@@ -250,17 +267,16 @@ def test_renyi_alpha_inequality_gaussian_bounds_and_common_rate():
         psi1[1] = 1.0
         t_check = np.array([0.0, 0.5, 1.0, 1.5])
         res1 = bi.evolve_pair_sector_trajectory(1.5, 0.0, T, psi1, t_check, max_dt=0.01)
-        G_rho1 = bi.fock_pair_gaussian_covariance(1)
-        tr_rho1 = ent.boson_gaussian_entanglement_trajectory(G_rho1, K, t_check, [0])
+        tr_rho1 = ent.boson_gaussian_entanglement_trajectory(3.0 * jnp.eye(4), K, t_check, [0])
         assert bool(np.all(res1.entropies <= np.asarray(tr_rho1.von_neumann) + 1e-12))
 
-        # Exact match between analytic formula and trajectory for |ran> (nonzero mu!)
+        # Exact match between analytic formula and trajectory for |ran> (nonzero mu)
         psi_ran = bi.random_pair_state(n_max=50, seed=1710)
         G_ran = bi.pair_sector_gaussian_covariance(psi_ran)
         n_bar = float(0.5 * (G_ran[0, 0] - 1.0))
         mu_re = float(0.5 * G_ran[0, 1])
         tr_ran = ent.boson_gaussian_entanglement_trajectory(G_ran, K, t_check, [0])
-        s_an = np.asarray(bi.two_site_analytic_entropy(1.5, t_check, n_bar=n_bar, mu=mu_re))
+        s_an = _two_site_entropy(1.5, t_check, n_bar=n_bar, mu=mu_re)
         np.testing.assert_allclose(np.asarray(tr_ran.von_neumann), s_an, rtol=1e-13, atol=1e-13)
 
 

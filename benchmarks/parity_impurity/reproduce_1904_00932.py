@@ -1,6 +1,6 @@
 r"""Complete 1-to-1 numerical reproduction of Shi, Cirac & Demler (arXiv:1904.00932).
 
-Reproduces ALL 10 numerical figures of:
+Reproduces all 10 numerical figures of:
   T. Shi, J. I. Cirac & E. Demler,
   "Ultrafast molecular dynamics in terahertz-STM experiments:
    Theoretical analysis using Anderson-Holstein model",
@@ -460,7 +460,7 @@ def compute_fig5(data_dir: Path) -> dict:
         solved_k.append((float(H.observables(res.value).m_z), res.residual, res.steps))
         print(f"  [Fig5b Kondo g={gv:.1f}] C(1)={cx[0]:+.5f}, nd={float(H.impurity_occupancy(res.value)):.4f}")
 
-    # (c)-(d) Double-occ regime: U=0.05, Gamma=0.04, N_bath=100 (exact published size, sharp step at g ~ 0.505!)
+    # (c)-(d) Double-occ regime: U=0.05, Gamma=0.04, N_bath=100 (exact published size, sharp step at g ~ 0.505)
     t1 = time.perf_counter()
     N_d = 100
     gam_d = 1.0

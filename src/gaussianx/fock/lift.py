@@ -76,7 +76,6 @@ from .spaces import (
     _apply_local_matrix_on_axis,
     _as_fock_space,
     _kron_list,
-    _kron_vecs,
     _space_dim,
 )
 from ..operator.terms import OperatorWord
@@ -209,6 +208,17 @@ def _bargmann_mobius(A: Array, q: Array, p: Array) -> tuple[Array, Array]:
     return mu, S
 
 
+def _moments(Delta_R: Array, Gamma_b: Array, m: int) -> tuple[Array, Array]:
+    """Cast the moments to `float64` and check their shapes against `m` modes."""
+    dr = jnp.asarray(Delta_R, dtype=jnp.float64)
+    gb = jnp.asarray(Gamma_b, dtype=jnp.float64)
+    if dr.shape != (2 * m,) or gb.shape != (2 * m, 2 * m):
+        raise ValueError(
+            f"BosonGaussian shapes ({dr.shape}, {gb.shape}) incompatible with BosonFock(n_modes={m})."
+        )
+    return dr, gb
+
+
 def _lift_boson_pure_ket(
     Delta_R: Array, Gamma_b: Array, phase: Array | float, space: BosonFock
 ) -> Array:
@@ -217,12 +227,7 @@ def _lift_boson_pure_ket(
     Under `jit` or `vmap` the purity of `Gamma_b` is not checked.
     """
     m = space.n_modes
-    dr = jnp.asarray(Delta_R, dtype=jnp.float64)
-    gb = jnp.asarray(Gamma_b, dtype=jnp.float64)
-    if dr.shape != (2 * m,) or gb.shape != (2 * m, 2 * m):
-        raise ValueError(
-            f"BosonGaussian shapes ({dr.shape}, {gb.shape}) incompatible with BosonFock(n_modes={m})."
-        )
+    dr, gb = _moments(Delta_R, Gamma_b, m)
     defect = bosons.purity_defect(gb)
     if not isinstance(defect, jax.core.Tracer) and defect > 1e-4:
         raise ValueError(
@@ -230,7 +235,7 @@ def _lift_boson_pure_ket(
             "to_fock(..., return_density_matrix=True)."
         )
     q, p = jnp.split(dr, 2)
-    A, _ = overlap._width(gb)  # A = X^{-1} - i K (complex symmetric, Re A > 0)
+    A, _ = overlap.complex_width(gb)  # A = X^{-1} - i K (complex symmetric, Re A > 0)
     mu, S = _bargmann_mobius(A, q, p)
 
     c0 = overlap.amplitude(
@@ -243,12 +248,7 @@ def _lift_boson_pure_ket(
 def _lift_boson_thermal_rho(Delta_R: Array, Gamma_b: Array, space: BosonFock) -> Array:
     r"""Exact thermal/mixed `BosonGaussian` density matrix $\langle \mathbf{m} | \rho_G | \mathbf{n} \rangle$ via doubled Bargmann–Hermite recurrence."""
     m = space.n_modes
-    dr = jnp.asarray(Delta_R, dtype=jnp.float64)
-    gb = jnp.asarray(Gamma_b, dtype=jnp.float64)
-    if dr.shape != (2 * m,) or gb.shape != (2 * m, 2 * m):
-        raise ValueError(
-            f"BosonGaussian shapes ({dr.shape}, {gb.shape}) incompatible with BosonFock(n_modes={m})."
-        )
+    dr, gb = _moments(Delta_R, Gamma_b, m)
     if float(bosons.purity_defect(gb)) <= 1e-6:
         psi = _lift_boson_pure_ket(dr, gb, 0.0, space)
         return jnp.outer(psi, psi.conj())
@@ -536,12 +536,12 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     # Singular or near-singular Bloch-Messiah SVD: U = D diag(u) C^\dagger
     D_np, u_np, Ch_np = np.linalg.svd(np.asarray(U))
     C_np = Ch_np.conj().T
-    V_tilde = D_np.T @ np.asarray(V) @ C_np  # D^T V C decouples u == 0 and u > 0 blocks!
+    V_tilde = D_np.T @ np.asarray(V) @ C_np  # D^T V C decouples u == 0 and u > 0 blocks
     occ_idx = [k for k in range(n) if u_np[k] <= 1e-7]
     pair_idx = [k for k in range(n) if u_np[k] > 1e-7]
 
     # Build pair operator Z_orig = 0.5 * sum_{p, q in pair_idx} (Z_P)_{pq} d_p† d_q† in c† basis:
-    # d_p† = sum_i D_{ip} c_i† => Z_c = D_P Z_P D_P^T!
+    # d_p† = sum_i D_{ip} c_i† => Z_c = D_P Z_P D_P^T
     if len(pair_idx) >= 2:
         V_p = V_tilde[np.ix_(pair_idx, pair_idx)]
         u_p = u_np[pair_idx]
@@ -1118,7 +1118,7 @@ def apply_transformation(
         # Ordering (f, dn_0..dn_{L-1}, up_0..up_{L-1}) when odd, else (dn_0..dn_{L-1}, up_0..up_{L-1})
         up_start = (1 + (n_m - 1) // 2) if (n_m % 2 == 1) else (n_m // 2)
         n_up = jnp.sum(ferm_sp.occupations[:, up_start:], axis=-1)
-        P_diag = jnp.exp(1j * jnp.asarray(U.theta_f) * n_up)
+        P_diag = jnp.exp(1j * math.pi * n_up)
         return _apply_spin_parity_unitary(vec_or_rho, fspace, s_ax, f_ax, P_diag, dagger=dagger)
 
     if isinstance(U, TwoSpinParityDecoupling):
@@ -1152,7 +1152,7 @@ def _lift_decoupled_reference(
                 s_ax = s_axes[0]
                 other_factors = tuple(f for i, f in enumerate(space.factors) if i != s_ax)
                 bath_space = other_factors[0] if len(other_factors) == 1 else ProductSpace(other_factors)
-                # If ref is already a ProductState matching full space, lift directly!
+                # If ref is already a ProductState matching full space, lift directly
                 if isinstance(ref, ProductState) and len(ref.factors) == len(space.factors):
                     return (
                         density_matrix(ref, space, n_quad=n_quad)
@@ -1282,7 +1282,7 @@ def state_vector(
         if state.q.shape[0] != fspace.n_sites or int(round(2 * state.spin + 1)) != fspace.local_dim:
             raise ValueError("SpinCoherent size/spin does not match SpinFock.")
         kets = su2.su2_coherent_ket(state.su2_matrices(), state.spin)  # (N, 2S+1)
-        psi = _kron_vecs([kets[k] for k in range(fspace.n_sites)])
+        psi = _kron_list([kets[k] for k in range(fspace.n_sites)])
     elif isinstance(state, ThermalSpinCoherent):
         raise ValueError(
             "ThermalSpinCoherent is a mixed density matrix; use density_matrix() or "
@@ -1298,13 +1298,13 @@ def state_vector(
             raise TypeError(f"SUnCoherent requires SpinFock, got {type(fspace).__name__}.")
         if state.u.shape[0] != fspace.n_sites or state.u.shape[1] != fspace.local_dim:
             raise ValueError("SUnCoherent shape does not match SpinFock.")
-        psi = _kron_vecs([state.u[k, :, 0] for k in range(fspace.n_sites)])
+        psi = _kron_list([state.u[k, :, 0] for k in range(fspace.n_sites)])
     elif isinstance(state, ClusterState):
         if not isinstance(fspace, SpinFock):
             raise TypeError(f"ClusterState requires SpinFock, got {type(fspace).__name__}.")
         if state.psi.shape[0] != fspace.n_sites or state.psi.shape[1] != fspace.local_dim:
             raise ValueError("ClusterState shape does not match SpinFock.")
-        psi = _kron_vecs([state.psi[c] for c in range(fspace.n_sites)])
+        psi = _kron_list([state.psi[c] for c in range(fspace.n_sites)])
     elif isinstance(state, ExactKet):
         if not isinstance(fspace, FermionFock):
             raise TypeError(f"ExactKet requires FermionFock or SpinSectorSpace, got {type(fspace).__name__}.")
@@ -1362,7 +1362,7 @@ def state_vector(
             state_vector(st, sp, normalize=False, n_quad=n_quad)
             for st, sp in zip(state.factors, fspace.factors, strict=True)
         ]
-        psi = _kron_vecs(vecs)
+        psi = _kron_list(vecs)
     elif isinstance(state, TransformedState):
         ref_vec = _lift_decoupled_reference(
             state.reference, state.transformation, fspace, as_rho=False, n_quad=n_quad

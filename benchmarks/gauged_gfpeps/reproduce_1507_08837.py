@@ -25,11 +25,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import math
-import multiprocessing as mp
-import os
 from pathlib import Path
 import time
 
@@ -38,7 +35,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.experiment import process_map, read_arrays, write_arrays
 from gaussianx.models import gauged_gfpeps as gpeps
 
 BENCH_DIR = Path(__file__).resolve().parent
@@ -105,7 +102,7 @@ DIMS = {
 
 
 def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -> list:
-    """Map `fn` over `tasks`, in spawned single-thread worker processes when `workers > 1`.
+    """Map `fn` over `tasks` in `workers` processes.
 
     With `checkpoint`, the results so far are saved there about once a minute and a rerun
     continues after them.
@@ -113,26 +110,18 @@ def _pmap(fn, tasks, workers: int, label: str, checkpoint: Path | None = None) -
     out = list(np.load(checkpoint)) if checkpoint is not None and checkpoint.exists() else []
     todo = tasks[len(out) :]
     t0 = last = time.perf_counter()
-    with contextlib.ExitStack() as stack:
-        if workers > 1:
-            # One XLA thread per worker: the scan is parallel over parameter points already
-            os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
-            pool = stack.enter_context(mp.get_context("spawn").Pool(workers))
-            results = pool.imap(fn, todo, chunksize=1)
-        else:
-            results = map(fn, todo)
-        for res in results:
-            out.append(res)
-            if (now := time.perf_counter()) - last < 60 and len(out) < len(tasks):
-                continue
-            last = now
-            print(f"  [{label}] {len(out)}/{len(tasks)} in {now - t0:.0f} s", flush=True)
-            if checkpoint is not None:
-                checkpoint.parent.mkdir(parents=True, exist_ok=True)
-                tmp = checkpoint.with_suffix(".tmp")
-                with tmp.open("wb") as file:
-                    np.save(file, np.array(out))
-                tmp.replace(checkpoint)
+    for res in process_map(fn, todo, workers=workers):
+        out.append(res)
+        if (now := time.perf_counter()) - last < 60 and len(out) < len(tasks):
+            continue
+        last = now
+        print(f"  [{label}] {len(out)}/{len(tasks)} in {now - t0:.0f} s", flush=True)
+        if checkpoint is not None:
+            checkpoint.parent.mkdir(parents=True, exist_ok=True)
+            tmp = checkpoint.with_suffix(".tmp")
+            with tmp.open("wb") as file:
+                np.save(file, np.array(out))
+            tmp.replace(checkpoint)
     return out
 
 

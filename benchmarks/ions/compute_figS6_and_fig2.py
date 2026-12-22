@@ -18,7 +18,7 @@ We verify this against full-chart minimization at N = 24 and N = 48.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from functools import lru_cache, partial
+from functools import partial, cache
 import time
 from pathlib import Path
 
@@ -54,9 +54,9 @@ def _fast_obs(H, state) -> dict:
     }
 
 
-@lru_cache(maxsize=None)
+@cache
 def _make_orb_solver(N: int, N_e: int):
-    """Compile ONE orbitals-only value_and_grad kernel reusable across all (xi, F_z)."""
+    """Compile one orbitals-only value_and_grad kernel reusable across all (xi, F_z)."""
     vg_orb = jax.jit(
         jax.value_and_grad(
             lambda orb, lam, root, H_: solve._objective(

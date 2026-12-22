@@ -6,24 +6,20 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import driver, geometry
+from gaussianx import driver
 from gaussianx.geometry import (
     PhasedState,
     TangentGeometry,
     berry_phase_rhs,
-    conserve_projector,
-    horizontal,
     kahler_defect,
     masked_symplectic_solve,
     project_flow,
     safe_svd,
     symmetric_function,
-    whitened_decompose,
 )
 from gaussianx.observable import tangent as obs_tangent
 from gaussianx.operator import Harmonic
 from gaussianx.vqs import BosonGaussian
-import pytest
 
 
 def test_svd_qr_retry_and_batched_tangent(monkeypatch):
@@ -68,20 +64,8 @@ def test_non_kahler_signs_example6_constraints_and_berry():
     np.testing.assert_allclose(def_raw, expected_def, rtol=1e-13)
     np.testing.assert_allclose(def_xform, def_raw, rtol=1e-13)
 
-    # Ehresmann horizontal_lift carries BOTH g'_{ru}=0 AND nonzero omega'_{ru} = omega_{ru} + omega_{rr} C!
-    g_rr = jnp.array([[1.4, 0.2], [0.2, 0.9]])
-    g_ru = jnp.array([[0.3], [-0.5]])
-    g_uu = jnp.array([[1.1]])
-    w_rr = jnp.array([[0.0, 0.6], [-0.6, 0.0]])
-    w_ru = jnp.array([[0.1], [0.2]])
-    w_uu = jnp.array([[0.0]])
-    hb = horizontal.horizontal_lift(g_rr, g_ru, g_uu, w_rr, w_ru, w_uu)
-    np.testing.assert_allclose(g_ru + g_rr @ hb.C, 0.0, atol=1e-14)
-    np.testing.assert_allclose(hb.omega_ru_hor, w_ru + w_rr @ hb.C, atol=1e-14)
-    assert float(jnp.max(jnp.abs(hb.omega_ru_hor))) > 0.1
-
     # 2. 2004.01015 Example 6 / Fig. 4: Lagrangian (conserves E) vs McLachlan (drifts E, smaller error)
-    #    vs Kählerized (collapses for r > 0), PLUS driver strict TypeError on missing Tier 2!
+    #    vs Kählerized (collapses for r > 0), and the driver's strict TypeError on missing Tier 2
     phi0 = 0.3
     eps1, eps2 = 1.0, 2.0
     c1 = 0.5 * ((eps1 + eps2) + (eps1 - eps2) * np.cos(phi0))
@@ -147,28 +131,28 @@ def test_non_kahler_signs_example6_constraints_and_berry():
     else:
         raise AssertionError("project_flow(principle='mclachlan') must require f_im.")
 
-    # Compare trajectories: Lagrangian conserves E; McLachlan drifts in E with smaller instantaneous error!
+    # Compare trajectories: Lagrangian conserves E; McLachlan drifts in E with smaller instantaneous error
     dt, n_steps = 0.01, 40
     st_lag = driver.RealTime(H_ex6, st0, dt=dt, principle="lagrangian").run(n_steps)
     st_mcl = driver.RealTime(H_ex6, st0, dt=dt, principle="mclachlan").run(n_steps)
     st_kah = driver.RealTime(H_ex6, st0, dt=dt, principle="kahlerized").run(n_steps)
     E0 = float(H_ex6.energy(st0))
     assert abs(float(H_ex6.energy(st_lag)) - E0) < 1e-11
-    assert abs(float(H_ex6.energy(st_mcl)) - E0) > 1e-3  # non-Kähler McLachlan drifts in E!
-    # Kählerized collapses because c_1 = sech(2r) < 1!
+    assert abs(float(H_ex6.energy(st_mcl)) - E0) > 1e-3  # non-Kähler McLachlan drifts in E
+    # Kählerized collapses because c_1 = sech(2r) < 1
     np.testing.assert_allclose(st_kah.zt, st0.zt, atol=1e-14)
-    # Instantaneous Hilbert-space projection residual ||(-i H psi) - V xdot||^2: McLachlan strictly < Lagrangian!
+    # Instantaneous Hilbert-space projection residual ||(-i H psi) - V xdot||^2: McLachlan strictly < Lagrangian
     z0 = T_emb @ st0.zt
     dE0 = jax.grad(lambda zt: H_ex6.energy(Ex6State(zt)))(st0.zt)
     v_lag = project_flow(st0.tangent_geometry(), dE0, principle="lagrangian")
     v_mcl = project_flow(st0.tangent_geometry(), dE0, principle="mclachlan", f_im=st0.imaginary_force(H_ex6))
-    # Exact coherent velocity in full 4D phase space is z_dot_exact = sigma4 H_4 z0, metric = I_4!
+    # Exact coherent velocity in full 4D phase space is z_dot_exact = sigma4 H_4 z0, metric = I_4
     zdot_exact = sigma4 @ (H_4 @ z0)
     err_lag = float(jnp.linalg.norm(zdot_exact - T_emb @ v_lag))
     err_mcl = float(jnp.linalg.norm(zdot_exact - T_emb @ v_mcl))
     assert err_mcl < err_lag - 1e-3
 
-    # 3. Conserved-quantity projector on a 4D non-Kähler manifold preserves BOTH A(x) and E(x).
+    # 3. Conserved-quantity projector on a 4D non-Kähler manifold preserves both A(x) and E(x).
     rng = np.random.default_rng(2)
     M_rand = rng.normal(size=(4, 4))
     g4 = jnp.asarray(M_rand.T @ M_rand + 0.5 * np.eye(4))
@@ -197,16 +181,16 @@ def test_non_kahler_signs_example6_constraints_and_berry():
     xdot0 = v_lag
     A0 = st0.berry_connection()
     dchi0 = jax.grad(chi)(st0.zt)
-    # Under |psi'> = e^{i chi} |psi>, A' = A + dchi, so phi_dot' + dchi . xdot == phi_dot!
+    # Under |psi'> = e^{i chi} |psi>, A' = A + dchi, so phi_dot' + dchi . xdot == phi_dot
     rate_orig = berry_phase_rhs(A0, xdot0, H_ex6.energy(st0), gauge_connection=0.17)
     rate_gauge = berry_phase_rhs(A0 + dchi0, xdot0, H_ex6.energy(st0), gauge_connection=0.17)
     np.testing.assert_allclose(rate_gauge + jnp.dot(dchi0, xdot0), rate_orig, atol=1e-14)
 
 
 def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
-    """Golden Test #3: Degenerate ω (c=1e-4, dE ∉ im ω) + paired skew-SV jacfwd/grad (zero NaN!)."""
+    """Golden Test #3: Degenerate ω (c=1e-4, dE ∉ im ω) + paired skew-SV jacfwd/grad (zero NaN)."""
     # Build 3D degenerate ω (rank 2, ker ω = 1D) with non-orthogonal metric g and c = 1e-4,
-    # PLUS embed into 4D with a 1D ker(g) redundant direction!
+    # and embed into 4D with a 1D ker(g) redundant direction
     c_val = 1e-4
     # In orthonormal basis, omega_tilde has singular values (c_val, c_val, 0).
     w_orth = jnp.array([[0.0, c_val, 0.0], [-c_val, 0.0, 0.0], [0.0, 0.0, 0.0]])
@@ -214,15 +198,15 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     B = jnp.array([[1.2, 0.4, -0.5], [0.1, 0.9, 0.6], [-0.3, 0.2, 1.1]])
     g3 = B.T @ B
     w3 = B.T @ w_orth @ B
-    # Choose dE with a large component along ker(omega) (dE ∉ im ω)!
+    # Choose dE with a large component along ker(omega) (dE ∉ im ω)
     dE3 = jnp.array([0.7, -1.1, 2.3])
 
     geom3 = TangentGeometry(g3, w3)
     x_svd = geom3.solve_symplectic(-dE3)
-    x_saddle = geom3.two_pass_saddle_solve(-dE3)
-
-    np.testing.assert_allclose(x_svd, x_saddle, rtol=1e-11, atol=1e-12)
-    # Exact energy conservation (conditioning-aware scaled residual!) even when dE ∉ im ω:
+    # In the orthonormal frame y = B x the solution is pinv(w_orth) acting on B^-T (-dE).
+    x_ref = np.linalg.solve(B, np.linalg.pinv(w_orth) @ np.linalg.solve(B.T, -dE3))
+    np.testing.assert_allclose(x_svd, x_ref, rtol=1e-11, atol=1e-12)
+    # Exact energy conservation (conditioning-aware scaled residual) even when dE ∉ im ω:
     assert abs(float(dE3 @ x_svd)) < 1e-14 * float(jnp.linalg.norm(dE3) * jnp.linalg.norm(x_svd))
     # Coordinate invariance under GL(3):
     Q_gl = jnp.array([[0.8, 0.5, -0.2], [-0.3, 1.3, 0.4], [0.6, -0.4, 0.9]])
@@ -237,7 +221,7 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     x4 = TangentGeometry(g4, w4).solve_symplectic(-dE4)
     np.testing.assert_allclose(E_emb @ x4, x_svd, rtol=1e-11, atol=1e-12)
 
-    # CRITICAL AD TEST: paired skew singular values (s1 == s2 == c_val) + zero SV under jacfwd & grad!
+    # Critical AD TEST: paired skew singular values (s1 == s2 == c_val) + zero SV under jacfwd & grad
     def skew_from_t(t):
         # 4x4 skew matrix with paired singular values (1 + 0.3 t, 1 + 0.3 t, 0.4 - 0.1 t, 0.4 - 0.1 t)
         a = 1.0 + 0.3 * t
@@ -246,13 +230,13 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
             [[0.0, a, 0.2 * t, 0.0], [-a, 0.0, 0.0, 0.2 * t], [-0.2 * t, 0.0, 0.0, b], [0.0, -0.2 * t, -b, 0.0]]
         )
 
-    # 1. safe_svd forward + reverse AD on exact paired skew SVs (raw jnp.linalg.svd NaNs here!).
+    # 1. safe_svd forward + reverse AD on exact paired skew SVs (raw jnp.linalg.svd NaNs here).
     _, dS_fwd = jax.jvp(lambda t: safe_svd(skew_from_t(t))[1], (0.0,), (1.0,))
     g_svd_rev = jax.grad(lambda t: jnp.sum(safe_svd(skew_from_t(t))[1] ** 2))(jnp.asarray(0.0))
     assert jnp.all(jnp.isfinite(dS_fwd)) and jnp.isfinite(g_svd_rev)
     np.testing.assert_allclose(dS_fwd, jnp.array([0.3, 0.3, -0.1, -0.1]), rtol=1e-10, atol=1e-11)
 
-    # 2. Golub–Pereyra masked_symplectic_solve jacfwd & grad (with BOTH g(t) and w(t) varying AND ker(w) != 0!).
+    # 2. Golub–Pereyra masked_symplectic_solve jacfwd & grad (with both g(t) and w(t) varying and ker(w) != 0).
     def symp_fn(t):
         gt = g3 + 0.15 * t * jnp.array([[1.0, -0.2, 0.3], [-0.2, 0.7, 0.1], [0.3, 0.1, 1.3]])
         wt = (1.0 + 0.4 * t) * w3
@@ -267,7 +251,7 @@ def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():
     np.testing.assert_allclose(dx_fwd, dx_fd, rtol=1e-7, atol=1e-7)
     np.testing.assert_allclose(g_rev, jnp.dot(dx_fwd, jnp.array([0.3, -0.7, 0.5])), rtol=1e-10)
 
-    # 3. Also test jit + vmap with zero host syncs!
+    # 3. Also test jit + vmap with zero host syncs
     batch_fn = jax.jit(jax.vmap(symp_fn))
     out_batch = batch_fn(jnp.array([0.0, 0.1, -0.2]))
     assert out_batch.shape == (3, 3) and jnp.all(jnp.isfinite(out_batch))

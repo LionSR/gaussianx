@@ -1,6 +1,7 @@
 """Root-finding, fixed-point and one-dimensional minimization solvers for JAX functions."""
 
 import math
+import warnings
 from collections.abc import Callable, Mapping
 
 import equinox as eqx
@@ -96,23 +97,18 @@ def newton(fun, x0, *args, atol: float, max_steps: int, restart: int = 30):
     )
 
 
-_newton = newton
-
-
 def root(fun, x0, *args, atol: float, max_steps: int):
     """Run JIT-compiled `newton` on the host, returning `(x, steps)` or raising `RuntimeError` if the residual exceeds `atol`.
 
     Pass a stable callable for `fun` so that repeated calls reuse one compilation.
     """
     if atol < 1e-6 and not jax.config.jax_enable_x64:
-        import warnings
-
         warnings.warn(
             f"solvers.root called with atol={atol:.1e} in float32; enable x64 for tight tolerances.",
             RuntimeWarning,
             stacklevel=2,
         )
-    x, steps, residual = _newton(fun, x0, *args, atol=atol, max_steps=max_steps)
+    x, steps, residual = newton(fun, x0, *args, atol=atol, max_steps=max_steps)
     if not residual <= atol:
         raise RuntimeError(f"Newton: residual={residual:.3g} after {steps} steps")
     return x, int(steps)

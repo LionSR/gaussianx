@@ -1,4 +1,4 @@
-r"""Unified variational projection principles, conserved-quantity projectors, and entropy velocity.
+r"""Unified variational projection principles and conserved-quantity projectors.
 
 Implements all four variational evolution principles of `2004.01015` from $(g, \omega)$:
 
@@ -8,8 +8,7 @@ Implements all four variational evolution principles of `2004.01015` from $(g, \
 - `imaginary_time` (natural gradient): $g \dot{x} = -\mathrm{d}E$.
 
 Also provides the conserved-quantity projector $\tilde{P} = I - X \tilde{g}^{+} A^{\mathsf{T}}$
-(`2004.01015` Eqs. 1196/1820) and the singularity-free thermal spectral flow
-`entropy_velocity` (`1912.11907`).
+(`2004.01015` Eqs. 1196/1820).
 """
 
 from typing import Literal
@@ -117,34 +116,6 @@ def project_flow(
         f"Unknown projection principle {principle!r}; expected one of "
         "'lagrangian', 'mclachlan', 'kahlerized', 'imaginary_time'."
     )
-
-
-def entropy_velocity(
-    T: Array | float,
-    lam: Array,
-    dE_lam: Array | None = None,
-    C_lam: Array | None = None,
-    *,
-    conditional_delta: Array | None = None,
-    eps: float = 1e-14,
-) -> Array:
-    r"""Singularity-free thermal spectral velocity $\mathrm{d}\lambda/\mathrm{d}\tau = -2 C(\lambda)^{-1} \nabla_\lambda E - 2 T \lambda$.
-
-    Because $\nabla_\lambda S(\lambda) = -C(\lambda)\lambda$, the inverse metric
-    $C(\lambda)^{-1}$ cancels the entropy derivative analytically to $-2 T \lambda$
-    with no low-$T$ logarithmic singularity. When `conditional_delta`
-    ($E_1 - E_0$) is supplied directly for binary occupations (where
-    $\nabla_\lambda E = C(\lambda)(E_1 - E_0)$), returns
-    $-2(E_1 - E_0) - 2 T \lambda$, avoiding $0/0$ cancellation even at arbitrarily
-    low temperature.
-    """
-    if conditional_delta is not None:
-        return -2.0 * conditional_delta - 2.0 * T * lam
-    if dE_lam is None or C_lam is None:
-        raise ValueError("Provide either `conditional_delta` or both `dE_lam` and `C_lam`.")
-    safe_C = jnp.where(jnp.abs(C_lam) > eps, C_lam, 1.0)
-    energy_term = jnp.where(jnp.abs(C_lam) > eps, dE_lam / safe_C, 0.0)
-    return -2.0 * energy_term - 2.0 * T * lam
 
 
 def generalized_eigh(

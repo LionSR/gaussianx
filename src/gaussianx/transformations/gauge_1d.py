@@ -1,12 +1,9 @@
 r"""$(1+1)\mathrm{D}$ $\mathrm{U}(1)$ and $\mathrm{SU}(2)$ lattice gauge theory Gauss-law elimination (`1805.05190`, `1811.04899`)."""
 
-from dataclasses import dataclass, field
 
-import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .base import Unitary
 
 
 def staggered_background_charge(N: int, dtype=jnp.float64) -> Array:
@@ -81,25 +78,6 @@ def obc_boundary_flux_terms(N: int, E0: float | Array, g: float | Array, dtype=j
     linear = g2 * E0_v * ((N - 1) - j)
     const = 0.5 * g2 * (N - 1) * (E0_v * E0_v)
     return linear, const
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class GaussLawElimination1D(Unitary):
-    r"""Exact $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ OBC Gauss-law gauge elimination with boundary flux $E_0$.
-
-    Maps the gauge-invariant Kogut–Susskind subspace $G_j = E_j - E_{j-1} - Q_j = 0$
-    (with $E_{-1} = E_0$) onto a pure fermionic problem (`reference_sector="fermion"`).
-    """
-
-    E0: Array = field(default_factory=lambda: jnp.asarray(0.0))
-    q_ext: Array | None = None
-    kernel_kind: str = field(default="obc", metadata={"static": True})
-    reference_sector: str = field(default="fermion", metadata={"static": True})
-    complex_frame = False
-
-    def electric_kernel(self, N: int, dtype=jnp.float64) -> Array:
-        return electric_kernel(self.kernel_kind, N, dtype=dtype)
 
 
 def su2_static_self_energy(K: Array, g: float | Array, n1: int, n2: int) -> Array:

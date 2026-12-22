@@ -95,22 +95,6 @@ def _rng_to_key(rng: np.random.Generator | Array) -> Array:
     return rng
 
 
-def cayley_rotation(n: int, rng: np.random.Generator, scale: float) -> np.ndarray:
-    r"""Random $\mathrm{SO}(n)$ Cayley rotation $Q = (I - A/2)^{-1}(I + A/2)$ with $\lVert A \rVert_F$ = `scale`."""
-    if n <= 1:
-        return np.eye(n, dtype=np.float64)
-    with jax.enable_x64():
-        return np.asarray(
-            perturb_sites(
-                jnp.eye(n, dtype=jnp.float64),
-                slice(None),
-                _rng_to_key(rng),
-                scale=scale,
-            ),
-            dtype=np.float64,
-        )
-
-
 def rotated_branch(
     parent: SpinSlater, rng: np.random.Generator, *, scale: float = 0.35, win: int = 16
 ) -> SpinSlater:

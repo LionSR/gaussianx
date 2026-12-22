@@ -310,6 +310,5 @@ export type Saved = z.infer<typeof saved>;
 export type Figure = z.infer<typeof figure>;
 export type TheoryTask = z.infer<typeof task>;
 export type Plot = z.infer<typeof plot>;
-export type Question = NonNullable<Finding["question"]>;
 export type Submission = z.infer<typeof contribution>;
 export type Queue = z.infer<typeof queue>;

@@ -40,7 +40,7 @@ def linear_dissipator_rhs(
     Linear jump operators preserve Gaussianity exactly. Writing
     $L_\alpha = \ell_\alpha^\top C$ with $\ell_\alpha = (u_\alpha, v_\alpha)^\top \in \mathbb{C}^{2M}$
     and $\Gamma_f = \langle C C^\dagger \rangle$, exact CAR algebra gives:
-    $$\mathcal{D}(\Gamma_f) = -\frac{1}{2}\{M + \tau_x M^\top \tau_x, \Gamma_f\} + \tau_x M^\top \tau_x,$$
+    $$\mathcal{D}(\Gamma_f) = -\frac{1}{2}\{M + \tau_x M^\top \tau_x, \Gamma_f\} + M,$$
     where $M = \sum_\alpha \gamma_\alpha \ell_\alpha^* \ell_\alpha^\top$ and
     $\tau_x$ swaps the two $M$-mode Nambu blocks.
     """
@@ -52,14 +52,8 @@ def linear_dissipator_rhs(
     # M = sum_a r_a ell_a^* ell_a^T (Hermitian positive semidefinite)
     M = jnp.einsum("a,ai,aj->ij", r, ell.conj(), ell)
     M_ph = jnp.roll(M.T, (m_modes, m_modes), axis=(-2, -1))
-    # Verify on single-mode decay L = c (ell = (1, 0)):
-    # M = diag(1, 0), M_ph = diag(0, 1).
-    # For Gamma_f = diag(1-n, n):
-    # -0.5 {M + M_ph, Gamma_f} + M = -diag(1-n, n) + diag(1, 0) = diag(+n, -n) => dn/dt = -n!
-    # So the additive pump matrix is +M (not +M_ph)!
-    # Double check L = c^dag (pumping, ell = (0, 1)):
-    # M = diag(0, 1), M_ph = diag(1, 0) => -diag(1-n, n) + diag(0, 1) = diag(-(1-n), +(1-n)) => dn/dt = +(1-n)!
-    # EXACT!
+    # The source term is M, not M_ph: decay L = c has M = diag(1, 0), so Gamma_f = diag(1-n, n) obeys dn/dt = -n,
+    # and pumping L = c^dag has M = diag(0, 1), so dn/dt = 1-n.
     A = M + M_ph
     dG = -0.5 * (A @ Gamma_f + Gamma_f @ A) + M
     return 0.5 * (dG + dG.conj().mT)

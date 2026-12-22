@@ -32,18 +32,16 @@ from .. import dynamics, fock
 from copy import replace
 from ..gaussian import fermions, lindblad
 from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
-from ..minimizers import SolveResult, fermion_gibbs_fixed_point, minimize
+from ..minimizers import minimize
+from ..results import SolveResult
 from ..observable.pairing import (
-    PairingWitnessResult,
     gaussian_pairing,
     gaussian_pairing_per_particle,
-    pair_wavefunction_momentum,
-    pairing_witness,
 )
 from ..operator.hubbard import Hubbard
 from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
-from ..vqs.quartet import CollinearGeminals, QuartetGaussian, nambu_to_interleaved_majorana
+from ..vqs.quartet import CollinearGeminals, QuartetGaussian
 from .hubbard_equilibrium import ExactGHFTResult, half_filled_bcs, uniform_bcs
 
 
@@ -209,43 +207,6 @@ def solve_ghft_ground_state(
     if init is None:
         init = make_hubbard_ghft_seed(H, shape, u=u, kind="normal" if normal_only else "auto")
     return minimize(H, init, normal_only=normal_only, tol=tol, max_steps=max_steps)
-
-
-class ThermalGHFTResult(NamedTuple):
-    """Finite-temperature gHFT Gibbs state result."""
-
-    state: FermionGaussian
-    free_energy: Array
-    energy: Array
-    entropy: Array
-    residual: Array
-    steps: Array
-    converged: Array
-
-
-def solve_ghft_thermal(
-    H: Hubbard,
-    beta: float,
-    init: FermionGaussian,
-    *,
-    e_const: float = 0.0,
-    mixing: float = 0.5,
-    tol: float = 1.0e-10,
-    max_steps: int = 400,
-) -> ThermalGHFTResult:
-    r"""Solve the thermal Hubbard equation, preserving complex hopping phases."""
-    res = fermion_gibbs_fixed_point(
-        H, beta, init, e_const=e_const, mixing=mixing, tol=tol, max_steps=max_steps
-    )
-    return ThermalGHFTResult(
-        state=res.value,
-        free_energy=res.objective,
-        energy=res.aux["energy"],
-        entropy=res.aux["entropy"],
-        residual=res.residual,
-        steps=res.steps,
-        converged=res.converged,
-    )
 
 
 class HubbardGHFTObservables(NamedTuple):
@@ -640,36 +601,20 @@ def verify_alpha_metric_independence(
     return errs
 
 
-def gaussian_density_matrix_fock(Gamma_f: Array) -> np.ndarray:
-    r"""Reconstruct the exact $2^M \times 2^M$ Fock density matrix $\rho_G$ via `gaussianx.fock`."""
-    m_modes = int(Gamma_f.shape[-1]) // 2
-    return np.asarray(fock.density_matrix(FermionGaussian(Gamma_f), fock.FermionFock(m_modes)))
-
-
 __all__ = [
     "DissipativeFGSTrajectory",
-    "ExactGHFTResult",
     "HubbardGHFTObservables",
-    "PairingWitnessResult",
     "RampTrajectory",
-    "ThermalGHFTResult",
     "evolve_dissipative_fgs",
     "evolve_ghft_ramp",
     "exact_homogeneous_ghft_2d",
-    "gaussian_density_matrix_fock",
-    "gaussian_pairing",
-    "gaussian_pairing_per_particle",
     "hubbard_ghft_observables",
     "kraus_hubbard_hamiltonian",
     "make_hubbard_ghft_seed",
-    "nambu_to_interleaved_majorana",
     "optimize_quartet_hubbard",
-    "pair_wavefunction_momentum",
-    "pairing_witness",
     "quartet_alternating_step",
     "rotate_spin_axis",
     "solve_ghft_ground_state",
-    "solve_ghft_thermal",
     "spin_flip_lindblad_gauss_rhs",
     "verify_alpha_metric_independence",
 ]

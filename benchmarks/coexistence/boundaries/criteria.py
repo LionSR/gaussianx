@@ -1,9 +1,7 @@
 """Fig. 1(a) at ν = 0.60: three boundary criteria on fixed-temperature cuts."""
 
-from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from itertools import pairwise
-from multiprocessing import get_context
 from pathlib import Path
 
 import jax
@@ -13,6 +11,7 @@ import tyro
 
 from benchmarks.temperature.cuts import T0, seeds
 from gaussianx import solvers
+from gaussianx.experiment import process_map
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
 from gaussianx.models.holstein import two_sublattice as two
@@ -221,8 +220,9 @@ def zero(criterion, bracket):
 
 
 @jax.enable_x64()
-def tooth(size, T, roots):
+def tooth(size, start):
     """Locate the three criteria in g on the cut from g = 5 down to 3.6."""
+    T, roots = start
     cut = Cut(size, T, roots)
     row = {"T": T, "size": size} | dict.fromkeys(COLUMNS)
 
@@ -301,11 +301,8 @@ def tooth(size, T, roots):
 
 def run(size, temperatures, jobs):
     """Continue the g = 5 roots in T and solve each cut in a worker process."""
-    with ProcessPoolExecutor(jobs, get_context("spawn")) as pool:
-        futures = [
-            pool.submit(tooth, size, T, roots) for T, roots in spine(size, temperatures)
-        ]
-        return sorted((f.result() for f in futures), key=lambda r: r["T"])
+    rows = process_map(partial(tooth, size), spine(size, temperatures), workers=jobs)
+    return sorted(rows, key=lambda r: r["T"])
 
 
 def blue_temperatures():

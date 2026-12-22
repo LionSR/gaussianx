@@ -164,7 +164,7 @@ def test_quimb_realspace_inhomogeneous_2x4_cylinder():
             np.asarray(res_ed.moments.density_density),
             atol=1e-6,
         )
-        # Verify genuine inhomogeneous phonon dressing and displacement (x0 != 0 due to open ends!)
+        # Verify genuine inhomogeneous phonon dressing and displacement (x0 != 0 due to open ends)
         assert float(jnp.max(jnp.abs(res_mps.bosons.Delta_R[:N]))) > 1e-3
         assert float(jnp.max(jnp.abs(res_mps.weyl.W_x))) > 0.1
 

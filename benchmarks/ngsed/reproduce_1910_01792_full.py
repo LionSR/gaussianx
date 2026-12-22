@@ -25,8 +25,9 @@ import pandas as pd
 
 from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import holstein
-from gaussianx.models.ngsed import PeriodicLattice, adiabatic_mft_solve, bond_form_factor
+from gaussianx.models.ngsed import adiabatic_mft_solve, bond_form_factor
 
 from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 

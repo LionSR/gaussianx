@@ -1,6 +1,6 @@
 r"""Homogeneous $d$-dimensional Bose–Hubbard Bloch equilibrium solver (`1907.04837`).
 
-Always evaluates BOTH candidate branches (superfluid broken-$\mathrm{U}(1)$ and symmetric
+Always evaluates both candidate branches (superfluid broken-$\mathrm{U}(1)$ and symmetric
 normal phase) whenever both exist, and selects the thermodynamically stable
 lower-free-energy branch (catching first-order finite-$T$ wrong-branch bugs such as $T = 2.2$).
 """

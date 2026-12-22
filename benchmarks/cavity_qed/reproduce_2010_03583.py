@@ -34,6 +34,7 @@ import numpy as np
 
 from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, write_arrays, write_rows
 from gaussianx.models import cavity_qed
+from gaussianx.transformations import ad_frame_params
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data"
@@ -136,7 +137,7 @@ def compute_fig1(quick: bool, checks: list[dict]) -> None:
     write_arrays(
         DATA_DIR / "fig1.nc",
         dict(
-            g=g, k=k, spec=spec, xi=np.asarray(cavity_qed.ad_frame_params(g).xi_g),
+            g=g, k=k, spec=spec, xi=np.asarray(ad_frame_params(g).xi_g),
             g_var=g_var, e_var=np.asarray(var.energy), n_var=np.asarray(var.mean_photon_number),
         ),
         DIMS["fig1"],
@@ -145,7 +146,7 @@ def compute_fig1(quick: bool, checks: list[dict]) -> None:
         "fig1_periodic_spectrum.csv",
         [
             dict(
-                g=f"{gg:.6g}", xi_g=f"{float(cavity_qed.ad_frame_params(gg).xi_g):.6f}",
+                g=f"{gg:.6g}", xi_g=f"{float(ad_frame_params(gg).xi_g):.6f}",
                 E0_k0=f"{e0:.6f}", E_boson_gaussian_k0=f"{ev:.6f}", var_gap=f"{ev - e0:.3e}", gaussian_n_ph=f"{n:.3e}",
             )
             for gg, e0, ev, n in zip(g_var, exact, np.asarray(var.energy), np.asarray(var.mean_photon_number), strict=True)
@@ -281,8 +282,8 @@ def polarization_lengths() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     g = np.geomspace(1e-2, 1e2, 200)
     return (
         g,
-        np.asarray(cavity_qed.ad_frame_params(g).xi_g),
-        np.asarray(cavity_qed.ad_frame_params(g, polarization="circular").xi_g),
+        np.asarray(ad_frame_params(g).xi_g),
+        np.asarray(ad_frame_params(g, polarization="circular").xi_g),
     )
 
 

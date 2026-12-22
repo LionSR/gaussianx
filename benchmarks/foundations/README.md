@@ -25,7 +25,7 @@ JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundatio
 # 3. Full-scale CPU run (L = 60, R = 1..16)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py --L-kondo 60 --outdir benchmarks/foundations
 
-# 4. Re-render both PDFs from saved CSVs (~2 s)
+# 4. Re-render both PDFs and the website copy of Fig. 2 from saved CSVs (~2 s)
 JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/foundations/reproduce_foundations_and_joint.py --plot-only
 
 # 5. Reproduce all three numerical figures of arXiv:2409.11628 (Figs. 4, 6, 8, ~60 s)

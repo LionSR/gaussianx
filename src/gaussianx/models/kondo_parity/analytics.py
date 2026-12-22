@@ -70,7 +70,7 @@ def bethe_ansatz_magnetization(h_over_tk: float | np.ndarray | Array) -> np.ndar
     # Large-field integral representation: x > x_c
     # Panel 0 [0, 1] uses t = u^4 (dt = 4 u^3 du) to completely smooth the t*ln(t)
     # endpoint singularity at t = 0; remaining unit panels [n, n+1] alternate in sign
-    # (-1)^n and are Euler-accelerated to 14-digit accuracy even right at x = x_c!
+    # (-1)^n and are Euler-accelerated to 14-digit accuracy even right at x = x_c
     high = x_arr > x_c
     if np.any(high):
         xh = x_arr[high]

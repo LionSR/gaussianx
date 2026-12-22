@@ -35,7 +35,7 @@ from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult
 from ...vqs import FermionGaussian
-from ...vqs._base import _EnergyState, fermion_field
+from ...vqs._base import EnergyState, fermion_field
 from ._common import SpinCorrelations
 from .seeds import _bcs_even_and_singlet_states
 
@@ -259,7 +259,7 @@ def build_d4_square_geometry(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class D4BlockFermionState(_EnergyState):
+class D4BlockFermionState(EnergyState):
     r"""$D_4$ block-diagonal pure fermionic Gaussian state across active irreps `(A1, A2, B1, B2, Ex)`.
 
     Each block `blocks[k]` is a $4 m_k \times 4 m_k$ Nambu covariance matrix
@@ -593,7 +593,7 @@ class D4SCKondoHamiltonian:
         rdtype = Gs[0].real.dtype
         s = self.sigma_x_imp
 
-        # Evaluate per-block twisted expectations & 2-point diagonals across ALL irreps
+        # Evaluate per-block twisted expectations & 2-point diagonals across all irreps
         p_plus_list: list[Array] = []
         rP_plus_list: list[Array] = []
         rP_minus_list: list[Array] = []
@@ -633,7 +633,7 @@ class D4SCKondoHamiltonian:
             mk = Gs[k_i].shape[-1] // 4
             oid_k = self.oid_blocks[k_i]
             mult_k = self.multiplicities[k_i]
-            # Product of parity factors over all OTHER irrep copies (including Ey when k_i == Ex!)
+            # Product of parity factors over all other irrep copies (including Ey when k_i == Ex)
             p_rest_p = jnp.asarray(1.0 + 0.0j, dtype=cdtype)
             for k_j in range(n_blks):
                 if k_j == k_i:

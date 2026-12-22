@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ...gaussian.fermions import cayley_unitary
+from ...geometry.manifolds import cayley_unitary
 
 
 def canonical_majorana_vacuum(n_modes: int, *, dtype=jnp.float64) -> Array:

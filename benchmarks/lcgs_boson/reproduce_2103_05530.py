@@ -840,7 +840,7 @@ def run_fig14(force: bool = False, cluster: bool = False):
         losses = np.linspace(0.001, 0.10, n_loss)
         sq_dbs = np.linspace(6.0, 15.0, n_sq)
         eta_det = 0.99
-        # n_peaks=18 avoids any high-p0 lattice cutoff floor down to std ~ 1e-10!
+        # n_peaks=18 avoids any high-p0 lattice cutoff floor down to std ~ 1e-10
         c0, mu0, S0 = gx_wigner.gkp_lcg_params(math.sqrt(0.1), n_peaks=18, theta=0.0, phi=0.0, weight_tol=0.0)
         c0_np = np.asarray(c0)
         key = jax.random.PRNGKey(202114)

@@ -29,10 +29,8 @@ PDFs:       `benchmarks/parity_impurity/fig_2501_*.pdf`
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 import math
-import os
 from pathlib import Path
 import time
 
@@ -43,8 +41,8 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import dynamics, lattice, plotting
-from gaussianx.experiment import read_arrays, write_arrays
+from gaussianx import driver, dynamics, lattice, plotting
+from gaussianx.experiment import process_map, read_arrays, write_arrays
 from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
 from gaussianx.observable import spectra
@@ -130,9 +128,9 @@ class FixedParityTwoLeadSCHamiltonian:
         parity_sign: int = 1,
         bcs_only: bool = False,
         sigma_x_imp: float = 1.0,
-    ) -> "FixedParityTwoLeadSCHamiltonian":
+    ) -> FixedParityTwoLeadSCHamiltonian:
         # For full Hubbard: -mu = +U/2 cancels -U <n_bar> at half-filling.
-        # For BCS-only (no Hartree): -mu_eff = 0 keeps half-filling!
+        # For BCS-only (no Hartree): -mu_eff = 0 keeps half-filling
         mu_val = 0.0 if bcs_only else -0.5 * U
         # V_+ = +V/2 on Right (so mu_R = mu_val - V/2 => -mu_R = -mu_val + V/2),
         # V_- = -V/2 on Left  (so mu_L = mu_val + V/2 => -mu_L = -mu_val - V/2).
@@ -293,9 +291,7 @@ def d4_solve_ground(
 
 
 def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
-    """Run a batch of 2D quenches from |up>_imp |SC>_2D via exact D4 blocks (1 JIT compile/worker!)."""
-    os.environ["OMP_NUM_THREADS"] = "2"
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
+    """Run a batch of 2D quenches from |up>_imp |SC>_2D via exact D4 blocks (1 JIT compile/worker)."""
     results = []
     with jax.enable_x64():
         jit_cache: dict[int, object] = {}
@@ -485,9 +481,7 @@ def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
 
 
 def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
-    """Run a batch of 1D two-lead SC-Kondo real-time trajectories (1 JIT compile per static signature!)."""
-    os.environ["OMP_NUM_THREADS"] = "2"
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
+    """Run a batch of 1D two-lead SC-Kondo real-time trajectories (1 JIT compile per static signature)."""
     results = []
     with jax.enable_x64():
         jit_cache: dict[tuple, tuple] = {}
@@ -516,7 +510,7 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
             n_steps = (int(round(t_max / dt)) // stride) * stride
             t_grid = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
 
-            # Fast exact batched-JIT U=0 non-interacting spin_up path (2N x 2N real parity, ~3s/run!)
+            # Fast exact batched-JIT U=0 non-interacting spin_up path (2N x 2N real parity, ~3s/run)
             if U <= 1e-12:
                 assert L_lead % 2 == 1, "U=0 fast spin_up singlet path requires odd L_lead"
                 gs_key = (L_lead, 0.0, float(J), -1, False)
@@ -560,7 +554,9 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
                                 ]
                             )
 
-                        _, ser_j = kp.evolve_parity_quench(H_rt0, FermionGaussian(Gf_init), dt, n_steps, obs_u0, stride=stride)
+                        _, ser_j = driver.RealTime(H_rt0, FermionGaussian(Gf_init), dt=dt).trajectory(
+                            n_steps, obs_u0, stride=stride
+                        )
                         return ser_j
 
                     jit_u0_cache[ukey] = run_u0
@@ -776,16 +772,8 @@ def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
 def _run_batched_pool(batch_worker_fn, tasks: list[tuple], workers: int = 5) -> list[dict]:
     """Shard tasks round-robin across workers so each worker compiles JAX once per static signature."""
     n_w = min(max(1, workers), len(tasks))
-    shards: list[list[tuple]] = [[] for _ in range(n_w)]
-    for i, t in enumerate(tasks):
-        shards[i % n_w].append(t)
-    if n_w == 1:
-        return batch_worker_fn(shards[0])
-    out: list[dict] = []
-    with ProcessPoolExecutor(max_workers=n_w) as ex:
-        for part in ex.map(batch_worker_fn, shards):
-            out.extend(part)
-    return out
+    shards = [tasks[i::n_w] for i in range(n_w)]
+    return [rec for part in process_map(batch_worker_fn, shards, workers=n_w) for rec in part]
 
 
 # ---------------------------------------------------------------------------
@@ -1125,7 +1113,7 @@ def plot_fig2() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Figs. 3 & 12(A2): 2D Quench relaxation dynamics (shared exact D4 trajectories!)
+# Figs. 3 & 12(A2): 2D Quench relaxation dynamics (shared exact D4 trajectories)
 # ---------------------------------------------------------------------------
 
 
@@ -1318,7 +1306,7 @@ def plot_fig12() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Figs. 4(c), 7, 8: Regimes I, II, III, IV two-lead dynamics (shared runs!)
+# Figs. 4(c), 7, 8: Regimes I, II, III, IV two-lead dynamics (shared runs)
 # ---------------------------------------------------------------------------
 
 
@@ -1327,7 +1315,7 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
     # U=2.0, V=0.6:
     # Regime I (J=0.20, doublet), II (J=0.43, doublet, record_maps=True),
     # Regime III (J=0.65, doublet, record_maps=True), IV (J=1.50, singlet)
-    # Doublet runs use BLAS-3 LU fast path (64 sites -> ~90s!); Singlet (pf=0) uses L_iv=36 for speed
+    # Doublet runs use BLAS-3 LU fast path (64 sites -> ~90s); Singlet (pf=0) uses L_iv=36 for speed
     L_iv = L_lead if L_lead >= 100 else 36
     tasks = [
         ("regI_J020", L_lead, 2.0, 0.20, 0.6, +1, False, t_max, 0.10, 4, False, 1),
@@ -1616,8 +1604,6 @@ def plot_fig8() -> None:
 
 
 def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
-    os.environ["OMP_NUM_THREADS"] = "2"
-    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=true intra_op_parallelism_threads=2"
     rows = []
     with jax.enable_x64():
         for L_lead, U in batch:
@@ -1884,13 +1870,13 @@ def run_fig9(L_lead: int = 26, workers: int = 5) -> None:
     L_u0 = 35 if L_lead < 60 else 101
 
     tasks = []
-    # (a) & (b): U=0 (fast spin_up at L_u0) and U=2 (at L_lead) for BOTH J=2 and J=3 across V in [0.1 .. 2.0]
+    # (a) & (b): U=0 (fast spin_up at L_u0) and U=2 (at L_lead) for both J=2 and J=3 across V in [0.1 .. 2.0]
     V_scan = [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
     for Jv in [2.0, 3.0]:
         for V in V_scan:
             tasks.append((f"ab_U0_J{int(Jv)}_V{V:.1f}", L_u0, 0.0, Jv, V, -1, False, t_max, dt, stride, False, 1))
             tasks.append((f"ab_U2_J{int(Jv)}_V{V:.1f}", L_lead, 2.0, Jv, V, -1, False, t_max, dt, stride, False, 1))
-    # (c): V=0.01, J=2.5 across U in [1.6 .. 4.0] for BOTH Hubbard and BCS-only!
+    # (c): V=0.01, J=2.5 across U in [1.6 .. 4.0] for both Hubbard and BCS-only
     U_scan_c = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]
     for U in U_scan_c:
         tasks.append((f"c_hub_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, False, t_max, dt, stride, False, 1))

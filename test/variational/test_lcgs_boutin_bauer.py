@@ -13,7 +13,7 @@ from numpy.testing import assert_allclose
 
 import gaussianx as ng
 from gaussianx import fock
-from gaussianx.lattice import space_group_perms, square_d4_perms, translation_perms
+from gaussianx.lattice import space_group_perms, translation_perms
 from gaussianx.minimizers import (
     BoutinBauer,
     minimize_gaussian_sum,
@@ -236,8 +236,8 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
         Q6 = _random_unitary(rng, N_sl, complex_val=True)
         Us = [
             Q6[:, [0, 1, 2]],
-            Q6[:, [3, 4, 5]] @ _random_unitary(rng, K_sl),  # completely orthogonal to branch 0!
-            Q6[:, [0, 1, 4]] @ _random_unitary(rng, K_sl),  # rank-1 orthogonal to branch 0!
+            Q6[:, [3, 4, 5]] @ _random_unitary(rng, K_sl),  # completely orthogonal to branch 0
+            Q6[:, [0, 1, 4]] @ _random_unitary(rng, K_sl),  # rank-1 orthogonal to branch 0
             _random_unitary(rng, N_sl, complex_val=True)[:, :K_sl],
         ]
         coeffs_np = np.array([0.55 + 0.1j, -0.4 + 0.35j, 0.3 - 0.2j, -0.5 + 0.15j], dtype=np.complex128)
@@ -405,7 +405,7 @@ def test_boutin_bauer_2ck_l3_6sites_vs_ed():
         assert_allclose(n0_val, 1.0, atol=1e-9)
         assert var_n0 < 1e-10
 
-        # Channel-summed spin-spin correlation K(r) matches exact ED!
+        # Channel-summed spin-spin correlation K(r) matches exact ED
         C_ng = np.asarray(C_ng_j)
         K_ed = np.array([C_ed[r] + C_ed[L + r - 1] for r in range(1, L)])
         K_ng = np.array([C_ng[r] + C_ng[L + r - 1] for r in range(1, L)])
@@ -507,11 +507,6 @@ def test_space_group_permutations():
                 for q in sg[: min(8, len(sg))]:
                     assert tuple(p[q].tolist()) in sg_set
 
-        assert square_d4_perms(4, 4).shape == (8, 16)
-        assert square_d4_perms(2, 2, unique=False).shape == (8, 4)
-        assert square_d4_perms(2, 2, unique=True).shape == (2, 4)
-        assert square_d4_perms(2, 4, unique=True).shape == (2, 8)
-
 
 def _hubbard_2x2_and_neel_ket():
     """The 2x2 Hubbard model and one determinant near the Neel state."""
@@ -586,7 +581,7 @@ def test_symmetry_projected_minimization_reaches_the_hubbard_2x2_ground_state():
                 seed=13,
             )
         )(g1)
-        # Exact ground state in k=0, B_1 (d-wave), spin-singlet sector (machine precision!)
+        # Exact ground state in k=0, B_1 (d-wave), spin-singlet sector (machine precision)
         assert_allclose(sol_bb_b1.objective, E_ed, rtol=0, atol=1e-9)
         var_b1 = float(
             jax.jit(
@@ -789,7 +784,7 @@ def test_spin_flip_pair_lowers_the_siam_energy_below_uhf():
         minimize = jax.jit(lambda st: minimize_gaussian_sum(H_siam, st, strategy="varpro", max_steps=300, tol=1e-9))
         sol_rhf = minimize(gs_rhf)
 
-        # Broken-symmetry UHF seed paired via spin_flip_pair -> R=2 singlet strictly below RHF!
+        # Broken-symmetry UHF seed paired via spin_flip_pair -> R=2 singlet strictly below RHF
         hd, hu = t_mat.copy(), t_mat.copy()
         hd[0, 0] -= 0.6
         hu[0, 0] += 0.6

@@ -14,7 +14,7 @@ from copy import replace
 from ... import dynamics, minimizers
 from ...gaussian import fermion_overlap, fermions
 from ...geometry.manifolds import GrassmannManifold
-from ._common import _orbital_scaling, ramsey_spectrum, residue, rpa_frequencies
+from ._common import _orbital_scaling, residue, rpa_frequencies
 
 
 # 2. 2D LLP Fermi Polaron — Radial Angular-Momentum Reduction (arXiv:2209.10998)
@@ -123,23 +123,22 @@ class FermiPolaron2DRadial:
         Xr = jnp.broadcast_to(X_fs[None], (self.n_lam, N_p, N_F))
         return X0, Xr
 
+    def _channel_tables(self, dtype) -> tuple[Array, Array, Array, Array]:
+        r"""Kinetic diagonal, contact matrix $\frac{g\,\delta p}{2\pi}\sqrt{pp'}$, recoil matrix $pp'$, and $\Gamma_{\mathrm{FS}}$."""
+        sqrt_p = jnp.sqrt(self.p)
+        contact = (self.g * self.dp / (2.0 * math.pi)) * (sqrt_p[:, None] * sqrt_p[None, :])
+        G_fs = jnp.diag(jnp.where(jnp.arange(self.n_p) < self.N_F, 1.0, 0.0).astype(dtype))
+        return self.p**2 / (2.0 * self.m_r), contact, self.p[:, None] * self.p[None, :], G_fs
+
     def energy(self, Gammas: Array) -> Array:
         r"""Full active-channel energy functional $E_0$ ([arXiv:2209.10998, Eq. (24)](https://arxiv.org/html/2209.10998v1#S2.E24)).
 
         `Gammas` has shape `(2 * n_lam + 1, N_p, N_p)` indexed by `idx = n + n_lam`.
         Boundary channels $\pm(n_\Lambda + 1)$ are frozen at $\Gamma_{\mathrm{FS}} = \mathrm{diag}(\mathbf{1}_{p < k_F})$.
         """
-        n_lam = self.n_lam
-        diag_kin = self.p**2 / (2.0 * self.m_r)
-        sqrt_p = jnp.sqrt(self.p)
-        pp = self.p[:, None] * self.p[None, :]
-        G_fs = jnp.diag(
-            jnp.where(jnp.arange(self.n_p) < self.N_F, 1.0, 0.0).astype(Gammas.dtype)
-        )
+        diag_kin, contact, pp, G_fs = self._channel_tables(Gammas.dtype)
         E_kin = jnp.sum(diag_kin[None, :] * jnp.diagonal(Gammas, axis1=1, axis2=2))
-        E_int = (self.g * self.dp / (2.0 * math.pi)) * jnp.sum(
-            (sqrt_p[:, None] * sqrt_p[None, :]) * Gammas[n_lam]
-        )
+        E_int = jnp.sum(contact * Gammas[self.n_lam])
         # All 2*n_lam + 2 bonds touching active channels:
         E_ex = -(0.5 / self.m_imp) * jnp.sum(pp * G_fs * Gammas[0].T)
         E_ex = E_ex - (0.5 / self.m_imp) * jnp.sum(
@@ -154,23 +153,14 @@ class FermiPolaron2DRadial:
         Returns shape `(2 * n_lam + 1, N_p, N_p)` satisfying
         $H^n_{pp'} = \partial E_0 / \partial \Gamma^n_{pp'}$ identically.
         """
-        n_lam = self.n_lam
-        diag_kin = self.p**2 / (2.0 * self.m_r)
-        sqrt_p = jnp.sqrt(self.p)
-        pp = self.p[:, None] * self.p[None, :]
-        G_fs = jnp.diag(
-            jnp.where(jnp.arange(self.n_p) < self.N_F, 1.0, 0.0).astype(Gammas.dtype)
-        )
+        diag_kin, contact, pp, G_fs = self._channel_tables(Gammas.dtype)
         # Pad left and right with G_fs
         padded = jnp.concatenate([G_fs[None], Gammas, G_fs[None]], axis=0)
         neighbors = padded[:-2] + padded[2:]  # Γ^{n-1} + Γ^{n+1}
         H = jnp.broadcast_to(jnp.diag(diag_kin)[None], Gammas.shape) - (
             0.5 / self.m_imp
         ) * pp[None, :, :] * jnp.swapaxes(neighbors, -1, -2)
-        contact = (self.g * self.dp / (2.0 * math.pi)) * (
-            sqrt_p[:, None] * sqrt_p[None, :]
-        )
-        return H.at[n_lam].add(contact)
+        return H.at[self.n_lam].add(contact)
 
     def energy_orbitals(self, X0: Array, Xr: Array) -> Array:
         r"""$O(n_\Lambda N_p N_F^2)$ energy on symmetric radial orbitals $(X_0, X_{1\dots n_\Lambda})$."""

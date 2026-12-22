@@ -429,7 +429,7 @@ class QuimbMPSBackend:
         )
         psi = res.value
 
-        # Always compute UNPENALIZED <H_eff> and assert particle-number conservation!
+        # Always compute <H_eff> without the penalty and assert particle-number conservation
         mom = self.moments(psi, H_eff=H_eff)
         n_dn_mean, n_up_mean, var_dn, var_up = self._number_stats_from_moments(mom)
         tot_var = var_dn + var_up
@@ -525,7 +525,7 @@ class QuimbMPSBackend:
         state: Any,
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
-        r"""Return exact real `(N, N)` matrix $2\operatorname{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
+        r"""Return exact real `(N, N)` matrix $2\,\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$."""
         apply_mb = (
             max(4 * self.config.max_bond, 256)
             if self.config.apply_max_bond is None

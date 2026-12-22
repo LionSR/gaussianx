@@ -13,6 +13,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
+from ..geometry.tangent import symmetric_function
+
 
 def harmonic_modes(
     K_x: Array, K_p: Array, *, return_ok: bool = False
@@ -125,12 +127,6 @@ def blocked_indices(n_modes: int, sites) -> Array:
     return jnp.concatenate((idx, idx + n_modes))
 
 
-def _slice_blocked_matrix(matrix: Array, sites) -> Array:
-    """Extract the `(..., 2*|sites|, 2*|sites|)` blocked submatrix for `sites`."""
-    idx2 = blocked_indices(matrix.shape[-1] // 2, sites)
-    return matrix[..., idx2, :][..., :, idx2]
-
-
 def apply_sigma(matrix: Array, axis: int = -2) -> Array:
     r"""Apply $\sigma$ to rows ($\sigma M$) or columns ($M \sigma^{\mathsf{T}}$) without a dense product."""
     x, p = jnp.split(matrix, 2, axis=axis)
@@ -140,13 +136,6 @@ def apply_sigma(matrix: Array, axis: int = -2) -> Array:
 def symplectic_matrix(n: int, dtype=jnp.float64) -> Array:
     r"""Standard blocked symplectic matrix $\sigma = \begin{pmatrix} 0 & I_n \\ -I_n & 0 \end{pmatrix}$ of shape `(2*n, 2*n)`."""
     return apply_sigma(jnp.eye(2 * n, dtype=dtype))
-
-
-def symplectic_inverse(S: Array) -> Array:
-    r"""Exact inverse $S^{-1} = -\sigma S^{\mathsf{T}} \sigma$ for $S \in \mathrm{Sp}(2N, \mathbb{R})$."""
-    # apply_sigma(..., axis=-1) multiplies by sigma^T = -sigma, so
-    # apply_sigma(apply_sigma(S.mT), axis=-1) == (sigma S^T)(-sigma) == -sigma S^T sigma == S^{-1}.
-    return apply_sigma(apply_sigma(S.mT), axis=-1)
 
 
 def _symplectic_problem(matrix: Array) -> tuple[Array, Array]:
@@ -374,13 +363,9 @@ def pure_squeezing_gf(
     p_in = jnp.asarray(param)
     p = 0.5 * (p_in + p_in.mT)
     if chart == "sinh":
-        from ..geometry.tangent import symmetric_function
-
         _, (G, F) = symmetric_function(lambda s: (s * s, s * jnp.sqrt(1.0 + s * s)), p)
         return 0.5 * (G + G.mT), 0.5 * (F + F.mT)
     if chart == "eta":
-        from ..geometry.tangent import symmetric_function
-
         def _eta_gf(w: Array) -> tuple[Array, Array]:
             sh = jnp.sinh(w)
             return sh * sh, sh * jnp.cosh(w)
@@ -399,42 +384,6 @@ def pure_squeezing_gf(
         F = X @ p
         return X - eye, 0.5 * (F + F.mT)
     raise ValueError(f"Unknown squeezing chart {chart!r}; expected 'sinh', 'eta', or 'xi'.")
-
-
-def pure_covariance_from_gf(
-    G: Array, F: Array, *, blocked: bool = True
-) -> Array | tuple[Array, Array]:
-    r"""Construct pure TRS quadrature covariance from normal/anomalous blocks $(G, F)$.
-
-    Returns the blocked `(..., 2*N, 2*N)` covariance
-    $\Gamma_b = \mathrm{diag}(I + 2G + 2F,\, I + 2G - 2F)$ when `blocked=True`,
-    or the pair `(Gamma_xx, Gamma_pp)` when `blocked=False`.
-    """
-    G_a = jnp.asarray(G)
-    F_a = jnp.asarray(F)
-    dtype = jnp.result_type(G_a, F_a)
-    G_a = G_a.astype(dtype)
-    F_a = F_a.astype(dtype)
-    n = G_a.shape[-1]
-    eye = jnp.eye(n, dtype=dtype)
-    Gxx = eye + 2.0 * G_a + 2.0 * F_a
-    Gpp = eye + 2.0 * G_a - 2.0 * F_a
-    Gxx = 0.5 * (Gxx + Gxx.mT)
-    Gpp = 0.5 * (Gpp + Gpp.mT)
-    if not blocked:
-        return Gxx, Gpp
-    zero = jnp.zeros_like(Gxx)
-    top = jnp.concatenate((Gxx, zero), axis=-1)
-    bot = jnp.concatenate((zero, Gpp), axis=-1)
-    return jnp.concatenate((top, bot), axis=-2)
-
-
-def pure_covariance_from_squeezing(
-    param: Array, *, chart: Literal["sinh", "eta", "xi"] = "eta", blocked: bool = True
-) -> Array | tuple[Array, Array]:
-    r"""Map a symmetric real TRS squeezing matrix directly to a pure quadrature covariance $\Gamma_b$."""
-    G, F = pure_squeezing_gf(param, chart=chart)
-    return pure_covariance_from_gf(G, F, blocked=blocked)
 
 
 def retract_pure_siegel(Gamma_b: Array) -> Array:

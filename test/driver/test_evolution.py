@@ -174,7 +174,7 @@ def test_non_autonomous_realtime_driven_oscillator(integrator):
         tol = {"heun": 1e-4, "midpoint": 5e-5}.get(integrator, 1e-9)
         assert_allclose(end.Delta_R, exact_xp(T_end), atol=tol)
 
-        # Trajectory with 3-arg observe(state, H_t, initial) AND 4-arg observe(state, t, H_t, initial).
+        # Trajectory with 3-arg observe(state, H_t, initial) and 4-arg observe(state, t, H_t, initial).
         end3, energies3 = drv.trajectory(n_steps, lambda s, Ht, _: s.expect(Ht), stride=20)
         end4, (ts4, xs4) = drv.trajectory(n_steps, lambda s, t, Ht, _: (t, s.Delta_R), stride=20)
         assert_allclose(end3.Delta_R, end.Delta_R, atol=1e-14)
@@ -210,7 +210,7 @@ def test_recorder_samples_custom_steps_at_irregular_times():
         xs, tail = dynamics.strided(10, 4)
         last, sums = dynamics.record_steps(lambda w, i: w + i, 0, xs, lambda w: w, tail=tail)
         assert sums.tolist() == [0, 6, 28] and int(last) == 45
-        f = lambda y, t: jnp.tanh(y) * jnp.cos(t)  # noqa: E731
+        f = lambda y, t: jnp.tanh(y) * jnp.cos(t)
         y0 = jnp.linspace(-1.0, 1.0, 5)
         assert_allclose(
             dynamics.rk4_step_t(f, y0, 0.3, 0.1, scan_stages=True), dynamics.rk4_step_t(f, y0, 0.3, 0.1), rtol=1e-15
@@ -218,7 +218,7 @@ def test_recorder_samples_custom_steps_at_irregular_times():
 
 
 def test_heun_stepper_order_and_consistency():
-    """`dynamics.heun_step_t` / `heun_step` is registered in `STEPPERS` and converges at order 2."""
+    """`dynamics.heun_step_t` is registered in `STEPPERS` and converges at order 2."""
     with jax.enable_x64():
         assert dynamics.stepper("heun") is dynamics.heun_step_t
 
@@ -230,13 +230,6 @@ def test_heun_stepper_order_and_consistency():
         assert_allclose(
             dynamics.heun_step_t(rhs, y0, 0.25, 0.05, k1=k1),
             dynamics.heun_step_t(rhs, y0, 0.25, 0.05),
-            atol=1e-15,
-        )
-        # Autonomous wrapper matches explicit non-autonomous step.
-        rhs_auto = lambda y: -0.7j * y  # noqa: E731
-        assert_allclose(
-            dynamics.heun_step(rhs_auto, y0, 0.05),
-            dynamics.heun_step_t(lambda y, _t: rhs_auto(y), y0, 0.0, 0.05),
             atol=1e-15,
         )
 
@@ -297,7 +290,7 @@ def test_yoshida4_weights_and_model_splitting():
         st0 = (jnp.linspace(-0.2, 0.2, 16), jnp.eye(16))
         st_lib = impurity.rotating_step(st0, k, g, 0.4, 0.3, dt)
         # Reference: three symmetric Strang substeps (tunnel h/2, shift h, tunnel h/2) with w1*dt, w0*dt, w1*dt.
-        shift = lambda tv: jnp.concatenate((g / k * jnp.cos(tv * k), g / k * jnp.sin(tv * k)))  # noqa: E731
+        shift = lambda tv: jnp.concatenate((g / k * jnp.cos(tv * k), g / k * jnp.sin(tv * k)))
         st_ref, t_cur = st0, 0.3
         for sub_h in (w1 * dt, w0 * dt, w1 * dt):
             st_ref = impurity._tunnel(st_ref, 0.4, 0.5 * sub_h)

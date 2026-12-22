@@ -27,7 +27,7 @@ from ..operator.schwinger import Schwinger1D
 from ..operator.spin import SpinHamiltonian
 from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
 from ..vqs.exact_sector import SpinSectorSpace
-from ..vqs.matter_backend import EffectiveHubbardHamiltonian, _is_traced
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, is_traced
 from .spaces import (
     BosonFock,
     FermionFock,
@@ -52,17 +52,17 @@ def _is_zero(x: Any) -> bool:
     this test is used: a concrete coefficient whose imaginary part is zero, or whose entries
     for odd powers of $p$ or $S^y$ are all zero, also gives a real operator.
     """
-    return not _is_traced(x) and not np.any(np.asarray(x))
+    return not is_traced(x) and not np.any(np.asarray(x))
 
 
 def _nonzero(x: Any) -> np.ndarray:
     """Boolean mask of the entries of `x` that may be nonzero (all of them when traced)."""
-    return np.ones(x.shape, dtype=bool) if _is_traced(x) else np.asarray(x) != 0
+    return np.ones(x.shape, dtype=bool) if is_traced(x) else np.asarray(x) != 0
 
 
 def _known(x: Any) -> Any:
     """Return `x` as a NumPy array when its value is known at compile time."""
-    return x if _is_traced(x) else np.asarray(x)
+    return x if is_traced(x) else np.asarray(x)
 
 
 def _drop_zero_imag(op: Any) -> Any:
@@ -71,7 +71,7 @@ def _drop_zero_imag(op: Any) -> Any:
         return op
 
     def real(x):
-        if not isinstance(x, (jax.Array, np.ndarray)) or _is_traced(x) or not np.iscomplexobj(x):
+        if not isinstance(x, (jax.Array, np.ndarray)) or is_traced(x) or not np.iscomplexobj(x):
             return x
         x_np = np.asarray(x)
         if not _is_zero(x_np.imag):
@@ -90,7 +90,7 @@ def _absorb_i(coeff: Array, n_imag: np.ndarray) -> Array:
     """
     n_imag = np.broadcast_to(n_imag, coeff.shape)
     phases = np.array([1.0, 1j, -1.0, -1j])
-    if not _is_traced(coeff) and _is_zero(np.asarray(coeff)[n_imag % 2 == 1]):
+    if not is_traced(coeff) and _is_zero(np.asarray(coeff)[n_imag % 2 == 1]):
         phases = np.array([1.0, 0.0, -1.0, 0.0])
     return coeff * phases[n_imag % 4]
 
@@ -98,13 +98,7 @@ def _absorb_i(coeff: Array, n_imag: np.ndarray) -> Array:
 @lru_cache(maxsize=32)
 def _prefix_parity(n_before: int) -> np.ndarray:
     r"""Return $(-1)^{\mathrm{popcount}(a)}$ for $a = 0, \dots, 2^{n_{\mathrm{before}}} - 1$ as NumPy array."""
-    a = np.arange(1 << n_before, dtype=np.int64)
-    parity = np.zeros_like(a)
-    tmp = a.copy()
-    while np.any(tmp):
-        parity ^= tmp & 1
-        tmp >>= 1
-    return np.where(parity == 1, -1.0, 1.0).astype(np.float64)
+    return 1.0 - 2.0 * (np.bitwise_count(np.arange(1 << n_before)) & 1)
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +323,7 @@ def _spin_sector_matvec(sites: np.ndarray, mats: Array, space: SpinFock) -> Call
     k = sites.shape[1]
     c = np.arange(1 << k)
     down = np.bitwise_count(c)
-    if not _is_traced(mats) and np.abs(np.asarray(mats)[:, down[:, None] != down[None, :]]).max(initial=0.0) > 1e-12:
+    if not is_traced(mats) and np.abs(np.asarray(mats)[:, down[:, None] != down[None, :]]).max(initial=0.0) > 1e-12:
         raise ValueError("The operator changes the number of up spins; use the full SpinFock(n_sites).")
     states_np, offset_np, rank_lo_np, n_lo = _spin_sector_tables(space.n_sites, int(space.n_up))
     itype = states_np.dtype
@@ -375,7 +369,7 @@ def _spin_sector_matvec(sites: np.ndarray, mats: Array, space: SpinFock) -> Call
 
 def _compile_local_product_sector(word: OperatorWord, space: SpinFock) -> Callable[[Array], Array]:
     """Compile `local_product` words, each of which must conserve `n_up`, on a fixed-`n_up` sector."""
-    if word.twist is not None or _is_traced(word.sites):
+    if word.twist is not None or is_traced(word.sites):
         raise ValueError(
             "A fixed n_up sector needs untwisted words with static sites (NumPy arrays inside jit); "
             "use the full SpinFock(n_sites) otherwise."
@@ -430,7 +424,7 @@ def _compile_local_product(word: OperatorWord, space: SpinFock) -> Callable[[Arr
     )
 
     # Static fast path when sites are concrete (common for Hamiltonians & benchmarks).
-    if not _is_traced(sites):
+    if not is_traced(sites):
         sites_np = np.asarray(sites, dtype=np.int32)
         used = np.flatnonzero(_nonzero(coeff))
 
@@ -549,7 +543,7 @@ def _fermion_hop_matvec_spin_sector(M: Array, sp: SpinSectorSpace) -> Callable[[
         M_dn = M_arr
         M_up = M_arr
     elif M_arr.shape == (2 * n_s, 2 * n_s):
-        if not _is_traced(M_arr):
+        if not is_traced(M_arr):
             off = max(
                 float(jnp.max(jnp.abs(M_arr[:n_s, n_s:]))),
                 float(jnp.max(jnp.abs(M_arr[n_s:, :n_s]))),
@@ -739,7 +733,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
     if kind == "fermion_pairing":
         Delta = jnp.asarray(word.coeff)
         if not space.is_full:
-            if not _is_traced(Delta) and float(jnp.max(jnp.abs(Delta))) == 0.0:
+            if not is_traced(Delta) and float(jnp.max(jnp.abs(Delta))) == 0.0:
                 return lambda psi: jnp.zeros_like(psi)
             raise ValueError(
                 "Nonzero fermion_pairing does not conserve particle number; use full FermionFock(n_modes)."
@@ -773,7 +767,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         h_eff = 0.5 * (h11 - h22.T)
 
         if not space.is_full:
-            if not _is_traced(h_f):
+            if not is_traced(h_f):
                 anom = max(float(jnp.max(jnp.abs(h12))), float(jnp.max(jnp.abs(h21))))
                 if anom > 1e-12:
                     raise ValueError(
@@ -854,7 +848,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             for j in range(n_s):
                 if i == j:
                     continue
-                if not _is_traced(J_sym) and float(jnp.abs(J_sym[i, j])) == 0.0:
+                if not is_traced(J_sym) and float(jnp.abs(J_sym[i, j])) == 0.0:
                     continue
                 pairs.append(
                     (i, j, _fermion_single_epq(space, j, i), _fermion_single_epq(space, n_s + i, n_s + j))
@@ -910,7 +904,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             def _same_spin(a: int, b: int) -> bool:
                 return (a < n_s) == (b < n_s)
 
-            if not _is_traced(V):
+            if not is_traced(V):
                 V_np = np.asarray(V)
                 for i in range(n):
                     for j in range(n):
@@ -1196,7 +1190,7 @@ def _compile_sector_matvec(op: Any, sector: SymmetrySector) -> Callable[[Array],
     inner = _compile_to_matvec(op, _as_fock_space(sector.space))
     probe = np.random.default_rng(0).normal(size=sector.dim)
     image = inner(sector.embed(jnp.asarray(probe)))
-    if not _is_traced(image):
+    if not is_traced(image):
         leak = jnp.linalg.norm(image - sector.embed(sector.project(image)))
         if leak > 1e-9 * jnp.linalg.norm(image):
             raise ValueError("The operator does not commute with the symmetry that defines the sector.")
@@ -1210,21 +1204,6 @@ def _resolve_product_word(
     kind = word.kind
     if kind == "factor":
         return ("factor", (int(word.aux["factor_index"]), word.aux["word"], word.coeff))
-
-    if isinstance(word.aux, dict) and "factor_index" in word.aux:
-        idx = int(word.aux["factor_index"])
-        sub_space = _as_fock_space(space.factors[idx])
-        inner = OperatorWord(
-            kind=word.kind,
-            sector=sub_space.sector,
-            coeff=word.coeff,
-            sites=word.sites,
-            ops=word.ops,
-            twist=word.twist,
-            charge_change=word.charge_change,
-            aux=word.aux.get("aux", None),
-        )
-        return ("factor", (idx, inner, None))
 
     if kind == "product":
         factor_words = word.aux
@@ -1363,7 +1342,7 @@ def _compile_effective_hubbard(
         return lambda psi: diag * psi + hop_mv(psi)
 
     # With density-dependent Peierls phase: exp(i (e_i - e_j)^T omega n) c_{i,s}† c_{j,s}
-    # Note n acts on the ket |src> BEFORE c_i† c_j (matching SpinSectorSpace.hubbard_holstein_matvec:169)!
+    # Note n acts on the ket |src> before c_i† c_j (matching SpinSectorSpace.hubbard_holstein_matvec:169)
     omega = jnp.asarray(op.peierls_omega)
     cdtype = jnp.result_type(op.t_mat, omega, 1j)
     t_c = t_off.astype(cdtype)
@@ -1626,7 +1605,7 @@ def _compile_to_matvec(op: Any, space: FockSpace) -> Callable[[Array], Array]:
         d = _space_dim(space)
         if M.shape != (d, d):
             raise ValueError(f"Expected dense operator of shape ({d}, {d}), got {M.shape}.")
-        if not _is_traced(M) and _cyclic_offsets(M).size > 2:
+        if not is_traced(M) and _cyclic_offsets(M).size > 2:
             M = jnp.asarray(op)
         return lambda psi: _apply_local_matrix_on_axis(psi, M, 0)
 

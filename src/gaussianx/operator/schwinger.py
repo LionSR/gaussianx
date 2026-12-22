@@ -16,6 +16,7 @@ from ..transformations.gauge_1d import (
     staggered_background_charge,
     su2_static_self_energy,
 )
+from .terms import OperatorSum, fermion_density_density_word, fermion_quadratic_word
 
 
 def _normal_parity_block_diag(C_rot: Array) -> tuple[Array, Array, Array, Array, Array]:
@@ -117,7 +118,7 @@ class Schwinger1D:
         signs = ((-1.0) ** jnp.arange(1, N + 1)).astype(rdtype)
         E_mass = self.mass * jnp.sum(signs * n_vec)
 
-        # Exact Wick charge correlation ⟨Q_i Q_j⟩ for ALL i, j (pure, thermal & paired!):
+        # Exact Wick charge correlation ⟨Q_i Q_j⟩ for all i, j (pure, thermal & paired):
         q_off = self._charge_offsets(rdtype)
         Q_mean = n_vec + q_off
         QQ = (
@@ -143,12 +144,6 @@ class Schwinger1D:
 
     def to_operator_sum(self, *, dtype=jnp.float64):
         r"""Convert this $(1+1)\mathrm{D}$ $\mathrm{U}(1)$ Schwinger Hamiltonian into a Layer-2 `OperatorSum`."""
-        from .terms import (
-            OperatorSum,
-            fermion_density_density_word,
-            fermion_quadratic_word,
-        )
-
         N = self.N
         rdtype = jnp.result_type(self.eps, self.mass, self.g, self.E0, dtype)
         signs = ((-1.0) ** jnp.arange(1, N + 1)).astype(rdtype)

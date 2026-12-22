@@ -31,6 +31,7 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
+from gaussianx.observable import spectra
 from gaussianx.vqs import BosonGaussian, BosonKet
 from gaussianx.experiment import read_rows, write_rows
 
@@ -43,10 +44,9 @@ RUST = plotting.RUST
 GRAY = plotting.GRAY
 TEAL = plotting.TEAL
 GOLD = plotting.GOLD
-SLATE = "#4C6A92"
 
 
-def _find_local_maxima(x: np.ndarray, y: np.ndarray, *, min_sep: int = 8, rel_prom: float = 0.05):
+def _find_local_maxima(y: np.ndarray, *, min_sep: int = 8, rel_prom: float = 0.05):
     """Pure-NumPy local peak finder (zero SciPy dependency)."""
     ymax = float(np.max(y))
     if ymax <= 0.0:
@@ -111,7 +111,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      V_mean bound states nu=1,2,3 [kHz]: {np.round(eb_mean[:3], 2)} (paper: -21.5, -13.1, -3.8)")
 
         # =====================================================================
-        # Shared real-time trajectories (n_steps=3600, stride=8 -> SINGLE XLA compile!)
+        # Shared real-time trajectories (n_steps=3600, stride=8 -> single XLA compile)
         # =====================================================================
         print("[2/5] Running real-time BosonKet trajectories for Figs. 1, 2, 3...")
         omega_ramsey = jnp.linspace(-550.0, 60.0, 1221)
@@ -132,7 +132,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
             jax.block_until_ready(tr.mz)
             _, dmf = bk.mean_field_ramsey(bath, rho, tr.t[:2])
             gamma_A = 3.0 if rho <= 1.2e12 else 4.0
-            A_om = np.asarray(bk.absorption_spectrum(tr.t, tr.S, omega_ramsey, gamma=gamma_A))
+            A_om = np.asarray(spectra.absorption(tr.S, tr.t, eta=gamma_A, omega_grid=omega_ramsey, pi_norm=False)[1])
             aniso_trajs[rho] = tr
             aniso_A[rho] = A_om
             aniso_DeltaMF[rho] = float(dmf)
@@ -157,7 +157,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
             jax.block_until_ready(tr.mz)
             _, dmf = bk.mean_field_ramsey(bath, rho, tr.t[:2])
             gamma_A = 4.0 if rho <= 3.0e12 else 5.5
-            A_om = np.asarray(bk.absorption_spectrum(tr.t, tr.S, omega_ramsey, gamma=gamma_A))
+            A_om = np.asarray(spectra.absorption(tr.S, tr.t, eta=gamma_A, omega_grid=omega_ramsey, pi_norm=False)[1])
             iso_trajs[rho] = tr
             iso_A[rho] = A_om
             iso_DeltaMF[rho] = float(dmf)
@@ -170,7 +170,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         # Exact quadratic H_parallel comparison at rho = 3.0e12 (Fig. 1d & Fig. 3a)
         t_mf = jnp.linspace(0.0, 0.80, 1601)
         S_mf_3, dmf_3 = bk.mean_field_ramsey(bath, 3.0e12, t_mf)
-        A_mf_3 = np.asarray(bk.absorption_spectrum(t_mf, S_mf_3, omega_ramsey, gamma=4.0))
+        A_mf_3 = np.asarray(spectra.absorption(S_mf_3, t_mf, eta=4.0, omega_grid=omega_ramsey, pi_norm=False)[1])
 
         # =====================================================================
         # Exact m -> infinity static central-spin MC (Fig. 2c-d)
@@ -212,7 +212,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         nu_mf, C_mf, _ = bk.spectral_autocorrelation(omega_ramsey, jnp.asarray(A_mf_3), fit_gaussian=True)
         nu_np = np.asarray(nu_mf)
         C_mf_np = np.asarray(C_mf)
-        pks_mf = _find_local_maxima(nu_np[nu_np <= 95.0], C_mf_np[nu_np <= 95.0], min_sep=18, rel_prom=0.05)
+        pks_mf = _find_local_maxima(C_mf_np[nu_np <= 95.0], min_sep=18, rel_prom=0.05)
         omega_b_ac = float(nu_np[pks_mf[0]]) if pks_mf.size else abs(float(eb_mean[0]))
 
         ac_curves = {"MF": C_mf_np}
@@ -228,7 +228,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
             print(f"      Autocorr rho={rho:.1e}: omega_s={om_s:.2f} kHz (omega_b={omega_b_ac:.2f}, shift={om_s - omega_b_ac:+.2f} kHz)")
 
         # Collect omega_mag(rho) for ISO (0.6, 1.2, 1.8, 3.0, 6.0e12) and XXZ (0.6, 1.2, 1.8, 2.4, 3.0e12)
-        # All fast trajectories share (n_steps=1600, stride=4) -> SINGLE XLA compile!
+        # All fast trajectories share (n_steps=1600, stride=4) -> single XLA compile
         lam_iso_6 = _penalty_schedule(6.0e11, 1.0)
         extra_iso_6 = bk.evolve_bosonic_kondo(
             bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=1.0, hz=0.0, lam=lam_iso_6),
@@ -366,7 +366,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      N_b=2 RT vs Fock ED: max|Delta E|={rt_E_drift:.2e}, max|Delta S|={rt_S_err:.4f}, max|Delta mz|={rt_mz_err:.4f}")
 
         # (b) Imaginary-time ground state (1905.09615 App. A) across h_z and anisotropy g_perp / g_par
-        # Solve BOTH parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
+        # Solve both parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
         # global variational minimum, comparing against full-Hilbert-space exact Fock ED.
         eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
         g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])

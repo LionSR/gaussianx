@@ -144,18 +144,9 @@ def test_wigner_lindblad_matches_fock_ed_machine_precision():
         assert abs(v2_d - ref2) < 1e-11
 
 
-def test_wigner_generating_function_and_cptp_channel():
-    """Verify generating function AD derivatives and Gaussian CPTP map."""
+def test_loss_channel_keeps_the_vacuum_covariance():
+    """Pure loss rescales the mean by sqrt(eta) and leaves the vacuum covariance I/2 unchanged."""
     with jax.enable_x64():
-        mu1 = jnp.array([0.4 + 0.2j, -0.3 + 0.1j])
-        mu2 = jnp.array([-0.2 + 0.15j, 0.5 - 0.25j])
-        S1 = wigner.squeezed_covariance_blocks(jnp.array([0.2]), jnp.array([0.5]))[0]
-        S2 = wigner.squeezed_covariance_blocks(jnp.array([0.15]), jnp.array([-0.7]))[0]
-        z0 = wigner.wigner_generating_function(jnp.zeros(2), jnp.zeros(2), mu1, S1, mu2, S2)
-        ov = wigner.pair_overlap_dense(mu1, S1, mu2, S2)
-        assert abs(complex(z0) - complex(ov)) < 1e-14
-
-        # Pure loss Gaussian CPTP channel on vacuum preserves vacuum covariance 0.5 * I
         eta_tr = 0.7
         X = math.sqrt(eta_tr) * jnp.eye(2)
         Y = 0.5 * (1.0 - eta_tr) * jnp.eye(2)

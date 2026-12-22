@@ -338,47 +338,6 @@ def u1_chern_number_bcs(
     return fhs_chern_number(G_grid, particle_conserving=False)
 
 
-def u1_gapless_phase_boundaries() -> dict[str, dict[str, object]]:
-    r"""Exact analytical gapless phase boundaries (A)–(E) of the global $\mathrm{U}(1)$ GfPEPS (`1507.08837` Sec. 3.2.2)."""
-    return {
-        "A": {
-            "equation": "z = y +/- 1 (excluding (0, +/-1), (+/-1, 0))",
-            "pairing": "strong",
-            "touching_k": ((0.0, 0.0), (math.pi, math.pi)),
-            "dispersion_power": 4,
-            "chern": 0,
-        },
-        "B": {
-            "equation": "z = -y +/- 1 (excluding (0, +/-1), (+/-1, 0))",
-            "pairing": "weak",
-            "touching_k": ((0.0, 0.0), (math.pi, math.pi)),
-            "dispersion_power": 2,
-            "chern": -2,
-        },
-        "C": {
-            "equation": "y^2 - z^2 = 1 (excluding (+/-1, 0))",
-            "pairing": "weak",
-            "touching_k": ((0.0, math.pi), (math.pi, 0.0)),
-            "dispersion_power": 6,
-            "chern": +2,
-        },
-        "D": {
-            "equation": "(y, z) = (0, +/-1)",
-            "pairing": "weak",
-            "touching_k": ((0.0, 0.0), (math.pi, math.pi)),
-            "dispersion_power": 2,
-            "chern": -2,
-        },
-        "E": {
-            "equation": "(y, z) = (+/-1, 0)",
-            "pairing": "weak",
-            "touching_k": ((0.0, 0.0), (math.pi, math.pi), (0.0, math.pi), (math.pi, 0.0)),
-            "dispersion_power": 6,
-            "chern": 0,
-        },
-    }
-
-
 # ---------------------------------------------------------------------------
 # Part II — Locally U(1)-gauge-invariant fPEPS and its transfer operator
 # ---------------------------------------------------------------------------
@@ -581,42 +540,32 @@ def build_gauged_row_mpo(
     return Ws
 
 
-@lru_cache(maxsize=256)
-def _row_applier(shapes: tuple[tuple[int, int, int, int], ...]):
-    """Compiled matrix-free row-MPO matvec for per-site bond dimensions `(d_l, d_r, d_d, d_u)`."""
-    L1 = len(shapes)
-    out_shape = tuple(s[3] for s in shapes)
+@jax.jit
+def _apply_row(Ws: tuple[Array, ...], v: Array) -> Array:
+    """Matrix-free product of a row MPO, whose tensors have the bond dimensions `(d_l, d_r, d_d, d_u)`, with `v`."""
+    dtype = jnp.result_type(v.dtype, *(w.dtype for w in Ws))
+    first, *inner, last = (w.astype(dtype) for w in Ws)
+    v_flat = v.astype(dtype).reshape(first.shape[2], -1)
+    out_shape = tuple(w.shape[3] for w in Ws)
 
-    @jax.jit
-    def apply(Ws: tuple[Array, ...], v: Array) -> Array:
-        dtype = jnp.result_type(v.dtype, *(w.dtype for w in Ws))
-        Ws = tuple(w.astype(dtype) for w in Ws)
-        v_flat = v.astype(dtype).reshape(shapes[0][2], -1)
-
-        def body(b0, acc):
-            # `b0` is the periodic horizontal bond between the last and the first site.
-            cur = jnp.tensordot(Ws[0][b0], v_flat, axes=([1], [0]))
+    def body(b0, acc):
+        # `b0` is the periodic horizontal bond between the last and the first site.
+        cur = jnp.tensordot(first[b0], v_flat, axes=([1], [0]))
+        cur = jnp.transpose(cur, (0, 2, 1))
+        for W in inner:
+            cur = jnp.tensordot(W, cur.reshape(W.shape[0], W.shape[2], -1), axes=([0, 2], [0, 1]))
             cur = jnp.transpose(cur, (0, 2, 1))
-            for x in range(1, L1 - 1):
-                cur = jnp.tensordot(
-                    Ws[x], cur.reshape(shapes[x][0], shapes[x][2], -1), axes=([0, 2], [0, 1])
-                )
-                cur = jnp.transpose(cur, (0, 2, 1))
-            out = jnp.tensordot(
-                Ws[L1 - 1][:, b0],
-                cur.reshape(shapes[L1 - 1][0], shapes[L1 - 1][2], -1),
-                axes=([0, 1], [0, 1]),
-            )
-            return acc + jnp.transpose(out, (1, 0)).reshape(out_shape)
+        out = jnp.tensordot(
+            last[:, b0], cur.reshape(last.shape[0], last.shape[2], -1), axes=([0, 1], [0, 1])
+        )
+        return acc + jnp.transpose(out, (1, 0)).reshape(out_shape)
 
-        return jax.lax.fori_loop(0, shapes[0][0], body, jnp.zeros(out_shape, dtype=dtype))
-
-    return apply
+    return jax.lax.fori_loop(0, first.shape[0], body, jnp.zeros(out_shape, dtype=dtype))
 
 
 def apply_gauged_row_mpo(Ws: Sequence[Array], v: Array) -> Array:
     r"""Apply a double-layer row MPO `Ws` (length $L_1 \ge 2$) to a boundary tensor `v` on the lower vertical bonds."""
-    return _row_applier(tuple(tuple(int(d) for d in w.shape) for w in Ws))(tuple(Ws), v)
+    return _apply_row(tuple(Ws), v)
 
 
 def _row_sites(A: tuple[Array, Array], L1: int, r: int) -> list[Array]:
@@ -630,15 +579,10 @@ def _plain_rows(A: tuple[Array, Array], L1: int) -> tuple[tuple[Array, ...], tup
     return tuple(tuple(build_gauged_row_mpo(_row_sites(A, L1, r), zeros, zeros, zeros)) for r in (0, 1))
 
 
-@lru_cache(maxsize=64)
-def _two_row_applier(shapes: tuple[tuple[int, int, int, int], ...]):
-    r"""Compiled $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$."""
-    apply = _row_applier(shapes)
-    return jax.jit(lambda W_even, W_odd, v: apply(W_odd, apply(W_even, v)))
-
-
-def _two_rows(plain: tuple[tuple[Array, ...], tuple[Array, ...]]) -> Partial:
-    return Partial(_two_row_applier(tuple(w.shape for w in plain[0])), *plain)
+@jax.jit
+def _apply_two_rows(W_even: tuple[Array, ...], W_odd: tuple[Array, ...], v: Array) -> Array:
+    r"""Apply $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$."""
+    return _apply_row(W_odd, _apply_row(W_even, v))
 
 
 @jax.jit
@@ -676,7 +620,7 @@ class _Cylinder:
 
     def _fixed_point(self) -> FixedPoint:
         start = jnp.zeros((6,) * self.L1, self.plain[0][0].dtype).at[(0,) * self.L1].set(1.0)
-        _, v = eigsh(_within_reach(_two_rows(self.plain), start), start, which="LA", tol=1e-13).checked().value
+        _, v = eigsh(_within_reach(Partial(_apply_two_rows, *self.plain), start), start, which="LA", tol=1e-13).checked().value
         # Powers of the positive semidefinite T_2 keep a positive overlap with the zero-flux start, which can underflow
         overlap = v[(0,) * self.L1].conj()
         v = v * jnp.where(overlap == 0, 1.0, overlap / jnp.where(overlap == 0, 1.0, jnp.abs(overlap)))
@@ -730,7 +674,7 @@ def _leading_pairs(
     """Two leading eigenpairs `(evals, vecs, residual)` of the two-row operator from a seeded random start."""
     L1 = int(L1)
     plain = _plain_rows(gauged_site_tensors(t, y, z), L1)
-    two_rows = _two_rows(plain)
+    two_rows = Partial(_apply_two_rows, *plain)
     rng = np.random.default_rng(int(seed))
     v0 = rng.normal(size=(6,) * L1)
     # With ncv < n, `eigsh` iterates from `v0`. Otherwise it diagonalizes the matrix and the seed has no effect.
@@ -738,8 +682,7 @@ def _leading_pairs(
     if jnp.iscomplexobj(plain[0][0]):
         _, vecs = eigsh(two_rows, v0 + 1.0j * rng.normal(size=v0.shape), k=2, which="LA", ncv=ncv, tol=tol).value
     else:  # T_even = T_odd is symmetric: one row per product has the same eigenvectors
-        row = Partial(_row_applier(tuple(w.shape for w in plain[0])), plain[0])
-        _, vecs = eigsh(row, v0, k=2, which="LM", ncv=ncv, tol=tol).value
+        _, vecs = eigsh(Partial(_apply_row, plain[0]), v0, k=2, which="LM", ncv=ncv, tol=tol).value
     images = jnp.stack([two_rows(v) for v in vecs])
     evals = jnp.stack([jnp.vdot(v, w).real for v, w in zip(vecs, images)])
     residuals = jnp.stack([jnp.linalg.norm(w - e * v) for e, v, w in zip(evals, vecs, images)])
@@ -1029,7 +972,6 @@ __all__ = [
     "u1_bcs_amplitudes",
     "u1_bloch_components",
     "u1_chern_number_bcs",
-    "u1_gapless_phase_boundaries",
     "u1_matter_gfpeps",
     "u1_parent_dispersion",
     "u1_realspace_correlators",

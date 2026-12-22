@@ -15,7 +15,7 @@ from jax import Array
 
 from .. import dynamics
 from ..geometry.manifolds import EuclideanManifold
-from ..solvers import SolveResult
+from ..results import SolveResult
 
 
 def _tree_all_finite(tree: Any) -> Array:

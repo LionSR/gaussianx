@@ -22,7 +22,7 @@ from ..geometry.krylov import krylov_expm_multiply
 from ..transformations.displacement import WeylLangFirsov
 
 
-def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
+def spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     """Return bitmask array `(D,)`, occupation matrix `(D, N)`, and bitmask-to-index map."""
     masks = []
     occs = []
@@ -39,15 +39,15 @@ def _spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarra
     return masks_arr, occs_arr, {int(m): idx for idx, m in enumerate(masks_arr)}
 
 
-def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
+def annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
     r"""Build gather tables `(g_idx, g_sgn)` of shape `(N, D_{n-1})` for $c_j |\psi_n\rangle$."""
     if n_elec <= 0:
         return (
             jnp.zeros((n_sites, 0), dtype=jnp.int32),
             jnp.zeros((n_sites, 0), dtype=jnp.float64),
         )
-    masks_n, _, _ = _spin_sector_basis(n_sites, n_elec)
-    masks_m1, _, map_m1 = _spin_sector_basis(n_sites, n_elec - 1)
+    masks_n, _, _ = spin_sector_basis(n_sites, n_elec)
+    masks_m1, _, map_m1 = spin_sector_basis(n_sites, n_elec - 1)
     D_m1 = masks_m1.shape[0]
     g_idx = np.zeros((n_sites, D_m1), dtype=np.int32)
     g_sgn = np.zeros((n_sites, D_m1), dtype=np.float64)
@@ -64,7 +64,7 @@ def _annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:
     return jnp.asarray(g_idx, dtype=jnp.int32), jnp.asarray(g_sgn, dtype=jnp.float64)
 
 
-def _hop_table(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
+def hopping_transitions(n_sites: int, masks: np.ndarray, idx_map: dict[int, int]):
     r"""Precompute exact Jordan–Wigner single-spin hopping transitions ($i \ne j$): $c_i^\dagger c_j |\mathrm{src}\rangle = \mathrm{sgn}\,|\mathrm{dst}\rangle$."""
     src_list, dst_list, sgn_list, i_list, j_list = [], [], [], [], []
     for s_idx, m in enumerate(masks):
@@ -110,16 +110,16 @@ class SpinSectorSpace:
 
     @classmethod
     def create(cls, n_sites: int, n_dn: int, n_up: int) -> "SpinSectorSpace":
-        masks_dn, occ_dn, map_dn = _spin_sector_basis(n_sites, n_dn)
-        masks_up, occ_up, map_up = _spin_sector_basis(n_sites, n_up)
+        masks_dn, occ_dn, map_dn = spin_sector_basis(n_sites, n_dn)
+        masks_up, occ_up, map_up = spin_sector_basis(n_sites, n_up)
         return cls(
             n_sites=n_sites,
             n_dn=n_dn,
             n_up=n_up,
             occ_dn=jnp.asarray(occ_dn),
             occ_up=jnp.asarray(occ_up),
-            hop_dn=_hop_table(n_sites, masks_dn, map_dn),
-            hop_up=_hop_table(n_sites, masks_up, map_up),
+            hop_dn=hopping_transitions(n_sites, masks_dn, map_dn),
+            hop_up=hopping_transitions(n_sites, masks_up, map_up),
         )
 
     @property
@@ -193,7 +193,7 @@ class SpinSectorSpace:
         t_diag = jnp.real(jnp.diagonal(t_mat))
         h_eff = t_diag if h_n is None else (t_diag + h_n)
 
-        # Diagonal energy (D_dn, D_up) with ZERO (D_dn, D_up, N) allocations!
+        # Diagonal energy (D_dn, D_up) with zero (D_dn, D_up, N) allocations
         u_arr = jnp.asarray(U, dtype=h_eff.dtype)
         if u_arr.ndim == 0:
             u_vec = jnp.full((N,), u_arr, dtype=h_eff.dtype)
@@ -214,13 +214,13 @@ class SpinSectorSpace:
         src_dn, dst_dn, sgn_dn, i_dn, j_dn = self.hop_dn
         src_up, dst_up, sgn_up, i_up, j_up = self.hop_up
 
-        # Precompute static hopping amplitudes (and optional density-dependent Peierls phases!)
+        # Precompute static hopping amplitudes (and optional density-dependent Peierls phases)
         amp_dn = sgn_dn * t_mat[i_dn, j_dn]  # (nnz_dn,)
         amp_up = sgn_up * t_mat[i_up, j_up]  # (nnz_up,)
 
         if peierls_omega is not None:
-            # U† c_i† c_j U = exp(+i (e_i - e_j)^T ω n) c_i† c_j where n acts on ket |src>!
-            # Note: (e_i - e_j)^T ω n = (ω[i, :] - ω[j, :]) · (occ_dn[src_dn] + occ_up[b])!
+            # U† c_i† c_j U = exp(+i (e_i - e_j)^T ω n) c_i† c_j where n acts on ket |src>
+            # Note: (e_i - e_j)^T ω n = (ω[i, :] - ω[j, :]) · (occ_dn[src_dn] + occ_up[b])
             d_om_dn = peierls_omega[i_dn] - peierls_omega[j_dn]  # (nnz_dn, N)
             ph_dn_own = jnp.sum(d_om_dn * self.occ_dn[src_dn], axis=1)  # (nnz_dn,)
             amp_dn_own = amp_dn * jnp.exp(1j * ph_dn_own)

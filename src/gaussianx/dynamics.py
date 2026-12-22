@@ -70,11 +70,6 @@ def heun_step_t(rhs, state, t, dt, *args, k1=None):
     )
 
 
-def heun_step(rhs, state, dt, *args, k1=None):
-    """Fixed 2nd-order explicit Heun step on an array PyTree; JIT the outer loop."""
-    return heun_step_t(lambda y, _t, *a: rhs(y, *a), state, 0.0, dt, *args, k1=k1)
-
-
 # Stage s evaluates at state + a dt k_{s-1} and time t + c dt; rows (a, b, c) with weight b.
 _RK4_STAGES = (
     (0.0, 1.0 / 6.0, 0.0),
@@ -193,27 +188,6 @@ def midpoint_step_t(
     return _advance_from(y, k, dt)
 
 
-def midpoint_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
-    """2nd-order symplectic implicit midpoint step via fixed-point iteration in `lax.while_loop`.
-
-    Solves `k = rhs(at(k, dt / 2), *args)` and returns `at(k, dt)`, where `at` uses
-    `state.retract_step(k, h)` on stage-retracting manifolds and `state + h * k` on vector PyTrees.
-    Preserves quadratic invariants (e.g. harmonic energies and symplectic/projector purities)
-    to solver tolerance. Fully `jit` and `vmap` compatible.
-    """
-    return midpoint_step_t(
-        lambda y, _t, *a: rhs(y, *a),
-        state,
-        0.0,
-        dt,
-        *args,
-        k1=k1,
-        tol=tol,
-        max_iter=max_iter,
-        fixed_iters=None,
-    )
-
-
 class GL4Coeffs(NamedTuple):
     """Butcher tableau coefficients for the 2-stage 4th-order Gauss–Legendre RK method."""
 
@@ -313,20 +287,6 @@ def gl4_step_t(
         state,
         jax.tree.map(lambda u, v: 0.5 * (u + v), K1, K2),
         dt,
-    )
-
-
-def gl4_step(rhs, state, dt, *args, k1=None, tol=1e-12, max_iter=12):
-    r"""4th-order symplectic 2-stage Gauss–Legendre RK step via `lax.while_loop`."""
-    return gl4_step_t(
-        lambda y, _t, *a: rhs(y, *a),
-        state,
-        0.0,
-        dt,
-        *args,
-        k1=k1,
-        tol=tol,
-        max_iter=max_iter,
     )
 
 
@@ -647,15 +607,13 @@ __all__ = [
     "GL4Coeffs",
     "GL4_COEFFS",
     "STEPPERS",
+    "cf4_step",
     "diffeqsolve",
     "evolve_until_stationary",
     "fixed_point_step",
-    "gl4_step",
     "gl4_step_t",
-    "heun_step",
     "heun_step_t",
     "max_abs",
-    "midpoint_step",
     "midpoint_step_t",
     "pade_poles",
     "record_path",

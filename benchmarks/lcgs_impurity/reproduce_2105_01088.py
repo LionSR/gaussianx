@@ -1191,7 +1191,7 @@ def compute_fig5(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
     s2_profile = jax.jit(gaussian_sum_renyi2_profile)
 
     # Need cuts up to collapse_lmax + 3 (for cubic interpolation) for all couplings,
-    # and ALL cuts 1..L-1 for full_ugs (2, 4, 8, 12).
+    # and all cuts 1..L-1 for full_ugs (2, 4, 8, 12).
     l_short_max = min(L - 1, cfg.fig5_collapse_lmax + 4)
     n_u = len(ug_list)
     tm6, U_vec, _ = lcgs_impurity.siam_chain(L, 1.0, 6.0, t=1.0)
@@ -1475,7 +1475,7 @@ def compute_figs67(cfg: ReproConfig, force: bool = False) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Strict 1-to-1 plotting for ALL 7 figures (matching published layouts/scales)
+# Strict 1-to-1 plotting for all 7 figures (matching published layouts/scales)
 # ---------------------------------------------------------------------------
 
 
@@ -1787,9 +1787,8 @@ def plot_fig4(d4: dict[str, Any], d5: dict[str, Any] | None, out_pdf: Path, *, w
         )
 
         # Panel (b): scaling collapse -C^o(r) xi_K(Gamma) vs r / xi_K(Gamma)
-        # Re-scale xi_K for panel (b) using canonical Kondo length xi_K(5) ~ 5 so crossover sits near r/xi_K = 1
-        # Wait: in published Fig. 4(b), crossover is near r/xi_K ~ 1, while Fig. 4(c) rescales xi_K(1/5) = xi_0.1(1/5)!
-        # Let's determine crossover scale automatically from log-log curvature so crossover sits near x = 1!
+        # The published Fig. 4(b) has its crossover near r/xi_K = 1, so xi_K is rescaled by the crossover point read
+        # from the log-log slope. Fig. 4(c) fixes the scale by xi_K(1/5) = xi_0.1(1/5) instead.
         all_x_raw = np.concatenate([r_odd / xi_K[k] for k in range(len(ug_list))])
         all_y_raw = np.concatenate([-C_all[k, r_odd] * xi_K[k] for k in range(len(ug_list))])
         # Fit smooth log-log quadratic/cubic to locate slope = -1.5 crossover point x_cross
@@ -1974,7 +1973,7 @@ def plot_fig5(d5: dict[str, Any], out_pdf: Path, *, webp: Path | None = None) ->
         ax_b.text(0.02, 1.04, "(b)", transform=ax_b.transAxes, fontsize=10.5)
 
         # Panel (c): scaling collapse of S_imp(l)/ln(2) vs l / xi_K
-        # Scale xi_KS so that S_imp(l/xi = 1)/ln(2) ~ 0.25 (matching published Fig. 5c x-axis scale!)
+        # Scale xi_KS so that S_imp(l/xi = 1)/ln(2) ~ 0.25 (matching published Fig. 5c x-axis scale)
         idx_col = l_col - 1
         all_lx = np.concatenate([np.log(l_col / xi_KS[k]) for k in range(len(ug_list))])
         all_sy = np.concatenate([S_imp[k, idx_col] for k in range(len(ug_list))])

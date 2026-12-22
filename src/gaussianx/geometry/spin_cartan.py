@@ -14,7 +14,6 @@ Implements exact $O(N^3)$-time, $O(N^2)$-memory geometric solvers for `2204.0292
    `solve_thermal_metric_schur` with exact $(1 - r_n^2)$ cancellation as $T \to 0$.
 """
 
-from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -24,7 +23,6 @@ from ..group.su2 import paulis, su2_to_so3
 from .tangent import masked_symmetric_solve, masked_symplectic_solve
 
 _ZERO_TOL = 1e-13
-_TILE_IJ = 32
 
 
 def _interleave_2x2(m00: Array, m01: Array, m10: Array, m11: Array) -> Array:
@@ -76,6 +74,18 @@ def safe_row_products(A: Array) -> tuple[Array, Array]:
     return prefix[:, -1], prefix_shift * suffix_shift
 
 
+def _q_factors(ck: Array, sk: Array, cz: Array, k: Array):
+    r"""Factors of site $k$ in $Q^{(\pm)}_{nm}$, set to one where $n = k$ or $m = k$, the masks of zeros, and that of $k$."""
+    idx = jnp.arange(ck.shape[0])
+    cc = jnp.outer(ck, ck)
+    ss = jnp.outer(sk, sk)
+    sc = jnp.outer(sk, ck)
+    mask_k = (idx[:, None] == k) | (idx[None, :] == k)
+    fp = jnp.where(mask_k, 1.0, (cc - ss) + 1j * cz * (sc + sc.T))
+    fm = jnp.where(mask_k, 1.0, (cc + ss) + 1j * cz * (sc - sc.T))
+    return fp, fm, jnp.abs(fp) <= _ZERO_TOL, jnp.abs(fm) <= _ZERO_TOL, mask_k
+
+
 @jax.custom_vjp
 def _q_products(cos_h: Array, sin_h: Array, c: Array) -> tuple[Array, Array]:
     r"""Exact $O(N^3)$-time, $O(N^2)$-memory $Q^{(\pm)}_{nm}$ with zero-safe custom VJP."""
@@ -90,18 +100,7 @@ def _q_products_forward_core(cos_h: Array, sin_h: Array, c: Array):
 
     def scan_k(carry, k):
         Qp_nz, Qm_nz, zp_cnt, zm_cnt = carry
-        ck, sk, cz = cos_h[:, k], sin_h[:, k], c[k]
-        cc = jnp.outer(ck, ck)
-        ss = jnp.outer(sk, sk)
-        sc = jnp.outer(sk, ck)
-        cs = sc.T
-        fp = (cc - ss) + 1j * cz * (sc + cs)
-        fm = (cc + ss) + 1j * cz * (sc - cs)
-        mask_k = (idx[:, None] == k) | (idx[None, :] == k)
-        fp = jnp.where(mask_k, 1.0, fp)
-        fm = jnp.where(mask_k, 1.0, fm)
-        zp = jnp.abs(fp) <= _ZERO_TOL
-        zm = jnp.abs(fm) <= _ZERO_TOL
+        fp, fm, zp, zm, _ = _q_factors(cos_h[:, k], sin_h[:, k], c[k], k)
         Qp_nz = Qp_nz * jnp.where(zp, 1.0, fp)
         Qm_nz = Qm_nz * jnp.where(zm, 1.0, fm)
         zp_cnt = zp_cnt + zp.astype(jnp.int32)
@@ -137,17 +136,9 @@ def _q_products_bwd(res, cotangents):
     def scan_k_bwd(carry, k):
         g_cos, g_sin, g_c = carry
         ck, sk, cz = cos_h[:, k], sin_h[:, k], c[k]
-        cc = jnp.outer(ck, ck)
-        ss = jnp.outer(sk, sk)
+        fp, fm, zp, zm, mask_k = _q_factors(ck, sk, cz, k)
         sc = jnp.outer(sk, ck)
         cs = sc.T
-        fp = (cc - ss) + 1j * cz * (sc + cs)
-        fm = (cc + ss) + 1j * cz * (sc - cs)
-        mask_k = (idx[:, None] == k) | (idx[None, :] == k)
-        fp = jnp.where(mask_k, 1.0, fp)
-        fm = jnp.where(mask_k, 1.0, fm)
-        zp = jnp.abs(fp) <= _ZERO_TOL
-        zm = jnp.abs(fm) <= _ZERO_TOL
         Qp_loo = jnp.where(
             zp_cnt == 0,
             Qp_nz / jnp.where(zp, 1.0, fp),
@@ -343,8 +334,8 @@ def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_l
     A_rest = jnp.where(mask_excl, 1.0, A)
     Q_m = jnp.prod(A_rest, axis=1)
 
-    # Safe u[m, j] = sin_h[m, j] / A[m, j] ONLY on ~mask_excl!
-    # If a 3rd entry also vanishes, Q_m == 0 anyway, so guard with |A| > 0!
+    # Safe u[m, j] = sin_h[m, j] / A[m, j] only on ~mask_excl
+    # If a 3rd entry also vanishes, Q_m == 0 anyway, so guard with |A| > 0
     safe_A = jnp.where(mask_excl | (jnp.abs(A) == 0.0), 1.0, A)
     u = jnp.where(mask_excl | (jnp.abs(A) == 0.0), 0.0, sin_h / safe_A)
 
@@ -402,7 +393,7 @@ def _two_smallest_decomposition(c: Array, v: Array, s_plus: Array, A: Array, P_l
 
 def _eval_row_at_pair(decomp: dict, m_idx: Array, p: Array, q: Array) -> Array:
     r"""Evaluate exact $F_{m, \{p, q\}}$ for arbitrary index arrays `(m_idx, p, q)` with $p \neq q$."""
-    # Check if p or q matches inc_sites[m, 0] (= m), s1[m], s2[m], or bulk!
+    # Check if p or q matches inc_sites[m, 0] (= m), s1[m], s2[m], or bulk
     u = decomp["u"]
     v = decomp["v"]
     bulk_coeff = decomp["bulk_coeff"]
@@ -494,15 +485,14 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
     # 2) Star(m, r) x Bulk(n):
     # Star (m, r) lives on pairs {p_r(m), q} with q != p_r(m).
     # For Bulk(n), pair {p_r, q} has weight 8 w_{p_r} w_q * inc_vec[m, r, q] * bulk_coeff_n * v_{p_r} v_q u_{n, p_r} u_{n, q}.
-    # Summing over q: 8 eta[p_r] * (bulk_coeff_n * u[n, p_r]) * ∑_q (eta_q * inc_vec[m, r, q]) * u[n, q]!
-    # Note: inc_vec[m, r, p_r] == 0 already!
+    # Summing over q: 8 eta[p_r] * (bulk_coeff_n * u[n, p_r]) * ∑_q (eta_q * inc_vec[m, r, q]) * u[n, q]
+    # The term q = p_r vanishes because inc_vec[m, r, p_r] == 0.
     V_mat = u * eta[None, :]  # (N, N)
     inc_flat = inc_vecs.reshape(3 * N, N)
-    # 2 GEMMs of (3N, N) @ (N, N)!
     M_conj = (inc_flat @ V_mat.conj().T).reshape(N, 3, N)  # [m, r, n]
     M_plain = (inc_flat @ V_mat.T).reshape(N, 3, N)  # [m, r, n]
     # Gather u[n, inc_sites[m, r]] -> shape (N, 3, N): index n along axis 0 of u, inc_sites[m,r] along axis 1
-    u_at_pr = u.T[inc_sites]  # u.T has shape (N_site, N_row) -> u.T[inc_sites] has shape (N, 3, N)!
+    u_at_pr = u.T[inc_sites]  # u.T has shape (N_site, N_row) -> u.T[inc_sites] has shape (N, 3, N)
     eta_pr = eta[inc_sites]  # (N, 3)
     I1_SB = 8.0 * jnp.sum(
         eta_pr[:, :, None] * bulk_coeff.conj()[None, None, :] * u_at_pr.conj() * M_conj,
@@ -517,9 +507,9 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
 
     # 3) Star(m, r) x Star(n, s):
     # Two stars with centers p = inc_sites[m, r] and p' = inc_sites[n, s]:
-    #   (a) If p == p': they overlap on ALL q != p -> 8 w[p] ∑_q w[q] inc[m,r,q] inc[n,s,q]^*
-    #   (b) If p != p': they overlap ONLY on the single pair {p, p'} -> 8 w[p] w[p'] inc[m,r,p'] inc[n,s,p]^*!
-    # Handle (a) with ONE (3N, N) @ (N, 3N) GEMM!
+    #   (a) If p == p': they overlap on all q != p -> 8 w[p] ∑_q w[q] inc[m,r,q] inc[n,s,q]^*
+    #   (b) If p != p': they overlap only on the single pair {p, p'} -> 8 w[p] w[p'] inc[m,r,p'] inc[n,s,p]^*
+    # Handle (a) with one (3N, N) @ (N, 3N) GEMM
     inc_w = inc_flat * sqrt_w[None, :]  # (3N, N)
     dot1 = (inc_w @ inc_w.conj().T).reshape(N, 3, N, 3)
     dot2 = (inc_w @ inc_w.T).reshape(N, 3, N, 3)
@@ -527,7 +517,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
     w_pr = w[inc_sites]  # (N, 3)
 
     # Special pole-safe handling for m == n, r == s == 0 (pure diagonal coincident term where w_m * |s_plus_m|^2 = eta_m / 4):
-    # Replace dot1[m, 0, m, 0] * 8 w[m] with exact pole-safe value when is_pure!
+    # Replace dot1[m, 0, m, 0] * 8 w[m] with exact pole-safe value when is_pure
     star_same_1 = 8.0 * w_pr[:, :, None, None] * jnp.where(same_center, dot1, 0.0)
     star_same_2 = 8.0 * w_pr[:, :, None, None] * jnp.where(same_center, dot2, 0.0)
     if is_pure:
@@ -540,7 +530,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         star_same_2 = star_same_2.at[idx, 0, idx, 0].set(diag2)
 
     # Handle (b) p != p': gather inc_vecs[m, r, inc_sites[n, s]] -> shape (N, 3, N, 3)
-    # inc_vecs has shape (N, 3, N_q); indexing last axis with inc_sites (N, 3) gives (N, 3, N, 3)!
+    # inc_vecs has shape (N, 3, N_q); indexing last axis with inc_sites (N, 3) gives (N, 3, N, 3)
     val_mr_at_ps = inc_vecs[:, :, inc_sites]  # [m, r, n, s] = inc_vecs[m, r, inc_sites[n, s]]
     val_ns_at_pr = jnp.transpose(val_mr_at_ps, (2, 3, 0, 1))  # [m, r, n, s] = inc_vecs[n, s, inc_sites[m, r]]
     w_pair = 8.0 * w_pr[:, :, None, None] * w_pr[None, None, :, :]
@@ -551,9 +541,9 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
     I1 = I1 + jnp.sum(star_same_1 + star_diff_1, axis=(1, 3))
     I2 = I2 + jnp.sum(star_same_2 + star_diff_2, axis=(1, 3))
 
-    # 4) Edge(m) = {s1[m], s2[m]} against EVERYTHING in row n (Bulk + Stars + Edge):
+    # 4) Edge(m) = {s1[m], s2[m]} against all of row n (Bulk + Stars + Edge):
     # To avoid double-counting Edge(m) x Edge(n) when m != n, add:
-    #   Edge(m) x (Full row n minus Edge(n)) + (Full row m minus Edge(m)) x Edge(n) + Edge(m) x Edge(n)!
+    #   Edge(m) x (Full row n minus Edge(n)) + (Full row m minus Edge(m)) x Edge(n) + Edge(m) x Edge(n)
     if N >= 3:
         idx = jnp.arange(N)
         n_grid = jnp.broadcast_to(idx[None, :], (N, N))
@@ -561,7 +551,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         q_m = jnp.broadcast_to(s2[:, None], (N, N))
         # Exact full value of row n at pair {s1[m], s2[m]}:
         full_n_at_em = _eval_row_at_pair(decomp, n_grid, p_m, q_m)
-        # Check if pair {s1[m], s2[m]} is ALSO row n's edge {s1[n], s2[n]}:
+        # Check if pair {s1[m], s2[m]} is also row n's edge {s1[n], s2[n]}:
         same_edge = ((s1[:, None] == s1[None, :]) & (s2[:, None] == s2[None, :])) | (
             (s1[:, None] == s2[None, :]) & (s2[:, None] == s1[None, :])
         )
@@ -570,7 +560,7 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         # Cross: Edge(m) x non-Edge(n) + non-Edge(m) x Edge(n)
         c1_cross = (w_em * edge_val)[:, None] * non_edge_n_at_em.conj()
         c2_cross = (w_em * edge_val)[:, None] * non_edge_n_at_em
-        # Edge(m) x Edge(n) (only when same_edge!):
+        # Edge(m) x Edge(n) (only when same_edge):
         c1_ee = jnp.where(same_edge, (w_em * edge_val)[:, None] * edge_val.conj()[None, :], 0.0)
         c2_ee = jnp.where(same_edge, (w_em * edge_val)[:, None] * edge_val[None, :], 0.0)
         I1 = I1 + c1_cross + c1_cross.conj().T + c1_ee
@@ -608,7 +598,7 @@ def apply_gYH_Dinv_rM(r_M: Array, decomp: dict) -> Array:
     res_C = 4.0 * bulk_coeff * jnp.sum(T * u, axis=1)
 
     # 2) 3 incident stars: for each r in {0, 1, 2}, center p = inc_sites[m, r],
-    # sum over q != p: 8 w[p] w[q] inc_vecs[m, r, q] r_sym[p, q]!
+    # sum over q != p: 8 w[p] w[q] inc_vecs[m, r, q] r_sym[p, q]
     r_at_pr = r_sym[inc_sites]  # (N, 3, N)
     w_pr = w[inc_sites]  # (N, 3)
     res_C = res_C + 8.0 * jnp.sum(
@@ -641,7 +631,7 @@ def apply_gHY_domega(domega: Array, decomp: dict) -> Array:
     bulk_mat = ((u.T * wm[None, :]) @ u).real
     out = jnp.outer(v, v) * bulk_mat
 
-    # 2) 3 incident stars: pair {inc_sites[m, r], q} gets Re(inc_vecs[m, r, q]^* dw_C[m])!
+    # 2) 3 incident stars: pair {inc_sites[m, r], q} gets Re(inc_vecs[m, r, q]^* dw_C[m])
     # r = 0 has inc_sites[m, 0] == m directly:
     star0_contrib = (inc_vecs[:, 0, :].conj() * dw_C[:, None]).real
     out = out + star0_contrib + star0_contrib.T
@@ -737,11 +727,11 @@ def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
 
     def one_comp(a_mat: Array) -> Array:
         r"""Compute the `(N, N)` complex matrix $C_{mn} = \sum_{p < q} 8 w_p w_q F_{m, pq} L_{n, pq}$."""
-        # L_{n, {p, q}} is nonzero ONLY if p == n (val a_mat[n, q]) or q == n (val a_mat[n, p]).
+        # L_{n, {p, q}} is nonzero only if p == n (val a_mat[n, q]) or q == n (val a_mat[n, p]).
         # 1) Bulk(m) x L(n): ∑_{k != n} 8 w_n w_k (bulk_coeff_m v_n v_k u_{mn} u_{mk}) a_mat[n, k]
         # = 8 * eta_n * bulk_coeff_m * u_{m, n} * (u @ (a_mat * eta[None, :]).T)[m, n]
         A_eta = a_mat * eta[None, :]  # (N, N)
-        U_A = u @ A_eta.T  # ONE N x N GEMM!
+        U_A = u @ A_eta.T
         C = 8.0 * bulk_coeff[:, None] * eta[None, :] * u * U_A
 
         # 2) Star(m, r) x L(n):
@@ -752,13 +742,13 @@ def _compute_F_Dinv_LT(coeff_L: Array, decomp: dict) -> Array:
         idx_n = jnp.arange(N)
         same_n = inc_sites[:, :, None] == idx_n[None, None, :]  # (N, 3, N)
         w_pr = w[inc_sites]  # (N, 3)
-        # Gather a_mat[n, inc_sites[m, r]] -> a_mat.T[inc_sites] has shape (N, 3, N) [m, r, n]!
+        # Gather a_mat[n, inc_sites[m, r]] -> a_mat.T[inc_sites] has shape (N, 3, N) [m, r, n]
         a_n_pr = a_mat.T[inc_sites]  # [m, r, n] = a_mat[n, inc_sites[m, r]]
         term_same = 8.0 * w_pr[:, :, None] * dot_mat
         term_diff = 8.0 * w_pr[:, :, None] * w[None, None, :] * inc_vecs * a_n_pr
         C = C + jnp.sum(jnp.where(same_n, term_same, term_diff), axis=1)
 
-        # 3) Edge(m) = {s1[m], s2[m]} x L(n): nonzero if n == s1[m] or n == s2[m]!
+        # 3) Edge(m) = {s1[m], s2[m]} x L(n): nonzero if n == s1[m] or n == s2[m]
         if N >= 3:
             w_em = 8.0 * w[s1] * w[s2] * edge_val  # (N,)
             is_s1 = idx_n[None, :] == s1[:, None]
@@ -806,7 +796,7 @@ def solve_presymplectic_cubic(
     e_X = dE_u.reshape(2 * N)
     e_Y = dE_omega.reshape(2 * N)
 
-    # 2) Simultaneous X-elimination from BOTH g and ω (since K_X = A^{-1} B = ω_XX^{-1} B_ω = 2 B!)
+    # 2) Simultaneous X-elimination from both g and ω (since K_X = A^{-1} B = ω_XX^{-1} B_ω = 2 B)
     g_XY = 2.0 * G_XY.real
     g_YY = 2.0 * G_YY.real
     omega_XX = 2.0 * G_XX.imag
@@ -821,9 +811,9 @@ def solve_presymplectic_cubic(
     # Decoupled X' velocity: ω_XX ẋ' = -e_X => ẋ' = -ω_XX^{-1} e_X
     x_prime_dot = -(omega_XX_inv @ e_X)
 
-    # 3) Horizontal shift Y' = Y1 - H D⁺ Fᵀ (eliminates g_{Y1, H} = F!)
+    # 3) Horizontal shift Y' = Y1 - H D⁺ Fᵀ (eliminates g_{Y1, H} = F)
     # Mask sites with v_p <= rtol * max(v, 1) (in ker g at threshold rtol) consistently
-    # across D⁺, Delta_YY, F D⁺ Lᵀ, and R = L D⁺ Lᵀ!
+    # across D⁺, Delta_YY, F D⁺ Lᵀ, and R = L D⁺ Lᵀ
     v_eff = jnp.where(v > rtol * jnp.maximum(jnp.max(v, initial=0.0), 1.0), v, 0.0)
     aux_masked = {**aux, "v": v_eff}
     Delta_YY, decomp = compute_schur_delta_YY(aux_masked, eps_v=0.0, is_pure=True)
@@ -839,7 +829,7 @@ def solve_presymplectic_cubic(
     W_skew = omega_Y1Y1 + FDL - FDL.T
     W_skew = 0.5 * (W_skew - W_skew.T)
 
-    # 4) Compress H onto im(D^{+1/2} Lᵀ) via 2N x 2N matrix R = L D⁺ Lᵀ (O(N²)!)
+    # 4) Compress H onto im(D^{+1/2} Lᵀ) via 2N x 2N matrix R = L D⁺ Lᵀ (O(N²))
     w = decomp["w"]
     ax, ay = coeff_L.real, coeff_L.imag
     w_pair = 8.0 * jnp.outer(w, w)
@@ -852,7 +842,7 @@ def solve_presymplectic_cubic(
     R = 0.5 * (R + R.T)
 
     # Eigendecompose R = Q Λ Qᵀ. Note R's eigenvalues are squared singular values of L D^{-1/2},
-    # so threshold against rtol (NOT rtol^2 = 1e-24 < FP64 machine eps!) to reject roundoff zeros!
+    # so threshold against rtol (not rtol^2 = 1e-24 < FP64 machine eps) to reject roundoff zeros
     lam_R, Q_R = jnp.linalg.eigh(R)
     r_max = jnp.max(lam_R, initial=0.0)
     keep_R = lam_R > rtol * jnp.maximum(r_max, 1.0)
@@ -865,7 +855,7 @@ def solve_presymplectic_cubic(
     L_Dinv_eH = _interleave_1d(jnp.sum(ax * r_M_w, axis=1), jnp.sum(ay * r_M_w, axis=1))
     e_z_comp = inv_sqrt_lam * (Q_R.T @ L_Dinv_eH)
 
-    # Assemble 4N × 4N compressed (g_4N, omega_4N, rhs_4N)!
+    # Assemble 4N × 4N compressed (g_4N, omega_4N, rhs_4N)
     L_comp = Q_R * sqrt_lam[None, :]  # (2N, 2N)
     zeros_2N = jnp.zeros((2 * N, 2 * N), dtype=c.dtype)
     g_4N = jnp.block([[S_YY, zeros_2N], [zeros_2N, jnp.diag(mask_R)]])
@@ -876,7 +866,7 @@ def solve_presymplectic_cubic(
     domega_vec = sol_4N[: 2 * N]
     dz_comp = sol_4N[2 * N :]
 
-    # 5) Unpack dH' = D⁺ Lᵀ (Q Λ^{-1/2} dz_comp) in O(N²), then undo Y' and X' and H lifts!
+    # 5) Unpack dH' = D⁺ Lᵀ (Q Λ^{-1/2} dz_comp) in O(N²), then undo Y' and X' and H lifts
     y_vec = Q_R @ (inv_sqrt_lam * dz_comp)
     yx, yy = y_vec[0::2], y_vec[1::2]
     LT_y = (ax * yx[:, None] + ay * yy[:, None]) + (ax * yx[:, None] + ay * yy[:, None]).T
@@ -919,17 +909,17 @@ def solve_thermal_metric_schur(
     N = lam.shape[0]
     cdtype = jnp.result_type(u, 1j)
     r_mag = jnp.tanh(0.5 * lam)
-    sech2 = 1.0 / (jnp.cosh(0.5 * lam) ** 2)  # exact 1 - r_mag^2 (no cancellation at large lam!)
+    sech2 = 1.0 / (jnp.cosh(0.5 * lam) ** 2)  # exact 1 - r_mag^2 (no cancellation at large lam)
 
     # Body-frame Bloch vectors r_vec[n] = r_mag[n] * n_hat[n] where n_hat[n, a] = R_u[a, 2]
     # Note u @ diag((1+r)/2, (1-r)/2) @ u† = 0.5 (I + r (u σ_z u†))
-    # Since u† σ_a u = ∑_b R_u[a, b] σ_b, we have u σ_z u† = ∑_a R_u[a, 2] σ_a!
+    # Since u† σ_a u = ∑_b R_u[a, b] σ_b, we have u σ_z u† = ∑_a R_u[a, 2] σ_a
     R_u = su2_to_so3(u)  # (N, 3, 3): (u† σ_a u) = ∑_b R_u[a, b] σ_b
     n_hat = R_u[:, :, 2]  # (N, 3)
     r_vec = r_mag[:, None] * n_hat
     c = r_vec[:, 2]
     s_plus = 0.5 * (r_vec[:, 0] + 1j * r_vec[:, 1])
-    # Pole-safe variance v_n = sech^2(lam/2) + r^2 * 4 |u_{00}|^2 |u_{10}|^2 = 1 - c_n^2!
+    # Pole-safe variance v_n = sech^2(lam/2) + r^2 * 4 |u_{00}|^2 |u_{10}|^2 = 1 - c_n^2
     phi_u = u[:, :, 0]
     p0_2 = phi_u[:, 0].real**2 + phi_u[:, 0].imag**2
     p1_2 = phi_u[:, 1].real**2 + phi_u[:, 1].imag**2
@@ -941,14 +931,14 @@ def solve_thermal_metric_schur(
     safe_s2 = jnp.where(sech2 > 1e-14, sech2, 1.0)
     dlam = jnp.where(sech2 > 1e-14, -8.0 * grad_lam / safe_s2, 0.0)
 
-    # 1) Analytic g_{Xs, Y} = sech^2(lam/2) * g_Xs_Y_scaled (O(N²)!)
+    # 1) Analytic g_{Xs, Y} = sech^2(lam/2) * g_Xs_Y_scaled (O(N²))
     eye = jnp.eye(N, dtype=bool)
     z_off = 1j * n_hat[:, 2:3] * sin_h.T * (s_plus[None, :] * P_loo.T)  # [n, m]
     z_diag = 0.5 * (n_hat[:, 0] + 1j * n_hat[:, 1]) * P
     z_xs = jnp.where(eye, z_diag[:, None], z_off)
     g_Xs_Y_scaled = jnp.stack([z_xs.real, z_xs.imag], axis=-1).reshape(N, 2 * N)
 
-    # 2) Analytic g_{Xt, Y} (2N x 2N, O(N²)!)
+    # 2) Analytic g_{Xt, Y} (2N x 2N, O(N²))
     sx, sy, sz = paulis(cdtype)
     sp = 0.5 * (sx + 1j * sy)
     sm = 0.5 * (sx - 1j * sy)
@@ -982,7 +972,7 @@ def solve_thermal_metric_schur(
     g_YY = 0.5 * (g_YY + g_YY.T) + lam_local * jnp.eye(2 * N, dtype=c.dtype)
 
     # 4) Horizontal lift M -> H + (c_q/2) X_pz + (c_p/2) X_qz
-    # Remember u_n† σ_z u_n = ∑_a R_u[n, 2, a] σ_a!
+    # with u_n† σ_z u_n = ∑_a R_u[n, 2, a] σ_a
     R_z = R_u[:, 2, :]  # (N, 3): [R_u[n, 2, 0], R_u[n, 2, 1], R_u[n, 2, 2]]
     grad_Xt_2 = grad_Xt.reshape(N, 2)
     grad_X_pz = R_z[:, 0] * grad_Xt_2[:, 0] + R_z[:, 1] * grad_Xt_2[:, 1]
@@ -991,7 +981,7 @@ def solve_thermal_metric_schur(
     r_Xt = -grad_Xt.reshape(2 * N)
     r_Y = -grad_Y.reshape(2 * N)
 
-    # 5) 2N × 2N Schur complement eliminating Xt, Xs, AND H (zero division by sech2!)
+    # 5) 2N × 2N Schur complement eliminating Xt, Xs, and H (zero division by sech2)
     aux_th = {
         "c": c,
         "v": v,
@@ -1002,8 +992,8 @@ def solve_thermal_metric_schur(
     }
     Delta_YY, decomp = compute_schur_delta_YY(aux_th, eps_v=eps_v, is_pure=False)
     g_Xt_diag = 0.5 + lam_local
-    # For Xs: g_Xs = 0.5 * sech2 + lam_local; notice g_Xs_Y = sech2 * g_Xs_Y_scaled!
-    # Ratio sech2^2 / (0.5 * sech2 + lam_local) = 2 * sech2 * (sech2 / (sech2 + 2 lam_local))!
+    # For Xs: g_Xs = 0.5 * sech2 + lam_local and g_Xs_Y = sech2 * g_Xs_Y_scaled
+    # Ratio sech2^2 / (0.5 * sech2 + lam_local) = 2 * sech2 * (sech2 / (sech2 + 2 lam_local))
     xs_weight = jnp.where(
         lam_local > 0.0,
         (sech2 * sech2) / (0.5 * sech2 + lam_local),

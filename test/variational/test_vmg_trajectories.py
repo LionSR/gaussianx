@@ -15,16 +15,6 @@ from gaussianx.gaussian.overlap import continuous_logdet
 from gaussianx.models import vmg_trajectories as vt
 
 
-def _fock_cat_wavefunction(alpha: complex, parity: int, n_cut: int = 40) -> np.ndarray:
-    """Exact Fock-basis vector for normalized even (parity=+1) or odd (parity=-1) cat state."""
-    ns = np.arange(n_cut, dtype=np.float64)
-    log_fact = np.array([math.lgamma(k + 1) for k in range(n_cut)], dtype=np.float64)
-    coh_p = np.exp(-0.5 * abs(alpha) ** 2 + ns * np.log(alpha + 0j) - 0.5 * log_fact)
-    coh_m = np.exp(-0.5 * abs(alpha) ** 2 + ns * np.log(-alpha + 0j) - 0.5 * log_fact)
-    psi = coh_p + parity * coh_m
-    return psi / np.linalg.norm(psi)
-
-
 def _eval_mg_wavefunction_grid(state: vt.MultiGaussianWavefunction, xs: np.ndarray) -> np.ndarray:
     """Evaluate 1D or 2D multi-Gaussian position wavefunction on grid points `xs` of shape `(..., N)`."""
     A = np.asarray(state.width_matrices())
@@ -379,7 +369,6 @@ def test_pytree_vmap_and_lowrank_lattice_execution():
     with jax.enable_x64():
         spec = vt.DrivenBoseHubbardSpec.square_2d(2, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
         st0 = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
-        assert st0.n_real_parameters == 2 * 2 * (1 + 2 * 4 + 4 * 2)
 
         # PyTree round-trip
         leaves, treedef = jax.tree.flatten(st0)

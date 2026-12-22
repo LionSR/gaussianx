@@ -2,16 +2,15 @@ r"""Subsystem entanglement entropy diagnostics for spin-$1/2$ Cartan states (`22
 
 Provides:
 
-- Exact $O(4^{|A|}|B|)$ partial-trace evaluation (`renyi2_purity_exact`,
-  `renyi2_entropy`), exact $O(N)$ single-spin entropy (`renyi2_single_spin_exact`),
-  and scalable unbiased spin-1 Monte Carlo estimators (`renyi2_mc`, `renyi2_profile_mc`).
+- Exact $O(4^{|A|}|B|)$ partial-trace evaluation (`renyi2_purity_exact`, `renyi2_entropy`)
+  and a scalable unbiased spin-1 Monte Carlo estimator (`renyi2_mc`).
 - Division-free exact two-copy SWAP Rényi-2 purity and entropy for fermionic
   `GaussianSum` states (`gaussian_sum_renyi2_purity`, `gaussian_sum_renyi2_entropy`).
 - Model-agnostic bosonic symplectic Lyapunov diagnostics and overflow-safe
   Gaussian entanglement trajectories (`symplectic_lyapunov_spectrum`,
   `subsystem_lyapunov_rate`, `boson_gaussian_entanglement_trajectory`,
-  `boson_mode_renyi_entropy_from_log_nu`, `boson_subsystem_log_symplectic_eigenvalues`),
-  reusing `gaussian.bosons` symplectic primitives directly.
+  `boson_mode_renyi_entropy_from_log_nu`), reusing `gaussian.bosons` symplectic
+  primitives directly.
 
 Default entropy unit is **nats** (matching `NOTATION.md`), with optional
 `units="bits"` for direct comparison against base-2 literature plots.
@@ -34,6 +33,8 @@ from jax import Array
 
 from ..gaussian import bosons, fermions
 from ..gaussian.fermion_overlap import slater_gram
+from ..vqs.gaussian_sum import GaussianSum, SlaterKet
+from ..vqs.slater import SpinSlater
 
 
 def spin_variance(phi: Array) -> Array:
@@ -57,7 +58,7 @@ def renyi2_purity_exact(
     $$
 
     Exact in $O(4^{|A|} |B|)$ time and $O(2^{|A|} |B|)$ memory (practical for $|A| \le 8$;
-    use `renyi2_mc` / `renyi2_profile_mc` for larger subsystems).
+    use `renyi2_mc` for larger subsystems).
     """
     N = phi.shape[0]
     A_idx = tuple(int(i) for i in subsystem_A)
@@ -105,26 +106,6 @@ def renyi2_entropy(
     return -scale * jnp.log(jnp.maximum(q_A, jnp.finfo(q_A.dtype).tiny))
 
 
-def renyi2_single_spin_exact(
-    phi: Array,
-    M: Array,
-    site: int = 0,
-    *,
-    units: Literal["nats", "bits"] = "nats",
-) -> tuple[Array, Array]:
-    r"""Exact $O(N)$ single-spin Rényi-2 entropy and purity for $A = \{\mathrm{site}\}$."""
-    scale = fermions.entropy_unit_scale(units)
-    M_sym = 0.5 * (M + M.T)
-    M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
-    v = spin_variance(phi).astype(M_sym.dtype)
-    N = int(v.shape[0])
-    mask_B = jnp.arange(N) != site
-    factors = jnp.where(mask_B, 1.0 - v * (jnp.sin(0.5 * M_sym[site]) ** 2), 1.0)
-    q = (1.0 - 0.5 * v[site]) + 0.5 * v[site] * jnp.prod(factors)
-    q_safe = jnp.maximum(q, jnp.finfo(M_sym.dtype).tiny)
-    return -scale * jnp.log(q_safe), q
-
-
 @partial(jax.jit, static_argnums=(4, 5))
 def _mc_purity_core(
     key: Array,
@@ -160,9 +141,6 @@ def _mc_purity_core(
     var_q = jnp.maximum(0.0, (sum_q2 - sum_q * q_mean) / jnp.maximum(n_tot - 1.0, 1.0))
     se_q = jnp.sqrt(var_q / n_tot)
     return q_mean, se_q
-
-
-_mc_purity_sliced = _mc_purity_core
 
 
 @partial(jax.jit, static_argnums=(4, 5))
@@ -247,7 +225,7 @@ def renyi2_mc(
 
     eff_batch = min(batch_size, max(n_samples, 1))
     n_chunks = max(1, math.ceil(n_samples / eff_batch))
-    q_mean_j, se_q_j = _mc_purity_sliced(key, v[A_arr], v[B_arr], M_AB, n_chunks, eff_batch)
+    q_mean_j, se_q_j = _mc_purity_core(key, v[A_arr], v[B_arr], M_AB, n_chunks, eff_batch)
     q_mean = float(q_mean_j)
     se_q = float(se_q_j)
 
@@ -267,64 +245,6 @@ def renyi2_mc(
             stacklevel=2,
         )
     return S2, se_S2, q_mean, se_q
-
-
-def renyi2_profile_mc(
-    key: Array,
-    phi: Array,
-    M: Array,
-    L_values: Sequence[int],
-    *,
-    n_samples: int = 16384,
-    batch_size: int = 4096,
-    units: Literal["nats", "bits"] = "nats",
-    warn_rel_se: float = 0.05,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    r"""Evaluate Rényi-2 entropy for contiguous subsystems $A = \{0, \dots, L-1\}$.
-
-    Uses one static-shape JIT compile per $N$ via `jax.vmap` over `L_values`.
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-        Arrays `(S2, se_S2, q_mean, se_q)` of shape `(len(L_values),)`.
-    """
-    scale = fermions.entropy_unit_scale(units)
-    N = int(phi.shape[0])
-    L_arr = np.asarray(L_values, dtype=np.int32)
-    M_sym = 0.5 * (M + M.T)
-    M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
-    v = spin_variance(phi).astype(M_sym.dtype)
-
-    eff_batch = min(batch_size, max(n_samples, 1))
-    n_chunks = max(1, math.ceil(n_samples / eff_batch))
-
-    masks = jnp.asarray(np.arange(N)[None, :] < L_arr[:, None])
-    keys = jax.random.split(key, len(L_arr))
-
-    q_means, se_qs = renyi2_purity_profile_mc_jit(keys, v, M_sym, masks, n_chunks, eff_batch)
-    q_np = np.asarray(q_means, dtype=np.float64)
-    se_q_np = np.asarray(se_qs, dtype=np.float64)
-
-    trivial = (L_arr <= 0) | (L_arr >= N)
-    q_np = np.where(trivial, 1.0, q_np)
-    se_q_np = np.where(trivial, 0.0, se_q_np)
-
-    tiny = float(np.finfo(np.float64).tiny)
-    q_safe = np.maximum(q_np, tiny)
-    S2_np = -scale * np.log(q_safe)
-    rel_se = se_q_np / q_safe
-    se_S2_np = scale * rel_se
-
-    max_rel = float(np.max(rel_se)) if rel_se.size else 0.0
-    if max_rel > warn_rel_se:
-        warnings.warn(
-            f"Spin-1 MC profile max relative purity error {max_rel:.3g} > {warn_rel_se:g} "
-            f"(N={N}); finite-sample Jensen bias may affect -log(q_mean).",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-    return S2_np, se_S2_np, q_np, se_q_np
 
 
 # ---------------------------------------------------------------------------
@@ -384,9 +304,6 @@ def _prep_slater_swap_state(
     caller: str = "gaussian_sum_renyi2_purity",
 ) -> tuple[int, Any, tuple[Array, ...], Array, Array, Array, tuple[Array, Array, Array]]:
     """Validate a fermionic `GaussianSum` / Slater state and precompute SWAP contraction inputs."""
-    from ..vqs.gaussian_sum import GaussianSum, SlaterKet
-    from ..vqs.slater import SpinSlater
-
     if isinstance(state, (SlaterKet, SpinSlater)):
         rdtype = jax.tree.leaves(state)[0].real.dtype
         state = GaussianSum.from_branches(jnp.ones((1,), dtype=rdtype), [state])
@@ -1234,22 +1151,6 @@ def _boson_log_nu_and_singular_vals(F_A: Array) -> tuple[Array, Array]:
     return jnp.maximum(log_nu, 0.0), s
 
 
-def boson_subsystem_log_symplectic_eigenvalues(F_A: Array) -> Array:
-    r"""Compute ascending $\ln \nu_k \ge 0$ of $\Gamma_A = F_A F_A^{\mathsf{T}}$ without squaring $F_A$.
-
-    Given a real matrix factor $F_A$ of shape `(..., 2*N_A, M)` (for example, the
-    subsystem rows of $e^{t K} L_0$), avoids forming $\Gamma_A = F_A F_A^{\mathsf{T}}$
-    and avoids Cholesky factorization by using the thin SVD $F_A = U \mathrm{diag}(s) V^{\mathsf{T}}$
-    rescaled by $s_{\max} = \max(s)$:
-
-    - For $N_A = 1$, uses the exact identity $\ln \nu_1 = \ln s_1 + \ln s_2$ directly.
-    - For $N_A \ge 2$, forms the unit-norm Hermitian matrix
-      $\tilde{H} = i\,\mathrm{diag}(\tilde{s})\,(U^{\mathsf{T}} \sigma_A U)\,\mathrm{diag}(\tilde{s})$
-      with $\tilde{s} = s / s_{\max}$ and returns $2 \ln s_{\max} + \ln \tilde{\nu}_k$.
-    """
-    return _boson_log_nu_and_singular_vals(F_A)[0]
-
-
 def boson_gaussian_entanglement_trajectory(
     Gamma0: Array | np.ndarray,
     K: Array | np.ndarray,
@@ -1265,9 +1166,8 @@ def boson_gaussian_entanglement_trajectory(
     ``jax.vmap`` and ``jax.scipy.linalg.expm`` (no time-stepping integrator), factors the
     initial covariance $\Gamma_0 = L_0 L_0^{\mathsf{T}}$ (supporting both pure and mixed
     Gaussian initial states such as $\varrho_{|n,n\rangle}$), and extracts
-    $\ln \nu_k(t)$ directly from the SVD of $F_A(t) = P_A e^{t K} L_0$ via
-    :func:`boson_subsystem_log_symplectic_eigenvalues` so large-time exponential growth
-    ($e^{2 \lambda t} \gg 10^{40}$) remains free of floating-point overflow.
+    $\ln \nu_k(t)$ directly from the SVD of $F_A(t) = P_A e^{t K} L_0$ so large-time
+    exponential growth ($e^{2 \lambda t} \gg 10^{40}$) remains free of floating-point overflow.
 
     Parameters
     ----------
@@ -1366,17 +1266,14 @@ __all__ = [
     "SymplecticLyapunovSpectrum",
     "boson_gaussian_entanglement_trajectory",
     "boson_mode_renyi_entropy_from_log_nu",
-    "boson_subsystem_log_symplectic_eigenvalues",
     "gaussian_sum_renyi2_entropy",
     "gaussian_sum_renyi2_profile",
     "gaussian_sum_renyi2_purity",
     "renyi2_entropy",
     "renyi2_mc",
-    "renyi2_profile_mc",
     "renyi2_purity_exact",
     "renyi2_purity_mc_masked",
     "renyi2_purity_profile_mc_jit",
-    "renyi2_single_spin_exact",
     "spin_variance",
     "subsystem_lyapunov_rate",
     "symplectic_lyapunov_spectrum",
