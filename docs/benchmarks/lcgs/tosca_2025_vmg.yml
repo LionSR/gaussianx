@@ -118,7 +118,7 @@ notes:
 methods:
   - name: Tosca et al. (2025) · Method and code
     settings: |-
-      For a driven, lossy cavity, GaussianX evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
+      For a driven, lossy cavity, gaussianx evolves a sum of Gaussians in phase space. Fig. 3(c) shows how the photon parity error falls as the sum grows.
 
       The Wigner phase-space Lindblad AD-TDVP solver covers all six numerical figures in [arXiv:2507.14076](https://arxiv.org/abs/2507.14076) using `gaussianx.gaussian.wigner`, `gaussianx.vqs.WignerGaussianSum`, and `gaussianx.models.wigner_vmg`.
 
@@ -279,8 +279,8 @@ results:
         For $L = 2, 3, 4$ ($N_G = 8$, 9 drives vs. 15 in the paper), panel (a) shows log-scale parity relaxation at $G = 1.0\gamma$ (normalized by the nearest saved frame to $\gamma t = 2$, which is $\gamma t = 2.1$ at $L = 4$, and clipped to $\gamma t \in [1, 6]$ and $y \in [0.08, 3.2]$; `P_gc_L4` still fluctuates by $\sim 7 \times 10^{-3}$ peak-to-peak over the last 10 frames), and panel (b) shows the extracted decay rate $\lambda(G, L)$. Panel (c) plots $\lambda L^z$ vs. $[(G - G_c)/\gamma] L^{1/\nu}$ using the paper's external $G_c = 1.0\gamma$, $z = 2.0235$, and $\nu = 0.6300$ as inputs. At $L = 4$, $\lambda$ peaks at $1.227\gamma$ ($G = 0.85\gamma$) and then falls smoothly to $0.870\gamma$, $0.747\gamma$, and $0.582\gamma$ at $G/\gamma = 1.0, 1.1, 1.5$; at $L = 3$, $\lambda(G)$ is non-monotonic; at $L = 2$, $\lambda$ stays near the single-body loss floor $\lambda \approx 1.0\gamma$. At these small sizes there is no sharp drop and the rescaled curves in panel (c) do not collapse ($\lambda L^z$ spans $4.0\text{–}4.3$ for $L = 2$, $7.8\text{–}10.1$ for $L = 3$, and $9.6\text{–}20.3$ for $L = 4$).
 
 audit:
-  date: 2026-12-21
+  date: 2026-12-22
   by: Claude (independent subagent)
   verdict: findings
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
-  digest: sha256:47c99551913cd3cd
+  report: https://github.com/LionSR/gaussianx/pull/435#issuecomment-7932285452
+  digest: sha256:d8d7acd78a2b0014

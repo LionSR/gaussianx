@@ -86,7 +86,7 @@ notes:
 methods:
   - name: Shi, Demler & Cirac (2020) · Method and code
     settings: |-
-      The fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) runs on periodic square lattices, covering the half-filled attractive Hubbard model ($U/t = -2$ on $50 \times 50$ sites) and the spinful Holstein model ($\omega_b/t = 10$), using $50 \times 50$ two-sublattice Bloch states and unrestricted real-space states from $8 \times 8$ to $32 \times 32$. GaussianX minimizes the free energy at fixed temperature. Letting each site vary independently reveals where paired and charge-ordered regions coexist.
+      The fixed-temperature free-energy variational method (FEFVM) of Shi, Demler, and Cirac (2020) runs on periodic square lattices, covering the half-filled attractive Hubbard model ($U/t = -2$ on $50 \times 50$ sites) and the spinful Holstein model ($\omega_b/t = 10$), using $50 \times 50$ two-sublattice Bloch states and unrestricted real-space states from $8 \times 8$ to $32 \times 32$. gaussianx minimizes the free energy at fixed temperature. Letting each site vary independently reveals where paired and charge-ordered regions coexist.
 
       We compare converged roots and real-space fixed points with curves digitized from `fig0.pdf`, `fig1.pdf`, and `fig2.pdf` in the arXiv source (Figs. 1, 2, and 3 of the Letter).
     modules: |-
@@ -293,8 +293,8 @@ comparison:
         a finite increment more closely than a derivative.
 
 audit:
-  date: 2026-12-21
+  date: 2026-12-22
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/426#issuecomment-7927328919
-  digest: sha256:48d92749bc18d6cf
+  report: https://github.com/LionSR/gaussianx/pull/435#issuecomment-7932285452
+  digest: sha256:a40459384de8f956
