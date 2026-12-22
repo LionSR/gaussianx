@@ -28,6 +28,11 @@ from ._blocks import _modes, _occupation, _symmetric, _variances
 from ._displacement import _displacement_step
 from .model import Model, _check_mu
 
+# Smallest eigenvalue of ω_b D + L, in units of ω_b, by which a root search divides the λ gradient.
+# The uniform mode of a gapped state at low T has eigenvalues near 1e-11. Dividing by them amplifies
+# rounding errors until they decide the line search.
+_ROOT_FLOOR = 1e-6
+
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
@@ -256,13 +261,13 @@ def constrained_correction(
     entries and reuses the local occupations from the same Bloch eigensolve.
     Verify raw stationarity with `correction` after the root search.
     """
-    step, _, _, n = _update(state, model, T, mu)
+    step, _, _, n = _update(state, model, T, mu, _ROOT_FLOOR)
     return step, _constraint(n, model, target, coordinate, mu)
 
 
 def fixed_fields(state, model, T, mu):
     r"""Preconditioned field step only, for a root search at fixed $\mu$."""
-    return correction(state, model, T, mu)[0]
+    return _update(state, model, T, mu, _ROOT_FLOOR)[0]
 
 
 def at_filling(x, model, T, nu):
@@ -389,12 +394,12 @@ def _fields(state, model, mu, rho, F, P):
     return State(dh, dd, dk, grad), omega * D + L, n
 
 
-def _update(state, model, T, mu):
+def _update(state, model, T, mu, floor=0.0):
     _, omega, _ = model
     ref = _reference(state, omega, T)
     raw, A, n = _fields(state, model, mu, ref.rho, ref.F, ref.P)
     residual = dynamics.max_abs(raw)
-    step = _displacement_step(raw.lam, A, omega)
+    step = _displacement_step(raw.lam, A, omega, floor)
     return replace(raw, lam=step), residual, ref.gap, n
 
 

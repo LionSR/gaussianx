@@ -5,19 +5,21 @@ import jax.numpy as jnp
 from ...geometry.tangent import symmetric_function
 
 
-def _displacement_step(gradient, metric, omega):
+def _displacement_step(gradient, metric, omega, floor=0.0):
     """Right preconditioner on the supported density directions of ωD + L.
 
     Computes an iteration step (at frozen hopping and P≈I) that leaves
     number-null components unchanged; stationarity must be checked against
     the unprojected gradient. Works on dense real or batched Bloch blocks.
+    `floor` (in units of ω) is the smallest eigenvalue to divide by.
     """
-    return -gradient @ symmetric_function(_supported_inverse, metric, omega)[1]
+    inverse = symmetric_function(_supported_inverse, metric, omega, floor)[1]
+    return -gradient @ inverse
 
 
-def _supported_inverse(d, omega):
+def _supported_inverse(d, omega, floor):
     support = d > jnp.finfo(d.dtype).eps ** 0.75 * omega
-    return 0.5 / jnp.where(support, d, jnp.inf)
+    return 0.5 / jnp.where(support, jnp.maximum(d, floor * omega), jnp.inf)
 
 
 def _stationary_displacement(model, D, P, L):
