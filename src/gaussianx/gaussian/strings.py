@@ -77,12 +77,13 @@ def _table(Gamma_f: Array, i: np.ndarray, j: np.ndarray, ends: tuple[_End, _End]
     """Average the strings strictly between the sites `i` and `j`, in batches of up to eight lengths."""
     Gamma_m = fermions.majorana_covariance(Gamma_f)
     dtype = Gamma_m.dtype if ends is None else jnp.result_type(Gamma_m, Gamma_f)
+    # Here and below, entries are added to zeros: on a GPU, XLA runs `set` for complex128 as a loop over them.
     values = jnp.zeros((*Gamma_f.shape[:-2], len(i)), dtype)
     # `wick` expands the Pfaffians of up to eight Majorana operators.
     size = np.where(j - i <= 4, 0, np.ceil((j - i) / 8))
     for group in np.unique(size):
         k = np.flatnonzero(size == group)
-        values = values.at[..., k].set(_group(Gamma_m, i[k], j[k], ends, dtype))
+        values = values.at[..., k].add(_group(Gamma_m, i[k], j[k], ends, dtype))
     return values
 
 
@@ -91,7 +92,7 @@ def _upper(Gamma_f: Array, ends: tuple[_End, _End] | None) -> Array:
     N = Gamma_f.shape[-1] // 2
     i, j = np.triu_indices(N, 1)
     values = _table(Gamma_f, i, j, ends)
-    return jnp.zeros((*Gamma_f.shape[:-2], N, N), values.dtype).at[..., i, j].set(values)
+    return jnp.zeros((*Gamma_f.shape[:-2], N, N), values.dtype).at[..., i, j].add(values)
 
 
 @jax.jit
@@ -101,7 +102,7 @@ def hopping(Gamma_f: Array) -> Array:
     upper = _upper(Gamma_f, ((_CREATE, False), (_ANNIHILATE, True)))
     i = jnp.arange(N)
     n = jnp.linalg.diagonal(Gamma_f[..., N:, N:])
-    return (upper + upper.conj().mT).at[..., i, i].set(n)
+    return (upper + upper.conj().mT).at[..., i, i].add(n)
 
 
 @jax.jit(static_argnames="fixed_number")
@@ -148,7 +149,7 @@ def all_interval_zz_correlations(Gamma_f: Array) -> Array:
     i, j = np.triu_indices(N)
     values = _table(Gamma_f, i - 1, j + 1, None)
     values = jnp.where((j - i) % 2, values, -values)
-    table = jnp.zeros((*Gamma_f.shape[:-2], N, N), values.dtype).at[..., i, j].set(values)
+    table = jnp.zeros((*Gamma_f.shape[:-2], N, N), values.dtype).at[..., i, j].add(values)
     return table + jnp.triu(table, k=1).mT
 
 
