@@ -42,7 +42,7 @@ citation: |-
 notes:
   - id: note-check-the-factor-of-four-in-the-frequencies-in-figs-23
     note: Frequency units and the sign of the variation
-    tags: [s4, c4, formula]
+    tags: [s2, c4, formula]
     refs: [fig2, fig3, eq2, eq3]
     body: |-
       In the conventions $\Gamma_{ij}=\tfrac i2\langle[c_i,c_j]\rangle$ and $H=i\sum T_{ij}c_ic_j+\sum U_{ijab}c_ic_jc_ac_b$, Wick contraction gives $h_{ij}=T_{ij}-6\sum_{ab} U_{ijab}\Gamma_{ab}$. The evolution in the text is $\dot\Gamma=4[h,\Gamma]$. [Eqs. (2)][eq2] and [(3)][eq3] use a frequency smaller by four. All preprint comparisons use this latter unit.
@@ -51,7 +51,7 @@ notes:
 
   - id: note-check-the-gapless-mode-with-momentum-coupling
     note: Gapless modes and coupling between momentum pairs
-    tags: [s5, c5, method]
+    tags: [s3, c5, method]
     body: |-
       A common change in the condensate phase involves all paired momenta. Restricting the variation of the field to a single pair removes this direction. The [coupled calculation](#figure-4-full-momentum-coupled-generalized-rpa-andersonbogoliubov-sound-neel-afm-magnons) recovers the zero frequency.
 

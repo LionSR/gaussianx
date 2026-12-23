@@ -91,10 +91,17 @@ notes:
 
   - id: note-use-nonzero-momentum-for-the-density-response-in-fig-6
     note: Density response at zero momentum
-    tags: [s5, c5, parameters]
+    tags: [c5, parameters]
     refs: [fig6]
+    question:
+      id: guaita-zero-momentum-density
+      needs: source
+      target:
+        momentum: momentum used for the density curves in Fig. 6
+      observables: [density response]
     body: |-
       Since $\hat{n}_{k=0}=N^{-1/2}\hat{N}$ commutes with the Hamiltonian, the retarded density susceptibility $\chi_{nn}(0,z)$ vanishes. The maximum absolute [numerical residuals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig6_k0_ward.csv) are $6.66\times10^{-14}$ in 1D, $4.25\times10^{-13}$ in 2D, and $4.00\times10^{-13}$ in 3D.
+    next_check: Find which momentum and normalization give the small finite density response plotted at $k=0$ in the paper.
 
 methods:
   - name: Guaita et al. (2019) · Method and code

@@ -63,7 +63,7 @@ notes:
 
   - id: note-breaking-mass
     note: Mass dependence of string breaking
-    tags: [s5, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [1811-fig2(a)]
     sources:
       - commit: 72f049649b2f48ee59b3ce2e84ec6cf9923dcc58

@@ -73,7 +73,7 @@ measurements:
 notes:
   - id: note-restore-the-exponent-in-the-high-field-integral-in-eq-57
     note: Restore the exponent in the high-field integral in Eq. (57)
-    tags: [s4, c5, formula]
+    tags: [s1, c5, formula]
     refs: [1802-fig5, 1802-eq57]
     body: |-
       In the high-field Bethe ansatz integral ($h_z / T_{\mathrm{K}} > \sqrt{8/(\pi e)}$), [Eq. (57)][1802-eq57] of arXiv:1802.03861 omits the exponent $t$ on the bracket $\big[\frac{8}{\pi e}(T_{\mathrm{K}}/h_z)^2\big]^t$. Restoring the exact Andrei–Lowenstein exponent in `gaussianx.models.kondo_parity.bethe_ansatz_magnetization` gives 14-digit continuity across $x_c = \sqrt{8/(\pi e)}$ and matches the published dashed curve.

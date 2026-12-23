@@ -38,7 +38,7 @@ citation: |-
 notes:
   - id: note-identify-the-two-flows-in-fig-4-by-their-conserved-quantities
     note: Identify the two flows in Fig. 4 by their conserved quantities
-    tags: [s4, c5, labels]
+    tags: [s2, c5, labels]
     refs: [fig4(a), eq274, eq275]
     parts:
       - role: item

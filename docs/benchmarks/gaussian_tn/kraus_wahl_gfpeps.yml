@@ -79,7 +79,7 @@ citation: |-
 notes:
   - id: note-restore-purity-in-the-appendix-b-covariance-matrix
     note: Restore purity in the Appendix B covariance matrix
-    tags: [s5, c5, formula]
+    tags: [s1, c5, formula]
     refs: [0904-eq9, 0904-fig3, 1405-eq57]
     body: |-
       For $\chi=2$, purity requires $B_{2,8}=+1/2$ in the block $B$ of $M$, whereas [Appendix B][0904-appb] of [arXiv:0904.4667v2](https://arxiv.org/pdf/0904.4667v2#page=5) prints $-1/2$. Flipping this sign and its antisymmetric counterpart reduces $\max|MM^\top-I_{10}|$ from $0.5$ to $0$.

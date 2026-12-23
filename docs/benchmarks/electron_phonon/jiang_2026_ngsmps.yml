@@ -101,7 +101,7 @@ notes:
 
   - id: note-use-the-extended-coupling-from-fig-2-for-the-maxwell-construction-in-fig-8
     note: Use the extended coupling from Fig. 2 for the Maxwell construction in Fig. 8
-    tags: [s5, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig8]
     parts:
       - role: item

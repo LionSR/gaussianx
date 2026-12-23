@@ -46,7 +46,7 @@ citation: |-
 notes:
   - id: note-match-the-squeezing-sign-and-coherent-amplitude-for-the-distribution-in-fig-1
     note: Match the squeezing sign and coherent amplitude for the distribution in Fig. 1
-    tags: [s4, c5, convention, formula]
+    tags: [s3, c5, convention, formula]
     refs: [fig1, eq7, eq9]
     parts:
       - title: Squeezing-sign mismatch between Eq. [(7)][eq7] and Eq. (9) / [Fig. 1][fig1] (Gerry–Knight convention)

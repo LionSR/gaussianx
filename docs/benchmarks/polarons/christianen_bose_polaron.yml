@@ -120,7 +120,7 @@ notes:
 
   - id: note-restore-the-factors-in-the-landau-equations-for-figs-912
     note: Restore the factors in the Landau equations for Figs. 9–12
-    tags: [s4, c5, formula]
+    tags: [s1, c5, formula]
     refs: [2306-fig9, 2306-fig10, 2306-fig11, 2306-fig12, 2306-eq44]
     body: |-
       Dimensional analysis of `analytics.tex` and `appendix.tex` implies three modifications, all of which are used in the calculation for Figs. [9][2306-fig9]–[12][2306-fig12]:

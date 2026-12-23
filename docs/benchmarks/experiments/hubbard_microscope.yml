@@ -86,7 +86,7 @@ notes:
   - id: note-microscope-determinant
     note: One determinant overestimates short-range order
     refs: [fig2(a)]
-    tags: [s4, c4, method]
+    tags: [c4, method]
     sources:
       - file: benchmarks/hubbard_microscope/square/comparison.csv
     body: |-

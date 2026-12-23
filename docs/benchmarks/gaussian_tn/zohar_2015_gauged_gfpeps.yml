@@ -88,7 +88,7 @@ notes:
 
   - id: note-find-the-settings-behind-fig-10
     note: Find the settings behind Fig. 10
-    tags: [s4, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig10]
     question:
       id: zohar-loop-correlator

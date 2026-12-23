@@ -69,7 +69,7 @@ notes:
 
   - id: note-the-staggered-gap-in-fig-3a
     note: The staggered gap in Fig. 3(a)
-    tags: [s4, c3, convergence]
+    tags: [c3, convergence]
     refs: [fig3(a)]
     question:
       id: staggered-pairing-gap

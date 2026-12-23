@@ -59,7 +59,7 @@ citation: |-
 notes:
   - id: note-check-the-inputs-and-the-mode-sum-behind-figs-3c-8-and-14
     note: Check the inputs and the mode sum behind Figs. 3(c), 8 and 14
-    tags: [s4, c4, missing, method]
+    tags: [c4, missing, method]
     refs: [fig3(c), fig8, fig14]
     question:
       id: ashida-variational-inputs

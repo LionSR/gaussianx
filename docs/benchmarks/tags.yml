@@ -195,23 +195,23 @@ groups:
       s1:
         label: Severity 1/5
         tone: blue
-        meaning: Minimal effect
+        meaning: A misprint or label. The paper's results stand.
       s2:
         label: Severity 2/5
         tone: teal
-        meaning: Small shift
+        meaning: A setting or convention differs from the text. The results stand once it is identified.
       s3:
         label: Severity 3/5
         tone: amber
-        meaning: Noticeable change
+        meaning: A reported value or curve changes. The conclusion stands.
       s4:
         label: Severity 4/5
         tone: orange
-        meaning: Large change
+        meaning: A main quantitative result changes substantially.
       s5:
         label: Severity 5/5
         tone: red
-        meaning: Changes the conclusion or validity
+        meaning: The conclusion or its validity changes.
 
   confidence:
     title: Confidence

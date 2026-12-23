@@ -66,7 +66,7 @@ measurements:
 notes:
   - id: note-photon-number-at-the-emitter-after-the-quench
     note: Photon number at the emitter after the quench
-    tags: [s4, c4, convention]
+    tags: [c4, convention]
     refs: ['fig6(d–f)']
     question:
       id: waveguide-emitter-occupancy

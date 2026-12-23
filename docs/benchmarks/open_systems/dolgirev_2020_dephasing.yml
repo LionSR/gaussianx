@@ -45,7 +45,7 @@ citation: |-
 notes:
   - id: note-check-the-evaluation-time-in-fig-3a
     note: Check the evaluation time in Fig. 3(a)
-    tags: [s4, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig3(a)]
     question:
       id: dephasing-evaluation-time

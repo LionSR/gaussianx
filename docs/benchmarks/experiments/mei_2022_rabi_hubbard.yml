@@ -192,7 +192,7 @@ notes:
   - id: note-correlations-above-the-transition
     note: The published phonon cutoff lowers the correlations above the transition
     collapsed: true
-    tags: [s4, c4, basis, verified]
+    tags: [s3, c4, basis, verified]
     refs: [fig2, figs5, figs6]
     sources:
       - file: benchmarks/rabi_hubbard/phonon_cutoff.csv

@@ -101,7 +101,7 @@ notes:
 
   - id: note-check-total-variance-for-the-conditional-update-in-fig-11
     note: Check total variance for the conditional update in Fig. 11
-    tags: [s4, c5, formula]
+    tags: [s2, c5, formula]
     refs: [fig11, tableiii]
     body: |-
       Using the sign of the second mean-update term in Table [III][tableiii] and Eq. (H11) breaks the law of total variance. Deriving that term from the symplectic beam-splitter block $\Sigma_{AB}$ restores $\Sigma_{pp,\mathrm{ss}}+\operatorname{Var}(\mu_p)=\Sigma_{pp,\mathrm{avg}}$ to within $1.8\times10^{-14}$ at all three target squeezing values.
