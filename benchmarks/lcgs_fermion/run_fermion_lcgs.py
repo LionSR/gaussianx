@@ -49,7 +49,7 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx import ed
+from gaussianx import ed, solvers
 from gaussianx.lattice import translation_perms
 from gaussianx.experiment import (
     Choice,
@@ -440,7 +440,7 @@ def _run_tv_thermal(
 
         opt_fn = _get_thermal_opt_fn(L, V, M, obj, spec.tol, spec.max_steps, spec.saddle_checks)
         T_arr = jnp.asarray(T, dtype=jnp.float64)
-        sol_best = opt_fn(cand_fresh, T_arr)
+        solutions = [opt_fn(cand_fresh, T_arr)]
 
         # Candidate 2 (if M > 1): warm-start from converged M/2 mixture + new excited determinants
         # Guarantees monotonic decrease F_M <= F_{M/2} even at low temperatures
@@ -457,9 +457,8 @@ def _run_tv_thermal(
             for add_logit in (-3.0, -30.0):
                 logits = np.concatenate([prev_logits, np.full((n_add,), add_logit)])
                 cand_warm = GaussianMixture(logits=jnp.asarray(logits, dtype=jnp.float64), branches=branches)
-                sol_warm = opt_fn(cand_warm, T_arr)
-                if float(sol_warm.objective) < float(sol_best.objective):
-                    sol_best = sol_warm
+                solutions.append(opt_fn(cand_warm, T_arr))
+        sol_best = solvers.lowest(solutions)
         steps = int(sol_best.steps)
 
         mix_opt = sol_best.value

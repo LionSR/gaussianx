@@ -13,11 +13,11 @@ Reproduces and audits [Hackl, Guaita, Shi, Haegeman & Demler, *Geometry of varia
 
 ## Reproduce
 
-From the `gaussianx` root (with x64 enabled inside both scripts):
+From the `gaussianx` root, after `uv venv --python 3.14` and `uv pip install -e '.[benchmarks]'` (both scripts enable x64). `--output` keeps the saved tables, so that you can compare with them:
 
 ~~~sh
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/fig4_principles.py
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/kahlerized_and_modes.py
+JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/fig4_principles.py --output /tmp/geometry
+JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/geometry/kahlerized_and_modes.py --output /tmp/geometry
 ~~~
 
 Redraw figures from stored CSV tables without rerunning scans:

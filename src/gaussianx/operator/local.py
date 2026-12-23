@@ -11,14 +11,14 @@ $\mathrm{tr}(O\rho)$. `Connected` and `Hopping` use `gaussianx.vqs.conditional.k
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian.fock_slater import single_hop_sign
-from ..vqs.conditional import kernel_ratio
+from ..vqs.conditional import Between, is_pure, kernel_ratio
 
 __all__ = ["Connected", "Diagonal", "Dressed", "Hopping", "Kinetic", "Weight", "energy_gradient", "local_value", "objective"]
 
@@ -33,6 +33,9 @@ class Diagonal:
     r"""Operator $\sum_x|x\rangle\langle x|\otimes O_t(x)$ given by `value(x, moments)`."""
 
     value: Callable[[Array, dict[str, Array]], Array] = field(metadata={"static": True})
+    hermitian: bool = field(default=False, metadata={"static": True})
+    """Set this if `value` is that of a Hermitian operator and linear in the moments, without `.real`, `conj` or
+    `abs`, so that both directions of a hop are written out. `energy_gradient` is then faster and less noisy."""
 
     def local(self, state: Any, x: Array) -> Array:
         """Local value at `x`."""
@@ -137,6 +140,7 @@ class Kinetic:
 
     weights: Array
     move: Callable[[Array, Array], Array] = field(default=jnp.add, metadata={"static": True})
+    hermitian: ClassVar[bool] = True
 
     def local(self, state: Any, x: Array) -> Array:
         """Local value at `x`."""
@@ -181,19 +185,32 @@ def objective(state: Any, operators: tuple, x: Array, T: float = 0.0, weights: A
 
 @partial(jax.jit, static_argnames="chunk")
 def energy_gradient(state: Any, operators: tuple, x: Any, T: float = 0.0, chunk: int | None = None) -> tuple[Array, Any]:
-    """Local values, and the gradient of E - TS from equally weighted samples, `chunk` of them at a time.
+    r"""Local values, and the gradient of E - TS from equally weighted samples, `chunk` of them at a time.
 
-    The result is that of `jax.grad(objective)` for any `chunk`.
+    The result is that of `jax.grad(objective)` for any `chunk`. If the state is pure and every operator has
+    `hermitian = True`, only the bra of $\langle\Psi|H|\Psi\rangle$ is differentiated. The mean is the same, the noise
+    vanishes in an eigenstate, and derivatives in $x$, such as those of `Kinetic`, are not differentiated again.
+    Such an operator receives the state as a `gaussianx.vqs.conditional.Between`, where it must be linear in the kernel.
     """
     n = len(jax.tree.leaves(x)[0])
     chunk = n if chunk is None else chunk
     if n % chunk:
         raise ValueError(f"`chunk` = {chunk} must divide the number of samples, {n}.")
+    one_sided = is_pure(state) and all(getattr(op, "hermitian", False) for op in operators)
 
-    def total(state, z):
-        values = local_value(operators, state, z)
-        log_p = jax.vmap(state.log_probability)(z).astype(values.real.dtype)
-        weighted = values.real + jax.lax.stop_gradient(values.real) * log_p
+    def total(moved, z):
+        """Sums whose derivatives in `moved` at `state` are those of the energy and of the score."""
+        if one_sided:
+            between = Between(moved, state)
+            values = local_value(operators, between, z)
+            # Only the bra changes, so the derivative of the energy is twice the real part of this one.
+            log_p = 2 * jax.vmap(between.log_kernel)(z, z)
+            weighted = (2 * values + jax.lax.stop_gradient(values) * log_p).real
+            log_p = log_p.real.astype(values.real.dtype)
+        else:
+            values = local_value(operators, moved, z)
+            log_p = jax.vmap(moved.log_probability)(z).astype(values.real.dtype)
+            weighted = values.real + jax.lax.stop_gradient(values.real) * log_p
         return (jnp.sum(weighted) / n, jnp.sum(log_p) / n), values
 
     def add(sums, z):

@@ -27,6 +27,7 @@ from jax import Array
 
 from .. import solvers
 from ..geometry.krylov import g_skew_tridiagonal
+from ..geometry.tangent import eigh
 from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian
 from .fermion_rpa import _locate_sign_change_bracket
@@ -834,7 +835,7 @@ def _krylov_eigh(K_op, h_op, v0: Array, max_iter: int) -> tuple[Array, Array, Ar
     betas, n0, V = g_skew_tridiagonal(K_op, h_op, v0, max_iter=max_iter)
     iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
     iT = 0.5 * (iT + iT.conj().T)
-    w, Uv = jnp.linalg.eigh(iT)
+    w, Uv = eigh(iT)
     return betas, n0, V, w, Uv
 
 

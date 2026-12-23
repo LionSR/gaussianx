@@ -1,0 +1,33 @@
+title: What limits spin squeezing in the dipolar Rydberg array?
+statement: >-
+  In the experiment of Bornet et al. (arXiv:2303.08053) on 4 to 100 atoms, squeezing improves with the number of atoms N,
+  but more slowly than theory predicts. The fitted exponent is 0.18(2). After correction for detection
+  errors it is 0.25 (error 0.05 in the text, 0.02 in the figure). Perfect dynamics on periodic lattices gives 0.72 (arXiv:2205.03910).
+  At N = 64 the corrected value is about -4.5 dB. The authors' simulation with missing atoms and real pulses, but
+  without detection errors, gives about -5.9 dB, and perfect dynamics about -8.4 dB (all read from Fig. A2).
+  The authors attribute what is left to effects they did not model: other atomic levels, decoherence, or errors of the
+  microwave pulses. Which of these limits the squeezing, or do detection errors at the edge of their quoted range suffice?
+status: open
+claimed_solved: false
+target: >-
+  Use one model with one set of imperfections for all sizes. Fix its parameters from the published calibrations and, where
+  needed, from the data at N = 36 and below. Write them down before computing larger arrays. Then one of two results counts.
+  (a) The model predicts the spin length and the smallest variance separately, as functions of time, at N = 64 and 100
+  within the experimental errors, and removing the effect named as the cause makes the prediction fail.
+  (b) No values inside the quoted calibration ranges reproduce the data at N = 64, shown by a scan of the whole range with a
+  method error below 0.3 dB. In either case the method must first agree with exact evolution at N = 16 and below, with the
+  same imperfections, and with one-axis twisting for uniform couplings.
+  Partial answer: the same test with detection errors, missing atoms and pulse errors only. It decides whether an effect
+  outside the published list of errors is needed.
+verification: expert
+uses: [dipolar-squeezing, rydberg-squeezing]
+checked: 2026-12-23
+evidence: >-
+  Search of arXiv titles and abstracts and one web search. The simulations of the authors stop at 64 atoms, because 100
+  atoms with imperfections were too costly. A paper of November 2026 (arXiv:2611.39668) treats imperfect arrays with Ising
+  couplings and leaves the dipolar XY case open. No expert has reviewed this entry.
+references:
+  - {title: "Scalable spin squeezing in a dipolar Rydberg atom array", url: "https://arxiv.org/abs/2303.08053", role: experiment, year: 2023}
+  - {title: "Multipartite entangled states in dipolar quantum simulators", url: "https://arxiv.org/abs/2205.03910", role: reference, year: 2022}
+  - {title: "A two-number rule for spin squeezing in imperfect atom arrays", url: "https://arxiv.org/abs/2611.39668", role: related result, year: 2026}
+  - {title: "Spin squeezing and collective spin in large quantum simulators", url: "https://sirui-lu.com/gaussianx/open_problems/spin_motion_squeezing/", role: background}

@@ -86,7 +86,7 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
 3. **Exact algebraic & Riemannian speedups:**
    - `fermion_parity_2pt` reduces `mode="spin_up"` and `AndersonParity` 2-point parity tables from $4L\times 4L$ complex skew Pfaffians to $2L\times 2L$ real skew matrices.
    - `fermion_twisted_2pt_pair` uses $B(-\alpha) = -D B(\alpha)^* D$ ($D=\mathrm{diag}(-I_n, I_n)$) to compute both $\pm\frac{\pi}{2}(N_\uparrow-N_\downarrow)$ twists of `mode="global_sc"` in one pass.
-   - When the skew matrix is block-off-diagonal (all real ground states $\Gamma_f \in \mathbb{R}^{2n\times 2n}$), `_fast_pf_and_adjugate` uses a division-free $O(m^3)$ SVD congruence (smooth through corank 2 and exact at singular $\langle P\rangle = 0$), which avoids eliminating the full $4L\times 4L$ matrix.
+   - When the skew matrix is block-off-diagonal (all real ground states $\Gamma_f \in \mathbb{R}^{2n\times 2n}$), the Pfaffian and its adjugate follow from an $m\times m$ determinant and inverse (`fermion_twist._factorize`), which avoids eliminating the full $4L\times 4L$ matrix.
    - `solve_parity_ground(..., method="lbfgs")` minimizes the energy in Cayley coordinates. The connected Bogoliubov rotations preserve $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$.
 4. **Parity sectors:**
    - At half filling $\mu = -U/2$ ($h_{jj} = +U/2$), even bath fermion parity maps to the doublet ($\langle S^2\rangle = 3/4$) and odd parity maps to the singlet ($\langle S^2\rangle = 0$). The two singlet branches of `2501` Fig. 1(d) are a note in the record.

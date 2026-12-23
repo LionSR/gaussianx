@@ -1,4 +1,4 @@
-r"""Root-free, division-free fermionic number-twist and parity kernels.
+r"""Root-free fermionic number-twist and parity kernels.
 
 Computes exact ordered twisted expectations
 
@@ -6,11 +6,12 @@ $$
 \mathrm{Tr}\!\left(\rho_G \exp\!\left(i \sum_j \alpha_j n_j\right) L_1 \cdots L_k\right)
 $$
 
-for pure and thermal paired fermionic Gaussian states via the asymmetric bordered
-Pfaffian (`2012.12162` / `1707.05902`), backed by `pfaffian.pf` and
-`pfaffian.pf_and_adjugate` (division-free, $O(n^2)$-memory reverse AD, certified
-through 3rd derivatives even at exact zero overlap $\mathrm{Pf}(B) = 0$).
+for pure and thermal paired fermionic Gaussian states from the asymmetric bordered
+Pfaffian (`2012.12162` / `1707.05902`). `pfaffian.minor_sum` evaluates it from the inverse
+of the twisted matrix $B$, with derivatives also where $\mathrm{Pf}(B) = 0$.
 """
+
+import functools
 
 import jax
 import jax.numpy as jnp
@@ -19,131 +20,66 @@ from jax import Array
 from .bosons import blocked_indices
 from .fermions import majorana_covariance
 from .pfaffian import (
-    _batched_parts_congruence,
+    Factors,
     _fermix_det,
-    _is_well_cond,
-    _pf_inv_from_precomp,
+    _invert,
     _raw_pf,
+    adjugate,
     det_and_adjugate,
+    factorize,
+    minor_sum,
     pf,
-    pf_and_adjugate,
     pf_small,
 )
 
 
-def _block_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\mathrm{Pf}(A), G(A))$ for block-off-diagonal $A$: $m\times m$ `fermix.det` fast path with congruence fallback."""
-    m = A.shape[-1] // 2
-    K = A[:m, m:]
-    det_K, K_inv = jax.lax.stop_gradient(_fermix_det(K, return_inv=True))
-    ok = jax.lax.stop_gradient(_is_well_cond(K, det_K, K_inv))
-
-    def _fast(args):
-        a, dk, ki = args
-        perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=a.real.dtype)
-        val0 = jnp.where(ok, (perm_sign * dk).astype(a.dtype), jnp.zeros((), dtype=a.dtype))
-        ki_s = jnp.where(ok, ki, jnp.zeros_like(ki))
-        z = jnp.zeros((m, m), dtype=a.dtype)
-        A_inv0 = jnp.block([[z, -ki_s.T], [ki_s, z]])
-        val, A_inv = _pf_inv_from_precomp(a, val0, A_inv0)
-        return val, val * A_inv
-
-    return jax.lax.cond(
-        ok, _fast, lambda args: _batched_parts_congruence(args[0]), (A, det_K, K_inv)
-    )
+def _half_sign(m: int) -> float:
+    r"""$\mathrm{Pf}\begin{pmatrix} 0 & K \\ -K^{\mathsf{T}} & 0 \end{pmatrix} / \det K$ for $K$ of $m$ rows."""
+    return -1.0 if (m * (m - 1) // 2) % 2 else 1.0
 
 
 def _is_block_offdiag(A: Array) -> Array:
+    """True if the diagonal blocks of all matrices `(..., 2m, 2m)` vanish."""
     m = A.shape[-1] // 2
-    diag_max = jnp.maximum(jnp.max(jnp.abs(A[:m, :m])), jnp.max(jnp.abs(A[m:, m:])))
-    off_scale = jnp.maximum(jnp.asarray(1.0, dtype=diag_max.dtype), jnp.max(jnp.abs(A[:m, m:])))
-    return diag_max <= 1.0e-14 * off_scale
+
+    def largest(x, initial):  # also of an empty batch
+        return jnp.max(jnp.abs(x), initial=initial)
+
+    diagonal = jnp.maximum(largest(A[..., :m, :m], 0), largest(A[..., m:, m:], 0))
+    return jax.lax.stop_gradient(diagonal <= 1.0e-14 * largest(A[..., :m, m:], 1))
 
 
-def _fast_pf_and_adjugate(A: Array) -> tuple[Array, Array]:
-    r"""Exact $(\mathrm{Pf}(A), G(A))$ using $m \times m$ `fermix.det` if block-off-diagonal, else `pf_and_adjugate`."""
-    n = A.shape[-1]
-    if n == 0 or n % 2 != 0 or A.ndim != 2:
-        return pf_and_adjugate(A)
+def _factorize(A: Array) -> Factors:
+    """`pfaffian.factorize` of skew matrices, from determinants of half the size if the diagonal blocks vanish."""
     upper = jnp.triu(A, 1)
-    A_skew = upper - upper.mT
-    is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
-    return jax.lax.cond(is_blk, _block_pf_and_adjugate, pf_and_adjugate, A_skew)
-
-
-def _block_pf(A: Array) -> Array:
-    r"""Exact $\mathrm{Pf}(A) = (-1)^{m(m-1)/2} \det(A_{01})$ for block-off-diagonal skew $A$."""
+    A = upper - upper.mT
     m = A.shape[-1] // 2
-    perm_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=A.real.dtype)
-    return (perm_sign * _fermix_det(A[:m, m:])).astype(A.dtype)
+    if m == 0:
+        return factorize(A, skew=True)
+
+    def halves(A):
+        det, inv = _invert(A[..., :m, m:], skew=False)
+        zero = jnp.zeros_like(inv)
+        return _half_sign(m) * det, jnp.block([[zero, -inv.mT], [inv, zero]])
+
+    inverted = jax.lax.cond(_is_block_offdiag(A), halves, lambda A: _invert(A, skew=True), A)
+    return factorize(A, skew=True, inverted=inverted)
 
 
 @jax.custom_jvp
-def _fast_pf_2d(A_skew: Array) -> Array:
-    is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
-    return jax.lax.cond(is_blk, _block_pf, _raw_pf, A_skew)
-
-
-@_fast_pf_2d.defjvp
-def _fast_pf_2d_jvp(primals, tangents):
-    (A_skew,), (dA,) = primals, tangents
-    val, G = _fast_pf_and_adjugate(A_skew)
-    return val, 0.5 * jnp.sum(G.mT * dA, axis=(-2, -1))
-
-
-def _fast_pf(A: Array) -> Array:
-    r"""Exact $\mathrm{Pf}(A)$ using $m \times m$ `fermix.det` when block-off-diagonal, certified through 3rd derivatives."""
-    n = A.shape[-1]
-    if n == 0 or n % 2 != 0 or A.ndim != 2:
-        return pf(A)
-    upper = jnp.triu(A, 1)
-    return _fast_pf_2d(upper - upper.mT)
-
-
-def _block_twist_det(Gamma_m: Array, alpha: Array) -> Array:
-    r"""Direct $N \times N$ `fermix.det` for block-off-diagonal $\Gamma_m$, avoiding $2N \times 2N$ complex allocation."""
-    N = Gamma_m.shape[-1] // 2
-    cdtype = jnp.result_type(Gamma_m, alpha, 1j)
-    exp_ia = jnp.exp(1j * jnp.asarray(alpha, dtype=cdtype))
-    u = 0.5 * (1.0 + exp_ia)
-    v = 0.5 * (1.0 - exp_ia)
-    M = jnp.asarray(Gamma_m[:N, N:], dtype=cdtype)
-    # B[:N, N:] = diag(u) - v[:, None] * M; perm_sign * blk_sign == +1 identically
-    K = (-v[:, None] * M).at[jnp.arange(N), jnp.arange(N)].add(u)
-    return _fermix_det(K)
-
-
-@jax.custom_jvp
-def _fast_twist_expect_0(Gamma_m: Array, alpha: Array) -> Array:
-    is_blk = jax.lax.stop_gradient(_is_block_offdiag(Gamma_m))
-
-    def _general(args):
-        gm, a = args
-        B, _, perm_sign = twist_matrix(gm, a)
-        upper = jnp.triu(B, 1)
-        return perm_sign * _raw_pf(upper - upper.mT)
-
+def _pf(A: Array) -> Array:
+    """`pfaffian.pf` of a skew matrix, from a determinant of half the size if the diagonal blocks vanish."""
+    m = A.shape[-1] // 2
     return jax.lax.cond(
-        is_blk,
-        lambda args: _block_twist_det(args[0], args[1]),
-        _general,
-        (Gamma_m, alpha),
+        _is_block_offdiag(A), lambda A: _half_sign(m) * _fermix_det(A[..., :m, m:]), _raw_pf, A
     )
 
 
-@_fast_twist_expect_0.defjvp
-def _fast_twist_expect_0_jvp(primals, tangents):
-    Gamma_m, alpha = primals
-    dGamma_m, dalpha = tangents
-    (B, _, perm_sign), (dB, _, _) = jax.jvp(
-        twist_matrix, (Gamma_m, alpha), (dGamma_m, dalpha)
-    )
-    upper_B = jnp.triu(B, 1)
-    B_skew = upper_B - upper_B.mT
-    upper_dB = jnp.triu(dB, 1)
-    dB_skew = upper_dB - upper_dB.mT
-    val, G = _fast_pf_and_adjugate(B_skew)
-    return perm_sign * val, perm_sign * 0.5 * jnp.sum(G.mT * dB_skew, axis=(-2, -1))
+@_pf.defjvp
+def _pf_jvp(primals, tangents):
+    (A,), (dA,) = primals, tangents
+    value, G = adjugate(_factorize(A), skew=True)
+    return value, 0.5 * jnp.sum(G.mT * dA, axis=(-2, -1))
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
@@ -154,9 +90,7 @@ def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128
     $c^\dagger = \tfrac{1}{2}(a_1 - i a_2)$.
     """
     row = jnp.zeros(2 * N, dtype=dtype)
-    row = row.at[j].set(0.5)
-    row = row.at[N + j].set(-0.5j if dagger else 0.5j)
-    return row
+    return row.at[j].add(0.5).at[N + j].add(-0.5j if dagger else 0.5j)
 
 
 def mode_majorana_rows(
@@ -171,9 +105,7 @@ def mode_majorana_rows(
     m = idx.shape[0]
     rows = jnp.zeros((m, 2 * n_modes), dtype=dtype)
     ar = jnp.arange(m, dtype=jnp.int32)
-    rows = rows.at[ar, idx].set(0.5)
-    rows = rows.at[ar, n_modes + idx].set(-0.5j if dagger else 0.5j)
-    return rows
+    return rows.at[ar, idx].add(0.5).at[ar, n_modes + idx].add(-0.5j if dagger else 0.5j)
 
 
 def nambu_majorana_rows(
@@ -227,9 +159,9 @@ def twist_matrix(Gamma_m: Array, alpha: Array) -> tuple[Array, Array, float]:
     Parameters
     ----------
     Gamma_m : Array
-        Real antisymmetric $2N \times 2N$ Majorana covariance of a Gaussian state.
+        Real antisymmetric Majorana covariance of a Gaussian state, shape `(..., 2N, 2N)`.
     alpha : Array
-        Twist angles $\alpha_j$, shape `(N,)`.
+        Twist angles $\alpha_j$, shape `(..., N)`.
 
     Returns
     -------
@@ -240,20 +172,28 @@ def twist_matrix(Gamma_m: Array, alpha: Array) -> tuple[Array, Array, float]:
     """
     N = Gamma_m.shape[-1] // 2
     cdtype = jnp.result_type(Gamma_m, alpha, 1j)
-    alpha_c = jnp.asarray(alpha, dtype=cdtype)
-    exp_ia = jnp.exp(1j * alpha_c)
+    exp_ia = jnp.exp(1j * jnp.asarray(alpha, dtype=cdtype))
     u = 0.5 * (1.0 + exp_ia)
     v = 0.5 * (1.0 - exp_ia)
-    s_vec = jnp.concatenate([-1j * v, jnp.ones(N, dtype=cdtype)])
-    zeros = jnp.zeros((N, N), dtype=cdtype)
-    du = jnp.diag(u)
+    s_vec = jnp.concatenate([-1j * v, jnp.ones_like(v)], axis=-1)
+    du = u[..., None] * jnp.eye(N, dtype=cdtype)
+    zeros = jnp.zeros_like(du)
     U_block = jnp.block([[zeros, du], [-du, zeros]])
     Gm_c = jnp.asarray(Gamma_m, dtype=cdtype)
-    B = (s_vec[:, None] * (-1j * Gm_c) * s_vec[None, :]) + U_block
-    perm_sign = -1.0 if ((N * (N - 1)) // 2) % 2 else 1.0
-    return B, s_vec, perm_sign
+    B = (s_vec[..., :, None] * (-1j * Gm_c) * s_vec[..., None, :]) + U_block
+    return B, s_vec, _half_sign(N)
 
 
+def _twisted_norm(Gamma_m: Array, alpha: Array) -> Array:
+    r"""$\langle e^{i \boldsymbol{\alpha} \cdot \mathbf{n}} \rangle$ from the Pfaffian of `twist_matrix`."""
+    if Gamma_m.shape[-1] == 0:
+        return jnp.ones(Gamma_m.shape[:-2], dtype=jnp.result_type(Gamma_m, alpha, 1j))
+    B, _, perm_sign = twist_matrix(Gamma_m, alpha)
+    upper = jnp.triu(B, 1)
+    return perm_sign * _pf(upper - upper.mT)
+
+
+@functools.partial(jax.jit, static_argnames="is_majorana")
 def fermion_twisted_expect(
     Gamma: Array,
     alpha: Array,
@@ -262,70 +202,39 @@ def fermion_twisted_expect(
     is_majorana: bool = True,
     active: Array | tuple[int, ...] | list[int] | None = None,
 ) -> Array:
-    r"""Return $\mathrm{Tr}\!\big(\rho_G \exp(i \sum_j \alpha_j n_j)\, L_1 \cdots L_k\big)$ via exact bordered Pfaffian.
+    r"""Return $\mathrm{Tr}\!\big(\rho_G \exp(i \sum_j \alpha_j n_j)\, L_1 \cdots L_k\big)$ from the bordered Pfaffian.
 
-    Works identically for pure and thermal paired Gaussian states, even at
-    exact zero overlap $\langle \exp(i \boldsymbol{\alpha} \cdot \mathbf{n}) \rangle_G = 0$,
-    and stays smooth and $2\pi$-periodic for all real $\boldsymbol{\alpha}$
-    (certified through 3rd derivatives via `pfaffian.pf`).
+    Works for pure and thermal paired Gaussian states, also where
+    $\langle \exp(i \boldsymbol{\alpha} \cdot \mathbf{n}) \rangle_G = 0$, and is smooth and
+    $2\pi$-periodic for all real $\boldsymbol{\alpha}$. `Gamma` of shape `(..., 2N, 2N)`, `alpha` of
+    shape `(..., N)` and the rows of shape `(..., k, 2N)` may have leading batch axes.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
         Gamma_m, alpha, rows_majorana = _slice_fermion_majorana(
             Gamma_m, alpha, rows_majorana, active
         )
-    N = Gamma_m.shape[-1] // 2
     if rows_majorana is None or rows_majorana.shape[-2] == 0:
-        if Gamma_m.ndim == 2 and N > 0:
-            return _fast_twist_expect_0(Gamma_m, alpha)
-        B, _, perm_sign = twist_matrix(Gamma_m, alpha)
-        return perm_sign * _fast_pf(B)
+        return _twisted_norm(Gamma_m, alpha)
 
     B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
-
     L = jnp.asarray(rows_majorana, dtype=B.dtype)
     k = L.shape[-2]
     if k % 2 == 1:
-        return jnp.zeros((), dtype=B.dtype)
+        return jnp.zeros(jnp.broadcast_shapes(B.shape[:-2], L.shape[:-2]), dtype=B.dtype)
+    I_m_iG = jnp.eye(B.shape[-1], dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
+    P = s_vec[..., None] * (I_m_iG @ L.mT)
+    W = jnp.triu(L @ I_m_iG @ L.mT, 1)
 
-    I_m_iG = jnp.eye(2 * N, dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
-    P = s_vec[:, None] * (I_m_iG @ L.T)
-    W_full = L @ I_m_iG @ L.T
-    W_u = jnp.triu(W_full, 1)
-    W = W_u - W_u.T
-    if k == 2 and B.ndim == 2:
-        pf_B, G_B = _fast_pf_and_adjugate(B)
-        return perm_sign * (W[0, 1] * pf_B + P[:, 0] @ (G_B @ P[:, 1]))
-    if k >= 4 and B.ndim == 2:
-        upper = jnp.triu(B, 1)
-        B_skew = upper - upper.mT
-        is_blk = jax.lax.stop_gradient(_is_block_offdiag(B_skew))
-        m = B_skew.shape[-1] // 2
-        K = B_skew[:m, m:]
-        det_K, K_inv = jax.lax.stop_gradient(_fermix_det(K, return_inv=True))
-        ok = is_blk & jax.lax.stop_gradient(_is_well_cond(K, det_K, K_inv))
+    def border(value, inverse, P, W):
+        # Pf(B) times the Pfaffian of the Schur complement, of which the upper triangle is read.
+        S = W + P.mT @ inverse @ P
+        return value * (pf_small(S) if k <= 8 else pf(S))
 
-        def _schur(args):
-            b_s, p_m, w_m, dk, ki = args
-            blk_sign = jnp.asarray(-1.0 if ((m * (m - 1)) // 2) % 2 else 1.0, dtype=b_s.real.dtype)
-            val0 = jnp.where(ok, (blk_sign * dk).astype(b_s.dtype), jnp.zeros((), dtype=b_s.dtype))
-            ki_s = jnp.where(ok, ki, jnp.zeros_like(ki))
-            z = jnp.zeros((m, m), dtype=b_s.dtype)
-            B_inv0 = jnp.block([[z, -ki_s.T], [ki_s, z]])
-            pf_b, B_inv = _pf_inv_from_precomp(b_s, val0, B_inv0)
-            return perm_sign * pf_b * pf(w_m + p_m.T @ B_inv @ p_m)
-
-        def _full_border(args):
-            b_s, p_m, w_m, _, _ = args
-            M_border = jnp.block([[b_s, p_m], [-p_m.T, w_m]])
-            return perm_sign * pf(M_border)
-
-        return jax.lax.cond(ok, _schur, _full_border, (B_skew, P, W, det_K, K_inv))
-
-    M_border = jnp.block([[B, P], [-P.T, W]])
-    return perm_sign * pf(M_border)
+    return perm_sign * minor_sum(_factorize(B), border, P, W, ndims=(2, 2), degree=k // 2, skew=True)
 
 
+@functools.partial(jax.jit, static_argnames=("is_majorana", "return_expect"))
 def fermion_twisted_2pt(
     Gamma: Array,
     alpha: Array,
@@ -338,8 +247,6 @@ def fermion_twisted_2pt(
 ) -> Array | tuple[Array, Array]:
     r"""Batched division-free 2-point table $\mathrm{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
 
-    Uses `pfaffian.pf_and_adjugate` (division-free even when $\mathrm{Pf}(B) = 0$ with
-    $\mathrm{corank}\, \le 2$, and certified through 2nd derivatives).
     `rows_left` has shape `(..., m1, 2*N)` or `(2*N,)`;
     `rows_right` has shape `(..., m2, 2*N)` or `(2*N,)`.
     When `return_expect=True`, returns `(p_val, out)` from the same single Pfaffian pass.
@@ -352,7 +259,7 @@ def fermion_twisted_2pt(
 
     N = Gamma_m.shape[-1] // 2
     B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
-    pf_B, G_B = _fast_pf_and_adjugate(B) if B.ndim == 2 else pf_and_adjugate(B)
+    pf_B, G_B = adjugate(_factorize(B), skew=True)
     I_m_iG = jnp.eye(2 * N, dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
 
     L1 = jnp.asarray(rows_left, dtype=B.dtype)
@@ -373,6 +280,7 @@ def fermion_twisted_2pt(
     return res
 
 
+@functools.partial(jax.jit, static_argnames=("is_majorana", "return_adjugate"))
 def fermion_parity_2pt(
     Gamma: Array,
     subset: Array | tuple[int, ...] | list[int],
@@ -381,13 +289,12 @@ def fermion_parity_2pt(
     *,
     is_majorana: bool = True,
     return_adjugate: bool = False,
-) -> tuple[Array, Array] | tuple[Array, Array, Array, float]:
+) -> tuple[Array, Array] | tuple[Array, Array, Array, Array]:
     r"""Exact reduced $2|S| \times 2|S|$ real-skew $(\langle P_S \rangle_G, \langle P_S L_a R_b \rangle_G)$ for $P_S = \exp(i\pi \sum_{j \in S} n_j)$.
 
-    Reduces the core Pfaffian and adjugate from $4N \times 4N$ complex to $2|S| \times 2|S|$ real
-    (and further to $|S| \times |S|$ real LU — with division-free SVD fallback at singular
-    overlaps — whenever $\Gamma_{m, SS}$ is block-off-diagonal), exact and smooth through
-    singular $\langle P_S \rangle_G = 0$ for pure and thermal states.
+    Reduces the core Pfaffian and adjugate from $4N \times 4N$ complex to $2|S| \times 2|S|$ real,
+    and further to an $|S| \times |S|$ real inverse where $\Gamma_{m, SS}$ is block-off-diagonal.
+    Exact and smooth also where $\langle P_S \rangle_G = 0$, for pure and thermal states.
 
     When `return_adjugate=True`, returns `(p_val, out, G_S, sign_S)` exposing the reduced
     real Pfaffian adjugate `G_S` and permutation sign `sign_S` for zero-extra-Pfaffian reuse.
@@ -398,7 +305,7 @@ def fermion_parity_2pt(
     s = idx_m.shape[0]
     idx_2 = blocked_indices(N, idx_m)
     A_S = Gamma_m[idx_2][:, idx_2]  # real 2|S|×2|S| skew matrix
-    pf_S, G_S = _fast_pf_and_adjugate(A_S)
+    pf_S, G_S = adjugate(_factorize(A_S), skew=True)
     sign_S = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
     p_val = sign_S * pf_S
 
@@ -422,6 +329,7 @@ def fermion_parity_2pt(
     return p_val, res
 
 
+@functools.partial(jax.jit, static_argnames="is_majorana")
 def fermion_twisted_2pt_pair(
     Gamma: Array,
     alpha: Array,
@@ -440,7 +348,7 @@ def fermion_twisted_2pt_pair(
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
     B_p, s_p, perm_sign = twist_matrix(Gamma_m, alpha)
-    pf_p, G_p = _fast_pf_and_adjugate(B_p)
+    pf_p, G_p = adjugate(_factorize(B_p), skew=True)
     D = jnp.concatenate([-jnp.ones(N, dtype=Gamma_m.dtype), jnp.ones(N, dtype=Gamma_m.dtype)])
     pf_m = jnp.conj(pf_p)
     G_m = -(D[:, None] * jnp.conj(G_p) * D[None, :])
@@ -474,6 +382,7 @@ def fermion_twisted_2pt_pair(
     return p_p, out_p, p_m, out_m
 
 
+@functools.partial(jax.jit, static_argnames="is_majorana")
 def fermion_parity_expect(
     Gamma: Array,
     subset: Array | tuple[int, ...] | list[int] | None = None,
@@ -481,12 +390,11 @@ def fermion_parity_expect(
     *,
     is_majorana: bool = True,
 ) -> Array:
-    r"""Exact real-Householder fast path for fermion parity $\exp(i\pi \sum_{j \in S} n_j)$.
+    r"""Expectation of the fermion parity $\exp(i\pi \sum_{j \in S} n_j)$ from a real Pfaffian.
 
     Since $\exp(i\pi n_j) = 1 - 2 n_j = -i a_{1j} a_{2j}$, the parity expectation on subset
     $S$ (with $s = |S|$) reduces directly to the real skew Pfaffian
-    $(-1)^{s(s+1)/2} \mathrm{Pf}(\Gamma_{m, SS})$ when there are no extra insertions
-    (using LAPACK real Householder on CPU).
+    $(-1)^{s(s+1)/2} \mathrm{Pf}(\Gamma_{m, SS})$ when there are no extra insertions.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
@@ -501,7 +409,7 @@ def fermion_parity_expect(
         # (-i)^s (-i)^s = (-1)^s from exp(i pi n_j) = -i a_{1j} a_{2j} and <a_p a_q> = -i Gamma_m[p, q],
         # giving overall sign (-1)^{s(s+1)/2} (equals +1 at vacuum where Gamma_m = [[0, -I], [I, 0]]).
         sign = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
-        return sign * _fast_pf(Gm_s)
+        return sign * _pf(Gm_s) if s else jnp.ones((), dtype=Gm_s.dtype)
 
     alpha = jnp.zeros(N, dtype=jnp.result_type(Gamma_m, 0.0)).at[idx_m].set(jnp.pi)
     return fermion_twisted_expect(Gamma_m, alpha, rows_majorana, is_majorana=True)
@@ -577,9 +485,8 @@ def twisted_pair_products(
     $$
 
     With $w_k=0$, $s_k=1$ a pair is omitted. With $w_k=s_k=1$ and forms $(i a_{1},a_{2})$
-    the factor is $2n$. The Schur complement of the twisted matrix is shared by all
-    products. If any $|\langle e^{i\alpha\cdot n}\rangle|<10^{-8}$ use bordered Pfaffians,
-    which need no division.
+    the factor is $2n$. All products share the inverse of the twisted matrix. They are also
+    right where $\langle e^{i\alpha\cdot n}\rangle=0$, see `pfaffian.minor_sum`.
 
     Parameters
     ----------
@@ -616,33 +523,13 @@ def twisted_pair_products(
     units = jnp.zeros((M, 2 * K, 2 * K), dtype=w.dtype)
     units = units.at[:, 2 * jnp.arange(K), 2 * jnp.arange(K) + 1].set(jnp.broadcast_to(shift, (M, K)))
 
-    def prepare(a):
-        B, scale, sign = twist_matrix(Gamma_m, a)
-        B = jnp.triu(B, 1)
-        B = B - B.T
-        return (B, scale, *pf_and_adjugate(B), jnp.asarray(sign))
+    B, scale, sign = twist_matrix(Gamma_m, alpha)
 
-    B, scale, weight, adjugate, sign = jax.vmap(prepare)(alpha)
-    regular = jax.lax.stop_gradient(jnp.abs(weight) > 1e-8)
-    Q = scale[:, None, :, None] * P
-
-    def product(S):
+    def products(value, inverse, P, W):
+        S = W + P.mT @ (inverse[..., None, :, :] @ P)
         S = S[..., select[:, :, None], select[:, None, :]] * (w[:, :, None] * w[:, None, :]) + units
-        S = jnp.triu(S, 1)
-        return S - S.mT
+        return value[..., None, None] * (pf_small(S) if 2 * K <= 8 else pf(S))
 
-    def schur(_):
-        inverse = jnp.where(regular, 1.0 / jnp.where(regular, weight, 1.0), 0.0)
-        S = product(W + inverse[:, None, None, None] * (Q.mT @ (adjugate[:, None] @ Q)))
-        return (sign * weight)[:, None, None] * (pf_small(S) if 2 * K <= 8 else pf(S))
-
-    def bordered(_):
-        side = jnp.moveaxis(Q[..., select] * w, -2, -3)
-        corner = product(W)
-        body = jnp.broadcast_to(B[:, None, None], (*side.shape[:-2], *B.shape[-2:]))
-        top = jnp.concatenate([body, side], axis=-1)
-        return sign[:, None, None] * pf(
-            jnp.concatenate([top, jnp.concatenate([-side.mT, corner], axis=-1)], axis=-2)
-        )
-
-    return jax.lax.cond(jnp.all(regular), schur, bordered, None)
+    return sign * minor_sum(
+        _factorize(B), products, scale[:, None, :, None] * P, W, ndims=(3, 3), degree=K, skew=True
+    )

@@ -30,7 +30,7 @@ import jax.numpy as jnp
 from jax.scipy.linalg import solve_triangular
 
 from ..gaussian import bosons
-from ..geometry.tangent import TangentGeometry, real_chart
+from ..geometry.tangent import TangentGeometry, eigh, real_chart
 from ..vqs import boson_fields, fermion_field
 
 
@@ -59,7 +59,7 @@ def definite_pencil(P, h):
     Pure; every entry is NaN when $h$ is not positive definite.
     """
     L = jnp.linalg.cholesky(h)
-    w, y = jnp.linalg.eigh(1j * (L.T @ P @ L))
+    w, y = eigh(1j * (L.T @ P @ L))
     return w, solve_triangular(L, y, trans="T", lower=True)
 
 

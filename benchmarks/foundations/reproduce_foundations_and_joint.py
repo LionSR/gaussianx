@@ -38,7 +38,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import fock, minimizers, operator, plotting
+from gaussianx import fock, minimizers, operator, plotting, solvers
 from gaussianx.gaussian import boson_twist, metaplectic as mp
 from gaussianx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
@@ -410,12 +410,7 @@ def compute_fig2_two_impurity_kondo(
             if (R % 2) in prev_by_parity:
                 seeds.append(prev_by_parity[R % 2])
 
-            best_res = None
-            for sd in seeds:
-                res = minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300)
-                if best_res is None or float(res.objective) < float(best_res.objective):
-                    best_res = res
-            assert best_res is not None
+            best_res = solvers.lowest(minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300) for sd in seeds)
             prev_by_parity[R % 2] = best_res.value
 
             obs = H.measure(best_res.value)

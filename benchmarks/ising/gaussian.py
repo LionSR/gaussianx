@@ -15,7 +15,9 @@ import tyro
 from jax import Array, nn
 from jax.scipy.special import xlogy
 
+from gaussianx import fock
 from gaussianx.models import ising
+from gaussianx.operator import SpinHamiltonian
 
 HERE = Path(__file__).parent
 CHECKED = (0.5, 1.0, 2.0, 4.0)  # β_R of the unconstrained L-BFGS checks
@@ -29,14 +31,16 @@ def grid() -> Array:
 
 def spin_matrices(L: int, J: float, h: float) -> dict[str, Array]:
     """H, Σ X/L, the bond average of ZZ and ∏ X on the 2^L spin states (Z basis)."""
-    states = jnp.arange(2**L)[:, None]
-    z = 1 - 2 * (states >> jnp.arange(L) & 1)
-    mx = jnp.zeros((2**L, 2**L)).at[states, states ^ (1 << jnp.arange(L))].add(1 / L)
-    zz = jnp.diag((z[:, 1:] * z[:, :-1]).mean(-1))
+
+    def dense(zz, x):
+        """Matrix of −zz Σ Z_i Z_{i+1} − x Σ X_i."""
+        chain = SpinHamiltonian.tfim_chain(L, zz, x, periodic=False)
+        return fock.to_dense(chain, fock.SpinFock(L))
+
     return {
-        "H": -h * L * mx - J * (L - 1) * zz,
-        "mx": mx,
-        "zz": zz,
+        "H": dense(J, h),
+        "mx": dense(0.0, -1 / L),
+        "zz": dense(-1 / (L - 1), 0.0),
         "parity": jnp.eye(2**L)[::-1],
     }
 

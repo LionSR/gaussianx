@@ -7,8 +7,9 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _x64():
-    with jax.enable_x64():
+def _full_precision():
+    """Double precision, and no TF32 products in the tests of single precision on newer GPUs."""
+    with jax.enable_x64(), jax.default_matmul_precision("highest"):
         yield
 
 

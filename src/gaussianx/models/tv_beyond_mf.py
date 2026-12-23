@@ -485,9 +485,8 @@ def solve_krylov_min_variance(
 ) -> dict[str, Any]:
     r"""Build exact $(S, H, H^2)$ on `U_basis` and solve $K_\Psi \mathbf{c} = \lambda S \mathbf{c}$ for $|\mu_\Psi\rangle$.
 
-    Uses Layer-2 `hamiltonian_squared_matrix` (division-free even at exact
-    orthogonality $S_{ab} = 0$) and canonical Löwdin orthogonalization with
-    eigenvalue cutoff `s_eig_cut`.
+    Uses Layer-2 `hamiltonian_squared_matrix`, which also holds between orthogonal
+    states, and canonical Löwdin orthogonalization with eigenvalue cutoff `s_eig_cut`.
     """
     S_np, H_np, H2_np = build_krylov_gram_matrices(U_basis, spec, chunk_size=chunk_size)
     return solve_krylov_from_matrices(S_np, H_np, H2_np, E_target=E_target, s_eig_cut=s_eig_cut)
@@ -498,12 +497,8 @@ def _krylov_m2_matrix_jit(U_basis: Array, eta_arr: Array) -> Array:
     N = U_basis.shape[1]
     h_1 = jnp.eye(N, dtype=jnp.float64)
     V_2 = 2.0 * (jnp.outer(eta_arr, eta_arr) - h_1)
-
-    def _pair_m2(Ua: Array, Ub: Array) -> Array:
-        tr = transition.slater_transition(Ua, Ub)
-        return transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
-
-    return jax.vmap(lambda Ua: jax.vmap(lambda Ub: _pair_m2(Ua, Ub))(U_basis))(U_basis)
+    tr = transition.slater_transition(U_basis[:, None], U_basis)
+    return transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
 
 
 def krylov_m2_matrix(U_basis: Array, eta: Array) -> np.ndarray:
@@ -728,14 +723,10 @@ def _krylov_sh_m2_matrices_jit(
     N = U_basis.shape[1]
     h_1 = jnp.eye(N, dtype=jnp.float64)
     V_2 = 2.0 * (jnp.outer(eta_arr, eta_arr) - h_1)
-
-    def _pair(Ua: Array, Ub: Array) -> tuple[Array, Array, Array]:
-        tr = transition.slater_transition(Ua, Ub)
-        h_val = transition.slater_1body(tr, h_kin) + transition.slater_2body_density(tr, V_int)
-        m2_val = transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
-        return tr.overlap, h_val, m2_val
-
-    return jax.vmap(lambda Ua: jax.vmap(lambda Ub: _pair(Ua, Ub))(U_basis))(U_basis)
+    tr = transition.slater_transition(U_basis[:, None], U_basis)
+    h_val = transition.slater_1body(tr, h_kin) + transition.slater_2body_density(tr, V_int)
+    m2_val = transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
+    return tr.overlap, h_val, m2_val
 
 
 def rgasampling_tv_exact_or_mcmc(

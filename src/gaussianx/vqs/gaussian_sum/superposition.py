@@ -19,7 +19,7 @@ import numpy as np
 from ..._state import gaussian_noise_like
 from ...gaussian import bosons, overlap
 from ...geometry import TangentGeometry, project_flow
-from ...geometry.tangent import tikhonov_inverse, tikhonov_solve
+from ...geometry.tangent import eigh, tikhonov_inverse, tikhonov_solve
 from .._base import PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
 from .branches import normalize_boson_ket, pairwise_batched, _stack_branches
@@ -292,7 +292,7 @@ def gaussian_sum_tdvp_rhs(
             )
     elif principle in ("lagrangian", "dirac_frenkel"):
         if reg > 0.0:
-            evals_g, V = jnp.linalg.eigh(g)
+            evals_g, V = eigh(g)
             f_inv = tikhonov_inverse(evals_g, reg)
             # Strictly skew-symmetric Omega = -F_2(g) w F_2(g) acting on -dE => +F_2(g) w F_2(g) dE.
             u = V @ (f_inv * (V.T @ dE))

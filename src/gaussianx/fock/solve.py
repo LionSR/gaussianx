@@ -1,6 +1,6 @@
 r"""Exact diagonalization, Krylov time evolution, expectation values, and entanglement entropy (`gaussianx.fock`).
 
-Automatically dispatches between dense `jnp.linalg.eigh` ($D \le \text{dense\_threshold}$)
+Automatically dispatches between dense `geometry.eigh` ($D \le \text{dense\_threshold}$)
 and the matrix-free `geometry.krylov` routines for larger spaces: `eigsh` (SciPy or CuPy)
 and `krylov_expm_multiply`.
 """
@@ -20,6 +20,7 @@ import numpy as np
 
 from .. import dynamics
 from ..gaussian import fermions
+from ..geometry import tangent
 from ..geometry.krylov import eigsh, krylov_expm_multiply
 from ..vqs.exact_sector import SpinSectorSpace
 from .compile import FockOperator
@@ -46,14 +47,14 @@ def _op_dim_and_matvec(H: FockOperator | Array) -> tuple[int, Any, Array | None,
 def eigh(H: FockOperator | Array) -> tuple[Array, Array]:
     r"""Full Hermitian eigendecomposition `(evals, evecs)` of `H`.
 
-    Symmetrizes `0.5 * (M + M^\dagger)` before calling `jnp.linalg.eigh`.
+    Symmetrizes `0.5 * (M + M^\dagger)` before calling `geometry.eigh`.
     Returns eigenvalues `(D,)` in ascending order and column eigenvectors `(D, D)`.
     """
     M = H.to_dense() if isinstance(H, FockOperator) else jnp.asarray(H)
     if M.ndim != 2 or M.shape[0] != M.shape[1]:
         raise ValueError(f"eigh expects a square operator, got shape {M.shape}.")
     H_herm = 0.5 * (M + M.conj().T)
-    return jnp.linalg.eigh(H_herm)
+    return tangent.eigh(H_herm)
 
 
 def expm_herm(H: FockOperator | Array, coeff: complex | float | Array = 1.0) -> Array:

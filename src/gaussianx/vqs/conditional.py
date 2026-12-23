@@ -66,6 +66,7 @@ from ..transformations.coordinates import pullback_log_kernel
 
 __all__ = [
     "Amplitude",
+    "Between",
     "BoseGibbs",
     "Conditional",
     "FermiGibbs",
@@ -74,6 +75,7 @@ __all__ = [
     "SlaterTarget",
     "Transformed",
     "UniformAngles",
+    "is_pure",
     "kernel_ratio",
     "pure_metric",
 ]
@@ -502,8 +504,62 @@ class Conditional:
 
         jacobian, mixed, left, right = jax.vmap(parts)(x)
         weights = jnp.full(len(left), 1 / len(left)) if weights is None else weights / jnp.sum(weights)
-        second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed, jacobian, optimize=True)
-        return (second - jnp.outer(weights @ left, weights @ right)).real
+        second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed.real, jacobian, optimize=True)
+        return second - jnp.outer(weights @ left, weights @ right).real
+
+
+def is_pure(state: Any) -> bool:
+    """Whether `state` is an `Amplitude`, or a `Conditional` of an `Amplitude` and a target without parameters."""
+    if isinstance(state, Conditional):
+        return isinstance(state.control, Amplitude) and not jax.tree.leaves(state.target)
+    return isinstance(state, Amplitude)
+
+
+@_state
+class Between:
+    r"""The kernel $K(y,x)=|\Psi(y)\rangle\langle\Psi'(x)|$ of two pure states of the same kind.
+
+    The operators of `gaussianx.operator.local` evaluate it like any state. Their local value is then
+    $\langle\Psi'(x)|(O\Psi)(x)\rangle/\langle\Psi'(x)|\Psi(x)\rangle$, and its derivative in the parameters of the `bra`
+    $\Psi'$ never passes through the derivatives in $x$ that $O$ contains.
+    """
+
+    bra: Any
+    ket: Any
+
+    @property
+    def control(self) -> "Between":
+        """The control registers of both states."""
+        return Between(self.bra.control, self.ket.control)
+
+    def _registers(self, y: Array, x: Array) -> tuple[Any, Any, Any]:
+        """The target, and its parameters in the ket at `y` and in the bra at `x`."""
+        return self.ket.target, self.ket.map(self.ket.params, y), self.bra.map(self.bra.params, x)
+
+    def log_kernel(self, y: Array, x: Array) -> Array:
+        r"""$\ln K(y,x)$."""
+        if isinstance(self.ket, Amplitude):
+            return self.ket.log_psi(self.ket.params, y) + jnp.conj(self.bra.log_psi(self.bra.params, x) + 0j)
+        target, a, b = self._registers(y, x)
+        return self.control.log_kernel(y, x) + target.log_overlap(a, b)
+
+    def kernel_ratio(self, y: Array, x: Array) -> Array:
+        """$K(y,x)/K(x,x)$, where the control of the bra cancels."""
+        if isinstance(self.ket, Amplitude):
+            return kernel_ratio(self.ket, y, x)
+        target, a, b = self._registers(y, x)
+        overlap = _overlap_ratio(target, a, b) / _overlap_ratio(target, self.ket.map(self.ket.params, x), b)
+        return kernel_ratio(self.ket.control, y, x) * overlap
+
+    def moments(self, y: Array, x: Array) -> Any:
+        """Moments of the target between the two states, divided by their overlap."""
+        if isinstance(self.ket, Amplitude):
+            return {}
+        return self.ket.target.moments(*self._registers(y, x)[1:])
+
+    def transition(self, y: Array, x: Array) -> Any:
+        """Ordered target products between the two states, without the control kernel."""
+        return self.ket.target.transition(*self._registers(y, x)[1:])
 
 
 @partial(jax.jit, static_argnames="chunk")
@@ -515,7 +571,7 @@ def pure_metric(state: Conditional, x: Any, chunk: int | None = None) -> Array:
     `x` are samples of the state, of which `chunk` are treated together. Rows and columns follow
     `jax.flatten_util.ravel_pytree(state)`.
     """
-    if not isinstance(state.control, Amplitude) or jax.tree.leaves(state.target):
+    if not (isinstance(state, Conditional) and is_pure(state)):
         raise TypeError("The metric needs a pure state: an Amplitude as control and a target without parameters.")
     if any(jnp.iscomplexobj(v) for v in jax.tree.leaves(state)):
         raise TypeError("The parameters must be real; store real and imaginary parts separately.")

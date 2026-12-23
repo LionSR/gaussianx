@@ -464,7 +464,7 @@ def test_metric_of_a_pure_state_in_all_parameters():
     slopes = jnp.asarray(np.random.default_rng(2).normal(size=(2, 2, 4, 4)) @ np.array([[1, 0], [1j, 0], [0, 1], [0, 1j]]))
 
     def frame(p, n):
-        return jnp.linalg.qr(start + jnp.einsum("a,b,abij->ij", p, 0.5 + n, slopes))[0]
+        return jnp.linalg.qr(start + jnp.tensordot(jnp.outer(p, 0.5 + n), slopes))[0]
 
     log_psi = lambda q, n: 1j * (q[0] * n[0] + q[1] * n[0] * n[1])
     state = cd.Conditional(cd.Amplitude(jnp.array([0.3, 0.2]), log_psi), cd.SlaterTarget(), jnp.array([0.4, -0.3]), frame)
@@ -481,3 +481,25 @@ def test_metric_of_a_pure_state_in_all_parameters():
     psi, J = psi[0] + 1j * psi[1], J[0] + 1j * J[1]
     exact = (J.conj().T @ J - jnp.outer((psi.conj() @ J).conj(), psi.conj() @ J)).real
     np.testing.assert_allclose(cd.pure_metric(state, x, 2), exact, atol=1e-12)
+
+
+def test_gradient_of_a_pure_state_has_no_noise_in_an_eigenstate():
+    """A fermion on a link with an angle: the exact mean, and one sample at the ground state without hopping."""
+    phase = lambda q, s: jnp.stack((jnp.cos(q[0]), jnp.exp(1j * q[1] * jnp.sin(s[0])) * jnp.sin(q[0])))[:, None]
+    log_psi = lambda q, s: q[0] * jnp.cos(s[0]) + 1j * q[1] * jnp.sin(s[0])
+
+    def matter(t):
+        return lambda s, m: -t * (jnp.exp(1j * s[0]) * m["G"][0, 1] + jnp.exp(-1j * s[0]) * m["G"][1, 0]) - m["G"][0, 0]
+
+    x = 2 * jnp.pi * jnp.arange(64.0)[:, None] / 64
+    start = cd.Conditional(cd.Amplitude(jnp.array([0.0, 0.3]), log_psi), cd.SlaterTarget(), jnp.array([0.5, 0.7]), phase)
+    H = local.Kinetic(jnp.array([0.7])), local.Diagonal(matter(1.1), hermitian=True)
+    # |psi|^2 is uniform on the grid, so the average over it is exact.
+    exact = jax.grad(objective)(start, H, x)
+    gradient = energy_gradient(start, H, x, chunk=16)[1]
+    jax.tree.map(lambda a, b: np.testing.assert_allclose(a, b, atol=1e-12), gradient, exact)
+
+    ground = cd.Conditional(cd.Amplitude(jnp.zeros(2), log_psi), cd.SlaterTarget(), jnp.zeros(2), phase)
+    H = local.Kinetic(jnp.array([0.7])), local.Diagonal(matter(0.0), hermitian=True)
+    for leaf in jax.tree.leaves(energy_gradient(ground, H, x[3:4])[1]):
+        np.testing.assert_allclose(leaf, 0, atol=1e-12)

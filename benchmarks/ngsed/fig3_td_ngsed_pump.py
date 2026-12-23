@@ -29,6 +29,35 @@ from clusters import CLUSTERS, evolve_td_ngsed, ngsed_observables, solve_ngsed_g
 OUT_DIR = Path(__file__).resolve().parent
 
 
+OBSERVABLES = ("E_per_site", "N_pi", "S_pi", "P_s", "P_d", "P_d_bare", "P_d_dq", "xi_d", "n_ph")
+
+
+def pump_rows(labels, lat, state, *, U, omega, g, A0, Omega, dt, n_steps) -> list[dict]:
+    """Evolve from t = -7.5 through a Gaussian pulse with sigma = 2.5 around t = 0.
+
+    Returns one row of observables every fifth step; every row starts with `labels`.
+    """
+    A_fn = gaussian_peierls_pulse(A0=A0, Omega=Omega, sigma=2.5, t0=0.0)
+    smallest_q = jnp.asarray(lat.smallest_q_indices, dtype=jnp.int32)
+
+    def observe(t, st):
+        A_vec = A_fn(t)
+        o = ngsed_observables(lat, st, U=U, omega=omega, g=g, A_vec=A_vec)
+        o["P_d_dq"] = jnp.mean(o["P_d_k"][smallest_q])
+        return A_vec[0] * math.sqrt(2.0), *(o[name] for name in OBSERVABLES)
+
+    _, ts, trace = evolve_td_ngsed(
+        lat, state, U=U, omega=omega, g=g, A_fn=A_fn, t0=-7.5, dt=dt, n_steps=n_steps, stride=5,
+        observe=observe, gl4_iters=5,
+    )
+    run = labels | {
+        "N": lat.n_sites, "n_up": state.n_up, "n_dn": state.n_dn,
+        "U": U, "omega": omega, "g": g, "A0": A0, "Omega": Omega,
+    }
+    table = np.stack([np.asarray(x) for x in (ts, *trace)], axis=1)
+    return [run | dict(zip(("t", "A_t", *OBSERVABLES), map(float, row))) for row in table]
+
+
 def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     t_start = time.perf_counter()
     lat = CLUSTERS[lattice_name]()
@@ -42,73 +71,11 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     t0_w = time.perf_counter()
     n_half = N // 2
     U_f5, om_f5, g_f5 = 8.0, 5.0, 1.0
-    A0_f5, Om_f5, sig_f5 = 0.4, 5.0, 2.5
-    t_init_f5 = -7.5
-    dt_f5 = 0.02
-    n_steps_f5 = 1250  # t ∈ [-7.5, 17.5]
-    stride_f5 = 5
-
     st_f5 = solve_ngsed_ground(lat, n_half, n_half, U=U_f5, omega=om_f5, g=g_f5, multi_start=True)
-    A_fn_f5 = gaussian_peierls_pulse(A0=A0_f5, Omega=Om_f5, sigma=sig_f5, t0=0.0)
-
-    def obs_f5(t_val, st):
-        A_v = A_fn_f5(t_val)
-        o = ngsed_observables(lat, st, U=U_f5, omega=om_f5, g=g_f5, A_vec=A_v)
-        sq_idx = jnp.asarray(lat.smallest_q_indices, dtype=jnp.int32)
-        return (
-            o["E_per_site"],
-            o["N_pi"],
-            o["S_pi"],
-            o["P_s"],
-            o["P_d"],
-            o["P_d_bare"],
-            jnp.mean(o["P_d_k"][sq_idx]),
-            o["xi_d"],
-            o["n_ph"],
-            A_v[0] * math.sqrt(2.0),
-        )
-
-    _, ts_f5, tr_f5 = evolve_td_ngsed(
-        lat,
-        st_f5,
-        U=U_f5,
-        omega=om_f5,
-        g=g_f5,
-        A_fn=A_fn_f5,
-        t0=t_init_f5,
-        dt=dt_f5,
-        n_steps=n_steps_f5,
-        stride=stride_f5,
-        observe=obs_f5,
-        gl4_iters=5,
+    rows += pump_rows(
+        {"panel": "a_fig5_benchmark", "lattice": lattice_name}, lat, st_f5,
+        U=U_f5, omega=om_f5, g=g_f5, A0=0.4, Omega=5.0, dt=0.02, n_steps=1250,
     )
-    arrs_f5 = [np.asarray(x) for x in tr_f5]
-    for i, tv in enumerate(np.asarray(ts_f5)):
-        rows.append(
-            {
-                "panel": "a_fig5_benchmark",
-                "lattice": lattice_name,
-                "N": N,
-                "n_up": n_half,
-                "n_dn": n_half,
-                "U": U_f5,
-                "omega": om_f5,
-                "g": g_f5,
-                "A0": A0_f5,
-                "Omega": Om_f5,
-                "t": float(tv),
-                "A_t": float(arrs_f5[9][i]),
-                "E_per_site": float(arrs_f5[0][i]),
-                "N_pi": float(arrs_f5[1][i]),
-                "S_pi": float(arrs_f5[2][i]),
-                "P_s": float(arrs_f5[3][i]),
-                "P_d": float(arrs_f5[4][i]),
-                "P_d_bare": float(arrs_f5[5][i]),
-                "P_d_dq": float(arrs_f5[6][i]),
-                "xi_d": float(arrs_f5[7][i]),
-                "n_ph": float(arrs_f5[8][i]),
-            }
-        )
     print(f"[fig3] Panel (a) 2101.03495 Fig. 5 ({lattice_name}) done in {time.perf_counter() - t0_w:.2f}s", flush=True)
 
     # Undriven A_0 = 0 exact energy conservation check (nontrivial U=6 -> 8 quench on 8-site tilted)
@@ -249,76 +216,16 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
         ("freq", 0.5, 2.0),
         ("freq", 0.5, 8.0),
     ]
-    dt_dp = 0.025
-    n_steps_dp = 1000  # t ∈ [-7.5, 17.5]
-    stride_dp = 5
-
     for sweep_tag, A0_p, Om_p in pump_cases:
-        A_fn_p = gaussian_peierls_pulse(A0=A0_p, Omega=Om_p, sigma=2.5, t0=0.0)
-
-        def obs_dp(t_val, st):
-            A_v = A_fn_p(t_val)
-            o = ngsed_observables(lat, st, U=U_dp, omega=om_dp, g=g_dp, A_vec=A_v)
-            sq_idx = jnp.asarray(lat.smallest_q_indices, dtype=jnp.int32)
-            return (
-                o["E_per_site"],
-                o["N_pi"],
-                o["S_pi"],
-                o["P_s"],
-                o["P_d"],
-                o["P_d_bare"],
-                jnp.mean(o["P_d_k"][sq_idx]),
-                o["xi_d"],
-                o["n_ph"],
-                A_v[0] * math.sqrt(2.0),
-            )
-
-        _, ts_p, tr_p = evolve_td_ngsed(
-            lat,
-            st_dp0,
-            U=U_dp,
-            omega=om_dp,
-            g=g_dp,
-            A_fn=A_fn_p,
-            t0=-7.5,
-            dt=dt_dp,
-            n_steps=n_steps_dp,
-            stride=stride_dp,
-            observe=obs_dp,
-            gl4_iters=5,
+        run = pump_rows(
+            {"panel": f"bcd_doped_{sweep_tag}", "lattice": lattice_name}, lat, st_dp0,
+            U=U_dp, omega=om_dp, g=g_dp, A0=A0_p, Omega=Om_p, dt=0.025, n_steps=1000,
         )
-        arrs_p = [np.asarray(x) for x in tr_p]
-        for i, tv in enumerate(np.asarray(ts_p)):
-            rows.append(
-                {
-                    "panel": f"bcd_doped_{sweep_tag}",
-                    "lattice": lattice_name,
-                    "N": N,
-                    "n_up": n_dop,
-                    "n_dn": n_dop,
-                    "U": U_dp,
-                    "omega": om_dp,
-                    "g": g_dp,
-                    "A0": A0_p,
-                    "Omega": Om_p,
-                    "t": float(tv),
-                    "A_t": float(arrs_p[9][i]),
-                    "E_per_site": float(arrs_p[0][i]),
-                    "N_pi": float(arrs_p[1][i]),
-                    "S_pi": float(arrs_p[2][i]),
-                    "P_s": float(arrs_p[3][i]),
-                    "P_d": float(arrs_p[4][i]),
-                    "P_d_bare": float(arrs_p[5][i]),
-                    "P_d_dq": float(arrs_p[6][i]),
-                    "xi_d": float(arrs_p[7][i]),
-                    "n_ph": float(arrs_p[8][i]),
-                }
-            )
+        rows += run
+        N_pi, P_d, xi_d = ([r[name] for r in run] for name in ("N_pi", "P_d", "xi_d"))
         print(
-            f"[fig3] Doped pump (A0={A0_p}, Ω={Om_p}): "
-            f"N_pi {arrs_p[1][0]:.3f}->{arrs_p[1].min():.3f}, "
-            f"P_d {arrs_p[4][0]:.3f}->{arrs_p[4].max():.3f}, "
-            f"xi_d {arrs_p[7][0]:.3f}->{arrs_p[7].min():.3f}",
+            f"[fig3] Doped pump (A0={A0_p}, Ω={Om_p}): N_pi {N_pi[0]:.3f}->{min(N_pi):.3f}, "
+            f"P_d {P_d[0]:.3f}->{max(P_d):.3f}, xi_d {xi_d[0]:.3f}->{min(xi_d):.3f}",
             flush=True,
         )
 
