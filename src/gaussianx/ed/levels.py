@@ -342,29 +342,13 @@ def _sample_sector(problem: Problem, sector: Sector, *, vectors: int, steps: int
     return _concatenate(sampled)
 
 
-def _sectors(problem: Problem) -> Iterator[tuple[Sector, Sector | None]]:
-    """The sectors of fixed numbers of the whole Hilbert space, each with the one that the spin flip maps it to."""
-    n = problem.lattice.n_sites
-    if isinstance(problem.model, Hubbard):
-        for n_dn, n_up in product(range(n + 1), repeat=2):
-            if n_dn <= n_up:
-                yield Sector(n_dn=n_dn, n_up=n_up), None if n_dn == n_up else Sector(n_dn=n_up, n_up=n_dn)
-    elif isinstance(problem.model, SpinlessTV):
-        for k in range(n + 1):
-            yield Sector(n=k), None
-    else:
-        for up in range((n + 1) // 2, n + 1):
-            sz = up - n / 2
-            yield Sector(sz=sz), Sector(sz=-sz) if sz else None
-
-
 def _of_every_sector(problem: Problem, solve: Callable[[Sector], dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
     """The arrays `solve` returns for the sector of `problem`, or for every sector of the whole Hilbert space."""
     numbers = problem.model.numbers
     if problem.sector != Sector() or not numbers:
         return solve(problem.sector)
     parts = []
-    for sector, mirrored in _sectors(problem):
+    for sector, mirrored in problem.sectors():
         levels = solve(sector)
         for s in filter(None, (sector, mirrored)):
             parts.append(levels | {k: np.full(len(levels["energy"]), getattr(s, k)) for k in numbers})
@@ -486,8 +470,10 @@ def ftlm(
     where $E_{rj}$ and $\psi_{rj}$ are the Ritz values and vectors after `steps` Lanczos steps from
     $|r\rangle$. Each of them is stored as a level with the multiplicity
     $D |\langle r | \psi_{rj} \rangle|^2 / R$, which is not an integer, and with the index of its random vector
-    in `sample`. `Result.thermal` then also returns standard errors. Small blocks are diagonalized
-    in full. The method is reviewed by Prelovšek and Bonča ([arXiv:1111.5931](https://arxiv.org/abs/1111.5931)).
+    in `sample`. `Result.thermal` then also returns standard errors. They are estimated from only
+    `vectors` samples, so a deviation divided by its error follows roughly Student's $t$ distribution
+    with `vectors - 1` degrees of freedom. Small blocks are diagonalized in full. The method is
+    reviewed by Prelovšek and Bonča ([arXiv:1111.5931](https://arxiv.org/abs/1111.5931)).
     The exact states, which make low temperatures accurate, are those of the orthogonalized method
     of Morita and Tohyama ([arXiv:1911.09266](https://arxiv.org/abs/1911.09266)).
 

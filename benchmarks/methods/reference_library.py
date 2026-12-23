@@ -19,10 +19,12 @@ from collections.abc import Iterable
 from itertools import product
 
 from gaussianx import ed
-from gaussianx.experiment import Config, run_cli
+from gaussianx.experiment import Config, replace, run_cli
 from gaussianx.reference import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV, lookup
 
 chain, square, triangular, tilted = Lattice.chain, Lattice.square, Lattice.triangular, Lattice.tilted
+# Couplings of the experiment on triangular lattices, arXiv:2212.13983.
+TRIANGULAR = [Hubbard(U=U, tp=tp) for tp, U in {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}.items()]
 
 
 def both(shapes: Iterable[tuple[int, ...]]) -> list[Lattice]:
@@ -50,7 +52,7 @@ def problems() -> list[Problem]:
     levels(exchange, [*both([(2, 2), (3, 3), (2, 4), (4, 4)]), *clusters, tilted((3, 3), (3, -3)), tilted((4, 2), (-2, 4))])
     levels([Heisenberg(J2=x) for x in (0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 1)], both([(4, 4)]))
     levels([Heisenberg(Jc=x) for x in (0.5, 1)], both([(3, 3), (4, 4)]))
-    levels([Heisenberg(J2=1)], triangles)
+    levels([Heisenberg(J2=1)], [*triangles, triangular(6, 3)])
     for lattice in (square(6, 4), tilted((5, 1), (-1, 5))):
         out.extend(Problem(model=Heisenberg(J2=x), lattice=lattice, sector=Sector(sz=0)) for x in (0, 0.5))
 
@@ -64,10 +66,8 @@ def problems() -> list[Problem]:
     small = both([(n,) for n in range(2, 9)] + [(2, 2), (2, 3), (2, 4), (3, 3)])
     levels([*repulsive, Hubbard(U=-4), Hubbard(U=8, tp=-0.25)], [*small, *clusters, chain(10)])
     levels([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], [triangular(3, 3)])
-    # Couplings of three experiments: arXiv:2412.17801 and arXiv:2502.00095 on square, arXiv:2212.13983 on triangular lattices.
-    levels([Hubbard(U=U) for U in (6.5, 8.3)], clusters)
-    measured = {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}
-    levels([Hubbard(U=U, tp=tp) for tp, U in measured.items()], [tilted(a, (3, 1), "triangular") for a in ((2, -2), (-1, 3))])
+    levels([Hubbard(U=U) for U in (6.5, 8.3)], clusters)  # the experiments of arXiv:2412.17801 and arXiv:2502.00095
+    levels(TRIANGULAR, [tilted(a, (3, 1), "triangular") for a in ((2, -2), (-1, 3))])
     for lattice in (chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open")):
         ground([Hubbard(U=U) for U in (2, 4, 6, 8, 12)], lattice, [(k, k) for k in range(2, 7)] + [(5, 6)])
     ground([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], triangular(4, 3), [(6, 6)])
@@ -80,12 +80,24 @@ def problems() -> list[Problem]:
 
 def sampled() -> list[Problem]:
     """Every sector of the ensembles that are too large for all levels, and the ensembles themselves."""
-    pairs = [(n_dn, n_up) for n_up in range(17) for n_dn in range(n_up + 1)]
-    sectors = [*(Sector(n_dn=n_dn, n_up=n_up) for n_dn, n_up in pairs), Sector()]
-    return [
-        Problem(model=Hubbard(U=U), lattice=square(4, 4), sector=s, target="thermal")
-        for s, U in product(sectors, (4, 8, 2, 6, 12, 1, 10))
-    ]
+    out: list[Problem] = []
+
+    def ensembles(models: Iterable[Model], *lattices: Lattice) -> None:
+        for m, x in product(models, lattices):
+            whole = Problem(model=m, lattice=x, target="thermal")
+            out.extend(replace(whole, sector=s) for s, _ in whole.sectors())
+            if whole.model.numbers:
+                out.append(whole)
+
+    ensembles([*(Hubbard(U=U) for U in (4, 8, 2, 6, 12, 1, 10, 6.5, 8.3)), Hubbard(U=8, tp=-0.25)], square(4, 4))
+    ensembles(TRIANGULAR, triangular(4, 4))
+    ensembles([Hubbard(U=U) for U in (4, 8, 2, 6, 12)], chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open"))
+    wide = [square(6, 4), tilted((5, 1), (-1, 5))]
+    ensembles([Heisenberg(), Heisenberg(J2=0.5), Heisenberg(delta=0)], *wide)
+    ensembles([Heisenberg(J2=0.5)], chain(24))
+    ensembles([Heisenberg(J2=x, Jc=y) for x, y in ((0, 0), (0.5, 0), (0, 0.5), (0, 1))], square(5, 4, "open"), square(5, 5, "open"))
+    ensembles([Ising(hx=1.05, hz=0.5, J=J) for J in (1, -1)], square(6, 4), square(5, 5), square(5, 4, "open"))
+    return out
 
 
 def groups() -> list[tuple[str, str, list[Problem]]]:

@@ -382,6 +382,19 @@ class Problem(_Key):
             return comb(n, int(up)) if up == int(up) >= 0 else 0
         return prod(comb(n, k) for k in (s.n_dn, s.n_up, s.n) if k is not None)
 
+    def sectors(self) -> list[tuple[Sector, Sector | None]]:
+        """The sectors of the whole Hilbert space up to the spin flip, each with its image if that is another sector, else `None`."""
+        n = self.lattice.n_sites
+        if not self.model.numbers:
+            return [(Sector(), None)]
+        if isinstance(self.model, SpinlessTV):
+            return [(Sector(n=k), None) for k in range(n + 1)]
+        if isinstance(self.model, Hubbard):
+            pairs = [(Sector(n_dn=a, n_up=b), Sector(n_dn=b, n_up=a)) for b in range(n + 1) for a in range(b + 1)]
+        else:
+            pairs = [(Sector(sz=k / 2), Sector(sz=-k / 2)) for k in range(n % 2, n + 1, 2)]
+        return [(sector, None if image == sector else image) for sector, image in pairs]
+
     def hamiltonian(self) -> Any:
         """The gaussianx operator, for a method to be compared with the stored results."""
         return self.model.hamiltonian(self.lattice)
