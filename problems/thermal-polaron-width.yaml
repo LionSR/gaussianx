@@ -1,0 +1,36 @@
+title: Why are the spectra of a Bose polaron in a warm gas broader than the ideal theory?
+statement: >-
+  Etrych et al. (arXiv:2508.06493) measured injection spectra of impurities in a box of bosons of the same mass, near the
+  condensation temperature Tc and at about 4 Tc. The theory of an impurity in an ideal gas describes the data for the
+  condensate, but for the thermal gases the measured widths are about 50% larger. Near Tc the energy of the repulsive
+  branch is also about 30% larger. The authors give three possible reasons: (i) the moving impurity creates correlations
+  between bath atoms, (ii) the ratio of temperature to interaction energy differs, because the theory has an impurity of
+  infinite mass, and (iii) bosonic bunching changes the injection from a thermal gas. At 4 Tc the two-body theory with
+  the correct masses gives the right width at unitarity, but too small a width away from it.
+  How much of the extra width comes from each reason?
+status: open
+claimed_solved: false
+target: >-
+  A calculation with a mobile impurity of equal mass and no fitted linewidth that gives the measured half-widths at five
+  or more values of 1/(k_n a), on both sides of the resonance and including unitarity, within the experimental errors. It
+  must state the change of the width when each of the three effects is switched off. The method must reproduce the exact
+  ideal-gas result for infinite mass and the two-body result at high temperature. Its injection and ejection spectra must
+  obey detailed balance, A_ej(w) = exp(beta (dF + w)) A_inj(-w), where dF is the free energy of the impurity.
+  A result also counts if it shows, with a controlled error, that the three effects together cannot give the measured width.
+  Partial answer: the same at 4 Tc only, where the gas is not degenerate and a Gaussian state of the bath is safer.
+  The full answer also covers Tc. Gaussian theory is not reliable close to the condensation transition.
+verification: expert
+uses: [ideal-bose-polaron, thermal-bose-polaron]
+checked: 2026-12-23
+evidence: >-
+  Search of arXiv titles and abstracts. The authors call for new theory that includes short-range correlations of the bath
+  at any temperature. An earlier variational theory (arXiv:1909.12856) predicts substantial thermal broadening and was
+  compared with other experiments. No comparison of a mobile-impurity theory with these data was found. No expert has
+  reviewed this entry.
+references:
+  - {title: "Fate of an impurity strongly interacting with a thermal Bose gas", url: "https://arxiv.org/abs/2508.06493", role: experiment, year: 2025}
+  - {title: "Research data supporting: Fate of an impurity strongly interacting with a thermal Bose gas", url: "https://doi.org/10.17863/CAM.134561", role: data}
+  - {title: "Bosonic Functional Determinant Approach and its Application to Polaron Spectra", url: "https://arxiv.org/abs/2403.13582", role: reference, year: 2024}
+  - {title: "Dynamical variational approach to Bose polarons at finite temperatures", url: "https://arxiv.org/abs/1909.12856", role: reference, year: 2019}
+  - {title: "Radio-frequency response and contact of impurities in a quantum gas", url: "https://arxiv.org/abs/2002.01224", role: reference, year: 2020}
+  - {title: "Bose polarons at strong coupling and finite temperature", url: "https://sirui-lu.com/gaussianx/open_problems/finite_t_bose_polaron/", role: background}
