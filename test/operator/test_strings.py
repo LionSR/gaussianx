@@ -173,18 +173,30 @@ def _bordered_determinants(C):
             rows, cols = np.r_[i, inner], np.r_[j, inner]
             block = C[np.ix_(rows, cols)]
             block[1:] = np.eye(j - i)[1:] - 2 * block[1:]
-            result[i, j] = result[j, i] = np.linalg.det(block)
+            result[i, j] = np.linalg.det(block)
+            result[j, i] = result[i, j].conj()
     return result
 
 
-def test_number_conserving_limit():
-    rng = np.random.default_rng(42)
-    Q = np.linalg.qr(rng.normal(size=(N, N)))[0]
-    C = (Q * np.linspace(0.08, 0.89, N)) @ Q.T
+@pytest.mark.parametrize("n, dtype", [(N, float), (20, float), (20, complex)])
+def test_number_conserving_limit(n, dtype):
+    """Every string is a determinant, also where strings of different length share a batch."""
+    entries = np.random.default_rng(42).normal(size=(n, n, 2)) @ [1, 1j]
+    Q = np.linalg.qr(entries if dtype is complex else entries.real)[0]
+    C = (Q * np.linspace(0.08, 0.89, n)) @ Q.conj().T
     Gamma_f = fermions.normal_covariance(jnp.array(C))
-    assert_allclose(_hopping(Gamma_f), _bordered_determinants(C), atol=1e-14)
+    assert_allclose(_hopping(Gamma_f), _bordered_determinants(C), rtol=1e-11, atol=1e-14)
     assert_allclose(_pairing(Gamma_f), 0, atol=1e-15)
+    between, closed = np.ones((2, n, n))
+    for i in range(n):
+        for j in range(i, n):
+            between[i, j] = between[j, i] = np.linalg.det((np.eye(n) - 2 * C)[i + 1 : j, i + 1 : j]).real
+            closed[i, j] = closed[j, i] = np.linalg.det((2 * C - np.eye(n))[i : j + 1, i : j + 1]).real
+    assert_allclose(_parity(Gamma_f), between, rtol=1e-11, atol=1e-14)
+    assert_allclose(strings.all_interval_zz_correlations(Gamma_f), closed, rtol=1e-11, atol=1e-14)
 
+
+def test_transfer_across_a_half_filled_site():
     # Half-filled middle site: the parity vanishes, the transfer does not.
     def transfer(a):
         C = jnp.array([[0.5, a, 0.0], [a, 0.5, 0.15], [0.0, 0.15, 0.5]])

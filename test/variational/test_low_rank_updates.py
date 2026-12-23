@@ -1,6 +1,5 @@
 """Tests for optional `lrux` low-rank Slater/Pfaffian updates and fermionic signs."""
 
-import fermix
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -8,6 +7,7 @@ import pytest
 
 import gaussianx as ng
 from gaussianx.gaussian import fock_slater, low_rank
+from gaussianx.gaussian.pfaffian import pf
 
 
 def _random_orbitals(seed: int, n_modes: int, n_occ: int, dtype):
@@ -70,7 +70,7 @@ def test_canonical_permutation_and_hop_parities():
 
 @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
 def test_slater_lrux_chain_with_crossing_hops(dtype):
-    """Multi-step Slater chain with long-range crossing hops matches exact canonical `fermix.det`."""
+    """Multi-step Slater chain with long-range crossing hops matches freshly computed determinants."""
     pytest.importorskip("lrux")
     with jax.enable_x64():
         rng = np.random.default_rng(101)
@@ -79,7 +79,7 @@ def test_slater_lrux_chain_with_crossing_hops(dtype):
         occ0 = jnp.asarray(rng.choice(n_modes, size=n_occ, replace=False), dtype=jnp.int32)
         cache = low_rank.init_slater_cache(W, occ0)
 
-        ref0 = fermix.det(W[jnp.sort(occ0)])
+        ref0 = jnp.linalg.det(W[jnp.sort(occ0)])
         np.testing.assert_allclose(cache.amp, ref0, rtol=1e-12, atol=1e-12)
 
         hop_ratio_jit = jax.jit(
@@ -98,7 +98,7 @@ def test_slater_lrux_chain_with_crossing_hops(dtype):
 
             r_only = hop_ratio_jit(cache, slot, new_mode)
             r_upd, next_cache = hop_update_jit(cache, slot, new_mode)
-            next_ref = fermix.det(W[jnp.sort(next_cache.occ)])
+            next_ref = jnp.linalg.det(W[jnp.sort(next_cache.occ)])
             expected_ratio = next_ref / cur_ref
 
             np.testing.assert_allclose(r_only, expected_ratio, rtol=1e-11, atol=1e-11)
@@ -112,7 +112,7 @@ def test_slater_lrux_chain_with_crossing_hops(dtype):
 @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
 @pytest.mark.parametrize("k", [1, 2, 3, 4])
 def test_slater_and_pfaffian_k_hop_ratios(dtype, k):
-    """Simultaneous rank-k Slater and rank-2k Pfaffian hops match exact sorted `fermix` ratios."""
+    """Simultaneous rank-k Slater and rank-2k Pfaffian hops match ratios of freshly computed values."""
     pytest.importorskip("lrux")
     with jax.enable_x64():
         rng = np.random.default_rng(200 + k)
@@ -129,8 +129,8 @@ def test_slater_and_pfaffian_k_hop_ratios(dtype, k):
         # Slater
         sc = low_rank.init_slater_cache(W, occ0)
         sr, sc_new = low_rank.slater_k_hop_ratio(W, sc, slots, new_modes, return_update=True)
-        s_ref0 = fermix.det(W[jnp.sort(occ0)])
-        s_ref1 = fermix.det(W[jnp.sort(sc_new.occ)])
+        s_ref0 = jnp.linalg.det(W[jnp.sort(occ0)])
+        s_ref1 = jnp.linalg.det(W[jnp.sort(sc_new.occ)])
         np.testing.assert_allclose(sr, s_ref1 / s_ref0, rtol=1e-11, atol=1e-11)
         np.testing.assert_allclose(sc_new.amp, s_ref1, rtol=1e-11, atol=1e-11)
         assert float(low_rank.slater_inverse_residual(W, sc_new)) < 1e-11
@@ -140,8 +140,8 @@ def test_slater_and_pfaffian_k_hop_ratios(dtype, k):
         pr, pc_new = low_rank.pfaffian_k_hop_ratio(F, pc, slots, new_modes, return_update=True)
         s0 = jnp.sort(occ0)
         s1 = jnp.sort(pc_new.occ)
-        p_ref0 = fermix.pf(F[s0[:, None], s0[None, :]])
-        p_ref1 = fermix.pf(F[s1[:, None], s1[None, :]])
+        p_ref0 = pf(F[s0[:, None], s0[None, :]])
+        p_ref1 = pf(F[s1[:, None], s1[None, :]])
         np.testing.assert_allclose(pr, p_ref1 / p_ref0, rtol=1e-11, atol=1e-11)
         np.testing.assert_allclose(pc_new.amp, p_ref1, rtol=1e-11, atol=1e-11)
         assert float(low_rank.pfaffian_inverse_residual(F, pc_new)) < 1e-11
@@ -159,7 +159,7 @@ def test_pfaffian_lrux_chain(dtype):
 
         pc = low_rank.init_pfaffian_cache(F, occ0)
         s0 = jnp.sort(occ0)
-        cur_pf = fermix.pf(F[s0[:, None], s0[None, :]])
+        cur_pf = pf(F[s0[:, None], s0[None, :]])
         for _ in range(20):
             slot = int(rng.integers(n_occ))
             occ_set = set(np.asarray(pc.occ).tolist())
@@ -167,7 +167,7 @@ def test_pfaffian_lrux_chain(dtype):
             new_mode = int(rng.choice(unocc))
             r, pc = low_rank.pfaffian_hop_ratio(F, pc, slot, new_mode, return_update=True)
             s_new = jnp.sort(pc.occ)
-            nxt_pf = fermix.pf(F[s_new[:, None], s_new[None, :]])
+            nxt_pf = pf(F[s_new[:, None], s_new[None, :]])
             np.testing.assert_allclose(r, nxt_pf / cur_pf, rtol=1e-11, atol=1e-11)
             assert float(low_rank.pfaffian_inverse_residual(F, pc)) < 1e-10
             cur_pf = nxt_pf
@@ -248,7 +248,7 @@ def test_control_changing_move_and_global_backflow_negative_control():
         bf_cache = low_rank.init_slater_cache(W_bf0, s_up)
         s_up_hop = s_up.at[1].set(5)
         W_bf1 = backflow_orbitals(s_up_hop)
-        true_bf_ratio = fermix.det(W_bf1[jnp.sort(s_up_hop)]) / fermix.det(
+        true_bf_ratio = jnp.linalg.det(W_bf1[jnp.sort(s_up_hop)]) / jnp.linalg.det(
             W_bf0[jnp.sort(s_up)]
         )
         stale_lru_ratio = low_rank.slater_hop_ratio(W_bf0, bf_cache, 1, 5, return_update=False)

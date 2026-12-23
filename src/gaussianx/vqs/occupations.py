@@ -77,7 +77,7 @@ def log_amplitude(ket: Any, n: Array, *, n_particles: int | None = None) -> Arra
         sign, logabs = jnp.linalg.slogdet(ket.U)
         occupied = fock_slater.bits_to_indices(bits, n_particles)
         block = Z[occupied[..., :, None], occupied[..., None, :]]
-        value = _complex_log(*pfaffian.slogpf(block, skew_symmetrize=True))
+        value = _complex_log(*pfaffian.slogpf(block))
         return value + _complex_log(sign.conj(), logabs / 2)
     raise TypeError(f"No Fock amplitude for {type(ket).__name__}.")
 
