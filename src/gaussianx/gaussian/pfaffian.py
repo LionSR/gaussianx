@@ -2,7 +2,7 @@ r"""Pfaffians, determinants, and adjugates backed by `fermix` with exact singula
 
 Well-conditioned skew Pfaffians and general determinants route through `fermix`
 (Pallas/Triton GPU kernels on CUDA GPUs of compute capability 8.0 or higher, its
-generic JAX path elsewhere, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
+generic JAX path elsewhere and inside `jax.shard_map`, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
 ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
 
 Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
@@ -46,13 +46,18 @@ def _pallas_unsupported_gpu() -> bool:
     return major.isdigit() and int(major) < 8
 
 
+def _inside_shard_map() -> bool:
+    """True while tracing the body of `jax.shard_map`, which rejects the output types of the Pallas kernels."""
+    return bool(jax.sharding.get_abstract_mesh().manual_axes)
+
+
 def _fermix_call(name: str, *args, **kwargs):
     import fermix
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", fermix.FermixFallbackWarning)
         call = getattr(fermix, name)
-        if not _pallas_unsupported_gpu():
+        if not (_pallas_unsupported_gpu() or _inside_shard_map()):
             return call(*args, **kwargs)
         # fermix chooses its kernels from the platform alone and reads it from the default
         # device for a traced input, so naming "cpu" while tracing selects its generic path.
@@ -74,7 +79,8 @@ def _fermix_pf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = Fa
     return _fermix_call("pf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
 
 
-def _fermix_slogpf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
+def slogpf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
+    r"""Phase and $\ln|\mathrm{Pf}\,a|$, for matrices whose Pfaffian would overflow or underflow."""
     return _fermix_call("slogpf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
 
 

@@ -71,3 +71,32 @@ The displacement, both covariance matrices, and the coupling array are JAX array
 Each optimization or evolution step returns updated arrays with the same PyTree structure, allowing loops to be compiled with `jax.lax.scan` or `jax.lax.while_loop` and batched with `jax.vmap`.
 
 Restore checkpoints using the same PyTree structure, mode ordering, and covariance conventions (see [Notation and units](../notation.md)), since permuting modes changes the physical state without changing array shapes.
+
+## Sampled states
+
+A state that has no closed-form energy is described by one function, its kernel $K(x,y)$ in a register $x$ that is sampled. A second register may be Gaussian for every $x$ and is then traced exactly. The register $x$ can hold fermion occupations, spins, gauge angles or phonon coordinates.
+
+The choice of register is part of the ansatz. An electron-phonon state can sample the occupations $n$ and trace displaced phonons, or sample the phonon coordinates $x$ and trace electrons whose orbitals depend on $x$. The first is suited to fast phonons, the second to slow ones. `FermiGibbs` and `BoseGibbs` serve in either role, and `Product` samples both registers together.
+
+| Quantity | Obtained from the kernel |
+|---|---|
+| Distribution of the samples | $K(x,x)$ |
+| Jump between configurations | $K(y,x)/K(x,x)$ |
+| Electric or kinetic energy | second derivative in the first argument at $y=x$ |
+| Force | derivative of the local value and of $\ln K(x,x)$ |
+| Metric of a flow | mixed derivative with separate parameters on the two sides |
+| Entropy and free-energy flow | the Gaussian reference, if the dressing is unitary |
+| Rényi entropies | products of kernels between replicas, if no register was traced out |
+
+An operator is a sum of terms $A_\alpha\otimes L_{\alpha1}\cdots L_{\alpha k}$. The factor $A_\alpha$ acts on the sampled register and selects the configuration $y$. The linear forms $L$ act on the Gaussian register, and their matrix element between the states at $x$ and $y$ follows from the generalized Wick theorem. For fermions the overlap and the product are Pfaffians of one bordered matrix, so nothing is divided by the overlap and orthogonal states need no special case.
+
+The parts live in separate layers:
+
+- `gaussianx.gaussian.generalized_wick` evaluates ordered products between two Gaussian states: determinants, thermal and paired fermions, displaced bosons.
+- `gaussianx.vqs.conditional` defines controls, Gaussian targets and `Conditional`, which joins them through any map such as a neural network.
+- `gaussianx.operator.local` defines operators by their local values. `Dressed` combines an action on the sampled register with a product on the Gaussian one.
+- `gaussianx.operator.local.objective` averages local values over given configurations. Its derivative is the variational force.
+
+`gaussianx` draws independent samples where the state allows it: `gaussianx.vqs.occupations.sample` for determinants, and the method `sample` of thermal registers and normalizing flows. It contains no Markov chains. The package [mcgaussianx](https://github.com/LionSR/mcgaussianx) adds them for any state with a `log_probability`, together with neural wavefunctions and the connection to NetKet.
+
+To add an ansatz, provide `log_kernel(x, y)`, `log_probability(x)` and `entropy()`. If a register is traced out, also provide `moments(x, y)` for `Diagonal`, and `transition(x, y)` and `control.log_kernel(x, y)` for `Dressed`. The operators, samplers and forces then apply unchanged. Compare it with a sum over all configurations of a small system, and reproduce a paper that uses it before extending it.
