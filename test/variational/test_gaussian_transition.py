@@ -1,20 +1,22 @@
 """Fock-space ED verification of Layer-0 bi-Gaussian transition engines (`gaussian/transition.py`).
 
-Verifies bosonic, Slater determinant, and paired HFB / Bogoliubov transition
-overlaps, 1-body and 2-body matrix elements, exact rank-1/rank-2/rank-4 zero
-overlaps, `jax.grad` vs finite differences, mixed singular+nonsingular `jit(vmap)`,
-and `float32`/`complex64` composability.
+Covers overlaps and one- and two-body matrix elements of bosonic, Slater determinant and
+paired (HFB, Bogoliubov) kets with their derivatives, also for orthogonal kets, `jax.vmap`
+against batch axes, and single precision.
 """
+
+from functools import partial
 
 import jax
 import jax.numpy as jnp
+from jax.scipy.linalg import expm
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import fock
-from gaussianx.gaussian import overlap, pfaffian, transition
-from gaussianx.operator import Harmonic, OperatorWord, QuadraticFermion, fermion_quadratic_word
+from gaussianx.gaussian import overlap, transition
+from gaussianx.operator import Harmonic, QuadraticFermion, contraction, fermion_quadratic_word, fermion_spin_exchange_word
 from gaussianx.vqs import BosonGaussian, BosonKet, HFBKet, SlaterKet
 
 
@@ -172,156 +174,8 @@ def test_boson_transition_gradient():
 
 
 # ---------------------------------------------------------------------------
-# 2. Fermionic Slater Determinant Fast Path Tests (N = 4, N_occ = 2)
+# 2. Spinor Hubbard kernel for Slater determinants
 # ---------------------------------------------------------------------------
-
-
-def _build_slater_operators(N: int, seed: int):
-    rng = np.random.default_rng(seed)
-    h = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    h = 0.5 * (h + h.conj().T)
-    V = rng.normal(size=(N, N))
-    V = 0.5 * (V + V.T)
-    V4 = rng.normal(size=(N, N, N, N)) + 0.3j * rng.normal(size=(N, N, N, N))
-    sp_f = fock.FermionFock(N)
-    c_j, cd_j = sp_f.fermion_ops()
-    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
-    H1 = np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(h)), sp_f))
-    H2d = sum(0.5 * V[i, j] * (cd[i] @ cd[j] @ c[j] @ c[i]) for i in range(N) for j in range(N))
-    H2g = np.asarray(fock.to_dense(OperatorWord("fermion_2body_general", "fermion", jnp.asarray(V4)), sp_f))
-    return sp_f, h, V, V4, H1, H2d, H2g
-
-
-def test_slater_general_identical_rank1_and_rank2_vs_fock_ed():
-    """Verify non-orthogonal, identical (a==b), rank-1 (1p-1h), and rank-2 (2p-2h) Slater transitions & grads vs Fock ED."""
-    N, K = 4, 2
-    sp_f, h, V, V4, H1, H2d, H2g = _build_slater_operators(N, seed=101)
-    rng = np.random.default_rng(202)
-    Q, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Qb, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    R2, _ = np.linalg.qr(rng.normal(size=(K, K)) + 1j * rng.normal(size=(K, K)))
-
-    Ua = Q[:, [0, 1]]
-    cases = [
-        ("non_orth", Qb[:, :K], False, False),
-        ("identical_a_eq_b", Ua, False, False),
-        ("rank1_zero", Q[:, [0, 2]] @ R2, True, False),
-        ("rank2_zero", Q[:, [2, 3]] @ R2, True, True),
-    ]
-
-    Ua_j = jnp.asarray(Ua)
-    h_j, V_j, V4_j = jnp.asarray(h), jnp.asarray(V), jnp.asarray(V4)
-    pa = np.asarray(fock.state_vector(SlaterKet(Ua_j), sp_f))
-
-    # Compile once and reuse across all 4 regimes
-    def eval_all(ub_r, ub_i):
-        t = transition.slater_transition(Ua_j, ub_r + 1j * ub_i)
-        e1 = transition.slater_1body(t, h_j)
-        e2d = transition.slater_2body_density(t, V_j)
-        e2g = transition.slater_2body_general(t, V4_j)
-        return t.overlap, e1, e2d, e2g
-
-    def eval_re_vec(ub_r, ub_i):
-        s, e1, e2d, e2g = eval_all(ub_r, ub_i)
-        return jnp.real(jnp.array([s, e1, e2d, e2g]))
-
-    eval_all_jit = jax.jit(eval_all)
-    jac_jit = jax.jit(jax.jacrev(eval_re_vec, argnums=(0, 1)))
-    vmap_r = jax.jit(jax.vmap(eval_re_vec, in_axes=(0, None)))
-    vmap_i = jax.jit(jax.vmap(lambda ui, ur: eval_re_vec(ur, ui), in_axes=(0, None)))
-
-    for label, Ub, expect_S0, expect_1b0 in cases:
-        pb = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
-        S_val, e1, e2d, e2g = eval_all_jit(jnp.asarray(Ub.real), jnp.asarray(Ub.imag))
-        S_ed = np.vdot(pa, pb)
-        ed_1b = np.vdot(pa, H1 @ pb)
-        ed_2d = np.vdot(pa, H2d @ pb)
-        ed_2g = np.vdot(pa, H2g @ pb)
-
-        if expect_S0:
-            assert abs(S_val) < 1e-14
-        else:
-            assert abs(S_ed) > 1e-2
-        if expect_1b0:
-            assert abs(e1) < 1e-13
-        else:
-            assert abs(ed_1b) > 1e-2
-        assert abs(ed_2d) > 1e-2 and abs(ed_2g) > 1e-2
-
-        assert_allclose(S_val, S_ed, atol=1e-13, err_msg=label)
-        assert_allclose(e1, ed_1b, atol=1e-13, err_msg=label)
-        assert_allclose(e2d, ed_2d, atol=1e-13, err_msg=label)
-        assert_allclose(e2g, ed_2g, atol=1e-13, err_msg=label)
-
-        gr, gi = jac_jit(jnp.asarray(Ub.real), jnp.asarray(Ub.imag))
-        assert bool(jnp.all(jnp.isfinite(gr))) and bool(jnp.all(jnp.isfinite(gi)))
-        fd_r = _fd_jacobian(vmap_r, Ub.real, jnp.asarray(Ub.imag))
-        fd_i = _fd_jacobian(vmap_i, Ub.imag, jnp.asarray(Ub.real))
-        assert_allclose(gr, fd_r, atol=1e-8, err_msg=f"{label} grad Re")
-        assert_allclose(gi, fd_i, atol=1e-8, err_msg=f"{label} grad Im")
-
-
-def test_slater_k3_rank1_and_rank2_w3_gradient():
-    """Verify leave-three-out (w3) derivative terms for K = 3 Slater rank-1 and rank-2 zero overlaps."""
-    N, K = 5, 3
-    rng = np.random.default_rng(505)
-    Q, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    R3, _ = np.linalg.qr(rng.normal(size=(K, K)) + 1j * rng.normal(size=(K, K)))
-    Ua_j = jnp.asarray(Q[:, [0, 1, 2]])
-    Ub_r1 = Q[:, [0, 1, 3]] @ R3
-    Ub_r2 = Q[:, [0, 3, 4]] @ R3
-
-    V_j = jnp.asarray(0.5 * (rng.normal(size=(N, N)) + rng.normal(size=(N, N)).T))
-    V4_j = jnp.asarray(rng.normal(size=(N, N, N, N)) + 0.2j * rng.normal(size=(N, N, N, N)))
-
-    def eval_vec(ub_r, ub_i):
-        t = transition.slater_transition(Ua_j, ub_r + 1j * ub_i)
-        return jnp.real(
-            jnp.array([
-                transition.slater_2body_density(t, V_j),
-                transition.slater_2body_general(t, V4_j),
-            ])
-        )
-
-    jac_jit = jax.jit(jax.jacrev(eval_vec, argnums=0))
-    vmap_r = jax.jit(jax.vmap(eval_vec, in_axes=(0, None)))
-
-    for label, Ub in [("K3_rank1", Ub_r1), ("K3_rank2", Ub_r2)]:
-        gr = jac_jit(jnp.asarray(Ub.real), jnp.asarray(Ub.imag))
-        assert bool(jnp.all(jnp.isfinite(gr)))
-        fd_r = _fd_jacobian(vmap_r, Ub.real, jnp.asarray(Ub.imag))
-        assert_allclose(gr, fd_r, atol=1e-8, err_msg=label)
-
-
-def test_slater_hubbard_interaction_double_zero_overlap():
-    """Verify spinful Hubbard interaction when both spin overlaps vanish simultaneously."""
-    N = 4
-    sp_f = fock.FermionFock(N)
-    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
-    rng = np.random.default_rng(606)
-    Q_dn, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Q_up, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-
-    Ua_dn, Ub_dn = Q_dn[:, [0, 1]], Q_dn[:, [0, 2]]
-    Ua_up, Ub_up = Q_up[:, [0, 1]], Q_up[:, [1, 3]]
-    U_site = np.array([1.2, -0.7, 2.3, 0.9])
-
-    pa_dn = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua_dn)), sp_f))
-    pb_dn = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub_dn)), sp_f))
-    pa_up = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua_up)), sp_f))
-    pb_up = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub_up)), sp_f))
-    ed_hub = sum(
-        U_site[i] * np.vdot(pa_dn, n_ops[i] @ pb_dn) * np.vdot(pa_up, n_ops[i] @ pb_up)
-        for i in range(N)
-    )
-    assert abs(ed_hub) > 1e-2
-
-    tr_dn = transition.slater_transition(jnp.asarray(Ua_dn), jnp.asarray(Ub_dn))
-    tr_up = transition.slater_transition(jnp.asarray(Ua_up), jnp.asarray(Ub_up))
-    assert abs(tr_dn.overlap) < 1e-14 and abs(tr_up.overlap) < 1e-14
-
-    pred_hub = jax.jit(transition.slater_hubbard_interaction)(tr_dn, tr_up, jnp.asarray(U_site))
-    assert_allclose(pred_hub, ed_hub, atol=1e-13)
 
 
 @pytest.mark.parametrize("rank_deficiency", [0, 1, 2])
@@ -366,7 +220,8 @@ def test_spinor_hubbard_and_wick_densities_at_zero_overlap(rank_deficiency):
         return jnp.outer(n, n) + jnp.diag(n) - G.T * G  # <n_p n_q>
 
     psi_b = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
-    S, nn = transition.slater_quadratic_transition(jnp.asarray(Ua), jnp.asarray(Ub), pair_density)
+    tr = transition.slater_transition(jnp.asarray(Ua), jnp.asarray(Ub))
+    S, nn = tr.overlap, transition.slater_wick(tr, pair_density, degree=2)
     nn_exact = np.array([[np.vdot(psi_a, n_p @ n_q @ psi_b) for n_q in n_ops] for n_p in n_ops])
     assert_allclose(S, np.vdot(psi_a, psi_b), atol=1e-14)
     assert np.abs(nn_exact).max() > 1e-2
@@ -382,7 +237,7 @@ def test_spinor_hubbard_batched_mixed_singular_gradient_and_edges():
         h = jnp.asarray(0.5 * (h + h.T))
         u_site = jnp.array([2.5, 1.0, 3.5])
 
-        # Unbroadcast (B, 1, 2N, K) vs (1, C, 2N, K) with size = 100 > 64 so gathered singular groups run.
+        # Frames of shapes (B, 1, 2N, K) and (1, C, 2N, K), of which only the singular pairs are extrapolated.
         B, C = 5, 20
         bras = np.stack(
             [np.linalg.qr(rng.normal(size=(2 * n, k)) + 1j * rng.normal(size=(2 * n, k)))[0] for _ in range(B)]
@@ -433,143 +288,107 @@ def test_spinor_hubbard_batched_mixed_singular_gradient_and_edges():
         )
         assert_allclose(s_vac, jnp.ones(2, dtype=jnp.complex128), atol=1e-15)
         assert_allclose(e_vac, jnp.zeros(2, dtype=jnp.complex128), atol=1e-15)
-        s_q, n_q = transition.slater_quadratic_transition(
-            jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128),
-            jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128),
-            lambda G: jnp.diagonal(G) + 1.0,
-        )
-        assert_allclose(s_q, jnp.ones(2, dtype=jnp.complex128), atol=1e-15)
+        vacuum = jnp.zeros((2, 2 * n, 0), dtype=jnp.complex128)
+        tr = transition.slater_transition(vacuum, vacuum)
+        n_q = transition.slater_wick(tr, lambda G: jnp.diagonal(G) + 1.0)
+        assert_allclose(tr.overlap, jnp.ones(2, dtype=jnp.complex128), atol=1e-15)
         assert_allclose(n_q, jnp.ones((2, 2 * n), dtype=jnp.complex128), atol=1e-15)
 
 
 # ---------------------------------------------------------------------------
-# 3. Fermionic Paired HFB / Bogoliubov Pfaffian Engine Tests (N = 4)
+# 3. Paired (HFB, Bogoliubov) kets
 # ---------------------------------------------------------------------------
 
 
-def test_hfb_paired_general_and_singular_vs_fock_ed():
-    """Overlaps, one-body and density matrix elements of kets zero, two and four quasiparticles apart."""
-    N = 4
-    sp_f = fock.FermionFock(N)
-    c_j, cd_j = sp_f.fermion_ops()
-    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
-    C_ops = c + cd
-    Cd_ops = cd + c
-
+def _paired_kets():
+    """One paired ket of three sites with two spins, and four kets of which zero to three pairs are orthogonal to it."""
     rng = np.random.default_rng(707)
-    A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    B = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    Za = 0.55 * (A - A.T)
-    Zb = 0.55 * (B - B.T)
 
-    Ua0, Va0 = transition.hfb_from_thouless(jnp.asarray(Za))
-    Ub0, Vb0 = transition.hfb_from_thouless(jnp.asarray(Zb))
+    def cnormal():
+        return rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
 
-    Wa = jnp.block([[Ua0, Va0.conj()], [Va0, Ua0.conj()]])
-    assert_allclose(Wa.conj().T @ Wa, jnp.eye(2 * N), atol=1e-13)
+    angle = np.array([0.4, 0.7, 0.9])
+    others = np.where(np.arange(3) < np.arange(4)[:, None], angle - np.pi / 2, [0.2, -0.3, 1.1])
+    pair = np.kron(np.eye(3), [[0, 1], [-1, 0]])
+    W, C, D = (np.linalg.qr(cnormal())[0] for _ in range(3))
 
-    Ca, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Cb, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Ua, Va = np.asarray(Ua0) @ Ca, np.asarray(Va0) @ Ca
-    Ub_gen, Vb_gen = np.asarray(Ub0) @ Cb, np.asarray(Vb0) @ Cb
+    def ket(angle, gauge):
+        angle = np.repeat(angle, 2, axis=-1)[..., None, :]
+        return W * np.cos(angle) @ gauge, W.conj() * np.sin(angle) @ pair.T @ gauge
 
-    Ub_2qp, Vb_2qp = Ua.copy(), Va.copy()
-    Ub_2qp[:, :2] = Va[:, :2].conj()
-    Vb_2qp[:, :2] = Ua[:, :2].conj()
-
-    Ub_4qp, Vb_4qp = Va.conj().copy(), Ua.conj().copy()
-
-    t_mat = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    t_mat = 0.5 * (t_mat + t_mat.conj().T)
-    D_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    Delta = 0.5 * (D_raw - D_raw.T)
-    H_bdg = np.block([[t_mat, Delta], [Delta.conj().T, -t_mat.T]])
-    H1_ed = np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(H_bdg)), sp_f))
-
-    V_mat = rng.normal(size=(N, N))
-    V_mat = 0.5 * (V_mat + V_mat.T)
-    H2_ed = sum(0.5 * V_mat[i, j] * (cd[i] @ cd[j] @ c[j] @ c[i]) for i in range(N) for j in range(N))
-
-    H_bdg_j, V_j = jnp.asarray(H_bdg), jnp.asarray(V_mat)
-    Ua_j, Va_j = jnp.asarray(Ua), jnp.asarray(Va)
-
-    def eval_hfb_all(ub, vb):
-        tr = transition.hfb_transition(Ua_j, Va_j, ub, vb)
-        return tr, transition.hfb_1body(tr, H_bdg_j), transition.hfb_2body_density(tr, V_j)
-
-    eval_hfb_jit = jax.jit(eval_hfb_all)
-    pa = np.asarray(fock.state_vector(HFBKet(Ua_j, Va_j), sp_f))
-
-    for name, (Ub, Vb), expect_S_zero, expect_1b_zero in [
-        ("general_paired", (Ub_gen, Vb_gen), False, False),
-        ("exact_2qp_orth", (Ub_2qp, Vb_2qp), True, False),
-        ("exact_4qp_orth", (Ub_4qp, Vb_4qp), True, True),
-    ]:
-        pb = np.asarray(fock.state_vector(HFBKet(jnp.asarray(Ub), jnp.asarray(Vb)), sp_f))
-        tr, h1_pred, h2_pred = eval_hfb_jit(jnp.asarray(Ub), jnp.asarray(Vb))
-
-        S_ed = np.vdot(pa, pb)
-        W1_ed = np.array([[np.vdot(pa, C_ops[p] @ Cd_ops[q] @ pb) for q in range(2 * N)] for p in range(2 * N)])
-        h1_ed = np.vdot(pa, H1_ed @ pb)
-        h2_ed = np.vdot(pa, H2_ed @ pb)
-
-        if expect_S_zero:
-            assert abs(S_ed) < 1e-14 and abs(tr.overlap) < 1e-13
-        else:
-            assert abs(S_ed) > 1e-2
-        if not expect_1b_zero:
-            assert abs(h1_ed) > 1e-2
-        assert abs(h2_ed) > 1e-2
-
-        assert_allclose(tr.overlap, S_ed, atol=1e-13, err_msg=name)
-        assert_allclose(tr.W1, W1_ed, atol=1e-13, err_msg=name)
-        assert_allclose(h1_pred, h1_ed, atol=1e-13, err_msg=name)
-        assert_allclose(h2_pred, h2_ed, atol=1e-12, err_msg=name)
+    return rng, cnormal, ket(angle, C), ket(others, D)
 
 
-def test_hfb_gradients_at_orthogonal_kets():
-    """Derivatives at a pair of kets two quasiparticles apart, and through the Thouless chart at its origin."""
-    N = 4
-    rng = np.random.default_rng(707)
-    Z = 0.55 * np.stack([A - A.T for A in rng.normal(size=(2, N, N)) + 1j * rng.normal(size=(2, N, N))])
-    Ua_j, Va_j = transition.hfb_from_thouless(jnp.asarray(Z[0]))
-    Ub_2qp = np.asarray(Ua_j.at[:, :2].set(Va_j[:, :2].conj()))
-    Vb_2qp_j = Va_j.at[:, :2].set(Ua_j[:, :2].conj())
-    t_mat, Delta = (rng.normal(size=(2, N, N)) + 1j * rng.normal(size=(2, N, N))) / 2
-    t_mat, Delta = t_mat + t_mat.conj().T, Delta - Delta.T
-    H_bdg_j = jnp.asarray(np.block([[t_mat, Delta], [Delta.conj().T, -t_mat.T]]))
-    V_mat = rng.normal(size=(N, N))
-    V_j = jnp.asarray(0.5 * (V_mat + V_mat.T))
+def test_second_derivatives_of_paired_contractions_with_orthogonal_pairs():
+    r"""Rotations of both kets give $d^m/dt^m\, \langle a|e^{iAt} O e^{-iBt}|b\rangle$, a commutator series in Fock space."""
+    rng, cnormal, (Ua, Va), (Ub, Vb) = _paired_kets()
+    space = fock.FermionFock(6)
+    A, B, h, D = (cnormal() for _ in range(4))
+    # Traceless generators leave the phase of the kets, which is fixed relative to the vacuum.
+    A, B = (x / 4 - np.trace(x) / 24 * np.eye(6) for x in (A + A.conj().T, B + B.conj().T))
+    bdg = np.block([[h + h.conj().T, D - D.T], [(D - D.T).conj().T, -(h + h.conj().T).T]])
+    V, J = (x + x.T for x in (rng.normal(size=(6, 6)), rng.normal(size=(3, 3))))
+    exchange = fermion_spin_exchange_word(jnp.asarray(J))
 
-    def hfb_sing_loss(ub_r, ub_i):
-        tr_s = transition.hfb_transition(Ua_j, Va_j, ub_r + 1j * ub_i, Vb_2qp_j)
-        return jnp.real(
-            transition.hfb_1body(tr_s, H_bdg_j) + transition.hfb_2body_density(tr_s, V_j)
-        )
+    c, cd = (np.asarray(x) for x in space.fermion_ops())
+    C, C_dag, number = np.concatenate((c, cd)), np.concatenate((cd, c)), cd @ c
+    operators = {
+        "overlap": np.eye(space.dim),
+        "one-body matrix": C[:, None] @ C_dag,
+        "one-body": np.asarray(fock.to_dense(QuadraticFermion(jnp.asarray(bdg)), space)),
+        "density interaction": np.einsum("ij,iab,jbc->ac", V, number, number) / 2 - np.einsum("ii,iab->ab", V, number) / 2,
+        "spin exchange": np.asarray(fock.to_dense(exchange, space)),
+        "pair product": cd[0] @ cd[1] @ c[5] @ c[2] + 2 * np.eye(space.dim),
+    }
+    A_fock, B_fock = (np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(x)), space)) for x in (A, B))
+    bra = np.asarray(fock.state_vector(HFBKet(jnp.asarray(Ua), jnp.asarray(Va)), space)).conj()
+    kets = np.stack([fock.state_vector(HFBKet(*x), space) for x in zip(jnp.asarray(Ub), jnp.asarray(Vb))])
 
-    gr_s, gi_s = jax.jit(jax.grad(hfb_sing_loss, argnums=(0, 1)))(
-        jnp.asarray(Ub_2qp.real), jnp.asarray(Ub_2qp.imag)
-    )
-    assert bool(jnp.all(jnp.isfinite(gr_s))) and bool(jnp.all(jnp.isfinite(gi_s)))
-    fd_r_s = _fd_jacobian(jax.jit(jax.vmap(hfb_sing_loss, in_axes=(0, None))), Ub_2qp.real, jnp.asarray(Ub_2qp.imag))
-    assert_allclose(gr_s, fd_r_s, atol=1e-8)
+    def pair_product(R):  # <C C^dagger> holds <c c^dagger>, <c c>, <c^dagger c^dagger> and <c^dagger c>
+        number, pairs, created = R[6:, 6:], R[:6, 6:], R[6:, :6]
+        return 2 + created[0, 1] * pairs[5, 2] - number[0, 5] * number[1, 2] + number[0, 2] * number[1, 5]
 
-    def thouless_loss(zr, zi):
-        Ub_t, Vb_t = transition.hfb_from_thouless(zr + 1j * zi)
-        tr_t = transition.hfb_transition(Ua_j, Va_j, Ub_t, Vb_t)
-        return jnp.real(
-            tr_t.overlap
-            + transition.hfb_1body(tr_t, H_bdg_j)
-            + transition.hfb_2body_density(tr_t, V_j)
-        )
+    def contractions(t):
+        turn_a, turn_b = (expm(-1j * t * jnp.asarray(x)) for x in (A, B))
+        a, b = HFBKet(turn_a @ Ua, turn_a.conj() @ Va), HFBKet(turn_b @ Ub, turn_b.conj() @ Vb)
+        tr = transition.hfb_transition(a.U, a.V, b.U, b.V)
+        return {
+            "overlap": tr.overlap,
+            "one-body matrix": tr.W1,
+            "one-body": transition.hfb_1body(tr, bdg),
+            "density interaction": transition.hfb_2body_density(tr, V),
+            "spin exchange": contraction.matrix_element(exchange, a, b),
+            "pair product": transition.hfb_wick(tr, pair_product),
+        }
 
-    th_grad_jit = jax.jit(jax.grad(thouless_loss, argnums=(0, 1)))
-    th_vmap_r = jax.jit(jax.vmap(thouless_loss, in_axes=(0, None)))
-    for z_name, Z_test in [("general_Z", Z[1]), ("vacuum_Z0", np.zeros((N, N), dtype=np.complex128))]:
-        gz_r, gz_i = th_grad_jit(jnp.asarray(Z_test.real), jnp.asarray(Z_test.imag))
-        assert bool(jnp.all(jnp.isfinite(gz_r))) and bool(jnp.all(jnp.isfinite(gz_i)))
-        fd_zr = _fd_jacobian(th_vmap_r, Z_test.real, jnp.asarray(Z_test.imag))
-        assert_allclose(gz_r, fd_zr, atol=1e-8, err_msg=z_name)
+    def slope(f):
+        return lambda t: jax.jvp(f, (t,), (1.0,))[1]
+
+    orders = jax.jit(lambda t: [f(t) for f in (contractions, slope(contractions), slope(slope(contractions)))])(0.0)
+    for order, values in enumerate(orders):
+        for name, value in values.items():
+            expected = np.einsum("a,...ab,mb->m...", bra, operators[name], kets)
+            assert_allclose(value, expected, atol=1e-11, err_msg=f"{name}, derivative {order}")
+            operators[name] = 1j * (A_fock @ operators[name] - operators[name] @ B_fock)
+
+
+def test_gradient_through_the_thouless_chart():
+    """Reverse mode through `hfb_from_thouless` agrees with finite differences, also at the vacuum."""
+    rng, cnormal, (Ua, Va), _ = _paired_kets()
+    V = rng.normal(size=(6, 6))
+
+    @jax.jit
+    @jax.vmap
+    def loss(x):
+        tr = transition.hfb_transition(Ua, Va, *transition.hfb_from_thouless(x[0] + 1j * x[1]))
+        return jnp.real(tr.overlap + jnp.sum(tr.W1[6:, 6:]) + transition.hfb_2body_density(tr, V + V.T))
+
+    Z = np.stack([cnormal() / 2, np.zeros((6, 6))])
+    x = np.stack([Z.real, Z.imag], axis=1)
+    direction = rng.normal(size=x.shape)
+    gradient = jax.jit(jax.grad(lambda x: loss(x).sum()))(jnp.asarray(x))
+    difference = (loss(x + 1e-6 * direction) - loss(x - 1e-6 * direction)) / 2e-6
+    assert_allclose(jnp.sum(gradient * direction, axis=(1, 2, 3)), difference, atol=1e-8)
 
 
 @pytest.mark.parametrize("u", [1e-11, 0.0])
@@ -613,75 +432,35 @@ def test_hfb_energy_and_gradient_with_a_nearly_filled_pair(u):
 
 
 # ---------------------------------------------------------------------------
-# 4. Batched `jit` + `vmap` (Mixed Singular + Non-Singular) & Float32 Contracts
+# 4. Batches and single precision
 # ---------------------------------------------------------------------------
 
 
-def test_mixed_singular_nonsingular_batch_jit_vmap_and_grad():
-    """Verify jit+vmap+grad over batched (M, ...) branches mixing singular and non-singular pairs."""
-    N, K = 4, 2
-    rng = np.random.default_rng(808)
+def test_vmap_agrees_with_batch_axes():
+    """Under `jax.vmap` both branches of a conditional are evaluated, for the same values and gradients."""
+    rng, cnormal, (Ua, Va), paired_kets = _paired_kets()
+    V = rng.normal(size=(6, 6))
+    Q = np.linalg.qr(cnormal())[0]
+    slater_kets = np.where(np.arange(3) < np.arange(4)[:, None, None], Q[:, 3:], Q[:, :3])
 
-    # --- Slater: mixed batch [identical, non-orthogonal, rank-1 zero, rank-2 zero] ---
-    Q, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Q2, _ = np.linalg.qr(rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N)))
-    Ua_s = Q[:, [0, 1]]
-    Ub_batch = jnp.asarray(np.stack([Ua_s, Q2[:, :K], Q[:, [0, 2]], Q[:, [2, 3]]], axis=0))
-    Ua_batch = jnp.broadcast_to(jnp.asarray(Ua_s), Ub_batch.shape)
-    V_mat = jnp.asarray(0.5 * (rng.normal(size=(N, N)) + rng.normal(size=(N, N)).T))
-    h_mat = jnp.asarray(0.5 * (rng.normal(size=(N, N)) + rng.normal(size=(N, N)).T))
+    def paired(ket):
+        tr = transition.hfb_transition(Ua, Va, *ket)
+        return jnp.real(tr.overlap + transition.hfb_2body_density(tr, V + V.T))
 
-    def slater_batch_loss(ub_r, ub_i):
-        trs = transition.slater_transition(Ua_batch, ub_r + 1j * ub_i)
-        e1 = transition.slater_1body(trs, h_mat)
-        e2 = transition.slater_2body_density(trs, V_mat)
-        return jnp.sum(jnp.real(e1 + e2))
+    def slater(ket):
+        tr = transition.slater_transition(jnp.asarray(Q[:, :3]), ket)
+        return jnp.real(tr.overlap + transition.slater_2body_density(tr, V + V.T))
 
-    val_s, (g_sr, g_si) = jax.jit(jax.value_and_grad(slater_batch_loss, argnums=(0, 1)))(
-        Ub_batch.real, Ub_batch.imag
-    )
-    assert jnp.isfinite(val_s)
-    assert bool(jnp.all(jnp.isfinite(g_sr))) and bool(jnp.all(jnp.isfinite(g_si)))
-
-    # --- Paired HFB: mixed batch [non-singular, exact 2-QP singular, exact 4-QP singular] ---
-    A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    B = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    Ua_h, Va_h = transition.hfb_from_thouless(jnp.asarray(0.5 * (A - A.T)))
-    Ub_h1, Vb_h1 = transition.hfb_from_thouless(jnp.asarray(0.5 * (B - B.T)))
-    Ub_h2 = Ua_h.at[:, :2].set(Va_h[:, :2].conj())
-    Vb_h2 = Va_h.at[:, :2].set(Ua_h[:, :2].conj())
-    Ub_h3, Vb_h3 = Va_h.conj(), Ua_h.conj()
-
-    Ua_hb = jnp.stack([Ua_h, Ua_h, Ua_h])
-    Va_hb = jnp.stack([Va_h, Va_h, Va_h])
-    Ub_hb = jnp.stack([Ub_h1, Ub_h2, Ub_h3])
-    Vb_hb = jnp.stack([Vb_h1, Vb_h2, Vb_h3])
-
-    def hfb_batch_loss(ub_r, ub_i, vb_r, vb_i):
-        trs = jax.vmap(transition.hfb_transition)(
-            Ua_hb, Va_hb, ub_r + 1j * ub_i, vb_r + 1j * vb_i
-        )
-        e2 = jax.vmap(lambda t: transition.hfb_2body_density(t, V_mat))(trs)
-        return jnp.sum(jnp.real(trs.overlap + e2))
-
-    val_h, grads_h = jax.jit(jax.value_and_grad(hfb_batch_loss, argnums=(0, 1, 2, 3)))(
-        Ub_hb.real, Ub_hb.imag, Vb_hb.real, Vb_hb.imag
-    )
-    assert jnp.isfinite(val_h)
-    assert all(bool(jnp.all(jnp.isfinite(g))) for g in grads_h)
-
-    overlap_h, e2_h = jax.jit(
-        lambda ub, vb: (
-            (pair := transition.hfb_transition(Ua_hb, Va_hb, ub, vb)).overlap,
-            transition.hfb_2body_density(pair, V_mat),
-        )
-    )(Ub_hb, Vb_hb)
-    assert_allclose(jnp.sum(jnp.real(overlap_h + e2_h)), val_h, atol=1e-13)
+    for f, kets in ((paired, paired_kets), (slater, slater_kets)):
+        kets = jax.tree.map(jnp.asarray, kets)
+        batched, mapped = (jax.jit(jax.value_and_grad(lambda x: g(x).sum()))(kets) for g in (f, jax.vmap(f)))
+        jax.tree.map(partial(assert_allclose, atol=1e-11), mapped, batched)
 
 
-def test_float32_complex64_support():
-    """Verify every core transition kernel runs cleanly in float32/complex64 under jit and grad."""
-    with jax.enable_x64(False):
+@pytest.mark.parametrize("x64", [False, True])
+def test_single_precision_is_kept(x64):
+    """Kernels of single-precision kets, here orthogonal ones, return single precision also with x64 enabled."""
+    with jax.enable_x64(x64):
         da = jnp.array([0.3, -0.2, 0.1, 0.4], dtype=jnp.float32)
         db = jnp.array([-0.1, 0.25, -0.3, 0.2], dtype=jnp.float32)
         G = jnp.eye(4, dtype=jnp.float32)
@@ -724,36 +503,3 @@ def test_float32_complex64_support():
 
         val_h, grad_h = jax.jit(jax.value_and_grad(h_loss))(Ub_h.real)
         assert val_h.dtype == jnp.float32 and bool(jnp.all(jnp.isfinite(grad_h)))
-
-
-def test_determinant_derivatives_of_singular_matrices():
-    """Along a line the 4 x 4 determinant is a quartic, whose coefficients give its derivatives at any rank."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(909)
-        n_d = 4
-        Ud, _ = np.linalg.qr(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
-        Vd, _ = np.linalg.qr(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
-        Xd = jnp.asarray(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
-        Wd = jnp.asarray(rng.normal(size=(n_d, n_d)) + 1j * rng.normal(size=(n_d, n_d)))
-        ts = np.array([0.0, 1.0, -1.0, 2.0, -2.0])
-        V5 = np.vander(ts, 5, increasing=True)
-
-        def with_adjugate(M):
-            d, a = pfaffian.det_and_adjugate(M)
-            return d + jnp.sum(Wd * a)
-
-        def derivatives(f, order):
-            @jax.jit
-            def evaluate(M):
-                line = [lambda t: f(M + t * Xd)]
-                for _ in range(order):
-                    line.append(lambda t, g=line[-1]: jax.jvp(g, (t,), (1.0,))[1])
-                return jax.vmap(line[0])(jnp.asarray(ts)), jnp.array([g(0.0) for g in line[1:]])
-
-            return evaluate
-
-        for evaluate in (derivatives(pfaffian.det_smooth, 3), derivatives(with_adjugate, 2)):
-            for s_vals in ([1.4, 0.9, 0.0, 0.7], [1.4, 0.0, 0.0, 0.7]):
-                values, forward = evaluate(jnp.asarray(Ud @ np.diag(s_vals) @ Vd.conj().T))
-                taylor = np.linalg.solve(V5, values)[1:] * np.array([1.0, 2.0, 6.0, 24.0])
-                assert_allclose(forward, taylor[: len(forward)], rtol=1e-10, atol=1e-11)

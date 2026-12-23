@@ -750,6 +750,12 @@ class _MinorSum(NamedTuple):
     subtract: Array
     weights: Array
 
+    @property
+    def degree(self) -> int:
+        """Rows of the minors: one for each spin, and two for a charge."""
+        size = self.modes.shape[-1]
+        return 2 * (size // 4) + size % 4
+
     def __call__(self, rho):
         m = rho[self.modes[:, :, None], self.modes[:, None, :]]
         size = m.shape[-1]
@@ -864,9 +870,8 @@ class SpinProductPolynomials(NamedTuple):
         available, `between` also handles zero overlap.
         """
         rho = jnp.asarray(rho, dtype=jnp.result_type(rho, 1.))
-        # Match the bound for direct evaluation in slater_wick.
         return jax.lax.cond(
-            jnp.max(jnp.abs(rho)) <= 4,
+            jnp.max(jnp.abs(rho)) <= 4,  # larger entries cancel to a power of up to six
             lambda r: self._bounded_wick(r),
             lambda r: sum(b._factorized(r) for b in self.blocks),
             rho,
@@ -875,7 +880,8 @@ class SpinProductPolynomials(NamedTuple):
     @jax.jit
     def between(self, tr: transition.SlaterTransition) -> Array:
         r"""Unnormalized matrix elements, including orthogonal kets."""
-        return transition.slater_wick(tr, self._bounded_wick)
+        degree = max(block.degree for block in self.blocks)
+        return transition.slater_wick(tr, self._bounded_wick, degree=degree)
 
 
 class SpinProductRows(NamedTuple):

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import jax
 import jax.numpy as jnp
 
 from ..._words import OperatorSum, OperatorWord, evaluate_pulled
@@ -34,25 +33,11 @@ def _evaluate_transition_state_raw(operator: Any, state: Any):
         return jnp.vdot(c, H_mat @ c) / jnp.vdot(c, S_mat @ c)
 
     if isinstance(state, GaussianMixture):
-        p = state.probabilities
-        if isinstance(state.branches, (SlaterKet, SpinSlater)):
-            s_aa, h_aa = overlap_and_matrix_element(operator, state.branches, state.branches)
-            return jnp.sum(p * (h_aa / s_aa))
-
-        def _diag(b):
-            s_aa, h_aa = overlap_and_matrix_element(operator, b, b)
-            return h_aa / s_aa
-
-        return jnp.sum(p * jax.vmap(_diag)(state.branches))
+        s_aa, h_aa = overlap_and_matrix_element(operator, state.branches, state.branches)
+        return jnp.sum(state.probabilities * (h_aa / s_aa))
 
     if isinstance(state, SymmetryProjectedState):
-        if isinstance(state.reference, (SlaterKet, SpinSlater)):
-            ref_b = jax.tree.map(lambda x: x[None, ...], state.reference)
-            s_vec, h_vec = overlap_and_matrix_element(operator, ref_b, state.transformed)
-        else:
-            s_vec, h_vec = jax.vmap(
-                lambda img: overlap_and_matrix_element(operator, state.reference, img)
-            )(state.transformed)
+        s_vec, h_vec = overlap_and_matrix_element(operator, state.reference, state.transformed)
         return jnp.sum(state.weights * h_vec) / jnp.sum(state.weights * s_vec)
 
     if isinstance(state, (SlaterKet, HFBKet, BosonKet)) or (
