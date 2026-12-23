@@ -60,7 +60,7 @@ notes:
 
   - id: note-check-the-fock-cutoff-against-the-retained-probability-in-fig-7
     note: Check the Fock cutoff against the retained probability in Fig. 7
-    tags: [basis]
+    tags: [s3, c4, basis]
     refs: [fig7]
     parts:
       - role: item

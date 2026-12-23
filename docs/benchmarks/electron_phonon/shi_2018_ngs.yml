@@ -116,7 +116,7 @@ notes:
 
   - id: note-the-zero-momentum-profile-in-fig-7a
     note: The zero-momentum profile in Fig. 7(a)
-    tags: [labels]
+    tags: [s1, c3, labels]
     refs: ["fig7(a,d)"]
     question:
       id: ssh-momentum-labels

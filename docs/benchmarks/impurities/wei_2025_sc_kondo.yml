@@ -73,7 +73,7 @@ measurements:
 notes:
   - id: note-compare-both-pairing-branches-in-fig-1d
     note: Compare both pairing branches in Fig. 1(d)
-    tags: [convergence]
+    tags: [s3, c4, convergence]
     refs: [fig1]
     sources:
       - measurement: chain

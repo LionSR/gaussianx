@@ -132,7 +132,7 @@ notes:
 
   - id: note-use-the-complex-trace-norm-for-fig-3a
     note: Use the complex trace norm for Fig. 3(a)
-    tags: [convention]
+    tags: [s2, c4, convention]
     refs: [1308-fig3]
     body: |-
       In [Fig. 3(a)][1308-fig3], the model has $\mathrm{U}(1)$ symmetry, so the $4\times4$ Majorana trace norm counts both particle and hole contributions. The $2\times2$ complex norm $\delta_{\mathbb C}=\delta_{\rm Maj}/2$ gives $0.8214$ at $\chi=2$, consistent with the plotted $0.82$; [both norms](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/wahl_1308_chi_convergence.csv) are stored in the convergence table.

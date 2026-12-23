@@ -165,7 +165,7 @@ notes:
 
   - id: note-read-the-broadening-and-the-dimer-line-from-the-figures
     note: Read the broadening and the dimer line from the figures
-    tags: [missing]
+    tags: [s2, c4, missing]
     refs: [1604-fig1, 1604-fig2]
     body: |-
       - **Broadening.** The captions state that the spectra were broadened without giving a width; we use $\eta = 0.25$, which gives the two peak heights of [Fig. 2(d)][1604-fig2] as `0.751` and `0.211` against `0.751` and `0.207`.

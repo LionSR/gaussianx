@@ -40,7 +40,7 @@ citation: |-
 notes:
   - id: note-bound-at-fixed-mean-number
     note: A bound on the Gaussian binding energy
-    tags: [method]
+    tags: [s3, c5, method]
     refs: [fig1, fig2, fig3, fig4, fig5, fig6]
     body: |-
       For $V$ sites and $\langle N\rangle=2m$, put $p_k=(n_{k\uparrow}+n_{-k\downarrow})/2$. Write $\epsilon_k=-2t\sum_j\cos k_j$. The [fixed-number expectation bound](../../user_guide/hubbard_minimum.ipynb) gives, for every even Gaussian state and $g=-U>0$,
@@ -54,7 +54,7 @@ notes:
       [Energy and occupancy intervals](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_gaussian_bounds.csv) · [Comparison with the drawings](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_bound_comparison.csv)
   - id: note-compare-the-1d-curves-with-bethe-ansatz-and-identify-the-2d-reference-data
     note: Reference energies for relative errors
-    tags: [method]
+    tags: [s3, c4, method]
     refs: [fig2, fig3, fig4, fig5, fig6]
     parts:
       - title: Published matrix product states
@@ -118,7 +118,7 @@ notes:
 
   - id: note-same-state
     note: Joint bounds on energy and double occupancy
-    tags: [method]
+    tags: [s3, c4, method]
     refs: [fig1, fig4, fig5]
     body: |-
       For a single state let $E_g$ be its total energy at $U=-g$ and $d$ its double occupancy per site. Let $B_h$ bound the Gaussian minimum from below at $U=-h$ and the same mean number. Then $E_g\ge B_h+(h-g)Vd$. The auxiliary attractions $h/t=11.6$ and $1.5$ were chosen after inspecting Fig. 5. The inequality holds at every $h$.
@@ -130,7 +130,7 @@ notes:
       [Auxiliary bounds](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_auxiliary_bounds.csv) · [Energy costs](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_occupancy_cost.csv) · [Joint tests](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_joint_bounds.csv) · [Particle numbers](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_fgs/2308_06700_binding_number.csv)
   - id: note-stationary-states-and-slope
     note: Stationary states and the slope of the energy curve
-    tags: [method]
+    tags: [s3, c3, method]
     refs: [fig6]
     body: |-
       In the repulsive frame a collinear wave at $2k_F$ can be centred on a site or on a bond. A global spin rotation followed by the inverse particle–hole transformation gives a pair field at momentum $Q=2\pi(L/2-N_\uparrow)/L$. For the 84 stationary waves the change in total energy under the rotation is below $3.5\times10^{-13}t$. The orientation affects the interpretation of the correlations.

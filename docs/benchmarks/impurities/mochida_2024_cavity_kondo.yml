@@ -55,6 +55,7 @@ notes:
 
   - id: note-check-the-units-and-parameter-ranges-in-fig-2
     note: Check the units and parameter ranges in Fig. 2
+    tags: [s1, c5]
     parts:
       - key: units
         title: Units in Eqs. [(12)][eq12], [(13)][eq13] and [(A17)][eqa17]
@@ -71,6 +72,7 @@ notes:
 
   - id: note-specify-the-cutoff-filling-and-momentum-dependence-of-the-exchange
     note: Specify the cutoff, filling and momentum dependence of the exchange
+    tags: [s2, c3]
     parts:
       - key: cutoff
         title: Exact $L$-invariance and unspecified $(N_\Lambda, L)$
