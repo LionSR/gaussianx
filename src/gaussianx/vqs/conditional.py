@@ -43,6 +43,7 @@ reference for every such map.
 `Product` and `Conditional` inherit this through their method `sample`.
 """
 
+import copy
 import itertools
 import math
 from collections.abc import Callable
@@ -74,6 +75,7 @@ __all__ = [
     "Transformed",
     "UniformAngles",
     "kernel_ratio",
+    "pure_metric",
 ]
 
 
@@ -502,3 +504,43 @@ class Conditional:
         weights = jnp.full(len(left), 1 / len(left)) if weights is None else weights / jnp.sum(weights)
         second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed, jacobian, optimize=True)
         return (second - jnp.outer(weights @ left, weights @ right)).real
+
+
+@partial(jax.jit, static_argnames="chunk")
+def pure_metric(state: Conditional, x: Any, chunk: int | None = None) -> Array:
+    r"""$\mathrm{Re}\langle\partial_a\Psi|(1-|\Psi\rangle\langle\Psi|)|\partial_b\Psi\rangle$ of a pure `Conditional` in all its real parameters.
+
+    It is the covariance of the logarithmic derivatives, as for an amplitude, plus the mean metric of
+    the traced target at fixed configuration. The control must be an `Amplitude` and the target pure.
+    `x` are samples of the state, of which `chunk` are treated together. Rows and columns follow
+    `jax.flatten_util.ravel_pytree(state)`.
+    """
+    if not isinstance(state.control, Amplitude) or jax.tree.leaves(state.target):
+        raise TypeError("The metric needs a pure state: an Amplitude as control and a target without parameters.")
+    if any(jnp.iscomplexobj(v) for v in jax.tree.leaves(state)):
+        raise TypeError("The parameters must be real; store real and imaginary parts separately.")
+    flat, unravel = ravel_pytree(state)
+    inner, unravel_inner = ravel_pytree(state.params)
+
+    def parts(value):
+        return jnp.stack((value.real, value.imag * jnp.ones(())))
+
+    def ket(moved, z):
+        """Logarithm of the amplitude of `moved` at `z`, projected on the target of `state`."""
+        overlap = state.target.log_overlap(state.map(moved.params, z), state.map(state.params, z))
+        return moved.control.log_psi(moved.control.params, z) + overlap
+
+    def sample(z):
+        score = jax.jacrev(lambda q: parts(ket(unravel(q), z)))(flat)
+        overlap = lambda p, q: state.target.log_overlap(state.map(unravel_inner(p), z), state.map(unravel_inner(q), z))
+        mixed = jax.jacfwd(jax.jacrev(lambda p, q: overlap(p, q).real), 1)(inner, inner)
+        return score, mixed
+
+    score, mixed = jax.lax.map(sample, x, batch_size=len(jax.tree.leaves(x)[0]) if chunk is None else chunk)
+    n = len(score)
+    score = (score - jnp.mean(score, axis=0)).reshape(-1, len(flat))
+    metric = score.T @ score / n
+    zeros = jax.tree.map(jnp.zeros_like, state)
+    marked = copy.replace(zeros, params=jax.tree.map(jnp.ones_like, state.params))
+    where = jnp.flatnonzero(ravel_pytree(marked)[0], size=len(inner))
+    return metric.at[where[:, None], where].add(jnp.mean(mixed, axis=0))
