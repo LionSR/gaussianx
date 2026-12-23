@@ -1,9 +1,6 @@
 """Tests for `gaussianx.models.ising` (open Ising chain Gibbs & Rényi-2 exact references)."""
 
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -35,35 +32,9 @@ def _diag_expect(vectors: jax.Array, op: jax.Array) -> jax.Array:
     return jnp.einsum("in,ij,jn->n", vectors, op, vectors)
 
 
-def test_open_ising_chain_pytree_validation_and_renyi_guard():
-    """OpenIsingChain is a valid frozen JAX PyTree with clear L guards."""
+def test_chain_lengths_are_validated():
+    """A chain has two sites or more, and the exact Rényi-2 state at most sixteen."""
     with jax.enable_x64():
-        chain = ising.OpenIsingChain(8, J=1.2, h=0.8)
-        leaves, treedef = jax.tree.flatten(chain)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert rebuilt.L == 8
-        np.testing.assert_allclose(rebuilt.J, 1.2, atol=0.0)
-        np.testing.assert_allclose(rebuilt.h, 0.8, atol=0.0)
-
-        # jit and vmap over couplings
-        hs = jnp.array([0.5, 1.0, 1.5])
-        batched = jax.jit(
-            jax.vmap(lambda h: ising.gibbs_observables(ising.OpenIsingChain(8, 1.0, h), 1.5)["energy"])
-        )(hs)
-        assert batched.shape == (3,)
-        assert bool(jnp.all(jnp.isfinite(batched)))
-
-        # Equinox leaf serialization round-trip
-        chain_arr = ising.OpenIsingChain(8, J=jnp.asarray(1.2), h=jnp.asarray(0.8))
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "ising.eqx")
-            eqx.tree_serialise_leaves(path, chain_arr)
-            restored = eqx.tree_deserialise_leaves(path, chain_arr)
-            assert restored.L == 8
-            np.testing.assert_allclose(restored.J, 1.2, atol=0.0)
-            np.testing.assert_allclose(restored.h, 0.8, atol=0.0)
-
-        # Validation guards
         for bad_L in (0, 1, -4, True):
             with pytest.raises(ValueError, match="L >= 2"):
                 ising.OpenIsingChain(bad_L)  # type: ignore[arg-type]

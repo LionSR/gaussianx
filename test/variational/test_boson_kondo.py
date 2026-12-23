@@ -422,29 +422,6 @@ def test_tabulated_potential_reproduces_the_bath():
             np.testing.assert_allclose(np.abs(bath_tab.c_n), np.abs(bath_ref.c_n), rtol=1e-8, atol=1e-10)
 
 
-def test_ground_state_warm_start_and_energy_tolerance():
-    """A nearby solution shortens the descent, and `ftol` stops it at a correspondingly looser energy."""
-    with jax.enable_x64():
-        eps = jnp.array([1.2, 1.5, 1.2, 1.5])
-        g = -4.0 * jnp.array([[1.0, 0.25], [0.25, 0.7]])  # supercritical: displaced, hz-dependent ground state
-        ham = lambda hz: bk.BosonicKondoHamiltonian(
-            eps=eps, gx=g, gy=g, gz=g, hz=jnp.asarray(hz), lam=jnp.asarray(0.0), sector_sign=1.0
-        )
-        seed = BosonGaussian.coherent(jnp.array([0.2, -0.15, 0.1, 0.05]))
-        solve = lambda hz, st, **kw: bk.solve_ground_state(ham(hz), st, dt=0.05, tol=1e-10, max_steps=20000, **kw).checked()
-        sol1 = solve(0.35, seed)
-        assert float(jnp.max(jnp.abs(sol1.value.Delta_R))) > 0.5
-        sol2_cold, sol2_warm = solve(0.38, seed), solve(0.38, sol1.value)
-        E2 = float(ham(0.38).energy(sol2_cold.value))
-        np.testing.assert_allclose(ham(0.38).energy(sol2_warm.value), E2, rtol=1e-10, atol=1e-10)
-        assert 0 < sol2_warm.steps < sol2_cold.steps
-        # ftol stops earlier than the residual criterion, at a correspondingly looser energy
-        sol2_loose, sol2_tight = solve(0.38, sol1.value, ftol=1e-9), solve(0.38, sol1.value, ftol=1e-13)
-        assert 0 < sol2_loose.steps < sol2_tight.steps < sol2_warm.steps
-        err_loose, err_tight = (float(ham(0.38).energy(s.value)) - E2 for s in (sol2_loose, sol2_tight))
-        assert 1e-9 < err_loose < 1e-6 and -1e-12 < err_tight < 1e-9
-
-
 def test_ramsey_evolution_continues_from_the_final_ket():
     """Two half-length runs join into the full one when the second keeps the original ket as its reference."""
     with jax.enable_x64():

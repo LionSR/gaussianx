@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import functools
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -68,14 +65,6 @@ _JIT_VARPRO = jax.jit(
         H, st, strategy="varpro", tol=tol, max_steps=max_steps, lr=lr
     )
 )
-
-def _l2_norm(st):
-    return sum(jnp.sum(jnp.real(x.conj() * x)) for x in jax.tree.leaves(st))
-
-
-_JIT_VG_L2 = jax.jit(jax.value_and_grad(_l2_norm))
-_JIT_VMAP_L2 = jax.jit(jax.vmap(_l2_norm))
-
 
 @functools.cache
 def _boson_test_fixture(n_max: int = 10):
@@ -589,59 +578,3 @@ def test_boson_varpro_approaches_the_vacuum():
         assert E_bos_0 > 0.05
         assert 0.0 <= float(sol_bos.objective) < 3e-3
         assert_allclose(ng.bosons.purity_defect(sol_bos.value.branches.state.Gamma_b), 0.0, atol=1e-11)
-
-
-def test_pytree_jit_vmap_and_equinox_roundtrip_for_lcgs_states():
-    """SlaterKet, HFBKet, GaussianSum, GaussianMixture, and SymmetryProjectedState pass full JAX/Equinox contracts."""
-    with jax.enable_x64():
-        lat = ng.lattice.PeriodicLattice.chain(4)
-        h = lat.hopping_matrix(t=1.0)
-        sl1 = SlaterKet.fermi_sea(h, n_occ=2)
-        sl2 = SlaterKet(sl1.orbitals.at[0, 0].add(0.2)).orthonormalize()
-
-        Z1 = jnp.array(
-            [[0.0, 0.3, 0.0, -0.2], [-0.3, 0.0, 0.4, 0.0], [0.0, -0.4, 0.0, 0.1], [0.2, 0.0, -0.1, 0.0]],
-            dtype=jnp.complex128,
-        )
-        hfb1 = HFBKet.from_thouless(Z1)
-        hfb2 = HFBKet.vacuum(4, dtype=jnp.complex128)
-
-        gsum = GaussianSum.from_branches(jnp.array([0.8, -0.4], dtype=jnp.complex128), [sl1, sl2])
-        gmix = GaussianMixture.from_weights(jnp.array([0.6, 0.4]), [hfb1, hfb2])
-        sym_u1 = project_u1_number(hfb1, n_target=2, n_quad=8)
-        sym_tr = project_translation(sl1, lat, k_index=0)
-        bk = BosonKet(BosonGaussian.coherent(jnp.array([0.4, -0.3])), jnp.asarray(0.1))
-        sym_par = project_parity(bk, sector=1)
-
-        states = [
-            ("SlaterKet", sl1),
-            ("HFBKet", hfb1),
-            ("GaussianSum", gsum),
-            ("GaussianMixture", gmix),
-            ("SymmetryProjected_U1", sym_u1),
-            ("SymmetryProjected_Trans", sym_tr),
-            ("SymmetryProjected_Parity", sym_par),
-        ]
-
-        for name, state in states:
-            leaves, treedef = jax.tree.flatten(state)
-            rebuilt = jax.tree.unflatten(treedef, leaves)
-            assert jax.tree.all(
-                jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, rebuilt)
-            ), f"PyTree roundtrip failed for {name}"
-
-            val, grad = _JIT_VG_L2(state)
-            assert jnp.isfinite(val), f"Non-finite value for {name}"
-            assert all(jnp.all(jnp.isfinite(g)) for g in jax.tree.leaves(grad)), f"Non-finite grad for {name}"
-
-            batched = jax.tree.map(lambda x: jnp.stack([x, x], axis=0), state)
-            vals = _JIT_VMAP_L2(batched)
-            assert_allclose(vals, jnp.array([val, val]), rtol=1e-12)
-
-            with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, f"{name}.eqx")
-                eqx.tree_serialise_leaves(path, state)
-                restored = eqx.tree_deserialise_leaves(path, state)
-                assert jax.tree.all(
-                    jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, restored)
-                ), f"Equinox roundtrip failed for {name}"

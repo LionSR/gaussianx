@@ -87,6 +87,7 @@ def test_rectangular_hopping_spectrum_and_momentum_lookup():
 
 def test_momentum_space_matvec_matches_weyl_lang_firsov():
     """The momentum-space effective Hamiltonian equals the real-space one, and it gives the energy of the state."""
+    pytest.importorskip("quspin")
     rng = np.random.default_rng(2026)
     for lat, n_up, n_dn in [(PeriodicLattice.dimer(), 1, 1), (PeriodicLattice.square(2, 2), 2, 2)]:
         N = lat.n_sites
@@ -146,6 +147,7 @@ def test_momentum_space_matvec_matches_weyl_lang_firsov():
 
 def test_observables_match_fock_space_on_four_sites():
     """Energy, phonon number, and dressed s- and d-wave pairing match the explicit state U_NGS |psi_e> |psi_ph>."""
+    pytest.importorskip("quspin")
     rng = np.random.default_rng(2026)
     lat4 = PeriodicLattice.square(2, 2)
     space4 = SpinSectorSpace.create(4, 2, 2)

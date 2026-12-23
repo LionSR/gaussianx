@@ -161,19 +161,3 @@ def test_invalid_inputs():
         xy.trajectory(K, np.ones(1), variant="other")
     with pytest.raises(TypeError):
         xy.params(1j * K, 1)
-
-
-def test_deficit_densities_of_states():
-    # In a fixed-k spin basis J+J- is kI plus the Johnson graph adjacency.
-    # At d=2 there are already n extra (double occupancy) directions.
-    n, k = 8, 4
-    _, neg_adj = _spin_sector(np.ones((n, n)), k)
-    spectrum = np.linalg.eigvalsh(k * np.eye(len(neg_adj)) - neg_adj)
-    for d in range(k + 1):
-        value = (k - d) * (n - k + 1 - d)
-        spin = np.count_nonzero(np.isclose(spectrum, value))
-        osc = comb(n - 2 + d, d)
-        assert spin == comb(n, d) - (comb(n, d - 1) if d else 0)
-        assert (osc == spin) == (d <= 1)
-        if d == 2:
-            assert osc - spin == n

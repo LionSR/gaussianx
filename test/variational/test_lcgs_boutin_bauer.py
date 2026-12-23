@@ -464,19 +464,19 @@ def test_boutin_bauer_uniform_hfb():
 
 
 def test_boutin_bauer_uniform_boson():
-    """Verify strategy='boutin_bauer' (including rank growth) works on BosonKet."""
+    """Grown coherent kets reach the ground energy of a displaced oscillator."""
     with jax.enable_x64():
         H_harm = Harmonic(jnp.diag(jnp.array([2.0, 2.0])), jnp.array([0.8, -0.4]))
         ket_b = BosonKet(Coherent(jnp.array([0.5, 0.5])), jnp.asarray(0.0))
         init_b = GaussianSum.from_branches(jnp.array([1.0]), [ket_b])
-        e0_b = float(_jit_expect(H_harm, init_b))
         sol_b = jax.jit(
             lambda st: minimize_gaussian_sum(
                 H_harm, st, strategy="boutin_bauer", target_branches=2, grow_every=10, max_steps=60, lr=0.2, seed=7
             )
         )(init_b)
         assert sol_b.value.n_branches == 2
-        assert float(sol_b.objective) < e0_b
+        # The oscillator of frequency 2 has zero-point energy 1, and its displacement lowers the energy by 0.4.
+        assert_allclose(sol_b.objective, 0.6, rtol=0, atol=1e-10)
 
 
 # ---------------------------------------------------------------------------

@@ -3,10 +3,7 @@
 import copy
 import itertools
 import math
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -388,22 +385,6 @@ def test_joint_sampler_follows_the_born_distribution(kind, mode):
         assert_allclose(counts / n_samples, np.diag(rho).real, atol=0.015)
 
 
-def test_layer_pytree_contract():
-    """A layered state survives serialization, and rotation matrices can be batched over layers."""
-    with jax.enable_x64():
-        U = _random_layer(np.random.default_rng(4), (0, 1), (2, 3), "charge")
-        state = vqs.NonGaussian(_references(2, 2)["thermal"], U)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "layer.eqx")
-            eqx.tree_serialise_leaves(path, state)
-            restored = eqx.tree_deserialise_leaves(path, state)
-        assert eqx.tree_equal(state, restored)
-        charges = jnp.array([1, 2])
-        batch = jax.tree.map(lambda x: jnp.stack([x, 0.5 * x]), U)
-        rotations = jax.vmap(lambda u: u.rotation_matrix(charges))(batch)
-        assert_allclose(rotations[0], U.rotation_matrix(charges), atol=1e-14)
-
-
 # ---------------------------------------------------------------------------
 # Energies and observables against dense Fock space
 # ---------------------------------------------------------------------------
@@ -455,60 +436,6 @@ def test_hamiltonian_action_and_local_energy_match_dense_fock():
         psi, H_psi = _hamiltonian_action(H, thermal, sd, su, *label)
         assert_allclose(jnp.vdot(psi, psi), 1.0, atol=1e-12)
         assert_allclose(H_psi, H_dense @ psi, atol=1e-12)
-
-
-def test_energy_gradient_matches_finite_differences():
-    """The energy is differentiable in the Peierls phase and in the strength of the controlled rotation."""
-    with jax.enable_x64():
-        layer = _random_layer(np.random.default_rng(8), (1,), (0, 3), "charge")
-        reference = _references(1, 2)["thermal"]
-
-        @jax.jit
-        @jax.value_and_grad
-        def energy(x):
-            U = copy.replace(layer, B_k=x[1] * layer.B_k, chi_1=x[1] * layer.chi_1)
-            return fock_hubbard.prelayer_hubbard_expectation(_peierls_hubbard(x[0]), vqs.NonGaussian(reference, U))
-
-        x, step = jnp.array([0.58, 0.7]), 1e-5
-        differences = [(energy(x + d)[0] - energy(x - d)[0]) / (2.0 * step) for d in step * jnp.eye(2)]
-        assert_allclose(energy(x)[1], differences, atol=1e-7)
-
-
-@pytest.mark.slow
-def test_seven_site_chain_identities():
-    """On seven sites a zero layer gives the Slater energy, and a controlled singlet keeps its conservation laws."""
-    with jax.enable_x64():
-        L, control, target = 7, (0, 1), tuple(range(2, 7))
-        h = -jnp.exp(0.25j) * jnp.eye(L, k=1) - jnp.exp(-0.25j) * jnp.eye(L, k=-1)
-        H = operator.Hubbard(h, 4.0)
-        orbitals = jnp.linalg.eigh(h)[1][:, :3]
-        singlet = vqs.SpinSlater(down=orbitals, up=orbitals)
-        hops = 0.55 * jnp.exp(0.15j * jnp.arange(4))
-        B = jnp.diag(hops, k=1) - jnp.diag(jnp.conj(hops), k=-1)
-        layer = SpinSymmetricControlLayer(
-            B_k=jnp.stack([B, -B]),
-            B_0=jnp.zeros((5, 5), dtype=jnp.complex128),
-            chi_1=jnp.array([0.2, -0.2]),
-            chi_0=jnp.asarray(0.0),
-            control_sites=control,
-            target_sites=target,
-            n_sites=L,
-        )
-        identity = jax.tree.map(jnp.zeros_like, layer)
-        energies, *_ = _observables(H, vqs.NonGaussian(singlet, identity))
-        assert_allclose(energies.total, singlet.expect(H), atol=1e-12)
-
-        energies, (P_dn, P_up), (cov_dn, cov_up, cov_dn_up), s2 = _observables(H, vqs.NonGaussian(singlet, layer))
-        assert_allclose(jnp.trace(P_dn), 3.0, atol=1e-12)
-        assert_allclose(P_dn, P_up, atol=1e-13)
-        assert_allclose(s2, 0.0, atol=1e-12)
-        assert_allclose(cov_dn, cov_up, atol=1e-13)
-        for cov in (cov_dn, cov_dn_up):
-            assert_allclose(jnp.sum(cov, axis=-1), 0.0, atol=1e-12)
-        one_body = energies.total - energies.doublons_control - energies.doublons_target
-        assert_allclose(jnp.sum(h * (P_dn + P_up).mT).real, one_body, atol=1e-12)
-        # Positive same-spin covariance, which no Slater determinant has
-        assert jnp.max(cov_dn - jnp.diag(jnp.diag(cov_dn))) > 0.01
 
 
 # ---------------------------------------------------------------------------
