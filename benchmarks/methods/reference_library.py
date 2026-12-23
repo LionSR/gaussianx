@@ -44,8 +44,8 @@ def problems() -> list[Problem]:
     triangles = [triangular(3, 3), triangular(4, 3), triangular(4, 4)]
 
     exchange = [*(Heisenberg(J=J, delta=d) for J in (1, -1) for d in (1, 0)), Heisenberg(J2=0.5)]
-    levels(exchange, [*both(chains), chain(18), chain(20)])
-    levels(exchange, [*both([(3, 3), (2, 4), (4, 4)]), *clusters, tilted((3, 3), (3, -3)), tilted((4, 2), (-2, 4))])
+    levels(exchange, [*both(chains), chain(18), chain(18, "open"), chain(20)])
+    levels(exchange, [*both([(2, 2), (3, 3), (2, 4), (4, 4)]), *clusters, tilted((3, 3), (3, -3)), tilted((4, 2), (-2, 4))])
     levels([Heisenberg(J2=x) for x in (0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 1)], both([(4, 4)]))
     levels([Heisenberg(Jc=x) for x in (0.5, 1)], both([(3, 3), (4, 4)]))
     levels([Heisenberg(J2=1)], triangles)
@@ -54,14 +54,18 @@ def problems() -> list[Problem]:
 
     tilted_field = [Ising(hx=1.05, hz=0.5), Ising(hx=1.05, hz=0.5, J=-1)]
     levels([*(Ising(hx=h) for h in (0.5, 1, 2, 4)), Ising(hx=1, J=-1), *tilted_field], both(chains))
-    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *tilted_field], both([(3, 3), (4, 4)]))
-    levels([Ising(hx=h, J=-1) for h in (1.5, 2.5, 3)], both([(3, 3), (4, 4)]))
+    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *tilted_field], both([(2, 2), (3, 3), (4, 4)]))
+    levels([Ising(hx=h, J=-1) for h in (1.5, 2.5, 3)], both([(2, 2), (3, 3), (4, 4)]))
     levels([Ising(hx=h, J=-1, J2=-1) for h in (0.5, 1, 1.65, 2, 3)], triangles)
 
     repulsive = [Hubbard(U=U) for U in (1, 2, 4, 6, 8, 10, 12)]
     small = both([(n,) for n in range(2, 9)] + [(2, 2), (2, 3), (2, 4), (3, 3)])
     levels([*repulsive, Hubbard(U=-4), Hubbard(U=8, tp=-0.25)], [*small, *clusters, chain(10)])
     levels([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], [triangular(3, 3)])
+    # Couplings of three experiments: arXiv:2412.17801 and arXiv:2502.00095 on square, arXiv:2212.13983 on triangular lattices.
+    levels([Hubbard(U=U) for U in (6.5, 8.3)], clusters)
+    measured = {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}
+    levels([Hubbard(U=U, tp=tp) for tp, U in measured.items()], [tilted(a, (3, 1), "triangular") for a in ((2, -2), (-1, 3))])
     for lattice in (chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open")):
         ground([Hubbard(U=U) for U in (2, 4, 6, 8, 12)], lattice, [(k, k) for k in range(2, 7)] + [(5, 6)])
     ground([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], triangular(4, 3), [(6, 6)])

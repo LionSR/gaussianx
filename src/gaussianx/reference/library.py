@@ -11,7 +11,8 @@ A result of a problem has the same directory name under every method. Its arrays
 two leading axes:
 
 - `level`: energies with their `multiplicity`, conserved numbers and observables. The complete
-  list gives the Gibbs state at every temperature and chemical potential.
+  list gives the Gibbs state at every temperature and chemical potential. A ground state by a
+  method that does not count states is one level without `multiplicity`.
 - `beta`: a table against the inverse temperature, for methods without levels. The standard
   error of an array `name` is `name_err`.
 
@@ -114,6 +115,8 @@ class Result:
     @property
     def degeneracy(self) -> int:
         """Number of ground states in the sector."""
+        if "multiplicity" not in self.arrays:
+            raise ValueError(f"{self.run.path.name} by {self.method} does not count states.")
         energy = self.arrays["energy"]
         tied = energy - energy.min() <= TIED * max(1.0, np.abs(energy).max())
         return round(self.arrays["multiplicity"][tied].sum())
@@ -231,22 +234,26 @@ def save(
 ) -> Result:
     """Store the result of `problem` by `method`, replacing an earlier one.
 
-    `arrays` needs `energy`, with `multiplicity` for levels or `beta` for a table, and may hold
-    any other array of `FIELDS`. The levels of a `thermal` problem must be complete. Levels need the
-    conserved numbers of the model, except for those that the sector fixes. `source` says where
-    the numbers come from: a program with its settings, or a publication. Give the original `file`
-    of imported data to record its name and SHA-256. Further keywords are stored in `metrics.json`.
+    `arrays` needs `energy`, and may hold any other array of `FIELDS`. A table also needs `beta`,
+    and levels need their `multiplicity`, except for a single ground state. The levels of a
+    `thermal` problem must be complete. Levels need the conserved numbers of the model, except for
+    those that the sector fixes. `source` says where the numbers come from: a program with its
+    settings, or a publication. Give the original `file` of imported data to record its name and
+    SHA-256. Further keywords are stored in `metrics.json`.
     """
     import xarray as xr
 
     arrays = {k: np.asarray(v) for k, v in arrays.items()}
     if unknown := {k.removesuffix("_err") for k in arrays} - set(FIELDS):
         raise ValueError(f"Unknown arrays {sorted(unknown)}. Use the names in reference.FIELDS, or add one there.")
-    axis = "level" if "multiplicity" in arrays else "beta"
-    if "energy" not in arrays or (axis == "beta" and "beta" not in arrays):
+    table, counted = "beta" in arrays, "multiplicity" in arrays
+    if "energy" not in arrays or (table and counted):
         raise ValueError("Expected `energy` with `multiplicity` for levels, or with `beta` for a table.")
-    if axis == "level" and problem.target == "thermal" and round(arrays["multiplicity"].sum()) != problem.dimension:
+    if not (table or counted) and (problem.target == "thermal" or arrays["energy"].shape != (1,)):
+        raise ValueError("Only a single ground state may come without `multiplicity` or `beta`.")
+    if counted and problem.target == "thermal" and round(arrays["multiplicity"].sum()) != problem.dimension:
         raise ValueError(f"The levels hold {arrays['multiplicity'].sum():g} of {problem.dimension} states.")
+    axis = "beta" if table else "level"
     for k in problem.model.numbers:
         if (fixed := getattr(problem.sector, k)) is not None:
             arrays[k] = np.full(len(arrays["energy"]), fixed)

@@ -83,9 +83,19 @@ def test_tables_of_other_methods(tmp_path):
     [row] = ref.catalog(tmp_path)
     assert (row["method"], row["model.type"], row["sweeps"]) == ("qmc", "Heisenberg", 50_000)
 
-    for wrong in ({"energy": [1.0]}, {"beta": beta, "energy": [1.0]}, {"beta": beta, "energy": beta, "E": beta}):
+    # A ground state by a method that does not count states.
+    ref.save(SQUARE, {"energy": [-8.4], "energy_err": [0.1]}, method="vmc", source="neural network", root=tmp_path)
+    assert ref.lookup(SQUARE, "vmc", root=tmp_path).energy == -8.4
+
+    for problem, wrong in (
+        (ring, {"energy": [1.0]}),
+        (ring, {"beta": beta, "energy": [1.0]}),
+        (ring, {"beta": beta, "energy": beta, "E": beta}),
+        (ring, {"beta": beta, "energy": beta, "multiplicity": [1, 1]}),
+        (SQUARE, {"energy": beta}),
+    ):
         with pytest.raises(ValueError):
-            ref.save(ring, wrong, method="qmc", source="wrong", root=tmp_path)
+            ref.save(problem, wrong, method="qmc", source="wrong", root=tmp_path)
 
 
 def test_levels_give_every_temperature_and_field(tmp_path):
