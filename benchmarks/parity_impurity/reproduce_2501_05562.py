@@ -220,27 +220,29 @@ def _record_sites(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
         "n_site": profiles.n_site,
         "m_site": profiles.sz_site,
         "Delta_site": H.pairing_profile(state),
-        "chi_site": H.spin_correlations(state).chi,
     }
+
+
+def _record_spins(state: FermionGaussian, H: kp.ParityKondoHamiltonian, initial: FermionGaussian):
+    """The profiles of `_record_sites` and the spin correlation of every site with the impurity."""
+    return {**_record_sites(state, H, initial), "chi_site": H.spin_correlations(state).chi}
 
 
 def _junction_trajectory(task: tuple) -> dict:
     """Current and densities after the bias V drives particles from the right to the left lead."""
-    tag, L_lead, U, J, V, parity_sign, bcs_only, t_max, dt, stride, record_maps, chi_stride = task
+    tag, L_lead, U, J, V, parity_sign, bcs_only, t_max, dt, stride, observe = task
     t0 = time.perf_counter()
     n_steps = (int(round(t_max / dt)) // stride) * stride
     with jax.enable_x64():
         H = _junction_hamiltonian(L_lead, U, J, parity_sign, bcs_only, V=V)
         start = _junction_ground(L_lead, U, J, parity_sign, bcs_only)
-        _, samples = driver.RealTime(H, start, dt=dt).trajectory(
-            n_steps, _record_sites if record_maps else _record_contacts, stride=stride
-        )
+        _, samples = driver.RealTime(H, start, dt=dt).trajectory(n_steps, observe, stride=stride)
         out = jax.tree.map(np.asarray, samples)
     t = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
     energy = out.pop("energy")
     dE = float(np.max(np.abs(energy - energy[0])))
-    if record_maps:
-        out["t_chi"], out["chi_site"] = t[::chi_stride], out["chi_site"][::chi_stride]
+    if "chi_site" in out:  # Figs. 7 and 8 store every fourth frame
+        out["t_chi"], out["chi_site"] = t[::4], out["chi_site"][::4]
     print(
         f"  [2L {tag}] L={L_lead} U={U} J={J} V={V} ({time.perf_counter()-t0:.1f}s): "
         f"I_mean={float(np.mean(out['I'][len(t)//2:])):.5f}, max|dE|={dE:.2e}"
@@ -784,15 +786,15 @@ def plot_fig12() -> None:
 def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> None:
     t0 = time.perf_counter()
     # U=2.0, V=0.6:
-    # Regime I (J=0.20, doublet), II (J=0.43, doublet, record_maps=True),
-    # Regime III (J=0.65, doublet, record_maps=True), IV (J=1.50, singlet)
+    # Regime I (J=0.20, doublet), II (J=0.43, doublet, with profiles),
+    # Regime III (J=0.65, doublet, with profiles), IV (J=1.50, singlet)
     # The stored singlet run of Regime IV has shorter leads, L_iv = 36.
     L_iv = L_lead if L_lead >= 100 else 36
     tasks = [
-        ("regI_J020", L_lead, 2.0, 0.20, 0.6, +1, False, t_max, 0.10, 4, False, 1),
-        ("regII_J043", L_lead, 2.0, 0.43, 0.6, +1, False, t_max, 0.10, 4, True, 4),
-        ("regIII_J065", L_lead, 2.0, 0.65, 0.6, +1, False, t_max, 0.10, 4, True, 4),
-        ("regIV_J150", L_iv, 2.0, 1.50, 0.6, -1, False, t_max, 0.10, 4, False, 1),
+        ("regI_J020", L_lead, 2.0, 0.20, 0.6, +1, False, t_max, 0.10, 4, _record_contacts),
+        ("regII_J043", L_lead, 2.0, 0.43, 0.6, +1, False, t_max, 0.10, 4, _record_spins),
+        ("regIII_J065", L_lead, 2.0, 0.65, 0.6, +1, False, t_max, 0.10, 4, _record_spins),
+        ("regIV_J150", L_iv, 2.0, 1.50, 0.6, -1, False, t_max, 0.10, 4, _record_contacts),
     ]
     print(f"[2501 Figs 4c, 7, 8] Running 4 regimes at L_lead={L_lead} (Reg IV L={L_iv}), t_max={t_max} ({workers} workers)...")
     res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
@@ -1153,19 +1155,19 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
     dt = 0.08
     stride = 2
     tasks = []
-    # (a) & (e): (J=0.1, V=0.2, record_maps=True), (J=0.2, V=0.2), (J=0.1, V=0.8)
-    tasks.append(("a_J01_V02", L_lead, 2.0, 0.1, 0.2, +1, False, t_max, dt, stride, True, 4))
-    tasks.append(("a_J02_V02", L_lead, 2.0, 0.2, 0.2, +1, False, t_max, dt, stride, False, 1))
-    tasks.append(("a_J01_V08", L_lead, 2.0, 0.1, 0.8, +1, False, t_max, dt, stride, False, 1))
+    # (a) & (e): (J=0.1, V=0.2, with profiles), (J=0.2, V=0.2), (J=0.1, V=0.8)
+    tasks.append(("a_J01_V02", L_lead, 2.0, 0.1, 0.2, +1, False, t_max, dt, stride, _record_sites))
+    tasks.append(("a_J02_V02", L_lead, 2.0, 0.2, 0.2, +1, False, t_max, dt, stride, _record_contacts))
+    tasks.append(("a_J01_V08", L_lead, 2.0, 0.1, 0.8, +1, False, t_max, dt, stride, _record_contacts))
     # (b) V scan at U=2.0, J=0.1 (V in [0.2 .. 3.8])
     V_scan_b = [0.2, 0.4, 0.55, 0.65, 0.72, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2, 3.6]
     for V in V_scan_b:
         if V not in (0.2, 0.8):
-            tasks.append((f"b_V{V:.2f}", L_lead, 2.0, 0.1, V, +1, False, t_max, dt, stride, False, 1))
+            tasks.append((f"b_V{V:.2f}", L_lead, 2.0, 0.1, V, +1, False, t_max, dt, stride, _record_contacts))
     # (c) J^2 scan at U=2.0, V=0.2: J in {0.1, 0.2, 0.3, 0.4, 0.5, 0.6}
     J_scan_c = [0.3, 0.4, 0.5, 0.6]
     for J in J_scan_c:
-        tasks.append((f"c_J{J:.1f}", L_lead, 2.0, J, 0.2, +1, False, t_max, dt, stride, False, 1))
+        tasks.append((f"c_J{J:.1f}", L_lead, 2.0, J, 0.2, +1, False, t_max, dt, stride, _record_contacts))
     # (d) Threshold V_th vs 2*Delta across U in {1.4, 1.8, 2.0, 2.4, 2.8} at J=0.1
     U_scan_d = [1.4, 1.8, 2.4, 2.8]
     # Compute 2*Delta first to place V scan around 2*Delta
@@ -1179,7 +1181,7 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
     for U in U_scan_d:
         td = two_delta[U]
         for k, V in enumerate(np.linspace(max(0.10, td - 0.18), td + 0.22, 6)):
-            tasks.append((f"d_U{U:.1f}_{k}", L_lead, U, 0.1, float(V), +1, False, t_max, dt, stride, False, 1))
+            tasks.append((f"d_U{U:.1f}_{k}", L_lead, U, 0.1, float(V), +1, False, t_max, dt, stride, _record_contacts))
 
     print(f"[2501 Fig 6] Running {len(tasks)} Regime-I AC Josephson runs at L_lead={L_lead} ({workers} workers)...")
     res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
@@ -1337,13 +1339,13 @@ def run_fig9(L_lead: int = 26, workers: int = 5) -> None:
     V_scan = [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0]
     for Jv in [2.0, 3.0]:
         for V in V_scan:
-            tasks.append((f"ab_U0_J{int(Jv)}_V{V:.1f}", L_u0, 0.0, Jv, V, -1, False, t_max, dt, stride, False, 1))
-            tasks.append((f"ab_U2_J{int(Jv)}_V{V:.1f}", L_lead, 2.0, Jv, V, -1, False, t_max, dt, stride, False, 1))
+            tasks.append((f"ab_U0_J{int(Jv)}_V{V:.1f}", L_u0, 0.0, Jv, V, -1, False, t_max, dt, stride, _record_contacts))
+            tasks.append((f"ab_U2_J{int(Jv)}_V{V:.1f}", L_lead, 2.0, Jv, V, -1, False, t_max, dt, stride, _record_contacts))
     # (c): V=0.01, J=2.5 across U in [1.6 .. 4.0] for both Hubbard and BCS-only
     U_scan_c = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]
     for U in U_scan_c:
-        tasks.append((f"c_hub_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, False, t_max, dt, stride, False, 1))
-        tasks.append((f"c_bcs_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, True, t_max, dt, stride, False, 1))
+        tasks.append((f"c_hub_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, False, t_max, dt, stride, _record_contacts))
+        tasks.append((f"c_bcs_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, True, t_max, dt, stride, _record_contacts))
 
     print(f"[2501 Fig 9] Running {len(tasks)} Regime-IV trajectories (U>0 L={L_lead}, U=0 L={L_u0}, {workers} workers)...")
     res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
@@ -1471,7 +1473,7 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
     t0 = time.perf_counter()
     # (a, b): U=2.0, J=2.0, V=0.1, singlet initial state, record Delta_j(t) up to t = 36 (snaps t=3.6, 7.2, 36)
     t_ab = min(72.0, 1.0 * L_ab)
-    r_ab = _junction_trajectory(("fig10_ab", L_ab, 2.0, 2.0, 0.1, -1, False, t_ab, 0.10, 2, True, 200))
+    r_ab = _junction_trajectory(("fig10_ab", L_ab, 2.0, 2.0, 0.1, -1, False, t_ab, 0.10, 2, _record_sites))
 
     # (c): U=2.0, V=0.2 across J in [0.1 .. 1.5] (doublet below J_c ~ 0.85, singlet above J_c)
     jc_u2 = 0.85
@@ -1485,7 +1487,7 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
     J_grid = [0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.78, 0.83, 0.88, 0.95, 1.05, 1.15, 1.25, 1.35, 1.50]
     t_c = min(32.0, 1.18 * L_c)
     tasks_c = [
-        (f"c_J{J:.2f}", L_c, 2.0, J, 0.2, (+1 if J < jc_u2 else -1), False, t_c, 0.10, 2, False, 1)
+        (f"c_J{J:.2f}", L_c, 2.0, J, 0.2, (+1 if J < jc_u2 else -1), False, t_c, 0.10, 2, _record_contacts)
         for J in J_grid
     ]
     print(f"[2501 Fig 10c] Running {len(tasks_c)} J points across J_c={jc_u2:.3f} at L_lead={L_c} ({workers} workers)...")
@@ -1732,9 +1734,9 @@ def plot_fig11() -> None:
 def run_fig13(L_lead: int = 64, t_max: float = 100.0, workers: int = 3) -> None:
     t0 = time.perf_counter()
     tasks = [
-        ("V02_I", L_lead, 2.0, 0.6, 0.2, +1, False, t_max, 0.10, 4, False, 1),
-        ("V04_II", L_lead, 2.0, 0.6, 0.4, +1, False, t_max, 0.10, 4, False, 1),
-        ("V06_III", L_lead, 2.0, 0.6, 0.6, +1, False, t_max, 0.10, 4, False, 1),
+        ("V02_I", L_lead, 2.0, 0.6, 0.2, +1, False, t_max, 0.10, 4, _record_contacts),
+        ("V04_II", L_lead, 2.0, 0.6, 0.4, +1, False, t_max, 0.10, 4, _record_contacts),
+        ("V06_III", L_lead, 2.0, 0.6, 0.6, +1, False, t_max, 0.10, 4, _record_contacts),
     ]
     print(f"[2501 Fig 13(A3)] Running 3 biases at J=0.6, U=2.0, L_lead={L_lead}, t_max={t_max} ({workers} workers)...")
     res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))

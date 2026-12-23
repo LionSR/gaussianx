@@ -1,10 +1,21 @@
-r"""Pfaffians, determinants, and adjugates backed by `fermix` with exact singular AD.
+r"""Pfaffians, determinants, and adjugates with exact singular AD.
 
-Well-conditioned skew Pfaffians and general determinants route through `fermix`
-(Pallas/Triton GPU kernels on CUDA GPUs of compute capability 8.0 or higher, its
-generic JAX path elsewhere, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
-($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
-On a CPU, a blocked Parlett–Reid elimination replaces the generic path for Pfaffians of more than 32 rows.
+Two factorizations supply values and inverses:
+
+- **`fermix`:** all determinants, and Pfaffians on CUDA GPUs of compute capability 8.0
+  (Ampere) or higher, where its Pallas/Triton kernels run. On an A100 they are up to three
+  times faster than the elimination below, but compile for 2 to 20 s up to 512 rows, so a
+  persistent JAX compilation cache pays off. Older GPUs and CPUs use the generic JAX path
+  of `fermix`, with `FermixFallbackWarning` suppressed.
+- **Skew Gauss–Jordan elimination:** Pfaffians on every other device, for even sizes above
+  four; `fermix` keeps the others. One elimination gives the value and the inverse, and
+  compiles for a GPU in less than a second. On a CPU the value alone drops the rows it has
+  eliminated, which halves the run time at 128 rows and cuts it to a third or less from 512
+  rows on.
+
+Well-conditioned matrices pair the factorization with a closed-form recursive Jacobi
+`@jax.custom_jvp` ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single
+factorization).
 
 Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
 matrix, execution branches via batch-hoisted `jax.lax.cond` to exact division-free
@@ -18,6 +29,7 @@ decompositions:
   derivatives of $\det M$ and 2nd derivatives of $\mathrm{adj}\, M$.
 """
 
+import contextlib
 import functools
 from itertools import permutations as _itertools_permutations
 import math
@@ -34,116 +46,179 @@ PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(ra
 
 
 # ---------------------------------------------------------------------------
-# Factorizations: fermix (lazy import, CPU fallback warning suppressed) and blocked elimination
+# fermix: every determinant, and Pfaffians where its kernels run
 # ---------------------------------------------------------------------------
 
 
 @functools.cache
-def _pallas_unsupported_gpu() -> bool:
-    """True on a CUDA GPU older than Ampere (V100, P100), where Triton cannot lower the kernels."""
+def _has_fermix_kernels() -> bool:
+    """True where Triton compiles the kernels of `fermix`: on a CUDA GPU of compute capability 8.0 or higher."""
     device = jax.devices()[0]
-    if device.platform != "gpu":
-        return False
     major = str(getattr(device, "compute_capability", "")).split(".")[0]
-    return major.isdigit() and int(major) < 8
+    return device.platform == "gpu" and major.isdigit() and int(major) >= 8
 
 
-def _fermix_call(name: str, *args, **kwargs):
+@contextlib.contextmanager
+def _fermix_path():
+    """Within this context, traced calls of `fermix` take its generic JAX path where its kernels do not run."""
     import fermix
 
-    with warnings.catch_warnings():
+    # fermix chooses its kernels by platform alone and would send a V100 to them. For a traced
+    # input it reads the platform from the default device, so naming "cpu" while tracing selects
+    # the generic path. Only the name is set: no CPU backend is needed (JAX_PLATFORMS=cuda works),
+    # and the program still runs where its inputs live.
+    device = contextlib.nullcontext() if _has_fermix_kernels() else jax.default_device("cpu")
+    with device, warnings.catch_warnings():
         warnings.simplefilter("ignore", fermix.FermixFallbackWarning)
-        call = getattr(fermix, name)
-        if not _pallas_unsupported_gpu():
-            return call(*args, **kwargs)
-        # fermix chooses its kernels from the platform alone and reads it from the default
-        # device for a traced input, so naming "cpu" while tracing selects its generic path.
-        # Only the name is set, inside the trace: no CPU backend is needed (JAX_PLATFORMS=cuda
-        # works), and the program still runs where its inputs live.
+        yield
 
-        def generic(*operands):
-            with jax.default_device("cpu"):
-                return call(*operands, **kwargs)
 
-        return jax.jit(generic)(*args)
+@functools.partial(jax.jit, static_argnums=0, static_argnames=("return_inv", "skew_symmetrize"))
+def _fermix_call(name: str, a: Array, **options):
+    """`fermix.<name>(a, **options)` on any device."""
+    import fermix
+
+    with _fermix_path():
+        return getattr(fermix, name)(a, **options)
 
 
 def _fermix_det(a: Array, *, return_inv: bool = False):
     return _fermix_call("det", a, return_inv=return_inv)
 
 
-def _fermix_slogpf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
-    return _fermix_call("slogpf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
+# ---------------------------------------------------------------------------
+# Skew Gauss-Jordan elimination: Pfaffian and inverse on every other device
+# ---------------------------------------------------------------------------
 
 
-_PANEL = 32
+def permutation_parity(occ: Array) -> Array:
+    r"""Return canonical sorting sign $\sigma(\text{occ}) \in \{-1, +1\}$ for distinct mode indices.
 
-
-def _eliminate_panel(A: Array, width: int) -> tuple[Array, Array, Array]:
-    r"""Eliminate `width` rows of a skew matrix; return the pivots, their permutation sign, and the rest.
-
-    A step pairs the first remaining row $i$ with the position $q$ of its largest entry
-    $t = M_{iq}$. Up to the sign of the reordering, $\mathrm{Pf}(M) = t\,\mathrm{Pf}(M')$ on the
-    other rows, where $M' = M + v u^{\mathsf{T}} - u v^{\mathsf{T}}$ with $u = M_i / t$ and $v = M_q$.
-    The updates of a panel reach the remaining rows in one matrix product.
+    Equals $\det(P)$ where $P$ sorts `occ` into strictly ascending order, so
+    $\det(W[\mathrm{sort}(\text{occ}), :]) = \sigma(\text{occ})\det(W[\text{occ}, :])$
+    and $\mathrm{Pf}(F[\mathrm{sort}(\text{occ}), \mathrm{sort}(\text{occ})]) =
+    \sigma(\text{occ})\mathrm{Pf}(F[\text{occ}, \text{occ}])$.
     """
-    n = A.shape[-1]
-    index = jnp.arange(n)
+    occ_i = jnp.asarray(occ, dtype=jnp.int32)
+    n = occ_i.shape[-1]
+    idx = jnp.arange(n, dtype=jnp.int32)
+    upper = idx[:, None] < idx[None, :]
+    inversions = jnp.sum(upper & (occ_i[..., :, None] > occ_i[..., None, :]), axis=(-2, -1))
+    return jnp.where((inversions & 1) == 0, 1.0, -1.0)
+
+
+def _sweep_pairs(M: Array, order: Array, pivots: Array, first: int | Array, half: int, *, inverse: bool = True):
+    r"""Sweep the next `half` pairs of rows of a skew matrix, and return $(U, V)$, `order`, and `pivots`.
+
+    A step pairs the first free row $i$ with the position $q$ of its largest free entry $t = M_{iq}$.
+    With $u = M_i / t$ and $v = M_q$, the update $M' = M + v u^{\mathsf{T}} - u v^{\mathsf{T}}$ gives
+    $\mathrm{Pf}(M) = \pm t\, \mathrm{Pf}(M')$ on the rows that stay free (Parlett–Reid elimination,
+    arXiv:1102.3440). If rows and columns $i$, $q$ of $M$ are cleared first and
+    $(u_i, u_q) = (-1/t, 0)$, $(v_i, v_q) = (0, -1)$, the same update gives the principal pivot
+    transform of $M$ (arXiv:math/9807132), which is $A^{-1}$ after the last pair.
+
+    `order` numbers the swept rows, two per pair, and is $-1$ on free rows; `first` is the number of
+    rows swept before the call. `pivots` holds $t$ at $q$ and starts from ones. $M$ itself is not
+    updated: the caller clears, or drops, the rows and columns that were swept here and adds
+    $V^{\mathsf{T}} U - U^{\mathsf{T}} V$ in one matrix product. With `inverse=False`, $(U, V)$ hold for
+    the free rows only.
+    """
+    n = M.shape[-1]
+    index, last = jnp.arange(n), first + 2 * jnp.arange(1, half + 1)[:, None]
 
     def step(carry, j):
-        U, V, free, sign = carry
+        U, V, order, pivots = carry
 
         def row(r):
-            return jnp.where(free, A[r] + U @ V[r] - V @ U[r], 0)
+            if not inverse:
+                return M[r] + V[:, r] @ U - U[:, r] @ V
+            # Each step updates the columns that no later step clears. Adding the terms one by one
+            # compiles to a single kernel, while a reduction would store them first.
+            terms = jnp.where(order < last, V[:, r, None] * U - U[:, r, None] * V, 0)
+            return sum(terms, start=jnp.where(order < first, M[r], 0))
 
+        k = first + 2 * j
+        active = k < n  # an incomplete last panel ends with idle steps
+        free = order < 0
         i = jnp.argmax(free)
-        free = free.at[i].set(False)
         u = row(i)
-        q = jnp.argmax(jnp.abs(u.real) + jnp.abs(u.imag))
-        free = free.at[q].set(False)
-        crossed = jnp.sum(free & (index < q))
-        t, u, v = u[q], jnp.where(free, u, 0), row(q)
+        q = jnp.argmax(jnp.where(free & (index != i), jnp.abs(u.real) + jnp.abs(u.imag), -1))
+        v, t = row(q), u[q]
+        at_i, at_q = active & (index == i), active & (index == q)
+        scale = jnp.where(t == 0, 1, t)
+        u = jnp.where(at_i, -1 / scale, jnp.where(at_q, 0, u / scale))
+        v = jnp.where(at_i, 0, jnp.where(at_q, -1, v))
         carry = (
-            U.at[:, j].set(u / jnp.where(t == 0, 1, t)),
-            V.at[:, j].set(v),
-            free,
-            jnp.where(crossed % 2 == 1, -sign, sign),
+            U.at[j].set(jnp.where(active, u, 0)),
+            V.at[j].set(jnp.where(active, v, 0)),
+            jnp.where(at_i, k, jnp.where(at_q, k + 1, order)),
+            jnp.where(at_q, t, pivots),
         )
-        return carry, t
+        return carry, None
 
-    zeros = jnp.zeros((n, width // 2), A.dtype)
-    start = (zeros, zeros, jnp.ones(n, bool), jnp.ones((), A.real.dtype))
-    (U, V, free, sign), pivots = lax.scan(step, start, jnp.arange(width // 2))
-    rest = jnp.nonzero(free, size=n - width)[0]
-    update = V[rest] @ U[rest].T
-    return pivots, sign, A[rest][:, rest] + update - update.T
+    zeros = jnp.zeros((half, n), M.dtype)
+    (U, V, order, pivots), _ = lax.scan(step, (zeros, zeros, order, pivots), jnp.arange(half))
+    return jnp.where(order < last, U, 0), jnp.where(order < last, V, 0), order, pivots
 
 
-def _blocked_pf(A: Array) -> Array:
-    r"""Pfaffian of one skew matrix of even size: Parlett–Reid elimination with partial pivoting, in at most eight panels."""
-    width = max(_PANEL, 2 * math.ceil(A.shape[-1] / 16))
-    sign, pivots = 1.0, []
-    while A.shape[-1]:
-        t, s, A = _eliminate_panel(A, min(width, A.shape[-1]))
-        sign = sign * s
+def _signed_product(sign: Array, pivots: Array) -> Array:
+    """`sign * prod(pivots)`, which overflows only if the complete product does; a zero pivot gives zero."""
+    return sign.astype(pivots.dtype) * jnp.prod(jnp.sign(pivots)) * jnp.exp(jnp.sum(jnp.log(jnp.abs(pivots))))
+
+
+@jax.jit
+@functools.partial(jnp.vectorize, signature="(n,n)->(),(n,n)")
+def _sweep(A: Array) -> tuple[Array, Array]:
+    """Pfaffian and inverse of a skew matrix of even size; both are zero if a pivot is exactly zero."""
+    n = A.shape[-1]
+    panels = math.ceil(n / (16 if n <= 64 else 32))
+    half = math.ceil(n / (2 * panels))
+
+    def panel(carry, first):
+        M, order, pivots = carry
+        U, V, order, pivots = _sweep_pairs(M, order, pivots, first, half)
+        kept, update = order < first, V.T @ U
+        M = jnp.where(kept & kept[:, None], M, 0) + (update - update.T)
+        return (M, order, pivots), None
+
+    start = (A, jnp.full(n, -1), jnp.ones(n, A.dtype))
+    (inv, order, pivots), _ = lax.scan(panel, start, 2 * half * jnp.arange(panels))
+    value = _signed_product(permutation_parity(order), pivots)
+    return value, jnp.where(jnp.all(pivots != 0), inv, 0)
+
+
+@jax.jit
+@functools.partial(jnp.vectorize, signature="(n,n)->()")
+def _shrinking_pf(A: Array) -> Array:
+    """Pfaffian of a skew matrix of even size, dropping the swept rows after each of at most eight panels."""
+    half = max(16, math.ceil(A.shape[-1] / 16))
+    sign, pivots = jnp.ones(()), []
+    while n := A.shape[-1]:
+        start = jnp.full(n, -1), jnp.ones(n, A.dtype)
+        U, V, order, t = _sweep_pairs(A, *start, 0, min(half, n // 2), inverse=False)
+        free = order < 0
+        # The free rows follow the swept ones in their old order: equal entries count no inversion.
+        sign = sign * permutation_parity(jnp.where(free, n, order))
         pivots.append(t)
-    t = jnp.concatenate(pivots)
-    # exp(sum(log)) cannot overflow before the product is complete; a zero pivot gives zero.
-    return sign * jnp.prod(jnp.sign(t)) * jnp.exp(jnp.sum(jnp.log(jnp.abs(t))))
+        rest = jnp.nonzero(free, size=max(n - 2 * half, 0))[0]
+        update = V[:, rest].T @ U[:, rest]
+        A = A[rest][:, rest] + (update - update.T)
+    return _signed_product(sign, jnp.concatenate(pivots))
 
 
 def _raw_pf(A: Array, *, return_inv: bool = False):
-    r"""Pfaffian, and optionally the inverse, of skew matrices `(..., n, n)`; the inverse is not finite if $A$ is singular.
+    r"""Pfaffian, and optionally the inverse, of skew matrices `(..., n, n)`.
 
-    The value alone has no derivative rule that holds at a singular matrix; `pf` and `pf_and_adjugate` add one.
+    The inverse is zero if a pivot is exactly zero, and is not checked otherwise: a matrix that is singular
+    up to rounding has a huge one. The value alone has no derivative rule. `pf` and `pf_and_adjugate` add
+    the check and a derivative that holds at every rank.
     """
-    if jax.default_backend() != "cpu" or A.shape[-1] <= _PANEL or A.shape[-1] % 2:
+    n = A.shape[-1]
+    if n <= 4 or n % 2 or _has_fermix_kernels():  # fermix has closed forms up to four rows
         return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
-    value = jnp.vectorize(_blocked_pf, signature="(n,n)->()")(A)
-    if not return_inv:
-        return value
-    inv = jnp.linalg.inv(A)
-    return _pf_inv_from_precomp(A, *lax.stop_gradient((value, (inv - inv.mT) / 2)))
+    if return_inv:
+        return _pf_inv_from_precomp(A, *_sweep(lax.stop_gradient(A)))
+    return _shrinking_pf(A) if jax.default_backend() == "cpu" else _sweep(A)[0]
 
 
 def _max_row_norm(A: Array) -> Array:

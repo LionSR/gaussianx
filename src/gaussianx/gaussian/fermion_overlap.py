@@ -9,7 +9,7 @@ Raw signed overlaps (`slater_overlap`, `slater_gram`, `bipartite_thouless_overla
 route through `pfaffian.det_smooth` and `pfaffian.pf` (`fermix` on well-conditioned
 matrices with exact division-free fallbacks at singular cross matrices), keeping
 0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros.
-`thouless_slog_overlap` targets extreme scales via `_fermix_slogpf` and does not
+`thouless_slog_overlap` targets extreme scales via `fermix.slogpf` and does not
 support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
 """
 
@@ -137,7 +137,7 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
 
     Pass full skew pair matrices of shape `(..., n, n)`. For a nonzero
     overlap the phase has unit modulus; zero gives $(0, -\infty)$. Uses Fermix's
-    signed log-Pfaffian (`_fermix_slogpf`) for extreme-scale underflow protection.
+    signed log-Pfaffian (`fermix.slogpf`) for extreme-scale underflow protection.
 
     .. warning::
        **Unsupported derivative regime:** log-magnitude derivatives of
@@ -154,7 +154,7 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
     Work is $O(n^3)$, storage $O(n^2)$.
     """
     matrix, log_norm, n = _prepare_thouless_matrix(F, G)
-    phase, logabs = pfaffian._fermix_slogpf(matrix, skew_symmetrize=False)
+    phase, logabs = pfaffian._fermix_call("slogpf", matrix, skew_symmetrize=False)
     return (-1) ** (n * (n + 1) // 2) * phase, logabs - log_norm
 
 

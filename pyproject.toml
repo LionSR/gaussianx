@@ -60,5 +60,10 @@ select = ["E9", "F", "PIE808", "PLC0414", "RUF100", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
-filterwarnings = ["error::DeprecationWarning", "error::FutureWarning"]
+filterwarnings = [
+    "error::DeprecationWarning",
+    "error::FutureWarning",
+    # The kernels of fermix 0.2.0, on CUDA GPUs of compute capability 8.0 or higher.
+    "ignore:The Pallas Triton backend is deprecated:DeprecationWarning",
+]
 markers = ["slow: takes more than about ten seconds on the CI runner; skipped on pull requests, run on main and nightly"]

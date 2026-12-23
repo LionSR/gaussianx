@@ -17,7 +17,7 @@ import jax
 from jax import Array, lax
 import jax.numpy as jnp
 
-from ...gaussian import fermions, low_rank, pfaffian, transition
+from ...gaussian import fermions, pfaffian, transition
 from ...vqs.gaussian_sum import (
     GaussianMixture,
     GaussianSum,
@@ -517,7 +517,7 @@ def _hfb_single_h_h2(operator: Any, branch: HFBKet) -> tuple[Array, Array, Array
         K = 0.5 * jnp.einsum("iad,ibc->abcd", A, WA)  # (N, N, N, N)
         H40 = jnp.zeros_like(K)
         with jax.ensure_compile_time_eval():
-            signs = low_rank.permutation_parity(jnp.asarray(pfaffian.PERMS4)).tolist()
+            signs = pfaffian.permutation_parity(jnp.asarray(pfaffian.PERMS4)).tolist()
         for sgn, perm in zip(signs, pfaffian.PERMS4):
             H40 = H40 + sgn * K.transpose(perm)
         var_4qp = (1.0 / 24.0) * jnp.sum(H40.real * H40.real + H40.imag * H40.imag)
