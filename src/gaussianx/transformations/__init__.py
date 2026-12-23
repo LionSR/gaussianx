@@ -14,7 +14,11 @@ from .composition import ComposedTransformation
 from .conditional_weyl import ConditionalWeyl
 from .coordinates import (
     Asinh,
+    Chain,
+    Coupling,
     local_kinetic,
+    moebius,
+    moebius_inverse,
     pullback_log_amplitude,
     pullback_log_kernel,
 )
@@ -37,8 +41,10 @@ __all__ = [
     "Asinh",
     "BosonParityDecoupling",
     "CartanPhase",
+    "Chain",
     "ComposedTransformation",
     "ConditionalWeyl",
+    "Coupling",
     "Filter",
     "JointFockSample",
     "LangFirsov",
@@ -59,6 +65,8 @@ __all__ = [
     "gaussian_convolved_potential",
     "lang_firsov",
     "local_kinetic",
+    "moebius",
+    "moebius_inverse",
     "multimode_ad_params",
     "parity",
     "pullback_log_amplitude",
