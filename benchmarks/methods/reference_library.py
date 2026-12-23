@@ -5,9 +5,11 @@ large sectors, with the number already stored. `--group I` solves the missing pr
 `I`, so a Slurm array over the indices fills the library. One group is a scan of the couplings
 on one lattice: large Hubbard ground states reuse the matrices of the first coupling.
 
-To grow the library, add problems to `problems`. Energies are in units of $t$ for fermions and of
-$|J|$ for spins, transverse fields are positive, and every further temperature, magnetic field or
-smaller sector is read from the stored levels.
+To grow the library, add problems to `problems`, or to `sampled` if a sector is too large for all
+levels: its thermodynamics then come from the finite-temperature Lanczos method, `ed.ftlm`. Run the
+group of a whole ensemble after those of its sectors, which it puts together.
+Energies are in units of $t$ for fermions and of $|J|$ for spins, transverse fields are positive,
+and every further temperature, magnetic field or smaller sector is read from the stored levels.
 """
 
 from __future__ import annotations
@@ -76,13 +78,24 @@ def problems() -> list[Problem]:
     return out
 
 
-def groups() -> list[tuple[str, list[Problem]]]:
-    """The problems on one lattice in one sector, in the order of the dimension."""
+def sampled() -> list[Problem]:
+    """Every sector of the ensembles that are too large for all levels, and the ensembles themselves."""
+    pairs = [(n_dn, n_up) for n_up in range(17) for n_dn in range(n_up + 1)]
+    sectors = [*(Sector(n_dn=n_dn, n_up=n_up) for n_dn, n_up in pairs), Sector()]
+    return [
+        Problem(model=Hubbard(U=U), lattice=square(4, 4), sector=s, target="thermal")
+        for s, U in product(sectors, (4, 8, 2, 6, 12, 1, 10))
+    ]
+
+
+def groups() -> list[tuple[str, str, list[Problem]]]:
+    """Name, method and members of each group: the problems on one lattice in one sector, in the order of the dimension."""
     found: dict[tuple, list[Problem]] = defaultdict(list)
-    for p in problems():
-        found[type(p.model).__name__, p.lattice, p.sector, p.target].append(p)
-    ordered = sorted(found.values(), key=lambda g: g[0].dimension)
-    return [("-".join([g[0].slug.split("-")[0], *g[0].slug.rsplit("-", 4)[1:]]), g) for g in ordered]
+    for method, members in (("ed", problems()), ("ftlm", sampled())):
+        for p in members:
+            found[method, type(p.model).__name__, p.lattice, p.sector, p.target].append(p)
+    ordered = sorted(found.items(), key=lambda item: item[1][0].dimension)
+    return [("-".join([g[0].slug.split("-")[0], *g[0].slug.rsplit("-", 4)[1:]]), key[0], g) for key, g in ordered]
 
 
 class Fill(Config):
@@ -92,12 +105,13 @@ class Fill(Config):
 def main(cfg: Fill) -> None:
     listed = groups()
     if cfg.group < 0:
-        for i, (name, members) in enumerate(listed):
-            stored = sum(lookup(p) is not None for p in members)
-            print(f"{i:4d}  {stored:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {name}")
+        for i, (name, method, members) in enumerate(listed):
+            stored = sum(lookup(p, method) is not None for p in members)
+            print(f"{i:4d}  {stored:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {method:4s}  {name}")
         return
-    for p in listed[cfg.group][1]:
-        result = ed.exact(p)
+    _, method, members = listed[cfg.group]
+    for p in members:
+        result = {"ed": ed.exact, "ftlm": ed.ftlm}[method](p)
         print(f"{result.run.path.name}  E0 = {result.energy:.12f}  {result.metrics.get('wall_s', 0):.1f} s", flush=True)
 
 

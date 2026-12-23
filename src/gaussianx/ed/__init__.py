@@ -7,8 +7,8 @@ spaces and `geometry.krylov.eigsh` (SciPy or CuPy) for larger ground-state probl
 Import `gaussianx.ed` explicitly to use QuSpin and resolve spatial and spin
 symmetries. The availability probe `has_quspin` works without importing QuSpin.
 Install `gaussianx[quspin]` for `to_quspin_hamiltonian`, `quspin_ground_state`,
-`QuSpinEDBackend` and `exact`, which reads a problem from the reference library
-or diagonalizes and stores it. This extra includes NetKet, whose group tables
+`QuSpinEDBackend`, and for `exact` and `ftlm`, which read a problem from the reference
+library, or diagonalize and store it. This extra includes NetKet, whose group tables
 `plan` uses to decompose the effective Hubbard Hamiltonian into symmetry sectors.
 
 On the half-filled four-site ring the equilibrium phonon dressing preserves
@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import importlib.util
 
-from .levels import exact, solve_problem
+from .levels import exact, ftlm, solve_problem
 from .quspin_bridge import (
     QuSpinEDBackend,
     QuSpinEDConfig,
@@ -71,6 +71,7 @@ __all__ = [
     "basis_occupations",
     "build_quspin_basis",
     "exact",
+    "ftlm",
     "has_quspin",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
