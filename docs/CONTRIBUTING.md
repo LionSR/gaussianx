@@ -82,7 +82,7 @@ An [independent auditor](https://sirui-lu.com/gaussianx/benchmarks/protocol/#ind
 npm --prefix docs run audit -- docs/benchmarks/experiments/guo_2026_dicke.yml
 ```
 
-Paste the completed `audit` block from the auditor’s report into the record. If the digest changes, run a new audit rather than refreshing the digest directly.
+The auditor sends the report as an issue or a pull-request comment. A maintainer sets `report` to its address, pastes the completed `audit` block into the record, and checks it with `npm --prefix docs test`. If the digest changes, run a new audit rather than refreshing the digest directly.
 
 ## Figures
 

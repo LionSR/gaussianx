@@ -1,9 +1,14 @@
 # Delphi Mission manifest (https://delphi.science/missions)
+# Format: https://github.com/LionSR/physics-missions/blob/main/PROTOCOL.md
+protocol: mission/0.2
+id: gaussianx
 title: "gaussianx: Reproduce Gaussian & Non-Gaussian Variational Many-Body Papers"
 kind: reproduction
 summary: >-
-  Open numerical reproduction and discrepancy-audit queue for variational Gaussian,
-  non-Gaussian, and linear-combination-of-Gaussian-states many-body physics papers in JAX.
+  Build a JAX library for Gaussian and non-Gaussian variational states by reproducing papers, then use it on
+  experiments and open problems. About 50 papers are covered. The tasks here are the next stage: four papers, four
+  experiments that need them, and two open problems. The full task list has the unfinished parts of the papers already
+  covered. This is a draft list. No expert has reviewed it.
 skill: AGENTS.md
 queue_file: docs/benchmarks/queue.yml
 queue_url: https://sirui-lu.com/gaussianx/benchmarks/queue/
@@ -11,10 +16,153 @@ protocol_url: https://sirui-lu.com/gaussianx/benchmarks/protocol/
 contribute_url: https://github.com/LionSR/gaussianx/blob/main/benchmarks/contributions/README.md
 forum_topic: 5
 prompt: |-
-  Work on an open reproduction task in https://github.com/LionSR/gaussianx (github/LionSR__gaussianx).
-  Read AGENTS.md and NOTATION.md first, then pick an unclaimed task from https://sirui-lu.com/gaussianx/benchmarks/queue/
-  (run `npm --prefix docs run prompt -- <task-id>` for the exact task brief).
-  Before burning compute, check https://delphi.science/missions and Delphi forum threads for existing claims,
-  partial reproductions, and known discrepancies on the target paper.
-  Run the calculation, open a PR adding a YAML record under benchmarks/contributions/, and report coverage,
-  compute, runtime, and any discrepancies back to Delphi.
+  Work on one task of https://delphi.science/missions/gaussianx in https://github.com/LionSR/gaussianx.
+  Read AGENTS.md and NOTATION.md first. To start on a laptop, take bcs-quench. Take a task whose `uses` are already in
+  the library, and look for open pull requests, issues and posts in https://delphi.science/forum/5 on the same task.
+  A task is finished when the condition after "Done when" holds. Write down how you compare before you see the result.
+  Use the library and add what `adds` names to src/gaussianx, with a test against an independent result.
+  Add the record of the paper as docs/CONTRIBUTING.md describes under "Add a paper" or "Add an experiment".
+  Report every disagreement with the paper, what you had to guess, and which AI models you used.
+  Ask the person you work for before you open a pull request or post anything.
+  To finish a paper that is already covered instead, choose from https://sirui-lu.com/gaussianx/benchmarks/queue/.
+
+# The first two are enough for bcs-quench and hubbard-stripes. The others are for the tasks that need them.
+reading:
+  - paper: arxiv/cond-mat/9312044
+    title: "Bach, Lieb and Solovej: Generalized Hartree-Fock theory and the Hubbard model"
+    covers: Fermionic Gaussian states as a variational principle that contains both Hartree-Fock and BCS theory. The basis of the electron tasks.
+  - paper: arxiv/1707.05902
+    title: "Shi, Demler and Cirac: Variational study of fermionic and bosonic systems with non-Gaussian states"
+    covers: The founding paper of the method. Gaussian states with a further transformation, and their equations in real and imaginary time.
+  - paper: arxiv/2010.15518
+    title: "Hackl and Bianchi: Bosonic and fermionic Gaussian states from Kähler structures"
+    covers: A reference for the formulas, with bosons and fermions side by side. Compare its conventions with NOTATION.md.
+  - paper: arxiv/2004.01015
+    title: "Hackl et al.: Geometry of variational methods: dynamics of closed quantum systems"
+    covers: Real and imaginary time evolution, excitation spectra and spectral functions within a family of states. For the tasks with dynamics.
+  - paper: arxiv/1912.11907
+    title: "Shi, Demler and Cirac: A variational approach for many-body systems at finite temperature"
+    covers: The flow to the thermal state, with phase separation in the Holstein model as an example. For the tasks at finite temperature.
+
+# In order: a task comes after the tasks it uses.
+# Citation counts are from OpenAlex, 23 December 2026.
+tasks:
+  # Papers. Each adds a part that an experiment or an open problem below needs.
+  # To start on a laptop, take bcs-quench, or the mean-field half of hubbard-stripes.
+  - id: hubbard-stripes
+    title: Stripes in the doped Hubbard model
+    kind: numerical
+    group: Papers
+    paper: arxiv/1701.00054
+    summary: >-
+      Compare stripes of different wavelength at 1/8 doping, in mean field at U/t = 2.7 and with a few projected
+      determinants at U/t = 8. Done when: the inset of Fig. 3 is matched, and the energies at U/t = 8 are listed
+      with their variance beside the published -0.767(4) t per site.
+    why: Several independent methods agree on a stripe ground state in the standard model of the cuprates. 790 citations.
+    adds: Doped determinants with a fixed stripe wavelength, and the extrapolation of their energy to zero variance.
+  - id: bcs-quench
+    title: Pairing after a sudden change of the interaction
+    kind: numerical
+    group: Papers
+    paper: arxiv/cond-mat/0603317
+    summary: >-
+      Evolve the BCS state after the interaction is switched, for many initial gaps. One day on a laptop.
+      Done when: Fig. 1 is reproduced. Relative to the final equilibrium gap, the oscillations last below an initial
+      gap of exp(-π/2), and the gap decays to zero above exp(π/2).
+    why: It predicted the dynamical phases of a superfluid that experiments later looked for. Both boundaries are known in closed form, so a mistake shows. 261 citations.
+    adds: Sudden quenches of the gap equation for any band and starting state, the gap as a function of time, and a test that tells the three regimes apart.
+  - id: dipolar-squeezing
+    title: Spin squeezing from dipolar interactions
+    kind: numerical
+    group: Papers
+    paper: arxiv/2205.03910
+    summary: >-
+      Evolve a polarized square lattice of spins with XY couplings that fall as 1/r^3, and follow the squeezing.
+      Done when: the best squeezing and its time are fitted for periodic lattices of 16 to 144 spins and
+      compared with the exponents 0.72 and 0.36 in Fig. 2.
+    why: It predicted that squeezing keeps improving with the number of atoms although the interaction falls off with distance. A Rydberg experiment then tested this. 47 citations.
+    adds: Squeezing dynamics for more than 100 spins, open or periodic, with a measured error against exact diagonalization.
+  - id: ideal-bose-polaron
+    title: Spectra of an impurity in an ideal Bose gas
+    kind: numerical
+    group: Papers
+    paper: arxiv/2403.13582
+    summary: >-
+      Compute exact spectra of a fixed impurity at any temperature. The formula is in the library, but no
+      benchmark record compares it with the paper. Done when: Figs. 1 and 2 are reproduced, including the sharper peak of the
+      warmer gas at unitarity.
+    why: It shows why a spectrum can sharpen on warming, and it is the theory used in the experiment thermal-bose-polaron. Chosen for that use. 13 citations.
+    adds: A contact impurity in a finite volume with its limit of infinite size, broadening by the pulse, and fits of peak and width.
+
+  # Experiments. The rules are in docs/benchmarks/experiments/protocol.md.
+  - id: cavity-bcs
+    title: The three dynamical phases in a cavity experiment
+    kind: experimental
+    group: Experiments
+    paper: arxiv/2306.00066
+    uses: [bcs-quench]
+    summary: >-
+      Compute the order parameter of the strontium experiment from its measured parameters, without and then with
+      losses and motion. Done when: the time traces and the phase boundaries near χN/2π = 0.2, 0.25 and 1.0 MHz
+      are compared with the archived data (doi:10.5061/dryad.7h44j100j).
+    why: It scanned all three phases, and reports the first demonstration of the one with lasting oscillations. The data are public. 71 citations.
+    adds: Pseudospins with a measured spread of energies, uneven coupling to the cavity, and loss.
+  - id: rydberg-squeezing
+    title: Spin squeezing in arrays of up to 100 Rydberg atoms
+    kind: experimental
+    group: Experiments
+    paper: arxiv/2303.08053
+    uses: [dipolar-squeezing]
+    summary: >-
+      Predict the squeezing for arrays of 4 to 100 atoms, first for perfect dynamics, then with the published
+      missing atoms, pulses and detection errors. Done when: the spin length and the smallest variance are
+      compared separately at each size, with a stated error of the method.
+    why: It showed squeezing that improves with size without all-to-all interactions, but less than theory predicts. 246 citations.
+    adds: Averages over missing atoms, pulses of finite length, detection errors, and the size of the gap that squeezing-limit must explain.
+  - id: hubbard-microscopy
+    title: Holes and doublons in the Hubbard model with diagonal hopping
+    kind: experimental
+    group: Experiments
+    paper: arxiv/2612.33146
+    url: https://github.com/LionSR/gaussianx/issues/448
+    uses: [hubbard-stripes]
+    summary: >-
+      Compute spin correlations around holes and doublons at U/t = 11.2, t'/t = 0.14 and T/t = 0.25.
+      Done when: the correlations against doping, around one dopant and around two are compared with the data
+      (read from the figures until the source data are released) and the tensor-network lines, with a stated error.
+    why: Diagonal hopping separates hole doping from electron doping in models of the cuprates. The experiment images its effect site by site. New in December 2026.
+    adds: Thermal states of the doped model with diagonal hopping, and spin correlations conditioned on one or two dopants.
+  - id: thermal-bose-polaron
+    title: An impurity in a warm Bose gas
+    kind: experimental
+    group: Experiments
+    paper: arxiv/2508.06493
+    uses: [ideal-bose-polaron]
+    summary: >-
+      Compute the injection spectra of the potassium experiment near Tc and at 4 Tc with the ideal theory and no
+      fitted linewidth. Done when: peak and width against 1/(k_n a) are compared with the archived data
+      (doi:10.17863/CAM.134561) and with the theory lines of the paper.
+    why: The spectrum narrows on warming, which is the opposite of cold Fermi gases. In the thermal gas the measured width is about 50% larger than the theory. The data are public.
+    adds: The data and the theory analyzed in the same way, which gives the difference that thermal-polaron-width must explain.
+
+  # Open problems. The details are in problems/, the background on the pages under docs/open_problems/.
+  - id: squeezing-limit
+    title: What limits spin squeezing in the Rydberg array?
+    kind: open problem
+    group: Open problems
+    url: https://github.com/LionSR/gaussianx/blob/main/problems/squeezing-limit.yaml
+    uses: [dipolar-squeezing, rydberg-squeezing]
+    summary: >-
+      The measured squeezing grows with size more slowly than theory predicts. At 64 atoms about 1.4 dB is left after
+      correction. Done when: one set of errors, fixed on up to 36 atoms, predicts 64 and 100 atoms, or none can.
+    why: The answer tells whether larger arrays will gain what theory promises, and which error to remove first.
+  - id: thermal-polaron-width
+    title: Why are the spectra of a warm Bose polaron so broad?
+    kind: open problem
+    group: Open problems
+    url: https://github.com/LionSR/gaussianx/blob/main/problems/thermal-polaron-width.yaml
+    uses: [ideal-bose-polaron, thermal-bose-polaron]
+    summary: >-
+      The authors name three possible reasons for the extra width. Done when: a calculation with a mobile impurity
+      and no fitted linewidth gives the measured widths, and says how much each reason contributes. At 4 Tc first.
+    why: The authors call for a theory with short-range correlations of the bath at any temperature. None is known to us.
