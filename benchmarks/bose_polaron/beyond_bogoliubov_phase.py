@@ -28,6 +28,7 @@ from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
+ASSETS = OUT.parents[1] / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
 CACHE = OUT / "fig_2306_9_12_landau.nc"
 # Dimension names of the cached arrays; "x_10" indexes the points of each panel's own grid
 # `xs_10`. Arrays left out are scalars.
@@ -269,7 +270,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
             fontsize=9.0,
             frameon=False,
         )
-        plotting.savefig(fig9, OUT / "fig_2306_9_landau_noU.pdf")
+        plotting.savefig(fig9, OUT / "fig_2306_9_landau_noU.pdf", webp=ASSETS / "repro_2306_fig9_landau_noU.webp")
         plt.close(fig9)
 
         # ------------------------------------------------------------------
@@ -324,7 +325,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
                 ax.set_ylabel(r"$E\,\mu_r n_0^{-2/3}$", fontsize=10)
             else:
                 plt.setp(ax.get_yticklabels(), visible=False)
-        plotting.savefig(fig10, OUT / "fig_2306_10_landau_U.pdf")
+        plotting.savefig(fig10, OUT / "fig_2306_10_landau_U.pdf", webp=ASSETS / "repro_2306_fig10_landau_U.webp")
         plt.close(fig10)
 
         # ------------------------------------------------------------------
@@ -366,7 +367,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         ax11.set_ylabel(r"$\sigma_g^{1/2} a_{\mathrm{eff}}^{-1}$", fontsize=10)
         cbar11 = fig11.colorbar(pcm11, ax=ax11, pad=0.03, aspect=22)
         cbar11.set_label(r"Energy ($M^{-1}\sigma_g^{-1}$)", fontsize=9.5)
-        plotting.savefig(fig11, OUT / "fig_2306_11_phasediag.pdf")
+        plotting.savefig(fig11, OUT / "fig_2306_11_phasediag.pdf", webp=ASSETS / "repro_2306_fig11_phasediag.webp")
         plt.close(fig11)
 
         # ------------------------------------------------------------------
@@ -404,7 +405,7 @@ def render_standalone_figs(data: dict[str, np.ndarray]) -> None:
         cbar12 = fig12.colorbar(pcm12, ax=ax12, pad=0.03, aspect=22)
         cbar12.set_ticks([-0.10, -0.05])
         cbar12.ax.set_xlabel(r"$\sigma_g^{1/2}/a_c$", fontsize=9.8, labelpad=6)
-        plotting.savefig(fig12, OUT / "fig_2306_12_massdiag.pdf")
+        plotting.savefig(fig12, OUT / "fig_2306_12_massdiag.pdf", webp=ASSETS / "repro_2306_fig12_massdiag.webp")
         plt.close(fig12)
 
 
