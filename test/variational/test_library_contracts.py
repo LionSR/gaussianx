@@ -348,6 +348,7 @@ def test_complex_arrays_are_not_written_entry_by_entry():
             "lift": lambda: fock.state_vector(vqs.SlaterKet(W), fock.FermionFock(8)),
             "partial trace": lambda: fock.partial_trace(jnp.ones(70, complex), fock.FermionFock(8, 4), (0, 1)),
             "spins": lambda: exchange.energy(spins),
+            "strings": lambda: ng.gaussian.strings.hopping(jnp.eye(16, dtype=complex) / 2),
         }
         for name, program in programs.items():
             writes = list(_entrywise_writes(jax.make_jaxpr(program)()))
