@@ -12,6 +12,8 @@ from gaussianx import plotting, solvers
 from gaussianx.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from gaussianx.gaussian.fermions import mode_entropy
 from gaussianx.experiment import Config, cache_or_run, run_cli
+from gaussianx.models.structured_bath import bath_dos_2d
+from gaussianx.quadrature import QuadratureGrid
 
 OUT = Path(__file__).resolve().parent
 U = -2.0
@@ -31,18 +33,11 @@ def lattice(L=50):
 
 
 def continuum(n=128):
-    # Even integrands: positive half of square-lattice DOS, xi = 4 x^4.
-    # Gauss–Legendre rule from the Jacobi matrix of the recurrence.
-    k = jnp.arange(1, n)
-    off = k / jnp.sqrt(4 * k**2 - 1)
-    x, vectors = jnp.linalg.eigh(jnp.diag(off, 1) + jnp.diag(off, -1))
-    x, w = (1 + x) / 2, 2 * vectors[0] ** 2
-    # Complete elliptic integral K(1 − x⁸) = π / 2 AGM(1, x⁴), whose mean
-    # converges quadratically from any x⁴ above the smallest float.
-    a, b = jnp.ones_like(x), x**4
-    for _ in range(12):
-        a, b = (a + b) / 2, jnp.sqrt(a * b)
-    return 4 * x**4, w * 4 * x**3 / (jnp.pi * a)
+    # The integrands are even, so twice the positive half of the band. The substitution
+    # xi = 4 x^4 smooths the logarithm of the density of states at xi = 0.
+    grid = QuadratureGrid.gauss_legendre(n)
+    x = jnp.asarray(grid.nodes)
+    return 4 * x**4, 32 * x**3 * grid.weights * bath_dos_2d(4 * x**4)
 
 
 def instability(T, grid, gap=0.0):
