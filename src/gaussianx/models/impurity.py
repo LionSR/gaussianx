@@ -80,14 +80,14 @@ def imaginary_time_rhs(state: State, k: Array, g: Array, Delta: float) -> State:
     return -Gamma_b @ h_Delta, bosons.imaginary_time_rhs(Gamma_b, h_b)
 
 
+@jax.jit
 def stationary(
     k: Array, g: Array, Delta: float, seed: Array, *, tol=1e-12, max_steps=3000
 ) -> solvers.SolveResult:
     r"""Solve time-reversal-invariant fixed points of Eqs. (30) and (100).
 
-    Pass `seed = 0 * k` or `g / k` for the initial $x$ displacement. The
-    `SolveResult` has the state as `value`; check `converged` and compare branch
-    energies across seeds in the caller. Here $X = \Gamma_{xx}$ and $\Gamma_{pp} = X^{-1}$, satisfying
+    Pass `seed = 0 * k` or `g / k` for the initial $x$ displacement; `ground_state` compares both.
+    The `SolveResult` has the state as `value`. Here $X = \Gamma_{xx}$ and $\Gamma_{pp} = X^{-1}$, satisfying
     $X k X = k + D \mathbf{x}\mathbf{x}^{\mathsf{T}}$ with $D = \Delta m_x$ at
     stationarity. Each iteration evaluates $X^{-1}\mathbf{x}$ by integrating the
     rank-one resolvent of
@@ -124,6 +124,25 @@ def stationary(
     zero = jnp.zeros_like(A)
     Gamma_b = jnp.block([[A @ A.T, zero], [zero, B @ B.T]])
     return replace(found, value=(jnp.concatenate((x, jnp.zeros_like(x))), Gamma_b))
+
+
+@jax.jit
+def ground_state(k: Array, g: Array, Delta: float, *, tol=1e-12, max_steps=3000) -> solvers.SolveResult:
+    r"""Return the fixed point of lower energy among those that `stationary` reaches from two seeds.
+
+    The seeds are the vacuum and the displaced oscillators $x = g / k$, the ground states at
+    $g = 0$ and at $\Delta = 0$. At strong coupling they can lead to different fixed points.
+    `objective` is the energy. The result counts as converged only if both solves converged,
+    since the other one could have the lower energy.
+    """
+
+    def branch(seed):
+        found = stationary(k, g, Delta, seed, tol=tol, max_steps=max_steps)
+        return replace(found, objective=observables(found.value, k, g, Delta)[0])
+
+    branches = jax.lax.map(branch, jnp.stack((0 * k, g / k)))
+    best = jnp.argmin(branches.objective)
+    return replace(jax.tree.map(lambda leaf: leaf[best], branches), converged=branches.converged.all())
 
 
 def _tunnel(state, Delta, dt):
