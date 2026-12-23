@@ -15,11 +15,11 @@ Results and their comparison with the papers are on the [benchmark page](https:/
 | [`polaron_phase_maps.py`](polaron_phase_maps.py) | `fig2_polaron_phase_map.csv`, `fig3_polaron_cuts.csv` | `fig_2108_6_lics_z.pdf`, `fig_2108_7_colmech.pdf`, `fig_2108_8_lics_e.pdf`, `fig_2108_9_lina.pdf` |
 | [`beyond_bogoliubov_phase.py`](beyond_bogoliubov_phase.py) | `fig_2306_9_12_landau.nc`, `fig4_beyond_bogoliubov.csv` | `fig_2306_9_landau_noU.pdf`, `fig_2306_10_landau_U.pdf`, `fig_2306_11_phasediag.pdf`, `fig_2306_12_massdiag.pdf` |
 | [`repro_2306_part1.py`](repro_2306_part1.py) | `data_2306_part1.nc` | `fig_2306_2_infmass.pdf`, `fig_2306_3_ansatz_cmp.pdf`, `fig_2306_4_clusterwf.pdf`, `fig_2306_13_app_wf.pdf`, `fig_zero_density_tangent.pdf` |
-| [`repro_2306_part2.py`](repro_2306_part2.py) | `data_2306_fig5.nc`, `data_2306_fig6.nc`, `data_2306_fig8.nc` | `fig_2306_5_cs_gs_de.pdf`, `fig_2306_6_lics_phase.pdf`, `fig_2306_8_gs_vs_de.pdf` |
-| [`repro_2306_fig1_7.py`](repro_2306_fig1_7.py) | `data_2306_fig1_7.nc` | `fig_2306_1_overview.pdf`, `fig_2306_7_stab_diag.pdf` |
+| [`repro_2306_part2.py`](repro_2306_part2.py) | `data_2306_fig1_7.nc`, `data_2306_fig5.nc`, `data_2306_fig6.nc`, `data_2306_fig8.nc` | `fig_2306_1_overview.pdf`, `fig_2306_5_cs_gs_de.pdf`, `fig_2306_6_lics_phase.pdf`, `fig_2306_7_stab_diag.pdf`, `fig_2306_8_gs_vs_de.pdf` |
 | [`reproduce_1604_06469.py`](reproduce_1604_06469.py) | `data_1604_06469.nc`, `published_1604_06469.nc` (from [`digitize_1604_06469.py`](digitize_1604_06469.py)), `fig1_1604_lines.csv`, `fig2_1604_cuts_summary.csv`, `fig3_1604_phonon_number.csv`, `shift_1604_scan.csv`, `data_1604_06469_tmatrix.nc`, `fig4_1604_tmatrix.csv`, `fig4_1604_tmatrix_convergence.csv` | `repro_1604_fig1_spectrum_map.pdf`, `repro_1604_fig2_spectral_cuts.pdf`, `repro_1604_fig3_phonon_number.pdf`, `repro_1604_fig4_method_comparison.pdf` |
+| [`bench_fig5_beyond_bogoliubov_full.py`](bench_fig5_beyond_bogoliubov_full.py) | `fig5_beyond_bogoliubov_curves.csv`, `fig5_beyond_bogoliubov_profiles.csv` (each feeds a card of the website gallery), `fig5_zero_density_tangent.csv` | `fig5_beyond_bogoliubov_full.pdf` |
 
-All scripts support `--plot-only` to re-render standalone PDFs directly from cached CSV/NPZ files in `< 2 s`.
+All scripts support `--plot-only` to redraw the PDFs from the cached CSV and NetCDF files in a few seconds. The scripts for `2108.03175` and `2306.09075`, except `bench_fig5_beyond_bogoliubov_full.py`, also write the images of the benchmark page.
 
 ## Run commands
 
@@ -31,7 +31,6 @@ OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/polaro
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/beyond_bogoliubov_phase.py --plot-only
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/repro_2306_part1.py --plot-only
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/repro_2306_part2.py --plot-only
-OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/repro_2306_fig1_7.py --plot-only
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python -m pytest test/variational/test_bose_polaron.py -v
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python benchmarks/bose_polaron/reproduce_1604_06469.py --plot-only
 OMP_NUM_THREADS=4 PYTHONPATH=src .venv/bin/python -m pytest test/variational/test_bose_polaron_dynamics.py -v

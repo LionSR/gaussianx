@@ -28,6 +28,7 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+from scipy.signal import find_peaks
 
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
@@ -44,23 +45,6 @@ RUST = plotting.RUST
 GRAY = plotting.GRAY
 TEAL = plotting.TEAL
 GOLD = plotting.GOLD
-
-
-def _find_local_maxima(y: np.ndarray, *, min_sep: int = 8, rel_prom: float = 0.05):
-    """Pure-NumPy local peak finder (zero SciPy dependency)."""
-    ymax = float(np.max(y))
-    if ymax <= 0.0:
-        return np.array([], dtype=int)
-    cand = np.where((y[1:-1] > y[:-2]) & (y[1:-1] >= y[2:]) & (y[1:-1] >= rel_prom * ymax))[0] + 1
-    if cand.size == 0:
-        return cand
-    # Greedy separation keeping tallest peaks first
-    order = cand[np.argsort(y[cand])[::-1]]
-    kept = []
-    for idx in order:
-        if all(abs(int(idx) - int(k)) >= min_sep for k in kept):
-            kept.append(int(idx))
-    return np.array(sorted(kept), dtype=int)
 
 
 def _peak_mag_freq(
@@ -212,7 +196,8 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         nu_mf, C_mf, _ = bk.spectral_autocorrelation(omega_ramsey, jnp.asarray(A_mf_3), fit_gaussian=True)
         nu_np = np.asarray(nu_mf)
         C_mf_np = np.asarray(C_mf)
-        pks_mf = _find_local_maxima(C_mf_np[nu_np <= 95.0], min_sep=18, rel_prom=0.05)
+        C_low = C_mf_np[nu_np <= 95.0]
+        pks_mf, _ = find_peaks(C_low, height=0.05 * C_low.max(), distance=18)
         omega_b_ac = float(nu_np[pks_mf[0]]) if pks_mf.size else abs(float(eb_mean[0]))
 
         ac_curves = {"MF": C_mf_np}

@@ -29,6 +29,7 @@ from gaussianx.quadrature import QuadratureGrid
 
 
 OUT = Path(__file__).resolve().parent
+ASSETS = OUT.parents[1] / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
 # Dimension names of the cached arrays of each figure. Arrays left out are scalars.
 _VAC_5 = ["E_dimer", *(f"E_{kind}_{tag}" for tag in ("15", "27") for kind in ("tri", "c1", "c2"))]
 DIMS = {
@@ -308,7 +309,7 @@ def render_fig5(data: dict[str, np.ndarray]) -> None:
             columnspacing=1.0,
             handlelength=1.9,
         )
-        plotting.savefig(fig, OUT / "fig_2306_5_cs_gs_de.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_5_cs_gs_de.pdf", webp=ASSETS / "repro_2306_fig5_cs_gs_de.webp")
         plt.close(fig)
 
 
@@ -544,7 +545,7 @@ def render_fig6(data: dict[str, np.ndarray]) -> None:
 
         cb6 = fig.colorbar(pcm, cax=cax6)
         cb6.set_label(r"$-\mathrm{Energy}\ (M^{-1} L_g^{-2})$", fontsize=9.5)
-        plotting.savefig(fig, OUT / "fig_2306_6_lics_phase.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_6_lics_phase.pdf", webp=ASSETS / "repro_2306_fig6_lics_phase.webp")
         plt.close(fig)
 
 
@@ -553,7 +554,7 @@ def render_fig6(data: dict[str, np.ndarray]) -> None:
 # ==========================================================================
 
 
-def _solve_fig1a_curves(n_grid_1a: int = 30) -> dict[str, np.ndarray]:
+def _solve_fig1a_curves(n_grid_1a: int) -> dict[str, np.ndarray]:
     """Compute high-resolution Fig. 1(a) instability & crossover curves."""
     lvdw_a_grid = np.linspace(-0.20, 0.10, 31)
     inv_a_1a = 2.0 * lvdw_a_grid  # L_g / a = 2 L_vdW / a
@@ -696,35 +697,26 @@ def _compute_fig17_task(cfg: Fig17Task, run: Run) -> dict[str, float]:
         return {"ab_bound": float(ab_bound)}
 
 
-def compute_fig1_and_7(
-    *,
-    workers: int = 1,
-    n_grid_1a: int = 30,
-    ia_scan: np.ndarray | None = None,
-    run_root: Path | None = None,
-) -> dict[str, np.ndarray]:
+def compute_fig1_and_7(*, workers: int = 1) -> dict[str, np.ndarray]:
     t0 = time.perf_counter()
     mass_grid = np.geomspace(0.016, 1.8, 13)
     ab_grid = _FIG17_AB_GRID
-    if ia_scan is None:
-        ia_scan = np.linspace(-0.52, 0.14, 17)
-    ia_tuple = tuple(float(x) for x in ia_scan)
+    ia_scan = tuple(np.linspace(-0.90, 0.14, 24).tolist())
     dens_specs = [("1e6", 1e-6), ("1e5", 1e-5), ("1e4", 1e-4)]
 
-    tasks = [Fig17Task(kind="fig1a", n_grid_1a=n_grid_1a)] + [
+    tasks = [Fig17Task(kind="fig1a", n_grid_1a=28)] + [
         Fig17Task(
             kind="stability_row",
             tag=tag,
             n0=n0,
             row_index=i,
             mass_ratio=float(m_r),
-            ia_scan=ia_tuple,
+            ia_scan=ia_scan,
         )
         for tag, n0 in dens_specs
         for i, m_r in enumerate(mass_grid)
     ]
-    root = OUT / "runs" / "fig1_7" if run_root is None else run_root
-    runs = sweep(tasks, _compute_fig17_task, root=root, workers=max(1, int(workers)))
+    runs = sweep(tasks, _compute_fig17_task, root=OUT / "runs" / "fig1_7", workers=workers)
 
     fig1a_run = runs[0]
     fig1a_arr = fig1a_run.load_arrays()
@@ -847,7 +839,7 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
         cb1 = fig1.colorbar(pcm1, cax=cax1)
         cb1.set_ticks([-0.15, -0.10, -0.05])
         cb1.ax.set_xlabel(r"$L_{\mathrm{vdw}}/a_c$", fontsize=9.5, labelpad=6)
-        plotting.savefig(fig1, OUT / "fig_2306_1_overview.pdf")
+        plotting.savefig(fig1, OUT / "fig_2306_1_overview.pdf", webp=ASSETS / "repro_2306_fig1_overview.webp")
         plt.close(fig1)
 
         # ------------------------------------------------------------------
@@ -880,7 +872,7 @@ def render_fig1_and_7(data: dict[str, np.ndarray]) -> None:
         cb7 = fig7.colorbar(pcm7, cax=cax7)
         cb7.set_ticks([-0.5, -0.4, -0.3, -0.2, -0.1])
         cb7.ax.set_xlabel(r"$L_g / a_c$", fontsize=9.5, labelpad=6)
-        plotting.savefig(fig7, OUT / "fig_2306_7_stab_diag.pdf")
+        plotting.savefig(fig7, OUT / "fig_2306_7_stab_diag.pdf", webp=ASSETS / "repro_2306_fig7_stab_diag.webp")
         plt.close(fig7)
 
 
@@ -1023,7 +1015,7 @@ def render_fig8(data: dict[str, np.ndarray]) -> None:
         cb_r.set_label(r"$E_{\mathrm{GS}} / E_{\mathrm{DE}}$", fontsize=10, labelpad=4)
         cb_r.set_ticks([0.1, 1.0, 10.0])
 
-        plotting.savefig(fig, OUT / "fig_2306_8_gs_vs_de.pdf")
+        plotting.savefig(fig, OUT / "fig_2306_8_gs_vs_de.pdf", webp=ASSETS / "repro_2306_fig8_gs_vs_de.webp")
         plt.close(fig)
 
 

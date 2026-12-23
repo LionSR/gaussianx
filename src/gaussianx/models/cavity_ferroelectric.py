@@ -637,6 +637,21 @@ def _solve_upper_tm_guided_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: i
     return solvers.scan_roots(res, ws, max_roots=1, xtol=1e-13, max_steps=100)[0]
 
 
+def _branch_solver(params: FerroelectricParams, q: jax.Array, L_cavity, omega_eff):
+    """`branch(solve, *args)`, which solves one cavity branch at every momentum of `q`, and the squared soft-mode frequency."""
+    d = jnp.asarray(L_cavity)
+    r_eff = params.r if omega_eff is None else jnp.asarray(omega_eff) ** 2
+
+    def branch(solve, *args):
+        return jax.vmap(
+            lambda q: solve(
+                q, d, r_eff, params.g, params.omega_p, params.c, params.c_s, params.eps_inf, *args
+            )
+        )(q)
+
+    return branch, r_eff
+
+
 def cavity_polariton_dispersion(
     params: FerroelectricParams,
     k_par: jax.Array,
@@ -678,17 +693,9 @@ def cavity_polariton_dispersion(
         optical frequency $\Omega^\parallel$.
     """
     q_arr = jnp.atleast_1d(jnp.asarray(k_par))
-    d = jnp.asarray(L_cavity)
-    r_eff = params.r if omega_eff is None else jnp.asarray(omega_eff) ** 2
+    branch, r_eff = _branch_solver(params, q_arr, L_cavity, omega_eff)
     scalar_n = np.ndim(n_z) == 0
     ns = [int(n_z)] if scalar_n else [int(v) for v in np.asarray(n_z).ravel()]
-
-    def branch(solve, *args):
-        return jax.vmap(
-            lambda q: solve(
-                q, d, r_eff, params.g, params.omega_p, params.c, params.c_s, params.eps_inf, *args
-            )
-        )(q_arr)
 
     lowers = []
     uppers = []
@@ -723,15 +730,7 @@ def cavity_band_structure(
     ``gaussianx.solvers.bracketed``, batched over $q$.
     """
     q_arr = jnp.asarray(q_grid)
-    d = jnp.asarray(L_cavity)
-    r_eff = params.r if omega_eff is None else jnp.asarray(omega_eff) ** 2
-
-    def branch(solve, *args):
-        return jax.vmap(
-            lambda q: solve(
-                q, d, r_eff, params.g, params.omega_p, params.c, params.c_s, params.eps_inf, *args
-            )
-        )(q_arr)
+    branch, r_eff = _branch_solver(params, q_arr, L_cavity, omega_eff)
 
     def resonant(pol, parity, first=0):
         return [

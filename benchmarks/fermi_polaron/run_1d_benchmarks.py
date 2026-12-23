@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.signal import find_peaks
 
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
@@ -383,12 +384,8 @@ def run_fig2() -> dict:
         ramk.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gsk)
     )
     A0_np, Ak_np = np.asarray(A0), np.asarray(Ak)
-    # Find the two peaks of Ak_np
-    pks_k = [
-        (round(float(w_shift_grid[i]), 3), round(float(Ak_np[i]), 3))
-        for i in range(1, len(w_shift_grid) - 1)
-        if Ak_np[i] > Ak_np[i - 1] and Ak_np[i] > Ak_np[i + 1] and Ak_np[i] > 0.25
-    ]
+    i, _ = find_peaks(Ak_np, height=0.25)
+    pks_k = [(round(w, 3), round(a, 3)) for w, a in zip(w_shift_grid[i].tolist(), Ak_np[i].tolist())]
     print(f"  A_w(Q=0) peak at shifted w*tF={w_shift_grid[np.argmax(A0_np)]:+.3f}, h={np.max(A0_np):.2f}")
     print(f"  A_w(Q=kF) peaks (shifted w*tF, h): {pks_k}, omega_pm*tF={w_pm_ram:.3f}")
 

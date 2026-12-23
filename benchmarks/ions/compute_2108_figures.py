@@ -25,7 +25,6 @@ from scipy.optimize import minimize
 import xarray as xr
 
 from gaussianx.experiment import read_arrays, write_arrays
-from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 
 from . import ground, solve
@@ -36,29 +35,6 @@ _MODEL_ATTRS = {
     "source": "benchmarks/ions/compute_2108_figures.py",
     "omega_z": 1.0, "mass": 0.5, "stiffness_coefficient": 1.0, "hopping": 2.0,
 }
-
-
-def _fast_observables(H, state) -> dict[str, np.ndarray]:
-    """Compute density, textures, phonons, and structure factor without eager pairing Pfaffians."""
-    N = H.K.shape[-1]
-    b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
-    lam = state.transformation.lam
-    omega, M, _ = ions.modes(H.K)
-    x, cdw, Pi = ions.textures(Gamma_f, lam, b.Delta_R[:N])
-    coherent, fluctuation = ions.phonons(
-        omega, M, Gamma_f, lam, b.Delta_R[:N], b.Gamma_b
-    )
-    q = jnp.linspace(0.0, 2.0 * jnp.pi, 2 * N + 1)
-    return {
-        "density": np.asarray(fermions.density_correlations(Gamma_f)[0]),
-        "displacement": np.asarray(x),
-        "cdw": float(cdw),
-        "Pi": np.asarray(Pi),
-        "n_coherent": float(coherent),
-        "n_fluctuation": float(fluctuation),
-        "q": np.asarray(q),
-        "structure": np.asarray(ions.structure_factor(Gamma_f, q)),
-    }
 
 
 def _make_slater_solver(N: int, N_e: int):
@@ -129,7 +105,7 @@ def _make_slater_solver(N: int, N_e: int):
         dt = time.perf_counter() - t_s
         chart_opt = unpack(res.x)
         state = solve.state_of(H, chart_opt, None)
-        obs = _fast_observables(H, state)
+        obs = jax.device_get(solve.observables(H, state))
         return {
             "H": H,
             "x": res.x,
