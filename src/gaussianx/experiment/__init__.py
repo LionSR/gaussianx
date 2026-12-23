@@ -16,13 +16,13 @@ Results that several scripts or users reuse live under one data root given by
 the environment variable ``GAUSSIANX_DATA``; when it is unset the root is
 :data:`ROOT` (``runs`` in the working directory). :func:`data_root` returns
 ``$GAUSSIANX_DATA/<name>`` for one kind of data, so every program that reads
-or writes it agrees on the location. Exact-diagonalization results from
-:func:`gaussianx.ed.exact`, for example, are ordinary runs under
-``data_root("ed")``:
+or writes it agrees on the location. The results of :mod:`gaussianx.reference`,
+for example, are ordinary runs under ``data_root("reference")``, in one folder
+per method:
 
 ```sh
 export GAUSSIANX_DATA=/shared/gaussianx-data
-python -m gaussianx.experiment list --root "$GAUSSIANX_DATA/ed"
+python -m gaussianx.experiment list --root "$GAUSSIANX_DATA/reference/ed"
 ```
 """
 

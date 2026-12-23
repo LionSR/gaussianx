@@ -69,12 +69,6 @@ def compare_intervals(prediction, observed, lower, upper=None, *, eligible=True,
 @contextmanager
 def _csv_stream(path: Path):
     """Keep the text and compressed streams separate from the atomic file."""
-    if path.exists():
-        mode = path.stat().st_mode & 0o777
-    else:
-        umask = os.umask(0)
-        os.umask(umask)
-        mode = 0o666 & ~umask
     with _atomic_open(path) as handle:
         if path.suffix == ".gz":
             # A text flush must not insert a sync marker in the deflate stream.
@@ -90,7 +84,6 @@ def _csv_stream(path: Path):
             finally:
                 # The outer context still needs the file open for fsync.
                 text.detach()
-        os.fchmod(handle.fileno(), mode)
 
 
 def write_rows(

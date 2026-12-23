@@ -579,8 +579,10 @@ class CollinearGeminals(VariationalState):
     Its columns occur in pairs $v_{a\sigma},w_{a\sigma}$. In each occupied
     space take the normalized factor
 
-    $$\cos\beta_a\,v^\dagger_{a\downarrow} v^\dagger_{a\uparrow}
-    - \sin\beta_a\,w^\dagger_{a\downarrow} w^\dagger_{a\uparrow}.$$
+    $$
+    \cos\beta_a\,v^\dagger_{a\downarrow} v^\dagger_{a\uparrow}
+    - \sin\beta_a\,w^\dagger_{a\downarrow} w^\dagger_{a\uparrow}.
+    $$
 
     The product acts on the vacuum. It has equal, definite spin populations
     even when the spatial orbitals for the two spins differ. A change of

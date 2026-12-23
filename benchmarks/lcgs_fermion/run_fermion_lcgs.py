@@ -47,6 +47,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy.special import logsumexp
 
 import gaussianx as ng
 from gaussianx import ed
@@ -190,74 +191,42 @@ class SuiteConfig(Config):
 
 
 # ---------------------------------------------------------------------------
-# Exact ED references (spinless t-V and 2x4 Hubbard), from the ED store
+# Exact references (spinless t-V and 2x4 Hubbard) from the shared library
 # ---------------------------------------------------------------------------
 
-def tv_exact_spectrum(L: int, V: float) -> np.ndarray:
-    """Exact sorted eigenvalues of the half-filled periodic 1D spinless t-V chain, from the ED store."""
-    problem = ed.Problem(
-        model=ed.SpinlessTV(V=V), lattice=ed.Lattice.chain(L), sector=ed.Sector(n=L // 2), target=ed.Spectrum()
+def tv_exact_levels(L: int, V: float) -> ng.reference.Result:
+    """All levels of the half-filled periodic 1D spinless t-V chain."""
+    problem = ng.reference.Problem(
+        model=ng.reference.SpinlessTV(V=V),
+        lattice=ng.reference.Lattice.chain(L),
+        sector=ng.reference.Sector(n=L // 2),
+        target="thermal",
     )
-    return np.sort(ed.exact(problem).energies)
+    return ed.exact(problem)
 
 
-def tv_exact_thermal(evals: np.ndarray, T: float, M: int) -> dict[str, float]:
-    """Exact canonical Gibbs and global Rényi-2 free-energy benchmarks from full spectrum."""
-    e0 = float(evals[0])
-    w = np.exp(-(evals - e0) / T)
-    Z = float(np.sum(w))
-    p = w / Z
-    F_ed = e0 - T * math.log(Z)
-    E_gibbs = float(np.sum(p * evals))
-    S_vn_ed = (E_gibbs - F_ed) / T
-    S2_gibbs = -math.log(float(np.sum(p * p)))
-    F2_gibbs = E_gibbs - T * S2_gibbs
-
+def tv_exact_thermal(levels: ng.reference.Result, T: float, M: int) -> dict[str, float]:
+    """Exact canonical Gibbs and global Rényi-2 free-energy benchmarks."""
+    gibbs, optimum = levels.thermal(1.0 / T), levels.renyi2(1.0 / T)
     # Exact rank-<=M truncated Gibbs lower bound on F_vN over all rank-M density matrices
-    w_m = np.exp(-(evals[:M] - e0) / T)
-    F_rank_m = e0 - T * math.log(float(np.sum(w_m)))
-
-    # Exact global minimum of F_2(rho; T) = Tr(rho H) + T log Tr(rho^2) via KKT on active prefix
-    best_F2 = e0
-    best_S2 = 0.0
-    dim = len(evals)
-    for k in range(1, dim + 1):
-        ek = evals[:k]
-        mean_e = float(np.mean(ek))
-        var_e = float(np.mean((ek - mean_e) ** 2))
-        disc = T * T - var_e
-        if disc < 0.0:
-            continue
-        mu = mean_e + T + math.sqrt(disc)
-        if mu < float(ek[-1]) - 1e-13:
-            continue
-        p_k = np.maximum(mu - ek, 0.0)
-        s_pk = float(np.sum(p_k))
-        if s_pk <= 0.0:
-            continue
-        p_k = p_k / s_pk
-        E_k = float(np.sum(p_k * ek))
-        S2_k = -math.log(float(np.sum(p_k * p_k)))
-        F2_k = E_k - T * S2_k
-        if F2_k < best_F2:
-            best_F2 = F2_k
-            best_S2 = S2_k
-
+    lowest = np.sort(np.repeat(levels.arrays["energy"], levels.arrays["multiplicity"]))[:M]
     return {
-        "F_ed": F_ed,
-        "E_gibbs": E_gibbs,
-        "S_vn_ed": S_vn_ed,
-        "S2_gibbs": S2_gibbs,
-        "F2_gibbs": F2_gibbs,
-        "F_rank_m_ed": F_rank_m,
-        "F2_opt_ed": best_F2,
-        "S2_opt_ed": best_S2,
+        "F_ed": gibbs["free_energy"],
+        "E_gibbs": gibbs["energy"],
+        "S_vn_ed": gibbs["entropy"],
+        "F2_gibbs": gibbs["energy"] - T * gibbs["renyi2"],
+        "F_rank_m_ed": -T * logsumexp(-lowest / T),
+        "F2_opt_ed": optimum["free_energy"],
     }
 
 
 def hubbard_2x4_exact_ed(U: float) -> float:
-    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model, from the ED store."""
-    problem = ed.Problem(model=ed.Hubbard(U=U), lattice=ed.Lattice.square(2, 4), sector=ed.Sector(n_dn=4, n_up=4))
+    """Exact total ground-state energy of the half-filled 2x4 periodic Hubbard model."""
+    problem = ng.reference.Problem(
+        model=ng.reference.Hubbard(U=U),
+        lattice=ng.reference.Lattice.square(2, 4),
+        sector=ng.reference.Sector(n_dn=4, n_up=4),
+    )
     return ed.exact(problem).energy
 
 
@@ -303,8 +272,7 @@ def _run_tv_ground_state(
 
     def _compute(_run: Run):
         t0 = time.perf_counter()
-        evals = tv_exact_spectrum(L, V)
-        E_ed = float(evals[0])
+        E_ed = tv_exact_levels(L, V).energy
 
         if M == 1:
             stagger = np.array([(-1.0) ** i for i in range(L)], dtype=np.float64)
@@ -426,8 +394,7 @@ def _run_tv_thermal(
 
     def _compute(_run: Run):
         t0 = time.perf_counter()
-        evals = tv_exact_spectrum(L, V)
-        ref = tv_exact_thermal(evals, T, M)
+        ref = tv_exact_thermal(tv_exact_levels(L, V), T, M)
         seed_kets = _tv_seed_kets(L, K, t_mat, max(M, 8), t.seed)
 
         # Candidate 1: Boltzmann-weighted lowest-M orthogonal Slater determinants
