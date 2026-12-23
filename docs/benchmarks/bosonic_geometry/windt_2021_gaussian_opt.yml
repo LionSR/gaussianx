@@ -47,7 +47,7 @@ measurements:
 notes:
   - id: note-use-the-covariance-and-normalization-specific-to-each-table
     note: Use the covariance and normalization specific to each table
-    tags: [s4, c4]
+    tags: [s3, c4]
     parts:
       - key: ising-state
         title: Ising state conventions across tables

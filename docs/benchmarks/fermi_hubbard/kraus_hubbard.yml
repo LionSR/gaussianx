@@ -87,6 +87,8 @@ notes:
   - id: note-check-the-energy-offset-interaction-sign-and-contour-labels-in-figs-4-14-and-17
     note: Energy offsets, signs and axes
     tags:
+      - s2
+      - c4
       - convention
       - labels
     refs:
@@ -102,6 +104,8 @@ notes:
   - id: note-match-chemical-potentials-momentum-grids-and-pairing-conventions
     note: Pairing at half filling and the choice of initial state
     tags:
+      - s2
+      - c4
       - convention
       - parameters
     refs:
@@ -135,6 +139,8 @@ notes:
   - id: note-choose-the-neel-axis-before-comparing-the-correlations-in-fig-10
     note: The spin direction in the two magnetic panels
     tags:
+      - s2
+      - c4
       - convention
       - parameters
     refs:
@@ -187,6 +193,8 @@ notes:
   - id: note-use-the-unshifted-interaction-to-match-table-i-of-the-quartet-study
     note: The energy in the quartet table
     tags:
+      - s3
+      - c5
       - convention
     refs: [1305-tablei, 1305-eq84]
     body: |-
@@ -212,6 +220,8 @@ notes:
   - id: note-start-the-gaussian-curve-in-fig-2-from-the-maximally-mixed-state
     note: Time of the first Gaussian projection
     tags:
+      - s2
+      - c3
       - parameters
     refs: [1206-fig2]
     body: |-

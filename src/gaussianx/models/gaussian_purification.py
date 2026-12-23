@@ -337,40 +337,17 @@ def exact_fermion_nongaussian_eop(
     par_mask_np[np.ix_([1, 2], [1, 2])] = 1.0
     par_mask = jnp.asarray(par_mask_np, dtype=rdtype)
 
-    if mode == "parity_preserving":
-        sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = UnitaryGroupManifold(parity_mask=par_mask)
-
-        def obj_fn(U: Array) -> Array:
-            psi_u = (psi_mat @ U.T).reshape((16,))
-            M_re = (sw @ psi_u).reshape((4, 4))
-            rho_aa = M_re @ M_re.conj().T
-            return fock.vn_entropy(rho_aa)
-
-    elif mode == "full_u4_pinched":
-        sw = _fermionic_swap_ba_prime(cdtype)
-        manifold = UnitaryGroupManifold(parity_mask=None)
-
-        def obj_fn(U: Array) -> Array:
-            psi_u = (psi_mat @ U.T).reshape((16,))
-            M_re = (sw @ psi_u).reshape((4, 4))
-            rho_aa = (M_re @ M_re.conj().T) * par_mask
-            return fock.vn_entropy(rho_aa)
-
-    elif mode == "full_u4_qubit":
-        sw = _qubit_swap_ba_prime(cdtype)
-        manifold = UnitaryGroupManifold(parity_mask=None)
-
-        def obj_fn(U: Array) -> Array:
-            psi_u = (psi_mat @ U.T).reshape((16,))
-            M_re = (sw @ psi_u).reshape((4, 4))
-            rho_aa = M_re @ M_re.conj().T
-            return fock.vn_entropy(rho_aa)
-
-    else:
+    if mode not in ("parity_preserving", "full_u4_pinched", "full_u4_qubit"):
         raise ValueError(
             f"Unknown mode {mode!r}; expected 'parity_preserving', 'full_u4_pinched', or 'full_u4_qubit'."
         )
+    swap = (_qubit_swap_ba_prime if mode == "full_u4_qubit" else _fermionic_swap_ba_prime)(cdtype)
+    manifold = UnitaryGroupManifold(parity_mask=par_mask if mode == "parity_preserving" else None)
+
+    def entropy(U: Array) -> Array:
+        psi = (swap @ (psi_mat @ U.T).reshape(16)).reshape(4, 4)
+        rho = psi @ psi.conj().T
+        return fock.vn_entropy(rho * par_mask if mode == "full_u4_pinched" else rho)
 
     # Multi-start seeds on U(4) or U(2) (+) U(2) (first seed = identity)
     key = jax.random.PRNGKey(seed)
@@ -388,7 +365,7 @@ def exact_fermion_nongaussian_eop(
         Us = jax.vmap(expm)(K)
         U_starts = jnp.concatenate((eye4[None, :, :], Us), axis=0)
 
-    problem = ManifoldProblem.from_manifold(manifold, obj_fn)
+    problem = ManifoldProblem.from_manifold(manifold, entropy)
     res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
     return replace(res, aux={"Gamma_pure": Gm_pure, "start_objectives": res.aux})
 

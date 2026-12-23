@@ -30,6 +30,7 @@ from gaussianx.operator import BosePolaronRecoil
 from gaussianx.quadrature import QuadratureGrid
 
 OUT = Path(__file__).resolve().parent
+ASSETS = OUT.parents[1] / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
 CACHE = OUT / "data_2306_part1.nc"
 # Dimension names of the cached arrays; "f2_selection" runs over the couplings whose profiles
 # Fig. 2 shows. Arrays left out are scalars.
@@ -386,7 +387,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         plt.setp(ax2c.get_xticklabels(), visible=False)
         plt.setp(ax2d.get_xticklabels(), visible=False)
         ax2e.set_xlabel(r"$R k_n$", fontsize=10)
-        plotting.savefig(fig2, OUT / "fig_2306_2_infmass.pdf")
+        plotting.savefig(fig2, OUT / "fig_2306_2_infmass.pdf", webp=ASSETS / "repro_2306_fig2_infmass.webp")
         plt.close(fig2)
 
         # ------------------------------------------------------------------
@@ -405,7 +406,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         ax13.set_xlabel(r"$R k_n$", fontsize=10)
         ax13.set_ylabel(r"$\partial N/\partial R\ (k_n)$", fontsize=10)
         ax13.legend(loc="upper left", fontsize=9.5, frameon=False, handlelength=2.2)
-        plotting.savefig(fig13, OUT / "fig_2306_13_app_wf.pdf")
+        plotting.savefig(fig13, OUT / "fig_2306_13_app_wf.pdf", webp=ASSETS / "repro_2306_fig13_app_wf.webp")
         plt.close(fig13)
 
         # ------------------------------------------------------------------
@@ -470,7 +471,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
             columnspacing=1.2,
             handlelength=2.1,
         )
-        plotting.savefig(fig3, OUT / "fig_2306_3_ansatz_cmp.pdf")
+        plotting.savefig(fig3, OUT / "fig_2306_3_ansatz_cmp.pdf", webp=ASSETS / "repro_2306_fig3_ansatz_cmp.webp")
         plt.close(fig3)
 
         # ------------------------------------------------------------------
@@ -493,7 +494,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
             fontsize=9.2,
             frameon=False,
         )
-        plotting.savefig(fig4, OUT / "fig_2306_4_clusterwf.pdf")
+        plotting.savefig(fig4, OUT / "fig_2306_4_clusterwf.pdf", webp=ASSETS / "repro_2306_fig4_clusterwf.webp")
         plt.close(fig4)
 
         # ------------------------------------------------------------------
@@ -532,7 +533,7 @@ def render_all(data: dict[str, np.ndarray]) -> None:
         axt2.set_xlabel(r"Time $t$", fontsize=9.5)
         axt2.set_ylabel(r"$|\Delta A(t)|$", fontsize=9.5)
         axt2.legend(loc="center right", ncol=3, fontsize=7.6, columnspacing=0.9)
-        plotting.savefig(fig_t, OUT / "fig_zero_density_tangent.pdf")
+        plotting.savefig(fig_t, OUT / "fig_zero_density_tangent.pdf", webp=ASSETS / "repro_zero_density_tangent.webp")
         plt.close(fig_t)
 
 

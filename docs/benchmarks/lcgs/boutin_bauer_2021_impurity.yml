@@ -86,7 +86,7 @@ notes:
 
   - id: note-select-the-paramagnetic-reference-and-match-the-iteration-budget
     note: Select the paramagnetic reference and match the iteration budget
-    tags: [parameters]
+    tags: [s2, c4, parameters]
     refs: [fig1, fig2, fig3]
     parts:
       - role: item

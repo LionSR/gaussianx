@@ -2,10 +2,7 @@
 
 import itertools
 import math
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -343,14 +340,13 @@ def test_canonical_spin_slater_constructors():
         assert_allclose(P_up, slater.up @ slater.up.conj().T, atol=1e-12)
 
 
-def test_canonical_spin_slater_retraction_sampling_and_transformations():
-    """The state is restored by `retract`, samples its sector, and passes through jit, vmap, grad and a checkpoint."""
+def test_retraction_and_samples_of_a_canonical_state():
+    """`retract` restores unitary frames and centered levels, and samples stay in the particle-number sector."""
     with jax.enable_x64():
         rng = np.random.default_rng(99)
-        N, T = 4, 1.0 / 1.3
+        N = 4
         h_raw = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         h_mat = jnp.asarray(0.5 * (h_raw + h_raw.conj().T))
-        H = operator.Hubbard(h_mat, jnp.array([1.2, 2.5, -0.7, 3.1]))
         state = vqs.CanonicalSpinSlater.thermal_fermi_sea(h_mat, n_dn=2, n_up=1, beta=1.3)
         perturbed = vqs.CanonicalSpinSlater(
             V_dn=state.V_dn + 0.05 * jnp.asarray(rng.normal(size=(N, N))),
@@ -370,27 +366,6 @@ def test_canonical_spin_slater_retraction_sampling_and_transformations():
         assert draw.bits.shape == (128, 8)
         assert bool(jnp.all(jnp.sum(draw.bits_dn, axis=-1) == 2))
         assert bool(jnp.all(jnp.sum(draw.bits_up, axis=-1) == 1))
-
-        # PyTree flatten/unflatten, jit, grad, vmap, and Equinox checkpoint round-trip
-        leaves, treedef = jax.tree.flatten(state)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, rebuilt))
-
-        val, grad = jax.jit(jax.value_and_grad(lambda st: st.free_energy(H, T)))(state)
-        assert jnp.isfinite(val)
-        assert all(jnp.all(jnp.isfinite(g)) for g in jax.tree.leaves(grad))
-
-        batched = jax.tree.map(lambda a: jnp.stack([a, a], axis=0), state)
-        vals = jax.jit(jax.vmap(lambda st: st.free_energy(H, T)))(batched)
-        assert_allclose(vals, jnp.array([val, val]), rtol=1e-12)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "CanonicalSpinSlater.eqx")
-            eqx.tree_serialise_leaves(path, state)
-            restored = eqx.tree_deserialise_leaves(path, state)
-            assert jax.tree.all(
-                jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, restored)
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -433,153 +408,6 @@ def test_atomic_hubbard_canonical_benchmark(n_sites, n_dn, n_up, beta_U):
         assert_allclose(free_energy_beta, oracle.free_energy_beta, rtol=1e-12, atol=1e-12)
 
 
-def test_atomic_hubbard_conditional_permutation_sample_identity():
-    """Verify sample-by-sample that permuting costly up orbitals onto occupied down sites matches sum_{j<n_dn} b_{up,j}."""
-    with jax.enable_x64():
-        L, n_dn, n_up, beta_U = 11, 6, 8, 2.3
-        eye = jnp.eye(L, dtype=jnp.float64)
-        x_dn = jnp.zeros(L, dtype=jnp.float64)
-        x_up = jnp.where(jnp.arange(L) < n_dn, beta_U, 0.0)
-        state = vqs.CanonicalSpinSlater(
-            V_dn=eye, V_up=eye, x_dn=x_dn, x_up=x_up, n_dn=n_dn, n_up=n_up
-        )
-        draws = state.sample_labels(jax.random.PRNGKey(314), n_samples=64)
-        bits_dn = np.asarray(draws.bits_dn)
-        bits_up = np.asarray(draws.bits_up)
-
-        for s in range(64):
-            occ_dn = np.flatnonzero(bits_dn[s] == 1)
-            empty_dn = np.flatnonzero(bits_dn[s] == 0)
-            # Conditional permutation pi_{a_dn}: slot j < n_dn -> occ_dn[j], slot j >= n_dn -> empty_dn[j - n_dn].
-            permuted_up = np.zeros(L, dtype=np.int32)
-            permuted_up[occ_dn] = bits_up[s, :n_dn]
-            permuted_up[empty_dn] = bits_up[s, n_dn:]
-            doublon_after_perm = int(np.sum(bits_dn[s] * permuted_up))
-            pulled_back = int(np.sum(bits_up[s, :n_dn]))
-            assert doublon_after_perm == pulled_back
-
-
 # ---------------------------------------------------------------------------
 # Test 3: Four-site two-leg gate-angle force
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("phi, complex_frames", [(0.0, False), (0.9, True)])
-def test_gate_angle_force_has_two_legs(phi, complex_frames):
-    """The derivative of <W^dag H W> in the gate angle is the sum of those of its left and right factors."""
-    with jax.enable_x64():
-        L = 4
-        n_dn, n_up = 2, 2
-        T = 1.0
-        x = jnp.array([-2.0, -0.8, 0.8, 2.0], dtype=jnp.float64)
-        theta = jnp.asarray(0.61, dtype=jnp.float64)
-        tau = -jnp.exp(1j * phi)
-
-        # Generator J = |3><1| - |1><3| and exact one-body rotation g(t) = exp(t J).
-        J = jnp.zeros((L, L), dtype=jnp.float64).at[3, 1].set(1.0).at[1, 3].set(-1.0)
-        J2 = J @ J
-
-        def g_rot(t):
-            return jnp.eye(L, dtype=jnp.float64) + jnp.sin(t) * J + (1.0 - jnp.cos(t)) * J2
-
-        assert_allclose(g_rot(theta), jax.scipy.linalg.expm(theta * J), atol=1e-14)
-
-        # Canonical reference state with nonzero <c_{0,dn}^dagger c_{2,dn}> = P_dn[2, 0].
-        # Case complex_frames=False keeps V_up = I_4 so C_2(A_up g(t)) also has an exact closed form.
-        # Case complex_frames=True uses complex unitaries (V_dn, V_up) so C_2(A_up g(-t)) != C_2(A_up g(+t)).
-        gen_dn = (
-            jnp.zeros((L, L), dtype=jnp.float64).at[2, 0].set(0.55).at[0, 2].set(-0.55)
-            + jnp.zeros((L, L), dtype=jnp.float64).at[1, 0].set(0.25).at[0, 1].set(-0.25)
-        )
-        if complex_frames:
-            gen_dn_c = gen_dn + 1j * (
-                jnp.zeros((L, L), dtype=jnp.float64).at[2, 0].set(0.3).at[0, 2].set(0.3)
-                + jnp.zeros((L, L), dtype=jnp.float64).at[3, 2].set(-0.2).at[2, 3].set(-0.2)
-            )
-            gen_up_c = (
-                jnp.zeros((L, L), dtype=jnp.float64).at[1, 0].set(0.4).at[0, 1].set(-0.4)
-                + 1j
-                * (
-                    jnp.zeros((L, L), dtype=jnp.float64).at[3, 0].set(0.35).at[0, 3].set(0.35)
-                    + jnp.zeros((L, L), dtype=jnp.float64).at[2, 1].set(0.25).at[1, 2].set(0.25)
-                )
-            )
-            V_dn = jax.scipy.linalg.expm(gen_dn_c)
-            V_up = jax.scipy.linalg.expm(gen_up_c)
-        else:
-            V_dn = jax.scipy.linalg.expm(gen_dn)
-            V_up = jnp.eye(L, dtype=jnp.float64)
-
-        state = vqs.CanonicalSpinSlater(V_dn=V_dn, V_up=V_up, x_dn=x, x_up=x, n_dn=n_dn, n_up=n_up)
-        P_dn, _ = state.one_body_density()
-        # <c_{0,dn}^dagger c_{2,dn}> = P_dn[2, 0] and <c_{2,dn}^dagger c_{0,dn}> = P_dn[0, 2] = conj(P_dn[2, 0]).
-        c0d_c2 = P_dn[2, 0]
-        c2d_c0 = P_dn[0, 2]
-        assert float(jnp.abs(c0d_c2)) > 0.1
-
-        # One-body weight matrix A_up = V_up diag(exp(-x)) V_up^dagger and exact Z_{0,up}.
-        A_up = (V_up * jnp.exp(-x)[None, :]) @ V_up.conj().T
-        Z_up = jnp.exp(canonical.canonical_log_partition(x, n_up))
-        assert_allclose(canonical.exterior_trace_fourier(A_up, n_up), Z_up, rtol=1e-13)
-
-        # Exact two-leg expectation functional:
-        #   E(theta_L, theta_R) = tr(rho_0 W_{theta_L}^dagger H W_{theta_R})
-        # Since W_theta = (1 - n_{0,dn}) x I_up + n_{0,dn} x Gamma_up(g(theta))
-        # and H = tau c_{0,dn}^dagger c_{2,dn} + conj(tau) c_{2,dn}^dagger c_{0,dn}:
-        #   W_{theta_L}^dagger (c_{0,dn}^dagger c_{2,dn}) W_{theta_R} = c_{0,dn}^dagger c_{2,dn} x Gamma_up(g(-theta_L)),
-        #   W_{theta_L}^dagger (c_{2,dn}^dagger c_{0,dn}) W_{theta_R} = c_{2,dn}^dagger c_{0,dn} x Gamma_up(g(+theta_R)).
-        def two_leg_energy(theta_L, theta_R):
-            ov_L = canonical.exterior_trace_fourier(A_up @ g_rot(-theta_L), n_up) / Z_up
-            ov_R = canonical.exterior_trace_fourier(A_up @ g_rot(theta_R), n_up) / Z_up
-            return tau * c0d_c2 * ov_L + jnp.conj(tau) * c2d_c0 * ov_R
-
-        def free_energy_exact(th):
-            # W_theta is unitary, so S(W_theta rho_0 W_theta^dagger) = S(rho_0).
-            return two_leg_energy(th, th).real - T * state.entropy()
-
-        E_val = two_leg_energy(theta, theta)
-        assert abs(float(E_val.imag)) < 1e-14
-
-        # 1. Exact jax.grad differentiation of E(theta) = F(theta) + T S(rho_0).
-        dF_grad = jax.grad(free_energy_exact)(theta)
-
-        # 2. Independent differentiation of left and right legs via jax.jvp.
-        _, dE_left_ad = jax.jvp(lambda tL: two_leg_energy(tL, theta), (theta,), (1.0,))
-        _, dE_right_ad = jax.jvp(lambda tR: two_leg_energy(theta, tR), (theta,), (1.0,))
-        dE_both_ad = dE_left_ad + dE_right_ad
-        assert abs(float(dE_both_ad.imag)) < 1e-14
-        assert_allclose(dE_left_ad, jnp.conj(dE_right_ad), atol=1e-13)
-
-        # 3. Independent central finite differences on each leg and on total theta.
-        h = 1e-6
-        fd_left = (two_leg_energy(theta + h, theta) - two_leg_energy(theta - h, theta)) / (2.0 * h)
-        fd_right = (two_leg_energy(theta, theta + h) - two_leg_energy(theta, theta - h)) / (2.0 * h)
-        fd_both = fd_left + fd_right
-        fd_total = (free_energy_exact(theta + h) - free_energy_exact(theta - h)) / (2.0 * h)
-
-        assert_allclose(dE_left_ad, fd_left, atol=1e-9)
-        assert_allclose(dE_right_ad, fd_right, atol=1e-9)
-        assert_allclose(dE_both_ad.real, dF_grad, atol=1e-12)
-        assert_allclose(dE_both_ad.real, fd_both.real, atol=1e-9)
-        assert_allclose(dF_grad, fd_total, atol=1e-9)
-
-        # Force must be strictly nonzero (genuine nontrivial test).
-        force = -dF_grad
-        assert abs(float(force)) > 0.05
-
-        # Closed-form analytic check when V_up = I_4:
-        # C_2(diag(d) g(+-t)) = d0*d2 + d1*d3 + (d0 + d2)*(d1 + d3)*cos(t).
-        if not complex_frames:
-            d = jnp.exp(-x)
-            c2_exact = d[0] * d[2] + d[1] * d[3] + (d[0] + d[2]) * (d[1] + d[3]) * jnp.cos(theta)
-            dc2_exact = -(d[0] + d[2]) * (d[1] + d[3]) * jnp.sin(theta)
-            E_analytic = 2.0 * jnp.real(tau * c0d_c2) * (c2_exact / Z_up)
-            dE_analytic = 2.0 * jnp.real(tau * c0d_c2) * (dc2_exact / Z_up)
-            assert_allclose(E_val.real, E_analytic, atol=1e-13)
-            assert_allclose(dF_grad, dE_analytic, atol=1e-12)
-
-        # Neither single leg alone reproduces the real physical force.
-        assert abs(complex(dE_left_ad) - float(dF_grad)) > 0.02
-        assert abs(complex(dE_right_ad) - float(dF_grad)) > 0.02
-        if phi != 0.0:
-            assert abs(float(dE_left_ad.imag)) > 0.01

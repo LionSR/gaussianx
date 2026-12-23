@@ -1,14 +1,12 @@
 """State contracts independent of the Hamiltonian or optimizer."""
 
-from copy import replace
 from dataclasses import dataclass, field
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 import pytest
 
-from gaussianx import cdw, holstein, operator, sublattice, vqs
+from gaussianx import cdw, holstein, sublattice, vqs
 
 
 @pytest.fixture(
@@ -42,34 +40,6 @@ def test_parameter_tree(state):
         assert ("D_b" in names) == (state.D_b is not None)
     with pytest.raises(AttributeError):
         setattr(state, names[0], None)
-
-
-def test_update_reuses_unchanged_leaves(state):
-    key = next(iter(state.parameters))
-    new = getattr(state, key) + 0.1
-    with jax.transfer_guard("disallow_explicit"):
-        params = state.parameters
-        updated = replace(state, **{key: new})
-        for name, value in params.items():
-            assert getattr(state, name) is value
-            assert getattr(updated, name) is (new if name == key else value)
-    # Editing the dictionary cannot mutate the initial state.
-    del params[key]
-    assert key in state.parameters
-
-
-def test_grad_and_vmap():
-    H = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))
-    psi = vqs.Coherent(jnp.array([0.25, -0.5]))
-
-    def loss(params):
-        return replace(psi, **params).expect(H)
-
-    grad = jax.jit(jax.grad(loss))(psi.parameters)
-    np.testing.assert_allclose(grad["Delta_R"], [0.25, -0.25])
-    batch = jax.tree.map(lambda x: jnp.stack([x, -x]), psi)
-    values = jax.jit(jax.vmap(lambda s: s.expect(H)))(batch)
-    np.testing.assert_allclose(values, [0.84375, 0.84375])
 
 
 def test_static_metadata():

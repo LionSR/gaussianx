@@ -89,7 +89,7 @@ notes:
   - id: note-guo-total-spin
     note: Predicted total spin from negative y is too low
     refs: [fig1(g)]
-    tags: [s4, c3, method, convergence]
+    tags: [c3, method, convergence]
     sources:
       - file: benchmarks/nonuniform_dicke/echo.csv
       - file: benchmarks/nonuniform_dicke/fock.csv

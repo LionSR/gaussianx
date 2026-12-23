@@ -70,7 +70,7 @@ measurements:
 notes:
   - id: note-slower-convergence-in-the-number-of-gaussians-than-in-fig-a1
     note: Slower convergence in the number of Gaussians than in Fig. A1
-    tags: [s3, c3, convergence]
+    tags: [c3, convergence]
     refs: [figa1, fig3]
     limits: [ring, square]
     question:

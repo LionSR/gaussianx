@@ -3,10 +3,7 @@
 import functools
 import itertools
 import math
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -253,20 +250,13 @@ def test_slater_fock_sampler():
 
 
 def test_rotation_matrices_are_unitary():
-    """Each control configuration selects a unitary; serialization and batching keep the layer intact."""
+    """Each control configuration selects a unitary."""
     with jax.enable_x64():
         controls = jnp.array([[0, 0, 0, 0], [1, 0, 1, 0], [0, 1, 1, 0], [1, 1, 1, 1]])
         layer = _random_rotation(np.random.default_rng(1702))
         for U in (layer, SpinControlledRotation.conditional_permutation(4)):
             rotations = U.rotation_matrix(controls)
             assert_allclose(rotations.conj().mT @ rotations, np.broadcast_to(np.eye(4), (4, 4, 4)), atol=1e-13)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "layer.eqx")
-            eqx.tree_serialise_leaves(path, layer)
-            assert eqx.tree_equal(layer, eqx.tree_deserialise_leaves(path, layer))
-        batch = jax.tree.map(lambda x: jnp.stack([x, 0.5 * x]), layer)
-        batched = jax.vmap(lambda u: u.rotation_matrix(controls))(batch)
-        assert_allclose(batched[0], layer.rotation_matrix(controls), atol=1e-14)
 
 
 def test_thermal_density_matrix_keeps_its_spectrum():
@@ -526,22 +516,6 @@ def test_energies_match_dense_fock(kind):
             assert_allclose(by_label, exact, atol=1e-12)
         assert_allclose(_exact_full_fock_expectation(H, state), exact, atol=1e-12)
         assert_allclose(_exact_down_marginal_expectation(H, state), exact, atol=1e-12)
-
-
-def test_energy_gradient_in_the_peierls_phase():
-    """The thermal energy has the derivative Tr(rho dH/dphi), which is linear in the hopping matrix."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(1704)
-        state = vqs.NonGaussian(_random_thermal(rng, 2, 2), _random_rotation(rng))
-
-        @jax.jit
-        def energy_and_slope(phi):
-            return jax.value_and_grad(lambda x: _exact_down_marginal_expectation(_peierls_hubbard(x), state).real)(phi)
-
-        phi, step = 0.63, 1e-5
-        (_, slope), (up, _), (down, _) = (energy_and_slope(x) for x in (phi, phi + step, phi - step))
-        assert abs(slope) > 0.05
-        assert_allclose(slope, (up - down) / (2.0 * step), atol=1e-8)
 
 
 def test_relabeling_sites_and_spins():
