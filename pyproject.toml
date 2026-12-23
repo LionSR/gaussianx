@@ -11,8 +11,7 @@ license = {file = "LICENSE"}
 authors = [{name = "Sirui Lu"}]
 requires-python = ">=3.13"
 dependencies = [
-    # fermix 0.2.0 imports jax.experimental.pallas.triton, absent in JAX 0.12.2.
-    "jax>=0.12.1,!=0.12.2",
+    "jax>=0.12.1",
     "equinox>=0.13",
     "msgspec>=0.19",
     "numpy>=2",
@@ -20,7 +19,7 @@ dependencies = [
     "optimistix>=0.1,<0.2",
     "lineax>=0.1.1,<0.2",
     "optax>=0.2.9,<0.3",
-    "fermix>=0.2.0",
+    "fermix>=0.3.0",
 ]
 
 [project.optional-dependencies]
@@ -28,7 +27,8 @@ test = ["gaussianx[arrays,solvers]", "pytest>=8", "qutip>=5.2"]
 solvers = ["diffrax>=0.7.2,<0.8"]
 vmc = ["lrux>=0.2.2"]
 tn = ["quimb>=1.10", "cotengra>=0.7", "threadpoolctl>=3.5"]
-ed = ["netket>=3.16"]
+# NetKet imports flax.nnx, which needs a private name of JAX that 0.12.2 removed (flax 0.12.12).
+ed = ["netket>=3.16", "jax!=0.12.2"]
 quspin = ["gaussianx[ed]", "quspin>=1.0"]
 figures = ["matplotlib>=3.9"]
 digitize = ["gaussianx[figures]", "pdfplumber>=0.11"]
@@ -63,7 +63,5 @@ testpaths = ["test"]
 filterwarnings = [
     "error::DeprecationWarning",
     "error::FutureWarning",
-    # The kernels of fermix 0.2.0, on CUDA GPUs of compute capability 8.0 or higher.
-    "ignore:The Pallas Triton backend is deprecated:DeprecationWarning",
 ]
 markers = ["slow: takes more than about ten seconds on the CI runner; skipped on pull requests, run on main and nightly"]

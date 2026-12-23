@@ -541,20 +541,19 @@ def _photon_occupations(
     bd_psi_conj = jax.vmap(
         lambda d, v: jnp.zeros((psi.shape[0], n_low), psi.dtype).at[:, d].set(v * psi_conj), out_axes=1
     )(dst[:, :n_low2], val[:, :n_low2])
-    G = jnp.einsum("ani,ami->nm", b_psi.conj(), b_psi)
-    F = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj)  # -<b_m b_n> for the rotated b_n
+    # C and S are real, so only the real parts of the two correlation matrices enter.
+    G = jnp.einsum("ani,ami->nm", b_psi.conj(), b_psi).real
+    F = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj).real  # -<b_m b_n> for the rotated b_n
     Pb = jnp.einsum("ani,ai->n", b_psi, (p_im.T @ psi[:, :n_low]).conj())
     p2_exp = jnp.real(jnp.vdot(psi, p2 @ psi))
 
     d = (C - S) @ xi_n
     occupations = (
-        jnp.sum(S * S, axis=1)
-        + jnp.real(jnp.einsum("xn,nm,xm->x", C, G, C) + jnp.einsum("xn,nm,xm->x", S, G.T, S))
-        + 2.0 * jnp.real(jnp.einsum("xn,xm,nm->x", C, S, F))
+        jnp.sum(S * S + C @ G * C + S @ G * S + 2.0 * C * (S @ F.T), axis=1)
         + 2.0 * d * jnp.real((C - S) @ Pb)
         + d * d * p2_exp
     )
-    return jnp.real(jnp.diag(G)), occupations
+    return jnp.diag(G), occupations
 
 
 def solve_waveguide_qed_ground(
