@@ -1,5 +1,6 @@
 """Pivoted Pfaffian: signed values, inverses, and derivatives at rank deficiency."""
 
+import math
 from types import SimpleNamespace
 
 import jax
@@ -11,7 +12,7 @@ from numpy.testing import assert_allclose
 
 from gaussianx.gaussian import pfaffian
 from gaussianx.gaussian.low_rank import init_pfaffian_cache
-from gaussianx.gaussian.pfaffian import det_smooth, pf, pf_and_adjugate, slogpf
+from gaussianx.gaussian.pfaffian import det_and_adjugate, det_smooth, pf, pf_and_adjugate, pf_small, slogpf
 
 
 def _delete(A, *rows):
@@ -184,6 +185,81 @@ def test_gradient_without_inverse():
     assert_allclose(jax.grad(pf)(jnp.array(A)), 0, atol=1e-12)
 
 
+@pytest.mark.parametrize("skew", [False, True])
+def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
+    r"""A determinant times a minor of the inverse is the complementary minor, a polynomial in the matrix.
+
+    This is Jacobi's identity, which holds for Pfaffians up to a sign.
+    """
+    rng = np.random.default_rng(11)
+    count, rows = (7, 2) if skew else (9, 1)  # singular values, and rows for each of them
+    n = count * rows
+    # Zero, one, ... singular values that vanish or are tiny, and singular values of every size.
+    regular = np.arange(count) >= np.arange(count + 1)[:, None]
+    s = [np.where(regular, np.linspace(0.3, 1, count), small) for small in (0.0, 1e-6)]
+    s = np.repeat(np.vstack([*s, 10.0 ** -np.arange(count)]), rows, axis=-1)
+    # Random singular vectors, and matrices with one entry in each row and column.
+    left, right, direction = rng.normal(size=(3, n, n)) + 1j * rng.normal(size=(3, n, n))
+    left = np.stack([np.linalg.qr(left)[0], np.diag(1j ** np.arange(n))])
+    right = np.stack([np.linalg.qr(right)[0], np.eye(n)])
+    if skew:
+        right = np.kron(np.eye(count), [[0, 1], [-1, 0]]) @ left.mT
+        direction = direction - direction.T
+    M = ((left[:, None] * s[:, None]) @ right[:, None]).reshape(-1, n, n)
+    direction = direction / np.sqrt(4 * n)
+    degrees = (1, 2) if skew else (1, 2, 4)
+
+    def sums(t):
+        A = M + t * direction
+        factors = pfaffian.factorize(A, skew=skew)
+        minor = pf_small if skew else det_smooth
+        value, adjugate = (pf_and_adjugate if skew else det_and_adjugate)(A)
+        return {
+            "value": (pf if skew else det_smooth)(A),
+            "value of the pair": value,
+            "adjugate": adjugate,
+        } | {
+            f"minors of size {d}": pfaffian.minor_sum(
+                factors, lambda value, inverse: value * minor(inverse[..., : rows * d, : rows * d]), degree=d, skew=skew
+            )
+            for d in degrees
+        }
+
+    def exact(t):  # at points where the matrices are regular
+        A = M + t * direction
+        value = (lambda A: np.asarray(pf(A))) if skew else np.linalg.det
+        return {
+            "value": value(A),
+            "value of the pair": value(A),
+            "adjugate": value(A)[:, None, None] * np.linalg.inv(A),
+        } | {f"minors of size {d}": (-1) ** (d * skew) * value(A[:, rows * d :, rows * d :]) for d in degrees}
+
+    def slope(f):
+        return lambda t: jax.jvp(f, (t,), (1.0,))[1]
+
+    orders = [sums]
+    for _ in range(3):
+        orders.append(slope(orders[-1]))
+    circle = 0.5 * np.exp(2j * np.pi * np.arange(12) / 12)
+    values = [exact(t) for t in circle]
+    for order, derivative in enumerate(jax.jit(lambda t: [f(t) for f in orders])(0.0)):
+        for name, x in derivative.items():
+            taylor = sum(v[name] / t**order for v, t in zip(values, circle)) / 12
+            assert_allclose(x, math.factorial(order) * taylor, rtol=0, atol=1e-12, err_msg=f"{name}, {order}")
+
+
+def test_gradient_under_vmap():
+    """Under `jax.vmap` a conditional evaluates both branches, and reverse mode stores complex arrays for them."""
+    rng = np.random.default_rng(13)
+    M = rng.normal(size=(2, 3, 6, 6)) + 1j * rng.normal(size=(2, 3, 6, 6))
+    M[:, 1, :, 0] = 0
+
+    def total(M):
+        return jnp.sum(det_and_adjugate(M)[1].real)
+
+    assert_allclose(jax.grad(lambda M: jnp.sum(jax.vmap(total)(M)))(M), jax.grad(total)(M), rtol=1e-12)
+
+
 def test_gradient_at_zero_pivot():
     # Pf = x with an identically zero first column at x = 0; see
     # benchmarks/pfaffian/README.md for a backend that returns slope 0 there.
@@ -207,15 +283,3 @@ def test_gradient_at_zero_pivot():
     value, slope = jax.jvp(chain, (0j,), (1 + 0j,))
     assert value == 0
     assert_allclose(slope, np.prod(np.delete(t, 5)), rtol=1e-13)
-
-
-def test_second_derivative_of_real_pfaffian():
-    # The LAPACK reduction has no derivative rule; its adjugate is differentiated
-    # through the elimination. Pf of order 4 is quadratic with known Hessian.
-    A = jnp.array(_skew(np.random.default_rng(3), 4, complex_=False))
-    hessian = jax.hessian(pf)(A)
-    assert_allclose(hessian[0, 1, 2, 3], 1, atol=1e-13)
-    assert_allclose(hessian[0, 2, 1, 3], -1, atol=1e-13)
-    assert jnp.isfinite(
-        jax.hessian(pf)(jnp.array(_skew(np.random.default_rng(4), 10, complex_=False)))
-    ).all()

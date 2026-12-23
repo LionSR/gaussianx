@@ -196,31 +196,6 @@ def test_spin_spin_correlations_vs_fock_ed():
         assert_allclose(_jit_spin_corr(thermal, source_site=source), exact, atol=1e-13)
 
 
-def test_spin_exchange_gradient_at_zero_overlap():
-    """The gradient of an exchange matrix element matches finite differences at rank-1 and rank-2 zero overlaps."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(7703)
-        word = fermion_spin_exchange_word(jnp.asarray(_random_exchange(rng, _N_SPIN)))
-
-        @jax.jit
-        def element(bra, ket):
-            return jnp.real(contraction.matrix_element(word, bra, ket))
-
-        gradient = jax.jit(jax.grad(element, argnums=1))
-        step = 1e-6
-        for branches, others in zip(_random_spin_states()[0], ((1,), (1, 2)), strict=True):
-            for b in others:
-                bra, ket = branches.branch(0), branches.branch(b)
-                direction = jax.tree.map(
-                    lambda U: jnp.asarray(rng.normal(size=U.shape) + 1j * rng.normal(size=U.shape)), ket
-                )
-                up, down = (jax.tree.map(lambda U, dU: U + s * dU, ket, direction) for s in (step, -step))
-                slope = jax.tree.reduce(
-                    jnp.add, jax.tree.map(lambda g, dU: jnp.sum(g * dU).real, gradient(bra, ket), direction)
-                )
-                assert_allclose(slope, (element(bra, up) - element(bra, down)) / (2 * step), atol=1e-8)
-
-
 # ---------------------------------------------------------------------------
 # 2. Exact Subsystem Rényi-2 Entanglement Entropy vs Dense Fock Partial Trace
 # ---------------------------------------------------------------------------

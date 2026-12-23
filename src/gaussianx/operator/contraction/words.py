@@ -1,11 +1,12 @@
 r"""Transition contractions of operator words between two Gaussian branches.
 
-Holds the division-free word contractions $\langle a | \hat{W} | b \rangle$ for
-bosonic (`BosonKet`), Slater (`SlaterKet`), spinful Slater (`SpinSlater`) and
-paired (`HFBKet`) branch pairs, the dispatch `overlap_and_matrix_element`
-returning `(S_ab, <a | O | b>)` for an `OperatorSum`, an `OperatorWord` or a
-supported Hamiltonian in one transition factorization, and its public wrapper
-`matrix_element`.
+Holds the word contractions $\langle a | \hat{W} | b \rangle$ for bosonic (`BosonKet`),
+Slater (`SlaterKet`), spinful Slater (`SpinSlater`) and paired (`HFBKet`) branch
+pairs, the dispatch `overlap_and_matrix_element` returning `(S_ab, <a | O | b>)`
+for an `OperatorSum`, an `OperatorWord` or a supported Hamiltonian in one transition
+factorization, and its public wrapper `matrix_element`. Both branches may have
+leading batch axes, which broadcast. Fermionic elements hold at any overlap,
+including $S_{ab} = 0$.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Any
 import jax
 from jax import Array
 import jax.numpy as jnp
+from jax.tree_util import Partial
 
 from ...gaussian import fermions, transition
 from ...vqs.gaussian import BosonGaussian, BosonKet, Coherent
@@ -27,9 +29,13 @@ from ..quadratic import Harmonic, QuadraticFermion
 from ..terms import OperatorSum, OperatorWord
 
 
-# ---------------------------------------------------------------------------
-# Bi-Gaussian transition matrix elements <a | O | b> (division-free)
-# ---------------------------------------------------------------------------
+def _contract(coeff: Any, moments: Array) -> Array:
+    r"""$\sum_{ij} c_{ij} m_{ij}$ over the two trailing axes."""
+    return jnp.sum(jnp.asarray(coeff) * moments, axis=(-2, -1))
+
+
+def _diagonal(matrix: Array) -> Array:
+    return jnp.diagonal(matrix, axis1=-2, axis2=-1)
 
 
 def _boson_transition_moments_pair(branch_a: Any, branch_b: Any) -> tuple[Array, Array, Array]:
@@ -56,37 +62,37 @@ def _contract_boson_word_transition(
         )
     kind = word.kind
     if kind == "boson_quadrature_linear":
-        return S_ab * jnp.sum(jnp.asarray(word.coeff) * Delta_ab)
+        return S_ab * jnp.sum(jnp.asarray(word.coeff) * Delta_ab, axis=-1)
 
     if kind == "boson_creation":
         g = jnp.asarray(word.coeff)
         dx, dp = jnp.split(Delta_ab, 2, axis=-1)
-        return S_ab * jnp.sum(jnp.real(g) * dx + jnp.imag(g) * dp)
+        return S_ab * jnp.sum(jnp.real(g) * dx + jnp.imag(g) * dp, axis=-1)
 
     if kind == "boson_quadrature":
         return S_ab * transition.boson_transition_quadratic(Delta_ab, Gamma_ab, word.coeff)
 
     if kind == "boson_hopping":
-        N_mat = transition.boson_transition_1rdm(Delta_ab, Gamma_ab)
-        return S_ab * jnp.sum(jnp.asarray(word.coeff) * N_mat)
+        return S_ab * _contract(word.coeff, transition.boson_transition_1rdm(Delta_ab, Gamma_ab))
 
     if kind == "boson_quartic_normal":
-        W = jnp.asarray(word.coeff)
         qdiag = transition.boson_transition_quartic_diag(Delta_ab, Gamma_ab)
-        norm_ord = jnp.sum(W * qdiag.nn) - jnp.sum(jnp.diagonal(W, axis1=-2, axis2=-1) * qdiag.n)
-        return 0.5 * S_ab * norm_ord
+        return S_ab * _normal_ordered_pairs(word.coeff, qdiag)
 
     if kind == "boson_density_density":
-        W = jnp.asarray(word.coeff)
         qdiag = transition.boson_transition_quartic_diag(Delta_ab, Gamma_ab)
-        return 0.5 * S_ab * jnp.sum(W * qdiag.nn)
+        return 0.5 * S_ab * _contract(word.coeff, qdiag.nn)
 
     if kind == "boson_quartic_diag":
-        U = jnp.asarray(word.coeff)
         qdiag = transition.boson_transition_quartic_diag(Delta_ab, Gamma_ab)
-        return 0.5 * S_ab * jnp.sum(U * qdiag.n_n_minus_1)
+        return 0.5 * S_ab * jnp.sum(jnp.asarray(word.coeff) * qdiag.n_n_minus_1, axis=-1)
 
     raise ValueError(f"Unsupported bosonic OperatorWord kind {kind!r} for transition contraction.")
+
+
+def _normal_ordered_pairs(W: Any, qdiag: transition.BosonQuarticDiag) -> Array:
+    r"""$\frac{1}{2} \sum_{ij} W_{ij} b_i^\dagger b_j^\dagger b_j b_i$ from the density correlations."""
+    return 0.5 * (_contract(W, qdiag.nn) - jnp.sum(_diagonal(jnp.asarray(W)) * qdiag.n, axis=-1))
 
 
 def _spin_exchange_support(word: OperatorWord) -> Array | None:
@@ -101,24 +107,30 @@ def _spin_exchange_support(word: OperatorWord) -> Array | None:
     return None
 
 
+def _add_self_and_offset(val: Array, overlap: Array, n_vec: Array, V: Array, offset: Any) -> Array:
+    r"""Complete $\frac{1}{2}\sum_{ij} V_{ij} c_i^\dagger c_j^\dagger c_j c_i$ to $\frac{1}{2} \sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j)$.
+
+    `n_vec` holds the unnormalized elements $\langle a | n_i | b \rangle$.
+    """
+    val = val + 0.5 * jnp.sum(_diagonal(V) * n_vec, axis=-1)
+    if offset is None:
+        return val
+    o = jnp.asarray(offset)
+    V_sym = 0.5 * (V + V.mT)
+    return val + jnp.sum((V_sym @ o) * n_vec, axis=-1) + 0.5 * overlap * jnp.sum(o * (V @ o))
+
+
 def _slater_density_density_transition(
     tr: transition.SlaterTransition, V: Array, offset: Any
 ) -> Array:
-    r"""Division-free $\langle a | \frac{1}{2} \sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j) | b \rangle$ for `SlaterTransition`."""
-    V_arr = jnp.asarray(V)
-    val = transition.slater_2body_density(tr, V_arr)
-    n_vec = jnp.diagonal(tr.rho_weighted, axis1=-2, axis2=-1)
-    v_diag = jnp.diagonal(V_arr, axis1=-2, axis2=-1)
-    val = val + 0.5 * jnp.sum(v_diag * n_vec, axis=-1)
-    if offset is not None:
-        o = jnp.asarray(offset)
-        V_sym = 0.5 * (V_arr + V_arr.mT)
-        val = val + jnp.sum((V_sym @ o) * n_vec, axis=-1) + 0.5 * tr.overlap * jnp.sum(o * (V_arr @ o))
-    return val
+    r"""$\langle a | \frac{1}{2} \sum_{ij} V_{ij} (n_i + o_i)(n_j + o_j) | b \rangle$ for `SlaterTransition`."""
+    V = jnp.asarray(V)
+    val = transition.slater_2body_density(tr, V)
+    return _add_self_and_offset(val, tr.overlap, _diagonal(tr.rho_weighted), V, offset)
 
 
 def _contract_slater_word_transition(tr: transition.SlaterTransition, word: OperatorWord) -> Array:
-    r"""Evaluate division-free spinless Slater transition matrix element $\langle a | \hat{W} | b \rangle$."""
+    r"""Evaluate the spinless Slater matrix element $\langle a | \hat{W} | b \rangle$."""
     if word.twist is not None:
         raise NotImplementedError(
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
@@ -138,9 +150,9 @@ def _contract_slater_word_transition(tr: transition.SlaterTransition, word: Oper
         return _slater_density_density_transition(tr, word.coeff, word.aux)
 
     if kind == "fermion_spin_exchange":
-        J = jnp.asarray(word.coeff)
-        support = _spin_exchange_support(word)
-        return transition.slater_spin_exchange(tr, J, active_sites=support)
+        return transition.slater_spin_exchange(
+            tr, word.coeff, active_sites=_spin_exchange_support(word)
+        )
 
     if kind == "fermion_2body_general":
         return transition.slater_2body_general(tr, word.coeff)
@@ -154,7 +166,7 @@ def _contract_spin_slater_word_transition(
     n_sites: int,
     word: OperatorWord,
 ) -> Array:
-    r"""Evaluate division-free `SpinSlater` transition matrix element $\langle a | \hat{W} | b \rangle$."""
+    r"""Evaluate the `SpinSlater` matrix element $\langle a | \hat{W} | b \rangle$."""
     if word.twist is not None:
         raise NotImplementedError(
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
@@ -211,8 +223,7 @@ def _contract_spin_slater_word_transition(
         val_dd = _slater_density_density_transition(tr_dn, V[:n_sites, :n_sites], o_d) * s_up
         val_uu = s_dn * _slater_density_density_transition(tr_up, V[n_sites:, n_sites:], o_u)
         W_du = 0.5 * (V[:n_sites, n_sites:] + V[n_sites:, :n_sites].mT)
-        n_d = jnp.diagonal(tr_dn.rho_weighted, axis1=-2, axis2=-1)
-        n_u = jnp.diagonal(tr_up.rho_weighted, axis1=-2, axis2=-1)
+        n_d, n_u = _diagonal(tr_dn.rho_weighted), _diagonal(tr_up.rho_weighted)
         q_d = n_d if o_d is None else (n_d + o_d * s_dn[..., None])
         q_u = n_u if o_u is None else (n_u + o_u * s_up[..., None])
         val_du = jnp.einsum("...i,ij,...j->...", q_d, W_du, q_u)
@@ -224,53 +235,19 @@ def _contract_spin_slater_word_transition(
             raise ValueError(
                 f"Expected spin-exchange matrix of size {n_sites} for SpinSlater, got {J.shape}."
             )
-        J_sym = 0.5 * (J + J.mT)
-        support = _spin_exchange_support(word)
-        if support is not None:
-            if support.shape[0] == 0:
-                return jnp.zeros(S_ab.shape, dtype=jnp.result_type(S_ab, J_sym))
-            J_sub = J_sym[..., support, :][..., :, support]
-            W_dn_sub = tr_dn.rho_weighted[..., support, :][..., :, support]
-            W_up_sub = tr_up.rho_weighted[..., support, :][..., :, support]
-            n_dn_sub = jnp.diagonal(W_dn_sub, axis1=-2, axis2=-1)
-            n_up_sub = jnp.diagonal(W_up_sub, axis1=-2, axis2=-1)
-            j_diag_sub = jnp.diagonal(J_sub, axis1=-2, axis2=-1)
-            val_dd = (
-                0.25
-                * (
-                    transition.slater_2body_density_on_support(tr_dn, J_sub, support)
-                    + 0.5 * jnp.sum(j_diag_sub * n_dn_sub, axis=-1)
-                )
-                * s_up
-            )
-            val_uu = (
-                0.25
-                * s_dn
-                * (
-                    transition.slater_2body_density_on_support(tr_up, J_sub, support)
-                    + 0.5 * jnp.sum(j_diag_sub * n_up_sub, axis=-1)
-                )
-            )
-            val_du = -0.25 * jnp.einsum("...i,ij,...j->...", n_dn_sub, J_sub, n_up_sub)
-            val_diag = 0.25 * jnp.sum(
-                j_diag_sub * (n_up_sub * s_dn[..., None] + n_dn_sub * s_up[..., None]), axis=-1
-            )
-            val_ff = -0.5 * jnp.sum(J_sub * W_dn_sub * W_up_sub.mT, axis=(-2, -1))
-            return val_dd + val_uu + val_du + val_diag + val_ff
-
-        W_dn = tr_dn.rho_weighted
-        W_up = tr_up.rho_weighted
-        n_dn = jnp.diagonal(W_dn, axis1=-2, axis2=-1)
-        n_up = jnp.diagonal(W_up, axis1=-2, axis2=-1)
-        val_dd = 0.25 * _slater_density_density_transition(tr_dn, J_sym, None) * s_up
-        val_uu = 0.25 * s_dn * _slater_density_density_transition(tr_up, J_sym, None)
-        val_du = -0.25 * jnp.einsum("...i,ij,...j->...", n_dn, J_sym, n_up)
-        j_diag = jnp.diagonal(J_sym, axis1=-2, axis2=-1)
-        val_diag = 0.25 * jnp.sum(
-            j_diag * (n_up * s_dn[..., None] + n_dn * s_up[..., None]), axis=-1
-        )
-        val_ff = -0.5 * jnp.sum(J_sym * W_dn * W_up.mT, axis=(-2, -1))
-        return val_dd + val_uu + val_du + val_diag + val_ff
+        J = 0.5 * (J + J.mT)
+        active = _spin_exchange_support(word)
+        sites = slice(None) if active is None else active
+        J_act = J[sites, :][:, sites]
+        rho_dn, rho_up = (t.rho_weighted[..., sites, :][..., :, sites] for t in (tr_dn, tr_up))
+        n_dn, n_up = _diagonal(rho_dn), _diagonal(rho_up)
+        same_dn = transition.slater_2body_density(tr_dn, J, active_modes=active)
+        same_up = transition.slater_2body_density(tr_up, J, active_modes=active)
+        opposite = jnp.einsum("...i,ij,...j->...", n_dn, J_act, n_up)
+        flip = _contract(J_act, rho_dn * rho_up.mT)
+        # S_i . S_i = 3/4 (n_i - 2 n_dn n_up); the last term is contained in `opposite` and `flip`.
+        single = jnp.sum(_diagonal(J_act) * (n_dn * s_up[..., None] + n_up * s_dn[..., None]), axis=-1)
+        return 0.25 * (same_dn * s_up + s_dn * same_up - opposite) - 0.5 * flip + 0.375 * single
 
     raise ValueError(
         f"Unsupported SpinSlater OperatorWord kind {kind!r} for transition contraction."
@@ -278,7 +255,7 @@ def _contract_spin_slater_word_transition(
 
 
 def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWord) -> Array:
-    r"""Evaluate division-free paired `HFBKet` transition matrix element $\langle a | \hat{W} | b \rangle$."""
+    r"""Evaluate the paired `HFBKet` matrix element $\langle a | \hat{W} | b \rangle$."""
     if word.twist is not None:
         raise NotImplementedError(
             f"Twisted fermionic OperatorWord ({word.kind!r}) is not supported in transition matrix elements."
@@ -290,10 +267,10 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
         M = jnp.asarray(word.coeff)
         rho = tr.W1[..., n:, n:]
         if M.shape[-1] == n:
-            return jnp.sum(M * rho)
+            return _contract(M, rho)
         if n % 2 == 0 and M.shape[-1] == n // 2:
             n_sites = n // 2
-            return jnp.sum(M * (rho[..., :n_sites, :n_sites] + rho[..., n_sites:, n_sites:]))
+            return _contract(M, rho[..., :n_sites, :n_sites] + rho[..., n_sites:, n_sites:])
         raise ValueError(
             f"Expected hopping matrix of size {n} or {n // 2} for {n}-mode HFBKet, got {M.shape}."
         )
@@ -316,8 +293,7 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
     if kind == "fermion_pairing":
         Delta = jnp.asarray(word.coeff)
         return 0.5 * (
-            jnp.sum(Delta * tr.W1[..., n:, :n])
-            + jnp.sum(jnp.conj(Delta) * tr.W1[..., :n, n:].mT)
+            _contract(Delta, tr.W1[..., n:, :n]) + _contract(Delta.conj(), tr.W1[..., :n, n:].mT)
         )
 
     if kind == "fermion_nambu":
@@ -326,32 +302,28 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
     if kind == "fermion_density_density":
         V = jnp.asarray(word.coeff)
         val = transition.hfb_2body_density(tr, V)
-        n_vec = jnp.diagonal(tr.W1[..., n:, n:], axis1=-2, axis2=-1)
-        v_diag = jnp.diagonal(V, axis1=-2, axis2=-1)
-        val = val + 0.5 * jnp.sum(v_diag * n_vec)
-        if word.aux is not None:
-            o = jnp.asarray(word.aux)
-            V_sym = 0.5 * (V + V.mT)
-            val = val + jnp.sum((V_sym @ o) * n_vec) + 0.5 * tr.overlap * jnp.sum(o * (V @ o))
-        return val
+        return _add_self_and_offset(val, tr.overlap, _diagonal(tr.W1[..., n:, n:]), V, word.aux)
 
     if kind == "fermion_spin_exchange":
         J = jnp.asarray(word.coeff)
-        n_sites = J.shape[-1]
-        if n != 2 * n_sites:
+        if n != 2 * J.shape[-1]:
             raise ValueError(
                 f"Expected spin-exchange matrix of size {n // 2} for {n}-mode HFBKet, got {J.shape}."
             )
-        S = tr.overlap
-        safe_S = jnp.where(jnp.abs(S) > 0, S, jnp.ones_like(S))
-        active_sites = _spin_exchange_support(word)
-        return S * fermions.spin_exchange_wick(tr.W1 / safe_S, J, active_sites=active_sites)
+        wick = Partial(
+            fermions.spin_exchange_wick, J=J, active_sites=_spin_exchange_support(word)
+        )
+        return transition.hfb_wick(tr, wick, degree=2)
 
     raise ValueError(f"Unsupported HFB OperatorWord kind {kind!r} for transition contraction.")
 
 
 def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Array, Array]:
-    r"""Compute `(S_ab, <a | operator | b>)` in a single transition factorization pass."""
+    r"""Compute `(S_ab, <a | operator | b>)` in a single transition factorization pass.
+
+    The branches may have leading batch axes, which broadcast. Pass pairs of branches in this way
+    rather than under `jax.vmap` (see `pfaffian.minor_sum`).
+    """
     # --- Bosonic branches ---
     if isinstance(branch_a, (BosonKet, Coherent, BosonGaussian)) and isinstance(
         branch_b, (BosonKet, Coherent, BosonGaussian)
@@ -377,16 +349,12 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
         if isinstance(operator, BoseHubbard):
             N_mat, qdiag = transition.boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
             return S_ab, S_ab * (
-                jnp.sum(operator.t * N_mat) + 0.5 * jnp.sum(operator.U * qdiag.n_n_minus_1)
+                _contract(operator.t, N_mat) + 0.5 * jnp.sum(operator.U * qdiag.n_n_minus_1, axis=-1)
             )
         if isinstance(operator, BosePolaronRecoil):
             H1 = jnp.diag(operator.omega) + operator.V
             N_mat, qdiag = transition.boson_transition_quartic_with_1rdm(Delta_ab, Gamma_ab)
-            E2 = 0.5 * (
-                jnp.sum(operator.W * qdiag.nn)
-                - jnp.sum(jnp.diagonal(operator.W, axis1=-2, axis2=-1) * qdiag.n)
-            )
-            return S_ab, S_ab * (jnp.sum(H1 * N_mat) + E2)
+            return S_ab, S_ab * (_contract(H1, N_mat) + _normal_ordered_pairs(operator.W, qdiag))
         raise TypeError(
             f"Unsupported operator {type(operator).__name__} for bosonic transition contraction."
         )

@@ -1,6 +1,5 @@
 """Contracts of states, frames and solvers, and derivatives at singular points."""
 
-import math
 from dataclasses import dataclass
 
 import jax
@@ -10,7 +9,7 @@ import pytest
 
 import gaussianx as ng
 from gaussianx import dynamics
-from gaussianx.gaussian import overlap, pfaffian
+from gaussianx.gaussian import overlap
 from gaussianx.operator import InFrame
 from gaussianx.transformations import Filter, LangFirsov
 from gaussianx.vqs import (
@@ -19,20 +18,6 @@ from gaussianx.vqs import (
     SpinSlater,
     TransformedState,
 )
-
-
-def _skew(rng, n, rank=None):
-    """Build a random n x n complex skew-symmetric matrix with specified even rank."""
-    A = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
-    if rank is not None and rank < n:
-        Q, _ = np.linalg.qr(A)
-        blocks = np.zeros((n, n), dtype=np.complex128)
-        for k in range(rank // 2):
-            v = rng.normal() + 1j * rng.normal()
-            blocks[2 * k, 2 * k + 1] = v
-            blocks[2 * k + 1, 2 * k] = -v
-        return jnp.asarray(Q @ blocks @ Q.T)
-    return jnp.asarray(A - A.T)
 
 
 def test_singlet_flow_is_smooth_at_zero_pairing():
@@ -100,36 +85,3 @@ def test_continuous_logdet_derivatives_of_a_real_matrix():
     np.testing.assert_allclose(tangent, jnp.trace(jnp.linalg.solve(M, V)), rtol=1e-13)
     gradient = jax.grad(lambda A: overlap.continuous_logdet(A).real)(M)
     np.testing.assert_allclose(gradient, jnp.linalg.inv(M).T, rtol=1e-13)
-
-
-def test_pfaffian_derivatives_of_singular_matrices():
-    """Along a line the 6 x 6 Pfaffian is a cubic, whose coefficients give its derivatives at any rank."""
-    rng = np.random.default_rng(7)
-    n = 6
-    X, W = _skew(rng, n), _skew(rng, n)
-    ts = np.array([0.0, 1.0, -1.0, 2.0])
-    V = np.vander(ts, N=4, increasing=True)
-
-    def with_adjugate(A):
-        p, G = pfaffian.pf_and_adjugate(A)
-        return p + jnp.sum(W * G)
-
-    def derivatives(f, order):
-        @jax.jit
-        def evaluate(A):
-            line = [lambda t: f(A + t * X)]
-            for _ in range(order):
-                line.append(lambda t, g=line[-1]: jax.jvp(g, (t,), (1.0,))[1])
-            reverse = jax.grad(lambda B: f(B).real)(A), jax.grad(lambda B: f(B).imag)(A)
-            directional = jnp.sum(reverse[0] * X).real + 1j * jnp.sum(reverse[1] * X).real
-            return jax.vmap(line[0])(jnp.asarray(ts)), [g(0.0) for g in line[1:]], directional
-
-        return evaluate
-
-    for evaluate in (derivatives(pfaffian.pf, 3), derivatives(with_adjugate, 2)):
-        for rank in (0, 2, 4, 6):
-            values, forward, reverse = evaluate(_skew(rng, n, rank=rank))
-            coefficients = np.linalg.solve(V, values)
-            for k, derivative in enumerate(forward, 1):
-                np.testing.assert_allclose(derivative, math.factorial(k) * coefficients[k], rtol=1e-10, atol=1e-11)
-            np.testing.assert_allclose(reverse, forward[0], rtol=1e-10, atol=1e-11)

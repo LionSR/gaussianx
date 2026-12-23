@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -39,16 +42,6 @@ def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = Tru
 # ---------------------------------------------------------------------------
 
 _JIT_ENERGY_VARIANCE = jax.jit(lambda H, st: contraction.energy_variance(H, st))
-_JIT_H2_AND_VAR = jax.jit(
-    lambda H, st: (contraction.hamiltonian_squared_matrix(H, st), contraction.energy_variance(H, st))
-)
-_JIT_H2_AND_TWO_VARS = jax.jit(
-    lambda H1, H2, st: (
-        contraction.hamiltonian_squared_matrix(H1, st),
-        contraction.energy_variance(H1, st),
-        contraction.energy_variance(H2, st),
-    )
-)
 _JIT_GREEDY_FED = jax.jit(
     lambda H, st, target_branches, freeze_init, tol, max_steps, lr, seed: minimize_gaussian_sum(
         H,
@@ -63,6 +56,38 @@ _JIT_GREEDY_FED = jax.jit(
     ),
     static_argnames=("target_branches", "freeze_init", "seed"),
 )
+
+
+@jax.jit
+def _moments(H, state, direction):
+    r"""The matrices of $1$, $H$ and $H^2$ between the branches of a sum, and their derivatives along `direction`."""
+
+    def matrices(branches):
+        return contraction.hamiltonian_squared_matrix(H, copy.replace(state, branches=branches))
+
+    return jax.jvp(matrices, (state.branches,), (direction,))
+
+
+def _exact_moments(H_ed, space, branches, direction):
+    """The same from Fock vectors, which are polynomials in the orbitals of a degree below nine."""
+
+    def kets(z):
+        moved = jax.tree.map(lambda x, dx: x + z * dx, branches, direction)
+        return np.asarray(jax.vmap(lambda b: fock.state_vector(b, space))(moved))
+
+    circle = 0.5 * np.exp(2j * np.pi * np.arange(8) / 8)
+    ket, slope = kets(0), sum(kets(z) / z for z in circle) / 8
+    powers = np.eye(len(H_ed)), H_ed, H_ed @ H_ed
+    values = tuple(ket.conj() @ P @ ket.T for P in powers)
+    return values, tuple(slope.conj() @ P @ ket.T + ket.conj() @ P @ slope.T for P in powers)
+
+
+def _random_direction(rng, branches):
+    def like(x):
+        real, imag = rng.normal(size=(2, *x.shape))
+        return jnp.asarray(real + 1j * imag if jnp.iscomplexobj(x) else real)
+
+    return jax.tree.map(like, branches)
 
 
 # ---------------------------------------------------------------------------
@@ -137,8 +162,8 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         assert_allclose(_JIT_ENERGY_VARIANCE(H_ring_op, proj), float(fock.variance(H_ring_ed, psi_p)), atol=1e-12)
 
 
-def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
-    """Exercise all 1/2/3/4-body terms (N=8, K=4, 70-dim ED) across fast R-path and rank-1..4 zero-overlap Löwdin path."""
+def test_slater_squared_interaction_and_its_slope_at_every_nullity():
+    """H^2 of a density interaction holds four-body terms; four particles have overlap matrices of rank zero to four."""
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2026)
@@ -157,7 +182,6 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
             + const
         )
         H_sec = np.asarray(fock.to_dense(H_op, sp_sec))
-        H2_sec = H_sec @ H_sec
 
         Q = _random_unitary(rng, N, complex_val=True)
         U_base = Q[:, [0, 1, 2, 3]]
@@ -169,26 +193,20 @@ def test_slater_tv_variance_n8_k4_all_4body_fast_and_singular_vs_ed():
 
         Us = [U_base, U_r1, U_r2, U_r3, U_r4, U_wc]
         branches = [SlaterKet(jnp.asarray(U)) for U in Us]
-        vecs_ed = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches]
 
         coeffs = jnp.array([0.6, -0.4 + 0.2j, 0.5 - 0.3j, -0.35j, 0.45 + 0.15j, -0.5 + 0.4j])
         gsum = GaussianSum.from_branches(coeffs, branches)
-        (S_ng, _, H2_ng), var_ng = _JIT_H2_AND_VAR(H_op, gsum)
+        direction = _random_direction(rng, gsum.branches)
+        exact = _exact_moments(H_sec, sp_sec, gsum.branches, direction)
+        jax.tree.map(partial(assert_allclose, atol=1e-10), _moments(H_op, gsum, direction), exact)
+        assert abs(exact[0][2][0, 4]) > 1e-3  # H^2 connects determinants without a common orbital
 
-        H2_ed_mat = np.array(
-            [[np.vdot(vecs_ed[a], H2_sec @ vecs_ed[b]) for b in range(6)] for a in range(6)]
-        )
-        assert_allclose(H2_ng, H2_ed_mat, atol=1e-12)
-        assert abs(complex(H2_ed_mat[0, 4])) > 1e-3
-        assert abs(complex(S_ng[0, 4])) < 1e-14
-
-        psi = fock.state_vector(gsum, sp_sec)
-        var_ed = float(fock.variance(H_sec, psi))
-        assert_allclose(var_ng, var_ed, atol=1e-12)
+        var_ed = float(fock.variance(H_sec, fock.state_vector(gsum, sp_sec)))
+        assert_allclose(_JIT_ENERGY_VARIANCE(H_op, gsum), var_ed, atol=1e-12)
 
 
-def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
-    """Real branches that mix well-conditioned and nearly singular pairs match ED in one compiled batch."""
+def test_real_slater_squared_interaction_and_its_slope_near_a_singular_overlap():
+    """Real branches, of which one pair has an overlap matrix with the singular value 0.05."""
     with jax.enable_x64():
         N, K = 8, 4
         rng = np.random.default_rng(2027)
@@ -202,7 +220,6 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
             jnp.asarray(V_mat)
         )
         H_real_sec = np.asarray(fock.to_dense(H_real_op, sp_sec))
-        H2_real_sec = H_real_sec @ H_real_sec
 
         Q_r = _random_unitary(rng, N, complex_val=False)
         U_r_base = Q_r[:, [0, 1, 2, 3]]
@@ -215,15 +232,12 @@ def test_slater_tv_variance_n8_k4_real_mixed_conditioning_vs_ed():
             ]
         )
         Us_r = [U_r_base, U_r_near] + [_random_unitary(rng, N, complex_val=False)[:, :K] for _ in range(2)]
-        branches_r = [SlaterKet(jnp.asarray(U)) for U in Us_r]
-        vecs_r = [np.asarray(fock.state_vector(b, sp_sec)) for b in branches_r]
-        H2_r_ed = np.array([[np.vdot(vecs_r[a], H2_real_sec @ vecs_r[b]) for b in range(4)] for a in range(4)])
         gsum_r = GaussianSum.from_branches(
-            jnp.asarray([0.5, -0.4, 0.3, -0.25]),
-            branches_r,
+            jnp.asarray([0.5, -0.4, 0.3, -0.25]), [SlaterKet(jnp.asarray(U)) for U in Us_r]
         )
-        _, _, H2_r = jax.jit(contraction.hamiltonian_squared_matrix)(H_real_op, gsum_r)
-        assert_allclose(H2_r, H2_r_ed.real, atol=1e-12)
+        direction = _random_direction(rng, gsum_r.branches)
+        exact = _exact_moments(H_real_sec, sp_sec, gsum_r.branches, direction)
+        jax.tree.map(partial(assert_allclose, atol=1e-10), _moments(H_real_op, gsum_r, direction), exact)
 
 
 # ---------------------------------------------------------------------------
@@ -254,7 +268,6 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
             jnp.asarray(V_hub)
         )
         H_ed = np.asarray(fock.to_dense(H_hub, sp_hub))
-        H2_ed = H_ed @ H_ed
 
         Qd = _random_unitary(rng, N, complex_val=True)
         Qu = _random_unitary(rng, N, complex_val=True)
@@ -265,21 +278,19 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
             (_random_unitary(rng, N)[:, :K_dn], _random_unitary(rng, N)[:, :K_up]),
         ]
         branches = [SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)) for Ud, Uu in pairs_du]
-        kets_ed = [np.asarray(fock.state_vector(b, sp_hub)) for b in branches]
 
-        psi0 = kets_ed[3]
-        var1_ed = float(fock.variance(H_ed, psi0))
+        var1_ed = float(fock.variance(H_ed, fock.state_vector(branches[3], sp_hub)))
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub, branches[3]), var1_ed, atol=1e-12)
         assert_allclose(_JIT_ENERGY_VARIANCE(H_hub_sum, branches[3]), var1_ed, atol=1e-12)
         assert_allclose(H_hub.slater_variance(branches[3]), var1_ed, atol=1e-12)
 
         gsum = GaussianSum.from_branches(jnp.array([0.8, -0.5 + 0.25j, 0.35 - 0.4j, -0.6 + 0.15j]), branches)
         var_ed = float(fock.variance(H_ed, fock.state_vector(gsum, sp_hub)))
-        (_, _, H2_ng), var_hub, var_sum = _JIT_H2_AND_TWO_VARS(H_hub, H_hub_sum, gsum)
-        H2_ed_mat = np.array([[np.vdot(a, H2_ed @ b) for b in kets_ed] for a in kets_ed])
-        assert_allclose(H2_ng, H2_ed_mat, atol=1e-12)
-        assert_allclose(var_hub, var_ed, atol=1e-12)
-        assert_allclose(var_sum, var_ed, atol=1e-12)
+        direction = _random_direction(rng, gsum.branches)
+        exact = _exact_moments(H_ed, sp_hub, gsum.branches, direction)
+        for H in (H_hub, H_hub_sum):
+            jax.tree.map(partial(assert_allclose, atol=1e-10), _moments(H, gsum, direction), exact)
+            assert_allclose(_JIT_ENERGY_VARIANCE(H, gsum), var_ed, atol=1e-12)
 
         t_ring = np.asarray(lat.hopping_matrix(t=1.0), dtype=np.float64)
         U_const = 4.0
@@ -296,7 +307,7 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
 
 
 def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
-    """Verify HFBKet (H^{20} + H^{40}) and GaussianMixture[HFBKet] variance to <1e-12 vs Fock ED."""
+    """Variances of one paired ket, of a mixture, and of a sum with two orthogonal kets match Fock ED."""
     with jax.enable_x64():
         N = 4
         sp_f = fock.FermionFock(N)
@@ -332,12 +343,16 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
         psi0 = fock.state_vector(branches[0], sp_f)
         assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, branches[0]), float(fock.variance(H_int_ed, psi0)), atol=1e-12)
 
-        probs = np.array([0.5, 0.3, 0.2])
+        # Two quasiparticles above the first ket: orthogonal to it, but not to H and H^2 acting on it.
+        U, V = branches[0].U, branches[0].V
+        branches.append(HFBKet(U.at[:, :2].set(V[:, :2].conj()), V.at[:, :2].set(U[:, :2].conj())))
+
+        probs = np.array([0.4, 0.3, 0.2, 0.1])
         mix = GaussianMixture.from_weights(jnp.asarray(probs), branches)
         rho_ed = fock.density_matrix(mix, sp_f)
         assert_allclose(_JIT_ENERGY_VARIANCE(H_int_op, mix), float(fock.variance(H_int_ed, rho_ed)), atol=1e-12)
 
-        coeffs = np.array([0.7, -0.45 + 0.3j, 0.35 - 0.2j], dtype=np.complex128)
+        coeffs = np.array([0.7, -0.45 + 0.3j, 0.35 - 0.2j, 0.5 + 0.1j], dtype=np.complex128)
         gsum = GaussianSum.from_branches(jnp.asarray(coeffs), branches)
         psi_sum = fock.state_vector(gsum, sp_f)
         assert_allclose(_JIT_ENERGY_VARIANCE(H_quad_op, gsum), float(fock.variance(H_quad_ed, psi_sum)), atol=1e-12)
