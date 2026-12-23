@@ -277,7 +277,8 @@ def test_fermion_twist_derivatives_at_zero_angle():
 
     def moments(angle):
         alpha = jnp.array([0.0, angle, 0.0])
-        return fermion_twist.fermion_twisted_2pt(state.Gamma_f, alpha, *rows, is_majorana=False, return_expect=True)
+        norm = fermion_twist.fermion_twisted_expect(state.Gamma_f, alpha, is_majorana=False)
+        return norm, fermion_twist.fermion_twisted_2pt(state.Gamma_f, alpha, *rows, is_majorana=False)
 
     (norm, _), (slope, slope_2pt) = jax.jvp(moments, (0.0,), (1.0,))
     rho_n = rho @ C[4] @ C[1]

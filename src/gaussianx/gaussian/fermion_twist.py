@@ -139,18 +139,9 @@ def _to_majorana(Gamma: Array, *, is_majorana: bool) -> Array:
     return majorana_covariance(Gamma)
 
 
-def _slice_fermion_majorana(
-    Gamma_m: Array,
-    alpha: Array,
-    rows: Array | None,
-    active: Array | tuple[int, ...] | list[int],
-):
-    idx_m = jnp.asarray(active, dtype=jnp.int32)
-    idx_2 = blocked_indices(Gamma_m.shape[-1] // 2, idx_m)
-    Gm_s = Gamma_m[..., idx_2, :][..., :, idx_2]
-    alpha_s = alpha[..., idx_m]
-    rows_s = None if rows is None else rows[..., idx_2]
-    return Gm_s, alpha_s, rows_s
+def spin_pi_rotation(n_sites: int, dtype=None) -> Array:
+    r"""Twist angles of $e^{i\pi S^z}$ with $S^z = (N_\uparrow - N_\downarrow)/2$: $-\pi/2$ for the $\downarrow$ modes, then $+\pi/2$."""
+    return jnp.repeat(jnp.array([-0.5 * jnp.pi, 0.5 * jnp.pi], dtype=dtype), n_sites)
 
 
 def twist_matrix(Gamma_m: Array, alpha: Array) -> tuple[Array, Array, float]:
@@ -211,9 +202,12 @@ def fermion_twisted_expect(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     if active is not None:
-        Gamma_m, alpha, rows_majorana = _slice_fermion_majorana(
-            Gamma_m, alpha, rows_majorana, active
-        )
+        modes = jnp.asarray(active, dtype=jnp.int32)
+        majoranas = blocked_indices(Gamma_m.shape[-1] // 2, modes)
+        Gamma_m = Gamma_m[..., majoranas, :][..., majoranas]
+        alpha = alpha[..., modes]
+        if rows_majorana is not None:
+            rows_majorana = rows_majorana[..., majoranas]
     if rows_majorana is None or rows_majorana.shape[-2] == 0:
         return _twisted_norm(Gamma_m, alpha)
 
@@ -234,7 +228,23 @@ def fermion_twisted_expect(
     return perm_sign * minor_sum(_factorize(B), border, P, W, ndims=(2, 2), degree=k // 2, skew=True)
 
 
-@functools.partial(jax.jit, static_argnames=("is_majorana", "return_expect"))
+def _row_contractions(
+    Gamma_m: Array, rows_left: Array, rows_right: Array, dtype
+) -> tuple[Array, Array, Array]:
+    r"""Contractions $K L^{\mathsf{T}}$, $K R^{\mathsf{T}}$, and $L K R^{\mathsf{T}}$ with $K = \langle A A^{\mathsf{T}} \rangle = I - i \Gamma_m$."""
+    K = jnp.eye(Gamma_m.shape[-1], dtype=dtype) - 1j * jnp.asarray(Gamma_m, dtype=dtype)
+    left = jnp.atleast_2d(jnp.asarray(rows_left, dtype=dtype))
+    right = jnp.atleast_2d(jnp.asarray(rows_right, dtype=dtype))
+    K_right = K @ right.T
+    return K @ left.T, K_right, left @ K_right
+
+
+def _entry_if_single(table: Array, rows_left: Array, rows_right: Array) -> Array:
+    """The 2-point table, or its only entry if both arguments are single rows of shape `(2 * N,)`."""
+    return table[0, 0] if jnp.ndim(rows_left) == jnp.ndim(rows_right) == 1 else table
+
+
+@functools.partial(jax.jit, static_argnames="is_majorana")
 def fermion_twisted_2pt(
     Gamma: Array,
     alpha: Array,
@@ -242,42 +252,27 @@ def fermion_twisted_2pt(
     rows_right: Array,
     *,
     is_majorana: bool = True,
-    active: Array | tuple[int, ...] | list[int] | None = None,
-    return_expect: bool = False,
-) -> Array | tuple[Array, Array]:
-    r"""Batched division-free 2-point table $\mathrm{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
+) -> Array:
+    r"""Division-free 2-point table $\mathrm{Tr}\!\big(\rho_G \exp(i \boldsymbol{\alpha} \cdot \mathbf{n})\, L_a R_b\big)$ in one $O(N^3)$ pass.
 
-    `rows_left` has shape `(..., m1, 2*N)` or `(2*N,)`;
-    `rows_right` has shape `(..., m2, 2*N)` or `(2*N,)`.
-    When `return_expect=True`, returns `(p_val, out)` from the same single Pfaffian pass.
+    `rows_left` has shape `(m1, 2*N)` and `rows_right` has shape `(m2, 2*N)`. Two single rows of
+    shape `(2*N,)` give a scalar, also in `fermion_parity_2pt` and `fermion_twisted_2pt_pair`.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
-    if active is not None:
-        idx_2 = blocked_indices(Gamma_m.shape[-1] // 2, active)
-        Gamma_m, alpha, rows_left = _slice_fermion_majorana(Gamma_m, alpha, rows_left, active)
-        rows_right = rows_right[..., idx_2]
-
-    N = Gamma_m.shape[-1] // 2
     B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
     pf_B, G_B = adjugate(_factorize(B), skew=True)
-    I_m_iG = jnp.eye(2 * N, dtype=B.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B.dtype)
+    KL, KR, LKR = _row_contractions(Gamma_m, rows_left, rows_right, B.dtype)
+    table = perm_sign * (LKR * pf_B + (s_vec[:, None] * KL).T @ G_B @ (s_vec[:, None] * KR))
+    return _entry_if_single(table, rows_left, rows_right)
 
-    L1 = jnp.asarray(rows_left, dtype=B.dtype)
-    L2 = jnp.asarray(rows_right, dtype=B.dtype)
-    single = L1.ndim == 1 and L2.ndim == 1
-    if L1.ndim == 1:
-        L1 = L1[None, :]
-    if L2.ndim == 1:
-        L2 = L2[None, :]
 
-    P1 = (I_m_iG @ L1.T) * s_vec[:, None]  # (2N, m1)
-    P2 = (I_m_iG @ L2.T) * s_vec[:, None]  # (2N, m2)
-    W12 = L1 @ I_m_iG @ L2.T  # (m1, m2)
-    out = perm_sign * (W12 * pf_B + P1.T @ G_B @ P2)
-    res = out[0, 0] if single else out
-    if return_expect:
-        return perm_sign * pf_B, res
-    return res
+def _parity_sign(s: int) -> float:
+    r"""Sign $(-1)^{s(s+1)/2}$ in $\langle P_S \rangle = \pm \mathrm{Pf}(\Gamma_{m, SS})$ for $s$ modes.
+
+    The order $(a_{1,S}, a_{2,S})$ takes $s(s-1)/2$ swaps, and $e^{i\pi n_j} = -i a_{1j} a_{2j}$ with
+    $\langle a_p a_q \rangle = -i \Gamma_{m,pq}$ gives $(-i)^{2s} = (-1)^s$.
+    """
+    return -1.0 if (s * (s + 1) // 2) % 2 else 1.0
 
 
 @functools.partial(jax.jit, static_argnames=("is_majorana", "return_adjugate"))
@@ -300,33 +295,18 @@ def fermion_parity_2pt(
     real Pfaffian adjugate `G_S` and permutation sign `sign_S` for zero-extra-Pfaffian reuse.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
-    N = Gamma_m.shape[-1] // 2
-    idx_m = jnp.asarray(subset, dtype=jnp.int32)
-    s = idx_m.shape[0]
-    idx_2 = blocked_indices(N, idx_m)
-    A_S = Gamma_m[idx_2][:, idx_2]  # real 2|S|×2|S| skew matrix
-    pf_S, G_S = adjugate(_factorize(A_S), skew=True)
-    sign_S = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
-    p_val = sign_S * pf_S
+    modes = jnp.asarray(subset, dtype=jnp.int32)
+    majoranas = blocked_indices(Gamma_m.shape[-1] // 2, modes)
+    pf_S, G_S = adjugate(_factorize(Gamma_m[majoranas][:, majoranas]), skew=True)
+    sign_S = _parity_sign(modes.shape[0])
 
     cdtype = jnp.result_type(Gamma_m, rows_left, rows_right, 1j)
-    I_m_iG = jnp.eye(2 * N, dtype=cdtype) - 1j * jnp.asarray(Gamma_m, dtype=cdtype)
-    L1 = jnp.asarray(rows_left, dtype=cdtype)
-    L2 = jnp.asarray(rows_right, dtype=cdtype)
-    single = L1.ndim == 1 and L2.ndim == 1
-    if L1.ndim == 1:
-        L1 = L1[None, :]
-    if L2.ndim == 1:
-        L2 = L2[None, :]
-
-    P1 = (I_m_iG @ L1.T)[idx_2, :]  # (2|S|, m1)
-    P2 = (I_m_iG @ L2.T)[idx_2, :]  # (2|S|, m2)
-    W12 = L1 @ I_m_iG @ L2.T
-    out = sign_S * (W12 * pf_S + 1j * (P1.T @ G_S.astype(cdtype) @ P2))
-    res = out[0, 0] if single else out
+    KL, KR, LKR = _row_contractions(Gamma_m, rows_left, rows_right, cdtype)
+    table = sign_S * (LKR * pf_S + 1j * (KL[majoranas].T @ G_S.astype(cdtype) @ KR[majoranas]))
+    table = _entry_if_single(table, rows_left, rows_right)
     if return_adjugate:
-        return p_val, res, G_S, sign_S
-    return p_val, res
+        return sign_S * pf_S, table, G_S, sign_S
+    return sign_S * pf_S, table
 
 
 @functools.partial(jax.jit, static_argnames="is_majorana")
@@ -346,73 +326,39 @@ def fermion_twisted_2pt_pair(
     and $G(B(-\boldsymbol{\alpha})) = -D G(B(\boldsymbol{\alpha}))^* D$.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
-    N = Gamma_m.shape[-1] // 2
-    B_p, s_p, perm_sign = twist_matrix(Gamma_m, alpha)
-    pf_p, G_p = adjugate(_factorize(B_p), skew=True)
-    D = jnp.concatenate([-jnp.ones(N, dtype=Gamma_m.dtype), jnp.ones(N, dtype=Gamma_m.dtype)])
-    pf_m = jnp.conj(pf_p)
-    G_m = -(D[:, None] * jnp.conj(G_p) * D[None, :])
-    s_m = D * jnp.conj(s_p)
+    B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
+    pf_B, G_B = adjugate(_factorize(B), skew=True)
+    KL, KR, LKR = _row_contractions(Gamma_m, rows_left, rows_right, B.dtype)
 
-    I_m_iG = jnp.eye(2 * N, dtype=B_p.dtype) - 1j * jnp.asarray(Gamma_m, dtype=B_p.dtype)
-    L1 = jnp.asarray(rows_left, dtype=B_p.dtype)
-    L2 = jnp.asarray(rows_right, dtype=B_p.dtype)
-    single = L1.ndim == 1 and L2.ndim == 1
-    if L1.ndim == 1:
-        L1 = L1[None, :]
-    if L2.ndim == 1:
-        L2 = L2[None, :]
-
-    M1 = I_m_iG @ L1.T
-    M2 = I_m_iG @ L2.T
-    W12 = L1 @ M2
-
-    P1_p = M1 * s_p[:, None]
-    P2_p = M2 * s_p[:, None]
-    out_p = perm_sign * (W12 * pf_p + P1_p.T @ G_p @ P2_p)
-
-    P1_m = M1 * s_m[:, None]
-    P2_m = M2 * s_m[:, None]
-    out_m = perm_sign * (W12 * pf_m + P1_m.T @ G_m @ P2_m)
-
-    p_p = perm_sign * pf_p
-    p_m = perm_sign * pf_m
-    if single:
-        return p_p, out_p[0, 0], p_m, out_m[0, 0]
-    return p_p, out_p, p_m, out_m
+    # With s(-alpha) = D s(alpha)^*, both signs D of G(B(-alpha)) cancel.
+    s_conj = jnp.conj(s_vec)[:, None]
+    plus = LKR * pf_B + (s_vec[:, None] * KL).T @ G_B @ (s_vec[:, None] * KR)
+    minus = LKR * jnp.conj(pf_B) - (s_conj * KL).T @ jnp.conj(G_B) @ (s_conj * KR)
+    plus, minus = (perm_sign * _entry_if_single(t, rows_left, rows_right) for t in (plus, minus))
+    return perm_sign * pf_B, plus, perm_sign * jnp.conj(pf_B), minus
 
 
 @functools.partial(jax.jit, static_argnames="is_majorana")
 def fermion_parity_expect(
     Gamma: Array,
     subset: Array | tuple[int, ...] | list[int] | None = None,
-    rows_majorana: Array | None = None,
     *,
     is_majorana: bool = True,
 ) -> Array:
     r"""Expectation of the fermion parity $\exp(i\pi \sum_{j \in S} n_j)$ from a real Pfaffian.
 
     Since $\exp(i\pi n_j) = 1 - 2 n_j = -i a_{1j} a_{2j}$, the parity expectation on subset
-    $S$ (with $s = |S|$) reduces directly to the real skew Pfaffian
-    $(-1)^{s(s+1)/2} \mathrm{Pf}(\Gamma_{m, SS})$ when there are no extra insertions.
+    $S$ (with $s = |S|$) is the real skew Pfaffian
+    $(-1)^{s(s+1)/2} \mathrm{Pf}(\Gamma_{m, SS})$.
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     N = Gamma_m.shape[-1] // 2
-    if subset is None:
-        subset = tuple(range(N))
-    idx_m = jnp.asarray(subset, dtype=jnp.int32)
-    if rows_majorana is None or rows_majorana.shape[-2] == 0:
-        s = idx_m.shape[0]
-        idx_2 = blocked_indices(N, idx_m)
-        Gm_s = jnp.asarray(Gamma_m)[idx_2][:, idx_2]
-        # Blocked Majorana ordering A_S = (a_{1,S}, a_{2,S}) incurs (-1)^{s(s-1)/2} swaps and
-        # (-i)^s (-i)^s = (-1)^s from exp(i pi n_j) = -i a_{1j} a_{2j} and <a_p a_q> = -i Gamma_m[p, q],
-        # giving overall sign (-1)^{s(s+1)/2} (equals +1 at vacuum where Gamma_m = [[0, -I], [I, 0]]).
-        sign = -1.0 if ((s * (s + 1)) // 2) % 2 else 1.0
-        return sign * _pf(Gm_s) if s else jnp.ones((), dtype=Gm_s.dtype)
-
-    alpha = jnp.zeros(N, dtype=jnp.result_type(Gamma_m, 0.0)).at[idx_m].set(jnp.pi)
-    return fermion_twisted_expect(Gamma_m, alpha, rows_majorana, is_majorana=True)
+    modes = jnp.arange(N) if subset is None else jnp.asarray(subset, dtype=jnp.int32)
+    s = modes.shape[0]
+    if s == 0:
+        return jnp.ones((), dtype=Gamma_m.dtype)
+    majoranas = blocked_indices(N, modes)
+    return _parity_sign(s) * _pf(Gamma_m[majoranas][:, majoranas])
 
 
 def slater_spin_parity_2pt(

@@ -17,6 +17,7 @@ from ._common import (
     SpinCorrelations,
     _eval_g4_l4_block,
     _eval_g4_l4_gen,
+    _parity_spin_yz,
     _symmetrize_anderson_spin,
 )
 
@@ -119,13 +120,7 @@ def _spin_correlations(Gamma_f: Array, gamma: Array) -> SpinCorrelations:
     )
     M_ps = 0.5 * (M_pz + M_pzf)  # <P_z (1 - f† f) c†_a c_b> on bath modes (dn, up)
 
-    # C_y = -(i/4) <P_z (1 - f† f) (-i c†_up c_dn + i c†_dn c_up)> = (1/4) <-c†_up c_dn + c†_dn c_up>
-    chi_y = 0.25 * jnp.real(-jnp.diagonal(M_ps[L:, :L]) + jnp.diagonal(M_ps[:L, L:]))
-    chi_z = 0.25 * gamma * jnp.real(jnp.diagonal(M_ps[L:, L:]) - jnp.diagonal(M_ps[:L, :L]))
-    chi = chi_x + chi_y + chi_z
-    return SpinCorrelations(
-        chi_x=chi_x, chi_y=chi_y, chi_z=chi_z, chi=chi, sum_chi=jnp.sum(chi)
-    )
+    return SpinCorrelations.from_components(chi_x, *_parity_spin_yz(M_ps, gamma))
 
 
 def _mean_field_spectral_terms(
@@ -165,14 +160,9 @@ def _mean_field_spectral_terms(
 
     # Parity 2-point table <P_z C C†> and <C P_z C†>
     Gm = np.asarray(fermions.majorana_covariance(jnp.asarray(Gamma_f)))
-    eye_n = jnp.eye(n_modes, dtype=jnp.complex128)
-    rows_C = jnp.block([[0.5 * eye_n, 0.5j * eye_n], [0.5 * eye_n, -0.5j * eye_n]])
+    rows = fermion_twist.nambu_majorana_rows(n_modes, doubled=True)
     _, GP_j = unitary.parity_moments_rows(
-        jnp.asarray(Gm),
-        jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32),
-        rows_C,
-        jnp.conj(rows_C),
-        is_majorana=True,
+        jnp.asarray(Gm), jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), *rows, is_majorana=True
     )
     GP = np.asarray(GP_j)
     s_diag = np.ones(n_modes, dtype=np.float64)

@@ -12,9 +12,7 @@ from ...gaussian import fermion_twist, fermions
 from ...operator.quadratic import one_body_matrix
 from ...transformations.parity import SpinParityDecoupling, TwoSpinParityDecoupling
 from ...vqs import FermionGaussian
-from ._common import LeadProfiles, SpinCorrelations, _bath_spin_squared
-
-
+from ._common import LeadProfiles, SpinCorrelations, _bath_spin_squared, _parity_spin_yz
 
 
 @jax.tree_util.register_dataclass
@@ -197,18 +195,9 @@ class ParityKondoHamiltonian:
         rho = Gamma_f[n_modes:, n_modes:]
         chi_x = 0.25 * s * jnp.real(jnp.diagonal(rho[L:, :L]) + jnp.diagonal(rho[:L, L:]))
 
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cdag = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
+        rows_c, rows_cdag = fermion_twist.nambu_majorana_rows(n_modes, jnp.result_type(Gamma_f, 1j))
         _, rho_P = self.unitary.parity_moments_rows(Gamma_f, rows_cdag, rows_c)
-
-        chi_y = 0.25 * jnp.real(-jnp.diagonal(rho_P[L:, :L]) + jnp.diagonal(rho_P[:L, L:]))
-        chi_z = 0.25 * s * jnp.real(jnp.diagonal(rho_P[L:, L:]) - jnp.diagonal(rho_P[:L, :L]))
-        chi = chi_x + chi_y + chi_z
-        return SpinCorrelations(
-            chi_x=chi_x, chi_y=chi_y, chi_z=chi_z, chi=chi, sum_chi=jnp.sum(chi)
-        )
+        return SpinCorrelations.from_components(chi_x, *_parity_spin_yz(rho_P, s))
 
     def pair_amplitudes(self, state: FermionGaussian) -> Array:
         r"""Local anomalous pairing amplitudes $\langle c_{j\downarrow} c_{j\uparrow} \rangle$."""
@@ -323,6 +312,11 @@ class TwoImpurityKondoHamiltonian:
     sector = "fermion"
     complex_frame = False
 
+    def _spin_x_frame(self, dtype) -> Array:
+        r"""Majorana rotation $O_x$ that turns $R_x = \exp(i\pi S_{\mathrm{bath}}^x)$ into $R_z$."""
+        rotation = jnp.array([[1.0, -1.0], [1.0, 1.0]], dtype=dtype) / jnp.sqrt(2.0)
+        return jnp.kron(jnp.eye(2, dtype=dtype), jnp.kron(rotation, jnp.eye(self.L, dtype=dtype)))
+
     def energy(self, state: FermionGaussian) -> Array:
         r"""Exact parity-decoupled two-impurity Kondo variational energy $\langle U_{\mathrm{dec}}^\dagger H U_{\mathrm{dec}} \rangle_G$."""
         Gamma_f = state.Gamma_f
@@ -359,35 +353,19 @@ class TwoImpurityKondoHamiltonian:
 
         # Twisted R_z at site j1 (2-row root-free Pfaffian/SVD evaluation)
         Gm = fermions.majorana_covariance(Gamma_f)
-        theta_z = jnp.concatenate(
-            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
-        )
-        idx1 = jnp.array([self.j1, L + self.j1], dtype=jnp.int32)
-        G_z1 = fermion_twist.fermion_twisted_2pt(
-            Gm,
-            theta_z,
-            fermion_twist.mode_majorana_rows(n_modes, idx1, dagger=True, dtype=cdtype),
-            fermion_twist.mode_majorana_rows(n_modes, idx1, dagger=False, dtype=cdtype),
-            is_majorana=True,
-        )
+        theta_z = fermion_twist.spin_pi_rotation(L, rdtype)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(n_modes, cdtype)
+        idx1 = jnp.array([self.j1, L + self.j1])
+        G_z1 = fermion_twist.fermion_twisted_2pt(Gm, theta_z, rows_cd[idx1], rows_c[idx1])
         Rz_sy1 = 0.5 * (-1j * G_z1[1, 0] + 1j * G_z1[0, 1])
         Rz_sz1 = 0.5 * (G_z1[1, 1] - G_z1[0, 0])
         E_tw1 = 0.5 * self.J_k * (-1j * s2 * Rz_sy1 + s1 * s2 * Rz_sz1)
 
-        # Twisted R_x at site j2 via spin-x rotation U_x
-        inv_s2 = 1.0 / jnp.sqrt(2.0)
-        eye_L = jnp.eye(L, dtype=rdtype)
-        Ux = inv_s2 * jnp.block([[eye_L, eye_L], [-eye_L, eye_L]])
-        Z_n = jnp.zeros((n_modes, n_modes), dtype=rdtype)
-        Ox = jnp.block([[Ux.T, Z_n], [Z_n, Ux.T]])
-        Gm_x = Ox @ Gm @ Ox.T
-        idx2 = jnp.array([self.j2, L + self.j2], dtype=jnp.int32)
+        # Twisted R_x at site j2 via spin-x rotation
+        Ox = self._spin_x_frame(rdtype)
+        idx2 = jnp.array([self.j2, L + self.j2])
         G_x2 = fermion_twist.fermion_twisted_2pt(
-            Gm_x,
-            theta_z,
-            fermion_twist.mode_majorana_rows(n_modes, idx2, dagger=True, dtype=cdtype) @ Ox.T,
-            fermion_twist.mode_majorana_rows(n_modes, idx2, dagger=False, dtype=cdtype) @ Ox.T,
-            is_majorana=True,
+            Ox @ Gm @ Ox.T, theta_z, rows_cd[idx2] @ Ox.T, rows_c[idx2] @ Ox.T
         )
         Rx_sx2 = 0.5 * (G_x2[1, 0] + G_x2[0, 1])
         Rx_sy2 = 0.5 * (-1j * G_x2[1, 0] + 1j * G_x2[0, 1])
@@ -410,30 +388,22 @@ class TwoImpurityKondoHamiltonian:
         cdtype = jnp.result_type(Gamma_f, 1j)
         rdtype = jnp.finfo(cdtype).dtype
         Gm = fermions.majorana_covariance(Gamma_f)
-        theta_z = jnp.concatenate(
-            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
-        )
+        theta_z = fermion_twist.spin_pi_rotation(L, rdtype)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(n_modes, cdtype)
+        rz = fermion_twist.fermion_twisted_expect(Gm, theta_z)
+        G_z = fermion_twist.fermion_twisted_2pt(Gm, theta_z, rows_cd, rows_c)
 
-        all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cd = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
-        rz = fermion_twist.fermion_twisted_expect(Gm, theta_z, is_majorana=True)
-        G_z = fermion_twist.fermion_twisted_2pt(Gm, theta_z, rows_cd, rows_c, is_majorana=True)
+        Ox = self._spin_x_frame(rdtype)
+        rx = fermion_twist.fermion_twisted_expect(Ox @ Gm @ Ox.T, theta_z)
 
-        inv_s2 = 1.0 / jnp.sqrt(2.0)
         eye_L = jnp.eye(L, dtype=rdtype)
-        Ux = inv_s2 * jnp.block([[eye_L, eye_L], [-eye_L, eye_L]])
-        Z_n = jnp.zeros((n_modes, n_modes), dtype=rdtype)
-        Ox = jnp.block([[Ux.T, Z_n], [Z_n, Ux.T]])
-        rx = fermion_twist.fermion_twisted_expect(Ox @ Gm @ Ox.T, theta_z, is_majorana=True)
-
-        Uy = inv_s2 * jnp.block(
+        Uy = jnp.block(
             [[eye_L.astype(cdtype), eye_L.astype(cdtype)], [1j * eye_L, -1j * eye_L]]
-        )
+        ) / jnp.sqrt(2.0)
         Z_c = jnp.zeros((n_modes, n_modes), dtype=cdtype)
         Wy = jnp.block([[Uy.conj().T, Z_c], [Z_c, Uy.T]])
         Gm_y = fermions.majorana_covariance(Wy @ Gamma_f.astype(cdtype) @ Wy.conj().T)
-        ry = fermion_twist.fermion_twisted_expect(Gm_y, theta_z, is_majorana=True)
+        ry = fermion_twist.fermion_twisted_expect(Gm_y, theta_z)
 
         S1S2 = float(jnp.real(0.25 * (-s1 * s2 * rx + s2 * ry + s1 * rz)))
 

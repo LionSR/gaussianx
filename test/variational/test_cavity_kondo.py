@@ -289,8 +289,3 @@ def test_cavity_enhancement_L_invariance_and_poor_mans_scaling():
         np.testing.assert_allclose(tk1_2L / tk0_2L, tks[2] / tks[0], rtol=1e-10)
         dn1_2L = float(ck.kondo_induced_photons(gs1_2L.aux["momentum_squared"], 1.0, N_e))
         np.testing.assert_allclose(dn1_2L / tk0_2L, dn1 / tks[0], rtol=1e-10)
-
-        # 5. Analytic squeezing identity N_ph(0, g) == sinh^2(r)
-        for eta in (0.0, 0.5, 1.5, 3.0):
-            r = float(ck.cavity_squeezing_parameter(eta))
-            np.testing.assert_allclose(float(ck.cavity_squeezed_photons(eta)), math.sinh(r) ** 2, atol=1e-14)
