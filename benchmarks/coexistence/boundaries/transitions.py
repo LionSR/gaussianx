@@ -44,7 +44,7 @@ def heat(point, _run):
     seed = two.initial_state(model, mu, pairing=1.0)
     # Damped updates first: a root search from the bare seed fails at large g.
     seed = branch.warm_start(seed, model, T_START, mu)
-    x, row = branch.root((seed, mu), model, T_START, NU)
+    x, row = branch.root((seed, mu), model, T_START, NU, uniform=True)
     if branch.order(row) != "SC":
         raise RuntimeError(f"No uniform superconductor at {g=}: {row}")
     nodes = [(T_START, x, row, checkerboard(x, row, model, T_START))]
@@ -56,7 +56,8 @@ def heat(point, _run):
         T = round(nodes[-1][0] + DT, 10)
         if T > T_MAX:
             raise RuntimeError(f"Still ordered or soft at {g=} {T=}")
-        x, _, row = branch.follow(nodes[-1][1], model, nodes[-1][0], NU, (g, T))
+        T0, x, _, _ = nodes[-1]
+        x, _, row = branch.follow(x, model, T0, NU, (g, T), uniform=True)
         nodes.append((T, x, row, checkerboard(x, row, model, T)))
 
     paired = [(T, r["Delta_0"] ** 2) for T, _, r, _ in nodes if branch.order(r) == "SC"]
@@ -69,7 +70,7 @@ def heat(point, _run):
         T0, x, _, _ = lower
 
         def stiffness(T):
-            y, _, row = branch.follow(x, model, T0, NU, (g, T))
+            y, _, row = branch.follow(x, model, T0, NU, (g, T), uniform=True)
             return checkerboard(y, row, model, T)
 
         # The continuation halves its step on a failed search: it stays on the host.

@@ -15,6 +15,7 @@ from gaussianx import fock
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.operator import (
     Hubbard,
+    QuadraticFermion,
     contraction,
     fermion_density_density_word,
     fermion_quadratic_word,
@@ -355,6 +356,88 @@ def test_hfb_single_mixture_and_quadratic_sum_variance_vs_fock_ed():
         gsum = GaussianSum.from_branches(jnp.asarray(coeffs), branches)
         psi_sum = fock.state_vector(gsum, sp_f)
         assert_allclose(_JIT_ENERGY_VARIANCE(H_quad_op, gsum), float(fock.variance(H_quad_ed, psi_sum)), atol=1e-12)
+
+
+def _random_nambu(rng: np.random.Generator, n: int) -> np.ndarray:
+    """Random Nambu matrix with hopping between all modes (hence spin flips) and pairing."""
+    A, B = (rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n)) for _ in range(2))
+    h, D = A + A.conj().T, B - B.T
+    return np.block([[h, D], [D.conj().T, -h.T]])
+
+
+def _two_quasiparticles(ket: HFBKet) -> HFBKet:
+    """The ket with quasiparticles 0 and 1 added, which is orthogonal to `ket`."""
+    swap = jnp.array([1, 0])
+    return HFBKet(
+        U=ket.U.at[:, swap].set(ket.V[:, :2].conj() * jnp.array([-1, 1])),
+        V=ket.V.at[:, swap].set(ket.U[:, :2].conj() * jnp.array([-1, 1])),
+    )
+
+
+def test_variance_of_terms_that_the_branches_do_not_conserve():
+    """Pairing and spin flips add to the variance of Slater and paired states, also between orthogonal branches."""
+    with jax.enable_x64():
+        N = 4
+        sp_f = fock.FermionFock(N)
+        rng = np.random.default_rng(505)
+        H_quad = QuadraticFermion(H_f=jnp.asarray(_random_nambu(rng, N)), constant=0.3)
+        V = rng.normal(size=(N, N))
+        H_int = H_quad.to_operator_sum() + fermion_density_density_word(jnp.asarray(V + V.T))
+
+        Q = _random_unitary(rng, N)
+        slater = [SlaterKet(jnp.asarray(U)) for U in (Q[:, :2], Q[:, [0, 2]], Q[:, 2:], _random_unitary(rng, N)[:, :2])]
+        A, B = _random_unitary(rng, 2), _random_unitary(rng, 2)
+        spinful = [SpinSlater(down=jnp.asarray(A[:, [i]]), up=jnp.asarray(B[:, [j]])) for i, j in ((0, 0), (1, 0), (1, 1))]
+        Z = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        paired = HFBKet.from_thouless(jnp.asarray(0.5 * (Z - Z.T)))
+        coeffs = jnp.array([0.7, -0.5 + 0.3j, 0.45j, -0.6])
+        states = [
+            SlaterKet(jnp.zeros((N, 0), dtype=complex)),
+            GaussianSum.from_branches(coeffs, slater),
+            GaussianSum.from_branches(coeffs[:3], spinful),
+            GaussianSum.from_branches(coeffs[:2], [paired, _two_quasiparticles(paired)]),
+        ]
+        for H, some in ((H_quad, states), (H_int, states[:3])):
+            H_ed = np.asarray(fock.to_dense(H, sp_f))
+            for state in some:
+                exact = float(fock.variance(H_ed, fock.state_vector(state, sp_f)))
+                assert_allclose(_JIT_ENERGY_VARIANCE(H, state), exact, rtol=1e-12)
+
+
+def test_variance_derivative_between_orthogonal_branches():
+    """Derivatives of the variance match finite differences when the two branches are orthogonal."""
+    with jax.enable_x64():
+        N = 4
+        rng = np.random.default_rng(606)
+        nambu = _random_nambu(rng, N)
+        H_quad = QuadraticFermion(H_f=jnp.asarray(nambu)).to_operator_sum()
+        H_int = H_quad + fermion_density_density_word(jnp.asarray(np.ones((N, N))))
+        H_hub = Hubbard(jnp.asarray(nambu[:N, :N]), 3.0)
+        X = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        X = jnp.asarray(X - X.conj().T)
+        a, b = (jnp.asarray(_random_unitary(rng, N)) for _ in range(2))
+        Z = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
+        paired = HFBKet.from_thouless(jnp.asarray(0.5 * (Z - Z.T)))
+        excited = _two_quasiparticles(paired)
+
+        def slater(rot):
+            return SlaterKet(a[:, :2]), SlaterKet(rot @ a[:, 1:3])
+
+        def spinful(rot):
+            return SpinSlater(a[:, :2], b[:, :2]), SpinSlater(rot @ a[:, 1:3], b[:, 1:3])
+
+        def hfb(rot):
+            return paired, HFBKet(U=rot @ excited.U, V=rot.conj() @ excited.V)
+
+        for H, branches in ((H_int, slater), (H_hub, spinful), (H_quad, hfb)):
+
+            @jax.jit
+            def variance(t):
+                kets = branches(jax.scipy.linalg.expm(t * X))
+                return contraction.energy_variance(H, GaussianSum.from_branches(jnp.array([0.8, 0.6j]), kets))
+
+            step = 1e-5
+            assert_allclose(jax.grad(variance)(0.0), (variance(step) - variance(-step)) / (2 * step), rtol=1e-7)
 
 
 # ---------------------------------------------------------------------------

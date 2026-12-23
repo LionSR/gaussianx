@@ -749,9 +749,10 @@ def _hfb_contractions(
     q_b, root_b, Vh_b = _hfb_polar_gauge(U_b, V_b)
     sign_N = -1.0 if ((n * (n + 1) // 2) % 2 == 1) else 1.0
     off = root_b @ root_a
-    # Not a constant: under jax.vmap, an output with a batched derivative has to be batched itself.
-    zero = 0 * off
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=off.dtype), off.shape)
+    # Not a constant: JAX 0.12 cannot differentiate a compiled `vmap` of a `custom_jvp` function
+    # that has an output, here E, without the batch axis.
+    zero = 0.0 * off
+    eye = zero + jnp.eye(n, dtype=off.dtype)
     M = jnp.block([[Vh_b.conj(), -off], [off.mT, -Vh_a]])
     K = jnp.block([[zero, root_b], [root_a.mT, zero]])
     E = jnp.block([[zero, zero], [eye, zero]])

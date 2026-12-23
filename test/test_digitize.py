@@ -16,7 +16,6 @@ from gaussianx.experiment.digitize import (
 
 
 def test_runs_join_gaps():
-    pytest.importorskip("scipy")
     mask = [1, 1, 0, 1, 0, 0, 0, 1]
     assert runs(mask) == [(0, 1), (3, 3), (7, 7)]
     assert runs(mask, gap=1) == [(0, 3), (7, 7)]
