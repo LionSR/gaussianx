@@ -17,6 +17,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy.signal import find_peaks
 
 from gaussianx.experiment import Config, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import fermi_polaron as fp
@@ -115,8 +116,8 @@ def sensitivity() -> None:
 
 def peaks(A: np.ndarray) -> list[tuple[float, float]]:
     """Local maxima (omega t_F, height) of a spectrum on `OMEGA`, highest first."""
-    i = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] >= A[2:])) + 1
-    return sorted(((float(OMEGA[j]), float(A[j])) for j in i), key=lambda x: -x[1])
+    i, _ = find_peaks(A)
+    return sorted(zip(OMEGA[i].tolist(), A[i].tolist()), key=lambda x: -x[1])
 
 
 @dataclass

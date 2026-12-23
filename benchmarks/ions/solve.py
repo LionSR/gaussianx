@@ -232,6 +232,7 @@ def recenter(solution, generator):
     return solution.state.reference.fermions.Gamma_f, chart
 
 
+@jax.jit
 def observables(H, state):
     """Density, textures, correlators and phonon numbers of one state."""
     N = H.K.shape[-1]
@@ -253,6 +254,6 @@ def observables(H, state):
         "q": q,
         "structure": ions.structure_factor(Gamma_f, q),
         "pairs": ions.pair_correlations(Gamma_f, lam, b.Gamma_b),
-        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b),
+        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b, fixed_number=True),
         "zero_point": omega.sum() / 2,
     }

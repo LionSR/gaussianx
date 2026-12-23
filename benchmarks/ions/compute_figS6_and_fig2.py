@@ -28,7 +28,6 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
-from gaussianx.gaussian import fermions
 from gaussianx.models import ions
 from gaussianx.observable.spectra import first_downward_zero
 from gaussianx.experiment import Config, Run, cache_or_run, read_rows, records, run_cli, runs, sweep, write_rows
@@ -36,22 +35,6 @@ from gaussianx.experiment import Config, Run, cache_or_run, read_rows, records, 
 from . import ground, solve
 
 HERE = Path(__file__).resolve().parent
-
-
-def _fast_obs(H, state) -> dict:
-    N = H.K.shape[-1]
-    b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
-    lam = state.transformation.lam
-    n, _ = fermions.density_correlations(Gamma_f)
-    _, cdw, _ = ions.textures(Gamma_f, lam, b.Delta_R[:N])
-    q = jnp.linspace(0.0, 2.0 * jnp.pi, 2 * N + 1)
-    S = ions.structure_factor(Gamma_f, q)
-    return {
-        "density": np.asarray(n),
-        "cdw": float(cdw),
-        "q": np.asarray(q),
-        "structure": np.asarray(S),
-    }
 
 
 @cache
@@ -107,7 +90,7 @@ def _make_orb_solver(N: int, N_e: int):
         orb_opt = jnp.asarray(r1.x.reshape(N, N_e), dtype=jnp.float64)
         chart = {"orbitals": orb_opt, "lam": lam, "root": root}
         state = solve.state_of(H, chart, None)
-        obs = _fast_obs(H, state)
+        obs = jax.device_get(solve.observables(H, state))
         return {
             "chart": chart,
             "obs": obs,

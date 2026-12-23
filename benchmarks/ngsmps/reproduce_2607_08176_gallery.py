@@ -47,6 +47,7 @@ from gaussianx.models.ngsed import (
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.results import SolveResult
+from gaussianx.tn import dressed_pair_correlations
 from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 HERE = Path(__file__).resolve().parent
@@ -163,28 +164,6 @@ def localized_polaron_V(W_x: np.ndarray, B: np.ndarray, omega: float, *, pbc_1d:
         shift = np.percentile(W_x, 15, axis=1, keepdims=True)
         W_loc = W_x - shift
     return 2.0 * omega * (W_loc.T @ W_loc) - 2.0 * (B.T @ W_loc) - 2.0 * (W_loc.T @ B)
-
-
-def bond_pair_dressing(
-    W_x: np.ndarray, Gamma_pp: np.ndarray, bonds: list[tuple[int, int]]
-) -> np.ndarray:
-    """Compute exact real-space bond singlet phonon dressing F_{alpha,beta} (2607.08176 Eq. A27)."""
-    # Vector v_alpha = W_x[:, i] + W_x[:, j] of shape (N_b, M)
-    V = np.stack([W_x[:, i] + W_x[:, j] for (i, j) in bonds], axis=1)
-    GV = Gamma_pp @ V
-    norm2 = np.sum(V * GV, axis=0)
-    cross = V.T @ GV
-    arg = np.maximum(norm2[:, None] + norm2[None, :] - 2.0 * cross, 0.0)
-    return np.exp(-0.5 * arg)
-
-
-def onsite_pair_dressing(W_x: np.ndarray, Gamma_pp: np.ndarray) -> np.ndarray:
-    """Compute exact real-space onsite s-wave phonon dressing exp(-2 (w_i - w_j)^T Gamma_pp (w_i - w_j))."""
-    GW = Gamma_pp @ W_x
-    norm2 = np.sum(W_x * GW, axis=0)
-    cross = W_x.T @ GW
-    arg = np.maximum(norm2[:, None] + norm2[None, :] - 2.0 * cross, 0.0)
-    return np.exp(-2.0 * arg)
 
 
 def fit_power_law(rs: np.ndarray, vals: np.ndarray) -> tuple[float, float]:
@@ -432,8 +411,6 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
         t_obc, U, jnp.asarray(B), om, be_h, tol=1e-7, init_W_x=jnp.asarray(0.10 * B / om), multi_start=False
     ).checked().value
     mom = res_h.moments
-    W_x = np.asarray(res_h.weyl.W_x)
-    G_pp = np.asarray(res_h.bosons.Gamma_b[L:, L:])
     dress_1 = np.real(np.asarray(res_h.weyl.hopping_dressing(res_h.bosons.Delta_R, res_h.bosons.Gamma_b)))
 
     # Dressed single-particle, density-density (connected), spin-spin (S.S = 0.75*(n_dn-n_up)^2), extended singlet
@@ -444,7 +421,7 @@ def compute_fig2(cluster: bool = False, force: bool = False) -> dict:
 
     bonds = [(i, i + 1) for i in range(L - 1)]
     pairs = be_h.pair_correlations(res_h.matter_state, bonds=bonds)
-    F_bond_dr = bond_pair_dressing(W_x, G_pp, bonds) * np.real(np.asarray(pairs.P_bond))
+    F_bond_dr = np.real(dressed_pair_correlations(res_h.weyl, res_h.bosons, pairs, bonds=bonds).P_bond)
 
     r_max = min(L // 2, L - 2)
     rs = np.arange(1, r_max + 1)
@@ -518,10 +495,7 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
 
 def _cylinder_axial_corrs(Lx: int, Ly: int, res, backend) -> dict[str, np.ndarray]:
     """Compute axial F_c(r_x), F_rho(r_x), F_s(r_x), F_sigma(r_x), F_d_plaq(r_x), F_xx(r_x), F_xy(r_x)."""
-    N = Lx * Ly
     mom = res.moments
-    W_x = np.asarray(res.weyl.W_x)
-    G_pp = np.asarray(res.bosons.Gamma_b[N:, N:])
     dress_1 = np.real(np.asarray(res.weyl.hopping_dressing(res.bosons.Delta_R, res.bosons.Gamma_b)))
 
     G1 = np.real(np.asarray(mom.one_rdm)) * dress_1
@@ -534,8 +508,8 @@ def _cylinder_axial_corrs(Lx: int, Ly: int, res, backend) -> dict[str, np.ndarra
     x_bonds = [(x * Ly + y, (x + 1) * Ly + y) for x in range(Lx - 1) for y in range(Ly)]
     all_bonds = y_bonds + x_bonds
     pairs = backend.pair_correlations(res.matter_state, bonds=all_bonds)
-    Ps_dr = onsite_pair_dressing(W_x, G_pp) * np.real(np.asarray(pairs.P_s_ij))
-    Pb_dr = bond_pair_dressing(W_x, G_pp, all_bonds) * np.real(np.asarray(pairs.P_bond))
+    dressed = dressed_pair_correlations(res.weyl, res.bosons, pairs, bonds=all_bonds)
+    Ps_dr, Pb_dr = np.real(dressed.P_s_ij), np.real(dressed.P_bond)
 
     n_yb = len(y_bonds)
     P_yy = Pb_dr[:n_yb, :n_yb]
@@ -1010,10 +984,8 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
             Srho_mps.append(float((sgn @ nn @ sgn) / N))
             Ssig_mps.append(float((sgn @ ss @ sgn) / N))
             pairs = be_half.pair_correlations(res_m.matter_state, bonds=[])
-            W_x = np.asarray(res_m.weyl.W_x)
-            G_pp = np.asarray(res_m.bosons.Gamma_b[N:, N:])
-            Ps_dr = onsite_pair_dressing(W_x, G_pp) * np.real(np.asarray(pairs.P_s_ij))
-            P0_mps.append(float(np.sum(Ps_dr) / N))
+            Ps_dr = dressed_pair_correlations(res_m.weyl, res_m.bosons, pairs).P_s_ij
+            P0_mps.append(float(np.sum(np.real(Ps_dr)) / N))
         return tuple(map(np.asarray, (Srho_ed, Ssig_ed, P0_ed, Srho_mps, Ssig_mps, P0_mps)))
 
     log_a, log_b = SolveLog("a", us_a.shape), SolveLog("b", us_b.shape)
