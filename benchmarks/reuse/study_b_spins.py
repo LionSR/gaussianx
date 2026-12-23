@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
-from gaussianx import fock, minimizers, plotting
+from gaussianx import fock, minimizers, plotting, solvers
 from gaussianx.gaussian import boson_twist, fermion_twist, fermions
 from gaussianx.group import su2
 from gaussianx.observable.response import branch_derivative
@@ -84,13 +84,7 @@ def run_part1_composition_matrix():
             return H_op.energy(SpinCoherent(norm_quats(q), spin=0.5))
 
         opt_prod = jax.jit(lambda q0: minimizers.lbfgs(loss_prod, q0, gtol=1e-11, max_steps=400))
-        best_prod = None
-        for seed_idx in range(4):
-            q0 = jnp.asarray(rng.normal(size=(N, 4)))
-            q0 = norm_quats(q0)
-            res = opt_prod(q0)
-            if best_prod is None or float(res.objective) < float(best_prod.objective):
-                best_prod = res
+        best_prod = solvers.lowest(opt_prod(norm_quats(jnp.asarray(rng.normal(size=(N, 4))))) for _ in range(4))
         q_prod = np.asarray(norm_quats(best_prod.value))
         st_prod = SpinCoherent(jnp.asarray(q_prod), spin=0.5)
         E_prod = float(H_op.energy(st_prod))
@@ -119,7 +113,7 @@ def run_part1_composition_matrix():
         opt_cartan = jax.jit(
             lambda p0: minimizers.lbfgs(loss_cartan, p0, gtol=1e-10, max_steps=600)
         )
-        best_cart = None
+        solutions = []
         for seed_idx in range(4):
             if seed_idx == 0:
                 p0 = (
@@ -133,9 +127,8 @@ def run_part1_composition_matrix():
                     norm_quats(jnp.asarray(rng.normal(size=(N, 4)))),
                     jnp.asarray(0.2 * rng.normal(size=(n_pairs,))),
                 )
-            res = opt_cartan(p0)
-            if best_cart is None or float(res.objective) < float(best_cart.objective):
-                best_cart = res
+            solutions.append(opt_cartan(p0))
+        best_cart = solvers.lowest(solutions)
 
         q_in_opt = np.asarray(norm_quats(best_cart.value[0]))
         q_out_opt = np.asarray(norm_quats(best_cart.value[1]))

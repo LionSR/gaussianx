@@ -117,21 +117,6 @@ def _cartesian_to_polar_q(u_q: Array, v_q: Array) -> tuple[Array, Array]:
     return lam_q, phi_q
 
 
-def _to_real_space_weyl_and_boson(
-    lattice: PeriodicLattice, u_q: Array, v_q: Array, Gamma_q: Array, Delta_R0: Array
-) -> tuple[WeylLangFirsov, Array, Array]:
-    """Convert momentum-space parameters into real-space `(WeylLangFirsov, Delta_R, Gamma_b)`."""
-    N = lattice.n_sites
-    W_x = lattice.momentum_to_real_matrix(u_q)
-    W_p = lattice.momentum_to_real_matrix(v_q)
-    G_xx = lattice.momentum_to_real_matrix(Gamma_q[:, 0, 0])
-    G_xp = lattice.momentum_to_real_matrix(Gamma_q[:, 0, 1])
-    G_pp = lattice.momentum_to_real_matrix(Gamma_q[:, 1, 1])
-    Gamma_b = jnp.block([[G_xx, G_xp], [G_xp.T, G_pp]])
-    Delta_R = jnp.concatenate([jnp.full((N,), Delta_R0[0]), jnp.full((N,), Delta_R0[1])])
-    return WeylLangFirsov(W_x, W_p), Delta_R, Gamma_b
-
-
 @dataclass(frozen=True, slots=True, eq=False)
 class HubbardHolsteinNGSState:
     r"""Backend-agnostic momentum-space Hubbard–Holstein non-Gaussian state.

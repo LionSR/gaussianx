@@ -12,10 +12,10 @@ Implements the geometric Lie-group optimization framework of Windt, Jahn, Eisert
   vacuum $\Gamma_m = -\sigma$, pure states satisfying $\Gamma_m^2 = -I$, and purifying
   orthogonal group $\mathrm{O}(2N_{\mathrm{anc}})$ (both $\det = \pm 1$ connected components).
 
-All spectral objectives (`boson_gaussian_entropy`, `boson_gaussian_complexity`,
-`fermion_gaussian_complexity`, and the fermionic entropy `gaussian.fermions.entropy`)
-carry degeneracy-free analytical derivatives. The minima are computed by Optax L-BFGS with
-Cayley retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$.
+The entropies and circuit complexities depend on the spectrum alone, so their derivatives stay
+finite where eigenvalues coincide. The minima are computed by Optax L-BFGS with Cayley
+retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$, starting from the canonical
+purification and from random transformations of the ancillary modes.
 """
 
 from __future__ import annotations
@@ -25,48 +25,23 @@ from copy import replace
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm, solve_triangular
+from jax.scipy.linalg import solve_triangular
 
 from ..gaussian import bosons, fermions, metaplectic
-from ..geometry.manifolds import OrthogonalGroupManifold, SymplecticGroupManifold, so_matrix_log
+from ..geometry.manifolds import (
+    OrthogonalGroupManifold,
+    SymplecticGroupManifold,
+    random_group_elements,
+    so_matrix_log,
+)
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
 from ..results import SolveResult
 
 
-# ---------------------------------------------------------------------------
-# Blocked-index embedding helpers
-# ---------------------------------------------------------------------------
-
-
-def _embed_subsystem_blocked(
-    M_anc: Array, n_phys: int, n_anc: int
-) -> Array:
-    r"""Embed a blocked $(2 N_{\mathrm{anc}}, 2 N_{\mathrm{anc}})$ transformation into blocked $(AB, A'B')$ order.
-
-    Given $M_{\mathrm{anc}} = \begin{pmatrix} A & B \\ C & D \end{pmatrix}$ acting on blocked
-    $(x_{A'B'}, p_{A'B'})$ or $(a_{1,A'B'}, a_{2,A'B'})$, builds the full $2(N_{\mathrm{phys}} + N_{\mathrm{anc}})$
-    block matrix $I_{AB} \oplus M_{A'B'}$ in global blocked order
-    $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
-    """
-    n_tot = n_phys + n_anc
-    dtype = M_anc.dtype
-    eye_p = jnp.eye(n_phys, dtype=dtype)
-    zero_pa = jnp.zeros((n_phys, n_anc), dtype=dtype)
-    zero_ap = jnp.zeros((n_anc, n_phys), dtype=dtype)
-    zero_pp = jnp.zeros((n_phys, n_phys), dtype=dtype)
-
-    a = M_anc[:n_anc, :n_anc]
-    b = M_anc[:n_anc, n_anc:]
-    c = M_anc[n_anc:, :n_anc]
-    d = M_anc[n_anc:, n_anc:]
-
-    top_left = jnp.block([[eye_p, zero_pa], [zero_ap, a]])
-    top_right = jnp.block([[zero_pp, zero_pa], [zero_ap, b]])
-    bot_left = jnp.block([[zero_pp, zero_pa], [zero_ap, c]])
-    bot_right = jnp.block([[eye_p, zero_pa], [zero_ap, d]])
-    out = jnp.block([[top_left, top_right], [bot_left, bot_right]])
-    assert out.shape == (2 * n_tot, 2 * n_tot)
-    return out
+def _on_modes(M: Array, modes, n_modes: int) -> Array:
+    r"""Transformation of `n_modes` modes in blocked order that is `M` on `modes` and the identity on the others."""
+    idx = bosons.blocked_indices(n_modes, modes)
+    return jnp.eye(2 * n_modes, dtype=M.dtype).at[jnp.ix_(idx, idx)].set(M)
 
 
 def transform_ancilla(
@@ -76,25 +51,32 @@ def transform_ancilla(
 
     With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
     `fermion_canonical_purification`, all Gaussian purifications of the same state follow
-    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed.
-    The rows and columns are in
-    blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
+    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed. The rows
+    and columns are in blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
     """
-    M_full = _embed_subsystem_blocked(M_anc, n_phys, n_anc)
+    M_full = _on_modes(M_anc, range(n_phys, n_phys + n_anc), n_phys + n_anc)
     return M_full @ Gamma_pure @ M_full.T
-
-
-def _subblock_aa_indices(n_A: int, n_B: int, n_Ap: int, n_Bp: int) -> Array:
-    r"""Blocked indices for subsystem $A \oplus A'$ inside $(A, B, A', B')$."""
-    n_phys = n_A + n_B
-    n_tot = n_phys + n_Ap + n_Bp
-    sites = tuple(range(n_A)) + tuple(range(n_phys, n_phys + n_Ap))
-    return bosons.blocked_indices(n_tot, sites)
 
 
 # ---------------------------------------------------------------------------
 # Canonical minimal / extended Gaussian purifications
 # ---------------------------------------------------------------------------
+
+
+def _ancilla_count(n_anc: int | None, n_phys: int) -> int:
+    n_anc = n_phys if n_anc is None else int(n_anc)
+    if n_anc < n_phys:
+        raise ValueError(f"n_anc ({n_anc}) must be >= N_AB ({n_phys}) for a general mixed state.")
+    return n_anc
+
+
+def _paired_modes(diagonal: Array, upper: Array, lower: Array, vacuum: float, n_anc: int) -> Array:
+    r"""Couple mode $i$ to ancilla $i$ by $\begin{pmatrix} d_i & u_i \\ l_i & d_i \end{pmatrix}$, with `vacuum` on the diagonal of the other ancillas."""
+    n = diagonal.shape[-1]
+    i = jnp.arange(n)
+    rest = jnp.full(n_anc - n, vacuum, diagonal.dtype)
+    blocks = jnp.diag(jnp.concatenate((diagonal, diagonal, rest)))
+    return blocks.at[i, n + i].set(upper).at[n + i, i].set(lower)
 
 
 def boson_canonical_purification(
@@ -123,57 +105,17 @@ def boson_canonical_purification(
         satisfies $\Gamma_{b,\mathrm{pure}}\sigma\Gamma_{b,\mathrm{pure}} = \sigma$, and restricts
         identically to `Gamma_b_AB` on the first $N_{AB}$ modes.
     """
-    G = 0.5 * (Gamma_b_AB + Gamma_b_AB.T)
-    n_ab = G.shape[-1] // 2
-    n_a = n_ab if n_anc is None else int(n_anc)
-    if n_a < n_ab:
-        raise ValueError(f"n_anc ({n_a}) must be >= N_AB ({n_ab}) for a general mixed state.")
-    S_ab, nu = metaplectic.williamson_decomposition(G)
-    nu_c = jnp.maximum(nu, jnp.asarray(1.0, dtype=G.dtype))
-    sh = jnp.sqrt(jnp.maximum(nu_c * nu_c - 1.0, jnp.asarray(0.0, dtype=G.dtype)))
-
-    dtype = G.dtype
-    n_extra = n_a - n_ab
-    # In blocked (x_AB, x_anc, p_AB, p_anc) standard form:
-    # X block = [[diag(ch), diag(sh) | 0], [diag(sh)^T, diag(ch) (+) I_extra]]
-    # P block = [[diag(ch), -diag(sh) | 0], [-diag(sh)^T, diag(ch) (+) I_extra]]
-    # X-P off-diagonal blocks = 0.
-    ch_ab = jnp.diag(nu_c)
-    sh_mat = jnp.concatenate(
-        (jnp.diag(sh), jnp.zeros((n_ab, n_extra), dtype=dtype)), axis=1
-    )
-    ch_anc = jnp.diag(jnp.concatenate((nu_c, jnp.ones((n_extra,), dtype=dtype))))
-
-    X_std = jnp.block([[ch_ab, sh_mat], [sh_mat.T, ch_anc]])
-    P_std = jnp.block([[ch_ab, -sh_mat], [-sh_mat.T, ch_anc]])
-    Z_tot = jnp.zeros_like(X_std)
-    G_std = jnp.block([[X_std, Z_tot], [Z_tot, P_std]])
-
-    # Apply S_ab (+) I_anc in blocked order
-    S_ab_emb = _embed_phys_blocked(S_ab, n_ab, n_a)
-    G_pure = S_ab_emb @ G_std @ S_ab_emb.T
-    G_pure = 0.5 * (G_pure + G_pure.T)
-    return G_pure, S_ab, nu_c
-
-
-def _embed_phys_blocked(M_phys: Array, n_phys: int, n_anc: int) -> Array:
-    r"""Embed a blocked $(2 N_{\mathrm{phys}}, 2 N_{\mathrm{phys}})$ matrix as $M_{\mathrm{phys}} \oplus I_{\mathrm{anc}}$ in blocked order."""
-    dtype = M_phys.dtype
-    eye_a = jnp.eye(n_anc, dtype=dtype)
-    zero_pa = jnp.zeros((n_phys, n_anc), dtype=dtype)
-    zero_ap = jnp.zeros((n_anc, n_phys), dtype=dtype)
-    zero_aa = jnp.zeros((n_anc, n_anc), dtype=dtype)
-
-    a = M_phys[:n_phys, :n_phys]
-    b = M_phys[:n_phys, n_phys:]
-    c = M_phys[n_phys:, :n_phys]
-    d = M_phys[n_phys:, n_phys:]
-
-    tl = jnp.block([[a, zero_pa], [zero_ap, eye_a]])
-    tr = jnp.block([[b, zero_pa], [zero_ap, zero_aa]])
-    bl = jnp.block([[c, zero_pa], [zero_ap, zero_aa]])
-    br = jnp.block([[d, zero_pa], [zero_ap, eye_a]])
-    return jnp.block([[tl, tr], [bl, br]])
+    n_phys = Gamma_b_AB.shape[-1] // 2
+    n_anc = _ancilla_count(n_anc, n_phys)
+    S, nu = metaplectic.williamson_decomposition(0.5 * (Gamma_b_AB + Gamma_b_AB.T))
+    nu = jnp.maximum(nu, 1.0)
+    sinh = jnp.sqrt(nu * nu - 1.0)
+    x = _paired_modes(nu, sinh, sinh, 1.0, n_anc)
+    p = _paired_modes(nu, -sinh, -sinh, 1.0, n_anc)
+    zero = jnp.zeros_like(x)
+    S_full = _on_modes(S, range(n_phys), n_phys + n_anc)
+    Gamma = S_full @ jnp.block([[x, zero], [zero, p]]) @ S_full.T
+    return 0.5 * (Gamma + Gamma.T), S, nu
 
 
 def fermion_canonical_purification(
@@ -203,97 +145,40 @@ def fermion_canonical_purification(
         $\Gamma_{m,\mathrm{pure}}^{\mathsf{T}} = -\Gamma_{m,\mathrm{pure}}$, and restricts identically
         to `Gamma_m_AB` on the first $N_{AB}$ modes.
     """
-    G = 0.5 * (Gamma_m_AB - Gamma_m_AB.T)
-    n_ab = G.shape[-1] // 2
-    n_a = n_ab if n_anc is None else int(n_anc)
-    if n_a < n_ab:
-        raise ValueError(f"n_anc ({n_a}) must be >= N_AB ({n_ab}) for a general mixed state.")
-    O_ab, lam = metaplectic.majorana_schur_decomposition(G)
-    lam_c = jnp.clip(lam, jnp.asarray(0.0, dtype=G.dtype), jnp.asarray(1.0, dtype=G.dtype))
-    s_vec = jnp.sqrt(jnp.maximum(1.0 - lam_c * lam_c, jnp.asarray(0.0, dtype=G.dtype)))
-
-    dtype = G.dtype
-    n_extra = n_a - n_ab
-    # In blocked (a1_AB, a1_anc, a2_AB, a2_anc) order:
-    # For each pair (phys i, anc i):
-    # Gamma_m = [[0, B], [-B^T, 0]] where B = [[ -c_i, -s_i ], [ +s_i, -c_i ]] is orthogonal
-    # because c^2 + s^2 = 1, so Gamma_m^2 = -I. The top-left block -c_i on (a1, a2) is -sigma diag(lam, lam).
-    c_ab = -jnp.diag(lam_c)
-    s_mat = jnp.concatenate(
-        (jnp.diag(s_vec), jnp.zeros((n_ab, n_extra), dtype=dtype)), axis=1
-    )
-    c_anc = -jnp.diag(jnp.concatenate((lam_c, jnp.ones((n_extra,), dtype=dtype))))
-
-    B_std = jnp.block([[c_ab, -s_mat], [s_mat.T, c_anc]])
-    Z_tot = jnp.zeros_like(B_std)
-    G_std = jnp.block([[Z_tot, B_std], [-B_std.T, Z_tot]])
-
-    O_ab_emb = _embed_phys_blocked(O_ab, n_ab, n_a)
-    G_pure = O_ab_emb @ G_std @ O_ab_emb.T
-    G_pure = 0.5 * (G_pure - G_pure.T)
-    return G_pure, O_ab, lam_c
+    n_phys = Gamma_m_AB.shape[-1] // 2
+    n_anc = _ancilla_count(n_anc, n_phys)
+    O, lam = metaplectic.majorana_schur_decomposition(0.5 * (Gamma_m_AB - Gamma_m_AB.T))
+    lam = jnp.clip(lam, 0.0, 1.0)
+    sin = jnp.sqrt(1.0 - lam * lam)
+    # The block between a_1 and a_2 is orthogonal, so the full covariance squares to -I.
+    block = _paired_modes(-lam, -sin, sin, -1.0, n_anc)
+    zero = jnp.zeros_like(block)
+    O_full = _on_modes(O, range(n_phys), n_phys + n_anc)
+    Gamma = O_full @ jnp.block([[zero, block], [-block.T, zero]]) @ O_full.T
+    return 0.5 * (Gamma - Gamma.T), O, lam
 
 
 # ---------------------------------------------------------------------------
-# Degeneracy-free smooth spectral objectives (EoP & CoP) with @jax.custom_vjp
+# Spectral objectives
 # ---------------------------------------------------------------------------
 
 
-@jax.custom_vjp
 def boson_gaussian_entropy(Gamma_b: Array) -> Array:
-    r"""Degeneracy-free bosonic Gaussian von Neumann entropy $S(\Gamma_b)$ in nats.
+    r"""Bosonic Gaussian von Neumann entropy $S(\Gamma_b)$ in nats, with zero slope at pure modes.
 
-    Evaluates $S = \sum_{k=1}^N \big[\frac{\nu_k + 1}{2}\ln\frac{\nu_k + 1}{2} - \frac{\nu_k - 1}{2}\ln\frac{\nu_k - 1}{2}\big]$
-    from the symplectic eigenvalues $\nu_k \ge 1$ of $i\sigma\Gamma_b$, with an analytical
-    degeneracy-free reverse-mode gradient (Windt et al., Eq. 171) free of $1/(\nu_i - \nu_j)$
-    poles.
+    Equals `gaussian.bosons.entropy`, whose derivative diverges where a symplectic eigenvalue
+    $\nu_k$ of $\Gamma_b$ reaches 1. Here such modes are held at $\nu_k = 1$, so a minimization
+    over purifications can pass through states with pure modes.
     """
-    _, H = _symplectic_spectrum_matrix(Gamma_b)
-    return _entropy_from_nu(jnp.linalg.eigvalsh(H)[..., H.shape[-1] // 2 :])
+    nu = bosons.symplectic_eigenvalues(0.5 * (Gamma_b + Gamma_b.mT))
+    pure = nu <= 1.0 + (1.0e-13 if nu.dtype == jnp.float64 else 1.0e-6)
+    return jnp.sum(bosons.mode_entropy_from_nu(jnp.where(pure, 1.0, nu)), axis=-1)
 
 
-def _symplectic_spectrum_matrix(Gamma_b: Array) -> tuple[Array, Array]:
-    r"""Return $L$ and the Hermitian $i L^{\mathsf{T}} \sigma L$, with eigenvalues $\pm\nu_k$, for $\Gamma_b = L L^{\mathsf{T}}$."""
-    L = jnp.linalg.cholesky(0.5 * (Gamma_b + Gamma_b.mT))
-    return L, 1j * (L.mT @ bosons.apply_sigma(L))
+def _fermion_entropy(Gamma_m: Array) -> Array:
+    return fermions.entropy(fermions.nambu_covariance(Gamma_m))
 
 
-def _entropy_from_nu(nu: Array) -> Array:
-    return jnp.sum(bosons.mode_entropy_from_nu(jnp.maximum(nu, 1.0)), axis=-1)
-
-
-def _boson_entropy_fwd(Gamma_b: Array):
-    L, H = _symplectic_spectrum_matrix(Gamma_b)
-    n = H.shape[-1] // 2
-    evals, U = jnp.linalg.eigh(H)
-    nu = evals[..., n:]
-    return _entropy_from_nu(nu), (L, nu, U[..., :, n:])
-
-
-def _boson_entropy_bwd(res, g_out: Array):
-    L, nu, U_pos = res
-    dtype = L.dtype
-    eps = jnp.asarray(1.0e-13 if dtype == jnp.float64 else 1.0e-6, dtype=dtype)
-    nu_safe = jnp.maximum(nu, jnp.asarray(1.0, dtype=dtype) + eps)
-    # Exact gradient: G_grad = L^{-T} [ (1/2) Re( U_+ diag(nu * ln((nu+1)/(nu-1))) U_+^H ) ] L^{-1}
-    w = 0.5 * nu_safe * jnp.log((nu_safe + 1.0) / (nu_safe - 1.0))
-    # Suppress diverging slope at numerically pure modes (nu == 1 to machine precision)
-    w = jnp.where(nu > 1.0 + 0.5 * eps, w, jnp.asarray(0.0, dtype=dtype))
-    M_mid = jnp.real((U_pos * w[..., None, :]) @ U_pos.conj().mT)
-    M_mid = 0.5 * (M_mid + M_mid.mT)
-    n2 = L.shape[-1]
-    eye = jnp.broadcast_to(jnp.eye(n2, dtype=dtype), L.shape)
-    Linv = solve_triangular(L, eye, lower=True)
-    grad_G = Linv.mT @ M_mid @ Linv
-    grad_G = 0.5 * (grad_G + grad_G.mT)
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_G,)
-
-
-boson_gaussian_entropy.defvjp(_boson_entropy_fwd, _boson_entropy_bwd)
-
-
-@jax.custom_vjp
 def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     r"""Squared bosonic Nielsen circuit complexity $\mathcal{C}^2 = \frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
 
@@ -302,51 +187,12 @@ def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     $M = L_R^{-1} \Gamma_{b,T} L_R^{-\mathsf{T}}$ ($\Gamma_{b,R} = L_R L_R^{\mathsf{T}}$):
     $\mathcal{C}^2 = \frac{1}{8}\sum_k (\ln \lambda_k)^2$.
     """
-    _, M = _relative_covariance(Gamma_b_T, Gamma_b_R)
+    Gamma_b_T, Gamma_b_R = jnp.broadcast_arrays(Gamma_b_T, Gamma_b_R)
+    L_R = jnp.linalg.cholesky(0.5 * (Gamma_b_R + Gamma_b_R.mT))
+    half = solve_triangular(L_R, 0.5 * (Gamma_b_T + Gamma_b_T.mT), lower=True)
+    M = solve_triangular(L_R, half.mT, lower=True)
     log_lam = jnp.log(jnp.maximum(jnp.linalg.eigvalsh(M), 1.0e-30))
     return jnp.sum(log_lam * log_lam, axis=-1) / 8.0
-
-
-def _relative_covariance(Gamma_b_T: Array, Gamma_b_R: Array) -> tuple[Array, Array]:
-    r"""Return $L_R^{-1}$ and the symmetric $M = L_R^{-1} \Gamma_{b,T} L_R^{-\mathsf{T}}$."""
-    G_T = 0.5 * (Gamma_b_T + Gamma_b_T.mT)
-    G_R = 0.5 * (Gamma_b_R + Gamma_b_R.mT)
-    eye = jnp.broadcast_to(jnp.eye(G_R.shape[-1], dtype=G_R.dtype), G_R.shape)
-    L_inv = solve_triangular(jnp.linalg.cholesky(G_R), eye, lower=True)
-    M = L_inv @ G_T @ L_inv.mT
-    return L_inv, 0.5 * (M + M.mT)
-
-
-def _boson_cop_sq_fwd(Gamma_b_T: Array, Gamma_b_R: Array):
-    L_inv, M = _relative_covariance(Gamma_b_T, Gamma_b_R)
-    lam, U = jnp.linalg.eigh(M)
-    lam = jnp.maximum(lam, 1.0e-30)
-    log_lam = jnp.log(lam)
-    return jnp.sum(log_lam * log_lam, axis=-1) / 8.0, (L_inv, lam, log_lam, U)
-
-
-def _boson_cop_sq_bwd(res, g_out: Array):
-    L_inv, lam, log_lam, U = res
-    # d(C^2) = (1/4) Tr(log(Delta) Delta^{-1} dDelta)
-    # With Delta = G_T G_R^{-1}:
-    #   d_T(C^2) = (1/4) Tr( L_inv^T (U diag(log(lam)/lam) U^T) L_inv dG_T )
-    #   d_R(C^2) = -(1/4) Tr( G_R^{-1} log(Delta) dG_R ) = -(1/4) Tr( L_inv^T (U diag(log(lam)) U^T) L_inv dG_R )
-    # since Delta = L_R M L_R^{-1} gives G_R^{-1} log(Delta) = L_R^{-T} L_R^{-1} L_R log(M) L_R^{-1} = L_inv^T log(M) L_inv
-    w_T = 0.25 * (log_lam / lam)
-    mid_T = (U * w_T[..., None, :]) @ U.mT
-    grad_T = L_inv.mT @ mid_T @ L_inv
-    grad_T = 0.5 * (grad_T + grad_T.mT)
-
-    w_R = -0.25 * log_lam
-    mid_R = (U * w_R[..., None, :]) @ U.mT
-    grad_R = L_inv.mT @ mid_R @ L_inv
-    grad_R = 0.5 * (grad_R + grad_R.mT)
-
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_T, g_scale * grad_R)
-
-
-boson_gaussian_complexity_sq.defvjp(_boson_cop_sq_fwd, _boson_cop_sq_bwd)
 
 
 def boson_gaussian_complexity(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
@@ -401,86 +247,68 @@ def fermion_gaussian_complexity(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# Purification result PyTree & random group-element samplers
+# Minimization over the ancillary modes
 # ---------------------------------------------------------------------------
 
 
-def _sample_sp_starts(
-    key: Array,
-    n_anc: int,
-    n_restarts: int,
-    scale: float,
-    dtype,
-) -> Array:
-    r"""Generate `(n_restarts, 2*n_anc, 2*n_anc)` starting points in $\mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$ (first = identity)."""
-    m2 = 2 * n_anc
-    eye = jnp.eye(m2, dtype=dtype)
-    if n_restarts <= 1:
-        return eye[None, :, :]
-    raw = jax.random.normal(key, (n_restarts - 1, m2, m2), dtype=dtype)
-    # Project onto sp(2 n_anc) and exponentiate
-    K = jax.vmap(SymplecticGroupManifold.project_algebra)(raw)
-    norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
-    K = K * (jnp.asarray(scale, dtype=dtype) / jnp.maximum(norms, 1.0e-12))
-    Ms = jax.vmap(expm)(K)
-    return jnp.concatenate((eye[None, :, :], Ms), axis=0)
-
-
-def _sample_o_starts(
-    key: Array,
-    n_anc: int,
-    n_restarts: int,
-    scale: float,
-    dtype,
-    *,
-    include_reflections: bool = True,
-) -> Array:
-    r"""Generate `(n_restarts, 2*n_anc, 2*n_anc)` starting points in $\mathrm{O}(2N_{\mathrm{anc}})$ covering both $\det = \pm 1$ components."""
-    m2 = 2 * n_anc
-    eye = jnp.eye(m2, dtype=dtype)
-    refl = eye.at[0, 0].set(jnp.asarray(-1.0, dtype=dtype))
-    if n_restarts <= 1:
-        return eye[None, :, :]
-    raw = jax.random.normal(key, (n_restarts, m2, m2), dtype=dtype)
-    K = jax.vmap(OrthogonalGroupManifold.project_algebra)(raw)
-    norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
-    K = K * (jnp.asarray(scale, dtype=dtype) / jnp.maximum(norms, 1.0e-12))
-    Ms = jax.vmap(expm)(K)
-    Ms = Ms.at[0].set(eye)
-    if include_reflections and n_restarts >= 2:
-        Ms = Ms.at[1].set(refl)
-        # Flip determinant on odd-indexed restarts so both O(2m) components are sampled evenly.
-        odd_mask = (jnp.arange(n_restarts) % 2) == 1
-        Ms_flipped = Ms @ refl
-        Ms = jnp.where(odd_mask[:, None, None], Ms_flipped, Ms)
-    return Ms
-
-
 def _minimize_over_ancilla(
-    problem: ManifoldProblem,
-    solver: LBFGS,
-    M_starts: Array,
-    G_pure0: Array,
-    n_phys: int,
-    *,
-    transpose_sign: float,
+    objective, group, starts: Array, Gamma_pure: Array, *, transpose_sign: float, **options
 ) -> SolveResult:
-    r"""Minimize over ancillary transformations $M$ and rebuild the purified covariance.
+    r"""Minimize `objective` of the purified covariance over transformations $M$ of the ancillary modes.
 
     `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
-    In the noncompact symplectic group we recenter at unit norm, before
-    reaching the cap on the Cayley step.
 
     The `SolveResult` of the winning start holds the ancillary transformation $M$ in `value`
     and the optimum in `objective`; `aux["Gamma_pure"]` is the purified covariance in global
     blocked order $(A, B, A', B')$ and `aux["start_objectives"]` the final objective of every
     start, NaN for a start that ended at a non-finite point.
     """
-    res = minimize_multistart(problem, M_starts, solver)
-    G_opt = transform_ancilla(G_pure0, res.value, n_phys, res.value.shape[-1] // 2)
+    n_anc = starts.shape[-1] // 2
+    n_phys = Gamma_pure.shape[-1] // 2 - n_anc
+
+    def purified(M: Array) -> Array:
+        return transform_ancilla(Gamma_pure, M, n_phys, n_anc)
+
+    problem = ManifoldProblem.from_manifold(group, lambda M: objective(purified(M)))
+    res = minimize_multistart(problem, starts, LBFGS(**options))
+    best = purified(res.value)
     return replace(
         res,
-        aux={"Gamma_pure": 0.5 * (G_opt + transpose_sign * G_opt.T), "start_objectives": res.aux},
+        aux={"Gamma_pure": 0.5 * (best + transpose_sign * best.T), "start_objectives": res.aux},
+    )
+
+
+def _minimize_boson(
+    objective, Gamma_pure: Array, n_anc: int, n_restarts: int, init_scale, tol, max_steps, seed, use_expm: bool
+) -> SolveResult:
+    """Minimize over symplectic transformations of `n_anc` ancillary modes."""
+    group = SymplecticGroupManifold(use_expm=use_expm)
+    starts = random_group_elements(
+        group, jax.random.PRNGKey(seed), n_restarts, 2 * n_anc, scale=init_scale, dtype=Gamma_pure.dtype
+    )
+    # The group is not compact: change charts at unit norm, before reaching the cap on the Cayley step.
+    return _minimize_over_ancilla(
+        objective, group, starts, Gamma_pure, transpose_sign=1.0, gtol=tol, max_steps=max_steps, radius=1.0, memory=20
+    )
+
+
+def _minimize_fermion(
+    objective, Gamma_pure: Array, n_anc: int, n_restarts: int, init_scale, tol, max_steps, seed,
+    include_reflections: bool, use_expm: bool,
+) -> SolveResult:
+    r"""Minimize over orthogonal transformations of `n_anc` ancillary modes.
+
+    With `include_reflections`, every second start has $\det M = -1$: the group has two components,
+    and a minimization stays in the one where it starts.
+    """
+    group = OrthogonalGroupManifold(use_expm=use_expm)
+    starts = random_group_elements(
+        group, jax.random.PRNGKey(seed), n_restarts, 2 * n_anc, scale=init_scale, dtype=Gamma_pure.dtype
+    )
+    if include_reflections:
+        starts = starts.at[1::2, :, 0].multiply(-1.0)
+    return _minimize_over_ancilla(
+        objective, group, starts, Gamma_pure, transpose_sign=-1.0, gtol=tol, max_steps=max_steps
     )
 
 
@@ -499,6 +327,19 @@ def _complexity_from_squared(res: SolveResult) -> SolveResult:
 # ---------------------------------------------------------------------------
 
 
+def _purified_cut(Gamma_AB: Array, n_A: int, n_B: int, n_Ap: int | None, n_Bp: int | None) -> tuple[int, tuple[int, ...]]:
+    r"""Check the mode counts, and return the number of ancillas with the modes of $AA'$ in the order $(A, B, A', B')$."""
+    n_phys = n_A + n_B
+    if Gamma_AB.shape != (2 * n_phys, 2 * n_phys):
+        raise ValueError(f"Expected a covariance of shape ({2 * n_phys}, {2 * n_phys}), got {Gamma_AB.shape}.")
+    n_Ap = n_A if n_Ap is None else n_Ap
+    n_Bp = n_B if n_Bp is None else n_Bp
+    if n_Ap + n_Bp < n_phys:
+        raise ValueError(f"Total ancillary modes {n_Ap + n_Bp} must be >= n_A + n_B = {n_phys}.")
+    return n_Ap + n_Bp, (*range(n_A), *range(n_phys, n_phys + n_Ap))
+
+
+@jax.jit(static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts", "use_expm"))
 def gaussian_eop_boson(
     Gamma_b_AB: Array,
     n_A: int,
@@ -549,39 +390,16 @@ def gaussian_eop_boson(
         in nats in `objective`, and the purified covariance $\Gamma_{b,\mathrm{pure}}$ in
         `aux["Gamma_pure"]`.
     """
-    n_phys = n_A + n_B
-    if Gamma_b_AB.shape != (2 * n_phys, 2 * n_phys):
-        raise ValueError(
-            f"Expected Gamma_b_AB shape ({2 * n_phys}, {2 * n_phys}), got {Gamma_b_AB.shape}."
-        )
-    n_ap = n_A if n_Ap is None else int(n_Ap)
-    n_bp = n_B if n_Bp is None else int(n_Bp)
-    n_anc = n_ap + n_bp
-    if n_anc < n_phys:
-        raise ValueError(f"Total ancillary modes {n_anc} must be >= n_A + n_B = {n_phys}.")
+    n_anc, cut = _purified_cut(Gamma_b_AB, n_A, n_B, n_Ap, n_Bp)
+    Gamma_pure, _, _ = boson_canonical_purification(Gamma_b_AB, n_anc)
 
-    G_pure0, _, _ = boson_canonical_purification(Gamma_b_AB, n_anc=n_anc)
-    idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
+    def objective(Gamma: Array) -> Array:
+        return boson_gaussian_entropy(metaplectic.restrict_covariance(Gamma, cut))
 
-    def obj_fn(M_anc: Array) -> Array:
-        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
-        G_aa = G_full[idx_aa, :][:, idx_aa]
-        return boson_gaussian_entropy(G_aa)
-
-    manifold = SymplecticGroupManifold(use_expm=use_expm)
-    M_starts = _sample_sp_starts(
-        jax.random.PRNGKey(seed), n_anc, n_restarts, init_scale, G_pure0.dtype
-    )
-    return _minimize_over_ancilla(
-        ManifoldProblem.from_manifold(manifold, obj_fn),
-        LBFGS(gtol=tol, max_steps=max_steps, radius=1.0, memory=20),
-        M_starts,
-        G_pure0,
-        n_phys,
-        transpose_sign=1.0,
-    )
+    return _minimize_boson(objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, use_expm)
 
 
+@jax.jit(static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts", "include_reflections", "use_expm"))
 def gaussian_eop_fermion(
     Gamma_m_AB: Array,
     n_A: int,
@@ -605,44 +423,18 @@ def gaussian_eop_fermion(
     multi-start seeds span both $\det M = +1$ and $\det M = -1$ connected components of
     $\mathrm{O}(2N_{\mathrm{anc}})$.
     """
-    n_phys = n_A + n_B
-    if Gamma_m_AB.shape != (2 * n_phys, 2 * n_phys):
-        raise ValueError(
-            f"Expected Gamma_m_AB shape ({2 * n_phys}, {2 * n_phys}), got {Gamma_m_AB.shape}."
-        )
-    n_ap = n_A if n_Ap is None else int(n_Ap)
-    n_bp = n_B if n_Bp is None else int(n_Bp)
-    n_anc = n_ap + n_bp
-    if n_anc < n_phys:
-        raise ValueError(f"Total ancillary modes {n_anc} must be >= n_A + n_B = {n_phys}.")
+    n_anc, cut = _purified_cut(Gamma_m_AB, n_A, n_B, n_Ap, n_Bp)
+    Gamma_pure, _, _ = fermion_canonical_purification(Gamma_m_AB, n_anc)
 
-    G_pure0, _, _ = fermion_canonical_purification(Gamma_m_AB, n_anc=n_anc)
-    idx_aa = _subblock_aa_indices(n_A, n_B, n_ap, n_bp)
+    def objective(Gamma: Array) -> Array:
+        return _fermion_entropy(metaplectic.restrict_covariance(Gamma, cut))
 
-    def obj_fn(M_anc: Array) -> Array:
-        G_full = transform_ancilla(G_pure0, M_anc, n_phys, n_anc)
-        G_aa = G_full[idx_aa, :][:, idx_aa]
-        return fermions.entropy(fermions.nambu_covariance(G_aa))
-
-    manifold = OrthogonalGroupManifold(use_expm=use_expm)
-    M_starts = _sample_o_starts(
-        jax.random.PRNGKey(seed),
-        n_anc,
-        n_restarts,
-        init_scale,
-        G_pure0.dtype,
-        include_reflections=include_reflections,
-    )
-    return _minimize_over_ancilla(
-        ManifoldProblem.from_manifold(manifold, obj_fn),
-        LBFGS(gtol=tol, max_steps=max_steps),
-        M_starts,
-        G_pure0,
-        n_phys,
-        transpose_sign=-1.0,
+    return _minimize_fermion(
+        objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, include_reflections, use_expm
     )
 
 
+@jax.jit(static_argnames=("n_anc", "n_restarts", "use_expm"))
 def gaussian_cop_boson(
     Gamma_b_A: Array,
     n_anc: int | None = None,
@@ -662,31 +454,19 @@ def gaussian_cop_boson(
     $\Gamma_{b,R}$ (defaults to the product vacuum $\Gamma_{b,R} = I_{2(N_A + N_{\mathrm{anc}})}$),
     returning $\mathcal{C} = \sqrt{\mathcal{C}^2}$.
     """
-    n_phys = Gamma_b_A.shape[-1] // 2
-    n_a = n_phys if n_anc is None else int(n_anc)
-    n_tot = n_phys + n_a
-    G_pure0, _, _ = boson_canonical_purification(Gamma_b_A, n_anc=n_a)
-    G_R = jnp.eye(2 * n_tot, dtype=G_pure0.dtype) if Gamma_b_R is None else Gamma_b_R
+    n_anc = _ancilla_count(n_anc, Gamma_b_A.shape[-1] // 2)
+    Gamma_pure, _, _ = boson_canonical_purification(Gamma_b_A, n_anc)
+    reference = jnp.eye(Gamma_pure.shape[-1], dtype=Gamma_pure.dtype) if Gamma_b_R is None else Gamma_b_R
 
-    def obj_fn(M_anc: Array) -> Array:
-        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
-        return boson_gaussian_complexity_sq(G_T, G_R)
+    def objective(Gamma: Array) -> Array:
+        return boson_gaussian_complexity_sq(Gamma, reference)
 
-    manifold = SymplecticGroupManifold(use_expm=use_expm)
-    M_starts = _sample_sp_starts(
-        jax.random.PRNGKey(seed), n_a, n_restarts, init_scale, G_pure0.dtype
+    return _complexity_from_squared(
+        _minimize_boson(objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, use_expm)
     )
-    res = _minimize_over_ancilla(
-        ManifoldProblem.from_manifold(manifold, obj_fn),
-        LBFGS(gtol=tol, max_steps=max_steps, radius=1.0, memory=20),
-        M_starts,
-        G_pure0,
-        n_phys,
-        transpose_sign=1.0,
-    )
-    return _complexity_from_squared(res)
 
 
+@jax.jit(static_argnames=("n_anc", "n_restarts", "include_reflections", "use_expm"))
 def gaussian_cop_fermion(
     Gamma_m_A: Array,
     n_anc: int | None = None,
@@ -711,43 +491,47 @@ def gaussian_cop_fermion(
     contain a factor-of-$1/\sqrt{2}$ typo from writing $\sqrt{\frac{i}{8}\mathrm{tr}\log^2\Delta}$
     instead of $\sqrt{-\frac{1}{8}\mathrm{tr}\log^2\Delta}$; this function implements exact Eq. (180).
     """
-    n_phys = Gamma_m_A.shape[-1] // 2
-    n_a = n_phys if n_anc is None else int(n_anc)
-    n_tot = n_phys + n_a
-    G_pure0, _, _ = fermion_canonical_purification(Gamma_m_A, n_anc=n_a)
-    G_R = (
-        -bosons.symplectic_matrix(n_tot, G_pure0.dtype)
-        if Gamma_m_R is None
-        else Gamma_m_R
-    )
+    n_anc = _ancilla_count(n_anc, Gamma_m_A.shape[-1] // 2)
+    Gamma_pure, _, _ = fermion_canonical_purification(Gamma_m_A, n_anc)
+    vacuum = -bosons.symplectic_matrix(Gamma_pure.shape[-1] // 2, Gamma_pure.dtype)
+    reference = vacuum if Gamma_m_R is None else Gamma_m_R
 
-    def obj_fn(M_anc: Array) -> Array:
-        G_T = transform_ancilla(G_pure0, M_anc, n_phys, n_a)
-        return fermion_gaussian_complexity_sq(G_T, G_R)
+    def objective(Gamma: Array) -> Array:
+        return fermion_gaussian_complexity_sq(Gamma, reference)
 
-    manifold = OrthogonalGroupManifold(use_expm=use_expm)
-    M_starts = _sample_o_starts(
-        jax.random.PRNGKey(seed),
-        n_a,
-        n_restarts,
-        init_scale,
-        G_pure0.dtype,
-        include_reflections=include_reflections,
+    return _complexity_from_squared(
+        _minimize_fermion(
+            objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, include_reflections, use_expm
+        )
     )
-    res = _minimize_over_ancilla(
-        ManifoldProblem.from_manifold(manifold, obj_fn),
-        LBFGS(gtol=tol, max_steps=max_steps),
-        M_starts,
-        G_pure0,
-        n_phys,
-        transpose_sign=-1.0,
-    )
-    return _complexity_from_squared(res)
 
 
 # ---------------------------------------------------------------------------
 # Analytical lower and upper bounds on EoP (Sec. VI.C of arXiv:2009.11884)
 # ---------------------------------------------------------------------------
+
+
+def _eop_bounds(Gamma: Array, n_A: int, n_B: int, purification, entropy) -> dict[str, Array]:
+    n_phys = n_A + n_B
+
+    def part(covariance: Array, modes) -> Array:
+        return entropy(metaplectic.restrict_covariance(covariance, modes))
+
+    S_A, S_B, S_AB = part(Gamma, range(n_A)), part(Gamma, range(n_A, n_phys)), entropy(Gamma)
+    canonical, T_AB, _ = purification(Gamma)
+    # Eq. (192): T = T_AB (+) T_AB applies the mixing of the modes of AB also to A'B'.
+    symmetric = transform_ancilla(canonical, T_AB, n_phys, n_phys)
+    cut = (*range(n_A), *range(n_phys, n_phys + n_A))
+    return {
+        "S_A": S_A,
+        "S_B": S_B,
+        "S_AB": S_AB,
+        "mutual_info_half": 0.5 * (S_A + S_B - S_AB),
+        "hashing_bound": jnp.maximum(jnp.maximum(S_A, S_B) - S_AB, 0.0),
+        "canonical_upper": part(canonical, cut),
+        "symmetric_upper": part(symmetric, cut),
+        "min_marginal_upper": jnp.minimum(S_A, S_B),
+    }
 
 
 def eop_analytical_bounds_boson(
@@ -769,32 +553,7 @@ def eop_analytical_bounds_boson(
     - ``"min_marginal_upper"``: trivial upper bound $\min(S_A, S_B)$ (obtained by placing
       all purifying modes in $B'$ or $A'$).
     """
-    n_phys = n_A + n_B
-    idx_A = bosons.blocked_indices(n_phys, tuple(range(n_A)))
-    idx_B = bosons.blocked_indices(n_phys, tuple(range(n_A, n_phys)))
-    S_AB = boson_gaussian_entropy(Gamma_b_AB)
-    S_A = boson_gaussian_entropy(Gamma_b_AB[idx_A, :][:, idx_A])
-    S_B = boson_gaussian_entropy(Gamma_b_AB[idx_B, :][:, idx_B])
-
-    G_can, S_ab, _ = boson_canonical_purification(Gamma_b_AB, n_anc=n_phys)
-    idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
-    can_upper = boson_gaussian_entropy(G_can[idx_aa, :][:, idx_aa])
-
-    # Eq. (192): T = T_AB (+) T_AB applies the same symplectic mixing S_ab on A'B' as on AB.
-    G_sym = transform_ancilla(G_can, S_ab, n_phys, n_phys)
-    sym_upper = boson_gaussian_entropy(G_sym[idx_aa, :][:, idx_aa])
-
-    zero = jnp.asarray(0.0, dtype=Gamma_b_AB.dtype)
-    return {
-        "S_A": S_A,
-        "S_B": S_B,
-        "S_AB": S_AB,
-        "mutual_info_half": 0.5 * (S_A + S_B - S_AB),
-        "hashing_bound": jnp.maximum(jnp.maximum(S_A - S_AB, S_B - S_AB), zero),
-        "canonical_upper": can_upper,
-        "symmetric_upper": sym_upper,
-        "min_marginal_upper": jnp.minimum(S_A, S_B),
-    }
+    return _eop_bounds(Gamma_b_AB, n_A, n_B, boson_canonical_purification, boson_gaussian_entropy)
 
 
 def eop_analytical_bounds_fermion(
@@ -803,31 +562,7 @@ def eop_analytical_bounds_fermion(
     n_B: int,
 ) -> dict[str, Array]:
     r"""Compute analytical lower and upper bounds on fermionic $E_P(\rho_{AB})$ (Sec. VI.C)."""
-    n_phys = n_A + n_B
-    idx_A = bosons.blocked_indices(n_phys, tuple(range(n_A)))
-    idx_B = bosons.blocked_indices(n_phys, tuple(range(n_A, n_phys)))
-    S_AB = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB))
-    S_A = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_A, :][:, idx_A]))
-    S_B = fermions.entropy(fermions.nambu_covariance(Gamma_m_AB[idx_B, :][:, idx_B]))
-
-    G_can, O_ab, _ = fermion_canonical_purification(Gamma_m_AB, n_anc=n_phys)
-    idx_aa = _subblock_aa_indices(n_A, n_B, n_A, n_B)
-    can_upper = fermions.entropy(fermions.nambu_covariance(G_can[idx_aa, :][:, idx_aa]))
-
-    G_sym = transform_ancilla(G_can, O_ab, n_phys, n_phys)
-    sym_upper = fermions.entropy(fermions.nambu_covariance(G_sym[idx_aa, :][:, idx_aa]))
-
-    zero = jnp.asarray(0.0, dtype=Gamma_m_AB.dtype)
-    return {
-        "S_A": S_A,
-        "S_B": S_B,
-        "S_AB": S_AB,
-        "mutual_info_half": 0.5 * (S_A + S_B - S_AB),
-        "hashing_bound": jnp.maximum(jnp.maximum(S_A - S_AB, S_B - S_AB), zero),
-        "canonical_upper": can_upper,
-        "symmetric_upper": sym_upper,
-        "min_marginal_upper": jnp.minimum(S_A, S_B),
-    }
+    return _eop_bounds(Gamma_m_AB, n_A, n_B, fermion_canonical_purification, _fermion_entropy)
 
 
 __all__ = [

@@ -39,7 +39,7 @@ from scipy.stats import t as student_t
 
 from benchmarks.gfpeps.plot_kraus_wahl import parent_gaps, plot_kraus_wahl
 from benchmarks.gfpeps.plot_wahl_2014 import plot_wahl_2014
-from gaussianx import plotting
+from gaussianx import plotting, solvers
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, hardware_summary, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
@@ -250,7 +250,7 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
 
             var_rows = []
             for chi in task.chi_list:
-                best_res = None
+                results = []
                 for seed in range(3):
                     if chi == 1 and seed == 0:
                         init_st = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
@@ -259,22 +259,22 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
                         key = jax.random.PRNGKey(300 * chi + seed)
                         K = 0.35 * jax.random.normal(key, (n2, n2), dtype=jnp.float64)
                         init_st = GaussianFPEPS.from_generator(K, n_phys=1, chi=chi, dim=2)
-                    res = gfpeps.optimize_gfpeps_ground(
-                        lambda x, y: gfpeps.chiral_p_wave_hamiltonian_k(x, y, t=1.0, mu=2.0, delta=1.0)[1],
-                        init_st,
-                        nkx=nk,
-                        bc="APBC",
-                        T=0.0,
-                        pure=True,
-                        symmetry="none",
-                        chart="exponential",
-                        gtol=1e-7,
-                        max_steps=400,
-                        reg=1e-11,
+                    results.append(
+                        gfpeps.optimize_gfpeps_ground(
+                            lambda x, y: gfpeps.chiral_p_wave_hamiltonian_k(x, y, t=1.0, mu=2.0, delta=1.0)[1],
+                            init_st,
+                            nkx=nk,
+                            bc="APBC",
+                            T=0.0,
+                            pure=True,
+                            symmetry="none",
+                            chart="exponential",
+                            gtol=1e-7,
+                            max_steps=400,
+                            reg=1e-11,
+                        )
                     )
-                    if best_res is None or res.aux["energy_per_site"] < best_res.aux["energy_per_site"]:
-                        best_res = res
-                assert best_res is not None
+                best_res = solvers.lowest(results)
                 rel = (best_res.aux["energy_per_site"] - E_ex_pwave) / abs(E_ex_pwave)
                 c_val = float(best_res.value.chern_number(24, particle_conserving=False))
                 var_rows.append(
@@ -417,9 +417,8 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                     cands.append(
                         gfpeps.random_quaternion_gfpeps(2, jax.random.PRNGKey(int(round(T * 1000)) + 17), pure=False, scale=0.3)
                     )
-                best_r = None
-                for st0 in cands:
-                    r = gfpeps.optimize_gfpeps_ground(
+                best_r = solvers.lowest(
+                    gfpeps.optimize_gfpeps_ground(
                         lambda x, y: gfpeps.qwz_chern_hamiltonian_k(x, y, e_S=1.0)[1],
                         st0,
                         nkx=task.n_qwz,
@@ -431,9 +430,8 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         max_steps=300,
                         reg=1e-11,
                     )
-                    if best_r is None or r.objective < best_r.objective:
-                        best_r = r
-                assert best_r is not None
+                    for st0 in cands
+                )
                 prev_state = best_r.value
                 F_ex = float(ex_T["free_energy_per_site"])
                 S_ex = float(ex_T["entropy_per_site"])
@@ -465,9 +463,8 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             chiral_seed = gfpeps.wahl_analytical_chiral_gfpeps(0.705)
             for e_S in es_vals:
                 ex_e = gfpeps.qwz_exact_observables(task.n_qwz, e_S=e_S, T=0.0, bc="PBC")
-                best_r = None
-                for st0 in (triv_seed, chiral_seed):
-                    r = gfpeps.optimize_gfpeps_ground(
+                best_r = solvers.lowest(
+                    gfpeps.optimize_gfpeps_ground(
                         lambda x, y, es=e_S: gfpeps.qwz_chern_hamiltonian_k(x, y, e_S=es)[1],
                         st0,
                         nkx=task.n_qwz,
@@ -479,9 +476,8 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                         max_steps=300,
                         reg=1e-11,
                     )
-                    if best_r is None or r.aux["energy_per_site"] < best_r.aux["energy_per_site"]:
-                        best_r = r
-                assert best_r is not None
+                    for st0 in (triv_seed, chiral_seed)
+                )
                 E_ex = float(ex_e["energy_per_site"])
                 rel_E = (best_r.aux["energy_per_site"] - E_ex) / abs(E_ex)
                 c_val = float(best_r.value.chern_number(24, particle_conserving=True))
