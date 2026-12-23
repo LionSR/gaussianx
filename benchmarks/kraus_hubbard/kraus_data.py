@@ -11,6 +11,16 @@ def load(path):
     return {k: v.values for k, v in read_arrays(path).variables.items()}
 
 
+def interval(x, dx, grid, y):
+    """Curve `(grid, y)` at `x`, and its extrema over the reading interval `x - dx` to `x + dx`.
+
+    `grid` ascends and the curve is linear between its points, so the extrema lie at the ends of the
+    interval or at a grid point inside it.
+    """
+    samples = np.r_[np.interp([x - dx, x + dx], grid, y), y[abs(grid - x) <= dx]]
+    return np.interp(x, grid, y), samples.min(), samples.max()
+
+
 def _save(path, a, coords, dims, units, description, paper="1005.5284v2"):
     variables = {}
     for key, values in a.items():

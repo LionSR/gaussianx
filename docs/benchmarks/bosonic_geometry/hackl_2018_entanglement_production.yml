@@ -61,7 +61,7 @@ notes:
 
   - id: note-check-why-the-two-largest-truncations-overlap-in-fig-7a
     note: Check why the two largest truncations overlap in Fig. 7(a)
-    tags: [s2, c4, basis]
+    tags: [c4, basis]
     refs: ['fig7(a)']
     question:
       id: hackl-fig7-truncation

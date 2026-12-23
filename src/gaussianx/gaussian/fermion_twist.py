@@ -21,9 +21,9 @@ from .fermions import majorana_covariance
 from .pfaffian import (
     _batched_parts_congruence,
     _fermix_det,
-    _fermix_pf,
     _is_well_cond,
     _pf_inv_from_precomp,
+    _raw_pf,
     det_and_adjugate,
     pf,
     pf_and_adjugate,
@@ -81,12 +81,7 @@ def _block_pf(A: Array) -> Array:
 @jax.custom_jvp
 def _fast_pf_2d(A_skew: Array) -> Array:
     is_blk = jax.lax.stop_gradient(_is_block_offdiag(A_skew))
-    return jax.lax.cond(
-        is_blk,
-        _block_pf,
-        lambda a: _fermix_pf(a, skew_symmetrize=False),
-        A_skew,
-    )
+    return jax.lax.cond(is_blk, _block_pf, _raw_pf, A_skew)
 
 
 @_fast_pf_2d.defjvp
@@ -126,7 +121,7 @@ def _fast_twist_expect_0(Gamma_m: Array, alpha: Array) -> Array:
         gm, a = args
         B, _, perm_sign = twist_matrix(gm, a)
         upper = jnp.triu(B, 1)
-        return perm_sign * _fermix_pf(upper - upper.mT, skew_symmetrize=False)
+        return perm_sign * _raw_pf(upper - upper.mT)
 
     return jax.lax.cond(
         is_blk,

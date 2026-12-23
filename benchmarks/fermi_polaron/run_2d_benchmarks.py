@@ -16,6 +16,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.signal import find_peaks
 
 from gaussianx import plotting
 from gaussianx.experiment import write_rows
@@ -528,13 +529,9 @@ def run_fig4() -> dict:
     _, Ab4 = spectra.absorption(ram_b4.S, dt4_EF, eta=eta, omega_grid=jnp.asarray(w_b4))
     Ap1, Ap4, Ab1, Ab4 = np.asarray(Ap1), np.asarray(Ap4), np.asarray(Ab1), np.asarray(Ab4)
 
-    def top_peaks(w, A, thresh=0.025):
-        pks = [
-            (round(float(w[i]), 2), round(float(A[i]), 3))
-            for i in range(1, len(w) - 1)
-            if A[i] > A[i - 1] and A[i] > A[i + 1] and A[i] > thresh
-        ]
-        return pks
+    def top_peaks(w, A, thresh):
+        i, _ = find_peaks(A, height=thresh)
+        return [(round(x, 2), round(a, 3)) for x, a in zip(w[i].tolist(), A[i].tolist())]
 
     pks_p1 = top_peaks(w_x1, Ap1, 0.04)
     pks_p4 = top_peaks(w_x4, Ap4, 0.025)

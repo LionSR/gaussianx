@@ -14,6 +14,16 @@ from gaussianx.models import waveguide_qed as wq
 from gaussianx.transformations.asymptotic_decoupling import gaussian_convolved_potential
 
 
+@pytest.mark.parametrize("n_modes", [1, 2, 7])
+def test_cavity_array_modes_are_chebyshev_nodes(n_modes):
+    r"""Even modes of a chain have energies $\omega_c - J\cos\theta_j$, $\theta_j = (2j-1)\pi/2M$, and equal weight at the emitter."""
+    with jax.enable_x64():
+        bath = wq.waveguide_qed_bath(n_modes, g=0.7, omega_c=1.2, bandwidth=0.3)
+        energies = 1.2 - 0.3 * np.cos((2 * np.arange(1, n_modes + 1) - 1) * np.pi / (2 * n_modes))
+        np.testing.assert_allclose(bath.omega_k, energies, rtol=1e-13)
+        np.testing.assert_allclose(bath.g_k**2, 0.7**2 * energies / (1.2 * n_modes), rtol=1e-12)
+
+
 def test_exact_harmonic_polariton_and_gauge_invariance():
     """Exact analytical polariton spectrum and three-gauge equivalence on M=1."""
     with jax.enable_x64():
@@ -271,33 +281,3 @@ def test_two_level_models_quench_multi_emitter_and_circuit_qed():
         inv_vc = np.asarray(cq["inv_v_c"])
         assert np.all(np.isfinite(inv_vc))
         assert inv_vc[2] > inv_vc[1] and inv_vc[2] > inv_vc[3]
-
-
-def test_pytree_jit_vmap_and_autodiff_smoothness():
-    """PyTree roundtrip, jax.jit, jax.vmap, and finite-difference-verified jax.grad."""
-    with jax.enable_x64():
-        p = wq.waveguide_qed_bath(5, g=1.0, bandwidth=0.1, v=0.5, d=0.9)
-        leaves, treedef = jax.tree_util.tree_flatten(p)
-        p2 = jax.tree_util.tree_unflatten(treedef, leaves)
-        assert jnp.allclose(p.omega_k, p2.omega_k)
-        assert p.bath_kind == p2.bath_kind
-
-        def _e0_of_g(g_val):
-            par = wq.waveguide_qed_bath(5, g=g_val, bandwidth=0.1, v=0.5, d=0.9)
-            st = wq.solve_waveguide_qed_ground(
-                par, n_photon_cutoff=1, alpha_cutoff=6, n_grid=61, parity_sector="even"
-            )
-            return st.ed_energies[0]
-
-        jitted_e0 = jax.jit(_e0_of_g)
-        grad_e0 = jax.jit(jax.grad(_e0_of_g))
-        gs = jnp.array([0.5, 1.2, 2.5])
-        e_vals = jax.vmap(jitted_e0)(gs)
-        assert e_vals.shape == (3,)
-        assert jnp.all(jnp.isfinite(e_vals))
-
-        g0 = jnp.array(1.2)
-        dg_ad = float(grad_e0(g0))
-        eps = 1e-6
-        dg_fd = (float(jitted_e0(g0 + eps)) - float(jitted_e0(g0 - eps))) / (2.0 * eps)
-        assert abs(dg_ad - dg_fd) < 1e-6

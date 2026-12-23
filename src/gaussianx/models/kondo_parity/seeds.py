@@ -139,6 +139,26 @@ def kondo_singlet_seed(
     return FermionGaussian.from_density(jnp.asarray(C_full)), sigma_x
 
 
+def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[FermionGaussian, float]:
+    r"""Singlet seed of `two_lead_kondo_chain` with normal leads of odd length `L_lead`.
+
+    Both spins fill the $(L_{\mathrm{lead}} - 1) / 2$ levels below zero energy in each lead. One more
+    electron occupies the sum of the two zero modes, taken with equal signs at the contacts, and
+    forms a singlet with the impurity, so the leads hold $2 L_{\mathrm{lead}} - 1$ electrons.
+    Returns `(state, sigma_x_imp)` with $\sigma_{\mathrm{imp}}^x = +1$, because the number of
+    filled levels is even.
+    """
+    if L_lead % 2 == 0:
+        raise ValueError(f"A lead has a level at zero energy only for odd length, got {L_lead}.")
+    _, U = np.linalg.eigh(np.asarray(lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)))
+    n_occ = L_lead // 2
+    zero = U[:, n_occ]
+    v = np.concatenate([np.copysign(1.0, zero[-1]) * zero, np.copysign(1.0, zero[0]) * zero])
+    C_pair = np.kron(np.eye(2), U[:, :n_occ] @ U[:, :n_occ].T)
+    C_full = _paired_sea_spinor_density(C_pair, v / math.sqrt(2.0), 1.0)
+    return FermionGaussian.from_density(jnp.asarray(C_full)), 1.0
+
+
 def kondo_fermi_sea_seed(
     h_bath: Array, *, n_occ_per_spin: int | None = None
 ) -> tuple[FermionGaussian, float]:

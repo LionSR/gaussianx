@@ -53,7 +53,7 @@ citation: |-
 notes:
   - id: note-flux-coupling
     note: Gauge coupling in the flux dynamics
-    tags: [s3, c3, inferred, parameters]
+    tags: [s2, c3, inferred, parameters]
     refs: [1811-fig1(c–d)]
     sources:
       - commit: 4b4b553b15f08f8e7e1396931e16da7721d96bab
@@ -63,7 +63,7 @@ notes:
 
   - id: note-breaking-mass
     note: Mass dependence of string breaking
-    tags: [s5, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [1811-fig2(a)]
     sources:
       - commit: 72f049649b2f48ee59b3ce2e84ec6cf9923dcc58

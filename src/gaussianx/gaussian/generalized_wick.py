@@ -53,7 +53,7 @@ class FermionTransition(NamedTuple):
 
     def log_overlap(self) -> Array:
         r"""$\ln S$, which stays finite where $S$ itself would underflow."""
-        phase, logabs = pfaffian.slogpf(self.A, skew_symmetrize=True)
+        phase, logabs = pfaffian.slogpf(self.A)
         return logabs + jnp.log(self.sign * phase + 0j)
 
     def covariance(self) -> Array:

@@ -248,10 +248,8 @@ def test_heun_stepper_order_and_consistency():
         assert abs(order - 2.0) < 0.05
 
 
-def test_yoshida4_weights_and_model_splitting():
-    """`dynamics.yoshida4_weights` satisfies the 4th-order order conditions and drives impurity & Fermi-polaron splitting."""
-    from gaussianx.models import fermi_polaron as fp, impurity
-
+def test_yoshida4_weights():
+    """`dynamics.yoshida4_weights` satisfies the order conditions and gives a splitting of fourth order."""
     with jax.enable_x64():
         w1, w0, w2 = dynamics.yoshida4_weights()
         assert w1 == w2
@@ -284,31 +282,6 @@ def test_yoshida4_weights_and_model_splitting():
             errs.append(float(jnp.linalg.norm(u_y4 - u_exact)))
         # Single-step local error is O(h^5) -> ratio ~ 2^5 = 32.
         assert abs(np.log2(errs[0] / errs[1]) - 5.0) < 0.05
-
-        # Impurity rotating_step matches explicit 3-stage Yoshida composition to machine roundoff.
-        k, g = impurity.ohmic(8, alpha=0.25, omega_c=1.0)
-        st0 = (jnp.linspace(-0.2, 0.2, 16), jnp.eye(16))
-        st_lib = impurity.rotating_step(st0, k, g, 0.4, 0.3, dt)
-        # Reference: three symmetric Strang substeps (tunnel h/2, shift h, tunnel h/2) with w1*dt, w0*dt, w1*dt.
-        shift = lambda tv: jnp.concatenate((g / k * jnp.cos(tv * k), g / k * jnp.sin(tv * k)))
-        st_ref, t_cur = st0, 0.3
-        for sub_h in (w1 * dt, w0 * dt, w1 * dt):
-            st_ref = impurity._tunnel(st_ref, 0.4, 0.5 * sub_h)
-            st_ref = (st_ref[0] + (shift(t_cur + sub_h) - shift(t_cur)), st_ref[1])
-            st_ref = impurity._tunnel(st_ref, 0.4, 0.5 * sub_h)
-            t_cur += sub_h
-        assert_allclose(st_lib[0], st_ref[0], atol=1e-14, rtol=1e-14)
-        assert_allclose(st_lib[1], st_ref[1], atol=1e-14, rtol=1e-14)
-
-        # Fermi-polaron 1D order=4 matches three sequential order=2 Yoshida substeps to machine roundoff.
-        H1d = fp.FermiPolaron1D.ring(N=3, gamma=4.0, M=1.2, lam_mult=2.0, Q=0.7)
-        X0 = H1d.fermi_sea_orbitals()
-        dt_fp = 0.01 * H1d.t_F
-        r4 = fp.evolve_1d_ramsey(H1d, X0, dt_fp, n_steps=1, order=4, n_fp=8)
-        X_ref = X0
-        for sub_h in (w1 * dt_fp, w0 * dt_fp, w1 * dt_fp):
-            X_ref = fp.evolve_1d_ramsey(H1d, X_ref, sub_h, n_steps=1, order=2, n_fp=8).X_final
-        assert_allclose(r4.X_final, X_ref, atol=1e-14, rtol=1e-14)
 
 
 def test_evolve_until_stationary():

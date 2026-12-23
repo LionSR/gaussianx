@@ -13,10 +13,11 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
 - **Lattice builders:** `folded_kondo_chain`, `sc_kondo_lattice`, `sc_kondo_chain`, `sc_kondo_two_leads`,
   `sc_kondo_square_2d`, `two_lead_kondo_chain`, and `anderson_chain`.
 - **Solvers, seeds & analysis:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`,
-  `two_impurity_kondo_seed`, `bcs_gap_profile`, `bcs_parity_seeds`, `anderson_seed`,
+  `two_lead_fermi_sea_seed`, `two_lead_singlet_seed`, `two_impurity_kondo_seed`, `bcs_gap_profile`,
+  `bcs_parity_seeds`, `anderson_seed`,
   `solve_parity_ground`, `bethe_ansatz_magnetization`
   (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`, `yosida_spin_correlation_z`,
-  `extract_kondo_length`, `harmonic_dc_ac`, and `differential_conductance`.
+  `extract_kondo_length`, `kondo_cloud_radius`, `harmonic_dc_ac`, and `differential_conductance`.
 
 **Mode-ordering conventions** (matching gaussianx `SpinParityDecoupling`):
 
@@ -33,6 +34,7 @@ from .analytics import (
     differential_conductance,
     extract_kondo_length,
     harmonic_dc_ac,
+    kondo_cloud_radius,
     yosida_anisotropic_energy_and_m,
     yosida_spin_correlation_z,
 )
@@ -68,6 +70,7 @@ from .seeds import (
     kondo_singlet_seed,
     two_impurity_kondo_seed,
     two_lead_fermi_sea_seed,
+    two_lead_singlet_seed,
 )
 from .solvers import project_pure_fermion, solve_parity_ground
 
@@ -93,6 +96,7 @@ __all__ = [
     "folded_kondo_chain",
     "harmonic_dc_ac",
     "junction_current",
+    "kondo_cloud_radius",
     "kondo_fermi_sea_seed",
     "kondo_singlet_seed",
     "lead_profiles",
@@ -107,6 +111,7 @@ __all__ = [
     "two_impurity_kondo_seed",
     "two_lead_fermi_sea_seed",
     "two_lead_kondo_chain",
+    "two_lead_singlet_seed",
     "unfold_spin_correlations",
     "yosida_anisotropic_energy_and_m",
     "yosida_spin_correlation_z",

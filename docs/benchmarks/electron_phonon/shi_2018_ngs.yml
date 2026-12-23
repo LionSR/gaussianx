@@ -53,7 +53,7 @@ citation: |-
 notes:
   - id: note-peak-heights-and-widths-in-fig-5
     note: Peak heights and widths in Fig. 5
-    tags: [s3, c4, inferred, parameters, sampling]
+    tags: [c4, inferred, parameters, sampling]
     refs: [fig5]
     question:
       id: polaron-linewidths
@@ -93,7 +93,7 @@ notes:
 
   - id: note-variance-minima-in-figs-6-and-7
     note: Variance minima in Figs. 6 and 7
-    tags: [s2, c3]
+    tags: [c3]
     refs: ["fig6(c,f)", "fig7(c,f)"]
     question:
       id: phonon-variance-minima
@@ -116,7 +116,7 @@ notes:
 
   - id: note-the-zero-momentum-profile-in-fig-7a
     note: The zero-momentum profile in Fig. 7(a)
-    tags: [labels]
+    tags: [s1, c3, labels]
     refs: ["fig7(a,d)"]
     question:
       id: ssh-momentum-labels
@@ -138,7 +138,7 @@ notes:
 
   - id: note-the-absolute-spin-density-in-fig-10bc
     note: The absolute spin density in Fig. 10(b–c)
-    tags: [s2, c4, convention]
+    tags: [c4, convention]
     refs: ["fig10(b,c)"]
     question:
       id: spin-density-offset

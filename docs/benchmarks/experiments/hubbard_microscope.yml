@@ -78,7 +78,7 @@ notes:
   - id: note-microscope-diagonal
     note: Diagonal correlation too strong on twelve sites
     refs: [fig2(a), profiles]
-    tags: [s3, c4, size]
+    tags: [c4, size]
     sources:
       - file: benchmarks/hubbard_microscope/square/comparison.csv
     body: |-
@@ -86,7 +86,7 @@ notes:
   - id: note-microscope-determinant
     note: One determinant overestimates short-range order
     refs: [fig2(a)]
-    tags: [s4, c4, method]
+    tags: [c4, method]
     sources:
       - file: benchmarks/hubbard_microscope/square/comparison.csv
     body: |-

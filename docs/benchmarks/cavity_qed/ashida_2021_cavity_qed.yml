@@ -52,7 +52,7 @@ citation: |-
 notes:
   - id: note-lattice-depth-in-figs-1-and-2
     note: Lattice depth in Figs. 1 and 2
-    tags: [s4, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig1, fig2]
     question:
       id: ashida-lattice-depth
