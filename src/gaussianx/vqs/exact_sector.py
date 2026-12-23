@@ -163,6 +163,32 @@ class SpinSectorSpace:
         images = (down[:, :, None] * self.shape[1] + up[:, None]).reshape(shape)
         return jnp.asarray(images, dtype=jnp.int32), (a[:, :, None] * b[:, None]).reshape(shape)
 
+    def hubbard_sparse_matvec(self, hopping: np.ndarray, U: float):
+        r"""Action of the Hubbard Hamiltonian on NumPy vectors of length `dim`, for SciPy and QuSpin solvers.
+
+        One sparse hopping matrix per spin needs far less memory than the gathered product
+        of `hubbard_holstein_matvec`. `hopping` is a real $(N,N)$ matrix without diagonal.
+        """
+        from scipy.sparse import csr_matrix
+
+        def one_spin(table, n):
+            source, target, sign, i, j = map(np.asarray, table)
+            matrix = csr_matrix((sign * hopping[i, j], (target, source)), shape=(n, n))
+            matrix.eliminate_zeros()
+            return matrix
+
+        down, up = map(one_spin, (self.hop_dn, self.hop_up), self.shape)
+        interaction = U * np.asarray(self.occ_dn, dtype=float) @ np.asarray(self.occ_up, dtype=float).T
+
+        def matvec(v: np.ndarray) -> np.ndarray:
+            psi = v.reshape(self.shape)
+            out = down @ psi
+            out += (up @ psi.T).T
+            out += interaction * psi
+            return out.ravel()
+
+        return matvec
+
     def hubbard_holstein_matvec(
         self,
         t_mat: Array,

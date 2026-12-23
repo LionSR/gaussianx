@@ -18,7 +18,9 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
 FORBIDDEN_TOP_LEVEL = {
     "scipy",
     "netket",
-    "feedforwardtns",
+    "netketx",
+    "mcgaussianx",
+    "flax",
     "diffrax",
     "pfapack",
     "quimb",

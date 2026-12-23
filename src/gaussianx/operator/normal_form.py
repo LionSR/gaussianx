@@ -1,4 +1,4 @@
-r"""Canonical operator normalization for the QuSpin bridge (`gaussianx.ed`).
+r"""Normal-ordered fermion and spin operators for `gaussianx.ed` and for packages that build on `gaussianx`.
 
 Pure Python + NumPy + JAX only (zero optional dependencies). Translates gaussianx
 operators (`OperatorSum`, `OperatorWord`, `Hubbard`, `QuadraticFermion`,
@@ -16,11 +16,11 @@ import jax
 import numpy as np
 
 from ..group import su2
-from ..operator.hubbard import Hubbard
-from ..operator.quadratic import QuadraticFermion
-from ..operator.schwinger import Schwinger1D
-from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
+from .hubbard import Hubbard
+from .quadratic import QuadraticFermion
+from .schwinger import Schwinger1D
+from .spin import SpinHamiltonian
+from .terms import OperatorSum, OperatorWord, to_operator_sum
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 
 _FERMION_KINDS = frozenset(
@@ -37,11 +37,11 @@ _FERMION_KINDS = frozenset(
 
 _SPIN_KINDS = frozenset({"local_product"})
 
-_PAULI_X, _PAULI_Y, _PAULI_Z = su2.spin_matrices_np(0.5, pauli=True)[:3]
+PAULI_X, PAULI_Y, PAULI_Z = su2.spin_matrices_np(0.5, pauli=True)[:3]
 _EYE2 = np.eye(2, dtype=np.complex128)
 
 
-def _to_scalar(val: Any, *, imag_tol: float = 1e-15) -> float | complex:
+def to_scalar(val: Any, *, imag_tol: float = 1e-15) -> float | complex:
     """Convert a 0-d NumPy/JAX/Python number to a clean Python `float` or `complex`."""
     c = complex(np.asarray(val).item())
     if abs(c.imag) <= imag_tol:
@@ -59,13 +59,13 @@ def _add_term(table: dict[Any, complex], key: Any, value: complex, tol: float) -
         table[key] = new_val
 
 
-def _has_nonzero_peierls(H_eff: EffectiveHubbardHamiltonian) -> bool:
+def has_nonzero_peierls(H_eff: EffectiveHubbardHamiltonian) -> bool:
     if H_eff.peierls_omega is None:
         return False
     return float(np.max(np.abs(np.asarray(H_eff.peierls_omega)))) > 1e-14
 
 
-def _local_spin_matrices(spin: float, *, pauli: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def local_spin_matrices(spin: float, *, pauli: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return `(Ox, Oy, Oz)` in highest-weight-first `|S, +S>, ..., |S, -S>` order."""
     d = round(2.0 * float(spin) + 1.0)
     if d < 2 or abs(2.0 * float(spin) - (d - 1)) > 1e-9:
@@ -95,7 +95,7 @@ def _flatten_words(op: Any) -> tuple[list[tuple[OperatorWord, complex]], complex
         if item.kind == "constant":
             if item.twist is not None:
                 raise ValueError(
-                    "Twisted constant OperatorWord is not supported by gaussianx.ed; use gaussianx.fock."
+                    "Twisted constant OperatorWord is not supported by the ED and Monte Carlo adapters; use gaussianx.fock."
                 )
             constant += scale * complex(np.asarray(item.coeff).item())
             return
@@ -139,7 +139,7 @@ class FermionCanonical:
 
 @dataclass(frozen=True)
 class SpinCanonical:
-    """Canonical spin operator representation for the QuSpin bridge."""
+    """Canonical spin operator representation."""
 
     n_sites: int
     spin: float
@@ -166,12 +166,12 @@ def classify_operator(op: Any) -> str:
         unsupported = kinds - _FERMION_KINDS - _SPIN_KINDS
         if unsupported:
             raise ValueError(
-                f"Unsupported OperatorWord kind(s) {sorted(unsupported)} for gaussianx.ed; "
+                f"Unsupported OperatorWord kind(s) {sorted(unsupported)} in an adapter; "
                 "use gaussianx.fock for bosonic, coupled, or twisted operators."
             )
         if has_f and has_s:
             raise ValueError(
-                "Mixed fermion+spin OperatorSum is not supported by gaussianx.ed; use gaussianx.fock."
+                "Mixed fermion+spin OperatorSum is not supported by the ED and Monte Carlo adapters; use gaussianx.fock."
             )
         if has_f:
             return "fermion"
@@ -186,7 +186,7 @@ def classify_operator(op: Any) -> str:
             "Cannot infer operator family from an empty/constant OperatorSum without sector metadata."
         )
     raise TypeError(
-        f"Unsupported operator type {type(op).__name__} for gaussianx.ed; expected "
+        f"Unsupported operator type {type(op).__name__}; expected "
         "OperatorSum, OperatorWord, Hubbard, QuadraticFermion, EffectiveHubbardHamiltonian, "
         "Schwinger1D, or SpinHamiltonian."
     )
@@ -383,7 +383,7 @@ def canonicalize_fermion(
     for word, scale in words:
         if word.twist is not None:
             raise ValueError(
-                f"Twisted OperatorWord ({word.kind!r}) is not supported by gaussianx.ed; use gaussianx.fock."
+                f"Twisted OperatorWord ({word.kind!r}) is not supported by the ED and Monte Carlo adapters; use gaussianx.fock."
             )
         kind = word.kind
 
@@ -520,27 +520,27 @@ def canonicalize_fermion(
             continue
 
         raise ValueError(
-            f"Unsupported fermionic OperatorWord kind {kind!r} in gaussianx.ed."
+            f"Unsupported fermionic OperatorWord kind {kind!r} in an adapter."
         )
 
-    const_clean = 0.0 if abs(constant) <= tol else _to_scalar(constant)
+    const_clean = 0.0 if abs(constant) <= tol else to_scalar(constant)
     return FermionCanonical(
         n_modes=eff_modes,
         spinful=is_spinful,
         constant=const_clean,
-        one_body=tuple((i, j, _to_scalar(v)) for (i, j), v in sorted(one_body.items())),
-        pair_create=tuple((i, j, _to_scalar(v)) for (i, j), v in sorted(pair_create.items())),
+        one_body=tuple((i, j, to_scalar(v)) for (i, j), v in sorted(one_body.items())),
+        pair_create=tuple((i, j, to_scalar(v)) for (i, j), v in sorted(pair_create.items())),
         pair_annihilate=tuple(
-            (i, j, _to_scalar(v)) for (i, j), v in sorted(pair_annihilate.items())
+            (i, j, to_scalar(v)) for (i, j), v in sorted(pair_annihilate.items())
         ),
         density_density=tuple(
-            (i, j, _to_scalar(v)) for (i, j), v in sorted(density_density.items())
+            (i, j, to_scalar(v)) for (i, j), v in sorted(density_density.items())
         ),
         bilinear_products=tuple(
-            (a, b, c, d, _to_scalar(v)) for (a, b, c, d), v in sorted(bilinear_products.items())
+            (a, b, c, d, to_scalar(v)) for (a, b, c, d), v in sorted(bilinear_products.items())
         ),
         two_body_normal=tuple(
-            (a, b, c, d, _to_scalar(v)) for (a, b, c, d), v in sorted(two_body_normal.items())
+            (a, b, c, d, to_scalar(v)) for (a, b, c, d), v in sorted(two_body_normal.items())
         ),
     )
 
@@ -591,10 +591,10 @@ def canonicalize_spin(
 
     for word, scale in words:
         if word.kind != "local_product":
-            raise ValueError(f"Unsupported spin OperatorWord kind {word.kind!r} in gaussianx.ed.")
+            raise ValueError(f"Unsupported spin OperatorWord kind {word.kind!r} in an adapter.")
         if word.twist is not None:
             raise ValueError(
-                "Twisted local_product OperatorWord is not supported by gaussianx.ed; use gaussianx.fock."
+                "Twisted local_product OperatorWord is not supported by the ED and Monte Carlo adapters; use gaussianx.fock."
             )
         sites = np.asarray(word.sites, dtype=np.int64)
         ops = np.asarray(word.ops, dtype=np.complex128)
@@ -629,7 +629,7 @@ def canonicalize_spin(
             per_site = tuple(site_mats[s] for s in sorted_sites)
             if np.prod([np.max(np.abs(m)) for m in per_site]) <= tol:  # the largest entry of their product
                 continue
-            c_clean = _to_scalar(c_b)
+            c_clean = to_scalar(c_b)
             factor_terms_list.append((sorted_sites, per_site, c_clean))
 
     if inferred_d is None:
@@ -652,7 +652,7 @@ def canonicalize_spin(
         raise ValueError("Cannot infer n_sites from empty spin OperatorSum; pass n_sites=.")
 
     eff_pauli = (eff_spin == 0.5) if pauli is None else bool(pauli)
-    const_clean = 0.0 if abs(constant) <= tol else _to_scalar(constant)
+    const_clean = 0.0 if abs(constant) <= tol else to_scalar(constant)
     return SpinCanonical(
         n_sites=eff_n,
         spin=eff_spin,

@@ -140,20 +140,60 @@ def _rotation_2x2_jvp(primals, tangents):
     return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
 
 
-def eigh(A: Array) -> tuple[Array, Array]:
-    r"""`jnp.linalg.eigh` that is also correct for a vanishing matrix on a GPU.
+def _keep(A: Array, failed: Array, e: Array, U: Array) -> tuple[Array, Array]:
+    return e, U
 
-    There the eigenvalues can be NaN for a zero matrix of more than 32 rows, depending on what the
-    memory held before, and for a smaller matrix with subnormal entries only (V100, P100, and A100
-    with JAX 0.12). Such a matrix is diagonalized after adding the identity, and its eigenvalues
-    are returned as zero. Every other matrix is passed on unchanged, and derivatives are those of
-    `jnp.linalg.eigh`. Use this function wherever the matrix can vanish: a squeezing matrix at the
-    vacuum, a generator at infinite temperature, the logarithm of the identity, or a sector
-    without matrix elements.
+
+def _decompose_again(A: Array, failed: Array, e: Array, U: Array) -> tuple[Array, Array]:
+    shift = 0.3 * jnp.max(jnp.abs(A), axis=(-2, -1), keepdims=True, initial=0)
+    e2, U2 = jnp.linalg.eigh(A[..., ::-1, ::-1] - shift * jnp.eye(A.shape[-1], dtype=A.dtype))
+    return (
+        jnp.where(failed[..., None], e2 + shift[..., 0], e),
+        jnp.where(failed[..., None, None], U2[..., ::-1, :], U),
+    )
+
+
+@jax.custom_jvp
+def _eigh_repeated(A: Array) -> tuple[Array, Array]:
+    """`jnp.linalg.eigh`, repeated in reversed order and with a shift for matrices that come back as NaN."""
+    e, U = jnp.linalg.eigh(A)
+    failed = jnp.isnan(e).any(axis=-1)
+    return jax.lax.cond(jnp.any(failed), _decompose_again, _keep, A, failed, e, U)
+
+
+@_eigh_repeated.defjvp
+def _eigh_repeated_jvp(primals, tangents):
+    # The rule of `jnp.linalg.eigh`. Differentiating the first attempt would bring its NaN back.
+    (A,), (dA,) = primals, tangents
+    e, U = _eigh_repeated(A)
+    dot = partial(jnp.matmul, precision="highest")
+    dH = dot(dot(U.conj().mT, (dA + dA.conj().mT) / 2), U)
+    eye = jnp.eye(A.shape[-1], dtype=e.dtype)
+    factors = 1 / (e[..., None, :] - e[..., :, None] + eye) - eye
+    return (e, U), (jnp.diagonal(dH, axis1=-2, axis2=-1).real, dot(U, factors * dH))
+
+
+def eigh(A: Array) -> tuple[Array, Array]:
+    r"""`jnp.linalg.eigh` without the NaN that it returns for some matrices on a GPU (JAX 0.12).
+
+    - The eigenvalues of a zero matrix of more than 32 rows are NaN if the memory held NaN before,
+      and a smaller matrix fails if all its entries are subnormal. Such a matrix is diagonalized
+      after adding the identity, and its eigenvalues are returned as zero.
+    - In single precision, a few matrices of more than 32 rows with groups of nearly equal levels
+      fail, for example up to 8 in a million hopping matrices of a 12×12 lattice whose site energies
+      are close to a checkerboard. They are decomposed again in reversed order and with a shift.
+      Under `jax.vmap` this second decomposition always runs.
+
+    V100, P100 and A100 cards behave alike. Every other matrix is passed on unchanged, and
+    derivatives are those of `jnp.linalg.eigh`. Use this function in single precision, and wherever
+    the matrix can vanish: a squeezing matrix at the vacuum, a generator at infinite temperature,
+    the logarithm of the identity, or a sector without matrix elements.
     """
     A = jnp.asarray(A, jnp.result_type(A, 1.0))
+    single = jnp.finfo(A.dtype).dtype == jnp.float32
+    solve = _eigh_repeated if single and jax.default_backend() == "gpu" else jnp.linalg.eigh
     zero = jnp.all(jnp.abs(A) < jnp.finfo(A.dtype).tiny, axis=(-2, -1), keepdims=True)
-    values, vectors = jnp.linalg.eigh(jnp.where(zero, A + jnp.eye(A.shape[-1], dtype=A.dtype), A))
+    values, vectors = solve(jnp.where(zero, A + jnp.eye(A.shape[-1], dtype=A.dtype), A))
     return values - jax.lax.stop_gradient(jnp.where(zero[..., 0], values, 0)), vectors
 
 
@@ -195,7 +235,7 @@ def _project_columns(U, rank, cols):
 
 @partial(jax.custom_jvp, nondiff_argnums=(2,))
 def _lowest_projector(A, rank, cols):
-    _, U = jnp.linalg.eigh(A)
+    _, U = eigh(A)
     return _project_columns(U, rank, cols)
 
 
@@ -203,7 +243,7 @@ def _lowest_projector(A, rank, cols):
 def _lowest_projector_jvp(cols, primals, tangents):
     A, rank = primals
     dA, _ = tangents
-    e, U = jnp.linalg.eigh(A)
+    e, U = eigh(A)
     p = (jnp.arange(e.shape[-1]) < rank).astype(e.dtype)
     gap = e[..., :, None] - e[..., None, :]
     # An arbitrarily small nonzero gap can separate the two subspaces.
@@ -238,7 +278,10 @@ def _symmetric_function_jvp(f, primals, tangents):
 
     a, b = e[..., :, None], e[..., None, :]
     scale = jnp.maximum(jnp.abs(a), jnp.abs(b))
-    near = jnp.abs(a - b) <= (jnp.finfo(e.dtype).eps ** (1.0 / 3.0)) * scale
+    eps = jnp.finfo(e.dtype).eps
+    # A degenerate level at zero comes out as noise of size eps * |A|, whose relative gaps are large.
+    noise = 10 * eps * jnp.max(jnp.abs(e), axis=-1)[..., None, None]
+    near = jnp.abs(a - b) <= jnp.maximum(eps ** (1.0 / 3.0) * scale, noise)
     mid = 0.5 * (a + b)
     _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))
     dH = U.conj().mT @ dA_sym @ U

@@ -70,6 +70,36 @@ def test_eigh_of_a_zero_matrix(monkeypatch):
         np.testing.assert_allclose(so_matrix_log(eye), zero, atol=1e-15)
 
 
+def test_eigh_repeats_matrices_that_fail(monkeypatch):
+    """In single precision a GPU returns a few matrices as NaN. Derivatives must not touch that attempt."""
+    solver = jnp.linalg.eigh
+
+    def failing(a):
+        values, vectors = solver(a)
+        factor = jnp.where(a[..., 0, 0] == 2, jnp.nan, 1)  # in the derivatives as well
+        return factor[..., None] * values, factor[..., None, None] * vectors
+
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    assert eigh(jnp.zeros((2, 0, 0), jnp.float32))[0].shape == (2, 0)
+    monkeypatch.setattr(jnp.linalg, "eigh", failing)
+    A, V, W = np.random.default_rng(0).normal(size=(3, 3, 4, 4)).astype(np.float32)
+    A, V, W = (x + x.mT for x in (A, V, W))
+    A[1, 0, 0] = 2
+
+    def cube(a):
+        values, vectors = eigh(a)
+        return (vectors * values[..., None, :] ** 3) @ vectors.mT
+
+    def derivatives(f):
+        gradient = jax.grad(lambda a: jnp.sum(W * f(a)))
+        return f(A), gradient(A), jax.jvp(gradient, (A,), (V,))[1]
+
+    expected = derivatives(lambda a: a @ a @ a)
+    for f in (cube, jax.vmap(cube)):
+        for x, y in zip(derivatives(f), expected, strict=True):
+            np.testing.assert_allclose(x, y, atol=1e-5 * np.abs(y).max())
+
+
 def test_non_kahler_signs_example6_constraints_and_berry():
     """Golden Test #2: Signs, coordinate-invariant kahler_defect, Ex. 6 Fig. 4, constraints & Berry."""
     # 1. Bloch sphere sign dictionary + coordinate invariance of kahler_defect under A ∈ GL(2).
@@ -314,6 +344,26 @@ def test_matrix_function_derivative_at_degenerate_eigenvalues():
     np.testing.assert_allclose(g_dk, -(np.log(0.5) + 1.0) * jnp.eye(4), rtol=1e-13)
     _, dM_dk = jax.jvp(lambda A: symmetric_function(neg_xlogx, A)[1], (A0,), (D1,))
     np.testing.assert_allclose(dM_dk, -(np.log(0.5) + 1.0) * D1, rtol=1e-13)
+
+
+def test_matrix_function_derivative_with_degenerate_levels_at_zero():
+    """The four-site ring has two zero modes, which `eigh` returns as unequal rounding errors."""
+    with jax.enable_x64():
+        ring = jnp.roll(jnp.eye(4), 1, 0) + jnp.roll(jnp.eye(4), -1, 0)
+        noise = np.random.default_rng(8).normal(size=(4, 4))
+        step = jnp.asarray(noise + noise.T)
+        value = lambda e: symmetric_function(lambda x: jnp.exp(-x), ring + e * step)[1]
+        derivative = jax.jvp(value, (0.0,), (1.0,))[1]
+        np.testing.assert_allclose(derivative, (value(1e-5) - value(-1e-5)) / 2e-5, atol=1e-7)
+
+
+def test_a_distant_level_does_not_merge_resolved_ones():
+    """The gap of 20 stays resolved in single precision next to a level at 1e7."""
+    e = jnp.array([-10, 10, 1e7], jnp.float32)
+    step = jnp.zeros((3, 3), jnp.float32).at[0, 1].set(1).at[1, 0].set(1)
+    f = lambda A: symmetric_function(lambda x: jax.nn.sigmoid(-x), A)[1]
+    derivative = jax.jvp(f, (jnp.diag(e),), (step,))[1][0, 1]
+    np.testing.assert_allclose(derivative, -np.tanh(5) / 20, rtol=1e-4)
 
 
 def test_susceptibility_of_degenerate_oscillators():

@@ -46,14 +46,14 @@ from ..vqs.matter_backend import (
     SparseTerms,
     moments_from_terms,
 )
-from ._common import (
-    _PAULI_X,
-    _PAULI_Y,
-    _PAULI_Z,
+from ..operator.normal_form import (
+    PAULI_X,
+    PAULI_Y,
+    PAULI_Z,
     FermionCanonical,
     SpinCanonical,
-    _local_spin_matrices,
-    _to_scalar,
+    local_spin_matrices,
+    to_scalar,
     canonicalize_fermion,
     canonicalize_spin,
     classify_operator,
@@ -117,7 +117,7 @@ def _spinful_partition_op(
             dn_chars.append(ch)
             dn_sites.append(int(mode))
     opstr = f"{''.join(up_chars)}|{''.join(dn_chars)}"
-    row: list[Any] = [_to_scalar(sgn * complex(coeff)), *up_sites, *dn_sites]
+    row: list[Any] = [to_scalar(sgn * complex(coeff)), *up_sites, *dn_sites]
     return opstr, row
 
 
@@ -147,7 +147,7 @@ def _buckets_to_static(
     for opstr in sorted(buckets):
         rows: list[list[Any]] = []
         for sites, val in sorted(buckets[opstr].items()):
-            rows.append([_to_scalar(val), *sites])
+            rows.append([to_scalar(val), *sites])
         if rows:
             static.append([opstr, rows])
     return static
@@ -236,14 +236,14 @@ def _decompose_local_spin_matrix(
     if d == 2 and abs(spin - 0.5) < 1e-9:
         c_i = 0.5 * complex(np.trace(mat))
         scale = 1.0 if pauli else 2.0
-        c_x = 0.5 * complex(np.trace(mat @ _PAULI_X)) * scale
-        c_y = 0.5 * complex(np.trace(mat @ _PAULI_Y)) * scale
-        c_z = 0.5 * complex(np.trace(mat @ _PAULI_Z)) * scale
+        c_x = 0.5 * complex(np.trace(mat @ PAULI_X)) * scale
+        c_y = 0.5 * complex(np.trace(mat @ PAULI_Y)) * scale
+        c_z = 0.5 * complex(np.trace(mat @ PAULI_Z)) * scale
         comps = [("I", c_i), ("x", c_x), ("y", c_y), ("z", c_z)]
         return [(lbl, val) for lbl, val in comps if abs(val) > tol]
 
     # Higher spin S > 1/2: QuSpin uses pauli=False and {"I", "+", "-", "z"}
-    sx, sy, sz = _local_spin_matrices(spin, pauli=False)
+    sx, sy, sz = local_spin_matrices(spin, pauli=False)
     sp = sx + 1.0j * sy
     sm = sx - 1.0j * sy
     eye_d = np.eye(d, dtype=np.complex128)
