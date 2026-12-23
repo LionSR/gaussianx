@@ -9,7 +9,7 @@ import pytest
 import scipy.linalg as sl
 
 from gaussianx.operator import local
-from gaussianx.operator.local import objective
+from gaussianx.operator.local import energy_gradient, objective
 from gaussianx.vqs import conditional as cd
 from gaussianx.vqs.occupations import log_amplitude
 from gaussianx.vqs.gaussian_sum import HFBKet
@@ -441,3 +441,43 @@ def test_forces_where_two_targets_are_orthogonal(target):
     slope = jax.grad(energy)(0.0)
     assert abs(slope) > 0.1
     np.testing.assert_allclose(slope, (energy(1e-5) - energy(-1e-5)) / 2e-5, rtol=1e-6)
+
+
+def test_energy_gradient_in_chunks():
+    """Thermal fermions coupled to a boson, against the derivative of the objective."""
+    gas, boson = cd.FermiGibbs(jnp.diag(jnp.arange(3.0)) + 0.2), cd.BoseGibbs(jnp.zeros(1), jnp.zeros(1))
+    state = cd.Conditional(gas, boson, jnp.asarray(0.4), lambda g, n: g * n[:1])
+    H = (local.Diagonal(lambda n, m: jnp.sum(m["xx"]) + n[0] * m["x"][0]),)
+    x = jax.random.bernoulli(jax.random.key(1), 0.5, (12, 3)).astype(int)
+    exact = jax.grad(objective)(state, H, x, 0.7)
+    for chunk in (None, 4):
+        gradient = energy_gradient(state, H, x, 0.7, chunk)[1]
+        jax.tree.map(lambda a, b: np.testing.assert_allclose(a, b, atol=1e-12), gradient, exact)
+    with pytest.raises(ValueError, match="divide"):
+        energy_gradient(state, H, x, chunk=5)
+
+
+def test_metric_of_a_pure_state_in_all_parameters():
+    """Phases of a uniform register and its orbitals, against the metric of the vector itself."""
+    x = jnp.asarray(list(itertools.product((0.0, 1.0), repeat=2)))
+    start = jnp.eye(4, 2) + 0j
+    slopes = jnp.asarray(np.random.default_rng(2).normal(size=(2, 2, 4, 4)) @ np.array([[1, 0], [1j, 0], [0, 1], [0, 1j]]))
+
+    def frame(p, n):
+        return jnp.linalg.qr(start + jnp.einsum("a,b,abij->ij", p, 0.5 + n, slopes))[0]
+
+    log_psi = lambda q, n: 1j * (q[0] * n[0] + q[1] * n[0] * n[1])
+    state = cd.Conditional(cd.Amplitude(jnp.array([0.3, 0.2]), log_psi), cd.SlaterTarget(), jnp.array([0.4, -0.3]), frame)
+    flat, unravel = jax.flatten_util.ravel_pytree(state)
+    pairs = jnp.asarray(list(itertools.combinations(range(4), 2)))
+
+    def vector(q):
+        s = unravel(q)
+        part = lambda n: jnp.exp(s.control.log_psi(s.control.params, n)) / 2 * jnp.linalg.det(s.map(s.params, n)[pairs])
+        out = jax.vmap(part)(x).ravel()
+        return jnp.stack((out.real, out.imag))
+
+    psi, J = vector(flat), jax.jacfwd(vector)(flat)
+    psi, J = psi[0] + 1j * psi[1], J[0] + 1j * J[1]
+    exact = (J.conj().T @ J - jnp.outer((psi.conj() @ J).conj(), psi.conj() @ J)).real
+    np.testing.assert_allclose(cd.pure_metric(state, x, 2), exact, atol=1e-12)
