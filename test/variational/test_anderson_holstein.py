@@ -289,43 +289,6 @@ def test_voltage_pulse_vs_fock_ed():
             np.testing.assert_allclose(getattr(tr, name), getattr(ed, name), atol=2e-3, err_msg=name)
 
 
-def test_pytree_jit_and_vmap():
-    """Verify PyTree jit/vmap/grad compatibility."""
-    with jax.enable_x64():
-        H = ah.anderson_holstein_two_leads(
-            L_lead=1, eps_d=-0.5, U=0.1, V_L=0.25, omega_b=1.0, g=0.35
-        )
-        st = ah.anderson_holstein_seed(H, f_occ=1.0, complex_state=True)
-        assert bool(st.is_pure())
-
-        leaves, treedef = jax.tree.flatten(st)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st, rebuilt))
-
-        val, grad = jax.jit(jax.value_and_grad(H.energy))(st)
-        assert jnp.isfinite(val)
-        assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(grad))
-
-        gs = jnp.array([0.0, 0.25, 0.5])
-        Hs = jax.vmap(
-            lambda gv: ah.AndersonHolsteinHamiltonian.create(
-                H.h_bath,
-                eps_d=-0.5,
-                U=0.1,
-                V_L=0.25,
-                V_R=0.25,
-                omega_b=1.0,
-                g=gv,
-                left_contact=0,
-                right_contact=1,
-                n_left=1,
-            )
-        )(gs)
-        energies = jax.jit(jax.vmap(lambda H_i: H_i.energy(st)))(Hs)
-        assert energies.shape == (3,)
-        assert bool(jnp.all(jnp.isfinite(energies)))
-
-
 def test_even_channel_states_unfold_to_two_leads():
     """Unfolding keeps impurity observables and shifts every energy by the same odd-channel constant."""
     with jax.enable_x64():

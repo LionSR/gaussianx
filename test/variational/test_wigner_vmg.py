@@ -525,6 +525,18 @@ def test_vmg_rejects_unknown_integrators():
         evolve_wigner_vmg(start, KerrLatticeSpec(n_modes=1), t_final=0.3, integrator="euler")
 
 
+def test_homodyne_samples_of_a_density_with_negative_and_complex_terms():
+    """The sample moments equal the moments of the density."""
+    with jax.enable_x64():
+        # The third term is 0.9 cos(2x) times the first Gaussian, and the sum is positive.
+        c = jnp.array([1.2, -0.2, 0.9 * math.exp(-2.0)])
+        c, mu, var = c / c.sum(), jnp.array([0.0, 0.0, 2.0j]), jnp.array([1.0, 0.5, 1.0])
+        x = wigner.sample_homodyne_1d(jax.random.PRNGKey(0), c, mu, var, n_samples=40_000)
+        for power, moment in ((1, mu), (2, mu**2 + var), (4, mu**4 + 6.0 * mu**2 * var + 3.0 * var**2)):
+            error = jnp.mean(x**power) - jnp.sum(c * moment).real
+            assert abs(error) < 4.0 * jnp.std(x**power) / 200.0
+
+
 def test_sample_homodyne_1d_signals_exhaustion_with_nan_and_count():
     """Low-acceptance LCG envelopes leave unfilled slots NaN and report accepted count < n_samples."""
     with jax.enable_x64():

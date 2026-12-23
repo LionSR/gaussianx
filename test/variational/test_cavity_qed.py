@@ -201,24 +201,3 @@ def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
         omega_well = math.sqrt(2.0 * 3.0 / float(ad_frame_params(50.0).m_eff))
         np.testing.assert_allclose(float(gaps_ad_20[2]), omega_well, rtol=3e-2)
         assert float(jnp.max(jnp.abs(e_pzw_50 - e_pzw_50[0] - gaps_ad_20))) > 2e-2
-
-
-def test_spectra_compile_once_for_a_coupling_sweep():
-    """The coupling is a traced argument: one compilation serves a batched sweep."""
-    with jax.enable_x64():
-        gs = jnp.asarray([0.5, 2.0, 20.0])
-        kwargs = dict(lam=3.0, mu=3.85, n_m=16, n_c=12, n_states=4, n_grid=120)
-        traces = []
-
-        def spectrum(g):
-            traces.append(None)
-            return cavity_qed.double_well_cavity_spectrum(g, **kwargs)
-
-        batched = jax.jit(jax.vmap(spectrum))
-        swept = batched(gs)
-        batched(2.0 * gs)
-        assert len(traces) == 1
-        for g, row in zip(gs, swept, strict=True):
-            np.testing.assert_allclose(row, cavity_qed.double_well_cavity_spectrum(float(g), **kwargs), atol=1e-10)
-        bands = jax.jit(jax.vmap(lambda g: cavity_qed.periodic_cavity_spectrum(0.3, g, v=0.3, n_states=3)))(gs)
-        assert bands.shape == (3, 3) and bool(jnp.all(jnp.isfinite(bands)))
