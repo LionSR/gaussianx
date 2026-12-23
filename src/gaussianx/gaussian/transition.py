@@ -1605,8 +1605,10 @@ def _hfb_contractions(
     q_b, root_b, Vh_b = _hfb_polar_gauge(U_b, V_b)
     sign_N = -1.0 if ((n * (n + 1) // 2) % 2 == 1) else 1.0
     off = root_b @ root_a
-    zero = jnp.zeros_like(off)
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=off.dtype), off.shape)
+    # Not a constant: JAX 0.12 cannot differentiate a compiled `vmap` of a `custom_jvp` function
+    # that has an output, here E, without the batch axis.
+    zero = 0.0 * off
+    eye = zero + jnp.eye(n, dtype=off.dtype)
     M = jnp.block([[Vh_b.conj(), -off], [off.mT, -Vh_a]])
     K = jnp.block([[zero, root_b], [root_a.mT, zero]])
     E = jnp.block([[zero, zero], [eye, zero]])
@@ -1630,6 +1632,14 @@ def _hfb_pair_insertion(U: Array, V: Array, dU: Array, dV: Array) -> tuple[Array
     return A, -jnp.linalg.trace(X).imag - 0.5 * g.imag
 
 
+def _hfb_insertion(K: Array, E: Array, A_a: Array, A_b: Array) -> tuple[Array, Array, Array]:
+    r"""First-order change of `(M, K, E)` when $\tfrac12 C^{\mathsf{T}} A C$ stands next to the bra (`A_a`) and the ket (`A_b`)."""
+    dM = K @ (A_a + A_b) @ K.mT
+    dK = K @ (A_a @ E - A_b @ E.mT)
+    dE = -(E @ A_b @ E.mT) - E.mT @ A_a @ E
+    return dM, dK, dE
+
+
 @_hfb_contractions.defjvp
 def _hfb_contractions_jvp(primals, tangents):
     U_a, V_a, U_b, V_b = primals
@@ -1642,10 +1652,7 @@ def _hfb_contractions_jvp(primals, tangents):
     dlog = 0.5 * jnp.sum((A_a + A_b) * E, axis=(-2, -1))
     if jnp.iscomplexobj(U_a):
         dlog = dlog + 1j * (w_b - w_a)
-    dM = K @ (A_a + A_b) @ K.mT
-    dK = K @ (A_a @ E - A_b @ E.mT)
-    dE = -(E @ A_b @ E.mT) - E.mT @ A_a @ E
-    return (scale, M, K, E), (scale * dlog, dM, dK, dE)
+    return (scale, M, K, E), (scale * dlog, *_hfb_insertion(K, E, A_a, A_b))
 
 
 def _hfb_orthonormalize(U: Array, V: Array) -> tuple[Array, Array]:
@@ -1723,6 +1730,27 @@ def hfb_1body(tr: HFBTransition, H_bdg: Array) -> Array:
     tr_H = jnp.linalg.trace(H)
     tr_HW = jnp.einsum("...pq,...qp->...", H, tr.W1)
     return 0.5 * (tr.overlap * tr_H - tr_HW)
+
+
+def hfb_1body_squared(tr: HFBTransition, H_bdg: Array) -> Array:
+    r"""Exact division-free $\langle a | H^2 | b \rangle$ for $H = \frac{1}{2} C^\dagger H_{\mathrm{bdg}} C$ and one pair of kets.
+
+    With $H = \frac{1}{2} C^{\mathsf{T}} A C$, a second factor $H$ next to the ket changes the contractions
+    $(M, K, E)$ of `HFBTransition` to first order in $A$. The result is a directional derivative of
+    `hfb_1body`, exact and smooth even at exact orthogonality ($S_{ab} = 0$). `H_bdg` must have BdG
+    particle–hole symmetry.
+    """
+    n = tr.E_ab.shape[-1] // 2
+    A = jnp.roll(jnp.asarray(H_bdg), n, axis=-2)
+
+    def element(M, K, E):
+        pf_val, G = pfaffian.pf_and_adjugate(M)
+        return 0.5 * jnp.sum(A * (pf_val * E - K.mT @ G @ K))
+
+    K, E = tr.K_ab, tr.E_ab
+    insertion = _hfb_insertion(K, E, jnp.zeros_like(A), A)
+    value, change = jax.jvp(element, (tr.M_ab, K, E), insertion)
+    return tr.scale * (0.5 * jnp.sum(A * E) * value + change)
 
 
 def _hfb_2body_density_one(tr: HFBTransition, V: Array) -> Array:
@@ -1808,6 +1836,7 @@ __all__ = [
     "boson_transition_quartic_diag",
     "coherent_transition_moments",
     "hfb_1body",
+    "hfb_1body_squared",
     "hfb_2body_density",
     "hfb_from_thouless",
     "hfb_transition",

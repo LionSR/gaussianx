@@ -42,12 +42,22 @@ COLUMNS = (
 stiffness = jax.jit(two.density_stiffness)
 
 
+def is_uniform(name):
+    return name[0] == "u"
+
+
 def anchor(size):
     """Mixed and uniform roots at g = 5, T = 0.2 for both fillings."""
     model = holstein.nearest_neighbor((size, size), 10.0, G_TOP)
     mixed, uniform = seeds(model)
     return model, {
-        name: branch.root(mixed if name[0] == "o" else uniform, model, T0, nu)[0]
+        name: branch.root(
+            uniform if is_uniform(name) else mixed,
+            model,
+            T0,
+            nu,
+            uniform=is_uniform(name),
+        )[0]
         for name, nu in FAMILIES.items()
     }
 
@@ -55,7 +65,9 @@ def anchor(size):
 def move(roots, model, T, to):
     """Continue the four families independently along a segment in (g, T)."""
     return {
-        name: branch.follow(x, model, T, FAMILIES[name], to)[0]
+        name: branch.follow(
+            x, model, T, FAMILIES[name], to, uniform=is_uniform(name)
+        )[0]
         for name, x in roots.items()
     }
 
@@ -84,12 +96,9 @@ def increment(at, g):
 
 
 def checkerboard(x, row, model, T):
-    """Inverse staggered response ∂b/∂r of a uniform root at its own densities."""
-    # Near the soft point rounding leaves a staggered density of order 1e-11.
-    density = row["filling"] + row["rho_s"] * jnp.array([1.0, -1.0])
-    K, errors, ok = jax.device_get(
-        stiffness(x[0], model, T, jnp.full(2, x[1]), density)
-    )
+    """Inverse staggered response ∂b/∂r of a uniform root at its own density."""
+    mu, density = jnp.full(2, x[1]), jnp.full(2, row["filling"])
+    K, errors, ok = jax.device_get(stiffness(x[0], model, T, mu, density))
     if not ok.all():
         raise RuntimeError(f"Invalid tangent at g={model.g} {T=}: {errors=}")
     return float(K[1, 1])
@@ -160,10 +169,15 @@ class Cut:
             start, model = self.nodes[i][name][0], self.at_coupling(self.couplings[i])
             try:
                 x, _, row = branch.follow(
-                    start, model, self.T, FAMILIES[name], (g, self.T)
+                    start,
+                    model,
+                    self.T,
+                    FAMILIES[name],
+                    (g, self.T),
+                    uniform=is_uniform(name),
                 )
             except RuntimeError:
-                if name[0] != "o":
+                if is_uniform(name):
                     raise
                 # Newton stalls where an ordered family merges into the uniform
                 # one. Record the loss and use the uniform root from there on.
