@@ -364,16 +364,11 @@ def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
 
 
 @pytest.mark.slow
-def test_pytree_vmap_and_lowrank_lattice_execution():
-    """MultiGaussianWavefunction is a valid JAX PyTree and low-rank lattice sVMG runs under jit(vmap)."""
+def test_low_rank_lattice_trajectories_and_update_limits():
+    """Trajectories of low-rank states on a plaquette stay normalized, and the update limits act once tightened."""
     with jax.enable_x64():
         spec = vt.DrivenBoseHubbardSpec.square_2d(2, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
         st0 = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
-
-        # PyTree round-trip
-        leaves, treedef = jax.tree.flatten(st0)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st0, rebuilt))
 
         # jit(vmap) over 4 PRNG keys
         keys = jax.random.split(jax.random.PRNGKey(42), 4)
@@ -419,16 +414,16 @@ def test_pytree_vmap_and_lowrank_lattice_execution():
         assert bool(jnp.all(jnp.isfinite(tight))) and float(jnp.max(jnp.abs(tight - default))) > 1e-3
 
 
-def test_twa_reference_vmaps_over_drive_strength():
-    """The truncated Wigner reference traced over `spec.F` reproduces the per-drive calls."""
+def test_truncated_wigner_vacuum_of_the_antisymmetric_mode():
+    r"""Without interaction at any drive, and without drive at any interaction, $a_\pi$ relaxes to the vacuum."""
     with jax.enable_x64():
         base = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
-        Fs = jnp.asarray([1.5, 4.5])
-        twa_keys = jax.random.split(jax.random.PRNGKey(4), 2 * 8).reshape((2, 8, -1))
 
-        def twa(F, ks):
-            return vt.twa_dimer_steady(dataclasses.replace(base, F=F), n_steps=200, burn_in=50, keys=ks)["n_pi"]
+        def steady(F, U, keys):
+            spec = dataclasses.replace(base, F=F, U=U)
+            return vt.twa_dimer_steady(spec, dt=0.01, n_steps=2000, burn_in=500, keys=keys)
 
-        twa_batch = jax.vmap(twa)(Fs, twa_keys)
-        for i, F in enumerate(Fs):
-            np.testing.assert_allclose(twa_batch[i], twa(float(F), twa_keys[i]), rtol=1e-11)
+        keys = jax.random.split(jax.random.PRNGKey(4), (2, 1024))
+        out = jax.vmap(steady)(jnp.array([3.0, 0.0]), jnp.array([0.0, 2.0]), keys)
+        assert bool(jnp.all(out["n_pi_se"] < 0.01))
+        assert bool(jnp.all(jnp.abs(out["n_pi"]) < 4.0 * out["n_pi_se"]))

@@ -73,7 +73,7 @@ measurements:
 notes:
   - id: note-use-the-couplings-shown-in-the-four-panels-of-fig-6
     note: Use the couplings shown in the four panels of Fig. 6
-    tags: [s3, c4, parameters]
+    tags: [s2, c4, parameters]
     refs: [fig6, eq45]
     body: |-
       [Section III.D][seciiid] of [arXiv:1904.00932](https://arxiv.org/abs/1904.00932) describes two panels (6a and 6b) at couplings $g = 0.2$ and $g = 0.4$, quoting $\tilde{\varepsilon}_d \approx -0.40, -0.06$ and $\alpha \approx 0.02, 0.08$. The published figure `SFwithphonon.pdf` instead shows four panels (a)–(d) labeled $g = 0.3$ (a, b) and $g = 0.8$ (c, d). Evaluating [Eq. (45)][eq45] at $g = 0.3$ and $g = 0.8$ places every peak, asymmetric Hubbard sideband, and 1-phonon shake-off in `SFwithphonon.pdf` within $0.035$ of the published position, reproduces the peak heights of panels (c, d) within $4\%$ (the Kondo peak of panel (a) comes out $11\%$ higher, $5.40$ against $4.87$), and matches the lifted empty-dot resonance at $\omega \approx +1.80$, which comes from $\tilde{\varepsilon}_d - \Delta_R^{\mathsf{T}} G_\lambda$.
@@ -92,7 +92,7 @@ notes:
 
   - id: note-read-the-horizontal-axis-in-fig-12cd-as-bias-voltage
     note: Read the horizontal axis in Fig. 12(c–d) as bias voltage
-    tags: [s2, c3, labels]
+    tags: [s1, c3, labels]
     refs: [fig12]
     body: |-
       In published `RTMtb.pdf`, panels (c) and (d) show horizontal ticks `0, 50, 100` with the label `t`, yet [Appendix E][appe] states *"The transport electron number $N_{\mathrm{tran}}$ as a function of $V_0$ is shown in Figs. [12c][fig12] and 12d."* The vertices of the published curves sit at integer positions 1 to 101 of that axis, so the curves are $N_{\mathrm{tran}}(V_0)$ on the grid $V_0 = 0, 0.02, \dots, 2$, plotted against the array index with a copied `t` label. We accordingly read $V_0 = (\text{index} - 1)/50$ and restore the physical horizontal axis $V_0 \in [0, 2]$ in our figure.

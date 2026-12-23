@@ -2,7 +2,7 @@ r"""Optional `lrux` low-rank Slater determinant and Pfaffian incremental updates
 
 Delegates all Sherman--Morrison--Woodbury matrix algebra directly to the
 external `lrux` package (`gaussianx[vmc]`, deferred import only) and all
-initial/refresh dense factorizations to `fermix` via :mod:`gaussianx.gaussian.pfaffian`.
+initial/refresh dense factorizations to :mod:`gaussianx.gaussian.pfaffian`.
 Never hand-rolls low-rank determinant or Pfaffian inverse updates inside
 `gaussianx`.
 
@@ -44,12 +44,14 @@ refreshing the affected inverse via :func:`init_slater_cache` /
 
 from __future__ import annotations
 
+import functools
 from typing import Any, NamedTuple
 
+import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .pfaffian import _fermix_det, _fermix_pf
+from .pfaffian import _fermix_det, _fermix_path, _raw_pf, permutation_parity
 
 
 # ---------------------------------------------------------------------------
@@ -72,22 +74,6 @@ def _require_lrux() -> Any:
 # ---------------------------------------------------------------------------
 # Exact canonical fermionic permutation parity helpers (pure JAX)
 # ---------------------------------------------------------------------------
-
-
-def permutation_parity(occ: Array) -> Array:
-    r"""Return canonical sorting sign $\sigma(\text{occ}) \in \{-1, +1\}$ for distinct mode indices.
-
-    Equals $\det(P)$ where $P$ sorts `occ` into strictly ascending order, so
-    $\det(W[\mathrm{sort}(\text{occ}), :]) = \sigma(\text{occ})\det(W[\text{occ}, :])$
-    and $\mathrm{Pf}(F[\mathrm{sort}(\text{occ}), \mathrm{sort}(\text{occ})]) =
-    \sigma(\text{occ})\mathrm{Pf}(F[\text{occ}, \text{occ}])$.
-    """
-    occ_i = jnp.asarray(occ, dtype=jnp.int32)
-    n = occ_i.shape[-1]
-    idx = jnp.arange(n, dtype=jnp.int32)
-    upper = idx[:, None] < idx[None, :]
-    inversions = jnp.sum(upper & (occ_i[..., :, None] > occ_i[..., None, :]), axis=(-2, -1))
-    return jnp.where((inversions & 1) == 0, 1.0, -1.0)
 
 
 def single_hop_parity(occ: Array, slot: Array, new_mode: Array) -> Array:
@@ -119,11 +105,18 @@ def multi_hop_parity(occ: Array, slots: Array, new_modes: Array) -> Array:
     return permutation_parity(occ_i) * permutation_parity(new_occ)
 
 
-def _hop(update, args, cache, slots, new_modes, parity, return_update):
-    """Signed ratio of the `lrux` update `update(cache.inv, *args)`, with the updated cache if `return_update`."""
+@functools.partial(jax.jit, static_argnums=0, static_argnames="return_update")
+def _lrux_call(name: str, inv: Array, *args, return_update: bool):
+    """`lrux.<name>(inv, *args)`, whose small determinants and Pfaffians come from `fermix`."""
+    with _fermix_path():
+        return getattr(_require_lrux(), name)(inv, *args, return_update=return_update)
+
+
+def _hop(name, args, cache, slots, new_modes, parity, return_update):
+    """Signed ratio of the update `lrux.<name>(cache.inv, *args)`, with the updated cache if `return_update`."""
     if not return_update:
-        return parity * update(cache.inv, *args, return_update=False)
-    raw_ratio, inv = update(cache.inv, *args, return_update=True)
+        return parity * _lrux_call(name, cache.inv, *args, return_update=False)
+    raw_ratio, inv = _lrux_call(name, cache.inv, *args, return_update=True)
     ratio = parity * raw_ratio
     occ = cache.occ.at[slots].set(new_modes)
     return ratio, type(cache)(occ=occ, inv=inv, amp=cache.amp * ratio, sign=cache.sign * parity)
@@ -179,14 +172,13 @@ def slater_hop_ratio(
     Replaces occupied mode `cache.occ[slot]` with unoccupied `new_mode`.
     When `return_update=True`, also returns the updated :class:`SlaterCache`.
     """
-    lrux = _require_lrux()
     s = jnp.asarray(slot, dtype=jnp.int32)
     m = jnp.asarray(new_mode, dtype=jnp.int32)
     old_mode = cache.occ[s]
     delta = orbitals[m] - orbitals[old_mode]
     parity = single_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    return _hop(lrux.det_lru, (delta, s), cache, s, m, parity, return_update)
+    return _hop("det_lru", (delta, s), cache, s, m, parity, return_update)
 
 
 def slater_k_hop_ratio(
@@ -198,14 +190,13 @@ def slater_k_hop_ratio(
     return_update: bool = False,
 ) -> Array | tuple[Array, SlaterCache]:
     r"""Canonical signed ratio $\Psi(I')/\Psi(I)$ for a simultaneous $k$-particle Slater hop via `lrux.det_lru`."""
-    lrux = _require_lrux()
     s = jnp.atleast_1d(jnp.asarray(slots, dtype=jnp.int32))
     m = jnp.atleast_1d(jnp.asarray(new_modes, dtype=jnp.int32))
     # A' - A = sum_r e_{s_r} d_r^T = E D^T -> lrux.det_lru(inv, u=D, v=slots)
     delta_cols = (orbitals[m] - orbitals[cache.occ[s]]).T
     parity = multi_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    return _hop(lrux.det_lru, (delta_cols, s), cache, s, m, parity, return_update)
+    return _hop("det_lru", (delta_cols, s), cache, s, m, parity, return_update)
 
 
 def slater_inverse_residual(orbitals: Array, cache: SlaterCache) -> Array:
@@ -217,7 +208,7 @@ def slater_inverse_residual(orbitals: Array, cache: SlaterCache) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# Pfaffian / Thouless low-rank cache & updates (`fermix.pf` + `lrux.pf_lru`)
+# Pfaffian / Thouless low-rank cache & updates (`lrux.pf_lru`)
 # ---------------------------------------------------------------------------
 
 
@@ -243,12 +234,12 @@ class PfaffianCache(NamedTuple):
 
 
 def init_pfaffian_cache(pairing: Array, occ: Array, *, sort_occ: bool = False) -> PfaffianCache:
-    r"""Initialize a :class:`PfaffianCache` via `fermix.pf(..., return_inv=True)`."""
+    r"""Initialize a :class:`PfaffianCache` from a dense factorization of the occupied minor."""
     occ_i = jnp.asarray(occ, dtype=jnp.int32)
     if sort_occ:
         occ_i = jnp.sort(occ_i)
     minor = pairing[occ_i[:, None], occ_i[None, :]]
-    pf_val, inv = _fermix_pf(minor, return_inv=True)
+    pf_val, inv = _raw_pf(minor, return_inv=True)
     sign = permutation_parity(occ_i).astype(pf_val.real.dtype)
     return PfaffianCache(occ=occ_i, inv=inv, amp=sign * pf_val, sign=sign)
 
@@ -267,7 +258,6 @@ def pfaffian_hop_ratio(
     = A - [d, e_s] J_2 [d, e_s]^{\mathsf{T}}$ with $d_s = 0$ (ordinary transpose
     even for complex pairing matrices).
     """
-    lrux = _require_lrux()
     s = jnp.asarray(slot, dtype=jnp.int32)
     m = jnp.asarray(new_mode, dtype=jnp.int32)
     old_mode = cache.occ[s]
@@ -275,7 +265,7 @@ def pfaffian_hop_ratio(
     delta = jnp.where(jnp.arange(delta.size) == s % delta.size, 0, delta)
     parity = single_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    return _hop(lrux.pf_lru, ((delta, s),), cache, s, m, parity, return_update)
+    return _hop("pf_lru", ((delta, s),), cache, s, m, parity, return_update)
 
 
 def pfaffian_k_hop_ratio(
@@ -292,7 +282,6 @@ def pfaffian_k_hop_ratio(
     = -[D, E] J_{2k} [D, E]^{\mathsf{T}}$ where $E$ holds unit columns `slots`
     and $D \in \mathbb{C}^{n \times k}$ halves the $k\times k$ slot intersection block.
     """
-    lrux = _require_lrux()
     s = jnp.atleast_1d(jnp.asarray(slots, dtype=jnp.int32))
     m = jnp.atleast_1d(jnp.asarray(new_modes, dtype=jnp.int32))
     old_modes = cache.occ[s]
@@ -308,7 +297,7 @@ def pfaffian_k_hop_ratio(
     D = jnp.where(in_slot[:, None], 0, D).at[s, :].add(0.5 * delta_kk)
     parity = multi_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
-    return _hop(lrux.pf_lru, ((D, s),), cache, s, m, parity, return_update)
+    return _hop("pf_lru", ((D, s),), cache, s, m, parity, return_update)
 
 
 def pfaffian_inverse_residual(pairing: Array, cache: PfaffianCache) -> Array:

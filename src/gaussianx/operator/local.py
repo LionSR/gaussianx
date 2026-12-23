@@ -10,6 +10,7 @@ $\mathrm{tr}(O\rho)$. `Connected` and `Hopping` use `gaussianx.vqs.conditional.k
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 import jax
@@ -19,7 +20,7 @@ from jax import Array
 from ..gaussian.fock_slater import single_hop_sign
 from ..vqs.conditional import kernel_ratio
 
-__all__ = ["Connected", "Diagonal", "Dressed", "Hopping", "Kinetic", "Weight", "local_value", "objective"]
+__all__ = ["Connected", "Diagonal", "Dressed", "Hopping", "Kinetic", "Weight", "energy_gradient", "local_value", "objective"]
 
 
 def _operator(cls):
@@ -176,3 +177,34 @@ def objective(state: Any, operators: tuple, x: Array, T: float = 0.0, weights: A
     score = log_p - jax.lax.stop_gradient(log_p)
     energy = weights @ values + weights @ (jax.lax.stop_gradient(values) * score) - mean * (weights @ score)
     return energy - T * state.entropy()
+
+
+@partial(jax.jit, static_argnames="chunk")
+def energy_gradient(state: Any, operators: tuple, x: Any, T: float = 0.0, chunk: int | None = None) -> tuple[Array, Any]:
+    """Local values, and the gradient of E - TS from equally weighted samples, `chunk` of them at a time.
+
+    The result is that of `jax.grad(objective)` for any `chunk`.
+    """
+    n = len(jax.tree.leaves(x)[0])
+    chunk = n if chunk is None else chunk
+    if n % chunk:
+        raise ValueError(f"`chunk` = {chunk} must divide the number of samples, {n}.")
+
+    def total(state, z):
+        values = local_value(operators, state, z)
+        log_p = jax.vmap(state.log_probability)(z).astype(values.real.dtype)
+        weighted = values.real + jax.lax.stop_gradient(values.real) * log_p
+        return (jnp.sum(weighted) / n, jnp.sum(log_p) / n), values
+
+    def add(sums, z):
+        _, pull, values = jax.vjp(lambda s: total(s, z), state, has_aux=True)
+        one, zero = jnp.ones((), values.real.dtype), jnp.zeros((), values.real.dtype)
+        return jax.tree.map(jnp.add, sums, (pull((one, zero))[0], pull((zero, one))[0])), values
+
+    empty = jax.tree.map(jnp.zeros_like, state)
+    batches = jax.tree.map(lambda v: v.reshape(n // chunk, chunk, *v.shape[1:]), x)
+    (first, score), values = jax.lax.scan(add, (empty, empty), batches)
+    values = values.ravel()
+    entropy = jax.grad(lambda s: s.entropy())(state)
+    mean = jnp.mean(values.real)
+    return values, jax.tree.map(lambda a, b, s: a - mean * b - T * s, first, score, entropy)

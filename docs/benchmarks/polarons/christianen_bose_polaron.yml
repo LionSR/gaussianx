@@ -120,7 +120,7 @@ notes:
 
   - id: note-restore-the-factors-in-the-landau-equations-for-figs-912
     note: Restore the factors in the Landau equations for Figs. 9–12
-    tags: [s4, c5, formula]
+    tags: [s1, c5, formula]
     refs: [2306-fig9, 2306-fig10, 2306-fig11, 2306-fig12, 2306-eq44]
     body: |-
       Dimensional analysis of `analytics.tex` and `appendix.tex` implies three modifications, all of which are used in the calculation for Figs. [9][2306-fig9]–[12][2306-fig12]:
@@ -150,7 +150,7 @@ notes:
 
   - id: note-t-matrix-scheme-of-fig-4
     note: T-matrix scheme of Fig. 4
-    tags: [s2, c2, method]
+    tags: [c2, method]
     refs: [1604-fig4]
     parts:
       - role: observation
@@ -165,7 +165,7 @@ notes:
 
   - id: note-read-the-broadening-and-the-dimer-line-from-the-figures
     note: Read the broadening and the dimer line from the figures
-    tags: [missing]
+    tags: [s2, c4, missing]
     refs: [1604-fig1, 1604-fig2]
     body: |-
       - **Broadening.** The captions state that the spectra were broadened without giving a width; we use $\eta = 0.25$, which gives the two peak heights of [Fig. 2(d)][1604-fig2] as `0.751` and `0.211` against `0.751` and `0.207`.

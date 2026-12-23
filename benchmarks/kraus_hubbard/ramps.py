@@ -228,14 +228,12 @@ def compare(data, folder):
         if x[0] > x[-1]:
             x, y = x[::-1], y[::-1]
         q, dx, dy = row["x"], row["dx"], row["dy"]
-        centre = np.interp(q, x, y)
-        neighborhood = np.r_[np.interp([q - dx, q + dx], x, y), y[abs(x - q) <= dx]]
+        centre, lo, hi = kd.interval(q, dx, x, y)
         ref = row["published"]
 
         def overlap(lo, hi):
             return bool(lo <= ref + dy and hi >= ref - dy)
 
-        lo, hi = neighborhood.min(), neighborhood.max()
         entry = dict(
             **row,
             calculated=centre,
@@ -267,10 +265,10 @@ def compare(data, folder):
             ry = data[f"rate_{prefix}_{col}_{t}"]
             if rx[0] > rx[-1]:
                 rx, ry = rx[::-1], ry[::-1]
-            rpts = np.r_[np.interp([q - dx, q + dx], rx, ry), ry[abs(rx - q) <= dx]]
+            rate, rate_lo, rate_hi = kd.interval(q, dx, rx, ry)
             k, dk = (ratio, dratio) if fig == 22 and direction == "fwd" else (1.0, 0.0)
-            rlo, rhi = rpts.min() * (k - dk), rpts.max() * (k + dk)
-            rv = np.interp(q, rx, ry) * k
+            rlo, rhi = rate_lo * (k - dk), rate_hi * (k + dk)
+            rv = rate * k
             entry.update(
                 fixed_rate=rv,
                 fixed_rate_delta=rv - ref,
@@ -279,11 +277,8 @@ def compare(data, folder):
                 fixed_rate_overlap=overlap(rlo, rhi),
             )
         if fig == 22 and direction == "fwd":
-            proj18 = weight18 * np.interp(q, rx, ry)
-            lower18, upper18 = (
-                (weight18 - error18) * rpts.min(),
-                (weight18 + error18) * rpts.max(),
-            )
+            proj18 = weight18 * rate
+            lower18, upper18 = (weight18 - error18) * rate_lo, (weight18 + error18) * rate_hi
             entry.update(
                 from18=proj18,
                 from18_delta=proj18 - ref,

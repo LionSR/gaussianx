@@ -36,7 +36,7 @@ notes:
   - id: note-inset-subtraction
     note: The Fig. 5a inset uses total energy
     refs: [fig5(a)]
-    tags: [convention]
+    tags: [s1, c5, convention]
     sources:
       - file: benchmarks/energy_filter/digitization.md
       - file: benchmarks/energy_filter/published.csv

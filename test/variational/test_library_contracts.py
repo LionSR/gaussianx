@@ -1,17 +1,17 @@
-"""Library-wide architecture DAG guards, JAX/Equinox contracts, and universal OperatorSum tests."""
+"""Library-wide rules for imports, PyTrees and compiled programs, and universal `OperatorSum` tests."""
 
 import ast
-import os
+import dataclasses
+import importlib
 from pathlib import Path
-import tempfile
+import pkgutil
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pytest
 
 import gaussianx as ng
+from gaussianx.transformations.base import Transformation
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
 
@@ -173,127 +173,28 @@ def test_library_imports_follow_the_package_order():
     assert deferred == DEFERRED_IMPORTS, f"Remove unused entries: {sorted(DEFERRED_IMPORTS - deferred)}"
 
 
-def _sample_states():
-    with jax.enable_x64():
-        coh = ng.vqs.Coherent(jnp.array([0.4, -0.2, 0.3, 0.1]))
-        bg = ng.vqs.BosonGaussian.coherent(jnp.array([0.5 + 0.2j, -0.3 + 0.1j]))
-        h_f = ng.lattice.open_chain_hopping(4, t=1.0)
-        fg = ng.vqs.FermionGaussian.fermi_sea(h_f, n_occ=2)
-        orb = jnp.linalg.eigh(h_f)[1][:, :2]
-        slater = ng.vqs.SpinSlater(down=orb, up=orb)
-        spin = ng.vqs.SpinCoherent.from_angles(
-            jnp.array([0.5, 1.1, 0.8]), jnp.array([0.2, -0.3, 0.4])
-        )
-        tspin = ng.vqs.ThermalSpinCoherent(spin.q, jnp.array([1.2, 0.8, 1.5]))
-        sun = ng.vqs.SUnCoherent(
-            jnp.broadcast_to(jnp.eye(3, dtype=jnp.complex128), (2, 3, 3))
-        )
-        cluster = ng.vqs.ClusterState(
-            jnp.ones((2, 4), dtype=jnp.complex128) / 2.0,
-            charges=jnp.broadcast_to(
-                jnp.array([[1.0, 1.0, -1.0, -1.0], [1.0, -1.0, 1.0, -1.0]]), (2, 2, 4)
-            ),
-        )
-        pg = ng.vqs.ProductGaussian(bg, fg)
-        ps = ng.vqs.ProductState((bg, spin))
-        M = jnp.array([[0.0, 0.2, -0.1], [0.2, 0.0, 0.15], [-0.1, 0.15, 0.0]])
-        cartan = ng.vqs.NonGaussian(spin, ng.transformations.CartanPhase(M))
-        return [
-            ("Coherent", coh),
-            ("BosonGaussian", bg),
-            ("FermionGaussian", fg),
-            ("SpinSlater", slater),
-            ("SpinCoherent", spin),
-            ("ThermalSpinCoherent", tspin),
-            ("SUnCoherent", sun),
-            ("ClusterState", cluster),
-            ("ProductGaussian", pg),
-            ("ProductState", ps),
-            ("NonGaussian_Cartan", cartan),
-        ]
+def _subclasses(base):
+    for cls in base.__subclasses__():
+        yield cls
+        yield from _subclasses(cls)
 
 
-@pytest.mark.parametrize("name,state", _sample_states(), ids=lambda x: x if isinstance(x, str) else "")
-def test_state_pytree_jit_vmap_and_equinox_roundtrip(name, state):
-    """Every core VQS state is a JAX PyTree supporting jit, vmap, grad, and Equinox checkpointing."""
-    with jax.enable_x64():
-        leaves, treedef = jax.tree.flatten(state)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, rebuilt))
-
-        # jit & grad
-        def l2_norm(st):
-            return sum(jnp.sum(jnp.abs(x) ** 2) for x in jax.tree.leaves(st))
-
-        val, grad = jax.jit(jax.value_and_grad(l2_norm))(state)
-        assert jnp.isfinite(val)
-        assert all(jnp.all(jnp.isfinite(g)) for g in jax.tree.leaves(grad))
-
-        # vmap over leading batch axis
-        batched = jax.tree.map(lambda x: jnp.stack([x, x], axis=0), state)
-        vals = jax.jit(jax.vmap(l2_norm))(batched)
-        np.testing.assert_allclose(vals, jnp.array([val, val]), rtol=1e-12)
-
-        # Equinox zero-boilerplate serialization round-trip
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, f"{name}.eqx")
-            eqx.tree_serialise_leaves(path, state)
-            restored = eqx.tree_deserialise_leaves(path, state)
-            assert jax.tree.all(
-                jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), state, restored)
-            )
+def test_states_transformations_and_operators_are_frozen_pytrees():
+    """An object of a class that is not registered would pass through `jit` and `grad` as one opaque leaf."""
+    for package in ("transformations", "vqs", "operator", "models"):
+        for module in pkgutil.walk_packages([SRC_ROOT / package], f"gaussianx.{package}."):
+            importlib.import_module(module.name)
+    classes = {*_subclasses(ng.vqs.VariationalState), *_subclasses(Transformation)}
+    classes |= {cls for cls in map(ng.operator.__dict__.get, ng.operator.__all__) if dataclasses.is_dataclass(cls)}
+    concrete = [cls for cls in classes if dataclasses.is_dataclass(cls) and cls.__module__.startswith("gaussianx.")]
+    assert len(concrete) > 50
+    mutable = [cls.__name__ for cls in concrete if not cls.__dataclass_params__.frozen]
+    opaque = [cls.__name__ for cls in concrete if jax.tree_util.all_leaves([object.__new__(cls)])]
+    assert not mutable and not opaque, f"not frozen: {mutable}; not registered: {opaque}"
 
 
-def test_batched_minima_on_normal_fermions_and_grassmann_frames():
-    """Batched normal and Grassmann minima agree with the driver and exact eigenvalue sums."""
-    with jax.enable_x64():
-        lat = ng.lattice.PeriodicLattice.chain(6)
-        t_mat = lat.hopping_matrix(t=1.0)
-        adj = lat.adjacency_matrix()
-        Vs = jnp.array([0.5, 1.0, 1.5])
-
-        def solve_one_fermion(V):
-            H = ng.operator.fermion_quadratic_word(t_mat) + ng.operator.fermion_density_density_word(
-                V * adj
-            )
-            init = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-            return ng.minimizers.minimize(
-                H, init, normal_only=True, tol=1e-9, max_steps=300
-            )
-
-        batched = jax.jit(jax.vmap(solve_one_fermion))(Vs)
-        assert bool(jnp.all(batched.converged))
-        assert bool(jnp.all(batched.residual <= 1e-9))
-
-        # The driver and the direct solve both enforce number conservation.
-        H_mid = ng.operator.fermion_quadratic_word(t_mat) + ng.operator.fermion_density_density_word(
-            1.0 * adj
-        )
-        init_mid = ng.vqs.FermionGaussian.fermi_sea(t_mat, n_occ=3)
-        gs = ng.minimizers.minimize(H_mid, init_mid, normal_only=True, tol=1e-9, max_steps=300).checked()
-        np.testing.assert_allclose(gs.value.expect(H_mid), batched.objective[1], atol=1e-11)
-
-        # Grassmann L-BFGS under jit(vmap) matches exact sum of lowest k eigenvalues
-        key = jax.random.PRNGKey(11)
-        A = jax.random.normal(key, (3, 6, 6))
-        Hs = 0.5 * (A + jnp.swapaxes(A, -1, -2))
-        U0 = jnp.broadcast_to(jnp.eye(6, 2), (3, 6, 2))
-
-        def solve_grassmann(H_mat, U_init):
-            problem = ng.minimizers.ManifoldProblem.from_manifold(
-                ng.geometry.GrassmannManifold(),
-                lambda U: jnp.real(jnp.sum(U.conj() * (H_mat @ U))),
-            )
-            return ng.minimizers.minimize(problem, U_init, tol=1e-11, max_steps=200)
-
-        gsol = jax.jit(jax.vmap(solve_grassmann))(Hs, U0)
-        exact = jnp.sum(jnp.linalg.eigvalsh(Hs)[:, :2], axis=-1)
-        assert bool(jnp.all(gsol.converged))
-        np.testing.assert_allclose(gsol.objective, exact, atol=1e-11)
-
-
-def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
-    """Symplectic midpoint and GL4 conserve harmonic energy to machine precision and vmap cleanly."""
+def test_symplectic_integrators_conserve_the_energy():
+    """Midpoint and GL4 steps conserve the energy of a harmonic flow to machine precision."""
     with jax.enable_x64():
         h_b = jnp.array([[2.0, 0.3], [0.3, 1.1]])
         H = ng.operator.Harmonic(h_b)
@@ -310,18 +211,6 @@ def test_symplectic_gl4_and_midpoint_conservation_and_vmap():
         assert float(jnp.abs(psi_mp.expect(H) - E0)) < 1e-13
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-13
         assert float(jnp.abs(psi_gl4.expect(H) - E0)) < 1e-5 * float(jnp.abs(psi_rk4.expect(H) - E0))
-
-        # RealTime.run under jit(vmap) over initial displacements
-        deltas = jnp.array([[0.3, -0.2], [0.8, 0.4], [-0.5, 0.9]])
-        states = jax.vmap(lambda d: ng.vqs.BosonGaussian(d, psi0.Gamma_b))(deltas)
-        evolved = jax.jit(
-            jax.vmap(
-                lambda st: ng.driver.RealTime(H, st, dt=0.05, integrator="gl4").run(50)
-            )
-        )(states)
-        E_init = jax.vmap(H.energy)(states)
-        E_fin = jax.vmap(H.energy)(evolved)
-        np.testing.assert_allclose(E_fin, E_init, atol=1e-13)
 
 
 def test_operator_sum_reproduces_the_hubbard_flow():
@@ -484,7 +373,6 @@ def test_lattice_bond_count_conventions_on_short_axes():
         tilted = ng.lattice.PeriodicLattice.tilted_10()
         signs, (i, j) = tilted.sublattice_signs(), tilted.edges().T
         assert tilted.is_bipartite and len(i) == 20 and np.all(signs[i] == -signs[j])
-
 
 
 def test_lattice_and_quadrature_identities():

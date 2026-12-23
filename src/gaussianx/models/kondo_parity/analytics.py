@@ -201,6 +201,19 @@ def extract_kondo_length(chi_folded: Array | np.ndarray, f: float = 0.05) -> flo
     return float(np.interp(-f, -frac_rem, even_sites))
 
 
+def kondo_cloud_radius(
+    chi: Array | np.ndarray, r_squared: np.ndarray, weights: float | np.ndarray = 1.0
+) -> float:
+    r"""Radius $\xi = \big(\sum_j |\chi_j|\, r_j^2 / \sum_j |\chi_j|\big)^{1/2}$ of the Kondo cloud (`2501.05562` Eq. 17).
+
+    `r_squared` holds the squared distances to the impurity. `weights` counts the sites that each
+    entry stands for, such as `D4SquareGeometry.w_orb`. Without correlations the radius is NaN.
+    """
+    w = weights * np.abs(np.asarray(chi))
+    total = np.sum(w)
+    return math.sqrt(np.sum(w * r_squared) / total) if total > 1e-14 else math.nan
+
+
 def harmonic_dc_ac(
     t: Array | np.ndarray, curr: Array | np.ndarray, V: float
 ) -> tuple[float, float]:

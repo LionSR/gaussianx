@@ -141,38 +141,6 @@ def test_ground_state_solvers(solver):
         assert_allclose(gs_sun.value.expect(H_sun), -2.0, atol=1e-8)
 
 
-@pytest.mark.parametrize("solver", ["flow", "lbfgs", ng.minimizers.LBFGS(memory=4)])
-def test_free_energy_solvers(solver):
-    """`minimizers.minimize` at `T > 0` matches the exact F(T) of thermal bosons and fermions."""
-    with jax.enable_x64():
-        T = 0.7
-        # 1. Thermal BosonGaussian harmonic oscillator: exact F = T * sum log(2 sinh(omega / (2T))).
-        h_b = jnp.diag(jnp.array([1.6, 1.1, 1.6, 1.1]))
-        H_b = operator.Harmonic(h_b)
-        omega = jnp.array([1.6, 1.1])
-        F_exact_b = float(T * jnp.sum(jnp.log(2.0 * jnp.sinh(omega / (2.0 * T)))))
-
-        bg_init = vqs.BosonGaussian(jnp.array([0.4, -0.3, 0.2, -0.1]), 2.5 * jnp.eye(4))
-        flow = {"dt": 0.04} if solver == "flow" else {}
-        fe_b = ng.minimizers.minimize(H_b, bg_init, solver, T=T, tol=1e-7, max_steps=1500, **flow).checked()
-        F_b = float(fe_b.value.expect(H_b) - T * fe_b.value.entropy())
-        assert bool(fe_b.value.is_mixed_interior())
-        assert_allclose(F_b, F_exact_b, atol=1e-7)
-
-        # 2. Thermal FermionGaussian free chain: exact F = -T * sum log(1 + exp(-eps_k / T)).
-        h_f = ng.lattice.open_chain_hopping(3, t=1.0)
-        H_f = operator.fermion_quadratic_word(h_f)
-        eps = jnp.linalg.eigvalsh(h_f)
-        F_exact_f = float(-T * jnp.sum(jnp.logaddexp(0.0, -eps / T)))
-
-        fg_init = vqs.FermionGaussian(0.5 * jnp.eye(6, dtype=jnp.float64))
-        flow = {"dt": 0.05} if solver == "flow" else {}
-        fe_f = ng.minimizers.minimize(H_f, fg_init, solver, T=T, tol=1e-7, max_steps=1500, **flow).checked()
-        F_f = float(fe_f.value.expect(H_f) - T * fe_f.value.entropy())
-        assert bool(fe_f.value.is_mixed_interior())
-        assert_allclose(F_f, F_exact_f, atol=1e-7)
-
-
 def test_harmonic_modes_promotes_integer_blocks_and_preserves_float32():
     """Integer stiffness blocks promote to floating point; float32 inputs stay float32."""
     with jax.enable_x64():

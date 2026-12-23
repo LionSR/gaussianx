@@ -140,9 +140,29 @@ def _rotation_2x2_jvp(primals, tangents):
     return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
 
 
+def _eigh(A: Array) -> tuple[Array, Array]:
+    """`jnp.linalg.eigh`, repeated for matrices of a batch that a GPU returns as NaN in single precision.
+
+    With JAX 0.12.1 this happened for about one matrix in 40000 of a sampled lattice model, always the same
+    ones. They succeed in reversed order and with a shift. The second decomposition runs only if needed,
+    except under `vmap`, where both are always computed.
+    """
+    e, U = jnp.linalg.eigh(A)
+    if jax.default_backend() != "gpu" or e.dtype != jnp.float32:
+        return e, U
+    failed = jnp.isnan(e[..., 0])
+
+    def again():
+        shift = jnp.asarray(0.3, e.dtype)
+        e2, U2 = jnp.linalg.eigh(A[..., ::-1, ::-1] - shift * jnp.eye(A.shape[-1], dtype=A.dtype))
+        return jnp.where(failed[..., None], e2 + shift, e), jnp.where(failed[..., None, None], U2[..., ::-1, :], U)
+
+    return jax.lax.cond(jnp.any(failed), again, lambda: (e, U))
+
+
 def _eigh_fast(A: Array) -> tuple[Array, Array]:
-    """`jnp.linalg.eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
-    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else jnp.linalg.eigh)(A)
+    """`_eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
+    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else _eigh)(A)
 
 
 def _divided_differences(values, gap, near, limit):
@@ -178,7 +198,7 @@ def _project_columns(U, rank, cols):
 
 @partial(jax.custom_jvp, nondiff_argnums=(2,))
 def _lowest_projector(A, rank, cols):
-    _, U = jnp.linalg.eigh(A)
+    _, U = _eigh(A)
     return _project_columns(U, rank, cols)
 
 
@@ -186,7 +206,7 @@ def _lowest_projector(A, rank, cols):
 def _lowest_projector_jvp(cols, primals, tangents):
     A, rank = primals
     dA, _ = tangents
-    e, U = jnp.linalg.eigh(A)
+    e, U = _eigh(A)
     p = (jnp.arange(e.shape[-1]) < rank).astype(e.dtype)
     gap = e[..., :, None] - e[..., None, :]
     # An arbitrarily small nonzero gap can separate the two subspaces.

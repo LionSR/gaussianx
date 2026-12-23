@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import math
-import os
-import tempfile
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -17,24 +14,10 @@ from gaussianx.models import gfpeps
 from gaussianx.vqs import GaussianFPEPS
 
 
-def test_gfpeps_pytree_jit_vmap_grad_equinox_and_manifold():
-    """GaussianFPEPS is a smooth JAX PyTree supporting jit, vmap, grad at singular points, Equinox IO, and SO(2n) retraction."""
+def test_gradient_at_the_band_touching_point_and_retraction():
+    """The gradient is finite where the bands touch, and steps along it keep the tensor pure and antisymmetric."""
     with jax.enable_x64():
         st = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
-
-        # PyTree flatten / unflatten
-        leaves, treedef = jax.tree.flatten(st)
-        rebuilt = jax.tree.unflatten(treedef, leaves)
-        assert jax.tree.all(jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st, rebuilt))
-
-        # Equinox serialization roundtrip
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "gfpeps.eqx")
-            eqx.tree_serialise_leaves(path, st)
-            restored = eqx.tree_deserialise_leaves(path, st)
-            assert jax.tree.all(
-                jax.tree.map(lambda a, b: jnp.allclose(a, b, atol=0.0), st, restored)
-            )
 
         # Smooth jit + grad right on top of the singular band-touching point k=(0, 0)
         def singular_loss(state: GaussianFPEPS):
@@ -45,13 +28,6 @@ def test_gfpeps_pytree_jit_vmap_grad_equinox_and_manifold():
         val, grad = jax.jit(jax.value_and_grad(singular_loss))(st)
         assert jnp.isfinite(val)
         assert bool(jnp.all(jnp.isfinite(grad.M)))
-
-        # vmap over leading batch axis
-        st2 = gfpeps.wahl_chiral_superconductor_gfpeps(0.35)
-        batched = jax.tree.map(lambda a, b: jnp.stack([a, b], axis=0), st, st2)
-        vals = jax.jit(jax.vmap(singular_loss))(batched)
-        np.testing.assert_allclose(vals[0], val, rtol=1e-12)
-        np.testing.assert_allclose(vals[1], singular_loss(st2), rtol=1e-12)
 
         # Manifold retraction and Cayley geodesic preserve antisymmetry & purity M^2 = -I
         rgrad = st.riemannian_grad(grad)

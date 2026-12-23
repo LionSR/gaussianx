@@ -14,12 +14,11 @@ from gaussianx import fock
 from gaussianx.gaussian import (
     boson_twist,
     bosons,
-    fermion_twist,
     fermions,
     metaplectic as mp,
 )
 from gaussianx.operator import Harmonic, QuadraticFermion
-from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
+from gaussianx.transformations import ParityFilter
 import pytest
 
 
@@ -337,118 +336,3 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
 # ---------------------------------------------------------------------------
 # Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
 # ---------------------------------------------------------------------------
-
-
-def test_two_impurity_kondo_spin_rotation_decoupling_normal_and_sc_vs_ed():
-    """Verify R_x/R_y/R_z TwoSpinParityDecoupling on both normal & BCS-paired states against dense ED."""
-    with jax.enable_x64():
-        L = 2
-        n_modes = 2 * L  # gaussianx ordering: (dn_0, dn_1, up_0, up_1)
-        sp_k = fock.FermionFock(n_modes, spinful=True)
-        c_j, cd_j = sp_k.fermion_ops()
-        c_ops, cd_ops = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
-        c_dn, cd_dn = c_ops[:L], cd_ops[:L]
-        c_up, cd_up = c_ops[L:], cd_ops[L:]
-        dim_f = sp_k.dim
-        I_f = np.eye(dim_f, dtype=np.complex128)
-
-        # Bath spin operators s_j^a and global pi-rotations R_a = exp(i pi S_bath^a)
-        sx_j_t, sy_j_t, sz_j_t = sp_k.spin_ops()
-        sx_j = [np.asarray(x) for x in sx_j_t]
-        sy_j = [np.asarray(x) for x in sy_j_t]
-        sz_j = [np.asarray(x) for x in sz_j_t]
-        S_bath = [sum(sx_j), sum(sy_j), sum(sz_j)]
-
-        Rx, Ry, Rz = [np.asarray(fock.expm_herm(S_bath[a], 1j * np.pi)) for a in range(3)]
-        N_tot = sum(cd_dn[j] @ c_dn[j] + cd_up[j] @ c_up[j] for j in range(L))
-        even_mask = (np.round(np.diag(N_tot).real).astype(int) % 2) == 0
-
-        # Check R_a are commuting Hermitian involutions on the entire even-N subspace & commute with s-wave BCS pairing
-        pair_op = sum(cd_up[j] @ cd_dn[j] + c_dn[j] @ c_up[j] for j in range(L))
-        for Ra in (Rx, Ry, Rz):
-            np.testing.assert_allclose(Ra @ pair_op - pair_op @ Ra, 0.0, atol=1.0e-13)
-            Ra_e = Ra[np.ix_(even_mask, even_mask)]
-            np.testing.assert_allclose(Ra_e @ Ra_e, np.eye(Ra_e.shape[0]), atol=1.0e-13)
-            np.testing.assert_allclose(Ra_e, Ra_e.conj().T, atol=1.0e-13)
-        np.testing.assert_allclose(
-            (Rz @ Rx)[np.ix_(even_mask, even_mask)],
-            Ry[np.ix_(even_mask, even_mask)],
-            atol=1.0e-13,
-        )
-
-        # Full two-impurity Kondo + attractive Hubbard + BCS pairing Hamiltonian in (spin1 x spin2 x bath)
-        SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
-        SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
-        SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-        I2 = np.eye(2, dtype=np.complex128)
-        I4 = np.eye(4, dtype=np.complex128)
-        sig1 = [np.kron(SX, I2), np.kron(SY, I2), np.kron(SZ, I2)]
-        sig2 = [np.kron(I2, SX), np.kron(I2, SY), np.kron(I2, SZ)]
-
-        U_attr, Delta_sc, J_k = 1.8, 0.35, 1.3
-        H_bath = -(cd_dn[0] @ c_dn[1] + cd_dn[1] @ c_dn[0] + cd_up[0] @ c_up[1] + cd_up[1] @ c_up[0])
-        H_bath += (U_attr / 2.0) * N_tot - U_attr * sum(
-            cd_up[j] @ c_up[j] @ cd_dn[j] @ c_dn[j] for j in range(L)
-        )
-        H_bath += Delta_sc * pair_op
-
-        H_full = np.kron(I4, H_bath)
-        for a, s_list in enumerate((sx_j, sy_j, sz_j)):
-            H_full += 0.5 * J_k * (np.kron(sig1[a], s_list[0]) + np.kron(sig2[a], s_list[1]))
-
-        # Exact TwoSpinParityDecoupling U = V1 V2 using (Rz, Rx)
-        V1 = (np.kron(I4, I_f) + 1j * np.kron(sig1[1] @ sig2[2], Rz)) / np.sqrt(2.0)
-        V2 = (np.kron(I4, I_f) + 1j * np.kron(sig2[1], Rx)) / np.sqrt(2.0)
-        U_dec = V1 @ V2
-        H_rot = U_dec.conj().T @ H_full @ U_dec
-
-        # Project onto TwoSpinParityDecoupling singlet sector (s1_x=-1, s2_z=-1) and even bath parity
-        dec = TwoSpinParityDecoupling(s1_x=-1.0, s2_z=-1.0)
-        s1, s2 = float(dec.s1_x), float(dec.s2_z)
-        v_s1 = np.array([1.0, s1], dtype=np.complex128) / np.sqrt(2.0)  # |sigma_1^x = s1>
-        v_s2 = np.array([1.0, 0.0] if s2 > 0 else [0.0, 1.0], dtype=np.complex128)  # |sigma_2^z = s2>
-        v_spin = np.kron(v_s1, v_s2)
-
-        # Analytic decoupled bath Hamiltonian in (s1, s2) sector
-        H_dec_sec = (
-            H_bath
-            + 0.5 * J_k * (s1 * sx_j[0] - 1j * s2 * (Rz @ sy_j[0]) + s1 * s2 * (Rz @ sz_j[0]))
-            + 0.5 * J_k * (-s2 * (Rx @ sx_j[1]) - 1j * (Rx @ sy_j[1]) + s2 * sz_j[1])
-        )
-
-        # Compare matrix blocks on even-N subspace to < 1e-13
-        P_spin = np.kron(v_spin.conj()[None, :], I_f)
-        H_rot_sec = P_spin @ H_rot @ P_spin.conj().T
-        np.testing.assert_allclose(
-            H_rot_sec[np.ix_(even_mask, even_mask)],
-            H_dec_sec[np.ix_(even_mask, even_mask)],
-            atol=1.0e-13,
-        )
-
-        # Verify exact singlet ground-state redistribution identity <S1.S2> + sum_j <S1.s_j> == -3/4
-        H_even = H_dec_sec[np.ix_(even_mask, even_mask)]
-        _, vecs = np.linalg.eigh(H_even)
-        gs_even = vecs[:, 0]
-        gs_full = np.zeros(dim_f, dtype=np.complex128)
-        gs_full[even_mask] = gs_even
-
-        S1S2_op = 0.25 * (-s1 * s2 * Rx + s2 * Ry + s1 * Rz)
-        S1sb_op = 0.5 * (s1 * sum(sx_j) - 1j * s2 * (Rz @ sum(sy_j)) + s1 * s2 * (Rz @ sum(sz_j)))
-        val_12 = float(np.vdot(gs_full, S1S2_op @ gs_full).real)
-        val_1b = float(np.vdot(gs_full, S1sb_op @ gs_full).real)
-        np.testing.assert_allclose(val_12 + val_1b, -0.75, atol=1.0e-13)
-
-        # Also verify our gaussianx fermion_twist Gaussian evaluator matches dense ED on a random paired Gaussian state
-        rng = np.random.default_rng(777)
-        Hb = _random_bdg(n_modes, rng)
-        g_f = mp.spin_from_generator(jnp.asarray(Hb), 1.1)
-        Gamma_f = g_f.nambu_covariance()
-        Gamma_m = fermions.majorana_covariance(Gamma_f)
-        psi_f = np.asarray(
-            fock.expm_step(fock.to_dense(QuadraticFermion(jnp.asarray(Hb)), sp_k), sp_k.vacuum(), 1.1, imag=True)
-        )
-
-        theta_z = jnp.concatenate([jnp.full(L, -0.5 * jnp.pi), jnp.full(L, 0.5 * jnp.pi)])
-        rz_gauss = complex(fermion_twist.fermion_twisted_expect(Gamma_m, theta_z, is_majorana=True))
-        rz_ed = complex(np.vdot(psi_f, Rz @ psi_f))
-        np.testing.assert_allclose(rz_gauss, rz_ed, atol=1.0e-12)

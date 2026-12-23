@@ -11,15 +11,10 @@ from gaussianx.models import dicke_ising as di
 from gaussianx.models.ising import OpenIsingChain
 
 
-def test_dicke_model_pytree_and_analytical_boundaries():
-    """Verify PyTree round-trip, exact MFT observables, and analytical phase boundaries."""
+def test_mean_field_observables_and_phase_boundaries():
+    """Mean-field observables and critical couplings against their closed forms."""
     with jax.enable_x64():
         m = di.DickeIsingModel(n_sites=10, g=0.8, J=-0.3, omega=1.0, eps=1.0, pbc=True)
-        leaves, treedef = jax.tree.flatten(m)
-        m2 = jax.tree.unflatten(treedef, leaves)
-        assert m2.n_sites == 10 and m2.pbc is True
-        np.testing.assert_allclose(float(m2.g), 0.8)
-        np.testing.assert_allclose(float(m2.J), -0.3)
         assert len(m.bonds) == 10
 
         # Exact MFT observables at g = 0.25 (normal) and g = 0.8 (superradiant)

@@ -117,7 +117,6 @@ def test_savefig(tmp_path):
 
 
 def test_arrays_round_trip(tmp_path):
-    np = pytest.importorskip("numpy")
     xr = pytest.importorskip("xarray")
     pytest.importorskip("netCDF4")
     rng = np.random.default_rng(0)

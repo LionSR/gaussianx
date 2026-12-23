@@ -92,7 +92,7 @@ notes:
 
   - id: note-compare-squared-frequencies-and-check-the-stiffness-in-fig-1b
     note: Compare squared frequencies and check the stiffness in Fig. 1(b)
-    tags: [s4, c4, inferred, parameters, convention]
+    tags: [s2, c4, inferred, parameters, convention]
     refs: [fig1(b), eqs13, eqs4]
     body: |-
       At $\xi=3$, the frequency from [Eq. (S13)][eqs13] with $K=I+2\beta L$ reaches $91.67$, whose square is $8403$, whereas the published graph reaches about $4200$. Because [Eq. (S4)][eqs4] lists $c_{x,y}=1$ and $c_z=-2$, borrowing the transverse coefficient $c_{x,y}=1$ for this comparison gives $64.82$ for the frequency and $4202$ for its square.
@@ -121,21 +121,21 @@ notes:
 
   - id: note-compare-both-stiffness-coefficients-for-fig-s1
     note: Compare both stiffness coefficients for Fig. S1
-    tags: [s3, c3, parameters]
+    tags: [s2, c3, parameters]
     refs: [figs1, eqs4]
     body: |-
       At $\log_{10}\beta_{x,y} = -1$, evaluating [Eq. (S4)][eqs4] literally ($K = I + \beta L$) gives $J(5)/J(1) = 0.0137$ and $J(10)/J(1) = 0.00156$, whereas doubling the off-diagonal stiffness ($K = I + 2\beta L$) gives $J(5)/J(1) = 0.0208$ and $J(10)/J(1) = 0.00223$, matching the upper green dotted line in printed [Fig. S1][figs1]. Accordingly, `plot_2108_figures.py` plots both the $\beta$ and $2\beta$ curves at $\log_{10}\beta_{x,y} = -1$ and uses the doubled stiffness $2\beta$ for the $\log_{10}\beta_{x,y} = -2$ and $-3$ curves.
 
   - id: note-read-the-stiffness-label-in-fig-s3-as-a-logarithm
     note: Read the stiffness label in Fig. S3 as a logarithm
-    tags: [s2, c4, labels]
+    tags: [s1, c4, labels]
     refs: [figs3]
     body: |-
       The printed caption writes $\beta = \pm 3.0$ instead of $\xi = \log_{10}\beta = \pm 3.0$, so the stiffness is set from the logarithmic values.
 
   - id: note-energy-offsets-in-fig-s3
     note: Energy offsets in Fig. S3
-    tags: [s2, c3, parameters, convergence]
+    tags: [c3, parameters, convergence]
     refs: [figs3]
     question:
       id: ion-energy-offsets
@@ -152,14 +152,14 @@ notes:
 
   - id: note-check-the-normalization-and-competing-states-in-fig-s5
     note: Check the normalization and competing states in Fig. S5
-    tags: [s3, c4, convention, convergence]
+    tags: [s2, c4, convention, convergence]
     refs: [figs5, eqs44]
     body: |-
       The caption writes $\beta$ where we read $\xi=\log_{10}\beta$. We [chose the factor of four](https://github.com/LionSR/gaussianx/blob/main/benchmarks/ions/README.md#L112) in $S(q)/4$ from the vertical scale of Fig. S5(b), which calibrates the normalization of [Eq. (S44)][eqs44]. Because $\sigma_i^z=2n_i-1$, this uses the shifted density $n_i-1/2$, whereas replacing it with $n_i$ can change the curve away from reciprocal-lattice momenta.
 
   - id: note-bragg-peaks-in-fig-s5ac
     note: Bragg peaks in Fig. S5(a,c)
-    tags: [s4, c3, convergence]
+    tags: [c3, convergence]
     refs: ["figs5(a,c)"]
     question:
       id: ion-bragg-peaks
@@ -175,7 +175,7 @@ notes:
 
   - id: note-take-the-square-root-of-the-second-moment-for-the-width-in-fig-s6
     note: How the domain-wall width is defined
-    tags: [s3, c4, inferred, convention]
+    tags: [c4, inferred, convention]
     refs: [figs6, eqs46]
     body: |-
       1. **Width convention.** For $-1\le\langle\sigma_n^z\rangle\le1$, [Eq. (S46)][eqs46] simplifies to $W_{z,\mathrm{S46}}=\tfrac12\sum_{n=1}^N(z_n-z_c)^2(1-|\langle\sigma_n^z\rangle|)$ in sites squared, so we inferred that [Fig. S6(b)][figs6] may show its square root in sites. The curves narrow with increasing force: at $F_z=5$, we obtain $9.51$ sites for $N=48$, while the published curve reads about $7$ by eye, and the caption does not specify a chain length.

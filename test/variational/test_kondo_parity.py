@@ -337,6 +337,11 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
         H = kp.ParityKondoHamiltonian.create(chain, Jx=1.0, Jy=1.0, Jz=1.0, sigma_x_imp=sigma_x)
         np.testing.assert_allclose(H.total_spin_squared(state), 0.0, atol=1e-12)
 
+    leads, sigma_x = kp.two_lead_singlet_seed(M)
+    junction = kp.two_lead_kondo_chain(M, 1.0, 1.0, sigma_x_imp=sigma_x)
+    np.testing.assert_allclose(junction.total_spin_squared(leads), 0.0, atol=1e-12)
+    np.testing.assert_allclose(junction.bath_number(leads), 2 * M - 1, atol=1e-12)
+
     H = kp.anderson_chain(N_bath=M, eps_d=-4.0, U=8.0, V=1.2, gamma=parity)
     seed = kp.anderson_seed(H.h_bath, gamma=parity, mix_eps=0.0)
     np.testing.assert_allclose(H.spin_correlations(seed).sum_chi, -0.75, atol=1e-12)
@@ -391,6 +396,12 @@ def test_d4_observables_match_unreduced_square_lattice():
         )
         np.testing.assert_allclose(grids[0], obs["pairing"], atol=1e-11)
         np.testing.assert_allclose(grids[1:], obs["chi"], atol=1e-11)
+
+        offset = np.arange(5) - 2
+        radius = kp.kondo_cloud_radius(sum(obs["chi"]), np.add.outer(offset**2, offset**2).reshape(-1))
+        chi = H_d4.spin_correlations(state).chi
+        np.testing.assert_allclose(kp.kondo_cloud_radius(chi, geom.r2_orb, geom.w_orb), radius, atol=1e-11)
+    assert math.isnan(kp.kondo_cloud_radius(np.zeros(3), np.arange(3)))
 
 
 def test_d4_flows_match_unreduced_square_lattice():

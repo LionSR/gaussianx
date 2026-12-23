@@ -80,7 +80,7 @@ proposal: |-
 when_different: |-
   Use {tag:inferred} when an unconfirmed setting reproduces the published result. Use {tag:open} when several explanations fit, an input is missing or the difference persists, and say what check would settle it. A discrepancy alone does not mean that the paper is wrong.
 
-  Rate **severity**, the effect on the claim, separately from **confidence**, the strength of the evidence. Leave either blank if uncertain.
+  Rate **severity**, the effect on the paper's claim, separately from **confidence**, the strength of the evidence. The size of a numerical difference does not set the severity. Leave severity blank when the difference comes from our own approximation or run, or when it is unclear whether the paper or our calculation accounts for it. Leave either blank if uncertain.
 
 review: |-
   A reviewer checks the evidence against the target and records an outcome with a link. {tag:matched} closes a run and {tag:verified} closes a check or question. All other outcomes stay open.

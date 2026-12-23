@@ -357,29 +357,11 @@ def test_van_hove_directional_emission_and_four_emitter_subradiance():
         np.testing.assert_allclose(dsig4_0, -(0.1 * 2) ** 2, rtol=1e-5, atol=1e-7)
 
 
-def test_subradiant_diagonal_pole_and_pytree_roundtrip():
-    """2-emitter diagonal subradiant pole approaches asymptotic log formula and PyTrees roundtrip."""
+def test_subradiant_diagonal_pole():
+    """The subradiant pole of two emitters on a diagonal approaches the asymptotic logarithmic formula."""
     with jax.enable_x64():
         g = 1e-3
         gam_exact, r_sb = sb.subradiant_pole_2d_diagonal(40, g, J=1.0)
         gam_asymp = sb.subradiant_rate_2d_asymptotic(20, g, J=1.0)
         np.testing.assert_allclose(gam_exact, gam_asymp, rtol=0.03)
         assert 0.99 < float(r_sb) <= 1.0
-
-        # PyTree flatten / unflatten roundtrip on StructuredBath2D & EmitterConfig
-        bath = sb.StructuredBath2D(Lx=8, Ly=8, J=jnp.asarray(1.2))
-        leaves, treedef = jax.tree.flatten(bath)
-        bath_rt = jax.tree.unflatten(treedef, leaves)
-        np.testing.assert_allclose(bath_rt.J, bath.J)
-        assert bath_rt.Lx == 8 and bath_rt.Ly == 8
-
-        cfg = sb.EmitterConfig(
-            positions=((0, 0), (2, 2)),
-            detunings=jnp.array([0.0, 0.0]),
-            couplings=jnp.array([0.1, 0.1]),
-            initial_amplitudes=jnp.array([1.0, -1.0], dtype=jnp.complex128) / jnp.sqrt(2.0),
-        )
-        c_leaves, c_tree = jax.tree.flatten(cfg)
-        cfg_rt = jax.tree.unflatten(c_tree, c_leaves)
-        np.testing.assert_allclose(cfg_rt.couplings, cfg.couplings)
-        assert cfg_rt.positions == ((0, 0), (2, 2))

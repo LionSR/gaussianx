@@ -30,13 +30,8 @@ def folded_ansatz():
         )
 
 
-def test_model_is_a_pytree_and_folding_keeps_the_spectrum():
+def test_folding_keeps_the_spectrum():
     model = bi.BosonImpurityModel.folded_chain(0.1, 0.4, 5)
-    leaves, treedef = jax.tree.flatten(model)
-    rebuilt = jax.tree.unflatten(treedef, leaves)
-    np.testing.assert_array_equal(rebuilt.hopping, model.hopping)
-    assert jax.tree.flatten(bi.BosonImpurityModel(0.1, 0.4))[0] == [0.1, 0.4, 1.0]
-
     # The folded chain is the even sector of the open chain of 11 sites with the impurity in the middle.
     full = 2.0 * np.eye(11) - np.eye(11, k=1) - np.eye(11, k=-1)
     coupling = np.zeros(11)
@@ -230,11 +225,3 @@ def test_variational_ansatz_on_a_square_lattice():
     assert 0.0 < float(ansatz.objective - exact.energy) < 1e-4
     np.testing.assert_allclose(ansatz.aux["xi_g"], exact.xi_g, rtol=5e-3)
     np.testing.assert_allclose(ansatz.aux["xi_e"], exact.xi_e, rtol=5e-3)
-
-
-@pytest.mark.slow
-def test_variational_sweep_under_vmap(chain_ansatz):
-    omegas = jnp.asarray([0.3, 0.5])
-    sweep = jax.vmap(lambda Omega: bi.variational_bound_state(bi.BosonImpurityModel(0.0, Omega), 2.0))(omegas)
-    np.testing.assert_allclose(sweep.objective[1], chain_ansatz(0.0, 0.5, 2.0).objective, atol=1e-11)
-    assert sweep.objective[1] < sweep.objective[0] < 0.0

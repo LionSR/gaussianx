@@ -66,7 +66,7 @@ measurements:
 notes:
   - id: note-photon-number-at-the-emitter-after-the-quench
     note: Photon number at the emitter after the quench
-    tags: [s4, c4, convention]
+    tags: [c4, convention]
     refs: ['fig6(d–f)']
     question:
       id: waveguide-emitter-occupancy
@@ -83,7 +83,7 @@ notes:
 
   - id: note-rotating-wave-dots-in-fig-5a-above-unit-coupling
     note: Rotating-wave dots in Fig. 5(a) above unit coupling
-    tags: [s3, c3, parameters]
+    tags: [c3, parameters]
     refs: ['fig5(a)']
     question:
       id: waveguide-rwa-dots
@@ -100,7 +100,7 @@ notes:
 
   - id: note-excitation-energies-without-photons-in-fig-10
     note: Excitation energies without photons in Fig. 10
-    tags: [s2, c3, formula]
+    tags: [c3, formula]
     refs: [fig10]
     question:
       id: waveguide-zero-photon-levels

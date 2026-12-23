@@ -32,13 +32,6 @@ OUT = Path(__file__).parent
 VT = (0.0, 0.05, 0.1, 0.25)
 
 
-def interval(x, dx, grid, y):
-    # Piecewise linear interpolation. Include interior knots if a
-    # nonmonotone curve turns inside the horizontal reading interval.
-    samples = np.r_[np.interp([x - dx, x + dx], grid, y), y[abs(grid - x) <= dx]]
-    return np.interp(x, grid, y), samples.min(), samples.max()
-
-
 def fit_weights(ref, a):
     rows = []
     for r in ref:
@@ -593,7 +586,7 @@ def compare(folder=OUT):
             if grid is None:
                 value = lo = hi = y
             else:
-                value, lo, hi = interval(x, dx, grid, y)
+                value, lo, hi = kd.interval(x, dx, grid, y)
             lo, hi = lo * (factor - df), hi * (factor + df)
             rows.append(
                 dict(
@@ -666,8 +659,8 @@ def compare(folder=OUT):
 
                 add("direction from beta=0.4", A(w), grid, calibration=x == 0.4)
                 row = rows[-1]
-                row["lower"] = interval(x, dx, grid, A(w - dw))[1]
-                row["upper"] = interval(x, dx, grid, A(w + dw))[2]
+                row["lower"] = kd.interval(x, dx, grid, A(w - dw))[1]
+                row["upper"] = kd.interval(x, dx, grid, A(w + dw))[2]
                 row["overlap"] = (
                     row["lower"] <= refval + dy and row["upper"] >= refval - dy
                 )

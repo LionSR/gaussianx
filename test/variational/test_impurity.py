@@ -5,6 +5,7 @@ from itertools import pairwise
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose
 
@@ -31,6 +32,19 @@ def test_decoupled_limits():
         assert_allclose(mx, jnp.exp(-jnp.sum((coupling / k) ** 2) / 2))
         assert_allclose(N_perp, 0.0)
         assert_allclose(squeezing, 0.0, atol=1e-14)
+
+
+@pytest.mark.parametrize("modes, alpha, displaced_wins", [(20, 2.0, False), (10, 2.2, True)])
+def test_ground_state_is_the_lower_of_two_fixed_points(modes, alpha, displaced_wins):
+    k, g = sb.ohmic(modes, alpha)
+    vacuum, displaced = (sb.stationary(k, g, 1.0, seed).checked().value for seed in (0 * k, g / k))
+    energies = [sb.observables(state, k, g, 1.0)[0] for state in (vacuum, displaced)]
+    assert abs(energies[0] - energies[1]) > 1e-3
+    assert (energies[1] < energies[0]) == displaced_wins
+    found = sb.ground_state(k, g, 1.0).checked()
+    assert_allclose(found.objective, min(energies), rtol=1e-13)
+    assert_allclose(found.value[1], (displaced if displaced_wins else vacuum)[1], atol=1e-10)
+    assert not sb.ground_state(k, g, 1.0, max_steps=40).converged
 
 
 def test_fock_space_energy_and_tangent_residual():

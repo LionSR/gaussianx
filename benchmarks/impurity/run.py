@@ -26,26 +26,19 @@ def save(name, header, rows):
 
 
 @jax.jit
-def equilibrium(model, seed):
-    found = sb.stationary(*model, seed)
-    state = found.value
-    E, mx, r, sx = sb.observables(state, *model)
-    defect = dynamics.max_abs(sb.imaginary_time_rhs(state, *model))
-    return (
-        jnp.stack([E, mx, r, defect, bosons.purity_defect(state[1]), found.steps]),
-        sx,
-        state[0],
-        found.converged,
-    )
+def equilibrium(model):
+    found = sb.ground_state(*model)
+    E, mx, r, sx = sb.observables(found.value, *model)
+    defect = dynamics.max_abs(sb.imaginary_time_rhs(found.value, *model))
+    purity = bosons.purity_defect(found.value[1])
+    return found, jnp.stack([E, mx, r, defect, purity, found.steps]), sx
 
 
 def solve(model):
-    k, g, _ = model
-    branches = [equilibrium(model, x) for x in (0 * k, g / k)]
-    for result, _, _, converged in branches:
-        if not (converged and result[3:5].max() < 1e-9):
-            raise RuntimeError(f"not converged: {result}")
-    return min(branches, key=lambda branch: float(branch[0][0]))[:3]
+    found, result, sx = equilibrium(model)
+    if not result[3:5].max() < 1e-9:
+        raise RuntimeError(f"not stationary or not pure: {result}")
+    return result, sx, found.checked().value[0]
 
 
 @jax.enable_x64()

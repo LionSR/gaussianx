@@ -28,7 +28,7 @@ Unsupported derivative regimes
 1. `fermix.slogdet` / `fock_slater.slater_fock_log_amplitude`: derivatives are
    unsupported at exact singular matrices ($\ln|\det M| = -\infty$ diverges).
    Use `pfaffian.det_smooth` or `fock_slater.slater_fock_amplitude`.
-2. `fermix.slogpf` / `fermion_overlap.thouless_slog_overlap`: derivatives are
+2. `pfaffian.slogpf` / `fermion_overlap.thouless_slog_overlap`: derivatives are
    unsupported at exact zero overlaps ($\ln|\mathrm{Pf}\,A| = -\infty$
    diverges). Use `pfaffian.pf` or `fermion_overlap.thouless_overlap`.
 3. `log|psi(x)|` / score-function (`fock_covariance_force`): derivatives are
@@ -64,7 +64,7 @@ from ..vqs.slater import CanonicalSpinSlater, SpinSlater
 UNSUPPORTED_DERIVATIVE_REGIMES: tuple[str, ...] = (
     "fermix.slogdet / slater_fock_log_amplitude: unsupported for derivatives at exact singular matrices "
     "(log|det M| = -inf diverges); use pfaffian.det_smooth or slater_fock_amplitude.",
-    "fermix.slogpf / thouless_slog_overlap: unsupported for derivatives at exact zero overlaps "
+    "pfaffian.slogpf / thouless_slog_overlap: unsupported for derivatives at exact zero overlaps "
     "(log|<F|G>| = -inf diverges); use pfaffian.pf or thouless_overlap.",
     "log|psi(x)| / fock_covariance_force: unsupported at exact moving Fock nodes "
     "(psi(x0)=0, d_theta psi(x0)!=0), where O_k = d_theta psi / psi diverges and Born sampling "

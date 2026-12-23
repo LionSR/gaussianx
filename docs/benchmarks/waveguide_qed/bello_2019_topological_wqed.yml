@@ -109,7 +109,7 @@ notes:
 
   - id: note-definition-of-the-localization-length-in-fig-3b
     note: Definition of the localization length in Fig. 3B
-    tags: [inferred, missing]
+    tags: [s2, c3, inferred, missing]
     refs: [fig3(B)]
     question:
       id: bello-localization-fit

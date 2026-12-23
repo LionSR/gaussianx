@@ -1005,7 +1005,6 @@ def anderson_holstein_seed(
     f_occ: float = 1.0,
     lam_init: Array | tuple[float, float] | None = None,
     mix_eps: float = 0.04,
-    complex_state: bool = False,
 ) -> AndersonHolsteinState:
     r"""Construct a pure `AndersonHolsteinState` initial seed in the physical spin-singlet parity sector.
 
@@ -1030,9 +1029,6 @@ def anderson_holstein_seed(
         split_leads_eps=split_eps,
     ).Gamma_f
 
-    if complex_state:
-        Gamma_f = Gamma_f.astype(jnp.complex128)
-
     if lam_init is None:
         lam_p0 = 0.0 if H.static_frame else 0.5 * float(H.g) / max(float(H.omega_b), 1e-12)
         lam = jnp.array([0.0, lam_p0], dtype=jnp.float64)
@@ -1052,7 +1048,6 @@ def anderson_holstein_empty_seed(
     *,
     lam_init: Array | tuple[float, float] | None = None,
     mix_eps: float = 0.04,
-    complex_state: bool = False,
 ) -> AndersonHolsteinState:
     r"""Build an empty-dot ($n_d \approx 0$) pure seed in the same odd-reduced-parity $\gamma = +1$ sector.
 
@@ -1092,8 +1087,6 @@ def anderson_holstein_empty_seed(
         mix_eps=mix_eps,
         contacts=contacts,
     ).Gamma_f
-    if complex_state:
-        Gamma_f = Gamma_f.astype(jnp.complex128)
 
     g_val, wb = float(H.g), float(H.omega_b)
     if lam_init is None:

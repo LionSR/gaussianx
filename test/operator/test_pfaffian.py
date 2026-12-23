@@ -1,13 +1,17 @@
-"""Pivoted Pfaffian: signed values and derivatives at rank deficiency."""
+"""Pivoted Pfaffian: signed values, inverses, and derivatives at rank deficiency."""
 
-import fermix
+from types import SimpleNamespace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from jax.sharding import Mesh, PartitionSpec
 from numpy.testing import assert_allclose
 
-from gaussianx.gaussian.pfaffian import pf
+from gaussianx.gaussian import pfaffian
+from gaussianx.gaussian.low_rank import init_pfaffian_cache
+from gaussianx.gaussian.pfaffian import det_smooth, pf, pf_and_adjugate, slogpf
 
 
 def _delete(A, *rows):
@@ -45,6 +49,14 @@ def _skew(rng, n, *, complex_=False, batch=()):
     return A - np.swapaxes(A, -1, -2)
 
 
+def _with_pfaffian(rng, n, *, complex_=False, batch=()):
+    """Skew matrices `A = Q T Q^T` and `Pf(A) = det(Q) prod(t)`, for `T` the direct sum of the blocks `[[0, t], [-t, 0]]`."""
+    Q = np.linalg.qr(rng.normal(size=(*batch, n, n)) + (1j * rng.normal(size=(*batch, n, n)) if complex_ else 0))[0]
+    t = rng.choice([-1, 1], size=(*batch, n // 2)) * rng.uniform(0.5, 2, size=(*batch, n // 2))
+    half = Q[..., ::2] * t[..., None, :] @ np.swapaxes(Q[..., 1::2], -1, -2)
+    return jnp.array(half - np.swapaxes(half, -1, -2)), np.linalg.det(Q) * np.prod(t, axis=-1)
+
+
 @pytest.mark.parametrize("complex_", [False, True])
 def test_signed_values(complex_):
     rng = np.random.default_rng(5)
@@ -54,12 +66,108 @@ def test_signed_values(complex_):
     swapped = A[[1, 0, *range(2, 8)]][:, [1, 0, *range(2, 8)]]
     assert_allclose(pf(jnp.array(swapped)), -_expansion(A), rtol=1e-13)
 
-    batch = jnp.array(_skew(rng, 30, complex_=complex_, batch=(2, 3)))
-    assert_allclose(jax.jit(pf)(batch), fermix.pf(batch), rtol=1e-11)
+    batch, expected = _with_pfaffian(rng, 30, complex_=complex_, batch=(2, 3))
+    assert_allclose(jax.jit(pf)(batch), expected, rtol=1e-12)
     # Only the upper triangle is read.
     assert_allclose(pf(jnp.triu(batch)), pf(batch), rtol=1e-13)
     assert pf(batch[..., :5, :5]).shape == (2, 3) and not pf(batch[..., :5, :5]).any()
     assert_allclose(pf(batch[..., :0, :0]), 1)
+
+
+@pytest.mark.parametrize("complex_", [False, True])
+def test_elimination_in_panels(complex_):
+    """Seventy rows take three panels, whose last step is idle for the inverse and which end with six rows for the value."""
+    A, expected = _with_pfaffian(np.random.default_rng(6), 70, complex_=complex_, batch=(2,))
+    value, adjugate = pf_and_adjugate(A)
+    assert_allclose(pf(A), expected, rtol=1e-12)
+    assert_allclose(value, expected, rtol=1e-12)
+    assert_allclose(adjugate @ A / expected[:, None, None], jnp.broadcast_to(jnp.eye(70), A.shape), atol=1e-12)
+
+    # With two equal rows and columns the Pfaffian vanishes and its slope does not.
+    copy = jnp.arange(70).at[41].set(3)
+    singular, direction = A[0][copy][:, copy], A[1]
+    slope = jax.jvp(pf, (singular,), (direction,))[1]
+    step = 1e-4
+    difference = (pf(singular + step * direction) - pf(singular - step * direction)) / (2 * step)
+    assert abs(pf(singular)) < 1e-10 * abs(slope)
+    assert_allclose(slope, difference, rtol=1e-4)
+
+
+@pytest.mark.parametrize("complex_", [False, True])
+@pytest.mark.parametrize("n", [4, 34])
+def test_logarithm(n, complex_):
+    """Phase and logarithm are right where the Pfaffian overflows, and have the derivatives of ln Pf."""
+    A, expected = _with_pfaffian(np.random.default_rng(12), n, complex_=complex_, batch=(2,))
+    for scale in np.full(n, 1e-100), np.full(n, 1e100), np.geomspace(1e-100, 1e100, n):
+        phase, logabs = slogpf(scale[:, None] * A * scale)
+        assert_allclose(phase, expected / abs(expected), rtol=1e-12)
+        assert_allclose(logabs, np.log(abs(expected)) + np.log(scale).sum(), rtol=0, atol=1e-11)
+    # Only the upper triangle is read, and a singular matrix gives (0, -inf).
+    assert_allclose(slogpf(jnp.triu(A)), slogpf(A), rtol=1e-12)
+    phase, logabs = slogpf(A[0].at[1].set(0).at[:, 1].set(0))
+    assert phase == 0 and logabs == -np.inf
+    assert slogpf(A[0, :0, :0]) == (1, 0)
+
+    def second(f):
+        first = lambda t: jax.jvp(f, (A[0] + t * A[1],), (A[1],))
+        return jax.jvp(first, (0.0,), (1.0,))
+
+    def through_pf(A):
+        value = pf(A)
+        return value / abs(value), jnp.log(abs(value))
+
+    jax.tree.map(lambda x, y: assert_allclose(x, y, rtol=1e-9, atol=1e-10), second(slogpf), second(through_pf))
+
+
+def test_inverse_of_the_occupied_block():
+    """The cached inverse is right for badly scaled rows, and zero for an odd block or an empty row."""
+    scale = np.geomspace(1e-60, 1e60, 40)
+    F = jnp.array(scale[:, None] * _skew(np.random.default_rng(7), 40, complex_=True) * scale)
+    cache = init_pfaffian_cache(F, jnp.arange(40))
+    assert_allclose(scale[:, None] * cache.inv @ F / scale, np.eye(40), atol=1e-10)
+
+    odd = init_pfaffian_cache(F, jnp.arange(35))
+    empty_row = init_pfaffian_cache(F.at[7].set(0).at[:, 7].set(0), jnp.arange(40))
+    for singular in (odd, empty_row):
+        assert singular.amp == 0 and not singular.inv.any()
+
+
+def _sharded(f, mesh):
+    return jax.shard_map(f, mesh=mesh, in_specs=PartitionSpec("batch"), out_specs=PartitionSpec("batch"))
+
+
+def test_eager_calls_compile_once():
+    A = jnp.array(_skew(np.random.default_rng(9), 34))
+    kernels = pfaffian._sweep, pfaffian._shrinking_sweep, pfaffian._fermix_call
+    pf(A), init_pfaffian_cache(A, jnp.arange(34)), pfaffian._fermix_det(A)
+    compiled = [f._cache_size() for f in kernels]
+    pf(2 * A), init_pfaffian_cache(2 * A, jnp.arange(34)), pfaffian._fermix_det(2 * A)
+    assert [f._cache_size() for f in kernels] == compiled
+
+
+@pytest.mark.parametrize(
+    "platform, capability, runs",
+    [("gpu", "8.0", True), ("gpu", "12.0", True), ("gpu", "7.0", False), ("gpu", "gfx942", False), ("cpu", None, False)],
+)
+def test_fermix_kernels_need_ampere(monkeypatch, platform, capability, runs):
+    """Triton cannot compile the kernels for a V100, and fermix would send that card to them."""
+    device = SimpleNamespace(platform=platform, compute_capability=capability)
+    mesh = Mesh(np.array(jax.devices()[:1]), ("batch",))
+    monkeypatch.setattr(jax, "devices", lambda: [device])
+    assert pfaffian._has_fermix_kernels() is runs
+    # jax.shard_map rejects the output types of the kernels.
+    inside = []
+    _sharded(lambda x: inside.append(pfaffian._has_fermix_kernels()) or x, mesh)(jnp.zeros(1))
+    assert inside == [False]
+
+
+@pytest.mark.parametrize("n", [4, 6, 34])
+def test_inside_shard_map(n):
+    """A scan rejects an initial value that is equal on all devices if the matrix is not."""
+    A = jnp.array(_skew(np.random.default_rng(10), n, complex_=True, batch=(2,)))
+    mesh = Mesh(np.array(jax.devices()[:1]), ("batch",))
+    for f in (pf, pf_and_adjugate, slogpf, det_smooth, jax.vmap(jax.grad(lambda A: abs(pf(A))))):
+        jax.tree.map(lambda x, y: assert_allclose(x, y, rtol=1e-11), _sharded(f, mesh)(A), f(A))
 
 
 def test_gradient_without_inverse():
