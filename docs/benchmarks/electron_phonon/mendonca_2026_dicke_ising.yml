@@ -68,7 +68,7 @@ notes:
   - id: note-photon-density
     note: Factor of two in the photon density
     collapsed: true
-    tags: [s3, c5, formula]
+    tags: [s1, c5, formula]
     refs: [fig2(b), eqa2]
     body: |-
       At $g=0.8$ and $\omega=\varepsilon=1$, the printed formula in [Appendix A][appa] gives `0.27117` photons per spin, whereas the ground-state solver yields `0.54234375`, consistent with the plotted value of about $0.542$ in [Fig. 2(b)][fig2].
@@ -86,13 +86,14 @@ notes:
   - id: note-energy-origin
     note: The energy zero in the plotted results
     collapsed: true
-    tags: [convention]
+    tags: [s1, c5, convention]
     refs: [fig2, eq2, eq1, eq20, eq23, eqa4]
     body: |-
       [Eq. (2)][eq2] writes $\omega(a^\dagger a + 1/2)$, whereas Eq. [(1)][eq1], Eqs. [(20)][eq20] and [(23)][eq23], [Eq. (A4)][eqa4], and all numerical plots drop the constant $+\omega / 2$ offset (giving $E_0 / N = -0.500$ at $g = 0.2$ for every $N = 10\text{–}100$, rather than $-0.5 + 0.5/N$).
 
   - id: note-use-per-spin-errors-and-check-symmetry-breaking-and-quadrature-conventions
     note: Use per-spin errors and check symmetry breaking and quadrature conventions
+    tags: [s1, c4]
     collapsed: true
     parts:
       - key: per-spin

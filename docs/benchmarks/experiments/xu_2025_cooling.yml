@@ -58,7 +58,7 @@ notes:
   - id: note-cooling-diagonal
     note: Diagonal correlation too weak with virtual hopping
     refs: [fig3(d)]
-    tags: [s2, c3, method]
+    tags: [c3, method]
     sources:
       - file: benchmarks/hubbard_microscope/cooling/comparison.csv
     body: |-
@@ -66,7 +66,7 @@ notes:
   - id: note-cooling-heisenberg
     note: Heisenberg model overestimates nearest-neighbour correlations
     refs: [fig3(d)]
-    tags: [s3, c4, method]
+    tags: [c4, method]
     sources:
       - file: benchmarks/hubbard_microscope/cooling/comparison.csv
     body: |-
