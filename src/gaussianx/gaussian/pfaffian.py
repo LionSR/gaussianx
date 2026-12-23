@@ -4,6 +4,7 @@ Well-conditioned skew Pfaffians and general determinants route through `fermix`
 (Pallas/Triton GPU kernels on CUDA GPUs of compute capability 8.0 or higher, its
 generic JAX path elsewhere, with `FermixFallbackWarning` suppressed) paired with a closed-form recursive Jacobi `@jax.custom_jvp`
 ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single factorization).
+On a CPU, a blocked Parlett–Reid elimination replaces the generic path for Pfaffians of more than 32 rows.
 
 Whenever the $O(n^2)$ conditioning guard detects a singular or near-singular
 matrix, execution branches via batch-hoisted `jax.lax.cond` to exact division-free
@@ -19,6 +20,7 @@ decompositions:
 
 import functools
 from itertools import permutations as _itertools_permutations
+import math
 import warnings
 
 import jax
@@ -32,7 +34,7 @@ PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(ra
 
 
 # ---------------------------------------------------------------------------
-# Fermix wrappers (lazy import, CPU fallback warning suppressed)
+# Factorizations: fermix (lazy import, CPU fallback warning suppressed) and blocked elimination
 # ---------------------------------------------------------------------------
 
 
@@ -70,12 +72,78 @@ def _fermix_det(a: Array, *, return_inv: bool = False):
     return _fermix_call("det", a, return_inv=return_inv)
 
 
-def _fermix_pf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
-    return _fermix_call("pf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
-
-
 def _fermix_slogpf(a: Array, *, skew_symmetrize: bool = False, return_inv: bool = False):
     return _fermix_call("slogpf", a, skew_symmetrize=skew_symmetrize, return_inv=return_inv)
+
+
+_PANEL = 32
+
+
+def _eliminate_panel(A: Array, width: int) -> tuple[Array, Array, Array]:
+    r"""Eliminate `width` rows of a skew matrix; return the pivots, their permutation sign, and the rest.
+
+    A step pairs the first remaining row $i$ with the position $q$ of its largest entry
+    $t = M_{iq}$. Up to the sign of the reordering, $\mathrm{Pf}(M) = t\,\mathrm{Pf}(M')$ on the
+    other rows, where $M' = M + v u^{\mathsf{T}} - u v^{\mathsf{T}}$ with $u = M_i / t$ and $v = M_q$.
+    The updates of a panel reach the remaining rows in one matrix product.
+    """
+    n = A.shape[-1]
+    index = jnp.arange(n)
+
+    def step(carry, j):
+        U, V, free, sign = carry
+
+        def row(r):
+            return jnp.where(free, A[r] + U @ V[r] - V @ U[r], 0)
+
+        i = jnp.argmax(free)
+        free = free.at[i].set(False)
+        u = row(i)
+        q = jnp.argmax(jnp.abs(u.real) + jnp.abs(u.imag))
+        free = free.at[q].set(False)
+        crossed = jnp.sum(free & (index < q))
+        t, u, v = u[q], jnp.where(free, u, 0), row(q)
+        carry = (
+            U.at[:, j].set(u / jnp.where(t == 0, 1, t)),
+            V.at[:, j].set(v),
+            free,
+            jnp.where(crossed % 2 == 1, -sign, sign),
+        )
+        return carry, t
+
+    zeros = jnp.zeros((n, width // 2), A.dtype)
+    start = (zeros, zeros, jnp.ones(n, bool), jnp.ones((), A.real.dtype))
+    (U, V, free, sign), pivots = lax.scan(step, start, jnp.arange(width // 2))
+    rest = jnp.nonzero(free, size=n - width)[0]
+    update = V[rest] @ U[rest].T
+    return pivots, sign, A[rest][:, rest] + update - update.T
+
+
+def _blocked_pf(A: Array) -> Array:
+    r"""Pfaffian of one skew matrix of even size: Parlett–Reid elimination with partial pivoting, in at most eight panels."""
+    width = max(_PANEL, 2 * math.ceil(A.shape[-1] / 16))
+    sign, pivots = 1.0, []
+    while A.shape[-1]:
+        t, s, A = _eliminate_panel(A, min(width, A.shape[-1]))
+        sign = sign * s
+        pivots.append(t)
+    t = jnp.concatenate(pivots)
+    # exp(sum(log)) cannot overflow before the product is complete; a zero pivot gives zero.
+    return sign * jnp.prod(jnp.sign(t)) * jnp.exp(jnp.sum(jnp.log(jnp.abs(t))))
+
+
+def _raw_pf(A: Array, *, return_inv: bool = False):
+    r"""Pfaffian, and optionally the inverse, of skew matrices `(..., n, n)`; the inverse is not finite if $A$ is singular.
+
+    The value alone has no derivative rule that holds at a singular matrix; `pf` and `pf_and_adjugate` add one.
+    """
+    if jax.default_backend() != "cpu" or A.shape[-1] <= _PANEL or A.shape[-1] % 2:
+        return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
+    value = jnp.vectorize(_blocked_pf, signature="(n,n)->()")(A)
+    if not return_inv:
+        return value
+    inv = jnp.linalg.inv(A)
+    return _pf_inv_from_precomp(A, *lax.stop_gradient((value, (inv - inv.mT) / 2)))
 
 
 def _max_row_norm(A: Array) -> Array:
@@ -92,7 +160,7 @@ def _is_well_cond(
     min_val: float | None = None,
     min_scale: Array | None = None,
 ) -> Array:
-    r"""Dimension-invariant $O(n^2)$ conditioning and magnitude guard for `fermix.{det,pf}` outputs."""
+    r"""Dimension-invariant $O(n^2)$ conditioning and magnitude guard for determinants and Pfaffians."""
     rdtype = M.real.dtype
     if max_cond is None:
         max_cond = 1.0e5 if rdtype == jnp.float64 else 1.0e3
@@ -358,7 +426,7 @@ def _batched_parts_congruence_jvp(primals, tangents):
 
 
 # ---------------------------------------------------------------------------
-# Fast well-conditioned Pfaffian & Determinant (single fermix pass + recursive Jacobi AD)
+# Fast well-conditioned Pfaffian & Determinant (single factorization + recursive Jacobi AD)
 # ---------------------------------------------------------------------------
 
 
@@ -378,7 +446,7 @@ def _pf_inv_from_precomp_jvp(primals, tangents):
 
 
 def _batched_parts(A: Array) -> tuple[Array, Array]:
-    val0, inv0 = lax.stop_gradient(_fermix_pf(A, skew_symmetrize=False, return_inv=True))
+    val0, inv0 = lax.stop_gradient(_raw_pf(A, return_inv=True))
     ok = lax.stop_gradient(_is_well_cond(A, val0, inv0))
     all_ok = jnp.all(ok)
 
@@ -396,7 +464,7 @@ def _batched_parts(A: Array) -> tuple[Array, Array]:
 
 @jax.custom_jvp
 def _pf(A: Array) -> Array:
-    return _fermix_pf(A, skew_symmetrize=False)
+    return _raw_pf(A)
 
 
 @_pf.defjvp

@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx.gaussian.pfaffian import pf
+from gaussianx.gaussian.low_rank import init_pfaffian_cache
+from gaussianx.gaussian.pfaffian import pf, pf_and_adjugate
 
 
 def _delete(A, *rows):
@@ -60,6 +61,28 @@ def test_signed_values(complex_):
     assert_allclose(pf(jnp.triu(batch)), pf(batch), rtol=1e-13)
     assert pf(batch[..., :5, :5]).shape == (2, 3) and not pf(batch[..., :5, :5]).any()
     assert_allclose(pf(batch[..., :0, :0]), 1)
+
+
+@pytest.mark.parametrize("complex_", [False, True])
+def test_blocked_elimination(complex_):
+    """Above 32 rows a CPU eliminates in panels; the last of these three panels has 6 rows."""
+    A = jnp.array(_skew(np.random.default_rng(6), 70, complex_=complex_, batch=(2,))) / 8
+    expected = fermix.pf(A)
+    value, adjugate = pf_and_adjugate(A)
+    assert_allclose(pf(A), expected, rtol=1e-11)
+    assert_allclose(value, expected, rtol=1e-11)
+    assert_allclose(adjugate @ A / expected[:, None, None], jnp.broadcast_to(jnp.eye(70), A.shape), atol=1e-11)
+
+    assert init_pfaffian_cache(A[0], jnp.arange(35)).amp == 0  # an odd size
+
+    # With two equal rows and columns the Pfaffian vanishes and its slope does not.
+    copy = jnp.arange(70).at[41].set(3)
+    singular, direction = A[0][copy][:, copy], A[1]
+    slope = jax.jvp(pf, (singular,), (direction,))[1]
+    step = 1e-4
+    difference = (pf(singular + step * direction) - pf(singular - step * direction)) / (2 * step)
+    assert abs(pf(singular)) < 1e-10 * abs(slope)
+    assert_allclose(slope, difference, rtol=1e-4)
 
 
 def test_gradient_without_inverse():

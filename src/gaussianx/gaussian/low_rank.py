@@ -2,7 +2,7 @@ r"""Optional `lrux` low-rank Slater determinant and Pfaffian incremental updates
 
 Delegates all Sherman--Morrison--Woodbury matrix algebra directly to the
 external `lrux` package (`gaussianx[vmc]`, deferred import only) and all
-initial/refresh dense factorizations to `fermix` via :mod:`gaussianx.gaussian.pfaffian`.
+initial/refresh dense factorizations to :mod:`gaussianx.gaussian.pfaffian`.
 Never hand-rolls low-rank determinant or Pfaffian inverse updates inside
 `gaussianx`.
 
@@ -49,7 +49,7 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 from jax import Array
 
-from .pfaffian import _fermix_det, _fermix_pf
+from .pfaffian import _fermix_det, _raw_pf
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +217,7 @@ def slater_inverse_residual(orbitals: Array, cache: SlaterCache) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# Pfaffian / Thouless low-rank cache & updates (`fermix.pf` + `lrux.pf_lru`)
+# Pfaffian / Thouless low-rank cache & updates (`lrux.pf_lru`)
 # ---------------------------------------------------------------------------
 
 
@@ -243,12 +243,12 @@ class PfaffianCache(NamedTuple):
 
 
 def init_pfaffian_cache(pairing: Array, occ: Array, *, sort_occ: bool = False) -> PfaffianCache:
-    r"""Initialize a :class:`PfaffianCache` via `fermix.pf(..., return_inv=True)`."""
+    r"""Initialize a :class:`PfaffianCache` from a dense factorization of the occupied minor."""
     occ_i = jnp.asarray(occ, dtype=jnp.int32)
     if sort_occ:
         occ_i = jnp.sort(occ_i)
     minor = pairing[occ_i[:, None], occ_i[None, :]]
-    pf_val, inv = _fermix_pf(minor, return_inv=True)
+    pf_val, inv = _raw_pf(minor, return_inv=True)
     sign = permutation_parity(occ_i).astype(pf_val.real.dtype)
     return PfaffianCache(occ=occ_i, inv=inv, amp=sign * pf_val, sign=sign)
 
