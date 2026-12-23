@@ -15,7 +15,6 @@ from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import ngsed
 from gaussianx.models.ngsed import (
-    _to_real_space_weyl_and_boson,
     HubbardHolsteinNGSState,
     effective_hamiltonian_params,
     evolve_td_ngsed,
@@ -26,6 +25,7 @@ from gaussianx.models.ngsed import (
     peierls_test_field,
     solve_ngsed_ground,
 )
+from gaussianx.transformations import WeylLangFirsov
 from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, SpinSectorSpace
 from gaussianx.vqs.exact_sector import ExactKet, annihilation_tables, ngsed_effective_matvec
 
@@ -121,7 +121,11 @@ def test_momentum_space_matvec_matches_weyl_lang_firsov():
         )
         H_eff = EffectiveHubbardHamiltonian.from_ngsed_params(lat, params, U=U_val, A_vec=A_vec)
         # Real-space WeylLangFirsov + ngsed_effective_matvec
-        weyl, Delta_R, Gamma_b = _to_real_space_weyl_and_boson(lat, u_q, v_q, Gamma_q_j, Delta_R0)
+        to_real = lat.momentum_to_real_matrix
+        weyl = WeylLangFirsov(to_real(u_q), to_real(v_q))
+        G_xx, G_xp, G_pp = (to_real(Gamma_q_j[:, i, j]) for i, j in ((0, 0), (0, 1), (1, 1)))
+        Gamma_b = jnp.block([[G_xx, G_xp], [G_xp.T, G_pp]])
+        Delta_R = jnp.repeat(Delta_R0, N)
         t_bare = lat.hopping_matrix(jnp.full((lat.bond_dirs.shape[0],), t_val), A_vec=A_vec)
         K = om_val * jnp.eye(N)
         mv_weyl = ngsed_effective_matvec(
