@@ -26,7 +26,7 @@ import numpy as np
 
 from .. import driver, fock
 from ..gaussian import fermions
-from ..geometry import safe_svd
+from ..geometry import eigh, safe_svd
 from ..lattice import PeriodicLattice, translation_perms
 from ..observable.microscope import SpinProductPolynomials, SpinProductRows, SpinScalar
 from ..observable.thermal import (
@@ -437,7 +437,7 @@ def trace_norm(matrix: Array, *, sectors=()) -> Array:
     the negative eigenvalues.
     """
     matrices = _blocks(matrix, sectors) if sectors else (matrix,)
-    return sum(jnp.abs(jnp.linalg.eigvalsh(block)).sum() for block in matrices)
+    return sum(jnp.abs(eigh(block)[0]).sum() for block in matrices)
 
 
 def charge_squares(

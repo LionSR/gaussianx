@@ -6,6 +6,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
+from ..geometry.tangent import eigh
 from ..lattice import (
     Coupling,
     Hopping,
@@ -173,7 +174,7 @@ class Hubbard(NamedTuple):
         b = particles - a
         if not (0 <= a <= sites and 0 <= b <= sites):
             raise ValueError("Check the total particle count and spin population.")
-        levels = jnp.linalg.eigvalsh(self.hopping)
+        levels = eigh(self.hopping)[0]
         couplings = jnp.sort(jnp.broadcast_to(jnp.asarray(self.U), (sites,)))
         counts = slice(max(0, particles-sites),min(a,b)+1)
 

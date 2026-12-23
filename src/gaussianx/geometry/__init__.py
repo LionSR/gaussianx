@@ -28,6 +28,7 @@ from .phase import PhasedState, berry_phase_rhs, plaquette_chern_number
 from .projection import conserve_projector, project_flow
 from .tangent import (
     TangentGeometry,
+    eigh,
     kahler_defect,
     lowest_projector,
     masked_symmetric_solve,
@@ -50,6 +51,7 @@ __all__ = [
     "berry_phase_rhs",
     "cayley_unitary",
     "conserve_projector",
+    "eigh",
     "kahler_defect",
     "krylov",
     "lowest_projector",

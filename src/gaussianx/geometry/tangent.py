@@ -140,9 +140,26 @@ def _rotation_2x2_jvp(primals, tangents):
     return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
 
 
+def eigh(A: Array) -> tuple[Array, Array]:
+    r"""`jnp.linalg.eigh` that is also correct for a vanishing matrix on a GPU.
+
+    There the eigenvalues can be NaN for a zero matrix of more than 32 rows, depending on what the
+    memory held before, and for a smaller matrix with subnormal entries only (V100, P100, and A100
+    with JAX 0.12). Such a matrix is diagonalized after adding the identity, and its eigenvalues
+    are returned as zero. Every other matrix is passed on unchanged, and derivatives are those of
+    `jnp.linalg.eigh`. Use this function wherever the matrix can vanish: a squeezing matrix at the
+    vacuum, a generator at infinite temperature, the logarithm of the identity, or a sector
+    without matrix elements.
+    """
+    A = jnp.asarray(A, jnp.result_type(A, 1.0))
+    zero = jnp.all(jnp.abs(A) < jnp.finfo(A.dtype).tiny, axis=(-2, -1), keepdims=True)
+    values, vectors = jnp.linalg.eigh(jnp.where(zero, A + jnp.eye(A.shape[-1], dtype=A.dtype), A))
+    return values - jax.lax.stop_gradient(jnp.where(zero[..., 0], values, 0)), vectors
+
+
 def _eigh_fast(A: Array) -> tuple[Array, Array]:
-    """`jnp.linalg.eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
-    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else jnp.linalg.eigh)(A)
+    """`eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
+    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else eigh)(A)
 
 
 def _divided_differences(values, gap, near, limit):
@@ -261,13 +278,13 @@ def tikhonov_inverse(evals: Array, reg: float) -> Array:
 
 def tikhonov_solve(g: Array, rhs: Array, reg: float) -> Array:
     r"""Solve $gx=b$ for a symmetric positive semidefinite metric and a vector $b$ with `tikhonov_inverse`."""
-    evals, V = jnp.linalg.eigh(g)
+    evals, V = eigh(g)
     return V @ (tikhonov_inverse(evals, reg) * (V.T @ rhs))
 
 
 def _sym_pinv(A: Array, rtol: float) -> Array:
     A_sym = 0.5 * (A + A.T)
-    evals, evecs = jnp.linalg.eigh(A_sym)
+    evals, evecs = eigh(A_sym)
     g_max = jnp.max(evals, initial=0.0)
     mask = evals > rtol * jnp.maximum(g_max, 1.0)
     safe = jnp.where(mask, evals, 1.0)
@@ -311,7 +328,7 @@ def _whitened_core(
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
     g_sym = 0.5 * (g + g.T)
     w_skew = 0.5 * (omega - omega.T)
-    evals, evecs = jnp.linalg.eigh(g_sym)
+    evals, evecs = eigh(g_sym)
     g_max = jnp.max(evals, initial=0.0)
     keep = evals > rtol_g * jnp.maximum(g_max, 1.0)
     inv_sqrt = jnp.where(keep, 1.0 / jnp.sqrt(jnp.where(keep, evals, 1.0)), 0.0)

@@ -154,8 +154,18 @@ def _exp_series_jvp(primals, tangents):
     F = _exp_series(c, weights)
     D = weights.shape[-1]
     dlog = jnp.concatenate((dc[..., None], dw / jnp.arange(1, D + 1)), axis=-1)
-    convolve = jnp.vectorize(jnp.convolve, signature="(n),(n)->(m)")
-    return F, convolve(F, dlog)[..., : D + 1]
+
+    # Coefficient n of the product is F, reversed and shifted by n, times dlog. Blocks of 64
+    # coefficients keep the memory linear in D. `jnp.convolve` is not an option: it needs cuDNN on a
+    # CUDA GPU, which dropped Volta and older in 9.11, and is slow for a batch on a CPU.
+    reverse = jnp.concatenate((F[..., ::-1], jnp.zeros_like(dw)), axis=-1)
+
+    @jax.checkpoint
+    def coefficient(n):
+        return overlap._dot(lax.dynamic_slice_in_dim(reverse, D - n, D + 1, axis=-1), dlog)
+
+    dF = lax.map(coefficient, jnp.arange(D + 1), batch_size=64)
+    return F, jnp.moveaxis(dF, 0, -1)
 
 
 @partial(jax.jit, static_argnames=("dmax",))

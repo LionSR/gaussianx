@@ -21,6 +21,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
+from ..geometry.tangent import eigh
 from . import bosons
 
 
@@ -46,11 +47,8 @@ def _continuous_logdet(M):
     W = solve_triangular(L, M.imag, lower=True)
     C = solve_triangular(L, W.mT, lower=True)
     C = 0.5 * (C + C.mT)
-    # Real M gives C = 0 exactly, and the batched GPU eigensolver can return NaN for an all-zero matrix
-    # beyond 32 rows. The eigenvalues of I + C are those of C shifted by one; the shift costs an absolute
-    # error of about 1e-16 per eigenvalue, which is also the error it leaves in each logarithm.
-    shifted = jnp.linalg.eigvalsh(jnp.eye(C.shape[-1], dtype=C.dtype) + C)
-    return _logdet_cholesky(L) + jnp.log(1 + 1j * (shifted - 1)).sum(axis=-1)
+    # C = 0 exactly for a real M.
+    return _logdet_cholesky(L) + jnp.log(1 + 1j * eigh(C)[0]).sum(axis=-1)
 
 
 @_continuous_logdet.defjvp
