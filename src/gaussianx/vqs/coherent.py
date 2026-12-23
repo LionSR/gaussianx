@@ -31,8 +31,8 @@ def _fold_same_site_ops(sites_b: Array, ops_b: Array) -> tuple[Array, Array]:
     return jnp.stack(eff, axis=0), jnp.stack(is_first, axis=0)
 
 
-def _prepare_local_word(word):
-    """Normalize batched `local_product` arrays to shapes `(B, k)`, `(B, k, d, d)`, and `(B,)`."""
+def _prepare_local_word(word, n_sites: int):
+    """Sites, matrices and coefficients of a `local_product` of shapes `(B, k)`, `(B, k, d, d)` and `(B,)`."""
     if word.kind != "local_product":
         raise ValueError(f"Expected OperatorWord kind='local_product', got {word.kind!r}.")
     sites = word.sites
@@ -42,7 +42,7 @@ def _prepare_local_word(word):
         sites = sites[None, :]
         ops = ops[None, ...]
         coeff = jnp.atleast_1d(coeff)
-    return sites, ops, coeff
+    return sites % n_sites, ops, coeff
 
 
 def _contract_local_product_pure(
@@ -51,7 +51,7 @@ def _contract_local_product_pure(
     theta_diag: Array | None,
 ) -> Array:
     """Contract a batched `local_product` word on product pure local kets `psi: (N, d)`."""
-    sites, ops, coeff = _prepare_local_word(word)
+    sites, ops, coeff = _prepare_local_word(word, len(psi))
     B, k = sites.shape
     cdtype = jnp.result_type(psi, ops, coeff, 1j if theta_diag is not None else psi)
     if B == 0:
@@ -105,7 +105,7 @@ def _contract_local_product_mixed(
     theta_diag: Array | None,
 ) -> Array:
     r"""Contract a batched `local_product` word on product mixed states $\rho_i = u_i \mathrm{diag}(w_i) u_i^\dagger$."""
-    sites, ops, coeff = _prepare_local_word(word)
+    sites, ops, coeff = _prepare_local_word(word, len(u))
     B, k = sites.shape
     cdtype = jnp.result_type(u, weights, ops, coeff, 1j)
     if B == 0:

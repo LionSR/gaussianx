@@ -13,7 +13,7 @@ from gaussianx.geometry.tangent import masked_symplectic_solve
 from gaussianx.group import su2
 from gaussianx.models import qsk
 from gaussianx.observable import entanglement
-from gaussianx.operator import SpinHamiltonian
+from gaussianx.operator import SpinHamiltonian, local_spin_word
 from gaussianx.transformations import CartanPhase, LocalRotation
 from gaussianx.vqs import (
     ClusterState,
@@ -159,7 +159,8 @@ def test_su2_cartan_phase_expectations(S):
     U_tot = U1_ed @ V_ed @ U2_ed
 
     cartan = CartanPhase(jnp.asarray(M), outer=LocalRotation(jnp.asarray(u1), group="su2"))
-    strings = (((0, "x"),), ((0, "y"), (1, "z")), ((0, "x"), (0, "y")))
+    # Site -1 is the last one, also next to the index N - 1.
+    strings = (((0, "x"),), ((0, "y"), (-1, "z")), ((-1, "x"), (N - 1, "y")))
 
     @jax.jit
     def evaluate(lam):
@@ -258,7 +259,7 @@ def test_su3_cartan_phase_expectations():
     rho3_ed = np.asarray(jax.jit(fock.density_matrix, static_argnums=1)(NonGaussian(reference, cartan_3), sp_su3))
     b_op = np.array([[0, 1, 0], [0, 0, math.sqrt(2)], [0, 0, 0]], dtype=np.complex128)
     hop = (jnp.asarray(b_op.conj().T), jnp.asarray(b_op))
-    pred_3 = jax.jit(lambda: cartan_3.expect_sun(reference.u, (0, 1), hop, lam=jnp.asarray(lam3)))()
+    pred_3 = jax.jit(lambda: cartan_3.expect_sun(reference.u, (0, -1), hop, lam=jnp.asarray(lam3)))()
     np.testing.assert_allclose(pred_3, np.trace(rho3_ed @ np.kron(b_op.conj().T, b_op)), rtol=1e-12, atol=1e-13)
     np.testing.assert_allclose(reference.entropy(), fock.vn_entropy(rho3_ed), rtol=1e-12)
 
@@ -291,6 +292,11 @@ def test_spin_energies_match_dense_matrices():
         Hd = fock.compile_operator(H_op, sp_4)
         np.testing.assert_allclose(_eval_spin_energy(H_op, st_prod), fock.expect(Hd, psi_prod_ed).real, rtol=1e-12, atol=1e-13)
         np.testing.assert_allclose(_eval_spin_energy(H_op, st_cart), fock.expect(Hd, psi_cart_ed).real, rtol=1e-12, atol=1e-13)
+
+    word = local_spin_word([[-1, 0], [-1, N_b - 1]], [[SX, SY], [SX, SX + SZ]], jnp.array([0.7, 0.4]))
+    word_ed = fock.compile_operator(word, sp_4)
+    for state, psi in ((st_prod, psi_prod_ed), (st_cart, psi_cart_ed)):
+        np.testing.assert_allclose(state.expect(word), fock.expect(word_ed, psi).real, rtol=1e-12)
 
     # Entangled pair-product ClusterState (2 pairs of 2 spins = 4 spins) + spectator rotation + cross-pair XXZ exchange
     psi_pairs = rng.normal(size=(2, 4)) + 1j * rng.normal(size=(2, 4))

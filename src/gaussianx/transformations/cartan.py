@@ -319,6 +319,7 @@ class CartanPhase(Unitary):
         masks, shape, site_eta = table(ops.shape[-1])
         R, d = masks.shape[:2]
         N, K = shape[0], math.prod(shape)
+        sites = sites % N
         inner = (1,) * (len(shape) - 1)
 
         combos = jnp.array(list(itertools.product(range(R), repeat=k)), dtype=jnp.int32)
@@ -580,6 +581,7 @@ class CartanPhase(Unitary):
         so the method can be mapped over sites or site pairs with `jax.vmap`.
         """
         N = self.M.shape[0]
+        sites = tuple(k % N for k in sites)
         cdtype = jnp.result_type(u2, self.M, 1j)
         root_names = ("z", "+", "-")
         eta_vals = (0.0, 1.0, -1.0)

@@ -90,6 +90,7 @@ def sud_cartan_expect(
     2-body (`len(sites) == 2`) products, including same-site products $s_1 = s_2$.
     """
     N, d, _ = u2.shape
+    sites = [int(s) % N for s in sites]
     cdtype = jnp.result_type(u2, M, 1j)
     M4 = jnp.asarray(M, dtype=jnp.result_type(M, 0.0)).reshape(N, d, N, d)
 
@@ -101,7 +102,7 @@ def sud_cartan_expect(
         return u.conj().T @ O_c @ u
 
     if len(sites) == 1:
-        s1 = int(sites[0])
+        (s1,) = sites
         A1 = pull_outer(s1, ops[0])  # (d, d)
 
         def eval_pq(p, q):
@@ -123,7 +124,7 @@ def sud_cartan_expect(
         return jnp.sum(grid)
 
     if len(sites) == 2:
-        s1, s2 = int(sites[0]), int(sites[1])
+        s1, s2 = sites
         A1 = pull_outer(s1, ops[0])
         A2 = pull_outer(s2, ops[1])
         if s1 == s2:
@@ -180,8 +181,9 @@ def cluster_cartan_expect(
     $|m\rangle\langle n|$ on cluster $c$ has exact root vector
     $\eta_{c, a} = q_{c, a}(m) - q_{c, a}(n)$.
     """
+    clusters = tuple(int(c) % len(charges) for c in clusters)
     if len(clusters) == 2:
-        c1, c2 = int(clusters[0]), int(clusters[1])
+        c1, c2 = clusters
         O1, O2 = (jnp.asarray(O) for O in ops)
         if c1 != c2:
             H12 = jnp.einsum("ik,jl->ijkl", O1, O2)
@@ -191,7 +193,7 @@ def cluster_cartan_expect(
         raise ValueError("cluster_cartan_expect supports 1-body and 2-body cluster operators.")
 
     psi_c, W = _cluster_twists(psi, charges, M)
-    c = int(clusters[0])
+    (c,) = clusters
     A = jnp.asarray(ops[0], dtype=psi_c.dtype)
     if outer is not None:
         u = jnp.asarray(outer[c], dtype=psi_c.dtype)
