@@ -78,7 +78,7 @@ notes:
 
   - id: note-corrections-to-printed-equations
     note: Corrections to printed equations
-    tags: [s2, c5, formula]
+    tags: [s1, c5, formula]
     body: |-
       We verified each item analytically and tested it numerically.
 

@@ -89,7 +89,7 @@ notes:
 
   - id: note-read-the-critical-atom-numbers-of-fig-4-over-the-whole-range
     note: Read the critical atom numbers of Fig. 4 over the whole range
-    tags: [s3, c3, missing]
+    tags: [c3, missing]
     refs: [fig4]
     body: |-
       The "published" column of the Fig. 4 table was read directly from the printed solid curve and appears only in that table, without an accompanying digitization file or extraction procedure. Over $a_s \in [90, 105]\,a_B$, our GST values lie within $0.1\%$–$3.6\%$ of those readings, whereas at $80$ and $85\,a_B$ they are $15\%$ and $10\%$ higher; moreover, the GST curve uses $a_{\mathrm{dd}} = 129\,a_B$ while the eGPE curves use $131\,a_B$, so the two are not evaluated at the same dipolar length.

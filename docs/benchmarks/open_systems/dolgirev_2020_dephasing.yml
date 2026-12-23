@@ -62,7 +62,7 @@ notes:
 
   - id: note-check-the-ring-size-behind-fig-2c
     note: Check the ring size behind Fig. 2(c)
-    tags: [s2, c3, inferred, size]
+    tags: [c3, inferred, size]
     refs: [fig2(c)]
     question:
       id: dephasing-relaxation-ring

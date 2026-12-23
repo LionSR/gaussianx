@@ -63,7 +63,7 @@ notes:
   - id: note-frustration-rotated
     note: Rotation average too weak on nearest neighbours
     refs: [fig2(b)]
-    tags: [s3, c4, method]
+    tags: [c4, method]
     sources:
       - file: benchmarks/hubbard_microscope/frustration/comparison.csv
     body: |-

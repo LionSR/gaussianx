@@ -68,7 +68,7 @@ notes:
   - id: note-photon-density
     note: Factor of two in the photon density
     collapsed: true
-    tags: [s3, c5, formula]
+    tags: [s1, c5, formula]
     refs: [fig2(b), eqa2]
     body: |-
       At $g=0.8$ and $\omega=\varepsilon=1$, the printed formula in [Appendix A][appa] gives `0.27117` photons per spin, whereas the ground-state solver yields `0.54234375`, consistent with the plotted value of about $0.542$ in [Fig. 2(b)][fig2].

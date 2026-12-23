@@ -96,7 +96,7 @@ notes:
 
   - id: note-check-how-the-grid-changes-the-tail-in-fig-3b
     note: Check how the grid changes the tail in Fig. 3(b)
-    tags: [s3, c5, size]
+    tags: [c5, size]
     refs: [0904-fig3(b)]
     body: |-
       On the [recorded grid](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gfpeps/kraus_0904_correlations.csv) of $4097^2$ points, $|q_{n_1,1}|$ reaches $99\%$ of the cubic asymptote at $n_1=63$ but only $15\%$ at $255$. Holding $n_1=255$ fixed while refining the grid to $8193^2$ and $16385^2$ raises that ratio to $79\%$ and $95\%$, indicating that periodic wraparound causes the apparent downturn; exponent estimates should therefore use distances that are stable under grid refinement.
@@ -123,7 +123,7 @@ notes:
 
   - id: note-compare-the-two-parent-dispersions-in-the-fig-2-inset
     note: Compare the two parent dispersions in the Fig. 2 inset
-    tags: [s3, c4, inferred, formula]
+    tags: [s2, c4, inferred, formula]
     refs: [1308-fig2]
     body: |-
       The inset in [Fig. 2][1308-fig2] is consistent with the earlier dispersion: with the projection fixed by the printed axes, the median vertical distance to the upper edge of the mesh across 2,140 image columns is 5 pixels for v1 versus 116 pixels for v3, though this image comparison alone cannot establish which formula generated the plot.
@@ -139,7 +139,7 @@ notes:
 
   - id: note-normalize-the-inverse-fourier-transforms-in-figs-2-and-10
     note: Normalize the inverse Fourier transforms in Figs. 2 and 10
-    tags: [s3, c4, convention]
+    tags: [s2, c4, convention]
     refs: [1405-fig2, 1405-fig10]
     body: |-
       The inverse Fourier transform carries a factor of $1/N^2$ for the [bulk correlations][1405-fig2] and $1/N_v$ for the [boundary hopping][1405-fig10], so the paper's amplitudes correspond to dividing by $2000^2$ and $20{,}000$, respectively. Both gaussianx plots include these inverse-transform factors, and the opening plot additionally divides each series by its nearest-neighbor value to compare decay rates directly.
@@ -155,7 +155,7 @@ notes:
 
   - id: note-restore-purity-of-the-rounded-matrix-in-sec-ivb
     note: Restore purity of the rounded matrix in Sec. IV.B
-    tags: [s2, c4, precision]
+    tags: [s1, c4, precision]
     refs: [1405-fig13]
     body: |-
       Because the $8\times8$ virtual block $D$ in [Sec. IV.B][1405-secivb] is rounded to three decimal places, its largest singular value is $1.003$ (exceeding the physical bound $D^\top D\le I$) and its second virtual symmetry pair has magnitude $0.9996$. Clipping the singular values to $[0,1]$ and restoring the two symmetry pairs to $\pm1$ reduces the purity residual to $1.1\times10^{-15}$ while preserving the Chern number $+2$, the boundary divergences at $k_y=\pm1$, and `spec(-i H^R(0)) = [-1.551, +1.551]`.

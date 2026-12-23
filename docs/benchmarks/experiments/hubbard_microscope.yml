@@ -78,7 +78,7 @@ notes:
   - id: note-microscope-diagonal
     note: Diagonal correlation too strong on twelve sites
     refs: [fig2(a), profiles]
-    tags: [s3, c4, size]
+    tags: [c4, size]
     sources:
       - file: benchmarks/hubbard_microscope/square/comparison.csv
     body: |-

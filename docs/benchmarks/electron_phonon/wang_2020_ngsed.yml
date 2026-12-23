@@ -108,7 +108,7 @@ notes:
 
   - id: note-test-the-missing-pulse-width-against-all-four-curves-in-fig-5
     note: Test the missing pulse width against all four curves in Fig. 5
-    tags: [s3, c4, missing, parameters]
+    tags: [s2, c4, missing, parameters]
     refs: [2101-fig5]
     question:
       id: pump-pulse-width
@@ -158,7 +158,7 @@ notes:
 
   - id: note-compare-the-initial-correlation-length-and-normalization-in-fig-4c
     note: Compare the initial correlation length and normalization in Fig. 4(c)
-    tags: [s2, c4, convention, parameters]
+    tags: [s1, c4, convention, parameters]
     refs: [2101-fig4]
     parts:
       - role: item

@@ -228,7 +228,7 @@ notes:
   - id: note-second-phonon-peak
     note: Second phonon peak in Fig. S9 slightly too high
     collapsed: true
-    tags: [s2, c3, basis]
+    tags: [c3, basis]
     refs: [figs9]
     sources:
       - file: benchmarks/rabi_hubbard/exact_dynamics_n4.csv
@@ -239,7 +239,7 @@ notes:
   - id: note-ramp-magnetization
     note: Measured ramps rise further than calculated
     collapsed: true
-    tags: [s3, c2, method]
+    tags: [c2, method]
     refs: [figs7]
     sources:
       - file: benchmarks/rabi_hubbard/adiabatic_quench_s7.csv

@@ -110,7 +110,7 @@ notes:
 
   - id: note-use-the-transverse-exchange-prefactor-from-eq-25-in-eq-6
     note: Use the transverse exchange prefactor from Eq. (25) in Eq. (6)
-    tags: [s3, c5, formula]
+    tags: [s1, c5, formula]
     refs: [1905b-eq6, 1905b-eq25]
     body: |-
       [Equation (6)][1905b-eq6] of `arXiv:1905.09615` gives the transformed transverse exchange prefactor as $\frac{1}{4}\sigma_e^x \hat S_{\mathrm{env}}^x$ instead of $\frac{1}{2}\sigma_e^x \hat S_{\mathrm{env}}^x$, whereas [Equation (25)][1905b-eq25] of the same paper gives the correct matrix, $\tilde h_0 = \mathrm{diag}(\epsilon_{n\alpha}) + \frac{\sigma_e^x}{4}\sigma^x \otimes g^x$. gaussianx implements Eq. (25) and verifies it against exact $N_b = 2$ multi-mode Fock ED to $< 10^{-12}$.

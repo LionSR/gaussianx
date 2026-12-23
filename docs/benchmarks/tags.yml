@@ -199,7 +199,7 @@ groups:
       s2:
         label: Severity 2/5
         tone: teal
-        meaning: A setting or convention differs from the text. The results stand once it is identified.
+        meaning: A setting or convention is unstated or differs from the text. The results stand once it is identified.
       s3:
         label: Severity 3/5
         tone: amber

@@ -84,7 +84,7 @@ notes:
 
   - id: note-normalize-the-zero-momentum-pair-in-appendix-e-before-computing-the-fig-4-gap
     note: Normalization of the zero-momentum pair
-    tags: [s3, c5, convention]
+    tags: [c5, convention]
     refs: [fig4, eq15]
     body: |-
       In [Fig. 4][fig4] the 1D $N=101$ curve appears to approach $0.78\pm0.02$ by the trace width. Our [normalized calculation](https://github.com/LionSR/gaussianx/blob/main/benchmarks/bose_hubbard/fig4_higgs.csv#L45) gives $\omega_1(0)/U=0.669319$ at $1/U=5000$. One possible explanation is how [Appendix E][appe] treats the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$. A comparison changing only that normalization is needed to establish the cause.

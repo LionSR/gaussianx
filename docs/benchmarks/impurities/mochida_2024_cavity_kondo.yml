@@ -44,7 +44,7 @@ citation: |-
 notes:
   - id: note-check-the-electron-count-in-fig-4
     note: Check the electron count in Fig. 4
-    tags: [s3, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig4, eq29]
     body: |-
       The [Fig. 4][fig4] caption gives $N_{\mathrm e}=70$, for which [Eq. (29)][eq29] predicts $T_{\mathrm K}/T_{\mathrm K0}=1.0135$ for $j=0.85$ at $\eta=1.4$, whereas the dashed curve ends near $1.0078$; Figs. [2(b,d)][fig2] and [3][fig3] suggest testing $N_{\mathrm e}=122$.

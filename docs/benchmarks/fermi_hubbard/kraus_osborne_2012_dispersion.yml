@@ -57,7 +57,7 @@ notes:
 
   - id: note-check-the-reference-state-chemical-potential-and-axes-in-tables-iiv
     note: How the frequencies were assigned
-    tags: [s3, c4, convention, labels]
+    tags: [s2, c4, convention, labels]
     refs: [tablei, tableii, tableiii, tableiv, eq4]
     parts:
       - title: Chemical potential and momentum

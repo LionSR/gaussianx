@@ -58,7 +58,7 @@ measurements:
 notes:
   - id: note-compare-both-coupling-variances-for-the-lower-panel-of-fig-3
     note: Compare both coupling variances for the lower panel of Fig. 3
-    tags: [s3, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [2204-fig3, 2204-eq21]
     parts:
       - role: item

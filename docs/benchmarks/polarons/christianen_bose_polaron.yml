@@ -150,7 +150,7 @@ notes:
 
   - id: note-t-matrix-scheme-of-fig-4
     note: T-matrix scheme of Fig. 4
-    tags: [s2, c2, method]
+    tags: [c2, method]
     refs: [1604-fig4]
     parts:
       - role: observation

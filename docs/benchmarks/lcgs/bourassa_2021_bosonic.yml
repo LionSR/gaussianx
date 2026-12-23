@@ -42,7 +42,7 @@ citation: |-
 notes:
   - id: note-use-the-listed-values-as-detector-efficiencies-in-figs-1213-and-table-i
     note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
-    tags: [s3, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig12, fig13, tablei, eq67]
     parts:
       - role: item
@@ -78,7 +78,7 @@ notes:
 
   - id: note-the-central-wigner-peak-in-fig-7-at-amplitude-four
     note: The central Wigner peak in Fig. 7 at amplitude four
-    tags: [s2, c3, basis]
+    tags: [c3, basis]
     refs: [fig7]
     question:
       id: cat-state-cutoff
@@ -108,7 +108,7 @@ notes:
 
   - id: note-use-complementary-pauli-y-outcomes-in-figs-1617
     note: Use complementary Pauli-Y outcomes in Figs. 16–17
-    tags: [s3, c4, convention]
+    tags: [s2, c4, convention]
     refs: [fig16, fig17]
     parts:
       - role: item

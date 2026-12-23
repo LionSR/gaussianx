@@ -83,7 +83,7 @@ notes:
 
   - id: note-convert-spin-density-to-the-pauli-scale-for-figs-3-7-8-and-a2
     note: Convert spin density to the Pauli scale for Figs. 3, 7, 8 and A2
-    tags: [s3, c4, convention]
+    tags: [s2, c4, convention]
     refs: [fig3, fig7, fig8, figa2, eq18]
     body: |-
       [Equation (18)][eq18] of arXiv:2501.05562 defines the bath magnetization as $m_{\mathbf{j}} = \frac{1}{2}\langle n_{\mathbf{j},\uparrow} - n_{\mathbf{j},\downarrow}\rangle$. Exact spin conservation in our 2D quench gives $\sum_{\mathbf{j}} m_{\mathbf{j}}(t=4) = +0.4817 = \frac{1}{2}(1 - \langle\sigma_{\mathrm{imp}}^z\rangle) \le 0.5$, confirming that our plotted $m_{\mathbf{j}}$ follows Eq. (18). By contrast, the published colorbars and vertical axes in Figs. [3(b, c)][fig3], [7(e)][fig7], [8(d)][fig8], and [A2(a)][figa2] are larger by an exact factor of $2$, plotting $\langle\hat{\sigma}_{\mathbf{j}}^z\rangle = \langle n_{\mathbf{j},\uparrow} - n_{\mathbf{j},\downarrow}\rangle = 2 m_{\mathbf{j}}$ instead; this factor of $2$ does not change the fitted exponential decay rate $\gamma(U)$.
@@ -104,14 +104,14 @@ notes:
 
   - id: note-include-the-charge-of-a-cooper-pair-in-the-phase-evolution-for-fig-10a
     note: Include the charge of a Cooper pair in the phase evolution for Fig. 10(a)
-    tags: [s3, c4, formula]
+    tags: [s1, c4, formula]
     refs: [fig10]
     body: |-
       [Section VI.B.4][secvib4] of arXiv:2501.05562 states that the bulk superconducting phase winds as $\phi_\pm(t) = \phi_\pm(0) \pm Vt/2$. Because Cooper pairs carry charge $2e$, the exact Heisenberg evolution of $\Delta_j = U\langle c_{j\downarrow} c_{j\uparrow}\rangle$ under $V_\pm = \pm V/2$ winds twice as fast, $\phi_\pm(t) = \mp Vt$, giving $\phi_{\mp}(3.6)/\pi = \pm 0.36/\pi = \pm 0.1146$ and $\phi_{\mp}(7.2)/\pi = \pm 0.72/\pi = \pm 0.2292$, both of which match our simulation and the published curves in `ksc_regIV_AC.pdf` panel (a).
 
   - id: note-the-zeeman-coupling-behind-t-k-in-fig-a1a-is-not-stated
     note: The Zeeman coupling behind T_K in Fig. A1(a) is not stated
-    tags: [s3, c3, inferred, convention]
+    tags: [c3, inferred, convention]
     refs: [figa1, eqc1]
     body: |-
       [Appendix C][appc] of arXiv:2501.05562 defines the Kondo temperature in [Eq. (53)][eqc1] as $T_K = \big(\tfrac{1}{4}\,[\partial m/\partial h_z]^{-1}\big)_{h_z \to 0}$ with $m = \langle\hat{s}_{\mathrm{imp}}^z\rangle$ and $h_z$ "an externally applied local magnetic field on the impurity", deferring how $h_z$ enters the Hamiltonian to the paper's Ref. [80]. Evaluating Eq. (53) with $H_Z = -h_z\hat{s}_{\mathrm{imp}}^z$ places our $T_K$ at about twice the published curve across all three geometries. A Pauli-field coupling $H_Z = -h_z\hat{\sigma}_{\mathrm{imp}}^z$ would halve it, but because the paper does not state which coupling it uses, we do not apply that factor and do not claim agreement in magnitude.

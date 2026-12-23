@@ -46,7 +46,7 @@ notes:
 
   - id: note-compare-the-bare-pair-amplitude-in-fig-1b
     note: Which pair amplitude is plotted in Fig. 1(b)?
-    tags: [s3, c3, convention]
+    tags: [s2, c3, convention]
     refs: [fig1(b)]
     body: |-
       At $\nu=0.60$ on $20\times20$, the stripe and diamond solutions differ in free energy by $0.001242\,t$ per site. The maximum spread among nonuniform starts is $0.004851\,t$ on $24\times24$ at $\nu=0.56$.

@@ -62,7 +62,7 @@ notes:
 
   - id: note-check-the-elliptic-parameter-behind-fig-1
     note: Check the elliptic parameter behind Fig. 1
-    tags: [s2, c3, inferred, convention]
+    tags: [s3, c3, inferred, convention]
     refs: [fig1]
     question:
       id: zolotarev-elliptic-parameter

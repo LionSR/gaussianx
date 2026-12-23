@@ -69,7 +69,7 @@ notes:
 
   - id: note-include-the-half-angle-in-the-generator-for-fig-8
     note: Include the half-angle in the generator for Fig. 8
-    tags: [s3, c4, formula]
+    tags: [s1, c4, formula]
     refs: [2409-fig8, 2409-eq220]
     body: |-
       In [Section V.B][2409-secvb] of arXiv:2409.11628, [Eq. (220)][2409-eq220] writes $\hat{H} = (\vec{n}\cdot\vec{\sigma}) \oplus (\vec{r}\cdot\vec{\sigma})$ and prints $n_2 = (x_1 - x_6)/6$ instead of $(x_1 - x_6)/2$. However, Eqs. [(221)][2409-eq221]–[(222)][2409-eq222] and Fig. 8 evaluate $\cos(\theta/2) - i\sin(\theta/2)\,n_3/\theta$, which arises from $\hat{H} = \frac{1}{2}(\vec{n}\cdot\vec{\sigma}) \oplus \frac{1}{2}(\vec{r}\cdot\vec{\sigma})$ (with zeros at $n_1 = \pi, 3\pi, 5\pi$). Accordingly, `gaussianx` uses the $\frac{1}{2}$ generator to match Eq. (222) and published [Fig. 8][2409-fig8].
