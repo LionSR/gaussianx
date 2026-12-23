@@ -430,6 +430,21 @@ class OrthogonalGroupManifold:
         return M @ cayley_unitary(K_so, alpha)
 
 
+def random_group_elements(group, key: Array, count: int, dim: int, *, scale: float | Array, dtype) -> Array:
+    r"""Return the identity and `count - 1` random elements $e^K$ of a matrix group, shape `(count, dim, dim)`.
+
+    The generators $K$ are normal random matrices projected on the Lie algebra of `group`
+    (`UnitaryGroupManifold`, `SymplecticGroupManifold` or `OrthogonalGroupManifold`) and scaled
+    to the Frobenius norm `scale`. They serve as starting points of a minimization near the identity.
+    """
+    if count < 1:
+        raise ValueError(f"count must be at least 1, got {count}.")
+    K = group.project_algebra(jax.random.normal(key, (count - 1, dim, dim), dtype))
+    norm = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
+    K = K * (jnp.asarray(scale, norm.dtype) / jnp.maximum(norm, 1.0e-12))
+    return jnp.concatenate((jnp.eye(dim, dtype=dtype)[None], expm(K)))
+
+
 def so_matrix_log(O: Array) -> Array:
     r"""Principal real skew-symmetric logarithm $\log(O) \in \mathfrak{so}(n)$ for $O \in \mathrm{SO}(n)$.
 
@@ -521,6 +536,7 @@ __all__ = [
     "polar_retract",
     "project_grassmann",
     "project_hfb_uv",
+    "random_group_elements",
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",
