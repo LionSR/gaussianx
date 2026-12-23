@@ -1,5 +1,7 @@
 """Unit and physics tests for `gaussianx.models.hubbard_fgs` (Shi et al., arXiv:2308.06700)."""
 
+from itertools import combinations_with_replacement
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -199,6 +201,7 @@ def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
             (4, 1, 1, -4.0),
             (4, 2, 2, -6.0),
             (4, 1, 3, -4.0),
+            (4, 3, 1, -4.0),
             (6, 3, 3, -5.0),
             (6, 3, 3, -0.02),
         ]:
@@ -207,6 +210,18 @@ def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
             assert ba.max_residual < 1.0e-12
             assert abs(ba.energy_per_site - e_ed / L) < 1.0e-12
             assert abs(ba.double_occupancy - d_ed) < 1.0e-8
+
+        # In every sector of a ring of five sites the repulsive solution is right, or refused.
+        solved = []
+        for nd, nu in combinations_with_replacement(range(1, 6), 2):
+            try:
+                ba = hf.exact_1d_repulsive_bethe_ansatz(5, nd + nu, nd, 3.0)
+            except ValueError:
+                continue
+            solved.append((nd, nu))
+            e_ed, d_ed = _fock_hubbard_ground_state((5,), n_up=nu, n_dn=nd, U=3.0)
+            np.testing.assert_allclose([5 * ba.energy_per_site, ba.double_occupancy], [e_ed, d_ed], atol=1e-8)
+        assert solved == [(1, 1), (1, 3), (1, 4), (2, 3)]
 
 
 def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():

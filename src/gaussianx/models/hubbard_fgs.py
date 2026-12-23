@@ -335,9 +335,10 @@ def exact_1d_repulsive_bethe_ansatz(
     Solves the coupled charge- and spin-rapidity equations (Essler et al., Eqs. 3.13–3.14)
     with `scipy.optimize.root`, following the solution from strong coupling, and extracts exact double
     occupancy $\tilde{d} = \frac{1}{L}\frac{\partial \tilde{E}}{\partial \tilde{U}}$
-    via implicit differentiation (Hellmann–Feynman theorem). Valid to machine precision
-    for all closed-shell sectors ($N_{\downarrow}$ odd with $N_{\uparrow} = N_{\downarrow}$,
-    and all half-filled $N_{\mathrm{tot}} = L$ sectors for arbitrary magnetization).
+    via implicit differentiation (Hellmann–Feynman theorem). The solution is the ground state of
+    the sector at half filling ($N_{\mathrm{tot}} = L$) for every magnetization, and below half
+    filling when the majority spin has an odd number of fermions. Other sectors in which the two
+    spins interact raise a `ValueError`, since the solution can be an excited state there.
     """
     from scipy.optimize import root
 
@@ -356,6 +357,11 @@ def exact_1d_repulsive_bethe_ansatz(
         d_rep = float(M_i * (N_i - M_i) / (L_i * L_i))
         return Exact1DBetheAnsatzResult(e_rep / L_i, d_rep, 0.0)
 
+    if N_i > L_i or (N_i < L_i and (N_i - M_i) % 2 == 0):
+        raise ValueError(
+            f"The Lieb-Wu solution can be an excited state of the repulsive ring with {N_i - M_i} + {M_i} fermions "
+            f"on {L_i} sites. It needs half filling, or less with an odd number of the majority spin."
+        )
     u_target = u_rep / 4.0
     I_q = _make_lieb_wu_quantum_numbers(N_i, need_half_int=(M_i % 2 == 1))
     J_q = _make_lieb_wu_quantum_numbers(M_i, need_half_int=((N_i - M_i) % 2 == 0))
@@ -413,12 +419,14 @@ def exact_1d_attractive_bethe_ansatz(
     r"""Exact finite-$L$ 1D periodic attractive Hubbard ground state via partial particle–hole map to Lieb–Wu.
 
     Requires even ring length $L$ so $c_{j\downarrow}^\dagger \mapsto (-1)^j c_{j\downarrow}$
-    preserves periodic boundary conditions. Maps $(N_\uparrow, N_\downarrow, U \le 0)$
+    preserves periodic boundary conditions. Maps $(N_\uparrow, N_\downarrow, U \le 0)$ with $N_\uparrow \le N_\downarrow$
     to repulsive $(\tilde{N} = N_\uparrow + L - N_\downarrow, \tilde{M} = \min(N_\uparrow, L - N_\downarrow), \tilde{U} = -U)$,
     yielding exact $E/L = (\tilde{E} + U N_\uparrow)/L$ and $d = N_\uparrow/L - \tilde{d}$
-    with zero string-hypothesis approximation at any finite even $L$.
+    with zero string-hypothesis approximation at any finite even $L$. The two spins may be exchanged.
+    A `ValueError` is raised where `exact_1d_repulsive_bethe_ansatz` does not solve the mapped ring.
     """
-    L_i, nu, nd = int(L), int(n_up), int(n_dn)
+    L_i = int(L)
+    nu, nd = sorted((int(n_up), int(n_dn)))
     if L_i % 2 != 0:
         raise ValueError(f"Partial particle–hole PBC mapping requires even L, got {L_i}.")
     if float(U) > 0.0:
