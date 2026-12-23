@@ -464,7 +464,7 @@ def test_metric_of_a_pure_state_in_all_parameters():
     slopes = jnp.asarray(np.random.default_rng(2).normal(size=(2, 2, 4, 4)) @ np.array([[1, 0], [1j, 0], [0, 1], [0, 1j]]))
 
     def frame(p, n):
-        return jnp.linalg.qr(start + jnp.einsum("a,b,abij->ij", p, 0.5 + n, slopes))[0]
+        return jnp.linalg.qr(start + jnp.tensordot(jnp.outer(p, 0.5 + n), slopes))[0]
 
     log_psi = lambda q, n: 1j * (q[0] * n[0] + q[1] * n[0] * n[1])
     state = cd.Conditional(cd.Amplitude(jnp.array([0.3, 0.2]), log_psi), cd.SlaterTarget(), jnp.array([0.4, -0.3]), frame)

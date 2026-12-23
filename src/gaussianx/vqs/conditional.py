@@ -504,8 +504,8 @@ class Conditional:
 
         jacobian, mixed, left, right = jax.vmap(parts)(x)
         weights = jnp.full(len(left), 1 / len(left)) if weights is None else weights / jnp.sum(weights)
-        second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed, jacobian, optimize=True)
-        return (second - jnp.outer(weights @ left, weights @ right)).real
+        second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed.real, jacobian, optimize=True)
+        return second - jnp.outer(weights @ left, weights @ right).real
 
 
 def is_pure(state: Any) -> bool:
