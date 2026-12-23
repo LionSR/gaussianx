@@ -22,7 +22,8 @@ of the variational manifold (`Conditional.geometric_tensor`). `Conditional` comb
 
 - a control, which provides `log_kernel(x, y)`,
 - a target, which provides `log_overlap(a, b)`, `transition(a, b)` for ordered products
-  between two configurations by the generalized Wick theorem, and `moments(a, b)`,
+  between two configurations by the generalized Wick theorem, `moments(a, b)`, and
+  `overlap_ratio(a, b)` if the overlap can vanish,
 - any map from $x$ to the parameters of $D(x)$, for instance a neural network.
 
 `FermiGibbs` and `BoseGibbs` can take either role, so an electron-phonon state may sample
@@ -46,6 +47,7 @@ import itertools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, NamedTuple
 
 import jax
@@ -55,8 +57,9 @@ from jax.flatten_util import ravel_pytree
 
 from ..gaussian import bosons, fermions
 from ..gaussian import generalized_wick as gw
-from ..gaussian.fermion_overlap import minor_ratio, slog_minor
+from ..gaussian.fermion_overlap import thermal_minor
 from ..gaussian.fock_slater import sample_occupations
+from ..gaussian.pfaffian import det_smooth
 from ..geometry.tangent import symmetric_function
 from ..transformations.coordinates import pullback_log_kernel
 
@@ -86,6 +89,18 @@ def kernel_ratio(state: Any, y: Any, x: Any) -> Array:
     return jnp.exp(state.log_kernel(y, x) - state.log_kernel(x, x))
 
 
+def _overlap_ratio(target: Any, a: Any, b: Any) -> Array:
+    r"""$\mathrm{tr}[D(a)\rho_tD(b)^\dagger]/\mathrm{tr}[D(b)\rho_tD(b)^\dagger]$, from `overlap_ratio` if it can vanish."""
+    if hasattr(target, "overlap_ratio"):
+        return target.overlap_ratio(a, b)
+    return jnp.exp(target.log_overlap(a, b) - target.log_overlap(b, b))
+
+
+def _det_ratio(m: Array, reference: Array) -> Array:
+    r"""$\det m/\det m_0$ with an invertible `reference` $m_0$, smooth where $\det m$ vanishes."""
+    return det_smooth(jnp.linalg.solve(reference, m))
+
+
 def _log_det(m: Array) -> Array:
     """Complex logarithm of the determinant."""
     sign, logabs = jnp.linalg.slogdet(m)
@@ -105,24 +120,22 @@ class FermiGibbs:
     def _hermitian(self) -> Array:
         return (self.h + self.h.conj().T) / 2
 
-    def _boltzmann(self) -> tuple[Array, Array, Array]:
-        r"""$e^{E_0-h}$, the lowest level $E_0$ without its gradient, and all levels of $h$."""
-        h = self._hermitian()
-        energies = jnp.linalg.eigvalsh(h)
-        lowest = jax.lax.stop_gradient(jnp.min(energies))
-        return symmetric_function(lambda e, t: jnp.exp(t - e), h, lowest)[1], lowest, energies
+    def _minor(self) -> Callable[[Array, Array], Array]:
+        r"""Map $(x,y)$ to a matrix whose determinant is $\langle x|\rho_c|y\rangle$ for equal particle numbers."""
+        occupations = lambda e: (jax.nn.sigmoid(-e), jax.nn.sigmoid(e))
+        filled, empty = symmetric_function(occupations, self._hermitian())[1]
+        return partial(thermal_minor, filled, empty)
 
     def log_kernel(self, x: Array, y: Array) -> Array:
-        r"""$\ln\langle x|\rho_c|y\rangle$, a minor of $e^{-h}$."""
-        weight, lowest, energies = self._boltzmann()
-        phase, logabs = slog_minor(weight, x, y)
-        # The shift by the lowest level cancels here.
-        value = logabs - jnp.sum(x) * lowest - jnp.sum(jnp.logaddexp(0, -energies))
-        return value + jnp.log(jnp.where(phase == 0, 1, phase) + 0j)
+        r"""$\ln\langle x|\rho_c|y\rangle$."""
+        phase, logabs = jnp.linalg.slogdet(self._minor()(x, y))
+        nonzero = (jnp.sum(x) == jnp.sum(y)) & (phase != 0)
+        return jnp.where(nonzero, logabs, -jnp.inf) + jnp.log(jnp.where(nonzero, phase, 1) + 0j)
 
     def kernel_ratio(self, y: Array, x: Array) -> Array:
         r"""$\langle y|\rho_c|x\rangle/\langle x|\rho_c|x\rangle$, smooth where it vanishes, as for a diagonal `h`."""
-        return minor_ratio(self._boltzmann()[0], y, x)
+        minor = self._minor()
+        return jnp.where(jnp.sum(x) == jnp.sum(y), _det_ratio(minor(y, x), minor(x, x)), 0)
 
     def _occupation(self) -> Array:
         r"""$\langle c_j^\dagger c_i\rangle$ in the reference."""
@@ -140,6 +153,10 @@ class FermiGibbs:
     def log_overlap(self, a: Array, b: Array) -> Array:
         r"""$\ln\mathrm{tr}[D(a)\rho_tD(b)^\dagger]$."""
         return _log_det(self._weighted(a, b)[1])
+
+    def overlap_ratio(self, a: Array, b: Array) -> Array:
+        """Overlap divided by that of `b` with itself, smooth where it vanishes."""
+        return _det_ratio(self._weighted(a, b)[1], self._weighted(b, b)[1])
 
     def moments(self, a: Array, b: Array) -> dict[str, Array]:
         r"""`G[i, j]` is the expectation value of $c_i^\dagger c_j$ in $D(a)\rho_tD(b)^\dagger$."""
@@ -236,6 +253,10 @@ class Product:
     def log_overlap(self, a: tuple, b: tuple) -> Array:
         """Sum over the registers."""
         return sum(r.log_overlap(u, v) for r, u, v in zip(self.registers, a, b, strict=True))
+
+    def overlap_ratio(self, a: tuple, b: tuple) -> Array:
+        """Product of the ratios of the registers."""
+        return math.prod(_overlap_ratio(r, u, v) for r, u, v in zip(self.registers, a, b, strict=True))
 
     def moments(self, a: tuple, b: tuple) -> tuple:
         """Moments of each register."""
@@ -359,6 +380,10 @@ class SlaterTarget:
         r"""$\ln\langle W_b|W_a\rangle$."""
         return _log_det(b.conj().T @ a)
 
+    def overlap_ratio(self, a: Array, b: Array) -> Array:
+        """Overlap divided by that of `b` with itself, smooth where it vanishes."""
+        return _det_ratio(b.conj().T @ a, b.conj().T @ b)
+
     def moments(self, a: Array, b: Array) -> dict[str, Array]:
         r"""`G[i, j]` is $\langle W_b|c_i^\dagger c_j|W_a\rangle/\langle W_b|W_a\rangle$."""
         return {"G": (a @ jnp.linalg.solve(b.conj().T @ a, b.conj().T)).T}
@@ -385,6 +410,11 @@ class PairTarget:
     def log_overlap(self, a: Array, b: Array) -> Array:
         r"""$\ln\langle F_b|F_a\rangle$."""
         return self.transition(a, b).log_overlap()
+
+    def overlap_ratio(self, a: Array, b: Array) -> Array:
+        """Overlap divided by that of `b` with itself, smooth where it vanishes."""
+        value, scale = self.transition(a, b).product(jnp.zeros((0, 2 * len(a))))
+        return value * jnp.exp(scale - self.log_overlap(b, b))
 
     def moments(self, a: Array, b: Array) -> dict[str, Array]:
         r"""`Gamma_f` is $\langle F_b|CC^\dagger|F_a\rangle/\langle F_b|F_a\rangle$, $C=(c,c^\dagger)^T$."""
@@ -414,10 +444,9 @@ class Conditional:
         return self.control.log_kernel(x, y) + overlap
 
     def kernel_ratio(self, y: Array, x: Array) -> Array:
-        r"""$K(y,x)/K(x,x)$, smooth where the control kernel vanishes."""
-        a, b = self.map(self.params, y), self.map(self.params, x)
-        change = self.target.log_overlap(a, b) - self.target.log_overlap(b, b)
-        return kernel_ratio(self.control, y, x) * jnp.exp(change)
+        r"""$K(y,x)/K(x,x)$, smooth where either factor vanishes."""
+        overlap = _overlap_ratio(self.target, self.map(self.params, y), self.map(self.params, x))
+        return kernel_ratio(self.control, y, x) * overlap
 
     def log_probability(self, x: Array) -> Array:
         r"""$\ln K(x,x)$, up to the norm of a pure control register."""
@@ -470,6 +499,6 @@ class Conditional:
             return jacobian, mixed, left @ jacobian, right @ jacobian
 
         jacobian, mixed, left, right = jax.vmap(parts)(x)
-        weights = jnp.full(len(x), 1 / len(x)) if weights is None else weights / jnp.sum(weights)
+        weights = jnp.full(len(left), 1 / len(left)) if weights is None else weights / jnp.sum(weights)
         second = jnp.einsum("n,nqa,nqr,nrb->ab", weights, jacobian, mixed, jacobian, optimize=True)
         return (second - jnp.outer(weights @ left, weights @ right)).real

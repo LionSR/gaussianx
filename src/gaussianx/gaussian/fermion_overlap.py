@@ -91,27 +91,28 @@ def slog_minor(A: Array, rows: Array, columns: Array) -> tuple[Array, Array]:
     The occupations are arrays of zeros and ones. Their number may vary between
     calls of one compiled function; different numbers give $(0,-\infty)$.
     """
-    phase, logabs = jnp.linalg.slogdet(_padded_minor(A, rows, columns))
+    rows, columns = rows.astype(bool), columns.astype(bool)
+    inside = jnp.arange(rows.size) < jnp.sum(rows)
+    minor = A[jnp.argsort(~rows, stable=True)][:, jnp.argsort(~columns, stable=True)]
+    # Ones on the rest of the diagonal keep the shape fixed.
+    phase, logabs = jnp.linalg.slogdet(jnp.where(inside[:, None] & inside, minor, jnp.eye(rows.size, dtype=A.dtype)))
     equal = jnp.sum(rows) == jnp.sum(columns)
     return jnp.where(equal, phase, 0), jnp.where(equal, logabs, -jnp.inf)
 
 
-def minor_ratio(A: Array, rows: Array, columns: Array) -> Array:
-    r"""Return $\det A_{IJ}/\det A_{JJ}$, with smooth derivatives also where the numerator vanishes.
+def thermal_minor(filled: Array, empty: Array, rows: Array, columns: Array) -> Array:
+    r"""Matrix $M$ with $\det M=\langle I|\rho|J\rangle$ for free fermions in the normalized state $\rho\propto e^{-c^\dagger hc}$.
 
-    `rows` $I$ and `columns` $J$ are occupations as in `slog_minor`, and $A_{JJ}$ must be invertible.
-    Different numbers of occupied rows and columns give zero.
+    `filled` is $(1+e^{h})^{-1}$ and `empty` is $(1+e^{-h})^{-1}$; `rows` $I$ and `columns` $J$
+    are occupations with the same number of ones, which may vary between calls of one compiled
+    function. Column $k$ of $M$ is that of `empty` if $k\notin I$, and otherwise the column of
+    `filled` for the corresponding element of $J$. Unlike a minor of $e^{-h}$, it stays
+    bounded at low temperature, with an absolute error at the level of roundoff.
     """
-    ratio = jnp.linalg.solve(_padded_minor(A, columns, columns), _padded_minor(A, rows, columns))
-    return jnp.where(jnp.sum(rows) == jnp.sum(columns), pfaffian.det_smooth(ratio), 0)
-
-
-def _padded_minor(A: Array, rows: Array, columns: Array) -> Array:
-    """The minor of the occupied rows and columns, filled up with ones on the diagonal."""
-    rows, columns = rows.astype(bool), columns.astype(bool)
-    inside = jnp.arange(rows.size) < jnp.sum(rows)
-    minor = A[jnp.argsort(~rows, stable=True)][:, jnp.argsort(~columns, stable=True)]
-    return jnp.where(inside[:, None] & inside, minor, jnp.eye(rows.size, dtype=A.dtype))
+    rows = rows.astype(bool)
+    occupied = jnp.argsort(~columns.astype(bool), stable=True)
+    partner = occupied[jnp.maximum(jnp.cumsum(rows) - 1, 0)]
+    return jnp.where(rows, filled[:, partner], empty)
 
 
 def bipartite_thouless_overlap(F: Array, G: Array) -> Array:

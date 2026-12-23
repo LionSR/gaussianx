@@ -404,3 +404,40 @@ def test_uniform_weights_for_configurations_with_several_fields():
 def test_paired_ket_with_a_full_mode_is_refused():
     with pytest.raises(ValueError, match="fully occupied"):
         log_amplitude(HFBKet(jnp.zeros((2, 2)), jnp.eye(2)), jnp.ones((1, 2)), n_particles=2)
+
+
+def test_thermal_kernel_at_low_temperature():
+    """Levels spread over hundreds of temperatures: a minor of exp(-h) would underflow or cancel."""
+    x = jnp.asarray(list(itertools.product((0, 1), repeat=4)))
+    U = jnp.asarray(np.linalg.qr(np.random.default_rng(5).normal(size=(4, 4)))[0])
+    gas = cd.FermiGibbs(U @ jnp.diag(jnp.array([-900.0, -300.0, 0.0, 0.4])) @ U.T)
+    kernel = jnp.exp(jax.vmap(jax.vmap(gas.log_kernel, (None, 0)), (0, None))(x, x))
+    # Two levels are full and two are thermal, so the many-body weights are those of the latter.
+    partition = 2 * (1 + np.exp(-0.4))
+    exact = np.sort(np.concatenate((np.zeros(12), np.exp(-np.array([0, 0, 0.4, 0.4])) / partition)))
+    np.testing.assert_allclose(np.linalg.eigvalsh(kernel), exact, atol=1e-12)
+
+
+@pytest.mark.parametrize("target", ["slater", "pair", "thermal"])
+def test_forces_where_two_targets_are_orthogonal(target):
+    """The overlap of the targets vanishes linearly at q = 0, and its derivative is finite."""
+    swap, one = jnp.array([[0.0, 1], [-1, 0]]), jnp.eye(2)
+    register, frame = {
+        "slater": (cd.SlaterTarget(), lambda q, n: jnp.where(n[0], jnp.stack((q, 1.0)), jnp.array([1.0, 0]))[:, None]),
+        "pair": (cd.PairTarget(), lambda q, n: swap * jnp.where(n[0], q - 1, 1.0)),
+        "thermal": (
+            cd.FermiGibbs(jnp.diag(jnp.array([-60.0, 60.0]))),
+            lambda q, n: jnp.where(n[0], jnp.cos(q) * swap + jnp.sin(q) * one, one),
+        ),
+    }[target]
+    flip = local.Connected(jnp.ones(1), lambda c, n: (1 - n[None], c))
+    control = cd.Amplitude(None, lambda _, n: jnp.zeros(()))
+    x = jnp.array([[0], [1]])
+
+    def energy(q):
+        state = cd.Conditional(control, register, q, frame)
+        return objective(state, (flip,), x)
+
+    slope = jax.grad(energy)(0.0)
+    assert abs(slope) > 0.1
+    np.testing.assert_allclose(slope, (energy(1e-5) - energy(-1e-5)) / 2e-5, rtol=1e-6)
