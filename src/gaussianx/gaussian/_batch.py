@@ -49,7 +49,13 @@ def run_batched(fn: Callable[..., Any], *args: Any, ndims: int | Sequence[Any]) 
 
 def keep(x: Any) -> Any:
     """Mark values inside `fn` of `replace_flagged` that reverse mode stores, in place of computing them again."""
-    return checkpoint_name(x, "keep")
+
+    def mark(x):  # real and imaginary parts, since JAX 0.12 fails to store complex arrays
+        if jnp.iscomplexobj(x):
+            return lax.complex(mark(x.real), mark(x.imag))
+        return checkpoint_name(x, "keep")
+
+    return jax.tree.map(mark, x)
 
 
 def replace_flagged(

@@ -248,6 +248,18 @@ def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
             assert_allclose(x, math.factorial(order) * taylor, rtol=0, atol=1e-12, err_msg=f"{name}, {order}")
 
 
+def test_gradient_under_vmap():
+    """Under `jax.vmap` a conditional evaluates both branches, and reverse mode stores complex arrays for them."""
+    rng = np.random.default_rng(13)
+    M = rng.normal(size=(2, 3, 6, 6)) + 1j * rng.normal(size=(2, 3, 6, 6))
+    M[:, 1, :, 0] = 0
+
+    def total(M):
+        return jnp.sum(det_and_adjugate(M)[1].real)
+
+    assert_allclose(jax.grad(lambda M: jnp.sum(jax.vmap(total)(M)))(M), jax.grad(total)(M), rtol=1e-12)
+
+
 def test_gradient_at_zero_pivot():
     # Pf = x with an identically zero first column at x = 0; see
     # benchmarks/pfaffian/README.md for a backend that returns slope 0 there.
