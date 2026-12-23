@@ -195,11 +195,6 @@ def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
     return jnp.sum(log_lam * log_lam, axis=-1) / 8.0
 
 
-def boson_gaussian_complexity(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
-    r"""Bosonic Gaussian circuit complexity $\mathcal{C}(\Gamma_{b,T}, \Gamma_{b,R}) = \sqrt{\frac{1}{8}\mathrm{tr}\log^2(\Gamma_{b,T}\Gamma_{b,R}^{-1})}$ (Eq. 180)."""
-    return jnp.sqrt(jnp.maximum(boson_gaussian_complexity_sq(Gamma_b_T, Gamma_b_R), 0.0))
-
-
 @jax.custom_vjp
 def fermion_gaussian_complexity_sq(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
     r"""Squared fermionic Nielsen circuit complexity $\mathcal{C}^2 = -\frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
@@ -239,11 +234,6 @@ def _fermion_cop_sq_bwd(res, g_out: Array):
 
 
 fermion_gaussian_complexity_sq.defvjp(_fermion_cop_sq_fwd, _fermion_cop_sq_bwd)
-
-
-def fermion_gaussian_complexity(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
-    r"""Fermionic Gaussian circuit complexity $\mathcal{C}(\Gamma_{m,T}, \Gamma_{m,R}) = \sqrt{-\frac{1}{8}\mathrm{tr}\log^2(-\Gamma_{m,T}\Gamma_{m,R})}$ (Eq. 180)."""
-    return jnp.sqrt(jnp.maximum(fermion_gaussian_complexity_sq(Gamma_m_T, Gamma_m_R), 0.0))
 
 
 # ---------------------------------------------------------------------------
@@ -567,13 +557,11 @@ def eop_analytical_bounds_fermion(
 
 __all__ = [
     "boson_canonical_purification",
-    "boson_gaussian_complexity",
     "boson_gaussian_complexity_sq",
     "boson_gaussian_entropy",
     "eop_analytical_bounds_boson",
     "eop_analytical_bounds_fermion",
     "fermion_canonical_purification",
-    "fermion_gaussian_complexity",
     "fermion_gaussian_complexity_sq",
     "gaussian_cop_boson",
     "gaussian_cop_fermion",

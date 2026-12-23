@@ -156,20 +156,6 @@ def bose_einstein(
     return jnp.where(temp > 0.0, finite_t, zero_t)
 
 
-def condensate_fraction_free_bose(
-    temperature: float | Array,
-    *,
-    tc: float = 1.0,
-) -> Array:
-    r"""Ideal 3D Bose-gas condensate fraction $n_0(T)/n = \max(0, 1 - (T/T_c)^{3/2})$."""
-    if not isinstance(tc, jax.core.Tracer) and float(tc) <= 0.0:
-        raise ValueError("Critical temperature tc must be positive.")
-    rdtype = jnp.result_type(temperature, tc, 0.0)
-    t = jnp.asarray(temperature, dtype=rdtype)
-    tc_arr = jnp.asarray(tc, dtype=rdtype)
-    return jnp.where(t <= 0.0, jnp.asarray(1.0, dtype=rdtype), jnp.maximum(0.0, 1.0 - (t / tc_arr) ** 1.5))
-
-
 def chemical_potential_free_bose(
     temperature: float,
     *,
@@ -656,7 +642,6 @@ __all__ = [
     "boson_fda_free_energy_shift",
     "boson_fda_ramsey_overlap",
     "chemical_potential_free_bose",
-    "condensate_fraction_free_bose",
     "detailed_balance_free_energy",
     "ejection_from_injection_detailed_balance",
 ]

@@ -123,8 +123,8 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         np.testing.assert_allclose(an_f, fd_f, rtol=1e-6, atol=1e-8)
 
         # Zero complexity when target == reference
-        assert float(pur.boson_gaussian_complexity(Gb_R, Gb_R)) < 1e-13
-        assert float(pur.fermion_gaussian_complexity(Gm_R, Gm_R)) < 1e-13
+        assert float(pur.boson_gaussian_complexity_sq(Gb_R, Gb_R)) < 1e-26
+        assert float(pur.fermion_gaussian_complexity_sq(Gm_R, Gm_R)) < 1e-26
 
 
 def test_lattice_model_covariances_match_notebook_references():
