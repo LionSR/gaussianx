@@ -245,7 +245,9 @@ class GaussianNetwork:
         if not np.array_equal(np.sort(order), np.arange(n_sites * n_physical)):
             raise ValueError("`order` must number the physical modes from zero.")
         tree = self._labels[:, :n_physical].reshape(-1)
-        self._inversions = (order[:, None] < order[None]) & (tree[:, None] > tree[None])
+        # Without inversions, as for an open chain in its natural order, no quadratic form is needed.
+        ordered = np.all(np.diff(tree[np.argsort(order)]) > 0)
+        self._inversions = None if ordered else (order[:, None] < order[None]) & (tree[:, None] > tree[None])
         virtual = self.active[:, n_physical:].sum(1)
         before = np.array([virtual[rank < rank[s]].sum() for s in range(n_sites)])
         self._crossings = np.repeat(before % 2, n_physical)
@@ -292,7 +294,9 @@ class GaussianNetwork:
             phase, logabs = phase * jnp.prod(f), logabs + jnp.sum(l)
             valid &= jnp.all(fits)
         bits = n.reshape(-1).astype(jnp.int32)
-        odd = bits @ (jnp.asarray(self._inversions, jnp.int32) @ bits) + bits @ self._crossings
+        odd = bits @ self._crossings
+        if self._inversions is not None:
+            odd += bits @ (jnp.asarray(self._inversions, jnp.int32) @ bits)
         phase = jnp.where((odd + self._virtual_sign) % 2 == 1, -phase, phase)
         return phase, jnp.where(valid, logabs, -jnp.inf)
 

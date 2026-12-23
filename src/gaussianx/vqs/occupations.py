@@ -40,7 +40,8 @@ def log_amplitude(ket: Any, n: Array, *, n_particles: int | None = None) -> Arra
     ----------
     ket : SpinSlater, SlaterKet, HFBKet, NonGaussian or GaussianSum
         A `NonGaussian` ket must be a `SpinSlater` dressed by a `SpinControlledRotation`.
-        A `GaussianSum` may contain any of the Gaussian kets.
+        A `GaussianSum` may contain any of the Gaussian kets. An `HFBKet` needs an invertible
+        `U`; a state with a fully occupied mode has none, and is evaluated by `fock.lift` instead.
     n : Array
         Occupations equal to zero or one.
     n_particles : int, optional
@@ -69,6 +70,8 @@ def log_amplitude(ket: Any, n: Array, *, n_particles: int | None = None) -> Arra
     if isinstance(ket, HFBKet):
         if n_particles is None or n_particles % 2:
             raise ValueError("A paired ket needs an even n_particles.")
+        if not isinstance(ket.U, jax.core.Tracer) and jnp.linalg.cond(ket.U) > 1 / jnp.finfo(ket.U.dtype).eps:
+            raise ValueError("U is singular because a mode is fully occupied; use fock.lift for this state.")
         # |U, V> = det(U)^* / |det U|^(1/2) exp(c^† (V U^{-1})^* c^† / 2) |0>.
         Z = jnp.linalg.solve(ket.U.mT, ket.V.mT).mT.conj()
         sign, logabs = jnp.linalg.slogdet(ket.U)

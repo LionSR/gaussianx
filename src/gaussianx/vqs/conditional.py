@@ -55,7 +55,7 @@ from jax.flatten_util import ravel_pytree
 
 from ..gaussian import bosons, fermions
 from ..gaussian import generalized_wick as gw
-from ..gaussian.fermion_overlap import slog_minor
+from ..gaussian.fermion_overlap import minor_ratio, slog_minor
 from ..gaussian.fock_slater import sample_occupations
 from ..geometry.tangent import symmetric_function
 from ..transformations.coordinates import pullback_log_kernel
@@ -70,12 +70,20 @@ __all__ = [
     "SlaterTarget",
     "Transformed",
     "UniformAngles",
+    "kernel_ratio",
 ]
 
 
 def _state(cls):
     """Register an immutable PyTree whose array fields are variational parameters."""
     return jax.tree_util.register_dataclass(dataclass(frozen=True, eq=False)(cls))
+
+
+def kernel_ratio(state: Any, y: Any, x: Any) -> Array:
+    """$K(y,x)/K(x,x)$. A state whose kernel can vanish provides its own smooth `kernel_ratio(y, x)`."""
+    if hasattr(state, "kernel_ratio"):
+        return state.kernel_ratio(y, x)
+    return jnp.exp(state.log_kernel(y, x) - state.log_kernel(x, x))
 
 
 def _log_det(m: Array) -> Array:
@@ -97,15 +105,24 @@ class FermiGibbs:
     def _hermitian(self) -> Array:
         return (self.h + self.h.conj().T) / 2
 
-    def log_kernel(self, x: Array, y: Array) -> Array:
-        r"""$\ln\langle x|\rho_c|y\rangle$, a minor of $e^{-h}$."""
+    def _boltzmann(self) -> tuple[Array, Array, Array]:
+        r"""$e^{E_0-h}$, the lowest level $E_0$ without its gradient, and all levels of $h$."""
         h = self._hermitian()
         energies = jnp.linalg.eigvalsh(h)
-        top = jax.lax.stop_gradient(jnp.min(energies))  # cancels in the value below
-        weight = symmetric_function(lambda e, t: jnp.exp(t - e), h, top)[1]
+        lowest = jax.lax.stop_gradient(jnp.min(energies))
+        return symmetric_function(lambda e, t: jnp.exp(t - e), h, lowest)[1], lowest, energies
+
+    def log_kernel(self, x: Array, y: Array) -> Array:
+        r"""$\ln\langle x|\rho_c|y\rangle$, a minor of $e^{-h}$."""
+        weight, lowest, energies = self._boltzmann()
         phase, logabs = slog_minor(weight, x, y)
-        value = logabs - jnp.sum(x) * top - jnp.sum(jnp.logaddexp(0, -energies))
+        # The shift by the lowest level cancels here.
+        value = logabs - jnp.sum(x) * lowest - jnp.sum(jnp.logaddexp(0, -energies))
         return value + jnp.log(jnp.where(phase == 0, 1, phase) + 0j)
+
+    def kernel_ratio(self, y: Array, x: Array) -> Array:
+        r"""$\langle y|\rho_c|x\rangle/\langle x|\rho_c|x\rangle$, smooth where it vanishes, as for a diagonal `h`."""
+        return minor_ratio(self._boltzmann()[0], y, x)
 
     def _occupation(self) -> Array:
         r"""$\langle c_j^\dagger c_i\rangle$ in the reference."""
@@ -205,6 +222,11 @@ class Product:
         """Sum of the kernels of the registers."""
         parts = zip(self.registers, self._split(x), self._split(y), strict=True)
         return sum(register.log_kernel(a, b) for register, a, b in parts)
+
+    def kernel_ratio(self, y: Array, x: Array) -> Array:
+        """Product of the ratios of the registers."""
+        parts = zip(self.registers, self._split(y), self._split(x), strict=True)
+        return math.prod(kernel_ratio(register, a, b) for register, a, b in parts)
 
     def sample(self, key: Array) -> Array:
         """One independent configuration of all registers."""
@@ -390,6 +412,12 @@ class Conditional:
         r"""$\ln K(x,y)$ for single configurations."""
         overlap = self.target.log_overlap(self.map(self.params, x), self.map(self.params, y))
         return self.control.log_kernel(x, y) + overlap
+
+    def kernel_ratio(self, y: Array, x: Array) -> Array:
+        r"""$K(y,x)/K(x,x)$, smooth where the control kernel vanishes."""
+        a, b = self.map(self.params, y), self.map(self.params, x)
+        change = self.target.log_overlap(a, b) - self.target.log_overlap(b, b)
+        return kernel_ratio(self.control, y, x) * jnp.exp(change)
 
     def log_probability(self, x: Array) -> Array:
         r"""$\ln K(x,x)$, up to the norm of a pure control register."""

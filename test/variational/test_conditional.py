@@ -11,6 +11,8 @@ import scipy.linalg as sl
 from gaussianx.operator import local
 from gaussianx.operator.local import objective
 from gaussianx.vqs import conditional as cd
+from gaussianx.vqs.occupations import log_amplitude
+from gaussianx.vqs.gaussian_sum import HFBKet
 
 
 @pytest.fixture(autouse=True)
@@ -366,3 +368,39 @@ def test_paired_targets_are_never_sampled_through_their_control():
     paired = cd.Conditional(cd.UniformAngles(1), cd.Product((cd.PairTarget(),)), None, lambda _, x: (jnp.zeros((2, 2)),))
     with pytest.raises(TypeError, match="depends on x"):
         paired.sample(jax.random.key(0))
+
+
+def test_forces_from_a_diagonal_reference():
+    """Different occupations have zero kernel at a diagonal h, but hopping still exerts a force on h."""
+    t = np.array([[0, -1, 0.3], [-1, 0, -0.8], [0.3, -0.8, 0]])
+    bonds = np.argwhere(t)
+    hopping = local.Hopping(jnp.asarray(t[tuple(bonds.T)]), jnp.asarray(bonds))
+    x = jnp.asarray(list(itertools.product((0, 1), repeat=3)))
+    bosons = cd.BoseGibbs(jnp.zeros(1), jnp.zeros(1))
+    couple = lambda g, n: g * n[:1]
+
+    def energy(h):
+        state = cd.Conditional(cd.FermiGibbs(h), bosons, jnp.asarray(0.4), couple)
+        return objective(state, (hopping,), x, 0.0, jnp.exp(jax.vmap(state.log_probability)(x)))
+
+    h = jnp.diag(jnp.array([0.3, -0.2, 0.9]))
+    step = jnp.asarray(np.random.default_rng(3).normal(size=(3, 3)))
+    slope = jnp.sum(jax.grad(energy)(h) * step)
+    np.testing.assert_allclose(slope, (energy(h + 1e-5 * step) - energy(h - 1e-5 * step)) / 2e-5, rtol=1e-6)
+    # The same operator with a trivial factor on the bosons.
+    rows = jnp.zeros((len(bonds), 0, 2))
+    state = cd.Conditional(cd.FermiGibbs(h + 0.1 * (step + step.T)), bosons, jnp.asarray(0.4), couple)
+    plain, joint = (local.local_value((op,), state, x) for op in (hopping, local.Dressed(hopping, rows)))
+    np.testing.assert_allclose(joint, plain, atol=1e-12)
+
+
+def test_uniform_weights_for_configurations_with_several_fields():
+    state = cd.Amplitude(jnp.asarray(0.3), lambda q, c: -q * c["x"][0] ** 2 + q * c["s"][0])
+    x = {"s": jnp.ones((7, 1)), "x": jnp.linspace(-1, 1, 7)[:, None]}
+    operator = local.Diagonal(lambda c, m: c["x"][0] ** 2)
+    np.testing.assert_allclose(objective(state, (operator,), x), jnp.mean(x["x"] ** 2))
+
+
+def test_paired_ket_with_a_full_mode_is_refused():
+    with pytest.raises(ValueError, match="fully occupied"):
+        log_amplitude(HFBKet(jnp.zeros((2, 2)), jnp.eye(2)), jnp.ones((1, 2)), n_particles=2)

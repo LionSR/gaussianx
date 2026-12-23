@@ -223,7 +223,7 @@ def _symmetric_function_jvp(f, primals, tangents):
     scale = jnp.maximum(jnp.abs(a), jnp.abs(b))
     eps = jnp.finfo(e.dtype).eps
     # A degenerate level at zero comes out as noise of size eps * |A|, whose relative gaps are large.
-    noise = 100 * eps * jnp.max(jnp.abs(e), axis=-1)[..., None, None]
+    noise = 10 * eps * jnp.max(jnp.abs(e), axis=-1)[..., None, None]
     near = jnp.abs(a - b) <= jnp.maximum(eps ** (1.0 / 3.0) * scale, noise)
     mid = 0.5 * (a + b)
     _, limit = jax.jvp(lambda x: f(x, *params), (mid,), (jnp.ones_like(mid),))

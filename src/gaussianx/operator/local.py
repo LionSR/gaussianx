@@ -2,9 +2,9 @@ r"""Operators acting on a sampled register, evaluated from the reduced kernel of
 
 For a state with kernel $K(x,y)$ the local value is
 $O_\mathrm{loc}(x)=\sum_y\langle x|O|y\rangle K(y,x)/K(x,x)$, whose mean over $K(x,x)$ is
-$\mathrm{tr}(O\rho)$. `Connected`, `Hopping` and `Kinetic` use `log_kernel(x, y)`, `Diagonal` uses
-`moments(x, y)`, and `Dressed` uses `transition(x, y)`, with `log_kernel(x, y)` and
-`control.log_kernel(x, y)` if it moves $x$.
+$\mathrm{tr}(O\rho)$. `Connected` and `Hopping` use `gaussianx.vqs.conditional.kernel_ratio`,
+`Kinetic` uses `log_kernel(x, y)`, `Diagonal` uses `moments(x, y)`, and `Dressed` uses
+`transition(x, y)`, with `log_kernel(x, x)` and the control register if it moves $x$.
 `gaussianx.vqs.conditional.Conditional` provides all of these.
 """
 
@@ -17,6 +17,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian.fock_slater import single_hop_sign
+from ..vqs.conditional import kernel_ratio
 
 __all__ = ["Connected", "Diagonal", "Dressed", "Hopping", "Kinetic", "Weight", "local_value", "objective"]
 
@@ -38,8 +39,7 @@ class Diagonal:
 
 
 def _connected_value(state: Any, x: Any, ys: Any, elements: Array) -> Array:
-    ratios = jnp.exp(jax.vmap(lambda y: state.log_kernel(y, x))(ys) - state.log_kernel(x, x))
-    return jnp.sum(elements * ratios)
+    return jnp.sum(elements * jax.vmap(lambda y: kernel_ratio(state, y, x))(ys))
 
 
 @_operator
@@ -116,11 +116,11 @@ class Dressed:
         ys, amplitudes = self.control.connected(x)
         if ys is None:
             return jnp.sum(amplitudes * state.transition(x, x).moments(self.rows))
-        norm = state.log_kernel(x, x)
+        norm = state.log_kernel(x, x) - state.control.log_kernel(x, x)
 
         def term(amplitude, y, rows):
             value, scale = state.transition(y, x).product(rows)
-            return amplitude * value * jnp.exp(scale + state.control.log_kernel(y, x) - norm)
+            return amplitude * value * kernel_ratio(state.control, y, x) * jnp.exp(scale - norm)
 
         return jnp.sum(jax.vmap(term)(amplitudes, ys, self.rows))
 
@@ -170,7 +170,7 @@ def objective(state: Any, operators: tuple, x: Array, T: float = 0.0, weights: A
     values = local_value(operators, state, x).real
     log_p = jax.vmap(state.log_probability)(x)
     if weights is None:
-        weights = jnp.full(len(x), 1 / len(x))
+        weights = jnp.full(len(log_p), 1 / len(log_p))
     weights = jax.lax.stop_gradient(weights / jnp.sum(weights))
     mean = jax.lax.stop_gradient(weights @ values)
     score = log_p - jax.lax.stop_gradient(log_p)

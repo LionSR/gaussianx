@@ -91,14 +91,27 @@ def slog_minor(A: Array, rows: Array, columns: Array) -> tuple[Array, Array]:
     The occupations are arrays of zeros and ones. Their number may vary between
     calls of one compiled function; different numbers give $(0,-\infty)$.
     """
-    rows, columns = rows.astype(bool), columns.astype(bool)
-    number = jnp.sum(rows)
-    inside = jnp.arange(rows.size) < number
-    minor = A[jnp.argsort(~rows, stable=True)][:, jnp.argsort(~columns, stable=True)]
-    minor = jnp.where(inside[:, None] & inside, minor, jnp.eye(rows.size, dtype=A.dtype))
-    phase, logabs = jnp.linalg.slogdet(minor)
-    equal = number == jnp.sum(columns)
+    phase, logabs = jnp.linalg.slogdet(_padded_minor(A, rows, columns))
+    equal = jnp.sum(rows) == jnp.sum(columns)
     return jnp.where(equal, phase, 0), jnp.where(equal, logabs, -jnp.inf)
+
+
+def minor_ratio(A: Array, rows: Array, columns: Array) -> Array:
+    r"""Return $\det A_{IJ}/\det A_{JJ}$, with smooth derivatives also where the numerator vanishes.
+
+    `rows` $I$ and `columns` $J$ are occupations as in `slog_minor`, and $A_{JJ}$ must be invertible.
+    Different numbers of occupied rows and columns give zero.
+    """
+    ratio = jnp.linalg.solve(_padded_minor(A, columns, columns), _padded_minor(A, rows, columns))
+    return jnp.where(jnp.sum(rows) == jnp.sum(columns), pfaffian.det_smooth(ratio), 0)
+
+
+def _padded_minor(A: Array, rows: Array, columns: Array) -> Array:
+    """The minor of the occupied rows and columns, filled up with ones on the diagonal."""
+    rows, columns = rows.astype(bool), columns.astype(bool)
+    inside = jnp.arange(rows.size) < jnp.sum(rows)
+    minor = A[jnp.argsort(~rows, stable=True)][:, jnp.argsort(~columns, stable=True)]
+    return jnp.where(inside[:, None] & inside, minor, jnp.eye(rows.size, dtype=A.dtype))
 
 
 def bipartite_thouless_overlap(F: Array, G: Array) -> Array:

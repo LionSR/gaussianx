@@ -299,6 +299,15 @@ def test_matrix_function_derivative_with_degenerate_levels_at_zero():
         np.testing.assert_allclose(derivative, (value(1e-5) - value(-1e-5)) / 2e-5, atol=1e-7)
 
 
+def test_a_distant_level_does_not_merge_resolved_ones():
+    """The gap of 20 stays resolved in single precision next to a level at 1e7."""
+    e = jnp.array([-10, 10, 1e7], jnp.float32)
+    step = jnp.zeros((3, 3), jnp.float32).at[0, 1].set(1).at[1, 0].set(1)
+    f = lambda A: symmetric_function(lambda x: jax.nn.sigmoid(-x), A)[1]
+    derivative = jax.jvp(f, (jnp.diag(e),), (step,))[1][0, 1]
+    np.testing.assert_allclose(derivative, -np.tanh(5) / 20, rtol=1e-4)
+
+
 def test_susceptibility_of_degenerate_oscillators():
     """The response of x to a kick of x has the Laplace transform and the spectral sum of the linearized flow."""
     omega0 = 1.5
