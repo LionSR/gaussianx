@@ -51,9 +51,8 @@ def transform_ancilla(
 
     With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
     `fermion_canonical_purification`, all Gaussian purifications of the same state follow
-    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed.
-    The rows and columns are in
-    blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
+    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed. The rows
+    and columns are in blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
     """
     M_full = _on_modes(M_anc, range(n_phys, n_phys + n_anc), n_phys + n_anc)
     return M_full @ Gamma_pure @ M_full.T
