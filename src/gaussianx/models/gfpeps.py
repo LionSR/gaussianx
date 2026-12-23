@@ -45,6 +45,7 @@ from ..fock import FermionFock, state_vector
 from ..gaussian import fermions, metaplectic
 from ..geometry.krylov import eigsh
 from ..geometry.phase import plaquette_chern_number
+from ..group import su2
 from ..minimizers import LBFGS, ManifoldProblem, lbfgs
 from ..results import SolveResult
 from ..vqs.gaussian import FermionGaussian
@@ -222,6 +223,12 @@ def wahl_analytical_chiral_gfpeps(
     return GaussianFPEPS.from_blocks(A, B, D, dim=2, pure=True, reg=reg)
 
 
+def _pauli_vector(dx: Array, dy: Array, dz: Array) -> Array:
+    r"""Two-band Bloch Hamiltonian $\mathbf{d} \cdot \boldsymbol{\sigma}$ of shape `(..., 2, 2)`."""
+    sx, sy, sz = su2.paulis()
+    return dx[..., None, None] * sx + dy[..., None, None] * sy + dz[..., None, None] * sz
+
+
 def qwz_chern_hamiltonian_k(
     kx: Array, ky: Array, *, e_S: float = 1.0
 ) -> tuple[Array, Array]:
@@ -237,14 +244,7 @@ def qwz_chern_hamiltonian_k(
     dx = jnp.sin(ky_a)
     dy = -jnp.sin(kx_a)
     dz = 2.0 - jnp.cos(kx_a) - jnp.cos(ky_a) - float(e_S)
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=jnp.complex128)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128)
-    h_k = (
-        dx[..., None, None] * sx
-        + dy[..., None, None] * sy
-        + dz[..., None, None] * sz
-    )
+    h_k = _pauli_vector(dx, dy, dz)
     return h_k, dirac_to_majorana_hamiltonian_k(h_k)
 
 
@@ -349,14 +349,7 @@ def chiral_p_wave_hamiltonian_k(
     dx = float(delta) * jnp.sin(kx_a)
     dy = float(delta) * jnp.sin(ky_a)
     dz = float(mu) - 2.0 * float(t) * (jnp.cos(kx_a) + jnp.cos(ky_a))
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=jnp.complex128)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128)
-    H_bdg = (
-        dx[..., None, None] * sx
-        + dy[..., None, None] * sy
-        + dz[..., None, None] * sz
-    )
+    H_bdg = _pauli_vector(dx, dy, dz)
     return H_bdg, bdg_to_majorana_hamiltonian_k(H_bdg)
 
 
@@ -511,14 +504,7 @@ def _reflect_x_gfpeps(state: GaussianFPEPS) -> GaussianFPEPS:
     idx.extend(range(p + 2 * chi, state.n_total_majoranas))
     idx_arr = jnp.asarray(idx, dtype=jnp.int32)
     M_ref = state.M[idx_arr, :][:, idx_arr]
-    return GaussianFPEPS(
-        M=0.5 * (M_ref - M_ref.T),
-        n_phys=state.n_phys,
-        chi=state.chi,
-        dim=state.dim,
-        pure=state.pure,
-        reg=state.reg,
-    )
+    return copy.replace(state, M=0.5 * (M_ref - M_ref.T))
 
 
 def wahl_symmetric_chiral_gfpeps(
@@ -593,20 +579,13 @@ def wahl_frustration_free_hamiltonian_k(
     q_k, _, _ = state.parent_dispersion(kx_a, ky_a)
     # The unperturbed bands in Fig. 3 are ±q. Only their separation is 2q.
     H_ff = -1j * q_k[..., None, None] * state.bloch_covariance(kx_a, ky_a)
-    sx = jnp.array([[0.0, 1.0], [1.0, 0.0]], dtype=jnp.complex128)
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=jnp.complex128)
-    sz = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128)
 
     # Cycle the Pauli axes from the Majorana basis into the BdG basis
     # before adding the two perturbations in Eq. (23).
     dx_ff = jnp.real(H_ff[..., 0, 0])
     dy_ff = jnp.real(H_ff[..., 0, 1]) + float(nu0) * (jnp.sin(kx_a) + jnp.sin(ky_a))
     dz_ff = -jnp.imag(H_ff[..., 0, 1]) + float(mu0)
-    H_bdg = (
-        dx_ff[..., None, None] * sx
-        + dy_ff[..., None, None] * sy
-        + dz_ff[..., None, None] * sz
-    )
+    H_bdg = _pauli_vector(dx_ff, dy_ff, dz_ff)
     H_bdg = 0.5 * (H_bdg + H_bdg.conj().mT)
     eigs = jnp.linalg.eigvalsh(H_bdg)
     return H_bdg, eigs
@@ -650,8 +629,7 @@ def flat_band_disorder_gap(
         rng.uniform(-float(disorder_strength), float(disorder_strength), size=(int(n_samples), lx, ly)),
         dtype=jnp.float64,
     )
-    sy = jnp.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=jnp.complex128)
-    sy_f = jnp.kron(jnp.eye(f, dtype=jnp.complex128), sy)
+    sy_f = jnp.kron(jnp.eye(f), su2.paulis()[1])
 
     if use_dense:
         Gamma = state.realspace_covariance(lx, ly, bc_x=bc, bc_y=bc)

@@ -11,6 +11,8 @@ including $S_{ab} = 0$.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import jax
@@ -318,6 +320,18 @@ def _contract_hfb_word_transition(tr: transition.HFBTransition, word: OperatorWo
     raise ValueError(f"Unsupported HFB OperatorWord kind {kind!r} for transition contraction.")
 
 
+def _contract_words(
+    operator: OperatorWord | OperatorSum, overlap: Array, contract: Callable[[OperatorWord], Array]
+) -> Array:
+    """Matrix element of a word or a sum of words from `contract`, the matrix element of one word."""
+    if isinstance(operator, OperatorWord):
+        return contract(operator)
+    total = jnp.asarray(operator.constant) * overlap
+    for word in operator.terms:
+        total = total + contract(word)
+    return total
+
+
 def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> tuple[Array, Array]:
     r"""Compute `(S_ab, <a | operator | b>)` in a single transition factorization pass.
 
@@ -329,14 +343,9 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
         branch_b, (BosonKet, Coherent, BosonGaussian)
     ):
         S_ab, Delta_ab, Gamma_ab = _boson_transition_moments_pair(branch_a, branch_b)
-        if isinstance(operator, OperatorWord):
-            return S_ab, _contract_boson_word_transition(S_ab, Delta_ab, Gamma_ab, operator)
-        if isinstance(operator, OperatorSum):
-            total = jnp.asarray(operator.constant) * S_ab
-            for word in operator.terms:
-                total = total + _contract_boson_word_transition(S_ab, Delta_ab, Gamma_ab, word)
-            return S_ab, total
-
+        if isinstance(operator, (OperatorWord, OperatorSum)):
+            contract = partial(_contract_boson_word_transition, S_ab, Delta_ab, Gamma_ab)
+            return S_ab, _contract_words(operator, S_ab, contract)
         if isinstance(operator, Harmonic):
             lin = (
                 None
@@ -368,14 +377,9 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
             )
         tr = transition.slater_transition(branch_a.orbitals, branch_b.orbitals)
         S_ab = tr.overlap
-        if isinstance(operator, OperatorWord):
-            return S_ab, _contract_slater_word_transition(tr, operator)
-        if isinstance(operator, OperatorSum):
-            total = jnp.asarray(operator.constant) * S_ab
-            for word in operator.terms:
-                total = total + _contract_slater_word_transition(tr, word)
-            return S_ab, total
-
+        if isinstance(operator, (OperatorWord, OperatorSum)):
+            contract = partial(_contract_slater_word_transition, tr)
+            return S_ab, _contract_words(operator, S_ab, contract)
         if isinstance(operator, QuadraticFermion):
             const, h_eff, _ = fermions.nambu_normal_form(jnp.asarray(operator.H_f))
             val = (const + operator.constant) * S_ab + transition.slater_1body(tr, h_eff)
@@ -390,14 +394,9 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
         tr_up = transition.slater_transition(branch_a.up, branch_b.up)
         S_ab = tr_dn.overlap * tr_up.overlap
         n_sites = branch_a.down.shape[-2]
-        if isinstance(operator, OperatorWord):
-            return S_ab, _contract_spin_slater_word_transition(tr_dn, tr_up, n_sites, operator)
-        if isinstance(operator, OperatorSum):
-            total = jnp.asarray(operator.constant) * S_ab
-            for word in operator.terms:
-                total = total + _contract_spin_slater_word_transition(tr_dn, tr_up, n_sites, word)
-            return S_ab, total
-
+        if isinstance(operator, (OperatorWord, OperatorSum)):
+            contract = partial(_contract_spin_slater_word_transition, tr_dn, tr_up, n_sites)
+            return S_ab, _contract_words(operator, S_ab, contract)
         if isinstance(operator, Hubbard):
             val = (
                 transition.slater_1body(tr_dn, operator.hopping) * tr_up.overlap
@@ -421,16 +420,6 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
     if isinstance(branch_a, HFBKet) and isinstance(branch_b, HFBKet):
         tr = transition.hfb_transition(branch_a.U, branch_a.V, branch_b.U, branch_b.V)
         S_ab = tr.overlap
-        if isinstance(operator, OperatorWord):
-            return S_ab, _contract_hfb_word_transition(tr, operator)
-        if isinstance(operator, OperatorSum):
-            total = jnp.asarray(operator.constant) * S_ab
-            for word in operator.terms:
-                total = total + _contract_hfb_word_transition(tr, word)
-            return S_ab, total
-
-        if isinstance(operator, QuadraticFermion):
-            return S_ab, transition.hfb_1body(tr, operator.H_f) + operator.constant * S_ab
         if isinstance(operator, Hubbard):
             n_sites = operator.hopping.shape[0]
             n = branch_a.n_modes
@@ -438,11 +427,12 @@ def overlap_and_matrix_element(operator: Any, branch_a: Any, branch_b: Any) -> t
                 raise ValueError(
                     f"Hubbard expects 2*N={2 * n_sites} spin orbitals on HFBKet, got {n}."
                 )
-            op_sum = operator.to_operator_sum()
-            total = jnp.asarray(op_sum.constant) * S_ab
-            for word in op_sum.terms:
-                total = total + _contract_hfb_word_transition(tr, word)
-            return S_ab, total
+            operator = operator.to_operator_sum()
+        if isinstance(operator, (OperatorWord, OperatorSum)):
+            contract = partial(_contract_hfb_word_transition, tr)
+            return S_ab, _contract_words(operator, S_ab, contract)
+        if isinstance(operator, QuadraticFermion):
+            return S_ab, transition.hfb_1body(tr, operator.H_f) + operator.constant * S_ab
         raise TypeError(
             f"Unsupported operator {type(operator).__name__} for HFBKet transition contraction."
         )

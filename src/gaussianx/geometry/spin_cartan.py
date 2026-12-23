@@ -39,7 +39,10 @@ def _interleave_1d(a: Array, b: Array) -> Array:
 
 
 def exp_su2(omega: Array) -> Array:
-    r"""Compute $\exp\!\bigl(-\tfrac{i}{2}\,\boldsymbol{\omega} \cdot \boldsymbol{\sigma}\bigr)$ for real $\boldsymbol{\omega}$ of shape `(..., 3)`, smooth and AD-safe at $\boldsymbol{\omega} = 0$."""
+    r"""Compute $\exp\!\bigl(-\tfrac{i}{2}\,\boldsymbol{\omega} \cdot \boldsymbol{\sigma}\bigr)$ for real $\boldsymbol{\omega}$, smooth and AD-safe at $\boldsymbol{\omega} = 0$.
+
+    `omega` has shape `(..., 3)`, or `(..., 2)` for $\omega_z = 0$.
+    """
     norm2 = jnp.sum(omega * omega, axis=-1)
     small = norm2 < 1e-12
     safe_norm = jnp.sqrt(jnp.where(small, 1.0, norm2))
@@ -48,7 +51,7 @@ def exp_su2(omega: Array) -> Array:
     s_over = jnp.where(small, 0.5 - norm2 / 48.0, jnp.sin(half) / safe_norm)
     ox = omega[..., 0] * s_over
     oy = omega[..., 1] * s_over
-    oz = omega[..., 2] * s_over
+    oz = omega[..., 2] * s_over if omega.shape[-1] == 3 else 0.0
     w00 = c - 1j * oz
     w01 = -1j * ox - oy
     w10 = -1j * ox + oy
@@ -56,6 +59,11 @@ def exp_su2(omega: Array) -> Array:
     return jnp.stack(
         [jnp.stack([w00, w01], axis=-1), jnp.stack([w10, w11], axis=-1)], axis=-2
     )
+
+
+def orthogonal_spinors(phi: Array) -> Array:
+    r"""Spinors $(-\beta^*, \alpha^*)$ orthogonal to $(\alpha, \beta)$, shape `(..., 2)`."""
+    return jnp.stack([-phi[..., 1].conj(), phi[..., 0].conj()], axis=-1)
 
 
 def safe_row_products(A: Array) -> tuple[Array, Array]:
@@ -1046,13 +1054,11 @@ def retract_chart_b(
     small = half_angle < 1e-7
     safe_mag = jnp.where(small, 1.0, mag)
     coeff_perp = jnp.where(small, 0.5 * h * dz, jnp.sin(half_angle) * (dz / safe_mag))
-    phi_perp = jnp.stack([-phi[:, 1].conj(), phi[:, 0].conj()], axis=-1)
-    phi_new = jnp.cos(half_angle)[:, None] * phi + coeff_perp[:, None] * phi_perp
+    phi_new = jnp.cos(half_angle)[:, None] * phi + coeff_perp[:, None] * orthogonal_spinors(phi)
     phi_new = phi_new / jnp.linalg.norm(phi_new, axis=-1, keepdims=True)
 
     # Outer SU(2) exponential: w_new = w @ exp(-i/2 h (domega_x σ_x + domega_y σ_y))
-    omega3 = jnp.concatenate([h * domega, jnp.zeros((N, 1), dtype=domega.dtype)], axis=-1)
-    w_new = w @ exp_su2(omega3)
+    w_new = w @ exp_su2(h * domega)
 
     # Symmetric zero-diagonal M
     M_new = 0.5 * ((M + h * dM) + (M + h * dM).T)

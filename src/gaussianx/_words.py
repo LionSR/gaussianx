@@ -9,6 +9,7 @@ exports both containers together with their constructors.
 
 from __future__ import annotations
 
+from copy import replace
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -155,16 +156,7 @@ class OperatorWord:
         return (-self) + other
 
     def __mul__(self, scalar) -> OperatorWord:
-        return OperatorWord(
-            kind=self.kind,
-            sector=self.sector,
-            coeff=self.coeff * scalar,
-            sites=self.sites,
-            ops=self.ops,
-            twist=self.twist,
-            charge_change=self.charge_change,
-            aux=self.aux,
-        )
+        return replace(self, coeff=self.coeff * scalar)
 
     def __rmul__(self, scalar) -> OperatorWord:
         return self.__mul__(scalar)
