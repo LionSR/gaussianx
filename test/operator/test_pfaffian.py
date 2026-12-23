@@ -98,14 +98,15 @@ def test_elimination_in_panels(complex_):
 def test_logarithm(n, complex_):
     """Phase and logarithm are right where the Pfaffian overflows, and have the derivatives of ln Pf."""
     A, expected = _with_pfaffian(np.random.default_rng(12), n, complex_=complex_, batch=(2,))
-    for scale in (1e-200, 1e200):
-        phase, logabs = slogpf(scale * A)
+    for scale in np.full(n, 1e-100), np.full(n, 1e100), np.geomspace(1e-100, 1e100, n):
+        phase, logabs = slogpf(scale[:, None] * A * scale)
         assert_allclose(phase, expected / abs(expected), rtol=1e-12)
-        assert_allclose(logabs, np.log(abs(expected)) + n / 2 * np.log(scale), rtol=1e-12)
+        assert_allclose(logabs, np.log(abs(expected)) + np.log(scale).sum(), rtol=0, atol=1e-11)
     # Only the upper triangle is read, and a singular matrix gives (0, -inf).
     assert_allclose(slogpf(jnp.triu(A)), slogpf(A), rtol=1e-12)
     phase, logabs = slogpf(A[0].at[1].set(0).at[:, 1].set(0))
     assert phase == 0 and logabs == -np.inf
+    assert slogpf(A[0, :0, :0]) == (1, 0)
 
     def second(f):
         first = lambda t: jax.jvp(f, (A[0] + t * A[1],), (A[1],))

@@ -253,7 +253,11 @@ def _raw_pf(A: Array, *, return_inv: bool = False):
     and derivatives that hold at every rank.
     """
     if _uses_fermix(A.shape[-1]):
-        return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
+        out = _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
+        if not return_inv:
+            return out
+        value, inv = out
+        return value, (inv - inv.mT) / 2  # the kernels leave rounding errors on the diagonal
     phase, logabs, *inv = _slogpf_and_inverse(A) if return_inv else _slogpf(A)
     value = phase * jnp.exp(logabs)  # overflows only if the Pfaffian does
     return (value, *inv) if return_inv else value
@@ -270,15 +274,13 @@ def slogpf(A: Array) -> tuple[Array, Array]:
     A = upper - upper.mT
     if not _uses_fermix(n):
         return _slogpf(A)
-    if n != 4:
-        return _fermix_call("slogpf", A, skew_symmetrize=False)
-    # For four rows fermix forms Pf before its logarithm. Pf is linear in the first row (and column),
-    # so taking out the largest entry of that row keeps the products in range.
-    largest = lax.stop_gradient(jnp.max(jnp.abs(A[..., 0, :]), axis=-1))
-    scale = jnp.where(largest == 0, 1, largest)
-    A = A.at[..., 0, :].divide(scale[..., None]).at[..., 0].divide(scale[..., None])
+    # fermix squares complex entries, and for four rows it forms Pf before its logarithm. For a
+    # diagonal D, Pf(DAD) = det(D) Pf(A), so rows and columns are first scaled to entries of at most one.
+    largest = lax.stop_gradient(jnp.max(jnp.abs(A), axis=-1, initial=0))
+    scale = jnp.sqrt(jnp.where(largest == 0, 1, largest))
+    A = A / scale[..., None] / scale[..., None, :]
     phase, logabs = _fermix_call("slogpf", A, skew_symmetrize=False)
-    return phase, logabs + jnp.log(scale)
+    return phase, logabs + jnp.sum(jnp.log(scale), axis=-1)
 
 
 def _max_row_norm(A: Array) -> Array:
