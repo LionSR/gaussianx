@@ -9,7 +9,7 @@ Raw signed overlaps (`slater_overlap`, `slater_gram`, `bipartite_thouless_overla
 route through `pfaffian.det_smooth` and `pfaffian.pf` (`fermix` on well-conditioned
 matrices with exact division-free fallbacks at singular cross matrices), keeping
 0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros.
-`thouless_slog_overlap` targets extreme scales via `fermix.slogpf` and does not
+`thouless_slog_overlap` targets extreme scales via `pfaffian.slogpf` and does not
 support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
 """
 
@@ -85,6 +85,36 @@ def _pair_frame(F: Array) -> Array:
     return qr_orthonormalize(jnp.concatenate((F, eye), axis=-2))
 
 
+def slog_minor(A: Array, rows: Array, columns: Array) -> tuple[Array, Array]:
+    r"""Return $(\mathrm{phase},\ln|\det A_{IJ}|)$ for the occupied `rows` $I$ and `columns` $J$ of one square matrix.
+
+    The occupations are arrays of zeros and ones. Their number may vary between
+    calls of one compiled function; different numbers give $(0,-\infty)$.
+    """
+    rows, columns = rows.astype(bool), columns.astype(bool)
+    inside = jnp.arange(rows.size) < jnp.sum(rows)
+    minor = A[jnp.argsort(~rows, stable=True)][:, jnp.argsort(~columns, stable=True)]
+    # Ones on the rest of the diagonal keep the shape fixed.
+    phase, logabs = jnp.linalg.slogdet(jnp.where(inside[:, None] & inside, minor, jnp.eye(rows.size, dtype=A.dtype)))
+    equal = jnp.sum(rows) == jnp.sum(columns)
+    return jnp.where(equal, phase, 0), jnp.where(equal, logabs, -jnp.inf)
+
+
+def thermal_minor(filled: Array, empty: Array, rows: Array, columns: Array) -> Array:
+    r"""Matrix $M$ with $\det M=\langle I|\rho|J\rangle$ for free fermions in the normalized state $\rho\propto e^{-c^\dagger hc}$.
+
+    `filled` is $(1+e^{h})^{-1}$ and `empty` is $(1+e^{-h})^{-1}$; `rows` $I$ and `columns` $J$
+    are occupations with the same number of ones, which may vary between calls of one compiled
+    function. Column $k$ of $M$ is that of `empty` if $k\notin I$, and otherwise the column of
+    `filled` for the corresponding element of $J$. Unlike a minor of $e^{-h}$, it stays
+    bounded at low temperature, with an absolute error at the level of roundoff.
+    """
+    rows = rows.astype(bool)
+    occupied = jnp.argsort(~columns.astype(bool), stable=True)
+    partner = occupied[jnp.maximum(jnp.cumsum(rows) - 1, 0)]
+    return jnp.where(rows, filled[:, partner], empty)
+
+
 def bipartite_thouless_overlap(F: Array, G: Array) -> Array:
     r"""Return $\langle F | G \rangle$ for normalized pair states with positive vacuum amplitude.
 
@@ -136,8 +166,8 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
     r"""Return $(\mathrm{phase}, \ln|\langle F | G \rangle|)$ for the normalized states of `thouless_overlap`.
 
     Pass full skew pair matrices of shape `(..., n, n)`. For a nonzero
-    overlap the phase has unit modulus; zero gives $(0, -\infty)$. Uses Fermix's
-    signed log-Pfaffian (`fermix.slogpf`) for extreme-scale underflow protection.
+    overlap the phase has unit modulus; zero gives $(0, -\infty)$. Evaluated with
+    `pfaffian.slogpf`, which does not underflow.
 
     .. warning::
        **Unsupported derivative regime:** log-magnitude derivatives of
@@ -154,7 +184,7 @@ def thouless_slog_overlap(F: Array, G: Array) -> tuple[Array, Array]:
     Work is $O(n^3)$, storage $O(n^2)$.
     """
     matrix, log_norm, n = _prepare_thouless_matrix(F, G)
-    phase, logabs = pfaffian._fermix_call("slogpf", matrix, skew_symmetrize=False)
+    phase, logabs = pfaffian.slogpf(matrix)
     return (-1) ** (n * (n + 1) // 2) * phase, logabs - log_norm
 
 

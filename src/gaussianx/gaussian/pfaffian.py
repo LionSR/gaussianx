@@ -6,12 +6,13 @@ Two factorizations supply values and inverses:
   (Ampere) or higher, where its Pallas/Triton kernels run. On an A100 they are up to three
   times faster than the elimination below, but compile for 2 to 20 s up to 512 rows, so a
   persistent JAX compilation cache pays off. Older GPUs and CPUs use the generic JAX path
-  of `fermix`, with `FermixFallbackWarning` suppressed.
-- **Skew Gauss–Jordan elimination:** Pfaffians on every other device, for even sizes above
-  four; `fermix` keeps the others. One elimination gives the value and the inverse, and
-  compiles for a GPU in less than a second. On a CPU the value alone drops the rows it has
-  eliminated, which halves the run time at 128 rows and cuts it to a third or less from 512
-  rows on.
+  of `fermix`, with `FermixFallbackWarning` suppressed, and so does any device inside
+  `jax.shard_map`.
+- **Skew Gauss–Jordan elimination:** Pfaffians in every other case, for even sizes above
+  four; `fermix` keeps the others. One elimination gives the phase and logarithm of the
+  Pfaffian and the inverse, and compiles for a GPU in less than a second. On a CPU the
+  value alone drops the rows it has eliminated, which halves the run time at 128 rows and
+  cuts it to a third or less from 512 rows on.
 
 Well-conditioned matrices pair the factorization with a closed-form recursive Jacobi
 `@jax.custom_jvp` ($O(n^2)$ reverse-AD storage, exact to all derivative orders, single
@@ -50,12 +51,21 @@ PERMS4: tuple[tuple[int, int, int, int], ...] = tuple(_itertools_permutations(ra
 # ---------------------------------------------------------------------------
 
 
-@functools.cache
 def _has_fermix_kernels() -> bool:
-    """True where Triton compiles the kernels of `fermix`: on a CUDA GPU of compute capability 8.0 or higher."""
+    """True where the kernels of `fermix` run.
+
+    Triton compiles them for CUDA GPUs of compute capability 8.0 or higher. They do not run
+    inside `jax.shard_map`, which rejects their output types.
+    """
     device = jax.devices()[0]
     major = str(getattr(device, "compute_capability", "")).split(".")[0]
-    return device.platform == "gpu" and major.isdigit() and int(major) >= 8
+    sharded = bool(jax.sharding.get_abstract_mesh().manual_axes)
+    return device.platform == "gpu" and major.isdigit() and int(major) >= 8 and not sharded
+
+
+def _uses_fermix(n: int) -> bool:
+    """True if `fermix` evaluates the Pfaffian of `n` rows. It has closed forms up to four rows."""
+    return n <= 4 or n % 2 == 1 or _has_fermix_kernels()
 
 
 @contextlib.contextmanager
@@ -87,7 +97,7 @@ def _fermix_det(a: Array, *, return_inv: bool = False):
 
 
 # ---------------------------------------------------------------------------
-# Skew Gauss-Jordan elimination: Pfaffian and inverse on every other device
+# Skew Gauss-Jordan elimination: every other Pfaffian
 # ---------------------------------------------------------------------------
 
 
@@ -156,20 +166,26 @@ def _sweep_pairs(M: Array, order: Array, pivots: Array, first: int | Array, half
         )
         return carry, None
 
-    zeros = jnp.zeros((half, n), M.dtype)
+    zeros = jnp.zeros_like(M, shape=(half, n))
     (U, V, order, pivots), _ = lax.scan(step, (zeros, zeros, order, pivots), jnp.arange(half))
     return jnp.where(order < last, U, 0), jnp.where(order < last, V, 0), order, pivots
 
 
-def _signed_product(sign: Array, pivots: Array) -> Array:
-    """`sign * prod(pivots)`, which overflows only if the complete product does; a zero pivot gives zero."""
-    return sign.astype(pivots.dtype) * jnp.prod(jnp.sign(pivots)) * jnp.exp(jnp.sum(jnp.log(jnp.abs(pivots))))
+def _free_rows(A: Array) -> tuple[Array, Array]:
+    """Initial `order` and `pivots`. As `*_like` arrays they vary over the same devices as `A` in `jax.shard_map`."""
+    n = A.shape[-1]
+    return jnp.full_like(A, -1, int, n), jnp.ones_like(A, shape=n)
+
+
+def _phase_and_log(sign: Array, pivots: Array) -> tuple[Array, Array]:
+    r"""Phase and logarithm of `sign * prod(pivots)`; a zero pivot gives $(0, -\infty)$."""
+    return sign.astype(pivots.dtype) * jnp.prod(jnp.sign(pivots)), jnp.sum(jnp.log(jnp.abs(pivots)))
 
 
 @jax.jit
-@functools.partial(jnp.vectorize, signature="(n,n)->(),(n,n)")
-def _sweep(A: Array) -> tuple[Array, Array]:
-    """Pfaffian and inverse of a skew matrix of even size; both are zero if a pivot is exactly zero."""
+@functools.partial(jnp.vectorize, signature="(n,n)->(),(),(n,n)")
+def _sweep(A: Array) -> tuple[Array, Array, Array]:
+    """Phase and logarithm of the Pfaffian, and inverse; the phase and the inverse are zero if a pivot is exactly zero."""
     n = A.shape[-1]
     panels = math.ceil(n / (16 if n <= 64 else 32))
     half = math.ceil(n / (2 * panels))
@@ -181,21 +197,18 @@ def _sweep(A: Array) -> tuple[Array, Array]:
         M = jnp.where(kept & kept[:, None], M, 0) + (update - update.T)
         return (M, order, pivots), None
 
-    start = (A, jnp.full(n, -1), jnp.ones(n, A.dtype))
-    (inv, order, pivots), _ = lax.scan(panel, start, 2 * half * jnp.arange(panels))
-    value = _signed_product(permutation_parity(order), pivots)
-    return value, jnp.where(jnp.all(pivots != 0), inv, 0)
+    (inv, order, pivots), _ = lax.scan(panel, (A, *_free_rows(A)), 2 * half * jnp.arange(panels))
+    return *_phase_and_log(permutation_parity(order), pivots), jnp.where(jnp.all(pivots != 0), inv, 0)
 
 
 @jax.jit
-@functools.partial(jnp.vectorize, signature="(n,n)->()")
-def _shrinking_pf(A: Array) -> Array:
-    """Pfaffian of a skew matrix of even size, dropping the swept rows after each of at most eight panels."""
+@functools.partial(jnp.vectorize, signature="(n,n)->(),()")
+def _shrinking_sweep(A: Array) -> tuple[Array, Array]:
+    """Phase and logarithm of the Pfaffian, dropping the swept rows after each of at most eight panels."""
     half = max(16, math.ceil(A.shape[-1] / 16))
     sign, pivots = jnp.ones(()), []
     while n := A.shape[-1]:
-        start = jnp.full(n, -1), jnp.ones(n, A.dtype)
-        U, V, order, t = _sweep_pairs(A, *start, 0, min(half, n // 2), inverse=False)
+        U, V, order, t = _sweep_pairs(A, *_free_rows(A), 0, min(half, n // 2), inverse=False)
         free = order < 0
         # The free rows follow the swept ones in their old order: equal entries count no inversion.
         sign = sign * permutation_parity(jnp.where(free, n, order))
@@ -203,22 +216,69 @@ def _shrinking_pf(A: Array) -> Array:
         rest = jnp.nonzero(free, size=max(n - 2 * half, 0))[0]
         update = V[:, rest].T @ U[:, rest]
         A = A[rest][:, rest] + (update - update.T)
-    return _signed_product(sign, jnp.concatenate(pivots))
+    return _phase_and_log(sign, jnp.concatenate(pivots))
+
+
+@jax.custom_jvp
+def _slogpf_and_inverse(A: Array) -> tuple[Array, Array, Array]:
+    """`_sweep`, with derivatives of every order from the inverse."""
+    return _sweep(A)
+
+
+@_slogpf_and_inverse.defjvp
+def _slogpf_and_inverse_jvp(primals, tangents):
+    (A,), (dA,) = primals, tangents
+    phase, logabs, inv = _slogpf_and_inverse(A)
+    slope = jnp.sum(inv.mT * dA, axis=(-2, -1)) / 2  # d ln Pf = ½ tr(A⁻¹ dA)
+    dphase = 1j * slope.imag * phase if jnp.iscomplexobj(A) else jnp.zeros_like(phase)
+    return (phase, logabs, inv), (dphase, slope.real, -inv @ dA @ inv)
+
+
+@jax.custom_jvp
+def _slogpf(A: Array) -> tuple[Array, Array]:
+    # Dropping rows saves work, which counts on a CPU, and adds kernels, which count on a GPU.
+    return _shrinking_sweep(A) if jax.default_backend() == "cpu" else _sweep(A)[:2]
+
+
+@_slogpf.defjvp
+def _slogpf_jvp(primals, tangents):
+    return jax.jvp(lambda A: _slogpf_and_inverse(A)[:2], primals, tangents)
 
 
 def _raw_pf(A: Array, *, return_inv: bool = False):
     r"""Pfaffian, and optionally the inverse, of skew matrices `(..., n, n)`.
 
     The inverse is zero if a pivot is exactly zero, and is not checked otherwise: a matrix that is singular
-    up to rounding has a huge one. The value alone has no derivative rule. `pf` and `pf_and_adjugate` add
-    the check and a derivative that holds at every rank.
+    up to rounding has a huge one. Derivatives use the inverse. `pf` and `pf_and_adjugate` add the check
+    and derivatives that hold at every rank.
+    """
+    if _uses_fermix(A.shape[-1]):
+        return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
+    phase, logabs, *inv = _slogpf_and_inverse(A) if return_inv else _slogpf(A)
+    value = phase * jnp.exp(logabs)  # overflows only if the Pfaffian does
+    return (value, *inv) if return_inv else value
+
+
+def slogpf(A: Array) -> tuple[Array, Array]:
+    r"""Return the phase of $\mathrm{Pf}(A)$ and $\ln|\mathrm{Pf}(A)|$, also where $\mathrm{Pf}(A)$ overflows or underflows.
+
+    `A` of shape `(..., n, n)` is read as in `pf`. A singular matrix gives $(0, -\infty)$. Derivatives
+    of every order use $A^{-1}$ and diverge near a zero of the Pfaffian, where `pf` stays smooth.
     """
     n = A.shape[-1]
-    if n <= 4 or n % 2 or _has_fermix_kernels():  # fermix has closed forms up to four rows
-        return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
-    if return_inv:
-        return _pf_inv_from_precomp(A, *_sweep(lax.stop_gradient(A)))
-    return _shrinking_pf(A) if jax.default_backend() == "cpu" else _sweep(A)[0]
+    upper = jnp.triu(A, 1)
+    A = upper - upper.mT
+    if not _uses_fermix(n):
+        return _slogpf(A)
+    if n != 4:
+        return _fermix_call("slogpf", A, skew_symmetrize=False)
+    # For four rows fermix forms Pf before its logarithm. Pf is linear in the first row (and column),
+    # so taking out the largest entry of that row keeps the products in range.
+    largest = lax.stop_gradient(jnp.max(jnp.abs(A[..., 0, :]), axis=-1))
+    scale = jnp.where(largest == 0, 1, largest)
+    A = A.at[..., 0, :].divide(scale[..., None]).at[..., 0].divide(scale[..., None])
+    phase, logabs = _fermix_call("slogpf", A, skew_symmetrize=False)
+    return phase, logabs + jnp.log(scale)
 
 
 def _max_row_norm(A: Array) -> Array:
@@ -328,48 +388,32 @@ def excl_prods_1_2_3_4(t: Array) -> tuple[Array, Array, Array, Array]:
 def _skew_block_diag_one(A: Array) -> tuple[Array, Array, Array]:
     r"""Pivoted $2\times 2$ congruence $L A L^{\mathsf{T}} = \bigoplus_j t_j \begin{pmatrix} 0 & 1 \\ -1 & 0 \end{pmatrix}$ with $\det L = \mathrm{sign}$."""
     n = A.shape[-1]
-    m = n // 2
     idx = jnp.arange(n)
 
-    def step(carry, p):
-        A_cur, L, sign = carry
-        k = 2 * p
-        mask = (idx[:, None] >= k) & (idx[None, :] > idx[:, None])
-        mags = jnp.where(mask, jnp.abs(A_cur), -1.0)
-        flat = jnp.argmax(mags)
-        i, j = flat // n, flat % n
-        has_piv = mags[i, j] > 0
+    def swap(a, b):
+        return jnp.where(idx == a, b, jnp.where(idx == b, a, idx))
 
-        def eliminate(args):
-            A_c, L_c, s_c = args
-            sw1 = idx.at[k].set(i).at[i].set(k)
-            A_c, L_c = A_c[sw1][:, sw1], L_c[sw1]
-            s_c = jnp.where(i == k, s_c, -s_c)
-            sw2 = idx.at[k + 1].set(j).at[j].set(k + 1)
-            A_c, L_c = A_c[sw2][:, sw2], L_c[sw2]
-            s_c = jnp.where(j == k + 1, s_c, -s_c)
-            d = A_c[k, k + 1]
-            safe_d = jnp.where(d == 0, 1.0, d)
-            after = idx > k + 1
-            u = jnp.where(after, -A_c[:, k + 1] / safe_d, 0.0)
-            v = jnp.where(after, A_c[:, k] / safe_d, 0.0)
-            rk, rk1, ck, ck1 = A_c[k], A_c[k + 1], A_c[:, k], A_c[:, k + 1]
-            A_c = (
-                A_c
-                + jnp.outer(u, rk)
-                + jnp.outer(v, rk1)
-                + jnp.outer(ck, u)
-                + jnp.outer(ck1, v)
-                + d * (jnp.outer(u, v) - jnp.outer(v, u))
-            )
-            L_c = L_c + jnp.outer(u, L_c[k]) + jnp.outer(v, L_c[k + 1])
-            return A_c, L_c, s_c
+    def step(carry, k):
+        A, L, sign = carry
+        # If every free entry is zero, argmax returns (k, k + 1), and the step changes nothing.
+        free = (idx[:, None] >= k) & (idx > idx[:, None])
+        largest = jnp.argmax(jnp.where(free, jnp.abs(A.real) + jnp.abs(A.imag), -1.0))
+        i, j = largest // n, largest % n
+        order = swap(k, i)[swap(k + 1, j)]
+        A, L = A[order][:, order], L[order]
+        sign = jnp.where((i == k) == (j == k + 1), sign, -sign)
+        t = A[k, k + 1]
+        scale = jnp.where(t == 0, 1.0, t)
+        after = idx > k + 1
+        u = jnp.where(after, -A[:, k + 1] / scale, 0.0)
+        v = jnp.where(after, A[:, k] / scale, 0.0)
+        # Later steps read only the block after k + 1, so the cleared entries keep their old values.
+        update = t * jnp.outer(v, u)
+        L = L + jnp.outer(u, L[k]) + jnp.outer(v, L[k + 1])
+        return (A + (update - update.T), L, sign), t
 
-        A_cur, L, sign = lax.cond(has_piv, eliminate, lambda x: x, (A_cur, L, sign))
-        return (A_cur, L, sign), A_cur[k, k + 1]
-
-    start = (A, jnp.eye(n, dtype=A.dtype), jnp.ones((), A.real.dtype))
-    (_, L, sign), t = lax.scan(step, start, jnp.arange(m))
+    start = (A, jnp.diag(jnp.ones_like(A, shape=n)), jnp.ones_like(A.real, shape=()))
+    (_, L, sign), t = lax.scan(step, start, 2 * jnp.arange(n // 2))
     return t, L, sign
 
 
