@@ -173,20 +173,16 @@ def test_library_imports_follow_the_package_order():
     assert deferred == DEFERRED_IMPORTS, f"Remove unused entries: {sorted(DEFERRED_IMPORTS - deferred)}"
 
 
-def _subclasses(base):
-    for cls in base.__subclasses__():
-        yield cls
-        yield from _subclasses(cls)
-
-
 def test_states_transformations_and_operators_are_frozen_pytrees():
     """An object of a class that is not registered would pass through `jit` and `grad` as one opaque leaf."""
+    # Not from `__subclasses__`, which can still hold the classes that `dataclass(slots=True)` replaced.
+    objects = [getattr(ng.operator, name) for name in ng.operator.__all__]
     for package in ("transformations", "vqs", "operator", "models"):
         for module in pkgutil.walk_packages([SRC_ROOT / package], f"gaussianx.{package}."):
-            importlib.import_module(module.name)
-    classes = {*_subclasses(ng.vqs.VariationalState), *_subclasses(Transformation)}
-    classes |= {cls for cls in map(ng.operator.__dict__.get, ng.operator.__all__) if dataclasses.is_dataclass(cls)}
-    concrete = [cls for cls in classes if dataclasses.is_dataclass(cls) and cls.__module__.startswith("gaussianx.")]
+            found = vars(importlib.import_module(module.name)).values()
+            classes = (x for x in found if isinstance(x, type))
+            objects += [cls for cls in classes if issubclass(cls, (ng.vqs.VariationalState, Transformation))]
+    concrete = {cls for cls in objects if isinstance(cls, type) and dataclasses.is_dataclass(cls)}
     assert len(concrete) > 50
     mutable = [cls.__name__ for cls in concrete if not cls.__dataclass_params__.frozen]
     opaque = [cls.__name__ for cls in concrete if jax.tree_util.all_leaves([object.__new__(cls)])]
