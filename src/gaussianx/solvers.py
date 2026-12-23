@@ -245,7 +245,8 @@ def host(fun, like=0.0):
     PyTree of floats matching the structure and dtypes of `like`. An exception
     raised inside `fun` aborts the compiled search with a `RuntimeError` quoting
     the original error. The surrounding search still compiles, but the wrapped
-    callback is not differentiable.
+    callback is not differentiable. JAX passes the argument through a CPU device,
+    so on a GPU leave `JAX_PLATFORMS` unset or list both (`JAX_PLATFORMS=cuda,cpu`).
     """
     shapes = jax.tree.map(lambda v: jax.ShapeDtypeStruct((), jnp.result_type(v)), like)
 

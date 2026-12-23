@@ -11,7 +11,7 @@ from jax import Array
 
 from copy import replace
 from ..geometry.krylov import tridiagonal, lanczos_reorth
-from ..geometry.tangent import real_chart
+from ..geometry.tangent import eigh, real_chart
 from ..results import SolveResult
 from ._base import ManifoldProblem
 
@@ -60,7 +60,7 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
     # The rows after a breakdown are zero and must not add a zero eigenvalue.
     used = jnp.any(V != 0, axis=1)
     alphas = jnp.where(used, alphas, jnp.max(jnp.where(used, alphas, -jnp.inf)))
-    evals, evecs = jnp.linalg.eigh(tridiagonal(alphas, betas))
+    evals, evecs = eigh(tridiagonal(alphas, betas))
     lowest, highest = evals[0], evals[-1]
     saddle = lowest < -10 * h * jnp.maximum(jnp.abs(lowest), jnp.abs(highest))
     return Curvature(lowest, highest, evecs[:, 0] @ V, saddle)

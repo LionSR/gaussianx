@@ -33,7 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .._jit import kernel_callback
-from ..geometry.tangent import safe_svd, symmetric_function
+from ..geometry.tangent import eigh, safe_svd, symmetric_function
 from . import overlap, pfaffian
 from ._batch import run_batched
 
@@ -895,7 +895,7 @@ def _wick_quadratic_one(U_a: Array, U_b: Array, f):
     lin = jax.tree.map(lambda p, m: 0.5 * (p - m), f(W1), f(-W1))
     # S q(G) = phase sum_{k != l} c2_kl B(g_k, g_l) with g_k = B_k A_k^dag; c2 = sum_r lam_r v_r v_r^T.
     _, c2, _, _, _ = pfaffian.complementary_products(tr.singular_vals)
-    lam, V = jnp.linalg.eigh(c2)
+    lam, V = eigh(c2)
 
     def _quad(v):
         G_r = (B * v.astype(B.dtype)) @ A.conj().T

@@ -31,6 +31,7 @@ from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
 from ..geometry.manifolds import symplectic_inverse
+from ..geometry.tangent import eigh
 from . import _batch, bosons, fermions, overlap, pfaffian
 
 # ---------------------------------------------------------------------------
@@ -165,7 +166,7 @@ def majorana_schur_decomposition(
     """
     G = 0.5 * (Gamma_m - Gamma_m.T)
     n = G.shape[-1] // 2
-    evals, evecs = jnp.linalg.eigh(1j * G)
+    evals, evecs = eigh(1j * G)
     lam = jnp.maximum(evals[n:], 0.0)
     U = evecs[:, n:]
 
@@ -179,7 +180,7 @@ def majorana_schur_decomposition(
     b_nz = jnp.where(nz_mask[None, :], b_raw, 0.0)
     P_nz = a_nz @ a_nz.T + b_nz @ b_nz.T
     P_nz = 0.5 * (P_nz + P_nz.T)
-    _, V_null = jnp.linalg.eigh(P_nz)
+    _, V_null = eigh(P_nz)
     # First 2*n0 columns of V_null span ker(G); pair them into (a_0, b_0).
     a_null = V_null[:, 0 : 2 * n : 2]
     b_null = V_null[:, 1 : 2 * n : 2]
@@ -506,12 +507,11 @@ def _continuous_logdet_rhp(X: Array) -> Array:
     W = solve_triangular(L, S, lower=True)
     C = solve_triangular(L, W.conj().mT, lower=True)
     C = 0.5 * (C + C.conj().mT)
-    # Shift by I to avoid GPU all-zero eigvalsh NaN bug (same guard as overlap._continuous_logdet).
-    shifted = jnp.linalg.eigvalsh(jnp.eye(C.shape[-1], dtype=C.dtype) + C)
     logdet_H = 2.0 * jnp.sum(
         jnp.log(jnp.real(jnp.diagonal(L, axis1=-2, axis2=-1))), axis=-1
     )
-    return logdet_H + jnp.sum(jnp.log(1.0 + 1j * (shifted - 1.0)), axis=-1)
+    # C = 0 exactly for a Hermitian X.
+    return logdet_H + jnp.sum(jnp.log(1.0 + 1j * eigh(C)[0]), axis=-1)
 
 
 @_continuous_logdet_rhp.defjvp

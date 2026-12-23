@@ -99,11 +99,12 @@ def test_mode_profile_normalization_and_boundary_continuity():
         for q_val in (0.1, 7.0):
             disp = cf.cavity_polariton_dispersion(params, jnp.array([q_val]), n_z=0, L_cavity=1.0, pol="TM")
             w_rtm0 = float(disp.lower[0])
-            # Check L^2 norm via fine trapezoid integral on [-8, 8]
-            z = jnp.linspace(-8.0, 8.0, 8001)
+            # Check L^2 norm via fine trapezoid integral on [-8, 8], without a point on the faces z = +-0.5,
+            # where the profile jumps and rounding decides which side a point belongs to.
+            z = jnp.linspace(-8.0, 8.0, 8017)
             ux, iuz = cf.cavity_mode_profile(z, w_rtm0, q_val, 1.0, 1.0, 3.5, 5.0, pol="TM", parity=1)
             norm = float(jnp.trapezoid(ux**2 + iuz**2, z))
-            np.testing.assert_allclose(norm, 1.0, atol=2e-3)
+            np.testing.assert_allclose(norm, 1.0, atol=1e-4)
 
             # Check continuity of E_x and D_z = eps * E_z across z = +d/2 = 0.5
             eps_z = 1e-9

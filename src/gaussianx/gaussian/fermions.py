@@ -17,6 +17,7 @@ from jax.scipy.special import xlogy
 
 from .. import dynamics
 from ..geometry.manifolds import cayley_unitary
+from ..geometry.tangent import eigh
 
 
 def slater_norm_step(energy_and_field, state, dt):
@@ -138,7 +139,7 @@ def majorana_interleaved_to_blocked(G: Array) -> Array:
 
 def thermal_covariance(Omega_f: Array) -> Array:
     r"""Return $\Gamma_f = (I + e^{-\Omega_f})^{-1}$ for a dimensionless Nambu generator (SM9)."""
-    E_f, U = jnp.linalg.eigh(Omega_f)
+    E_f, U = eigh(Omega_f)
     return (U * nn.sigmoid(E_f)[..., None, :]) @ U.conj().mT
 
 

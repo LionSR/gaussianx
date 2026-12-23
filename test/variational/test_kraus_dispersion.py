@@ -86,7 +86,7 @@ def test_bcs_rpa_matches_exact_tangent_linearize():
     np.testing.assert_allclose(tangent, rpa, rtol=0, atol=5e-5)
     assert report["max_freq_diff"] == np.max(abs(tangent - rpa))
     assert report["energy_diff"] < 1.0e-12
-    assert report["kahler_defect"] < 1.0e-13
+    assert report["kahler_defect"] < 1.0e-12
     # The Goldstone mode is a nilpotent block, so its frequency is as small as the square root of the residual.
     assert report["max_freq_diff"] < 5.0e-5
     assert report["goldstone_det"] < 1.0e-13

@@ -140,29 +140,66 @@ def _rotation_2x2_jvp(primals, tangents):
     return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
 
 
-def _eigh(A: Array) -> tuple[Array, Array]:
-    """`jnp.linalg.eigh`, repeated for matrices of a batch that a GPU returns as NaN in single precision.
+def _keep(A: Array, failed: Array, e: Array, U: Array) -> tuple[Array, Array]:
+    return e, U
 
-    With JAX 0.12.1 this happened for about one matrix in 40000 of a sampled lattice model, always the same
-    ones. They succeed in reversed order and with a shift. The second decomposition runs only if needed,
-    except under `vmap`, where both are always computed.
-    """
+
+def _decompose_again(A: Array, failed: Array, e: Array, U: Array) -> tuple[Array, Array]:
+    shift = 0.3 * jnp.max(jnp.abs(A), axis=(-2, -1), keepdims=True, initial=0)
+    e2, U2 = jnp.linalg.eigh(A[..., ::-1, ::-1] - shift * jnp.eye(A.shape[-1], dtype=A.dtype))
+    return (
+        jnp.where(failed[..., None], e2 + shift[..., 0], e),
+        jnp.where(failed[..., None, None], U2[..., ::-1, :], U),
+    )
+
+
+@jax.custom_jvp
+def _eigh_repeated(A: Array) -> tuple[Array, Array]:
+    """`jnp.linalg.eigh`, repeated in reversed order and with a shift for matrices that come back as NaN."""
     e, U = jnp.linalg.eigh(A)
-    if jax.default_backend() != "gpu" or e.dtype != jnp.float32:
-        return e, U
-    failed = jnp.isnan(e[..., 0])
+    failed = jnp.isnan(e).any(axis=-1)
+    return jax.lax.cond(jnp.any(failed), _decompose_again, _keep, A, failed, e, U)
 
-    def again():
-        shift = jnp.asarray(0.3, e.dtype)
-        e2, U2 = jnp.linalg.eigh(A[..., ::-1, ::-1] - shift * jnp.eye(A.shape[-1], dtype=A.dtype))
-        return jnp.where(failed[..., None], e2 + shift, e), jnp.where(failed[..., None, None], U2[..., ::-1, :], U)
 
-    return jax.lax.cond(jnp.any(failed), again, lambda: (e, U))
+@_eigh_repeated.defjvp
+def _eigh_repeated_jvp(primals, tangents):
+    # The rule of `jnp.linalg.eigh`. Differentiating the first attempt would bring its NaN back.
+    (A,), (dA,) = primals, tangents
+    e, U = _eigh_repeated(A)
+    dot = partial(jnp.matmul, precision="highest")
+    dH = dot(dot(U.conj().mT, (dA + dA.conj().mT) / 2), U)
+    eye = jnp.eye(A.shape[-1], dtype=e.dtype)
+    factors = 1 / (e[..., None, :] - e[..., :, None] + eye) - eye
+    return (e, U), (jnp.diagonal(dH, axis1=-2, axis2=-1).real, dot(U, factors * dH))
+
+
+def eigh(A: Array) -> tuple[Array, Array]:
+    r"""`jnp.linalg.eigh` without the NaN that it returns for some matrices on a GPU (JAX 0.12).
+
+    - The eigenvalues of a zero matrix of more than 32 rows are NaN if the memory held NaN before,
+      and a smaller matrix fails if all its entries are subnormal. Such a matrix is diagonalized
+      after adding the identity, and its eigenvalues are returned as zero.
+    - In single precision, a few matrices of more than 32 rows with groups of nearly equal levels
+      fail, for example up to 8 in a million hopping matrices of a 12×12 lattice whose site energies
+      are close to a checkerboard. They are decomposed again in reversed order and with a shift.
+      Under `jax.vmap` this second decomposition always runs.
+
+    V100, P100 and A100 cards behave alike. Every other matrix is passed on unchanged, and
+    derivatives are those of `jnp.linalg.eigh`. Use this function in single precision, and wherever
+    the matrix can vanish: a squeezing matrix at the vacuum, a generator at infinite temperature,
+    the logarithm of the identity, or a sector without matrix elements.
+    """
+    A = jnp.asarray(A, jnp.result_type(A, 1.0))
+    single = jnp.finfo(A.dtype).dtype == jnp.float32
+    solve = _eigh_repeated if single and jax.default_backend() == "gpu" else jnp.linalg.eigh
+    zero = jnp.all(jnp.abs(A) < jnp.finfo(A.dtype).tiny, axis=(-2, -1), keepdims=True)
+    values, vectors = solve(jnp.where(zero, A + jnp.eye(A.shape[-1], dtype=A.dtype), A))
+    return values - jax.lax.stop_gradient(jnp.where(zero[..., 0], values, 0)), vectors
 
 
 def _eigh_fast(A: Array) -> tuple[Array, Array]:
-    """`_eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
-    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else _eigh)(A)
+    """`eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
+    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else eigh)(A)
 
 
 def _divided_differences(values, gap, near, limit):
@@ -198,7 +235,7 @@ def _project_columns(U, rank, cols):
 
 @partial(jax.custom_jvp, nondiff_argnums=(2,))
 def _lowest_projector(A, rank, cols):
-    _, U = _eigh(A)
+    _, U = eigh(A)
     return _project_columns(U, rank, cols)
 
 
@@ -206,7 +243,7 @@ def _lowest_projector(A, rank, cols):
 def _lowest_projector_jvp(cols, primals, tangents):
     A, rank = primals
     dA, _ = tangents
-    e, U = _eigh(A)
+    e, U = eigh(A)
     p = (jnp.arange(e.shape[-1]) < rank).astype(e.dtype)
     gap = e[..., :, None] - e[..., None, :]
     # An arbitrarily small nonzero gap can separate the two subspaces.
@@ -284,13 +321,13 @@ def tikhonov_inverse(evals: Array, reg: float) -> Array:
 
 def tikhonov_solve(g: Array, rhs: Array, reg: float) -> Array:
     r"""Solve $gx=b$ for a symmetric positive semidefinite metric and a vector $b$ with `tikhonov_inverse`."""
-    evals, V = jnp.linalg.eigh(g)
+    evals, V = eigh(g)
     return V @ (tikhonov_inverse(evals, reg) * (V.T @ rhs))
 
 
 def _sym_pinv(A: Array, rtol: float) -> Array:
     A_sym = 0.5 * (A + A.T)
-    evals, evecs = jnp.linalg.eigh(A_sym)
+    evals, evecs = eigh(A_sym)
     g_max = jnp.max(evals, initial=0.0)
     mask = evals > rtol * jnp.maximum(g_max, 1.0)
     safe = jnp.where(mask, evals, 1.0)
@@ -334,7 +371,7 @@ def _whitened_core(
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
     g_sym = 0.5 * (g + g.T)
     w_skew = 0.5 * (omega - omega.T)
-    evals, evecs = jnp.linalg.eigh(g_sym)
+    evals, evecs = eigh(g_sym)
     g_max = jnp.max(evals, initial=0.0)
     keep = evals > rtol_g * jnp.maximum(g_max, 1.0)
     inv_sqrt = jnp.where(keep, 1.0 / jnp.sqrt(jnp.where(keep, evals, 1.0)), 0.0)

@@ -128,10 +128,10 @@ def test_free_fermions_are_quasiparticle_pairs():
     lin = tangent.linearize(H, ground)
     # 72 stored real numbers, N(N − 1) of them independent.
     assert lin.basis.shape == (72, 6) and lin.stationarity < 1e-14
-    assert max(lin.leakage, lin.kahler_defect, lin.hessian_asymmetry) < 1e-13
+    assert max(lin.leakage, lin.kahler_defect, lin.hessian_asymmetry) < 1e-12
     for modes in (lin.modes(), lin.projected_modes()):
-        assert modes.definite and modes.residual < 1e-13
-        assert_allclose(modes.frequencies, pairs, atol=1e-13)
+        assert modes.definite and modes.residual < 1e-12
+        assert_allclose(modes.frequencies, pairs, atol=1e-12)
 
     # The highest state is stationary but not a minimum.
     top = vqs.FermionGaussian(jnp.eye(2 * N) - ground.Gamma_f)

@@ -16,7 +16,7 @@ from typing import Literal
 import jax.numpy as jnp
 from jax import Array
 
-from .tangent import TangentGeometry, masked_symmetric_solve
+from .tangent import TangentGeometry, eigh, masked_symmetric_solve
 
 Principle = Literal["lagrangian", "mclachlan", "kahlerized", "imaginary_time"]
 
@@ -162,7 +162,7 @@ def generalized_eigh(
         X = seed
         keep = norm[..., 0] > 0
     else:
-        s, U = jnp.linalg.eigh(gram)
+        s, U = eigh(gram)
         relative = jnp.maximum(rtol, m * jnp.finfo(s.dtype).eps)
         keep = s > jnp.maximum(atol, relative * jnp.maximum(s[..., -1:], floor))
         X = U * (keep / jnp.sqrt(jnp.where(keep, s, 1)))[..., None, :]
@@ -179,6 +179,6 @@ def generalized_eigh(
     bound = jnp.linalg.norm(A, axis=(-2, -1), keepdims=True)
     offsets = (2 * bound + 1) * (1 + jnp.arange(m, dtype=bound.dtype)/m)
     shifted = A + offsets * (~keep)[..., :, None] * eye
-    energies, Y = jnp.linalg.eigh(shifted)
+    energies, Y = eigh(shifted)
     active = jnp.arange(m) < keep.sum(axis=-1, keepdims=True)
     return jnp.where(active, energies, 0), jnp.where(active[..., None, :], X @ Y, 0), active
