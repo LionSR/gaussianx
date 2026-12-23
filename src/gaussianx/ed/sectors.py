@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian, hubbard_couplings
-from ..operator.normal_form import has_nonzero_peierls
 
 
 @dataclass(frozen=True)
@@ -175,7 +174,7 @@ def _spin_sectors(lattice, n_dn, n_up, star, blocks, label, rows):
 
 def _sector_couplings(H_eff: EffectiveHubbardHamiltonian, n_sites: int) -> np.ndarray:
     """Canonical coefficients used both to select symmetries and to build the QuSpin matrices."""
-    if has_nonzero_peierls(H_eff):
+    if H_eff.has_peierls_phases:
         raise NotImplementedError(
             "QuSpinEDBackend does not support nonzero density-dependent peierls_omega; "
             "use gaussianx.fock or gaussianx.tn.QuimbMPSBackend."

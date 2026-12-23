@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -43,6 +44,12 @@ class LocalSite(Protocol):
     def op(self, name: str, *, dtype: Any = None) -> Array: ...
 
     def parity(self, *, dtype: Any = None) -> Array: ...
+
+
+def _site_ops(site: LocalSite, *names: str) -> list[np.ndarray]:
+    """Return named operators of `site` as 64-bit NumPy matrices."""
+    with jax.enable_x64():
+        return [np.asarray(site.op(name)) for name in names]
 
 
 def _cast_jax(mat: np.ndarray | Array, dtype: Any = None) -> Array:

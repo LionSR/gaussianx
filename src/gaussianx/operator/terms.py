@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from .._words import OperatorSum, OperatorWord, as_operator_sum
-from ..vqs.matter_backend import EffectiveHubbardHamiltonian, is_traced
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 
 
 def local_spin_word(
@@ -290,15 +290,11 @@ def to_operator_sum(op: Any, **kwargs) -> OperatorSum:
             raise TypeError(
                 f"Unexpected keyword arguments {tuple(kwargs)} for EffectiveHubbardHamiltonian."
             )
-        if op.peierls_omega is not None:
-            if (
-                is_traced(op.peierls_omega)
-                or float(jnp.max(jnp.abs(op.peierls_omega))) > 1e-14
-            ):
-                raise NotImplementedError(
-                    "Nonzero density-dependent peierls_omega in EffectiveHubbardHamiltonian "
-                    "cannot be represented as a static OperatorSum."
-                )
+        if op.has_peierls_phases:
+            raise NotImplementedError(
+                "Nonzero density-dependent peierls_omega in EffectiveHubbardHamiltonian "
+                "cannot be represented as a static OperatorSum."
+            )
         t_eff = jnp.asarray(op.t_mat) + jnp.diag(jnp.asarray(op.h_n))
         V_arr = jnp.asarray(op.V_nn)
         V_sym = 0.5 * (V_arr + V_arr.T)

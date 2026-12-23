@@ -69,16 +69,19 @@ class EffectiveHubbardHamiltonian:
         u_arr = jnp.asarray(self.U, dtype=jnp.float64)
         return jnp.broadcast_to(u_arr, (self.n_sites,))
 
+    @property
+    def has_peierls_phases(self) -> bool:
+        r"""Whether $\omega$ is nonzero, which is assumed for a traced $\omega$."""
+        omega = self.peierls_omega
+        return omega is not None and (is_traced(omega) or float(jnp.max(jnp.abs(omega))) > 1e-14)
+
     def expect_from_moments(self, moments: MatterMoments) -> Array:
         r"""Evaluate exact $\langle H_{\mathrm{eff}}^{\mathrm{el}} \rangle$ from `MatterMoments` when $\omega = 0$."""
-        if self.peierls_omega is not None:
-            if not is_traced(self.peierls_omega) and float(
-                jnp.max(jnp.abs(self.peierls_omega))
-            ) > 1e-14:
-                raise ValueError(
-                    "expect_from_moments requires peierls_omega == 0; "
-                    "use backend.expect_operator(state, H_eff) when peierls_omega != 0."
-                )
+        if self.has_peierls_phases and not is_traced(self.peierls_omega):
+            raise ValueError(
+                "expect_from_moments requires peierls_omega == 0; "
+                "use backend.expect_operator(state, H_eff) when peierls_omega != 0."
+            )
         e_kin = jnp.real(jnp.sum(self.t_mat * moments.one_rdm))
         e_u = jnp.sum(self.U_vec * jnp.diag(moments.nn_du))
         e_h = jnp.sum(self.h_n * moments.density)

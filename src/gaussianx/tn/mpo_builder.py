@@ -14,7 +14,7 @@ All `quimb` imports are deferred to call sites via `_require_quimb()`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import jax
@@ -35,6 +35,7 @@ from .sites import (
     LocalSite,
     SpinSite,
     SpinfulFermionSite,
+    _site_ops,
 )
 
 
@@ -168,10 +169,7 @@ def exact_ket_to_mps(
     dtype = np.complex128 if np.iscomplexobj(psi_np) else np.float64
     dense = np.zeros((4**N,), dtype=dtype)
     dense[flat_idx.ravel()] = (psi_np * signs).ravel()
-    split_opts: dict[str, Any] = {"cutoff": cutoff}
-    if max_bond is not None:
-        split_opts["max_bond"] = int(max_bond)
-    mps = qtn.MatrixProductState.from_dense(dense, dims=[4] * N, **split_opts)
+    mps = qtn.MatrixProductState.from_dense(dense, dims=[4] * N, cutoff=cutoff, max_bond=max_bond)
     mps.canonicalize(0, inplace=True)
     return mps
 
@@ -200,6 +198,25 @@ def _extract_dims(sites: Sequence[LocalSite | int]) -> tuple[int, ...]:
     return tuple(s.dim if hasattr(s, "dim") else int(s) for s in sites)
 
 
+def _normalized_mps(arrays: Sequence[np.ndarray]) -> Any:
+    """MPS of `arrays` in `lrp` axis order, normalized and with the orthogonality center at site 0."""
+    mps = _require_quimb().MatrixProductState(arrays, shape="lrp")
+    mps.canonicalize(0, inplace=True)
+    mps.normalize(insert=0)
+    return mps
+
+
+def _diagonal_bonds(rows: Sequence[np.ndarray]) -> list[np.ndarray]:
+    """Site tensors of a sum of products, where `rows[k][m]` is the factor of term `m` at site `k`."""
+    arrays = [rows[0]]
+    for row in rows[1:-1]:
+        terms = np.arange(len(row))
+        array = np.zeros((len(row), *row.shape), dtype=row.dtype)
+        array[terms, terms] = row
+        arrays.append(array)
+    return [*arrays, rows[-1]]
+
+
 def product_state_mps(
     sites: Sequence[LocalSite | int],
     occupations: Sequence[int | np.ndarray | Any],
@@ -219,7 +236,6 @@ def product_state_mps(
         Optional target floating/complex dtype (defaults to `float64` or `complex128`
         inferred from `occupations`).
     """
-    qtn = _require_quimb()
     dims = _extract_dims(sites)
     N = len(dims)
     if N < 1:
@@ -245,28 +261,10 @@ def product_state_mps(
         vecs.append(v)
 
     np_dtype = np.dtype(dtype) if dtype is not None else (np.complex128 if any_cplx else np.float64)
-    vecs = [v.astype(np_dtype) for v in vecs]
-
-    if N == 1:
-        v0 = vecs[0]
-        nrm = float(np.linalg.norm(v0))
-        if nrm > 0.0:
-            v0 = v0 / nrm
-        return qtn.MatrixProductState([v0], shape="lrp")
-
-    arrays: list[np.ndarray] = []
-    for k, v in enumerate(vecs):
-        if k == 0 or k == N - 1:
-            arrays.append(v[None, :])  # (1, d_k)
-        else:
-            arrays.append(v[None, None, :])  # (1, 1, d_k)
-
-    mps = qtn.MatrixProductState(arrays, shape="lrp")
-    mps.canonicalize(0, inplace=True)
-    nrm = float(np.real(mps.norm()))
-    if nrm > 0.0:
-        mps[0].modify(data=mps[0].data / nrm)
-    return mps
+    bonds = [(1,) * ((k > 0) + (k < N - 1)) for k in range(N)]
+    return _normalized_mps(
+        [v.astype(np_dtype).reshape(*bond, -1) for bond, v in zip(bonds, vecs, strict=True)]
+    )
 
 
 def _superpose_configs_mps(
@@ -276,43 +274,15 @@ def _superpose_configs_mps(
     is_complex: bool,
     rng: np.random.Generator,
 ) -> Any:
-    """Assemble a normalized direct-sum `quimb` MPS over basis configurations `configs`."""
-    qtn = _require_quimb()
-    M = len(configs)
-    N = len(configs[0])
-    dtype = np.complex128 if is_complex else np.float64
-    weights = (rng.normal(size=M) + 1j * rng.normal(size=M)) if is_complex else rng.normal(size=M)
-    weights = weights / np.linalg.norm(weights)
-
-    if N == 1:
-        v = np.zeros((local_dim,), dtype=dtype)
-        for m, cfg in enumerate(configs):
-            v[cfg[0]] += weights[m]
-        v = v / np.linalg.norm(v)
-        return qtn.MatrixProductState([v], shape="lrp")
-
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0:
-            W = np.zeros((M, local_dim), dtype=dtype)
-            for m, cfg in enumerate(configs):
-                W[m, cfg[0]] = weights[m]
-        elif k == N - 1:
-            W = np.zeros((M, local_dim), dtype=dtype)
-            for m, cfg in enumerate(configs):
-                W[m, cfg[k]] = 1.0
-        else:
-            W = np.zeros((M, M, local_dim), dtype=dtype)
-            for m, cfg in enumerate(configs):
-                W[m, m, cfg[k]] = 1.0
-        arrays.append(W)
-
-    mps = qtn.MatrixProductState(arrays, shape="lrp")
-    mps.canonicalize(0, inplace=True)
-    nrm = float(np.real(mps.norm()))
-    if nrm > 0.0:
-        mps[0].modify(data=mps[0].data / nrm)
-    return mps
+    """Superpose the distinct basis configurations among `configs` with random weights."""
+    configs = list(dict.fromkeys(configs))
+    weights = rng.normal(size=len(configs))
+    if is_complex:
+        weights = weights + 1j * rng.normal(size=len(configs))
+    basis = np.eye(local_dim, dtype=weights.dtype)
+    rows = [basis[list(occupations)] for occupations in zip(*configs, strict=True)]
+    rows[0] = weights[:, None] * rows[0]
+    return _normalized_mps(_diagonal_bonds(rows) if len(rows) > 1 else [rows[0].sum(axis=0)])
 
 
 def random_sector_mps(
@@ -346,27 +316,22 @@ def random_sector_mps(
             code[int(s)] += 2
         return tuple(code)
 
-    configs_set: list[tuple[int, ...]] = []
     even = list(range(0, N, 2))
     odd = list(range(1, N, 2))
     even_first = even + odd
     odd_first = odd + even
-    for cfg in (
+    configs = [
         _encode(odd_first[:n_dn], even_first[:n_up]),
         _encode(even_first[:n_dn], odd_first[:n_up]),
         _encode(even_first[:n_dn], even_first[:n_up]),
         _encode(odd_first[:n_dn], odd_first[:n_up]),
-    ):
-        if cfg not in configs_set:
-            configs_set.append(cfg)
+    ]
     for _ in range(max(0, int(bond_dim) - 4)):
         dn_r = rng.choice(N, size=n_dn, replace=False) if n_dn > 0 else []
         up_r = rng.choice(N, size=n_up, replace=False) if n_up > 0 else []
-        cfg = _encode(dn_r, up_r)
-        if cfg not in configs_set:
-            configs_set.append(cfg)
+        configs.append(_encode(dn_r, up_r))
 
-    return _superpose_configs_mps(configs_set, 4, is_complex=is_complex, rng=rng)
+    return _superpose_configs_mps(configs, 4, is_complex=is_complex, rng=rng)
 
 
 def random_spinless_sector_mps(
@@ -391,17 +356,12 @@ def random_spinless_sector_mps(
             code[int(s)] = 1
         return tuple(code)
 
-    configs: list[tuple[int, ...]] = []
     even = list(range(0, N, 2))
     odd = list(range(1, N, 2))
-    for cfg in (_encode((even + odd)[:n_particles]), _encode((odd + even)[:n_particles])):
-        if cfg not in configs:
-            configs.append(cfg)
+    configs = [_encode((even + odd)[:n_particles]), _encode((odd + even)[:n_particles])]
     for _ in range(max(0, int(bond_dim) - 2)):
         r = rng.choice(N, size=n_particles, replace=False) if n_particles > 0 else []
-        cfg = _encode(r)
-        if cfg not in configs:
-            configs.append(cfg)
+        configs.append(_encode(r))
 
     return _superpose_configs_mps(configs, 2, is_complex=is_complex, rng=rng)
 
@@ -414,17 +374,11 @@ def random_mps(
     seed: int = 42,
 ) -> Any:
     """Build a normalized canonical random `quimb` MPS for homogeneous or heterogeneous local dimensions."""
-    qtn = _require_quimb()
     dims = _extract_dims(sites)
     N = len(dims)
     if N < 1:
         raise ValueError("random_mps requires at least one site.")
     rng = np.random.default_rng(seed)
-
-    if N == 1:
-        v = rng.normal(size=(dims[0],)) + (1j * rng.normal(size=(dims[0],)) if is_complex else 0.0)
-        v = v / np.linalg.norm(v)
-        return qtn.MatrixProductState([v], shape="lrp")
 
     chis = [1]
     for k in range(N - 1):
@@ -438,27 +392,14 @@ def random_mps(
     # norm O(1) and leave the normalized state bitwise unchanged.
     log2_norm = np.cumsum(0.5 * np.log2((1 + is_complex) * np.asarray(dims) * np.asarray(chis[1:])))
     shifts = np.diff(np.round(log2_norm), prepend=0.0)
-    arrays: list[np.ndarray] = []
+    arrays = []
     for k in range(N):
-        if k == 0:
-            shape: tuple[int, ...] = (chis[1], dims[0])
-        elif k == N - 1:
-            shape = (chis[N - 1], dims[N - 1])
-        else:
-            shape = (chis[k], chis[k + 1], dims[k])
-        arr = (
-            rng.normal(size=shape) + 1j * rng.normal(size=shape)
-            if is_complex
-            else rng.normal(size=shape)
-        )
-        arrays.append(arr * 2.0 ** -shifts[k])
-
-    mps = qtn.MatrixProductState(arrays, shape="lrp")
-    mps.canonicalize(0, inplace=True)
-    nrm = float(np.real(mps.norm()))
-    if nrm > 0.0:
-        mps[0].modify(data=mps[0].data / nrm)
-    return mps
+        shape = (*chis[max(k, 1) : min(k + 2, N)], dims[k])
+        array = rng.normal(size=shape)
+        if is_complex:
+            array = array + 1j * rng.normal(size=shape)
+        arrays.append(array * 2.0 ** -shifts[k])
+    return _normalized_mps(arrays)
 
 
 # ---------------------------------------------------------------------------
@@ -477,23 +418,29 @@ def _is_complex_val(val: Any) -> bool:
 
 
 class _FSMBuilder:
-    """Generic finite-state-automaton MPO builder emitting `quimb.tensor.MatrixProductOperator`."""
+    r"""Generic finite-state-automaton MPO builder emitting `quimb.tensor.MatrixProductOperator`.
+
+    A channel is one bond state. Operators $L_i$ open it, operators $R_j$ close it, and it adds
+    $\sum_{i < j} L_i S_{i+1} \cdots S_{j-1} R_j$, where $S$ is the identity or the fermion parity.
+    """
 
     def __init__(self, sites: Sequence[LocalSite]) -> None:
         self.sites: tuple[LocalSite, ...] = tuple(sites)
         self.N: int = len(self.sites)
         self.use_complex: bool = False
         self.local_terms: list[list[tuple[Any, np.ndarray]]] = [[] for _ in range(self.N)]
-        # Channel key: (a, op_tag, use_parity) -> (op_a, list of (b, coeff, op_b))
-        self.pair_channels: dict[
-            tuple[int, str, bool], tuple[np.ndarray, list[tuple[int, Any, np.ndarray]]]
+        # Channel key -> (whether S is the parity, openings, closings), both as (site, coeff, op)
+        self.channels: dict[
+            Any, tuple[bool, list[tuple[int, Any, np.ndarray]], list[tuple[int, Any, np.ndarray]]]
         ] = {}
-        # Low-rank symmetric channels: (a_min, a_max, left_entries, right_entries)
-        self.low_rank: list[
-            tuple[int, int, list[tuple[int, float, np.ndarray]], list[tuple[int, float, np.ndarray]]]
-        ] = []
         self.extra_mpos: list[Any] = []
-        self.op_tags: dict[tuple[str, tuple[int, ...], bytes], str] = {}
+        self._ops: dict[tuple[int, str], np.ndarray] = {}
+
+    def op(self, k: int, name: str) -> np.ndarray:
+        """Named local operator of the site at position `k`."""
+        if (k, name) not in self._ops:
+            (self._ops[k, name],) = _site_ops(self.sites[k], name)
+        return self._ops[k, name]
 
     def _register_val(self, val: Any) -> None:
         if _is_complex_val(val):
@@ -505,7 +452,7 @@ class _FSMBuilder:
         self._register_val(coeff)
         c_per = complex(np.asarray(coeff).item()) / float(self.N)
         for k in range(self.N):
-            self.local_terms[k].append((c_per, np.asarray(self.sites[k].op("I"))))
+            self.local_terms[k].append((c_per, self.op(k, "I")))
 
     def add_local(self, k: int, coeff: Any, op: Any) -> None:
         if not _is_nonzero(coeff):
@@ -524,30 +471,32 @@ class _FSMBuilder:
         op_b: Any,
         *,
         fermionic_string: bool = False,
-        left_tag: str | None = None,
     ) -> None:
+        """Add `coeff * op_a op_b`, with the parity on the sites between them if `fermionic_string`.
+
+        Operators without a string commute on different sites, so they may come in either order.
+        Pairs that open with the same operator share a channel.
+        """
         if not _is_nonzero(coeff):
             return
-        op_a_np = np.asarray(op_a)
-        op_b_np = np.asarray(op_b)
+        op_a, op_b = np.asarray(op_a), np.asarray(op_b)
         if a == b:
-            self.add_local(a, coeff, op_a_np @ op_b_np)
+            self.add_local(a, coeff, op_a @ op_b)
             return
         if a > b:
-            raise ValueError(f"add_pair expects a < b, got a={a}, b={b}.")
-        self._register_val(coeff)
-        self._register_val(op_a_np)
-        self._register_val(op_b_np)
-        tag = left_tag if left_tag is not None else f"mat_{id(op_a)}_{len(self.pair_channels)}"
-        key = (a, tag, fermionic_string)
-        if key not in self.pair_channels:
-            self.pair_channels[key] = (op_a_np, [])
-        self.pair_channels[key][1].append((b, coeff, op_b_np))
+            if fermionic_string:
+                raise ValueError(f"A pair with a fermionic string needs a < b, got a={a}, b={b}.")
+            a, b, op_a, op_b = b, a, op_b, op_a
+        for value in (coeff, op_a, op_b):
+            self._register_val(value)
+        key = (a, fermionic_string, op_a.dtype.str, op_a.tobytes())
+        _, _, closings = self.channels.setdefault(key, (fermionic_string, [(a, 1.0, op_a)], []))
+        closings.append((b, coeff, op_b))
 
-    def op_tag(self, op: np.ndarray) -> str:
-        """Name a left operator by its value, so that pairs opening with it share a channel."""
-        key = (op.dtype.str, op.shape, op.tobytes())
-        return self.op_tags.setdefault(key, f"op_{len(self.op_tags)}")
+    def _add_all_pairs(self, strength: float, terms: list[tuple[int, float, np.ndarray]]) -> None:
+        r"""Add $\lambda \sum_{i < j} w_i O_i w_j O_j$ for the `terms` `(i, w_i, O_i)` through one channel."""
+        closings = [(k, strength * weight, op) for k, weight, op in terms]
+        self.channels[len(self.channels)] = (False, terms, closings)
 
     def add_product(self, coeff: Any, factors: Sequence[tuple[int, np.ndarray]]) -> None:
         """Add `coeff` times an ordered product of `(site, matrix)` factors as a bond-1 MPO."""
@@ -559,7 +508,7 @@ class _FSMBuilder:
             coeff, *ops = (np.asarray(v, dtype=np.complex128) for v in values)
         else:
             coeff, *ops = (np.real(np.asarray(v)).astype(np.float64) for v in values)
-        mats = [np.asarray(s.op("I"), dtype=coeff.dtype) for s in self.sites]
+        mats = [self.op(k, "I").astype(coeff.dtype) for k in range(self.N)]
         for (k, _), op in zip(factors, ops, strict=True):
             mats[k] = mats[k] @ op
         mats[0] = coeff * mats[0]
@@ -568,58 +517,26 @@ class _FSMBuilder:
         self.extra_mpos.append(qtn.MatrixProductOperator(mats, shape="lrud"))
 
     def add_symmetric_bilinear(
-        self,
-        V: Any,
-        positions: Sequence[int],
-        ops_per_pos: Sequence[Any],
-        *,
-        include_diag: bool = True,
+        self, V: Any, positions: Sequence[int], ops: Sequence[np.ndarray]
     ) -> None:
-        r"""Add $\frac{1}{2} \sum_{r, s} V_{rs} O_{p_r} O_{p_s}$ (eigendecomposed off-diagonals)."""
-        M = len(positions)
-        if M == 0 or not _is_nonzero(V, tol=1e-14):
+        r"""Add $\frac{1}{2} \sum_{r, s} V_{rs} O_{p_r} O_{p_s}$ with one channel per eigenvector of $V$."""
+        if len(positions) == 0 or not _is_nonzero(V, tol=1e-14):
             return
-        V_np = np.asarray(V, dtype=np.float64)
-        V_sym = 0.5 * (V_np + V_np.T)
-        ops_np = [np.asarray(o) for o in ops_per_pos]
-        for o in ops_np:
-            self._register_val(o)
+        V = np.asarray(V, dtype=np.float64)
+        V = 0.5 * (V + V.T)
+        for p, op, v in zip(positions, ops, np.diag(V), strict=True):
+            self._register_val(op)
+            self.add_local(p, 0.5 * v, op @ op)
 
-        if include_diag:
-            for r in range(M):
-                v_rr = 0.5 * float(V_sym[r, r])
-                if abs(v_rr) > 1e-15:
-                    self.add_local(positions[r], v_rr, ops_np[r] @ ops_np[r])
-
-        if M < 2:
+        # The eigenvectors include the diagonal of V, which keeps the rank of a low-rank V.
+        largest = np.max(np.abs(V))
+        if largest <= 1e-14:
             return
-
-        # Eigendecompose full V_sym (without zeroing diagonal) for low-rank MPO channels
-        v_norm = float(np.max(np.abs(V_sym)))
-        if v_norm <= 1e-14:
-            return
-        evals, evecs = np.linalg.eigh(V_sym)
-        thresh = 1e-14 * max(1.0, v_norm)
-        for alpha in range(M):
-            lam = float(evals[alpha])
-            if abs(lam) <= thresh:
-                continue
-            u = evecs[:, alpha]
-            nz_pairs = [
-                (positions[r], float(u[r]), ops_np[r])
-                for r in range(M)
-                if abs(float(u[r])) > 1e-14
-            ]
-            if len(nz_pairs) < 2:
-                continue
-            nz_pairs.sort(key=lambda x: x[0])
-            a_min = nz_pairs[0][0]
-            a_max = nz_pairs[-1][0]
-            s_abs = float(np.sqrt(abs(lam)))
-            sgn = 1.0 if lam > 0.0 else -1.0
-            left_entries = [(pos, (sgn * s_abs) * val, op) for pos, val, op in nz_pairs]
-            right_entries = [(pos, s_abs * val, op) for pos, val, op in nz_pairs]
-            self.low_rank.append((a_min, a_max, left_entries, right_entries))
+        strengths, modes = np.linalg.eigh(V)
+        for strength, mode in zip(strengths, modes.T, strict=True):
+            if abs(strength) > 1e-14 * max(1.0, largest):
+                weights = zip(positions, mode, ops, strict=True)
+                self._add_all_pairs(strength, [term for term in weights if abs(term[1]) > 1e-14])
 
     def add_penalty(
         self,
@@ -638,8 +555,7 @@ class _FSMBuilder:
         active: list[tuple[int, np.ndarray]] = []
         for k in idxs:
             try:
-                op_k = np.asarray(self.sites[k].op(op_name))
-                active.append((k, op_k))
+                active.append((k, self.op(k, op_name)))
             except KeyError:
                 continue
         if not active:
@@ -648,134 +564,53 @@ class _FSMBuilder:
         self.add_constant(lam * (t0 * t0))
         for k, op_k in active:
             self.add_local(k, lam, op_k @ op_k - (2.0 * t0) * op_k)
-        if len(active) >= 2:
-            active.sort(key=lambda x: x[0])
-            a_min, a_max = active[0][0], active[-1][0]
-            left_entries = [(k, 1.0, op_k) for k, op_k in active]
-            right_entries = [(k, 2.0 * lam, op_k) for k, op_k in active]
-            self.low_rank.append((a_min, a_max, left_entries, right_entries))
+        self._add_all_pairs(2.0 * lam, [(k, 1.0, op_k) for k, op_k in active])
 
     def assemble(self, *, cutoff: float = 1e-12, max_bond: int | None = None) -> Any:
-        """Assemble FSM into a `quimb.tensor.MatrixProductOperator` and compress via `quimb`."""
-        qtn = _require_quimb()
+        """Return the MPO, compressed unless `cutoff` is zero and `max_bond` is not given."""
         N = self.N
-        np_dtype = np.complex128 if self.use_complex else np.float64
+        dtype = np.complex128 if self.use_complex else np.float64
 
-        def _to_np(x: Any) -> np.ndarray:
-            a = np.asarray(x)
-            if not self.use_complex and np.iscomplexobj(a):
-                a = np.real(a)
-            return a.astype(np_dtype, copy=False)
+        def number(x: Any) -> np.ndarray:
+            x = np.asarray(x)
+            return (x if self.use_complex else np.real(x)).astype(dtype, copy=False)
 
-        if N == 1:
-            d0 = self.sites[0].dim
-            H0 = np.zeros((d0, d0), dtype=np_dtype)
-            for c, op in self.local_terms[0]:
-                H0 += _to_np(c) * _to_np(op)
-            mpo = qtn.MatrixProductOperator([H0], shape="lrud")
-            for ex in self.extra_mpos:
-                mpo = mpo + ex
-            return mpo
-
-        pair_meta: list[
-            tuple[tuple[int, str, bool], int, int, np.ndarray, list[tuple[int, Any, np.ndarray]]]
-        ] = []
-        for key, (op_a, targets) in self.pair_channels.items():
-            a, _, _ = key
-            b_max = max(b for b, _, _ in targets)
-            pair_meta.append((key, a, b_max, op_a, targets))
-
-        bond_states: list[list[tuple[Any, ...]]] = []
-        for k in range(N - 1):
-            st: list[tuple[Any, ...]] = [("start",), ("end",)]
-            for idx, (a_min, a_max, _, _) in enumerate(self.low_rank):
-                if a_min <= k < a_max:
-                    st.append(("lr", idx))
-            for key, a, b_max, _, _ in pair_meta:
-                if a <= k < b_max:
-                    st.append(("pair", key))
-            bond_states.append(st)
-
-        lr_left_at: list[list[tuple[int, float, np.ndarray]]] = [[] for _ in range(N)]
-        lr_right_at: list[list[tuple[int, float, np.ndarray]]] = [[] for _ in range(N)]
-        for idx, (_, _, l_ent, r_ent) in enumerate(self.low_rank):
-            for pos, coeff, op in l_ent:
-                lr_left_at[pos].append((idx, coeff, op))
-            for pos, coeff, op in r_ent:
-                lr_right_at[pos].append((idx, coeff, op))
-
-        pair_open_at: list[list[tuple[tuple[int, str, bool], np.ndarray]]] = [[] for _ in range(N)]
-        pair_close_at: list[list[tuple[tuple[int, str, bool], Any, np.ndarray]]] = [
-            [] for _ in range(N)
-        ]
-        for key, a, _, op_a, targets in pair_meta:
-            pair_open_at[a].append((key, op_a))
-            for b, coeff, op_b in targets:
-                pair_close_at[b].append((key, coeff, op_b))
+        states: list[list[Any]] = [["start"], *(["start", "end"] for _ in range(N - 1)), ["end"]]
+        opened, closed = ([[] for _ in range(N)] for _ in range(2))
+        for key, (_, openings, closings) in self.channels.items():
+            for k in range(min(k for k, _, _ in openings), max(k for k, _, _ in closings)):
+                states[k + 1].append(key)
+            for k, coeff, op in openings:
+                opened[k].append((key, coeff, op))
+            for k, coeff, op in closings:
+                closed[k].append((key, coeff, op))
 
         arrays: list[np.ndarray] = []
-        for k in range(N):
-            site_k = self.sites[k]
-            d_k = site_k.dim
-            left_st = [("start",)] if k == 0 else bond_states[k - 1]
-            right_st = [("end",)] if k == N - 1 else bond_states[k]
-            l_map = {s: idx for idx, s in enumerate(left_st)}
-            r_map = {s: idx for idx, s in enumerate(right_st)}
+        for k, site in enumerate(self.sites):
+            left, right = ({key: i for i, key in enumerate(states[bond])} for bond in (k, k + 1))
+            W = np.zeros((len(left), len(right), site.dim, site.dim), dtype=dtype)
+            identity, parity = number(self.op(k, "I")), number(site.parity())
+            transitions = [("start", "start", identity), ("end", "end", identity)]
+            transitions += [("start", "end", number(c) * number(op)) for c, op in self.local_terms[k]]
+            transitions += [("start", key, number(c) * number(op)) for key, c, op in opened[k]]
+            transitions += [(key, "end", number(c) * number(op)) for key, c, op in closed[k]]
+            transitions += [
+                (key, key, parity if self.channels[key][0] else identity)
+                for key in left
+                if key in right and key in self.channels
+            ]
+            for source, target, op in transitions:
+                if source in left and target in right:
+                    W[left[source], right[target]] += op
+            if k == N - 1:
+                W = W[:, 0]
+            arrays.append(W[0] if k == 0 else W)
 
-            I_np = _to_np(site_k.op("I"))
-            F_np = _to_np(site_k.parity())
-            W_np = np.zeros((len(left_st), len(right_st), d_k, d_k), dtype=np_dtype)
-
-            if ("start",) in l_map and ("start",) in r_map:
-                W_np[l_map[("start",)], r_map[("start",)]] += I_np
-            if ("end",) in l_map and ("end",) in r_map:
-                W_np[l_map[("end",)], r_map[("end",)]] += I_np
-
-            if ("start",) in l_map and ("end",) in r_map:
-                li, ri = l_map[("start",)], r_map[("end",)]
-                for c, op in self.local_terms[k]:
-                    W_np[li, ri] += _to_np(c) * _to_np(op)
-
-            for idx, coeff, op in lr_left_at[k]:
-                tag = ("lr", idx)
-                if ("start",) in l_map and tag in r_map:
-                    W_np[l_map[("start",)], r_map[tag]] += _to_np(coeff) * _to_np(op)
-            for s_tag, l_idx in l_map.items():
-                if s_tag[0] == "lr" and s_tag in r_map:
-                    W_np[l_idx, r_map[s_tag]] += I_np
-            for idx, coeff, op in lr_right_at[k]:
-                tag = ("lr", idx)
-                if tag in l_map and ("end",) in r_map:
-                    W_np[l_map[tag], r_map[("end",)]] += _to_np(coeff) * _to_np(op)
-
-            for key, op_a in pair_open_at[k]:
-                tag = ("pair", key)
-                if ("start",) in l_map and tag in r_map:
-                    W_np[l_map[("start",)], r_map[tag]] += _to_np(op_a)
-            for s_tag, l_idx in l_map.items():
-                if s_tag[0] == "pair" and s_tag in r_map:
-                    use_par = s_tag[1][2]
-                    W_np[l_idx, r_map[s_tag]] += F_np if use_par else I_np
-            for key, coeff, op_b in pair_close_at[k]:
-                tag = ("pair", key)
-                if tag in l_map and ("end",) in r_map:
-                    W_np[l_map[tag], r_map[("end",)]] += _to_np(coeff) * _to_np(op_b)
-
-            if k == 0:
-                arrays.append(W_np[0])  # (D_R, d, d)
-            elif k == N - 1:
-                arrays.append(W_np[:, 0])  # (D_L, d, d)
-            else:
-                arrays.append(W_np)  # (D_L, D_R, d, d)
-
-        mpo = qtn.MatrixProductOperator(arrays, shape="lrud")
+        mpo = _require_quimb().MatrixProductOperator(arrays, shape="lrud")
         for ex in self.extra_mpos:
             mpo = mpo + ex
         if cutoff > 0.0 or max_bond is not None:
-            comp_opts: dict[str, Any] = {"cutoff": float(cutoff)}
-            if max_bond is not None:
-                comp_opts["max_bond"] = int(max_bond)
-            mpo.compress(**comp_opts)
+            mpo.compress(cutoff=float(cutoff), max_bond=max_bond)
         return mpo
 
 
@@ -784,69 +619,82 @@ class _FSMBuilder:
 # ---------------------------------------------------------------------------
 
 
-def _build_peierls_bond_mpo(
-    n_sites: int,
-    t_ord: np.ndarray,
-    omega_ord: np.ndarray,
-    mpo_cutoff: float,
-    max_bond: int | None = None,
-) -> Any | None:
-    r"""Build exact compressed `quimb` MPO for $\sum_{a \ne b,\sigma} t_{ab} e^{i(\mathbf{e}_a-\mathbf{e}_b)^{\mathsf{T}}\omega \mathbf{n}} c_{a\sigma}^\dagger c_{b\sigma}$."""
-    qtn = _require_quimb()
-    N = n_sites
-    terms: list[tuple[int, int, complex, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+# Operators on a < b of the hops c_a^dag c_b and c_b^dag c_a, down and up.
+_FORWARD_HOPS = (("c_dn_dag_F", "c_dn"), ("c_up_dag_F", "c_up"))
+_BACKWARD_HOPS = (("F_c_dn", "c_dn_dag"), ("F_c_up", "c_up_dag"))
+
+
+def _spinful_hops(t: np.ndarray) -> Iterator[tuple[int, int, Any, int, np.ndarray, np.ndarray]]:
+    r"""Split $\sum_{i \ne j, \sigma} t_{ij} c_{i\sigma}^\dagger c_{j\sigma}$ into pairs of local operators.
+
+    Yields `(a, b, coeff, direction, op_a, op_b)` with `a < b`, the parity on the sites between them,
+    and `direction` 1 for $c_a^\dagger c_b$ or -1 for $c_b^\dagger c_a$.
+    """
+    N = t.shape[0]
     for a in range(N):
         for b in range(a + 1, N):
-            tab = complex(t_ord[a, b])
-            tba = complex(t_ord[b, a])
-            if abs(tab) <= 1e-14 and abs(tba) <= 1e-14:
-                continue
-            theta = omega_ord[a, :] - omega_ord[b, :]  # (N,) real
-            if abs(tab) > 1e-14:
-                terms.append((a, b, tab, theta, _SPINFUL_OPS["c_up_dag_F"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_up"]))
-                terms.append((a, b, tab, theta, _SPINFUL_OPS["c_dn_dag_F"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_dn"]))
-            if abs(tba) > 1e-14:
-                terms.append((a, b, tba, -theta, _SPINFUL_OPS["F_c_up"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_up_dag"]))
-                terms.append((a, b, tba, -theta, _SPINFUL_OPS["F_c_dn"], _SPINFUL_OPS["F"], _SPINFUL_OPS["c_dn_dag"]))
+            for coeff, direction, hops in ((t[a, b], 1, _FORWARD_HOPS), (t[b, a], -1, _BACKWARD_HOPS)):
+                if abs(coeff) > 1e-14:
+                    for name_a, name_b in hops:
+                        yield a, b, coeff, direction, _SPINFUL_OPS[name_a], _SPINFUL_OPS[name_b]
 
-    if not terms:
+
+def _peierls_hopping_mpo(t: np.ndarray, omega: np.ndarray) -> Any | None:
+    r"""Exact MPO, with one bond state per hop, of $\sum_{a \ne b,\sigma} t_{ab} e^{i(\mathbf{e}_a-\mathbf{e}_b)^{\mathsf{T}}\omega \mathbf{n}} c_{a\sigma}^\dagger c_{b\sigma}$."""
+    hops = list(_spinful_hops(t))
+    if not hops:
         return None
-
-    M = len(terms)
-    arrays: list[np.ndarray] = []
-    for k in range(N):
-        if k == 0 or k == N - 1:
-            W = np.zeros((M, 4, 4), dtype=np.complex128)
-        else:
-            W = np.zeros((M, M, 4, 4), dtype=np.complex128)
-
-        for m, (a, b, coeff, theta, op_a, op_mid, op_b) in enumerate(terms):
-            th = float(theta[k])
-            e1 = np.exp(1j * th)
-            e2 = e1 * e1
-            D_k = np.array([1.0, e1, e1, e2], dtype=np.complex128)
+    charge = np.array([0.0, 1.0, 1.0, 2.0])
+    rows = []
+    for k in range(t.shape[0]):
+        factors = []
+        for a, b, coeff, direction, op_a, op_b in hops:
             if k == a:
-                loc = (D_k[:, None] * op_a) * coeff
+                op = coeff * op_a
             elif k == b:
-                loc = D_k[:, None] * op_b
-            elif a < k < b:
-                loc = np.diag(D_k * np.diag(op_mid))
+                op = op_b
             else:
-                loc = np.diag(D_k)
+                op = _SPINFUL_OPS["F" if a < k < b else "I"]
+            phase = np.exp(1j * direction * (omega[a, k] - omega[b, k]) * charge)
+            factors.append(phase[:, None] * op)
+        rows.append(np.stack(factors))
 
-            if k == 0 or k == N - 1:
-                W[m, :, :] = loc
-            else:
-                W[m, m, :, :] = loc
-        arrays.append(W)
+    return _require_quimb().MatrixProductOperator(_diagonal_bonds(rows), shape="lrud")
 
-    mpo = qtn.MatrixProductOperator(arrays, shape="lrud")
-    if mpo_cutoff > 0.0 or max_bond is not None:
-        comp_opts: dict[str, Any] = {"cutoff": float(mpo_cutoff)}
-        if max_bond is not None:
-            comp_opts["max_bond"] = int(max_bond)
-        mpo.compress(**comp_opts)
-    return mpo
+
+def _effective_hubbard_builder(
+    H_eff: EffectiveHubbardHamiltonian,
+    site_order: Sequence[int] | None,
+    *,
+    hopping_only: bool = False,
+) -> _FSMBuilder:
+    """Automaton of `H_eff` with the physical site `site_order[p]` at position `p`."""
+    N = H_eff.n_sites
+    if N < 2:
+        raise ValueError(f"The MPO of an EffectiveHubbardHamiltonian requires n_sites >= 2, got {N}.")
+    chain = np.asarray(normalize_site_order(N, site_order))
+    pairs = np.ix_(chain, chain)
+    t = np.asarray(H_eff.t_mat)[pairs]
+    builder = _FSMBuilder([SpinfulFermionSite()] * N)
+
+    if not hopping_only:
+        n_tot, n_dbl = _SPINFUL_OPS["n_tot"], _SPINFUL_OPS["n_dbl"]
+        h = np.asarray(H_eff.h_n, dtype=np.float64)[chain] + np.real(np.diag(t))
+        U = np.asarray(H_eff.U_vec, dtype=np.float64)[chain]
+        builder.add_constant(float(np.real(np.asarray(H_eff.const_shift))))
+        for k in range(N):
+            builder.add_local(k, h[k], n_tot)
+            builder.add_local(k, U[k], n_dbl)
+        builder.add_symmetric_bilinear(np.asarray(H_eff.V_nn)[pairs], range(N), [n_tot] * N)
+
+    if H_eff.has_peierls_phases:
+        hopping = _peierls_hopping_mpo(t, np.asarray(H_eff.peierls_omega, dtype=np.float64)[pairs])
+        if hopping is not None:
+            builder.extra_mpos.append(hopping)
+    else:
+        for a, b, coeff, _, op_a, op_b in _spinful_hops(t):
+            builder.add_pair(a, b, coeff, op_a, op_b, fermionic_string=True)
+    return builder
 
 
 def build_effective_hubbard_mpo(
@@ -861,87 +709,12 @@ def build_effective_hubbard_mpo(
     hopping_only: bool = False,
 ) -> Any:
     r"""Compile `EffectiveHubbardHamiltonian` into a compact compressed `quimb` `MatrixProductOperator`."""
-    qtn = _require_quimb()
-    N = H_eff.n_sites
-    if N < 2:
-        raise ValueError(f"build_effective_hubbard_mpo requires n_sites >= 2, got {N}.")
-    order = normalize_site_order(N, site_order)
-    ord_arr = np.asarray(order, dtype=np.int64)
-    sites = tuple(SpinfulFermionSite() for _ in range(N))
-
-    t_ord = np.asarray(H_eff.t_mat)[np.ix_(ord_arr, ord_arr)]
-    has_omega = (
-        H_eff.peierls_omega is not None
-        and float(np.max(np.abs(np.asarray(H_eff.peierls_omega)))) > 1e-14
-    )
-    omega_ord = (
-        np.asarray(H_eff.peierls_omega, dtype=np.float64)[np.ix_(ord_arr, ord_arr)]
-        if has_omega
-        else None
-    )
-
-    if hopping_only and has_omega:
-        assert omega_ord is not None
-        peierls_mpo = _build_peierls_bond_mpo(
-            N, t_ord.astype(np.complex128), omega_ord, mpo_cutoff, max_bond=max_bond
-        )
-        if peierls_mpo is not None:
-            return peierls_mpo
-        z_arrs = [np.zeros((1, 4, 4), dtype=np.complex128)]
-        for _ in range(N - 2):
-            z_arrs.append(np.zeros((1, 1, 4, 4), dtype=np.complex128))
-        z_arrs.append(np.zeros((1, 4, 4), dtype=np.complex128))
-        return qtn.MatrixProductOperator(z_arrs, shape="lrud")
-
-    builder = _FSMBuilder(sites)
-
-    if not hopping_only:
-        U_ord = np.asarray(H_eff.U_vec, dtype=np.float64)[ord_arr]
-        h_ord = np.asarray(H_eff.h_n, dtype=np.float64)[ord_arr]
-        V_raw = np.asarray(H_eff.V_nn, dtype=np.float64)[np.ix_(ord_arr, ord_arr)]
-        V_ord = 0.5 * (V_raw + V_raw.T)
-        t_diag = np.real(np.diag(t_ord))
-
-        builder.add_constant(float(np.real(np.asarray(H_eff.const_shift))))
-        for k in range(N):
-            builder.add_local(k, h_ord[k] + t_diag[k], _SPINFUL_OPS["n_tot"])
-            builder.add_local(k, U_ord[k], _SPINFUL_OPS["n_dbl"])
-        builder.add_symmetric_bilinear(V_ord, list(range(N)), [_SPINFUL_OPS["n_tot"]] * N, include_diag=True)
-
-        pen = float(penalty)
-        if pen > 0.0:
-            if n_dn is None or n_up is None:
-                raise ValueError("penalty > 0 requires both n_dn and n_up.")
-            builder.add_penalty("n_up", float(n_up), pen)
-            builder.add_penalty("n_dn", float(n_dn), pen)
-
-    if not has_omega:
-        for a in range(N):
-            for b in range(a + 1, N):
-                tab = t_ord[a, b]
-                tba = t_ord[b, a]
-                if abs(tab) > 1e-14:
-                    builder.add_pair(
-                        a, b, tab, _SPINFUL_OPS["c_up_dag_F"], _SPINFUL_OPS["c_up"], fermionic_string=True, left_tag="cdag_up"
-                    )
-                    builder.add_pair(
-                        a, b, tab, _SPINFUL_OPS["c_dn_dag_F"], _SPINFUL_OPS["c_dn"], fermionic_string=True, left_tag="cdag_dn"
-                    )
-                if abs(tba) > 1e-14:
-                    builder.add_pair(
-                        a, b, tba, _SPINFUL_OPS["F_c_up"], _SPINFUL_OPS["c_up_dag"], fermionic_string=True, left_tag="c_up"
-                    )
-                    builder.add_pair(
-                        a, b, tba, _SPINFUL_OPS["F_c_dn"], _SPINFUL_OPS["c_dn_dag"], fermionic_string=True, left_tag="c_dn"
-                    )
-    else:
-        assert omega_ord is not None
-        peierls_mpo = _build_peierls_bond_mpo(
-            N, t_ord.astype(np.complex128), omega_ord, mpo_cutoff, max_bond=max_bond
-        )
-        if peierls_mpo is not None:
-            builder.extra_mpos.append(peierls_mpo)
-
+    builder = _effective_hubbard_builder(H_eff, site_order, hopping_only=hopping_only)
+    if penalty > 0.0 and not hopping_only:
+        if n_dn is None or n_up is None:
+            raise ValueError("penalty > 0 requires both n_dn and n_up.")
+        builder.add_penalty("n_up", n_up, penalty)
+        builder.add_penalty("n_dn", n_dn, penalty)
     return builder.assemble(cutoff=mpo_cutoff, max_bond=max_bond)
 
 
@@ -950,258 +723,41 @@ def build_effective_hubbard_mpo(
 # ---------------------------------------------------------------------------
 
 
-def _add_fermion_mode_pair(
-    builder: _FSMBuilder,
-    pos_a: int,
-    op_a_kind: str,
-    pos_b: int,
-    op_b_kind: str,
-    coeff: Any,
-) -> None:
-    """Add exact Jordan–Wigner fermion bilinear `coeff * O_{pos_a} O_{pos_b}`."""
-    if not _is_nonzero(coeff, tol=1e-14):
-        return
-    if pos_a == pos_b:
-        site = builder.sites[pos_a]
-        builder.add_local(pos_a, coeff, np.asarray(site.op(op_a_kind)) @ np.asarray(site.op(op_b_kind)))
-        return
-    if pos_a < pos_b:
-        sa, sb = builder.sites[pos_a], builder.sites[pos_b]
-        builder.add_pair(
-            pos_a,
-            pos_b,
-            coeff,
-            sa.op(f"{op_a_kind}_F"),
-            sb.op(op_b_kind),
-            fermionic_string=True,
-            left_tag=f"f_{op_a_kind}_F",
-        )
-    else:
-        sb, sa = builder.sites[pos_b], builder.sites[pos_a]
-        builder.add_pair(
-            pos_b,
-            pos_a,
-            coeff,
-            sb.op(f"F_{op_b_kind}"),
-            sa.op(op_a_kind),
-            fermionic_string=True,
-            left_tag=f"f_F_{op_b_kind}",
-        )
-
-
-def _fermion_mode_map(
-    inv_order: tuple[int, ...],
-    n_modes: int,
-    *,
-    physical_sites: Sequence[LocalSite],
-) -> list[tuple[int, str]]:
-    """Map fermion orbital index `m in 0..n_modes-1` to `(mps_pos, spin_suffix)`."""
-    f_phys = [i for i, s in enumerate(physical_sites) if s.fermionic]
-    if not f_phys:
-        raise ValueError("No fermionic sites found in `sites`.")
-    kinds = {physical_sites[i].kind for i in f_phys}
+def _fermion_modes(builder: _FSMBuilder, positions: Sequence[int], n_modes: int) -> list[tuple[int, str]]:
+    """Position and spin suffix of `n_modes` fermion modes on the sites at `positions`, down before up."""
+    kinds = {builder.sites[p].kind for p in positions}
     if len(kinds) != 1:
-        raise ValueError(f"Mixed fermion site kinds in one fermion term: {kinds}.")
-    kind = next(iter(kinds))
-    n_f = len(f_phys)
-
-    if kind == "spinless_fermion":
-        if n_modes != n_f:
-            raise ValueError(f"Expected {n_f} spinless fermion modes, got {n_modes}.")
-        return [(inv_order[p], "") for p in f_phys]
-
-    if n_modes == 2 * n_f:
-        return [(inv_order[p], "_dn") for p in f_phys] + [(inv_order[p], "_up") for p in f_phys]
-    raise ValueError(
-        f"Incompatible fermion matrix size {n_modes} for {n_f} SpinfulFermionSite sites."
-    )
-
-
-def _add_fermion_hopping_matrix(
-    builder: _FSMBuilder,
-    M: Any,
-    physical_sites: Sequence[LocalSite],
-    inv_order: tuple[int, ...],
-    scale: Any = 1.0,
-) -> None:
-    r"""Add $\sum_{ij} M_{ij} c_i^\dagger c_j$ (spinless, spinful site-level, and spin-orbital)."""
-    M_s = np.asarray(M) * np.asarray(scale)
-    f_phys = [i for i, s in enumerate(physical_sites) if s.fermionic]
-    n_f = len(f_phys)
-    if n_f == 0:
-        raise ValueError("Fermion hopping term requires fermionic sites.")
-    kind = physical_sites[f_phys[0]].kind
-    m_dim = int(M_s.shape[0])
-
-    if kind == "spinful_fermion" and m_dim == n_f:
-        for i in range(n_f):
-            pi = inv_order[f_phys[i]]
-            for j in range(n_f):
-                pj = inv_order[f_phys[j]]
-                val = M_s[i, j]
-                if not _is_nonzero(val, tol=1e-14):
-                    continue
-                _add_fermion_mode_pair(builder, pi, "c_up_dag", pj, "c_up", val)
-                _add_fermion_mode_pair(builder, pi, "c_dn_dag", pj, "c_dn", val)
-        return
-
-    mode_map = _fermion_mode_map(inv_order, m_dim, physical_sites=physical_sites)
-    for i in range(m_dim):
-        pi, si = mode_map[i]
-        for j in range(m_dim):
-            pj, sj = mode_map[j]
-            val = M_s[i, j]
-            if not _is_nonzero(val, tol=1e-14):
-                continue
-            _add_fermion_mode_pair(builder, pi, f"c{si}_dag", pj, f"c{sj}", val)
-
-
-def _add_fermion_nambu(
-    builder: _FSMBuilder,
-    H_f: Any,
-    physical_sites: Sequence[LocalSite],
-    inv_order: tuple[int, ...],
-    scale: Any = 1.0,
-) -> None:
-    r"""Add $\frac{1}{2} C^\dagger H_f C$ (normal + anomalous BdG blocks)."""
-    hf = np.asarray(H_f) * np.asarray(scale)
-    M = int(hf.shape[0]) // 2
-    h11 = hf[:M, :M]
-    h12 = hf[:M, M:]
-    h21 = hf[M:, :M]
-    h22 = hf[M:, M:]
-
-    builder.add_constant(0.5 * np.trace(h22))
-    h_eff = 0.5 * (h11 - h22.T)
-    _add_fermion_hopping_matrix(builder, h_eff, physical_sites, inv_order, scale=1.0)
-
-    mode_map = _fermion_mode_map(inv_order, M, physical_sites=physical_sites)
-    for i in range(M):
-        pi, si = mode_map[i]
-        for j in range(M):
-            pj, sj = mode_map[j]
-            c12 = 0.5 * h12[i, j]
-            if _is_nonzero(c12, tol=1e-14):
-                _add_fermion_mode_pair(builder, pi, f"c{si}_dag", pj, f"c{sj}_dag", c12)
-            c21 = 0.5 * h21[i, j]
-            if _is_nonzero(c21, tol=1e-14):
-                _add_fermion_mode_pair(builder, pi, f"c{si}", pj, f"c{sj}", c21)
-
-
-def _add_boson_quadrature(
-    builder: _FSMBuilder,
-    h_b: Any,
-    b_positions: Sequence[int],
-    scale: Any = 1.0,
-) -> None:
-    r"""Add $\frac{1}{4} R^{\mathsf{T}} h_b R$ on bosonic sites `b_positions`."""
-    hb = np.asarray(h_b) * np.asarray(scale)
-    M = len(b_positions)
-    if hb.shape != (2 * M, 2 * M):
-        raise ValueError(f"Expected boson_quadrature shape ({2 * M}, {2 * M}), got {hb.shape}.")
-    hxx = hb[:M, :M]
-    hxp = hb[:M, M:]
-    hpx = hb[M:, :M]
-    hpp = hb[M:, M:]
-
-    for a in range(M):
-        pa = b_positions[a]
-        sa = builder.sites[pa]
-        xa, pa_op = np.asarray(sa.op("x")), np.asarray(sa.op("p"))
-        builder.add_local(pa, 0.25 * hxx[a, a], xa @ xa)
-        builder.add_local(pa, 0.25 * hpp[a, a], pa_op @ pa_op)
-        builder.add_local(pa, 0.25 * hxp[a, a], xa @ pa_op)
-        builder.add_local(pa, 0.25 * hpx[a, a], pa_op @ xa)
-
-    for a in range(M):
-        pa = b_positions[a]
-        sa = builder.sites[pa]
-        xa, pa_op = np.asarray(sa.op("x")), np.asarray(sa.op("p"))
-        for b in range(a + 1, M):
-            pb = b_positions[b]
-            sb = builder.sites[pb]
-            xb, pb_op = np.asarray(sb.op("x")), np.asarray(sb.op("p"))
-            c_xx = 0.25 * (hxx[a, b] + hxx[b, a])
-            c_pp = 0.25 * (hpp[a, b] + hpp[b, a])
-            c_xp = 0.25 * (hxp[a, b] + hpx[b, a])
-            c_px = 0.25 * (hpx[a, b] + hxp[b, a])
-            if pa < pb:
-                builder.add_pair(pa, pb, c_xx, xa, xb, left_tag="b_x")
-                builder.add_pair(pa, pb, c_pp, pa_op, pb_op, left_tag="b_p")
-                builder.add_pair(pa, pb, c_xp, xa, pb_op, left_tag="b_x")
-                builder.add_pair(pa, pb, c_px, pa_op, xb, left_tag="b_p")
-            else:
-                builder.add_pair(pb, pa, c_xx, xb, xa, left_tag="b_x")
-                builder.add_pair(pb, pa, c_pp, pb_op, pa_op, left_tag="b_p")
-                builder.add_pair(pb, pa, c_xp, pb_op, xa, left_tag="b_p")
-                builder.add_pair(pb, pa, c_px, xb, pa_op, left_tag="b_x")
-
-
-def _add_boson_hopping(
-    builder: _FSMBuilder,
-    t_mat: Any,
-    b_positions: Sequence[int],
-    scale: Any = 1.0,
-) -> None:
-    r"""Add $\sum_{ij} t_{ij} b_i^\dagger b_j$ on bosonic sites `b_positions`."""
-    t_s = np.asarray(t_mat) * np.asarray(scale)
-    M = len(b_positions)
-    if t_s.shape != (M, M):
-        raise ValueError(f"Expected boson_hopping shape ({M}, {M}), got {t_s.shape}.")
-    for i in range(M):
-        pi = b_positions[i]
-        si = builder.sites[pi]
-        builder.add_local(pi, t_s[i, i], si.op("n"))
-        for j in range(i + 1, M):
-            pj = b_positions[j]
-            sj = builder.sites[pj]
-            tij, tji = t_s[i, j], t_s[j, i]
-            if pi < pj:
-                builder.add_pair(pi, pj, tij, si.op("a_dag"), sj.op("a"), left_tag="b_adag")
-                builder.add_pair(pi, pj, tji, si.op("a"), sj.op("a_dag"), left_tag="b_a")
-            else:
-                builder.add_pair(pj, pi, tij, sj.op("a"), si.op("a_dag"), left_tag="b_a")
-                builder.add_pair(pj, pi, tji, sj.op("a_dag"), si.op("a"), left_tag="b_adag")
-
-
-def _add_bose_fermi_density(
-    builder: _FSMBuilder,
-    G_mat: Any,
-    physical_sites: Sequence[LocalSite],
-    inv_order: tuple[int, ...],
-    scale: Any = 1.0,
-) -> None:
-    r"""Add $\sum_{a, i} G_{ai} x_a n_i$ coupling bosonic and fermionic sites."""
-    G_s = np.asarray(G_mat) * np.asarray(scale)
-    b_phys = [i for i, s in enumerate(physical_sites) if s.kind == "boson"]
-    f_phys = [i for i, s in enumerate(physical_sites) if s.fermionic]
-    N_b, N_f = len(b_phys), len(f_phys)
-    if G_s.shape[0] != N_b:
-        raise ValueError(f"bose_fermi_density has {G_s.shape[0]} boson rows, expected {N_b}.")
-
-    n_cols = int(G_s.shape[1])
-    if n_cols == N_f:
-        f_cols = [(inv_order[p], np.asarray(builder.sites[inv_order[p]].op("n_tot"))) for p in f_phys]
-    elif n_cols == 2 * N_f and all(physical_sites[p].kind == "spinful_fermion" for p in f_phys):
-        f_cols = [
-            (inv_order[p], np.asarray(builder.sites[inv_order[p]].op("n_dn"))) for p in f_phys
-        ] + [(inv_order[p], np.asarray(builder.sites[inv_order[p]].op("n_up"))) for p in f_phys]
-    else:
+        raise ValueError(f"A fermion term needs fermionic sites of one kind, got {sorted(kinds)}.")
+    spins = ("_dn", "_up") if kinds == {"spinful_fermion"} else ("",)
+    if n_modes != len(spins) * len(positions):
         raise ValueError(
-            f"bose_fermi_density has {n_cols} fermion cols, incompatible with {N_f} fermion sites."
+            f"Expected {len(spins) * len(positions)} fermion modes on {len(positions)} sites, got {n_modes}."
         )
+    return [(p, spin) for spin in spins for p in positions]
 
-    for a in range(N_b):
-        pa = inv_order[b_phys[a]]
-        xa = np.asarray(builder.sites[pa].op("x"))
-        for col_idx, (pf, n_op) in enumerate(f_cols):
-            val = G_s[a, col_idx]
-            if not _is_nonzero(val, tol=1e-14):
+
+def _add_fermion_bilinear(
+    builder: _FSMBuilder, M: np.ndarray, modes: list[tuple[int, str]], left: str, right: str
+) -> None:
+    r"""Add $\sum_{ij} M_{ij} A_i B_j$ with Jordan–Wigner strings.
+
+    `left` and `right` select the ladder operators $A$ and $B$: `"_dag"` for $c^\dagger$ and `""` for $c$.
+    """
+    for i, (p, spin_i) in enumerate(modes):
+        for j, (q, spin_j) in enumerate(modes):
+            if not _is_nonzero(M[i, j], tol=1e-14):
                 continue
-            if pa < pf:
-                builder.add_pair(pa, pf, val, xa, n_op, left_tag=f"bf_x_{pa}")
+            A, B = f"c{spin_i}{left}", f"c{spin_j}{right}"
+            if p == q:
+                builder.add_local(p, M[i, j], builder.op(p, A) @ builder.op(p, B))
+            elif p < q:
+                builder.add_pair(
+                    p, q, M[i, j], builder.op(p, f"{A}_F"), builder.op(q, B), fermionic_string=True
+                )
             else:
-                builder.add_pair(pf, pa, val, n_op, xa, left_tag=f"bf_n_{pf}_{id(n_op)}")
+                builder.add_pair(
+                    q, p, M[i, j], builder.op(q, f"F_{B}"), builder.op(p, A), fermionic_string=True
+                )
 
 
 def _add_operator_word(
@@ -1213,203 +769,153 @@ def _add_operator_word(
 ) -> None:
     """Compile a single `OperatorWord` into `_FSMBuilder`."""
     kind = word.kind
-    if getattr(word, "twist", None) is not None:
+    if word.twist is not None:
         raise ValueError(f"Twisted OperatorWord ({kind!r}) is not supported by build_mpo.")
+    coeff = np.asarray(word.coeff) * np.asarray(scale)
+
+    def positions(selected: Callable[[LocalSite], bool]) -> list[int]:
+        """Positions in the MPS of the selected sites, in physical order."""
+        return [inv_order[i] for i, site in enumerate(physical_sites) if selected(site)]
+
+    bosons = positions(lambda site: site.kind == "boson")
+    fermions = positions(lambda site: site.fermionic)
+    spinful = positions(lambda site: site.kind == "spinful_fermion")
+
+    def require(*shape: int) -> None:
+        if coeff.shape != shape:
+            raise ValueError(f"The coefficient of {kind} has shape {coeff.shape}, but the sites need {shape}.")
+
+    def densities(n_columns: int) -> list[tuple[int, np.ndarray]]:
+        """Densities that the columns of a coefficient act on: per site, or down before up."""
+        if n_columns == len(fermions):
+            names = ("n_tot",)
+        elif n_columns == 2 * len(fermions) and fermions == spinful:
+            names = ("n_dn", "n_up")
+        else:
+            raise ValueError(
+                f"{kind} has {n_columns} fermion columns, incompatible with {len(fermions)} fermion sites."
+            )
+        return [(p, builder.op(p, name)) for name in names for p in fermions]
 
     if kind == "factor":
         inner = word.aux["word"]
-        fac_scale = np.asarray(scale) * np.asarray(word.coeff)
         if isinstance(inner, OperatorSum):
-            builder.add_constant(fac_scale * np.asarray(inner.constant))
-            for sub in inner.terms:
-                _add_operator_word(builder, sub, physical_sites, inv_order, scale=fac_scale)
+            builder.add_constant(coeff * np.asarray(inner.constant))
+        for sub in inner.terms if isinstance(inner, OperatorSum) else (inner,):
+            _add_operator_word(builder, sub, physical_sites, inv_order, scale=coeff)
+
+    elif kind == "constant":
+        builder.add_constant(coeff)
+
+    elif kind == "fermion_hopping":
+        if spinful and len(coeff) == len(fermions):
+            coeff = np.kron(np.eye(2), coeff)
+        modes = _fermion_modes(builder, fermions, len(coeff))
+        _add_fermion_bilinear(builder, coeff, modes, "_dag", "")
+
+    elif kind == "fermion_pairing":
+        modes = _fermion_modes(builder, fermions, len(coeff))
+        _add_fermion_bilinear(builder, 0.5 * coeff, modes, "_dag", "_dag")
+        _add_fermion_bilinear(builder, 0.5 * coeff.conj().T, modes, "", "")
+
+    elif kind == "fermion_nambu":
+        M = len(coeff) // 2
+        modes = _fermion_modes(builder, fermions, M)
+        builder.add_constant(0.5 * np.trace(coeff[M:, M:]))
+        normal = 0.5 * (coeff[:M, :M] - coeff[M:, M:].T)
+        _add_fermion_bilinear(builder, normal, modes, "_dag", "")
+        _add_fermion_bilinear(builder, 0.5 * coeff[:M, M:], modes, "_dag", "_dag")
+        _add_fermion_bilinear(builder, 0.5 * coeff[M:, :M], modes, "", "")
+
+    elif kind == "hubbard_onsite":
+        for p, U in zip(spinful, np.broadcast_to(coeff, len(spinful)), strict=True):
+            builder.add_local(p, U, builder.op(p, "n_dbl"))
+
+    elif kind == "fermion_density_density":
+        V = 0.5 * (coeff + coeff.T)
+        columns = densities(len(V))
+        if len(V) == len(fermions):
+            builder.add_symmetric_bilinear(V, *zip(*columns, strict=True))
         else:
-            _add_operator_word(builder, inner, physical_sites, inv_order, scale=fac_scale)
-        return
+            for r, (p, n_r) in enumerate(columns):
+                for s, (q, n_s) in enumerate(columns):
+                    builder.add_pair(p, q, 0.5 * V[r, s], n_r, n_s)
+        if word.aux is not None:
+            offset = np.asarray(word.aux)
+            for (p, n_r), field in zip(columns, V @ offset, strict=True):
+                builder.add_local(p, field, n_r)
+            builder.add_constant(0.5 * offset @ V @ offset)
 
-    if kind == "constant":
-        builder.add_constant(np.asarray(scale) * np.asarray(word.coeff))
-        return
+    elif kind == "fermion_spin_exchange":
+        require(len(spinful), len(spinful))
+        J = 0.5 * (coeff + coeff.T)
+        for i, p in enumerate(spinful):
+            for j, q in enumerate(spinful):
+                for weight, left, right in ((0.5, "Sz", "Sz"), (0.25, "Sp", "Sm"), (0.25, "Sm", "Sp")):
+                    builder.add_pair(p, q, weight * J[i, j], builder.op(p, left), builder.op(q, right))
 
-    if kind == "fermion_hopping":
-        _add_fermion_hopping_matrix(builder, word.coeff, physical_sites, inv_order, scale=scale)
-        return
+    elif kind == "boson_hopping":
+        require(len(bosons), len(bosons))
+        for i, p in enumerate(bosons):
+            for j, q in enumerate(bosons):
+                builder.add_pair(p, q, coeff[i, j], builder.op(p, "a_dag"), builder.op(q, "a"))
 
-    if kind == "fermion_pairing":
-        Delta = np.asarray(word.coeff) * np.asarray(scale)
-        M = int(Delta.shape[0])
-        mode_map = _fermion_mode_map(inv_order, M, physical_sites=physical_sites)
-        for i in range(M):
-            pi, si = mode_map[i]
-            for j in range(M):
-                pj, sj = mode_map[j]
-                val = 0.5 * Delta[i, j]
-                if _is_nonzero(val, tol=1e-14):
-                    _add_fermion_mode_pair(builder, pi, f"c{si}_dag", pj, f"c{sj}_dag", val)
-                    _add_fermion_mode_pair(builder, pj, f"c{sj}", pi, f"c{si}", np.conj(val))
-        return
+    elif kind == "boson_quadrature":
+        require(2 * len(bosons), 2 * len(bosons))
+        quadratures = [(p, builder.op(p, name)) for name in ("x", "p") for p in bosons]
+        for r, (p, R_r) in enumerate(quadratures):
+            for s, (q, R_s) in enumerate(quadratures):
+                builder.add_pair(p, q, 0.25 * coeff[r, s], R_r, R_s)
 
-    if kind == "fermion_nambu":
-        _add_fermion_nambu(builder, word.coeff, physical_sites, inv_order, scale=scale)
-        return
+    elif kind == "boson_quadrature_linear":
+        require(2 * len(bosons))
+        quadratures = [(p, name) for name in ("x", "p") for p in bosons]
+        for (p, name), f in zip(quadratures, coeff, strict=True):
+            builder.add_local(p, f, builder.op(p, name))
 
-    if kind == "hubbard_onsite":
-        f_phys = [i for i, s in enumerate(physical_sites) if s.kind == "spinful_fermion"]
-        u_vec = np.broadcast_to(np.asarray(word.coeff) * np.asarray(scale), (len(f_phys),))
-        for idx, p in enumerate(f_phys):
-            mp = inv_order[p]
-            builder.add_local(mp, u_vec[idx], builder.sites[mp].op("n_dbl"))
-        return
+    elif kind == "boson_creation":
+        require(len(bosons))
+        for p, g in zip(bosons, coeff, strict=True):
+            builder.add_local(p, g, builder.op(p, "a_dag"))
+            builder.add_local(p, np.conj(g), builder.op(p, "a"))
 
-    if kind == "fermion_density_density":
-        V = np.asarray(word.coeff) * np.asarray(scale)
-        offset = word.aux
-        f_phys = [i for i, s in enumerate(physical_sites) if s.fermionic]
-        n_f = len(f_phys)
-        if V.shape == (n_f, n_f):
-            pos = [inv_order[p] for p in f_phys]
-            ops = [np.asarray(builder.sites[mp].op("n_tot")) for mp in pos]
-        elif V.shape == (2 * n_f, 2 * n_f) and all(
-            physical_sites[p].kind == "spinful_fermion" for p in f_phys
-        ):
-            pos = [inv_order[p] for p in f_phys] + [inv_order[p] for p in f_phys]
-            ops = [np.asarray(builder.sites[inv_order[p]].op("n_dn")) for p in f_phys] + [
-                np.asarray(builder.sites[inv_order[p]].op("n_up")) for p in f_phys
-            ]
-        else:
-            raise ValueError(
-                f"Incompatible fermion_density_density shape {V.shape} for {n_f} fermion sites."
-            )
+    elif kind == "boson_quartic_diag":
+        for p, U in zip(bosons, np.broadcast_to(coeff, len(bosons)), strict=True):
+            builder.add_local(p, 0.5 * U, builder.op(p, "n_pair"))
 
-        V_sym = 0.5 * (V + V.T)
-        if V.shape == (n_f, n_f):
-            builder.add_symmetric_bilinear(V_sym, pos, ops, include_diag=True)
-        else:
-            for r in range(2 * n_f):
-                for s in range(r, 2 * n_f):
-                    c = (0.5 if r == s else 1.0) * V_sym[r, s]
-                    if not _is_nonzero(c, tol=1e-14):
-                        continue
-                    pr, ps = pos[r], pos[s]
-                    if pr == ps:
-                        builder.add_local(pr, c, ops[r] @ ops[s])
-                    elif pr < ps:
-                        builder.add_pair(pr, ps, c, ops[r], ops[s], left_tag=f"fdd_{r}")
-                    else:
-                        builder.add_pair(ps, pr, c, ops[s], ops[r], left_tag=f"fdd_{s}")
-
-        if offset is not None:
-            o = np.asarray(offset)
-            h_lin = V_sym @ o
-            for r in range(len(pos)):
-                builder.add_local(pos[r], h_lin[r], ops[r])
-            builder.add_constant(0.5 * np.sum(o * (V_sym @ o)))
-        return
-
-    if kind == "fermion_spin_exchange":
-        f_phys = [i for i, s in enumerate(physical_sites) if s.kind == "spinful_fermion"]
-        n_f = len(f_phys)
-        J = np.asarray(word.coeff) * np.asarray(scale)
-        J_sym = 0.5 * (J + J.T)
-        for i in range(n_f):
-            pi = inv_order[f_phys[i]]
-            si = builder.sites[pi]
-            if _is_nonzero(J_sym[i, i], tol=1e-14):
-                sz = np.asarray(si.op("Sz"))
-                sp = np.asarray(si.op("Sp"))
-                sm = np.asarray(si.op("Sm"))
-                s2_op = sz @ sz + 0.5 * (sp @ sm + sm @ sp)
-                builder.add_local(pi, 0.5 * J_sym[i, i], s2_op)
-            for j in range(i + 1, n_f):
-                pj = inv_order[f_phys[j]]
-                sj = builder.sites[pj]
-                c = J_sym[i, j]
-                if not _is_nonzero(c, tol=1e-14):
-                    continue
-                a, sa, b, sb = (pi, si, pj, sj) if pi < pj else (pj, sj, pi, si)
-                builder.add_pair(a, b, c, sa.op("Sz"), sb.op("Sz"), left_tag="f_Sz")
-                builder.add_pair(a, b, 0.5 * c, sa.op("Sp"), sb.op("Sm"), left_tag="f_Sp")
-                builder.add_pair(a, b, 0.5 * c, sa.op("Sm"), sb.op("Sp"), left_tag="f_Sm")
-        return
-
-    if kind == "boson_hopping":
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        _add_boson_hopping(builder, word.coeff, b_pos, scale=scale)
-        return
-
-    if kind == "boson_quadrature":
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        _add_boson_quadrature(builder, word.coeff, b_pos, scale=scale)
-        return
-
-    if kind == "boson_quadrature_linear":
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        M = len(b_pos)
-        f = np.asarray(word.coeff) * np.asarray(scale)
-        for a in range(M):
-            pa = b_pos[a]
-            builder.add_local(pa, f[a], builder.sites[pa].op("x"))
-            builder.add_local(pa, f[M + a], builder.sites[pa].op("p"))
-        return
-
-    if kind == "boson_creation":
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        g = np.asarray(word.coeff) * np.asarray(scale)
-        for a, pa in enumerate(b_pos):
-            builder.add_local(pa, g[a], builder.sites[pa].op("a_dag"))
-            builder.add_local(pa, np.conj(g[a]), builder.sites[pa].op("a"))
-        return
-
-    if kind == "boson_quartic_diag":
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        U = np.broadcast_to(np.asarray(word.coeff) * np.asarray(scale), (len(b_pos),))
-        for a, pa in enumerate(b_pos):
-            builder.add_local(pa, 0.5 * U[a], builder.sites[pa].op("n_pair"))
-        return
-
-    if kind in ("boson_quartic_normal", "boson_density_density"):
-        b_pos = [inv_order[i] for i, s in enumerate(physical_sites) if s.kind == "boson"]
-        W = np.asarray(word.coeff) * np.asarray(scale)
-        W_sym = 0.5 * (W + W.T)
-        n_ops = [np.asarray(builder.sites[pa].op("n")) for pa in b_pos]
-        builder.add_symmetric_bilinear(W_sym, b_pos, n_ops, include_diag=True)
+    elif kind in ("boson_quartic_normal", "boson_density_density"):
+        require(len(bosons), len(bosons))
+        n_ops = [builder.op(p, "n") for p in bosons]
+        builder.add_symmetric_bilinear(coeff, bosons, n_ops)
         if kind == "boson_quartic_normal":
-            for a, pa in enumerate(b_pos):
-                builder.add_local(pa, -0.5 * W_sym[a, a], n_ops[a])
-        return
+            for p, n, W in zip(bosons, n_ops, np.diag(coeff), strict=True):
+                builder.add_local(p, -0.5 * W, n)
 
-    if kind == "bose_fermi_density":
-        _add_bose_fermi_density(builder, word.coeff, physical_sites, inv_order, scale=scale)
-        return
+    elif kind == "bose_fermi_density":
+        require(len(bosons), coeff.shape[1])
+        columns = densities(coeff.shape[1])
+        for p, row in zip(bosons, coeff, strict=True):
+            for (q, density), G in zip(columns, row, strict=True):
+                builder.add_pair(p, q, G, builder.op(p, "x"), density)
 
-    if kind == "local_product":
-        assert word.sites is not None and word.ops is not None
-        sites_arr = np.asarray(word.sites, dtype=np.int64)
-        ops_arr = np.asarray(word.ops)
-        coeffs = np.asarray(word.coeff) * np.asarray(scale)
-        for b, row in enumerate(sites_arr):
-            c = coeffs[b]
-            if not _is_nonzero(c, tol=1e-14):
-                continue
+    elif kind == "local_product":
+        for c, row, matrices in zip(coeff, np.asarray(word.sites), np.asarray(word.ops), strict=True):
             # Sites of different dimension share one array: each matrix is cut to its site.
             factors = []
-            for slot, p in enumerate(row):
-                mp = inv_order[int(p)]
-                d = builder.sites[mp].dim
-                factors.append((mp, ops_arr[b, slot, :d, :d]))
+            for site, matrix in zip(row, matrices, strict=True):
+                p = inv_order[int(site)]
+                d = builder.sites[p].dim
+                factors.append((p, matrix[:d, :d]))
             if len(factors) == 1:
                 builder.add_local(factors[0][0], c, factors[0][1])
             elif len(factors) == 2:
-                (p0, o0), (p1, o1) = sorted(factors, key=lambda f: f[0])
-                if p0 == p1:
-                    builder.add_local(p0, c, o0 @ o1)
-                else:
-                    builder.add_pair(p0, p1, c, o0, o1, left_tag=builder.op_tag(o0))
+                (p, A), (q, B) = factors
+                builder.add_pair(p, q, c, A, B)
             else:
                 builder.add_product(c, factors)
-        return
 
-    raise ValueError(f"Unsupported OperatorWord kind {kind!r} in build_mpo.")
+    else:
+        raise ValueError(f"Unsupported OperatorWord kind {kind!r} in build_mpo.")
 
 
 def build_mpo(
@@ -1456,84 +962,32 @@ def build_mpo(
     order = normalize_site_order(N, site_order)
     inv_order = _inverse_order(order)
     sites_mps = tuple(physical_sites[p] for p in order)
-    eff_cutoff = float(mpo_cutoff)
 
-    # Fast path for EffectiveHubbardHamiltonian (supports peierls_omega directly)
     if isinstance(op, EffectiveHubbardHamiltonian):
         if not all(isinstance(s, SpinfulFermionSite) for s in sites_mps):
             raise TypeError("EffectiveHubbardHamiltonian requires SpinfulFermionSite sites.")
-        mpo = build_effective_hubbard_mpo(
-            op,
-            site_order=order,
-            penalty=0.0,
-            mpo_cutoff=0.0 if penalty_terms else eff_cutoff,
-            max_bond=None if penalty_terms else max_bond,
-        )
-        if penalty_terms:
-            pen_builder = _FSMBuilder(sites_mps)
-            for pt in penalty_terms:
-                if len(pt) == 3:
-                    pen_builder.add_penalty(pt[0], pt[1], pt[2])
-                elif len(pt) == 4:
-                    mapped = [inv_order[int(i)] for i in pt[3]]
-                    pen_builder.add_penalty(pt[0], pt[1], pt[2], site_indices=mapped)
-                else:
-                    raise ValueError(f"Invalid penalty term tuple {pt!r}.")
-            mpo = mpo + pen_builder.assemble(cutoff=0.0)
-            if N > 1 and (eff_cutoff > 0.0 or max_bond is not None):
-                comp_opts: dict[str, Any] = {"cutoff": eff_cutoff}
-                if max_bond is not None:
-                    comp_opts["max_bond"] = int(max_bond)
-                mpo.compress(**comp_opts)
-        return mpo
+        builder = _effective_hubbard_builder(op, order)
 
-    builder = _FSMBuilder(sites_mps)
-
-    if isinstance(op, SpinHamiltonian):
+    elif isinstance(op, SpinHamiltonian):
         if not all(isinstance(s, SpinSite) for s in sites_mps):
             raise TypeError("SpinHamiltonian requires all sites to be SpinSite.")
-        J_arr = np.asarray(op.J)
-        h_arr = np.asarray(op.h)
-        J_sym = 0.5 * (J_arr + np.swapaxes(np.swapaxes(J_arr, 0, 1), 2, 3))
-        op_names = ("Sx", "Sy", "Sz")
-        scaled_ops = []
-        for k in range(N):
-            sk = sites_mps[k]
-            assert isinstance(sk, SpinSite)
-            fac = (2.0 if op.pauli else 1.0) / (2.0 if sk.pauli else 1.0)
-            scaled_ops.append(tuple(fac * np.asarray(sk.op(nm)) for nm in op_names))
-
+        if len(op.h) != N:
+            raise ValueError(f"SpinHamiltonian has {len(op.h)} sites, but {N} were given.")
+        builder = _FSMBuilder(sites_mps)
+        chain = np.asarray(order)
+        J = np.asarray(op.J)[np.ix_(chain, chain)]
+        J = 0.5 * (J + J.transpose(1, 0, 3, 2))
+        h = np.asarray(op.h)[chain]
+        spins = []
+        for k, site in enumerate(sites_mps):
+            factor = (2.0 if op.pauli else 1.0) / (2.0 if site.pauli else 1.0)
+            spins.append([factor * builder.op(k, name) for name in ("Sx", "Sy", "Sz")])
         for i in range(N):
-            pi = inv_order[i]
-            for a_idx in range(3):
-                builder.add_local(pi, -h_arr[i, a_idx], scaled_ops[pi][a_idx])
-        for i in range(N):
-            pi = inv_order[i]
+            for a in range(3):
+                builder.add_local(i, -h[i, a], spins[i][a])
             for j in range(i + 1, N):
-                pj = inv_order[j]
-                for a_idx in range(3):
-                    for b_idx in range(3):
-                        c = -J_sym[i, j, a_idx, b_idx]
-                        if not _is_nonzero(c, tol=1e-14):
-                            continue
-                        if pi < pj:
-                            builder.add_pair(
-                                pi,
-                                pj,
-                                c,
-                                scaled_ops[pi][a_idx],
-                                scaled_ops[pj][b_idx],
-                                left_tag=f"spin_{a_idx}",
-                            )
-                        else:
-                            builder.add_pair(
-                                pj,
-                                pi,
-                                c,
-                                scaled_ops[pj][b_idx],
-                                scaled_ops[pi][a_idx],
-                                left_tag=f"spin_{b_idx}",
-                            )
+                for a, b in np.ndindex(3, 3):
+                    builder.add_pair(i, j, -J[i, j, a, b], spins[i][a], spins[j][b])
 
     else:
         if isinstance(op, Hubbard):
@@ -1555,21 +1009,19 @@ def build_mpo(
 
         with jax.enable_x64():
             op_sum = to_operator_sum(op)
+        builder = _FSMBuilder(sites_mps)
         builder.add_constant(op_sum.constant)
         for term in op_sum.terms:
             _add_operator_word(builder, term, physical_sites, inv_order)
 
-    if penalty_terms:
-        for pt in penalty_terms:
-            if len(pt) == 3:
-                builder.add_penalty(pt[0], pt[1], pt[2])
-            elif len(pt) == 4:
-                mapped = [inv_order[int(i)] for i in pt[3]]
-                builder.add_penalty(pt[0], pt[1], pt[2], site_indices=mapped)
-            else:
-                raise ValueError(f"Invalid penalty term tuple {pt!r}.")
+    for term in penalty_terms or ():
+        if len(term) not in (3, 4):
+            raise ValueError(f"Invalid penalty term tuple {term!r}.")
+        name, target, strength, *sites_of_term = term
+        positions = [inv_order[int(i)] for i in sites_of_term[0]] if sites_of_term else None
+        builder.add_penalty(name, target, strength, site_indices=positions)
 
-    return builder.assemble(cutoff=eff_cutoff, max_bond=max_bond)
+    return builder.assemble(cutoff=mpo_cutoff, max_bond=max_bond)
 
 
 __all__ = [
