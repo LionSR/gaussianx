@@ -275,12 +275,14 @@ def slogpf(A: Array) -> tuple[Array, Array]:
     if not _uses_fermix(n):
         return _slogpf(A)
     # fermix squares complex entries, and for four rows it forms Pf before its logarithm. For a
-    # diagonal D, Pf(DAD) = det(D) Pf(A), so rows and columns are first scaled to entries of at most one.
+    # diagonal D, Pf(DAD) = det(D) Pf(A), so rows and columns are first scaled to entries of at most two.
+    # Division by a power of two does not round, so an exactly singular matrix keeps a Pfaffian of zero.
     largest = lax.stop_gradient(jnp.max(jnp.abs(A), axis=-1, initial=0))
-    scale = jnp.sqrt(jnp.where(largest == 0, 1, largest))
+    exponent = jnp.frexp(largest)[1] // 2
+    scale = jnp.ldexp(jnp.ones_like(largest), exponent)
     A = A / scale[..., None] / scale[..., None, :]
     phase, logabs = _fermix_call("slogpf", A, skew_symmetrize=False)
-    return phase, logabs + jnp.sum(jnp.log(scale), axis=-1)
+    return phase, logabs + math.log(2) * jnp.sum(exponent, axis=-1)
 
 
 def _max_row_norm(A: Array) -> Array:
