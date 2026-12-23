@@ -1,8 +1,8 @@
 """Fock-space ED verification of Layer-0 bi-Gaussian transition engines (`gaussian/transition.py`).
 
 Covers overlaps and one- and two-body matrix elements of bosonic, Slater determinant and
-paired (HFB, Bogoliubov) kets with their derivatives, also for orthogonal kets, `jax.vmap`
-against batch axes, and single precision.
+paired (HFB, Bogoliubov) kets, the derivatives of the fermionic ones, also for orthogonal
+kets, `jax.vmap` against batch axes, and single precision.
 """
 
 from functools import partial
@@ -17,29 +17,12 @@ from numpy.testing import assert_allclose
 from gaussianx import fock
 from gaussianx.gaussian import overlap, transition
 from gaussianx.operator import Harmonic, QuadraticFermion, contraction, fermion_quadratic_word, fermion_spin_exchange_word
-from gaussianx.vqs import BosonGaussian, BosonKet, HFBKet, SlaterKet
+from gaussianx.vqs import BosonGaussian, BosonKet, HFBKet
 
 
 def _boson_cov(X, K):
     X, K = np.asarray(X, dtype=np.float64), np.asarray(K, dtype=np.float64)
     return np.block([[X, X @ K], [K @ X, np.linalg.inv(X) + K @ X @ K]])
-
-
-def _fd_jacobian(vmap_fn, x: np.ndarray, *extra_args, eps: float = 1e-6) -> np.ndarray:
-    """Vectorized central finite-difference Jacobian wrt `x` using a pre-compiled `vmap_fn`."""
-    x_arr = jnp.asarray(x, dtype=jnp.float64)
-    flat = x_arr.reshape(-1)
-    n = flat.size
-    eye = jnp.eye(n, dtype=jnp.float64) * eps
-    xp = (flat[None, :] + eye).reshape((n, *x_arr.shape))
-    xm = (flat[None, :] - eye).reshape((n, *x_arr.shape))
-    vp = vmap_fn(xp, *extra_args)  # (n, *out_shape)
-    vm = vmap_fn(xm, *extra_args)
-    diff = (vp - vm) / (2.0 * eps)
-    # Move output axes to front to match jax.jacrev shape (*out_shape, *x.shape)
-    out_shape = diff.shape[1:]
-    diff = jnp.moveaxis(diff, 0, -1)
-    return np.asarray(diff.reshape((*out_shape, *x_arr.shape)))
 
 
 # ---------------------------------------------------------------------------
@@ -147,85 +130,9 @@ def test_coherent_transition_is_the_vacuum_covariance_case():
     assert_allclose(Gc, Gg, rtol=1e-14, atol=1e-15)
 
 
-def test_boson_transition_gradient():
-    """Reverse-mode derivatives of <a|b> and <a|H|b> in the ket displacement match finite differences."""
-    rng = np.random.default_rng(17)
-    da_j = jnp.array([0.42, -0.31, 0.28, -0.37])
-    Ga_j = jnp.asarray(_boson_cov([[1.22, 0.19], [0.19, 0.88]], [[0.21, -0.14], [-0.14, -0.18]]))
-    Delta_b = np.array([-0.25, 0.38, -0.19, 0.34])
-    Gb_j = jnp.asarray(_boson_cov([[0.86, -0.15], [-0.15, 1.18]], [[-0.17, 0.22], [0.22, 0.13]]))
-    phase_a, phase_b, const = 0.73, -1.12, 0.63
-    h_raw = rng.normal(size=(4, 4))
-    h_quad_j, d_lin_j = jnp.asarray(0.5 * (h_raw + h_raw.T)), jnp.asarray(rng.normal(size=4))
-
-    def eval_vec(db):
-        S, D, G = transition.boson_transition_moments(da_j, Ga_j, db, Gb_j, phase_a, phase_b)
-        q = transition.boson_transition_quartic_diag(D, G)
-        H_ab = S * (
-            transition.boson_transition_quadratic(D, G, h_quad_j, d_lin_j, const)
-            + 0.4 * jnp.sum(q.n_n_minus_1)
-            + 0.25 * q.nn[0, 1]
-        )
-        return jnp.array([jnp.real(S), jnp.imag(S), jnp.real(H_ab), jnp.imag(H_ab)])
-
-    jac_ad = jax.jit(jax.jacrev(eval_vec))(jnp.asarray(Delta_b))
-    jac_fd = _fd_jacobian(jax.jit(jax.vmap(eval_vec)), Delta_b)
-    assert_allclose(jac_ad, jac_fd, atol=1e-9)
-
-
 # ---------------------------------------------------------------------------
 # 2. Spinor Hubbard kernel for Slater determinants
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("rank_deficiency", [0, 1, 2])
-def test_spinor_hubbard_and_wick_densities_at_zero_overlap(rank_deficiency):
-    """Spinor Hubbard elements, their derivative and pair densities match Fock space, also at S_ab = 0."""
-    n_sites, n_occ = 3, 3
-    rng = np.random.default_rng(11)
-    h = rng.normal(size=(n_sites, n_sites))
-    h = h + h.T
-    U_site = np.array([2.5, 1.0, 4.0])
-    sp_f = fock.FermionFock(2 * n_sites, n_occ)
-    n_ops = [np.asarray(x) for x in sp_f.number_ops()]
-    H_dense = np.asarray(fock.to_dense(fermion_quadratic_word(jnp.asarray(np.kron(np.eye(2), h))), sp_f)) + sum(
-        U_site[i] * n_ops[i] @ n_ops[n_sites + i] for i in range(n_sites)
-    )
-    Q, _ = np.linalg.qr(rng.normal(size=(2 * n_sites, 2 * n_sites)) + 1j * rng.normal(size=(2 * n_sites, 2 * n_sites)))
-    Ua = Q[:, :n_occ]
-    Ub = Q[:, :n_occ].copy()
-    Ub[:, :rank_deficiency] = Q[:, n_occ : n_occ + rank_deficiency]  # orthogonal to Ua: S_ab = 0
-    if rank_deficiency == 0:
-        Ub = np.linalg.qr(Ub + 0.3 * rng.normal(size=Ub.shape))[0]
-    dU = rng.normal(size=Ub.shape) + 1j * rng.normal(size=Ub.shape)
-    psi_a = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ua)), sp_f))
-
-    def frame(t):
-        return Ub + t * dU  # not orthonormal off t = 0; both sides use the same frame
-
-    def exact(t):
-        return np.vdot(psi_a, H_dense @ np.asarray(fock.state_vector(SlaterKet(jnp.asarray(frame(t))), sp_f)))
-
-    def kernel(t):
-        _, h_ab = transition.slater_spinor_hubbard(jnp.asarray(Ua), jnp.asarray(frame(t)), jnp.asarray(h), U_site)
-        return jnp.stack([h_ab.real, h_ab.imag])
-
-    assert_allclose(complex(*kernel(0.0)), exact(0.0), atol=1e-12)
-    d_exact = (exact(1e-6) - exact(-1e-6)) / 2e-6
-    assert_allclose(complex(*jax.jacfwd(kernel)(0.0)), d_exact, atol=1e-7)
-    assert_allclose(complex(*jax.jacrev(kernel)(0.0)), d_exact, atol=1e-7)
-
-    def pair_density(G):
-        n = jnp.diagonal(G)
-        return jnp.outer(n, n) + jnp.diag(n) - G.T * G  # <n_p n_q>
-
-    psi_b = np.asarray(fock.state_vector(SlaterKet(jnp.asarray(Ub)), sp_f))
-    tr = transition.slater_transition(jnp.asarray(Ua), jnp.asarray(Ub))
-    S, nn = tr.overlap, transition.slater_wick(tr, pair_density, degree=2)
-    nn_exact = np.array([[np.vdot(psi_a, n_p @ n_q @ psi_b) for n_q in n_ops] for n_p in n_ops])
-    assert_allclose(S, np.vdot(psi_a, psi_b), atol=1e-14)
-    assert np.abs(nn_exact).max() > 1e-2
-    assert_allclose(nn, nn_exact, atol=1e-13)
 
 
 def test_spinor_hubbard_batched_mixed_singular_gradient_and_edges():

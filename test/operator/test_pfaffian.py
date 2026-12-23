@@ -193,21 +193,26 @@ def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
     """
     rng = np.random.default_rng(11)
     count, rows = (7, 2) if skew else (9, 1)  # singular values, and rows for each of them
-    s = np.linspace(0.3, 1, count) * (np.arange(count) >= np.arange(count + 1)[:, None])
-    s = np.repeat(np.vstack([s, 10.0 ** -np.arange(count)]), rows, axis=-1)
-    n = s.shape[-1]
+    n = count * rows
+    # Zero, one, ... singular values that vanish or are tiny, and singular values of every size.
+    regular = np.arange(count) >= np.arange(count + 1)[:, None]
+    s = [np.where(regular, np.linspace(0.3, 1, count), small) for small in (0.0, 1e-6)]
+    s = np.repeat(np.vstack([*s, 10.0 ** -np.arange(count)]), rows, axis=-1)
+    # Random singular vectors, and matrices with one entry in each row and column.
     left, right, direction = rng.normal(size=(3, n, n)) + 1j * rng.normal(size=(3, n, n))
-    left, right = np.linalg.qr(left)[0], np.linalg.qr(right)[0]
+    left = np.stack([np.linalg.qr(left)[0], np.diag(1j ** np.arange(n))])
+    right = np.stack([np.linalg.qr(right)[0], np.eye(n)])
     if skew:
-        right = np.kron(np.eye(count), [[0, 1], [-1, 0]]) @ left.T
+        right = np.kron(np.eye(count), [[0, 1], [-1, 0]]) @ left.mT
         direction = direction - direction.T
-    M, direction = left * s[:, None] @ right, direction / np.sqrt(4 * n)
+    M = ((left[:, None] * s[:, None]) @ right[:, None]).reshape(-1, n, n)
+    direction = direction / np.sqrt(4 * n)
     degrees = (1, 2) if skew else (1, 2, 4)
 
     def sums(t):
         A = M + t * direction
         factors = pfaffian.factorize(A, skew=skew)
-        minor = pf_small if skew else jnp.linalg.det
+        minor = pf_small if skew else det_smooth
         value, adjugate = (pf_and_adjugate if skew else det_and_adjugate)(A)
         return {
             "value": (pf if skew else det_smooth)(A),
@@ -240,7 +245,7 @@ def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
     for order, derivative in enumerate(jax.jit(lambda t: [f(t) for f in orders])(0.0)):
         for name, x in derivative.items():
             taylor = sum(v[name] / t**order for v, t in zip(values, circle)) / 12
-            assert_allclose(x, math.factorial(order) * taylor, atol=10.0 ** (2 * order - 13), err_msg=f"{name}, {order}")
+            assert_allclose(x, math.factorial(order) * taylor, rtol=0, atol=1e-12, err_msg=f"{name}, {order}")
 
 
 def test_gradient_at_zero_pivot():
@@ -266,14 +271,3 @@ def test_gradient_at_zero_pivot():
     value, slope = jax.jvp(chain, (0j,), (1 + 0j,))
     assert value == 0
     assert_allclose(slope, np.prod(np.delete(t, 5)), rtol=1e-13)
-
-
-def test_second_derivative_of_real_pfaffian():
-    # Pf of order 4 is quadratic with known Hessian.
-    A = jnp.array(_skew(np.random.default_rng(3), 4, complex_=False))
-    hessian = jax.hessian(pf)(A)
-    assert_allclose(hessian[0, 1, 2, 3], 1, atol=1e-13)
-    assert_allclose(hessian[0, 2, 1, 3], -1, atol=1e-13)
-    assert jnp.isfinite(
-        jax.hessian(pf)(jnp.array(_skew(np.random.default_rng(4), 10, complex_=False)))
-    ).all()

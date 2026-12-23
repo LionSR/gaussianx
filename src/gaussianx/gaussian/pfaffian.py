@@ -400,6 +400,10 @@ def minor_sum(
     whose ranks without batch axes `ndims` gives as in `run_batched`. `degree` is that of $p$.
     Call this inside `jax.jit`, since the conditionals are compiled for each `contract`.
 
+    Derivatives also need those of `contract`, at an inverse of which any minor can vanish. Polynomials
+    in the entries, `pf_small` and `det_smooth` have them at every order, while `jnp.linalg.det` can be
+    wrong at a singular matrix from the second derivative on.
+
     Where the inverse is accurate enough, it enters `contract` directly. For the other batch entries,
     $M$ is shifted along a matrix $X$ of rank $r$ which lifts the small singular values. At any $M$
     and $X$, $\det(M + zX)\,p((M + zX)^{-1})$ is a polynomial in $z$ of degree $r$, or $r/2$ for the

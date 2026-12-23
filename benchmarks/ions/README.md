@@ -32,7 +32,7 @@ Use the main Eq. 1 **ordered** Pauli sum: pass positive hopping $4J_{dd}$ times 
 
 With S14, $\sigma_i^+\sigma_j^-=c_i^\dagger P_{ij}c_j$ for either order of $i\ne j$ and $\sigma_i^-\sigma_j^-=P_{ij}c_jc_i$ for $i<j$, where $P_{ij}$ is the parity of the sites strictly between. The second identity is S39 with its factor $\operatorname{sgn}(m-n)$. Each interior factor is $1-2n_l=(c_l^\dagger+c_l)(c_l^\dagger-c_l)$, so a string of length $d$ is one ordered product of $2d$ linear forms and its Gaussian average is **one Pfaffian** of the $2d\times2d$ table of ordered contractions. Nothing is divided by $\langle P_{ij}\rangle$, unlike S29–S33.
 
-The Pfaffian is a pivoted Parlett–Reid elimination to tridiagonal form. Its derivative is the Pfaffian adjugate assembled from products of the tridiagonal entries, so it stays exact where the Pfaffian itself vanishes. This matters at the atomic limit: in a Fock state every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ is zero and every bordered matrix has two zero rows, yet the slope decides whether hopping develops. The earlier bordered determinant used `jax.numpy.linalg.det`, whose derivative is the determinant times an inverse.
+The derivative of a Pfaffian is its adjugate, whose entries are signed minors, so it stays exact where the Pfaffian itself vanishes. This matters at the atomic limit: in a Fock state every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ is zero and every bordered matrix has two zero rows, yet the slope decides whether hopping develops. The earlier bordered determinant used `jax.numpy.linalg.det`, whose derivative is the determinant times an inverse.
 
 | Check | Reference | Largest deviation |
 |---|---|---:|
@@ -43,9 +43,9 @@ The Pfaffian is a pivoted Parlett–Reid elimination to tridiagonal form. Its de
 | Pfaffian value, sign and phase, real and complex, order 30 | Fermix 0.2.0; Laplace expansion at order 8 | relative $10^{-11}$ |
 | Pfaffian gradient at rank $n-2$ and $n-4$, and at a zero pivot | Signed Pfaffian minors; the [sparse case in which Fermix returns 0](../pfaffian/README.md#exact-zero-known-failure) | $10^{-12}$ |
 
-The tolerances are those asserted in the tests. First derivatives only: second derivatives differentiate the elimination and are not certified at a zero pivot.
+The tolerances are those asserted in the tests. [The tests of the Pfaffian](../../test/operator/test_pfaffian.py) compare derivatives up to the third with exact values at every rank.
 
-**Cost.** The contractions are taken in the Majorana basis, where the covariance is real for every state: an end form $c$ or $c^\dagger$ is a complex pair of Majorana operators, so one insertion is a fixed combination of four real Pfaffians of order $2d$ (two for a real $\Gamma_f$). All intervals of one length are one batch, and the total work is $\sum_d 4(N-d)(2d)^3\approx1.6N^5$. A real Pfaffian is one LAPACK Hessenberg reduction, which is tridiagonal for a skew matrix; on a GPU, and for second derivatives, the pivoted elimination is used. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient (Apple M5, shared CPU, x64, best of three after compilation):
+**Cost.** The contractions are taken in the Majorana basis, where the covariance is real for every state: an end form $c$ or $c^\dagger$ is a complex pair of Majorana operators, so one insertion is a fixed combination of four real Pfaffians of order $2d$ (two for a real $\Gamma_f$). All intervals of one length are one batch, and the total work is $\sum_d 4(N-d)(2d)^3\approx1.6N^5$. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient (Apple M5, shared CPU, x64, best of three after compilation). These times were taken with a LAPACK reduction of each real matrix, which the elimination in `pfaffian.py` has since replaced:
 
 | $N$ | Value (s) | Value and gradient (s) | Compilation of the gradient (s) | Largest batch (MiB) | Peak resident memory (GiB) |
 |---:|---:|---:|---:|---:|---:|

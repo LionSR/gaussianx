@@ -394,7 +394,8 @@ def slater_wick(
     `wick(rho)` acts on a **single** transition density with entries
     $\rho_{ji}=\langle a|c_i^\dagger c_j|b\rangle/\langle a|b\rangle$. It returns an array, or a
     PyTree of arrays, of linear combinations of minors of $\rho$, including constants. For example, on
-    distinct modes $i,j$, use $\rho_{ii}\rho_{jj}-\rho_{ij}\rho_{ji}$ for $n_i n_j$. Neither Hermiticity
+    distinct modes $i,j$, use $\rho_{ii}\rho_{jj}-\rho_{ij}\rho_{ji}$ for $n_i n_j$. For a larger minor
+    use `pfaffian.det_smooth`, whose derivatives also hold where the minor vanishes. Neither Hermiticity
     nor idempotence can be assumed in this function. Sum and normalize transition elements before
     forming nonlinear quantities such as connected correlations.
 

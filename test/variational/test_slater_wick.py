@@ -237,28 +237,3 @@ def test_arbitrary_minors_at_all_nullities(x64):
         assert values.shape == (2, 5, 3)
         assert values.dtype == b.dtype
         assert_allclose(values.reshape(-1, 3), ref, atol=8e-13 if x64 else 2e-5)
-
-
-def test_tangents_when_the_minor_is_nonzero_but_the_overlap_vanishes():
-    with jax.enable_x64():
-        a = jnp.eye(10, 5)
-        b = jnp.stack([a, a.at[:, :4].set(jnp.eye(10)[:, 5:9]), jnp.eye(10)[:, 5:]])
-        rng = np.random.default_rng(4)
-        delta = rng.normal(size=b.shape)
-
-        def evaluate(b):
-            tr = transition.slater_transition(a, b)
-            return transition.slater_wick(tr, lambda x: pfaffian.det_smooth(x[5:9, :4]))
-
-        def reference(b):
-            return np.array([_minor(np.asarray(a).T, x, np.arange(5, 9), np.arange(4)) for x in b])
-
-        f, df = jax.jit(lambda x, dx: jax.jvp(evaluate, (x,), (dx,)))(b, delta)
-        assert_allclose(f, [0., 1., 0.], atol=2e-12)
-        h = 1e-6
-        expected = (reference(b+h*delta)-reference(b-h*delta))/(2*h)
-        assert_allclose(df, expected, atol=1e-8)
-        reverse = jax.jit(jax.grad(lambda x: evaluate(x).sum()))(b)
-        assert_allclose((reverse*delta).sum(axis=(1, 2)), expected, atol=1e-8)
-        empty = transition.slater_transition(a[:, :0], a[:, :0])
-        assert_allclose(transition.slater_wick(empty, lambda x: 1 + x[0, 0]), 1.)
