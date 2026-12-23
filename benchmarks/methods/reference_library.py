@@ -19,12 +19,13 @@ from collections.abc import Iterable
 from itertools import product
 
 from gaussianx import ed
-from gaussianx.experiment import Config, replace, run_cli
-from gaussianx.reference import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV, lookup
+from gaussianx.experiment import Config, Run, replace, run_cli
+from gaussianx.reference import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV, library_root
 
 chain, square, triangular, tilted = Lattice.chain, Lattice.square, Lattice.triangular, Lattice.tilted
 # Couplings of the experiment on triangular lattices, arXiv:2212.13983.
 TRIANGULAR = [Hubbard(U=U, tp=tp) for tp, U in {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}.items()]
+LONGITUDINAL = [Ising(hx=1.05, hz=0.5), Ising(hx=1.05, hz=0.5, J=-1)]
 
 
 def both(shapes: Iterable[tuple[int, ...]]) -> list[Lattice]:
@@ -56,9 +57,9 @@ def problems() -> list[Problem]:
     for lattice in (square(6, 4), tilted((5, 1), (-1, 5))):
         out.extend(Problem(model=Heisenberg(J2=x), lattice=lattice, sector=Sector(sz=0)) for x in (0, 0.5))
 
-    tilted_field = [Ising(hx=1.05, hz=0.5), Ising(hx=1.05, hz=0.5, J=-1)]
-    levels([*(Ising(hx=h) for h in (0.5, 1, 2, 4)), Ising(hx=1, J=-1), *tilted_field], both(chains))
-    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *tilted_field], both([(2, 2), (3, 3), (4, 4)]))
+    levels([*(Ising(hx=h) for h in (0.5, 1, 2, 4)), Ising(hx=1, J=-1)], both(chains))
+    levels(LONGITUDINAL, [*both(chains[:-1]), chain(16)])  # an open chain of 16 sites has blocks beyond `MAX_DENSE`
+    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *LONGITUDINAL], both([(2, 2), (3, 3), (4, 4)]))
     levels([Ising(hx=h, J=-1) for h in (1.5, 2.5, 3)], both([(2, 2), (3, 3), (4, 4)]))
     levels([Ising(hx=h, J=-1, J2=-1) for h in (0.5, 1, 1.65, 2, 3)], triangles)
 
@@ -91,12 +92,16 @@ def sampled() -> list[Problem]:
 
     ensembles([*(Hubbard(U=U) for U in (4, 8, 2, 6, 12, 1, 10, 6.5, 8.3)), Hubbard(U=8, tp=-0.25)], square(4, 4))
     ensembles(TRIANGULAR, triangular(4, 4))
-    ensembles([Hubbard(U=U) for U in (4, 8, 2, 6, 12)], chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open"))
+    square12 = tilted((3, 3), (-2, 2))
+    twelve = [chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open"), square12]
+    ensembles([Hubbard(U=U) for U in (4, 8, 2, 6, 12)], *twelve)
+    ensembles([Hubbard(U=6.5)], square12)
+    ensembles(TRIANGULAR, tilted((3, 3), (-2, 2), "triangular"), tilted((4, 2), (-2, 2), "triangular"))
     wide = [square(6, 4), tilted((5, 1), (-1, 5))]
     ensembles([Heisenberg(), Heisenberg(J2=0.5), Heisenberg(delta=0)], *wide)
     ensembles([Heisenberg(J2=0.5)], chain(24))
     ensembles([Heisenberg(J2=x, Jc=y) for x, y in ((0, 0), (0.5, 0), (0, 0.5), (0, 1))], square(5, 4, "open"), square(5, 5, "open"))
-    ensembles([Ising(hx=1.05, hz=0.5, J=J) for J in (1, -1)], square(6, 4), square(5, 5), square(5, 4, "open"))
+    ensembles(LONGITUDINAL, square(6, 4), square(5, 5), square(5, 4, "open"), chain(16, "open"))
     return out
 
 
@@ -110,6 +115,13 @@ def groups() -> list[tuple[str, str, list[Problem]]]:
     return [("-".join([g[0].slug.split("-")[0], *g[0].slug.rsplit("-", 4)[1:]]), key[0], g) for key, g in ordered]
 
 
+def stored(problem: Problem, method: str) -> bool:
+    """Whether `lookup` would find `problem`, without reading arrays. Holds for levels, as `ed` and `ftlm` store them, not for tables."""
+    levels = replace(problem, target="thermal")
+    answers = (problem, levels, replace(levels, sector=Sector()))
+    return any(Run.of(p, library_root() / method).complete for p in answers)
+
+
 class Fill(Config):
     group: int = -1  # -1 lists the groups
 
@@ -118,8 +130,8 @@ def main(cfg: Fill) -> None:
     listed = groups()
     if cfg.group < 0:
         for i, (name, method, members) in enumerate(listed):
-            stored = sum(lookup(p, method) is not None for p in members)
-            print(f"{i:4d}  {stored:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {method:4s}  {name}")
+            count = sum(stored(p, method) for p in members)
+            print(f"{i:4d}  {count:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {method:4s}  {name}")
         return
     _, method, members = listed[cfg.group]
     for p in members:
