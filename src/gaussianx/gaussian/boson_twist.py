@@ -15,10 +15,11 @@ partial-mode parity $\beta_S = \pi$.
 """
 
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 from jax.scipy.linalg import solve_triangular
 
-from .bosons import blocked_indices, symplectic_matrix
+from .bosons import blocked_indices, normal_moments, symplectic_matrix
 from .overlap import continuous_logdet
 from .wick import boson_moment
 
@@ -174,69 +175,37 @@ def boson_parity_2pt(
     Gamma_b: Array,
     subset: Array | tuple[int, ...] | list[int] | None = None,
 ) -> tuple[Array, Array]:
-    r"""Pure-real $2|S| \times 2|S|$ SPD Cholesky fast path for $(\langle P_S \rangle_G, \langle P_S b_i^\dagger b_j \rangle_G)$ (`1905.09615`).
+    r"""Return $(\langle P_S \rangle_G, \langle P_S b_i^\dagger b_j \rangle_G)$ for $P_S = \exp\!\big(i\pi \sum_{k \in S} b_k^\dagger b_k\big)$ (`1905.09615`).
 
-    Computes the expectation of $P_S = \exp\!\big(i\pi \sum_{k \in S} b_k^\dagger b_k\big)$
-    and the full $N \times N$ one-body table $\langle P_S b_i^\dagger b_j \rangle_G$ using only a
-    $2|S| \times 2|S|$ real Cholesky factor of $\Gamma_{b, SS} \succ 0$
-    (unconditionally SPD for both squeezed pure and thermal bosonic Gaussian states,
-    even when squeezing makes $\Gamma_{b, SS} \not\succeq I$).
+    `subset` holds static mode indices, by default all modes. With the Cholesky factor
+    $\Gamma_{b,SS} = L L^{\mathsf{T}}$, $y = L^{-1} \Delta_S$ and
+    $B = L^{-1} (-I, \Gamma_{b,SC})$, the parity is $\langle P_S \rangle_G = e^{-y^{\mathsf{T}} y / 2} / \det L$.
+    The one-body table is $\langle P_S \rangle_G$ times that of a Gaussian state with
+
+    $$
+    \text{mean } (0, \Delta_C) - B^{\mathsf{T}} y, \qquad
+    \text{covariance } \mathrm{diag}(2I, \Gamma_{b,CC}) - B^{\mathsf{T}} B,
+    $$
+
+    with the sign of the rows $i \in S$ reversed. Only $\Gamma_{b,SS} \succ 0$ is needed, so pure
+    states with $\Gamma_{b,SS} \not\succeq I$ and thermal states are both covered.
     """
     N = Gamma_b.shape[-1] // 2
-    real_dtype = jnp.result_type(Delta_R, Gamma_b, 0.0)
-    cdtype = jnp.result_type(real_dtype, 1j)
-    Delta_R = jnp.asarray(Delta_R, dtype=real_dtype)
-    Gamma_b = 0.5 * (jnp.asarray(Gamma_b, dtype=real_dtype) + jnp.asarray(Gamma_b, dtype=real_dtype).T)
+    dtype = jnp.result_type(Delta_R, Gamma_b, 0.0)
+    Delta_R, Gamma_b = jnp.asarray(Delta_R, dtype), jnp.asarray(Gamma_b, dtype)
+    Gamma_b = 0.5 * (Gamma_b + Gamma_b.T)
+    eye = jnp.eye(2 * N, dtype=dtype)
 
-    if subset is None:
-        subset_t = tuple(range(N))
-    else:
-        subset_t = tuple(int(i) for i in subset)
-    mask_1 = jnp.zeros(N, dtype=bool).at[jnp.asarray(subset_t, dtype=jnp.int32)].set(True)
-    idx_S_1 = jnp.asarray(subset_t, dtype=jnp.int32)
-    comp_t = tuple(i for i in range(N) if i not in set(subset_t))
-    idx_C_1 = jnp.asarray(comp_t, dtype=jnp.int32)
+    modes = np.arange(N) if subset is None else np.asarray(subset, dtype=np.int32)
+    S = np.concatenate([modes, modes + N])
+    inside = np.zeros(2 * N, dtype=bool)
+    inside[S] = True
 
-    idx_S = jnp.concatenate([idx_S_1, idx_S_1 + N])
-    idx_C = jnp.concatenate([idx_C_1, idx_C_1 + N])
-    nS = idx_S.shape[0]
-    nC = idx_C.shape[0]
-
-    if nS == 0:
-        p_val = jnp.ones((), dtype=real_dtype)
-        # <b_i† b_j> = 1/4 (x_i - i p_i)(x_j + i p_j)
-        I_N = jnp.eye(N, dtype=cdtype)
-        left = jnp.concatenate([I_N, -1j * I_N], axis=1)
-        right = jnp.concatenate([I_N, 1j * I_N], axis=0)
-        sigma_r = symplectic_matrix(N, dtype=real_dtype).astype(cdtype)
-        sec = Gamma_b.astype(cdtype) + 1j * sigma_r + jnp.outer(Delta_R, Delta_R).astype(cdtype)
-        return p_val, 0.25 * (left @ sec @ right)
-
-    Gamma_SS = Gamma_b[idx_S][:, idx_S]
-    Gamma_SS = 0.5 * (Gamma_SS + Gamma_SS.T)
-    Delta_S = Delta_R[idx_S]
-
-    L = jnp.linalg.cholesky(Gamma_SS)
-    logdet = 2.0 * jnp.sum(jnp.log(jnp.diagonal(L)))
-    y_D = solve_triangular(L, Delta_S, lower=True)
-    p_expect = jnp.exp(-0.5 * logdet - 0.5 * jnp.sum(y_D * y_D))
-
-    # Build Gamma_B^{-1} from the 2|S| × 2|S| Cholesky factor:
-    inv_L = solve_triangular(L, jnp.eye(nS, dtype=real_dtype), lower=True)
-    inv_SS = inv_L.T @ inv_L
-    Gamma_B_inv = jnp.zeros((2 * N, 2 * N), dtype=real_dtype)
-    Gamma_B_inv = Gamma_B_inv.at[jnp.ix_(idx_S, idx_S)].set(0.5 * inv_SS)
-    if nC > 0:
-        Gamma_SC = Gamma_b[idx_S][:, idx_C]
-        Gamma_B_inv = Gamma_B_inv.at[jnp.ix_(idx_S, idx_C)].set(-0.5 * (inv_SS @ Gamma_SC))
-        Gamma_B_inv = Gamma_B_inv.at[jnp.ix_(idx_C, idx_C)].set(0.5 * jnp.eye(nC, dtype=real_dtype))
-
-    inner = 0.5 * (Gamma_b - jnp.eye(2 * N, dtype=real_dtype)) + jnp.outer(Delta_R, Delta_R) @ Gamma_B_inv
-    M = (Gamma_B_inv.T @ inner).astype(cdtype)
-
-    I_N = jnp.eye(N, dtype=cdtype)
-    left = jnp.concatenate([I_N, -1j * I_N], axis=1)
-    right = jnp.concatenate([I_N, 1j * I_N], axis=0)
-    sigma_z = jnp.where(mask_1, 1.0, -1.0)
-    Omega = (-sigma_z[:, None]) * p_expect * (left @ M @ right)
-    return p_expect, Omega
+    L = jnp.linalg.cholesky(Gamma_b[jnp.ix_(S, S)])
+    y = solve_triangular(L, Delta_R[S], lower=True)
+    B = solve_triangular(L, jnp.where(inside, -eye[S], Gamma_b[S]), lower=True)
+    parity = jnp.exp(-0.5 * (y @ y) - jnp.sum(jnp.log(jnp.diagonal(L))))
+    mean = jnp.where(inside, 0.0, Delta_R) - B.T @ y
+    covariance = jnp.where(inside, 2.0 * eye, jnp.where(inside[:, None], 0.0, Gamma_b)) - B.T @ B
+    _, rho, _ = normal_moments(mean, covariance)
+    return parity, parity * jnp.where(inside[:N, None], -rho, rho)

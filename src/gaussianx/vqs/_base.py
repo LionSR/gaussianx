@@ -47,6 +47,11 @@ class ProjectedFlow(EnergyState):
         state = self if prepare is None else prepare(H, real_time=real_time)
         return state._project(state_gradient(state, H, T), real_time=real_time)
 
+    def _energy_and_velocity(self, H):
+        """Energy and real-time velocity from one evaluation of the energy and its gradient."""
+        energy, grad = jax.value_and_grad(lambda y: y.expect(H))(self)
+        return energy, self._project(grad, real_time=True)
+
     def real_time_rhs(self, H):
         return self._flow(H, None, real_time=True)
 
