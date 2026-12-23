@@ -31,6 +31,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from ..geometry.tangent import eigh
 from ._batch import keep, replace_flagged
 
 
@@ -431,12 +432,11 @@ def _lift(M: Array, scale: Array, resolved: int, skew: bool) -> tuple[Array, Arr
     """
     n = M.shape[-1]
     unit = jnp.where(scale == 0, 1, scale)[..., None, None]
-    m, eye = M / unit, jnp.eye(n, dtype=M.dtype)
+    m = M / unit
     # Singular vectors from eigh, which stays fast for batches on a GPU, where the SVD of more than
-    # 32 rows runs one matrix after the other. Adding one keeps it away from a zero matrix, for which
-    # some GPU libraries return NaN.
-    square, right = jnp.linalg.eigh(eye + m.conj().mT @ m)
-    s = jnp.sqrt(jnp.maximum(square - 1, 0))
+    # 32 rows runs one matrix after the other.
+    square, right = eigh(m.conj().mT @ m)
+    s = jnp.sqrt(jnp.maximum(square, 0))
     if skew:
         s = s[..., 1::2]
     level = jnp.ones_like(s[..., 0])
@@ -450,7 +450,7 @@ def _lift(M: Array, scale: Array, resolved: int, skew: bool) -> tuple[Array, Arr
         X = (right.conj() * jnp.repeat(small, 2, axis=-1)[..., None, :]) @ block @ right.conj().mT
         X = (X - X.mT) / 2
     else:
-        left = jnp.linalg.eigh(eye + m @ m.conj().mT)[1]
+        left = eigh(m @ m.conj().mT)[1]
         X = (left * small[..., None, :]) @ right.conj().mT
     return X * (level[..., None, None] * unit), jnp.count_nonzero(small, axis=-1)
 
