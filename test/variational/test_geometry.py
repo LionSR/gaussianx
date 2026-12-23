@@ -7,14 +7,17 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import driver
+from gaussianx.gaussian import bosons, fermions, overlap
 from gaussianx.geometry import (
     PhasedState,
     TangentGeometry,
     berry_phase_rhs,
+    eigh,
     kahler_defect,
     masked_symplectic_solve,
     project_flow,
     safe_svd,
+    so_matrix_log,
     symmetric_function,
 )
 from gaussianx.observable import tangent as obs_tangent
@@ -40,6 +43,31 @@ def test_svd_qr_retry_and_batched_tangent(monkeypatch):
         # The squared Frobenius norm is smooth even at the repeated pair.
         tangent = jax.grad(lambda x: jnp.sum(safe_svd(x)[1]**2))(a)
         np.testing.assert_allclose(tangent, 2*a.conj(), rtol=0, atol=2.e-13)
+
+
+def test_eigh_of_a_zero_matrix(monkeypatch):
+    """Zero matrices never reach the solver, which on a GPU can return NaN for them."""
+    solver = jnp.linalg.eigh
+
+    def failing(a):
+        values, vectors = solver(a)
+        return jnp.where(jnp.any(a != 0, axis=(-2, -1))[..., None], values, jnp.nan), vectors
+
+    with jax.enable_x64():
+        monkeypatch.setattr(jnp.linalg, "eigh", failing)
+        monkeypatch.setattr(jnp.linalg, "eigvalsh", lambda a: failing(a)[0])
+        n = 5
+        A = jnp.stack((jnp.zeros((n, n)), jnp.diag(jnp.array([3.0, 0.0, -1.0, 2.0, 0.0])))).astype(complex)
+        values, vectors = jax.jit(eigh)(A)
+        np.testing.assert_array_equal(values, [[0.0] * n, [-1.0, 0.0, 0.0, 2.0, 3.0]])
+        np.testing.assert_allclose((vectors * values[:, None]) @ vectors.conj().mT, A, atol=1e-15)
+        np.testing.assert_allclose(jax.grad(lambda a: eigh(a)[0].sum())(A[0].real), np.eye(n), atol=1e-15)
+        # Functions with a zero eigenproblem at a physical point.
+        zero, eye = jnp.zeros((2 * n, 2 * n)), jnp.eye(2 * n)
+        np.testing.assert_allclose(fermions.thermal_covariance(zero), eye / 2, atol=1e-15)
+        np.testing.assert_allclose(bosons.pure_squeezing_gf(zero), jnp.zeros((2, 2 * n, 2 * n)), atol=1e-15)
+        np.testing.assert_allclose(overlap.continuous_logdet(eye), 0.0, atol=1e-15)
+        np.testing.assert_allclose(so_matrix_log(eye), zero, atol=1e-15)
 
 
 def test_non_kahler_signs_example6_constraints_and_berry():
@@ -349,8 +377,6 @@ def test_susceptibility_of_degenerate_oscillators():
 def test_so_matrix_log_preserves_near_pi_and_mixed_pi_rotations():
     """Near-pi rotations retain their skew part while exact -1 eigenspaces pair into pi blocks."""
     from jax.scipy.linalg import expm
-
-    from gaussianx.geometry.manifolds import so_matrix_log
 
     def rot2(theta: float) -> np.ndarray:
         c, s = np.cos(theta), np.sin(theta)

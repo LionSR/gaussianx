@@ -20,7 +20,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..group.su2 import paulis, su2_to_so3
-from .tangent import masked_symmetric_solve, masked_symplectic_solve
+from .tangent import eigh, masked_symmetric_solve, masked_symplectic_solve
 
 _ZERO_TOL = 1e-13
 
@@ -843,7 +843,7 @@ def solve_presymplectic_cubic(
 
     # Eigendecompose R = Q Λ Qᵀ. Note R's eigenvalues are squared singular values of L D^{-1/2},
     # so threshold against rtol (not rtol^2 = 1e-24 < FP64 machine eps) to reject roundoff zeros
-    lam_R, Q_R = jnp.linalg.eigh(R)
+    lam_R, Q_R = eigh(R)
     r_max = jnp.max(lam_R, initial=0.0)
     keep_R = lam_R > rtol * jnp.maximum(r_max, 1.0)
     sqrt_lam = jnp.where(keep_R, jnp.sqrt(jnp.where(keep_R, lam_R, 0.0)), 0.0)

@@ -372,7 +372,7 @@ def occupation_probabilities(p: Array, space: FermionFock) -> Array:
 
 
 def _sector_basis(C: Array, space: FermionFock):
-    p, U = jnp.linalg.eigh(C.mT)
+    p, U = eigh(C.mT)
     # The single basis ket of either extreme sector needs no phase.
     if space.n_particles in (0, space.n_modes):
         return p, U, jnp.ones((1, 1), dtype=U.dtype)

@@ -15,6 +15,7 @@ from jax import Array
 from jax.tree_util import Partial
 
 from ..results import SolveResult
+from .tangent import eigh
 
 
 def g_skew_tridiagonal(
@@ -290,7 +291,7 @@ def eigsh(
 
     x0 = from_jax(start.reshape(-1))
     if n <= max(ncv, count + 1):
-        evals, V = jnp.linalg.eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
+        evals, V = eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
         V = V[:, wanted_first(evals)[:count]]
     elif precondition is not None:
         with warnings.catch_warnings():  # `converged` reports an unfinished run
@@ -337,7 +338,7 @@ def krylov_expm_multiply(
     else:
         alphas, betas, norm0 = _lanczos_tridiag(matvec, v0, m)
     T = tridiagonal(alphas, betas)
-    evals, evecs = jnp.linalg.eigh(T)
+    evals, evecs = eigh(T)
     factor = (-1j * dt) if imag else (-dt)
     # exp(factor * T) e_0 = evecs @ (exp(factor * evals) * evecs[0, :])
     coeffs = norm0 * (evecs @ (jnp.exp(factor * evals) * evecs[0, :]))

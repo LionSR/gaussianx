@@ -31,6 +31,7 @@ import numpy as np
 
 from ..fock.spaces import FermionFock
 from ..gaussian import fermions
+from ..geometry.tangent import eigh
 
 
 @jax.tree_util.register_dataclass
@@ -462,11 +463,11 @@ def fock_non_gaussianity_diagnostics(
             b_arr = jnp.asarray(bath_idx, dtype=jnp.int32)
             C_bath = C[jnp.ix_(b_arr, b_arr)]
             C_bath = 0.5 * (C_bath + C_bath.conj().T)
-            bath_spec = jnp.clip(jnp.linalg.eigvalsh(C_bath), 0.0, 1.0)[::-1]
+            bath_spec = jnp.clip(eigh(C_bath)[0], 0.0, 1.0)[::-1]
         else:
             bath_spec = jnp.zeros((0,), dtype=rdtype)
     else:
-        bath_spec = jnp.clip(jnp.linalg.eigvalsh(C), 0.0, 1.0)[::-1]
+        bath_spec = jnp.clip(eigh(C)[0], 0.0, 1.0)[::-1]
 
     cumulant = (
         wick_four_point_cumulant(C, Q, anomalous=F_used) if Q is not None else None
@@ -624,7 +625,7 @@ def bath_natural_orbitals(
     b_arr = jnp.asarray(bath, dtype=jnp.int32)
     C_bath = C_herm[jnp.ix_(b_arr, b_arr)]
     C_bath = 0.5 * (C_bath + C_bath.conj().T)
-    evals, evecs = jnp.linalg.eigh(C_bath)
+    evals, evecs = eigh(C_bath)
     nu = jnp.clip(evals, 0.0, 1.0)
     sigma = jnp.minimum(nu, 1.0 - nu)
 
