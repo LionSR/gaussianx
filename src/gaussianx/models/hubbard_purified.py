@@ -438,11 +438,10 @@ class _Patch(NamedTuple):
 
 def _with_adjoints(evaluate, charge, adjoint, sign):
     r"""Evaluate one string of each adjoint pair and use $\langle F^\dagger\rangle=\langle F\rangle^*$."""
-    lead = np.array([next((x for x in q if x), 0.0) for q in charge])
-    chosen = np.flatnonzero(lead >= 0)
-    values = evaluate(chosen)
-    out = jnp.zeros((len(charge), *values.shape[1:]), dtype=values.dtype)
-    return out.at[adjoint[chosen]].set(sign * values.conj()).at[chosen].set(values)
+    direct = np.array([next((x for x in q if x), 0.0) >= 0 for q in charge])
+    row = np.cumsum(direct) - 1
+    values = evaluate(np.flatnonzero(direct))[np.where(direct, row, row[adjoint])]
+    return jnp.where(direct.reshape((-1,) + (1,) * (values.ndim - 1)), values, sign * values.conj())
 
 
 def _site_table(state, correlations, sublattice, quadratic=False):
@@ -700,7 +699,7 @@ def _mixed_metric(state, G, couplings):
             number_mean = _number_means(_contraction(G, pair, target, lattice), sites[chosen], modes[chosen])
             for part, position in ((before, pick), (pairs.sign * after.conj(), pairs.adjoint[pick])):
                 covariance = part.sum(axis=1) - len(remote) * means[position][:, None] * number_mean
-                block = block.at[k[chosen][:, None], position].set(multiplicity[chosen][:, None] * covariance.T)
+                block = block.at[k[chosen][:, None], position].add(multiplicity[chosen][:, None] * covariance.T)
         # A parity string is 1 - 2n, so its covariances follow from those of the linear terms.
         diagonal = -2 * couplings[:, 12 + 4 * origin : 16 + 4 * origin]
         bare = (jnp.concatenate([diagonal, 0.5 * lattice.n_sites * block], axis=1) @ linear.T).real

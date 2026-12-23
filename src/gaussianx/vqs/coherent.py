@@ -92,7 +92,7 @@ def _contract_local_product_pure(
                 s = sites_b[r]
                 bra = psi_c[s].conj() * exp_b[s]
                 v_r = jnp.sum(bra * (eff_ops[r] @ psi_c[s]))
-                site_vals = site_vals.at[s].set(jnp.where(is_first[r], v_r, site_vals[s]))
+                site_vals = jnp.where((jnp.arange(site_vals.size) == s) & is_first[r], v_r, site_vals)
         return jnp.prod(site_vals)
 
     return jnp.sum(coeff_c * jax.vmap(eval_twisted)(sites, ops_c, exp_th))
@@ -148,7 +148,7 @@ def _contract_local_product_mixed(
                 s = sites_b[r]
                 diag_r = jnp.einsum("pi,i,ij,jp->p", uh_c[s], exp_b[s], eff_ops[r], u_c[s])
                 v_r = jnp.sum(w_c[s] * diag_r)
-                site_vals = site_vals.at[s].set(jnp.where(is_first[r], v_r, site_vals[s]))
+                site_vals = jnp.where((jnp.arange(site_vals.size) == s) & is_first[r], v_r, site_vals)
         return jnp.prod(site_vals)
 
     return jnp.sum(coeff_c * jax.vmap(eval_twisted)(sites, ops_c, exp_th))

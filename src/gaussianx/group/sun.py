@@ -113,10 +113,10 @@ def sud_cartan_expect(
             # Site factors for all l != s1 have op_mat = None
             site_vals = sud_single_site_twisted(u2, theta, lam, op_mat=None)
             # Replace site s1 factor with op_mat = |p⟩⟨q|
-            Epq = jnp.zeros((d, d), dtype=cdtype).at[p, q].set(1.0)
+            Epq = jnp.zeros((d, d), dtype=cdtype).at[p, q].add(1.0)
             lam_s1 = None if lam is None else lam[s1]
             v_s1 = sud_single_site_twisted(u2[s1], theta[s1], lam_s1, op_mat=Epq)
-            site_vals = site_vals.at[s1].set(v_s1)
+            site_vals = jnp.where(jnp.arange(N) == s1, v_s1, site_vals)
             return A1[p, q] * phase * jnp.prod(site_vals)
 
         ps = jnp.arange(d)
@@ -138,13 +138,14 @@ def sud_cartan_expect(
             )
             phase = jnp.exp(-0.5j * eta_M_eta)
             site_vals = sud_single_site_twisted(u2, theta, lam, op_mat=None)
-            Ep1q1 = jnp.zeros((d, d), dtype=cdtype).at[p1, q1].set(1.0)
-            Ep2q2 = jnp.zeros((d, d), dtype=cdtype).at[p2, q2].set(1.0)
+            Ep1q1 = jnp.zeros((d, d), dtype=cdtype).at[p1, q1].add(1.0)
+            Ep2q2 = jnp.zeros((d, d), dtype=cdtype).at[p2, q2].add(1.0)
             lam_s1 = None if lam is None else lam[s1]
             lam_s2 = None if lam is None else lam[s2]
             v1 = sud_single_site_twisted(u2[s1], theta[s1], lam_s1, op_mat=Ep1q1)
             v2 = sud_single_site_twisted(u2[s2], theta[s2], lam_s2, op_mat=Ep2q2)
-            site_vals = site_vals.at[s1].set(v1).at[s2].set(v2)
+            site_vals = jnp.where(jnp.arange(N) == s1, v1, site_vals)
+            site_vals = jnp.where(jnp.arange(N) == s2, v2, site_vals)
             return A1[p1, q1] * A2[p2, q2] * phase * jnp.prod(site_vals)
 
         idx = jnp.arange(d)
@@ -223,7 +224,9 @@ def _cluster_twists(psi: Array, charges: Array, M: Array) -> tuple[Array, Array]
 def _spectators(psi_c: Array, theta: Array, skip: tuple[int, ...]) -> Array:
     r"""Product of $\langle \psi_l | e^{i \theta_l} | \psi_l \rangle$ over the clusters $l$ not in `skip`."""
     vals = jnp.sum((psi_c.conj() * psi_c) * jnp.exp(1j * theta), axis=-1)
-    return jnp.prod(vals.at[jnp.asarray(skip)].set(1.0))
+    for c in skip:
+        vals = jnp.where(jnp.arange(vals.size) == c % vals.size, 1, vals)
+    return jnp.prod(vals)
 
 
 def cluster_cartan_expect_pair_tensor(

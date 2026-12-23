@@ -615,7 +615,7 @@ class CartanPhase(Unitary):
                 v1 = su2.su2_single_site_twisted(
                     u2[k1], theta[k1], S=S, lam=site_lam(k1), ops=(r1,)
                 )
-                root.append(phase * jnp.prod(site_vals.at[k1].set(v1)))
+                root.append(phase * jnp.prod(jnp.where(jnp.arange(N) == k1, v1, site_vals)))
             return root_weights(k1) @ jnp.stack(root)
 
         if len(sites) == 2:
@@ -637,8 +637,8 @@ class CartanPhase(Unitary):
                     v12 = su2.su2_single_site_twisted(
                         u2[k1], theta[k1], S=S, lam=site_lam(k1), ops=(r1, r2)
                     )
-                    site_vals = site_vals.at[k1].set(jnp.where(same, 1.0, v1))
-                    site_vals = site_vals.at[k2].set(jnp.where(same, v12, v2))
+                    site_vals = jnp.where(jnp.arange(N) == k1, jnp.where(same, 1.0, v1), site_vals)
+                    site_vals = jnp.where(jnp.arange(N) == k2, jnp.where(same, v12, v2), site_vals)
                     row.append(phase * jnp.prod(site_vals))
                 root.append(jnp.stack(row))
             return root_weights(k1) @ jnp.stack(root) @ root_weights(k2).T

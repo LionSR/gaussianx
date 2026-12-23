@@ -539,7 +539,7 @@ def _photon_occupations(
     # avoids a second (alpha, M, n_low) temporary.
     psi_conj = psi[:, :n_low2].conj()
     bd_psi_conj = jax.vmap(
-        lambda d, v: jnp.zeros((psi.shape[0], n_low), psi.dtype).at[:, d].set(v * psi_conj), out_axes=1
+        lambda d, v: jnp.zeros((psi.shape[0], n_low), psi.dtype).at[:, d].add(v * psi_conj), out_axes=1
     )(dst[:, :n_low2], val[:, :n_low2])
     G = jnp.einsum("ani,ami->nm", b_psi.conj(), b_psi)
     F = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj)  # -<b_m b_n> for the rotated b_n
