@@ -36,9 +36,13 @@ _STEPS = {
 }
 
 
+# The fields of a struct class. msgspec evaluates the annotations again on every call.
+_fields = functools.cache(msgspec.structs.fields)
+
+
 def _canonicalize(self: msgspec.Struct) -> None:
     """Coerce every field to its annotated type, so `U=4`, `U=4.0` and `U=np.float64(4)` give the same key."""
-    for info in msgspec.structs.fields(self):
+    for info in _fields(type(self)):
         value = getattr(self, info.name)
         if not isinstance(value, msgspec.Struct):
             value = msgspec.convert(msgspec.to_builtins(value, enc_hook=lambda v: v.tolist()), info.type)
@@ -51,7 +55,7 @@ def _without_defaults(value: Any) -> Any:
         return msgspec.to_builtins(value)
     config = value.__struct_config__
     out = {config.tag_field: config.tag} if config.tag is not None else {}
-    for info in msgspec.structs.fields(value):
+    for info in _fields(type(value)):
         item = getattr(value, info.name)
         if item != info.default:
             out[info.name] = _without_defaults(item)
@@ -359,7 +363,7 @@ class Problem(_Key):
     def slug(self) -> str:
         """Readable name, for example `hubbard-U8-square4x4-ppbc-n8_8-ground`."""
         couplings = [
-            f"{f.name}{value:g}" for f in msgspec.structs.fields(self.model) if (value := getattr(self.model, f.name)) != f.default
+            f"{f.name}{value:g}" for f in _fields(type(self.model)) if (value := getattr(self.model, f.name)) != f.default
         ]
         lattice = self.lattice
         size = "x".join(map(str, lattice.shape)) + (f"s{lattice.shift}" if lattice.shift else "")
