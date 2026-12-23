@@ -42,7 +42,7 @@ citation: |-
 notes:
   - id: note-use-the-listed-values-as-detector-efficiencies-in-figs-1213-and-table-i
     note: Use the listed values as detector efficiencies in Figs. 12–13 and Table I
-    tags: [s3, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig12, fig13, tablei, eq67]
     parts:
       - role: item
@@ -60,7 +60,7 @@ notes:
 
   - id: note-check-the-fock-cutoff-against-the-retained-probability-in-fig-7
     note: Check the Fock cutoff against the retained probability in Fig. 7
-    tags: [basis]
+    tags: [s3, c4, basis]
     refs: [fig7]
     parts:
       - role: item
@@ -78,7 +78,7 @@ notes:
 
   - id: note-the-central-wigner-peak-in-fig-7-at-amplitude-four
     note: The central Wigner peak in Fig. 7 at amplitude four
-    tags: [s2, c3, basis]
+    tags: [c3, basis]
     refs: [fig7]
     question:
       id: cat-state-cutoff
@@ -101,14 +101,14 @@ notes:
 
   - id: note-check-total-variance-for-the-conditional-update-in-fig-11
     note: Check total variance for the conditional update in Fig. 11
-    tags: [s4, c5, formula]
+    tags: [s2, c5, formula]
     refs: [fig11, tableiii]
     body: |-
       Using the sign of the second mean-update term in Table [III][tableiii] and Eq. (H11) breaks the law of total variance. Deriving that term from the symplectic beam-splitter block $\Sigma_{AB}$ restores $\Sigma_{pp,\mathrm{ss}}+\operatorname{Var}(\mu_p)=\Sigma_{pp,\mathrm{avg}}$ to within $1.8\times10^{-14}$ at all three target squeezing values.
 
   - id: note-use-complementary-pauli-y-outcomes-in-figs-1617
     note: Use complementary Pauli-Y outcomes in Figs. 16–17
-    tags: [s3, c4, convention]
+    tags: [s2, c4, convention]
     refs: [fig16, fig17]
     parts:
       - role: item

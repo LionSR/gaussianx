@@ -113,7 +113,7 @@ notes:
 
   - id: note-check-the-weakest-coupling-series-in-fig-14b
     note: Check the weakest-coupling series in Fig. 14(b)
-    tags: [s3, c4, parameters]
+    tags: [c4, parameters]
     refs: ['pra-fig14(b)']
     question:
       id: structured-bath-superradiant-rate
@@ -130,7 +130,7 @@ notes:
 
   - id: note-check-the-asymptotic-lines-in-fig-12
     note: Check the asymptotic lines in Fig. 12
-    tags: [s2, c4, formula]
+    tags: [s3, c4, formula]
     refs: [pra-fig12]
     question:
       id: structured-bath-asymptote
@@ -160,7 +160,7 @@ notes:
 
   - id: note-restore-the-sign-in-two-printed-equations
     note: Restore the sign in two printed equations
-    tags: [s2, c5, formula]
+    tags: [s1, c5, formula]
     refs: [prl-eq3, pra-eq35]
     body: |-
       - **[Eq. (3)][prl-eq3] of the Letter.** The retarded self-energy near the band center is $\Sigma_e(E + i0^+) \approx \frac{g^2}{4J}\bigl[\operatorname{sgn}E + \frac{2i}{\pi}\log\frac{|E|}{16J}\bigr]$; the printed minus sign would yield a negative decay rate. At $E = 10^{-3}J$ and $g = J$, both the elliptic integral and this asymptotic expression give $0.2500 - 1.5407i$.

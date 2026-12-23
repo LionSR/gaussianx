@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx.gaussian.network import GaussianNetwork, square_lattice_network
+from gaussianx.gaussian.pfaffian import slogpf
 
 
 def pfaffian(a):
@@ -65,8 +66,6 @@ def test_sum_over_bond_occupations(dtype):
 @pytest.mark.parametrize("shape,periodic", [((4, 4), (True, True)), ((3, 5), (True, False))])
 def test_dense_pfaffian_and_gradient(shape, periodic):
     """Value, sign and derivative of random configurations against one dense Pfaffian."""
-    import fermix
-
     v, sites = 1, shape[0] * shape[1]
     m = 2 + 4 * v
     with jax.enable_x64():
@@ -92,7 +91,7 @@ def test_dense_pfaffian_and_gradient(shape, periodic):
 
             def dense(z):
                 M = jax.scipy.linalg.block_diag(*z) + B
-                sign, logabs = fermix.slogpf(M[modes][:, modes])
+                sign, logabs = slogpf(M[modes][:, modes])
                 return logabs - len(bonded) / 4 * jnp.log(2), sign
 
             def nested(z):

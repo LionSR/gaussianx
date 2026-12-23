@@ -56,7 +56,7 @@ citation: |-
 notes:
   - id: note-match-the-spectral-weight-scattering-lengths-and-units-of-the-plotted-curves
     note: Match the spectral weight, scattering lengths and units of the plotted curves
-    tags: [s3, c4, convention]
+    tags: [s2, c4, convention]
     refs:
       [
         fig5,
@@ -81,7 +81,7 @@ notes:
 
   - id: note-fixed-scale-of-the-bottom-of-band-weights-in-fig-11e-f
     note: Fixed scale of the bottom-of-band weights in Fig. 11(e, f)
-    tags: [s3, c4, inferred, missing, convention]
+    tags: [c4, inferred, missing, convention]
     refs: ['fig11(e,f)']
     question:
       id: schmidt-fda-bottom-band-scale

@@ -26,6 +26,7 @@ import jax.numpy as jnp
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.signal import find_peaks
 
 from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays, write_rows
@@ -159,7 +160,7 @@ def _peaks(x, y, floor: float) -> list[tuple[float, float]]:
     order = np.argsort(x)
     x, y = x[order], y[order]
     found = []
-    for i in np.flatnonzero((y[1:-1] > y[:-2]) & (y[1:-1] >= y[2:]) & (y[1:-1] > floor * y.max())) + 1:
+    for i in find_peaks(y, height=floor * y.max())[0]:
         left, mid, right = y[i - 1 : i + 2]
         offset = 0.5 * (left - right) / (left - 2.0 * mid + right)
         found.append((float(x[i] + offset * (x[i + 1] - x[i])), float(mid - 0.25 * (left - right) * offset)))

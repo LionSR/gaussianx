@@ -52,7 +52,7 @@ measurements:
 notes:
   - id: note-check-appendix-b-loss-terms-against-fock-evolution
     note: Check Appendix B loss terms against Fock evolution
-    tags: [s4, c5, formula]
+    tags: [s1, c5, formula]
     refs: [eqb14, eqb15, eqb8]
     body: |-
       In [Eq. (B14)][eqb14], the two-boson loss term $\mathcal{L}_\eta W$ factors $\frac{\eta}{2}$ outside the bracket while repeating $\eta$ inside (`+ 2\eta`, `+\eta`, `+\frac{\eta}{2}`, `+\frac{\eta}{8}`), and also prints the mixed third derivative as $q_j\partial_{p_j}(\partial_{p_j}^2 W)$ instead of $q_j\partial_{q_j}(\partial_{p_j}^2 W)$. In [Eq. (B15)][eqb15] for $\mathcal{L}_\kappa W$, the nonlocal cross sum runs only over $j = 1, 2$ (omitting the periodic $(3,1)$ ring bond) and prints one-way drifts $p_j \partial_{p_{j+1}} + q_j \partial_{q_{j+1}}$ instead of the symmetric form $\frac{\kappa}{2}(p_j \partial_{p_{j+1}} + p_{j+1}\partial_{p_j} + q_j \partial_{q_{j+1}} + q_{j+1}\partial_{q_j} + \partial_{p_j}\partial_{p_{j+1}} + \partial_{q_j}\partial_{q_{j+1}})$. [Equation (B8)][eqb8] also prints $\sum_{j=1}^{N_G}$ instead of $\sum_{j=1}^M$.
@@ -61,14 +61,14 @@ notes:
 
   - id: note-calibrate-the-time-axis-in-fig-3
     note: Calibrate the time axis in Fig. 3
-    tags: [s3, c4, convention]
+    tags: [s1, c4, convention]
     refs: [fig3]
     body: |-
       At the caption parameters ($U/\gamma = 0.2, \Delta/\gamma = 0.1, \eta = 0, G/\gamma = 0.3 + 0.3i$), exact Fock Lindblad evolution (`n_cutoff = 45`) gives $n_{\mathrm{ss}} = 0.59664$ and $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62188$, while VMG at $N_G = 24$ gives $n_{\mathrm{ss}} = 0.59665$ and $\langle\hat{\Pi}\rangle_{\mathrm{ss}} = 0.62186$, visually consistent with the published plateau; the published markers were not digitized. Our exact Fock values at $\gamma t = 1, 2, 3, 4, 5$ are `n = 0.100, 0.248, 0.369, 0.453, 0.506` and `P = 0.955, 0.857, 0.778, 0.723, 0.686`, relaxing by $\gamma t \approx 15\text{–}50$. The plotted $N_G = 12$ VMG markers follow them to $0.002$: `n = 0.100, 0.249, 0.368, 0.451, 0.504` and `P = 0.955, 0.857, 0.778, 0.723, 0.687`. The data stored earlier had a parity of $1.108$ at $\gamma t = 2$; no committed version of the code reproduces it (see Fig. 3). Published [Fig. 3][fig3] prints horizontal ticks from `0.0` to `0.5`, a factor of $100$ relative to physical $\gamma t \in [0, 50]$.
 
   - id: note-initial-displacement-in-fig-7
     note: Initial displacement in Fig. 7
-    tags: [s3, c4, parameters, sampling]
+    tags: [s2, c4, parameters, sampling]
     refs: [fig7]
     question:
       id: initial-boson-occupation

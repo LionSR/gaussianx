@@ -15,6 +15,7 @@ from gaussianx.experiment import read_rows, write_rows
 from gaussianx.models import bose_polaron as bp
 
 OUT = Path(__file__).resolve().parent
+ASSETS = OUT.parents[1] / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
 
 
 def sweep_density_map(
@@ -393,7 +394,7 @@ def render_standalone_figs(
         cbar6 = fig6.colorbar(pcm, cax=cax6)
         cbar6.set_ticks([0.0, 0.5, 1.0])
         cbar6.ax.set_xlabel(r"$Z$", fontsize=10, labelpad=6)
-        plotting.savefig(fig6, OUT / "fig_2108_6_lics_z.pdf")
+        plotting.savefig(fig6, OUT / "fig_2108_6_lics_z.pdf", webp=ASSETS / "repro_2108_fig6_lics_z.webp")
         plt.close(fig6)
 
         # ------------------------------------------------------------------
@@ -437,7 +438,7 @@ def render_standalone_figs(
             fontsize=8.0,
             color=plotting.GRAY,
         )
-        plotting.savefig(fig7, OUT / "fig_2108_7_colmech.pdf")
+        plotting.savefig(fig7, OUT / "fig_2108_7_colmech.pdf", webp=ASSETS / "repro_2108_fig7_colmech.webp")
         plt.close(fig7)
 
         # ------------------------------------------------------------------
@@ -472,7 +473,7 @@ def render_standalone_figs(
         cbar8.set_ticks([0.0, 0.001, 0.01, 0.05])
         cbar8.set_ticklabels(["0", "0.1%", "1%", "5%"])
         cbar8.ax.set_xlabel(r"$\Delta E/E_{\mathrm{MF}}$", fontsize=9.2, labelpad=6)
-        plotting.savefig(fig8, OUT / "fig_2108_8_lics_e.pdf")
+        plotting.savefig(fig8, OUT / "fig_2108_8_lics_e.pdf", webp=ASSETS / "repro_2108_fig8_lics_e.webp")
         plt.close(fig8)
 
         # ------------------------------------------------------------------
@@ -524,7 +525,7 @@ def render_standalone_figs(
         cb9b.set_ticklabels(["0", "0.1%", "1%", "10%"])
         cb9b.ax.set_xlabel(r"$\Delta E/E_{\mathrm{MF}}$", fontsize=9.2, labelpad=6)
 
-        plotting.savefig(fig9, OUT / "fig_2108_9_lina.pdf")
+        plotting.savefig(fig9, OUT / "fig_2108_9_lina.pdf", webp=ASSETS / "repro_2108_fig9_lina.webp")
         plt.close(fig9)
 
 

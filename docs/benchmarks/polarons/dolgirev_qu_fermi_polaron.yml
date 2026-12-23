@@ -59,7 +59,7 @@ citation: |-
 notes:
   - id: note-check-the-collective-frequency-and-finite-size-momentum-shift-in-1d
     note: Check the collective frequency and finite-size momentum shift in 1D
-    tags: [s3, c3, inferred, size, convention, parameters]
+    tags: [c3, inferred, size, convention, parameters]
     refs: [2008-fig1, 2008-fig2, 2008-fig3, 2008-fig9, 2008-fig10]
     parts:
       - title: $\omega_{k_F}$ vs. $\omega_{\mathrm{pm}}$ in [Fig. 1(e)][2008-fig1]
@@ -75,7 +75,7 @@ notes:
   - id: note-spectral-window-and-peak-heights-in-fig-3-e-f
     note: Spectral window and peak heights in Fig. 3(e, f)
     refs: [2008-fig3]
-    tags: [s2, c3, missing]
+    tags: [c3, missing]
     body: |-
       The paper defines $\mathcal{A}_\omega = \frac{1}{\pi}\mathrm{Re}\int_0^\infty \mathrm{d}t\, e^{i\omega t}\mathcal{S}(t)$ and does not specify the numerical integration limit or window. Our Fourier transform uses the saved trajectory up to $140\,t_F$. As the damping increases, the threshold peak moves by one frequency step, from $0.184$ to $0.188\,E_F$. Its height is more sensitive. With Lorentzian damping $\eta$ at $N = 251$, the $Q = 0$ peak is $27.3$, $21.2$, $16.9$ for $\eta = 0$, $0.004$, $0.008\,E_F$ (published panel (e): about $24$), and the $Q = k_F$ threshold peak is $1.71$, $1.46$, $1.29$ (published panel (f): about $1.2$, with the collective peak about $1.18$ against our $1.17$–$1.21$). Reading the original paths in `Combined.pdf` with half a stroke as the allowance gives $24.1\pm0.2$ and $1.20\pm0.01,1.18\pm0.01$. The threshold and collective windows in the Ramsey analysis split at $0.35\,E_F$ and stop at $1.5\,E_F$. None of these three choices of $\eta$ gives both published threshold heights. Our Fig. 3(e, f) uses $\eta = 0.008\,E_F$ in both panels, so the peak heights differ from the published ones and only the peak positions are compared.
 

@@ -59,16 +59,16 @@ jobs:
         if: github.event_name != 'schedule'
         with:
           path: /tmp/jax_cache
-          key: &cache_key jax-cpu-${{ runner.os }}-py314-${{ steps.cpu.outputs.model }}-${{ github.run_id }}
+          key: &cache_key jax-cpu-${{ runner.os }}-${{ steps.cpu.outputs.model }}-${{ github.run_id }}
           restore-keys: |
-            jax-cpu-${{ runner.os }}-py314-${{ steps.cpu.outputs.model }}-
+            jax-cpu-${{ runner.os }}-${{ steps.cpu.outputs.model }}-
       # Programs of older code pile up, and a cache of 1.1 GB failed to save.
       - run: |
           if [ -d "$JAX_COMPILATION_CACHE_DIR" ] && [ "$(du -sm "$JAX_COMPILATION_CACHE_DIR" | cut -f1)" -gt 800 ]; then
             rm -rf "$JAX_COMPILATION_CACHE_DIR"
           fi
-      - &venv
-        run: uv venv --python 3.14
+      # The nightly run tests the oldest version that pyproject.toml allows.
+      - run: uv venv --python ${{ github.event_name == 'schedule' && '3.13' || '3.14' }}
       # The bare wheel must import without the optional backends.
       - run: uv pip install .
       - run: |
@@ -103,6 +103,6 @@ jobs:
     steps:
       - *checkout
       - *uv
-      - *venv
+      - run: uv venv --python 3.14
       - run: uv pip install '.[test,${{ matrix.extras }}]' pytest-xdist
       - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 ${{ matrix.tests }}

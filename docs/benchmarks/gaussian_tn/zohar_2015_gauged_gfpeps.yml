@@ -56,7 +56,7 @@ citation: |-
 notes:
   - id: note-use-the-gap-of-two-rows
     note: Use the gap of two rows
-    tags: [s3, c4, convention, missing]
+    tags: [s2, c4, convention, missing]
     refs: [fig8, fig13, fig18]
     question:
       id: zohar-gap-convention
@@ -79,7 +79,7 @@ notes:
 
   - id: note-check-jumps-of-the-gap-map-for-a-degenerate-eigenvalue
     note: Check jumps of the gap map for a degenerate eigenvalue
-    tags: [s3, c5, verified, method]
+    tags: [c5, verified, method]
     refs: [fig8]
     body: |-
       A Krylov subspace generated from a single vector contains at most one vector from each eigenspace, so when $\lambda_1$ is degenerate a single Lanczos pass returns the distance to the next distinct eigenvalue rather than zero. In our initial pass, this produced $\Delta=1$ at $(\pm1,0)$ for $t=0$ and $\Delta=0.559$ for $t=1$ at $L_1=8$, alongside neighboring points near $0.005$.
@@ -88,7 +88,7 @@ notes:
 
   - id: note-find-the-settings-behind-fig-10
     note: Find the settings behind Fig. 10
-    tags: [s4, c4, inferred, parameters]
+    tags: [s2, c4, inferred, parameters]
     refs: [fig10]
     question:
       id: zohar-loop-correlator
@@ -112,7 +112,7 @@ notes:
 
   - id: note-find-the-point-behind-the-0-5-curve-of-fig-13
     note: Find the point behind the (0, 5) curve of Fig. 13
-    tags: [s3, c3, inferred, labels]
+    tags: [s2, c3, inferred, labels]
     refs: [fig13]
     question:
       id: zohar-gap-curve-point
