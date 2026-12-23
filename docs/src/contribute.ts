@@ -22,7 +22,10 @@ const id = args[0];
 if (action === "audit") {
   const record = subject.parse(yaml("../" + id));
   const { digest, paths } = auditDigest(record);
-  console.log(paths.join("\n"));
+  console.log(
+    paths.join("\n") ||
+      "The record names no data files, so the digest covers only its text. Report this under question 5.",
+  );
   console.log(
     stringify({
       audit: {

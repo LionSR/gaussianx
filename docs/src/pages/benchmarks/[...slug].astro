@@ -103,15 +103,19 @@ const headings = [
   <Cite citation={citation} />
   <p class="bench-meta">
     <a href={repo + "/blob/main/docs/benchmarks/" + page.slug + ".yml"}>Benchmark record</a>
-    {audit && (
+    {" · "}
+    {audit ? (
       <>
-        {" · "}
         <a href={audit.report}>
           Audit by {audit.by}, {audit.date}
         </a>
         {audit.state === "changed"
           ? " (changed since audit)"
           : audit.verdict === "findings" && " (open findings)"}
+      </>
+    ) : (
+      <>
+        Not audited. <a href={url("benchmarks/protocol/#independent-audit")}>Check this record</a>
       </>
     )}
   </p>

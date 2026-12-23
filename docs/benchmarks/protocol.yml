@@ -85,9 +85,11 @@ when_different: |-
 review: |-
   A reviewer checks the evidence against the target and records an outcome with a link. {tag:matched} closes a run and {tag:verified} closes a check or question. All other outcomes stay open.
 
+  To check a published record instead of a task, use the [independent audit](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit).
+
 audit:
   intro: |-
-    Someone who did not write the code or the record, a person or a model, checks it against the paper, code and saved data. This happens before merge and after any change to the claims or data. The auditor edits nothing and answers `yes`, `no` or `cannot tell`. A `no` needs a file and line number. A `cannot tell` says what is missing. An audit concerns the accuracy of the record, so it can pass when the calculation disagrees with the paper.
+    Someone who did not write the code or the record, a person or a model, checks it against the paper, code and saved data. This happens before merge and after any change to the claims or data. The auditor edits nothing and answers `yes`, `no` or `cannot tell`. If the parts of a question differ, give the worst answer and name the part. A `no` needs a file and line number. A `cannot tell` says what is missing. An audit concerns the accuracy of the record, so it can pass when the calculation disagrees with the paper.
   checklist:
     - Does the classification identify the independent theoretical targets, distinguish external reference curves, and state any missing calculation?
     - Is every reference value taken from the cited source rather than computed from local output or printed errors, and clearly labeled as external in figures, tables, and text?
@@ -99,7 +101,7 @@ audit:
     - Does every numerical check of a theorem or identity include an input for which it must fail?
     - Does rerunning one fast point from scratch reproduce the saved value?
   record: |-
-    Paste the auditor's `audit` block into the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Later edits to the record or its data mark the page as changed since audit.
+    Send the report as an [issue](https://github.com/LionSR/gaussianx/issues/new) or as a comment on the pull request. A maintainer pastes its `audit` block into the [record](https://github.com/LionSR/gaussianx/blob/main/docs/CONTRIBUTING.md#record-an-audit). Later edits to the record or its data mark the page as changed since audit.
 
 scales: [severity, confidence]
 legend: [coverage, provenance, evidence, work, reason, performance, support, audit]
