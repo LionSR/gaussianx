@@ -262,6 +262,21 @@ def verify_fock_first_principles(
             constraints=jnp.asarray(dE_model),
         )
     )
+    # The same three projections, solved from the Fock vectors alone, so project_flow can disagree with them:
+    # Re⟨V_μ|(i d/dt − Ĥ)ψ⟩ = 0 (Lagrangian), and min ‖V v + i Q_ψ Ĥψ‖ (McLachlan), also with dE·v = 0.
+    metric_fock, drive_fock = np.real(V.conj().T @ V), np.real(V.conj().T @ (-1j * Hpsi_perp))
+    along = np.array([-dE_fock[1], dE_fock[0]])
+    v_fock = {
+        "lagrangian": np.linalg.solve(np.real(1j * V.conj().T @ V), np.real(V.conj().T @ Hpsi_perp)),
+        "mclachlan": np.linalg.solve(metric_fock, drive_fock),
+        "mcl_conserve_E": along * (along @ drive_fock) / (along @ metric_fock @ along),
+    }
+    projection_errs = [
+        float(np.max(np.abs(v - v_fock[name])))
+        for name, v in (("lagrangian", v_lag), ("mclachlan", v_mcl), ("mcl_conserve_E", v_mcl_E))
+    ]
+    # Exchanging the two labels, as the published legend does, must fail this comparison.
+    exchanged_err = float(np.max(np.abs(v_lag - v_fock["mclachlan"])))
     zdot_ex = np.asarray(_sigma4() @ H_op.h @ (T @ zt_test))
     res_diffs = []
     res_vals = {}
@@ -291,6 +306,8 @@ def verify_fock_first_principles(
         "number_fock_error": abs(N_fock_val - N_model),
         "dE_fock_error": float(np.max(np.abs(dE_fock - dE_model))),
         "f_im_fock_error": float(np.max(np.abs(fim_fock - fim_model))),
+        "projection_fock_error": max(projection_errs),
+        "exchanged_labels_error": exchanged_err,
         "residual_fock_error": max(res_diffs),
         "fock_evolution_error": fock_evol_err,
     }
@@ -301,6 +318,8 @@ def verify_fock_first_principles(
     assert metrics["number_fock_error"] < 1e-13
     assert metrics["dE_fock_error"] < 1e-8
     assert metrics["f_im_fock_error"] < 1e-8
+    assert metrics["projection_fock_error"] < 1e-8
+    assert metrics["exchanged_labels_error"] > 0.1
     assert metrics["residual_fock_error"] < 1e-9
     assert metrics["fock_evolution_error"] < 1e-12
     return metrics
