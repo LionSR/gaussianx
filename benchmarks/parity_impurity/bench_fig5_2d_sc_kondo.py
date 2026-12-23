@@ -65,19 +65,6 @@ def _bulk_gap_2d(delta_2d: np.ndarray) -> float:
     return float(np.mean(np.abs(delta_2d[mask])))
 
 
-def _kondo_radius_2d(chi_2d: np.ndarray) -> float:
-    """2D Kondo cloud radius xi = sqrt(sum_r |chi_r| r^2 / sum_r |chi_r|) (2501.05562 Eq. 17)."""
-    L = chi_2d.shape[0]
-    c = L // 2
-    yy, xx = np.meshgrid(np.arange(L) - c, np.arange(L) - c, indexing="ij")
-    r2 = xx * xx + yy * yy
-    w = np.abs(chi_2d)
-    denom = float(np.sum(w))
-    if denom <= 1e-14:
-        return math.nan
-    return math.sqrt(float(np.sum(w * r2)) / denom)
-
-
 def _canonical_delta(delta_2d: np.ndarray) -> np.ndarray:
     """Fix global U(1) sign convention so bulk pairing is strictly positive."""
     L = delta_2d.shape[0]
@@ -100,6 +87,7 @@ def run_calculations(
     L = size
     N = L * L
     cx, cy = L // 2, L // 2
+    r_squared = (np.arange(L)[:, None] - cx) ** 2 + (np.arange(L) - cy) ** 2
     center = cx * L + cy
     J_sorted = sorted(J_list)
 
@@ -148,7 +136,7 @@ def run_calculations(
         chi_d = np.asarray(sc_d.chi).real.reshape(L, L)
         sum_chi_d = float(sc_d.sum_chi)
         S2_d = float(H.total_spin_squared(rd.value, sum_chi=sum_chi_d))
-        xi_d = _kondo_radius_2d(chi_d)
+        xi_d = kp.kondo_cloud_radius(chi_d, r_squared)
         doublet_data[J] = {
             "E": Ed,
             "P": Pd,
@@ -188,7 +176,7 @@ def run_calculations(
         chi_s = np.asarray(sc_s.chi).real.reshape(L, L)
         sum_chi_s = float(sc_s.sum_chi)
         S2_s = float(H.total_spin_squared(rs.value, sum_chi=sum_chi_s))
-        xi_s = _kondo_radius_2d(chi_s)
+        xi_s = kp.kondo_cloud_radius(chi_s, r_squared)
         singlet_data[J] = {
             "E": Es,
             "P": Ps,

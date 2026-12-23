@@ -17,10 +17,9 @@ Figures reproduced (13/13; Figs. 1a-c and 4a-b are schematics within mixed figur
   - Fig. 13/A3  (`fig_2501_13_app_bias_scan.pdf`): Appendix bias-driven Regime I->II->III crossover (J=0.6, U=2.0)
 
 Uses:
-  - gaussianx `ParityKondoHamiltonian`, `SpinParityDecoupling`, `fermion_twist`, `bcs_parity_seeds`, `solve_parity_ground`
-  - Exact D4 point-group block reduction for 2D square lattices (verified to <5e-8 vs full unreduced 2D evolution)
-  - Exact fixed-parity single-twist evaluation for 1D two-lead real-time dynamics (exact 2x speedup on fixed parity)
-  - BCS-only Bogoliubov channel variant for Fig. 9(c) comparison
+  - `kondo_parity.sc_kondo_square_2d_d4`: 2D square lattices in the exact D4 irrep blocks
+  - `kondo_parity.sc_kondo_two_leads`: the 1D junction in one parity sector, and its BCS-only variant for Fig. 9(c)
+  - `kondo_parity.solve_parity_ground` for ground states and `driver.RealTime` for the quenches
 
 Data cache: `benchmarks/parity_impurity/data_2501/`
 PDFs:       `benchmarks/parity_impurity/fig_2501_*.pdf`
@@ -29,7 +28,7 @@ PDFs:       `benchmarks/parity_impurity/fig_2501_*.pdf`
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field
+from functools import cache
 import math
 from pathlib import Path
 import time
@@ -41,9 +40,8 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import driver, dynamics, lattice, plotting
+from gaussianx import driver, lattice, plotting
 from gaussianx.experiment import process_map, read_arrays, write_arrays
-from gaussianx.gaussian import fermion_twist, fermions, pfaffian
 from gaussianx.models import kondo_parity as kp
 from gaussianx.observable import spectra
 from gaussianx.vqs import FermionGaussian
@@ -78,166 +76,6 @@ def _save(fig: Figure, name: str) -> None:
     plotting.savefig(fig, HERE / f"fig_2501_{name}.pdf", webp=WEB_DIR / f"repro_2501_fig{name}.webp")
 
 
-def _d4_non_a1_parity_complex(Gk: jax.Array, th_k: jax.Array) -> jax.Array:
-    """Exact principal-branch sqrt(det(B)) for complex non-A1 D4 blocks where pk stays within 1e-3 of +1."""
-    Gm = fermions.majorana_covariance(Gk)
-    B, _, _ = fermion_twist.twist_matrix(Gm, th_k)
-    return jnp.sqrt(jnp.linalg.det(B))
-
-
-# ---------------------------------------------------------------------------
-# Fast exact fixed-parity two-lead SC-Kondo Hamiltonian (also supports BCS-only)
-# ---------------------------------------------------------------------------
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class FixedParityTwoLeadSCHamiltonian:
-    """Exact fixed-parity SC-Kondo two-lead Hamiltonian matching 2501.05562 Eq. (19-20).
-
-    Uses single-twist P_bath = i^{(1-parity)/2} exp(i pi/2 (N_up - N_dn)) which is
-    algebraically identical to SpinParityDecoupling(mode='global_sc') on pure even
-    (parity=+1) or pure odd (parity=-1) states at half the cost, and supports
-    `bcs_only=True` (Bogoliubov pairing channel only, dropping Hartree & Fock) for Fig. 9(c).
-
-    Bias convention matches 2501.05562 Eq. (19):
-      Left lead  (sites 0 .. L-1, physical j = -L .. -1): on-site potential -V/2
-      Right lead (sites L .. 2L-1, physical j = +1 .. +L): on-site potential +V/2
-      Particles flow Right -> Left, positive current I(t) = -dN_R/dt > 0.
-    """
-
-    h_bath: jax.Array
-    J: jax.Array
-    U_attr: jax.Array
-    sigma_x_imp: jax.Array
-    L_lead: int = field(metadata={"static": True})
-    parity_sign: int = field(default=1, metadata={"static": True})  # +1 even (doublet), -1 odd (singlet)
-    bcs_only: bool = field(default=False, metadata={"static": True})
-    sector = "fermion"
-    complex_frame = True
-
-    @classmethod
-    def create(
-        cls,
-        L_lead: int,
-        U: float,
-        J: float,
-        *,
-        V: float = 0.0,
-        t_h: float = 1.0,
-        parity_sign: int = 1,
-        bcs_only: bool = False,
-        sigma_x_imp: float = 1.0,
-    ) -> FixedParityTwoLeadSCHamiltonian:
-        # For full Hubbard: -mu = +U/2 cancels -U <n_bar> at half-filling.
-        # For BCS-only (no Hartree): -mu_eff = 0 keeps half-filling
-        mu_val = 0.0 if bcs_only else -0.5 * U
-        # V_+ = +V/2 on Right (so mu_R = mu_val - V/2 => -mu_R = -mu_val + V/2),
-        # V_- = -V/2 on Left  (so mu_L = mu_val + V/2 => -mu_L = -mu_val - V/2).
-        h = lattice.two_lead_hopping(
-            L_lead,
-            t=t_h,
-            mu_L=mu_val + 0.5 * V,
-            mu_R=mu_val - 0.5 * V,
-            folded=False,
-            t_direct=0.0,
-            dtype=jnp.float64,
-        )
-        return cls(
-            h_bath=h,
-            J=jnp.asarray(J, dtype=jnp.float64),
-            U_attr=jnp.asarray(U, dtype=jnp.float64),
-            sigma_x_imp=jnp.asarray(sigma_x_imp, dtype=jnp.float64),
-            L_lead=L_lead,
-            parity_sign=parity_sign,
-            bcs_only=bcs_only,
-        )
-
-    def _parity_contacts(self, Gamma_f: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
-        n_modes = Gamma_f.shape[-1] // 2
-        N = n_modes // 2
-        j_L, j_R = self.L_lead - 1, self.L_lead
-        sites = jnp.array([j_L, j_R], dtype=jnp.int32)
-        mode_idx = jnp.concatenate([sites, sites + N])
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        rdtype = Gamma_f.real.dtype
-        Gm = fermions.majorana_covariance(Gamma_f)
-        theta = jnp.concatenate([jnp.full(N, -0.5 * jnp.pi, dtype=rdtype), jnp.full(N, 0.5 * jnp.pi, dtype=rdtype)])
-        rows_cd = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n_modes, mode_idx, dagger=False, dtype=cdtype)
-        phase = jnp.asarray(1.0 + 0.0j if self.parity_sign > 0 else 1.0j, dtype=cdtype)
-        rho_P = phase * fermion_twist.fermion_twisted_2pt(Gm, theta, rows_cd, rows_c, is_majorana=True)
-        return rho_P[:2, :2], rho_P[2:, 2:], rho_P[2:, :2], rho_P[:2, 2:]
-
-    def energy(self, state: FermionGaussian) -> jax.Array:
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        N = n_modes // 2
-        s = self.sigma_x_imp
-        rho = Gamma_f[n_modes:, n_modes:]
-        rho_dn, rho_up = rho[:N, :N], rho[N:, N:]
-        rho_ud, rho_du = rho[N:, :N], rho[:N, N:]
-        E_kin = jnp.sum(self.h_bath * (rho_dn + rho_up))
-
-        pair_ud = jnp.diagonal(Gamma_f[n_modes + N :, :N])
-        pair_sq = pair_ud.real**2 + pair_ud.imag**2
-        if self.bcs_only:
-            E_hubb = -self.U_attr * jnp.sum(pair_sq)
-        else:
-            n_dn = jnp.diagonal(rho_dn)
-            n_up = jnp.diagonal(rho_up)
-            cr = jnp.diagonal(rho_ud)
-            E_hubb = -self.U_attr * jnp.sum(n_up * n_dn - (cr.real**2 + cr.imag**2) + pair_sq)
-
-        j_L, j_R = self.L_lead - 1, self.L_lead
-        sites = jnp.array([j_L, j_R], dtype=jnp.int32)
-        E_Sx = 0.25 * s * self.J * jnp.sum(rho_ud[sites][:, sites] + rho_du[sites][:, sites])
-        rP_dn, rP_up, rP_ud, rP_du = self._parity_contacts(Gamma_f)
-        E_PSy = 0.25 * self.J * jnp.sum(-rP_ud + rP_du)
-        E_PSz = 0.25 * s * self.J * jnp.sum(rP_up - rP_dn)
-        return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz)
-
-    def current_R_to_L(self, state: FermionGaussian) -> jax.Array:
-        """Exact particle current I(t) = -dN_R/dt (positive for Right -> Left flow, natural units e=hbar=1)."""
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        N = n_modes // 2
-        s = self.sigma_x_imp
-        j_L, j_R = self.L_lead - 1, self.L_lead
-        sites = jnp.array([j_L, j_R], dtype=jnp.int32)
-        rho = Gamma_f[n_modes:, n_modes:]
-        rho_ud_sub = rho[N:, :N][sites][:, sites]
-        rho_du_sub = rho[:N, N:][sites][:, sites]
-        rP_dn, rP_up, rP_ud, rP_du = self._parity_contacts(Gamma_f)
-        # mask for Right -> Left = -mask(Left -> Right): entry [0,1] (L,R) = -1, [1,0] (R,L) = +1
-        mask = jnp.array([[0.0, -1.0], [1.0, 0.0]], dtype=Gamma_f.real.dtype)
-        Ix = jnp.real(1j * 0.25 * s * self.J * jnp.sum(mask * (rho_ud_sub + rho_du_sub)))
-        Iy = jnp.real(1j * 0.25 * self.J * jnp.sum(mask * (-rP_ud + rP_du)))
-        Iz = jnp.real(1j * 0.25 * s * self.J * jnp.sum(mask * (rP_up - rP_dn)))
-        return Ix + Iy + Iz
-
-    def spin_correlations_all(self, state: FermionGaussian) -> jax.Array:
-        """Exact site-resolved chi_j = <sigma_imp . sigma_j> / 4 across all 2*L_lead sites."""
-        Gamma_f = state.Gamma_f
-        n_modes = Gamma_f.shape[-1] // 2
-        N = n_modes // 2
-        s = self.sigma_x_imp
-        rho = Gamma_f[n_modes:, n_modes:]
-        chi_x = 0.25 * s * jnp.real(jnp.diagonal(rho[N:, :N]) + jnp.diagonal(rho[:N, N:]))
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        rdtype = Gamma_f.real.dtype
-        Gm = fermions.majorana_covariance(Gamma_f)
-        theta = jnp.concatenate([jnp.full(N, -0.5 * jnp.pi, dtype=rdtype), jnp.full(N, 0.5 * jnp.pi, dtype=rdtype)])
-        all_idx = jnp.arange(n_modes, dtype=jnp.int32)
-        rows_cd = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n_modes, all_idx, dagger=False, dtype=cdtype)
-        phase = jnp.asarray(1.0 + 0.0j if self.parity_sign > 0 else 1.0j, dtype=cdtype)
-        rho_P = phase * fermion_twist.fermion_twisted_2pt(Gm, theta, rows_cd, rows_c, is_majorana=True)
-        chi_y = 0.25 * jnp.real(-jnp.diagonal(rho_P[N:, :N]) + jnp.diagonal(rho_P[:N, N:]))
-        chi_z = 0.25 * s * jnp.real(jnp.diagonal(rho_P[N:, N:]) - jnp.diagonal(rho_P[:N, :N]))
-        return chi_x + chi_y + chi_z
-
-
 # ---------------------------------------------------------------------------
 # D4 block-reduced 2D square-lattice SC-Kondo ground states (gaussianx.models.kondo_parity.d4)
 # ---------------------------------------------------------------------------
@@ -270,8 +108,6 @@ def d4_solve_ground(
     if Delta_orb[geom.n_orb // 2] < 0.0:
         Delta_orb = -Delta_orb
     chi_orb = np.asarray(chi_orb)
-    w_abs = np.asarray(geom.w_orb) * np.abs(chi_orb)
-    xi = math.sqrt(float(np.sum(w_abs * np.asarray(geom.r2_orb))) / max(float(np.sum(w_abs)), 1e-14))
     # Bulk gap on an annulus that excludes the impurity region and the open boundary:
     L = geom.L
     c = L // 2
@@ -285,495 +121,131 @@ def d4_solve_ground(
         "Delta_bulk": float(np.mean(np.abs(Delta_orb[geom.grid_oid][mask_b]))),
         "chi_orb": chi_orb,
         "sum_chi": float(sum_chi),
-        "xi": xi,
+        "xi": kp.kondo_cloud_radius(chi_orb, np.asarray(geom.r2_orb), np.asarray(geom.w_orb)),
         "mz": float(mz),
     }
 
 
-def _d4_quench_batch_worker(batch: list[tuple]) -> list[dict]:
-    """Run a batch of 2D quenches from |up>_imp |SC>_2D via exact D4 blocks (1 JIT compile/worker)."""
-    results = []
+def _d4_record(state: kp.D4BlockFermionState, H: kp.D4SCKondoHamiltonian, _):
+    """Energy, total spin correlation, and the magnetization and pairing of each orbit."""
+    n_dn, n_up = H.local_densities(state)
+    return H.energy(state), H.spin_correlations(state).sum_chi, 0.5 * (n_up - n_dn), H.pairing_profile(state).real
+
+
+def _d4_quench(task: tuple) -> dict:
+    """One 2D quench from |up>_imp |SC>_2D in the exact D4 blocks."""
+    tag, L, U, J, t_max, dt, stride = task
+    t0 = time.perf_counter()
     with jax.enable_x64():
-        jit_cache: dict[int, object] = {}
-
-        for task in batch:
-            tag, L, U, J, t_max, dt, stride = task
-            t0 = time.perf_counter()
-            geom = kp.build_d4_square_geometry(L)
-            keys = geom.irrep_names
-            w_orb = geom.w_orb
-            n_orb = geom.n_orb
-            h_bare = geom.h_blocks
-            oids = geom.oid_blocks
-            mults = geom.multiplicities
-            ms = geom.block_sizes
-            eyes = [jnp.eye(mk, dtype=jnp.float64) for mk in ms]
-            m1 = ms[0]
-            nm1 = 2 * m1
-            theta_A1 = jnp.concatenate([jnp.full(m1, -0.5 * jnp.pi), jnp.full(m1, 0.5 * jnp.pi)])
-            th_others = [
-                jnp.concatenate([jnp.full(ms[k_i], -0.5 * jnp.pi), jnp.full(ms[k_i], 0.5 * jnp.pi)])
-                for k_i in range(1, len(keys))
-            ]
-            idx0 = jnp.array([0, m1], dtype=jnp.int32)
-            all_idx1 = jnp.arange(nm1, dtype=jnp.int32)
-            rows_cd0 = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=True, dtype=jnp.complex128)
-            rows_c0 = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=False, dtype=jnp.complex128)
-            rows_cd_all = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=True, dtype=jnp.complex128)
-            rows_c_all = fermion_twist.mode_majorana_rows(nm1, all_idx1, dagger=False, dtype=jnp.complex128)
-
-            jkey = L
-            if jkey not in jit_cache:
-                def energy_fn(Gs, U_arr, J_arr, pf_hint):
-                    E_kin = 0.0
-                    n_dn_orb = jnp.zeros(n_orb, dtype=Gs[0].dtype)
-                    n_up_orb = jnp.zeros(n_orb, dtype=Gs[0].dtype)
-                    cross_orb = jnp.zeros(n_orb, dtype=Gs[0].dtype)
-                    pair_orb = jnp.zeros(n_orb, dtype=Gs[0].dtype)
-                    for hb, ey, oid_k, mult_k, mk, Gk in zip(h_bare, eyes, oids, mults, ms, Gs):
-                        hk = hb + 0.5 * U_arr * ey
-                        nmk = 2 * mk
-                        rho = Gk[nmk:, nmk:]
-                        E_kin = E_kin + mult_k * jnp.sum(hk * (rho[:mk, :mk] + rho[mk:, mk:]))
-                        n_dn_orb = n_dn_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[:mk, :mk]))
-                        n_up_orb = n_up_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, mk:]))
-                        cross_orb = cross_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, :mk]))
-                        pair_orb = pair_orb.at[oid_k].add(mult_k * jnp.diagonal(Gk[nmk + mk :, :mk]))
-                    n_dn = n_dn_orb / w_orb
-                    n_up = n_up_orb / w_orb
-                    cr = cross_orb / w_orb
-                    pr = pair_orb / w_orb
-                    E_hubb = -U_arr * jnp.sum(
-                        w_orb * (n_up * n_dn - (cr.real**2 + cr.imag**2) + (pr.real**2 + pr.imag**2))
-                    )
-                    Gf1 = Gs[0]
-                    rho1 = Gf1[nm1:, nm1:]
-                    E_Sx = 0.25 * J_arr * (rho1[m1, 0] + rho1[0, m1])
-                    Gm1 = fermions.majorana_covariance(Gf1)
-                    B1, s_vec1, ps1 = fermion_twist.twist_matrix(Gm1, theta_A1)
-                    pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
-                    I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
-                    P1 = (I_m_iG1 @ rows_cd0.T) * s_vec1[:, None]
-                    P2 = (I_m_iG1 @ rows_c0.T) * s_vec1[:, None]
-                    W12 = rows_cd0 @ I_m_iG1 @ rows_c0.T
-                    p_other = jnp.asarray(1.0 + 0.0j, dtype=jnp.complex128)
-                    for k_i in range(1, len(keys)):
-                        pk = _d4_non_a1_parity_complex(Gs[k_i], th_others[k_i - 1])
-                        p_other = p_other * (pk * pk if mults[k_i] == 2.0 else pk)
-                    rho_P0 = p_other * ps1 * (W12 * pf1 + P1.T @ G_B1 @ P2)
-                    E_PSy = 0.25 * J_arr * (-rho_P0[1, 0] + rho_P0[0, 1])
-                    E_PSz = 0.25 * J_arr * (rho_P0[1, 1] - rho_P0[0, 0])
-                    return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz)
-
-                grad_fn = jax.grad(energy_fn, argnums=0)
-
-                def rhs(Gs, U_arr, J_arr, pf_hint):
-                    grads = grad_fn(Gs, U_arr, J_arr, pf_hint)
-                    out = []
-                    for G, g, mult in zip(Gs, grads, mults):
-                        gc = g.conj() / mult
-                        gc = 0.5 * (gc + gc.conj().T)
-                        nm = gc.shape[0] // 2
-                        hf = jnp.roll(gc.T, (nm, nm), axis=(0, 1)) - gc
-                        out.append(-1j * (hf @ G - G @ hf))
-                    return tuple(out)
-
-                def get_pf1(Gf1, pf_hint):
-                    Gm1 = fermions.majorana_covariance(Gf1)
-                    B1, _, _ = fermion_twist.twist_matrix(Gm1, theta_A1)
-                    return pfaffian.pf_and_adjugate_tracked(B1, pf_hint)[0]
-
-                def measure(Gs, U_arr, J_arr, pf_hint):
-                    n_dn_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-                    n_up_orb = jnp.zeros(n_orb, dtype=jnp.float64)
-                    pair_orb = jnp.zeros(n_orb, dtype=jnp.complex128)
-                    sum_cx = jnp.asarray(0.0, dtype=jnp.float64)
-                    for oid_k, mult_k, mk, Gk in zip(oids, mults, ms, Gs):
-                        nmk = 2 * mk
-                        rho = Gk[nmk:, nmk:]
-                        n_dn_orb = n_dn_orb.at[oid_k].add(mult_k * jnp.real(jnp.diagonal(rho[:mk, :mk])))
-                        n_up_orb = n_up_orb.at[oid_k].add(mult_k * jnp.real(jnp.diagonal(rho[mk:, mk:])))
-                        pair_orb = pair_orb.at[oid_k].add(mult_k * jnp.diagonal(Gk[:mk, nmk + mk :]))
-                        sum_cx = sum_cx + 0.25 * mult_k * jnp.real(
-                            jnp.sum(jnp.diagonal(rho[mk:, :mk]) + jnp.diagonal(rho[:mk, mk:]))
-                        )
-                    m_orb = 0.5 * (n_up_orb - n_dn_orb) / w_orb
-                    Delta_orb = U_arr * (pair_orb / w_orb)
-                    Gm1 = fermions.majorana_covariance(Gs[0])
-                    B1, s_vec1, ps1 = fermion_twist.twist_matrix(Gm1, theta_A1)
-                    pf1, G_B1 = pfaffian.pf_and_adjugate_tracked(B1, pf_hint)
-                    I_m_iG1 = jnp.eye(2 * nm1, dtype=jnp.complex128) - 1j * Gm1.astype(jnp.complex128)
-                    P1 = (I_m_iG1 @ rows_cd_all.T) * s_vec1[:, None]
-                    P2 = (I_m_iG1 @ rows_c_all.T) * s_vec1[:, None]
-                    W12 = rows_cd_all @ I_m_iG1 @ rows_c_all.T
-                    p_other = jnp.asarray(1.0 + 0.0j, dtype=jnp.complex128)
-                    for k_i in range(1, len(keys)):
-                        pk = _d4_non_a1_parity_complex(Gs[k_i], th_others[k_i - 1])
-                        p_other = p_other * (pk * pk if mults[k_i] == 2.0 else pk)
-                    rP1 = p_other * ps1 * (W12 * pf1 + P1.T @ G_B1 @ P2)
-                    sum_cyz = 0.25 * jnp.real(
-                        jnp.sum(
-                            -jnp.diagonal(rP1[m1:, :m1])
-                            + jnp.diagonal(rP1[:m1, m1:])
-                            + jnp.diagonal(rP1[m1:, m1:])
-                            - jnp.diagonal(rP1[:m1, :m1])
-                        )
-                    )
-                    return energy_fn(Gs, U_arr, J_arr, pf1), sum_cx + sum_cyz, m_orb, jnp.real(Delta_orb)
-
-                @jax.jit
-                def run_quench(Gs_init, pf_init, U_arr, J_arr, dt_arr, xs):
-                    def step(carry, _):
-                        G_cur, ph = carry
-                        G_nxt = dynamics.rk4_step(rhs, G_cur, dt_arr, U_arr, J_arr, ph)
-                        return G_nxt, get_pf1(G_nxt[0], ph)
-
-                    def observe(carry):
-                        return measure(carry[0], U_arr, J_arr, carry[1])
-
-                    _, samples = dynamics.record_steps(step, (Gs_init, pf_init), xs, observe)
-                    return samples
-
-                jit_cache[jkey] = run_quench
-
-            run_quench = jit_cache[jkey]
-            seed_even, _ = kp.d4_bcs_parity_seeds(kp.sc_kondo_square_2d_d4(L, U, J))
-            Gs0 = tuple(G.astype(jnp.complex128) for G in seed_even.blocks)
-            Gm1_0 = fermions.majorana_covariance(Gs0[0])
-            B1_0, _, _ = fermion_twist.twist_matrix(Gm1_0, theta_A1)
-            pf0 = pfaffian.pf(B1_0)
-            U_arr = jnp.asarray(U, dtype=jnp.float64)
-            J_arr = jnp.asarray(J, dtype=jnp.float64)
-            dt_arr = jnp.asarray(dt, dtype=jnp.float64)
-
-            n_blocks = int(round(t_max / (dt * stride)))
-            xs, _ = dynamics.strided(n_blocks * stride, stride)
-            en_arr, sc_arr, m_arr, d_arr = jax.tree.map(
-                np.asarray, run_quench(Gs0, pf0, U_arr, J_arr, dt_arr, xs)
-            )
-            ts = np.arange(en_arr.size, dtype=np.float64) * (dt * stride)
-            dE = float(np.max(np.abs(en_arr - en_arr[0])))
-            print(
-                f"  [2D quench {tag}] {L}x{L} U={U} J={J} ({time.perf_counter()-t0:.1f}s): "
-                f"sum_chi(end)={float(sc_arr[-1]):+.4f}, max|dE|={dE:.2e}"
-            )
-            results.append(
-                {
-                    "tag": tag,
-                    "L": L,
-                    "U": U,
-                    "J": J,
-                    "t": ts,
-                    "sum_chi": sc_arr,
-                    "m_orb": m_arr,
-                    "Delta_orb": d_arr,
-                    "grid_oid": geom.grid_oid,
-                    "diag_oids": geom.diag_oids,
-                    "max_dE": dE,
-                }
-            )
-    return results
+        H = kp.sc_kondo_square_2d_d4(L, U, J, fixed_parity=1)
+        seed, _ = kp.d4_bcs_parity_seeds(H)
+        n_steps = int(round(t_max / (dt * stride))) * stride
+        _, samples = driver.RealTime(H, seed, dt=dt).trajectory(n_steps, _d4_record, stride=stride)
+        energy, sum_chi, m_orb, Delta_orb = jax.tree.map(np.asarray, samples)
+    dE = float(np.max(np.abs(energy - energy[0])))
+    print(
+        f"  [2D quench {tag}] {L}x{L} U={U} J={J} ({time.perf_counter()-t0:.1f}s): "
+        f"sum_chi(end)={float(sum_chi[-1]):+.4f}, max|dE|={dE:.2e}"
+    )
+    return {
+        "tag": tag,
+        "t": np.arange(energy.size, dtype=np.float64) * (dt * stride),
+        "sum_chi": sum_chi,
+        "m_orb": m_orb,
+        "Delta_orb": Delta_orb,
+    }
 
 
 # ---------------------------------------------------------------------------
-# Batched-JIT parallel worker for 1D two-lead SC-Kondo real-time trajectories
+# Real-time trajectories of the 1D two-lead junction
 # ---------------------------------------------------------------------------
 
 
-def _two_lead_sc_batch_worker(batch: list[tuple]) -> list[dict]:
-    """Run a batch of 1D two-lead SC-Kondo real-time trajectories (1 JIT compile per static signature)."""
-    results = []
+def _junction_hamiltonian(
+    L_lead: int, U: float, J: float, parity_sign: int, bcs_only: bool, *, V: float = 0.0
+) -> kp.ParityKondoHamiltonian:
+    """Junction with bias V, in one parity sector; the normal leads at U = 0 need no sector."""
+    if U == 0.0:  # the parity of the spin-up electrons alone gives a real Pfaffian of half the size
+        return kp.two_lead_kondo_chain(L_lead, J, J, V_bias=-V)
+    return kp.sc_kondo_two_leads(L_lead, U, J, V=V, fixed_parity=parity_sign, bcs_only=bcs_only)
+
+
+def _junction_seeds(L_lead: int, U: float) -> tuple[FermionGaussian, FermionGaussian]:
+    """Doublet and singlet BCS seeds of the unbiased junction; the doublet has a pi phase between the leads."""
+    return kp.bcs_parity_seeds(
+        kp.sc_kondo_two_leads(L_lead, U, 0.0).h_bath,
+        U,
+        (L_lead - 1, L_lead),
+        pi_shift_even=True,
+        pi_shift_odd=False,
+        split_index=L_lead,
+    )
+
+
+@cache
+def _junction_ground(L_lead: int, U: float, J: float, parity_sign: int, bcs_only: bool) -> FermionGaussian:
+    """Ground state of the unbiased junction, for U > 0 with positive pairing inside the left lead."""
+    H = _junction_hamiltonian(L_lead, U, J, parity_sign, bcs_only)
+    if U == 0.0:
+        seed, _ = kp.two_lead_singlet_seed(L_lead)
+        return kp.solve_parity_ground(H, seed, tol=1e-7, max_steps=4000).checked().value
+    doublet, singlet = _junction_seeds(L_lead, U)
+    seed = doublet if parity_sign > 0 else singlet
+    state = kp.solve_parity_ground(H, seed, tol=1e-6, max_steps=4000).checked().value
+    if H.pairing_profile(state)[max(2, L_lead // 2)].real < 0:
+        flip = jnp.repeat(jnp.array([1.0, -1.0]), state.n_modes)  # c -> i c reverses the sign of the pairing
+        state = FermionGaussian(flip[:, None] * state.Gamma_f * flip)
+    return state
+
+
+def _record_contacts(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
+    """Energy, the current from right to left, and the densities at the two contacts."""
+    L_lead = H.n_sites // 2
+    n_site = kp.lead_profiles(state, L_lead).n_site
+    return {
+        "energy": H.energy(state),
+        "I": -H.junction_current(state, L_lead),
+        "n_L1": n_site[L_lead - 1],
+        "n_R1": n_site[L_lead],
+    }
+
+
+def _record_sites(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
+    """Energy, the current from right to left, and the profiles along both leads."""
+    L_lead = H.n_sites // 2
+    profiles = kp.lead_profiles(state, L_lead)
+    return {
+        "energy": H.energy(state),
+        "I": -H.junction_current(state, L_lead),
+        "n_site": profiles.n_site,
+        "m_site": profiles.sz_site,
+        "Delta_site": H.pairing_profile(state),
+        "chi_site": H.spin_correlations(state).chi,
+    }
+
+
+def _junction_trajectory(task: tuple) -> dict:
+    """Current and densities after the bias V drives particles from the right to the left lead."""
+    tag, L_lead, U, J, V, parity_sign, bcs_only, t_max, dt, stride, record_maps, chi_stride = task
+    t0 = time.perf_counter()
+    n_steps = (int(round(t_max / dt)) // stride) * stride
     with jax.enable_x64():
-        jit_cache: dict[tuple, tuple] = {}
-        jit_u0_cache: dict[tuple, tuple] = {}
-        gs_cache: dict[tuple, jax.Array] = {}
-        h_bare_cache: dict[int, jax.Array] = {}
-        bias_diag_cache: dict[int, jax.Array] = {}
-
-        for task in batch:
-            (
-                tag,
-                L_lead,
-                U,
-                J,
-                V,
-                parity_sign,
-                bcs_only,
-                t_max,
-                dt,
-                stride,
-                record_maps,
-                chi_stride,
-            ) = task
-            t0 = time.perf_counter()
-            N = 2 * L_lead
-            n_steps = (int(round(t_max / dt)) // stride) * stride
-            t_grid = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
-
-            # Fast exact batched-JIT U=0 non-interacting spin_up path (2N x 2N real parity, ~3s/run)
-            if U <= 1e-12:
-                assert L_lead % 2 == 1, "U=0 fast spin_up singlet path requires odd L_lead"
-                gs_key = (L_lead, 0.0, float(J), -1, False)
-                if gs_key not in gs_cache:
-                    h_1 = np.asarray(lattice.open_chain_hopping(L_lead, t=1.0), dtype=np.float64)
-                    _, U1 = np.linalg.eigh(0.5 * (h_1 + h_1.T))
-                    n_lo = (L_lead - 1) // 2
-                    v0 = U1[:, n_lo]
-                    vL = v0 if v0[L_lead - 1] >= 0 else -v0
-                    vR = v0 if v0[0] >= 0 else -v0
-                    v_plus = np.concatenate([vL, vR]) / math.sqrt(2.0)
-                    C_L = U1[:, :n_lo] @ U1[:, :n_lo].T
-                    z = np.zeros((L_lead, L_lead), dtype=np.float64)
-                    C_pair = np.block([[C_L, z], [z, C_L]])
-                    P_p = np.outer(v_plus, v_plus)
-                    C_full = np.zeros((2 * N, 2 * N), dtype=np.float64)
-                    C_full[:N, :N] = C_pair + 0.5 * P_p
-                    C_full[N:, N:] = C_pair + 0.5 * P_p
-                    C_full[:N, N:] = -0.5 * P_p
-                    C_full[N:, :N] = -0.5 * P_p
-                    st_seed = FermionGaussian.from_density(jnp.asarray(C_full))
-                    H_eq0 = kp.two_lead_kondo_chain(L_lead, J, J, V_bias=0.0, folded=False, sigma_x_imp=1.0)
-                    st0_u0 = kp.solve_parity_ground(H_eq0, st_seed, dt=0.05, tol=1e-7, max_steps=4000).checked().value
-                    gs_cache[gs_key] = st0_u0.Gamma_f.astype(jnp.complex128)
-                Gf0_u0 = gs_cache[gs_key]
-
-                ukey = (L_lead, float(dt), int(stride), int(n_steps))
-                if ukey not in jit_u0_cache:
-                    @jax.jit
-                    def run_u0(Gf_init, J_arr, V_arr):
-                        H_rt0 = kp.two_lead_kondo_chain(L_lead, J_arr, J_arr, V_bias=-V_arr, folded=False, sigma_x_imp=1.0)
-
-                        def obs_u0(st, H_, _):
-                            lp = kp.lead_profiles(st, L_lead)
-                            return jnp.array(
-                                [
-                                    -kp.junction_current(st, L_lead, H=H_),
-                                    H_.energy(st),
-                                    lp.n_site[L_lead - 1],
-                                    lp.n_site[L_lead],
-                                ]
-                            )
-
-                        _, ser_j = driver.RealTime(H_rt0, FermionGaussian(Gf_init), dt=dt).trajectory(
-                            n_steps, obs_u0, stride=stride
-                        )
-                        return ser_j
-
-                    jit_u0_cache[ukey] = run_u0
-
-                ser = np.asarray(jit_u0_cache[ukey](Gf0_u0, jnp.asarray(J, dtype=jnp.float64), jnp.asarray(V, dtype=jnp.float64)))
-                out = {
-                    "tag": tag,
-                    "L_lead": L_lead,
-                    "U": U,
-                    "J": J,
-                    "V": V,
-                    "t": t_grid,
-                    "I": ser[:, 0],
-                    "n_L1": ser[:, 2],
-                    "n_R1": ser[:, 3],
-                    "max_dE": float(np.max(np.abs(ser[:, 1] - ser[0, 1]))),
-                }
-                print(
-                    f"  [2L-U0 {tag}] L={L_lead} J={J} V={V} ({time.perf_counter()-t0:.1f}s): "
-                    f"I_mean={float(np.mean(out['I'][len(t_grid)//2:])):.5f}, max|dE|={out['max_dE']:.2e}"
-                )
-                results.append(out)
-                continue
-
-            if L_lead not in h_bare_cache:
-                h_bare_cache[L_lead] = lattice.two_lead_hopping(
-                    L_lead, t=1.0, mu_L=0.0, mu_R=0.0, folded=False, t_direct=0.0, dtype=jnp.float64
-                )
-                bias_diag_cache[L_lead] = jnp.diag(
-                    jnp.concatenate([jnp.full(L_lead, -0.5, dtype=jnp.float64), jnp.full(L_lead, 0.5, dtype=jnp.float64)])
-                )
-
-            # Cached V = 0 ground state per (L_lead, U, J, parity_sign, bcs_only)
-            gs_key = (L_lead, float(U), float(J), parity_sign, bcs_only)
-            if gs_key not in gs_cache:
-                H_eq = FixedParityTwoLeadSCHamiltonian.create(
-                    L_lead, U, J, V=0.0, parity_sign=parity_sign, bcs_only=bcs_only
-                )
-                h_b = H_eq.h_bath if not bcs_only else H_eq.h_bath + 0.5 * U * jnp.eye(N, dtype=jnp.float64)
-                d_seed, s_seed = kp.bcs_parity_seeds(
-                    h_b,
-                    U,
-                    (L_lead - 1, L_lead),
-                    pi_shift_even=(parity_sign > 0),
-                    pi_shift_odd=False,
-                    split_index=L_lead,
-                )
-                seed = d_seed if parity_sign > 0 else s_seed
-                res_eq = kp.solve_parity_ground(H_eq, seed, dt=0.05, tol=1e-6, max_steps=4000).checked()
-                st0 = res_eq.value
-                d0_prof = np.asarray(U * jnp.diagonal(st0.Gamma_f[:N, 2 * N + N :])).real
-                if d0_prof[max(2, L_lead // 2)] < 0:
-                    ph = jnp.concatenate([jnp.full(2 * N, 1j), jnp.full(2 * N, -1j)])
-                    st0 = FermionGaussian(jnp.real(ph[:, None] * st0.Gamma_f * jnp.conj(ph)[None, :]))
-                gs_cache[gs_key] = st0.Gamma_f.astype(jnp.complex128)
-            Gf0 = gs_cache[gs_key]
-
-            # Build or fetch compiled batched-JIT kernel for this static signature
-            jkey = (L_lead, parity_sign, bcs_only, bool(record_maps))
-            if jkey not in jit_cache:
-                h_bare = h_bare_cache[L_lead]
-                bias_mat = bias_diag_cache[L_lead]
-                eye_N = jnp.eye(N, dtype=jnp.float64)
-                nm = 2 * N
-                j_L, j_R = L_lead - 1, L_lead
-                sites = jnp.array([j_L, j_R], dtype=jnp.int32)
-                mode_idx = jnp.concatenate([sites, sites + N])
-                th = jnp.concatenate([jnp.full(N, -0.5 * jnp.pi, dtype=jnp.float64), jnp.full(N, 0.5 * jnp.pi, dtype=jnp.float64)])
-                r_cd = fermion_twist.mode_majorana_rows(nm, mode_idx, dagger=True, dtype=jnp.complex128)
-                r_c = fermion_twist.mode_majorana_rows(nm, mode_idx, dagger=False, dtype=jnp.complex128)
-                phase = jnp.asarray(1.0 + 0.0j if parity_sign > 0 else 1.0j, dtype=jnp.complex128)
-                mask_I = jnp.array([[0.0, -1.0], [1.0, 0.0]], dtype=jnp.float64)
-
-                def _contacts(Gf, pf_hint):
-                    Gm = fermions.majorana_covariance(Gf)
-                    B, s_vec, ps = fermion_twist.twist_matrix(Gm, th)
-                    if parity_sign > 0:
-                        pf_B, G_B = pfaffian.pf_and_adjugate_tracked(B, pf_hint)
-                    else:
-                        pf_B, G_B = pfaffian.pf_and_adjugate(B)
-                    I_m_iG = jnp.eye(2 * nm, dtype=jnp.complex128) - 1j * Gm.astype(jnp.complex128)
-                    P1 = (I_m_iG @ r_cd.T) * s_vec[:, None]
-                    P2 = (I_m_iG @ r_c.T) * s_vec[:, None]
-                    W12 = r_cd @ I_m_iG @ r_c.T
-                    rP = phase * ps * (W12 * pf_B + P1.T @ G_B @ P2)
-                    return pf_B, rP[:2, :2], rP[2:, 2:], rP[2:, :2], rP[:2, 2:]
-
-                def energy_dyn(Gf, U_arr, J_arr, V_arr, pf_hint):
-                    mu_shift = 0.0 if bcs_only else 0.5 * U_arr
-                    h_mat = h_bare + mu_shift * eye_N + V_arr * bias_mat
-                    rho = Gf[nm:, nm:]
-                    rho_dn, rho_up = rho[:N, :N], rho[N:, N:]
-                    rho_ud, rho_du = rho[N:, :N], rho[:N, N:]
-                    E_kin = jnp.sum(h_mat * (rho_dn + rho_up))
-                    pair_ud = jnp.diagonal(Gf[nm + N :, :N])
-                    pair_sq = pair_ud.real**2 + pair_ud.imag**2
-                    if bcs_only:
-                        E_hubb = -U_arr * jnp.sum(pair_sq)
-                    else:
-                        n_dn, n_up, cr = jnp.diagonal(rho_dn), jnp.diagonal(rho_up), jnp.diagonal(rho_ud)
-                        E_hubb = -U_arr * jnp.sum(n_up * n_dn - (cr.real**2 + cr.imag**2) + pair_sq)
-                    E_Sx = 0.25 * J_arr * jnp.sum(rho_ud[sites][:, sites] + rho_du[sites][:, sites])
-                    _, rP_dn, rP_up, rP_ud, rP_du = _contacts(Gf, pf_hint)
-                    E_PSy = 0.25 * J_arr * jnp.sum(-rP_ud + rP_du)
-                    E_PSz = 0.25 * J_arr * jnp.sum(rP_up - rP_dn)
-                    return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz)
-
-                grad_e = jax.grad(energy_dyn, argnums=0)
-
-                def rhs_dyn(Gf, U_arr, J_arr, V_arr, pf_hint):
-                    g = grad_e(Gf, U_arr, J_arr, V_arr, pf_hint).conj()
-                    g = 0.5 * (g + g.conj().T)
-                    hf = jnp.roll(g.T, (nm, nm), axis=(0, 1)) - g
-                    return -1j * (hf @ Gf - Gf @ hf)
-
-                def obs_dyn(Gf, U_arr, J_arr, V_arr, pf_hint):
-                    rho = Gf[nm:, nm:]
-                    rho_dn, rho_up = rho[:N, :N], rho[N:, N:]
-                    rho_ud, rho_du = rho[N:, :N], rho[:N, N:]
-                    pf_new, rP_dn, rP_up, rP_ud, rP_du = _contacts(Gf, pf_hint)
-                    Ix = jnp.real(1j * 0.25 * J_arr * jnp.sum(mask_I * (rho_ud[sites][:, sites] + rho_du[sites][:, sites])))
-                    Iy = jnp.real(1j * 0.25 * J_arr * jnp.sum(mask_I * (-rP_ud + rP_du)))
-                    Iz = jnp.real(1j * 0.25 * J_arr * jnp.sum(mask_I * (rP_up - rP_dn)))
-                    I_val = Ix + Iy + Iz
-                    E_val = energy_dyn(Gf, U_arr, J_arr, V_arr, pf_new)
-                    n_dn = jnp.real(jnp.diagonal(rho_dn))
-                    n_up = jnp.real(jnp.diagonal(rho_up))
-                    n_site = n_up + n_dn
-                    if record_maps:
-                        m_site = 0.5 * (n_up - n_dn)
-                        Delta_j = U_arr * jnp.diagonal(Gf[:N, nm + N :])
-                        return pf_new, (I_val, E_val, n_site, m_site, Delta_j, Gf)
-                    return pf_new, jnp.array([I_val, E_val, n_site[j_L], n_site[j_R]])
-
-                def get_pf(Gf, pf_hint):
-                    if parity_sign <= 0:
-                        return pf_hint
-                    Gm = fermions.majorana_covariance(Gf)
-                    B, _, _ = fermion_twist.twist_matrix(Gm, th)
-                    return pfaffian.pf_and_adjugate_tracked(B, pf_hint)[0]
-
-                @jax.jit
-                def run_traj(Gf_init, pf_init, U_arr, J_arr, V_arr, dt_arr, xs):
-                    def step(carry, _):
-                        G, ph = carry
-                        Gn = dynamics.rk4_step(rhs_dyn, G, dt_arr, U_arr, J_arr, V_arr, ph)
-                        return Gn, get_pf(Gn, ph)
-
-                    def observe(carry):
-                        return obs_dyn(carry[0], U_arr, J_arr, V_arr, carry[1])[1]
-
-                    _, samples = dynamics.record_steps(step, (Gf_init, pf_init), xs, observe)
-                    return samples
-
-                jit_cache[jkey] = (run_traj, th)
-
-            run_traj, th = jit_cache[jkey]
-            Gm0 = fermions.majorana_covariance(Gf0)
-            B0, _, _ = fermion_twist.twist_matrix(Gm0, th)
-            pf0 = pfaffian.pf(B0)
-            U_arr = jnp.asarray(U, dtype=jnp.float64)
-            J_arr = jnp.asarray(J, dtype=jnp.float64)
-            V_arr = jnp.asarray(V, dtype=jnp.float64)
-            dt_arr = jnp.asarray(dt, dtype=jnp.float64)
-            xs, _ = dynamics.strided(n_steps, stride)
-
-            samples = run_traj(Gf0, pf0, U_arr, J_arr, V_arr, dt_arr, xs)
-            if record_maps:
-                I_arr, en_arr, n_arr, m_arr, D_arr, Gf_arr = jax.tree.map(np.asarray, samples)
-                H_rt_chi = FixedParityTwoLeadSCHamiltonian.create(
-                    L_lead, U, J, V=V, parity_sign=parity_sign, bcs_only=bcs_only
-                )
-                chi_idx = np.arange(0, len(t_grid), chi_stride)
-                chi_fn = jax.jit(lambda Gf: H_rt_chi.spin_correlations_all(FermionGaussian(Gf)))
-                chi_frames = [np.asarray(chi_fn(jnp.asarray(Gf_arr[i]))) for i in chi_idx]
-                out = {
-                    "tag": tag,
-                    "L_lead": L_lead,
-                    "U": U,
-                    "J": J,
-                    "V": V,
-                    "t": t_grid,
-                    "I": I_arr,
-                    "n_site": n_arr,
-                    "m_site": m_arr,
-                    "Delta_site": D_arr,
-                    "t_chi": t_grid[chi_idx],
-                    "chi_site": np.stack(chi_frames, axis=0),
-                    "max_dE": float(np.max(np.abs(en_arr - en_arr[0]))),
-                }
-            else:
-                ser = np.asarray(samples)
-                out = {
-                    "tag": tag,
-                    "L_lead": L_lead,
-                    "U": U,
-                    "J": J,
-                    "V": V,
-                    "t": t_grid,
-                    "I": ser[:, 0],
-                    "n_L1": ser[:, 2],
-                    "n_R1": ser[:, 3],
-                    "max_dE": float(np.max(np.abs(ser[:, 1] - ser[0, 1]))),
-                }
-            print(
-                f"  [2L-SC {tag}] L={L_lead} U={U} J={J} V={V} ({time.perf_counter()-t0:.1f}s): "
-                f"I_mean={float(np.mean(out['I'][len(t_grid)//2:])):.5f}, max|dE|={out['max_dE']:.2e}"
-            )
-            results.append(out)
-    return results
-
-
-def _run_batched_pool(batch_worker_fn, tasks: list[tuple], workers: int = 5) -> list[dict]:
-    """Shard tasks round-robin across workers so each worker compiles JAX once per static signature."""
-    n_w = min(max(1, workers), len(tasks))
-    shards = [tasks[i::n_w] for i in range(n_w)]
-    return [rec for part in process_map(batch_worker_fn, shards, workers=n_w) for rec in part]
+        H = _junction_hamiltonian(L_lead, U, J, parity_sign, bcs_only, V=V)
+        start = _junction_ground(L_lead, U, J, parity_sign, bcs_only)
+        _, samples = driver.RealTime(H, start, dt=dt).trajectory(
+            n_steps, _record_sites if record_maps else _record_contacts, stride=stride
+        )
+        out = jax.tree.map(np.asarray, samples)
+    t = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
+    energy = out.pop("energy")
+    dE = float(np.max(np.abs(energy - energy[0])))
+    if record_maps:
+        out["t_chi"], out["chi_site"] = t[::chi_stride], out["chi_site"][::chi_stride]
+    print(
+        f"  [2L {tag}] L={L_lead} U={U} J={J} V={V} ({time.perf_counter()-t0:.1f}s): "
+        f"I_mean={float(np.mean(out['I'][len(t)//2:])):.5f}, max|dE|={dE:.2e}"
+    )
+    return {"tag": tag, "J": J, "V": V, "t": t, **out}
 
 
 # ---------------------------------------------------------------------------
@@ -834,14 +306,12 @@ def chain_point(N: int, U: float, J: float, seeds=None) -> dict:
     Ed, Es = float(H.energy(rd.value)), float(H.energy(rs.value))
     st_gs = rs.value if Es < Ed else rd.value
     sc = H.spin_correlations(st_gs)
-    w_abs = np.abs(np.asarray(sc.chi).real)
     c1 = N // 2
-    r2 = (np.arange(N) - c1).astype(np.float64) ** 2
     D_prof = np.asarray(H.pairing_profile(st_gs)).real
     D_prof = -D_prof if D_prof[c1 - 5] < 0 else D_prof
     return {
         "N": N, "U": U, "J": J, "E_d": Ed, "E_s": Es, "sum_chi": float(sc.sum_chi),
-        "xi": math.sqrt(float(np.sum(w_abs * r2)) / max(float(np.sum(w_abs)), 1e-14)),
+        "xi": kp.kondo_cloud_radius(sc.chi, (np.arange(N) - c1) ** 2),
         "Delta_0": abs(float(D_prof[c1])) if Es < Ed else float(D_prof[c1]),
     }
 
@@ -1134,8 +604,9 @@ def run_fig3_and_12(size_2d: int = 25, workers: int = 4) -> None:
         ("U40_J4", size_2d, 4.0, 4.0, t_diag, 0.10, 2),
     ]
     print(f"[2501 Figs 3 & 12] Running {len(tasks)} exact D4 {size_2d}x{size_2d} quenches ({workers} workers)...")
-    res = _run_batched_pool(_d4_quench_batch_worker, tasks, workers=workers)
-    quench = {"L": np.array(size_2d, dtype=np.int32), "grid_oid": res[0]["grid_oid"], "diag_oids": res[0]["diag_oids"]}
+    res = list(process_map(_d4_quench, tasks, workers=min(workers, len(tasks))))
+    geom = kp.build_d4_square_geometry(size_2d)
+    quench = {"L": np.array(size_2d, dtype=np.int32), "grid_oid": geom.grid_oid, "diag_oids": geom.diag_oids}
     for r in res:
         tg = r["tag"]
         quench[f"{tg}_t"] = r["t"]
@@ -1315,7 +786,7 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
     # U=2.0, V=0.6:
     # Regime I (J=0.20, doublet), II (J=0.43, doublet, record_maps=True),
     # Regime III (J=0.65, doublet, record_maps=True), IV (J=1.50, singlet)
-    # Doublet runs use BLAS-3 LU fast path (64 sites -> ~90s); Singlet (pf=0) uses L_iv=36 for speed
+    # The stored singlet run of Regime IV has shorter leads, L_iv = 36.
     L_iv = L_lead if L_lead >= 100 else 36
     tasks = [
         ("regI_J020", L_lead, 2.0, 0.20, 0.6, +1, False, t_max, 0.10, 4, False, 1),
@@ -1324,7 +795,7 @@ def run_figs_4_7_8(L_lead: int = 64, t_max: float = 100.0, workers: int = 4) -> 
         ("regIV_J150", L_iv, 2.0, 1.50, 0.6, -1, False, t_max, 0.10, 4, False, 1),
     ]
     print(f"[2501 Figs 4c, 7, 8] Running 4 regimes at L_lead={L_lead} (Reg IV L={L_iv}), t_max={t_max} ({workers} workers)...")
-    res = _run_batched_pool(_two_lead_sc_batch_worker, tasks, workers=workers)
+    res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
     by_tag = {r["tag"]: r for r in res}
 
     # Save Fig 4c summary
@@ -1603,37 +1074,29 @@ def plot_fig8() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _fig5_u_worker(batch: list[tuple[int, float]]) -> list[dict]:
-    rows = []
+def _junction_crossing(L_lead: int, U: float) -> dict:
+    """Coupling J_c at which the singlet of the junction falls below the doublet."""
     with jax.enable_x64():
-        for L_lead, U in batch:
-            H0 = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, 0.0, parity_sign=1)
-            d_pi, s_0 = kp.bcs_parity_seeds(
-                H0.h_bath, U, (L_lead - 1, L_lead), pi_shift_even=True, pi_shift_odd=False, split_index=L_lead
-            )
-            J_est = 0.05 + 0.40 * U
-            J_grid = np.linspace(max(0.25, J_est - 0.35), J_est + 0.35, 6)
-            cur_d, cur_s = d_pi, s_0
-            dE = []
-            for J in J_grid:
-                Hd = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=1)
-                Hs = FixedParityTwoLeadSCHamiltonian.create(L_lead, U, float(J), parity_sign=-1)
-                rd = kp.solve_parity_ground(Hd, cur_d, tol=1e-6, max_steps=4000).checked()
-                rs = kp.solve_parity_ground(Hs, cur_s, tol=1e-6, max_steps=4000).checked()
-                cur_d, cur_s = rd.value, rs.value
-                dE.append(float(Hs.energy(rs.value)) - float(Hd.energy(rd.value)))
-            jc = spectra.first_downward_zero(J_grid, np.array(dE))
-            print(f"  [Fig 5a 2L J_c L={L_lead}] U={U:.1f}: J_c={jc:.4f}")
-            rows.append({"L_lead": L_lead, "U": U, "J_c": jc})
-    return rows
+        doublet, singlet = _junction_seeds(L_lead, U)
+        J_est = 0.05 + 0.40 * U
+        J_grid = np.linspace(max(0.25, J_est - 0.35), J_est + 0.35, 6)
+        dE = []
+        for J in J_grid:
+            even = kp.sc_kondo_two_leads(L_lead, U, float(J), fixed_parity=1)
+            odd = kp.sc_kondo_two_leads(L_lead, U, float(J), fixed_parity=-1)
+            doublet = kp.solve_parity_ground(even, doublet, tol=1e-6, max_steps=4000).checked().value
+            singlet = kp.solve_parity_ground(odd, singlet, tol=1e-6, max_steps=4000).checked().value
+            dE.append(float(odd.energy(singlet) - even.energy(doublet)))
+    jc = spectra.first_downward_zero(J_grid, np.array(dE))
+    print(f"  [Fig 5a 2L J_c L={L_lead}] U={U:.1f}: J_c={jc:.4f}")
+    return {"L_lead": L_lead, "U": U, "J_c": jc}
 
 
 def run_fig5(L_lead: int = 32, workers: int = 3) -> None:
     t0 = time.perf_counter()
     U_list = [1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.8, 3.2, 3.6, 4.0]
-    tasks = [(L_lead, U) for U in U_list]
     print(f"[2501 Fig 5a] Computing 11 U values at L_lead={L_lead} ({workers} workers)...")
-    rows = _run_batched_pool(_fig5_u_worker, tasks, workers=workers)
+    rows = process_map(_junction_crossing, [L_lead] * len(U_list), U_list, workers=workers)
     pd.DataFrame(rows).sort_values("U").to_csv(DATA_DIR / "fig5_2l_jc.csv", index=False)
     print(f"--> 2501 Fig 5(a) done in {time.perf_counter()-t0:.1f}s")
 
@@ -1719,7 +1182,7 @@ def run_fig6(L_lead: int = 32, workers: int = 6) -> None:
             tasks.append((f"d_U{U:.1f}_{k}", L_lead, U, 0.1, float(V), +1, False, t_max, dt, stride, False, 1))
 
     print(f"[2501 Fig 6] Running {len(tasks)} Regime-I AC Josephson runs at L_lead={L_lead} ({workers} workers)...")
-    res = _run_batched_pool(_two_lead_sc_batch_worker, tasks, workers=workers)
+    res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
     by_tag = {r["tag"]: r for r in res}
 
     def analyze_trace(r):
@@ -1883,7 +1346,7 @@ def run_fig9(L_lead: int = 26, workers: int = 5) -> None:
         tasks.append((f"c_bcs_U{U:.1f}", L_lead, U, 2.5, 0.01, -1, True, t_max, dt, stride, False, 1))
 
     print(f"[2501 Fig 9] Running {len(tasks)} Regime-IV trajectories (U>0 L={L_lead}, U=0 L={L_u0}, {workers} workers)...")
-    res = _run_batched_pool(_two_lead_sc_batch_worker, tasks, workers=workers)
+    res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
     by_tag = {r["tag"]: r for r in res}
 
     # Save (a) traces for V = 0.1, 0.4, 0.8 at J = 2
@@ -2008,7 +1471,7 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
     t0 = time.perf_counter()
     # (a, b): U=2.0, J=2.0, V=0.1, singlet initial state, record Delta_j(t) up to t = 36 (snaps t=3.6, 7.2, 36)
     t_ab = min(72.0, 1.0 * L_ab)
-    r_ab = _two_lead_sc_batch_worker([("fig10_ab", L_ab, 2.0, 2.0, 0.1, -1, False, t_ab, 0.10, 2, True, 200)])[0]
+    r_ab = _junction_trajectory(("fig10_ab", L_ab, 2.0, 2.0, 0.1, -1, False, t_ab, 0.10, 2, True, 200))
 
     # (c): U=2.0, V=0.2 across J in [0.1 .. 1.5] (doublet below J_c ~ 0.85, singlet above J_c)
     jc_u2 = 0.85
@@ -2026,7 +1489,7 @@ def run_fig10(L_ab: int = 36, L_c: int = 26, workers: int = 5) -> None:
         for J in J_grid
     ]
     print(f"[2501 Fig 10c] Running {len(tasks_c)} J points across J_c={jc_u2:.3f} at L_lead={L_c} ({workers} workers)...")
-    res_c = _run_batched_pool(_two_lead_sc_batch_worker, tasks_c, workers=workers)
+    res_c = process_map(_junction_trajectory, tasks_c, workers=min(workers, len(tasks_c)))
     c_rows = []
     for r in sorted(res_c, key=lambda x: x["J"]):
         t = r["t"]
@@ -2274,7 +1737,7 @@ def run_fig13(L_lead: int = 64, t_max: float = 100.0, workers: int = 3) -> None:
         ("V06_III", L_lead, 2.0, 0.6, 0.6, +1, False, t_max, 0.10, 4, False, 1),
     ]
     print(f"[2501 Fig 13(A3)] Running 3 biases at J=0.6, U=2.0, L_lead={L_lead}, t_max={t_max} ({workers} workers)...")
-    res = _run_batched_pool(_two_lead_sc_batch_worker, tasks, workers=workers)
+    res = list(process_map(_junction_trajectory, tasks, workers=min(workers, len(tasks))))
     by_tag = {r["tag"]: r for r in res}
     _save_arrays(
         "fig13_bias_scan.nc",

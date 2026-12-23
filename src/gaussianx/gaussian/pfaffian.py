@@ -493,45 +493,6 @@ def pf_and_adjugate(A: Array) -> tuple[Array, Array]:
     return _batched_parts(upper - upper.mT)
 
 
-@jax.jit
-def pf_and_adjugate_tracked(A: Array, pf_hint: Array) -> tuple[Array, Array]:
-    r"""Return $(\mathrm{Pf}(A), G(A))$ from one LU factorization, with the sign taken from `pf_hint`.
-
-    An LU factorization gives $\det A = \mathrm{Pf}(A)^2$ and $A^{-1}$ but not the
-    sign of the Pfaffian. Along a continuous path, such as a real-time trajectory,
-    the sign is the one closer to the previous value `pf_hint`. On CPU this
-    replaces the Parlett–Reid elimination of `pf_and_adjugate` with LAPACK calls.
-
-    The LU result is used only when $A$ is well conditioned, $|\mathrm{pf\_hint}| > 10^{-3}$,
-    and the value lies within $0.45\,|\mathrm{pf\_hint}|$ of the hint; otherwise the
-    division-free congruence of `pf_and_adjugate` is evaluated, which does not use
-    the hint. Derivatives follow the same rules as `pf_and_adjugate` and do not
-    flow through `pf_hint`.
-
-    `A` has shape `(n, n)` with even $n$ and enters as $(A - A^{\mathsf{T}})/2$. Use
-    `jax.vmap` for batches.
-    """
-    A = 0.5 * (A - A.T)
-    sign_det, logdet = lax.stop_gradient(jnp.linalg.slogdet(A))
-    inv0 = lax.stop_gradient(jnp.linalg.inv(A))
-    pf_mag = jnp.exp(0.5 * logdet) * jnp.sqrt(sign_det)
-    pf0 = jnp.where(jnp.real(pf_mag * jnp.conj(pf_hint)) < 0.0, -pf_mag, pf_mag)
-    ok = lax.stop_gradient(
-        _is_well_cond(A, pf0, inv0, max_cond=1.0e4, min_val=1.0e-4)
-        & (jnp.abs(pf_hint) > 1.0e-3)
-        & (jnp.abs(pf0 - pf_hint) < 0.45 * jnp.abs(pf_hint))
-    )
-
-    def _fast(args):
-        a, v0, i0 = args
-        v_s = jnp.where(ok, v0, jnp.zeros_like(v0))
-        i_s = jnp.where(ok, i0, jnp.zeros_like(i0))
-        val, inv = _pf_inv_from_precomp(a, v_s, i_s)
-        return val, val * inv
-
-    return lax.cond(ok, _fast, lambda args: _batched_parts_congruence(args[0]), (A, pf0, inv0))
-
-
 def pf(A: Array) -> Array:
     r"""Return $\mathrm{Pf}(A)$ of the skew matrix whose strict upper triangle is that of `A`.
 
