@@ -418,49 +418,32 @@ def cayley_woodbury(
 ) -> Array:
     r"""Apply the exact Cayley propagator of $H = \mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
 
-    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in
-    $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury without dividing by `weights`, preserving
+    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) Y = X$ in $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury
+    without dividing by `weights`. The result
+    $2 Y - X = (I + i\tfrac{\mathrm{d}t}{2} H)^{-1} (I - i\tfrac{\mathrm{d}t}{2} H) X$ preserves
     $X^\dagger X = I$ to machine precision for arbitrary stiffness in `d_stat` and `W`.
 
     Parameters
     ----------
     d_stat : Array
-        Real diagonal entries of shape `(N,)`.
+        Real diagonal entries of shape `(..., N)`. Leading axes are batch axes.
     W : Array
-        Low-rank factor matrix of shape `(N, r)`.
+        Low-rank factor matrix of shape `(..., N, r)`.
     weights : float or Array
-        Scalar or length-`r` real weight vector $w$.
+        Scalar or real weight vector $w$ of shape `(..., r)`.
     dt : float or Array
         Real time step $\mathrm{d}t$.
     X : Array
-        Input state matrix of shape `(N, k)` (or vector of shape `(N,)`).
+        Input state matrix of shape `(..., N, k)`.
     """
-    d_arr = jnp.asarray(d_stat)
-    W_arr = jnp.asarray(W)
-    X_arr = jnp.asarray(X)
-    is_1d = X_arr.ndim == 1
-    X_2d = X_arr[:, None] if is_1d else X_arr
-    cdtype = jnp.promote_types(
-        jnp.result_type(d_arr, W_arr, weights, dt, X_2d), jnp.complex64
-    )
-    rdtype = jnp.finfo(cdtype).dtype
-    half_dt = 0.5 * jnp.asarray(dt, dtype=rdtype)
-    inv_a = (1.0 / (1.0 + 1j * half_dt * d_arr)).astype(cdtype)
-    r = W_arr.shape[1]
-    if r == 0:
-        out = inv_a[:, None] * ((1.0 - 1j * half_dt * d_arr)[:, None] * X_2d)
-        return out[:, 0] if is_1d else out
-    w = jnp.broadcast_to(jnp.asarray(weights, dtype=rdtype), (r,))
-    c_vec = (1j * half_dt * w).astype(cdtype)
-    W_c = W_arr.astype(cdtype)
-    WX = W_c.conj().T @ X_2d
-    Y = (1.0 - 1j * half_dt * d_arr)[:, None] * X_2d - W_c @ (c_vec[:, None] * WX)
-    Z = inv_a[:, None] * Y
-    AW = inv_a[:, None] * W_c
-    M = jnp.eye(r, dtype=cdtype) + c_vec[:, None] * (W_c.conj().T @ AW)
-    sol = jnp.linalg.solve(M, c_vec[:, None] * (W_c.conj().T @ Z))
-    out = Z - AW @ sol
-    return out[:, 0] if is_1d else out
+    if X.ndim < 2:
+        raise ValueError(f"X must have the shape (..., N, k), got {X.shape}.")
+    resolvent = 1.0 / (1.0 + 0.5j * dt * d_stat[..., None])
+    Y, RW = resolvent * X, resolvent * W
+    w = 0.5j * dt * jnp.asarray(weights, dtype=jnp.result_type(d_stat, float))[..., None]
+    M = jnp.eye(W.shape[-1], dtype=RW.dtype) + w * (W.conj().mT @ RW)
+    Y = Y - RW @ jnp.linalg.solve(M, w * (W.conj().mT @ Y))
+    return 2.0 * Y - X
 
 
 def apply_paired_cayley_generator(

@@ -1,216 +1,294 @@
-"""Shared Slater-orbital, RPA and LLP contact-recoil kernels for `fermi_polaron`."""
+r"""Ground states, collective modes and Ramsey signals of Slater determinants in the frame of the impurity.
 
+The functions here serve every geometry. A model `H` has
+
+- `energy(state)`, a polynomial in the orbitals of `state` that does not assume their normalization,
+- `mean_field(state)`, the `MeanField` of every orbital frame of the state,
+- `multiplicity`, how many equal channels every frame stands for,
+- `starts()`, the states from which `ground_state` minimizes the energy,
+- `sectors(state)`, the arguments of `_sector_frequencies` for every symmetry sector,
+- `E_F`, the Fermi energy, and
+- `g`, the coupling of the contact interaction, which is zero in the default reference energy of
+  `evolve_ramsey`.
+
+A state is a PyTree of orbital frames, and `mean_field(state)` and `multiplicity` have the same structure.
+"""
+
+from collections.abc import Callable
+from copy import replace
+from dataclasses import dataclass
 from functools import partial
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
-from ... import minimizers
-from ...gaussian import bosons, fermion_overlap, fermions
+from ... import dynamics, minimizers, solvers
+from ...gaussian import fermions
 from ...geometry.manifolds import GrassmannManifold
-from ...vqs.gaussian import FermionGaussian
+from ...results import SolveResult
 
 
-# ---------------------------------------------------------------------------
-# Common Slater / spectral utilities
-# ---------------------------------------------------------------------------
+def abs2(z: Array) -> Array:
+    r"""$|z|^2$ as a polynomial, so that every derivative also holds at $z = 0$."""
+    return z.real**2 + z.imag**2
 
 
-def _orbital_scaling(diagonal: Array, occupied: Array, floor: float, weight: float = 1.0):
-    r"""Factor the approximate inverse Hessian in the occupied eigenbasis.
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class MeanField:
+    r"""Mean-field Hamiltonian $h = \mathrm{diag}(d) + W\,\mathrm{diag}(w)\,W^\dagger$ of the orbitals $X$.
 
-    For $S=V\,\mathrm{diag}(\epsilon)V^\dagger$, a variation from orbital
-    $j$ to mode $i$ has approximate curvature $2w(d_i-\epsilon_j)$.
-    Scale by the inverse square root of the clipped curvature before rotating
-    back. The pullback supplies the other factor. Both are fixed throughout
-    one local L-BFGS solve.
+    It is the derivative $h_{ab} = \partial E / \partial P_{ba}$ of the energy in the density
+    $P = X X^\dagger$, and the orbitals follow $i\,\partial_t X = h X$. Since $E$ is quadratic in the
+    densities, the average of two mean fields is the mean field of the average density. Leading axes are a
+    batch of frames.
     """
-    eps, V = jnp.linalg.eigh(0.5 * (occupied + occupied.conj().mT))
-    gap = jnp.maximum(diagonal[:, None] - eps[..., None, :], floor)
-    scale = jax.lax.rsqrt(2.0 * weight * gap)
-    return lambda v: (v * scale) @ V.conj().mT
 
+    diagonal: Array
+    factors: Array
+    weights: Array
 
-def _as_orbitals_or_density(obj) -> tuple[Array | None, Array | None]:
-    """Classify input as `(X_orbitals, Gamma_density)` or `(None, Gamma_density)`."""
-    if isinstance(obj, FermionGaussian):
-        return None, obj.density_matrix
-    arr = jnp.asarray(obj)
-    if arr.ndim == 2 and arr.shape[0] != arr.shape[1]:
-        return arr, None
-    return None, arr
+    def dense(self) -> Array:
+        """The matrix $h$."""
+        W = self.factors
+        return self.diagonal[..., None] * jnp.eye(W.shape[-2]) + (W * self.weights) @ W.conj().mT
 
-
-def rpa_frequencies(M_plus: np.ndarray, M_minus: np.ndarray) -> np.ndarray:
-    r"""Ascending collective-mode frequencies of a symmetric RPA pair, $\omega^2 \in \mathrm{spec}(M_- M_+)$.
-
-    Uses the Cholesky reduction of `bosons.harmonic_modes` when $M_- \succ 0$ and falls
-    back to the non-symmetric eigenproblem at exchange-inverted stationary points.
-    """
-    M_plus, M_minus = 0.5 * (M_plus + M_plus.T), 0.5 * (M_minus + M_minus.T)
-    with jax.enable_x64():
-        w = np.asarray(bosons.harmonic_modes(jnp.asarray(M_plus), jnp.asarray(M_minus))[0], dtype=np.float64)
-    if not np.all(np.isfinite(w)):
-        w = np.abs(np.sqrt(np.linalg.eigvals(M_minus @ M_plus).astype(np.complex128)).real)
-    return np.sort(w)
-
-
-def residue(state_or_X, ref_or_X) -> Array:
-    r"""Quasiparticle or molecular overlap squared $|\langle\mathrm{ref}|\mathrm{state}\rangle|^2$.
-
-    Accepts `FermionGaussian`, square density matrices $\Gamma_{kk'} = \langle c_k^\dagger c_{k'}\rangle$
-    (computing $\det(I + 2\Gamma\Gamma_{\mathrm{ref}} - \Gamma - \Gamma_{\mathrm{ref}})$), or orthonormal orbital
-    frames $X$ of shape `(N_modes, N_occ)` (computing $|\det(X_{\mathrm{ref}}^\dagger X)|^2$
-    via `gaussianx.gaussian.fermion_overlap.slater_overlap`).
-    """
-    X, G = _as_orbitals_or_density(state_or_X)
-    Xr, Gr = _as_orbitals_or_density(ref_or_X)
-    if X is not None and Xr is not None:
-        ov = fermion_overlap.slater_overlap(Xr, X)
-        return (ov.conj() * ov).real
-    if G is None:
-        G = X.conj() @ X.T
-    if Gr is None:
-        Gr = Xr.conj() @ Xr.T
-    eye = jnp.eye(G.shape[-1], dtype=jnp.result_type(G, Gr))
-    val = jnp.linalg.det(eye + 2.0 * (G @ Gr) - G - Gr)
-    return jnp.maximum(val.real, 0.0)
-
-
-# ---------------------------------------------------------------------------
-# Shared D-dimensional contact + recoil LLP Fermi polaron kernels
-# ---------------------------------------------------------------------------
-
-
-def _llp_contact_energy(
-    state_or_Gamma,
-    k_vecs: Array,
-    K_vec: Array,
-    m: Array | float,
-    inv_M: Array | float,
-    g_over_vol: Array | float,
-) -> Array:
-    r"""Exact Wick energy $\langle H_{\mathrm{LLP}}\rangle$ in $D$ dimensions on `FermionGaussian` or $\Gamma$."""
-    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
-    if isinstance(state_or_Gamma, FermionGaussian):
-        G = state_or_Gamma.Gamma_f
-        rho = state_or_Gamma.density_matrix
-        n, D_corr = fermions.density_correlations(G)
-        Pf = k_vecs @ n
-        E_kin = jnp.sum((k2 / (2.0 * m)) * n)
-        E_int = g_over_vol * jnp.sum(rho).real
-        E_rec = 0.5 * inv_M * (
-            jnp.sum((K_vec - Pf) ** 2) + jnp.sum((k_vecs @ D_corr) * k_vecs)
+    def average(self, other: "MeanField") -> "MeanField":
+        """The mean of two mean fields, of twice the rank."""
+        return MeanField(
+            0.5 * (self.diagonal + other.diagonal),
+            jnp.concatenate([self.factors, other.factors], axis=-1),
+            0.5 * jnp.concatenate([self.weights, other.weights], axis=-1),
         )
-        return E_kin + E_int + E_rec
 
-    Gamma = jnp.asarray(state_or_Gamma)
-    n = jnp.diag(Gamma).real
-    Pf = k_vecs @ n
-    diag_e = k2 / (2.0 * m) + 0.5 * inv_M * k2 - inv_M * (K_vec @ k_vecs)
-    E_one = jnp.sum(diag_e * n) + g_over_vol * jnp.sum(Gamma).real
-    kdot = k_vecs.T @ k_vecs
-    E_ex = -0.5 * inv_M * jnp.sum(kdot * Gamma * Gamma.T).real
-    return E_one + E_ex + 0.5 * inv_M * (jnp.sum(Pf**2) + jnp.sum(K_vec**2))
+    def projected(self, X: Array) -> Array:
+        r"""The occupied block $X^\dagger h X$."""
+        WX = self.factors.conj().mT @ X
+        return X.conj().mT @ (self.diagonal[..., None] * X) + WX.conj().mT @ (self.weights[..., None] * WX)
 
-
-def _llp_contact_energy_orbitals(
-    X: Array,
-    k_vecs: Array,
-    K_vec: Array,
-    m: Array | float,
-    inv_M: Array | float,
-    g_over_vol: Array | float,
-) -> Array:
-    r"""$O(D N_{\mathrm{modes}} N_{\mathrm{occ}}^2)$ LLP energy on orthonormal orbitals $X$."""
-    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
-    n = jnp.sum((X.conj() * X).real, axis=1)
-    Pf = k_vecs @ n
-    sumX = jnp.sum(X, axis=0)
-    diag_e = k2 / (2.0 * m) + 0.5 * inv_M * k2 - inv_M * (K_vec @ k_vecs)
-    M_k = X.conj().mT @ (k_vecs[:, :, None] * X[None, :, :])
-    E_ex = -0.5 * inv_M * jnp.sum((M_k.conj() * M_k).real)
-    return (
-        jnp.sum(diag_e * n)
-        + g_over_vol * jnp.sum((sumX.conj() * sumX).real)
-        + E_ex
-        + 0.5 * inv_M * (jnp.sum(Pf**2) + jnp.sum(K_vec**2))
-    ).real
+    def cayley(self, dt: Array | float, X: Array) -> Array:
+        r"""The unitary step $(1 + \tfrac{i}{2} h\,\mathrm{d}t)^{-1} (1 - \tfrac{i}{2} h\,\mathrm{d}t) X$."""
+        return fermions.cayley_woodbury(self.diagonal, self.factors, self.weights, dt, X)
 
 
-def _llp_contact_hartree_fock(
-    Gamma: Array,
-    k_vecs: Array,
-    K_vec: Array,
-    m: Array | float,
-    inv_M: Array | float,
-    g_over_vol: Array | float,
-) -> Array:
-    r"""Mean-field matrix $h_{kk'} = \partial E / \partial \Gamma_{k'k}$ in $D$ dimensions."""
-    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
-    n = jnp.diag(Gamma).real
-    Pf = k_vecs @ n
-    diag = k2 / (2.0 * m) + 0.5 * inv_M * k2 + inv_M * ((Pf - K_vec) @ k_vecs)
-    kdot = k_vecs.T @ k_vecs
-    return jnp.diag(diag) + g_over_vol - inv_M * kdot * Gamma
+def residue(state, reference) -> Array:
+    r"""Quasiparticle weight or molecular residue $|\langle \mathrm{reference} | \mathrm{state} \rangle|^2$."""
+    return abs2(reference.overlap(state))
 
 
-def _llp_contact_preconditioner(
-    U: Array,
-    k_vecs: Array,
-    K_vec: Array,
-    m: Array | float,
-    inv_M: Array | float,
-    g_over_vol: Array | float,
-    floor: Array | float,
-    *,
-    shifted_diag: bool = True,
-):
-    """Canonical orbital scaling for a $D$-dimensional contact+recoil LLP polaron."""
-    k2 = jnp.sum(k_vecs * k_vecs, axis=0)
-    d_kin = 0.5 * (1.0 / m + inv_M) * k2
-    n = jnp.sum((U.conj() * U).real, axis=-1)
-    Pf = k_vecs @ n
-    sumU = jnp.sum(U, axis=-2)
-    diag_h = d_kin + inv_M * ((Pf - K_vec) @ k_vecs)
-    M_k = U.conj().mT @ (k_vecs[:, :, None] * U[None, :, :])
-    S = (
-        U.conj().mT @ (diag_h[:, None] * U)
-        + g_over_vol * jnp.outer(sumU.conj(), sumU)
-        - inv_M * jnp.sum(M_k @ M_k, axis=0)
-    )
-    return _orbital_scaling(diag_h if shifted_diag else d_kin, S, floor)
+# ---------------------------------------------------------------------------
+# Ground states
+# ---------------------------------------------------------------------------
 
 
-def _llp_orbital_energy(U: Array, H) -> Array:
-    return H.energy_orbitals(U)
+def _preconditioner(H, state) -> Callable:
+    r"""Scale displacements of the orbitals by the inverse root of their approximate curvature.
+
+    In the eigenbasis of the occupied block $X^\dagger h X$, moving orbital $j$ to mode $a$ costs about
+    $2 w (d_a - \epsilon_j)$, with the diagonal $d$ of the mean field and the multiplicity $w$. This holds
+    away from the Fermi surface; a lower bound of $0.7 E_F$ on the gap needs the fewest steps.
+    """
+
+    def scaling(X, field, weight):
+        energies, V = jnp.linalg.eigh(field.projected(X))
+        gap = jnp.maximum(field.diagonal[..., :, None] - energies[..., None, :], 0.7 * H.E_F)
+        scale = jax.lax.rsqrt(2.0 * weight * gap)
+        return lambda v: (v * scale) @ V.conj().mT
+
+    scalings = jax.tree.map(scaling, state, H.mean_field(state), H.multiplicity)
+    return lambda v: jax.tree.map(lambda v, scaling: scaling(v), v, scalings)
 
 
-@partial(jax.jit, static_argnames=("multistart", "shifted_diag"))
-def _solve_llp_contact(
-    H,
-    starts: Array,
-    tol: float,
-    max_iter: int,
-    floor: Array | float,
-    *,
-    multistart: bool = False,
-    shifted_diag: bool = True,
-) -> minimizers.SolveResult:
-    """Minimize a $D$-dimensional contact+recoil LLP polaron on the Grassmann manifold."""
+@jax.jit
+def _minimize(H, start, tol, max_steps) -> SolveResult:
     problem = minimizers.ManifoldProblem.from_manifold(
-        GrassmannManifold(), _llp_orbital_energy, H
+        GrassmannManifold(weights=H.multiplicity), H.energy
     )
     solver = minimizers.LBFGS(
-        gtol=2.0 * tol,
-        max_steps=max_iter,
-        preconditioner=lambda U: _llp_contact_preconditioner(
-            U, *H._llp_params(), floor, shifted_diag=shifted_diag
-        ),
+        gtol=2.0 * tol, max_steps=max_steps, preconditioner=partial(_preconditioner, H)
     )
-    if multistart:
-        return minimizers.minimize_multistart(problem, starts, solver)
-    return solver.minimize(problem, starts)
+    result = solver.minimize(problem, start)
+    return replace(result, residual=0.5 * result.residual)
 
+
+def ground_state(H, init=None, *, tol: float = 1e-9, max_steps: int = 1200) -> SolveResult:
+    r"""Slater determinant of lowest energy, found with preconditioned L-BFGS on the Grassmann manifold.
+
+    The minimization starts from the state `init`, which also fixes the number of fermions, or by default
+    from every state of `H.starts()`, of which the lowest result is returned. The `value` of the result is
+    the state, its `objective` the energy, and its `residual` the largest entry of $(1 - X X^\dagger) h X$,
+    which is at most `tol` once the solve has converged.
+    """
+    starts = H.starts() if init is None else (init,)
+    return solvers.lowest([_minimize(H, start, tol, max_steps).to_host() for start in starts])
+
+
+# ---------------------------------------------------------------------------
+# Collective modes
+# ---------------------------------------------------------------------------
+
+
+def _sector_frequencies(frames, fields, kernels, exchange, direct, max_empty) -> np.ndarray:
+    r"""Frequencies of the coupled particle–hole excitations of some channels.
+
+    Channel $i$ has the orbitals `frames[i]` and the mean field `fields[i]`. The recoil energy
+
+    $$
+    \tfrac{D}{2} \sum_\alpha \Big(\sum_i \mathrm{tr}\, K_\alpha P_i\Big)^2
+    - \tfrac{1}{2} \sum_{ij} C_{ij} \sum_\alpha \mathrm{tr}\, K_\alpha P_i K_\alpha P_j
+    $$
+
+    with the diagonal matrices $K_\alpha$ of `kernels`, $C$ = `exchange` and $D$ = `direct` couples the
+    excitations. For real orbitals the second-order energy is $x^{\mathsf{T}} M_+ x + y^{\mathsf{T}} M_- y$
+    in the real and imaginary parts of the amplitudes, and $\omega^2$ are the eigenvalues of $M_- M_+$.
+    """
+    occupied, empty, gaps = [], [], []
+    for X, h in zip(frames, fields, strict=True):
+        n_occ = X.shape[1]
+        basis = np.linalg.qr(X, mode="complete")[0]
+        (e_occ, U_occ), (e_emp, U_emp) = (
+            np.linalg.eigh(B.T @ h @ B) for B in (basis[:, :n_occ], basis[:, n_occ:])
+        )
+        occupied.append(basis[:, :n_occ] @ U_occ)
+        empty.append(basis[:, n_occ:] @ U_emp[:, :max_empty])
+        gaps.append((e_emp[:max_empty, None] - e_occ).ravel())
+
+    M_plus = np.diag(np.concatenate(gaps))
+    M_minus = M_plus.copy()
+    ends = np.cumsum([len(gap) for gap in gaps])
+    blocks = [slice(end - len(gap), end) for end, gap in zip(ends, gaps)]
+    for K in kernels:
+        for i, j in np.argwhere(exchange):
+            ee, eo = (empty[i].T @ (K[:, None] * U[j]) for U in (empty, occupied))
+            oe, oo = (occupied[i].T @ (K[:, None] * U[j]) for U in (empty, occupied))
+            ladder = np.kron(ee, oo)
+            crossed = np.einsum("ad,bc->abcd", eo, oe).reshape(ladder.shape)
+            M_plus[blocks[i], blocks[j]] -= exchange[i, j] * (ladder + crossed)
+            M_minus[blocks[i], blocks[j]] -= exchange[i, j] * (ladder - crossed)
+        if direct:
+            momentum = np.concatenate([(e.T @ (K[:, None] * o)).ravel() for e, o in zip(empty, occupied)])
+            M_plus += 2.0 * direct * np.outer(momentum, momentum)
+
+    try:
+        L = np.linalg.cholesky(M_minus)
+        squares = np.linalg.eigvalsh(L.T @ M_plus @ L)
+    except np.linalg.LinAlgError:  # a stationary state that is not a minimum
+        squares = np.linalg.eigvals(M_minus @ M_plus)
+    return np.sqrt(squares.astype(complex)).real
+
+
+def collective_modes(H, state, max_empty: int | None = None) -> np.ndarray:
+    r"""Frequencies of small oscillations about a stationary state with real orbitals, in ascending order.
+
+    These are the time-dependent Hartree–Fock modes (random-phase approximation) of `arXiv:2008.02416`,
+    Eq. (9), and `arXiv:2209.10998`, Eqs. (28)–(31). Every channel keeps the `max_empty` lowest empty
+    orbitals of the mean field, by default all. Only the real part of $\omega$ is returned, which is zero
+    for an unstable mode with $\omega^2 < 0$.
+    """
+    return np.sort(
+        np.concatenate([_sector_frequencies(*sector, max_empty) for sector in H.sectors(state)])
+    )
+
+
+# ---------------------------------------------------------------------------
+# Ramsey interferometry
+# ---------------------------------------------------------------------------
+
+
+class Ramsey(NamedTuple):
+    """Ramsey signal `S` at the times `t`, the final `state`, and the conservation errors of the run."""
+
+    t: np.ndarray
+    S: np.ndarray
+    state: Any
+    energy_drift: float
+    unitarity_error: float
+    observed: Any = None
+
+
+@partial(jax.jit, static_argnames=("n_steps", "n_fp"))
+def _evolve(H, start, substeps, observer, n_steps, n_fp):
+    def phase_rate(state):
+        r"""$E - \mathrm{tr}\,h P$, where $2\,\mathrm{tr}\,h P$ is the derivative of $E$ along $X$."""
+        energy, slope = jax.jvp(H.energy, (state,), (state,))
+        return energy - 0.5 * slope
+
+    def substep(carry, dt):
+        state, phase, rate = carry
+        field = H.mean_field(state)
+
+        def update(guess):
+            return jax.tree.map(
+                lambda X, h, g: h.average(g).cayley(dt, X), state, field, H.mean_field(guess)
+            )
+
+        state = dynamics.fixed_point_step(update, state, fixed_iters=n_fp + 1)
+        new_rate = phase_rate(state)
+        return (state, phase + 0.5 * dt * (rate + new_rate), new_rate), None
+
+    def step(carry, _):
+        return jax.lax.scan(substep, carry, substeps)[0]
+
+    def sample(carry):
+        state, phase, _ = carry
+        return phase, start.overlap(state), None if observer is None else observer(state)
+
+    rate = phase_rate(start)
+    (state, *_), samples = dynamics.record_steps(
+        step, (start, jnp.zeros_like(rate), rate), dynamics.strided(n_steps)[0], sample
+    )
+    drift = jnp.abs(H.energy(state) - H.energy(start))
+    defect = jax.tree.map(lambda X: X.conj().mT @ X - jnp.eye(X.shape[-1]), state)
+    return state, samples, drift, dynamics.max_abs(defect)
+
+
+def evolve_ramsey(
+    H,
+    state,
+    dt: float,
+    n_steps: int,
+    *,
+    E_ref: float | None = None,
+    order: int = 4,
+    n_fp: int = 6,
+    observer: Callable | None = None,
+) -> Ramsey:
+    r"""Ramsey signal $S(t) = e^{i E_{\mathrm{ref}} t} \langle \psi(0) | \psi(t) \rangle$ of the evolution under `H`.
+
+    The state is $e^{-i\theta}$ times the determinant of the orbitals $X$, which follow
+    $i\,\partial_t X = h X$, with $\dot\theta = E - \mathrm{tr}\,h P$ (`arXiv:2008.02416`, Eqs. 5 and 11).
+    A step is the implicit midpoint rule with the mean field of the averaged density, or for `order=4`
+    three of them in Yoshida's composition, and conserves the norm and the energy.
+
+    Parameters
+    ----------
+    state : SlaterKet or RadialSlater
+        Determinant at $t = 0$.
+    dt, n_steps : float, int
+        Time step and number of steps. The signal is recorded after every step.
+    E_ref : float, optional
+        Reference energy, by default the energy of `state` without the contact interaction.
+    order : {4, 2}, optional
+        Order of the integrator.
+    n_fp : int, optional
+        Number of corrections of the averaged density after the first guess.
+    observer : callable, optional
+        Function of the state whose value, any PyTree of arrays, is recorded with the signal. Pass its
+        array parameters through `jax.tree_util.Partial`, so that new values do not compile again.
+    """
+    if order not in (2, 4):
+        raise ValueError(f"order must be 2 or 4, got {order!r}.")
+    if observer is not None and not isinstance(observer, Partial):
+        observer = Partial(observer)
+    start = jax.tree.map(lambda X: X.astype(jnp.result_type(X, jnp.complex64)), state)
+    substeps = jnp.asarray(dynamics.yoshida4_weights(dt) if order == 4 else (dt,))
+    final, (phase, overlap, observed), drift, defect = _evolve(H, start, substeps, observer, n_steps, n_fp)
+    if E_ref is None:
+        E_ref = float(replace(H, g=0.0).energy(state))
+    t = dt * np.arange(n_steps + 1)
+    S = np.exp(-1j * (np.asarray(phase) - E_ref * t)) * np.asarray(overlap)
+    return Ramsey(t, S, final, float(drift), float(defect), observed)
