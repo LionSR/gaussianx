@@ -459,15 +459,15 @@ def test_invalid_supports_and_shapes_raise():
             SpinSymmetricControlLayer(
                 n_sites=4, control_sites=(0, 1), target_sites=(2, 3), control_mode="invalid"
             )
-        with pytest.raises(ValueError, match="B_k must have trailing shape"):
+        with pytest.raises(ValueError, match="B_k must have shape"):
             SpinSymmetricControlLayer(
                 B_k=jnp.zeros((2, 3, 3)), n_sites=4, control_sites=(0, 1), target_sites=(2, 3)
-            ).target_rotation_matrix(jnp.array([1, 0]))
-        with pytest.raises(ValueError, match="B_0 must have trailing shape"):
+            ).rotation_matrix(jnp.array([1, 0]))
+        with pytest.raises(ValueError, match="B_0 must have shape"):
             SpinSymmetricControlLayer(
                 B_0=jnp.zeros((3, 3)), n_sites=4, control_sites=(0, 1), target_sites=(2, 3)
-            ).target_rotation_matrix(jnp.array([1, 0]))
-        with pytest.raises(ValueError, match="chi_1 must have trailing axis"):
+            ).rotation_matrix(jnp.array([1, 0]))
+        with pytest.raises(ValueError, match="chi_1 must have shape"):
             SpinSymmetricControlLayer(
                 chi_1=jnp.zeros((3,)), n_sites=4, control_sites=(0, 1), target_sites=(2, 3)
             ).phase_from_control(jnp.array([1, 0]), jnp.array([0, 1]))

@@ -23,11 +23,11 @@ from gaussianx.vqs import CollinearGeminals
 
 if __package__:
     from . import kraus_data as kd
-    from .charge_sectors import occupied
+    from .reproduce_1305_4577 import occupied
     from .population_bounds import lower, upper
 else:
     import kraus_data as kd
-    from charge_sectors import occupied
+    from reproduce_1305_4577 import occupied
     from population_bounds import lower, upper
 
 OUT = Path(__file__).resolve().parent

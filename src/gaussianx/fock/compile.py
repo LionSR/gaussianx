@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any
 
 import jax
@@ -95,31 +94,9 @@ def _absorb_i(coeff: Array, n_imag: np.ndarray) -> Array:
     return coeff * phases[n_imag % 4]
 
 
-@lru_cache(maxsize=32)
-def _prefix_parity(n_before: int) -> np.ndarray:
-    r"""Return $(-1)^{\mathrm{popcount}(a)}$ for $a = 0, \dots, 2^{n_{\mathrm{before}}} - 1$ as NumPy array."""
-    return 1.0 - 2.0 * (np.bitwise_count(np.arange(1 << n_before)) & 1)
-
-
 # ---------------------------------------------------------------------------
 # Matrix-free primitive actions on canonical Fock spaces
 # ---------------------------------------------------------------------------
-
-
-def _fermion_full_apply_c(psi: Array, m: int, n_modes: int) -> Array:
-    """Apply canonical MSB annihilation $c_m$ to flat `(2**N,)` vector in $O(2^N)$."""
-    x = psi.reshape(1 << m, 2, 1 << (n_modes - 1 - m))
-    sgn = jnp.asarray(_prefix_parity(m), dtype=psi.dtype)
-    z = jnp.zeros_like(x[:, 0, :])
-    return jnp.stack((sgn[:, None] * x[:, 1, :], z), axis=1).reshape(-1)
-
-
-def _fermion_full_apply_cd(psi: Array, m: int, n_modes: int) -> Array:
-    r"""Apply canonical MSB creation $c_m^\dagger$ to flat `(2**N,)` vector in $O(2^N)$."""
-    x = psi.reshape(1 << m, 2, 1 << (n_modes - 1 - m))
-    sgn = jnp.asarray(_prefix_parity(m), dtype=psi.dtype)
-    z = jnp.zeros_like(x[:, 0, :])
-    return jnp.stack((z, sgn[:, None] * x[:, 0, :]), axis=1).reshape(-1)
 
 
 def _boson_apply_x(psi: Array, m: int, space: BosonFock) -> Array:
@@ -497,7 +474,7 @@ def _fermion_expand_spin_hopping(M: Array, n_modes: int, spinful: bool) -> Array
     )
 
 
-def _fermion_hop_matvec_full(M: Array, n_modes: int) -> Callable[[Array], Array]:
+def _fermion_hop_matvec_full(M: Array, space: FermionFock) -> Callable[[Array], Array]:
     r"""Apply $\sum_{ij} M_{ij} c_i^\dagger c_j$ on full $2^N$ space in $O(N^2 2^N)$."""
     M_arr = jnp.asarray(M)
 
@@ -505,13 +482,11 @@ def _fermion_hop_matvec_full(M: Array, n_modes: int) -> Callable[[Array], Array]
         dtype = jnp.result_type(psi, M_arr)
         psi_c = psi.astype(dtype)
         M_c = M_arr.astype(dtype)
-        c_psi = jnp.stack(
-            [_fermion_full_apply_c(psi_c, j, n_modes) for j in range(n_modes)], axis=0
-        )  # (N, D)
+        c_psi = jnp.stack([space.apply_c(psi_c, j) for j in range(space.n_modes)])  # (N, D)
         mc = M_c @ c_psi  # (N, D)
         out = jnp.zeros_like(psi_c)
-        for i in range(n_modes):
-            out = out + _fermion_full_apply_cd(mc[i], i, n_modes)
+        for i in range(space.n_modes):
+            out = out + space.apply_cd(mc[i], i)
         return out
 
     return matvec
@@ -597,8 +572,7 @@ def _filter_hop_table(
 def _fermion_single_epq(space: FermionFock, p: int, q: int) -> Callable[[Array], Array]:
     r"""Return matrix-free action of single bilinear $c_p^\dagger c_q$ on `FermionFock`."""
     if space.is_full:
-        n = space.n_modes
-        return lambda psi: _fermion_full_apply_cd(_fermion_full_apply_c(psi, q, n), p, n)
+        return lambda psi: space.apply_cd(space.apply_c(psi, q), p)
     if space.is_spin_sector:
         sp = space.as_spin_sector()
         n_s = sp.n_sites
@@ -659,7 +633,7 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             base = _fermion_hop_matvec_spin_sector(word.coeff, space.as_spin_sector())
         else:
             M = _fermion_expand_spin_hopping(word.coeff, n, space.spinful or (n % 2 == 0))
-            base = _fermion_hop_matvec_full(M, n) if space.is_full else _fermion_hop_matvec_fixed_k(M, space)
+            base = _fermion_hop_matvec_full(M, space) if space.is_full else _fermion_hop_matvec_fixed_k(M, space)
         return lambda psi: _apply_occupation_twist_left(base(psi), word.twist, occ)
 
     if kind == "fermion_hopping_twisted_matrix":
@@ -671,10 +645,10 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         if space.is_full:
             def mv_tw_full(psi: Array) -> Array:
                 psi_c = psi.astype(cdtype)
-                c_psi = [_fermion_full_apply_c(psi_c, j, n) for j in range(n)]
+                c_psi = [space.apply_c(psi_c, j) for j in range(n)]
                 out = jnp.zeros_like(psi_c)
                 for i, j in hops:
-                    term = _fermion_full_apply_cd(c_psi[j], int(i), n)
+                    term = space.apply_cd(c_psi[j], int(i))
                     ph = jnp.exp(1j * (occ @ tw[i, j])).astype(cdtype)
                     out = out + M_c[i, j] * ph * term
                 return out
@@ -743,14 +717,14 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
             dtype = jnp.result_type(psi, Delta)
             psi_c = psi.astype(dtype)
             D_c = Delta.astype(dtype)
-            cd_psi = jnp.stack([_fermion_full_apply_cd(psi_c, j, n) for j in range(n)], axis=0)
-            c_psi = jnp.stack([_fermion_full_apply_c(psi_c, i, n) for i in range(n)], axis=0)
+            cd_psi = jnp.stack([space.apply_cd(psi_c, j) for j in range(n)], axis=0)
+            c_psi = jnp.stack([space.apply_c(psi_c, i) for i in range(n)], axis=0)
             d_cd = D_c @ cd_psi  # sum_j Delta_{ij} c_j† |psi>
             dc_c = D_c.conj().T @ c_psi  # sum_i Delta_{ij}^* c_i |psi>
             out = jnp.zeros_like(psi_c)
             for i in range(n):
-                out = out + 0.5 * _fermion_full_apply_cd(d_cd[i], i, n)
-                out = out + 0.5 * _fermion_full_apply_c(dc_c[i], i, n)
+                out = out + 0.5 * space.apply_cd(d_cd[i], i)
+                out = out + 0.5 * space.apply_c(dc_c[i], i)
             return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_pair
@@ -786,15 +760,15 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
         def mv_nambu(psi: Array) -> Array:
             dtype = jnp.result_type(psi, h_f)
             psi_c = psi.astype(dtype)
-            c_psi = jnp.stack([_fermion_full_apply_c(psi_c, j, n) for j in range(n)], axis=0)
-            cd_psi = jnp.stack([_fermion_full_apply_cd(psi_c, j, n) for j in range(n)], axis=0)
+            c_psi = jnp.stack([space.apply_c(psi_c, j) for j in range(n)], axis=0)
+            cd_psi = jnp.stack([space.apply_cd(psi_c, j) for j in range(n)], axis=0)
             out = const_shift.astype(dtype) * psi_c
             m_hop = h_eff.astype(dtype) @ c_psi
             m_cdcd = (0.5 * h12).astype(dtype) @ cd_psi
             m_cc = (0.5 * h21).astype(dtype) @ c_psi
             for i in range(n):
-                out = out + _fermion_full_apply_cd(m_hop[i] + m_cdcd[i], i, n)
-                out = out + _fermion_full_apply_c(m_cc[i], i, n)
+                out = out + space.apply_cd(m_hop[i] + m_cdcd[i], i)
+                out = out + space.apply_c(m_cc[i], i)
             return _apply_occupation_twist_left(out, word.twist, occ)
 
         return mv_nambu
@@ -874,11 +848,11 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                 dtype = jnp.result_type(psi, V)
                 psi_c = psi.astype(dtype)
                 V_c = V.astype(dtype)
-                c_psi = [_fermion_full_apply_c(psi_c, k, n) for k in range(n)]
+                c_psi = [space.apply_c(psi_c, k) for k in range(n)]
                 # Pair annihilations c_l c_k |psi> (shape (N, N, D))
                 cc = jnp.stack(
                     [
-                        jnp.stack([_fermion_full_apply_c(c_psi[k], l_i, n) for l_i in range(n)], axis=0)
+                        jnp.stack([space.apply_c(c_psi[k], l_i) for l_i in range(n)], axis=0)
                         for k in range(n)
                     ],
                     axis=1,
@@ -889,8 +863,8 @@ def _compile_fermion_word(word: OperatorWord, space: FermionFock) -> Callable[[A
                 for i in range(n):
                     tmp_i = jnp.zeros_like(psi_c)
                     for j in range(n):
-                        tmp_i = tmp_i + _fermion_full_apply_cd(W[i, j], j, n)
-                    out = out + _fermion_full_apply_cd(tmp_i, i, n)
+                        tmp_i = tmp_i + space.apply_cd(W[i, j], j)
+                    out = out + space.apply_cd(tmp_i, i)
                 return _apply_occupation_twist_left(out, word.twist, occ)
 
             return mv_2b_full
@@ -1335,7 +1309,7 @@ def _compile_effective_hubbard(
             [[t_off, jnp.zeros_like(t_off)], [jnp.zeros_like(t_off), t_off]]
         )
         hop_mv = (
-            _fermion_hop_matvec_full(t_block, 2 * n_s)
+            _fermion_hop_matvec_full(t_block, space)
             if space.is_full
             else _fermion_hop_matvec_fixed_k(t_block, space)
         )
@@ -1356,11 +1330,7 @@ def _compile_effective_hubbard(
             for spin_off in (0, n_s):
                 for i, j in hops:
                     ph = jnp.exp(1j * (n_tot_omega[:, i] - n_tot_omega[:, j])).astype(cdtype)
-                    term = _fermion_full_apply_cd(
-                        _fermion_full_apply_c(ph * psi_c, spin_off + j, 2 * n_s),
-                        spin_off + i,
-                        2 * n_s,
-                    )
+                    term = space.apply_cd(space.apply_c(ph * psi_c, spin_off + j), spin_off + i)
                     out = out + t_c[i, j] * term
             return out
 

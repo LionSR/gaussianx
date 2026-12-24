@@ -1,9 +1,7 @@
 r"""Continuum Lee–Low–Pines Bose polaron, Efimov clusters, and beyond-Bogoliubov phase diagrams.
 
 Implements reusable spherical-wave Gaussian-state solvers, finite-range beyond-Bogoliubov
-models (`CS` / `GS` / `0–1–2 DE`), zero-density tangent-space verification
-($T_0\mathcal{M}_{\mathrm{GS}} = \mathcal{H}_1 \oplus \mathcal{H}_2$), and analytical
-Landau models for:
+models (`CS` / `GS` / `0–1–2 DE`), and analytical Landau models for:
 
 - Christianen, Cirac & Schmidt, *From Efimov physics to the Bose polaron using Gaussian states*,
   *Phys. Rev. A* **105**, 053302 (2022), [`arXiv:2108.03175`](https://arxiv.org/abs/2108.03175).
@@ -15,8 +13,7 @@ Submodules:
 - `spherical`: `SphericalMomentumGrid`, `SphericalBosePolaron`, Efimov trimers, vacuum clusters,
   and LLP polaron solvers (`2108.03175`).
 - `landau`: `gaussian_repulsion_mU` and the analytical `LandauBosePolaron` model (`2306.09075` Sec. 6).
-- `beyond_bogoliubov`: finite-range `BeyondBogoliubovBosePolaron` (`CS` / `GS` / `DE`) and
-  zero-density tangent-space equivalence (`2306.09075`).
+- `beyond_bogoliubov`: finite-range `BeyondBogoliubovBosePolaron` (`CS` / `GS` / `DE`, `2306.09075`).
 - `quench_dynamics`: `BosePolaronQuenchModel`, coherent-state and single-excitation interaction
   quenches and bound states of Bogoliubov excitations (`1604.06469`).
 
@@ -28,8 +25,6 @@ from ._numerov import gaussian_scattering_length
 from .beyond_bogoliubov import (
     BeyondBogoliubovBosePolaron,
     gaussian_attraction_mug,
-    spherical_bessel_j,
-    verify_zero_density_tangent_equivalence,
 )
 from .landau import (
     LandauBosePolaron,
@@ -77,7 +72,5 @@ __all__ = [
     "solve_bose_polaron",
     "solve_vacuum_cluster",
     "spherical",
-    "spherical_bessel_j",
     "vacuum_cluster_critical_a",
-    "verify_zero_density_tangent_equivalence",
 ]

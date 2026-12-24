@@ -37,7 +37,7 @@ from ...results import SolveResult
 from ...transformations.parity import SpinParityDecoupling
 from ...vqs import FermionGaussian
 from ...vqs._base import EnergyState, fermion_field
-from ._common import SpinCorrelations, _parity_spin_yz
+from ._common import SpinCorrelations, _double_occupancy, _exchange_correlations, _site_moments
 from .seeds import _bcs_even_and_singlet_states
 
 
@@ -344,14 +344,6 @@ class D4BlockFermionState(EnergyState):
 # ---------------------------------------------------------------------------
 
 
-def _site_moments(G: Array) -> tuple[Array, Array, Array, Array]:
-    r"""Diagonals of $\langle n_\downarrow \rangle$, $\langle n_\uparrow \rangle$, $\langle c_\uparrow^\dagger c_\downarrow \rangle$, and $\langle c_\uparrow^\dagger c_\downarrow^\dagger \rangle$ of a block."""
-    m = G.shape[-1] // 4
-    rho = G[2 * m :, 2 * m :]
-    blocks = (rho[:m, :m], rho[m:, m:], rho[m:, :m], G[3 * m :, :m])
-    return tuple(jnp.diagonal(x) for x in blocks)
-
-
 def _twist_product(blocks: tuple[Array, ...], multiplicities: tuple[float, ...]) -> Array:
     r"""$\langle e^{i\pi S^z} \rangle$ of the given irrep blocks with all their copies."""
     product = 1.0
@@ -436,27 +428,22 @@ class D4SCKondoHamiltonian:
                 h * (G[2 * m : 3 * m, 2 * m : 3 * m] + G[3 * m :, 3 * m :])
             )
 
-        n_dn, n_up, exchange, pair = map(self._orbit_average, zip(*map(_site_moments, blocks)))
-        double = jnp.real(jnp.conj(pair) * pair)
-        if not self.bcs_only:
-            double = double + n_up * n_dn - jnp.real(jnp.conj(exchange) * exchange)
+        moments = map(self._orbit_average, zip(*map(_site_moments, blocks)))
+        double = _double_occupancy(*moments, pairing_only=self.bcs_only)
         E_hubb = -self.U_attr * jnp.sum(self.w_orb * double)
 
         # The impurity sits at orbit 0, the first basis vector of the A1 block.
         m1 = self.h_blocks[0].shape[0]
-        rho1 = blocks[0][2 * m1 :, 2 * m1 :]
-        E_Sx = 0.25 * s * self.J * (rho1[m1, 0] + rho1[0, m1])
-
+        contact = jnp.array([0, m1])
         others = _twist_product(blocks[1:], self.multiplicities[1:])
-        p_plus, plus, p_minus, minus = _twisted_tables(blocks[0], jnp.array([0, m1]))
-        parity, table = (
+        p_plus, plus, p_minus, minus = _twisted_tables(blocks[0], contact)
+        parity, twisted = (
             self.unitary.global_parity(others * a, jnp.conj(others) * b)
             for a, b in ((p_plus, p_minus), (plus, minus))
         )
-        E_PSy = 0.25 * self.J * (-table[1, 0] + table[0, 1])
-        E_PSz = 0.25 * s * self.J * (table[1, 1] - table[0, 0])
-        E_Phz = -0.5 * s * self.hz * parity
-        return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz + E_Phz)
+        plain = blocks[0][2 * m1 + contact][:, 2 * m1 + contact]
+        E_kondo = self.J * jnp.sum(_exchange_correlations(plain, twisted, s))
+        return jnp.real(E_kin + E_hubb + E_kondo - 0.5 * s * self.hz * parity)
 
     def impurity_mz(self, state: D4BlockFermionState) -> Array:
         r"""Exact impurity magnetization $\langle \sigma^z_{\mathrm{imp}} \rangle = \sigma^x_{\mathrm{imp}} \langle P_{\mathrm{bath}} \rangle$."""
@@ -484,14 +471,10 @@ class D4SCKondoHamiltonian:
             for G, mult in zip(state.blocks, self.multiplicities, strict=True)
         )
 
-    def pair_amplitudes(self, state: D4BlockFermionState) -> Array:
-        r"""Per-orbit local pairing amplitude $\langle c_{o,\downarrow} c_{o,\uparrow} \rangle$ of shape `(n_orb,)`."""
-        _, _, _, pair = zip(*map(_site_moments, state.blocks))
-        return jnp.conj(self._orbit_average(pair))
-
     def pairing_profile(self, state: D4BlockFermionState) -> Array:
         r"""Per-orbit self-consistent local SC order parameter $\Delta_o = U_{\mathrm{attr}} \langle c_{o,\downarrow} c_{o,\uparrow} \rangle$."""
-        return self.U_attr * self.pair_amplitudes(state)
+        _, _, _, pair = zip(*map(_site_moments, state.blocks))
+        return self.U_attr * jnp.conj(self._orbit_average(pair))
 
     def spin_correlations(self, state: D4BlockFermionState) -> SpinCorrelations:
         r"""Exact per-orbit site spin correlations $\chi^\gamma_o = \langle \sigma^\gamma_{\mathrm{imp}} \sigma^\gamma_{l \in o} \rangle / 4$.
@@ -500,22 +483,21 @@ class D4SCKondoHamiltonian:
         (per-site value on each $D_4$ orbit, liftable to `(L, L)` via `H.geometry.orbit_to_grid`)
         and `sum_chi = sum(w_orb * chi)` is the exact full-lattice sum $\sum_{l=1}^{L^2} \chi_l$.
         """
-        s, multiplicities = self.sigma_x_imp, self.multiplicities
-        _, _, exchange, _ = zip(*map(_site_moments, state.blocks))
-        chi_x = 0.5 * s * jnp.real(self._orbit_average(exchange))
-
+        multiplicities = self.multiplicities
         twists = [_twisted_tables(G) for G in state.blocks]
         components = []
-        for k, (_, plus, _, minus) in enumerate(twists):
+        for k, (G, (_, plus, _, minus)) in enumerate(zip(state.blocks, twists, strict=True)):
             # Twist of all other irrep copies, among them the second copy of `Ex` for `Ex` itself.
             others = math.prod(
                 p ** (int(mult) - (j == k))
                 for j, (mult, (p, *_)) in enumerate(zip(multiplicities, twists, strict=True))
             )
-            table = self.unitary.global_parity(others * plus, jnp.conj(others) * minus)
-            components.append(_parity_spin_yz(table, s))
-        chi_y, chi_z = map(self._orbit_average, zip(*components))
-        return SpinCorrelations.from_components(chi_x, chi_y, chi_z, weights=self.w_orb)
+            twisted = self.unitary.global_parity(others * plus, jnp.conj(others) * minus)
+            n = G.shape[-1] // 2
+            chi = _exchange_correlations(G[n:, n:], twisted, self.sigma_x_imp)
+            components.append(jnp.linalg.diagonal(chi).real)
+        chi_xyz = map(self._orbit_average, zip(*components))
+        return SpinCorrelations.from_components(*chi_xyz, weights=self.w_orb)
 
 
 # ---------------------------------------------------------------------------

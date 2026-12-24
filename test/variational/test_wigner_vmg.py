@@ -1,7 +1,9 @@
-"""Tests for Layer-0 wigner primitives, Layer-1 WignerGaussianSum, and Layer-4 wigner_vmg."""
+"""Tests for Layer-0 wigner primitives, Layer-1 WignerGaussianSum, and Layer-4 wigner_vmg and bosonic_codes."""
 
 from __future__ import annotations
 
+from copy import replace
+from functools import partial
 import math
 
 import jax
@@ -10,6 +12,7 @@ import numpy as np
 import pytest
 
 from gaussianx.gaussian import wigner
+from gaussianx.models import bosonic_codes
 from gaussianx.models.wigner_vmg import (
     KerrLatticeSpec,
     evolve_wigner_vmg,
@@ -143,16 +146,61 @@ def test_wigner_lindblad_matches_fock_ed_machine_precision():
         assert abs(v2_b - ref2) < 1e-11
         assert abs(v2_d - ref2) < 1e-11
 
+        # One-body density matrix and parity of the first two-mode state
+        observables = wigner.wigner_observables(jnp.ones(1), muA[None], jnp.zeros((1, 4)), SA_b[None], block_diag=True)
+        g1 = [[np.trace(rA @ x.conj().T @ y) for y in (a1, a2m)] for x in (a1, a2m)]
+        np.testing.assert_allclose(observables["g1"], g1, atol=1e-13)
+        signs = (-1.0) ** np.add.outer(np.arange(n2), np.arange(n2)).ravel()
+        np.testing.assert_allclose(observables["parity"], np.diag(rA).real @ signs, atol=1e-13)
+
 
 def test_loss_channel_keeps_the_vacuum_covariance():
     """Pure loss rescales the mean by sqrt(eta) and leaves the vacuum covariance I/2 unchanged."""
     with jax.enable_x64():
-        eta_tr = 0.7
-        X = math.sqrt(eta_tr) * jnp.eye(2)
-        Y = 0.5 * (1.0 - eta_tr) * jnp.eye(2)
-        mu_out, S_out = wigner.gaussian_cptp_channel(jnp.array([1.0, -0.5]), 0.5 * jnp.eye(2), X, Y)
-        assert np.allclose(np.asarray(mu_out), math.sqrt(eta_tr) * np.array([1.0, -0.5]), atol=1e-14)
-        assert np.allclose(np.asarray(S_out), 0.5 * np.eye(2), atol=1e-14)
+        mu, S = wigner.gaussian_cptp_channel(jnp.array([1.0, -0.5]), 0.5 * jnp.eye(2), *wigner.loss_channel(0.7))
+        np.testing.assert_allclose(mu, math.sqrt(0.7) * np.array([1.0, -0.5]), atol=1e-14)
+        np.testing.assert_allclose(S, 0.5 * np.eye(2), atol=1e-14)
+
+
+def test_measurement_based_gates():
+    """Strongly squeezed ancillas without loss give the ideal gates, and lossy gates are completely positive."""
+    with jax.enable_x64():
+        for s in (1.0, -0.6):
+            for (X, Y), ideal in (
+                (bosonic_codes.realistic_pgate_cptp(s, 12.0), wigner.phase_gate_symplectic(s)),
+                (bosonic_codes.realistic_cz_cptp(12.0, 1.0, 1.0, s), wigner.cz_symplectic(s)),
+            ):
+                np.testing.assert_allclose(X, ideal, atol=1e-14)
+                np.testing.assert_allclose(Y, 0.0, atol=1e-10)
+        for X, Y in (
+            bosonic_codes.realistic_pgate_cptp(1.0, 1.0, eta_init=0.9, eta_bs=0.95, eta_det=0.97),
+            bosonic_codes.realistic_cz_cptp(1.0, 0.95, 0.97),
+        ):
+            omega = np.kron(np.eye(len(X) // 2), [[0.0, 1.0], [-1.0, 0.0]])
+            assert np.linalg.eigvalsh(Y + 0.5j * (omega - X @ omega @ X.T)).min() > 0.0
+
+
+def test_magic_state_injection_applies_a_t_gate():
+    """Teleporting a T state of 13 dB onto |+> gives the logical X, Y and Z outcomes of T|+>."""
+    with jax.enable_x64():
+        delta, no_noise = math.sqrt(0.05), np.zeros((2, 2))
+        plus, magic = (
+            wigner.gkp_lcg_params(delta, theta=0.5 * math.pi, phi=phi, weight_tol=1e-3) for phi in (0.0, -0.25 * math.pi)
+        )
+        fourier = wigner.rotation_symplectic(0.5 * math.pi)
+        c, mu, S = wigner.lcg_kron(*plus, magic[0], *wigner.gaussian_cptp_channel(*magic[1:], fourier, no_noise))
+        mu, S = wigner.gaussian_cptp_channel(mu, S, wigner.cz_symplectic(1.0), np.zeros((4, 4)))
+        kept = np.array([0, 1, 3])
+        c, mu, _ = wigner.lcg_compress(c, mu[:, kept], S[np.ix_(kept, kept)], tol=1e-12, relative=False)
+        readout = bosonic_codes.gkp_tgate_pauli_readout(c, mu, S, key=jax.random.PRNGKey(0), n_shots=100)
+        aligned = math.cos(math.pi / 8.0) ** 2
+        for name, ideal, tolerance in (
+            ("X", aligned, 2e-3),
+            ("Z", 0.5, 2e-3),
+            ("Ym", 1.0 - aligned, 2e-3),
+            ("Yp", 1.0 - aligned, 2e-2),
+        ):
+            assert abs(readout[f"{name}_mean"] - ideal) < tolerance, name
 
 
 @pytest.mark.slow
@@ -213,72 +261,59 @@ def test_relative_regularization_scales_with_the_metric():
             np.testing.assert_allclose(a, b, atol=1e-12)
 
 
-def test_wigner_complex_weights_and_shared_cov_fast_path():
-    """Verify complex weights and shared-cov fast path match per-component eval under jit/vmap."""
+def test_velocity_derivative_matches_finite_differences():
+    """The force contains the state twice, and its derivative needs both dependences; the Kerr rate `U` is traced too."""
+    with jax.enable_x64():
+        spec = KerrLatticeSpec(n_modes=1, U=0.2, Delta=0.1, G=0.3 + 0.3j, gamma=1.0, eta=0.4)
+        state = WignerGaussianSum.from_vacuum_spectators(
+            1, 2, cov_kind="squeezed_cartesian", even_parity=True, spectator_weight=0.2, seed=4
+        )
+
+        @jax.jit
+        def velocity(theta, U):
+            return vmg_tdvp_rhs(state.unpack_per_component(theta), replace(spec, U=U), reg=1e-3)
+
+        theta, h = state.pack_per_component(), 1e-5
+        step = h * jnp.asarray(np.random.default_rng(0).normal(size=theta.shape))
+        _, change = jax.jvp(velocity, (theta, spec.U), (step, h))
+        difference = 0.5 * (velocity(theta + step, spec.U + h) - velocity(theta - step, spec.U - h))
+        np.testing.assert_allclose(change, difference, rtol=1e-6, atol=1e-6 * h)
+
+
+def test_dense_and_squeezed_covariances_give_the_same_force():
+    """`cov_kind="dense"` stores the covariances themselves, not factors of them."""
+    with jax.enable_x64():
+        spec = KerrLatticeSpec.nonlocal_ring(3, U=0.5, G=0.4, kappa=0.3)
+        squeezed = WignerGaussianSum.from_vacuum_spectators(3, 2, cov_kind="squeezed", spectator_weight=0.2, seed=4)
+        dense = replace(squeezed, cov_params=wigner.blocks_to_dense(squeezed.covariances()), cov_kind="dense")
+        centers = slice(None), slice(1 + 2 * 6)
+        forces = [
+            vmg_metric_and_force(state, spec)[1].reshape(state.pack_per_component().shape)[centers]
+            for state in (squeezed, dense)
+        ]
+        np.testing.assert_allclose(*forces, rtol=1e-12, atol=1e-13)
+
+
+@pytest.mark.parametrize("block_diag", [False, True])
+def test_shared_covariance_equals_equal_covariances(block_diag):
+    """One covariance for all components gives the values and moments of the same covariance for each of them."""
     with jax.enable_x64():
         rng = np.random.default_rng(101)
-        M = 2
-        n_g = 7
-        d = 2 * M
-        c_half = rng.normal(size=n_g) + 1j * rng.normal(size=n_g)
-        c_cplx = jnp.asarray(np.concatenate([c_half, np.conj(c_half)]), dtype=jnp.complex128)
-        mu_half = rng.normal(size=(n_g, d)) + 1j * rng.normal(size=(n_g, d))
-        mu_cplx = jnp.asarray(np.concatenate([mu_half, np.conj(mu_half)], axis=0), dtype=jnp.complex128)
-        a_re, b_im = jnp.real(mu_cplx), jnp.imag(mu_cplx)
-        A = rng.normal(size=(d, d))
-        Sigma_shared = jnp.asarray(0.5 * np.eye(d) + 0.1 * (A @ A.T), dtype=jnp.float64)
-        Sigma_batch = jnp.broadcast_to(Sigma_shared[None, :, :], (2 * n_g, d, d))
-        xi = jnp.asarray(rng.normal(size=(19, d)), dtype=jnp.float64)
-
+        c = rng.normal(size=7) + 1j * rng.normal(size=7)
+        alpha, beta = rng.normal(size=(2, 7, 4))
+        xi = rng.normal(size=(19, 4))
+        shared = wigner.squeezed_covariance_blocks(jnp.array([0.25, 0.4]), jnp.array([0.3, -0.7]))
+        if not block_diag:
+            A = rng.normal(size=(4, 4))
+            shared = wigner.blocks_to_dense(shared) + 0.1 * (A @ A.T)
+        each = jnp.broadcast_to(shared, (7, *shared.shape))
+        same = partial(np.testing.assert_allclose, rtol=1e-13, atol=1e-13)
         for even_parity in (False, True):
-            w_shared = jax.jit(
-                lambda x: wigner.wigner_eval(x, c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
-            )(xi)
-            w_batch = wigner.wigner_eval(xi, c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity)
-            w_explicit = wigner.wigner_eval(
-                xi, c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity, shared_cov=True
-            )
-            np.testing.assert_allclose(w_shared, w_batch, rtol=1e-13, atol=1e-13)
-            np.testing.assert_allclose(w_explicit, w_batch, rtol=1e-13, atol=1e-13)
-
-            # Verify vmap over query points
-            w_vmap = jax.vmap(
-                lambda x1: wigner.wigner_eval(x1, c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
-            )(xi)
-            np.testing.assert_allclose(w_vmap, w_batch, rtol=1e-13, atol=1e-13)
-
-            obs_shared = wigner.wigner_observables(c_cplx, a_re, b_im, Sigma_shared, even_parity=even_parity)
-            obs_batch = wigner.wigner_observables(c_cplx, a_re, b_im, Sigma_batch, even_parity=even_parity)
-            for k in obs_batch:
-                np.testing.assert_allclose(obs_shared[k], obs_batch[k], rtol=1e-13, atol=1e-13)
-
-        # Shared block-diagonal covariance (M, 2, 2) vs (N_G, M, 2, 2)
-        S_blk = wigner.squeezed_covariance_blocks(jnp.array([0.25, 0.4]), jnp.array([0.3, -0.7]))
-        S_blk_batch = jnp.broadcast_to(S_blk[None, :, :, :], (2 * n_g, M, 2, 2))
-        w_blk_s = wigner.wigner_eval(xi, c_cplx, a_re, b_im, S_blk, block_diag=True)
-        w_blk_b = wigner.wigner_eval(xi, c_cplx, a_re, b_im, S_blk_batch, block_diag=True)
-        np.testing.assert_allclose(w_blk_s, w_blk_b, rtol=1e-13, atol=1e-13)
-
-        # WignerGaussianSum cov_kind="shared" vs "dense"
-        st_shared = WignerGaussianSum(
-            c=c_cplx,
-            alpha=a_re,
-            beta=b_im,
-            cov_params=Sigma_shared,
-            cov_kind="shared",
-            even_parity=False,
-        )
-        st_dense = WignerGaussianSum(
-            c=c_cplx,
-            alpha=a_re,
-            beta=b_im,
-            cov_params=Sigma_batch,
-            cov_kind="dense",
-            even_parity=False,
-        )
-        assert st_shared.is_shared_cov
-        assert not st_dense.is_shared_cov
-        np.testing.assert_allclose(st_shared.eval(xi), st_dense.eval(xi), rtol=1e-13, atol=1e-13)
+            options = {"block_diag": block_diag, "even_parity": even_parity}
+            values, moments = (partial(f, **options) for f in (wigner.wigner_eval, wigner.wigner_observables))
+            same(values(xi, c, alpha, beta, shared), values(xi, c, alpha, beta, each))
+            same(values(xi[0], c, alpha, beta, shared), values(xi, c, alpha, beta, each)[0])
+            jax.tree.map(same, moments(c, alpha, beta, shared), moments(c, alpha, beta, each))
 
 
 def test_wigner_lcg_kron_prune_compress():
@@ -292,7 +327,6 @@ def test_wigner_lcg_kron_prune_compress():
 
         # Shared x Shared preserves cov_kind="shared"
         prod_ss = cat_a.kron(cat_b)
-        prod_ss_cls = WignerGaussianSum.kron(cat_a, cat_b)
         assert prod_ss.is_shared_cov
         assert prod_ss.n_modes == 2
         assert prod_ss.n_gaussians == cat_a.n_gaussians * cat_b.n_gaussians
@@ -304,7 +338,6 @@ def test_wigner_lcg_kron_prune_compress():
         np.testing.assert_allclose(
             prod_ss.eval(xi_ab), cat_a.eval(xi_a) * cat_b.eval(xi_b), rtol=1e-13, atol=1e-13
         )
-        np.testing.assert_allclose(prod_ss_cls.eval(xi_ab), prod_ss.eval(xi_ab), rtol=1e-14, atol=1e-14)
 
         # Shared x Dense produces cov_kind="dense" and satisfies product identity
         prod_sd = cat_a.kron(fock_1)
@@ -408,14 +441,18 @@ def test_wigner_homodyne_marginal_and_conditional():
         np.testing.assert_allclose(cond_d.observables()["trace"], 1.0, rtol=1e-12, atol=1e-12)
         assert float(prob_d) > 0.0
 
-        # jit & vmap on Layer-0 homodyne_conditional
-        c_e, mu_e, S_e = st_ent.c, st_ent.alpha + 1j * st_ent.beta, st_ent.cov_params
+        # Many outcomes at once: mapping over homodyne_conditional, and the affine form of homodyne_shots
+        terms = st_ent.c, st_ent.alpha + 1j * st_ent.beta, st_ent.cov_params
         outs = jnp.array([-0.5, 0.0, 0.6], dtype=jnp.float64)
-        _, _, _, probs_vmap = jax.jit(
-            jax.vmap(lambda r: wigner.homodyne_conditional(r, c_e, mu_e, S_e, meas_indices=2))
+        weights, means, covariances, probs = jax.jit(
+            jax.vmap(lambda r: wigner.homodyne_conditional(r, *terms, meas_indices=2))
         )(outs)
-        probs_marg = wigner.homodyne_marginal(outs, c_e, mu_e, S_e, meas_indices=2)
-        np.testing.assert_allclose(probs_vmap, probs_marg, rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(probs, wigner.homodyne_marginal(outs, *terms, meas_indices=2), rtol=1e-13, atol=1e-13)
+        shots = wigner.homodyne_shots(outs, *terms, 2, keep_indices=[0, 1])
+        for got, expected in zip(
+            (shots[0], shots[1] + shots[2] * outs[:, None, None], shots[3]), (weights, means, covariances[0]), strict=True
+        ):
+            np.testing.assert_allclose(got, expected, atol=1e-13)
 
 
 def test_wigner_builders_cat_fock_gkp_and_readout():

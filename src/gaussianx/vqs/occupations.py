@@ -65,8 +65,9 @@ def log_amplitude(ket: Any, n: Array, *, n_particles: int | None = None) -> Arra
         if not (isinstance(U, SpinControlledRotation) and isinstance(ref, SpinSlater)):
             raise TypeError("Only a SpinSlater dressed by a SpinControlledRotation has a Fock amplitude here.")
         down, up = jnp.split(bits, 2, axis=-1)
-        value = log_slater(ref.down, down) + log_slater(U.rotated_up_frame(ref.up, down), up)
-        return value + 1j * U.phase(down) if U.has_phase else value
+        W_dn, W_up, chi = U.rotated_frames(ref.down, ref.up, down, up)
+        value = log_slater(W_dn, down) + log_slater(W_up, up)
+        return value if chi is None else value + 1j * chi
     if isinstance(ket, HFBKet):
         if n_particles is None or n_particles % 2:
             raise ValueError("A paired ket needs an even n_particles.")

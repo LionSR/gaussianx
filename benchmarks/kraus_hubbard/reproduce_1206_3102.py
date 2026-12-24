@@ -15,8 +15,10 @@ the Gaussian tangent space (Theorem 1) on an interacting dimer.
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from time import perf_counter
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -30,8 +32,9 @@ import matplotlib.pyplot as plt
 
 from gaussianx import dynamics, fock, plotting
 from gaussianx.experiment import Config, cache_or_run, read_rows, run_cli, write_rows
+from gaussianx.gaussian import fermions, lindblad
 from gaussianx.lattice import rectangular_hopping
-from gaussianx.models import kraus_hubbard as kh
+from gaussianx.minimizers import minimize
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian
 
@@ -164,29 +167,108 @@ def exact(H, space, kappa, ts):
 
 def initial(H, cfg, C):
     L = cfg.length
-    sol = kh.solve_ghft_ground_state(
-        H, (1, L), u=cfg.u, normal_only=True, max_steps=2000, tol=1e-10
-    ).checked()
+    field = 0.35 * cfg.u * jnp.diag((-1.0) ** jnp.arange(L))
+    h = jax.scipy.linalg.block_diag(H.hopping + field, H.hopping - field)
+    neel = FermionGaussian.fermi_sea(h, L)
+    sol = minimize(H, neel, normal_only=True, max_steps=2000, tol=1e-10).checked()
     trial = np.asarray(sol.value.density_matrix)
     np.testing.assert_allclose(np.trace(trial), L, rtol=0, atol=1e-9)
     starts = jnp.stack([C, jnp.eye(2 * L) / 2, trial])
     return jax.vmap(lambda m: FermionGaussian.from_density(m).Gamma_f)(starts), sol
 
 
+class GaussianPath(NamedTuple):
+    """Gaussian states at integer times, with their purity and spin populations."""
+
+    Gammas: np.ndarray
+    purities: np.ndarray
+    n_up: np.ndarray
+    n_dn: np.ndarray
+
+
+@partial(jax.jit, static_argnames=("last", "subdivisions"))
 def gauss(G, H, kappa, last, subdivisions):
-    """Fourth-order propagation, retaining only the observation times."""
+    r"""Fourth-order propagation of the Gaussian projection, retaining only the observation times.
+
+    The covariance follows its mean-field Hamiltonian and the dissipator of the jumps
+    $c^\dagger_{x\uparrow} c_{x\downarrow}$.
+    """
+    down = jnp.arange(len(H.hopping))
+    up = down + len(down)
+
+    def velocity(g):
+        coherent = FermionGaussian(g).real_time_rhs(H).Gamma_f
+        return coherent + lindblad.quadratic_jump_dissipator_rhs(g, up, down, kappa)
+
+    def advance(g, _):
+        g = dynamics.rk4_step(velocity, g, 1 / subdivisions)
+        return fermions.symmetrize_nambu_covariance(g)
+
+    def observe(g):
+        n = jnp.diag(FermionGaussian(g).density_matrix).real
+        purity = jnp.exp(fermions.log_purity(g))
+        return GaussianPath(g, purity, n[up].sum(), n[down].sum())
 
     def one(g):
-        a = kh.evolve_dissipative_fgs(
-            g,
-            H,
-            kappa,
-            t_final=last,
-            n_steps=last * subdivisions,
-        )
-        return jax.tree.map(lambda y: y[::subdivisions], a)
+        steps, _ = dynamics.strided(last * subdivisions, subdivisions)
+        return dynamics.record_steps(advance, g, steps, observe)[1]
 
-    return jax.device_get(jax.vmap(one)(G))
+    return jax.vmap(one)(G.astype(complex))
+
+
+def projection_errors(L, alphas, seed, quartic):
+    r"""Test Theorem 1 on a random mixed Gaussian state of a Hubbard ring with $L$ sites.
+
+    The state is $\rho(\theta)\propto\exp(-K-\sum_a\theta_a Q_a)$ with a random quadratic $K$ and
+    the products $Q_a$ of two Majorana operators. Its tangent vectors at $\theta=0$ are derivatives
+    of the matrix exponential in Fock space. For every $\alpha$ project the Lindblad derivative
+    $\dot\rho$ onto them with the metric
+
+    $$
+    \langle A,B\rangle_\alpha=\tfrac12\,\mathrm{tr}\left[A^\dagger\rho^{-\alpha}B\rho^{\alpha-1}
+    +A^\dagger\rho^{\alpha-1}B\rho^{-\alpha}\right].
+    $$
+
+    For every $\alpha$ return the largest difference over $a$ between $\mathrm{tr}(Q_a\dot\rho)$ and
+    its value for the projected derivative. The theorem states that it vanishes. As a control, `quartic`
+    times $\sum_x n_{x\uparrow}n_{x\downarrow}$ is added to $K$. The state is then not Gaussian and the
+    differences depend on $\alpha$.
+    """
+    space = fock.FermionFock(2 * L)
+    c, cd = map(np.asarray, space.fermion_ops())
+    a, b, p, q = np.random.default_rng(seed).normal(size=(4, 2 * L, 2 * L))
+    h = (a + a.T + 1j * (b - b.T)) / 2
+    D = 0.15 * (p - p.T + 1j * (q - q.T))
+    pairs = np.einsum("ij,iab,jbc->ac", D, cd, cd)
+    K = np.einsum("ij,iab,jbc->ac", h, cd, c) + pairs + pairs.conj().T
+    K += quartic * (cd[L:] @ c[L:] @ cd[:L] @ c[:L]).sum(axis=0)
+    majorana = np.concatenate(space.majorana_ops())
+    i, j = np.triu_indices(4 * L, 1)
+    Q = 1j * majorana[i] @ majorana[j]
+
+    def state(theta):
+        rho = jax.scipy.linalg.expm(-(K + jnp.tensordot(theta, Q, axes=1)))
+        return rho / jnp.trace(rho)
+
+    zero = jnp.zeros(len(Q))
+    rho = np.asarray(state(zero))
+    tangents = np.moveaxis(np.asarray(jax.jacfwd(state)(zero)), -1, 0)
+    # A ring of two sites has two bonds.
+    hopping = rectangular_hopping((L,), t=-1.0, pbc=True, double_bonds=True)
+    H = Hubbard(hopping - 2 * jnp.eye(L), 4.0)
+    lindblad_matrix = generator(np.asarray(fock.to_dense(H, space)), cd[L:] @ c[:L], 1.0)
+    velocity = (lindblad_matrix @ rho.ravel()).reshape(rho.shape)
+    w, U = np.linalg.eigh(rho)
+    T, V = (U.conj().T @ x @ U for x in (tangents, velocity))
+    errors = []
+    for alpha in alphas:
+        metric = np.outer(w**-alpha, w ** (alpha - 1))
+        metric = (metric + metric.T) / 2
+        gram = np.einsum("mab,nab->mn", T.conj(), metric * T).real
+        overlap = np.einsum("mab,ab->m", T.conj(), metric * V).real
+        projected = np.tensordot(np.linalg.solve(gram, overlap), tangents, axes=1)
+        errors.append(np.max(abs(np.einsum("aij,ji->a", Q, projected - velocity))))
+    return np.asarray(errors)
 
 
 def distances(C, rho, space, gaussian, pur):
@@ -370,7 +452,8 @@ def compute(cfg: Ring):
     G, sol = initial(H, cfg, C[0])
     out.update(ts=ts, initial_covariances=G)
     coarse, fine = [
-        gauss(G, H, cfg.kappa, cfg.last, n * cfg.subdivisions) for n in (1, 2)
+        jax.device_get(gauss(G, H, cfg.kappa, cfg.last, n * cfg.subdivisions))
+        for n in (1, 2)
     ]
     np.testing.assert_allclose(fine.n_up + fine.n_dn, L, rtol=0, atol=5e-10)
     down = 1 / (2 + cfg.kappa * ts)
@@ -411,10 +494,9 @@ def compute(cfg: Ring):
     alphas = (0.0, 0.25, 0.5)
     out.update(alphas=np.array(alphas))
     for name, strength in (("tangent", 0.0), ("control", 0.5)):
-        errors = kh.verify_alpha_metric_independence(
-            L=2, alphas=alphas, seed=cfg.seed, non_gaussian=strength
-        )
-        out[name] = np.asarray([errors[a] for a in alphas])
+        out[name] = projection_errors(2, alphas, cfg.seed, strength)
+    if out["tangent"].max() > 1e-11 or out["control"].min() < 1e-2:
+        raise ArithmeticError("The projection test of Theorem 1 failed")
     metrics.update(seconds=perf_counter() - time0)
     return metrics, out
 

@@ -24,15 +24,14 @@ from pathlib import Path
 import time
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import numpy as np
 
 from gaussianx import plotting
 from gaussianx.models import bose_polaron as bp
-from gaussianx.operator import BosePolaronRecoil
 from gaussianx.experiment import read_rows, write_rows
+from zero_density_tangent import recoil_hamiltonian, verify_zero_density_tangent_equivalence
 
 
 DEFAULT_OUTDIR = Path(__file__).resolve().parent
@@ -83,61 +82,42 @@ def _sweep_regime(
     cs_list = []
     gs_pol_list = []
     de_list = []
-
-    prev_cs_phi = None
-    prev_gs_pol = None
-    prev_de_vec = None
-
+    prev_cs, prev_gs, prev_de = None, None, None
     for inv_a in inv_a_grid:
         mod = ref_mod.with_params(inv_a_IB=float(inv_a))
-        cs = mod.solve_coherent(mode="CS1", init_phi=prev_cs_phi)
-        prev_cs_phi = cs["phi"]
-
-        de = mod.solve_double_excitation(init_vec=prev_de_vec, max_iter=110, tol=1e-9)
-        prev_de_vec = de["vec"]
-
-        gs = mod.solve_gaussian(init=prev_gs_pol, branch="polaron", tol=1e-7)
-        prev_gs_pol = gs["state"]
-
-        cs_list.append(cs)
-        de_list.append(de)
-        gs_pol_list.append(gs)
+        cs_list.append(mod.solve_coherent(mode="CS1", init=prev_cs))
+        de_list.append(mod.solve_double_excitation(init=prev_de))
+        gs_pol_list.append(mod.solve_gaussian(init=prev_gs, tol=1e-7))
+        prev_cs, prev_de, prev_gs = cs_list[-1].value, de_list[-1].value, gs_pol_list[-1].value
 
     # Optional backward cluster branch sweep starting from unitarity cluster minimum:
-    gs_clu_E = np.full(n_pts, np.nan, dtype=np.float64)
-    gs_clu_Z = np.full(n_pts, np.nan, dtype=np.float64)
-    gs_clu_Nex = np.full(n_pts, np.nan, dtype=np.float64)
-    gs_clu_dN = np.full(n_pts, np.nan, dtype=np.float64)
+    gs_clu_E = np.full(n_pts, np.nan)
+    gs_clu_dN = np.full(n_pts, np.nan)
     if track_cluster_branch:
         # Locate jump index on forward polaron sweep:
-        e_pol_abs = np.array([abs(g["E"]) for g in gs_pol_list], dtype=np.float64)
+        e_pol_abs = np.array([abs(g.objective) for g in gs_pol_list])
         ratios = e_pol_abs[1:] / np.maximum(e_pol_abs[:-1], 1e-30)
         jump_i = int(np.argmax(ratios)) if np.max(ratios) > 5.0 else -1
         idx_start = (jump_i + 1) if jump_i >= 0 else int(np.argmin(np.abs(inv_a_grid)))
-        seed_clu = gs_pol_list[idx_start]["state"] if gs_pol_list[idx_start]["N_ex"] > 5.0 else None
+        seed_clu = gs_pol_list[idx_start].value if gs_pol_list[idx_start].aux["N_ex"] > 5.0 else None
         for idx in range(idx_start, -1, -1):
             mod = ref_mod.with_params(inv_a_IB=float(inv_a_grid[idx]))
             res_c = mod.solve_gaussian(init=seed_clu, branch="cluster", tol=1e-7)
-            seed_clu = res_c["state"]
-            if res_c["N_ex"] <= 4.0:
+            seed_clu = res_c.value
+            if res_c.aux["N_ex"] <= 4.0:
                 break
             # Record cluster branch in the metastable coexistence window (before the instability jump)
             # whenever the cluster lies strictly below the metastable polaron branch:
-            if idx <= jump_i and res_c["E"] < gs_pol_list[idx]["E"] * 1.02:
-                gs_clu_E[idx] = res_c["E"]
-                gs_clu_Z[idx] = res_c["Z"]
-                gs_clu_Nex[idx] = res_c["N_ex"]
-                gs_clu_dN[idx] = res_c["Delta_N"]
-            elif idx == jump_i + 1:
-                gs_clu_E[idx] = res_c["E"]
-                gs_clu_Z[idx] = res_c["Z"]
-                gs_clu_Nex[idx] = res_c["N_ex"]
-                gs_clu_dN[idx] = res_c["Delta_N"]
+            if idx == jump_i + 1 or (idx <= jump_i and res_c.objective < gs_pol_list[idx].objective * 1.02):
+                gs_clu_E[idx] = res_c.objective
+                gs_clu_dN[idx] = res_c.aux["Delta_N"]
             elif idx <= jump_i:
                 break
 
     rows: list[dict[str, float | str]] = []
-    for i, inv_a in enumerate(inv_a_grid):
+    for inv_a, cs, gs, de, clu_E, clu_dN in zip(
+        inv_a_grid.tolist(), cs_list, gs_pol_list, de_list, gs_clu_E.tolist(), gs_clu_dN.tolist()
+    ):
         rows.append(
             {
                 "regime": label,
@@ -145,26 +125,26 @@ def _sweep_regime(
                 "a_B_Lg": a_B,
                 "a_B_n13": a_B * n0_13,
                 "n0_Lg3": n0,
-                "inv_a_Lg": float(inv_a),
-                "inv_a_n13": float(inv_a) / n0_13,
-                "E_CS_En": cs_list[i]["E"] / En,
-                "E_GS_En": gs_pol_list[i]["E"] / En,
-                "E_GS_clu_En": float(gs_clu_E[i] / En) if np.isfinite(gs_clu_E[i]) else float("nan"),
-                "E_DE_En": de_list[i]["E"] / En,
-                "E_CS_M": cs_list[i]["E"] * M_over_m,
-                "E_GS_M": gs_pol_list[i]["E"] * M_over_m,
-                "E_GS_clu_M": float(gs_clu_E[i] * M_over_m) if np.isfinite(gs_clu_E[i]) else float("nan"),
-                "E_DE_M": de_list[i]["E"] * M_over_m,
-                "Z_CS": cs_list[i]["Z"],
-                "Z_GS": gs_pol_list[i]["Z"],
-                "Z_DE": de_list[i]["Z"],
-                "N_ex_CS": cs_list[i]["N_ex"],
-                "N_ex_GS": gs_pol_list[i]["N_ex"],
-                "N_ex_DE": de_list[i]["N_ex"],
-                "Delta_N_CS": cs_list[i]["Delta_N"],
-                "Delta_N_GS": gs_pol_list[i]["Delta_N"],
-                "Delta_N_GS_clu": float(gs_clu_dN[i]) if np.isfinite(gs_clu_dN[i]) else float("nan"),
-                "Delta_N_DE": de_list[i]["Delta_N"],
+                "inv_a_Lg": inv_a,
+                "inv_a_n13": inv_a / n0_13,
+                "E_CS_En": cs.objective / En,
+                "E_GS_En": gs.objective / En,
+                "E_GS_clu_En": clu_E / En,
+                "E_DE_En": de.objective / En,
+                "E_CS_M": cs.objective * M_over_m,
+                "E_GS_M": gs.objective * M_over_m,
+                "E_GS_clu_M": clu_E * M_over_m,
+                "E_DE_M": de.objective * M_over_m,
+                "Z_CS": cs.aux["Z"],
+                "Z_GS": gs.aux["Z"],
+                "Z_DE": de.aux["Z"],
+                "N_ex_CS": cs.aux["N_ex"],
+                "N_ex_GS": gs.aux["N_ex"],
+                "N_ex_DE": de.aux["N_ex"],
+                "Delta_N_CS": cs.aux["Delta_N"],
+                "Delta_N_GS": gs.aux["Delta_N"],
+                "Delta_N_GS_clu": clu_dN,
+                "Delta_N_DE": de.aux["Delta_N"],
             }
         )
 
@@ -200,14 +180,14 @@ def _compute_radial_profiles(
         )
         cs = mod.solve_coherent(mode="CS1")
         gs = mod.solve_gaussian(branch=branch, tol=1e-7)
-        de = mod.solve_double_excitation(max_iter=120, tol=1e-9)
-        prof = mod.radial_profiles(r_eval, cs=cs, gs=gs, de=de)
-        rho_cs, rho_gs, rho_de = prof["rho_cs"], prof["rho_gs"], prof["rho_de"]
-        dN_cs, dN_gs, dN_de = prof["dNdR_cs"], prof["dNdR_gs"], prof["dNdR_de"]
+        de = mod.solve_double_excitation()
+        (rho_cs, dN_cs), (rho_gs, dN_gs), (rho_de, dN_de) = (
+            mod.radial_density(r_eval, found.aux["mean"], found.aux["G"], alias_free=False) for found in (cs, gs, de)
+        )
         print(
             f"  [profile {label:15s}] rho(0)/n0: CS={rho_cs[0]/n0:8.1f}, "
             f"GS={rho_gs[0]/n0:10.1f}, DE={rho_de[0]/n0:8.1f} | "
-            f"Delta N: CS={cs['Delta_N']:.2f}, GS={gs['Delta_N']:.2f}, DE={de['Delta_N']:.2f}"
+            f"Delta N: CS={cs.aux['Delta_N']:.2f}, GS={gs.aux['Delta_N']:.2f}, DE={de.aux['Delta_N']:.2f}"
         )
         for idx_r in range(r_eval.size):
             rows.append(
@@ -225,69 +205,25 @@ def _compute_radial_profiles(
     return rows
 
 
-def _run_zero_density_tangent_check() -> tuple[dict, list[dict[str, float]]]:
+def _run_zero_density_tangent_check() -> list[dict[str, float]]:
     """Run exact zero-density `T_0 M_Gaussian = H_1 (+) H_2` survival-amplitude verification."""
-    # 5-mode momentum basis with realistic light-impurity LLP recoil W_{kq} = (k · q) / M
-    # and attractive s-wave scattering V_{kq} supporting both bound and scattering states:
-    k_vec = np.array([-1.35, -0.55, 0.15, 0.85, 1.55], dtype=np.float64)
-    m_B = 1.0
-    M_imp = 0.5
-    mu_r = (m_B * M_imp) / (m_B + M_imp)
-    omega = (k_vec**2) / (2.0 * mu_r) + 0.25
-    u_sw = np.exp(-0.35 * k_vec**2)
-    u_sw /= np.linalg.norm(u_sw)
-    V_mat = -2.4 * np.outer(u_sw, u_sw) + 0.08 * np.diag(np.cos(k_vec))
-    W_rec = np.outer(k_vec, k_vec) / M_imp
-    H_vac = BosePolaronRecoil(
-        omega=jnp.asarray(omega, dtype=jnp.float64),
-        V=jnp.asarray(V_mat, dtype=jnp.float64),
-        W=jnp.asarray(W_rec, dtype=jnp.float64),
+    times = np.linspace(0.0, 10.0, 161)
+    res = verify_zero_density_tangent_equivalence(recoil_hamiltonian(), times)
+    amplitudes, pair_weights, max_error = res["amplitudes"], res["pair_weights"], res["max_error"]
+    print(
+        f"  [zero-density H1+H2] max_err={max_error:.3e}, "
+        f"pair_weight: Gaussian={pair_weights['g']:.12f}, Coherent={pair_weights['c']:.12f}"
     )
+    if max_error >= 1e-11:
+        raise RuntimeError(f"Zero-density tangent equivalence exceeded 1e-11: max_err={max_error:.3e}")
 
-    times = np.linspace(0.0, 10.0, 161, dtype=np.float64)
-    res = bp.verify_zero_density_tangent_equivalence(H_vac, times=times)
-    print(
-        f"  [zero-density H1+H2] dim(H1)={res['dim_H1']}, dim(H2)={res['dim_H2']}, "
-        f"dim_tan(G)={res['dim_tan_gaussian']}, dim_tan(C)={res['dim_tan_coherent']}"
-    )
-    print(
-        f"    freq_err={res['freq_err_gaussian']:.3e}, weight_err=({res['weight_err_g1']:.3e}, {res['weight_err_g2']:.3e}), "
-        f"surv_err_G=(1b:{res['surv_err_g1']:.3e}, 2b:{res['surv_err_g2']:.3e}, mix:{res['surv_err_gmix']:.3e})"
-    )
-    print(
-        f"    pair_weight: Gaussian={res['pair_weight_captured_gaussian']:.12f}, "
-        f"Coherent={res['pair_weight_captured_coherent']:.12f} (surv_err_C2={res['surv_err_c2']:.3f})"
-    )
-    if res["max_gaussian_err"] >= 1e-11:
-        raise RuntimeError(
-            f"Zero-density tangent equivalence exceeded 1e-11: max_err={res['max_gaussian_err']:.3e}"
-        )
-
-    t_rows = []
-    for i, t_val in enumerate(times):
-        t_rows.append(
-            {
-                "t": float(t_val),
-                "abs_ed_1": float(abs(res["surv_ed_1"][i])),
-                "abs_g_1": float(abs(res["surv_g1"][i])),
-                "abs_c_1": float(abs(res["surv_c1"][i])),
-                "abs_ed_2": float(abs(res["surv_ed_2"][i])),
-                "abs_g_2": float(abs(res["surv_g2"][i])),
-                "abs_c_2": float(abs(res["surv_c2"][i])),
-                "abs_ed_mix": float(abs(res["surv_ed_mix"][i])),
-                "abs_g_mix": float(abs(res["surv_gmix"][i])),
-                "abs_c_mix": float(abs(res["surv_cmix"][i])),
-                "err_g_1": float(abs(res["surv_g1"][i] - res["surv_ed_1"][i])),
-                "err_g_2": float(abs(res["surv_g2"][i] - res["surv_ed_2"][i])),
-                "err_g_mix": float(abs(res["surv_gmix"][i] - res["surv_ed_mix"][i])),
-                "err_c_2": float(abs(res["surv_c2"][i] - res["surv_ed_2"][i])),
-                "err_c_mix": float(abs(res["surv_cmix"][i] - res["surv_ed_mix"][i])),
-                "pair_weight_g": float(res["pair_weight_captured_gaussian"]),
-                "pair_weight_c": float(res["pair_weight_captured_coherent"]),
-                "max_gaussian_err": float(res["max_gaussian_err"]),
-            }
-        )
-    return res, t_rows
+    columns = {"t": times}
+    for name in (f"{method}_{state}" for state in ("1", "2", "mix") for method in ("ed", "g", "c")):
+        columns[f"abs_{name}"] = np.abs(amplitudes[name])
+    for method, state in (("g", "1"), ("g", "2"), ("g", "mix"), ("c", "2"), ("c", "mix")):
+        columns[f"err_{method}_{state}"] = np.abs(amplitudes[f"{method}_{state}"] - amplitudes[f"ed_{state}"])
+    constants = {"pair_weight_g": pair_weights["g"], "pair_weight_c": pair_weights["c"], "max_gaussian_err": max_error}
+    return [dict(zip(columns, values)) | constants for values in zip(*(column.tolist() for column in columns.values()))]
 
 
 def _plot_figure(
@@ -603,7 +539,7 @@ def main() -> None:
         prof_rows = _compute_radial_profiles(n_grid=args.n_grid, l_max=args.l_max)
 
         # 3. Zero-density H_1 (+) H_2 tangent-vs-ED survival amplitude verification:
-        _, tan_rows = _run_zero_density_tangent_check()
+        tan_rows = _run_zero_density_tangent_check()
 
         # Save CSVs:
         write_rows(curves_csv, curve_rows)

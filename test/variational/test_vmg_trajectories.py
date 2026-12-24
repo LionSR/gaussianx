@@ -1,429 +1,268 @@
-"""Unit and scientific verification tests for `gaussianx.models.vmg_trajectories` (arXiv:2609.30225)."""
+"""Trajectories of driven, lossy bosons in superpositions of Gaussian wave packets (arXiv:2609.30225)."""
 
-from __future__ import annotations
-
+import copy
 import dataclasses
 import math
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from numpy.testing import assert_allclose
 import pytest
 
-from gaussianx.dynamics import record_steps
-from gaussianx.gaussian.overlap import continuous_logdet
+from gaussianx.dynamics import heun_step_t, record_steps
 from gaussianx.models import vmg_trajectories as vt
 
-
-def _eval_mg_wavefunction_grid(state: vt.MultiGaussianWavefunction, xs: np.ndarray) -> np.ndarray:
-    """Evaluate 1D or 2D multi-Gaussian position wavefunction on grid points `xs` of shape `(..., N)`."""
-    A = np.asarray(state.width_matrices())
-    C = np.asarray(state.C)
-    q = np.asarray(state.q)
-    p = np.asarray(state.p)
-    n = state.n_modes
-    out = np.zeros(xs.shape[:-1], dtype=np.complex128)
-    for k in range(state.n_components):
-        nu_k = (np.pi ** (-0.25 * n)) * (np.linalg.det(2.0 * A[k].real) ** 0.25)
-        dx = xs - q[k]
-        quad = np.einsum("...i,ij,...j->...", dx, A[k], dx)
-        lin = np.einsum("...i,i->...", dx, p[k])
-        out += C[k] * nu_k * np.exp(-quad + 1j * lin)
-    return out
+N_CUT = 40
+LOWER = np.diag(np.sqrt(np.arange(1.0, N_CUT)), k=1)
 
 
-def _fock_sse(H: np.ndarray, a_ops: list[np.ndarray], gamma: float, dt: float, dZ_conj, psi0, stride: int = 1):
-    """Heterodyne Fock SSE sharing the noise `dZ_conj` with sVMG; the states every `stride` steps.
+def _superposition(rank, seed=5):
+    """Two displaced and squeezed packets of comparable weight in two modes."""
+    rng = np.random.default_rng(seed)
 
-    The diagonal of `H` is applied exactly by Strang splitting and the rest by Euler-Heun, the scheme of the
-    benchmark's dimer reference.
-    """
-    H, a = jnp.asarray(H), jnp.asarray(np.stack(a_ops))
-    half_phase = jnp.exp(-0.5j * dt * jnp.diag(H).real)
-    H_off = H - jnp.diag(jnp.diag(H))
-    n_tot = jnp.einsum("mji,mjk->ik", a.conj(), a)
+    def normal(*shape):
+        return jnp.asarray(rng.normal(size=shape) + 1j * rng.normal(size=shape))
 
-    def inc(psi, dZc):
-        a_psi = a @ psi
-        m = a_psi @ psi.conj()
-        c_shift = 0.5 * gamma * dt * (jnp.vdot(psi, n_tot @ psi).real - 2.0 * jnp.sum(jnp.abs(m) ** 2))
-        c_shift = c_shift - math.sqrt(gamma) * jnp.dot(m, dZc)
-        c = gamma * dt * m.conj() + math.sqrt(gamma) * dZc
-        return -1j * dt * (H_off @ psi) - 0.5 * gamma * dt * (n_tot @ psi) + c @ a_psi + c_shift * psi
-
-    def step(psi, dZc):
-        psi = half_phase * psi
-        k1 = inc(psi, dZc)
-        psi_n = half_phase * (psi + 0.5 * (k1 + inc(psi + k1, dZc)))
-        return psi_n / jnp.linalg.norm(psi_n)
-
-    blocks = jnp.asarray(dZ_conj).reshape((-1, stride, len(a_ops)))
-    return jax.jit(lambda p0, b: record_steps(step, p0, b, lambda psi: psi)[1][1:])(jnp.asarray(psi0, dtype=jnp.complex128), blocks)
+    C, center, lam = normal(2), 0.5 * normal(2, 2), 0.6 + 0.08 * normal(2, 2)
+    off = 0.1 * (normal(2, 1) if rank is None else normal(2, 2, rank))
+    return vt.MultiGaussianWavefunction(C, center.real, center.imag, lam, off, rank=rank)
 
 
-def _qutip_dimer(spec: vt.DrivenBoseHubbardSpec, n_cut: int):
-    """QuTiP Hamiltonian, annihilation operators, jump operators and pi-mode occupation of the dimer `spec`."""
+def _fock_amplitudes(state):
+    """Amplitudes of a two-mode state in the Fock basis, by quadrature of its position wavefunction."""
+    x, w = np.polynomial.hermite.hermgauss(80)
+    levels = [np.zeros_like(x), np.full_like(x, math.pi**-0.25)]
+    for n in range(1, N_CUT):
+        levels.append(math.sqrt(2.0 / n) * x * levels[-1] - math.sqrt((n - 1) / n) * levels[-2])
+    basis = np.array(levels[1:]) * w * np.exp(x**2 / 2.0)
+
+    A = state.width_matrices()
+    y = np.stack(np.meshgrid(x, x, indexing="ij"), axis=-1)[..., None, :] - state.q
+    exponent = -jnp.einsum("...ki,kij,...kj->...k", y, A, y) + 1j * jnp.sum(state.p * y, axis=-1)
+    psi = jnp.exp(exponent) @ (state.C * (jnp.linalg.det(2.0 * A.real) / math.pi**2) ** 0.25)
+    return basis @ psi @ basis.T
+
+
+def _lower(psi):
+    """Both annihilation operators acting on Fock amplitudes."""
+    return jnp.stack([LOWER @ psi, psi @ LOWER.T])
+
+
+@pytest.mark.parametrize("rank", [None, 2])
+def test_observables_of_a_superposition(rank):
+    state = _superposition(rank)
+    psi = _fock_amplitudes(state)
+    norm = jnp.sum(jnp.abs(psi) ** 2)
+    a = _lower(psi)
+    rho = psi @ psi.conj().T / norm
+
+    got_norm, mean_a, mean_ada = vt.state_moments(state)
+    assert_allclose(got_norm, norm, rtol=1e-11)
+    assert_allclose(mean_a, jnp.einsum("nm,inm->i", psi.conj(), a) / norm, atol=1e-11)
+    assert_allclose(mean_ada, jnp.einsum("inm,jnm->ij", a.conj(), a) / norm, atol=1e-11)
+    n_pi = 0.5 * jnp.sum(jnp.abs(a[0] - a[1]) ** 2) / norm
+    assert_allclose(vt.pi_mode_occupation(state, (1.0, -1.0)), n_pi, atol=1e-11)
+    entropy = -jnp.log(jnp.sum(jnp.abs(rho) ** 2))
+    assert_allclose(vt.bipartite_renyi2_entropy(state), entropy, atol=1e-11)
+
+    # A displacement far beyond the widths multiplies C_k by a phase and leaves the entropy unchanged.
+    q0, p0 = jnp.array([40.0, -30.0]), jnp.array([-35.0, 25.0])
+    moved = copy.replace(state, C=state.C * jnp.exp(1j * state.q @ p0), q=state.q + q0, p=state.p + p0)
+    assert_allclose(vt.bipartite_renyi2_entropy(moved, (1,)), entropy, atol=1e-11)
+
+
+@pytest.mark.parametrize("rank", [None, 2])
+def test_step_projects_the_stochastic_equation_onto_the_tangent_space(rank):
+    r"""$\langle w | \dot\psi - \hat O \psi \rangle = 0$ for all tangent vectors $w \perp \psi$, at constant norm and phase."""
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=0.9, J=-0.7, Delta=-0.6, F=0.8, gamma=0.5)
+    noise = jnp.array([0.7 - 0.4j, -0.3 + 0.9j])
+    state = _superposition(rank).normalized()
+
+    def step(dt):
+        return vt.evolve_trajectory(state, spec, dt=dt, n_steps=1, dZ_conj=dt * noise[None], reg=1e-12)[0]
+
+    psi, push = jax.linearize(_fock_amplitudes, state)
+    rate = push(jax.jvp(step, (0.0,), (1.0,))[1])
+    assert_allclose(jnp.vdot(psi, rate), 0.0, atol=1e-9)
+
+    n = np.arange(N_CUT)
+    a = _lower(psi)
+    photons = (n[:, None] + n) * psi
+    pairs = (n * (n - 1))[:, None] + n * (n - 1)
+    created = LOWER.T @ (spec.F * psi - spec.J * a[1]) + (spec.F * psi - spec.J * a[0]) @ LOWER
+    H_psi = -spec.Delta * photons + 0.5 * spec.U * pairs * psi + spec.F * (a[0] + a[1]) + created
+    signal = math.sqrt(spec.gamma) * noise + spec.gamma * jnp.einsum("nm,inm->i", psi, a.conj())
+    O_psi = -1j * H_psi - 0.5 * spec.gamma * photons + jnp.einsum("i,inm->nm", signal, a)
+
+    zero = jax.tree.map(jnp.zeros_like, state)
+    leaves = {name: getattr(state, name) for name in ("C", "q", "p", "lam", "off")}
+    tangents = jnp.stack(
+        [
+            push(copy.replace(zero, **{name: unit}))
+            for name, x in leaves.items()
+            for unit in jnp.eye(x.size, dtype=x.dtype).reshape(-1, *x.shape)
+        ]
+    )
+    tangents -= jnp.einsum("nm,anm->a", psi.conj(), tangents)[:, None, None] * psi
+    assert float(jnp.max(jnp.abs(jnp.einsum("anm,nm->a", tangents.conj(), O_psi)))) > 0.1
+    assert_allclose(jnp.einsum("anm,nm->a", tangents.conj(), rate - O_psi), 0.0, atol=1e-8)
+
+
+@pytest.mark.parametrize("squeezing", [0j, -0.26 - 0.13j])
+def test_one_packet_is_exact_in_a_linear_cavity(squeezing):
+    r"""At $U = 0$ the state stays $\propto \exp(\zeta \hat a^{\dagger 2} / 2 + \beta \hat a^\dagger) |0\rangle$, with closed equations."""
+    spec = vt.DrivenBoseHubbardSpec.single_mode(Delta=-1.4, U=0.0, F=1.8, gamma=1.0)
+    alpha, dt, n_steps = 0.6 - 0.4j, 5e-4, 600
+    state = vt.MultiGaussianWavefunction.coherent(np.array([alpha]))
+    state = copy.replace(state, lam=jnp.full((1, 1), 0.5 * (1.0 - squeezing) / (1.0 + squeezing)))
+    dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(13), n_steps, 1, dt)
+    got = vt.evolve_trajectory(
+        state, spec, dt=dt, n_steps=n_steps, dZ_conj=dZ_conj, reg=1e-12, observe=lambda s: vt.state_moments(s)[1][0]
+    )[1]
+
+    rate = 1j * spec.Delta - 0.5 * spec.gamma
+
+    def mean_a(y):
+        zeta, beta = y
+        return (beta + zeta * beta.conj()) / (1.0 - jnp.abs(zeta) ** 2)
+
+    def step(y, dZ):
+        def increment(y, _):
+            lowering = spec.gamma * dt * mean_a(y).conj() + math.sqrt(spec.gamma) * dZ[0] - 1j * spec.F * dt
+            return 2.0 * rate * dt * y[0], rate * dt * y[1] + y[0] * lowering - 1j * spec.F * dt
+
+        return heun_step_t(increment, y, 0.0, 1.0)
+
+    start = jnp.array(squeezing), jnp.array(alpha - squeezing * np.conj(alpha))
+    exact = record_steps(step, start, dZ_conj[:, None], mean_a)[1][1:]
+    # Both integrations have strong order one, in different coordinates.
+    assert_allclose(got, exact, atol=2e-4 if squeezing else 1e-6)
+
+
+def test_more_packets_follow_the_exact_dimer_trajectory():
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
+    dt, n_steps = 2e-3, 1000
+    dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(21), n_steps, 2, dt)
+    exact = vt.exact_fock_dimer_sse(spec, n_cut=16, dt=dt, dZ_conj=dZ_conj, stride=10)
+
+    def errors(n_components):
+        state = vt.MultiGaussianWavefunction.vacuum(2, n_components=n_components, seed=5)
+        got = jax.jit(
+            lambda state: vt.evolve_trajectory(
+                state,
+                spec,
+                dt=dt,
+                n_steps=n_steps,
+                dZ_conj=dZ_conj,
+                stride=10,
+                observe=lambda s: (vt.pi_mode_occupation(s, spec.sublattice_signs), vt.bipartite_renyi2_entropy(s)),
+            )[1]
+        )(state)
+        late = slice(10, None)
+        n_pi, entropy = (jnp.abs(x - y)[late] for x, y in zip(got, exact, strict=True))
+        return jnp.median(n_pi / exact[0][late]), jnp.median(entropy)
+
+    (n_pi_one, entropy_one), (n_pi_four, entropy_four) = errors(1), errors(4)
+    assert n_pi_four < min(3e-2, 0.1 * n_pi_one)
+    assert entropy_four < min(1e-2, 0.6 * entropy_one)
+
+
+def _qutip_dimer(n_cut):
+    """QuTiP and the two annihilation operators with `n_cut` levels per site."""
     qutip = pytest.importorskip("qutip")
-    a = [qutip.tensor(qutip.destroy(n_cut), qutip.qeye(n_cut)), qutip.tensor(qutip.qeye(n_cut), qutip.destroy(n_cut))]
-    H, jumps = spec.lindblad_operators(a)
-    return H, a, jumps, 0.5 * (a[0] - a[1]).dag() * (a[0] - a[1])
+    a, one = qutip.destroy(n_cut), qutip.qeye(n_cut)
+    return qutip, [qutip.tensor(a, one), qutip.tensor(one, a)]
 
 
-@pytest.mark.slow
-def test_linear_cavity_coherent_and_squeezed_trajectories():
-    """Single-Gaussian sVMG matches exact linear-cavity analytics (< 1e-9) and exact squeezed Fock SSE."""
-    with jax.enable_x64():
-        Delta, F, gamma = -1.4, 1.8, 1.0
-        spec = vt.DrivenBoseHubbardSpec.single_mode(Delta=Delta, U=0.0, F=F, gamma=gamma)
-        alpha0 = 0.6 - 0.4j
-        st0 = vt.MultiGaussianWavefunction.coherent(np.array([alpha0]), n_components=1, rank=None)
-
-        dt = 1e-4
-        n_steps = 2000
-        key = jax.random.PRNGKey(0)
-        dZ_conj = vt.sample_heterodyne_noise(key, n_steps, 1, dt)
-
-        def _obs_a(st):
-            _, mean_a, _ = vt.state_moments(st)
-            return mean_a[0]
-
-        st_fin, a_traj = jax.jit(
-            lambda s0, dz: vt.evolve_trajectory(
-                s0, spec, dt=dt, n_steps=n_steps, dZ_conj=dz, reg=1e-12, stride=10, observe=_obs_a
-            )
-        )(st0, dZ_conj)
-        ts = np.arange(1, n_steps // 10 + 1) * (10 * dt)
-        # On coherent states the measurement term vanishes and alpha' = (i Delta - gamma/2) alpha - i F.
-        rate = 1j * Delta - 0.5 * gamma
-        a_exact = 1j * F / rate + (alpha0 - 1j * F / rate) * np.exp(rate * ts)
-        max_err = float(np.max(np.abs(np.asarray(a_traj) - a_exact)))
-        assert max_err < 1e-8, f"Linear cavity coherent error too large: {max_err:.3e}"
-        assert abs(float(st_fin.norm()) - 1.0) < 1e-13
-
-        # Squeezed Gaussian initial state under nontrivial heterodyne noise vs exact 1-mode Fock SSE
-        lam_sq = 0.85 + 0.25j
-        st_sq = vt.MultiGaussianWavefunction(
-            C=jnp.array([1.0 + 0.0j]),
-            q=jnp.array([[0.3]]),
-            p=jnp.array([[-0.2]]),
-            lam=jnp.array([[lam_sq]]),
-            off=jnp.zeros((1, 0), dtype=jnp.complex128),
-            rank=None,
-        )
-        # Project st_sq onto 1-mode Fock basis by Gauss-Hermite quadrature
-        n_cut = 30
-        xq, wq = np.polynomial.hermite.hermgauss(80)
-        # Hermite functions phi_n(x) = (pi^{1/4} sqrt(2^n n!))^{-1} H_n(x) exp(-x^2/2)
-        psi_x = _eval_mg_wavefunction_grid(st_sq, xq[:, None])
-        # Integration weight: int f(x) dx = sum wq * exp(xq^2) * f(xq)
-        phi = np.zeros((n_cut, xq.size), dtype=np.float64)
-        phi[0] = (np.pi ** (-0.25)) * np.exp(-0.5 * xq**2)
-        phi[1] = math.sqrt(2.0) * xq * phi[0]
-        for k in range(1, n_cut - 1):
-            phi[k + 1] = math.sqrt(2.0 / (k + 1)) * xq * phi[k] - math.sqrt(k / (k + 1)) * phi[k - 1]
-        psi0_fock = (phi * (wq * np.exp(xq**2))[None, :]) @ psi_x
-        psi0_fock = jnp.asarray(psi0_fock / np.linalg.norm(psi0_fock))
-
-        a1 = np.diag(np.sqrt(np.arange(1, n_cut, dtype=np.float64)), k=1).astype(np.complex128)
-        n1 = a1.conj().T @ a1
-        dt_sq = 5e-4
-        n_sq = 600
-        dZ_sq = vt.sample_heterodyne_noise(jax.random.PRNGKey(13), n_sq, 1, dt_sq)
-        psi_fock = _fock_sse(-Delta * n1 + F * (a1 + a1.conj().T), [a1], gamma, dt_sq, dZ_sq, psi0_fock)
-        ns_fock = jnp.einsum("ti,ij,tj->t", psi_fock.conj(), n1, psi_fock).real
-        _, ns_vmg = jax.jit(
-            lambda s0, dz: vt.evolve_trajectory(
-                s0, spec, dt=dt_sq, n_steps=n_sq, dZ_conj=dz, reg=1e-12,
-                observe=lambda st: vt.site_occupations(st)[0],
-            )
-        )(st_sq, dZ_sq)
-        sq_err = float(jnp.max(jnp.abs(ns_vmg - ns_fock)))
-        # Euler-Heun on a single-noise Stratonovich SDE has strong order O(dt) between nonlinear coordinate charts.
-        assert sq_err < 2e-4, f"Squeezed linear cavity SSE error too large: {sq_err:.3e}"
+def test_exact_trajectories_average_to_the_lindblad_steady_state():
+    # The two agree at every cutoff, so a small one is enough.
+    n_cut, n_traj = 6, 256
+    qutip, a = _qutip_dimer(n_cut)
+    spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0)
+    rho = qutip.steadystate(*spec.lindblad_operators(a))
+    expected = qutip.expect(0.5 * (a[0] - a[1]).dag() * (a[0] - a[1]), rho)
+    keys = jax.random.split(jax.random.PRNGKey(99), (1, n_traj))
+    averages = vt.exact_fock_dimer_steady(
+        [spec.F], keys, spec=spec, n_cut=n_cut, dt=5e-3, t_tot=20.0, t_obs=0.2, burn_blk=40
+    )[0, :, 0]
+    error = jnp.std(averages) / math.sqrt(n_traj)
+    assert error < 0.05 * expected
+    assert abs(jnp.mean(averages) - expected) < 3.5 * error
 
 
 def test_linear_dimer_steady_state_is_coherent():
-    """At U = 0 the Lindblad steady state of the dimer is the coherent state alpha = F / (Delta + J + i gamma / 2) on both sites."""
-    qutip = pytest.importorskip("qutip")
+    r"""At $U = 0$ both sites hold the coherent state $\alpha = F / (\Delta + J + i\gamma/2)$."""
+    qutip, a = _qutip_dimer(8)
     spec = vt.DrivenBoseHubbardSpec.dimer(U=0.0, J=-0.7, Delta=-1.4, F=0.4, gamma=1.0)
-    H, a, jumps, _ = _qutip_dimer(spec, 8)
-    rho = qutip.steadystate(H, jumps)
+    rho = qutip.steadystate(*spec.lindblad_operators(a))
     alpha = spec.F / (spec.Delta + spec.J + 0.5j * spec.gamma)
-    np.testing.assert_allclose([qutip.expect(x, rho) for x in a], [alpha, alpha], atol=1e-10)
+    assert_allclose([qutip.expect(x, rho) for x in a], [alpha, alpha], atol=1e-10)
+    curve = vt.mean_field_dimer_curve([spec.F], U=0.0, zJ=spec.J, Delta=spec.Delta, gamma=spec.gamma, t_final=60.0)
+    assert_allclose(curve["alphas"], [[alpha, alpha]], atol=1e-10)
+    assert_allclose(curve["S2_mf"], 0.0, atol=1e-12)
 
 
-def test_cat_state_occupation_is_exact():
-    """`site_occupations` of an even cat state, two coherent components, is |alpha|^2 tanh|alpha|^2 to 1e-13."""
-    with jax.enable_x64():
-        alpha = 1.4 + 0.5j
-        q_val = math.sqrt(2.0) * alpha.real
-        p_val = math.sqrt(2.0) * alpha.imag
-        cat_even = vt.MultiGaussianWavefunction(
-            C=jnp.array([1.0 + 0.0j, 1.0 + 0.0j]),
-            q=jnp.array([[q_val], [-q_val]]),
-            p=jnp.array([[p_val], [-p_val]]),
-            lam=jnp.array([[0.5 + 0.0j], [0.5 + 0.0j]]),
-            off=jnp.zeros((2, 0), dtype=jnp.complex128),
-            rank=None,
-        ).normalized()
-        a2 = abs(alpha) ** 2
-        np.testing.assert_allclose(float(vt.site_occupations(cat_even)[0]), a2 * math.tanh(a2), rtol=1e-13)
+def test_mean_field_is_the_limit_of_large_photon_numbers():
+    """The stationary classical fields, and the entropy of one packet in the rescaled dimer."""
+    U, J, Delta, gamma, scale = 2.0, -2.5, -1.4, 1.0, 1e6
+    F = np.array([1.0, 3.0])  # below and above the transition to unequal occupations
+    curve = vt.mean_field_dimer_curve(F, U=U, zJ=J, Delta=Delta, gamma=gamma, t_final=60.0)
+    alphas = np.asarray(curve["alphas"])
+    detuning = Delta + 0.5j * gamma - U * np.abs(alphas) ** 2
+    assert_allclose(detuning * alphas + J * alphas[:, ::-1], np.stack([F, F], axis=1), atol=1e-9)
+    assert curve["n_pi_dimer"][0] < 1e-12 and curve["n_pi_dimer"][1] > 0.1
 
-
-@pytest.mark.slow
-def test_analytical_metric_and_bipartite_renyi2_exactness():
-    """Wick metric matches holomorphic AD to < 1e-14; bipartite S2 matches Fock ED to < 1e-12."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2026)
-
-        # 1. Analytical metric vs AD for both full (rank=None) and low-rank (rank=2)
-        for rank in (None, 2):
-            n, nc = 3, 2
-            C = jnp.asarray(rng.normal(size=nc) + 1j * rng.normal(size=nc))
-            q = jnp.asarray(rng.normal(size=(nc, n)))
-            p = jnp.asarray(rng.normal(size=(nc, n)))
-            lam = jnp.asarray(0.8 + 0.15 * rng.normal(size=(nc, n)) + 0.2j * rng.normal(size=(nc, n)))
-            if rank is None:
-                off = jnp.asarray(0.08 * (rng.normal(size=(nc, n * (n - 1) // 2)) + 1j * rng.normal(size=(nc, n * (n - 1) // 2))))
-            else:
-                off = jnp.asarray(0.1 * (rng.normal(size=(nc, n, rank)) + 1j * rng.normal(size=(nc, n, rank))))
-            st = vt.MultiGaussianWavefunction(C=C, q=q, p=p, lam=lam, off=off, rank=rank).normalized()
-            A = st.width_matrices()
-            ld = vt._slogdet_2re(A)
-            _, _, ov_unit, m_l, m_r, Sigma, _ = vt._all_pair_intermediates(st)
-            H_ana = vt._assemble_holomorphic_metric(st, ov_unit, m_l, m_r, Sigma)
-
-            p_comp = st.n_complex_per_component
-
-            def _ov_pert(z_lc, z_r):
-                z_lc = z_lc.reshape((nc, p_comp))
-                z_r = z_r.reshape((nc, p_comp))
-                Cl_c = jnp.conj(st.C) + z_lc[:, 0]
-                Cr = st.C + z_r[:, 0]
-                dxi_l, dxi_r = z_lc[:, 1 : 1 + n], z_r[:, 1 : 1 + n]
-                dlam_l, dlam_r = z_lc[:, 1 + n : 1 + 2 * n], z_r[:, 1 + n : 1 + 2 * n]
-                doff_l, doff_r = z_lc[:, 1 + 2 * n :], z_r[:, 1 + 2 * n :]
-                if rank is None:
-                    Al_c = jnp.conj(A) + jax.vmap(lambda dl, do: vt._build_A_one(dl, do, None, n))(dlam_l, doff_l)
-                    Ar = A + jax.vmap(lambda dl, do: vt._build_A_one(dl, do, None, n))(dlam_r, doff_r)
-                else:
-                    dLl = doff_l.reshape((nc, n, rank))
-                    dLr = doff_r.reshape((nc, n, rank))
-                    Lc = jnp.conj(st.off)
-                    Al_c = jnp.conj(A) + jax.vmap(jnp.diag)(dlam_l) + jnp.einsum("nik,njk->nij", dLl, Lc) + jnp.einsum("nik,njk->nij", Lc, dLl)
-                    Ar = A + jax.vmap(jnp.diag)(dlam_r) + jnp.einsum("nik,njk->nij", dLr, st.off) + jnp.einsum("nik,njk->nij", st.off, dLr)
-
-                def _one_pair(clc, ql, pl, alc, ldl, xil, cr, qr, pr, ar, ldr, xir):
-                    B = 0.5 * ((alc + ar) + (alc + ar).T)
-                    dq, dp = qr - ql, pr - pl
-                    v = (ar - alc) @ dq + 1j * dp + xil + xir
-                    Bv = jnp.linalg.solve(B, v)
-                    th = -0.25 * jnp.dot(dq, B @ dq) - 0.5j * jnp.dot(pl + pr, dq) + 0.5 * jnp.dot(xil - xir, dq)
-                    return clc * cr * jnp.exp(0.25 * (ldl + ldr) - 0.5 * continuous_logdet(B) + th + 0.25 * jnp.dot(v, Bv))
-
-                return jnp.sum(
-                    jax.vmap(
-                        lambda clc, ql, pl, alc, ldl, xil: jax.vmap(
-                            lambda cr, qr, pr, ar, ldr, xir: _one_pair(clc, ql, pl, alc, ldl, xil, cr, qr, pr, ar, ldr, xir)
-                        )(Cr, st.q, st.p, Ar, ld, dxi_r)
-                    )(Cl_c, st.q, st.p, Al_c, ld, dxi_l)
-                )
-
-            z0 = jnp.zeros((nc * p_comp,), dtype=jnp.complex128)
-            H_ad = jax.jacfwd(jax.grad(_ov_pert, argnums=0, holomorphic=True), argnums=1, holomorphic=True)(z0, z0)
-            np.testing.assert_allclose(H_ana, H_ad, atol=1e-13, rtol=1e-13)
-
-        # 2. Bipartite Rényi-2 entropy vs 2D Gauss-Hermite exact numerical purity on Nc=3 dimer
-        st_dim = vt.MultiGaussianWavefunction(
-            C=jnp.array([0.7 + 0.2j, -0.4 + 0.5j, 0.3 - 0.1j]),
-            q=jnp.array([[0.6, -0.4], [-0.5, 0.7], [0.2, 0.3]]),
-            p=jnp.array([[0.3, -0.2], [0.1, 0.6], [-0.4, 0.2]]),
-            lam=jnp.array([[0.65 + 0.15j, 0.55 - 0.1j], [0.5 + 0.08j, 0.7 + 0.12j], [0.6 - 0.05j, 0.52 + 0.09j]]),
-            off=jnp.array([[0.18 + 0.09j], [-0.14 + 0.07j], [0.11 - 0.08j]]),
-            rank=None,
-        ).normalized()
-        s2_ana = float(vt.bipartite_renyi2_entropy(st_dim, subsystem_a=(0,)))
-
-        # Numerical 2D Gauss-Hermite check
-        xq, wq = np.polynomial.hermite.hermgauss(50)
-        wx = np.sqrt(wq * np.exp(xq**2))
-        X1, X2 = np.meshgrid(xq, xq, indexing="ij")
-        psi_grid = _eval_mg_wavefunction_grid(st_dim, np.stack([X1, X2], axis=-1))
-        M_mat = (wx[:, None] * psi_grid) * wx[None, :]
-        # Norm check and purity Tr((M M^H)^2)
-        rho1 = M_mat @ M_mat.conj().T
-        np.testing.assert_allclose(np.trace(rho1).real, 1.0, atol=1e-12)
-        s2_num = float(-np.log(np.sum(rho1 * rho1.T).real))
-        np.testing.assert_allclose(s2_ana, s2_num, rtol=1e-12, atol=1e-12)
-
-        # Exact local-unitary Weyl displacement invariance at huge shift q0 = 40, p0 = -35:
-        # psi'(x) = exp(i p0 . x) psi(x - q0) multiplies C_k by exp(i p0 . q_k).
-        q0_shift = jnp.array([40.0, 40.0])
-        p0_shift = jnp.array([-35.0, -35.0])
-        weyl_phase = jnp.exp(1j * (st_dim.q @ p0_shift))
-        st_shifted = vt.MultiGaussianWavefunction(
-            C=st_dim.C * weyl_phase,
-            q=st_dim.q + q0_shift[None, :],
-            p=st_dim.p + p0_shift[None, :],
-            lam=st_dim.lam,
-            off=st_dim.off,
-            rank=None,
-        ).normalized()
-        s2_shifted = float(vt.bipartite_renyi2_entropy(st_shifted, subsystem_a=(0,)))
-        np.testing.assert_allclose(s2_shifted, s2_ana, rtol=1e-12, atol=1e-12)
-
-
-@pytest.mark.slow
-def test_bose_hubbard_dimer_single_trajectory_and_steady_average():
-    """Dimer sVMG tracks exact single trajectory and trajectory average agrees with exact Lindblad."""
-    with jax.enable_x64():
-        spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
-        dt = 2e-3
-        n_steps = 1000  # gamma * t = 2.0
-        dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(21), n_steps, 2, dt)
-
-        n_cut = 16
-        H, a_ops, _, n_pi_op = _qutip_dimer(spec, n_cut)
-        psi_vac = np.zeros(n_cut**2, dtype=np.complex128)
-        psi_vac[0] = 1.0
-        psi_exact = _fock_sse(H.full(), [a.full() for a in a_ops], spec.gamma, dt, dZ_conj, psi_vac, stride=10)
-        npi_exact = jnp.einsum("ti,ij,tj->t", psi_exact.conj(), jnp.asarray(n_pi_op.full()), psi_exact).real
-        rho1 = jnp.einsum("tij,tkj->tik", psi_exact.reshape((-1, n_cut, n_cut)), psi_exact.reshape((-1, n_cut, n_cut)).conj())
-        s2_exact = -jnp.log(jnp.einsum("tij,tji->t", rho1, rho1).real)
-
-        st0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=5)
-        _, (npi_vmg, s2_vmg) = jax.jit(
-            lambda s0, dz: vt.evolve_trajectory(
-                s0,
-                spec,
-                dt=dt,
-                n_steps=n_steps,
-                dZ_conj=dz,
-                reg=1e-9,
-                stride=10,
-                observe=lambda st: (
-                    vt.pi_mode_occupation(st, spec.sublattice_signs),
-                    vt.bipartite_renyi2_entropy(st, subsystem_a=(0,)),
-                ),
-            )
-        )(st0, dZ_conj)
-
-        st0_1 = vt.MultiGaussianWavefunction.vacuum(2, n_components=1, rank=None, seed=5)
-        _, (npi_gta, s2_gta) = jax.jit(
-            lambda s0, dz: vt.evolve_trajectory(
-                s0,
-                spec,
-                dt=dt,
-                n_steps=n_steps,
-                dZ_conj=dz,
-                reg=1e-9,
-                stride=10,
-                observe=lambda st: (
-                    vt.pi_mode_occupation(st, spec.sublattice_signs),
-                    vt.bipartite_renyi2_entropy(st, subsystem_a=(0,)),
-                ),
-            )
-        )(st0_1, dZ_conj)
-
-        rel_gta = float(jnp.median(jnp.abs(npi_gta[10:] - npi_exact[10:]) / jnp.maximum(npi_exact[10:], 1e-6)))
-        rel_npi = float(jnp.median(jnp.abs(npi_vmg[10:] - npi_exact[10:]) / jnp.maximum(npi_exact[10:], 1e-6)))
-        abs_s2_gta = float(jnp.median(jnp.abs(s2_gta[10:] - s2_exact[10:])))
-        abs_s2_vmg = float(jnp.median(jnp.abs(s2_vmg[10:] - s2_exact[10:])))
-        assert rel_npi < 3e-2, f"Dimer single-trajectory n_pi relative error too high: {rel_npi:.3e}"
-        assert rel_npi < 0.1 * rel_gta, f"Nc=4 ({rel_npi:.3e}) did not strongly beat Nc=1 ({rel_gta:.3e})"
-        assert abs_s2_vmg < 1e-2, f"Dimer single-trajectory S2 absolute error too high: {abs_s2_vmg:.3e}"
-        assert abs_s2_vmg < 0.6 * abs_s2_gta, f"Nc=4 S2 error ({abs_s2_vmg:.3e}) did not beat Nc=1 ({abs_s2_gta:.3e})"
-
-        # Ensemble average via jit+vmap vs the Lindblad steady state at F = 2.5
-        spec_avg = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0)
-        qutip = pytest.importorskip("qutip")
-        H_avg, _, jumps, n_pi_op = _qutip_dimer(spec_avg, 12)
-        npi_lindblad = float(qutip.expect(n_pi_op, qutip.steadystate(H_avg, jumps)))
-
-        keys = jax.random.split(jax.random.PRNGKey(99), 24)
-        st_ens0 = vt.MultiGaussianWavefunction.vacuum(2, n_components=4, rank=None, seed=7)
-        _, npi_batch = vt.evolve_parameter_batch(
-            st_ens0,
-            spec_avg,
-            F_batch=jnp.full(24, spec_avg.F),
-            U_batch=jnp.full(24, spec_avg.U),
-            dt=5e-3,
-            n_steps=4000,  # gamma * t = 20
-            keys=keys,
-            reg=1e-9,
-            stride=40,
-            observe=lambda st: vt.pi_mode_occupation(st, spec_avg.sublattice_signs),
+    def entropy(F, alpha):
+        spec = dataclasses.replace(
+            vt.DrivenBoseHubbardSpec.dimer(U=U, J=J, Delta=Delta, F=0.0, gamma=gamma, scale_N=scale),
+            F=F * math.sqrt(scale),
         )
-        # Steady-state time average over gamma*t in [8, 20] (blocks 40..100)
-        per_traj_ss = jnp.mean(npi_batch[:, 40:], axis=1)
-        mc_mean = float(jnp.mean(per_traj_ss))
-        mc_se = float(jnp.std(per_traj_ss) / math.sqrt(per_traj_ss.shape[0]))
-        assert abs(mc_mean - npi_lindblad) < max(3.5 * mc_se, 0.03), (
-            f"Dimer steady ensemble {mc_mean:.4f} +/- {mc_se:.4f} disagrees with exact Lindblad {npi_lindblad:.4f}"
+        center = math.sqrt(2.0 * scale) * alpha
+        state = vt.MultiGaussianWavefunction(
+            jnp.ones(1, complex), center.real[None], center.imag[None], jnp.full((1, 2), 0.5 + 0j), jnp.zeros((1, 1), complex)
         )
+        silent = jnp.zeros((3000, 2))
+        return vt.bipartite_renyi2_entropy(vt.evolve_trajectory(state, spec, dt=0.01, n_steps=3000, dZ_conj=silent)[0])
 
-
-@pytest.mark.slow
-def test_low_rank_lattice_trajectories_and_update_limits():
-    """Trajectories of low-rank states on a plaquette stay normalized, and the update limits act once tightened."""
-    with jax.enable_x64():
-        spec = vt.DrivenBoseHubbardSpec.square_2d(2, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
-        st0 = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
-
-        # jit(vmap) over 4 PRNG keys
-        keys = jax.random.split(jax.random.PRNGKey(42), 4)
-        st_fin, obs = vt.evolve_parameter_batch(
-            st0,
-            spec,
-            F_batch=jnp.full(4, spec.F),
-            U_batch=jnp.full(4, spec.U),
-            dt=5e-3,
-            n_steps=40,
-            keys=keys,
-            reg=1e-8,
-            stride=10,
-            observe=lambda st: (
-                st.norm(),
-                vt.pi_mode_occupation(st, spec.sublattice_signs),
-                vt.sublattice_stats(st, spec.sublattice_signs)[0],
-            ),
-        )
-        norms, n_pis, n_a = obs
-        assert norms.shape == (4, 4)
-        assert bool(jnp.all(jnp.isfinite(norms)))
-        assert bool(jnp.all(jnp.isfinite(n_pis)))
-        assert bool(jnp.all(jnp.isfinite(n_a)))
-        np.testing.assert_allclose(norms, 1.0, atol=1e-11)
-
-        # Verify 2x2 periodic spec has same effective hopping as 4x1 periodic ring
-        spec_1d = vt.DrivenBoseHubbardSpec.chain_1d(4, U=1.0, zJ=-2.5, Delta=-1.4, F=3.8, gamma=1.0)
-        assert len(spec.edges) == len(spec_1d.edges) == 4
-        np.testing.assert_allclose(spec.J, spec_1d.J, atol=1e-15)
-
-        # The per-step update limits are inactive on this short run and bind once tightened.
-        def n_pi_series(**limits):
-            return vt.evolve_parameter_batch(
-                st0, spec, F_batch=jnp.full(2, spec.F), U_batch=jnp.full(2, spec.U), keys=keys[:2], dt=5e-3,
-                n_steps=40, reg=1e-8, stride=10, observe=lambda st: vt.pi_mode_occupation(st, spec.sublattice_signs),
-                **limits,
-            )[1]
-
-        default = n_pi_series()
-        np.testing.assert_array_equal(n_pi_series(max_width_step=math.inf, max_phase_step=math.inf), default)
-        tight = n_pi_series(max_width_step=1e-4, max_phase_step=1e-4)
-        assert bool(jnp.all(jnp.isfinite(tight))) and float(jnp.max(jnp.abs(tight - default))) > 1e-3
+    assert_allclose(jax.jit(jax.vmap(entropy))(F, curve["alphas"]), curve["S2_mf"], atol=1e-3)
 
 
 def test_truncated_wigner_vacuum_of_the_antisymmetric_mode():
     r"""Without interaction at any drive, and without drive at any interaction, $a_\pi$ relaxes to the vacuum."""
-    with jax.enable_x64():
-        base = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
+    base = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
 
-        def steady(F, U, keys):
-            spec = dataclasses.replace(base, F=F, U=U)
-            return vt.twa_dimer_steady(spec, dt=0.01, n_steps=2000, burn_in=500, keys=keys)
+    def steady(F, U, keys):
+        spec = dataclasses.replace(base, F=F, U=U)
+        return vt.twa_dimer_steady(spec, dt=0.01, n_steps=2000, burn_in=500, keys=keys)
 
-        keys = jax.random.split(jax.random.PRNGKey(4), (2, 1024))
-        out = jax.vmap(steady)(jnp.array([3.0, 0.0]), jnp.array([0.0, 2.0]), keys)
-        assert bool(jnp.all(out["n_pi_se"] < 0.01))
-        assert bool(jnp.all(jnp.abs(out["n_pi"]) < 4.0 * out["n_pi_se"]))
+    keys = jax.random.split(jax.random.PRNGKey(4), (2, 1024))
+    out = jax.vmap(steady)(jnp.array([3.0, 0.0]), jnp.array([0.0, 2.0]), keys)
+    assert jnp.all(out["n_pi_se"] < 0.01)
+    assert jnp.all(jnp.abs(out["n_pi"]) < 4.0 * out["n_pi_se"])
+
+
+def test_batched_trajectories_and_step_limits():
+    plaquette = vt.DrivenBoseHubbardSpec.square_2d(2, F=3.8)
+    assert plaquette.J == vt.DrivenBoseHubbardSpec.chain_1d(4).J and len(plaquette.edges) == 4
+    state = vt.MultiGaussianWavefunction.vacuum(4, n_components=2, rank=2, seed=3)
+    F, U, keys = jnp.array([3.8, 2.0]), jnp.array([1.0, 0.5]), jax.random.split(jax.random.PRNGKey(42), 2)
+    settings = dict(dt=5e-3, n_steps=40, reg=1e-6, stride=10)
+
+    def observe(s):
+        return s.norm(), vt.site_occupations(s)
+
+    def batch(**limits):
+        return vt.evolve_parameter_batch(
+            state, plaquette, F_batch=F, U_batch=U, keys=keys, observe=observe, **settings, **limits
+        )[1]
+
+    norm, occupations = batch()
+    assert_allclose(norm, np.ones((2, 4)), atol=1e-12)
+    for i in range(2):
+        spec = dataclasses.replace(plaquette, F=float(F[i]), U=float(U[i]))
+        single = jax.jit(lambda key: vt.evolve_trajectory(state, spec, key=key, observe=observe, **settings)[1])(keys[i])
+        assert_allclose(occupations[i], single[1], rtol=1e-6)
+    # The limits on one step do not act on this short run, and bind once they are tightened.
+    assert_allclose(batch(max_width_step=math.inf, max_phase_step=math.inf)[1], occupations, rtol=1e-6)
+    assert jnp.max(jnp.abs(batch(max_width_step=1e-4, max_phase_step=1e-4)[1] - occupations)) > 1e-3

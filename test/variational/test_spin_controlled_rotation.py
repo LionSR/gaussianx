@@ -618,3 +618,19 @@ def test_batched_samples_of_an_empty_spin_sector(n_dn, n_up):
             rows = [evaluate(H, reference, sd[i], su[i]) for i in range(len(sd))]
             for got, want in zip(jax.tree.leaves(batched), jax.tree.leaves(jax.tree.map(lambda *x: jnp.stack(x), *rows))):
                 assert_allclose(got, want, atol=1e-13)
+
+
+def test_local_energy_of_a_large_lattice_in_single_precision():
+    """An eigenstate of the hopping has one local energy, also where the product of both determinants underflows."""
+    L = 256
+    with jax.enable_x64(False):
+        hopping = jnp.asarray(-np.eye(L, k=1) - np.eye(L, k=-1), dtype=jnp.float32)
+        levels, orbitals = jnp.linalg.eigh(hopping)
+        filled = orbitals[:, : L // 2]
+        state = vqs.SpinSlater(down=filled, up=filled)
+        U = SpinControlledRotation(n_sites_static=L)
+        s = U.sample_joint(jax.random.key(3), state, 2)
+        energy = fock_hubbard.local_energy(operator.Hubbard(hopping, 0.0), state, s.s_dn_idx, s.s_up_idx)
+        assert energy.dtype == jnp.float32
+        assert_allclose(U.amplitude(state, s.s_dn_idx, s.s_up_idx), 0.0)
+        assert_allclose(energy, np.full(2, 2 * levels[: L // 2].sum()), rtol=1e-4)

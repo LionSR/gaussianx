@@ -61,7 +61,6 @@ from ..vqs.slater import SpinSlater
 from ..group import su2
 from .compile import (
     _fermion_density_matrix_for_coupling,
-    _fermion_full_apply_cd,
     _find_bose_fermi_axes,
     compile_operator,
     to_dense,
@@ -587,24 +586,22 @@ def _lift_spin_slater(state: SpinSlater, space: FermionFock) -> Array:
     return _lift_slater_ket(SlaterKet(U_full), space)
 
 
-def _apply_pair_exponential_to_vacuum(Z: Array, n: int) -> Array:
+def _apply_pair_exponential_to_vacuum(Z: Array, space: FermionFock) -> Array:
     r"""Exact $\exp(\frac{1}{2} c^\dagger Z c^\dagger) |0\rangle$ in $O(N^2 2^N)$ using exact terminating series."""
+    n = space.n_modes
     Z_skew = 0.5 * (Z - Z.T)
-    dim = 1 << n
     cdtype = jnp.result_type(Z_skew, jnp.complex128)
     Z_c = Z_skew.astype(cdtype)
 
     def apply_P(v: Array) -> Array:
-        cd_v = jnp.stack([_fermion_full_apply_cd(v, j, n) for j in range(n)], axis=0)
+        cd_v = jnp.stack([space.apply_cd(v, j) for j in range(n)], axis=0)
         z_cd = (0.5 * Z_c) @ cd_v
         out = jnp.zeros_like(v)
         for i in range(n):
-            out = out + _fermion_full_apply_cd(z_cd[i], i, n)
+            out = out + space.apply_cd(z_cd[i], i)
         return out
 
-    vac = jnp.zeros((dim,), dtype=cdtype).at[0].set(1.0)
-    total = vac
-    term = vac
+    total = term = space.vacuum(dtype=cdtype)
     for k in range(1, n // 2 + 1):
         term = apply_P(term) / float(k)
         total = total + term
@@ -627,7 +624,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     # Non-singular Thouless chart: |U, V> = (det U)^* / |det U|^{1/2} exp(1/2 c† (V U^{-1})^* c†) |0>
     if min_s > 1e-7:
         Z = jnp.conj(jnp.linalg.solve(U.T, V.T).T)  # (V U^{-1})^*
-        ket = _apply_pair_exponential_to_vacuum(Z, n)
+        ket = _apply_pair_exponential_to_vacuum(Z, space)
         det_u = jnp.linalg.det(U)
         pref = jnp.conj(det_u) / jnp.sqrt(jnp.abs(det_u))
         return pref * ket
@@ -648,9 +645,9 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
         Z_p = 0.5 * (Z_p - Z_p.T)
         D_p = D_np[:, pair_idx]
         Z_c = D_p @ Z_p @ D_p.T
-        psi = _apply_pair_exponential_to_vacuum(jnp.asarray(Z_c, dtype=jnp.complex128), n)
+        psi = _apply_pair_exponential_to_vacuum(jnp.asarray(Z_c, dtype=jnp.complex128), space)
     else:
-        psi = jnp.zeros((1 << n,), dtype=jnp.complex128).at[0].set(1.0)
+        psi = space.vacuum()
 
     # Create all fully occupied Bloch-Messiah modes d_a† = sum_i D_{ia} c_i†
     D_j = jnp.asarray(D_np, dtype=jnp.complex128)
@@ -658,7 +655,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
         col = D_j[:, a]
         nxt = jnp.zeros_like(psi)
         for i in range(n):
-            nxt = nxt + col[i] * _fermion_full_apply_cd(psi, i, n)
+            nxt = nxt + col[i] * space.apply_cd(psi, i)
         psi = nxt
     nrm = jnp.linalg.norm(psi)
     psi = psi / jnp.where(nrm > 0.0, nrm, 1.0)

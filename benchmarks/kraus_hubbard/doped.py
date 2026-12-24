@@ -19,7 +19,7 @@ from gaussianx.driver import relax_real_fermions
 from gaussianx.experiment import Config, Run, run_cli, sweep, write_rows
 from gaussianx.gaussian import fermions
 from gaussianx.geometry.tangent import qr_orthonormalize
-from gaussianx.models import kraus_hubbard as kh
+from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian
 
 if __package__:
@@ -99,10 +99,17 @@ def names(c):
     return ("fixed",) if isinstance(c, FixedSpin) else ("general", "equal_initial")
 
 
+def random_state(key):
+    """Ground state of a random real quadratic Hamiltonian with pairing."""
+    a, b = (jax.random.normal(k, (200, 200)) for k in jax.random.split(key))
+    H = fermions.nambu_hamiltonian((a + a.T) / 2, (b - b.T) / 2)
+    return FermionGaussian.ground_state_bdg(H)
+
+
 @partial(jax.jit, static_argnames="fixed")
 def relax(H, seed, dt, tol, steps, fixed, weight):
     key = jax.random.PRNGKey(seed)
-    general = kh.make_hubbard_ghft_seed(H, SHAPE, u=H.U, kind="random", key=key)
+    general = random_state(key)
     # A rank V projector in (c_down,c_up^dagger) is an eigenstate
     # of the imbalance with eigenvalue zero.
     noise = jax.random.normal(key, (200, 100), dtype=jnp.float64)
@@ -118,7 +125,7 @@ def relax(H, seed, dt, tol, steps, fixed, weight):
         r = relax_real_fermions(
             start, H, dt=dt, tol=tol, max_steps=steps, conserve_imbalance=fixed
         )
-        n, D = fermions.density_correlations(r.value.Gamma_f)
+        n = jnp.diag(r.value.density_matrix)
         signs = jnp.repeat(jnp.array([-1.0, 1.0]), 100)
         _, spin = fermions.spin_moments(r.value.Gamma_f)
         density = n[:100] + n[100:]
@@ -130,9 +137,9 @@ def relax(H, seed, dt, tol, steps, fixed, weight):
             N_tot=n.sum(),
             n_center=density[44],
             center_mean=density.reshape(SHAPE)[4:6, 4:6].mean(),
-            number_variance=jnp.sum(D),
+            number_variance=r.value.number_variance(),
             imbalance=signs @ n,
-            spin_variance=signs @ D @ signs,
+            spin_variance=r.value.number_variance(signs),
             min_imbalance2=jnp.linalg.eigvalsh(spin)[0],
             orthogonality=r.aux["orthogonality"],
             start_particles=jnp.trace(start.density_matrix),
@@ -148,9 +155,8 @@ def relax(H, seed, dt, tol, steps, fixed, weight):
 
 def compute(c: Trial, run: Run):
     start = perf_counter()
-    H, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u, mu=c.mu, pbc=True, shifted_interaction=True
-    )
+    # The interaction u (n_up - 1/2) (n_down - 1/2) without its constant 25 u.
+    H = Hubbard.square(SHAPE, U=c.u).with_potential(c.mu - c.u / 2)
     a = jax.device_get(
         relax(
             H,

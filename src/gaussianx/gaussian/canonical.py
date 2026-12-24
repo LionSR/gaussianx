@@ -351,34 +351,20 @@ def auto_tilt(A: Array, n_occ: int) -> Array:
     Fourier components never swamp derivatives of $C_n(A)$.
     """
     sv = lax.stop_gradient(jnp.linalg.svd(A, compute_uv=False))
-    M = A.shape[-1]
-    s_hi = sv[..., n_occ - 1]
-    s_lo = sv[..., n_occ]
-    s_max = sv[..., 0]
-    rdtype = A.real.dtype
-    one = jnp.asarray(1.0, dtype=rdtype)
-    half = jnp.asarray(0.5, dtype=rdtype)
-    zero = jnp.asarray(0.0, dtype=rdtype)
-    tiny_floor = jnp.asarray(jnp.finfo(rdtype).tiny ** 0.5, dtype=rdtype)
-    tol = jnp.maximum(
-        jnp.asarray(16.0 * M * jnp.finfo(rdtype).eps, dtype=rdtype) * s_max,
-        tiny_floor,
-    )
-    hi_pos = s_hi > tol
-    lo_pos = s_lo > tol
-    any_pos = s_max > tiny_floor
-    safe_hi = jnp.where(hi_pos, s_hi, one)
-    safe_lo = jnp.where(lo_pos, s_lo, zero)
-    geom = jnp.sqrt(safe_hi) * jnp.sqrt(safe_lo)
-    scale_hi = jnp.maximum(geom, half * safe_hi)
-    scale = jnp.where(hi_pos, scale_hi, jnp.where(any_pos, s_max, one))
-    return one / scale
+    largest, upper, lower = sv[..., 0], sv[..., n_occ - 1], sv[..., n_occ]
+    precision = jnp.finfo(sv.dtype)
+    floor = precision.tiny**0.5
+    tol = jnp.maximum(16.0 * A.shape[-1] * precision.eps * largest, floor)
+    middle = jnp.sqrt(upper) * jnp.sqrt(jnp.where(lower > tol, lower, 0.0))
+    fallback = jnp.where(largest > floor, largest, 1.0)
+    return 1.0 / jnp.where(upper > tol, jnp.maximum(middle, 0.5 * upper), fallback)
 
 
 def exterior_trace_fourier(
     A: Array,
     n_occ: int,
     *,
+    border: int = 0,
     tilt: float | Array | None = None,
 ) -> Array:
     r"""Exact tilted Fourier exterior-power trace $C_{n}(A) = \mathrm{tr}(\Lambda^{n} A)$.
@@ -392,44 +378,37 @@ def exterior_trace_fourier(
     for the smallest odd integer $m \ge M + 1$, where $A$ has shape `(..., M, M)`
     (real or complex, possibly non-Hermitian or singular). Uses `pfaffian.det_smooth`
     so derivatives stay smooth and exact even when $A$ or $I + w s A$ is singular.
+
+    $C_n(A)$ is the sum of all principal minors of $A$ with $n$ rows. With `border=k`, the
+    matrix has shape `(..., k + M, k + M)`, and the result is the sum of its principal minors
+    with $k + n$ rows that contain the first $k$ rows.
     """
     A = jnp.asarray(A)
     if A.ndim < 2 or A.shape[-2] != A.shape[-1]:
         raise ValueError(f"Expected square matrix A with shape (..., M, M), got {A.shape}.")
     if not (jnp.issubdtype(A.dtype, jnp.floating) or jnp.issubdtype(A.dtype, jnp.complexfloating)):
         A = A.astype(jnp.asarray(0.0).dtype)
-    M = A.shape[-1]
+    M = A.shape[-1] - border
     n = validate_count(n_occ, M)
 
     if n == 0:
-        return jnp.ones(A.shape[:-2], dtype=A.dtype)
+        return pfaffian.det_smooth(A[..., :border, :border])
     if n == M:
         return pfaffian.det_smooth(A)
 
     m = M + 1 + (M % 2)
     rdtype = A.real.dtype
     cdtype = jnp.result_type(A.dtype, jnp.complex64)
-
-    if tilt is None:
-        s = auto_tilt(A, n)
-    else:
-        s = jnp.asarray(tilt, dtype=rdtype)
-
-    k = jnp.arange(m, dtype=rdtype)
-    angles = (jnp.asarray(2.0 * jnp.pi / m, dtype=rdtype)) * k
-    im_unit = jnp.asarray(1j, dtype=cdtype)
-    w = jnp.exp(im_unit * angles)
-    w_inv_n = jnp.exp(-im_unit * (jnp.asarray(n, dtype=rdtype) * angles))
-
-    eye = jnp.eye(M, dtype=cdtype)
-    ws = w * s[..., None]
-    M_batch = eye + ws[..., None, None] * A.astype(cdtype)[..., None, :, :]
-    dets = pfaffian.det_smooth(M_batch)
-    raw = jnp.sum(w_inv_n * dets, axis=-1) / jnp.asarray(m, dtype=rdtype)
-    res = raw * jnp.exp(-jnp.asarray(n, dtype=rdtype) * jnp.log(s))
-    if jnp.iscomplexobj(A):
-        return res.astype(A.dtype)
-    return res.real.astype(A.dtype)
+    s = auto_tilt(A[..., border:, border:], n) if tilt is None else jnp.asarray(tilt, dtype=rdtype)
+    angles = 2.0 * jnp.pi / m * jnp.arange(m, dtype=rdtype)
+    # The free rows have the identity and the free columns the factor w s, so that the sum over w
+    # selects the minors with n free rows, and every minor contains the border.
+    free = jnp.arange(border + M) >= border
+    columns = jnp.where(free, (jnp.exp(1j * angles) * s[..., None])[..., None], 1.0)
+    minors = jnp.diag(free).astype(cdtype) + columns[..., None, :] * A.astype(cdtype)[..., None, :, :]
+    total = jnp.sum(jnp.exp(-1j * n * angles) * pfaffian.det_smooth(minors), axis=-1) / m
+    res = total * jnp.exp(-n * jnp.log(s))
+    return res.astype(A.dtype) if jnp.iscomplexobj(A) else res.real.astype(A.dtype)
 
 
 def _log_binom(n: Array, k: Array) -> Array:

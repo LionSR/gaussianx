@@ -27,6 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import fock
+from ..minimizers import minimize
 from ..observable.fermion_rpa import (
     HubbardAFMState,
     HubbardBCSState,
@@ -41,7 +42,8 @@ from ..observable.fermion_rpa import (
     solve_hubbard_bcs,
 )
 from ..observable.tangent import linearize
-from .kraus_hubbard import kraus_hubbard_hamiltonian, solve_ghft_ground_state
+from ..operator.hubbard import Hubbard
+from .hubbard_fgs import mean_field_start
 
 
 class KBlockSpectrumResult(NamedTuple):
@@ -506,8 +508,8 @@ def tdvp_rpa_spectra(
     $V(2V-1)$ entries on $V$ sites, counting zero modes. This small-system
     check includes momenta along length-two axes with a single bond.
     """
-    H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
-    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200).checked()
+    H = Hubbard.square(shape, U=u).with_potential(mu)
+    res = minimize(H, mean_field_start(H, shape, "bcs"), tol=1.0e-12, max_steps=1200).checked()
     lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 

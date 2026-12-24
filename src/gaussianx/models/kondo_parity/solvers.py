@@ -1,5 +1,6 @@
 """Variational ground states of parity-decoupled impurity models."""
 
+from copy import replace
 from dataclasses import dataclass
 
 import jax
@@ -7,9 +8,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import minimizers
-from copy import replace
-from ...results import SolveResult
 from ...gaussian import fermions
+from ...results import SolveResult
 from ...vqs import FermionGaussian
 from .anderson import AndersonParityHamiltonian
 from .d4 import D4BlockFermionState, D4SCKondoHamiltonian, solve_d4_ground

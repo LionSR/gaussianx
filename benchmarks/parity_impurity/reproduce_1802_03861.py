@@ -88,7 +88,7 @@ def _two_lead_batch_worker(task_args: tuple) -> list[dict]:
         t_grid = np.arange(n_steps // stride + 1, dtype=np.float64) * (dt * stride)
 
         def obs(st, H, _):
-            return jnp.array([kp.junction_current(st, L_lead, H=H), H.impurity_mz(st), H.energy(st)])
+            return jnp.array([H.junction_current(st, L_lead), H.impurity_mz(st), H.energy(st)])
 
         @jax.jit
         def run_one(J_val, hz_val, V_val):
@@ -568,14 +568,13 @@ def run_fig7(L_lead: int = 48, dt: float = 0.08) -> None:
     H = kp.two_lead_kondo_chain(L_lead, J_val, J_val, V_bias=V_val, folded=True, sigma_x_imp=sx0)
 
     def obs(st, H_, _):
-        lp = kp.lead_profiles(st, L_lead)
-        sc = H_.spin_correlations(st)
+        n_dn, n_up = H_.local_densities(st)
         return (
-            kp.junction_current(st, L_lead, H=H_),
+            H_.junction_current(st, L_lead),
             H_.impurity_mz(st),
             H_.energy(st),
-            lp.n_site - 1.0,
-            sc.chi_z,
+            n_dn + n_up - 1.0,
+            H_.spin_correlations(st).chi_z,
         )
 
     print(f"[1802 Fig 7] L_lead={L_lead}, j={j_val}, V={V_val}, t_max={n_steps*dt:.1f} ({n_steps} steps)...")

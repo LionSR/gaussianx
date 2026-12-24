@@ -38,48 +38,24 @@ from .._state import VariationalState
 from ..gaussian import wigner
 
 
-def _mode_rotation_matrix(n_modes: int, modes: tuple[int, ...], angles: tuple[float, ...]) -> Array:
-    """Build block-diagonal `(2M, 2M)` symplectic rotation applying $R(-\\theta_m)$ on measured modes."""
-    rot = np.eye(2 * n_modes, dtype=np.float64)
-    for m, th in zip(modes, angles, strict=True):
-        c, s = math.cos(th), math.sin(th)
-        # Map (q, p) -> (q cos th + p sin th, -q sin th + p cos th) so new q' is the measured quadrature
-        rot[2 * m, 2 * m] = c
-        rot[2 * m, 2 * m + 1] = s
-        rot[2 * m + 1, 2 * m] = -s
-        rot[2 * m + 1, 2 * m + 1] = c
-    return jnp.asarray(rot, dtype=jnp.float64)
-
-
-def _resolve_modes_and_angles(
+def _measured_quadratures(
     n_modes: int,
     modes: int | Sequence[int],
     angles: float | Sequence[float] | None,
     quadrature: str,
-) -> tuple[tuple[int, ...], tuple[float, ...]]:
-    m_tuple = (int(modes),) if isinstance(modes, (int, np.integer)) else tuple(int(m) for m in modes)
-    if not m_tuple:
-        raise ValueError("modes must be non-empty.")
-    if any(m < 0 or m >= n_modes for m in m_tuple):
-        raise ValueError(f"modes {m_tuple} out of range for n_modes={n_modes}.")
-    if len(set(m_tuple)) != len(m_tuple):
-        raise ValueError(f"modes {m_tuple} must be unique.")
-
+) -> tuple[list[int], list[float]]:
+    """Distinct measured modes and the phase-space angle of the quadrature measured in each of them."""
+    modes = np.atleast_1d(modes).tolist()
+    if not modes or len(set(modes)) < len(modes) or not set(modes) <= set(range(n_modes)):
+        raise ValueError(f"modes must be distinct numbers from 0 to {n_modes - 1}, got {modes}.")
     if angles is None:
-        if quadrature == "q":
-            default_angle = 0.0
-        elif quadrature == "p":
-            default_angle = 0.5 * math.pi
-        else:
+        if quadrature not in ("q", "p"):
             raise ValueError(f"Unknown quadrature {quadrature!r}; expected 'q' or 'p', or specify `angles`.")
-        a_tuple = tuple(default_angle for _ in m_tuple)
-    elif isinstance(angles, (int, float, np.floating, np.integer)):
-        a_tuple = tuple(float(angles) for _ in m_tuple)
-    else:
-        a_tuple = tuple(float(a) for a in angles)
-        if len(a_tuple) != len(m_tuple):
-            raise ValueError(f"angles length ({len(a_tuple)}) must match modes length ({len(m_tuple)}).")
-    return m_tuple, a_tuple
+        angles = 0.0 if quadrature == "q" else 0.5 * math.pi
+    angles = np.full(len(modes), angles) if np.ndim(angles) == 0 else np.asarray(angles)
+    if angles.shape != (len(modes),):
+        raise ValueError(f"Expected one angle for each of the {len(modes)} measured modes, got shape {angles.shape}.")
+    return modes, angles.tolist()
 
 
 @jax.tree_util.register_dataclass
@@ -99,13 +75,15 @@ class WignerGaussianSum(VariationalState):
         Imaginary parts of Gaussian centers, shape `(N_G, 2M)`, generating
         sinusoidal interference fringes and Wigner negativity.
     cov_params : Array
-        Covariance parameters: shape `(N_G, 2, M)` storing `(r, phi)` per mode
-        when `cov_kind="squeezed"`, or shape `(N_G, 2M, 2M)` storing real
-        Cholesky factor `L` ($\Sigma = L^{\mathsf{T}} L + \epsilon I$) when
-        `cov_kind="cholesky"`.
+        Covariance parameters in the form that `cov_kind` selects.
     cov_kind : str
-        Static covariance parametrization: ``"squeezed"`` (block-diagonal,
-        $O(M)$ per pair) or ``"cholesky"`` (full multi-mode correlations).
+        Static covariance parametrization. ``"squeezed"`` and ``"squeezed_cartesian"``
+        are products of squeezed modes with parameters `(N_G, 2, M)`, `(r, phi)` and
+        $(\zeta_x, \zeta_y)$; the Cartesian form is regular at $r = 0$. The other kinds
+        correlate the modes: real factors `L` `(N_G, 2M, 2M)` with
+        $\Sigma = L^{\mathsf{T}} L + \epsilon I$ (``"cholesky"``), the covariances
+        `(N_G, 2M, 2M)` themselves (``"dense"``), or one covariance `(2M, 2M)` for
+        all components (``"shared"``).
     even_parity : bool
         Static flag enforcing $W(\boldsymbol{\xi}) = W(-\boldsymbol{\xi})$ via
         paired $\pm \boldsymbol{\mu}_i$ components.
@@ -142,117 +120,85 @@ class WignerGaussianSum(VariationalState):
         return self.cov_kind == "shared"
 
     def covariances(self) -> Array:
-        r"""Return covariance matrices `(N_G, M, 2, 2)` (`squeezed*`) or `(N_G, 2M, 2M)` (`cholesky`, `dense`, `shared`)."""
+        r"""Return the covariances `(N_G, M, 2, 2)` (`squeezed*`) or `(N_G, 2M, 2M)` (`cholesky`, `dense`), or the one covariance `(2M, 2M)` (`shared`)."""
         if self.cov_kind == "squeezed":
-            return wigner.squeezed_covariance_blocks(self.cov_params[:, 0, :], self.cov_params[:, 1, :])
+            return wigner.squeezed_covariance_blocks(self.cov_params[:, 0], self.cov_params[:, 1])
         if self.cov_kind == "squeezed_cartesian":
-            return wigner.squeezed_covariance_cartesian(self.cov_params[:, 0, :], self.cov_params[:, 1, :])
+            return wigner.squeezed_covariance_cartesian(self.cov_params[:, 0], self.cov_params[:, 1])
         if self.cov_kind == "cholesky":
             return wigner.cholesky_covariance(self.cov_params, min_eig=self.min_eig)
-        if self.cov_kind == "dense":
+        if self.cov_kind in ("dense", "shared"):
             return jnp.asarray(self.cov_params, dtype=jnp.float64)
-        if self.cov_kind == "shared":
-            d = 2 * self.n_modes
-            return jnp.broadcast_to(jnp.asarray(self.cov_params, dtype=jnp.float64)[None, :, :], (self.n_gaussians, d, d))
         raise ValueError(
             f"Unknown cov_kind {self.cov_kind!r}; expected 'squeezed', 'squeezed_cartesian', 'cholesky', 'dense', or 'shared'."
         )
 
     def eval(self, xi: Array) -> Array:
         r"""Evaluate the real Wigner function $W_{\boldsymbol{\theta}}(\boldsymbol{\xi})$."""
-        Sigma = self.cov_params if self.is_shared_cov else self.covariances()
-        return wigner.wigner_eval(
-            xi,
-            self.c,
-            self.alpha,
-            self.beta,
-            Sigma,
-            block_diag=self.is_block_diag,
-            even_parity=self.even_parity,
-            shared_cov=self.is_shared_cov,
-        )
+        components = self.c, self.alpha, self.beta, self.covariances()
+        return wigner.wigner_eval(xi, *components, block_diag=self.is_block_diag, even_parity=self.even_parity)
 
     def observables(self) -> dict[str, Array]:
         r"""Return exact `trace`, `n_mode`, `n_mean`, `g1`, and global `parity`."""
-        Sigma = self.cov_params if self.is_shared_cov else self.covariances()
-        return wigner.wigner_observables(
-            self.c,
-            self.alpha,
-            self.beta,
-            Sigma,
-            block_diag=self.is_block_diag,
-            even_parity=self.even_parity,
-            shared_cov=self.is_shared_cov,
-        )
+        components = self.c, self.alpha, self.beta, self.covariances()
+        return wigner.wigner_observables(*components, block_diag=self.is_block_diag, even_parity=self.even_parity)
 
-    def parity(self) -> Array:
-        r"""Global boson-number parity $\langle \hat{\Pi} \rangle = \pi^M W_{\boldsymbol{\theta}}(\mathbf{0})$."""
-        return self.observables()["parity"]
-
-    def _to_explicit_dense_lcg(self) -> tuple[Array, Array, Array, bool]:
-        """Return `(c, mu, Sigma, is_shared)` with `even_parity` expanded and dense covariances."""
-        mu = jnp.asarray(self.alpha, dtype=jnp.float64) + 1j * jnp.asarray(self.beta, dtype=jnp.float64)
-        c = self.c
-        if self.is_shared_cov:
-            Sigma = jnp.asarray(self.cov_params, dtype=jnp.float64)
-            is_shared = True
-        elif self.is_block_diag:
-            Sigma = wigner.blocks_to_dense(self.covariances())
-            is_shared = False
-        else:
-            Sigma = self.covariances()
-            is_shared = False
+    def _dense_terms(self) -> tuple[Array, Array, Array]:
+        """Weights, complex means, and dense covariances with both images of each `even_parity` component."""
+        c, mu, Sigma = self.c, self.alpha + 1j * self.beta, self.covariances()
+        if self.is_block_diag:
+            Sigma = wigner.blocks_to_dense(Sigma)
         if self.even_parity:
-            c = jnp.concatenate([c, c], axis=0)
-            mu = jnp.concatenate([mu, -mu], axis=0)
-            if not is_shared:
-                Sigma = jnp.concatenate([Sigma, Sigma], axis=0)
-        return c, mu, Sigma, is_shared
+            c, mu = jnp.concatenate([c, c]), jnp.concatenate([mu, -mu])
+            Sigma = Sigma if self.is_shared_cov else jnp.concatenate([Sigma, Sigma])
+        return c, mu, Sigma
 
     @classmethod
-    def _from_dense_lcg(cls, c: Array, mu: Array, Sigma: Array) -> WignerGaussianSum:
-        is_shared = Sigma.ndim == 2
+    def _from_dense_terms(cls, c: Array, mu: Array, Sigma: Array, *, even_parity: bool = False) -> WignerGaussianSum:
         return cls(
             c=c,
             alpha=jnp.real(mu).astype(jnp.float64),
             beta=jnp.imag(mu).astype(jnp.float64),
             cov_params=jnp.asarray(Sigma, dtype=jnp.float64),
-            cov_kind="shared" if is_shared else "dense",
-            even_parity=False,
+            cov_kind="shared" if Sigma.ndim == 2 else "dense",
+            even_parity=even_parity,
             min_eig=0.0,
         )
 
     def kron(self, other: WignerGaussianSum) -> WignerGaussianSum:
         r"""Tensor product $W_a(\boldsymbol{\xi}_a) W_b(\boldsymbol{\xi}_b)$ of two multi-mode LCG states.
 
-        Can be called either as `a.kron(b)` or `WignerGaussianSum.kron(a, b)`.
         Preserves `cov_kind="shared"` when both inputs use shared covariances, and
         otherwise returns a `cov_kind="dense"` state with block-diagonal covariances.
         """
-        c1, mu1, S1, _ = self._to_explicit_dense_lcg()
-        c2, mu2, S2, _ = other._to_explicit_dense_lcg()
-        c12, mu12, S12 = wigner.lcg_kron(c1, mu1, S1, c2, mu2, S2)
-        return self._from_dense_lcg(c12, mu12, S12)
+        return self._from_dense_terms(*wigner.lcg_kron(*self._dense_terms(), *other._dense_terms()))
 
     def prune(self, tol: float = 1e-10, *, relative: bool = True) -> WignerGaussianSum:
         r"""Drop negligible-weight components with $|c_i| \le \mathrm{tol}$ (or $\mathrm{tol}\max_j|c_j|$)."""
-        c, mu, Sigma, _ = self._to_explicit_dense_lcg()
-        c_p, mu_p, S_p = wigner.lcg_prune(c, mu, Sigma, tol=tol, relative=relative)
-        return self._from_dense_lcg(c_p, mu_p, S_p)
+        return self._from_dense_terms(*wigner.lcg_prune(*self._dense_terms(), tol=tol, relative=relative))
 
     def compress(
         self, tol: float = 1e-10, *, merge_tol: float = 1e-8, relative: bool = True
     ) -> WignerGaussianSum:
         r"""Merge identical-mean/covariance duplicates within `merge_tol` and prune weights below `tol`."""
-        c, mu, Sigma, _ = self._to_explicit_dense_lcg()
-        c_c, mu_c, S_c = wigner.lcg_compress(c, mu, Sigma, tol=tol, merge_tol=merge_tol, relative=relative)
-        return self._from_dense_lcg(c_c, mu_c, S_c)
+        merged = wigner.lcg_compress(*self._dense_terms(), tol=tol, merge_tol=merge_tol, relative=relative)
+        return self._from_dense_terms(*merged)
 
     def apply_cptp(self, X: Array, Y: Array) -> WignerGaussianSum:
         r"""Apply a Gaussian CPTP channel $(\boldsymbol{\mu}, \Sigma) \mapsto (X\boldsymbol{\mu}, X\Sigma X^{\mathsf{T}} + Y)$."""
-        c, mu, Sigma, _ = self._to_explicit_dense_lcg()
-        mu_out, S_out = wigner.gaussian_cptp_channel(mu, Sigma, jnp.asarray(X, dtype=jnp.float64), jnp.asarray(Y, dtype=jnp.float64))
-        return self._from_dense_lcg(c, mu_out, S_out)
+        c, mu, Sigma = self._dense_terms()
+        return self._from_dense_terms(c, *wigner.gaussian_cptp_channel(mu, Sigma, X, Y))
+
+    def _rotated_terms(self, modes: Sequence[int], angles: Sequence[float]) -> tuple[Array, Array, Array]:
+        """`_dense_terms` in the frame where the position of each of the `modes` is its quadrature at the angle."""
+        c, mu, Sigma = self._dense_terms()
+        if any(angles):
+            frame = np.eye(2 * self.n_modes)
+            for m, angle in zip(modes, angles, strict=True):
+                s = slice(2 * m, 2 * m + 2)
+                frame[s, s] = [[math.cos(angle), math.sin(angle)], [-math.sin(angle), math.cos(angle)]]
+            mu, Sigma = wigner.gaussian_cptp_channel(mu, Sigma, frame, np.zeros_like(frame))
+        return c, mu, Sigma
 
     def homodyne_marginal(
         self,
@@ -264,15 +210,9 @@ class WignerGaussianSum(VariationalState):
         meas_cov: Array | None = None,
     ) -> Array:
         r"""Evaluate exact homodyne marginal probability density $p(\mathbf{x})$ on `modes` (`2103.05530` Eq. 10)."""
-        m_tuple, a_tuple = _resolve_modes_and_angles(self.n_modes, modes, angles, quadrature)
-        c, mu, Sigma, is_shared = self._to_explicit_dense_lcg()
-        if any(abs(a) > 0.0 for a in a_tuple):
-            rot = _mode_rotation_matrix(self.n_modes, m_tuple, a_tuple)
-            mu, Sigma = wigner.gaussian_cptp_channel(mu, Sigma, rot, jnp.zeros_like(rot))
-        meas_idx = tuple(2 * m for m in m_tuple)
-        return wigner.homodyne_marginal(
-            x, c, mu, Sigma, meas_idx, meas_cov=meas_cov, shared_cov=is_shared
-        )
+        modes, angles = _measured_quadratures(self.n_modes, modes, angles, quadrature)
+        terms = self._rotated_terms(modes, angles)
+        return wigner.homodyne_marginal(x, *terms, [2 * m for m in modes], meas_cov=meas_cov)
 
     def homodyne_conditional(
         self,
@@ -285,19 +225,13 @@ class WignerGaussianSum(VariationalState):
         return_prob: bool = False,
     ) -> WignerGaussianSum | tuple[WignerGaussianSum, Array]:
         r"""Condition the remaining modes on homodyne outcomes on `modes` (`2103.05530` Eqs. 11–14)."""
-        m_tuple, a_tuple = _resolve_modes_and_angles(self.n_modes, modes, angles, quadrature)
-        if len(m_tuple) >= self.n_modes:
+        modes, angles = _measured_quadratures(self.n_modes, modes, angles, quadrature)
+        if len(modes) == self.n_modes:
             raise ValueError("homodyne_conditional requires at least one unmeasured mode to remain.")
-        c, mu, Sigma, is_shared = self._to_explicit_dense_lcg()
-        if any(abs(a) > 0.0 for a in a_tuple):
-            rot = _mode_rotation_matrix(self.n_modes, m_tuple, a_tuple)
-            mu, Sigma = wigner.gaussian_cptp_channel(mu, Sigma, rot, jnp.zeros_like(rot))
-        meas_idx = tuple(2 * m for m in m_tuple)
-        c_cond, mu_cond, S_cond, prob = wigner.homodyne_conditional(
-            outcomes, c, mu, Sigma, meas_idx, meas_cov=meas_cov, shared_cov=is_shared
-        )
-        cond_state = self._from_dense_lcg(c_cond, mu_cond, S_cond)
-        return (cond_state, prob) if return_prob else cond_state
+        terms = self._rotated_terms(modes, angles)
+        *terms, prob = wigner.homodyne_conditional(outcomes, *terms, [2 * m for m in modes], meas_cov=meas_cov)
+        state = self._from_dense_terms(*terms)
+        return (state, prob) if return_prob else state
 
     def gkp_bin_probability(
         self,
@@ -313,44 +247,26 @@ class WignerGaussianSum(VariationalState):
         Returns $P_{\mathrm{even}} \in [0, 1]$ for the marginal along `quadrature` (`"q"` or `"p"`,
         or arbitrary quadrature angle `angle`). The logical Pauli expectation is $2 P_{\mathrm{even}} - 1$.
         """
-        m_tuple, a_tuple = _resolve_modes_and_angles(self.n_modes, mode, angle, quadrature)
-        c, mu, Sigma, is_shared = self._to_explicit_dense_lcg()
-        if abs(a_tuple[0]) > 0.0:
-            rot = _mode_rotation_matrix(self.n_modes, m_tuple, a_tuple)
-            mu, Sigma = wigner.gaussian_cptp_channel(mu, Sigma, rot, jnp.zeros_like(rot))
-        q_idx = 2 * m_tuple[0]
-        var_1d = Sigma[q_idx, q_idx] if is_shared else Sigma[:, q_idx, q_idx]
-        return wigner.gkp_bin_probability(c, mu[:, q_idx], var_1d, spacing=spacing, n_terms=n_terms)
+        modes, angles = _measured_quadratures(self.n_modes, mode, angle, quadrature)
+        c, mu, Sigma = self._rotated_terms(modes, angles)
+        q = 2 * modes[0]
+        return wigner.gkp_bin_probability(c, mu[:, q], Sigma[..., q, q], spacing=spacing, n_terms=n_terms)
 
     def pack_per_component(self) -> Array:
         """Pack per-component real parameters into array of shape `(N_G, p_comp)`."""
-        if self.cov_kind == "shared":
+        if self.is_shared_cov:
             raise ValueError("pack_per_component is not supported for cov_kind='shared'; convert to 'dense' or 'cholesky'.")
-        ng = self.n_gaussians
-        return jnp.concatenate(
-            [
-                self.c[:, None],
-                self.alpha,
-                self.beta,
-                self.cov_params.reshape((ng, -1)),
-            ],
-            axis=1,
-        )
+        cov_params = self.cov_params.reshape((self.n_gaussians, -1))
+        return jnp.concatenate([self.c[:, None], self.alpha, self.beta, cov_params], axis=1)
 
     def unpack_per_component(self, theta_mat: Array) -> WignerGaussianSum:
-        """Reconstruct `WignerGaussianSum` from `(N_G, p_comp)` packed parameters."""
-        if self.cov_kind == "shared":
+        """Reconstruct a `WignerGaussianSum` with the options of `self` from packed parameters `(N, p_comp)` of any number of components."""
+        if self.is_shared_cov:
             raise ValueError("unpack_per_component is not supported for cov_kind='shared'.")
-        ng, M = self.n_gaussians, self.n_modes
-        d = 2 * M
-        c = theta_mat[:, 0]
-        alpha = theta_mat[:, 1 : 1 + d]
-        beta = theta_mat[:, 1 + d : 1 + 2 * d]
-        cov_flat = theta_mat[:, 1 + 2 * d :]
-        cov_params = cov_flat.reshape(
-            (ng, 2, M) if self.cov_kind in ("squeezed", "squeezed_cartesian") else (ng, d, d)
-        )
-        return replace(self, c=c, alpha=alpha, beta=beta, cov_params=cov_params)
+        d = 2 * self.n_modes
+        c, alpha, beta, cov_params = jnp.split(theta_mat, [1, 1 + d, 1 + 2 * d], axis=1)
+        cov_params = cov_params.reshape((-1, *self.cov_params.shape[1:]))
+        return replace(self, c=c[:, 0], alpha=alpha, beta=beta, cov_params=cov_params)
 
     @classmethod
     def from_cat(
@@ -362,19 +278,9 @@ class WignerGaussianSum(VariationalState):
     ) -> WignerGaussianSum:
         r"""Build exact 1-mode cat state $|\mathrm{cat}_\pm(\alpha)\rangle \propto |\alpha\rangle + \mathrm{parity}|-\alpha\rangle$ (`2103.05530` Eq. 27)."""
         c, mu, Sigma = wigner.cat_lcg_params(alpha, parity=parity)
-        if even_parity:
-            # Components 0, 1 are +/-mu_0 and 2, 3 are +/-mu_2 -> fold into 2 parity-paired terms
-            c = c[jnp.array([0, 2])]
-            mu = mu[jnp.array([0, 2])]
-        return cls(
-            c=c,
-            alpha=jnp.real(mu).astype(jnp.float64),
-            beta=jnp.imag(mu).astype(jnp.float64),
-            cov_params=Sigma,
-            cov_kind="shared",
-            even_parity=even_parity,
-            min_eig=0.0,
-        )
+        # Components 0, 1 have the means +-mu_0 and components 2, 3 have +-mu_2.
+        kept = slice(None, None, 2 if even_parity else 1)
+        return cls._from_dense_terms(c[kept], mu[kept], Sigma, even_parity=even_parity)
 
     @classmethod
     def from_fock(
@@ -384,8 +290,7 @@ class WignerGaussianSum(VariationalState):
         r: float | None = None,
     ) -> WignerGaussianSum:
         r"""Build 1-mode Fock state $|n\rangle\langle n|$ as an $(n+1)$-term thermal Gaussian sum (`2103.05530` Eq. 64)."""
-        c, mu, Sigmas = wigner.fock_lcg_params(n, r=r)
-        return cls._from_dense_lcg(c, mu, Sigmas)
+        return cls._from_dense_terms(*wigner.fock_lcg_params(n, r=r))
 
     @classmethod
     def from_gkp(
@@ -403,10 +308,8 @@ class WignerGaussianSum(VariationalState):
         $-10\log_{10}(\Delta^2)\,\mathrm{dB}$), logical Bloch angles `(theta, phi)`
         ($|\psi\rangle = \cos(\theta/2)|0\rangle + e^{-i\phi}\sin(\theta/2)|1\rangle$).
         """
-        c, mu, Sigma = wigner.gkp_lcg_params(
-            delta, n_peaks=n_peaks, theta=theta, phi=phi, weight_tol=weight_tol
-        )
-        return cls._from_dense_lcg(c, mu, Sigma)
+        terms = wigner.gkp_lcg_params(delta, n_peaks=n_peaks, theta=theta, phi=phi, weight_tol=weight_tol)
+        return cls._from_dense_terms(*terms)
 
     @classmethod
     def from_vacuum_spectators(

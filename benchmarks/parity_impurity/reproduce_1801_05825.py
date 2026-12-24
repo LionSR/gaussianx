@@ -278,7 +278,7 @@ def lead(run: Run, p: Lead):
     # Each folded contact carries J = pi j, so the even channel sees 2 pi j as in Eq. (8).
     H = kp.two_lead_kondo_chain(p.L_lead, math.pi * p.j, math.pi * p.j, V_bias=p.V, hz=p.hz, folded=True, sigma_x_imp=sx)
     n, window = lead_window(p.L_lead, p.dt)
-    current = checkpointed(run, H, state0, p.dt, n, lambda s, H, _: kp.junction_current(s, p.L_lead, H=H), 2)
+    current = checkpointed(run, H, state0, p.dt, n, lambda s, H, _: H.junction_current(s, p.L_lead), 2)
     current = np.asarray(current)
     return {"I": float(current[window].mean()), "I_std": float(current[window].std()), "n_window": int(window.sum())}, {"current": current}
 

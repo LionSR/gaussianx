@@ -17,8 +17,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx.experiment import Config, Run, run_cli, sweep, write_rows
-from gaussianx.lattice import rectangular_hopping
 from gaussianx.models import hubbard_equilibrium as eq
+from gaussianx.models.kraus_hubbard import trapped_hubbard
 from gaussianx.observable import pair_wavefunction_momentum
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian, HFBKet
@@ -146,9 +146,7 @@ def solve(h, u, betas, steps, tol, mixing, *, fixed, thermal, wave):
 
 def compute(c: Series, run: Run):
     t0 = perf_counter()
-    x2 = (jnp.arange(10) - 4.5) ** 2
-    r2 = (x2[None, :] + x2[:, None]).reshape(-1)
-    h = rectangular_hopping(SHAPE, pbc=c.trap == 0.0) + c.trap * jnp.diag(r2)
+    h = trapped_hubbard(SHAPE, c.u, c.trap).hopping
     beta = 2.0 * jnp.arange(1, c.n_beta + 1) / max(1, c.n_beta)
     a = jax.device_get(
         solve(
