@@ -4,7 +4,7 @@ r"""Read the cooling curves of Figs. 4, 8, 9 and 10 of arXiv:2606.20551v1 from t
 Every frame is calibrated on its major ticks. Download the source with
 `curl -L https://arxiv.org/e-print/2606.20551v1 | tar xz -C <dir>`, then run::
 
-    python benchmarks/gaussian_cooling/digitize_2606_20551.py <dir>
+    python benchmarks/gaussian_cooling/code/figure-reproduction/digitize_2606_20551.py <dir>
 """
 
 from pathlib import Path
@@ -15,7 +15,7 @@ import numpy as np
 
 from gaussianx.experiment import digitize, write_rows
 
-OUTPUT = Path(__file__).resolve().parent / "data_2606_20551" / "published.csv"
+OUTPUT = Path(__file__).resolve().parents[2] / "data/2606_20551/published.csv"
 BLACK, BLUE, RED, GREEN, PURPLE = (0, 0, 0), (0, 61, 98), (89, 44, 28), (24, 64, 30), (76, 44, 82)
 HALVES = (-0.5, -1, -1.5, -2, -2.5)
 LOG_KAPPA, LOG_E = (-8, -6, -4, -2), (-1, -2, -3, -4, -5)

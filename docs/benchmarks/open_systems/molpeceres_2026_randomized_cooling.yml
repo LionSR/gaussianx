@@ -52,7 +52,7 @@ methods:
 
       The published points come from the vector graphics of the arXiv source. A test compares the averaged map with a quadrature over the cycle time.
     modules: |-
-      `gaussianx.gaussian.lindblad` (`MeanChannel`, `random_time_channel`), `gaussianx.models.gaussian_cooling` (`mean_cycle`, `cooling_channel`) · **Benchmark script:** [reproduce_2606_20551.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/reproduce_2606_20551.py)
+      `gaussianx.gaussian.lindblad` (`MeanChannel`, `random_time_channel`), `gaussianx.models.gaussian_cooling` (`mean_cycle`, `cooling_channel`) · **Benchmark script:** [reproduce_2606_20551.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py)
     compute: |-
       CPU only, JAX `float64`. The saved curves took about half a core-hour, and Fig. 8 a few minutes more. A cancelled batch job for random sequences in Fig. 4, which are not shown, allocated 18 core-hours.
 
@@ -176,12 +176,12 @@ comparison:
     - target: "4, 8–10"
       calculation: >-
         [Exact average over random cycles, one block per momentum](gaussian_cooling/README.md)
-        ([Fig. 4](gaussian_cooling/randomized_fig4_optimal_energy.pdf), [Fig. 8](gaussian_cooling/randomized_fig8_spacing.pdf),
-        [Fig. 9](gaussian_cooling/randomized_fig9_noise.pdf), [Fig. 10](gaussian_cooling/randomized_fig10_few_frequencies.pdf),
-        [scaling with $N$](gaussian_cooling/randomized_scaling_with_n.pdf)) via `models.gaussian_cooling`.
-        Data: [curves](gaussian_cooling/data_2606_20551/curves.csv), [sizes](gaussian_cooling/data_2606_20551/sizes.csv),
-        [published points](gaussian_cooling/data_2606_20551/published.csv),
-        [differences](gaussian_cooling/data_2606_20551/comparison.csv), [summary](gaussian_cooling/data_2606_20551/summary.csv)
+        ([Fig. 4](gaussian_cooling/code/figure-reproduction/figures/randomized_fig4_optimal_energy.pdf), [Fig. 8](gaussian_cooling/code/figure-reproduction/figures/randomized_fig8_spacing.pdf),
+        [Fig. 9](gaussian_cooling/code/figure-reproduction/figures/randomized_fig9_noise.pdf), [Fig. 10](gaussian_cooling/code/figure-reproduction/figures/randomized_fig10_few_frequencies.pdf),
+        [scaling with $N$](gaussian_cooling/code/figure-reproduction/figures/randomized_scaling_with_n.pdf)) via `models.gaussian_cooling`.
+        Data: [curves](gaussian_cooling/data/2606_20551/curves.csv), [sizes](gaussian_cooling/data/2606_20551/sizes.csv),
+        [published points](gaussian_cooling/data/2606_20551/published.csv),
+        [differences](gaussian_cooling/data/2606_20551/comparison.csv), [summary](gaussian_cooling/data/2606_20551/summary.csv)
       limits: >-
         Only multifrequency cooling is calculated. The published cooling points of Fig. 4 lie about 0.1 in $\log_{10}e$
         below the mean over random cycles.

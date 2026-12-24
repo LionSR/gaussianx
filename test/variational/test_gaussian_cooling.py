@@ -179,3 +179,23 @@ def test_mean_cycle_is_the_average_over_random_cycles():
         draws = jax.vmap(sequence)(jax.random.split(jax.random.key(0), 4000))
         error = np.std(draws, axis=0) / np.sqrt(4000)
         assert (np.abs(draws.mean(0) - steady) < 5 * error + 1e-12).all()
+
+
+def test_edge_cases_of_the_inputs():
+    """Zero-energy modes, integer momenta and one reset state per momentum."""
+    with jax.enable_x64():
+        q = jnp.array([0.0, jnp.pi])
+        highest = gc.highest_state(jnp.pi / 4, q)
+        np.testing.assert_allclose(highest[1], 0.5 * np.eye(2), atol=1e-12)
+        np.testing.assert_allclose(gc.energy(jnp.pi / 4, q, highest), [np.sqrt(2), 0.0], atol=1e-12)
+        np.testing.assert_allclose(
+            gc.bloch_hamiltonian(0.3, 0.1, 0.9, jnp.array([0])), gc.bloch_hamiltonian(0.3, 0.1, 0.9, jnp.array([0.0]))
+        )
+        E, U = jnp.linalg.eigh(gc.bloch_hamiltonian(0.3, 0.1, 0.9, jnp.array([0.4, 1.1])))
+        baths = jnp.stack([jnp.diag(jnp.array([1.0 - n, n])) for n in (0.0, 0.3)])
+        together = lindblad.random_time_channel(E, U, 3.0, 0.01, [0], baths)
+        single = [lindblad.random_time_channel(E[i], U[i], 3.0, 0.01, [0], baths[i]) for i in range(2)]
+        np.testing.assert_allclose(together.Y, jnp.stack([x.Y for x in single]), atol=1e-13)
+        # One Hamiltonian with several bath states
+        shared = lindblad.random_time_channel(E[0], U[0], 3.0, 0.01, [0], baths)
+        np.testing.assert_allclose(shared.steady_state()[0], single[0].steady_state(), atol=1e-12)

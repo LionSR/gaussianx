@@ -22,6 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ..dynamics import record_steps
 from ..gaussian import lindblad
 from ..gaussian.lindblad import GaussianChannel, MeanChannel
 from ..geometry import eigh
@@ -60,8 +61,8 @@ def bloch_hamiltonian(theta: Array | float, g: Array | float, Delta: Array, q: A
     """
     k = jnp.stack([q, jnp.zeros_like(q)], axis=-1)
     h = QuadraticFermion.bloch_matrices(ladder(1), k, **couplings(theta, g, 0.0))
-    bath_number = jnp.diag(jnp.array([0.0, 1.0, 0.0, -1.0], dtype=q.dtype))
-    Delta = jnp.asarray(Delta, q.dtype)
+    bath_number = jnp.diag(jnp.array([0.0, 1.0, 0.0, -1.0], dtype=h.real.dtype))
+    Delta = jnp.asarray(Delta, h.real.dtype)
     return h + Delta.reshape(Delta.shape + (1,) * (q.ndim + 2)) * bath_number
 
 
@@ -82,8 +83,13 @@ def energy(theta: Array | float, q: Array, Gamma_f: Array) -> Array:
 
 
 def highest_state(theta: Array | float, q: Array) -> Array:
-    r"""Covariance of the state of highest energy, the initial state of the paper."""
-    unit = system_hamiltonian(theta, q) / dispersion(theta, q)[..., None, None]
+    r"""Covariance of the state of highest energy, the initial state of the paper.
+
+    A mode of zero energy ($\theta=\pi/4$, $q=\pi$) is taken half filled.
+    """
+    h, epsilon = system_hamiltonian(theta, q), dispersion(theta, q)
+    gapped = epsilon**2 > 8 * jnp.finfo(epsilon.dtype).eps
+    unit = h * jnp.where(gapped, 1 / jnp.where(gapped, epsilon, 1.0), 0.0)[..., None, None]
     return 0.5 * (jnp.eye(2, dtype=unit.dtype) - unit)
 
 
@@ -124,13 +130,11 @@ def cooling_channel(
         r, t = inputs
         # The noise commutes with the evolution, so it can act on the chain alone after the reset.
         evolved = lindblad.spectral_channel(E[r], U[r], t).reset([SYSTEM], vacuum)
-        return done.then(evolved).then(lindblad.depolarizing_channel(kappa * t, 1)), None
-
-    def sweep(done, inputs):
-        return jax.lax.scan(cycle, done, inputs)[0], None
+        return done.then(evolved).then(lindblad.depolarizing_channel(kappa * t, 1))
 
     eye = jnp.broadcast_to(jnp.eye(2, dtype=U.dtype), (*q.shape, 2, 2))
-    return jax.lax.scan(sweep, GaussianChannel(eye, jnp.zeros_like(eye)), (order, times))[0]
+    identity = GaussianChannel(eye, jnp.zeros_like(eye))
+    return record_steps(cycle, identity, (order, times), lambda _: ())[0]
 
 
 @jax.jit

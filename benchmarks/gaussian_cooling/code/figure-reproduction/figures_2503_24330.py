@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 r"""Compare the saved runs with the published curves of arXiv:2503.24330v2 and draw both.
 
-Reads `data/totals.csv`, `data/pairs.csv`, `data/modes.nc` and `data/published.csv`. Writes
-`data/comparison.csv` (every published numerical point with the range of our draws), `data/summary.csv`
-(one row per curve) and the figures. Run from the repository root::
+Reads `data/2503_24330/{totals.csv,pairs.csv,modes.nc,published.csv}`. Writes `comparison.csv`
+(every published numerical point with the range of our draws) and `summary.csv` (one row per curve)
+beside them, and the figures into `figures/`. Run from the repository root::
 
-    python benchmarks/gaussian_cooling/figures_2503_24330.py
+    python benchmarks/gaussian_cooling/code/figure-reproduction/figures_2503_24330.py
 """
 
 from collections import defaultdict
@@ -23,8 +23,8 @@ from gaussianx.experiment import write_rows
 from gaussianx.models import gaussian_cooling as gc
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data"
-ASSETS = HERE.parents[1] / "docs/assets/benchmarks/molpeceres_2025_cooling"
+DATA = HERE.parents[1] / "data/2503_24330"
+ASSETS = HERE.parents[3] / "docs/assets/benchmarks/molpeceres_2025_cooling"
 THIRD = np.pi / 3
 K = np.arange(101)
 EPS = np.sqrt(1 + np.sin(2 * THIRD) * np.cos(2 * np.pi * K / 200))
@@ -154,7 +154,7 @@ def analytical(theta, g, t, R=1, kappa=0.0):
 
 
 def save(fig, name):
-    ng.plotting.savefig(fig, HERE / f"{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
+    ng.plotting.savefig(fig, HERE / f"figures/{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
 
 
 def main():

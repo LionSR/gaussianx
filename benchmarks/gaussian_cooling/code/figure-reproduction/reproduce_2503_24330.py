@@ -10,9 +10,9 @@ bottom. The grids `3-scripts` and `11-scripts` use the settings in the authors' 
 
 Run from the repository root::
 
-    python benchmarks/gaussian_cooling/reproduce_2503_24330.py --stage run --workers 8
-    python benchmarks/gaussian_cooling/reproduce_2503_24330.py --stage run --shard 0 48   # one of 48 jobs
-    python benchmarks/gaussian_cooling/reproduce_2503_24330.py --stage collect            # write data/
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage run --workers 8
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage run --shard 0 48   # one of 48 jobs
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage collect            # write data/
 """
 
 from pathlib import Path
@@ -27,7 +27,7 @@ from gaussianx.experiment import Config, Run, run_cli, sweep, write_arrays, writ
 from gaussianx.models import gaussian_cooling as gc
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data"
+DATA = HERE.parents[1] / "data/2503_24330"
 THIRD = float(np.pi / 3)
 # Momentum blocks (frequencies times modes) diagonalized at once, about 50 MB.
 BLOCKS = 200_000
@@ -129,7 +129,8 @@ def compute(point: Point, _run: Run):
         )
         eps = np.asarray(gc.dispersion(point.theta, jnp.asarray(q)))
     # The modes 0 and N/2 have no partner, so they count half.
-    weight = np.where(np.isin(q, [0.0, np.pi]), 0.5, 1.0) * (1.0 if point.modes == "all" else np.nan)
+    weight = np.full(len(q), 1.0 if point.modes == "all" else np.nan)
+    weight[[0, -1]] *= 0.5
     e = (weight * (E + eps)).sum(1) / (weight * eps).sum()
     slowest = rate.min(1)
     metrics = {

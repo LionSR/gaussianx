@@ -67,6 +67,7 @@ class GaussianChannel(NamedTuple):
         Y = self.Y[..., s[:, None], s] + X_sb @ Gamma_reset @ X_sb.conj().mT
         return GaussianChannel(self.X[..., s[:, None], s], Y)
 
+    @jax.jit
     def steady_state(self) -> Array:
         r"""Covariance $\Gamma_f = X \Gamma_f X^\dagger + Y$ reached by repeating the channel.
 
@@ -80,6 +81,7 @@ class GaussianChannel(NamedTuple):
         Y = jax.lax.scan(double, self, None, length=_DOUBLINGS)[0].Y
         return 0.5 * (Y + Y.conj().mT)
 
+    @jax.jit
     def decay_rate(self) -> Array:
         r"""Slowest decay rate of $\Gamma_f$ per application, $-2\ln\rho(X)$.
 
@@ -154,15 +156,16 @@ def random_time_channel(
 
     m = len(s)
     half = 0.5 * jnp.eye(2 * n, dtype=U.dtype)
-    start = -half
-    start = start.at[b[:, None], b].add(Gamma_reset).at[s, s].set(0.0)
+    start = jnp.broadcast_to(-half, (*Gamma_reset.shape[:-2], 2 * n, 2 * n))
+    start = start.at[..., b[:, None], b].add(Gamma_reset).at[..., s, s].set(0.0)
     basis = jnp.zeros((m * m, 2 * n, 2 * n), U.dtype).at[jnp.arange(m * m), np.repeat(s, m), np.tile(s, m)].set(1.0)
     images = jnp.stack([evolve(basis[i]) for i in range(m * m)], axis=-1)
     S = images.reshape(*images.shape[:-3], m * m, m * m)
     centre = half[s[:, None], s]
     Y = evolve(start) + centre
     # `start` has no system part, so the constant I/2 of the system is subtracted from the argument here.
-    return MeanChannel(S, Y - (S @ centre.reshape(-1, 1)).reshape(Y.shape))
+    Y = Y - (S @ centre.reshape(-1, 1)).reshape(*S.shape[:-2], m, m)
+    return MeanChannel(jnp.broadcast_to(S, (*Y.shape[:-2], m * m, m * m)), Y)
 
 
 def unitary_channel(h_f: Array, t: float | Array) -> GaussianChannel:
@@ -199,6 +202,7 @@ def jump_matrix(L_c: Array, L_cd: Array, rates: Array | float = 1.0) -> Array:
     return jnp.einsum("...a,...ai,...aj->...ij", r, ell.conj(), ell)
 
 
+@jax.jit
 def linear_channel(
     h_f: Array, M: Array, t: float | Array, *, M_minus: Array | None = None
 ) -> GaussianChannel:

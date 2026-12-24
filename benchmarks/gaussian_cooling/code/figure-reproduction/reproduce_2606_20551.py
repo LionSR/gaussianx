@@ -9,8 +9,8 @@ paper are not calculated.
 
 Run from the repository root::
 
-    python benchmarks/gaussian_cooling/reproduce_2606_20551.py --stage run --workers 8
-    python benchmarks/gaussian_cooling/reproduce_2606_20551.py --stage collect
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py --stage run --workers 8
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py --stage collect
 """
 
 from pathlib import Path
@@ -26,7 +26,7 @@ from gaussianx.gaussian.lindblad import MeanChannel
 from gaussianx.models import gaussian_cooling as gc
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data_2606_20551"
+DATA = HERE.parents[1] / "data/2606_20551"
 ETA = 0.5  # g t in the optimizations
 BLOCKS = 40_000  # momentum blocks (frequencies times modes) treated at once
 # The published abscissae of Fig. 9 give these couplings; the caption rounds them.
@@ -102,13 +102,20 @@ def momenta(N: int) -> np.ndarray:
     return 2 * np.pi * np.arange(N // 2 + 1) / N
 
 
+def end_weights(q):
+    """Weights of the modes 0, ..., N/2: the first and the last have no partner and count half."""
+    weight = np.ones(len(q))
+    weight[[0, -1]] = 0.5
+    return weight
+
+
 def total(theta, q, e, half_ends=False):
     r"""Total relative energy of the modes.
 
     The paper counts $k=0$ and $N/2$ in full; `half_ends` counts them half, as they have no partner.
     """
     eps = np.asarray(gc.dispersion(theta, jnp.asarray(q)))
-    weight = np.where(np.isin(q, [0.0, np.pi]), 0.5, 1.0) * eps if half_ends else eps
+    weight = end_weights(q) * eps if half_ends else eps
     return (np.asarray(e) * weight).sum(-1) / weight.sum()
 
 
@@ -227,7 +234,7 @@ def total_time(c: Curve, infidelity=0.1):
     The third protocol uses them in turn with the coupling of the random one.
     """
     q, width, t = momenta(c.N), band_width(c.theta, c.window), 4.0 * c.N
-    weight = np.where(np.isin(q, [0.0, np.pi]), 0.5, 1.0)
+    weight = end_weights(q)
 
     def excitations(Gamma):
         return float((weight * np.asarray(relative(c.theta, jnp.asarray(q), Gamma))).sum())

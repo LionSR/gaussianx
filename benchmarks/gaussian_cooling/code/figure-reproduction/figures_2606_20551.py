@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 r"""Compare the randomized cooling runs with the published points of arXiv:2606.20551v1 and draw both.
 
-Reads `data_2606_20551/{curves,sizes,published}.csv`, writes `comparison.csv` and `summary.csv` beside them and the
-figures `randomized_*.pdf`. Panels, axes and colors follow the paper. Run from the repository root::
+Reads `data/2606_20551/{curves,sizes,published}.csv`, writes `comparison.csv` and `summary.csv` beside them and the
+figures `figures/randomized_*.pdf`. Panels, axes and colors follow the paper. Run from the repository root::
 
-    python benchmarks/gaussian_cooling/figures_2606_20551.py
+    python benchmarks/gaussian_cooling/code/figure-reproduction/figures_2606_20551.py
 """
 
 from pathlib import Path
@@ -19,8 +19,8 @@ import gaussianx as ng
 from gaussianx.experiment import write_rows
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data_2606_20551"
-ASSETS = HERE.parents[1] / "docs/assets/benchmarks/molpeceres_2026_randomized_cooling"
+DATA = HERE.parents[1] / "data/2606_20551"
+ASSETS = HERE.parents[3] / "docs/assets/benchmarks/molpeceres_2026_randomized_cooling"
 BLUE, ORANGE, GREEN, PURPLE = (0, 0.606, 0.979), (0.889, 0.436, 0.278), (0.242, 0.643, 0.304), (0.764, 0.444, 0.824)
 COOLING = (0.122, 0.467, 0.706)
 
@@ -38,7 +38,7 @@ def one_frequency(kappa):
 
 
 def save(fig, name):
-    ng.plotting.savefig(fig, HERE / f"randomized_{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
+    ng.plotting.savefig(fig, HERE / f"figures/randomized_{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
 
 
 def main():

@@ -7,7 +7,7 @@ a tick is saved with the points. Points outside a frame are clipped by the autho
 
 Download the source with `curl -L https://arxiv.org/e-print/2503.24330v2 | tar xz -C <dir>`, then run::
 
-    python benchmarks/gaussian_cooling/digitize_2503_24330.py <dir>
+    python benchmarks/gaussian_cooling/code/figure-reproduction/digitize_2503_24330.py <dir>
 
 `pdftocairo` (Poppler) converts the PDFs to SVG.
 """
@@ -22,7 +22,7 @@ import numpy as np
 
 from gaussianx.experiment import digitize, write_rows
 
-OUTPUT = Path(__file__).resolve().parent / "data" / "published.csv"
+OUTPUT = Path(__file__).resolve().parents[2] / "data/2503_24330/published.csv"
 AXIS = (15, 15, 15)
 # Stroke colors in percent, as written by the exporter.
 ORANGE, ORANGE_DASH = (85, 33, 10), (93, 42, 20)
