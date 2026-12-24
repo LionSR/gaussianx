@@ -571,6 +571,21 @@ class FermionGaussian(ProjectedFlow):
         n = self.n_modes
         return -jnp.linalg.solve(self.Gamma_f[..., :n, :n], self.pairing_matrix)
 
+    def rotate(self, U: Array):
+        r"""Return the state in which $c_i$ has the correlations of $\sum_j U_{ij} c_j$ in this one.
+
+        The unitary $U$ of the modes gives $\Gamma_f \mapsto (U \oplus U^*)\,\Gamma_f\,(U \oplus U^*)^\dagger$.
+        A common rotation $u$ of the spins on $V$ sites is `jnp.kron(u, jnp.eye(V))`.
+        """
+        W = jax.scipy.linalg.block_diag(U, U.conj())
+        return FermionGaussian(W @ self.Gamma_f @ W.conj().T)
+
+    def number_variance(self, weights: Array | None = None) -> Array:
+        r"""Return the variance of $\sum_i w_i n_i$. The default weights count all particles."""
+        _, D = fermions.density_correlations(self.Gamma_f)
+        w = jnp.ones(self.n_modes, D.dtype) if weights is None else jnp.asarray(weights, D.dtype)
+        return w @ D @ w
+
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time
         # generators. Real time (or a complex generator / frame) needs complex AD.

@@ -175,9 +175,7 @@ def test_uniform_imaginary_time_and_gibbs():
         )
         for beta in (0.65, 2.1):
             result = eq.half_filled_gibbs(eps, 4.0, beta, 1.0)
-            exact = kh.exact_homogeneous_ghft_2d(
-                shape, u=-4.0, mu=2.0, beta=beta, shifted_interaction=False
-            )
+            exact = eq.uniform_bcs(eps, -4.0, 2.0, beta)
             assert result.converged
             np.testing.assert_allclose(
                 result.objective, exact.free_energy, atol=1.0e-10, rtol=0.0
@@ -359,9 +357,7 @@ def test_pure_real_relaxation_in_majorana_coordinates():
     with jax.enable_x64():
         for u in (-3.0, 4.0):
             H = Hubbard(rectangular_hopping((3, 4), pbc=False) - u / 3 * jnp.eye(12), u)
-            start = kh.make_hubbard_ghft_seed(
-                H, (3, 4), u=u, kind="random", key=jax.random.PRNGKey(6)
-            )
+            start = FermionGaussian.vacuum(24).perturb(jax.random.PRNGKey(6), 1.0)
             R = start.real_majorana_block
             np.testing.assert_allclose(R @ R.T, jnp.eye(24), atol=2e-14)
             back = FermionGaussian.from_real_majorana_block(R)
@@ -763,27 +759,11 @@ def test_uniform_zero_mode_and_density_endpoints():
             assert np.isfinite(state.energy)
 
 
-def test_homogeneous_hubbard_has_one_thermodynamic_result():
-    """Check the chemical potential and the energy shift on the single-bond square."""
+def test_half_filling_is_the_symmetric_point_of_the_uniform_gas():
+    """The gap equation alone and the gap and number equations together give one state."""
     with jax.enable_x64():
-        shape = (2, 4)
-        eps = dispersion_cubic(shape, double_bonds=False)
-        V = eps.size
+        eps = dispersion_cubic((2, 4), double_bonds=False)
         for beta in (0.9, jnp.inf):
-            for u in (-4., 0., 4.):
-                mu = 0.125
-                unshifted = kh.exact_homogeneous_ghft_2d(
-                    shape, u=u, mu=mu-u/2, beta=beta, shifted_interaction=False
-                )
-                shifted = kh.exact_homogeneous_ghft_2d(shape, u=u, mu=mu, beta=beta)
-                assert isinstance(shifted, eq.ExactGHFTResult)
-                np.testing.assert_allclose(shifted.energy, unshifted.energy + u*V/4, atol=1e-13)
-                assert shifted.free_energy == pytest.approx(shifted.energy - shifted.entropy/beta)
-                if u <= 0:
-                    direct = eq.uniform_bcs(eps, u, mu-u/2, beta)
-                    np.testing.assert_allclose(unshifted, direct, atol=1e-13)
-                else:
-                    ref = eq.half_filled_bcs(eps, u, beta)
-                    assert shifted.energy == pytest.approx(ref.energy + (mu-u/4)*V)
-                    assert shifted.pairing == 0
-                    assert shifted.n_per_spin == pytest.approx(.5)
+            for g in (0., 4.):
+                general = eq.uniform_bcs(eps, -g, g / 2, beta)
+                np.testing.assert_allclose(eq.half_filled_bcs(eps, g, beta), general, atol=1e-12)

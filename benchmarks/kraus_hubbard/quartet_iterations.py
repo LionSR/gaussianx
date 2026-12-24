@@ -16,7 +16,7 @@ import numpy as np
 
 from gaussianx import dynamics
 from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
-from gaussianx.models import kraus_hubbard as kh
+from gaussianx.models.kraus_hubbard import quartet_alternating_step
 from gaussianx.observable import geminal_pairing
 from gaussianx.vqs import CollinearGeminals, QuartetGaussian
 from gaussianx.minimizers import minimize
@@ -64,7 +64,7 @@ def grid(pilot=False):
 def follow(H, initial, h, k, steps, counts):
     def advance(state, _):
         q, before, largest = state
-        new, intermediate = kh.quartet_alternating_step(H, q, h, k)
+        new, intermediate = quartet_alternating_step(H, q, h, k)
         after = H.energy(new)
         return (
             new,
@@ -103,16 +103,9 @@ def follow(H, initial, h, k, steps, counts):
 def compute(c: Alternating, run: Run):
     start = perf_counter()
     a = c.initial
-    H, offset = kh.kraus_hubbard_hamiltonian(
-        paper.SHAPE,
-        u=a.U,
-        mu=a.mu,
-        pbc=True,
-        shifted_interaction=a.shifted,
-    )
+    H, offset = paper.model(a)
     source = paper._initial(a, H)
-    occupied = np.zeros(50, dtype=bool)
-    occupied[np.rint(np.linspace(0, 49, a.particles // 2)).astype(int)] = True
+    occupied = paper.occupied(a.particles)
     q = CollinearGeminals.from_quartet(source, occupied)
     times = np.array(
         [0, 1, 10, 100, 500, 1000, 2000, 5000, 10000, 20000, 30000, 40000, 50000]
@@ -182,15 +175,8 @@ def continuation(c: Continuation, run: Run):
     p = Run.of(c.source, root=run.path.parent)
     initial = p.load_state(QuartetGaussian.vacuum(200))
     a = c.source.initial
-    H, offset = kh.kraus_hubbard_hamiltonian(
-        paper.SHAPE,
-        u=a.U,
-        mu=a.mu,
-        pbc=True,
-        shifted_interaction=a.shifted,
-    )
-    flags = np.zeros(50, dtype=bool)
-    flags[np.rint(np.linspace(0, 49, a.particles // 2)).astype(int)] = True
+    H, offset = paper.model(a)
+    flags = paper.occupied(a.particles)
     q = CollinearGeminals.from_quartet(initial, flags).retract()
     start = perf_counter()
     solution = minimize(H, q, max_steps=c.cap, tol=c.tol)

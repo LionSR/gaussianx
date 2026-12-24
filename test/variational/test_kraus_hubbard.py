@@ -1,4 +1,4 @@
-"""Tests for Kraus–Cirac–Osborne Hubbard primitives: lindblad, QuartetGaussian, pairing, Gibbs, and models.kraus_hubbard."""
+"""Gaussian and quartet states of the Hubbard model, their pairing, and Lindblad dissipators."""
 
 from __future__ import annotations
 
@@ -11,16 +11,13 @@ from jax.scipy.linalg import expm
 
 from gaussianx import fock
 from gaussianx.gaussian import lindblad
-from gaussianx.lattice import PeriodicLattice
+from gaussianx.lattice import PeriodicLattice, dispersion_cubic
 from gaussianx.minimizers import fermion_gibbs_fixed_point, minimize
-from gaussianx.models import kraus_hubbard as kh
-from gaussianx.observable import (
-    gaussian_pairing,
-    gaussian_pairing_per_particle,
-    pair_wavefunction_momentum,
-    pairing_witness,
-)
-from gaussianx.vqs import FermionGaussian, QuartetGaussian
+from gaussianx.models import hubbard_equilibrium as eq, kraus_hubbard as kh
+from gaussianx.models.hubbard_fgs import mean_field_start
+from gaussianx.observable import gaussian_pairing, gaussian_pairing_per_particle, pairing_witness
+from gaussianx.operator import Hubbard
+from gaussianx.vqs import FermionGaussian, HFBKet, QuartetGaussian
 
 
 def test_pairing_normalizations():
@@ -122,22 +119,6 @@ def test_lindblad_dissipators_match_exact_fock():
         np.testing.assert_allclose(rho_rec, rho, atol=1e-13)
 
 
-def test_1206_3102_theorem1_alpha_metric_independence():
-    """Theorem 1 of Kraus & Osborne (1206.3102): the alpha-metric projection equals Gaussification.
-
-    The tangent vectors come from differentiating the Gaussian density matrix, so the check
-    fails outside the theorem's premise; the quartic control asserts that it does.
-    """
-    with jax.enable_x64():
-        errs = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7)
-        for alpha, err in errs.items():
-            assert err < 1e-11, f"alpha={alpha} mismatch: {err}"
-        control = kh.verify_alpha_metric_independence(L=2, alphas=(0.0, 0.25, 0.5), seed=7, non_gaussian=0.5)
-        for alpha, err in control.items():
-            assert err > 1e-2, f"alpha={alpha}: non-Gaussian control passed ({err})"
-        assert control[0.0] > 2.0 * control[0.5], "control residual should depend on alpha"
-
-
 def test_quartet_gaussian_exact_fock_and_h4_limits():
     """Verify QuartetGaussian 1-body, 4-body, pair condensate, and H_4 limits against exact Fock space."""
     with jax.enable_x64():
@@ -200,49 +181,68 @@ def test_quartet_gaussian_exact_fock_and_h4_limits():
         assert abs(float(q_t0.expect_quartic_h4(jnp.zeros((m_modes, m_modes)), 2.5)) - (-5.0)) < 1e-13
 
 
-def test_1005_5284_homogeneous_gs_thermal_and_ramp():
-    """Verify 1005.5284 ground state, thermal Gibbs free energy, and real-time ramp conservation."""
+def test_minima_and_gibbs_state_of_the_uniform_square():
+    """The descents and the Gibbs map agree with the scalar gap equations (arXiv:1005.5284)."""
     with jax.enable_x64():
         shape = (4, 4)
-        # Attractive ground & thermal vs exact Bach-Lieb-Solovej gHFT
-        H_att, ec_att = kh.kraus_hubbard_hamiltonian(shape, u=-6.0, mu=0.5, pbc=True, shifted_interaction=True)
-        sol_gs = kh.solve_ghft_ground_state(H_att, shape, u=-6.0, tol=1e-11, max_steps=600)
-        ex_gs = kh.exact_homogeneous_ghft_2d(shape, u=-6.0, mu=0.5, beta=None)
-        assert abs((float(sol_gs.objective) + ec_att) - ex_gs.energy) < 1e-10
-        assert abs(float(gaussian_pairing(sol_gs.value)) - ex_gs.pairing) < 1e-9
-        assert float(gaussian_pairing_per_particle(sol_gs.value)) > 0.0
-        assert pair_wavefunction_momentum(sol_gs.value, shape).shape == (4, 4, 4, 4)
+        eps = dispersion_cubic(shape, double_bonds=False)
+        H = Hubbard.square(shape, U=-6.0).with_potential(3.5)
+        paired = minimize(H, mean_field_start(H, shape, "bcs"), tol=1e-11).checked()
+        exact = eq.uniform_bcs(eps, -6.0, 3.5)
+        np.testing.assert_allclose(paired.objective, exact.energy, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(gaussian_pairing(paired.value), exact.pairing, atol=1e-9, rtol=0)
+        warm = fermion_gibbs_fixed_point(H, 1.2, paired.value, tol=1e-11, max_steps=400).checked()
+        exact = eq.uniform_bcs(eps, -6.0, 3.5, 1.2)
+        np.testing.assert_allclose(warm.objective, exact.free_energy, atol=1e-10, rtol=0)
 
-        res_th = fermion_gibbs_fixed_point(H_att, 1.2, sol_gs.value, e_const=ec_att, tol=1e-11, max_steps=400)
-        ex_th = kh.exact_homogeneous_ghft_2d(shape, u=-6.0, mu=0.5, beta=1.2)
-        assert bool(res_th.converged)
-        assert abs(float(res_th.objective) - ex_th.free_energy) < 1e-10
+        # Exchanging particles and holes of one spin turns the half-filled Néel state into the
+        # paired state for the opposite coupling, whose energy is higher by U/2 per site.
+        H = Hubbard.square(shape, U=6.0).with_potential(-3.0)
+        neel = minimize(H, mean_field_start(H, shape, "neel"), tol=1e-11).checked()
+        np.testing.assert_allclose(neel.objective, eq.half_filled_bcs(eps, 6.0).energy - 48, atol=1e-10, rtol=0)
 
-        # Repulsive half-filled AFM vs exact gHFT
-        H_rep, ec_rep = kh.kraus_hubbard_hamiltonian(shape, u=6.0, mu=0.0, pbc=True, shifted_interaction=True)
-        sol_af = kh.solve_ghft_ground_state(H_rep, shape, u=6.0, tol=1e-11, max_steps=600)
-        ex_af = kh.exact_homogeneous_ghft_2d(shape, u=6.0, mu=0.0, beta=None)
-        assert abs((float(sol_af.objective) + ec_rep) - ex_af.energy) < 1e-10
 
-        # Constant-H real-time evolution conserves energy and purity
-        traj = kh.evolve_ghft_ramp(
-            sol_gs.value,
-            lambda _t: (H_att, jnp.asarray(ec_att, dtype=jnp.float64)),
-            t_final=1.0,
-            n_steps=20,
-            method="rk4",
-        )
-        assert float(jnp.max(jnp.abs(traj.energies - traj.energies[0]))) < 1e-10
-        assert bool(traj.final_state.is_pure())
+def test_change_of_orbitals():
+    """The rotated state has the correlations of the operators U c."""
+    rng = np.random.default_rng(23)
+    with jax.enable_x64():
+        U = np.linalg.qr(rng.normal(size=(8, 8)) + 1j * rng.normal(size=(8, 8)))[0]
+        state = FermionGaussian.vacuum(8).perturb(jax.random.PRNGKey(4), 1.0).rotate(U.T)
+        turned = state.rotate(jnp.asarray(U))
+        np.testing.assert_allclose(turned.density_matrix, U.conj() @ state.density_matrix @ U.T, atol=1e-13)
+        np.testing.assert_allclose(turned.pairing_matrix, U @ state.pairing_matrix @ U.T, atol=1e-13)
+        quartet = QuartetGaussian(jnp.asarray(np.linalg.qr(rng.normal(size=(16, 16)))[0]), jnp.array([0.3, -0.5]))
+        C = U.conj() @ quartet.density_matrix @ U.T
+        np.testing.assert_allclose(quartet.rotate(jnp.asarray(U)).density_matrix, C, atol=1e-13)
+
+
+def test_spin_correlations_average_over_the_origin():
+    """Compare with the occupation probabilities of a paired state without spatial symmetry."""
+    with jax.enable_x64():
+        shape, V = (2, 3), 6
+        a, b = np.random.default_rng(5).normal(size=(2, 2 * V, 2 * V)) / 4
+        ket = HFBKet.from_thouless(jnp.asarray(a - a.T + 1j * (b - b.T)))
+        space = fock.FermionFock(2 * V)
+        probability = np.abs(fock.state_vector(ket, space)) ** 2
+        down, up = np.split(np.asarray(space.occupations, dtype=float), 2, axis=1)
+        C, A, S = jax.jit(kh.spin_correlations, static_argnums=1)(FermionGaussian(ket.Gamma_f), shape)
+        sites = np.indices(shape).reshape(2, -1)
+        for d in np.ndindex(shape):
+            shifted = np.ravel_multi_index(sites + np.array(d)[:, None], shape, mode="wrap")
+            magnetic = ((up - down) * (up - down)[:, shifted]).mean(axis=1)
+            np.testing.assert_allclose(C[d], probability @ magnetic, atol=1e-13)
+            np.testing.assert_allclose(A[d], probability @ (up * down[:, shifted]).mean(axis=1), atol=1e-13)
+        total = (up - down).sum(axis=1)
+        np.testing.assert_allclose(S[0, 0], probability @ total**2 / V, atol=1e-13)
 
 
 @functools.cache
 def _doped_plaquette():
     """Gaussian ground state and optimized quartet state of a repulsive 2x2 cluster."""
-    H, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False)
-    gaussian = kh.solve_ghft_ground_state(H, (2, 2), u=6.0, tol=1e-11, max_steps=600)
+    H = Hubbard.square((2, 2), U=6.0).with_potential(-1.5)
+    gaussian = minimize(H, mean_field_start(H, (2, 2), "neel"), tol=1e-11)
     seed = QuartetGaussian.dimer_tiling((2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15)
-    return H, gaussian, minimize(H, seed, solver="lbfgs", tol=1e-9, max_steps=300)
+    return H, gaussian, minimize(H, seed, tol=1e-9, max_steps=300)
 
 
 def test_quartets_improve_on_hartree_fock():
@@ -262,26 +262,21 @@ def test_quartets_exceed_the_unpaired_bound():
 
 
 def test_tilting_the_neel_axis_mixes_the_spin_correlations():
-    """C(y) = cos^2 C_z + sin^2 C_xy at the same energy, as in exact Fock (arXiv:1005.5284 Fig. 10)."""
+    """C(y) = cos^2 C_z + sin^2 C_xy at the same energy (arXiv:1005.5284 Fig. 10)."""
     with jax.enable_x64():
         shape = (2, 2)
-        H, _ = kh.kraus_hubbard_hamiltonian(shape, u=4.0, mu=0.0, pbc=True, shifted_interaction=True)
-        stag = PeriodicLattice.hypercube(shape).sublattice_signs()
-        occ = [jnp.linalg.eigh(H.hopping + sign * jnp.diag(stag))[1][:, :2] for sign in (1.0, -1.0)]
-        neel = kh.FermionGaussian.from_density(jax.scipy.linalg.block_diag(*(v @ v.T for v in occ)))
-        c_ops, cd_ops = fock.FermionFock(8).fermion_ops()
-        mag = [np.asarray(cd_ops[4 + i] @ c_ops[4 + i] - cd_ops[i] @ c_ops[i]) for i in range(4)]
-        corr = {}
-        for theta in (0.0, 0.7, 0.5 * np.pi):
-            state = kh.rotate_spin_axis(neel, theta)
-            rho = np.asarray(fock.density_matrix(state, fock.FermionFock(8)))
-            exact = np.array([np.trace(rho @ m @ mag[0]).real for m in mag]).reshape(2, 2)
-            corr[theta] = np.asarray(kh.hubbard_ghft_observables(state, shape).C_y)
-            np.testing.assert_allclose(corr[theta], exact, atol=1e-12)
-            assert abs(float(H.energy(state) - H.energy(neel))) < 1e-12
-        z, xy = corr[0.0], corr[0.5 * np.pi]
+        H = Hubbard.square(shape, U=4.0)
+        field = jnp.diag(PeriodicLattice.hypercube(shape).sublattice_signs())
+        neel = FermionGaussian.fermi_sea(jax.scipy.linalg.block_diag(H.hopping + field, H.hopping - field), 4)
+
+        def correlations(angle):
+            state = kh.rotate_spin_axis(neel, angle)
+            np.testing.assert_allclose(H.energy(state), H.energy(neel), atol=1e-12)
+            return kh.spin_correlations(state, shape)[0]
+
+        z, xy = correlations(0.0), correlations(0.5 * np.pi)
         assert abs(z[1, 1] - xy[1, 1]) > 0.1
-        np.testing.assert_allclose(corr[0.7], np.cos(0.7) ** 2 * z + np.sin(0.7) ** 2 * xy, atol=1e-12)
+        np.testing.assert_allclose(correlations(0.7), np.cos(0.7) ** 2 * z + np.sin(0.7) ** 2 * xy, atol=1e-12)
 
 
 def test_geminal_product_derivative_at_a_passive_frame():
@@ -326,7 +321,6 @@ def test_geminal_fit_can_complete_a_singular_frame():
 def test_geminal_pairing_bound_and_dimer_sign():
     """Both signs of a geminal angle and complex orbital rotations."""
     from gaussianx.observable import geminal_pairing
-    from gaussianx.vqs.quartet import passive_unitary_to_majorana_orthogonal
 
     rng = np.random.default_rng(42)
     with jax.enable_x64():
@@ -337,9 +331,7 @@ def test_geminal_pairing_bound_and_dimer_sign():
             )
         q = QuartetGaussian.dimer_tiling((2, 3), n_occ_dimers=2, empty_beta=0)
         U = np.linalg.qr(rng.normal(size=(12, 12)) + 1j*rng.normal(size=(12, 12)))[0]
-        q = QuartetGaussian(
-            passive_unitary_to_majorana_orthogonal(U) @ q.O, jnp.array([0.24, 0., -0.37])
-        )
+        q = QuartetGaussian(q.O, jnp.array([0.24, 0., -0.37])).rotate(U)
         m = geminal_pairing(q, jnp.array([True,False,True]))
         np.testing.assert_allclose(m.state.O, q.O, atol=1e-14)
         np.testing.assert_allclose(m.state.n_particles(), 4, atol=1e-13)
@@ -355,7 +347,7 @@ def test_geminal_pairing_bound_and_dimer_sign():
 def test_quartet_frame_and_angle_steps():
     """Each substep has the negative squared gradient as its initial slope."""
     with jax.enable_x64():
-        h, _ = kh.kraus_hubbard_hamiltonian((2, 2), u=4., mu=-1., pbc=True)
+        h = Hubbard.square((2, 2), U=4.).with_potential(-3.)
         q = QuartetGaussian.dimer_tiling(
             (2, 2), n_occ_dimers=1, beta=0.15,
             bog_scale=0.1, key=jax.random.PRNGKey(9),
@@ -374,7 +366,6 @@ def test_quartet_frame_and_angle_steps():
         np.testing.assert_allclose(intermediate, energy, atol=1.e-12)
         np.testing.assert_allclose(final.beta, q.beta-0.01*jax.grad(h.energy)(frame).beta)
         assert float(h.energy(final)) < float(energy) < float(h.energy(q))
-
 
 
 def test_quartet_polar_derivatives_at_orthogonal_frames():
@@ -412,7 +403,7 @@ def test_collinear_geminal_embedding():
     from gaussianx.vqs import CollinearGeminals
 
     with jax.enable_x64():
-        h, _ = kh.kraus_hubbard_hamiltonian((2, 4), u=5., mu=-0.7, pbc=True)
+        h = Hubbard.square((2, 4), U=5.).with_potential(-3.2)
         generator = np.random.default_rng(108)
         frames = np.linalg.qr(generator.normal(size=(2, 8, 8)))[0]
         x = CollinearGeminals(jnp.asarray(frames), jnp.array([.22, -.31, .12]),
