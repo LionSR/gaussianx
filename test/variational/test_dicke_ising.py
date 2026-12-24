@@ -139,6 +139,16 @@ def test_decoupled_photons_leave_a_classical_ising_ring(J, energy, mz, ms2):
         np.testing.assert_allclose([result.aux[name] for name in OBSERVABLES], [0.0, mz, ms2], atol=1e-12)
 
 
+def test_start_state_with_many_photons():
+    """Its unnormalized weights alpha^2n / n! exceed the range of double precision."""
+    pytest.importorskip("quimb")
+    from gaussianx import tn
+
+    for alpha, mean in ((-30.0, 900.0), (0.0, 0.0)):
+        start = tn.MPSTransfer.from_mps(tn.make_spin_boson_seed_mps(1, 1300, alpha=alpha))
+        np.testing.assert_allclose(start.local([[np.arange(1301.0), None]])[0, 0], mean, rtol=1e-12)
+
+
 def test_dmrg_agrees_with_exact_solvers():
     pytest.importorskip("quimb")
     from gaussianx.tn import dicke_ising as tn

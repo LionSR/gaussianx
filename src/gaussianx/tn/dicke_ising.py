@@ -157,7 +157,12 @@ def make_spin_boson_seed_mps(n_sites: int, n_max: int, kind: str = "fm", *, alph
     A superradiant state has $\alpha < 0$ for `kind="sx_plus"`, since the coupling favors opposite signs of
     $\langle a \rangle$ and $\langle S^x \rangle$.
     """
-    photons = np.cumprod([1.0, *(alpha / np.sqrt(np.arange(1, n_max + 1)))])
+    from scipy.special import gammaln, xlogy
+
+    # The amplitudes alpha^n / sqrt(n!) can overflow, their ratios to the largest one cannot.
+    n = np.arange(n_max + 1)
+    logs = xlogy(n, abs(alpha)) - gammaln(n + 1) / 2
+    photons = np.sign(alpha) ** n * np.exp(logs - logs.max())
     sites = [BosonSite(n_max), *[SpinSite()] * n_sites]
     return product_state_mps(sites, [photons, *_spin_vectors(n_sites, kind)])
 
