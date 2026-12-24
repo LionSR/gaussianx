@@ -56,7 +56,7 @@ papers:
       fig21: A8.F21
       fig22: A8.F22
       fig23: A9.F23
-      table2: S6.T1
+      table1: S6.T1
       eq64: S6.E64
       eq65: S6.E65
 
@@ -107,11 +107,11 @@ notes:
       The published curves of [Fig. 18][fig18] need a noise rate four times that of the caption when it is inserted in [Eq. (19)][eq19]. With this factor all modes agree within $1.1\times10^{-4}$, and the total energies are $0.0249$, $0.0661$, $0.1869$ and $0.4133$, in agreement with $0.025$, $0.066$, $0.187$ and $0.413$ in the caption. With the rate of the caption and the same parameters they would be $0.008$ for the weakest noise and $0.16$ for the strongest.
 
       The factor was inferred from the comparison, and its origin is not known. In the appendix on covariance matrices the damping is $e^{-8\kappa t}$ in total, against $e^{-2\kappa t}$ for Eq. (19). This is a factor of four only if $t$ there is the full cycle time. With the relation $T=2t$ of the same appendix, and $T$ as the cycle time, it is a factor of two, which does not fit the curves.
-  - id: note-table-ii
-    note: Conventions of Table II
-    refs: [table2, fig16]
+  - id: note-table-i
+    note: Conventions of Table I
+    refs: [table1, fig16]
     body: |-
-      The parameters of [Table II][table2] reproduce [Fig. 16][fig16] for $nn=0.5$ and $1$ after two changes. The printed $t$ is half of the cycle time, and for $\theta\le\pi/4$ the $\mu_j$ have the opposite sign in our convention. A search started at these parameters ends at the lowest minimum of 1024 random starts.
+      The parameters of [Table I][table1] reproduce [Fig. 16][fig16] for $nn=0.5$ and $1$ after two changes. The printed $t$ is half of the cycle time, and for $\theta\le\pi/4$ the $\mu_j$ have the opposite sign in our convention. A search started at these parameters ends at the lowest minimum of 1024 random starts.
 
       For $nn=0$ and $\theta\le\pi/4$ the search ends at a mean energy of $0.0283$, the mean of the published curve, while the random starts reach $0.0234$. For $nn=0$ and $\theta\ge\pi/4$ the table and the random starts both give $0.0017$, but the published curve has the mean $0.0026$. This curve fits $\lambda_0=1$, $\mu_0=0$, $\Delta=0.790$ and a cycle time of $7.96$, while the table has $\Delta=0.744$ and $6.66$.
   - id: note-open-cycle-time
@@ -452,5 +452,5 @@ audit:
   date: 2026-12-24
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8031164132
-  digest: sha256:4036f5a9e63155d0
+  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8031442539
+  digest: sha256:068fa94da99c3cfc

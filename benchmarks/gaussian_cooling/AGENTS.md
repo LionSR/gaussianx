@@ -40,7 +40,7 @@ Open: the published energies of Fig. 4 and Fig. 9(a) of arXiv:2606.20551 are low
 
 ## Where to Look
 
-- `paper/README.md`: papers, scope and records.
+- `paper/README.md`: the canonical document. It names the papers, the scope and the two records with the results.
 - `code/figure-reproduction/README.md`: script, inputs, output and status of every figure.
 - `data/README.md`: columns and origin of every data file.
 - `environment/README.md`: installation, command prefix and run times.

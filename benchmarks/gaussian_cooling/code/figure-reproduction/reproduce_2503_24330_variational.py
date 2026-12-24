@@ -22,6 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import xarray as xr
 
+from gaussianx.dynamics import record_steps
 from gaussianx.experiment import Config, Run, replace, sweep_cli, write_arrays, write_rows
 from gaussianx.minimizers import lbfgs, over_starts
 from gaussianx.models import gaussian_cooling as gc
@@ -38,7 +39,7 @@ PUBLISHED_13 = (1.0, 0.0, 0.9908, 3.27)
 # Where a mode is neither cooled nor heated, its energy at weak coupling is 0/0 and can take any value. `collect`
 # skips minima in which the two rates of some mode of nonzero energy add up to less than this multiple of g^2 per cycle.
 SLOWEST = 1e-3
-# Table II, (nn, phase): Delta, t, lambda_j, mu_j for j in increasing order.
+# Table I, (nn, phase): Delta, t, lambda_j, mu_j for j in increasing order.
 TABLE = {
     (0.0, 1): (0.925, 3.05, [1.0], [1.0]), (0.0, 2): (0.744, 3.33, [1.0], [0.0]),
     (0.5, 1): (0.688, 3.67, [1.0, 1.0], [0.53, -0.53]), (0.5, 2): (0.793, 3.12, [1.0, 0.34], [0.03, 0.14]),
@@ -90,7 +91,7 @@ def split(x):
 
 
 def mode_energies(x, theta, q, system, kappa=0.0, environment=None):
-    r"""Relative energy $e_k$ at weak coupling. `environment` holds $(\kappa'/g, \Delta_E/\Delta, p_E)$ of Appendix G."""
+    r"""Relative energy $e_k$ at weak coupling. `environment` holds $(\kappa'/g, \Delta_E/\Delta, p_E)$ of Appendix H."""
     rungs, Delta, t = split(x)
     cooling, heating = gc.cycle_rates(theta, 1.0, Delta, t, q, kappa, rungs, system)
     if environment is not None:
@@ -157,7 +158,7 @@ def compute(c: Optimum, _run: Run):
         thetas = angles(c)
         # The loss reads the angles from `thetas`. Without `theta` in the static argument, all angles share one program.
         result = minimize(replace(c, theta=0.0), jnp.asarray(starting_points(c)), thetas)
-        values = np.array([curve(x, c, thetas).mean() for x in result.value])
+        values = np.asarray(jax.vmap(lambda x: curve(x, c, thetas).mean())(result.value))
         order = np.argsort(np.where(np.isfinite(values), values, np.inf))
         x = np.asarray(result.value)[order]
         arrays = {"x": x, "value": values[order], "converged": np.asarray(result.converged)[order], "theta": thetas,
@@ -223,10 +224,11 @@ def collect(root: Path) -> None:
         add("13a", "initial", range(len(q)), gc.energy(c.theta, q, gc.highest_state(c.theta, q)))
         for figure, x in (("13-optimum", x), ("13", jnp.asarray(PUBLISHED_13))):
             channel, Gamma = exact_channel(x, c.theta, c.N, 0.1), gc.highest_state(c.theta, q)
-            for n in range(1, 41):
-                Gamma = channel(Gamma)
-                if n in (5, 10, 40):
-                    add(f"{figure}a", f"n{n}", range(len(q)), gc.energy(c.theta, q, Gamma))
+            cycles = np.array([5, 10, 40])
+            energies = record_steps(lambda Gamma, _: channel(Gamma), Gamma, None, partial(gc.energy, c.theta, q),
+                                    counts=np.diff(cycles, prepend=0))[1]
+            for n, e in zip(cycles, energies[1:]):  # the first sample is the initial state
+                add(f"{figure}a", f"n{n}", range(len(q)), e)
             add(f"{figure}b", "steady", range(len(q)), gc.relative_energy(c.theta, q, channel.steady_state()))
 
         for figure in ("14", "15"):

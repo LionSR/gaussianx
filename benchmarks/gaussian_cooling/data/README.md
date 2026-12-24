@@ -28,6 +28,6 @@ A point is converged when the change of the steady state under one more pass, di
 | `comparison.csv`, `summary.csv` | Calculated minus published, per point and per curve | `figures_2606_20551.py` | record |
 | `ramps.csv` | Energy without noise after the linear ramp against its duration | `reproduce_2606_20551_circuits.py --stage collect` | Figs. 4, 5, 11 |
 | `variational.nc` | Energies of optimized cooling and QAOA with random deviations of the parameters, the best parameters and the convergence flag. `e_cooling` is the weak-coupling energy, `e_cooling_channel` the exact one for the same parameters, and `e_exact` the minimum of the exact energy with couplings up to 0.3 | same | Figs. 2, 6 |
-| `coupling_bounds.csv` | Minimum of the exact cooling energy at $\kappa=10^{-2}$ for five bounds on the couplings | same | record |
+| `coupling_bounds.csv` | Minimum of the exact cooling energy at $\kappa=10^{-2}$ for five bounds on the couplings, and whether the best start converged | same | record |
 | `published_maps.nc` | Energy differences read from the colors of the published maps | `digitize_2606_20551.py` | Figs. 1, 2 |
 | `comparison_circuits.csv`, `summary_circuits.csv`, `summary_maps.csv` | Calculated minus published, per point, per curve and per map | `figures_2606_20551_circuits.py` | record |

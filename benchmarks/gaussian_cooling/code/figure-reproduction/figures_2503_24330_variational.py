@@ -108,11 +108,11 @@ def main():
             angle(ax)
             for nn, (color, marker) in NEIGHBORS.items():
                 versions = {figure: phases(figure, f"nn{nn}")}
-                if figure == "16" and nn in ("0", "0.5", "1"):  # the parameters printed in Table II
+                if figure == "16" and nn in ("0", "0.5", "1"):  # the parameters printed in Table I
                     versions["16-table"] = phases("16-table", f"nn{nn}")
                 for run, parts in versions.items():
                     add(figure, f"nn{nn}", run, "e", *np.concatenate(parts, axis=1))
-                for part in parts:
+                for part in versions[figure]:  # the lowest minimum of all starts
                     ax.plot(*part, color=color, lw=1)
                 dots(ax, P[figure, f"nn{nn}"], color, marker, every=3, label=f"$nn={nn}$")
             ax.legend(loc="lower center", ncols=3, fontsize=7)

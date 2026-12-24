@@ -9,7 +9,7 @@ The figures without data are sketches: Fig. 1 of the first paper and Figs. 3 and
 
 ## Layout
 
-The folder follows the layout of the [Agentic Publication Protocol](https://github.com/LionSR/AgenticPublicationProtocol/blob/main/PROTOCOL.md). It is a part of the `gaussianx` repository and not a separate APP publication: it has no release manifest of its own.
+The folder covers two papers because they share the model, the scripts and the analysis. It follows the layout of the [Agentic Publication Protocol](https://github.com/LionSR/AgenticPublicationProtocol/blob/main/PROTOCOL.md). It is a part of the `gaussianx` repository and not a separate APP publication: it has no release manifest of its own.
 
 | Path | Content |
 |---|---|

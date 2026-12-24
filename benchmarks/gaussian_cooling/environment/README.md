@@ -9,6 +9,8 @@ uv pip install -e ".[benchmarks]"
 
 Run every command from the repository root with the prefix `.venv/bin/python`. The digitization scripts also need `pdftocairo` (Poppler), and the maps of arXiv:2606.20551 need `pypdfium2`.
 
+Tested with Python 3.14 and JAX 0.12: the figures and tests on macOS (arm64), the runs on Linux (x86-64).
+
 The calculations use only the CPU, JAX in double precision, and one thread per process.
 
 | Command | Time |

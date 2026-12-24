@@ -54,7 +54,7 @@ notes:
 
       At the optima the median of the largest coupling times the cycle time, $gt$, is about $1.5$, with 90% of the cycles between $0.65$ and $18$ for 12 parameters and between $0.75$ and $9.6$ for 20. The formula does not hold there. The exact channel with the same parameters gives a higher energy at all 650 points, by a median factor of $17$ for 12 parameters and $39$ for 20 (`e_cooling_channel` in `variational.nc`). When all couplings are reduced at fixed $\kappa/g^2$, the two energies agree.
 
-      The exact energy was therefore also minimized. This needs an upper bound on the couplings, because without one the best cycles become ever shorter and stronger. With couplings up to $0.3$, chosen to give the published order of magnitude, the largest energy is $0.074$ for 12 parameters and $0.057$ for 20, against $0.111$ and $0.061$ from the formula. At $\kappa=10^{-2}$ this energy falls by a factor of at most $1.7$ toward the ends of the range of $\theta$, against $12$ to $15$ for the formula. For $\delta=0$ the maps of [Fig. 2][fig2] agree less well with it. With 20 parameters and the QAOA noise divided by 10, the root-mean-square difference is $0.015$, against $0.007$ for the formula. For $\delta=0.05$ and 20 parameters the two differences are equal, and the sign agrees at more points for the exact energy (rows "exact cooling" in `summary_maps.csv`). The bound matters: 72% of the cycles for 12 parameters and 94% for 20 have a coupling at $0.3$, and `coupling_bounds.csv` lists the minimum at $\kappa=10^{-2}$ for five bounds.
+      The exact energy was therefore also minimized. This needs an upper bound on the couplings, because without one the best cycles become ever shorter and stronger. With couplings up to $0.3$, chosen to give the published order of magnitude, the largest energy is $0.074$ for 12 parameters and $0.057$ for 20, against $0.111$ and $0.061$ from the formula. At $\kappa=10^{-2}$ this energy falls by a factor of at most $1.7$ toward the ends of the range of $\theta$, against $12$ to $15$ for the formula. For $\delta=0$ the maps of [Fig. 2][fig2] agree less well with it. With 20 parameters and the QAOA noise divided by 10, the root-mean-square difference is $0.015$, against $0.007$ for the formula. For $\delta=0.05$ and 20 parameters the two differences are equal, and the sign agrees at more points for the exact energy (rows "exact cooling" in `summary_maps.csv`). The bound matters: 72% of the cycles for 12 parameters and 94% for 20 have a coupling at $0.3$, and `coupling_bounds.csv` lists the minimum at $\kappa=10^{-2}$ for five bounds. Of these 50 minimizations, 47 met the gradient tolerance. The other three have 20 parameters and the bound $1$, so their energies are upper bounds.
   - id: note-order-in-qaoa
     note: Order of the two evolutions in QAOA
     refs: [fig2, fig6]
@@ -328,5 +328,5 @@ audit:
   date: 2026-12-24
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8030545030
-  digest: sha256:d6453dbd7b6222cd
+  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8031443049
+  digest: sha256:457e44d389edce28

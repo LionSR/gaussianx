@@ -267,9 +267,10 @@ def collect(root: Path) -> None:
         {"content": "mean relative energy over 100 random relative deviations up to delta, N = 20; e_cooling at weak coupling with g = 0.1, "
                     "e_cooling_channel the exact energy for the same parameters, e_exact the minimum of the exact energy with couplings up to 0.3; "
                     "x holds the best parameters, for cooling g lambda_j, g mu_j, Delta and t of each cycle, for QAOA beta_l and gamma_l in turn"}))
+    bounds = [(c, Run.of(c, root).load_arrays()) for c in configs["bounds"]]
     write_rows(DATA / "coupling_bounds.csv", [
         {"parameters": c.parameters, "theta": f"{c.theta:.6g}", "kappa": f"{c.kappa:g}", "bound": c.bound,
-         "e": f"{Run.of(c, root).load_arrays()['value'][0]:.6g}"} for c in configs["bounds"]])
+         "e": f"{a['value'][0]:.6g}", "converged": bool(a["converged"][0])} for c, a in bounds])
     print(f"{len(rows)} ramps")
 
 

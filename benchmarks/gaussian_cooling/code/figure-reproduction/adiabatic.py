@@ -1,4 +1,4 @@
-r"""Analytical energies of the adiabatic protocol of arXiv:2606.20551 (Sec. V and Appendix C)."""
+r"""Analytical energies of the adiabatic protocol of arXiv:2606.20551 (Sec. V and Appendix B)."""
 
 import numpy as np
 
