@@ -203,8 +203,9 @@ def two_impurity_kondo_seed(
     for j in range(L):
         D_mat[L + j, j] = delta0
         D_mat[j, L + j] = -delta0
-    H_bdg = np.block([[h_full, D_mat], [D_mat.T, -h_full.T]])
-    return FermionGaussian.ground_state_bdg(jnp.asarray(H_bdg, dtype=jnp.float64))
+    return FermionGaussian.ground_state_bdg(
+        fermions.nambu_hamiltonian(jnp.asarray(h_full), jnp.asarray(D_mat))
+    )
 
 
 def _self_consistent_bcs_gap(
@@ -449,5 +450,4 @@ def anderson_seed(
         j_l, j_r = contacts
         H_sp[1 + j_l, 1 + j_r] = H_sp[1 + j_r, 1 + j_l] = -split_leads_eps
         H_sp[1 + L + j_l, 1 + L + j_r] = H_sp[1 + L + j_r, 1 + L + j_l] = -split_leads_eps
-    h_f = np.block([[H_sp, D], [D.T, -H_sp.T]])
-    return FermionGaussian.ground_state_bdg(jnp.asarray(h_f))
+    return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(jnp.asarray(H_sp), jnp.asarray(D)))

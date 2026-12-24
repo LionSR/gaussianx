@@ -145,13 +145,11 @@ class LocalRotation(Unitary):
                 U_nambu = 0.5 * (W_m.conj().T @ O1 @ W_m)
                 if word.kind == "fermion_hopping":
                     M = jnp.asarray(word.coeff, dtype=cdtype)
-                    Z = jnp.zeros_like(M)
-                    h_f = jnp.block([[M, Z], [Z, -M.T]])
+                    h_f = fermions.nambu_hamiltonian(M)
                     constant = constant + 0.5 * jnp.trace(M)
                 elif word.kind == "fermion_pairing":
                     D = jnp.asarray(word.coeff, dtype=cdtype)
-                    Z = jnp.zeros_like(D)
-                    h_f = jnp.block([[Z, D], [D.conj().T, Z]])
+                    h_f = fermions.nambu_hamiltonian(jnp.zeros_like(D), D)
                 else:
                     h_f = jnp.asarray(word.coeff, dtype=cdtype)
                 h_pulled = U_nambu.conj().T @ h_f @ U_nambu
