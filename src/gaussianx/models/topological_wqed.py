@@ -1,32 +1,18 @@
-r"""Topological waveguide QED in a photonic Su–Schrieffer–Heeger bath (`arXiv:1811.04390`).
+r"""Quantum emitters in a photonic Su–Schrieffer–Heeger (SSH) waveguide.
 
-Implements the analytical and numerical kernels for quantum emitters (QEs) coupled
-to a one-dimensional photonic Su–Schrieffer–Heeger (SSH) waveguide from M. Bello,
-G. Platero, J. I. Cirac, and A. González-Tudela, *Unconventional quantum optics in
-topological waveguide QED*, Science Advances **5**, eaaw0297 (2019). Equation
-numbers follow `arXiv:1811.04390v2`.
+The model of M. Bello, G. Platero, J. I. Cirac, and A. González-Tudela, *Unconventional quantum optics in
+topological waveguide QED*, Science Advances **5**, eaaw0297 (2019). Equation numbers follow `arXiv:1811.04390v2`.
 
-- **SSH band structure and topology:** Bloch coupling $f(k)$, dispersion $\pm\omega(k)$,
-  Bloch phase $\phi(k)$, group velocity, discretized Wilson-loop Zak phase
-  $\mathcal{Z} \in \{0, \pi\}$, winding number $\nu \in \{0, 1\}$, and chiral bound-state
-  localization length $\xi(\delta) = 1 / \ln[(1 + |\delta|) / (1 - |\delta|)]$.
-- **Exact complex Green's functions and self-energies:** Branch-cut-free first- and
-  second-Riemann-sheet propagators $G_{AA/BB}(z, x)$, $G_{AB/BA}(z, x)$ and single-
-  or two-emitter self-energies $\Sigma_e(z)$, $\Sigma_{\pm}^{\alpha\beta}(z)$ analytic
-  on $\mathbb{C} \setminus ([-2J, -2|\delta|J] \cup [2|\delta|J, 2J])$.
-- **Bound states, contour decomposition, and finite-bath dynamics:** Exact single- and
-  two-emitter bound states via `gaussianx.solvers.bracketed`, complex-plane contour
-  decomposition into bound states, second-sheet unstable poles, and four branch-cut
-  detours via `gaussianx.quadrature.branch_cut_detour_rule`, exact single-excitation SSH+QE
-  real-time propagation and disorder analysis, and finite-bath extended Green-function
-  edge-state poles.
-- **Effective topological dipolar spin chain ($N_e \le 20$):** Bipartite chiral XY
-  Hamiltonian $H_{\mathrm{spin}}$ as a `gaussianx.operator.SpinHamiltonian`, the
-  $\xi \to 0^+$ free-fermion `gaussianx.vqs.FermionGaussian` limit, and exact
-  diagonalization in the fixed-magnetization sectors `gaussianx.fock.SpinFock(n, n_up)`.
-- **Single-photon scattering:** Exact closed-form unitary transmission and reflection
-  amplitudes $(t, r)$ for one and two emitters ($|t|^2 + |r|^2 = 1$), super/subradiant
-  detunings, and V-type EIT peak frequencies.
+- **Infinite bath:** `SSHBath` holds the Green's functions of the waveguide for `gaussianx.observable.resolvent`,
+  which gives the bound states, unstable poles, branch cuts and exact decay of one emitter or of a symmetric or
+  antisymmetric pair. The closed forms of the paper are the mid-gap dipolar coupling, the critical detunings and the
+  decay at a band edge.
+- **Finite chains:** the single-excitation Hamiltonian of emitters and waveguide with disorder, the localization
+  length of its bound states, and the poles of the Green's function dressed by the edge states of an open chain.
+- **Effective dipolar spin chain:** the bipartite chiral XY Hamiltonian as a `gaussianx.operator.SpinHamiltonian` and
+  its exact diagonalization in the sectors `gaussianx.fock.SpinFock(n, n_up)`.
+- **Single-photon scattering:** transmission and reflection amplitudes for one and two emitters, super- and
+  subradiant detunings, and the frequency of electromagnetically induced transparency (EIT).
 """
 
 from __future__ import annotations
@@ -35,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 import math
+from typing import ClassVar
 
 import jax
 import jax.numpy as jnp
@@ -42,79 +29,27 @@ from jax import Array
 from jax.tree_util import Partial
 import numpy as np
 
-from .. import fock
+from .. import fock, lattice
 from ..lattice import Lattice
+from ..observable import resolvent
 from ..operator import SpinHamiltonian, local_spin_word
 from ..operator.quadratic import one_body_matrix
-from ..quadrature import branch_cut_detour_rule
-from ..solvers import bracketed, newton, scan_roots
+from ..solvers import bracketed, scan_roots
 
 
 # ---------------------------------------------------------------------------
-# Parameters & result containers
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class SingleQEBoundState:
-    r"""Single-emitter bound-state energy, residue, localization length, and profile."""
-
-    energy: float
-    residue: float
-    inv_length: float
-    C_e: float
-    C_a: np.ndarray
-    C_b: np.ndarray
-    j_cells: np.ndarray
-
-
-@dataclass(frozen=True, slots=True)
-class ContourDecomposition:
-    r"""Complex-plane contour decomposition of the single-emitter amplitude $C_e(t)$."""
-
-    t: float
-    C_e: complex
-    bs_poles: np.ndarray
-    bs_residues: np.ndarray
-    bs_contributions: np.ndarray
-    up_poles: np.ndarray
-    up_residues: np.ndarray
-    up_contributions: np.ndarray
-    bc_edges: np.ndarray
-    bc_contributions: np.ndarray
-
-
-@dataclass(frozen=True, slots=True)
-class SpinChainPhaseDiagram:
-    r"""Exact ground-state phase diagram of the chiral topological dipolar spin chain."""
-
-    n_cells: int
-    n_emitters: int
-    xi_grid: np.ndarray
-    mu_grid: np.ndarray
-    sector_energies: np.ndarray  # (n_xi, n_sectors) for n_up = n_cells..2*n_cells
-    sector_residuals: np.ndarray  # eigen-residual |H psi - E psi| of each sector solve
-    n_up_values: np.ndarray
-    magnetization: np.ndarray  # (n_mu, n_xi) average <sum sigma_z> / N_e
-
-
-# ---------------------------------------------------------------------------
-# SSH Bloch dispersion, phase, and topology
+# Infinite waveguide
 # ---------------------------------------------------------------------------
 
 
 def ssh_bloch_coupling(k: Array | float, J: Array | float = 1.0, delta: Array | float = 0.2) -> Array:
     r"""Off-diagonal Bloch coupling $f(k) = -J[(1 + \delta) + (1 - \delta) e^{-ik}]$."""
-    k_arr = jnp.asarray(k)
-    return -jnp.asarray(J) * ((1.0 + jnp.asarray(delta)) + (1.0 - jnp.asarray(delta)) * jnp.exp(-1j * k_arr))
+    return -J * ((1 + delta) + (1 - delta) * jnp.exp(-1j * jnp.asarray(k)))
 
 
 def ssh_dispersion(k: Array | float, J: Array | float = 1.0, delta: Array | float = 0.2) -> Array:
-    r"""Positive SSH band dispersion $\omega(k) = J\sqrt{2(1 + \delta^2) + 2(1 - \delta^2)\cos k}$."""
-    J_arr = jnp.asarray(J)
-    d_arr = jnp.asarray(delta)
-    arg = 2.0 * (1.0 + d_arr**2) + 2.0 * (1.0 - d_arr**2) * jnp.cos(jnp.asarray(k))
-    return jnp.abs(J_arr) * jnp.sqrt(jnp.maximum(arg, 0.0))
+    r"""Upper band $\omega(k) = |f(k)| = J\sqrt{2(1 + \delta^2) + 2(1 - \delta^2)\cos k}$; the lower is $-\omega(k)$."""
+    return jnp.abs(ssh_bloch_coupling(k, J=J, delta=delta))
 
 
 def ssh_bloch_phase(k: Array | float, J: Array | float = 1.0, delta: Array | float = 0.2) -> Array:
@@ -122,500 +57,104 @@ def ssh_bloch_phase(k: Array | float, J: Array | float = 1.0, delta: Array | flo
     return jnp.angle(ssh_bloch_coupling(k, J=J, delta=delta))
 
 
-# ---------------------------------------------------------------------------
-# Exact complex Green's functions & self-energies (1st & 2nd Riemann sheets)
-# ---------------------------------------------------------------------------
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class SSHBath:
+    r"""The infinite SSH waveguide as a bath of `gaussianx.observable.resolvent`.
 
-
-def ssh_branch_sqrt(z: Array | complex, J: Array | float = 1.0, delta: Array | float = 0.2) -> Array:
-    r"""Factorized branch-cut square root $D_{\mathrm{I}}(z) = \sqrt{z^4 - 4J^2(1+\delta^2)z^2 + 16J^4\delta^2}$.
-
-    Defined as $\sqrt{z - 2J}\sqrt{z - 2|\delta|J}\sqrt{z + 2|\delta|J}\sqrt{z + 2J}$
-    using the principal square root, making $D_{\mathrm{I}}(z)$ analytic everywhere on
-    $\mathbb{C} \setminus ([-2J, -2|\delta|J] \cup [2|\delta|J, 2J])$ with $D_{\mathrm{I}}(z) \sim +z^2$
-    as $|z| \to \infty$ and $D_{\mathrm{I}}(0) = -4|\delta|J^2$.
+    The level is one emitter on either sublattice, or with `parity` $\pm1$ the state
+    $(|eg\rangle \pm |ge\rangle)/\sqrt2$ of two emitters on $A_0$ and $B_x$ with $x$ = `separation`. Their Green's
+    functions are $G_{AA}(z, 0)$ and $G_{AA}(z, 0) \pm G_{AB}(z, x)$. The branch points are the edges
+    $\pm2|\delta|J$ and $\pm2J$ of the two bands. `resolvent.decompose` finds all poles for $-2 \le x \le 1$.
     """
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    J_f = jnp.abs(jnp.asarray(J, dtype=jnp.float64))
-    ad = jnp.abs(jnp.asarray(delta, dtype=jnp.float64))
-    e_out = 2.0 * J_f
-    e_in = 2.0 * ad * J_f
-    return (
-        jnp.sqrt(z_c - e_out)
-        * jnp.sqrt(z_c - e_in)
-        * jnp.sqrt(z_c + e_in)
-        * jnp.sqrt(z_c + e_out)
-    )
 
+    bands: ClassVar[tuple[int, ...]] = (1, 3)
 
-def ssh_decay_root(
-    z: Array | complex,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Spatial decay root $y(z)$ satisfying $|y(z)| < 1$ everywhere on the first Riemann sheet.
+    J: Array | float = 1.0
+    delta: Array | float = 0.2
+    separation: Array | int = 0
+    parity: Array | int | None = None
 
-    Uses the rationalized identity $y_{\mathrm{I}}(z) = \frac{2J^2(1 - \delta^2)}{z^2 - 2J^2(1+\delta^2) + D_{\mathrm{I}}(z)}$
-    (smooth even as $|\delta| \to 1$), and $y_{\mathrm{II}}(z) = 1 / y_{\mathrm{I}}(z)$ on the second sheet.
-    """
-    if sheet not in (1, 2):
-        raise ValueError(f"sheet must be 1 or 2, got {sheet}.")
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    J_f = jnp.asarray(J, dtype=jnp.float64)
-    d_f = jnp.asarray(delta, dtype=jnp.float64)
-    D_I = ssh_branch_sqrt(z_c, J=J_f, delta=d_f)
-    b = z_c**2 - 2.0 * (J_f**2) * (1.0 + d_f**2)
-    # Pick cancellation-free branch of (b - D_I) / (2 J^2 (1 - d^2)) = 2 J^2 (1 - d^2) / (b + D_I)
-    num_small = 2.0 * (J_f**2) * (1.0 - d_f**2)
-    use_rat = jnp.abs(b + D_I) >= jnp.abs(b - D_I)
-    y1_rat = num_small / jnp.where(use_rat, b + D_I, 1.0)
-    y1_dir = (b - D_I) / jnp.where(num_small != 0.0, num_small, 1.0)
-    y1 = jnp.where(use_rat, y1_rat, jnp.where(num_small != 0.0, y1_dir, 0.0 + 0.0j))
-    if sheet == 1:
-        return y1
-    return 1.0 / y1
+    @property
+    def edges(self) -> Array:
+        inner = 2 * self.J * jnp.abs(jnp.asarray(self.delta))
+        outer = 2 * self.J * jnp.ones_like(inner)
+        return jnp.stack([-outer, -inner, inner, outer])
 
+    def greens(self, z: Array, x: Array | int, interval: int) -> tuple[Array, Array]:
+        r"""$G_{AA}(z, x)$ and $G_{AB}(z, x)$ from $A_0$ to cell $x$, continued through `interval`.
 
-def ssh_greens_aa(
-    z: Array | complex,
-    x: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Same-sublattice SSH bath Green's function $G_{AA}(z, x) = G_{BB}(z, x) = \langle A, 0 | (z - H_B)^{-1} | A, x \rangle$."""
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    D = ssh_branch_sqrt(z_c, J=J, delta=delta)
-    y = ssh_decay_root(z_c, J=J, delta=delta, sheet=sheet)
-    sgn = 1.0 if sheet == 1 else -1.0
-    return sgn * (z_c * (y ** jnp.abs(jnp.asarray(x)))) / D
+        With $s = \sqrt{(z^2 - 4J^2)(z^2 - 4\delta^2J^2)}$ and the ratio
+        $y = [z^2 - 2J^2(1 + \delta^2) - s] / [2J^2(1 - \delta^2)]$ of neighbouring cells,
 
+        $$
+        G_{AA}(z, x) = \frac{z\, y^{|x|}}{s}, \qquad
+        G_{AB}(z, x) = -\frac{J}{s} \bigl[(1 + \delta)\, y^{|x|} + (1 - \delta)\, y^{|x + 1|}\bigr] .
+        $$
 
-def ssh_greens_ab(
-    z: Array | complex,
-    x: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Cross-sublattice SSH bath Green's function $G_{AB}(z, x) = \langle A, 0 | (z - H_B)^{-1} | B, x \rangle$."""
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    J_f = jnp.asarray(J, dtype=jnp.float64)
-    d_f = jnp.asarray(delta, dtype=jnp.float64)
-    x_arr = jnp.asarray(x)
-    D = ssh_branch_sqrt(z_c, J=J_f, delta=d_f)
-    y = ssh_decay_root(z_c, J=J_f, delta=d_f, sheet=sheet)
-    F_x = (1.0 + d_f) * (y ** jnp.abs(x_arr)) + (1.0 - d_f) * (y ** jnp.abs(x_arr + 1))
-    sgn = -1.0 if sheet == 1 else 1.0
-    return sgn * (J_f * F_x) / D
+        By symmetry $G_{BB} = G_{AA}$ and $G_{BA}(z, x) = G_{AB}(z, -x)$.
+        """
+        J, delta = self.J, self.delta
+        root = resolvent.branch_root(z, self.edges, interval)
+        # z^2 lies in the band of a chain with hopping -J^2 (1 - delta^2) around 2 J^2 (1 + delta^2).
+        ratio = lattice.chain_decay_ratio(z * z - 2 * J**2 * (1 + delta**2), root, -(J**2) * (1 - delta**2))
+        cross = (1 + delta) * ratio ** jnp.abs(x) + (1 - delta) * ratio ** jnp.abs(x + 1)
+        return z * ratio ** jnp.abs(x) / root, -J * cross / root
 
-
-def ssh_greens_ba(
-    z: Array | complex,
-    x: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Cross-sublattice SSH bath Green's function $G_{BA}(z, x) = \langle B, 0 | (z - H_B)^{-1} | A, x \rangle = G_{AB}(z, -x)$."""
-    return ssh_greens_ab(z, -jnp.asarray(x), J=J, delta=delta, sheet=sheet)
-
-
-def self_energy_aa(
-    z: Array | complex,
-    x: Array | int = 0,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Same-sublattice collective self-energy $\Sigma^{AA/BB}_{mn}(z) = g^2 G_{AA}(z, x_{mn})$."""
-    return (jnp.asarray(g, dtype=jnp.float64) ** 2) * ssh_greens_aa(z, x, J=J, delta=delta, sheet=sheet)
-
-
-def self_energy_ab(
-    z: Array | complex,
-    x: Array | int = 0,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Cross-sublattice collective self-energy $\Sigma^{AB}_{mn}(z) = g^2 G_{AB}(z, x_{mn})$."""
-    return (jnp.asarray(g, dtype=jnp.float64) ** 2) * ssh_greens_ab(z, x, J=J, delta=delta, sheet=sheet)
-
-
-def self_energy_single(
-    z: Array | complex,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Single-emitter self-energy $\Sigma_e(z) = \pm g^2 z / D_{\mathrm{I}}(z)$ on sheet 1 (`+`) or 2 (`-`)."""
-    if sheet not in (1, 2):
-        raise ValueError(f"sheet must be 1 or 2, got {sheet}.")
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    D_I = ssh_branch_sqrt(z_c, J=J, delta=delta)
-    sgn = 1.0 if sheet == 1 else -1.0
-    return sgn * (jnp.asarray(g, dtype=jnp.float64) ** 2) * z_c / D_I
-
-
-def self_energy_single_deriv(
-    z: Array | complex,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    sheet: int = 1,
-) -> Array:
-    r"""Exact analytic derivative $\Sigma_e'(z) = \pm g^2 (16 J^4 \delta^2 - z^4) / D_{\mathrm{I}}(z)^3$."""
-    if sheet not in (1, 2):
-        raise ValueError(f"sheet must be 1 or 2, got {sheet}.")
-    z_c = jnp.asarray(z, dtype=jnp.complex128)
-    J_f = jnp.asarray(J, dtype=jnp.float64)
-    d_f = jnp.asarray(delta, dtype=jnp.float64)
-    D_I = ssh_branch_sqrt(z_c, J=J_f, delta=d_f)
-    sgn = 1.0 if sheet == 1 else -1.0
-    return sgn * (jnp.asarray(g, dtype=jnp.float64) ** 2) * (16.0 * (J_f**4) * (d_f**2) - z_c**4) / (D_I**3)
-
-
-def self_energy_two_qe(
-    z: Array | complex,
-    x12: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    config: str = "AB",
-    sector: str = "+",
-    sheet: int = 1,
-) -> Array:
-    r"""Symmetric/antisymmetric two-emitter self-energy $\Sigma_{\pm}^{\alpha\beta}(z) = \Sigma_e(z) \pm \Sigma_{12}^{\alpha\beta}(z)$."""
-    if sector not in ("+", "-"):
-        raise ValueError(f"sector must be '+' or '-', got {sector!r}.")
-    s_e = self_energy_single(z, J=J, delta=delta, g=g, sheet=sheet)
-    if config in ("AA", "BB"):
-        s_12 = self_energy_aa(z, x12, J=J, delta=delta, g=g, sheet=sheet)
-    elif config == "AB":
-        s_12 = self_energy_ab(z, x12, J=J, delta=delta, g=g, sheet=sheet)
-    elif config == "BA":
-        s_12 = self_energy_ab(z, -jnp.asarray(x12), J=J, delta=delta, g=g, sheet=sheet)
-    else:
-        raise ValueError(f"Unknown config {config!r}; expected 'AA', 'BB', 'AB', or 'BA'.")
-    return s_e + s_12 if sector == "+" else s_e - s_12
-
-
-def markov_decay_rate_single(
-    Delta: Array | float,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-) -> Array:
-    r"""Markovian single-emitter decay rate $\Gamma_e(\Delta) = -2\,\mathrm{Im}\,\Sigma_e(\Delta + i0^+)$."""
-    D_arr = jnp.asarray(Delta, dtype=jnp.float64)
-    J_f = abs(jnp.asarray(J, dtype=jnp.float64))
-    ad = jnp.abs(jnp.asarray(delta, dtype=jnp.float64))
-    in_band = (jnp.abs(D_arr) > 2.0 * ad * J_f) & (jnp.abs(D_arr) < 2.0 * J_f)
-    poly = 4.0 * (J_f**2) * (1.0 + ad**2) * (D_arr**2) - D_arr**4 - 16.0 * (J_f**4) * (ad**2)
-    safe_poly = jnp.where(in_band & (poly > 0.0), poly, 1.0)
-    rate = 2.0 * (jnp.asarray(g, dtype=jnp.float64) ** 2) * jnp.abs(D_arr) / jnp.sqrt(safe_poly)
-    return jnp.where(in_band & (poly > 0.0), rate, 0.0)
-
-
-def markov_coupling_ab(
-    x12: int,
-    Delta: float,
-    J: float = 1.0,
-    delta: float = 0.2,
-    g: float = 0.4,
-    *,
-    eta: float = 1e-13,
-) -> tuple[float, float]:
-    r"""Born–Markov coherent exchange $J_{12}^{AB}(\Delta)$ and collective decay $\Gamma_{12}^{AB}(\Delta)$."""
-    sig = complex(self_energy_ab(complex(Delta, eta), x12, J=J, delta=delta, g=g, sheet=1))
-    return float(sig.real), float(-2.0 * sig.imag)
+    def green(self, z: Array, interval: int) -> Array:
+        onsite, _ = self.greens(z, 0, interval)
+        if self.parity is None:
+            return onsite
+        return onsite + self.parity * self.greens(z, self.separation, interval)[1]
 
 
 def markov_dipolar_midgap(
-    x12: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
+    x12: Array | int, J: Array | float = 1.0, delta: Array | float = 0.2, g: Array | float = 0.4
 ) -> Array:
-    r"""Closed-form directional mid-gap coupling $J_{12}^{AB}(\Delta = 0)$ (Eq. 15 of `1811.04390v2`).
+    r"""Closed-form directional mid-gap coupling $J_{12}^{AB} = g^2 G_{AB}(0, x_{12})$ at $\Delta = 0$ (Eq. 15).
 
     With $r = (1 - |\delta|) / (1 + |\delta|)$ the coupling is
     $\frac{g^2}{J(1 + |\delta|)} (-r)^{x_{12}}$ for $\delta > 0$, $x_{12} \ge 0$,
     $\frac{g^2}{J(1 + |\delta|)} (-r)^{-x_{12} - 1}$ for $\delta < 0$, $x_{12} \le -1$,
     and zero otherwise.
     """
-    x = jnp.asarray(x12, dtype=jnp.int32)
-    d = jnp.asarray(delta, dtype=jnp.float64)
-    ad = jnp.abs(d)
-    hops = jnp.where(d > 0.0, x, -x - 1)
-    amplitude = jnp.asarray(g, dtype=jnp.float64) ** 2 / (jnp.asarray(J, dtype=jnp.float64) * (1.0 + ad))
-    return jnp.where(hops >= 0, amplitude * (-(1.0 - ad) / (1.0 + ad)) ** jnp.maximum(hops, 0), 0.0)
+    x = jnp.asarray(x12)
+    outer = 1 + jnp.abs(delta)
+    hops = jnp.where(delta > 0, x, -x - 1)
+    return jnp.where(hops >= 0, g**2 / (J * outer) * ((outer - 2) / outer) ** jnp.maximum(hops, 0), 0.0)
 
 
-# ---------------------------------------------------------------------------
-# Exact single- and two-emitter bound states & contour decomposition
-# ---------------------------------------------------------------------------
-
-
-def _gap_roots(self_energy, Delta, J, delta, g, *, xtol: float, edge_eps: float) -> Array:
-    r"""Roots of $E - \Delta - \mathrm{Re}\,\Sigma(E)$ in the lower, middle, and upper gaps.
-
-    Returns a `(3,)` array with `NaN` in every gap without a sign change. The
-    residual is increasing on each gap, so a gap holds at most one root, and
-    $|E| \le \max(|\Delta|, 2J) + 2|g|$ bounds the outer roots. Compatible with
-    `jax.jit` and `jax.vmap`.
-    """
-    Delta = jnp.asarray(Delta, dtype=jnp.float64)
-    e_out = 2.0 * jnp.abs(jnp.asarray(J, dtype=jnp.float64))
-    e_in = jnp.abs(jnp.asarray(delta, dtype=jnp.float64)) * e_out
-    reach = jnp.maximum(jnp.abs(Delta), e_out) + 2.0 * jnp.abs(jnp.asarray(g, dtype=jnp.float64)) + 1.0
-
-    def residual(E):
-        return E - Delta - jnp.real(self_energy(E))
-
-    brackets = ((-reach, -e_out - edge_eps), (-e_in + edge_eps, e_in - edge_eps), (e_out + edge_eps, reach))
-    return jnp.stack([bracketed(residual, lo, hi, xtol=xtol, max_steps=200)[0] for lo, hi in brackets])
-
-
-def solve_single_qe_bound_states(
-    Delta: Array | float,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    xtol: float = 1e-13,
-) -> tuple[Array, Array]:
-    r"""Find the three real bound-state energies and residues of a single QE.
-
-    Solves $E_{\mathrm{BS}} - \Delta - \Sigma_e^{\mathrm{I}}(E_{\mathrm{BS}}) = 0$
-    in the gaps $(-\infty, -2J)$, $(-2|\delta|J, 2|\delta|J)$, and $(2J, +\infty)$
-    with `gaussianx.solvers.bracketed`. The self-energy diverges at all four band
-    edges, so each gap always holds one root.
-
-    Returns
-    -------
-    tuple[Array, Array]
-        `(energies, residues)` of shape `(3,)` ordered `(lower, middle, upper)`,
-        with $R = [1 - \Sigma_e'(E_{\mathrm{BS}})]^{-1}$.
-    """
-    energies = _gap_roots(
-        lambda E: self_energy_single(E, J=J, delta=delta, g=g), Delta, J, delta, g, xtol=xtol, edge_eps=1e-12
-    )
-    residues = jnp.real(1.0 / (1.0 - self_energy_single_deriv(energies, J=J, delta=delta, g=g)))
-    return energies, residues
-
-
-def single_qe_bound_state_wavefunction(
-    E_bs: float,
-    j_cells: Sequence[int] | np.ndarray,
-    J: float = 1.0,
-    delta: float = 0.2,
-    g: float = 0.4,
-    *,
-    sublattice: str = "A",
-) -> SingleQEBoundState:
-    r"""Exact normalized bound-state wavefunction $(C_e, C_{j,a}, C_{j,b})$ at energy $E_{\mathrm{BS}}$.
-
-    For a QE at unit cell $j = 0$ coupled to sublattice $A$ (or $B$), evaluates
-    $C_{j,\alpha} = g\,C_e\,G_{\alpha\beta}(E_{\mathrm{BS}}, j)$ with exact
-    normalization $|C_e|^2 = [1 - \Sigma_e'(E_{\mathrm{BS}})]^{-1}$. At $E_{\mathrm{BS}} = 0$,
-    $C_{j,a} \equiv 0$ identically (for an $A$-coupled QE) and $C_{j,b}$ localizes
-    strictly on $j \ge 0$ ($\delta > 0$) or $j < 0$ ($\delta < 0$).
-    """
-    if sublattice not in ("A", "B"):
-        raise ValueError(f"sublattice must be 'A' or 'B', got {sublattice!r}.")
-    js = np.asarray(j_cells, dtype=np.int64)
-    residue = float(np.real(1.0 / (1.0 - self_energy_single_deriv(E_bs, J=J, delta=delta, g=g, sheet=1))))
-    c_e = math.sqrt(max(residue, 0.0))
-    y_in = complex(ssh_decay_root(E_bs, J=J, delta=delta, sheet=1))
-    inv_len = float(-math.log(max(abs(y_in), 1e-300)))
-
-    if sublattice == "A":
-        # From (E - H_B) C_bath = g C_e |A, 0>:
-        # C_{j,a} = g C_e <A, j | (E - H_B)^{-1} | A, 0> = g C_e G_{AA}(E, j)
-        # C_{j,b} = g C_e <B, j | (E - H_B)^{-1} | A, 0> = g C_e G_{BA}(E, -j) = g C_e G_{AB}(E, j)
-        ca = np.asarray(g * c_e * ssh_greens_aa(E_bs, js, J=J, delta=delta, sheet=1), dtype=np.complex128)
-        cb = np.asarray(g * c_e * ssh_greens_ab(E_bs, js, J=J, delta=delta, sheet=1), dtype=np.complex128)
-    else:
-        ca = np.asarray(g * c_e * ssh_greens_ba(E_bs, js, J=J, delta=delta, sheet=1), dtype=np.complex128)
-        cb = np.asarray(g * c_e * ssh_greens_aa(E_bs, js, J=J, delta=delta, sheet=1), dtype=np.complex128)
-
-    # Real gauge: bound states are strictly real for real J, delta, g
-    return SingleQEBoundState(
-        energy=float(E_bs),
-        residue=residue,
-        inv_length=inv_len,
-        C_e=c_e,
-        C_a=np.real(ca).astype(np.float64),
-        C_b=np.real(cb).astype(np.float64),
-        j_cells=js,
-    )
-
-
-def _single_qe_pole_residual(z: Array, Delta: Array, J: Array, delta: Array, g: Array) -> Array:
-    return z - Delta - self_energy_single(z, J=J, delta=delta, g=g, sheet=2)
-
-
-@jax.jit
-def _refine_unstable_poles_batch(
-    cands: Array, Delta: Array, J: Array, delta: Array, g: Array
+def exact_dipolar_coupling_midgap(
+    x12: Array | int, J: Array | float = 1.0, delta: Array | float = 0.2, g: Array | float = 0.4
 ) -> Array:
-    def _one(r0):
-        z_pol, _, res_norm = newton(
-            _single_qe_pole_residual, r0, Delta, J, delta, g, atol=1e-13, max_steps=30
-        )
-        return jnp.where(res_norm < 1e-11, z_pol, r0)
+    r"""Non-Markovian mid-gap coupling $|J_{12}^{AB}|$ at $\Delta = 0$.
 
-    return jax.vmap(_one)(cands)
-
-
-def single_qe_contour_decomposition(
-    Delta: float,
-    J: float = 1.0,
-    delta: float = 0.2,
-    g: float = 0.4,
-    *,
-    t: float = 0.0,
-    n_quad: int = 192,
-    quad_scale: float = 1.5,
-) -> ContourDecomposition:
-    r"""Exact complex-plane contour decomposition of $C_e(t)$ (SM Secs. S1–S2 of `1811.04390`).
-
-    Decomposes the retarded Green-function Fourier integral into:
-
-    - Three real first-sheet bound-state poles $z_{\mathrm{BS}}$ outside the bands,
-    - Complex second-sheet unstable poles $z_{\mathrm{UP}}$ with $\mathrm{Im}(z_{\mathrm{UP}}) < 0$
-      and $\mathrm{Re}(z_{\mathrm{UP}}) \in (-2J, -2|\delta|J) \cup (2|\delta|J, 2J)$,
-    - Four vertical branch-cut detour integrals at $x_j \in \{-2J, -2|\delta|J, +2|\delta|J, +2J\}$,
-      evaluated with `gaussianx.quadrature.branch_cut_detour_rule` under the
-      square-root-desingularizing substitution $y = [L u / (1 - u)]^2$.
-
-    The $t = 0$ sum rule $C_e(0) = 1$ measures the quadrature error; raise `n_quad`
-    when a second-sheet pole lies within about $0.02J$ of a detour.
+    It is half the splitting $\frac{1}{2}|E_{\mathrm{BS},+} - E_{\mathrm{BS},-}|$ of the symmetric and antisymmetric
+    middle bound states, and `NaN` when either state does not exist, which for $\delta\,x_{12} > 0$
+    happens once the gap $4|\delta|J$ is small compared with $g^2/J$.
     """
-    J_f = abs(float(J))
-    ad = abs(float(delta))
-    g_f = float(g)
-
-    # 1. Exact real bound states on Sheet I
-    bs_poles, bs_residues = map(np.asarray, solve_single_qe_bound_states(Delta, J=J_f, delta=delta, g=g_f))
-
-    # 2. All complex roots of (z - Delta)^2 (z^4 - 4 J^2(1+d^2) z^2 + 16 J^4 d^2) - g^4 z^2 = 0
-    p1 = np.poly1d([1.0, -2.0 * Delta, Delta**2])
-    p2 = np.poly1d([1.0, 0.0, -4.0 * (J_f**2) * (1.0 + ad**2), 0.0, 16.0 * (J_f**4) * (ad**2)])
-    poly = p1 * p2 - np.poly1d([g_f**4, 0.0, 0.0])
-    roots = np.roots(poly)
-
-    cand_list: list[complex] = []
-    for r in roots:
-        if r.imag >= -1e-9:
-            continue
-        in_strip = (-2.0 * J_f < r.real < -2.0 * ad * J_f) or (2.0 * ad * J_f < r.real < 2.0 * J_f)
-        if not in_strip:
-            continue
-        s2 = complex(self_energy_single(r, J=J_f, delta=delta, g=g_f, sheet=2))
-        if abs(r - Delta - s2) < 1e-6:
-            cand_list.append(complex(r))
-
-    if cand_list:
-        with jax.enable_x64():
-            refined = np.asarray(
-                _refine_unstable_poles_batch(
-                    jnp.asarray(cand_list, dtype=jnp.complex128),
-                    jnp.asarray(Delta, dtype=jnp.float64),
-                    jnp.asarray(J_f, dtype=jnp.float64),
-                    jnp.asarray(delta, dtype=jnp.float64),
-                    jnp.asarray(g_f, dtype=jnp.float64),
-                ),
-                dtype=np.complex128,
-            )
-        in_strip_ref = (
-            ((-2.0 * J_f < refined.real) & (refined.real < -2.0 * ad * J_f))
-            | ((2.0 * ad * J_f < refined.real) & (refined.real < 2.0 * J_f))
-        )
-        up_poles = refined[in_strip_ref]
-    else:
-        up_poles = np.zeros(0, dtype=np.complex128)
-
-    if up_poles.size:
-        with jax.enable_x64():
-            up_residues = np.asarray(
-                1.0
-                / (
-                    1.0
-                    - self_energy_single_deriv(
-                        jnp.asarray(up_poles, dtype=jnp.complex128),
-                        J=J_f,
-                        delta=delta,
-                        g=g_f,
-                        sheet=2,
-                    )
-                ),
-                dtype=np.complex128,
-            )
-    else:
-        up_residues = np.zeros(0, dtype=np.complex128)
-
-    # 3. Four vertical branch-cut detours with y = s^2, s = L u / (1 - u)
-    # Composite grid resolves both small-y band-edge physics and sharp peaks near unstable poles.
-    with jax.enable_x64():
-        y_j, w_y_j = branch_cut_detour_rule(
-            max(n_quad // 4, 24),
-            quad_scale**2,
-            breakpoints=(0.0, 0.08, 0.35, 0.75, 1.0),
-        )
-    y = np.asarray(y_j, dtype=np.float64)
-    w_y = np.asarray(w_y_j, dtype=np.float64)
-
-    edges = np.array([-2.0 * J_f, -2.0 * ad * J_f, 2.0 * ad * J_f, 2.0 * J_f], dtype=np.float64)
-    signs = np.array([-1.0, 1.0, -1.0, 1.0], dtype=np.float64)
-    bc_contribs = np.zeros(4, dtype=np.complex128)
-    for idx, (xj, sgn) in enumerate(zip(edges, signs, strict=True)):
-        z_ray = xj - 1j * y
-        s1 = np.asarray(self_energy_single(z_ray, J=J_f, delta=delta, g=g_f, sheet=1))
-        g1 = 1.0 / (z_ray - Delta - s1)
-        g2 = 1.0 / (z_ray - Delta + s1)
-        integrand = (g1 - g2) * np.exp(-1j * z_ray * t)
-        bc_contribs[idx] = (sgn / (2.0 * math.pi)) * np.sum(w_y * integrand)
-
-    bs_contribs = bs_residues * np.exp(-1j * bs_poles * t)
-    up_contribs = up_residues * np.exp(-1j * up_poles * t) if up_poles.size else np.zeros(0, dtype=np.complex128)
-    c_e_val = complex(np.sum(bs_contribs) + np.sum(up_contribs) + np.sum(bc_contribs))
-
-    return ContourDecomposition(
-        t=float(t),
-        C_e=c_e_val,
-        bs_poles=bs_poles,
-        bs_residues=bs_residues,
-        bs_contributions=bs_contribs,
-        up_poles=up_poles,
-        up_residues=up_residues,
-        up_contributions=up_contribs,
-        bc_edges=edges,
-        bc_contributions=bc_contribs,
+    symmetric, antisymmetric = (
+        resolvent.bound_states(SSHBath(J, delta, x12, parity), 0.0, g)[0][1] for parity in (1, -1)
     )
+    return 0.5 * jnp.abs(symmetric - antisymmetric)
+
+
+def two_qe_critical_detunings(
+    x12: int, J: float = 1.0, delta: float = 0.5, g: float = 0.8
+) -> tuple[float, float]:
+    r"""Detunings $(\Delta_c^{\mathrm{out}}, \Delta_c^{\mathrm{mid}})$ where a symmetric bound state meets a band.
+
+    The divergences of $G_{AA}$ and $G_{AB}$ cancel at one edge of each gap, so that the state on $A_0$, $B_{x_{12}}$
+    exists only on one side of the critical detuning (SM Eqs. S18–S19).
+    """
+    denominator = 2 * J * (1 - delta**2)
+    outer = 2 * J - g**2 * (2 * x12 + 1 - delta) / denominator
+    middle = (-1) ** abs(x12) * (2 * delta * J + g**2 * ((2 * x12 + 1) * delta - 1) / denominator)
+    return outer, middle
 
 
 def asymptotic_band_edge_decay(
-    t: Array | float,
-    x0: float = -2.0,
-    delta: float = 0.5,
-    g: float = 0.2,
-    J: float = 1.0,
+    t: Array | float, x0: float = -2.0, delta: float = 0.5, g: float = 0.2, J: float = 1.0
 ) -> Array:
     r"""Leading long-time branch-cut envelope $|K_0(t)|^2$ for an emitter at a band edge $\Delta = x_0$.
 
@@ -628,75 +167,7 @@ def asymptotic_band_edge_decay(
     The printed prefactor $1/\sqrt{\pi g^2}$ of the SM follows from the preceding
     line of the same equation only as $1/(\sqrt{\pi}\, g^2)$, which is used here.
     """
-    t_arr = jnp.asarray(t, dtype=jnp.float64)
-    num = abs(2.0 * float(J) ** 2 * (1.0 + float(delta) ** 2) - float(x0) ** 2)
-    return num / (math.pi * abs(float(x0)) * float(g) ** 4) * t_arr**-3
-
-
-def two_qe_critical_detunings(
-    x12: int,
-    J: float = 1.0,
-    delta: float = 0.5,
-    g: float = 0.8,
-) -> tuple[float, float]:
-    r"""Critical detunings $(\Delta_c^{\mathrm{out}}, \Delta_c^{\mathrm{mid}})$ for symmetric two-QE $AB$ bound states (SM Eqs. S18–S19 of `1811.04390v2`)."""
-    J_f = float(J)
-    d = float(delta)
-    g2 = float(g) ** 2
-    denom = 2.0 * J_f * (1.0 - d**2)
-    delta_out = 2.0 * J_f - g2 * (2 * x12 + 1.0 - d) / denom
-    alt = 1.0 if (abs(int(x12)) % 2 == 0) else -1.0
-    delta_mid = alt * (2.0 * d * J_f + g2 * ((2 * x12 + 1) * d - 1.0) / denom)
-    return float(delta_out), float(delta_mid)
-
-
-def solve_two_qe_bound_states(
-    Delta: Array | float,
-    x12: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.5,
-    g: Array | float = 0.8,
-    *,
-    config: str = "AB",
-    sector: str = "+",
-    xtol: float = 1e-13,
-) -> Array:
-    r"""Symmetric (`+`) or antisymmetric (`-`) two-QE bound-state energies in the three gaps.
-
-    Returns a `(3,)` array `(E_lower, E_middle, E_upper)` with `NaN` in a gap whose
-    bound state has merged into a band, which happens beyond the critical
-    detunings $\Delta_c^{\mathrm{out}}$ and $\Delta_c^{\mathrm{mid}}$ where the
-    divergences of $\Sigma_e$ and $\Sigma_{12}$ cancel at a band edge.
-    """
-    return _gap_roots(
-        lambda E: self_energy_two_qe(E, x12, J=J, delta=delta, g=g, config=config, sector=sector),
-        Delta,
-        J,
-        delta,
-        g,
-        xtol=xtol,
-        edge_eps=1e-10,
-    )
-
-
-def exact_dipolar_coupling_midgap(
-    x12: Array | int,
-    J: Array | float = 1.0,
-    delta: Array | float = 0.2,
-    g: Array | float = 0.4,
-    *,
-    xtol: float = 1e-13,
-) -> Array:
-    r"""Non-Markovian mid-gap coupling $|J_{12}^{AB}| = \frac{1}{2}|E_{\mathrm{BS},+} - E_{\mathrm{BS},-}|$ at $\Delta = 0$.
-
-    Half the splitting of the symmetric and antisymmetric middle bound states.
-    It is `NaN` when either state does not exist, which for $\delta\,x_{12} > 0$
-    happens once the gap $4|\delta|J$ is small compared with $g^2/J$.
-    """
-    e_sym, e_anti = [
-        solve_two_qe_bound_states(0.0, x12, J=J, delta=delta, g=g, sector=sector, xtol=xtol)[1] for sector in "+-"
-    ]
-    return 0.5 * jnp.abs(e_sym - e_anti)
+    return abs(2 * J**2 * (1 + delta**2) - x0**2) / (math.pi * abs(x0) * g**4) * jnp.asarray(t) ** -3.0
 
 
 # ---------------------------------------------------------------------------
@@ -884,9 +355,11 @@ def extended_edge_green_poles_1qe(
         n_cells, J, delta, g, 2 * int(qe_cell) + int(qe_sub)
     )
 
+    bath = SSHBath(J, delta)
+
     def eq_s22(z):
-        se = jnp.real(self_energy_single(z, J=J, delta=delta, g=g, sheet=1))
-        return (z - se) * (z**2 - eps**2) - 2.0 * (g_tilde**2) * z
+        self_energy = g**2 * bath.green(z + 0j, 2).real
+        return (z - self_energy) * (z**2 - eps**2) - 2.0 * (g_tilde**2) * z
 
     hi = min(abs(float(delta)) * abs(float(J)), max(10.0 * math.hypot(eps, math.sqrt(2.0) * g_tilde), 1e-4))
     lo = max(eps * 0.5, 1e-14)
@@ -907,15 +380,15 @@ def extended_edge_green_poles_2qe(
     Returns `(epsilon, g_tilde, z_minus, z_plus)` with $z_- < 0 < z_+$.
     """
     eps, g_tilde = _obc_edge_state_coupling(n_cells, J, delta, g, 2 * int(x1))
-    x12 = int(x2) - int(x1)
+    bath = SSHBath(J, delta, int(x2) - int(x1), parity=1)
     edge = 2.0 * abs(float(delta)) * abs(float(J)) - 1e-8
 
-    def eq_s25(z):
-        sp = jnp.real(self_energy_two_qe(z, x12, J=J, delta=delta, g=g, config="AB", sector="+", sheet=1))
-        return (z - sp) * (z + eps) - 2.0 * (g_tilde**2)
+    def eq_s26(z):
+        self_energy = g**2 * bath.green(z + 0j, 2).real
+        return (z - self_energy) * (z + eps) - 2.0 * (g_tilde**2)
 
-    z_neg, _, _ = bracketed(eq_s25, -edge, -1e-10, xtol=1e-14, max_steps=200)
-    z_pos, _, _ = bracketed(eq_s25, 1e-10, edge, xtol=1e-14, max_steps=200)
+    z_neg, _, _ = bracketed(eq_s26, -edge, -1e-10, xtol=1e-14, max_steps=200)
+    z_pos, _, _ = bracketed(eq_s26, 1e-10, edge, xtol=1e-14, max_steps=200)
     return eps, g_tilde, float(z_neg), float(z_pos)
 
 
@@ -1071,6 +544,20 @@ def spin_chain_correlations_u1(
     r_lim = (n_e - 1 - s0) if max_r is None else min(int(max_r), n_e - 1 - s0)
     cz, cx = _sector_correlations(psi, n_e=n_e, n_up=int(n_up), s0=s0, r_max=r_lim)
     return np.arange(r_lim + 1), np.asarray(cz), np.asarray(cx)
+
+
+@dataclass(frozen=True, slots=True)
+class SpinChainPhaseDiagram:
+    r"""Exact ground-state phase diagram of the chiral topological dipolar spin chain."""
+
+    n_cells: int
+    n_emitters: int
+    xi_grid: np.ndarray
+    mu_grid: np.ndarray
+    sector_energies: np.ndarray  # (n_xi, n_sectors) for n_up = n_cells..2*n_cells
+    sector_residuals: np.ndarray  # eigen-residual |H psi - E psi| of each sector solve
+    n_up_values: np.ndarray
+    magnetization: np.ndarray  # (n_mu, n_xi) average <sum sigma_z> / N_e
 
 
 def spin_chain_phase_diagram(
@@ -1232,23 +719,23 @@ def find_subradiant_detunings(
 
 
 def two_qe_eit_frequency(
-    Delta: float,
-    x12: int,
-    J: float = 1.0,
-    delta: float = -0.5,
-    g: float = 0.1,
-) -> float:
-    r"""V-type EIT perfect-transmission frequency $\omega_{k,\mathrm{EIT}} = \frac{\omega_S \Gamma_A - \omega_A \Gamma_S}{\Gamma_A - \Gamma_S}$."""
-    gamma_e = float(markov_decay_rate_single(Delta, J=J, delta=delta, g=g))
-    j12, g12 = markov_coupling_ab(x12, Delta, J=J, delta=delta, g=g)
-    w_s, w_a = Delta + j12, Delta - j12
-    g_s, g_a = gamma_e + g12, gamma_e - g12
-    return float((w_s * g_a - w_a * g_s) / (g_a - g_s))
+    Delta: float, x12: int, J: float = 1.0, delta: float = -0.5, g: float = 0.1
+) -> Array:
+    r"""Frequency $(\omega_S \Gamma_A - \omega_A \Gamma_S)/(\Gamma_A - \Gamma_S)$ of perfect transmission by V-type EIT.
+
+    $\omega_{S/A}$ and $\Gamma_{S/A}$ are the Markovian energies and decay rates of the symmetric and antisymmetric
+    state of two emitters on $A_0$ and $B_{x_{12}}$.
+    """
+    symmetric, antisymmetric = (
+        Delta + g**2 * resolvent.retarded(SSHBath(J, delta, x12, parity), Delta) for parity in (1, -1)
+    )
+    # Gamma = -2 Im(omega) for both, and the factor cancels.
+    crossed = symmetric.real * antisymmetric.imag - antisymmetric.real * symmetric.imag
+    return crossed / (antisymmetric.imag - symmetric.imag)
 
 
 __all__ = [
-    "ContourDecomposition",
-    "SingleQEBoundState",
+    "SSHBath",
     "SpinChainPhaseDiagram",
     "asymptotic_band_edge_decay",
     "build_ssh_bath_hamiltonian",
@@ -1260,31 +747,15 @@ __all__ = [
     "extended_edge_green_poles_1qe",
     "extended_edge_green_poles_2qe",
     "find_subradiant_detunings",
-    "markov_coupling_ab",
-    "markov_decay_rate_single",
     "markov_dipolar_midgap",
     "scattering_1qe",
     "scattering_2qe",
-    "self_energy_aa",
-    "self_energy_ab",
-    "self_energy_single",
-    "self_energy_single_deriv",
-    "self_energy_two_qe",
-    "single_qe_bound_state_wavefunction",
-    "single_qe_contour_decomposition",
-    "solve_single_qe_bound_states",
     "solve_spin_chain_u1_sector",
-    "solve_two_qe_bound_states",
     "spin_chain_correlations_u1",
     "spin_chain_phase_diagram",
     "ssh_bloch_coupling",
     "ssh_bloch_phase",
-    "ssh_branch_sqrt",
-    "ssh_decay_root",
     "ssh_dispersion",
-    "ssh_greens_aa",
-    "ssh_greens_ab",
-    "ssh_greens_ba",
     "two_qe_critical_detunings",
     "two_qe_eit_frequency",
 ]

@@ -151,7 +151,7 @@ For $H(t) = (X^2 + P^2)/4 - f(t) X$ on `vqs.Coherent` with step force $f_0 = 0.5
 
 At zero condensate density ($M=4$ modes, quartic LLP recoil $W_{kq} = k q / m_{\mathrm{imp}}$), the projective tangent space $T_0\mathcal M_G = \mathcal H_1 \oplus \mathcal H_2$ has dimension $4 + 10 = 14$:
 
-- `tangent.linearize(H_bp, BosonGaussian.vacuum(4))` matches `truncated_boson_012_hamiltonian` across all 14 excitation frequencies to $3.55\times 10^{-15}$.
+- `tangent.linearize(H_bp, BosonGaussian.vacuum(4))` matches the diagonalization with at most two bosons, `fock.BosonFock(4, 2, total_cutoff=True)`, across all 14 excitation frequencies to $3.55\times 10^{-15}$.
 - 1-boson probe $A_1 = b_0 + b_0^\dagger$ spectral weights match to $1.11\times 10^{-15}$ ($\sum W_1 = 1$); 2-boson probe $A_2 = b_0 b_1 + b_0^\dagger b_1^\dagger$ spectral weights match to $8.99\times 10^{-15}$ ($\sum W_2 = 1$).
 - Displacement-only `Coherent` recovers the 4 one-boson modes and omits all 10 two-boson recoil modes.
 
@@ -167,6 +167,6 @@ At zero condensate density ($M=4$ modes, quartic LLP recoil $W_{kq} = k q / m_{\
 | `SpinHamiltonian` + `CartanPhase` + `LocalRotation` | `gaussianx.operator.spin`, `gaussianx.transformations.cartan` | Local TFIM, disordered QSK, `SpinCoherent`, `ClusterState`, and cross-statistics `expect_product` |
 | `su2_single_site_twisted`, `fermion_twisted_expect`, `boson_twisted_expect` | `gaussianx.group.su2`, `gaussianx.gaussian.{fermion,boson}_twist` | Single conjugation rule across spin, fermion, and boson statistics through $\varphi=\pi$ |
 | `DensityPhonon`, `InFrame`, `LangFirsov`, `WeylLangFirsov` | `gaussianx.operator.coupled`, `gaussianx.transformations.displacement` | 4×4 Holstein inclusion & quench, dressed bond (`SpinSlater` vs. `ExactKet`), moving-phonon closed orbit |
-| `ExactKet`, `SpinSectorSpace`, `ngsed_effective_matvec`, `truncated_boson_012_hamiltonian` | `gaussianx.vqs.exact_sector` | Dressed bond, moving-phonon closed orbit, phase-twisted hopping, Bose-polaron vacuum |
+| `ExactKet`, `SpinSectorSpace`, `ngsed_effective_matvec` | `gaussianx.vqs.exact_sector` | Dressed bond, moving-phonon closed orbit, phase-twisted hopping |
 | `pullback_log_kernel`, `BosonGaussian.position_kernel` | `gaussianx.transformations.coordinates`, `gaussianx.vqs.gaussian` | Mapped quartic oscillator 4-combo cross-table & quadrature refinement |
 | `driver.RealTime`, `solvers.newton`, `minimizers.lbfgs` | `gaussianx.driver`, `gaussianx.solvers`, `gaussianx.minimizers` | 4×4 Holstein quench, 50×50 branch-loss continuation, 2×2 spin optimization, quartic oscillator optimization |

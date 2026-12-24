@@ -37,5 +37,6 @@ The lattice stages run best on a GPU, where `--workers 1` (the default) makes ea
 - `DrivenBoseHubbardSpec`: dimer, periodic chain and periodic square lattice with one-body loss.
 - `evolve_trajectory`, `evolve_parameter_batch`: Stratonovich Euler–Heun integration of the projected stochastic Schrödinger equation under heterodyne detection, vmapped over noise keys, drive and interaction.
 - `twa_dimer_steady`, `mean_field_dimer_curve`: truncated-Wigner and mean-field references for the dimer. The truncated-Wigner reference accepts a traced drive, so a drive sweep is one vmapped call.
+- `exact_fock_dimer_sse`: the stochastic equation of the dimer in Fock space, integrated with the noise of a variational trajectory.
 
-The exact references live in the script: `fock_dimer_sse` integrates the Fock-space stochastic equation with the noise of the variational trajectory, and the Lindblad steady state comes from `qutip.steadystate`.
+The script takes the steady state of the Lindblad equation from `qutip.steadystate`.

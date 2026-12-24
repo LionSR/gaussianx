@@ -171,8 +171,7 @@ def _boson_total_cutoff_tables(
 ]:
     r"""Build graded-lexicographic total-excitation boson basis ($\sum_m n_m \le \text{cutoff}$).
 
-    Matches `truncated_boson_012_hamiltonian` index-for-index when `cutoff == 2`:
-    `[(), (0,), ..., (M-1,), (0, 0), (0, 1), ..., (M-1, M-1)]`.
+    With `cutoff == 2` the order is `[(), (0,), ..., (M-1,), (0, 0), (0, 1), ..., (M-1, M-1)]`.
     """
     basis_tuples: list[tuple[int, ...]] = []
     occ_rows: list[tuple[int, ...]] = []
