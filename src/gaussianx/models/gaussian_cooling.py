@@ -43,6 +43,16 @@ def ladder(n_cells: int) -> Lattice:
     )
 
 
+def half_momenta(n_cells: int) -> tuple[np.ndarray, np.ndarray]:
+    r"""Momenta $q = 2\pi k/N$ in $[0, \pi]$, and the number of momenta $\pm q$ that each stands for.
+
+    The modes $\pm q$ have the same energy and the same channel. The number is 2, except for $q=0$ and
+    $q=\pi$, which are their own partners.
+    """
+    k = np.arange(n_cells // 2 + 1)
+    return 2 * np.pi * k / n_cells, np.where(2 * k % n_cells == 0, 1.0, 2.0)
+
+
 def couplings(theta: Array | float, g: Array | float, Delta: Array | float) -> dict[str, Array]:
     r"""Couplings of the ladder in the conventions of `QuadraticFermion`: `t`, `mu` and `pairing`."""
     half = 0.5 * jnp.cos(theta)
@@ -93,6 +103,12 @@ def highest_state(theta: Array | float, q: Array) -> Array:
     return 0.5 * (jnp.eye(2, dtype=unit.dtype) - unit)
 
 
+def bath_covariance(occupation: Array | float) -> Array:
+    r"""Nambu covariance of $(b_k, b_{-k}^\dagger)$ with $\langle b_k^\dagger b_k\rangle$ given, shape `(..., 2, 2)`."""
+    occupation = jnp.asarray(occupation, float)
+    return jnp.stack([1.0 - occupation, occupation], axis=-1)[..., None] * jnp.eye(2)
+
+
 @jax.jit
 def cooling_channel(
     theta: Array | float,
@@ -124,7 +140,7 @@ def cooling_channel(
     if order is None:
         order = jnp.broadcast_to(jnp.arange(Deltas.shape[0]), times.shape)
     E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q))
-    vacuum = jnp.diag(jnp.array([1.0, 0.0], dtype=U.dtype))
+    vacuum = bath_covariance(0.0).astype(U.dtype)
 
     def cycle(done, inputs):
         r, t = inputs
@@ -139,17 +155,51 @@ def cooling_channel(
 
 @jax.jit
 def mean_cycle(
-    theta: Array | float, g: Array | float, Deltas: Array, t: Array | float, q: Array, kappa: Array | float = 0.0
+    theta: Array | float,
+    g: Array | float,
+    Deltas: Array,
+    t: Array | float,
+    q: Array,
+    kappa: Array | float = 0.0,
+    bath_occupation: Array | float = 0.0,
 ) -> MeanChannel:
     r"""Mean of one randomized cycle (`2606.20551`), exact in $g$ and $\kappa$, one block per momentum in `q`.
 
     Every cycle draws its frequency uniformly from `Deltas` and its time uniformly from $[0, 2t]$,
     independently of the other cycles. The steady state of this channel is the mean state after many cycles.
     A given sequence of draws is a `cooling_channel` with a random `order`.
+
+    `bath_occupation`, a scalar or one value per frequency, is the probability $\nu$ that a bath mode is
+    filled at the start of a cycle. With $\nu(\Delta) = 1/(e^{\beta\Delta}+1)$ the steady state approaches the
+    Gibbs state at inverse temperature $\beta$ for long cycles at weak coupling.
     """
     E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q))
-    vacuum = jnp.diag(jnp.array([1.0, 0.0], dtype=U.dtype))
-    return lindblad.random_time_channel(E, U, t, kappa, [SYSTEM], vacuum).mean(0)
+    occupation = jnp.broadcast_to(bath_occupation, Deltas.shape)
+    bath = bath_covariance(occupation.reshape(Deltas.shape + (1,) * q.ndim))
+    return lindblad.random_time_channel(E, U, t, kappa, [SYSTEM], bath.astype(U.dtype)).mean(0)
+
+
+@jax.jit
+def driven_cycle(
+    theta: Array | float,
+    gs: Array,
+    Deltas: Array,
+    dt: Array | float,
+    q: Array,
+    kappa: Array | float = 0.0,
+    bath_occupation: Array | float = 0.0,
+) -> GaussianChannel:
+    r"""Channel of one cycle in which the coupling and the bath frequency vary in time.
+
+    `gs` and `Deltas` of shape `(steps,)` hold $g$ and $\Delta$ at the midpoints of steps of length `dt`, for
+    example a sweep of the bath frequency through the band. `bath_occupation`, a scalar, is the
+    probability that a bath mode is filled at the start of the cycle.
+    """
+    evolved = lindblad.driven_channel(lambda x: bloch_hamiltonian(theta, x[0], x[1], q), (gs, Deltas), dt)
+    bath = bath_covariance(bath_occupation).astype(evolved.X.dtype)
+    duration = jnp.sum(jnp.broadcast_to(dt, gs.shape))
+    # The noise commutes with the evolution, so it can act on the chain alone after the reset.
+    return evolved.reset([SYSTEM], bath).then(lindblad.depolarizing_channel(kappa * duration, 1))
 
 
 def averaged_rates(

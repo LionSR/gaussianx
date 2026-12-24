@@ -5,6 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from jax.scipy.linalg import expm
+from scipy.integrate import solve_ivp
 
 from gaussianx import fock
 from gaussianx.gaussian import lindblad
@@ -137,6 +138,15 @@ def test_bloch_blocks_reproduce_the_real_space_ladder(theta):
         )
 
 
+@pytest.mark.parametrize("n_cells", [7, 8])
+def test_half_momenta_sum_over_the_whole_chain(n_cells):
+    q, count = gc.half_momenta(n_cells)
+    full = Lattice.rectangular((n_cells,)).momenta[:, 0]
+    assert count.sum() == n_cells
+    np.testing.assert_allclose((count * np.cos(3 * q)).sum(), np.cos(3 * full).sum(), atol=1e-12)
+    np.testing.assert_allclose((count * np.exp(np.cos(q))).sum(), np.exp(np.cos(full)).sum(), rtol=1e-12)
+
+
 def test_weak_coupling_rates():
     """One frequency at resonance and off resonance: rates and steady state of Eqs. 43 to 49."""
     with jax.enable_x64():
@@ -201,3 +211,92 @@ def test_edge_cases_of_the_inputs():
         # One Hamiltonian with several bath states
         shared = lindblad.random_time_channel(E[0], U[0], 3.0, 0.01, [0], baths)
         np.testing.assert_allclose(shared.steady_state()[0], single[0].steady_state(), atol=1e-12)
+
+
+def test_driven_channel_solves_the_master_equation_in_second_order():
+    """Time-dependent Hamiltonian with linear jumps, against an ODE solver for the covariance."""
+    rng = np.random.default_rng(3)
+    n = 2
+
+    def nambu():
+        A, B = rng.normal(size=(2, n, n)) + 1j * rng.normal(size=(2, n, n))
+        A, B = (A + A.conj().T) / 2, (B - B.T) / 2
+        return np.block([[A, B], [-B.conj(), -A.conj()]])
+
+    h0, h1 = nambu(), nambu()
+    M = np.asarray(lindblad.jump_matrix(rng.normal(size=(3, n)), rng.normal(size=(3, n)), 0.2))
+    A = M + np.roll(M.T, (n, n), axis=(0, 1))
+    Gamma, T = np.diag([1.0, 0.0, 0.0, 1.0]).astype(complex), 1.5
+
+    def rhs(t, y):
+        G = -1j * (h0 + np.cos(2 * t) * h1) - 0.5 * A
+        y = y.reshape(2 * n, 2 * n)
+        return (G @ y + y @ G.conj().T + M).ravel()
+
+    expected = solve_ivp(rhs, (0, T), Gamma.ravel(), rtol=1e-11, atol=1e-12).y[:, -1].reshape(2 * n, 2 * n)
+    with jax.enable_x64():
+
+        def hamiltonian(x):
+            return h0 + x * h1
+
+        def error(steps):
+            times = (np.arange(steps) + 0.5) * T / steps
+            channel = lindblad.driven_channel(hamiltonian, jnp.cos(2 * times), T / steps, jnp.asarray(M))
+            return np.abs(channel(Gamma) - expected).max()
+
+        coarse, fine = error(50), error(200)
+        # Several jump matrices for one Hamiltonian.
+        rates = jnp.array([0.0, 1.0])[:, None, None] * M
+        batch = lindblad.driven_channel(hamiltonian, jnp.ones(3), 0.5, rates)
+        single = lindblad.linear_channel(jnp.asarray(h0 + h1), jnp.asarray(M), 1.5)
+        np.testing.assert_allclose(batch(Gamma)[1], single(Gamma), atol=1e-12)
+        # A Hamiltonian in single precision with a time step in double precision.
+        mixed = lindblad.driven_channel(lambda x: jnp.asarray(h0, jnp.complex64), jnp.ones(3), jnp.full(3, 0.5))
+        np.testing.assert_allclose(mixed(Gamma), lindblad.unitary_channel(h0, 1.5)(Gamma), atol=1e-5)
+    assert fine < 2e-4
+    np.testing.assert_allclose(coarse / fine, 16, rtol=0.05)
+
+
+def test_driven_cycle_with_a_smooth_pulse_prepares_the_gibbs_state():
+    """Demkov-Kunike pulse (`2611.07021`): one cycle from the maximally mixed state, with and without noise."""
+    with jax.enable_x64():
+        theta, beta, q = 1.0, 3.0, jnp.array([0.0, 1.1, 2.9])
+        tau, K, steps = beta / np.pi, 16.0, 4000
+        x = ((np.arange(steps) + 0.5) / steps * 2 - 1) * K
+        B = 1.4 + 6 / beta
+        gs, Deltas = 0.5 * np.hypot(B, 0.5 / tau) / np.cosh(x), B * (1 - np.tanh(x))
+        epsilon = gc.dispersion(theta, q)
+        for kappa in (0.0, 0.01):
+            cycle = gc.driven_cycle(theta, jnp.asarray(gs), jnp.asarray(Deltas), 2 * K * tau / steps, q, kappa)
+            energy = gc.energy(theta, q, cycle(0.5 * jnp.eye(2)))
+            expected = -epsilon * jnp.tanh(beta * epsilon / 2) * jnp.exp(-4 * kappa * K * tau)
+            np.testing.assert_allclose(energy, expected, atol=1e-5)
+
+
+def test_occupied_bath():
+    """Mean cycle with a thermal bath against a quadrature over driven cycles, and the Gibbs state it approaches."""
+    with jax.enable_x64():
+        theta, g, t, kappa, beta = 1.0, 0.3, 2.0, 0.02, 2.0
+        q, Deltas = jnp.array([0.0, 0.3, 1.7]), jnp.array([0.8, 1.3])
+        nu = 1 / (jnp.exp(beta * Deltas) + 1)
+        Gamma = gc.highest_state(theta, q)
+        x, w = np.polynomial.legendre.leggauss(30)
+        expected = 0.0
+        for tau, weight in zip(t * (x + 1), w / 4):
+            for Delta, occupation in zip(Deltas, nu):
+                cycle = gc.driven_cycle(theta, jnp.full(1, g), Delta[None], tau, q, kappa, occupation)
+                expected = expected + weight * cycle(Gamma)
+        np.testing.assert_allclose(gc.mean_cycle(theta, g, Deltas, t, q, kappa, nu)(Gamma), expected, atol=1e-12)
+
+        for occupation in (0.0, nu):
+            blocks = gc.mean_cycle(theta, g, Deltas, t, q, kappa, occupation)
+            one = gc.mean_cycle(theta, g, Deltas, t, q[1], kappa, occupation)
+            np.testing.assert_allclose(one(Gamma[1]), blocks(Gamma)[1], atol=1e-13)
+
+        epsilon, errors = gc.dispersion(theta, q), []
+        for t in (100.0, 200.0):
+            Deltas = jnp.linspace(0.1, 1.8, 1024)
+            nu = 1 / (jnp.exp(beta * Deltas) + 1)
+            steady = gc.mean_cycle(theta, 0.5 / t, Deltas, t, q, bath_occupation=nu).steady_state()
+            errors.append(np.abs(gc.energy(theta, q, steady) / epsilon + jnp.tanh(beta * epsilon / 2)).max())
+        assert errors[1] < 0.6 * errors[0] < 0.02

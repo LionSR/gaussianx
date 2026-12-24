@@ -173,6 +173,8 @@ loss = lindblad.jump_matrix(jnp.eye(1), jnp.zeros((1, 1)), 0.1)
 Gamma = lindblad.linear_channel(h, loss, 0.5).steady_state()  # one block per momentum
 ```
 
+If the Hamiltonian depends on time, `driven_channel` takes a function that returns $h_f$ for the control values of one step, and composes the steps.
+
 `models.gaussian_cooling` applies this to a chain cooled by a second leg of bath modes that is reset after every cycle.
 
 </details>
