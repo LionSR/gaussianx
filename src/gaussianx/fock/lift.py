@@ -357,6 +357,115 @@ def _fixed_k_indices(m, k):
                      for c in combinations(range(m), k)], dtype=np.int32)
 
 
+def _minors(V: np.ndarray) -> np.ndarray:
+    """Determinants of the square submatrices of `V`, indexed by the bit masks of rows and columns."""
+    size = len(V)
+    result = np.zeros((2**size, 2**size), dtype=np.complex128)
+    for k in range(size + 1):
+        chosen = np.array(list(combinations(range(size), k)), dtype=int).reshape(math.comb(size, k), k)
+        masks = np.sum(1 << chosen, axis=1)
+        result[np.ix_(masks, masks)] = np.linalg.det(V[chosen[:, None, :, None], chosen[None, :, None, :]])
+    return result
+
+
+def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.ndarray]:
+    r"""Second quantization of `U` as a product of one sparse matrix per uncoupled block of orbitals.
+
+    Row $I$ of a sparse matrix has at most `width` entries. The result lists their columns and
+    values, both of shape `(blocks, width, dim)`.
+    """
+    from scipy.sparse.csgraph import connected_components
+
+    occ = np.asarray(occupations, dtype=np.int64)
+    dim, m = occ.shape
+    bits = 1 << np.arange(m)
+    masks = occ @ bits
+    order = np.argsort(masks)
+    n_blocks, label = connected_components(np.abs(U) > 1e-14, directed=False)
+    members = [np.flatnonzero(label == index) for index in range(n_blocks)]
+    blocks = [b for b in members if len(b) > 1]
+    single = [b[0] for b in members if len(b) == 1]
+    width = max((math.comb(len(b), len(b) // 2) for b in blocks), default=1)
+    column = np.tile(np.arange(dim), (max(len(blocks), 1), width, 1))
+    value = np.zeros(column.shape, dtype=np.complex128)
+    if not blocks:
+        value[0] = 1
+    for b, to, coefficient in zip(blocks, column, value, strict=False):
+        minors, inside = _minors(U[np.ix_(b, b)]), occ[:, b]
+        local, count = inside @ (1 << np.arange(len(b))), inside.sum(axis=1)
+        spread = (np.arange(2 ** len(b))[:, None] >> np.arange(len(b)) & 1) @ bits[b]
+        # The operators of the block move to the left of the string past the other electrons.
+        others = np.cumsum(np.where(label == label[b[0]], 0, occ), axis=1)[:, b]
+        sign = 1 - 2 * (np.sum(inside * others, axis=1) % 2)
+        for k in range(len(b) + 1):
+            rows = np.flatnonzero(count == k)
+            targets = [sum(1 << j for j in chosen) for chosen in combinations(range(len(b)), k)]
+            for i, target in enumerate(targets):
+                images = masks[rows] - spread[local[rows]] + spread[target]
+                to[i, rows] = order[np.searchsorted(masks, images, sorter=order)]
+                coefficient[i, rows] = minors[local[rows], target] * sign[rows] * sign[to[i, rows]]
+    diagonal = np.prod(np.where(occ[:, single] > 0, np.diagonal(U)[single], 1), axis=1)
+    value[0] *= diagonal
+    return column, value
+
+
+@partial(jax.jit, static_argnames="axis")
+def _apply_tables(ket: Array, column: Array, value: Array, axis: int) -> Array:
+    """Apply the sparse matrices of `_orbital_tables` to one axis of `ket`."""
+    shape = [1] * ket.ndim
+    shape[axis] = -1
+
+    def block(ket, table):
+        entries = zip(*table, strict=True)
+        return sum(v.reshape(shape) * jnp.take(ket, j, axis) for j, v in entries), None
+
+    return jax.lax.scan(block, ket, (column, value))[0]
+
+
+def apply_orbital_lift(ket: Array, U: Array, space: FermionFock) -> Array:
+    r"""Apply the second quantization of an orbital matrix to a ket.
+
+    The result equals `orbital_lift(U, space) @ ket`. The dense matrix is never formed: orbitals
+    that $U$ does not couple act one after another, and a block of $b$ coupled orbitals replaces
+    each amplitude by a sum of at most $\binom{b}{\lfloor b/2\rfloor}$ amplitudes weighted by minors
+    of $U$. The cost is linear in the dimension of `space` when the blocks are small, as in a
+    layer of hopping on disjoint bonds or plaquettes.
+
+    Parameters
+    ----------
+    ket : Array
+        Amplitudes in the basis of `space`, flat, or of shape `(D_dn, D_up)` in a spin sector.
+    U : Array
+        Matrix of shape $(M,M)$ with $c_j^\dagger\mapsto\sum_i U_{ij}c_i^\dagger$. Its blocks are found
+        on the host, so it must be concrete. In a sector of fixed
+        $(n_\downarrow,n_\uparrow)$ it must not couple the two spins.
+    space : FermionFock
+        Space of the ket.
+
+    Returns
+    -------
+    Array
+        The transformed ket, complex, in the shape and precision of the input.
+    """
+    ket, U, m = jnp.asarray(ket), np.asarray(U), space.n_modes
+    if U.shape != (m, m):
+        raise ValueError(f"Expected orbitals of shape ({m}, {m}), got {U.shape}.")
+    ket = ket.astype(jnp.result_type(ket, jnp.complex64))
+
+    def act(psi, orbitals, occupations, axis):
+        column, value = _orbital_tables(orbitals, occupations)
+        return _apply_tables(psi, jnp.asarray(column), jnp.asarray(value, ket.dtype), axis)
+
+    if not space.is_spin_sector:
+        return act(ket, U, space.occupations, 0)
+    sector = space.as_spin_sector()
+    n = sector.n_sites
+    if np.any(U[:n, n:]) or np.any(U[n:, :n]):
+        raise ValueError("A sector of fixed (n_dn, n_up) needs orbitals of definite spin.")
+    psi = act(ket.reshape(sector.shape), U[:n, :n], sector.occ_dn, 0)
+    return act(psi, U[n:, n:], sector.occ_up, 1).reshape(ket.shape)
+
+
 def occupation_probabilities(p: Array, space: FermionFock) -> Array:
     r"""Fock probabilities of a diagonal number-conserving Gaussian.
 
@@ -1511,6 +1620,7 @@ __all__ = [
     "apply_transformation",
     "density_matrix",
     "normal_sector_density",
+    "apply_orbital_lift",
     "orbital_lift",
     "occupation_probabilities",
     "state_vector",
