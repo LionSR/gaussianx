@@ -144,14 +144,24 @@ def _outer(y: Array, x: Array) -> Array:
 def _eliminate(M: Array, alive: Array, c: int, root: bool):
     r"""Pair the alive modes among the first `c` slots of a batch of skew matrices.
 
-    Every step takes the first alive mode, pairs it with its largest coupling $a$ in the
-    region, and removes both rows and columns, $M\to M+yx^T-xy^T$. Only the first `c`
-    rows are updated at once; the open block receives one matrix product at the end.
+    Every step takes the first alive mode that has a coupling, pairs it with its largest
+    coupling $a$ in the region, and removes both rows and columns, $M\to M+yx^T-xy^T$.
+    Only the first `c` rows are updated at once; the open block receives one matrix
+    product at the end.
 
     Returns the phase and $\log|\mathrm{Pf}|$ of the eliminated block, whether all pairs
     were found, and the matrix of the slot left over and the open ones.
     """
     return _pivots(M, alive, c, root)[0]
+
+
+def _partner(base: Array, p: Array, floor: Array) -> tuple[Array, Array, Array]:
+    """Return the rows of the slots `p`, the slot of the largest coupling, and whether it exceeds `floor`."""
+    row, k = np.arange(len(base)), base.shape[1]
+    x = base[row, p]
+    size = jnp.where(jnp.arange(k) == p[:, None], 0, jnp.abs(x[:, :k]))
+    r = jnp.argmax(size, axis=1)
+    return x, r, size[row, r] > floor
 
 
 def _pivots(M, alive, c, root):
@@ -169,11 +179,13 @@ def _pivots(M, alive, c, root):
     for t in range(c // 2):
         k = c - 2 * t
         row = batch[:, 0]
-        p = jnp.argmax(alive, axis=1)
-        x = base[row, p]
-        size = jnp.where(jnp.arange(k) == p[:, None], 0, jnp.abs(x[:, :k]))
-        r = jnp.argmax(size, axis=1)
-        found = size[row, r] > floor
+        # At most one mode, the one left over, may lack a coupling, so trying the first two alive modes suffices.
+        first = jnp.argmax(alive, axis=1)
+        second = jnp.argmax(alive & (jnp.arange(k) != first[:, None]), axis=1)
+        (x, r, found), (x2, r2, found2) = (_partner(base, p, floor) for p in (first, second))
+        other = ~found & found2
+        p, r, found = jnp.where(other, second, first), jnp.where(other, r2, r), found | found2
+        x = jnp.where(other[:, None], x2, x)
         a = jnp.where(found, x[row, r], 1)
         p, r, found, a = _store((p, r, found, a))
         low, high = jnp.minimum(p, r), jnp.maximum(p, r)

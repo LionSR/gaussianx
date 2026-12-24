@@ -149,11 +149,11 @@ class GaussianNetwork:
         Largest number of modes that a region may pass on to its parent beyond its
         open bonds. An amplitude that needs more is set to zero, which is a
         deterministic change of the state, so energies remain variational. With
-        `delay=1` every region pairs all of its closed modes, which is several times
-        faster on a GPU. An amplitude then vanishes only if the closed modes of a region
-        cannot be paired at all, up to rounding. This happens for structured matrices, such
-        as those that conserve the particle number or equal ones on a lattice of width two.
-        `threshold` is not used.
+        `delay=1` every region pairs all but at most one of its closed modes, which is
+        several times faster on a GPU. An amplitude then vanishes only if some region
+        would leave two or more unpaired, up to rounding. Structured matrices can lose most
+        amplitudes in this way, for example if they conserve the particle number or do not
+        couple the two spins; use a larger delay for them. `threshold` is not used.
     threshold
         Smallest accepted ratio of a pivot to the largest entry of its row.
     """

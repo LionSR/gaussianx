@@ -157,6 +157,22 @@ def test_singular_regions_have_no_spurious_amplitudes():
     assert np.max(np.abs(grad)) < 1e8
 
 
+def test_isolated_mode_of_a_region_is_passed_on():
+    """The first physical mode couples to the open bond only, while the others pair inside the region."""
+    z = np.zeros((2, 6, 6))
+    z[0, [0, 1], [5, 2]] = z[1, 0, 3] = 1
+    bonds = [(0, 0, 0, 1), (0, 2, 1, 0)]
+    n = jnp.array([[1, 1, 1], [1, 0, 0]])
+    signs = []
+    with jax.enable_x64():
+        for delay in (1, 6):
+            net = GaussianNetwork([[0], [1]], 3, 3, bonds, delay=delay)
+            phase, logabs = net.slog_amplitude(jnp.asarray(z - z.swapaxes(1, 2)), n)
+            np.testing.assert_allclose(jnp.exp(logabs), 0.5)
+            signs.append(float(phase))
+    assert signs[0] == signs[1]
+
+
 def test_single_mode_without_bonds():
     """The vacuum has amplitude one, and one particle has none."""
     net = GaussianNetwork([[0]], 1, 1, [], delay=1)
