@@ -374,6 +374,7 @@ def _slab_modes(params, r_eff):
 
 def _mode_sums(params, r_eff):
     r"""Sum $f_0(r_{\mathrm{eff}})$ over the modes and the variance $\sigma^2(r_{\mathrm{eff}})$, per unit cell."""
+    r_eff = jnp.asarray(r_eff, dtype=float)  # `jax.jvp` below rejects an integer
     if params.d is None:
         rule = quadrature.QuadratureGrid.log_gauss_legendre(160, 0.0, 1.0, shift=-0.002)
         k = params.cutoff * rule.nodes

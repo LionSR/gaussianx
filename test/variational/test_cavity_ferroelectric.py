@@ -185,6 +185,11 @@ def test_thick_slab_is_bulk():
     np.testing.assert_allclose(thick, bulk, rtol=1e-4)
 
 
+@pytest.mark.parametrize("function", [cf.phonon_variance, cf.free_energy])
+def test_mass_can_be_an_integer(function):
+    np.testing.assert_allclose(function(PAPER, 1), function(PAPER, 1.0), rtol=1e-14)
+
+
 @pytest.mark.parametrize("d", [None, 1.0])
 @pytest.mark.parametrize("r", [-20.0, 100.0])
 def test_equilibrium_minimizes_the_free_energy(d, r):
