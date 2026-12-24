@@ -2,7 +2,7 @@ title: Cooling a fermion chain with a bath that is reset
 illustration: bath-cooling
 label: Multifrequency cooling
 order: 286
-scope_note: All figures with data are calculated. Figs. 3, 11, 12, 13 and 18 use settings that differ from the captions or the text, or that the paper does not state. For Figs. 19 and 20 the paper does not state the bath frequency, the cycle time and the coupling, and only trends can be compared. Fig. 21 is not reproduced.
+scope_note: All figures with data are calculated, and most agree with the paper. Figs. 3, 11 and 12 use settings from the authors' scripts, and some settings of Figs. 13, 18 and 23 are inferred from the published curves. Figs. 19 and 20 are compared in their trends, because their bath frequency, cycle time and coupling are not stated. Fig. 21 is not reproduced and remains open.
 
 intro: |-
   The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes. The second part optimizes the couplings, the bath frequency and the cycle time, also for dissipative state preparation (DSP), where the Hamiltonian of the chain is switched off during the cycle.
@@ -68,7 +68,7 @@ notes:
     note: Settings of Figs. 3, 10 and 11
     refs: [fig3, fig10, fig11]
     body: |-
-      The authors' scripts contain settings that differ from two captions, and the published curves agree with the scripts.
+      For two figures the authors' scripts and the captions list different settings. The published curves agree with the scripts.
 
       | Figure | Caption | Scripts |
       | --- | --- | --- |
@@ -94,17 +94,17 @@ notes:
     note: Captions of Figs. 9 and 10
     refs: [fig9, fig10]
     body: |-
-      In [Fig. 10(a)][fig10] the two upper curves belong to $g=10^{-2}$ and the three lower ones to $g=10^{-3}$. The caption states the opposite, while the main text agrees with the calculation. In panel (b) the lowest curves belong to $g=10^{-3}$, not to $g=10^{-2}$. For $g=10^{-3}$ in [Fig. 9][fig9] the caption gives $e\approx0.025$ at $R=1$ and $0.006$ at $R=250$. The plotted points are $0.055$ and $0.0043$, and the calculation gives $0.0533$ and $0.0043$.
+      In [Fig. 10(a)][fig10] the two upper curves belong to $g=10^{-2}$ and the three lower ones to $g=10^{-3}$. This is the assignment of the main text; the caption has the two exchanged. In panel (b) the lowest curves belong to $g=10^{-3}$, where the caption has $g=10^{-2}$. For $g=10^{-3}$ in [Fig. 9][fig9] the caption gives $e\approx0.025$ at $R=1$ and $0.006$ at $R=250$. The plotted points are $0.055$ and $0.0043$, and the calculation gives $0.0533$ and $0.0043$.
   - id: note-parameters-of-fig-13
     note: Parameters of Fig. 13
     refs: [fig13, fig14]
     body: |-
-      The caption calls the parameters of [Fig. 13][fig13] optimal but does not give them. The published curves fit $\lambda_0=1$, $\mu_0=0$, $\Delta=0.991$, $t=3.27$. With these four numbers all 334 published points in panel (a) agree within $2.2\times10^{-4}$ and those in panel (b) within $2\times10^{-6}$. They are not the minimum of the energy. At weak coupling they give $e=1.77\times10^{-3}$, while our lowest minimum, at $\Delta=0.880$ and $t=9.07$, gives $8.2\times10^{-4}$. The rows `13-optimum` of `summary_variational.csv` compare the published curves with that minimum.
+      The caption of [Fig. 13][fig13] refers to optimal parameters without listing them. The published curves fit $\lambda_0=1$, $\mu_0=0$, $\Delta=0.991$, $t=3.27$. With these four numbers all 334 published points in panel (a) agree within $2.2\times10^{-4}$ and those in panel (b) within $2\times10^{-6}$. Our minimization finds a lower energy at other parameters. At weak coupling the fitted ones give $e=1.77\times10^{-3}$, while our lowest minimum, at $\Delta=0.880$ and $t=9.07$, gives $8.2\times10^{-4}$. The rows `13-optimum` of `summary_variational.csv` compare the published curves with that minimum.
   - id: note-noise-in-fig-18
     note: Noise rate in Fig. 18
     refs: [fig18]
     body: |-
-      The published curves of [Fig. 18][fig18] need a noise rate four times that of the caption when it is inserted in [Eq. (19)][eq19]. With this factor all modes agree within $1.1\times10^{-4}$, and the total energies are $0.0249$, $0.0661$, $0.1869$ and $0.4133$, in agreement with $0.025$, $0.066$, $0.187$ and $0.413$ in the caption. With the rate of the caption and the same parameters they would be $0.008$ for the weakest noise and $0.16$ for the strongest.
+      The published curves of [Fig. 18][fig18] agree with [Eq. (19)][eq19] when the noise rate is four times that of the caption. With this factor all modes agree within $1.1\times10^{-4}$, and the total energies are $0.0249$, $0.0661$, $0.1869$ and $0.4133$, in agreement with $0.025$, $0.066$, $0.187$ and $0.413$ in the caption. With the rate of the caption and the same parameters they would be $0.008$ for the weakest noise and $0.16$ for the strongest.
 
       The factor was inferred from the comparison, and its origin is not known. In the appendix on covariance matrices the damping is $e^{-8\kappa t}$ in total, against $e^{-2\kappa t}$ for Eq. (19). This is a factor of four only if $t$ there is the full cycle time. With the relation $T=2t$ of the same appendix, and $T$ as the cycle time, it is a factor of two, which does not fit the curves.
   - id: note-table-i
@@ -122,7 +122,7 @@ notes:
 
       The calculation uses the second-order formula of the appendix, in which only the environment of the chain contributes. The paper notes that the environment of the bath matters for DSP and that this formula does not capture the energy accurately there. The size of these corrections was not calculated.
 
-      For Fig. 21 the open settings alone cannot explain the difference. In DSP the formula gives each mode an energy between those with the bath alone and with the environment alone, and neither depends on $\Delta$, $t$ or $\kappa'$. With the couplings of [Fig. 17][fig17], about half of the published points without new optimization lie above this bound, by up to a factor of two for $\theta<\pi/4$. The energies with the environment alone are the rows `environment-only` of `variational.csv`.
+      For Fig. 21 the difference is not explained by the open settings alone. In DSP the formula gives each mode an energy between those with the bath alone and with the environment alone, and neither depends on $\Delta$, $t$ or $\kappa'$. With the couplings of [Fig. 17][fig17], about half of the published points without new optimization lie above this bound, by up to a factor of two for $\theta<\pi/4$. The energies with the environment alone are the rows `environment-only` of `variational.csv`.
   - id: note-size-dependence
     note: Range of the couplings in Fig. 23
     refs: [fig23]
@@ -332,7 +332,7 @@ results:
         image: molpeceres_2025_cooling/fig13_optimal_cooling.webp
         alt: Calculated mode energies and relative energy with the published points
       result: |-
-        With $\Delta=0.991$ and $t=3.27$ all points agree within $2.2\times10^{-4}$. These two numbers were fitted, so the test is that they describe three snapshots and the steady state of all modes. They are not the optimal parameters (see the differences below).
+        With $\Delta=0.991$ and $t=3.27$ all points agree within $2.2\times10^{-4}$. These two numbers were fitted, so the test is that they describe three snapshots and the steady state of all modes. Our minimization finds a lower energy at other parameters (see the differences below).
 
   - section: Figs. 14–17 · Couplings to several bath sites
 
@@ -406,7 +406,7 @@ results:
       result: |-
         For cooling (Fig. 22), the means over a phase agree with the paper within 7%, and a new optimization halves the energy at $\kappa'/g=0.1$ for $\theta\le\pi/4$. Fig. 21 (DSP) is not reproduced. The published energies without new optimization hardly depend on $\kappa'$, while ours grow with it. The published means are larger than ours, by factors of $1.4$ to $17$ for $\theta\le\pi/4$ and up to $3$ for $\theta\ge\pi/4$. Only two curves agree. The means agree within 1% after a new optimization at $\kappa'/g=0.1$ for $\theta\le\pi/4$, and within 8% at $0.04$ for $\theta\ge\pi/4$. All six new optimizations for DSP choose $\Delta\approx0$, with cycle times between $2.1$ and $12.5$.
 
-        The caption of Fig. 21 assigns solid lines to the parameters without environment and dashed lines to the new optimization, while the legends state the opposite. The comparison follows the legends, and the agreement in Fig. 22 supports this reading.
+        The caption of Fig. 21 assigns solid lines to the parameters without environment and dashed lines to the new optimization, while the legends have the two exchanged. The comparison follows the legends, and the agreement in Fig. 22 supports this reading.
 
   - section: Fig. 23 · Larger systems
 
@@ -423,7 +423,7 @@ results:
         image: molpeceres_2025_cooling/fig23_size.webp
         alt: Calculated relative energy for three system sizes with the published points
       result: |-
-        With $nn=1$ the three curves nearly coincide, as in the paper, and the means over a phase agree with the published ones within 1%. The caption states $nn=2$ (see the differences below).
+        With $nn=1$ the three curves nearly coincide, as in the paper, and the means over a phase agree with the published ones within 1%. The caption gives $nn=2$ (see the differences below).
 
 comparison:
   order: 196
@@ -446,7 +446,7 @@ comparison:
         The random times of the paper are unknown, so single points agree only
         within the spread of the draws. Figs. 3, 11 and 12 use settings from the authors' scripts that
         differ from the captions or the text. The parameters of Fig. 13 and a factor of four in the noise of
-        Fig. 18 were inferred from the published curves. Fig. 23 uses $nn=1$, not the $nn=2$ of the caption. Figs. 19 and 20 depend on parameters that the paper does not state. Fig. 21 is not reproduced. Its curves without new optimization exceed the bound of the second-order formula for the couplings of Fig. 17, for any $\Delta$, $t$ and $g$.
+        Fig. 18 were inferred from the published curves. Fig. 23 uses $nn=1$, while the caption gives $nn=2$. Figs. 19 and 20 depend on parameters that are not stated and are compared in their trends. Fig. 21 is not reproduced and remains open. Its curves without new optimization exceed the bound of the second-order formula for the couplings of Fig. 17, for any $\Delta$, $t$ and $g$.
 
 audit:
   date: 2026-12-24
