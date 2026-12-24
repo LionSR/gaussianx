@@ -201,7 +201,8 @@ def _junction_ground(L_lead: int, U: float, J: float, parity_sign: int, bcs_only
 def _record_contacts(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
     """Energy, the current from right to left, and the densities at the two contacts."""
     L_lead = H.n_sites // 2
-    n_site = kp.lead_profiles(state, L_lead).n_site
+    n_dn, n_up = H.local_densities(state)
+    n_site = n_dn + n_up
     return {
         "energy": H.energy(state),
         "I": -H.junction_current(state, L_lead),
@@ -213,12 +214,12 @@ def _record_contacts(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
 def _record_sites(state: FermionGaussian, H: kp.ParityKondoHamiltonian, _):
     """Energy, the current from right to left, and the profiles along both leads."""
     L_lead = H.n_sites // 2
-    profiles = kp.lead_profiles(state, L_lead)
+    n_dn, n_up = H.local_densities(state)
     return {
         "energy": H.energy(state),
         "I": -H.junction_current(state, L_lead),
-        "n_site": profiles.n_site,
-        "m_site": profiles.sz_site,
+        "n_site": n_dn + n_up,
+        "m_site": 0.5 * (n_up - n_dn),
         "Delta_site": H.pairing_profile(state),
     }
 
@@ -1598,7 +1599,7 @@ def fig11_kondo_temperatures() -> list[dict]:
 
     def end_coupled(h_bath, sx):
         return lambda JK, hz: kp.ParityKondoHamiltonian.create(
-            h_bath, Jx=JK, Jy=JK, Jz=JK, hz=hz, sigma_x_imp=sx, mode="spin_up", kondo_sites=(0,)
+            h_bath, Jx=JK, Jy=JK, Jz=JK, hz=hz, sigma_x_imp=sx, mode="spin_up"
         )
 
     J_K_wide = [2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0]

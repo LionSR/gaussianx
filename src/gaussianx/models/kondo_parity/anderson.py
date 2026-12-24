@@ -17,9 +17,9 @@ from ...transformations.parity import AndersonParity
 from ...vqs import FermionGaussian, fermion_field, state_gradient
 from ._common import (
     SpinCorrelations,
+    _exchange_correlations,
     _mode_evolution_expect,
     _mode_evolution_expect_block,
-    _parity_spin_yz,
     _symmetrize_anderson_spin,
 )
 
@@ -81,41 +81,26 @@ def _spin_correlations(Gamma_f: Array, gamma: Array) -> SpinCorrelations:
     n_modes = Gamma_f.shape[-1] // 2
     L = (n_modes - 1) // 2
 
-    # C_x(j) = (gamma / 4) <f f† (c†_{j,up} c_{j,dn} + c†_{j,dn} c_{j,up})> via exact Wick:
-    # <f f† c†_a c_b> = Gamma_f[0, 0] rho_{ab} - Gamma_f[0, a] rho_{0, b} + Gamma_f[0, n+b] Gamma_f[n, a]
+    # Both tables contain the projector f f† = 1 - f† f. By Wick's rule <f f† c†_a c_b> is:
     rho = Gamma_f[n_modes:, n_modes:]
-    ff_dag = Gamma_f[0, 0]
+    plain = (
+        Gamma_f[0, 0] * rho[1:, 1:]
+        - jnp.outer(Gamma_f[0, 1:n_modes], rho[0, 1:])
+        + jnp.outer(Gamma_f[n_modes, 1:n_modes], Gamma_f[0, n_modes + 1 :])
+    )
 
-    def _wick_ffdag_cdag_c(a_idx: Array, b_idx: Array) -> Array:
-        return (
-            ff_dag * rho[a_idx, b_idx]
-            - Gamma_f[0, a_idx] * rho[0, b_idx]
-            + Gamma_f[0, n_modes + b_idx] * Gamma_f[n_modes, a_idx]
-        )
-
-    idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
-    idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-    cx_up_dn = _wick_ffdag_cdag_c(idx_up, idx_dn)
-    cx_dn_up = _wick_ffdag_cdag_c(idx_dn, idx_up)
-    chi_x = 0.25 * gamma * jnp.real(cx_up_dn + cx_dn_up)
-
-    # C_y, C_z via P_z (1 - f† f) = (P_z + P_{zf}) / 2:
+    # With P_z in front, use P_z (1 - f† f) = (P_z + P_{z,f}) / 2.
     cdtype = jnp.result_type(Gamma_f, 1j)
     Gamma_m = fermions.majorana_covariance(Gamma_f)
-    bath_idx = jnp.arange(1, n_modes, dtype=jnp.int32)
-    rows_cdag = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=True, dtype=cdtype)
-    rows_c = fermion_twist.mode_majorana_rows(n_modes, bath_idx, dagger=False, dtype=cdtype)
-    up_f_subset = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-
-    _, M_pz = fermion_twist.fermion_parity_2pt(
-        Gamma_m, idx_up, rows_cdag, rows_c, is_majorana=True
-    )
-    _, M_pzf = fermion_twist.fermion_parity_2pt(
-        Gamma_m, up_f_subset, rows_cdag, rows_c, is_majorana=True
-    )
-    M_ps = 0.5 * (M_pz + M_pzf)  # <P_z (1 - f† f) c†_a c_b> on bath modes (dn, up)
-
-    return SpinCorrelations.from_components(chi_x, *_parity_spin_yz(M_ps, gamma))
+    bath = jnp.arange(1, n_modes, dtype=jnp.int32)
+    rows_cdag = fermion_twist.mode_majorana_rows(n_modes, bath, dagger=True, dtype=cdtype)
+    rows_c = fermion_twist.mode_majorana_rows(n_modes, bath, dagger=False, dtype=cdtype)
+    up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
+    up_f = jnp.concatenate([jnp.zeros(1, dtype=jnp.int32), up])
+    _, twisted_up = fermion_twist.fermion_parity_2pt(Gamma_m, up, rows_cdag, rows_c)
+    _, twisted_up_f = fermion_twist.fermion_parity_2pt(Gamma_m, up_f, rows_cdag, rows_c)
+    chi = _exchange_correlations(plain, 0.5 * (twisted_up + twisted_up_f), gamma)
+    return SpinCorrelations.from_components(*jnp.linalg.diagonal(chi).real)
 
 
 def _mean_field_spectrum(

@@ -28,7 +28,7 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
   $F_{ab} = \langle c_a c_b \rangle = (\Gamma_f)_{a,\,n+b}$.
 """
 
-from ._common import LeadProfiles, SpinCorrelations
+from ._common import SpinCorrelations
 from .analytics import (
     bethe_ansatz_magnetization,
     differential_conductance,
@@ -53,8 +53,6 @@ from .kondo import (
     ParityKondoHamiltonian,
     TwoImpurityKondoHamiltonian,
     folded_kondo_chain,
-    junction_current,
-    lead_profiles,
     sc_kondo_chain,
     sc_kondo_lattice,
     sc_kondo_square_2d,
@@ -79,7 +77,6 @@ __all__ = [
     "D4BlockFermionState",
     "D4SCKondoHamiltonian",
     "D4SquareGeometry",
-    "LeadProfiles",
     "ParityKondoHamiltonian",
     "SpinCorrelations",
     "TwoImpurityKondoHamiltonian",
@@ -95,11 +92,9 @@ __all__ = [
     "extract_kondo_length",
     "folded_kondo_chain",
     "harmonic_dc_ac",
-    "junction_current",
     "kondo_cloud_radius",
     "kondo_fermi_sea_seed",
     "kondo_singlet_seed",
-    "lead_profiles",
     "project_pure_fermion",
     "sc_kondo_chain",
     "sc_kondo_lattice",

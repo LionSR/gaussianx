@@ -93,7 +93,7 @@ from .kondo_parity.anderson import (
     _mean_field_spectrum,
     _spin_correlations,
 )
-from .kondo_parity.seeds import _paired_sea_spinor_density, _tilted_anderson_slater
+from .kondo_parity.seeds import _tilted_anderson_slater
 
 
 # ---------------------------------------------------------------------------
@@ -826,14 +826,12 @@ def anderson_holstein_seed(
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
     """
-    split_eps = 1e-3 if (H.has_right_lead and (H.n_left % 2 == 1)) else 0.0
+    h_bath = np.array(H.h_bath)
+    if H.has_right_lead and H.n_left % 2 == 1:
+        # Each odd lead has a level at zero energy: a weak link splits the two.
+        h_bath[H.contacts, H.contacts[::-1]] = -1e-3
     fermion = anderson_seed(
-        H.h_bath,
-        f_occ=f_occ,
-        gamma=float(H.gamma),
-        mix_eps=mix_eps,
-        contacts=H.contacts,
-        split_leads_eps=split_eps,
+        h_bath, f_occ=f_occ, gamma=float(H.gamma), mix_eps=mix_eps, contacts=H.contacts
     )
     return AndersonHolsteinState.vacuum_phonon(fermion.Gamma_f, _initial_displacement(H, lam_init, 0.5))
 
@@ -898,12 +896,7 @@ def even_channel_kondo_seed(
     The state is a singlet with the impurity for $\gamma = (-1)^{\lfloor L_{\mathrm{lead}} / 2 \rfloor}$
     and a triplet for the opposite `gamma`.
     """
-    h = np.asarray(lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64))
-    _, U = np.linalg.eigh(0.5 * (h + h.T))
-    n_pair = L_lead // 2
-    C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
-    return _tilted_anderson_slater(C_bath, 0.0, 0, gamma, mix_eps)
+    return _tilted_anderson_slater(lattice.open_chain_hopping(L_lead, t=t_0), 0, gamma, mix_eps)
 
 
 def unfold_even_to_two_leads(
