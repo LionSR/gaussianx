@@ -8,9 +8,8 @@ Because the impurity sits solely on orbit $0$ (index $0$ of $A_1$) and the globa
 operator factorizes across orthogonal irreps,
 
 $$
-\exp\!\left(\pm i \frac{\pi}{2}(N_\uparrow - N_\downarrow)\right)
-= \prod_{k \in \{A_1, A_2, B_1, B_2, E_x, E_y\}}
-  \exp\!\left(\pm i \frac{\pi}{2}(N_{k,\uparrow} - N_{k,\downarrow})\right),
+\exp(\pm i \pi S^z) = \prod_{k \in \{A_1, A_2, B_1, B_2, E_x, E_y\}} \exp(\pm i \pi S^z_k),
+\qquad S^z_k = \tfrac{1}{2}(N_{k,\uparrow} - N_{k,\downarrow}),
 $$
 
 both equilibrium ground states and $D_4$-symmetric real-time quenches are **algebraically exact**
@@ -21,8 +20,10 @@ the cubic Pfaffian/eigenvalue dimension from $N = L^2$ to $m_{A_1} \approx N / 8
 
 from __future__ import annotations
 
+from copy import replace
 from dataclasses import dataclass, field
 import functools
+import math
 
 import jax
 import jax.numpy as jnp
@@ -30,13 +31,13 @@ from jax import Array
 import numpy as np
 
 from ... import lattice, minimizers, solvers
-from copy import replace
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult
+from ...transformations.parity import SpinParityDecoupling
 from ...vqs import FermionGaussian
 from ...vqs._base import EnergyState, fermion_field
-from ._common import SpinCorrelations
+from ._common import SpinCorrelations, _parity_spin_yz
 from .seeds import _bcs_even_and_singlet_states
 
 
@@ -74,51 +75,29 @@ class D4SquareGeometry:
         r"""Reconstruct the exact full $4 L^2 \times 4 L^2$ Nambu covariance `FermionGaussian`."""
         N = self.L * self.L
         dtype = state.blocks[0].dtype
-        G_blocks_out = [[jnp.zeros((N, N), dtype=dtype) for _ in range(4)] for _ in range(4)]
-
-        pairs: list[tuple[np.ndarray, Array]] = list(
-            zip(self.basis_blocks, state.blocks, strict=True)
-        )
+        pairs = list(zip(self.basis_blocks, state.blocks, strict=True))
         if self.basis_Ey is not None:
-            ex_idx = self.irrep_names.index("Ex")
-            pairs.append((self.basis_Ey, state.blocks[ex_idx]))
+            pairs.append((self.basis_Ey, state.blocks[self.irrep_names.index("Ex")]))
 
-        for Q_np, Gk in pairs:
-            mk = Q_np.shape[1]
-            Q = jnp.asarray(Q_np, dtype=dtype)
-            for a in range(4):
-                sa = slice(a * mk, (a + 1) * mk)
-                for b in range(4):
-                    sb = slice(b * mk, (b + 1) * mk)
-                    G_blocks_out[a][b] = G_blocks_out[a][b] + Q @ Gk[sa, sb] @ Q.T
-
-        rows = [jnp.concatenate(G_blocks_out[a], axis=1) for a in range(4)]
-        G_full = jnp.concatenate(rows, axis=0)
-        return FermionGaussian(0.5 * (G_full + G_full.conj().T))
+        G = jnp.zeros((4, N, 4, N), dtype=dtype)
+        for basis, block in pairs:
+            m = basis.shape[1]
+            Q = jnp.asarray(basis, dtype=dtype)
+            G = G + jnp.einsum("ik,akbl,jl->aibj", Q, block.reshape(4, m, 4, m), Q)
+        G = G.reshape(4 * N, 4 * N)
+        return FermionGaussian(0.5 * (G + G.conj().T))
 
     def project_state(self, state: FermionGaussian) -> D4BlockFermionState:
         r"""Project a $D_4$-symmetric full-lattice `FermionGaussian` onto the reduced $D_4$ irrep blocks."""
-        Gf = state.Gamma_f
         N = self.L * self.L
-        dtype = Gf.dtype
-        blocks: list[Array] = []
-        for Q_np in self.basis_blocks:
-            Q = jnp.asarray(Q_np, dtype=dtype)
-            rows = []
-            for a in range(4):
-                sa = slice(a * N, (a + 1) * N)
-                cols = []
-                for b in range(4):
-                    sb = slice(b * N, (b + 1) * N)
-                    cols.append(Q.T @ Gf[sa, sb] @ Q)
-                rows.append(jnp.concatenate(cols, axis=1))
-            Gk = jnp.concatenate(rows, axis=0)
-            blocks.append(0.5 * (Gk + Gk.conj().T))
-        return D4BlockFermionState(
-            blocks=tuple(blocks),
-            irrep_names=self.irrep_names,
-            multiplicities=self.multiplicities,
-        )
+        G = state.Gamma_f.reshape(4, N, 4, N)
+        blocks = []
+        for basis in self.basis_blocks:
+            m = basis.shape[1]
+            Q = jnp.asarray(basis, dtype=G.dtype)
+            block = jnp.einsum("ik,aibj,jl->akbl", Q, G, Q).reshape(4 * m, 4 * m)
+            blocks.append(0.5 * (block + block.conj().T))
+        return D4BlockFermionState(tuple(blocks), self.irrep_names, self.multiplicities)
 
 
 @functools.lru_cache(maxsize=32)
@@ -283,24 +262,17 @@ class D4BlockFermionState(EnergyState):
 
     def retract(self) -> D4BlockFermionState:
         """Project every irrep block back onto the pure fermionic Gaussian manifold."""
-        return D4BlockFermionState(
-            blocks=tuple(fermions.project_pure(G) for G in self.blocks),
-            irrep_names=self.irrep_names,
-            multiplicities=self.multiplicities,
-        )
+        return replace(self, blocks=tuple(fermions.project_pure(G) for G in self.blocks))
 
     def retract_step(
         self, tangent: D4BlockFermionState, step: float | Array
     ) -> D4BlockFermionState:
         """Exact particle–hole-preserving Cayley retraction step on every irrep block."""
-        return D4BlockFermionState(
-            blocks=tuple(
-                fermions.paired_cayley_retract(G, dG, step).astype(G.dtype)
-                for G, dG in zip(self.blocks, tangent.blocks, strict=True)
-            ),
-            irrep_names=self.irrep_names,
-            multiplicities=self.multiplicities,
+        blocks = tuple(
+            fermions.paired_cayley_retract(G, dG, step).astype(G.dtype)
+            for G, dG in zip(self.blocks, tangent.blocks, strict=True)
         )
+        return replace(self, blocks=blocks)
 
     def tangent_chart(self):
         r"""Scale the generator of each irrep by the inverse square root of its multiplicity."""
@@ -309,7 +281,7 @@ class D4BlockFermionState(EnergyState):
                 return fermions.apply_paired_cayley_generator(G, k, mult**-0.5, polish=False)
 
             blocks = jax.tree.map(rotate, self.blocks, v.blocks, self.multiplicities)
-            return D4BlockFermionState(blocks, self.irrep_names, self.multiplicities)
+            return replace(self, blocks=blocks)
 
         return point
 
@@ -320,7 +292,7 @@ class D4BlockFermionState(EnergyState):
             return -fermions.imaginary_time_rhs(G, field).astype(G.dtype)
 
         blocks = jax.tree.map(project, self.blocks, grad.blocks, self.multiplicities)
-        return D4BlockFermionState(blocks, self.irrep_names, self.multiplicities)
+        return replace(self, blocks=blocks)
 
     def tangent_inner(
         self, u: D4BlockFermionState, v: D4BlockFermionState
@@ -338,11 +310,7 @@ class D4BlockFermionState(EnergyState):
         need_complex = real_time or bool(getattr(H, "complex_frame", True))
         if not need_complex or all(jnp.iscomplexobj(G) for G in self.blocks):
             return self
-        return D4BlockFermionState(
-            blocks=tuple(G.astype(jnp.result_type(G, 1j)) for G in self.blocks),
-            irrep_names=self.irrep_names,
-            multiplicities=self.multiplicities,
-        )
+        return replace(self, blocks=tuple(G.astype(jnp.result_type(G, 1j)) for G in self.blocks))
 
     def _mean_fields(self, H: object) -> tuple[Array, ...]:
         grads = jax.grad(H.energy)(self).blocks
@@ -355,14 +323,10 @@ class D4BlockFermionState(EnergyState):
         r"""Exact real-time TDVP velocity $\dot{\Gamma}_k = -i [h_{f,k}, \Gamma_k]$."""
         state = self.evolution_state(H, real_time=True)
         h_fields = state._mean_fields(H)
-        return D4BlockFermionState(
-            blocks=tuple(
-                fermions.real_time_rhs(G, hf)
-                for G, hf in zip(state.blocks, h_fields, strict=True)
-            ),
-            irrep_names=state.irrep_names,
-            multiplicities=state.multiplicities,
+        blocks = tuple(
+            fermions.real_time_rhs(G, hf) for G, hf in zip(state.blocks, h_fields, strict=True)
         )
+        return replace(state, blocks=blocks)
 
     def imaginary_time_rhs(self, H: object, T=None) -> D4BlockFermionState:
         r"""Exact imaginary-time TDVP descent velocity on every $D_4$ irrep block."""
@@ -378,6 +342,34 @@ class D4BlockFermionState(EnergyState):
 # ---------------------------------------------------------------------------
 # D4 Block-Reduced 2D SC-Kondo Hamiltonian
 # ---------------------------------------------------------------------------
+
+
+def _site_moments(G: Array) -> tuple[Array, Array, Array, Array]:
+    r"""Diagonals of $\langle n_\downarrow \rangle$, $\langle n_\uparrow \rangle$, $\langle c_\uparrow^\dagger c_\downarrow \rangle$, and $\langle c_\uparrow^\dagger c_\downarrow^\dagger \rangle$ of a block."""
+    m = G.shape[-1] // 4
+    rho = G[2 * m :, 2 * m :]
+    blocks = (rho[:m, :m], rho[m:, m:], rho[m:, :m], G[3 * m :, :m])
+    return tuple(jnp.diagonal(x) for x in blocks)
+
+
+def _twist_product(blocks: tuple[Array, ...], multiplicities: tuple[float, ...]) -> Array:
+    r"""$\langle e^{i\pi S^z} \rangle$ of the given irrep blocks with all their copies."""
+    product = 1.0
+    for G, mult in zip(blocks, multiplicities, strict=True):
+        Gamma_m = fermions.majorana_covariance(G)
+        angles = fermion_twist.spin_pi_rotation(G.shape[-1] // 4, Gamma_m.dtype)
+        product = product * fermion_twist.fermion_twisted_expect(Gamma_m, angles) ** int(mult)
+    return product
+
+
+def _twisted_tables(G: Array, modes: Array | slice = slice(None)) -> tuple[Array, ...]:
+    r"""$\langle e^{\pm i\pi S^z} \rangle$, each followed by $\langle e^{\pm i\pi S^z} c_a^\dagger c_b \rangle$, of one irrep block."""
+    Gamma_m = fermions.majorana_covariance(G)
+    m = G.shape[-1] // 4
+    rows_c, rows_cd = fermion_twist.nambu_majorana_rows(2 * m, jnp.result_type(G, 1j))
+    return fermion_twist.fermion_twisted_2pt_pair(
+        Gamma_m, fermion_twist.spin_pi_rotation(m, Gamma_m.dtype), rows_cd[modes], rows_c[modes]
+    )
 
 
 @jax.tree_util.register_dataclass
@@ -419,117 +411,57 @@ class D4SCKondoHamiltonian:
         """Cached `D4SquareGeometry` for basis expansion, projection, and 2D grid mapping."""
         return build_d4_square_geometry(self.L, t_h=self.t_h, periodic=self.periodic)
 
-    def _theta_for_block(self, mk: int, rdtype) -> Array:
-        return jnp.concatenate(
-            [jnp.full(mk, -0.5 * jnp.pi, dtype=rdtype), jnp.full(mk, 0.5 * jnp.pi, dtype=rdtype)]
+    @property
+    def unitary(self) -> SpinParityDecoupling:
+        return SpinParityDecoupling(
+            sector_sign=self.sigma_x_imp, mode="global_sc", fixed_parity=self.fixed_parity
         )
 
-    def _non_a1_parity_plus(self, blocks: tuple[Array, ...]) -> Array:
-        cdtype = jnp.result_type(blocks[0], 1j)
-        rdtype = blocks[0].real.dtype
-        p_other = jnp.asarray(1.0 + 0.0j, dtype=cdtype)
-        for k_i in range(1, len(blocks)):
-            Gk = blocks[k_i]
-            mk = Gk.shape[-1] // 4
-            Gm_k = fermions.majorana_covariance(Gk)
-            th_k = self._theta_for_block(mk, rdtype)
-            pk = fermion_twist.fermion_twisted_expect(Gm_k, th_k, is_majorana=True)
-            p_other = p_other * (pk * pk if self.multiplicities[k_i] == 2.0 else pk)
-        return p_other
+    def _orbit_average(self, diagonals) -> Array:
+        """Average over the sites of every orbit of one diagonal per irrep block."""
+        total = jnp.zeros(self.n_orb, dtype=diagonals[0].dtype)
+        for oid, mult, diagonal in zip(
+            self.oid_blocks, self.multiplicities, diagonals, strict=True
+        ):
+            total = total.at[oid].add(mult * diagonal)
+        return total / self.w_orb
 
     def energy(self, state: D4BlockFermionState) -> Array:
         r"""Exact $D_4$-reduced variational energy matching `sc_kondo_square_2d.energy` to machine precision."""
-        Gs = state.blocks
-        dtype = Gs[0].dtype
-        cdtype = jnp.result_type(dtype, 1j)
-        rdtype = Gs[0].real.dtype
-        s = self.sigma_x_imp
+        blocks, s = state.blocks, self.sigma_x_imp
+        E_kin = 0.0
+        for h, mult, G in zip(self.h_blocks, self.multiplicities, blocks, strict=True):
+            m = h.shape[0]
+            E_kin = E_kin + mult * jnp.sum(
+                h * (G[2 * m : 3 * m, 2 * m : 3 * m] + G[3 * m :, 3 * m :])
+            )
 
-        E_kin = jnp.zeros((), dtype=dtype)
-        n_dn_orb = jnp.zeros(self.n_orb, dtype=dtype)
-        n_up_orb = jnp.zeros(self.n_orb, dtype=dtype)
-        cross_orb = jnp.zeros(self.n_orb, dtype=dtype)
-        pair_orb = jnp.zeros(self.n_orb, dtype=dtype)
+        n_dn, n_up, exchange, pair = map(self._orbit_average, zip(*map(_site_moments, blocks)))
+        double = jnp.real(jnp.conj(pair) * pair)
+        if not self.bcs_only:
+            double = double + n_up * n_dn - jnp.real(jnp.conj(exchange) * exchange)
+        E_hubb = -self.U_attr * jnp.sum(self.w_orb * double)
 
-        for hk, oid_k, mult_k, Gk in zip(
-            self.h_blocks, self.oid_blocks, self.multiplicities, Gs, strict=True
-        ):
-            mk = hk.shape[0]
-            nmk = 2 * mk
-            rho = Gk[nmk:, nmk:]
-            E_kin = E_kin + mult_k * jnp.sum(hk * (rho[:mk, :mk] + rho[mk:, mk:]))
-            pair_orb = pair_orb.at[oid_k].add(mult_k * jnp.diagonal(Gk[nmk + mk :, :mk]))
-            if not self.bcs_only:
-                n_dn_orb = n_dn_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[:mk, :mk]))
-                n_up_orb = n_up_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, mk:]))
-                cross_orb = cross_orb.at[oid_k].add(mult_k * jnp.diagonal(rho[mk:, :mk]))
-
-        pr = pair_orb / self.w_orb
-        pr_sq = pr.real * pr.real + pr.imag * pr.imag if jnp.iscomplexobj(pr) else pr * pr
-        if self.bcs_only:
-            E_hubb = -self.U_attr * jnp.sum(self.w_orb * pr_sq)
-        else:
-            n_dn = n_dn_orb / self.w_orb
-            n_up = n_up_orb / self.w_orb
-            cr = cross_orb / self.w_orb
-            cr_sq = cr.real * cr.real + cr.imag * cr.imag if jnp.iscomplexobj(cr) else cr * cr
-            E_hubb = -self.U_attr * jnp.sum(self.w_orb * (n_up * n_dn - cr_sq + pr_sq))
-
-        # Impurity sits at orbit 0 = index 0 of A1 block:
-        Gf1 = Gs[0]
+        # The impurity sits at orbit 0, the first basis vector of the A1 block.
         m1 = self.h_blocks[0].shape[0]
-        nm1 = 2 * m1
-        rho1 = Gf1[nm1:, nm1:]
+        rho1 = blocks[0][2 * m1 :, 2 * m1 :]
         E_Sx = 0.25 * s * self.J * (rho1[m1, 0] + rho1[0, m1])
 
-        Gm1 = fermions.majorana_covariance(Gf1)
-        th1 = self._theta_for_block(m1, rdtype)
-        idx0 = jnp.array([0, m1], dtype=jnp.int32)
-        rows_cd = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(nm1, idx0, dagger=False, dtype=cdtype)
-        p_other_p = self._non_a1_parity_plus(Gs)
-
-        if self.fixed_parity is not None:
-            p1_p, G1_p = fermion_twist.fermion_twisted_2pt(
-                Gm1, th1, rows_cd, rows_c, is_majorana=True, return_expect=True
-            )
-            phase = jnp.asarray(1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=cdtype)
-            p_tot = phase * p_other_p * p1_p
-            rho_P0 = phase * p_other_p * G1_p
-        else:
-            p1_p, G1_p, p1_m, G1_m = fermion_twist.fermion_twisted_2pt_pair(
-                Gm1, th1, rows_cd, rows_c, is_majorana=True
-            )
-            p_other_m = jnp.conj(p_other_p)
-            c_p = 0.5 * (1.0 + 1j)
-            c_m = 0.5 * (1.0 - 1j)
-            p_tot = c_p * p_other_p * p1_p + c_m * p_other_m * p1_m
-            rho_P0 = c_p * p_other_p * G1_p + c_m * p_other_m * G1_m
-
-        E_PSy = 0.25 * self.J * (-rho_P0[1, 0] + rho_P0[0, 1])
-        E_PSz = 0.25 * s * self.J * (rho_P0[1, 1] - rho_P0[0, 0])
-        E_Phz = -0.5 * s * self.hz * p_tot
+        others = _twist_product(blocks[1:], self.multiplicities[1:])
+        p_plus, plus, p_minus, minus = _twisted_tables(blocks[0], jnp.array([0, m1]))
+        parity, table = (
+            self.unitary.global_parity(others * a, jnp.conj(others) * b)
+            for a, b in ((p_plus, p_minus), (plus, minus))
+        )
+        E_PSy = 0.25 * self.J * (-table[1, 0] + table[0, 1])
+        E_PSz = 0.25 * s * self.J * (table[1, 1] - table[0, 0])
+        E_Phz = -0.5 * s * self.hz * parity
         return jnp.real(E_kin + E_hubb + E_Sx + E_PSy + E_PSz + E_Phz)
 
     def impurity_mz(self, state: D4BlockFermionState) -> Array:
         r"""Exact impurity magnetization $\langle \sigma^z_{\mathrm{imp}} \rangle = \sigma^x_{\mathrm{imp}} \langle P_{\mathrm{bath}} \rangle$."""
-        Gs = state.blocks
-        cdtype = jnp.result_type(Gs[0], 1j)
-        rdtype = Gs[0].real.dtype
-        p_all_p = jnp.asarray(1.0 + 0.0j, dtype=cdtype)
-        for mult_k, Gk in zip(self.multiplicities, Gs, strict=True):
-            mk = Gk.shape[-1] // 4
-            Gm_k = fermions.majorana_covariance(Gk)
-            pk = fermion_twist.fermion_twisted_expect(
-                Gm_k, self._theta_for_block(mk, rdtype), is_majorana=True
-            )
-            p_all_p = p_all_p * (pk * pk if mult_k == 2.0 else pk)
-        if self.fixed_parity is not None:
-            phase = jnp.asarray(1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=cdtype)
-            p_tot = phase * p_all_p
-        else:
-            p_tot = 0.5 * (1.0 + 1j) * p_all_p + 0.5 * (1.0 - 1j) * jnp.conj(p_all_p)
-        return jnp.real(self.sigma_x_imp * p_tot)
+        twist = _twist_product(state.blocks, self.multiplicities)
+        return jnp.real(self.sigma_x_imp * self.unitary.global_parity(twist, jnp.conj(twist)))
 
     def impurity_sz(self, state: D4BlockFermionState) -> Array:
         r"""Impurity spin $\langle s^z_{\mathrm{imp}} \rangle = \langle \sigma^z_{\mathrm{imp}} \rangle / 2$."""
@@ -537,18 +469,8 @@ class D4SCKondoHamiltonian:
 
     def local_densities(self, state: D4BlockFermionState) -> tuple[Array, Array]:
         r"""Return per-orbit site densities $(\langle n_{o,\downarrow} \rangle, \langle n_{o,\uparrow} \rangle)$ of shape `(n_orb,)`."""
-        rdtype = state.blocks[0].real.dtype
-        n_dn_orb = jnp.zeros(self.n_orb, dtype=rdtype)
-        n_up_orb = jnp.zeros(self.n_orb, dtype=rdtype)
-        for oid_k, mult_k, Gk in zip(
-            self.oid_blocks, self.multiplicities, state.blocks, strict=True
-        ):
-            mk = Gk.shape[-1] // 4
-            nmk = 2 * mk
-            rho = Gk[nmk:, nmk:]
-            n_dn_orb = n_dn_orb.at[oid_k].add(mult_k * jnp.real(jnp.diagonal(rho[:mk, :mk])))
-            n_up_orb = n_up_orb.at[oid_k].add(mult_k * jnp.real(jnp.diagonal(rho[mk:, mk:])))
-        return n_dn_orb / self.w_orb, n_up_orb / self.w_orb
+        n_dn, n_up, _, _ = zip(*map(_site_moments, state.blocks))
+        return jnp.real(self._orbit_average(n_dn)), jnp.real(self._orbit_average(n_up))
 
     def bath_number(self, state: D4BlockFermionState) -> Array:
         r"""Exact total bath electron number $\langle N \rangle = \sum_o w_o (\langle n_{o,\downarrow} \rangle + \langle n_{o,\uparrow} \rangle)$."""
@@ -557,25 +479,15 @@ class D4SCKondoHamiltonian:
 
     def bath_parity(self, state: D4BlockFermionState) -> Array:
         r"""Exact total bath fermion parity $\langle (-1)^N \rangle = \prod_k \langle (-1)^{N_k} \rangle^{\mathrm{mult}_k}$."""
-        rdtype = state.blocks[0].real.dtype
-        par = jnp.asarray(1.0, dtype=rdtype)
-        for mult_k, Gk in zip(self.multiplicities, state.blocks, strict=True):
-            Gm_k = fermions.majorana_covariance(Gk)
-            pk = jnp.real(fermion_twist.fermion_parity_expect(Gm_k, is_majorana=True))
-            par = par * (pk * pk if mult_k == 2.0 else pk)
-        return par
+        return math.prod(
+            fermion_twist.fermion_parity_expect(fermions.majorana_covariance(G)) ** int(mult)
+            for G, mult in zip(state.blocks, self.multiplicities, strict=True)
+        )
 
     def pair_amplitudes(self, state: D4BlockFermionState) -> Array:
         r"""Per-orbit local pairing amplitude $\langle c_{o,\downarrow} c_{o,\uparrow} \rangle$ of shape `(n_orb,)`."""
-        dtype = state.blocks[0].dtype
-        pair_orb = jnp.zeros(self.n_orb, dtype=dtype)
-        for oid_k, mult_k, Gk in zip(
-            self.oid_blocks, self.multiplicities, state.blocks, strict=True
-        ):
-            mk = Gk.shape[-1] // 4
-            nmk = 2 * mk
-            pair_orb = pair_orb.at[oid_k].add(mult_k * jnp.diagonal(Gk[:mk, nmk + mk :]))
-        return pair_orb / self.w_orb
+        _, _, _, pair = zip(*map(_site_moments, state.blocks))
+        return jnp.conj(self._orbit_average(pair))
 
     def pairing_profile(self, state: D4BlockFermionState) -> Array:
         r"""Per-orbit self-consistent local SC order parameter $\Delta_o = U_{\mathrm{attr}} \langle c_{o,\downarrow} c_{o,\uparrow} \rangle$."""
@@ -588,87 +500,22 @@ class D4SCKondoHamiltonian:
         (per-site value on each $D_4$ orbit, liftable to `(L, L)` via `H.geometry.orbit_to_grid`)
         and `sum_chi = sum(w_orb * chi)` is the exact full-lattice sum $\sum_{l=1}^{L^2} \chi_l$.
         """
-        Gs = state.blocks
-        cdtype = jnp.result_type(Gs[0], 1j)
-        rdtype = Gs[0].real.dtype
-        s = self.sigma_x_imp
+        s, multiplicities = self.sigma_x_imp, self.multiplicities
+        _, _, exchange, _ = zip(*map(_site_moments, state.blocks))
+        chi_x = 0.5 * s * jnp.real(self._orbit_average(exchange))
 
-        # Evaluate per-block twisted expectations & 2-point diagonals across all irreps
-        p_plus_list: list[Array] = []
-        rP_plus_list: list[Array] = []
-        rP_minus_list: list[Array] = []
-        cx_orb = jnp.zeros(self.n_orb, dtype=rdtype)
-
-        for oid_k, mult_k, Gk in zip(self.oid_blocks, self.multiplicities, Gs, strict=True):
-            mk = Gk.shape[-1] // 4
-            nmk = 2 * mk
-            rho = Gk[nmk:, nmk:]
-            cx_k = 0.25 * s * jnp.real(jnp.diagonal(rho[mk:, :mk]) + jnp.diagonal(rho[:mk, mk:]))
-            cx_orb = cx_orb.at[oid_k].add(mult_k * cx_k)
-
-            Gm_k = fermions.majorana_covariance(Gk)
-            th_k = self._theta_for_block(mk, rdtype)
-            all_idx = jnp.arange(nmk, dtype=jnp.int32)
-            rows_cd = fermion_twist.mode_majorana_rows(nmk, all_idx, dagger=True, dtype=cdtype)
-            rows_c = fermion_twist.mode_majorana_rows(nmk, all_idx, dagger=False, dtype=cdtype)
-            if self.fixed_parity is not None:
-                pk_p, rP_p = fermion_twist.fermion_twisted_2pt(
-                    Gm_k, th_k, rows_cd, rows_c, is_majorana=True, return_expect=True
-                )
-                p_plus_list.append(pk_p)
-                rP_plus_list.append(rP_p)
-            else:
-                pk_p, rP_p, _, rP_m = fermion_twist.fermion_twisted_2pt_pair(
-                    Gm_k, th_k, rows_cd, rows_c, is_majorana=True
-                )
-                p_plus_list.append(pk_p)
-                rP_plus_list.append(rP_p)
-                rP_minus_list.append(rP_m)
-
-        cy_orb = jnp.zeros(self.n_orb, dtype=rdtype)
-        cz_orb = jnp.zeros(self.n_orb, dtype=rdtype)
-        n_blks = len(Gs)
-
-        for k_i in range(n_blks):
-            mk = Gs[k_i].shape[-1] // 4
-            oid_k = self.oid_blocks[k_i]
-            mult_k = self.multiplicities[k_i]
-            # Product of parity factors over all other irrep copies (including Ey when k_i == Ex)
-            p_rest_p = jnp.asarray(1.0 + 0.0j, dtype=cdtype)
-            for k_j in range(n_blks):
-                if k_j == k_i:
-                    if mult_k == 2.0:
-                        p_rest_p = p_rest_p * p_plus_list[k_j]
-                else:
-                    pj = p_plus_list[k_j]
-                    p_rest_p = p_rest_p * (pj * pj if self.multiplicities[k_j] == 2.0 else pj)
-
-            if self.fixed_parity is not None:
-                phase = jnp.asarray(1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=cdtype)
-                rP_k = phase * p_rest_p * rP_plus_list[k_i]
-            else:
-                p_rest_m = jnp.conj(p_rest_p)
-                rP_k = (
-                    0.5 * (1.0 + 1j) * p_rest_p * rP_plus_list[k_i]
-                    + 0.5 * (1.0 - 1j) * p_rest_m * rP_minus_list[k_i]
-                )
-
-            cy_k = 0.25 * jnp.real(-jnp.diagonal(rP_k[mk:, :mk]) + jnp.diagonal(rP_k[:mk, mk:]))
-            cz_k = 0.25 * s * jnp.real(jnp.diagonal(rP_k[mk:, mk:]) - jnp.diagonal(rP_k[:mk, :mk]))
-            cy_orb = cy_orb.at[oid_k].add(mult_k * cy_k)
-            cz_orb = cz_orb.at[oid_k].add(mult_k * cz_k)
-
-        chi_x = cx_orb / self.w_orb
-        chi_y = cy_orb / self.w_orb
-        chi_z = cz_orb / self.w_orb
-        chi = chi_x + chi_y + chi_z
-        return SpinCorrelations(
-            chi_x=chi_x,
-            chi_y=chi_y,
-            chi_z=chi_z,
-            chi=chi,
-            sum_chi=jnp.sum(self.w_orb * chi),
-        )
+        twists = [_twisted_tables(G) for G in state.blocks]
+        components = []
+        for k, (_, plus, _, minus) in enumerate(twists):
+            # Twist of all other irrep copies, among them the second copy of `Ex` for `Ex` itself.
+            others = math.prod(
+                p ** (int(mult) - (j == k))
+                for j, (mult, (p, *_)) in enumerate(zip(multiplicities, twists, strict=True))
+            )
+            table = self.unitary.global_parity(others * plus, jnp.conj(others) * minus)
+            components.append(_parity_spin_yz(table, s))
+        chi_y, chi_z = map(self._orbit_average, zip(*components))
+        return SpinCorrelations.from_components(chi_x, chi_y, chi_z, weights=self.w_orb)
 
 
 # ---------------------------------------------------------------------------
@@ -779,18 +626,10 @@ def d4_bcs_parity_seeds(
         )[0]
         for k_i in range(1, len(geom.h_blocks))
     )
-    return (
-        D4BlockFermionState(
-            blocks=(G_A1_even, *G_others),
-            irrep_names=geom.irrep_names,
-            multiplicities=geom.multiplicities,
-        ),
-        D4BlockFermionState(
-            blocks=(G_A1_odd, *G_others),
-            irrep_names=geom.irrep_names,
-            multiplicities=geom.multiplicities,
-        ),
+    doublet = D4BlockFermionState(
+        (G_A1_even, *G_others), geom.irrep_names, geom.multiplicities
     )
+    return doublet, replace(doublet, blocks=(G_A1_odd, *G_others))
 
 
 def solve_d4_ground(

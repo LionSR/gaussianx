@@ -42,7 +42,7 @@ from ..operator.terms import OperatorSum, local_spin_word
 from .mpo_builder import _require_quimb, build_mpo
 from .observables import MPSTransfer
 from .quimb_backend import solve_dmrg2
-from .sites import BosonSite, SpinSite
+from .sites import BosonSite, SpinSite, _site_ops
 
 _SX_C, _SY_C, _SZ_C = su2.spin_matrices_np(0.5, pauli=True)[:3]
 _SX = _SX_C.real.copy()
@@ -193,13 +193,13 @@ def build_dicke_ising_spin_boson_mpo(
     if N < 1:
         raise ValueError(f"n_sites must be >= 1, got {n_sites}.")
     boson = BosonSite(int(n_max))
-    x = np.asarray(boson.op("x"))
+    x, n = _site_ops(boson, "x", "n")
     # The coupling word carries both factors in one array: sigma^x is zero-padded to the boson dimension.
     sx = np.zeros_like(x)
     sx[:2, :2] = _SX
     with jax.enable_x64():
         words = [
-            local_spin_word([[0]], [[float(omega) * np.asarray(boson.op("n"))]], [1.0]),
+            local_spin_word([[0]], [[float(omega) * n]], [1.0]),
             local_spin_word(
                 np.stack([np.zeros(N, dtype=np.int64), 1 + np.arange(N)], axis=1),
                 np.broadcast_to(np.stack([x, sx]), (N, 2, *x.shape)),

@@ -43,52 +43,18 @@ from ..vqs.slater import SpinSlater
 from .mpo_builder import normalize_site_order, product_state_mps
 from .sites import _SPINFUL_OPS, _SPINLESS_OPS
 
-# ---------------------------------------------------------------------------
-# Precomputed exact local two-site fermionic hopping generators (float64)
-# ---------------------------------------------------------------------------
 
-# Spinless (4, 4) hopping operator T = c_j^dag c_{j+1} = (c_dag F)_j \otimes c_{j+1}
-_SL_T = np.kron(_SPINLESS_OPS["c_dag_F"], _SPINLESS_OPS["c"]).astype(np.float64)
-_SL_T_DAG = _SL_T.T.copy()
-_SL_PROJ = (_SL_T @ _SL_T_DAG + _SL_T_DAG @ _SL_T).astype(np.float64)
-_SL_I4 = np.eye(4, dtype=np.float64)
-
-# Spinful (16, 16) hopping operators T_sigma = c_{j,sigma}^dag c_{j+1,sigma}
-# = (c_sigma^dag F)_j \otimes c_{sigma, j+1}
-_SF_T_UP = np.kron(_SPINFUL_OPS["c_up_dag_F"], _SPINFUL_OPS["c_up"]).astype(np.float64)
-_SF_T_UP_DAG = _SF_T_UP.T.copy()
-_SF_PROJ_UP = (_SF_T_UP @ _SF_T_UP_DAG + _SF_T_UP_DAG @ _SF_T_UP).astype(np.float64)
-
-_SF_T_DN = np.kron(_SPINFUL_OPS["c_dn_dag_F"], _SPINFUL_OPS["c_dn"]).astype(np.float64)
-_SF_T_DN_DAG = _SF_T_DN.T.copy()
-_SF_PROJ_DN = (_SF_T_DN @ _SF_T_DN_DAG + _SF_T_DN_DAG @ _SF_T_DN).astype(np.float64)
-_SF_I16 = np.eye(16, dtype=np.float64)
+def _hop(ops: dict[str, np.ndarray], c: str) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return $T = c_j^\dagger c_{j+1}$ on two neighboring sites and $T T^\dagger + T^\dagger T$."""
+    T = np.kron(ops[f"{c}_dag_F"], ops[c]).astype(np.float64)
+    return T, T @ T.T + T.T @ T
 
 
-def _exact_fermionic_givens_matrix(
-    T: np.ndarray,
-    T_dag: np.ndarray,
-    proj: np.ndarray,
-    eye: np.ndarray,
-    theta: float,
-    phi: float,
-    *,
-    force_complex: bool = False,
-) -> np.ndarray:
-    r"""Evaluate $\exp\!\bigl(i\theta (e^{i\phi} T + e^{-i\phi} T^\dagger)\bigr)$ in closed form.
-
-    Because $T^2 = (T^\dagger)^2 = 0$, the anti-Hermitian generator
-    $X = i (e^{i\phi} T + e^{-i\phi} T^\dagger)$ satisfies $X^2 = -P$ and
-    $X^3 = -X$ where $P = T T^\dagger + T^\dagger T$ is an orthogonal projector,
-    yielding the exact identity $\exp(\theta X) = I + (\cos\theta - 1) P + \sin\theta X$.
-    """
-    c = math.cos(theta)
-    s = math.sin(theta)
-    z = 1j * complex(math.cos(phi), math.sin(phi))  # i * exp(i * phi)
-    if not force_complex and abs(z.imag) < 1e-13:
-        zr = float(z.real)
-        return eye + (c - 1.0) * proj + (s * zr) * (T - T_dag)
-    return eye.astype(np.complex128) + (c - 1.0) * proj + s * (z * T - np.conj(z) * T_dag)
+_HOPS = {
+    "spinless": _hop(_SPINLESS_OPS, "c"),
+    "up": _hop(_SPINFUL_OPS, "c_up"),
+    "dn": _hop(_SPINFUL_OPS, "c_dn"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,39 +250,20 @@ def correlation_matrix_to_givens_circuit(
 # ---------------------------------------------------------------------------
 
 
-def _gate_matrix_2site_np(g: GivensGate, spin: str, *, force_complex: bool) -> np.ndarray:
-    """Return `(d^2, d^2)` exact fermionic two-site Givens unitary matrix for `quimb.gate_split`."""
-    if spin == "spinless":
-        return _exact_fermionic_givens_matrix(
-            _SL_T, _SL_T_DAG, _SL_PROJ, _SL_I4, g.theta, g.phi, force_complex=force_complex
-        )
-    if spin == "up":
-        return _exact_fermionic_givens_matrix(
-            _SF_T_UP,
-            _SF_T_UP_DAG,
-            _SF_PROJ_UP,
-            _SF_I16,
-            g.theta,
-            g.phi,
-            force_complex=force_complex,
-        )
-    if spin == "dn":
-        return _exact_fermionic_givens_matrix(
-            _SF_T_DN,
-            _SF_T_DN_DAG,
-            _SF_PROJ_DN,
-            _SF_I16,
-            g.theta,
-            g.phi,
-            force_complex=force_complex,
-        )
-    g_up = _exact_fermionic_givens_matrix(
-        _SF_T_UP, _SF_T_UP_DAG, _SF_PROJ_UP, _SF_I16, g.theta, g.phi, force_complex=force_complex
-    )
-    g_dn = _exact_fermionic_givens_matrix(
-        _SF_T_DN, _SF_T_DN_DAG, _SF_PROJ_DN, _SF_I16, g.theta, g.phi, force_complex=force_complex
-    )
-    return g_up @ g_dn
+def _gate_matrix(g: GivensGate, spin: str, *, force_complex: bool) -> np.ndarray:
+    r"""Return the unitary of `g` on two neighboring sites for `"spinless"`, `"up"`, `"dn"` or `"both"`.
+
+    Because $T^2 = (T^\dagger)^2 = 0$, the anti-Hermitian generator
+    $X = i (e^{i\phi} T + e^{-i\phi} T^\dagger)$ satisfies $X^2 = -P$ and
+    $X^3 = -X$ where $P = T T^\dagger + T^\dagger T$ is an orthogonal projector,
+    yielding the exact identity $\exp(\theta X) = I + (\cos\theta - 1) P + \sin\theta X$.
+    """
+    if spin == "both":
+        up, dn = (_gate_matrix(g, s, force_complex=force_complex) for s in ("up", "dn"))
+        return up @ dn
+    T, P = _HOPS[spin]
+    U = g.matrix_2x2(force_complex=force_complex)
+    return np.eye(len(T)) + (U[0, 0] - 1.0) * P + U[0, 1] * T + U[1, 0] * T.T
 
 
 def apply_givens_circuit_to_mps(
@@ -337,13 +284,9 @@ def apply_givens_circuit_to_mps(
     N = psi.L
     gate_list = list(gates)
 
-    if spin == "spinless":
-        expected_d = 2
-    elif spin in ("up", "dn", "both"):
-        expected_d = 4
-    else:
+    if spin not in ("spinless", "up", "dn", "both"):
         raise ValueError(f"spin must be 'spinless', 'up', 'dn', or 'both', got {spin!r}.")
-
+    expected_d = 2 if spin == "spinless" else 4
     phys_dims = tuple(int(psi.phys_dim(i)) for i in range(N))
     if any(d != expected_d for d in phys_dims):
         raise ValueError(
@@ -351,51 +294,34 @@ def apply_givens_circuit_to_mps(
             f"got {phys_dims}."
         )
 
-    if not gate_list:
-        if N > 1:
-            psi.canonicalize(0, inplace=True)
-        nrm = float(np.real(psi.norm()))
-        if nrm > 0.0:
-            psi[0].modify(data=psi[0].data / nrm)
-        return psi
-
     need_cplx = any(np.iscomplexobj(t.data) for t in psi.tensors) or any(
         not g.is_real() for g in gate_list
     )
     if need_cplx:
         psi.astype_("complex128")
 
-    cutoff_sq = float(cutoff) * float(cutoff) if cutoff > 0.0 else 0.0
     cur_orthog: Any = "calc"
-    n_gates = len(gate_list)
-
     for idx, g in enumerate(gate_list):
         k = int(g.site)
         if not (0 <= k < N - 1):
             raise ValueError(f"GivensGate site {k} out of range 0..{N - 2}.")
 
         psi.canonize((k, k + 1), cur_orthog=cur_orthog)
-        G_mat = _gate_matrix_2site_np(g, spin, force_complex=need_cplx)
-
-        absorb = "right"
-        if idx + 1 < n_gates and gate_list[idx + 1].site < k:
-            absorb = "left"
-
+        moves_left = idx + 1 < len(gate_list) and gate_list[idx + 1].site < k
+        absorb = "left" if moves_left else "right"
         psi.gate_split(
-            G_mat,
+            _gate_matrix(g, spin, force_complex=need_cplx),
             (k, k + 1),
             inplace=True,
             max_bond=int(max_bond),
-            cutoff=cutoff_sq,
+            cutoff=max(float(cutoff), 0.0) ** 2,
             cutoff_mode="rsum2",
             absorb=absorb,
         )
         cur_orthog = k + 1 if absorb == "right" else k
 
     psi.canonize(0, cur_orthog=cur_orthog)
-    nrm = float(np.real(psi.norm()))
-    if nrm > 0.0:
-        psi[0].modify(data=psi[0].data / nrm)
+    psi.normalize(insert=0)
     return psi
 
 
@@ -412,15 +338,10 @@ def _orbitals_to_correlation(U: Array | np.ndarray) -> np.ndarray:
     L, n_occ = U_np.shape
     if n_occ > L:
         raise ValueError(f"Orbital count N_f={n_occ} exceeds mode count L={L}.")
-    is_cplx = bool(np.iscomplexobj(U_np) and float(np.max(np.abs(np.imag(U_np)))) > 1e-14)
-    if n_occ == 0:
-        return np.zeros((L, L), dtype=np.float64)
-    U_arr = U_np.astype(np.complex128 if is_cplx else np.float64)
-    gram = U_arr.conj().T @ U_arr
-    if float(np.max(np.abs(gram - np.eye(n_occ)))) > 1e-10:
-        U_arr, _ = np.linalg.qr(U_arr, mode="reduced")
-    C = U_arr.conj() @ U_arr.T
-    return 0.5 * (C + C.conj().T)
+    U_np = U_np.astype(np.result_type(U_np, np.float64))
+    if not np.allclose(U_np.conj().T @ U_np, np.eye(n_occ), rtol=0.0, atol=1e-10):
+        U_np, _ = np.linalg.qr(U_np)
+    return U_np.conj() @ U_np.T
 
 
 def _extract_spinless_correlation(
@@ -435,13 +356,13 @@ def _extract_spinless_correlation(
         F = np.asarray(orbitals_or_state.pairing_matrix)
         if F.size > 0 and float(np.max(np.abs(F))) > 1e-8:
             raise ValueError(
-                "slater_to_mps requires a number-conserving FermionGaussian with zero pairing "
+                "The conversion to an MPS requires a FermionGaussian with zero pairing "
                 f"(max |<c c>| = {float(np.max(np.abs(F))):.3e})."
             )
         C = np.asarray(orbitals_or_state.density_matrix)
         if float(np.max(np.abs(C @ C - C))) > 1e-5:
             raise ValueError(
-                "slater_to_mps requires a pure FermionGaussian (C^2 == C); "
+                "The conversion to an MPS requires a pure FermionGaussian (C^2 == C); "
                 f"got max |C^2 - C| = {float(np.max(np.abs(C @ C - C))):.3e}."
             )
         return C
@@ -483,28 +404,17 @@ def slater_to_mps(
     """
     C = _extract_spinless_correlation(orbitals_or_state, is_correlation=is_correlation)
     L = int(C.shape[0])
-    order = normalize_site_order(L, site_order)
-    if order != tuple(range(L)):
-        idx = np.asarray(order, dtype=np.int64)
-        C = C[np.ix_(idx, idx)]
-
-    occupations, gates = correlation_matrix_to_givens_circuit(C, tol=tol, max_block=max_block)
-    is_cplx = any(not g.is_real() for g in gates)
-    np_dtype = np.complex128 if is_cplx else np.float64
-
-    prod = product_state_mps([2] * L, occupations, dtype=np_dtype)
+    order = np.asarray(normalize_site_order(L, site_order))
+    occupations, gates = correlation_matrix_to_givens_circuit(
+        C[np.ix_(order, order)], tol=tol, max_block=max_block
+    )
     return apply_givens_circuit_to_mps(
-        prod,
-        list(reversed(gates)),
-        spin="spinless",
-        max_bond=max_bond,
-        cutoff=cutoff,
+        product_state_mps([2] * L, occupations), gates[::-1], max_bond=max_bond, cutoff=cutoff
     )
 
 
 def spin_slater_to_mps(
-    down_or_state: SpinSlater | FermionGaussian | tuple[Array, Array] | Array | np.ndarray,
-    up: Array | np.ndarray | None = None,
+    state: SpinSlater | FermionGaussian | tuple[Array | np.ndarray, Array | np.ndarray],
     *,
     max_bond: int = 128,
     cutoff: float = 1e-12,
@@ -517,51 +427,26 @@ def spin_slater_to_mps(
     Accepts:
 
     - a `gaussianx.vqs.SpinSlater(down=U_dn, up=U_up)`
-    - a pair `(U_dn, U_up)` (or `(C_dn, C_up)`) passed as two arguments or a 2-tuple
+    - a pair `(U_dn, U_up)` or `(C_dn, C_up)`
     - a spinful pure number-conserving `gaussianx.vqs.FermionGaussian` in
       gaussianx down-then-up block order (`0..L-1` down, `L..2L-1` up) with zero pairing.
     """
-    if isinstance(down_or_state, SpinSlater):
-        if up is not None:
-            raise ValueError("Do not pass `up` when `down_or_state` is a SpinSlater.")
-        C_dn = _orbitals_to_correlation(down_or_state.down)
-        C_up = _orbitals_to_correlation(down_or_state.up)
-    elif isinstance(down_or_state, FermionGaussian):
-        if up is not None:
-            raise ValueError("Do not pass `up` when `down_or_state` is a FermionGaussian.")
-        F = np.asarray(down_or_state.pairing_matrix)
-        if F.size > 0 and float(np.max(np.abs(F))) > 1e-8:
-            raise ValueError(
-                "spin_slater_to_mps requires zero pairing "
-                f"(max |<c c>| = {float(np.max(np.abs(F))):.3e})."
-            )
-        C_full = np.asarray(down_or_state.density_matrix)
-        n2 = int(C_full.shape[0])
-        if n2 % 2 != 0:
-            raise ValueError(f"Spinful FermionGaussian must have even mode count, got {n2}.")
-        L = n2 // 2
-        cross = max(
-            float(np.max(np.abs(C_full[:L, L:]))),
-            float(np.max(np.abs(C_full[L:, :L]))),
-        )
-        if cross > 1e-8:
+    if isinstance(state, SpinSlater):
+        C_dn, C_up = _orbitals_to_correlation(state.down), _orbitals_to_correlation(state.up)
+    elif isinstance(state, FermionGaussian):
+        C = _extract_spinless_correlation(state)
+        if len(C) % 2 != 0:
+            raise ValueError(f"Spinful FermionGaussian must have even mode count, got {len(C)}.")
+        L = len(C) // 2
+        mixing = float(np.max(np.abs(C[:L, L:])))
+        if mixing > 1e-8:
             raise ValueError(
                 "spin_slater_to_mps requires spin-diagonal FermionGaussian "
-                f"(max spin-mixing |C_du| = {cross:.3e})."
+                f"(max spin-mixing |C_du| = {mixing:.3e})."
             )
-        C_dn = C_full[:L, :L]
-        C_up = C_full[L:, L:]
-        if (
-            float(np.max(np.abs(C_dn @ C_dn - C_dn))) > 1e-5
-            or float(np.max(np.abs(C_up @ C_up - C_up))) > 1e-5
-        ):
-            raise ValueError("spin_slater_to_mps requires a pure FermionGaussian (C^2 == C).")
-    elif up is None and isinstance(down_or_state, tuple) and len(down_or_state) == 2:
-        C_dn = _extract_spinless_correlation(down_or_state[0])
-        C_up = _extract_spinless_correlation(down_or_state[1])
-    elif up is not None:
-        C_dn = _extract_spinless_correlation(down_or_state)
-        C_up = _extract_spinless_correlation(up)
+        C_dn, C_up = C[:L, :L], C[L:, L:]
+    elif isinstance(state, tuple) and len(state) == 2:
+        C_dn, C_up = (_extract_spinless_correlation(matrix) for matrix in state)
     else:
         raise TypeError(
             "spin_slater_to_mps expects a SpinSlater, a spinful FermionGaussian, "
@@ -571,49 +456,21 @@ def spin_slater_to_mps(
     L = int(C_dn.shape[0])
     if C_up.shape != (L, L):
         raise ValueError(f"Down/up site count mismatch: {C_dn.shape} vs {C_up.shape}.")
+    order = np.asarray(normalize_site_order(L, site_order))
+    C_dn, C_up = C_dn[np.ix_(order, order)], C_up[np.ix_(order, order)]
 
-    order = normalize_site_order(L, site_order)
-    if order != tuple(range(L)):
-        idx = np.asarray(order, dtype=np.int64)
-        C_dn = C_dn[np.ix_(idx, idx)]
-        C_up = C_up[np.ix_(idx, idx)]
-
-    su2_same = bool(np.allclose(C_dn, C_up, atol=1e-13, rtol=0.0))
-    if su2_same:
-        occ_s, gates_s = correlation_matrix_to_givens_circuit(C_up, tol=tol, max_block=max_block)
-        is_cplx = any(not g.is_real() for g in gates_s)
-        np_dtype = np.complex128 if is_cplx else np.float64
-        # Basis order: |0>=0, |up>=1, |dn>=2, |up dn>=3 -> s = occ_up + 2 * occ_dn
-        occ_codes = [3 if n == 1 else 0 for n in occ_s]
-        prod = product_state_mps([4] * L, occ_codes, dtype=np_dtype)
-        return apply_givens_circuit_to_mps(
-            prod,
-            list(reversed(gates_s)),
-            spin="both",
-            max_bond=max_bond,
-            cutoff=cutoff,
-        )
-
-    occ_dn, gates_dn = correlation_matrix_to_givens_circuit(C_dn, tol=tol, max_block=max_block)
     occ_up, gates_up = correlation_matrix_to_givens_circuit(C_up, tol=tol, max_block=max_block)
-    is_cplx = any(not g.is_real() for g in gates_dn) or any(not g.is_real() for g in gates_up)
-    np_dtype = np.complex128 if is_cplx else np.float64
-    occ_codes = [int(nu) + 2 * int(nd) for nd, nu in zip(occ_dn, occ_up, strict=True)]
-    prod = product_state_mps([4] * L, occ_codes, dtype=np_dtype)
-    mps_up = apply_givens_circuit_to_mps(
-        prod,
-        list(reversed(gates_up)),
-        spin="up",
-        max_bond=max_bond,
-        cutoff=cutoff,
-    )
-    return apply_givens_circuit_to_mps(
-        mps_up,
-        list(reversed(gates_dn)),
-        spin="dn",
-        max_bond=max_bond,
-        cutoff=cutoff,
-    )
+    if np.allclose(C_dn, C_up, atol=1e-13, rtol=0.0):
+        occ_dn, layers = occ_up, [("both", gates_up)]
+    else:
+        occ_dn, gates_dn = correlation_matrix_to_givens_circuit(C_dn, tol=tol, max_block=max_block)
+        layers = [("up", gates_up), ("dn", gates_dn)]
+
+    # Basis order: |0>=0, |up>=1, |dn>=2, |up dn>=3
+    mps = product_state_mps([4] * L, [up + 2 * dn for up, dn in zip(occ_up, occ_dn, strict=True)])
+    for spin, gates in layers:
+        mps = apply_givens_circuit_to_mps(mps, gates[::-1], spin=spin, max_bond=max_bond, cutoff=cutoff)
+    return mps
 
 
 __all__ = [

@@ -12,7 +12,6 @@ from numpy.testing import assert_allclose
 from gaussianx import operator, vqs
 from gaussianx.gaussian import canonical, fock_slater
 from gaussianx.observable.fock_estimators import (
-    UNSUPPORTED_DERIVATIVE_REGIMES,
     FockSamples,
     enumerate_fock_support,
     fock_collapsed_kernel_force,
@@ -331,7 +330,7 @@ def test_criterion2_off_support_tangent_direction_caught_by_qualification():
 
 
 # ---------------------------------------------------------------------------
-# Criterion 3: Independent lift Gram, gauge invariance, unsupported regimes & strict gate
+# Criterion 3: Independent lift Gram, gauge invariance & strict gate
 # ---------------------------------------------------------------------------
 
 
@@ -395,7 +394,7 @@ def test_hilbert_schmidt_gram_from_two_sample_copies():
 
 @pytest.mark.slow
 def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
-    """qualify_node_support passes regular supports, documents unsupported regimes, and strictly blocks unqualified cases."""
+    """qualify_node_support passes regular supports and strictly blocks unqualified cases."""
     rng = np.random.default_rng(1860)
     L, n_dn, n_up = 2, 1, 1
     H = operator.Hubbard(jnp.array([[0.0, -1.0], [-1.0, 0.0]], dtype=jnp.float64), 3.0)
@@ -447,4 +446,3 @@ def test_criterion3_qualification_passes_regular_and_stops_on_unqualified():
     assert report_can_ok.force_abs_diff < 1e-12
     assert report_can_ok.missing_tangent_directions == 0
     assert not report_can_ok.has_moving_node and report_can_ok.reasons == ()
-    assert report_can_ok.unsupported_regimes == UNSUPPORTED_DERIVATIVE_REGIMES

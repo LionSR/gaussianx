@@ -18,6 +18,25 @@ class SpinCorrelations(NamedTuple):
     chi: Array
     sum_chi: Array
 
+    @classmethod
+    def from_components(
+        cls, chi_x: Array, chi_y: Array, chi_z: Array, *, weights: float | Array = 1.0
+    ) -> "SpinCorrelations":
+        """Add the total and its sum over the lattice, where entry $l$ stands for `weights[l]` sites."""
+        chi = chi_x + chi_y + chi_z
+        return cls(chi_x, chi_y, chi_z, chi, jnp.sum(weights * chi))
+
+
+def _parity_spin_yz(table: Array, sign: Array) -> tuple[Array, Array]:
+    r"""Components $\chi^y_l$ and $\chi^z_l$ from $\langle P c_a^\dagger c_b \rangle$ in $(\downarrow, \uparrow)$ order.
+
+    `sign` is the conserved impurity sign that the decoupling unitary leaves in $\sigma^z_{\mathrm{imp}}$.
+    """
+    L = table.shape[-1] // 2
+    chi_y = 0.25 * jnp.real(jnp.diagonal(table[:L, L:]) - jnp.diagonal(table[L:, :L]))
+    chi_z = 0.25 * sign * jnp.real(jnp.diagonal(table[L:, L:]) - jnp.diagonal(table[:L, :L]))
+    return chi_y, chi_z
+
 
 class LeadProfiles(NamedTuple):
     r"""Site-resolved density $n_j$, spin magnetization $s_j^z$, lead occupations $(N_L, N_R)$, and bond currents."""

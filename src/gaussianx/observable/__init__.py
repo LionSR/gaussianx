@@ -31,7 +31,6 @@ from .entanglement import (
     symplectic_lyapunov_spectrum,
 )
 from .fock_estimators import (
-    UNSUPPORTED_DERIVATIVE_REGIMES,
     CollapsedKernelForceResult,
     ConnectedKetForceResult,
     CovarianceForceResult,
@@ -68,12 +67,10 @@ from .pairing import (
 )
 from .purification import (
     boson_canonical_purification,
-    boson_gaussian_complexity,
     boson_gaussian_entropy,
     eop_analytical_bounds_boson,
     eop_analytical_bounds_fermion,
     fermion_canonical_purification,
-    fermion_gaussian_complexity,
     gaussian_cop_boson,
     gaussian_cop_fermion,
     gaussian_eop_boson,
@@ -106,11 +103,9 @@ __all__ = [
     "PairingWitnessResult",
     "SubsystemLyapunovRate",
     "SymplecticLyapunovSpectrum",
-    "UNSUPPORTED_DERIVATIVE_REGIMES",
     "bath_natural_orbitals",
     "boson_canonical_purification",
     "boson_fda",
-    "boson_gaussian_complexity",
     "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
     "boson_mode_renyi_entropy_from_log_nu",
@@ -121,7 +116,6 @@ __all__ = [
     "eop_analytical_bounds_boson",
     "eop_analytical_bounds_fermion",
     "fermion_canonical_purification",
-    "fermion_gaussian_complexity",
     "fermion_fda",
     "fermion_rpa",
     "flow_susceptibility",

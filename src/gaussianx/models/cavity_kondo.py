@@ -68,12 +68,6 @@ def cavity_renormalized_frequency(
     return wc * jnp.sqrt(1.0 + 2.0 * eta_a * eta_a)
 
 
-def cavity_squeezing_parameter(eta: float | Array) -> Array:
-    r"""Bogoliubov squeezing parameter $r = \frac{1}{4}\ln(1 + 2\eta^2)$ diagonalizing $\hat{H}_{\mathrm{cav}} + \hat{A}^2$ (`2404.14148` Eqs. 6–8)."""
-    eta_a = jnp.asarray(eta)
-    return 0.25 * jnp.log(1.0 + 2.0 * eta_a * eta_a)
-
-
 def ad_length_scale(
     eta: float | Array,
     n_electrons: float | Array,
@@ -105,14 +99,6 @@ def cavity_nonlocal_coupling(
     m = jnp.asarray(mass, dtype=dtype)
     e2 = eta_d * eta_d
     return e2 / (m * ne * (1.0 + 2.0 * e2))
-
-
-def cavity_squeezed_photons(eta: float | Array) -> Array:
-    r"""Background diamagnetic squeezing photon number $N_{\mathrm{ph}}(0, g) = \frac{1}{4}\!\left(\frac{\omega_{\mathrm{c}}}{\Omega} + \frac{\Omega}{\omega_{\mathrm{c}}} - 2\right)$ (`2404.14148` Eq. 23)."""
-    eta_a = jnp.asarray(eta)
-    dtype = jnp.result_type(eta_a, 0.0)
-    ratio = jnp.sqrt(1.0 + 2.0 * eta_a.astype(dtype) ** 2)
-    return 0.25 * (ratio + 1.0 / ratio - 2.0)
 
 
 def kondo_induced_photons(
@@ -516,10 +502,7 @@ class CavityKondoHamiltonian:
         s = self.sigma_x_imp
         rho = Gf[n:, n:]
         chi_x = 0.25 * s * (rho[M:, :M] + rho[:M, M:])
-        cdtype = jnp.result_type(Gf, 1j)
-        all_idx = jnp.arange(n, dtype=jnp.int32)
-        rows_cd = fermion_twist.mode_majorana_rows(n, all_idx, dagger=True, dtype=cdtype)
-        rows_c = fermion_twist.mode_majorana_rows(n, all_idx, dagger=False, dtype=cdtype)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(n, jnp.result_type(Gf, 1j))
         _, rho_P = self.unitary.parity_moments_rows(Gf, rows_cd, rows_c)
         chi_y = 0.25 * (-rho_P[M:, :M] + rho_P[:M, M:])
         chi_z = 0.25 * s * (rho_P[M:, M:] - rho_P[:M, :M])
@@ -763,8 +746,6 @@ __all__ = [
     "ad_length_scale",
     "cavity_nonlocal_coupling",
     "cavity_renormalized_frequency",
-    "cavity_squeezed_photons",
-    "cavity_squeezing_parameter",
     "cumulative_kondo_screening",
     "extract_kondo_length_ratio",
     "extract_kondo_temperature",

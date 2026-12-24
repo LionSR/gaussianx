@@ -370,13 +370,13 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
         psi0 = jnp.asarray(mps0.to_dense().ravel(), dtype=jnp.complex128)
         E_init = mps_expect_mpo(mps0, H_mpo)
 
-        # Real-time quench: 4 steps dt=0.05 (also exercise krylov_dim keyword)
+        # Real-time quench: 4 steps dt=0.05
         dt = 0.05
         mps_rt = mps0
         psi_rt = psi0
         for _ in range(4):
             mps_rt = tdvp2_step(
-                mps_rt, H_mpo, dt, max_bond=64, cutoff=1e-13, krylov_dim=20, imag_time=False
+                mps_rt, H_mpo, dt, max_bond=64, cutoff=1e-13, krylov_m=20, imag_time=False
             )
             psi_rt = fock.expm_step(H_fock, psi_rt, dt, imag=True)
         np.testing.assert_allclose(
@@ -390,7 +390,7 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
         psi_it = psi0
         for _ in range(4):
             mps_it = tdvp2_step(
-                mps_it, H_mpo, dtau, max_bond=64, cutoff=1e-13, krylov_dim=20, imag_time=True
+                mps_it, H_mpo, dtau, max_bond=64, cutoff=1e-13, krylov_m=20, imag_time=True
             )
             psi_it = fock.expm_step(H_fock, psi_it, dtau, imag=False)
             psi_it = psi_it / jnp.linalg.norm(psi_it)
@@ -413,7 +413,7 @@ def test_tdvp2_real_and_imag_time_bose_hubbard_matches_fock():
         mps_het = product_state_mps(sites_het, [1, 0, 0, 1])
         psi_het = jnp.asarray(mps_het.to_dense().ravel(), dtype=jnp.complex128)
         for _ in range(3):
-            mps_het = tdvp2_step(mps_het, mpo_het, 0.04, max_bond=32, cutoff=1e-13, krylov_dim=18)
+            mps_het = tdvp2_step(mps_het, mpo_het, 0.04, max_bond=32, cutoff=1e-13, krylov_m=18)
             psi_het = fock.expm_step(H_het_fock, psi_het, 0.04, imag=True)
         np.testing.assert_allclose(
             np.asarray(mps_het.to_dense()).ravel(), np.asarray(psi_het), atol=1e-9
@@ -494,6 +494,7 @@ def test_slater_and_spin_slater_to_quimb_mps_matches_fock():
             ("su2_complex", True, 2, 2, True, None),
             ("polarized_real", False, 1, 3, False, None),
             ("polarized_complex", True, 1, 2, False, None),
+            ("one_spin_complex", True, 0, 2, False, None),
             ("snake_complex", True, 2, 2, False, snake_order_2d(2, 2)),
         ]
         for label, is_cplx, n_dn, n_up, same_orb, order in cases:

@@ -24,7 +24,6 @@ from collections.abc import Mapping, Sequence
 import math
 from typing import Any
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -40,7 +39,7 @@ from .mpo_builder import (
     build_effective_hubbard_mpo,
     normalize_site_order,
 )
-from .sites import LocalSite, SpinfulFermionSite
+from .sites import LocalSite, SpinfulFermionSite, _site_ops
 
 # Upper bound on the bytes held by the open left chains of one `MPSTransfer.pairs` block.
 _PAIR_BLOCK_BYTES = 1 << 28
@@ -49,18 +48,16 @@ _PAIR_BLOCK_BYTES = 1 << 28
 _FERMION_FLAVORS = {"spinful_fermion": ("_dn", "_up"), "spinless_fermion": ("",)}
 
 
-def extract_mps_arrays(
-    mps: Any, *, canonicalize_left_end: bool = False, normalize: bool = False
-) -> list[np.ndarray]:
-    """Extract `quimb` MPS site tensors in canonical `(chi_L, d_p, chi_R)` axis order without mutating `mps`."""
+def extract_mps_arrays(mps: Any, *, normalize: bool = False) -> list[np.ndarray]:
+    """Extract `quimb` MPS site tensors in canonical `(chi_L, d_p, chi_R)` axis order without mutating `mps`.
+
+    With `normalize`, the state is normalized and its orthogonality center moved to site 0.
+    """
     mps_c = mps.copy()
     N = mps_c.L
-    if canonicalize_left_end and N > 1:
-        mps_c.canonicalize(0, inplace=True)
     if normalize:
-        nrm = float(np.real(mps_c.norm()))
-        if nrm > 0.0:
-            mps_c[0].modify(data=mps_c[0].data / nrm)
+        mps_c.canonicalize(0, inplace=True)
+        mps_c.normalize(insert=0)
 
     arrays: list[np.ndarray] = []
     for p in range(N):
@@ -100,12 +97,6 @@ def extract_mpo_arrays(mpo: Any) -> list[np.ndarray]:
             arr = arr[:, None, :, :]
         arrays.append(arr)
     return arrays
-
-
-def _site_ops(site: LocalSite, *names: str) -> list[np.ndarray]:
-    """Return named operators of `site` as 64-bit NumPy matrices."""
-    with jax.enable_x64():
-        return [np.asarray(site.op(name)) for name in names]
 
 
 def _as_matrix(op: Any) -> np.ndarray:
@@ -172,7 +163,7 @@ class MPSTransfer:
     def from_mps(cls, mps: Any, *, ket: Any = None, background: Any = None) -> MPSTransfer:
         """Use `mps` canonicalized and normalized, or, with `ket`, both `quimb` MPS as given."""
         if ket is None:
-            arrays = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
+            arrays = extract_mps_arrays(mps, normalize=True)
             return cls(arrays, background=background)
         return cls(extract_mps_arrays(mps), extract_mps_arrays(ket), background=background)
 
@@ -371,16 +362,9 @@ def _symmetric(upper: np.ndarray, lower: np.ndarray, diag: np.ndarray) -> np.nda
 
 def mps_expect_mpo(mps: Any, mpo: Any) -> float:
     r"""Compute exact real expectation value $\langle\psi | H_{\mathrm{mpo}} | \psi\rangle / \langle\psi|\psi\rangle$."""
-    qtn = _require_quimb()
-    k = mps.copy()
-    nrm = float(np.real(k.norm()))
-    if nrm > 0.0:
-        k[0].modify(data=k[0].data / nrm)
-    if k.L == 1:
-        v = np.asarray(k.to_dense()).ravel()
-        H = np.asarray(mpo.to_dense())
-        return float(np.real(np.vdot(v, H @ v)))
-    return float(np.real(qtn.expec_TN_1D(k.H, mpo, k)))
+    ket = mps.copy()
+    ket.normalize(insert=0)
+    return float(np.real(_require_quimb().expec_TN_1D(ket.H, mpo, ket)))
 
 
 def mps_entanglement_entropy(mps: Any, bond: int) -> float:
@@ -389,12 +373,10 @@ def mps_entanglement_entropy(mps: Any, bond: int) -> float:
     b = int(bond)
     if not (0 <= b < N - 1):
         raise ValueError(f"bond must be in 0..{N - 2}, got {bond}.")
-    k = mps.copy()
-    nrm = float(np.real(k.norm()))
-    if nrm > 0.0:
-        k[0].modify(data=k[0].data / nrm)
+    ket = mps.copy()
+    ket.normalize(insert=0)
     # quimb.MatrixProductState.entropy(i) uses base-2 logarithms across left block of `i` sites.
-    return float(k.entropy(b + 1)) * math.log(2.0)
+    return float(ket.entropy(b + 1)) * math.log(2.0)
 
 
 def mps_expect_local(
@@ -512,7 +494,7 @@ def mps_moments(
     nn = _physical(nn, order)
     density = np.real(np.einsum("fii->i", one_rdm))
 
-    mom_zero_e = MatterMoments(
+    moments = MatterMoments(
         energy=jnp.asarray(0.0, dtype=jnp.float64),
         one_rdm_dn=jnp.asarray(one_rdm[0]),
         one_rdm_up=jnp.asarray(one_rdm[1]),
@@ -521,23 +503,14 @@ def mps_moments(
         nn_uu=jnp.asarray(nn[1, 1], dtype=jnp.float64),
         nn_du=jnp.asarray(nn[0, 1], dtype=jnp.float64),
     )
-
     if H_eff is None:
-        return mom_zero_e
-
-    has_omega = (
-        H_eff.peierls_omega is not None
-        and float(np.max(np.abs(np.asarray(H_eff.peierls_omega)))) > 1e-14
-    )
-    if not has_omega:
-        energy = H_eff.expect_from_moments(mom_zero_e)
-    else:
-        H_mpo = build_effective_hubbard_mpo(
-            H_eff, site_order=order, penalty=0.0, mpo_cutoff=mpo_cutoff
-        )
+        return moments
+    if H_eff.has_peierls_phases:
+        H_mpo = build_effective_hubbard_mpo(H_eff, site_order=order, mpo_cutoff=mpo_cutoff)
         energy = jnp.asarray(mps_expect_mpo(mps, H_mpo), dtype=jnp.float64)
-
-    return mom_zero_e._replace(energy=energy)
+    else:
+        energy = H_eff.expect_from_moments(moments)
+    return moments._replace(energy=energy)
 
 
 def mps_spin_correlations(
@@ -638,16 +611,9 @@ def mps_density_density_time_derivative(
     order = normalize_site_order(mps.L, site_order)
 
     mps_n = mps.copy()
-    nrm = float(np.real(mps_n.norm()))
-    if nrm > 0.0:
-        mps_n[0].modify(data=mps_n[0].data / nrm)
-
+    mps_n.normalize(insert=0)
     T_mpo = build_effective_hubbard_mpo(
-        H_eff,
-        site_order=order,
-        penalty=0.0,
-        mpo_cutoff=mpo_cutoff,
-        hopping_only=True,
+        H_eff, site_order=order, mpo_cutoff=mpo_cutoff, hopping_only=True
     )
     phi = T_mpo.apply(
         mps_n, compress=True, cutoff=min(mpo_cutoff, 1e-13), max_bond=apply_max_bond

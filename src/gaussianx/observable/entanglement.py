@@ -378,6 +378,14 @@ def _eval_slater_swap_purity(
     return num / denom
 
 
+def _subsystem_modes(indices: Sequence[int] | Array | np.ndarray, n_modes: int) -> tuple[int, ...]:
+    """Sorted distinct modes of a subsystem, checked to lie in `range(n_modes)`."""
+    modes = tuple(sorted({int(i) for i in np.asarray(indices).ravel()}))
+    if any(i < 0 or i >= n_modes for i in modes):
+        raise ValueError(f"The modes of a subsystem must lie in [0, {n_modes - 1}], got {modes}.")
+    return modes
+
+
 def gaussian_sum_renyi2_purity(
     state,
     subsystem_sites: Array | Sequence[int],
@@ -411,15 +419,11 @@ def gaussian_sum_renyi2_purity(
     n_total, rdtype, orbitals, c, w_bd, denom, pairs = _prep_slater_swap_state(
         state, caller="gaussian_sum_renyi2_purity"
     )
-    a_list = sorted({int(i) for i in np.asarray(subsystem_sites).ravel().tolist()})
-    if any(i < 0 or i >= n_total for i in a_list):
-        raise ValueError(
-            f"subsystem_sites entries must lie in [0, {n_total - 1}], got {a_list}."
-        )
-    if len(a_list) == 0 or len(a_list) == n_total:
+    modes = _subsystem_modes(subsystem_sites, n_total)
+    if len(modes) in (0, n_total):
         return jnp.ones((), dtype=rdtype)
 
-    mask_a = jnp.zeros((n_total,), dtype=bool).at[jnp.asarray(a_list, dtype=jnp.int32)].set(True)
+    mask_a = jnp.zeros((n_total,), dtype=bool).at[jnp.asarray(modes)].set(True)
     return _eval_slater_swap_purity(orbitals, c, w_bd, denom, pairs, mask_a)
 
 
@@ -972,11 +976,7 @@ def subsystem_lyapunov_rate(
     scale = fermions.entropy_unit_scale(units)
     K_np = _check_generator(K)
     n_modes = K_np.shape[0] // 2
-    sub_list = tuple(sorted({int(i) for i in np.asarray(subsystem_indices).ravel().tolist()}))
-    if any(i < 0 or i >= n_modes for i in sub_list):
-        raise ValueError(
-            f"subsystem_indices entries must lie in [0, {n_modes - 1}], got {sub_list}."
-        )
+    sub_list = _subsystem_modes(subsystem_indices, n_modes)
 
     spec, chains = _lyapunov_spectrum_and_chains(K_np, tol, cluster_tol)
     n_A = len(sub_list)
@@ -1203,11 +1203,7 @@ def boson_gaussian_entanglement_trajectory(
         raise ValueError(f"K shape {K_j.shape} does not match Gamma0 shape {G0.shape}.")
 
     n_modes = G0.shape[0] // 2
-    sub_list = tuple(sorted({int(i) for i in np.asarray(subsystem_indices).ravel().tolist()}))
-    if any(i < 0 or i >= n_modes for i in sub_list):
-        raise ValueError(
-            f"subsystem_indices entries must lie in [0, {n_modes - 1}], got {sub_list}."
-        )
+    sub_list = _subsystem_modes(subsystem_indices, n_modes)
 
     nA = len(sub_list)
     if nA == 0:

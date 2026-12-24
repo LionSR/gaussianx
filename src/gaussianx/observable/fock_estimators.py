@@ -39,7 +39,6 @@ Unsupported derivative regimes
    `fock_connected_ket_force` or full-support `fock_importance_force`.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 import itertools
 import math
@@ -60,18 +59,6 @@ from ..operator.fock_hubbard.sampling import (
 from ..operator.hubbard import Hubbard
 from ..transformations.fock_unitary import JointFockSample, canonical_minor
 from ..vqs.slater import CanonicalSpinSlater, SpinSlater
-
-UNSUPPORTED_DERIVATIVE_REGIMES: tuple[str, ...] = (
-    "fermix.slogdet / slater_fock_log_amplitude: unsupported for derivatives at exact singular matrices "
-    "(log|det M| = -inf diverges); use pfaffian.det_smooth or slater_fock_amplitude.",
-    "pfaffian.slogpf / thouless_slog_overlap: unsupported for derivatives at exact zero overlaps "
-    "(log|<F|G>| = -inf diverges); use pfaffian.pf or thouless_overlap.",
-    "log|psi(x)| / fock_covariance_force: unsupported at exact moving Fock nodes "
-    "(psi(x0)=0, d_theta psi(x0)!=0), where O_k = d_theta psi / psi diverges and Born sampling "
-    "misses the nodal force -2 Re[(d_theta psi(x0))* (H psi)(x0)]; use fock_connected_ket_force "
-    "or full-support fock_importance_force.",
-)
-
 
 # ---------------------------------------------------------------------------
 # Sample containers and helpers
@@ -186,7 +173,6 @@ class NodeQualificationReport:
     gram_rank_full: int | None
     nullspace_leakage: float | None
     missing_tangent_directions: int
-    unsupported_regimes: tuple[str, ...] = UNSUPPORTED_DERIVATIVE_REGIMES
 
 
 def _all_sector_indices(n_sites: int, n_occ: int) -> Array:
@@ -222,109 +208,170 @@ def enumerate_fock_support(
     return FockSamples(s_dn_idx=sd_full, s_up_idx=su_full, a_dn_idx=ad_full, a_up_idx=au_full)
 
 
-def _unpack_samples(samples) -> FockSamples:
-    """Normalize `JointFockSample`, `FockSamples`, tuples, or dicts into `FockSamples`."""
-    if isinstance(samples, FockSamples):
-        s_dn, s_up = samples.s_dn_idx, samples.s_up_idx
-        a_dn, a_up = samples.a_dn_idx, samples.a_up_idx
-        weights, log_prob = samples.weights, samples.log_prob
-    elif isinstance(samples, JointFockSample):
-        s_dn, s_up = samples.s_dn_idx, samples.s_up_idx
-        a_dn, a_up = samples.a_dn_idx, samples.a_up_idx
-        weights, log_prob = None, samples.log_prob
-    elif isinstance(samples, Mapping):
-        s_dn = samples["s_dn_idx"]
-        s_up = samples["s_up_idx"]
-        a_dn = samples.get("a_dn_idx")
-        a_up = samples.get("a_up_idx")
-        weights = samples.get("weights")
-        log_prob = samples.get("log_prob")
-    elif isinstance(samples, tuple) and len(samples) in (2, 4):
-        s_dn, s_up = samples[0], samples[1]
-        a_dn, a_up = (samples[2], samples[3]) if len(samples) == 4 else (None, None)
-        weights, log_prob = None, None
-    else:
+def _unpack_samples(samples: FockSamples | JointFockSample) -> FockSamples:
+    """Convert either container to `FockSamples` of arrays and check the shapes."""
+    if isinstance(samples, JointFockSample):
+        samples = FockSamples(
+            samples.s_dn_idx,
+            samples.s_up_idx,
+            samples.a_dn_idx,
+            samples.a_up_idx,
+            log_prob=samples.log_prob,
+        )
+    elif not isinstance(samples, FockSamples):
         raise TypeError(
-            "samples must be FockSamples, JointFockSample, a (s_dn, s_up[, a_dn, a_up]) tuple, "
-            f"or a mapping; got {type(samples).__name__}."
+            f"samples must be FockSamples or JointFockSample; got {type(samples).__name__}."
         )
 
-    s_dn_arr = jnp.asarray(s_dn, dtype=jnp.int32)
-    s_up_arr = jnp.asarray(s_up, dtype=jnp.int32)
-    if s_dn_arr.ndim != 2 or s_up_arr.ndim != 2 or s_dn_arr.shape[0] != s_up_arr.shape[0]:
-        raise ValueError(
-            f"Expected 2D s_dn_idx and s_up_idx with matching batch length, got {s_dn_arr.shape} and {s_up_arr.shape}."
-        )
-    if s_dn_arr.shape[0] == 0:
-        raise ValueError("samples must contain at least one configuration.")
-
-    a_dn_arr = None if a_dn is None else jnp.asarray(a_dn, dtype=jnp.int32)
-    a_up_arr = None if a_up is None else jnp.asarray(a_up, dtype=jnp.int32)
-    if (a_dn_arr is None) != (a_up_arr is None):
-        raise ValueError("a_dn_idx and a_up_idx must either both be provided or both be None.")
-    if a_dn_arr is not None:
-        if (
-            a_dn_arr.ndim != 2
-            or a_up_arr.ndim != 2
-            or a_dn_arr.shape[0] != s_dn_arr.shape[0]
-            or a_up_arr.shape[0] != s_dn_arr.shape[0]
-        ):
-            raise ValueError(
-                f"Eigenlabel arrays must be 2D matching sample count {s_dn_arr.shape[0]}, "
-                f"got {a_dn_arr.shape} and {a_up_arr.shape}."
-            )
-
-    w_arr = None if weights is None else jnp.asarray(weights)
-    if w_arr is not None and (w_arr.ndim != 1 or w_arr.shape[0] != s_dn_arr.shape[0]):
-        raise ValueError(
-            f"weights must have shape ({s_dn_arr.shape[0]},), got {w_arr.shape}."
-        )
-    lp_arr = None if log_prob is None else jnp.asarray(log_prob)
-    return FockSamples(
-        s_dn_idx=s_dn_arr,
-        s_up_idx=s_up_arr,
-        a_dn_idx=a_dn_arr,
-        a_up_idx=a_up_arr,
-        weights=w_arr,
-        log_prob=lp_arr,
+    s_dn, s_up, a_dn, a_up = (
+        None if x is None else jnp.asarray(x, dtype=jnp.int32) for x in samples[:4]
     )
+    if s_dn.ndim != 2 or s_up.ndim != 2 or s_dn.shape[0] != s_up.shape[0]:
+        raise ValueError(
+            "Expected 2D s_dn_idx and s_up_idx with matching batch length, "
+            f"got {s_dn.shape} and {s_up.shape}."
+        )
+    n = s_dn.shape[0]
+    if n == 0:
+        raise ValueError("samples must contain at least one configuration.")
+    if (a_dn is None) != (a_up is None):
+        raise ValueError("a_dn_idx and a_up_idx must either both be provided or both be None.")
+    if a_dn is not None and not (a_dn.ndim == a_up.ndim == 2 and a_dn.shape[0] == a_up.shape[0] == n):
+        raise ValueError(
+            f"Eigenlabel arrays must be 2D matching sample count {n}, "
+            f"got {a_dn.shape} and {a_up.shape}."
+        )
+    weights = None if samples.weights is None else jnp.asarray(samples.weights)
+    if weights is not None and weights.shape != (n,):
+        raise ValueError(f"weights must have shape ({n},), got {weights.shape}.")
+    return FockSamples(s_dn, s_up, a_dn, a_up, weights, samples.log_prob)
+
+
+def _require_labels(estimator: str, state, samples: FockSamples) -> None:
+    """Raise unless the samples of a canonical reference carry eigenlabels."""
+    if isinstance(unwrap_fock_state(state)[0], CanonicalSpinSlater) and samples.a_dn_idx is None:
+        raise ValueError(
+            f"{estimator} requires eigenlabels (a_dn_idx, a_up_idx) for CanonicalSpinSlater; "
+            "use fock_collapsed_kernel_force for eigenlabel-free physical samples."
+        )
+
+
+# ---------------------------------------------------------------------------
+# Weighted sums
+# ---------------------------------------------------------------------------
+
+
+def _support_weights(weights: Array | None, n: int, dtype) -> Array:
+    """Weights of a sum over a support, one per configuration unless given."""
+    return jnp.ones((n,), dtype=dtype) if weights is None else jnp.asarray(weights, dtype=dtype)
 
 
 def _normalized_weights(weights: Array | None, n: int, dtype) -> Array:
-    if weights is None:
-        return jnp.full((n,), 1.0 / n, dtype=dtype)
-    w = jnp.asarray(weights, dtype=dtype)
-    total = jnp.sum(w)
-    return w / total
+    w = _support_weights(weights, n, dtype)
+    return w / jnp.sum(w)
 
 
-def _canonical_label_log_prob(ref: CanonicalSpinSlater, a_dn: Array, a_up: Array) -> Array:
-    L = ref.n_sites
-    b_dn = fock_slater.indices_to_bits(a_dn, L).astype(ref.x_dn.dtype)
-    b_up = fock_slater.indices_to_bits(a_up, L).astype(ref.x_up.dtype)
-    lp_dn = -jnp.dot(b_dn, ref.x_dn) - canonical.canonical_log_partition(ref.x_dn, ref.n_dn)
-    lp_up = -jnp.dot(b_up, ref.x_up) - canonical.canonical_log_partition(ref.x_up, ref.n_up)
-    return lp_dn + lp_up
+def _support_energy_and_force(
+    w: Array, p: Array, eta: Array, dp: Array, deta: Array
+) -> tuple[Array, Array, Array]:
+    r"""Norm $Z = \sum_i w_i p_i$, energy $E = \sum_i w_i \eta_i / Z$, and gradient of $E$.
+
+    The gradient $\sum_i w_i (\partial \eta_i - E\,\partial p_i) / Z$ never divides by a single $p_i$.
+    """
+    Z = jnp.sum(w * p)
+    energy = jnp.sum(w * eta) / Z
+    return Z, energy, jnp.sum(w[:, None] * (deta - energy * dp), axis=0) / Z
 
 
-def _down_marginal_prob(ref: SpinSlater | CanonicalSpinSlater, d_idx: Array) -> Array:
+def _weighted_mean_and_variance(w: Array, samples: Array) -> tuple[Array, Array]:
+    """Mean and variance over the leading axis for normalized weights."""
+    mean = jnp.sum(w[:, None] * samples, axis=0)
+    return mean, jnp.sum(w[:, None] * (samples - mean) ** 2, axis=0)
+
+
+# ---------------------------------------------------------------------------
+# Per-sample amplitudes, densities, and their gradients in real coordinates
+# ---------------------------------------------------------------------------
+
+
+def _prepare_real_chart(params):
+    theta, restore = real_chart(params)
+    if not jnp.issubdtype(theta.dtype, jnp.floating):
+        theta = theta.astype(jnp.asarray(0.0).dtype)
+    return theta, restore
+
+
+def _values_and_gradients(fn, theta: Array) -> tuple[tuple[Array, ...], tuple[Array, ...]]:
+    r"""Values of the scalars `fn(theta)` and their gradients for a real vector `theta`.
+
+    Every scalar is differentiated on its own, so that its backward pass leaves out what the other
+    scalars need. The compiler merges the forward passes. A complex scalar takes the two cotangents
+    $1$ and $-i$, so it need not be holomorphic.
+    """
+    values = fn(theta)
+
+    def gradient(k: int) -> Array:
+        value, pullback = jax.vjp(lambda t: fn(t)[k], theta)
+        (slope,) = pullback(jnp.ones_like(value))
+        if jnp.iscomplexobj(value):
+            slope = slope + 1j * pullback(jnp.full_like(value, -1j))[0]
+        return slope
+
+    return values, tuple(gradient(k) for k in range(len(values)))
+
+
+def _label_log_prob(
+    ref: SpinSlater | CanonicalSpinSlater, a_dn: Array | None, a_up: Array | None
+) -> Array:
+    r"""Log-probability $\ln p_0(a)$ of the eigenlabels of a canonical reference, zero for a pure one."""
     if isinstance(ref, SpinSlater):
-        amp = fock_slater.slater_fock_amplitude(ref.down, d_idx)
-        return (amp.real * amp.real + amp.imag * amp.imag) if jnp.iscomplexobj(amp) else (amp * amp)
-    return canonical_minor(
-        ref.V_dn, ref.x_dn, ref.n_dn, d_idx, d_idx, d_idx.shape[:-1], ref.x_dn.dtype
-    ).real
+        return jnp.zeros((), dtype=ref.down.real.dtype)
+
+    def one_spin(x: Array, n: int, a: Array) -> Array:
+        bits = fock_slater.indices_to_bits(a, ref.n_sites).astype(x.dtype)
+        return -jnp.dot(bits, x) - canonical.canonical_log_partition(x, n)
+
+    return one_spin(ref.x_dn, ref.n_dn, a_dn) + one_spin(ref.x_up, ref.n_up, a_up)
 
 
-def _collapsed_Hrho_diag_one(
-    H: Hubbard,
-    state,
-    s_dn: Array,
-    s_up: Array,
-    *,
-    edges: Array | None = None,
+def _amplitudes_and_gradients(action, state_fn, theta: Array, restore, samples: FockSamples):
+    r"""Per-sample scalars `action(state, s_dn, s_up, a_dn, a_up)` and $\ln p_0(a)$, then their gradients."""
+
+    def one(*configuration):
+        def scalars(t):
+            state = state_fn(restore(t))
+            log_p = _label_log_prob(unwrap_fock_state(state)[0], *configuration[2:])
+            return (*action(state, *configuration), log_p)
+
+        return _values_and_gradients(scalars, theta)
+
+    return jax.vmap(one)(*samples[:4])
+
+
+def _amplitude(state, *configuration) -> tuple[Array]:
+    """One-element tuple with the amplitude, an `action` for `_amplitudes_and_gradients`."""
+    ref, U, *_ = unwrap_fock_state(state)
+    return (U.amplitude(ref, *configuration),)
+
+
+def _ket_densities(
+    psi: Array, Hpsi: Array, log_p: Array, dpsi: Array, dHpsi: Array, dlog_p: Array
+) -> tuple[Array, Array, Array, Array, Array]:
+    r"""Per-sample $p = p_0 |\psi|^2$, $\eta = p_0\,\mathrm{Re}(\psi^* H\psi)$, their gradients, and $p_0 |H\psi|^2$."""
+    p0 = jnp.exp(log_p)
+    square = jnp.abs(psi) ** 2
+    overlap = jnp.real(jnp.conj(psi) * Hpsi)
+    dsquare = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
+    doverlap = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
+    dp = p0[:, None] * (dsquare + square[:, None] * dlog_p)
+    deta = p0[:, None] * (doverlap + overlap[:, None] * dlog_p)
+    return p0 * square, p0 * overlap, dp, deta, p0 * jnp.abs(Hpsi) ** 2
+
+
+def _collapsed_densities(
+    H: Hubbard, state, s_dn: Array, s_up: Array, *, edges: Array | None
 ) -> tuple[Array, Array]:
-    r"""Division-free `(rho(s, s), <s | H rho | s>)` summing analytically over all eigenlabels."""
+    r"""Division-free $\rho(s, s)$ and $\langle s | H \rho | s \rangle$, summed analytically over all eigenlabels."""
     ref, U, L, n_dn, n_up = unwrap_fock_state(state)
     _, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
     E = int(edges_arr.shape[0])
@@ -361,219 +408,32 @@ def _collapsed_Hrho_diag_one(
     return rho_ss, Hrho_ss
 
 
-# ---------------------------------------------------------------------------
-# Exact reverse-mode scalar / pair differentiation w.r.t. real coordinates
-# ---------------------------------------------------------------------------
-
-
-def _value_and_grad_scalar_real_theta(fn, theta: Array) -> tuple[Array, Array]:
-    r"""Evaluate `(val, dval/dtheta)` for real 1D `theta` and scalar real or complex output.
-
-    Uses a single `jax.vjp` primal pass and exact real/imag cotangents
-    (`vjp(1+0j) + i * vjp(0-1j)`), avoiding holomorphic assumptions while
-    staying $O(1)$ in parameter count.
-    """
-    val, vjp_fn = jax.vjp(fn, theta)
-    if jnp.iscomplexobj(val):
-        one = jnp.asarray(1.0 + 0.0j, dtype=val.dtype)
-        neg_i = jnp.asarray(0.0 - 1.0j, dtype=val.dtype)
-        return val, vjp_fn(one)[0] + 1j * vjp_fn(neg_i)[0]
-    return val, vjp_fn(jnp.ones_like(val))[0]
-
-
-def _value_and_grad_pair_real_theta(fn, theta: Array) -> tuple[Array, Array, Array, Array]:
-    r"""Evaluate `(a, b, da/dtheta, db/dtheta)` from a single primal `jax.vjp` pass."""
-    (a, b), vjp_fn = jax.vjp(fn, theta)
-    za = jnp.zeros_like(a)
-    zb = jnp.zeros_like(b)
-    if jnp.iscomplexobj(a):
-        da = vjp_fn((jnp.asarray(1.0 + 0.0j, dtype=a.dtype), zb))[0] + 1j * vjp_fn(
-            (jnp.asarray(0.0 - 1.0j, dtype=a.dtype), zb)
-        )[0]
+def _down_marginal_densities(
+    H: Hubbard, state, d_bits: Array, d_idx: Array, *, stale_control: bool, edges: Array | None
+) -> tuple[Array, Array]:
+    r"""Marginal probability $p(d)$ of a spin-$\downarrow$ configuration and $p(d)$ times its energy."""
+    ref, *_ = unwrap_fock_state(state)
+    if isinstance(ref, SpinSlater):
+        p = jnp.abs(fock_slater.slater_fock_amplitude(ref.down, d_idx)) ** 2
     else:
-        da = vjp_fn((jnp.ones_like(a), zb))[0]
-    if jnp.iscomplexobj(b):
-        db = vjp_fn((za, jnp.asarray(1.0 + 0.0j, dtype=b.dtype)))[0] + 1j * vjp_fn(
-            (za, jnp.asarray(0.0 - 1.0j, dtype=b.dtype))
-        )[0]
-    else:
-        db = vjp_fn((za, jnp.ones_like(b)))[0]
-    return a, b, da, db
+        p = canonical_minor(
+            ref.V_dn, ref.x_dn, ref.n_dn, d_idx, d_idx, d_idx.shape[:-1], ref.x_dn.dtype
+        ).real
+    return p, p * down_marginal_energy(H, state, d_bits, stale_control=stale_control, edges=edges)
 
 
-def _prepare_real_chart(params):
-    theta, restore = real_chart(params)
-    if not jnp.issubdtype(theta.dtype, jnp.floating):
-        theta = theta.astype(jnp.asarray(0.0).dtype)
-    return theta, restore
+def _densities_and_gradients(densities, state_fn, theta: Array, restore, configurations):
+    r"""Per-sample `(p, eta) = densities(state, *configuration)` and the gradients of $p$ and $\mathrm{Re}\,\eta$."""
 
+    def one(*configuration):
+        def real_parts(t):
+            p, eta = densities(state_fn(restore(t)), *configuration)
+            return p, eta.real
 
-def _run_maybe_jit(fn, tracer_probe, *args):
-    """Run `fn(*args)` under `jax.jit` when called eagerly; directly inside any JAX transform."""
-    if any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves((tracer_probe, args))):
-        return fn(*args)
-    return jax.jit(fn)(*args)
+        _, gradients = _values_and_gradients(real_parts, theta)
+        return *densities(state_fn(restore(theta)), *configuration), *gradients
 
-
-def _state_amplitude(
-    state, sd: Array, su: Array, ad: Array | None = None, au: Array | None = None
-) -> Array:
-    ref, U, _, _, _ = unwrap_fock_state(state)
-    return U.amplitude(ref, sd, su, ad, au)
-
-
-def _state_collapsed_density(
-    state, sd1: Array, su1: Array, sd2: Array, su2: Array
-) -> Array:
-    ref, U, _, _, _ = unwrap_fock_state(state)
-    return U.collapsed_density_element(ref, sd1, su1, sd2, su2)
-
-
-def _eval_batch_psi_Hpsi_and_grads(
-    H: Hubbard,
-    state_fn,
-    theta: Array,
-    restore,
-    samp: FockSamples,
-    is_canonical: bool,
-    *,
-    stale_control: bool = False,
-    edges: Array | None = None,
-) -> tuple[Array, Array, Array, Array, Array | None, Array | None]:
-    """Division-free per-sample `(psi, Hpsi, dpsi, dHpsi, log_p0, dlog_p0)`."""
-    if is_canonical:
-
-        def _one_can(sd: Array, su: Array, ad: Array, au: Array):
-            psi, Hpsi, dpsi, dHpsi = _value_and_grad_pair_real_theta(
-                lambda th: hamiltonian_action(
-                    H,
-                    state_fn(restore(th)),
-                    sd,
-                    su,
-                    ad,
-                    au,
-                    stale_control=stale_control,
-                    edges=edges,
-                ),
-                theta,
-            )
-            lp0, dlp0 = _value_and_grad_scalar_real_theta(
-                lambda th: _canonical_label_log_prob(unwrap_fock_state(state_fn(restore(th)))[0], ad, au),
-                theta,
-            )
-            return psi, Hpsi, dpsi, dHpsi, lp0, dlp0
-
-        return jax.vmap(_one_can)(samp.s_dn_idx, samp.s_up_idx, samp.a_dn_idx, samp.a_up_idx)
-
-    def _one_pure(sd: Array, su: Array):
-        return _value_and_grad_pair_real_theta(
-            lambda th: hamiltonian_action(
-                H,
-                state_fn(restore(th)),
-                sd,
-                su,
-                stale_control=stale_control,
-                edges=edges,
-            ),
-            theta,
-        )
-
-    psi, Hpsi, dpsi, dHpsi = jax.vmap(_one_pure)(samp.s_dn_idx, samp.s_up_idx)
-    return psi, Hpsi, dpsi, dHpsi, None, None
-
-
-def _eval_batch_amp_and_grads(
-    state_fn,
-    theta: Array,
-    restore,
-    s_dn: Array,
-    s_up: Array,
-    a_dn: Array | None,
-    a_up: Array | None,
-    is_canonical: bool,
-) -> tuple[Array, Array, Array | None, Array | None]:
-    """Per-sample `(amp, damp, lp0, dlp0)` via single-pass real-chart VJPs."""
-    if is_canonical:
-
-        def _one_can(sd: Array, su: Array, ad: Array, au: Array):
-            amp, damp = _value_and_grad_scalar_real_theta(
-                lambda t: _state_amplitude(state_fn(restore(t)), sd, su, ad, au),
-                theta,
-            )
-            lp0, dlp0 = _value_and_grad_scalar_real_theta(
-                lambda t: _canonical_label_log_prob(
-                    unwrap_fock_state(state_fn(restore(t)))[0], ad, au
-                ),
-                theta,
-            )
-            return amp, damp, lp0, dlp0
-
-        return jax.vmap(_one_can)(s_dn, s_up, a_dn, a_up)
-
-    def _one_pure(sd: Array, su: Array):
-        return _value_and_grad_scalar_real_theta(
-            lambda t: _state_amplitude(state_fn(restore(t)), sd, su),
-            theta,
-        )
-
-    amp, damp = jax.vmap(_one_pure)(s_dn, s_up)
-    return amp, damp, None, None
-
-
-def _eval_batch_collapsed_Hrho_and_grads(
-    H: Hubbard,
-    state_fn,
-    theta: Array,
-    restore,
-    s_dn: Array,
-    s_up: Array,
-    *,
-    edges: Array | None = None,
-) -> tuple[Array, Array, Array, Array, Array]:
-    """Per-sample `(rho_ss, Hrho_re, Hrho_full, drho_ss, dHrho_re)` via collapsed density VJPs."""
-
-    def _one_fock(sd: Array, su: Array):
-        (rho_ss, Hrho_full), vjp_fn = jax.vjp(
-            lambda t: _collapsed_Hrho_diag_one(H, state_fn(restore(t)), sd, su, edges=edges),
-            theta,
-        )
-        drho_ss = vjp_fn((jnp.ones_like(rho_ss), jnp.zeros_like(Hrho_full)))[0]
-        ct_H = (
-            jnp.asarray(1.0 + 0.0j, dtype=Hrho_full.dtype)
-            if jnp.iscomplexobj(Hrho_full)
-            else jnp.ones_like(Hrho_full)
-        )
-        dHrho_re = vjp_fn((jnp.zeros_like(rho_ss), ct_H))[0]
-        return rho_ss, Hrho_full.real, Hrho_full, drho_ss, dHrho_re
-
-    return jax.vmap(_one_fock)(s_dn, s_up)
-
-
-def _ket_density_and_energy_grads(
-    psi: Array,
-    Hpsi: Array,
-    dpsi: Array,
-    dHpsi: Array,
-    lp0: Array | None,
-    dlp0: Array | None,
-    is_canonical: bool,
-) -> tuple[Array, Array, Array, Array, Array]:
-    """Division-free per-sample `(p_i, num_i, dp_i, dnum_i, Hsq_i)` for ket/canonical estimators."""
-    abs_psi2 = jnp.abs(psi) ** 2
-    overlap_H = jnp.real(jnp.conj(psi) * Hpsi)
-    dZ_psi = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
-    dN_psi = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
-    Hsq_raw = jnp.abs(Hpsi) ** 2
-    if is_canonical:
-        p_a = jnp.exp(lp0)
-        dp_a = p_a[:, None] * dlp0
-        p_i = p_a * abs_psi2
-        num_i = p_a * overlap_H
-        dp_i = p_a[:, None] * dZ_psi + abs_psi2[:, None] * dp_a
-        dnum_i = p_a[:, None] * dN_psi + overlap_H[:, None] * dp_a
-        Hsq_i = p_a * Hsq_raw
-        return p_i, num_i, dp_i, dnum_i, Hsq_i
-    return abs_psi2, overlap_H, dZ_psi, dN_psi, Hsq_raw
+    return jax.vmap(one)(*configurations)
 
 
 # ---------------------------------------------------------------------------
@@ -605,85 +465,36 @@ def fock_covariance_force(
        node the force variance diverges as $|\psi(x_0)|^{-2}$.
     """
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    ref0, _, _, _, _ = unwrap_fock_state(state0)
-    is_canonical = isinstance(ref0, CanonicalSpinSlater)
-    samp = _unpack_samples(samples)
+    samples = _unpack_samples(samples)
+    _require_labels("fock_covariance_force", state_fn(params), samples)
 
-    if is_canonical and (samp.a_dn_idx is None or samp.a_up_idx is None):
-        raise ValueError(
-            "fock_covariance_force requires eigenlabels (a_dn_idx, a_up_idx) for CanonicalSpinSlater; "
-            "use fock_collapsed_kernel_force for eigenlabel-free physical samples."
-        )
-
-    def _compute(th, s_dn, s_up, a_dn, a_up, weights):
-        st0 = state_fn(restore(th))
+    @jax.jit
+    def estimate(theta: Array, samples: FockSamples) -> CovarianceForceResult:
         psi, Hpsi = hamiltonian_action(
-            H,
-            st0,
-            s_dn,
-            s_up,
-            a_dn,
-            a_up,
-            stale_control=stale_control,
-            edges=edges,
+            H, state_fn(restore(theta)), *samples[:4], stale_control=stale_control, edges=edges
         )
-
-        _, dpsi, _, dlp0 = _eval_batch_amp_and_grads(
-            state_fn, th, restore, s_dn, s_up, a_dn, a_up, is_canonical
-        )
-        score = dpsi / psi[:, None] + (0.5 * dlp0 if is_canonical else 0.0)
-
+        _, (dpsi, dlog_p) = _amplitudes_and_gradients(_amplitude, state_fn, theta, restore, samples)
+        score = dpsi / psi[:, None] + 0.5 * dlog_p
         E_loc = Hpsi / psi
-        rdtype = psi.real.dtype
-        w = _normalized_weights(weights, int(psi.shape[0]), rdtype)
 
+        w = _normalized_weights(samples.weights, psi.shape[0], psi.real.dtype)
         E_mean = jnp.sum(w * E_loc)
-        energy = E_mean.real
-        score_mean = jnp.sum(w[:, None] * score, axis=0)
-
         dE = E_loc - E_mean
-        dO = score - score_mean[None, :]
-        f_samples = 2.0 * jnp.real(jnp.conj(dO) * dE[:, None])
-        force_flat = jnp.sum(w[:, None] * f_samples, axis=0)
+        dO = score - jnp.sum(w[:, None] * score, axis=0)
+        force, force_var = _weighted_mean_and_variance(w, 2.0 * jnp.real(jnp.conj(dO) * dE[:, None]))
+        return CovarianceForceResult(
+            energy=E_mean.real,
+            force=restore(force),
+            force_flat=force,
+            E_loc=E_loc,
+            score=score,
+            second_moment=jnp.sum(w * jnp.abs(E_loc) ** 2),
+            energy_var=jnp.sum(w * jnp.abs(dE) ** 2),
+            force_var=force_var,
+            min_abs_amp=jnp.min(jnp.abs(psi)),
+        )
 
-        second_moment = jnp.sum(w * (jnp.abs(E_loc) ** 2)).real
-        energy_var = jnp.sum(w * (jnp.abs(dE) ** 2)).real
-        force_var = jnp.sum(w[:, None] * ((f_samples - force_flat[None, :]) ** 2), axis=0)
-        min_abs_amp = jnp.min(jnp.abs(psi))
-        return energy, force_flat, E_loc, score, second_moment, energy_var, force_var, min_abs_amp
-
-    (
-        energy,
-        force_flat,
-        E_loc,
-        score,
-        second_moment,
-        energy_var,
-        force_var,
-        min_abs_amp,
-    ) = _run_maybe_jit(
-        _compute,
-        (H, state0),
-        theta,
-        samp.s_dn_idx,
-        samp.s_up_idx,
-        samp.a_dn_idx,
-        samp.a_up_idx,
-        samp.weights,
-    )
-
-    return CovarianceForceResult(
-        energy=energy,
-        force=restore(force_flat),
-        force_flat=force_flat,
-        E_loc=E_loc,
-        score=score,
-        second_moment=second_moment,
-        energy_var=energy_var,
-        force_var=force_var,
-        min_abs_amp=min_abs_amp,
-    )
+    return estimate(theta, samples)
 
 
 def fock_connected_ket_force(
@@ -707,101 +518,58 @@ def fock_connected_ket_force(
       (+ $\partial_\theta \ln p_0(a)(\mathrm{Re}\,E_{\mathrm{loc}} - \hat{E})$
       for canonical states). Because $(H\psi)(x)$ differentiates connected nodal
       neighbors through `det_smooth`, this estimator remains unbiased and
-      finite-variance even across moving Fock nodes
+      finite-variance even across moving Fock nodes.
     """
     if mode not in ("exact_support", "sampled"):
         raise ValueError(f"Unknown mode {mode!r}; expected 'exact_support' or 'sampled'.")
 
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    ref0, _, _, _, _ = unwrap_fock_state(state0)
-    is_canonical = isinstance(ref0, CanonicalSpinSlater)
-    samp = _unpack_samples(samples_or_support)
+    samples = _unpack_samples(samples_or_support)
+    _require_labels("fock_connected_ket_force", state_fn(params), samples)
 
-    if is_canonical and (samp.a_dn_idx is None or samp.a_up_idx is None):
-        raise ValueError(
-            "fock_connected_ket_force requires eigenlabels (a_dn_idx, a_up_idx) for CanonicalSpinSlater; "
-            "use fock_collapsed_kernel_force for eigenlabel-free physical samples."
+    def action(state, *configuration):
+        return hamiltonian_action(
+            H, state, *configuration, stale_control=stale_control, edges=edges
         )
 
-    def _compute(th, samp_arg):
-        psi, Hpsi, dpsi, dHpsi, lp0, dlp0 = _eval_batch_psi_Hpsi_and_grads(
-            H,
-            state_fn,
-            th,
-            restore,
-            samp_arg,
-            is_canonical,
-            stale_control=stale_control,
-            edges=edges,
+    @jax.jit
+    def estimate(theta: Array, samples: FockSamples) -> ConnectedKetForceResult:
+        (psi, Hpsi, log_p), (dpsi, dHpsi, dlog_p) = _amplitudes_and_gradients(
+            action, state_fn, theta, restore, samples
         )
-        rdtype = psi.real.dtype
-        N = int(psi.shape[0])
-        min_abs_amp = jnp.min(jnp.abs(psi))
-
+        n, dtype = psi.shape[0], psi.real.dtype
         if mode == "exact_support":
-            w_base = (
-                jnp.ones((N,), dtype=rdtype)
-                if samp_arg.weights is None
-                else jnp.asarray(samp_arg.weights, dtype=rdtype)
-            )
-            p_i, num_i, dp_i, dnum_i, Hsq_i = _ket_density_and_energy_grads(
-                psi, Hpsi, dpsi, dHpsi, lp0, dlp0, is_canonical
-            )
-            Z = jnp.sum(w_base * p_i)
-            energy = jnp.sum(w_base * num_i) / Z
-            dZ = jnp.sum(w_base[:, None] * dp_i, axis=0)
-            dN = jnp.sum(w_base[:, None] * dnum_i, axis=0)
-            second_moment = jnp.sum(w_base * Hsq_i) / Z
-            force_flat = (dN - energy * dZ) / Z
-            force_var = jnp.zeros_like(force_flat)
-            return energy, force_flat, Z, psi, Hpsi, second_moment, force_var, min_abs_amp
-
-        # mode == "sampled"
-        w = _normalized_weights(samp_arg.weights, N, rdtype)
-        nonzero = jnp.abs(psi) > 0
-        safe_psi = jnp.where(nonzero, psi, jnp.ones_like(psi))
-        E_loc = jnp.where(nonzero, Hpsi / safe_psi, jnp.zeros_like(Hpsi))
-        energy = jnp.sum(w * E_loc.real)
-
-        ket_term = jnp.where(
-            nonzero[:, None],
-            2.0 * jnp.real((dHpsi - energy * dpsi) / safe_psi[:, None]),
-            jnp.zeros_like(dpsi.real),
-        )
-        if is_canonical:
-            f_samples = dlp0 * (E_loc.real - energy)[:, None] + ket_term
+            w = _support_weights(samples.weights, n, dtype)
+            *densities, Hpsi_square = _ket_densities(psi, Hpsi, log_p, dpsi, dHpsi, dlog_p)
+            norm, energy, force = _support_energy_and_force(w, *densities)
+            second_moment = jnp.sum(w * Hpsi_square) / norm
+            force_var = jnp.zeros_like(force)
         else:
-            f_samples = ket_term
-
-        force_flat = jnp.sum(w[:, None] * f_samples, axis=0)
-        second_moment = jnp.sum(w * (jnp.abs(E_loc) ** 2)).real
-        force_var = jnp.sum(w[:, None] * ((f_samples - force_flat[None, :]) ** 2), axis=0)
-        return (
-            energy,
-            force_flat,
-            jnp.asarray(1.0, dtype=rdtype),
-            psi,
-            Hpsi,
-            second_moment,
-            force_var,
-            min_abs_amp,
+            w = _normalized_weights(samples.weights, n, dtype)
+            norm = jnp.ones((), dtype=dtype)
+            nonzero = jnp.abs(psi) > 0
+            safe_psi = jnp.where(nonzero, psi, 1.0)
+            E_loc = jnp.where(nonzero, Hpsi / safe_psi, 0.0)
+            energy = jnp.sum(w * E_loc.real)
+            ket = 2.0 * jnp.real((dHpsi - energy * dpsi) / safe_psi[:, None])
+            labels = dlog_p * (E_loc.real - energy)[:, None]
+            force, force_var = _weighted_mean_and_variance(
+                w, jnp.where(nonzero[:, None], ket, 0.0) + labels
+            )
+            second_moment = jnp.sum(w * jnp.abs(E_loc) ** 2)
+        return ConnectedKetForceResult(
+            energy=energy,
+            force=restore(force),
+            force_flat=force,
+            norm=norm,
+            psi=psi,
+            Hpsi=Hpsi,
+            second_moment=second_moment,
+            force_var=force_var,
+            min_abs_amp=jnp.min(jnp.abs(psi)),
         )
 
-    energy, force_flat, norm, psi, Hpsi, second_moment, force_var, min_abs_amp = _run_maybe_jit(
-        _compute, (H, state0), theta, samp
-    )
-    return ConnectedKetForceResult(
-        energy=energy,
-        force=restore(force_flat),
-        force_flat=force_flat,
-        norm=norm,
-        psi=psi,
-        Hpsi=Hpsi,
-        second_moment=second_moment,
-        force_var=force_var,
-        min_abs_amp=min_abs_amp,
-    )
+    return estimate(theta, samples)
 
 
 def fock_collapsed_kernel_force(
@@ -836,145 +604,59 @@ def fock_collapsed_kernel_force(
         raise ValueError("stale_control=True is only supported with kernel='down_marginal'.")
 
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    _, _, L, n_dn, _ = unwrap_fock_state(state0)
+    _, _, L, n_dn, _ = unwrap_fock_state(state_fn(params))
 
-    if kernel == "full_fock":
-        samp = _unpack_samples(physical_samples)
-        N = int(samp.s_dn_idx.shape[0])
-
-        def _compute_ff(th, s_dn, s_up, weights):
-            rho_ss, Hrho_re, Hrho_full, drho_ss, dHrho_re = _eval_batch_collapsed_Hrho_and_grads(
-                H, state_fn, th, restore, s_dn, s_up, edges=edges
-            )
-            rdtype = rho_ss.dtype
-            min_diag_prob = jnp.min(rho_ss)
-
-            if mode == "exact_support":
-                w_base = (
-                    jnp.ones((N,), dtype=rdtype)
-                    if weights is None
-                    else jnp.asarray(weights, dtype=rdtype)
-                )
-                Z = jnp.sum(w_base * rho_ss)
-                energy = jnp.sum(w_base * Hrho_re) / Z
-                dZ = jnp.sum(w_base[:, None] * drho_ss, axis=0)
-                dN = jnp.sum(w_base[:, None] * dHrho_re, axis=0)
-                force_flat = (dN - energy * dZ) / Z
-                nz = rho_ss > 0
-                safe_rho = jnp.where(nz, rho_ss, jnp.ones_like(rho_ss))
-                local_e = jnp.where(nz, Hrho_full / safe_rho, jnp.zeros_like(Hrho_full))
-                second_moment = (
-                    jnp.sum(
-                        w_base * jnp.where(nz, (jnp.abs(Hrho_full) ** 2) / safe_rho, 0.0)
-                    ).real
-                    / Z
-                )
-                force_var = jnp.zeros_like(force_flat)
-            else:
-                w = _normalized_weights(weights, N, rdtype)
-                local_e = Hrho_full / rho_ss
-                energy = jnp.sum(w * local_e.real)
-                f_samples = (dHrho_re - energy * drho_ss) / rho_ss[:, None]
-                force_flat = jnp.sum(w[:, None] * f_samples, axis=0)
-                second_moment = jnp.sum(w * (jnp.abs(local_e) ** 2)).real
-                force_var = jnp.sum(
-                    w[:, None] * ((f_samples - force_flat[None, :]) ** 2), axis=0
-                )
-            return energy, force_flat, local_e, second_moment, force_var, min_diag_prob
-
-        energy, force_flat, local_e, second_moment, force_var, min_diag_prob = _run_maybe_jit(
-            _compute_ff, (H, state0), theta, samp.s_dn_idx, samp.s_up_idx, samp.weights
-        )
-        return CollapsedKernelForceResult(
-            energy=energy,
-            force=restore(force_flat),
-            force_flat=force_flat,
-            local_energy=local_e,
-            second_moment=second_moment,
-            force_var=force_var,
-            min_diag_prob=min_diag_prob,
-        )
-
-    # kernel == "down_marginal"
-    weights = None
-    if isinstance(physical_samples, jax.Array):
+    if kernel == "down_marginal" and isinstance(physical_samples, jax.Array):
         d_bits = jnp.asarray(physical_samples, dtype=jnp.int32)
         if d_bits.ndim != 2 or d_bits.shape[1] != L:
             raise ValueError(
                 f"down_marginal expects bits_dn of shape (N, {L}), got {d_bits.shape}."
             )
-        d_idx = fock_slater.bits_to_indices(d_bits, n_dn)
+        configurations = (d_bits, fock_slater.bits_to_indices(d_bits, n_dn))
+        weights = None
     else:
-        samp = _unpack_samples(physical_samples)
-        d_idx = samp.s_dn_idx
-        d_bits = fock_slater.indices_to_bits(d_idx, L)
-        weights = samp.weights
+        samples = _unpack_samples(physical_samples)
+        configurations = (samples.s_dn_idx, samples.s_up_idx)
+        if kernel == "down_marginal":
+            configurations = (fock_slater.indices_to_bits(samples.s_dn_idx, L), samples.s_dn_idx)
+        weights = samples.weights
 
-    N = int(d_bits.shape[0])
+    def densities(state, *configuration):
+        if kernel == "full_fock":
+            return _collapsed_densities(H, state, *configuration, edges=edges)
+        return _down_marginal_densities(
+            H, state, *configuration, stale_control=stale_control, edges=edges
+        )
 
-    def _compute_dm(th, db_all, di_all, w_arg):
-        def _one_down(db: Array, di: Array):
-            def _pair(t):
-                st = state_fn(restore(t))
-                ref, _, _, _, _ = unwrap_fock_state(st)
-                p_d = _down_marginal_prob(ref, di)
-                e_m = down_marginal_energy(
-                    H, st, db, stale_control=stale_control, edges=edges
-                )
-                return p_d, e_m
-
-            (p_d, e_full), vjp_fn = jax.vjp(_pair, th)
-            dp_d = vjp_fn((jnp.ones_like(p_d), jnp.zeros_like(e_full)))[0]
-            ct_e = (
-                jnp.asarray(1.0 + 0.0j, dtype=e_full.dtype)
-                if jnp.iscomplexobj(e_full)
-                else jnp.ones_like(e_full)
-            )
-            de_re = vjp_fn((jnp.zeros_like(p_d), ct_e))[0]
-            return p_d, e_full.real, e_full, dp_d, de_re
-
-        p_dn, e_re, e_full, dp_dn, de_re = jax.vmap(_one_down)(db_all, di_all)
-        rdtype = p_dn.dtype
-        min_diag_prob = jnp.min(p_dn)
-
+    @jax.jit
+    def estimate(theta: Array, configurations, weights) -> CollapsedKernelForceResult:
+        p, eta, dp, deta = _densities_and_gradients(
+            densities, state_fn, theta, restore, configurations
+        )
+        n = p.shape[0]
         if mode == "exact_support":
-            w_base = (
-                jnp.ones((N,), dtype=rdtype)
-                if w_arg is None
-                else jnp.asarray(w_arg, dtype=rdtype)
-            )
-            Z = jnp.sum(w_base * p_dn)
-            energy = jnp.sum(w_base * p_dn * e_re) / Z
-            dZ = jnp.sum(w_base[:, None] * dp_dn, axis=0)
-            dN = jnp.sum(
-                w_base[:, None] * (dp_dn * e_re[:, None] + p_dn[:, None] * de_re), axis=0
-            )
-            force_flat = (dN - energy * dZ) / Z
-            second_moment = jnp.sum(w_base * p_dn * (jnp.abs(e_full) ** 2)).real / Z
-            force_var = jnp.zeros_like(force_flat)
+            w = _support_weights(weights, n, p.dtype)
+            local_energy = jnp.where(p > 0, eta / jnp.where(p > 0, p, 1.0), 0.0)
+            norm, energy, force = _support_energy_and_force(w, p, eta.real, dp, deta)
+            second_moment = jnp.sum(w * p * jnp.abs(local_energy) ** 2) / norm
+            force_var = jnp.zeros_like(force)
         else:
-            w = _normalized_weights(w_arg, N, rdtype)
-            energy = jnp.sum(w * e_re)
-            dlog_p = dp_dn / p_dn[:, None]
-            f_samples = dlog_p * (e_re - energy)[:, None] + de_re
-            force_flat = jnp.sum(w[:, None] * f_samples, axis=0)
-            second_moment = jnp.sum(w * (jnp.abs(e_full) ** 2)).real
-            force_var = jnp.sum(w[:, None] * ((f_samples - force_flat[None, :]) ** 2), axis=0)
-        return energy, force_flat, e_full, second_moment, force_var, min_diag_prob
+            w = _normalized_weights(weights, n, p.dtype)
+            local_energy = eta / p
+            energy = jnp.sum(w * local_energy.real)
+            force, force_var = _weighted_mean_and_variance(w, (deta - energy * dp) / p[:, None])
+            second_moment = jnp.sum(w * jnp.abs(local_energy) ** 2)
+        return CollapsedKernelForceResult(
+            energy=energy,
+            force=restore(force),
+            force_flat=force,
+            local_energy=local_energy,
+            second_moment=second_moment,
+            force_var=force_var,
+            min_diag_prob=jnp.min(p),
+        )
 
-    energy, force_flat, e_full, second_moment, force_var, min_diag_prob = _run_maybe_jit(
-        _compute_dm, (H, state0), theta, d_bits, d_idx, weights
-    )
-    return CollapsedKernelForceResult(
-        energy=energy,
-        force=restore(force_flat),
-        force_flat=force_flat,
-        local_energy=e_full,
-        second_moment=second_moment,
-        force_var=force_var,
-        min_diag_prob=min_diag_prob,
-    )
+    return estimate(theta, configurations, weights)
 
 
 def fock_importance_force(
@@ -984,146 +666,84 @@ def fock_importance_force(
     proposal_samples,
     proposal_log_probs: Array,
     *,
-    self_normalized: bool = True,
     node_tol: float = 1e-8,
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> ImportanceForceResult:
     r"""Division-free full-support importance-sampled force & energy estimator with ESS and coverage metrics.
 
     Draws `proposal_samples` from any full-support proposal $q(x) > 0$ with
-    known `proposal_log_probs` $= \ln q(x_i)$. Never divides by $\psi(x_i)$, so
-    exact moving Fock nodes ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$)
-    are handled smoothly and accurately whenever $q(x_0) > 0$.
+    known `proposal_log_probs` $= \ln q(x_i)$, up to a constant that only enters `estimated_norm`
+    and `weights`. Never divides by $\psi(x_i)$, so exact moving Fock nodes
+    ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$) are handled smoothly and accurately
+    whenever $q(x_0) > 0$. Samples of a canonical state without eigenlabels sum over them.
     """
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    ref0, _, _, _, _ = unwrap_fock_state(state0)
-    is_canonical = isinstance(ref0, CanonicalSpinSlater)
-    samp = _unpack_samples(proposal_samples)
-    M = int(samp.s_dn_idx.shape[0])
-
+    samples = _unpack_samples(proposal_samples)
+    n = samples.s_dn_idx.shape[0]
     log_q = jnp.asarray(proposal_log_probs)
-    if log_q.ndim != 1 or log_q.shape[0] != M:
-        raise ValueError(
-            f"proposal_log_probs must have shape ({M},), got {log_q.shape}."
-        )
+    if log_q.shape != (n,):
+        raise ValueError(f"proposal_log_probs must have shape ({n},), got {log_q.shape}.")
+    is_canonical = isinstance(unwrap_fock_state(state_fn(params))[0], CanonicalSpinSlater)
+    sum_over_labels = is_canonical and samples.a_dn_idx is None
 
-    use_collapsed = is_canonical and (samp.a_dn_idx is None)
-
-    if use_collapsed and stale_control:
-        raise ValueError(
-            "stale_control=True is not supported for eigenlabel-free collapsed importance estimation."
-        )
-
-    def _compute_imp(th, samp_arg, log_q_arg):
-        if use_collapsed:
-            p_target, num_i, Hrho_full, dp_target, dnum_i = _eval_batch_collapsed_Hrho_and_grads(
-                H, state_fn, th, restore, samp_arg.s_dn_idx, samp_arg.s_up_idx, edges=edges
-            )
-            abs_amp = jnp.sqrt(jnp.maximum(p_target, 0.0))
-            nz_p = p_target > 0
-            Hsq_i = jnp.where(
-                nz_p, (jnp.abs(Hrho_full) ** 2) / jnp.where(nz_p, p_target, 1.0), 0.0
-            ).real
-        else:
-            psi, Hpsi, dpsi, dHpsi, lp0, dlp0 = _eval_batch_psi_Hpsi_and_grads(
-                H,
+    @jax.jit
+    def estimate(theta: Array, samples: FockSamples, log_q: Array) -> ImportanceForceResult:
+        if sum_over_labels:
+            p, eta, dp, deta = _densities_and_gradients(
+                lambda state, *x: _collapsed_densities(H, state, *x, edges=edges),
                 state_fn,
-                th,
+                theta,
                 restore,
-                samp_arg,
-                is_canonical,
-                stale_control=stale_control,
-                edges=edges,
+                samples[:2],
             )
+            Hpsi_square = jnp.where(p > 0, jnp.abs(eta) ** 2 / jnp.where(p > 0, p, 1.0), 0.0)
+            eta = eta.real
+            abs_amp = jnp.sqrt(jnp.maximum(p, 0.0))
+        else:
+            (psi, Hpsi, log_p), (dpsi, dHpsi, dlog_p) = _amplitudes_and_gradients(
+                lambda state, *x: hamiltonian_action(H, state, *x, edges=edges),
+                state_fn,
+                theta,
+                restore,
+                samples,
+            )
+            p, eta, dp, deta, Hpsi_square = _ket_densities(psi, Hpsi, log_p, dpsi, dHpsi, dlog_p)
             abs_amp = jnp.abs(psi)
-            p_target, num_i, dp_target, dnum_i, Hsq_i = _ket_density_and_energy_grads(
-                psi, Hpsi, dpsi, dHpsi, lp0, dlp0, is_canonical
-            )
 
-        rdtype = p_target.dtype
-        lq = log_q_arg.astype(rdtype)
-        log_r = -lq
-        shift = jnp.max(log_r) if self_normalized else jnp.asarray(0.0, dtype=rdtype)
-        r_scaled = jnp.exp(log_r - shift)
+        # Weights relative to the largest 1/q, so that a small proposal probability cannot overflow.
+        dtype = p.dtype
+        log_r = -log_q.astype(dtype)
+        shift = jnp.max(log_r)
+        r = jnp.exp(log_r - shift)
+        w = r * p
+        mean_w = jnp.mean(w)
+        energy = jnp.mean(r * eta) / mean_w
+        influence = r[:, None] * (deta - energy * dp) / mean_w
+        force = jnp.mean(influence, axis=0)
 
-        w_scaled = r_scaled * p_target
-        mean_w_scaled = jnp.mean(w_scaled)
-        tiny = jnp.asarray(jnp.finfo(rdtype).tiny, dtype=rdtype)
-        estimated_norm = (
-            jnp.where(
-                mean_w_scaled > 0,
-                jnp.exp(jnp.log(jnp.maximum(mean_w_scaled, tiny)) + shift),
-                jnp.asarray(0.0, dtype=rdtype),
-            )
-            if self_normalized
-            else mean_w_scaled
+        tiny = jnp.finfo(dtype).tiny
+        square_sum = jnp.sum(w * w)
+        ess = jnp.where(
+            square_sum > 0, jnp.sum(w) ** 2 / jnp.where(square_sum > 0, square_sum, 1.0), 0.0
         )
-        weights_raw = jnp.where(
-            p_target > 0,
-            jnp.exp(log_r + jnp.log(jnp.maximum(p_target, tiny))),
-            jnp.zeros_like(p_target),
-        )
-
-        denom = mean_w_scaled if self_normalized else jnp.asarray(1.0, dtype=rdtype)
-        energy = jnp.mean(r_scaled * num_i) / denom
-        dZ_i = r_scaled[:, None] * dp_target
-        dN_i = r_scaled[:, None] * dnum_i
-        inf_i = (dN_i - energy * dZ_i) / denom
-        force_flat = jnp.mean(inf_i, axis=0)
-        force_var = jnp.var(inf_i, axis=0)
-        second_moment = jnp.mean(r_scaled * Hsq_i) / denom
-
-        sum_w = jnp.sum(w_scaled)
-        sum_w2 = jnp.sum(w_scaled * w_scaled)
-        ess = jnp.where(sum_w2 > 0, (sum_w * sum_w) / jnp.where(sum_w2 > 0, sum_w2, 1.0), 0.0)
-        ess_fraction = ess / jnp.asarray(M, dtype=rdtype)
-        nonzero_weight_fraction = jnp.mean((abs_amp > node_tol).astype(rdtype))
-        nodal_fraction = jnp.mean((abs_amp <= node_tol).astype(rdtype))
-        min_abs_amp = jnp.min(abs_amp)
-        return (
-            energy,
-            force_flat,
-            estimated_norm,
-            weights_raw,
-            ess,
-            ess_fraction,
-            nonzero_weight_fraction,
-            nodal_fraction,
-            min_abs_amp,
-            second_moment,
-            force_var,
+        return ImportanceForceResult(
+            energy=energy,
+            force=restore(force),
+            force_flat=force,
+            estimated_norm=jnp.where(
+                mean_w > 0, jnp.exp(jnp.log(jnp.maximum(mean_w, tiny)) + shift), 0.0
+            ),
+            weights=jnp.where(p > 0, jnp.exp(log_r + jnp.log(jnp.maximum(p, tiny))), 0.0),
+            ess=ess,
+            ess_fraction=ess / n,
+            nonzero_weight_fraction=jnp.mean((abs_amp > node_tol).astype(dtype)),
+            nodal_fraction=jnp.mean((abs_amp <= node_tol).astype(dtype)),
+            min_abs_amp=jnp.min(abs_amp),
+            second_moment=jnp.mean(r * Hpsi_square) / mean_w,
+            force_var=jnp.var(influence, axis=0),
         )
 
-    (
-        energy,
-        force_flat,
-        estimated_norm,
-        weights_raw,
-        ess,
-        ess_fraction,
-        nonzero_weight_fraction,
-        nodal_fraction,
-        min_abs_amp,
-        second_moment,
-        force_var,
-    ) = _run_maybe_jit(_compute_imp, (H, state0), theta, samp, log_q)
-
-    return ImportanceForceResult(
-        energy=energy,
-        force=restore(force_flat),
-        force_flat=force_flat,
-        estimated_norm=estimated_norm,
-        weights=weights_raw,
-        ess=ess,
-        ess_fraction=ess_fraction,
-        nonzero_weight_fraction=nonzero_weight_fraction,
-        nodal_fraction=nodal_fraction,
-        min_abs_amp=min_abs_amp,
-        second_moment=second_moment,
-        force_var=force_var,
-    )
+    return estimate(theta, samples, log_q)
 
 
 # ---------------------------------------------------------------------------
@@ -1169,151 +789,118 @@ def fock_lift_gram(
         )
 
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    ref0, _, _, n_dn, n_up = unwrap_fock_state(state0)
-    is_canonical = isinstance(ref0, CanonicalSpinSlater)
-    samp = _unpack_samples(samples)
-
+    ref0, _, _, n_dn, n_up = unwrap_fock_state(state_fn(params))
+    samples = _unpack_samples(samples)
+    unlabeled = isinstance(ref0, CanonicalSpinSlater) and samples.a_dn_idx is None
     if lift == "auto":
-        resolved_lift = (
-            "hilbert_schmidt" if (is_canonical and samp.a_dn_idx is None) else "purified"
-        )
-    else:
-        resolved_lift = lift
-
-    if resolved_lift == "purified" and is_canonical and samp.a_dn_idx is None:
+        lift = "hilbert_schmidt" if unlabeled else "purified"
+    if lift == "purified" and unlabeled:
         raise ValueError(
             "lift='purified' on CanonicalSpinSlater requires eigenlabels (a_dn_idx, a_up_idx); "
             "pass lift='hilbert_schmidt' for eigenlabel-free physical samples."
         )
 
-    N = int(samp.s_dn_idx.shape[0])
-    samp2_unpacked = None if samples_copy2 is None else _unpack_samples(samples_copy2)
-    if resolved_lift == "hilbert_schmidt" and mode == "sampled" and samp2_unpacked is None and N < 2:
+    n = samples.s_dn_idx.shape[0]
+    second_copy = None if samples_copy2 is None else _unpack_samples(samples_copy2)
+    if lift == "hilbert_schmidt" and mode == "sampled" and second_copy is None and n < 2:
         raise ValueError(
             "Two-copy sampled Hilbert-Schmidt Gram requires at least 2 samples (or samples_copy2)."
         )
 
-    def _compute_gram(th, samp_arg, samp2_arg):
-        if resolved_lift == "purified":
-            amp_raw, damp_raw, lp0, dlp0 = _eval_batch_amp_and_grads(
-                state_fn,
-                th,
-                restore,
-                samp_arg.s_dn_idx,
-                samp_arg.s_up_idx,
-                samp_arg.a_dn_idx,
-                samp_arg.a_up_idx,
-                is_canonical,
-            )
-            if is_canonical:
-                sqrt_p = jnp.exp(0.5 * lp0)
-                psi_pur = sqrt_p * amp_raw
-                dpsi_pur = sqrt_p[:, None] * (damp_raw + 0.5 * amp_raw[:, None] * dlp0)
-            else:
-                psi_pur, dpsi_pur = amp_raw, damp_raw
-            rdtype = psi_pur.real.dtype
-            min_abs_amp = jnp.min(jnp.abs(amp_raw))
-
-            if mode == "exact_support":
-                w_base = (
-                    jnp.ones((N,), dtype=rdtype)
-                    if samp_arg.weights is None
-                    else jnp.asarray(samp_arg.weights, dtype=rdtype)
-                )
-                Z = jnp.sum(w_base * (jnp.abs(psi_pur) ** 2))
-                S = (jnp.conj(dpsi_pur).T @ (w_base[:, None] * dpsi_pur)) / Z
-                c = (jnp.conj(dpsi_pur).T @ (w_base * psi_pur)) / Z
-                qgt = S - jnp.outer(c, jnp.conj(c))
-                gram = 0.5 * (qgt.real + qgt.real.T)
-            else:
-                w = _normalized_weights(samp_arg.weights, N, rdtype)
-                O = damp_raw / amp_raw[:, None]
-                if is_canonical:
-                    O = O + 0.5 * dlp0
-                O_mean = jnp.sum(w[:, None] * O, axis=0)
-                dO = O - O_mean[None, :]
-                qgt = jnp.conj(dO).T @ (w[:, None] * dO)
-                gram = 0.5 * (qgt.real + qgt.real.T)
+    def purified(theta: Array, samples: FockSamples) -> tuple[Array, Array]:
+        (psi, log_p), (dpsi, dlog_p) = _amplitudes_and_gradients(
+            _amplitude, state_fn, theta, restore, samples
+        )
+        dtype = psi.real.dtype
+        if mode == "exact_support":
+            # Derivatives of sqrt(p_0) psi, without division by psi.
+            w = _support_weights(samples.weights, n, dtype) * jnp.exp(log_p)
+            norm = jnp.sum(w * jnp.abs(psi) ** 2)
+            dket = dpsi + 0.5 * psi[:, None] * dlog_p
+            connection = jnp.conj(dket).T @ (w * psi) / norm
+            overlap = jnp.conj(dket).T @ (w[:, None] * dket) / norm
+            qgt = overlap - jnp.outer(connection, jnp.conj(connection))
         else:
-            # lift == "hilbert_schmidt": two-copy collapsed density-operator Gram
-            if mode == "exact_support":
-                D = N
-                s_dn = samp_arg.s_dn_idx
-                s_up = samp_arg.s_up_idx
-                s1 = jnp.broadcast_to(s_dn[:, None, :], (D, D, n_dn))
-                u1 = jnp.broadcast_to(s_up[:, None, :], (D, D, n_up))
-                s2 = jnp.broadcast_to(s_dn[None, :, :], (D, D, n_dn))
-                u2 = jnp.broadcast_to(s_up[None, :, :], (D, D, n_up))
+            w = _normalized_weights(samples.weights, n, dtype)
+            score = dpsi / psi[:, None] + 0.5 * dlog_p
+            dO = score - jnp.sum(w[:, None] * score, axis=0)
+            qgt = jnp.conj(dO).T @ (w[:, None] * dO)
+        return qgt, jnp.min(jnp.abs(psi))
 
-                def _rho_norm(t: Array) -> Array:
-                    ref, U, _, _, _ = unwrap_fock_state(state_fn(restore(t)))
-                    rho = U.collapsed_density_element(ref, s1, u1, s2, u2)
-                    tr = jnp.sum(jnp.diagonal(rho).real)
-                    return rho / tr
+    def density(theta: Array, *configurations) -> Array:
+        ref, U, *_ = unwrap_fock_state(state_fn(restore(theta)))
+        return U.collapsed_density_element(ref, *configurations)
 
-                rho0 = _rho_norm(th)
-                drho = jax.jacfwd(_rho_norm)(th)  # (D, D, P)
-                gram = 0.5 * jnp.einsum("ija,ijb->ab", jnp.conj(drho), drho).real
-                gram = 0.5 * (gram + gram.T)
-                qgt = gram
-                min_abs_amp = jnp.sqrt(jnp.maximum(jnp.min(jnp.diagonal(rho0).real), 0.0))
-            else:
-                if samp2_arg is not None:
-                    m = min(N, int(samp2_arg.s_dn_idx.shape[0]))
-                    s_dn1, s_up1 = samp_arg.s_dn_idx[:m], samp_arg.s_up_idx[:m]
-                    s_dn2, s_up2 = samp2_arg.s_dn_idx[:m], samp2_arg.s_up_idx[:m]
-                else:
-                    m = N // 2
-                    s_dn1, s_up1 = samp_arg.s_dn_idx[:m], samp_arg.s_up_idx[:m]
-                    s_dn2, s_up2 = samp_arg.s_dn_idx[m : 2 * m], samp_arg.s_up_idx[m : 2 * m]
+    def on_support(theta: Array, samples: FockSamples) -> tuple[Array, Array]:
+        s_dn, s_up = samples[:2]
+        shape_dn, shape_up = (n, n, n_dn), (n, n, n_up)
 
-                st0_cur = state_fn(restore(th))
+        def normalized(theta: Array) -> Array:
+            rho = density(
+                theta,
+                jnp.broadcast_to(s_dn[:, None], shape_dn),
+                jnp.broadcast_to(s_up[:, None], shape_up),
+                jnp.broadcast_to(s_dn, shape_dn),
+                jnp.broadcast_to(s_up, shape_up),
+            )
+            return rho / jnp.sum(jnp.diagonal(rho).real)
 
-                def _one_pair(sd1: Array, su1: Array, sd2: Array, su2: Array):
-                    _, drho_st = _value_and_grad_scalar_real_theta(
-                        lambda t: _state_collapsed_density(
-                            state_fn(restore(t)), sd1, su1, sd2, su2
-                        ),
-                        th,
-                    )
-                    rho_ss = _state_collapsed_density(st0_cur, sd1, su1, sd1, su1).real
-                    rho_tt = _state_collapsed_density(st0_cur, sd2, su2, sd2, su2).real
-                    return drho_st, rho_ss, rho_tt
+        drho = jax.jacfwd(normalized)(theta)
+        gram = 0.5 * jnp.einsum("ija,ijb->ab", jnp.conj(drho), drho).real
+        smallest = jnp.min(jnp.diagonal(normalized(theta)).real)
+        return gram, jnp.sqrt(jnp.maximum(smallest, 0.0))
 
-                drho_st, rho_ss, rho_tt = jax.vmap(_one_pair)(s_dn1, s_up1, s_dn2, s_up2)
-                rdtype = rho_ss.dtype
-                w = _normalized_weights(None, m, rdtype)
-                inv_p = 1.0 / (rho_ss * rho_tt)
-                gram = 0.5 * jnp.einsum("k,ka,kb->ab", w * inv_p, jnp.conj(drho_st), drho_st).real
-                gram = 0.5 * (gram + gram.T)
-                qgt = gram
-                min_abs_amp = jnp.sqrt(
-                    jnp.maximum(jnp.minimum(jnp.min(rho_ss), jnp.min(rho_tt)), 0.0)
-                )
+    def two_copies(
+        theta: Array, samples: FockSamples, second: FockSamples | None
+    ) -> tuple[Array, Array]:
+        if second is None:
+            m = n // 2
+            pairs = [(x[:m], x[m : 2 * m]) for x in samples[:2]]
+        else:
+            m = min(n, second.s_dn_idx.shape[0])
+            pairs = [(x[:m], y[:m]) for x, y in zip(samples[:2], second[:2], strict=True)]
 
-        evals = jnp.linalg.eigvalsh(gram)
-        scale = jnp.maximum(jnp.max(evals, initial=0.0), 1.0)
-        rank = jnp.sum(evals > rank_rtol * scale)
-        return gram, qgt, evals, rank, min_abs_amp
+        def one_pair(pair_dn, pair_up):
+            s, t = zip(pair_dn, pair_up, strict=True)
+            _, (drho,) = _values_and_gradients(lambda x: (density(x, *s, *t),), theta)
+            return drho, density(theta, *s, *s).real, density(theta, *t, *t).real
 
-    gram, qgt, evals, rank, min_abs_amp = _run_maybe_jit(
-        _compute_gram, state0, theta, samp, samp2_unpacked
-    )
+        drho, p_first, p_second = jax.vmap(one_pair)(*pairs)
+        weights = 1.0 / (m * p_first * p_second)
+        gram = 0.5 * jnp.einsum("k,ka,kb->ab", weights, jnp.conj(drho), drho).real
+        smallest = jnp.minimum(jnp.min(p_first), jnp.min(p_second))
+        return gram, jnp.sqrt(jnp.maximum(smallest, 0.0))
 
-    return LiftGramResult(
-        gram=gram,
-        qgt=qgt,
-        eigenvalues=evals,
-        rank=rank,
-        min_abs_amp=min_abs_amp,
-        lift=resolved_lift,
-    )
+    @jax.jit
+    def estimate(theta: Array, samples: FockSamples, second: FockSamples | None) -> LiftGramResult:
+        if lift == "purified":
+            qgt, min_abs_amp = purified(theta, samples)
+        elif mode == "exact_support":
+            qgt, min_abs_amp = on_support(theta, samples)
+        else:
+            qgt, min_abs_amp = two_copies(theta, samples, second)
+        gram = 0.5 * (qgt.real + qgt.real.T)
+        eigenvalues = jnp.linalg.eigvalsh(gram)
+        scale = jnp.maximum(jnp.max(eigenvalues, initial=0.0), 1.0)
+        return LiftGramResult(
+            gram=gram,
+            qgt=qgt,
+            eigenvalues=eigenvalues,
+            rank=jnp.sum(eigenvalues > rank_rtol * scale),
+            min_abs_amp=min_abs_amp,
+            lift=lift,
+        )
+
+    return estimate(theta, samples, second_copy)
 
 
 # ---------------------------------------------------------------------------
 # Pre-training node and support qualification gate
 # ---------------------------------------------------------------------------
+
+
+def _largest(x: Array) -> float:
+    return float(jnp.max(x, initial=0.0))
 
 
 def qualify_node_support(
@@ -1323,7 +910,6 @@ def qualify_node_support(
     samples,
     *,
     full_support=None,
-    samples_mode: Literal["sampled", "exact_support"] = "sampled",
     max_exact_dim: int | None = 256,
     node_tol: float = 1e-8,
     near_zero_tol: float = 1e-4,
@@ -1331,8 +917,6 @@ def qualify_node_support(
     force_rtol: float = 1e-2,
     gram_null_rtol: float = 1e-8,
     coverage_tol: float = 1e-3,
-    second_moment_tol: float | None = None,
-    force_var_tol: float | None = None,
     strict: bool = True,
     edges: Array | None = None,
 ) -> NodeQualificationReport:
@@ -1343,10 +927,10 @@ def qualify_node_support(
        or near-zero ($|\psi| \le \text{near\_zero\_tol}$) amplitudes in `samples`,
        and detects moving Fock nodes ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$)
        on the full support when available.
-    2. **Force consistency & variance**: compares the score-function covariance
+    2. **Force consistency**: compares the score-function covariance
        force (`fock_covariance_force`) against the division-free connected-ket
-       force (`fock_connected_ket_force`), flagging moving-node bias, non-finite
-       values, or excessive second moment / force variance.
+       force (`fock_connected_ket_force`), flagging moving-node bias and
+       non-finite values.
     3. **Independent tangent coverage**: computes the Hamiltonian-independent
        lift Gram matrix (`fock_lift_gram`) on `samples` and checks for nullspace
        leakage relative to the full-support Gram matrix (catching off-support
@@ -1355,233 +939,126 @@ def qualify_node_support(
 
     Raises `ValueError` when `strict=True` (default) and any gate fails.
     """
-    if samples_mode not in ("sampled", "exact_support"):
-        raise ValueError(
-            f"Unknown samples_mode {samples_mode!r}; expected 'sampled' or 'exact_support'."
-        )
-
     theta, restore = _prepare_real_chart(params)
-    state0 = state_fn(params)
-    ref0, _, L, n_dn, n_up = unwrap_fock_state(state0)
+    ref0, U0, L, n_dn, n_up = unwrap_fock_state(state_fn(params))
     is_canonical = isinstance(ref0, CanonicalSpinSlater)
-    samp = _unpack_samples(samples)
-    use_collapsed = is_canonical and (samp.a_dn_idx is None)
+    samples = _unpack_samples(samples)
+    sum_over_labels = is_canonical and samples.a_dn_idx is None
 
-    # Auto-enumerate full support on small sectors when not explicitly provided.
-    support_resolved = full_support
-    if support_resolved is None and max_exact_dim is not None:
-        sector_dim = math.comb(L, n_dn) * math.comb(L, n_up)
-        if not is_canonical and sector_dim <= max_exact_dim:
-            support_resolved = enumerate_fock_support(L, n_dn, n_up, include_labels=False)
-        elif is_canonical and use_collapsed and sector_dim <= max_exact_dim:
-            support_resolved = enumerate_fock_support(L, n_dn, n_up, include_labels=False)
-        elif is_canonical and (not use_collapsed) and (sector_dim * sector_dim <= max_exact_dim):
-            support_resolved = enumerate_fock_support(L, n_dn, n_up, include_labels=True)
+    # Auto-enumerate the full support of small sectors when it is not given.
+    support = full_support
+    if support is None and max_exact_dim is not None:
+        with_labels = is_canonical and not sum_over_labels
+        dim = math.comb(L, n_dn) * math.comb(L, n_up)
+        if (dim * dim if with_labels else dim) <= max_exact_dim:
+            support = enumerate_fock_support(L, n_dn, n_up, include_labels=with_labels)
 
     # Gate 1 & 2: Amplitudes, moving-node detection, and force comparison
-    has_moving_node = False
     max_nodal_tangent_norm = 0.0
     max_nodal_force_leak = 0.0
     min_abs_amp_support: float | None = None
-
-    if use_collapsed:
-        cov_res = fock_collapsed_kernel_force(
-            H, state_fn, params, samp, kernel="full_fock", mode="sampled", edges=edges
-        )
-        cov_force = cov_res.force_flat
-        cov_second_moment = float(cov_res.second_moment)
-        cov_max_force_var = float(jnp.max(cov_res.force_var, initial=0.0))
-
-        # Per-sample amplitudes via diagonal density element
-        rho_s = jax.vmap(
-            lambda sd, su: unwrap_fock_state(state0)[1].collapsed_density_element(
-                ref0, sd, su, sd, su
-            ).real
-        )(samp.s_dn_idx, samp.s_up_idx)
-        amps_samp = jnp.sqrt(jnp.maximum(rho_s, 0.0))
-        min_abs_amp_samples = float(jnp.min(amps_samp))
-        n_exact_nodes_samples = int(jnp.sum(amps_samp <= node_tol))
-        n_near_zero_samples = int(jnp.sum(amps_samp <= near_zero_tol))
-
-        if support_resolved is not None:
-            ck_res = fock_collapsed_kernel_force(
-                H,
-                state_fn,
-                params,
-                support_resolved,
-                kernel="full_fock",
-                mode="exact_support",
-                edges=edges,
+    if sum_over_labels:
+        configurations = samples[:2]
+        density = U0.collapsed_density_element(ref0, *configurations, *configurations).real
+        amplitudes = jnp.sqrt(jnp.maximum(density, 0.0))
+        cov = connected = fock_collapsed_kernel_force(H, state_fn, params, samples, edges=edges)
+        if support is not None:
+            connected = fock_collapsed_kernel_force(
+                H, state_fn, params, support, mode="exact_support", edges=edges
             )
-            min_abs_amp_support = float(jnp.sqrt(jnp.maximum(ck_res.min_diag_prob, 0.0)))
-        else:
-            ck_res = cov_res
-        ck_force = ck_res.force_flat
-        ck_second_moment = float(ck_res.second_moment)
-        ck_max_force_var = float(jnp.max(ck_res.force_var, initial=0.0))
+            min_abs_amp_support = float(jnp.sqrt(jnp.maximum(connected.min_diag_prob, 0.0)))
     else:
-        cov_res = fock_covariance_force(H, state_fn, params, samp, edges=edges)
-        cov_force = cov_res.force_flat
-        cov_second_moment = float(cov_res.second_moment)
-        cov_max_force_var = float(jnp.max(cov_res.force_var, initial=0.0))
-
-        psi_s, _ = hamiltonian_action(
-            H, state0, samp.s_dn_idx, samp.s_up_idx, samp.a_dn_idx, samp.a_up_idx, edges=edges
-        )
-        abs_s = jnp.abs(psi_s)
-        min_abs_amp_samples = float(jnp.min(abs_s))
-        n_exact_nodes_samples = int(jnp.sum(abs_s <= node_tol))
-        n_near_zero_samples = int(jnp.sum(abs_s <= near_zero_tol))
-
-        if support_resolved is not None:
-            sup = _unpack_samples(support_resolved)
-
-            def _eval_sup(th, sup_arg):
-                return _eval_batch_psi_Hpsi_and_grads(
-                    H, state_fn, th, restore, sup_arg, is_canonical, edges=edges
-                )
-
-            psi_f, Hpsi_f, dpsi_f, dHpsi_f, lp0_f, dlp0_f = _run_maybe_jit(
-                _eval_sup, (H, state0), theta, sup
+        amplitudes = jnp.abs(U0.amplitude(ref0, *samples[:4]))
+        cov = fock_covariance_force(H, state_fn, params, samples, edges=edges)
+        if support is None:
+            connected = fock_connected_ket_force(
+                H, state_fn, params, samples, mode="sampled", edges=edges
             )
-            abs_f = jnp.abs(psi_f)
-            min_abs_amp_support = float(jnp.min(abs_f))
-            rdtype_f = abs_f.dtype
-            w_sup = (
-                jnp.ones((int(psi_f.shape[0]),), dtype=rdtype_f)
-                if sup.weights is None
-                else jnp.asarray(sup.weights, dtype=rdtype_f)
-            )
-            p_i, num_i, dp_i, dnum_i, Hsq_i = _ket_density_and_energy_grads(
-                psi_f, Hpsi_f, dpsi_f, dHpsi_f, lp0_f, dlp0_f, is_canonical
-            )
-            Z_f = jnp.sum(w_sup * p_i)
-            E_f = jnp.sum(w_sup * num_i) / Z_f
-            dZ_f = jnp.sum(w_sup[:, None] * dp_i, axis=0)
-            dN_f = jnp.sum(w_sup[:, None] * dnum_i, axis=0)
-            ck_force = (dN_f - E_f * dZ_f) / Z_f
-            ck_second_moment = float(jnp.sum(w_sup * Hsq_i) / Z_f)
-            ck_max_force_var = 0.0
-            p_w = w_sup * jnp.exp(lp0_f) if is_canonical else w_sup
-
-            nodal_mask = abs_f <= node_tol
-            if bool(jnp.any(nodal_mask)):
-                tang_norms = jnp.where(
-                    nodal_mask, jnp.linalg.norm(dpsi_f, axis=-1), 0.0
-                )
-                max_nodal_tangent_norm = float(jnp.max(tang_norms))
-                has_moving_node = max_nodal_tangent_norm > node_tol
-                nodal_force = (
-                    jnp.sum(
-                        jnp.where(
-                            nodal_mask[:, None],
-                            p_w[:, None] * 2.0 * jnp.real(jnp.conj(dpsi_f) * Hpsi_f[:, None]),
-                            0.0,
-                        ),
-                        axis=0,
-                    )
-                    / Z_f
-                )
-                max_nodal_force_leak = float(jnp.max(jnp.abs(nodal_force)))
         else:
-            ck_res = fock_connected_ket_force(
-                H, state_fn, params, samp, mode="sampled", edges=edges
-            )
-            ck_force = ck_res.force_flat
-            ck_second_moment = float(ck_res.second_moment)
-            ck_max_force_var = float(jnp.max(ck_res.force_var, initial=0.0))
+            support = _unpack_samples(support)
+            connected = fock_connected_ket_force(H, state_fn, params, support, edges=edges)
+            min_abs_amp_support = float(connected.min_abs_amp)
+            nodal = jnp.abs(connected.psi) <= node_tol
+            if bool(jnp.any(nodal)):
+                nodes = jax.tree.map(lambda x: x[nodal], support)
+                (_, log_p), (dpsi, _) = jax.jit(
+                    lambda t, x: _amplitudes_and_gradients(_amplitude, state_fn, t, restore, x)
+                )(theta, nodes)
+                max_nodal_tangent_norm = _largest(jnp.linalg.norm(dpsi, axis=-1))
+                w = _support_weights(nodes.weights, dpsi.shape[0], log_p.dtype) * jnp.exp(log_p)
+                force = 2.0 * jnp.real(jnp.conj(dpsi) * connected.Hpsi[nodal][:, None])
+                max_nodal_force_leak = _largest(jnp.abs(w @ force) / connected.norm)
+    has_moving_node = max_nodal_tangent_norm > node_tol
+    min_abs_amp_samples = float(jnp.min(amplitudes))
+    n_exact_nodes_samples = int(jnp.sum(amplitudes <= node_tol))
+    n_near_zero_samples = int(jnp.sum(amplitudes <= near_zero_tol))
 
-    cov_finite = bool(jnp.all(jnp.isfinite(cov_force))) and math.isfinite(cov_second_moment)
-    ck_finite = bool(jnp.all(jnp.isfinite(ck_force)))
-    if cov_finite and ck_finite:
-        diff_vec = jnp.abs(cov_force - ck_force)
-        force_abs_diff = float(jnp.max(diff_vec, initial=0.0))
-        ck_scale = max(float(jnp.max(jnp.abs(ck_force), initial=0.0)), 1.0)
-        force_rel_diff = force_abs_diff / ck_scale
-        force_diverges = force_abs_diff > (force_atol + force_rtol * float(jnp.max(jnp.abs(ck_force), initial=0.0)))
+    cov_force, connected_force = cov.force_flat, connected.force_flat
+    cov_finite = bool(jnp.all(jnp.isfinite(cov_force)) & jnp.isfinite(cov.second_moment))
+    if cov_finite and bool(jnp.all(jnp.isfinite(connected_force))):
+        force_scale = _largest(jnp.abs(connected_force))
+        force_abs_diff = _largest(jnp.abs(cov_force - connected_force))
+        force_rel_diff = force_abs_diff / max(force_scale, 1.0)
+        force_diverges = force_abs_diff > force_atol + force_rtol * force_scale
     else:
-        force_abs_diff = float("inf")
-        force_rel_diff = float("inf")
+        force_abs_diff = force_rel_diff = float("inf")
         force_diverges = True
 
     # Gate 3: Independent lift Gram & tangent support-coverage check
-    if samples_mode == "sampled" and n_exact_nodes_samples > 0:
-        P = int(theta.shape[0])
-        gram_samples = jnp.full((P, P), jnp.nan, dtype=theta.dtype)
-        gram_samp_finite = False
+    lift = "hilbert_schmidt" if sum_over_labels else "purified"
+    if n_exact_nodes_samples > 0:
+        gram_samples = jnp.full((theta.shape[0],) * 2, jnp.nan, dtype=theta.dtype)
         gram_rank_samples = 0
-        lift_used = "hilbert_schmidt" if use_collapsed else "purified"
     else:
-        gram_samp_res = fock_lift_gram(state_fn, params, samp, mode=samples_mode)
-        gram_samples = gram_samp_res.gram
-        gram_samp_finite = bool(jnp.all(jnp.isfinite(gram_samples)))
-        gram_rank_samples = int(gram_samp_res.rank)
-        lift_used = gram_samp_res.lift
+        sampled = fock_lift_gram(state_fn, params, samples, mode="sampled", lift=lift)
+        gram_samples, gram_rank_samples = sampled.gram, int(sampled.rank)
+    gram_finite = bool(jnp.all(jnp.isfinite(gram_samples)))
 
     gram_full: Array | None = None
     gram_rank_full: int | None = None
     nullspace_leakage: float | None = None
     missing_dirs = 0
-
-    if support_resolved is not None:
-        gram_full_res = fock_lift_gram(
-            state_fn, params, support_resolved, mode="exact_support", lift=lift_used
-        )
-        gram_full = gram_full_res.gram
-        gram_rank_full = int(gram_full_res.rank)
-        if gram_samp_finite:
-            evals_f = gram_full_res.eigenvalues
-            evals_s, evecs_s = jnp.linalg.eigh(gram_samples)
-            scale_g = max(
-                float(jnp.max(evals_f, initial=0.0)),
-                float(jnp.max(evals_s, initial=0.0)),
-                1.0,
-            )
-            null_mask = evals_s <= gram_null_rtol * scale_g
-            if bool(jnp.any(null_mask)):
-                N_null = evecs_s[:, null_mask]
-                leak_mat = N_null.T @ gram_full @ N_null
-                leak_evals = jnp.linalg.eigvalsh(0.5 * (leak_mat + leak_mat.T))
-                nullspace_leakage = float(jnp.max(jnp.maximum(leak_evals, 0.0)))
-                missing_dirs = int(jnp.sum(leak_evals > coverage_tol * scale_g))
-            else:
-                nullspace_leakage = 0.0
-                missing_dirs = 0
+    if support is not None:
+        full = fock_lift_gram(state_fn, params, support, lift=lift)
+        gram_full, gram_rank_full = full.gram, int(full.rank)
+        if gram_finite:
+            levels, vectors = jnp.linalg.eigh(gram_samples)
+            scale = max(_largest(full.eigenvalues), _largest(levels), 1.0)
+            null = vectors[:, levels <= gram_null_rtol * scale]
+            leakage = jnp.linalg.eigvalsh(null.T @ gram_full @ null)
+            nullspace_leakage = _largest(leakage)
+            missing_dirs = int(jnp.sum(leakage > coverage_tol * scale))
         else:
             nullspace_leakage = float("inf")
             missing_dirs = gram_rank_full
 
     reasons: list[str] = []
-    if samples_mode == "sampled" and n_exact_nodes_samples > 0:
+    if n_exact_nodes_samples > 0:
         reasons.append(
             f"Exact nodal configuration(s) in samples ({n_exact_nodes_samples} with "
             f"|psi| <= {node_tol:.1e}, min|psi|={min_abs_amp_samples:.3e}): "
             "log|psi| and score-function derivatives are unsupported at exact nodes."
         )
-    elif samples_mode == "sampled" and n_near_zero_samples > 0:
+    elif n_near_zero_samples > 0:
         reasons.append(
             f"Near-zero amplitude(s) in samples ({n_near_zero_samples} with "
             f"|psi| <= {near_zero_tol:.1e}, min|psi|={min_abs_amp_samples:.3e}): "
             "score-function variance is ill-conditioned near nodal surfaces."
         )
-
-    if samples_mode == "sampled" and has_moving_node:
+    if has_moving_node:
         reasons.append(
             f"Moving Fock node in support (max ||d_theta psi(x0)|| = {max_nodal_tangent_norm:.3e}, "
             f"nodal force leak = {max_nodal_force_leak:.3e}): score-function covariance force "
             "misses nodal contributions; use fock_connected_ket_force or full-support fock_importance_force."
         )
-
     if force_diverges:
         reasons.append(
             f"Covariance force diverges from division-free connected-ket force "
             f"(max abs diff = {force_abs_diff:.3e}, rel diff = {force_rel_diff:.3e}, "
             f"cov_finite={cov_finite})."
         )
-
-    if not gram_samp_finite:
+    if not gram_finite:
         reasons.append("Sampled lift Gram matrix contains non-finite entries.")
-
     if missing_dirs > 0:
         reasons.append(
             f"Sampled lift Gram misses {missing_dirs} active tangent direction(s) outside the "
@@ -1589,24 +1066,12 @@ def qualify_node_support(
             f"nullspace leakage = {nullspace_leakage:.3e})."
         )
 
-    if second_moment_tol is not None and (
-        (not math.isfinite(cov_second_moment)) or cov_second_moment > second_moment_tol
-    ):
-        reasons.append(
-            f"Local-energy second moment E[|E_loc|^2] = {cov_second_moment:.3e} exceeds "
-            f"tolerance {second_moment_tol:.3e}."
-        )
+    if strict and reasons:
+        bullet_list = "\n  - ".join(reasons)
+        raise ValueError(f"Pre-training node/support qualification failed:\n  - {bullet_list}")
 
-    if force_var_tol is not None and (
-        (not math.isfinite(cov_max_force_var)) or cov_max_force_var > force_var_tol
-    ):
-        reasons.append(
-            f"Max covariance force variance = {cov_max_force_var:.3e} exceeds "
-            f"tolerance {force_var_tol:.3e}."
-        )
-
-    report = NodeQualificationReport(
-        passed=(len(reasons) == 0),
+    return NodeQualificationReport(
+        passed=not reasons,
         reasons=tuple(reasons),
         min_abs_amp_samples=min_abs_amp_samples,
         min_abs_amp_support=min_abs_amp_support,
@@ -1616,13 +1081,13 @@ def qualify_node_support(
         max_nodal_tangent_norm=max_nodal_tangent_norm,
         max_nodal_force_leak=max_nodal_force_leak,
         cov_force=cov_force,
-        connected_ket_force=ck_force,
+        connected_ket_force=connected_force,
         force_abs_diff=force_abs_diff,
         force_rel_diff=force_rel_diff,
-        cov_second_moment=cov_second_moment,
-        connected_ket_second_moment=ck_second_moment,
-        cov_max_force_var=cov_max_force_var,
-        connected_ket_max_force_var=ck_max_force_var,
+        cov_second_moment=float(cov.second_moment),
+        connected_ket_second_moment=float(connected.second_moment),
+        cov_max_force_var=_largest(cov.force_var),
+        connected_ket_max_force_var=_largest(connected.force_var),
         gram_samples=gram_samples,
         gram_full=gram_full,
         gram_rank_samples=gram_rank_samples,
@@ -1630,28 +1095,3 @@ def qualify_node_support(
         nullspace_leakage=nullspace_leakage,
         missing_tangent_directions=missing_dirs,
     )
-
-    if strict and not report.passed:
-        bullet_list = "\n  - ".join(report.reasons)
-        raise ValueError(f"Pre-training node/support qualification failed:\n  - {bullet_list}")
-
-    return report
-
-
-__all__ = [
-    "CollapsedKernelForceResult",
-    "ConnectedKetForceResult",
-    "CovarianceForceResult",
-    "FockSamples",
-    "ImportanceForceResult",
-    "LiftGramResult",
-    "NodeQualificationReport",
-    "UNSUPPORTED_DERIVATIVE_REGIMES",
-    "enumerate_fock_support",
-    "fock_collapsed_kernel_force",
-    "fock_connected_ket_force",
-    "fock_covariance_force",
-    "fock_importance_force",
-    "fock_lift_gram",
-    "qualify_node_support",
-]

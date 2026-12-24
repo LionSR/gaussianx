@@ -25,6 +25,7 @@ normalized to unit trace $\int \mathrm{d}^{2M}\boldsymbol{\xi}\, W_{\boldsymbol{
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import replace
 from dataclasses import dataclass, field
 import math
 
@@ -349,15 +350,7 @@ class WignerGaussianSum(VariationalState):
         cov_params = cov_flat.reshape(
             (ng, 2, M) if self.cov_kind in ("squeezed", "squeezed_cartesian") else (ng, d, d)
         )
-        return WignerGaussianSum(
-            c=c,
-            alpha=alpha,
-            beta=beta,
-            cov_params=cov_params,
-            cov_kind=self.cov_kind,
-            even_parity=self.even_parity,
-            min_eig=self.min_eig,
-        )
+        return replace(self, c=c, alpha=alpha, beta=beta, cov_params=cov_params)
 
     @classmethod
     def from_cat(

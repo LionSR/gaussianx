@@ -16,6 +16,7 @@ Provides:
   monotone energy/free-energy step acceptance.
 """
 
+from copy import replace
 from dataclasses import dataclass, field
 
 import jax
@@ -24,12 +25,16 @@ from jax import Array
 from jax.scipy.special import entr
 
 from .. import dynamics, minimizers, solvers
-from copy import replace
 from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch, retract_su2
 from ..group import su2
 from ..results import SolveResult
 from ..vqs import EnergyState
+
+
+def _pair_matrix(M: Array) -> Array:
+    """Symmetric part of `M` with a zero diagonal."""
+    return jnp.where(jnp.eye(M.shape[-1], dtype=bool), 0.0, 0.5 * (M + M.T))
 
 
 def _rotate_cartan_moments(c: Array, s_plus: Array, M: Array, w: Array) -> tuple[Array, Array]:
@@ -99,29 +104,31 @@ class ChartBState(EnergyState):
         zero_M = jnp.zeros_like(self.M)
 
         def loss(du, domega, dM):
-            dz = du[:, 0] + 1j * du[:, 1]
-            phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
-            phi_p = self.phi + 0.5 * dz[:, None] * phi_perp
-            omega3 = jnp.concatenate([domega, jnp.zeros((N, 1), dtype=domega.dtype)], axis=-1)
-            w_p = self.w @ spin_cartan.exp_su2(omega3)
-            M_p = self.M + 0.5 * (dM + dM.T)
-            return ChartBState(phi_p, w_p, M_p, self.eps_v, self.lam_local)._spin_energy(H)
+            shifted = replace(
+                self,
+                phi=self.phi + self._spinor_tangent(du),
+                w=self.w @ spin_cartan.exp_su2(domega),
+                M=self.M + 0.5 * (dM + dM.T),
+            )
+            return shifted._spin_energy(H)
 
         E, (g_u, g_omega, g_M_raw) = jax.value_and_grad(loss, argnums=(0, 1, 2))(
             zero_u, zero_w, zero_M
         )
         # Note: in M_p = M + 0.5(dM + dM^T), varying independent pair M_{pq} (p<q) shifts both
         # (p,q) and (q,p) by dM_{pq}, so dE/dM_{pq} = g_M_raw[p,q] + g_M_raw[q,p] = 2 * sym(g_M_raw)
-        g_M = g_M_raw + g_M_raw.T
-        g_M = jnp.where(jnp.eye(N, dtype=bool), 0.0, g_M)
-        return E, g_u, g_omega, g_M
+        return E, g_u, g_omega, 2.0 * _pair_matrix(g_M_raw)
+
+    def _spinor_tangent(self, du: Array) -> Array:
+        r"""Derivative $\frac{1}{2} (\mathrm{d}u_x + i\, \mathrm{d}u_y) |\phi^\perp\rangle$ of the spinors."""
+        dz = du[:, 0] + 1j * du[:, 1]
+        return 0.5 * dz[:, None] * spin_cartan.orthogonal_spinors(self.phi)
 
     def _chart_b_tangent_to_state(self, du: Array, domega: Array, dM: Array) -> "ChartBState":
         r"""Map intrinsic Chart B velocity $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$ to PyTree leaf derivatives."""
-        dz = du[:, 0] + 1j * du[:, 1]
-        phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
-        dphi = 0.5 * dz[:, None] * phi_perp
-        return ChartBState(dphi, su2.su2_tangent(self.w, domega), dM, self.eps_v, self.lam_local)
+        return replace(
+            self, phi=self._spinor_tangent(du), w=su2.su2_tangent(self.w, domega), M=dM
+        )
 
     def imaginary_time_rhs(self, H, T=None) -> "ChartBState":
         _, g_u, g_omega, g_M = self.energy_and_chart_b_grad(H)
@@ -144,23 +151,20 @@ class ChartBState(EnergyState):
         return self._chart_b_tangent_to_state(du, domega, dM)
 
     def retract(self) -> "ChartBState":
-        phi_r = self.phi / jnp.linalg.norm(self.phi, axis=-1, keepdims=True)
-        w_r = retract_su2(self.w)
-        M_r = 0.5 * (self.M + self.M.T)
-        M_r = jnp.where(jnp.eye(self.phi.shape[0], dtype=bool), 0.0, M_r)
-        return ChartBState(phi_r, w_r, M_r, self.eps_v, self.lam_local)
+        phi = self.phi / jnp.linalg.norm(self.phi, axis=-1, keepdims=True)
+        return replace(self, phi=phi, w=retract_su2(self.w), M=_pair_matrix(self.M))
 
     def retract_step(self, tangent: "ChartBState", h) -> "ChartBState":
         """Exact Lie-group step extraction from PyTree leaf tangent `(dphi, dw, dM)`."""
         # Extract intrinsic (du, domega) from (dphi, dw):
-        phi_perp = jnp.stack([-self.phi[:, 1].conj(), self.phi[:, 0].conj()], axis=-1)
+        phi_perp = spin_cartan.orthogonal_spinors(self.phi)
         dz = 2.0 * jnp.sum(phi_perp.conj() * tangent.phi, axis=-1)
         du = jnp.stack([dz.real, dz.imag], axis=-1)
         domega = su2.su2_omega(self.w, tangent.w, components=2)
-        phi_n, w_n, M_n = spin_cartan.retract_chart_b(
+        phi, w, M = spin_cartan.retract_chart_b(
             self.phi, self.w, self.M, du, domega, tangent.M, h
         )
-        return ChartBState(phi_n, w_n, M_n, self.eps_v, self.lam_local)
+        return replace(self, phi=phi, w=w, M=M)
 
 
 @jax.tree_util.register_dataclass
@@ -206,36 +210,30 @@ class ThermalChartBState(EnergyState):
         z_M = jnp.zeros_like(self.M)
 
         def loss(dlam, dXt, dY, dM):
-            u_p = self.u @ spin_cartan.exp_su2(
-                jnp.concatenate([dXt, jnp.zeros((N, 1), dtype=dXt.dtype)], axis=-1)
+            shifted = replace(
+                self,
+                u=self.u @ spin_cartan.exp_su2(dXt),
+                lam=self.lam + dlam,
+                w=self.w @ spin_cartan.exp_su2(dY),
+                M=self.M + 0.5 * (dM + dM.T),
             )
-            w_p = self.w @ spin_cartan.exp_su2(
-                jnp.concatenate([dY, jnp.zeros((N, 1), dtype=dY.dtype)], axis=-1)
-            )
-            M_p = self.M + 0.5 * (dM + dM.T)
-            st = ThermalChartBState(
-                u_p, self.lam + dlam, w_p, M_p, self.eps_v, self.lam_local
-            )
-            E = st._spin_energy(H)
-            return E - T * st.entropy()
+            return shifted._spin_energy(H) - T * shifted.entropy()
 
         F_val, (g_lam, g_Xt, g_Y, g_M_raw) = jax.value_and_grad(
             loss, argnums=(0, 1, 2, 3)
         )(z_lam, z_Xt, z_Y, z_M)
-        g_M = jnp.where(jnp.eye(N, dtype=bool), 0.0, g_M_raw + g_M_raw.T)
-        return F_val, g_lam, g_Xt, g_Y, g_M
+        return F_val, g_lam, g_Xt, g_Y, 2.0 * _pair_matrix(g_M_raw)
 
     def _thermal_tangent_to_state(
         self, dlam: Array, dXt: Array, dXs: Array, dY: Array, dM: Array
     ) -> "ThermalChartBState":
         omega_u = jnp.concatenate([dXt, dXs[:, None]], axis=-1)
-        return ThermalChartBState(
-            su2.su2_tangent(self.u, omega_u),
-            dlam,
-            su2.su2_tangent(self.w, dY),
-            dM,
-            self.eps_v,
-            self.lam_local,
+        return replace(
+            self,
+            u=su2.su2_tangent(self.u, omega_u),
+            lam=dlam,
+            w=su2.su2_tangent(self.w, dY),
+            M=dM,
         )
 
     def imaginary_time_rhs(self, H, T=None) -> "ThermalChartBState":
@@ -255,24 +253,21 @@ class ThermalChartBState(EnergyState):
         return self._thermal_tangent_to_state(dlam, dXt, dXs, dY, dM)
 
     def retract(self) -> "ThermalChartBState":
-        M_r = jnp.where(jnp.eye(self.lam.shape[0], dtype=bool), 0.0, 0.5 * (self.M + self.M.T))
-        return ThermalChartBState(
-            retract_su2(self.u), self.lam, retract_su2(self.w), M_r, self.eps_v, self.lam_local
+        return replace(
+            self, u=retract_su2(self.u), w=retract_su2(self.w), M=_pair_matrix(self.M)
         )
 
     def retract_step(self, tangent: "ThermalChartBState", h) -> "ThermalChartBState":
         """Exact Lie-group step extraction from PyTree leaf tangent `(du, dlam, dw, dM)`."""
-        N = self.lam.shape[0]
         omega_u = su2.su2_omega(self.u, tangent.u, components=3)
-        dY = su2.su2_omega(self.w, tangent.w, components=2)
-        omega_w = jnp.concatenate([dY, jnp.zeros((N, 1), dtype=dY.dtype)], axis=-1)
-
-        u_new = self.u @ spin_cartan.exp_su2(h * omega_u)
-        w_new = self.w @ spin_cartan.exp_su2(h * omega_w)
-        lam_new = jnp.clip(self.lam + h * tangent.lam, -30.0, 30.0)
-        M_raw = self.M + h * tangent.M
-        M_new = jnp.where(jnp.eye(N, dtype=bool), 0.0, 0.5 * (M_raw + M_raw.T))
-        return ThermalChartBState(u_new, lam_new, w_new, M_new, self.eps_v, self.lam_local)
+        omega_w = su2.su2_omega(self.w, tangent.w, components=2)
+        return replace(
+            self,
+            u=self.u @ spin_cartan.exp_su2(h * omega_u),
+            lam=jnp.clip(self.lam + h * tangent.lam, -30.0, 30.0),
+            w=self.w @ spin_cartan.exp_su2(h * omega_w),
+            M=_pair_matrix(self.M + h * tangent.M),
+        )
 
 
 def sample_qsk_couplings(
@@ -466,7 +461,7 @@ def optimize_chart_b(
     JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
     Returns a `SolveResult` with the `ChartBState` in `value` and the energy in `objective`.
     """
-    st0 = ChartBState(state0.phi, state0.w, state0.M, eps_v, lam_local)
+    st0 = replace(state0, eps_v=eps_v, lam_local=lam_local)
 
     def obj_and_grad(st):
         E, gu, gw, gM = st.energy_and_chart_b_grad(H)
@@ -488,7 +483,7 @@ def optimize_chart_b(
         slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
         return tangent, max_dir, slope
 
-    sol = minimizers.riemannian_armijo(
+    return minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
         lambda st, tangent, step: st.retract_step(tangent, step),
@@ -498,7 +493,6 @@ def optimize_chart_b(
         dt=dt,
         adaptive=adaptive,
     )
-    return sol
 
 
 @jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
@@ -520,7 +514,7 @@ def optimize_thermal_chart_b(
     `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
     Returns a `SolveResult` with the `ThermalChartBState` in `value` and $F$ in `objective`.
     """
-    st0 = ThermalChartBState(state0.u, state0.lam, state0.w, state0.M, eps_v, lam_local)
+    st0 = replace(state0, eps_v=eps_v, lam_local=lam_local)
     T_arr = jnp.asarray(T, dtype=st0.M.dtype)
 
     def obj_and_grad(st):
@@ -550,7 +544,7 @@ def optimize_thermal_chart_b(
         )
         return tangent, max_dir, slope
 
-    sol = minimizers.riemannian_armijo(
+    return minimizers.riemannian_armijo(
         obj_and_grad,
         step_dir,
         lambda st, tangent, step: st.retract_step(tangent, step),
@@ -560,4 +554,3 @@ def optimize_thermal_chart_b(
         dt=dt,
         adaptive=adaptive,
     )
-    return sol

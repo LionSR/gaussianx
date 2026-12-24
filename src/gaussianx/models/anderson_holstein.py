@@ -57,6 +57,7 @@ Use `with jax.enable_x64():` for dynamics and high-precision checks.
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import replace
 from dataclasses import dataclass, field
 from functools import partial
 import math
@@ -68,7 +69,6 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from copy import replace
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
 from ..observable import spectra
@@ -255,11 +255,10 @@ class AndersonHolsteinState(EnergyState):
 
     def retract(self) -> AndersonHolsteinState:
         r"""Project $(\Gamma_b, \Gamma_f)$ back onto the exact pure Gaussian manifold."""
-        return AndersonHolsteinState(
-            Delta_R=self.Delta_R,
+        return replace(
+            self,
             Gamma_b=bosons.retract_pure_covariance(self.Gamma_b),
             Gamma_f=fermions.project_pure(self.Gamma_f),
-            lam=self.lam,
         )
 
     def retract_step(
@@ -1182,13 +1181,7 @@ def unfold_even_to_two_leads(
 
     M_nambu = np.block([[M, np.zeros_like(M)], [np.zeros_like(M), M]])
     Gf_2L = M_nambu @ G_eo @ M_nambu.T
-    st_2L = AndersonHolsteinState(
-        Delta_R=state_even.Delta_R,
-        Gamma_b=state_even.Gamma_b,
-        Gamma_f=jnp.asarray(Gf_2L),
-        lam=state_even.lam,
-    )
-    return st_2L, gamma_2L
+    return replace(state_even, Gamma_f=jnp.asarray(Gf_2L)), gamma_2L
 
 
 # ---------------------------------------------------------------------------

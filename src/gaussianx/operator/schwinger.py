@@ -293,10 +293,7 @@ class SU2Gauge1D:
             return px, iN_py, pz, Pz_Qy, Pz_Qz, Px_Qx, Px_Qy
 
         Gm = fermions.majorana_covariance(Gamma_f)
-        cdtype = jnp.result_type(Gamma_f, 1j)
-        eye_M = jnp.eye(M, dtype=cdtype)
-        rows_cd = jnp.concatenate([0.5 * eye_M, -0.5j * eye_M], axis=-1)
-        rows_c = jnp.concatenate([0.5 * eye_M, 0.5j * eye_M], axis=-1)
+        rows_c, rows_cd = fermion_twist.nambu_majorana_rows(M, jnp.result_type(Gamma_f, 1j))
         sub = jnp.arange(N, dtype=jnp.int32)
 
         pz, pz_rho = fermion_twist.fermion_parity_2pt(

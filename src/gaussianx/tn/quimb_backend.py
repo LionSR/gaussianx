@@ -137,27 +137,17 @@ def solve_dmrg2(
         H_mpo = op_or_mpo
 
     N = H_mpo.L
-    if N == 1:
+    dims = [int(H_mpo.phys_dim(i)) for i in range(N)]
+    if N <= 2:
         H_mat = np.asarray(H_mpo.to_dense())
-        H_mat = 0.5 * (H_mat + H_mat.conj().T)
-        evals, evecs = np.linalg.eigh(H_mat)
-        psi1 = qtn.MatrixProductState([evecs[:, 0]], shape="lrp")
-        return SolveResult(psi1, 0.0, 0, True, float(np.real(evals[0])), {"max_bond": 1})
-    if N == 2:
-        dims = [int(H_mpo.phys_dim(i)) for i in range(2)]
-        H_mat = np.asarray(H_mpo.to_dense())
-        H_mat = 0.5 * (H_mat + H_mat.conj().T)
-        evals, evecs = np.linalg.eigh(H_mat)
-        psi2 = qtn.MatrixProductState.from_dense(
+        evals, evecs = np.linalg.eigh(0.5 * (H_mat + H_mat.conj().T))
+        psi = qtn.MatrixProductState.from_dense(
             evecs[:, 0], dims=dims, max_bond=int(max_bond), cutoff=1e-14
         )
-        psi2.canonicalize(0, inplace=True)
-        nrm = float(np.real(psi2.norm()))
-        if nrm > 0.0:
-            psi2[0].modify(data=psi2[0].data / nrm)
-        return SolveResult(
-            psi2, 0.0, 0, True, float(np.real(evals[0])), {"max_bond": int(psi2.max_bond())}
-        )
+        psi.canonicalize(0, inplace=True)
+        psi.normalize(insert=0)
+        aux = {"max_bond": 1 if N == 1 else int(psi.max_bond())}
+        return SolveResult(psi, 0.0, 0, True, float(np.real(evals[0])), aux)
 
     is_cplx = any(np.iscomplexobj(t.data) for t in H_mpo.tensors)
     H_T = transpose_mpo_phys(H_mpo)
@@ -177,7 +167,6 @@ def solve_dmrg2(
         if is_cplx:
             p0_use.astype_("complex128")
     else:
-        dims = [int(H_mpo.phys_dim(i)) for i in range(N)]
         p0_use = random_mps(
             dims,
             bond_dim=min(8, bond_dims_use[0]),
@@ -220,9 +209,7 @@ def solve_dmrg2(
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
-    nrm = float(np.real(psi.norm()))
-    if nrm > 0.0:
-        psi[0].modify(data=psi[0].data / nrm)
+    psi.normalize(insert=0)
 
     return SolveResult(
         value=psi,
@@ -317,15 +304,17 @@ class QuimbMPSBackend:
         """Validated permutation mapping MPS chain position to physical lattice site."""
         return self._site_order
 
-    def _is_hamiltonian_complex(self, H_eff: EffectiveHubbardHamiltonian) -> bool:
-        t_np = np.asarray(H_eff.t_mat)
-        if np.iscomplexobj(t_np) and float(np.max(np.abs(np.imag(t_np)))) > 1e-15:
-            return True
-        if H_eff.peierls_omega is not None and float(
-            np.max(np.abs(np.asarray(H_eff.peierls_omega)))
-        ) > 1e-14:
-            return True
-        return False
+    def _mpo(self, H_eff: EffectiveHubbardHamiltonian, **penalty: Any) -> Any:
+        return build_effective_hubbard_mpo(
+            H_eff, site_order=self._site_order, mpo_cutoff=self.config.mpo_cutoff, **penalty
+        )
+
+    def _random_state(self, H_eff: EffectiveHubbardHamiltonian) -> Any:
+        """Random MPS in the particle-number sector, complex if `H_eff` is."""
+        is_complex = H_eff.has_peierls_phases or bool(np.max(np.abs(np.imag(H_eff.t_mat))) > 1e-15)
+        return random_sector_mps(
+            self.n_sites, self.n_dn, self.n_up, is_complex=is_complex, seed=self.config.seed
+        )
 
     @staticmethod
     def _number_stats_from_moments(mom: MatterMoments) -> tuple[float, float, float, float]:
@@ -346,13 +335,7 @@ class QuimbMPSBackend:
         H_eff: EffectiveHubbardHamiltonian,
     ) -> Array:
         r"""Compute exact unpenalized $\langle \psi | H_{\mathrm{eff}}^{\mathrm{el}} | \psi \rangle$."""
-        H_mpo = build_effective_hubbard_mpo(
-            H_eff,
-            site_order=self._site_order,
-            penalty=0.0,
-            mpo_cutoff=self.config.mpo_cutoff,
-        )
-        return jnp.asarray(mps_expect_mpo(state, H_mpo), dtype=jnp.float64)
+        return jnp.asarray(mps_expect_mpo(state, self._mpo(H_eff)), dtype=jnp.float64)
 
     def moments(
         self,
@@ -376,53 +359,20 @@ class QuimbMPSBackend:
         init_state: Any = None,
     ) -> tuple[Any, MatterMoments]:
         r"""Find ground state of `H_eff` via `quimb.tensor.DMRG2` and return `(mps, unpenalized_moments)`."""
-        is_cplx = self._is_hamiltonian_complex(H_eff)
-
-        H_pen = build_effective_hubbard_mpo(
-            H_eff,
-            site_order=self._site_order,
-            n_dn=self.n_dn,
-            n_up=self.n_up,
-            penalty=self.config.penalty,
-            mpo_cutoff=self.config.mpo_cutoff,
-        )
-
-        if init_state is not None:
-            p0 = init_state.copy()
-            if is_cplx:
-                p0.astype_("complex128")
-        else:
-            p0 = random_sector_mps(
-                self.n_sites,
-                self.n_dn,
-                self.n_up,
-                bond_dim=8,
-                is_complex=is_cplx,
-                seed=self.config.seed,
-            )
-
-        if self.config.bond_dims is not None:
-            bond_dims = (
-                [max(self.config.bond_dims)]
-                if init_state is not None
-                else list(self.config.bond_dims)
-            )
-        elif init_state is not None:
-            bond_dims = [self.config.max_bond]
-        else:
+        bond_dims = self.config.bond_dims
+        if bond_dims is None:
             mb = self.config.max_bond
-            bond_dims = list(dict.fromkeys([min(32, mb), min(64, mb), mb]))
-
-        eff_tol = self.config.dmrg_tol if tol is None else float(tol)
-        eff_sweeps = self.config.max_sweeps if max_sweeps is None else int(max_sweeps)
+            bond_dims = tuple(dict.fromkeys((min(32, mb), min(64, mb), mb)))
+        if init_state is not None:
+            bond_dims = (max(bond_dims),)
 
         res = solve_dmrg2(
-            H_pen,
+            self._mpo(H_eff, n_dn=self.n_dn, n_up=self.n_up, penalty=self.config.penalty),
             bond_dims=bond_dims,
             cutoffs=self.config.cutoff,
-            tol=eff_tol,
-            max_sweeps=eff_sweeps,
-            p0=p0,
+            tol=self.config.dmrg_tol if tol is None else float(tol),
+            max_sweeps=self.config.max_sweeps if max_sweeps is None else int(max_sweeps),
+            p0=self._random_state(H_eff) if init_state is None else init_state,
             local_eig_tol=self.config.local_eig_tol,
             local_eig_ncv=self.config.local_eig_ncv,
             verbosity=self.config.verbosity,
@@ -449,6 +399,21 @@ class QuimbMPSBackend:
 
         return psi, mom
 
+    def _tdvp_step(
+        self, state: Any, H_eff: EffectiveHubbardHamiltonian, step: float, *, imag_time: bool
+    ) -> tuple[Any, MatterMoments]:
+        cfg = self.config
+        next_mps = tdvp2_step(
+            state,
+            self._mpo(H_eff),
+            step,
+            max_bond=cfg.max_bond if cfg.tdvp_max_bond is None else cfg.tdvp_max_bond,
+            cutoff=cfg.tdvp_cutoff,
+            krylov_m=cfg.tdvp_krylov_m,
+            imag_time=imag_time,
+        )
+        return next_mps, self.moments(next_mps, H_eff=H_eff)
+
     def step_real_time(
         self,
         state: Any,
@@ -456,27 +421,7 @@ class QuimbMPSBackend:
         dt: float,
     ) -> tuple[Any, MatterMoments]:
         r"""Advance MPS by $\exp(-i\,\mathrm{d}t\,H_{\mathrm{eff}}^{\mathrm{el}})$ via unpenalized symmetric 2-site TDVP."""
-        H_mpo = build_effective_hubbard_mpo(
-            H_eff,
-            site_order=self._site_order,
-            penalty=0.0,
-            mpo_cutoff=self.config.mpo_cutoff,
-        )
-        max_bond = (
-            self.config.max_bond
-            if self.config.tdvp_max_bond is None
-            else self.config.tdvp_max_bond
-        )
-        next_mps = tdvp2_step(
-            state,
-            H_mpo,
-            dt,
-            max_bond=max_bond,
-            cutoff=self.config.tdvp_cutoff,
-            krylov_m=self.config.tdvp_krylov_m,
-            imag_time=False,
-        )
-        return next_mps, self.moments(next_mps, H_eff=H_eff)
+        return self._tdvp_step(state, H_eff, dt, imag_time=False)
 
     def step_imag_time(
         self,
@@ -485,40 +430,8 @@ class QuimbMPSBackend:
         dtau: float,
     ) -> tuple[Any, MatterMoments]:
         r"""Advance MPS by renormalized $\exp(-\mathrm{d}\tau\,H_{\mathrm{eff}}^{\mathrm{el}})$ via unpenalized 2-site TDVP."""
-        is_cplx = self._is_hamiltonian_complex(H_eff)
-        cur = (
-            random_sector_mps(
-                self.n_sites,
-                self.n_dn,
-                self.n_up,
-                bond_dim=8,
-                is_complex=is_cplx,
-                seed=self.config.seed,
-            )
-            if state is None
-            else state
-        )
-        H_mpo = build_effective_hubbard_mpo(
-            H_eff,
-            site_order=self._site_order,
-            penalty=0.0,
-            mpo_cutoff=self.config.mpo_cutoff,
-        )
-        max_bond = (
-            self.config.max_bond
-            if self.config.tdvp_max_bond is None
-            else self.config.tdvp_max_bond
-        )
-        next_mps = tdvp2_step(
-            cur,
-            H_mpo,
-            dtau,
-            max_bond=max_bond,
-            cutoff=self.config.tdvp_cutoff,
-            krylov_m=self.config.tdvp_krylov_m,
-            imag_time=True,
-        )
-        return next_mps, self.moments(next_mps, H_eff=H_eff)
+        state = self._random_state(H_eff) if state is None else state
+        return self._tdvp_step(state, H_eff, dtau, imag_time=True)
 
     def density_density_time_derivative(
         self,
