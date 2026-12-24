@@ -33,6 +33,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from gaussianx import plotting
 from gaussianx.models import boson_kondo as bk
 from gaussianx.observable import spectra
+from gaussianx.vqs import BosonKet
 from gaussianx.experiment import read_arrays, read_rows, write_arrays, write_rows
 
 try:
@@ -69,7 +70,8 @@ ANALYSIS_T_MAX = 0.20  # ms
 def _spectrum(t: np.ndarray, mz: np.ndarray, om: np.ndarray, *, subtract_mean: bool = True) -> np.ndarray:
     r"""Hann-windowed $\tilde m_z(\omega)$ of the first `ANALYSIS_T_MAX` of a trajectory."""
     m = t <= ANALYSIS_T_MAX + 1e-9
-    return np.asarray(bk.magnetization_spectrum(jnp.asarray(t[m]), jnp.asarray(mz[m]), jnp.asarray(om), subtract_mean=subtract_mean, hann=True))
+    mz = mz[m] - mz[m].mean() if subtract_mean else mz[m]
+    return np.asarray(bk.magnetization_spectrum(t[m], mz, om))
 
 
 def _peak_freq(t: np.ndarray, mz: np.ndarray, f_lo: float, f_hi: float) -> float:
@@ -157,13 +159,13 @@ def run_points(
         for p in todo:
             t0 = time.perf_counter()
             H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=p["anisotropy"], hz=p["hz"], lam=p["lam"])
-            st0 = bk.initial_state(bath, p["rho"], ket=p["ket"])
+            state = bk.initial_state(bath, p["rho"]).state
             if perturb:
-                g = st0.state if p["ket"] else st0
-                noise = np.random.default_rng(0).standard_normal(g.Delta_R.shape)
-                g = copy.replace(g, Delta_R=g.Delta_R + perturb * float(jnp.max(jnp.abs(g.Delta_R))) * noise)
-                st0 = copy.replace(st0, state=g) if p["ket"] else g
-            tr = bk.evolve_bosonic_kondo(H, st0, dt=p["dt"], n_steps=p["n_steps"], stride=p["stride"], track_overlap=p["ket"])
+                noise = np.random.default_rng(0).standard_normal(state.Delta_R.shape)
+                scale = perturb * float(jnp.max(jnp.abs(state.Delta_R)))
+                state = copy.replace(state, Delta_R=state.Delta_R + scale * noise)
+            psi = BosonKet(state) if p["ket"] else state
+            tr = bk.evolve_bosonic_kondo(H, psi, dt=p["dt"], n_steps=p["n_steps"], stride=p["stride"])
             data = dict(t=np.asarray(tr.t), mz=np.asarray(tr.mz), drift=np.max(np.abs(np.asarray(tr.S_tot_z) - 1.0)))
             if p["ket"]:
                 data.update(S=np.asarray(tr.S), dmf=np.asarray(float(bk.mean_field_ramsey(bath, p["rho"], tr.t[:2])[1])))
@@ -180,13 +182,13 @@ def _static_mc() -> dict:
     """Exact m -> inf central-spin MC for 1905.09615 Fig. 5 (XXZ, rho = 6e12, 10^4 samples)."""
     with jax.enable_x64():
         bath = bk.build_rydberg_bath(n_modes=32, n_grid=1600)  # MC uses only the radial potentials
+        t, omega = jnp.linspace(0.0, 0.50, 501), jnp.linspace(-800.0, 10.0, 811)
         mc = bk.static_central_spin_mc(
-            jax.random.PRNGKey(9615), bath.r_grid, bath.V_0, bath.g_r, math.sqrt(2.0) * bath.g_r,
-            rho_cm3=6.0e12, r_min=2200.0, r_max=18000.0, n_samples=10000,
-            t_grid=jnp.linspace(0.0, 0.50, 501), omega_grid=jnp.linspace(-800.0, 10.0, 811), gamma=8.0, n_traces=6,
+            jax.random.PRNGKey(9615), bath, 6.0e12, t, omega,
+            gamma=8.0, anisotropy=math.sqrt(2.0), n_samples=10000, n_traces=6,
         )
         return dict(
-            mc_xxz6_om=np.asarray(mc.omega), mc_xxz6_A=np.asarray(mc.A_omega), mc_xxz6_t=np.asarray(mc.t),
+            mc_xxz6_om=np.asarray(omega), mc_xxz6_A=np.asarray(mc.A_omega), mc_xxz6_t=np.asarray(t),
             mc_xxz6_mz=np.asarray(mc.mz_mean), mc_xxz6_traces=np.asarray(mc.mz_samples),
             mc_xxz6_mean_om=np.asarray(float(mc.mean_omega)),
         )

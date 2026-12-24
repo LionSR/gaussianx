@@ -1,7 +1,10 @@
-r"""Asymptotically decoupled (AD) light–matter frame parameters and vacuum-dressed potentials.
+r"""Asymptotically decoupled (AD) frame of a charge coupled to photon modes, and vacuum-dressed potentials.
 
-Layer-1 transformation utilities shared across cavity QED (`arXiv:2010.03583`),
-multimode waveguide QED (`arXiv:2105.08833`), and cavity Kondo (`arXiv:2404.14148`).
+Ashida, İmamoğlu and Demler (`arXiv:2010.03583`) absorb the $\hat{A}^2$ term of the minimal coupling
+$(\hat{p} - q\hat{A})^2/2m$ into dressed photons of frequency $\Omega$ and remove the coupling to the momentum with
+$\hat{U} = \exp(-i\hat{p}\hat{\Xi})$. This leaves a larger mass $m_{\mathrm{eff}}$ and the displaced potential
+$V(\hat{x} + \hat{\Xi})$, where $\hat{\Xi} = i\sum_n \xi_n(\hat{b}_n^\dagger - \hat{b}_n)$. `arXiv:2105.08833` extends
+the frame to a waveguide with many modes. Units are $\hbar = 1$.
 """
 
 from __future__ import annotations
@@ -16,18 +19,18 @@ from .. import quadrature
 
 
 class ADFrameParams(NamedTuple):
-    r"""Single-mode asymptotically decoupled (AD) frame parameters.
+    r"""AD frame of a charge coupled to one cavity mode.
 
     Attributes
     ----------
     omega_dressed : Array
         Dressed photon frequency $\Omega$.
     x_scale : Array
-        Oscillator length ($x_\Omega$ for linear, $x_{\omega_c}$ for circular polarization).
+        Oscillator length, $x_\Omega$ for linear and $x_{\omega_c}$ for circular polarization.
     xi_g : Array
-        Asymptotically decoupling displacement length $\xi_g$.
+        Displacement length $\xi_g$ of the frame transformation.
     m_eff : Array
-        Diamagnetically renormalized effective mass $m_{\mathrm{eff}}$.
+        Effective mass $m_{\mathrm{eff}}$.
     """
 
     omega_dressed: Array
@@ -41,164 +44,103 @@ def ad_frame_params(
     *,
     omega_c: float | Array = 1.0,
     mass: float | Array = 1.0,
-    hbar: float | Array = 1.0,
-    n_particles: int | float | Array = 1,
     polarization: Literal["linear", "circular"] = "linear",
 ) -> ADFrameParams:
     r"""Frame parameters $(\Omega, x_{\mathrm{scale}}, \xi_g, m_{\mathrm{eff}})$ of one cavity mode.
 
-    For `polarization="linear"` (Eqs. 2, 3, and S11 of `arXiv:2010.03583`):
+    For `polarization="linear"` (Eqs. 2, 3 and S11 of `arXiv:2010.03583`):
 
     $$
-    \Omega = \sqrt{\omega_c^2 + 2 N g^2}, \qquad
-    x_\Omega = \sqrt{\frac{\hbar}{m\Omega}}, \qquad
+    \Omega = \sqrt{\omega_c^2 + 2 g^2}, \qquad
+    x_\Omega = \frac{1}{\sqrt{m\Omega}}, \qquad
     \xi_g = \frac{g x_\Omega}{\Omega}, \qquad
-    m_{\mathrm{eff}} = m\left(1 + \frac{2 N g^2}{\omega_c^2}\right).
+    m_{\mathrm{eff}} = m\left(1 + \frac{2 g^2}{\omega_c^2}\right).
     $$
 
-    For `polarization="circular"` (Eqs. S3, S5, and S29):
+    For `polarization="circular"` (Eqs. S3, S5 and S29):
 
     $$
-    \Omega = \omega_c\left(1 + \frac{N g^2}{\omega_c^2}\right), \qquad
-    x_{\omega_c} = \sqrt{\frac{\hbar}{m\omega_c}}, \qquad
+    \Omega = \omega_c\left(1 + \frac{g^2}{\omega_c^2}\right), \qquad
+    x_{\omega_c} = \frac{1}{\sqrt{m\omega_c}}, \qquad
     \xi_g = \frac{g x_{\omega_c}}{\Omega}, \qquad
-    m_{\mathrm{eff}} = m\left(1 + \frac{N g^2}{\omega_c^2}\right).
+    m_{\mathrm{eff}} = m\left(1 + \frac{g^2}{\omega_c^2}\right).
     $$
     """
-    dtype = jnp.result_type(g, omega_c, mass, hbar, n_particles, 0.0)
-    g_a = jnp.asarray(g, dtype=dtype)
-    wc = jnp.asarray(omega_c, dtype=dtype)
-    m = jnp.asarray(mass, dtype=dtype)
-    hb = jnp.asarray(hbar, dtype=dtype)
-    n_p = jnp.asarray(n_particles, dtype=dtype)
-
-    ratio = n_p * (g_a / wc) ** 2
+    g = jnp.asarray(g)
+    ratio = (g / omega_c) ** 2
     if polarization == "linear":
-        omega = wc * jnp.sqrt(1.0 + 2.0 * ratio)
-        m_eff = m * (1.0 + 2.0 * ratio)
-        x_scale = jnp.sqrt(hb / (m * omega))
+        omega = omega_c * jnp.sqrt(1.0 + 2.0 * ratio)
+        m_eff = mass * (1.0 + 2.0 * ratio)
+        x_scale = 1.0 / jnp.sqrt(mass * omega)
     elif polarization == "circular":
-        omega = wc * (1.0 + ratio)
-        m_eff = m * (1.0 + ratio)
-        x_scale = jnp.broadcast_to(jnp.sqrt(hb / (m * wc)), omega.shape)
+        omega = omega_c * (1.0 + ratio)
+        m_eff = mass * (1.0 + ratio)
+        x_scale = jnp.broadcast_to(1.0 / jnp.sqrt(mass * omega_c), omega.shape)
     else:
-        raise ValueError(
-            f"Unknown polarization {polarization!r}; expected 'linear' or 'circular'."
-        )
-    return ADFrameParams(omega, x_scale, g_a * x_scale / omega, m_eff)
+        raise ValueError(f"Unknown polarization {polarization!r}; expected 'linear' or 'circular'.")
+    return ADFrameParams(omega, x_scale, g * x_scale / omega, m_eff)
 
 
 class MultimodeADParams(NamedTuple):
-    r"""Normal modes and inverse mass tensor of the multimode AD frame (`2010.03583` Eqs. S36–S42, `2105.08833` App. A)."""
+    r"""AD frame of a charge that moves along one direction and couples to $M$ modes.
+
+    Attributes
+    ----------
+    omega_dressed : Array
+        Dressed frequencies $\Omega_n$ in descending order, of shape `(M,)`.
+    orth : Array
+        Orthogonal matrix $O_{kn}$ of the dressed modes, of shape `(M, M)`.
+    zeta : Array
+        Couplings $\zeta_n = \sum_k O_{kn} g_k / \sqrt{m\Omega_n} \ge 0$ of the dressed modes to the momentum.
+    xi : Array
+        Displacement lengths $\xi_n = \zeta_n / \Omega_n$ of the frame transformation.
+    m_eff : Array
+        Effective mass $m_{\mathrm{eff}}$.
+    """
 
     omega_dressed: Array
     orth: Array
     zeta: Array
     xi: Array
-    inv_mass_tensor: Array
+    m_eff: Array
 
 
-def multimode_ad_params(
-    omega: Array,
-    g: Array,
-    polarizations: Array | None = None,
-    *,
-    mass: float | Array = 1.0,
-    hbar: float | Array = 1.0,
-    descending: bool = False,
-    fix_sign: bool = False,
-) -> MultimodeADParams:
-    r"""Diagonalize the multimode diamagnetic quadratic form $K = \mathrm{diag}(\omega^2) + 2 G G^{\mathsf{T}}$.
+def multimode_ad_params(omega: Array, g: Array, *, mass: float | Array = 1.0) -> MultimodeADParams:
+    r"""Frame parameters of modes with frequencies `omega` and couplings `g` (Eqs. 4–16 of `arXiv:2105.08833`).
 
-    The effective kinetic term is $\frac{1}{2} \mathbf{p}^{\mathsf{T}} M^{-1} \mathbf{p}$ with
-    $M^{-1} = \mathbf{I} / m - \frac{2}{\hbar} \sum_\alpha \boldsymbol{\zeta}_\alpha
-    \boldsymbol{\zeta}_\alpha^{\mathsf{T}} / \Omega_\alpha$ and
-    $\boldsymbol{\xi}_\alpha = \boldsymbol{\zeta}_\alpha / \Omega_\alpha$.
+    The dressed modes diagonalize the $\hat{A}^2$ term,
 
-    Parameters
-    ----------
-    omega : Array
-        Bare mode frequencies $\omega_\mu$ of shape `(M,)`.
-    g : Array
-        Mode couplings $g_\mu$ of shape `(M,)`.
-    polarizations : Array or None, optional
-        Unit polarization vectors $\boldsymbol{\epsilon}_\mu$ of shape `(M, D)`.
-        Defaults to 1D scalar polarization `ones((M, 1))`.
-    mass : float or Array, optional
-        Bare particle mass $m$.
-    hbar : float or Array, optional
-        Reduced Planck constant $\hbar$.
-    descending : bool, optional
-        Sort normal modes in descending frequency order (default `False`, ascending).
-    fix_sign : bool, optional
-        Fix column signs of `orth` so the first projection component $(O^{\mathsf{T}} G)_{\alpha, 0} \ge 0$.
+    $$
+    \omega_k^2 \delta_{kk'} + 2 g_k g_{k'} = \sum_n O_{kn} \Omega_n^2 O_{k'n}, \qquad
+    m_{\mathrm{eff}} = m \Bigl(1 + 2 \sum_k \frac{g_k^2}{\omega_k^2}\Bigr).
+    $$
+
+    Mode 0 has the highest frequency. For a band of modes it lies above the band and is bound to the charge.
     """
-    dtype = jnp.result_type(
-        omega, g, mass, hbar, 0.0 if polarizations is None else polarizations, 0.0
-    )
-    w = jnp.asarray(omega, dtype=dtype)
-    g_a = jnp.asarray(g, dtype=dtype)
-    m = jnp.asarray(mass, dtype=dtype)
-    hb = jnp.asarray(hbar, dtype=dtype)
-    if polarizations is None:
-        pol = jnp.ones((w.shape[0], 1), dtype=dtype)
-    else:
-        pol = jnp.asarray(polarizations, dtype=dtype)
-        if pol.ndim == 1:
-            pol = pol[:, None]
-
-    weighted = g_a[:, None] * pol
-    K = jnp.diag(w * w) + 2.0 * (weighted @ weighted.T)
-    evals, orth = jnp.linalg.eigh(0.5 * (K + K.T))
-    if descending:
-        evals = evals[::-1]
-        orth = orth[:, ::-1]
-    if fix_sign:
-        proj0 = orth.T @ weighted[:, 0]
-        signs = jnp.where(proj0 < 0.0, -1.0, 1.0)
-        orth = orth * signs[None, :]
-
-    omega_d = jnp.sqrt(jnp.maximum(evals, jnp.asarray(1e-30, dtype=dtype)))
-    zeta = jnp.sqrt(hb / (m * omega_d))[:, None] * (orth.T @ weighted)
-    inv_mass = jnp.eye(weighted.shape[-1], dtype=dtype) / m - (2.0 / hb) * jnp.einsum(
-        "ai,aj,a->ij", zeta, zeta, 1.0 / omega_d
-    )
-    return MultimodeADParams(omega_d, orth, zeta, zeta / omega_d[:, None], inv_mass)
+    evals, orth = jnp.linalg.eigh(jnp.diag(omega**2) + 2.0 * jnp.outer(g, g))
+    omega_dressed, orth = jnp.sqrt(evals[::-1]), orth[:, ::-1]
+    projection = orth.T @ g
+    sign = jnp.where(projection < 0.0, -1.0, 1.0)
+    zeta = sign * projection / jnp.sqrt(mass * omega_dressed)
+    m_eff = mass * (1.0 + 2.0 * jnp.sum((g / omega) ** 2))
+    return MultimodeADParams(omega_dressed, orth * sign, zeta, zeta / omega_dressed, m_eff)
 
 
 def gaussian_convolved_potential(
-    V_fn: Callable[[Array], Array],
-    x: Array,
-    sigma_sq: float | Array,
-    *,
-    n_quad: int = 16,
+    V_fn: Callable[[Array], Array], x: Array, sigma_sq: float | Array, *, n_quad: int = 16
 ) -> Array:
-    r"""Vacuum-dressed effective potential $V_{\mathrm{eff}}(x) = \langle 0 | V(x + \hat{\Xi}) | 0 \rangle$ via Gauss–Hermite quadrature.
-
-    Evaluates
+    r"""Potential $V_{\mathrm{eff}}(x) = \langle V(x + \hat{\Xi}) \rangle$ for vacuum noise of variance $\sigma^2$.
 
     $$
-    V_{\mathrm{eff}}(x)
-      = \int_{-\infty}^{\infty} \frac{\mathrm{d}z}{\sqrt{2\pi}}\, e^{-z^2 / 2}\, V(x + \sigma z)
-      = \sum_{j=1}^{n_{\mathrm{quad}}} w_j^{\mathrm{GH}}\, V\!\left(x + \sqrt{2 \sigma^2}\, u_j^{\mathrm{GH}}\right),
+    V_{\mathrm{eff}}(x) = \int \frac{\mathrm{d}z}{\sqrt{2\pi}}\, e^{-z^2 / 2}\, V(x + \sigma z)
     $$
 
-    using `gaussianx.quadrature.QuadratureGrid.gauss_hermite(n_quad, normalized=True)`.
-    Exact to machine precision for all polynomials of degree $\le 2 n_{\mathrm{quad}} - 1$.
+    is evaluated with `n_quad` Gauss–Hermite nodes, exact for polynomials up to the degree $2 n_{\mathrm{quad}} - 1$.
     """
-    gh = quadrature.QuadratureGrid.gauss_hermite(int(n_quad), normalized=True)
-    x_arr = jnp.asarray(x)
-    dtype = jnp.result_type(x_arr, sigma_sq, 0.0)
-    x_arr = x_arr.astype(dtype)
-    var = jnp.asarray(sigma_sq, dtype=dtype)
-    nodes = jnp.asarray(gh.nodes, dtype=dtype)
-    weights = jnp.asarray(gh.weights, dtype=dtype)
-
-    pos = var > 0.0
-    safe_var = jnp.where(pos, var, jnp.ones_like(var))
-    scale = jnp.where(pos, jnp.sqrt(2.0 * safe_var), jnp.zeros_like(var))
-    shifted = x_arr[..., None] + scale[..., None] * nodes
-    return jnp.sum(V_fn(shifted) * weights, axis=-1)
+    grid = quadrature.QuadratureGrid.gauss_hermite(n_quad, normalized=True)
+    positive = jnp.asarray(sigma_sq) > 0.0  # keeps the derivative at zero variance finite
+    scale = jnp.where(positive, jnp.sqrt(2.0 * jnp.where(positive, sigma_sq, 1.0)), 0.0)
+    return V_fn(jnp.asarray(x)[..., None] + scale[..., None] * grid.nodes) @ grid.weights
 
 
 __all__ = [

@@ -1,283 +1,225 @@
-r"""Unit and physics tests for `gaussianx.models.waveguide_qed` (`arXiv:2105.08833`)."""
-
-from __future__ import annotations
-
-import math
+r"""Emitters in a waveguide (`gaussianx.models.waveguide_qed`, `arXiv:2105.08833`) against independent solutions."""
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy import integrate, optimize
 
-from gaussianx import fock
+from gaussianx import fock, quadrature
 from gaussianx.models import waveguide_qed as wq
-from gaussianx.transformations.asymptotic_decoupling import gaussian_convolved_potential
+from gaussianx.transformations import gaussian_convolved_potential
+
+
+def _coulomb_gauge(params, *, n_photons, n_levels=14, n_grid=81, x_max=4.0):
+    r"""Lowest energies of $\hat{H}_{\mathrm{C}}$ and the photon number of its ground state, without the AD frame.
+
+    With the phases $\hat{a} \to i\hat{a}$, the matrices of $\hat{P}$ and $q\hat{A}$ are $-iD$ and $iA$ for real $D, A$.
+    """
+    x, minus_d2, ddx = quadrature.sinc_dvr(n_grid, x_max)
+    c0, c2, c4 = params.potential
+    e, U = jnp.linalg.eigh(0.5 * minus_d2 / params.mass + jnp.diag(c0 + c2 * x**2 + c4 * x**4))
+    e, U = e[:n_levels], U[:, :n_levels]
+    a = jnp.stack(fock.BosonFock(params.omega_k.size, n_photons, total_cutoff=True).boson_ops(dtype=float)[0])
+    number = a.mT @ a
+    A = jnp.tensordot(params.g_k * jnp.sqrt(params.mass / params.omega_k), a - a.mT, 1)
+    levels, photons = jnp.eye(n_levels), jnp.eye(a.shape[-1])
+    H = (
+        jnp.kron(jnp.diag(e), photons)
+        - jnp.kron(U.T @ ddx @ U, A) / params.mass
+        + jnp.kron(levels, jnp.tensordot(params.omega_k, number, 1) - 0.5 * A @ A / params.mass)
+    )
+    evals, evecs = jnp.linalg.eigh(H)
+    return evals, evecs[:, 0] @ jnp.kron(levels, number.sum(axis=0)) @ evecs[:, 0]
 
 
 @pytest.mark.parametrize("n_modes", [1, 2, 7])
 def test_cavity_array_modes_are_chebyshev_nodes(n_modes):
-    r"""Even modes of a chain have energies $\omega_c - J\cos\theta_j$, $\theta_j = (2j-1)\pi/2M$, and equal weight at the emitter."""
+    r"""Even modes have $\omega_c - J\cos\theta_j$, $\theta_j = (2j-1)\pi/2M$, and equal weight at the emitter."""
     with jax.enable_x64():
-        bath = wq.waveguide_qed_bath(n_modes, g=0.7, omega_c=1.2, bandwidth=0.3)
+        array = wq.cavity_array(n_modes, 0.7, 0.3, wq.double_well(0.5, 1.0), omega_c=1.2)
         energies = 1.2 - 0.3 * np.cos((2 * np.arange(1, n_modes + 1) - 1) * np.pi / (2 * n_modes))
-        np.testing.assert_allclose(bath.omega_k, energies, rtol=1e-13)
-        np.testing.assert_allclose(bath.g_k**2, 0.7**2 * energies / (1.2 * n_modes), rtol=1e-12)
+        np.testing.assert_allclose(array.omega_k, energies, rtol=1e-13)
+        np.testing.assert_allclose(array.g_k**2, 0.7**2 * energies / (1.2 * n_modes), rtol=1e-12)
 
 
-def test_exact_harmonic_polariton_and_gauge_invariance():
-    """Exact analytical polariton spectrum and three-gauge equivalence on M=1."""
+@pytest.mark.parametrize("g", [0.3, 1.1])
+def test_harmonic_emitter_matches_normal_modes(g):
+    r"""With $y = P/(\sqrt{m}\,\omega_0)$ as a coordinate, a harmonic emitter and its modes are coupled oscillators."""
     with jax.enable_x64():
-        w0 = 0.85
-        wc = 1.0
-        for g in (0.3, 1.1):
-            p = wq.waveguide_qed_bath(
-                1, g=g, omega_c=wc, v=w0, potential_kind="harmonic"
-            )
-            # Exact analytical polariton frequencies
-            tr = w0**2 + wc**2 + 2.0 * g**2
-            disc = math.sqrt((w0**2 - wc**2 + 2.0 * g**2) ** 2 + 8.0 * g**2 * wc**2)
-            w_plus = math.sqrt(0.5 * (tr + disc))
-            w_minus = math.sqrt(0.5 * (tr - disc))
-            e_gs_exact = 0.5 * (w_plus + w_minus - wc)
-            e_ex1_exact = w_minus
-
-            ref_c = wq.solve_waveguide_coulomb_reference(
-                p, n_photon_cutoff=22, alpha_cutoff=24, n_grid=121, x_max=7.5, frame="coulomb"
-            )
-            ref_d = wq.solve_waveguide_coulomb_reference(
-                p, n_photon_cutoff=22, alpha_cutoff=24, n_grid=121, x_max=7.5, frame="dipole"
-            )
-            st_ad = wq.solve_waveguide_qed_ground(
-                p,
-                n_photon_cutoff=18,
-                alpha_cutoff=20,
-                n_grid=121,
-                x_max=7.5,
-                include_zp_shift=True,
-            )
-
-            assert abs(float(ref_c["energies"][0]) - e_gs_exact) < 1e-11
-            assert abs(float(ref_d["energies"][0]) - e_gs_exact) < 1e-11
-            assert abs(float(st_ad.ed_energies[0]) - e_gs_exact) < 1e-11
-            assert abs(float(st_ad.ed_energies[1] - st_ad.ed_energies[0]) - e_ex1_exact) < 1e-11
-            assert abs(float(st_ad.photon_number_coulomb) - float(ref_c["photon_number"])) < 1e-10
+        w0, m = 0.85, 1.3
+        params = wq.cavity_array(2, g, 0.2, jnp.array([0.0, 0.5 * m * w0**2, 0.0]), mass=m)
+        w, g_k = np.asarray(params.omega_k), np.asarray(params.g_k)
+        cross = -np.sqrt(2.0) * w0 * g_k
+        K = np.block([[np.array([[w0**2]]), cross[None]], [cross[:, None], np.diag(w**2) + 2 * np.outer(g_k, g_k)]])
+        k2, O = np.linalg.eigh(K)
+        normal = np.sqrt(k2)
+        x2, p2 = ((0.5 * (O * weight) @ O.T).diagonal()[1:] for weight in (1 / normal, normal))
+        even, odd = (
+            wq.solve_waveguide_qed_ground(params, n_photon_cutoff=12, n_levels=14, x_max=7.0, parity=parity)
+            for parity in (0, 1)
+        )
+        ground = even.energies[0]
+        np.testing.assert_allclose(ground + even.zero_point_shift, 0.5 * (normal.sum() - w.sum()), atol=1e-8)
+        np.testing.assert_allclose(odd.energies[0] - ground, normal[0], atol=1e-7)
+        np.testing.assert_allclose(even.mode_occupations, 0.5 * (w * x2 + p2 / w) - 0.5, atol=1e-7)
 
 
-@pytest.mark.slow
-def test_double_well_gauge_invariance_and_ad_superiority():
-    """Exact gauge invariance on M=1,2 double well, plus AD N_c=0 beating naive Coulomb/PZW at large g."""
+def test_double_well_matches_coulomb_gauge():
+    """The spectra of both frames agree, and at strong coupling the AD frame needs no photons."""
     with jax.enable_x64():
-        # Machine-precision M=1 three-gauge equivalence for double well
-        p1 = wq.waveguide_qed_bath(1, g=0.4, v=0.5, d=1.0)
-        rc1 = wq.solve_waveguide_coulomb_reference(
-            p1, n_photon_cutoff=14, alpha_cutoff=36, n_grid=81, x_max=4.0, frame="coulomb"
-        )
-        rd1 = wq.solve_waveguide_coulomb_reference(
-            p1, n_photon_cutoff=14, alpha_cutoff=36, n_grid=81, x_max=4.0, frame="dipole"
-        )
-        ad1 = wq.solve_waveguide_qed_ground(
-            p1, n_photon_cutoff=14, alpha_cutoff=36, n_grid=81, x_max=4.0, include_zp_shift=True
-        )
-        assert abs(float(ad1.ed_energies[0]) - float(rc1["energies"][0])) < 1e-10
-        assert abs(float(rc1["energies"][0]) - float(rd1["energies"][0])) < 1e-12
-        assert abs(float(ad1.photon_number_coulomb) - float(rc1["photon_number"])) < 1e-9
+        params = wq.cavity_array(2, 0.4, 0.2, wq.double_well(0.5, 1.0), mass=1.2)
+        state = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=7, n_levels=18, n_grid=81, x_max=4.0)
+        energies, photons = _coulomb_gauge(params, n_photons=8)
+        np.testing.assert_allclose(state.energies[:3] + state.zero_point_shift, energies[:3], atol=1e-5)
+        np.testing.assert_allclose(state.mode_occupations.sum(), photons, atol=1e-5)
 
-        # Multimode M=2 gauge invariance at intermediate DSC crossover g=0.9
-        p2 = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=0.5, d=1.0)
-        ref_c = wq.solve_waveguide_coulomb_reference(
-            p2, n_photon_cutoff=10, alpha_cutoff=18, n_grid=81, x_max=4.0, frame="coulomb"
+        # At g = 6, no dressed photon at all is better than two photons in the Coulomb gauge.
+        strong = wq.cavity_array(1, 6.0, 0.0, wq.double_well(0.5, 0.87))
+        few, exact = (
+            wq.solve_waveguide_qed_ground(strong, n_photon_cutoff=n, n_levels=12, n_grid=101) for n in (0, 4)
         )
-        ref_d = wq.solve_waveguide_coulomb_reference(
-            p2, n_photon_cutoff=10, alpha_cutoff=18, n_grid=81, x_max=4.0, frame="dipole"
-        )
-        st_ad = wq.solve_waveguide_qed_ground(
-            p2,
-            n_photon_cutoff=8,
-            alpha_cutoff=18,
-            n_grid=81,
-            x_max=4.0,
-            include_zp_shift=True,
-        )
-        assert abs(float(st_ad.ed_energies[0]) - float(ref_c["energies"][0])) < 1e-5
-        assert abs(float(ref_c["energies"][0]) - float(ref_d["energies"][0])) < 1e-6
-        assert abs(float(st_ad.photon_number_coulomb) - float(ref_c["photon_number"])) < 3e-5
-
-        # Extreme coupling g=6.0: AD with N_c=0 strictly beats Coulomb & PZW truncated at N_c=2
-        p_esc = wq.waveguide_qed_bath(1, g=6.0, v=0.5, d=0.87)
-        st_ad0 = wq.solve_waveguide_qed_ground(
-            p_esc, n_photon_cutoff=0, alpha_cutoff=10, n_grid=101, x_max=3.5, include_zp_shift=True
-        )
-        st_ad4 = wq.solve_waveguide_qed_ground(
-            p_esc, n_photon_cutoff=4, alpha_cutoff=12, n_grid=101, x_max=3.5, include_zp_shift=True
-        )
-        ref_c2 = wq.solve_waveguide_coulomb_reference(
-            p_esc, n_photon_cutoff=2, alpha_cutoff=12, n_grid=101, x_max=3.5, frame="coulomb"
-        )
-        ref_d2 = wq.solve_waveguide_coulomb_reference(
-            p_esc, n_photon_cutoff=2, alpha_cutoff=12, n_grid=101, x_max=3.5, frame="dipole"
-        )
-        st_ad2 = wq.solve_waveguide_qed_ground(
-            p_esc, n_photon_cutoff=2, alpha_cutoff=12, n_grid=101, x_max=3.5, include_zp_shift=True
-        )
-        e_exact = float(st_ad4.ed_energies[0])
-        err_ad0 = abs(float(st_ad0.ed_energies[0]) - e_exact)
-        err_ad2 = abs(float(st_ad2.ed_energies[0]) - e_exact)
-        err_c2 = abs(float(ref_c2["energies"][0]) - e_exact)
-        err_d2 = abs(float(ref_d2["energies"][0]) - e_exact)
-        assert err_ad0 < 6e-3
-        assert err_ad2 < 5e-4
-        assert err_ad0 < 1e-2 * err_c2
-        assert err_ad0 < 2e-2 * err_d2
-        assert err_ad2 < 1e-3 * err_d2
+        coulomb = _coulomb_gauge(strong, n_photons=2)[0][0] - exact.zero_point_shift
+        assert abs(few.energies[0] - exact.energies[0]) < 6e-3 < 1e-2 * abs(coulomb - exact.energies[0])
 
 
-def test_effective_potential_gauss_hermite_and_barrier_collapse():
-    """Gauss-Hermite V_eff matches analytic quartic formula to < 1e-13 and captures barrier collapse."""
+def test_parity_sectors_split_the_spectrum():
+    with jax.enable_x64():
+        params = wq.cavity_array(10, 1.2, 0.1, wq.double_well(0.5, 0.87))
+        full, even, odd = (
+            wq.solve_waveguide_qed_ground(params, n_photon_cutoff=1, n_levels=6, n_grid=81, parity=parity)
+            for parity in (None, 0, 1)
+        )
+        sectors = np.sort(np.concatenate([even.energies, odd.energies]))
+        np.testing.assert_allclose(full.energies, sectors, atol=1e-12)
+        np.testing.assert_allclose(full.mode_occupations, even.mode_occupations, atol=1e-12)
+
+
+def test_variational_polaron_lies_between_frame_and_exact_energy():
+    with jax.enable_x64():
+        params = wq.cavity_array(2, 0.8, 0.3, wq.double_well(0.5, 1.0))
+        exact, frame = (
+            wq.solve_waveguide_qed_ground(params, n_photon_cutoff=n, n_levels=16, n_grid=81, x_max=4.0) for n in (6, 0)
+        )
+        polaron = wq.solve_waveguide_polaron(params, n_levels=16, n_grid=81, x_max=4.0).checked().value
+        assert exact.energies[0] + 1e-4 < polaron.energies[0] < frame.energies[0] - 1e-4
+
+
+@pytest.mark.parametrize("xi_sq", [0.0, 0.05, 0.12, 0.25])
+def test_effective_barrier(xi_sq):
+    r"""The barrier of the dressed double well vanishes at $\xi = d/\sqrt{3}$."""
     with jax.enable_x64():
         v, d = 0.5, 0.6
-        xs = jnp.linspace(-2.0, 2.0, 81)
-        V_fn = lambda q: v * (1.0 - (q / d) ** 2) ** 2
-
-        for xi_sq in (0.0, 0.05, 0.12, 0.25):
-            v_gh = gaussian_convolved_potential(V_fn, xs, xi_sq, n_quad=12)
-            v_eff, d_eff = wq.double_well_effective_barrier(v, d, xi_sq)
-            # Exact analytic shift + renormalized barrier
-            v_min_analytic = float(jnp.min(v_gh))
-            v_zero_gh = float(gaussian_convolved_potential(V_fn, jnp.array(0.0), xi_sq))
-            v_at_deff = float(gaussian_convolved_potential(V_fn, d_eff, xi_sq))
-            assert abs((v_zero_gh - v_at_deff) - float(v_eff)) < 1e-13
-            if xi_sq >= d**2 / 3.0:
-                assert float(v_eff) == 0.0
-                assert float(d_eff) == 0.0
-                assert abs(v_zero_gh - v_min_analytic) < 1e-13
+        barrier, minimum = wq.double_well_effective_barrier(v, d, xi_sq)
+        x = jnp.append(minimum, jnp.linspace(0.0, 2.0, 201))
+        dressed = gaussian_convolved_potential(lambda q: v * (1.0 - (q / d) ** 2) ** 2, x, xi_sq, n_quad=3)
+        np.testing.assert_allclose(dressed[1] - dressed[0], barrier, atol=1e-13)
+        assert dressed[0] <= dressed.min() + 1e-13
+        assert (barrier > 0.0) == (xi_sq < d**2 / 3.0)
 
 
-def test_multimode_continuum_bath_and_lbfgs_polaron():
-    """Continuum N_b=100 bath, Sherman-Morrison m_eff, parity splitting, and L-BFGS variational polaron."""
+def test_scattering_matches_standing_waves_of_a_finite_array():
+    r"""An array that ends at cavity $M$ has the standing waves $\mathcal{S} e^{2ikM} = -1$, so $T = \sin^2 kM$."""
+
+    def standing_waves(gap, omega, coupling):
+        H = np.diag(np.append(gap, omega))
+        H[0, 1:] = H[1:, 0] = coupling
+        E = np.linalg.eigvalsh(H)
+        return E[(E > 1.0 - J) & (E < 1.0 + J)]
+
     with jax.enable_x64():
-        p_cca = wq.waveguide_qed_bath(10, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
-        ad = wq.waveguide_ad_diagonalize(p_cca)
-        assert float(ad["omega_dressed"][0]) > float(ad["omega_dressed"][1])
-        # Exact Sherman-Morrison mass check: m_eff / m = 1 + 2 * sum_p (g_p / w_p)^2
-        expected_m = 1.0 + 2.0 * float(jnp.sum((p_cca.g_k / p_cca.omega_k) ** 2))
-        assert abs(float(ad["m_eff"]) - expected_m) < 1e-13
-
-        # Parity splitting matches full ED to machine precision
-        st_full = wq.solve_waveguide_qed_ground(
-            p_cca, n_photon_cutoff=1, alpha_cutoff=6, n_grid=81, parity_sector=None
-        )
-        st_even = wq.solve_waveguide_qed_ground(
-            p_cca, n_photon_cutoff=1, alpha_cutoff=6, n_grid=81, parity_sector="even"
-        )
-        st_odd = wq.solve_waveguide_qed_ground(
-            p_cca, n_photon_cutoff=1, alpha_cutoff=6, n_grid=81, parity_sector="odd"
-        )
-        assert abs(float(st_full.ed_energies[0]) - float(st_even.ed_energies[0])) < 1e-12
-        assert abs(float(st_full.ed_energies[1]) - float(st_odd.ed_energies[0])) < 1e-12
-        assert abs(float(st_full.photon_number_coulomb) - float(st_even.photon_number_coulomb)) < 1e-12
-
-        # N_b=100 continuum variational polaron via L-BFGS strictly lowers or equals canonical N_c=0 energy
-        p_cont = wq.waveguide_qed_bath(
-            100, alpha=0.4, omega_uv=4.0, omega_min=0.05, bath_kind="continuum", v=0.5, d=1.0
-        )
-        st_can = wq.solve_waveguide_qed_ground(
-            p_cont, n_photon_cutoff=0, alpha_cutoff=6, n_grid=81, optimize_polaron=False
-        )
-        st_opt = wq.solve_waveguide_qed_ground(
-            p_cont, n_photon_cutoff=0, alpha_cutoff=6, n_grid=81, optimize_polaron=True
-        )
-        assert float(st_opt.ed_energies[0]) <= float(st_can.ed_energies[0]) + 1e-12
-        assert float(st_opt.photon_number_coulomb) > 0.0
-        assert jnp.all(st_opt.mode_occupations_coulomb >= -1e-14)
+        M, J = 40, 0.3
+        for g in (0.4, 1.0):
+            params = wq.cavity_array(M, g, J, wq.double_well(0.5, 0.87))
+            state = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=0)
+            x, minus_d2, ddx = quadrature.sinc_dvr(121, 3.5)
+            force = -4.0 * 0.5 / 0.87**2 * x * (1.0 - (x**2 + 3.0 * jnp.sum(state.frame.xi**2)) / 0.87**2)
+            dressed = state.matter_states[:, 0] @ (force * state.matter_states[:, 1])
+            e, U = jnp.linalg.eigh(0.5 * minus_d2 + jnp.diag(0.5 * (1.0 - (x / 0.87) ** 2) ** 2))
+            bare = U[:, 0] @ ddx @ U[:, 1]
+            waves = (
+                standing_waves(state.gap, state.frame.omega_dressed, state.frame.xi * dressed),
+                standing_waves(e[1] - e[0], params.omega_k, params.g_k / np.sqrt(params.omega_k) * bare),
+            )
+            for i, E in enumerate(waves):
+                result = wq.waveguide_single_photon_scattering(state, jnp.asarray(E))[i]
+                np.testing.assert_allclose(result.T, np.sin(np.arccos((1.0 - E) / J) * M) ** 2, atol=1e-8)
 
 
-def test_single_photon_scattering_unitarity_and_regimes():
-    """Exact unitarity T+R=1 to < 1e-13, weak-coupling Wigner-Weisskopf limit, and strong-coupling suppression."""
+def test_two_level_models():
+    """All models agree at weak coupling. At strong coupling only the Rabi model in the AD frame survives."""
     with jax.enable_x64():
-        # Weak coupling: AD matches Wigner-Weisskopf / RWA closely
-        p_weak = wq.waveguide_qed_bath(15, g=0.01, bandwidth=0.3, v=0.5, d=0.87)
-        st_weak = wq.solve_waveguide_qed_ground(p_weak, n_photon_cutoff=0, n_grid=101)
-        freqs = jnp.linspace(0.75, 1.25, 201)
-        sc_weak = wq.waveguide_single_photon_scattering(st_weak, freqs)
-        assert float(jnp.max(jnp.abs(sc_weak["T"] + sc_weak["R"] - 1.0))) < 1e-13
-        assert float(jnp.max(jnp.abs(sc_weak["T_rwa"] + sc_weak["R_rwa"] - 1.0))) < 1e-13
-        # On bare resonance, Gamma_ad matches Wigner-Weisskopf Gamma_ww to < 5e-4
-        sc_res = wq.waveguide_single_photon_scattering(
-            st_weak, jnp.array([sc_weak["resonance_rwa"]])
-        )
-        rel_gamma = abs(float(sc_res["Gamma_ad"][0] - sc_res["Gamma_ww"][0])) / float(
-            sc_res["Gamma_ww"][0]
-        )
-        assert rel_gamma < 5e-4
-
-        # Strong coupling: unitarity preserved, red-shifted resonance, linewidth strongly suppressed vs WW
-        p_strong = wq.waveguide_qed_bath(15, g=1.0, bandwidth=0.3, v=0.5, d=0.87)
-        st_strong = wq.solve_waveguide_qed_ground(p_strong, n_photon_cutoff=0, n_grid=101)
-        sc_strong = wq.waveguide_single_photon_scattering(st_strong, freqs)
-        assert float(jnp.max(jnp.abs(sc_strong["T"] + sc_strong["R"] - 1.0))) < 1e-13
-        assert float(sc_strong["resonance_ad"]) < float(sc_strong["resonance_rwa"]) - 0.1
-        assert float(jnp.max(sc_strong["Gamma_ad"])) < 0.2 * float(jnp.max(sc_strong["Gamma_ww"]))
+        for g, tolerance in ((0.02, 1e-3), (5.0, 0.12)):
+            params = wq.cavity_array(6, g, 0.1, wq.double_well(0.5, 0.87))
+            state = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=2, n_levels=8, n_grid=101)
+            excitation = state.energies[1] - state.energies[0]
+            models = wq.solve_waveguide_two_level_models(state, dressed_force=g < 1.0)
+            np.testing.assert_allclose(models.rabi, excitation, rtol=tolerance)
+            if g < 1.0:
+                np.testing.assert_allclose([models.jaynes_cummings, models.coulomb], excitation, rtol=tolerance)
+            else:
+                assert models.coulomb < 0.0
 
 
-@pytest.mark.slow
-def test_two_level_models_quench_multi_emitter_and_circuit_qed():
-    """Verify two-level models, GL4 quench accuracy, multi-emitter couplings, and circuit-QED cusp."""
+def test_quench():
+    """Krylov steps match the spectral decomposition, and without a quench the state is the ground state."""
     with jax.enable_x64():
-        # Two-level models at ESC g=5: AD-Rabi stays close to ED while Coulomb-RWA collapses negative
-        p_esc = wq.waveguide_qed_bath(6, g=5.0, bandwidth=0.1, v=0.5, d=0.87)
-        st_esc = wq.solve_waveguide_qed_ground(
-            p_esc, n_photon_cutoff=2, alpha_cutoff=8, n_grid=101, parity_sector=None
+        params = wq.cavity_array(4, 1.2, 0.1, wq.double_well(0.5, 0.87))
+        settings = dict(n_photon_cutoff=3, n_levels=8, n_grid=81, x_max=4.0)
+        quench = wq.waveguide_quench(params, wq.double_well(0.5, 0.6), **settings)
+        E, U = fock.eigh(quench.hamiltonian)
+        times = jnp.linspace(0.0, 2.0, 6)
+        photons = fock.evolve(
+            quench.hamiltonian, quench.psi0, times, quench.occupations, m=20, dense_threshold=0
         )
-        tl = wq.solve_waveguide_two_level_models(
-            st_esc, n_rabi_photons=2, use_veff_derivative=False
-        )
-        e_ex_ed = float(st_esc.ed_energies[1] - st_esc.ed_energies[0])
-        assert float(tl["E_rabi_ad"]) > 0.0
-        assert abs(float(tl["E_rabi_ad"]) - e_ex_ed) / e_ex_ed < 0.12
-        assert float(tl["E_jc_coulomb"]) < 0.0
+        states = jnp.exp(-1j * times[:, None] * E) * (U.T @ quench.psi0) @ U.T
+        np.testing.assert_allclose(photons, jax.vmap(quench.occupations)(states), atol=1e-8)
 
-        # Quench: matrix-free Krylov steps match the eigenbasis of the same Hamiltonian.
-        p_i = wq.waveguide_qed_bath(5, g=1.2, bandwidth=0.1, v=0.5, d=0.6)
-        p_f = wq.waveguide_qed_bath(5, g=1.2, bandwidth=0.1, v=0.5, d=0.87)
-        times = jnp.linspace(0.0, 2.0, 21)
-        q = wq.waveguide_quench(p_i, p_f, n_photon_cutoff=3, alpha_cutoff=8, n_grid=81)
-        n_dense, n_krylov = (
-            fock.evolve(q.hamiltonian, q.psi0, times, q.occupations, m=20, dense_threshold=threshold)
-            for threshold in (1024, 0)
-        )
-        np.testing.assert_allclose(n_krylov, n_dense, atol=1e-8)
+        still = wq.waveguide_quench(params, params.potential, **settings)
+        ground = wq.solve_waveguide_qed_ground(params, parity=0, **settings)
+        np.testing.assert_allclose(still.initial_norm, 1.0, atol=1e-12)
+        np.testing.assert_allclose(jnp.abs(U[:, 0] @ still.psi0), 1.0, atol=1e-12)
+        np.testing.assert_allclose(still.occupations(still.psi0).sum(), ground.mode_occupations.sum(), atol=1e-9)
 
-        # Without a quench the Coulomb-gauge occupancies are stationary, and their sum over
-        # the three cavities equals the photon number of an independent Coulomb-gauge ED.
-        p2 = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=0.5, d=1.0)
-        kw = dict(alpha_cutoff=18, n_grid=81, x_max=4.0)
-        ref = wq.solve_waveguide_coulomb_reference(p2, n_photon_cutoff=10, frame="coulomb", **kw)
-        still = wq.waveguide_quench(p2, p2, n_photon_cutoff=8, **kw)
-        n_still = fock.evolve(still.hamiltonian, still.psi0, jnp.array([0.0, 3.0, 11.0]), still.occupations)
-        assert n_still.shape == (3, 3)
-        assert float(still.initial_norm) == pytest.approx(1.0, abs=1e-12)
-        assert float(jnp.max(jnp.abs(n_still - n_still[0]))) < 1e-10
-        assert float(jnp.sum(n_still[0])) == pytest.approx(float(ref["photon_number"]), abs=3e-5)
-        # Too few emitter levels lose part of the initial state, which the norm reports.
-        p_far = wq.waveguide_qed_bath(2, g=0.9, bandwidth=0.2, v=1.0, d=2.7)
-        lossy = wq.waveguide_quench(p2, p_far, n_photon_cutoff=1, alpha_cutoff=4, n_grid=81, x_max=5.5)
-        assert float(lossy.initial_norm) < 0.999
+        # Too few emitter levels lose a part of the initial state, which the norm reports.
+        far = wq.cavity_array(2, 0.9, 0.2, wq.double_well(1.0, 2.7))
+        lossy = wq.waveguide_quench(far, params.potential, n_photon_cutoff=1, n_levels=4, n_grid=81, x_max=5.5)
+        assert lossy.initial_norm < 0.999
 
-        # Two emitters: the closed form is the inverse of 1 + 2 G (Eqs. 69-70)
-        rs = jnp.array([0.0, 1.0, 2.0, 5.0])
-        te = wq.two_emitter_waveguide_parameters(rs, g=2.0, J=0.2)
-        assert float(te["mu_21"][0]) < 0.0
-        assert float(te["m_eff"][-1]) > float(te["m_eff"][0])
-        G = np.where(np.eye(2, dtype=bool), te["G0"], te["Gr"][2])
-        inverse = np.linalg.inv(np.eye(2) + 2.0 * G)
-        np.testing.assert_allclose([te["mu_21"][2], 1.0 / te["m_eff"][2]], inverse[:, 0][::-1], rtol=1e-12)
 
-        # Circuit-QED reentrant phase boundary cusp at eta = 1.0
-        etas = jnp.array([0.3, 0.7, 1.0, 1.2, 1.4])
-        cq = wq.circuit_qed_reentrant_phase(etas, e_c=1.0, W=30.0, phi0=1.0)
-        assert float(cq["ec_eff_exact"][1]) == 0.0
-        assert float(cq["ec_eff_exact"][2]) == 0.0
-        assert float(cq["ec_eff_exact"][3]) > 0.0
-        inv_vc = np.asarray(cq["inv_v_c"])
-        assert np.all(np.isfinite(inv_vc))
-        assert inv_vc[2] > inv_vc[1] and inv_vc[2] > inv_vc[3]
+def test_two_emitters_match_the_chain_green_function():
+    r"""$G(r) = g^2 \kappa^r / (\omega_c s)$ with $s = \sqrt{\omega_c^2 - J^2}$ and $\kappa = (\omega_c - s)/J$."""
+    with jax.enable_x64():
+        g, J, omega_c, mass = 2.0, 0.2, 1.1, 1.3
+        r = np.arange(6)
+        root = np.sqrt(omega_c**2 - J**2)
+        G = g**2 / (omega_c * root) * ((omega_c - root) / J) ** r
+        inverse = np.linalg.inv(np.eye(2) + 2.0 * np.stack([np.array([[G[0], x], [x, G[0]]]) for x in G])) / mass
+        coupling, m_eff = wq.two_emitter_waveguide_parameters(jnp.asarray(r), g=g, J=J, omega_c=omega_c, mass=mass)
+        np.testing.assert_allclose(coupling, inverse[:, 0, 1], atol=1e-14)
+        np.testing.assert_allclose(m_eff, 1.0 / inverse[:, 0, 0], rtol=1e-12)
+
+
+def test_josephson_junction_boundary():
+    r"""The boundary matches adaptive quadrature and has its cusp at $\eta = 1$."""
+
+    def inverse_barrier(eta, charging_energy, W=30.0):
+        def propagator(w):
+            return 2 * charging_energy / w**2 + 2 / eta / (w * (abs(1 / eta - 1) * w + np.hypot(w, W)))
+
+        def objective(log_k):
+            k = np.exp(log_k)
+            weight = integrate.quad(lambda u: np.exp(u) / (1 / propagator(np.exp(u)) + k), -40, 25, limit=400)[0]
+            return -(1 - 3 * weight / np.pi) / k
+
+        return -optimize.minimize_scalar(objective, bracket=(-2.0, 0.0), tol=1e-10).fun
+
+    with jax.enable_x64():
+        eta = np.array([0.3, 0.7, 1.0, 1.2, 1.4])
+        result = wq.circuit_qed_reentrant_phase(eta, n_modes=4000)
+        np.testing.assert_allclose(result.charging_energy, [0.0, 0.0, 0.0, 0.2 / 0.7, 0.4 / 0.9], atol=1e-14)
+        np.testing.assert_allclose(result.charging_energy_finite, result.charging_energy, atol=3e-3)
+        for i in (1, 3):
+            expected = inverse_barrier(eta[i], float(result.charging_energy[i]))
+            np.testing.assert_allclose(result.inverse_barrier[i], expected, rtol=1e-6)
+        assert np.argmax(result.inverse_barrier) == 2

@@ -22,4 +22,5 @@ python benchmarks/waveguide_qed/reproduce_2105_08833.py --suite cutoff --cutoff.
 ## Data
 
 - `fig_*.csv` and `scattering_linewidth.csv` hold the plotted curves. `compute_summary.csv` lists the time and memory per suite. `settings.json` holds the array lengths that the benchmark page quotes.
+- The stored `fig_frg_circuit_qed.csv` was computed with a frequency integral that ended at $10^4 E_C$, so its $1/v_c$ lies up to 0.3% above what the script gives now.
 - `published_fig5_digitized.csv` and `published_fig9_digitized.csv` were read from the published figures of arXiv:2105.08833v5 by locating the marker centers and curve pixels and mapping them through the axis ticks. The exact curve in Fig. 5 is the mean of two readings 26 pixels on either side of each dot, which reads low where the curve is steep.

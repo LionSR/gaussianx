@@ -4,6 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import scipy.interpolate
 import scipy.special
 
 from gaussianx import quadrature
@@ -35,6 +36,17 @@ def test_filon_cosine_is_exact_for_linear_panels_and_stable_at_large_t():
     np.testing.assert_allclose(
         quadrature.filon_cosine(grid, np.exp(-grid), t), 1.0 / (1.0 + t**2), atol=2e-7
     )
+
+
+def test_pchip_matches_scipy():
+    """Monotone cubic interpolation on irregular nodes with a plateau, continued outside of them."""
+    x = np.sort(np.random.default_rng(0).uniform(0.0, 5.0, 12))
+    y = np.sin(3.0 * x)
+    y[6] = y[5]
+    points = np.linspace(-0.2, 5.2, 57)
+    with jax.enable_x64():
+        values = quadrature.pchip_interpolate(points, x, y)
+    np.testing.assert_allclose(values, scipy.interpolate.PchipInterpolator(x, y)(points), rtol=1e-12)
 
 
 @pytest.mark.parametrize("n", [40, 41])

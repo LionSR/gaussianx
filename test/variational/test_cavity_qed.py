@@ -11,43 +11,33 @@ from gaussianx.models import cavity_qed
 from gaussianx.transformations import ad_frame_params, multimode_ad_params
 
 
-def test_ad_frame_params_linear_circular_and_multimode():
-    """Verify exact linear/circular peaks at g=1, asymptotic scalings, and multimode reduction."""
+def test_ad_frame_params():
+    r"""Values at $g = \omega_c$ and the limits $\xi_g \sim (8 g^2)^{-1/4}$ and $1/g$ of the two polarizations."""
     with jax.enable_x64():
-        p_lin = ad_frame_params(1.0, polarization="linear")
-        p_circ = ad_frame_params(1.0, polarization="circular")
-        np.testing.assert_allclose(p_lin.omega_dressed, math.sqrt(3.0), rtol=1e-13)
-        np.testing.assert_allclose(p_lin.xi_g, 3.0 ** (-0.75), rtol=1e-13)
-        np.testing.assert_allclose(p_lin.m_eff, 3.0, rtol=1e-13)
-        np.testing.assert_allclose(p_circ.omega_dressed, 2.0, rtol=1e-13)
-        np.testing.assert_allclose(p_circ.xi_g, 0.5, rtol=1e-13)
-        np.testing.assert_allclose(p_circ.m_eff, 2.0, rtol=1e-13)
+        for polarization, expected in (("linear", [3**0.5, 3**-0.75, 3.0]), ("circular", [2.0, 0.5, 2.0])):
+            frame = ad_frame_params(1.0, polarization=polarization)
+            np.testing.assert_allclose([frame.omega_dressed, frame.xi_g, frame.m_eff], expected, rtol=1e-13)
+        g = 1000.0
+        np.testing.assert_allclose(ad_frame_params(g).xi_g, (8.0 * g**2) ** -0.25, rtol=1e-5)
+        np.testing.assert_allclose(ad_frame_params(g, polarization="circular").xi_g, 1.0 / g, rtol=1e-5)
 
-        # Asymptotic large-g scalings: xi_lin ~ (2g)^(-1/2) / 2^(1/4), xi_circ ~ 1/g
-        g_big = 1000.0
-        pl = ad_frame_params(g_big, polarization="linear")
-        pc = ad_frame_params(g_big, polarization="circular")
-        np.testing.assert_allclose(pl.xi_g, 2.0 ** (-0.75) * g_big ** (-0.5), rtol=1e-5)
-        np.testing.assert_allclose(pc.xi_g, 1.0 / g_big, rtol=1e-5)
 
-        # Single-mode multimode_ad_params matches ad_frame_params exactly
-        mm1 = multimode_ad_params(
-            jnp.array([1.2]), jnp.array([2.5]), jnp.array([[1.0, 0.0]])
+def test_multimode_ad_params():
+    """One mode gives the single-mode frame, and the mass is what the displacements leave of the kinetic energy."""
+    with jax.enable_x64():
+        single = ad_frame_params(2.5, omega_c=1.2, mass=0.7)
+        one = multimode_ad_params(jnp.array([1.2]), jnp.array([2.5]), mass=0.7)
+        np.testing.assert_allclose(
+            [one.omega_dressed[0], one.xi[0], one.m_eff], [single.omega_dressed, single.xi_g, single.m_eff], rtol=1e-13
         )
-        sm1 = ad_frame_params(2.5, omega_c=1.2, polarization="linear")
-        np.testing.assert_allclose(mm1.omega_dressed[0], sm1.omega_dressed, rtol=1e-13)
-        np.testing.assert_allclose(abs(mm1.xi[0, 0]), sm1.xi_g, rtol=1e-13)
-        np.testing.assert_allclose(mm1.inv_mass_tensor[0, 0], 1.0 / sm1.m_eff, rtol=1e-13)
-        np.testing.assert_allclose(mm1.inv_mass_tensor[1, 1], 1.0, rtol=1e-13)
 
-        # Two orthogonal + oblique modes yield SPD inverse-mass tensor
-        mm2 = multimode_ad_params(
-            jnp.array([1.0, 1.7, 2.3]),
-            jnp.array([0.8, 1.4, 0.5]),
-            jnp.array([[1.0, 0.0], [0.6, 0.8], [0.0, 1.0]]),
-        )
-        eigs = jnp.linalg.eigvalsh(mm2.inv_mass_tensor)
-        assert bool(jnp.all(eigs > 0.0)) and bool(jnp.all(eigs <= 1.0 + 1e-12))
+        omega, g = jnp.array([1.0, 1.7, 2.3]), jnp.array([0.8, -1.4, 0.5])
+        frame = multimode_ad_params(omega, g, mass=0.7)
+        quadratic = jnp.diag(omega**2) + 2.0 * jnp.outer(g, g)
+        np.testing.assert_allclose(frame.orth * frame.omega_dressed**2 @ frame.orth.T, quadratic, atol=1e-13)
+        np.testing.assert_allclose(frame.zeta, frame.orth.T @ g / jnp.sqrt(0.7 * frame.omega_dressed), atol=1e-13)
+        assert bool(jnp.all(frame.xi >= 0.0) and jnp.all(jnp.diff(frame.omega_dressed) < 0.0))
+        np.testing.assert_allclose(1.0 / frame.m_eff, 1.0 / 0.7 - 2.0 * jnp.sum(frame.zeta * frame.xi), rtol=1e-12)
 
 
 def test_periodic_ad_coulomb_unitary_equivalence_and_esc_narrowing():
