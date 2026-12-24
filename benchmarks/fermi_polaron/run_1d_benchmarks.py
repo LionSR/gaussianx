@@ -7,6 +7,7 @@ Generates:
   - benchmarks/fermi_polaron/fig2_1d_correlations_and_ramsey.pdf
 """
 
+from copy import replace
 import math
 from pathlib import Path
 import time
@@ -21,21 +22,19 @@ from gaussianx import plotting
 from gaussianx.experiment import write_rows
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import spectra
+from reproduce_1d_figures import (
+    density_of_states,
+    ground,
+    magnon_dispersion,
+    residues_against_size,
+    rpa_modes,
+    zero_velocity,
+)
 
 OUT_DIR = Path(__file__).resolve().parent
 
 
-def _extract_rpa_collective_peak(
-    omegas_over_EF: np.ndarray, *, w_lo: float = 0.35, w_hi: float = 1.15, sigma: float = 0.025
-) -> tuple[float, np.ndarray, np.ndarray]:
-    """Find the most prominent sharp collective-mode peak in the broadened RPA DOS."""
-    grid = np.linspace(0.0, 2.5, 501)
-    dos = np.asarray(spectra.broadened_dos(omegas_over_EF, grid, width=sigma, kind="gaussian"))
-    best_w = spectra.extract_dos_peak(grid, dos, w_lo=w_lo, w_hi=w_hi, half_window=16)
-    return float(best_w), grid, dos
-
-
-def run_fig1() -> dict:
+def run_fig1() -> None:
     """Compute Fig. 1 data (1D dispersion, RPA collective-mode DOS, mass-ratio scan)."""
     t0 = time.perf_counter()
     print("=== Running Fig. 1: 1D Dispersion & RPA Collective Mode (2008.02416 Figs. 1 & 4) ===")
@@ -45,51 +44,10 @@ def run_fig1() -> dict:
     disp_data = {}
     for gamma in (+5.0, -5.0):
         for N in (51, 101):
-            H0 = fp.FermiPolaron1D.ring(N=N, gamma=gamma, M=1.0, lam_mult=10.0, Q=0.0)
-            kF, EF = H0.k_F, H0.E_F
-            sol0 = fp.solve_1d_polaron(H0, tol=1e-7, max_iter=250)
-            E0 = sol0.energy
-            # Sweep forward from Q=0 (unshifted branch) and backward from Q=2kF (shifted+1 branch),
-            # taking the lower-energy branch at every Q (captures the sharp attractive cusp at Q = kF).
-            X_fwd = sol0.X
-            e_fwd = np.empty(len(q_grid))
-            for i, q in enumerate(q_grid):
-                if i == 0:
-                    e_fwd[i] = 0.0
-                    continue
-                if gamma < 0.0 and q > 1.25:
-                    e_fwd[i] = np.inf
-                    continue
-                sol_q = fp.solve_1d_polaron(
-                    H0.with_Q(float(q * kF)), X_init=X_fwd, tol=1e-7, max_iter=250
-                )
-                X_fwd = sol_q.X
-                e_fwd[i] = (sol_q.energy - E0) / EF
-
-            if gamma < 0.0:
-                idx_sh = H0.fermi_sea_indices + 1
-                X_bwd = jnp.zeros((H0.n_modes, H0.N), dtype=jnp.float64).at[
-                    idx_sh, jnp.arange(H0.N)
-                ].set(1.0)
-                e_bwd = np.full(len(q_grid), np.inf)
-                for i in range(len(q_grid) - 1, -1, -1):
-                    q = q_grid[i]
-                    if q < 0.85:
-                        break
-                    sol_q = fp.solve_1d_polaron(
-                        H0.with_Q(float(q * kF)), X_init=X_bwd, tol=1e-7, max_iter=250
-                    )
-                    X_bwd = sol_q.X
-                    e_bwd[i] = (sol_q.energy - E0) / EF
-                em_vals = np.minimum(e_fwd, e_bwd)
-            else:
-                em_vals = e_fwd
-
-            disp_data[(gamma, N)] = em_vals
-            idx_kf = int(np.argmin(np.abs(q_grid - 1.0)))
+            H = fp.FermiPolaron1D.ring(N, gamma, lam_mult=10.0)
+            disp_data[(gamma, N)] = energies = magnon_dispersion(H, q_grid).min(axis=0)
             print(
-                f"  gamma={gamma:+4.1f}, N={N:3d}: (E0-EFS)/EF={(E0 - H0.E_FS)/EF:+.5f}, "
-                f"Em(kF)*tF={em_vals[idx_kf]:.5f}, max Em*tF={np.max(em_vals):.5f}",
+                f"  gamma={gamma:+4.1f}, N={N:3d}: Em(kF)*tF={energies[10]:.5f}, max Em*tF={np.max(energies):.5f}",
                 flush=True,
             )
 
@@ -97,43 +55,26 @@ def run_fig1() -> dict:
     ba_pos = fp.mcguire_1d_dispersion(q_ba, +5.0)
     ba_neg = fp.mcguire_1d_dispersion(q_ba, -5.0)
     pl_ba = fp.plasmon_1d_dispersion(q_ba)
-    print(
-        f"  McGuire BA exact: Em(kF; gamma=+5)={fp.mcguire_1d_dispersion(1.0, +5.0):.5f}, "
-        f"Em(kF; gamma=-5)={fp.mcguire_1d_dispersion(1.0, -5.0):.5f}"
-    )
+    print(f"  McGuire BA exact: Em(kF; gamma=+5)={ba_pos[100]:.5f}, Em(kF; gamma=-5)={ba_neg[100]:.5f}")
 
     # (b) & (c) RPA DOS at Q=0 vs Q* (N=51, gamma=5, Lambda=5k_F) and mass-ratio scan M/m in [0.5, 2.25]
     mass_ratios = np.array([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25])
-    omega_rpa_list = []
-    omega_pm_list = []
-    dos_q0 = dos_qkf = dos_grid = None
-    q_star_m1 = None
-
-    for M_val in mass_ratios:
-        H_m = fp.FermiPolaron1D.ring(N=51, gamma=5.0, M=float(M_val), lam_mult=5.0, Q=0.0)
-        EF = H_m.E_F
-        sol0 = fp.solve_1d_polaron(H_m, tol=1e-9, max_iter=350)
-        q_star, sol_star = fp.find_zero_velocity_momentum(H_m, sol0.X)
-        w_star = fp.rpa_collective_modes_1d(H_m.with_Q(q_star), sol_star.Gamma, max_empty=46) / EF
-        w_pk, grid, dos_star = _extract_rpa_collective_peak(w_star, w_lo=0.45, w_hi=1.05, sigma=0.025)
-        em_star = (sol_star.energy - sol0.energy) / EF
-        w_pm = 1.0 - em_star
-        omega_rpa_list.append(w_pk)
-        omega_pm_list.append(w_pm)
+    omega_rpa, omega_pm = np.empty((2, len(mass_ratios)))
+    dos_grid = np.linspace(0.0, 2.5, 501)
+    for i, M in enumerate(mass_ratios):
+        H = fp.FermiPolaron1D.ring(51, 5.0, M=M)
+        at_rest = ground(H)
+        H_star, star = zero_velocity(H, at_rest.value)
+        dos = density_of_states(rpa_modes(H_star, star.value), dos_grid, 0.025)
+        omega_rpa[i] = spectra.extract_dos_peak(dos_grid, dos, w_lo=0.45, w_hi=1.05, half_window=16)
+        omega_pm[i] = 1.0 - (star.objective - at_rest.objective) / H.E_F
         print(
-            f"  M/m={M_val:4.2f}: Q*/kF={q_star/H_m.k_F:.4f}, Em*tF={em_star:.4f}, "
-            f"omega_pm*tF={w_pm:.4f}, omega_kF(RPA)*tF={w_pk:.4f}",
+            f"  M/m={M:4.2f}: Q*/kF={float(H_star.Q) / H.k_F:.4f}, omega_pm*tF={omega_pm[i]:.4f}, "
+            f"omega_kF(RPA)*tF={omega_rpa[i]:.4f}",
             flush=True,
         )
-        if abs(M_val - 1.0) < 1e-9:
-            w_0 = fp.rpa_collective_modes_1d(H_m, sol0.Gamma, max_empty=46) / EF
-            dos_grid = grid
-            dos_q0 = np.asarray(spectra.broadened_dos(w_0, grid, width=0.025, kind="gaussian"))
-            dos_qkf = dos_star
-            q_star_m1 = q_star / H_m.k_F
-
-    omega_rpa = np.array(omega_rpa_list)
-    omega_pm = np.array(omega_pm_list)
+        if M == 1.0:
+            dos_q0, dos_qkf = density_of_states(rpa_modes(H, at_rest.value), dos_grid, 0.025), dos
 
     # Save CSV (tidy long format with dataset tag)
     csv_path = OUT_DIR / "fig1_1d_dispersion.csv"
@@ -266,124 +207,66 @@ def run_fig1() -> dict:
         plotting.savefig(fig, OUT_DIR / "fig1_1d_dispersion_and_rpa.pdf")
         plt.close(fig)
 
-    elapsed = time.perf_counter() - t0
-    print(f"=== Fig. 1 complete in {elapsed:.1f} s ===")
-    return {
-        "disp_N51_pos_kF": float(disp_data[(+5.0, 51)][10]),
-        "disp_N101_pos_kF": float(disp_data[(+5.0, 101)][10]),
-        "disp_N51_neg_kF": float(disp_data[(-5.0, 51)][10]),
-        "disp_N101_neg_kF": float(disp_data[(-5.0, 101)][10]),
-        "omega_rpa": dict(zip(mass_ratios.tolist(), omega_rpa.tolist())),
-        "omega_pm": dict(zip(mass_ratios.tolist(), omega_pm.tolist())),
-        "q_star_m1": q_star_m1,
-        "elapsed": elapsed,
-    }
+    print(f"=== Fig. 1 complete in {time.perf_counter() - t0:.1f} s ===")
 
 
-def run_fig2() -> dict:
+def run_fig2() -> None:
     """Compute Fig. 2 data (G2(x), n_k(Q), orthogonality catastrophe, Ramsey S(t) & A_w)."""
     t0 = time.perf_counter()
     print("=== Running Fig. 2: 1D Correlations, Orthogonality & Ramsey (2008.02416 Figs. 3, 5, 6, 8) ===")
 
     # (a) & (b) G_2(x) and n_k(Q) at N = 51, Lambda = 15 k_F, M = m, gamma = +-10
-    H_rep0 = fp.FermiPolaron1D.ring(N=51, gamma=+10.0, M=1.0, lam_mult=15.0, Q=0.0)
-    kF = H_rep0.k_F
-    sol_rep0 = fp.solve_1d_polaron(H_rep0, tol=1e-8, max_iter=350)
-    sol_repk = fp.solve_1d_polaron(H_rep0.with_Q(kF), X_init=sol_rep0.X, tol=1e-8, max_iter=350)
-    sol_rep08 = fp.solve_1d_polaron(
-        H_rep0.with_Q(0.8 * kF), X_init=sol_rep0.X, tol=1e-8, max_iter=350
-    )
-    H_att0 = fp.FermiPolaron1D.ring(N=51, gamma=-10.0, M=1.0, lam_mult=15.0, Q=0.0)
-    sol_att0 = fp.solve_1d_polaron(H_att0, tol=1e-8, max_iter=350)
+    H, H_att = (fp.FermiPolaron1D.ring(51, gamma, lam_mult=15.0) for gamma in (+10.0, -10.0))
+    kF = H.k_F
+    H_k, H_08 = H.with_Q(kF), H.with_Q(0.8 * kF)
+    at_rest = ground(H).value
+    at_kF, at_08 = (ground(moving, at_rest).value for moving in (H_k, H_08))
 
     xkF_grid = np.linspace(0.0, 2.0 * math.pi, 200)
-    x_grid = jnp.asarray(xkF_grid / kF)
-    g2_rep0 = np.asarray(fp.pair_correlator_1d(sol_rep0.X, H_rep0.k, H_rep0.N, x_grid))
-    g2_repk = np.asarray(fp.pair_correlator_1d(sol_repk.X, H_rep0.k, H_rep0.N, x_grid))
-    g2_att0 = np.asarray(fp.pair_correlator_1d(sol_att0.X, H_att0.k, H_att0.N, x_grid))
+    g2_rep0, g2_repk, g2_att0 = (
+        np.asarray(fp.pair_correlator_1d(model, state, jnp.asarray(xkF_grid / kF)))
+        for model, state in ((H, at_rest), (H_k, at_kF), (H_att, ground(H_att).value))
+    )
     print(
         f"  G2(0): gamma=+10 Q=0 -> {g2_rep0[0]:.4f}, Q=kF -> {g2_repk[0]:.4f}; "
         f"gamma=-10 Q=0 -> {g2_att0[0]:.4f}"
     )
-
-    k_nk0, nk_rep0 = fp.momentum_distribution_1d(sol_rep0.X, H_rep0.k, 0.0, float(H_rep0.L))
-    k_nk08, nk_rep08 = fp.momentum_distribution_1d(sol_rep08.X, H_rep0.k, 0.8 * kF, float(H_rep0.L))
-    print(
-        f"  n_k sum rules: Q=0 sum={np.sum(nk_rep0):.6f}; "
-        f"Q=0.8kF sum={np.sum(nk_rep08):.6f}, <k>/kF={np.sum(k_nk08*nk_rep08)/kF:.4f} "
-        f"(exact (Q-Pf)/kF={(0.8*kF - sol_rep08.P_f)/kF:.4f})"
-    )
+    k_nk0, nk_rep0 = fp.momentum_distribution_1d(H, at_rest)
+    k_nk08, nk_rep08 = fp.momentum_distribution_1d(H_08, at_08)
 
     # (c) Orthogonality catastrophe log R_0 vs log L for M=m vs M=inf (gamma=5, Lambda=5k_F)
-    Ns_oc = [25, 51, 101, 201]
-    Ls_oc = []
-    R_mobile = []
-    R_static = []
-    for N_oc in Ns_oc:
-        Hm = fp.FermiPolaron1D.ring(N=N_oc, gamma=5.0, M=1.0, lam_mult=5.0, Q=0.0)
-        Hs = fp.FermiPolaron1D.ring(N=N_oc, gamma=5.0, M=math.inf, lam_mult=5.0, Q=0.0)
-        sm = fp.solve_1d_polaron(Hm, tol=1e-8, max_iter=350)
-        ss = fp.solve_1d_polaron(Hs, tol=1e-8, max_iter=350)
-        Ls_oc.append(float(Hm.L))
-        R_mobile.append(sm.residue)
-        R_static.append(ss.residue)
-        print(
-            f"  OC N={N_oc:3d}, L={float(Hm.L):5.1f} (ln L={math.log(float(Hm.L)):.3f}): "
-            f"ln R(M=m)={math.log(sm.residue):.4f}, ln R(M=inf)={math.log(ss.residue):.4f}",
-            flush=True,
-        )
-    Ls_oc = np.array(Ls_oc)
-    R_mobile = np.array(R_mobile)
-    R_static = np.array(R_static)
-    slope_mob = float(np.polyfit(np.log(Ls_oc), np.log(R_mobile), 1)[0])
-    slope_sta = float(np.polyfit(np.log(Ls_oc), np.log(R_static), 1)[0])
+    Ls_oc, R_mobile, R_static = residues_against_size([25, 51, 101, 201])
+    slope_mob, slope_sta = (float(np.polyfit(np.log(Ls_oc), np.log(R), 1)[0]) for R in (R_mobile, R_static))
     print(f"  OC exponents: alpha(M=m)={-slope_mob:.4f}, alpha(M=inf)={-slope_sta:.4f}")
 
     # (d)-(f) Real-time Ramsey S(t) and RF spectrum A_w at N = 101, gamma = 5, M = m, Lambda = 5 k_F
     N_ram = 101
-    H_ram0 = fp.FermiPolaron1D.ring(N=N_ram, gamma=5.0, M=1.0, lam_mult=5.0, Q=0.0)
+    H_ram0 = fp.FermiPolaron1D.ring(N_ram, 5.0)
     H_ramk = H_ram0.with_Q(H_ram0.k_F)
-    EF_r, tF_r = H_ram0.E_F, H_ram0.t_F
-    sol_r0 = fp.solve_1d_polaron(H_ram0, tol=1e-8, max_iter=350)
-    sol_rk = fp.solve_1d_polaron(H_ramk, X_init=sol_r0.X, tol=1e-8, max_iter=350)
-    print(
-        f"  Ramsey GS (N={N_ram}): R_0={sol_r0.residue:.4f}, R_kF={sol_rk.residue:.5f}, "
-        f"Em(kF)*tF={(sol_rk.energy - sol_r0.energy)/EF_r:.4f}",
-        flush=True,
-    )
+    EF_r = H_ram0.E_F
+    sol_r0 = ground(H_ram0)
+    sol_rk = ground(H_ramk, sol_r0.value)
+    w_pm_ram = 1.0 - (sol_rk.objective - sol_r0.objective) / EF_r
 
-    dt_tF = 0.035
-    n_steps = 1800  # T = 63 t_F (well below revival time pi*N/2 ~ 158 t_F)
+    # T = 63 t_F (well below the revival time pi*N/2 ~ 158 t_F). Frequencies are relative to those of the ground
+    # states: S(t) = exp(i E_Q^(0) t) <FS| e^{-i H_Q t} |FS> has their oscillation at E_GS(Q) - E_Q^(0).
+    dt_tF, n_steps = 0.035, 1800
     T_tF = dt_tF * n_steps
-    dt = dt_tF * tF_r
-    X_fs_r = H_ram0.fermi_sea_orbitals()
-    ram0 = fp.evolve_1d_ramsey(H_ram0, X_fs_r, dt, n_steps, order=2, n_fp=7)
-    ramk = fp.evolve_1d_ramsey(H_ramk, X_fs_r, dt, n_steps, order=2, n_fp=7)
-    print(
-        f"  Ramsey Q=0:  dE={ram0.energy_drift:.2e}, unit={ram0.unitarity_error:.2e}, "
-        f"|S(T)|={abs(ram0.S[-1]):.4f}"
-    )
-    print(
-        f"  Ramsey Q=kF: dE={ramk.energy_drift:.2e}, unit={ramk.unitarity_error:.2e}, "
-        f"|S(10)|={abs(ramk.S[int(round(10.0/dt_tF))]):.4f}, |S(T)|={abs(ramk.S[-1]):.4f}"
-    )
-
-    # Shift frequency so omega = 0 corresponds to the respective ground-state oscillation
-    # In S(t) = exp(i E_Q^(0) t) <FS| e^{-i H_Q t} |FS>, the GS oscillates at E_GS(Q) - E_Q^(0).
-    E_ref0 = float(H_ram0.with_g(0.0).energy_orbitals(X_fs_r))
-    E_refk = float(H_ramk.with_g(0.0).energy_orbitals(X_fs_r))
-    w_gs0 = (sol_r0.energy - E_ref0) / EF_r
-    w_gsk = (sol_rk.energy - E_refk) / EF_r
-    w_pm_ram = 1.0 - (sol_rk.energy - sol_r0.energy) / EF_r
-
+    t_tF = dt_tF * np.arange(n_steps + 1)
     w_shift_grid = np.linspace(-0.5, 3.5, 801)
-    _, A0 = spectra.absorption(
-        ram0.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gs0)
-    )
-    _, Ak = spectra.absorption(
-        ramk.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gsk)
-    )
-    A0_np, Ak_np = np.asarray(A0), np.asarray(Ak)
+    sea = H_ram0.fermi_sea()
+    runs = []
+    for model, sol in ((H_ram0, sol_r0), (H_ramk, sol_rk)):
+        ram = fp.evolve_ramsey(model, sea, dt_tF * H_ram0.t_F, n_steps, order=2)
+        w_gs = (sol.objective - float(replace(model, g=0.0).energy(sea))) / EF_r
+        _, A = spectra.absorption(ram.S, dt_tF, eta=0.045, omega_grid=jnp.asarray(w_shift_grid + w_gs))
+        runs.append((float(fp.residue(sol.value, sea)), ram.S, np.asarray(A)))
+        print(
+            f"  Ramsey Q/kF={float(model.Q) / kF:.0f}: R={runs[-1][0]:.5f}, dE={ram.energy_drift:.2e}, "
+            f"unit={ram.unitarity_error:.2e}, |S(T)|={abs(ram.S[-1]):.4f}",
+            flush=True,
+        )
+    (R_0, S_0, A0_np), (R_kF, S_kF, Ak_np) = runs
     i, _ = find_peaks(Ak_np, height=0.25)
     pks_k = [(round(w, 3), round(a, 3)) for w, a in zip(w_shift_grid[i].tolist(), Ak_np[i].tolist())]
     print(f"  A_w(Q=0) peak at shifted w*tF={w_shift_grid[np.argmax(A0_np)]:+.3f}, h={np.max(A0_np):.2f}")
@@ -404,8 +287,7 @@ def run_fig2() -> dict:
     for L_v, rm, rs in zip(Ls_oc, R_mobile, R_static):
         rows2.append(["orthogonality", "M=m_vs_inf", f"{L_v:.4f}", f"{rm:.8f}", f"{rs:.8f}"])
     # Subsample time trajectory by 4 for compact CSV (501 points)
-    t_tF = ram0.t / tF_r
-    for t_v, s0, sk in zip(t_tF[::4], ram0.S[::4], ramk.S[::4]):
+    for t_v, s0, sk in zip(t_tF[::4], S_0[::4], S_kF[::4]):
         rows2.append(["ramsey_S_Q0", "abs_re", f"{t_v:.5f}", f"{abs(s0):.8f}", f"{s0.real:.8f}"])
         rows2.append(["ramsey_S_QkF", "abs_re", f"{t_v:.5f}", f"{abs(sk):.8f}", f"{sk.real:.8f}"])
     for om, a0, ak in zip(w_shift_grid, A0_np, Ak_np):
@@ -468,9 +350,9 @@ def run_fig2() -> dict:
 
         # (d) Ramsey |S(t)| for Q=0 vs Q=k_F
         ax = axes[1, 0]
-        ax.plot(t_tF, np.abs(ram0.S), "-", color=plotting.BLUE, lw=1.25, label=r"$|S(t)|,\, Q=0$")
-        ax.plot(t_tF, np.abs(ramk.S), "-", color=plotting.RUST, lw=1.25, label=r"$|S(t)|,\, Q=k_F$")
-        ax.axhline(sol_r0.residue, color=plotting.BLUE, ls=":", lw=0.8, alpha=0.8)
+        ax.plot(t_tF, np.abs(S_0), "-", color=plotting.BLUE, lw=1.25, label=r"$|S(t)|,\, Q=0$")
+        ax.plot(t_tF, np.abs(S_kF), "-", color=plotting.RUST, lw=1.25, label=r"$|S(t)|,\, Q=k_F$")
+        ax.axhline(R_0, color=plotting.BLUE, ls=":", lw=0.8, alpha=0.8)
         ax.set_xlim(0, T_tF)
         ax.set_ylim(0, 1.05)
         ax.set_xlabel(r"$t / t_F$")
@@ -487,7 +369,7 @@ def run_fig2() -> dict:
         ax.set_ylim(0, np.max(A0_np) * 1.12)
         ax.set_xlabel(r"$(\omega - \omega_{\mathrm{GS}})\, t_F$")
         ax.set_ylabel(r"$\mathcal{A}_\omega E_F$")
-        ax.set_title(rf"(e) RF spectrum $Q=0$ ($R_0={sol_r0.residue:.2f}$)")
+        ax.set_title(rf"(e) RF spectrum $Q=0$ ($R_0={R_0:.2f}$)")
 
         # (f) RF spectrum Q = k_F
         ax = axes[1, 2]
@@ -505,8 +387,8 @@ def run_fig2() -> dict:
         ax.set_ylim(0, np.max(Ak_np) * 1.20)
         ax.set_xlabel(r"$(\omega - \omega_{\mathrm{GS}})\, t_F$")
         ax.set_ylabel(r"$\mathcal{A}_\omega E_F$")
-        exp_r = int(math.floor(math.log10(max(sol_rk.residue, 1e-30))))
-        man_r = sol_rk.residue / (10.0**exp_r)
+        exp_r = math.floor(math.log10(R_kF))
+        man_r = R_kF / 10.0**exp_r
         ax.set_title(
             rf"(f) RF spectrum $Q=k_F$ ($R_{{k_F}}={man_r:.1f}\times 10^{{{exp_r}}}$)"
         )
@@ -515,34 +397,13 @@ def run_fig2() -> dict:
         plotting.savefig(fig, OUT_DIR / "fig2_1d_correlations_and_ramsey.pdf")
         plt.close(fig)
 
-    elapsed = time.perf_counter() - t0
-    print(f"=== Fig. 2 complete in {elapsed:.1f} s ===")
-    return {
-        "g2_0_rep0": float(g2_rep0[0]),
-        "g2_0_repk": float(g2_repk[0]),
-        "g2_0_att0": float(g2_att0[0]),
-        "alpha_mobile": -slope_mob,
-        "alpha_static": -slope_sta,
-        "R0_ramsey": sol_r0.residue,
-        "RkF_ramsey": sol_rk.residue,
-        "Ak_peaks": pks_k,
-        "omega_pm_ram": w_pm_ram,
-        "ram0_dE": ram0.energy_drift,
-        "ramk_dE": ramk.energy_drift,
-        "ram0_unit": ram0.unitarity_error,
-        "ramk_unit": ramk.unitarity_error,
-        "elapsed": elapsed,
-    }
+    print(f"=== Fig. 2 complete in {time.perf_counter() - t0:.1f} s ===")
 
 
 def main():
-    t_all = time.perf_counter()
     with jax.enable_x64():
-        s1 = run_fig1()
-        s2 = run_fig2()
-    print(f"\nALL 1D BENCHMARKS COMPLETE in {time.perf_counter() - t_all:.1f} s")
-    print("Summary Fig. 1:", s1)
-    print("Summary Fig. 2:", s2)
+        run_fig1()
+        run_fig2()
 
 
 if __name__ == "__main__":

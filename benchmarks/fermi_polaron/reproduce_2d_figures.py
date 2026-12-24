@@ -8,8 +8,9 @@ and renders 6 standalone 1-to-1 PDFs in `benchmarks/fermi_polaron/` and 6 WebPs
 """
 
 import argparse
-import time
+from copy import replace
 from pathlib import Path
+import time
 from typing import NamedTuple
 
 import jax
@@ -24,11 +25,97 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from gaussianx import plotting
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import spectra
+from gaussianx.results import SolveResult
 
 OUT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = OUT_DIR.parents[1]
 ASSET_DIR = REPO_ROOT / "docs/assets/benchmarks/dolgirev_qu_fermi_polaron"
 CACHE_PATH = OUT_DIR / "fermi_polaron_2d_cache.npz"
+
+
+def ground(H, start) -> SolveResult:
+    """Converged ground state from the state `start`."""
+    return fp.ground_state(H, start, tol=1e-7, max_steps=2000).checked()
+
+
+def heavy_impurity(H: fp.FermiPolaron2DCartesian, K0: np.ndarray) -> dict[str, np.ndarray]:
+    """Energies (E_F), residues and solver residuals at the total momenta (K_0, 0).
+
+    The first row continues the polaron from K_0 = 0 and the second the molecule from K_0 = k_F.
+    """
+    sea = H.fermi_sea()
+
+    def follow(state, momenta):
+        results = []
+        for K in momenta:
+            results.append(ground(H.with_params(K0=(K, 0.0)), state))
+            state = results[-1].value
+        return results
+
+    at_kF = int(np.argmin(np.abs(K0 - H.k_F)))
+    up = follow(H.with_params(K0=(H.k_F, 0.0)).starts()[1], K0[at_kF:])
+    branches = follow(sea, K0), follow(up[0].value, K0[at_kF - 1 :: -1])[::-1] + up
+    return {
+        "energy": np.array([[r.objective / H.E_F for r in branch] for branch in branches]),
+        "residue": np.array([[float(fp.residue(r.value, sea)) for r in branch] for branch in branches]),
+        "residual": np.array([[r.residual for r in branch] for branch in branches]),
+    }
+
+
+def radial_scan(H: fp.FermiPolaron2DRadial, xs: np.ndarray) -> dict[str, np.ndarray]:
+    """Polaron and molecule of the interaction strengths `xs`, each continued from one to the next.
+
+    `Ep` and `Em` are (E - E_FS + E_B) / E_F, for the molecule less the energy of the mode that its additional
+    fermion fills. `Zp` and `Zm` are the residues with the Fermi seas of the same numbers of fermions, `Zb` and
+    `ZM` those of the molecule with the states B, (k_F a_X)^-1 = 4, and M.
+    """
+    seas = polaron, molecule = H.fermi_sea(), H.fermi_sea(extra=1)
+    added = float(H.p[H.N_F]) ** 2 / (2.0 * H.m)
+    rows = []
+    for x in xs:
+        H = H.with_scattering(x)
+        below, above = ground(H, polaron), ground(H, molecule)
+        polaron, molecule = below.value, above.value
+        rows.append({
+            "Ep": (below.objective - H.E_FS + H.E_B) / H.E_F,
+            "Em": (above.objective - H.E_FS - added + H.E_B) / H.E_F,
+            "Zp": fp.residue(polaron, seas[0]),
+            "Zm": fp.residue(molecule, seas[1]),
+            "Zb": fp.residue(molecule, fp.molecular_wavefunction_radial(H, kind="B", inv_kFa_X=4.0)),
+            "ZM": fp.residue(molecule, fp.molecular_wavefunction_radial(H, kind="M")),
+            "residual": max(below.residual, above.residual),
+        })
+    return {key: np.array([float(row[key]) for row in rows]) for key in rows[0]}
+
+
+def quenches(n_lam: int, T_EF: float, radii: dict[int, np.ndarray] | None = None) -> dict[tuple[int, int], fp.Ramsey]:
+    """Evolution of the Fermi sea (Fig. 5) and of the molecule B (Fig. 6) at (k_F a_2D)^-1 = 1 and 4.
+
+    The keys are the figure and the interaction strength, and the times are in units of 1 / E_F. With `radii` of
+    each figure the density of the fermions is recorded.
+    """
+    runs = {}
+    for x, dt_EF, n_fp in ((1, 0.02, 5), (4, 0.008, 4)):
+        H = fp.FermiPolaron2DRadial.from_scattering(x, n_lam=n_lam)
+        # At x = 4 the Fermi sea has the additional fermion of the molecule.
+        for figure, start in ((5, H.fermi_sea(extra=int(x == 4))), (6, fp.molecular_wavefunction_radial(H))):
+            run = fp.evolve_ramsey(
+                H, start, dt_EF / H.E_F, round(T_EF / dt_EF), order=2, n_fp=n_fp,
+                E_ref=H.E_FS + H.E_F * (start.X0.shape[1] - H.N_F),
+                observer=None if radii is None else fp.density_profile_radial(H, radii[figure]),
+            )
+            runs[figure, x] = run._replace(t=run.t * H.E_F)
+            print(
+                f"      Fig. {figure}, x = {x}: energy drift {run.energy_drift:.2e}, "
+                f"unitarity error {run.unitarity_error:.2e}, |S(end)| = {abs(run.S[-1]):.4f}",
+                flush=True,
+            )
+    return runs
+
+
+def absorption(run: fp.Ramsey, eta: float, omega: np.ndarray) -> np.ndarray:
+    """Spectrum in units of 1 / E_F with the Lorentzian damping `eta`."""
+    return np.asarray(spectra.absorption(run.S, run.t[1], eta=eta, omega_grid=jnp.asarray(omega))[1])
 
 
 def compute_all_2d() -> dict:
@@ -39,98 +126,21 @@ def compute_all_2d() -> dict:
         # =====================================================================
         # 1. Fig. 1: Heavy impurity (m_imp = 5 m_b) at exact paper grid k_lam = 5 k_F, dp = k_F / 8
         # =====================================================================
-        print("[1/5] Computing 2209.10998 Fig. 1 (m_imp=5 m_b, k_lam=5 k_F, dp=k_F/8)...", flush=True)
+        print("[1/4] Computing 2209.10998 Fig. 1 (m_imp=5 m_b, k_lam=5 k_F, dp=k_F/8)...", flush=True)
         t0 = time.perf_counter()
-        H_c = fp.FermiPolaron2DCartesian.box(
-            inv_kFa=1.1, m_imp=5.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 8.0, k_lam_over_kF=5.0, K0=(0.0, 0.0)
-        )
-        print(f"      Cartesian disk: n_modes={H_c.n_modes}, N_F={H_c.N_F}, EF={H_c.E_F:.4f}", flush=True)
-        k0_f1 = np.linspace(0.0, 1.5, 13)  # exact 0.125 k_F spacing matching Fig. 1a markers
-        xs_f1 = np.array([1.1, 1.2, 1.3, 1.4, 1.5])
-        data["fig1_k0"] = k0_f1
-        data["fig1_xs"] = xs_f1
-
-        dE_curves = np.empty((len(xs_f1), len(k0_f1)))
-        dE_kF = np.empty(len(xs_f1))
-        Z0_f1 = np.empty(len(xs_f1))
-        ZkF_f1 = np.empty(len(xs_f1))
-        X_pol_prev: dict[int, jax.Array] = {}
-        X_mol_prev: dict[int, jax.Array] = {}
-        # Overlap windows guaranteed to bracket the polaron-molecule kink at every x in [1.1, 1.5]
-        pol_max_j = [6, 5, 5, 4, 4]   # K0 up to 0.75, 0.625, 0.625, 0.50, 0.50
-        mol_min_j = [4, 4, 3, 3, 2]   # K0 down to 0.50, 0.50, 0.375, 0.375, 0.25
-        for ix, xv in enumerate(xs_f1):
-            tx = time.perf_counter()
-            Hx = H_c.with_params(inv_kFa=float(xv), K0=(0.0, 0.0))
-            it_anchor = 90 if ix == 0 else 55
-            it_sweep = 55 if ix == 0 else 32
-            s0 = fp.solve_2d_cartesian(Hx, X_init=X_pol_prev.get(0), try_molecular_seed=False, tol=1e-5, max_iter=it_anchor)
-            X_pol_prev[0] = s0.X
-            Z0_f1[ix] = s0.residue
-
-            sk_ref = fp.solve_2d_cartesian(
-                Hx.with_params(K0=(1.0, 0.0)),
-                X_init=X_mol_prev.get(8),
-                try_molecular_seed=(8 not in X_mol_prev),
-                tol=1e-5,
-                max_iter=it_anchor,
-            )
-            X_mol_prev[8] = sk_ref.X
-            dE_kF[ix] = (sk_ref.energy - s0.energy) / H_c.E_F
-            ZkF_f1[ix] = sk_ref.residue
-
-            e_row = np.full(len(k0_f1), np.inf)
-            e_row[0] = 0.0
-            X_f = s0.X
-            for j in range(1, pol_max_j[ix] + 1):
-                k0 = float(k0_f1[j])
-                seed = X_pol_prev.get(j, X_f)
-                sj = fp.solve_2d_cartesian(Hx.with_params(K0=(k0, 0.0)), X_init=seed, try_molecular_seed=False, tol=1.5e-5, max_iter=it_sweep)
-                X_f = sj.X
-                X_pol_prev[j] = sj.X
-                e_row[j] = (sj.energy - s0.energy) / H_c.E_F
-
-            e_row[8] = dE_kF[ix]
-            X_b = sk_ref.X
-            for j in range(7, mol_min_j[ix] - 1, -1):
-                k0 = float(k0_f1[j])
-                seed = X_mol_prev.get(j, X_b)
-                sj = fp.solve_2d_cartesian(Hx.with_params(K0=(k0, 0.0)), X_init=seed, try_molecular_seed=False, tol=1.5e-5, max_iter=it_sweep)
-                X_b = sj.X
-                X_mol_prev[j] = sj.X
-                e_row[j] = min(e_row[j], (sj.energy - s0.energy) / H_c.E_F)
-
-            X_hi = sk_ref.X
-            for j in range(9, len(k0_f1)):
-                k0 = float(k0_f1[j])
-                seed = X_mol_prev.get(j, X_hi)
-                sj = fp.solve_2d_cartesian(Hx.with_params(K0=(k0, 0.0)), X_init=seed, try_molecular_seed=False, tol=1.5e-5, max_iter=it_sweep)
-                X_hi = sj.X
-                X_mol_prev[j] = sj.X
-                e_row[j] = min(e_row[j], (sj.energy - s0.energy) / H_c.E_F)
-
-            dE_curves[ix] = e_row
-            print(
-                f"      x={xv:.1f} ({time.perf_counter()-tx:.1f}s): (EkF-E0)/EF={dE_kF[ix]:+.5f}, Z(0)={Z0_f1[ix]:.4f}, Z(kF)={ZkF_f1[ix]:.4f}",
-                flush=True,
-            )
-        # Fine crossing point x = 1.37 warm-started from x = 1.5
-        xs_bc = np.array([1.1, 1.2, 1.3, 1.37, 1.4, 1.5])
-        Hx37 = H_c.with_params(inv_kFa=1.37, K0=(0.0, 0.0))
-        s0_37 = fp.solve_2d_cartesian(Hx37, X_init=X_pol_prev[0], try_molecular_seed=False, tol=1e-5, max_iter=55)
-        sk_37 = fp.solve_2d_cartesian(Hx37.with_params(K0=(1.0, 0.0)), X_init=X_mol_prev[8], try_molecular_seed=False, tol=1e-5, max_iter=55)
-        dE_bc = np.insert(dE_kF, 3, (sk_37.energy - s0_37.energy) / H_c.E_F)
-        Z0_bc = np.insert(Z0_f1, 3, s0_37.residue)
-        Zk_bc = np.insert(ZkF_f1, 3, sk_37.residue)
-        ic1 = int(np.where(dE_bc < 0)[0][0])
-        xc1 = float(xs_bc[ic1 - 1] + (xs_bc[ic1] - xs_bc[ic1 - 1]) * dE_bc[ic1 - 1] / (dE_bc[ic1 - 1] - dE_bc[ic1]))
-        data["fig1_dE_curves"] = dE_curves
-        data["fig1_xs_bc"] = xs_bc
-        data["fig1_dE_bc"] = dE_bc
-        data["fig1_Z0_bc"] = Z0_bc
-        data["fig1_Zk_bc"] = Zk_bc
-        data["fig1_xc"] = np.asarray(xc1)
-        print(f"      Fig. 1 heavy-impurity crossing x_c = {xc1:.3f} (paper: 1.37) in {time.perf_counter()-t0:.1f}s", flush=True)
+        data["fig1_k0"] = K0 = np.linspace(0.0, 1.5, 13)  # the markers of Fig. 1(a)
+        data["fig1_xs_bc"] = xs = np.array([1.1, 1.2, 1.3, 1.37, 1.4, 1.5])  # Figs. 1(b, c)
+        H = fp.FermiPolaron2DCartesian.box(xs[0], dp_over_kF=1.0 / 8.0, k_lam_over_kF=5.0)
+        print(f"      Cartesian disk: n_modes={H.n_modes}, N_F={H.N}", flush=True)
+        scans = [heavy_impurity(H.with_params(inv_kFa=x), K0) for x in xs]
+        data |= {f"fig1_{key}": np.stack([scan[key] for scan in scans]) for key in scans[0]}
+        lowest = data["fig1_energy"].argmin(axis=1)[:, None]
+        energy, residue = (np.take_along_axis(data[f"fig1_{key}"], lowest, 1)[:, 0] for key in ("energy", "residue"))
+        dE, at_kF = energy - energy[:, :1], np.argmin(np.abs(K0 - 1.0))
+        data["fig1_xs"], data["fig1_dE_curves"] = xs[xs != 1.37], dE[xs != 1.37]
+        data["fig1_dE_bc"], data["fig1_Z0_bc"], data["fig1_Zk_bc"] = dE[:, at_kF], residue[:, 0], residue[:, at_kF]
+        data["fig1_xc"] = x_c = np.asarray(spectra.first_downward_zero(xs, dE[:, at_kF]))
+        print(f"      heavy-impurity crossing x_c = {x_c:.3f} (paper: 1.37) in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
         # 2. Figs. 2(a) & 3: Equal-mass 2D radial at all 3 convergence grids + continuum extrapolation
@@ -138,192 +148,73 @@ def compute_all_2d() -> dict:
         #    Grid B: k_lam=20, dp=k_F/40 (N_p=800, N_F=40)  <-- exact Fig. 2(a) grid
         #    Grid C: k_lam=40, dp=k_F/40 (N_p=1600, N_F=40)
         # =====================================================================
-        print("[2/5] Computing 2209.10998 Figs. 2(a) & 3 (3 radial grids + continuum extrapolation)...", flush=True)
-        t0 = time.perf_counter()
-        xs_rad = np.array([
+        print("[2/4] Computing 2209.10998 Figs. 2(a) & 3 (3 radial grids + continuum extrapolation)...", flush=True)
+        data["rad_xs"] = xs = np.array([
             0.10, 0.20, 0.30, 0.40, 0.50, 0.65, 0.80, 1.00, 1.20, 1.40,
             1.60, 1.80, 2.00, 2.15, 2.25, 2.40, 2.60, 2.80, 3.00, 3.25, 3.50, 3.75, 4.00
         ])
-        data["rad_xs"] = xs_rad
-        grids = [
-            ("k40_dp20", 40.0, 20),
-            ("k20_dp40", 20.0, 40),
-            ("k40_dp40", 40.0, 40),
-        ]
-        for gtag, klam, dp_inv in grids:
-            tg = time.perf_counter()
-            Hb = fp.FermiPolaron2DRadial.from_scattering(
-                0.10, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / dp_inv, k_lam_over_kF=klam, n_lam=8
+        for tag, k_lam, dp_inv in (("k40_dp20", 40.0, 20), ("k20_dp40", 20.0, 40), ("k40_dp40", 40.0, 40)):
+            t0 = time.perf_counter()
+            scan = radial_scan(
+                fp.FermiPolaron2DRadial.from_scattering(xs[0], dp_over_kF=1.0 / dp_inv, k_lam_over_kF=k_lam), xs
             )
-            EF = Hb.E_F
-            eps_add = float(np.asarray(Hb.p)[Hb.N_F] ** 2 / (2.0 * Hb.m_b))
-            X0_fsp, Xr_fs = Hb.fermi_sea_orbitals(extra_n0=0)
-            X0_fsm, _ = Hb.fermi_sea_orbitals(extra_n0=1)
-            X0p, Xrp = X0_fsp, Xr_fs
-            X0m, Xrm = X0_fsm, Xr_fs
-
-            Ep, Em, Zp, Zm, Zb, Zyos = [], [], [], [], [], []
-            for x in xs_rad:
-                Hx = Hb.with_scattering(float(x))
-                sp = fp.solve_2d_radial(Hx, extra_n0=0, X0_init=X0p, Xr_init=Xrp, tol=1e-7, max_iter=120)
-                sm = fp.solve_2d_radial(Hx, extra_n0=1, X0_init=X0m, Xr_init=Xrm, tol=1e-7, max_iter=120)
-                X0p, Xrp = sp.X0, sp.Xr
-                X0m, Xrm = sm.X0, sm.Xr
-                Ep.append(sp.E_shifted_plus_EB_over_EF)
-                Em.append((sm.energy - Hx.E_FS_ref - eps_add + float(Hx.E_B)) / EF)
-                Zp.append(fp.residue_radial(sp.X0, sp.Xr, X0_fsp, Xr_fs))
-                Zm.append(fp.residue_radial(sm.X0, sm.Xr, X0_fsm, Xr_fs))
-                X0B, XrB = fp.molecular_wavefunction_radial(Hx, kind="B", inv_kFa_X=4.0)
-                X0M, XrM = fp.molecular_wavefunction_radial(Hx, kind="M", inv_kFa=float(x))
-                Zb.append(fp.residue_radial(sm.X0, sm.Xr, X0B, XrB))
-                Zyos.append(fp.residue_radial(sm.X0, sm.Xr, X0M, XrM))
-            data[f"{gtag}_Ep"] = np.asarray(Ep)
-            data[f"{gtag}_Em"] = np.asarray(Em)
-            data[f"{gtag}_Zp"] = np.asarray(Zp)
-            data[f"{gtag}_Zm"] = np.asarray(Zm)
-            data[f"{gtag}_Zb"] = np.asarray(Zb)
-            data[f"{gtag}_ZM"] = np.asarray(Zyos)
-            diff_g = np.asarray(Em) - np.asarray(Ep)
-            ic_g = int(np.where(diff_g < 0)[0][0])
-            xc_g = float(xs_rad[ic_g - 1] + (xs_rad[ic_g] - xs_rad[ic_g - 1]) * diff_g[ic_g - 1] / (diff_g[ic_g - 1] - diff_g[ic_g]))
+            data |= {f"{tag}_{key}": values for key, values in scan.items()}
             print(
-                f"      Grid {gtag} ({time.perf_counter()-tg:.1f}s): pol_min={min(Ep):.4f}, x_c={xc_g:.3f}, "
-                f"mol(4.0)={Em[-1]:.4f}, Z_mol(1.0)={Zm[7]:.4f}, Z_B(4.0)={Zb[-1]:.4f}",
+                f"      Grid {tag} ({time.perf_counter()-t0:.1f}s): pol_min={scan['Ep'].min():.4f}, "
+                f"x_c={spectra.first_downward_zero(xs, scan['Em'] - scan['Ep']):.3f}, "
+                f"mol(4.0)={scan['Em'][-1]:.4f}, Z_mol(1.0)={scan['Zm'][7]:.4f}, Z_B(4.0)={scan['Zb'][-1]:.4f}",
                 flush=True,
             )
-
         # Bilinear Richardson continuum extrapolation (k_lam -> inf, dp -> 0):
         # f(k_lam, dp) ~ f_inf + c_uv / k_lam + c_ir * dp
         # Using (40, 1/20), (20, 1/40), (40, 1/40):
         #   f_inf = 3 * f(40, 1/40) - f(40, 1/20) - f(20, 1/40)
-        for qname in ("Zp", "Zm", "Zb", "ZM"):
-            f_inf = 3.0 * data[f"k40_dp40_{qname}"] - data[f"k40_dp20_{qname}"] - data[f"k20_dp40_{qname}"]
-            data[f"cont_{qname}"] = np.clip(f_inf, 0.0, 1.0)
-        print(f"      All 3 radial grids + continuum extrapolation complete in {time.perf_counter()-t0:.1f}s", flush=True)
+        for key in ("Zp", "Zm", "Zb", "ZM"):
+            f_inf = 3.0 * data[f"k40_dp40_{key}"] - data[f"k40_dp20_{key}"] - data[f"k20_dp40_{key}"]
+            data[f"cont_{key}"] = np.clip(f_inf, 0.0, 1.0)
 
         # =====================================================================
         # 3. Figs. 5 & 6: 2D Polaronic Ramsey & Molecular RF Spectroscopy including delta rho(r, t)
         # =====================================================================
-        print("[3/5] Computing 2209.10998 Fig. 5 (Polaronic Ramsey + delta rho(r,t))...", flush=True)
+        print("[3/4] Computing 2209.10998 Figs. 5 & 6 (Ramsey signals, spectra and delta rho(r,t))...", flush=True)
         t0 = time.perf_counter()
-        H1 = fp.FermiPolaron2DRadial.from_scattering(
-            1.0, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=1.0 / 20.0, k_lam_over_kF=20.0, n_lam=8
-        )
-        H4 = H1.with_scattering(4.0)
-        EF = H1.E_F
-        T_EF = 25.0
-        dt1_EF, n1 = 0.02, int(round(T_EF / 0.02))   # 1250 steps
-        dt4_EF, n4 = 0.008, int(round(T_EF / 0.008))  # 3125 steps
-        r_f5 = np.linspace(0.0, 0.20, 61)
-        r_f6 = np.linspace(0.0, 0.30, 61)
-        data["fig5_r"] = r_f5
-        data["fig6_r"] = r_f6
-
-        X0_fs0, Xr_fs = H1.fermi_sea_orbitals(extra_n0=0)
-        X0_fs1, _ = H4.fermi_sea_orbitals(extra_n0=1)
-        ram_p1 = fp.evolve_2d_radial_ramsey(H1, X0_fs0, Xr_fs, dt1_EF / EF, n1, extra_n0=0, order=2, n_fp=5, r_grid=r_f5, density_stride=2)
-        ram_p4 = fp.evolve_2d_radial_ramsey(H4, X0_fs1, Xr_fs, dt4_EF / EF, n4, extra_n0=1, order=2, n_fp=4, r_grid=r_f5, density_stride=2)
-        print(
-            f"      Fig. 5 done ({time.perf_counter()-t0:.1f}s): dE=({ram_p1.energy_drift:.2e}, {ram_p4.energy_drift:.2e}), "
-            f"drho_p1 max={float((ram_p1.density_r - ram_p1.density_r[0:1]).max()):.2f}, "
-            f"drho_p4 max={float((ram_p4.density_r - ram_p4.density_r[0:1]).max()):.2f}",
-            flush=True,
-        )
-
-        print("[4/5] Computing 2209.10998 Fig. 6 (Molecular RF + delta rho(r,t))...", flush=True)
-        t0 = time.perf_counter()
-        X0_B1, Xr_B1 = fp.molecular_wavefunction_radial(H1, kind="B", inv_kFa_X=4.0)
-        X0_B4, Xr_B4 = fp.molecular_wavefunction_radial(H4, kind="B", inv_kFa_X=4.0)
-        ram_b1 = fp.evolve_2d_radial_ramsey(H1, X0_B1, Xr_B1, dt1_EF / EF, n1, extra_n0=1, order=2, n_fp=5, r_grid=r_f6, density_stride=1)
-        ram_b4 = fp.evolve_2d_radial_ramsey(H4, X0_B4, Xr_B4, dt4_EF / EF, n4, extra_n0=1, order=2, n_fp=4, r_grid=r_f6, density_stride=2)
-        print(
-            f"      Fig. 6 done ({time.perf_counter()-t0:.1f}s): dE=({ram_b1.energy_drift:.2e}, {ram_b4.energy_drift:.2e}), "
-            f"drho_b1 min={float((ram_b1.density_r - ram_b1.density_r[0:1]).min()):.2f}, "
-            f"drho_b4 min={float((ram_b4.density_r - ram_b4.density_r[0:1]).min()):.3f}",
-            flush=True,
-        )
-
+        data["fig5_r"], data["fig6_r"] = np.linspace(0.0, 0.20, 61), np.linspace(0.0, 0.30, 61)
+        runs = quenches(8, 25.0, {5: data["fig5_r"], 6: data["fig6_r"]})
         # Lorentzian damping per panel (E_F): our choice, since the paper does not state its broadening
-        eta_5 = (0.20, 0.14)  # Fig. 5(b) x = 1, Fig. 5(e) x = 4
-        eta_2d = 0.14  # Fig. 6(b, e)
-        w_p1 = np.linspace(-10.0, 40.0, 1501)
-        w_p4 = np.linspace(-40.0, 10.0, 1501)
-        w_b1 = np.linspace(-10.0, 20.0, 1201)
-        w_b4 = np.linspace(-40.0, -10.0, 1201)
-        _, Ap1 = spectra.absorption(ram_p1.S, dt1_EF, eta=eta_5[0], omega_grid=jnp.asarray(w_p1))
-        _, Ap4 = spectra.absorption(ram_p4.S, dt4_EF, eta=eta_5[1], omega_grid=jnp.asarray(w_p4))
-        _, Ab1 = spectra.absorption(ram_b1.S, dt1_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b1))
-        _, Ab4 = spectra.absorption(ram_b4.S, dt4_EF, eta=eta_2d, omega_grid=jnp.asarray(w_b4))
-
-        t1_EF = ram_p1.t * EF
-        t4_EF = ram_p4.t * EF
-        data["fig5_eta"] = np.asarray(eta_5)
-        data["fig6_eta"] = np.asarray(eta_2d)
-        data["fig5_t1"] = t1_EF
-        data["fig5_S1"] = ram_p1.S
-        data["fig5_w1"] = w_p1
-        data["fig5_A1"] = np.asarray(Ap1)
-        data["fig5_t1_rho"] = t1_EF[::2]
-        data["fig5_drho1"] = ram_p1.density_r - ram_p1.density_r[0:1]
-
-        data["fig5_t4"] = t4_EF
-        data["fig5_S4"] = ram_p4.S
-        data["fig5_w4"] = w_p4
-        data["fig5_A4"] = np.asarray(Ap4)
-        # Keep only t <= 4.2 E_F for Fig 5(f) density heatmap to keep NPZ compact
-        t4_rho = t4_EF[::2]
-        m5f = t4_rho <= 4.2
-        data["fig5_t4_rho"] = t4_rho[m5f]
-        data["fig5_drho4"] = (ram_p4.density_r - ram_p4.density_r[0:1])[m5f]
-
-        data["fig6_t1"] = t1_EF
-        data["fig6_S1"] = ram_b1.S
-        data["fig6_w1"] = w_b1
-        data["fig6_A1"] = np.asarray(Ab1)
-        m6c = t1_EF <= 2.6
-        data["fig6_t1_rho"] = t1_EF[m6c]
-        data["fig6_drho1"] = (ram_b1.density_r - ram_b1.density_r[0:1])[m6c]
-
-        data["fig6_t4"] = t4_EF
-        data["fig6_S4"] = ram_b4.S
-        data["fig6_w4"] = w_b4
-        data["fig6_A4"] = np.asarray(Ab4)
-        m6f = t4_rho <= 2.6
-        data["fig6_t4_rho"] = t4_rho[m6f]
-        data["fig6_drho4"] = (ram_b4.density_r - ram_b4.density_r[0:1])[m6f]
-        data["fig56_dE"] = np.asarray([ram_p1.energy_drift, ram_p4.energy_drift, ram_b1.energy_drift, ram_b4.energy_drift])
-        data["fig56_unit"] = np.asarray([ram_p1.unitarity_error, ram_p4.unitarity_error, ram_b1.unitarity_error, ram_b4.unitarity_error])
+        data["fig5_eta"], data["fig6_eta"] = np.array([0.20, 0.14]), np.asarray(0.14)
+        # Figure, x, damping and frequencies of the spectrum, and the stride and last time of the density
+        for figure, x, eta, omega, stride, t_max in (
+            (5, 1, 0.20, np.linspace(-10.0, 40.0, 1501), 2, np.inf),
+            (5, 4, 0.14, np.linspace(-40.0, 10.0, 1501), 2, 4.2),
+            (6, 1, 0.14, np.linspace(-10.0, 20.0, 1201), 1, 2.6),
+            (6, 4, 0.14, np.linspace(-40.0, -10.0, 1201), 2, 2.6),
+        ):
+            run = runs[figure, x]
+            shown = np.flatnonzero(run.t <= t_max)[::stride]
+            data[f"fig{figure}_t{x}"], data[f"fig{figure}_S{x}"] = run.t, run.S
+            data[f"fig{figure}_w{x}"], data[f"fig{figure}_A{x}"] = omega, absorption(run, eta, omega)
+            data[f"fig{figure}_t{x}_rho"] = run.t[shown]
+            data[f"fig{figure}_drho{x}"] = np.asarray(run.observed)[shown] - np.asarray(run.observed[0])
+        order = [runs[key] for key in ((5, 1), (5, 4), (6, 1), (6, 4))]
+        data["fig56_dE"] = np.array([run.energy_drift for run in order])
+        data["fig56_unit"] = np.array([run.unitarity_error for run in order])
+        print(f"      Figs. 5 & 6 complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
         # =====================================================================
         # 4. Fig. 7: Collective-mode DOS at K_0 = 0, k_F = 10 dp, k_lam = 10 k_F, n_lam = 10
         # =====================================================================
-        print("[5/5] Computing 2209.10998 Fig. 7 (2D radial collective-mode DOS for g=0, x=1, x=4)...", flush=True)
+        print("[4/4] Computing 2209.10998 Fig. 7 (2D radial collective-mode DOS for g=0, x=1, x=4)...", flush=True)
         t0 = time.perf_counter()
-        H7_1 = fp.FermiPolaron2DRadial.from_scattering(
-            1.0, m_imp=1.0, m_b=1.0, k_F=1.0, dp_over_kF=0.1, k_lam_over_kF=10.0, n_lam=10
-        )
-        H7_4 = H7_1.with_scattering(4.0)
-        H7_0 = fp.FermiPolaron2DRadial(
-            p=H7_1.p, dp=H7_1.dp, m_b=1.0, m_imp=1.0, k_F=1.0, n_lam=10, N_F=H7_1.N_F, g=0.0, E_B=0.0
-        )
-        X0_0, Xr_0 = H7_0.fermi_sea_orbitals(extra_n0=0)
-        s7_1 = fp.solve_2d_radial(H7_1, extra_n0=0, tol=1e-9, max_iter=200)
-        s7_4 = fp.solve_2d_radial(H7_4, extra_n0=1, tol=1e-9, max_iter=200)
-
-        w_cm_0 = fp.rpa_2d_radial_L0(H7_0, X0_0, Xr_0, max_empty=45) / H7_1.E_F
-        w_cm_1 = fp.rpa_2d_radial_L0(H7_1, s7_1.X0, s7_1.Xr, max_empty=45) / H7_1.E_F
-        w_cm_4 = fp.rpa_2d_radial_L0(H7_4, s7_4.X0, s7_4.Xr, max_empty=45) / H7_1.E_F
-        w_cm_grid = np.linspace(0.0, 40.0, 801)
-        data["fig7_w"] = w_cm_grid
+        H = fp.FermiPolaron2DRadial.from_scattering(1.0, dp_over_kF=0.1, k_lam_over_kF=10.0, n_lam=10)
+        data["fig7_w"] = omega = np.linspace(0.0, 40.0, 801)
         data["fig7_width"] = np.asarray([0.28, 0.22, 0.22])  # Gaussian width (E_F) for g = 0, x = 1, x = 4
-        for key, w_cm, width in zip(("g0", "x1", "x4"), (w_cm_0, w_cm_1, w_cm_4), data["fig7_width"]):
-            data[f"fig7_dos_{key}"] = np.asarray(spectra.broadened_dos(w_cm, w_cm_grid, width=float(width), kind="gaussian"))
-        print(
-            f"      Fig. 7 CM DOS complete in {time.perf_counter()-t0:.1f}s: "
-            f"peaks at w/EF = ({w_cm_grid[np.argmax(data['fig7_dos_g0'])]:.2f}, "
-            f"{w_cm_grid[np.argmax(data['fig7_dos_x1'])]:.2f}, {w_cm_grid[np.argmax(data['fig7_dos_x4'])]:.2f})",
-            flush=True,
-        )
+        models = (("g0", replace(H, g=0.0), 0), ("x1", H, 0), ("x4", H.with_scattering(4.0), 1))
+        for (key, model, extra), width in zip(models, data["fig7_width"], strict=True):
+            state = ground(model, model.fermi_sea(extra)).value
+            modes = fp.collective_modes(model, state, max_empty=45) / model.E_F
+            data[f"fig7_dos_{key}"] = np.asarray(spectra.broadened_dos(modes, omega, width=width, kind="gaussian"))
+            print(f"      {key}: peak at w/EF = {omega[np.argmax(data[f'fig7_dos_{key}'])]:.2f}", flush=True)
+        print(f"      Fig. 7 CM DOS complete in {time.perf_counter()-t0:.1f}s", flush=True)
 
     np.savez_compressed(CACHE_PATH, **data)
     print(f"ALL 2D DATA CACHED TO {CACHE_PATH} in {time.perf_counter()-t_all:.1f}s!", flush=True)
@@ -629,11 +520,14 @@ def render_all_2d():
 
 def main():
     parser = argparse.ArgumentParser(description="1-to-1 figures for arXiv:2209.10998.")
-    parser.add_argument("--plot-only", action="store_true")
+    stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--plot-only", action="store_true")
+    stage.add_argument("--compute-only", action="store_true", help="write the cache without rendering (no pdftoppm needed)")
     args = parser.parse_args()
     if not args.plot_only:
         compute_all_2d()
-    render_all_2d()
+    if not args.compute_only:
+        render_all_2d()
 
 
 if __name__ == "__main__":

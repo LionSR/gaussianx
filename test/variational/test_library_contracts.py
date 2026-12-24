@@ -400,45 +400,33 @@ def test_lattice_and_quadrature_identities():
 
 
 def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
-    """Layer-0 `gaussian.fermions.cayley_woodbury` matches dense Cayley to < 1e-13 and preserves X^H X = I."""
+    """The low-rank Cayley step equals the dense one for a stiff diagonal, any weights and batch axes."""
+    cayley = ng.gaussian.fermions.cayley_woodbury
     with jax.enable_x64():
         rng = np.random.default_rng(31415)
-        n, r, k = 18, 4, 5
-        # Stiff diagonal spanning 5 decades + mixed-sign and zero weights (no division by weights).
-        d_stat = jnp.asarray(np.geomspace(1e-2, 1e3, n) * rng.choice([-1.0, 1.0], size=n))
-        W = jnp.asarray(rng.normal(size=(n, r)) + 1j * rng.normal(size=(n, r)))
-        weights = jnp.array([1.7, -0.85, 0.0, 2.3], dtype=jnp.float64)
-        Q_raw = rng.normal(size=(n, k)) + 1j * rng.normal(size=(n, k))
-        X, _ = jnp.linalg.qr(jnp.asarray(Q_raw))
-        dt = 0.37
+        n, r, k, dt = 18, 4, 5, 0.37
+        # A diagonal spanning 5 decades, and weights of both signs with a zero (they are never divided by).
+        d = jnp.asarray(np.geomspace(1e-2, 1e3, n) * rng.choice([-1.0, 1.0], size=n))
+        W = jnp.asarray(rng.normal(size=(2, n, r)) + 1j * rng.normal(size=(2, n, r)))
+        w = jnp.array([[1.7, -0.85, 0.0, 2.3], [0.4, 0.0, -1.1, 0.9]])
+        X = jnp.linalg.qr(jnp.asarray(rng.normal(size=(2, n, k)) + 1j * rng.normal(size=(2, n, k))))[0]
 
-        H_dense = jnp.diag(d_stat) + W @ (weights[:, None] * W.conj().T)
-        eye_n = jnp.eye(n, dtype=jnp.complex128)
-        X_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_dense, (eye_n - 0.5j * dt * H_dense) @ X)
+        def dense(d, W, w):
+            H = jnp.diag(d) + (W * w) @ W.conj().T
+            half = 0.5j * dt * H
+            return jnp.linalg.solve(jnp.eye(n) + half, jnp.eye(n) - half)
 
-        X_wb = jax.jit(ng.gaussian.fermions.cayley_woodbury)(d_stat, W, weights, dt, X)
-        np.testing.assert_allclose(X_wb, X_ref, rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(X_wb.conj().T @ X_wb, jnp.eye(k), atol=1e-13)
+        new = jax.jit(cayley)(d, W, w, dt, X)
+        for i in range(2):
+            np.testing.assert_allclose(new[i], dense(d, W[i], w[i]) @ X[i], rtol=1e-13, atol=1e-13)
+        np.testing.assert_allclose(new.conj().mT @ new, jnp.stack([jnp.eye(k)] * 2), atol=1e-13)
 
-        # Scalar weight + 1D vector input + r=0 empty low-rank factor + vmap over dt.
-        X_vec = ng.gaussian.fermions.cayley_woodbury(d_stat, W, -0.6, dt, X[:, 0])
-        H_sc = jnp.diag(d_stat) - 0.6 * (W @ W.conj().T)
-        X_vec_ref = jnp.linalg.solve(eye_n + 0.5j * dt * H_sc, (eye_n - 0.5j * dt * H_sc) @ X[:, 0])
-        np.testing.assert_allclose(X_vec, X_vec_ref, rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(jnp.vdot(X_vec, X_vec).real, 1.0, atol=1e-13)
-
-        X_r0 = ng.gaussian.fermions.cayley_woodbury(
-            d_stat, jnp.zeros((n, 0), dtype=jnp.complex128), 0.0, dt, X
-        )
-        X_r0_ref = ((1.0 - 0.5j * dt * d_stat) / (1.0 + 0.5j * dt * d_stat))[:, None] * X
-        np.testing.assert_allclose(X_r0, X_r0_ref, rtol=1e-14, atol=1e-14)
-
-        dts = jnp.array([0.05, 0.2, 0.5])
-        batched = jax.jit(
-            jax.vmap(lambda h: ng.gaussian.fermions.cayley_woodbury(d_stat, W, weights, h, X))
-        )(dts)
-        gram = jnp.einsum("bji,bjk->bik", batched.conj(), batched)
-        np.testing.assert_allclose(gram, jnp.broadcast_to(jnp.eye(k), (3, k, k)), atol=1e-13)
+        integers = jnp.arange(n)
+        scalar = cayley(integers, W[0], -0.6, dt, X[0])
+        reference = dense(integers, W[0], jnp.full(r, -0.6)) @ X[0]
+        np.testing.assert_allclose(scalar, reference, rtol=1e-13, atol=1e-13)
+        diagonal = cayley(d, W[0, :, :0], 0.0, dt, X[0])
+        np.testing.assert_allclose(diagonal, dense(d, W[0], jnp.zeros(r)) @ X[0], rtol=1e-13, atol=1e-13)
 
 
 def test_repeated_eager_calls_do_not_compile(caplog):
