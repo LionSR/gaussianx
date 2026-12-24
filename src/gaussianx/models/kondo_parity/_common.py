@@ -75,32 +75,20 @@ def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
 
 
 @jax.jit
-def _eval_g4_l4_block(M: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
-    r"""Compiled $O(n^3)$ block-off-diagonal determinant evaluator for Anderson spectral term 4."""
-
-    def _one(sign_t: float, t_val: Array) -> Array:
-        alpha = sign_t * e_vec * t_val
-        exp_ia = jnp.exp(1j * alpha)
-        u = 0.5 * (1.0 + exp_ia)
-        v = 0.5 * (1.0 - exp_ia)
-        K = jnp.diag(u) - v[:, None] * M
-        return jnp.linalg.det(K)
-
-    g4_v = jax.vmap(lambda tv: _one(-1.0, tv))(times)
-    l4_v = jax.vmap(lambda tv: _one(+1.0, tv))(times)
-    return g4_v, l4_v
+def _mode_evolution_expect(Gamma_m: Array, energies: Array, times: Array) -> Array:
+    r"""$\langle \exp(-i t \sum_k \varepsilon_k n_k) \rangle_G$ at every time, from Pfaffians."""
+    return jax.vmap(lambda t: fermion_twist.fermion_twisted_expect(Gamma_m, -t * energies))(times)
 
 
 @jax.jit
-def _eval_g4_l4_gen(Gm_r: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
-    """Compiled general root-free Pfaffian evaluator for Anderson spectral term 4."""
-    g4_v = jax.vmap(
-        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, -e_vec * tv, is_majorana=True)
-    )(times)
-    l4_v = jax.vmap(
-        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, +e_vec * tv, is_majorana=True)
-    )(times)
-    return g4_v, l4_v
+def _mode_evolution_expect_block(M: Array, energies: Array, times: Array) -> Array:
+    r"""`_mode_evolution_expect` from determinants, if the Majorana covariance is $(0, M; -M^{\mathsf{T}}, 0)$."""
+
+    def expect(t: Array) -> Array:
+        phase = jnp.exp(-1j * t * energies)
+        return jnp.linalg.det(0.5 * (jnp.diag(1.0 + phase) - (1.0 - phase)[:, None] * M))
+
+    return jax.vmap(expect)(times)
 
 
 def _bath_spin_squared(Gamma_f: Array) -> Array:

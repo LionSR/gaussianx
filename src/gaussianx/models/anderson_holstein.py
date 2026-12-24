@@ -60,6 +60,7 @@ from collections.abc import Callable
 from copy import replace
 from dataclasses import dataclass, field
 from functools import partial
+import itertools
 import math
 from typing import Any, NamedTuple
 
@@ -67,11 +68,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.scipy.linalg import block_diag
 import numpy as np
 
 from .. import driver, dynamics, fock, lattice, minimizers
 from ..gaussian import bosons, fermion_twist, fermions
-from ..observable import spectra
+from ..geometry.tangent import lowest_projector
 from ..results import SolveResult
 from ..operator.terms import (
     OperatorSum,
@@ -86,8 +88,9 @@ from ..transformations.parity import AndersonParity
 from ..vqs import BosonGaussian, EnergyState, FermionGaussian, fermion_field
 from .kondo_parity import SpinCorrelations, anderson_seed
 from .kondo_parity.anderson import (
+    _ContactContractions,
     _contact_parity_contractions,
-    _mean_field_spectral_terms,
+    _mean_field_spectrum,
     _spin_correlations,
 )
 from .kondo_parity.seeds import _paired_sea_spinor_density, _tilted_anderson_slater
@@ -146,9 +149,9 @@ class AndersonHolsteinTrajectory(NamedTuple):
 
 
 class FockEDResult(NamedTuple):
-    """Exact small-system Fock-space ED ground state & optional dynamics."""
+    """Exact expectation values of a small junction, with a leading time axis in every field for an evolution."""
 
-    t: Array | None
+    t: Array
     energy: Array
     n_d: Array
     docc: Array
@@ -156,12 +159,10 @@ class FockEDResult(NamedTuple):
     x: Array
     p: Array
     n_b: Array
-    I_L: Array | None
-    I_R: Array | None
-    Q_L: Array | None
-    Q_R: Array | None
-    N_L: Array | None
-    N_R: Array | None
+    I_L: Array
+    I_R: Array
+    N_L: Array
+    N_R: Array
     N_tot: Array
 
 
@@ -218,11 +219,9 @@ class AndersonHolsteinState(EnergyState):
     ) -> AndersonHolsteinState:
         r"""Initialize with vacuum phonon ($\Delta_R = \mathbf{0}$, $\Gamma_b = I_2$) and given $\Gamma_f$."""
         Gf = jnp.asarray(Gamma_f)
-        rdtype = jnp.finfo(Gf.dtype).dtype if jnp.issubdtype(Gf.dtype, jnp.complexfloating) else Gf.dtype
-        DR = jnp.zeros(2, dtype=rdtype)
-        Gb = jnp.eye(2, dtype=rdtype)
-        lm = jnp.zeros(2, dtype=rdtype) if lam is None else jnp.asarray(lam, dtype=rdtype)
-        return cls(Delta_R=DR, Gamma_b=Gb, Gamma_f=Gf, lam=lm)
+        real = Gf.real.dtype
+        lam = jnp.zeros(2, dtype=real) if lam is None else jnp.asarray(lam, dtype=real)
+        return cls(Delta_R=jnp.zeros(2, dtype=real), Gamma_b=jnp.eye(2, dtype=real), Gamma_f=Gf, lam=lam)
 
     @property
     def n_modes(self) -> int:
@@ -284,110 +283,76 @@ class AndersonHolsteinState(EnergyState):
         cdtype = jnp.result_type(self.Gamma_f, 1j)
         return replace(self, Gamma_f=self.Gamma_f.astype(cdtype))
 
+    def _even_under_time_reversal(self) -> AndersonHolsteinState:
+        r"""Drop the components of a tangent vector that are odd under time reversal, $p \to -p$."""
+        return replace(
+            self,
+            Delta_R=self.Delta_R.at[1].set(0.0),
+            Gamma_b=jnp.diag(jnp.diag(self.Gamma_b)),
+            lam=self.lam.at[0].set(0.0),
+        )
+
     def _project_tdvp(
         self, H: AndersonHolsteinHamiltonian, *, real_time: bool
     ) -> AndersonHolsteinState:
         r"""Exact coupled moving-frame (or static-frame) TDVP velocity on $(\Delta_R, \Gamma_b, \Gamma_f, \boldsymbol{\lambda})$."""
         state = self.evolution_state(H, real_time=real_time)
-        DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
+        DR, Gb, Gf, lam = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
         n_m = state.n_modes
-        is_complex_f = jnp.iscomplexobj(Gf)
+        real_frame = not jnp.iscomplexobj(Gf)
 
         if H.static_frame:
             grad = jax.grad(H._effective_energy)(state)
-            p_f = g_pf = None
         else:
-            # Single forward pass through `fermion_parity_2pt` via VJP for both E and <P_z f† f>:
-            (_, p_f), vjp_fn = jax.vjp(H._effective_energy_and_pf, state)
-            one = jnp.asarray(1.0, dtype=DR.dtype)
-            zero = jnp.asarray(0.0, dtype=DR.dtype)
-            (grad,) = vjp_fn((one, zero))
-            (grad_pf_state,) = vjp_fn((zero, one))
-            g_pf = grad_pf_state.Gamma_f
+            # One forward pass through `fermion_parity_2pt` gives the derivatives of both E and <P_z f† f>.
+            (_, p_f), vjp = jax.vjp(H._effective_energy_and_pf, state)
+            one, zero = jnp.ones((), dtype=DR.dtype), jnp.zeros((), dtype=DR.dtype)
+            (grad,), (grad_pf,) = vjp((one, zero)), vjp((zero, one))
 
-        g_DR, g_Gb, g_Gf, g_lm = grad.Delta_R, grad.Gamma_b, grad.Gamma_f, grad.lam
-        h_b = 2.0 * (g_Gb + g_Gb.T)
-        h_f = fermion_field(FermionGaussian(g_Gf))
-
+        h_b = 2.0 * (grad.Gamma_b + grad.Gamma_b.T)
+        h_f = fermion_field(FermionGaussian(grad.Gamma_f))
         if real_time:
-            dDR = 2.0 * bosons.apply_sigma(g_DR, axis=0)
-            dGb = bosons.real_time_rhs(Gb, h_b)
-            dGf = fermions.real_time_rhs(Gf, h_f)
+            dDR = 2.0 * bosons.apply_sigma(grad.Delta_R, axis=0)
+            dGb, dGf = bosons.real_time_rhs(Gb, h_b), fermions.real_time_rhs(Gf, h_f)
         else:
-            dDR = -2.0 * (Gb @ g_DR)
-            dGb = bosons.imaginary_time_rhs(Gb, h_b)
-            dGf = fermions.imaginary_time_rhs(Gf, h_f)
-            if not is_complex_f:
-                dGf = jnp.real(dGf)
-
+            dDR = -2.0 * (Gb @ grad.Delta_R)
+            dGb, dGf = bosons.imaginary_time_rhs(Gb, h_b), fermions.imaginary_time_rhs(Gf, h_f)
+            dGf = jnp.real(dGf) if real_frame else dGf
         if H.static_frame:
-            return AndersonHolsteinState(
-                Delta_R=dDR, Gamma_b=dGb, Gamma_f=dGf, lam=jnp.zeros_like(lm)
-            )
+            return AndersonHolsteinState(dDR, dGb, dGf, jnp.zeros_like(lam))
 
-        O_P = fermion_field(FermionGaussian(g_pf))
-        n_f = jnp.real(Gf[n_m, n_m])
-        pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=DR.dtype))
-
+        O_P = fermion_field(FermionGaussian(grad_pf.Gamma_f))
+        pc2 = jnp.maximum(jnp.real(Gf[n_m, n_m]) - p_f * p_f, 0.0)
         c0 = H.n_0 - 1.0
         q0 = c0 - H.gamma * p_f
-        r_c = DR - 2.0 * c0 * bosons.apply_sigma(lm, axis=0)
+        r_c = DR - 2.0 * c0 * bosons.apply_sigma(lam, axis=0)
+        sz_f = jnp.zeros(2 * n_m, dtype=DR.dtype).at[0].set(1.0).at[n_m].set(-1.0)
 
-        # Horizontal lift L(dlm) = (+2 q0 sigma dlm, +i [K_conn(dlm), Gamma_f]):
-        # When Gamma_f is purely real (equilibrium real_equilibrium=True with Delta_p=0, lam_x=0),
-        # K_conn vanishes along the equilibrium subspace (lam_x = 0, Delta_p = 0, dlam_x = 0).
-        if is_complex_f:
-            sz_f = (
-                jnp.zeros((2 * n_m, 2 * n_m), dtype=Gf.dtype)
-                .at[0, 0]
-                .set(1.0)
-                .at[n_m, n_m]
-                .set(-1.0)
-            )
+        def lift(dlam: Array) -> tuple[Array, Array]:
+            r"""Horizontal lift $(2 q_0 \sigma\, d\lambda,\, i [K, \Gamma_f])$ of a change of the polaron frame."""
+            turn = bosons.apply_sigma(dlam, axis=0)
+            if real_frame:  # K vanishes for lam_x = Delta_p = dlam_x = 0.
+                return 2.0 * q0 * turn, jnp.zeros_like(Gf)
+            K = H.gamma * jnp.dot(r_c, dlam) * O_P - jnp.diag(jnp.dot(lam, turn) * sz_f)
+            return 2.0 * q0 * turn, 1j * (K @ Gf - Gf @ K)
 
-            def _lift(dlm: Array) -> tuple[Array, Array]:
-                dDR_l = 2.0 * q0 * bosons.apply_sigma(dlm, axis=0)
-                lam_sig_dlm = jnp.dot(lm, bosons.apply_sigma(dlm, axis=0))
-                K_conn = -lam_sig_dlm * sz_f + H.gamma * jnp.dot(r_c, dlm) * O_P
-                dGf_l = 1j * (K_conn @ Gf - Gf @ K_conn)
-                return dDR_l, dGf_l
-
-            (lift_pullback,) = jax.linear_transpose(_lift, jnp.zeros_like(lm))((g_DR, g_Gf))
-            f_perp = g_lm + lift_pullback
-        else:
-            # Real equilibrium frame: dGf_lift is identically zero on (Delta_p = 0, lam_x = 0).
-            # Pullback of dDR_lift = +2 q0 sigma dlm is (-2 q0 sigma g_DR).
-            f_perp = g_lm - 2.0 * q0 * bosons.apply_sigma(g_DR, axis=0)
-
-        reg = H.reg
+        _, pullback = jax.vjp(lift, jnp.zeros_like(lam))
+        f_perp = grad.lam + pullback((grad.Delta_R, grad.Gamma_f))[0]
         if real_time:
             # Exact Lagrangian/symplectic projection: (-Im G) dlam/dt = f_perp / 2,
             # with Im G = <P_c^2> sigma -> dlam/dt = sigma f_perp / (2 <P_c^2>).
             # Smooth Tikhonov weight preserves exact energy conservation f_perp^T dlam/dt == 0
-            inv_2pc2 = pc2 / (2.0 * (pc2 * pc2 + reg * reg))
-            dlm = inv_2pc2 * bosons.apply_sigma(f_perp, axis=0)
+            dlam = pc2 / (2.0 * (pc2 * pc2 + H.reg * H.reg)) * bosons.apply_sigma(f_perp, axis=0)
         else:
             # Exact Riemannian metric Re G = <P_c^2> Gamma_b + <P_h^2> r_c r_c^T:
-            eye_f = jnp.eye(2 * n_m, dtype=Gf.dtype)
-            quad_var = 0.5 * jnp.real(jnp.sum((O_P @ Gf) * ((eye_f - Gf) @ O_P).T))
-            ph2 = jnp.maximum(pc2 - quad_var, jnp.asarray(0.0, dtype=DR.dtype))
-            Re_G = pc2 * Gb + ph2 * jnp.outer(r_c, r_c) + reg * jnp.eye(2, dtype=DR.dtype)
-            dlm = -jnp.linalg.solve(Re_G, 0.5 * f_perp)
+            holes = jnp.eye(2 * n_m, dtype=Gf.dtype) - Gf
+            ph2 = jnp.maximum(pc2 - 0.5 * jnp.real(jnp.sum((O_P @ Gf) * (holes @ O_P).T)), 0.0)
+            metric = pc2 * Gb + ph2 * jnp.outer(r_c, r_c) + H.reg * jnp.eye(2, dtype=DR.dtype)
+            dlam = -jnp.linalg.solve(metric, 0.5 * f_perp)
 
-        if is_complex_f:
-            dDR_l, dGf_l = _lift(dlm)
-            return AndersonHolsteinState(
-                Delta_R=dDR + dDR_l, Gamma_b=dGb, Gamma_f=dGf + dGf_l, lam=dlm
-            )
-
-        # In real equilibrium mode, enforce time-reversal symmetry on (Delta_p, lam_x, Gamma_b_xp):
-        dDR_l = 2.0 * q0 * bosons.apply_sigma(dlm, axis=0)
-        dDR_tot = (dDR + dDR_l).at[1].set(0.0)
-        dlm_tot = dlm.at[0].set(0.0)
-        dGb_tot = dGb.at[0, 1].set(0.0).at[1, 0].set(0.0)
-        return AndersonHolsteinState(
-            Delta_R=dDR_tot, Gamma_b=dGb_tot, Gamma_f=dGf, lam=dlm_tot
-        )
+        shift, rotation = lift(dlam)
+        velocity = AndersonHolsteinState(dDR + shift, dGb, dGf + rotation, dlam)
+        return velocity._even_under_time_reversal() if real_frame else velocity
 
     def real_time_rhs(self, H: AndersonHolsteinHamiltonian) -> AndersonHolsteinState:
         """Exact coupled real-time TDVP velocity (energy-conserving for constant `H`)."""
@@ -456,8 +421,7 @@ class AndersonHolsteinHamiltonian:
         U: float | Array,
         V_L: float | Array,
         V_R: float | Array = 0.0,
-        omega_b: float | Array | None = None,
-        omega_0: float | Array | None = None,
+        omega_b: float | Array = 1.0,
         g: float | Array = 0.0,
         n_0: float | Array = 2.0,
         hz: float | Array = 0.0,
@@ -473,31 +437,17 @@ class AndersonHolsteinHamiltonian:
         target_n_dn: float | Array = 0.0,
     ) -> AndersonHolsteinHamiltonian:
         """Construct an `AndersonHolsteinHamiltonian` with consistent JAX dtypes."""
-        if omega_b is None and omega_0 is None:
-            wb = 1.0
-        elif omega_b is not None and omega_0 is not None:
-            raise ValueError("Specify only one of `omega_b` or `omega_0`.")
-        else:
-            wb = omega_b if omega_b is not None else omega_0
-
         h = jnp.asarray(h_bath)
-        dtype = jnp.result_type(h, eps_d, U, V_L, V_R, wb, g, n_0, hz, gamma, reg, penalty_lambda)
-        rdtype = jnp.finfo(dtype).dtype if jnp.issubdtype(dtype, jnp.complexfloating) else dtype
+        couplings = dict(
+            eps_d=eps_d, U=U, V_L=V_L, V_R=V_R, omega_b=omega_b, g=g, n_0=n_0, hz=hz, gamma=gamma,
+            reg=reg, penalty_lambda=penalty_lambda,
+        )
+        targets = dict(target_n_up=target_n_up, target_n_dn=target_n_dn)
+        dtype = jnp.result_type(h, *couplings.values())
+        real = jnp.finfo(dtype).dtype
         return cls(
             h_bath=h.astype(dtype),
-            eps_d=jnp.asarray(eps_d, dtype=rdtype),
-            U=jnp.asarray(U, dtype=rdtype),
-            V_L=jnp.asarray(V_L, dtype=rdtype),
-            V_R=jnp.asarray(V_R, dtype=rdtype),
-            omega_b=jnp.asarray(wb, dtype=rdtype),
-            g=jnp.asarray(g, dtype=rdtype),
-            n_0=jnp.asarray(n_0, dtype=rdtype),
-            hz=jnp.asarray(hz, dtype=rdtype),
-            gamma=jnp.asarray(gamma, dtype=rdtype),
-            reg=jnp.asarray(reg, dtype=rdtype),
-            penalty_lambda=jnp.asarray(penalty_lambda, dtype=rdtype),
-            target_n_up=jnp.asarray(target_n_up, dtype=rdtype),
-            target_n_dn=jnp.asarray(target_n_dn, dtype=rdtype),
+            **{name: jnp.asarray(value, dtype=real) for name, value in (couplings | targets).items()},
             left_contact=left_contact,
             right_contact=right_contact,
             n_left=n_left,
@@ -522,6 +472,16 @@ class AndersonHolsteinHamiltonian:
         return self.right_contact >= 0
 
     @property
+    def contacts(self) -> tuple[int, ...]:
+        """Bath sites coupled to the dot: the contact of the left lead and, if there is one, that of the right lead."""
+        return (self.left_contact, self.right_contact) if self.has_right_lead else (self.left_contact,)
+
+    @property
+    def in_left_lead(self) -> np.ndarray:
+        """Mask of the bath sites in the left lead, which has all sites if `n_left` is zero."""
+        return np.arange(self.n_bath) < (self.n_left or self.n_bath)
+
+    @property
     def unitary(self) -> AndersonParity:
         return AndersonParity(sector_sign=self.gamma)
 
@@ -537,20 +497,8 @@ class AndersonHolsteinHamiltonian:
         self, mu_L: float | Array = 0.0, mu_R: float | Array = 0.0
     ) -> AndersonHolsteinHamiltonian:
         r"""JIT-safe copy shifting left-lead diagonal by $-\mu_L$ and right-lead diagonal by $-\mu_R$."""
-        L = self.n_bath
-        dtype = self.h_bath.dtype
-        mu_l = jnp.asarray(mu_L, dtype=dtype)
-        mu_r = jnp.asarray(mu_R, dtype=dtype)
-        if self.n_left > 0:
-            diag_shift = jnp.concatenate(
-                [
-                    jnp.full(self.n_left, -mu_l, dtype=dtype),
-                    jnp.full(L - self.n_left, -mu_r, dtype=dtype),
-                ]
-            )
-        else:
-            diag_shift = jnp.full(L, -mu_l, dtype=dtype)
-        return replace(self, h_bath=self.h_bath + jnp.diag(diag_shift))
+        mu_L, mu_R = (jnp.asarray(mu, dtype=self.h_bath.dtype) for mu in (mu_L, mu_R))
+        return replace(self, h_bath=self.h_bath - jnp.diag(jnp.where(self.in_left_lead, mu_L, mu_R)))
 
     def with_number_penalty(
         self,
@@ -561,166 +509,85 @@ class AndersonHolsteinHamiltonian:
         target_n_dn: float | Array | None = None,
     ) -> AndersonHolsteinHamiltonian:
         r"""Return a copy with Appendix D (`1904.00932`) operator-variance penalty $\Lambda\big[\langle(\hat{N}_\uparrow - \bar{N}_\uparrow)^2\rangle + \langle(\hat{N}_\downarrow - \bar{N}_\downarrow)^2\rangle\big]$."""
-        if target_n_up is None or target_n_dn is None:
-            n_up_s, n_dn_s = self.spin_numbers(state)
-            t_up = n_up_s if target_n_up is None else jnp.asarray(target_n_up, dtype=self.gamma.dtype)
-            t_dn = n_dn_s if target_n_dn is None else jnp.asarray(target_n_dn, dtype=self.gamma.dtype)
-        else:
-            t_up = jnp.asarray(target_n_up, dtype=self.gamma.dtype)
-            t_dn = jnp.asarray(target_n_dn, dtype=self.gamma.dtype)
-        return replace(
-            self,
-            penalty_lambda=jnp.asarray(penalty_lambda, dtype=self.gamma.dtype),
-            target_n_up=t_up,
-            target_n_dn=t_dn,
-        )
+        numbers = self.spin_numbers(state)
+        targets = (n if target is None else target for n, target in zip(numbers, (target_n_up, target_n_dn)))
+        penalty, n_up, n_dn = (jnp.asarray(x, dtype=self.gamma.dtype) for x in (penalty_lambda, *targets))
+        return replace(self, penalty_lambda=penalty, target_n_up=n_up, target_n_dn=n_dn)
 
-    def _pf_expect_from_gamma(self, Gamma_f: Array) -> Array:
-        r"""Exact $\langle P_z f^\dagger f \rangle_{\mathrm{GS}}$ for horizontal tangent projection $O_P$."""
-        return self.unitary.impurity_parity_moments(Gamma_f)[1]
+    def _expectations(
+        self, state: AndersonHolsteinState
+    ) -> tuple[Array, tuple[Array, Array], _ContactContractions]:
+        r"""Energy, links of the left and of the right lead, and values of the impurity, from one parity pass.
 
-    def _core_expectations_full(self, state: AndersonHolsteinState):
-        """Evaluate contact parity contractions, returning `(pf_S, G_S, sign_S, Gamma_m)` for zero-extra-Pfaffian penalty reuse."""
-        DR, Gb, Gf, lm = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
-        n_m = self.n_modes
-        L = self.n_bath
-        g_sec = self.gamma
-
-        rho = Gf[n_m:, n_m:]
-        E_bath = jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :]))
-        n_f = jnp.real(rho[0, 0])
-
-        contacts = (
-            (self.left_contact, self.right_contact)
-            if self.has_right_lead
-            else (self.left_contact,)
-        )
-        p_z, p_z_nf, Zs, G_S, sign_S, Gamma_m = _contact_parity_contractions(
-            Gf, g_sec, contacts, return_adjugate=True
-        )
-        Z_L = Zs[0]
-        Z_R = Zs[1] if self.has_right_lead else jnp.zeros((), dtype=Z_L.dtype)
+        The link of a lead is $2 V_a \sum_\sigma \langle c^\dagger_{a\sigma} d_\sigma \rangle$ in the laboratory frame. Its
+        real part is the hybridization energy, and its imaginary part is the current of electrons into the lead.
+        """
+        DR, Gb, Gf, lam = state.Delta_R, state.Gamma_b, state.Gamma_f, state.lam
+        L, omega = self.n_bath, self.omega_b
+        rho = Gf[self.n_modes :, self.n_modes :]
+        contact = _contact_parity_contractions(Gf, self.gamma, self.contacts)
 
         # Polaron-renormalized molecular parameters (1904.00932 Eqs. 9 & 19, general n_0):
-        kappa = self.omega_b * jnp.dot(lm, lm) - 2.0 * self.g * lm[1]
-        G_lam = jnp.stack([self.g - self.omega_b * lm[1], self.omega_b * lm[0]])
-        eps_tilde = self.eps_d - (2.0 * self.n_0 - 1.0) * kappa
-        U_tilde = self.U + 2.0 * kappa
+        kappa = omega * jnp.dot(lam, lam) - 2.0 * self.g * lam[1]
+        eps = self.eps_d - (2.0 * self.n_0 - 1.0) * kappa
+        U = self.U + 2.0 * kappa
+        force = jnp.stack([self.g - omega * lam[1], omega * lam[0]])
+        E_bath = jnp.real(jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :])))
+        E_dot = self.n_0 * self.n_0 * kappa + eps * contact.n_d + U * contact.docc - self.hz * contact.m_z
+        E_phonon = 0.25 * omega * (jnp.dot(DR, DR) + jnp.trace(Gb)) - 0.5 * omega
+        E_phonon += (self.n_0 - contact.n_d) * jnp.dot(DR, force)
 
-        p_f_re = jnp.real(p_z_nf)
-        p_z_re = jnp.real(p_z)
-        q0 = (self.n_0 - 1.0) - g_sec * p_f_re
-
-        E_A = (
-            self.n_0 * self.n_0 * kappa
-            + eps_tilde
-            + 0.5 * U_tilde * n_f
-            + (eps_tilde + 0.5 * U_tilde) * g_sec * p_f_re
-            - self.hz * g_sec * (p_z_re - p_f_re)
-        )
-        E_phon = (
-            0.25 * self.omega_b * (jnp.dot(DR, DR) + jnp.trace(Gb))
-            - 0.5 * self.omega_b
-            + q0 * jnp.dot(DR, G_lam)
-        )
-
-        alpha_fc = 0.5 * jnp.dot(lm, Gb @ lm)
-        phase_fc = jnp.dot(DR, lm)
-        e_lam_conj = jnp.exp(-1j * phase_fc - alpha_fc)
-        E_V = jnp.real(e_lam_conj * (self.V_L * Z_L + self.V_R * Z_R))
-        E_tot = jnp.real(E_bath) + E_A + E_phon + E_V
-
-        return E_tot, p_z_re, p_f_re, n_f, q0, e_lam_conj, Z_L, Z_R, rho, alpha_fc, G_S, sign_S, Gamma_m
-
-    def _core_expectations(self, state: AndersonHolsteinState):
-        """Evaluate all parity-twisted contact contractions in a single `fermion_parity_2pt` pass."""
-        return self._core_expectations_full(state)[:10]
+        dressing = jnp.exp(-1j * jnp.dot(DR, lam) - 0.5 * jnp.dot(lam, Gb @ lam))
+        left = self.V_L * dressing * contact.links[0]
+        right = self.V_R * dressing * contact.links[1] if self.has_right_lead else jnp.zeros_like(left)
+        return E_bath + E_dot + E_phonon + jnp.real(left + right), (left, right), contact
 
     def energy(self, state: AndersonHolsteinState) -> Array:
         r"""Exact physical variational energy $\langle \Psi_{\mathrm{NGS}} | H | \Psi_{\mathrm{NGS}} \rangle$."""
-        E_tot, *_ = self._core_expectations_full(state)
-        return E_tot
+        return self._expectations(state)[0]
 
-    def _operator_number_penalty(
-        self,
-        Gf: Array,
-        rho: Array,
-        p_z_re: Array,
-        p_f_re: Array,
-        G_S: Array,
-        sign_S: float,
-        Gamma_m: Array,
-    ) -> Array:
+    def _number_penalty(self, Gamma_f: Array, contact: _ContactContractions) -> Array:
         r"""Exact Appendix D (`1904.00932`) operator-variance penalty $\Lambda\big[\langle(\hat{N}_\uparrow - \bar{N}_\uparrow)^2\rangle + \langle(\hat{N}_\downarrow - \bar{N}_\downarrow)^2\rangle\big]$."""
-        n_m = self.n_modes
-        L = self.n_bath
-        g_sec = self.gamma
-        rho_dn = rho[1 : 1 + L, 1 : 1 + L]
-        rho_up = rho[1 + L :, 1 + L :]
-        Nb_dn = jnp.real(jnp.trace(rho_dn))
-        Nb_up = jnp.real(jnp.trace(rho_up))
-        kap_dn = Gf[1 : 1 + L, n_m + 1 : n_m + 1 + L]
-        kap_up = Gf[1 + L : n_m, n_m + 1 + L : 2 * n_m]
-        eye_L = jnp.eye(L, dtype=Gf.dtype)
-        if jnp.iscomplexobj(Gf):
-            kap_dn_sq = kap_dn.real * kap_dn.real + kap_dn.imag * kap_dn.imag
-            kap_up_sq = kap_up.real * kap_up.real + kap_up.imag * kap_up.imag
-        else:
-            kap_dn_sq = kap_dn * kap_dn
-            kap_up_sq = kap_up * kap_up
-        Nb_dn_sq = Nb_dn * Nb_dn + jnp.real(jnp.sum(rho_dn * (eye_L - rho_dn).T)) + jnp.sum(kap_dn_sq)
-        Nb_up_sq = Nb_up * Nb_up + jnp.real(jnp.sum(rho_up * (eye_L - rho_up).T)) + jnp.sum(kap_up_sq)
+        n_m, L = self.n_modes, self.n_bath
+        down, up = slice(1, 1 + L), slice(1 + L, n_m)
+        density, fluctuations = fermions.density_correlations(Gamma_f)
+        bath_dn, bath_up = jnp.sum(density[down]), jnp.sum(density[up])
+        bath_dn_sq = bath_dn * bath_dn + jnp.sum(fluctuations[down, down])
+        bath_up_sq = bath_up * bath_up + jnp.sum(fluctuations[up, up])
 
-        # Zero-extra-Pfaffian exact trace <P_z N_{b,up}> = (L/2)<P_z> - (1/2) sign_S Tr(G_S[:L, L:])
-        pz_Nb_up = 0.5 * L * p_z_re - 0.5 * sign_S * jnp.trace(G_S[:L, L:])
+        # <P_z N> of the spin-up bath electrons follows from the adjugate of the Pfaffian of P_z.
+        pz_up = 0.5 * L * contact.p_z - 0.5 * contact.sign * jnp.trace(contact.adjugate[:L, L:])
 
-        # Exact operator identity P_z - 2 P_z f^\dagger f = P_{zf}, pure-real contraction <P_{zf} N_{b,dn}>
-        idx_dn = jnp.arange(1, 1 + L, dtype=jnp.int32)
-        idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-        idx_up_f = jnp.concatenate([jnp.array([0], dtype=jnp.int32), idx_up])
-        idx_2f = bosons.blocked_indices(n_m, idx_up_f)
-        empty_rows = jnp.zeros((0, 2 * n_m), dtype=Gamma_m.dtype)
-        pzf_re, _, G_Sf, sign_Sf = fermion_twist.fermion_parity_2pt(
-            Gamma_m, idx_up_f, empty_rows, empty_rows, is_majorana=True, return_adjugate=True
+        # P_z - 2 P_z f^† f is the parity P_zf of the spin-up bath electrons and f; <P_zf N> of the spin-down bath.
+        subset = jnp.concatenate([jnp.arange(1, dtype=jnp.int32), jnp.arange(1 + L, n_m, dtype=jnp.int32)])
+        no_rows = jnp.zeros((0, 2 * n_m), dtype=contact.Gamma_m.dtype)
+        p_zf, _, adjugate, sign = fermion_twist.fermion_parity_2pt(
+            contact.Gamma_m, subset, no_rows, no_rows, return_adjugate=True
         )
-        B1 = Gamma_m[idx_dn][:, idx_2f]
-        B2 = Gamma_m[idx_dn + n_m][:, idx_2f]
-        pzf_Nb_dn = pzf_re * Nb_dn + 0.5 * sign_Sf * jnp.sum((B1 @ G_Sf) * B2)
+        columns = contact.Gamma_m[:, bosons.blocked_indices(n_m, subset)]
+        first, second = columns[down], columns[n_m:][down]
+        pzf_dn = p_zf * bath_dn + 0.5 * sign * jnp.sum((first @ adjugate) * second)
 
-        N_up = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up
-        N_dn = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn
-        N_up_sq = 0.5 * (1.0 + g_sec * p_z_re) + Nb_up + g_sec * pz_Nb_up + Nb_up_sq
-        N_dn_sq = 0.5 * (1.0 - g_sec * p_z_re) + g_sec * p_f_re + Nb_dn - g_sec * pzf_Nb_dn + Nb_dn_sq
-
-        return self.penalty_lambda * (
-            (N_up_sq - 2.0 * self.target_n_up * N_up + self.target_n_up * self.target_n_up)
-            + (N_dn_sq - 2.0 * self.target_n_dn * N_dn + self.target_n_dn * self.target_n_dn)
+        n_up, n_dn = 0.5 * (contact.n_d + contact.m_z) + bath_up, 0.5 * (contact.n_d - contact.m_z) + bath_dn
+        moments = (
+            (n_up, n_up + self.gamma * pz_up + bath_up_sq, self.target_n_up),
+            (n_dn, n_dn - self.gamma * pzf_dn + bath_dn_sq, self.target_n_dn),
+        )
+        return self.penalty_lambda * sum(
+            square - 2.0 * target * n + target * target for n, square, target in moments
         )
 
     def _effective_energy_and_pf(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
         r"""Return $(E_{\mathrm{eff}}, \langle P_z f^\dagger f \rangle_{\mathrm{GS}})$ with Appendix D operator-variance penalty."""
-        (
-            E_tot,
-            p_z_re,
-            p_f_re,
-            _,
-            _,
-            _,
-            _,
-            _,
-            rho,
-            _,
-            G_S,
-            sign_S,
-            Gamma_m,
-        ) = self._core_expectations_full(state)
-        pen = jax.lax.cond(
+        energy, _, contact = self._expectations(state)
+        penalty = jax.lax.cond(
             self.penalty_lambda != 0.0,
-            lambda args: self._operator_number_penalty(*args),
-            lambda _: jnp.zeros((), dtype=E_tot.dtype),
-            (state.Gamma_f, rho, p_z_re, p_f_re, G_S, sign_S, Gamma_m),
+            self._number_penalty,
+            lambda *_: jnp.zeros((), dtype=energy.dtype),
+            state.Gamma_f,
+            contact,
         )
-        return E_tot + pen, p_f_re
+        return energy + penalty, contact.p_f
 
     def _effective_energy(self, state: AndersonHolsteinState) -> Array:
         """Physical energy plus optional Appendix D operator-variance spin-number penalty."""
@@ -730,101 +597,47 @@ class AndersonHolsteinHamiltonian:
         r"""Exact lab-frame impurity electron number $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
         return self.unitary.impurity_charge(state.Gamma_f)
 
-    def double_occupancy(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact lab-frame impurity double occupancy $\langle n_{d\uparrow} n_{d\downarrow} \rangle = \frac{1}{2}\big(\langle f^\dagger f \rangle + \gamma \langle P_z f^\dagger f \rangle\big)$."""
-        n_m = self.n_modes
-        n_f = jnp.real(state.Gamma_f[n_m, n_m])
-        p_f = self._pf_expect_from_gamma(state.Gamma_f)
-        return 0.5 * (n_f + self.gamma * p_f)
-
     def impurity_mz(self, state: AndersonHolsteinState) -> Array:
         r"""Exact lab-frame impurity spin polarization $\langle n_{d\uparrow} - n_{d\downarrow} \rangle = \gamma \langle P_z (1 - f^\dagger f) \rangle$."""
         return self.unitary.impurity_mz(state.Gamma_f)
 
-    def phonon_number(self, state: AndersonHolsteinState) -> Array:
-        r"""Exact lab-frame phonon occupation $\langle b^\dagger b \rangle$ including polaron-cloud fluctuations."""
-        n_m = self.n_modes
-        p_f = self._pf_expect_from_gamma(state.Gamma_f)
-        n_f = jnp.real(state.Gamma_f[n_m, n_m])
-        pc2 = jnp.maximum(n_f - p_f * p_f, jnp.asarray(0.0, dtype=state.Delta_R.dtype))
-        q0 = (self.n_0 - 1.0) - self.gamma * p_f
-        R_lab = state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
-        return (
-            0.25 * (jnp.dot(R_lab, R_lab) + jnp.trace(state.Gamma_b))
-            - 0.5
-            + pc2 * jnp.dot(state.lam, state.lam)
-        )
-
     def spin_numbers(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
         r"""Exact total spin-resolved electron numbers $(\langle N_\uparrow \rangle, \langle N_\downarrow \rangle)$ (`1904.00932` Eq. 51)."""
-        n_m = self.n_modes
-        L = self.n_bath
-        rho = state.Gamma_f[n_m:, n_m:]
-        p_z_re, p_f_re = self.unitary.impurity_parity_moments(state.Gamma_f)
-        n_bath_dn = jnp.real(jnp.trace(rho[1 : 1 + L, 1 : 1 + L]))
-        n_bath_up = jnp.real(jnp.trace(rho[1 + L :, 1 + L :]))
-        n_up = 0.5 * (1.0 + self.gamma * p_z_re) + n_bath_up
-        n_dn = 0.5 * (1.0 - self.gamma * p_z_re) + self.gamma * p_f_re + n_bath_dn
-        return n_up, n_dn
-
-    def lead_currents(self, state: AndersonHolsteinState) -> tuple[Array, Array]:
-        r"""Exact lab-frame particle currents $(I_L, I_R)$ flowing from left to right.
-
-        Defined as $I_L = -d\langle N_L \rangle / dt$ (electrons per unit time leaving the left lead
-        toward the molecule) and $I_R = +d\langle N_R \rangle / dt$ (electrons per unit time entering
-        the right lead from the molecule), satisfying continuity $I_L - I_R = d\langle n_d \rangle / dt$.
-        """
-        _, _, _, _, _, e_lam_conj, Z_L, Z_R, _, _ = self._core_expectations(state)
-        I_L = -self.V_L * jnp.imag(e_lam_conj * Z_L)
-        I_R = +self.V_R * jnp.imag(e_lam_conj * Z_R)
-        return I_L, I_R
-
-    def current(self, state: AndersonHolsteinState) -> Array:
-        r"""Symmetrized L $\to$ R particle current $\frac{1}{2}(I_L + I_R)$ (or $I_L$ for a single lead)."""
-        I_L, I_R = self.lead_currents(state)
-        return 0.5 * (I_L + I_R) if self.has_right_lead else I_L
+        obs = self.observables(state)
+        down, up = jnp.split(jnp.real(jnp.diagonal(state.Gamma_f)[self.n_modes + 1 :]), 2)
+        return 0.5 * (obs.n_d + obs.m_z) + jnp.sum(up), 0.5 * (obs.n_d - obs.m_z) + jnp.sum(down)
 
     def observables(self, state: AndersonHolsteinState) -> AndersonHolsteinObservables:
-        """Compute all physical laboratory-frame observables in one parity-kernel pass."""
-        E_tot, p_z_re, p_f_re, n_f, q0, e_lam_conj, Z_L, Z_R, rho, alpha_fc = (
-            self._core_expectations(state)
-        )
-        L = self.n_bath
-        n_d = 1.0 + self.gamma * p_f_re
-        docc = 0.5 * (n_f + self.gamma * p_f_re)
-        m_z = self.gamma * (p_z_re - p_f_re)
-        R_lab = state.Delta_R - 2.0 * q0 * bosons.apply_sigma(state.lam, axis=0)
-        pc2 = jnp.maximum(n_f - p_f_re * p_f_re, jnp.asarray(0.0, dtype=state.Delta_R.dtype))
-        n_b = (
-            0.25 * (jnp.dot(R_lab, R_lab) + jnp.trace(state.Gamma_b))
-            - 0.5
-            + pc2 * jnp.dot(state.lam, state.lam)
-        )
-        I_L = -self.V_L * jnp.imag(e_lam_conj * Z_L)
-        I_R = +self.V_R * jnp.imag(e_lam_conj * Z_R)
-        n_site = jnp.real(jnp.diagonal(rho[1 : 1 + L, 1 : 1 + L]) + jnp.diagonal(rho[1 + L :, 1 + L :]))
-        if self.n_left > 0:
-            N_L = jnp.sum(n_site[: self.n_left])
-            N_R = jnp.sum(n_site[self.n_left :])
-        else:
-            N_L = jnp.sum(n_site)
-            N_R = jnp.zeros((), dtype=n_site.dtype)
+        r"""Compute all physical laboratory-frame observables in one parity-kernel pass.
+
+        The particle currents flow from left to right: $I_L = -d\langle N_L \rangle / dt$ leaves the left lead, and
+        $I_R = +d\langle N_R \rangle / dt$ enters the right lead, so that $I_L - I_R = d\langle n_d \rangle / dt$.
+        """
+        energy, (left_link, right_link), contact = self._expectations(state)
+        n_d, docc, lam = contact.n_d, contact.docc, state.lam
+        x, p = state.Delta_R - 2.0 * (self.n_0 - n_d) * bosons.apply_sigma(lam, axis=0)
+        charge_variance = jnp.maximum(n_d + 2.0 * docc - n_d * n_d, 0.0)
+        down, up = jnp.split(jnp.real(jnp.diagonal(state.Gamma_f)[self.n_modes + 1 :]), 2)
+        left = self.in_left_lead
+        N_L, N_R = jnp.sum(down + up, where=left), jnp.sum(down + up, where=~left)
         return AndersonHolsteinObservables(
-            energy=E_tot,
+            energy=energy,
             n_d=n_d,
             docc=docc,
-            m_z=m_z,
-            x=R_lab[0],
-            p=R_lab[1],
-            n_b=n_b,
-            I_L=I_L,
-            I_R=I_R,
+            m_z=contact.m_z,
+            x=x,
+            p=p,
+            n_b=0.25 * (x * x + p * p + jnp.trace(state.Gamma_b))
+            - 0.5
+            + charge_variance * jnp.dot(lam, lam),
+            I_L=-jnp.imag(left_link),
+            I_R=jnp.imag(right_link),
             N_L=N_L,
             N_R=N_R,
             N_tot=n_d + N_L + N_R,
-            lam_x=state.lam[0],
-            lam_p=state.lam[1],
-            fc_factor=jnp.exp(-alpha_fc),
+            lam_x=lam[0],
+            lam_p=lam[1],
+            fc_factor=jnp.exp(-0.5 * jnp.dot(lam, state.Gamma_b @ lam)),
         )
 
     def spin_correlations(self, state: AndersonHolsteinState) -> SpinCorrelations:
@@ -872,28 +685,16 @@ class AndersonHolsteinHamiltonian:
         Gb = np.asarray(state.Gamma_b, dtype=np.float64)
         alpha = max(float(lam @ Gb @ lam), 0.0)
 
-        w_grid = np.asarray(omega, dtype=np.float64)
-        w_f, c_gt, c_lt, g4_arr, l4_arr, dt = _mean_field_spectral_terms(
-            st_c.Gamma_f, H_f, self.unitary, t_max=t_max, n_t=n_t
-        )
+        spectrum = _mean_field_spectrum(st_c.Gamma_f, H_f, self.unitary, delta=delta, t_max=t_max, n_t=n_t)
 
-        A_tot = np.zeros_like(w_grid)
-        for n_ph in range(n_ph_max):
-            wt = math.exp(-alpha) * (alpha**n_ph) / math.factorial(n_ph)
-            if n_ph > 0 and wt < 1e-12:
+        w = np.asarray(omega, dtype=np.float64)
+        total = np.zeros_like(w)
+        for n in range(n_ph_max):
+            weight = math.exp(-alpha) * alpha**n / math.factorial(n)
+            if n > 0 and weight < 1e-12:
                 break
-            w_gt = w_grid - n_ph * omega_re
-            w_lt = w_grid + n_ph * omega_re
-            G123_gt = np.sum(c_gt[None, :] / (w_gt[:, None] + 1j * delta - w_f[None, :]), axis=1)
-            G123_lt = np.sum(c_lt[None, :] / (w_lt[:, None] + 1j * delta + w_f[None, :]), axis=1)
-            _, A4_gt = spectra.absorption(0.25 * g4_arr, dt, eta=delta, omega_grid=w_gt, pi_norm=True)
-            _, A4_lt = spectra.absorption(0.25 * l4_arr, dt, eta=delta, omega_grid=w_lt, pi_norm=True)
-            A_tot += wt * (-np.imag(G123_gt + G123_lt) / math.pi + np.asarray(A4_gt) + np.asarray(A4_lt))
-
-        A_arr = jnp.asarray(A_tot)
-        if return_phonon_params:
-            return A_arr, omega_re, alpha
-        return A_arr
+            total += weight * spectrum(w - n * omega_re, w + n * omega_re)
+        return (jnp.asarray(total), omega_re, alpha) if return_phonon_params else jnp.asarray(total)
 
 
 # ---------------------------------------------------------------------------
@@ -998,6 +799,15 @@ def thz_voltage_pulse(
     return -V0 * jnp.exp(-(alpha * alpha) * (dt_c * dt_c)) * jnp.sin(omega_d * dt_c)
 
 
+def _initial_displacement(
+    H: AndersonHolsteinHamiltonian, lam_init: Array | tuple[float, float] | None, fraction: float
+) -> Array:
+    r"""Polaron parameter `lam_init`, or by default `fraction` times $(0, g / \omega_b)$, zero for a static frame."""
+    if lam_init is None:
+        lam_init = (0.0, 0.0 if H.static_frame else fraction * float(H.g) / max(float(H.omega_b), 1e-12))
+    return jnp.asarray(lam_init, dtype=jnp.float64)
+
+
 def anderson_holstein_seed(
     H: AndersonHolsteinHamiltonian,
     *,
@@ -1016,30 +826,16 @@ def anderson_holstein_seed(
       `lam_init` (defaults to $(0, \frac{g}{2\omega_b})$ when the moving frame is active, or
       $(0, 0)$ when `H.static_frame=True`).
     """
-    gamma = float(H.gamma)
-    contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
     split_eps = 1e-3 if (H.has_right_lead and (H.n_left % 2 == 1)) else 0.0
-    Gamma_f = anderson_seed(
+    fermion = anderson_seed(
         H.h_bath,
         f_occ=f_occ,
-        gamma=gamma,
+        gamma=float(H.gamma),
         mix_eps=mix_eps,
-        contacts=contacts,
+        contacts=H.contacts,
         split_leads_eps=split_eps,
-    ).Gamma_f
-
-    if lam_init is None:
-        lam_p0 = 0.0 if H.static_frame else 0.5 * float(H.g) / max(float(H.omega_b), 1e-12)
-        lam = jnp.array([0.0, lam_p0], dtype=jnp.float64)
-    else:
-        lam = jnp.asarray(lam_init, dtype=jnp.float64)
-
-    return AndersonHolsteinState(
-        Delta_R=jnp.zeros(2, dtype=jnp.float64),
-        Gamma_b=jnp.eye(2, dtype=jnp.float64),
-        Gamma_f=Gamma_f,
-        lam=lam,
     )
+    return AndersonHolsteinState.vacuum_phonon(fermion.Gamma_f, _initial_displacement(H, lam_init, 0.5))
 
 
 def anderson_holstein_empty_seed(
@@ -1078,29 +874,13 @@ def anderson_holstein_empty_seed(
         w = w / np.linalg.norm(w) if np.linalg.norm(w) > 1e-12 else U[:, n_occ]
         # Without degeneracy P = w w^T and this is a midpoint shift of the spectrum.
         h_seed = h_np - (level + 0.5 * gap) * np.eye(L) + gap * (P - np.outer(w, w))
-    contacts = (H.left_contact, H.right_contact) if H.has_right_lead else (H.left_contact,)
-    Gamma_f = anderson_seed(
-        jnp.asarray(h_seed),
-        f_occ=1.0,
-        gamma=float(H.gamma),
-        mix_eps=mix_eps,
-        contacts=contacts,
-    ).Gamma_f
-
-    g_val, wb = float(H.g), float(H.omega_b)
-    if lam_init is None:
-        lam_p0 = 0.0 if H.static_frame else 0.4 * g_val / max(wb, 1e-12)
-        lam = jnp.array([0.0, lam_p0], dtype=jnp.float64)
-    else:
-        lam = jnp.asarray(lam_init, dtype=jnp.float64)
-    q0_est = float(H.n_0)
-    dx_init = -2.0 * q0_est * (g_val / max(wb, 1e-12) - float(lam[1]))
-    return AndersonHolsteinState(
-        Delta_R=jnp.array([dx_init, 0.0], dtype=jnp.float64),
-        Gamma_b=jnp.eye(2, dtype=jnp.float64),
-        Gamma_f=Gamma_f,
-        lam=lam,
+    fermion = anderson_seed(
+        jnp.asarray(h_seed), f_occ=1.0, gamma=float(H.gamma), mix_eps=mix_eps, contacts=H.contacts
     )
+    lam = _initial_displacement(H, lam_init, 0.4)
+    shift = -2.0 * float(H.n_0) * (float(H.g) / max(float(H.omega_b), 1e-12) - lam[1])
+    seed = AndersonHolsteinState.vacuum_phonon(fermion.Gamma_f, lam)
+    return replace(seed, Delta_R=jnp.stack([shift, jnp.zeros_like(shift)]))
 
 
 def even_channel_kondo_seed(
@@ -1146,42 +926,14 @@ def unfold_even_to_two_leads(
         )
     if L_eff % 2 != 0:
         raise ValueError(f"Exact even-to-two-lead unfolding requires even L_lead, got {L_eff}.")
-    h1 = lattice.open_chain_hopping(L_eff, t=t_0, dtype=jnp.float64)
-    n_occ_odd = L_eff // 2
-    G_odd_1 = np.asarray(FermionGaussian.fermi_sea(h1, n_occ_odd).Gamma_f)
-    p_odd = 1.0 if (n_occ_odd % 2 == 0) else -1.0
-    gamma_2L = float(gamma_even) * p_odd
-
-    Gf_e = np.asarray(state_even.Gamma_f)
-    n_e = 1 + 2 * L_eff
-    L2 = 2 * L_eff
-    n_2 = 1 + 2 * L2
-    G_eo = np.zeros((2 * n_2, 2 * n_2), dtype=Gf_e.dtype)
-    idx_e = list(range(n_e)) + list(range(n_2, n_2 + n_e))
-    G_eo[np.ix_(idx_e, idx_e)] = Gf_e
-    for spin_off in (0, L_eff):
-        s0 = n_e + spin_off
-        idx_o = list(range(s0, s0 + L_eff)) + list(range(n_2 + s0, n_2 + s0 + L_eff))
-        G_eo[np.ix_(idx_o, idx_o)] = G_odd_1
-
-    M = np.zeros((n_2, n_2), dtype=np.float64)
-    M[0, 0] = 1.0
-    inv_s2 = 1.0 / math.sqrt(2.0)
-    for r in range(L_eff):
-        jL = L_eff - 1 - r
-        jR = L_eff + r
-        M[1 + jL, 1 + r] = inv_s2
-        M[1 + jL, n_e + r] = inv_s2
-        M[1 + jR, 1 + r] = inv_s2
-        M[1 + jR, n_e + r] = -inv_s2
-        M[1 + L2 + jL, 1 + L_eff + r] = inv_s2
-        M[1 + L2 + jL, n_e + L_eff + r] = inv_s2
-        M[1 + L2 + jR, 1 + L_eff + r] = inv_s2
-        M[1 + L2 + jR, n_e + L_eff + r] = -inv_s2
-
-    M_nambu = np.block([[M, np.zeros_like(M)], [np.zeros_like(M), M]])
-    Gf_2L = M_nambu @ G_eo @ M_nambu.T
-    return replace(state_even, Gamma_f=jnp.asarray(Gf_2L)), gamma_2L
+    # Both channels as orbitals of the two leads, whose contacts are in the middle.
+    eye = np.eye(L_eff)
+    even, odd = (np.concatenate((eye[::-1], sign * eye)) / math.sqrt(2.0) for sign in (1.0, -1.0))
+    sea = lowest_projector(lattice.open_chain_hopping(L_eff, t=t_0, dtype=jnp.float64), L_eff // 2)
+    filled, empty = odd @ sea @ odd.T, odd @ (eye - sea) @ odd.T
+    embedding = block_diag(1.0, even, even, 1.0, even, even)
+    Gamma_f = embedding @ state_even.Gamma_f @ embedding.T + block_diag(0.0, empty, empty, 0.0, filled, filled)
+    return replace(state_even, Gamma_f=Gamma_f), float(gamma_even) * (-1.0) ** (L_eff // 2)
 
 
 # ---------------------------------------------------------------------------
@@ -1207,12 +959,7 @@ def _minimize_equilibrium(H, state0, solver):
             if H.static_frame:
                 v = replace(v, lam=jnp.zeros_like(v.lam))
             if H.real_equilibrium:
-                v = replace(
-                    v,
-                    Delta_R=v.Delta_R.at[1].set(0.0),
-                    Gamma_b=jnp.diag(jnp.diag(v.Gamma_b)),
-                    lam=v.lam.at[0].set(0.0),
-                )
+                v = v._even_under_time_reversal()
             dl = 0.5 * v.lam
             b = boson(v.bosons)
             if H.real_equilibrium and not H.static_frame:
@@ -1363,16 +1110,7 @@ def solve_anderson_holstein_best_ground(
 
 def _cumulative_trapezoid(y: Array, dt: float) -> Array:
     r"""Exact cumulative trapezoidal integral $Q(t_k) = \int_0^{t_k} y(t)\,dt$."""
-    if y.shape[0] <= 1:
-        return jnp.zeros_like(y)
-    increments = 0.5 * dt * (y[:-1] + y[1:])
-    return jnp.concatenate([jnp.zeros((1,), dtype=y.dtype), jnp.cumsum(increments)])
-
-
-def _observe_autonomous(
-    st: AndersonHolsteinState, H_rt: AndersonHolsteinHamiltonian, _init: AndersonHolsteinState
-) -> AndersonHolsteinObservables:
-    return H_rt.observables(st)
+    return jnp.concatenate([jnp.zeros(1, dtype=y.dtype), jnp.cumsum(0.5 * dt * (y[:-1] + y[1:]))])
 
 
 @jax.tree_util.register_dataclass
@@ -1393,10 +1131,12 @@ class _BiasSchedule:
         vb = self.bias(t)
         if self.bias_mode == "right":
             return self.H.with_bias(0.0, vb)
-        return self.H.with_bias(-0.5 * vb, 0.5 * vb)
+        if self.bias_mode == "symmetric":
+            return self.H.with_bias(-0.5 * vb, 0.5 * vb)
+        raise ValueError(f"Unknown bias_mode {self.bias_mode!r}; expected 'right' or 'symmetric'.")
 
 
-def _observe_driven(
+def _observe_biased(
     st: AndersonHolsteinState, t: Array, H_t: AndersonHolsteinHamiltonian, _init: AndersonHolsteinState
 ):
     return t, H_t.observables(st)
@@ -1444,354 +1184,180 @@ def evolve_anderson_holstein(
     retract_every : int, optional
         Optional manifold re-projection period in macro-steps (`0` disables).
     integrator : str, optional
-        `"rk4"`, `"midpoint"`, or `"gl4"` (both autonomous and driven).
+        Integrator of `dynamics.STEPPERS`, for example `"rk4"`, `"midpoint"`, or `"gl4"`.
     auto_static : bool, optional
         When `True` (default) and $g = 0, \boldsymbol{\lambda} = \mathbf{0}$, automatically
         enables `static_frame=True` (exact and ~2x faster when electron–phonon coupling vanishes).
     """
     if stride < 1 or n_steps < 0 or (n_steps % stride) != 0:
         raise ValueError("n_steps must be a nonnegative multiple of positive stride.")
-    if bias_mode not in ("right", "symmetric"):
-        raise ValueError(f"Unknown bias_mode {bias_mode!r}; expected 'right' or 'symmetric'.")
-    if integrator not in ("rk4", "midpoint", "gl4"):
-        raise ValueError(f"Unknown integrator {integrator!r}; expected 'rk4', 'midpoint', or 'gl4'.")
 
     H_rt = _maybe_static(H0.with_real_equilibrium(False), state0, auto_static=auto_static)
-    st0 = state0.evolution_state(H_rt, real_time=True)
-    n_samples = n_steps // stride
-
     if V_bias_fn is None:
-        st_end, obs = driver.RealTime(H_rt, st0, dt=dt, integrator=integrator).trajectory(
-            n_steps, _observe_autonomous, stride=stride, retract_every=retract_every
-        )
-        t_full = jnp.arange(n_samples + 1, dtype=st0.Delta_R.dtype) * (stride * dt)
-        vb_full = jnp.zeros_like(t_full)
-    else:
-        schedule = _BiasSchedule(H_rt, bias_params, V_bias_fn, bias_mode)
-        st_end, (t_full, obs) = driver.RealTime(schedule, st0, dt=dt, integrator=integrator).trajectory(
-            n_steps, _observe_driven, stride=stride, retract_every=retract_every
-        )
-        vb_full = jax.vmap(schedule.bias)(t_full)
+        V_bias_fn, bias_params = jnp.zeros_like, None
+    schedule = _BiasSchedule(H_rt, bias_params, V_bias_fn, bias_mode)
+    st_end, (t, obs) = driver.RealTime(
+        schedule, state0.evolution_state(H_rt, real_time=True), dt=dt, integrator=integrator
+    ).trajectory(n_steps, _observe_biased, stride=stride, retract_every=retract_every)
 
-    dt_sample = stride * dt
-    I_avg = 0.5 * (obs.I_L + obs.I_R) if H0.has_right_lead else obs.I_L
-    Q_L = _cumulative_trapezoid(obs.I_L, dt_sample)
-    Q_R = _cumulative_trapezoid(obs.I_R, dt_sample)
-    Q_avg = 0.5 * (Q_L + Q_R) if H0.has_right_lead else Q_L
-
+    Q_L, Q_R = (_cumulative_trapezoid(current, stride * dt) for current in (obs.I_L, obs.I_R))
+    two_leads = H0.has_right_lead
     return AndersonHolsteinTrajectory(
-        t=t_full,
-        V_bias=vb_full,
-        energy=obs.energy,
-        n_d=obs.n_d,
-        docc=obs.docc,
-        m_z=obs.m_z,
-        x=obs.x,
-        p=obs.p,
-        n_b=obs.n_b,
-        I_L=obs.I_L,
-        I_R=obs.I_R,
-        I_avg=I_avg,
+        t=t,
+        V_bias=jax.vmap(schedule.bias)(t),
+        **obs._asdict(),
+        I_avg=0.5 * (obs.I_L + obs.I_R) if two_leads else obs.I_L,
         Q_L=Q_L,
         Q_R=Q_R,
-        Q_avg=Q_avg,
-        N_L=obs.N_L,
-        N_R=obs.N_R,
-        N_tot=obs.N_tot,
-        lam_x=obs.lam_x,
-        lam_p=obs.lam_p,
-        fc_factor=obs.fc_factor,
+        Q_avg=0.5 * (Q_L + Q_R) if two_leads else Q_L,
         final_state=st_end,
     )
 
 
 # ---------------------------------------------------------------------------
-# Exact Small-System Fock-Space ED Reference
+# Exact solution of small junctions in Fock space
 # ---------------------------------------------------------------------------
 
 
-def _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, space: fock.ProductSpace) -> OperatorSum:
-    r"""Unbiased Hamiltonian on fermions (dot at site 0) times one phonon, with dot coupling $-g x (n_d - n_0)$."""
-    omega_b, linear = jnp.asarray(omega_b, dtype=jnp.float64), jnp.asarray(g * n_0, dtype=jnp.float64)
-    H_f = OperatorSum(
+def _junction_space(H: AndersonHolsteinHamiltonian, n_particles: tuple[int, int], n_ph_max: int) -> fock.ProductSpace:
+    r"""Electrons of the dot and the bath with $(N_\downarrow, N_\uparrow)$ = `n_particles`, times the phonon."""
+    return fock.ProductSpace((fock.FermionFock(2 * (1 + H.n_bath), n_particles), fock.BosonFock(1, n_ph_max)))
+
+
+def _junction_matrix(H: AndersonHolsteinHamiltonian, level: Array, couplings: Array, bath: Array) -> Array:
+    r"""One-body matrix `(1 + L, 1 + L)` of the dot, the first orbital, coupled to the contacts of `bath`."""
+    row = jnp.zeros((1, H.n_bath), dtype=couplings.dtype).at[0, np.asarray(H.contacts)].add(couplings)
+    return jnp.block([[jnp.reshape(level, (1, 1)), row], [row.conj().T, bath]])
+
+
+def _fock_hamiltonian(H: AndersonHolsteinHamiltonian, space: fock.ProductSpace) -> OperatorSum:
+    r"""Laboratory-frame Hamiltonian on fermions, with the dot at site 0, times the phonon."""
+    couplings = jnp.stack([H.V_L, H.V_R])[: len(H.contacts)]
+    down, up = (_junction_matrix(H, level, couplings, H.h_bath) for level in (H.eps_d + H.hz, H.eps_d - H.hz))
+    dot = jnp.zeros(1 + H.n_bath, dtype=H.U.dtype).at[0]
+    electrons = OperatorSum(
         (
-            fermion_quadratic_word(h_full, kind="fermion_hopping", sector="fermion"),
-            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=u_vec),
+            fermion_quadratic_word(block_diag(down, up), kind="fermion_hopping", sector="fermion"),
+            OperatorWord(kind="hubbard_onsite", sector="fermion", coeff=dot.set(H.U)),
         ),
         constant=0.0,
         sector="fermion",
     )
-    H_b = boson_quadratic_word(omega_b[None, None], kind="boson_hopping") + boson_linear_word(
-        jnp.stack([linear, jnp.zeros_like(linear)]), kind="boson_quadrature_linear"
+    phonon = boson_quadratic_word(H.omega_b[None, None], kind="boson_hopping") + boson_linear_word(
+        jnp.stack([H.g * H.n_0, jnp.zeros_like(H.g)]), kind="boson_quadrature_linear"
     )
-    G_ep = jnp.zeros((1, u_vec.shape[0]), dtype=jnp.float64).at[0, 0].set(-g)
     return (
-        factor_word(0, H_f, sector=space.sector)
-        + factor_word(1, H_b, sector=space.sector)
-        + bose_fermi_density_word(G_ep)
+        factor_word(0, electrons, sector=space.sector)
+        + factor_word(1, phonon, sector=space.sector)
+        + bose_fermi_density_word(dot.set(-H.g)[None])
     )
 
 
-def _fock_phonon_operators(space: fock.ProductSpace) -> tuple[fock.FockOperator, ...]:
-    r"""Matrix-free $x$, $p$ and $n_b$ of the phonon, the second factor of `space`."""
-    words = (
-        boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear"),
-        boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear"),
-        boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping"),
-    )
-    return tuple(fock.compile_operator(factor_word(1, w, sector=space.sector), space, mode="matvec") for w in words)
+def _fock_operators(H: AndersonHolsteinHamiltonian, space: fock.ProductSpace) -> list[fock.FockOperator]:
+    r"""The phonon operators $x$, $p$, $b^\dagger b$ and the currents $I_L$, $I_R$ of `observables`."""
+    currents = 1j * jnp.diag(jnp.stack([-H.V_L, H.V_R]))[:, : len(H.contacts)]
+    words = [
+        (1, boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear")),
+        (1, boson_linear_word(jnp.array([0.0, 1.0]), kind="boson_quadrature_linear")),
+        (1, boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping")),
+    ]
+    for current in currents:
+        matrix = _junction_matrix(H, jnp.zeros(()), current, jnp.zeros_like(H.h_bath))
+        words.append((0, fermion_quadratic_word(matrix, kind="fermion_hopping", sector="fermion")))
+    return [fock.compile_operator(factor_word(i, w, sector=space.sector), space, mode="matvec") for i, w in words]
 
 
-def _fock_fermion_diagonals(space: fock.FermionFock, L_lead: int) -> Array:
-    r"""Rows $n_d$, $n_{d\uparrow} n_{d\downarrow}$, $n_{d\uparrow} - n_{d\downarrow}$, $N_L$, $N_R$ on the basis states of `space`."""
-    down, up = jnp.split(space.occupations, 2, axis=1)
-    sites = down + up
-    N_L, N_R = jnp.sum(sites[:, 1 : 1 + L_lead], axis=1), jnp.sum(sites[:, 1 + L_lead :], axis=1)
-    return jnp.stack((sites[:, 0], up[:, 0] * down[:, 0], up[:, 0] - down[:, 0], N_L, N_R))
-
-
-@partial(
-    jax.jit,
-    static_argnames=("L_lead", "n_ph_max", "n_particles", "bias_mode"),
-)
-def _evolve_anderson_holstein_fock_ed_jit(
-    ket0: Array,
-    stages: Array,
-    vb0: Array,
+# A `ProductSpace` compares by identity, so the static arguments are the numbers that define it.
+@partial(jax.jit, static_argnames=("n_particles", "n_ph_max", "n_steps", "stride"))
+def _fock_trajectory(
+    schedule: _BiasSchedule,
+    ket: Array,
     dt: Array,
-    h_full: Array,
-    u_vec: Array,
-    omega_b: Array,
-    g: Array,
-    n_0: Array,
-    V_L: Array,
-    v_right: Array,
     *,
-    L_lead: int,
+    n_particles: tuple[int, int],
     n_ph_max: int,
-    n_particles: tuple[int, int] | None,
-    bias_mode: str,
-) -> tuple[Array, ...]:
-    n_sites = 1 + 2 * L_lead
-    n_full = 2 * n_sites
-    j_L_site, j_R_site = L_lead, 1 + L_lead
-    f_space = (
-        fock.FermionFock(n_full, spinful=True)
-        if n_particles is None
-        else fock.FermionFock(n_full, n_particles)
-    )
-    b_space = fock.BosonFock(1, n_ph_max)
-    prod_space = fock.ProductSpace((f_space, b_space))
+    n_steps: int,
+    stride: int,
+) -> FockEDResult:
+    """Expectation values of `ket` and, if `n_steps` is positive, of its evolution."""
+    H = schedule.H
+    space = _junction_space(H, n_particles, n_ph_max)
+    operators = _fock_operators(H, space)
+    electrons, phonon = space.factors
+    down, up = jnp.split(electrons.occupations, 2, axis=1)
 
-    H0_op = fock.compile_operator(
-        _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, prod_space), prod_space, mode="matvec"
-    )
+    def hamiltonian(t: Array) -> fock.FockOperator:
+        return fock.compile_operator(_fock_hamiltonian(schedule(t), space), space, mode="matvec")
 
-    x_op, p_op, nb_op = _fock_phonon_operators(prod_space)
-
-    def _current_op(contact: int, amp: Array) -> fock.FockOperator:
-        h_c = (
-            jnp.zeros((n_sites, n_sites), dtype=jnp.complex128)
-            .at[0, contact]
-            .set(amp)
-            .at[contact, 0]
-            .set(jnp.conj(amp))
-        )
-        word = fermion_quadratic_word(h_c, kind="fermion_hopping", sector="fermion")
-        return fock.compile_operator(factor_word(0, word, sector=prod_space.sector), prod_space, mode="matvec")
-
-    IL_op = _current_op(j_L_site, -1j * V_L.astype(jnp.complex128))
-    IR_op = _current_op(j_R_site, 1j * v_right.astype(jnp.complex128))
-
-    dim_f = f_space.dim
-    diag_f_table = _fock_fermion_diagonals(f_space, L_lead)
-    NL_f, NR_f = diag_f_table[3], diag_f_table[4]
-    bias_f = -NR_f if bias_mode == "right" else 0.5 * (NL_f - NR_f)
-    bias_diag = jnp.repeat(bias_f, n_ph_max)
-
-    def _measure(carry: tuple[Array, Array]) -> tuple[Array, ...]:
-        ket, vb = carry
-        p_f = jnp.sum(jnp.abs(ket.reshape(dim_f, n_ph_max)) ** 2, axis=1)
-        p_f = p_f / jnp.sum(p_f)
-        nd, docc, mz, NL, NR = diag_f_table @ p_f
-        E_val = jnp.real(fock.expect(H0_op, ket)) + vb * jnp.dot(p_f, bias_f)
-        return (
-            E_val,
-            nd,
-            docc,
-            mz,
-            jnp.real(fock.expect(x_op, ket)),
-            jnp.real(fock.expect(p_op, ket)),
-            jnp.real(fock.expect(nb_op, ket)),
-            jnp.real(fock.expect(IL_op, ket)),
-            jnp.real(fock.expect(IR_op, ket)),
-            NL,
-            NR,
+    def measure(ket: Array, t: Array) -> FockEDResult:
+        probability = jnp.sum(jnp.abs(ket.reshape(-1, phonon.dim)) ** 2, axis=1)
+        sites = probability @ (down + up)
+        N_L, N_R = (jnp.sum(sites[1:], where=lead) for lead in (H.in_left_lead, ~H.in_left_lead))
+        x, p, n_b, I_L, I_R = (jnp.real(fock.expect(operator, ket)) for operator in operators)
+        return FockEDResult(
+            t=t,
+            energy=jnp.real(fock.expect(hamiltonian(t), ket)),
+            n_d=sites[0],
+            docc=probability @ (up[:, 0] * down[:, 0]),
+            m_z=probability @ (up[:, 0] - down[:, 0]),
+            x=x,
+            p=p,
+            n_b=n_b,
+            I_L=I_L,
+            I_R=I_R,
+            N_L=N_L,
+            N_R=N_R,
+            N_tot=jnp.sum(sites),
         )
 
-    def _rhs(ket: Array, tau: Array, vb3: Array) -> Array:
-        slot = jnp.rint(2.0 * tau / dt).astype(jnp.int32)
-        return -1j * (H0_op(ket) + vb3[slot] * (bias_diag * ket))
+    def step(carry: tuple[Array, Array], k: Array) -> tuple[Array, Array]:
+        ket = dynamics.rk4_step_t(lambda psi, t: -1j * hamiltonian(t)(psi), carry[0], k * dt, dt, scan_stages=True)
+        return ket / jnp.linalg.norm(ket), (k + 1) * dt
 
-    def _step(carry: tuple[Array, Array], vb3: Array) -> tuple[Array, Array]:
-        nxt = dynamics.rk4_step_t(_rhs, carry[0], jnp.asarray(0.0, dtype=jnp.float64), dt, vb3)
-        return nxt / jnp.linalg.norm(nxt), vb3[2]
-
-    return dynamics.record_steps(_step, (ket0, vb0), stages, _measure)[1]
+    start = (ket / jnp.linalg.norm(ket), jnp.zeros_like(dt))
+    if n_steps == 0:
+        return measure(*start)
+    steps, _ = dynamics.strided(n_steps, stride)
+    return dynamics.record_steps(step, start, steps, lambda carry: measure(*carry))[1]
 
 
 def exact_anderson_holstein_fock_ed(
+    H: AndersonHolsteinHamiltonian,
     *,
-    L_lead: int = 1,
-    eps_d: float = -0.5,
-    U: float = 0.05,
-    V_L: float = 0.2,
-    V_R: float | None = None,
-    omega_b: float = 1.0,
-    g: float = 0.0,
-    t_0: float = 1.0,
-    mu_L: float = 0.0,
-    mu_R: float = 0.0,
-    n_0: float = 2.0,
-    hz: float = 0.0,
     n_ph_max: int = 12,
-    V_bias_fn: Callable[[float], float] | None = None,
+    sector_N_up: int | None = None,
+    sector_N_dn: int | None = None,
+    V_bias_fn: Callable[[Array], Array] | None = None,
     bias_mode: str = "right",
     dt: float = 0.02,
     n_steps: int = 0,
     stride: int = 1,
-    sector_N_up: int | None = None,
-    sector_N_dn: int | None = None,
 ) -> FockEDResult:
-    r"""Exact full Fock-space ED ground state & optional real-time dynamics ($L_{\mathrm{lead}} = 1$ or $2$).
+    r"""Exact ground state of a junction with at most four bath sites, and its evolution if `n_steps` is positive.
 
-    Truncates the phonon Hilbert space to Fock states $|0\rangle, \dots, |n_{\mathrm{ph},\max} - 1\rangle$
-    and optionally restricts to fixed $(N_\uparrow, N_\downarrow)$ spin sectors via `gaussianx.fock`
-    (`ProductSpace((FermionFock(...), BosonFock(1, n_ph_max)))`) for exact benchmarking of
-    `AndersonHolsteinState` (both ground state and driven dynamics).
+    The phonon has the states $|0\rangle, \dots, |n_{\mathrm{ph},\max} - 1\rangle$. The ground state is that of `H` in
+    the sector of $N_\uparrow$ and $N_\downarrow$ electrons, dot included, or the lowest one over the numbers that
+    are not given. The evolution follows the bias `V_bias_fn`, a JAX-traceable function of time as in
+    `evolve_anderson_holstein`, with fourth-order Runge–Kutta steps, and is recorded every `stride` steps. The
+    polaron frame and the number penalty of `H` have no influence.
     """
-    if L_lead > 2:
-        raise ValueError("Dense Fock ED is intended for small systems L_lead <= 2.")
-    v_right = V_L if V_R is None else V_R
-    L = 2 * L_lead
-    n_sites = 1 + L  # site 0 = impurity d; 1..L_lead = left lead; 1+L_lead..L = right lead
-    n_full = 2 * n_sites  # canonical down-then-up: (d_dn, c_dn..., d_up, c_up...)
-    j_L_site, j_R_site = L_lead, 1 + L_lead
-
-    # Build spin-resolved one-body hopping matrix via `lattice.open_chain_hopping`
-    h_lead = lattice.open_chain_hopping(L_lead, t=t_0, dtype=jnp.float64)
-    eye_lead = jnp.eye(L_lead, dtype=jnp.float64)
-    h_base = (
-        jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
-        .at[1 : 1 + L_lead, 1 : 1 + L_lead]
-        .set(h_lead - mu_L * eye_lead)
-        .at[1 + L_lead :, 1 + L_lead :]
-        .set(h_lead - mu_R * eye_lead)
-        .at[0, j_L_site]
-        .set(V_L)
-        .at[j_L_site, 0]
-        .set(V_L)
-        .at[0, j_R_site]
-        .set(v_right)
-        .at[j_R_site, 0]
-        .set(v_right)
-    )
-    z_sites = jnp.zeros_like(h_base)
-    h_full = jnp.block([[h_base.at[0, 0].set(eps_d + hz), z_sites], [z_sites, h_base.at[0, 0].set(eps_d - hz)]])
-    u_vec = jnp.zeros((n_sites,), dtype=jnp.float64).at[0].set(U)
-    b_space = fock.BosonFock(1, n_ph_max)
-
-    def _compile_and_solve(f_sp: fock.FermionFock):
-        p_sp = fock.ProductSpace((f_sp, b_space))
-        H0_sum = _fock_hamiltonian(h_full, u_vec, omega_b, g, n_0, p_sp)
-        H0_compiled = fock.compile_operator(H0_sum, p_sp, mode="auto")
-        e_val, ket = fock.ground_state(H0_compiled)
-        return f_sp, p_sp, H0_compiled, e_val, ket.astype(jnp.complex128)
-
-    if sector_N_dn is not None and sector_N_up is not None:
-        f_space, prod_space, H0_op, E0, psi0 = _compile_and_solve(
-            fock.FermionFock(n_full, (int(sector_N_dn), int(sector_N_up)))
-        )
-    elif sector_N_dn is None and sector_N_up is None:
-        f_space, prod_space, H0_op, E0, psi0 = _compile_and_solve(
-            fock.FermionFock(n_full, spinful=True)
-        )
-    else:
-        # Both H0 and H_bias(t) conserve (N_dn, N_up) identically: search over the unfixed spin count.
-        nd_vals = (int(sector_N_dn),) if sector_N_dn is not None else range(n_sites + 1)
-        nu_vals = (int(sector_N_up),) if sector_N_up is not None else range(n_sites + 1)
-        f_space, prod_space, H0_op, E0, psi0 = min(
-            (_compile_and_solve(fock.FermionFock(n_full, (nd, nu))) for nd in nd_vals for nu in nu_vals),
-            key=lambda item: float(item[3]),
-        )
-
-    dim_f = f_space.dim
-    diag_f_table = _fock_fermion_diagonals(f_space, L_lead)
-
-    x_op, p_op, nb_op = _fock_phonon_operators(prod_space)
-
-    if n_steps <= 0:
-        p_f0 = jnp.sum(jnp.abs(psi0.reshape(dim_f, n_ph_max)) ** 2, axis=1)
-        nd0, docc0, mz0, NL0, NR0 = diag_f_table @ (p_f0 / jnp.sum(p_f0))
-        return FockEDResult(
-            t=None,
-            energy=jnp.asarray(E0),
-            n_d=nd0,
-            docc=docc0,
-            m_z=mz0,
-            x=jnp.real(fock.expect(x_op, psi0)),
-            p=jnp.real(fock.expect(p_op, psi0)),
-            n_b=jnp.real(fock.expect(nb_op, psi0)),
-            I_L=None,
-            I_R=None,
-            Q_L=None,
-            Q_R=None,
-            N_L=NL0,
-            N_R=NR0,
-            N_tot=nd0 + NL0 + NR0,
-        )
-
-    n_samples = n_steps // stride
-    n_eff = n_samples * stride
-    vb_half = (
-        jnp.zeros((2 * n_eff + 1,), dtype=jnp.float64)
-        if V_bias_fn is None
-        else jnp.asarray([float(V_bias_fn(0.5 * k * dt)) for k in range(2 * n_eff + 1)], dtype=jnp.float64)
-    )
-    i = 2 * jnp.arange(n_eff).reshape(n_samples, stride)
-    vb_stages = jnp.stack((vb_half[i], vb_half[i + 1], vb_half[i + 2]), axis=-1)
-
-    n_particles_key = (
-        None if f_space.n_particles is None else tuple(int(c) for c in f_space.n_particles)
-    )
-    E_arr, nd_arr, docc_arr, mz_arr, x_arr, p_arr, nb_arr, IL_arr, IR_arr, NL_arr, NR_arr = (
-        _evolve_anderson_holstein_fock_ed_jit(
-            psi0,
-            vb_stages,
-            vb_half[0],
-            jnp.asarray(dt, dtype=jnp.float64),
-            h_full,
-            u_vec,
-            jnp.asarray(omega_b, dtype=jnp.float64),
-            jnp.asarray(g, dtype=jnp.float64),
-            jnp.asarray(n_0, dtype=jnp.float64),
-            jnp.asarray(V_L, dtype=jnp.float64),
-            jnp.asarray(v_right, dtype=jnp.float64),
-            L_lead=int(L_lead),
-            n_ph_max=int(n_ph_max),
-            n_particles=n_particles_key,
-            bias_mode=bias_mode,
-        )
-    )
-    dt_s = stride * dt
-    return FockEDResult(
-        t=jnp.arange(n_samples + 1, dtype=jnp.float64) * dt_s,
-        energy=E_arr, n_d=nd_arr, docc=docc_arr, m_z=mz_arr,
-        x=x_arr, p=p_arr, n_b=nb_arr,
-        I_L=IL_arr, I_R=IR_arr,
-        Q_L=_cumulative_trapezoid(IL_arr, dt_s),
-        Q_R=_cumulative_trapezoid(IR_arr, dt_s),
-        N_L=NL_arr, N_R=NR_arr, N_tot=nd_arr + NL_arr + NR_arr,
+    if H.n_bath > 4:
+        raise ValueError(f"The exact solution is limited to four bath sites, got {H.n_bath}.")
+    counts = [range(H.n_bath + 2) if n is None else (n,) for n in (sector_N_dn, sector_N_up)]
+    solutions = []
+    for n_particles in itertools.product(*counts):
+        space = _junction_space(H, n_particles, n_ph_max)
+        energy, ket = fock.ground_state(fock.compile_operator(_fock_hamiltonian(H, space), space))
+        solutions.append((float(energy), n_particles, ket))
+    _, n_particles, ket = min(solutions, key=lambda solution: solution[0])
+    return _fock_trajectory(
+        _BiasSchedule(H, None, V_bias_fn or jnp.zeros_like, bias_mode),
+        ket.astype(jnp.complex128),
+        jnp.asarray(dt),
+        n_particles=n_particles,
+        n_ph_max=n_ph_max,
+        n_steps=n_steps,
+        stride=stride,
     )
 
 

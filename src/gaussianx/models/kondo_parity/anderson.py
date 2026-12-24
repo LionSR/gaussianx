@@ -1,7 +1,9 @@
 """Parity-decoupled Anderson impurity Hamiltonian, lattice builder, and spectral function."""
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -15,65 +17,58 @@ from ...transformations.parity import AndersonParity
 from ...vqs import FermionGaussian, fermion_field, state_gradient
 from ._common import (
     SpinCorrelations,
-    _eval_g4_l4_block,
-    _eval_g4_l4_gen,
+    _mode_evolution_expect,
+    _mode_evolution_expect_block,
     _parity_spin_yz,
     _symmetrize_anderson_spin,
 )
 
 
+class _ContactContractions(NamedTuple):
+    r"""Expectation values of the impurity and its contacts from one parity pass.
+
+    `n_d`, `docc` and `m_z` are the electron number, double occupancy and $\langle n_\uparrow - n_\downarrow \rangle$
+    of the impurity, and `links` holds $2 \sum_\sigma \langle c^\dagger_{c\sigma} d_\sigma \rangle$ for every contact
+    $c$. `p_z` and `p_f` are $\langle P_z \rangle$ and $\langle P_z f^\dagger f \rangle$. The adjugate and the sign of
+    the reduced Pfaffian, and the Majorana covariance, give further traces with $P_z$.
+    """
+
+    n_d: Array
+    docc: Array
+    m_z: Array
+    links: Array
+    p_z: Array
+    p_f: Array
+    adjugate: Array
+    sign: float
+    Gamma_m: Array
+
+
 def _contact_parity_contractions(
-    Gamma_f: Array,
-    gamma: Array,
-    contacts: tuple[int, ...],
-    *,
-    unitary: AndersonParity | None = None,
-    return_adjugate: bool = False,
-):
-    r"""Evaluate $\langle P_z \rangle$, $\langle P_z f^\dagger f \rangle$, and contact hybridization contractions $Z_c$ in one parity pass."""
+    Gamma_f: Array, gamma: Array, contacts: tuple[int, ...]
+) -> _ContactContractions:
+    r"""Evaluate the parity of the spin-up bath electrons with the impurity and the bath sites `contacts`."""
     n_m = Gamma_f.shape[-1] // 2
     L = (n_m - 1) // 2
-    n_c = len(contacts)
+    down, up = 1 + np.asarray(contacts), 1 + L + np.asarray(contacts)
     cdtype = jnp.result_type(Gamma_f, 1j)
     Gamma_m = fermions.majorana_covariance(Gamma_f)
-    i_dn = tuple(1 + c for c in contacts)
-    i_up = tuple(1 + L + c for c in contacts)
-    idx_up = jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32)
-    rows_l = fermion_twist.mode_majorana_rows(
-        n_m, (0, *i_dn, *i_up), dagger=True, dtype=cdtype
-    )
+    rows_l = fermion_twist.mode_majorana_rows(n_m, (0, *down, *up), dagger=True, dtype=cdtype)
     rows_r = jnp.concatenate(
-        [
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=False, dtype=cdtype),
-            fermion_twist.mode_majorana_rows(n_m, (0,), dagger=True, dtype=cdtype),
-        ],
-        axis=0,
+        [fermion_twist.mode_majorana_rows(n_m, (0,), dagger=dagger, dtype=cdtype) for dagger in (False, True)]
     )
-    if return_adjugate:
-        p_z, M_p, G_S, sign_S = fermion_twist.fermion_parity_2pt(
-            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True, return_adjugate=True
-        )
-    elif unitary is not None:
-        p_z, M_p = unitary.parity_moments_rows(
-            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True
-        )
-    else:
-        p_z, M_p = fermion_twist.fermion_parity_2pt(
-            Gamma_m, idx_up, rows_l, rows_r, is_majorana=True
-        )
-    p_z_nf = M_p[0, 0]
-    Zs = tuple(
-        (Gamma_f[n_m + iu, 0] + Gamma_f[n_m + iu, n_m])
-        + gamma * (Gamma_f[n_m + idn, 0] - Gamma_f[n_m + idn, n_m])
-        - (
-            gamma * (M_p[1 + n_c + k, 1] + M_p[1 + n_c + k, 0])
-            + (M_p[1 + k, 1] + M_p[1 + k, 0])
-        )
-        for k, (idn, iu) in enumerate(zip(i_dn, i_up, strict=True))
+    p_z, table, adjugate, sign = fermion_twist.fermion_parity_2pt(
+        Gamma_m, jnp.arange(1 + L, n_m, dtype=jnp.int32), rows_l, rows_r, return_adjugate=True
     )
-    if return_adjugate:
-        return p_z, p_z_nf, Zs, G_S, sign_S, Gamma_m
-    return p_z, p_z_nf, Zs
+    twisted_down, twisted_up = jnp.split(jnp.sum(table[1:], axis=1), 2)
+    links = (
+        (Gamma_f[n_m + up, 0] + Gamma_f[n_m + up, n_m])
+        + gamma * (Gamma_f[n_m + down, 0] - Gamma_f[n_m + down, n_m])
+        - (gamma * twisted_up + twisted_down)
+    )
+    p_z, p_f, n_f = jnp.real(p_z), jnp.real(table[0, 0]), jnp.real(Gamma_f[n_m, n_m])
+    n_d, docc, m_z = 1.0 + gamma * p_f, 0.5 * (n_f + gamma * p_f), gamma * (p_z - p_f)
+    return _ContactContractions(n_d, docc, m_z, links, p_z, p_f, adjugate, sign, Gamma_m)
 
 
 def _spin_correlations(Gamma_f: Array, gamma: Array) -> SpinCorrelations:
@@ -123,113 +118,75 @@ def _spin_correlations(Gamma_f: Array, gamma: Array) -> SpinCorrelations:
     return SpinCorrelations.from_components(chi_x, *_parity_spin_yz(M_ps, gamma))
 
 
-def _mean_field_spectral_terms(
+def _mean_field_spectrum(
     Gamma_f: Array,
     H_f: Array,
     unitary: AndersonParity,
     *,
+    delta: float,
     t_max: float,
     n_t: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, Array, Array, float]:
-    r"""Fermionic pieces of the mean-field impurity Green's function (`1904.00932` App. C).
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    r"""Particle and hole parts of the mean-field impurity spectral function (`1904.00932` App. C).
 
-    For the mean-field Nambu matrix `H_f` and covariance `Gamma_f` in the frame `unitary`,
-    returns `(w_f, c_gt, c_lt, g4, l4, dt)`:
+    The electron operator of the impurity is a sum of two Majorana operators of $f$, one of them times $P_z$, so its
+    Green's function has four terms for particles and four for holes. For the mean-field Nambu matrix `H_f` and the
+    covariance `Gamma_f` in the frame `unitary`, returns the function
+    $(\omega_>, \omega_<) \mapsto \mathcal{A}^>(\omega_>) + \mathcal{A}^<(\omega_<)$ with the Lorentzian broadening
+    `delta`:
 
-    - `w_f` are the eigenvalues of `H_f`, and `c_gt`, `c_lt` are the pole weights of terms
-      $g_{1,2,3}$ and $l_{1,2,3}$ (factor $\tfrac{1}{4}$ included), whose retarded transforms are
-      $\sum_k c^>_k / (\omega - w_k + i\delta)$ and $\sum_k c^<_k / (\omega + w_k + i\delta)$.
-    - `g4`, `l4` are the parity-twisted terms $g_4(t)$ and $l_4(t)$ (factor $\tfrac{1}{4}$ not
-      included) on the grid $t_j = j\,\mathrm{d}t$, $j = 0, \dots, n_t$, $\mathrm{d}t = t_{\max} / n_t$.
+    - Three terms are sums over the eigenvalues $w_k$ of `H_f`: $\sum_k c^>_k / (\omega - w_k + i\delta)$ for
+      particles and $\sum_k c^<_k / (\omega + w_k + i\delta)$ for holes.
+    - The term with two factors $P_z$ is the expectation of the time evolution of all modes. It is sampled at the
+      times $j\,t_{\max} / n_t$ and transformed.
     """
-    Gamma_f = np.asarray(Gamma_f, dtype=np.complex128)
-    n_modes = Gamma_f.shape[0] // 2
-    L = (n_modes - 1) // 2
-    g = float(unitary.sector_sign)
-
-    H_f = np.asarray(H_f, dtype=np.complex128)
+    Gamma_f, H_f = (np.asarray(x, dtype=np.complex128) for x in (Gamma_f, H_f))
+    n = len(Gamma_f) // 2
+    L = (n - 1) // 2
+    gamma = float(unitary.sector_sign)
     H_f = 0.5 * (H_f + H_f.conj().T)
-    w_f, V_f = np.linalg.eigh(H_f)
+    levels, V = np.linalg.eigh(H_f)
 
-    u_p = np.zeros(2 * n_modes, dtype=np.complex128)
-    u_p[0] = 1.0
-    u_p[n_modes] = 1.0
-    u_m = np.zeros(2 * n_modes, dtype=np.complex128)
-    u_m[0] = 1.0
-    u_m[n_modes] = -1.0
+    # The contractions <P_z C C†> and <C P_z C†>: P_z changes the sign of the spin-up bath modes.
+    Gamma_m = fermions.majorana_covariance(jnp.asarray(Gamma_f))
+    rows = fermion_twist.nambu_majorana_rows(n, doubled=True)
+    bath_up = jnp.arange(1 + L, n, dtype=jnp.int32)
+    left = np.asarray(unitary.parity_moments_rows(Gamma_m, bath_up, *rows, is_majorana=True)[1])
+    signs = np.tile(np.where(np.arange(n) > L, -1.0, 1.0), 2)
+    middle = signs[:, None] * left
 
-    # Parity 2-point table <P_z C C†> and <C P_z C†>
-    Gm = np.asarray(fermions.majorana_covariance(jnp.asarray(Gamma_f)))
-    rows = fermion_twist.nambu_majorana_rows(n_modes, doubled=True)
-    _, GP_j = unitary.parity_moments_rows(
-        jnp.asarray(Gm), jnp.arange(1 + L, 1 + 2 * L, dtype=jnp.int32), *rows, is_majorana=True
-    )
-    GP = np.asarray(GP_j)
-    s_diag = np.ones(n_modes, dtype=np.float64)
-    s_diag[1 + L :] = -1.0
-    Theta = np.concatenate([s_diag, s_diag])
-    G_CPC = Theta[:, None] * GP
+    plus, minus = np.zeros((2, 2 * n))
+    plus[[0, n]], minus[[0, n]] = 1.0, (1.0, -1.0)
+    overlap, created = minus @ V, V.conj().T @ (middle @ plus)
+    particles = overlap * (V.conj().T @ (Gamma_f @ minus) + gamma * created)
+    particles += gamma * (plus @ left @ V) * overlap.conj()
+    holes = (minus @ Gamma_f @ V - gamma * (plus @ middle @ V)) * overlap.conj() - gamma * overlap * created
 
-    # Spectral weights for g1, g2, g3 (time factor exp(-i w_f t))
-    # and l1, l2, l3 (time factor exp(+i w_f t)):
-    # Integral -i int_0^inf dt e^{i(w + i delta)t} e^{-i E t} = 1 / (w - E + i delta)
-    # Integral -i int_0^inf dt e^{i(w + i delta)t} e^{+i E t} = 1 / (w + E + i delta)
-    Vu_m = V_f.conj().T @ u_m
-    V_Gf_um = V_f.conj().T @ (Gamma_f @ u_m)
-    V_GCPC_up = V_f.conj().T @ (G_CPC @ u_p)
-
-    # g1(t) = u_m^T exp(-i H_f t) Gamma_f u_m = sum_k (Vu_m[k]^* V_Gf_um[k]) e^{-i w_k t}
-    c_g1 = np.conj(Vu_m) * V_Gf_um
-    c_g2 = np.conj(Vu_m) * V_GCPC_up
-    # u_p^T GP exp(-i H_f t) u_m = sum_k ((u_p^T GP) V_k) (V_k† u_m) e^{-i w_k t}
-    v_gp_left = (u_p @ GP) @ V_f
-    c_g3 = v_gp_left * Vu_m
-    c_gt = 0.25 * (c_g1 + g * c_g2 + g * c_g3)
-
-    # l1(t) = u_m^T Gamma_f exp(+i H_f t) u_m = sum_k ((u_m^T Gamma_f) V_k) (V_k† u_m) e^{+i w_k t}
-    c_l1 = ((u_m @ Gamma_f) @ V_f) * Vu_m
-    # l2(t) = - u_m^T exp(+i H_f t) G_CPC u_p = - sum_k (u_m^T V_k) (V_k† G_CPC u_p) e^{+i w_k t}
-    c_l2 = -((u_m @ V_f) * V_GCPC_up)
-    # l3(t) = - u_p^T G_CPC exp(+i H_f t) u_m = - sum_k ((u_p^T G_CPC) V_k) (V_k† u_m) e^{+i w_k t}
-    c_l3 = -(((u_p @ G_CPC) @ V_f) * Vu_m)
-    c_lt = 0.25 * (c_l1 + g * c_l2 + g * c_l3)
-
-    # Term 4: g4(t) = <bar_psi | exp(-i sum_k eps_k n_k t) | bar_psi>, l4(t) = <bar_psi | exp(+i sum_k eps_k n_k t) | bar_psi>
-    H_th = (Theta[:, None] * H_f) * Theta[None, :]
-    H_th = 0.5 * (H_th + H_th.conj().T)
-    w_th, U_th = np.linalg.eigh(H_th)
-    eps = np.maximum(w_th[n_modes:], 0.0)
-    U_pos = U_th[:, n_modes:]
-    tau_idx = np.concatenate([np.arange(n_modes, 2 * n_modes), np.arange(n_modes)])
-    U_neg = np.conj(U_pos[tau_idx, :])
-    U_full = np.concatenate([U_pos, U_neg], axis=1)
-
-    Gm_bar = Gm.copy()
-    Gm_bar[0, :] *= -1.0
-    Gm_bar[:, 0] *= -1.0
-    Gf_bar = np.asarray(fermions.nambu_covariance(jnp.asarray(Gm_bar)))
-    Gf_bar_rot = U_full.conj().T @ Gf_bar @ U_full
-    Gm_bar_rot = np.asarray(fermions.majorana_covariance(jnp.asarray(Gf_bar_rot)))
-
-    # Time grid for g4(t) and l4(t)
+    # The two factors P_z reflect the Hamiltonian, and f + f† reflects one Majorana operator of the state.
+    reflected = signs[:, None] * H_f * signs
+    energies, modes = np.linalg.eigh(reflected)
+    energies, modes = np.maximum(energies[n:], 0.0), modes[:, n:]
+    basis = np.concatenate((modes, np.roll(modes, n, axis=0).conj()), axis=1)
+    flip = np.where(np.arange(2 * n) == 0, -1.0, 1.0)
+    state = np.asarray(fermions.nambu_covariance(flip[:, None] * Gamma_m * flip))
+    state = np.asarray(fermions.majorana_covariance(jnp.asarray(basis.conj().T @ state @ basis)))
     dt = t_max / n_t
-    t_grid = np.arange(n_t + 1, dtype=np.float64) * dt
-    eps_j = jnp.asarray(eps)
-    t_j = jnp.asarray(t_grid)
-
-    # Fast exact determinant path when Gm_bar_rot is block-off-diagonal (all real ground states),
-    # falling back to general root-free fermion_twisted_expect otherwise
-    diag_err = max(
-        float(np.max(np.abs(Gm_bar_rot[:n_modes, :n_modes]))),
-        float(np.max(np.abs(Gm_bar_rot[n_modes:, n_modes:]))),
-    )
-    if diag_err < 1e-12:
-        M_bar = jnp.asarray(Gm_bar_rot[:n_modes, n_modes:])
-        g4_arr, l4_arr = _eval_g4_l4_block(M_bar, eps_j, t_j)
+    times = jnp.asarray(dt * np.arange(n_t + 1))
+    if max(np.max(np.abs(state[:n, :n])), np.max(np.abs(state[n:, n:]))) < 1e-12:
+        evolution = _mode_evolution_expect_block(jnp.asarray(state[:n, n:]), jnp.asarray(energies), times)
     else:
-        Gm_j = jnp.asarray(Gm_bar_rot)
-        g4_arr, l4_arr = _eval_g4_l4_gen(Gm_j, eps_j, t_j)
-    return w_f, c_gt, c_lt, g4_arr, l4_arr, dt
+        evolution = _mode_evolution_expect(jnp.asarray(state), jnp.asarray(energies), times)
+
+    def spectrum(particle: np.ndarray, hole: np.ndarray) -> np.ndarray:
+        total = np.zeros_like(particle)
+        parts = ((particle, levels, particles, evolution), (hole, -levels, holes, evolution.conj()))
+        for omega, poles, weights, signal in parts:
+            resolvent = np.sum(0.25 * weights / (omega[:, None] + 1j * delta - poles), axis=1)
+            _, tail = spectra.absorption(0.25 * signal, dt, eta=delta, omega_grid=omega, pi_norm=True)
+            total += np.asarray(tail) - resolvent.imag / math.pi
+        return total
+
+    return spectrum
 
 
 # ---------------------------------------------------------------------------
@@ -320,22 +277,11 @@ class AndersonParityHamiltonian:
         )
         n_modes = Gamma_f.shape[-1] // 2
         L = (n_modes - 1) // 2
-        g = self.gamma
-
         rho = Gamma_f[n_modes:, n_modes:]
-        E_bath = jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :]))
-        n_f = rho[0, 0]
-        p_z, p_z_nf, (hyb_half,) = _contact_parity_contractions(
-            Gamma_f, g, (self.hybrid_site,), unitary=self.unitary
-        )
-        E_A = (
-            self.eps_d
-            + 0.5 * self.U * n_f
-            + (self.eps_d + 0.5 * self.U) * g * p_z_nf
-            - self.hz * g * (p_z - p_z_nf)
-        )
-        E_V = self.V * jnp.real(hyb_half)
-        return jnp.real(E_bath + E_A) + E_V
+        E_bath = jnp.real(jnp.sum(self.h_bath * (rho[1 : 1 + L, 1 : 1 + L] + rho[1 + L :, 1 + L :])))
+        contact = _contact_parity_contractions(Gamma_f, self.gamma, (self.hybrid_site,))
+        E_dot = self.eps_d * contact.n_d + self.U * contact.docc - self.hz * contact.m_z
+        return E_bath + E_dot + self.V * jnp.real(contact.links[0])
 
     def impurity_occupancy(self, state: FermionGaussian) -> Array:
         r"""Exact impurity occupancy $\langle n_d \rangle = 1 + \gamma \langle P_z f^\dagger f \rangle$."""
@@ -378,19 +324,11 @@ class AndersonParityHamiltonian:
           $\langle \bar{\psi} | \exp(\mp i \sum_k \varepsilon_k n_k t) | \bar{\psi} \rangle$
           and Fourier-transformed with Lorentzian broadening $\delta$ (`delta`).
         """
-        w_grid = np.asarray(omega, dtype=np.float64)
-        w_f, c_gt, c_lt, g4_arr, l4_arr, dt = _mean_field_spectral_terms(
-            state.Gamma_f, self.mean_field_nambu(state), self.unitary, t_max=t_max, n_t=n_t
+        spectrum = _mean_field_spectrum(
+            state.Gamma_f, self.mean_field_nambu(state), self.unitary, delta=delta, t_max=t_max, n_t=n_t
         )
-
-        # Exact Lorentzian sum for terms 1..3:
-        z_w = w_grid[:, None] + 1j * delta
-        G123 = np.sum(c_gt[None, :] / (z_w - w_f[None, :]), axis=1) + np.sum(
-            c_lt[None, :] / (z_w + w_f[None, :]), axis=1
-        )
-        f4_t = 0.25 * (g4_arr + l4_arr)
-        _, A4 = spectra.absorption(f4_t, dt, eta=delta, omega_grid=w_grid, pi_norm=True)
-        return jnp.asarray(-np.imag(G123) / math.pi) + A4
+        w = np.asarray(omega, dtype=np.float64)
+        return jnp.asarray(spectrum(w, w))
 
 
 def anderson_chain(

@@ -46,7 +46,7 @@ def test_g_zero_exact_reduction_to_anderson_parity():
                 s.imaginary_time_rhs(static.with_real_equilibrium(True)).Gamma_f,
                 s.real_time_rhs(static).Gamma_f,
             )
-            return values, s.real_time_rhs(H_ah).Gamma_f, H_ah.phonon_number(s)
+            return values, s.real_time_rhs(H_ah).Gamma_f, H_ah.observables(s).n_b
 
         expected = reference(seed_f)
         values, moving_rhs, n_ph = coupled(ah.AndersonHolsteinState.vacuum_phonon(seed_f.Gamma_f))
@@ -218,12 +218,9 @@ def test_atomic_limit_moving_frame_quench():
         np.testing.assert_allclose(tr.energy, tr.energy[0], atol=1e-10)
 
 
-_ED_PARAMS = dict(L_lead=1, eps_d=-0.5, U=0.05, V_L=0.25, omega_b=1.0, g=0.4, n_0=2.0)
-
-
 @functools.cache
 def _ground_state():
-    H = ah.anderson_holstein_two_leads(**_ED_PARAMS, gamma=1.0)
+    H = ah.anderson_holstein_two_leads(L_lead=1, eps_d=-0.5, U=0.05, V_L=0.25, omega_b=1.0, g=0.4, n_0=2.0)
     return H, ah.solve_anderson_holstein_ground(
         H, ah.anderson_holstein_seed(H, f_occ=1.0), tol=1e-8, max_steps=600, method="lbfgs"
     )
@@ -255,7 +252,7 @@ def test_ground_state_vs_fock_ed():
         H, res = _ground_state()
         assert res.residual <= 1e-8
         assert bool(res.value.is_pure())
-        ed = ah.exact_anderson_holstein_fock_ed(**_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1)
+        ed = ah.exact_anderson_holstein_fock_ed(H, n_ph_max=10, sector_N_up=1, sector_N_dn=1)
         obs = jax.jit(H.observables)(res.value)
         assert -1e-8 < float(obs.energy - ed.energy) < 1e-3
         for name in ("n_d", "x", "n_b"):
@@ -273,7 +270,7 @@ def test_voltage_pulse_vs_fock_ed():
         # share the ground-state energy. Their response to the pulse differs; compare at equal numbers.
         np.testing.assert_allclose(H.spin_numbers(res.value), 1.0, atol=1e-10)
         ed = ah.exact_anderson_holstein_fock_ed(
-            **_ED_PARAMS, n_ph_max=10, sector_N_up=1, sector_N_dn=1, V_bias_fn=lambda t: float(pulse(t)), **times
+            H, n_ph_max=10, sector_N_up=1, sector_N_dn=1, V_bias_fn=pulse, **times
         )
         tr = ah.evolve_anderson_holstein(
             H,
