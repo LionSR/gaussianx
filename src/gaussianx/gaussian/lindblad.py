@@ -18,6 +18,8 @@ matrix and the Bloch blocks $(c_k, c_{-k}^\dagger)$ of a lattice use the same fu
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from typing import NamedTuple
 
 import jax
@@ -235,6 +237,47 @@ def linear_channel(
     X = full[..., : 2 * n, : 2 * n]
     channel = GaussianChannel(X, full[..., : 2 * n, 2 * n :] @ X.conj().mT)
     return jax.lax.scan(lambda c, _: (c.then(c), None), channel, None, length=_SUBSTEPS)[0]
+
+
+@partial(jax.jit, static_argnames="h_f")
+def driven_channel(
+    h_f: Callable[..., Array],
+    controls,
+    dt: float | Array,
+    M: Array | None = None,
+    *,
+    M_minus: Array | None = None,
+) -> GaussianChannel:
+    r"""Evolution under a time-dependent quadratic Hamiltonian and constant linear jump operators.
+
+    The controls are constant during each step, and the channels of the steps (`linear_channel`, or
+    `unitary_channel` without `M`) are multiplied in time order. With the controls at the midpoints of
+    the steps, the error is of second order in `dt`. Without `M` the channel is unitary for any `dt`.
+
+    Parameters
+    ----------
+    h_f : Callable
+        Maps the controls of one step to the Nambu matrix of shape `(..., 2M, 2M)`. The program is compiled
+        once per function object, so pass the same function again or call this function inside `jax.jit`.
+    controls : PyTree
+        Control values, with the steps along the leading axis of every leaf.
+    dt : float | Array
+        Length of the steps, a scalar or an array with one entry per step.
+    M, M_minus : Array, optional
+        Jump matrices as in `linear_channel`. `M_minus` has no effect without `M`.
+    """
+    dt = jnp.broadcast_to(jnp.asarray(dt), jax.tree.leaves(controls)[0].shape[:1])
+    block = jax.eval_shape(h_f, jax.tree.map(lambda x: x[0], controls))
+    shape = jnp.broadcast_shapes(block.shape, *(m.shape for m in (M, M_minus) if m is not None))
+    X = jnp.broadcast_to(jnp.eye(shape[-1], dtype=jnp.result_type(block.dtype, 1j)), shape)
+
+    def step(done, inputs):
+        control, t = inputs
+        h = h_f(control)
+        now = unitary_channel(h, t) if M is None else linear_channel(h, M, t, M_minus=M_minus)
+        return done.then(now), None
+
+    return jax.lax.scan(step, GaussianChannel(X, jnp.zeros_like(X)), (controls, dt))[0]
 
 
 def linear_dissipator_rhs(
