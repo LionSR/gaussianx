@@ -165,6 +165,8 @@ def test_mean_cycle_is_the_average_over_random_cycles():
                 cycle = gc.cooling_channel(theta, g, Deltas, jnp.array([[tau]]), q, kappa, order=jnp.array([[r]]))
                 expected = expected + weight * cycle(Gamma)
         np.testing.assert_allclose(mean(Gamma), expected, atol=1e-12)
+        other_window = gc.mean_cycle(theta, g, Deltas, 0.9 * t, q, kappa)
+        assert np.abs(other_window(Gamma) - expected).max() > 1e-3
         np.testing.assert_allclose(mean.then(mean)(Gamma), mean(mean(Gamma)), atol=1e-14)
 
         steady = mean.steady_state()

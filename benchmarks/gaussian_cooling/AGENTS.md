@@ -29,10 +29,10 @@ The calculation covers Figs. 3–12 of arXiv:2503.24330 and the cooling points o
 ## Key Results
 
 1. The figures of both papers are reproduced, apart from the open differences listed in the records.
-2. The scripts of the authors use $t=20$ in Fig. 3 and $t=50$ in Fig. 11 of arXiv:2503.24330, while the captions state $t=10$ and $t=20$.
+2. The scripts of the authors use $t=20$ in Fig. 3 and $t=50$ in Fig. 11 of arXiv:2503.24330, while the captions state $t=10$ and $t=20$. In Fig. 12 they run 100 cycles in total instead of 100 sweeps, with noise on the chain only.
 3. Without noise and for an infidelity bound of 0.1, the total time of the random protocol with fixed $gt$ is consistent with $N^2\log N$ for 10 to 640 sites, and with $g\propto 1/(Rt)$ with $N^4$.
 
-Open: the published energies of Fig. 12 (arXiv:2503.24330) at $g=0.1$ with noise, and those of Fig. 4 (arXiv:2606.20551), are lower than the calculated ones. The causes are not known.
+Open: the published energies of Fig. 4 and Fig. 9(a) of arXiv:2606.20551 are lower than the calculated ones. The causes are not known.
 
 ## Where to Look
 

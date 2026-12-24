@@ -315,7 +315,7 @@ def main():
         scientific(ax.xaxis, 4)
         save(fig, "fig9_10_many_frequencies")
 
-        # Fig. 11: noise with one frequency, at the settings read from its curves.
+        # Fig. 11: noise with one frequency, at the settings of the scripts (t = 50).
         fig, panel = page(642, 767)
         axes = (
             panel(91, 17, 621, 305, xlim=(0, 100), ylim=(-1.5, 0), yticks=(-1.5, -1, -0.5, 0), xlabel="$k$", ylabel="$E_k$"),
@@ -344,7 +344,7 @@ def main():
         scientific(axes[2].yaxis, 5)
         save(fig, "fig11_noise")
 
-        # Fig. 12: noise and many frequencies.
+        # Fig. 12: noise and many frequencies, with 100 cycles in total and noise on the chain only, as in the scripts.
         fig, panel = page(1220, 1142)
         for i in range(9):
             row, column = divmod(i, 3)
@@ -360,8 +360,9 @@ def main():
             ax.set_title(rf"({'abcdefghi'[i]}) $g={float(r['g']):g}$, $\kappa={noise}$")
             for j, (R, color, ls) in enumerate(((1, PURE_BLUE, "-"), (11, ORANGE, "--"), (21, YELLOW, "-."))):
                 xy = P[f"12{'abcdefghi'[i]}", f"R{R}"]
-                compare.add(f"12{'abcdefghi'[i]}", f"R={R}", "12", "E_k", *xy, K, mode(f"12/{3 * i + j}"))
-                band(ax, K, mode(f"12/{3 * i + j}"), color, ls=ls)
+                for name in ("12-scripts", "12"):  # then the protocol of the text, 100 sweeps with noise on both legs
+                    compare.add(f"12{'abcdefghi'[i]}", f"R={R}", name, "E_k", *xy, K, mode(f"{name}/{3 * i + j}"))
+                band(ax, K, mode(f"12-scripts/{3 * i + j}"), color, ls=ls)
                 dots(ax, xy, color)
             ax.plot(K[1::10], -EPS[1::10], "+", color=PURPLE, ms=5, mew=1)
             if row == 2:

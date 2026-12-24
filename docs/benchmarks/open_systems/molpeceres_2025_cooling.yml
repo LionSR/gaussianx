@@ -52,19 +52,21 @@ notes:
       | Figure | Caption | Scripts |
       | --- | --- | --- |
       | [Fig. 3][fig3] | $t=10$ | $t=20$ |
-      | [Fig. 11][fig11] | $t=20$, five values of $\kappa/g^2$ for four curves | $t=50$, $\kappa/g^2=0$, $0.1$, $0.3$, $1$ |
+      | [Fig. 11][fig11] | $t=20$, $g=10^{-4}$, five values of $\kappa/g^2$ for four curves | $t=50$, $g=10^{-2}$, $\kappa/g^2=0$, $0.1$, $0.3$, $1$ |
 
-      At $t=10$ the curves of Fig. 3 differ from the published ones by up to $2.55$, at $t=20$ by at most $2.2\times10^{-4}$.
+      At $t=10$ the curves of Fig. 3 differ from the published ones by up to $2.55$, at $t=20$ by at most $2.2\times10^{-4}$. For Fig. 11 the calculation uses $t=50$ and keeps $g=10^{-4}$. At fixed $\kappa/g^2$ the total energy changes by at most $0.004$ between the two couplings (one draw).
   - id: note-cooling-rates
     note: Three normalizations of the cooling rate
     refs: [fig6(d-f), fig7(b), fig8(b), fig8(d), fig11(c)]
     body: |-
-      The text defines $\alpha_k$ per elementary cycle. The scripts plot the rate per sweep over the $R$ frequencies in [Figs. 7][fig7] and [8][fig8], and the rate per $L$ cycles in [Fig. 11(c)][fig11]. In [Fig. 6(d–f)][fig6] they plot $(1-|\lambda|)/L$ in place of $-\ln|\lambda|/L$, where $\lambda$ is the second eigenvalue of the map of $L$ cycles, so the points saturate at $1/L$. This map acts on the full density matrix. Its second eigenvalue can belong to operators that change the fermion parity, which do not affect the energy.
+      The text defines $\alpha_k$ per elementary cycle. The scripts plot the rate per sweep over the $R$ frequencies in [Figs. 7][fig7] and [8][fig8], and the rate per $L$ cycles in [Fig. 11(c)][fig11]. In [Fig. 6(d–f)][fig6] they plot $(1-|\lambda|)/L$ in place of $-\ln|\lambda|/L$, where $\lambda$ is the second eigenvalue of the map of $L$ cycles, so the points saturate at $1/L$. They select the eigenvalue with the largest real part, not the largest modulus. This map acts on the full density matrix. Its second eigenvalue can belong to operators that change the fermion parity, which do not affect the energy.
   - id: note-fig-12-strong-coupling
-    note: Fig. 12 at strong coupling
+    note: Cycles and noise in Fig. 12
     refs: [fig12]
     body: |-
-      The calculation uses 100 sweeps in turn, as the scripts do. With noise at $g=0.1$ the published energies for $R=11$ and $21$ are lower than ours, in panel (i) by a median of $0.11$ and $0.28$. The cause is not known.
+      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol, with which the largest median difference of a curve is $0.041$.
+
+      With 100 complete sweeps and noise on both legs, as in the text, the published energies at $g=0.1$ and $\kappa=3\times10^{-3}$ are lower than ours by a median of $0.11$ for $R=11$ and $0.28$ for $R=21$. Without noise the difference is $0.084$ for $R=21$. `summary.csv` lists both protocols.
   - id: note-captions-of-figs-9-and-10
     note: Captions of Figs. 9 and 10
     refs: [fig9, fig10]
@@ -156,7 +158,7 @@ results:
         image: molpeceres_2025_cooling/fig4_7_8_frequencies.webp
         alt: Calculated energies and cooling rates with the published points
       result: |-
-        Random times remove the heating peaks. The published relative energies lie within the range of our 20 draws for 92 of 97 modes with one frequency, 90 of 99 with three, and 87 and 95 of 99 with nine. The median ratio of calculated to published values is between $0.995$ and $1.05$. The rates agree after multiplication by $R$ (see the differences below).
+        Random times remove the heating peaks. The published relative energies lie within the range of our 20 draws, widened by $10^{-3}$ of the span of the published curve for the resolution of the figure, for 92 of 97 modes with one frequency, 90 of 99 with three, and 87 and 95 of 99 with nine. The median ratio of calculated to published values is between $0.995$ and $1.05$. The rates agree after multiplication by $R$ (see the differences below).
 
   - section: Figs. 5 and 6 · Scan of the Hamiltonian
 
@@ -224,7 +226,7 @@ results:
         image: molpeceres_2025_cooling/fig12_noise_many_frequencies.webp
         alt: Calculated mode energies with the published points
       result: |-
-        The styles are those of the paper, with $R=1$ solid, $R=11$ dashed and $R=21$ dash-dotted. Without noise and for $g\le0.01$, the median difference is at most $0.004$. With noise, several frequencies keep most modes closer to the ground state than one frequency does, except for the resonant mode at $k=N/4$, as the paper states. At $g=0.1$ with noise the published energies for $R=11$ and $21$ are lower than ours (see below).
+        The styles are those of the paper, with $R=1$ solid, $R=11$ dashed and $R=21$ dash-dotted. Without noise and for $g\le0.01$, the median difference is at most $0.004$. The calculation follows the scripts, with 100 cycles in total (see the differences below). For $g\le0.01$, several frequencies bring 86 to 88 of the 101 modes closer to the ground state than one frequency does, with and without noise, but not the resonant mode at $k=N/4$, as the paper states. At $g=0.1$ this holds for only about half of the modes (49 to 58).
 
 comparison:
   order: 196
@@ -242,5 +244,5 @@ comparison:
         [differences](gaussian_cooling/data/2503_24330/comparison.csv), [summary](gaussian_cooling/data/2503_24330/summary.csv)
       limits: >-
         Figs. 2 and 13–23 are not calculated. The random times of the paper are unknown, so single points agree only
-        within the spread of the draws. Figs. 3 and 11 use settings from the authors' scripts that
-        differ from the captions. Fig. 12 differs at $g=0.1$ with noise.
+        within the spread of the draws. Figs. 3, 11 and 12 use settings from the authors' scripts that
+        differ from the captions or the text.

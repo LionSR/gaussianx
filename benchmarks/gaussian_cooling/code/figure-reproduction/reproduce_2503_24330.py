@@ -6,13 +6,14 @@ with cycle times drawn uniformly from $[0, 2t]$. The paper does not publish its 
 point is computed for several independent draws, whose spread shows what a single draw can decide.
 
 The frequencies are used in turn with increasing $k_r$, so that each sweep runs from the top of the band to the
-bottom. The grids `3-scripts` and `11-scripts` use the settings in the authors' scripts, which differ from the captions.
+bottom. The grids `3-scripts`, `11-scripts` and `12-scripts` use the settings in the authors' scripts, which differ from
+the captions or the text.
 
 Run from the repository root::
 
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage run --workers 8
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage run --shard 0 48   # one of 48 jobs
-    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage collect            # write data/
+    python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage collect            # write data/2503_24330/
 """
 
 from pathlib import Path
@@ -23,7 +24,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx.dynamics import record_steps
 from gaussianx.experiment import Config, Run, run_cli, sweep, write_arrays, write_rows
+from gaussianx.gaussian import lindblad
+from gaussianx.geometry import eigh
 from gaussianx.models import gaussian_cooling as gc
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +38,11 @@ BLOCKS = 200_000
 
 
 class Point(Config):
-    """One protocol. `modes="pair"` keeps only the momenta N/8 and N/4."""
+    """One protocol. `modes="pair"` keeps only the momenta N/8 and N/4.
+
+    `script=True` is the protocol in the authors' scripts for Fig. 12: `L` is the total number of cycles, so that the
+    last sweep can be incomplete, and the noise acts on the chain before each cycle but not on the bath.
+    """
 
     g: float
     t: float
@@ -46,6 +54,7 @@ class Point(Config):
     random: bool = True
     modes: Literal["all", "pair"] = "all"
     seeds: int = 20
+    script: bool = False
 
     @property
     def slug(self) -> str:
@@ -91,6 +100,7 @@ def grid() -> dict[str, list[Point]]:
         "11": [Point(**single, kappa=x * 1e-8) for x in (0.0, 0.03, 0.1, 0.3, 1.0)],
         "11-scripts": [Point(g=1e-4, t=50.0, kappa=x * 1e-8) for x in (0.0, 0.1, 0.3, 1.0)],
         "12": [Point(g=g, t=t, R=R, kappa=kappa) for g, t, kappa in noisy for R in (1, 11, 21)],
+        "12-scripts": [Point(g=g, t=t, R=R, kappa=kappa, script=True) for g, t, kappa in noisy for R in (1, 11, 21)],
     }
 
 
@@ -105,6 +115,24 @@ def frequencies(point: Point) -> jax.Array:
     return gc.dispersion(point.theta, jnp.pi * jnp.arange(1, point.R + 1) / (point.R + 1))
 
 
+@jax.jit
+def script_channel(
+    theta: float, g: float, Deltas: jax.Array, times: jax.Array, q: jax.Array, kappa: float
+) -> lindblad.GaussianChannel:
+    """Channel of the cycles of `times`, shape `(L,)`, with noise on the chain only, before each cycle."""
+    E, U = eigh(gc.bloch_hamiltonian(theta, g, Deltas, q))
+    vacuum = jnp.diag(jnp.array([1.0, 0.0], dtype=U.dtype))
+
+    def cycle(done, inputs):
+        r, t = inputs
+        noisy = done.then(lindblad.depolarizing_channel(kappa * t, 1))
+        return noisy.then(lindblad.spectral_channel(E[r], U[r], t).reset([gc.SYSTEM], vacuum))
+
+    eye = jnp.broadcast_to(jnp.eye(2, dtype=U.dtype), (len(q), 2, 2))
+    inputs = (jnp.arange(len(times))[None] % len(Deltas), times[None])
+    return record_steps(cycle, lindblad.GaussianChannel(eye, jnp.zeros_like(eye)), inputs, lambda _: ())[0]
+
+
 def compute(point: Point, _run: Run):
     start = perf_counter()
     with jax.enable_x64():
@@ -116,13 +144,17 @@ def compute(point: Point, _run: Run):
             uniform = 2 * jax.random.uniform(jax.random.key(seed), shape) if point.random else jnp.ones(shape)
             for i in range(0, len(q), size):
                 k = jnp.asarray(q[i : i + size])
-                channel = gc.cooling_channel(point.theta, point.g, Deltas, point.t * uniform, k, point.kappa)
+                times = point.t * uniform
+                if point.script:
+                    channel = script_channel(point.theta, point.g, Deltas, times.reshape(-1)[: point.L], k, point.kappa)
+                else:
+                    channel = gc.cooling_channel(point.theta, point.g, Deltas, times, k, point.kappa)
                 Gamma, decay = channel.steady_state(), channel.decay_rate()
                 # The error of the steady state is about the residual divided by the decay per repetition.
                 change = jnp.linalg.norm(channel(Gamma) - Gamma, axis=(-2, -1)) / -jnp.expm1(-decay)
                 first_pass.append(gc.energy(point.theta, k, channel(gc.highest_state(point.theta, k))))
                 steady.append(gc.energy(point.theta, k, Gamma))
-                rate.append(decay / (point.L * point.R))
+                rate.append(decay / (point.L if point.script else point.L * point.R))
                 residual.append(change)
         final, E, rate, residual = (
             np.concatenate(x).reshape(point.seeds, -1) for x in (first_pass, steady, rate, residual)
@@ -164,7 +196,7 @@ def collect(root: Path) -> None:
                 else:
                     e = a["E"][seed] / a["epsilon"] + 1
                     pairs.append(head | {"seed": seed, "e_N8": f"{e[0]:.6g}", "e_N4": f"{e[1]:.6g}"} | state)
-            if figure in ("3", "3-scripts", "4", "7", "8", "11", "11-scripts", "12"):
+            if figure in ("3", "3-scripts", "4", "7", "8", "11", "11-scripts", "12", "12-scripts"):
                 pad = np.full((20 - point.seeds, len(a["q"])), np.nan)
                 fields = {x: (("run", "seed", "k"), np.concatenate([a[x], pad])[None].astype(np.float32))
                           for x in ("E", "alpha", "E_first_pass")}
