@@ -43,12 +43,12 @@ notes:
     note: Meaning of "exact" in Fig. 10
     refs: [fig10]
     body: |-
-      The caption calls the circles of [Fig. 10][fig10] an exact optimization over $t$. Where many frequencies are used, they agree within $0.003$ in $\log_{10}e$ with the optimum of the approximate rates (Lorentzian lines, Eq. 56), and the full channel gives values that are about $0.017$ lower. Where one frequency is used, the approximate rates differ from the circles by $0.08$ to $0.09$, and the full channel agrees within $0.013$. Neither calculation explains all circles. The caption also exchanges two colors: the green line is $\propto\kappa^{2/3}$ and the orange line $\propto\kappa^{1/3}$.
+      The caption calls the circles of [Fig. 10][fig10] an exact optimization over $t$. Where many frequencies are used, they agree within $0.003$ in $\log_{10}e$ with the optimum of the approximate rates (Lorentzian lines, Eq. 56), and the full channel gives values that are about $0.017$ lower. Where one frequency is used, the approximate rates differ from the circles by $0.07$ to $0.09$, and the full channel agrees within $0.013$. Neither calculation explains all circles. The caption also exchanges two colors: the green line is $\propto\kappa^{2/3}$ and the orange line $\propto\kappa^{1/3}$.
 
 methods:
   - name: Molpeceres, Lu, Cirac & Kraus (2026) · Method and code
     settings: |-
-      A cycle with fixed time and frequency maps the covariance matrix as $\Gamma\mapsto X\Gamma X^\dagger+Y$. The average over random cycles is again a linear map of $\Gamma$, although the averaged state is not Gaussian. The time average is exact, and the sum over frequencies is finite. The fixed point of this map, from a direct linear solve, gives the mean energy without sampling. For the total time, the steady state is required to hold the target number of excitations within 1%. Bands show the range of 20 random sequences where they were calculated, each repeated to its steady state.
+      A cycle with fixed time and frequency maps the covariance matrix as $\Gamma\mapsto X\Gamma X^\dagger+Y$. The average over random cycles is again a linear map of $\Gamma$, although the averaged state is not Gaussian. The time average is exact, and the sum over frequencies is finite. The fixed point of this map, from a direct linear solve, gives the mean energy without sampling. For the total time, the steady state is required to hold the target number of excitations within 1%. Bands show the range of 20 random sequences where they were calculated, each repeated to its steady state. Counts of points within the range widen it by $10^{-3}$ of the span of the published curve.
 
       The published points come from the vector graphics of the arXiv source. A test compares the averaged map with a quadrature over the cycle time.
     modules: |-
@@ -95,7 +95,7 @@ results:
         image: molpeceres_2026_randomized_cooling/fig4_optimal_energy.webp
         alt: Calculated optimal cooling energy with the published cooling points
       result: |-
-        The energy grows as $\kappa^{1/3}$ at weak noise, as in the paper. The published points lie below the mean in $\log_{10}e$, by a median of $0.10$ to $0.13$ per panel. The difference grows from about $0.09$ at weak noise to $0.33$ at strong noise. A minimum over $t$ of single random runs would lie below the minimum of the mean, but we have not tested whether this explains the offset.
+        The energy grows as $\kappa^{1/3}$ at weak noise, as in the paper. The published points lie below the mean in $\log_{10}e$, by a median of $0.10$ to $0.13$ per panel. The difference grows from about $0.1$ at weak noise to about $0.2$ at strong noise on average, with single points between $0.03$ and $0.33$. A minimum over $t$ of single random runs would lie below the minimum of the mean, but we have not tested whether this explains the offset.
 
   - section: Fig. 8 · Spacing of the frequencies
 
@@ -129,7 +129,7 @@ results:
         image: molpeceres_2026_randomized_cooling/fig9_noise.webp
         alt: Calculated relative energy against noise with the published points
       result: |-
-        In panels (b) and (c), 53 and 62 of the 64 published points lie within the range of 20 random sequences. In panel (a) only 17 of 64 do. There the calculation lies above the published points, by a median of $0.002$ to $0.05$ in $\log_{10}e$, and the cause is not known. The energies follow the analytical curve for $gt\lesssim0.5$ and $\kappa/g^2\gtrsim1$. At weaker noise or stronger coupling they lie above it. The couplings read from the published abscissae are $10^{-2.5}$, $10^{-2.3}$, $10^{-1.9}$ and $10^{-1.6}$, which the caption rounds.
+        In panels (b) and (c), 53 and 62 of the 64 published points lie within the range of 20 random sequences. In panel (a) only 17 of 64 do. There the calculation lies above the published points, by a median of $0.002$ to $0.05$ in $\log_{10}e$, and the cause is not known. The energies follow the analytical curve for $gt\lesssim0.5$ and $\kappa/g^2\gtrsim1$. At weaker noise or stronger coupling they are mostly above it. The couplings read from the published abscissae are $10^{-2.5}$, $10^{-2.3}$, $10^{-1.9}$ and $10^{-1.6}$, which the caption rounds.
 
   - section: Fig. 10 · From one frequency to many
 

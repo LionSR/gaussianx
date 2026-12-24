@@ -7,7 +7,8 @@ point is computed for several independent draws, whose spread shows what a singl
 
 The frequencies are used in turn with increasing $k_r$, so that each sweep runs from the top of the band to the
 bottom. The grids `3-scripts`, `11-scripts` and `12-scripts` use the settings in the authors' scripts, which differ from
-the captions or the text.
+the captions or the text. `10a-scripts` and `11-coupling` test two more of these settings, the number of cycles in
+Fig. 10 and the coupling in Fig. 11.
 
 Run from the repository root::
 
@@ -40,7 +41,7 @@ BLOCKS = 200_000
 class Point(Config):
     """One protocol. `modes="pair"` keeps only the momenta N/8 and N/4.
 
-    `script=True` is the protocol in the authors' scripts for Fig. 12: `L` is the total number of cycles, so that the
+    `script=True` is the protocol in the authors' scripts for Figs. 10 and 12: `L` is the total number of cycles, so that the
     last sweep can be incomplete, and the noise acts on the chain before each cycle but not on the bath.
     """
 
@@ -93,12 +94,18 @@ def grid() -> dict[str, list[Point]]:
             for g, t in ((1e-2, 10.0), (1e-2, 20.0), (1e-3, 20.0), (1e-3, 50.0), (1e-3, 200.0))
             for N in range(100, 5000, 200)
         ],
+        "10a-scripts": [
+            Point(g=g, t=t, N=N, R=N // 5, L=max(100, N // 5), seeds=4, script=True)
+            for g, t in ((1e-2, 10.0), (1e-2, 20.0), (1e-3, 20.0), (1e-3, 50.0), (1e-3, 200.0))
+            for N in (300, 900, 1900)
+        ],
         "10b": [
             Point(g=g, t=0.025 / g, N=N, R=N // 5, modes="pair", seeds=3)
             for g in (1e-2, 5e-3, 1e-3) for N in range(100, 100_101, 5000)
         ],
         "11": [Point(**single, kappa=x * 1e-8) for x in (0.0, 0.03, 0.1, 0.3, 1.0)],
         "11-scripts": [Point(g=1e-4, t=50.0, kappa=x * 1e-8) for x in (0.0, 0.1, 0.3, 1.0)],
+        "11-coupling": [Point(g=1e-2, t=50.0, kappa=x * 1e-4) for x in (0.0, 0.1, 0.3, 1.0)],
         "12": [Point(g=g, t=t, R=R, kappa=kappa) for g, t, kappa in noisy for R in (1, 11, 21)],
         "12-scripts": [Point(g=g, t=t, R=R, kappa=kappa, script=True) for g, t, kappa in noisy for R in (1, 11, 21)],
     }

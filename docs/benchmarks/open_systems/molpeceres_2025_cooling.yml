@@ -2,7 +2,7 @@ title: Cooling a fermion chain with a bath that is reset
 illustration: bath-cooling
 label: Multifrequency cooling
 order: 286
-scope_note: The comparison covers cooling at weak interaction (Sec. V, Figs. 3–12). Variational optimization in Sec. VI and its appendices (Figs. 13–23) and dissipative state preparation (Fig. 2) are not calculated. Figs. 3 and 11 use the settings of the authors' scripts, which differ from the captions.
+scope_note: The comparison covers cooling at weak interaction (Sec. V, Figs. 3–12). Variational optimization in Sec. VI and its appendices (Figs. 13–23) and dissipative state preparation (Fig. 2) are not calculated. Figs. 3, 11 and 12 use settings of the authors' scripts that differ from the captions or the text.
 
 intro: |-
   The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes.
@@ -44,8 +44,8 @@ citation: |-
 
 notes:
   - id: note-settings-in-the-scripts
-    note: Settings of Figs. 3 and 11
-    refs: [fig3, fig11]
+    note: Settings of Figs. 3, 10 and 11
+    refs: [fig3, fig10, fig11]
     body: |-
       The authors' scripts contain settings that differ from two captions, and the published curves agree with the scripts.
 
@@ -54,7 +54,9 @@ notes:
       | [Fig. 3][fig3] | $t=10$ | $t=20$ |
       | [Fig. 11][fig11] | $t=20$, $g=10^{-4}$, five values of $\kappa/g^2$ for four curves | $t=50$, $g=10^{-2}$, $\kappa/g^2=0$, $0.1$, $0.3$, $1$ |
 
-      At $t=10$ the curves of Fig. 3 differ from the published ones by up to $2.55$, at $t=20$ by at most $2.2\times10^{-4}$. For Fig. 11 the calculation uses $t=50$ and keeps $g=10^{-4}$. At fixed $\kappa/g^2$ the total energy changes by at most $0.004$ between the two couplings (one draw).
+      At $t=10$ the curves of Fig. 3 differ from the published ones by up to $2.55$, at $t=20$ by at most $2.2\times10^{-4}$. For Fig. 11 the calculation uses $t=50$ and keeps $g=10^{-4}$. At fixed $\kappa/g^2$ the median total energy of 20 draws differs by at most $0.0042$ between the two couplings (rows `11-scripts` and `11-coupling` of `totals.csv`).
+
+      The scripts for [Fig. 10][fig10] run $\max(100,R)$ cycles in total, while the calculation uses 100 sweeps of $R$ cycles. At 15 points of Fig. 10(a) the medians of the two protocols differ by at most $0.002$ in $e$ (rows `10a-scripts`). The relative difference is largest for $g=10^{-3}$, $t=200$, $N=300$, with $0.0016$ against $0.0011$ and a published value of $0.0013$. Fig. 10(b) was not tested, and we have no script for [Fig. 9][fig9].
   - id: note-cooling-rates
     note: Three normalizations of the cooling rate
     refs: [fig6(d-f), fig7(b), fig8(b), fig8(d), fig11(c)]
@@ -64,7 +66,7 @@ notes:
     note: Cycles and noise in Fig. 12
     refs: [fig12]
     body: |-
-      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol, with which the largest median difference of a curve is $0.041$.
+      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol. Per curve, 6 to 10 of the 10 published points then lie within the range of the draws, and the median absolute difference is at most $0.037$, except for $R=11$ in panel (i). There it is $0.11$, the largest difference is $0.35$, and 7 of 10 points lie within the range.
 
       With 100 complete sweeps and noise on both legs, as in the text, the published energies at $g=0.1$ and $\kappa=3\times10^{-3}$ are lower than ours by a median of $0.11$ for $R=11$ and $0.28$ for $R=21$. Without noise the difference is $0.084$ for $R=21$. `summary.csv` lists both protocols.
   - id: note-captions-of-figs-9-and-10
@@ -76,9 +78,9 @@ notes:
 methods:
   - name: Molpeceres, Lu, Cirac & Kraus (2025) · Method and code
     settings: |-
-      A quadratic Hamiltonian and linear jump operators map a fermionic Gaussian state to a Gaussian state ([Bravyi and König](https://arxiv.org/abs/1112.2184)). For the covariance matrix $\Gamma=\langle CC^\dagger\rangle$ a cycle is $\Gamma\mapsto X\Gamma X^\dagger+Y$. The ladder is a lattice with two sites per cell, so each momentum has a $4\times4$ block for the evolution and a $2\times2$ block for the chain after the reset. The code composes all $LR$ cycles without expansion in $g$, then solves for the fixed point and the decay rate.
+      A quadratic Hamiltonian and linear jump operators map a fermionic Gaussian state to a Gaussian state ([Bravyi and König](https://arxiv.org/abs/1112.2184)). For the covariance matrix $\Gamma=\langle CC^\dagger\rangle$ a cycle is $\Gamma\mapsto X\Gamma X^\dagger+Y$. The ladder is a lattice with two sites per cell, so each momentum has a $4\times4$ block for the evolution and a $2\times2$ block for the chain after the reset. The code composes all $LR$ cycles (100 cycles in total for Fig. 12) without expansion in $g$, then solves for the fixed point and the decay rate.
 
-      The settings were checked against the authors' scripts. The random times of the figures are not used. Each point is repeated for several draws (20 for 200 sites, 5 for Fig. 9, 2 for Fig. 10(a), 3 for Fig. 10(b)). The figures use the panels and axes of the paper. Solid lines are the median of the draws, bands their full range, dashed lines the approximate analytical rates (Eqs. 44, 45 and 52) and open symbols the published points. With few draws this range is not a confidence interval.
+      The settings were checked against the authors' scripts. The random times of the figures are not used. Each point is repeated for several draws (20 for 200 sites, 5 for Fig. 9, 2 for Fig. 10(a), 3 for Fig. 10(b)). The figures use the panels and axes of the paper. Solid lines are the median of the draws, bands their full range, dashed lines the approximate analytical rates (Eqs. 44, 45 and 52) and open symbols the published points. All counts of points within the range widen it by $10^{-3}$ of the span of the published curve, the resolution of the figures. With few draws this range is not a confidence interval.
 
       Published values come from the vector graphics of the arXiv source. A test compares the channel with the Fock-space master equation, and another compares the momentum blocks with the real-space ladder.
     modules: |-
@@ -158,7 +160,7 @@ results:
         image: molpeceres_2025_cooling/fig4_7_8_frequencies.webp
         alt: Calculated energies and cooling rates with the published points
       result: |-
-        Random times remove the heating peaks. The published relative energies lie within the range of our 20 draws, widened by $10^{-3}$ of the span of the published curve for the resolution of the figure, for 92 of 97 modes with one frequency, 90 of 99 with three, and 87 and 95 of 99 with nine. The median ratio of calculated to published values is between $0.995$ and $1.05$. The rates agree after multiplication by $R$ (see the differences below).
+        Random times remove the heating peaks. The published relative energies lie within the range of our 20 draws for 92 of 97 modes with one frequency, 90 of 99 with three, and 87 and 95 of 99 with nine. The median ratio of calculated to published values is between $0.995$ and $1.05$. The rates agree after multiplication by $R$ (see the differences below).
 
   - section: Figs. 5 and 6 · Scan of the Hamiltonian
 

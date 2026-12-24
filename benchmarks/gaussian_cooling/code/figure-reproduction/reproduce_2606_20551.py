@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from gaussianx.dynamics import record_steps
 from gaussianx.experiment import Config, Run, run_cli, sweep, write_rows
 from gaussianx.gaussian.lindblad import MeanChannel
 from gaussianx.models import gaussian_cooling as gc
@@ -123,17 +124,31 @@ def relative(theta, q, Gamma):
     return gc.energy(theta, q, Gamma) / gc.dispersion(theta, q) + 1
 
 
+def padded(Deltas):
+    """Frequencies extended to a power of two, which keeps the number of compiled shapes small, and their weights."""
+    R = len(Deltas)
+    unused = 2 ** int(np.ceil(np.log2(R))) - R
+    return jnp.asarray(np.pad(Deltas, (0, unused), mode="edge")), jnp.asarray(np.pad(np.full(R, 1 / R), (0, unused)))
+
+
 @jax.jit
-def mean_energies(theta, g, Deltas, t, q, kappas):
-    """Relative energy (noise, mode) of the mean steady state."""
-    return jax.vmap(lambda kappa: relative(theta, q, gc.mean_cycle(theta, g, Deltas, t, q, kappa).steady_state()))(kappas)
+def mean_energies(theta, g, Deltas, weights, t, q, kappas):
+    """Relative energy (noise, mode) of the mean steady state, with the probability `weights` of each frequency."""
+
+    def one(kappa):
+        cycles = jax.vmap(lambda Delta: gc.mean_cycle(theta, g, Delta[None], t, q, kappa))(Deltas)
+        mean = jax.tree.map(lambda x: jnp.tensordot(weights, x, 1), cycles)
+        return relative(theta, q, mean.steady_state())
+
+    return jax.vmap(one)(kappas)
 
 
-def rate_energies(theta, g, Deltas, t, q, kappas):
+@jax.jit
+def rate_energies(theta, g, Deltas, weights, t, q, kappas):
     """The same at weak coupling, from the Lorentzian rates of Eq. 56 and the noise of Eq. 23."""
     eps = gc.dispersion(theta, q)
-    cooling = jnp.mean(2 * g**2 / ((Deltas - eps[:, None]) ** 2 + 1.5 / t**2), -1)
-    heating = jnp.mean(2 * g**2 / ((Deltas + eps[:, None]) ** 2 + 1.5 / t**2), -1)
+    cooling = (2 * g**2 / ((Deltas - eps[:, None]) ** 2 + 1.5 / t**2)) @ weights
+    heating = (2 * g**2 / ((Deltas + eps[:, None]) ** 2 + 1.5 / t**2)) @ weights
     noise = kappas[:, None] * t
     return 2 * (heating + noise) / (cooling + heating + 2 * noise)
 
@@ -151,16 +166,14 @@ def sequence_energies(theta, g, Deltas, t, q, kappas, seeds, cycles, stream=0):
     R = len(Deltas)
     rng = np.random.default_rng((stream, R))
     shape = (seeds, 1, 2 ** int(np.ceil(np.log2(cycles))))
-    # Unused entries at the end keep the number of compiled shapes small.
-    padded = np.concatenate([Deltas, np.full(2 ** int(np.ceil(np.log2(R))) - R, Deltas[-1])])
-    return np.asarray(_sequences(theta, g, jnp.asarray(padded), jnp.asarray(q), kappas,
+    return np.asarray(_sequences(theta, g, padded(Deltas)[0], jnp.asarray(q), kappas,
                                  jnp.asarray(2 * t * rng.random(shape)), jnp.asarray(rng.integers(0, R, shape))))
 
 
 def noise_curve(c: Curve):
     q, kappas = momenta(c.N), jnp.asarray(c.kappas)
     Deltas = equidistant(c.theta, c.window, number_of_frequencies(band_width(c.theta, c.window), c.t))
-    mean = total(c.theta, q, mean_energies(c.theta, c.g, jnp.asarray(Deltas), c.t, jnp.asarray(q), kappas))
+    mean = total(c.theta, q, mean_energies(c.theta, c.g, *padded(Deltas), c.t, jnp.asarray(q), kappas))
     draws = total(c.theta, q, sequence_energies(c.theta, c.g, Deltas, c.t, q, kappas, c.seeds, 4000))
     return {"x": np.log10(np.asarray(c.kappas) / c.g**2), "mean": mean, "draws": draws}
 
@@ -174,7 +187,7 @@ def spacing_curve(c: Curve):
     spacing = x * np.sqrt(3 / 2) / c.t
     counts = np.floor((high - low) / spacing).astype(int) + 1
     sets = [(low + high) / 2 + d * (np.arange(R) - (R - 1) / 2) for d, R in zip(spacing, counts)]
-    mean = [total(c.theta, q, mean_energies(c.theta, c.g, jnp.asarray(D), c.t, q, kappas))[0] for D in sets]
+    mean = [total(c.theta, q, mean_energies(c.theta, c.g, *padded(D), c.t, q, kappas))[0] for D in sets]
     draws = [total(c.theta, q, sequence_energies(c.theta, c.g, D, c.t, q, kappas, c.seeds, 16000))[0] for D in sets]
     return {"x": x, "R": counts, "mean": np.array(mean), "draws": np.array(draws)}
 
@@ -188,8 +201,8 @@ def optimum_curve(c: Curve):
     for i, t in enumerate(ts):
         Deltas = equidistant(c.theta, c.window, number_of_frequencies(width, t))
         g = ETA / t
-        mean.append(total(c.theta, q, mean_energies(c.theta, g, jnp.asarray(Deltas), t, jnp.asarray(q), kappas)))
-        rates.append(total(c.theta, q, rate_energies(c.theta, g, jnp.asarray(Deltas), t, jnp.asarray(q), kappas)))
+        mean.append(total(c.theta, q, mean_energies(c.theta, g, *padded(Deltas), t, jnp.asarray(q), kappas)))
+        rates.append(total(c.theta, q, rate_energies(c.theta, g, *padded(Deltas), t, jnp.asarray(q), kappas)))
         if c.seeds:
             draws.append(total(c.theta, q, sequence_energies(c.theta, g, Deltas, t, q, kappas, c.seeds, max(64, 20 * t), i)))
     mean, rates = np.array(mean), np.array(rates)
@@ -201,8 +214,8 @@ def optimum_curve(c: Curve):
 
 def chunked_cycle(theta, g, Deltas, t, q) -> MeanChannel:
     n = max(1, BLOCKS // len(Deltas))
-    padded = np.concatenate([q, np.zeros(-len(q) % n)])
-    parts = [gc.mean_cycle(theta, g, jnp.asarray(Deltas), t, jnp.asarray(padded[i : i + n])) for i in range(0, len(padded), n)]
+    filled = np.concatenate([q, np.zeros(-len(q) % n)])
+    parts = [gc.mean_cycle(theta, g, jnp.asarray(Deltas), t, jnp.asarray(filled[i : i + n])) for i in range(0, len(filled), n)]
     return MeanChannel(*(jnp.concatenate(x)[: len(q)] for x in zip(*parts)))
 
 
@@ -211,10 +224,11 @@ def mean_sweep(theta, g, Deltas, t, q) -> MeanChannel:
     """Mean of one sweep that uses the frequencies in turn, each for a random time."""
 
     def step(done, Delta):
-        return done.then(gc.mean_cycle(theta, g, Delta[None], t, q)), None
+        return done.then(gc.mean_cycle(theta, g, Delta[None], t, q))
 
     eye = jnp.broadcast_to(jnp.eye(4, dtype=complex), (len(q), 4, 4))
-    return jax.lax.scan(step, MeanChannel(eye, jnp.zeros((len(q), 2, 2), dtype=complex)), Deltas)[0]
+    identity = MeanChannel(eye, jnp.zeros((len(q), 2, 2), dtype=complex))
+    return record_steps(step, identity, Deltas[None], lambda _: ())[0]
 
 
 def energy_at_size(c: Curve):
