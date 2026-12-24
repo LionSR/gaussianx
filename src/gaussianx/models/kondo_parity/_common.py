@@ -6,7 +6,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ...gaussian import fermion_twist
+from ...gaussian import fermion_twist, fermions
+from ...vqs import FermionGaussian, SlaterKet
 
 
 class SpinCorrelations(NamedTuple):
@@ -18,15 +19,68 @@ class SpinCorrelations(NamedTuple):
     chi: Array
     sum_chi: Array
 
+    @classmethod
+    def from_components(
+        cls, chi_x: Array, chi_y: Array, chi_z: Array, *, weights: float | Array = 1.0
+    ) -> "SpinCorrelations":
+        """Add the total and its sum over the lattice, where entry $l$ stands for `weights[l]` sites."""
+        chi = chi_x + chi_y + chi_z
+        return cls(chi_x, chi_y, chi_z, chi, jnp.sum(weights * chi))
 
-class LeadProfiles(NamedTuple):
-    r"""Site-resolved density $n_j$, spin magnetization $s_j^z$, lead occupations $(N_L, N_R)$, and bond currents."""
 
-    n_site: Array
-    sz_site: Array
-    N_left: Array
-    N_right: Array
-    bond_current: Array
+class _BathMoments(NamedTuple):
+    r"""Density matrix $\langle c_a^\dagger c_b \rangle$ and covariance of a bath state. A `normal` state has no pairing."""
+
+    rho: Array
+    Gamma_f: Array
+    normal: bool
+
+
+def _bath_moments(state: FermionGaussian | SlaterKet | _BathMoments) -> _BathMoments:
+    """Second moments of `state`, or `state` itself if it holds them already.
+
+    An energy with several terms forms them once, because every use of the orbitals of a Slater state
+    adds a matrix product to the gradient.
+    """
+    if isinstance(state, _BathMoments):
+        return state
+    if isinstance(state, SlaterKet):
+        rho = (state.orbitals @ state.orbitals.conj().mT).mT
+        return _BathMoments(rho, fermions.normal_covariance(rho), True)
+    n = state.Gamma_f.shape[-1] // 2
+    return _BathMoments(state.Gamma_f[n:, n:], state.Gamma_f, False)
+
+
+def _exchange_correlations(plain: Array, twisted: Array, sign: Array) -> Array:
+    r"""$\chi^\gamma_{\alpha\beta} = \frac{1}{4}\langle \sigma^\gamma_{\mathrm{imp}}\, b_\alpha^\dagger \sigma^\gamma b_\beta \rangle$ of a decoupled impurity, with $\gamma = x, y, z$ on the first axis.
+
+    The decoupling turns $\sigma^x_{\mathrm{imp}}$ into the conserved `sign` and leaves the bath parity $P$
+    in the other two components. `plain` and `twisted` hold $\langle b_a^\dagger b_b \rangle$ and
+    $\langle P\, b_a^\dagger b_b \rangle$ for the orbitals $(b_\downarrow, b_\uparrow)$.
+    """
+    r = plain.shape[-1] // 2
+    chi_x = sign * (plain[r:, :r] + plain[:r, r:])
+    chi_y = twisted[:r, r:] - twisted[r:, :r]
+    chi_z = sign * (twisted[r:, r:] - twisted[:r, :r])
+    return 0.25 * jnp.stack([chi_x, chi_y, chi_z])
+
+
+def _site_moments(Gamma_f: Array) -> tuple[Array, Array, Array, Array]:
+    r"""$\langle n_\downarrow \rangle$, $\langle n_\uparrow \rangle$, $\langle c_\uparrow^\dagger c_\downarrow \rangle$ and $\langle c_\uparrow^\dagger c_\downarrow^\dagger \rangle$ of every site."""
+    m = Gamma_f.shape[-1] // 4
+    rho = Gamma_f[2 * m :, 2 * m :]
+    blocks = (rho[:m, :m], rho[m:, m:], rho[m:, :m], Gamma_f[3 * m :, :m])
+    return tuple(jnp.diagonal(x) for x in blocks)
+
+
+def _double_occupancy(
+    n_dn: Array, n_up: Array, exchange: Array, pair: Array, *, pairing_only: bool
+) -> Array:
+    r"""$\langle n_\uparrow n_\downarrow \rangle$ of every site from its `_site_moments`, or only the pairing term of Wick's rule."""
+    pairing = pair.real**2 + pair.imag**2
+    if pairing_only:
+        return pairing
+    return n_up * n_dn - (exchange.real**2 + exchange.imag**2) + pairing
 
 
 def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
@@ -56,63 +110,17 @@ def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
 
 
 @jax.jit
-def _eval_g4_l4_block(M: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
-    r"""Compiled $O(n^3)$ block-off-diagonal determinant evaluator for Anderson spectral term 4."""
-
-    def _one(sign_t: float, t_val: Array) -> Array:
-        alpha = sign_t * e_vec * t_val
-        exp_ia = jnp.exp(1j * alpha)
-        u = 0.5 * (1.0 + exp_ia)
-        v = 0.5 * (1.0 - exp_ia)
-        K = jnp.diag(u) - v[:, None] * M
-        return jnp.linalg.det(K)
-
-    g4_v = jax.vmap(lambda tv: _one(-1.0, tv))(times)
-    l4_v = jax.vmap(lambda tv: _one(+1.0, tv))(times)
-    return g4_v, l4_v
+def _mode_evolution_expect(Gamma_m: Array, energies: Array, times: Array) -> Array:
+    r"""$\langle \exp(-i t \sum_k \varepsilon_k n_k) \rangle_G$ at every time, from Pfaffians."""
+    return jax.vmap(lambda t: fermion_twist.fermion_twisted_expect(Gamma_m, -t * energies))(times)
 
 
 @jax.jit
-def _eval_g4_l4_gen(Gm_r: Array, e_vec: Array, times: Array) -> tuple[Array, Array]:
-    """Compiled general root-free Pfaffian evaluator for Anderson spectral term 4."""
-    g4_v = jax.vmap(
-        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, -e_vec * tv, is_majorana=True)
-    )(times)
-    l4_v = jax.vmap(
-        lambda tv: fermion_twist.fermion_twisted_expect(Gm_r, +e_vec * tv, is_majorana=True)
-    )(times)
-    return g4_v, l4_v
+def _mode_evolution_expect_block(M: Array, energies: Array, times: Array) -> Array:
+    r"""`_mode_evolution_expect` from determinants, if the Majorana covariance is $(0, M; -M^{\mathsf{T}}, 0)$."""
 
+    def expect(t: Array) -> Array:
+        phase = jnp.exp(-1j * t * energies)
+        return jnp.linalg.det(0.5 * (jnp.diag(1.0 + phase) - (1.0 - phase)[:, None] * M))
 
-def _bath_spin_squared(Gamma_f: Array) -> Array:
-    r"""Exact Gaussian Wick expectation $\langle \mathbf{S}_{\mathrm{bath}}^2 \rangle = \frac{1}{4}\sum_{\gamma \in \{x,y,z\}} \langle (\sum_j \sigma_j^\gamma)^2 \rangle$.
-
-    Valid for arbitrary pure or thermal paired `Gamma_f` in gaussianx $(\downarrow, \uparrow)$ ordering.
-    """
-    n_modes = Gamma_f.shape[-1] // 2
-    L = n_modes // 2
-    rho = Gamma_f[n_modes:, n_modes:]
-    G11 = Gamma_f[:n_modes, :n_modes]
-    G12 = Gamma_f[:n_modes, n_modes:]
-    G21 = Gamma_f[n_modes:, :n_modes]
-
-    def _op_sq(A: Array) -> Array:
-        # Wick expansion of <(c† A c)^2>: disconnected + normal exchange + anomalous pairing.
-        m1 = jnp.sum(A * rho)
-        # Normal exchange: sum_{a,b,c,d} A_{ab} G11_{bc} A_{cd} rho_{ad} = sum((A @ G11) * (rho @ A^T)).
-        t2 = jnp.sum((A @ G11) * (rho @ A.T))
-        # Anomalous pairing: -sum_{a,b,c,d} A_{ab} A_{cd} G21_{ac} G12_{bd} = -sum((A^T @ G21) * (G12 @ A^T)).
-        t3 = -jnp.sum((A.T @ G21) * (G12 @ A.T))
-        return m1 * m1 + t2 + t3
-
-    dtype = jnp.result_type(Gamma_f, 1j)
-    eye = jnp.eye(L, dtype=dtype)
-    zero = jnp.zeros((L, L), dtype=dtype)
-    # In gaussianx (dn, up) ordering:
-    #   sigma^x = [[0, I], [I, 0]]
-    #   sigma^y = [[0, iI], [-iI, 0]]  (c_dn† (i) c_up + c_up† (-i) c_dn)
-    #   sigma^z = [[-I, 0], [0, I]]
-    Ax = jnp.block([[zero, eye], [eye, zero]])
-    Ay = jnp.block([[zero, 1j * eye], [-1j * eye, zero]])
-    Az = jnp.block([[-eye, zero], [zero, eye]])
-    return 0.25 * jnp.real(_op_sq(Ax) + _op_sq(Ay) + _op_sq(Az))
+    return jax.vmap(expect)(times)

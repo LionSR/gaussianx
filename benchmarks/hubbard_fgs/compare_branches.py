@@ -18,7 +18,6 @@ import pandas as pd
 
 from gaussianx import solvers
 from gaussianx.experiment import write_rows
-from gaussianx.gaussian import fermions
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import hubbard_fgs as hf
 from gaussianx.operator import Hubbard
@@ -290,7 +289,6 @@ def conical_states():
         )
         att = hf.partial_particle_hole_state(rep, shape)
         obs = hf.hubbard_fgs_observables(att, T, -g)
-        _, cov = fermions.density_correlations(att.Gamma_f)
         signs = jnp.repeat(jnp.array([1.0, -1.0]), V)
         return dict(
             U=-g,
@@ -309,8 +307,8 @@ def conical_states():
             repulsive_shifted=(rep.expect(H) - g * n) / V,
             rho_up=obs.rho_up,
             rho_dn=obs.rho_dn,
-            var_sum=cov.sum(),
-            var_difference=signs @ cov @ signs,
+            var_sum=att.number_variance(),
+            var_difference=att.number_variance(signs),
         )
 
     rows = pd.DataFrame(

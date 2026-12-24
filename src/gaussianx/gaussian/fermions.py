@@ -17,6 +17,7 @@ from jax.scipy.special import xlogy
 
 from .. import dynamics
 from ..geometry.manifolds import cayley_unitary
+from ..geometry.tangent import eigh
 
 
 def slater_norm_step(energy_and_field, state, dt):
@@ -82,6 +83,19 @@ def nambu_covariance(Gamma_m: Array) -> Array:
     return 0.5 * jnp.eye(Gamma_m.shape[-1], dtype=Gamma_m.dtype) - 0.25j * rotated
 
 
+def nambu_hamiltonian(h: Array, D: Array | None = None) -> Array:
+    r"""Return $h_f$ of $H = \frac{1}{2} C^\dagger h_f C$ from a Hermitian $h$ and an antisymmetric pairing matrix $D$.
+
+    $$
+    h_f = \begin{pmatrix} h & D \\ D^\dagger & -h^{\mathsf{T}} \end{pmatrix}, \qquad
+    H = \sum_{ij} h_{ij} c_i^\dagger c_j - \frac{1}{2}\mathrm{tr}\,h
+    + \frac{1}{2} \sum_{ij} \left(D_{ij} c_i^\dagger c_j^\dagger + \mathrm{h.c.}\right).
+    $$
+    """
+    D = jnp.zeros_like(h) if D is None else D
+    return jnp.block([[h, D], [D.conj().mT, -h.mT]])
+
+
 def normal_covariance(C: Array) -> Array:
     r"""Return $\Gamma_f$ without anomalous blocks from $C_{ij} = \langle c_i^\dagger c_j \rangle_G$."""
     I = jnp.eye(C.shape[-1], dtype=C.dtype)
@@ -138,7 +152,7 @@ def majorana_interleaved_to_blocked(G: Array) -> Array:
 
 def thermal_covariance(Omega_f: Array) -> Array:
     r"""Return $\Gamma_f = (I + e^{-\Omega_f})^{-1}$ for a dimensionless Nambu generator (SM9)."""
-    E_f, U = jnp.linalg.eigh(Omega_f)
+    E_f, U = eigh(Omega_f)
     return (U * nn.sigmoid(E_f)[..., None, :]) @ U.conj().mT
 
 
@@ -165,11 +179,11 @@ def _hermitian(A: Array) -> Array:
 
 
 def _round_to_unit_interval(p: Array) -> Array:
-    # Only roundoff-scale excursions past 0 or 1 count as a pure mode.
+    # The calculation behind a covariance adds rounding errors to those of its eigenvalues, so excursions
+    # past 0 or 1 count as a pure mode up to the square root of the precision.
     # Larger ones reach the logarithm and expose an invalid state.
-    tol = p.shape[-1] * jnp.finfo(p.dtype).eps
-    p = jnp.where((p < 0) & (p >= -tol), 0, p)
-    return jnp.where((p > 1) & (p <= 1 + tol), 1, p)
+    tol = jnp.sqrt(jnp.finfo(p.dtype).eps)
+    return jnp.where((p >= -tol) & (p <= 1 + tol), jnp.clip(p, 0, 1), p)
 
 
 @jax.custom_jvp
@@ -179,13 +193,14 @@ def entropy(Gamma_f: Array) -> Array:
     For a Nambu covariance this is the entropy of the Gaussian state; a Majorana
     covariance enters as `entropy(nambu_covariance(Gamma_m))`. For a density
     matrix $\rho$ it is the von Neumann entropy (`fock.vn_entropy`). Eigenvalues
-    of the Hermitian part within roundoff of $[0, 1]$ are moved onto it; larger
+    of the Hermitian part that leave $[0, 1]$ by at most the square root of the precision
+    ($1.5 \times 10^{-8}$ in double precision) are moved onto it; larger
     excursions give NaN, so an invalid state is not repaired. The derivative
     $dS = -\mathrm{tr}\big(d\Gamma_f\,(\ln \Gamma_f + I)\big)$ contains no eigenvector
-    derivatives, so it stays finite at degenerate spectra. On eigenvalues within
-    roundoff of zero, where $\ln p$ diverges, it is replaced by $0$, so a pure state
-    has zero derivative along every trace-preserving direction (all directions of
-    a Nambu covariance or a normalized density matrix).
+    derivatives, so it stays finite at degenerate spectra. The diverging $\ln p$ is
+    replaced by $0$ for eigenvalues below $n$ times the precision, with $n$ the size of
+    the matrix, so a pure state has zero derivative along every trace-preserving
+    direction (all directions of a Nambu covariance or a normalized density matrix).
     """
     p = _round_to_unit_interval(jnp.linalg.eigvalsh(_hermitian(Gamma_f)))
     return -jnp.sum(xlogy(p, p), axis=-1)
@@ -404,49 +419,32 @@ def cayley_woodbury(
 ) -> Array:
     r"""Apply the exact Cayley propagator of $H = \mathrm{diag}(d_{\mathrm{stat}}) + W \mathrm{diag}(w) W^\dagger$ to $X$.
 
-    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) X_{\mathrm{new}} = (I - i\tfrac{\mathrm{d}t}{2} H) X$ in
-    $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury without dividing by `weights`, preserving
+    Solves $(I + i\tfrac{\mathrm{d}t}{2} H) Y = X$ in $O(N r^2 + r^3)$ via Sherman–Morrison–Woodbury
+    without dividing by `weights`. The result
+    $2 Y - X = (I + i\tfrac{\mathrm{d}t}{2} H)^{-1} (I - i\tfrac{\mathrm{d}t}{2} H) X$ preserves
     $X^\dagger X = I$ to machine precision for arbitrary stiffness in `d_stat` and `W`.
 
     Parameters
     ----------
     d_stat : Array
-        Real diagonal entries of shape `(N,)`.
+        Real diagonal entries of shape `(..., N)`. Leading axes are batch axes.
     W : Array
-        Low-rank factor matrix of shape `(N, r)`.
+        Low-rank factor matrix of shape `(..., N, r)`.
     weights : float or Array
-        Scalar or length-`r` real weight vector $w$.
+        Scalar or real weight vector $w$ of shape `(..., r)`.
     dt : float or Array
         Real time step $\mathrm{d}t$.
     X : Array
-        Input state matrix of shape `(N, k)` (or vector of shape `(N,)`).
+        Input state matrix of shape `(..., N, k)`.
     """
-    d_arr = jnp.asarray(d_stat)
-    W_arr = jnp.asarray(W)
-    X_arr = jnp.asarray(X)
-    is_1d = X_arr.ndim == 1
-    X_2d = X_arr[:, None] if is_1d else X_arr
-    cdtype = jnp.promote_types(
-        jnp.result_type(d_arr, W_arr, weights, dt, X_2d), jnp.complex64
-    )
-    rdtype = jnp.finfo(cdtype).dtype
-    half_dt = 0.5 * jnp.asarray(dt, dtype=rdtype)
-    inv_a = (1.0 / (1.0 + 1j * half_dt * d_arr)).astype(cdtype)
-    r = W_arr.shape[1]
-    if r == 0:
-        out = inv_a[:, None] * ((1.0 - 1j * half_dt * d_arr)[:, None] * X_2d)
-        return out[:, 0] if is_1d else out
-    w = jnp.broadcast_to(jnp.asarray(weights, dtype=rdtype), (r,))
-    c_vec = (1j * half_dt * w).astype(cdtype)
-    W_c = W_arr.astype(cdtype)
-    WX = W_c.conj().T @ X_2d
-    Y = (1.0 - 1j * half_dt * d_arr)[:, None] * X_2d - W_c @ (c_vec[:, None] * WX)
-    Z = inv_a[:, None] * Y
-    AW = inv_a[:, None] * W_c
-    M = jnp.eye(r, dtype=cdtype) + c_vec[:, None] * (W_c.conj().T @ AW)
-    sol = jnp.linalg.solve(M, c_vec[:, None] * (W_c.conj().T @ Z))
-    out = Z - AW @ sol
-    return out[:, 0] if is_1d else out
+    if X.ndim < 2:
+        raise ValueError(f"X must have the shape (..., N, k), got {X.shape}.")
+    resolvent = 1.0 / (1.0 + 0.5j * dt * d_stat[..., None])
+    Y, RW = resolvent * X, resolvent * W
+    w = 0.5j * dt * jnp.asarray(weights, dtype=jnp.result_type(d_stat, float))[..., None]
+    M = jnp.eye(W.shape[-1], dtype=RW.dtype) + w * (W.conj().mT @ RW)
+    Y = Y - RW @ jnp.linalg.solve(M, w * (W.conj().mT @ Y))
+    return 2.0 * Y - X
 
 
 def apply_paired_cayley_generator(
@@ -555,6 +553,7 @@ __all__ = [
     "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
+    "nambu_hamiltonian",
     "nambu_normal_form",
     "normal_cayley_step",
     "normal_covariance",

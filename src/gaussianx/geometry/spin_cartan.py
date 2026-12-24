@@ -20,7 +20,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..group.su2 import paulis, su2_to_so3
-from .tangent import masked_symmetric_solve, masked_symplectic_solve
+from .tangent import eigh, masked_symmetric_solve, masked_symplectic_solve
 
 _ZERO_TOL = 1e-13
 
@@ -39,7 +39,10 @@ def _interleave_1d(a: Array, b: Array) -> Array:
 
 
 def exp_su2(omega: Array) -> Array:
-    r"""Compute $\exp\!\bigl(-\tfrac{i}{2}\,\boldsymbol{\omega} \cdot \boldsymbol{\sigma}\bigr)$ for real $\boldsymbol{\omega}$ of shape `(..., 3)`, smooth and AD-safe at $\boldsymbol{\omega} = 0$."""
+    r"""Compute $\exp\!\bigl(-\tfrac{i}{2}\,\boldsymbol{\omega} \cdot \boldsymbol{\sigma}\bigr)$ for real $\boldsymbol{\omega}$, smooth and AD-safe at $\boldsymbol{\omega} = 0$.
+
+    `omega` has shape `(..., 3)`, or `(..., 2)` for $\omega_z = 0$.
+    """
     norm2 = jnp.sum(omega * omega, axis=-1)
     small = norm2 < 1e-12
     safe_norm = jnp.sqrt(jnp.where(small, 1.0, norm2))
@@ -48,7 +51,7 @@ def exp_su2(omega: Array) -> Array:
     s_over = jnp.where(small, 0.5 - norm2 / 48.0, jnp.sin(half) / safe_norm)
     ox = omega[..., 0] * s_over
     oy = omega[..., 1] * s_over
-    oz = omega[..., 2] * s_over
+    oz = omega[..., 2] * s_over if omega.shape[-1] == 3 else 0.0
     w00 = c - 1j * oz
     w01 = -1j * ox - oy
     w10 = -1j * ox + oy
@@ -56,6 +59,11 @@ def exp_su2(omega: Array) -> Array:
     return jnp.stack(
         [jnp.stack([w00, w01], axis=-1), jnp.stack([w10, w11], axis=-1)], axis=-2
     )
+
+
+def orthogonal_spinors(phi: Array) -> Array:
+    r"""Spinors $(-\beta^*, \alpha^*)$ orthogonal to $(\alpha, \beta)$, shape `(..., 2)`."""
+    return jnp.stack([-phi[..., 1].conj(), phi[..., 0].conj()], axis=-1)
 
 
 def safe_row_products(A: Array) -> tuple[Array, Array]:
@@ -526,8 +534,9 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         phase2 = jnp.where(abs_sp > 0.0, (s_plus / jnp.where(abs_sp > 0.0, abs_sp, 1.0)) ** 2, 0.0)
         diag1 = 2.0 * eta * jnp.sum(rho[None, :] * (C_hat.real**2 + C_hat.imag**2), axis=1)
         diag2 = 2.0 * eta * phase2 * jnp.sum(rho[None, :] * (C_hat**2), axis=1)
-        star_same_1 = star_same_1.at[idx, 0, idx, 0].set(diag1)
-        star_same_2 = star_same_2.at[idx, 0, idx, 0].set(diag2)
+        coincident = jnp.zeros((N, 3, N, 3), dtype=bool).at[idx, 0, idx, 0].set(True)
+        star_same_1 = jnp.where(coincident, diag1[:, None, None, None], star_same_1)
+        star_same_2 = jnp.where(coincident, diag2[:, None, None, None], star_same_2)
 
     # Handle (b) p != p': gather inc_vecs[m, r, inc_sites[n, s]] -> shape (N, 3, N, 3)
     # inc_vecs has shape (N, 3, N_q); indexing last axis with inc_sites (N, 3) gives (N, 3, N, 3)
@@ -843,7 +852,7 @@ def solve_presymplectic_cubic(
 
     # Eigendecompose R = Q Λ Qᵀ. Note R's eigenvalues are squared singular values of L D^{-1/2},
     # so threshold against rtol (not rtol^2 = 1e-24 < FP64 machine eps) to reject roundoff zeros
-    lam_R, Q_R = jnp.linalg.eigh(R)
+    lam_R, Q_R = eigh(R)
     r_max = jnp.max(lam_R, initial=0.0)
     keep_R = lam_R > rtol * jnp.maximum(r_max, 1.0)
     sqrt_lam = jnp.where(keep_R, jnp.sqrt(jnp.where(keep_R, lam_R, 0.0)), 0.0)
@@ -1046,13 +1055,11 @@ def retract_chart_b(
     small = half_angle < 1e-7
     safe_mag = jnp.where(small, 1.0, mag)
     coeff_perp = jnp.where(small, 0.5 * h * dz, jnp.sin(half_angle) * (dz / safe_mag))
-    phi_perp = jnp.stack([-phi[:, 1].conj(), phi[:, 0].conj()], axis=-1)
-    phi_new = jnp.cos(half_angle)[:, None] * phi + coeff_perp[:, None] * phi_perp
+    phi_new = jnp.cos(half_angle)[:, None] * phi + coeff_perp[:, None] * orthogonal_spinors(phi)
     phi_new = phi_new / jnp.linalg.norm(phi_new, axis=-1, keepdims=True)
 
     # Outer SU(2) exponential: w_new = w @ exp(-i/2 h (domega_x σ_x + domega_y σ_y))
-    omega3 = jnp.concatenate([h * domega, jnp.zeros((N, 1), dtype=domega.dtype)], axis=-1)
-    w_new = w @ exp_su2(omega3)
+    w_new = w @ exp_su2(h * domega)
 
     # Symmetric zero-diagonal M
     M_new = 0.5 * ((M + h * dM) + (M + h * dM).T)

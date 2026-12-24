@@ -163,6 +163,16 @@ def test_spaces_canonical_conventions_and_algebra():
         np.testing.assert_allclose(cd[0] @ (cd[1] @ vac), jnp.zeros(16).at[12].set(1.0), atol=1e-14)
         np.testing.assert_allclose(cd[1] @ (cd[0] @ vac), jnp.zeros(16).at[12].set(-1.0), atol=1e-14)
 
+        # The same operators without matrices, on a batch of vectors, and sectors as parts of the full space
+        psi = jnp.asarray(np.random.default_rng(0).normal(size=(3, 16)))
+        for m in range(4):
+            np.testing.assert_allclose(sp_f.apply_c(psi, m), psi @ c[m].T, atol=1e-14)
+            np.testing.assert_allclose(sp_f.apply_cd(psi, m), psi @ cd[m].T, atol=1e-14)
+        for sector in (fock.FermionFock(4, 2), fock.FermionFock(4, (1, 1))):
+            basis = sector.to_full(jnp.eye(sector.dim))
+            np.testing.assert_array_equal(basis @ basis.T, jnp.eye(sector.dim))
+            np.testing.assert_array_equal(basis @ sp_f.occupations, sector.occupations)
+
         # Spin ops [S_i^x, S_i^y] = i S_i^z on both full and fixed-K
         for sp_cur in (sp_f, fock.FermionFock(4, 2, spinful=True)):
             sx, sy, sz = sp_cur.spin_ops()
@@ -1209,3 +1219,60 @@ def test_second_quantization_and_independent_occupation_probabilities():
         for p,w in zip(ps,prob,strict=True):
             state = ng.vqs.FermionGaussian.from_density((U.conj()*p) @ U.T)
             np.testing.assert_allclose((A*w) @ A.conj().T, fock.density_matrix(state,space), atol=1e-12)
+
+
+def _random_matrix(key, n):
+    return jax.random.normal(key, (n, n), dtype=jnp.complex128) / math.sqrt(n)
+
+
+def _random_ket(key, dim):
+    v = jax.random.normal(key, (dim,), dtype=jnp.complex128)
+    return v / jnp.linalg.norm(v)
+
+
+def _positions(sector, space):
+    """Index in `space` of every basis state of `sector`."""
+    weights = 1 << np.arange(space.n_modes)
+    masks, targets = (np.asarray(s.occupations, dtype=int) @ weights for s in (sector, space))
+    order = np.argsort(targets)
+    return order[np.searchsorted(targets, masks, sorter=order)]
+
+
+def test_sparse_orbital_lift_matches_the_dense_one():
+    with jax.enable_x64():
+        a, b, c = jax.random.split(jax.random.PRNGKey(3), 3)
+        blocks = np.zeros((6, 6), dtype=bool)  # orbitals 0, 2, 5 and 1, 4 couple, and 3 is alone
+        for block in ([0, 2, 5], [1, 4], [3]):
+            blocks[np.ix_(block, block)] = True
+        dense, sparse, diagonal = np.ones((6, 6), dtype=bool), blocks, np.eye(6, dtype=bool)
+        for space, mask in itertools.product((fock.FermionFock(6), fock.FermionFock(6, 3), fock.FermionFock(6, 0)),
+                                             (dense, sparse, diagonal)):
+            U, ket = _random_matrix(a, 6) * mask, _random_ket(b, space.dim)
+            expected = fock.orbital_lift(U, space) @ ket
+            np.testing.assert_allclose(fock.apply_orbital_lift(ket, U, space), expected, atol=1e-13)
+
+        sector, fixed = fock.FermionFock(8, (2, 3)), fock.FermionFock(8, 5)
+        U = jax.scipy.linalg.block_diag(_random_matrix(a, 4), _random_matrix(c, 4))
+        ket, where = _random_ket(b, sector.dim), _positions(sector, fixed)
+        expected = fock.orbital_lift(U, fixed) @ jnp.zeros(fixed.dim, complex).at[where].set(ket)
+        lifted = fock.apply_orbital_lift(ket.reshape(sector.local_dims), U, sector)
+        np.testing.assert_allclose(lifted.ravel(), expected[where], atol=1e-13)
+        with pytest.raises(ValueError, match="definite spin"):
+            fock.apply_orbital_lift(ket, _random_matrix(a, 8), sector)
+
+        one = fock.FermionFock(20, 1)  # the whole Fock space of 20 coupled orbitals would not fit in memory
+        U, ket = _random_matrix(a, 20), _random_ket(b, 20)
+        np.testing.assert_allclose(fock.apply_orbital_lift(ket, U, one) @ one.occupations,
+                                   U @ (ket @ one.occupations), atol=1e-13)
+
+
+def test_exact_ket_pair_correlations():
+    with jax.enable_x64():
+        n = 4
+        sector, full = fock.FermionFock(2 * n, (2, 3)), fock.FermionFock(2 * n)
+        ket = _random_ket(jax.random.PRNGKey(5), sector.dim)
+        psi = jnp.zeros(full.dim, complex).at[_positions(sector, full)].set(ket)
+        c = jnp.stack(full.fermion_ops()[0])
+        removed = jnp.einsum("jab,jbc,c->ja", c[:n], c[n:], psi)  # c_down c_up on each site
+        state = ExactKet(3.0 * ket.reshape(sector.local_dims), sector.as_spin_sector())
+        np.testing.assert_allclose(state.pair_correlations(), removed.conj() @ removed.T, atol=1e-13)

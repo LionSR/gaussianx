@@ -59,63 +59,41 @@ class SpinParityDecoupling(Unitary):
                 f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
             )
 
+    def global_parity(self, plus: Array, minus: Array) -> Array:
+        r"""Combine values under the twists $e^{\pm i\pi S^z}$ into the value under $P_{\mathrm{bath}}^{\mathrm{glob}}$.
+
+        In a sector of `fixed_parity` one twist is enough: $P_{\mathrm{bath}}^{\mathrm{glob}}$ is $e^{i\pi S^z}$
+        for even and $i e^{i\pi S^z}$ for odd fermion number.
+        """
+        if self.fixed_parity is None:
+            return 0.5 * (1.0 + 1j) * plus + 0.5 * (1.0 - 1j) * minus
+        return plus if self.fixed_parity > 0 else 1j * plus
+
     def parity_expect(self, Gamma_f: Array) -> Array:
         r"""Return $\langle P_{\mathrm{bath}} \rangle_G$ directly without constructing dummy 2-point rows."""
-        n_modes = Gamma_f.shape[-1] // 2
-        L = n_modes // 2
+        L = Gamma_f.shape[-1] // 4
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        rdtype = Gamma_m.dtype
         if self.mode == "spin_up":
-            up_idx = jnp.arange(L, 2 * L, dtype=jnp.int32)
-            return fermion_twist.fermion_parity_expect(Gamma_m, up_idx, is_majorana=True)
-        theta_p = jnp.concatenate(
-            [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
+            return fermion_twist.fermion_parity_expect(Gamma_m, jnp.arange(L, 2 * L))
+        twist = fermion_twist.fermion_twisted_expect(
+            Gamma_m, fermion_twist.spin_pi_rotation(L, Gamma_m.dtype)
         )
-        p_p = fermion_twist.fermion_twisted_expect(Gamma_m, theta_p, is_majorana=True)
-        if self.fixed_parity is not None:
-            phase = jnp.asarray(1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=p_p.dtype)
-            return phase * p_p
-        c_p = 0.5 * (1.0 + 1j)
-        c_m = 0.5 * (1.0 - 1j)
-        return c_p * p_p + c_m * jnp.conj(p_p)
+        return self.global_parity(twist, jnp.conj(twist))
 
     def parity_moments_rows(
         self, Gamma_f: Array, rows_left: Array, rows_right: Array
     ) -> tuple[Array, Array]:
         r"""Return $\left(\langle P_{\mathrm{bath}} \rangle_G,\, \langle P_{\mathrm{bath}} L_a R_b \rangle_G\right)$ for Majorana linear forms `rows_left`, `rows_right`."""
-        n_modes = Gamma_f.shape[-1] // 2
-        L = n_modes // 2
+        L = Gamma_f.shape[-1] // 4
         Gamma_m = fermions.majorana_covariance(Gamma_f)
-        rdtype = Gamma_m.dtype
         if self.mode == "spin_up":
-            up_idx = jnp.arange(L, 2 * L, dtype=jnp.int32)
             return fermion_twist.fermion_parity_2pt(
-                Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+                Gamma_m, jnp.arange(L, 2 * L), rows_left, rows_right
             )
-        if self.mode == "global_sc":
-            theta_p = jnp.concatenate(
-                [jnp.full(L, -0.5 * jnp.pi, dtype=rdtype), jnp.full(L, 0.5 * jnp.pi, dtype=rdtype)]
-            )
-            if self.fixed_parity is not None:
-                p_p, G_p = fermion_twist.fermion_twisted_2pt(
-                    Gamma_m,
-                    theta_p,
-                    rows_left,
-                    rows_right,
-                    is_majorana=True,
-                    return_expect=True,
-                )
-                phase = jnp.asarray(
-                    1.0 + 0.0j if self.fixed_parity > 0 else 1.0j, dtype=p_p.dtype
-                )
-                return phase * p_p, phase * G_p
-            p_p, G_p, p_m, G_m = fermion_twist.fermion_twisted_2pt_pair(
-                Gamma_m, theta_p, rows_left, rows_right, is_majorana=True
-            )
-            c_p = 0.5 * (1.0 + 1j)
-            c_m = 0.5 * (1.0 - 1j)
-            return c_p * p_p + c_m * p_m, c_p * G_p + c_m * G_m
-        raise ValueError(f"Unknown SpinParityDecoupling mode {self.mode!r}.")
+        p_plus, table_plus, p_minus, table_minus = fermion_twist.fermion_twisted_2pt_pair(
+            Gamma_m, fermion_twist.spin_pi_rotation(L, Gamma_m.dtype), rows_left, rows_right
+        )
+        return self.global_parity(p_plus, p_minus), self.global_parity(table_plus, table_minus)
 
 
 @jax.tree_util.register_dataclass
@@ -141,10 +119,8 @@ class AndersonParity(Unitary):
         is_majorana: bool = False,
     ) -> tuple[Array, Array]:
         r"""Return $\left(\langle P_z \rangle_G,\, \langle P_z L_a R_b \rangle_G\right)$ for bath spin-up indices and Majorana rows."""
-        Gamma_m = Gamma_f if is_majorana else fermions.majorana_covariance(Gamma_f)
-        up_idx = jnp.asarray(bath_up_indices, dtype=jnp.int32)
         return fermion_twist.fermion_parity_2pt(
-            Gamma_m, up_idx, rows_left, rows_right, is_majorana=True
+            Gamma_f, bath_up_indices, rows_left, rows_right, is_majorana=is_majorana
         )
 
     def impurity_parity_moments(self, Gamma_f: Array) -> tuple[Array, Array]:

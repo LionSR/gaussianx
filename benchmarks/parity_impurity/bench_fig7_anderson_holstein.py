@@ -128,22 +128,14 @@ def run_calculations(
     print("=== Panel (a inset): Exact Fock ED validation (L_lead=1, n_ph_max=16) ===")
     g_ed_grid = np.array([0.0, 0.15, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80])
     for g_val in g_ed_grid:
-        ed = ah.exact_anderson_holstein_fock_ed(
-            L_lead=1,
-            eps_d=-0.5,
-            U=0.05,
-            V_L=0.25,
-            omega_b=omega_b,
-            g=float(g_val),
-            n_0=n_0,
-            n_ph_max=16,
+        junction = functools.partial(
+            ah.anderson_holstein_two_leads, 1, eps_d=-0.5, U=0.05, V_L=0.25, omega_b=omega_b, g=float(g_val), n_0=n_0
         )
+        ed = ah.exact_anderson_holstein_fock_ed(junction(), n_ph_max=16)
         best_ngs = None
         best_gau = None
         for gam in (+1.0, -1.0):
-            H_ed = ah.anderson_holstein_two_leads(
-                1, eps_d=-0.5, U=0.05, V_L=0.25, omega_b=omega_b, g=float(g_val), n_0=n_0, gamma=gam
-            )
+            H_ed = junction(gamma=gam)
             H_ed_g = H_ed.with_static_frame(True)
             for f_occ in (1.0, 0.0):
                 r_n = ah.solve_anderson_holstein_ground(

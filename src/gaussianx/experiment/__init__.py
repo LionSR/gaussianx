@@ -4,7 +4,7 @@ Define experiments as frozen :class:`Config` structs (with :class:`Choice`
 tagged unions for interchangeable models, ansatzes, or solvers), store outputs
 in hash-addressed :class:`Run` directories with atomic writes and Equinox
 checkpoints, run a parameter scan (or one shard of it per Slurm array task)
-with :func:`sweep`, and aggregate it with :func:`records`.
+with :func:`sweep` (from the command line with :func:`sweep_cli`), and aggregate it with :func:`records`.
 Benchmark scripts share :func:`write_rows` and :func:`read_rows` for CSV
 tables, :func:`write_arrays` and :func:`read_arrays` for NetCDF arrays,
 :func:`parse_floats` for list arguments, and :func:`timed` for timing.
@@ -26,7 +26,7 @@ python -m gaussianx.experiment list --root "$GAUSSIANX_DATA/reference/ed"
 ```
 """
 
-from .cli import run_cli, subcommand_cli
+from .cli import run_cli, subcommand_cli, sweep_cli
 from .config import Choice, Config, Resources, digest, dump, identity, load, replace
 from .store import ROOT, Run, cache_or_run, data_root, process_map, records, runs, sweep
 from .harness import (
@@ -68,6 +68,7 @@ __all__ = [
     "runs",
     "subcommand_cli",
     "sweep",
+    "sweep_cli",
     "timed",
     "write_arrays",
     "write_rows",

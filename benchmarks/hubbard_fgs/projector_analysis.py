@@ -23,6 +23,7 @@ from gaussianx.experiment import (
     write_arrays,
     write_rows,
 )
+from gaussianx.observable.sampling import estimate_chains
 
 if __package__:
     from . import projector as af
@@ -177,16 +178,6 @@ def read_chains(root, cases, folder=SHI):
             raise ValueError(f"{path} is too large to archive with this grouping")
 
 
-def split_diagnostic(values):
-    """Classical split R-hat on consecutive averages over 32 sweeps."""
-    split = values.reshape(2 * len(values), -1)
-    within = np.var(split, axis=1, ddof=1).mean()
-    between = np.var(split.mean(axis=1), ddof=1)
-    if within == 0:
-        return 1.0 if between == 0 else np.inf
-    return np.sqrt((1 - 1 / split.shape[1]) + between / within)
-
-
 def mean_se(x):
     means = x.mean(axis=1)
     return means.mean(), means.std(ddof=1) / np.sqrt(len(means))
@@ -236,7 +227,7 @@ def summarize(folder=SHI, *, cases=None):
             x = a[:, :, j]
             row[field], row[field + "_se"] = mean_se(x)
             if field in ("e", "d"):
-                row[field + "_rhat"] = split_diagnostic(x)
+                row[field + "_rhat"] = estimate_chains(x[:, None]).rhat[0]
                 left, right = np.split(x, 2, axis=1)
                 row[field + "_drift"], row[field + "_drift_se"] = mean_se(right - left)
                 row[field + "_window"], row[field + "_window_se"] = mean_se(

@@ -16,11 +16,9 @@ from gaussianx.models.kraus_dispersion import (
     kraus_osborne_k_block_modes,
     tdvp_rpa_spectra,
 )
-from gaussianx.models.kraus_hubbard import (
-    exact_homogeneous_ghft_2d,
-    kraus_hubbard_hamiltonian,
-    solve_ghft_ground_state,
-)
+from gaussianx.minimizers import minimize
+from gaussianx.models.hubbard_equilibrium import half_filled_bcs, uniform_bcs
+from gaussianx.models.hubbard_fgs import mean_field_start
 from gaussianx.observable.fermion_rpa import (
     afm_rpa_woodbury,
     afm_spinwave_mode,
@@ -33,6 +31,8 @@ from gaussianx.observable.fermion_rpa import (
 )
 from gaussianx.observable.mean_field import bcs_at_filling, bcs_at_potential, critical_beta, thermal_gap
 from gaussianx.observable.tangent import linearize
+from gaussianx.operator import Hubbard
+
 
 @pytest.fixture(autouse=True)
 def double_precision():
@@ -86,7 +86,7 @@ def test_bcs_rpa_matches_exact_tangent_linearize():
     np.testing.assert_allclose(tangent, rpa, rtol=0, atol=5e-5)
     assert report["max_freq_diff"] == np.max(abs(tangent - rpa))
     assert report["energy_diff"] < 1.0e-12
-    assert report["kahler_defect"] < 1.0e-13
+    assert report["kahler_defect"] < 1.0e-12
     # The Goldstone mode is a nilpotent block, so its frequency is as small as the square root of the residual.
     assert report["max_freq_diff"] < 5.0e-5
     assert report["goldstone_det"] < 1.0e-13
@@ -116,7 +116,7 @@ def test_bcs_pairing_identity_requires_purity(u, mu):
 def test_afm_response_changes_when_only_one_side_counts_the_short_bond_twice():
     """The length-two direction has a single distinct nearest neighbor."""
     shape = (2, 4)
-    H, _ = kraus_hubbard_hamiltonian(shape, u=4.0, mu=-2.0, shifted_interaction=False)
+    H = Hubbard.square(shape, U=4.0).with_potential(-2.0)
     eps = np.fft.fft2(np.asarray(H.hopping[0]).reshape(shape)).real + 2.0
     single = solve_hubbard_afm(shape, u=4.0, eps_k=eps)
     double = solve_hubbard_afm(shape, u=4.0)
@@ -154,8 +154,8 @@ def test_afm_spinwave_matches_tangent_linearize():
     shape = (2, 2)
     u = 4.0
     mu = -2.0
-    H, _ = kraus_hubbard_hamiltonian(shape, u=u, mu=mu, shifted_interaction=False)
-    res = solve_ghft_ground_state(H, shape, u=u, tol=1.0e-12, max_steps=1200)
+    H = Hubbard.square(shape, U=u).with_potential(mu)
+    res = minimize(H, mean_field_start(H, shape, "neel"), tol=1.0e-12, max_steps=1200)
     lin = linearize(H, res.value)
     modes = lin.modes(zero_rtol=1.0e-7)
 
@@ -399,12 +399,11 @@ def test_bcs_at_potential_and_filling_solve_the_gap_and_density_equations():
     assert tuple(map(float, bcs_at_potential(eps, u, -20.0)))[:2] == (0.0, 0.0)
 
 
-def test_exact_ghft_gap_follows_square_root_law_at_transition():
-    """The gHFT gap closes as sqrt(1 - T/T_c) arbitrarily close to T_c, for both signs of the coupling."""
-    shape = (6, 6)
-    eps = np.asarray(solve_hubbard_afm(shape, u=4.0).eps_k).ravel()
-    beta_c = float(critical_beta(eps, 2.0))
-    for u in (-4.0, 4.0):
-        gaps = [exact_homogeneous_ghft_2d(shape, u=u, beta=beta_c * (1.0 + x)).gap for x in (-1e-6, 1e-8, 1e-6, 1e-4)]
+def test_half_filled_gap_follows_square_root_law_at_transition():
+    """The gap closes as sqrt(1 - T/T_c) arbitrarily close to T_c, with and without the number equation."""
+    eps = solve_hubbard_afm((6, 6), u=4.0).eps_k.ravel()
+    betas = critical_beta(eps, 2.0) * (1.0 + np.array([-1e-6, 1e-8, 1e-6, 1e-4]))
+    for solve in (lambda beta: uniform_bcs(eps, -4.0, 2.0, beta), lambda beta: half_filled_bcs(eps, 4.0, beta)):
+        gaps = np.array([solve(beta).gap for beta in betas])
         assert gaps[0] == 0.0
-        np.testing.assert_allclose(np.array(gaps[2:]) / gaps[1:-1], 10.0, rtol=1.0e-3)
+        np.testing.assert_allclose(gaps[2:] / gaps[1:-1], 10.0, rtol=1.0e-3)

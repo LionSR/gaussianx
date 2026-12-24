@@ -11,6 +11,7 @@ Use ``--controls-only`` to test Eqs. (76)–(77) and the plaquette,
 from __future__ import annotations
 
 import time
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -23,13 +24,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gaussianx import fock, plotting
-from gaussianx.results import SolveResult
-from gaussianx.models import kraus_hubbard as kh
-from gaussianx.models.hubbard_fgs import align_spin_sz_zero, spin_spiral_determinant
+from gaussianx.minimizers import minimize
+from gaussianx.models.hubbard_fgs import (
+    align_spin_sz_zero,
+    mean_field_start,
+    spin_spiral_determinant,
+)
 from gaussianx.observable import pairing_witness, geminal_pairing
+from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian, QuartetGaussian
 from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
-from gaussianx.vqs.quartet import passive_unitary_to_majorana_orthogonal
 from gaussianx.gaussian import fermions
 
 if __package__:
@@ -107,16 +111,15 @@ def verify_h4_limits() -> tuple[float, float]:
 
 def verify_2x2_exact() -> dict[str, float]:
     """Cross-check 2x2 PBC repulsive Hubbard: exact Fock ED vs gHFT vs FSBS_4."""
-    H22, _ = kh.kraus_hubbard_hamiltonian(
-        (2, 2), u=6.0, mu=-1.5, pbc=True, shifted_interaction=False
-    )
+    H22 = Hubbard.square((2, 2), U=6.0).with_potential(-1.5)
     e_ed = float(fock.ground_state(fock.compile_operator(H22, fock.FermionFock(8)))[0])
 
-    sol_g = kh.solve_ghft_ground_state(H22, (2, 2), u=6.0, tol=1e-11, max_steps=600)
+    neel = mean_field_start(H22, (2, 2), "neel")
+    sol_g = minimize(H22, neel, tol=1e-11, max_steps=600)
     q0 = QuartetGaussian.dimer_tiling(
         (2, 2), n_occ_dimers=2, beta=-0.35, bog_scale=0.15
     )
-    sol_q = kh.optimize_quartet_hubbard(H22, q0, tol=1e-10, max_steps=400)
+    sol_q = minimize(H22, q0, tol=1e-10, max_steps=400)
     wg = pairing_witness(sol_g.value, key=jax.random.PRNGKey(0))
     wq = pairing_witness(sol_q.value, key=jax.random.PRNGKey(0))
     M_g, M_q = float(wg.M_value), float(wq.M_value)
@@ -225,6 +228,23 @@ def grid(part: str) -> list[Fit]:
     return points
 
 
+def occupied(particles):
+    """Mark the occupied dimers of the starting states, spread evenly over the lattice."""
+    flags = np.zeros(50, dtype=bool)
+    flags[np.rint(np.linspace(0, 49, particles // 2)).astype(int)] = True
+    return tuple(map(bool, flags))
+
+
+def model(c: Fit):
+    r"""Return the Hamiltonian of a fit and the constant missing from its energy.
+
+    With `c.shifted` the interaction is $U(n_\uparrow-1/2)(n_\downarrow-1/2)$, whose constant is
+    $U/4$ on each of the 100 sites.
+    """
+    shift = c.U / 2 if c.shifted else 0.0
+    return Hubbard.square(SHAPE, U=c.U).with_potential(c.mu - shift), 50 * shift
+
+
 # Inequivalent spin spirals q=(pi,pi)-2pi(a,b)/L close to the Néel vector.
 SPIRALS = [(a, b) for a in range(1, 4) for b in range(a + 1)]
 
@@ -268,7 +288,7 @@ def _initial(c: Fit, H):
             C = rotation @ C @ rotation.T
         return FermionGaussian.from_density(C)
     elif c.start == "neel":
-        x = kh.make_hubbard_ghft_seed(H, SHAPE, u=c.U)
+        x = mean_field_start(H, SHAPE, "neel")
     else:
         positive = c.start in {"repulsive", "singlet"}
         passive = positive or c.start in {"passive", "collinear"}
@@ -293,30 +313,14 @@ def _initial(c: Fit, H):
                 rotation = fermions.small_unitary_rotation(
                     q.n_modes, key, jnp.float64, scale=0.35
                 )
-            q = QuartetGaussian(
-                passive_unitary_to_majorana_orthogonal(rotation) @ q.O, q.beta
-            )
+            q = q.rotate(rotation)
         return q
     return x if c.seed < 0 else x.perturb(key, 1.0e-6)
 
 
-@jax.jit
-def _quartet(H, q, tol, budget) -> SolveResult:
-    return kh.optimize_quartet_hubbard(H, q, tol=tol, max_steps=budget)
-
-
-@jax.jit
-def _slater(H, x, tol, budget) -> SolveResult:
-    return kh.solve_ghft_ground_state(
-        H, SHAPE, u=H.U, init=x, tol=tol, max_steps=budget, normal_only=True
-    )
-
-
-@jax.jit
-def _gaussian(H, x, tol, budget) -> SolveResult:
-    return kh.solve_ghft_ground_state(
-        H, SHAPE, u=H.U, init=x, tol=tol, max_steps=budget
-    )
+@partial(jax.jit, static_argnames="normal_only")
+def _solve(H, x, tol, budget, normal_only):
+    return minimize(H, x, normal_only=normal_only, tol=tol, max_steps=budget)
 
 
 def _bases(q):
@@ -343,29 +347,16 @@ def _witness(q, budget):
 
 def compute(c: Fit, run: Run):
     start_time = time.perf_counter()
-    H, offset = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.U, mu=c.mu, pbc=True, shifted_interaction=c.shifted
-    )
+    H, offset = model(c)
     x = _initial(c, H)
-    fit = (
-        _quartet
-        if isinstance(x, QuartetGaussian)
-        else _gaussian
-        if c.start == "neel"
-        else _slater
-    )
-    sol = fit(H, x, c.tol, c.max_steps)
-    q = (
-        align_spin_sz_zero(sol.value)
-        if fit is _slater and c.start != "separated"
-        else sol.value
-    )
+    # The Néel start pairs weakly. Every other Gaussian start is a determinant.
+    determinant = isinstance(x, FermionGaussian) and c.start != "neel"
+    sol = _solve(H, x, c.tol, c.max_steps, normal_only=determinant)
+    q = sol.value
+    if determinant and c.start != "separated":
+        q = align_spin_sz_zero(q)
     energy = float(sol.objective) + offset
-    C = (
-        FermionGaussian(q.nambu_covariance()).density_matrix
-        if isinstance(q, QuartetGaussian)
-        else q.density_matrix
-    )
+    C = q.density_matrix
     particles = float(jnp.trace(C).real)
     imbalance = float(jnp.trace(C[:100, :100]).real - jnp.trace(C[100:, 100:]).real)
     metrics = dict(
@@ -378,7 +369,7 @@ def compute(c: Fit, run: Run):
     )
     print(run.id, c, metrics, f"{time.perf_counter() - start_time:.2f} s", flush=True)
     arrays = {}
-    if fit is _slater:
+    if determinant:
         metrics["rotation_change"] = float(q.expect(H)) + offset - energy
         if (
             abs(metrics["rotation_change"]) > 1e-8
@@ -418,15 +409,6 @@ def _rotation(axis):
     return np.kron(np.linalg.eigh(s)[1].conj().T, np.eye(100))
 
 
-def _rotated(state, u):
-    if isinstance(state, QuartetGaussian):
-        return QuartetGaussian(
-            passive_unitary_to_majorana_orthogonal(u) @ state.O, state.beta
-        )
-    U = jax.scipy.linalg.block_diag(u, u.conj())
-    return FermionGaussian(U @ state.Gamma_f @ U.conj().T)
-
-
 _AXES = np.eye(3)
 _DIRECTIONS = np.vstack((_AXES, (_AXES + np.roll(_AXES, -1, axis=0)) / np.sqrt(2)))
 
@@ -437,16 +419,10 @@ def _moments(state, rotations):
     spin = jnp.repeat(jnp.array([-1.0, 1.0]), 100)
 
     def one(u):
-        x = _rotated(state, u)
-        if isinstance(x, QuartetGaussian):
-            n = jnp.diag(FermionGaussian(x.nambu_covariance()).density_matrix).real
-            variance = x.number_variance(spin)
-            nv = x.number_variance()
-        else:
-            n, D = fermions.density_correlations(x.Gamma_f)
-            variance = spin @ D @ spin
-            nv = D.sum()
-        return nv, variance, (spin @ n) ** 2 + variance
+        x = state.rotate(u)
+        n = jnp.diag(x.density_matrix).real
+        variance = x.number_variance(spin)
+        return x.number_variance(), variance, (spin @ n) ** 2 + variance
 
     return jax.lax.map(one, rotations)
 
@@ -477,7 +453,7 @@ def _sector(state, rotations):
 @jax.jit
 def _profile(q, rotations, origins):
     def on_axis(u):
-        x = _rotated(q, u)
+        x = q.rotate(u)
         return jax.lax.map(
             lambda origin: x.spin_correlations_from_origin(SHAPE, origin), origins
         )
@@ -779,11 +755,8 @@ def _check_bound(q, budget):
 
 
 def _geminals(q, particles, H, axis):
-    # The occupied dimers use the same ordering as the starting state.
     # This additional check is independent of the local basis optimizers.
-    mask = np.zeros(50, dtype=bool)
-    mask[np.rint(np.linspace(0, 49, particles // 2)).astype(int)] = True
-    solution = geminal_pairing(q, jnp.asarray(mask))
+    solution = geminal_pairing(q, jnp.asarray(occupied(particles)))
     fitted = solution.state
     matrix = fitted.pair_density_matrix(solution.U_passive)
     N = particles / 2
@@ -794,7 +767,7 @@ def _geminals(q, particles, H, axis):
     )
     rotation = jnp.asarray(_rotation(axis))
     spin = jnp.repeat(jnp.array([-1.0, 1.0]), 100)
-    aligned = _rotated(fitted, rotation)
+    aligned = fitted.rotate(rotation)
     return dict(
         M_geminal=float(solution.M_value),
         M_geminal_direct=float(measured),
@@ -898,16 +871,14 @@ def collect(runs):
         for row in (g, f):
             axis = np.array([row[k] for k in ("sx", "sy", "sz")])
             state = candidates[row["run"]]
-            rotated = _rotated(state, jnp.asarray(_rotation(axis)))
+            rotated = state.rotate(jnp.asarray(_rotation(axis)))
             nvar, variance, moment = _moments(rotated, rotations[2:3])
             if abs(float(moment[0])) > SECTOR_TOL or abs(float(nvar[0])) > SECTOR_TOL:
                 raise ArithmeticError(f"Spin or number fluctuation for {row['run']}")
         states[f"axis_{int(U)}"] = axis
         states[f"gamma_{int(U)}"] = candidates[g["run"]].Gamma_f
         states[f"O_{int(U)}"], states[f"beta_{int(U)}"] = q.O, q.beta
-        H, _ = kh.kraus_hubbard_hamiltonian(
-            SHAPE, u=U, mu=mu, shifted_interaction=False
-        )
+        H = Hubbard.square(SHAPE, U=U).with_potential(mu)
         np.testing.assert_allclose(
             q.expect_hubbard(H.hopping, H.U), f["energy"], atol=1.0e-8, rtol=0.0
         )

@@ -35,6 +35,7 @@ from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import dynamics, fock
+from ..lattice import power_law_coupling
 from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
 
@@ -165,6 +166,22 @@ def _apply_second_order_rwa(
     return w_tilde, t_tilde
 
 
+def _inverse_cubes(z: np.ndarray) -> np.ndarray:
+    r"""$|z_i - z_j|^{-3}$ in double precision, with a zero diagonal."""
+    with jax.enable_x64():
+        return np.asarray(power_law_coupling(z, 3.0))
+
+
+def _phonon_matrix(
+    wi: np.ndarray, t_mat: np.ndarray, wx: float, *, second_order_rwa: bool
+) -> np.ndarray:
+    """Symmetric phonon matrix of local frequencies `wi` and hopping `t_mat` in a trap of frequency `wx`."""
+    if second_order_rwa:
+        wi, t_mat = _apply_second_order_rwa(wi, t_mat, wx)
+    H = np.diag(wi) + t_mat
+    return 0.5 * (H + H.T)
+
+
 def calibrated_ion_chain_phonon_matrix(
     spacings_um: Sequence[float],
     omega_x_mhz: float,
@@ -198,8 +215,7 @@ def calibrated_ion_chain_phonon_matrix(
     N = int(z.size)
     wx = TWO_PI * float(omega_x_mhz) * 1.0e6  # rad/s
 
-    diff_z = np.abs(z[:, None] - z[None, :])
-    inv_z3 = np.where(diff_z > 0.0, 1.0 / np.where(diff_z > 0.0, diff_z, 1.0) ** 3, 0.0)
+    inv_z3 = _inverse_cubes(z)
 
     # SM Eq. (S6)
     wi_sq = wx**2 - YB171_COULOMB_PREFACTOR * np.sum(inv_z3, axis=1)
@@ -208,22 +224,8 @@ def calibrated_ion_chain_phonon_matrix(
     wi = np.sqrt(wi_sq)
 
     # SM Eq. (S7)
-    t_mat = (
-        0.5
-        * YB171_COULOMB_PREFACTOR
-        * inv_z3
-        / np.sqrt(np.outer(wi, wi))
-    )
-    np.fill_diagonal(t_mat, 0.0)
-
-    if second_order_rwa:
-        w_tilde, t_tilde = _apply_second_order_rwa(wi, t_mat, wx)
-    else:
-        w_tilde = wi
-        t_tilde = t_mat
-
-    H_lab = np.diag(w_tilde) + t_tilde
-    H_lab = 0.5 * (H_lab + H_lab.T)
+    t_mat = 0.5 * YB171_COULOMB_PREFACTOR * inv_z3 / np.sqrt(np.outer(wi, wi))
+    H_lab = _phonon_matrix(wi, t_mat, wx, second_order_rwa=second_order_rwa)
     lab_modes_mhz = tuple(float(v) for v in (np.linalg.eigvalsh(H_lab) / (TWO_PI * 1.0e6)))
 
     # SM Eq. (S9) converted to rad/ms (1 rad/s = 1e-3 rad/ms; 1 kHz = 2*pi rad/ms)
@@ -304,25 +306,14 @@ def rabi_hubbard_uniform_chain(
     N = int(n_sites)
     if N < 2:
         raise ValueError(f"rabi_hubbard_uniform_chain requires n_sites >= 2, got {n_sites}.")
-    idx = np.arange(N, dtype=np.float64)
-    dist = np.abs(idx[:, None] - idx[None, :])
-    inv3 = np.where(dist > 0.0, 1.0 / np.where(dist > 0.0, dist, 1.0) ** 3, 0.0)
-
-    t_rad_ms = TWO_PI * float(t_nn_khz) * inv3
+    t_rad_ms = TWO_PI * float(t_nn_khz) * _inverse_cubes(np.arange(N, dtype=np.float64))
     wx_rad_ms = TWO_PI * float(omega_x_mhz) * 1.0e3  # MHz -> kHz -> rad/ms
     wi_sq = wx_rad_ms**2 - 2.0 * wx_rad_ms * np.sum(t_rad_ms, axis=1)
     if np.any(wi_sq <= 0.0):
         raise ValueError("Unstable uniform chain parameters: omega_i^2 <= 0.")
     wi = np.sqrt(wi_sq)
 
-    if second_order_rwa:
-        w_eff, t_eff = _apply_second_order_rwa(wi, t_rad_ms, wx_rad_ms)
-    else:
-        w_eff = wi
-        t_eff = t_rad_ms
-
-    H_m = np.diag(w_eff) + t_eff
-    H_m = 0.5 * (H_m + H_m.T)
+    H_m = _phonon_matrix(wi, t_rad_ms, wx_rad_ms, second_order_rwa=second_order_rwa)
     lam_min = float(np.linalg.eigvalsh(H_m)[0])
     Omega = H_m + (TWO_PI * float(delta_0_khz) - lam_min) * np.eye(N, dtype=np.float64)
     Omega = 0.5 * (Omega + Omega.T)

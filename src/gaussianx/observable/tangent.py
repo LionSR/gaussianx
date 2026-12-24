@@ -30,7 +30,7 @@ import jax.numpy as jnp
 from jax.scipy.linalg import solve_triangular
 
 from ..gaussian import bosons
-from ..geometry.tangent import TangentGeometry, real_chart
+from ..geometry.tangent import TangentGeometry, eigh, real_chart
 from ..vqs import boson_fields, fermion_field
 
 
@@ -59,7 +59,7 @@ def definite_pencil(P, h):
     Pure; every entry is NaN when $h$ is not positive definite.
     """
     L = jnp.linalg.cholesky(h)
-    w, y = jnp.linalg.eigh(1j * (L.T @ P @ L))
+    w, y = eigh(1j * (L.T @ P @ L))
     return w, solve_triangular(L, y, trans="T", lower=True)
 
 
@@ -190,6 +190,20 @@ class Linearization[S]:
         """
         h = self.projected_hessian
         return self._solve(h, self.basis @ self.poisson @ h, zero_rtol)
+
+    def spectral_weights(self, direction) -> tuple[jax.Array, jax.Array]:
+        r"""Energies and weights of the tangent vector $V$ along a state-shaped `direction` in the projected Hamiltonian.
+
+        The counterpart of `fock.spectral_weights` for $H - E$ projected onto the tangent space:
+        $\langle V \mid e^{-i(H - E)t} \mid V \rangle = \sum_k w_k e^{-i \varepsilon_k t}$, and the weights sum to
+        $\langle V \mid V \rangle$. Every energy appears twice, for a vector and $i$ times this vector. Unlike the
+        frequencies of `projected_modes`, the energies keep their sign, which is negative for a bound state.
+        """
+        # With g = N^{-1} and N = R R^T, the pencil (h, g) is the matrix R^T h R.
+        R = jnp.linalg.cholesky(self.mobility)
+        energies, vectors = eigh(R.T @ self.projected_hessian @ R)
+        overlaps = vectors.T @ solve_triangular(R, self.basis.T @ real_chart(direction)[0], lower=True)
+        return energies, overlaps**2 / 2
 
     def weights(self, modes: Modes, direction) -> jax.Array:
         r"""Normalized overlap $|\langle \text{mode} \mid V \rangle|^2 / \langle V \mid V \rangle$ for the tangent vector along a state-shaped direction.

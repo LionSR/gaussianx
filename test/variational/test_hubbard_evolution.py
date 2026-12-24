@@ -5,12 +5,22 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from gaussianx.driver import RealTime
 from gaussianx.lattice import dispersion_cubic, rectangular_hopping
 from gaussianx.models import hubbard_evolution as he
 from gaussianx.models import hubbard_fgs as hf
-from gaussianx.models import kraus_hubbard as kh
+from gaussianx.models.kraus_hubbard import rotate_spin_axis
+from gaussianx.observable import gaussian_pairing
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian
+
+
+def _full_evolution(state, H, duration, steps, stride):
+    """Evolve the full Nambu covariance under `H(t)` and record the energy and the pairing."""
+    def observe(s, t, H, _):
+        return H.energy(s), gaussian_pairing(s)
+
+    return RealTime(H, state, dt=duration / steps).trajectory(steps, observe, stride=stride)
 
 
 def test_spin_block_and_onsite_flow_with_imbalance():
@@ -28,17 +38,15 @@ def test_spin_block_and_onsite_flow_with_imbalance():
         v = jnp.arange(4, dtype=jnp.float64) / 4
 
         def H(t):
-            return Hubbard(h + jnp.diag(v * (1 + t)), 2.0 - 3 * t), 0.0
+            return Hubbard(h + jnp.diag(v * (1 + t)), 2.0 - 3 * t)
 
-        ref = kh.evolve_ghft_ramp(state, H, t_final=0.3, n_steps=120, record_every=40)
+        final, (energy, _) = _full_evolution(state, H, 0.3, 120, 40)
         t = jnp.linspace(0.0, 0.3, 4)
         res = he.spin_block_ramp(
             block, h, (1 + t[:, None]) * v, 2.0 - 3 * t, 0.3, order=2
         )
-        np.testing.assert_allclose(
-            res.final_block, ref.final_state.spin_block, atol=1e-10, rtol=0.0
-        )
-        np.testing.assert_allclose(res.energy, ref.energies, atol=1e-10, rtol=0.0)
+        np.testing.assert_allclose(res.final_block, final.spin_block, atol=1e-10, rtol=0.0)
+        np.testing.assert_allclose(res.energy, energy, atol=1e-10, rtol=0.0)
         np.testing.assert_allclose(
             jnp.linalg.eigvalsh(res.final_block), jnp.linalg.eigvalsh(block), atol=1e-13
         )
@@ -91,19 +99,17 @@ def test_uniform_ramp_against_full_nambu(sign):
         state = hf.solve_balanced_hubbard_fgs(shape, rho=0.5, U=-4.0).state
         if sign > 0:
             state = hf.partial_particle_hole_state(state, shape)
-            state = kh.rotate_spin_axis(state, jnp.pi / 2)
+            state = rotate_spin_axis(state, jnp.pi / 2)
 
         def ramp(t):
             u = sign * (4.0 - 10 * t)
-            return Hubbard(h - 0.5 * u * jnp.eye(V), u), V * u / 4
+            return Hubbard(h - 0.5 * u * jnp.eye(V), u)
 
-        ref = kh.evolve_ghft_ramp(
-            state, ramp, t_final=0.8, n_steps=320, record_every=16
-        )
+        final, (energy, pairing) = _full_evolution(state, ramp, 0.8, 320, 16)
         u = jnp.linspace(sign * 4.0, -sign * 4.0, 21)
         branch = he.half_filled_ramp(eps, u, 0.8, substeps=16)
-        np.testing.assert_allclose(branch.energy, ref.energies, atol=1e-9, rtol=0.0)
-        np.testing.assert_allclose(branch.pairing, ref.pairings, atol=1e-10, rtol=0.0)
+        np.testing.assert_allclose(branch.energy, energy + V * u / 4, atol=1e-9, rtol=0.0)
+        np.testing.assert_allclose(branch.pairing, pairing, atol=1e-10, rtol=0.0)
         np.testing.assert_allclose(branch.length_error, 0.0, atol=1e-10)
         np.testing.assert_allclose(
             state.Gamma_f,
@@ -112,13 +118,9 @@ def test_uniform_ramp_against_full_nambu(sign):
         )
         pot = -0.5 * u[:, None] * jnp.ones(V)
         full = he.spin_block_ramp(state.spin_block, h, pot, u, 0.8, substeps=16)
-        np.testing.assert_allclose(
-            full.energy + u * V / 4, ref.energies, atol=1e-7, rtol=0.0
-        )
-        np.testing.assert_allclose(full.pairing, ref.pairings, atol=1e-8, rtol=0.0)
-        np.testing.assert_allclose(
-            full.final_block, ref.final_state.spin_block, atol=1e-8, rtol=0.0
-        )
+        np.testing.assert_allclose(full.energy, energy, atol=1e-7, rtol=0.0)
+        np.testing.assert_allclose(full.pairing, pairing, atol=1e-8, rtol=0.0)
+        np.testing.assert_allclose(full.final_block, final.spin_block, atol=1e-8, rtol=0.0)
 
 
 def test_half_filling_charge_rotation_scales_entire_pairing_path():
@@ -131,19 +133,17 @@ def test_half_filling_charge_rotation_scales_entire_pairing_path():
         bcs = hf.solve_balanced_hubbard_fgs(shape, rho=0.5, U=-4.0).state
         neel = hf.partial_particle_hole_state(bcs, shape)
         angle = 1.27
-        tilted = hf.partial_particle_hole_state(kh.rotate_spin_axis(neel, angle), shape)
+        tilted = hf.partial_particle_hole_state(rotate_spin_axis(neel, angle), shape)
         n = jnp.diag(tilted.density_matrix).real
         assert jnp.std(n[:V] + n[V:]) > 0.1
 
         def ramp(t):
             u = -4.0 + 10 * t
-            return Hubbard(h - 0.5 * u * jnp.eye(V), u), V * u / 4
+            return Hubbard(h - 0.5 * u * jnp.eye(V), u)
 
-        ref = kh.evolve_ghft_ramp(tilted, ramp, t_final=0.8, n_steps=320, record_every=16)
+        final, (energy, pairing) = _full_evolution(tilted, ramp, 0.8, 320, 16)
         u = jnp.linspace(-4.0, 4.0, 21)
         branch = he.half_filled_ramp(eps, u, 0.8, substeps=16)
-        np.testing.assert_allclose(branch.energy, ref.energies, atol=1e-9, rtol=0.0)
-        np.testing.assert_allclose(
-            branch.pairing * np.cos(angle) ** 2, ref.pairings, atol=1e-10, rtol=0.0
-        )
-        np.testing.assert_allclose(ref.n_tot, V, atol=1e-10, rtol=0.0)
+        np.testing.assert_allclose(branch.energy, energy + V * u / 4, atol=1e-9, rtol=0.0)
+        np.testing.assert_allclose(branch.pairing * np.cos(angle) ** 2, pairing, atol=1e-10, rtol=0.0)
+        np.testing.assert_allclose(jnp.trace(final.density_matrix), V, atol=1e-10, rtol=0.0)

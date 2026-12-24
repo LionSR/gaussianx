@@ -4,7 +4,8 @@ This package depends only on JAX and NumPy and never imports `gaussianx.vqs` or
 `gaussianx.models`.
 """
 
-from . import krylov, manifolds, phase, projection, spin_cartan, tangent
+from . import krylov, laplacian, manifolds, phase, projection, spin_cartan, tangent
+from .laplacian import forward_laplacian
 from .manifolds import (
     EuclideanManifold,
     GrassmannManifold,
@@ -28,6 +29,7 @@ from .phase import PhasedState, berry_phase_rhs, plaquette_chern_number
 from .projection import conserve_projector, project_flow
 from .tangent import (
     TangentGeometry,
+    eigh,
     kahler_defect,
     lowest_projector,
     masked_symmetric_solve,
@@ -50,8 +52,11 @@ __all__ = [
     "berry_phase_rhs",
     "cayley_unitary",
     "conserve_projector",
+    "eigh",
+    "forward_laplacian",
     "kahler_defect",
     "krylov",
+    "laplacian",
     "lowest_projector",
     "manifolds",
     "masked_symmetric_solve",

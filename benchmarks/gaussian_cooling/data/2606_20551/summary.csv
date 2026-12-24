@@ -1,0 +1,49 @@
+figure,curve,run,quantity,points,draws,within_draws,median_difference,median_absolute_difference,largest_absolute_difference,median_ratio,median_half_range
+4a,cooling,mean channel,log10 e,26,1,0,0.13,0.13,0.265,0.8833,0
+4a,ideal,ramp,log10 e,26,1,12,0.000299,0.00626,0.0667,0.9999,0
+4a,realistic,ramp,log10 e,26,1,0,0.065,0.0826,0.347,0.9578,0
+4b,cooling,mean channel,log10 e,26,1,0,0.131,0.131,0.329,0.9029,0
+4b,ideal,ramp,log10 e,26,1,13,-0.008,0.008,0.0902,1.005,0
+4b,realistic,ramp,log10 e,26,1,0,-0.0105,0.0471,0.0862,1.008,0
+4c,cooling,mean channel,log10 e,26,1,0,0.11,0.11,0.262,0.9179,0
+4c,ideal,ramp,log10 e,26,1,17,-7.48e-05,0.000213,0.0558,1,0
+4c,realistic,ramp,log10 e,26,1,0,-0.00427,0.027,0.0679,1.003,0
+4d,cooling,mean channel,log10 e,26,1,0,0.095,0.095,0.273,0.931,0
+4d,ideal,ramp,log10 e,26,1,14,-0.000686,0.000686,0.0438,1.001,0
+4d,realistic,ramp,log10 e,26,1,1,0.00083,0.0219,0.063,0.9995,0
+8,t50,mean channel,e,119,1,3,0.000394,0.000593,0.00448,1.011,0
+8,t50,single sequences,e,119,3,65,0.000377,0.000626,0.00452,1.011,0.000776
+8,t200,mean channel,e,119,1,0,0.000832,0.000964,0.0156,1.027,0
+8,t200,single sequences,e,119,3,102,0.000875,0.00108,0.0152,1.027,0.00258
+9a,g0.003,mean channel,log10 e,16,1,2,0.00171,0.00171,0.0192,0.9432,0
+9a,g0.003,single sequences,log10 e,16,3,8,0.00186,0.00186,0.0195,0.9389,0.00127
+9a,g0.005,mean channel,log10 e,16,1,0,0.00575,0.00575,0.0243,0.92,0
+9a,g0.005,single sequences,log10 e,16,3,6,0.00624,0.00624,0.0248,0.9161,0.00295
+9a,g0.013,mean channel,log10 e,16,1,0,0.0141,0.0141,0.0424,0.9527,0
+9a,g0.013,single sequences,log10 e,16,3,2,0.0162,0.0162,0.0447,0.9505,0.0125
+9a,g0.025,mean channel,log10 e,16,1,0,0.0462,0.0462,0.077,0.9285,0
+9a,g0.025,single sequences,log10 e,16,3,1,0.0535,0.0535,0.0844,0.9206,0.0294
+9b,g0.003,mean channel,log10 e,16,1,2,0.00596,0.00596,0.0201,0.8769,0
+9b,g0.003,single sequences,log10 e,16,3,13,0.00614,0.00614,0.0195,0.89,0.00805
+9b,g0.005,mean channel,log10 e,16,1,1,0.0211,0.0211,0.0492,0.8658,0
+9b,g0.005,single sequences,log10 e,16,3,12,0.02,0.02,0.047,0.8706,0.018
+9b,g0.013,mean channel,log10 e,16,1,0,0.0507,0.0507,0.153,0.8718,0
+9b,g0.013,single sequences,log10 e,16,3,12,0.0467,0.0467,0.152,0.8738,0.0707
+9b,g0.025,mean channel,log10 e,16,1,1,0.00721,0.0193,0.0524,0.9792,0
+9b,g0.025,single sequences,log10 e,16,3,16,0.013,0.0199,0.0463,0.9836,0.108
+9c,g0.003,mean channel,log10 e,16,1,2,0.00559,0.00993,0.0383,0.9858,0
+9c,g0.003,single sequences,log10 e,16,3,16,0.00547,0.0111,0.0364,0.9848,0.0194
+9c,g0.005,mean channel,log10 e,16,1,2,0.00991,0.0159,0.104,0.8966,0
+9c,g0.005,single sequences,log10 e,16,3,14,0.011,0.0166,0.089,0.906,0.0373
+9c,g0.013,mean channel,log10 e,16,1,1,-0.00967,0.0115,0.0589,1.092,0
+9c,g0.013,single sequences,log10 e,16,3,16,-0.0141,0.0141,0.0803,1.093,0.0846
+9c,g0.025,mean channel,log10 e,16,1,2,-0.0748,0.0748,0.169,1.122,0
+9c,g0.025,single sequences,log10 e,16,3,16,-0.059,0.0695,0.162,1.118,0.0948
+10a,exact,mean channel,log10 e,15,1,2,-0.00699,0.00699,0.0231,1.004,0
+10a,exact,weak-coupling rates,log10 e,15,1,5,-0.0811,0.0811,0.0928,1.028,0
+10b,exact,mean channel,log10 e,15,1,2,-0.0137,0.0137,0.0178,1.005,0
+10b,exact,weak-coupling rates,log10 e,15,1,7,0.000655,0.00319,0.0857,0.9998,0
+10c,exact,mean channel,log10 e,15,1,2,-0.0168,0.0168,0.0199,1.005,0
+10c,exact,weak-coupling rates,log10 e,15,1,9,0.000729,0.00102,0.0792,0.9997,0
+10d,exact,mean channel,log10 e,15,1,1,-0.0167,0.0167,0.0185,1.006,0
+10d,exact,weak-coupling rates,log10 e,15,1,11,0.000972,0.00109,0.0195,0.9996,0

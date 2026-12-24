@@ -251,6 +251,19 @@ def test_fermion_twist_is_smooth_where_it_vanishes():
     np.testing.assert_allclose(fermion_twist.fermion_twisted_2pt(Gm, alpha, c0, c1), exact, atol=1e-13)
 
 
+def test_fermion_twist_with_batch_axes():
+    """Batches of states and angles hold the single values, also at a vanishing twist, and may be empty."""
+    pair = np.array([1.0, 0.0, 0.0, 1.0]) / math.sqrt(2.0)
+    paired = jnp.asarray(_majorana_cov_ed(np.outer(pair, pair), fock.FermionFock(2)))
+    states = jnp.stack([paired, _paired_fermions()[3]])
+    angles = jnp.array([[math.pi, 0.0], [0.4, -1.1], [0.0, 0.0]])
+    for rows in (None, fermion_twist.mode_majorana_rows(2, (0, 1))):
+        batch = fermion_twist.fermion_twisted_expect(states[:, None], angles, rows)
+        single = [[fermion_twist.fermion_twisted_expect(Gm, a, rows) for a in angles] for Gm in states]
+        np.testing.assert_allclose(batch, single, atol=1e-13)
+        assert fermion_twist.fermion_twisted_expect(states[:0, None], angles, rows).shape == (0, 3)
+
+
 def test_fermion_twist_derivatives_at_zero_angle():
     """At alpha = 0 the slopes of <exp(i alpha n_1)> and <exp(i alpha n_1) C C^dag> are i <n_1> and i <n_1 C C^dag>."""
     space = fock.FermionFock(3)
@@ -264,7 +277,8 @@ def test_fermion_twist_derivatives_at_zero_angle():
 
     def moments(angle):
         alpha = jnp.array([0.0, angle, 0.0])
-        return fermion_twist.fermion_twisted_2pt(state.Gamma_f, alpha, *rows, is_majorana=False, return_expect=True)
+        norm = fermion_twist.fermion_twisted_expect(state.Gamma_f, alpha, is_majorana=False)
+        return norm, fermion_twist.fermion_twisted_2pt(state.Gamma_f, alpha, *rows, is_majorana=False)
 
     (norm, _), (slope, slope_2pt) = jax.jvp(moments, (0.0,), (1.0,))
     rho_n = rho @ C[4] @ C[1]

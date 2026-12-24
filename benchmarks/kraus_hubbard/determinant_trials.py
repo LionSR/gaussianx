@@ -16,19 +16,19 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx.experiment import Config, Run, records, run_cli, sweep, write_rows
-from gaussianx.models import kraus_hubbard as kh
 from gaussianx.models import hubbard_equilibrium as eq
+from gaussianx.operator import Hubbard
 from gaussianx.vqs import CollinearGeminals
 from gaussianx.minimizers import minimize, projector_problem
 
 if __package__:
     from . import kraus_data as kd
     from . import trap_scan, order_scan
-    from .charge_sectors import occupied
+    from .reproduce_1305_4577 import occupied
 else:
     import kraus_data as kd
     import trap_scan, order_scan
-    from charge_sectors import occupied
+    from reproduce_1305_4577 import occupied
 
 
 OUT = Path(__file__).resolve().parent
@@ -126,9 +126,7 @@ def project(blocks, indices):
 
 def compute(c: Determinant, run: Run):
     start = perf_counter()
-    H, _ = kh.kraus_hubbard_hamiltonian(
-        trap_scan.SHAPE, u=c.u, shifted_interaction=False
-    )
+    H = Hubbard.square(trap_scan.SHAPE, U=c.u)
     if isinstance(c, Reflected):
         result = _reflected(H, c)
         names = ["reflected_frame"]

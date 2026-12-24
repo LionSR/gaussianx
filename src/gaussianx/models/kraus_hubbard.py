@@ -1,375 +1,76 @@
-r"""Kraus–Cirac–Osborne Hubbard models, analytical baselines, and ramp workflows.
+r"""Hubbard models of the Gaussian and quartet calculations of Kraus and Cirac.
 
-Composes reusable Layer 0–3 primitives (`gaussian.lindblad`, `vqs.QuartetGaussian`,
-`observable.pairing`, `minimizers.minimize`, `minimizers.fermion_gibbs_fixed_point`)
-to implement the three Kraus–Cirac–Osborne Fermi–Hubbard benchmarks:
+- Kraus and Cirac, New J. Phys. 12, 113004 (2010), arXiv:1005.5284: generalized Hartree–Fock states
+  of the square lattice, also in a harmonic trap (`trapped_hubbard`), and their spin correlations.
+- Kraus, Lewenstein and Cirac, Phys. Rev. A 88, 022335 (2013), arXiv:1305.4577: states of paired pairs
+  (`vqs.QuartetGaussian`). `quartet_alternating_step` is one step of their descent. The paper scripts otherwise
+  minimize with `minimizers.minimize`.
 
-1. **Kraus & Cirac (`1005.5284`, NJP 12, 113004, 2010):** 2D spin-$1/2$ Hubbard
-   gHFT ground states, exact Bach–Lieb–Solovej analytical baseline, thermal Gibbs
-   states, repulsive spin/Mott observables, harmonically trapped attractive Hubbard,
-   and real-time BEC–BCS and trap ramps.
-2. **Kraus, Lewenstein & Cirac (`1305.4577`, PRA 88, 022335, 2013):** Deterministic
-   beyond-Gaussian `QuartetGaussian` ($\mathrm{FSBS}_4$) optimization on the 2D
-   repulsive Hubbard model via `minimizers.minimize` and `observable.pairing_witness`.
-3. **Kraus & Osborne (`1206.3102`, PRA 86, 062115, 2012):** Mixed-state Lindblad
-   TDVP (Gaussification) for the 1D Hubbard model with spin-flip decoherence,
-   exact small-$L$ Fock Lindblad reference, and Theorem 1 $\alpha$-metric check.
+Gibbs states, ramps and mean-field starts are in `hubbard_equilibrium`, `hubbard_evolution` and
+`hubbard_fgs`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import partial
-from typing import NamedTuple
+from copy import replace
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.scipy.linalg import expm
 
-from .. import dynamics, fock
-from copy import replace
-from ..gaussian import fermions, lindblad
-from ..lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
-from ..minimizers import minimize
-from ..results import SolveResult
-from ..observable.pairing import (
-    gaussian_pairing,
-    gaussian_pairing_per_particle,
-)
+from ..gaussian import fermions
 from ..operator.hubbard import Hubbard
-from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ..vqs.quartet import CollinearGeminals, QuartetGaussian
-from .hubbard_equilibrium import ExactGHFTResult, half_filled_bcs, uniform_bcs
 
 
-# ---------------------------------------------------------------------------
-# 1. Hamiltonians & analytical gHFT baselines (1005.5284)
-# ---------------------------------------------------------------------------
+def harmonic_trap(shape: tuple[int, int]) -> Array:
+    r"""Return the squared distance of every site from the centre of the lattice, the trap of unit strength."""
+    x, y = (jnp.arange(L) - (L - 1) / 2 for L in shape)
+    return (x[:, None] ** 2 + y**2).ravel()
 
 
-def kraus_hubbard_hamiltonian(
-    shape: tuple[int, int],
-    *,
-    u: float,
-    mu: float = 0.0,
-    t: float = 1.0,
-    V_trap: float = 0.0,
-    pbc: bool = True,
-    shifted_interaction: bool = True,
-    hopping_sign: float = -1.0,
-) -> tuple[Hubbard, float]:
-    r"""Build a 2D square-lattice spin-$1/2$ Hubbard Hamiltonian and constant shift.
+def trapped_hubbard(shape: tuple[int, int], u: float, trap: float) -> Hubbard:
+    r"""Return the square Hubbard model of arXiv:1005.5284 in a trap of strength $V_t$, Eq. (25).
 
-    The potential enters as $+\mu N$. When `shifted_interaction=True`, the model represents $u\sum_x(n_{x\uparrow}-\tfrac12)(n_{x\downarrow}-\tfrac12)$
-    by absorbing $-u/2$ into the diagonal one-body matrix and returning
-    `e_const = 0.25 * u * Lx * Ly`. When `V_trap != 0`, adds the harmonic confinement
-    $V_t \bigl[(\tfrac{L_x+1}{2} - h)^2 + (\tfrac{L_y+1}{2} - v)^2\bigr]$ (`1005.5284` Eq. 25).
+    $$
+    H = -\sum_{\langle xy\rangle\sigma} (c^\dagger_{x\sigma} c_{y\sigma} + \mathrm{h.c.})
+        + u \sum_x n_{x\uparrow} n_{x\downarrow} + V_t \sum_x |x - x_0|^2 n_x
+    $$
+
+    has open boundaries and the centre $x_0$ of the lattice. The uniform system, $V_t = 0$, is periodic.
     """
-    lx, ly = shape
-    n_sites = lx * ly
-    base = Hubbard.square(shape, U=u, t=-hopping_sign * t, pbc=pbc)
-    diag = jnp.full((n_sites,), mu, dtype=jnp.float64)
-    if V_trap != 0.0:
-        hx = jnp.arange(1, lx + 1, dtype=jnp.float64)[:, None]
-        vy = jnp.arange(1, ly + 1, dtype=jnp.float64)[None, :]
-        trap = V_trap * ((0.5 * (lx + 1) - hx) ** 2 + (0.5 * (ly + 1) - vy) ** 2)
-        diag = diag + trap.reshape(-1)
-    if shifted_interaction:
-        diag = diag - 0.5 * u
-        e_const = 0.25 * float(u) * n_sites
-    else:
-        e_const = 0.0
-    hopping = base.hopping.astype(jnp.float64) + jnp.diag(diag)
-    return Hubbard(hopping, jnp.asarray(u, dtype=jnp.float64)), e_const
+    return Hubbard.square(shape, U=u, pbc=trap == 0.0).with_potential(trap * harmonic_trap(shape))
 
 
-def exact_homogeneous_ghft_2d(
-    shape: tuple[int, int],
-    *,
-    u: float,
-    mu: float = 0.0,
-    beta: float | None = None,
-    t: float = 1.0,
-    shifted_interaction: bool = True,
-) -> ExactGHFTResult:
-    r"""Exact 2-parameter Bach–Lieb–Solovej gHFT solution on a PBC $L_x \times L_y$ Hubbard lattice.
+def rotate_spin_axis(state: FermionGaussian | QuartetGaussian, theta: float | Array):
+    r"""Rotate every spin by `theta` about the $y$ axis, which tilts an axis along $z$ towards $x$.
 
-    The potential is $+\mu N$. For attraction use the uniform BCS
-    solution at this potential. For repulsion use the half-filled Néel
-    branch on a bipartite lattice. Its energy at fixed $N=V$ includes
-    $\mu V$. A periodic axis of length two has a single bond, as in
-    `kraus_hubbard_hamiltonian`.
-
-    For a supplied dispersion or a batch of parameters, use
-    `hubbard_equilibrium.uniform_bcs` or `hubbard_equilibrium.half_filled_bcs`.
-    Both paths return the same thermodynamic quantities.
+    The modes are ordered as (all down, all up). The energy of the Hubbard model does not change.
     """
-    with jax.enable_x64():
-        eps = dispersion_cubic(shape, J=t, double_bonds=False)
-        b = jnp.inf if beta is None else float(beta)
-        if u <= 0.0:
-            mu_eff = mu - 0.5 * u if shifted_interaction else mu
-            state = uniform_bcs(eps, u, mu_eff, b)
-            shift = 0.25 * u if shifted_interaction else 0.0
-        else:
-            # Particle-hole conjugation of one spin maps the shifted
-            # repulsive problem to the shifted attractive one.
-            state = half_filled_bcs(eps, u, b)
-            state = replace(state, pairing=0.0)
-            shift = mu - (0.25 * u if shifted_interaction else 0.0)
-        offset = eps.size * shift
-        return replace(
-            jax.tree.map(float, state),
-            energy=float(state.energy) + offset,
-            free_energy=float(state.free_energy) + offset,
-        )
+    c, s = jnp.cos(theta / 2), jnp.sin(theta / 2)
+    return state.rotate(jnp.kron(jnp.array([[c, s], [-s, c]]), jnp.eye(state.n_modes // 2)))
 
 
-# ---------------------------------------------------------------------------
-# 2. Ground-state, thermal, observable, and ramp solvers for FGS (1005.5284)
-# ---------------------------------------------------------------------------
+def spin_correlations(state: FermionGaussian, shape: tuple[int, int]) -> tuple[Array, Array, Array]:
+    r"""Return the spin correlations on a periodic lattice, averaged over all origins $x$.
 
-
-def make_hubbard_ghft_seed(
-    H: Hubbard,
-    shape: tuple[int, int],
-    *,
-    u: float,
-    kind: str = "auto",
-    pairing_seed: float = 0.25,
-    afm_seed: float = 0.35,
-    key: Array | None = None,
-) -> FermionGaussian:
-    """Build a physically motivated pure `FermionGaussian` initial state for 2D Hubbard gHFT."""
-    lx, ly = shape
-    n_sites = lx * ly
-    h_mat = H.hopping
-    if kind == "auto":
-        kind = "bcs" if u < 0.0 else "afm"
-
-    if kind == "bcs":
-        h1 = jax.scipy.linalg.block_diag(h_mat, h_mat)
-        delta = jnp.maximum(jnp.abs(u) * pairing_seed, 0.1)
-        eye = jnp.eye(n_sites, dtype=jnp.float64)
-        zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
-        D_pair = delta * jnp.block([[zero, eye], [-eye, zero]])
-        return FermionGaussian.ground_state_bdg(
-            jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
-        )
-
-    if kind in ("afm", "normal"):
-        stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
-        bias = jnp.maximum(jnp.abs(u) * afm_seed, 0.2)
-        potential = bias * jnp.diag(stag)
-        h1 = jax.scipy.linalg.block_diag(
-            h_mat + potential, h_mat + (potential if kind == "normal" and u < 0 else -potential)
-        )
-        if kind == "normal":
-            return FermionGaussian.fermi_sea(h1, n_occ=n_sites)
-        eye = jnp.eye(n_sites, dtype=jnp.float64)
-        zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
-        D_pair = 0.02 * jnp.block([[zero, eye], [-eye, zero]])
-        return FermionGaussian.ground_state_bdg(
-            jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
-        )
-
-    if kind == "random":
-        k1, k2 = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
-        m2 = 2 * n_sites
-        M = jax.random.normal(k1, (m2, m2), dtype=jnp.float64)
-        M = 0.5 * (M + M.T)
-        D = jax.random.normal(k2, (m2, m2), dtype=jnp.float64)
-        D = 0.5 * (D - D.T)
-        return FermionGaussian.ground_state_bdg(jnp.block([[M, D], [D.T, -M.T]]))
-
-    raise ValueError(f"Unknown seed kind {kind!r}.")
-
-
-def solve_ghft_ground_state(
-    H: Hubbard,
-    shape: tuple[int, int],
-    *,
-    u: float,
-    init: FermionGaussian | None = None,
-    normal_only: bool = False,
-    tol: float = 1.0e-9,
-    max_steps: int = 800,
-) -> SolveResult:
-    r"""Find the gHFT ground state of `H` by L-BFGS in Cayley coordinates.
-
-    With `normal_only=True` the initial Slater determinant fixes the particle
-    number. The default determinant is half filled, with staggered spin for
-    repulsion and staggered charge for attraction.
+    With $m_x = n_{x\uparrow} - n_{x\downarrow}$ these are $C(y) = \langle m_x m_{x+y} \rangle$,
+    $A(y) = \langle n_{x\uparrow} n_{x+y\downarrow} \rangle$ and the structure factor
+    $S(k) = \sum_y e^{-ik\cdot y} C(y)$. `QuartetGaussian.spin_correlations_from_origin` returns the same
+    three arrays for a single origin.
     """
-    if init is None:
-        init = make_hubbard_ghft_seed(H, shape, u=u, kind="normal" if normal_only else "auto")
-    return minimize(H, init, normal_only=normal_only, tol=tol, max_steps=max_steps)
-
-
-class HubbardGHFTObservables(NamedTuple):
-    """Physical observables for a 2D spin-$1/2$ Hubbard `FermionGaussian` state (`1005.5284`)."""
-
-    n_tot: Array
-    density_map: Array
-    n_k: Array
-    local_moment: Array
-    C_y: Array
-    S_k: Array
-    A_y: Array
-    mott_fluctuation: Array
-    pairing: Array
-    pairing_per_particle: Array
-
-
-def hubbard_ghft_observables(
-    state: FermionGaussian, shape: tuple[int, int]
-) -> HubbardGHFTObservables:
-    r"""Compute `1005.5284` observables: $n(\mathbf{k})$, $C(0,0)$, $C(\mathbf{y})$, $S(\mathbf{k})$, $A(\mathbf{y})$, $O_M$, and pairing $P$."""
-    lx, ly = shape
-    n_sites = lx * ly
-    C_mat = state.density_matrix
-    n_vec, D = fermions.density_correlations(state.Gamma_f)
-    n_dn = n_vec[:n_sites]
-    n_up = n_vec[n_sites:]
-    density_map = (n_dn + n_up).reshape((lx, ly))
-    n_tot = jnp.sum(density_map)
-
-    xs = jnp.arange(lx, dtype=jnp.float64)
-    ys = jnp.arange(ly, dtype=jnp.float64)
-    Ux = jnp.exp(-1j * jnp.outer(2.0 * jnp.pi * xs / lx, xs)) / jnp.sqrt(float(lx))
-    Uy = jnp.exp(-1j * jnp.outer(2.0 * jnp.pi * ys / ly, ys)) / jnp.sqrt(float(ly))
-    U2 = jnp.kron(Ux, Uy)
-    C_tot = C_mat[:n_sites, :n_sites] + C_mat[n_sites:, n_sites:]
-    n_k = (0.5 * jnp.real(jnp.einsum("ka,ab,kb->k", U2, C_tot, U2.conj()))).reshape(
-        (lx, ly)
-    )
-
-    m_vec = n_up - n_dn
-    D_uu = D[n_sites:, n_sites:]
-    D_dd = D[:n_sites, :n_sites]
-    D_ud = D[n_sites:, :n_sites]
-    D_du = D[:n_sites, n_sites:]
-    C_full = jnp.outer(m_vec, m_vec) + D_uu + D_dd - D_ud - D_du
-    A_full = jnp.outer(n_up, n_dn) + D_ud
-
-    def _avg_shift(mat4d: Array) -> Array:
-        def _one(d: Array) -> Array:
-            dxi, dyi = d // ly, d % ly
-            tx = (jnp.arange(lx) + dxi) % lx
-            ty = (jnp.arange(ly) + dyi) % ly
-            return jnp.mean(
-                mat4d[
-                    jnp.arange(lx)[:, None],
-                    jnp.arange(ly)[None, :],
-                    tx[:, None],
-                    ty[None, :],
-                ]
-            )
-
-        return jax.vmap(_one)(jnp.arange(n_sites)).reshape((lx, ly))
-
-    C_y = _avg_shift(C_full.reshape((lx, ly, lx, ly)))
-    A_y = _avg_shift(A_full.reshape((lx, ly, lx, ly)))
-    S_k = jnp.fft.fft2(C_y).real
-
-    return HubbardGHFTObservables(
-        n_tot=n_tot,
-        density_map=density_map,
-        n_k=n_k,
-        local_moment=jnp.mean(jnp.diag(C_full)),
-        C_y=C_y,
-        S_k=S_k,
-        A_y=A_y,
-        mott_fluctuation=jnp.mean(jnp.diag(D_uu + D_dd + D_ud + D_du)),
-        pairing=gaussian_pairing(state),
-        pairing_per_particle=gaussian_pairing_per_particle(state),
-    )
-
-
-def rotate_spin_axis(state: FermionGaussian, theta: float) -> FermionGaussian:
-    r"""Rotate every spin by `theta` about $\hat{y}$: $c_{x\sigma} \mapsto \sum_{\sigma'} [e^{-i\theta\sigma_y/2}]_{\sigma\sigma'} c_{x\sigma'}$.
-
-    Modes are ordered (all down, all up) as in :func:`kraus_hubbard_hamiltonian`. The
-    real rotation acts identically on both Nambu blocks, so paired states stay valid. A
-    spin-isotropic Hamiltonian keeps its energy, and a collinear Néel axis along $\hat{z}$
-    tilts by `theta` towards $\hat{x}$.
-    """
-    n_sites = state.n_modes // 2
-    c, s = jnp.cos(0.5 * theta), jnp.sin(0.5 * theta)
-    R = jnp.kron(jnp.array([[c, s], [-s, c]]), jnp.eye(n_sites))
-    R2 = jax.scipy.linalg.block_diag(R, R)
-    return FermionGaussian(R2 @ state.Gamma_f @ R2.T)
-
-
-class RampTrajectory(NamedTuple):
-    """Real-time gHFT ramp trajectory (`1005.5284` Figs. 21–24)."""
-
-    times: Array
-    energies: Array
-    pairings: Array
-    pairings_per_particle: Array
-    n_tot: Array
-    final_state: FermionGaussian
-
-
-def evolve_ghft_ramp(
-    state0: FermionGaussian,
-    hamiltonian_of_t: Callable[[Array], tuple[Hubbard, Array]],
-    *,
-    t_final: float,
-    n_steps: int,
-    record_every: int = 1,
-    method: str = "rk4",
-) -> RampTrajectory:
-    r"""Real-time gHFT TDVP under a time-dependent Hubbard Hamiltonian $H(t)$ (`1005.5284` Sec. 6).
-
-    `method` names an integrator of `dynamics.STEPPERS` (`"rk4"`, `"midpoint"` or `"gl4"`).
-    Observables are recorded every `record_every` steps; remaining steps still enter the final state.
-    """
-    dynamics.stepper(method)
-    dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
-    G_fin, samples = _ramp_path(
-        state0.Gamma_f.astype(jnp.complex128), dt, hamiltonian_of_t, n_steps, max(1, record_every), method
-    )
-    return RampTrajectory(*samples, FermionGaussian(G_fin))
-
-
-@partial(jax.jit, static_argnames=("hamiltonian_of_t", "n_steps", "record_every", "method"))
-def _ramp_path(G0, dt, hamiltonian_of_t, n_steps, record_every, method):
-    step_fn = dynamics.stepper(method)
-
-    def rhs(G, t):
-        H_t, _ = hamiltonian_of_t(t)
-        g = jax.grad(lambda X: H_t.energy(FermionGaussian(X)))(G)
-        return fermions.real_time_rhs(G, fermion_field(FermionGaussian(g)))
-
-    def step(carry, i):
-        G = step_fn(rhs, carry[0], i * dt, dt)
-        return 0.5 * (G + G.conj().mT), (i + 1) * dt
-
-    def observe(carry):
-        G, t = carry
-        H_t, e_const = hamiltonian_of_t(t)
-        st = FermionGaussian(G)
-        return (
-            t,
-            H_t.energy(st) + e_const,
-            gaussian_pairing(st),
-            gaussian_pairing_per_particle(st),
-            jnp.real(jnp.trace(st.density_matrix)),
-        )
-
-    xs, tail = dynamics.strided(n_steps, record_every)
-    (G_fin, _), samples = dynamics.record_steps(step, (G0, jnp.zeros_like(dt)), xs, observe, tail=tail)
-    return G_fin, samples
-
-
-# ---------------------------------------------------------------------------
-# 3. QuartetGaussian (FSBS_4) optimization via unified Layer-3 minimize (1305.4577)
-# ---------------------------------------------------------------------------
+    n, D = fermions.density_correlations(state.Gamma_f)
+    cells = np.indices(shape).reshape(2, -1)
+    shifted = np.ravel_multi_index(cells[:, :, None] + cells[:, None, :], shape, mode="wrap")
+    V = len(shifted)
+    pairs = (D + jnp.outer(n, n)).reshape(2, V, 2, V)
+    # The selected pairs have the axes x, y and the spins of the sites x and x + y.
+    mean = pairs[:, np.arange(V)[:, None], :, shifted].mean(axis=0)
+    signs = jnp.array([-1.0, 1.0])
+    C = (mean @ signs @ signs).reshape(shape)
+    return C, mean[:, 1, 0].reshape(shape), jnp.fft.fft2(C).real
 
 
 @jax.jit
@@ -400,221 +101,4 @@ def quartet_alternating_step(
     return replace(rotated, beta=rotated.beta - angle_step * slope), value
 
 
-def optimize_quartet_hubbard(
-    H: Hubbard,
-    init: QuartetGaussian,
-    *,
-    solver: str = "lbfgs",
-    tol: float = 1.0e-7,
-    max_steps: int = 800,
-    **solver_kwargs,
-) -> SolveResult:
-    r"""Minimize `H.energy(QuartetGaussian)` using the unified Layer-3 `minimizers.minimize` interface.
-
-    Returns a `SolveResult` whose `value` is the
-    polar-retracted optimal `QuartetGaussian` state.
-    """
-    res = minimize(H, init, solver=solver, tol=tol, max_steps=max_steps, **solver_kwargs)
-    st_fin = res.value.retract()
-    return replace(res, value=st_fin, objective=H.energy(st_fin))
-
-
-# ---------------------------------------------------------------------------
-# 4. Mixed-state dissipative FGS Lindblad TDVP (1206.3102)
-# ---------------------------------------------------------------------------
-
-
-def spin_flip_lindblad_gauss_rhs(
-    Gamma_f: Array,
-    H: Hubbard,
-    kappa: float | Array,
-) -> Array:
-    r"""Exact Gaussified Lindblad RHS $\dot{\Gamma}_f = -i[h_f(\Gamma_f), \Gamma_f] + \kappa \mathcal{D}_{\mathrm{flip}}(\Gamma_f)$ (`1206.3102`)."""
-    m_modes = Gamma_f.shape[-1] // 2
-    n_sites = m_modes // 2
-    g = jax.grad(lambda X: H.energy(FermionGaussian(X)))(Gamma_f)
-    h_f = fermion_field(FermionGaussian(g))
-    dG_unitary = fermions.real_time_rhs(Gamma_f, h_f)
-    idx_q = jnp.arange(n_sites, dtype=jnp.int32)
-    idx_p = idx_q + n_sites
-    dG_diss = lindblad.quadratic_jump_dissipator_rhs(Gamma_f, idx_p, idx_q, rates=kappa)
-    return dG_unitary + dG_diss
-
-
-class DissipativeFGSTrajectory(NamedTuple):
-    """Gaussified mixed-state Lindblad trajectory (`1206.3102` Fig. 2)."""
-
-    times: Array
-    Gammas: Array
-    purities: Array
-    n_up: Array
-    n_dn: Array
-
-
-def evolve_dissipative_fgs(
-    Gamma_f0: Array,
-    H: Hubbard,
-    kappa: float,
-    *,
-    t_final: float,
-    n_steps: int,
-) -> DissipativeFGSTrajectory:
-    r"""Integrate the Gaussified mixed-state Lindblad TDVP ODE via pure-JAX RK4 (`1206.3102`)."""
-    dt = jnp.asarray(t_final / float(n_steps), dtype=jnp.float64)
-    G0 = jnp.asarray(Gamma_f0, dtype=jnp.complex128)
-    ts = jnp.linspace(0.0, t_final, n_steps + 1, dtype=jnp.float64)
-    return DissipativeFGSTrajectory(ts, *_dissipative_path(G0, H, kappa, dt, n_steps))
-
-
-@partial(jax.jit, static_argnames="n_steps")
-def _dissipative_path(G0, H, kappa, dt, n_steps):
-    m_modes = G0.shape[-1] // 2
-    n_sites = m_modes // 2
-    eye2m = jnp.eye(2 * m_modes, dtype=G0.dtype)
-
-    def advance(G, _):
-        G = dynamics.rk4_step(spin_flip_lindblad_gauss_rhs, G, dt, H, kappa)
-        G = 0.5 * (G + G.conj().mT)
-        G_ph = eye2m - jnp.roll(G.conj(), (m_modes, m_modes), axis=(-2, -1))
-        return 0.5 * (G + G_ph)
-
-    def observe(G):
-        C = G[m_modes:, m_modes:]
-        return (
-            G,
-            jnp.exp(fermions.log_purity(G)),
-            jnp.real(jnp.trace(C[n_sites:, n_sites:])),
-            jnp.real(jnp.trace(C[:n_sites, :n_sites])),
-        )
-
-    return dynamics.record_path(advance, G0, None, observe, length=n_steps)[1]
-
-
-def verify_alpha_metric_independence(
-    L: int = 2,
-    alphas: tuple[float, ...] = (0.0, 0.25, 0.5),
-    seed: int = 7,
-    non_gaussian: float = 0.0,
-) -> dict[float, float]:
-    r"""Test Theorem 1 of `1206.3102` on a random mixed Gaussian state of $2L$ modes.
-
-    The state is $\rho(\theta) \propto \exp[-K_0 - \sum_a \theta_a Q_a]$ with a random quadratic
-    $K_0$ and the Majorana bilinears $Q_a = i c_k c_j$. Its tangent vectors
-    $T_a = \partial_{\theta_a}\rho$ at $\theta = 0$ are obtained by forward-mode differentiation of
-    the matrix exponential in Fock space. For each $\alpha$ the Lindblad derivative $\dot\rho$ of
-    the interacting Hubbard chain with spin-flip jumps is projected onto $\mathrm{span}\{T_a\}$
-    with the metric
-
-    $$
-    \langle A, B\rangle_\alpha = \tfrac{1}{2}\,\mathrm{tr}\!\left[A^\dagger \rho^{-\alpha} B \rho^{\alpha-1}
-    + A^\dagger \rho^{\alpha-1} B \rho^{-\alpha}\right],
-    $$
-
-    and the covariance derivative of the projection, $\mathrm{tr}[Q_k \sum_a v_a T_a]$, is compared
-    with the Gaussification value $\mathrm{tr}[Q_k \dot\rho]$. The theorem states that the two
-    agree for every $\alpha$. The tangent vectors are not assumed to have the form the theorem
-    implies, so the comparison fails when the theorem's premise does: a quartic term in the
-    exponent (``non_gaussian != 0``) leaves the Gaussian manifold and gives an $\alpha$-dependent
-    residual.
-
-    Parameters
-    ----------
-    L : int
-        Number of sites. The Fock space has dimension $4^L$.
-    alphas : tuple[float, ...]
-        Metric parameters $\alpha \in [0, 1/2]$.
-    seed : int
-        Seed of the random quadratic exponent $K_0$.
-    non_gaussian : float
-        Strength of the on-site quartic term
-        $\sum_x n_{x\uparrow} n_{x\downarrow}$ added to the exponent. Zero tests the theorem.
-        A nonzero value is a control outside its premise.
-
-    Returns
-    -------
-    dict[float, float]
-        For each $\alpha$, $\max_k |\mathrm{tr}[Q_k P_\alpha \dot\rho] - \mathrm{tr}[Q_k \dot\rho]|$.
-    """
-    m_modes = 2 * L
-    dim = 1 << m_modes
-    c_jax, cd_jax = fock.FermionFock(m_modes).fermion_ops()
-    a_ops = [np.asarray(op, dtype=np.complex128) for op in c_jax]
-    ad_ops = [np.asarray(op, dtype=np.complex128) for op in cd_jax]
-    c_ops = [
-        op
-        for r in range(m_modes)
-        for op in (ad_ops[r] + a_ops[r], -1j * (ad_ops[r] - a_ops[r]))
-    ]
-    n_ops = [ad_ops[k] @ a_ops[k] for k in range(m_modes)]
-
-    rng = np.random.default_rng(seed)
-    R = rng.normal(size=(m_modes, m_modes)) + 1j * rng.normal(size=(m_modes, m_modes))
-    h_rand = 0.5 * (R + R.conj().T)
-    D_rand = rng.normal(size=(m_modes, m_modes)) + 1j * rng.normal(size=(m_modes, m_modes))
-    D_rand = 0.3 * (D_rand - D_rand.T)
-    K_fock = np.zeros((dim, dim), dtype=np.complex128)
-    for i in range(m_modes):
-        for j in range(m_modes):
-            K_fock += h_rand[i, j] * (ad_ops[i] @ a_ops[j])
-            K_fock += 0.5 * D_rand[i, j] * (ad_ops[i] @ ad_ops[j]) + 0.5 * D_rand[i, j].conj() * (a_ops[j] @ a_ops[i])
-    for x in range(L):
-        K_fock += non_gaussian * (n_ops[L + x] @ n_ops[x])
-
-    Q_list = [1j * (c_ops[k] @ c_ops[j]) for k in range(2 * m_modes) for j in range(k + 1, 2 * m_modes)]
-    Q_stack = jnp.asarray(np.stack(Q_list))
-    K0 = jnp.asarray(K_fock)
-
-    def rho_of(theta):
-        unnormalized = expm(-(K0 + jnp.tensordot(theta, Q_stack, axes=1)))
-        return unnormalized / jnp.trace(unnormalized)
-
-    theta0 = jnp.zeros((len(Q_list),), dtype=jnp.float64)
-    rho_G = np.asarray(rho_of(theta0))
-    tangents = np.moveaxis(np.asarray(jax.jacfwd(rho_of)(theta0)), -1, 0)
-
-    # Each periodic bond contributes, including both bonds at L=2.
-    hopping = rectangular_hopping((L,),t=-1.,pbc=True,double_bonds=True) - 2*jnp.eye(L)
-    H_fock = np.asarray(fock.to_dense(Hubbard(hopping,4.),fock.FermionFock(m_modes)))
-    drho = -1j * (H_fock @ rho_G - rho_G @ H_fock)
-    for x in range(L):
-        j = ad_ops[L + x] @ a_ops[x]
-        jdj = j.conj().T @ j
-        drho += j @ rho_G @ j.conj().T - 0.5 * (jdj @ rho_G + rho_G @ jdj)
-
-    evals, U = np.linalg.eigh(rho_G)
-    dG_gauss = np.array([np.real(np.trace(Q @ drho)) for Q in Q_list])
-    tangents_eig = np.einsum("ia,nij,jb->nab", U.conj(), tangents, U)
-    drho_eig = U.conj().T @ drho @ U
-    errs: dict[float, float] = {}
-    for alpha in alphas:
-        w = 0.5 * (
-            evals[:, None] ** (-alpha) * evals[None, :] ** (alpha - 1.0)
-            + evals[:, None] ** (alpha - 1.0) * evals[None, :] ** (-alpha)
-        )
-        weighted = tangents_eig * w
-        gram = np.real(np.einsum("mab,nab->mn", tangents_eig.conj(), weighted))
-        rhs = np.real(np.einsum("mab,ab->m", weighted.conj(), drho_eig))
-        v = np.linalg.solve(gram, rhs)
-        drho_tdvp = np.tensordot(v, tangents, axes=1)
-        dG_tdvp = np.array([np.real(np.trace(Q @ drho_tdvp)) for Q in Q_list])
-        errs[float(alpha)] = float(np.max(np.abs(dG_tdvp - dG_gauss)))
-    return errs
-
-
-__all__ = [
-    "DissipativeFGSTrajectory",
-    "HubbardGHFTObservables",
-    "RampTrajectory",
-    "evolve_dissipative_fgs",
-    "evolve_ghft_ramp",
-    "exact_homogeneous_ghft_2d",
-    "hubbard_ghft_observables",
-    "kraus_hubbard_hamiltonian",
-    "make_hubbard_ghft_seed",
-    "optimize_quartet_hubbard",
-    "quartet_alternating_step",
-    "rotate_spin_axis",
-    "solve_ghft_ground_state",
-    "spin_flip_lindblad_gauss_rhs",
-    "verify_alpha_metric_independence",
-]
+__all__ = ["harmonic_trap", "quartet_alternating_step", "rotate_spin_axis", "spin_correlations", "trapped_hubbard"]

@@ -16,7 +16,7 @@ import numpy as np
 from gaussianx.experiment import read_rows, write_rows
 from gaussianx.gaussian import fermions
 from gaussianx.lattice import PeriodicLattice, rectangular_hopping
-from gaussianx.models.kraus_hubbard import kraus_hubbard_hamiltonian
+from gaussianx.models.kraus_hubbard import trapped_hubbard
 from gaussianx.observable import gaussian_pairing, gaussian_pairing_per_particle
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian
@@ -240,7 +240,7 @@ def free_traps(folder):
             and upper * (1 + p) < other * (1 - p - 2 * high)
         ):
             raise ArithmeticError("The lowest shell does not establish the cost.")
-        H, _ = kraus_hubbard_hamiltonian((10, 10), u=0.0, V_trap=vt, mu=mu, pbc=False)
+        H = trapped_hubbard((10, 10), 0.0, vt).with_potential(mu)
         e, V = np.linalg.eigh(np.asarray(H.hopping))
         if (e < 0).sum() * 2 != n:
             raise AssertionError("Particle count differs from the separated spectrum.")

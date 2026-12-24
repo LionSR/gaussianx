@@ -31,6 +31,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 from jax.scipy.linalg import expm
+import numpy as np
 
 from ..gaussian import canonical, fermion_overlap, fock_slater, pfaffian
 from .base import Unitary
@@ -851,9 +852,9 @@ class SpinSymmetricControlLayer(Unitary):
             return jnp.broadcast_to(jnp.eye(L, dtype=R_B.dtype), batch + (L, L))
         if n_t == L and self.target_sites == tuple(range(L)):
             return R_B
-        eye = jnp.broadcast_to(jnp.eye(L, dtype=R_B.dtype), batch + (L, L))
-        targ_idx = jnp.asarray(self.target_sites, dtype=jnp.int32)
-        return eye.at[..., targ_idx[:, None], targ_idx[None, :]].set(R_B)
+        targets = np.asarray(self.target_sites)
+        spectators = np.diag(~np.isin(np.arange(L), targets)).astype(R_B.dtype)
+        return jnp.broadcast_to(spectators, batch + (L, L)).at[..., targets[:, None], targets].add(R_B)
 
     def rotation_matrix(self, ctrl_vals: Array) -> Array:
         r"""Return the embedded full `(..., L, L)` unitary $R(c) \in U(L)$ acting on target block $B$."""

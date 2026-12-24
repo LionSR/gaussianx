@@ -45,7 +45,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.scipy.linalg import eigh_tridiagonal, solve_triangular
+from jax.scipy.linalg import eigh_tridiagonal
 
 from .. import fock, minimizers, solvers
 from ..driver import RealTime
@@ -418,9 +418,6 @@ class BosonicKondoHamiltonian:
         Scalar App. C spin-conservation penalty strength for $\lambda (s P_{\mathrm{env}} + 2 N_\uparrow - 1)^2$.
     sector_sign : float
         Static parity eigenvalue $\sigma_e^x \in \{+1, -1\}$.
-    use_analytic_fields : bool
-        If `True` (default), `fields(state)` uses the fast block-$2N_b$ closed-form
-        expressions of `1905.09615` Eqs. (20)–(21) & App. C (verified to $< 10^{-13}$ against `jax.grad`).
     """
 
     eps: Array
@@ -430,7 +427,6 @@ class BosonicKondoHamiltonian:
     hz: Array = field(default_factory=lambda: jnp.asarray(0.0))
     lam: Array = field(default_factory=lambda: jnp.asarray(0.0))
     sector_sign: float = field(default=1.0, metadata={"static": True})
-    use_analytic_fields: bool = field(default=True, metadata={"static": True})
     sector = "boson"
 
     @property
@@ -453,7 +449,6 @@ class BosonicKondoHamiltonian:
         hz: float | Array = 0.0,
         lam: float | Array = 0.0,
         sector_sign: float = 1.0,
-        use_analytic_fields: bool = True,
     ) -> "BosonicKondoHamiltonian":
         r"""Build an isotropic (`anisotropy=1.0`) or XXZ (`anisotropy` $= \sqrt{2}$) Rydberg Hamiltonian."""
         eps2 = jnp.concatenate([bath.eps, bath.eps])
@@ -467,7 +462,6 @@ class BosonicKondoHamiltonian:
             hz=jnp.asarray(hz, dtype=gz.dtype),
             lam=jnp.asarray(lam, dtype=gz.dtype),
             sector_sign=float(sector_sign),
-            use_analytic_fields=use_analytic_fields,
         )
 
     @classmethod
@@ -534,165 +528,6 @@ class BosonicKondoHamiltonian:
             + 2.0 * self.sector_sign * cal_P
         )
         return jnp.real(E0 + E1 + self.lam * V_pen)
-
-    def _analytic_energy_and_fields(self, state: BosonGaussian) -> tuple[Array, Array, Array]:
-        r"""Block-$2N_b$ closed-form $(E, h_\Delta, h_b)$ matching `1905.09615` Eqs. (20)–(21) & App. C."""
-        d = state.Delta_R
-        G = 0.5 * (state.Gamma_b + state.Gamma_b.T)
-        nb = self.n_modes
-        M = 2 * nb
-        s = self.sector_sign
-        H0_mat, Sigma_g = self._matrices(d.dtype)
-
-        # Permute indices into S = up (x_up, p_up) and C = down (x_dn, p_dn), each of size M = 2*nb
-        idx_S = jnp.concatenate([jnp.arange(nb), jnp.arange(2 * nb, 3 * nb)])
-        idx_C = jnp.concatenate([jnp.arange(nb, 2 * nb), jnp.arange(3 * nb, 4 * nb)])
-
-        # Quadratic H0 contribution
-        H0_d = H0_mat @ d
-        E0 = 0.25 * jnp.sum(H0_mat * G) + 0.25 * (d @ H0_d) - 0.25 * jnp.trace(H0_mat)
-
-        # Single 2N_b x 2N_b real SPD Cholesky of G_SS (same Cholesky kernel as boson_twist)
-        G_SS = 0.5 * (G[idx_S][:, idx_S] + G[idx_S][:, idx_S].T)
-        G_SC = G[idx_S][:, idx_C]
-        G_CC = G[idx_C][:, idx_C]
-        d_S = d[idx_S]
-        d_C = d[idx_C]
-
-        L = jnp.linalg.cholesky(G_SS)
-        logdet = 2.0 * jnp.sum(jnp.log(jnp.diagonal(L)))
-        y_D = solve_triangular(L, d_S, lower=True)
-        p_val = jnp.exp(-0.5 * logdet - 0.5 * jnp.sum(y_D * y_D))
-
-        inv_L = solve_triangular(L, jnp.eye(M, dtype=G.dtype), lower=True)
-        K = inv_L.T @ inv_L  # G_SS^{-1} (M, M) symmetric
-        v_S = K @ d_S  # (M,)
-        X = -(K @ G_SC)  # (M, M): GB_inv = 0.5 * [[K, X], [0, I]]
-
-        # Re(calG) blocks in (S, C) ordering from A = Sigma_z @ Sigma_g = [[s gz, -gy], [-gy, s gz]]
-        # For real (gx, gy, gz), A is real; keep general real-part block formula for Hermitian g:
-        A_uu = Sigma_g[:nb, :nb]
-        A_ud = Sigma_g[:nb, nb:]
-        A_du = -Sigma_g[nb:, :nb]
-        A_dd = -Sigma_g[nb:, nb:]
-
-        def _re_quad(blk):
-            return jnp.block([[blk.real, -blk.imag], [blk.imag, blk.real]]).astype(G.dtype)
-
-        Gcal_SS = _re_quad(A_uu)
-        Gcal_SC = _re_quad(A_ud)
-        Gcal_CS = _re_quad(A_du)
-        Gcal_CC = _re_quad(A_dd)
-
-        # Block products: W = GB_inv @ calG_re (in S, C blocks):
-        # W_SS = 0.5 * (K @ Gcal_SS + X @ Gcal_CS)
-        # W_SC = 0.5 * (K @ Gcal_SC + X @ Gcal_CC)
-        # W_CS = 0.5 * Gcal_CS,   W_CC = 0.5 * Gcal_CC
-        W_SS = 0.5 * (K @ Gcal_SS + X @ Gcal_CS)
-        W_SC = 0.5 * (K @ Gcal_SC + X @ Gcal_CC)
-        W_CS = 0.5 * Gcal_CS
-        W_CC = 0.5 * Gcal_CC
-
-        # B = GB_inv @ calG_re @ GB_inv^T = W @ GB_inv^T (in S, C blocks):
-        # GB_inv^T = 0.5 * [[K, 0], [X^T, I]]
-        B_SS = 0.5 * (W_SS @ K + W_SC @ X.T)
-        B_SC = 0.5 * W_SC
-        B_CS = 0.5 * (W_CS @ K + W_CC @ X.T)
-        B_CC = 0.5 * W_CC
-
-        # Exact cyclic trace identity:
-        # Tr[calG^T M] = 0.5 * Tr[W^T (G - I)] + d^T B d
-        I_M = jnp.eye(M, dtype=G.dtype)
-        tr_W_GmI = (
-            jnp.sum(W_SS * (G_SS - I_M))
-            + jnp.sum(W_SC * G_SC)
-            + jnp.sum(W_CS * G_SC.T)
-            + jnp.sum(W_CC * (G_CC - I_M))
-        )
-        B_d_S = B_SS @ d_S + B_SC @ d_C
-        B_d_C = B_CS @ d_S + B_CC @ d_C
-        BT_d_S = B_SS.T @ d_S + B_CS.T @ d_C
-        BT_d_C = B_SC.T @ d_S + B_CC.T @ d_C
-        d_B_d = d_S @ B_d_S + d_C @ B_d_C
-
-        E1 = -0.25 * p_val * (0.5 * tr_W_GmI + d_B_d) + 0.5 * self.hz * s * p_val
-
-        # Assemble H_phi (Eq. 20) in (S, C) blocks:
-        # H_phi_S = H0_d_S - 2 E1 v_S - 0.5 p_val (B_d_S + BT_d_S)
-        # H_phi_C = H0_d_C - 0.5 p_val (B_d_C + BT_d_C)
-        H_phi_S = H0_d[idx_S] - 2.0 * E1 * v_S - 0.5 * p_val * (B_d_S + BT_d_S)
-        H_phi_C = H0_d[idx_C] - 0.5 * p_val * (B_d_C + BT_d_C)
-
-        # Assemble H_Gamma (Eq. 21) in (S, C) blocks:
-        # term_1 = outer(u_vec, u_vec) - K_lam  (supported only on SS)
-        # B @ (2 Phi - I): Phi has S-col = outer(d, v_S) and C-col = 0
-        # So (B @ Phi)_SS = outer(B_d_S, v_S), (B @ Phi)_CS = outer(B_d_C, v_S), C-cols = 0
-        vv = jnp.outer(v_S, v_S)
-        B2P_SS = 2.0 * jnp.outer(B_d_S, v_S) - B_SS
-        B2P_SC = -B_SC
-        B2P_CS = 2.0 * jnp.outer(B_d_C, v_S) - B_CS
-        B2P_CC = -B_CC
-
-        H_G_SS = H0_mat[idx_S][:, idx_S] + 2.0 * E1 * (vv - K) + 0.5 * p_val * (B2P_SS + B2P_SS.T)
-        H_G_SC = H0_mat[idx_S][:, idx_C] + 0.5 * p_val * (B2P_SC + B2P_CS.T)
-        H_G_CC = H0_mat[idx_C][:, idx_C] + 0.5 * p_val * (B2P_CC + B2P_CC.T)
-
-        # App. C penalty V_pen and fields (supported purely on S block)
-        # Tr[M_SS] = 0.25 * (M - Tr[K] + ||v_S||^2)
-        tr_Om_up = -0.25 * p_val * (M - jnp.trace(K) + jnp.sum(v_S * v_S))
-        cal_P = 2.0 * tr_Om_up - p_val
-        tr_up = jnp.trace(G_SS) - M + jnp.sum(d_S * d_S)
-        G_SS_dS = G_SS @ d_S
-        V_pen = (
-            2.0
-            - tr_up
-            + 0.25 * (tr_up * tr_up)
-            + (d_S @ G_SS_dS)
-            + 0.5 * (jnp.sum(G_SS * G_SS) - M)
-            + 2.0 * s * cal_P
-        )
-
-        K_sq = K @ K
-        w_S = K @ v_S
-        dP_dphi_S = -cal_P * v_S - p_val * w_S
-        H_phi_V_S = 2.0 * (tr_up - 2.0) * d_S + 4.0 * G_SS_dS + 4.0 * s * dP_dphi_S
-
-        dP_dG_SS = 0.5 * cal_P * (vv - K) + p_val * (
-            0.5 * (jnp.outer(w_S, v_S) + jnp.outer(v_S, w_S)) - 0.5 * K_sq
-        )
-        H_G_V_SS = (
-            2.0 * (tr_up - 2.0) * I_M
-            + 4.0 * (G_SS + jnp.outer(d_S, d_S))
-            + 8.0 * s * dP_dG_SS
-        )
-
-        H_phi_S = H_phi_S + self.lam * H_phi_V_S
-        H_G_SS = H_G_SS + self.lam * H_G_V_SS
-
-        # Scatter (S, C) blocks back to gaussianx blocked (x_up, x_dn, p_up, p_dn) order
-        H_phi = jnp.zeros_like(d).at[idx_S].set(H_phi_S).at[idx_C].set(H_phi_C)
-        H_Gam = (
-            jnp.zeros_like(G)
-            .at[jnp.ix_(idx_S, idx_S)]
-            .set(H_G_SS)
-            .at[jnp.ix_(idx_S, idx_C)]
-            .set(H_G_SC)
-            .at[jnp.ix_(idx_C, idx_S)]
-            .set(H_G_SC.T)
-            .at[jnp.ix_(idx_C, idx_C)]
-            .set(H_G_CC)
-        )
-        H_Gam = 0.5 * (H_Gam + H_Gam.T)
-        E_tot = jnp.real(E0 + E1 + self.lam * V_pen)
-        return E_tot, H_phi, H_Gam
-
-    def fields(self, state: BosonGaussian) -> tuple[Array, Array]:
-        r"""Return $(h_\Delta, h_b) = \big(2\,\partial E/\partial\Delta_R,\, 4\,\mathrm{sym}(\partial E/\partial\Gamma_b)\big)$ for TDVP / ITE."""
-        if self.use_analytic_fields:
-            _, h_d, h_b = self._analytic_energy_and_fields(state)
-            return h_d, h_b
-        g = jax.grad(self.energy)(state)
-        return 2.0 * g.Delta_R, 2.0 * (g.Gamma_b + g.Gamma_b.T)
 
     def magnetization(self, state: BosonGaussian | Coherent) -> Array:
         r"""Exact central-spin magnetization $m_z = \langle\sigma_e^z\rangle = \sigma_e^x \langle P_{\mathrm{env}}\rangle_G$."""

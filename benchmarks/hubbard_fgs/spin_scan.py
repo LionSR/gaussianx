@@ -248,7 +248,6 @@ def solutions(gs, indices, tol, saved=None, *, shape, n, mode, steps):
             att = hf.partial_particle_hole_state(aligned, shape)
             obs = hf.hubbard_fgs_observables(att, h, -g)
             dual = hf.hubbard_fgs_observables(rep, h, g)
-            _, cov = fermions.density_correlations(att.Gamma_f)
             return dict(
                 **({"Gamma_f": rep.Gamma_f} if steps == 2400000 else {}),
                 steps=result.steps,
@@ -261,8 +260,8 @@ def solutions(gs, indices, tol, saved=None, *, shape, n, mode, steps):
                 spin=spin,
                 rho_up=obs.rho_up,
                 rho_dn=obs.rho_dn,
-                var_difference=signs @ cov @ signs,
-                var_sum=cov.sum(),
+                var_difference=att.number_variance(signs),
+                var_sum=att.number_variance(),
                 pairing=jnp.sum(abs(att.pairing_matrix) ** 2) / V,
                 delta_E=obs.energy_total + g * n - result.objective,
                 delta_d=obs.double_occupancy + dual.double_occupancy - n / V,

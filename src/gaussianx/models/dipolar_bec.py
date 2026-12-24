@@ -1,1236 +1,515 @@
-r"""Cylindrically symmetric Gaussian-state theory (GST) for dipolar Bose–Einstein condensates (`2002.11298`).
+r"""Self-bound dipolar Bose gases in Gaussian states with cylindrical symmetry (arXiv:2002.11298).
 
-Implements the continuum dipolar BEC model with contact, long-range magnetic
-dipole–dipole, and conservative three-body interactions in cylindrical
-symmetry $(\rho, \varphi, z)$ for:
+Follows Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar
+Bose–Einstein condensates*, *Phys. Rev. Research* **2**, 043074 (2020). Atoms with
+magnetic moments along $z$ interact through a contact, a dipolar and a conservative
+three-body interaction. With lengths in $\mu\mathrm{m}$ and energies in
+$E_0 = \hbar^2 / (M\,\mu\mathrm{m}^2)$,
 
-- Y. Wang, L. Guo, S. Yi, and T. Shi, *Theory for self-bound states of dipolar
-  Bose–Einstein condensates*, *Phys. Rev. Research* **2**, 043074 (2020),
-  [`arXiv:2002.11298`](https://arxiv.org/abs/2002.11298).
+$$
+H = \int \hat\psi^\dagger \Bigl(-\frac{\nabla^2}{2}\Bigr) \hat\psi
++ \frac{1}{2} \iint \hat\psi^\dagger(\mathbf{r})\, \hat\psi^\dagger(\mathbf{r}')\,
+U(\mathbf{r} - \mathbf{r}')\, \hat\psi(\mathbf{r}')\, \hat\psi(\mathbf{r})
++ \frac{g_3}{6} \int \hat\psi^{\dagger 3} \hat\psi^3,
+\qquad
+\tilde{U}(\mathbf{k}) = g_0 + c_{\mathrm{dd}} \Bigl(\frac{k_z^2}{k^2} - \frac{1}{3}\Bigr).
+$$
 
-Key mathematical structure:
+The variational state is a real Gaussian state with the condensate
+$\phi = \langle\hat\psi\rangle$ and the correlations
+$G = \langle\delta\hat\psi^\dagger\, \delta\hat\psi\rangle$ and
+$F = \langle\delta\hat\psi\, \delta\hat\psi\rangle$, which are diagonal in the angular
+momentum $m$ and in the parity in $z$. One symmetric matrix $S$ per sector describes
+all pure states of this kind,
 
-- **Zero-aliasing cylindrical dipolar kernel:** Combines an order-$0$ radial
-  quasi-discrete Hankel transform (QDHT) DVR on $[0, R_{\max}]$ and $z$-parity-folded
-  axial Fourier grid on $[-Z_{\max}, Z_{\max}]$ with exact continuum $(k_\rho, k_z)$
-  composite Gauss–Legendre quadrature (`gaussianx.quadrature.QuadratureGrid`) for
-  the anisotropic dipolar interaction $U_{m,\mathrm{dd}}(\rho, z; \rho', z')$,
-  eliminating radial and axial image-dipole aliasing ($< 10^{-9}$ error on compact boxes).
-- **Sphere-$S$ pure bosonic Gaussian chart:** Any time-reversal-invariant pure
-  multimode bosonic Gaussian state $(\phi, G_m, F_m)$ is parameterized by real
-  $\phi$ and unconstrained symmetric matrices $S_{m,e}, S_{m,o}$ via
-  $$G_m = S_m^2, \qquad F_m = S_m \sqrt{I + S_m^2},$$
-  evaluated with degeneracy-safe Daleckii–Krein `symmetric_function`. This enforces
-  exact symplectic purity $(2G_m + I)^2 - (2F_m)^2 = I$ and maps the fixed-atom-number
-  constraint $N = \|\phi\|^2 + \sum_m g_m \mathrm{tr}(G_m)$ onto a Euclidean sphere
-  $\|\phi\|^2 + \sum_m g_m \|S_m\|_F^2 = N$.
-- **Exact FFT particle-number distribution (PND):** Computes $P(n) = |\langle n | \Psi_{\mathrm{GS}}\rangle|^2$
-  via exact Gaussian characteristic functions $\chi(\theta) = \langle e^{i\theta \hat{N}} \rangle$
-  for both the exact Eq. (6) state and the opposite-sign Gerry–Knight Eq. (7) convention.
-- **Baselines:** Includes the single-mode squeezed-coherent effective GPE (SM3) and
-  the extended Gross–Pitaevskii equation (eGPE) with exact dipolar Lee–Huang–Yang
-  quantum fluctuations $\mathcal{Q}_5(\varepsilon_{\mathrm{dd}})$.
+$$
+G = S^2, \qquad F = S \sqrt{1 + S^2}, \qquad N = \|\phi\|^2 + \sum_m \|S_m\|^2,
+$$
 
-Use `with jax.enable_x64():` for continuum cylindrical calculations and optimizations.
+so the states of $N$ atoms form a sphere.
+
+Two approximations serve for comparison: `solve_squeezed_coherent_gpe` keeps one
+squeezed mode, and `solve_egpe` is the extended Gross–Pitaevskii equation, a condensate
+with the Lee–Huang–Yang energy of its quantum fluctuations.
+
+Use double precision (`with jax.enable_x64():`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import copy
 from dataclasses import dataclass, field
-from functools import partial
 import math
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
+from jax.typing import ArrayLike
 
 from .. import minimizers
-from ..gaussian import bosons
-from ..geometry.manifolds import polar_retract
-from ..observable import spectra
-from ..quadrature import QuadratureGrid, parity_bases
+from ..gaussian.bosons import pure_squeezing_gf
+from ..geometry import eigh
+from ..quadrature import QuadratureGrid
+from ..results import SolveResult
 
-
-# ---------------------------------------------------------------------------
-# SI physical constants and dysprosium species presets
-# ---------------------------------------------------------------------------
-
-HBAR_SI = 1.054571817e-34
-ATOMIC_MASS_UNIT_SI = 1.66053906660e-27
-BOHR_MAGNETON_SI = 9.2740100783e-24
-MU0_SI = 4.0 * math.pi * 1e-7
-BOHR_RADIUS_SI = 5.29177210903e-11
-KB_SI = 1.380649e-23
-DEFAULT_G3_SI = 6.73e-40 * HBAR_SI  # J * m^6 = 6.73e-40 * hbar m^6/s (Wang et al. 2020)
+HBAR = 1.054571817e-34  # J s
+ATOMIC_MASS = 1.66053906660e-27  # kg
+BOHR_MAGNETON = 9.2740100783e-24  # J/T
+VACUUM_PERMEABILITY = 4.0 * math.pi * 1e-7  # T m/A
+BOHR_RADIUS = 5.29177210903e-5  # micrometers
+BOLTZMANN = 1.380649e-23  # J/K
 
 
 @dataclass(frozen=True, slots=True)
 class DipolarSpecies:
-    r"""Physical parameters for a magnetic dipolar Bose gas in natural length unit $L_0$.
+    r"""Magnetic atoms with a mass in kg, a dipolar length $a_{\mathrm{dd}}$ in Bohr radii and $g_3 / \hbar$ in $\mathrm{m}^6/\mathrm{s}$.
 
-    All internal grid calculations use dimensionless units with length unit
-    $L_0$ (default $1\,\mu\mathrm{m}$) and energy unit $E_0 = \hbar^2 / (M L_0^2)$,
-    so $\hbar^2 / (2M) = 1/2$ and densities are in $L_0^{-3}$.
+    The default of $g_3$ is the value that the paper fits to the measured number distribution of $^{164}$Dy.
     """
 
-    name: str
-    mass_kg: float
-    a_dd_m: float
-    g3_si: float = DEFAULT_G3_SI
-    length_unit_m: float = 1e-6
+    mass: float
+    a_dd: float
+    g3_over_hbar: float = 6.73e-40
 
-    @property
-    def a_dd_aB(self) -> float:
-        r"""Dipolar length $a_{\mathrm{dd}}$ in Bohr radii $a_B$."""
-        return self.a_dd_m / BOHR_RADIUS_SI
+    @classmethod
+    def dy164(cls) -> DipolarSpecies:
+        r"""$^{164}$Dy with $\mu = 9.93\,\mu_B$, so $a_{\mathrm{dd}} = \mu_0 \mu^2 M / (12 \pi \hbar^2) \approx 130.8\,a_B$."""
+        mass = 163.9291748 * ATOMIC_MASS
+        a_dd = VACUUM_PERMEABILITY * (9.93 * BOHR_MAGNETON) ** 2 * mass / (12.0 * math.pi * HBAR**2)
+        return cls(mass, a_dd * 1e6 / BOHR_RADIUS)
 
-    @property
-    def energy_unit_J(self) -> float:
-        r"""Natural energy unit $E_0 = \hbar^2 / (M L_0^2)$ in Joules."""
-        return (HBAR_SI ** 2) / (self.mass_kg * (self.length_unit_m ** 2))
+    @classmethod
+    def dy162(cls, a_dd: float = 129.0) -> DipolarSpecies:
+        r"""$^{162}$Dy; the default $a_{\mathrm{dd}}$ is that of the Gaussian states in Fig. 4 of the paper."""
+        return cls(161.9267984 * ATOMIC_MASS, a_dd)
 
     @property
     def energy_unit_K(self) -> float:
-        r"""Natural energy unit $E_0 / k_B$ in Kelvin."""
-        return self.energy_unit_J / KB_SI
+        r"""$E_0 / k_B$ in Kelvin."""
+        return HBAR**2 / (self.mass * 1e-12) / BOLTZMANN
 
-    @property
-    def density_unit_m3(self) -> float:
-        r"""Natural density unit $L_0^{-3}$ in $\mathrm{m}^{-3}$."""
-        return 1.0 / (self.length_unit_m ** 3)
+    def couplings(self, eps_dd: float) -> tuple[float, float, float]:
+        r"""Contact, dipolar and three-body coupling $(g_0, c_{\mathrm{dd}}, g_3)$ at $\varepsilon_{\mathrm{dd}} = a_{\mathrm{dd}} / a_s$.
 
-    @property
-    def c_dd(self) -> float:
-        r"""Dimensionless dipolar coupling $c_{\mathrm{dd}} = 12\pi a_{\mathrm{dd}} / L_0$."""
-        return 12.0 * math.pi * (self.a_dd_m / self.length_unit_m)
+        In the units of this module, $g_0 = 4 \pi a_s$, $c_{\mathrm{dd}} = 12 \pi a_{\mathrm{dd}}$, and the third one
+        is $M g_3 / \hbar^2$ in $\mu\mathrm{m}^4$.
+        """
+        c_dd = 12.0 * math.pi * self.a_dd * BOHR_RADIUS
+        return c_dd / (3.0 * eps_dd), c_dd, self.g3_over_hbar * self.mass / HBAR * 1e24
 
-    @property
-    def g3(self) -> float:
-        r"""Dimensionless three-body coupling $g_3 / (E_0 L_0^6)$."""
-        return self.g3_si / (self.energy_unit_J * (self.length_unit_m ** 6))
+    def lhy_coupling(self, eps_dd: float) -> float:
+        r"""Coupling $\gamma = \frac{32}{3} g_0 \sqrt{a_s^3 / \pi}\, \mathcal{Q}_5$ of the Lee–Huang–Yang energy $\frac{2}{5} \gamma n^{5/2}$.
 
-    def g0_from_eps_dd(self, eps_dd: float) -> float:
-        r"""Dimensionless contact coupling $g_0 = c_{\mathrm{dd}} / (3 \varepsilon_{\mathrm{dd}})$."""
-        return self.c_dd / (3.0 * float(eps_dd))
-
-    def g0_from_as_aB(self, a_s_aB: float) -> float:
-        r"""Dimensionless contact coupling $g_0 = 4\pi a_s / L_0$ from $a_s$ in Bohr radii."""
-        return 4.0 * math.pi * (float(a_s_aB) * BOHR_RADIUS_SI / self.length_unit_m)
-
-    def eps_dd_from_as_aB(self, a_s_aB: float) -> float:
-        r"""Relative dipolar strength $\varepsilon_{\mathrm{dd}} = a_{\mathrm{dd}} / a_s$."""
-        return self.a_dd_aB / float(a_s_aB)
-
-    @classmethod
-    def dy164(
-        cls,
-        *,
-        mu_bohr: float = 9.93,
-        a_dd_aB: float | None = None,
-        g3_si: float = DEFAULT_G3_SI,
-        length_unit_m: float = 1e-6,
-    ) -> DipolarSpecies:
-        r"""Preset for $^{164}\mathrm{Dy}$ ($\mu = 9.93\,\mu_B$, $a_{\mathrm{dd}} \approx 130.76\,a_B$)."""
-        mass = 163.9291748 * ATOMIC_MASS_UNIT_SI
-        if a_dd_aB is None:
-            mu = float(mu_bohr) * BOHR_MAGNETON_SI
-            a_dd_m = MU0_SI * (mu ** 2) * mass / (12.0 * math.pi * (HBAR_SI ** 2))
-        else:
-            a_dd_m = float(a_dd_aB) * BOHR_RADIUS_SI
-        return cls(
-            name="164Dy",
-            mass_kg=mass,
-            a_dd_m=a_dd_m,
-            g3_si=float(g3_si),
-            length_unit_m=float(length_unit_m),
-        )
-
-    @classmethod
-    def dy162(
-        cls,
-        *,
-        a_dd_aB: float = 129.0,
-        g3_si: float = DEFAULT_G3_SI,
-        length_unit_m: float = 1e-6,
-    ) -> DipolarSpecies:
-        r"""Preset for $^{162}\mathrm{Dy}$ (default $a_{\mathrm{dd}} = 129\,a_B$ as in Fig. 4 of `2002.11298`)."""
-        mass = 161.9267984 * ATOMIC_MASS_UNIT_SI
-        return cls(
-            name="162Dy",
-            mass_kg=mass,
-            a_dd_m=float(a_dd_aB) * BOHR_RADIUS_SI,
-            g3_si=float(g3_si),
-            length_unit_m=float(length_unit_m),
-        )
-
-
-# ---------------------------------------------------------------------------
-# Cylindrical QDHT + z-parity DVR grid with exact continuum-k dipolar kernel
-# ---------------------------------------------------------------------------
+        $\mathcal{Q}_5 = \mathrm{Re} \int_0^1 [1 + \varepsilon_{\mathrm{dd}} (3 u^2 - 1)]^{5/2}\, du$ averages
+        over the directions of the momentum. The imaginary part, from unstable phonons, is left out.
+        """
+        a_s = self.a_dd * BOHR_RADIUS / eps_dd
+        u = QuadratureGrid.gauss_legendre(128)
+        q5 = u.weights @ np.maximum(1.0 + eps_dd * (3.0 * u.nodes**2 - 1.0), 0.0) ** 2.5
+        return 32.0 / 3.0 * 4.0 * math.pi * a_s * math.sqrt(a_s**3 / math.pi) * float(q5)
 
 
 def _radial_modes(m: int, n: int, R_max: float, rho: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    r"""Wave numbers $k_j$ and values at `rho` of the $n$ lowest modes $\propto J_m(k_j \rho)$ that vanish at `R_max`.
+    r"""Wave numbers and values at `rho` of the `n` lowest modes $\propto J_m(k \rho)$ that vanish at `R_max`.
 
-    Each mode is normalized to $\int_0^{R_{\max}} f_j^2\, \rho\, d\rho = 1$.
+    They are normalized to $\int_0^{R_{\max}} f^2\, 2 \pi \rho\, d\rho = 1$.
     """
     from scipy.special import jn_zeros, jv
 
     zeros = jn_zeros(m, n)
     k = zeros / R_max
-    return k, math.sqrt(2.0) / (R_max * np.abs(jv(m + 1, zeros))) * jv(m, np.outer(rho, k))
+    return k, jv(m, np.outer(rho, k)) / (math.sqrt(math.pi) * R_max * np.abs(jv(m + 1, zeros)))
 
 
-def _polar_orth_np(W: np.ndarray) -> np.ndarray:
-    """Nearest matrix with orthonormal columns via Layer-0 `polar_retract` in float64."""
-    with jax.enable_x64():
-        return np.asarray(polar_retract(jnp.asarray(W, dtype=jnp.float64)), dtype=np.float64)
+def _axial_modes(parity: int, n: int, Z_max: float, z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    r"""Wave numbers and values at `z` of the `n` lowest cosines (parity 0) or sines (1) of period $2 Z_{\max}$.
 
-
-def _axial_fourier_grid(nz_half: int, dz: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    r"""Return `(z_full, kz, Fz)` for the symmetric $2 N_{z,\mathrm{half}}$-point axial midpoint grid."""
-    nz = 2 * nz_half
-    z_full = (np.arange(nz, dtype=np.float64) - nz_half + 0.5) * dz
-    kz = 2.0 * math.pi * np.fft.fftfreq(nz, d=dz)
-    Fz = np.exp(-1j * np.outer(kz, z_full)) / math.sqrt(nz)
-    return z_full, kz, Fz
+    They are normalized on the $2 n$ midpoints of $(-Z_{\max}, Z_{\max})$, where the constant and
+    the highest sine have the square 1 instead of 1/2 on average.
+    """
+    j = np.arange(n) + parity
+    k = math.pi / Z_max * j
+    return k, (np.sin if parity else np.cos)(np.outer(z, k)) / np.sqrt(Z_max * np.where(j % n == 0, 2.0, 1.0))
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class CylindricalDipolarGrid:
-    r"""Cylindrical QDHT $\times$ $z$-parity DVR discretization with exact dipolar kernel.
+    r"""Wave functions $f(\rho, z)\, e^{i m \varphi}$, even or odd in $z$, on $D = N_\rho N_z$ nodes with $z > 0$.
 
-    Represents axisymmetric fields $\phi_0(\rho, z)$ (even in $z$) and azimuthal
-    correlation blocks $(G_m, F_m)$ for $m = 0, \dots, m_{\max}$ split into even and
-    odd $z$-parity sectors on the positive half-axis $z > 0$. Each parity block has
-    spatial dimension $D = N_\rho N_{z,\mathrm{half}}$.
+    A wave function is stored by its amplitudes $\sqrt{v_i}\, f(\mathbf{r}_i)$, where $v_i$ is the
+    volume that belongs to node $i$ on both sides of $z = 0$. Parity 0 is even, parity 1 is odd.
     """
 
-    rho: Array  # (Nr,) radial QDHT nodes in (0, R_max)
-    z_pos: Array  # (Nz_half,) positive axial midpoint nodes in (0, Z_max)
-    w_r: Array  # (Nr,) radial quadrature weights for \int_0^R rho d rho
-    W: Array  # (D,) 2D half-axis weights 2 * w_r * dz (so sum |\tilde{phi}|^2 = N_c)
-    K_e: Array  # (m_max + 1, D, D) even-z kinetic matrices
-    K_o: Array  # (m_max + 1, D, D) odd-z kinetic matrices
-    U_dd_e: Array  # (2*m_max + 1, D, D) even-z dipolar kernels (unit c_dd)
-    U_dd_o: Array  # (2*m_max + 1, D, D) odd-z dipolar kernels (unit c_dd)
-    U_c: Array  # (D, D) contact interaction matrix (unit g_0)
-    c3_base: Array  # (D,) three-body weight factor 1 / ((2 pi)^2 W^2)
-    T0: Array  # (Nr, Nr) orthogonal m=0 Hankel matrix
-    eval_r0: Array  # (Nr,) spectral evaluator mapping radial DVR to f(rho=0)
-    eval_z0_e: Array  # (Nz_half,) spectral evaluator mapping even-z DVR to f(z=0)
-    Nr: int = field(metadata={"static": True})
-    Nz_half: int = field(metadata={"static": True})
-    m_max: int = field(metadata={"static": True})
+    rho: Array  # (N_rho,)
+    z: Array  # (N_z,)
+    volume: Array  # (D,)
+    K: Array  # (2, m_max + 1, D, D): kinetic energy
+    U_dd: Array  # (2, 2 m_max + 1, D, D): dipolar interaction for c_dd = 1 by the parity and |m| transferred
+    radial_basis: Array  # (m_max + 1, N_rho, N_rho): radial modes on the nodes
+    axial_basis: Array  # (2, N_z, N_z): axial modes on the nodes
     R_max: float = field(metadata={"static": True})
     Z_max: float = field(metadata={"static": True})
-    dz: float = field(metadata={"static": True})
 
     @property
     def D(self) -> int:
-        r"""Spatial dimension $D = N_\rho N_{z,\mathrm{half}}$ of one parity block."""
-        return self.Nr * self.Nz_half
-
-    @classmethod
-    def create(
-        cls,
-        Nr: int = 14,
-        Nz_half: int = 18,
-        R_max: float = 0.65,
-        Z_max: float = 3.6,
-        *,
-        m_max: int = 0,
-    ) -> CylindricalDipolarGrid:
-        r"""Construct a cylindrical QDHT $\times$ $z$-parity grid with zero-aliasing dipolar kernels.
-
-        Parameters
-        ----------
-        Nr : int, optional
-            Number of radial QDHT nodes on $(0, R_{\max})$.
-        Nz_half : int, optional
-            Number of positive-axis axial nodes on $(0, Z_{\max})$ (total axial
-            grid points $N_z = 2 N_{z,\mathrm{half}}$ on $[-Z_{\max}, Z_{\max}]$).
-        R_max, Z_max : float, optional
-            Radial and axial domain extents in length units $L_0$ (default $\mu\mathrm{m}$).
-        m_max : int, optional
-            Maximum azimuthal angular-momentum channel $|m| \le m_{\max}$ (default `0`).
-        """
-        from scipy.special import jn_zeros, jv
-
-        nr = int(Nr)
-        nzh = int(Nz_half)
-        mm = int(m_max)
-        rmax = float(R_max)
-        zmax = float(Z_max)
-        if nr < 4 or nzh < 4 or mm < 0 or rmax <= 0.0 or zmax <= 0.0:
-            raise ValueError("Invalid cylindrical grid dimensions or extents.")
-
-        zeros0 = jn_zeros(0, nr + 1)
-        alpha0, S0 = zeros0[:nr], float(zeros0[nr])
-        rho = rmax * alpha0 / S0
-        J1_0 = jv(1, alpha0)
-        w_r = 2.0 * (rmax ** 2) / ((S0 ** 2) * (J1_0 ** 2))
-
-        T0_raw = (
-            2.0
-            * jv(0, np.outer(alpha0, alpha0) / S0)
-            / (S0 * np.outer(np.abs(J1_0), np.abs(J1_0)))
-        )
-        T0 = _polar_orth_np(0.5 * (T0_raw + T0_raw.T))
-        eval_r0 = (math.sqrt(2.0) / (rmax * np.abs(J1_0))) @ T0.T
-
-        K_rho_list = []
-        for m in range(mm + 1):
-            if m == 0:
-                kr_m = alpha0 / rmax
-                B_orth = T0
-            else:
-                kr_m, phi_mat = _radial_modes(m, nr, rmax, rho)
-                B_orth = _polar_orth_np(np.sqrt(w_r)[:, None] * phi_mat)
-            Km = B_orth @ np.diag(0.5 * (kr_m ** 2)) @ B_orth.T
-            K_rho_list.append(0.5 * (Km + Km.T))
-
-        nz = 2 * nzh
-        dz = 2.0 * zmax / nz
-        z_full, kz_d, Fz = _axial_fourier_grid(nzh, dz)
-        z_pos = z_full[nzh:]
-        K_z_full = (Fz.conj().T @ np.diag(0.5 * (kz_d ** 2)) @ Fz).real
-        K_z_full = 0.5 * (K_z_full + K_z_full.T)
-
-        P_even, P_odd = parity_bases(nz)
-        eval_z0_e = (np.sum(Fz, axis=0).real / math.sqrt(nz * dz)) @ P_even
-        K_z_e = 0.5 * (P_even.T @ K_z_full @ P_even + (P_even.T @ K_z_full @ P_even).T)
-        K_z_o = 0.5 * (P_odd.T @ K_z_full @ P_odd + (P_odd.T @ K_z_full @ P_odd).T)
-
-        # Zero-aliasing infinite-volume dipolar kernels via composite Gauss-Legendre in (k_r, k_z)
-        K_r_max = float(alpha0[-1] / rmax)
-        K_z_max = math.pi / dz
-        kr_bps = [0.0, 0.005 * K_r_max, 0.025 * K_r_max, 0.1 * K_r_max, 0.35 * K_r_max, K_r_max]
-        kz_bps = [0.0, 0.01 * K_z_max, 0.06 * K_z_max, 0.25 * K_z_max, K_z_max]
-        kr_grid = QuadratureGrid.composite_gauss_legendre(kr_bps, [12, 14, 16, 20, 24])
-        kz_grid = QuadratureGrid.composite_gauss_legendre(kz_bps, [12, 14, 16, 20])
-        kr_q, wkr = kr_grid.nodes, kr_grid.weights
-        kz_q, wkz = kz_grid.nodes, kz_grid.weights
-
-        cos_z = np.cos(np.outer(z_pos, kz_q))
-        sin_z = np.sin(np.outer(z_pos, kz_q))
-        K_dd = (kz_q[None, :] ** 2) / (kr_q[:, None] ** 2 + kz_q[None, :] ** 2) - (1.0 / 3.0)
-        Z_e = np.einsum("ab,lb,kb->alk", wkz[None, :] * K_dd, cos_z, cos_z)
-        Z_o = np.einsum("ab,lb,kb->alk", wkz[None, :] * K_dd, sin_z, sin_z)
-        wr_k = (wkr * kr_q) / (2.0 * (math.pi ** 2))
-
-        D = nr * nzh
-        U_dd_e_list = []
-        U_dd_o_list = []
-        for l_ang in range(2 * mm + 1):
-            Jl = jv(l_ang, np.outer(rho, kr_q))
-            Ue = np.einsum("a,ia,ja,alk->iljk", wr_k, Jl, Jl, Z_e).reshape(D, D)
-            Uo = np.einsum("a,ia,ja,alk->iljk", wr_k, Jl, Jl, Z_o).reshape(D, D)
-            U_dd_e_list.append(0.5 * (Ue + Ue.T))
-            U_dd_o_list.append(0.5 * (Uo + Uo.T))
-
-        W = np.outer(w_r, np.full(nzh, 2.0 * dz, dtype=np.float64)).reshape(D)
-        U_c = (1.0 / (2.0 * math.pi)) * np.diag(1.0 / W)
-        c3_base = 1.0 / (((2.0 * math.pi) ** 2) * (W ** 2))
-
-        eye_z = np.eye(nzh, dtype=np.float64)
-        eye_r = np.eye(nr, dtype=np.float64)
-        K_e = np.stack([np.kron(Km, eye_z) + np.kron(eye_r, K_z_e) for Km in K_rho_list], axis=0)
-        K_o = np.stack([np.kron(Km, eye_z) + np.kron(eye_r, K_z_o) for Km in K_rho_list], axis=0)
-
-        return cls(
-            rho=jnp.asarray(rho, dtype=jnp.float64),
-            z_pos=jnp.asarray(z_pos, dtype=jnp.float64),
-            w_r=jnp.asarray(w_r, dtype=jnp.float64),
-            W=jnp.asarray(W, dtype=jnp.float64),
-            K_e=jnp.asarray(K_e, dtype=jnp.float64),
-            K_o=jnp.asarray(K_o, dtype=jnp.float64),
-            U_dd_e=jnp.asarray(np.stack(U_dd_e_list, axis=0), dtype=jnp.float64),
-            U_dd_o=jnp.asarray(np.stack(U_dd_o_list, axis=0), dtype=jnp.float64),
-            U_c=jnp.asarray(U_c, dtype=jnp.float64),
-            c3_base=jnp.asarray(c3_base, dtype=jnp.float64),
-            T0=jnp.asarray(T0, dtype=jnp.float64),
-            eval_r0=jnp.asarray(eval_r0, dtype=jnp.float64),
-            eval_z0_e=jnp.asarray(eval_z0_e, dtype=jnp.float64),
-            Nr=nr,
-            Nz_half=nzh,
-            m_max=mm,
-            R_max=rmax,
-            Z_max=zmax,
-            dz=dz,
-        )
-
-    def radial_eval_matrix(self, r_eval: np.ndarray) -> np.ndarray:
-        r"""Spectral Bessel evaluation matrix mapping $m=0$ radial DVR vector `(Nr,)` to $f(r)$."""
-        r_arr = np.asarray(r_eval, dtype=np.float64)
-        _, phi_modes = _radial_modes(0, self.Nr, self.R_max, r_arr)
-        return phi_modes @ np.asarray(self.T0, dtype=np.float64).T
-
-    def axial_eval_matrices(self, z_eval: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        r"""Spectral Fourier evaluation matrices `(E_even, E_odd)` mapping parity DVR `(Nz_half,)` to $f(z)$."""
-        z_arr = np.asarray(z_eval, dtype=np.float64)
-        nz = 2 * self.Nz_half
-        _, kz, Fz = _axial_fourier_grid(self.Nz_half, self.dz)
-        # Continuous reconstruction: f(z) = (1 / sqrt(nz * dz)) sum_k exp(i kz z) (Fz @ f_dvr)[k]
-        rec = (np.exp(1j * np.outer(z_arr, kz)) @ Fz).real / math.sqrt(nz * self.dz)
-        P_even, P_odd = parity_bases(nz)
-        return rec @ P_even, rec @ P_odd
-
-
-# ---------------------------------------------------------------------------
-# Pure bosonic Gaussian state on the Sphere-S chart and GST energy/EOM
-# ---------------------------------------------------------------------------
-
-
-def gf_from_S(S: Array) -> tuple[Array, Array]:
-    r"""Compute exact pure bosonic correlations $(G, F) = (S^2, S\sqrt{I + S^2})$ from symmetric $S$.
-
-    Delegates to `gaussianx.gaussian.bosons.pure_squeezing_gf(..., chart="sinh")` so
-    derivatives stay finite and exact at degenerate eigenvalues (including vacuum $S = 0$).
-    """
-    return bosons.pure_squeezing_gf(S, chart="sinh")
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, eq=False)
-class DipolarGSTState:
-    r"""Cylindrically symmetric pure multimode bosonic Gaussian state in Sphere-$S$ coordinates.
-
-    Attributes
-    ----------
-    phi : Array
-        Coherent condensate field in even-$z$, $m=0$ DVR coordinates, shape `(D,)`.
-    S_e : Array
-        Even-$z$ symmetric squeezing matrices $S_{m,e}$, shape `(m_max + 1, D, D)`.
-    S_o : Array
-        Odd-$z$ symmetric squeezing matrices $S_{m,o}$, shape `(m_max + 1, D, D)`.
-    """
-
-    phi: Array  # (D,)
-    S_e: Array  # (m_max + 1, D, D)
-    S_o: Array  # (m_max + 1, D, D)
+        r"""Number of nodes."""
+        return self.volume.shape[0]
 
     @property
     def m_max(self) -> int:
-        return int(self.S_e.shape[0]) - 1
+        r"""Largest angular momentum of the squeezed modes."""
+        return self.K.shape[1] - 1
 
-    def total_number(self) -> Array:
-        r"""Total atom number $N = \|\phi\|^2 + \sum_m g_m (\|S_{m,e}\|_F^2 + \|S_{m,o}\|_F^2)$."""
-        m_max = self.m_max
-        mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=self.phi.dtype)
-        ns = jnp.sum(mult * (jnp.sum(self.S_e ** 2, axis=(-2, -1)) + jnp.sum(self.S_o ** 2, axis=(-2, -1))))
-        return jnp.dot(self.phi, self.phi) + ns
+    @classmethod
+    def create(cls, Nr: int, Nz_half: int, R_max: float, Z_max: float, *, m_max: int = 0) -> CylindricalDipolarGrid:
+        r"""Grid with `Nr` nodes in $(0, R_{\max})$ and `Nz_half` nodes in $(0, Z_{\max})$, in $\mu\mathrm{m}$.
+
+        The modes are Bessel functions that vanish at $R_{\max}$, and cosines and sines of period
+        $2 Z_{\max}$. The dipolar interaction is an integral over the continuum of wave vectors
+        instead of a sum over those of the box, which would include the periodic images of the cloud.
+        """
+        if Nr < 4 or Nz_half < 4 or m_max < 0 or R_max <= 0.0 or Z_max <= 0.0:
+            raise ValueError("Require Nr >= 4, Nz_half >= 4, m_max >= 0 and positive R_max and Z_max.")
+        from scipy.linalg import polar
+        from scipy.special import jn_zeros, jv
+
+        # Radial nodes and areas of the discrete Hankel transform of order 0, and midpoints in z.
+        zeros = jn_zeros(0, Nr + 1)
+        rho = R_max * zeros[:-1] / zeros[-1]
+        area = math.pi * (2.0 * R_max / (zeros[-1] * jv(1, zeros[:-1]))) ** 2
+        dz = Z_max / Nz_half
+        z = dz * (np.arange(Nz_half) + 0.5)
+
+        # The radial modes are orthonormal on the nodes only approximately; their polar factor is exactly orthogonal.
+        def basis_and_kinetic(weights, k, modes):
+            basis, _ = polar(np.sqrt(weights)[:, None] * modes)
+            return basis, (0.5 * k**2 * basis) @ basis.T
+
+        radial_basis, K_rho = zip(
+            *(basis_and_kinetic(area, *_radial_modes(m, Nr, R_max, rho)) for m in range(m_max + 1)), strict=True
+        )
+        axial_basis, K_z = zip(
+            *(basis_and_kinetic(np.full(Nz_half, 2.0 * dz), *_axial_modes(p, Nz_half, Z_max, z)) for p in (0, 1)),
+            strict=True,
+        )
+        K = [[np.kron(K_r, np.eye(Nz_half)) + np.kron(np.eye(Nr), K_a) for K_r in K_rho] for K_a in K_z]
+
+        # The integral ends at the largest wave numbers of the modes with m = 0. The interaction depends on the
+        # direction of the wave vector alone, so it varies fastest near zero, where the panels are finest.
+        k_rho = QuadratureGrid.composite_gauss_legendre(
+            zeros[-2] / R_max * np.array([0.0, 0.005, 0.025, 0.1, 0.35, 1.0]), [12, 14, 16, 20, 24]
+        )
+        k_z = QuadratureGrid.composite_gauss_legendre(
+            math.pi / dz * np.array([0.0, 0.01, 0.06, 0.25, 1.0]), [12, 14, 16, 20]
+        )
+        direction = k_z.nodes**2 / (k_rho.nodes[:, None] ** 2 + k_z.nodes**2) - 1.0 / 3.0
+        waves = np.stack([np.cos(np.outer(z, k_z.nodes)), np.sin(np.outer(z, k_z.nodes))])
+        axial = np.einsum("ab,pkb,plb->apkl", k_z.weights * direction, waves, waves, optimize=True)
+        bessel = np.stack([jv(m, np.outer(rho, k_rho.nodes)) for m in range(2 * m_max + 1)])
+        weights = k_rho.weights * k_rho.nodes / (2.0 * math.pi**2)
+        U_dd = np.einsum("a,mia,mja,apkl->pmikjl", weights, bessel, bessel, axial, optimize=True)
+
+        D = Nr * Nz_half
+        return cls(
+            rho=jnp.asarray(rho),
+            z=jnp.asarray(z),
+            volume=jnp.asarray(np.repeat(area, Nz_half) * 2.0 * dz),
+            K=jnp.asarray(np.array(K)),
+            U_dd=jnp.asarray(U_dd.reshape(2, 2 * m_max + 1, D, D)),
+            radial_basis=jnp.asarray(np.array(radial_basis)),
+            axial_basis=jnp.asarray(np.array(axial_basis)),
+            R_max=float(R_max),
+            Z_max=float(Z_max),
+        )
+
+    def gaussian(self, sigma_r: float, sigma_z: float) -> Array:
+        r"""Normalized amplitudes of $\exp[-\rho^2 / (2 \sigma_\rho^2) - z^2 / (2 \sigma_z^2)]$."""
+        exponent = (self.rho[:, None] / sigma_r) ** 2 + (self.z / sigma_z) ** 2
+        psi = jnp.sqrt(self.volume) * jnp.exp(-0.5 * exponent).ravel()
+        return psi / jnp.linalg.norm(psi)
+
+    def interpolation(self, parity: int, m: int, rho: ArrayLike, z: ArrayLike) -> np.ndarray:
+        r"""Matrix from the amplitudes of a sector to the values $f(\rho, z)$ at one or more points."""
+        rho, z = np.broadcast_arrays(np.atleast_1d(rho), z)
+        radial = _radial_modes(m, self.rho.size, self.R_max, rho)[1] @ np.asarray(self.radial_basis[m]).T
+        axial = _axial_modes(parity, self.z.size, self.Z_max, z)[1] @ np.asarray(self.axial_basis[parity]).T
+        return (radial[:, :, None] * axial[:, None, :]).reshape(len(rho), self.D)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, eq=False, slots=True)
+class DipolarGSTState:
+    r"""Real Gaussian state with the condensate $\phi$ and one symmetric squeezing matrix $S$ per sector."""
+
+    phi: Array  # (D,): even in z, with m = 0
+    S: Array  # (2, m_max + 1, D, D): parity and |m|; the sectors m and -m share one matrix
+
+    @classmethod
+    def gaussian(
+        cls, grid: CylindricalDipolarGrid, N_atoms: float, *, f_c: float, sigma_r: float, sigma_z: float
+    ) -> DipolarGSTState:
+        r"""Condensate with the fraction `f_c` of the atoms and one squeezed mode with the rest, both of Gaussian shape."""
+        psi = grid.gaussian(sigma_r, sigma_z)
+        S = jnp.zeros_like(grid.K).at[0, 0].set(jnp.sqrt((1.0 - f_c) * N_atoms) * jnp.outer(psi, psi))
+        return cls(jnp.sqrt(f_c * N_atoms) * psi, S)
+
+    @property
+    def multiplicity(self) -> Array:
+        r"""Number of sectors, 1 or 2, that share each matrix."""
+        return jnp.where(jnp.arange(self.S.shape[1]) == 0, 1.0, 2.0)
 
     def coherent_number(self) -> Array:
-        r"""Coherent condensate atom number $N_c = \|\phi\|^2$."""
-        return jnp.dot(self.phi, self.phi)
+        r"""Number of atoms $N_c = \|\phi\|^2$ in the condensate."""
+        return self.phi @ self.phi
 
     def squeezed_number(self) -> Array:
-        r"""Total squeezed-component atom number $N_s = N - N_c$."""
-        return self.total_number() - self.coherent_number()
+        r"""Number of atoms $N_s = \mathrm{tr}\, G$ in the squeezed modes."""
+        return jnp.sum(self.multiplicity[:, None, None] * self.S**2)
+
+    def total_number(self) -> Array:
+        r"""Number of atoms $N = N_c + N_s$."""
+        return self.coherent_number() + self.squeezed_number()
 
     def coherent_fraction(self) -> Array:
         r"""Coherent fraction $f_c = N_c / N$."""
-        return self.coherent_number() / jnp.maximum(self.total_number(), 1e-30)
+        return self.coherent_number() / self.total_number()
 
-    def correlations(self) -> tuple[Array, Array, Array, Array]:
-        r"""Return `(G_e, F_e, G_o, F_o)` each of shape `(m_max + 1, D, D)`."""
-        G_e, F_e = jax.vmap(gf_from_S)(self.S_e)
-        G_o, F_o = jax.vmap(gf_from_S)(self.S_o)
-        return G_e, F_e, G_o, F_o
+    def correlations(self) -> tuple[Array, Array]:
+        r"""Correlations $G$ and $F$ with the shape of `S`."""
+        # One call per sector: a CPU runs separate decompositions in parallel, but the matrices of one batch in turn.
+        sectors = self.S.reshape(-1, *self.S.shape[-2:])
+        G, F = zip(*(pure_squeezing_gf(S, chart="sinh") for S in sectors), strict=True)
+        return jnp.stack(G).reshape(self.S.shape), jnp.stack(F).reshape(self.S.shape)
 
+    def number_variance(self) -> Array:
+        r"""Variance $\phi^T (1 + 2 G + 2 F)\, \phi + 2\, \mathrm{tr}\, F^2$ of the number of atoms."""
+        G, F = self.correlations()
+        condensate = self.phi @ (self.phi + 2.0 * (G + F)[0, 0] @ self.phi)
+        return condensate + 2.0 * jnp.sum(self.multiplicity[:, None, None] * F**2)
 
-def _gst_energy_from_gf(
-    grid: CylindricalDipolarGrid,
-    phi: Array,
-    G_e: Array,
-    F_e: Array,
-    G_o: Array,
-    F_o: Array,
-    g0: Array | float,
-    c_dd: Array | float,
-    g3: Array | float,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Evaluate GST energy components $(E_{\mathrm{tot}}, E_{\mathrm{kin}}, E_{2B}, E_{3B})$ from $(\phi, G_e, F_e, G_o, F_o)$."""
-    m_max = grid.m_max
-    mult = jnp.asarray([1.0] + [2.0] * m_max, dtype=phi.dtype)
-
-    E_kin = jnp.einsum("i,ij,j->", phi, grid.K_e[0], phi)
-    E_kin = E_kin + jnp.sum(
-        mult * (jnp.sum(grid.K_e * G_e, axis=(-2, -1)) + jnp.sum(grid.K_o * G_o, axis=(-2, -1)))
-    )
-
-    U_e = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_e
-    U_o = g0 * grid.U_c[None, :, :] + c_dd * grid.U_dd_o
-
-    phi2 = phi ** 2
-    g_diag = jnp.einsum(
-        "m,mi->i",
-        mult,
-        jnp.diagonal(G_e, axis1=-2, axis2=-1) + jnp.diagonal(G_o, axis1=-2, axis2=-1),
-    )
-    f_diag = jnp.einsum(
-        "m,mi->i",
-        mult,
-        jnp.diagonal(F_e, axis1=-2, axis2=-1) + jnp.diagonal(F_o, axis1=-2, axis2=-1),
-    )
-    tot_diag = phi2 + g_diag
-
-    # Hartree + coherent-fluctuation Fock/pairing
-    E_2B = 0.5 * jnp.dot(tot_diag, U_e[0] @ tot_diag)
-    phi_outer = jnp.outer(phi, phi)
-    E_2B = E_2B + jnp.sum(
-        mult[:, None, None]
-        * (U_e[: m_max + 1] * (G_e + F_e) + U_o[: m_max + 1] * (G_o + F_o))
-        * phi_outer[None, :, :]
-    )
-
-    # Vectorized fluctuation-fluctuation Fock/pairing across azimuthal channels:
-    # Summing over signed m1 = +-a1, m2 = +-a2 weights (U[|a1 - a2|] + U[a1 + a2]) by
-    # 0.5 * mult[a1] * mult[a2] (times 0.5 from E_2B = 0.25 * mult[a1] * mult[a2]).
-    m_idx = np.arange(m_max + 1)
-    dm_diff = np.abs(m_idx[:, None] - m_idx[None, :])
-    dm_sum = m_idx[:, None] + m_idx[None, :]
-    w_pair = 0.25 * (mult[:, None] * mult[None, :])
-    Ue_pair = w_pair[:, :, None, None] * (U_e[dm_diff] + U_e[dm_sum])
-    Uo_pair = w_pair[:, :, None, None] * (U_o[dm_diff] + U_o[dm_sum])
-    E_2B = (
-        E_2B
-        + jnp.einsum("mnij,mij,nij->", Ue_pair, G_e, G_e)
-        + jnp.einsum("mnij,mij,nij->", Ue_pair, G_o, G_o)
-        + jnp.einsum("mnij,mij,nij->", Ue_pair, F_e, F_e)
-        + jnp.einsum("mnij,mij,nij->", Ue_pair, F_o, F_o)
-        + 2.0 * jnp.einsum("mnij,mij,nij->", Uo_pair, G_e, G_o)
-        + 2.0 * jnp.einsum("mnij,mij,nij->", Uo_pair, F_e, F_o)
-    )
-
-    # Local three-body Wick expectation value Eq. (SM8)
-    c3 = g3 * grid.c3_base
-    e3_loc = (
-        (1.0 / 6.0) * (phi2 ** 3)
-        + 1.5 * (phi2 ** 2) * g_diag
-        + (phi2 ** 2) * f_diag
-        + 3.0 * phi2 * f_diag * g_diag
-        + 3.0 * phi2 * (g_diag ** 2)
-        + 1.5 * (f_diag ** 2) * phi2
-        + (g_diag ** 3)
-        + 1.5 * (f_diag ** 2) * g_diag
-    )
-    E_3B = jnp.sum(c3 * e3_loc)
-    return E_kin + E_2B + E_3B, E_kin, E_2B, E_3B
+    def squeezed_occupations(self) -> Array:
+        r"""Occupations of the squeezed modes, the eigenvalues of $G$, in descending order."""
+        occupations = eigh(self.S)[0] ** 2
+        return jnp.sort(jnp.concatenate([occupations, occupations[:, 1:]], axis=1).ravel(), descending=True)
 
 
-def gst_energy_components(
-    grid: CylindricalDipolarGrid,
-    state: DipolarGSTState,
-    g0: Array | float,
-    c_dd: Array | float,
-    g3: Array | float,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Evaluate exact GST energy $(E_{\mathrm{tot}}, E_{\mathrm{kin}}, E_{2B}, E_{3B})$ from SM1/SM2.
+def _energies(
+    grid: CylindricalDipolarGrid, phi: Array, G: Array, F: Array, g0: Array, c_dd: Array, g3: Array
+) -> Array:
+    r"""Kinetic, two-body and three-body energy of a Gaussian state.
 
-    Matches Eqs. (SM6)–(SM8) of Wang, Guo, Yi & Shi (`2002.11298`) identically in
-    dimensionless $(L_0, E_0)$ units.
+    With the density matrix $\rho = \phi \phi^T + G$, the pair matrix $\kappa = \phi \phi^T + F$ and
+    their diagonals $n$ and $a$, Wick's theorem gives for two points $i$ and $j$ in space
+
+    $$
+    \langle\hat\psi_i^\dagger \hat\psi_j^\dagger \hat\psi_j \hat\psi_i\rangle
+    = n_i n_j + \rho_{ij}^2 + \kappa_{ij}^2 - 2 \phi_i^2 \phi_j^2,
+    \qquad
+    \langle\hat\psi_i^{\dagger 3} \hat\psi_i^3\rangle
+    = 6 n^3 + 9 n a^2 - (18 n + 12 a - 16 \phi^2)\, \phi^4.
+    $$
     """
-    G_e, F_e, G_o, F_o = state.correlations()
-    return _gst_energy_from_gf(grid, state.phi, G_e, F_e, G_o, F_o, g0, c_dd, g3)
+    m = np.arange(-grid.m_max, grid.m_max + 1)
+    rho, kappa = (X.at[0, 0].add(jnp.outer(phi, phi))[:, abs(m)] for X in (G, F))
+    n, a = (jnp.einsum("pmii->i", X) for X in (rho, kappa))
+    condensate = phi**2
+    U = c_dd * grid.U_dd + g0 * jnp.diag(1.0 / grid.volume)
 
-
-def gst_mean_field(
-    grid: CylindricalDipolarGrid,
-    state: DipolarGSTState,
-    g0: Array | float,
-    c_dd: Array | float,
-    g3: Array | float,
-) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact mean-field linear driver $\eta$ and quadratic blocks $(\mathcal{E}_e, \Delta_e, \mathcal{E}_o, \Delta_o)$ of SM2.
-
-    Matches Eqs. (SM12)–(SM20) of `2002.11298` via `jax.grad` of `_gst_energy_from_gf`
-    with exact symmetrization and $1 / g_m$ azimuthal multiplicity scaling.
-    """
-    G_e, F_e, G_o, F_o = state.correlations()
-    mult = jnp.asarray([1.0] + [2.0] * grid.m_max, dtype=state.phi.dtype)
-    inv_m = 1.0 / mult[:, None, None]
-
-    def _energy(phi, ge, fe, go, fo):
-        return _gst_energy_from_gf(grid, phi, ge, fe, go, fo, g0, c_dd, g3)[0]
-
-    g_phi, g_Ge, g_Fe, g_Go, g_Fo = jax.grad(_energy, argnums=(0, 1, 2, 3, 4))(
-        state.phi, G_e, F_e, G_o, F_o
-    )
-    return (
-        0.5 * g_phi,
-        0.5 * (g_Ge + jnp.swapaxes(g_Ge, -1, -2)) * inv_m,
-        0.5 * (g_Fe + jnp.swapaxes(g_Fe, -1, -2)) * inv_m,
-        0.5 * (g_Go + jnp.swapaxes(g_Go, -1, -2)) * inv_m,
-        0.5 * (g_Fo + jnp.swapaxes(g_Fo, -1, -2)) * inv_m,
+    # Between two sectors, the interaction transfers the product of their parities and the difference of
+    # their angular momenta.
+    U_same, U_other = U[:, abs(m[:, None] - m)]
+    exchange = sum(
+        jnp.sum(U_same * (even[:, None] * even + odd[:, None] * odd) + 2.0 * U_other * even[:, None] * odd)
+        for even, odd in (rho, kappa)
     )
 
-
-# ---------------------------------------------------------------------------
-# Compiled Sphere-S L-BFGS ground-state solver
-# ---------------------------------------------------------------------------
-
-
-def _pack_unpack_meta(D: int, m_max: int):
-    triu_i, triu_j = np.triu_indices(D)
-    n_sym = int(triu_i.size)
-    pack_scale = jnp.asarray(np.where(triu_i == triu_j, 1.0, math.sqrt(2.0)), dtype=jnp.float64)
-    mult_sqrt = [1.0] + [math.sqrt(2.0)] * m_max
-    return triu_i, triu_j, n_sym, pack_scale, mult_sqrt
+    kinetic = jnp.sum(grid.K[:, abs(m)] * rho)
+    two_body = 0.5 * (n @ U[0, 0] @ n + exchange) - condensate @ U[0, 0] @ condensate
+    triples = 6.0 * n**3 + 9.0 * n * a**2 - (18.0 * n + 12.0 * a - 16.0 * condensate) * condensate**2
+    return jnp.stack([kinetic, two_body, g3 / 6.0 * jnp.sum(triples / grid.volume**2)])
 
 
-def pack_gst_state(state: DipolarGSTState) -> Array:
-    r"""Pack a `DipolarGSTState` into a Euclidean vector $x$ with $\|x\|_2^2 = N$."""
-    D = int(state.phi.shape[0])
-    m_max = state.m_max
-    triu_i, triu_j, _, pack_scale, mult_sqrt = _pack_unpack_meta(D, m_max)
-    parts = [state.phi]
-    for m in range(m_max + 1):
-        sg = mult_sqrt[m]
-        parts.append((state.S_e[m][triu_i, triu_j] * pack_scale) * sg)
-        parts.append((state.S_o[m][triu_i, triu_j] * pack_scale) * sg)
-    return jnp.concatenate(parts)
+def gst_energies(
+    grid: CylindricalDipolarGrid, state: DipolarGSTState, g0: float | Array, c_dd: float | Array, g3: float | Array
+) -> Array:
+    r"""Kinetic, two-body and three-body energy of a Gaussian state in $E_0$, Eqs. (SM5) and (SM6) of the paper."""
+    return _energies(grid, state.phi, *state.correlations(), g0, c_dd, g3)
 
 
-def unpack_gst_state(x: Array, D: int, m_max: int, N_target: Array | float) -> DipolarGSTState:
-    r"""Project unconstrained vector $x$ onto $\|x\|_2^2 = N_{\mathrm{target}}$ and unpack to `DipolarGSTState`."""
-    triu_i, triu_j, n_sym, pack_scale, mult_sqrt = _pack_unpack_meta(D, m_max)
-    norm = jnp.linalg.norm(x)
-    xs = x * (jnp.sqrt(jnp.asarray(N_target, dtype=x.dtype)) / jnp.maximum(norm, 1e-30))
-    phi = xs[:D]
+def _minimize(energy, init, N_atoms, gtol, max_steps) -> SolveResult:
+    r"""Minimize `energy(x)` by L-BFGS over arrays $x$ whose squared norm is the number of atoms."""
 
-    def _unpack_one(v: Array) -> Array:
-        M = jnp.zeros((D, D), dtype=v.dtype).at[triu_i, triu_j].set(v)
-        return M + M.T - jnp.diag(jnp.diag(M))
+    def with_number(x):
+        norm_squared = sum(jnp.sum(leaf**2) for leaf in jax.tree.leaves(x))
+        return jax.tree.map(lambda leaf: leaf * jnp.sqrt(N_atoms / norm_squared), x)
 
-    S_e_list, S_o_list = [], []
-    off = D
-    for m in range(m_max + 1):
-        inv_sg = 1.0 / mult_sqrt[m]
-        S_e_list.append(_unpack_one(xs[off : off + n_sym] / pack_scale) * inv_sg)
-        off += n_sym
-        S_o_list.append(_unpack_one(xs[off : off + n_sym] / pack_scale) * inv_sg)
-        off += n_sym
-    return DipolarGSTState(phi=phi, S_e=jnp.stack(S_e_list, axis=0), S_o=jnp.stack(S_o_list, axis=0))
-
-
-def initial_gst_state(
-    grid: CylindricalDipolarGrid,
-    N_atoms: float,
-    *,
-    fc_init: float = 0.7,
-    sigma_r: float = 0.09,
-    sigma_z: float = 0.85,
-) -> DipolarGSTState:
-    r"""Build a smooth axisymmetric Gaussian initial state on `grid` with coherent fraction `fc_init`."""
-    rho = np.asarray(grid.rho, dtype=np.float64)
-    z_pos = np.asarray(grid.z_pos, dtype=np.float64)
-    W = np.asarray(grid.W, dtype=np.float64)
-    D = grid.D
-    R2 = np.broadcast_to(rho[:, None] ** 2, (grid.Nr, grid.Nz_half)).reshape(D)
-    Z2 = np.broadcast_to(z_pos[None, :] ** 2, (grid.Nr, grid.Nz_half)).reshape(D)
-    psi = np.exp(-R2 / (2.0 * (sigma_r ** 2)) - Z2 / (2.0 * (sigma_z ** 2))) * np.sqrt(W)
-    psi = psi / np.linalg.norm(psi)
-    fc = float(np.clip(fc_init, 0.0, 1.0))
-    phi0 = math.sqrt(fc * float(N_atoms)) * psi
-    S_e = np.zeros((grid.m_max + 1, D, D), dtype=np.float64)
-    S_o = np.zeros((grid.m_max + 1, D, D), dtype=np.float64)
-    S_e[0] = math.sqrt((1.0 - fc) * float(N_atoms)) * np.outer(psi, psi)
-    return DipolarGSTState(
-        phi=jnp.asarray(phi0, dtype=jnp.float64),
-        S_e=jnp.asarray(S_e, dtype=jnp.float64),
-        S_o=jnp.asarray(S_o, dtype=jnp.float64),
+    # Only the direction of x enters the energy, so its gradient is inversely proportional to the norm of x.
+    # The start is scaled too, so that `gtol` does not depend on the norm of `init`.
+    found = minimizers.lbfgs(
+        lambda x: energy(with_number(x)), with_number(init), gtol=gtol, max_steps=max_steps, memory=15
     )
+    return copy.replace(found, value=with_number(found.value))
 
 
-def make_dipolar_gst_solver(
-    grid: CylindricalDipolarGrid,
-    *,
-    gtol: float = 1e-4,
-    max_steps: int = 300,
-    memory: int = 15,
-) -> Callable[..., tuple[minimizers.SolveResult, DipolarGSTState]]:
-    r"""Compile a reusable `jax.jit` Sphere-$S$ L-BFGS ground-state solver bound to `grid`.
-
-    Returns a compiled callable `solve(x0, N_target, g0, c_dd, g3) -> (SolveResult, DipolarGSTState)`
-    that can be invoked across parameter sweeps without recompilation.
-    """
-    D = grid.D
-    m_max = grid.m_max
-
-    def _loss(x: Array, N_target: Array, g0: Array, c_dd: Array, g3: Array) -> Array:
-        st = unpack_gst_state(x, D, m_max, N_target)
-        Etot, _, _, _ = gst_energy_components(grid, st, g0, c_dd, g3)
-        return Etot
-
-    @jax.jit
-    def _solve(x0: Array, N_target: Array, g0: Array, c_dd: Array, g3: Array):
-        sol = minimizers.lbfgs(
-            _loss,
-            x0,
-            N_target,
-            g0,
-            c_dd,
-            g3,
-            gtol=gtol,
-            max_steps=max_steps,
-            memory=memory,
-        )
-        st = unpack_gst_state(sol.value, D, m_max, N_target)
-        return sol, st
-
-    return _solve
-
-
+@jax.jit
 def solve_dipolar_gst(
     grid: CylindricalDipolarGrid,
+    init: DipolarGSTState,
     N_atoms: float,
     g0: float,
     c_dd: float,
     g3: float,
     *,
-    init: DipolarGSTState | None = None,
-    fc_init: float = 0.7,
-    sigma_r: float = 0.09,
-    sigma_z: float = 0.85,
     gtol: float = 1e-4,
-    max_steps: int = 300,
-    memory: int = 15,
-    compiled_solver=None,
-) -> tuple[minimizers.SolveResult, DipolarGSTState]:
-    r"""Minimize the full multimode dipolar GST energy at fixed atom number $N$.
+    max_steps: int = 1000,
+) -> SolveResult:
+    r"""Gaussian state of lowest energy with `N_atoms` atoms, from `init` scaled to this number.
 
-    Returns `(sol, state)` where `sol` is a `gaussianx.minimizers.SolveResult` and
-    `state` is the converged `DipolarGSTState`.
+    `value` holds the `DipolarGSTState` and `objective` its energy in $E_0$. The search finds a local minimum:
+    next to the first-order transition between the gas and the liquid, compare the energies from several starts.
     """
-    if init is None:
-        init = initial_gst_state(grid, N_atoms, fc_init=fc_init, sigma_r=sigma_r, sigma_z=sigma_z)
-    x0 = pack_gst_state(init)
-    solver = compiled_solver if compiled_solver is not None else make_dipolar_gst_solver(
-        grid, gtol=gtol, max_steps=max_steps, memory=memory
+    # The variables are phi and the upper triangles of S in one vector, with weights that make the squared
+    # norm of both together the number of atoms.
+    upper = np.triu_indices(grid.D)
+    weight = jnp.sqrt(init.multiplicity[:, None] * np.where(upper[0] == upper[1], 1.0, 2.0))
+    triangles = weight * init.S[..., *upper]
+
+    def unpack(x):
+        phi, entries = x
+        S = jnp.zeros_like(grid.K).at[..., *upper].set(entries.reshape(triangles.shape) / weight)
+        return DipolarGSTState(phi, S + jnp.triu(S, 1).mT)
+
+    found = _minimize(
+        lambda x: jnp.sum(gst_energies(grid, unpack(x), g0, c_dd, g3)),
+        (init.phi, triangles.ravel()), N_atoms, gtol, max_steps,
     )
-    return solver(
-        x0,
-        jnp.asarray(float(N_atoms), dtype=jnp.float64),
-        jnp.asarray(float(g0), dtype=jnp.float64),
-        jnp.asarray(float(c_dd), dtype=jnp.float64),
-        jnp.asarray(float(g3), dtype=jnp.float64),
-    )
+    return copy.replace(found, value=unpack(found.value))
 
 
-# ---------------------------------------------------------------------------
-# Observables: profiles, peak density, 1/e^2 widths, NPSMs, and exact FFT PND
-# ---------------------------------------------------------------------------
-
-
-def dipolar_observables(
-    grid: CylindricalDipolarGrid,
-    state: DipolarGSTState,
-    species: DipolarSpecies,
-    eps_dd: float,
-    *,
-    npsm_threshold: float = 0.005,
-    r_profile: np.ndarray | None = None,
-    z_profile: np.ndarray | None = None,
-) -> dict[str, object]:
-    r"""Compute physical observables of a dipolar GST ground state in SI and natural units.
-
-    Returns a dictionary with keys:
-
-    - `N`, `N_c`, `N_s`, `f_c`: atom numbers and coherent fraction.
-    - `E_tot`, `E_kin`, `E_2B`, `E_3B`: dimensionless energies in $E_0$.
-    - `E_kin_per_N_K`, `E_2B_per_N_K`, `E_3B_per_N_K`, `E_tot_per_N_K`: energies per atom in Kelvin.
-    - `n_peak_m3`, `log10_n_peak`, `n_c0_m3`, `n_s0_m3`: peak and center densities in $\mathrm{m}^{-3}$.
-    - `sigma_rho_um`, `sigma_z_um`: $1/e^2$ radial and axial widths of the total density in $\mu\mathrm{m}$.
-    - `npsm_count`, `squeezed_occupations`, `squeezed_signed_s`: squeezed-mode spectrum.
-    - `var_N_wick`, `sigma_N_wick`: exact Wick particle-number variance and standard deviation.
-    - `nc_r`, `ns_r`, `nc_z`, `ns_z` (when `r_profile` / `z_profile` are provided).
-    """
-    g0 = species.g0_from_eps_dd(eps_dd)
-    Etot, Ekin, E2B, E3B = gst_energy_components(grid, state, g0, species.c_dd, species.g3)
-    G_e, F_e, G_o, F_o = state.correlations()
-
-    phi_np = np.asarray(state.phi, dtype=np.float64)
-    Ge_np = np.asarray(G_e, dtype=np.float64)
-    Fe_np = np.asarray(F_e, dtype=np.float64)
-    Go_np = np.asarray(G_o, dtype=np.float64)
-    Fo_np = np.asarray(F_o, dtype=np.float64)
-
-    N_c = float(np.dot(phi_np, phi_np))
-    s_list = []
-    for m in range(grid.m_max + 1):
-        se = np.linalg.eigvalsh(np.asarray(state.S_e[m], dtype=np.float64))
-        so = np.linalg.eigvalsh(np.asarray(state.S_o[m], dtype=np.float64))
-        reps = 1 if m == 0 else 2
-        for _ in range(reps):
-            s_list.append(se)
-            s_list.append(so)
-    s_all = np.concatenate(s_list)
-    order = np.argsort(np.abs(s_all))[::-1]
-    s_sorted = s_all[order]
-    ns_sorted = s_sorted ** 2
-    N_s = float(np.sum(ns_sorted))
-    N_tot = N_c + N_s
-    f_c = N_c / max(N_tot, 1e-30)
-    npsm = int(np.sum(ns_sorted >= npsm_threshold * N_s)) if N_s > 1e-9 else 0
-
-    # Exact Wick particle-number variance: Var(N) = phi^T X_0e phi + 2 sum_m g_m (||F_me||_F^2 + ||F_mo||_F^2)
-    Xe0 = np.eye(grid.D) + 2.0 * Ge_np[0] + 2.0 * Fe_np[0]
-    mult = np.array([1.0] + [2.0] * grid.m_max, dtype=np.float64)
-    var_N = float(
-        phi_np @ Xe0 @ phi_np
-        + 2.0 * np.sum(mult * (np.sum(Fe_np ** 2, axis=(-2, -1)) + np.sum(Fo_np ** 2, axis=(-2, -1))))
-    )
-
-    # Spectral density evaluation along rho (at z=0) and along z (at rho=0)
-    eval_r0 = np.asarray(grid.eval_r0, dtype=np.float64)
-    eval_z0_e = np.asarray(grid.eval_z0_e, dtype=np.float64)
-    phi_2d = phi_np.reshape(grid.Nr, grid.Nz_half)
-    d_scale = species.density_unit_m3 / (2.0 * math.pi)
-
-    Ge0_4d = Ge_np[0].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
-    Go0_4d = Go_np[0].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
-    Ge0_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Ge0_4d, eval_z0_e)
-    Ge0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Ge0_4d, eval_r0)
-    Go0_r0 = np.einsum("i,iljk,j->lk", eval_r0, Go0_4d, eval_r0)
-
-    # Precompute higher-m radial z=0 slices and orthogonal bases once when m_max > 0
-    higher_m_data: list[tuple[int, np.ndarray, np.ndarray]] = []
-    if grid.m_max > 0:
-        w_r_np = np.asarray(grid.w_r, dtype=np.float64)
-        rho_np = np.asarray(grid.rho, dtype=np.float64)
-        for m in range(1, grid.m_max + 1):
-            _, phi_grid = _radial_modes(m, grid.Nr, grid.R_max, rho_np)
-            B_orth = _polar_orth_np(np.sqrt(w_r_np)[:, None] * phi_grid)
-            Gem_4d = Ge_np[m].reshape(grid.Nr, grid.Nz_half, grid.Nr, grid.Nz_half)
-            Gem_z0 = np.einsum("l,iljk,k->ij", eval_z0_e, Gem_4d, eval_z0_e)
-            higher_m_data.append((m, B_orth, Gem_z0))
-
-    def _eval_profiles(
-        r_coords: np.ndarray, z_coords: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        Er = grid.radial_eval_matrix(r_coords)
-        Ez_e, Ez_o = grid.axial_eval_matrices(z_coords)
-        nc_r_out = ((Er @ (phi_2d @ eval_z0_e)) ** 2) * d_scale
-        nc_z_out = ((Ez_e @ (eval_r0 @ phi_2d)) ** 2) * d_scale
-        ns_r_out = np.einsum("ai,ij,aj->a", Er, Ge0_z0, Er) * d_scale
-        for m, B_orth, Gem_z0 in higher_m_data:
-            _, phi_eval = _radial_modes(m, grid.Nr, grid.R_max, r_coords)
-            Erm = phi_eval @ B_orth.T
-            ns_r_out = ns_r_out + 2.0 * np.einsum("ai,ij,aj->a", Erm, Gem_z0, Erm) * d_scale
-        ns_z_out = (
-            np.einsum("al,lk,ak->a", Ez_e, Ge0_r0, Ez_e)
-            + np.einsum("al,lk,ak->a", Ez_o, Go0_r0, Ez_o)
-        ) * d_scale
-        return nc_r_out, ns_r_out, nc_z_out, ns_z_out
-
-    r_default = np.linspace(0.0, grid.R_max, 200)
-    z_default = np.linspace(0.0, grid.Z_max, 240)
-    r_dense = r_default if r_profile is None else np.asarray(r_profile, dtype=np.float64)
-    z_dense = z_default if z_profile is None else np.asarray(z_profile, dtype=np.float64)
-    nc_r, ns_r, nc_z, ns_z = _eval_profiles(r_dense, z_dense)
-
-    n_c0 = float(nc_r[0]) if r_profile is None else float((eval_r0 @ phi_2d @ eval_z0_e) ** 2 * d_scale)
-    n_s0 = float(ns_r[0]) if r_profile is None else float((eval_r0 @ Ge0_z0 @ eval_r0) * d_scale)
-    ntot_r = nc_r + ns_r
-    ntot_z = nc_z + ns_z
-    n_peak = max(float(np.max(ntot_r)), float(np.max(ntot_z)), n_c0 + n_s0)
-
-    # 1/e^2 radial and axial widths (linear interpolation where total density drops to n_peak / e^2)
-    def _width_e2(coords: np.ndarray, prof: np.ndarray) -> float:
-        idx_max = int(np.argmax(prof))
-        peak = float(prof[idx_max])
-        if peak <= 0.0:
-            return float(coords[idx_max])
-        w = spectra.first_downward_zero(
-            coords[idx_max:], prof[idx_max:] / peak, level=math.exp(-2.0)
-        )
-        return float(coords[-1]) if math.isnan(w) else w
-
-    if r_profile is not None or z_profile is not None:
-        nc_rw, ns_rw, nc_zw, ns_zw = _eval_profiles(
-            r_default if r_profile is not None else r_dense[:1],
-            z_default if z_profile is not None else z_dense[:1],
-        )
-        sig_r = _width_e2(r_default, nc_rw + ns_rw) if r_profile is not None else _width_e2(r_dense, ntot_r)
-        sig_z = _width_e2(z_default, nc_zw + ns_zw) if z_profile is not None else _width_e2(z_dense, ntot_z)
-    else:
-        sig_r = _width_e2(r_dense, ntot_r)
-        sig_z = _width_e2(z_dense, ntot_z)
-
-    per_N_K = species.energy_unit_K / max(N_tot, 1e-30)
-    out: dict[str, object] = {
-        "N": N_tot,
-        "N_c": N_c,
-        "N_s": N_s,
-        "f_c": f_c,
-        "E_tot": float(Etot),
-        "E_kin": float(Ekin),
-        "E_2B": float(E2B),
-        "E_3B": float(E3B),
-        "E_tot_per_N_K": float(Etot) * per_N_K,
-        "E_kin_per_N_K": float(Ekin) * per_N_K,
-        "E_2B_per_N_K": float(E2B) * per_N_K,
-        "E_3B_per_N_K": float(E3B) * per_N_K,
-        "n_peak_m3": n_peak,
-        "log10_n_peak": math.log10(max(n_peak, 1.0)),
-        "n_c0_m3": n_c0,
-        "n_s0_m3": n_s0,
-        "sigma_rho_um": sig_r * (species.length_unit_m / 1e-6),
-        "sigma_z_um": sig_z * (species.length_unit_m / 1e-6),
-        "npsm_count": npsm,
-        "squeezed_occupations": ns_sorted,
-        "squeezed_signed_s": s_sorted,
-        "var_N_wick": var_N,
-        "sigma_N_wick": math.sqrt(max(var_N, 0.0)),
-    }
-    if r_profile is not None:
-        out["nc_r"] = nc_r
-        out["ns_r"] = ns_r
-    if z_profile is not None:
-        out["nc_z"] = nc_z
-        out["ns_z"] = ns_z
-    return out
-
-
-def _single_mode_pnd_char_fn(beta: float, xi: float, theta: np.ndarray) -> np.ndarray:
-    r"""Exact characteristic function $\langle e^{i\theta \hat{n}} \rangle$ of $D(\beta)e^{\frac{1}{2}\xi(b^{\dagger 2}-b^2)}|0\rangle$.
-
-    For real $\beta$ and real signed $\xi$ (where $\langle \delta b^2 \rangle = +\sinh\xi\cosh\xi$):
-
-    $$
-    \chi(\theta) = \frac{1}{\cosh\xi \sqrt{1 - (\tanh\xi\, e^{i\theta})^2}}
-    \exp\!\left[\beta^2 \frac{(1 - \tanh\xi)(e^{i\theta} - 1)}{1 - \tanh\xi\, e^{i\theta}}\right].
-    $$
-    """
-    z = np.exp(1j * theta)
-    t = math.tanh(xi)
-    pref = 1.0 / (math.cosh(xi) * np.sqrt(1.0 - ((t * z) ** 2)))
-    expo = (beta ** 2) * (1.0 - t) * (z - 1.0) / (1.0 - t * z)
-    return pref * np.exp(expo)
-
-
-def particle_number_distribution(
-    state: DipolarGSTState,
-    *,
-    convention: str = "exact",
-    n_fft: int = 4096,
-) -> tuple[np.ndarray, np.ndarray]:
-    r"""Compute exact total particle-number distribution $P(n)$ via FFT of the characteristic function.
-
-    Parameters
-    ----------
-    state : DipolarGSTState
-        Converged pure multimode Gaussian ground state.
-    convention : {"exact", "gerry_knight_eq7", "orthogonal"}, optional
-        - `"exact"`: exact PND of Eq. (6) with signed $\xi_j = \mathrm{arcsinh}(s_j)$ and
-          displacements $\beta_j = \sqrt{N_c}\,\alpha_j$ (matches exact Wick variance
-          $\mathrm{Var}(\hat{N}) = \phi^T X \phi + 2\,\mathrm{tr}(F^2)$ to machine precision).
-        - `"gerry_knight_eq7"`: reproduces the published Fig. 1 convention in `2002.11298`,
-          where Eq. (7) quotes Gerry & Knight's opposite-sign squeeze operator
-          $S_{\mathrm{GK}}(+|\xi_j|) = e^{-\frac{1}{2}|\xi_j|(b^{\dagger 2}-b^2)}$
-          (i.e. $\xi_j \to -|\xi_j|$, amplitude-squeezed along $\phi$) with $\beta_j = \sqrt{N_c}\alpha_j$.
-        - `"orthogonal"`: independent convolution of $\mathrm{Poisson}(N_c)$ with squeezed vacua
-          ($\alpha_j = 0$).
-    n_fft : int, optional
-        FFT grid size (must exceed the upper support of $P(n)$; default `4096`).
-
-    Returns
-    -------
-    n : ndarray of int
-        Atom numbers `0, 1, ..., n_fft - 1`.
-    prob : ndarray of float
-        Normalized probabilities $P(n)$ summing to 1.
-    """
-    if convention not in ("exact", "gerry_knight_eq7", "orthogonal"):
-        raise ValueError(f"Unknown PND convention {convention!r}.")
-    phi_np = np.asarray(state.phi, dtype=np.float64)
-    N_c = float(np.dot(phi_np, phi_np))
-    phi_bar = phi_np / math.sqrt(max(N_c, 1e-30))
-
-    theta = (2.0 * math.pi / int(n_fft)) * np.arange(int(n_fft), dtype=np.float64)
-    chi = np.ones(int(n_fft), dtype=np.complex128)
-
-    if convention == "orthogonal":
-        chi *= np.exp(N_c * (np.exp(1j * theta) - 1.0))
-
-    for m in range(state.m_max + 1):
-        se, Ue = np.linalg.eigh(np.asarray(state.S_e[m], dtype=np.float64))
-        so = np.linalg.eigvalsh(np.asarray(state.S_o[m], dtype=np.float64))
-        reps = 1 if m == 0 else 2
-        alphas_e = (Ue.T @ phi_bar) if (m == 0 and convention != "orthogonal") else np.zeros_like(se)
-
-        for s_val, alp in zip(se, alphas_e):
-            xi = math.asinh(float(s_val))
-            if convention == "gerry_knight_eq7":
-                xi = -abs(xi)
-            beta = math.sqrt(N_c) * float(alp) if (m == 0 and convention != "orthogonal") else 0.0
-            if abs(xi) > 1e-12 or abs(beta) > 1e-12:
-                chi *= _single_mode_pnd_char_fn(beta, xi, theta) ** reps
-
-        for s_val in so:
-            xi = math.asinh(float(s_val))
-            if abs(xi) > 1e-12:
-                chi *= _single_mode_pnd_char_fn(0.0, xi, theta) ** reps
-
-    prob = np.fft.fft(chi).real / int(n_fft)
-    prob = np.maximum(prob, 0.0)
-    prob /= np.sum(prob)
-    return np.arange(int(n_fft), dtype=np.int64), prob
-
-
-# ---------------------------------------------------------------------------
-# Single-mode squeezed-coherent effective GPE (SM3) & extended GPE (eGPE)
-# ---------------------------------------------------------------------------
-
-
-def dipolar_lhy_q5(eps_dd: float, *, exact_integral: bool = True) -> float:
-    r"""Dipolar Lee–Huang–Yang enhancement factor $\mathcal{Q}_5(\varepsilon_{\mathrm{dd}})$.
-
-    Evaluates $\mathrm{Re}\int_0^1 (1 + \varepsilon_{\mathrm{dd}}(3u^2 - 1))^{5/2}\,du$ via
-    128-point Gauss–Legendre quadrature when `exact_integral=True`, or the Lima–Pelster
-    polynomial approximation $1 + \frac{3}{2}\varepsilon_{\mathrm{dd}}^2$ otherwise.
-    """
-    eps = float(eps_dd)
-    if not exact_integral:
-        return 1.0 + 1.5 * (eps ** 2)
-    u_grid = QuadratureGrid.gauss_legendre(128, 0.0, 1.0)
-    arg = 1.0 + eps * (3.0 * (u_grid.nodes ** 2) - 1.0)
-    return float(np.sum(u_grid.weights * np.where(arg > 0.0, np.maximum(arg, 0.0) ** 2.5, 0.0)))
-
-
-def egpe_energy_and_mu(
-    grid: CylindricalDipolarGrid,
-    phi: Array,
-    g0: Array | float,
-    c_dd: Array | float,
-    gamma_qf: Array | float,
-) -> tuple[Array, Array]:
-    r"""Evaluate cylindrical extended Gross–Pitaevskii energy $E_{\mathrm{eGPE}}$ and chemical potential $\mu$.
-
-    $$
-    E_{\mathrm{eGPE}}[\phi] = \int d\mathbf{r}\left[
-        \frac{1}{2}|\nabla\phi|^2 + \frac{1}{2}|\phi|^2(U * |\phi|^2) + \frac{2}{5}\gamma_{\mathrm{QF}}|\phi|^5
-    \right].
-    $$
-    """
-    phi2 = phi ** 2
-    N = jnp.maximum(jnp.sum(phi2), 1e-30)
-    E_kin = jnp.einsum("i,ij,j->", phi, grid.K_e[0], phi)
-    E_2B = 0.5 * jnp.dot(phi2, (g0 * grid.U_c + c_dd * grid.U_dd_e[0]) @ phi2)
-    c_lhy = 1.0 / ((2.0 * jnp.pi * grid.W) ** 1.5)
-    E_lhy = 0.4 * gamma_qf * jnp.sum(c_lhy * (phi2 ** 2.5))
-    E_tot = E_kin + E_2B + E_lhy
-    mu = (E_kin + 2.0 * E_2B + 2.5 * E_lhy) / N
-    return E_tot, mu
-
-
-def _egpe_normalized_energy(
-    phi_raw: Array,
-    grid: CylindricalDipolarGrid,
-    N_atoms: Array,
-    g0: Array,
-    c_dd: Array,
-    gamma_qf: Array,
-) -> Array:
-    phi = phi_raw * jnp.sqrt(N_atoms / jnp.maximum(jnp.dot(phi_raw, phi_raw), 1e-30))
-    return egpe_energy_and_mu(grid, phi, g0, c_dd, gamma_qf)[0]
-
-
-@partial(jax.jit, static_argnames=("gtol", "max_steps", "memory"))
-def _solve_egpe_jit(
-    grid: CylindricalDipolarGrid,
-    phi0: Array,
-    N_atoms: Array,
-    g0: Array,
-    c_dd: Array,
-    gamma_qf: Array,
-    *,
-    gtol: float = 1e-6,
-    max_steps: int = 500,
-    memory: int = 15,
-) -> tuple[minimizers.SolveResult, Array]:
-    sol = minimizers.lbfgs(
-        _egpe_normalized_energy,
-        phi0,
-        grid,
-        N_atoms,
-        g0,
-        c_dd,
-        gamma_qf,
-        gtol=gtol,
-        max_steps=max_steps,
-        memory=memory,
-    )
-    phi = sol.value * jnp.sqrt(N_atoms / jnp.maximum(jnp.dot(sol.value, sol.value), 1e-30))
-    return sol, phi
-
-
-def solve_egpe(
-    grid: CylindricalDipolarGrid,
-    N_atoms: float | Array,
-    g0: float | Array,
-    c_dd: float | Array,
-    gamma_qf: float | Array,
-    *,
-    phi_init: Array | None = None,
-    sigma_r: float = 0.45,
-    sigma_z: float = 4.0,
-    gtol: float = 1e-6,
-    max_steps: int = 500,
-    memory: int = 15,
-) -> tuple[minimizers.SolveResult, Array]:
-    r"""Minimize the cylindrical extended Gross–Pitaevskii energy $E_{\mathrm{eGPE}}[\phi]$ at fixed atom number $N$.
-
-    Compiles a single reusable `minimizers.lbfgs` kernel per grid shape and returns
-    `(sol, phi)` where `phi` is normalized to $\sum_i \phi_i^2 = N$.
-    """
-    if phi_init is None:
-        phi0 = initial_gst_state(
-            grid, float(N_atoms), fc_init=1.0, sigma_r=sigma_r, sigma_z=sigma_z
-        ).phi
-    else:
-        phi0 = jnp.asarray(phi_init, dtype=jnp.float64)
-    return _solve_egpe_jit(
-        grid,
-        phi0,
-        jnp.asarray(N_atoms, dtype=jnp.float64),
-        jnp.asarray(g0, dtype=jnp.float64),
-        jnp.asarray(c_dd, dtype=jnp.float64),
-        jnp.asarray(gamma_qf, dtype=jnp.float64),
-        gtol=float(gtol),
-        max_steps=int(max_steps),
-        memory=int(memory),
-    )
-
-
-def _sc_gpe_unpack(y: Array, D: int, N_j: Array) -> tuple[Array, Array]:
-    ys = y * jnp.sqrt(N_j / jnp.maximum(jnp.dot(y, y), 1e-30))
-    return ys[:D], ys[D:]
-
-
-def _sc_gpe_loss(y: Array, K_e: Array, U_e: Array, c3: Array, N_j: Array) -> Array:
-    D = K_e.shape[0]
-    phi_c, phi_s = _sc_gpe_unpack(y, D, N_j)
-    nc = phi_c ** 2
-    ns = phi_s ** 2
-    Ns = jnp.sum(ns)
-    inv_Ns = jnp.where(Ns > 1e-10, 1.0 / jnp.maximum(Ns, 1e-10), 0.0)
-    rt = jnp.sqrt(1.0 + inv_Ns)
-    E_kin = jnp.einsum("i,ij,j->", phi_c, K_e, phi_c) + jnp.einsum("i,ij,j->", phi_s, K_e, phi_s)
-    cs = phi_c * phi_s
-    E_2B = (
-        0.5 * jnp.dot(nc, U_e @ nc)
-        + jnp.dot(ns, U_e @ nc)
-        + 0.5 * (3.0 + inv_Ns) * jnp.dot(ns, U_e @ ns)
-        + (1.0 + rt) * jnp.dot(cs, U_e @ cs)
-    )
-    E_3B = jnp.sum(
-        c3
-        * (
-            (1.0 / 6.0) * (nc ** 3)
-            + (1.5 + rt) * (nc ** 2) * ns
-            + (1.5 * (3.0 + inv_Ns) + 3.0 * rt) * nc * (ns ** 2)
-            + 0.5 * (5.0 + 3.0 * inv_Ns) * (ns ** 3)
-        )
-    )
-    return E_kin + E_2B + E_3B
-
-
-@partial(jax.jit, static_argnames=("gtol", "max_steps", "memory"))
-def _solve_squeezed_coherent_gpe_jit(
-    grid: CylindricalDipolarGrid,
-    y0: Array,
-    N_atoms: Array,
-    g0: Array,
-    c_dd: Array,
-    g3: Array,
-    *,
-    gtol: float = 1e-6,
-    max_steps: int = 400,
-    memory: int = 15,
-) -> tuple[minimizers.SolveResult, Array, Array]:
-    U_e = g0 * grid.U_c + c_dd * grid.U_dd_e[0]
-    K_e = grid.K_e[0]
-    c3 = g3 * grid.c3_base
-    sol = minimizers.lbfgs(
-        _sc_gpe_loss,
-        y0,
-        K_e,
-        U_e,
-        c3,
-        N_atoms,
-        gtol=gtol,
-        max_steps=max_steps,
-        memory=memory,
-    )
-    phi_c, phi_s = _sc_gpe_unpack(sol.value, grid.D, N_atoms)
-    return sol, phi_c, phi_s
-
-
+@jax.jit
 def solve_squeezed_coherent_gpe(
     grid: CylindricalDipolarGrid,
+    init: tuple[Array, Array],
     N_atoms: float,
     g0: float,
     c_dd: float,
     g3: float,
     *,
-    fc_init: float = 0.5,
-    sigma_r: float = 0.10,
-    sigma_z: float = 0.90,
     gtol: float = 1e-6,
     max_steps: int = 400,
-) -> tuple[minimizers.SolveResult, Array, Array]:
-    r"""Minimize the two-wavefunction squeezed-coherent effective GPE energy (Eq. 8 / SM3).
+) -> SolveResult:
+    r"""Gaussian state of lowest energy with one squeezed mode, Eq. (11) of the paper.
 
-    Restricts the squeezed sector to a single spatial mode $\phi_s(\rho, z)$ alongside
-    $\phi_c(\rho, z)$ with exact $N = \|\phi_c\|^2 + \|\phi_s\|^2$.
+    `init` and `value` hold the amplitudes $(\phi_c, \phi_s)$ of the condensate and of the squeezed mode, which
+    must not vanish. With $N_s = \|\phi_s\|^2$, they stand for $N = \|\phi_c\|^2 + N_s$,
+    $G = \phi_s \phi_s^T$ and $F = \sqrt{1 + 1 / N_s}\; G$.
     """
-    init_st = initial_gst_state(grid, N_atoms, fc_init=fc_init, sigma_r=sigma_r, sigma_z=sigma_z)
-    psi_unit = init_st.phi / jnp.maximum(jnp.linalg.norm(init_st.phi), 1e-30)
-    fc = float(np.clip(fc_init, 1e-4, 1.0 - 1e-4))
-    y0 = jnp.concatenate([math.sqrt(fc * N_atoms) * psi_unit, math.sqrt((1.0 - fc) * N_atoms) * psi_unit])
 
-    return _solve_squeezed_coherent_gpe_jit(
-        grid,
-        y0,
-        jnp.asarray(float(N_atoms), dtype=jnp.float64),
-        jnp.asarray(float(g0), dtype=jnp.float64),
-        jnp.asarray(float(c_dd), dtype=jnp.float64),
-        jnp.asarray(float(g3), dtype=jnp.float64),
-        gtol=float(gtol),
-        max_steps=int(max_steps),
-        memory=15,
-    )
+    def energy(x):
+        phi_c, phi_s = x
+        G = jnp.zeros_like(grid.K).at[0, 0].set(jnp.outer(phi_s, phi_s))
+        return jnp.sum(_energies(grid, phi_c, G, jnp.sqrt(1.0 + 1.0 / (phi_s @ phi_s)) * G, g0, c_dd, g3))
+
+    return _minimize(energy, init, N_atoms, gtol, max_steps)
+
+
+def egpe_energy(
+    grid: CylindricalDipolarGrid, phi: Array, g0: float | Array, c_dd: float | Array, gamma: float | Array
+) -> Array:
+    r"""Extended Gross–Pitaevskii energy
+
+    $$
+    E[\phi] = \int d^3 r \Bigl[\frac{1}{2} |\nabla \phi|^2 + \frac{1}{2} |\phi|^2 (U * |\phi|^2)
+    + \frac{2}{5} \gamma\, |\phi|^5\Bigr].
+    $$
+
+    `phi` holds the amplitudes of $\phi$ on the nodes, and `gamma` is `DipolarSpecies.lhy_coupling`.
+    """
+    n = phi**2
+    U = c_dd * grid.U_dd[0, 0] + g0 * jnp.diag(1.0 / grid.volume)
+    return phi @ grid.K[0, 0] @ phi + 0.5 * n @ U @ n + 0.4 * gamma * jnp.sum(n**2.5 / grid.volume**1.5)
+
+
+@jax.jit
+def solve_egpe(
+    grid: CylindricalDipolarGrid,
+    init: Array,
+    N_atoms: float,
+    g0: float,
+    c_dd: float,
+    gamma: float,
+    *,
+    gtol: float = 1e-6,
+    max_steps: int = 500,
+) -> SolveResult:
+    r"""Condensate of lowest extended Gross–Pitaevskii energy with `N_atoms` atoms, from the amplitudes `init`.
+
+    `aux["mu"]` is the chemical potential $dE / dN$.
+    """
+
+    def energy(phi):
+        return egpe_energy(grid, phi, g0, c_dd, gamma)
+
+    found = _minimize(energy, init, N_atoms, gtol, max_steps)
+    mu = 0.5 * found.value @ jax.grad(energy)(found.value) / N_atoms
+    return copy.replace(found, aux={"mu": mu})
+
+
+def densities(grid: CylindricalDipolarGrid, state: DipolarGSTState, rho: ArrayLike, z: ArrayLike) -> np.ndarray:
+    r"""Densities of the condensate and of the squeezed modes at the points $(\rho, z)$, in $\mu\mathrm{m}^{-3}$.
+
+    `rho` and `z` are arrays or numbers that broadcast to one list of points. The result has the shape `(2, n_points)`.
+    """
+    S = np.asarray(state.S)
+    squeezed = 0.0
+    for parity, m in np.ndindex(S.shape[:2]):
+        values = grid.interpolation(parity, m, rho, z) @ S[parity, m]  # G = S^2 with a symmetric S
+        squeezed = squeezed + (2.0 if m else 1.0) * np.sum(values**2, axis=1)
+    return np.stack([(grid.interpolation(0, 0, rho, z) @ np.asarray(state.phi)) ** 2, squeezed])
+
+
+def particle_number_distribution(state: DipolarGSTState, n_max: int = 4096) -> np.ndarray:
+    r"""Probabilities $P(n)$ to find $n = 0, \dots, n_{\max} - 1$ atoms; `n_max` must exceed all likely numbers.
+
+    $P(n)$ is the Fourier transform of $\langle e^{i \theta \hat{N}}\rangle$, a product over the eigenvectors of $S$. The
+    vector with the eigenvalue $\sinh\xi$ and the overlap $\beta$ with $\phi$ contributes, with $t = \tanh\xi$,
+
+    $$
+    \langle e^{i \theta \hat{n}}\rangle = \sqrt{\frac{1 - t^2}{1 - t^2 w^2}}
+    \exp\Bigl[\beta^2\, \frac{(1 - t)(w - 1)}{1 - t w}\Bigr], \qquad w = e^{i \theta}.
+    $$
+    """
+    w = np.exp(2j * np.pi / n_max * np.arange(n_max))
+    s, modes = np.linalg.eigh(np.asarray(state.S))
+    beta = np.zeros_like(s)
+    beta[0, 0] = np.asarray(state.phi) @ modes[0, 0]
+    log_chi = np.zeros(n_max, dtype=complex)
+    for parity, m in np.ndindex(s.shape[:2]):
+        s_j, beta_j = s[parity, m, :, None], beta[parity, m, :, None]
+        t = s_j / np.sqrt(1.0 + s_j**2)
+        vacuum = -0.5 * (np.log1p(s_j**2) + np.log(1.0 - (t * w) ** 2))
+        displaced = beta_j**2 * (1.0 - t) * (w - 1.0) / (1.0 - t * w)
+        log_chi += (2.0 if m else 1.0) * np.sum(vacuum + displaced, axis=0)
+    return np.maximum(np.fft.fft(np.exp(log_chi)).real / n_max, 0.0)
 
 
 __all__ = [
-    "ATOMIC_MASS_UNIT_SI",
-    "BOHR_MAGNETON_SI",
-    "BOHR_RADIUS_SI",
-    "DEFAULT_G3_SI",
-    "HBAR_SI",
-    "KB_SI",
-    "MU0_SI",
+    "ATOMIC_MASS",
+    "BOHR_MAGNETON",
+    "BOHR_RADIUS",
+    "BOLTZMANN",
+    "HBAR",
+    "VACUUM_PERMEABILITY",
     "CylindricalDipolarGrid",
     "DipolarGSTState",
     "DipolarSpecies",
-    "dipolar_lhy_q5",
-    "dipolar_observables",
-    "egpe_energy_and_mu",
-    "gf_from_S",
-    "gst_energy_components",
-    "gst_mean_field",
-    "initial_gst_state",
-    "make_dipolar_gst_solver",
-    "pack_gst_state",
+    "densities",
+    "egpe_energy",
+    "gst_energies",
     "particle_number_distribution",
     "solve_dipolar_gst",
     "solve_egpe",
     "solve_squeezed_coherent_gpe",
-    "unpack_gst_state",
 ]

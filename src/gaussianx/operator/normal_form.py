@@ -59,12 +59,6 @@ def _add_term(table: dict[Any, complex], key: Any, value: complex, tol: float) -
         table[key] = new_val
 
 
-def has_nonzero_peierls(H_eff: EffectiveHubbardHamiltonian) -> bool:
-    if H_eff.peierls_omega is None:
-        return False
-    return float(np.max(np.abs(np.asarray(H_eff.peierls_omega)))) > 1e-14
-
-
 def local_spin_matrices(spin: float, *, pauli: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return `(Ox, Oy, Oz)` in highest-weight-first `|S, +S>, ..., |S, -S>` order."""
     d = round(2.0 * float(spin) + 1.0)

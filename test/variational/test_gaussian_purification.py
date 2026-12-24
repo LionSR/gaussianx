@@ -123,8 +123,8 @@ def test_smooth_custom_vjp_gradients_and_degeneracies():
         np.testing.assert_allclose(an_f, fd_f, rtol=1e-6, atol=1e-8)
 
         # Zero complexity when target == reference
-        assert float(pur.boson_gaussian_complexity(Gb_R, Gb_R)) < 1e-13
-        assert float(pur.fermion_gaussian_complexity(Gm_R, Gm_R)) < 1e-13
+        assert float(pur.boson_gaussian_complexity_sq(Gb_R, Gb_R)) < 1e-26
+        assert float(pur.fermion_gaussian_complexity_sq(Gm_R, Gm_R)) < 1e-26
 
 
 def test_lattice_model_covariances_match_notebook_references():
@@ -230,3 +230,11 @@ def test_fermion_complexity_of_purification():
         Gm = gp.xy_interval_covariance(100, 1, 3, 5, J=2.5, h=2.0, gamma=1.0, sector="even")
         result = pur.gaussian_cop_fermion(Gm, n_anc=4, n_restarts=2, tol=1e-10, max_steps=400, seed=8)
         np.testing.assert_allclose(result.objective / math.sqrt(2.0), 1.0433954041, atol=5e-6)
+
+
+def test_fermion_minimization_covers_both_components_of_the_orthogonal_group():
+    r"""One mode of occupation $n = 0.6$: the closest purification $\cos\varphi|00\rangle + \sin\varphi|11\rangle$ needs $\det M = -1$."""
+    with jax.enable_x64():
+        n = 0.6
+        result = pur.gaussian_cop_fermion((2 * n - 1) * bosons.symplectic_matrix(1), n_restarts=2)
+        np.testing.assert_allclose(result.objective, math.sqrt(2.0) * math.asin(math.sqrt(n)), atol=1e-9)

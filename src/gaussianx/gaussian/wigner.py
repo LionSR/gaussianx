@@ -36,8 +36,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from functools import partial
+from itertools import combinations_with_replacement, product
 import math
-from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -45,43 +45,48 @@ from jax import Array
 import numpy as np
 
 
+def _double(x: Array) -> Array:
+    """Array in double precision, real or complex."""
+    x = jnp.asarray(x)
+    return x.astype(jnp.result_type(x, jnp.float64))
+
+
+def _matrix(rows: Sequence[Sequence[Array | float]]) -> Array:
+    """Matrices `(..., n, m)` with the entries `rows[i][j]`, which are numbers or arrays of one batch shape."""
+    entries = jnp.broadcast_arrays(*(jnp.asarray(x, jnp.float64) for row in rows for x in row))
+    return jnp.stack(entries, axis=-1).reshape((*entries[0].shape, len(rows), len(rows[0])))
+
+
 # ---------------------------------------------------------------------------
 # Covariance parametrizations
 # ---------------------------------------------------------------------------
 
 
-def squeezed_covariance_blocks(r: Array, phi: Array) -> Array:
+def squeezed_covariance_blocks(r: Array | float, phi: Array | float = 0.0) -> Array:
     r"""Build per-mode $2\times 2$ pure squeezed vacuum covariances from `(r, phi)`.
 
     Computes $\Sigma_j(r_j, \phi_j) = \tfrac{1}{2}\cosh(2 r_j) I_2 - \tfrac{1}{2}\sinh(2 r_j) S_{\phi_j}$
     with $S_\phi = \begin{pmatrix}\cos\phi & \sin\phi \\ \sin\phi & -\cos\phi\end{pmatrix}$,
     which satisfies $\det \Sigma_j = \tfrac{1}{4}$ and $\Sigma_j + \tfrac{i}{2}\Omega \succeq 0$
-    for all real $(r_j, \phi_j)$.
+    for all real $(r_j, \phi_j)$. At $\phi = 0$ it is $\mathrm{diag}(e^{-2r}, e^{2r})/2$
+    ($q$-squeezed), and at $\phi = \pi$ it is $\mathrm{diag}(e^{2r}, e^{-2r})/2$ ($p$-squeezed).
 
     Parameters
     ----------
-    r : Array
-        Squeezing amplitudes of shape `(..., M)`.
-    phi : Array
-        Squeezing angles of shape `(..., M)`.
+    r : Array or float
+        Squeezing amplitudes of shape `(..., M)`, or one number for one mode.
+    phi : Array or float, optional
+        Squeezing angles of the same shape.
 
     Returns
     -------
     Array
-        Block-diagonal covariance stack of shape `(..., M, 2, 2)`.
+        Covariance blocks of shape `(..., M, 2, 2)`, or one matrix `(2, 2)` for numbers.
     """
-    r_arr = jnp.asarray(r, dtype=jnp.float64)
-    phi_arr = jnp.asarray(phi, dtype=jnp.float64)
-    ch = 0.5 * jnp.cosh(2.0 * r_arr)
-    sh = 0.5 * jnp.sinh(2.0 * r_arr)
-    cp = jnp.cos(phi_arr)
-    sp = jnp.sin(phi_arr)
-    s00 = ch - sh * cp
-    s01 = -sh * sp
-    s11 = ch + sh * cp
-    row0 = jnp.stack([s00, s01], axis=-1)
-    row1 = jnp.stack([s01, s11], axis=-1)
-    return jnp.stack([row0, row1], axis=-2)
+    r, phi = jnp.asarray(r, jnp.float64), jnp.asarray(phi, jnp.float64)
+    c, s = 0.5 * jnp.cosh(2.0 * r), 0.5 * jnp.sinh(2.0 * r)
+    x, y = s * jnp.cos(phi), s * jnp.sin(phi)
+    return _matrix([[c - x, -y], [-y, c + x]])
 
 
 def squeezed_covariance_cartesian(zx: Array, zy: Array) -> Array:
@@ -100,23 +105,15 @@ def squeezed_covariance_cartesian(zx: Array, zy: Array) -> Array:
     across zero-squeezing crossings and all derivatives smooth via an analytic
     Taylor branch for $u < 10^{-4}$.
     """
-    zx_arr = jnp.asarray(zx, dtype=jnp.float64)
-    zy_arr = jnp.asarray(zy, dtype=jnp.float64)
-    u = zx_arr * zx_arr + zy_arr * zy_arr
+    zx, zy = jnp.asarray(zx, jnp.float64), jnp.asarray(zy, jnp.float64)
+    u = zx * zx + zy * zy
     small = u < 1e-4
-    r_safe = jnp.sqrt(jnp.where(small, 1.0, u))
-    ch_exact = 0.5 * jnp.cosh(2.0 * r_safe)
-    sinc_exact = 0.5 * jnp.sinh(2.0 * r_safe) / r_safe
-    ch_taylor = 0.5 * (1.0 + u * (2.0 + u * (2.0 / 3.0 + u * (4.0 / 45.0))))
-    sinc_taylor = 0.5 * (2.0 + u * (4.0 / 3.0 + u * (4.0 / 15.0 + u * (8.0 / 315.0))))
-    ch = jnp.where(small, ch_taylor, ch_exact)
-    sh_over_r = jnp.where(small, sinc_taylor, sinc_exact)
-    s00 = ch - sh_over_r * zx_arr
-    s01 = -sh_over_r * zy_arr
-    s11 = ch + sh_over_r * zx_arr
-    row0 = jnp.stack([s00, s01], axis=-1)
-    row1 = jnp.stack([s01, s11], axis=-1)
-    return jnp.stack([row0, row1], axis=-2)
+    r = jnp.sqrt(jnp.where(small, 1.0, u))
+    c = jnp.where(small, 0.5 + u * (1.0 + u * (1.0 / 3.0 + u * (2.0 / 45.0))), 0.5 * jnp.cosh(2.0 * r))
+    s = jnp.where(
+        small, 1.0 + u * (2.0 / 3.0 + u * (2.0 / 15.0 + u * (4.0 / 315.0))), 0.5 * jnp.sinh(2.0 * r) / r
+    )
+    return _matrix([[c - s * zx, -s * zy], [-s * zy, c + s * zx]])
 
 
 def cholesky_covariance(L: Array, *, min_eig: float = 1e-6) -> Array:
@@ -134,19 +131,54 @@ def cholesky_covariance(L: Array, *, min_eig: float = 1e-6) -> Array:
     Array
         Symmetric positive-definite covariance of shape `(..., 2M, 2M)`.
     """
-    L_arr = jnp.asarray(L, dtype=jnp.float64)
-    dim = L_arr.shape[-1]
-    S = jnp.swapaxes(L_arr, -1, -2) @ L_arr
-    return 0.5 * (S + jnp.swapaxes(S, -1, -2)) + min_eig * jnp.eye(dim, dtype=jnp.float64)
+    L = jnp.asarray(L, jnp.float64)
+    return L.mT @ L + min_eig * jnp.eye(L.shape[-1])
 
 
 def blocks_to_dense(Sigma_blocks: Array) -> Array:
     r"""Convert block-diagonal covariances `(..., M, 2, 2)` to dense `(..., 2M, 2M)`."""
-    M = Sigma_blocks.shape[-3]
-    batch = Sigma_blocks.shape[:-3]
-    flat = Sigma_blocks.reshape((-1, M, 2, 2))
-    dense = jax.vmap(lambda bs: jax.scipy.linalg.block_diag(*[bs[m] for m in range(M)]))(flat)
+    *batch, M, _, _ = Sigma_blocks.shape
+    dense = jnp.einsum("...mij,mn->...minj", Sigma_blocks, jnp.eye(M, dtype=Sigma_blocks.dtype))
     return dense.reshape((*batch, 2 * M, 2 * M))
+
+
+def _apply(A: Array, x: Array) -> Array:
+    """Product of `A`, dense `(k, k)` or blocks `(M, 2, 2)`, with the vectors `x` `(..., k)`."""
+    return jnp.einsum("...ij,...j->...i", A, x.reshape((*x.shape[:-1], *A.shape[:-1]))).reshape(x.shape)
+
+
+def _block_entries(S: Array) -> tuple[Array, Array, Array, Array]:
+    """Entries `a`, `b`, `d` and the determinants of the blocks `[[a, b], [b, d]]` in `S` `(M, 2, 2)`."""
+    a, b, d = S[:, 0, 0], S[:, 0, 1], S[:, 1, 1]
+    return a, b, d, jnp.maximum(a * d - b * b, 1e-30)
+
+
+def _whiten(S: Array, *vectors: Array) -> tuple[Array, ...]:
+    r"""Return $\ln\det\Sigma$, and $L^{-1}\mathbf{x}$ with $LL^{\mathsf{T}} = \Sigma$ for each array of `vectors` `(..., k)`.
+
+    One covariance is a dense matrix `(k, k)` or a stack of blocks `(M, 2, 2)`.
+    """
+    if S.ndim == 2:
+        L = jnp.linalg.cholesky(S)
+
+        def solve(x: Array) -> Array:
+            if jnp.iscomplexobj(x):  # JAX would otherwise convert L to a complex matrix
+                return solve(x.real) + 1j * solve(x.imag)
+            return jax.scipy.linalg.solve_triangular(L, x.T, lower=True).T
+
+        return 2.0 * jnp.sum(jnp.log(jnp.diag(L))), *map(solve, vectors)
+    a, b, _, det = _block_entries(S)
+    w = jnp.sqrt(a / det)
+    W = _matrix([[1.0 / jnp.sqrt(a), 0.0], [-b / a * w, w]])
+    return jnp.sum(jnp.log(det)), *(_apply(W, x) for x in vectors)
+
+
+def _inverse(S: Array) -> Array:
+    """Inverse of one covariance, dense `(k, k)` or in blocks `(M, 2, 2)`."""
+    if S.ndim == 2:
+        return jax.scipy.linalg.cho_solve((jnp.linalg.cholesky(S), True), jnp.eye(len(S), dtype=S.dtype))
+    a, b, d, det = _block_entries(S)
+    return _matrix([[d / det, -b / det], [-b / det, a / det]])
 
 
 # ---------------------------------------------------------------------------
@@ -154,110 +186,20 @@ def blocks_to_dense(Sigma_blocks: Array) -> Array:
 # ---------------------------------------------------------------------------
 
 
-def _inv_and_logdet_2x2(S: Array) -> tuple[Array, Array]:
-    r"""Closed-form inverse and log-determinant for batched $2\times 2$ real SPD blocks."""
-    a, b, d = S[..., 0, 0], S[..., 0, 1], S[..., 1, 1]
-    det = jnp.maximum(a * d - b * b, 1e-30)
-    inv_det = 1.0 / det
-    row0 = jnp.stack([d * inv_det, -b * inv_det], axis=-1)
-    row1 = jnp.stack([-b * inv_det, a * inv_det], axis=-1)
-    return jnp.stack([row0, row1], axis=-2), jnp.log(det)
-
-
-def _eval_single_component_block(xi: Array, c: Array, mu: Array, S_blocks: Array) -> Array:
-    """Evaluate complex Gaussian $G(\\xi; c, \\mu, \\Sigma)$ for block-diagonal $\\Sigma$ `(M, 2, 2)`."""
-    M = S_blocks.shape[0]
-    xi_m = xi.reshape((-1, M, 2))
-    mu_m = mu.reshape((1, M, 2))
-    diff = xi_m - mu_m  # (P, M, 2) complex
-    S_inv, logdet = _inv_and_logdet_2x2(S_blocks)  # (M, 2, 2), (M,)
-    quad = jnp.einsum("pmi,mij,pmj->p", diff, S_inv, diff)
-    log_norm = -M * math.log(2.0 * math.pi) - 0.5 * jnp.sum(logdet)
-    return c * jnp.exp(log_norm - 0.5 * quad)
-
-
-def _solve_chol_rhs(chol: Array, rhs: Array) -> Array:
-    """Solve lower-triangular `chol @ y = rhs` supporting real or complex `rhs`."""
-    if jnp.iscomplexobj(rhs):
-        return jax.scipy.linalg.solve_triangular(
-            chol, rhs.real, lower=True
-        ) + 1j * jax.scipy.linalg.solve_triangular(chol, rhs.imag, lower=True)
-    return jax.scipy.linalg.solve_triangular(chol, rhs, lower=True)
-
-
-def _chol_logdet_solve(S: Array, z: Array) -> tuple[Array, Array, Array]:
-    r"""Factor real SPD `S = L L^T` and return `(L, logdet(S), L^{-1} z)` for real or complex `z`."""
-    chol = jnp.linalg.cholesky(S)
-    logdet = 2.0 * jnp.sum(jnp.log(jnp.diag(chol)))
-    return chol, logdet, _solve_chol_rhs(chol, z)
-
-
-def _eval_single_component_dense(xi: Array, c: Array, mu: Array, S: Array) -> Array:
-    r"""Evaluate the complex Gaussian $G(\xi; c, \mu, \Sigma)$ for one dense covariance `(k, k)`."""
-    k = S.shape[0]
-    diff = xi.reshape((-1, k)) - mu[None, :]
-    _, logdet, y = _chol_logdet_solve(S, diff.T)
-    quad = jnp.sum(y * y, axis=0)
-    log_norm = -0.5 * k * math.log(2.0 * math.pi) - 0.5 * logdet
-    return c * jnp.exp(log_norm - 0.5 * quad)
-
-
-def _as_weight_array(c: Array) -> Array:
-    """Cast LCG weights preserving complex dtype when `c` is complex."""
-    c_arr = jnp.asarray(c)
-    if jnp.iscomplexobj(c_arr):
-        return c_arr.astype(jnp.complex128)
-    return c_arr.astype(jnp.float64)
-
-
-def _is_shared_covariance(Sigma: Array, *, block_diag: bool, shared_cov: bool | None) -> bool:
-    """Resolve whether `Sigma` represents a single covariance shared by all components."""
-    if shared_cov is not None:
-        return bool(shared_cov)
-    return Sigma.ndim == (3 if block_diag else 2)
-
-
-def _eval_shared_block(
-    xi_flat: Array, c_arr: Array, mu: Array, S_blocks: Array, *, even_parity: bool
+def _density(
+    x: Array, c: Array, mu: Array, S: Array, *, block_diag: bool = False, even_parity: bool = False
 ) -> Array:
-    r"""Evaluate shared-covariance block-diagonal LCG using a single inversion and GEMM."""
-    M = S_blocks.shape[0]
-    S_inv, logdet = _inv_and_logdet_2x2(S_blocks)  # (M, 2, 2), (M,)
-    log_norm = -M * math.log(2.0 * math.pi) - 0.5 * jnp.sum(logdet)
-    xi_m = xi_flat.reshape((-1, M, 2))
-    mu_m = mu.reshape((-1, M, 2))
-    S_inv_xi = jnp.einsum("mij,pmj->pmi", S_inv, xi_m)  # (P, M, 2)
-    u2 = jnp.sum(xi_m * S_inv_xi, axis=(1, 2))  # (P,)
-    v2 = jnp.einsum("gmi,mij,gmj->g", mu_m, S_inv, mu_m)  # (N_G,) complex
-    S_inv_xi_2d = S_inv_xi.reshape((-1, 2 * M))
-    uv = (S_inv_xi_2d @ mu.real.T) + 1j * (S_inv_xi_2d @ mu.imag.T)  # (P, N_G)
-    base = u2[:, None] + v2[None, :]
-    total = jnp.real(jnp.exp(log_norm - 0.5 * (base - 2.0 * uv)) @ c_arr)
-    if even_parity:
-        total = total + jnp.real(jnp.exp(log_norm - 0.5 * (base + 2.0 * uv)) @ c_arr)
-    return total
+    r"""$\mathrm{Re}\sum_i G(\mathbf{x}; c_i, \boldsymbol{\mu}_i, \Sigma_i)$ at the points `x` `(P, k)`; a shared covariance is factored once."""
+    if S.ndim > (3 if block_diag else 2):
+        one = partial(_density, x, block_diag=block_diag, even_parity=even_parity)
+        return jnp.sum(jax.vmap(lambda c_i, mu_i, S_i: one(c_i[None], mu_i[None], S_i))(c, mu, S), axis=0)
+    logdet, x, mu = _whiten(S, x, mu)
+    log_norm = -0.5 * (x.shape[1] * math.log(2.0 * math.pi) + logdet)
 
+    def terms(mu: Array) -> Array:
+        return jnp.exp(log_norm - 0.5 * jnp.sum((x[:, None] - mu) ** 2, axis=-1)) @ c
 
-def _eval_shared_chol_gemm(
-    x_flat: Array, c_arr: Array, mu: Array, S: Array, *, even_parity: bool = False
-) -> Array:
-    r"""Evaluate shared-covariance dense LCG using one Cholesky factorization and GEMM."""
-    k = S.shape[0]
-    chol, logdet, u = _chol_logdet_solve(S, x_flat.T)  # (k, P) real
-    log_norm = -0.5 * k * math.log(2.0 * math.pi) - 0.5 * logdet
-    v_re = jax.scipy.linalg.solve_triangular(chol, mu.real.T, lower=True)  # (k, N_G)
-    if jnp.iscomplexobj(mu):
-        v_im = jax.scipy.linalg.solve_triangular(chol, mu.imag.T, lower=True)  # (k, N_G)
-        v = v_re + 1j * v_im
-        uv = (u.T @ v_re) + 1j * (u.T @ v_im)  # (P, N_G)
-    else:
-        v = v_re
-        uv = u.T @ v_re
-    base = jnp.sum(u * u, axis=0)[:, None] + jnp.sum(v * v, axis=0)[None, :]
-    total = jnp.real(jnp.exp(log_norm - 0.5 * (base - 2.0 * uv)) @ c_arr)
-    if even_parity:
-        total = total + jnp.real(jnp.exp(log_norm - 0.5 * (base + 2.0 * uv)) @ c_arr)
-    return total
+    return (terms(mu) + terms(-mu) if even_parity else terms(mu)).real
 
 
 def wigner_eval(
@@ -269,14 +211,8 @@ def wigner_eval(
     *,
     block_diag: bool = False,
     even_parity: bool = False,
-    shared_cov: bool | None = None,
 ) -> Array:
     r"""Evaluate the real LCG / VMG Wigner function $W(\boldsymbol{\xi})$ at phase-space points `xi`.
-
-    Supports both real and complex component weights `c` and automatically uses a
-    single-Cholesky GEMM fast path whenever all components share a common covariance
-    matrix $\Sigma$ (either passed unbatched with shape `(2M, 2M)` / `(M, 2, 2)`,
-    or explicitly flagged via `shared_cov=True`).
 
     Parameters
     ----------
@@ -289,43 +225,23 @@ def wigner_eval(
     beta : Array
         Imaginary parts of Gaussian centers, shape `(N_G, 2M)`.
     Sigma : Array
-        Covariances of shape `(N_G, M, 2, 2)` or shared `(M, 2, 2)` if `block_diag=True`,
-        else `(N_G, 2M, 2M)` or shared `(2M, 2M)`.
+        Covariances of shape `(N_G, 2M, 2M)`, or `(N_G, M, 2, 2)` if `block_diag=True`. Without
+        the first axis, all components share one covariance, which is factored only once.
     block_diag : bool, optional
         Whether `Sigma` is given in per-mode $2\times 2$ block form.
     even_parity : bool, optional
         If `True`, sum $\mathrm{Re}[G(\boldsymbol{\xi}; c_i, \boldsymbol{\mu}_i, \Sigma_i) +
         G(\boldsymbol{\xi}; c_i, -\boldsymbol{\mu}_i, \Sigma_i)]$.
-    shared_cov : bool or None, optional
-        Force shared-covariance fast path (`True`) or per-component path (`False`).
-        When `None` (default), auto-detected from `Sigma.ndim`.
 
     Returns
     -------
     Array
         Real Wigner values of shape `xi.shape[:-1]`.
     """
-    orig_shape = xi.shape[:-1]
-    xi_flat = jnp.asarray(xi, dtype=jnp.float64).reshape((-1, xi.shape[-1]))
-    mu = jnp.asarray(alpha, dtype=jnp.float64) + 1j * jnp.asarray(beta, dtype=jnp.float64)
-    c_arr = _as_weight_array(c)
-    S_arr = jnp.asarray(Sigma, dtype=jnp.float64)
-    is_shared = _is_shared_covariance(S_arr, block_diag=block_diag, shared_cov=shared_cov)
-    if is_shared:
-        S_single = S_arr if S_arr.ndim == (3 if block_diag else 2) else S_arr[0]
-        if block_diag:
-            total = _eval_shared_block(xi_flat, c_arr, mu, S_single, even_parity=even_parity)
-        else:
-            total = _eval_shared_chol_gemm(xi_flat, c_arr, mu, S_single, even_parity=even_parity)
-        return total.reshape(orig_shape)
-
-    eval_one = _eval_single_component_block if block_diag else _eval_single_component_dense
-    vals_p = jax.vmap(lambda ci, mui, Si: eval_one(xi_flat, ci, mui, Si))(c_arr, mu, S_arr)
-    total = jnp.sum(jnp.real(vals_p), axis=0)
-    if even_parity:
-        vals_m = jax.vmap(lambda ci, mui, Si: eval_one(xi_flat, ci, -mui, Si))(c_arr, mu, S_arr)
-        total = total + jnp.sum(jnp.real(vals_m), axis=0)
-    return total.reshape(orig_shape)
+    xi, alpha, beta, S = (jnp.asarray(x, jnp.float64) for x in (xi, alpha, beta, Sigma))
+    points = xi.reshape((-1, xi.shape[-1]))
+    values = _density(points, _double(c), alpha + 1j * beta, S, block_diag=block_diag, even_parity=even_parity)
+    return values.reshape(xi.shape[:-1])
 
 
 def wigner_observables(
@@ -336,96 +252,53 @@ def wigner_observables(
     *,
     block_diag: bool = False,
     even_parity: bool = False,
-    shared_cov: bool | None = None,
 ) -> dict[str, Array]:
     r"""Compute exact trace, mode occupations, 1-RDM, and global parity from an LCG / VMG Wigner state.
 
     Uses exact complex Gaussian moments $\int \xi_k \xi_l \mathrm{Re}[G]\,\mathrm{d}\boldsymbol{\xi}
     = \mathrm{Re}\big[c (\mu_k \mu_l + \Sigma_{kl})\big]$ and the Weyl parity identity
-    $\langle \hat{\Pi} \rangle = \pi^M W(\mathbf{0})$.
+    $\langle \hat{\Pi} \rangle = \pi^M W(\mathbf{0})$. The arguments are those of `wigner_eval`.
 
     Returns
     -------
     dict[str, Array]
         Dictionary with keys ``trace``, ``n_mode``, ``n_mean``, ``g1``, and ``parity``.
     """
-    c_arr = _as_weight_array(c)
-    c_re = jnp.real(c_arr)
-    a_arr = jnp.asarray(alpha, dtype=jnp.float64)
-    b_arr = jnp.asarray(beta, dtype=jnp.float64)
-    S_arr = jnp.asarray(Sigma, dtype=jnp.float64)
-    M = a_arr.shape[-1] // 2
-    mult = 2.0 if even_parity else 1.0
-    trace = mult * jnp.sum(c_re)
-    is_shared = _is_shared_covariance(S_arr, block_diag=block_diag, shared_cov=shared_cov)
-
-    mu = a_arr + 1j * b_arr
-    mu_q, mu_p = mu[:, 0::2], mu[:, 1::2]  # (N_G, M)
-    qq = mult * jnp.real(jnp.einsum("g,gj,gk->jk", c_arr, mu_q, mu_q))
-    pp = mult * jnp.real(jnp.einsum("g,gj,gk->jk", c_arr, mu_p, mu_p))
-    qp = mult * jnp.real(jnp.einsum("g,gj,gk->jk", c_arr, mu_q, mu_p))
-
-    if is_shared:
-        S_single = S_arr if S_arr.ndim == (3 if block_diag else 2) else S_arr[0]
-        if block_diag:
-            qq = qq + jnp.diag(trace * S_single[:, 0, 0])
-            pp = pp + jnp.diag(trace * S_single[:, 1, 1])
-            qp = qp + jnp.diag(trace * S_single[:, 0, 1])
-        else:
-            qq = qq + trace * S_single[0::2, 0::2]
-            pp = pp + trace * S_single[1::2, 1::2]
-            qp = qp + trace * S_single[0::2, 1::2]
-    elif block_diag:
-        qq = qq + jnp.diag(mult * jnp.einsum("g,gm->m", c_re, S_arr[:, :, 0, 0]))
-        pp = pp + jnp.diag(mult * jnp.einsum("g,gm->m", c_re, S_arr[:, :, 1, 1]))
-        qp = qp + jnp.diag(mult * jnp.einsum("g,gm->m", c_re, S_arr[:, :, 0, 1]))
-    else:
-        qq = qq + mult * jnp.einsum("g,gjk->jk", c_re, S_arr[:, 0::2, 0::2])
-        pp = pp + mult * jnp.einsum("g,gjk->jk", c_re, S_arr[:, 1::2, 1::2])
-        qp = qp + mult * jnp.einsum("g,gjk->jk", c_re, S_arr[:, 0::2, 1::2])
-
-    n_mode = 0.5 * (jnp.diag(qq) + jnp.diag(pp) - trace)
-    g1 = 0.5 * ((qq + pp) + 1j * (qp - qp.T)) - 0.5 * trace * jnp.eye(M, dtype=jnp.float64)
-    w0 = wigner_eval(
-        jnp.zeros((2 * M,), dtype=jnp.float64),
-        c_arr,
-        a_arr,
-        b_arr,
-        S_arr,
-        block_diag=block_diag,
-        even_parity=even_parity,
-        shared_cov=is_shared,
-    )
-    parity = (math.pi ** M) * w0
+    c = _double(c)
+    alpha, beta, S = (jnp.asarray(x, jnp.float64) for x in (alpha, beta, Sigma))
+    mu, images = alpha + 1j * beta, 2.0 if even_parity else 1.0
+    trace = images * jnp.sum(c.real)
+    shared = S.ndim == (3 if block_diag else 2)
+    covariance = trace * S if shared else images * jnp.tensordot(c.real, S, axes=1)
+    if block_diag:
+        covariance = blocks_to_dense(covariance)
+    moments = images * jnp.real((c[:, None] * mu).T @ mu) + covariance
+    qq, pp, qp = moments[0::2, 0::2], moments[1::2, 1::2], moments[0::2, 1::2]
+    M = len(qq)
+    g1 = 0.5 * (qq + pp + 1j * (qp - qp.T) - trace * jnp.eye(M))
+    n_mode = jnp.diag(g1).real
+    origin = wigner_eval(jnp.zeros(2 * M), c, alpha, beta, S, block_diag=block_diag, even_parity=even_parity)
     return {
         "trace": trace,
         "n_mode": n_mode,
         "n_mean": jnp.mean(n_mode),
         "g1": g1,
-        "parity": parity,
+        "parity": math.pi**M * origin,
     }
 
 
 # ---------------------------------------------------------------------------
-# Generating function and exact holomorphic pair moments (block & dense)
+# Holomorphic pair integrals; each covariance is dense `(2M, 2M)` or a stack of blocks `(M, 2, 2)`
 # ---------------------------------------------------------------------------
 
 
-def peak_beta_shift_block(mu: Array, S_blocks: Array) -> Array:
-    r"""Return $-\tfrac{1}{2}\boldsymbol{\beta}^{\mathsf{T}}\Sigma^{-1}\boldsymbol{\beta} \le 0$ for block-diagonal `(M, 2, 2)` covariances."""
-    M = S_blocks.shape[0]
-    S_inv, _ = _inv_and_logdet_2x2(S_blocks)
-    b = jnp.imag(mu).reshape((M, 2))
-    return -0.5 * jnp.einsum("mi,mij,mj->", b, S_inv, b)
+def peak_beta_shift(beta: Array, S: Array) -> Array:
+    r"""Return $-\tfrac{1}{2}\boldsymbol{\beta}^{\mathsf{T}}\Sigma^{-1}\boldsymbol{\beta} \le 0$, the logarithm that relates trace weights to peak-normalized weights."""
+    _, y = _whiten(S, beta)
+    return -0.5 * (y @ y)
 
 
-def peak_beta_shift_dense(mu: Array, S: Array) -> Array:
-    r"""Return $-\tfrac{1}{2}\boldsymbol{\beta}^{\mathsf{T}}\Sigma^{-1}\boldsymbol{\beta} \le 0$ for dense `(2M, 2M)` covariance."""
-    _, _, y = _chol_logdet_solve(S, jnp.imag(mu))
-    return -0.5 * jnp.dot(y, y)
-
-
-def pair_overlap_block(
+def pair_overlap(
     mu_a: Array,
     S_a: Array,
     mu_b: Array,
@@ -434,7 +307,10 @@ def pair_overlap_block(
     hilbert_schmidt: bool = False,
     peak_normalized: bool = False,
 ) -> Array:
-    r"""Exact holomorphic overlap $\int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}$ for block-diagonal covariances `(M, 2, 2)`.
+    r"""Exact holomorphic overlap $\int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}$ of two components.
+
+    Both covariances are dense `(2M, 2M)`, or both are stacks of per-mode blocks `(M, 2, 2)`,
+    which take $O(M)$ operations.
 
     When `hilbert_schmidt=True`, omits the $(2\pi)^{-M}$ factor to return the exact
     Hilbert–Schmidt inner product $(2\pi)^M \int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}
@@ -443,63 +319,27 @@ def pair_overlap_block(
     \tfrac{1}{2}\boldsymbol{\beta}_b^{\mathsf{T}}\Sigma_b^{-1}\boldsymbol{\beta}_b)$ inside the log-exponent
     so the real part of the exponent is globally $\le 0$ for all complex centers $\boldsymbol{\mu}$.
     """
-    M = S_a.shape[0]
-    S_inv, logdet = _inv_and_logdet_2x2(S_a + S_b)
-    d = (mu_b - mu_a).reshape((M, 2))
-    quad = jnp.einsum("mi,mij,mj->", d, S_inv, d)
-    log_pref = 0.0 if hilbert_schmidt else -M * math.log(2.0 * math.pi)
+    logdet, y = _whiten(S_a + S_b, mu_b - mu_a)
+    exponent = -0.5 * (logdet + y @ y)
+    if not hilbert_schmidt:
+        exponent = exponent - 0.5 * len(mu_a) * math.log(2.0 * math.pi)
     if peak_normalized:
-        log_pref = log_pref + peak_beta_shift_block(mu_a, S_a) + peak_beta_shift_block(mu_b, S_b)
-    return jnp.exp(log_pref - 0.5 * jnp.sum(logdet) - 0.5 * quad)
+        exponent = exponent + peak_beta_shift(mu_a.imag, S_a) + peak_beta_shift(mu_b.imag, S_b)
+    return jnp.exp(exponent)
 
 
-def pair_overlap_dense(
-    mu_a: Array,
-    S_a: Array,
-    mu_b: Array,
-    S_b: Array,
-    *,
-    hilbert_schmidt: bool = False,
-    peak_normalized: bool = False,
-) -> Array:
-    r"""Exact holomorphic overlap $\int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}$ for dense covariances `(2M, 2M)`.
-
-    When `hilbert_schmidt=True`, omits the $(2\pi)^{-M}$ factor to return the exact
-    Hilbert–Schmidt inner product $(2\pi)^M \int \mathcal{N}_a \mathcal{N}_b\,\mathrm{d}^{2M}\boldsymbol{\xi}$.
-    When `peak_normalized=True`, evaluates peak-normalized complex Gaussians whose
-    overlap exponent has real part globally $\le 0$.
-    """
-    M = S_a.shape[0] // 2
-    _, logdet, y = _chol_logdet_solve(S_a + S_b, mu_b - mu_a)
-    log_pref = 0.0 if hilbert_schmidt else -M * math.log(2.0 * math.pi)
-    if peak_normalized:
-        log_pref = log_pref + peak_beta_shift_dense(mu_a, S_a) + peak_beta_shift_dense(mu_b, S_b)
-    return jnp.exp(log_pref - 0.5 * logdet - 0.5 * jnp.dot(y, y))
+# Quadratic forms of (q, p, d_q, d_p) as sums of `coefficient * s_i s_j`, listed as `(coefficient, i, j)`.
+_N = ((1, 0, 0), (1, 1, 1))  # q^2 + p^2
+_D = ((1, 2, 2), (1, 3, 3))  # d_q^2 + d_p^2
+_E = ((1, 0, 2), (1, 1, 3))  # q d_q + p d_p
+_K = ((1, 1, 2), (-1, 0, 3))  # p d_q - q d_p
+_DRIVE_RE = ((1, 1, 2), (1, 0, 3))  # p d_q + q d_p
+_DRIVE_IM = ((1, 0, 2), (-1, 1, 3))  # q d_q - p d_p
 
 
-def _wick2(m: Array, C: Array, i: int, j: int) -> Array:
-    return m[..., i] * m[..., j] + C[..., i, j]
-
-
-def _wick4(m: Array, C: Array, i: int, j: int, k: int, l: int) -> Array:
-    mi, mj, mk, ml = m[..., i], m[..., j], m[..., k], m[..., l]
-    return (
-        mi * mj * mk * ml
-        + mi * mj * C[..., k, l]
-        + mi * mk * C[..., j, l]
-        + mi * ml * C[..., j, k]
-        + mj * mk * C[..., i, l]
-        + mj * ml * C[..., i, k]
-        + mk * ml * C[..., i, j]
-        + C[..., i, j] * C[..., k, l]
-        + C[..., i, k] * C[..., j, l]
-        + C[..., i, l] * C[..., j, k]
-    )
-
-
-def _local_liouvillian_factor(
-    m_loc: Array,
-    C_loc: Array,
+def _local_generator(
+    m: Array,
+    C: Array,
     *,
     U: float | Array,
     Delta: float | Array,
@@ -508,96 +348,44 @@ def _local_liouvillian_factor(
     gamma: float | Array,
     eta: float | Array,
 ) -> Array:
-    r"""Evaluate exact local Wigner Lindblad expectation factor summed over all modes.
+    r"""Moment of the one-mode part of the Lindblad generator, summed over the modes.
 
-    Given per-mode effective 4-vector $m_j = (\ell_{J,q_j}, \ell_{J,p_j}, \ell_{\tilde J,q_j}, \ell_{\tilde J,p_j})$
-    of shape `(M, 4)` and symmetric $4\times 4$ covariance $C_j$ of shape `(M, 4, 4)`, returns
-    $\sum_{j=1}^M \langle \mathcal{L}_{\mathrm{loc}, j} \rangle_{ab} / I_{ab}$.
+    `m` `(M, 4)` and `C` `(M, 4, 4)` are the mean and the covariance of $(q, p, \partial_q, \partial_p)$ in each mode.
+    With $N = q^2 + p^2$, $D = \partial_q^2 + \partial_p^2$, $E = q\partial_q + p\partial_p$ and
+    $K = p\partial_q - q\partial_p$, the Bopp representation of the generator is
+
+    $$
+    \Delta K + \mathrm{Re}\,G\,(p\partial_q + q\partial_p) - \mathrm{Im}\,G\,(q\partial_q - p\partial_p)
+    + \gamma\left(1 + \frac{E}{2} + \frac{D}{4}\right)
+    + U\left(K - \frac{N K}{2} + \frac{K D}{8}\right)
+    + \eta\left(2N + E + \frac{N E + N D}{2} + \frac{E D}{8}\right).
+    $$
     """
-    # Indices: 0 = q, 1 = p, 2 = dq, 3 = dp
-    w02 = _wick2(m_loc, C_loc, 0, 2)
-    w13 = _wick2(m_loc, C_loc, 1, 3)
-    w12 = _wick2(m_loc, C_loc, 1, 2)
-    w03 = _wick2(m_loc, C_loc, 0, 3)
+    # Every moment is an array of its own: reverse differentiation of repeated slices of one array takes several times longer.
+    x, w = [m[:, i] for i in range(4)], {}
+    for i, j in combinations_with_replacement(range(4), 2):
+        w[i, j] = w[j, i] = x[i] * x[j] + C[:, i, j]
 
-    # Detuning -Delta a^dag a and two-boson drive (G/2) a^dag^2 + h.c.
-    acc = Delta * (w12 - w03) + G_re * (w12 + w03) - G_im * (w02 - w13)
+    def quadratic(A) -> Array:
+        return sum(a * w[i, j] for a, i, j in A)
 
-    # Single-boson loss gamma D[a]
-    w22 = _wick2(m_loc, C_loc, 2, 2)
-    w33 = _wick2(m_loc, C_loc, 3, 3)
-    acc = acc + 0.5 * gamma * (w02 + w13 + 2.0 + 0.5 * (w22 + w33))
-
-    # Kerr nonlinearity (U/2) a^dag^2 a^2
-    if not (isinstance(U, (int, float)) and U == 0.0):
-        w_kerr = 0.5 * (
-            _wick4(m_loc, C_loc, 0, 0, 0, 3)
-            + _wick4(m_loc, C_loc, 1, 1, 0, 3)
-            - _wick4(m_loc, C_loc, 0, 0, 1, 2)
-            - _wick4(m_loc, C_loc, 1, 1, 1, 2)
-            + 2.0 * (w12 - w03)
-            + 0.25
-            * (
-                _wick4(m_loc, C_loc, 1, 2, 2, 2)
-                - _wick4(m_loc, C_loc, 0, 3, 3, 3)
-                - _wick4(m_loc, C_loc, 0, 3, 2, 2)
-                + _wick4(m_loc, C_loc, 1, 2, 3, 3)
-            )
+    def quartic(A, B) -> Array:
+        return sum(
+            a * b * (w[i, j] * w[k, l] + w[i, k] * w[j, l] + w[i, l] * w[j, k] - 2.0 * x[i] * x[j] * x[k] * x[l])
+            for (a, i, j), (b, k, l) in product(A, B)
         )
-        acc = acc + U * w_kerr
 
-    # Two-boson loss eta D[a^2] (exact Bopp expansion verified to 1e-15 against Fock ED)
-    if not (isinstance(eta, (int, float)) and eta == 0.0):
-        w00 = _wick2(m_loc, C_loc, 0, 0)
-        w11 = _wick2(m_loc, C_loc, 1, 1)
-        w_eta = (
-            0.5
-            * (
-                _wick4(m_loc, C_loc, 0, 0, 0, 2)
-                + _wick4(m_loc, C_loc, 0, 1, 1, 2)
-                + _wick4(m_loc, C_loc, 1, 1, 1, 3)
-                + _wick4(m_loc, C_loc, 0, 0, 1, 3)
-            )
-            + 2.0 * (w00 + w11)
-            + (w02 + w13)
-            + 0.5
-            * (
-                _wick4(m_loc, C_loc, 0, 0, 2, 2)
-                + _wick4(m_loc, C_loc, 0, 0, 3, 3)
-                + _wick4(m_loc, C_loc, 1, 1, 2, 2)
-                + _wick4(m_loc, C_loc, 1, 1, 3, 3)
-            )
-            + 0.125
-            * (
-                _wick4(m_loc, C_loc, 0, 2, 2, 2)
-                + _wick4(m_loc, C_loc, 1, 3, 3, 3)
-                + _wick4(m_loc, C_loc, 0, 2, 3, 3)
-                + _wick4(m_loc, C_loc, 1, 3, 2, 2)
-            )
-        )
-        acc = acc + eta * w_eta
-    return jnp.sum(acc)
+    N, D, E, K = map(quadratic, (_N, _D, _E, _K))
+    value = Delta * K + G_re * quadratic(_DRIVE_RE) - G_im * quadratic(_DRIVE_IM) + gamma * (1.0 + 0.5 * E + 0.25 * D)
+    # The Python number zero marks an absent nonlinearity, whose moments are not compiled.
+    if not (isinstance(U, (int, float)) and U == 0):
+        value = value + U * (K - 0.5 * quartic(_N, _K) + 0.125 * quartic(_K, _D))
+    if not (isinstance(eta, (int, float)) and eta == 0):
+        value = value + eta * (2.0 * N + E + 0.5 * (quartic(_N, _E) + quartic(_N, _D)) + 0.125 * quartic(_E, _D))
+    return jnp.sum(value)
 
 
-def _assemble_local_4x4(Q_JJ: Array, Q_JJt: Array, Q_JtJt: Array) -> Array:
-    """Assemble symmetric per-mode $4\\times 4$ covariance blocks from $2\\times 2$ sub-blocks."""
-    top = jnp.concatenate([Q_JJ, Q_JJt], axis=-1)
-    bot = jnp.concatenate([jnp.swapaxes(Q_JJt, -1, -2), Q_JtJt], axis=-1)
-    return jnp.concatenate([top, bot], axis=-2)
-
-
-def _add_nonlocal_gamma_eff(
-    gamma: float | Array, M: int, nonlocal_edges: Array | None, kappa: float | Array
-) -> Array:
-    """Broadcast per-mode loss `gamma` and add local loss contributions from `nonlocal_edges`."""
-    gamma_eff = jnp.broadcast_to(jnp.asarray(gamma, dtype=jnp.float64), (M,))
-    if nonlocal_edges is not None and nonlocal_edges.shape[0] > 0:
-        ei, ej = nonlocal_edges[:, 0], nonlocal_edges[:, 1]
-        gamma_eff = gamma_eff.at[ei].add(kappa).at[ej].add(kappa)
-    return gamma_eff
-
-
-def liouvillian_pair_holomorphic_block(
+def liouvillian_pair(
     mu_a: Array,
     S_a: Array,
     mu_b: Array,
@@ -616,154 +404,52 @@ def liouvillian_pair_holomorphic_block(
     hilbert_schmidt: bool = False,
     peak_normalized: bool = False,
 ) -> Array:
-    r"""Exact holomorphic Lindblad matrix element $\int \mathcal{N}_a \mathcal{L}_W[\mathcal{N}_b]\,\mathrm{d}^{2M}\boldsymbol{\xi}$ for block-diagonal covariances `(M, 2, 2)`.
+    r"""Exact holomorphic Lindblad matrix element $\int \mathcal{N}_a \mathcal{L}_W[\mathcal{N}_b]\,\mathrm{d}^{2M}\boldsymbol{\xi}$ of two components.
 
-    Runs in $O(M + |E|)$ time per Gaussian pair with zero dense $2M\times 2M$ matrix inversions.
-    When `hilbert_schmidt=True`, includes the $(2\pi)^M$ Hilbert–Schmidt metric factor.
-    When `peak_normalized=True`, evaluates peak-normalized complex Gaussians (real exponent $\le 0$).
+    The covariances and the options `hilbert_schmidt` and `peak_normalized` are those of `pair_overlap`.
+    Blocks take $O(M + |E|)$ operations. The generator has the terms of `models.wigner_vmg.KerrLatticeSpec`:
+    detuning `Delta`, two-boson drive `G_re + 1j * G_im`, Kerr term `U`, losses `gamma` (one number or one
+    per mode) and `eta`, hopping `J_hop` on `hop_edges`, and the jumps $\sqrt{\kappa}(\hat{a}_i + \hat{a}_j)$
+    on `nonlocal_edges`. Edges have the shape `(E, 2)`.
     """
-    M = S_a.shape[0]
-    S_inv, logdet = _inv_and_logdet_2x2(S_a + S_b)
-    ma = mu_a.reshape((M, 2))
-    mb = mu_b.reshape((M, 2))
-    d = mb - ma
-    quad = jnp.einsum("mi,mij,mj->", d, S_inv, d)
-    log_pref = 0.0 if hilbert_schmidt else -M * math.log(2.0 * math.pi)
-    if peak_normalized:
-        log_pref = log_pref + peak_beta_shift_block(mu_a, S_a) + peak_beta_shift_block(mu_b, S_b)
-    I_ab = jnp.exp(log_pref - 0.5 * jnp.sum(logdet) - 0.5 * quad)
+    # Under the product of both Gaussians, xi and the derivative of the second one have these moments.
+    inverse = _inverse(S_a + S_b)
+    gain = S_a @ inverse
+    derivative = _apply(inverse, mu_b - mu_a)
+    position = mu_a + _apply(S_a, derivative)
+    m = jnp.concatenate([position.reshape((-1, 2)), derivative.reshape((-1, 2))], axis=1)
+    C = jnp.block([[S_a - gain @ S_a, -gain], [-gain.mT, -inverse]])
+    M, dense = len(m), S_a.ndim == 2
+    if dense:
+        C = C.reshape((2, M, 2, 2, M, 2)).transpose((1, 0, 2, 4, 3, 5)).reshape((M, 4, M, 4))
 
-    lJ = ma + jnp.einsum("mij,mjk,mk->mi", S_a, S_inv, d)  # (M, 2)
-    lJt = jnp.einsum("mij,mj->mi", S_inv, d)  # (M, 2)
-    m_loc = jnp.concatenate([lJ, lJt], axis=-1)  # (M, 4)
+    def between(edges: Array) -> Array:
+        """Second moments `(E, 4, 4)` of the two modes of each bond; the modes of blocks are independent."""
+        i, j = edges[:, 0], edges[:, 1]
+        second = m[i][:, :, None] * m[j][:, None, :]
+        return second + C[i, :, j, :] if dense else second
 
-    Q_JJ = S_a - jnp.einsum("mij,mjk,mkl->mil", S_a, S_inv, S_a)
-    Q_JJt = -jnp.einsum("mij,mjk->mik", S_a, S_inv)
-    Q_JtJt = -S_inv
-    C_loc = _assemble_local_4x4(Q_JJ, Q_JJt, Q_JtJt)
-
-    # Effective per-site single-boson loss includes local part of any nonlocal jump kappa D[a_i + a_j]
-    gamma_eff = _add_nonlocal_gamma_eff(gamma, M, nonlocal_edges, kappa)
-
-    factor = _local_liouvillian_factor(
-        m_loc, C_loc, U=U, Delta=Delta, G_re=G_re, G_im=G_im, gamma=gamma_eff, eta=eta
-    )
-
-    # For block-diagonal covariances, inter-mode covariances vanish so <s_i s_j> = m_i * m_j
-    if hop_edges is not None and hop_edges.shape[0] > 0:
-        ei, ej = hop_edges[:, 0], hop_edges[:, 1]
-        # H_J = -J_hop sum_{<i,j>} (a_i^dag a_j + h.c.) -> -J_hop (q_i dp_j + q_j dp_i - p_i dq_j - p_j dq_i)
-        hop_term = (
-            lJ[ei, 0] * lJt[ej, 1]
-            + lJ[ej, 0] * lJt[ei, 1]
-            - lJ[ei, 1] * lJt[ej, 0]
-            - lJ[ej, 1] * lJt[ei, 0]
-        )
-        factor = factor - J_hop * jnp.sum(hop_term)
-
-    if nonlocal_edges is not None and nonlocal_edges.shape[0] > 0:
-        ei, ej = nonlocal_edges[:, 0], nonlocal_edges[:, 1]
-        # Cross term of kappa D[a_i + a_j]: (kappa/2) (q_i dq_j + q_j dq_i + p_i dp_j + p_j dp_i + dq_i dq_j + dp_i dp_j)
-        cross_term = (
-            lJ[ei, 0] * lJt[ej, 0]
-            + lJ[ej, 0] * lJt[ei, 0]
-            + lJ[ei, 1] * lJt[ej, 1]
-            + lJ[ej, 1] * lJt[ei, 1]
-            + lJt[ei, 0] * lJt[ej, 0]
-            + lJt[ei, 1] * lJt[ej, 1]
-        )
-        factor = factor + 0.5 * kappa * jnp.sum(cross_term)
-
-    return I_ab * factor
+    gamma = jnp.broadcast_to(jnp.asarray(gamma, jnp.float64), (M,))
+    if nonlocal_edges is not None:
+        gamma = gamma.at[nonlocal_edges.ravel()].add(kappa)
+    local = C[jnp.arange(M), :, jnp.arange(M), :] if dense else C
+    value = _local_generator(m, local, U=U, Delta=Delta, G_re=G_re, G_im=G_im, gamma=gamma, eta=eta)
+    if hop_edges is not None:
+        w = between(hop_edges)
+        value = value - J_hop * jnp.sum(w[:, 0, 3] + w[:, 3, 0] - w[:, 1, 2] - w[:, 2, 1])
+    if nonlocal_edges is not None:
+        w = between(nonlocal_edges)
+        cross = w[:, 0, 2] + w[:, 2, 0] + w[:, 1, 3] + w[:, 3, 1] + w[:, 2, 2] + w[:, 3, 3]
+        value = value + 0.5 * kappa * jnp.sum(cross)
+    options = {"hilbert_schmidt": hilbert_schmidt, "peak_normalized": peak_normalized}
+    return pair_overlap(mu_a, S_a, mu_b, S_b, **options) * value
 
 
-def liouvillian_pair_holomorphic_dense(
-    mu_a: Array,
-    S_a: Array,
-    mu_b: Array,
-    S_b: Array,
-    *,
-    U: float | Array = 0.0,
-    Delta: float | Array = 0.0,
-    G_re: float | Array = 0.0,
-    G_im: float | Array = 0.0,
-    gamma: float | Array = 0.0,
-    eta: float | Array = 0.0,
-    hop_edges: Array | None = None,
-    J_hop: float | Array = 0.0,
-    nonlocal_edges: Array | None = None,
-    kappa: float | Array = 0.0,
-    hilbert_schmidt: bool = False,
-    peak_normalized: bool = False,
-) -> Array:
-    r"""Exact holomorphic Lindblad matrix element $\int \mathcal{N}_a \mathcal{L}_W[\mathcal{N}_b]\,\mathrm{d}^{2M}\boldsymbol{\xi}$ for general dense covariances `(2M, 2M)`.
+pair_overlap_block = pair_overlap_dense = pair_overlap
+"""`pair_overlap` under the names that the benchmark records use for the two forms of the covariance."""
 
-    When `hilbert_schmidt=True`, includes the $(2\pi)^M$ Hilbert–Schmidt metric factor.
-    When `peak_normalized=True`, evaluates peak-normalized complex Gaussians (real exponent $\le 0$).
-    """
-    M = S_a.shape[0] // 2
-    S_sum = S_a + S_b
-    chol = jnp.linalg.cholesky(S_sum)
-    logdet = 2.0 * jnp.sum(jnp.log(jnp.diag(chol)))
-    S_inv = jax.scipy.linalg.cho_solve((chol, True), jnp.eye(2 * M, dtype=jnp.float64))
-
-    d = mu_b - mu_a
-    quad = jnp.dot(d, S_inv @ d)
-    log_pref = 0.0 if hilbert_schmidt else -M * math.log(2.0 * math.pi)
-    if peak_normalized:
-        log_pref = log_pref + peak_beta_shift_dense(mu_a, S_a) + peak_beta_shift_dense(mu_b, S_b)
-    I_ab = jnp.exp(log_pref - 0.5 * logdet - 0.5 * quad)
-
-    lJ = mu_a + S_a @ (S_inv @ d)  # (2M,)
-    lJt = S_inv @ d  # (2M,)
-    Q_JJ = S_a - S_a @ S_inv @ S_a
-    Q_JJt = -S_a @ S_inv
-    Q_JtJt = -S_inv
-
-    # Extract per-mode 4-vectors (q_m, p_m, dq_m, dp_m) and 4x4 local covariances
-    lJ_m = lJ.reshape((M, 2))
-    lJt_m = lJt.reshape((M, 2))
-    m_loc = jnp.concatenate([lJ_m, lJt_m], axis=-1)
-
-    idx_m = jnp.arange(M)
-    Q_JJ_b = Q_JJ.reshape((M, 2, M, 2))[idx_m, :, idx_m, :]
-    Q_JJt_b = Q_JJt.reshape((M, 2, M, 2))[idx_m, :, idx_m, :]
-    Q_JtJt_b = Q_JtJt.reshape((M, 2, M, 2))[idx_m, :, idx_m, :]
-    C_loc = _assemble_local_4x4(Q_JJ_b, Q_JJt_b, Q_JtJt_b)
-
-    gamma_eff = _add_nonlocal_gamma_eff(gamma, M, nonlocal_edges, kappa)
-
-    factor = _local_liouvillian_factor(
-        m_loc, C_loc, U=U, Delta=Delta, G_re=G_re, G_im=G_im, gamma=gamma_eff, eta=eta
-    )
-
-    if hop_edges is not None and hop_edges.shape[0] > 0:
-        ei, ej = hop_edges[:, 0], hop_edges[:, 1]
-        qi, pi = 2 * ei, 2 * ei + 1
-        qj, pj = 2 * ej, 2 * ej + 1
-        hop_term = (
-            (lJ[qi] * lJt[pj] + Q_JJt[qi, pj])
-            + (lJ[qj] * lJt[pi] + Q_JJt[qj, pi])
-            - (lJ[pi] * lJt[qj] + Q_JJt[pi, qj])
-            - (lJ[pj] * lJt[qi] + Q_JJt[pj, qi])
-        )
-        factor = factor - J_hop * jnp.sum(hop_term)
-
-    if nonlocal_edges is not None and nonlocal_edges.shape[0] > 0:
-        ei, ej = nonlocal_edges[:, 0], nonlocal_edges[:, 1]
-        qi, pi = 2 * ei, 2 * ei + 1
-        qj, pj = 2 * ej, 2 * ej + 1
-        cross_term = (
-            (lJ[qi] * lJt[qj] + Q_JJt[qi, qj])
-            + (lJ[qj] * lJt[qi] + Q_JJt[qj, qi])
-            + (lJ[pi] * lJt[pj] + Q_JJt[pi, pj])
-            + (lJ[pj] * lJt[pi] + Q_JJt[pj, pi])
-            + (lJt[qi] * lJt[qj] + Q_JtJt[qi, qj])
-            + (lJt[pi] * lJt[pj] + Q_JtJt[pi, pj])
-        )
-        factor = factor + 0.5 * kappa * jnp.sum(cross_term)
-
-    return I_ab * factor
+liouvillian_pair_holomorphic_block = liouvillian_pair_holomorphic_dense = liouvillian_pair
+"""`liouvillian_pair` under the names that the benchmark records use for the two forms of the covariance."""
 
 
 # ---------------------------------------------------------------------------
@@ -793,60 +479,33 @@ def gaussian_cptp_channel(mu: Array, Sigma: Array, X: Array, Y: Array) -> tuple[
     tuple[Array, Array]
         Updated `(mu_out, Sigma_out)`. Handles real and complex `mu` directly.
     """
-    X_a = jnp.asarray(X, dtype=jnp.float64)
-    Y_a = jnp.asarray(Y, dtype=jnp.float64)
-    S_a = jnp.asarray(Sigma, dtype=jnp.float64)
-    mu_a = jnp.asarray(mu)
-    mu_a = mu_a.astype(jnp.complex128 if jnp.iscomplexobj(mu_a) else jnp.float64)
-    mu_out = jnp.einsum("ij,...j->...i", X_a, mu_a)
-    S_out = jnp.einsum("ij,...jk,lk->...il", X_a, S_a, X_a) + Y_a
-    S_out = 0.5 * (S_out + jnp.swapaxes(S_out, -1, -2))
-    return mu_out, S_out
+    X, Y, S = (jnp.asarray(a, jnp.float64) for a in (X, Y, Sigma))
+    S = X @ S @ X.T + Y
+    return jnp.einsum("ij,...j->...i", X, _double(mu)), 0.5 * (S + S.mT)
 
 
 def rotation_symplectic(theta: float | Array) -> Array:
     r"""Single-mode phase-space rotation symplectic $R(\theta) = \begin{pmatrix}\cos\theta & -\sin\theta \\ \sin\theta & \cos\theta\end{pmatrix}$."""
-    th = jnp.asarray(theta, dtype=jnp.float64)
-    c, s = jnp.cos(th), jnp.sin(th)
-    return jnp.stack([jnp.stack([c, -s], axis=-1), jnp.stack([s, c], axis=-1)], axis=-2)
+    theta = jnp.asarray(theta, jnp.float64)
+    c, s = jnp.cos(theta), jnp.sin(theta)
+    return _matrix([[c, -s], [s, c]])
 
 
 def beamsplitter_symplectic(theta: float | Array, phi: float | Array = 0.0) -> Array:
     r"""Two-mode beam-splitter symplectic $\mathrm{BS}(\theta, \phi)$ in interleaved $(q_1, p_1, q_2, p_2)$ order."""
-    th = jnp.asarray(theta, dtype=jnp.float64)
-    c, s = jnp.cos(th), jnp.sin(th)
-    R = rotation_symplectic(phi)
-    eye2 = jnp.eye(2, dtype=jnp.float64)
-    top = jnp.concatenate([c * eye2, -s * R.mT], axis=-1)
-    bot = jnp.concatenate([s * R, c * eye2], axis=-1)
-    return jnp.concatenate([top, bot], axis=-2)
+    theta = jnp.asarray(theta, jnp.float64)
+    transmitted, reflected = jnp.cos(theta) * jnp.eye(2), jnp.sin(theta) * rotation_symplectic(phi)
+    return jnp.block([[transmitted, -reflected.T], [reflected, transmitted]])
 
 
 def cz_symplectic(g: float | Array = 1.0) -> Array:
     r"""Two-mode CV $\mathrm{CZ}(g) = \exp(i g \hat{q}_1 \hat{q}_2)$ symplectic in interleaved $(q_1, p_1, q_2, p_2)$ order."""
-    g_a = jnp.asarray(g, dtype=jnp.float64)
-    zero = jnp.zeros_like(g_a)
-    one = jnp.ones_like(g_a)
-    return jnp.stack(
-        [
-            jnp.stack([one, zero, zero, zero], axis=-1),
-            jnp.stack([zero, one, g_a, zero], axis=-1),
-            jnp.stack([zero, zero, one, zero], axis=-1),
-            jnp.stack([g_a, zero, zero, one], axis=-1),
-        ],
-        axis=-2,
-    )
+    return _matrix([[1, 0, 0, 0], [0, 1, g, 0], [0, 0, 1, 0], [g, 0, 0, 1]])
 
 
 def phase_gate_symplectic(s: float | Array = 1.0) -> Array:
     r"""Single-mode CV quadratic phase gate $P(s) = \exp(\frac{i}{2} s \hat{q}^2)$ symplectic $\begin{pmatrix}1 & 0 \\ s & 1\end{pmatrix}$."""
-    s_a = jnp.asarray(s, dtype=jnp.float64)
-    zero = jnp.zeros_like(s_a)
-    one = jnp.ones_like(s_a)
-    return jnp.stack(
-        [jnp.stack([one, zero], axis=-1), jnp.stack([s_a, one], axis=-1)],
-        axis=-2,
-    )
+    return _matrix([[1, 0], [s, 1]])
 
 
 def loss_channel(
@@ -857,33 +516,16 @@ def loss_channel(
 ) -> tuple[Array, Array]:
     r"""Pure-loss Gaussian CPTP matrices `(X, Y)` for `gaussian_cptp_channel` (`2103.05530` Eq. 65).
 
-    Accepts either a scalar transmissivity `eta` (applied identically to `n_modes`,
-    default `1`) or a 1D sequence/array of per-mode transmissivities.
+    `eta` is one transmissivity for all `n_modes` modes (by default one mode), or a sequence with one
+    transmissivity per mode.
     """
-    eta_a = jnp.asarray(eta, dtype=jnp.float64)
-    if eta_a.ndim == 0:
-        m = 1 if n_modes is None else int(n_modes)
-        etas = jnp.full((m,), eta_a, dtype=jnp.float64)
-    elif eta_a.ndim == 1:
-        m = int(eta_a.shape[0])
-        if n_modes is not None and int(n_modes) != m:
-            raise ValueError(f"Length of eta ({m}) does not match n_modes={n_modes}.")
-        etas = eta_a
-    else:
-        raise ValueError(f"Expected scalar or 1D eta, got shape {eta_a.shape}.")
-    rep = jnp.repeat(etas, 2)
-    X = jnp.diag(jnp.sqrt(rep))
-    Y = jnp.diag(0.5 * float(hbar) * (1.0 - rep))
-    return X, Y
-
-
-def squeezed_vacuum_cov(r: float | Array, phi: float | Array = 0.0) -> Array:
-    r"""Single-mode pure squeezed vacuum covariance $\Sigma(r, \phi)$ of shape `(..., 2, 2)`.
-
-    At $\phi = 0$, returns $\mathrm{diag}(e^{-2r}/2,\, e^{2r}/2)$ ($q$-squeezed);
-    at $\phi = \pi$, returns $\mathrm{diag}(e^{2r}/2,\, e^{-2r}/2)$ ($p$-squeezed).
-    """
-    return squeezed_covariance_blocks(jnp.asarray(r, dtype=jnp.float64), jnp.asarray(phi, dtype=jnp.float64))
+    eta = jnp.asarray(eta, jnp.float64)
+    if eta.ndim == 0:
+        eta = jnp.full(1 if n_modes is None else n_modes, eta)
+    elif eta.shape != (eta.size if n_modes is None else n_modes,):
+        raise ValueError(f"Expected one transmissivity per mode, got shape {eta.shape} for n_modes={n_modes}.")
+    eta = jnp.repeat(eta, 2)
+    return jnp.diag(jnp.sqrt(eta)), jnp.diag(0.5 * hbar * (1.0 - eta))
 
 
 # ---------------------------------------------------------------------------
@@ -904,32 +546,20 @@ def lcg_kron(
 
     Forms outer-product weights $c_{ij} = c^{(1)}_i c^{(2)}_j$, concatenated complex
     means $(\boldsymbol{\mu}^{(1)}_i, \boldsymbol{\mu}^{(2)}_j)$, and block-diagonal
-    covariances $\Sigma^{(1)} \oplus \Sigma^{(2)}$. Preserves shared covariance shape
-    `(2(M1 + M2), 2(M1 + M2))` when both inputs are 2D shared covariances; otherwise
-    returns per-component `(N1 * N2, 2(M1 + M2), 2(M1 + M2))` covariances.
+    covariances $\Sigma^{(1)} \oplus \Sigma^{(2)}$. Two shared covariances give the shared
+    covariance `(2(M1 + M2), 2(M1 + M2))`; otherwise each of the `N1 * N2` components has its own.
     """
-    c1_a, c2_a = _as_weight_array(c1), _as_weight_array(c2)
-    mu1_a = jnp.asarray(mu1)
-    mu2_a = jnp.asarray(mu2)
-    S1_a = jnp.asarray(S1, dtype=jnp.float64)
-    S2_a = jnp.asarray(S2, dtype=jnp.float64)
-    n1, n2 = c1_a.shape[0], c2_a.shape[0]
-
-    c12 = (c1_a[:, None] * c2_a[None, :]).reshape((-1,))
-    mu12 = jnp.concatenate(
-        [jnp.repeat(mu1_a, n2, axis=0), jnp.tile(mu2_a, (n1, 1))],
-        axis=1,
-    )
-    if S1_a.ndim == 2 and S2_a.ndim == 2:
-        S12 = jax.scipy.linalg.block_diag(S1_a, S2_a)
-        return c12, mu12, S12
-
-    S1_b = jnp.broadcast_to(S1_a[None, :, :], (n1, *S1_a.shape)) if S1_a.ndim == 2 else S1_a
-    S2_b = jnp.broadcast_to(S2_a[None, :, :], (n2, *S2_a.shape)) if S2_a.ndim == 2 else S2_a
-    S1_rep = jnp.repeat(S1_b, n2, axis=0)
-    S2_tile = jnp.tile(S2_b, (n1, 1, 1))
-    S12 = jax.vmap(jax.scipy.linalg.block_diag)(S1_rep, S2_tile)
-    return c12, mu12, S12
+    c1, c2, mu1, mu2 = _double(c1), _double(c2), jnp.asarray(mu1), jnp.asarray(mu2)
+    S1, S2 = jnp.asarray(S1, jnp.float64), jnp.asarray(S2, jnp.float64)
+    n1, n2 = len(c1), len(c2)
+    c = (c1[:, None] * c2).ravel()
+    mu = jnp.concatenate([jnp.repeat(mu1, n2, axis=0), jnp.tile(mu2, (n1, 1))], axis=1)
+    if S1.ndim == S2.ndim == 2:
+        return c, mu, jax.scipy.linalg.block_diag(S1, S2)
+    S1 = jnp.broadcast_to(S1, (n1, *S1.shape[-2:]))
+    S2 = jnp.broadcast_to(S2, (n2, *S2.shape[-2:]))
+    S = jax.vmap(jax.scipy.linalg.block_diag)(jnp.repeat(S1, n2, axis=0), jnp.tile(S2, (n1, 1, 1)))
+    return c, mu, S
 
 
 def lcg_prune(
@@ -945,19 +575,12 @@ def lcg_prune(
     When `relative=True` (default), compares $|c_i| > \mathrm{tol} \cdot \max_j |c_j|$.
     Always retains at least the maximum-weight component so the returned state is non-empty.
     """
-    c_np = np.asarray(c)
-    mu_np = np.asarray(mu)
-    S_np = np.asarray(Sigma, dtype=np.float64)
-    mags = np.abs(c_np)
-    scale = float(np.max(mags)) if relative and mags.size > 0 else 1.0
-    keep = mags > float(tol) * scale
-    if not np.any(keep):
-        keep = np.zeros_like(keep)
-        keep[int(np.argmax(mags))] = True
-    c_out = _as_weight_array(c_np[keep])
-    mu_out = jnp.asarray(mu_np[keep])
-    S_out = jnp.asarray(S_np if S_np.ndim == 2 else S_np[keep], dtype=jnp.float64)
-    return c_out, mu_out, S_out
+    c, mu, S = np.asarray(c), np.asarray(mu), np.asarray(Sigma, dtype=np.float64)
+    size = np.abs(c)
+    keep = size > tol * (size.max() if relative else 1.0)
+    if not keep.any():
+        keep[np.argmax(size)] = True
+    return _double(c[keep]), jnp.asarray(mu[keep]), jnp.asarray(S if S.ndim == 2 else S[keep])
 
 
 def lcg_compress(
@@ -975,63 +598,33 @@ def lcg_compress(
     $\Sigma_i$ when per-component) agree within `merge_tol`, sums their real or complex
     weights, and drops merged terms with negligible magnitude via `lcg_prune`.
     """
-    c_np = np.asarray(c)
-    mu_np = np.asarray(mu)
-    S_np = np.asarray(Sigma, dtype=np.float64)
-    is_shared = S_np.ndim == 2
-    n_g = c_np.shape[0]
-    if n_g == 0:
-        return _as_weight_array(c_np), jnp.asarray(mu_np), jnp.asarray(S_np, dtype=jnp.float64)
+    c, mu, S = np.asarray(c), np.asarray(mu), np.asarray(Sigma, dtype=np.float64)
+    shared = S.ndim == 2
+    features = np.concatenate([mu.real, mu.imag, *([] if shared else [S.reshape((len(c), -1))])], axis=1)
+    keys = np.round(features / merge_tol).astype(np.int64)
+    _, group, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    order, first = np.argsort(group, kind="stable"), np.cumsum(counts) - counts
 
-    feats = [np.real(mu_np).astype(np.float64), np.imag(mu_np).astype(np.float64)]
-    if not is_shared:
-        feats.append(S_np.reshape((n_g, -1)))
-    feat_mat = np.concatenate(feats, axis=1)
-    keys = np.round(feat_mat / float(merge_tol)).astype(np.int64)
-    _, inv = np.unique(keys, axis=0, return_inverse=True)
-    counts = np.bincount(inv).astype(np.float64)
+    def total(x: np.ndarray) -> np.ndarray:
+        return np.add.reduceat(x[order], first, axis=0)
 
-    if np.iscomplexobj(c_np):
-        c_u = np.bincount(inv, weights=c_np.real) + 1j * np.bincount(inv, weights=c_np.imag)
-    else:
-        c_u = np.bincount(inv, weights=c_np.astype(np.float64))
-
-    d = mu_np.shape[1]
-    mu_re = np.stack([np.bincount(inv, weights=np.real(mu_np[:, k])) / counts for k in range(d)], axis=1)
-    if np.iscomplexobj(mu_np):
-        mu_im = np.stack([np.bincount(inv, weights=np.imag(mu_np[:, k])) / counts for k in range(d)], axis=1)
-        mu_u = mu_re + 1j * mu_im
-    else:
-        mu_u = mu_re
-
-    if is_shared:
-        S_u = S_np
-    else:
-        S_flat = S_np.reshape((n_g, -1))
-        S_u = np.stack(
-            [np.bincount(inv, weights=S_flat[:, k]) / counts for k in range(S_flat.shape[1])],
-            axis=1,
-        ).reshape((-1, d, d))
-        S_u = 0.5 * (S_u + np.swapaxes(S_u, -1, -2))
-
-    return lcg_prune(c_u, mu_u, S_u, tol=tol, relative=relative)
+    if not shared:
+        S = total(S) / counts[:, None, None]
+    return lcg_prune(total(c), total(mu) / counts[:, None], S, tol=tol, relative=relative)
 
 
-def _normalize_meas_indices(meas_indices: int | Sequence[int], dim: int) -> tuple[int, ...]:
-    idx = (int(meas_indices),) if isinstance(meas_indices, (int, np.integer)) else tuple(int(i) for i in meas_indices)
-    if len(idx) == 0:
-        raise ValueError("meas_indices must be non-empty.")
-    if any(i < 0 or i >= dim for i in idx):
-        raise ValueError(f"meas_indices {idx} out of range for phase-space dimension {dim}.")
-    if len(set(idx)) != len(idx):
-        raise ValueError(f"meas_indices {idx} must be unique.")
-    return idx
+def _quadratures(indices: int | Sequence[int], dim: int) -> np.ndarray:
+    """Measured quadratures as an index array, which must hold distinct numbers below `dim`."""
+    b = np.atleast_1d(np.asarray(indices))
+    if not b.size or b.min() < 0 or b.max() >= dim or len(np.unique(b)) < len(b):
+        raise ValueError(f"meas_indices must be distinct numbers from 0 to {dim - 1}, got {indices}.")
+    return b
 
 
-def _default_keep_indices(meas_idx: tuple[int, ...], dim: int) -> tuple[int, ...]:
-    """Keep all quadratures of modes that do not appear in `meas_idx`."""
-    meas_modes = {i // 2 for i in meas_idx}
-    return tuple(k for k in range(dim) if (k // 2) not in meas_modes)
+def _measured_covariance(S: Array, b: np.ndarray, meas_cov: Array | None) -> Array:
+    """Covariance `(..., |B|, |B|)` of the outcomes: that of the quadratures `b` plus the detector noise."""
+    S_B = S[..., b[:, None], b]
+    return S_B if meas_cov is None else S_B + jnp.asarray(meas_cov, jnp.float64)
 
 
 def homodyne_marginal(
@@ -1042,7 +635,6 @@ def homodyne_marginal(
     meas_indices: int | Sequence[int],
     *,
     meas_cov: Array | None = None,
-    shared_cov: bool | None = None,
 ) -> Array:
     r"""Evaluate exact homodyne quadrature marginal probability density $p(\mathbf{x}_B)$ (`2103.05530` Eq. 10).
 
@@ -1069,55 +661,26 @@ def homodyne_marginal(
         Quadrature indices $B \subset \{0, \dots, 2M - 1\}$ in interleaved `(q_1, p_1, ...)` order.
     meas_cov : Array or None, optional
         Additive symmetric positive-semidefinite measurement covariance `(len(B), len(B))`.
-    shared_cov : bool or None, optional
-        Override auto-detection of shared covariance.
 
     Returns
     -------
     Array
         Real marginal probability density at `x`.
     """
-    mu_a = jnp.asarray(mu)
-    c_arr = _as_weight_array(c)
-    S_arr = jnp.asarray(Sigma, dtype=jnp.float64)
-    dim = mu_a.shape[-1]
-    b_idx = _normalize_meas_indices(meas_indices, dim)
-    k_b = len(b_idx)
-    b_arr = jnp.asarray(b_idx, dtype=jnp.int32)
-
-    x_in = jnp.asarray(x, dtype=jnp.float64)
-    if k_b == 1 and (x_in.ndim == 0 or x_in.shape[-1] != 1):
-        orig_shape = x_in.shape
-        x_flat = x_in.reshape((-1, 1))
-    else:
-        orig_shape = x_in.shape[:-1]
-        x_flat = x_in.reshape((-1, k_b))
-
-    mu_B = mu_a[:, b_arr]  # (N_G, k_b)
-    is_shared = _is_shared_covariance(S_arr, block_diag=False, shared_cov=shared_cov)
-    noise = jnp.zeros((k_b, k_b), dtype=jnp.float64) if meas_cov is None else jnp.asarray(meas_cov, dtype=jnp.float64)
-
-    if is_shared:
-        S_single = S_arr if S_arr.ndim == 2 else S_arr[0]
-        S_B = S_single[jnp.ix_(b_arr, b_arr)] + noise
-        S_B = 0.5 * (S_B + S_B.T)
-        vals = _eval_shared_chol_gemm(x_flat, c_arr, mu_B, S_B, even_parity=False)
-        return vals.reshape(orig_shape)
-
-    S_B_all = S_arr[:, b_arr, :][:, :, b_arr] + noise[None, :, :]
-    S_B_all = 0.5 * (S_B_all + jnp.swapaxes(S_B_all, -1, -2))
-
-    terms = jax.vmap(_eval_single_component_dense, in_axes=(None, 0, 0, 0))(x_flat, c_arr, mu_B, S_B_all)
-    return jnp.sum(jnp.real(terms), axis=0).reshape(orig_shape)
+    x, mu, S = jnp.asarray(x, jnp.float64), jnp.asarray(mu), jnp.asarray(Sigma, jnp.float64)
+    b = _quadratures(meas_indices, mu.shape[-1])
+    if len(b) == 1 and (x.ndim == 0 or x.shape[-1] != 1):
+        x = x[..., None]
+    values = _density(x.reshape((-1, len(b))), _double(c), mu[:, b], _measured_covariance(S, b, meas_cov))
+    return values.reshape(x.shape[:-1])
 
 
-def _renormalize_log_weights(c_arr: Array, log_g: Array) -> tuple[Array, Array]:
-    """Log-stabilized weight renormalization returning `(c_cond, prob)`."""
-    shift = jnp.max(jnp.real(log_g))
-    w_unnorm = c_arr * jnp.exp(log_g - shift)
-    denom = jnp.real(jnp.sum(w_unnorm))
-    safe_denom = jnp.where(jnp.abs(denom) > 1e-300, denom, 1.0)
-    return w_unnorm / safe_denom, denom * jnp.exp(shift)
+def _posterior_weights(c: Array, log_g: Array) -> tuple[Array, Array]:
+    r"""Normalized weights $\propto c_m g_m$ and their sum before the normalization, without underflow of the $g_m$."""
+    shift = jnp.max(log_g.real)
+    weights = c * jnp.exp(log_g - shift)
+    total = jnp.sum(weights).real
+    return weights / jnp.where(jnp.abs(total) > 1e-300, total, 1.0), total * jnp.exp(shift)
 
 
 def homodyne_conditional(
@@ -1129,7 +692,6 @@ def homodyne_conditional(
     *,
     keep_indices: Sequence[int] | None = None,
     meas_cov: Array | None = None,
-    shared_cov: bool | None = None,
 ) -> tuple[Array, Array, Array, Array]:
     r"""Exact Gaussian homodyne conditional state update (`2103.05530` Eqs. 11–14).
 
@@ -1152,51 +714,59 @@ def homodyne_conditional(
     -------
     tuple[Array, Array, Array, Array]
         `(c_cond, mu_cond, Sigma_cond, prob)` where `prob` is the outcome probability
-        density $p(\mathbf{r}_B)$. Preserves shared 2D covariance shape when the input
-        covariance is shared.
+        density $p(\mathbf{r}_B)$. A covariance shared by all components stays shared.
     """
-    mu_a = jnp.asarray(mu)
-    c_arr = _as_weight_array(c)
-    S_arr = jnp.asarray(Sigma, dtype=jnp.float64)
-    dim = mu_a.shape[-1]
-    b_idx = _normalize_meas_indices(meas_indices, dim)
-    a_idx = _default_keep_indices(b_idx, dim) if keep_indices is None else tuple(int(i) for i in keep_indices)
-    k_b = len(b_idx)
-    b_arr = jnp.asarray(b_idx, dtype=jnp.int32)
-    a_arr = jnp.asarray(a_idx, dtype=jnp.int32)
+    mu, S = jnp.asarray(mu), jnp.asarray(Sigma, jnp.float64)
+    dim = mu.shape[-1]
+    b = _quadratures(meas_indices, dim)
+    if keep_indices is None:
+        keep_indices = [k for k in range(dim) if k // 2 not in b // 2]
+    a = np.asarray(keep_indices, dtype=int)
+    r = jnp.atleast_1d(jnp.asarray(outcomes, jnp.float64))
+    if r.shape != b.shape:
+        raise ValueError(f"Expected outcomes of shape {b.shape}, got {r.shape}.")
 
-    r_B = jnp.atleast_1d(jnp.asarray(outcomes, dtype=jnp.float64))
-    if r_B.shape != (k_b,):
-        raise ValueError(f"Expected outcomes of shape ({k_b},), got {r_B.shape}.")
+    def condition(mu: Array, S: Array) -> tuple[Array, Array, Array]:
+        logdet, y, T = _whiten(_measured_covariance(S, b, meas_cov), r - mu[b], S[a[:, None], b])
+        log_g = -0.5 * (len(b) * math.log(2.0 * math.pi) + logdet + y @ y)
+        return mu[a] + T @ y, S[a[:, None], a] - T @ T.T, log_g
 
-    noise = jnp.zeros((k_b, k_b), dtype=jnp.float64) if meas_cov is None else jnp.asarray(meas_cov, dtype=jnp.float64)
-    log_2pi_half = -0.5 * k_b * math.log(2.0 * math.pi)
-
-    def _cond_one(mui: Array, Si: Array):
-        S_AA = Si[jnp.ix_(a_arr, a_arr)]
-        S_AB = Si[jnp.ix_(a_arr, b_arr)]
-        S_BB = Si[jnp.ix_(b_arr, b_arr)] + noise
-        S_BB = 0.5 * (S_BB + S_BB.T)
-        dm = r_B - mui[b_arr]
-        chol, logdet, y = _chol_logdet_solve(S_BB, dm)
-        K_AB = jax.scipy.linalg.cho_solve((chol, True), S_AB.T).T  # S_AB @ S_BB^{-1}, shape (|A|, |B|)
-        S_c = S_AA - K_AB @ S_AB.T
-        S_c = 0.5 * (S_c + S_c.T)
-        mu_c = mui[a_arr] + K_AB @ dm
-        log_g = log_2pi_half - 0.5 * logdet - 0.5 * jnp.dot(y, y)
-        return mu_c, S_c, log_g
-
-    if _is_shared_covariance(S_arr, block_diag=False, shared_cov=shared_cov):
-        # One factorization serves all components: only the means are mapped.
-        S_single = S_arr if S_arr.ndim == 2 else S_arr[0]
-        mu_cond, S_cond, log_g = jax.vmap(_cond_one, in_axes=(0, None), out_axes=(0, None, 0))(mu_a, S_single)
-    else:
-        mu_cond, S_cond, log_g = jax.vmap(_cond_one)(mu_a, S_arr)
-    c_cond, prob = _renormalize_log_weights(c_arr, log_g)
+    each = None if S.ndim == 2 else 0
+    mu_cond, S_cond, log_g = jax.vmap(condition, in_axes=(0, each), out_axes=(0, each, 0))(mu, S)
+    c_cond, prob = _posterior_weights(_double(c), log_g)
     return c_cond, mu_cond, S_cond, prob
 
 
-@partial(jax.jit, static_argnames=("chunk_size", "even_parity", "shared_cov"))
+def homodyne_shots(
+    outcomes: Array,
+    c: Array,
+    mu: Array,
+    Sigma: Array,
+    meas_index: int,
+    keep_indices: Sequence[int],
+) -> tuple[Array, Array, Array, Array]:
+    r"""Condition an LCG state with one shared covariance `(2M, 2M)` on many outcomes of the quadrature `meas_index`.
+
+    After outcome $r_s$, component $i$ of the state of the quadratures $A =$ `keep_indices` has the weight
+    `weights[s, i]`, the mean `offsets[i] + gain * r_s` and the covariance `covariance`, as in
+    `homodyne_conditional`. No shot stores its own means, and `batch_gkp_bin_probability` accepts this form.
+
+    Returns
+    -------
+    tuple[Array, Array, Array, Array]
+        `(weights, offsets, gain, covariance)` of shapes `(n_shots, N_G)`, `(N_G, |A|)`, `(|A|,)` and `(|A|, |A|)`.
+    """
+    mu, S = jnp.asarray(mu), jnp.asarray(Sigma, jnp.float64)
+    a = np.asarray(keep_indices)
+    gain = S[a, meas_index] / S[meas_index, meas_index]
+    distance = jnp.asarray(outcomes, jnp.float64)[:, None] - mu[:, meas_index]
+    log_g = -0.5 * distance * distance / S[meas_index, meas_index]
+    weights, _ = jax.vmap(_posterior_weights, in_axes=(None, 0))(_double(c), log_g)
+    offsets = mu[:, a] - mu[:, meas_index, None] * gain
+    return weights, offsets, gain, S[a[:, None], a] - jnp.outer(gain, S[meas_index, a])
+
+
+@partial(jax.jit, static_argnames=("chunk_size", "even_parity"))
 def wigner_grid_eval(
     xs: Array,
     ps: Array,
@@ -1206,88 +776,30 @@ def wigner_grid_eval(
     *,
     chunk_size: int = 256,
     even_parity: bool = False,
-    shared_cov: bool | None = None,
 ) -> Array:
     r"""Evaluate a 1-mode LCG Wigner function on the `(len(ps), len(xs))` mesh `(xs, ps)`.
 
-    Preserves the single-Cholesky GEMM fast path whenever `cov` is a shared `(2, 2)`
-    covariance matrix (or `shared_cov=True`) and chunks evaluation via `jax.lax.scan`
-    to bound peak memory on fine grids.
+    `cov` is one shared `(2, 2)` covariance or `(N_G, 2, 2)`. At most `chunk_size` points are
+    evaluated at once, which bounds the memory on fine grids. Real `c` and `mu`, as for GKP states,
+    take real arithmetic, which is several times faster.
     """
-    Q, P = jnp.meshgrid(jnp.asarray(xs, dtype=jnp.float64), jnp.asarray(ps, dtype=jnp.float64))
-    pts = jnp.stack([Q.ravel(), P.ravel()], axis=-1)
-    mu_a = jnp.asarray(mu)
-    alpha = jnp.real(mu_a).astype(jnp.float64)
-    beta = jnp.imag(mu_a).astype(jnp.float64)
-    c_a = _as_weight_array(c)
-    S_a = jnp.asarray(cov, dtype=jnp.float64)
+    points = _double(jnp.stack(jnp.meshgrid(jnp.asarray(xs), jnp.asarray(ps)), axis=-1))
+    c, mu, S = _double(c), _double(mu), jnp.asarray(cov, jnp.float64)
 
-    n_pts = int(pts.shape[0])
-    cs = max(1, int(chunk_size))
-    if n_pts <= cs:
-        vals = wigner_eval(
-            pts, c_a, alpha, beta, S_a, block_diag=False, even_parity=even_parity, shared_cov=shared_cov
-        )
-        return vals.reshape(Q.shape)
+    def value(xi: Array) -> Array:
+        return _density(xi[None], c, mu, S, even_parity=even_parity)[0]
 
-    n_chunks = (n_pts + cs - 1) // cs
-    pad = n_chunks * cs - n_pts
-    pts_pad = jnp.concatenate([pts, jnp.zeros((pad, 2), dtype=jnp.float64)], axis=0) if pad else pts
-    pts_chunks = pts_pad.reshape((n_chunks, cs, 2))
-    _, out_chunks = jax.lax.scan(
-        lambda _, ch: (
-            None,
-            wigner_eval(
-                ch, c_a, alpha, beta, S_a, block_diag=False, even_parity=even_parity, shared_cov=shared_cov
-            ),
-        ),
-        None,
-        pts_chunks,
-    )
-    return out_chunks.reshape((-1,))[:n_pts].reshape(Q.shape)
+    flat = points.reshape((-1, 2))
+    return jax.lax.map(value, flat, batch_size=min(chunk_size, len(flat))).reshape(points.shape[:-1])
 
 
-def _extract_1d_marginal_params(
-    mu: Array,
-    cov: Array,
-    *,
-    mode_idx: int = 0,
-    quadrature: Literal["q", "p"] = "q",
-    quad_idx: int | None = None,
-) -> tuple[Array, Array]:
-    """Slice multi-mode or 1D `(mu, cov)` to 1D marginal `(mu_1d, var_1d)`."""
-    mu_a = jnp.asarray(mu)
-    S_a = jnp.asarray(cov, dtype=jnp.float64)
-    if mu_a.ndim == 1:
-        if S_a.ndim not in (0, 1):
-            raise ValueError(f"1D mu expects scalar or 1D var, got shape {S_a.shape}.")
-        return mu_a, S_a
-    if quadrature not in ("q", "p"):
-        raise ValueError(f"quadrature must be 'q' or 'p', got {quadrature!r}.")
-    idx = (2 * int(mode_idx) + (0 if quadrature == "q" else 1)) if quad_idx is None else int(quad_idx)
-    mu_1d = mu_a[:, idx]
-    if S_a.ndim == 2:
-        var_1d = S_a[idx, idx]
-    elif S_a.ndim == 3:
-        var_1d = S_a[:, idx, idx]
-    else:
-        raise ValueError(f"Expected 2D or 3D covariance for multi-mode mu, got shape {S_a.shape}.")
-    return mu_1d, var_1d
-
-
-@partial(
-    jax.jit,
-    static_argnames=("mode_idx", "quadrature", "quad_idx", "n_samples", "batch_size", "max_rounds", "return_count"),
-)
+@partial(jax.jit, static_argnames=("n_samples", "batch_size", "max_rounds", "return_count"))
 def sample_homodyne_1d(
     key: Array,
     c: Array,
-    mu: Array,
-    cov: Array,
+    mu_1d: Array,
+    var_1d: Array | float,
     *,
-    mode_idx: int = 0,
-    quadrature: Literal["q", "p"] = "q",
-    quad_idx: int | None = None,
     n_samples: int = 1,
     meas_var: float = 0.0,
     batch_size: int | None = None,
@@ -1301,93 +813,52 @@ def sample_homodyne_1d(
     exact Gaussian mixture envelope $g(x) = \sum_{m \in \mathcal{E}} \tilde{c}_m \mathcal{N}(x; \mathrm{Re}\,\mu_m, \sigma_m^2)$
     with $\tilde{c}_m = |c_m|\exp\bigl(\tfrac{1}{2}(\mathrm{Im}\,\mu_m)^2 / \sigma_m^2\bigr)$
     (omitting strictly non-positive real-centered negative-weight components).
-    Accepts either multi-mode `(mu, cov)` (selecting `quad_idx` or `2*mode_idx + {0, 1}`)
-    or pre-sliced 1D `(mu_1d, var_1d)`. Pure JAX and `jax.jit`-compatible.
+    The means `mu_1d` `(N_G,)` and variances `var_1d`, one number or `(N_G,)`, are those of the measured
+    quadrature $k$, `mu[:, k]` and `Sigma[..., k, k]`, and `meas_var` is the variance of the detector noise.
 
     If `max_rounds` is reached before `n_samples` proposals are accepted, any
     unfilled tail slots remain `NaN` rather than zero. Pass `return_count=True`
     to receive `(samples, accepted_count)` and detect exhaustion explicitly.
     """
-    ns = int(n_samples)
-    if ns < 0:
+    if n_samples < 0:
         raise ValueError(f"n_samples must be >= 0, got {n_samples}.")
-    if ns == 0:
-        empty = jnp.empty((0,), dtype=jnp.float64)
-        return (empty, jnp.asarray(0, dtype=jnp.int32)) if return_count else empty
+    c, mu = _double(c), _double(mu_1d)
+    var = jnp.broadcast_to(jnp.asarray(var_1d, jnp.float64) + meas_var, mu.shape)
+    std = jnp.sqrt(var)
+    in_envelope = (jnp.abs(mu.imag) >= 1e-13) | (c.real >= 0.0)
+    envelope = jnp.where(in_envelope, jnp.abs(c) * jnp.exp(0.5 * mu.imag**2 / var), 0.0)
+    batch = max(256, 4 * n_samples) if batch_size is None else max(1, batch_size)
 
-    c_arr = _as_weight_array(c)
-    mu_1d, var_raw = _extract_1d_marginal_params(
-        mu, cov, mode_idx=mode_idx, quadrature=quadrature, quad_idx=quad_idx
-    )
-    n_g = int(mu_1d.shape[0])
-    var_1d = jnp.broadcast_to(
-        jnp.asarray(var_raw, dtype=jnp.float64) + jnp.asarray(meas_var, dtype=jnp.float64),
-        (n_g,),
-    )
-    std_1d = jnp.sqrt(var_1d)
-    mu_re = jnp.real(mu_1d).astype(jnp.float64)
-    mu_im = jnp.imag(mu_1d).astype(jnp.float64)
+    def density(weights: Array, centers: Array, x: Array) -> Array:
+        distance = x - centers[:, None]
+        return jnp.sum((weights / std)[:, None] * jnp.exp(-0.5 * distance * distance / var[:, None]), axis=0).real
 
-    # Drop strictly non-positive real-centered components from the envelope.
-    is_neg_real = (jnp.abs(mu_im) < 1e-13) & (jnp.real(c_arr) < 0.0)
-    c_tilde = jnp.where(
-        is_neg_real,
-        0.0,
-        jnp.abs(c_arr) * jnp.exp(0.5 * (mu_im * mu_im) / var_1d),
-    )
-    inv_sqrt_v = 1.0 / std_1d
-    env_w = c_tilde * inv_sqrt_v
-    c_eval_scaled = c_arr * inv_sqrt_v
-    log_probs = jnp.log(jnp.where(c_tilde > 0.0, c_tilde, 1e-300))
-    log_probs = jnp.where(c_tilde > 0.0, log_probs, -jnp.inf)
-
-    bs = max(256, 4 * ns) if batch_size is None else max(1, int(batch_size))
-
-    def cond_fn(carry):
+    def unfinished(carry):
         _, _, count, rounds = carry
-        return (count < ns) & (rounds < int(max_rounds))
+        return (count < n_samples) & (rounds < max_rounds)
 
-    def body_fn(carry):
-        rng, buf, count, rounds = carry
-        rng, k_cat, k_norm, k_uni = jax.random.split(rng, 4)
-        idx = jax.random.categorical(k_cat, log_probs, shape=(bs,))
-        x0 = mu_re[idx] + std_1d[idx] * jax.random.normal(k_norm, shape=(bs,), dtype=jnp.float64)
-        diff_env = x0[None, :] - mu_re[:, None]
-        gx = jnp.sum(env_w[:, None] * jnp.exp(-0.5 * (diff_env * diff_env) / var_1d[:, None]), axis=0)
-        diff_eval = x0[None, :] - mu_1d[:, None]
-        px = jnp.real(
-            jnp.sum(
-                c_eval_scaled[:, None] * jnp.exp(-0.5 * (diff_eval * diff_eval) / var_1d[:, None]),
-                axis=0,
-            )
-        )
-        u = jax.random.uniform(k_uni, shape=(bs,), dtype=jnp.float64) * gx
-        accept = u <= px
-        ns_i32 = jnp.int32(ns)
-        pos = count + jnp.cumsum(accept.astype(jnp.int32), dtype=jnp.int32) - jnp.int32(1)
-        valid = accept & (pos < ns_i32)
-        buf = buf.at[jnp.where(valid, pos, ns_i32)].set(x0, mode="drop")
-        count = jnp.minimum(count + jnp.sum(accept, dtype=jnp.int32), ns_i32)
-        return rng, buf, count, rounds + jnp.int32(1)
+    def draw(carry):
+        key, samples, count, rounds = carry
+        key, k_component, k_normal, k_uniform = jax.random.split(key, 4)
+        component = jax.random.categorical(k_component, jnp.log(envelope), shape=(batch,))
+        x = mu.real[component] + std[component] * jax.random.normal(k_normal, (batch,), jnp.float64)
+        height = jax.random.uniform(k_uniform, (batch,), jnp.float64) * density(envelope, mu.real, x)
+        accept = height <= density(c, mu, x)
+        slot = jnp.where(accept, count + jnp.cumsum(accept) - 1, n_samples)
+        samples = samples.at[slot].set(x, mode="drop")
+        return key, samples, jnp.minimum(count + jnp.sum(accept), n_samples), rounds + 1
 
-    init_buf = jnp.full((ns,), jnp.nan, dtype=jnp.float64)
-    _, samples, count, _ = jax.lax.while_loop(
-        cond_fn, body_fn, (key, init_buf, jnp.asarray(0, dtype=jnp.int32), jnp.asarray(0, dtype=jnp.int32))
-    )
-    if return_count:
-        return samples, count
-    return samples
+    start = key, jnp.full(n_samples, jnp.nan, jnp.float64), jnp.asarray(0), 0
+    _, samples, count, _ = jax.lax.while_loop(unfinished, draw, start)
+    return (samples, count) if return_count else samples
 
 
 def batch_gkp_bin_probability(
     c: Array,
-    mu: Array,
-    cov: Array,
+    mu_1d: Array,
+    var_1d: Array | float,
     shifts: Array,
     *,
-    mode_idx: int = 0,
-    quadrature: Literal["q", "p"] = "q",
-    quad_idx: int | None = None,
     alpha: float | Array = 1.0,
     spacing: float = math.sqrt(math.pi),
     n_terms: int | None = None,
@@ -1395,57 +866,23 @@ def batch_gkp_bin_probability(
     r"""Batched Fourier GKP even-bin readout across shifted shots in one BLAS pass (`2103.05530`).
 
     Evaluates `gkp_bin_probability` for shot-dependent centers
-    $\mu_{s, i} = \mu_{\mathrm{base}, i} + \alpha \cdot \mathrm{shifts}_s$ across all
+    $\mu_{s, i} = \mu_i + \alpha \cdot \mathrm{shifts}_s$ across all
     shots $s = 0, \dots, S - 1$ using trigonometric addition
     $\cos\bigl(k(\mu_i + \alpha\,\mathrm{shifts}_s)\bigr)$ in a single matrix product.
-    `c` may be `(N_G,)` (shared weights) or `(S, N_G)` (per-shot conditional weights);
-    `(mu, cov)` may be multi-mode or pre-sliced 1D `(mu_1d, var_1d)`.
+    `c` may be `(N_G,)` (shared weights) or `(S, N_G)` (per-shot conditional weights).
     """
-    c_arr = _as_weight_array(c)
-    mu_1d, var_raw = _extract_1d_marginal_params(
-        mu, cov, mode_idx=mode_idx, quadrature=quadrature, quad_idx=quad_idx
-    )
-    var_arr = jnp.asarray(var_raw, dtype=jnp.float64)
-    shifts_arr = jnp.asarray(shifts, dtype=jnp.float64)
-    alpha_arr = jnp.asarray(alpha, dtype=jnp.float64)
-
-    w0 = math.pi / float(spacing)
+    c, mu, var = _double(c), _double(mu_1d), jnp.asarray(var_1d, jnp.float64)
+    w0 = math.pi / spacing
     if n_terms is None:
-        v_min = max(float(np.min(np.asarray(var_arr))), 1e-6)
-        m_max = max(14, int(math.ceil(math.sqrt(74.0 / v_min) / (2.0 * w0))))
-    else:
-        m_max = int(n_terms)
-
-    ms = jnp.arange(m_max, dtype=jnp.float64)
-    k = (2.0 * ms + 1.0) * w0
-    base = (2.0 / math.pi) * ((-1.0) ** ms) / (2.0 * ms + 1.0)
-    cos_mk = jnp.cos(mu_1d[:, None] * k[None, :])
-    sin_mk = jnp.sin(mu_1d[:, None] * k[None, :])
-
-    if var_arr.ndim == 0:
-        coeffs = base * jnp.exp(-0.5 * (k * k) * var_arr)
-        w_cos = cos_mk
-        w_sin = sin_mk
-    else:
-        damp = jnp.exp(-0.5 * var_arr[:, None] * (k * k)[None, :])
-        coeffs = base
-        w_cos = damp * cos_mk
-        w_sin = damp * sin_mk
-
-    if c_arr.ndim == 1:
-        C_mat = (c_arr @ w_cos)[None, :]
-        S_mat = (c_arr @ w_sin)[None, :]
-        c_sum = jnp.sum(c_arr)
-    elif c_arr.ndim == 2:
-        C_mat = c_arr @ w_cos
-        S_mat = c_arr @ w_sin
-        c_sum = jnp.sum(c_arr, axis=-1)
-    else:
-        raise ValueError(f"Expected 1D or 2D weights c, got shape {c_arr.shape}.")
-
-    phase = (alpha_arr * shifts_arr)[:, None] * k[None, :]
-    total = 0.5 * c_sum + (C_mat * jnp.cos(phase) - S_mat * jnp.sin(phase)) @ coeffs
-    return jnp.real(total)
+        narrowest = max(float(np.min(np.asarray(var))), 1e-6)
+        n_terms = max(14, math.ceil(math.sqrt(74.0 / narrowest) / (2.0 * w0)))
+    odd = 2.0 * jnp.arange(n_terms) + 1.0
+    k = odd * w0
+    coefficients = (2.0 / math.pi) * (-1.0) ** jnp.arange(n_terms) / odd * jnp.exp(-0.5 * var[..., None] * k * k)
+    angles = mu[:, None] * k
+    phase = (alpha * jnp.asarray(shifts, jnp.float64))[:, None] * k
+    waves = (c @ (coefficients * jnp.cos(angles))) * jnp.cos(phase) - (c @ (coefficients * jnp.sin(angles))) * jnp.sin(phase)
+    return (0.5 * jnp.sum(c, axis=-1) + jnp.sum(waves, axis=-1)).real
 
 
 def gkp_bin_probability(
@@ -1487,25 +924,12 @@ def cat_lcg_params(
     """
     if parity not in (1, -1):
         raise ValueError(f"parity must be +1 or -1, got {parity!r}.")
-    a_c = complex(alpha)
-    a2 = abs(a_c) ** 2
-    sgn = float(parity)
-    norm = 1.0 / (2.0 * (1.0 + sgn * math.exp(-2.0 * a2)))
-    c_off = sgn * norm * math.exp(-2.0 * a2)
-    c = jnp.asarray([norm, norm, c_off, c_off], dtype=jnp.float64)
-    s2 = math.sqrt(2.0)
-    ar, ai = a_c.real, a_c.imag
-    mu = jnp.asarray(
-        [
-            [s2 * ar, s2 * ai],
-            [-s2 * ar, -s2 * ai],
-            [1j * s2 * ai, -1j * s2 * ar],
-            [-1j * s2 * ai, 1j * s2 * ar],
-        ],
-        dtype=jnp.complex128,
-    )
-    Sigma = 0.5 * jnp.eye(2, dtype=jnp.float64)
-    return c, mu, Sigma
+    alpha = complex(alpha)
+    overlap = parity * math.exp(-2.0 * abs(alpha) ** 2)
+    c = 0.5 / (1.0 + overlap) * jnp.array([1.0, 1.0, overlap, overlap])
+    center = math.sqrt(2.0) * np.array([alpha.real, alpha.imag])
+    fringe = 1j * math.sqrt(2.0) * np.array([alpha.imag, -alpha.real])
+    return c, jnp.array([center, -center, fringe, -fringe]), 0.5 * jnp.eye(2)
 
 
 def fock_lcg_params(
@@ -1535,35 +959,17 @@ def fock_lcg_params(
     A smaller `r` does not improve these by more than a factor of two; for $n \ge 5$ no `r`
     reaches $10^{-2}$ in double precision.
     """
-    n_int = int(n)
-    if n_int < 0:
+    if n < 0:
         raise ValueError(f"Fock number n must be >= 0, got {n!r}.")
-    if n_int == 0:
-        return (
-            jnp.asarray([1.0], dtype=jnp.float64),
-            jnp.zeros((1, 2), dtype=jnp.float64),
-            0.5 * jnp.eye(2, dtype=jnp.float64)[None, :, :],
-        )
     if r is None:
-        r_val = float(np.finfo(np.float64).eps) ** (1.0 / (2 * n_int + 2))
-    else:
-        r_val = float(r)
-    if not (0.0 < r_val and n_int * (r_val**2) < 1.0):
-        raise ValueError(f"Require 0 < r < 1/sqrt(n) for Fock LCG; got n={n_int}, r={r_val}.")
-
-    ms = np.arange(n_int + 1, dtype=np.int64)
-    x = (n_int - ms) * (r_val**2)
-    binom = np.array([float(math.comb(n_int, int(m))) for m in ms], dtype=np.float64)
-    p = ((-1.0) ** (n_int - ms)) * binom * (1.0 - n_int * (r_val**2)) / (1.0 - x)
-    c = p / np.sum(p)
-    mu = np.zeros((n_int + 1, 2), dtype=np.float64)
-    vars_m = 0.5 * (1.0 + x) / (1.0 - x)
-    Sigmas = vars_m[:, None, None] * np.eye(2, dtype=np.float64)[None, :, :]
-    return (
-        jnp.asarray(c, dtype=jnp.float64),
-        jnp.asarray(mu, dtype=jnp.float64),
-        jnp.asarray(Sigmas, dtype=jnp.float64),
-    )
+        r = float(np.finfo(np.float64).eps) ** (1.0 / (2 * n + 2))
+    if n > 0 and not (r > 0.0 and n * r**2 < 1.0):
+        raise ValueError(f"Require 0 < r < 1/sqrt(n) for Fock LCG; got n={n}, r={r}.")
+    m = np.arange(n + 1)
+    x = (n - m) * r**2
+    c = (-1.0) ** (n - m) * np.array([math.comb(n, k) for k in range(n + 1)]) * (1.0 - n * r**2) / (1.0 - x)
+    variances = 0.5 * (1.0 + x) / (1.0 - x)
+    return jnp.asarray(c / c.sum()), jnp.zeros((n + 1, 2)), jnp.asarray(variances[:, None, None] * np.eye(2))
 
 
 def gkp_lcg_params(
@@ -1600,58 +1006,29 @@ def gkp_lcg_params(
     tuple[Array, Array, Array]
         `(c, mu, Sigma)` with shared `(2, 2)` covariance `Sigma`.
     """
-    d_val = float(delta)
-    if d_val <= 0.0:
+    if delta <= 0.0:
         raise ValueError(f"GKP envelope parameter delta must be > 0, got {delta!r}.")
-    eps = d_val * d_val
-    t = math.tanh(eps)
-    sech = 1.0 / math.cosh(eps)
-    step = 0.5 * math.sqrt(math.pi)
-
+    eps = delta * delta
+    t, step = math.tanh(eps), 0.5 * math.sqrt(math.pi)
     if n_peaks is None:
-        tol_eff = max(float(weight_tol), 1e-14)
-        n_max = max(10, min(40, int(math.ceil(math.sqrt(-math.log(tol_eff) / (t * step * step))))))
-    else:
-        n_max = int(n_peaks)
-
-    ks = np.arange(-n_max, n_max + 1)
-    K, L = np.meshgrid(ks, ks, indexing="ij")
-    K, L = K.ravel(), L.ravel()
-
-    c_ideal = np.zeros_like(K, dtype=np.float64)
-    km2, lm2 = K % 2, L % 2
-    km4, lm4 = K % 4, L % 4
-
-    c_ideal[(km2 == 0) & (lm2 == 0)] = 1.0
-    c_ideal[(km4 == 0) & (lm2 == 1)] = math.cos(theta)
-    c_ideal[(km4 == 2) & (lm2 == 1)] = -math.cos(theta)
-    c_ideal[((km4 == 1) | (km4 == 3)) & (lm4 == 0)] = math.sin(theta) * math.cos(phi)
-    c_ideal[((km4 == 1) | (km4 == 3)) & (lm4 == 2)] = -math.sin(theta) * math.cos(phi)
-    sel_y = ((km4 == 1) | (km4 == 3)) & ((lm4 == 1) | (lm4 == 3))
-    c_ideal[sel_y] = np.where(
-        km4[sel_y] == lm4[sel_y],
-        -math.sin(theta) * math.sin(phi),
-        math.sin(theta) * math.sin(phi),
+        reach = math.sqrt(-math.log(max(weight_tol, 1e-14)) / t) / step
+        n_peaks = max(10, min(40, math.ceil(reach)))
+    k, l = (x.ravel() for x in np.mgrid[-n_peaks : n_peaks + 1, -n_peaks : n_peaks + 1])
+    # Weights of the ideal state at the points (k, l) sqrt(pi) / 2: one where k and l are even, a Bloch component elsewhere.
+    x, y, z = math.sin(theta) * math.cos(phi), math.sin(theta) * math.sin(phi), math.cos(theta)
+    odd_k, odd_l = k % 2 == 1, l % 2 == 1
+    c = np.select(
+        [~odd_k & ~odd_l, ~odd_k, ~odd_l],
+        [1.0, np.where(k % 4 == 0, z, -z), np.where(l % 4 == 0, x, -x)],
+        np.where(k % 4 == l % 4, -y, y),
     )
-
-    nz = np.abs(c_ideal) > 1e-14
-    K, L, c_ideal = K[nz], L[nz], c_ideal[nz]
-
-    mu_ideal = np.stack([K * step, L * step], axis=-1)
-    c = c_ideal * np.exp(-t * np.sum(mu_ideal**2, axis=-1))
-
+    mu = step * np.stack([k, l], axis=-1)
+    present = np.abs(c) > 1e-14
+    c, mu = c[present] * np.exp(-t * np.sum(mu[present] ** 2, axis=-1)), mu[present]
     if weight_tol > 0.0:
-        keep = np.abs(c) > float(weight_tol) * float(np.max(np.abs(c)))
-        c, mu_ideal = c[keep], mu_ideal[keep]
-
-    c = c / np.sum(c)
-    mu = sech * mu_ideal
-    Sigma = (0.5 * t) * np.eye(2, dtype=np.float64)
-    return (
-        jnp.asarray(c, dtype=jnp.float64),
-        jnp.asarray(mu, dtype=jnp.float64),
-        jnp.asarray(Sigma, dtype=jnp.float64),
-    )
+        large = np.abs(c) > weight_tol * np.abs(c).max()
+        c, mu = c[large], mu[large]
+    return jnp.asarray(c / c.sum()), jnp.asarray(mu / math.cosh(eps)), 0.5 * t * jnp.eye(2)
 
 
 __all__ = [
@@ -1667,22 +1044,23 @@ __all__ = [
     "gkp_lcg_params",
     "homodyne_conditional",
     "homodyne_marginal",
+    "homodyne_shots",
     "lcg_compress",
     "lcg_kron",
     "lcg_prune",
+    "liouvillian_pair",
     "liouvillian_pair_holomorphic_block",
     "liouvillian_pair_holomorphic_dense",
     "loss_channel",
+    "pair_overlap",
     "pair_overlap_block",
     "pair_overlap_dense",
-    "peak_beta_shift_block",
-    "peak_beta_shift_dense",
+    "peak_beta_shift",
     "phase_gate_symplectic",
     "rotation_symplectic",
     "sample_homodyne_1d",
     "squeezed_covariance_blocks",
     "squeezed_covariance_cartesian",
-    "squeezed_vacuum_cov",
     "wigner_eval",
     "wigner_grid_eval",
     "wigner_observables",

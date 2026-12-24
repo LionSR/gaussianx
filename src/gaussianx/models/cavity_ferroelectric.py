@@ -36,7 +36,7 @@ $P = \pm$.
 The quadratic theory (Sec. III and Appendices C–D of the paper) is solved
 exactly: bulk branches from Eq. (21), cavity branches from the boundary
 conditions (C26), (C27) and the TE conditions derived in
-``cavity_dispersion_residual``, mode functions from Table II, and the lossy
+`cavity_dispersion_residual`, mode functions from Table II, and the lossy
 $\mathrm{RTM}_0$ mode from Eq. (D1).
 
 The interacting theory (Sec. IV) is a Gaussian variational free energy per unit
@@ -52,7 +52,7 @@ $$
 
 where $\sigma^2 = (2/M)\,\partial f_0/\partial r_{\mathrm{eff}}$ is the phonon
 fluctuation. In the bulk, $f_0$ sums the polariton branches of Eq. (21). In the
-slab, ``fluctuation_variance`` does **not** sum the cavity eigenmodes of
+slab, `fluctuation_variance` does **not** sum the cavity eigenmodes of
 Appendix G. It evaluates the bulk branches at standing-wave wavenumbers
 $k_z = (n + 1/2)\pi/d$ and multiplies each by the fraction of the mode energy
 inside the insulator. This standing-wave estimate reproduces the published trend
@@ -85,7 +85,7 @@ class FerroelectricParams:
     r"""Parameters for the coupled dipolar-phonon + metallic-cavity QED model.
 
     Dynamic numerical leaves are JAX scalars/arrays so callers can differentiate
-    through observables with ``jax.grad`` or batch sweeps with ``jax.vmap``.
+    through observables with `jax.grad` or batch sweeps with `jax.vmap`.
     Discrete quadrature sizes and modeling conventions are static metadata.
 
     Attributes
@@ -100,21 +100,21 @@ class FerroelectricParams:
     U : Array
         Quartic phonon anharmonicity strength $U \ge 0$.
     c : Array
-        Vacuum speed of light $c$ (default ``1.0``).
+        Vacuum speed of light $c$ (default `1.0`).
     c_s : Array
         Bare optical-phonon dispersion velocity $c_s$ in
-        $\omega_0(\mathbf{k})^2 = r + c_s^2 \mathbf{k}^2$ (``0.0`` in
+        $\omega_0(\mathbf{k})^2 = r + c_s^2 \mathbf{k}^2$ (`0.0` in
         `2003.13695`; a positive value keeps $\sigma^2$ finite as
         $r_{\mathrm{eff}} \to 0^+$ at finite temperature).
     mass : Array
-        Effective ionic reduced mass $M$ (default ``1.0``).
+        Effective ionic reduced mass $M$ (default `1.0`).
     hbar : Array
-        Reduced Planck constant $\hbar$ (default ``1.0``).
+        Reduced Planck constant $\hbar$ (default `1.0`).
     eps_inf : Array
         High-frequency background dielectric permittivity $\epsilon_\infty$
-        (default ``1.0``).
+        (default `1.0`).
     lambda_c : Array
-        UV momentum cutoff $\Lambda_c$ (default ``100.0``).
+        UV momentum cutoff $\Lambda_c$ (default `100.0`).
     unit_cell_volume : Array
         Unit-cell volume $v = V / N$ used to convert per-volume sums to per-cell
         free energies.
@@ -122,18 +122,21 @@ class FerroelectricParams:
         Number of radial Gauss–Legendre nodes for in-plane cavity momentum $q$.
     n_k_bulk : int
         Number of radial Gauss–Legendre nodes for 3D bulk momentum $k$.
+    n_kz_max : int
+        Largest number of standing-wave $k_z$ terms in the slab sum. A thicker slab, with
+        $\Lambda_c d/\pi$ above this number, uses a quadrature with as many nodes instead.
     norm_mode : str
-        Cavity transverse mode-weight normalization: ``"drude"`` (dispersive
-        Drude metal energy weight $1 + \omega_p^2/\omega^2$) or ``"l2"``
+        Cavity transverse mode-weight normalization: `"drude"` (dispersive
+        Drude metal energy weight $1 + \omega_p^2/\omega^2$) or `"l2"`
         (bare $L^2$ norm $\int_{-\infty}^\infty |\mathbf{u}^\perp|^2 dz = 1$).
     wick_mode : str
-        Quartic Wick decoupling: ``"spherical"`` ($U(P_0^2 + \sigma^2)^2$, as in
-        `2003.13695` Sec. IV) or ``"uniaxial"`` ($U(P_0^4 + 6 P_0^2 \sigma^2 +
+        Quartic Wick decoupling: `"spherical"` ($U(P_0^2 + \sigma^2)^2$, as in
+        `2003.13695` Sec. IV) or `"uniaxial"` ($U(P_0^4 + 6 P_0^2 \sigma^2 +
         3\sigma^4)$, supporting distinct finite-$\tilde{\omega}_0$ PE/FE branches).
     weight_mode : str
-        Phonon fluctuation weight: ``"hf"`` (exact Hellmann–Feynman
+        Phonon fluctuation weight: `"hf"` (exact Hellmann–Feynman
         $\sigma^2 = (2/M)\partial f_0/\partial r_{\mathrm{eff}}$) or
-        ``"ashida_zeta"`` (Appendix G Eq. (G4) $\zeta(\omega) = g^4 / [g^4 +
+        `"ashida_zeta"` (Appendix G Eq. (G4) $\zeta(\omega) = g^4 / [g^4 +
         (\Omega^2 - \omega^2)^2]$).
     include_longitudinal : bool
         Whether to include the nondispersive longitudinal optical branch
@@ -193,13 +196,13 @@ class CavityBandStructure:
 
     Follows the band labeling of `arXiv:2003.13695` Fig. 6 and Table I:
 
-    - Even TM ($P=+$): ``rtm_even`` ($\mathrm{RTM}_{0,2,4,\dots}$), ``ss``
-      ($\mathrm{SS}=\mathrm{TM}_0$), ``tm2`` ($\mathrm{TM}_2$).
-    - Odd TM ($P=-$): ``as1`` ($\mathrm{AS}_1$), ``rtm_odd``
-      ($\mathrm{RTM}_{1,3,5,\dots}$), ``as2`` ($\mathrm{AS}_2$), ``tm1`` ($\mathrm{TM}_1$).
-    - Even TE ($P=+$): ``rte_even`` ($\mathrm{RTE}_{0,2,4,\dots}$), ``te0`` ($\mathrm{TE}_0$).
-    - Odd TE ($P=-$): ``rte_odd`` ($\mathrm{RTE}_{1,3,5,\dots}$), ``te1`` ($\mathrm{TE}_1$).
-    - Longitudinal ($P=\pm$): ``longitudinal`` ($\mathrm{L}_\pm$).
+    - Even TM ($P=+$): `rtm_even` ($\mathrm{RTM}_{0,2,4,\dots}$), `ss`
+      ($\mathrm{SS}=\mathrm{TM}_0$), `tm2` ($\mathrm{TM}_2$).
+    - Odd TM ($P=-$): `as1` ($\mathrm{AS}_1$), `rtm_odd`
+      ($\mathrm{RTM}_{1,3,5,\dots}$), `as2` ($\mathrm{AS}_2$), `tm1` ($\mathrm{TM}_1$).
+    - Even TE ($P=+$): `rte_even` ($\mathrm{RTE}_{0,2,4,\dots}$), `te0` ($\mathrm{TE}_0$).
+    - Odd TE ($P=-$): `rte_odd` ($\mathrm{RTE}_{1,3,5,\dots}$), `te1` ($\mathrm{TE}_1$).
+    - Longitudinal ($P=\pm$): `longitudinal` ($\mathrm{L}_\pm$).
     """
 
     q: jax.Array
@@ -241,12 +244,14 @@ class CavityFerroelectricState:
         Variational free energy of the paraelectric ($P_0 = 0$) stationary branch.
     free_energy_fe : Array
         Variational free energy of the ferroelectric ($P_0 > 0$) stationary branch
-        (``jnp.inf`` when no broken-symmetry stationary point exists).
+        (`jnp.inf` when no broken-symmetry stationary point exists).
     is_ferroelectric : Array
         Boolean indicator that the global thermodynamic minimum is ferroelectric.
     residual : Array
         Stationarity residual $\max(|\partial f_v/\partial r_{\mathrm{eff}}|,
-        |\partial f_v/\partial P_0|)$ at the selected optimum.
+        |\partial f_v/\partial P_0|)$ at the selected optimum. For an ordered state with
+        `wick_mode="spherical"`, which lies on the boundary $r_{\mathrm{eff}} \to 0^+$,
+        only $|\partial f_v/\partial P_0|$.
     """
 
     omega_eff: jax.Array
@@ -272,13 +277,13 @@ class FerroelectricPhasePoint:
     r_c : Array
         Critical bare tuning parameter $r_c$.
     L_cavity : Array
-        Insulator slab thickness $d$ (``jnp.inf`` for 3D bulk).
+        Insulator slab thickness $d$ (`jnp.inf` for 3D bulk).
     g : Array
         Light–matter coupling $g$.
     omega_p : Array
         Metallic mirror plasma frequency $\omega_p$.
     order : int
-        Transition order (``2`` for continuous second-order, ``1`` for first-order).
+        Transition order (`2` for continuous second-order, `1` for first-order).
     state : CavityFerroelectricState
         Equilibrium variational state evaluated at the phase point.
     """
@@ -334,13 +339,7 @@ def ashida_default_params(
     eps_inf: float = 1.0,
     lambda_c: float = 100.0,
     unit_cell_volume: float | None = None,
-    n_q: int = 28,
-    n_k_bulk: int = 160,
-    n_kz_max: int = 512,
-    norm_mode: str = "drude",
-    wick_mode: str = "spherical",
-    weight_mode: str = "hf",
-    include_longitudinal: bool = True,
+    **options,
 ) -> FerroelectricParams:
     r"""Construct the dimensionless `arXiv:2003.13695` benchmark parameters.
 
@@ -348,23 +347,15 @@ def ashida_default_params(
     $g = 3.5$, $\omega_p = 5$, $U = 1$ and momentum cutoff $\Lambda_c = 10^2$.
     The paper does not give the unit-cell volume $v$. The default is the Debye
     value $v = 6\pi^2/\Lambda_c^3$, which gives one mode per cell and branch.
+    `options` are the static fields of `FerroelectricParams`.
     """
     if unit_cell_volume is None:
         unit_cell_volume = 6.0 * math.pi**2 / lambda_c**3
     leaves = dict(
         r=r, g=g, omega_p=omega_p, U=U, c=c, c_s=c_s, mass=mass, hbar=hbar,
         eps_inf=eps_inf, lambda_c=lambda_c, unit_cell_volume=unit_cell_volume,
-    )
-    return FerroelectricParams(
-        **{name: jnp.asarray(value, dtype=float) for name, value in leaves.items()},
-        n_q=n_q,
-        n_k_bulk=n_k_bulk,
-        n_kz_max=n_kz_max,
-        norm_mode=norm_mode,
-        wick_mode=wick_mode,
-        weight_mode=weight_mode,
-        include_longitudinal=include_longitudinal,
-    )
+    )  # fmt: skip
+    return FerroelectricParams(**{name: jnp.asarray(value, float) for name, value in leaves.items()}, **options)
 
 
 # ---------------------------------------------------------------------------
@@ -372,24 +363,25 @@ def ashida_default_params(
 # ---------------------------------------------------------------------------
 
 
-def _bulk_branches(k, r_eff, g, c, c_s, eps_inf):
-    """Return ``(omega_lower, omega_upper, omega_longitudinal)`` for wavevector norm ``k``."""
-    om2 = jnp.maximum(r_eff, 0.0) + (c_s * k) ** 2
-    wk2 = (c * k) ** 2 / eps_inf
-    g2 = (g**2) / eps_inf
-    s = wk2 + om2 + g2
-    # Write discriminant as (wk2 - om2 - g2)^2 + 4 * wk2 * g2 >= 0 to eliminate
-    # cancellation as g -> 0 and sqrt(0) gradient singularities.
-    diff = wk2 - om2 - g2
-    disc2 = diff * diff + 4.0 * wk2 * g2
-    disc = jnp.sqrt(jnp.maximum(disc2, 0.0))
-    w_up2 = 0.5 * (s + disc)
-    # Numerically stable lower root via Vieta's identity w_lo^2 * w_up^2 = wk2 * om2
-    w_lo2 = jnp.where(w_up2 > 0.0, (wk2 * om2) / jnp.maximum(w_up2, 1e-30), 0.0)
-    w_lo = jnp.sqrt(jnp.maximum(w_lo2, 0.0))
-    w_up = jnp.sqrt(jnp.maximum(w_up2, 0.0))
-    w_L = jnp.sqrt(jnp.maximum(om2 + g2, 0.0))
-    return w_lo, w_up, w_L
+def _bulk_branches(params, r_eff, k):
+    """Lower, upper and longitudinal bulk frequencies at the wavevector norm `k`."""
+    phonon2 = jnp.maximum(r_eff, 0.0) + (params.c_s * k) ** 2
+    photon2 = (params.c * k) ** 2 / params.eps_inf
+    coupling2 = params.g**2 / params.eps_inf
+    # This form of the discriminant does not cancel as g -> 0. It is 0 where uncoupled branches cross,
+    # and there the root gets derivative 0, which is exact for sums with equal weights on both branches.
+    detuning2 = photon2 - phonon2 - coupling2
+    discriminant = detuning2 * detuning2 + 4.0 * photon2 * coupling2
+    split = discriminant > 0.0
+    root = jnp.where(split, jnp.sqrt(jnp.where(split, discriminant, 1.0)), 0.0)
+    upper2 = 0.5 * (photon2 + phonon2 + coupling2 + root)
+    # The product of the two squared frequencies is photon2 * phonon2.
+    lower2 = photon2 * phonon2 / jnp.maximum(upper2, 1e-30)
+    return jnp.sqrt(lower2), jnp.sqrt(upper2), jnp.sqrt(phonon2 + coupling2)
+
+
+def _squared_soft_mode(params, omega_eff):
+    return jnp.maximum(params.r, 0.0) if omega_eff is None else jnp.asarray(omega_eff) ** 2
 
 
 def bulk_polariton_dispersion(
@@ -397,7 +389,7 @@ def bulk_polariton_dispersion(
     k: jax.Array,
     omega_eff: jax.Array | float | None = None,
 ) -> PolaritonDispersion:
-    r"""Compute exact 3D bulk phonon–polariton dispersions (`2003.13695` Eqs. (21), (23)).
+    r"""Compute the 3D bulk phonon–polariton dispersions (`2003.13695` Eqs. (21), (23)).
 
     For wavevector norm $k = |\mathbf{k}|$, bare optical frequency
     $\omega_0(k) = \sqrt{\omega_{\mathrm{eff}}^2 + c_s^2 k^2}$, and light–matter
@@ -410,23 +402,60 @@ def bulk_polariton_dispersion(
 
     and the longitudinal optical branch $\Omega^\parallel(k) = \sqrt{\omega_0^2 + g^2}$
     (rescaled by $\epsilon_\infty$ when $\epsilon_\infty \ne 1$). In the decoupled
-    limit $g \to 0$, ``lower`` and ``upper`` recover $\min(ck, \omega_0(k))$ and
+    limit $g \to 0$, `lower` and `upper` recover $\min(ck, \omega_0(k))$ and
     $\max(ck, \omega_0(k))$ to machine precision.
     """
-    k_arr = jnp.asarray(k)
-    r_eff = params.r if omega_eff is None else jnp.asarray(omega_eff) ** 2
-    w_lo, w_up, w_L = _bulk_branches(k_arr, r_eff, params.g, params.c, params.c_s, params.eps_inf)
-    return PolaritonDispersion(
-        momenta=k_arr,
-        lower=w_lo,
-        upper=w_up,
-        longitudinal=w_L,
-    )
+    k = jnp.asarray(k)
+    lower, upper, longitudinal = _bulk_branches(params, _squared_soft_mode(params, omega_eff), k)
+    return PolaritonDispersion(momenta=k, lower=lower, upper=upper, longitudinal=longitudinal)
 
 
 # ---------------------------------------------------------------------------
-# Cavity heterostructure eigenvalue equations (Sec. III.B, App. C, Fig. 6)
+# Guided modes of the slab (Sec. III.B, App. C, Fig. 6)
 # ---------------------------------------------------------------------------
+
+
+def _standing_wave(kappa2, z, d):
+    r"""$\cos\kappa z$ and $\sin(\kappa z)/\kappa$, times $e^{-\tilde{\kappa} d/2}$ for imaginary $\kappa = i\tilde{\kappa}$."""
+    kappa = jnp.sqrt(jnp.maximum(jnp.abs(kappa2), 1e-30))
+    rising, falling = 0.5 * jnp.exp(kappa * (z - 0.5 * d)), 0.5 * jnp.exp(-kappa * (z + 0.5 * d))
+    propagating = kappa2 >= 0.0
+    cos = jnp.where(propagating, jnp.cos(kappa * z), rising + falling)
+    sin = jnp.where(propagating, jnp.sin(kappa * z), rising - falling)
+    return cos, jnp.where(jnp.abs(kappa2) < 1e-14, z, sin / kappa)
+
+
+def _standing_wave_norms(kappa2, d):
+    """Integrals over the slab of the squares of the two functions of `_standing_wave`."""
+    cos, sinc = _standing_wave(kappa2, 0.5 * d, d)
+    # The terms of the second closed form cancel for a slowly varying wave.
+    slow = jnp.abs(kappa2) * d**2 < 1.0
+    rule = quadrature.QuadratureGrid.gauss_legendre(8, 0.0, 0.5)
+    smooth = 2.0 * d * jnp.sum(rule.weights * _standing_wave(kappa2, rule.nodes * d, d)[1] ** 2)
+    closed = 0.5 * d * sinc**2 + cos * (0.5 * d * cos - sinc) / jnp.where(slow, 1.0, kappa2)
+    return 0.5 * d * (cos**2 + kappa2 * sinc**2) + cos * sinc, jnp.where(slow, smooth, closed)
+
+
+def _boundary_condition(metal, slab, nu, kappa2, d, even):
+    r"""TM matching condition at $z = d/2$ for modes of even or odd parity with permittivities `metal` and `slab`.
+
+    With both permittivities set to 1 it is the TE condition of the opposite parity.
+    """
+    cos, sinc = _standing_wave(kappa2, 0.5 * d, d)
+    return jnp.where(even, metal * cos + slab * nu * sinc, metal * kappa2 * sinc - slab * nu * cos)
+
+
+def _check_polarization(pol: str) -> None:
+    if pol not in ("TM", "TE"):
+        raise ValueError(f"Unknown polarization {pol!r}; expected 'TM' or 'TE'.")
+
+
+def _permittivities(omega, q, omega_eff, g, omega_p, c, eps_inf):
+    r"""$\epsilon_p(\omega)$, $\xi(\omega)$, $\kappa^2$ in the insulator, and the decay rate $\nu$ in the metal."""
+    metal = 1.0 - (omega_p / omega) ** 2
+    slab = eps_inf + g * g / (omega_eff * omega_eff - omega * omega)
+    photon2 = (omega / c) ** 2
+    return metal, slab, photon2 * slab - q * q, jnp.sqrt(jnp.maximum(q * q - photon2 * metal, 1e-30))
 
 
 def cavity_dispersion_residual(
@@ -442,21 +471,22 @@ def cavity_dispersion_residual(
     pol: str = "TM",
     parity: int = 1,
 ) -> jax.Array:
-    r"""Smooth, pole-free cavity transcendental dispersion residual across $\kappa^2 = 0$.
+    r"""Evaluate the matching condition of a guided mode, which vanishes at its frequency for $c_s = 0$.
 
-    Evaluates the exact Maxwell boundary matching equation at $z = \pm d/2$ for
-    insulator permittivity $\xi(\omega) = \epsilon_\infty + g^2 / (\omega_{\mathrm{eff}}^2 - \omega^2)$
+    Matches the fields at $z = \pm d/2$ for insulator permittivity
+    $\xi(\omega) = \epsilon_\infty + g^2 / (\omega_{\mathrm{eff}}^2 - \omega^2)$
     and Drude metallic permittivity $\epsilon_p(\omega) = 1 - \omega_p^2 / \omega^2$:
 
-    - ``pol="TM", parity=+1``: $\epsilon_p \cos(\kappa d/2) + \xi \nu\,\mathrm{sinc}(\kappa d/2) = 0$
-    - ``pol="TM", parity=-1``: $\epsilon_p \kappa^2\,\mathrm{sinc}(\kappa d/2) - \xi \nu \cos(\kappa d/2) = 0$
-    - ``pol="TE", parity=+1``: $\kappa^2\,\mathrm{sinc}(\kappa d/2) - \nu \cos(\kappa d/2) = 0$
-    - ``pol="TE", parity=-1``: $\cos(\kappa d/2) + \nu\,\mathrm{sinc}(\kappa d/2) = 0$
+    - `pol="TM", parity=+1`: $\epsilon_p \cos(\kappa d/2) + \xi \nu \sin(\kappa d/2)/\kappa = 0$
+    - `pol="TM", parity=-1`: $\epsilon_p \kappa \sin(\kappa d/2) - \xi \nu \cos(\kappa d/2) = 0$
+    - `pol="TE", parity=+1`: $\kappa \sin(\kappa d/2) - \nu \cos(\kappa d/2) = 0$
+    - `pol="TE", parity=-1`: $\cos(\kappa d/2) + \nu \sin(\kappa d/2)/\kappa = 0$
 
     where $\kappa^2 = (\omega/c)^2 \xi(\omega) - q^2$ and
-    $\nu = \sqrt{q^2 - (\omega/c)^2 \epsilon_p(\omega)} > 0$. For imaginary
-    $\kappa = i\tilde{\kappa}$ ($\kappa^2 < 0$), hyperbolic terms are rescaled by
-    $e^{-\tilde{\kappa} d / 2}$ to avoid overflow at large in-plane momentum $q$.
+    $\nu = \sqrt{q^2 - (\omega/c)^2 \epsilon_p(\omega)} > 0$. The left-hand sides are smooth
+    functions of $\kappa^2$ across $\kappa^2 = 0$. For imaginary $\kappa = i\tilde{\kappa}$
+    they are multiplied by $e^{-\tilde{\kappa} d / 2}$ to avoid overflow at large in-plane
+    momentum $q$, so the returned value has a kink at $\kappa^2 = 0$.
 
     The TM conditions are Eqs. (C26) and (C27). For TE modes, continuity of
     $u_y$ and $\partial_z u_y$ at $z = \pm d/2$ gives
@@ -466,190 +496,94 @@ def cavity_dispersion_residual(
     sign. The conditions used here make the TM and TE branches of equal parity
     degenerate at $q = 0$, as isotropy in the plane requires and as Fig. 6 shows.
     """
-    r_eff = omega_eff * omega_eff
-    ep = 1.0 - (omega_p / omega) ** 2
-    xi = eps_inf + (g * g) / (r_eff - omega * omega)
-    k2 = (omega / c) ** 2 * xi - q * q
-    nu = jnp.sqrt(jnp.maximum(q * q - (omega / c) ** 2 * ep, 1e-30))
-
-    pos = k2 >= 0.0
-    k_abs = jnp.sqrt(jnp.maximum(jnp.abs(k2), 1e-30))
-    th = 0.5 * k_abs * L_cavity
-    small_k = jnp.abs(k2) < 1e-14
-
-    # Rescaled cos(k d/2) and sin(k d/2)/k (multiplied by exp(-th) when k2 < 0)
-    ck = jnp.where(pos, jnp.cos(th), 0.5 * (1.0 + jnp.exp(-2.0 * th)))
-    sk = jnp.where(
-        small_k,
-        0.5 * L_cavity,
-        jnp.where(pos, jnp.sin(th) / k_abs, 0.5 * (1.0 - jnp.exp(-2.0 * th)) / k_abs),
-    )
-
-    if pol == "TM":
-        if parity == 1:
-            return ep * ck + xi * nu * sk
-        return ep * k2 * sk - xi * nu * ck
+    _check_polarization(pol)
+    metal, slab, kappa2, nu = _permittivities(omega, q, omega_eff, g, omega_p, c, eps_inf)
     if pol == "TE":
-        if parity == 1:
-            return k2 * sk - nu * ck
-        return ck + nu * sk
-    raise ValueError(f"Unknown polarization {pol!r}; expected 'TM' or 'TE'.")
+        return _boundary_condition(1.0, 1.0, nu, kappa2, L_cavity, parity != 1)
+    return _boundary_condition(metal, slab, nu, kappa2, L_cavity, parity == 1)
 
 
-def _real_kappa_boundary_residual(
-    th: jax.Array,
-    k: jax.Array,
-    nu: jax.Array,
-    *,
-    pol: str,
-    parity: int,
-    ep: jax.Array | float = 1.0,
-    xi: jax.Array | float = 1.0,
-) -> jax.Array:
-    r"""Real-$\kappa$ Maxwell boundary-matching residual at $\theta = \kappa d / 2$ for TM/TE parity sectors."""
-    if pol == "TM" and parity == 1:
-        return ep * k * jnp.cos(th) + xi * nu * jnp.sin(th)
-    if pol == "TM" and parity == -1:
-        return ep * k * jnp.sin(th) - xi * nu * jnp.cos(th)
-    if pol == "TE" and parity == 1:
-        return k * jnp.sin(th) - nu * jnp.cos(th)
-    return k * jnp.cos(th) + nu * jnp.sin(th)
+# The modes of Table I besides RTM_n and RTE_n, as (upper bulk branch, polarization, n); see `_guided_modes`.
+_NAMED_MODES = {
+    "as1": (False, "TM", -1),
+    "ss": (True, "TM", 0),
+    "as2": (True, "TM", -1),
+    "tm1": (True, "TM", 1),
+    "tm2": (True, "TM", 2),
+    "te0": (True, "TE", 0),
+    "te1": (True, "TE", 1),
+}
 
 
-def _solve_bracketed_dispersion(
-    q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, *, pol: str, parity: int
-) -> jax.Array:
-    r"""Bracketed root of `cavity_dispersion_residual` on `[w_lo, w_hi]` for sector `(pol, parity)`."""
-    omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
+def _momentum_at(params, r_eff, omega2, upper):
+    r"""Squared wavevector at which a bulk branch reaches the squared frequency `omega2`.
 
-    def res(w):
-        return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol=pol, parity=parity
-        )
-
-    w_root, _, _ = solvers.bracketed(res, w_lo, w_hi, xtol=0.0, max_steps=100)
-    return w_root
-
-
-def _solve_rtm0_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact RTM_0(q) root via ``gaussianx.solvers.bracketed`` (real & surface regimes)."""
-    w_hi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[0]
-    return _solve_bracketed_dispersion(
-        q, d, r_eff, g, wp, c, eps_inf, 1e-6 * w_hi, w_hi, pol="TM", parity=1
-    )
+    It is negative if the upper branch starts above this frequency, and very large if the lower
+    branch stays below it.
+    """
+    # Both branches solve a K^2 - b K + p = 0, and the upper branch is the smaller root.
+    photon, phonon = params.c**2 * (omega2 - r_eff), params.eps_inf * params.c_s**2 * omega2
+    a, b = (params.c * params.c_s) ** 2, photon + phonon
+    p = omega2 * (params.eps_inf * (omega2 - r_eff) - params.g**2)
+    discriminant = (photon - phonon) ** 2 + 4.0 * a * params.g**2 * omega2
+    # The roots without cancellation are +-large / a and +-p / large with the sign of b.
+    large = jnp.maximum(0.5 * (jnp.abs(b) + jnp.sqrt(discriminant)), 1e-30)
+    far, near = large / jnp.maximum(a, 1e-30), p / large
+    return jnp.where(b > 0.0, jnp.where(upper, near, far), jnp.where(upper, -far, -near))
 
 
-def _solve_as1_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact AS_1(q) surface-mode root below omega_-(q) via ``solvers.bracketed``."""
-    w_q = _bulk_branches(jnp.maximum(q, 1e-12), r_eff, g, c, c_s, eps_inf)[0]
-    w_root = _solve_bracketed_dispersion(
-        q, d, r_eff, g, wp, c, eps_inf, 1e-7 * w_q, w_q * (1.0 - 1e-11), pol="TM", parity=-1
-    )
-    return jnp.where(q > 1e-10, w_root, 0.0)
+@jax.jit
+def _solve_guided_modes(params, r_eff, d, q, upper, te, n):
+    """`_guided_modes` for the modes with the entries `upper`, `te` (polarization) and `n`."""
+    c2, plasma2 = params.c**2, params.omega_p**2
+
+    def frequency(upper, te, n, q):
+        # At q = 0 the TM condition also vanishes at the light line, which is not a mode.
+        q2 = jnp.maximum(q * q, 1e-30)
+        # The TE condition is the TM condition of the opposite parity.
+        even = (n % 2 == 0) != te
+
+        def branch(K):
+            omega_lower, omega_upper, _ = _bulk_branches(params, r_eff, jnp.sqrt(K))
+            return jnp.where(upper, omega_upper, omega_lower)
+
+        def mismatch(K, above_plasma2):
+            metal, slab = jnp.where(te, 1.0, above_plasma2), jnp.where(te, 1.0, c2 * K)
+            nu = jnp.sqrt(jnp.maximum(q2 - above_plasma2 / c2, 0.0))
+            return _boundary_condition(metal, slab, nu, K - q2, d, even)
+
+        def residual(K):
+            return mismatch(K, branch(K) ** 2 - plasma2)
+
+        first = jnp.where(te, n, n - 1)
+        # The offset excludes kappa = 0, where the odd TM condition vanishes at q = 0.
+        lower_end = jnp.where(first < 0, 0.0, q2 + ((first + 1e-8) * jnp.pi / d) ** 2)
+        upper_end = q2 + ((n + 1) * jnp.pi / d) ** 2
+        light_line = _momentum_at(params, r_eff, plasma2 + c2 * q2, upper)
+        end_value = jnp.where(upper_end < light_line, residual(upper_end), mismatch(light_line, c2 * q2))
+        upper_end = jnp.minimum(upper_end, light_line)
+        K, _, _ = solvers.bracketed(residual, lower_end, upper_end, f_upper=end_value)
+        return jnp.where(lower_end <= upper_end, branch(K), jnp.nan)
+
+    at_each_q = jax.vmap(frequency, (None, None, None, 0))
+    return jax.vmap(at_each_q, (0, 0, 0, None))(upper, te, n, q)
 
 
-def _solve_resonant_theta_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, m, pol: str, parity: int):
-    r"""Solve exact real-$\kappa$ resonant branch $\mathrm{RTM}_n$ or $\mathrm{RTE}_n$ via ``solvers.bracketed`` in $\theta = \kappa d / 2$."""
-    lo = m * jnp.pi + (1e-8 if parity == 1 else 0.5 * jnp.pi + 1e-8)
-    hi = m * jnp.pi + (0.5 * jnp.pi - 1e-8 if parity == 1 else jnp.pi - 1e-8)
+def _guided_modes(params, r_eff, d, q, modes):
+    r"""Frequencies of `modes` at the momenta `q`, shape `(len(modes), len(q))`, NaN where a mode does not exist.
 
-    def res_th(th):
-        k = 2.0 * th / d
-        kt = jnp.sqrt(q * q + k * k)
-        w = jnp.maximum(_bulk_branches(kt, r_eff, g, c, c_s, eps_inf)[0], 1e-14)
-        om2 = r_eff + (c_s * kt) ** 2
-        ep = 1.0 - (wp / w) ** 2
-        xi = eps_inf + (g * g) / jnp.maximum(om2 - w * w, 1e-24)
-        nu = jnp.sqrt(jnp.maximum(q * q - (w / c) ** 2 * ep, 1e-30))
-        return _real_kappa_boundary_residual(th, k, nu, pol=pol, parity=parity, ep=ep, xi=xi)
-
-    th_root, _, _ = solvers.bracketed(res_th, lo, hi, xtol=0.0, max_steps=100)
-    k_root = 2.0 * th_root / d
-    return _bulk_branches(jnp.sqrt(q * q + k_root * k_root), r_eff, g, c, c_s, eps_inf)[0]
-
-
-def _solve_ss_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact symmetric surface polariton SS (= TM_0) in (Omega^||, min(wp, w_+(pi/d)))."""
-    w_L = jnp.sqrt(r_eff + (g * g) / eps_inf)
-    w_pi = _bulk_branches(jnp.sqrt(q * q + (jnp.pi / d) ** 2), r_eff, g, c, c_s, eps_inf)[1]
-    w_hi = jnp.minimum(wp * (1.0 - 1e-9), w_pi * (1.0 - 1e-9))
-    w_lo = w_L * (1.0 + 1e-9)
-    return _solve_bracketed_dispersion(
-        q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, pol="TM", parity=1
-    )
-
-
-def _solve_as2_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf):
-    """Pure-JAX exact antisymmetric surface polariton AS_2 in (Omega^||, min(wp, w_+(q)))."""
-    w_L = jnp.sqrt(r_eff + (g * g) / eps_inf)
-    w_up_q = _bulk_branches(jnp.maximum(q, 1e-12), r_eff, g, c, c_s, eps_inf)[1]
-    w_hi = jnp.minimum(wp * (1.0 - 1e-9), w_up_q * (1.0 - 1e-9))
-    w_lo = w_L * (1.0 + 1e-9)
-    w_root = _solve_bracketed_dispersion(
-        q, d, r_eff, g, wp, c, eps_inf, w_lo, w_hi, pol="TM", parity=-1
-    )
-    return jnp.where(q > 1e-9, w_root, w_L)
-
-
-def _solve_upper_te_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: int):
-    """Pure-JAX exact upper TE_0 (parity=+1) or TE_1 (parity=-1) mode."""
-    w_metal = jnp.sqrt(wp * wp + (c * q) ** 2)
-    xi_m = eps_inf + (g * g) / jnp.maximum(r_eff - w_metal * w_metal, -1e30)
-    k_max = jnp.sqrt(jnp.maximum((w_metal / c) ** 2 * xi_m - q * q, 1e-24))
-    th_max = 0.5 * k_max * d
-    lo = 1e-8 if parity == 1 else 0.5 * jnp.pi + 1e-8
-    hi = jnp.minimum(0.5 * jnp.pi - 1e-8 if parity == 1 else jnp.pi - 1e-8, th_max - 1e-8)
-
-    def res_th(th):
-        k = 2.0 * th / d
-        w = _bulk_branches(jnp.sqrt(q * q + k * k), r_eff, g, c, c_s, eps_inf)[1]
-        ep = 1.0 - (wp / w) ** 2
-        nu = jnp.sqrt(jnp.maximum(q * q - (w / c) ** 2 * ep, 1e-30))
-        return _real_kappa_boundary_residual(th, k, nu, pol="TE", parity=parity)
-
-    th_root, _, _ = solvers.bracketed(res_th, lo, jnp.maximum(hi, lo + 1e-9), xtol=0.0, max_steps=100)
-    k_root = 2.0 * th_root / d
-    w_root = _bulk_branches(jnp.sqrt(q * q + k_root * k_root), r_eff, g, c, c_s, eps_inf)[1]
-    return jnp.where(hi > lo, w_root, jnp.nan)
-
-
-def _solve_upper_tm_guided_scalar(q, d, r_eff, g, wp, c, c_s, eps_inf, parity: int):
-    """Pure-JAX exact upper TM_2 (parity=+1) or TM_1 (parity=-1) plasmon-polariton mode."""
-    omega_eff = jnp.sqrt(jnp.maximum(r_eff, 1e-18))
-    w_up_q = _bulk_branches(q, r_eff, g, c, c_s, eps_inf)[1]
-    w_metal = jnp.sqrt(wp * wp + (c * q) ** 2)
-
-    def res(w):
-        return cavity_dispersion_residual(
-            w, q, d, omega_eff, g, wp, c=c, eps_inf=eps_inf, pol="TM", parity=parity
-        )
-
-    if parity == 1:
-        # TM_2 sits in (max(wp, w_+(q)), w_metal], where ep > 0 and nu -> 0+ at w_metal.
-        # The residual is finite at w_metal, and the root approaches it as q -> 0.
-        w_lo = jnp.maximum(wp, w_up_q) * (1.0 + 1e-9)
-        roots = solvers.scan_roots(res, jnp.linspace(w_lo, w_metal, 64), max_roots=1, xtol=1e-13, max_steps=100)
-        return jnp.where(jnp.isnan(roots[0]) & (q < 1e-6), wp, roots[0])
-
-    # TM_1 (parity=-1): lies in (max(w_+(q), w_L), w_metal)
-    w_lo = jnp.maximum(w_up_q, jnp.sqrt(r_eff + (g * g) / eps_inf)) * (1.0 + 1e-8)
-    ws = jnp.linspace(w_lo, w_metal * (1.0 - 1e-9), 64)
-    return solvers.scan_roots(res, ws, max_roots=1, xtol=1e-13, max_steps=100)[0]
-
-
-def _branch_solver(params: FerroelectricParams, q: jax.Array, L_cavity, omega_eff):
-    """`branch(solve, *args)`, which solves one cavity branch at every momentum of `q`, and the squared soft-mode frequency."""
-    d = jnp.asarray(L_cavity)
-    r_eff = params.r if omega_eff is None else jnp.asarray(omega_eff) ** 2
-
-    def branch(solve, *args):
-        return jax.vmap(
-            lambda q: solve(
-                q, d, r_eff, params.g, params.omega_p, params.c, params.c_s, params.eps_inf, *args
-            )
-        )(q)
-
-    return branch, r_eff
+    A mode is given by a bulk branch (`True` for the upper one), its polarization, and an index $n$
+    of parity $(-1)^n$. Inside the slab it is a standing wave of this branch with squared wavevector
+    $K = q^2 + \kappa^2$, for which $\xi = c^2 K/\omega^2$. As functions of $K$, the TE conditions of
+    `cavity_dispersion_residual` and the TM conditions times $\omega^2$ have no poles. They have one
+    root with $n < \kappa d/\pi < n + 1$ (TE) or $n - 1 < \kappa d/\pi < n + 1$ (TM). The TM modes with
+    $n \le 0$ can be bound to the surfaces, with imaginary $\kappa$, so their interval starts at
+    $K = 0$: $n = 0$ gives $\mathrm{RTM}_0$ and SS, and $n = -1$ gives $\mathrm{AS}_1$ and
+    $\mathrm{AS}_2$. The interval ends at the light line of the metal,
+    $\omega^2 = \omega_p^2 + c^2 q^2$, if the branch reaches it before.
+    """
+    upper, pol, n = map(np.array, zip(*modes))
+    return _solve_guided_modes(params, r_eff, jnp.asarray(d), q, upper, pol == "TE", n)
 
 
 def cavity_polariton_dispersion(
@@ -662,7 +596,7 @@ def cavity_polariton_dispersion(
     pol: str = "TM",
     parity: int | None = None,
 ) -> PolaritonDispersion:
-    r"""Compute exact heterostructure cavity polariton branches for in-plane momenta ``k_par``.
+    r"""Compute cavity polariton branches of the heterostructure for in-plane momenta `k_par`.
 
     Parameters
     ----------
@@ -672,48 +606,40 @@ def cavity_polariton_dispersion(
         1D array of in-plane wavevector magnitudes $q = |\mathbf{q}|$.
     n_z : int or Array
         Non-negative transverse branch index (or 1D array of indices) following
-        the `2003.13695` resonant labeling: ``n_z = 0, 2, 4, ...`` are even-parity
+        the `2003.13695` resonant labeling: `n_z = 0, 2, 4, ...` are even-parity
         ($P = +$) modes ($\mathrm{RTM}_{2m}$ / $\mathrm{RTE}_{2m}$) and
-        ``n_z = 1, 3, 5, ...`` are odd-parity ($P = -$) modes ($\mathrm{RTM}_{2m+1}$
+        `n_z = 1, 3, 5, ...` are odd-parity ($P = -$) modes ($\mathrm{RTM}_{2m+1}$
         / $\mathrm{RTE}_{2m+1}$).
     omega_eff : float or Array, optional
         Effective soft-mode frequency $\tilde{\omega}_0$ (defaults to $\sqrt{r}$).
     L_cavity : float or Array, optional
-        Insulator slab thickness $d$ (default ``1.0``).
+        Insulator slab thickness $d$ (default `1.0`).
     pol : {'TM', 'TE'}, optional
-        Transverse polarization sector (default ``"TM"``).
+        Transverse polarization sector (default `"TM"`).
     parity : {1, -1, None}, optional
-        Explicit parity override; if ``None``, inferred from ``n_z % 2``.
+        Explicit parity override; if `None`, inferred from `n_z % 2`.
 
     Returns
     -------
     PolaritonDispersion
-        Lower resonant polariton branch(es), corresponding upper branch(es)
-        (``SS``/``TM_1`` for TM, ``TE_0``/``TE_1`` for TE), and longitudinal
-        optical frequency $\Omega^\parallel$.
+        Lower polariton branch(es) $\mathrm{RTM}_n$ or $\mathrm{RTE}_n$, upper branch(es)
+        $\mathrm{TM}_n$ ($\mathrm{TM}_0$ is the surface mode SS) or $\mathrm{TE}_n$ of the same
+        index, and the longitudinal optical frequency $\Omega^\parallel$. An entry is NaN
+        where the mode does not exist below the light line of the metal. See
+        `cavity_band_structure` for the approximation at $c_s \ne 0$.
     """
-    q_arr = jnp.atleast_1d(jnp.asarray(k_par))
-    branch, r_eff = _branch_solver(params, q_arr, L_cavity, omega_eff)
-    scalar_n = np.ndim(n_z) == 0
-    ns = [int(n_z)] if scalar_n else [int(v) for v in np.asarray(n_z).ravel()]
-
-    lowers = []
-    uppers = []
-    for n_val in ns:
-        par = (1 if n_val % 2 == 0 else -1) if parity is None else int(parity)
-        m_val = n_val // 2
-        if pol == "TM" and par == 1 and m_val == 0:
-            lowers.append(branch(_solve_rtm0_scalar))
-            uppers.append(branch(_solve_ss_scalar))
-        else:
-            lowers.append(branch(_solve_resonant_theta_scalar, m_val, pol, par))
-            upper = _solve_upper_tm_guided_scalar if pol == "TM" else _solve_upper_te_scalar
-            uppers.append(branch(upper, par))
-
-    lower_out = lowers[0] if scalar_n else jnp.stack(lowers, axis=0)
-    upper_out = uppers[0] if scalar_n else jnp.stack(uppers, axis=0)
-    w_L = jnp.full_like(q_arr, jnp.sqrt(jnp.maximum(r_eff + (params.g**2) / params.eps_inf, 0.0)))
-    return PolaritonDispersion(momenta=q_arr, lower=lower_out, upper=upper_out, longitudinal=w_L)
+    _check_polarization(pol)
+    q = jnp.atleast_1d(jnp.asarray(k_par, float))
+    r_eff = _squared_soft_mode(params, omega_eff)
+    n = np.asarray(n_z)
+    if parity is not None:
+        n = n - n % 2 + (parity == -1)
+    lower, upper = (
+        _guided_modes(params, r_eff, L_cavity, q, [(is_upper, pol, i) for i in n.ravel()]).reshape(*n.shape, -1)
+        for is_upper in (False, True)
+    )
+    longitudinal = _bulk_branches(params, r_eff, q)[2]
+    return PolaritonDispersion(momenta=q, lower=lower, upper=upper, longitudinal=longitudinal)
 
 
 def cavity_band_structure(
@@ -724,54 +650,37 @@ def cavity_band_structure(
     omega_eff: jax.Array | float | None = None,
     n_res_per_parity: int = 3,
 ) -> CavityBandStructure:
-    r"""Compute all elementary cavity polariton bands of `arXiv:2003.13695` Fig. 6.
+    r"""Compute the cavity polariton bands of `arXiv:2003.13695` Fig. 6.
 
-    Solves every TM, TE, surface and longitudinal branch on ``q_grid`` with
-    ``gaussianx.solvers.bracketed``, batched over $q$.
+    Solves the TM, TE, surface and longitudinal branches on the 1D array `q_grid`, with
+    `n_res_per_parity` resonant branches for each polarization and parity. An entry is NaN
+    where the mode does not exist below the light line of the metal.
+
+    For $c_s \ne 0$, which the paper does not consider, each mode is a standing wave of one
+    bulk branch. Further waves of the same frequency are neglected. Their amplitudes would
+    need an additional boundary condition for the phonon field.
     """
-    q_arr = jnp.asarray(q_grid)
-    branch, r_eff = _branch_solver(params, q_arr, L_cavity, omega_eff)
-
-    def resonant(pol, parity, first=0):
-        return [
-            branch(_solve_resonant_theta_scalar, m, pol, parity)
-            for m in range(first, n_res_per_parity)
-        ]
-
-    rtm_even_list = [branch(_solve_rtm0_scalar), *resonant("TM", 1, first=1)]
-    rtm_odd_list = resonant("TM", -1)
-    rte_even_list = resonant("TE", 1)
-    rte_odd_list = resonant("TE", -1)
-    as1 = branch(_solve_as1_scalar)
-    ss = branch(_solve_ss_scalar)
-    as2 = branch(_solve_as2_scalar)
-    tm1 = branch(_solve_upper_tm_guided_scalar, -1)
-    tm2 = branch(_solve_upper_tm_guided_scalar, 1)
-    te0 = branch(_solve_upper_te_scalar, 1)
-    te1 = branch(_solve_upper_te_scalar, -1)
-
-    bulk_lo, bulk_up, bulk_L = _bulk_branches(q_arr, r_eff, params.g, params.c, params.c_s, params.eps_inf)
+    q = jnp.asarray(q_grid, float)
+    r_eff = _squared_soft_mode(params, omega_eff)
+    n = 2 * n_res_per_parity
+    resonant = [(False, pol, i) for pol in ("TM", "TE") for i in range(n)]
+    omega = _guided_modes(params, r_eff, L_cavity, q, [*resonant, *_NAMED_MODES.values()])
+    bulk_lower, bulk_upper, longitudinal = _bulk_branches(params, r_eff, q)
     return CavityBandStructure(
-        q=q_arr,
-        rtm_even=jnp.stack(rtm_even_list, axis=0),
-        rtm_odd=jnp.stack(rtm_odd_list, axis=0),
-        rte_even=jnp.stack(rte_even_list, axis=0),
-        rte_odd=jnp.stack(rte_odd_list, axis=0),
-        as1=as1,
-        ss=ss,
-        as2=as2,
-        tm1=tm1,
-        tm2=tm2,
-        te0=te0,
-        te1=te1,
-        longitudinal=bulk_L,
-        bulk_lower=bulk_lo,
-        bulk_upper=bulk_up,
+        q=q,
+        rtm_even=omega[0:n:2],
+        rtm_odd=omega[1:n:2],
+        rte_even=omega[n : 2 * n : 2],
+        rte_odd=omega[n + 1 : 2 * n : 2],
+        **dict(zip(_NAMED_MODES, omega[2 * n :])),
+        longitudinal=longitudinal,
+        bulk_lower=bulk_lower,
+        bulk_upper=bulk_upper,
     )
 
 
 # ---------------------------------------------------------------------------
-# Spatial mode profiles & 2D electric flux fields (Table II, Figs. 9–11)
+# Spatial mode profiles (Table II, Figs. 9–11)
 # ---------------------------------------------------------------------------
 
 
@@ -789,101 +698,43 @@ def cavity_mode_profile(
     c: float = 1.0,
     eps_inf: float = 1.0,
 ) -> tuple[jax.Array, jax.Array]:
-    r"""Evaluate exact normalized spatial mode profile ``(in_plane, out_of_plane)`` on ``z``.
+    r"""Evaluate the normalized spatial mode profile `(in_plane, out_of_plane)` on `z`.
 
     Follows Table II of `arXiv:2003.13695`, normalized to
     $\int_{-\infty}^\infty |\mathbf{u}^\perp_\eta(z)|^2 dz = 1$:
 
-    - For ``pol="TM"``: returns ``([u^perp(z)]_x, [i u^perp(z)]_z)`` (both real,
+    - For `pol="TM"`: returns `([u^perp(z)]_x, [i u^perp(z)]_z)` (both real,
       the in-plane and out-of-plane curves of Figs. 9 and 11).
-    - For ``pol="TE"``: returns ``([u^perp(z)]_y, zeros_like(z))`` (matching
+    - For `pol="TE"`: returns `([u^perp(z)]_y, zeros_like(z))` (matching
       Fig. 10).
     """
-    z_arr = jnp.asarray(z)
-    w = jnp.asarray(omega)
-    qv = jnp.asarray(q)
-    d = jnp.asarray(L_cavity)
-    r_eff = jnp.asarray(omega_eff) ** 2
-    ep = 1.0 - (omega_p / w) ** 2
-    xi = eps_inf + (g * g) / (r_eff - w * w)
-    k2 = (w / c) ** 2 * xi - qv * qv
-    nu = jnp.sqrt(jnp.maximum(qv * qv - (w / c) ** 2 * ep, 1e-30))
-
-    inside = jnp.abs(z_arr) <= 0.5 * d
-    sgn_z = jnp.where(z_arr >= 0.0, 1.0, -1.0)
-    exp_tail = jnp.exp(-nu * jnp.maximum(jnp.abs(z_arr) - 0.5 * d, 0.0))
-
+    _check_polarization(pol)
+    z, omega, q, d = map(jnp.asarray, (z, omega, q, L_cavity))
+    _, _, kappa2, nu = _permittivities(omega, q, omega_eff, g, omega_p, c, eps_inf)
+    even = parity == 1
+    # Amplitudes of the in-plane and the out-of-plane component in the slab. In the metal, transversality gives
+    # i u_z = -sgn(z) (q / nu) u_x.
     if pol == "TE":
-        k = jnp.sqrt(jnp.maximum(k2, 1e-30))
-        th = 0.5 * k * d
-        if parity == 1:
-            u_in = jnp.cos(k * z_arr)
-            b_val = jnp.cos(th)
-            u_out = b_val * exp_tail
-            norm_I = 0.5 * d * (1.0 + jnp.sin(2.0 * th) / jnp.maximum(2.0 * th, 1e-14))
-        else:
-            u_in = jnp.sin(k * z_arr)
-            b_val = jnp.sin(th)
-            u_out = sgn_z * b_val * exp_tail
-            norm_I = 0.5 * d * (1.0 - jnp.sin(2.0 * th) / jnp.maximum(2.0 * th, 1e-14))
-        norm_M = (b_val * b_val) / nu
-        inv_norm = 1.0 / jnp.sqrt(jnp.maximum(norm_I + norm_M, 1e-30))
-        uy = jnp.where(inside, u_in, u_out) * inv_norm
-        return uy, jnp.zeros_like(uy)
-
-    if pol != "TM":
-        raise ValueError(f"Unknown polarization {pol!r}; expected 'TM' or 'TE'.")
-
-    pos = k2 >= 0.0
-    k_abs = jnp.sqrt(jnp.maximum(jnp.abs(k2), 1e-30))
-    th = 0.5 * k_abs * d
-
-    # Insulator profiles (scaled by exp(-th) in imaginary-k branch to prevent overflow)
-    epz = jnp.exp(k_abs * (jnp.abs(z_arr) - 0.5 * d))
-    emz = jnp.exp(-k_abs * (jnp.abs(z_arr) + 0.5 * d))
-    ch_s = 0.5 * (epz + emz)
-    sh_s = 0.5 * (epz - emz) * sgn_z
-
-    if parity == 1:
-        # Table II line 1: u_x = cos(kz), u_z = -i (q/k) sin(kz) => i*u_z = +(q/k) sin(kz)
-        # In metal: u_x = e^{-nu|z|}, u_z = +i sgn(z) (q/nu) e^{-nu|z|} => i*u_z = -sgn(z) (q/nu) e^{-nu|z|}
-        ux_in = jnp.where(pos, jnp.cos(k_abs * z_arr), ch_s)
-        iuz_in = jnp.where(pos, (qv / k_abs) * jnp.sin(k_abs * z_arr), (qv / k_abs) * sh_s)
-        b_val = jnp.where(pos, jnp.cos(th), 0.5 * (1.0 + jnp.exp(-2.0 * th)))
-        ux_out = b_val * exp_tail
-        iuz_out = -sgn_z * (qv / nu) * b_val * exp_tail
+        along, across, outward = 1.0, 0.0, 0.0
     else:
-        # Table II line 2: u_x = sin(kz), u_z = +i (q/k) cos(kz) => i*u_z = -(q/k) cos(kz)
-        # Note: for imaginary k = i*kt, sin(i*kt*z) = i*sinh(kt*z) and i*(q/(i*kt))*cosh(kt*z) = +(q/kt)*cosh(kt*z)
-        # Dividing out common factor i gives real ux = sinh(kt*z), i*uz = +(q/kt)*cosh(kt*z),
-        # consistent with continuity of D_z across z = d/2.
-        ux_in = jnp.where(pos, jnp.sin(k_abs * z_arr), sh_s)
-        iuz_in = jnp.where(pos, -(qv / k_abs) * jnp.cos(k_abs * z_arr), (qv / k_abs) * ch_s)
-        b_val = jnp.where(pos, jnp.sin(th), 0.5 * (1.0 - jnp.exp(-2.0 * th)))
-        ux_out = sgn_z * b_val * exp_tail
-        iuz_out = -(qv / nu) * b_val * exp_tail
+        along, across = (1.0, q) if even else (jnp.abs(kappa2), jnp.where(kappa2 > 0.0, -q, q))
+        outward = q / nu
 
-    # Compute exact L^2 norm via Gauss-Legendre on [0, d/2] + analytic metal tail
-    gl = quadrature.QuadratureGrid.gauss_legendre(48, 0.0, 0.5)
-    zq = jnp.asarray(gl.nodes) * d
-    wz = 2.0 * jnp.asarray(gl.weights) * d
-    epq = jnp.exp(k_abs * (zq - 0.5 * d))
-    emq = jnp.exp(-k_abs * (zq + 0.5 * d))
-    chq = 0.5 * (epq + emq)
-    shq = 0.5 * (epq - emq)
-    if parity == 1:
-        ux_q = jnp.where(pos, jnp.cos(k_abs * zq), chq)
-        uz_q = jnp.where(pos, (qv / k_abs) * jnp.sin(k_abs * zq), (qv / k_abs) * shq)
-    else:
-        ux_q = jnp.where(pos, jnp.sin(k_abs * zq), shq)
-        uz_q = jnp.where(pos, (qv / k_abs) * jnp.cos(k_abs * zq), (qv / k_abs) * chq)
-    norm_I = jnp.sum(wz * (ux_q * ux_q + uz_q * uz_q))
-    norm_M = (b_val * b_val) * (1.0 + (qv / nu) ** 2) / nu
-    inv_norm = 1.0 / jnp.sqrt(jnp.maximum(norm_I + norm_M, 1e-30))
+    def inside(z):
+        cos, sinc = _standing_wave(kappa2, z, d)
+        return (along * cos, across * sinc) if even else (along * sinc, across * cos)
 
-    ux = jnp.where(inside, ux_in, ux_out) * inv_norm
-    iuz = jnp.where(inside, iuz_in, iuz_out) * inv_norm
-    return ux, iuz
+    cos_norm, sinc_norm = _standing_wave_norms(kappa2, d)
+    in_plane_norm, out_of_plane_norm = (cos_norm, sinc_norm) if even else (sinc_norm, cos_norm)
+    slab_norm = along**2 * in_plane_norm + across**2 * out_of_plane_norm
+    metal_norm = inside(0.5 * d)[0] ** 2 * (1.0 + outward**2) / nu
+
+    face = jnp.clip(z, -0.5 * d, 0.5 * d)
+    in_plane, out_of_plane = inside(face)
+    in_plane = in_plane * jnp.exp(-nu * jnp.abs(z - face))
+    out_of_plane = jnp.where(jnp.abs(z) <= 0.5 * d, out_of_plane, -jnp.sign(z) * outward * in_plane)
+    norm = jnp.sqrt(slab_norm + metal_norm)
+    return in_plane / norm, out_of_plane / norm
 
 
 # ---------------------------------------------------------------------------
@@ -918,36 +769,22 @@ def cavity_loss_self_energy(
     \qquad \kappa = \frac{\omega}{c}\sqrt{\xi(\omega)},
     $$
 
-    using ``gaussianx.solvers.newton`` on the complex unknown $\omega$ (pure JAX,
-    differentiable and ``jax.jit``-compatible).
+    using `gaussianx.solvers.newton` on the complex unknown $\omega$ (pure JAX,
+    differentiable and `jax.jit`-compatible). The phonon dispersion $c_s$ is not included.
     """
-    om0 = jnp.asarray(omega_bare)
-    gam = jnp.asarray(gamma)
-    d = jnp.asarray(L_cavity)
-    g = params.g
-    wp = params.omega_p
-    c = params.c
-    eps_inf = params.eps_inf
-
-    # Exact lossless (gamma = 0) reference RTM_0(q = 0) root
-    w0 = _solve_rtm0_scalar(
-        jnp.asarray(0.0, dtype=om0.dtype), d, om0 * om0, g, wp, c, jnp.asarray(0.0, dtype=om0.dtype), eps_inf
-    )
-
+    om0, gam, d = map(jnp.asarray, (omega_bare, gamma, L_cavity))
+    lossless = _guided_modes(
+        copy.replace(params, c_s=jnp.zeros_like(params.c_s)), om0 * om0, d, jnp.zeros(1), [(False, "TM", 0)]
+    )[0, 0]
     if w_init is None:
-        z0 = w0 * (1.0 - 0.05j * gam / jnp.maximum(wp, 1.0))
+        z0 = lossless * (1.0 - 0.05j * gam / jnp.maximum(params.omega_p, 1.0))
     else:
         z0 = jnp.asarray(w_init, dtype=jnp.result_type(om0, 1j))
-
-    w_complex, _, res_norm = solvers.newton(
-        _lossy_rtm0_residual, z0, om0, gam, d, g, wp, c, eps_inf, atol=atol, max_steps=max_steps
+    omega, _, residual = solvers.newton(
+        _lossy_rtm0_residual, z0, om0, gam, d, params.g, params.omega_p, params.c, params.eps_inf,
+        atol=atol, max_steps=max_steps,
     )
-    return CavityLossResult(
-        omega=w_complex,
-        omega_lossless=w0,
-        self_energy=w_complex - w0,
-        residual=res_norm,
-    )
+    return CavityLossResult(omega=omega, omega_lossless=lossless, self_energy=omega - lossless, residual=residual)
 
 
 # ---------------------------------------------------------------------------
@@ -955,93 +792,46 @@ def cavity_loss_self_energy(
 # ---------------------------------------------------------------------------
 
 
-def _weighted_polariton_f0_and_sigma2(
-    params: FerroelectricParams,
-    r_eff: jax.Array,
-    T: jax.Array,
-    k_norm: jax.Array,
-    meas: jax.Array,
-    weight_lo: jax.Array | float,
-    weight_up: jax.Array | float,
-    *,
-    branches: tuple[jax.Array, jax.Array, jax.Array] | None = None,
-) -> tuple[jax.Array, jax.Array]:
-    r"""Shared polariton-branch free energy $f_0(r_{\mathrm{eff}})$ and fluctuation variance $\sigma^2(r_{\mathrm{eff}})$."""
-    beta = 1.0 / T
-    om2 = jnp.maximum(r_eff, 1e-15) + (params.c_s * k_norm) ** 2
-    g2 = (params.g**2) / params.eps_inf
-    if branches is None:
-        w_lo, w_up, w_L = _bulk_branches(k_norm, r_eff, params.g, params.c, params.c_s, params.eps_inf)
-    else:
-        w_lo, w_up, w_L = branches
+def _as_parameters(params, *values):
+    """The values as arrays in the precision of the parameters; `None` stays `None`."""
+    return jax.tree.map(lambda x: jnp.asarray(x, params.r.dtype), values)
 
-    f0_lo = bosons.mode_free_energy(params.hbar * w_lo, beta)
-    f0_up = bosons.mode_free_energy(params.hbar * w_up, beta)
-    f0_L = bosons.mode_free_energy(params.hbar * w_L, beta)
-    f0 = jnp.sum(
-        meas
-        * (
-            weight_lo * f0_lo
-            + weight_up * f0_up
-            + (f0_L if params.include_longitudinal else 0.0)
+
+def _branch_sums(params, r_eff, T, k, measure, lower_weight, upper_weight):
+    r"""$f_0(r_{\mathrm{eff}})$ and $\sigma^2(r_{\mathrm{eff}})$ of the bulk branches, summed over `k` with `measure` times the weights."""
+    weights = (lower_weight, upper_weight, float(params.include_longitudinal))
+    r_eff = jnp.maximum(r_eff, 1e-15)  # the variance diverges at 0 for c_s = 0
+
+    def free_energy(r_eff):
+        return sum(
+            jnp.sum(measure * weight * bosons.mode_free_energy(params.hbar * omega, 1.0 / T))
+            for weight, omega in zip(weights, _bulk_branches(params, r_eff, k))
         )
-    )
-
-    c_lo = bosons.thermal_variance(beta * params.hbar * w_lo)
-    c_up = bosons.thermal_variance(beta * params.hbar * w_up)
-    c_L = bosons.thermal_variance(beta * params.hbar * w_L)
 
     if params.weight_mode == "hf":
-        wk2 = (params.c * k_norm) ** 2 / params.eps_inf
-        diff = wk2 - om2 - g2
-        disc = jnp.sqrt(jnp.maximum(diff * diff + 4.0 * wk2 * g2, 1e-30))
-        dw_up_dr = 0.25 * (1.0 - diff / disc) / jnp.maximum(w_up, 1e-15)
-        dw_lo_dr = 0.25 * (1.0 + diff / disc) / jnp.maximum(w_lo, 1e-15)
-        dw_L_dr = 0.5 / jnp.maximum(w_L, 1e-15)
-        sig_integrand = (
-            weight_lo * dw_lo_dr * c_lo
-            + weight_up * dw_up_dr * c_up
-            + (dw_L_dr * c_L if params.include_longitudinal else 0.0)
-        )
-        return f0, (params.hbar / params.mass) * jnp.sum(meas * sig_integrand)
+        f0, slope = jax.jvp(free_energy, (r_eff,), (jnp.ones_like(r_eff),))
+        return f0, 2.0 * slope / params.mass
+    if params.weight_mode != "ashida_zeta":
+        raise ValueError(f"Unknown weight_mode {params.weight_mode!r}; expected 'hf' or 'ashida_zeta'.")
 
-    if params.weight_mode == "ashida_zeta":
-        g4 = params.g**4
-        z_lo = g4 / (g4 + (om2 - w_lo**2) ** 2)
-        z_up = g4 / (g4 + (om2 - w_up**2) ** 2)
-        z_L = g4 / (g4 + (om2 - w_L**2) ** 2)
-        denom = 2.0 * params.mass * jnp.sqrt(jnp.maximum(om2, 1e-15))
-        sig_integrand = (
-            weight_lo * z_lo * c_lo
-            + weight_up * z_up * c_up
-            + (z_L * c_L if params.include_longitudinal else 0.0)
-        ) / denom
-        return f0, params.hbar * jnp.sum(meas * sig_integrand)
-
-    raise ValueError(f"Unknown weight_mode {params.weight_mode!r}; expected 'hf' or 'ashida_zeta'.")
+    phonon2 = r_eff + (params.c_s * k) ** 2
+    variance = sum(
+        measure * weight * bosons.thermal_variance(params.hbar * omega / T)
+        / (1.0 + ((phonon2 - omega**2) / params.g**2) ** 2)
+        for weight, omega in zip(weights, _bulk_branches(params, r_eff, k))
+    )  # fmt: skip
+    return free_energy(r_eff), params.hbar / (2.0 * params.mass) * jnp.sum(variance / jnp.sqrt(phonon2))
 
 
-def _bulk_f0_and_sigma2(
-    params: FerroelectricParams,
-    r_eff: jax.Array,
-    T: jax.Array,
-) -> tuple[jax.Array, jax.Array]:
-    r"""Compute per-cell bulk Gaussian free energy $f_0(r_{\mathrm{eff}})$ and variance $\sigma^2(r_{\mathrm{eff}})$."""
-    grid = quadrature.QuadratureGrid.log_gauss_legendre(
-        params.n_k_bulk, 0.0, 1.0, shift=-0.002
-    )
-    k = jnp.asarray(grid.nodes, dtype=r_eff.dtype) * params.lambda_c
-    wk = jnp.asarray(grid.weights, dtype=r_eff.dtype) * params.lambda_c
-    meas = params.unit_cell_volume * (k * k * wk) / (2.0 * (jnp.pi**2))
-    return _weighted_polariton_f0_and_sigma2(params, r_eff, T, k, meas, 2.0, 2.0)
+def _bulk_sums(params, r_eff, T):
+    r"""Per-cell bulk free energy $f_0(r_{\mathrm{eff}})$ and variance $\sigma^2(r_{\mathrm{eff}})$."""
+    rule = quadrature.QuadratureGrid.log_gauss_legendre(params.n_k_bulk, 0.0, 1.0, shift=-0.002)
+    k = params.lambda_c * rule.nodes
+    measure = params.unit_cell_volume * params.lambda_c * rule.weights * k**2 / (2.0 * jnp.pi**2)
+    return _branch_sums(params, r_eff, T, k, measure, 2.0, 2.0)
 
 
-def _cavity_sigma2_integrand(
-    params: FerroelectricParams,
-    r_eff: jax.Array,
-    T: jax.Array,
-    L_cavity: jax.Array,
-) -> tuple[jax.Array, jax.Array]:
+def _slab_sums(params, r_eff, T, d):
     r"""Standing-wave estimate of the slab $(f_0, \sigma^2)$ per unit cell.
 
     This is not the eigenmode sum of Appendix G. Each bulk branch of Eq. (21) is
@@ -1055,168 +845,76 @@ def _cavity_sigma2_integrand(
     $$
 
     where $n_{\mathrm{I}}$ and $n_{\mathrm{M}}$ are the squared mode norms in the
-    insulator and the metal, with the boundary amplitude fixed by the matching
-    conditions at the standing-wave $k_z$ instead of the exact root. Modes above
-    the metal light line get weight 1. The surface branches ($\mathrm{RTM}_0$,
+    insulator and the metal. $n_{\mathrm{I}}$ is averaged over the phase of the
+    standing wave, and the boundary amplitude in $n_{\mathrm{M}}$ is fixed by the
+    matching conditions at the standing-wave $k_z$ instead of the exact root. Modes
+    above the metal light line and the longitudinal branch get weight 1. Both
+    polarizations of the upper branch use the TE weight. The surface branches ($\mathrm{RTM}_0$,
     SS, AS) are not treated separately. As $d \to \infty$ the weights tend to 1
     and the sum tends to the bulk integral (a $k_z$ quadrature replaces the
-    discrete sum once it would need more than ``n_kz_max`` terms).
+    discrete sum once it would need more than `n_kz_max` terms).
     """
-    d = jnp.asarray(L_cavity, dtype=r_eff.dtype)
-    Lc = params.lambda_c
-
-    # Pure-JAX static-shape choice between exact discrete standing-wave sum
-    # (when Lc * d / pi <= n_kz_max) and infrared-resolving log-Gauss-Legendre
-    # continuum quadrature in k_z (when Lc * d / pi > n_kz_max, deep bulk limit).
-    # Zero host syncs -> compatible with jax.jit, jax.vmap, while_loop and jax.grad.
-    n_kz = params.n_kz_max
-    g_th_cont = quadrature.QuadratureGrid.log_gauss_legendre(
-        n_kz, 0.0, 0.5 * float(jnp.pi), shift=-0.002
-    )
-    th_cont = jnp.asarray(g_th_cont.nodes, dtype=r_eff.dtype)
-    dth_cont = jnp.asarray(g_th_cont.weights, dtype=r_eff.dtype)
-    kz_cont = Lc * jnp.sin(th_cont)
-    dkz_cont = Lc * jnp.cos(th_cont) * dth_cont
-
-    ns = jnp.arange(n_kz, dtype=r_eff.dtype)
-    kz_disc = (ns + 0.5) * jnp.pi / d
-    dkz_disc = jnp.full((n_kz,), jnp.pi / d, dtype=r_eff.dtype)
-
-    use_discrete = (Lc * d / jnp.pi) <= float(n_kz)
-    kz = jnp.where(use_discrete, kz_disc, kz_cont)
-    dkz = jnp.where(use_discrete, dkz_disc, dkz_cont)
-    valid_kz = jnp.where(use_discrete, kz_disc < Lc, jnp.ones((n_kz,), dtype=bool))
-
-    gq = quadrature.QuadratureGrid.log_gauss_legendre(params.n_q, 0.0, 1.0, shift=-0.004)
-    u_q = jnp.asarray(gq.nodes, dtype=r_eff.dtype)
-    w_q = jnp.asarray(gq.weights, dtype=r_eff.dtype)
-
-    q_max = jnp.sqrt(jnp.maximum(Lc * Lc - kz * kz, 0.0))  # (n_kz,)
-    Q = q_max[:, None] * u_q[None, :]  # (n_kz, n_q)
-    WQ = q_max[:, None] * w_q[None, :]
-    KZ = kz[:, None]
-    # 3D phase space measure per unit cell: v * (dkz / pi) * (q dq / (2 pi))
-    meas = jnp.where(
-        valid_kz[:, None],
-        params.unit_cell_volume * (dkz[:, None] / jnp.pi) * (Q * WQ / (2.0 * jnp.pi)),
-        0.0,
-    )
-
-    K_tot = jnp.sqrt(Q * Q + KZ * KZ)
-    om2 = jnp.maximum(r_eff, 1e-15) + (params.c_s * K_tot) ** 2
-    g2 = (params.g**2) / params.eps_inf
-    w_lo, w_up, w_L = _bulk_branches(K_tot, r_eff, params.g, params.c, params.c_s, params.eps_inf)
-
-    # Metallic cladding penetration & Drude dispersive energy weight I_2 <= 1.
-    # At finite slab thickness d and finite plasma frequency omega_p, each standing-wave
-    # mode penetrates into the metal mirrors by skin depth 1/nu with boundary amplitude
-    # determined by exact Maxwell matching:
-    #   TE: tan/cot(k_z d / 2) = nu / k_z  =>  b^2 = k_z^2 / (k_z^2 + nu^2),
-    #       n_I = d / 2,  n_M = b^2 / nu = k_z^2 / (nu * (k_z^2 + nu^2))
-    #   TM: tan/cot(k_z d / 2) = |eps_p| k_z / (xi nu) => b^2 = (xi nu)^2 / ((xi nu)^2 + (|eps_p| k_z)^2),
-    #       n_I = (d / 2) * (1 + Q^2 / k_z^2),  n_M = b^2 * (1 + Q^2 / nu^2) / nu
-    # Notice: as d -> inf, n_M / n_I = O(1/d) -> 0 so I_2 -> 1.
-    ep_lo = 1.0 - (params.omega_p / jnp.maximum(w_lo, 1e-14)) ** 2
-    nu_lo2 = Q * Q - (w_lo / params.c) ** 2 * ep_lo
-    is_guided_lo = nu_lo2 > 1e-12
-    nu_lo = jnp.sqrt(jnp.maximum(nu_lo2, 1e-12))
-    xi_lo = params.eps_inf + g2 / jnp.maximum(om2 - w_lo * w_lo, 1e-18)
-
-    # TE insulator fraction (propagating above metal light line -> bulk weight 1)
-    b2_te = (KZ * KZ) / jnp.maximum(KZ * KZ + nu_lo * nu_lo, 1e-30)
-    nI_te = 0.5 * d
-    nM_te = b2_te / nu_lo
-
-    # TM insulator fraction
-    a_tm = xi_lo * nu_lo
-    b_tm = jnp.abs(ep_lo) * KZ
-    b2_tm = (a_tm * a_tm) / jnp.maximum(a_tm * a_tm + b_tm * b_tm, 1e-30)
-    nI_tm = 0.5 * d * (1.0 + (Q / jnp.maximum(KZ, 1e-14)) ** 2)
-    nM_tm = b2_tm * (1.0 + (Q / nu_lo) ** 2) / nu_lo
-
-    if params.norm_mode == "drude":
-        wM_lo = 1.0 + (params.omega_p / jnp.maximum(w_lo, 1e-14)) ** 2
-        I2_te = jnp.where(is_guided_lo, nI_te / (nI_te + wM_lo * nM_te), 1.0)
-        I2_tm = jnp.where(is_guided_lo, nI_tm / (nI_tm + wM_lo * nM_tm), 1.0)
-    elif params.norm_mode == "l2":
-        I2_te = jnp.where(is_guided_lo, nI_te / (nI_te + nM_te), 1.0)
-        I2_tm = jnp.where(is_guided_lo, nI_tm / (nI_tm + nM_tm), 1.0)
-    else:
+    if params.norm_mode not in ("drude", "l2"):
         raise ValueError(f"Unknown norm_mode {params.norm_mode!r}; expected 'drude' or 'l2'.")
+    cutoff, n = params.lambda_c, params.n_kz_max
+    angles = quadrature.QuadratureGrid.log_gauss_legendre(n, 0.0, 0.5 * math.pi, shift=-0.002)
+    standing = (jnp.arange(n) + 0.5) * jnp.pi / d
+    discrete = cutoff * d / jnp.pi <= n
+    kz = jnp.where(discrete, standing, cutoff * jnp.sin(angles.nodes))[:, None]
+    dkz = jnp.where(discrete, jnp.pi / d, cutoff * jnp.cos(angles.nodes) * angles.weights)[:, None]
+    fractions = quadrature.QuadratureGrid.log_gauss_legendre(params.n_q, 0.0, 1.0, shift=-0.004)
+    below = kz < cutoff
+    q_max = jnp.where(below, jnp.sqrt(jnp.where(below, cutoff**2 - kz**2, 1.0)), 0.0)
+    q = q_max * fractions.nodes
+    # v (dk_z / pi) (q dq / 2 pi), which vanishes for k_z above the cutoff.
+    measure = params.unit_cell_volume * dkz * q * q_max * fractions.weights / (2.0 * jnp.pi**2)
+    k = jnp.sqrt(q**2 + kz**2)
+    lower, upper, _ = _bulk_branches(params, r_eff, k)
 
-    # Upper polariton branches: guided (evanescent in metal) only when q^2 - (w/c)^2 eps_p > 0;
-    # above the metal light line (w > sqrt(omega_p^2 + c^2 q^2)), modes propagate across the
-    # interfaces with bulk insulator weight I2_up = 1.
-    ep_up = 1.0 - (params.omega_p / jnp.maximum(w_up, 1e-14)) ** 2
-    nu_up2 = Q * Q - (w_up / params.c) ** 2 * ep_up
-    is_guided_up = nu_up2 > 1e-12
-    nu_up = jnp.sqrt(jnp.maximum(nu_up2, 1e-12))
-    b2_up = (KZ * KZ) / jnp.maximum(KZ * KZ + nu_up * nu_up, 1e-30)
-    wM_up = (1.0 + (params.omega_p / jnp.maximum(w_up, 1e-14)) ** 2) if params.norm_mode == "drude" else 1.0
-    I2_up = jnp.where(is_guided_up, (0.5 * d) / (0.5 * d + wM_up * b2_up / nu_up), 1.0)
+    def insulator_share(omega, pol):
+        # The matching condition at k_z fixes the squared boundary amplitude to a^2 / (a^2 + b^2).
+        plasma = (params.omega_p / jnp.maximum(omega, 1e-14)) ** 2
+        nu2 = q**2 + (omega / params.c) ** 2 * (plasma - 1.0)
+        nu = jnp.sqrt(jnp.maximum(nu2, 1e-12))
+        if pol == "TE":
+            a, b, slab, metal = kz, nu, 1.0, 1.0
+        else:
+            permittivity = (params.c * k / jnp.maximum(omega, 1e-14)) ** 2
+            a, b = permittivity * nu, (1.0 - plasma) * kz
+            slab, metal = 1.0 + (q / kz) ** 2, 1.0 + (q / nu) ** 2
+        slab = 0.5 * d * slab
+        metal = metal * a**2 / (a**2 + b**2) / nu
+        if params.norm_mode == "drude":
+            metal = metal * (1.0 + plasma)
+        return jnp.where(nu2 > 1e-12, slab / (slab + metal), 1.0)
 
-    return _weighted_polariton_f0_and_sigma2(
-        params, r_eff, T, K_tot, meas, I2_tm + I2_te, 2.0 * I2_up, branches=(w_lo, w_up, w_L)
-    )
-
-
-def _cavity_sigma2_only(
-    params: FerroelectricParams,
-    r_eff: jax.Array,
-    T: jax.Array,
-    L_cavity: jax.Array,
-) -> jax.Array:
-    """Return only the cavity phonon fluctuation variance ``sigma^2(r_eff)``."""
-    return _cavity_sigma2_integrand(params, r_eff, T, L_cavity)[1]
-
-
-def _cavity_f0_consistent(
-    params: FerroelectricParams,
-    r_eff: jax.Array,
-    T: jax.Array,
-    L_cavity: jax.Array,
-    r_ref: float = 1.0,
-) -> tuple[jax.Array, jax.Array]:
-    r"""Thermodynamically consistent cavity free energy $f_0^{\mathrm{I}}(r_{\mathrm{eff}})$ and $\sigma^2(r_{\mathrm{eff}})$.
-
-    Constructs $f_0^{\mathrm{I}}(r_{\mathrm{eff}}) = f_0^{\mathrm{raw}}(r_{\mathrm{ref}})
-    + \int_{r_{\mathrm{ref}}}^{r_{\mathrm{eff}}} \frac{1}{2}M\sigma^2(u)\,du$ via
-    32-point Gauss–Legendre quadrature in $\ln(u)$ (for $u > 0$) with exact
-    Fundamental-Theorem-of-Calculus ``custom_jvp`` so that
-    $\partial f_0^{\mathrm{I}}/\partial r_{\mathrm{eff}} = \frac{1}{2}M\sigma^2(r_{\mathrm{eff}})$
-    holds to machine precision for any ``norm_mode`` while reducing identically to
-    the exact 3D bulk $f_0(r_{\mathrm{eff}})$ as $L_{\mathrm{cavity}} \to \infty$.
-    """
-    r_ref_arr = jnp.asarray(r_ref, dtype=r_eff.dtype)
-    f0_ref, _ = _cavity_sigma2_integrand(params, r_ref_arr, T, L_cavity)
-    sigma2 = _cavity_sigma2_only(params, r_eff, T, L_cavity)
-
-    gl = quadrature.QuadratureGrid.gauss_legendre(32, 0.0, 1.0)
-    u = jnp.asarray(gl.nodes, dtype=r_eff.dtype)
-    wu = jnp.asarray(gl.weights, dtype=r_eff.dtype)
-
-    @jax.custom_jvp
-    def _integral_of_sigma2(re):
-        # Change variables s = ln(t) so sharp small-r_eff curvature is resolved to < 1e-13
-        lo_log = jnp.log(r_ref_arr)
-        hi_log = jnp.log(jnp.maximum(re, 1e-15))
-        s_pts = lo_log + u * (hi_log - lo_log)
-        t_pts = jnp.exp(s_pts)
-        sig_pts = jax.vmap(lambda rv: _cavity_sigma2_only(params, rv, T, L_cavity))(t_pts)
-        return (hi_log - lo_log) * jnp.sum(wu * t_pts * sig_pts)
-
-    @_integral_of_sigma2.defjvp
-    def _integral_jvp(primals, tangents):
-        (re,) = primals
-        (dre,) = tangents
-        val = _integral_of_sigma2(re)
-        sig_re = _cavity_sigma2_only(params, re, T, L_cavity)
-        return val, sig_re * dre
-
-    f0 = f0_ref + 0.5 * params.mass * _integral_of_sigma2(r_eff)
-    return f0, sigma2
+    lower_weight = insulator_share(lower, "TM") + insulator_share(lower, "TE")
+    return _branch_sums(params, r_eff, T, k, measure, lower_weight, 2.0 * insulator_share(upper, "TE"))
 
 
+def _slab_variance_quadrature(r_eff, params, T, d):
+    rule = quadrature.QuadratureGrid.gauss_legendre(32, 0.0, 1.0)
+    log_r = jnp.log(jnp.maximum(r_eff, 1e-15))
+    points = jnp.exp(rule.nodes * log_r)
+    variances = jax.vmap(lambda r: _slab_sums(params, r, T, d)[1])(points)
+    return log_r * jnp.sum(rule.weights * points * variances)
+
+
+@jax.custom_jvp
+def _slab_variance_integral(r_eff, params, T, d):
+    r"""$\int_1^{r_{\mathrm{eff}}} \sigma^2(u)\,du$ in the slab by quadrature in $\ln u$, with the exact derivative $\sigma^2(r_{\mathrm{eff}})$."""
+    return _slab_variance_quadrature(r_eff, params, T, d)
+
+
+@_slab_variance_integral.defjvp
+def _slab_variance_integral_jvp(primals, tangents):
+    (r_eff, *rest), (dr_eff, *drest) = primals, tangents
+    integral, change = jax.jvp(lambda *others: _slab_variance_quadrature(r_eff, *others), rest, drest)
+    params, T, d = rest
+    return integral, change + _slab_sums(params, r_eff, T, d)[1] * dr_eff
+
+
+@jax.jit
 def fluctuation_variance(
     params: FerroelectricParams,
     r_eff: jax.Array | float,
@@ -1224,13 +922,11 @@ def fluctuation_variance(
     L_cavity: jax.Array | float | None = None,
 ) -> jax.Array:
     r"""Evaluate phonon fluctuation variance $\sigma^2 = \langle\delta\hat{\boldsymbol{\phi}}^2\rangle_{\mathrm{eff}}$."""
-    r_arr = jnp.asarray(r_eff, dtype=params.r.dtype)
-    T_arr = jnp.asarray(T, dtype=params.r.dtype)
-    if L_cavity is None:
-        return _bulk_f0_and_sigma2(params, r_arr, T_arr)[1]
-    return _cavity_sigma2_only(params, r_arr, T_arr, jnp.asarray(L_cavity, dtype=params.r.dtype))
+    r_eff, T, L_cavity = _as_parameters(params, r_eff, T, L_cavity)
+    return (_bulk_sums(params, r_eff, T) if L_cavity is None else _slab_sums(params, r_eff, T, L_cavity))[1]
 
 
+@jax.jit
 def variational_free_energy(
     params: FerroelectricParams,
     r_eff: jax.Array | float,
@@ -1248,34 +944,35 @@ def variational_free_energy(
     + U_{\mathrm{wick}}(P_0, \sigma^2(r_{\mathrm{eff}})),
     $$
 
-    where $U_{\mathrm{wick}} = U(P_0^2 + \sigma^2)^2$ for ``wick_mode="spherical"``
+    where $U_{\mathrm{wick}} = U(P_0^2 + \sigma^2)^2$ for `wick_mode="spherical"`
     and $U_{\mathrm{wick}} = U(P_0^4 + 6 P_0^2 \sigma^2 + 3\sigma^4)$ for
-    ``wick_mode="uniaxial"``. Smoothly differentiable in ``(r_eff, P0)`` via
-    ``jax.grad``.
+    `wick_mode="uniaxial"`.
+
+    The insulator weights of the slab depend on $r_{\mathrm{eff}}$, so the sum over its modes
+    is not the potential of $\sigma^2$. The slab therefore uses
+    $f_0(r_{\mathrm{eff}}) = f_0^{\mathrm{sum}}(1) + \frac{M}{2} \int_1^{r_{\mathrm{eff}}} \sigma^2(u)\,du$,
+    which satisfies $\partial f_0/\partial r_{\mathrm{eff}} = \frac{M}{2}\sigma^2$ and tends to the bulk
+    $f_0$ as $d \to \infty$. The result is differentiable in all arguments.
     """
-    r_arr = jnp.asarray(r_eff, dtype=params.r.dtype)
-    P0_arr = jnp.asarray(P0, dtype=params.r.dtype)
-    T_arr = jnp.asarray(T, dtype=params.r.dtype)
+    r_eff, P0, T, L_cavity = _as_parameters(params, r_eff, P0, T, L_cavity)
     if L_cavity is None:
-        f0, sigma2 = _bulk_f0_and_sigma2(params, r_arr, T_arr)
+        f0, variance = _bulk_sums(params, r_eff, T)
     else:
-        f0, sigma2 = _cavity_f0_consistent(
-            params, r_arr, T_arr, jnp.asarray(L_cavity, dtype=params.r.dtype)
-        )
+        variance = _slab_sums(params, r_eff, T, L_cavity)[1]
+        f0 = _slab_sums(params, jnp.ones_like(r_eff), T, L_cavity)[0]
+        f0 += 0.5 * params.mass * _slab_variance_integral(r_eff, params, T, L_cavity)
 
-    P2 = P0_arr * P0_arr
     if params.wick_mode == "spherical":
-        u_term = params.U * (P2 + sigma2) ** 2
+        quartic = (P0**2 + variance) ** 2
     elif params.wick_mode == "uniaxial":
-        u_term = params.U * (P2 * P2 + 6.0 * P2 * sigma2 + 3.0 * sigma2 * sigma2)
+        quartic = P0**4 + 6.0 * P0**2 * variance + 3.0 * variance**2
     else:
-        raise ValueError(
-            f"Unknown wick_mode {params.wick_mode!r}; expected 'spherical' or 'uniaxial'."
-        )
-
-    return f0 + 0.5 * params.mass * (params.r - r_arr) * sigma2 + 0.5 * params.mass * params.r * P2 + u_term
+        raise ValueError(f"Unknown wick_mode {params.wick_mode!r}; expected 'spherical' or 'uniaxial'.")
+    quadratic = 0.5 * params.mass * ((params.r - r_eff) * variance + params.r * P0**2)
+    return f0 + quadratic + params.U * quartic
 
 
+@jax.jit
 def solve_ferroelectric_self_consistent(
     params: FerroelectricParams,
     T: jax.Array | float,
@@ -1288,128 +985,104 @@ def solve_ferroelectric_self_consistent(
     r"""Solve the finite-$T$ self-consistent Gaussian variational equations for PE and FE branches.
 
     Solves both the paraelectric ($P_0 = 0$) and ferroelectric ($P_0 > 0$)
-    stationarity conditions using ``gaussianx.solvers.bracketed``, compares
+    stationarity conditions using `gaussianx.solvers.bracketed`, compares
     $f_v(P_0 = 0)$ against $f_v(P_0 > 0)$ to select the global thermodynamic
-    minimum, and evaluates the exact ``jax.grad`` stationarity residual.
+    minimum, and evaluates the stationarity residual with `jax.grad`.
     """
-    T_arr = jnp.asarray(T, dtype=params.r.dtype)
-    L_arr = None if L_cavity is None else jnp.asarray(L_cavity, dtype=params.r.dtype)
-    r_min = jnp.asarray(r_eff_min, dtype=params.r.dtype)
-    r_max = jnp.asarray(r_eff_max, dtype=params.r.dtype)
+    T, L_cavity, r_min, r_max = _as_parameters(params, T, L_cavity, r_eff_min, r_eff_max)
+    spherical = params.wick_mode == "spherical"
 
-    def sig_fn(re):
-        return fluctuation_variance(params, re, T_arr, L_arr)
+    def variance(r_eff):
+        return fluctuation_variance(params, r_eff, T, L_cavity)
 
-    def fv_fn(re, p0):
-        return variational_free_energy(params, re, p0, T_arr, L_arr)
+    def energy(r_eff, P0):
+        return variational_free_energy(params, r_eff, P0, T, L_cavity)
 
-    grad_fv = jax.grad(fv_fn, argnums=(0, 1))
+    # Paraelectric branch: r_eff = r + coupling * sigma^2(r_eff). The gap increases with r_eff,
+    # because sigma^2 decreases. A lower value of at most 0 keeps the unused root finite.
+    coupling = (4.0 if spherical else 12.0) * params.U / params.mass
 
-    # Wick coupling factor alpha in gap equation: r_eff = r + (2 * alpha * U / M) * sigma^2
-    alpha_pe = 2.0 if params.wick_mode == "spherical" else 6.0
+    def gap(r_eff):
+        return r_eff - params.r - coupling * variance(r_eff)
 
-    # 1. Paraelectric (P0 = 0) branch: g_pe(r_eff) = r_eff - r - (2*alpha_pe*U/M) * sigma^2(r_eff) = 0
-    # g_pe is strictly increasing in r_eff (since sigma^2 decreases with r_eff).
-    def g_pe(re):
-        return re - params.r - (2.0 * alpha_pe * params.U / params.mass) * sig_fn(re)
+    r_high = jnp.maximum(r_max, jnp.abs(params.r) + 50.0)
+    _, r_high, _ = solvers.expand_bracket(gap, r_min, r_high, direction="right", max_expansions=12)
+    lowest = gap(r_min)
+    r_root, _, _ = solvers.bracketed(gap, r_min, r_high, xtol=xtol, f_lower=jnp.minimum(lowest, 0.0))
+    r_pe = jnp.where(lowest < 0.0, r_root, r_min)
+    f_pe = energy(r_pe, 0.0)
 
-    g_lo = g_pe(r_min)
-    # Expand upper bracket if needed so g_pe(hi) > 0
-    hi_init = jnp.maximum(r_max, jnp.abs(params.r) + 50.0)
-    _, hi_pe, _ = solvers.expand_bracket(g_pe, r_min, hi_init, direction="right", max_expansions=12)
-    r_pe_root, _, _ = solvers.bracketed(g_pe, r_min, hi_pe, xtol=xtol, max_steps=100)
-    has_pe_interior = g_lo < 0.0
-    r_pe = jnp.where(has_pe_interior, r_pe_root, r_min)
-    zero = jnp.asarray(0.0, dtype=params.r.dtype)
-    f_pe = fv_fn(r_pe, zero)
-
-    # 2. Ferroelectric (P0 > 0) branch
-    if params.wick_mode == "spherical":
-        # Exact Goldstone/spherical FE solution exists iff g_pe(r_min) >= 0:
-        # r_eff = r_min -> 0+, P0^2 = -M*r/(4*U) - sigma^2(r_min) > 0
-        sig_0 = sig_fn(r_min)
-        p2_fe = (-params.mass * params.r) / jnp.maximum(4.0 * params.U, 1e-30) - sig_0
-        has_fe = (params.U > 0.0) & (p2_fe > 0.0)
-        p0_fe = jnp.sqrt(jnp.maximum(p2_fe, 0.0))
+    if spherical:
+        # The soft mode stays at r_eff -> 0+, and dF/dP0 = 0 gives P0^2 = -M r / (4 U) - sigma^2.
         r_fe = r_min
-        f_fe = jnp.where(has_fe, fv_fn(r_fe, p0_fe), jnp.inf)
+        P0_squared = -params.mass * params.r / jnp.maximum(4.0 * params.U, 1e-30) - variance(r_min)
+        exists = (params.U > 0.0) & (P0_squared > 0.0)
     else:
-        # Uniaxial HFB FE branch:
-        #   dF/dP0 = 0 (P0 > 0): M*r + 4*U*P0^2 + 12*U*sigma^2(r_eff) = 0
-        #   dF/dr_eff = 0:       r_eff = r + (12*U/M)*(P0^2 + sigma^2(r_eff))
-        # Eliminating P0^2 gives P0^2 = M*r_eff / (8*U) and the 1D equation:
-        #   h_fe(r_eff) = 0.5*r_eff + r + (12*U/M)*sigma^2(r_eff) = 0.
-        # h_fe has a minimum (spinodal) because 0.5*r_eff increases while sigma^2
-        # decreases. The ferroelectric minimum is the larger root, above the turning point.
-        def h_fe(re):
-            return 0.5 * re + params.r + (12.0 * params.U / params.mass) * sig_fn(re)
+        # dF/dP0 = 0 and dF/dr_eff = 0 give P0^2 = M r_eff / (8 U) and one equation for r_eff. The
+        # ferroelectric minimum is the larger of its two roots, above the turning point.
+        def condition(r_eff):
+            return 0.5 * r_eff + params.r + coupling * variance(r_eff)
 
-        # Find turning point minimizing h_fe(re) on [r_min, hi_fe] via golden-section search
-        hi_fe = jnp.maximum(r_max, 4.0 * jnp.abs(params.r) + 20.0)
-        r_turn, _, h_turn = solvers.minimum(h_fe, r_min, hi_fe, xtol=1e-9, max_steps=80)
-        r_turn = jnp.where(jnp.isfinite(r_turn), r_turn, r_min)
-        h_turn_val = h_fe(r_turn)
-        has_fe = (params.U > 0.0) & (h_turn_val < 0.0) & (h_fe(hi_fe) > 0.0)
-        r_fe_root, _, _ = solvers.bracketed(h_fe, r_turn, hi_fe, xtol=xtol, max_steps=100)
-        r_fe = jnp.where(has_fe, r_fe_root, r_min)
-        p0_fe = jnp.where(
-            has_fe,
-            jnp.sqrt(jnp.maximum(params.mass * r_fe / jnp.maximum(8.0 * params.U, 1e-30), 0.0)),
-            zero,
-        )
-        f_fe = jnp.where(has_fe, fv_fn(r_fe, p0_fe), jnp.inf)
+        r_high = jnp.maximum(r_max, 4.0 * jnp.abs(params.r) + 20.0)
+        r_turn, _, _ = solvers.minimum(condition, r_min, r_high, xtol=1e-9, max_steps=80)
+        lowest = condition(r_turn)
+        r_root, _, _ = solvers.bracketed(condition, r_turn, r_high, xtol=xtol, f_lower=jnp.minimum(lowest, 0.0))
+        exists = (params.U > 0.0) & (lowest < 0.0)
+        r_fe = jnp.where(exists, r_root, r_min)
+        P0_squared = params.mass * r_fe / jnp.maximum(8.0 * params.U, 1e-30)
+    P0_fe = jnp.where(exists, jnp.sqrt(jnp.where(exists, P0_squared, 1.0)), 0.0)
+    f_fe = jnp.where(exists, energy(r_fe, P0_fe), jnp.inf)
 
-    # Compare variational free energies F(P0 = 0) vs F(P0 > 0)
-    choose_fe = f_fe < f_pe
-    r_opt = jnp.where(choose_fe, r_fe, r_pe)
-    p0_opt = jnp.where(choose_fe, p0_fe, zero)
-    f_opt = jnp.where(choose_fe, f_fe, f_pe)
-    sig_opt = sig_fn(r_opt)
-
-    g_re, g_p0 = grad_fv(r_opt, p0_opt)
-    # In spherical FE phase r_opt is pinned at boundary r_min -> 0+, so check dF/dP0
-    res_re = jnp.where((params.wick_mode == "spherical") & choose_fe, zero, jnp.abs(g_re))
-    residual = jnp.maximum(res_re, jnp.abs(g_p0))
-
+    ordered = f_fe < f_pe
+    r_opt, P0_opt = jnp.where(ordered, r_fe, r_pe), jnp.where(ordered, P0_fe, 0.0)
+    slope_r, slope_P0 = jnp.abs(jnp.stack(jax.grad(energy, argnums=(0, 1))(r_opt, P0_opt)))
+    # The ordered spherical state lies on the boundary r_eff -> 0+, where dF/dr_eff need not vanish.
+    residual = jnp.where(ordered & spherical, slope_P0, jnp.maximum(slope_r, slope_P0))
     return CavityFerroelectricState(
-        omega_eff=jnp.sqrt(jnp.maximum(r_opt, 0.0)),
+        omega_eff=jnp.sqrt(r_opt),
         r_eff=r_opt,
-        P0=p0_opt,
-        free_energy=f_opt,
-        fluctuation=sig_opt,
+        P0=P0_opt,
+        free_energy=jnp.where(ordered, f_fe, f_pe),
+        fluctuation=variance(r_opt),
         free_energy_pe=f_pe,
         free_energy_fe=f_fe,
-        is_ferroelectric=choose_fe,
+        is_ferroelectric=ordered,
         residual=residual,
     )
 
 
-def _uniaxial_fe_pe_diff(
-    params: FerroelectricParams,
-    T_val: jax.Array,
-    L_arr: jax.Array | None,
-    r_eff_min: float,
-) -> jax.Array:
-    """Signed uniaxial FE - PE free-energy difference (negative in FE, +1 if no FE branch)."""
-    st = solve_ferroelectric_self_consistent(params, T_val, L_arr, r_eff_min=r_eff_min)
-    return jnp.where(
-        jnp.isfinite(st.free_energy_fe),
-        st.free_energy_fe - st.free_energy_pe,
-        jnp.asarray(1.0, dtype=params.r.dtype),
+def _order_criterion(params, T, L_cavity, r_eff_min):
+    r"""Function that is negative in the ferroelectric phase and positive in the paraelectric phase.
+
+    The continuous transition of the spherical mode softens at $r + (4U/M)\sigma^2(r_{\mathrm{eff}} \to 0^+) = 0$.
+    The first-order transition of the uniaxial mode compares the free energies of the two branches.
+    """
+    if params.wick_mode == "spherical":
+        return params.r + (4.0 * params.U / params.mass) * fluctuation_variance(params, r_eff_min, T, L_cavity)
+    state = solve_ferroelectric_self_consistent(params, T, L_cavity, r_eff_min=r_eff_min)
+    difference = state.free_energy_fe - state.free_energy_pe
+    return jnp.where(jnp.isfinite(difference), difference, 1.0)
+
+
+def _critical_root(criterion, lower, upper, direction, xtol):
+    lower, upper, _ = solvers.expand_bracket(criterion, lower, upper, direction=direction, max_expansions=10)
+    return solvers.bracketed(criterion, lower, upper, xtol=xtol, max_steps=80)[0]
+
+
+def _phase_point(params, T, L_cavity, r_eff_min, T_c):
+    """The point at the critical temperature `T_c`, with the state of `params` at the temperature `T`."""
+    return FerroelectricPhasePoint(
+        T_c=T_c,
+        r_c=params.r,
+        L_cavity=jnp.full_like(params.r, jnp.inf) if L_cavity is None else L_cavity,
+        g=params.g,
+        omega_p=params.omega_p,
+        state=solve_ferroelectric_self_consistent(params, T, L_cavity, r_eff_min=r_eff_min),
+        order=2 if params.wick_mode == "spherical" else 1,
     )
 
 
-def _solve_phase_boundary_root(
-    criterion, lo: jax.Array, hi: jax.Array, *, direction: str, xtol: float
-) -> jax.Array:
-    """Expand bracket in `direction` and locate the critical root via `solvers.bracketed`."""
-    b_lo, b_hi, _ = solvers.expand_bracket(
-        criterion, lo, hi, direction=direction, max_expansions=10
-    )
-    root, _, _ = solvers.bracketed(criterion, b_lo, b_hi, xtol=xtol, max_steps=80)
-    return root
-
-
+@jax.jit
 def find_critical_temperature(
     params: FerroelectricParams,
     L_cavity: jax.Array | float | None = None,
@@ -1419,44 +1092,21 @@ def find_critical_temperature(
     r_eff_min: float = 1e-9,
     xtol: float = 1e-9,
 ) -> FerroelectricPhasePoint:
-    r"""Locate the ferroelectric critical temperature $T_c(L_{\mathrm{cavity}}, g, \omega_p)$ via ``gaussianx.solvers.bracketed``.
+    r"""Locate the ferroelectric critical temperature $T_c(L_{\mathrm{cavity}}, g, \omega_p)$ via `gaussianx.solvers.bracketed`.
 
-    - For ``wick_mode="spherical"`` (continuous 2nd-order transition): solves
+    - For `wick_mode="spherical"` (continuous 2nd-order transition): solves
       $r + (4U/M)\sigma^2(r_{\mathrm{eff}}\to 0^+; T_c) = 0$.
-    - For ``wick_mode="uniaxial"`` (first-order HFB crossing): solves
+    - For `wick_mode="uniaxial"` (first-order HFB crossing): solves
       $f_v^{\mathrm{FE}}(T_c) - f_v^{\mathrm{PE}}(T_c) = 0$.
+
+    `T_c` is NaN if no transition lies above `T_min`.
     """
-    L_arr = None if L_cavity is None else jnp.asarray(L_cavity, dtype=params.r.dtype)
-    r_min = jnp.asarray(r_eff_min, dtype=params.r.dtype)
-
-    if params.wick_mode == "spherical":
-        def criterion(T_val):
-            return params.r + (4.0 * params.U / params.mass) * fluctuation_variance(
-                params, r_min, T_val, L_arr
-            )
-        order = 2
-    else:
-        def criterion(T_val):
-            return _uniaxial_fe_pe_diff(params, T_val, L_arr, r_eff_min)
-        order = 1
-
-    t_lo = jnp.asarray(T_min, dtype=params.r.dtype)
-    t_hi = jnp.asarray(T_max, dtype=params.r.dtype)
-    T_c = _solve_phase_boundary_root(criterion, t_lo, t_hi, direction="right", xtol=xtol)
-    st_c = solve_ferroelectric_self_consistent(
-        params, jnp.where(jnp.isfinite(T_c), T_c, t_lo), L_arr, r_eff_min=r_eff_min
-    )
-    return FerroelectricPhasePoint(
-        T_c=T_c,
-        r_c=params.r,
-        L_cavity=jnp.asarray(jnp.inf, dtype=params.r.dtype) if L_arr is None else L_arr,
-        g=params.g,
-        omega_p=params.omega_p,
-        state=st_c,
-        order=order,
-    )
+    L_cavity, T_min, T_max = _as_parameters(params, L_cavity, T_min, T_max)
+    T_c = _critical_root(lambda T: _order_criterion(params, T, L_cavity, r_eff_min), T_min, T_max, "right", xtol)
+    return _phase_point(params, jnp.where(jnp.isfinite(T_c), T_c, T_min), L_cavity, r_eff_min, T_c)
 
 
+@jax.jit
 def find_critical_tuning(
     params: FerroelectricParams,
     T: jax.Array | float = 1.0,
@@ -1466,53 +1116,28 @@ def find_critical_tuning(
 ) -> FerroelectricPhasePoint:
     r"""Compute the critical bare tuning parameter $r_c(d, \omega_p, U, T)$ at fixed temperature.
 
-    For ``wick_mode="spherical"``, $r_c$ is given directly by the exact
+    For `wick_mode="spherical"`, $r_c$ is given directly by the exact
     soft-mode condition $r_{\mathrm{eff}}^* \to r_{\mathrm{thr}}$:
 
     $$
     r_c = r_{\mathrm{thr}} - \frac{4 U}{M}\,\sigma^2(r_{\mathrm{thr}}; T, L_{\mathrm{cavity}}).
     $$
 
-    For ``wick_mode="uniaxial"``, locates $f_v^{\mathrm{FE}}(r_c) = f_v^{\mathrm{PE}}(r_c)$
-    via ``gaussianx.solvers.bracketed``.
+    For `wick_mode="uniaxial"`, locates $f_v^{\mathrm{FE}}(r_c) = f_v^{\mathrm{PE}}(r_c)$
+    via `gaussianx.solvers.bracketed`.
     """
-    T_arr = jnp.asarray(T, dtype=params.r.dtype)
-    L_arr = None if L_cavity is None else jnp.asarray(L_cavity, dtype=params.r.dtype)
-    r_thr = jnp.asarray(r_eff_threshold, dtype=params.r.dtype)
-
+    T, L_cavity = _as_parameters(params, T, L_cavity)
     if params.wick_mode == "spherical":
-        sig = fluctuation_variance(params, r_thr, T_arr, L_arr)
-        r_c = r_thr - (4.0 * params.U / params.mass) * sig
-        p_c = copy.replace(params, r=r_c)
-        st_c = solve_ferroelectric_self_consistent(p_c, T_arr, L_arr, r_eff_min=r_eff_threshold)
-        return FerroelectricPhasePoint(
-            T_c=T_arr,
-            r_c=r_c,
-            L_cavity=jnp.asarray(jnp.inf, dtype=params.r.dtype) if L_arr is None else L_arr,
-            g=params.g,
-            omega_p=params.omega_p,
-            state=st_c,
-            order=2,
-        )
-
-    def crit_r(r_val):
-        return _uniaxial_fe_pe_diff(copy.replace(params, r=r_val), T_arr, L_arr, r_eff_threshold)
-
-    sig_est = fluctuation_variance(params, jnp.maximum(r_thr, 1e-4), T_arr, L_arr)
-    r_hi = jnp.asarray(1.0, dtype=params.r.dtype)
-    r_lo = -jnp.maximum(30.0 * params.U * sig_est / params.mass, 10.0)
-    r_c = _solve_phase_boundary_root(crit_r, r_lo, r_hi, direction="left", xtol=1e-9)
-    p_c = copy.replace(params, r=r_c)
-    st_c = solve_ferroelectric_self_consistent(p_c, T_arr, L_arr, r_eff_min=r_eff_threshold)
-    return FerroelectricPhasePoint(
-        T_c=T_arr,
-        r_c=r_c,
-        L_cavity=jnp.asarray(jnp.inf, dtype=params.r.dtype) if L_arr is None else L_arr,
-        g=params.g,
-        omega_p=params.omega_p,
-        state=st_c,
-        order=1,
-    )
+        variance = fluctuation_variance(params, r_eff_threshold, T, L_cavity)
+        r_c = r_eff_threshold - (4.0 * params.U / params.mass) * variance
+    else:
+        variance = fluctuation_variance(params, jnp.maximum(r_eff_threshold, 1e-4), T, L_cavity)
+        r_low = -jnp.maximum(30.0 * params.U * variance / params.mass, 10.0)
+        r_c = _critical_root(
+            lambda r: _order_criterion(copy.replace(params, r=r), T, L_cavity, r_eff_threshold),
+            r_low, jnp.ones_like(r_low), "left", 1e-9,
+        )  # fmt: skip
+    return _phase_point(copy.replace(params, r=r_c), T, L_cavity, r_eff_threshold, T)
 
 
 __all__ = [

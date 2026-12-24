@@ -11,6 +11,7 @@ the list without duplicated work; `--summarize` reads the cached runs and writes
 
 import json
 import time
+from copy import replace
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,12 +23,13 @@ from scipy.signal import find_peaks
 from gaussianx.experiment import Config, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import spectra
+from gaussianx.vqs import SlaterKet
 
 OUT_DIR = Path(__file__).resolve().parent
 DATA_DIR = OUT_DIR / "data_2008"
 RUNS_DIR = OUT_DIR / "runs"
 OMEGA = np.linspace(-0.5, 4.0, 1126)  # omega t_F, relative to the ground-state frequency
-TOL, MAX_ITER = 1e-10, 4000  # ground-state solver tolerance and iteration cap
+SOLVER = {"tol": 1e-10, "max_steps": 4000}  # of every ground state of the 2008.02416 figures
 ETA = 0.008  # Lorentzian damping of A_omega in units of E_F; the paper does not state its window
 
 
@@ -65,7 +67,7 @@ class Cli(Config):
     sensitivity: bool = False
     """Re-solve the published-size Q = k_F ground state from perturbed and cold starts."""
     force: bool = False
-    """Recompute points that are already complete, e.g. after raising MAX_ITER."""
+    """Recompute points that are already complete."""
 
 
 def compute(p: Point, force: bool = False) -> Run:
@@ -74,18 +76,21 @@ def compute(p: Point, force: bool = False) -> Run:
         with jax.enable_x64():
             H0 = fp.FermiPolaron1D.ring(N=p.N, gamma=p.gamma, M=p.M, lam_mult=p.lam_mult)
             H = H0.with_Q(p.q_over_kF * H0.k_F)
-            sol0 = fp.solve_1d_polaron(H0, tol=TOL, max_iter=MAX_ITER)
-            sol = sol0 if p.q_over_kF == 0.0 else fp.solve_1d_polaron(H, X_init=sol0.X, tol=TOL, max_iter=MAX_ITER)
-            X_fs = H0.fermi_sea_orbitals()
+            at_rest = fp.ground_state(H0, **SOLVER).checked()
+            ground = at_rest
+            if p.q_over_kF != 0.0:
+                ground = fp.ground_state(H, at_rest.value, **SOLVER).checked()
+            sea = H0.fermi_sea()
             n_steps = round(p.T_tF / p.dt_tF)
-            ram = fp.evolve_1d_ramsey(H, X_fs, p.dt_tF * H0.t_F, n_steps, order=2, n_fp=6)
-            E_ref = float(H.with_g(0.0).energy_orbitals(X_fs))
+            ram = fp.evolve_ramsey(H, sea, p.dt_tF * H0.t_F, n_steps, order=2)
+            E_ref = float(replace(H, g=0.0).energy(sea))
+            residue = float(fp.residue(ground.value, sea))
         metrics = {
-            "residue": sol.residue,
-            "residual": sol.residual,
-            "iters": sol.iters,
-            "w_gs": (sol.energy - E_ref) / H0.E_F,
-            "w_pm": 1.0 - (sol.energy - sol0.energy) / H0.E_F,
+            "residue": residue,
+            "residual": ground.residual,
+            "iters": ground.steps,
+            "w_gs": (ground.objective - E_ref) / H0.E_F,
+            "w_pm": 1.0 - (ground.objective - at_rest.objective) / H0.E_F,
             "energy_drift": ram.energy_drift,
             "unitarity_error": ram.unitarity_error,
             "modes": H0.n_modes,
@@ -101,13 +106,19 @@ def sensitivity() -> None:
     with jax.enable_x64():
         H0 = fp.FermiPolaron1D.ring(N=TARGET.N, gamma=TARGET.gamma, M=TARGET.M, lam_mult=TARGET.lam_mult)
         H = H0.with_Q(H0.k_F)
-        X0 = fp.solve_1d_polaron(H0, tol=TOL, max_iter=MAX_ITER).X
-        noise = 1e-12 * jax.random.normal(jax.random.key(0), X0.shape, dtype=X0.dtype)
-        starts = {"warm": X0, "warm_perturbed": X0 + noise, "fermi_sea": None}
+        sea = H0.fermi_sea()
+        X = fp.ground_state(H0, **SOLVER).checked().value.orbitals
+        noise = 1e-12 * jax.random.normal(jax.random.key(0), X.shape, dtype=X.dtype)
+        starts = {"warm": SlaterKet(X), "warm_perturbed": SlaterKet(X + noise), "fermi_sea": sea}
         out = {}
-        for name, X in starts.items():
-            sol = fp.solve_1d_polaron(H, X_init=X, tol=TOL, max_iter=4 * MAX_ITER)  # a cold start needs more
-            out[name] = {"residue": sol.residue, "energy_over_EF": sol.energy / H0.E_F, "residual": sol.residual, "iters": sol.iters}
+        for name, start in starts.items():
+            ground = fp.ground_state(H, start, **SOLVER).checked()
+            out[name] = {
+                "residue": float(fp.residue(ground.value, sea)),
+                "energy_over_EF": ground.objective / H0.E_F,
+                "residual": ground.residual,
+                "iters": ground.steps,
+            }
     DATA_DIR.mkdir(exist_ok=True)
     path = DATA_DIR / "fig3_sensitivity.json"
     path.write_text(json.dumps(out, indent=1) + "\n")
@@ -165,9 +176,6 @@ def summarize() -> None:
         row = {"N": p.N, "Q_over_kF": p.q_over_kF, "dt_tF": p.dt_tF, "lambda_over_kF": p.lam_mult}
         row |= {k: tr.metrics[k] for k in ("residue", "residual", "w_gs", "energy_drift", "unitarity_error", "modes", "seconds")}
         row["abs_S_end"] = float(abs(tr.S[-1]))
-        # The Q = 0 solve that warm-starts Q = k_F is the Q = 0 point at the same N and cutoff.
-        if tr.metrics["residual"] > TOL or tr.metrics["iters"] >= MAX_ITER:
-            raise RuntimeError(f"{label(p)}: ground state not converged ({tr.metrics['residual']:.1e}, {tr.metrics['iters']} iterations)")
         if p.q_over_kF != 0.0:
             row["w_pm"] = tr.metrics["w_pm"]
         rows[label(p)] = row | tr.peaks()

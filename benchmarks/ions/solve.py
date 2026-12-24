@@ -172,9 +172,7 @@ def solve_batch(H, charts, *, gtol=1e-8, maxiter=20000) -> list[Solution]:
 
 
 def number_variance(state):
-    return float(
-        fermions.density_correlations(state.reference.fermions.Gamma_f)[1].sum()
-    )
+    return float(state.reference.fermions.number_variance())
 
 
 @jax.jit

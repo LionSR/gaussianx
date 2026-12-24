@@ -17,7 +17,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm
 
-from .tangent import qr_orthonormalize, symmetric_function
+from .tangent import eigh, qr_orthonormalize, symmetric_function
 
 
 def wirtinger_to_euc(x: Array, g: Array) -> Array:
@@ -430,6 +430,21 @@ class OrthogonalGroupManifold:
         return M @ cayley_unitary(K_so, alpha)
 
 
+def random_group_elements(group, key: Array, count: int, dim: int, *, scale: float | Array, dtype) -> Array:
+    r"""Return the identity and `count - 1` random elements $e^K$ of a matrix group, shape `(count, dim, dim)`.
+
+    The generators $K$ are normal random matrices projected on the Lie algebra of `group`
+    (`UnitaryGroupManifold`, `SymplecticGroupManifold` or `OrthogonalGroupManifold`) and scaled
+    to the Frobenius norm `scale`. They serve as starting points of a minimization near the identity.
+    """
+    if count < 1:
+        raise ValueError(f"count must be at least 1, got {count}.")
+    K = group.project_algebra(jax.random.normal(key, (count - 1, dim, dim), dtype))
+    norm = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
+    K = K * (jnp.asarray(scale, norm.dtype) / jnp.maximum(norm, 1.0e-12))
+    return jnp.concatenate((jnp.eye(dim, dtype=dtype)[None], expm(K)))
+
+
 def so_matrix_log(O: Array) -> Array:
     r"""Principal real skew-symmetric logarithm $\log(O) \in \mathfrak{so}(n)$ for $O \in \mathrm{SO}(n)$.
 
@@ -449,7 +464,7 @@ def so_matrix_log(O: Array) -> Array:
         return jnp.zeros_like(O_arr)
 
     C = 0.5 * (O_arr + O_arr.mT)
-    evals_c, V_c = jnp.linalg.eigh(C)
+    evals_c, V_c = eigh(C)
     D_v = V_c.mT @ O_arr @ V_c
     eye = jnp.broadcast_to(jnp.eye(n, dtype=dtype), O_arr.shape)
 
@@ -463,7 +478,7 @@ def so_matrix_log(O: Array) -> Array:
     D_reg = jnp.where(mask_reg, D_v, eye)
     Y_reg = jnp.linalg.solve((D_reg + eye).mT, (D_reg - eye).mT).mT
     Y_reg = 0.5 * (Y_reg - Y_reg.mT)
-    t_reg, U_reg = jnp.linalg.eigh(1j * Y_reg)
+    t_reg, U_reg = eigh(1j * Y_reg)
     theta_reg = 2.0 * jnp.arctan(t_reg)
     L_reg = jnp.real((-1j * U_reg * theta_reg[..., None, :]) @ U_reg.conj().mT)
     L_reg = 0.5 * (L_reg - L_reg.mT)
@@ -475,7 +490,7 @@ def so_matrix_log(O: Array) -> Array:
     Y_neg = 0.5 * (Y_neg - Y_neg.mT)
     shift = jnp.asarray(10.0, dtype=dtype) * is_reg.astype(dtype)
     H_neg = 1j * Y_neg + shift[..., :, None] * eye
-    t_neg, U_neg = jnp.linalg.eigh(H_neg)
+    t_neg, U_neg = eigh(H_neg)
 
     in_neg = t_neg < jnp.asarray(5.0, dtype=dtype)
     tol_t = jnp.asarray(1.0e-13 if dtype == jnp.float64 else 1.0e-5, dtype=dtype)
@@ -494,7 +509,7 @@ def so_matrix_log(O: Array) -> Array:
     if n_pairs > 0:
         P_neg1 = jnp.real((U_neg * is_exact_pi.astype(dtype)[..., None, :]) @ U_neg.conj().mT)
         P_neg1 = 0.5 * (P_neg1 + P_neg1.mT)
-        p_evals, Q = jnp.linalg.eigh(-P_neg1)
+        p_evals, Q = eigh(-P_neg1)
         in_pi = p_evals < jnp.asarray(-0.5, dtype=dtype)
         ev_idx = jnp.arange(0, 2 * n_pairs, 2)
         od_idx = ev_idx + 1
@@ -521,6 +536,7 @@ __all__ = [
     "polar_retract",
     "project_grassmann",
     "project_hfb_uv",
+    "random_group_elements",
     "retract_bloch",
     "retract_hfb_uv",
     "retract_orthonormal",

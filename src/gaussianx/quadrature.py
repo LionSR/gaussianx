@@ -388,21 +388,15 @@ def su2_spin_grid(
         )
     wb = 0.5 * (2.0 * float(S) + 1.0) * gl.weights * d_mk
 
-    if n_alpha == 1:
-        alphas = np.array([0.0], dtype=np.float64)
-        wa = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        ga = QuadratureGrid.uniform_midpoint(int(n_alpha), 0.0, 2.0 * math.pi)
-        alphas = ga.nodes
-        wa = (ga.weights / (2.0 * math.pi)) * np.exp(1j * float(M) * alphas)
+    def phase_average(n_nodes: int, projection: float) -> tuple[np.ndarray, np.ndarray]:
+        """Nodes and weights of the average of one azimuthal angle with the phase of `projection`."""
+        if n_nodes == 1:
+            return np.zeros(1), np.ones(1, dtype=np.complex128)
+        grid = QuadratureGrid.uniform_midpoint(int(n_nodes), 0.0, 2.0 * math.pi)
+        return grid.nodes, grid.weights / (2.0 * math.pi) * np.exp(1j * float(projection) * grid.nodes)
 
-    if n_gamma == 1:
-        gammas = np.array([0.0], dtype=np.float64)
-        wg = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        gg = QuadratureGrid.uniform_midpoint(int(n_gamma), 0.0, 2.0 * math.pi)
-        gammas = gg.nodes
-        wg = (gg.weights / (2.0 * math.pi)) * np.exp(1j * float(K) * gammas)
+    alphas, wa = phase_average(n_alpha, M)
+    gammas, wg = phase_average(n_gamma, K)
 
     # Build 2x2 SU(2) spin rotation matrices in (down, up) convention for all (alpha, beta, gamma) nodes
     a_g, b_g, g_g = np.meshgrid(alphas, betas, gammas, indexing="ij")

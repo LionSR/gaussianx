@@ -18,7 +18,7 @@ import numpy as np
 
 from gaussianx.experiment import Config, Run, run_cli, sweep
 from gaussianx.minimizers import minimize, projector_problem
-from gaussianx.models import kraus_hubbard as kh
+from gaussianx.models.kraus_hubbard import trapped_hubbard
 from gaussianx.vqs import FermionGaussian
 
 SHAPE = (10, 10)
@@ -118,9 +118,7 @@ def solve(base, ranks, trials, seed, width, tol, steps, *, dense=False):
 
 
 def compute(c: Shell, run: Run):
-    base, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u, V_trap=c.trap, pbc=c.trap == 0.0, shifted_interaction=False
-    )
+    base = trapped_hubbard(SHAPE, c.u, c.trap)
     ranks = c.first + 2 * jnp.arange(c.count)
     start = perf_counter()
     a = jax.device_get(

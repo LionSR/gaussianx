@@ -29,7 +29,8 @@ of the variational manifold (`Conditional.geometric_tensor`). `Conditional` comb
 `FermiGibbs` and `BoseGibbs` can take either role, so an electron-phonon state may sample
 the occupations and trace the phonons, or sample the phonon coordinates and trace the
 electrons. `Amplitude` is a pure control, `SlaterTarget` a pure target of fixed particle
-number, `PairTarget` a paired one, and `Product` joins several registers in either role.
+number, `PairTarget` a paired one, `SqueezedTarget` a pure target of bosons whose displacement and squeezing depend
+on $x$, and `Product` joins several registers in either role.
 `Transformed` applies a normalizing flow to a register of coordinates or angles. It is a
 control, or a complete state by itself: a bosonic non-Gaussian state, pure or thermal. Entries of $x$ on which no
 operator acts are hidden variables: summing over them makes a pure control mixed, but
@@ -73,6 +74,7 @@ __all__ = [
     "PairTarget",
     "Product",
     "SlaterTarget",
+    "SqueezedTarget",
     "Transformed",
     "UniformAngles",
     "is_pure",
@@ -395,6 +397,61 @@ class SlaterTarget:
     def transition(self, a: Array, b: Array) -> gw.FermionTransition:
         r"""Ordered products $\langle W_b|\cdots|W_a\rangle$."""
         return gw.orbitals(a, b.conj().T @ a, b.conj().T)
+
+    def entropy(self) -> Array:
+        """Zero for a pure register."""
+        return jnp.zeros(())
+
+
+@_state
+class SqueezedTarget:
+    r"""Bosons in a displaced and squeezed state whose mean and squeezing depend on the control.
+
+    $D(x)$ has the parameters `(mean, root)`: the state has the real wavefunction
+    $\varphi(q)\propto\exp[-\frac14(q-d)^TLL^T(q-d)]$ with the mean $d$ and an invertible matrix $L$. The vacuum is
+    $d=0$, $L=1$, and $\Gamma_b=\mathrm{diag}((LL^T)^{-1},LL^T)$. A displacement linear in the occupations and a
+    constant $L$ give the polaron transformation of a squeezed state; any other map, for instance a neural network,
+    makes the state non-Gaussian beyond it.
+    """
+
+    @staticmethod
+    def log_amplitude(a: tuple, q: Array) -> Array:
+        r"""$\ln\varphi(q)$ at coordinates `q`, normalized."""
+        mean, root = a
+        norm = jnp.linalg.slogdet(root)[1] / 2 - len(mean) * jnp.log(2 * jnp.pi) / 4
+        return norm - jnp.sum((root.mT @ (q - mean)) ** 2) / 4
+
+    @staticmethod
+    def _between(a: tuple, b: tuple) -> tuple[Array, Array, Array, Array]:
+        """The two precision matrices, and the mean and covariance of the coordinates between the states."""
+        (da, La), (db, Lb) = a, b
+        A, B = La @ La.mT, Lb @ Lb.mT
+        covariance = jnp.linalg.inv((A + B) / 2)
+        return A, B, covariance @ (A @ da + B @ db) / 2, covariance
+
+    def log_overlap(self, a: tuple, b: tuple) -> Array:
+        r"""$\ln\langle\varphi_b|\varphi_a\rangle$, which is real and never vanishes."""
+        (da, La), (db, Lb) = a, b
+        A, B = La @ La.mT, Lb @ Lb.mT
+        root = jnp.linalg.cholesky((A + B) / 2)
+        # With M = (A + B) / 2 the exponent is -d^T A M^-1 B d / 8.
+        solve = partial(jax.scipy.linalg.solve_triangular, root, lower=True)
+        distance = solve(A @ (da - db)) @ solve(B @ (da - db)) / 8
+        logdet = (jnp.linalg.slogdet(La)[1] + jnp.linalg.slogdet(Lb)[1]) / 2
+        return logdet - jnp.sum(jnp.log(jnp.diagonal(root))) - distance
+
+    def moments(self, a: tuple, b: tuple) -> dict[str, Array]:
+        r"""Means and second moments of the quadratures between the two states, divided by their overlap."""
+        A, B, x, covariance = self._between(a, b)
+        pp = jnp.diagonal(B @ covariance @ A) - (A @ (x - a[0])) ** 2
+        return {"x": x, "xx": jnp.diagonal(covariance) + x**2, "pp": pp}
+
+    def transition(self, a: tuple, b: tuple) -> gw.BosonTransition:
+        r"""Ordered products $\langle\varphi_b|\cdots|\varphi_a\rangle$."""
+        A, B, x, covariance = self._between(a, b)
+        xp = 1j * (covariance @ A - jnp.eye(len(x)))
+        gamma = jnp.block([[covariance + 0j, xp], [xp.mT, B @ covariance @ A + 0j]])
+        return gw.BosonTransition(self.log_overlap(a, b), jnp.concatenate((x + 0j, 1j * A @ (x - a[0]))), gamma)
 
     def entropy(self) -> Array:
         """Zero for a pure register."""

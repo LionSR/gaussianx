@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..geometry.krylov import krylov_expm_multiply
-from .mpo_builder import _require_quimb
+from .mpo_builder import _normalized_mps, _require_quimb
 from .observables import extract_mpo_arrays, extract_mps_arrays
 
 # Discrete bond buckets avoid XLA recompilation thrashing as adaptive SVD ranks vary.
@@ -110,21 +110,21 @@ def _expm_h1_jit(L, W, R, c, tau, m_eff: int, imag_time: bool):
     )
 
 
-def _expm_padded(
+def _expm_local(
     L_np: np.ndarray,
     Ws_np: tuple[np.ndarray, ...],
     R_np: np.ndarray,
     tensor_np: np.ndarray,
     tau: float,
+    *,
     krylov_m: int,
     imag_time: bool,
 ) -> np.ndarray:
-    """Apply local 1-site or 2-site Krylov exponential via bucket-padded JAX kernel."""
+    """Apply the Krylov exponential on the one or two sites of `Ws_np` with a bucket-padded JAX kernel."""
     chi_L, *phys_dims, chi_R = tensor_np.shape
     pL, pR = _bond_pair_buckets(chi_L, chi_R)
     pD = _bucket(max(max(w.shape[0], w.shape[1]) for w in Ws_np), _MPO_BUCKETS)
-    m_eff = min(int(krylov_m), pL * int(np.prod(phys_dims)) * pR)
-    np_dtype = tensor_np.dtype
+    m_eff = min(krylov_m, pL * int(np.prod(phys_dims)) * pR)
     jit_fn = _expm_h1_jit if len(Ws_np) == 1 else _expm_h2_jit
     with jax.enable_x64():
         out = jit_fn(
@@ -137,34 +137,7 @@ def _expm_padded(
             imag_time,
         )
     slices = (slice(0, chi_L), *(slice(None) for _ in phys_dims), slice(0, chi_R))
-    return np.asarray(out[slices], dtype=np_dtype)
-
-
-def _expm_h2(
-    L_np: np.ndarray,
-    W1_np: np.ndarray,
-    W2_np: np.ndarray,
-    R_np: np.ndarray,
-    theta_np: np.ndarray,
-    tau: float,
-    krylov_m: int,
-    imag_time: bool,
-) -> np.ndarray:
-    """Apply local 2-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
-    return _expm_padded(L_np, (W1_np, W2_np), R_np, theta_np, tau, krylov_m, imag_time)
-
-
-def _expm_h1(
-    L_np: np.ndarray,
-    W_np: np.ndarray,
-    R_np: np.ndarray,
-    c_np: np.ndarray,
-    tau: float,
-    krylov_m: int,
-    imag_time: bool,
-) -> np.ndarray:
-    """Apply local 1-site real- or imaginary-time exponential via bucket-padded JAX Krylov."""
-    return _expm_padded(L_np, (W_np,), R_np, c_np, tau, krylov_m, imag_time)
+    return np.asarray(out[slices], dtype=tensor_np.dtype)
 
 
 def _advance_left_env(
@@ -200,7 +173,7 @@ def _svd_split_2site(
         ("l", "d1"),
         absorb=absorb,
         max_bond=int(max_bond),
-        cutoff=float(cutoff) * float(cutoff) if cutoff > 0.0 else 0.0,
+        cutoff=max(float(cutoff), 0.0) ** 2,
         cutoff_mode="rsum2",
         bond_ind="m",
     )
@@ -322,7 +295,6 @@ def tdvp2_step(
     max_bond: int = 128,
     cutoff: float = 1e-12,
     krylov_m: int = 20,
-    krylov_dim: int | None = None,
     imag_time: bool = False,
 ) -> Any:
     r"""Perform one symmetric 2-site TDVP step directly on a `quimb` MPS and MPO.
@@ -334,91 +306,47 @@ def tdvp2_step(
     followed by an `R -> L` half-step of $\mathrm{d}t / 2$. Supports arbitrary
     homogeneous or heterogeneous local physical dimensions without mutating inputs.
     """
-    qtn = _require_quimb()
     N = mps.L
     if H_mpo.L != N:
         raise ValueError(f"MPS ({N}) and MPO ({H_mpo.L}) length mismatch.")
 
-    m_krylov = int(krylov_m if krylov_dim is None else krylov_dim)
-    A_raw = extract_mps_arrays(mps, canonicalize_left_end=True, normalize=True)
-    W_raw = extract_mpo_arrays(H_mpo)
-
-    if imag_time:
-        use_cplx = any(np.iscomplexobj(a) for a in A_raw) or any(
-            np.iscomplexobj(w) for w in W_raw
-        )
-        np_dtype = np.complex128 if use_cplx else np.float64
-    else:
-        np_dtype = np.complex128
-
-    A = [a.astype(np_dtype, copy=True) for a in A_raw]
-    W = [w.astype(np_dtype, copy=False) for w in W_raw]
-
+    A = extract_mps_arrays(mps, normalize=True)
+    W = extract_mpo_arrays(H_mpo)
+    dtype = np.result_type(*A, *W, np.float64) if imag_time else np.complex128
+    A = [a.astype(dtype) for a in A]
+    W = [w.astype(dtype, copy=False) for w in W]
+    expm = partial(_expm_local, krylov_m=int(krylov_m), imag_time=imag_time)
+    edge = np.ones((1, 1, 1), dtype=dtype)
     if N == 1:
-        L0 = np.ones((1, 1, 1), dtype=np_dtype)
-        R0 = np.ones((1, 1, 1), dtype=np_dtype)
-        A0 = _expm_h1(L0, W[0], R0, A[0], float(dt), m_krylov, imag_time)
-        v0 = A0[0, :, 0]
-        nrm = float(np.linalg.norm(v0))
-        if nrm > 0.0:
-            v0 = v0 / nrm
-        return qtn.MatrixProductState([v0], shape="lrp")
+        A[0] = expm(edge, (W[0],), edge, A[0], float(dt))
 
+    # Environments of the center at site 0; R_envs[k] covers the sites k+1 .. N-1.
     tau = 0.5 * float(dt)
-
-    # Precompute right environments R_envs[k] covering sites k+1 .. N-1 (center starts at 0)
-    R_envs: list[np.ndarray] = [np.ones((1, 1, 1), dtype=np_dtype)] * N
+    L_envs, R_envs = [edge] * N, [edge] * N
     for k in range(N - 1, 0, -1):
         R_envs[k - 1] = _advance_right_env(R_envs[k], A[k], W[k])
-    L_envs: list[np.ndarray] = [np.ones((1, 1, 1), dtype=np_dtype)] * N
 
-    # 1. Left-to-right half-sweep (+tau on 2-site, -tau on interior 1-site)
+    def evolve_bond(i: int, absorb: str) -> None:
+        theta = np.einsum("lsa,atr->lstr", A[i], A[i + 1])
+        theta = expm(L_envs[i], (W[i], W[i + 1]), R_envs[i + 1], theta, tau)
+        A[i], A[i + 1] = _svd_split_2site(theta, absorb=absorb, max_bond=max_bond, cutoff=cutoff)
+
+    # Each half-sweep evolves two sites by +tau and the center on an interior site by -tau.
     for i in range(N - 1):
-        theta = np.einsum("lsa,atr->lstr", A[i], A[i + 1])
-        theta = _expm_h2(
-            L_envs[i], W[i], W[i + 1], R_envs[i + 1], theta, +tau, m_krylov, imag_time
-        )
-        A_new, B_new = _svd_split_2site(
-            theta, absorb="right", max_bond=max_bond, cutoff=cutoff
-        )
-        A[i] = A_new
-        L_envs[i + 1] = _advance_left_env(L_envs[i], A_new, W[i])
+        evolve_bond(i, "right")
+        L_envs[i + 1] = _advance_left_env(L_envs[i], A[i], W[i])
         if i < N - 2:
-            B_new = _expm_h1(
-                L_envs[i + 1], W[i + 1], R_envs[i + 1], B_new, -tau, m_krylov, imag_time
-            )
-        A[i + 1] = B_new
-
-    # 2. Right-to-left half-sweep (+tau on 2-site, -tau on interior 1-site)
-    for i in range(N - 2, -1, -1):
-        theta = np.einsum("lsa,atr->lstr", A[i], A[i + 1])
-        theta = _expm_h2(
-            L_envs[i], W[i], W[i + 1], R_envs[i + 1], theta, +tau, m_krylov, imag_time
-        )
-        A_new, B_new = _svd_split_2site(
-            theta, absorb="left", max_bond=max_bond, cutoff=cutoff
-        )
-        A[i + 1] = B_new
-        R_envs[i] = _advance_right_env(R_envs[i + 1], B_new, W[i + 1])
+            A[i + 1] = expm(L_envs[i + 1], (W[i + 1],), R_envs[i + 1], A[i + 1], -tau)
+    for i in reversed(range(N - 1)):
+        evolve_bond(i, "left")
+        R_envs[i] = _advance_right_env(R_envs[i + 1], A[i + 1], W[i + 1])
         if i > 0:
-            A_new = _expm_h1(
-                L_envs[i], W[i], R_envs[i], A_new, -tau, m_krylov, imag_time
-            )
-        A[i] = A_new
+            A[i] = expm(L_envs[i], (W[i],), R_envs[i], A[i], -tau)
 
-    # Normalize at orthogonality center 0 and wrap directly as quimb MatrixProductState
-    nrm0 = float(np.linalg.norm(A[0]))
-    if nrm0 > 0.0:
-        A[0] = A[0] / nrm0
-
-    q_arrays = [A[0][0].transpose(1, 0)]  # (chi_R, d_0) for shape='lrp'
-    for k in range(1, N - 1):
-        q_arrays.append(A[k].transpose(0, 2, 1))  # (chi_L, chi_R, d_k) for shape='lrp'
-    q_arrays.append(A[N - 1][:, :, 0])  # (chi_L, d_{N-1}) for shape='lrp'
-
-    out = qtn.MatrixProductState(q_arrays, shape="lrp")
-    out.canonicalize(0, inplace=True)
-    return out
+    cores = [a.transpose(0, 2, 1) for a in A]
+    cores[0] = cores[0][0]
+    cores[-1] = cores[-1][..., 0, :]
+    return _normalized_mps(cores)
 
 
 __all__ = ["tdvp2_step"]

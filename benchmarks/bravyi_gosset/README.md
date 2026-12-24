@@ -4,8 +4,8 @@ Comparison with S. Bravyi and D. Gosset, *Complexity of quantum impurity problem
 
 ## Library code
 
-- `gaussianx.observable.non_gaussianity`: `bath_natural_orbitals` (active bath orbitals and the truncation bound of Corollary 1), `majorana_bath_excitation_spectrum` (covariance eigenvalues of Theorem 2) and `fock_non_gaussianity_diagnostics`.
-- `gaussianx.models.impurity_rank`: the Zolotarev approximation of the square root (`zolotarev_sqrt_params`, `zolotarev_sqrt_eval`, `zolotarev_sqrt_error`, `newman_sqrt_eval`), the Majorana chain with a two-mode impurity (`critical_majorana_impurity_hamiltonian`, `critical_majorana_free_hfb_ket`) and the Anderson chain (`siam_chain_hamiltonian`).
+- `gaussianx.observable.non_gaussianity`: `bath_natural_orbitals` (orbitals of the bath, their occupations and the truncation bound from the proof of Corollary 1), `majorana_bath_excitation_spectrum` (covariance eigenvalues of Theorem 2) and `fock_non_gaussianity_diagnostics`.
+- `gaussianx.models.impurity_rank`: the Zolotarev approximation of the square root (`zolotarev_sqrt`, `zolotarev_error_bound`) and Newman's (`newman_sqrt`), the Majorana chain with a two-mode impurity (`critical_majorana_impurity_hamiltonian`, `critical_majorana_free_hfb_ket`), the Anderson chain (`siam_chain_hamiltonian`) and its energy with few orbitals of the bath (`compressed_impurity_fock_energy`).
 - The energies come from `gaussianx.vqs.GaussianSum` states optimized with `gaussianx.minimizers.minimize_gaussian_sum`.
 
 ## Run

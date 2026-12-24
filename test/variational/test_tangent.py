@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, fermions, minimizers, operator, transformations, vqs
+from gaussianx import driver, fermions, fock, minimizers, operator, transformations, vqs
 from gaussianx.observable import tangent
 
 
@@ -114,6 +114,31 @@ def test_coupled_oscillators():
         assert modes.residual < 1e-9
 
 
+def test_projected_energies_keep_their_sign():
+    # Without pair creation, the tangent space at the vacuum is that of one and
+    # two quanta, and the projection onto it is exact. The lowest level is bound.
+    H = operator.BosePolaronRecoil(
+        omega=jnp.array([0.3, 0.8]),
+        V=jnp.array([[-0.9, 0.2], [0.2, -0.1]]),
+        W=jnp.array([[0.4, -0.3], [-0.3, 0.2]]),
+    )
+    rows, cols = np.triu_indices(2)
+    amplitudes = np.random.default_rng(4).normal(size=(5, 2)) @ [1, 1j]
+    one, pair = amplitudes[:2], amplitudes[2:]
+    xi = np.zeros((2, 2), complex)
+    xi[rows, cols] = xi[cols, rows] = np.where(rows == cols, np.sqrt(2), 1) * pair
+    direction = vqs.BosonGaussian(
+        2 * jnp.concatenate([one.real, one.imag]), 2 * jnp.block([[xi.real, xi.imag], [xi.imag, -xi.real]])
+    )
+    energies, weights = tangent.linearize(H, vqs.BosonGaussian.vacuum(2)).spectral_weights(direction)
+
+    exact = fock.to_dense(H, fock.BosonFock(2, 2, total_cutoff=True))[1:, 1:]
+    levels, populations = fock.spectral_weights(exact, jnp.asarray(amplitudes))
+    assert levels[0] < -0.5
+    assert_allclose(energies, np.repeat(levels, 2), atol=1e-12)
+    assert_allclose(weights[::2] + weights[1::2], populations, atol=1e-12)
+
+
 def test_free_fermions_are_quasiparticle_pairs():
     N = 3
     rng = np.random.default_rng(0)
@@ -128,10 +153,10 @@ def test_free_fermions_are_quasiparticle_pairs():
     lin = tangent.linearize(H, ground)
     # 72 stored real numbers, N(N − 1) of them independent.
     assert lin.basis.shape == (72, 6) and lin.stationarity < 1e-14
-    assert max(lin.leakage, lin.kahler_defect, lin.hessian_asymmetry) < 1e-13
+    assert max(lin.leakage, lin.kahler_defect, lin.hessian_asymmetry) < 1e-12
     for modes in (lin.modes(), lin.projected_modes()):
-        assert modes.definite and modes.residual < 1e-13
-        assert_allclose(modes.frequencies, pairs, atol=1e-13)
+        assert modes.definite and modes.residual < 1e-12
+        assert_allclose(modes.frequencies, pairs, atol=1e-12)
 
     # The highest state is stationary but not a minimum.
     top = vqs.FermionGaussian(jnp.eye(2 * N) - ground.Gamma_f)

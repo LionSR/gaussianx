@@ -39,7 +39,7 @@ from jax import Array
 
 from gaussianx import driver, fock, minimizers, operator, plotting, vqs
 from gaussianx.geometry import TangentGeometry, kahler_defect, project_flow
-from gaussianx.observable import response, tangent
+from gaussianx.observable import response, spectra, tangent
 
 from fig4_principles import Ex20State
 
@@ -386,8 +386,7 @@ def compute_linear_response_crosscheck(
         n_k, lambda s, _H, _s0: (s.bosons.Delta_R[0] - lin.state.bosons.Delta_R[0]) / eps_kick
     )
     ts = jnp.arange(n_k + 1, dtype=jnp.float64) * dt_kick
-    trap_w = jnp.ones_like(ts).at[0].set(0.5).at[-1].set(0.5) * dt_kick
-    chi_kick = jnp.exp(1j * jnp.outer(z_grid, ts)) @ (r_t * trap_w)
+    chi_kick = spectra.transform(r_t, ts, w_grid, eta=eta)
 
     err_kick_abs = float(jnp.max(jnp.abs(chi_lin - chi_kick)))
     err_kick_rel = err_kick_abs / float(jnp.max(jnp.abs(chi_lin)))

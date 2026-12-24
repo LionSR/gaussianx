@@ -31,6 +31,7 @@ from jax import Array
 from jax.scipy.linalg import expm, solve_triangular
 
 from ..geometry.manifolds import symplectic_inverse
+from ..geometry.tangent import eigh
 from . import _batch, bosons, fermions, overlap, pfaffian
 
 # ---------------------------------------------------------------------------
@@ -90,9 +91,15 @@ def _majorana_generator_from_bdg(H_bdg: Array) -> Array:
 
 
 def complement_sites(n_modes: int, sites: tuple[int, ...] | list[int] | Array) -> tuple[int, ...]:
-    r"""Return sorted complementary 0-based mode indices in $\{0, \dots, n_{\mathrm{modes}} - 1\}$."""
+    r"""Return sorted complementary 0-based mode indices in $\{0, \dots, n_{\mathrm{modes}} - 1\}$.
+
+    Raises `ValueError` if an entry of `sites` is repeated or outside of this range.
+    """
     chosen = {int(i) for i in sites}
-    return tuple(i for i in range(n_modes) if i not in chosen)
+    others = tuple(i for i in range(n_modes) if i not in chosen)
+    if len(sites) + len(others) != n_modes:
+        raise ValueError(f"sites must be distinct and in range({n_modes}), got {sites}.")
+    return others
 
 
 def restrict_covariance(Gamma: Array, sites: tuple[int, ...] | list[int] | Array) -> Array:
@@ -165,7 +172,7 @@ def majorana_schur_decomposition(
     """
     G = 0.5 * (Gamma_m - Gamma_m.T)
     n = G.shape[-1] // 2
-    evals, evecs = jnp.linalg.eigh(1j * G)
+    evals, evecs = eigh(1j * G)
     lam = jnp.maximum(evals[n:], 0.0)
     U = evecs[:, n:]
 
@@ -179,7 +186,7 @@ def majorana_schur_decomposition(
     b_nz = jnp.where(nz_mask[None, :], b_raw, 0.0)
     P_nz = a_nz @ a_nz.T + b_nz @ b_nz.T
     P_nz = 0.5 * (P_nz + P_nz.T)
-    _, V_null = jnp.linalg.eigh(P_nz)
+    _, V_null = eigh(P_nz)
     # First 2*n0 columns of V_null span ker(G); pair them into (a_0, b_0).
     a_null = V_null[:, 0 : 2 * n : 2]
     b_null = V_null[:, 1 : 2 * n : 2]
@@ -226,25 +233,15 @@ def boson_schmidt_spectrum(Gamma_A: Array) -> BosonSchmidtSpectrum:
     (equivalently $q_k > 0$, $r_k > 0$) on $A$ and $B$ agree identically, as do
     `von_neumann_entropy` and `renyi2_entropy`.
     """
-    nu_asc = bosons.symplectic_eigenvalues(Gamma_A)
-    tol = Gamma_A.shape[-1] * jnp.finfo(nu_asc.dtype).eps
-    nu_clamped = jnp.where((nu_asc < 1.0) & (nu_asc >= 1.0 - tol), 1.0, nu_asc)
-    nu = nu_clamped[..., ::-1]  # descending: entangled modes first, pure nu=1 trailing
-
-    occ = jnp.maximum(0.5 * (nu - 1.0), 0.0)
-    q = jnp.maximum((nu - 1.0) / (nu + 1.0), 0.0)
-    nu_ge1 = jnp.maximum(nu, 1.0)
-    r = 0.5 * jnp.arccosh(nu_ge1)
-
-    s1 = jnp.sum(bosons.mode_entropy_from_nu(nu_ge1, tol=tol), axis=-1)
-    s2 = jnp.sum(jnp.log(nu_ge1), axis=-1)
+    # Entangled modes first, pure modes with nu = 1 last.
+    nu = jnp.maximum(bosons.symplectic_eigenvalues(Gamma_A)[..., ::-1], 1.0)
     return BosonSchmidtSpectrum(
         symplectic_eigenvalues=nu,
-        squeezing_parameters=r,
-        entanglement_weights=q,
-        occupations=occ,
-        von_neumann_entropy=s1,
-        renyi2_entropy=s2,
+        squeezing_parameters=0.5 * jnp.arccosh(nu),
+        entanglement_weights=(nu - 1.0) / (nu + 1.0),
+        occupations=0.5 * (nu - 1.0),
+        von_neumann_entropy=bosons.entropy(Gamma_A),
+        renyi2_entropy=-bosons.log_purity(Gamma_A),
     )
 
 
@@ -255,23 +252,15 @@ def fermion_schmidt_spectrum(Gamma_A: Array) -> FermionSchmidtSpectrum:
     `(..., 2*N_A, 2*N_A)`. For a pure bipartition $A \cup B$, the nontrivial entanglement
     weights $p_k \in (0, \tfrac{1}{2}]$ and entropies $S_1, S_2$ agree identically on $A$ and $B$.
     """
-    G_herm = 0.5 * (Gamma_A + Gamma_A.conj().mT)
-    evals = jnp.linalg.eigvalsh(G_herm)
-    tol = Gamma_A.shape[-1] * jnp.finfo(evals.dtype).eps
-    evals = jnp.where((evals < 0.0) & (evals >= -tol), 0.0, evals)
-    evals = jnp.where((evals > 1.0) & (evals <= 1.0 + tol), 1.0, evals)
-
+    evals = jnp.clip(jnp.linalg.eigvalsh(0.5 * (Gamma_A + Gamma_A.conj().mT)), 0.0, 1.0)
     n = Gamma_A.shape[-1] // 2
     # Lower half lies in [0, 1/2] (ascending); reverse so largest entanglement p_k comes first.
-    p = jnp.clip(evals[..., :n][..., ::-1], 0.0, 0.5)
-    mu = jnp.clip(1.0 - 2.0 * p, 0.0, 1.0)
-    r = jnp.arcsin(jnp.sqrt(p))
-
+    p = jnp.minimum(evals[..., :n][..., ::-1], 0.5)
     return FermionSchmidtSpectrum(
         nambu_eigenvalues=evals,
         mode_entanglement=p,
-        kahler_eigenvalues=mu,
-        entanglement_angles=r,
+        kahler_eigenvalues=1.0 - 2.0 * p,
+        entanglement_angles=jnp.arcsin(jnp.sqrt(p)),
         von_neumann_entropy=fermions.entropy(Gamma_A),
         renyi2_entropy=-fermions.log_purity(Gamma_A),
     )
@@ -506,12 +495,11 @@ def _continuous_logdet_rhp(X: Array) -> Array:
     W = solve_triangular(L, S, lower=True)
     C = solve_triangular(L, W.conj().mT, lower=True)
     C = 0.5 * (C + C.conj().mT)
-    # Shift by I to avoid GPU all-zero eigvalsh NaN bug (same guard as overlap._continuous_logdet).
-    shifted = jnp.linalg.eigvalsh(jnp.eye(C.shape[-1], dtype=C.dtype) + C)
     logdet_H = 2.0 * jnp.sum(
         jnp.log(jnp.real(jnp.diagonal(L, axis1=-2, axis2=-1))), axis=-1
     )
-    return logdet_H + jnp.sum(jnp.log(1.0 + 1j * (shifted - 1.0)), axis=-1)
+    # C = 0 exactly for a Hermitian X.
+    return logdet_H + jnp.sum(jnp.log(1.0 + 1j * eigh(C)[0]), axis=-1)
 
 
 @_continuous_logdet_rhp.defjvp

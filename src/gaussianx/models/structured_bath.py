@@ -1471,7 +1471,7 @@ def _strang_trajectory_2d(
             c_e = phase_e_half * c_e
             psi_r = jnp.fft.ifft2(phase_b_half * psi_k)
             a_loc = psi_r[pos_x, pos_y]
-            psi_r = psi_r.at[pos_x, pos_y].set(s_rot * c_e + c_rot * a_loc)
+            psi_r = psi_r.at[pos_x, pos_y].add(s_rot * c_e + (c_rot - 1) * a_loc)
             c_e = phase_e_half * (c_rot * c_e + s_rot * a_loc)
             return c_e, phase_b_half * jnp.fft.fft2(psi_r)
 

@@ -411,8 +411,9 @@ def _observable_block(Ua: Array, Ub_imgs: Array, weights: Array, bonds: tuple[Ar
 
     def _chunk(x):
         imgs_c, w_c = x
-        S, vals = transition.slater_quadratic_transition(Ua, imgs_c, lambda G: _wick(G, bonds))
-        return (w_c @ S, *(jnp.tensordot(w_c, v, axes=1) for v in vals))
+        tr = transition.slater_transition(Ua, imgs_c)
+        vals = transition.slater_wick(tr, lambda G: _wick(G, bonds), degree=2)
+        return (w_c @ tr.overlap, *(jnp.tensordot(w_c, v, axes=1) for v in vals))
 
     outs = jax.lax.map(_chunk, (imgs.reshape((n_chunks, cs, *imgs.shape[1:])), w.reshape((n_chunks, cs))))
     return tuple(jnp.sum(o, axis=0) for o in outs)
@@ -432,8 +433,8 @@ def fed_projected_observables(
 
     Sums the transition elements $\langle D^a | \hat{O} \hat{R}_q | D^b \rangle$ over determinant pairs
     $(a, b)$ and the images $q$ of `projector` (from `greedy_fed_hubbard`), and divides by the projected
-    norm once. Each element is division-free (`transition.slater_quadratic_transition`), so images with
-    vanishing overlap still contribute their matrix elements. `chunk_size` images are contracted at once.
+    norm once. Images with vanishing overlap contribute their matrix elements too
+    (`transition.slater_wick`). `chunk_size` images are contracted at once.
     """
     U_arr = jnp.asarray(orbitals, dtype=jnp.complex128)
     c_np = np.asarray(coeffs, dtype=np.complex128)

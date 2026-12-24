@@ -24,18 +24,17 @@ Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10
 
 from __future__ import annotations
 
+from copy import replace
 from typing import Literal
 
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import fock
-from copy import replace
 from ..gaussian import fermions, metaplectic
-from ..geometry.manifolds import UnitaryGroupManifold
+from ..geometry.manifolds import UnitaryGroupManifold, random_group_elements
 from ..minimizers import ManifoldProblem, minimize_multistart
 from ..observable import purification as pur
 from ..results import SolveResult
@@ -114,10 +113,7 @@ def klein_gordon_interval_covariance(
         n_sites, mass=mass, spacing=spacing, dtype=dtype
     )
     sites = tuple(range(n_A)) + tuple(range(n_A + distance, n_A + distance + n_B))
-    _, Gamma_ab = metaplectic.restrict_boson_covariance(
-        jnp.zeros((2 * n_sites,), dtype=dtype), Gamma_full, sites
-    )
-    return Gamma_ab
+    return metaplectic.restrict_covariance(Gamma_full, sites)
 
 
 # ---------------------------------------------------------------------------
@@ -258,30 +254,29 @@ def xy_interval_covariance(
 # ---------------------------------------------------------------------------
 
 
-def _fermionic_swap_ba_prime(dtype=jnp.complex128) -> Array:
-    r"""Build the exact graded fermionic mode-swap matrix $|n_A, n_B, n_{A'}, n_{B'}\rangle \mapsto (-1)^{n_B n_{A'}} |n_A, n_{A'}, n_B, n_{B'}\rangle$."""
-    sw = np.zeros((16, 16), dtype=np.complex128)
-    for idx in range(16):
-        n_a = (idx >> 3) & 1
-        n_b = (idx >> 2) & 1
-        n_ap = (idx >> 1) & 1
-        n_bp = idx & 1
-        new_idx = (n_a << 3) | (n_ap << 2) | (n_b << 1) | n_bp
-        sw[new_idx, idx] = -1.0 if (n_b and n_ap) else 1.0
-    return jnp.asarray(sw, dtype=dtype)
+@jax.jit(static_argnames=("mode", "n_restarts"))
+def _minimize_ket_entropy(ket: Array, mode: str, n_restarts: int, init_scale, tol, max_steps, seed) -> SolveResult:
+    r"""Minimize $S(\rho_{AA'})$ over unitaries on $A'B'$, for the amplitudes `ket[n_A, n_B, n_A', n_B']`."""
+    psi_mat = ket.reshape(4, 4)
+    real = psi_mat.real.dtype
+    # Two modes in the basis |00>, |01>, |10>, |11>: matrix elements between equal parities.
+    parity = jnp.array([0, 1, 1, 0])
+    same_parity = (parity[:, None] == parity).astype(real)
+    # Exchanging B and A' costs a sign if both are occupied, except for qubits.
+    exchange = jnp.array([[1, 1], [1, 1 if mode == "full_u4_qubit" else -1]], dtype=real)
+    group = UnitaryGroupManifold(parity_mask=same_parity if mode == "parity_preserving" else None)
 
+    def entropy(U: Array) -> Array:
+        psi = (psi_mat @ U.T).reshape(2, 2, 2, 2) * exchange[:, :, None]  # modes A, B, A', B'
+        psi = psi.transpose(0, 2, 1, 3).reshape(4, 4)
+        rho = psi @ psi.conj().T
+        return fock.vn_entropy(rho * same_parity if mode == "full_u4_pinched" else rho)
 
-def _qubit_swap_ba_prime(dtype=jnp.complex128) -> Array:
-    r"""Build the ungraded tensor-product mode-swap $|n_A, n_B, n_{A'}, n_{B'}\rangle \mapsto |n_A, n_{A'}, n_B, n_{B'}\rangle$."""
-    sw = np.zeros((16, 16), dtype=np.complex128)
-    for idx in range(16):
-        n_a = (idx >> 3) & 1
-        n_b = (idx >> 2) & 1
-        n_ap = (idx >> 1) & 1
-        n_bp = idx & 1
-        new_idx = (n_a << 3) | (n_ap << 2) | (n_b << 1) | n_bp
-        sw[new_idx, idx] = 1.0
-    return jnp.asarray(sw, dtype=dtype)
+    starts = random_group_elements(
+        group, jax.random.PRNGKey(seed), n_restarts, 4, scale=init_scale, dtype=psi_mat.dtype
+    )
+    problem = ManifoldProblem.from_manifold(group, entropy)
+    return minimize_multistart(problem, starts, tol=tol, max_steps=max_steps)
 
 
 def exact_fermion_nongaussian_eop(
@@ -323,50 +318,13 @@ def exact_fermion_nongaussian_eop(
         raise ValueError(
             f"exact_fermion_nongaussian_eop requires 2-mode (4, 4) Gamma_m_AB, got {Gamma_m_AB.shape}."
         )
-    Gm_pure, _, _ = pur.fermion_canonical_purification(Gamma_m_AB, n_anc=2)
-    Gf_pure = fermions.nambu_covariance(Gm_pure)
-    space = fock.FermionFock(4)
-    psi0 = fock.state_vector(FermionGaussian(Gf_pure), space)
-    cdtype = psi0.dtype
-    rdtype = jnp.finfo(cdtype).dtype
-    psi_mat = psi0.reshape((4, 4))
-
-    # Parity-preserving mask on 2-mode Fock basis (0=|00>, 3=|11> even; 1=|01>, 2=|10> odd)
-    par_mask_np = np.zeros((4, 4), dtype=np.float64)
-    par_mask_np[np.ix_([0, 3], [0, 3])] = 1.0
-    par_mask_np[np.ix_([1, 2], [1, 2])] = 1.0
-    par_mask = jnp.asarray(par_mask_np, dtype=rdtype)
-
     if mode not in ("parity_preserving", "full_u4_pinched", "full_u4_qubit"):
         raise ValueError(
             f"Unknown mode {mode!r}; expected 'parity_preserving', 'full_u4_pinched', or 'full_u4_qubit'."
         )
-    swap = (_qubit_swap_ba_prime if mode == "full_u4_qubit" else _fermionic_swap_ba_prime)(cdtype)
-    manifold = UnitaryGroupManifold(parity_mask=par_mask if mode == "parity_preserving" else None)
-
-    def entropy(U: Array) -> Array:
-        psi = (swap @ (psi_mat @ U.T).reshape(16)).reshape(4, 4)
-        rho = psi @ psi.conj().T
-        return fock.vn_entropy(rho * par_mask if mode == "full_u4_pinched" else rho)
-
-    # Multi-start seeds on U(4) or U(2) (+) U(2) (first seed = identity)
-    key = jax.random.PRNGKey(seed)
-    kr, ki = jax.random.split(key)
-    eye4 = jnp.eye(4, dtype=cdtype)
-    if n_restarts <= 1:
-        U_starts = eye4[None, :, :]
-    else:
-        raw = jax.random.normal(kr, (n_restarts - 1, 4, 4), dtype=rdtype) + 1j * jax.random.normal(
-            ki, (n_restarts - 1, 4, 4), dtype=rdtype
-        )
-        K = jax.vmap(manifold.project_algebra)(raw)
-        norms = jnp.linalg.norm(K, axis=(-2, -1), keepdims=True)
-        K = K * (jnp.asarray(init_scale, dtype=rdtype) / jnp.maximum(norms, 1.0e-12))
-        Us = jax.vmap(expm)(K)
-        U_starts = jnp.concatenate((eye4[None, :, :], Us), axis=0)
-
-    problem = ManifoldProblem.from_manifold(manifold, entropy)
-    res = minimize_multistart(problem, U_starts, tol=tol, max_steps=max_steps)
+    Gm_pure, _, _ = pur.fermion_canonical_purification(Gamma_m_AB, n_anc=2)
+    ket = fock.state_vector(FermionGaussian(fermions.nambu_covariance(Gm_pure)), fock.FermionFock(4))
+    res = _minimize_ket_entropy(ket, mode, n_restarts, init_scale, tol, max_steps, seed)
     return replace(res, aux={"Gamma_pure": Gm_pure, "start_objectives": res.aux})
 
 

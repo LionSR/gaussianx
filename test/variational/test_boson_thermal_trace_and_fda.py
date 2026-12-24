@@ -668,13 +668,10 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
             )
 
 
-def test_free_bose_chemical_potential_bose_einstein_and_condensate_fraction():
-    """Verify ideal 3D Bose gas mu(T) across T_c (including T -> T_c^+), bose_einstein, and condensate fraction."""
+def test_free_bose_chemical_potential_and_bose_einstein():
+    """Verify ideal 3D Bose gas mu(T) across T_c (including T -> T_c^+) and bose_einstein."""
     assert boson_fda.chemical_potential_free_bose(0.5, tc=1.0) == 0.0
     assert boson_fda.chemical_potential_free_bose(1.0, tc=1.0) == 0.0
-    np.testing.assert_allclose(float(boson_fda.condensate_fraction_free_bose(0.0, tc=1.0)), 1.0)
-    np.testing.assert_allclose(float(boson_fda.condensate_fraction_free_bose(0.25, tc=1.0)), 1.0 - 0.125)
-    np.testing.assert_allclose(float(boson_fda.condensate_fraction_free_bose(1.5, tc=1.0)), 0.0)
 
     # Verify exact Li_{3/2}(exp(mu / T)) == zeta(3/2) * (T_c / T)^{3/2} from T = 1.000001 to T = 20.
     zeta_3_2 = float(zeta(1.5))

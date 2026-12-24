@@ -503,3 +503,38 @@ def test_gradient_of_a_pure_state_has_no_noise_in_an_eigenstate():
     H = local.Kinetic(jnp.array([0.7])), local.Diagonal(matter(0.0), hermitian=True)
     for leaf in jax.tree.leaves(energy_gradient(ground, H, x[3:4])[1]):
         np.testing.assert_allclose(leaf, 0, atol=1e-12)
+
+
+def test_squeezed_target_against_wavefunctions_on_a_grid():
+    """Overlap and ordered products of two displaced states with different squeezing matrices of two modes."""
+    rng = np.random.default_rng(8)
+    a, b = ((jnp.asarray(rng.normal(size=2)), jnp.asarray(np.eye(2) + 0.3 * rng.normal(size=(2, 2)))) for _ in range(2))
+    line = jnp.linspace(-14, 14, 281)
+    grid = jnp.stack(jnp.meshgrid(line, line, indexing="ij"), -1).reshape(-1, 2)
+    volume = (line[1] - line[0]) ** 2
+
+    def wave(params, q):
+        d, L = params
+        return jnp.sqrt(jnp.abs(jnp.linalg.det(L)) / (2 * jnp.pi)) * jnp.exp(-jnp.sum(((q - d) @ L) ** 2) / 4)
+
+    def act(row, params):
+        """(row . R) applied to the wavefunction, with p = -2i d/dx."""
+        value, slope = jax.vmap(jax.value_and_grad(wave, 1), (None, 0))(params, grid)
+        return grid @ row[:2] * value - 2j * slope @ row[2:]
+
+    ket, bra = (jax.vmap(wave, (None, 0))(v, grid) for v in (a, b))
+    target = cd.SqueezedTarget()
+    np.testing.assert_allclose(target.log_amplitude(a, grid[40000]), jnp.log(ket[40000]), rtol=1e-12)
+    overlap = volume * bra @ ket
+    np.testing.assert_allclose(jnp.exp(target.log_overlap(a, b)), overlap, rtol=1e-12)
+    np.testing.assert_allclose(target.log_overlap(a, a), 0, atol=1e-12)
+    rows = jnp.asarray(rng.normal(size=(2, 4)) + 1j * rng.normal(size=(2, 4)))
+    transition = target.transition(a, b)
+    one = volume * bra @ act(rows[0], a) / overlap
+    two = volume * act(rows[0].conj(), b).conj() @ act(rows[1], a) / overlap
+    np.testing.assert_allclose(transition.moments(rows[:1]), one, rtol=1e-10)
+    np.testing.assert_allclose(transition.moments(rows), two, rtol=1e-10)
+    unit = jnp.eye(4)
+    moments = target.moments(a, b)
+    squares = transition.moments(jnp.stack((unit, unit), 1))
+    np.testing.assert_allclose(jnp.concatenate((moments["xx"], moments["pp"])), squares, atol=1e-12)

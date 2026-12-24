@@ -5,8 +5,7 @@ Covers:
   2. Exact truncated multi-mode Fock-space ED check (`N_b = 2` spatial modes = 4 bosonic
      spin-modes x 1 spin-1/2 impurity, both parity sectors s = +/-1) for `energy` and
      App. C spin-conservation penalty.
-  3. Exact verification of `BosonicKondoHamiltonian.fields` vs both `jax.grad(H.energy)`
-     and `1905.09615` Eqs. (18)-(22) & App. C analytic formulas `< 1e-12`.
+  3. Gradient of the energy against `1905.09615` Eqs. (18)-(22) `< 1e-12`.
   4. Exact verification of `BosonKet` (`overlap.amplitude`) real-time return amplitude S(t)
      against `1905.09615` Eqs. (26)-(29) normal-ordered (theta(t), Xi(t)) Riccati ODE `< 1e-10`.
   5. Exact quadratic H_parallel return amplitude vs `mean_field_ramsey`, energy/purity
@@ -25,6 +24,12 @@ from gaussianx import fock
 from gaussianx.gaussian import bosons
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
+
+
+def _energy_and_fields(H, state):
+    """Energy, 2 dE/dDelta_R and 4 dE/dGamma_b of a Gaussian state."""
+    E, g = jax.value_and_grad(H.energy)(state)
+    return E, 2.0 * g.Delta_R, 2.0 * (g.Gamma_b + g.Gamma_b.T)
 
 
 def test_energy_and_fields_match_fock_space_and_published_equations():
@@ -129,33 +134,13 @@ def test_energy_and_fields_match_fock_space_and_published_equations():
                 hz=jnp.asarray(hz),
                 lam=jnp.asarray(lam),
                 sector_sign=s_val,
-                use_analytic_fields=True,
             )
-            H_bk_ad = bk.BosonicKondoHamiltonian(
-                eps=jnp.asarray(eps),
-                gx=jnp.asarray(gx),
-                gy=jnp.asarray(gy),
-                gz=jnp.asarray(gz),
-                hz=jnp.asarray(hz),
-                lam=jnp.asarray(lam),
-                sector_sign=s_val,
-                use_analytic_fields=False,
-            )
-
-            @jax.jit
-            def evaluate(H, H_ad, st):
-                return H.energy(st), H.magnetization(st), H.fields(st), H_ad.fields(st)
 
             # (i) Exact Fock space
-            E_bk, mz_bk, (h_d_an, h_b_an), (h_d_ad, h_b_ad) = evaluate(H_bk, H_bk_ad, st)
-            np.testing.assert_allclose(E_bk, E_ed, atol=1e-6)
-            np.testing.assert_allclose(mz_bk, mz_ed, atol=1e-6)
+            np.testing.assert_allclose(H_bk.energy(st), E_ed, atol=1e-6)
+            np.testing.assert_allclose(H_bk.magnetization(st), mz_ed, atol=1e-6)
 
-            # (ii) Analytic fields vs the gradient of the energy
-            np.testing.assert_allclose(h_d_an, h_d_ad, rtol=1e-13, atol=1e-13)
-            np.testing.assert_allclose(h_b_an, h_b_ad, rtol=1e-13, atol=1e-13)
-
-            # (iii) Direct cross-check vs literal 1905.09615 Eqs. (18)-(22) at lam=0
+            # (ii) Direct cross-check vs literal 1905.09615 Eqs. (18)-(22) at lam=0
             H_bk0 = bk.BosonicKondoHamiltonian(
                 eps=jnp.asarray(eps),
                 gx=jnp.asarray(gx),
@@ -165,7 +150,7 @@ def test_energy_and_fields_match_fock_space_and_published_equations():
                 lam=jnp.asarray(0.0),
                 sector_sign=s_val,
             )
-            h_d0, h_b0 = H_bk0.fields(st)
+            _, h_d0, h_b0 = _energy_and_fields(H_bk0, st)
             Sz_2nb = np.kron(np.diag([1.0, -1.0]), np.eye(nb))
             Lam = np.kron(np.eye(2), Sz_2nb)
             I4 = np.eye(4 * nb)
@@ -214,7 +199,7 @@ def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
 
         def rhs_paper(y):
             phi, Gam, theta, Xi = y
-            E_c, Hp, HG = H._analytic_energy_and_fields(BosonGaussian(phi, Gam))
+            E_c, Hp, HG = _energy_and_fields(H, BosonGaussian(phi, Gam))
             x, p = jnp.split(Hp, 2)
             dphi = jnp.concatenate([p, -x])
             dGam = bosons.real_time_rhs(Gam, HG)

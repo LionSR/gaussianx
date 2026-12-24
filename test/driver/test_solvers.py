@@ -82,6 +82,36 @@ def test_bracketed_failures():
         solvers.zero(lambda x: x + 1, 0.0, 1.0, xtol=1e-12)
 
 
+def test_bracketed_keeps_every_root_of_a_small_batch():
+    """XLA repeats a cheap function for each use of its value, and the copies can differ in sign at a root."""
+
+    def well(x, k):
+        return x * jnp.tan(x) - k * jnp.sqrt(4 - x * x)
+
+    def growth(x, k):
+        return x * jnp.exp(x) - k * (2 - x * x)
+
+    with jax.enable_x64():
+        k = jnp.linspace(0.3, 0.9, 480)
+        for fun in (well, growth):
+            solve = jax.jit(jax.vmap(lambda k: solvers.bracketed(fun, 0.01, 1.55, k)[0]))
+            for size in (4, 8, 10):
+                roots = jnp.concatenate([solve(batch) for batch in k.reshape(-1, size)])
+                assert_allclose(fun(roots, k), 0, atol=1e-12)
+
+
+def test_sign_changes_of_tiny_values():
+    with jax.enable_x64(False):
+
+        def tiny(x):
+            return 1e-20 * (x**3 - 0.3)
+
+        root = 0.3 ** (1 / 3)
+        assert_allclose(solvers.bracketed(tiny, 0.0, 2.0)[0], root, rtol=1e-6)
+        lower, upper, found = solvers.expand_bracket(tiny, 0.0, 0.1)
+        assert found and lower <= root <= upper
+
+
 def test_host_function_in_compiled_search():
     seen = []
 

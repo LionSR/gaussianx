@@ -220,7 +220,6 @@ def sample_slater_fock(
         )
 
     is_cplx = jnp.iscomplexobj(W)
-    zero_val = jnp.asarray(0.0, dtype=W.dtype)
     neg_one = jnp.asarray(-1.0, dtype=rdtype)
     tiny = jnp.asarray(jnp.finfo(rdtype).tiny, dtype=rdtype)
 
@@ -240,7 +239,8 @@ def sample_slater_fock(
 
             u = jax.random.uniform(subkey, dtype=rdtype)
             cdf = jnp.cumsum(probs)
-            cdf = cdf / jnp.maximum(cdf[-1], tiny)
+            # Equal to cdf[-1], with which XLA cannot compile a batch of 64 modes for an A100 (JAX 0.12.1).
+            cdf = cdf / jnp.maximum(jnp.max(cdf), tiny)
             cand = (cdf > u) & (~used)
             site = jnp.where(
                 jnp.any(cand),
@@ -254,9 +254,8 @@ def sample_slater_fock(
             u_vec = (v.conj() if is_cplx else v) * inv_norm
             proj = Q @ u_vec
             u_row = u_vec.conj() if is_cplx else u_vec
-            Q_next = Q - proj[:, None] * u_row[None, :]
-            Q_next = Q_next.at[site].set(zero_val)
             used_next = used.at[site].set(True)
+            Q_next = jnp.where(used_next[:, None], 0, Q - proj[:, None] * u_row[None, :])
             log_p_next = log_p + jnp.log(norm_sq)
             return (Q_next, used_next, log_p_next), site
 

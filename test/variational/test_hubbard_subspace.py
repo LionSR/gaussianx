@@ -148,7 +148,7 @@ def test_initial_slater_tangent_restores_signed_energy_square():
                               (seed,), (seed.imaginary_time_rhs(H),))
         Hx = ng.fock.compile_operator(H, space, mode="matvec").matvec(x)
         np.testing.assert_allclose(velocity, x*jnp.vdot(x, Hx)-Hx, rtol=0, atol=1e-13)
-        assert jnp.count_nonzero(velocity) == 20
+        assert jnp.count_nonzero(abs(velocity) > 1e-13) == 20
 
         lat = ng.lattice.PeriodicLattice.square(2, 2)
         H = ng.operator.Hubbard.triangular(lat, U=6.5, t_prime=0.)

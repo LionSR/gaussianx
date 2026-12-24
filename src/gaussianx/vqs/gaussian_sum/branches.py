@@ -1,8 +1,8 @@
 r"""Branch PyTree utilities shared by the Gaussian-superposition containers.
 
 Holds `BosonKet` phase normalization, stacking of single branches into a
-batched PyTree, the chunked and `lax.map` pairwise evaluators over branch
-pairs, and the bosonic moment extraction used by the overlap dispatch.
+batched PyTree, the evaluation over all branch pairs, and the bosonic moment
+extraction used by the overlap dispatch.
 """
 
 from __future__ import annotations
@@ -46,12 +46,14 @@ def _pair_indices(branches: Any, hermitian: bool) -> tuple[int, np.ndarray, np.n
 
 def _pair_matrices(flat: Any, m: int, ia: np.ndarray, ib: np.ndarray, hermitian: bool) -> Any:
     r"""Arrange per-pair results `(P, ...)` as `(M, M, ...)`, filling a Hermitian lower triangle by conjugation."""
+    if not hermitian:
+        return jax.tree.map(lambda x: x.reshape((m, m, *x.shape[1:])), flat)
+    pair = np.zeros((m, m), dtype=int)
+    pair[ib, ia] = pair[ia, ib] = np.arange(len(ia))
 
-    def place(arr):
-        if not hermitian:
-            return arr.reshape((m, m, *arr.shape[1:]))
-        full = jnp.zeros((m, m, *arr.shape[1:]), dtype=arr.dtype)
-        return full.at[ib, ia].set(arr.conj()).at[ia, ib].set(arr)
+    def place(x):
+        lower = np.tri(m, k=-1, dtype=bool).reshape((m, m) + (1,) * (x.ndim - 1))
+        return jnp.where(lower, x[pair].conj(), x[pair])
 
     return jax.tree.map(place, flat)
 
@@ -60,7 +62,7 @@ def pairwise_batched(
     fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False,
     active: Array | None = None,
 ):
-    r"""Evaluate batch-capable `fn(a_batch, b_batch)` over branch pairs without wrapping `lax.cond` in `vmap`.
+    r"""Evaluate `fn(a_batch, b_batch)`, which takes a leading batch axis, over all branch pairs.
 
     The bra of pair $(a, b)$ is `branches[a]` and the ket is `kets[b]` (default `branches`), so
     `kets` may carry extra axes such as symmetry images. With `hermitian=True` every output
@@ -114,33 +116,6 @@ def pairwise_batched(
 
     _, chunks = jax.lax.scan(_step, None, (ia_c, ib_c))
     flat = jax.tree.map(lambda arr: arr.reshape((n_chunks * cs, *arr.shape[2:]))[:total], chunks)
-    return _pair_matrices(flat, m, ia, ib, hermitian)
-
-
-def pairwise_map(
-    fn, branches: Any, *, kets: Any = None, chunk_size: int | None = None, hermitian: bool = False
-):
-    r"""Evaluate `fn(branch_a, ket_b)` over branch pairs via `vmap` or chunked `lax.map`.
-
-    The bra of pair $(a, b)$ is `branches[a]` and the ket is `kets[b]` (default `branches`).
-    With `hermitian=True` every output satisfies $X_{ba} = X_{ab}^*$, so only the pairs
-    $a \le b$ are evaluated.
-    """
-    if chunk_size is not None and int(chunk_size) < 1:
-        raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-    kets = branches if kets is None else kets
-    m, ia, ib = _pair_indices(branches, hermitian)
-
-    def _eval_pair(pair):
-        a = jax.tree.map(lambda x: x[pair[0]], branches)
-        b = jax.tree.map(lambda x: x[pair[1]], kets)
-        return fn(a, b)
-
-    pairs = (jnp.asarray(ia), jnp.asarray(ib))
-    if chunk_size is None:
-        flat = jax.vmap(_eval_pair)(pairs)
-    else:  # remat: reverse mode keeps one batch's residuals, not all of them
-        flat = jax.lax.map(jax.checkpoint(_eval_pair), pairs, batch_size=int(chunk_size))
     return _pair_matrices(flat, m, ia, ib, hermitian)
 
 

@@ -135,6 +135,12 @@ def _fermion_full_occupations_np(n_modes: int) -> np.ndarray:
 
 
 @lru_cache(maxsize=32)
+def _prefix_parity(n_before: int) -> np.ndarray:
+    r"""Return $(-1)^{\mathrm{popcount}(a)}$ for $a = 0, \dots, 2^{n_{\mathrm{before}}} - 1$ as NumPy array."""
+    return 1.0 - 2.0 * (np.bitwise_count(np.arange(1 << n_before)) & 1)
+
+
+@lru_cache(maxsize=32)
 def _fermion_fixed_k_tables(
     n_modes: int, n_particles: int
 ) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
@@ -390,6 +396,31 @@ class FermionFock:
         raise ValueError(
             f"Fock vacuum is not contained in particle sector n_particles={self.n_particles!r}."
         )
+
+    def to_full(self, psi: Array) -> Array:
+        r"""Return `psi` of shape `(..., dim)` as vectors of the full space `FermionFock(n_modes)`."""
+        if self.is_full:
+            return psi
+        with jax.ensure_compile_time_eval():
+            occupied = np.asarray(self.occupations, dtype=np.int64)
+        states = occupied @ (1 << np.arange(self.n_modes)[::-1])
+        return jnp.zeros((*psi.shape[:-1], 1 << self.n_modes), dtype=psi.dtype).at[..., states].add(psi)
+
+    def apply_c(self, psi: Array, m: int) -> Array:
+        r"""Return $c_m|\psi\rangle$ in $O(D)$ for `psi` of shape `(..., dim)` in the full space."""
+        return self._apply_ladder(psi, m, creates=False)
+
+    def apply_cd(self, psi: Array, m: int) -> Array:
+        r"""Return $c_m^\dagger|\psi\rangle$ in $O(D)$ for `psi` of shape `(..., dim)` in the full space."""
+        return self._apply_ladder(psi, m, creates=True)
+
+    def _apply_ladder(self, psi: Array, m: int, *, creates: bool) -> Array:
+        if not self.is_full:
+            raise ValueError("c_m changes the particle number: it acts in the full space, see to_full().")
+        x = psi.reshape(*psi.shape[:-1], 1 << m, 2, 1 << (self.n_modes - 1 - m))
+        moved = jnp.asarray(_prefix_parity(m), dtype=psi.dtype)[:, None] * x[..., 0 if creates else 1, :]
+        zero = jnp.zeros_like(moved)
+        return jnp.stack((zero, moved) if creates else (moved, zero), axis=-2).reshape(psi.shape)
 
     def fermion_ops(
         self,
@@ -652,7 +683,7 @@ class BosonFock:
         if self.total_cutoff:
             dim = self.dim
             for src, dst, val in self.raise_tables:
-                bd = jnp.zeros((dim, dim), dtype=dtype).at[dst, src].set(val.astype(dtype))
+                bd = jnp.zeros((dim, dim), dtype=dtype).at[dst, src].add(val.astype(dtype))
                 bd_list.append(bd)
                 b_list.append(bd.conj().T)
             return b_list, bd_list
