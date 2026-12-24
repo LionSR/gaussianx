@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-r"""Randomized multifrequency cooling of a fermion chain: arXiv:2606.20551v1, Figs. 4, 8, 9 and 10, and its scaling with N.
+r"""Randomized multifrequency cooling of a fermion chain: arXiv:2606.20551v1, Figs. 1, 4 and 8 to 10, and its scaling with N.
 
 Every cycle draws its time from $[0, 2t]$ and its frequency from $R$ equidistant values in
 $[\epsilon_m-\delta, \epsilon_M+\delta]$, independently of the other cycles. `mean_cycle` averages one
 cycle exactly, so its steady state is the mean over all random sequences. `draws` are single sequences,
-whose spread shows what one run of the protocol gives. The adiabatic, QAOA and variational results of the
-paper are not calculated.
+whose spread shows what one run of the protocol gives. The adiabatic, QAOA and optimized results of the
+paper are in `reproduce_2606_20551_circuits.py`.
 
 Run from the repository root::
 
@@ -63,7 +63,13 @@ def grid() -> dict[str, list[Curve]]:
     fig10 = tuple(float(10.0**x) for x in np.linspace(-9, -2 - 0.4375, 15))
     fig9 = tuple(float(10.0**x) for x in np.arange(-25, -9) / 5)
     return {
-        "4": [Curve(kind="optimum", theta=float(np.pi / n), N=100, window=0.4, kappas=fig4, seeds=0) for n in (3, 6, 8, 10)],
+        # Fig. 1, in the two phases of its panels.
+        "1": [Curve(kind="optimum", theta=float(theta), N=100, window=window_function(theta), kappas=tuple(float(x) for x in np.logspace(-7, -2, 21)), seeds=0)
+              for low, high in ((0.005, 0.22), (0.28, 0.5)) for theta in np.pi * np.linspace(low, high, 45)[::2]],
+        # The state cooled at pi/2 starts the realistic adiabatic protocol. The band is flat there, and the published
+        # energies follow the law for one frequency, which needs the narrow window of Fig. 10.
+        "4": [Curve(kind="optimum", theta=float(np.pi / n), N=100, window=window_function(np.pi / 2) if n == 2 else 0.4, kappas=fig4, seeds=0)
+              for n in (2, 3, 6, 8, 10)],
         "8": [Curve(kind="spacing", theta=eighth, N=20, t=t, g=1e-3, kappas=(1e-7,)) for t in (50.0, 200.0)],
         "9": [Curve(kind="noise", theta=eighth, N=20, t=t, g=g, kappas=fig9) for t in (10.0, 50.0, 100.0) for g in COUPLINGS],
         "10": [
@@ -103,19 +109,9 @@ def momenta(N: int) -> np.ndarray:
     return gc.half_momenta(N)[0]
 
 
-def total(theta, q, e, weight=1.0):
-    r"""Total relative energy of the modes.
-
-    The paper counts $k=0$ and $N/2$ in full, which is the default `weight`. They have no
-    partner, so `gc.half_momenta(N)[1] / 2` counts them half.
-    """
-    eps = np.asarray(gc.dispersion(theta, jnp.asarray(q)))
-    weight = weight * eps
-    return (np.asarray(e) * weight).sum(-1) / weight.sum()
-
-
-def relative(theta, q, Gamma):
-    return gc.energy(theta, q, Gamma) / gc.dispersion(theta, q) + 1
+def total(theta, q, e):
+    """Relative energy of the chain. The paper counts the modes $k=0$ and $N/2$ in full, although they have no partner."""
+    return np.asarray(gc.chain_energy(theta, q, np.ones(len(q)), np.asarray(e)))
 
 
 def padded(Deltas):
@@ -132,7 +128,7 @@ def mean_energies(theta, g, Deltas, weights, t, q, kappas):
     def one(kappa):
         cycles = jax.vmap(lambda Delta: gc.mean_cycle(theta, g, Delta[None], t, q, kappa))(Deltas)
         mean = jax.tree.map(lambda x: jnp.tensordot(weights, x, 1), cycles)
-        return relative(theta, q, mean.steady_state())
+        return gc.relative_energy(theta, q, mean.steady_state())
 
     return jax.vmap(one)(kappas)
 
@@ -150,7 +146,7 @@ def rate_energies(theta, g, Deltas, weights, t, q, kappas):
 @jax.jit
 def _sequences(theta, g, Deltas, q, kappas, times, order):
     def one(times, order, kappa):
-        return relative(theta, q, gc.cooling_channel(theta, g, Deltas, times, q, kappa, order).steady_state())
+        return gc.relative_energy(theta, q, gc.cooling_channel(theta, g, Deltas, times, q, kappa, order).steady_state())
 
     return jax.vmap(jax.vmap(one, (0, 0, None)), (None, None, 0))(times, order, kappas)
 
@@ -230,8 +226,8 @@ def energy_at_size(c: Curve):
     R = c.N // 5
     Deltas = np.asarray(gc.dispersion(c.theta, np.pi * np.arange(1, R + 1) / (R + 1)))
     q = np.array([np.pi / 4, np.pi / 2]) if c.kind == "pair" else momenta(c.N)
-    e = np.asarray(relative(c.theta, jnp.asarray(q), chunked_cycle(c.theta, c.g, Deltas, c.t, q).steady_state()))
-    return {"x": np.array([c.N]), "mean": e if c.kind == "pair" else np.array([total(c.theta, q, e, weight=gc.half_momenta(c.N)[1] / 2)])}
+    e = np.asarray(gc.relative_energy(c.theta, jnp.asarray(q), chunked_cycle(c.theta, c.g, Deltas, c.t, q).steady_state()))
+    return {"x": np.array([c.N]), "mean": e if c.kind == "pair" else np.array([gc.chain_energy(c.theta, *gc.half_momenta(c.N), e)])}
 
 
 def total_time(c: Curve, infidelity=0.1):
@@ -245,7 +241,7 @@ def total_time(c: Curve, infidelity=0.1):
     weight = gc.half_momenta(c.N)[1] / 2
 
     def excitations(Gamma):
-        return float((weight * np.asarray(relative(c.theta, jnp.asarray(q), Gamma))).sum())
+        return float((weight * np.asarray(gc.relative_energy(c.theta, jnp.asarray(q), Gamma))).sum())
 
     for _ in range(8):
         R = number_of_frequencies(width, t)

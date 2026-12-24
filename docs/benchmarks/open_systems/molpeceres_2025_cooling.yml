@@ -2,10 +2,10 @@ title: Cooling a fermion chain with a bath that is reset
 illustration: bath-cooling
 label: Multifrequency cooling
 order: 286
-scope_note: The comparison covers cooling at weak interaction (Sec. V, Figs. 3–12). Variational optimization in Sec. VI and its appendices (Figs. 13–23) and dissipative state preparation (Fig. 2) are not calculated. Figs. 3, 11 and 12 use settings of the authors' scripts that differ from the captions or the text.
+scope_note: All figures with data are calculated. Figs. 3, 11, 12, 13 and 18 use settings that differ from the captions or the text, or that the paper does not state. For Figs. 19 and 20 the paper does not state the bath frequency, the cycle time and the coupling, and only trends can be compared. Fig. 21 is not reproduced.
 
 intro: |-
-  The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes.
+  The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes. The second part optimizes the couplings, the bath frequency and the cycle time, also for dissipative state preparation (DSP), where the Hamiltonian of the chain is switched off during the cycle.
 
 hamiltonian: |-
   The chain has $N$ modes with periodic boundary conditions ([Sec. II][sec2]):
@@ -16,12 +16,20 @@ hamiltonian: |-
 
   with mode energies $\epsilon_k=\sqrt{1+\sin 2\theta\cos(2\pi k/N)}$. The bath $H_B=\Delta\sum_n b_n^\dagger b_n$ and the coupling $V=g\sum_n(a_n^\dagger b_n + i a_n b_n + \text{h.c.})$ make it a ladder with two legs. One cycle evolves both legs for a time $t$ and resets the bath leg. With $R$ frequencies $\Delta_r$, the cycles use them in turn, and each cycle time is drawn uniformly from $[0,2t]$. Noise adds and removes fermions at rate $\kappa$ on every site ([Eq. (19)][eq19]).
 
+  In the optimized protocols the coupling extends over several bath sites,
+
+  $$
+  V=g\sum_n\sum_j\left(\lambda_j a_n^\dagger b_{n+j} + i\mu_j a_n b_{n+j} + \text{h.c.}\right).
+  $$
+
+  Here $nn$ is the largest distance $|j|$, and half-integer $nn$ adds one more neighbor on one side. The largest coupling is set to 1.
+
 papers:
   - arxiv: 2503.24330v2
-    tags: [partial]
+    tags: [unconfirmed]
     authors: Molpeceres, Lu, Cirac & Kraus (2025)
-    comparison: Figs. 3–12
-    coverage: "Steady states and cooling rates with one and many bath frequencies, on up to $10^5$ sites. Fig. 2 (dissipative state preparation) and Figs. 13–23 (variational optimization) are not calculated."
+    comparison: Figs. 2–23
+    coverage: "Steady states and cooling rates with one and many bath frequencies, on up to $10^5$ sites, and optimized cooling and dissipative state preparation (Figs. 2, 13–23)."
     references:
       sec2: S2
       eq19: S3.E19
@@ -38,6 +46,19 @@ papers:
       fig11: S5.F11
       fig12: S5.F12
       fig13: S6.F13
+      fig14: S6.F14
+      fig15: S6.F15
+      fig16: S6.F16
+      fig17: S6.F17
+      fig18: S6.F18
+      fig19: A8.F19
+      fig20: A8.F20
+      fig21: A8.F21
+      fig22: A8.F22
+      fig23: A9.F23
+      table2: S6.T1
+      eq64: S6.E64
+      eq65: S6.E65
 
 citation: |-
   D. Molpeceres, S. Lu, J. I. Cirac, and B. Kraus, *Quantum algorithms for cooling: a simple case study*, Phys. Rev. Research **7**, 033162 (2025), [arXiv:2503.24330](https://arxiv.org/abs/2503.24330).
@@ -74,6 +95,39 @@ notes:
     refs: [fig9, fig10]
     body: |-
       In [Fig. 10(a)][fig10] the two upper curves belong to $g=10^{-2}$ and the three lower ones to $g=10^{-3}$. The caption states the opposite, while the main text agrees with the calculation. In panel (b) the lowest curves belong to $g=10^{-3}$, not to $g=10^{-2}$. For $g=10^{-3}$ in [Fig. 9][fig9] the caption gives $e\approx0.025$ at $R=1$ and $0.006$ at $R=250$. The plotted points are $0.055$ and $0.0043$, and the calculation gives $0.0533$ and $0.0043$.
+  - id: note-parameters-of-fig-13
+    note: Parameters of Fig. 13
+    refs: [fig13, fig14]
+    body: |-
+      The caption calls the parameters of [Fig. 13][fig13] optimal but does not give them. The published curves fit $\lambda_0=1$, $\mu_0=0$, $\Delta=0.991$, $t=3.27$. With these four numbers all 334 published points in panel (a) agree within $2.2\times10^{-4}$ and those in panel (b) within $2\times10^{-6}$. They are not the minimum of the energy. At weak coupling they give $e=1.77\times10^{-3}$, while our lowest minimum, at $\Delta=0.880$ and $t=9.07$, gives $8.2\times10^{-4}$. The rows `13-optimum` of `summary_variational.csv` compare the published curves with that minimum.
+  - id: note-noise-in-fig-18
+    note: Noise rate in Fig. 18
+    refs: [fig18]
+    body: |-
+      The published curves of [Fig. 18][fig18] need a noise rate four times that of the caption when it is inserted in [Eq. (19)][eq19]. With this factor all modes agree within $1.1\times10^{-4}$, and the total energies are $0.0249$, $0.0661$, $0.1869$ and $0.4133$, in agreement with $0.025$, $0.066$, $0.187$ and $0.413$ in the caption. With the rate of the caption and the same parameters they would be $0.008$ for the weakest noise and $0.16$ for the strongest.
+
+      The factor was inferred from the comparison, and its origin is not known. In the appendix on covariance matrices the damping is $e^{-8\kappa t}$ in total, against $e^{-2\kappa t}$ for Eq. (19). This is a factor of four only if $t$ there is the full cycle time. With the relation $T=2t$ of the same appendix, and $T$ as the cycle time, it is a factor of two, which does not fit the curves.
+  - id: note-table-ii
+    note: Conventions of Table II
+    refs: [table2, fig16]
+    body: |-
+      The parameters of [Table II][table2] reproduce [Fig. 16][fig16] for $nn=0.5$ and $1$ after two changes. The printed $t$ is half of the cycle time, and for $\theta\le\pi/4$ the $\mu_j$ have the opposite sign in our convention. A search started at these parameters ends at the lowest minimum of 1024 random starts.
+
+      For $nn=0$ and $\theta\le\pi/4$ the search ends at a mean energy of $0.0283$, the mean of the published curve, while the random starts reach $0.0234$. For $nn=0$ and $\theta\ge\pi/4$ the table and the random starts both give $0.0017$, but the published curve has the mean $0.0026$. This curve fits $\lambda_0=1$, $\mu_0=0$, $\Delta=0.790$ and a cycle time of $7.96$, while the table has $\Delta=0.744$ and $6.66$.
+  - id: note-open-cycle-time
+    note: Settings that the paper leaves open in Figs. 19–21
+    refs: [fig19, fig20, fig21]
+    body: |-
+      In DSP without noise, the energy at weak coupling depends on the couplings $\lambda_j,\mu_j$ alone and not on $\Delta$ or $t$. A finite environment has another gap $\Delta_E$, and its effect depends on both. The paper does not state $\Delta$, $t$ or $g$ for [Figs. 19][fig19], [20][fig20] and [21][fig21].
+
+      The calculation uses the second-order formula of the appendix, in which only the environment of the chain contributes. The paper notes that the environment of the bath matters for DSP and that this formula does not capture the energy accurately there. The size of these corrections was not calculated.
+
+      For Fig. 21 the open settings alone cannot explain the difference. In DSP the formula gives each mode an energy between those with the bath alone and with the environment alone, and neither depends on $\Delta$, $t$ or $\kappa'$. With the couplings of [Fig. 17][fig17], about half of the published points without new optimization lie above this bound, by up to a factor of two for $\theta<\pi/4$. The energies with the environment alone are the rows `environment-only` of `variational.csv`.
+  - id: note-size-dependence
+    note: Range of the couplings in Fig. 23
+    refs: [fig23]
+    body: |-
+      The caption and the text of [Fig. 23][fig23] state $nn=2$. The published curve for $N=20$ is that of $nn=1$ in [Fig. 16][fig16], and the calculation with $nn=1$ agrees with all three sizes. The figure therefore uses $nn=1$.
 
 methods:
   - name: Molpeceres, Lu, Cirac & Kraus (2025) · Method and code
@@ -82,11 +136,13 @@ methods:
 
       The settings were checked against the authors' scripts. The random times of the figures are not used. Each point is repeated for several draws (20 for 200 sites, 5 for Fig. 9, 2 for Fig. 10(a), 3 for Fig. 10(b)). The figures use the panels and axes of the paper. Solid lines are the median of the draws, bands their full range, dashed lines the approximate analytical rates (Eqs. 44, 45 and 52) and open symbols the published points. All counts of points within the range widen it by $10^{-3}$ of the span of the published curve, the resolution of the figures. With few draws this range is not a confidence interval.
 
-      Published values come from the vector graphics of the arXiv source. A test compares the channel with the Fock-space master equation, and another compares the momentum blocks with the real-space ladder.
+      For the optimized protocols, L-BFGS minimizes the energy at weak coupling (Eqs. 64–66) for 20 sites from 1024 random starts. Phase averages use 51 angles per phase. For the comparison, the mean over a phase is taken over the published points and our values at the same angles. Figs. 13 and 18 use the exact channel at $g=0.1$. Where some mode is neither cooled nor heated, its energy in the weak-coupling formula is 0/0 and can take any value. Minima in which the two rates of a mode add up to less than $10^{-3}g^2$ per cycle are therefore not used. The minimum for $nn=0$ at $\theta=0.707$ in Fig. 14 lies just above this threshold. In 62 of the 291 minimizations the best remaining start stopped before the gradient tolerance was met. In 59 of them the energy is below $10^{-6}$. The others are Fig. 14 with $nn=1$ at $\theta=0.707$, and the new optimizations of Figs. 21 and 22 at $\kappa'/g=0.1$ for $\theta\le\pi/4$. `optima.csv` lists the flag, the parameters and the number of starts that reached the minimum.
+
+      Published values come from the vector graphics of the arXiv source. A test compares the channel with the Fock-space master equation, and another compares the momentum blocks with the real-space ladder. The rates at weak coupling are compared with the exact channel, and this test fails for a wrong noise rate or exchanged couplings.
     modules: |-
-      `gaussianx.gaussian.lindblad` (`GaussianChannel`, `linear_channel`, `spectral_channel`, `depolarizing_channel`), `gaussianx.models.gaussian_cooling` (`cooling_channel`, `averaged_rates`), `gaussianx.operator.QuadraticFermion.bloch_matrices` · **Benchmark script:** [reproduce_2503_24330.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py)
+      `gaussianx.gaussian.lindblad` (`GaussianChannel`, `linear_channel`, `spectral_channel`, `depolarizing_channel`), `gaussianx.models.gaussian_cooling` (`cooling_channel`, `averaged_rates`, `cycle_rates`), `gaussianx.operator.QuadraticFermion.bloch_matrices` · **Benchmark script:** [reproduce_2503_24330.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py), [reproduce_2503_24330_variational.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330_variational.py)
     compute: |-
-      CPU only, JAX `float64`, one thread per process. Three batch jobs allocated 102 core-hours, including a first run that was cancelled, tests with other settings that are not shown, and points on one node that ran about four times slower than elsewhere. About 1.5 process-hours ran on a 10-process workstation. Fig. 10(a) takes most of the time: one point with 4,900 sites and 980 frequencies needs about 650 s for two draws. All 200-site figures together take a few minutes.
+      CPU only, JAX `float64`, one thread per process. Three batch jobs allocated 102 core-hours, including a first run that was cancelled, tests with other settings that are not shown, and points on one node that ran about four times slower than elsewhere. About 1.5 process-hours ran on a 10-process workstation. Fig. 10(a) takes most of the time: one point with 4,900 sites and 980 frequencies needs about 650 s for two draws. All 200-site figures together take a few minutes. The final optimization with 1024 starts allocated about 240 core-hours, after a first run with fewer starts.
 
   - ledger:
       rows:
@@ -94,8 +150,8 @@ methods:
           description: Cooling algorithm
           tags: [schematic]
         - refs: [fig2]
-          description: Dissipative state preparation (Sec. IV), outside the scope of this record
-          tags: [partial]
+          description: Dissipative state preparation with local couplings
+          tags: [compared]
         - refs: [fig3]
           description: One frequency and a fixed cycle time (time from the scripts)
           tags: [compared]
@@ -119,11 +175,25 @@ methods:
           refs: [fig11, fig12]
           description: Noise with one, 11 and 21 frequencies (settings from the scripts)
           tags: [compared]
-        - id: variational
-          refs: [fig13]
-          item: Figs. 13–23
-          description: Variational optimization of cooling and dissipative state preparation, outside the scope of this record
-          tags: [partial]
+        - refs: [fig13]
+          description: Optimized local cooling (parameters inferred from the published curves)
+          tags: [compared]
+        - id: optimized
+          item: Figs. 14–17
+          refs: [fig14, fig15, fig16, fig17]
+          description: Optimized cooling and state preparation for couplings to several bath sites
+          tags: [compared]
+        - refs: [fig18]
+          description: Optimized local cooling with noise (noise rate inferred from the published curves)
+          tags: [compared]
+        - id: finite-environment
+          item: Figs. 19–22
+          refs: [fig19, fig20, fig21, fig22]
+          description: Finite environment. Fig. 22 agrees, Figs. 19 and 20 compare trends only, because the paper does not state all parameters, and Fig. 21 is not reproduced
+          tags: [compared]
+        - refs: [fig23]
+          description: Parameters optimized for 20 sites, used for 200 and 2000
+          tags: [compared]
 
 results:
   - divider: true
@@ -230,24 +300,153 @@ results:
       result: |-
         The styles are those of the paper, with $R=1$ solid, $R=11$ dashed and $R=21$ dash-dotted. Without noise and for $g\le0.01$, the median difference is at most $0.004$. The calculation follows the scripts, with 100 cycles in total (see the differences below). For $g\le0.01$, several frequencies bring 86 to 88 of the 101 modes closer to the ground state than one frequency does, with and without noise, but not the resonant mode at $k=N/4$, as the paper states. At $g=0.1$ this holds for only about half of the modes (49 to 58).
 
+  - section: Fig. 2 · Dissipative state preparation with local couplings
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 2
+        ref: fig2
+        image: molpeceres_2025_cooling/orig_fig2.webp
+        alt: Published energy density of dissipative state preparation and of the ground state against theta
+        caption: |-
+          Minimal energy density obtainable by dissipative state preparation with $nn=0$ (purple solid line). The corresponding relative energy (dashed line in the inset) and the energy of the ground state (gray symbols) are also shown. Dissipative state preparation performs best at $\theta=\pi/2$, where the ground state is already a product state, and worst around $\theta=0$. (Shortened.)
+      calculation:
+        label: Lines, calculated · symbols, published
+        image: molpeceres_2025_cooling/fig2_state_preparation.webp
+        alt: Calculated energy densities with the published points
+      result: |-
+        With local couplings the best state is a product state with the energy density $-\sin(\theta)/2$. The published energy densities agree with this line and with the ground state within $0.0036$. The relative energies in the inset agree within $0.0086$.
+
+  - section: Fig. 13 · Optimized local cooling
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 13
+        ref: fig13
+        image: molpeceres_2025_cooling/orig_fig13.webp
+        alt: Published mode energies after 5, 10 and 40 optimized cycles and relative energy in the steady state
+        caption: |-
+          (a) Snapshots of the mode energies $E_k$ at different stages of cooling for the $\theta$-specific optimal parameters at $\theta=\pi/3$ for $nn=0$, after $n=5$, $10$, and $40$ cycles. Other parameters are $N=200$ and $g=0.1$. (b) Relative energy $e_k$ of each mode in steady state. (Shortened.)
+      calculation:
+        label: Lines, calculated with parameters fitted to the published curves · symbols, published
+        image: molpeceres_2025_cooling/fig13_optimal_cooling.webp
+        alt: Calculated mode energies and relative energy with the published points
+      result: |-
+        With $\Delta=0.991$ and $t=3.27$ all points agree within $2.2\times10^{-4}$. These two numbers were fitted, so the test is that they describe three snapshots and the steady state of all modes. They are not the optimal parameters (see the differences below).
+
+  - section: Figs. 14–17 · Couplings to several bath sites
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 14–17
+        ref: fig14
+        image: molpeceres_2025_cooling/orig_fig14_17.webp
+        alt: Published relative energies of optimized cooling and state preparation against theta for several coupling ranges
+        caption: |-
+          Optimization results for a system size of $N=20$. The relative energy $e$ is plotted against $\theta/\pi$ for various nearest-neighbor coupling schemes ($nn$). Top: parameters optimized at each $\theta$, for cooling (Fig. 14) and DSP (Fig. 15). Bottom: parameters averaged over a phase, for cooling (Fig. 16) and DSP (Fig. 17). (Summary of four captions.)
+      calculation:
+        label: Lines, lowest of 1024 minimizations · symbols, published
+        image: molpeceres_2025_cooling/fig14_17_optimized.webp
+        alt: Calculated optimal energies with the published points
+      result: |-
+        **One angle, cooling (Fig. 14).** No published energy above $10^{-7}$ is lower than ours. Ours are lower by a median factor of $1.6$ for $nn=0$ and $2.6$ for $nn=1$, and by up to $21$. In 36 of the 123 minima the cycle time is above $16$, up to $44$, while the paper aims at short cycles. For 28 of the 123 only one of the 1024 starts reaches our lowest value, so lower minima may exist. These are energies of the weak-coupling formula. At $g=0.1$ it fails for long cycles: for $nn=0$, $\theta=0.55$ and $t=38$ the exact channel gives $0.165$ instead of $0.013$. For $nn=2$ our energies are below $2.1\times10^{-9}$, while the published ones reach $1.5\times10^{-5}$.
+
+        **One angle, DSP (Fig. 15).** For $nn=0$ and $1$, published energies above $10^{-7}$ agree within 1.5%. For $nn=2$ they agree within 4% for $\theta<\pi/4$. For $\theta\ge\pi/4$ the published ones are higher, by a median factor of about 400.
+
+        **Phase averages (Figs. 16, 17).** The means over a phase agree with the paper within 1%, except for cooling with $nn=0$. There ours are lower, $0.0234$ against $0.0283$ for $\theta\le\pi/4$ and $0.0017$ against $0.0026$ for $\theta\ge\pi/4$ (see the differences below). The narrow minima of Fig. 17 at $\pi/8$ and $3\pi/8$ are not reproduced in depth. For $nn=2$ at $\pi/8$ the published energy is $3.4\times10^{-8}$ and ours $2.5\times10^{-5}$. As in the paper, more than one neighbor hardly helps.
+
+  - section: Fig. 18 · Optimized local cooling with noise
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 18
+        ref: fig18
+        image: molpeceres_2025_cooling/orig_fig18.webp
+        alt: Published mode energies of optimized cooling for four noise strengths
+        caption: |-
+          Energy $E_k$ for $\theta=\pi/3$ and $N=200$, but $g=0.1$, with varying noise strength $\kappa$, and re-optimizing for $nn=0$ and each value of $\kappa$. The relative energies $e$ for the steady state of the full system are, from bottom to top: $0.025,0.066,0.187,0.413$. (Shortened.)
+      calculation:
+        label: Lines, calculated with four times the noise rate · symbols, published
+        image: molpeceres_2025_cooling/fig18_noise.webp
+        alt: Calculated mode energies for four noise strengths with the published points
+      result: |-
+        With the factor of four in the noise rate, the 399 published points agree within $1.1\times10^{-4}$. The parameters are optimized at weak coupling, and the energies follow from the exact channel at $g=0.1$.
+
+  - section: Figs. 19 and 20 · Energy and polarization of a finite environment
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 19 and 20
+        ref: fig19
+        image: molpeceres_2025_cooling/orig_fig19_20.webp
+        alt: Published relative energy against the gap and the polarization of the environment
+        caption: |-
+          Relative energy $e$ of the steady state for a bath that is coupled to a finite environment with $\kappa'/g=0.04$, against the gap $\Delta_E/\Delta$ and the polarization $p_E$ of the environment. Left: cooling (Fig. 19). Right: DSP (Fig. 20). (Summary of two captions.)
+      calculation:
+        label: Calculated, with the color scales of the paper
+        image: molpeceres_2025_cooling/fig19_20_environment.webp
+        alt: Calculated relative energy against the gap and the polarization of the environment
+      result: |-
+        Only trends can be compared. As in the paper, the energy grows as $p_E$ decreases. For cooling, an environment with a large gap does less harm. The sizes and the positions of the maxima differ. Our maximum for cooling is $0.13$ near $\Delta_E=0.46\Delta$, while the paper shows about $0.0095$ near $2.75\Delta$ and a smaller maximum near $0.7\Delta$. For DSP our maximum is $0.42$ at the smallest $\Delta_E$, while the published values reach about $1.9$, in stripes that persist up to $\Delta_E\approx5\Delta$. The parameters for cooling belong to a minimum with $e=3\times10^{-12}$ that only two of 1024 starts reached and that did not meet the gradient tolerance.
+
+  - section: Figs. 21 and 22 · Finite environment and new optimization
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 21 and 22
+        ref: fig22
+        image: molpeceres_2025_cooling/orig_fig21_22.webp
+        alt: Published relative energies with a finite environment, with and without new optimization
+        caption: |-
+          Relative energy against $\theta/\pi$ with phase-averaged parameters, $nn=1$ and $N=20$, for $\kappa'/g=0.01$, $0.04$ and $0.10$. The parameters are those without environment (No reopt) or optimized again (Reopt). Left: DSP (Fig. 21). Right: cooling (Fig. 22). (Summary of two captions.)
+      calculation:
+        label: Lines, calculated · symbols, published
+        image: molpeceres_2025_cooling/fig21_22_reoptimized.webp
+        alt: Calculated relative energies with a finite environment with the published points
+      result: |-
+        For cooling (Fig. 22), the means over a phase agree with the paper within 7%, and a new optimization halves the energy at $\kappa'/g=0.1$ for $\theta\le\pi/4$. Fig. 21 (DSP) is not reproduced. The published energies without new optimization hardly depend on $\kappa'$, while ours grow with it. The published means are larger than ours, by factors of $1.4$ to $17$ for $\theta\le\pi/4$ and up to $3$ for $\theta\ge\pi/4$. Only two curves agree. The means agree within 1% after a new optimization at $\kappa'/g=0.1$ for $\theta\le\pi/4$, and within 8% at $0.04$ for $\theta\ge\pi/4$. All six new optimizations for DSP choose $\Delta\approx0$, with cycle times between $2.1$ and $12.5$.
+
+        The caption of Fig. 21 assigns solid lines to the parameters without environment and dashed lines to the new optimization, while the legends state the opposite. The comparison follows the legends, and the agreement in Fig. 22 supports this reading.
+
+  - section: Fig. 23 · Larger systems
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 23
+        ref: fig23
+        image: molpeceres_2025_cooling/orig_fig23.webp
+        alt: Published relative energy against theta for three system sizes
+        caption: |-
+          Relative energy against $\theta/\pi$ for $N=20$, $200$ and $2000$ with the parameters optimized for $N=20$. (Summary of the caption.)
+      calculation:
+        label: Lines, calculated · symbols, published
+        image: molpeceres_2025_cooling/fig23_size.webp
+        alt: Calculated relative energy for three system sizes with the published points
+      result: |-
+        With $nn=1$ the three curves nearly coincide, as in the paper, and the means over a phase agree with the published ones within 1%. The caption states $nn=2$ (see the differences below).
+
 comparison:
   order: 196
   heading: >-
     Molpeceres, Lu, Cirac & Kraus, [cooling with a bath that is reset](https://arxiv.org/abs/2503.24330)
   rows:
-    - target: "3–12"
+    - target: "2–23"
       calculation: >-
         [Exact Gaussian channel of all cycles, one block per momentum](gaussian_cooling/README.md)
         ([Fig. 3](gaussian_cooling/code/figure-reproduction/figures/fig3_single_time.pdf), [Figs. 4, 7, 8](gaussian_cooling/code/figure-reproduction/figures/fig4_7_8_frequencies.pdf),
         [Figs. 5, 6](gaussian_cooling/code/figure-reproduction/figures/fig5_6_theta.pdf), [Figs. 9, 10](gaussian_cooling/code/figure-reproduction/figures/fig9_10_many_frequencies.pdf),
-        [Fig. 11](gaussian_cooling/code/figure-reproduction/figures/fig11_noise.pdf), [Fig. 12](gaussian_cooling/code/figure-reproduction/figures/fig12_noise_many_frequencies.pdf)) via `models.gaussian_cooling`.
+        [Fig. 11](gaussian_cooling/code/figure-reproduction/figures/fig11_noise.pdf), [Fig. 12](gaussian_cooling/code/figure-reproduction/figures/fig12_noise_many_frequencies.pdf)), and [optimized couplings](gaussian_cooling/code/figure-reproduction/README.md)
+        ([Fig. 2](gaussian_cooling/code/figure-reproduction/figures/fig2_state_preparation.pdf), [Fig. 13](gaussian_cooling/code/figure-reproduction/figures/fig13_optimal_cooling.pdf), [Figs. 14–17](gaussian_cooling/code/figure-reproduction/figures/fig14_17_optimized.pdf), [Fig. 18](gaussian_cooling/code/figure-reproduction/figures/fig18_noise.pdf), [Figs. 19, 20](gaussian_cooling/code/figure-reproduction/figures/fig19_20_environment.pdf), [Figs. 21, 22](gaussian_cooling/code/figure-reproduction/figures/fig21_22_reoptimized.pdf), [Fig. 23](gaussian_cooling/code/figure-reproduction/figures/fig23_size.pdf)) via `models.gaussian_cooling`.
         Data: [totals](gaussian_cooling/data/2503_24330/totals.csv), [mode pairs](gaussian_cooling/data/2503_24330/pairs.csv),
         [modes](gaussian_cooling/data/2503_24330/modes.nc), [published points](gaussian_cooling/data/2503_24330/published.csv),
-        [differences](gaussian_cooling/data/2503_24330/comparison.csv), [summary](gaussian_cooling/data/2503_24330/summary.csv)
+        [differences](gaussian_cooling/data/2503_24330/comparison.csv), [summary](gaussian_cooling/data/2503_24330/summary.csv),
+        [optima](gaussian_cooling/data/2503_24330/optima.csv), [optimized curves](gaussian_cooling/data/2503_24330/variational.csv), [environment](gaussian_cooling/data/2503_24330/environment.nc),
+        [differences](gaussian_cooling/data/2503_24330/comparison_variational.csv) and [summary](gaussian_cooling/data/2503_24330/summary_variational.csv) of the optimized protocols
       limits: >-
-        Figs. 2 and 13–23 are not calculated. The random times of the paper are unknown, so single points agree only
+        The random times of the paper are unknown, so single points agree only
         within the spread of the draws. Figs. 3, 11 and 12 use settings from the authors' scripts that
-        differ from the captions or the text.
+        differ from the captions or the text. The parameters of Fig. 13 and a factor of four in the noise of
+        Fig. 18 were inferred from the published curves. Fig. 23 uses $nn=1$, not the $nn=2$ of the caption. Figs. 19 and 20 depend on parameters that the paper does not state. Fig. 21 is not reproduced. Its curves without new optimization exceed the bound of the second-order formula for the couplings of Fig. 17, for any $\Delta$, $t$ and $g$.
 
 audit:
   date: 2026-12-24

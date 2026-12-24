@@ -1,11 +1,11 @@
-title: Cooling with random bath frequencies and times
+title: Cooling, adiabatic preparation and QAOA with noise
 illustration: random-cooling
 label: Randomized cooling
 order: 287
-scope_note: The comparison covers multifrequency cooling (cooling points of Fig. 4, Figs. 8–10). Adiabatic preparation, QAOA and variationally optimized cooling are not calculated. The scaling with $N$ in the last section is our calculation for the protocols of this paper and of arXiv:2503.24330.
+scope_note: All figures with data are calculated. For optimized cooling (Figs. 2 and 6) the paper does not state the coupling $g$ or the formula for the energy, and both are inferred here. The scaling with $N$ in the last section is our calculation for the protocols of this paper and of arXiv:2503.24330.
 
 intro: |-
-  Each cooling cycle draws its duration and its bath frequency at random. The questions are which energy the chain reaches with noise, and how the total time grows with the number of sites.
+  The paper compares three ways to prepare the ground state of a fermion chain with noise: cooling with random bath frequencies and times, adiabatic evolution and QAOA. The questions are which protocol reaches the lowest energy, and how the total time of cooling grows with the number of sites.
 
 hamiltonian: |-
   The fermion chain and its bath are those of [arXiv:2503.24330](/benchmarks/open_systems/molpeceres_2025_cooling/), with mode energies $\epsilon_k=\sqrt{1+\sin2\theta\cos(2\pi k/N)}$, coupling $g$ and noise that adds and removes fermions at rate $\kappa$ on every site. Every cycle draws a time uniformly from $[0,2t]$ and one of
@@ -16,12 +16,14 @@ hamiltonian: |-
 
   equidistant frequencies between $\Delta_m=\epsilon_m-\delta$ and $\Delta_M=\epsilon_M+\delta$, where $\epsilon_m$ and $\epsilon_M$ are the band edges. The optimizations over $t$ keep $gt=0.5$.
 
+  Adiabatic evolution follows $H(s)=(1-s)H_S(\pi/2)+sH_S(\theta)$ with $s$ linear in time. QAOA alternates evolutions with $H_M=H_S(\pi/2)$ and $H_P=H_S(0)$. The noise commutes with both, so a protocol of duration $T$ that reaches the energy $e$ without noise reaches $1-e^{-2\kappa T}(1-e)$. Optimized cooling repeats two cycles, each with its own couplings to neighboring bath sites, frequency and time.
+
 papers:
   - arxiv: 2606.20551v1
-    tags: [partial]
+    tags: [unconfirmed]
     authors: Molpeceres, Lu, Cirac & Kraus (2026)
-    comparison: Figs. 4, 8–10
-    coverage: "Multifrequency cooling with random frequencies and times. Adiabatic preparation, QAOA and optimized cooling (Figs. 1, 2, 5, 6 and 11, and the adiabatic curves of Fig. 4) are not calculated."
+    comparison: Figs. 1, 2, 4–6, 8–11
+    coverage: "Multifrequency cooling with random frequencies and times, adiabatic preparation, QAOA and optimized cooling (Figs. 1, 2, 4–6 and 8–11)."
     references:
       fig1: S2.F1
       fig2: S2.F2
@@ -43,42 +45,116 @@ notes:
     note: Meaning of "exact" in Fig. 10
     refs: [fig10]
     body: |-
-      The caption calls the circles of [Fig. 10][fig10] an exact optimization over $t$. Where many frequencies are used, they agree within $0.003$ in $\log_{10}e$ with the optimum of the approximate rates (Lorentzian lines, Eq. 56), and the full channel gives values that are about $0.017$ lower. Where one frequency is used, the approximate rates differ from the circles by $0.07$ to $0.09$, and the full channel agrees within $0.013$. Neither calculation explains all circles. The caption also exchanges two colors: the green line is $\propto\kappa^{2/3}$ and the orange line $\propto\kappa^{1/3}$.
+      The caption calls the circles of [Fig. 10][fig10] an exact optimization over $t$. Where many frequencies are used, away from the crossover to one frequency, they agree within $0.007$ in $\log_{10}e$ with the optimum of the approximate rates (Lorentzian lines, Eq. 56), and the full channel gives values that are about $0.017$ lower. Where one frequency is used, the approximate rates differ from the circles by $0.07$ to $0.09$, and the full channel agrees within $0.013$. Neither calculation explains all circles. The caption also exchanges two colors: the green line is $\propto\kappa^{2/3}$ and the orange line $\propto\kappa^{1/3}$.
+  - id: note-coupling-of-optimized-cooling
+    note: Energy and coupling of optimized cooling
+    refs: [fig2, fig6]
+    body: |-
+      The paper states neither the coupling $g$ of optimized cooling nor the formula for its energy. It introduces these results as relaxing the condition of weak coupling. The calculation uses the energy at weak coupling, which depends on $\kappa/g^2$, with the largest coupling of each cycle equal to $g=0.1$, the choice of arXiv:2503.24330. Both are inferred. The published energy in [Fig. 6][fig6] falls strongly at both ends of the range of $\theta$, as this formula gives. Its level agrees within a factor of about 3, which is compatible with $g=0.1$ but does not fix it.
+
+      At the optima the median of the largest coupling times the cycle time, $gt$, is about $1.5$, with 90% of the cycles between $0.65$ and $18$ for 12 parameters and between $0.75$ and $9.6$ for 20. The formula does not hold there. The exact channel with the same parameters gives a higher energy at all 650 points, by a median factor of $17$ for 12 parameters and $39$ for 20 (`e_cooling_channel` in `variational.nc`). When all couplings are reduced at fixed $\kappa/g^2$, the two energies agree.
+
+      The exact energy was therefore also minimized. This needs an upper bound on the couplings, because without one the best cycles become ever shorter and stronger. With couplings up to $0.3$, chosen to give the published order of magnitude, the largest energy is $0.074$ for 12 parameters and $0.057$ for 20, against $0.111$ and $0.061$ from the formula. At $\kappa=10^{-2}$ this energy falls by a factor of at most $1.7$ toward the ends of the range of $\theta$, against $12$ to $15$ for the formula. For $\delta=0$ the maps of [Fig. 2][fig2] agree less well with it. With 20 parameters and the QAOA noise divided by 10, the root-mean-square difference is $0.015$, against $0.007$ for the formula. For $\delta=0.05$ and 20 parameters the two differences are equal, and the sign agrees at more points for the exact energy (rows "exact cooling" in `summary_maps.csv`). The bound matters: 72% of the cycles for 12 parameters and 94% for 20 have a coupling at $0.3$, and `coupling_bounds.csv` lists the minimum at $\kappa=10^{-2}$ for five bounds.
+  - id: note-order-in-qaoa
+    note: Order of the two evolutions in QAOA
+    refs: [fig2, fig6]
+    body: |-
+      The published energies near $\theta=0$ and $\kappa=0$ are close to $1/p$ for $p$ layers. This is the value when $H_M$ acts first. The product state is an eigenstate of $H_M$, so the first evolution has no effect. The formula in the paper has the opposite order. The calculation uses $H_M$ first.
+  - id: note-noise-in-qaoa
+    note: Noise in QAOA
+    refs: [fig2, fig6]
+    body: |-
+      The text applies the noise $e^{-2\kappa T}$ over the total time $T=\sum_l(|\beta_l|+|\gamma_l|)$ of all $p$ layers, and the calculation does the same. The published QAOA energies are lower at strong noise. At $\kappa=10^{-2}$, $\theta\approx0$ and $p=10$, [Fig. 6][fig6] shows about $0.15$, and the calculation gives $0.31$. The published maps are closer to the calculation when the noise rate of the circuit is divided by a number of the order of $p$, as if about one layer were noisy. For $\delta=0$ and 20 parameters the root-mean-square difference falls from $0.035$ to $0.017$, $0.007$ and $0.007$ for the divisors 3, 10 and 30, and for 12 parameters from $0.025$ to $0.016$, $0.015$ and $0.017$ for 3, 6 and 30 (`summary_maps.csv`). The maps therefore show that the noise is weaker than in the text, but do not fix the factor. The figures do not use it. With the noise of the text, the region where QAOA is better is smaller.
+  - id: note-initial-state-of-qaoa
+    note: Initial state of QAOA
+    refs: [fig2, fig6]
+    body: |-
+      In the paper QAOA starts from the state that optimized cooling reaches at $\theta=\pi/2$. There all modes have the same energy, and in the weak-coupling approximation the best cycle time is infinite and the energy zero. The calculation uses the energy reached at $\theta=0.49\pi$, the last angle of the grid, and treats this initial state as equally mixed in all modes. In [Fig. 6][fig6] the published energies of cooling and QAOA at this angle are also nearly equal at strong noise.
+  - id: note-initial-state
+    note: Initial state of the realistic adiabatic protocol
+    refs: [fig4]
+    body: |-
+      The realistic protocol starts from the state cooled at $\theta=\pi/2$, where all modes have the same energy. The caption of [Fig. 4][fig4] gives the frequency window $\epsilon\pm0.4$. With this window the initial state has an energy $\propto\kappa^{1/3}$, and in panel (a) the result would lie up to $1.45$ in $\log_{10}e$ above the published points. The published points and the analytical formula follow $\kappa^{2/3}$, the law for one frequency. The calculation uses the narrow window $f(\pi/2)=0.012$ of [Fig. 10][fig10].
 
 methods:
   - name: Molpeceres, Lu, Cirac & Kraus (2026) · Method and code
     settings: |-
       A cycle with fixed time and frequency maps the covariance matrix as $\Gamma\mapsto X\Gamma X^\dagger+Y$. The average over random cycles is again a linear map of $\Gamma$, although the averaged state is not Gaussian. The time average is exact, and the sum over frequencies is finite. The fixed point of this map, from a direct linear solve, gives the mean energy without sampling. For the total time, the steady state is required to hold the target number of excitations within 1%. Bands show the range of 20 random sequences where they were calculated, each repeated to its steady state. Counts of points within the range widen it by $10^{-3}$ of the span of the published curve.
 
-      The published points come from the vector graphics of the arXiv source. A test compares the averaged map with a quadrature over the cycle time.
+      The ramp is a product of short evolutions with steps of at most $0.1$ and durations up to $2\times10^4$. For each $\kappa$ the best duration is chosen from 120 values. Fig. 1 uses the frequency window $\epsilon\pm f(\theta)$ of [Fig. 10][fig10]. Its caption gives none, so this choice is inferred. QAOA and optimized cooling are minimized with L-BFGS from 128 random starts at 25 angles and 13 noise strengths, with the gradient tolerance $10^{-6}$ for $\ln e$ and at most 500 steps. The gradient tolerance was met by the best start for 35% of the points for cooling with 12 parameters, for none with 20, and for none of QAOA (`converged` in `variational.nc`). At 11% of the points for cooling and 5% to 8% for QAOA only one start came within 5% of the lowest energy. The minimization of the exact cooling energy met the tolerance at 97% (12 parameters) and 58% (20) of the points. The energies of Figs. 2 and 6 are therefore upper bounds on the minima. The deviations are 100 random relative changes of all parameters, uniform between $-\delta$ and $\delta$. QAOA starts from the state that optimized cooling reaches at $\theta=0.49\pi$.
+
+      The published points come from the vector graphics of the arXiv source, and the maps of Figs. 1 and 2 from the colors of the embedded images, with a resolution of about 0.002 and 0.003. For the comparison our values are cut at the ends of the published color scales. The sums over modes for randomized cooling in Figs. 1, 4 and 8–10 count $k=0$ and $k=N/2$ fully. All other sums count them by half. The difference is up to 1% at $N=20$. A test compares the averaged map with a quadrature over the cycle time.
     modules: |-
-      `gaussianx.gaussian.lindblad` (`MeanChannel`, `random_time_channel`), `gaussianx.models.gaussian_cooling` (`mean_cycle`, `cooling_channel`) · **Benchmark script:** [reproduce_2606_20551.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py)
+      `gaussianx.gaussian.lindblad` (`MeanChannel`, `random_time_channel`, `driven_channel`), `gaussianx.models.gaussian_cooling` (`mean_cycle`, `cooling_channel`, `cycle_rates`) · **Benchmark script:** [reproduce_2606_20551.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py), [reproduce_2606_20551_circuits.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551_circuits.py)
     compute: |-
-      CPU only, JAX `float64`. The saved curves took about half a core-hour, and Fig. 8 a few minutes more. A cancelled batch job for random sequences in Fig. 4, which are not shown, allocated 18 core-hours.
+      CPU only, JAX `float64`. The saved curves took about half a core-hour, and Fig. 8 a few minutes more. A cancelled batch job for random sequences in Fig. 4, which are not shown, allocated 18 core-hours. The ramps took 1.3 core-hours, Fig. 1 about 1, and QAOA and optimized cooling 45, after a first run with fewer starts. The minimization of the exact cooling energy, together with a repeated QAOA run, took 291.
 
   - ledger:
       rows:
-        - id: other-algorithms
-          item: Figs. 1, 2, 5, 6, 11
-          refs: [fig1, fig2, fig5, fig6, fig11]
-          description: Adiabatic preparation, QAOA and variationally optimized cooling, outside the scope of this record
-          tags: [partial]
+        - refs: [fig1]
+          description: Cooling against adiabatic preparation
+          tags: [compared]
+        - id: variational
+          item: Figs. 2, 6
+          refs: [fig2, fig6]
+          description: Optimized cooling against QAOA (energy formula and coupling inferred)
+          tags: [compared]
         - id: schemes
           item: Figs. 3, 7
           refs: [fig3, fig7]
           description: Sketches of the bath frequencies and the averaged rate
           tags: [schematic]
         - refs: [fig4]
-          description: Optimal energy against noise, cooling points only
-          tags: [partial]
+          description: Optimal energy of cooling and adiabatic preparation against noise
+          tags: [compared]
+        - refs: [fig5]
+          description: Finite-size floor of adiabatic preparation
+          tags: [compared]
         - id: cooling
           item: Figs. 8–10
           refs: [fig8, fig9, fig10]
           description: Spacing of the frequencies, noise, and crossover from one to many frequencies
           tags: [compared]
+        - refs: [fig11]
+          description: Energy against the duration of the ramp
+          tags: [compared]
 
 results:
   - divider: true
+
+  - section: Fig. 1 · Cooling and adiabatic preparation
+
+  - figure:
+      paper:
+        source: arXiv:2606.20551 Fig. 1
+        ref: fig1
+        image: molpeceres_2026_randomized_cooling/orig_fig1.webp
+        alt: Published maps of the energy difference between cooling and adiabatic preparation
+        caption: |-
+          Difference $e^{\rm cool}_{\rm opt}-e^{\rm adiab}_{\rm opt}$ between the optimal relative energies achieved by the cooling and the adiabatic algorithms, as a function of $\theta/\pi$ and $\log_{10}\kappa$ for $N=100$. The black contour marks equal energies. (a, b) Ideal, (c, d) realistic adiabatic algorithm. For cooling the relative energies are computed numerically at $N=100$, for the adiabatic algorithm from the large-$N$ analytic formulas. (Shortened.)
+      calculation:
+        label: Calculated difference · solid line, calculated contour · dashed line, zero of the published values read from the colors
+        image: molpeceres_2026_randomized_cooling/fig1_cooling_adiabatic.webp
+        alt: Calculated maps of the energy difference with the zero of the published values
+      result: |-
+        The calculation uses the mean over random cycles for cooling and the large-$N$ formulas of the paper for the adiabatic protocol. The root-mean-square difference from the published maps is $0.010$ to $0.017$ per panel, and the largest is $0.068$. As in the paper, cooling is better for small $\theta$ in the topological phase, and the ideal adiabatic protocol is better in the whole trivial phase. The contour in (a) and (c) lies at smaller angles, in (a) by $0.005\pi$ at weak noise and $0.02\pi$ at $\kappa=10^{-2}$. In (d) the region where cooling is better covers 2% of the panel, against 8% in the paper. Both changes have the sign expected from our cooling energies. They lie above those implied by the published maps, by a median of about $0.05$ in $\log_{10}e$ in each panel, and also above the published points in Fig. 4.
+
+  - section: Fig. 2 · Optimized cooling and QAOA
+
+  - figure:
+      paper:
+        source: arXiv:2606.20551 Fig. 2
+        ref: fig2
+        image: molpeceres_2026_randomized_cooling/orig_fig2.webp
+        alt: Published maps of the energy difference between optimized cooling and QAOA
+        caption: |-
+          Difference $e_{\rm opt}^{\rm cool}-e_{\rm opt}^{\rm QAOA}$ as a function of $\theta/\pi$ and $\log_{10}\kappa$ for $N=20$. The black contour marks equal performance. Top row: 12 parameters. Bottom row: 20 parameters. Columns show increasing deviation $\delta=0$, $0.02$, $0.05$ of the parameters, each averaged over 100 random perturbations. (Shortened.)
+      calculation:
+        label: Calculated difference · solid line, calculated contour · dashed line, zero of the published values read from the colors
+        image: molpeceres_2026_randomized_cooling/fig2_cooling_qaoa.webp
+        alt: Calculated maps of the energy difference with the zero of the published values
+      result: |-
+        As in the paper, optimized cooling is better in the topological phase. In the trivial phase QAOA is better at strong noise, and at weak noise the two are nearly equal in the calculation. With 12 parameters, deviations of 5% enlarge the region where cooling is better from 58% to 67% of the grid. The contours drawn in the paper give about 48% and 73%. With 20 parameters the calculation gives 78%, 74% and 74%, while the paper finds a growth from about 47% to more than 99%, with horizontal stripes from random fluctuations. The dashed line is not reliable where the energies differ by less than the color resolution of $0.003$. Its branch at large $\theta$ in (a), (b) and (d) is not in the paper. The root-mean-square differences are $0.025$ for 12 parameters and $0.033$ to $0.047$ for 20. For 20 parameters and $\delta=0$ most of the difference comes from the noise in QAOA (see the differences below). The paper keeps the best of three optimizations per point, and the calculation the best of 128. The cooling energies come from the weak-coupling formula, which does not hold at these optima. With the exact energy and couplings up to $0.3$, cooling is better at 90% to 91% of the grid for 12 parameters and 95% to 96% for 20 (see the differences below).
 
   - section: Fig. 4 · Optimal energy with noise
 
@@ -91,11 +167,47 @@ results:
         caption: |-
           Optimal relative energy $e_{\mathrm{opt}}$ (log scale) as a function of the noise strength $\kappa$ (log scale) for $N=100$ sites: analytic cooling with $gt=0.5$ and $\Delta_{M(m)}=\epsilon_{M(m)}\pm0.4$ (blue circles), and two adiabatic protocols (orange and green squares). Dashed lines show the analytic predictions. (Shortened.)
       calculation:
-        label: Lines, mean over random cycles · dashed, Eq. 24 · circles, published cooling points
+        label: Lines, calculated (cooling is the mean over random cycles) · dashed, analytical · symbols, published
         image: molpeceres_2026_randomized_cooling/fig4_optimal_energy.webp
-        alt: Calculated optimal cooling energy with the published cooling points
+        alt: Calculated optimal energies of cooling and adiabatic preparation with the published points
       result: |-
-        The energy grows as $\kappa^{1/3}$ at weak noise, as in the paper. The published points lie below the mean in $\log_{10}e$, by a median of $0.10$ to $0.13$ per panel. The difference grows from about $0.1$ at weak noise to about $0.2$ at strong noise on average, with single points between $0.03$ and $0.33$. A minimum over $t$ of single random runs would lie below the minimum of the mean, but we have not tested whether this explains the offset.
+        **Cooling.** The energy grows as $\kappa^{1/3}$ at weak noise, as in the paper. The published points lie below the mean in $\log_{10}e$, by a median of $0.10$ to $0.13$ per panel. The difference grows from about $0.1$ at weak noise to about $0.2$ at strong noise on average, with single points between $0.03$ and $0.33$. A minimum over $t$ of single random runs would lie below the minimum of the mean, but we have not tested whether this explains the offset.
+
+        **Adiabatic preparation.** For the ideal protocol the median difference is at most $0.008$ in $\log_{10}e$ per panel. In (b–d) the largest, $0.04$ to $0.09$, occur at $\kappa\lesssim10^{-6}$, where the finite size sets a floor and ours is lower (see Fig. 5 for a possible reason). In (a) there is no floor. There the published points lie up to $0.07$ below our minimum at weak noise and up to $0.05$ above it near $\kappa=4\times10^{-4}$, which we cannot explain. For the realistic protocol the differences are at most $0.09$ in (b–d). In (a) the published points lie mostly below our line, by a median of $0.07$ and at most $0.35$. The formulas for large $N$ (dashed) miss the floor.
+
+  - section: Fig. 5 · Finite size in adiabatic preparation
+
+  - figure:
+      paper:
+        source: arXiv:2606.20551 Fig. 5
+        ref: fig5
+        image: molpeceres_2026_randomized_cooling/orig_fig5.webp
+        alt: Published optimal adiabatic energy against noise for four system sizes
+        caption: |-
+          Optimal relative energy $e_{\text{opt}}^{\text{adiab}}$ as a function of the noise rate $\kappa$ for different system sizes $N$ and target $\theta_f=\pi/10$ for the ideal adiabatic algorithm. The smaller the system size, the more prominent the effect of the $k=N/2$ mode is. (Shortened.)
+      calculation:
+        label: Lines, calculated · symbols, published
+        image: molpeceres_2026_randomized_cooling/fig5_finite_size.webp
+        alt: Calculated optimal adiabatic energy for four system sizes with the published points
+      result: |-
+        The largest difference is $0.006$ in $\log_{10}e$ for $N=1000$ and $0.04$ to $0.05$ for the smaller sizes, where the published energies are higher around and below the crossover to the floor. If every size uses the duration that is best for $N=1000$, the largest differences are $0.010$ to $0.014$ (rows `5-duration-of-N1000` in `comparison_circuits.csv`). This suggests that the published durations were optimized for a long chain, not necessarily with $N=1000$. The paper does not say so, and the figure shows the optimum for each size.
+
+  - section: Fig. 6 · Energies of optimized cooling and QAOA
+
+  - figure:
+      paper:
+        source: arXiv:2606.20551 Fig. 6
+        ref: fig6
+        image: molpeceres_2026_randomized_cooling/orig_fig6.webp
+        alt: Published surfaces of the optimal energy of optimized cooling and QAOA
+        caption: |-
+          Optimal relative energies $e_{\text{opt}}^{\text{cool}}$ and $e_{\text{opt}}^{\text{QAOA}}$ as a function of $\theta/\pi$ and $\log_{10}\kappa$ for $N=20$ with 20 free parameters. Left: optimized cooling with coupling range $r_{\rm c}=1.5$ and two cooling cycles. Right: QAOA with $p=10$ layers. (Shortened.)
+      calculation:
+        label: Calculated
+        image: molpeceres_2026_randomized_cooling/fig6_surfaces.webp
+        alt: Calculated surfaces of the optimal energy of optimized cooling and QAOA
+      result: |-
+        The surfaces have the overall shape of the published ones, including the fall of the cooling energy at both ends of the range of $\theta$. The cooling energies agree within a factor of about 3. At $\kappa=10^{-2}$ our highest cooling energy is $0.06$, and the paper shows about $0.09$ near $0.2\pi$. The energy of QAOA is close to $1/p=0.1$ near $\theta=0$ and drops sharply at $\pi/4$ at weak noise. In the trivial phase the published QAOA energy depends less on $\theta$ than ours, because in the calculation the noise acts on all layers (see the differences below). Published values are read from the figure by eye.
 
   - section: Fig. 8 · Spacing of the frequencies
 
@@ -148,6 +260,23 @@ results:
       result: |-
         The calculated optimum follows the published points within $0.023$ in $\log_{10}e$ over four decades of energy. It changes from $\kappa^{1/3}$ with many frequencies to $\kappa^{2/3}$ with one.
 
+  - section: Fig. 11 · Duration of the adiabatic ramp
+
+  - figure:
+      paper:
+        source: arXiv:2606.20551 Fig. 11
+        ref: fig11
+        image: molpeceres_2026_randomized_cooling/orig_fig11.webp
+        alt: Published energy against the duration of the adiabatic ramp for four noise strengths
+        caption: |-
+          Relative energy $e$ versus total evolution time $T$ for adiabatic evolution targeting (a) $\theta_f=\pi/8$ and (b) $\theta_f=\pi/3$ at several noise rates $\kappa$, for system size $N=20$. Solid lines: exact numerical simulation. Dashed lines: analytic predictions. (Shortened.)
+      calculation:
+        label: Lines, calculated · dashed, analytical · symbols, published numerical curve
+        image: molpeceres_2026_randomized_cooling/fig11_ramp_time.webp
+        alt: Calculated energy against the duration of the ramp with the published points
+      result: |-
+        All published points agree within $10^{-4}$ in $\log_{10}e$ in panel (a) and within $0.0045$ in panel (b), where the largest differences occur without noise. The analytical curves use Landau–Zener transitions in (a) and first-order adiabatic perturbation theory in (b). In panel (b) the published analytical curve, compared by eye, lies below ours for $T\lesssim10$, and without noise at all times shown.
+
   - section: Scaling with the number of sites
 
   - figure:
@@ -168,24 +297,31 @@ results:
         | In turn | $\eta/t$ | 10–160 | 92 → 110 | |
         | In turn | $\eta/(Rt)$ | 10–160 | | 590, 514, 515, 538, 575 |
 
-        The times of the random protocol are consistent with $N^2\log N$, the scaling derived in Appendix A of the paper. Those of the earlier choice $g=\eta/(Rt)$ grow as $N^4$, as stated in arXiv:2503.24330. With equal couplings the order in turn takes 11% to 24% longer. At these sizes the gain therefore comes from the larger coupling. The random protocol has a derivation that justifies this coupling.
+        The times of the random protocol are consistent with $N^2\log(N/0.1)$, the scaling derived in Appendix A of the paper. Their ratio to this law falls from $17.6$ to $13.1$ between 10 and 640 sites and changes by about 1% over the last doubling. Those of the earlier choice $g=\eta/(Rt)$ grow as $N^4$, as stated in arXiv:2503.24330. With equal couplings the order in turn takes 11% to 24% longer. At these sizes the gain therefore comes from the larger coupling. The random protocol has a derivation that justifies this coupling.
 
 comparison:
   order: 197
   heading: >-
-    Molpeceres, Lu, Cirac & Kraus, [cooling with random frequencies and times](https://arxiv.org/abs/2606.20551)
+    Molpeceres, Lu, Cirac & Kraus, [cooling, adiabatic preparation and QAOA with noise](https://arxiv.org/abs/2606.20551)
   rows:
-    - target: "4, 8–10"
+    - target: "1, 2, 4–6, 8–11"
       calculation: >-
         [Exact average over random cycles, one block per momentum](gaussian_cooling/README.md)
-        ([Fig. 4](gaussian_cooling/code/figure-reproduction/figures/randomized_fig4_optimal_energy.pdf), [Fig. 8](gaussian_cooling/code/figure-reproduction/figures/randomized_fig8_spacing.pdf),
+        ([Fig. 1](gaussian_cooling/code/figure-reproduction/figures/randomized_fig1_cooling_adiabatic.pdf),
+        [Fig. 2](gaussian_cooling/code/figure-reproduction/figures/randomized_fig2_cooling_qaoa.pdf),
+        [Fig. 5](gaussian_cooling/code/figure-reproduction/figures/randomized_fig5_finite_size.pdf),
+        [Fig. 6](gaussian_cooling/code/figure-reproduction/figures/randomized_fig6_surfaces.pdf),
+        [Fig. 11](gaussian_cooling/code/figure-reproduction/figures/randomized_fig11_ramp_time.pdf),
+        [Fig. 4](gaussian_cooling/code/figure-reproduction/figures/randomized_fig4_optimal_energy.pdf), [Fig. 8](gaussian_cooling/code/figure-reproduction/figures/randomized_fig8_spacing.pdf),
         [Fig. 9](gaussian_cooling/code/figure-reproduction/figures/randomized_fig9_noise.pdf), [Fig. 10](gaussian_cooling/code/figure-reproduction/figures/randomized_fig10_few_frequencies.pdf),
         [scaling with $N$](gaussian_cooling/code/figure-reproduction/figures/randomized_scaling_with_n.pdf)) via `models.gaussian_cooling`.
         Data: [curves](gaussian_cooling/data/2606_20551/curves.csv), [sizes](gaussian_cooling/data/2606_20551/sizes.csv),
         [published points](gaussian_cooling/data/2606_20551/published.csv),
-        [differences](gaussian_cooling/data/2606_20551/comparison.csv), [summary](gaussian_cooling/data/2606_20551/summary.csv)
+        [differences](gaussian_cooling/data/2606_20551/comparison.csv), [summary](gaussian_cooling/data/2606_20551/summary.csv),
+        [ramps](gaussian_cooling/data/2606_20551/ramps.csv), [optimized protocols](gaussian_cooling/data/2606_20551/variational.nc), [bounds on the coupling](gaussian_cooling/data/2606_20551/coupling_bounds.csv), [published maps](gaussian_cooling/data/2606_20551/published_maps.nc),
+        [differences](gaussian_cooling/data/2606_20551/comparison_circuits.csv) and summaries of the [curves](gaussian_cooling/data/2606_20551/summary_circuits.csv) and [maps](gaussian_cooling/data/2606_20551/summary_maps.csv)
       limits: >-
-        Only multifrequency cooling is calculated. The published cooling points of Fig. 4 lie 0.03 to 0.33 in $\log_{10}e$
+        The weak-coupling energy and the coupling $g=0.1$ of optimized cooling are inferred, and the formula does not hold at the optima: the exact energy for the same parameters is higher by a median factor of 17 to 39. The published QAOA energies correspond to less noise than the text states. The published cooling points of Fig. 4 lie 0.03 to 0.33 in $\log_{10}e$
         below the mean over random cycles, and those of Fig. 9(a) up to 0.08.
 
 audit:

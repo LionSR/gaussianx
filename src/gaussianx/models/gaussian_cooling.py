@@ -15,6 +15,16 @@ Hamiltonian is quadratic and invariant under translations along the legs, so a c
 In multifrequency cooling the bath frequency alternates between $\Delta_1, \dots, \Delta_R$ and
 every cycle time is random. The randomized protocol of `2606.20551` also draws the frequency of
 every cycle at random (`mean_cycle`).
+
+The coupling can also reach other cells, with amplitudes $\lambda_j, \mu_j$ that are optimized together
+with $\Delta$ and $t$ (Sec. VI of `2503.24330`),
+
+$$
+V_{SB} = g \sum_{n,j} \left[\lambda_j a_n^\dagger b_{n+j} + i \mu_j a_n b_{n+j} + \mathrm{h.c.}\right].
+$$
+
+They are passed as `rungs`, an array of shape `(2, m)` that holds $(\lambda_j, \mu_j)$ for the $m$ cells
+$j = -\lfloor (m-1)/2 \rfloor, \dots, \lfloor m/2 \rfloor$. An even $m$ is the half-integer range $(m-1)/2$ of the paper.
 """
 
 import jax
@@ -32,14 +42,18 @@ from ..operator import QuadraticFermion
 SYSTEM, BATH = 0, 1
 
 
-def ladder(n_cells: int) -> Lattice:
-    r"""Periodic ladder with the bath site above the system site; bonds are the system leg, then the rung."""
+def ladder(n_cells: int, n_rungs: int = 1) -> Lattice:
+    r"""Periodic ladder with the bath site above the system site; bonds are the system leg, then the rungs.
+
+    The rungs connect cell $n$ of the chain to the bath cells $n + j$ in the order of the module docstring.
+    """
+    first = -((n_rungs - 1) // 2)
     return Lattice.from_unit_cell(
         np.eye(2),
         (n_cells, 1),
         basis=[[0.0, 0.0], [0.0, 0.5]],
-        bonds=[(SYSTEM, SYSTEM, (1, 0)), (SYSTEM, BATH, (0, 0))],
-        name=f"cooling_ladder_{n_cells}",
+        bonds=[(SYSTEM, SYSTEM, (1, 0))] + [(SYSTEM, BATH, (first + i, 0)) for i in range(n_rungs)],
+        name=f"cooling_ladder_{n_cells}_{n_rungs}",
     )
 
 
@@ -53,24 +67,42 @@ def half_momenta(n_cells: int) -> tuple[np.ndarray, np.ndarray]:
     return 2 * np.pi * k / n_cells, np.where(2 * k % n_cells == 0, 1.0, 2.0)
 
 
-def couplings(theta: Array | float, g: Array | float, Delta: Array | float) -> dict[str, Array]:
-    r"""Couplings of the ladder in the conventions of `QuadraticFermion`: `t`, `mu` and `pairing`."""
-    half = 0.5 * jnp.cos(theta)
-    leg_rung = jnp.stack([half, jnp.asarray(g, half.dtype)])
+def couplings(
+    theta: Array | float,
+    g: Array | float,
+    Delta: Array | float,
+    rungs: Array | None = None,
+    system: Array | float = 1.0,
+) -> dict[str, Array]:
+    r"""Couplings of the ladder in the conventions of `QuadraticFermion`: `t`, `mu` and `pairing`.
+
+    `system` multiplies $H_S$. Dissipative state preparation evolves with `system=0`.
+    """
+    half = 0.5 * system * jnp.cos(theta)
+    lam, mu = jnp.ones((2, 1)) if rungs is None else rungs
+    legs = jnp.atleast_1d(half)
     return {
-        "t": -leg_rung,
-        "pairing": 1j * leg_rung,
-        "mu": -jnp.stack([jnp.sin(theta), jnp.asarray(Delta, half.dtype)]),
+        "t": -jnp.concatenate([legs, g * lam]),
+        "pairing": 1j * jnp.concatenate([legs, g * mu]),
+        "mu": -jnp.stack([system * jnp.sin(theta), jnp.asarray(Delta, half.dtype)]),
     }
 
 
-def bloch_hamiltonian(theta: Array | float, g: Array | float, Delta: Array, q: Array) -> Array:
+def bloch_hamiltonian(
+    theta: Array | float,
+    g: Array | float,
+    Delta: Array,
+    q: Array,
+    rungs: Array | None = None,
+    system: Array | float = 1.0,
+) -> Array:
     r"""Blocks $h_f(q)$ over $(a_q, b_q, a_{-q}^\dagger, b_{-q}^\dagger)$, shape `Delta.shape + q.shape + (4, 4)`.
 
-    `q` $= 2\pi k/N$ is the momentum along the legs.
+    `q` $= 2\pi k/N$ is the momentum along the legs. `rungs` and `system` are as in `couplings`.
     """
     k = jnp.stack([q, jnp.zeros_like(q)], axis=-1)
-    h = QuadraticFermion.bloch_matrices(ladder(1), k, **couplings(theta, g, 0.0))
+    lattice = ladder(1, 1 if rungs is None else rungs.shape[-1])
+    h = QuadraticFermion.bloch_matrices(lattice, k, **couplings(theta, g, 0.0, rungs, system))
     bath_number = jnp.diag(jnp.array([0.0, 1.0, 0.0, -1.0], dtype=h.real.dtype))
     Delta = jnp.asarray(Delta, h.real.dtype)
     return h + Delta.reshape(Delta.shape + (1,) * (q.ndim + 2)) * bath_number
@@ -90,6 +122,25 @@ def energy(theta: Array | float, q: Array, Gamma_f: Array) -> Array:
     r"""Energy $E(q)$ of the modes $\pm q$ together, $-\epsilon(q)$ in the ground state (Sec. IV.2)."""
     h = system_hamiltonian(theta, q)
     return -jnp.einsum("...ij,...ji->...", h, Gamma_f).real
+
+
+def relative_energy(theta: Array | float, q: Array, Gamma_f: Array) -> Array:
+    r"""Relative energy $e(q) = 1 + E(q)/\epsilon(q)$: 0 in the ground state, 2 in the state of highest energy.
+
+    A mode of zero energy ($\theta=\pi/4$, $q=\pi$) gives 1.
+    """
+    epsilon = dispersion(theta, q)
+    gapped = epsilon > 0
+    return 1.0 + jnp.where(gapped, energy(theta, q, Gamma_f), 0.0) / jnp.where(gapped, epsilon, 1.0)
+
+
+def chain_energy(theta: Array | float, q: Array, count: Array, e: Array) -> Array:
+    r"""Relative energy $\sum_q n_q \epsilon(q) e(q) / \sum_q n_q \epsilon(q)$ of the chain, from the $e(q)$ of its modes.
+
+    `q` and the weights $n_q$ = `count` are those of `half_momenta`. The last axis of `e` runs over `q`.
+    """
+    weight = jnp.asarray(count) * dispersion(theta, jnp.asarray(q))
+    return (weight * e).sum(-1) / weight.sum(-1)
 
 
 def highest_state(theta: Array | float, q: Array) -> Array:
@@ -118,6 +169,8 @@ def cooling_channel(
     q: Array,
     kappa: Array | float = 0.0,
     order: Array | None = None,
+    rungs: Array | None = None,
+    system: Array | float = 1.0,
 ) -> GaussianChannel:
     r"""Channel of the chain over all cycles of `times`, one $2 \times 2$ block per momentum in `q`.
 
@@ -136,10 +189,12 @@ def cooling_channel(
         Rate at which each site of both legs loses and gains fermions (Eq. 19).
     order : Array or None
         Index $r$ of the frequency of each cycle, same shape as `times`, when the frequencies are not used in turn.
+    rungs, system : Array or None, Array | float
+        Couplings to other cells and factor of $H_S$ during the cycles, as in `couplings`.
     """
     if order is None:
         order = jnp.broadcast_to(jnp.arange(Deltas.shape[0]), times.shape)
-    E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q))
+    E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q, rungs, system))
     vacuum = bath_covariance(0.0).astype(U.dtype)
 
     def cycle(done, inputs):
@@ -220,3 +275,36 @@ def averaged_rates(
     cooling = 2.0 * g**2 / ((Deltas - eps) ** 2 + 1.5 / t**2)
     heating = 2.0 * g**2 / (Deltas + eps) ** 2
     return jnp.mean(cooling, axis=-1) + kappa * t, jnp.mean(heating, axis=-1) + kappa * t
+
+
+def cycle_rates(
+    theta: Array | float,
+    g: Array | float,
+    Delta: Array | float,
+    t: Array | float,
+    q: Array,
+    kappa: Array | float = 0.0,
+    rungs: Array | None = None,
+    system: Array | float = 1.0,
+) -> tuple[Array, Array]:
+    r"""Cooling and heating rates of the modes `q` in one cycle of fixed $\Delta$ and $t$, to second order in $g$.
+
+    With the amplitudes $A_q$ and $B_q$ of the bath mode in the eigenbasis of $H_S$ (Eqs. 65, 66 of `2503.24330`),
+
+    $$
+    \gamma^c = g^2 |A_q|^2 \left|\int_0^t e^{i(\epsilon-\Delta)\tau} d\tau\right|^2 + \kappa t, \qquad
+    \gamma^h = g^2 |B_q|^2 \left|\int_0^t e^{i(\epsilon+\Delta)\tau} d\tau\right|^2 + \kappa t.
+    $$
+
+    The steady state has $e = 2\gamma^h/(\gamma^c+\gamma^h)$. With `system=0` the phases have $\epsilon=0$ and the
+    result is dissipative state preparation: $e$ then depends on `rungs` alone when $\kappa=0$.
+    """
+    h = bloch_hamiltonian(theta, 1.0, jnp.zeros(()), q, rungs)
+    excited = eigh(h[..., ::2, ::2])[1][..., :, 1]
+    amplitude = jnp.einsum("...i,...ij->...j", excited.conj(), h[..., ::2, 1::2])
+    epsilon = system * dispersion(theta, q)[..., None]
+    detuning = epsilon - jnp.stack([Delta, -jnp.asarray(Delta)])
+    # jnp.sinc(x) is sin(pi x)/(pi x).
+    phase = t * jnp.sinc(detuning * t / (2 * jnp.pi))
+    rates = g**2 * (amplitude.real**2 + amplitude.imag**2) * phase**2 + kappa * t
+    return rates[..., 0], rates[..., 1]

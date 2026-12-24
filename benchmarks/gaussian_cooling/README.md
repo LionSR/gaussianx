@@ -1,11 +1,11 @@
-# Multifrequency cooling of a fermion chain
+# Cooling of a fermion chain and other protocols with noise
 
-Reproduction of the multifrequency cooling results of two papers by D. Molpeceres, S. Lu, J. I. Cirac, and B. Kraus with `gaussianx`:
+Reproduction of the figures of two papers by D. Molpeceres, S. Lu, J. I. Cirac, and B. Kraus with `gaussianx`:
 
-- *Quantum algorithms for cooling: a simple case study*, Phys. Rev. Research **7**, 033162 (2025), [arXiv:2503.24330v2](https://arxiv.org/abs/2503.24330v2), Sec. V, Figs. 3–12. [Comparison page](https://sirui-lu.com/gaussianx/benchmarks/open_systems/molpeceres_2025_cooling/)
-- *Benchmark of quantum algorithms for ground state preparation in the presence of noise*, [arXiv:2606.20551v1](https://arxiv.org/abs/2606.20551v1), the cooling points of Fig. 4 and Figs. 8–10. [Comparison page](https://sirui-lu.com/gaussianx/benchmarks/open_systems/molpeceres_2026_randomized_cooling/)
+- *Quantum algorithms for cooling: a simple case study*, Phys. Rev. Research **7**, 033162 (2025), [arXiv:2503.24330v2](https://arxiv.org/abs/2503.24330v2), Figs. 2–23: cooling with one and many bath frequencies, optimized cooling and dissipative state preparation. [Comparison page](https://sirui-lu.com/gaussianx/benchmarks/open_systems/molpeceres_2025_cooling/)
+- *Benchmark of quantum algorithms for ground state preparation in the presence of noise*, [arXiv:2606.20551v1](https://arxiv.org/abs/2606.20551v1), Figs. 1, 2, 4–6 and 8–11: randomized and optimized cooling, adiabatic preparation and QAOA. [Comparison page](https://sirui-lu.com/gaussianx/benchmarks/open_systems/molpeceres_2026_randomized_cooling/)
 
-Not calculated: dissipative state preparation, variationally optimized cooling, adiabatic preparation and QAOA.
+The figures without data are sketches: Fig. 1 of the first paper and Figs. 3 and 7 of the second.
 
 ## Layout
 
