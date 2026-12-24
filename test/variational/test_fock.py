@@ -1250,6 +1250,11 @@ def test_sparse_orbital_lift_matches_the_dense_one():
         with pytest.raises(ValueError, match="definite spin"):
             fock.apply_orbital_lift(ket, _random_matrix(a, 8), sector)
 
+        one = fock.FermionFock(20, 1)  # the whole Fock space of 20 coupled orbitals would not fit in memory
+        U, ket = _random_matrix(a, 20), _random_ket(b, 20)
+        np.testing.assert_allclose(fock.apply_orbital_lift(ket, U, one) @ one.occupations,
+                                   U @ (ket @ one.occupations), atol=1e-13)
+
 
 def test_exact_ket_pair_correlations():
     with jax.enable_x64():

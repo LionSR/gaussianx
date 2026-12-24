@@ -357,17 +357,6 @@ def _fixed_k_indices(m, k):
                      for c in combinations(range(m), k)], dtype=np.int32)
 
 
-def _minors(V: np.ndarray) -> np.ndarray:
-    """Determinants of the square submatrices of `V`, indexed by the bit masks of rows and columns."""
-    size = len(V)
-    result = np.zeros((2**size, 2**size), dtype=np.complex128)
-    for k in range(size + 1):
-        chosen = np.array(list(combinations(range(size), k)), dtype=int).reshape(math.comb(size, k), k)
-        masks = np.sum(1 << chosen, axis=1)
-        result[np.ix_(masks, masks)] = np.linalg.det(V[chosen[:, None, :, None], chosen[None, :, None, :]])
-    return result
-
-
 def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.ndarray]:
     r"""Second quantization of `U` as a product of one sparse matrix per uncoupled block of orbitals.
 
@@ -385,25 +374,26 @@ def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.n
     members = [np.flatnonzero(label == index) for index in range(n_blocks)]
     blocks = [b for b in members if len(b) > 1]
     single = [b[0] for b in members if len(b) == 1]
-    width = max((math.comb(len(b), len(b) // 2) for b in blocks), default=1)
+    width = max((math.comb(len(b), k) for b in blocks for k in np.unique(occ[:, b].sum(axis=1))), default=1)
     column = np.tile(np.arange(dim), (max(len(blocks), 1), width, 1))
     value = np.zeros(column.shape, dtype=np.complex128)
     if not blocks:
         value[0] = 1
     for b, to, coefficient in zip(blocks, column, value, strict=False):
-        minors, inside = _minors(U[np.ix_(b, b)]), occ[:, b]
-        local, count = inside @ (1 << np.arange(len(b))), inside.sum(axis=1)
-        spread = (np.arange(2 ** len(b))[:, None] >> np.arange(len(b)) & 1) @ bits[b]
+        V, inside = U[np.ix_(b, b)], occ[:, b]
+        local, count = inside @ bits[b], inside.sum(axis=1)
         # The operators of the block move to the left of the string past the other electrons.
         others = np.cumsum(np.where(label == label[b[0]], 0, occ), axis=1)[:, b]
         sign = 1 - 2 * (np.sum(inside * others, axis=1) % 2)
-        for k in range(len(b) + 1):
+        for k in np.unique(count):
             rows = np.flatnonzero(count == k)
-            targets = [sum(1 << j for j in chosen) for chosen in combinations(range(len(b)), k)]
+            targets, own = np.unique(local[rows], return_inverse=True)
+            filled = np.nonzero(targets[:, None] & bits[b])[1].reshape(len(targets), k)
+            minors = np.linalg.det(V[filled[:, None, :, None], filled[None, :, None, :]])
             for i, target in enumerate(targets):
-                images = masks[rows] - spread[local[rows]] + spread[target]
+                images = masks[rows] - local[rows] + target
                 to[i, rows] = order[np.searchsorted(masks, images, sorter=order)]
-                coefficient[i, rows] = minors[local[rows], target] * sign[rows] * sign[to[i, rows]]
+                coefficient[i, rows] = minors[own, i] * sign[rows] * sign[to[i, rows]]
     diagonal = np.prod(np.where(occ[:, single] > 0, np.diagonal(U)[single], 1), axis=1)
     value[0] *= diagonal
     return column, value
