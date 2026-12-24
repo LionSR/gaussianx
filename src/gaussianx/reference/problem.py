@@ -36,9 +36,13 @@ _STEPS = {
 }
 
 
+# The fields of a struct class. msgspec evaluates the annotations again on every call.
+_fields = functools.cache(msgspec.structs.fields)
+
+
 def _canonicalize(self: msgspec.Struct) -> None:
     """Coerce every field to its annotated type, so `U=4`, `U=4.0` and `U=np.float64(4)` give the same key."""
-    for info in msgspec.structs.fields(self):
+    for info in _fields(type(self)):
         value = getattr(self, info.name)
         if not isinstance(value, msgspec.Struct):
             value = msgspec.convert(msgspec.to_builtins(value, enc_hook=lambda v: v.tolist()), info.type)
@@ -51,7 +55,7 @@ def _without_defaults(value: Any) -> Any:
         return msgspec.to_builtins(value)
     config = value.__struct_config__
     out = {config.tag_field: config.tag} if config.tag is not None else {}
-    for info in msgspec.structs.fields(value):
+    for info in _fields(type(value)):
         item = getattr(value, info.name)
         if item != info.default:
             out[info.name] = _without_defaults(item)
@@ -359,7 +363,7 @@ class Problem(_Key):
     def slug(self) -> str:
         """Readable name, for example `hubbard-U8-square4x4-ppbc-n8_8-ground`."""
         couplings = [
-            f"{f.name}{value:g}" for f in msgspec.structs.fields(self.model) if (value := getattr(self.model, f.name)) != f.default
+            f"{f.name}{value:g}" for f in _fields(type(self.model)) if (value := getattr(self.model, f.name)) != f.default
         ]
         lattice = self.lattice
         size = "x".join(map(str, lattice.shape)) + (f"s{lattice.shift}" if lattice.shift else "")
@@ -381,6 +385,19 @@ class Problem(_Key):
             up = n / 2 + s.sz
             return comb(n, int(up)) if up == int(up) >= 0 else 0
         return prod(comb(n, k) for k in (s.n_dn, s.n_up, s.n) if k is not None)
+
+    def sectors(self) -> list[tuple[Sector, Sector | None]]:
+        """The sectors of the whole Hilbert space up to the spin flip, each with its image if that is another sector, else `None`."""
+        n = self.lattice.n_sites
+        if not self.model.numbers:
+            return [(Sector(), None)]
+        if isinstance(self.model, SpinlessTV):
+            return [(Sector(n=k), None) for k in range(n + 1)]
+        if isinstance(self.model, Hubbard):
+            pairs = [(Sector(n_dn=a, n_up=b), Sector(n_dn=b, n_up=a)) for b in range(n + 1) for a in range(b + 1)]
+        else:
+            pairs = [(Sector(sz=k / 2), Sector(sz=-k / 2)) for k in range(n % 2, n + 1, 2)]
+        return [(sector, None if image == sector else image) for sector, image in pairs]
 
     def hamiltonian(self) -> Any:
         """The gaussianx operator, for a method to be compared with the stored results."""

@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.sparse import csr_matrix
 
 from gaussianx import fock
 from gaussianx.ed import (
@@ -550,6 +551,16 @@ def test_live_quspin_hubbard_and_spin_match_fock():
         np.testing.assert_allclose(e_s_qs, e_s_ref, atol=1e-10)
     with jax.enable_x64(False):  # the result does not pass through single precision
         np.testing.assert_allclose(quspin_ground_state(H_tfim)[0], e_s_ref, atol=1e-10)
+
+
+def test_lowest_states_of_a_degenerate_level_are_orthonormal():
+    pytest.importorskip("quspin")
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=(50, 50)) + 1j * rng.normal(size=(50, 50))
+    H = csr_matrix(np.kron(a + a.conj().T, np.eye(2)))  # every level is twofold degenerate
+    energies, states = quspin_ground_state(H, k=4)
+    np.testing.assert_allclose(states.conj().T @ states, np.eye(4), atol=1e-12)
+    np.testing.assert_allclose(H @ states, states * energies, atol=1e-8)
 
 
 def test_sector_state_keeps_the_energy_of_an_exact_ket():

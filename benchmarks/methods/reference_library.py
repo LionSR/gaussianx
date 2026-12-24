@@ -5,9 +5,11 @@ large sectors, with the number already stored. `--group I` solves the missing pr
 `I`, so a Slurm array over the indices fills the library. One group is a scan of the couplings
 on one lattice: large Hubbard ground states reuse the matrices of the first coupling.
 
-To grow the library, add problems to `problems`. Energies are in units of $t$ for fermions and of
-$|J|$ for spins, transverse fields are positive, and every further temperature, magnetic field or
-smaller sector is read from the stored levels.
+To grow the library, add problems to `problems`, or to `sampled` if a sector is too large for all
+levels: its thermodynamics then come from the finite-temperature Lanczos method, `ed.ftlm`. Run the
+group of a whole ensemble after those of its sectors, which it puts together.
+Energies are in units of $t$ for fermions and of $|J|$ for spins, transverse fields are positive,
+and every further temperature, magnetic field or smaller sector is read from the stored levels.
 """
 
 from __future__ import annotations
@@ -17,10 +19,13 @@ from collections.abc import Iterable
 from itertools import product
 
 from gaussianx import ed
-from gaussianx.experiment import Config, run_cli
-from gaussianx.reference import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV, lookup
+from gaussianx.experiment import Config, Run, replace, run_cli
+from gaussianx.reference import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV, library_root
 
 chain, square, triangular, tilted = Lattice.chain, Lattice.square, Lattice.triangular, Lattice.tilted
+# Couplings of the experiment on triangular lattices, arXiv:2212.13983.
+TRIANGULAR = [Hubbard(U=U, tp=tp) for tp, U in {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}.items()]
+LONGITUDINAL = [Ising(hx=1.05, hz=0.5), Ising(hx=1.05, hz=0.5, J=-1)]
 
 
 def both(shapes: Iterable[tuple[int, ...]]) -> list[Lattice]:
@@ -48,13 +53,13 @@ def problems() -> list[Problem]:
     levels(exchange, [*both([(2, 2), (3, 3), (2, 4), (4, 4)]), *clusters, tilted((3, 3), (3, -3)), tilted((4, 2), (-2, 4))])
     levels([Heisenberg(J2=x) for x in (0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 1)], both([(4, 4)]))
     levels([Heisenberg(Jc=x) for x in (0.5, 1)], both([(3, 3), (4, 4)]))
-    levels([Heisenberg(J2=1)], triangles)
+    levels([Heisenberg(J2=1)], [*triangles, triangular(6, 3)])
     for lattice in (square(6, 4), tilted((5, 1), (-1, 5))):
         out.extend(Problem(model=Heisenberg(J2=x), lattice=lattice, sector=Sector(sz=0)) for x in (0, 0.5))
 
-    tilted_field = [Ising(hx=1.05, hz=0.5), Ising(hx=1.05, hz=0.5, J=-1)]
-    levels([*(Ising(hx=h) for h in (0.5, 1, 2, 4)), Ising(hx=1, J=-1), *tilted_field], both(chains))
-    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *tilted_field], both([(2, 2), (3, 3), (4, 4)]))
+    levels([*(Ising(hx=h) for h in (0.5, 1, 2, 4)), Ising(hx=1, J=-1)], both(chains))
+    levels(LONGITUDINAL, [*both(chains[:-1]), chain(16)])  # an open chain of 16 sites has blocks beyond `MAX_DENSE`
+    levels([*(Ising(hx=h) for h in (1, 1.5, 2, 2.5, 3, 3.04438, 4, 6)), *LONGITUDINAL], both([(2, 2), (3, 3), (4, 4)]))
     levels([Ising(hx=h, J=-1) for h in (1.5, 2.5, 3)], both([(2, 2), (3, 3), (4, 4)]))
     levels([Ising(hx=h, J=-1, J2=-1) for h in (0.5, 1, 1.65, 2, 3)], triangles)
 
@@ -62,10 +67,8 @@ def problems() -> list[Problem]:
     small = both([(n,) for n in range(2, 9)] + [(2, 2), (2, 3), (2, 4), (3, 3)])
     levels([*repulsive, Hubbard(U=-4), Hubbard(U=8, tp=-0.25)], [*small, *clusters, chain(10)])
     levels([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], [triangular(3, 3)])
-    # Couplings of three experiments: arXiv:2412.17801 and arXiv:2502.00095 on square, arXiv:2212.13983 on triangular lattices.
-    levels([Hubbard(U=U) for U in (6.5, 8.3)], clusters)
-    measured = {0.0265: 9.7, 0.26: 8.9, 0.57: 8.2, 0.75: 8.2, 0.97: 9.2}
-    levels([Hubbard(U=U, tp=tp) for tp, U in measured.items()], [tilted(a, (3, 1), "triangular") for a in ((2, -2), (-1, 3))])
+    levels([Hubbard(U=U) for U in (6.5, 8.3)], clusters)  # the experiments of arXiv:2412.17801 and arXiv:2502.00095
+    levels(TRIANGULAR, [tilted(a, (3, 1), "triangular") for a in ((2, -2), (-1, 3))])
     for lattice in (chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open")):
         ground([Hubbard(U=U) for U in (2, 4, 6, 8, 12)], lattice, [(k, k) for k in range(2, 7)] + [(5, 6)])
     ground([Hubbard(U=U, tp=1) for U in (4, 8, 10, 12)], triangular(4, 3), [(6, 6)])
@@ -76,13 +79,47 @@ def problems() -> list[Problem]:
     return out
 
 
-def groups() -> list[tuple[str, list[Problem]]]:
-    """The problems on one lattice in one sector, in the order of the dimension."""
+def sampled() -> list[Problem]:
+    """Every sector of the ensembles that are too large for all levels, and the ensembles themselves."""
+    out: list[Problem] = []
+
+    def ensembles(models: Iterable[Model], *lattices: Lattice) -> None:
+        for m, x in product(models, lattices):
+            whole = Problem(model=m, lattice=x, target="thermal")
+            out.extend(replace(whole, sector=s) for s, _ in whole.sectors())
+            if whole.model.numbers:
+                out.append(whole)
+
+    ensembles([*(Hubbard(U=U) for U in (4, 8, 2, 6, 12, 1, 10, 6.5, 8.3)), Hubbard(U=8, tp=-0.25)], square(4, 4))
+    ensembles(TRIANGULAR, triangular(4, 4))
+    square12 = tilted((3, 3), (-2, 2))
+    twelve = [chain(12), square(4, 3, ("periodic", "open")), square(4, 3, "open"), square12]
+    ensembles([Hubbard(U=U) for U in (4, 8, 2, 6, 12)], *twelve)
+    ensembles([Hubbard(U=6.5)], square12)
+    ensembles(TRIANGULAR, tilted((3, 3), (-2, 2), "triangular"), tilted((4, 2), (-2, 2), "triangular"))
+    wide = [square(6, 4), tilted((5, 1), (-1, 5))]
+    ensembles([Heisenberg(), Heisenberg(J2=0.5), Heisenberg(delta=0)], *wide)
+    ensembles([Heisenberg(J2=0.5)], chain(24))
+    ensembles([Heisenberg(J2=x, Jc=y) for x, y in ((0, 0), (0.5, 0), (0, 0.5), (0, 1))], square(5, 4, "open"), square(5, 5, "open"))
+    ensembles(LONGITUDINAL, square(6, 4), square(5, 5), square(5, 4, "open"), chain(16, "open"))
+    return out
+
+
+def groups() -> list[tuple[str, str, list[Problem]]]:
+    """Name, method and members of each group: the problems on one lattice in one sector, in the order of the dimension."""
     found: dict[tuple, list[Problem]] = defaultdict(list)
-    for p in problems():
-        found[type(p.model).__name__, p.lattice, p.sector, p.target].append(p)
-    ordered = sorted(found.values(), key=lambda g: g[0].dimension)
-    return [("-".join([g[0].slug.split("-")[0], *g[0].slug.rsplit("-", 4)[1:]]), g) for g in ordered]
+    for method, members in (("ed", problems()), ("ftlm", sampled())):
+        for p in members:
+            found[method, type(p.model).__name__, p.lattice, p.sector, p.target].append(p)
+    ordered = sorted(found.items(), key=lambda item: item[1][0].dimension)
+    return [("-".join([g[0].slug.split("-")[0], *g[0].slug.rsplit("-", 4)[1:]]), key[0], g) for key, g in ordered]
+
+
+def stored(problem: Problem, method: str) -> bool:
+    """Whether `lookup` would find `problem`, without reading arrays. Holds for levels, as `ed` and `ftlm` store them, not for tables."""
+    levels = replace(problem, target="thermal")
+    answers = (problem, levels, replace(levels, sector=Sector()))
+    return any(Run.of(p, library_root() / method).complete for p in answers)
 
 
 class Fill(Config):
@@ -92,12 +129,13 @@ class Fill(Config):
 def main(cfg: Fill) -> None:
     listed = groups()
     if cfg.group < 0:
-        for i, (name, members) in enumerate(listed):
-            stored = sum(lookup(p) is not None for p in members)
-            print(f"{i:4d}  {stored:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {name}")
+        for i, (name, method, members) in enumerate(listed):
+            count = sum(stored(p, method) for p in members)
+            print(f"{i:4d}  {count:3d}/{len(members):<3d}  {members[0].dimension:>11d}  {method:4s}  {name}")
         return
-    for p in listed[cfg.group][1]:
-        result = ed.exact(p)
+    _, method, members = listed[cfg.group]
+    for p in members:
+        result = {"ed": ed.exact, "ftlm": ed.ftlm}[method](p)
         print(f"{result.run.path.name}  E0 = {result.energy:.12f}  {result.metrics.get('wall_s', 0):.1f} s", flush=True)
 
 

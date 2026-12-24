@@ -20,7 +20,7 @@ when the variable is not set. Units and names follow `reference.FIELDS`: energie
 energies, and entropies are in nats.
 """
 
-from .library import FIELDS, Result, catalog, library_root, lookup, merge_levels, save
+from .library import FIELDS, PAIRS, Result, catalog, library_root, lookup, merge_levels, save
 from .problem import Heisenberg, Hubbard, Ising, Lattice, Model, Problem, Sector, SpinlessTV
 
 __all__ = [
@@ -30,6 +30,7 @@ __all__ = [
     "Ising",
     "Lattice",
     "Model",
+    "PAIRS",
     "Problem",
     "Result",
     "Sector",

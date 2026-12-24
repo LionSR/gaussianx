@@ -902,6 +902,8 @@ def quspin_ground_state(
         evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0)
         order = np.argsort(evals)
         evals, evecs = evals[order], evecs[:, order]
+        if k_int > 1:  # ARPACK's vectors of a degenerate level of a complex matrix are not orthogonal
+            evecs = np.linalg.qr(evecs)[0]
 
     if k_int == 1:
         return np.real(evals[0]), evecs[:, 0]
