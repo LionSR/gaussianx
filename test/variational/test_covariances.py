@@ -89,3 +89,14 @@ def test_nambu_normal_form_energy():
     )
     trace = 0.5 * (np.trace(h_f, axis1=-2, axis2=-1) - np.trace(h_f @ G, axis1=-2, axis2=-1))
     assert_allclose(energy, trace, atol=1.0e-13)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mode_free_energy_slope_is_half_the_thermal_variance(dtype):
+    """df/dw = coth(beta w / 2) / 2 also for a soft mode, where it grows as 1 / (beta w)."""
+    beta = dtype(0.01)
+    omega = jnp.asarray([1e-7, 1e-4, 1.0, 100.0, 1e4], dtype)
+    slope = jax.vmap(jax.grad(bosons.mode_free_energy), (0, None))(omega, beta)
+    assert slope.dtype == dtype
+    assert_allclose(slope, 0.5 * bosons.thermal_variance(beta * omega), rtol=10 * np.finfo(dtype).eps)
+    assert_allclose(jax.grad(bosons.mode_free_energy)(omega[2], jnp.asarray(jnp.inf, dtype)), 0.5)

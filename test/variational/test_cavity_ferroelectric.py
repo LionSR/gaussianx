@@ -169,6 +169,13 @@ def test_mode_profile_normalization_and_boundary_continuity():
             np.testing.assert_allclose(float(ux_l[0]), float(ux_r[0]), atol=1e-7)
             np.testing.assert_allclose(float(xi * iuz_l[0]), float(ep * iuz_r[0]), rtol=1e-7, atol=1e-6)
 
+        # Modes with many nodes in the slab.
+        z = jnp.linspace(-4.0, 4.0, 80017)
+        for pol, n in (("TM", 60), ("TM", 61), ("TE", 60), ("TE", 61)):
+            omega = cf.cavity_polariton_dispersion(params, 1.0, n_z=n, L_cavity=1.0, pol=pol).lower[0]
+            profile = cf.cavity_mode_profile(z, omega, 1.0, 1.0, 1.0, 3.5, 5.0, pol=pol, parity=1 - 2 * (n % 2))
+            np.testing.assert_allclose(jnp.trapezoid(sum(u**2 for u in profile), z), 1.0, atol=1e-4)
+
 
 def test_cavity_loss_self_energy_and_diverging_lifetime():
     """Drude cavity loss Eq. (D1) solves to < 1e-12 and satisfies Im(omega) -> 0 as Omega -> 0."""

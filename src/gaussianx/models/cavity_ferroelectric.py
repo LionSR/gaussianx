@@ -425,6 +425,17 @@ def _standing_wave(kappa2, z, d):
     return cos, jnp.where(jnp.abs(kappa2) < 1e-14, z, sin / kappa)
 
 
+def _standing_wave_norms(kappa2, d):
+    """Integrals over the slab of the squares of the two functions of `_standing_wave`."""
+    cos, sinc = _standing_wave(kappa2, 0.5 * d, d)
+    # The terms of the second closed form cancel for a slowly varying wave.
+    slow = jnp.abs(kappa2) * d**2 < 1.0
+    rule = quadrature.QuadratureGrid.gauss_legendre(8, 0.0, 0.5)
+    smooth = 2.0 * d * jnp.sum(rule.weights * _standing_wave(kappa2, rule.nodes * d, d)[1] ** 2)
+    closed = 0.5 * d * sinc**2 + cos * (0.5 * d * cos - sinc) / jnp.where(slow, 1.0, kappa2)
+    return 0.5 * d * (cos**2 + kappa2 * sinc**2) + cos * sinc, jnp.where(slow, smooth, closed)
+
+
 def _boundary_condition(metal, slab, nu, kappa2, d, even):
     r"""TM matching condition at $z = d/2$ for modes of even or odd parity with permittivities `metal` and `slab`.
 
@@ -700,20 +711,22 @@ def cavity_mode_profile(
     _check_polarization(pol)
     z, omega, q, d = map(jnp.asarray, (z, omega, q, L_cavity))
     _, _, kappa2, nu = _permittivities(omega, q, omega_eff, g, omega_p, c, eps_inf)
-    # In the metal, transversality gives i u_z = -sgn(z) (q / nu) u_x.
-    outward = q / nu if pol == "TM" else 0.0
+    even = parity == 1
+    # Amplitudes of the in-plane and the out-of-plane component in the slab. In the metal, transversality gives
+    # i u_z = -sgn(z) (q / nu) u_x.
+    if pol == "TE":
+        along, across, outward = 1.0, 0.0, 0.0
+    else:
+        along, across = (1.0, q) if even else (jnp.abs(kappa2), jnp.where(kappa2 > 0.0, -q, q))
+        outward = q / nu
 
     def inside(z):
         cos, sinc = _standing_wave(kappa2, z, d)
-        if pol == "TE":
-            return cos if parity == 1 else sinc, jnp.zeros_like(cos)
-        if parity == 1:
-            return cos, q * sinc
-        return jnp.abs(kappa2) * sinc, jnp.where(kappa2 > 0.0, -q, q) * cos
+        return (along * cos, across * sinc) if even else (along * sinc, across * cos)
 
-    rule = quadrature.QuadratureGrid.gauss_legendre(48, 0.0, 0.5)
-    in_plane, out_of_plane = inside(rule.nodes * d)
-    slab_norm = 2.0 * d * jnp.sum(rule.weights * (in_plane**2 + out_of_plane**2))
+    cos_norm, sinc_norm = _standing_wave_norms(kappa2, d)
+    in_plane_norm, out_of_plane_norm = (cos_norm, sinc_norm) if even else (sinc_norm, cos_norm)
+    slab_norm = along**2 * in_plane_norm + across**2 * out_of_plane_norm
     metal_norm = inside(0.5 * d)[0] ** 2 * (1.0 + outward**2) / nu
 
     face = jnp.clip(z, -0.5 * d, 0.5 * d)
