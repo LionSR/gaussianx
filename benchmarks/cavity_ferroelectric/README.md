@@ -9,11 +9,13 @@ Compares the numerical figures of Y. Ashida, A. İmamoğlu, J. Faist, D. Jaksch,
 
 ## Quadratic theory
 
-The slab of thickness $d$ between two Drude metals is solved exactly. Each branch is a bracketed root of the boundary conditions, Eqs. (C26) and (C27) for TM modes, refined by bisection. The TE conditions are derived from continuity of $u_y$ and $\partial_z u_y$: $\kappa\tan(\kappa d/2)=\nu$ (even) and $\kappa\cot(\kappa d/2)=-\nu$ (odd). Eqs. (C36) and (C37) print $\nu/\kappa$ inverted with the opposite sign; a unit test shows that the printed form leaves a kink in the mode function. Mode functions follow Table II, and the lossy mode solves Eq. (D1) by Newton continuation in $\gamma$.
+The slab of thickness $d$ between two Drude metals is solved exactly. Each mode is a bracketed root of the boundary conditions, Eqs. (C26) and (C27) for TM modes. The TE conditions are derived from continuity of $u_y$ and $\partial_z u_y$: $\kappa\tan(\kappa d/2)=\nu$ (even) and $\kappa\cot(\kappa d/2)=-\nu$ (odd). Eqs. (C36) and (C37) print $\nu/\kappa$ inverted with the opposite sign; a unit test shows that the printed form leaves a kink in the mode function. Mode functions follow Table II, and the lossy mode solves Eq. (D1) by Newton continuation in $\gamma$.
 
 ## Interacting theory: what differs
 
-Appendix G of the paper sums the fluctuation over the cavity eigenmodes. `fluctuation_variance` instead evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each by the fraction of its energy inside the insulator. The paper gives neither the unit-cell volume nor the number of cells. At $\beta=1$ the fluctuation grows as $1/r_{\mathrm{eff}}$, so the free-energy minimum never reaches $r_{\mathrm{eff}}=0$. The script therefore draws the boundary at $r_{\mathrm{eff}}^*=0.17$ with unit-cell volume $2.0216\times10^{-4}$; both are fitted so that the bulk boundary at $U=1$ falls at the published $r\approx-165$.
+Appendix G of the paper sums the fluctuation over the cavity eigenmodes. `phonon_variance` instead evaluates the bulk branches at standing-wave wavenumbers $k_z=(n+\tfrac12)\pi/d$ and weights each by the fraction of its energy inside the insulator. The paper gives neither the unit-cell volume nor the number of cells. At $\beta=1$ the fluctuation of the bulk grows as $1/r_{\mathrm{eff}}$, so its free-energy minimum never reaches $r_{\mathrm{eff}}=0$. The script therefore draws the boundary at $r_{\mathrm{eff}}^*=0.17$ with unit-cell volume $2.0216\times10^{-4}$; both are fitted so that the bulk boundary at $U=1$ falls at the published $r\approx-165$.
+
+The dependence of the estimate on $d$ and $\omega_p$ comes from its weights, which vanish as $\omega^2$ for the soft modes, and is not a property of the model. Light couples to the momentum of the phonon, so for $r_{\mathrm{eff}}\to0$ each guided mode of the lower branch adds $T/r_{\mathrm{eff}}$ to the fluctuation, whatever surrounds the insulator (a unit test checks this). With a cutoff on the wavevector, the number of these modes per unit cell tends to that of the bulk for $\Lambda_c d\gg1$. The eigenmode sum would then leave the boundary of a thin slab close to the bulk one. [Curtis, Michael, and Demler](https://arxiv.org/abs/2301.01884) find that the cavity suppresses ferroelectric correlations at low temperature and has no effect at high temperature. They attribute the enhancement in earlier work, including this paper, to a cutoff on the number of modes (Sec. IV).
 
 | Quantity | Ours | Published (read from the figure) |
 |---|---|---|
@@ -37,19 +39,19 @@ python benchmarks/cavity_ferroelectric/reproduce_2003_13695.py --suite plot
 
 ## Timings
 
-Two cores of an Intel Xeon (Ice Lake) node, float64, including compilation; peak memory 1.5 GB.
+Two cores of an Intel Xeon (Ice Lake) node, float64, including compilation; peak memory 1.0 GB.
 
 | Stage | Wall time |
 |---|---:|
-| Fig. 4, bulk dispersion (141 momenta) | `0.64 s` |
-| Fig. 6, 19 cavity branches (141 momenta) | `6.25 s` |
-| Fig. 7, lossy mode ($4\times51$ loss rates) | `3.19 s` |
-| Figs. 9–11, 38 mode frequencies | `5.61 s` |
-| Fig. 12, roton ($3\times100$ momenta and minima) | `2.61 s` |
-| Figs. 3(c) and 8(b), 44 phase boundaries | `5.83 s` |
-| Fig. 8(a), 9 free-energy curves and minima | `27.21 s` |
-| Fig. 14, 5 effective frequencies and 4 dispersions | `9.97 s` |
-| **Total** | **`61.3 s`** |
+| Fig. 4, bulk dispersion (141 momenta) | `0.45 s` |
+| Fig. 6, 19 cavity branches (141 momenta) | `0.94 s` |
+| Fig. 7, lossy mode ($4\times51$ loss rates) | `2.46 s` |
+| Figs. 9–11, 38 mode frequencies | `1.96 s` |
+| Fig. 12, roton ($3\times100$ momenta and minima) | `2.12 s` |
+| Figs. 3(c) and 8(b), 44 phase boundaries | `1.82 s` |
+| Fig. 8(a), 9 free-energy curves and minima | `13.41 s` |
+| Fig. 14, 5 effective frequencies and 4 dispersions | `2.58 s` |
+| **Total** | **`25.7 s`** |
 
 ## Saved tables
 
