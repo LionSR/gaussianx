@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 import xarray as xr
 
-from gaussianx.experiment import Config, Run, run_cli, sweep, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, sweep_cli, write_arrays, write_rows
 from gaussianx.gaussian import lindblad
 from gaussianx.minimizers import lbfgs, over_starts
 from gaussianx.models import gaussian_cooling as gc
@@ -138,22 +138,25 @@ def noisy_qaoa_energy(x, theta, kappa, N):
 
 def weak_cooling_energy(x, theta, kappa, N):
     q, count = (jnp.asarray(v) for v in gc.half_momenta(N))
-    cooling = heating = 0.0
-    for y in x.reshape(2, -1):
+
+    def rates(y):
         rungs, Delta, t = split(y)
-        rates = gc.cycle_rates(theta, 1.0, Delta, t, q, kappa / G**2, rungs)
-        cooling, heating = cooling + rates[0], heating + rates[1]
+        return jnp.stack(gc.cycle_rates(theta, 1.0, Delta, t, q, kappa / G**2, rungs))
+
+    cooling, heating = jax.vmap(rates)(x.reshape(2, -1)).sum(0)
     return gc.chain_energy(theta, q, count, 2 * heating / (cooling + heating))
 
 
+@partial(jax.jit, static_argnums=3)
 def exact_cooling_energy(x, theta, kappa, N):
     """Energy of the exact steady state for the physical parameters `x` of the two cycles."""
-    q, channel = jnp.asarray(gc.half_momenta(N)[0]), None
-    for y in x.reshape(2, -1):
+    q = jnp.asarray(gc.half_momenta(N)[0])
+
+    def cycle(y):
         # A negative time is a positive one.
-        cycle = gc.cooling_channel(theta, 1.0, y[-2:-1], jnp.abs(y[-1:, None]), q, kappa, rungs=y[:-2].reshape(2, -1))
-        channel = cycle if channel is None else channel.then(cycle)
-    return relative_energy(theta, N, channel.steady_state())
+        return gc.cooling_channel(theta, 1.0, y[-2:-1], jnp.abs(y[-1:, None]), q, kappa, rungs=y[:-2].reshape(2, -1))
+
+    return relative_energy(theta, N, lindblad.compose(cycle, x.reshape(2, -1)).steady_state())
 
 
 ENERGIES = {"qaoa": noisy_qaoa_energy, "cooling": weak_cooling_energy, "exact": exact_cooling_energy}
@@ -167,8 +170,12 @@ def bounded(x, bound):
 
 def at_coupling_g(x):
     """Physical parameters of the two cycles from the free variables of `weak_cooling_energy`."""
-    cycles = [split(y) for y in x.reshape(2, -1)]
-    return jnp.concatenate([jnp.concatenate([G * rungs.ravel(), jnp.ravel(Delta), jnp.ravel(t)]) for rungs, Delta, t in cycles])
+
+    def physical(y):
+        rungs, Delta, t = split(y)
+        return jnp.concatenate([G * rungs.ravel(), jnp.stack([Delta, t])])
+
+    return jax.vmap(physical)(x.reshape(2, -1)).ravel()
 
 
 def starting_points(c: Variational):
@@ -220,6 +227,7 @@ def compute(c, _run: Run):
     return {"seconds": perf_counter() - start}, arrays
 
 
+@jax.enable_x64()
 def collect(root: Path) -> None:
     configs = grid()
     rows = []
@@ -265,22 +273,5 @@ def collect(root: Path) -> None:
     print(f"{len(rows)} ramps")
 
 
-class Options(Config):
-    stage: Literal["run", "collect"] = "run"
-    figures: tuple[str, ...] = ()
-    root: Path = Path("runs/noisy_circuits")
-    shard: tuple[int, int] | None = None
-    workers: int = 1
-
-
-def main(options: Options) -> None:
-    if options.stage == "collect":
-        with jax.enable_x64():
-            return collect(options.root)
-    points = [c for name, row in grid().items() if not options.figures or name in options.figures for c in row]
-    done = sweep(points, compute, root=options.root, shard=options.shard, workers=options.workers)
-    print(f"{len(done)} runs, {sum(r.metrics['seconds'] for r in done):.0f} s of computation")
-
-
 if __name__ == "__main__":
-    run_cli(Options, main)
+    sweep_cli(grid(), compute, collect, "runs/noisy_circuits")

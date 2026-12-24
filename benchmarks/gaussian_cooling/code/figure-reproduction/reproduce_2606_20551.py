@@ -21,9 +21,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.dynamics import record_steps
-from gaussianx.experiment import Config, Run, run_cli, sweep, write_rows
-from gaussianx.gaussian.lindblad import MeanChannel
+from gaussianx.experiment import Config, Run, sweep_cli, write_rows
+from gaussianx.gaussian.lindblad import MeanChannel, compose
 from gaussianx.models import gaussian_cooling as gc
 
 HERE = Path(__file__).resolve().parent
@@ -212,13 +211,7 @@ def chunked_cycle(theta, g, Deltas, t, q) -> MeanChannel:
 @jax.jit
 def mean_sweep(theta, g, Deltas, t, q) -> MeanChannel:
     """Mean of one sweep that uses the frequencies in turn, each for a random time."""
-
-    def step(done, Delta):
-        return done.then(gc.mean_cycle(theta, g, Delta[None], t, q))
-
-    eye = jnp.broadcast_to(jnp.eye(4, dtype=complex), (len(q), 4, 4))
-    identity = MeanChannel(eye, jnp.zeros((len(q), 2, 2), dtype=complex))
-    return record_steps(step, identity, Deltas[None], lambda _: ())[0]
+    return compose(lambda Delta: gc.mean_cycle(theta, g, Delta[None], t, q), Deltas)
 
 
 def energy_at_size(c: Curve):
@@ -315,21 +308,5 @@ def collect(root: Path) -> None:
     print(f"{len(curves)} points, {len(sizes)} sizes")
 
 
-class Options(Config):
-    stage: Literal["run", "collect"] = "run"
-    figures: tuple[str, ...] = ()
-    root: Path = Path("runs/randomized_cooling")
-    shard: tuple[int, int] | None = None
-    workers: int = 1
-
-
-def main(options: Options) -> None:
-    if options.stage == "collect":
-        return collect(options.root)
-    curves = [c for name, row in grid().items() if not options.figures or name in options.figures for c in row]
-    done = sweep(curves, compute, root=options.root, shard=options.shard, workers=options.workers)
-    print(f"{len(done)} curves, {sum(r.metrics['seconds'] for r in done):.0f} s of computation")
-
-
 if __name__ == "__main__":
-    run_cli(Options, main)
+    sweep_cli(grid(), compute, collect, "runs/randomized_cooling")

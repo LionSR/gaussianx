@@ -32,7 +32,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..dynamics import record_steps
 from ..gaussian import lindblad
 from ..gaussian.lindblad import GaussianChannel, MeanChannel
 from ..geometry import eigh
@@ -143,15 +142,20 @@ def chain_energy(theta: Array | float, q: Array, count: Array, e: Array) -> Arra
     return (weight * e).sum(-1) / weight.sum(-1)
 
 
+def _flat_hamiltonian(theta: Array | float, q: Array) -> Array:
+    r"""$h_S(q)/\epsilon(q)$ with eigenvalues $\pm1$, and zero where the energy vanishes."""
+    epsilon = dispersion(theta, q)
+    gapped = epsilon**2 > 8 * jnp.finfo(epsilon.dtype).eps
+    return system_hamiltonian(theta, q) * jnp.where(gapped, 1 / jnp.where(gapped, epsilon, 1.0), 0.0)[..., None, None]
+
+
 def highest_state(theta: Array | float, q: Array) -> Array:
     r"""Covariance of the state of highest energy, the initial state of the paper.
 
     A mode of zero energy ($\theta=\pi/4$, $q=\pi$) is taken half filled.
     """
-    h, epsilon = system_hamiltonian(theta, q), dispersion(theta, q)
-    gapped = epsilon**2 > 8 * jnp.finfo(epsilon.dtype).eps
-    unit = h * jnp.where(gapped, 1 / jnp.where(gapped, epsilon, 1.0), 0.0)[..., None, None]
-    return 0.5 * (jnp.eye(2, dtype=unit.dtype) - unit)
+    flat = _flat_hamiltonian(theta, q)
+    return 0.5 * (jnp.eye(2, dtype=flat.dtype) - flat)
 
 
 def bath_covariance(occupation: Array | float) -> Array:
@@ -197,15 +201,13 @@ def cooling_channel(
     E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q, rungs, system))
     vacuum = bath_covariance(0.0).astype(U.dtype)
 
-    def cycle(done, inputs):
-        r, t = inputs
+    def cycle(step):
+        r, t = step
         # The noise commutes with the evolution, so it can act on the chain alone after the reset.
         evolved = lindblad.spectral_channel(E[r], U[r], t).reset([SYSTEM], vacuum)
-        return done.then(evolved).then(lindblad.depolarizing_channel(kappa * t, 1))
+        return evolved.then(lindblad.depolarizing_channel(kappa * t, 1))
 
-    eye = jnp.broadcast_to(jnp.eye(2, dtype=U.dtype), (*q.shape, 2, 2))
-    identity = GaussianChannel(eye, jnp.zeros_like(eye))
-    return record_steps(cycle, identity, (order, times), lambda _: ())[0]
+    return lindblad.compose(cycle, (order.ravel(), times.ravel()))
 
 
 @jax.jit
@@ -299,12 +301,14 @@ def cycle_rates(
     The steady state has $e = 2\gamma^h/(\gamma^c+\gamma^h)$. With `system=0` the phases have $\epsilon=0$ and the
     result is dissipative state preparation: $e$ then depends on `rungs` alone when $\kappa=0$.
     """
-    h = bloch_hamiltonian(theta, 1.0, jnp.zeros(()), q, rungs)
-    excited = eigh(h[..., ::2, ::2])[1][..., :, 1]
-    amplitude = jnp.einsum("...i,...ij->...j", excited.conj(), h[..., ::2, 1::2])
+    # The bath mode couples to the excited level, onto which (1 + h_S / epsilon) / 2 projects.
+    # A mode of zero energy has no excited level. The rates there are a convention, and it has no weight in the energy.
+    coupling = bloch_hamiltonian(theta, 1.0, jnp.zeros(()), q, rungs)[..., ::2, 1::2]
+    excited = 0.5 * (coupling + _flat_hamiltonian(theta, q) @ coupling)
+    strength = (excited.real**2 + excited.imag**2).sum(-2)
     epsilon = system * dispersion(theta, q)[..., None]
     detuning = epsilon - jnp.stack([Delta, -jnp.asarray(Delta)])
     # jnp.sinc(x) is sin(pi x)/(pi x).
     phase = t * jnp.sinc(detuning * t / (2 * jnp.pi))
-    rates = g**2 * (amplitude.real**2 + amplitude.imag**2) * phase**2 + kappa * t
+    rates = g**2 * strength * phase**2 + kappa * t
     return rates[..., 0], rates[..., 1]

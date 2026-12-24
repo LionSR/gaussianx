@@ -135,6 +135,19 @@ class MeanChannel(NamedTuple):
         return 0.5 * (Gamma + Gamma.conj().mT)
 
 
+def compose[C: (GaussianChannel, MeanChannel)](channel: Callable[..., C], steps) -> C:
+    r"""Product in time order of `channel(step)` over the leading axis of the PyTree `steps`.
+
+    The channel must have the same batch axes and dtype for every step. Call this function inside `jax.jit`,
+    because outside it a new `channel` function compiles again.
+    """
+    first = jax.eval_shape(channel, jax.tree.map(lambda x: x[0], steps))
+    linear, constant = first
+    eye = jnp.broadcast_to(jnp.eye(linear.shape[-1], dtype=linear.dtype), linear.shape)
+    identity = type(first)(eye, jnp.zeros(constant.shape, constant.dtype))
+    return jax.lax.scan(lambda done, x: (done.then(channel(x)), None), identity, steps)[0]
+
+
 def random_time_channel(
     E: Array, U: Array, t: float | Array, kappa: float | Array, kept, Gamma_reset: Array
 ) -> MeanChannel:
@@ -274,11 +287,7 @@ def driven_channel(
         h = h_f(control)
         return unitary_channel(h, t) if M is None else linear_channel(h, M, t, M_minus=M_minus)
 
-    # The batch axes and the dtype follow from the Hamiltonian, the jump matrices and dt together.
-    block = jax.eval_shape(channel, jax.tree.map(lambda x: x[0], steps)).X
-    X = jnp.broadcast_to(jnp.eye(block.shape[-1], dtype=block.dtype), block.shape)
-    identity = GaussianChannel(X, jnp.zeros_like(X))
-    return jax.lax.scan(lambda done, x: (done.then(channel(x)), None), identity, steps)[0]
+    return compose(channel, steps)
 
 
 def linear_dissipator_rhs(
@@ -419,8 +428,10 @@ def quadratic_jump_dissipator_rhs(
 __all__ = [
     "GaussianChannel",
     "MeanChannel",
+    "compose",
     "dephasing_dissipator_rhs",
     "depolarizing_channel",
+    "driven_channel",
     "jump_matrix",
     "linear_channel",
     "linear_dissipator_rhs",

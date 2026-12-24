@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import xarray as xr
 
-from gaussianx.experiment import Config, Run, replace, run_cli, sweep, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, replace, sweep_cli, write_arrays, write_rows
 from gaussianx.minimizers import lbfgs, over_starts
 from gaussianx.models import gaussian_cooling as gc
 
@@ -36,7 +36,7 @@ NOISE_FACTOR = 4.0
 # lambda_0, mu_0, Delta and t that give the curves of Fig. 13 (fitted, residual 1e-4); the paper does not state them.
 PUBLISHED_13 = (1.0, 0.0, 0.9908, 3.27)
 # Where a mode is neither cooled nor heated, its energy at weak coupling is 0/0 and can take any value. `collect`
-# skips minima in which the sum of the two rates of some mode is below this multiple of g^2 per cycle.
+# skips minima in which the two rates of some mode of nonzero energy add up to less than this multiple of g^2 per cycle.
 SLOWEST = 1e-3
 # Table II, (nn, phase): Delta, t, lambda_j, mu_j for j in increasing order.
 TABLE = {
@@ -89,14 +89,15 @@ def split(x):
     return rungs / jnp.abs(rungs).max(), x[-2], jnp.abs(x[-1])
 
 
-def mode_energies(x, theta, q, system, kappa=0.0, environment=(0.0, ENVIRONMENT_GAP, 1.0)):
-    r"""Relative energy $e_k$ at weak coupling. `environment` is $(\kappa'/g, \Delta_E/\Delta, p_E)$ of Appendix G."""
+def mode_energies(x, theta, q, system, kappa=0.0, environment=None):
+    r"""Relative energy $e_k$ at weak coupling. `environment` holds $(\kappa'/g, \Delta_E/\Delta, p_E)$ of Appendix G."""
     rungs, Delta, t = split(x)
     cooling, heating = gc.cycle_rates(theta, 1.0, Delta, t, q, kappa, rungs, system)
-    strength, gap, p = environment
-    # The environment is a second bath with the coupling lambda_0 = 1, mu_0 = 0 and occupation (1 - p) / 2.
-    down, up = gc.cycle_rates(theta, strength, gap * Delta, t, q, 0.0, jnp.array([[1.0], [0.0]]), system)
-    cooling, heating = cooling + (1 + p) / 2 * down + (1 - p) / 2 * up, heating + (1 + p) / 2 * up + (1 - p) / 2 * down
+    if environment is not None:
+        strength, gap, p = environment
+        # The environment is a second bath with the coupling lambda_0 = 1, mu_0 = 0 and occupation (1 - p) / 2.
+        down, up = gc.cycle_rates(theta, strength, gap * Delta, t, q, 0.0, jnp.array([[1.0], [0.0]]), system)
+        cooling, heating = cooling + (1 + p) / 2 * down + (1 - p) / 2 * up, heating + (1 + p) / 2 * up + (1 - p) / 2 * down
     return 2 * heating / (cooling + heating)
 
 
@@ -121,7 +122,7 @@ def angles(c: Optimum):
 
 
 def curve(x, c: Optimum, thetas, N=None):
-    noise = {"kappa": c.kappa, "environment": (c.environment, ENVIRONMENT_GAP, 1.0)}
+    noise = {"kappa": c.kappa, "environment": (c.environment, ENVIRONMENT_GAP, 1.0) if c.environment else None}
     return jax.vmap(lambda th: energy(x, th, N or c.N, system_factor(c), **noise))(jnp.asarray(thetas))
 
 
@@ -166,12 +167,13 @@ def compute(c: Optimum, _run: Run):
 
 @partial(jax.jit, static_argnums=1)
 def slowest_rates(xs, c: Optimum, thetas):
-    r"""Smallest $(\gamma^c_k + \gamma^h_k)/g^2$ of all modes and angles, for every row of `xs`."""
+    r"""Smallest $(\gamma^c_k + \gamma^h_k)/g^2$ of all modes of nonzero energy and all angles, for every row of `xs`."""
     q = jnp.asarray(gc.half_momenta(c.N)[0])
 
     def rates(x, theta):
         rungs, Delta, t = split(x)
-        return sum(gc.cycle_rates(theta, 1.0, Delta, t, q, c.kappa, rungs, system_factor(c)))
+        total = sum(gc.cycle_rates(theta, 1.0, Delta, t, q, c.kappa, rungs, system_factor(c)))
+        return jnp.where(gc.dispersion(theta, q) > 1e-6, total, jnp.inf)
 
     return jax.vmap(lambda x: jax.vmap(lambda th: rates(x, th))(thetas).min())(xs)
 
@@ -277,21 +279,5 @@ def collect(root: Path) -> None:
     print(f"{len(curves)} points, {len(optima)} optima")
 
 
-class Options(Config):
-    stage: Literal["run", "collect"] = "run"
-    figures: tuple[str, ...] = ()
-    root: Path = Path("runs/variational_cooling")
-    shard: tuple[int, int] | None = None
-    workers: int = 1
-
-
-def main(options: Options) -> None:
-    if options.stage == "collect":
-        return collect(options.root)
-    points = [c for name, row in grid().items() if not options.figures or name in options.figures for c in row]
-    done = sweep(points, compute, root=options.root, shard=options.shard, workers=options.workers)
-    print(f"{len(done)} optima, {sum(r.metrics['seconds'] for r in done):.0f} s of computation")
-
-
 if __name__ == "__main__":
-    run_cli(Options, main)
+    sweep_cli(grid(), compute, collect, "runs/variational_cooling")
