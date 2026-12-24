@@ -8,8 +8,10 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array
+import numpy as np
 
 from ..gaussian import bosons, fermions, overlap
+from ..group import su2
 from ..lattice import (
     Coupling,
     Hopping,
@@ -23,11 +25,15 @@ from ..vqs import Coherent, TransformedState
 from .quadratic import one_body_matrix
 from .terms import (
     OperatorSum,
+    OperatorWord,
     bose_fermi_density_word,
+    boson_linear_word,
     boson_quadratic_word,
     factor_word,
     fermion_density_density_word,
     fermion_quadratic_word,
+    local_spin_word,
+    product_word,
 )
 
 
@@ -268,6 +274,29 @@ class SpinBosonSystem:
     def n_modes(self) -> int:
         """Number of bosonic modes $N_b$."""
         return int(self.Omega.shape[-1])
+
+    def to_operator_sum(self) -> OperatorSum:
+        """Words on the spins and on the modes, for `fock.compile_operator` and `tn.build_mpo`.
+
+        The Fock space is `ProductSpace((SpinFock(n_sites), BosonFock(n_modes, cutoff)))`. The
+        spins and modes of a tensor-network chain may be in any layout.
+        """
+        if self.Omega.ndim != 2:
+            raise ValueError(f"Expected one system, got a batch of shape {self.Omega.shape[:-2]}.")
+        spins = np.arange(self.n_sites)[:, None]
+        sigma_x, _, sigma_z = (m.real for m in su2.spin_matrices_np(0.5, pauli=True)[:3])
+
+        def on_spins(matrix: np.ndarray, strength: Array) -> OperatorWord:
+            return local_spin_word(spins, np.broadcast_to(matrix, (self.n_sites, 1, 2, 2)), strength)
+
+        x = jnp.eye(self.n_modes, 2 * self.n_modes, dtype=self.Omega.dtype)
+        couplings = (
+            product_word((on_spins(sigma_x, g), boson_linear_word(x_l)))
+            for g, x_l in zip(self.coupling, x, strict=True)
+        )
+        return OperatorSum(
+            (on_spins(sigma_z, self.omega_0 / 2), boson_quadratic_word(self.Omega), *couplings)
+        )
 
 
 class SpinBoson(NamedTuple):

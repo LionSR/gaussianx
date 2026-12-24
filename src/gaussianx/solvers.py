@@ -464,8 +464,8 @@ def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int
 
     `step(x, state)` returns `(x, state, energy)`. It finds the best state at the parameters
     `x`, starting from the given one, for example with an eigensolver or DMRG. Then it optimizes
-    the parameters at that state. `energy` belongs to the new state at the old parameters. `x`
-    is a PyTree of arrays and the state any Python object.
+    the parameters at that state. `energy` belongs to the new state, at the old or the new
+    parameters. `x` is a PyTree of arrays and the state any Python object.
 
     The iteration has converged when a step changes the energy by at most `tol` times
     `max(1, |energy|)` and every parameter by at most `x_tol`, or when it leaves the
@@ -485,7 +485,7 @@ def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int
         converged = small and math.isfinite(energy)
         x = x_new
         history.append(energy)
-    aux = {"x_change": x_change, "history": tuple(history)}
+    aux = {"x_change": x_change, "history": np.array(history)}
     return SolveResult((x, state), energy_change, len(history), converged, history[-1], aux)
 
 
