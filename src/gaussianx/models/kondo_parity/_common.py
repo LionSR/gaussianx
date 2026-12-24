@@ -6,7 +6,8 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ...gaussian import fermion_twist
+from ...gaussian import fermion_twist, fermions
+from ...vqs import FermionGaussian, SlaterKet
 
 
 class SpinCorrelations(NamedTuple):
@@ -25,6 +26,29 @@ class SpinCorrelations(NamedTuple):
         """Add the total and its sum over the lattice, where entry $l$ stands for `weights[l]` sites."""
         chi = chi_x + chi_y + chi_z
         return cls(chi_x, chi_y, chi_z, chi, jnp.sum(weights * chi))
+
+
+class _BathMoments(NamedTuple):
+    r"""Density matrix $\langle c_a^\dagger c_b \rangle$ and covariance of a bath state. A `normal` state has no pairing."""
+
+    rho: Array
+    Gamma_f: Array
+    normal: bool
+
+
+def _bath_moments(state: FermionGaussian | SlaterKet | _BathMoments) -> _BathMoments:
+    """Second moments of `state`, or `state` itself if it holds them already.
+
+    An energy with several terms forms them once, because every use of the orbitals of a Slater state
+    adds a matrix product to the gradient.
+    """
+    if isinstance(state, _BathMoments):
+        return state
+    if isinstance(state, SlaterKet):
+        rho = (state.orbitals @ state.orbitals.conj().mT).mT
+        return _BathMoments(rho, fermions.normal_covariance(rho), True)
+    n = state.Gamma_f.shape[-1] // 2
+    return _BathMoments(state.Gamma_f[n:, n:], state.Gamma_f, False)
 
 
 def _exchange_correlations(plain: Array, twisted: Array, sign: Array) -> Array:

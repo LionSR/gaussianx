@@ -13,7 +13,13 @@ from ...gaussian import fermion_twist, fermions
 from ...operator.quadratic import one_body_matrix
 from ...transformations.parity import SpinParityDecoupling, TwoSpinParityDecoupling
 from ...vqs import FermionGaussian, SlaterKet
-from ._common import SpinCorrelations, _double_occupancy, _exchange_correlations, _site_moments
+from ._common import (
+    SpinCorrelations,
+    _bath_moments,
+    _double_occupancy,
+    _exchange_correlations,
+    _site_moments,
+)
 
 
 @jax.tree_util.register_dataclass
@@ -124,27 +130,25 @@ class ParityKondoHamiltonian:
 
         The components $\gamma = x, y, z$ are on the first axis.
         """
-        n = 2 * self.n_sites
-        rho = state.Gamma_f[n:, n:]
+        bath, L = _bath_moments(state), self.n_sites
         spinors = jnp.kron(jnp.eye(2, dtype=orbitals.dtype), orbitals)
-        if isinstance(state, SlaterKet) and self.mode == "spin_up":
+        if bath.normal and self.mode == "spin_up":
             parity, twisted = fermion_twist.normal_parity_2pt(
-                rho, jnp.arange(self.n_sites, n), spinors.conj(), spinors
+                bath.rho, jnp.arange(L, 2 * L), spinors.conj(), spinors
             )
         else:
             rows = 0.5 * jnp.concatenate([spinors, 1j * spinors], axis=-1)
-            parity, twisted = self.unitary.parity_moments_rows(state.Gamma_f, rows.conj(), rows)
-        plain = spinors.conj() @ rho @ spinors.T
+            parity, twisted = self.unitary.parity_moments_rows(bath.Gamma_f, rows.conj(), rows)
+        plain = spinors.conj() @ bath.rho @ spinors.T
         return parity, _exchange_correlations(plain, twisted, self.sigma_x_imp)
 
     def bath_energy(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Energy of the hopping, the interaction and the pairing source."""
-        L, Gamma_f = self.n_sites, state.Gamma_f
-        rho = Gamma_f[2 * L :, 2 * L :]
-        moments = _site_moments(Gamma_f)
+        bath, L = _bath_moments(state), self.n_sites
+        moments = _site_moments(bath.Gamma_f)
         double = _double_occupancy(*moments, pairing_only=self.bcs_only)
         return jnp.real(
-            jnp.sum(self.h_bath * (rho[:L, :L] + rho[L:, L:]))
+            jnp.sum(self.h_bath * (bath.rho[:L, :L] + bath.rho[L:, L:]))
             - self.U_attr * jnp.sum(double)
             + 2.0 * jnp.sum(self.Delta_bcs * moments[-1])
         )
@@ -156,7 +160,8 @@ class ParityKondoHamiltonian:
 
     def energy(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Exact variational energy $\langle U_P^\dagger H U_P \rangle_G$ in the sector $\sigma^x_{\mathrm{imp}}$."""
-        return self.bath_energy(state) + self.impurity_energy(state)
+        bath = _bath_moments(state)
+        return self.bath_energy(bath) + self.impurity_energy(bath)
 
     def impurity_mz(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Impurity magnetization $\langle \sigma^z_{\mathrm{imp}} \rangle = \sigma^x_{\mathrm{imp}} \langle P_{\mathrm{bath}} \rangle \in [-1, 1]$."""
