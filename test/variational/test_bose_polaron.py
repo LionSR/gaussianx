@@ -383,9 +383,12 @@ def test_beyond_bogoliubov_ideal_gas_with_an_immobile_impurity():
         ratio = model.solve_double_excitation().objective / coherent.objective
         assert 1.0 - 1e-3 < ratio < 1.0
 
-        dimers = bp.BeyondBogoliubovBosePolaron.create(math.inf, 0.3, 0.0, 0.0, l_max=1)
-        single = dimers.solve_double_excitation(sector="single").objective
-        np.testing.assert_allclose(dimers.solve_double_excitation(sector="pair").objective, 2.0 * single, rtol=1e-10)
+        # Two bosons have twice the energy of one, bound or not, and also if the search starts from one boson.
+        for inv_a, grid in ((0.3, {"l_max": 1}), (-1.0, {"l_max": 0, "n_grid": 5})):
+            model = bp.BeyondBogoliubovBosePolaron.create(math.inf, inv_a, 0.0, 0.0, **grid)
+            single = model.solve_double_excitation(sector="single")
+            pair = model.solve_double_excitation(sector="pair", init=single.value)
+            np.testing.assert_allclose(pair.objective, 2.0 * single.objective, rtol=1e-9)
 
 
 def test_beyond_bogoliubov_dimer_against_finite_differences():

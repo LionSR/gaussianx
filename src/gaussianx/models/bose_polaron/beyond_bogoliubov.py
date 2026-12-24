@@ -633,13 +633,18 @@ class BeyondBogoliubovBosePolaron:
             single = -H.f / jnp.maximum(k**2 / (2.0 * self.mu_r) + 2.0 * H.shift, 1e-4)
             start = start + _vector(1.0, single / jnp.linalg.norm(single), empty)
         vector = start if init is None else init + 0.01 * start
+        if sector == "pair":
+            vector = vector.at[: 1 + k.size].set(0.0)
 
         product = Partial(_pair_product, H)
         energy = vector @ product(vector) / (vector @ vector)
         steps, length, converged = 0, 30, False
         while not converged and steps < max_iter:
             precondition = Partial(_pair_precondition, levels, modes, energy)
-            found = eigsh(product, vector, tol=tol, max_steps=min(length, max_iter - steps), precondition=precondition)
+            limit = min(length, max_iter - steps)
+            # LOBPCG keeps the sector of its start and the symmetry of the pairs. With `ncv=1` it is used for small
+            # matrices, too, which are diagonalized in full otherwise.
+            found = eigsh(product, vector, tol=tol, max_steps=limit, precondition=precondition, ncv=1)
             energy, vector = found.value
             steps, length, converged = steps + int(found.steps), 2 * length, bool(found.converged)
         vector = jnp.where(vector[0] < 0.0, -vector, vector)
