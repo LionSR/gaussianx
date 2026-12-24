@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..gaussian import fermions
 from ..lattice import (
     Coupling,
     Hopping,
@@ -135,12 +136,12 @@ class QuadraticFermion(NamedTuple):
         """
         h = one_body_matrix(lattice, t, mu=mu, A_vec=A_vec)
         if pairing is None:
-            D = jnp.zeros_like(h)
+            D = None
         elif isinstance(lattice, Lattice):
             D = lattice.pairing_matrix(pairing)
         else:
             raise ValueError("Spinless pairing requires a Lattice with oriented bonds.")
-        return cls(jnp.block([[h, D], [D.conj().T, -h.T]]), jnp.trace(h).real / 2)
+        return cls(fermions.nambu_hamiltonian(h, D), jnp.trace(h).real / 2)
 
     @staticmethod
     def bloch_matrices(

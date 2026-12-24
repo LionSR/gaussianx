@@ -83,6 +83,19 @@ def nambu_covariance(Gamma_m: Array) -> Array:
     return 0.5 * jnp.eye(Gamma_m.shape[-1], dtype=Gamma_m.dtype) - 0.25j * rotated
 
 
+def nambu_hamiltonian(h: Array, D: Array | None = None) -> Array:
+    r"""Return $h_f$ of $H = \frac{1}{2} C^\dagger h_f C$ from a Hermitian $h$ and an antisymmetric pairing matrix $D$.
+
+    $$
+    h_f = \begin{pmatrix} h & D \\ D^\dagger & -h^{\mathsf{T}} \end{pmatrix}, \qquad
+    H = \sum_{ij} h_{ij} c_i^\dagger c_j - \frac{1}{2}\mathrm{tr}\,h
+    + \frac{1}{2} \sum_{ij} \left(D_{ij} c_i^\dagger c_j^\dagger + \mathrm{h.c.}\right).
+    $$
+    """
+    D = jnp.zeros_like(h) if D is None else D
+    return jnp.block([[h, D], [D.conj().mT, -h.mT]])
+
+
 def normal_covariance(C: Array) -> Array:
     r"""Return $\Gamma_f$ without anomalous blocks from $C_{ij} = \langle c_i^\dagger c_j \rangle_G$."""
     I = jnp.eye(C.shape[-1], dtype=C.dtype)
@@ -556,6 +569,7 @@ __all__ = [
     "majorana_interleaved_to_blocked",
     "mode_entropy",
     "nambu_covariance",
+    "nambu_hamiltonian",
     "nambu_normal_form",
     "normal_cayley_step",
     "normal_covariance",

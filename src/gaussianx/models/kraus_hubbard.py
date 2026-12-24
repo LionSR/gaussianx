@@ -156,9 +156,7 @@ def make_hubbard_ghft_seed(
         eye = jnp.eye(n_sites, dtype=jnp.float64)
         zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
         D_pair = delta * jnp.block([[zero, eye], [-eye, zero]])
-        return FermionGaussian.ground_state_bdg(
-            jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
-        )
+        return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h1, -D_pair))
 
     if kind in ("afm", "normal"):
         stag = jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs())
@@ -172,9 +170,7 @@ def make_hubbard_ghft_seed(
         eye = jnp.eye(n_sites, dtype=jnp.float64)
         zero = jnp.zeros((n_sites, n_sites), dtype=jnp.float64)
         D_pair = 0.02 * jnp.block([[zero, eye], [-eye, zero]])
-        return FermionGaussian.ground_state_bdg(
-            jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
-        )
+        return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h1, -D_pair))
 
     if kind == "random":
         k1, k2 = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
@@ -183,7 +179,7 @@ def make_hubbard_ghft_seed(
         M = 0.5 * (M + M.T)
         D = jax.random.normal(k2, (m2, m2), dtype=jnp.float64)
         D = 0.5 * (D - D.T)
-        return FermionGaussian.ground_state_bdg(jnp.block([[M, D], [D.T, -M.T]]))
+        return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(M, D))
 
     raise ValueError(f"Unknown seed kind {kind!r}.")
 

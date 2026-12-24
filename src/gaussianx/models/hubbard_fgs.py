@@ -616,9 +616,7 @@ def solve_balanced_hubbard_fgs(
             h_mu = h0 - mu_scalar * eye_v
             H = Hubbard(h_mu, jnp.asarray(u_val, dtype=jnp.float64))
             h1 = jax.scipy.linalg.block_diag(h_mu, h_mu)
-            init = FermionGaussian.ground_state_bdg(
-                jnp.block([[h1.T, -D_pair], [-D_pair.T, -h1]])
-            )
+            init = FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h1, -D_pair))
             sol = minimize(H, init, tol=tol, max_steps=max_steps)
             st = sol.value
             rho_got = float(jnp.real(jnp.trace(st.density_matrix))) / (2.0 * V)
