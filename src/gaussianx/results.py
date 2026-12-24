@@ -12,7 +12,11 @@ from copy import replace
 
 
 class NotConverged(RuntimeError):
-    """Raised by `SolveResult.checked` for a solve that did not converge."""
+    """Raised for a solve that did not converge. `SolveResult.checked` stores the unfinished result in `result`."""
+
+    def __init__(self, message: str, result: "SolveResult | None" = None):
+        super().__init__(message)
+        self.result = result
 
 
 @jax.tree_util.register_dataclass
@@ -75,6 +79,7 @@ class SolveResult:
             detail = {"residual": residual, **jax.device_get(scalars)}
             raise NotConverged(
                 f"Not converged after {steps} steps: "
-                + ", ".join(f"{k}={v}" for k, v in detail.items())
+                + ", ".join(f"{k}={v}" for k, v in detail.items()),
+                self,
             )
         return replace(self, residual=residual, steps=steps, converged=converged)
