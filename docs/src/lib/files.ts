@@ -19,7 +19,7 @@ export function required<T>(value: T | null | undefined, description: string): T
   return value;
 }
 
-export function resultPath(file: string) {
+function resultPath(file: string) {
   const full = realpathSync(resolve(results, file));
   if (!full.startsWith(results + sep)) throw new Error(`Not a benchmark file: ${file}`);
   return full;

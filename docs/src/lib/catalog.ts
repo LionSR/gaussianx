@@ -85,7 +85,7 @@ export function rowId(row: Row) {
   if (row.refs?.length !== 1) throw new Error(`Give ${row.item} a coverage ID`);
   return refId(row.refs[0]).replace("comparison-", "coverage-");
 }
-export function panelRefs(paper: { ref: string; panels?: string[] }) {
+function panelRefs(paper: { ref: string; panels?: string[] }) {
   return paper.panels?.length ? paper.panels.map((p) => `${paper.ref}(${p})`) : [paper.ref];
 }
 

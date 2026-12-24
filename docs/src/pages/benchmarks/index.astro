@@ -11,9 +11,8 @@ const scopes = views.papers.map((id) => ({
   count: papers.filter((p) => p.tags.includes(id)).length,
 }));
 const md = (s: string, inline = false) => markup(s, "docs/benchmarks/index.md", inline);
-const sections = topics.filter((t) => t.systems.length);
 const headings = [
-  ...sections.map((t) => ({ text: t.title, slug: slug(t.title), depth: 2 })),
+  ...topics.map((t) => ({ text: t.title, slug: slug(t.title), depth: 2 })),
   { text: "Running benchmarks locally", slug: "running-benchmarks-locally", depth: 2 },
 ];
 ---
@@ -37,7 +36,7 @@ const headings = [
     <summary>What the labels mean</summary>
     <Fragment set:html={md(overview.coverage)} />
   </details>
-  {sections.map((topic) => (
+  {topics.map((topic) => (
     <section class="paper-topic">
       <h2 id={slug(topic.title)}>{topic.title}</h2>
       {topic.intro && <Fragment set:html={md(topic.intro)} />}
