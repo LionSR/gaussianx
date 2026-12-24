@@ -196,3 +196,10 @@ comparison:
     - target: Qiu et al. · Nine correlation functions at 192 points
       calculation: "[Signed sum of Gaussian operators and mixture of Gaussian states](hubbard_microscope/kinetic_magnetism/README.md)"
       limits: The thermal state reproduces the main trends. Spins across a hole and between two diagonal holes are more antiparallel in the experiment. The points were read from the figures.
+
+audit:
+  date: 2026-12-23
+  by: Claude (independent subagent)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/467#issuecomment-8016659865
+  digest: sha256:8f6ac4f1673d6f89
