@@ -18,7 +18,6 @@ import numpy as np
 from gaussianx import dynamics
 from gaussianx.experiment import Config, Run, run_cli, sweep, write_rows
 from gaussianx.minimizers import minimize
-from gaussianx.models import kraus_hubbard as kh
 from gaussianx.models import hubbard_equilibrium as eq
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import CollinearGeminals
@@ -63,12 +62,6 @@ def guesses(c):
     ]
 
 
-def occupied(n):
-    flags = np.zeros(50, dtype=bool)
-    flags[np.rint(np.linspace(0, 49, n // 2)).astype(int)] = True
-    return tuple(map(bool, flags))
-
-
 @jax.jit
 def relax(h, couplings, initial, tol, cap):
     def one(case):
@@ -99,9 +92,9 @@ def relax(h, couplings, initial, tol, cap):
 
 def compute(c: Population, run: Run):
     start = perf_counter()
-    H, _ = kh.kraus_hubbard_hamiltonian(paper.SHAPE, u=0.0, shifted_interaction=False)
+    H = Hubbard.square(paper.SHAPE, U=0.0)
     initial = guesses(c)
-    flags = occupied(c.particles)
+    flags = paper.occupied(c.particles)
     states = [
         CollinearGeminals.from_quartet(paper._initial(cfg, H), flags) for cfg in initial
     ]
@@ -181,7 +174,7 @@ def collect(results, folder=OUT):
             rows.append(row)
             if b:
                 angles = np.zeros(50)
-                angles[np.asarray(occupied(c.particles))] = a["beta"][i]
+                angles[np.asarray(paper.occupied(c.particles))] = a["beta"][i]
                 selected[(trial.U, trial.particles)] = (a["orbitals"][i], angles)
     write_rows(folder / "1305_4577_populations.csv", rows)
     for u, *_ in paper.TABLE1_REF:

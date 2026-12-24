@@ -248,7 +248,7 @@ def _evaluate_control_changing_hop(
             F_grp = _conditional_generalized_trace(
                 spec_rep, non_ctrl_sites, E_s, E_s, M_spec[g_idx]
             )
-            F_spec = F_spec.at[g_idx].set(F_grp.astype(base_dt))
+            F_spec = F_spec.at[g_idx].add(F_grp.astype(base_dt))
 
         total_cond = total_cond + jnp.sum(phase_fac * T_act * F_spec)
 
@@ -457,8 +457,8 @@ def prelayer_one_body_density(
     # Diagonal on control sites (invariant under U).
     if ctrl_sites:
         ctrl_idx = jnp.asarray(ctrl_sites, dtype=jnp.int32)
-        P_dn = P_dn.at[ctrl_idx, ctrl_idx].set(jnp.diagonal(P0_dn)[ctrl_idx].astype(dt))
-        P_up = P_up.at[ctrl_idx, ctrl_idx].set(jnp.diagonal(P0_up)[ctrl_idx].astype(dt))
+        P_dn = P_dn.at[ctrl_idx, ctrl_idx].add(jnp.diagonal(P0_dn)[ctrl_idx].astype(dt))
+        P_up = P_up.at[ctrl_idx, ctrl_idx].add(jnp.diagonal(P0_up)[ctrl_idx].astype(dt))
 
     # Full non-control block (barA x barA).
     if non_ctrl_sites:
@@ -469,8 +469,8 @@ def prelayer_one_body_density(
         G_up_rot = jnp.einsum("duij,ujk,dulk->duil", R_up_bar, G_up, R_up_bar.conj())
         P_dn_bar = jnp.einsum("u,duij->ij", p0_up, G_dn_rot).astype(dt)
         P_up_bar = jnp.einsum("d,duij->ij", p0_dn, G_up_rot).astype(dt)
-        P_dn = P_dn.at[nc_idx[:, None], nc_idx[None, :]].set(P_dn_bar)
-        P_up = P_up.at[nc_idx[:, None], nc_idx[None, :]].set(P_up_bar)
+        P_dn = P_dn.at[nc_idx[:, None], nc_idx[None, :]].add(P_dn_bar)
+        P_up = P_up.at[nc_idx[:, None], nc_idx[None, :]].add(P_up_bar)
 
     # Off-diagonal A-A entries: P[j, i] = <c_i^dag c_j>, P[i, j] = P[j, i]*.
     for idx_a, i in enumerate(ctrl_sites):
@@ -561,14 +561,14 @@ def prelayer_one_body_density(
                         F_grp = _conditional_generalized_trace(
                             spec_rep, non_ctrl_sites, E_s, E_s, M_spec[g_idx]
                         )
-                        F_spec = F_spec.at[g_idx].set(F_grp.astype(dt))
+                        F_spec = F_spec.at[g_idx].add(F_grp.astype(dt))
 
                     vals_j = vals_j + jnp.einsum("s,sj->j", phase_fac * F_spec, T_act)
 
                 if spin_name == "dn":
-                    P_dn = P_dn.at[nc_idx, i].set(vals_j).at[i, nc_idx].set(jnp.conj(vals_j))
+                    P_dn = P_dn.at[nc_idx, i].add(vals_j).at[i, nc_idx].add(jnp.conj(vals_j))
                 else:
-                    P_up = P_up.at[nc_idx, i].set(vals_j).at[i, nc_idx].set(jnp.conj(vals_j))
+                    P_up = P_up.at[nc_idx, i].add(vals_j).at[i, nc_idx].add(jnp.conj(vals_j))
 
     return P_dn, P_up
 

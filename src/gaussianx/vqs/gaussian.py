@@ -11,7 +11,7 @@ from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
 from ..geometry.tangent import lowest_projector, symmetric_function
-from ._base import state_gradient, ProjectedFlow, PureState, boson_fields, fermion_field
+from ._base import ProjectedFlow, PureState, boson_fields, fermion_field
 
 
 def _interior_margin(G):
@@ -211,11 +211,6 @@ class Coherent(PureState, ProjectedFlow):
     def entropy(self):
         return jnp.zeros((), self.Delta_R.dtype)
 
-    def _energy_and_velocity(self, H):
-        value, grad = jax.value_and_grad(H.energy)(self)
-        x, p = jnp.split(grad.Delta_R, 2)
-        return value, Coherent(2 * jnp.concatenate((p, -x)))
-
     def _project(self, grad, *, real_time):
         if real_time:
             x, p = jnp.split(grad.Delta_R, 2, axis=-1)
@@ -289,14 +284,20 @@ class BosonGaussian(ProjectedFlow):
     def entropy(self):
         return bosons.entropy(self.Gamma_b)
 
-    def _energy_fields(self, H, T):
+    def _flow(self, H, T, *, real_time):
         if T is None and hasattr(H, "fields"):
-            return H.fields(self)
+            return self._velocity(*H.fields(self), real_time=real_time)
+        return ProjectedFlow._flow(self, H, T, real_time=real_time)
 
-        return boson_fields(state_gradient(self, H, T))
+    def _energy_and_velocity(self, H):
+        if hasattr(H, "fields"):
+            return self.expect(H), self.real_time_rhs(H)
+        return ProjectedFlow._energy_and_velocity(self, H)
 
     def _project(self, grad, *, real_time):
-        h_Delta, h_b = boson_fields(grad)
+        return self._velocity(*boson_fields(grad), real_time=real_time)
+
+    def _velocity(self, h_Delta, h_b, *, real_time):
         if real_time:
             x, p = jnp.split(h_Delta, 2, axis=-1)
             return BosonGaussian(
@@ -419,19 +420,6 @@ class BosonGaussian(ProjectedFlow):
         raw_G = jax.random.normal(kg, self.Gamma_b.shape, dtype=self.Gamma_b.dtype) * scale
         dG = 0.5 * (raw_G + raw_G.mT)
         return self.retract_step(BosonGaussian(dR, dG), jnp.asarray(1.0, dtype=self.Gamma_b.dtype))
-
-    def real_time_rhs(self, H):
-        h_Delta, h_b = self._energy_fields(H, None)
-        x, p = jnp.split(h_Delta, 2)
-        return BosonGaussian(
-            jnp.concatenate((p, -x)), bosons.real_time_rhs(self.Gamma_b, h_b)
-        )
-
-    def imaginary_time_rhs(self, H, T=None):
-        h_Delta, Omega_MF = self._energy_fields(H, T)
-        return BosonGaussian(
-            -self.Gamma_b @ h_Delta, bosons.imaginary_time_rhs(self.Gamma_b, Omega_MF)
-        )
 
     def contract_terms(self, word):
         return _contract_boson_word(self.Delta_R, self.Gamma_b, word)
@@ -570,6 +558,21 @@ class FermionGaussian(ProjectedFlow):
         """
         n = self.n_modes
         return -jnp.linalg.solve(self.Gamma_f[..., :n, :n], self.pairing_matrix)
+
+    def rotate(self, U: Array):
+        r"""Return the state in which $c_i$ has the correlations of $\sum_j U_{ij} c_j$ in this one.
+
+        The unitary $U$ of the modes gives $\Gamma_f \mapsto (U \oplus U^*)\,\Gamma_f\,(U \oplus U^*)^\dagger$.
+        A common rotation $u$ of the spins on $V$ sites is `jnp.kron(u, jnp.eye(V))`.
+        """
+        W = jax.scipy.linalg.block_diag(U, U.conj())
+        return FermionGaussian(W @ self.Gamma_f @ W.conj().T)
+
+    def number_variance(self, weights: Array | None = None) -> Array:
+        r"""Return the variance of $\sum_i w_i n_i$. The default weights count all particles."""
+        _, D = fermions.density_correlations(self.Gamma_f)
+        w = jnp.ones(self.n_modes, D.dtype) if weights is None else jnp.asarray(weights, D.dtype)
+        return w @ D @ w
 
     def evolution_state(self, H, *, real_time: bool):
         # A real initial covariance stays real for real imaginary-time
@@ -772,16 +775,13 @@ class BosonKet(VariationalState):
 
     def real_time_rhs(self, H):
         b = self.state
+        energy, v = b._energy_and_velocity(H)
         if isinstance(b, Coherent):
-            value, v = b._energy_and_velocity(H)
             q, p = jnp.split(b.Delta_R, 2)
             dq, dp = jnp.split(v.Delta_R, 2)
-            rate = (p @ dq - q @ dp) / 4 - value
-            return BosonKet(v, rate)
-        v = b.real_time_rhs(H)
-        rate = overlap.phase_rhs(
-            b.Delta_R, b.Gamma_b, v.Delta_R, v.Gamma_b, b.expect(H)
-        )
+            rate = (p @ dq - q @ dp) / 4 - energy
+        else:
+            rate = overlap.phase_rhs(b.Delta_R, b.Gamma_b, v.Delta_R, v.Gamma_b, energy)
         return BosonKet(v, rate)
 
     def overlap(self, ket):

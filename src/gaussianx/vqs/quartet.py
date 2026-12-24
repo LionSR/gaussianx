@@ -337,6 +337,20 @@ class QuartetGaussian(VariationalState):
         """Return the exact 1-body Nambu covariance $\\Gamma_f = \\langle C C^\\dagger \\rangle$."""
         return fermions.nambu_covariance(fermions.majorana_interleaved_to_blocked(self.majorana_covariance()))
 
+    @property
+    def density_matrix(self) -> Array:
+        r"""One-body density matrix $C_{ij} = \langle a_i^\dagger a_j \rangle$."""
+        G = self.majorana_covariance()
+        return self._real_density(G) - 0.25j * (G[::2, ::2] + G[1::2, 1::2])
+
+    def _real_density(self, G):
+        """Real part of the one-body density matrix of the covariance `G`."""
+        return 0.5 * jnp.eye(self.n_modes, dtype=G.dtype) + 0.25 * (G[1::2, ::2] - G[::2, 1::2])
+
+    def rotate(self, U: Array) -> QuartetGaussian:
+        r"""Return the state in which $a_i$ has the correlations of $\sum_j U_{ij} a_j$ in this one."""
+        return QuartetGaussian(passive_unitary_to_majorana_orthogonal(U) @ self.O, self.beta)
+
     def n_particles(self) -> Array:
         """Total particle number $\\sum_r \\langle a^\\dagger_r a_r \\rangle$."""
         G = self.majorana_covariance()
@@ -356,11 +370,11 @@ class QuartetGaussian(VariationalState):
         w = jnp.ones(self.n_modes, self.O.dtype) if weights is None else jnp.asarray(weights, self.O.dtype)
         if w.shape != (self.n_modes,):
             raise ValueError(f"Expected one real weight per mode, got {w.shape}.")
-        _, D = fermions.density_correlations(self.nambu_covariance())
+        gaussian = FermionGaussian(self.nambu_covariance()).number_variance(w)
         even = self.O[::2].reshape(self.n_modes, self.n_quartets, 8)
         odd = self.O[1::2].reshape(even.shape)
         block = jnp.einsum("i,inp,inq->npq", w, even, odd)
-        return w @ D @ w - 0.25 * self._cumulant_bilinear(block, block)
+        return gaussian - 0.25 * self._cumulant_bilinear(block, block)
 
     def _cumulant_bilinear(self, left, right):
         """Contract two mode-pair amplitudes with the connected four-point function."""
@@ -424,88 +438,37 @@ class QuartetGaussian(VariationalState):
     def expect_hubbard(self, hopping: Array, U: Array | float) -> Array:
         r"""Evaluate exact Hubbard energy matching `gaussianx.operator.Hubbard` conventions."""
         n_sites = self.n_modes // 2
-        G = self.majorana_covariance()
-        g00 = G[0::2, 0::2]
-        g01 = G[0::2, 1::2]
-        g10 = G[1::2, 0::2]
-        g11 = G[1::2, 1::2]
-        eye = jnp.eye(self.n_modes, dtype=G.dtype)
-        c_real = 0.5 * eye + 0.25 * (g10 - g01)
-        if jnp.iscomplexobj(hopping):
-            C = c_real - 0.25j * (g00 + g11)
-            e_kin = jnp.sum(
-                hopping * (C[:n_sites, :n_sites] + C[n_sites:, n_sites:])
-            ).real
-        else:
-            e_kin = jnp.sum(
-                hopping * (c_real[:n_sites, :n_sites] + c_real[n_sites:, n_sites:])
-            )
-        return e_kin + jnp.sum(U * self.expect_hubbard_doublons())
+        C = self._density_for(hopping)
+        kinetic = jnp.sum(hopping * (C[:n_sites, :n_sites] + C[n_sites:, n_sites:])).real
+        return kinetic + jnp.sum(U * self.expect_hubbard_doublons())
 
     def expect_quartic_h4(self, hopping: Array, U: float) -> Array:
         r"""Evaluate $H_4$ of arXiv:1305.4577v2, Eq. (76), for a given one-body matrix."""
-        G = self.majorana_covariance()
-        eye = jnp.eye(self.n_modes, dtype=G.dtype)
-        c_real = 0.5 * eye + 0.25 * (G[1::2, 0::2] - G[0::2, 1::2])
-        if jnp.iscomplexobj(hopping):
-            c_imag = -0.25 * (G[0::2, 0::2] + G[1::2, 1::2])
-            e_kin = jnp.sum(hopping * (c_real + 1j * c_imag)).real
-        else:
-            e_kin = jnp.sum(hopping * c_real)
-
+        kinetic = jnp.sum(hopping * self._density_for(hopping)).real
         m = self.n_quartets
         base = (8 * jnp.arange(m, dtype=jnp.int32))[:, None, None]
         off_idx = jnp.asarray(_OFF_QUADS)[None, :, :]
         all_quads = (base + off_idx).reshape((m * 8, 4))
         vals = self.expect_four_majorana(all_quads).reshape((m, 8))
         off_sgn = jnp.asarray(_OFF_SIGNS, dtype=self.O.dtype)
-        return e_kin + 0.125 * U * jnp.sum(vals * off_sgn[None, :])
+        return kinetic + 0.125 * U * jnp.sum(vals * off_sgn[None, :])
+
+    def _density_for(self, hopping):
+        """The density matrix, or its real part, which suffices for a real `hopping`."""
+        return self.density_matrix if jnp.iscomplexobj(hopping) else self._real_density(self.majorana_covariance())
 
     def expect_pair_condensate(self, U_passive: Array | None = None) -> Array:
-        r"""Evaluate exact $\langle U_p^\dagger \hat{\Delta}^\dagger \hat{\Delta} U_p \rangle$ in $O(m \cdot 8^4)$ time (`1305.4577` App. D)."""
-        m_modes = self.n_modes
-        n_sites = m_modes // 2
-        if U_passive is None:
-            O_tot = self.O
-        else:
-            O_tot = passive_unitary_to_majorana_orthogonal(U_passive) @ self.O
+        r"""Return the sum of all entries of `pair_density_matrix` (`1305.4577` App. D).
 
-        w = jnp.repeat(jnp.cos(2.0 * self.beta), 4)
-        G_rot = (O_tot[:, 0::2] * w[None, :]) @ O_tot[:, 1::2].T - (
-            O_tot[:, 1::2] * w[None, :]
-        ) @ O_tot[:, 0::2].T
-        G_rot = 0.5 * (G_rot - G_rot.T)
-        Gamma_f = fermions.nambu_covariance(fermions.majorana_interleaved_to_blocked(G_rot))
-        C = Gamma_f[m_modes:, m_modes:]
-        F = Gamma_f[:m_modes, m_modes:]
-        Fd = Gamma_f[m_modes:, :m_modes]
-        wick_val = (
-            jnp.sum(jnp.diag(Fd[n_sites:, :n_sites]))
-            * jnp.sum(jnp.diag(F[:n_sites, n_sites:]))
-            - jnp.sum(C[n_sites:, :n_sites] * C[:n_sites, n_sites:])
-            + jnp.sum(C[n_sites:, n_sites:] * C[:n_sites, :n_sites])
-        ).real
-
-        idx_dn = jnp.arange(n_sites)
-        idx_up = idx_dn + n_sites
-        B_dn = 0.5 * (O_tot[2 * idx_dn, :] + 1j * O_tot[2 * idx_dn + 1, :])
-        B_up = 0.5 * (O_tot[2 * idx_up, :] + 1j * O_tot[2 * idx_up + 1, :])
-
-        m = self.n_quartets
-        A_raw_blk = jnp.einsum(
-            "xnp,xnq->npq",
-            B_up.reshape((n_sites, m, 8)),
-            B_dn.reshape((n_sites, m, 8)),
-        )
-        A_blk = A_raw_blk - jnp.swapaxes(A_raw_blk, -1, -2)
-
-        T_diag = jnp.asarray(_T_DIAG_NP, dtype=self.O.dtype)
-        T_off = jnp.asarray(_T_OFF_NP, dtype=self.O.dtype)
-        sin2b = jnp.sin(2.0 * self.beta)
-        c_diag = jnp.einsum("npq,nrs,pqrs->n", A_blk, A_blk.conj(), T_diag).real
-        c_off = jnp.einsum("npq,nrs,pqrs->n", A_blk, A_blk.conj(), T_off).real
-        cum_val = -0.25 * jnp.sum((sin2b * sin2b) * c_diag + sin2b * c_off)
-        return wick_val + cum_val
+        Summing the pair amplitudes over the sites first avoids the matrix. For $n$ quartets the
+        contraction takes $O(8^4 n)$ operations.
+        """
+        state = self if U_passive is None else self.rotate(U_passive)
+        pair, normal, down, up = state._pairs()
+        amplitude = jnp.einsum("inp,inq->npq", up, down)
+        connected = state._cumulant_bilinear(amplitude, amplitude.conj())
+        total = pair.sum()
+        return total.real**2 + total.imag**2 + (normal.sum() - connected).real
 
     def pair_density_matrix(self, U_passive: Array | None = None) -> Array:
         r"""Return $\langle b^\dagger_{i+m} b^\dagger_i b_j b_{j+m}\rangle$.
@@ -516,18 +479,24 @@ class QuartetGaussian(VariationalState):
         this choice of basis. Use the scalar contraction when individual
         matrix entries are unnecessary.
         """
-        O = self.O if U_passive is None else passive_unitary_to_majorana_orthogonal(U_passive) @ self.O
+        state = self if U_passive is None else self.rotate(U_passive)
+        pair, normal, down, up = state._pairs()
+        amplitude = up[:, :, :, None] * down[:, :, None, :]
+        connected = state._cumulant_bilinear(amplitude[:, None], amplitude[None, :].conj())
+        return jnp.outer(pair, pair.conj()) + normal - connected
+
+    def _pairs(self):
+        r"""Moments of the pairs $(i, i+m)$ for the two pair functions above.
+
+        Return $\langle a^\dagger_{i+m} a^\dagger_i\rangle$, the Wick contractions that keep the particle
+        number, and the coefficients of $a_i$ and $a_{i+m}$ in the Majoranas of every quartet.
+        """
         m = self.n_modes // 2
-        state = QuartetGaussian(O, self.beta)
-        C = state.nambu_covariance()
-        density = C[2*m:, 2*m:]
-        pair = jnp.diag(C[3*m:, :m])
-        wick = (pair[:, None] * pair[None, :].conj()
-                - density[m:, :m] * density[:m, m:]
-                + density[m:, m:] * density[:m, :m])
-        B = (0.5 * (O[::2] + 1j * O[1::2])).reshape(2*m, self.n_quartets, 8)
-        A = B[m:, :, :, None] * B[:m, :, None, :]
-        return wick - self._cumulant_bilinear(A[:, None], A[None, :].conj())
+        C = self.nambu_covariance()
+        density = C[2 * m :, 2 * m :]
+        normal = density[m:, m:] * density[:m, :m] - density[m:, :m] * density[:m, m:]
+        B = (0.5 * (self.O[::2] + 1j * self.O[1::2])).reshape(2 * m, self.n_quartets, 8)
+        return jnp.diag(C[3 * m :, :m]), normal, B[:m], B[m:]
 
     def spin_correlations_from_origin(
         self, shape: tuple[int, int], origin: int = 0
@@ -579,8 +548,10 @@ class CollinearGeminals(VariationalState):
     Its columns occur in pairs $v_{a\sigma},w_{a\sigma}$. In each occupied
     space take the normalized factor
 
-    $$\cos\beta_a\,v^\dagger_{a\downarrow} v^\dagger_{a\uparrow}
-    - \sin\beta_a\,w^\dagger_{a\downarrow} w^\dagger_{a\uparrow}.$$
+    $$
+    \cos\beta_a\,v^\dagger_{a\downarrow} v^\dagger_{a\uparrow}
+    - \sin\beta_a\,w^\dagger_{a\downarrow} w^\dagger_{a\uparrow}.
+    $$
 
     The product acts on the vacuum. It has equal, definite spin populations
     even when the spatial orbitals for the two spins differ. A change of

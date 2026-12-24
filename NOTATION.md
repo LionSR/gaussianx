@@ -161,7 +161,7 @@ Use **dimensionless generators** `Omega_b`, `Omega_m`, and `Omega_f` rather than
 
 For **one fermion mode** of energy $\epsilon > 0$, $\Omega_f = \mathrm{diag}(\beta\epsilon, -\beta\epsilon)$ gives occupation $1/(1 + e^{\beta\epsilon})$.
 
-For the Hubbard model, `hubbard_equilibrium` and `kraus_hubbard` write the uniform potential as $+\mu N$. The chemical potential passed to `mean_field.bcs_at_potential` has the opposite sign. With the convention $-\mu_\sigma N_\sigma$ of `SpinImbalancedHubbard`, set $\mu_\uparrow=\mu_\downarrow=-\mu$ for the same potential. Replacing $u n_\uparrow n_\downarrow$ by $u(n_\uparrow-1/2)(n_\downarrow-1/2)$ adds $-uN/2+uV/4$ on $V$ sites.
+For the Hubbard model, `hubbard_equilibrium` writes the uniform potential as $+\mu N$, the term that `Hubbard.with_potential(mu)` adds. The chemical potential passed to `mean_field.bcs_at_potential` has the opposite sign. With the convention $-\mu_\sigma N_\sigma$ of `SpinImbalancedHubbard`, set $\mu_\uparrow=\mu_\downarrow=-\mu$ for the same potential. Replacing $u n_\uparrow n_\downarrow$ by $u(n_\uparrow-1/2)(n_\downarrow-1/2)$ adds $-uN/2+uV/4$ on $V$ sites.
 
 The Hubbard lattice solvers and `attractive_gaussian_bounds` count one bond on a periodic axis of length two. For this convention use `dispersion_cubic(..., double_bonds=False)`. Counting the two directions separately gives levels $\pm2t$ in place of $\pm t$ on the two-site ring. Set `double_bonds=True` in both the dispersion and the bound for this convention.
 

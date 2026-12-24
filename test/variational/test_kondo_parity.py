@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 
 from gaussianx import fock, lattice
+from gaussianx.gaussian.fermions import nambu_hamiltonian
 from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
+from gaussianx.transformations import TwoSpinParityDecoupling
 from gaussianx.vqs import FermionGaussian, SpinSectorSpace
 
 
@@ -68,8 +70,6 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
     N_tot = N_dn + N_up
 
     h_bath = np.array([[-0.3, -1.0, 0.0], [-1.0, 0.2, -0.9], [0.0, -0.9, 0.1]], dtype=np.float64)
-    W = np.zeros((L, L), dtype=np.float64)
-    W[1, 1] = 1.0
     U_attr = 1.8
     Jx, Jy, Jz = 1.2, 0.85, 1.5
     hz = 0.37
@@ -117,16 +117,14 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
     plus_x = np.array([1.0, 1.0], dtype=np.complex128) / math.sqrt(2.0)
     minus_x = np.array([1.0, -1.0], dtype=np.complex128) / math.sqrt(2.0)
 
-    couplings = dict(Jx=Jx, Jy=Jy, Jz=Jz, kondo_weights=jnp.asarray(W), hz=hz, U_attr=U_attr)
+    couplings = dict(Jx=Jx, Jy=Jy, Jz=Jz, contacts=(1,), hz=hz, U_attr=U_attr)
     cases = [
         ("spin_up", P_spin_up, 1.0, plus_x, dict(pure=True, excite=False)),
         ("spin_up", P_spin_up, -1.0, minus_x, dict(pure=True, excite=True)),
         ("global_sc", P_global_sc, -1.0, minus_x, dict(pure=False)),
     ]
     for mode, P_b, s_imp, ket_imp, kind in cases:
-        H = kp.ParityKondoHamiltonian.create(
-            jnp.asarray(h_bath), **couplings, sigma_x_imp=s_imp, mode=mode, kondo_sites=(1,)
-        )
+        H = kp.ParityKondoHamiltonian.create(jnp.asarray(h_bath), **couplings, sigma_x_imp=s_imp, mode=mode)
         rho_b, Gf = _build_ed_gaussian(Om_r if kind["pure"] else Om_c, sp_k, c, cd, **kind)
         U_P = (np.kron(I2, I_b) + 1j * np.kron(SY, P_b)) / math.sqrt(2.0)
         rho = U_P @ np.kron(np.outer(ket_imp, ket_imp.conj()), rho_b) @ U_P.conj().T
@@ -149,24 +147,6 @@ def test_parity_kondo_hamiltonian_and_observables_vs_ed():
             np.testing.assert_allclose(obs[name], value, atol=1e-11, err_msg=f"{mode}/{s_imp}/{name}")
 
 
-def test_kondo_sites_restrict_the_dense_coupling_sum():
-    """Naming the Kondo sites leaves the energy and its gradient unchanged."""
-    h_bath = jnp.array([[-0.3, -1.0, 0.0], [-1.0, 0.2, -0.9], [0.0, -0.9, 0.1]])
-    weights = jnp.zeros((3, 3)).at[1, 1].set(1.0)
-    rng = np.random.default_rng(2026)
-    A, B = rng.normal(size=(2, 6, 6))
-    state = FermionGaussian.ground_state_bdg(jnp.asarray(np.block([[A + A.T, B - B.T], [B.T - B, -A - A.T]])))
-    values = []
-    for sites in ((1,), None):
-        H = kp.ParityKondoHamiltonian.create(
-            h_bath, Jx=1.2, Jy=0.85, Jz=1.5, kondo_weights=weights, hz=0.37, U_attr=1.8, kondo_sites=sites
-        )
-        energy, grad = jax.jit(jax.value_and_grad(H.energy))(state)
-        values.append((energy, grad.Gamma_f))
-    np.testing.assert_allclose(values[0][0], values[1][0], atol=1e-11)
-    np.testing.assert_allclose(values[0][1], values[1][1], atol=1e-11)
-
-
 def test_kondo_exchange_on_a_basis_site():
     bath = lattice.Lattice.from_unit_cell([[1.0]], (2,), basis=[[0.0], [0.5]])
     site = bath.site_index((1,), basis=0)
@@ -181,6 +161,61 @@ def test_kondo_exchange_on_a_basis_site():
     np.testing.assert_allclose(
         [energy(2, -1), energy(2, 1), energy(3, -1)], [-0.9, 0.3, 0.0], atol=1e-14
     )
+
+
+@jax.jit
+def _two_impurity_observables(H, state):
+    """Energy, correlations of the impurities with each other and of the first one with the bath, and pairing."""
+    chi = H.spin_correlations(state)
+    return H.energy(state), H.impurity_correlation(state), jnp.stack(chi[:3]), H.pairing_profile(state)
+
+
+def test_two_impurity_kondo_and_observables_vs_ed():
+    """All four sectors match Fock space for paired baths, and states of total spin zero lie only in (-1, -1)."""
+    L, sites, J, U_attr = 3, (0, 2), 0.9, 1.4
+    h_bath = jnp.array([[-0.3, -1.0, 0.0], [-1.0, 0.2, -0.9], [0.0, -0.9, 0.1]])
+    space = fock.FermionFock(2 * L)
+    even = np.asarray(space.occupations).sum(axis=1) % 2 == 0
+    # Spin operators with the component on the first axis and the site or the impurity on the second one.
+    s = np.array(space.spin_ops())
+    S = np.array(fock.SpinFock(2, spin=0.5).spin_ops())
+    R_x, _, R_z = (np.asarray(fock.expm_herm(component.sum(axis=0), 1j * np.pi)) for component in s)
+    one = np.eye(4 * space.dim)
+    U = (one + 4j * np.kron(S[1, 0] @ S[2, 1], R_z)) @ (one + 2j * np.kron(S[1, 1], R_x)) / 2.0
+
+    H_full = np.kron(np.eye(4), fock.to_dense(Hubbard(h_bath, -U_attr), space))
+    H_full = H_full + J * sum(np.kron(S[a, i], s[a, j]) for a in range(3) for i, j in enumerate(sites))
+    total = [np.kron(S[a].sum(axis=0), np.eye(space.dim)) + np.kron(np.eye(4), s[a].sum(axis=0)) for a in range(3)]
+    spin_squared = U.conj().T @ sum(x @ x for x in total) @ U
+
+    rng = np.random.default_rng(1805)
+    A, B = rng.normal(size=(2, 2 * L, 2 * L)) + 1j * rng.normal(size=(2, 2 * L, 2 * L))
+    random = nambu_hamiltonian(jnp.asarray(A + A.conj().T), jnp.asarray(B - B.T))
+    # The ground state of the pairing Hamiltonian has odd parity in the stronger field, unlike the start.
+    starts = [kp.two_impurity_kondo_seed(h_bath, sites, delta0=0.5, zeeman=zeeman) for zeeman in (0.3, 2.0)]
+    states = [*starts, FermionGaussian.ground_state_bdg(random)]
+    c, _ = space.fermion_ops()
+    for s1 in (-1.0, 1.0):
+        for s2 in (-1.0, 1.0):
+            impurities = np.kron([1.0, s1], [1.0, 0.0] if s2 > 0 else [0.0, 1.0]) / np.sqrt(2.0)
+            sector = np.kron(impurities[:, None], np.eye(space.dim)[:, even])
+            spins = np.linalg.eigvalsh(sector.T @ spin_squared @ sector)
+            assert set(np.round(spins, 6)) == ({0.0, 6.0} if s1 == s2 == -1 else {2.0, 6.0})
+
+            H = kp.TwoImpurityKondoHamiltonian(h_bath, sites, J, U_attr, TwoSpinParityDecoupling(s1, s2))
+            for state in states:
+                psi = np.asarray(fock.state_vector(state, space))
+                np.testing.assert_allclose(psi[~even], 0.0, atol=1e-13)
+                ket = U @ np.kron(impurities, psi)
+                table = ket.reshape(4, -1)
+                expected = (
+                    np.vdot(ket, H_full @ ket).real,
+                    np.einsum("ix,aij,ajk,kx->", table.conj(), S[:, 0], S[:, 1], table).real,
+                    np.einsum("ix,aij,alxy,jy->al", table.conj(), S[:, 0], s, table).real,
+                    [U_attr * np.vdot(psi, c[j] @ c[L + j] @ psi) for j in range(L)],
+                )
+                for value, exact in zip(_two_impurity_observables(H, state), expected, strict=True):
+                    np.testing.assert_allclose(value, exact, atol=1e-11)
 
 
 def test_sc_kondo_bcs_seeds_and_parity_sectors():
@@ -330,9 +365,7 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     """The relative spin sign follows the parity of the pairs; the wrong one gives a stationary triplet."""
     M, parity = 2 * n_pair + 1, (-1.0) ** n_pair
     chain = lattice.open_chain_hopping(M, t=1.0)
-    orbitals, sx_cavity = ck.singlet_orbital_seed(M // 2, 1, fill_mode="open_below" if n_pair == 2 else "open_above")
-    states = [kp.kondo_singlet_seed(chain), (FermionGaussian.from_density(orbitals @ orbitals.T), sx_cavity)]
-    for state, sigma_x in states:
+    for state, sigma_x in (kp.kondo_singlet_seed(chain), ck.singlet_orbital_seed(M // 2, n_pair)):
         assert sigma_x == parity
         H = kp.ParityKondoHamiltonian.create(chain, Jx=1.0, Jy=1.0, Jz=1.0, sigma_x_imp=sigma_x)
         np.testing.assert_allclose(H.total_spin_squared(state), 0.0, atol=1e-12)

@@ -2,83 +2,74 @@
 
 import math
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
 from ... import lattice, solvers
-from ...gaussian import fermions
+from ...gaussian import fermion_twist, fermions
 from ...geometry.manifolds import cayley_unitary
 from ...observable.mean_field import bdg_gap_step, thermal_gap
-from ...vqs import FermionGaussian
+from ...vqs import FermionGaussian, SlaterKet
 
 
-def _paired_sea_spinor_density(
-    C_pair: np.ndarray, v: np.ndarray, parity: float, theta: float = 0.25 * math.pi
-) -> np.ndarray:
-    r"""Density matrix of a spin-paired sea plus one electron in a spinor on spatial orbital `v`.
+def _paired_sea_spinor(
+    pairs: np.ndarray, orbital: np.ndarray, sign: float, *, theta: float = 0.25 * math.pi
+) -> SlaterKet:
+    r"""Slater state with two electrons in every column of `pairs` and one electron in a spinor on `orbital`.
 
-    For the single-particle state
-    $(\cos\theta\, c^\dagger_{v\downarrow} - P \sin\theta\, c^\dagger_{v\uparrow})|0\rangle$
-    on top of the paired sea `C_pair`, returns $C_{ab} = \langle c_a^\dagger c_b \rangle$ in
-    $(\downarrow, \uparrow)$ order. In the parity-decoupled frame, $P = \pm 1$ (`parity`) is the
-    conserved impurity sign, equal to $(-1)^{n_{\mathrm{pair}}}$ in the sector of the singlet. At
-    $\theta = \pi / 4$ the state is then a spin singlet with the impurity. The opposite sign gives
-    the triplet, which a symmetry-preserving descent relaxes to a saddle point.
-
-    $$
-    C = C_{\mathrm{pair}} \otimes 1_{\mathrm{spin}} + v v^{\mathsf{T}} \otimes
-    \begin{pmatrix} w_\downarrow & -w_{\mathrm{mix}} \\ -w_{\mathrm{mix}} & w_\uparrow \end{pmatrix},
-    $$
-
-    with $(w_\downarrow, w_\uparrow, w_{\mathrm{mix}}) = (\cos^2\theta, \sin^2\theta, P\cos\theta\sin\theta)$.
+    The single electron is the last column of the result. Its spinor is
+    $\cos\theta\, |\downarrow\rangle - P \sin\theta\, |\uparrow\rangle$. In the parity-decoupled frame,
+    $P = \pm 1$ (`sign`) is the conserved impurity sign, equal to $(-1)^{n_{\mathrm{pair}}}$ in the
+    sector of the singlet. At $\theta = \pi / 4$ the state is then a spin singlet with the impurity. The
+    opposite sign gives the triplet, which a symmetry-preserving descent relaxes to a saddle point.
     """
-    c, s = math.cos(theta), math.sin(theta)
-    w_dn, w_up, w_mix = c * c, s * s, parity * c * s
-    N = C_pair.shape[0]
-    P = np.outer(v, v)
-    C = np.zeros((2 * N, 2 * N), dtype=np.float64)
-    C[:N, :N] = C_pair + w_dn * P
-    C[N:, N:] = C_pair + w_up * P
-    C[:N, N:] = -w_mix * P
-    C[N:, :N] = -w_mix * P
-    return C
+    spinor = np.array([math.cos(theta), -sign * math.sin(theta)])
+    return SlaterKet(jnp.asarray(np.column_stack([np.kron(np.eye(2), pairs), np.kron(spinor, orbital)])))
+
+
+def _excite(Gamma_f: Array, mode: Array) -> Array:
+    r"""Nambu covariance after one quasi-particle is added, which reverses the fermion parity.
+
+    Its annihilation operator is $u^\dagger C$, where $u$ = `mode` lies in the range of `Gamma_f`.
+    """
+    hole = jnp.roll(mode.conj(), mode.shape[0] // 2)
+    return Gamma_f - jnp.outer(mode, mode.conj()) + jnp.outer(hole, hole.conj())
+
+
+def _hybridized_modes(
+    n_bath: int, contacts: tuple[int, ...], gamma: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""The impurity mode $f$, and $c_\uparrow - \gamma c_\downarrow$ and $c_\uparrow + \gamma c_\downarrow$ summed over the `contacts`.
+
+    Hopping between $f$ and the first combination and pairing of $f$ with the second one, with equal
+    amplitudes, keep the spin symmetry of the Anderson models in the sector `gamma`, so that $m_z = 0$.
+    """
+    modes, sites = np.eye(1 + 2 * n_bath), np.asarray(contacts)
+    down, up = modes[1 + sites].sum(axis=0), modes[1 + n_bath + sites].sum(axis=0)
+    return modes[0], up - gamma * down, up + gamma * down
 
 
 def _tilted_anderson_slater(
-    C_bath: np.ndarray, n_f: float, j0: int, gamma: float, mix_eps: float
+    h_bath: Array | np.ndarray, contact: int, gamma: float, mix_eps: float, *, fill_impurity: bool = False
 ) -> Array:
-    r"""Nambu covariance of the Slater state `(n_f, C_bath)` tilted by a small $f$–contact rotation.
+    r"""Nambu covariance of a Slater state of the Anderson models, with $f$ slightly mixed into the bath.
 
-    Embeds the bath density `C_bath` ($2L \times 2L$, $(\downarrow, \uparrow)$ order) behind the
-    impurity mode $f$ with occupation `n_f`, then applies the particle–hole-symmetric,
-    $\tilde{W}$-invariant Cayley rotation of strength `mix_eps` mixing $f$ with the contact
-    orbitals $c_{j_0,\sigma}$, so $m_z = 0$ identically.
+    Both spins fill the $\lfloor L / 2 \rfloor$ lowest levels of the bath. One more electron is in the
+    spinor of `_paired_sea_spinor` on the next level, or in $f$ if `fill_impurity`. A Bogoliubov rotation
+    of strength `mix_eps` between $f$ and the site `contact` gives the state a finite hybridization.
     """
-    L = C_bath.shape[0] // 2
-    n_m = 1 + 2 * L
-    C_full = np.zeros((n_m, n_m), dtype=np.float64)
-    C_full[0, 0] = n_f
-    C_full[1:, 1:] = C_bath
-    G_f = np.asarray(fermions.normal_covariance(jnp.asarray(C_full)))
-    K = np.zeros((2 * n_m, 2 * n_m), dtype=np.float64)
-    i_dn = 1 + j0
-    i_up = 1 + L + j0
-    for off in (0, n_m):
-        K[off, off + i_up] = mix_eps
-        K[off + i_up, off] = -mix_eps
-        K[off, off + i_dn] = -gamma * mix_eps
-        K[off + i_dn, off] = gamma * mix_eps
-    K[0, n_m + i_dn] = gamma * mix_eps
-    K[n_m + i_dn, 0] = -gamma * mix_eps
-    K[n_m, i_dn] = gamma * mix_eps
-    K[i_dn, n_m] = -gamma * mix_eps
-    K[0, n_m + i_up] = mix_eps
-    K[n_m + i_up, 0] = -mix_eps
-    K[n_m, i_up] = mix_eps
-    K[i_up, n_m] = -mix_eps
-    U_rot = cayley_unitary(jnp.asarray(K, dtype=jnp.float64), 1.0)
-    return U_rot @ jnp.asarray(G_f, dtype=jnp.float64) @ U_rot.T
+    h = np.asarray(h_bath, dtype=np.float64)
+    L = h.shape[0]
+    _, U = np.linalg.eigh(0.5 * (h + h.T))
+    f, hopping, pairing = _hybridized_modes(L, (contact,), gamma)
+    orbitals = jnp.pad(_paired_sea_spinor(U[:, : L // 2], U[:, L // 2], gamma).orbitals, ((1, 0), (0, 0)))
+    if fill_impurity:
+        orbitals = orbitals.at[:, -1].set(f)
+    A, B = (np.outer(f, v) - np.outer(v, f) for v in (hopping, pairing))
+    rotation = cayley_unitary(jnp.asarray(mix_eps * np.block([[A, B], [B, A]])))
+    return rotation @ SlaterKet(orbitals).Gamma_f @ rotation.T
 
 
 def two_lead_fermi_sea_seed(
@@ -93,21 +84,15 @@ def two_lead_fermi_sea_seed(
     even for odd `L_lead`. Returns `(state, sigma_x_imp)` with exact $\langle \sigma^z_{\mathrm{imp}}(0) \rangle = +1$
     in both `mode="spin_up"` and `mode="global_sc"`.
     """
-    if folded and L_lead >= 2:
-        h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h, dtype=jnp.float64)
-        h_L = h_R[::-1, ::-1]
+    if folded:
+        h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h)
     else:
-        h_R = lattice.open_chain_hopping(L_lead, t=t_h, dtype=jnp.float64)
-        h_L = h_R
-    n_occ_lead = L_lead // 2
-    C_L = FermionGaussian.fermi_sea(h_L, n_occ_lead).density_matrix
-    C_R = FermionGaussian.fermi_sea(h_R, n_occ_lead).density_matrix
-    z_L = jnp.zeros((L_lead, L_lead), dtype=jnp.float64)
-    C_1 = jnp.block([[C_L, z_L], [z_L, C_R]])
-    z_N = jnp.zeros((2 * L_lead, 2 * L_lead), dtype=jnp.float64)
-    C_full = jnp.block([[C_1, z_N], [z_N, C_1]])
-    # Total spin-up occupation is 2 * n_occ_lead (always even), so sigma_x_imp = +1 gives <sigma^z_imp> = +1
-    return FermionGaussian.from_density(C_full), 1.0
+        h_R = lattice.open_chain_hopping(L_lead, t=t_h)
+    C_L, C_R = (
+        FermionGaussian.fermi_sea(h, L_lead // 2).density_matrix for h in (h_R[::-1, ::-1], h_R)
+    )
+    # The leads hold 2 * (L_lead // 2) spin-up electrons, an even number, so sigma_x_imp = +1.
+    return FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_L, C_R, C_L, C_R)), 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -130,13 +115,11 @@ def kondo_singlet_seed(
     matches exact $\sigma_{\mathrm{tot}}^z = 0$.
     """
     h_np = np.asarray(h_bath, dtype=np.float64)
-    N_s = h_np.shape[0]
     _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
-    n_pair = N_s // 2
-    C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-    sigma_x = 1.0 if (n_pair % 2 == 0) else -1.0
-    C_full = _paired_sea_spinor_density(C_pair, U[:, n_pair], sigma_x, theta)
-    return FermionGaussian.from_density(jnp.asarray(C_full)), sigma_x
+    n_pair = h_np.shape[0] // 2
+    sigma_x = (-1.0) ** n_pair
+    ket = _paired_sea_spinor(U[:, :n_pair], U[:, n_pair], sigma_x, theta=theta)
+    return FermionGaussian(ket.Gamma_f), sigma_x
 
 
 def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[FermionGaussian, float]:
@@ -154,58 +137,45 @@ def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[FermionGaus
     n_occ = L_lead // 2
     zero = U[:, n_occ]
     v = np.concatenate([np.copysign(1.0, zero[-1]) * zero, np.copysign(1.0, zero[0]) * zero])
-    C_pair = np.kron(np.eye(2), U[:, :n_occ] @ U[:, :n_occ].T)
-    C_full = _paired_sea_spinor_density(C_pair, v / math.sqrt(2.0), 1.0)
-    return FermionGaussian.from_density(jnp.asarray(C_full)), 1.0
+    ket = _paired_sea_spinor(np.kron(np.eye(2), U[:, :n_occ]), v / math.sqrt(2.0), 1.0)
+    return FermionGaussian(ket.Gamma_f), 1.0
 
 
-def kondo_fermi_sea_seed(
-    h_bath: Array, *, n_occ_per_spin: int | None = None
-) -> tuple[FermionGaussian, float]:
+def kondo_fermi_sea_seed(h_bath: Array) -> tuple[FermionGaussian, float]:
     r"""Half-filled unpolarized Fermi sea $|\mathrm{FS}\rangle$ for quench from $|\uparrow\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle$.
 
     Returns `(state, sigma_x_imp)` where $\sigma_{\mathrm{imp}}^x = (-1)^{n_{\mathrm{occ}}}$ guarantees
     $U_P |\sigma_x\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle = |\uparrow\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle$
     with exact $\langle \sigma^z_{\mathrm{imp}}(0) \rangle = +1$.
     """
-    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
-    N_s = h_j.shape[0]
-    n_occ = N_s // 2 if n_occ_per_spin is None else n_occ_per_spin
-    C_1 = FermionGaussian.fermi_sea(h_j, n_occ).density_matrix
-    z_s = jnp.zeros((N_s, N_s), dtype=C_1.dtype)
-    C_full = jnp.block([[C_1, z_s], [z_s, C_1]])
-    sigma_x = 1.0 if (n_occ % 2 == 0) else -1.0
-    return FermionGaussian.from_density(C_full), sigma_x
+    h = jnp.asarray(h_bath, dtype=jnp.float64)
+    n_occ = h.shape[0] // 2
+    C = FermionGaussian.fermi_sea(h, n_occ).density_matrix
+    return FermionGaussian.from_density(jnp.kron(jnp.eye(2), C)), (-1.0) ** n_occ
 
 
 def two_impurity_kondo_seed(
-    L: int,
-    j1: int,
-    j2: int,
-    *,
-    delta0: float = 0.05,
-    zeeman: float = 0.04,
+    hopping: Array, sites: tuple[int, int], *, delta0: float = 0.05, zeeman: float = 0.04
 ) -> FermionGaussian:
-    r"""Even-fermion-parity BdG seed for `TwoImpurityKondoHamiltonian`.
+    r"""Lowest state of even fermion parity of a pairing Hamiltonian, to start `TwoImpurityKondoHamiltonian`.
 
-    Applies uniform $s$-wave pairing $\Delta_0$ (`delta0`) together with local
-    impurity-aligned pinning fields $\pm h_{\mathrm{pin}}$ (`zeeman`) along $s^x$ at
-    site `j1` and $s^z$ at site `j2` in gaussianx $(\downarrow, \uparrow)$ Nambu ordering.
+    The bath has the matrix `hopping`, without the Hartree shift of the interaction, and the uniform
+    $s$-wave pairing `delta0`. Fields of strength `zeeman` along $s^x$ at the first of the `sites` and along
+    $s^z$ at the second one point along the exchange fields of the two impurities. Strong fields can make
+    the parity of the ground state odd. The state then has one more quasi-particle, the lowest one.
     """
-    h0 = np.asarray(lattice.open_chain_hopping(L, t=1.0), dtype=np.float64)
-    h_full = np.block([[h0, np.zeros((L, L))], [np.zeros((L, L)), h0]])
-    h_full[j1, L + j1] = -zeeman
-    h_full[L + j1, j1] = -zeeman
-    h_full[L + j2, L + j2] = -zeeman
-    h_full[j2, j2] = +zeeman
-
-    D_mat = np.zeros((2 * L, 2 * L))
-    for j in range(L):
-        D_mat[L + j, j] = delta0
-        D_mat[j, L + j] = -delta0
-    return FermionGaussian.ground_state_bdg(
-        fermions.nambu_hamiltonian(jnp.asarray(h_full), jnp.asarray(D_mat))
-    )
+    h = np.kron(np.eye(2), np.asarray(hopping, dtype=np.float64))
+    L = h.shape[0] // 2
+    j1, j2 = sites
+    h[[j1, L + j1], [L + j1, j1]] -= zeeman
+    h[[j2, L + j2], [j2, L + j2]] += np.array([zeeman, -zeeman])
+    D = delta0 * np.kron([[0.0, -1.0], [1.0, 0.0]], np.eye(L))
+    _, modes = jnp.linalg.eigh(fermions.nambu_hamiltonian(jnp.asarray(h), jnp.asarray(D)))
+    quasiparticles = modes[:, 2 * L :]
+    Gamma_f = quasiparticles @ quasiparticles.T
+    if fermion_twist.fermion_parity_expect(Gamma_f, is_majorana=False) < 0.0:
+        Gamma_f = _excite(Gamma_f, quasiparticles[:, 0])
+    return FermionGaussian(Gamma_f)
 
 
 def _self_consistent_bcs_gap(
@@ -285,7 +255,6 @@ def _bcs_even_and_singlet_states(
     h_e = jnp.asarray(h_eff, dtype=jnp.float64)
     d_vec = jnp.asarray(delta_profile, dtype=jnp.float64)
     N = h_e.shape[0]
-    n_m = 2 * N
     D_diag = jnp.diag(d_vec)
     # In (c_dn, c_up†): H_sub = [[h_eff, +D], [+D, -h_eff^T]] gives -sum Delta_j (c†_up c†_dn + h.c.)
     H_sub = jnp.block([[h_e, D_diag], [D_diag, -h_e.T]])
@@ -305,14 +274,8 @@ def _bcs_even_and_singlet_states(
     U_even = jnp.concatenate([W_dn, W_up], axis=1)
     G_even = U_even @ U_even.T
 
-    # Rotate the lowest Kramers doublet k=0 into singlet/triplet combinations
-    # and particle-hole flip w_{0,-} = (w_{0,dn} - w_{0,up})/sqrt(2) -> tau_x w_{0,-}:
-    inv_sqrt2 = 1.0 / math.sqrt(2.0)
-    w_minus = (W_dn[:, 0] - W_up[:, 0]) * inv_sqrt2
-    w_minus_ph = jnp.concatenate([w_minus[n_m:], w_minus[:n_m]])
-
-    # Exact rank-2 update from G_even avoids repeating the O((4N)^2 * 2N) GEMM
-    G_odd = G_even - jnp.outer(w_minus, w_minus) + jnp.outer(w_minus_ph, w_minus_ph)
+    # The combination of the lowest Kramers doublet that forms a singlet with the impurity.
+    G_odd = _excite(G_even, (W_dn[:, 0] - W_up[:, 0]) / math.sqrt(2.0))
     # Symmetrize numerically:
     G_even = 0.5 * (G_even + G_even.T)
     G_odd = 0.5 * (G_odd + G_odd.T)
@@ -397,57 +360,31 @@ def anderson_seed(
     gamma: float = 1.0,
     mix_eps: float = 0.05,
     contacts: tuple[int, ...] = (0,),
-    split_leads_eps: float = 0.0,
 ) -> FermionGaussian:
-    r"""Clean pure `FermionGaussian` initial state for `AndersonParityHamiltonian` and `AndersonHolsteinHamiltonian`.
+    r"""Pure initial state for `AndersonParityHamiltonian` and `AndersonHolsteinHamiltonian` with $m_z = 0$.
 
-    - On a single-contact odd-length half-filled bath: constructs an exact
-      odd-reduced-parity ($P_{\mathrm{tot}} = -1$) spin-singlet Slater seed — with
-      $n_f = 0$ plus the zero-energy bath mode in the spin-singlet superposition
-      $(c^\dagger_{k_F\downarrow} - \gamma c^\dagger_{k_F\uparrow}) / \sqrt{2}$ for
-      `f_occ < 0.5` (Kondo regime, $n_d \approx 1$; a singlet for $\gamma = (-1)^{(L-1)/2}$), or $n_f = 1$ with both
-      zero-energy bath modes empty for `f_occ >= 0.5` (double-occupancy regime,
-      $n_d \approx 2$) — tilted by a small particle–hole-symmetric,
-      $\tilde{W}$-invariant Bogoliubov rotation so $m_z = 0$ identically.
-    - For even bath length or two-lead contacts: diagonalizes a weakly hybridized
-      $\tilde{W}$-invariant BdG matrix with $n_f \approx 1$ (or $0$).
+    A bath of odd length with one contact is half filled. Its level at zero energy holds one electron in the
+    spinor $(c^\dagger_\downarrow - \gamma c^\dagger_\uparrow) / \sqrt{2}$ if `f_occ` is below $\frac{1}{2}$: this is
+    the Kondo regime, $n_d \approx 1$, and a singlet for $\gamma = (-1)^{(L - 1) / 2}$. Otherwise the level is
+    empty and $n_f = 1$, which gives $n_d \approx 2$. The reduced parity $P_{\mathrm{tot}}$ is $-1$ in both cases.
+    A Bogoliubov rotation of strength `mix_eps` hybridizes $f$ with the contact.
+
+    For an even length or two contacts, the state is the ground state of a bath that hybridizes with $f$ by
+    `mix_eps`, with the level of $f$ below zero energy for `f_occ` of at least $\frac{1}{2}$ and above it otherwise.
     """
-    h_np = np.asarray(h_bath, dtype=np.float64)
-    L = h_np.shape[0]
-    n_m = 1 + 2 * L
-    if len(contacts) == 1 and (L % 2 == 1):
-        # Exact odd-reduced-parity (P_tot = -1) spin-singlet Slater seed on an odd-length bath:
-        # - f_occ < 0.5 (Kondo regime, n_d ~ 1): n_f = 0 plus (L - 1) paired bath electrons
-        #   plus 1 zero-mode spin singlet (N_tot = L, odd).
-        # - f_occ >= 0.5 (double-occupancy regime, n_d ~ 2): n_f = 1 plus (L - 1) paired
-        #   bath electrons with both zero-energy bath modes empty (N_tot = L, odd).
-        _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
-        n_pair = L // 2
-        C_pair = U[:, :n_pair] @ U[:, :n_pair].T
-        if f_occ < 0.5:
-            C_bath = _paired_sea_spinor_density(C_pair, U[:, n_pair], gamma)
-        else:
-            C_bath = np.zeros((2 * L, 2 * L), dtype=np.float64)
-            C_bath[:L, :L] = C_pair
-            C_bath[L:, L:] = C_pair
+    h = np.asarray(h_bath, dtype=np.float64)
+    L = h.shape[0]
+    filled = f_occ >= 0.5
+    if len(contacts) == 1 and L % 2 == 1:
         return FermionGaussian(
-            _tilted_anderson_slater(C_bath, float(f_occ >= 0.5), contacts[0], gamma, mix_eps)
+            _tilted_anderson_slater(h, contacts[0], gamma, mix_eps, fill_impurity=filled)
         )
-
-    H_sp = np.zeros((n_m, n_m), dtype=np.float64)
-    H_sp[0, 0] = -0.5 if f_occ >= 0.5 else 0.5
-    H_sp[1 : 1 + L, 1 : 1 + L] = h_np
-    H_sp[1 + L :, 1 + L :] = h_np
-    D = np.zeros((n_m, n_m), dtype=np.float64)
-    for j_c in contacts:
-        H_sp[0, 1 + L + j_c] = H_sp[1 + L + j_c, 0] = mix_eps
-        H_sp[0, 1 + j_c] = H_sp[1 + j_c, 0] = -gamma * mix_eps
-        D[0, 1 + L + j_c] = mix_eps
-        D[1 + L + j_c, 0] = -mix_eps
-        D[0, 1 + j_c] = gamma * mix_eps
-        D[1 + j_c, 0] = -gamma * mix_eps
-    if split_leads_eps != 0.0 and len(contacts) == 2:
-        j_l, j_r = contacts
-        H_sp[1 + j_l, 1 + j_r] = H_sp[1 + j_r, 1 + j_l] = -split_leads_eps
-        H_sp[1 + L + j_l, 1 + L + j_r] = H_sp[1 + L + j_r, 1 + L + j_l] = -split_leads_eps
-    return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(jnp.asarray(H_sp), jnp.asarray(D)))
+    f, hopping, pairing = _hybridized_modes(L, contacts, gamma)
+    h_modes = np.zeros((1 + 2 * L, 1 + 2 * L))
+    h_modes[0, 0] = -0.5 if filled else 0.5
+    h_modes[1:, 1:] = np.kron(np.eye(2), h)
+    h_modes += mix_eps * (np.outer(f, hopping) + np.outer(hopping, f))
+    D = mix_eps * (np.outer(f, pairing) - np.outer(pairing, f))
+    return FermionGaussian.ground_state_bdg(
+        fermions.nambu_hamiltonian(jnp.asarray(h_modes), jnp.asarray(D))
+    )

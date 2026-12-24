@@ -31,7 +31,7 @@ from copy import replace
 from dataclasses import dataclass
 from functools import partial
 import math
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -335,9 +335,10 @@ def exact_1d_repulsive_bethe_ansatz(
     Solves the coupled charge- and spin-rapidity equations (Essler et al., Eqs. 3.13–3.14)
     with `scipy.optimize.root`, following the solution from strong coupling, and extracts exact double
     occupancy $\tilde{d} = \frac{1}{L}\frac{\partial \tilde{E}}{\partial \tilde{U}}$
-    via implicit differentiation (Hellmann–Feynman theorem). Valid to machine precision
-    for all closed-shell sectors ($N_{\downarrow}$ odd with $N_{\uparrow} = N_{\downarrow}$,
-    and all half-filled $N_{\mathrm{tot}} = L$ sectors for arbitrary magnetization).
+    via implicit differentiation (Hellmann–Feynman theorem). The solution is the ground state of
+    the sector at half filling ($N_{\mathrm{tot}} = L$) for every magnetization, and below half
+    filling when the majority spin has an odd number of fermions. Other sectors in which the two
+    spins interact raise a `ValueError`, since the solution can be an excited state there.
     """
     from scipy.optimize import root
 
@@ -356,6 +357,11 @@ def exact_1d_repulsive_bethe_ansatz(
         d_rep = float(M_i * (N_i - M_i) / (L_i * L_i))
         return Exact1DBetheAnsatzResult(e_rep / L_i, d_rep, 0.0)
 
+    if N_i > L_i or (N_i < L_i and (N_i - M_i) % 2 == 0):
+        raise ValueError(
+            f"The Lieb-Wu solution can be an excited state of the repulsive ring with {N_i - M_i} + {M_i} fermions "
+            f"on {L_i} sites. It needs half filling, or less with an odd number of the majority spin."
+        )
     u_target = u_rep / 4.0
     I_q = _make_lieb_wu_quantum_numbers(N_i, need_half_int=(M_i % 2 == 1))
     J_q = _make_lieb_wu_quantum_numbers(M_i, need_half_int=((N_i - M_i) % 2 == 0))
@@ -413,12 +419,14 @@ def exact_1d_attractive_bethe_ansatz(
     r"""Exact finite-$L$ 1D periodic attractive Hubbard ground state via partial particle–hole map to Lieb–Wu.
 
     Requires even ring length $L$ so $c_{j\downarrow}^\dagger \mapsto (-1)^j c_{j\downarrow}$
-    preserves periodic boundary conditions. Maps $(N_\uparrow, N_\downarrow, U \le 0)$
+    preserves periodic boundary conditions. Maps $(N_\uparrow, N_\downarrow, U \le 0)$ with $N_\uparrow \le N_\downarrow$
     to repulsive $(\tilde{N} = N_\uparrow + L - N_\downarrow, \tilde{M} = \min(N_\uparrow, L - N_\downarrow), \tilde{U} = -U)$,
     yielding exact $E/L = (\tilde{E} + U N_\uparrow)/L$ and $d = N_\uparrow/L - \tilde{d}$
-    with zero string-hypothesis approximation at any finite even $L$.
+    with zero string-hypothesis approximation at any finite even $L$. The two spins may be exchanged.
+    A `ValueError` is raised where `exact_1d_repulsive_bethe_ansatz` does not solve the mapped ring.
     """
-    L_i, nu, nd = int(L), int(n_up), int(n_dn)
+    L_i = int(L)
+    nu, nd = sorted((int(n_up), int(n_dn)))
     if L_i % 2 != 0:
         raise ValueError(f"Partial particle–hole PBC mapping requires even L, got {L_i}.")
     if float(U) > 0.0:
@@ -474,30 +482,13 @@ def align_spin_sz_zero(state: FermionGaussian) -> FermionGaussian:
     ensuring exact spin-imbalanced densities $(\rho_\uparrow, 1 - \rho_\uparrow)$
     after `partial_particle_hole_state`.
     """
-    G = state.Gamma_f
-    m = G.shape[-1] // 2
-    n_sites = m // 2
-    C = G[m:, m:]
-    m_dd = jnp.trace(C[:n_sites, :n_sites])
-    m_du = jnp.trace(C[:n_sites, n_sites:])
-    m_ud = jnp.trace(C[n_sites:, :n_sites])
-    m_uu = jnp.trace(C[n_sites:, n_sites:])
-    M2 = jnp.array([[m_dd, m_du], [m_ud, m_uu]])
-    M2 = 0.5 * (M2 + M2.conj().T)
-    _, V2 = jnp.linalg.eigh(M2)
-    H2 = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=V2.dtype) / jnp.sqrt(2.0)
-    U2 = H2 @ V2.conj().T  # U2 M2 U2^H has identical diagonal entries = 0.5 * tr(M2)
-    # Transform C = <c^dag c> -> U2_eff C U2_eff^H; in Nambu basis C = (c, c^dag)^T:
-    # c -> U2.conj() c, c^dag -> U2 c^dag => Gamma_f -> U_nambu Gamma_f U_nambu^H
-    eye_v = jnp.eye(n_sites, dtype=U2.dtype)
-    U_cd = jnp.kron(U2, eye_v)
-    U_c = U_cd.conj()
-    Z = jnp.zeros((m, m), dtype=U2.dtype)
-    U_nambu = jnp.block([[U_c, Z], [Z, U_cd]])
-    G_rot = U_nambu @ G @ U_nambu.conj().T
-    if not jnp.iscomplexobj(G) and not jnp.iscomplexobj(U2):
-        G_rot = G_rot.real
-    return FermionGaussian(G_rot)
+    n_sites = state.n_modes // 2
+    # Occupation matrix of the two spins, summed over the sites.
+    spin = jnp.trace(state.density_matrix.reshape(2, n_sites, 2, n_sites), axis1=1, axis2=3)
+    _, V = jnp.linalg.eigh(0.5 * (spin + spin.conj().T))
+    # Equal superpositions of its two eigenvectors have equal populations.
+    u = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=V.dtype) / jnp.sqrt(2.0) @ V.conj().T
+    return state.rotate(jnp.kron(u.conj(), jnp.eye(n_sites, dtype=u.dtype)))
 
 
 # ---------------------------------------------------------------------------
@@ -607,17 +598,9 @@ def solve_balanced_hubbard_fgs(
 
     if method == "riemannian":
         # Direct real-space L-BFGS with a bracketed search in mu
-        eye_v = jnp.eye(V, dtype=jnp.float64)
-        zero_v = jnp.zeros((V, V), dtype=jnp.float64)
-        delta_seed = max(0.25 * abs(u_val), 0.15)
-        D_pair = delta_seed * jnp.block([[zero_v, eye_v], [-eye_v, zero_v]])
-
         def _solve_at_mu(mu_scalar: float) -> tuple[FermionGaussian, float, bool]:
-            h_mu = h0 - mu_scalar * eye_v
-            H = Hubbard(h_mu, jnp.asarray(u_val, dtype=jnp.float64))
-            h1 = jax.scipy.linalg.block_diag(h_mu, h_mu)
-            init = FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h1, -D_pair))
-            sol = minimize(H, init, tol=tol, max_steps=max_steps)
+            H = Hubbard(h0, jnp.asarray(u_val, dtype=jnp.float64)).with_potential(-mu_scalar)
+            sol = minimize(H, mean_field_start(H, shape, "bcs"), tol=tol, max_steps=max_steps)
             st = sol.value
             rho_got = float(jnp.real(jnp.trace(st.density_matrix))) / (2.0 * V)
             return st, rho_got, bool(sol.converged)
@@ -763,6 +746,28 @@ def spin_spiral_determinant(
     return FermionGaussian.fermi_sea(
         jnp.block([[hopping + z, x], [x.conj().T, hopping - z]]), n_occ
     )
+
+
+def mean_field_start(
+    H: Hubbard, shape: tuple[int, ...], order: Literal["bcs", "neel"]
+) -> FermionGaussian:
+    r"""Return the ground state of the one-body terms of `H` in a mean field, a start for a descent.
+
+    For attraction `order="bcs"` pairs opposite spins on site $i$ with the strength
+    $\max(|U_i|/4, 0.1)$. For repulsion `order="neel"` applies the staggered magnetic field
+    $\max(0.35\,|U_i|, 0.2)$ and a pairing field of 0.02, with which the particle number can relax.
+    """
+    u = jnp.abs(H.U)
+    if order == "bcs":
+        pairing, field = jnp.maximum(0.25 * u, 0.1), 0.0
+    elif order == "neel":
+        pairing, field = 0.02, jnp.maximum(0.35 * u, 0.2)
+    else:
+        raise ValueError(f"Expected order 'bcs' or 'neel', got {order!r}.")
+    staggered = jnp.diag(field * jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs()))
+    h = jax.scipy.linalg.block_diag(H.hopping + staggered, H.hopping - staggered)
+    pairs = jnp.kron(jnp.array([[0.0, -1.0], [1.0, 0.0]]), pairing * jnp.eye(len(H.hopping)))
+    return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h, pairs))
 
 
 def repulsive_hubbard_trial(
@@ -941,6 +946,7 @@ __all__ = [
     "exact_two_body_binding_energy_1d",
     "exact_two_body_binding_energy_2d",
     "hubbard_fgs_observables",
+    "mean_field_start",
     "partial_particle_hole_state",
     "repulsive_hubbard_trial",
     "spin_spiral_determinant",

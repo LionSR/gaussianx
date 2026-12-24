@@ -15,8 +15,8 @@ Pure JAX + NumPy only (zero optional dependencies).
 
 from .compile import FockOperator, compile_operator, to_dense
 from .lift import (
-    apply_transformation, density_matrix, normal_sector_density, occupation_probabilities,
-    orbital_lift, state_vector, to_fock,
+    apply_orbital_lift, apply_transformation, density_matrix, normal_sector_density,
+    occupation_probabilities, orbital_lift, state_vector, to_fock,
 )
 from .number_sector import (
     BosonRaisingTables,
@@ -33,6 +33,7 @@ from .solve import (
     ground_state,
     partial_trace,
     renyi2_entropy,
+    renyi2_weights,
     spectral_weights,
     variance,
     vn_entropy,
@@ -48,6 +49,7 @@ __all__ = [
     "ProductSpace",
     "SpinFock",
     "SymmetrySector",
+    "apply_orbital_lift",
     "apply_transformation",
     "boson_raising_tables",
     "boson_sector_matvec",
@@ -65,6 +67,7 @@ __all__ = [
     "ground_state",
     "partial_trace",
     "renyi2_entropy",
+    "renyi2_weights",
     "spectral_weights",
     "state_vector",
     "to_dense",

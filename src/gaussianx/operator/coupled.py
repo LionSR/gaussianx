@@ -64,10 +64,10 @@ def spin_boson_energy_terms(
 def spin_boson_fields(
     state: tuple[Array, Array], k: Array, g: Array, Delta: float | Array
 ) -> tuple[Array, Array]:
-    r"""$h_\Delta$ and $h_b$ from the inverse-covariance extension of Eq. (99)."""
+    r"""$h_\Delta$ and $h_b$ of Eq. (100) for a pure state, where $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$."""
     d, Gamma_b = state
     w, force = _spin_boson_free(k, g)
-    v = jnp.linalg.solve(Gamma_b, d)
+    v = -bosons.apply_sigma(Gamma_b @ bosons.apply_sigma(d, axis=-1), axis=-1)
     D = Delta * jnp.exp(-(d @ v) / 2)
     return w * d - force + D * v, jnp.diag(w) - D * jnp.outer(v, v)
 
@@ -312,9 +312,6 @@ class SpinBoson(NamedTuple):
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
         return spin_boson_energy_terms(state.Delta_R, G, *self)[0]
-
-    def fields(self, state):
-        return spin_boson_fields((state.Delta_R, state.Gamma_b), *self)
 
 
 class Polaron(NamedTuple):

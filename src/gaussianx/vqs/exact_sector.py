@@ -281,6 +281,20 @@ class SpinSectorSpace:
         return matvec
 
 
+@jax.jit
+def _pair_hops(psi: Array, down: tuple[Array, Array, Array], up: tuple[Array, Array, Array]) -> Array:
+    """Expectation values of simultaneous hops of both spins, for one bond per row of the hop tables."""
+    def element(bond):
+        bond_dn, (source_up, target_up, sign_up) = bond
+
+        def down_hop(source_dn, target_dn, sign_dn):
+            return sign_dn * jnp.vdot(psi[target_dn, target_up], sign_up * psi[source_dn, source_up])
+
+        return jnp.sum(jax.vmap(down_hop)(*bond_dn))
+
+    return jax.lax.map(element, (down, up))
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class ExactKet(VariationalState):
@@ -323,6 +337,27 @@ class ExactKet(VariationalState):
         nn_uu = (ou * p_up[:, None]).T @ ou
         nn_du = od.T @ p @ ou
         return n_tot, nn_dd + nn_uu + nn_du + nn_du.T
+
+    def pair_correlations(self) -> Array:
+        r"""Return $\langle c_{i\uparrow}^\dagger c_{i\downarrow}^\dagger c_{j\downarrow} c_{j\uparrow} \rangle$ of shape `(n_sites, n_sites)`.
+
+        The diagonal is the doublon density. An element with $i\neq j$ moves a pair from $j$ to $i$.
+        The pairs of sites are taken one after another, which needs little memory beyond the ket.
+        """
+        N = self.space.n_sites
+        rows, cols = np.triu_indices(N, 1)
+
+        def hops(table):
+            source, target, sign, i, j = map(np.asarray, table)
+            keep = np.flatnonzero(i < j)
+            order = keep[np.lexsort((j[keep], i[keep]))].reshape(len(rows), keep.size // max(len(rows), 1))
+            return jnp.asarray(source[order]), jnp.asarray(target[order]), jnp.asarray(sign[order])
+
+        doublons = jnp.sum(self.space.occ_dn * (self.probabilities() @ self.space.occ_up), axis=0)
+        values = _pair_hops(self.psi, hops(self.space.hop_dn), hops(self.space.hop_up))
+        values = values / jnp.sum(self.psi.real**2 + self.psi.imag**2)
+        pairs = jnp.diag(doublons).astype(jnp.result_type(self.psi, doublons))
+        return pairs.at[rows, cols].set(values).at[cols, rows].set(values.conj())
 
     def one_spin_rdm(self) -> Array:
         r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""

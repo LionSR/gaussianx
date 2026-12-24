@@ -837,10 +837,10 @@ def quspin_ground_state(
     and `(D, k)` when `k > 1`, as NumPy arrays, which keep double precision also when
     `jax_enable_x64` is off.
 
-    With the normalized ground state in `below` and `k == 1`, the second level is returned.
-    ARPACK then solves the Hamiltonian with the ground state moved to the energy of a trial
-    state orthogonal to it, which bounds the second level from above. Unlike `k = 2` from one
-    start vector, this finds a second state of the same energy.
+    With the lowest states in `below`, one normalized vector or orthonormal columns, and `k == 1`,
+    the next level is returned. ARPACK then solves the Hamiltonian with these states moved to the
+    energy of a trial state orthogonal to them, which bounds the next level from above. Unlike
+    `k = 2` from one start vector, this finds further states of the same energy.
     """
     from scipy.sparse import issparse
     from scipy.sparse.linalg import LinearOperator, eigsh
@@ -874,20 +874,22 @@ def quspin_ground_state(
         ).tocsr()
 
     dim = int(H.shape[0])
+    below = np.empty((dim, 0)) if below is None else np.reshape(below, (dim, -1))
+    skip = below.shape[1]
     if dim <= max(int(dense_threshold), k_int + 1):
         dense = H.toarray() if issparse(H) else H @ np.eye(dim, dtype=H.dtype)
         evals, evecs = np.linalg.eigh(dense)
-        skip = int(below is not None)
         evals, evecs = evals[skip : skip + k_int], evecs[:, skip : skip + k_int]
     else:
         if v0 is None:
-            v0 = np.random.default_rng(seed + int(below is not None)).normal(size=dim)
+            v0 = np.random.default_rng(seed + skip).normal(size=dim)
         v0 = np.asarray(v0).ravel()
         v0 = (v0 if np.issubdtype(H.dtype, np.complexfloating) else np.real(v0)).astype(H.dtype)
-        if below is not None:
+        if skip:
+            bra = below.conj().T
 
             def project(x: np.ndarray) -> np.ndarray:
-                return x - below * np.vdot(below, x)
+                return x - below @ (bra @ x)
 
             H_full, v0 = H, project(v0)
             v0 = v0 / np.linalg.norm(v0)
@@ -895,7 +897,7 @@ def quspin_ground_state(
             H = LinearOperator(
                 H_full.shape,
                 dtype=H_full.dtype,
-                matvec=lambda x: project(H_full @ project(x)) + shift * below * np.vdot(below, x),
+                matvec=lambda x: project(H_full @ project(x)) + below @ (shift * (bra @ x)),
             )
         evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0)
         order = np.argsort(evals)
@@ -1159,7 +1161,7 @@ class _SectorOperators:
     ) -> tuple[float, np.ndarray]:
         """Return the lowest energy without the constant, and its state; raise if ARPACK does not converge.
 
-        With the ground state in `below`, return the second level instead.
+        With the lowest states in `below`, return the next one instead.
         """
         operator, pars = self.hamiltonian(H_eff)
         # One matrix is faster than a threaded product per term, but takes as much memory as all terms.
@@ -1384,6 +1386,30 @@ class QuSpinEDBackend:
             degenerate=len(ties) > 1 or found[best].sector.multiplicity > 1,
         )
         return state, self.moments(state, H_eff)
+
+    def ground_level(
+        self, H_eff: EffectiveHubbardHamiltonian, *, near: float = 1e-8
+    ) -> tuple[list[SectorEnergy], list[tuple[float, SectorState]]]:
+        """Return the lowest energy of every sector that is not empty, and all states of the lowest level.
+
+        The level holds every energy closer to the lowest than `near`, relative to it. Each of its
+        sectors is searched for one more state, orthogonal to those found, until one lies above the level.
+        """
+        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol, init_state=None)
+        lowest = min(e.energy for e in found)
+        level: list[tuple[float, SectorState]] = []
+        for (sector, dimension, energy), psi in zip(found, states, strict=True):
+            known = np.empty((dimension, 0))
+            while energy - lowest < near * max(1.0, abs(lowest)):
+                level.append((energy, SectorState(psi, sector)))
+                known = np.column_stack([known, psi])
+                if known.shape[1] == dimension:
+                    break
+                energy, psi = self.sector_operators(sector).ground(
+                    H_eff, tol=self.config.tol, v0=None, config=self.config, below=known
+                )
+                energy += float(H_eff.const_shift)
+        return found, level
 
     def _lowest_of(
         self, sectors: Sequence[SymmetrySector], H_eff: EffectiveHubbardHamiltonian, *, tol: float, init_state: Any

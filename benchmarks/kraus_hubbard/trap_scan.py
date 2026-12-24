@@ -29,16 +29,16 @@ from gaussianx.experiment import (
 from gaussianx.gaussian import fermions
 from gaussianx.geometry.tangent import qr_orthonormalize
 from gaussianx.minimizers import minimize, projector_problem
-from gaussianx.models import kraus_hubbard as kh
 from gaussianx.models import hubbard_equilibrium as eq
+from gaussianx.models.kraus_hubbard import trapped_hubbard
 from gaussianx.lattice import dispersion_cubic
 from gaussianx.models.hubbard_fgs import (
     align_spin_sz_zero,
+    mean_field_start,
     partial_particle_hole_state,
     relax_hubbard_determinant,
 )
 from gaussianx.observable import gaussian_pairing_per_particle
-from gaussianx.operator import Hubbard
 from gaussianx.vqs import FermionGaussian
 
 if __package__:
@@ -187,20 +187,17 @@ def _rank_solutions(base, ranks, key, tol, steps, *, balanced_only, keep_density
 
         def descend(args):
             index, x = args
-            sol = kh.solve_ghft_ground_state(
-                base, SHAPE, u=u, init=x, normal_only=True, tol=tol, max_steps=steps
-            )
+            sol = minimize(base, x, normal_only=True, tol=tol, max_steps=steps)
             state = sol.value
             balanced = jax.lax.cond(
                 (index == 0) & (n % 2 == 0), lambda s: s, align_spin_sz_zero, state
             )
-            _, D = fermions.density_correlations(balanced.Gamma_f)
             return dict(
                 energy=sol.objective,
                 residual=sol.residual,
                 steps=sol.steps,
                 converged=sol.converged,
-                spin_variance=signs @ D @ signs,
+                spin_variance=balanced.number_variance(signs),
                 rotation_change=balanced.expect(base) - sol.objective,
                 **({"density_matrix": balanced.density_matrix} if keep_density else {}),
                 **_observables(balanced),
@@ -213,9 +210,7 @@ def _rank_solutions(base, ranks, key, tol, steps, *, balanced_only, keep_density
 
 def compute_shells(c: Shells, run: Run):
     start = perf_counter()
-    base, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u, V_trap=c.trap, pbc=c.trap == 0.0, shifted_interaction=False
-    )
+    base = trapped_hubbard(SHAPE, c.u, c.trap)
     fixed = isinstance(c, Balanced)
     ranks = c.first + (2 if fixed else 1) * jnp.arange(c.count)
     y = jax.device_get(
@@ -362,15 +357,16 @@ def continued_frames(root, *, allow_missing=False):
 @partial(jax.jit, static_argnames=("refine", "keep_density"))
 def _evolve_frames(base, mus, keys, tol, steps, scale, *, refine=0, keep_density=False):
     def point(mu):
-        h = base.hopping + mu * jnp.eye(100)
-        H = Hubbard(h, base.U)
+        H = base.with_potential(mu)
+        potential = jnp.diag(H.hopping)
         # Uniform bound on the magnitude of the one-body field, using
         # at most four neighbours and a local Hartree shift between 0 and u.
-        radius = 4 + jnp.max(jnp.maximum(abs(jnp.diag(h)), abs(jnp.diag(h) + H.U)))
+        radius = 4 + jnp.max(jnp.maximum(abs(potential), abs(potential + H.U)))
         dt = scale / radius
 
         def one(key):
-            frame = qr_orthonormalize(jax.random.normal(key, (200, 100), dtype=h.dtype))
+            noise = jax.random.normal(key, (200, 100), dtype=potential.dtype)
+            frame = qr_orthonormalize(noise)
             sol = relax_hubbard_determinant(
                 H, frame, dt=dt, tol=tol, max_steps=steps, up_holes=True
             )
@@ -384,7 +380,6 @@ def _evolve_frames(base, mus, keys, tol, steps, scale, *, refine=0, keep_density
                 state = state_from(sol.value)
             else:
                 state = sol.value
-            _, D = fermions.density_correlations(state.Gamma_f)
             signs = jnp.repeat(jnp.array([-1.0, 1.0]), 100)
             return dict(
                 **_observables(state),
@@ -395,8 +390,8 @@ def _evolve_frames(base, mus, keys, tol, steps, scale, *, refine=0, keep_density
                 steps=sol.steps,
                 converged=sol.converged,
                 dt=dt,
-                number_variance=D.sum(),
-                spin_variance=signs @ D @ signs,
+                number_variance=state.number_variance(),
+                spin_variance=state.number_variance(signs),
             )
 
         return jax.lax.map(one, keys)
@@ -407,9 +402,7 @@ def _evolve_frames(base, mus, keys, tol, steps, scale, *, refine=0, keep_density
 def evolve(c: Trajectories, run: Run):
     """A fixed set of random starts is used throughout the map."""
     t0 = perf_counter()
-    H, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u, V_trap=c.trap, pbc=c.trap == 0.0, shifted_interaction=False
-    )
+    H = trapped_hubbard(SHAPE, c.u, c.trap)
     keys = jax.vmap(jax.random.PRNGKey)(jnp.arange(c.seed, c.seed + c.count))
     limit = c.minimizer_steps if isinstance(c, RefinedFrame) else 0
     a = jax.device_get(
@@ -458,16 +451,12 @@ def _observables(x):
 @partial(jax.jit, static_argnames=("attractive", "amplitude"))
 def _solutions(base, mus, key, tol, steps, *, attractive, amplitude=None):
     """Compare initial states at each point. Preserve spin balance for attraction."""
-    eye = jnp.eye(100)
-    u = base.U
+    order = "bcs" if attractive else "neel"
 
     def point(mu):
-        H = Hubbard(base.hopping + mu * eye, u)
-        kind = "bcs" if attractive else "afm"
-        symmetric = kh.make_hubbard_ghft_seed(H, SHAPE, u=u, kind=kind)
-        centered = kh.make_hubbard_ghft_seed(
-            Hubbard(H.hopping + 0.5 * u * eye, u), SHAPE, u=u, kind=kind
-        )
+        H = base.with_potential(mu)
+        symmetric = mean_field_start(H, SHAPE, order)
+        centered = mean_field_start(H.with_potential(H.U / 2), SHAPE, order)
         if attractive:
             # Exchanging particles and holes of one spin maps the balanced
             # paired states to projectors of rank 100. Their physical N varies.
@@ -494,22 +483,18 @@ def _solutions(base, mus, key, tol, steps, *, attractive, amplitude=None):
                 state = ph(sol.value)
                 spin = {}
             else:
-                sol = kh.solve_ghft_ground_state(
-                    H, SHAPE, u=u, init=x, tol=tol, max_steps=steps
-                )
+                sol = minimize(H, x, tol=tol, max_steps=steps)
                 state = sol.value
                 # A global spin rotation preserves the charge density and
                 # energy. Search for an axis with exactly zero imbalance.
                 magnetization, moment = fermions.spin_moments(state.Gamma_f)
-                _, D = fermions.density_correlations(state.Gamma_f)
                 aligned = align_spin_sz_zero(state)
                 signs = jnp.repeat(jnp.array([-1.0, 1.0]), 100)
-                _, cov = fermions.density_correlations(aligned.Gamma_f)
                 spin = dict(
                     min_imbalance2=jnp.linalg.eigvalsh(moment)[0],
                     spin_length=jnp.linalg.norm(magnetization),
-                    number_variance=jnp.sum(D),
-                    spin_variance=signs @ cov @ signs,
+                    number_variance=state.number_variance(),
+                    spin_variance=aligned.number_variance(signs),
                     rotation_change=aligned.expect(H) - sol.objective,
                 )
             return dict(
@@ -533,9 +518,7 @@ def _solutions(base, mus, key, tol, steps, *, attractive, amplitude=None):
 
 def compute(c: Line, run: Run):
     start = perf_counter()
-    base, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u, V_trap=c.trap, pbc=c.trap == 0.0, shifted_interaction=False
-    )
+    base = trapped_hubbard(SHAPE, c.u, c.trap)
     mu = np.asarray(c.mu)
     if c.u == 0.0:
         # At degeneracy use the equal mixture on the zero-energy shell.

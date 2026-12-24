@@ -90,6 +90,7 @@ def sud_cartan_expect(
     2-body (`len(sites) == 2`) products, including same-site products $s_1 = s_2$.
     """
     N, d, _ = u2.shape
+    sites = [int(s) % N for s in sites]
     cdtype = jnp.result_type(u2, M, 1j)
     M4 = jnp.asarray(M, dtype=jnp.result_type(M, 0.0)).reshape(N, d, N, d)
 
@@ -101,7 +102,7 @@ def sud_cartan_expect(
         return u.conj().T @ O_c @ u
 
     if len(sites) == 1:
-        s1 = int(sites[0])
+        (s1,) = sites
         A1 = pull_outer(s1, ops[0])  # (d, d)
 
         def eval_pq(p, q):
@@ -112,10 +113,10 @@ def sud_cartan_expect(
             # Site factors for all l != s1 have op_mat = None
             site_vals = sud_single_site_twisted(u2, theta, lam, op_mat=None)
             # Replace site s1 factor with op_mat = |p⟩⟨q|
-            Epq = jnp.zeros((d, d), dtype=cdtype).at[p, q].set(1.0)
+            Epq = jnp.zeros((d, d), dtype=cdtype).at[p, q].add(1.0)
             lam_s1 = None if lam is None else lam[s1]
             v_s1 = sud_single_site_twisted(u2[s1], theta[s1], lam_s1, op_mat=Epq)
-            site_vals = site_vals.at[s1].set(v_s1)
+            site_vals = jnp.where(jnp.arange(N) == s1, v_s1, site_vals)
             return A1[p, q] * phase * jnp.prod(site_vals)
 
         ps = jnp.arange(d)
@@ -123,7 +124,7 @@ def sud_cartan_expect(
         return jnp.sum(grid)
 
     if len(sites) == 2:
-        s1, s2 = int(sites[0]), int(sites[1])
+        s1, s2 = sites
         A1 = pull_outer(s1, ops[0])
         A2 = pull_outer(s2, ops[1])
         if s1 == s2:
@@ -137,13 +138,14 @@ def sud_cartan_expect(
             )
             phase = jnp.exp(-0.5j * eta_M_eta)
             site_vals = sud_single_site_twisted(u2, theta, lam, op_mat=None)
-            Ep1q1 = jnp.zeros((d, d), dtype=cdtype).at[p1, q1].set(1.0)
-            Ep2q2 = jnp.zeros((d, d), dtype=cdtype).at[p2, q2].set(1.0)
+            Ep1q1 = jnp.zeros((d, d), dtype=cdtype).at[p1, q1].add(1.0)
+            Ep2q2 = jnp.zeros((d, d), dtype=cdtype).at[p2, q2].add(1.0)
             lam_s1 = None if lam is None else lam[s1]
             lam_s2 = None if lam is None else lam[s2]
             v1 = sud_single_site_twisted(u2[s1], theta[s1], lam_s1, op_mat=Ep1q1)
             v2 = sud_single_site_twisted(u2[s2], theta[s2], lam_s2, op_mat=Ep2q2)
-            site_vals = site_vals.at[s1].set(v1).at[s2].set(v2)
+            site_vals = jnp.where(jnp.arange(N) == s1, v1, site_vals)
+            site_vals = jnp.where(jnp.arange(N) == s2, v2, site_vals)
             return A1[p1, q1] * A2[p2, q2] * phase * jnp.prod(site_vals)
 
         idx = jnp.arange(d)
@@ -180,8 +182,9 @@ def cluster_cartan_expect(
     $|m\rangle\langle n|$ on cluster $c$ has exact root vector
     $\eta_{c, a} = q_{c, a}(m) - q_{c, a}(n)$.
     """
+    clusters = tuple(int(c) % len(charges) for c in clusters)
     if len(clusters) == 2:
-        c1, c2 = int(clusters[0]), int(clusters[1])
+        c1, c2 = clusters
         O1, O2 = (jnp.asarray(O) for O in ops)
         if c1 != c2:
             H12 = jnp.einsum("ik,jl->ijkl", O1, O2)
@@ -191,7 +194,7 @@ def cluster_cartan_expect(
         raise ValueError("cluster_cartan_expect supports 1-body and 2-body cluster operators.")
 
     psi_c, W = _cluster_twists(psi, charges, M)
-    c = int(clusters[0])
+    (c,) = clusters
     A = jnp.asarray(ops[0], dtype=psi_c.dtype)
     if outer is not None:
         u = jnp.asarray(outer[c], dtype=psi_c.dtype)
@@ -221,7 +224,9 @@ def _cluster_twists(psi: Array, charges: Array, M: Array) -> tuple[Array, Array]
 def _spectators(psi_c: Array, theta: Array, skip: tuple[int, ...]) -> Array:
     r"""Product of $\langle \psi_l | e^{i \theta_l} | \psi_l \rangle$ over the clusters $l$ not in `skip`."""
     vals = jnp.sum((psi_c.conj() * psi_c) * jnp.exp(1j * theta), axis=-1)
-    return jnp.prod(vals.at[jnp.asarray(skip)].set(1.0))
+    for c in skip:
+        vals = jnp.where(jnp.arange(vals.size) == c % vals.size, 1, vals)
+    return jnp.prod(vals)
 
 
 def cluster_cartan_expect_pair_tensor(

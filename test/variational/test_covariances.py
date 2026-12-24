@@ -48,6 +48,27 @@ def test_invalid_covariance_is_not_repaired():
     for module, G in ((fermions, G_f), (bosons, G_b)):
         assert jnp.isnan(jax.jit(module.entropy)(G))
         assert module.log_purity(G) > 0  # Unphysical tr(ρ²)>1 is visible, not clipped.
+    # Neither a mode with many bosons nor a strongly squeezed one hides an invalid mode in single precision.
+    for x2, p2 in ((1e3, 1e3), (4096, 1 / 4096)):
+        assert jnp.isnan(bosons.entropy(jnp.diag(jnp.array([x2, 0.5, p2, 0.5], jnp.float32))))
+
+
+def test_a_state_without_modes_has_no_entropy():
+    for module in (fermions, bosons):
+        assert module.entropy(jnp.zeros((0, 0))) == 0
+
+
+def test_rounding_errors_do_not_invalidate_a_pure_state():
+    # A covariance carries the rounding errors of the calculation that led to it.
+    assert_allclose(fermions.entropy(jnp.diag(jnp.array([1 + 1e-12, -1e-12]))), 0, atol=1e-14)
+    # Strong squeezing amplifies those of the symplectic eigenvalues.
+    rng = np.random.default_rng(5)
+    u, _ = np.linalg.qr(rng.normal(size=(4, 4)) + 1j * rng.normal(size=(4, 4)))
+    O = np.block([[u.real, -u.imag], [u.imag, u.real]])
+    r = np.array([-3.0, -1.0, 2.0, 3.0])
+    G = (O * np.exp(2 * np.concatenate([r, -r]))) @ O.T
+    for dtype, atol in ((jnp.float64, 1e-8), (jnp.float32, 5e-2)):
+        assert_allclose(bosons.entropy(jnp.asarray(G, dtype)), 0, atol=atol)
 
 
 def test_interleaved_majorana_order():
@@ -89,3 +110,14 @@ def test_nambu_normal_form_energy():
     )
     trace = 0.5 * (np.trace(h_f, axis1=-2, axis2=-1) - np.trace(h_f @ G, axis1=-2, axis2=-1))
     assert_allclose(energy, trace, atol=1.0e-13)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mode_free_energy_slope_is_half_the_thermal_variance(dtype):
+    """df/dw = coth(beta w / 2) / 2 also for a soft mode, where it grows as 1 / (beta w)."""
+    beta = dtype(0.01)
+    omega = jnp.asarray([1e-7, 1e-4, 1.0, 100.0, 1e4], dtype)
+    slope = jax.vmap(jax.grad(bosons.mode_free_energy), (0, None))(omega, beta)
+    assert slope.dtype == dtype
+    assert_allclose(slope, 0.5 * bosons.thermal_variance(beta * omega), rtol=10 * np.finfo(dtype).eps)
+    assert_allclose(jax.grad(bosons.mode_free_energy)(omega[2], jnp.asarray(jnp.inf, dtype)), 0.5)

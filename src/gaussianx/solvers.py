@@ -114,6 +114,11 @@ def root(fun, x0, *args, atol: float, max_steps: int):
     return x, int(steps)
 
 
+def _sign_of_product(fa, fb):
+    """Sign of `fa * fb`, also where the product of two small values would underflow."""
+    return jnp.sign(fa) * jnp.sign(fb)
+
+
 def bracketed(
     fun,
     lower,
@@ -155,13 +160,16 @@ def bracketed(
     def running(carry):
         (a, fa, _), (b, fb, _), _, _, n = carry
         size, small = width(a, b)
-        return (n < max_steps) & (fa * fb < 0) & (size > small)
+        return (n < max_steps) & (_sign_of_product(fa, fb) < 0) & (size > small)
 
     def advance(carry):
         first, second, (c, fc), t, n = carry
         (a, fa, _), (b, fb, _) = first, second
         x = a + t * (b - a)
         fx, aux = evaluate(x)
+        # XLA may repeat a cheap `fun` for each use of its value, with different rounding. At the
+        # root the copies can differ in sign, and the barrier keeps all uses on one value.
+        fx = jax.lax.optimization_barrier(fx)
         # Keep the root between the new point a and b; c is the point left out.
         same = jnp.sign(fx) == jnp.sign(fa)
         c, fc = jnp.where(same, a, b), jnp.where(same, fa, fb)
@@ -201,7 +209,7 @@ def bracketed(
         size, small = width(a, b)
         best = jnp.abs(fa) <= jnp.abs(fb)
         x, value, aux = jax.tree.map(lambda p, q: jnp.where(best, p, q), first, second)
-        found = (fa * fb <= 0) & ((size <= small) | (value == 0))
+        found = (_sign_of_product(fa, fb) <= 0) & ((size <= small) | (value == 0))
         return jnp.where(found, x, jnp.nan), (n, value, aux)
 
     x, (n, value, aux) = jax.lax.custom_root(
@@ -301,7 +309,7 @@ def expand_bracket(
     r"""Pure-JAX geometric bracket expansion for a scalar root of `f(x, *args)`.
 
     Starts from `[min(a, b), max(a, b)]` and expands outward by `factor * width`
-    until `f(lo, *args) * f(hi, *args) <= 0` or `max_expansions` steps elapse.
+    until the values at the endpoints differ in sign or `max_expansions` steps elapse.
     Composable with `jax.jit` and `jax.vmap`.
 
     Parameters
@@ -345,7 +353,7 @@ def expand_bracket(
 
     def cond(carry):
         _, _, fa, fb, i = carry
-        return (i < max_i) & (fa * fb > 0) & jnp.isfinite(fa) & jnp.isfinite(fb)
+        return (i < max_i) & (_sign_of_product(fa, fb) > 0) & jnp.isfinite(fa) & jnp.isfinite(fb)
 
     def body(carry):
         lo, hi, fa, fb, i = carry
@@ -376,7 +384,7 @@ def expand_bracket(
         return lo_n, hi_n, fa_n, fb_n, i + one_i
 
     lo_f, hi_f, fa_f, fb_f, _ = jax.lax.while_loop(cond, body, (lo0, hi0, fa0, fb0, zero_i))
-    found = (fa_f * fb_f <= 0) & jnp.isfinite(fa_f) & jnp.isfinite(fb_f)
+    found = (_sign_of_product(fa_f, fb_f) <= 0) & jnp.isfinite(fa_f) & jnp.isfinite(fb_f)
     return lo_f, hi_f, found
 
 
@@ -387,7 +395,8 @@ def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: i
     in unused entries. Two roots between neighboring points are missed, and a pole with a
     sign change is returned like a root. Pure JAX; `max_roots` is static.
     """
-    values = jax.vmap(lambda x: fun(x, *args))(grid)
+    # As in `bracketed`: the sign changes and the endpoint values must come from one evaluation.
+    values = jax.lax.optimization_barrier(jax.vmap(lambda x: fun(x, *args))(grid))
     sign = jnp.sign(values)
     change = (sign[:-1] == 0) | (sign[:-1] * sign[1:] < 0)
     change = change.at[-1].set(change[-1] | (sign[-1] == 0))

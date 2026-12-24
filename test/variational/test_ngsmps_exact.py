@@ -22,8 +22,8 @@ from gaussianx.tn import (
     SpinfulFermionSite,
     SpinlessFermionSite,
     cooper_channel_bonds,
+    cooper_channel_correlations,
     correlation_matrix_to_givens_circuit,
-    dressed_cooper_pair_correlations,
     dressed_pair_correlations,
     effective_V_nn,
     natural_gradient_phonon_step,
@@ -294,11 +294,14 @@ def test_dressed_pairs_of_a_dimer_match_fock():
         bonds = [(0, 0), (1, 1), (0, 1)]
         exact = _fock_bond_correlations(ket, weyl, bosons, bonds)
         bare = _bare_pairs(ket, bonds)
-        np.testing.assert_allclose(dressed_pair_correlations(weyl, bosons, bare, bonds=bonds).P_bond, exact, atol=1e-6)
-        s_wave = dressed_cooper_pair_correlations(weyl, bosons, bare, channel="s")
-        np.testing.assert_allclose(2.0 * s_wave, exact[:2, :2], atol=1e-6)
-        extended = dressed_cooper_pair_correlations(weyl, bosons, bare, bonds=bonds, channel="s*")
-        np.testing.assert_allclose(extended, exact[2:, 2:], atol=1e-6)
+        dressed = dressed_pair_correlations(weyl, bosons, bare, bonds=bonds)
+        np.testing.assert_allclose(dressed.P_bond, exact, atol=1e-6)
+        np.testing.assert_allclose(2.0 * dressed.P_s_ij, exact[:2, :2], atol=1e-6)
+        np.testing.assert_allclose(cooper_channel_correlations(dressed, bonds, "s*"), exact[2:, 2:], atol=1e-6)
+        with pytest.raises(ValueError, match="there are 2 bonds"):
+            cooper_channel_correlations(dressed, bonds[:2], "s*")
+        with pytest.raises(ValueError, match="needs the bonds"):
+            cooper_channel_correlations(bare._replace(P_bond=bare.P_bond[:2, :2]), bonds[:2], "s*")
 
 
 @pytest.mark.parametrize(
@@ -311,7 +314,9 @@ def test_dressed_cooper_channels_match_fock(shape, channel):
         geometry = dict(shape=shape, pbc_x=False, pbc_y=True)
         _, bonds, form = cooper_channel_bonds(channel, **geometry)
         bare = _bare_pairs(ket, bonds)
-        dressed = dressed_cooper_pair_correlations(weyl, bosons, bare, bonds=bonds, channel=channel, **geometry)
+        dressed = cooper_channel_correlations(
+            dressed_pair_correlations(weyl, bosons, bare, bonds=bonds), bonds, channel, **geometry
+        )
         exact = np.asarray(form) @ _fock_bond_correlations(ket, weyl, bosons, bonds) @ np.asarray(form).T
         assert np.max(np.abs(exact)) > 1e-2
         np.testing.assert_allclose(dressed, exact, atol=1e-6)

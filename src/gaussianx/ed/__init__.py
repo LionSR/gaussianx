@@ -7,9 +7,9 @@ spaces and `geometry.krylov.eigsh` (SciPy or CuPy) for larger ground-state probl
 Import `gaussianx.ed` explicitly to use QuSpin and resolve spatial and spin
 symmetries. The availability probe `has_quspin` works without importing QuSpin.
 Install `gaussianx[quspin]` for `to_quspin_hamiltonian`, `quspin_ground_state`,
-`QuSpinEDBackend` and the result store `exact`. This extra includes NetKet, whose
-group tables `plan` uses to decompose the effective Hubbard Hamiltonian into
-symmetry sectors.
+`QuSpinEDBackend` and `exact`, which reads a problem from the reference library
+or diagonalizes and stores it. This extra includes NetKet, whose group tables
+`plan` uses to decompose the effective Hubbard Hamiltonian into symmetry sectors.
 
 On the half-filled four-site ring the equilibrium phonon dressing preserves
 translations, inversion and spin exchange. The same sectors apply at each
@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import importlib.util
 
+from .levels import exact, solve_problem
 from .quspin_bridge import (
     QuSpinEDBackend,
     QuSpinEDConfig,
@@ -52,22 +53,6 @@ from .quspin_bridge import (
     to_quspin_hamiltonian,
 )
 from .sectors import SymmetrySector
-from .store import (
-    ExactResult,
-    Ground,
-    Heisenberg,
-    Hubbard,
-    SpinlessTV,
-    Lattice,
-    Lowest,
-    Problem,
-    Sector,
-    Spectrum,
-    Thermal,
-    exact,
-    import_result,
-    solve_problem,
-)
 from .symmetry import plan
 
 
@@ -77,28 +62,16 @@ def has_quspin() -> bool:
 
 
 __all__ = [
-    "ExactResult",
-    "Ground",
-    "Heisenberg",
-    "Hubbard",
-    "SpinlessTV",
-    "Lattice",
-    "Lowest",
-    "Problem",
     "QuSpinEDBackend",
     "QuSpinEDConfig",
     "QuSpinOperatorSpec",
-    "Sector",
     "SectorEnergy",
     "SectorState",
-    "Spectrum",
     "SymmetrySector",
-    "Thermal",
     "basis_occupations",
     "build_quspin_basis",
     "exact",
     "has_quspin",
-    "import_result",
     "operator_sum_to_quspin_spec",
     "operator_sum_to_quspin_static",
     "plan",

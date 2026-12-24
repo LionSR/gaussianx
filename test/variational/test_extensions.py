@@ -73,9 +73,10 @@ def test_parity_kondo_energy_of_a_superconducting_bath():
         mode: H_bath + pairing * H_pair + 0.5 * Sx_b + P @ (-0.5j * Sy_b + 0.5 * Sz_b - 0.5 * h_z * np.eye(sp_f.dim))
         for mode, (P, pairing) in frames.items()
     }
+    J = weights[:2, :2]  # the impurity couples to the first two sites
     models = {
         mode: ParityKondoHamiltonian.create(
-            jnp.asarray(h_bath), Jx=Jx, Jy=Jy, Jz=Jz, kondo_weights=jnp.asarray(weights),
+            jnp.asarray(h_bath), Jx=Jx * J, Jy=Jy * J, Jz=Jz * J, contacts=(0, 1),
             hz=h_z, U_attr=U_attr, Delta_bcs=pairing * Delta_sc, mode=mode,
         )
         for mode, (_, pairing) in frames.items()

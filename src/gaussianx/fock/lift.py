@@ -61,7 +61,6 @@ from ..vqs.slater import SpinSlater
 from ..group import su2
 from .compile import (
     _fermion_density_matrix_for_coupling,
-    _fermion_full_apply_cd,
     _find_bose_fermi_axes,
     compile_operator,
     to_dense,
@@ -175,7 +174,7 @@ def _run_bargmann_recurrence(
         gp_sq = jnp.asarray(gp_sq_np, dtype=cdtype)
         term1 = mu_c[k] * c[par]
         term2 = jnp.sum(S_c[k] * gp_sq * c[gp_idx], axis=-1)
-        c = c.at[dst].set((term1 + term2) * inv_sq)
+        c = c.at[dst].add((term1 + term2) * inv_sq)
     return c
 
 
@@ -348,13 +347,112 @@ def orbital_lift(U: Array, space: FermionFock) -> Array:
     matrix = jnp.zeros((space.dim, space.dim), dtype=jnp.result_type(U, jnp.complex128))
     for k in range(m + 1):
         ids = _fixed_k_indices(m, k)
-        matrix = matrix.at[ids[:, None], ids].set(sector(k))
+        matrix = matrix.at[ids[:, None], ids].add(sector(k))
     return matrix
 
 
 def _fixed_k_indices(m, k):
     return np.array([sum(1 << (m - 1 - i) for i in c)
                      for c in combinations(range(m), k)], dtype=np.int32)
+
+
+def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.ndarray]:
+    r"""Second quantization of `U` as a product of one sparse matrix per uncoupled block of orbitals.
+
+    Row $I$ of a sparse matrix has at most `width` entries. The result lists their columns and
+    values, both of shape `(blocks, width, dim)`.
+    """
+    from scipy.sparse.csgraph import connected_components
+
+    occ = np.asarray(occupations, dtype=np.int64)
+    dim, m = occ.shape
+    bits = 1 << np.arange(m)
+    masks = occ @ bits
+    order = np.argsort(masks)
+    n_blocks, label = connected_components(np.abs(U) > 1e-14, directed=False)
+    members = [np.flatnonzero(label == index) for index in range(n_blocks)]
+    blocks = [b for b in members if len(b) > 1]
+    single = [b[0] for b in members if len(b) == 1]
+    width = max((math.comb(len(b), k) for b in blocks for k in np.unique(occ[:, b].sum(axis=1))), default=1)
+    column = np.tile(np.arange(dim), (max(len(blocks), 1), width, 1))
+    value = np.zeros(column.shape, dtype=np.complex128)
+    if not blocks:
+        value[0] = 1
+    for b, to, coefficient in zip(blocks, column, value, strict=False):
+        V, inside = U[np.ix_(b, b)], occ[:, b]
+        local, count = inside @ bits[b], inside.sum(axis=1)
+        # The operators of the block move to the left of the string past the other electrons.
+        others = np.cumsum(np.where(label == label[b[0]], 0, occ), axis=1)[:, b]
+        sign = 1 - 2 * (np.sum(inside * others, axis=1) % 2)
+        for k in np.unique(count):
+            rows = np.flatnonzero(count == k)
+            targets, own = np.unique(local[rows], return_inverse=True)
+            filled = np.nonzero(targets[:, None] & bits[b])[1].reshape(len(targets), k)
+            minors = np.linalg.det(V[filled[:, None, :, None], filled[None, :, None, :]])
+            for i, target in enumerate(targets):
+                images = masks[rows] - local[rows] + target
+                to[i, rows] = order[np.searchsorted(masks, images, sorter=order)]
+                coefficient[i, rows] = minors[own, i] * sign[rows] * sign[to[i, rows]]
+    diagonal = np.prod(np.where(occ[:, single] > 0, np.diagonal(U)[single], 1), axis=1)
+    value[0] *= diagonal
+    return column, value
+
+
+@partial(jax.jit, static_argnames="axis")
+def _apply_tables(ket: Array, column: Array, value: Array, axis: int) -> Array:
+    """Apply the sparse matrices of `_orbital_tables` to one axis of `ket`."""
+    shape = [1] * ket.ndim
+    shape[axis] = -1
+
+    def block(ket, table):
+        entries = zip(*table, strict=True)
+        return sum(v.reshape(shape) * jnp.take(ket, j, axis) for j, v in entries), None
+
+    return jax.lax.scan(block, ket, (column, value))[0]
+
+
+def apply_orbital_lift(ket: Array, U: Array, space: FermionFock) -> Array:
+    r"""Apply the second quantization of an orbital matrix to a ket.
+
+    The result equals `orbital_lift(U, space) @ ket`. The dense matrix is never formed: orbitals
+    that $U$ does not couple act one after another, and a block of $b$ coupled orbitals replaces
+    each amplitude by a sum of at most $\binom{b}{\lfloor b/2\rfloor}$ amplitudes weighted by minors
+    of $U$. The cost is linear in the dimension of `space` when the blocks are small, as in a
+    layer of hopping on disjoint bonds or plaquettes.
+
+    Parameters
+    ----------
+    ket : Array
+        Amplitudes in the basis of `space`, flat, or of shape `(D_dn, D_up)` in a spin sector.
+    U : Array
+        Matrix of shape $(M,M)$ with $c_j^\dagger\mapsto\sum_i U_{ij}c_i^\dagger$. Its blocks are found
+        on the host, so it must be concrete. In a sector of fixed
+        $(n_\downarrow,n_\uparrow)$ it must not couple the two spins.
+    space : FermionFock
+        Space of the ket.
+
+    Returns
+    -------
+    Array
+        The transformed ket, complex, in the shape and precision of the input.
+    """
+    ket, U, m = jnp.asarray(ket), np.asarray(U), space.n_modes
+    if U.shape != (m, m):
+        raise ValueError(f"Expected orbitals of shape ({m}, {m}), got {U.shape}.")
+    ket = ket.astype(jnp.result_type(ket, jnp.complex64))
+
+    def act(psi, orbitals, occupations, axis):
+        column, value = _orbital_tables(orbitals, occupations)
+        return _apply_tables(psi, jnp.asarray(column), jnp.asarray(value, ket.dtype), axis)
+
+    if not space.is_spin_sector:
+        return act(ket, U, space.occupations, 0)
+    sector = space.as_spin_sector()
+    n = sector.n_sites
+    if np.any(U[:n, n:]) or np.any(U[n:, :n]):
+        raise ValueError("A sector of fixed (n_dn, n_up) needs orbitals of definite spin.")
+    psi = act(ket.reshape(sector.shape), U[:n, :n], sector.occ_dn, 0)
+    return act(psi, U[n:, n:], sector.occ_up, 1).reshape(ket.shape)
 
 
 def occupation_probabilities(p: Array, space: FermionFock) -> Array:
@@ -439,7 +537,7 @@ def _normal_sector_density_jvp(space, primals, tangents):
         skip = (modes == i[:, None]) | (modes == j[:, None])
         spectators = jnp.prod(jnp.where(skip, 1, factors[src]), axis=1)
         entry = sign.astype(p.dtype) * spectators * delta[i, j]
-        change = change.at[dst, src].set(entry, unique_indices=True)
+        change = change.at[dst, src].add(entry)
     value = (rotation * weights) @ rotation.conj().T
     return value, rotation @ change @ rotation.conj().T
 
@@ -453,7 +551,7 @@ def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     if space.is_full:
         out = jnp.zeros((space.dim,), dtype=vec_k.dtype)
         idx = _fixed_k_indices(n, k)
-        return out.at[jnp.asarray(idx)].set(vec_k)
+        return out.at[jnp.asarray(idx)].add(vec_k)
     if isinstance(space.n_particles, int):
         if space.n_particles != k:
             raise ValueError(
@@ -488,24 +586,22 @@ def _lift_spin_slater(state: SpinSlater, space: FermionFock) -> Array:
     return _lift_slater_ket(SlaterKet(U_full), space)
 
 
-def _apply_pair_exponential_to_vacuum(Z: Array, n: int) -> Array:
+def _apply_pair_exponential_to_vacuum(Z: Array, space: FermionFock) -> Array:
     r"""Exact $\exp(\frac{1}{2} c^\dagger Z c^\dagger) |0\rangle$ in $O(N^2 2^N)$ using exact terminating series."""
+    n = space.n_modes
     Z_skew = 0.5 * (Z - Z.T)
-    dim = 1 << n
     cdtype = jnp.result_type(Z_skew, jnp.complex128)
     Z_c = Z_skew.astype(cdtype)
 
     def apply_P(v: Array) -> Array:
-        cd_v = jnp.stack([_fermion_full_apply_cd(v, j, n) for j in range(n)], axis=0)
+        cd_v = jnp.stack([space.apply_cd(v, j) for j in range(n)], axis=0)
         z_cd = (0.5 * Z_c) @ cd_v
         out = jnp.zeros_like(v)
         for i in range(n):
-            out = out + _fermion_full_apply_cd(z_cd[i], i, n)
+            out = out + space.apply_cd(z_cd[i], i)
         return out
 
-    vac = jnp.zeros((dim,), dtype=cdtype).at[0].set(1.0)
-    total = vac
-    term = vac
+    total = term = space.vacuum(dtype=cdtype)
     for k in range(1, n // 2 + 1):
         term = apply_P(term) / float(k)
         total = total + term
@@ -528,7 +624,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     # Non-singular Thouless chart: |U, V> = (det U)^* / |det U|^{1/2} exp(1/2 c† (V U^{-1})^* c†) |0>
     if min_s > 1e-7:
         Z = jnp.conj(jnp.linalg.solve(U.T, V.T).T)  # (V U^{-1})^*
-        ket = _apply_pair_exponential_to_vacuum(Z, n)
+        ket = _apply_pair_exponential_to_vacuum(Z, space)
         det_u = jnp.linalg.det(U)
         pref = jnp.conj(det_u) / jnp.sqrt(jnp.abs(det_u))
         return pref * ket
@@ -549,9 +645,9 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
         Z_p = 0.5 * (Z_p - Z_p.T)
         D_p = D_np[:, pair_idx]
         Z_c = D_p @ Z_p @ D_p.T
-        psi = _apply_pair_exponential_to_vacuum(jnp.asarray(Z_c, dtype=jnp.complex128), n)
+        psi = _apply_pair_exponential_to_vacuum(jnp.asarray(Z_c, dtype=jnp.complex128), space)
     else:
-        psi = jnp.zeros((1 << n,), dtype=jnp.complex128).at[0].set(1.0)
+        psi = space.vacuum()
 
     # Create all fully occupied Bloch-Messiah modes d_a† = sum_i D_{ia} c_i†
     D_j = jnp.asarray(D_np, dtype=jnp.complex128)
@@ -559,7 +655,7 @@ def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
         col = D_j[:, a]
         nxt = jnp.zeros_like(psi)
         for i in range(n):
-            nxt = nxt + col[i] * _fermion_full_apply_cd(psi, i, n)
+            nxt = nxt + col[i] * space.apply_cd(psi, i)
         psi = nxt
     nrm = jnp.linalg.norm(psi)
     psi = psi / jnp.where(nrm > 0.0, nrm, 1.0)
@@ -1325,7 +1421,7 @@ def state_vector(
             idx_dn = np.sum(od << sh_dn[None, :], axis=1)
             idx_up = np.sum(ou << sh_up[None, :], axis=1)
             full_idx = (idx_dn[:, None] + idx_up[None, :]).reshape(-1)
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(full_idx)].set(
+            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(full_idx)].add(
                 state.psi.reshape(-1)
             )
         else:
@@ -1342,7 +1438,7 @@ def state_vector(
                 for a in range(od.shape[0])
                 for b in range(ou.shape[0])
             ]
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].set(
+            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].add(
                 state.psi.reshape(-1)
             )
     elif isinstance(state, ProductGaussian):
@@ -1511,6 +1607,7 @@ __all__ = [
     "apply_transformation",
     "density_matrix",
     "normal_sector_density",
+    "apply_orbital_lift",
     "orbital_lift",
     "occupation_probabilities",
     "state_vector",

@@ -211,7 +211,7 @@ For the tensor-network notebook, run `uv pip install -e '.[tn]'`.
 | `tn`                    | Matrix product states with quimb                |
 | `quspin`                | Exact diagonalization with QuSpin               |
 | `vmc`                   | Variational Monte Carlo updates with lrux       |
-| `reference`             | Independent checks with QuTiP and PFAPACK       |
+| `arrays`                | NetCDF files and the library of reference data  |
 | `figures` or `digitize` | Plotting or extracting data from figures        |
 | `benchmarks`            | [Compare with the papers](benchmarks/README.md) |
 
