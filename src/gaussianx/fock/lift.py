@@ -175,7 +175,7 @@ def _run_bargmann_recurrence(
         gp_sq = jnp.asarray(gp_sq_np, dtype=cdtype)
         term1 = mu_c[k] * c[par]
         term2 = jnp.sum(S_c[k] * gp_sq * c[gp_idx], axis=-1)
-        c = c.at[dst].set((term1 + term2) * inv_sq)
+        c = c.at[dst].add((term1 + term2) * inv_sq)
     return c
 
 
@@ -348,7 +348,7 @@ def orbital_lift(U: Array, space: FermionFock) -> Array:
     matrix = jnp.zeros((space.dim, space.dim), dtype=jnp.result_type(U, jnp.complex128))
     for k in range(m + 1):
         ids = _fixed_k_indices(m, k)
-        matrix = matrix.at[ids[:, None], ids].set(sector(k))
+        matrix = matrix.at[ids[:, None], ids].add(sector(k))
     return matrix
 
 
@@ -538,7 +538,7 @@ def _normal_sector_density_jvp(space, primals, tangents):
         skip = (modes == i[:, None]) | (modes == j[:, None])
         spectators = jnp.prod(jnp.where(skip, 1, factors[src]), axis=1)
         entry = sign.astype(p.dtype) * spectators * delta[i, j]
-        change = change.at[dst, src].set(entry, unique_indices=True)
+        change = change.at[dst, src].add(entry)
     value = (rotation * weights) @ rotation.conj().T
     return value, rotation @ change @ rotation.conj().T
 
@@ -552,7 +552,7 @@ def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     if space.is_full:
         out = jnp.zeros((space.dim,), dtype=vec_k.dtype)
         idx = _fixed_k_indices(n, k)
-        return out.at[jnp.asarray(idx)].set(vec_k)
+        return out.at[jnp.asarray(idx)].add(vec_k)
     if isinstance(space.n_particles, int):
         if space.n_particles != k:
             raise ValueError(
@@ -1424,7 +1424,7 @@ def state_vector(
             idx_dn = np.sum(od << sh_dn[None, :], axis=1)
             idx_up = np.sum(ou << sh_up[None, :], axis=1)
             full_idx = (idx_dn[:, None] + idx_up[None, :]).reshape(-1)
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(full_idx)].set(
+            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(full_idx)].add(
                 state.psi.reshape(-1)
             )
         else:
@@ -1441,7 +1441,7 @@ def state_vector(
                 for a in range(od.shape[0])
                 for b in range(ou.shape[0])
             ]
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].set(
+            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].add(
                 state.psi.reshape(-1)
             )
     elif isinstance(state, ProductGaussian):

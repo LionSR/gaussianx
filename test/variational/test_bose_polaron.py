@@ -15,31 +15,32 @@ from gaussianx.operator import BosePolaronRecoil
 from gaussianx.vqs import BosonGaussian
 
 
-def test_spherical_polaron_fields_match_jax_grad():
-    """Verify AD `jax.grad(energy)` matches analytic `(eta, (2l+1) E_l, (2l+1) D_l)` to machine precision."""
+def test_spherical_polaron_at_finite_density():
+    """The contact energy is g times the density of the bath at the impurity, and mean field solves the coherent state."""
     with jax.enable_x64():
         grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
             cutoff=1.0, breakpoints=(0.0, 1e-3, 1e-2, 0.1, 0.5, 1.0), n_per_segment=4
         )
-        assert abs(float(jnp.sum(grid.w)) - 1.0) < 1e-14
-
+        n0 = 1e-3
+        model = bp.SphericalBosePolaron.create(6.0 / 133.0, a=-2.3, n0=n0, a_B=0.05, grid=grid, l_max=1)
         rng = np.random.default_rng(7)
-        for n0, a_B in [(0.0, 0.0), (1e-3, 0.05)]:
-            model = bp.SphericalBosePolaron.create(6.0 / 133.0, a=-2.3, n0=n0, a_B=a_B, grid=grid, l_max=4)
-            Nk = grid.size
-            phi = jnp.asarray(rng.normal(scale=0.2, size=Nk))
-            A = rng.normal(scale=0.05, size=(5, Nk, Nk))
-            B = rng.normal(scale=0.05, size=(5, Nk, Nk))
-            G = jnp.asarray(0.5 * (A + np.swapaxes(A, -1, -2)))
-            F = jnp.asarray(0.5 * (B + np.swapaxes(B, -1, -2)))
+        phi = rng.normal(scale=0.2, size=grid.size)
+        G, F = (0.5 * (A + np.swapaxes(A, -1, -2)) for A in rng.normal(scale=0.05, size=(2, 2, grid.size, grid.size)))
 
-            g_phi, g_G, g_F = jax.grad(model.energy, argnums=(0, 1, 2))(phi, G, F)
-            eta, E_mat, D_mat = model.fields(phi, G, F)
-            mult = (2.0 * jnp.arange(5, dtype=jnp.float64) + 1.0)[:, None, None]
+        # The field at the impurity is sqrt(n0) + sum_i c_i a_i, with a_i = [(W + 1/W) b_i + (W - 1/W) b_i^dag] / 2.
+        k = np.asarray(grid.k)
+        c = np.sqrt(grid.w) * k / (math.sqrt(2.0) * math.pi)
+        W = np.sqrt(k**2 / (2.0 * model.m * model.omega_k))
+        up, down = np.outer(c * W, c * W), np.outer(c / W, c / W)
+        density = (math.sqrt(n0) + (c * W) @ phi) ** 2 + np.sum((up + down) / 2 * G[0] + (up - down) / 2 * F[0])
+        parts = model.energy_components(jnp.asarray(phi), jnp.asarray(G), jnp.asarray(F))
+        np.testing.assert_allclose(parts["E_0"] + parts["E_lin"] + parts["E_int"], model.g * density, rtol=1e-13)
 
-            np.testing.assert_allclose(0.5 * g_phi, eta, rtol=1e-13, atol=1e-13)
-            np.testing.assert_allclose(g_G / mult, E_mat, rtol=1e-13, atol=1e-13)
-            np.testing.assert_allclose(g_F / mult, D_mat, rtol=1e-13, atol=1e-13)
+        mean_field = model.mean_field_benchmark()
+        none = jnp.zeros((2, grid.size, grid.size))
+        np.testing.assert_allclose(model.energy(mean_field["phi_MF"], none, none), mean_field["E_MF"], rtol=1e-13)
+        force = model.fields(mean_field["phi_MF"], none, none)[0]
+        np.testing.assert_allclose(force, 0.0, atol=1e-13 * np.max(np.abs(model.f_vec)))
 
 
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():

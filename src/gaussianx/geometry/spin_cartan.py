@@ -534,8 +534,9 @@ def compute_schur_delta_YY(aux: dict, *, eps_v: float = 0.0, is_pure: bool = Tru
         phase2 = jnp.where(abs_sp > 0.0, (s_plus / jnp.where(abs_sp > 0.0, abs_sp, 1.0)) ** 2, 0.0)
         diag1 = 2.0 * eta * jnp.sum(rho[None, :] * (C_hat.real**2 + C_hat.imag**2), axis=1)
         diag2 = 2.0 * eta * phase2 * jnp.sum(rho[None, :] * (C_hat**2), axis=1)
-        star_same_1 = star_same_1.at[idx, 0, idx, 0].set(diag1)
-        star_same_2 = star_same_2.at[idx, 0, idx, 0].set(diag2)
+        coincident = jnp.zeros((N, 3, N, 3), dtype=bool).at[idx, 0, idx, 0].set(True)
+        star_same_1 = jnp.where(coincident, diag1[:, None, None, None], star_same_1)
+        star_same_2 = jnp.where(coincident, diag2[:, None, None, None], star_same_2)
 
     # Handle (b) p != p': gather inc_vecs[m, r, inc_sites[n, s]] -> shape (N, 3, N, 3)
     # inc_vecs has shape (N, 3, N_q); indexing last axis with inc_sites (N, 3) gives (N, 3, N, 3)

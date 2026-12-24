@@ -278,7 +278,7 @@ def _build_A_one(lam_k: Array, off_k: Array, rank: int | None, n_modes: int) -> 
         m_tri = n_modes * (n_modes - 1) // 2
         if m_tri > 0:
             ti, tj = _triu_indices_tuple(n_modes)
-            A = A.at[ti, tj].set(off_k).at[tj, ti].set(off_k)
+            A = A.at[ti, tj].add(off_k).at[tj, ti].add(off_k)
         return A
     if rank > 0:
         A = A + off_k @ off_k.T

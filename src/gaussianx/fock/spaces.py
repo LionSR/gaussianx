@@ -652,7 +652,7 @@ class BosonFock:
         if self.total_cutoff:
             dim = self.dim
             for src, dst, val in self.raise_tables:
-                bd = jnp.zeros((dim, dim), dtype=dtype).at[dst, src].set(val.astype(dtype))
+                bd = jnp.zeros((dim, dim), dtype=dtype).at[dst, src].add(val.astype(dtype))
                 bd_list.append(bd)
                 b_list.append(bd.conj().T)
             return b_list, bd_list

@@ -47,7 +47,7 @@ from gaussianx.models.ngsed import (
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.experiment import read_arrays, write_arrays, write_rows
 from gaussianx.results import SolveResult
-from gaussianx.tn import dressed_pair_correlations
+from gaussianx.tn import cooper_channel_correlations, dressed_pair_correlations
 from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 HERE = Path(__file__).resolve().parent
@@ -493,6 +493,12 @@ def compute_fig3(cluster: bool = False, force: bool = False) -> dict:
     return data
 
 
+def _axial_mean(corr: np.ndarray, Lx: int, Ly: int) -> np.ndarray:
+    """Mean of `corr` over the pairs of sites (x, y), (x + r, y), for r = 1, ..., Lx - 1."""
+    same_leg = np.diagonal(corr.reshape(Lx, Ly, Lx, Ly), axis1=1, axis2=3).mean(axis=-1)
+    return np.array([np.diagonal(same_leg, r).mean() for r in range(1, Lx)])
+
+
 def _cylinder_axial_corrs(Lx: int, Ly: int, res, backend) -> dict[str, np.ndarray]:
     """Compute axial F_c(r_x), F_rho(r_x), F_s(r_x), F_sigma(r_x), F_d_plaq(r_x), F_xx(r_x), F_xy(r_x)."""
     mom = res.moments
@@ -509,72 +515,24 @@ def _cylinder_axial_corrs(Lx: int, Ly: int, res, backend) -> dict[str, np.ndarra
     all_bonds = y_bonds + x_bonds
     pairs = backend.pair_correlations(res.matter_state, bonds=all_bonds)
     dressed = dressed_pair_correlations(res.weyl, res.bosons, pairs, bonds=all_bonds)
-    Ps_dr, Pb_dr = np.real(dressed.P_s_ij), np.real(dressed.P_bond)
+    P_bond = np.real(dressed.P_bond)
+    n_yb, n_xb = len(y_bonds), len(x_bonds)
+    if Ly >= 3:
+        P_d = np.real(cooper_channel_correlations(dressed, all_bonds, "d_plaquette", shape=(Lx, Ly)))
+    else:
+        P_d = P_bond[:n_yb, :n_yb]  # On Ly=2, rung-rung singlet pairing serves as closest proxy
 
-    n_yb = len(y_bonds)
-    P_yy = Pb_dr[:n_yb, :n_yb]
-    P_xx = Pb_dr[n_yb:, n_yb:]
-    P_xy = Pb_dr[n_yb:, :n_yb]
-
-    r_max = Lx - 1
-    rs = np.arange(1, r_max + 1)
-    Fc = np.zeros(r_max)
-    Frho = np.zeros(r_max)
-    Fs = np.zeros(r_max)
-    Fsig = np.zeros(r_max)
-    Fd_plaq = np.zeros(r_max)
-    Fxx = np.zeros(max(1, Lx - 2))
-    Fxy = np.zeros(max(1, Lx - 2))
-
-    for ir, rx in enumerate(rs):
-        vc, vr, vs, vsg, vd = [], [], [], [], []
-        for x0 in range(Lx - rx):
-            for y in range(Ly):
-                i = x0 * Ly + y
-                j = (x0 + rx) * Ly + y
-                vc.append(abs(G1[i, j]))
-                vr.append(abs(C_rho[i, j]))
-                vs.append(abs(Ps_dr[i, j]))
-                vsg.append(abs(C_sig[i, j]))
-                if Ly >= 3:
-                    # Plaquette d-wave: P_{d,plaq}(x,y) = b_{(x,y),(x,y+1)} - b_{(x,y+1),(x,y+2)}
-                    bi1, bi2 = x0 * Ly + y, x0 * Ly + ((y + 1) % Ly)
-                    bj1, bj2 = (x0 + rx) * Ly + y, (x0 + rx) * Ly + ((y + 1) % Ly)
-                    val_d = P_yy[bi1, bj1] - P_yy[bi1, bj2] - P_yy[bi2, bj1] + P_yy[bi2, bj2]
-                    vd.append(abs(val_d))
-                else:
-                    # On Ly=2, rung-rung singlet pairing serves as closest proxy
-                    vd.append(abs(P_yy[i, j]))
-        Fc[ir] = float(np.mean(vc))
-        Frho[ir] = float(np.mean(vr))
-        Fs[ir] = float(np.mean(vs))
-        Fsig[ir] = float(np.mean(vsg))
-        Fd_plaq[ir] = float(np.mean(vd))
-
-    for ir in range(max(1, Lx - 2)):
-        rx = ir + 1
-        vxx, vxy = [], []
-        for x0 in range(Lx - 1 - rx):
-            for y in range(Ly):
-                bx_i = x0 * Ly + y
-                bx_j = (x0 + rx) * Ly + y
-                by_j = (x0 + rx) * Ly + y
-                vxx.append(P_xx[bx_i, bx_j])
-                vxy.append(P_xy[bx_i, by_j])
-        if vxx:
-            Fxx[ir] = float(np.mean(vxx))
-            Fxy[ir] = float(np.mean(vxy))
-
+    Fxx = _axial_mean(P_bond[n_yb:, n_yb:], Lx - 1, Ly)
     return {
-        "rs": rs,
-        "Fc": Fc,
-        "Frho": Frho,
-        "Fs": Fs,
-        "Fsig": Fsig,
-        "Fd_plaq": Fd_plaq,
+        "rs": np.arange(1, Lx),
+        "Fc": _axial_mean(np.abs(G1), Lx, Ly),
+        "Frho": _axial_mean(np.abs(C_rho), Lx, Ly),
+        "Fs": _axial_mean(np.abs(np.real(dressed.P_s_ij)), Lx, Ly),
+        "Fsig": _axial_mean(np.abs(C_sig), Lx, Ly),
+        "Fd_plaq": _axial_mean(np.abs(P_d), Lx, Ly),
         "rs_bond": np.arange(1, len(Fxx) + 1),
         "Fxx": Fxx,
-        "Fxy": Fxy,
+        "Fxy": _axial_mean(P_bond[n_yb:, :n_xb], Lx - 1, Ly),
     }
 
 

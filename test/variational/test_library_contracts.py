@@ -35,7 +35,7 @@ PACKAGE_ORDER = (
     *("_state", "_words", "transformations", "vqs"),  # Layer 1
     "operator",  # Layer 2
     *("solvers", "minimizers", "driver", "fock", "observable", "plotting"),  # Layer 3
-    *("experiment", "models"),  # Layer 4
+    *("experiment", "reference", "models"),  # Layer 4
 )
 # Library imports inside a function, each breaking a cycle that a module-level import would close.
 DEFERRED_IMPORTS = {
@@ -315,6 +315,40 @@ def test_operator_sum_reproduces_the_density_phonon_energy():
             ng.vqs.FermionGaussian.fermi_sea(t, n_occ=1),
         )
         np.testing.assert_allclose(pg.expect(H_dp_sum), pg.expect(H_dp), atol=1e-12)
+
+
+def _entrywise_writes(jaxpr):
+    """Number of indices in each `x.at[i].set(v)` or `x.at[i].multiply(v)` with complex `x`."""
+    for eqn in jaxpr.eqns:
+        name = eqn.primitive.name
+        if name.startswith("scatter") and "add" not in name and jnp.iscomplexobj(eqn.outvars[0].aval):
+            yield int(np.prod(eqn.invars[1].aval.shape[:-1]))
+        for sub in jax.tree.leaves(list(eqn.params.values()), is_leaf=lambda x: hasattr(x, "eqns")):
+            if hasattr(sub, "eqns"):
+                yield from _entrywise_writes(sub)
+
+
+def test_complex_arrays_are_not_written_entry_by_entry():
+    """On a GPU, XLA runs every scatter into complex128 except `add` as a loop over the entries."""
+    fock, vqs = ng.fock, ng.vqs
+    with jax.enable_x64():
+        rng = np.random.default_rng(0)
+        W = jnp.linalg.qr(jnp.array(rng.normal(size=(8, 4)) + 1j * rng.normal(size=(8, 4))))[0]
+        spins = vqs.NonGaussian(
+            vqs.SpinCoherent.from_angles(jnp.linspace(0.3, 2.0, 12), jnp.linspace(0.1, 3.0, 12), spin=1.0),
+            ng.transformations.CartanPhase(0.1 - 0.1 * jnp.eye(12)),
+        )
+        exchange = ng.operator.SpinHamiltonian.from_lattice(ng.lattice.PeriodicLattice.chain(12), J_xy=1.0)
+        programs = {
+            "samples": lambda: ng.gaussian.fock_slater.sample_slater_fock(jax.random.key(0), W, 16),
+            "lift": lambda: fock.state_vector(vqs.SlaterKet(W), fock.FermionFock(8)),
+            "partial trace": lambda: fock.partial_trace(jnp.ones(70, complex), fock.FermionFock(8, 4), (0, 1)),
+            "spins": lambda: exchange.energy(spins),
+            "strings": lambda: ng.gaussian.strings.hopping(jnp.eye(16, dtype=complex) / 2),
+        }
+        for name, program in programs.items():
+            writes = list(_entrywise_writes(jax.make_jaxpr(program)()))
+            assert max(writes, default=0) <= 8, (name, writes)
 
 
 def test_lattice_bond_count_conventions_on_short_axes():

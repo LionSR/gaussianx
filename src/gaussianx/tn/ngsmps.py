@@ -39,7 +39,7 @@ Key components:
   `init_slater`, or `solve_spinless_holstein_ngsmps`.
 - `solve_spinless_holstein_ngsmps`: spinless fermion + Gaussian boson NGSMPS
   backed by `SpinlessFermionSite` + `build_mpo` + `solve_dmrg2` (`quimb.tensor.DMRG2`).
-- `dressed_pair_correlations` and `dressed_cooper_pair_correlations`: exact polaron-dressed observables
+- `dressed_pair_correlations` and `cooper_channel_correlations`: exact polaron-dressed observables
   (`2607.08176` Sec. III.B.1 & App. A.3 / Eqs. (B13)–(B14)).
 """
 
@@ -420,8 +420,6 @@ def _weyl_franck_condon_matrix(
     Q_R: Array,
     Gamma_b: Array,
     Delta_R: Array,
-    *,
-    real_if_zero_phase: bool = False,
 ) -> Array:
     r"""Evaluate general Weyl Franck–Condon matrix $\exp(Q_L^{\mathsf{T}}\Gamma_b Q_R - \frac{1}{2}(d_L + d_R) + i(\phi_L - \phi_R))$."""
     K_LR = Q_L.T @ Gamma_b @ Q_R
@@ -432,8 +430,6 @@ def _weyl_franck_condon_matrix(
     expo = K_LR - 0.5 * (diag_L[:, None] + diag_R[None, :]) + 1j * (
         ph_L[:, None] - ph_R[None, :]
     )
-    if real_if_zero_phase and not (float(jnp.max(jnp.abs(jnp.imag(expo)))) > 1e-15):
-        return jnp.exp(jnp.real(expo))
     return jnp.exp(expo)
 
 
@@ -1197,8 +1193,12 @@ def cooper_channel_bonds(
     pbc_x: bool = False,
     pbc_y: bool = True,
 ) -> tuple[tuple[int, ...], tuple[tuple[int, int], ...], Array]:
-    r"""Build reference sites, unique singlet bonds, and form-factor matrix for Cooper pairing channels (`2607.08176` Eqs. (11)–(12d))."""
-    ch = channel.lower().strip()
+    r"""Return reference sites, singlet bonds and form factors $M_c$ of a pairing channel (`2607.08176` Eqs. (11)–(12d)).
+
+    `channel` is `'s*'` (extended $s$), `'d_x2y2'` or `'d_plaquette'`. A chain is given by `n_sites`
+    and has only the extended $s$ channel. A cylinder or ladder is given by `shape` $= (L_x, L_y)$,
+    with site $x L_y + y$.
+    """
     if shape is not None:
         Lx, Ly = int(shape[0]), int(shape[1])
         N = Lx * Ly
@@ -1207,11 +1207,6 @@ def cooper_channel_bonds(
         Lx, Ly = N, 1
     else:
         raise ValueError("Provide either `n_sites` or 2D `shape=(Lx, Ly)`.")
-
-    if ch == "s":
-        ref_sites = tuple(range(N))
-        bonds = tuple((i, i) for i in range(N))
-        return ref_sites, bonds, jnp.eye(N, dtype=jnp.float64)
 
     bond_to_idx: dict[tuple[int, int], int] = {}
     unique_bonds: list[tuple[int, int]] = []
@@ -1225,15 +1220,14 @@ def cooper_channel_bonds(
             unique_bonds.append(key)
         return bond_to_idx[key]
 
-    extended_s = ch in ("s*", "s_star", "extended_s")
-    if extended_s and shape is None:
+    if channel == "s*" and shape is None:
         for i in range(N if pbc_x and N > 2 else N - 1):
             ref_list.append(i)
             rows.append([(_reg_bond(i, (i + 1) % N), 1.0)])
-    elif extended_s or ch in ("d_x2y2", "d_x2-y2"):
+    elif channel in ("s*", "d_x2y2"):
         if shape is None:
             raise ValueError("channel='d_x2y2' requires 2D `shape=(Lx, Ly)`.")
-        x_sign = 1.0 if extended_s else -1.0
+        x_sign = 1.0 if channel == "s*" else -1.0
         for x in range(Lx):
             for y in range(Ly):
                 has_x = (x + 1 < Lx) or (pbc_x and Lx > 1)
@@ -1245,7 +1239,7 @@ def cooper_channel_bonds(
                 iy = x * Ly + ((y + 1) % Ly)
                 ref_list.append(i)
                 rows.append([(_reg_bond(i, iy), 1.0), (_reg_bond(i, ix), x_sign)])
-    elif ch in ("d_plaquette", "d_square", "d_box", "d_rung"):
+    elif channel == "d_plaquette":
         if shape is None:
             raise ValueError("channel='d_plaquette' requires 2D `shape=(Lx, Ly)`.")
         if Ly < 3:
@@ -1261,7 +1255,7 @@ def cooper_channel_bonds(
                 rows.append([(_reg_bond(i0, i1), 1.0), (_reg_bond(i1, i2), -1.0)])
     else:
         raise ValueError(
-            f"Unknown Cooper channel {channel!r}; expected 's', 's*', 'd_x2y2', or 'd_plaquette'."
+            f"Unknown Cooper channel {channel!r}; expected 's*', 'd_x2y2', or 'd_plaquette'."
         )
 
     M_np = np.zeros((len(ref_list), len(unique_bonds)), dtype=np.float64)
@@ -1271,106 +1265,32 @@ def cooper_channel_bonds(
     return tuple(ref_list), tuple(unique_bonds), jnp.asarray(M_np, dtype=jnp.float64)
 
 
-def dressed_cooper_pair_correlations(
-    weyl_or_W_x: WeylLangFirsov | Array,
-    bosons_or_Gamma_pp: BosonGaussian | Array,
-    pairs_bare: PairCorrelations | Array,
+def cooper_channel_correlations(
+    pairs: PairCorrelations,
+    bonds: Sequence[tuple[int, int]] | Array,
+    channel: str,
     *,
-    bonds: Sequence[tuple[int, int]] | Array | None = None,
-    channel: str | None = None,
     shape: tuple[int, int] | None = None,
     pbc_x: bool = False,
     pbc_y: bool = True,
-    bonds_right: Sequence[tuple[int, int]] | Array | None = None,
 ) -> Array:
-    r"""Compute exact Franck–Condon dressed 4-point Cooper-pair correlators (`2607.08176` Sec. III.B.1 & App. A.3 Eq. (A23))."""
-    if isinstance(weyl_or_W_x, WeylLangFirsov):
-        W_x = jnp.asarray(weyl_or_W_x.W_x, dtype=jnp.float64)
-        W_p = jnp.asarray(weyl_or_W_x.W_p, dtype=jnp.float64)
-    else:
-        W_x = jnp.asarray(weyl_or_W_x, dtype=jnp.float64)
-        W_p = jnp.zeros_like(W_x)
-    N_b, N = int(W_x.shape[0]), int(W_x.shape[1])
+    r"""Return $M_c P M_c^{\mathsf{T}}$ between the reference sites of `cooper_channel_bonds`, for bare or dressed `pairs`.
 
-    if isinstance(bosons_or_Gamma_pp, BosonGaussian):
-        Gamma_b = jnp.asarray(bosons_or_Gamma_pp.Gamma_b, dtype=jnp.float64)
-        Delta_R = jnp.asarray(bosons_or_Gamma_pp.Delta_R, dtype=jnp.float64)
-    else:
-        G_pp = 0.5 * (
-            jnp.asarray(bosons_or_Gamma_pp, dtype=jnp.float64)
-            + jnp.asarray(bosons_or_Gamma_pp, dtype=jnp.float64).T
-        )
-        G_xx = _spd_inv(G_pp)
-        z_bb = jnp.zeros((N_b, N_b), dtype=jnp.float64)
-        Gamma_b = jnp.block([[G_xx, z_bb], [z_bb, G_pp]])
-        Delta_R = jnp.zeros((2 * N_b,), dtype=jnp.float64)
-
-    W_q = jnp.concatenate([W_p, -W_x], axis=0)
-
-    def _fc_matrix(b_left: np.ndarray, b_right: np.ndarray) -> Array:
-        Q_L = W_q[:, jnp.asarray(b_left[:, 0], dtype=jnp.int32)] + W_q[
-            :, jnp.asarray(b_left[:, 1], dtype=jnp.int32)
-        ]
-        Q_R = (
-            Q_L
-            if b_right is b_left
-            else W_q[:, jnp.asarray(b_right[:, 0], dtype=jnp.int32)]
-            + W_q[:, jnp.asarray(b_right[:, 1], dtype=jnp.int32)]
-        )
-        return _weyl_franck_condon_matrix(Q_L, Q_R, Gamma_b, Delta_R, real_if_zero_phase=True)
-
-    ch = None if channel is None else channel.lower().strip()
-
-    if ch == "s" or (ch in (None, "bond") and bonds is None):
-        phi = jnp.asarray(
-            pairs_bare.P_s_ij if isinstance(pairs_bare, PairCorrelations) else pairs_bare
-        )
-        onsite = np.column_stack([np.arange(N, dtype=np.int32), np.arange(N, dtype=np.int32)])
-        F_mat = _fc_matrix(onsite, onsite)
-        return F_mat * phi
-
-    if ch in (None, "bond"):
-        assert bonds is not None
-        phi = jnp.asarray(
-            pairs_bare.P_bond if isinstance(pairs_bare, PairCorrelations) else pairs_bare
-        )
-        b_L = np.asarray(bonds, dtype=np.int32).reshape(-1, 2)
-        b_R = b_L if bonds_right is None else np.asarray(bonds_right, dtype=np.int32).reshape(-1, 2)
-        if phi.shape != (b_L.shape[0], b_R.shape[0]):
-            raise ValueError(
-                f"Bare pair matrix shape {phi.shape} does not match bond counts ({b_L.shape[0]}, {b_R.shape[0]})."
-            )
-        return _fc_matrix(b_L, b_R) * phi
-
-    if bonds is None:
-        raise ValueError(
-            f"channel={channel!r} requires `bonds` matching the rows/cols of bare bond pair correlations."
-        )
-    phi = jnp.asarray(
-        pairs_bare.P_bond if isinstance(pairs_bare, PairCorrelations) else pairs_bare
+    The rows of $P$ (`pairs.P_bond`) follow `bonds`, which must contain every bond of the
+    channel in either direction. On-site $s$-wave correlations are `pairs.P_s_ij`.
+    """
+    _, needed, form = cooper_channel_bonds(
+        channel, n_sites=pairs.P_s_ij.shape[0], shape=shape, pbc_x=pbc_x, pbc_y=pbc_y
     )
-    b_arr = np.asarray(bonds, dtype=np.int32).reshape(-1, 2)
-    if phi.shape != (b_arr.shape[0], b_arr.shape[0]):
-        raise ValueError(
-            f"Bare bond pair matrix shape {phi.shape} does not match {b_arr.shape[0]} bonds."
-        )
-    phi_dressed = _fc_matrix(b_arr, b_arr) * phi
-
-    _, req_bonds, form_mat = cooper_channel_bonds(
-        ch, n_sites=N, shape=shape, pbc_x=pbc_x, pbc_y=pbc_y
-    )
-    bond_lookup = {_canonical_bond(u, v): idx for idx, (u, v) in enumerate(b_arr)}
-    missing = [b for b in req_bonds if _canonical_bond(b[0], b[1]) not in bond_lookup]
+    if pairs.P_bond.shape != (len(bonds), len(bonds)):
+        raise ValueError(f"`pairs.P_bond` has shape {pairs.P_bond.shape}, but there are {len(bonds)} bonds.")
+    rows = {_canonical_bond(u, v): row for row, (u, v) in enumerate(np.asarray(bonds))}
+    missing = [bond for bond in needed if bond not in rows]
     if missing:
-        raise ValueError(
-            f"channel={channel!r} requires bonds {missing[:4]} not present in provided `bonds`."
-        )
-    idx_req = jnp.asarray(
-        [bond_lookup[_canonical_bond(u, v)] for u, v in req_bonds], dtype=jnp.int32
-    )
-    phi_sub = phi_dressed[jnp.ix_(idx_req, idx_req)]
-    M_c = form_mat.astype(phi_sub.dtype)
-    return M_c @ phi_sub @ M_c.conj().T
+        raise ValueError(f"channel={channel!r} needs the bonds {missing[:4]}, which `bonds` does not contain.")
+    picked = np.array([rows[bond] for bond in needed], dtype=np.int32)
+    form = form.astype(pairs.P_bond.dtype)
+    return form @ pairs.P_bond[picked[:, None], picked] @ form.T
 
 
 # ---------------------------------------------------------------------------
@@ -1796,7 +1716,7 @@ __all__ = [
     "ElectronPhononSystem",
     "NGSMPSState",
     "cooper_channel_bonds",
-    "dressed_cooper_pair_correlations",
+    "cooper_channel_correlations",
     "dressed_pair_correlations",
     "effective_V_nn",
     "natural_gradient_phonon_step",

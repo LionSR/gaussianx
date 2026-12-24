@@ -101,7 +101,6 @@ class SphericalBosePolaron:
 
     Operates on spherically symmetric real Gaussian states `(phi, G, F)` with
     `phi` of shape `(Nk,)` and symmetric `(G, F)` of shape `(l_max + 1, Nk, Nk)`.
-    All expectations and analytic fields are implemented in JAX and match `jax.grad`.
     """
 
     grid: SphericalMomentumGrid
@@ -245,28 +244,10 @@ class SphericalBosePolaron:
         return self.energy_components(phi, G, F)["E_total"]
 
     def fields(self, phi: Array, G: Array, F: Array) -> tuple[Array, Array, Array]:
-        r"""Exact analytic fields `(eta, E_mat, D_mat)` matching `jax.grad(energy)` (`2108.03175` App. C)."""
-        k, Nk = self.grid.k, self.grid.size
-        kk_M = jnp.outer(k, k) / self.M
-        eps_1b, V1, V2 = self.eps_1b, self.V1, self.V2
-
-        eta = self.f_vec + eps_1b * phi + (V1 + V2) @ phi
-        if self.l_max >= 1:
-            eta = eta + (1.0 / self.M) * k * ((G[1] - F[1]) @ (k * phi))
-
-        po = jnp.outer(phi, phi)
-        G_tilde, F_tilde = G.at[0].add(po), F.at[0].add(po)
-        E_mat = jnp.broadcast_to(jnp.diag(eps_1b), (self.l_max + 1, Nk, Nk)).at[0].add(V1)
-        D_mat = jnp.zeros((self.l_max + 1, Nk, Nk), dtype=jnp.float64).at[0].add(V2)
-
-        if self.l_max >= 1:
-            ls = jnp.arange(1, self.l_max + 1, dtype=jnp.float64)
-            c_up = (ls / (2.0 * ls - 1.0))[:, None, None] * kk_M[None, :, :]
-            c_dn = (ls / (2.0 * ls + 1.0))[:, None, None] * kk_M[None, :, :]
-            E_mat = E_mat.at[:-1].add(c_up * G[1:]).at[1:].add(c_dn * G_tilde[:-1])
-            D_mat = D_mat.at[:-1].add(-c_up * F[1:]).at[1:].add(-c_dn * F_tilde[:-1])
-
-        return eta, E_mat, D_mat
+        r"""Mean fields `(eta, E_mat, D_mat)`: the gradient of `energy`, with channel $\ell$ divided by $2\ell + 1$ (`2108.03175` App. C)."""
+        mult = 2.0 * jnp.arange(self.l_max + 1, dtype=jnp.float64)[:, None, None] + 1.0
+        g_phi, g_G, g_F = jax.grad(self.energy, argnums=(0, 1, 2))(phi, G, F)
+        return 0.5 * g_phi, g_G / mult, g_F / mult
 
     def mean_field_benchmark(self) -> dict[str, Array]:
         """Exact coherent-state mean-field polaron benchmark (2108.03175 Eq. (27) & App. A)."""
