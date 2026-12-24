@@ -261,7 +261,8 @@ def pfaffian_hop_ratio(
     s = jnp.asarray(slot, dtype=jnp.int32)
     m = jnp.asarray(new_mode, dtype=jnp.int32)
     old_mode = cache.occ[s]
-    delta = (pairing[m, cache.occ] - pairing[old_mode, cache.occ]).at[s].set(0)
+    delta = pairing[m, cache.occ] - pairing[old_mode, cache.occ]
+    delta = jnp.where(jnp.arange(delta.size) == s % delta.size, 0, delta)
     parity = single_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
     return _hop("pf_lru", ((delta, s),), cache, s, m, parity, return_update)
@@ -292,7 +293,8 @@ def pfaffian_k_hop_ratio(
     delta_kk = (
         pairing[m[:, None], m[None, :]] - pairing[old_modes[:, None], old_modes[None, :]]
     ).T
-    D = D.at[s, :].set(0.5 * delta_kk)
+    in_slot = jnp.zeros(D.shape[0], dtype=bool).at[s].set(True)
+    D = jnp.where(in_slot[:, None], 0, D).at[s, :].add(0.5 * delta_kk)
     parity = multi_hop_parity(cache.occ, s, m).astype(cache.amp.real.dtype)
 
     return _hop("pf_lru", ((D, s),), cache, s, m, parity, return_update)

@@ -424,9 +424,9 @@ def partial_trace(
         full_idx = jnp.asarray(np.sum(occ_np << shifts[None, :], axis=1), dtype=jnp.int32)
         if _is_density_matrix(st, fspace.dim):
             rho_full = jnp.zeros((full_sp.dim, full_sp.dim), dtype=st.dtype)
-            rho_full = rho_full.at[full_idx[:, None], full_idx[None, :]].set(st)
+            rho_full = rho_full.at[full_idx[:, None], full_idx[None, :]].add(st)
             return partial_trace(rho_full, full_sp, keep_t)
-        psi_full = jnp.zeros((full_sp.dim,), dtype=st.dtype).at[full_idx].set(st.reshape(-1))
+        psi_full = jnp.zeros((full_sp.dim,), dtype=st.dtype).at[full_idx].add(st.reshape(-1))
         return partial_trace(psi_full, full_sp, keep_t)
 
     if isinstance(fspace, BosonFock):
