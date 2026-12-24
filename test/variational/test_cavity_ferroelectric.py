@@ -24,7 +24,6 @@ def test_bulk_decoupling_limit_g_zero():
         np.testing.assert_allclose(disp.longitudinal, w_phonon, atol=1e-13, rtol=1e-13)
 
 
-@pytest.mark.slow
 def test_cavity_polariton_bands_degeneracy_asymptotes_and_roton():
     """Verify Fig. 6 band roots, q=0 TM-TE degeneracy, q->inf surface asymptote, and Fig. 12 roton."""
     with jax.enable_x64():
@@ -92,6 +91,50 @@ def test_cavity_polariton_bands_degeneracy_asymptotes_and_roton():
         assert float(w_r[imin]) < float(w_r[0]) - 2e-3
 
 
+@pytest.mark.parametrize("q", [0.4, 3.0])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        dict(r=1.0, g=3.5, omega_p=5.0),
+        dict(r=0.7, g=2.0, omega_p=5.0, c=1.3, c_s=0.3, eps_inf=2.5),
+        dict(r=4.0, g=1.0, omega_p=1.5),
+    ],
+    ids=["paper", "dispersive phonon", "plasma frequency below the phonon"],
+)
+def test_guided_modes_are_all_roots_of_the_matching_conditions(settings, q):
+    """A scan of the matching conditions along both bulk branches finds the modes of each sector and no others."""
+    params, d = cf.ashida_default_params(**settings), 0.8
+    bands = cf.cavity_band_structure(params, jnp.array([q]), L_cavity=d, n_res_per_parity=2)
+    kappa2 = np.concatenate([-(np.linspace(q, 0.0, 20_001)[1:-1] ** 2), np.linspace(0.0, 4 * np.pi / d, 200_001)[1:] ** 2])
+    kappa, K = np.sqrt(kappa2 + 0j), q**2 + kappa2
+    cos, sin = np.cos(0.5 * kappa * d), np.sin(0.5 * kappa * d)
+    bulk = cf.bulk_polariton_dispersion(params, np.sqrt(K))
+
+    # Polarization, parity and bulk branch of a sector, its modes, and the bound of kappa d / pi below the next mode.
+    for pol, parity, branch, bound, modes in (
+        ("TM", 1, "lower", 3, bands.rtm_even),
+        ("TM", -1, "lower", 4, (bands.as1, *bands.rtm_odd)),
+        ("TM", 1, "upper", 3, (bands.ss, bands.tm2)),
+        ("TM", -1, "upper", 2, (bands.as2, bands.tm1)),
+        ("TE", 1, "lower", 4, bands.rte_even),
+        ("TE", -1, "lower", 4, bands.rte_odd),
+        ("TE", 1, "upper", 2, (bands.te0,)),
+        ("TE", -1, "upper", 3, (bands.te1,)),
+    ):
+        omega = np.asarray(getattr(bulk, branch))
+        metal, slab = (1 - (params.omega_p / omega) ** 2, params.c**2 * K / omega**2) if pol == "TM" else (1.0, 1.0)
+        nu2 = q**2 - (omega**2 - params.omega_p**2) / params.c**2
+        nu = np.sqrt(np.maximum(nu2, 0.0))
+        if (parity == 1) == (pol == "TM"):
+            condition = metal * cos + slab * nu * sin / kappa
+        else:
+            condition = metal * kappa * sin - slab * nu * cos
+        guided = (nu2 > 0) & (kappa2 < (bound * np.pi / d) ** 2)
+        crossing = np.flatnonzero(guided[1:] & (np.diff(np.sign(np.real(condition))) != 0))
+        found = np.sort(np.ravel(modes))
+        np.testing.assert_allclose(found[np.isfinite(found)], omega[crossing], rtol=1e-3)
+
+
 def test_mode_profile_normalization_and_boundary_continuity():
     """Table II TM/TE spatial profiles satisfy L^2 normalization = 1 and Maxwell continuity."""
     with jax.enable_x64():
@@ -152,7 +195,6 @@ def test_cavity_converges_to_3d_bulk_as_L_to_infinity():
             assert sig_L10 < sig_L100 or abs(sig_L10 - sig_bulk) / sig_bulk < 1e-3
 
 
-@pytest.mark.slow
 def test_variational_free_energy_stationarity_against_jax_grad():
     """Variational stationarity dF/d(omega_eff) = 0 and dF/dP0 = 0 verified via jax.grad to < 1e-10."""
     with jax.enable_x64():
@@ -219,17 +261,20 @@ def test_thin_slab_raises_critical_temperature_and_order():
     assert ordered and P0 > 0.0
 
 
-def test_free_energy_derivative_is_the_conjugate_variance():
-    """dF/dr = M (P0^2 + sigma^2) / 2 at fixed variational parameters, through `jit` and `grad`."""
-    params = cf.ashida_default_params(r=-6.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, norm_mode="drude", n_k_bulk=96)
+@pytest.mark.parametrize("L_cavity", [None, 1.0])
+def test_free_energy_derivatives_in_the_parameters(L_cavity):
+    """dF/dr = M (P0^2 + sigma^2) / 2 at fixed variational parameters, and dF/dT agrees with a difference quotient."""
+    params = cf.ashida_default_params(r=-2.0, g=3.5, omega_p=5.0, U=1.5, c_s=0.06, n_k_bulk=96)
 
-    @jax.jit
-    def free_energy(r):
-        return cf.variational_free_energy(copy.replace(params, r=r), r_eff=1.5, P0=0.2, T=1.0, L_cavity=None)
+    def free_energy(params, T):
+        return cf.variational_free_energy(params, r_eff=1.5, P0=0.2, T=T, L_cavity=L_cavity)
 
-    slope = jax.grad(free_energy)(jnp.asarray(-2.0))
-    sigma2 = cf.fluctuation_variance(params, 1.5, 1.0, None)
-    np.testing.assert_allclose(slope, 0.5 * params.mass * (0.2**2 + sigma2), rtol=1e-12)
+    slope, entropy = jax.grad(free_energy, argnums=(0, 1))(params, 1.0)
+    sigma2 = cf.fluctuation_variance(params, 1.5, 1.0, L_cavity)
+    np.testing.assert_allclose(slope.r, 0.5 * params.mass * (0.2**2 + sigma2), rtol=1e-12)
+    difference = (free_energy(params, 1.0 + 1e-4) - free_energy(params, 1.0 - 1e-4)) / 2e-4
+    np.testing.assert_allclose(entropy, difference, rtol=1e-7)
+
 
 def test_te_profiles_are_smooth_across_the_interfaces():
     """TE modes solve u'' = -kappa^2 u with u and u' continuous at z = d/2.
