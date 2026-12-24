@@ -12,6 +12,8 @@ from gaussianx.gaussian import bosons, overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.models.bose_polaron import gaussian_scattering_length
 from gaussianx.operator import BosePolaronRecoil
+from gaussianx.quadrature import QuadratureGrid
+from gaussianx.results import NotConverged
 from gaussianx.vqs import BosonGaussian
 
 
@@ -303,12 +305,16 @@ def test_critical_cluster_coupling_tends_to_the_trimer_threshold():
         np.testing.assert_allclose(2.0 * a2 - a1, trimer, rtol=0, atol=1e-3)
 
 
-def test_unfinished_gaussian_polaron_raises():
-    """An iteration cap below convergence must not return a state: Z and Delta N are linear in the gradient."""
+def test_unfinished_beyond_bogoliubov_runs_raise():
+    """A cap below convergence must not return a state: Z and Delta N are linear in the gradient."""
     with jax.enable_x64():
         model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.2, 1e-5, 1.5, n_grid=12, l_max=1)
-        with pytest.raises(RuntimeError, match="Not converged"):
+        finished = model.solve_gaussian()
+        with pytest.raises(NotConverged) as error:
             model.solve_gaussian(max_iter=5)
+        assert error.value.result.objective > finished.objective
+        with pytest.raises(NotConverged):
+            model.solve_double_excitation(max_iter=20)
 
 
 def test_unified_numerov_scattering_length_consistency():
@@ -354,99 +360,103 @@ def test_bose_polaron_with_params_and_ir_guard():
         sp0 = sp1.with_params(n0=0.0, a_B=0.0)
         assert np.isfinite(float(sp0.energy(phi, G, F)))
 
-        # BeyondBogoliubovBosePolaron.with_params reuses grids, T, K_unit, W_pair_unit, W_DE_unit
-        bb1 = bp.BeyondBogoliubovBosePolaron.create(1.0, -1.0 / 3.0, 1e-4, 0.02, l_max=2, cutoff=4.0, n_grid=14)
-        bb2 = bb1.with_params(inv_a_IB=-1.0 / 1.5, a_B=0.04, n0=2e-4)
-        bb_ref = bp.BeyondBogoliubovBosePolaron.create(
-            1.0, -1.0 / 1.5, 2e-4, 0.04, l_max=2, grid=bb1.grid, r_grid=bb1.r_grid
-        )
-        for name in ("grid", "r_grid", "T", "K_unit", "W_pair_unit", "W_DE_unit"):
-            assert getattr(bb2, name) is getattr(bb1, name)
-        assert (bb1.inv_a_IB, bb1.a_B, bb1.n0) == (-1.0 / 3.0, 0.02, 1e-4)
-        res_c2 = bb2.solve_coherent(max_iter=60)
-        res_cr = bb_ref.solve_coherent(max_iter=60)
-        np.testing.assert_allclose(res_c2["E"], res_cr["E"], rtol=1e-13, atol=1e-13)
-
-        # n0=0 IR guard on BeyondBogoliubovBosePolaron (default grid + finite energy & grad)
-        bb_vac = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.5, 0.0, 0.02, l_max=1, cutoff=4.0, n_grid=10)
-        assert np.all(np.isfinite(bb_vac.k)) and np.all(np.isfinite(bb_vac.r))
-        res_vac = bb_vac.solve_gaussian(max_iter=40, tol=1e-7)
-        assert np.isfinite(res_vac["E"]) and np.isfinite(res_vac["gnorm"])
+        # BeyondBogoliubovBosePolaron keeps the grid and the matrix elements on it.
+        grids = {"l_max": 1, "grid": grid, "r_grid": QuadratureGrid.gauss_legendre(60, 0.0, 40.0)}
+        bb1 = bp.BeyondBogoliubovBosePolaron.create(1.0, -1.0 / 3.0, 1e-4, 0.3, **grids)
+        bb2 = bb1.with_params(M_over_m=0.5, inv_a_IB=-0.2, a_B=0.4, n0=2e-4)
+        bb_ref = bp.BeyondBogoliubovBosePolaron.create(0.5, -0.2, 2e-4, 0.4, **grids)
+        assert bb2.grid is bb1.grid and bb2.kernels is bb1.kernels
+        assert (bb1.M_over_m, bb1.inv_a_IB, bb1.a_B, bb1.n0) == (1.0, -1.0 / 3.0, 0.3, 1e-4)
+        np.testing.assert_allclose(bb2.solve_coherent().objective, bb_ref.solve_coherent().objective, rtol=1e-13)
+        with pytest.raises(TypeError):
+            bb1.with_params(l_max=2)
 
 
-def test_bose_polaron_alias_free_hankel_transform():
-    """Verify the PCHIP dense-grid spherical Bessel transform against the exact Gaussian Hankel pair."""
-    from scipy.special import spherical_jn
+def test_beyond_bogoliubov_ideal_gas_with_an_immobile_impurity():
+    """Free bosons in a fixed potential: every one is scattered alone, E = 2 pi a n0 / mu_r, and a bound state is filled freely."""
+    with jax.enable_x64():
+        n0, inv_a = 1e-5, -1.5
+        model = bp.BeyondBogoliubovBosePolaron.create(math.inf, inv_a, n0, 0.0, l_max=1)
+        coherent = model.solve_coherent()
+        np.testing.assert_allclose(coherent.objective, 2.0 * math.pi * n0 / inv_a, rtol=1e-4)
+        np.testing.assert_allclose(model.solve_gaussian().objective, coherent.objective, rtol=1e-9)
+        # At most two excited bosons miss a little of the product state.
+        ratio = model.solve_double_excitation().objective / coherent.objective
+        assert 1.0 - 1e-3 < ratio < 1.0
+
+        # Two bosons have twice the energy of one, bound or not, and also if the search starts from one boson.
+        for inv_a, grid in ((0.3, {"l_max": 1}), (-1.0, {"l_max": 0, "n_grid": 5})):
+            model = bp.BeyondBogoliubovBosePolaron.create(math.inf, inv_a, 0.0, 0.0, **grid)
+            single = model.solve_double_excitation(sector="single")
+            pair = model.solve_double_excitation(sector="pair", init=single.value)
+            np.testing.assert_allclose(pair.objective, 2.0 * single.objective, rtol=1e-9)
+
+
+def test_beyond_bogoliubov_dimer_against_finite_differences():
+    """Binding energy of the impurity and one boson from the radial Schroedinger equation on a fine grid."""
+    from scipy.linalg import eigh_tridiagonal
 
     with jax.enable_x64():
-        sigma = 0.75
-        # psi(k) = k * exp(-sigma k^2 / 2) => psi_0(r) = sigma^(-3/2) * exp(-r^2 / (2 sigma))
-        r_eval = np.array([0.0, 0.3, 1.0, 2.5, 5.0, 9.0, 20.0, 40.0], dtype=np.float64)
-        psi_exact = (sigma ** (-1.5)) * np.exp(-0.5 * (r_eval**2) / sigma)
+        model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, 0.3, 0.0, 1.5, l_max=0)
+        r, step = np.linspace(0.0, 60.0, 12_001, retstep=True)
+        kinetic = 0.5 / (model.mu_r * step**2)
+        diagonal = 2.0 * kinetic + 0.5 * model.g * np.exp(-(r[1:-1] ** 2))
+        levels, _ = eigh_tridiagonal(diagonal, np.full(r.size - 3, -kinetic), select="i", select_range=(0, 0))
+        np.testing.assert_allclose(model.solve_double_excitation(sector="single").objective, levels[0], rtol=1e-4)
 
-        def errors(n_per_segment):
+
+def test_beyond_bogoliubov_extra_bosons_follow_from_the_energy():
+    """Delta N = -dE / dmu at fixed impurity, for the coherent states whose condensate obeys the same coupling."""
+    with jax.enable_x64():
+        n0 = 1e-5
+        model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.3, n0, 1.5, n_grid=36, l_max=1)
+        for mode, coupling in (("CS1", model.U_B), ("CS3", model.U)):
+            shifted = [model.with_params(n0=n0 * (1.0 + s)).solve_coherent(mode=mode).objective for s in (0.01, -0.01)]
+            dmu = 0.02 * n0 * 0.5 * math.pi**1.5 * model.L_U * coupling
+            extra = model.solve_coherent(mode=mode).aux["Delta_N"]
+            np.testing.assert_allclose(extra, -(shifted[0] - shifted[1]) / dmu, rtol=5e-3)
+
+
+def test_beyond_bogoliubov_gaussian_states_are_variational():
+    """Squeezing lowers the energy of a coherent state, and the clusters are ordered by energy."""
+    with jax.enable_x64():
+        model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.2, 1e-5, 1.5, n_grid=14, l_max=1)
+        for mode, coherent in (("GS", "CS2"), ("GSU", "CS3")):
+            assert model.solve_gaussian(mode=mode).objective < model.solve_coherent(mode=coherent).objective
+        cluster = model.solve_gaussian(branch="cluster")
+        phi, xi = cluster.value
+        # The cluster out of phase with the condensate is a local minimum of higher energy.
+        np.testing.assert_allclose(model.solve_gaussian(init=(-phi, xi)).objective, cluster.objective, rtol=1e-9)
+        squeezed = model.solve_gaussian(branch="cluster", fix_phi_zero=True)
+        assert not np.any(squeezed.value[0]) and squeezed.aux["Z"] < 1.0
+        assert cluster.objective < squeezed.objective < 0.0
+        for option in ({"mode": "CS1"}, {"branch": "dimer"}):
+            with pytest.raises(ValueError):
+                model.solve_gaussian(**option)
+
+
+def test_beyond_bogoliubov_density_has_no_ripples():
+    """psi(k) = k exp(-s k^2 / 2) is the transform of s^(-3/2) exp(-r^2 / 2s), also at distances a coarse grid cannot resolve."""
+    with jax.enable_x64():
+        s, n0 = 0.75, 0.01
+        r = np.array([0.0, 0.3, 1.0, 2.5, 5.0, 9.0, 20.0, 40.0])
+        errors = []
+        for nodes in (12, 24, 48):
             grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-                cutoff=12.0, breakpoints=(0.0, 0.2, 1.0, 4.0, 12.0), n_per_segment=n_per_segment
+                cutoff=12.0, breakpoints=(0.0, 0.2, 1.0, 4.0, 12.0), n_per_segment=nodes
             )
-            k_np, w_np = np.asarray(grid.k, dtype=np.float64), np.asarray(grid.w, dtype=np.float64)
-            psi_k = k_np * np.exp(-0.5 * sigma * k_np**2)
-            vec = np.sqrt(w_np) * psi_k
-            # Without a condensate the coherent density is (psi_0(r) Y_00)^2, and psi_0 is positive here.
-            vacuum = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, 0.0, 0.02, l_max=0, grid=grid)
-            rho = vacuum.radial_profiles_alias_free(r_eval, cs={"phi": vec})["rho_cs"]
-            psi_r = np.sqrt(4.0 * math.pi * rho)
-            direct = math.sqrt(2.0 / math.pi) * (spherical_jn(0, np.outer(r_eval, k_np)) * (w_np * k_np * psi_k)).sum(1)
-            return np.abs(psi_r - psi_exact), np.abs(direct - psi_exact)
-
-        # The interpolant is PCHIP (not spectral): the error is set by the node spacing and
-        # converges at better than third order under refinement of the quadrature grid.
-        e12, d12 = errors(12)
-        e24, _ = errors(24)
-        e48, _ = errors(48)
-        assert e12.max() < 5e-3 and e24.max() < 5e-4 and e48.max() < 3e-5
-        assert e12.max() / e24.max() > 8.0 and e24.max() / e48.max() > 8.0
-        # Alias-free claim: at r >> 1 / dk the raw 12-point quadrature aliases, the dense transform does not.
-        far = r_eval >= 9.0
-        assert np.all(d12[far] > 20.0 * e12[far])
-
-        n0 = 1e-4
-        bb = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, cutoff=4.0, n_grid=14)
-        sol = bb.solve_gaussian(max_iter=60, tol=1e-8)
-        r_test = np.linspace(0.2, 300.0, 12, dtype=np.float64)
-        prof = bb.radial_profiles_alias_free(r_test, gs=sol, cs=bb.solve_coherent(), n_ir=400, n_uv=1201)
-        for key in ("rho_gs", "rho_cs"):
-            assert prof[key].shape == r_test.shape
-            assert np.all(np.isfinite(prof[key])) and np.all(prof[key] >= 0.0)
-            # The bath relaxes to the condensate density far from the impurity
-            np.testing.assert_allclose(prof[key][-1], n0, rtol=2e-2)
-        np.testing.assert_allclose(prof["dNdR_gs"], 4.0 * math.pi * r_test**2 * (prof["rho_gs"] - n0), rtol=1e-13)
-
-
-def test_bose_polaron_gsu_and_fix_phi_zero():
-    """Verify `gs_mode='GSU'` matches unrenormalized bath repulsion and `fix_phi_zero=True` keeps phi == 0."""
-    with jax.enable_x64():
-        bb = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.5, 2e-4, 0.08, l_max=1, cutoff=4.0, n_grid=12)
-        res_gs = bb.solve_gaussian(gs_mode="GS", max_iter=80, tol=1e-9)
-        res_gsu = bb.solve_gaussian(gs_mode="GSU", max_iter=80, tol=1e-9)
-        assert res_gsu["gs_mode"] == "GSU"
-
-        # Manual unrenormalized reference: replace the Born coupling U_B by the bare U
-        bb_unren = bb.with_params()
-        bb_unren.U_B, bb_unren.V_BB_k_UB = bb.U, bb.V_BB_k_U
-        res_unren = bb_unren.solve_gaussian(gs_mode="GS", max_iter=80, tol=1e-9)
-        np.testing.assert_allclose(res_gsu["E"], res_unren["E"], rtol=1e-10, atol=1e-10)
-        assert abs(res_gsu["E"] - res_gs["E"]) > 1e-6
-        with pytest.raises(ValueError, match="gs_mode"):
-            bb.solve_gaussian(gs_mode="CS")
-
-        # fix_phi_zero=True keeps phi identically zero and gives variational upper bound
-        res_phi0 = bb.solve_gaussian(fix_phi_zero=True, max_iter=80, tol=1e-9)
-        np.testing.assert_array_equal(res_phi0["phi"], np.zeros_like(res_phi0["phi"]))
-        assert np.isfinite(res_phi0["E"])
-        assert res_phi0["E"] >= res_gs["E"] - 1e-8
-        # ... and is stationary in xi: restarting from it does not lower the energy
-        res_again = bb.solve_gaussian(init=res_phi0["state"], fix_phi_zero=True, max_iter=80, tol=1e-9)
-        np.testing.assert_allclose(res_again["E"], res_phi0["E"], rtol=0.0, atol=1e-9)
+            model = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, grid=grid)
+            mean = jnp.sqrt(grid.w) * grid.k * jnp.exp(-0.5 * s * grid.k**2)
+            empty = jnp.zeros((2, grid.size, grid.size))
+            density, dN_dR = model.radial_density(r, mean, empty)
+            field = np.sqrt(density) - math.sqrt(n0)
+            errors.append(np.abs(math.sqrt(4.0 * math.pi) * field - s**-1.5 * np.exp(-0.5 * r**2 / s)).max())
+        np.testing.assert_allclose(dN_dR, 4.0 * math.pi * r**2 * (density - n0))
+        # The same orbital without a fixed phase does not interfere with the condensate.
+        incoherent, _ = model.radial_density(r, 0.0 * mean, empty.at[0].set(jnp.outer(mean, mean)))
+        np.testing.assert_allclose(incoherent, n0 + field**2, rtol=1e-12)
+        # Cubic interpolation converges faster than the third power of the spacing.
+        assert errors[0] < 5e-3 and errors[1] < errors[0] / 8.0 and errors[2] < errors[1] / 8.0
 
 
 def test_landau_bose_polaron_landscape_on_arrays():

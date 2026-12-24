@@ -12,7 +12,9 @@ instability, and second-order critical endpoint of:
 Use `with jax.enable_x64():` for high-precision critical-point bisections.
 """
 
+from copy import replace
 from dataclasses import dataclass
+from functools import cache
 import math
 
 import jax
@@ -21,7 +23,6 @@ import numpy as np
 from jax import Array
 
 from ... import solvers
-from copy import replace
 from ._numerov import gaussian_scattering_length
 
 
@@ -30,18 +31,17 @@ from ._numerov import gaussian_scattering_length
 # ---------------------------------------------------------------------------
 
 
-_GAUSSIAN_REPULSION_CACHE: tuple[np.ndarray, np.ndarray] | None = None
+@cache
+def _repulsion_table() -> tuple[np.ndarray, np.ndarray]:
+    r"""Scattering lengths $a_B / L_U$ in ascending order and the couplings $m U$ that give them."""
+    mU = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
+    return gaussian_scattering_length(0.5 * mU, xmax=6.5, nsteps=400), mU
 
 
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
     r"""Exact bare coupling $m U$ reproducing $s$-wave scattering length $a_B$ for $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$."""
-    global _GAUSSIAN_REPULSION_CACHE
-    if _GAUSSIAN_REPULSION_CACHE is None:
-        mU_grid = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
-        _GAUSSIAN_REPULSION_CACHE = (gaussian_scattering_length(0.5 * mU_grid, xmax=6.5, nsteps=400), mU_grid)
-    ratio_grid, mU_grid = _GAUSSIAN_REPULSION_CACHE
-    val = np.interp(aB_over_LU, ratio_grid, mU_grid)
-    return float(val) if np.ndim(aB_over_LU) == 0 else val
+    mU = np.interp(aB_over_LU, *_repulsion_table())
+    return float(mU) if np.ndim(aB_over_LU) == 0 else mU
 
 
 def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dict[str, Array]:

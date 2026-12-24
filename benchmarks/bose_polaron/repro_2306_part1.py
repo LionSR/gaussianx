@@ -18,7 +18,6 @@ import sys
 import time
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import numpy as np
@@ -26,8 +25,8 @@ import numpy as np
 from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import bose_polaron as bp
-from gaussianx.operator import BosePolaronRecoil
 from gaussianx.quadrature import QuadratureGrid
+from zero_density_tangent import recoil_hamiltonian, verify_zero_density_tangent_equivalence
 
 OUT = Path(__file__).resolve().parent
 ASSETS = OUT.parents[1] / "docs" / "assets" / "benchmarks" / "christianen_bose_polaron"
@@ -57,7 +56,6 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
     n0 = 1e-5
     kn = (6.0 * (math.pi**2) * n0) ** (1.0 / 3.0)
     En = 0.5 * kn * kn
-    n_grid, l_max = 56, 3
 
     # Use piecewise Gauss-Legendre dense in IR [0, 0.5] so spherical-Bessel dN/dR is ripple-free out to R*k_n = 50:
     k_grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
@@ -68,91 +66,57 @@ def compute_fig2_and_fig13() -> dict[str, np.ndarray]:
     r_grid = QuadratureGrid.composite_gauss_legendre(
         [0.0, 0.5, 1.5, 4.0, 10.0, 25.0, 60.0, 140.0, 320.0, 650.0], 10
     )
-    n_grid = k_grid.size
     ref_mod = bp.BeyondBogoliubovBosePolaron.create(
-        float("inf"), 0.0, n0, 1.0, L_g=1.0, L_U=1.0, l_max=l_max, grid=k_grid, r_grid=r_grid
+        float("inf"), 0.0, n0, 1.0, L_g=1.0, L_U=1.0, l_max=3, grid=k_grid, r_grid=r_grid
     )
 
     inv_akn_grid = np.unique(np.sort(np.concatenate([np.linspace(-5.0, 5.0, 21), np.array([-2.0, 0.0, 2.0])])))
-    E_GS = np.zeros(inv_akn_grid.size)
-    E_CS1 = np.zeros(inv_akn_grid.size)
-    E_CS2 = np.zeros(inv_akn_grid.size)
-    E_CS3 = np.zeros(inv_akn_grid.size)
-
     r_eval = np.geomspace(1e-2 / kn, 60.0 / kn, 220)
-    Rkn_eval = r_eval * kn
-    sel_akn = np.array([2.0, 0.0, -2.0])  # panels c, d, e
-    rho_gs_sel = np.zeros((3, r_eval.size))
-    dNdR_gs_sel = np.zeros((3, r_eval.size))
-    dNdR_cs1_sel = np.zeros((3, r_eval.size))
-    dNdR_cs2_sel = np.zeros((3, r_eval.size))
-    dNdR_cs3_sel = np.zeros((3, r_eval.size))
-    dNdR_gsu_m2 = np.zeros(r_eval.size)
-    dNdR_de_m2 = np.zeros(r_eval.size)
 
-    prev_gs = None
-    prev_cs = {"CS1": None, "CS2": None, "CS3": None}
+    def profile(model, found):
+        """Density over n0 and dN/dR over k_n of a solution on `r_eval`."""
+        rho, dN_dR = model.radial_density(r_eval, found.aux["mean"], found.aux["G"])
+        return np.asarray(rho) / n0, np.asarray(dN_dR) / kn
 
-    for i, akn in enumerate(inv_akn_grid):
+    energies = {name: [] for name in ("GS", "CS1", "CS2", "CS3")}
+    models, solutions, found = {}, {}, {}
+    for akn in inv_akn_grid:
         mod = ref_mod.with_params(inv_a_IB=float(akn) * kn)
-        cs1 = mod.solve_coherent(mode="CS1", init_phi=prev_cs["CS1"])
-        cs2 = mod.solve_coherent(mode="CS2", init_phi=prev_cs["CS2"])
-        cs3 = mod.solve_coherent(mode="CS3", init_phi=prev_cs["CS3"])
-        gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-8)
-        prev_cs["CS1"], prev_cs["CS2"], prev_cs["CS3"] = cs1["phi"], cs2["phi"], cs3["phi"]
-        prev_gs = gs["state"]
+        start = {name: result.value for name, result in found.items()}
+        found = {mode: mod.solve_coherent(mode=mode, init=start.get(mode)) for mode in ("CS1", "CS2", "CS3")}
+        found["GS"] = mod.solve_gaussian(init=start.get("GS"), tol=1e-8)
+        for name, result in found.items():
+            energies[name].append(result.objective / En)
+        models[float(akn)], solutions[float(akn)] = mod, found
+    out = {"f2_inv_akn": inv_akn_grid, "f2_Rkn": r_eval * kn}
+    out |= {f"f2_E_{name}": np.array(values) for name, values in energies.items()}
 
-        E_GS[i] = gs["E"] / En
-        E_CS1[i] = cs1["E"] / En
-        E_CS2[i] = cs2["E"] / En
-        E_CS3[i] = cs3["E"] / En
-
-        for s_idx, target in enumerate(sel_akn):
-            if abs(float(akn) - float(target)) < 1e-9:
-                p_gs = mod.radial_profiles_alias_free(r_eval, gs=gs)
-                p_c1 = mod.radial_profiles_alias_free(r_eval, cs=cs1)
-                p_c2 = mod.radial_profiles_alias_free(r_eval, cs=cs2)
-                p_c3 = mod.radial_profiles_alias_free(r_eval, cs=cs3)
-                rho_gs_sel[s_idx] = p_gs["rho_gs"] / n0
-                dNdR_gs_sel[s_idx] = p_gs["dNdR_gs"] / kn
-                dNdR_cs1_sel[s_idx] = p_c1["dNdR_cs"] / kn
-                dNdR_cs2_sel[s_idx] = p_c2["dNdR_cs"] / kn
-                dNdR_cs3_sel[s_idx] = p_c3["dNdR_cs"] / kn
-
-                if abs(float(target) + 2.0) < 1e-9:
-                    # Appendix Fig. 13: GSU (modified Gaussian with U_2 = U_3 = U instead of U_B) and DE
-                    gsu = mod.solve_gaussian(
-                        init=(cs3["phi"], gs["xi"]), branch="polaron", gs_mode="GSU", tol=1e-8
-                    )
-                    de = mod.solve_double_excitation(max_iter=140, tol=1e-9)
-                    dNdR_gsu_m2 = mod.radial_profiles_alias_free(r_eval, gs=gsu)["dNdR_gs"] / kn
-                    dNdR_de_m2 = mod.radial_profiles_alias_free(r_eval, de=de)["dNdR_de"] / kn
-                    print(
-                        f"  Fig. 13 (ak_n)^-1=-2: E/En GS={gs['E']/En:.4f}, GSU={gsu['E']/En:.4f}, DE={de['E']/En:.4f} | "
-                        f"max dN/dR/kn: GS={dNdR_gs_sel[s_idx].max():.3f}, GSU={dNdR_gsu_m2.max():.3f}, "
-                        f"CS1={dNdR_cs1_sel[s_idx].max():.3f}, CS3={dNdR_cs3_sel[s_idx].max():.3f}, DE={dNdR_de_m2.max():.3f}"
-                    )
-
-    print(
-        f"=== Figs. 2 & 13 (M=inf, n_grid={n_grid}) done in {time.perf_counter() - t0:.2f} s | "
-        f"unitarity E/En: GS={E_GS[inv_akn_grid==0][0]:.4f}, CS1={E_CS1[inv_akn_grid==0][0]:.4f}, "
-        f"CS2={E_CS2[inv_akn_grid==0][0]:.4f}, CS3={E_CS3[inv_akn_grid==0][0]:.4f} ==="
-    )
-    return {
-        "f2_inv_akn": inv_akn_grid,
-        "f2_E_GS": E_GS,
-        "f2_E_CS1": E_CS1,
-        "f2_E_CS2": E_CS2,
-        "f2_E_CS3": E_CS3,
-        "f2_Rkn": Rkn_eval,
-        "f2_rho_gs": rho_gs_sel,
-        "f2_dNdR_gs": dNdR_gs_sel,
-        "f2_dNdR_cs1": dNdR_cs1_sel,
-        "f2_dNdR_cs2": dNdR_cs2_sel,
-        "f2_dNdR_cs3": dNdR_cs3_sel,
-        "f13_dNdR_gsu": dNdR_gsu_m2,
-        "f13_dNdR_de": dNdR_de_m2,
+    # Panels c, d and e of Fig. 2 show the profiles at three couplings:
+    selected = (2.0, 0.0, -2.0)
+    profiles = {
+        name: np.array([profile(models[akn], solutions[akn][name]) for akn in selected])
+        for name in ("GS", "CS1", "CS2", "CS3")
     }
+    out["f2_rho_gs"] = profiles["GS"][:, 0]
+    out |= {f"f2_dNdR_{name.lower()}": values[:, 1] for name, values in profiles.items()}
+
+    # Appendix Fig. 13: GSU (modified Gaussian with U_2 = U_3 = U instead of U_B) and DE
+    mod, found = models[-2.0], solutions[-2.0]
+    gsu = mod.solve_gaussian(mode="GSU", init=(found["CS3"].value, found["GS"].value[1]), tol=1e-8)
+    de = mod.solve_double_excitation()
+    out["f13_dNdR_gsu"], out["f13_dNdR_de"] = profile(mod, gsu)[1], profile(mod, de)[1]
+    print(
+        f"  Fig. 13 (ak_n)^-1=-2: E/En GS={found['GS'].objective/En:.4f}, GSU={gsu.objective/En:.4f}, "
+        f"DE={de.objective/En:.4f} | max dN/dR/kn: GS={out['f2_dNdR_gs'][2].max():.3f}, "
+        f"GSU={out['f13_dNdR_gsu'].max():.3f}, CS1={out['f2_dNdR_cs1'][2].max():.3f}, "
+        f"CS3={out['f2_dNdR_cs3'][2].max():.3f}, DE={out['f13_dNdR_de'].max():.3f}"
+    )
+    unitarity = ", ".join(f"{name}={result.objective/En:.4f}" for name, result in solutions[0.0].items())
+    print(
+        f"=== Figs. 2 & 13 (M=inf, n_grid={k_grid.size}) done in {time.perf_counter() - t0:.2f} s | "
+        f"unitarity E/En: {unitarity} ==="
+    )
+    return out
 
 
 def compute_fig3() -> dict[str, np.ndarray]:
@@ -189,14 +153,14 @@ def compute_fig3() -> dict[str, np.ndarray]:
 
         for i, inv_a in enumerate(inv_a_grid):
             mod = ref_mod.with_params(inv_a_IB=float(inv_a))
-            cs = mod.solve_coherent(mode="CS1", init_phi=prev_cs)
-            de = mod.solve_double_excitation(init_vec=prev_de, max_iter=120, tol=1e-9)
-            gs = mod.solve_gaussian(init=prev_gs, branch="polaron", tol=1e-7)
-            prev_cs, prev_de, prev_gs = cs["phi"], de["vec"], gs["state"]
-            E_CS[i] = cs["E"] * M
-            E_DE[i] = de["E"] * M
-            E_GS[i] = gs["E"] * M
-            gs_states.append(gs)
+            cs = mod.solve_coherent(mode="CS1", init=prev_cs)
+            de = mod.solve_double_excitation(init=prev_de)
+            gs = mod.solve_gaussian(init=prev_gs, tol=1e-7)
+            prev_cs, prev_de, prev_gs = cs.value, de.value, gs.value
+            E_CS[i] = cs.objective * M
+            E_DE[i] = de.objective * M
+            E_GS[i] = gs.objective * M
+            gs_states.append(gs.value)
 
         out[f"f3_{tag}_E_CS"] = E_CS
         out[f"f3_{tag}_E_DE"] = E_DE
@@ -207,21 +171,17 @@ def compute_fig3() -> dict[str, np.ndarray]:
             ratios = np.abs(E_GS[1:]) / np.maximum(np.abs(E_GS[:-1]), 1e-30)
             j_idx = int(np.argmax(ratios))
             lo_a, hi_a = float(inv_a_grid[j_idx]), float(inv_a_grid[j_idx + 1])
-            st_pol = gs_states[j_idx]["state"]
+            st_pol = gs_states[j_idx]
             E_pol_ac = float(E_GS[j_idx])
             E_clu_ac = float(E_GS[j_idx + 1])
-            st_clu_ac = gs_states[j_idx + 1]["state"]
+            st_clu_ac = gs_states[j_idx + 1]
             for _ in range(10):
                 mid = 0.5 * (lo_a + hi_a)
-                g_m = ref_mod.with_params(inv_a_IB=mid).solve_gaussian(init=st_pol, branch="polaron", tol=1e-7)
-                if abs(g_m["E"] * M) < 5.0 * abs(E_pol_ac):
-                    lo_a = mid
-                    st_pol = g_m["state"]
-                    E_pol_ac = float(g_m["E"] * M)
+                g_m = ref_mod.with_params(inv_a_IB=mid).solve_gaussian(init=st_pol, tol=1e-7)
+                if abs(g_m.objective * M) < 5.0 * abs(E_pol_ac):
+                    lo_a, st_pol, E_pol_ac = mid, g_m.value, g_m.objective * M
                 else:
-                    hi_a = mid
-                    E_clu_ac = float(g_m["E"] * M)
-                    st_clu_ac = g_m["state"]
+                    hi_a, st_clu_ac, E_clu_ac = mid, g_m.value, g_m.objective * M
             a_c_inv = 0.5 * (lo_a + hi_a)
             print(
                 f"  Fig. 3a instability refined: a_c^-1 * L_g = {a_c_inv:.4f}, "
@@ -234,13 +194,13 @@ def compute_fig3() -> dict[str, np.ndarray]:
             seed_c = st_clu_ac
             back_grid = np.linspace(a_c_inv - 0.008, -0.45, 56)
             for inv_a_b in back_grid:
-                gc = ref_mod.with_params(inv_a_IB=float(inv_a_b)).solve_gaussian(init=seed_c, branch="cluster", tol=1e-7)
-                seed_c = gc["state"]
+                gc = ref_mod.with_params(inv_a_IB=float(inv_a_b)).solve_gaussian(init=seed_c, tol=1e-7)
+                seed_c = gc.value
                 E_pol_interp = float(np.interp(inv_a_b, inv_a_grid, E_GS))
-                if gc["N_ex"] < 3.0 or gc["E"] * M > E_pol_interp * 0.98:
+                if gc.aux["N_ex"] < 3.0 or gc.objective * M > E_pol_interp * 0.98:
                     break
                 clu_a_list.append(float(inv_a_b))
-                clu_E_list.append(float(gc["E"] * M))
+                clu_E_list.append(gc.objective * M)
 
             out["f3_ac_inv"] = np.array(a_c_inv)
             out["f3_E_pol_ac"] = np.array(E_pol_ac)
@@ -271,10 +231,9 @@ def compute_fig4() -> dict[str, np.ndarray]:
     for i, aB in enumerate(aB_vals):
         mod = ref_mod.with_params(a_B=float(aB))
         gs = mod.solve_gaussian(init=seed, branch="cluster", tol=1e-9)
-        seed = gs["state"]
-        prof = mod.radial_profiles_alias_free(r_eval, gs=gs)
-        dNdR_mat[i] = prof["dNdR_gs"]
-        E_mat[i] = gs["E"] * M
+        seed = gs.value
+        _, dNdR_mat[i] = mod.radial_density(r_eval, gs.aux["mean"], gs.aux["G"])
+        E_mat[i] = gs.objective * M
         print(
             f"  Fig. 4 a_B={aB:.2f}: E*M={E_mat[i]:.4f}, max dN/dR={dNdR_mat[i].max():.2f} "
             f"at R={r_eval[np.argmax(dNdR_mat[i])]:.3f}"
@@ -291,38 +250,20 @@ def compute_fig4() -> dict[str, np.ndarray]:
 
 def compute_zero_density_tangent() -> dict[str, np.ndarray]:
     """Verify exact zero-density T_0 M_GS = H_1 (+) H_2 tangent equivalence."""
-    k_vec = np.array([-1.35, -0.55, 0.15, 0.85, 1.55], dtype=np.float64)
-    mu_r = 1.0 * 0.5 / 1.5
-    omega = (k_vec**2) / (2.0 * mu_r) + 0.25
-    u_sw = np.exp(-0.35 * k_vec**2)
-    u_sw /= np.linalg.norm(u_sw)
-    V_mat = -2.4 * np.outer(u_sw, u_sw) + 0.08 * np.diag(np.cos(k_vec))
-    W_rec = np.outer(k_vec, k_vec) / 0.5
-    H_vac = BosePolaronRecoil(
-        omega=jnp.asarray(omega, dtype=jnp.float64),
-        V=jnp.asarray(V_mat, dtype=jnp.float64),
-        W=jnp.asarray(W_rec, dtype=jnp.float64),
-    )
-    times = np.linspace(0.0, 10.0, 161, dtype=np.float64)
-    res = bp.verify_zero_density_tangent_equivalence(H_vac, times=times)
+    times = np.linspace(0.0, 10.0, 161)
+    res = verify_zero_density_tangent_equivalence(recoil_hamiltonian(), times)
+    amplitudes, pair_weights = res["amplitudes"], res["pair_weights"]
     print(
-        f"=== Zero-density tangent check: max_err={res['max_gaussian_err']:.3e}, "
-        f"pair_wt(GS)={res['pair_weight_captured_gaussian']:.12f}, "
-        f"pair_wt(CS)={res['pair_weight_captured_coherent']:.12f} ==="
+        f"=== Zero-density tangent check: max_err={res['max_error']:.3e}, "
+        f"pair_wt(GS)={pair_weights['g']:.12f}, pair_wt(CS)={pair_weights['c']:.12f} ==="
     )
-    return {
-        "tan_t": times,
-        "tan_ed_1": np.abs(res["surv_ed_1"]),
-        "tan_g_1": np.abs(res["surv_g1"]),
-        "tan_c_1": np.abs(res["surv_c1"]),
-        "tan_ed_2": np.abs(res["surv_ed_2"]),
-        "tan_g_2": np.abs(res["surv_g2"]),
-        "tan_c_2": np.abs(res["surv_c2"]),
-        "tan_err_g1": np.maximum(np.abs(res["surv_g1"] - res["surv_ed_1"]), 1e-16),
-        "tan_err_g2": np.maximum(np.abs(res["surv_g2"] - res["surv_ed_2"]), 1e-16),
-        "tan_err_c2": np.maximum(np.abs(res["surv_c2"] - res["surv_ed_2"]), 1e-16),
-        "tan_max_err": np.array(res["max_gaussian_err"]),
-    }
+    out = {"tan_t": times, "tan_max_err": np.array(res["max_error"])}
+    for name in ("ed_1", "g_1", "c_1", "ed_2", "g_2", "c_2"):
+        out[f"tan_{name}"] = np.abs(amplitudes[name])
+    for method, state in ("g1", "g2", "c2"):
+        error = np.abs(amplitudes[f"{method}_{state}"] - amplitudes[f"ed_{state}"])
+        out[f"tan_err_{method}{state}"] = np.maximum(error, 1e-16)
+    return out
 
 
 def render_all(data: dict[str, np.ndarray]) -> None:
