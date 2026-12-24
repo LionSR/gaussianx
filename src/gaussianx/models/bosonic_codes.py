@@ -63,27 +63,17 @@ def mbsq_avg_cptp(
         `(X, Y)` real `(2, 2)` CPTP matrices mapping
         $(\boldsymbol{\mu}, \Sigma) \mapsto (X \boldsymbol{\mu}, X \Sigma X^{\mathsf{T}} + Y)$.
     """
-    c_mb = math.exp(-float(s_abs))
-    s2 = 1.0 - c_mb * c_mb
-    t2 = s2 / (c_mb * c_mb)
-    hb = float(hbar)
-    ei = float(eta_init)
-    eb = float(eta_bs)
-    ed = float(eta_det)
-
-    var_anc_sq = 0.5 * hb * (ei * math.exp(-2.0 * float(r_anc)) + (1.0 - ei))
-    var_sq_noise = 0.5 * hb * (1.0 - eb) + eb * s2 * var_anc_sq
-    var_anti_noise = 0.5 * hb * ((1.0 - eb) + (t2 / ed) * (1.0 - eb * ed))
-
-    if quadrature == "q":
-        X = math.sqrt(eb) * np.diag([c_mb, 1.0 / c_mb])
-        Y = np.diag([var_sq_noise, var_anti_noise])
-    elif quadrature == "p":
-        X = math.sqrt(eb) * np.diag([1.0 / c_mb, c_mb])
-        Y = np.diag([var_anti_noise, var_sq_noise])
-    else:
+    if quadrature not in ("q", "p"):
         raise ValueError(f"Unknown quadrature {quadrature!r}; expected 'q' or 'p'.")
-    return X, Y
+    scale = math.exp(-s_abs)
+    reflected = 1.0 - scale * scale
+    ancilla = 0.5 * hbar * (eta_init * math.exp(-2.0 * r_anc) + 1.0 - eta_init)
+    squeezed = 0.5 * hbar * (1.0 - eta_bs) + eta_bs * reflected * ancilla
+    lost = 1.0 - eta_bs + reflected / (scale * scale) / eta_det * (1.0 - eta_bs * eta_det)
+    # The entries of the squeezed quadrature come first.
+    X, Y = np.array([scale, 1.0 / scale]), np.array([squeezed, 0.5 * hbar * lost])
+    order = [0, 1] if quadrature == "q" else [1, 0]
+    return math.sqrt(eta_bs) * np.diag(X[order]), np.diag(Y[order])
 
 
 def realistic_pgate_cptp(
@@ -100,25 +90,20 @@ def realistic_pgate_cptp(
     Decomposes $P(s) = R(\theta)\, S(r e^{i\phi})$ into passive phase rotations and
     one measurement-based inline $q$-squeezer (`mbsq_avg_cptp`).
     """
-    s_f = float(s)
-    theta = math.atan(0.5 * s_f)
-    phi = -math.copysign(1.0, s_f) * (0.5 * math.pi) - theta
-    r_sq = math.acosh(math.sqrt(1.0 + 0.25 * s_f * s_f))
-    X_sq, Y_sq = mbsq_avg_cptp(
-        r_sq,
+    theta = math.atan(0.5 * s)
+    phi = -math.copysign(0.5 * math.pi, s) - theta
+    X, Y = mbsq_avg_cptp(
+        math.acosh(math.hypot(1.0, 0.5 * s)),
         r_anc,
         eta_init=eta_init,
         eta_bs=eta_bs,
         eta_det=eta_det,
-        quadrature="q",
         hbar=hbar,
     )
     with jax.enable_x64():
-        R1 = np.asarray(wigner.rotation_symplectic(-0.5 * phi), dtype=np.float64)
-        R2 = np.asarray(wigner.rotation_symplectic(theta + 0.5 * phi), dtype=np.float64)
-    X_tot = R2 @ X_sq @ R1
-    Y_tot = R2 @ Y_sq @ R2.T
-    return X_tot, 0.5 * (Y_tot + Y_tot.T)
+        R1, R2 = (np.asarray(wigner.rotation_symplectic(angle)) for angle in (-0.5 * phi, theta + 0.5 * phi))
+    Y = R2 @ Y @ R2.T
+    return R2 @ X @ R1, 0.5 * (Y + Y.T)
 
 
 def realistic_cz_cptp(
@@ -134,46 +119,27 @@ def realistic_cz_cptp(
     \mathrm{BS}(\theta_{\mathrm{CZ}} - \pi/2, \pi/2)$ with pure loss `eta_loss` on every
     optical element and ancilla preparation, plus homodyne efficiency `eta_det`.
     """
-    r_cz = math.asinh(-0.5 * float(s))
-    th_cz = 0.5 * math.atan2(1.0 / math.cosh(r_cz), math.tanh(r_cz))
+    r = math.asinh(-0.5 * s)
+    theta = 0.5 * math.atan2(1.0 / math.cosh(r), math.tanh(r))
     with jax.enable_x64():
-        BS1 = np.asarray(
-            wigner.beamsplitter_symplectic(th_cz - 0.5 * math.pi, 0.5 * math.pi),
-            dtype=np.float64,
+        first, last = (
+            np.asarray(wigner.beamsplitter_symplectic(angle, 0.5 * math.pi))
+            for angle in (theta - 0.5 * math.pi, theta)
         )
-        BS2 = np.asarray(
-            wigner.beamsplitter_symplectic(th_cz, 0.5 * math.pi),
-            dtype=np.float64,
-        )
-        X_l, Y_l = (
-            np.asarray(mat, dtype=np.float64)
-            for mat in wigner.loss_channel(eta_loss, n_modes=2, hbar=hbar)
-        )
-
-    X1 = X_l @ BS1
-    Y1 = Y_l
-
-    X_mb, Y_mb = mbsq_avg_cptp(
-        abs(r_cz),
+        loss, noise = map(np.asarray, wigner.loss_channel(eta_loss, n_modes=2, hbar=hbar))
+    squeezer = mbsq_avg_cptp(
+        abs(r),
         r_anc,
         eta_init=eta_loss,
         eta_bs=eta_loss,
         eta_det=eta_det,
-        quadrature="p",
+        quadrature="p" if r < 0.0 else "q",
         hbar=hbar,
     )
-    zero2 = np.zeros((2, 2), dtype=np.float64)
-    X2 = np.block([[X_mb, zero2], [zero2, X_mb]])
-    Y2 = np.block([[Y_mb, zero2], [zero2, Y_mb]])
-
-    X12 = X2 @ X1
-    Y12 = X2 @ Y1 @ X2.T + Y2
-
-    X3 = X_l @ BS2
-    Y3 = Y_l
-    X_tot = X3 @ X12
-    Y_tot = X3 @ Y12 @ X3.T + Y3
-    return X_tot, 0.5 * (Y_tot + Y_tot.T)
+    X, Y = loss @ first, noise
+    for X_next, Y_next in ([np.kron(np.eye(2), block) for block in squeezer], (loss @ last, noise)):
+        X, Y = X_next @ X, X_next @ Y @ X_next.T + Y_next
+    return X, 0.5 * (Y + Y.T)
 
 
 def gkp_tgate_pauli_readout(
@@ -219,108 +185,45 @@ def gkp_tgate_pauli_readout(
         Dictionary with Python float entries ``X_mean``, ``X_std``, ``Z_mean``,
         ``Z_std``, ``Ym_mean``, ``Ym_std``, ``Yp_mean``, and ``Yp_std``.
     """
-    ns = int(n_shots)
-    if ns < 1:
+    if n_shots < 1:
         raise ValueError(f"n_shots must be >= 1, got {n_shots}.")
 
     with jax.enable_x64():
-        c_a = jnp.asarray(c_comp)
-        c_a = c_a.astype(jnp.complex128 if jnp.iscomplexobj(c_a) else jnp.float64)
-        mu_a = jnp.asarray(mu_comp)
-        mu_a = mu_a.astype(jnp.complex128 if jnp.iscomplexobj(mu_a) else jnp.float64)
-        S2 = jnp.asarray(cov2, dtype=jnp.float64)
-
-        S_pp = float(S2[3, 3])
-        p1s, n_acc = wigner.sample_homodyne_1d(
-            key, c_a, mu_a[:, 2], S_pp, n_samples=ns, return_count=True
+        mu, S = jnp.asarray(mu_comp), jnp.asarray(cov2, jnp.float64)
+        kept = np.array([0, 1, 3])
+        shots, accepted = wigner.sample_homodyne_1d(
+            key, c_comp, mu[:, 2], S[3, 3], n_samples=n_shots, return_count=True
         )
-        if int(n_acc) < ns:
+        if accepted < n_shots:
             raise RuntimeError(
-                f"wigner.sample_homodyne_1d exhausted max_rounds after {int(n_acc)}/{ns} accepted shots."
+                f"wigner.sample_homodyne_1d exhausted max_rounds after {accepted}/{n_shots} accepted shots."
             )
-
-        S_AA = S2[:2, :2]
-        S_Ap = S2[:2, 3]
-        S_cond = S_AA - jnp.outer(S_Ap, S_Ap) / S_pp
-        S_cond = 0.5 * (S_cond + S_cond.T)
-        gain = S_Ap / S_pp
-
-        if even_cptp is None:
-            X_ev = jnp.eye(2, dtype=jnp.float64)
-            Y_ev = jnp.zeros((2, 2), dtype=jnp.float64)
-        else:
-            X_ev = jnp.asarray(even_cptp[0], dtype=jnp.float64)
-            Y_ev = jnp.asarray(even_cptp[1], dtype=jnp.float64)
-
-        if odd_cptp is None:
-            X_od = wigner.phase_gate_symplectic(1.0)
-            Y_od = jnp.zeros((2, 2), dtype=jnp.float64)
-        else:
-            X_od = jnp.asarray(odd_cptp[0], dtype=jnp.float64)
-            Y_od = jnp.asarray(odd_cptp[1], dtype=jnp.float64)
-
-        dp = p1s[:, None] - mu_a[None, :, 2]
-        lw = -0.5 * (dp * dp) / S_pp
-        lw = lw - jnp.max(jnp.real(lw), axis=1, keepdims=True)
-        W = c_a[None, :] * jnp.exp(lw)
-        denom = jnp.real(jnp.sum(W, axis=1, keepdims=True))
-        W = W / jnp.where(jnp.abs(denom) > 1e-300, denom, 1.0)
-
-        p1s_np = np.asarray(p1s, dtype=np.float64)
-        odd_np = (np.round(p1s_np / math.sqrt(math.pi)).astype(np.int64) % 2) != 0
-        ev_np = ~odd_np
-
-        mu0_b = mu_a[:, :2] - mu_a[:, 2:3] * gain[None, :]
-        S_ev = 0.5 * (X_ev @ S_cond @ X_ev.T + Y_ev + (X_ev @ S_cond @ X_ev.T + Y_ev).T)
-        S_od = 0.5 * (X_od @ S_cond @ X_od.T + Y_od + (X_od @ S_cond @ X_od.T + Y_od).T)
-
-        branches = (
-            (ev_np, mu0_b @ X_ev.T, X_ev @ gain, S_ev),
-            (odd_np, mu0_b @ X_od.T, X_od @ gain, S_od),
+        weights, offsets, gain, covariance = wigner.homodyne_shots(
+            shots, c_comp, mu, S[kept[:, None], kept], meas_index=2, keep_indices=[0, 1]
         )
-        v_qm = jnp.array([1.0, -1.0], dtype=jnp.float64)
-        v_qp = jnp.array([1.0, 1.0], dtype=jnp.float64)
+        even = (np.eye(2), np.zeros((2, 2))) if even_cptp is None else even_cptp
+        odd = (wigner.phase_gate_symplectic(1.0), np.zeros((2, 2))) if odd_cptp is None else odd_cptp
+        is_odd = np.round(np.asarray(shots) / math.sqrt(math.pi)) % 2 == 1
 
-        px = np.zeros(ns, dtype=np.float64)
-        pz = np.zeros(ns, dtype=np.float64)
-        pym = np.zeros(ns, dtype=np.float64)
-        pyp = np.zeros(ns, dtype=np.float64)
-        for mask_np, mb, gg, Sc in branches:
-            if not np.any(mask_np):
-                continue
-            idx = jnp.asarray(np.flatnonzero(mask_np), dtype=jnp.int32)
-            Wm = W[idx]
-            pm = p1s[idx]
-            px[mask_np] = np.asarray(
-                wigner.batch_gkp_bin_probability(Wm, mb[:, 1], Sc[1, 1], pm, alpha=gg[1]),
-                dtype=np.float64,
-            )
-            pz[mask_np] = np.asarray(
-                wigner.batch_gkp_bin_probability(Wm, mb[:, 0], Sc[0, 0], pm, alpha=gg[0]),
-                dtype=np.float64,
-            )
-            pym[mask_np] = 1.0 - np.asarray(
-                wigner.batch_gkp_bin_probability(
-                    Wm, mb @ v_qm, v_qm @ Sc @ v_qm, pm, alpha=v_qm @ gg
-                ),
-                dtype=np.float64,
-            )
-            pyp[mask_np] = np.asarray(
-                wigner.batch_gkp_bin_probability(
-                    Wm, mb @ v_qp, v_qp @ Sc @ v_qp, pm, alpha=v_qp @ gg
-                ),
-                dtype=np.float64,
-            )
+        # Logical X, Z and the two readouts of Y are the parities of the bins of these combinations of (q, p).
+        directions = {"X": [0.0, 1.0], "Z": [1.0, 0.0], "Ym": [1.0, -1.0], "Yp": [1.0, 1.0]}
 
+        def readout(channel, v: Array) -> Array:
+            """Probability of an even bin along `v` for every shot after the `channel`."""
+            X, Y = (jnp.asarray(x, jnp.float64) for x in channel)
+            means, noise = wigner.gaussian_cptp_channel(offsets, covariance, X, Y)
+            return wigner.batch_gkp_bin_probability(weights, means @ v, v @ noise @ v, shots, alpha=v @ X @ gain)
+
+        # Both channels act on all shots: the number of odd shots changes with `key`, and with it the compiled shapes.
+        probabilities = {
+            name: np.where(is_odd, readout(odd, jnp.asarray(v)), readout(even, jnp.asarray(v)))
+            for name, v in directions.items()
+        }
+    probabilities["Ym"] = 1.0 - probabilities["Ym"]
     return {
-        "X_mean": float(px.mean()),
-        "X_std": float(px.std()),
-        "Z_mean": float(pz.mean()),
-        "Z_std": float(pz.std()),
-        "Ym_mean": float(pym.mean()),
-        "Ym_std": float(pym.std()),
-        "Yp_mean": float(pyp.mean()),
-        "Yp_std": float(pyp.std()),
+        f"{name}_{statistic}": float(value)
+        for name, p in probabilities.items()
+        for statistic, value in (("mean", p.mean()), ("std", p.std()))
     }
 
 

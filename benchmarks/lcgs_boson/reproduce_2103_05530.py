@@ -318,7 +318,7 @@ def run_fig8(force: bool = False):
             math.sqrt(0.01), n_peaks=30, theta=0.5 * math.pi, phi=0.0, weight_tol=1e-10
         )
         r15 = db_to_r(15.0)
-        S_sq = gx_wigner.squeezed_vacuum_cov(r15, math.pi)  # p-squeezed
+        S_sq = gx_wigner.squeezed_covariance_blocks(r15, math.pi)  # p-squeezed
         c2, mu2, S2 = gx_wigner.lcg_kron(c_g, mu_g, S_g, jnp.array([1.0]), jnp.zeros((1, 2)), S_sq)
         mu2, S2 = gx_wigner.gaussian_cptp_channel(mu2, S2, gx_wigner.cz_symplectic(1.0), jnp.zeros((4, 4)))
         X_l, Y_l = gx_wigner.loss_channel([0.99, 0.99])
@@ -476,19 +476,19 @@ def run_fig10(force: bool = False):
 
         # Cat |0^alpha>, alpha=2 (q, p in units of sqrt(hbar))
         c_c, mu_c, S_c = gx_wigner.cat_lcg_params(2.0, parity=1)
-        cat_q_samp = np.asarray(gx_wigner.sample_homodyne_1d(k1, c_c, mu_c, S_c, quadrature="q", n_samples=n_samp))
-        cat_p_samp = np.asarray(gx_wigner.sample_homodyne_1d(k2, c_c, mu_c, S_c, quadrature="p", n_samples=n_samp))
+        cat_q_samp = np.asarray(gx_wigner.sample_homodyne_1d(k1, c_c, mu_c[:, 0], S_c[0, 0], n_samples=n_samp))
+        cat_p_samp = np.asarray(gx_wigner.sample_homodyne_1d(k2, c_c, mu_c[:, 1], S_c[1, 1], n_samples=n_samp))
         cat_q_pdf = np.asarray(gx_wigner.homodyne_marginal(xs, c_c, mu_c, S_c, 0))
         cat_p_pdf = np.asarray(gx_wigner.homodyne_marginal(xs, c_c, mu_c, S_c, 1))
 
         # GKP |0^eps>, eps=0.1 (q, p in units of sqrt(hbar*pi) -> normalize density wrt tilde_q = q/sqrt(pi))
         c_g, mu_g, S_g = gx_wigner.gkp_lcg_params(math.sqrt(0.1), n_peaks=12, theta=0.0, phi=0.0)
         gkp_q_samp = (
-            np.asarray(gx_wigner.sample_homodyne_1d(k3, c_g, mu_g, S_g, quadrature="q", n_samples=n_samp))
+            np.asarray(gx_wigner.sample_homodyne_1d(k3, c_g, mu_g[:, 0], S_g[0, 0], n_samples=n_samp))
             / math.sqrt(math.pi)
         )
         gkp_p_samp = (
-            np.asarray(gx_wigner.sample_homodyne_1d(k4, c_g, mu_g, S_g, quadrature="p", n_samples=n_samp))
+            np.asarray(gx_wigner.sample_homodyne_1d(k4, c_g, mu_g[:, 1], S_g[1, 1], n_samples=n_samp))
             / math.sqrt(math.pi)
         )
         gkp_q_pdf = math.sqrt(math.pi) * np.asarray(gx_wigner.homodyne_marginal(xs * math.sqrt(math.pi), c_g, mu_g, S_g, 0))
@@ -566,7 +566,7 @@ def run_fig11(force: bool = False):
         out = {"r_targets": np.array(r_targets)}
         for idx, r_t in enumerate(r_targets):
             # Ideal squeezed vacuum
-            S_id = np.asarray(gx_wigner.squeezed_vacuum_cov(r_t, 0.0))
+            S_id = np.asarray(gx_wigner.squeezed_covariance_blocks(r_t))
             # Average MB squeezing CPTP map
             X_avg, Y_avg = bc.mbsq_avg_cptp(r_t, r_anc, eta_det=eta_det, quadrature="q")
             _, S_avg = gx_wigner.gaussian_cptp_channel(jnp.zeros((1, 2)), 0.5 * jnp.eye(2), X_avg, Y_avg)
@@ -576,7 +576,7 @@ def run_fig11(force: bool = False):
             th = math.acos(c_th)
             t_th = math.tan(th)
             BS = gx_wigner.beamsplitter_symplectic(th, 0.0)
-            S_anc = np.asarray(gx_wigner.squeezed_vacuum_cov(r_anc, 0.0))
+            S_anc = np.asarray(gx_wigner.squeezed_covariance_blocks(r_anc))
             S_in = np.block([[0.5 * np.eye(2), np.zeros((2, 2))], [np.zeros((2, 2)), S_anc]])
             _, S_bs = gx_wigner.gaussian_cptp_channel(jnp.zeros((1, 4)), S_in, BS, jnp.zeros((4, 4)))
             X_d, Y_d = gx_wigner.loss_channel([1.0, eta_det])
@@ -842,7 +842,6 @@ def run_fig14(force: bool = False, cluster: bool = False):
         eta_det = 0.99
         # n_peaks=18 avoids any high-p0 lattice cutoff floor down to std ~ 1e-10
         c0, mu0, S0 = gx_wigner.gkp_lcg_params(math.sqrt(0.1), n_peaks=18, theta=0.0, phi=0.0, weight_tol=0.0)
-        c0_np = np.asarray(c0)
         key = jax.random.PRNGKey(202114)
 
         mean_x = np.zeros((n_sq, n_loss), dtype=np.float64)
@@ -852,7 +851,7 @@ def run_fig14(force: bool = False, cluster: bool = False):
 
         for i_s, r_db in enumerate(sq_dbs):
             r_anc = db_to_r(float(r_db))
-            S1 = gx_wigner.squeezed_vacuum_cov(r_anc, math.pi)  # p-squeezed
+            S1 = gx_wigner.squeezed_covariance_blocks(r_anc, math.pi)  # p-squeezed
             for i_l, loss in enumerate(losses):
                 eta = 1.0 - float(loss)
                 # Initialization loss on both modes
@@ -870,37 +869,15 @@ def run_fig14(force: bool = False, cluster: bool = False):
                 X_d, Y_d = gx_wigner.loss_channel([eta_det, 1.0])
                 mu_2, S_2 = gx_wigner.gaussian_cptp_channel(mu_2, S_2, X_d, Y_d)
 
-                # Sample n_shots outcomes p0 on mode 0 (index 1)
+                # Sample p0 of mode 0, condition mode 1 on every outcome, and feed forward q1 -> q1 - p0
                 key, subkey = jax.random.split(key)
-                p0s = np.asarray(gx_wigner.sample_homodyne_1d(subkey, c0, mu_2, S_2, quad_idx=1, n_samples=n_shots))
-
-                # Vectorized conditional update & exact Fourier GKP readout across all shots
-                mu_2_np = np.asarray(mu_2)
-                S_2_np = np.asarray(S_2)
-                S_AA = S_2_np[2:, 2:]
-                S_Ap = S_2_np[2:, 1]
-                S_pp = float(S_2_np[1, 1])
-                S_cond = S_AA - np.outer(S_Ap, S_Ap) / S_pp
-                gain = S_Ap / S_pp
-
-                dp = p0s[:, None] - mu_2_np[None, :, 1]
-                lw = -0.5 * (dp**2) / S_pp
-                lw -= np.max(lw, axis=1, keepdims=True)
-                W = c0_np[None, :] * np.exp(lw)
-                W /= np.sum(W, axis=1, keepdims=True)
-
-                # Mode 1 after conditional update + feedforward q1 -> q1 - p0:
-                # q1(s, i) = (mu_2[i, 2] - gain[0]*mu_2[i, 1]) + (gain[0] - 1.0)*p0s[s]
-                # p1(s, i) = (mu_2[i, 3] - gain[1]*mu_2[i, 1]) + gain[1]*p0s[s]
-                mu_q_base = mu_2_np[:, 2] - gain[0] * mu_2_np[:, 1]
-                mu_p_base = mu_2_np[:, 3] - gain[1] * mu_2_np[:, 1]
+                p0s = gx_wigner.sample_homodyne_1d(subkey, c0, mu_2[:, 1], S_2[1, 1], n_samples=n_shots)
+                weights, offsets, gain, S_cond = gx_wigner.homodyne_shots(p0s, c0, mu_2, S_2, 1, keep_indices=[2, 3])
                 px = np.asarray(
-                    gx_wigner.batch_gkp_bin_probability(W, mu_p_base, float(S_cond[1, 1]), p0s, alpha=float(gain[1]))
+                    gx_wigner.batch_gkp_bin_probability(weights, offsets[:, 1], S_cond[1, 1], p0s, alpha=gain[1])
                 )
                 pz = np.asarray(
-                    gx_wigner.batch_gkp_bin_probability(
-                        W, mu_q_base, float(S_cond[0, 0]), p0s, alpha=float(gain[0] - 1.0)
-                    )
+                    gx_wigner.batch_gkp_bin_probability(weights, offsets[:, 0], S_cond[0, 0], p0s, alpha=gain[0] - 1.0)
                 )
 
                 mean_x[i_s, i_l] = float(np.mean(px))
