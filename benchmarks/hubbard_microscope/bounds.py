@@ -1,4 +1,4 @@
-"""Check two necessary conditions for spin correlations in Gaussian mixtures."""
+"""Check necessary conditions for spin correlations in Gaussian mixtures against three experiments."""
 
 import argparse
 from itertools import product
@@ -77,13 +77,13 @@ def certify(den, a):
     scale = 2**22
     # The proposal can vary with the platform. Only the integer test is decisive.
     edges = den > 0
-    if n > 121 or (3_000 * n > 2 * a * den[edges]).any():
+    if n > 145 or (3_000 * n > 2 * a * den[edges]).any():
         raise ValueError("Check window size or maximal bond weight")
     matrix = n * edges / np.maximum(1, den) + a / 1000 * np.eye(n)
     trial = np.linalg.cholesky(matrix - 0.0002 * np.eye(n))
     if not np.isfinite(trial).all() or np.max(np.abs(trial)) > 1:
         raise ArithmeticError("Invalid trial factor")
-    # Even 2 * 121**2 * scale**2 fits in a signed 64-bit integer.
+    # Even 2 * 145**2 * scale**2 fits in a signed 64-bit integer.
     factor = np.rint(scale * trial).astype(np.int64)
     lower = np.zeros_like(den, dtype=np.int64)
     lower[edges] = (scale**2 * n) // den[edges]
@@ -96,6 +96,16 @@ def certify(den, a):
         raise ArithmeticError("The exact residual is not strictly diagonally dominant")
 
 
+def certify_disks(radius, a):
+    """Certify Q >= -a/3000 for every disk and both ways to weight the directions of a shell."""
+    windows = list(square_disk_cover(radius))
+    for sites in windows:
+        for axial, diagonal in product((False, True), repeat=2):
+            certify(denominators(sites, axial, diagonal), a)
+    print(f"r = {radius}, {len(windows)} windows, Q ≥ −{a}/3000")
+    return -a / 3000
+
+
 def cooling_bounds():
     data = pd.read_csv(HERE / "cooling/source.csv")
     rows = data[data.series == "radial"].set_index("d2").loc[[1, 2]]
@@ -105,13 +115,19 @@ def cooling_bounds():
     # Fig. 3 uses radius 5 in the preprint and Methods. Also check the
     # smaller window stated in the journal caption.
     for radius, a in [(5, 571), (3, 613)]:
-        windows = list(square_disk_cover(radius))
-        for sites in windows:
-            for axial, diagonal in product((False, True), repeat=2):
-                certify(denominators(sites, axial, diagonal), a)
-        print(f"r = {radius}, {len(windows)} windows, Q ≥ −{a}/3000")
-        if upper >= -a / 3000:
+        if upper >= certify_disks(radius, a):
             raise ValueError("The measurement box intersects the allowed half-space")
+
+
+def kinetic_bounds():
+    """Settings of the t-t' experiment whose upper corner stays below the bound for its disk of radius 6.5."""
+    data = pd.read_csv(HERE / "kinetic_magnetism/measured.csv")
+    axial, diagonal = (data[data.panel == p].sort_values("doping").reset_index() for p in ("2A", "2B"))
+    q = axial.value + diagonal.value / 2
+    upper = q + axial.value_err + diagonal.value_err / 2
+    below = upper < certify_disks(6.5, 561)
+    print(f"Bloch with diagonal hopping: {below.sum()}/{len(q)} settings below the bound")
+    print(pd.DataFrame({"doping": axial.doping, "Q": q, "upper": upper})[below].round(4).to_string(index=False))
 
 
 if __name__ == "__main__":
@@ -125,3 +141,4 @@ if __name__ == "__main__":
     else:
         profiles.to_csv(output, index=False, float_format="%.15g")
     cooling_bounds()
+    kinetic_bounds()
