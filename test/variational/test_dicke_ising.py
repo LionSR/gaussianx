@@ -1,242 +1,192 @@
-"""Unit and physics-contract tests for `gaussianx.models.dicke_ising` and `gaussianx.tn.dicke_ising`."""
-
-import math
+"""The Dicke–Ising chain: closed forms, the variational state, exact solvers and DMRG (`arXiv:2607.17934`)."""
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.linalg import expm
 
+from gaussianx import fock, vqs
 from gaussianx.models import dicke_ising as di
 from gaussianx.models.ising import OpenIsingChain
 
+OBSERVABLES = ("n_photons", "mz", "ms2")
 
-def test_mean_field_observables_and_phase_boundaries():
-    """Mean-field observables and critical couplings against their closed forms."""
+
+def _tilted_field(eps, h, J):
+    return {"Sz": eps, "Sx": 2 * h, "Sx2": 0.0, "zz": -J, "yy": 0.0}
+
+
+def test_critical_couplings_follow_from_the_ising_ring():
+    r"""A static photon field costs $\omega h^2 / (4 g^2)$ per spin and gains $e(h) - e(0) = -\chi h^2 + b h^4$.
+
+    The normal phase is unstable for $\chi > \omega / (4 g^2)$, and the transition turns first order where $b < 0$.
+    """
+    omega, eps, h = 1.3, 0.9, 0.01
     with jax.enable_x64():
-        m = di.DickeIsingModel(n_sites=10, g=0.8, J=-0.3, omega=1.0, eps=1.0, pbc=True)
-        assert len(m.bonds) == 10
+        ring = di.exact_dicke_ising_spin_solver(6)
 
-        # Exact MFT observables at g = 0.25 (normal) and g = 0.8 (superradiant)
-        e_n, n_n, mz_n = di.dicke_mft_observables(0.25)
-        np.testing.assert_allclose(float(e_n), -0.5, atol=1e-14)
-        np.testing.assert_allclose(float(n_n), 0.0, atol=1e-14)
-        np.testing.assert_allclose(float(mz_n), -0.5, atol=1e-14)
+        def series(J):
+            e0, e1, e2 = (ring(_tilted_field(eps, x, J)).objective / 6 for x in (0.0, h, 2 * h))
+            return -(16 * (e1 - e0) - (e2 - e0)) / (12 * h**2), ((e2 - e0) - 4 * (e1 - e0)) / (12 * h**4)
 
-        e_s, n_s, mz_s = di.dicke_mft_observables(0.8)
-        np.testing.assert_allclose(float(e_s), -(0.8**4 + 0.5**4) / (0.8**2), atol=1e-14)
-        # Exact prefactor 1/omega^2 (flags App. A Eq. (A2) factor-of-1/2 typo)
-        np.testing.assert_allclose(float(n_s), 0.8**2 - (0.5**4) / (0.8**2), atol=1e-14)
-        np.testing.assert_allclose(float(mz_s), -0.5 * (0.5 / 0.8) ** 2, atol=1e-14)
+        for J, critical in (
+            (0.0, di.dicke_ising_fm_critical_g),
+            (0.4, di.dicke_ising_fm_critical_g),
+            (-0.5, di.dicke_ising_afm_spinodal_g),
+        ):
+            chi, _ = series(J)
+            np.testing.assert_allclose(critical(J, omega=omega, eps=eps), np.sqrt(omega / (4 * chi)), rtol=1e-6)
 
-        # FM critical coupling Eq. (19) & exact tricritical point
-        np.testing.assert_allclose(float(di.dicke_ising_fm_critical_g(0.0)), 0.5, atol=1e-14)
-        np.testing.assert_allclose(float(di.dicke_ising_fm_critical_g(0.4)), math.sqrt(0.65), atol=1e-14)
-        J_tri, g_tri = di.dicke_ising_tricritical_point(omega=1.0, eps=1.0)
-        np.testing.assert_allclose(J_tri, 0.5, atol=1e-14)
-        np.testing.assert_allclose(g_tri, math.sqrt(0.75), atol=1e-14)
-        np.testing.assert_allclose(float(di.dicke_ising_fm_critical_g(J_tri)), g_tri, atol=1e-14)
+        J_tri, g_tri = di.dicke_ising_tricritical_point(omega=omega, eps=eps)
+        np.testing.assert_allclose(g_tri, di.dicke_ising_fm_critical_g(J_tri, omega=omega, eps=eps))
+        below, at, above = (series(x * J_tri)[1] for x in (0.9, 1.0, 1.1))
+        assert below > 1e-3 and abs(at) < 1e-4 and above < -1e-3
 
-        # AFM spinodal boundary
-        np.testing.assert_allclose(float(di.dicke_ising_afm_spinodal_g(-0.2500001)), 0.0, atol=1e-3)
-        np.testing.assert_allclose(
-            float(di.dicke_ising_afm_spinodal_g(-0.30)),
-            math.sqrt(0.30 - 1.0 / (16.0 * 0.30)),
-            atol=1e-14,
+
+def test_mean_field_theory_of_the_dicke_model():
+    """Closed forms, the minimum over the photon field, and the solver without dressing agree."""
+    g, h = np.array([0.0, 0.3, 0.6, 0.8]), np.linspace(0.0, 2.5, 2501)
+    scales = dict(omega=1.3, eps=0.9)
+    with jax.enable_x64():
+        energy, photons, mz = di.dicke_mft_observables(g, **scales)
+        spin_energy = -np.sqrt(scales["eps"] ** 2 + 4 * h**2) / 2
+        _, _, e_curve, n_curve = di.gaussian_effective_energy_curve(h, spin_energy, g, omega=scales["omega"])
+        np.testing.assert_allclose(e_curve, energy, atol=1e-6)
+        np.testing.assert_allclose(n_curve, photons, atol=2e-3)
+
+        spins = di.exact_dicke_spin_solver(5)
+        for i in range(1, 4):
+            model = di.DickeIsingModel(5, g=g[i], **scales)
+            result = di.solve_dicke_ising_ngs(model, spins, dressed=False, x_tol=1e-7).checked()
+            found = result.objective / 5, result.aux["n_photons"] / 5, result.aux["mz"]
+            np.testing.assert_allclose(found, (energy[i], photons[i], mz[i]), atol=1e-6)
+
+
+@pytest.mark.parametrize(("n", "pbc", "J", "g"), [(4, True, -0.8, 0.95), (3, False, 0.3, 0.9)])
+def test_variational_state_in_fock_space(n, pbc, J, g):
+    r"""Energy and observables are averages in $U_\lambda |\delta, \xi\rangle |\phi\rangle$, also before convergence."""
+    omega, n_max = 1.2, 39
+    with jax.enable_x64():
+        model = di.DickeIsingModel(n, g=g, J=J, omega=omega, eps=0.8, pbc=pbc)
+        spin_solver = di.exact_dicke_ising_spin_solver(n, pbc=pbc)
+        result = di.solve_dicke_ising_ngs(model, spin_solver, di.DickeIsingNGS(0.2, 0.1, 0.4 * n), max_steps=1)
+        lam, xi, Sx, spin = result.value
+        assert min(abs(lam), abs(xi), abs(Sx)) > 0.02
+
+        shift = 2 * g / (np.sqrt(n) * omega)
+        spins, mode = fock.SpinFock(n), fock.BosonFock(1, n_max + 1)
+        photons = vqs.BosonGaussian(
+            jnp.array([-2 * (1 - lam) * shift * Sx, 0.0]), jnp.diag(jnp.exp(jnp.array([2 * xi, -2 * xi])))
         )
+        a = np.diag(np.sqrt(np.arange(1, n_max + 1)), 1)
+        flips = [np.kron(np.kron(np.eye(2**i), [[0, 1], [1, 0]]), np.eye(2 ** (n - 1 - i))) for i in range(n)]
+        U = expm(-lam * shift * np.kron(sum(flips) / 2, a.T - a))
+        psi = U @ np.kron(spin, fock.state_vector(photons, mode))
 
-        # gaussian_effective_energy_curve matches analytical Dicke MFT
-        hxs = jnp.linspace(0.0, 2.5, 2501)
-        es = -0.5 * jnp.sqrt(1.0 + 4.0 * hxs**2)
-        gs = jnp.array([0.0, 0.3, 0.5, 0.65, 0.8])
-        _, _, e_curve, n_curve = di.gaussian_effective_energy_curve(hxs, es, gs, omega=1.0)
-        e_ref, n_ref, _ = di.dicke_mft_observables(gs)
-        np.testing.assert_allclose(e_curve, e_ref, atol=1e-6)
-        np.testing.assert_allclose(n_curve, n_ref, atol=2e-3)
-
-
-@pytest.mark.parametrize("n_sites", [2, 4])
-@pytest.mark.parametrize("g", [0.25, 0.55, 0.80])
-def test_pure_dicke_ngs_vs_exact_fock_and_mft(n_sites, g):
-    """Verify exact Dicke Fock ED == symmetric-S ED, and E_exact <= E_NGS <= E_GS == E_MFT."""
-    with jax.enable_x64():
-        model = di.DickeIsingModel(n_sites=n_sites, g=g, J=0.0, omega=1.0, eps=1.0)
-        ex_sym = di.solve_dicke_exact(n_sites, g, n_max=36)
-        ex_full = di.solve_dicke_ising_fock_exact(model, n_max=36)
-
-        assert ex_sym.cutoff_tail < 1e-10
-        np.testing.assert_allclose(ex_sym.energy, ex_full.energy, atol=1e-11)
-        np.testing.assert_allclose(ex_sym.n_photons, ex_full.n_photons, atol=1e-10)
-        np.testing.assert_allclose(ex_sym.mz, ex_full.mz, atol=1e-10)
-
-        spin_sym = di.exact_dicke_spin_solver(n_sites)
-        res_gs = di.solve_dicke_ising_ngs(model, spin_sym, mode="gs", multi_start=True, tol=1e-12)
-        res_ngs = di.solve_dicke_ising_ngs(model, spin_sym, mode="ngs", multi_start=True, tol=1e-12)
-
-        # Strict variational hierarchy: E_exact <= E_NGS <= E_GS
-        assert ex_sym.energy <= res_ngs.objective + 1e-11
-        assert res_ngs.objective <= res_gs.objective + 1e-11
-
-        # GS matches analytical MFT on energy, photon density, and magnetization
-        e_mft, n_mft, mz_mft = di.dicke_mft_observables(g)
-        np.testing.assert_allclose(res_gs.aux["energy_per_spin"], float(e_mft), atol=1e-9)
-        np.testing.assert_allclose(res_gs.aux["n_per_spin"], float(n_mft), atol=1e-6)
-        np.testing.assert_allclose(res_gs.aux["mz"], float(mz_mft), atol=1e-6)
-
-
-def test_spin_solver_without_exchange_is_the_dicke_solver():
-    with jax.enable_x64():
-        m_j0 = di.DickeIsingModel(n_sites=4, g=0.75, J=0.0, omega=1.0, eps=1.0)
-        r_sym = di.solve_dicke_ising_ngs(
-            m_j0, di.exact_dicke_spin_solver(4), mode="ngs", multi_start=True, tol=1e-12
+        H = fock.compile_operator(model.to_operator_sum(), fock.ProductSpace((spins, mode)))
+        np.testing.assert_allclose(fock.expect(H, jnp.asarray(psi)), result.objective, rtol=1e-12)
+        probability = np.abs(psi.reshape(2**n, n_max + 1)) ** 2
+        sz, signs = np.asarray(spins.cartan_diag()), (-1.0) ** np.arange(n)
+        expected = (
+            probability.sum(axis=0) @ np.arange(n_max + 1),
+            probability.sum(axis=1) @ sz.sum(axis=1) / n,
+            probability.sum(axis=1) @ (2 * sz @ signs / n) ** 2,
         )
-        r_full = di.solve_dicke_ising_ngs(
-            m_j0, di.exact_dicke_ising_spin_solver(4, pbc=True), mode="ngs", multi_start=True, tol=1e-12
+        np.testing.assert_allclose([result.aux[name] for name in OBSERVABLES], expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("g", [0.3, 0.8])
+def test_collective_spin_of_the_dicke_model(g):
+    """For J = 0 a spin N/2 replaces N spins 1/2, in the exact and in the variational ground state."""
+    with jax.enable_x64():
+        model = di.DickeIsingModel(4, g=g, omega=1.1, eps=0.9)
+        exact = di.solve_dicke_exact(model, n_max=36)
+        all_spins = di.solve_dicke_ising_fock_exact(model, n_max=36)
+        assert exact.aux["cutoff_tail"] < 1e-10
+        np.testing.assert_allclose(exact.objective, all_spins.objective, atol=1e-11)
+        for name in ("n_photons", "mz"):
+            np.testing.assert_allclose(exact.aux[name], all_spins.aux[name], atol=1e-10)
+
+        one, many = (
+            di.solve_dicke_ising_ngs(model, solver, tol=1e-13, x_tol=1e-6).checked()
+            for solver in (di.exact_dicke_spin_solver(4), di.exact_dicke_ising_spin_solver(4))
         )
-        np.testing.assert_allclose(r_full.objective, r_sym.objective, atol=1e-11)
-        np.testing.assert_allclose(r_full.aux["n_photons"], r_sym.aux["n_photons"], atol=1e-10)
-        np.testing.assert_allclose(r_full.aux["mz"], r_sym.aux["mz"], atol=1e-10)
+        np.testing.assert_allclose(one.objective, many.objective, atol=1e-11)
+        for name in ("n_photons", "mz"):
+            np.testing.assert_allclose(one.aux[name], many.aux[name], atol=1e-8)
 
 
-def test_spin_solver_without_photons_is_a_classical_ising_ring():
-    """The ground state is polarized for J = 0.4 and a Neel state, with m_s^2 = 1, for J = -0.8."""
+@pytest.mark.parametrize(("J", "g"), [(0.0, 0.6), (0.4, 0.9), (-0.8, 0.85)])
+def test_dressing_lowers_the_energy_towards_the_exact_one(J, g):
     with jax.enable_x64():
-        for J, e_exp, mz_exp, ms2_exp in [
-            (0.4, -0.5 - 0.4, -0.5, 0.0),
-            (-0.8, -0.8, 0.0, 1.0),
-        ]:
-            m_g0 = di.DickeIsingModel(n_sites=4, g=0.0, J=J, omega=1.0, eps=1.0, pbc=True)
-            r_g0 = di.solve_dicke_ising_ngs(
-                m_g0, di.exact_dicke_ising_spin_solver(4, pbc=True), mode="ngs", tol=1e-12
-            )
-            np.testing.assert_allclose(r_g0.aux["energy_per_spin"], e_exp, atol=1e-12)
-            np.testing.assert_allclose(r_g0.aux["mz"], mz_exp, atol=1e-12)
-            np.testing.assert_allclose(r_g0.aux["ms2"], ms2_exp, atol=1e-12)
-
-
-def test_spin_solver_in_a_transverse_field_matches_free_fermions():
-    with jax.enable_x64():
-        chain = OpenIsingChain(L=6, J=0.7, h=0.45)
-        e_ising_exact = -float(jnp.sum(chain.singular_values()))
-        eff_tfim = di.EffectiveSpinParameters(
-            n_sites=6,
-            pbc=False,
-            hz=0.0,
-            hx=-0.45,
-            cxx=0.0,
-            Jzz=0.7,
-            Jyy=0.0,
-            E_const=0.0,
-            Delta_x=0.0,
-            alpha1=1.0,
-            alpha4=1.0,
-            lam=0.0,
-            xi=0.0,
+        model = di.DickeIsingModel(4, g=g, J=J)
+        spins = di.exact_dicke_ising_spin_solver(4)
+        exact = di.solve_dicke_ising_fock_exact(model, n_max=30)
+        assert exact.aux["cutoff_tail"] < 1e-9
+        dressed, undressed = (
+            di.solve_dicke_ising_ngs(model, spins, dressed=flag).checked().objective for flag in (True, False)
         )
-        mom_tfim = di.exact_dicke_ising_spin_solver(6, pbc=False)(eff_tfim, None)
-        np.testing.assert_allclose(mom_tfim.energy, e_ising_exact, atol=1e-12)
+        assert exact.objective < dressed < undressed
+        assert dressed - exact.objective < 0.5 * (undressed - exact.objective)
 
 
-def test_dicke_ising_variational_bounds():
-    """E_exact <= E_NGS <= E_GS on the ferromagnetic and the antiferromagnetic side."""
+@pytest.mark.parametrize(("J", "energy", "mz", "ms2"), [(0.4, -0.9, -0.5, 0.0), (-0.8, -0.8, 0.0, 1.0)])
+def test_decoupled_photons_leave_a_classical_ising_ring(J, energy, mz, ms2):
     with jax.enable_x64():
-        spin4 = di.exact_dicke_ising_spin_solver(4, pbc=True)
-        for J, g in [(0.4, 0.9), (-0.8, 0.85)]:
-            m = di.DickeIsingModel(n_sites=4, g=g, J=J, omega=1.0, eps=1.0, pbc=True)
-            ex = di.solve_dicke_ising_fock_exact(m, n_max=24)
-            r_gs = di.solve_dicke_ising_ngs(m, spin4, mode="gs", multi_start=True, tol=1e-11)
-            r_ngs = di.solve_dicke_ising_ngs(m, spin4, mode="ngs", multi_start=True, tol=1e-11)
-            assert ex.cutoff_tail < 1e-9
-            assert ex.energy <= r_ngs.objective + 1e-10
-            assert r_ngs.objective <= r_gs.objective + 1e-10
+        result = di.solve_dicke_ising_ngs(di.DickeIsingModel(4, g=0.0, J=J), di.exact_dicke_ising_spin_solver(4))
+        np.testing.assert_allclose(result.objective / 4, energy, atol=1e-12)
+        np.testing.assert_allclose([result.aux[name] for name in OBSERVABLES], [0.0, mz, ms2], atol=1e-12)
 
 
-def test_tn_dicke_ising_dmrg_matches_exact_fock_and_moments():
-    """Verify optional gaussianx.tn.dicke_ising MPOs, O(N chi^3) moments, NGS-DMRG, and Reference DMRG."""
+def test_start_state_with_many_photons():
+    """Its unnormalized weights alpha^2n / n! exceed the range of double precision."""
     pytest.importorskip("quimb")
-    from gaussianx.tn import dicke_ising as tn_di
+    from gaussianx import tn
 
+    for alpha, mean in ((-30.0, 900.0), (0.0, 0.0)):
+        start = tn.MPSTransfer.from_mps(tn.make_spin_boson_seed_mps(1, 1300, alpha=alpha))
+        np.testing.assert_allclose(start.local([[np.arange(1301.0), None]])[0, 0], mean, rtol=1e-12)
+
+
+def test_dmrg_agrees_with_exact_solvers():
+    pytest.importorskip("quimb")
+    from gaussianx.tn import dicke_ising as tn
+
+    sweeps = dict(max_bond=32, cutoffs=1e-13, tol=1e-12, max_sweeps=25)
     with jax.enable_x64():
-        # 1. Exact agreement of all 7 O(N chi^3) MPS moments vs exact 2^N spin ED (PBC & OBC, with Jyy != 0)
+        coefficients = {"Sz": 0.86, "Sx": -0.74, "Sx2": -0.24, "zz": 0.62, "yy": 0.18}
         for pbc in (True, False):
-            eff = di.EffectiveSpinParameters(
-                n_sites=6,
-                pbc=pbc,
-                hz=0.43,
-                hx=-0.37,
-                cxx=-0.12,
-                Jzz=-0.62,
-                Jyy=-0.18,
-                E_const=0.25,
-                Delta_x=0.3,
-                alpha1=0.86,
-                alpha4=0.55,
-                lam=0.35,
-                xi=0.1,
-            )
-            mom_ex = di.exact_dicke_ising_spin_solver(6, pbc=pbc)(eff, None)
-            dmrg_solver = tn_di.make_dicke_ising_dmrg_spin_solver(
-                6, pbc=pbc, max_bond=32, cutoff=1e-13, tol=1e-12, max_sweeps=25
-            )
-            mom_tn = dmrg_solver(eff, None)
-            np.testing.assert_allclose(mom_tn.energy, mom_ex.energy, atol=1e-10)
-            np.testing.assert_allclose(mom_tn.Sx, mom_ex.Sx, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.Sz, mom_ex.Sz, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.Sx2, mom_ex.Sx2, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.nn_zz, mom_ex.nn_zz, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.nn_yy, mom_ex.nn_yy, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.ms2_z, mom_ex.ms2_z, atol=1e-8)
-            np.testing.assert_allclose(mom_tn.ms2_y, mom_ex.ms2_y, atol=1e-8)
+            exact = di.exact_dicke_ising_spin_solver(6, pbc=pbc)(coefficients)
+            mps = tn.make_dicke_ising_dmrg_spin_solver(6, pbc=pbc, **sweeps)(coefficients).checked()
+            np.testing.assert_allclose(mps.objective, exact.objective, atol=1e-10)
+            for name, value in exact.aux.items():
+                np.testing.assert_allclose(mps.aux[name], value, atol=1e-8, err_msg=name)
 
-        # 2. Full NGS-DMRG vs exact-spin NGS on N=6 AFM Dicke-Ising
-        m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
-        r_ex_ngs = di.solve_dicke_ising_ngs(
-            m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", multi_start=True, tol=1e-11
+        chain = OpenIsingChain(L=8, J=0.65, h=0.55)
+        fermions = -float(jnp.sum(chain.singular_values()))
+        ising = tn.solve_ising_mixed_field_dmrg(8, 0.65, 0.55, eps=0.0, pbc=False, **sweeps).checked()
+        np.testing.assert_allclose(ising.objective, fermions, atol=1e-10)
+
+        for J, g, kind in ((-0.8, 0.85, "afm"), (0.4, 0.9, "sx_plus")):
+            model = di.DickeIsingModel(4, g=g, J=J)
+            exact = di.solve_dicke_ising_fock_exact(model, n_max=30)
+            start = tn.make_spin_boson_seed_mps(4, 30, kind, alpha=-1.5)
+            mps = tn.solve_dicke_ising_reference_dmrg(model, n_max=30, p0=start, **sweeps).checked()
+            np.testing.assert_allclose(mps.objective, exact.objective, atol=1e-10)
+            for name, value in exact.aux.items():
+                np.testing.assert_allclose(mps.aux[name], value, atol=1e-8, err_msg=name)
+
+        model = di.DickeIsingModel(6, g=0.85, J=-0.8)
+        exact, mps = (
+            di.solve_dicke_ising_ngs(model, solver, tol=1e-12, x_tol=1e-6).checked()
+            for solver in (di.exact_dicke_ising_spin_solver(6), tn.make_dicke_ising_dmrg_spin_solver(6, **sweeps))
         )
-        r_tn_ngs = di.solve_dicke_ising_ngs(
-            m6,
-            tn_di.make_dicke_ising_dmrg_spin_solver(6, pbc=True, max_bond=32, cutoff=1e-12, tol=1e-11),
-            mode="ngs",
-            multi_start=True,
-            tol=1e-11,
-        )
-        np.testing.assert_allclose(r_tn_ngs.objective, r_ex_ngs.objective, atol=1e-9)
-        np.testing.assert_allclose(r_tn_ngs.aux["n_photons"], r_ex_ngs.aux["n_photons"], atol=1e-7)
-        np.testing.assert_allclose(r_tn_ngs.aux["ms2"], r_ex_ngs.aux["ms2"], atol=1e-7)
+        np.testing.assert_allclose(mps.objective, exact.objective, atol=1e-9)
+        for name in OBSERVABLES:
+            np.testing.assert_allclose(mps.aux[name], exact.aux[name], atol=1e-7, err_msg=name)
+        assert mps.aux["spins_converged"]
 
-        # 3. Reference spin-boson DMRG matches exact Fock ED on N=4 across FM and AFM
-        for J, g in [(-0.8, 0.85), (0.4, 0.9)]:
-            m4 = di.DickeIsingModel(n_sites=4, g=g, J=J, omega=1.0, eps=1.0, pbc=True)
-            ex4 = di.solve_dicke_ising_fock_exact(m4, n_max=30)
-            ref4 = tn_di.solve_dicke_ising_reference_dmrg(
-                4, g=g, J=J, n_max=30, pbc=True, max_bond=64, cutoff=1e-12, tol=1e-11, max_sweeps=25
-            )
-            np.testing.assert_allclose(ref4.energy, ex4.energy, atol=1e-10)
-            np.testing.assert_allclose(ref4.n_photons, ex4.n_photons, atol=1e-8)
-            np.testing.assert_allclose(ref4.mz, ex4.mz, atol=1e-8)
-            np.testing.assert_allclose(ref4.ms2, ex4.ms2, atol=1e-8)
-
-        # 4. Mixed-field Ising DMRG matches OpenIsingChain (OBC, eps=0)
-        chain8 = OpenIsingChain(L=8, J=0.65, h=0.55)
-        e_open = -float(jnp.sum(chain8.singular_values()))
-        mf8 = tn_di.solve_ising_mixed_field_dmrg(8, J=0.65, h_x=0.55, eps=0.0, pbc=False, max_bond=32)
-        np.testing.assert_allclose(mf8.energy, e_open, atol=1e-10)
-
-
-def test_tn_dicke_ising_dmrg_reports_convergence():
-    """DMRG solves report whether they converged before the sweep cap, and NGS collects the flags."""
-    pytest.importorskip("quimb")
-    from gaussianx.tn import dicke_ising as tn_di
-
-    with jax.enable_x64():
-        kw = dict(g=0.85, J=-0.8, n_max=20, pbc=True, max_bond=32, cutoff=1e-12, min_sweeps=2)
-        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=1e-10, max_sweeps=30, **kw).converged is True
-        # A tolerance below rounding cannot be met, so the solve stops at its cap.
-        assert tn_di.solve_dicke_ising_reference_dmrg(4, tol=0.0, max_sweeps=4, **kw).converged is False
-
-        m6 = di.DickeIsingModel(n_sites=6, g=0.85, J=-0.8, omega=1.0, eps=1.0, pbc=True)
-        solver = tn_di.make_dicke_ising_dmrg_spin_solver(6, max_bond=32, cutoff=1e-12, tol=1e-11, max_sweeps=30, min_sweeps=2)
-        res = di.solve_dicke_ising_ngs(m6, solver, mode="ngs", tol=1e-10)
-        assert res.converged and res.aux["spin_solves_converged"] is True and res.aux["boson_solves_converged"] is True
-        res = di.solve_dicke_ising_ngs(m6, di.exact_dicke_ising_spin_solver(6, pbc=True), mode="ngs", tol=1e-10)
-        assert res.aux["spin_solves_converged"] is None
+        # No sweep meets a tolerance of zero.
+        spins = tn.make_dicke_ising_dmrg_spin_solver(6, **sweeps | dict(tol=0.0, max_sweeps=4))
+        assert not di.solve_dicke_ising_ngs(model, spins).aux["spins_converged"]

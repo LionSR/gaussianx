@@ -24,6 +24,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from ._closed_regions import plan_fronts, slog_fronts
+
 __all__ = ["GaussianNetwork", "square_lattice_network"]
 
 
@@ -146,7 +148,12 @@ class GaussianNetwork:
     delay
         Largest number of modes that a region may pass on to its parent beyond its
         open bonds. An amplitude that needs more is set to zero, which is a
-        deterministic change of the state, so energies remain variational.
+        deterministic change of the state, so energies remain variational. With
+        `delay=1` every region pairs all but at most one of its closed modes, which is
+        several times faster on a GPU. An amplitude then vanishes only if some region
+        would leave two or more unpaired, up to rounding. Structured matrices can lose most
+        amplitudes in this way, for example if they conserve the particle number or do not
+        couple the two spins; use a larger delay for them. `threshold` is not used.
     threshold
         Smallest accepted ratio of a pivot to the largest entry of its row.
     """
@@ -186,6 +193,7 @@ class GaussianNetwork:
         rank = np.empty(n_sites, int)
         rank[sequence] = np.arange(n_sites)
         self._labels = rank[:, None] * m + np.arange(m)
+        self._closed = plan_fronts(nodes, n_physical, n_virtual, partner, sign) if delay == 1 else None
 
         # `slots` holds the open bonds of a region, followed by -1 for every delay slot.
         slots, place = {}, {}
@@ -257,17 +265,29 @@ class GaussianNetwork:
 
     @partial(jax.jit, static_argnums=0)
     def slog_amplitude(self, Z: Array, n: Array) -> tuple[Array, Array]:
-        r"""Return the phase and $\log|\langle n|\psi\rangle|$ of one configuration.
+        r"""Return the phase and $\log|\langle n|\psi\rangle|$ of configurations.
 
-        `Z` has shape `(n_sites, m, m)` with $m$ the number of modes per site, and only
-        its antisymmetric part enters; `n` has shape `(n_sites, n_physical)`. Use
-        `jax.vmap` for a batch.
+        `Z` has shape `(..., n_sites, m, m)` with $m$ the number of modes per site, and
+        only its antisymmetric part enters; `n` has shape `(..., n_sites, n_physical)`.
         """
-        Z = (Z - Z.swapaxes(-1, -2)) / 2
-        n = jnp.asarray(n).astype(bool).reshape(self.n_sites, self.n_physical)
+        n = jnp.asarray(n).astype(bool)
+        batch = jnp.broadcast_shapes(Z.shape[:-3], n.shape[:-2])
+        Z = jnp.broadcast_to((Z - Z.swapaxes(-1, -2)) / 2, batch + Z.shape[-3:]).reshape(-1, *Z.shape[-3:])
+        n = jnp.broadcast_to(n, batch + n.shape[-2:]).reshape(-1, *n.shape[-2:])
+        phase, logabs = jax.vmap(self._one)(Z, n) if self._closed is None else slog_fronts(self._closed, Z, n)
+        bits = n.reshape(len(n), -1).astype(jnp.int32)
+        odd = bits @ self._crossings + self._virtual_sign
+        if self._inversions is not None:
+            odd += jnp.sum(bits @ jnp.asarray(self._inversions, jnp.int32) * bits, axis=1)
+        phase = jnp.where(odd % 2 == 1, -phase, phase)
+        logabs = logabs - 0.5 * self.n_bonds * jnp.log(jnp.asarray(2, Z.real.dtype))
+        return phase.reshape(batch), logabs.reshape(batch)
+
+    def _one(self, Z: Array, n: Array) -> tuple[Array, Array]:
+        """Eliminate one configuration with delays, up to the sign of the order of the tree."""
         active = jnp.asarray(self.active).at[:, : self.n_physical].set(n)
         labels = jnp.asarray(self._labels)
-        phase, logabs = jnp.ones((), Z.dtype), -0.5 * self.n_bonds * jnp.log(jnp.asarray(2, Z.real.dtype))
+        phase, logabs = jnp.ones((), Z.dtype), jnp.zeros((), Z.real.dtype)
         valid, done = jnp.asarray(True), []
         for front in self.fronts:
             left, right = front.members
@@ -293,11 +313,6 @@ class GaussianNetwork:
             done.append((M, label, live))
             phase, logabs = phase * jnp.prod(f), logabs + jnp.sum(l)
             valid &= jnp.all(fits)
-        bits = n.reshape(-1).astype(jnp.int32)
-        odd = bits @ self._crossings
-        if self._inversions is not None:
-            odd += bits @ (jnp.asarray(self._inversions, jnp.int32) @ bits)
-        phase = jnp.where((odd + self._virtual_sign) % 2 == 1, -phase, phase)
         return phase, jnp.where(valid, logabs, -jnp.inf)
 
 

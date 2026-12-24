@@ -29,7 +29,7 @@ vmc = ["lrux>=0.2.2"]
 tn = ["quimb>=1.10", "cotengra>=0.7", "threadpoolctl>=3.5"]
 # NetKet imports flax.nnx, which needs a private name of JAX that 0.12.2 removed (flax 0.12.12).
 ed = ["netket>=3.16", "jax!=0.12.2"]
-quspin = ["gaussianx[ed]", "quspin>=1.0"]
+quspin = ["gaussianx[ed]", "quspin>=1.0", "threadpoolctl>=3.5"]
 figures = ["matplotlib>=3.9"]
 digitize = ["gaussianx[figures]", "pdfplumber>=0.11"]
 arrays = ["xarray>=2025.1", "netCDF4>=1.7"]

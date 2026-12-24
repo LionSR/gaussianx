@@ -1,5 +1,7 @@
 r"""Exact levels by symmetry blocks against dense matrices of the Fock engine."""
 
+import copy
+
 import jax
 import numpy as np
 import pytest
@@ -111,6 +113,28 @@ def test_arpack_finds_every_state_of_a_degenerate_level(monkeypatch):
     ground, _ = levels.solve_problem(problem)
     np.testing.assert_allclose(ground["energy"], -6, atol=1e-10)
     assert ground["multiplicity"] == 324
+
+
+def test_finite_temperature_lanczos_agrees_within_its_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(levels, "DENSE_GROUND", 20)  # sample the larger blocks, of up to 38 states
+    problem = thermal(ref.Hubbard(U=5), Lattice.tilted((2, 1), (-1, 3)), Sector(n_dn=3, n_up=4))
+    exact, sampled = ed.exact(problem, root=tmp_path), ed.ftlm(problem, vectors=20, root=tmp_path)
+    np.testing.assert_allclose(sampled.arrays["multiplicity"].sum(), problem.dimension)
+    np.testing.assert_allclose(sampled.energy, exact.energy, atol=1e-10)
+
+    beta = np.array([0.0, 0.3, 1.0, 3.0])
+    for a, b in ((exact.thermal(beta), sampled.thermal(beta)), (exact.renyi2(beta[1:]), sampled.renyi2(beta[1:]))):
+        for name in ("energy", "entropy", "renyi2", "double_occupancy", "szsz", "one_body"):
+            deviation, error = b[name] - a[name], b[f"{name}_err"]
+            assert np.all(np.abs(deviation) < 4 * error + 1e-10), name
+            assert error.max() < 0.03 * np.abs(a[name]).max(), name
+    a, b = (ref.lookup(copy.replace(problem, target="ground"), method, root=tmp_path) for method in ("ed", "ftlm"))
+    assert b.degeneracy == a.degeneracy and "sample" not in b.arrays
+    np.testing.assert_allclose(b.arrays["szsz"], a.arrays["szsz"], atol=1e-8)
+    small = copy.replace(problem, sector=Sector(n_dn=0, n_up=1))
+    assert ed.ftlm(small, root=tmp_path).thermal(1.0)["energy_err"] == 0  # its blocks are diagonalized in full
+    with pytest.raises(ValueError, match="stored with 10 random vectors"):
+        ed.ftlm(copy.replace(problem, sector=Sector()), vectors=20, root=tmp_path)
 
 
 def test_stored_levels_answer_smaller_questions(tmp_path, monkeypatch):

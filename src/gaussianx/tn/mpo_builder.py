@@ -26,7 +26,7 @@ from ..operator.coupled import DensityPhonon
 from ..operator.hubbard import Hubbard
 from ..operator.quadratic import Harmonic
 from ..operator.spin import SpinHamiltonian
-from ..operator.terms import OperatorSum, OperatorWord, to_operator_sum
+from ..operator.terms import OperatorWord, to_operator_sum
 from ..vqs.exact_sector import ExactKet, SpinSectorSpace
 from ..vqs.matter_backend import EffectiveHubbardHamiltonian
 from .sites import (
@@ -417,22 +417,28 @@ def _is_complex_val(val: Any) -> bool:
     return bool(np.iscomplexobj(arr) and float(np.max(np.abs(np.imag(arr)))) > 1e-15)
 
 
+Term = tuple[int, Any, np.ndarray]  # (site, coefficient, matrix)
+
+
 class _FSMBuilder:
     r"""Generic finite-state-automaton MPO builder emitting `quimb.tensor.MatrixProductOperator`.
 
     A channel is one bond state. Operators $L_i$ open it, operators $R_j$ close it, and it adds
     $\sum_{i < j} L_i S_{i+1} \cdots S_{j-1} R_j$, where $S$ is the identity or the fermion parity.
+
+    `sites` are in physical order. `order[p]` is the physical site at position `p` of the chain and
+    `position[i]` the position of physical site `i`. `self.sites` and all methods refer to positions.
     """
 
-    def __init__(self, sites: Sequence[LocalSite]) -> None:
-        self.sites: tuple[LocalSite, ...] = tuple(sites)
+    def __init__(self, sites: Sequence[LocalSite], order: Sequence[int] | None = None) -> None:
+        self.order: tuple[int, ...] = normalize_site_order(len(sites), order)
+        self.sites: tuple[LocalSite, ...] = tuple(sites[i] for i in self.order)
+        self.position: tuple[int, ...] = _inverse_order(self.order)
         self.N: int = len(self.sites)
         self.use_complex: bool = False
         self.local_terms: list[list[tuple[Any, np.ndarray]]] = [[] for _ in range(self.N)]
-        # Channel key -> (whether S is the parity, openings, closings), both as (site, coeff, op)
-        self.channels: dict[
-            Any, tuple[bool, list[tuple[int, Any, np.ndarray]], list[tuple[int, Any, np.ndarray]]]
-        ] = {}
+        # Channel key -> (whether S is the parity, openings, closings)
+        self.channels: dict[Any, tuple[bool, list[Term], list[Term]]] = {}
         self.extra_mpos: list[Any] = []
         self._ops: dict[tuple[int, str], np.ndarray] = {}
 
@@ -441,6 +447,10 @@ class _FSMBuilder:
         if (k, name) not in self._ops:
             (self._ops[k, name],) = _site_ops(self.sites[k], name)
         return self._ops[k, name]
+
+    def positions(self, selected: Callable[[LocalSite], bool]) -> list[int]:
+        """Positions of the selected sites, in physical order."""
+        return [p for p in self.position if selected(self.sites[p])]
 
     def _register_val(self, val: Any) -> None:
         if _is_complex_val(val):
@@ -493,10 +503,24 @@ class _FSMBuilder:
         _, _, closings = self.channels.setdefault(key, (fermionic_string, [(a, 1.0, op_a)], []))
         closings.append((b, coeff, op_b))
 
-    def _add_all_pairs(self, strength: float, terms: list[tuple[int, float, np.ndarray]]) -> None:
-        r"""Add $\lambda \sum_{i < j} w_i O_i w_j O_j$ for the `terms` `(i, w_i, O_i)` through one channel."""
-        closings = [(k, strength * weight, op) for k, weight, op in terms]
-        self.channels[len(self.channels)] = (False, terms, closings)
+    def add_all_pairs(self, coeff: Any, left: Sequence[Term], right: Sequence[Term]) -> None:
+        r"""Add $c \sum_{i < j} l_i L_i r_j R_j$ for the terms `(i, l_i, L_i)` and `(j, r_j, R_j)` through one channel."""
+        if not (left and right and _is_nonzero(coeff)):
+            return
+        closings = [(k, coeff * weight, op) for k, weight, op in right]
+        for _, *values in (*left, *closings):
+            for value in values:
+                self._register_val(value)
+        self.channels[len(self.channels)] = (False, list(left), closings)
+
+    def add_product_of_sums(self, coeff: Any, left: Sequence[Term], right: Sequence[Term]) -> None:
+        r"""Add $c \sum_i l_i L_i \sum_j r_j R_j$ for the terms `(i, l_i, L_i)` and `(j, r_j, R_j)`."""
+        for p, a, L in left:
+            for q, b, R in right:
+                if p == q:
+                    self.add_local(p, coeff * a * b, L @ R)
+        self.add_all_pairs(coeff, left, right)
+        self.add_all_pairs(coeff, right, left)
 
     def add_product(self, coeff: Any, factors: Sequence[tuple[int, np.ndarray]]) -> None:
         """Add `coeff` times an ordered product of `(site, matrix)` factors as a bond-1 MPO."""
@@ -525,7 +549,6 @@ class _FSMBuilder:
         V = np.asarray(V, dtype=np.float64)
         V = 0.5 * (V + V.T)
         for p, op, v in zip(positions, ops, np.diag(V), strict=True):
-            self._register_val(op)
             self.add_local(p, 0.5 * v, op @ op)
 
         # The eigenvectors include the diagonal of V, which keeps the rank of a low-rank V.
@@ -535,8 +558,8 @@ class _FSMBuilder:
         strengths, modes = np.linalg.eigh(V)
         for strength, mode in zip(strengths, modes.T, strict=True):
             if abs(strength) > 1e-14 * max(1.0, largest):
-                weights = zip(positions, mode, ops, strict=True)
-                self._add_all_pairs(strength, [term for term in weights if abs(term[1]) > 1e-14])
+                terms = [t for t in zip(positions, mode, ops, strict=True) if abs(t[1]) > 1e-14]
+                self.add_all_pairs(strength, terms, terms)
 
     def add_penalty(
         self,
@@ -564,7 +587,8 @@ class _FSMBuilder:
         self.add_constant(lam * (t0 * t0))
         for k, op_k in active:
             self.add_local(k, lam, op_k @ op_k - (2.0 * t0) * op_k)
-        self._add_all_pairs(2.0 * lam, [(k, 1.0, op_k) for k, op_k in active])
+        terms = [(k, 1.0, op_k) for k, op_k in active]
+        self.add_all_pairs(2.0 * lam, terms, terms)
 
     def assemble(self, *, cutoff: float = 1e-12, max_bond: int | None = None) -> Any:
         """Return the MPO, compressed unless `cutoff` is zero and `max_bond` is not given."""
@@ -672,10 +696,10 @@ def _effective_hubbard_builder(
     N = H_eff.n_sites
     if N < 2:
         raise ValueError(f"The MPO of an EffectiveHubbardHamiltonian requires n_sites >= 2, got {N}.")
-    chain = np.asarray(normalize_site_order(N, site_order))
+    builder = _FSMBuilder([SpinfulFermionSite()] * N, site_order)
+    chain = np.asarray(builder.order)
     pairs = np.ix_(chain, chain)
     t = np.asarray(H_eff.t_mat)[pairs]
-    builder = _FSMBuilder([SpinfulFermionSite()] * N)
 
     if not hopping_only:
         n_tot, n_dbl = _SPINFUL_OPS["n_tot"], _SPINFUL_OPS["n_dbl"]
@@ -760,26 +784,33 @@ def _add_fermion_bilinear(
                 )
 
 
-def _add_operator_word(
-    builder: _FSMBuilder,
-    word: OperatorWord,
-    physical_sites: Sequence[LocalSite],
-    inv_order: tuple[int, ...],
-    scale: Any = 1.0,
-) -> None:
-    """Compile a single `OperatorWord` into `_FSMBuilder`."""
+def _add_operator(builder: _FSMBuilder, op: Any, scale: Any = 1.0) -> None:
+    """Add `scale` times an `OperatorSum`, or times anything that converts to one."""
+    op = to_operator_sum(op)
+    builder.add_constant(np.asarray(op.constant) * scale)
+    for word in op.terms:
+        _add_operator_word(builder, word, scale)
+
+
+def _single_site_terms(builder: _FSMBuilder, op: Any) -> list[Term]:
+    """The terms of `op`, a sum over single sites, on the chain of `builder`."""
+    part = _FSMBuilder([builder.sites[p] for p in builder.position], builder.order)
+    _add_operator(part, op)
+    if part.channels or part.extra_mpos:
+        raise ValueError("build_mpo needs factors of a product word that are sums over single sites.")
+    return [(p, coeff, matrix) for p, terms in enumerate(part.local_terms) for coeff, matrix in terms]
+
+
+def _add_operator_word(builder: _FSMBuilder, word: OperatorWord, scale: Any = 1.0) -> None:
+    """Add `scale` times a single `OperatorWord`."""
     kind = word.kind
     if word.twist is not None:
         raise ValueError(f"Twisted OperatorWord ({kind!r}) is not supported by build_mpo.")
     coeff = np.asarray(word.coeff) * np.asarray(scale)
 
-    def positions(selected: Callable[[LocalSite], bool]) -> list[int]:
-        """Positions in the MPS of the selected sites, in physical order."""
-        return [inv_order[i] for i, site in enumerate(physical_sites) if selected(site)]
-
-    bosons = positions(lambda site: site.kind == "boson")
-    fermions = positions(lambda site: site.fermionic)
-    spinful = positions(lambda site: site.kind == "spinful_fermion")
+    bosons = builder.positions(lambda site: site.kind == "boson")
+    fermions = builder.positions(lambda site: site.fermionic)
+    spinful = builder.positions(lambda site: site.kind == "spinful_fermion")
 
     def require(*shape: int) -> None:
         if coeff.shape != shape:
@@ -798,11 +829,16 @@ def _add_operator_word(
         return [(p, builder.op(p, name)) for name in names for p in fermions]
 
     if kind == "factor":
-        inner = word.aux["word"]
-        if isinstance(inner, OperatorSum):
-            builder.add_constant(coeff * np.asarray(inner.constant))
-        for sub in inner.terms if isinstance(inner, OperatorSum) else (inner,):
-            _add_operator_word(builder, sub, physical_sites, inv_order, scale=coeff)
+        _add_operator(builder, word.aux["word"], coeff)
+
+    elif kind == "product":
+        factors = [factor for factor in word.aux if factor is not None]
+        if len(factors) == 1:
+            _add_operator(builder, factors[0], coeff)
+        elif len(factors) == 2:
+            builder.add_product_of_sums(coeff, *(_single_site_terms(builder, f) for f in factors))
+        else:
+            raise ValueError(f"build_mpo supports product words of one or two factors, got {len(factors)}.")
 
     elif kind == "constant":
         builder.add_constant(coeff)
@@ -899,13 +935,9 @@ def _add_operator_word(
                 builder.add_pair(p, q, G, builder.op(p, "x"), density)
 
     elif kind == "local_product":
+        spins = builder.positions(lambda site: site.kind == "spin")
         for c, row, matrices in zip(coeff, np.asarray(word.sites), np.asarray(word.ops), strict=True):
-            # Sites of different dimension share one array: each matrix is cut to its site.
-            factors = []
-            for site, matrix in zip(row, matrices, strict=True):
-                p = inv_order[int(site)]
-                d = builder.sites[p].dim
-                factors.append((p, matrix[:d, :d]))
+            factors = [(spins[i], matrix) for i, matrix in zip(row, matrices, strict=True)]
             if len(factors) == 1:
                 builder.add_local(factors[0][0], c, factors[0][1])
             elif len(factors) == 2:
@@ -937,7 +969,11 @@ def build_mpo(
     - `BoseHubbard`, `Harmonic`, `BosePolaronRecoil` (`BosonSite`)
     - `SpinHamiltonian` (`SpinSite`)
     - `DensityPhonon` (heterogeneous fermion + boson chains in any site layout)
-    - `OperatorSum` / `OperatorWord` across fermionic, bosonic, spin, and coupled sectors
+    - `OperatorSum` / `OperatorWord` across fermionic, bosonic, spin, and coupled sectors, and any
+      Hamiltonian with `to_operator_sum`, such as `SpinBosonSystem`
+
+    A word numbers the sites of its own kind in physical order, as `gaussianx.fock` does, so one
+    `OperatorSum` serves every layout of a chain of fermions, bosons and spins.
 
     Parameters
     ----------
@@ -955,70 +991,61 @@ def build_mpo(
     penalty_terms : Sequence of `(op_name, target, strength)` or `(op_name, target, strength, site_indices)`, optional
         Optional quadratic conservation penalties $\Lambda (\sum_k O_k - N_0)^2$.
     """
-    physical_sites = tuple(sites)
-    N = len(physical_sites)
-    if N < 1:
+    sites = tuple(sites)
+    if not sites:
         raise ValueError("build_mpo requires at least one LocalSite.")
-    order = normalize_site_order(N, site_order)
-    inv_order = _inverse_order(order)
-    sites_mps = tuple(physical_sites[p] for p in order)
+    builder = _FSMBuilder(sites, site_order)
 
     if isinstance(op, EffectiveHubbardHamiltonian):
-        if not all(isinstance(s, SpinfulFermionSite) for s in sites_mps):
+        if not all(isinstance(s, SpinfulFermionSite) for s in sites):
             raise TypeError("EffectiveHubbardHamiltonian requires SpinfulFermionSite sites.")
-        builder = _effective_hubbard_builder(op, order)
+        builder = _effective_hubbard_builder(op, site_order)
 
     elif isinstance(op, SpinHamiltonian):
-        if not all(isinstance(s, SpinSite) for s in sites_mps):
+        if not all(isinstance(s, SpinSite) for s in sites):
             raise TypeError("SpinHamiltonian requires all sites to be SpinSite.")
-        if len(op.h) != N:
-            raise ValueError(f"SpinHamiltonian has {len(op.h)} sites, but {N} were given.")
-        builder = _FSMBuilder(sites_mps)
-        chain = np.asarray(order)
+        if len(op.h) != len(sites):
+            raise ValueError(f"SpinHamiltonian has {len(op.h)} sites, but {len(sites)} were given.")
+        chain = np.asarray(builder.order)
         J = np.asarray(op.J)[np.ix_(chain, chain)]
-        J = 0.5 * (J + J.transpose(1, 0, 3, 2))
-        h = np.asarray(op.h)[chain]
+        # The matrices are S^x, Im S^y and S^z, with S^y = i Im S^y, so a real Hamiltonian has a real MPO.
+        phase = np.array([1.0, 1j, 1.0])
+        J = 0.5 * (J + J.transpose(1, 0, 3, 2)) * phase[:, None] * phase
+        h = np.asarray(op.h)[chain] * phase
         spins = []
-        for k, site in enumerate(sites_mps):
+        for k, site in enumerate(builder.sites):
             factor = (2.0 if op.pauli else 1.0) / (2.0 if site.pauli else 1.0)
-            spins.append([factor * builder.op(k, name) for name in ("Sx", "Sy", "Sz")])
-        for i in range(N):
-            for a in range(3):
-                builder.add_local(i, -h[i, a], spins[i][a])
-            for j in range(i + 1, N):
-                for a, b in np.ndindex(3, 3):
-                    builder.add_pair(i, j, -J[i, j, a, b], spins[i][a], spins[j][b])
+            matrices = (builder.op(k, "Sx"), builder.op(k, "Sy").imag, builder.op(k, "Sz"))
+            spins.append([factor * matrix for matrix in matrices])
+        for i, a in np.argwhere(h):
+            builder.add_local(i, -h[i, a], spins[i][a])
+        for i, j, a, b in np.argwhere(J):
+            if i < j:
+                builder.add_pair(i, j, -J[i, j, a, b], spins[i][a], spins[j][b])
 
     else:
         if isinstance(op, Hubbard):
-            if not all(isinstance(s, SpinfulFermionSite) for s in sites_mps):
+            if not all(isinstance(s, SpinfulFermionSite) for s in sites):
                 raise TypeError("Hubbard requires SpinfulFermionSite sites.")
         elif isinstance(op, (BoseHubbard, Harmonic, BosePolaronRecoil)):
-            if not all(isinstance(s, BosonSite) for s in sites_mps):
+            if not all(isinstance(s, BosonSite) for s in sites):
                 raise TypeError(f"{type(op).__name__} requires all sites to be BosonSite.")
         elif isinstance(op, DensityPhonon):
-            has_b = any(s.kind == "boson" for s in physical_sites)
-            has_f = any(s.fermionic for s in physical_sites)
+            has_b = any(s.kind == "boson" for s in sites)
+            has_f = any(s.fermionic for s in sites)
             if not has_b or not has_f:
                 raise TypeError(
                     "DensityPhonon requires both fermionic and bosonic LocalSite entries."
                 )
 
-        if not (isinstance(op, (OperatorSum, OperatorWord)) or hasattr(op, "to_operator_sum")):
-            raise TypeError(f"Unsupported operator type {type(op).__name__} in build_mpo.")
-
         with jax.enable_x64():
-            op_sum = to_operator_sum(op)
-        builder = _FSMBuilder(sites_mps)
-        builder.add_constant(op_sum.constant)
-        for term in op_sum.terms:
-            _add_operator_word(builder, term, physical_sites, inv_order)
+            _add_operator(builder, op)
 
     for term in penalty_terms or ():
         if len(term) not in (3, 4):
             raise ValueError(f"Invalid penalty term tuple {term!r}.")
         name, target, strength, *sites_of_term = term
-        positions = [inv_order[int(i)] for i in sites_of_term[0]] if sites_of_term else None
+        positions = [builder.position[int(i)] for i in sites_of_term[0]] if sites_of_term else None
         builder.add_penalty(name, target, strength, site_indices=positions)
 
     return builder.assemble(cutoff=mpo_cutoff, max_bond=max_bond)
