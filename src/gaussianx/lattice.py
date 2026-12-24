@@ -1340,18 +1340,18 @@ def two_lead_hopping(
     return h
 
 
-def square_disk_cover(radius: int, *, subdivisions: int = 32) -> Iterator[np.ndarray]:
+def square_disk_cover(radius: float, *, subdivisions: int = 32) -> Iterator[np.ndarray]:
     r"""Cover the square-lattice windows cut out by a disk with unknown centre.
 
-    Every open or closed disk of the given positive integer radius has a
-    representative, up to translation, reflection and interchange of axes.
+    Every open or closed disk of the given radius has a representative, up
+    to translation, reflection and interchange of axes.
     The cover can include additional subsets. Thus a uniform bound on the
     cover holds for every centre, while its extrema need not be attained.
 
     Parameters
     ----------
-    radius : int
-        Disk radius in lattice units.
+    radius : float
+        Disk radius in lattice units, a positive multiple of 1/2.
     subdivisions : int
         Split each side of the half-unit square into this many parts.
         Larger values reduce the number of ambiguous sites in a box.
@@ -1371,29 +1371,31 @@ def square_disk_cover(radius: int, *, subdivisions: int = 32) -> Iterator[np.nda
     threshold. All comparisons use integer coordinates. The origin is
     treated separately to avoid an artificial multiplicity of ties.
     """
-    if not all(isinstance(v, (int, np.integer)) and v > 0 for v in (radius, subdivisions)):
-        raise ValueError("Provide positive integer radius and subdivisions.")
-    r, n = int(radius), int(subdivisions)
+    if not all(v == int(v) and v > 0 for v in (2 * radius, subdivisions)):
+        raise ValueError("Provide a positive multiple of 1/2 and a positive number of subdivisions.")
+    diameter, n = int(2 * radius), int(subdivisions)
+    r = (diameter + 1) // 2
     if 8 * n**2 * (r + 1)**2 > np.iinfo(np.int64).max:
         raise ValueError("The scaled squared distances must fit in int64.")
     sites = np.mgrid[-r : r + 1, -r : r + 1].reshape(2, -1).T.astype(np.int64)
-    squared = (sites**2).sum(axis=1)
-    boundary = squared == r**2
+    squared = 4 * (sites**2).sum(axis=1)
+    boundary = squared == diameter**2
     # For |p| = r and x > 0, inclusion is decided by
     # 2 p · (x,y) - x² - y². Test p · (1,t) at t = 0 and 1.
     inside = boundary & (sites[:, 0] >= 1) & (sites.sum(axis=1) >= 1)
     outside = boundary & (sites[:, 0] <= 0) & (sites.sum(axis=1) <= 0)
     seen = set()
-    for mask in (squared < r**2, squared <= r**2):
-        seen.add(mask.tobytes())
-        yield sites[mask]
+    for mask in (squared < diameter**2, squared <= diameter**2):
+        if mask.tobytes() not in seen:
+            seen.add(mask.tobytes())
+            yield sites[mask]
     for i in range(n):
         for j in range(i + 1):
             p = 2 * n * sites - np.array([i, j])
             nearest = ((p - (sites > 0)) ** 2).sum(axis=1)
             furthest = ((p - (sites <= 0)) ** 2).sum(axis=1)
-            mask = (furthest < (2 * n * r) ** 2) | inside
-            possible = (nearest <= (2 * n * r) ** 2) & ~outside
+            mask = (furthest < (n * diameter) ** 2) | inside
+            possible = (nearest <= (n * diameter) ** 2) & ~outside
             unknown = np.flatnonzero(possible & ~mask)
             for selection in _itertools_product((False, True), repeat=len(unknown)):
                 mask[unknown] = selection

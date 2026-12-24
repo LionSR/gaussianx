@@ -598,6 +598,106 @@ class ChargeShells(NamedTuple):
         return values if transition else tuple(x.real for x in values)
 
 
+class ChargedBonds(NamedTuple):
+    r"""Longitudinal spin pairs next to one or several holes or doublons.
+
+    `sites` has shape `(placements, k)` and lists the sites of a small
+    region for every placement. Its first `charges` columns carry the
+    charges. `bonds` holds pairs of columns, and bonds with equal `group`
+    are averaged. Use `create` before tracing.
+    """
+
+    sites: Array
+    bonds: Array
+    group: Array
+    counts: Array
+    charges: tuple[int, ...]
+
+    @classmethod
+    def create(cls, sites, charges: int, groups):
+        r"""Collect `groups`, a sequence of lists of column pairs, for the given site table."""
+        table = np.asarray(sites)
+        bonds = np.concatenate([np.asarray(g, dtype=int).reshape(-1, 2) for g in groups])
+        counts = np.asarray([len(g) for g in groups])
+        if table.ndim != 2 or not 0 < charges < table.shape[1] or not counts.all():
+            raise ValueError("Supply a table of sites, at least one charge and nonempty groups.")
+        if (bonds < charges).any() or (bonds >= table.shape[1]).any() or (bonds[:, 0] == bonds[:, 1]).any():
+            raise ValueError("Each bond joins two different sites that carry no charge.")
+        for i, j in bonds:
+            used = table[:, [*range(charges), i, j]]
+            if (np.diff(np.sort(used, axis=1), axis=1) == 0).any():
+                raise ValueError("A periodic image identifies two sites of the same correlation function.")
+        label = np.repeat(np.arange(len(counts)), counts)
+        return cls(*(jnp.asarray(x, jnp.int32) for x in (table, bonds, label, counts)), tuple(range(charges)))
+
+    def moments(self, P: Array, *, isotropic: bool = False) -> tuple[Array, Array]:
+        r"""Mean of the charge projectors, and of the projectors times $m_im_j$ for each group.
+
+        The first axis of both results distinguishes holes from doublons.
+        `P` has shape `(2, L, L)` and need not be Hermitian, as for one
+        path of an auxiliary field. The kernel is conditioned on one
+        charge after the other. For a vacancy at $c$ and either spin
+        $P\to P+P_{:c}P_{c:}/(1-P_{cc})$, for a particle
+        $P\to P-P_{:c}P_{c:}/P_{cc}$. Divide the ensemble mean of the joint
+        moment by the ensemble mean of the first value.
+
+        With `isotropic`, average $m_im_j$ over all directions of the spin
+        axis, which gives $4\,\mathbf S_i\cdot\mathbf S_j/3$.
+        """
+        # Placements stay on the last axis, where the products over them vectorize.
+        i, j = self.bonds.T
+        region = self.sites.T
+        columns = [P[:, region, region[c]] for c in self.charges]
+        rows = [P[:, region[c], region] for c in self.charges]
+        bare = P[:, region, region], P[:, region[i], region[j]], P[:, region[j], region[i]]
+
+        def conditioned(sign):
+            column, row, weight = list(columns), list(rows), 1
+            diagonal, forward, backward = bare
+            for c in self.charges:
+                q = _pivot((1 + sign) / 2 - sign * column[c][:, c])
+                weight = weight * q[0] * q[1]
+                left, right = sign * column[c] / q[:, None], row[c]
+                for e in self.charges[c + 1:]:
+                    column[e], row[e] = column[e] + left * right[:, [e]], row[e] + left[:, [e]] * right
+                diagonal = diagonal + left * right
+                forward = forward + left[:, i] * right[:, j]
+                backward = backward + left[:, j] * right[:, i]
+            m = diagonal[1] - diagonal[0]
+            joint = m[i] * m[j] - forward[0] * backward[0] - forward[1] * backward[1]
+            if isotropic:
+                joint = (joint - 2 * (forward[0] * backward[1] + forward[1] * backward[0])) / 3
+            return weight.mean(), jax.ops.segment_sum(joint @ weight / weight.size, self.group, self.counts.size) / self.counts
+
+        return jax.tree.map(lambda *x: jnp.stack(x), conditioned(1), conditioned(-1))
+
+
+def _pivot(q):
+    """Keep a conditional probability away from zero, where joint moments are finite but their factors are not.
+
+    The probabilities and moments change by about the square root of the rounding error.
+    """
+    small = jnp.finfo(q.dtype).eps ** 0.5
+    return jnp.where(jnp.abs(q) > small, q, small)
+
+
+def occupation_patterns(P: Array) -> Array:
+    r"""Probabilities of all occupation patterns of a few fermionic modes.
+
+    `P` has shape `(..., k, k)` and need not be Hermitian. The last axis
+    of the result has length $2^k$, and bit $a$ of the index is the
+    occupation of mode $a$. For one path the values are quasiprobabilities.
+    They always add up to one.
+    """
+    kernel, prob = jnp.moveaxis(P, (-2, -1), (0, 1))[:, :, None], jnp.ones((1, *P.shape[:-2]), P.dtype)
+    for _ in range(P.shape[-1]):
+        full, empty = _pivot(kernel[0, 0]), _pivot(1 - kernel[0, 0])
+        rest, change = kernel[1:, 1:], kernel[1:, :1] * kernel[:1, 1:]
+        kernel = jnp.concatenate([rest + change / empty, rest - change / full], axis=2)
+        prob = jnp.concatenate([prob * empty, prob * full])
+    return jnp.moveaxis(prob, 0, -1)
+
+
 class SpinMoments(NamedTuple):
     r"""Raw moments for a square lattice, averaged over translations and quarter turns.
 

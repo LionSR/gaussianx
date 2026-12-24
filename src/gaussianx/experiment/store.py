@@ -581,9 +581,14 @@ def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int 
 
 @contextmanager
 def _one_thread() -> Iterator[None]:
-    """Let processes started here use one XLA and one BLAS thread; both libraries read the environment as they load."""
+    """Let processes started here use one XLA and one BLAS thread; both libraries read the environment as they load.
+
+    XLA otherwise sizes its pool by the number of cores, whatever its flags say. The second thread of the
+    pool frees memory: with a single one, a long compiled loop can keep its temporary buffers until it ends.
+    Set `PJRT_NPROC=1` for many short calls, which then run faster.
+    """
     names = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
-    environment: dict[str, str] = dict.fromkeys(names, "1")
+    environment: dict[str, str] = dict.fromkeys(names, "1") | {"PJRT_NPROC": os.environ.get("PJRT_NPROC", "2")}
     flags = os.environ.get("XLA_FLAGS", "")
     if "intra_op_parallelism_threads" not in flags:
         environment["XLA_FLAGS"] = f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1".strip()
