@@ -745,9 +745,9 @@ def mean_field_start(
 ) -> FermionGaussian:
     r"""Return the ground state of the one-body terms of `H` in a mean field, a start for a descent.
 
-    For attraction `order="bcs"` pairs opposite spins on every site with the strength
-    $\max(|U|/4, 0.1)$. For repulsion `order="neel"` applies the staggered magnetic field
-    $\max(0.35\,|U|, 0.2)$ and a pairing field of 0.02, with which the particle number can relax.
+    For attraction `order="bcs"` pairs opposite spins on site $i$ with the strength
+    $\max(|U_i|/4, 0.1)$. For repulsion `order="neel"` applies the staggered magnetic field
+    $\max(0.35\,|U_i|, 0.2)$ and a pairing field of 0.02, with which the particle number can relax.
     """
     u = jnp.abs(H.U)
     if order == "bcs":
@@ -758,7 +758,7 @@ def mean_field_start(
         raise ValueError(f"Expected order 'bcs' or 'neel', got {order!r}.")
     staggered = jnp.diag(field * jnp.asarray(PeriodicLattice.hypercube(shape).sublattice_signs()))
     h = jax.scipy.linalg.block_diag(H.hopping + staggered, H.hopping - staggered)
-    pairs = pairing * jnp.kron(jnp.array([[0.0, -1.0], [1.0, 0.0]]), jnp.eye(len(H.hopping)))
+    pairs = jnp.kron(jnp.array([[0.0, -1.0], [1.0, 0.0]]), pairing * jnp.eye(len(H.hopping)))
     return FermionGaussian.ground_state_bdg(fermions.nambu_hamiltonian(h, pairs))
 
 
