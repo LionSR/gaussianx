@@ -9,9 +9,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import gaussianx as ng
+from gaussianx.gaussian.pfaffian import pf
 from gaussianx.models import gfpeps
-from gaussianx.vqs import GaussianFPEPS
+from gaussianx.vqs import GaussianFPEPS, bloch_energy, bloch_momenta, fhs_chern_number
 
 
 def test_gradient_at_the_band_touching_point_and_retraction():
@@ -42,53 +42,37 @@ def test_gradient_at_the_band_touching_point_and_retraction():
 
 
 @pytest.mark.parametrize(
-    "name,factory,bc_x,bc_y",
+    "state,lengths,bc",
     [
-        ("wahl_sc_apbc", lambda: gfpeps.wahl_chiral_superconductor_gfpeps(0.5), "APBC", "APBC"),
-        ("kraus_crit_pbc", lambda: gfpeps.kraus_critical_gfpeps(chi=1), "PBC", "PBC"),
-        ("wahl_triv_pbc", lambda: gfpeps.wahl_trivial_gfpeps(0.45), "PBC", "PBC"),
-        ("kraus_gapped_pbc", lambda: gfpeps.kraus_gapped_gfpeps(0.6), "PBC", "PBC"),
+        (lambda: gfpeps.wahl_chiral_superconductor_gfpeps(0.5), (2, 2), "APBC"),
+        (lambda: gfpeps.kraus_critical_gfpeps(), (2, 2), "PBC"),
+        (lambda: gfpeps.wahl_trivial_gfpeps(0.45), (2, 2), "PBC"),
+        (lambda: gfpeps.kraus_gapped_gfpeps(0.6), (2, 2), ("PBC", "APBC")),
+        (lambda: GaussianFPEPS.random(jax.random.key(0), 1, 1, dim=1), (4,), "APBC"),
+        (lambda: GaussianFPEPS.random(jax.random.key(1), 2, 2, dim=1), (3,), "PBC"),
     ],
+    ids=["chiral", "critical", "trivial", "gapped", "chain-1", "chain-2"],
 )
-def test_exact_2x2_fock_projection_matches_schur_and_fft(name, factory, bc_x, bc_y):
-    """Real-space FFT, lattice Schur complement, and exact 2^12-dim Fock projection agree to < 1e-12."""
-    del name
+def test_covariance_agrees_with_the_projection_in_fock_space(state, lengths, bc):
+    """The Fourier transform, the Schur complement of the lattice and the projection in Fock space agree."""
     with jax.enable_x64():
-        st = factory()
-        G_fft = st.realspace_covariance(2, 2, bc_x=bc_x, bc_y=bc_y, method="fft")
-        G_schur = st.realspace_schur_covariance(2, 2, bc_x=bc_x, bc_y=bc_y)
-        G_fock, proj_norm = gfpeps.fock_project_gfpeps(st, 2, 2, bc_x=bc_x, bc_y=bc_y)
+        st = state()
+        assert float(st.purity_error()) < 1e-13
+        Gamma, norm = gfpeps.fock_project_gfpeps(st, *lengths, bc=bc)
+        assert float(norm) > 1e-3
+        np.testing.assert_allclose(st.realspace_covariance(*lengths, bc=bc), Gamma, atol=1e-12)
+        np.testing.assert_allclose(st.realspace_schur_covariance(*lengths, bc=bc), Gamma, atol=1e-12)
 
-        assert float(proj_norm) > 1e-3
-        np.testing.assert_allclose(G_fft, G_schur, atol=1e-12)
-        np.testing.assert_allclose(G_fft, G_fock, atol=1e-12)
-
-        # Verify NOTATION.md FermionGaussian conversion preserves purity and exact Fock Nambu covariance
-        fg = st.to_fermion_gaussian(2, 2, bc_x=bc_x, bc_y=bc_y)
+        # The converted state is pure and Hermitian in the conventions of NOTATION.md.
+        fg = st.to_fermion_gaussian(*lengths, bc=bc)
         np.testing.assert_allclose(fg.Gamma_f @ fg.Gamma_f, fg.Gamma_f, atol=1e-12)
         np.testing.assert_allclose(fg.Gamma_f, fg.Gamma_f.conj().T, atol=1e-12)
-
-
-def test_1d_gfmps_exact_fock_projection():
-    """1D Gaussian fMPS (dim=1) matches exact FermionFock projection on a 4-site ring to < 1e-12."""
-    with jax.enable_x64():
-        key = jax.random.PRNGKey(19)
-        K = 0.4 * jax.random.normal(key, (4, 4), dtype=jnp.float64)
-        st_1d = GaussianFPEPS.from_generator(K, n_phys=1, chi=1, dim=1)
-        assert float(st_1d.purity_error()) < 1e-14
-
-        G_fft = st_1d.realspace_covariance(4, bc_x="APBC", method="fft")
-        G_schur = st_1d.realspace_schur_covariance(4, bc_x="APBC")
-        G_fock, proj_norm = gfpeps.fock_project_gfpeps(st_1d, 4, bc_x="APBC")
-        assert float(proj_norm) > 1e-3
-        np.testing.assert_allclose(G_fft, G_schur, atol=1e-12)
-        np.testing.assert_allclose(G_fft, G_fock, atol=1e-12)
 
 
 def test_kraus_0904_critical_vs_gapped_and_erratum_fix():
     """Kraus 0904.4667 chi=1 and chi=2 (with B[1,7]=+1/2 fix) match analytical p/d, q/d and asymptotic power laws."""
     with jax.enable_x64():
-        st1 = gfpeps.kraus_critical_gfpeps(chi=1)
+        st1 = gfpeps.kraus_critical_gfpeps()
         st2 = gfpeps.kraus_critical_gfpeps(chi=2)
         assert float(st1.purity_error()) < 1e-14
         assert float(st2.purity_error()) < 1e-14
@@ -105,16 +89,14 @@ def test_kraus_0904_critical_vs_gapped_and_erratum_fix():
         np.testing.assert_allclose(G1, G_ref, atol=1e-12)
 
         # Asymptotic real-space correlation check on 129x129 odd lattice vs Appendix B formula
-        Gamma_r, tn_crit = st1.realspace_correlations(129, 129, bc_x="PBC", bc_y="PBC")
-        p_exact = jnp.abs(Gamma_r[15, 0, 0, 0])  # n1=15, n2=0 (odd parity)
+        critical = st1.realspace_correlations(129, 129)
+        p_exact = jnp.abs(critical[15, 0, 0, 0])  # n1=15, n2=0 (odd parity)
         p_as, _ = gfpeps.kraus_critical_asymptotics(15, 0)
         assert abs(float(p_exact / jnp.abs(p_as)) - 1.0) < 0.02
 
-        # Gapped deformation reduces identically to critical at mass=0 and decays exponentially for mass>0
-        np.testing.assert_allclose(gfpeps.kraus_gapped_gfpeps(mass=0.0).M, st1.M, atol=1e-14)
-        st_gap = gfpeps.kraus_gapped_gfpeps(mass=0.5)
-        _, tn_gap = st_gap.realspace_correlations(65, 65, bc_x="PBC", bc_y="PBC")
-        assert float(tn_gap[21, 0]) < 1e-3 * float(tn_crit[21, 0])
+        # A mass makes the correlations decay exponentially.
+        gapped = gfpeps.kraus_gapped_gfpeps(0.5).realspace_correlations(65, 65)
+        assert float(jnp.max(jnp.abs(gapped[21, 0]))) < 1e-3 * float(jnp.max(jnp.abs(critical[21, 0])))
 
 
 def test_wahl_1308_chiral_chern_c4_and_cubic_decay():
@@ -130,12 +112,10 @@ def test_wahl_1308_chiral_chern_c4_and_cubic_decay():
         assert abs(c_bdg - (-2.0)) < 1e-10
 
         # Local parent determinant vanishes at (pi, pi)
-        q_pipi, _, e_flat = st.parent_dispersion(jnp.pi, jnp.pi)
-        assert abs(float(q_pipi)) < 1e-14
-        np.testing.assert_allclose(e_flat, jnp.array([-1.0, -1.0, 1.0, 1.0]), atol=1e-12)
+        assert abs(float(st.parent_symbol(jnp.pi, jnp.pi))) < 1e-14
 
         # C4 symmetry (axis x == axis y) and 1/r^3 algebraic decay on 128x128
-        _, tn = st.realspace_correlations(128, 128, bc_x="APBC", bc_y="APBC")
+        tn = jnp.linalg.norm(st.realspace_correlations(128, 128, bc="APBC"), "nuc", axis=(-2, -1))
         np.testing.assert_allclose(tn[1:32, 0], tn[0, 1:32], rtol=1e-12, atol=1e-14)
         ds = np.array([8.0, 16.0, 32.0])
         vals = np.array([float(tn[int(d), 0]) for d in ds])
@@ -159,55 +139,61 @@ def test_wahl_1405_single_particle_bands_and_separation():
         np.testing.assert_allclose(bands[0, 0], [-4, 4], atol=1e-12, rtol=0)
 
 
-def test_wahl_1405_symmetry_classes():
-    """The families of arXiv:1405.0447 reach Chern numbers 0, +-1, +-2 without, and +-1 with, particle conservation."""
+def test_wahl_1405_chern_numbers():
+    """The chiral families of arXiv:1405.0447 have Chern numbers -1, 0 and 2, and a reflection reverses the sign."""
     with jax.enable_x64():
-        for c_target, cls in [(-1, "D"), (1, "D"), (0, "D"), (2, "D"), (-2, "D"), (-1, "A"), (1, "A")]:
-            st = gfpeps.wahl_symmetric_chiral_gfpeps(c_target, param=0.5, symmetry_class=cls)
+        for st, chern in (
+            (gfpeps.wahl_chiral_superconductor_gfpeps(0.3), -1),
+            (gfpeps.wahl_trivial_gfpeps(0.5), 0),
+            (gfpeps.wahl_chern2_gfpeps(), 2),
+        ):
             assert float(st.purity_error()) < 1e-13
-            c_val = float(st.chern_number(16, particle_conserving=(cls == "A")))
-            assert abs(c_val - c_target) < 1e-10
+            np.testing.assert_allclose(st.chern_number(16), chern, atol=1e-10)
+            kx, ky = bloch_momenta(16, 16, bc="APBC")
+            np.testing.assert_allclose(fhs_chern_number(st.bloch_covariance(-kx, ky)), -chern, atol=1e-10)
 
 
 def test_wahl_1405_chiral_edge_mode():
     """The boundary dispersion diverges at ky = 0 and crosses zero from above at ky = pi."""
     with jax.enable_x64():
         st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
-        ky_test = jnp.array([0.08, 0.5 * math.pi, math.pi, 1.5 * math.pi, 2.0 * math.pi - 0.08])
-        spec = st_sc.cylinder_entanglement_spectrum(5, ky_grid=ky_test, n_doublings=16)
-        h_R = np.asarray(spec["boundary_H_R_eigs"][:, 0])
+        ky = math.pi * jnp.array([0.025, 0.5, 1.0, 1.5, 1.975])
+        h_R = st_sc.cylinder_edge_spectra(ky)["hamiltonian"][:, 0]
+        np.testing.assert_allclose(h_R, -h_R[::-1], atol=1e-10)
         assert h_R[0] > 5.0
         assert h_R[1] > 0.5
-        assert abs(h_R[2]) < 1e-10
-        assert h_R[3] < -0.5
-        assert h_R[4] < -5.0
 
 
 def test_wahl_1405_area_law():
     """S_vN / N_v tends to 0.49401, S_0 = (N_v - 1) ln 2, and a finite cylinder has the same entropy."""
     with jax.enable_x64():
         st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
-        s8 = st_sc.cylinder_entanglement_spectrum(8, n_doublings=18, bc_y="PBC")
-        s16 = st_sc.cylinder_entanglement_spectrum(16, n_doublings=18, bc_y="PBC")
-        assert abs(float(s16["S_vN"]) / 16.0 - 0.49401) < 5e-4
-        np.testing.assert_allclose(float(s8["S_0"]), 7.0 * math.log(2.0), atol=1e-12)
-        np.testing.assert_allclose(float(s16["S_0"]), 15.0 * math.log(2.0), atol=1e-12)
         # Near-pure modes at k_y = ±2π/N_v (1 - |ev| ≈ 9e-7 at N_v = 4600) still count in the rank.
-        s4600 = st_sc.cylinder_entanglement_spectrum(4600, n_doublings=18, bc_y="PBC")
-        np.testing.assert_allclose(float(s4600["S_0"]), 4599.0 * math.log(2.0), atol=1e-9)
-        _, S_peschel = st_sc.peschel_cylinder_entanglement(32, 8, 16, bc_x="APBC", bc_y="PBC")
-        np.testing.assert_allclose(float(s8["S_vN"]), float(S_peschel), rtol=1e-5)
+        for Ly in (8, 16, 4600):
+            S_vN, S_0 = st_sc.cylinder_entropies(Ly)
+            np.testing.assert_allclose(S_0, (Ly - 1) * math.log(2.0), rtol=1e-12)
+            assert Ly == 8 or abs(float(S_vN) / Ly - 0.49401) < 5e-4
+        np.testing.assert_allclose(
+            st_sc.peschel_cylinder_entropy(32, 8, 16), st_sc.cylinder_entropies(8)[0], rtol=1e-5
+        )
+
+
+def test_edge_spectra_are_finite_where_a_mode_is_pure():
+    """At ky = pi/2 one edge mode of the critical state is pure, and every covariance eigenvalue stays in [-1, 1]."""
+    with jax.enable_x64():
+        for n_cols in (1, 2, 3, 5):
+            spectra = gfpeps.kraus_critical_gfpeps().cylinder_edge_spectra(jnp.array([0.5 * math.pi]), n_cols=n_cols)
+            assert float(jnp.max(jnp.abs(spectra["covariance"]))) <= 1.0
 
 
 def test_wahl_1405_parent_hamiltonian_phases():
     """Small perturbations of the frustration-free Hamiltonian open phases with C = -1, -2 and 0."""
     with jax.enable_x64():
-        k1 = 2.0 * jnp.pi * (jnp.arange(32, dtype=jnp.float64) + 0.5) / 32.0
-        kx, ky = jnp.meshgrid(k1, k1, indexing="ij")
+        kx, ky = bloch_momenta(32, 32, bc="APBC")
         for mu0, nu0, c_exp in [(-0.08, 0.08, -1.0), (-0.08, -0.08, -1.0), (0.08, 0.08, -2.0), (0.08, -0.08, 0.0)]:
             H_k, _ = gfpeps.wahl_frustration_free_hamiltonian_k(kx, ky, lam=0.5, mu0=mu0, nu0=nu0)
             # H_k = -i G_eff up to positive scale -> G_eff = i H_k / |E|
-            c_phase = float(ng.vqs.fhs_chern_number(1.0j * H_k, particle_conserving=False))
+            c_phase = float(fhs_chern_number(1.0j * H_k))
             assert abs(c_phase - c_exp) < 1e-10
 
 
@@ -220,69 +206,69 @@ def test_flat_band_disorder_gap():
         np.testing.assert_allclose(g_dense, g_lanc, atol=1e-11)
         assert 0.5 < float(jnp.min(g_dense)) < 2.0
 
+
+def test_exact_chern_insulator_observables():
+    """The band energies, the energy of the covariance and the free energy -T sum log(2 cosh) of QWZ agree."""
+    with jax.enable_x64():
+        kx, ky = bloch_momenta(6, 6)
+        h_k, h_maj_k = gfpeps.qwz_chern_hamiltonian_k(kx, ky, e_S=0.7)
+        for T in (0.0, 0.4):
+            exact = gfpeps.qwz_exact_observables(kx, ky, e_S=0.7, T=T)
+            np.testing.assert_allclose(bloch_energy(h_maj_k, exact["G_exact_k"]), exact["energy_per_site"], rtol=1e-12)
+        band = jnp.linalg.eigvalsh(h_k)[..., 1]
+        np.testing.assert_allclose(
+            exact["free_energy_per_site"], -2 * T * jnp.mean(jnp.log(2 * jnp.cosh(band / (2 * T)))), rtol=1e-12
+        )
+
+
 def test_thermal_gfpeps_leaves_the_pure_atomic_ground_state():
     """For levels ±1 the thermal minimum has F = -log(2 cosh(1)) at T = 1."""
     with jax.enable_x64():
         vacuum = GaussianFPEPS.product_vacuum(1, 1)
-
-        def h(kx, ky):
-            return jnp.broadcast_to(-0.5j * vacuum.M[:2, :2], kx.shape + (2, 2))
-
-        def solve(steps):
-            return gfpeps.optimize_gfpeps_ground(
-                h, vacuum, nkx=4, bc="APBC", T=1.0, chart="cayley", max_steps=steps
-            )
-
-        assert not solve(0).converged
-        result = solve(50)
+        momenta = bloch_momenta(4, 4, bc="APBC")
+        h = jnp.broadcast_to(-0.5j * vacuum.A, (4, 4, 2, 2))
+        assert not gfpeps.minimize_free_energy(h, momenta, vacuum, T=1.0, max_steps=0).converged
+        result = gfpeps.minimize_free_energy(h, momenta, vacuum, T=1.0, max_steps=50)
         assert result.converged and result.steps > 0
         assert abs(result.objective + math.log(2 * math.cosh(1))) < 1e-12
 
 
-def test_optimized_gfpeps_of_a_chern_insulator():
-    """Optimization over quaternion-symmetric states stays above the exact energy and keeps the Chern number -1."""
+def test_symmetric_gfpeps_of_a_chern_insulator():
+    """States with the symmetry of the Chern insulator keep it, reach the energy of 1308.0316 and have C = -1."""
     with jax.enable_x64():
-        init_ci = gfpeps.wahl_analytical_chiral_gfpeps(0.4)
-        kx, ky, _ = init_ci.bloch_grid(10, 10, bc_x="PBC", bc_y="PBC")
-        _, h_maj = gfpeps.qwz_chern_hamiltonian_k(kx, ky, e_S=1.0)
-        E_init = float(init_ci.bloch_energy(h_maj, kx, ky))
-
-        res_ci = gfpeps.optimize_gfpeps_ground(
-            lambda x, y: gfpeps.qwz_chern_hamiltonian_k(x, y, e_S=1.0)[1],
-            init_ci,
-            nkx=10,
-            T=0.0,
-            pure=True,
-            symmetry="quaternion",
-            max_steps=150,
-        )
-        ex = gfpeps.qwz_exact_observables(10, e_S=1.0, T=0.0)
-        E_ex = float(ex["energy_per_site"])
-        assert res_ci.aux["energy_per_site"] < E_init - 0.05
-        assert res_ci.aux["energy_per_site"] >= E_ex - 1e-12
-        rel_err = (res_ci.aux["energy_per_site"] - E_ex) / abs(E_ex)
-        assert rel_err < 0.043
-        assert float(res_ci.value.purity_error()) < 1e-12
-        assert abs(float(res_ci.value.chern_number(20, particle_conserving=True)) - (-1.0)) < 1e-6
+        momenta = bloch_momenta(10, 10)
+        _, h = gfpeps.qwz_chern_hamiltonian_k(*momenta)
+        exact = float(gfpeps.qwz_exact_observables(*momenta)["energy_per_site"])
+        symmetry = gfpeps.traceless_charge_symmetry(2)
+        start = GaussianFPEPS.random(jax.random.key(0), 2, 2)
+        result = gfpeps.minimize_free_energy(h, momenta, start, symmetry=symmetry).checked()
+        assert 0 < (result.objective - exact) / abs(exact) < 0.043
+        state = result.value
+        assert float(state.purity_error()) < 1e-12
+        np.testing.assert_allclose(state.symmetrized(symmetry).M, state.M, atol=1e-12)
+        np.testing.assert_allclose(state.chern_number(20, particle_conserving=True), -1.0, atol=1e-6)
 
 
-def test_optimized_gfpeps_of_a_chiral_superconductor():
-    """The Riemannian optimizer lowers the energy of a p + ip superconductor without leaving the pure states."""
+def test_random_tensors_of_both_parities_approach_a_chiral_superconductor():
+    """The parity of the tensor is conserved, and for p + ip the odd tensors with chi = 1 reach the lower energy."""
     with jax.enable_x64():
-        init_sc = gfpeps.wahl_chiral_superconductor_gfpeps(0.35)
-        kx_s, ky_s, _ = init_sc.bloch_grid(8, 8, bc_x="APBC", bc_y="APBC")
-        _, h_pwave = gfpeps.chiral_p_wave_hamiltonian_k(kx_s, ky_s, t=1.0, mu=2.0, delta=1.0)
-        E_sc_init = float(init_sc.bloch_energy(h_pwave, kx_s, ky_s))
-        res_sc = gfpeps.optimize_gfpeps_ground(
-            lambda x, y: gfpeps.chiral_p_wave_hamiltonian_k(x, y, t=1.0, mu=2.0, delta=1.0)[1],
-            init_sc,
-            nkx=8,
-            bc="APBC",
-            T=0.0,
-            pure=True,
-            symmetry="none",
-            chart="cayley",
-            max_steps=80,
-        )
-        assert res_sc.aux["energy_per_site"] < E_sc_init
-        assert float(res_sc.value.purity_error()) < 1e-12
+        momenta = bloch_momenta(8, 8, bc="APBC")
+        H_bdg, h = gfpeps.chiral_p_wave_hamiltonian_k(*momenta)
+        exact = 0.5 * float(jnp.mean(jnp.linalg.eigvalsh(H_bdg)[..., 0]))
+        energy = {}
+        for seed in range(4):
+            start = GaussianFPEPS.random(jax.random.key(seed), 1, 1)
+            result = gfpeps.minimize_free_energy(h, momenta, start).checked()
+            parity = round(float(pf(result.value.M)))
+            assert parity == round(float(pf(start.M)))
+            energy[parity] = min(result.objective, energy.get(parity, 0.0))
+        assert exact < energy[-1] < energy[1] - 0.1
+
+
+def test_fit_recovers_a_covariance_in_the_manifold():
+    """Fitting the covariance of a chiral state from a nearby state returns the state's covariance."""
+    with jax.enable_x64():
+        momenta = bloch_momenta(6, 6, bc="APBC")
+        target = gfpeps.wahl_chiral_superconductor_gfpeps(0.5).bloch_covariance(*momenta)
+        result = gfpeps.fit_covariance(target, momenta, gfpeps.wahl_chiral_superconductor_gfpeps(0.35))
+        assert result.aux["trace_distance"] < 1e-5

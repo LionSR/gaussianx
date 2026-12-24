@@ -106,7 +106,7 @@ def parent_gaps():
     # instead satisfies q = 4 q-tilde² for this state.
     with jax.enable_x64():
         state = gfpeps.wahl_analytical_chiral_gfpeps(lam)
-        q_v3, _, _ = state.parent_dispersion(kx, ky)
+        q_v3 = state.parent_symbol(kx, ky)
     return x, y, 2 * q_v1, 2 * np.asarray(q_v3)
 
 

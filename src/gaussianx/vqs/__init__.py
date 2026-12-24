@@ -19,10 +19,11 @@ from .gaussian import BosonGaussian, BosonKet, Coherent, FermionGaussian
 from .gaussian_peps import (
     GaussianFPEPS,
     bdg_to_majorana_hamiltonian_k,
+    bloch_energy,
+    bloch_entropy,
+    bloch_momenta,
     dirac_to_majorana_hamiltonian_k,
     fhs_chern_number,
-    fiducial_cm_from_generator,
-    quaternion_to_complex_matrix,
 )
 from .gaussian_sum import (
     GaussianMixture,
@@ -90,13 +91,14 @@ __all__ = [
     "dirac_to_majorana_hamiltonian_k",
     "fermion_field",
     "fhs_chern_number",
-    "fiducial_cm_from_generator",
     "bdg_to_majorana_hamiltonian_k",
+    "bloch_energy",
+    "bloch_entropy",
+    "bloch_momenta",
     "project_parity",
     "project_su2_spin",
     "project_symmetry",
     "project_translation",
     "project_u1_number",
-    "quaternion_to_complex_matrix",
     "state_gradient",
 ]
