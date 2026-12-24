@@ -1,0 +1,205 @@
+title: Spins around holes and doublons with diagonal hopping
+illustration: hubbard-dopant
+label: Diagonal hopping
+experiment_group: Bloch
+nav_title: Kinetic magnetism
+nav_order: 89
+order: 52
+scope_note: Both calculations assume a homogeneous thermal state. The measured nearest-neighbour correlation sets its temperature. The published points were read from the figures.
+
+intro: |-
+  The paper images the spins around holes and doubly occupied sites (doublons) in a square-lattice Hubbard model with hopping $t'$ along the diagonals. Dopants that move around the triangles closed by $t'$ favour antiparallel spins next to a hole and parallel spins next to a doublon. Two holes share one compact spin texture, whereas two doublons keep separate ones.
+
+hamiltonian: |-
+  Fermions with two spin states hop on a square lattice between nearest neighbours and along both diagonals of every plaquette ([Eq. (1)][eq1]):
+
+  $$
+  \hat H=-t\sum_{\langle ij\rangle,\sigma}\hat c^\dagger_{i\sigma}\hat c_{j\sigma}-t'\sum_{\langle\langle ij\rangle\rangle,\sigma}\hat c^\dagger_{i\sigma}\hat c_{j\sigma}+U\sum_i\hat n_{i\uparrow}\hat n_{i\downarrow} .
+  $$
+
+  The [calibration][parameters] gives $U/t=11.2(4)$ and $t'/t=0.140(3)$, and a hopping $t''/t=-0.027(1)$ over two sites along the axes.
+
+papers:
+  - arxiv: 2612.33146v1
+    authors: Qiu, Groth et al. (2026)
+    tags: [partial]
+    comparison: Figs. 2–4
+    coverage: Every point of Figs. 2, 3C–F and 4C–D at the temperature of the experiment. The bond maps and the control lattice are left out.
+    panels: { fig2: [A, B, C], fig3: [C, D, E, F], fig4: [C, D] }
+    references:
+      eq1: page=2
+      fig2: page=3
+      fig3: page=5
+      fig4: page=6
+      parameters: page=16
+      detection: page=17
+      dqmc: page=19
+      thermometry: page=20
+details: hubbard_microscope/kinetic_magnetism/details.md
+citation: |-
+  L. Qiu, R. Groth et al., *Imaging the Interplay of Kinetic and Superexchange Magnetism in the $t$–$t'$ Hubbard Model*, [arXiv:2612.33146v1](https://arxiv.org/abs/2612.33146v1).
+conventions: |-
+  We set $t=\hbar=k_B=1$ and write $\delta=n-1$, so holes have $\delta<0$ and doublons $\delta>0$. The two-point correlation is $C^{(2)}(\mathbf d)=4(\langle S^z_iS^z_{i+\mathbf d}\rangle-\langle S^z_i\rangle\langle S^z_{i+\mathbf d}\rangle)$. $C^{(3)}$ and $C^{(4)}$ are the same correlation next to one dopant or a pair of dopants, minus $C^{(2)}$. $\tilde C^{(3)}$ omits this subtraction. $E_{\mathcal S}/E_{\mathcal A}$ compares two patterns of the four spins around a dopant, up-up-down-down against up-down-up-down, relative to the same ratio around a spin.
+
+  The paper announces its data for the time of publication. Until then we use the positions of the markers in the vector graphics of version 1.
+theories:
+  signed:
+    label: Signed sum of Gaussian operators
+    model: Fermi–Hubbard with $t'$ and $t''$
+    method: Replace the interaction by Ising fields in space and imaginary time. Every configuration of the fields gives one Gaussian operator with a weight of either sign. Averaging Wick's theorem with these weights gives the exact thermal state of the lattice. This is determinant quantum Monte Carlo.
+    origin: gaussianx
+  unsigned:
+    label: Unsigned mixture of Gaussian states
+    model: Fermi–Hubbard with $t'$ and $t''$
+    method: Evolve every Fock state to imaginary time $1/(2T)$ as a single Slater determinant, and use its squared norm as the weight. Average over all directions of the spin axis. All weights are positive and the result is approximate.
+    origin: gaussianx
+implementations:
+  field-paths:
+    method: |-
+      The torus has 8×8 sites. Smaller 6×6 lattices reach lower temperatures at large doping, and runs with different time steps give the limit $\Delta\tau\to0$. A polynomial fit in doping and temperature combines all runs. The sampler agrees with exact diagonalization of nine sites in QuSpin and with the published [determinant Monte Carlo][dqmc].
+    modules: [gaussianx.models.hubbard_paths, gaussianx.observable.microscope, gaussianx.experiment]
+    code:
+      Sampling: hubbard_microscope/kinetic_magnetism/sample.py
+      Correlation functions: hubbard_microscope/kinetic_magnetism/observables.py
+      Comparison: hubbard_microscope/kinetic_magnetism/compare.py
+      Checks: hubbard_microscope/kinetic_magnetism/checks.py
+      Exact check: hubbard_microscope/kinetic_magnetism/exact.py
+  trajectories:
+    method: |-
+      [Cruz, Cirac and Wild](https://arxiv.org/abs/2611.19313v1) proposed this mixture as their Eq. (13) and tested it on the spinless $t$–$V$ model. We sample it on the 8×8 torus at fixed particle number, for 21 dopings along the temperature curve of the experiment.
+    modules: [gaussianx.models.hubbard_sampling, gaussianx.observable.microscope]
+    code:
+      Sampling: hubbard_microscope/kinetic_magnetism/trajectories.py
+      Correlation functions: hubbard_microscope/kinetic_magnetism/observables.py
+      Comparison: hubbard_microscope/kinetic_magnetism/compare.py
+
+notes:
+  - id: note-kinetic-temperature
+    note: The doublon side is warmer than published
+    refs: [thermometry]
+    tags: [s3, c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/kinetic_magnetism/temperatures.csv
+    body: |-
+      The paper reads the temperature from the nearest-neighbour correlation of a 16×4 cylinder and states that this value is biased low. On the hole side the 8×8 torus gives the same temperatures within 0.006. On the doublon side it gives higher ones, 0.263 against 0.21 at $\delta=0.126$ and 0.36 against 0.26 at $\delta=0.201$. The paper checks the cylinder against determinant Monte Carlo, but beyond $|\delta|=0.12$ only at $T/t=1/2$. The torus agrees with these data, and at lower temperatures it departs from the cylinder. The paper finds the hole side warmer by up to $0.1t$. On the torus this difference is smaller, and at $|\delta|\approx0.28$ it vanishes within the errors.
+  - id: note-kinetic-holes
+    note: Spins next to holes are more antiparallel than in equilibrium
+    refs: [fig3(E), fig4(D)]
+    tags: [c4, method]
+    sources:
+      - file: benchmarks/hubbard_microscope/kinetic_magnetism/comparison.csv
+      - file: benchmarks/hubbard_microscope/kinetic_magnetism/temperature_scan.csv
+    question:
+      id: qiu-spins-next-to-holes
+      needs: data
+      target: { snapshots: original }
+      observables: [spins across a hole, bond across a diagonal pair of holes]
+    next_check: Repeat both correlation functions on the released snapshots with other detection models.
+    body: |-
+      Across a hole the experiment finds $\tilde C^{(3)}$ between $-0.025$ and $-0.041$ for $-0.2<\delta<0$. The thermal state gives values between $-0.006$ and $-0.022$. The bond between two diagonal holes is up to 0.04 more negative in the experiment. Lower temperatures would strengthen the bond between two holes but hardly change the spins across one, and the correlations without a dopant exclude them. An error of 0.01 in the [detection fidelity][detection], or recombination of 30 % of the virtual doublon–hole pairs, would each explain less than half of the difference across a hole. The cause is open.
+results:
+  - section: Spins without, around and between dopants · Figs. 2–4
+    id: qiu-dopants
+  - figure:
+      paper:
+        source: arXiv:2612.33146v1 Figs. 2, 3C–F and 4C–D, redrawn from the vector graphics
+        ref: fig3
+        image: hubbard_microscope/qiu26_published.webp
+        alt: Nine panels of measured spin correlations against doping, with holes on the left and doublons on the right, and the published tensor-network curves with their bands.
+      task:
+        id: qiu-dopants
+        observation: |-
+          Hole and doublon doping act on different bonds. Holes make the diagonal bonds antiparallel (**2B**, **3D**), and doublons weaken the antiparallel nearest neighbours (**3C**). The spins on opposite sides of a dopant are antiparallel, more strongly around a doublon (**3E**). The bond between two diagonal dopants is most antiparallel for holes (**4D**).
+        compare: |-
+          The nearest-neighbour correlation (**2A**) sets the temperature of each setting, so the signed sum does not predict it. All other curves are predictions without a further parameter. The published curves have $T/t=0.25$ and $t''=0$ at every doping, with bands from 0.20 to 0.33.
+        target: { sites: 64, measurements: 192 }
+        data: hubbard_microscope/kinetic_magnetism/comparison.csv
+        coordinates: { doping: Doping δ }
+        plots: [{ axes: [doping] }]
+        diagnostics:
+          temperature_calibration: { source: experiment, label: Used to estimate the temperature }
+          prediction_uncertain: { source: prediction, label: Prediction less certain than the measurement }
+        resources:
+          Notes and commands: hubbard_microscope/kinetic_magnetism/README.md
+          Measured values: hubbard_microscope/kinetic_magnetism/measured.csv
+          Published curves: hubbard_microscope/kinetic_magnetism/tensor_network.csv
+          Published Monte Carlo: hubbard_microscope/kinetic_magnetism/monte_carlo.csv
+          Signed samples: hubbard_microscope/kinetic_magnetism/points.csv
+          Unsigned samples: hubbard_microscope/kinetic_magnetism/unsigned.csv
+          Temperatures: hubbard_microscope/kinetic_magnetism/temperatures.csv
+          Holes against doublons: hubbard_microscope/kinetic_magnetism/asymmetry.csv
+          Exact diagonalization: hubbard_microscope/kinetic_magnetism/exact.csv
+          Figures: hubbard_microscope/kinetic_magnetism/figure.py
+        theories:
+          signed:
+            implementation: field-paths
+            image: hubbard_microscope/qiu26_signed.webp
+            alt: The same nine panels with the curves of the signed sum. They follow the measured points in most panels and lie too high for spins across a hole.
+            coverage: compared
+            result: |-
+              The main trends of the paper follow, including the sign change of $C^{(2)}(2)$ at $\delta=0.13$. The mean deviations of the two correlations without a dopant are 0.005 and 0.0035. Beyond $|\delta|=0.15$ the diagonal correlation (**2B**) is too high by 0.009 on average, and for doublons its sign changes at $\delta=0.27$ and not at 0.19. The spins across a hole (**3E**) and between two diagonal holes (**4D**) are less antiparallel than measured. In the first bin of doublons the shift of the square bond (**3C**) and the preference for the split pattern (**3F**) are too large.
+          unsigned:
+            implementation: trajectories
+            image: hubbard_microscope/qiu26_unsigned.webp
+            alt: The same nine panels with the curves of the unsigned mixture. In most panels they lie much closer to zero than the measured points. They follow the points for the square bond.
+            coverage: compared
+            result: |-
+              The mixture gives half of the nearest-neighbour correlation at half filling (**2A**) and no antiparallel spins across a dopant (**3E**). The diagonal correlations (**2B**, **3D**, **4D**) are too weak as well. For the square bond (**3C**) and the two spin patterns (**3F**) the mean deviation is 1.4 times that of the signed sum. For holes beyond $\delta=-0.15$ the square bond is too weak as well.
+  - section: Holes against doublons
+    id: qiu-asymmetry
+  - figure:
+      calculation:
+        image: hubbard_microscope/qiu26_asymmetry.webp
+        alt: Six panels with the difference between holes and doublons against the distance from half filling. Calculation and experiment agree for the bond opposite an axial pair. Near half filling the calculated difference is larger for three quantities and smaller for the diamond bond and the bond across a diagonal pair.
+        label: Hole minus doublon at equal distance from half filling
+        implementation: field-paths
+      result: |-
+        The difference between hole and doublon doping is the central result of the paper. The thermal state gives the measured sign in every bin, and for the bond opposite an axial pair (**4C**) also the size. Below $|\delta|=0.1$ it overestimates the difference on the square bond (**3C**), across a dopant (**3E**) and in $E_{\mathcal S}/E_{\mathcal A}$ (**3F**) by a factor of 1.5 to 3. For **3C** the excess extends to 0.2 and for **3E** to 0.16. It underestimates the difference across a diagonal pair (**4D**) at all dopings and on the diamond bond (**3D**) below 0.1, by a factor of 1.4 to 2.6. In the paper the measured differences change by at most 2.3 standard errors between the [detection models][detection]. The excess below 0.1 is 6 to 9 standard errors of the measurement.
+  - section: Temperature
+    id: qiu-temperature
+  - figure:
+      calculation:
+        image: hubbard_microscope/qiu26_thermometer.webp
+        alt: Nearest-neighbour correlation against doping with curves at three temperatures for the torus and the cylinder, and the temperatures inferred from them. They agree for holes. For doublons the torus gives higher temperatures.
+        label: Nearest-neighbour correlation and the temperature it gives
+        implementation: field-paths
+      result: |-
+        Solid curves show the torus with $t''=-0.027t$ and dashed curves the published cylinder with $t''=0$, at the same temperatures. On the doublon side the cylinder underestimates the correlation, and the temperature read from it is too low.
+  - section: A bound for Gaussian mixtures
+    id: qiu-gaussian-bound
+  - text: |-
+      Any mixture of Gaussian states with positive weights and full spin symmetry satisfies $C^{(2)}(1)+\tfrac12C^{(2)}(\sqrt2)\ge-0.187$ in the measured disk of radius 6.5. The experiment gives $-0.215$ at half filling, and $-0.211$ at the upper ends of both error bars. It stays below the bound in this sense for five settings with $|\delta|<0.03$. No such mixture can reproduce these values. The signed sum can, because its Gaussian operators are not density matrices. The [proof](https://github.com/LionSR/gaussianx/blob/main/benchmarks/hubbard_microscope/bounds.md) needs no temperature.
+
+methods:
+  - ledger:
+      rows:
+        - id: coverage-kinetic-correlations
+          item: Figs. 2A–C, 3C–F and 4C–D
+          refs: [fig2(A–C), fig3(C–F), fig4(C–D)]
+          description: Thermal correlation functions next to dopants on an 8×8 torus at the temperature of the experiment
+          tags: [compared, size, published]
+        - id: coverage-kinetic-calculations
+          item: Published calculations
+          refs: [dqmc, thermometry]
+          description: The curves of the 16×4 cylinder and the determinant Monte Carlo on 8×8 sites are copied from the figures and not repeated.
+          tags: [partial, published]
+        - id: coverage-kinetic-maps
+          item: Figs. 3A–B and 4A–B
+          refs: [fig3(A–B), fig4(A–B)]
+          description: The maps of all bonds around one and two dopants are not compared.
+          tags: [partial]
+
+comparison:
+  order: 172
+  heading: Holes and doublons with diagonal hopping
+  rows:
+    - target: Qiu et al. · Nine correlation functions at 192 points
+      calculation: "[Signed sum of Gaussian operators and mixture of Gaussian states](hubbard_microscope/kinetic_magnetism/README.md)"
+      limits: The thermal state reproduces the main trends. Spins across a hole and between two diagonal holes are more antiparallel in the experiment. The points were read from the figures.
+
+audit:
+  date: 2026-12-23
+  by: Claude (independent subagent)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/467#issuecomment-8016659865
+  digest: sha256:8f6ac4f1673d6f89

@@ -13,6 +13,7 @@ Zero magnetization alone does not give this identity. The tests below concern a 
 |---|---|---:|---:|---:|
 | [Bloch, Fig. 2a](https://arxiv.org/abs/2412.17801v2), $T/t=0.287677$ | $B$ | −0.424449 | −0.393305 | $-1/3$ |
 | [Greiner, Fig. 3d](https://arxiv.org/abs/2502.00095v2), half filling | $Q$ | −0.238802 | −0.217023 | $-571/3000$ |
+| [Bloch with diagonal hopping, Fig. 2A and B](https://arxiv.org/abs/2612.33146v1), $\delta=+0.0106$ | $Q$ | −0.2129 | −0.2087 | $-561/3000$ |
 
 In each case we restore the signs of the spin products before taking the linear combination. The upper corner uses the upper endpoint of each signed measurement. The test is exploratory. The intervals can be correlated and the rectangle has no assigned joint confidence level. The spatial weights are assumptions. A different imaging mask or site-dependent weights can change the bounds.
 
@@ -66,5 +67,11 @@ Write $Q=C_{10}+C_{11}/2$, where the subscripts now give the displacements $(1,0
 The [preprint, Methods D](https://arxiv.org/pdf/2502.00095v2#page=19) specifies radius five. The caption of [Fig. 3c in the journal](https://doi.org/10.1038/s41586-025-09112-w) says three. For every disk of radius five the two conditions hold with $a=571/1000$. They also hold at radius three with $a=613/1000$, still separating the upper corner from the bound. In each shell we allow uniform weight per bond or equal weight for each direction followed by uniform weight within a direction. The conditions are convex in $D$, so it suffices to check the four extreme choices.
 
 The disk centre can be reduced to $0\le y\le x\le 1/2$. [`square_disk_cover`](../../src/gaussianx/lattice.py) divides the half-unit square into $32\times32$ boxes, bounds each squared distance by its extrema at the corners, and includes every subset of sites with undecided membership. It treats the origin separately. This covers open and closed disks, possibly with extra windows. The [check](bounds.py) considers 64 windows at radius five and 31 at radius three.
+
+## The same two distances with diagonal hopping
+
+[Qiu et al.](https://arxiv.org/abs/2612.33146v1) evaluate their correlations in a disk of radius 6.5. For all 203 windows of the cover the two conditions hold with $a=561/1000$, so $Q\ge-0.187$. With $a=560/1000$ the check fails for four of the 812 matrices, because it needs a margin of 0.0002. With $a=559/1000$ eighteen of them are no longer positive definite. The [digitized values](kinetic_magnetism/measured.csv) of Fig. 2A and B stay below this bound at the upper corner for the five settings with $-0.03<\delta<0.03$, and nowhere else. The bound does not apply to the [signed sum](kinetic_magnetism/README.md) of Gaussian operators that gives the exact thermal state, because these operators are not density matrices.
+
+## Certificate
 
 To verify positivity, approximate a Cholesky factor of $A-0.0002I$, multiply it by $s=2^{22}$ and round to an integer matrix $L$. Check strict diagonal dominance with positive diagonal of $s^2A-LL^T$ using integers, rounding each diagonal entry down and allowing a unit for each rounded off-diagonal entry. This proves positivity independently of floating-point accuracy.
