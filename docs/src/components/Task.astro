@@ -24,10 +24,9 @@ const figure = Object.keys(t.sources)
   .flatMap((ref) => page.display(ref))
   .map((ref) => page.locations.get(ref)?.figure)
   .find((f) => f?.paper);
-const ours = figure?.calculation ?? Object.values(figure?.task?.theories ?? {})[0];
 const images = [
   { label: "Published", image: figure?.paper },
-  { label: "gaussianx", image: ours },
+  { label: "gaussianx", image: figure?.calculation },
 ].flatMap(({ label, image }) => (image ? [{ ...image, label }] : []));
 ---
 

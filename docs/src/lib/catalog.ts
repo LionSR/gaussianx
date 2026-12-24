@@ -1,6 +1,5 @@
 import type { Block, Finding, Row, Saved, Subject } from "./schema.ts";
-import { auditDigest, config, required, scalar, unique, resultPath } from "./files.ts";
-import { experiment, type Experiment } from "./experiments.ts";
+import { auditDigest, config, required, scalar, unique } from "./files.ts";
 
 type Tag = {
   group_label?: string;
@@ -252,29 +251,12 @@ export async function pageModel(record: Subject, slug: string) {
       required(urls[baseRef(ref)], `${path}: missing paper reference ${ref}`);
     for (const tag of codes(item)) required(tags[tag], `${path}: unknown tag ${tag}`);
   }
-  const experiments = new Map<string, Experiment>();
   const locations = new Map<string, Block>();
-  let section: string | undefined;
   for (const block of content) {
-    if (block.section) section = block.id;
-    const { paper, task } = block.figure ?? {};
+    const paper = block.figure?.paper;
     if (paper)
       for (const ref of [paper.ref, ...panelRefs(paper)])
         if (!locations.has(ref)) locations.set(ref, block);
-    if (task) {
-      for (const [id, prediction] of Object.entries(task.theories)) {
-        required(source.theories?.[id], `Unknown theory ${id}`);
-        required(
-          source.implementations?.[prediction.implementation],
-          `Unknown implementation ${prediction.implementation}`,
-        );
-      }
-      Object.values(task.resources ?? {}).forEach(resultPath);
-      experiments.set(
-        task.id,
-        experiment(task, required(section, `Missing section for ${task.id}`)),
-      );
-    }
   }
   const tables = [];
   for (const block of content) {
@@ -346,7 +328,6 @@ export async function pageModel(record: Subject, slug: string) {
     attached,
     locations,
     display,
-    experiments,
   };
 }
 

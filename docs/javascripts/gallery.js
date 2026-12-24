@@ -21,7 +21,7 @@
     }
 
     const pane = anchor.closest(".fig-pane");
-    const title = pane?.dataset.label ?? pane?.querySelector(".fig-pane-label")?.textContent;
+    const title = pane?.querySelector(".fig-pane-label")?.textContent;
     const caption = [title, img.alt].filter(Boolean).join(" — ");
     openFigure(anchor, enlarged, diagram ? "" : caption);
   }
@@ -42,88 +42,6 @@
     box.showModal();
   }
 
-  function chooseTheory(pair) {
-    const choices = [...pair.querySelectorAll(".fig-pane[data-choice]")].filter(
-      (pane) => pane.dataset.choice !== "published",
-    );
-    const slot = choices[0];
-    const header = slot.querySelector(".fig-pane-label");
-    const scores = document.getElementById("scores-" + pair.dataset.task);
-    const key = "view-" + pair.dataset.task;
-    const select = document.createElement("select");
-    select.id = "theory-" + pair.dataset.task;
-    select.className = "fig-theory";
-    const source = pair.querySelector('[data-choice="published"]').dataset.label;
-    select.setAttribute("aria-label", "Theory for " + source);
-    const status = document.createElement("span");
-    status.className = "sr-only";
-    status.setAttribute("role", "status");
-    const options = new Map();
-
-    // Keep every caption in the document so KaTeX typesets it on first load.
-    // The control stays in place, retaining keyboard focus when a theory changes.
-    for (const pane of choices) {
-      const { choice, label } = pane.dataset;
-      const canvas = pane.querySelector(".fig-pane-canvas");
-      const reading = pane.querySelector(".fig-reading");
-      const method = pane.querySelector(".fig-pane-label a");
-      select.add(new Option(label, choice));
-      options.set(choice, { label, canvas, reading, method });
-      if (pane !== slot) {
-        slot.append(canvas, reading);
-        pane.remove();
-      }
-    }
-    if (choices.length > 1) {
-      header.replaceChildren(select, ...Array.from(options.values(), (o) => o.method), status);
-    }
-
-    function display() {
-      const current = options.get(select.value);
-      for (const entry of options.values()) {
-        const active = entry === current;
-        entry.canvas.hidden = !active;
-        entry.reading.hidden = !active;
-        entry.method.hidden = !active;
-      }
-      slot.dataset.choice = select.value;
-      slot.dataset.label = current.label;
-      scores?.querySelectorAll("[data-score]").forEach((cell) => {
-        cell.classList.toggle("is-selected", cell.dataset.score === select.value);
-      });
-    }
-
-    const viewport = scores?.querySelector(".table-data");
-    function revealScore() {
-      if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return;
-      const column = viewport.querySelector("thead th[data-score].is-selected");
-      if (!column) return;
-      const bounds = viewport.getBoundingClientRect();
-      const labels = column.parentElement.cells[0].getBoundingClientRect();
-      const value = column.getBoundingClientRect();
-      // Keep the observable beside the selected result without moving the page.
-      if (value.right > bounds.right) viewport.scrollLeft += Math.ceil(value.right - bounds.right);
-      else if (value.left < labels.right)
-        viewport.scrollLeft -= Math.ceil(labels.right - value.left);
-    }
-
-    const initial = select.value;
-    const requested = new URL(location.href).searchParams.get(key)?.split(",").pop();
-    if (options.has(requested)) select.value = requested;
-    display();
-    if (viewport) new ResizeObserver(revealScore).observe(viewport);
-    select.addEventListener("change", () => {
-      display();
-      revealScore();
-      const url = new URL(location.href);
-      if (select.value === initial) url.searchParams.delete(key);
-      else url.searchParams.set(key, select.value);
-      history.replaceState(history.state, "", url);
-      const item = options.get(select.value);
-      status.textContent = item.label + ". " + item.reading.querySelector("p").textContent;
-    });
-  }
-
   function enhanceFigure(pair) {
     const diagram = pair.classList.contains("doc-figure");
     const links = pair.querySelectorAll(diagram ? "a" : ".fig-pane-canvas a");
@@ -139,8 +57,6 @@
         showFigure(img, anchor, diagram);
       });
     });
-
-    if (pair.dataset.task) chooseTheory(pair);
   }
 
   function filterPapers() {
@@ -170,9 +86,7 @@
     const alias = target.dataset.display;
     const entry = alias ? document.getElementById(alias) : target;
     if (
-      entry?.closest(
-        ".reproduction, .fig-pair, .comparison-table, .fig-calculation, .fig-scores, .bench-cite",
-      )
+      entry?.closest(".reproduction, .fig-pair, .comparison-table, .fig-calculation, .bench-cite")
     ) {
       for (let box = entry.closest("details"); box; box = box.parentElement.closest("details"))
         box.open = true;

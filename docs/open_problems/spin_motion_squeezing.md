@@ -12,7 +12,7 @@ $$
 
 The observable is the squeezing parameter $\xi_R^2 = V/M^2$ [[8](https://doi.org/10.1103/PhysRevA.50.67)], where $V$ is the smallest transverse variance relative to that of uncorrelated spins and $M$ is the contrast.
 
-**Ion crystal.** Spins couple with unequal strengths $g_i$ and phases $\varphi_i$ to one vibrational mode in a transverse field [[2](https://arxiv.org/abs/2603.27627)], whereas earlier ion crystals realized the uniform Dicke model [[9](https://arxiv.org/abs/1711.07392), [10](https://arxiv.org/abs/2602.06114)]. The [reproduction](../benchmarks/experiments/guo_2026_dicke.md) gives the Hamiltonian. The observable is $\langle \mathbf{S}^2\rangle/[S(S+1)]$ with $S = 30$, which unequal couplings can reduce below one [[2](https://arxiv.org/abs/2603.27627)].
+**Ion crystal.** Spins couple with unequal strengths $g_i$ and phases $\varphi_i$ to one vibrational mode in a transverse field [[2](https://arxiv.org/abs/2603.27627)], whereas earlier ion crystals realized the uniform Dicke model [[9](https://arxiv.org/abs/1711.07392), [10](https://arxiv.org/abs/2602.06114)]. The [comparison with the experiment](https://sirui-lu.com/physics/reproductions/guo-2026-dicke/) gives the Hamiltonian. The observable is $\langle \mathbf{S}^2\rangle/[S(S+1)]$ with $S = 30$, which unequal couplings can reduce below one [[2](https://arxiv.org/abs/2603.27627)].
 
 ## Open questions
 

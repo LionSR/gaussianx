@@ -2,7 +2,6 @@
 import Page from "../../components/Page.astro";
 import BenchmarkContent from "../../components/BenchmarkContent.astro";
 import Cite from "../../components/Cite.astro";
-import ExperimentalMethods from "../../components/ExperimentalMethods.astro";
 import Costs from "../../components/Costs.astro";
 import Tags from "../../components/Tags.astro";
 import Finding from "../../components/Finding.astro";
@@ -51,17 +50,6 @@ const headings = [
   headings={headings}
   head={citationMeta(citation, url(bibPath(page.slug)), url(jsonPath(page.slug)))}
 >
-  {page.source_data && (
-    <p class="bench-meta">
-      Source data
-      {Object.entries(page.source_data).map(([name, href]) => (
-        <>
-          {" "}
-          · <a href={href}>{name}</a>
-        </>
-      ))}
-    </p>
-  )}
   <h2 id="introduction">Introduction</h2>
   {page.intro && <Fragment set:html={md(page.intro)} />}
   {page.hamiltonian && <Fragment set:html={md(page.hamiltonian)} />}
@@ -97,8 +85,6 @@ const headings = [
 
   <h2 id="methods">Methods</h2>
   <p set:html={inline(page.citation)} />
-  {page.conventions && <Fragment set:html={md(page.conventions)} />}
-  {page.experiments.size > 0 && <ExperimentalMethods page={page} />}
   <BenchmarkContent page={page} blocks={methods} />
   <Cite citation={citation} />
   <p class="bench-meta">

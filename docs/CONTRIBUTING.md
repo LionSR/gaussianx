@@ -32,9 +32,9 @@ Each benchmark record conforms to the [subject schema](src/lib/schema.ts) and is
 
 Apply the [classification criteria](https://sirui-lu.com/gaussianx/benchmarks/protocol/#classifying-a-reproduction) separately to each paper. Give each entry in `papers` one classification in `tags`. A missing or reduced calculation precludes `full` and `calculated`. A `full` match requires every target calculation to be `matched`. Use `published` alongside the coverage tag for a calculation shown with a published reference, and `reference` for context alone. Audit status comes from the independent report.
 
-### Add an experiment
+### Compare with an experiment
 
-Follow the [protocol for experiments](https://sirui-lu.com/gaussianx/benchmarks/experiments/protocol/): keep the full paper citation in `citation`, define each method once under `theories`, and list the methods used for each figure under its `task.theories`. The page is a briefing: state each result in a few sentences, and put settings, limits and further numbers in a `details.md` beside the code, named by `details` in the record. Each figure keeps its own selection and links to the corresponding setup in **Methods**. Figures with measured points, as in [Guo et al.](benchmarks/experiments/guo_2026_dicke.yml), also show **Compare predictions with measurements**; use `evidence: visual` for visual comparisons such as [Mei et al.](benchmarks/experiments/mei_2022_rabi_hubbard.yml).
+Comparisons of theories with published measurements belong in [LionSR/physics](https://github.com/LionSR/physics), one folder each, and appear on [its website](https://sirui-lu.com/physics/). Follow [its rules](https://github.com/LionSR/physics/blob/main/reproductions/README.md). An experiment can be described by several theories, and the comparison often depends on assumptions about the apparatus. The benchmarks here repeat calculations and test the library. General code that such a comparison needs, for example a solver or an observable, still goes to `src/gaussianx/` with a test.
 
 ### Add an open problem
 
@@ -79,7 +79,7 @@ When further computation would answer a different question, a run may carry a `d
 An [independent auditor](https://sirui-lu.com/gaussianx/benchmarks/protocol/#independent-audit) reviews the paper, code, and saved results. The following command lists the inputs and prints a draft block without modifying the record.
 
 ```sh
-npm --prefix docs run audit -- docs/benchmarks/experiments/guo_2026_dicke.yml
+npm --prefix docs run audit -- docs/benchmarks/fermi_hubbard/kraus_hubbard.yml
 ```
 
 The auditor sends the report as an issue or a pull-request comment. A maintainer sets `report` to its address, pastes the completed `audit` block into the record, and checks it with `npm --prefix docs test`. If the digest changes, run a new audit rather than refreshing the digest directly.

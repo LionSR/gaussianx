@@ -133,28 +133,6 @@
   gap: 0.4rem;
   font-weight: 600;
 }
-.fig-theory {
-  flex: 1;
-  min-width: 8rem;
-}
-.fig-observable {
-  color: var(--blue);
-  background: none;
-  padding: 0.2rem 0;
-  border: none;
-  font-weight: 550;
-}
-.fig-observable::after {
-  content: " ▸";
-}
-.fig-observable[aria-expanded="true"]::after {
-  content: " ▾";
-}
-.fig-code {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-}
 .fig-reading {
   line-height: 1.5;
 }
@@ -165,35 +143,4 @@ blockquote.fig-reading {
 mark {
   color: inherit;
   background: color-mix(in srgb, var(--rust) 18%, transparent);
-}
-.fig-ranking {
-  margin-block: 1rem;
-  font-size: var(--sl-text-sm);
-
-  & ol {
-    display: grid;
-    grid-template-columns: fit-content(45%) 1fr auto;
-    gap: 0.5rem 0.75rem;
-    margin-block: 0.5rem;
-    padding: 0;
-  }
-  & li {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: center;
-  }
-  & .bar {
-    width: calc(var(--share) * 100%);
-    height: 0.6rem;
-    border: 1px solid var(--blue);
-    background: var(--blue);
-  }
-  & .reference .bar {
-    background: none;
-  }
-  & small {
-    display: block;
-    color: var(--muted);
-  }
 }

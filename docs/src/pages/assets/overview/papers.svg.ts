@@ -1,7 +1,7 @@
 import { light } from "../../../media/palette.ts";
 import { index } from "../../../lib/site.ts";
 export function GET() {
-  const papers = Object.values(index.papers).filter((p) => !index.experiment_groups[p.system]);
+  const papers = Object.values(index.papers);
   const count = (k: string) => papers.filter((p) => p.tags.includes(k)).length;
   const full = count("full");
   const value = `${papers.length} papers · ${full} full match${full === 1 ? "" : "es"}`;
