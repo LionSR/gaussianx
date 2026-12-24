@@ -3,7 +3,7 @@ r"""Reproduction of Bello, Platero, Cirac & González-Tudela (arXiv:1811.04390, 
 *Unconventional quantum optics in topological waveguide QED*
 
 Quantum emitters coupled to a photonic SSH waveguide, with all kernels from
-`gaussianx.models.topological_wqed`:
+`gaussianx.models.topological_wqed` and `gaussianx.observable.resolvent`:
 
   - Fig. 2: spontaneous emission $|C_e(t)|^2$ of one emitter in the middle of the gap.
   - Fig. 3: bound-state wavefunctions with and without disorder (A), disorder-averaged
@@ -39,6 +39,7 @@ import numpy as np
 import gaussianx as ng
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.models import topological_wqed as twq
+from gaussianx.observable import resolvent
 from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL
 
 
@@ -153,11 +154,10 @@ def compute_fig2() -> dict[str, np.ndarray]:
     t_check = np.array([5.0, 25.0, 100.0])
     pop, contour = [], []
     for delta in FIG2_DELTAS:
+        decay = resolvent.decompose(twq.SSHBath(delta=delta), 0.0, g)
         H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, 0.0, g)], periodic=True)
         pop.append(np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]) ** 2)
-        contour.append(
-            [abs(twq.single_qe_contour_decomposition(0.0, delta=delta, g=g, t=float(t)).C_e) ** 2 for t in t_check]
-        )
+        contour.append(np.abs(np.asarray(decay.amplitude(t_check))) ** 2)
     return {"t": ts, "pop": np.array(pop), "t_check": t_check, "contour": np.array(contour), "g": np.array(g)}
 
 
@@ -170,13 +170,15 @@ def compute_fig3(*, n_instances: int = 10_000) -> dict[str, np.ndarray]:
     delta, g, n_cells, w = 0.2, 0.4, 81, 0.5
     c0 = n_cells // 2
     js = np.arange(-8, 9)
+    bath = twq.SSHBath(delta=delta)
     noise = rng.uniform(-w / 2, w / 2, (2, n_cells))
     energies = np.zeros((3, 3))
     c_a, c_b = np.zeros((3, 3, js.size)), np.zeros((3, 3, js.size))
     for row, Delta in enumerate(FIG3_DETUNINGS):
-        e_bs = float(twq.solve_single_qe_bound_states(Delta, delta=delta, g=g)[0][(2, 1, 0)[row]])
-        bs = twq.single_qe_bound_state_wavefunction(e_bs, js, delta=delta, g=g)
-        energies[row, 0], c_a[row, 0], c_b[row, 0] = e_bs, bs.C_a, bs.C_b
+        # Upper, middle and lower bound state. The photon amplitudes are C_e g G(E_BS), with |C_e|^2 the residue.
+        e_bs, weight = (float(x[2 - row]) for x in resolvent.bound_states(bath, Delta, g))
+        amplitudes = g * math.sqrt(weight) * np.asarray(jnp.stack(bath.greens(jnp.asarray(e_bs + 0j), js, 0)))
+        energies[row, 0], (c_a[row, 0], c_b[row, 0]) = e_bs, amplitudes.real
         for col, kind in enumerate(FIG3_DISORDER_KINDS, start=1):
             H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(c0, 0, Delta, g)], **_disorder_kwargs(kind, noise))
             evals, evecs = np.linalg.eigh(np.asarray(H))
@@ -259,7 +261,7 @@ def compute_fig5() -> dict[str, np.ndarray]:
     }
     subradiant = twq.find_subradiant_detunings(2, delta=0.5)
     Delta = float(subradiant[np.argmin(np.abs(subradiant - 1.65))])
-    gamma_e = float(twq.markov_decay_rate_single(Delta, delta=0.5, g=0.1))
+    gamma_e = -2 * 0.1**2 * float(resolvent.retarded(twq.SSHBath(delta=0.5), Delta).imag)
     two = {
         f"t2_{name}": np.abs(np.asarray(twq.scattering_2qe(ks, Delta, delta=delta, g=0.1, x12=2)[0])) ** 2
         for name, delta in (("trivial", 0.5), ("topological", -0.5))
@@ -270,21 +272,23 @@ def compute_fig5() -> dict[str, np.ndarray]:
 
 def compute_figS2() -> dict[str, np.ndarray]:
     """Weights of the contour decomposition at t = 0 for delta = 0.5, g = 0.4 J."""
-    detunings = np.linspace(-3.475, 3.475, 140)
-    bound, cut = np.zeros((detunings.size, 3)), np.zeros((detunings.size, 4))
-    unstable = np.full((detunings.size, 2), np.nan)  # lower band, upper band
-    rate = np.full((detunings.size, 2), np.nan)
-    sum_rule = np.zeros(detunings.size)
-    for i, Delta in enumerate(detunings):
-        dec = twq.single_qe_contour_decomposition(float(Delta), delta=0.5, g=0.4, t=0.0, n_quad=1024)
-        bound[i], cut[i] = np.abs(dec.bs_residues), np.abs(dec.bc_contributions)
-        for pole, residue in zip(dec.up_poles, dec.up_residues, strict=True):
-            band = int(pole.real > 0.0)
-            assert np.isnan(unstable[i, band]), "more than one unstable pole in a band"
-            unstable[i, band], rate[i, band] = abs(residue), -2.0 * pole.imag
-        sum_rule[i] = abs(dec.C_e - 1.0)
-    markov = np.asarray(twq.markov_decay_rate_single(np.linspace(-3.5, 3.5, 2801), delta=0.5, g=0.4))
-    return {"Delta": detunings, "bound": bound, "unstable": unstable, "cut": cut, "rate": rate, "sum_rule": sum_rule, "markov": markov}
+    detunings, g = np.linspace(-3.475, 3.475, 140), 0.4
+    bath = twq.SSHBath(delta=0.5)
+    dec = jax.vmap(resolvent.decompose, (None, 0, None))(bath, jnp.asarray(detunings), g)
+    poles, residues = np.asarray(dec.poles), np.asarray(dec.residues)
+    cuts = np.asarray(jax.vmap(lambda d: d.cuts(0.0))(dec))
+    # Poles alternate between the three gaps (bound states) and the two bands (unstable poles, NaN where absent).
+    bands = poles[:, 1::2]
+    grid = np.linspace(-3.5, 3.5, 2801)
+    return {
+        "Delta": detunings,
+        "bound": np.abs(residues[:, ::2]),
+        "unstable": np.where(np.isnan(bands), np.nan, np.abs(residues[:, 1::2])),
+        "cut": np.abs(cuts),
+        "rate": -2.0 * bands.imag,
+        "sum_rule": np.abs(residues.sum(axis=1) + cuts.sum(axis=1) - 1.0),
+        "markov": -2.0 * g**2 * np.asarray(resolvent.retarded(bath, grid)).imag,
+    }
 
 
 def compute_figS3() -> dict[str, np.ndarray]:
@@ -294,19 +298,18 @@ def compute_figS3() -> dict[str, np.ndarray]:
     ts = np.union1d(np.logspace(1.0, 3.0, 1200), t_check)
     H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, Delta, g)], periodic=True)
     c_e = np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]
-    energies, residues = map(np.asarray, twq.solve_single_qe_bound_states(Delta, delta=delta, g=g))
-    decaying = c_e - np.exp(-1j * ts[:, None] * energies) @ residues
-    contour, edge_cut = [], []
-    for t in t_check:
-        dec = twq.single_qe_contour_decomposition(Delta, delta=delta, g=g, t=float(t))
-        contour.append(abs(dec.up_contributions.sum() + dec.bc_contributions.sum()) ** 2)
-        edge_cut.append(abs(dec.bc_contributions[0]) ** 2)
+    dec = resolvent.decompose(twq.SSHBath(delta=delta), Delta, g)
+    energies, residues = (np.asarray(x)[::2] for x in (dec.poles, dec.residues))  # of the three gaps
+
+    def bound_part(t):
+        return np.exp(-1j * t[:, None] * energies) @ residues
+
     return {
         "t": ts,
-        "decay": np.abs(decaying) ** 2,
+        "decay": np.abs(c_e - bound_part(ts)) ** 2,
         "t_check": t_check,
-        "contour": np.array(contour),
-        "edge_cut": np.array(edge_cut),
+        "contour": np.abs(np.asarray(dec.amplitude(t_check)) - bound_part(t_check)) ** 2,
+        "edge_cut": np.abs(np.asarray(dec.cuts(t_check))[:, 0]) ** 2,
         "power_law": np.asarray(twq.asymptotic_band_edge_decay(ts, x0=Delta, delta=delta, g=g)),
     }
 
@@ -316,9 +319,10 @@ def compute_figS4() -> dict[str, np.ndarray]:
     detunings = np.linspace(-4.0, 4.0, 641)
     out: dict[str, np.ndarray] = {"Delta": detunings}
     for name, delta in (("topological", -0.5), ("trivial", 0.5)):
-        for sector, label in (("+", "sym"), ("-", "anti")):
-            solve = jax.jit(jax.vmap(lambda D: twq.solve_two_qe_bound_states(D, 0, delta=delta, g=0.8, sector=sector)))
-            out[f"{name}_{label}"] = np.asarray(solve(jnp.asarray(detunings)))
+        for parity, label in ((1, "sym"), (-1, "anti")):
+            bath = twq.SSHBath(delta=delta, parity=parity)
+            energies, _ = jax.vmap(resolvent.bound_states, (None, 0, None))(bath, jnp.asarray(detunings), 0.8)
+            out[f"{name}_{label}"] = np.asarray(energies)
         out[f"{name}_critical"] = np.array(twq.two_qe_critical_detunings(0, delta=delta, g=0.8))
     return out
 

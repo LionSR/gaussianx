@@ -1,6 +1,6 @@
 # Quantum emitters in a square photonic lattice
 
-This benchmark compares `gaussianx.models.structured_bath` with the 18 figures of two papers by A. González-Tudela and J. I. Cirac:
+This benchmark compares `gaussianx.models.structured_bath` and `gaussianx.observable.resolvent` with the 18 figures of two papers by A. González-Tudela and J. I. Cirac:
 
 1. *Quantum Emitters in Two-Dimensional Structured Reservoirs in the Nonperturbative Regime*, Phys. Rev. Lett. **119**, 143602 (2017), [arXiv:1705.06673v3](https://arxiv.org/abs/1705.06673v3), Figs. 1–3.
 2. *Markovian and non-Markovian dynamics of quantum emitters coupled to two-dimensional structured reservoirs*, Phys. Rev. A **96**, 043811 (2017), [arXiv:1705.06677v3](https://arxiv.org/abs/1705.06677v3), Figs. 1–15.
@@ -33,9 +33,7 @@ Each stage is cached under `runs/`, and stage 6 saves one run per study and latt
 
 | Quantity | Value |
 |---|---|
-| Sum of contour parts minus one, chain (Figs. 3–4, 405 points) | $\le 1.6\times10^{-12}$ |
-| Same, one emitter in 2D (Fig. 7, 121 points) | $\le 2.6\times10^{-9}$ |
-| Same, two emitters in 2D (Fig. 9, 384 points) | $\le 1.7\times10^{-9}$ |
+| Sum of contour parts minus one: chain (Figs. 3–4, 405 points), one emitter in 2D (Fig. 7, 121 points), two emitters in 2D (Fig. 9, 384 points) | $\le 10^{-13}$ |
 | Contour integral against $512^2$ lattice at $tJ = 100$ | $5.4\times10^{-5}$ |
 | Eq. (49) against the pole at $2n = 300$, $g = 10^{-4}J$ | $6\times10^{-8}$ relative |
 | Lattice ($2048^2$, $tJ = 1000$) against Eq. (62), $n = 1$ to $8$ | $\le 8.1\times10^{-3}$, still relaxing |
@@ -61,12 +59,10 @@ For two emitters at separation two on the chain, and at $(1,1)$ on the square la
 
 Stage 6 runs 8 four-emitter configurations to $tJ = 1000$ and 75 many-emitter configurations to $tJ = 360$ with step $0.25/J$, eight at a time through `evolve_emitter_batch_2d`. The saved times for $256^2$ and $512^2$ include about 35 s for the contour integral, which has since moved to stage 5. The two jobs took 8.2 minutes of one V100 in total.
 
-Stage 3 took 65.2 s on 2 CPU cores with an earlier host loop over detunings. A GPU does not shorten stages 3 to 5: compilation and the short contour scans dominate. The lattice kernel alone does gain. For 400 split steps of one emitter after compilation:
+These are the times of the stored runs. The current code takes 1, 11, 31, 55 and 37 s for stages 1 to 5 on 8 CPU cores. A GPU does not shorten stages 3 to 5, where compilation and the short contour scans dominate. The lattice kernel alone does gain. For 400 split steps of one emitter after compilation:
 
 | Lattice | One V100 | 2 CPU cores |
 |---|---|---|
 | $512^2$ | 0.30 s | 1.67 s |
 | $1024^2$ | 0.54 s | 9.5 s |
 | $2048^2$ | 1.06 s | 45.4 s |
-
-Batching the contour scans over detuning with `jax.vmap` shortened stage 4 from 157.7 s to 84.9 s on 2 CPU cores. The five short scans of stage 2 became slower, 9.2 s against 5.5 s, because compilation dominates there.

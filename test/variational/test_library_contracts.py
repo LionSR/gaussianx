@@ -11,6 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
+from gaussianx.models import structured_bath
+from gaussianx.observable import resolvent
 from gaussianx.transformations.base import Transformation
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
@@ -446,6 +448,7 @@ def test_repeated_eager_calls_do_not_compile(caplog):
             "both twists": lambda: twist.fermion_twisted_2pt_pair(covariance, alpha, rows, rows, is_majorana=False),
             "parity": lambda: twist.fermion_parity_expect(covariance, (0, 1), is_majorana=False),
             "parity table": lambda: twist.fermion_parity_2pt(covariance, (0, 1), rows, rows, is_majorana=False),
+            "bath": lambda: resolvent.retarded(structured_bath.SquareBath(diagonal=2, parity=1), 0.3),
         }
         for name, call in calls.items():
             call()

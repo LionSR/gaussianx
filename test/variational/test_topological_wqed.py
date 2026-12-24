@@ -9,6 +9,14 @@ import pytest
 
 import gaussianx as ng
 from gaussianx.models import topological_wqed as twq
+from gaussianx.observable import resolvent
+
+
+def bound_state(bath, energy, residue, g, js):
+    """Normalized amplitudes of the emitter on A_0 and of the photon on A_j and B_j, from the Green's functions."""
+    c_e = math.sqrt(residue)
+    c_a, c_b = bath.greens(jnp.asarray(energy + 0j), jnp.asarray(js), 0)
+    return c_e, g * c_e * np.asarray(c_a.real), g * c_e * np.asarray(c_b.real)
 
 
 def test_periodic_ssh_bath_has_both_bands_at_every_momentum():
@@ -55,72 +63,45 @@ def test_ssh_bond_phases_preserve_the_midgap_decay_length():
 
 
 def test_ssh_dispersion_and_greens_functions():
-    """The SSH band edges, and the complex Green's functions against their momentum integrals."""
+    """The band edges, and the Green's functions on the physical sheet against their momentum integrals."""
     with jax.enable_x64():
         assert float(twq.ssh_dispersion(0.0, J=1.2, delta=-0.25)) == pytest.approx(2.4)
         assert float(twq.ssh_dispersion(math.pi, J=1.2, delta=-0.25)) == pytest.approx(0.6)
 
-        # Complex Green's functions across all 4 quadrants vs dense k-integral
-        J, delta = 1.0, 0.3
-        ks = np.linspace(-np.pi, np.pi, 32768, endpoint=False)
-        fk = -J * ((1.0 + delta) + (1.0 - delta) * np.exp(-1j * ks))
-        w2 = np.abs(fk) ** 2
-
-        for z in [0.25 + 0.15j, -1.4 + 0.08j, 1.4 - 0.08j, 2.5 + 0.05j, -2.5 - 0.05j]:
-            for x in [-2, -1, 0, 1, 2]:
-                gaa_ref = np.mean(z * np.exp(1j * ks * x) / (z**2 - w2))
-                gab_ref = np.mean(np.conj(fk) * np.exp(1j * ks * x) / (z**2 - w2))
-                gaa = complex(twq.ssh_greens_aa(z, x, J=J, delta=delta, sheet=1))
-                gab = complex(twq.ssh_greens_ab(z, x, J=J, delta=delta, sheet=1))
-                assert abs(gaa - gaa_ref) < 1e-13
-                assert abs(gab - gab_ref) < 1e-13
-
-        # Self-energy analytic derivative vs exact JAX autodiff (<1e-14)
-        z0 = jnp.asarray(1.3 - 0.25j, dtype=jnp.complex128)
-        d_re = jax.jacfwd(lambda x: jnp.real(twq.self_energy_single(x + 1j * z0.imag, J=1.0, delta=0.5, g=0.4)))(
-            z0.real
-        )
-        d_im = jax.jacfwd(lambda x: jnp.imag(twq.self_energy_single(x + 1j * z0.imag, J=1.0, delta=0.5, g=0.4)))(
-            z0.real
-        )
-        exact_d = complex(twq.self_energy_single_deriv(z0, J=1.0, delta=0.5, g=0.4))
-        assert abs(exact_d - complex(float(d_re), float(d_im))) < 1e-14
+        ks = 2 * np.pi * np.arange(1024) / 1024
+        xs = np.arange(-2, 3)
+        z = np.array([0.25 + 0.15j, -1.4 + 0.08j, 2.5 + 0.05j])
+        for delta in (0.3, -0.3):
+            bath = twq.SSHBath(delta=delta)
+            fk = -((1 + delta) + (1 - delta) * np.exp(-1j * ks))
+            waves = np.exp(1j * np.outer(xs, ks))
+            for energy in (*z, *z.conj()):
+                denominator = energy**2 - np.abs(fk) ** 2
+                exact = [(waves * numerator / denominator).mean(axis=1) for numerator in (energy, fk.conj())]
+                # Above the real axis every continuation is on the physical sheet, below it those through a gap.
+                for interval in range(5) if energy.imag > 0 else (0, 2, 4):
+                    np.testing.assert_allclose(bath.greens(jnp.asarray(energy), xs, interval), exact, atol=1e-13)
 
 
 @pytest.mark.parametrize("delta", [0.2, -0.2, 0.5, -0.5])
 def test_chiral_midgap_bound_state_exact_properties(delta):
-    """Chiral mid-gap BS has C_{j,a} = 0 (<1e-14), strict one-sided C_{j,b}, exact xi and residue."""
+    """The mid-gap state has no weight on sublattice A and lives on one side of the emitter on sublattice B."""
     with jax.enable_x64():
-        J, g = 1.0, 0.4
-        energies, residues = twq.solve_single_qe_bound_states(0.0, J=J, delta=delta, g=g)
+        g = 0.4
+        bath = twq.SSHBath(delta=delta)
+        energies, residues = resolvent.bound_states(bath, 0.0, g)
         assert abs(energies[1]) < 1e-14
-        r0_exact = 1.0 / (1.0 + g**2 / (4.0 * J**2 * abs(delta)))
-        assert residues[1] == pytest.approx(r0_exact, rel=1e-14, abs=1e-14)
+        assert residues[1] == pytest.approx(1 / (1 + g**2 / (4 * abs(delta))), rel=1e-14, abs=1e-14)
 
         js = np.arange(-50, 51)
-        bs = twq.single_qe_bound_state_wavefunction(energies[1], js, J=J, delta=delta, g=g, sublattice="A")
-
-        # Exact vanishing on sublattice A
-        assert np.max(np.abs(bs.C_a)) < 1e-14
-
-        # Exact one-sided localization on sublattice B
-        if delta > 0:
-            assert np.max(np.abs(bs.C_b[js < 0])) < 1e-14
-            # Check exact analytical formula for j >= 0
-            j_pos = js[js >= 0]
-            expected = (g * bs.C_e / (J * (1.0 + delta))) * ((-1.0) ** j_pos) * (
-                ((1.0 - delta) / (1.0 + delta)) ** j_pos
-            )
-            np.testing.assert_allclose(bs.C_b[js >= 0], expected, atol=1e-14)
-        else:
-            assert np.max(np.abs(bs.C_b[js >= 0])) < 1e-14
-
-        # Exact localization length xi = 1 / ln((1 + |delta|) / (1 - |delta|))
-        assert bs.inv_length == pytest.approx(math.log((1.0 + abs(delta)) / (1.0 - abs(delta))), rel=1e-14)
-
-        # Normalization |C_e|^2 + sum(|C_a|^2 + |C_b|^2) == 1
-        norm = bs.C_e**2 + float(np.sum(bs.C_a**2 + bs.C_b**2))
-        assert norm == pytest.approx(1.0, abs=1e-11)
+        c_e, c_a, c_b = bound_state(bath, energies[1], residues[1], g, js)
+        np.testing.assert_allclose(c_a, 0.0, atol=1e-14)
+        # The amplitudes alternate in sign and fall by (1 - |delta|) / (1 + |delta|) from cell to cell.
+        cells = js if delta > 0 else -js - 1
+        ratio = -(1 - abs(delta)) / (1 + abs(delta))
+        expected = np.where(cells >= 0, g * c_e / (1 + abs(delta)) * ratio ** np.maximum(cells, 0), 0.0)
+        np.testing.assert_allclose(c_b, expected, atol=1e-14)
+        assert c_e**2 + np.sum(c_a**2 + c_b**2) == pytest.approx(1.0, abs=1e-11)
 
 
 def test_off_diagonal_disorder_chiral_protection():
@@ -146,58 +127,41 @@ def test_off_diagonal_disorder_chiral_protection():
         assert np.max(np.abs(ca)) < 1e-13
 
 
-def test_finite_chain_vs_contour_dynamics_and_propagators():
-    """Contour decomposition matches exact finite-chain dynamics (<1e-12) and the sum rule."""
+def test_contour_decomposition_matches_finite_ring():
+    """The decay from poles and branch cuts equals that on a ring of 250 cells before the light returns."""
     with jax.enable_x64():
-        J, delta, g = 1.0, 0.5, 0.4
-        # 1. Exact sum rule C_e(0) == 1 across band-gap and in-band detunings
-        for Delta in [-2.5, -1.5, 0.0, 1.5, 2.5]:
-            dec = twq.single_qe_contour_decomposition(Delta, J=J, delta=delta, g=g, t=0.0)
-            assert abs(dec.C_e - 1.0) < 1e-12
-
-        # 2. Finite PBC chain (N=250) vs infinite-bath contour at Delta = 1.5
-        N = 250
-        H = twq.build_ssh_single_excitation_hamiltonian(
-            N, J=J, delta=delta, emitters=[(N // 2, 0, 1.5, g)], periodic=True
-        )
-        psi0 = jnp.zeros((2 * N + 1,), dtype=jnp.complex128).at[0].set(1.0)
+        n_cells, delta, g = 250, 0.5, 0.4
         ts = np.array([0.0, 2.0, 8.0, 20.0])
-        traj = np.asarray(ng.fock.evolve(H, psi0, ts))
-        for k_t, t_val in enumerate(ts):
-            dec = twq.single_qe_contour_decomposition(1.5, J=J, delta=delta, g=g, t=float(t_val))
-            assert abs(traj[k_t, 0] - dec.C_e) < 1e-12
+        for Delta in (-2.5, 0.0, 1.5):
+            H = twq.build_ssh_single_excitation_hamiltonian(
+                n_cells, 1.0, delta, [(n_cells // 2, 0, Delta, g)], periodic=True
+            )
+            ring = ng.fock.evolve(H, jnp.zeros(H.shape[0], complex).at[0].set(1.0), ts)[:, 0]
+            exact = resolvent.decompose(twq.SSHBath(delta=delta), Delta, g).amplitude(ts)
+            np.testing.assert_allclose(exact, ring, atol=1e-12)
 
-        # 3. Extended OBC edge-state pole Eq. (S22) matches N=40 full diagonalization
-        _, _, w0_s22 = twq.extended_edge_green_poles_1qe(40, J=1.0, delta=-0.3, g=0.2, qe_cell=19, qe_sub=1)
-        H_40 = twq.build_ssh_single_excitation_hamiltonian(
-            40, J=1.0, delta=-0.3, emitters=[(19, 1, 0.0, 0.2)], periodic=False
-        )
-        ev40 = np.linalg.eigvalsh(np.asarray(H_40))
-        w0_exact = float(np.sort(np.abs(ev40))[1])
-        assert abs(w0_s22 - w0_exact) / w0_exact < 1e-5
+
+def test_edge_state_pole_matches_open_chain():
+    """The pole dressed by the edge states of an open chain, Eq. (S22), against its diagonalization."""
+    with jax.enable_x64():
+        _, _, w0 = twq.extended_edge_green_poles_1qe(40, J=1.0, delta=-0.3, g=0.2, qe_cell=19, qe_sub=1)
+        H = twq.build_ssh_single_excitation_hamiltonian(40, 1.0, -0.3, [(19, 1, 0.0, 0.2)])
+        assert w0 == pytest.approx(np.sort(np.abs(np.linalg.eigvalsh(np.asarray(H))))[1], rel=1e-5)
 
 
 def test_two_qe_bound_states_and_dipolar_coupling():
-    """Verify two-QE critical detunings, symmetry E_-(Delta) = -E_+(-Delta), and chiral dipolar coupling."""
+    """Critical detunings, the symmetry E_-(Delta) = -E_+(-Delta), and the chiral dipolar coupling."""
     with jax.enable_x64():
+        def energies(Delta, parity):
+            return resolvent.bound_states(twq.SSHBath(delta=0.5, parity=parity), Delta, 0.8)[0]
+
         d_out, d_mid = twq.two_qe_critical_detunings(0, J=1.0, delta=0.5, g=0.8)
         assert d_out == pytest.approx(2.0 - 0.64 * 0.5 / 1.5, rel=1e-13)
         assert d_mid == pytest.approx(1.0 - 0.64 * 0.5 / 1.5, rel=1e-13)
-
-        # Above d_out -> upper BS exists; below d_out -> ceases to exist
-        _, _, e_hi_above = twq.solve_two_qe_bound_states(d_out + 0.1, 0, J=1.0, delta=0.5, g=0.8, sector="+")
-        _, _, e_hi_below = twq.solve_two_qe_bound_states(d_out - 0.1, 0, J=1.0, delta=0.5, g=0.8, sector="+")
-        assert e_hi_above > 2.0
-        assert np.isnan(e_hi_below)
-        # The symmetric middle bound state of the trivial bath exists only below d_mid (Fig. S4b)
-        assert abs(twq.solve_two_qe_bound_states(d_mid - 0.1, 0, J=1.0, delta=0.5, g=0.8, sector="+")[1]) < 1.0
-        assert np.isnan(twq.solve_two_qe_bound_states(d_mid + 0.1, 0, J=1.0, delta=0.5, g=0.8, sector="+")[1])
-
-        # Antisymmetric/symmetric reflection symmetry: E_-(Delta) = -E_+(-Delta)
-        ep_lo, ep_mid, ep_hi = twq.solve_two_qe_bound_states(0.3, 0, J=1.0, delta=0.5, g=0.8, sector="+")
-        em_lo, em_mid, em_hi = twq.solve_two_qe_bound_states(-0.3, 0, J=1.0, delta=0.5, g=0.8, sector="-")
-        assert float(ep_lo) == pytest.approx(-float(em_hi), abs=1e-12)
-        assert float(ep_mid) == pytest.approx(-float(em_mid), abs=1e-12)
+        # The symmetric upper state exists above d_out, the middle one of the trivial bath below d_mid (Fig. S4b).
+        assert energies(d_out + 0.1, 1)[2] > 2.0 and np.isnan(energies(d_out - 0.1, 1)[2])
+        assert abs(energies(d_mid - 0.1, 1)[1]) < 1.0 and np.isnan(energies(d_mid + 0.1, 1)[1])
+        np.testing.assert_allclose(energies(0.3, 1), -energies(-0.3, -1)[::-1], atol=1e-12)
 
         # Exact dipolar coupling vanishes for delta < 0, x12 >= 0 and agrees with Markov at small g
         assert twq.exact_dipolar_coupling_midgap(0, J=1.0, delta=-0.3, g=0.4) < 1e-14
@@ -208,12 +172,12 @@ def test_two_qe_bound_states_and_dipolar_coupling():
         assert twq.two_qe_critical_detunings(0, J=1.0, delta=0.02, g=0.4)[1] < 0.0
         assert np.isnan(twq.exact_dipolar_coupling_midgap(0, J=1.0, delta=0.02, g=0.4))
 
-        # Closed-form Eq. (15) equals the first-sheet self-energy at z = 0 for both topologies and orders
+        # Closed-form Eq. (15) equals the Green's function at z = 0 for both topologies and orders
         xs = np.arange(-4, 5)
         for delta in (0.3, -0.3, 0.7, -0.7):
             closed = np.asarray(twq.markov_dipolar_midgap(xs, J=1.3, delta=delta, g=0.4))
-            sigma = np.asarray(twq.self_energy_ab(0.0, xs, J=1.3, delta=delta, g=0.4)).real
-            np.testing.assert_allclose(closed, sigma, atol=1e-15)
+            _, cross = twq.SSHBath(1.3, delta).greens(jnp.asarray(0j), xs, 2)
+            np.testing.assert_allclose(closed, 0.4**2 * cross, atol=1e-15)
             assert np.all((closed != 0.0) == ((xs >= 0) if delta > 0 else (xs < 0)))
 
 
@@ -225,18 +189,19 @@ def test_bound_states_match_finite_chain_diagonalization():
         js = np.arange(N) - c0
 
         # One emitter at Delta = 2.2 J (Fig. 3A, top row): E_BS = 2.33 J
-        energies, residues = twq.solve_single_qe_bound_states(2.2, J=J, delta=delta, g=g)
+        bath = twq.SSHBath(J, delta)
+        energies, residues = resolvent.bound_states(bath, 2.2, g)
         H = twq.build_ssh_single_excitation_hamiltonian(N, J, delta, [(c0, 0, 2.2, g)], periodic=True)
         evals, evecs = np.linalg.eigh(np.asarray(H))
         assert float(energies[2]) == pytest.approx(2.33, abs=5e-3)
         assert abs(evals[-1] - float(energies[2])) < 1e-12
         vec = evecs[:, -1] * np.sign(evecs[0, -1])
-        bs = twq.single_qe_bound_state_wavefunction(float(energies[2]), js, J=J, delta=delta, g=g)
-        assert vec[0] ** 2 == pytest.approx(float(residues[2]), abs=1e-12)
-        np.testing.assert_allclose(vec[1::2], bs.C_a, atol=1e-12)
-        np.testing.assert_allclose(vec[2::2], bs.C_b, atol=1e-12)
+        c_e, c_a, c_b = bound_state(bath, energies[2], residues[2], g, js)
+        assert vec[0] == pytest.approx(c_e, abs=1e-12)
+        np.testing.assert_allclose(vec[1::2], c_a, atol=1e-12)
+        np.testing.assert_allclose(vec[2::2], c_b, atol=1e-12)
         # Upper gap: the two sublattices carry opposite signs
-        assert bs.C_a[c0] > 0.0 > bs.C_b[c0]
+        assert c_a[c0] > 0.0 > c_b[c0]
 
         # Two emitters at A_c and B_{c+1}: every gap eigenvalue is a pole of the +/- sector
         for dlt in (0.5, -0.5):
@@ -246,7 +211,7 @@ def test_bound_states_match_finite_chain_diagonalization():
             ev2 = np.linalg.eigvalsh(np.asarray(H2))
             gaps = ev2[(np.abs(ev2) > 2.0 * J + 1e-6) | (np.abs(ev2) < 2.0 * abs(dlt) * J - 1e-6)]
             poles = np.concatenate(
-                [np.asarray(twq.solve_two_qe_bound_states(0.3, 1, J=J, delta=dlt, g=0.8, sector=sec)) for sec in "+-"]
+                [resolvent.bound_states(twq.SSHBath(J, dlt, 1, parity), 0.3, 0.8)[0] for parity in (1, -1)]
             )
             poles = np.sort(poles[np.isfinite(poles)])
             assert len(poles) == len(gaps) >= 4
@@ -257,24 +222,27 @@ def test_band_edge_power_law_and_collective_decay():
     """Branch-cut t^-3 law at a band edge and the topology-dependent collective decay (Eq. 19)."""
     with jax.enable_x64():
         # Lower band edge, Fig. S3 parameters: the edge detour dominates D(t) and follows |K_0|^2
+        dec = resolvent.decompose(twq.SSHBath(delta=0.5), -2.0, 0.2)
         for t_val, rtol in ((200.0, 2e-3), (1000.0, 2e-4)):
-            dec = twq.single_qe_contour_decomposition(-2.0, J=1.0, delta=0.5, g=0.2, t=t_val)
             k0 = float(twq.asymptotic_band_edge_decay(t_val, x0=-2.0, delta=0.5, g=0.2))
-            assert abs(dec.bc_contributions[0]) ** 2 == pytest.approx(k0, rel=rtol)
+            assert abs(dec.cuts(t_val)[0]) ** 2 == pytest.approx(k0, rel=rtol)
         # |K_0|^2 is dimensionless: invariant under J, g, x0 -> s J, s g, s x0 and t -> t / s
         assert float(twq.asymptotic_band_edge_decay(50.0, x0=-3.0, delta=0.5, g=0.3, J=1.5)) == pytest.approx(
             float(twq.asymptotic_band_edge_decay(75.0, x0=-2.0, delta=0.5, g=0.2, J=1.0)), rel=1e-13
         )
 
         # Gamma_12^AB = Gamma_e sign(Delta) cos(k x12 - phi(k)) depends on the sign of delta through phi
+        Delta = np.array([1.3, 1.65, -1.2, -1.8])
         for delta in (0.5, -0.5):
-            for Delta in (1.3, 1.65, -1.2, -1.8):
-                k = math.acos((Delta**2 - 2.0 * (1.0 + delta**2)) / (2.0 * (1.0 - delta**2)))
-                phi = float(twq.ssh_bloch_phase(k, delta=delta))
-                gamma_e = float(twq.markov_decay_rate_single(Delta, delta=delta, g=0.1))
-                for x12 in (-2, -1, 0, 1, 2):
-                    _, gamma_12 = twq.markov_coupling_ab(x12, Delta, delta=delta, g=0.1)
-                    assert gamma_12 == pytest.approx(gamma_e * math.copysign(1.0, Delta) * math.cos(k * x12 - phi), abs=1e-10)
+            k = np.arccos((Delta**2 - 2.0 * (1.0 + delta**2)) / (2.0 * (1.0 - delta**2)))
+            phi = np.asarray(twq.ssh_bloch_phase(k, delta=delta))
+            single = resolvent.retarded(twq.SSHBath(delta=delta), Delta).imag
+            for x12 in (-2, -1, 0, 1, 2):
+                plus, minus = (resolvent.retarded(twq.SSHBath(1.0, delta, x12, p), Delta).imag for p in (1, -1))
+                np.testing.assert_allclose(plus + minus, 2 * single, atol=1e-13)
+                np.testing.assert_allclose(
+                    (plus - minus) / 2, single * np.sign(Delta) * np.cos(k * x12 - phi), atol=1e-13
+                )
 
 
 def test_scattering_matches_t_matrix_and_published_formula():
@@ -294,9 +262,8 @@ def test_scattering_matches_t_matrix_and_published_formula():
                 amp_a, amp_b = 1.0 / math.sqrt(2.0), band * np.exp(-1j * phi) / math.sqrt(2.0)
 
                 def greens(x):
-                    return np.asarray(twq.ssh_greens_aa(z, 0, J=J, delta=delta)), np.asarray(
-                        twq.ssh_greens_ab(z, x, J=J, delta=delta)
-                    )
+                    bath = twq.SSHBath(J, delta)
+                    return np.asarray(bath.greens(z, 0, 0)[0]), np.asarray(bath.greens(z, x, 0)[1])
 
                 # One emitter coupled to A_0 and B_0 with g alpha and g (1 - alpha), Eq. (20)
                 Delta, g = 1.5 * band, 0.4
@@ -335,10 +302,11 @@ def test_batched_disorder_and_localization_length():
         for Delta, one_sided in ((0.0, True), (2.06, False)):
             clean = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(c0, 0, Delta, g)])
             e_bs, inv_len = twq.disorder_bound_state_inv_length(clean, c0, one_sided=one_sided)
-            e_ref = float(twq.solve_single_qe_bound_states(Delta, delta=delta, g=g)[0][1 if one_sided else 2])
-            bs = twq.single_qe_bound_state_wavefunction(e_ref, [0], delta=delta, g=g)
-            assert float(e_bs) == pytest.approx(e_ref, abs=1e-9)
-            assert float(inv_len) == pytest.approx(bs.inv_length, rel=2e-2)
+            e_ref = resolvent.bound_states(twq.SSHBath(delta=delta), Delta, g)[0][1 if one_sided else 2]
+            assert float(e_bs) == pytest.approx(float(e_ref), abs=1e-9)
+            # Bloch waves of the energy E decay by the factor exp(-|Im k|) per cell: 1/lambda = |Im k|.
+            cos_k = (e_ref**2 - 2 * (1 + delta**2)) / (2 * (1 - delta**2))
+            assert float(inv_len) == pytest.approx(np.arccosh(abs(float(cos_k))), rel=2e-2)
 
         off = twq.build_ssh_single_excitation_hamiltonian(
             n_cells, 1.0, delta, [(c0, 0, 0.0, g)], eps_1=eps[0], eps_2=eps[1]
@@ -449,10 +417,12 @@ def test_single_photon_scattering_unitarity_and_eit():
         assert delta_s == pytest.approx(1.651487, abs=1e-4)
 
         # At delta = +0.5, Gamma_12 = +/- Gamma_e (perfect dark state) and J_12 = 0
-        gamma_e = float(twq.markov_decay_rate_single(delta_s, J=1.0, delta=0.5, g=0.1))
-        j12_triv, g12_triv = twq.markov_coupling_ab(2, delta_s, J=1.0, delta=0.5, g=0.1)
-        assert abs(j12_triv) < 1e-10
-        assert abs(abs(g12_triv) - gamma_e) < 1e-10
+        shift = 0.1**2 * jnp.stack(
+            [resolvent.retarded(twq.SSHBath(1.0, 0.5, 2, parity), delta_s) for parity in (1, -1)]
+        )
+        gamma_e = -float(shift.imag.sum())
+        np.testing.assert_allclose(shift.real, 0.0, atol=1e-10)
+        np.testing.assert_allclose(np.sort(-2 * shift.imag), [0.0, 2 * gamma_e], atol=1e-10)
 
         # At delta = -0.5, EIT peak reaches exact perfect transmission |t_2QE|^2 == 1
         w_eit = twq.two_qe_eit_frequency(delta_s, x12=2, J=1.0, delta=-0.5, g=0.1)

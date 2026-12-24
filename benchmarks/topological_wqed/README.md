@@ -23,15 +23,16 @@ python benchmarks/topological_wqed/reproduce_1811_04390.py --figures 2,5,S4
 
 `--compute-only` writes the data without rendering, for machines without `pdftoppm`.
 
-## Reusable library module
+## Library modules
 
-`gaussianx.models.topological_wqed` (Layer 4) provides
+`gaussianx.models.topological_wqed` provides
 
-- the SSH dispersion, Zak phase, and the bath Green's functions $G_{AA}$, $G_{AB}$ on both Riemann sheets, with the single- and two-emitter self-energies;
-- bound states in the three gaps from the pole equation (`solve_single_qe_bound_states`, `solve_two_qe_bound_states`, compatible with `jax.vmap`), their wavefunctions, and the decomposition of $C_e(t)$ into bound states, unstable poles and branch-cut detours (`single_qe_contour_decomposition`);
+- the SSH dispersion, the Bloch phase, and `SSHBath` with the Green's functions $G_{AA}$, $G_{AB}$ of the infinite waveguide on every Riemann sheet, seen by one emitter or by a symmetric or antisymmetric pair;
 - finite chains with open or periodic boundaries and batched disorder (`build_ssh_single_excitation_hamiltonian`, evolved with `gaussianx.fock.evolve`, and `disorder_bound_state_inv_length`), and the edge-state corrections of SM Sec. S5;
 - the chiral dipolar XY chain of Eq. (16) with a matrix-free Lanczos solver in fixed-magnetization sectors (`solve_spin_chain_u1_sector`, `spin_chain_phase_diagram`, `spin_chain_correlations_u1`);
 - single-photon transmission and reflection for one and two emitters (`scattering_1qe`, `scattering_2qe`).
+
+`gaussianx.observable.resolvent` takes `SSHBath` and returns the bound states of the three gaps (`bound_states`), the Green's function on the real axis (`retarded`), and $C_e(t)$ as a sum of bound states, unstable poles and branch-cut detours (`decompose`).
 
 ## Compute
 

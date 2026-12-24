@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 import math
 
 import jax
@@ -415,6 +416,7 @@ def su2_spin_grid(
     return r, w_spin
 
 
+@partial(jax.jit, static_argnames="n_iter")
 def complete_elliptic_ke(
     m: Array | complex | float,
     *,
@@ -437,7 +439,7 @@ def complete_elliptic_ke(
     $b_{k+1} = \sqrt{a_k}\sqrt{b_k}$, initialized with $a_0 = 1$ and
     $b_0 = \sqrt{1 - m}$ ($\mathrm{Re}\,b_0 \ge 0$). Passing `one_minus_m` avoids
     catastrophic cancellation as $m \to 1$; passing `b0` selects a smooth analytic
-    branch across negative real $1 - m$.
+    branch across negative real $1 - m$. At $m = 1$ the result is $(\infty, 1)$.
     """
     m_c = jnp.asarray(m, dtype=jnp.complex128)
     a0 = jnp.ones_like(m_c)
@@ -461,13 +463,9 @@ def complete_elliptic_ke(
 
     a_fin, _, s_fin = jax.lax.fori_loop(0, n_iter, body, (a0, b_init, c2_sum0))
     K = (0.5 * jnp.pi) / a_fin
-    E = K * (1.0 - s_fin)
-    return K, E
-
-
-_DETOUR_POLE_OFFSETS = np.array(
-    [-100.0, -30.0, -10.0, -3.0, -1.0, 0.0, 1.0, 3.0, 10.0, 30.0, 100.0]
-)
+    # At m = 1 the mean only halves in each iteration, while K diverges and E is one.
+    singular = b_init == 0
+    return jnp.where(singular, jnp.inf, K), jnp.where(singular, 1.0, K * (1.0 - s_fin))
 
 
 def branch_cut_detour_rule(
@@ -494,9 +492,9 @@ def branch_cut_detour_rule(
         Panel breakpoints in $[0, 1]$ (defaults to 8 uniform panels `linspace(0, 1, 9)`).
     singularities : sequence of `(edge, z_p)`, optional
         Nearby poles or bound states $z_p$ relative to branch-point real parts `edge`.
-        Each finite $z_p$ inserts extra breakpoints around $y_p = -\mathrm{Im}\,z_p$ spaced by
-        $|\mathrm{Re}\,z_p - \mathrm{edge}| \cdot \{0, \pm 1, \pm 3, \pm 10, \pm 30, \pm 100\}$
-        to resolve sharp Lorentzian peaks along the vertical cut. Non-finite $z_p$ are ignored.
+        Each finite $z_p$ inserts breakpoints at $y_p = -\mathrm{Im}\,z_p$ and on both sides of it, at distances
+        in geometric progression from the width $|\mathrm{Re}\,z_p - \mathrm{edge}|$ of the Lorentzian peak on
+        the cut up to `scale`. A $z_p$ that is not finite is ignored.
 
     Returns
     -------
@@ -520,14 +518,15 @@ def branch_cut_detour_rule(
     else:
         base_breaks = jnp.asarray(breakpoints, dtype=dtype)
     breaks = [base_breaks]
-    offsets = jnp.asarray(_DETOUR_POLE_OFFSETS, dtype=dtype)
+    steps = jnp.linspace(0.0, 1.0, 9, dtype=dtype)
     for edge, z_p in singularities:
         width = jnp.abs(jnp.real(z_p) - edge)
-        y_brk = jnp.maximum(-jnp.imag(z_p) + width * offsets, jnp.asarray(0.0, dtype=dtype))
-        root = jnp.sqrt(y_brk / scale_arr)
-        breaks.append(
-            jnp.where(jnp.isfinite(root), root / (1.0 + root), jnp.asarray(0.0, dtype=dtype))
-        )
+        distances = width ** (1 - steps) * scale_arr**steps
+        y_brk = -jnp.imag(z_p) + jnp.concatenate([-distances, jnp.zeros(1, dtype), distances])
+        root = jnp.sqrt(jnp.maximum(y_brk, 0.0) / scale_arr)
+        # A breakpoint without use goes to u = 1/2: repeated at an end, it would put nodes of zero weight
+        # there, where the integrand may be singular.
+        breaks.append(jnp.where((y_brk > 0) & jnp.isfinite(y_brk), root / (1.0 + root), 0.5).astype(dtype))
 
     s_brk = jnp.sort(jnp.concatenate(breaks))
     half = 0.5 * jnp.diff(s_brk)[:, None]

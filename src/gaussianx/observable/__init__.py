@@ -1,4 +1,4 @@
-"""Stationary response, coexistence, spectral analysis, entanglement, tangent excitations, and Fock estimators."""
+"""Response, coexistence, spectra, decay into structured baths, entanglement, tangent modes, and Fock estimators."""
 
 from ..operator.contraction import spin_spin_correlations
 from . import (
@@ -14,6 +14,7 @@ from . import (
     non_gaussianity,
     pairing,
     purification,
+    resolvent,
     response,
     sampling,
     spectra,
@@ -142,6 +143,7 @@ __all__ = [
     "pairing_witness",
     "purification",
     "qualify_node_support",
+    "resolvent",
     "response",
     "sampling",
     "spectra",

@@ -12,7 +12,8 @@ from gaussianx import plotting, solvers
 from gaussianx.dynamics import rk4_step, singlet_covariance, singlet_rhs
 from gaussianx.gaussian.fermions import mode_entropy
 from gaussianx.experiment import Config, cache_or_run, run_cli
-from gaussianx.models.structured_bath import bath_dos_2d
+from gaussianx.models.structured_bath import SquareBath
+from gaussianx.observable import resolvent
 from gaussianx.quadrature import QuadratureGrid
 
 OUT = Path(__file__).resolve().parent
@@ -37,7 +38,8 @@ def continuum(n=128):
     # xi = 4 x^4 smooths the logarithm of the density of states at xi = 0.
     grid = QuadratureGrid.gauss_legendre(n)
     x = jnp.asarray(grid.nodes)
-    return 4 * x**4, 32 * x**3 * grid.weights * bath_dos_2d(4 * x**4)
+    density_of_states = -resolvent.retarded(SquareBath(), 4 * x**4).imag / jnp.pi
+    return 4 * x**4, 32 * x**3 * grid.weights * density_of_states
 
 
 def instability(T, grid, gap=0.0):
