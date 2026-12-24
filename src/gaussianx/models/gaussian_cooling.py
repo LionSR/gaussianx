@@ -43,6 +43,16 @@ def ladder(n_cells: int) -> Lattice:
     )
 
 
+def half_momenta(n_cells: int) -> tuple[np.ndarray, np.ndarray]:
+    r"""Momenta $q = 2\pi k/N$ in $[0, \pi]$, and the number of momenta $\pm q$ that each stands for.
+
+    The modes $\pm q$ have the same energy and the same channel. The number is 2, except for $q=0$ and
+    $q=\pi$, which are their own partners.
+    """
+    k = np.arange(n_cells // 2 + 1)
+    return 2 * np.pi * k / n_cells, np.where(2 * k % n_cells == 0, 1.0, 2.0)
+
+
 def couplings(theta: Array | float, g: Array | float, Delta: Array | float) -> dict[str, Array]:
     r"""Couplings of the ladder in the conventions of `QuadraticFermion`: `t`, `mu` and `pairing`."""
     half = 0.5 * jnp.cos(theta)

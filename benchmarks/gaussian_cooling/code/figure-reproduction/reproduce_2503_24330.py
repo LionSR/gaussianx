@@ -115,7 +115,7 @@ def momenta(point: Point) -> np.ndarray:
     """Momenta $2\\pi k/N$ with $k = 0, \\dots, N/2$, or the pair of Fig. 10(b)."""
     if point.modes == "pair":
         return np.array([np.pi / 4, np.pi / 2])
-    return 2 * np.pi * np.arange(point.N // 2 + 1) / point.N
+    return gc.half_momenta(point.N)[0]
 
 
 def frequencies(point: Point) -> jax.Array:
@@ -168,8 +168,7 @@ def compute(point: Point, _run: Run):
         )
         eps = np.asarray(gc.dispersion(point.theta, jnp.asarray(q)))
     # The modes 0 and N/2 have no partner, so they count half.
-    weight = np.full(len(q), 1.0 if point.modes == "all" else np.nan)
-    weight[[0, -1]] *= 0.5
+    weight = gc.half_momenta(point.N)[1] / 2 if point.modes == "all" else np.full(len(q), np.nan)
     e = (weight * (E + eps)).sum(1) / (weight * eps).sum()
     slowest = rate.min(1)
     metrics = {

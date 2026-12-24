@@ -138,6 +138,15 @@ def test_bloch_blocks_reproduce_the_real_space_ladder(theta):
         )
 
 
+@pytest.mark.parametrize("n_cells", [7, 8])
+def test_half_momenta_sum_over_the_whole_chain(n_cells):
+    q, count = gc.half_momenta(n_cells)
+    full = Lattice.rectangular((n_cells,)).momenta[:, 0]
+    assert count.sum() == n_cells
+    np.testing.assert_allclose((count * np.cos(3 * q)).sum(), np.cos(3 * full).sum(), atol=1e-12)
+    np.testing.assert_allclose((count * np.exp(np.cos(q))).sum(), np.exp(np.cos(full)).sum(), rtol=1e-12)
+
+
 def test_weak_coupling_rates():
     """One frequency at resonance and off resonance: rates and steady state of Eqs. 43 to 49."""
     with jax.enable_x64():

@@ -100,23 +100,17 @@ def band_width(theta: float, window: float) -> float:
 
 
 def momenta(N: int) -> np.ndarray:
-    return 2 * np.pi * np.arange(N // 2 + 1) / N
+    return gc.half_momenta(N)[0]
 
 
-def end_weights(q):
-    """Weights of the modes 0, ..., N/2: the first and the last have no partner and count half."""
-    weight = np.ones(len(q))
-    weight[[0, -1]] = 0.5
-    return weight
-
-
-def total(theta, q, e, half_ends=False):
+def total(theta, q, e, weight=1.0):
     r"""Total relative energy of the modes.
 
-    The paper counts $k=0$ and $N/2$ in full; `half_ends` counts them half, as they have no partner.
+    The paper counts $k=0$ and $N/2$ in full, which is the default `weight`. They have no
+    partner, so `gc.half_momenta(N)[1] / 2` counts them half.
     """
     eps = np.asarray(gc.dispersion(theta, jnp.asarray(q)))
-    weight = end_weights(q) * eps if half_ends else eps
+    weight = weight * eps
     return (np.asarray(e) * weight).sum(-1) / weight.sum()
 
 
@@ -237,7 +231,7 @@ def energy_at_size(c: Curve):
     Deltas = np.asarray(gc.dispersion(c.theta, np.pi * np.arange(1, R + 1) / (R + 1)))
     q = np.array([np.pi / 4, np.pi / 2]) if c.kind == "pair" else momenta(c.N)
     e = np.asarray(relative(c.theta, jnp.asarray(q), chunked_cycle(c.theta, c.g, Deltas, c.t, q).steady_state()))
-    return {"x": np.array([c.N]), "mean": e if c.kind == "pair" else np.array([total(c.theta, q, e, half_ends=True)])}
+    return {"x": np.array([c.N]), "mean": e if c.kind == "pair" else np.array([total(c.theta, q, e, weight=gc.half_momenta(c.N)[1] / 2)])}
 
 
 def total_time(c: Curve, infidelity=0.1):
@@ -248,7 +242,7 @@ def total_time(c: Curve, infidelity=0.1):
     The third protocol uses them in turn with the coupling of the random one.
     """
     q, width, t = momenta(c.N), band_width(c.theta, c.window), 4.0 * c.N
-    weight = end_weights(q)
+    weight = gc.half_momenta(c.N)[1] / 2
 
     def excitations(Gamma):
         return float((weight * np.asarray(relative(c.theta, jnp.asarray(q), Gamma))).sum())
