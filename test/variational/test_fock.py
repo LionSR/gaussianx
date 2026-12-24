@@ -163,6 +163,16 @@ def test_spaces_canonical_conventions_and_algebra():
         np.testing.assert_allclose(cd[0] @ (cd[1] @ vac), jnp.zeros(16).at[12].set(1.0), atol=1e-14)
         np.testing.assert_allclose(cd[1] @ (cd[0] @ vac), jnp.zeros(16).at[12].set(-1.0), atol=1e-14)
 
+        # The same operators without matrices, on a batch of vectors, and sectors as parts of the full space
+        psi = jnp.asarray(np.random.default_rng(0).normal(size=(3, 16)))
+        for m in range(4):
+            np.testing.assert_allclose(sp_f.apply_c(psi, m), psi @ c[m].T, atol=1e-14)
+            np.testing.assert_allclose(sp_f.apply_cd(psi, m), psi @ cd[m].T, atol=1e-14)
+        for sector in (fock.FermionFock(4, 2), fock.FermionFock(4, (1, 1))):
+            basis = sector.to_full(jnp.eye(sector.dim))
+            np.testing.assert_array_equal(basis @ basis.T, jnp.eye(sector.dim))
+            np.testing.assert_array_equal(basis @ sp_f.occupations, sector.occupations)
+
         # Spin ops [S_i^x, S_i^y] = i S_i^z on both full and fixed-K
         for sp_cur in (sp_f, fock.FermionFock(4, 2, spinful=True)):
             sx, sy, sz = sp_cur.spin_ops()

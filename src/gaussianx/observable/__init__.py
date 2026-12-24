@@ -50,7 +50,6 @@ from .low_rank import MomentumSector
 from .non_gaussianity import (
     BathNaturalOrbitals,
     FockNonGaussianityDiagnostics,
-    FourPointCumulantResult,
     bath_natural_orbitals,
     fock_non_gaussianity_diagnostics,
     majorana_bath_excitation_spectrum,
@@ -92,7 +91,6 @@ __all__ = [
     "CovarianceForceResult",
     "FockNonGaussianityDiagnostics",
     "FockSamples",
-    "FourPointCumulantResult",
     "ImportanceForceResult",
     "JordanBlock",
     "LiftGramResult",
