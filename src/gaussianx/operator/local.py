@@ -18,6 +18,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian.fock_slater import single_hop_sign
+from ..geometry import forward_laplacian
 from ..vqs.conditional import Between, is_pure, kernel_ratio
 
 __all__ = ["Connected", "Diagonal", "Dressed", "Hopping", "Kinetic", "Weight", "energy_gradient", "local_value", "objective"]
@@ -144,19 +145,13 @@ class Kinetic:
 
     def local(self, state: Any, x: Array) -> Array:
         """Local value at `x`."""
+        weights = self.weights.ravel()
 
-        def log_parts(step):
-            value = state.log_kernel(self.move(x, step), x)
-            return jnp.stack((value.real, value.imag * jnp.ones(())))
+        def log_kernel(step):
+            return state.log_kernel(self.move(x, step.reshape(self.weights.shape)), x) + 0j
 
-        origin = jnp.zeros(self.weights.shape, self.weights.dtype)
-
-        def second(direction):
-            first = lambda y: jax.jvp(log_parts, (y,), (direction,))[1]
-            slope, curvature = jax.jvp(first, (origin,), (direction,))
-            return curvature[0] + 1j * curvature[1] + (slope[0] + 1j * slope[1]) ** 2
-
-        return -jnp.sum(self.weights * jax.vmap(second)(jnp.eye(origin.size, dtype=origin.dtype)))
+        _, slope, curvature = forward_laplacian(log_kernel, jnp.zeros_like(weights), weights)
+        return -(curvature + jnp.sum(weights * slope**2))
 
 
 def local_value(operators: tuple, state: Any, x: Array) -> Array:
