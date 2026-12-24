@@ -14,6 +14,7 @@ custom ones, so an operation without a rule here is slower but not wrong.
 """
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any, NamedTuple
 
 import jax
@@ -54,13 +55,14 @@ def _lift(x: Any, directions: int) -> Any:
     return _Jet(x, jnp.zeros((directions, *x.shape), x.dtype), jnp.zeros_like(x))
 
 
-def _contract(a: _Jet, b: _Jet, weights: Array, dimension_numbers: tuple) -> Array:
-    """Sum over the directions of the products of first derivatives in one contraction."""
-    contract, batch = dimension_numbers
+def _contract(a: _Jet, b: _Jet, weights: Array, params: dict) -> Array:
+    """Sum over the directions of the products of first derivatives in one contraction, as precise as that of `params`."""
+    contract, batch = params["dimension_numbers"]
     shifted = [[i + 1 for i in axes] for axes in (*contract, *batch)]
     scaled = a.first * weights.reshape(-1, *[1] * a.value.ndim).astype(a.first.dtype)
     dims = ([0, *shifted[0]], [0, *shifted[1]]), (shifted[2], shifted[3])
-    return 2 * jax.lax.dot_general(scaled, b.first, dims)
+    precise = {name: params[name] for name in ("precision", "preferred_element_type")}
+    return 2 * jax.lax.dot_general(scaled, b.first, dims, **precise)
 
 
 def _bind(eqn: Any, inputs: list) -> list:
@@ -104,7 +106,7 @@ def _operation(eqn: Any, inputs: list, weights: Array) -> list:
     elif name == "dot_general":
         # The products are summed over the directions at once, without storing one per direction.
         slopes = jax.vmap(push)(*first)
-        pushed = [pushed[0] + _contract(*jets, weights, eqn.params["dimension_numbers"]).astype(pushed[0].dtype)]
+        pushed = [pushed[0] + _contract(*jets, weights, eqn.params)]
     elif name == "mul":
         slopes = jax.vmap(push)(*first)
         # One of the factors may be a scalar.
@@ -160,6 +162,7 @@ def _evaluate(jaxpr: Any, constants: list, arguments: list, weights: Array) -> l
     return [v.val if isinstance(v, Literal) else known[v] for v in jaxpr.outvars]
 
 
+@partial(jax.jit, static_argnames="f")
 def forward_laplacian(f: Callable[[Array], Any], x: Array, weights: Array) -> tuple[Any, Any, Any]:
     r"""Return $f(x)$, $\partial_lf$ with $l$ on the leading axis, and $\sum_lw_l\partial_l^2f$, for a vector `x`.
 
