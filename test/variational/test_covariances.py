@@ -48,8 +48,9 @@ def test_invalid_covariance_is_not_repaired():
     for module, G in ((fermions, G_f), (bosons, G_b)):
         assert jnp.isnan(jax.jit(module.entropy)(G))
         assert module.log_purity(G) > 0  # Unphysical tr(ρ²)>1 is visible, not clipped.
-    # A mode with many bosons does not hide an invalid one, even in single precision.
-    assert jnp.isnan(bosons.entropy(jnp.diag(jnp.array([1e3, 0.5, 1e3, 0.5], jnp.float32))))
+    # Neither a mode with many bosons nor a strongly squeezed one hides an invalid mode in single precision.
+    for x2, p2 in ((1e3, 1e3), (4096, 1 / 4096)):
+        assert jnp.isnan(bosons.entropy(jnp.diag(jnp.array([x2, 0.5, p2, 0.5], jnp.float32))))
 
 
 def test_a_state_without_modes_has_no_entropy():

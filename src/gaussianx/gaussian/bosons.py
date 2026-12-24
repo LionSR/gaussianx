@@ -238,13 +238,14 @@ def entropy(Gamma_b: Array) -> Array:
 
     A pure mode ($\nu = 1$ up to rounding errors) contributes zero, but
     the entropy derivative is singular there. Lower values of $\nu$ give NaN, so
-    an invalid state is not repaired.
+    an invalid state is not repaired. An occupation $(\nu - 1) / 2$ below $-0.01$ always counts
+    as invalid, even where strong squeezing makes the rounding errors that large.
     """
     nu = symplectic_eigenvalues(Gamma_b)
     eps = jnp.finfo(nu.dtype).eps
     # The condition number of the covariance, large under strong squeezing, amplifies its rounding errors.
     condition = jnp.linalg.cond(jax.lax.stop_gradient(Gamma_b), 1) if nu.shape[-1] else 0.0
-    tol = jnp.sqrt(eps) + eps * condition
+    tol = jnp.minimum(jnp.sqrt(eps) + eps * condition, 0.01)
     return jnp.sum(mode_entropy_from_nu(nu, tol=tol[..., None]), axis=-1)
 
 
