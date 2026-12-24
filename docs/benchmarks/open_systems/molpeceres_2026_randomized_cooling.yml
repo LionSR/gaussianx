@@ -328,5 +328,5 @@ audit:
   date: 2026-12-24
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/465#issuecomment-8016660385
-  digest: sha256:a73281459871359a
+  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8030545030
+  digest: sha256:d6453dbd7b6222cd
