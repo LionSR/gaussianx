@@ -368,9 +368,12 @@ def _bulk_branches(params, r_eff, k):
     phonon2 = jnp.maximum(r_eff, 0.0) + (params.c_s * k) ** 2
     photon2 = (params.c * k) ** 2 / params.eps_inf
     coupling2 = params.g**2 / params.eps_inf
-    # This form of the discriminant does not cancel as g -> 0.
+    # This form of the discriminant does not cancel as g -> 0. It is 0 where uncoupled branches cross,
+    # and there the root gets derivative 0, which is exact for sums with equal weights on both branches.
     detuning2 = photon2 - phonon2 - coupling2
-    root = jnp.sqrt(detuning2 * detuning2 + 4.0 * photon2 * coupling2)
+    discriminant = detuning2 * detuning2 + 4.0 * photon2 * coupling2
+    split = discriminant > 0.0
+    root = jnp.where(split, jnp.sqrt(jnp.where(split, discriminant, 1.0)), 0.0)
     upper2 = 0.5 * (photon2 + phonon2 + coupling2 + root)
     # The product of the two squared frequencies is photon2 * phonon2.
     lower2 = photon2 * phonon2 / jnp.maximum(upper2, 1e-30)

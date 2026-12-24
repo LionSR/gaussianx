@@ -23,6 +23,13 @@ def test_bulk_decoupling_limit_g_zero():
         np.testing.assert_allclose(disp.upper, jnp.maximum(w_photon, w_phonon), atol=1e-13, rtol=1e-13)
         np.testing.assert_allclose(disp.longitudinal, w_phonon, atol=1e-13, rtol=1e-13)
 
+        # At k = 1.5 the uncoupled branches cross, and only the phonon depends on r.
+        def frequency_sum(r):
+            crossing = cf.bulk_polariton_dispersion(copy.replace(params, r=r, c=1.0, c_s=0.0), 1.5)
+            return crossing.lower + crossing.upper
+
+        np.testing.assert_allclose(jax.grad(frequency_sum)(2.25), 1.0 / 3.0, rtol=1e-13)
+
 
 def test_cavity_polariton_bands_degeneracy_asymptotes_and_roton():
     """Verify Fig. 6 band roots, q=0 TM-TE degeneracy, q->inf surface asymptote, and Fig. 12 roton."""
