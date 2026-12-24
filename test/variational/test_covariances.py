@@ -48,6 +48,26 @@ def test_invalid_covariance_is_not_repaired():
     for module, G in ((fermions, G_f), (bosons, G_b)):
         assert jnp.isnan(jax.jit(module.entropy)(G))
         assert module.log_purity(G) > 0  # Unphysical tr(ρ²)>1 is visible, not clipped.
+    # A mode with many bosons does not hide an invalid one, even in single precision.
+    assert jnp.isnan(bosons.entropy(jnp.diag(jnp.array([1e3, 0.5, 1e3, 0.5], jnp.float32))))
+
+
+def test_a_state_without_modes_has_no_entropy():
+    for module in (fermions, bosons):
+        assert module.entropy(jnp.zeros((0, 0))) == 0
+
+
+def test_rounding_errors_do_not_invalidate_a_pure_state():
+    # A covariance carries the rounding errors of the calculation that led to it.
+    assert_allclose(fermions.entropy(jnp.diag(jnp.array([1 + 1e-12, -1e-12]))), 0, atol=1e-14)
+    # Strong squeezing amplifies those of the symplectic eigenvalues.
+    rng = np.random.default_rng(5)
+    u, _ = np.linalg.qr(rng.normal(size=(4, 4)) + 1j * rng.normal(size=(4, 4)))
+    O = np.block([[u.real, -u.imag], [u.imag, u.real]])
+    r = np.array([-3.0, -1.0, 2.0, 3.0])
+    G = (O * np.exp(2 * np.concatenate([r, -r]))) @ O.T
+    for dtype, atol in ((jnp.float64, 1e-8), (jnp.float32, 5e-2)):
+        assert_allclose(bosons.entropy(jnp.asarray(G, dtype)), 0, atol=atol)
 
 
 def test_interleaved_majorana_order():

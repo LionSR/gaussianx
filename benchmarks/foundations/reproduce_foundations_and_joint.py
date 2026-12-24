@@ -116,8 +116,9 @@ def compute_fig1_kahler() -> tuple[list[dict[str, object]], dict[str, float]]:
         s1_err_b = abs(float(spA_b.von_neumann_entropy - spB_b.von_neumann_entropy))
         s2_err_b = abs(float(spA_b.renyi2_entropy - spB_b.renyi2_entropy))
         q_err_b = float(jnp.max(jnp.abs(spA_b.entanglement_weights - spB_b.entanglement_weights[:k])))
-        max_S_err_b = max(max_S_err_b, s1_err_b, s2_err_b)
-        max_spec_err_b = max(max_spec_err_b, q_err_b)
+        # Unlike max, np.max returns NaN if one of the numbers is NaN.
+        max_S_err_b = np.max([max_S_err_b, s1_err_b, s2_err_b])
+        max_spec_err_b = np.max([max_spec_err_b, q_err_b])
 
         # Fermionic bipartition
         gf = mp.spin_from_generator(jnp.asarray(H_bdg), t=float(t))
@@ -129,8 +130,8 @@ def compute_fig1_kahler() -> tuple[list[dict[str, object]], dict[str, float]]:
         s1_err_f = abs(float(spA_f.von_neumann_entropy - spB_f.von_neumann_entropy))
         s2_err_f = abs(float(spA_f.renyi2_entropy - spB_f.renyi2_entropy))
         p_err_f = float(jnp.max(jnp.abs(spA_f.mode_entanglement - spB_f.mode_entanglement[:k])))
-        max_S_err_f = max(max_S_err_f, s1_err_f, s2_err_f)
-        max_spec_err_f = max(max_spec_err_f, p_err_f)
+        max_S_err_f = np.max([max_S_err_f, s1_err_f, s2_err_f])
+        max_spec_err_f = np.max([max_spec_err_f, p_err_f])
 
         rows.append(
             {
@@ -155,8 +156,8 @@ def compute_fig1_kahler() -> tuple[list[dict[str, object]], dict[str, float]]:
                 "p1_B_fermion": f"{float(spB_f.mode_entanglement[1]):.14f}",
                 "p2_A_fermion": f"{float(spA_f.mode_entanglement[2]):.14f}",
                 "p2_B_fermion": f"{float(spB_f.mode_entanglement[2]):.14f}",
-                "max_ab_err_boson": f"{max(s1_err_b, s2_err_b, q_err_b):.3e}",
-                "max_ab_err_fermion": f"{max(s1_err_f, s2_err_f, p_err_f):.3e}",
+                "max_ab_err_boson": f"{np.max([s1_err_b, s2_err_b, q_err_b]):.3e}",
+                "max_ab_err_fermion": f"{np.max([s1_err_f, s2_err_f, p_err_f]):.3e}",
             }
         )
 

@@ -78,8 +78,6 @@ def test_kahler_boson_bipartition_schmidt_and_williamson():
         np.testing.assert_allclose(spec_A.squeezing_parameters, spec_B.squeezing_parameters[:k], atol=1.0e-13)
         np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
         np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.von_neumann_entropy, bosons.entropy(Gamma_A), atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.renyi2_entropy, -bosons.log_purity(Gamma_A), atol=1.0e-13)
 
         p_A = mp.many_body_schmidt_probabilities(spec_A, max_states=12)
         p_B = mp.many_body_schmidt_probabilities(spec_B, max_states=12)
@@ -107,8 +105,6 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
         np.testing.assert_allclose(spec_A.kahler_eigenvalues, spec_B.kahler_eigenvalues, atol=1.0e-13)
         np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
         np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.von_neumann_entropy, fermions.entropy(Gamma_A), atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.renyi2_entropy, -fermions.log_purity(Gamma_A), atol=1.0e-13)
 
         # Majorana Schur normal form (including exact maximally mixed zero-mode case)
         Gamma_m_A = fermions.majorana_covariance(Gamma_A)

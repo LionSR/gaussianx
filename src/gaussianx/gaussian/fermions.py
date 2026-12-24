@@ -179,11 +179,11 @@ def _hermitian(A: Array) -> Array:
 
 
 def _round_to_unit_interval(p: Array) -> Array:
-    # Only roundoff-scale excursions past 0 or 1 count as a pure mode.
+    # The calculation behind a covariance adds rounding errors to those of its eigenvalues, so excursions
+    # past 0 or 1 count as a pure mode up to the square root of the precision.
     # Larger ones reach the logarithm and expose an invalid state.
-    tol = p.shape[-1] * jnp.finfo(p.dtype).eps
-    p = jnp.where((p < 0) & (p >= -tol), 0, p)
-    return jnp.where((p > 1) & (p <= 1 + tol), 1, p)
+    tol = jnp.sqrt(jnp.finfo(p.dtype).eps)
+    return jnp.where((p >= -tol) & (p <= 1 + tol), jnp.clip(p, 0, 1), p)
 
 
 @jax.custom_jvp
@@ -193,13 +193,14 @@ def entropy(Gamma_f: Array) -> Array:
     For a Nambu covariance this is the entropy of the Gaussian state; a Majorana
     covariance enters as `entropy(nambu_covariance(Gamma_m))`. For a density
     matrix $\rho$ it is the von Neumann entropy (`fock.vn_entropy`). Eigenvalues
-    of the Hermitian part within roundoff of $[0, 1]$ are moved onto it; larger
+    of the Hermitian part that leave $[0, 1]$ by at most the square root of the precision
+    ($1.5 \times 10^{-8}$ in double precision) are moved onto it; larger
     excursions give NaN, so an invalid state is not repaired. The derivative
     $dS = -\mathrm{tr}\big(d\Gamma_f\,(\ln \Gamma_f + I)\big)$ contains no eigenvector
-    derivatives, so it stays finite at degenerate spectra. On eigenvalues within
-    roundoff of zero, where $\ln p$ diverges, it is replaced by $0$, so a pure state
-    has zero derivative along every trace-preserving direction (all directions of
-    a Nambu covariance or a normalized density matrix).
+    derivatives, so it stays finite at degenerate spectra. The diverging $\ln p$ is
+    replaced by $0$ for eigenvalues below $n$ times the precision, with $n$ the size of
+    the matrix, so a pure state has zero derivative along every trace-preserving
+    direction (all directions of a Nambu covariance or a normalized density matrix).
     """
     p = _round_to_unit_interval(jnp.linalg.eigvalsh(_hermitian(Gamma_f)))
     return -jnp.sum(xlogy(p, p), axis=-1)
