@@ -137,7 +137,7 @@ results:
         image: molpeceres_2026_randomized_cooling/fig1_cooling_adiabatic.webp
         alt: Calculated maps of the energy difference with the zero of the published values
       result: |-
-        The calculation uses the mean over random cycles for cooling and the large-$N$ formulas of the paper for the adiabatic protocol. The root-mean-square difference from the published maps is $0.010$ to $0.017$ per panel, and the largest is $0.068$. As in the paper, cooling is better for small $\theta$ in the topological phase, and the ideal adiabatic protocol is better in the whole trivial phase. The contour in (a) and (c) lies at smaller angles, in (a) by $0.005\pi$ at weak noise and $0.02\pi$ at $\kappa=10^{-2}$. In (d) the region where cooling is better covers 2% of the panel, against 8% in the paper. Both changes have the sign expected from our cooling energies. They lie above those implied by the published maps, by a median of about $0.05$ in $\log_{10}e$ in each panel, and also above the published points in Fig. 4.
+        The calculation uses the mean over random cycles for cooling and the large-$N$ formulas of the paper for the adiabatic protocol. The root-mean-square difference from the published maps is $0.010$ to $0.017$ per panel, and the largest is $0.068$. As in the paper, cooling is better for small $\theta$ in the topological phase, and the ideal adiabatic protocol is better in the whole trivial phase. The contour in (a) and (c) lies at smaller angles, in (a) by about $0.005\pi$ at weak noise and $0.02\pi$ at $\kappa=10^{-2}$, estimated from the contour drawn in the paper. In (d) the region where cooling is better covers 2% of the panel, against 8% in the paper. Both changes have the sign expected from our cooling energies. They lie above those implied by the published maps, by a median of about $0.05$ in $\log_{10}e$ in each panel, and also above the published points in Fig. 4.
 
   - section: Fig. 2 · Optimized cooling and QAOA
 
@@ -154,7 +154,7 @@ results:
         image: molpeceres_2026_randomized_cooling/fig2_cooling_qaoa.webp
         alt: Calculated maps of the energy difference with the zero of the published values
       result: |-
-        As in the paper, optimized cooling is better in the topological phase. In the trivial phase QAOA is better at strong noise, and at weak noise the two are nearly equal in the calculation. With 12 parameters, deviations of 5% enlarge the region where cooling is better from 58% to 67% of the grid. The contours drawn in the paper give about 48% and 73%. With 20 parameters the calculation gives 78%, 74% and 74%, while the paper finds a growth from about 47% to more than 99%, with horizontal stripes from random fluctuations. The dashed line is not reliable where the energies differ by less than the color resolution of $0.003$. Its branch at large $\theta$ in (a), (b) and (d) is not in the paper. The root-mean-square differences are $0.025$ for 12 parameters and $0.033$ to $0.047$ for 20. For 20 parameters and $\delta=0$ most of the difference comes from the noise in QAOA (see the differences below). The paper keeps the best of three optimizations per point, and the calculation the best of 128. The cooling energies come from the weak-coupling formula, which does not hold at these optima. With the exact energy and couplings up to $0.3$, cooling is better at 90% to 91% of the grid for 12 parameters and 95% to 96% for 20 (see the differences below).
+        As in the paper, optimized cooling is better in the topological phase. In the trivial phase QAOA is better at strong noise, and at weak noise the two are nearly equal in the calculation. With 12 parameters, deviations of 5% enlarge the region where cooling is better from 58% to 67% of the grid. The contours drawn in the paper give about 48% and 73%. These published areas, and those for 20 parameters below, are estimates from the figure. With 20 parameters the calculation gives 78%, 74% and 74%, while the paper finds a growth from about 47% to more than 99%, with horizontal stripes from random fluctuations. The dashed line is not reliable where the energies differ by less than the color resolution of $0.003$. Its branch at large $\theta$ in (a), (b) and (d) is not in the paper. The root-mean-square differences are $0.025$ for 12 parameters and $0.033$ to $0.047$ for 20. For 20 parameters and $\delta=0$ most of the difference comes from the noise in QAOA (see the differences below). The paper keeps the best of three optimizations per point, and the calculation the best of 128. The cooling energies come from the weak-coupling formula, which does not hold at these optima. With the exact energy and couplings up to $0.3$, cooling is better at 90% to 91% of the grid for 12 parameters and 95% to 96% for 20 (see the differences below).
 
   - section: Fig. 4 · Optimal energy with noise
 
@@ -321,12 +321,12 @@ comparison:
         [ramps](gaussian_cooling/data/2606_20551/ramps.csv), [optimized protocols](gaussian_cooling/data/2606_20551/variational.nc), [bounds on the coupling](gaussian_cooling/data/2606_20551/coupling_bounds.csv), [published maps](gaussian_cooling/data/2606_20551/published_maps.nc),
         [differences](gaussian_cooling/data/2606_20551/comparison_circuits.csv) and summaries of the [curves](gaussian_cooling/data/2606_20551/summary_circuits.csv) and [maps](gaussian_cooling/data/2606_20551/summary_maps.csv)
       limits: >-
-        The weak-coupling energy and the coupling $g=0.1$ of optimized cooling are inferred, and the formula does not hold at the optima: the exact energy for the same parameters is higher by a median factor of 17 to 39. The published QAOA energies correspond to a weaker noise than that of the text, which is used here. The published cooling points of Fig. 4 lie 0.03 to 0.33 in $\log_{10}e$
+        The weak-coupling energy and the coupling $g=0.1$ of optimized cooling are inferred, and the formula does not hold at the optima: the exact energy for the same parameters is higher by a median factor of 17 to 39. The published QAOA energies correspond to weaker noise than the text states. The calculation uses the noise of the text. The published cooling points of Fig. 4 lie 0.03 to 0.33 in $\log_{10}e$
         below the mean over random cycles, and those of Fig. 9(a) up to 0.08.
 
 audit:
   date: 2026-12-24
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8031443049
-  digest: sha256:457e44d389edce28
+  report: https://github.com/LionSR/gaussianx/pull/481#issuecomment-8033620956
+  digest: sha256:37a1d662d80432a7

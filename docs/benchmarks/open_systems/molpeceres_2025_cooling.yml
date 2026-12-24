@@ -2,7 +2,7 @@ title: Cooling a fermion chain with a bath that is reset
 illustration: bath-cooling
 label: Multifrequency cooling
 order: 286
-scope_note: All figures with data are calculated, and most agree with the paper. Figs. 3, 11 and 12 use settings from the authors' scripts, and some settings of Figs. 13, 18 and 23 are inferred from the published curves. Figs. 19 and 20 are compared in their trends, because their bath frequency, cycle time and coupling are not stated. Fig. 21 is not reproduced and remains open.
+scope_note: All figures with data are calculated, and most agree with the paper. Figs. 3, 11 and 12 use settings from the authors' scripts, which differ from the captions or the text, and some settings of Figs. 13, 18 and 23 are inferred from the published curves. Figs. 19 and 20 are compared in their trends, because their bath frequency, cycle time and coupling are not stated. Fig. 21 is not reproduced and remains open.
 
 intro: |-
   The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes. The second part optimizes the couplings, the bath frequency and the cycle time, also for dissipative state preparation (DSP), where the Hamiltonian of the chain is switched off during the cycle.
@@ -387,7 +387,7 @@ results:
         image: molpeceres_2025_cooling/fig19_20_environment.webp
         alt: Calculated relative energy against the gap and the polarization of the environment
       result: |-
-        Only trends can be compared. As in the paper, the energy grows as $p_E$ decreases. For cooling, an environment with a large gap does less harm. The sizes and the positions of the maxima differ. Our maximum for cooling is $0.13$ near $\Delta_E=0.46\Delta$, while the paper shows about $0.0095$ near $2.75\Delta$ and a smaller maximum near $0.7\Delta$. For DSP our maximum is $0.42$ at the smallest $\Delta_E$, while the published values reach about $1.9$, in stripes that persist up to $\Delta_E\approx5\Delta$. The parameters for cooling belong to a minimum with $e=3\times10^{-12}$ that only two of 1024 starts reached and that did not meet the gradient tolerance.
+        Only trends can be compared. As in the paper, the energy grows as $p_E$ decreases. For cooling, an environment with a large gap does less harm. The sizes and the positions of the maxima differ. Our maximum for cooling is $0.13$ near $\Delta_E=0.46\Delta$, while the paper shows about $0.0095$ near $2.75\Delta$ and a smaller maximum near $0.7\Delta$. For DSP our maximum is $0.42$ at the smallest $\Delta_E$, while the published values reach about $1.9$, in stripes that persist up to $\Delta_E\approx5\Delta$. The published values are read from the color plots by eye. The parameters for cooling belong to a minimum with $e=3\times10^{-12}$ that only two of 1024 starts reached and that did not meet the gradient tolerance.
 
   - section: Figs. 21 and 22 · Finite environment and new optimization
 
@@ -452,5 +452,5 @@ audit:
   date: 2026-12-24
   by: Claude (independent subagent)
   verdict: passed
-  report: https://github.com/LionSR/gaussianx/pull/479#issuecomment-8031442539
-  digest: sha256:068fa94da99c3cfc
+  report: https://github.com/LionSR/gaussianx/pull/481#issuecomment-8033620525
+  digest: sha256:78b129f6a6e804d8

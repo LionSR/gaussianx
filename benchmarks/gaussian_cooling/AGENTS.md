@@ -30,13 +30,13 @@ The calculation covers all figures with data, Figs. 2–23 of arXiv:2503.24330 a
 
 ## Key Results
 
-1. Most figures of both papers are reproduced. Figs. 2 and 6 of arXiv:2606.20551 agree in their overall shape, and Fig. 21 of arXiv:2503.24330 is not reproduced and remains open. The records list the other differences.
+1. Most figures of both papers are reproduced. Figs. 2 and 6 of arXiv:2606.20551 agree only in their overall shape, and Fig. 21 of arXiv:2503.24330 is not reproduced and remains open. The records list the other differences.
 2. The scripts of the authors use $t=20$ in Fig. 3 and $t=50$ in Fig. 11 of arXiv:2503.24330, while the captions state $t=10$ and $t=20$. In Fig. 12 they run 100 cycles in total instead of 100 sweeps, with noise on the chain only.
 3. Some settings of arXiv:2503.24330 are inferred from the published curves: the frequency and the cycle time in Fig. 13, where our minimization finds a lower energy at other parameters, four times the noise rate of the caption in Fig. 18, and $nn=1$ in Fig. 23, where the caption gives $nn=2$. Figs. 19 and 20 depend on parameters that are not stated and are compared in their trends.
 4. For optimized cooling in Figs. 2 and 6 of arXiv:2606.20551 the coupling $g=0.1$ and the weak-coupling energy are inferred. The formula does not hold at the optima, where the exact channel gives much higher energies. In QAOA the evolution with $H_M$ comes first.
 5. Without noise and for an infidelity bound of 0.1, the total time of the random protocol with fixed $gt$ is consistent with $N^2\log(N/0.1)$ for 10 to 640 sites, and with $g\propto 1/(Rt)$ with $N^4$.
 
-Open: the published energies of Fig. 4 and Fig. 9(a) of arXiv:2606.20551 are lower than the calculated ones. The reason is open.
+Open: the published energies of Fig. 4 and Fig. 9(a) of arXiv:2606.20551 are lower than the calculated ones, for reasons that are not known.
 
 ## Where to Look
 

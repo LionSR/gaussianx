@@ -67,6 +67,6 @@ The grids `3-scripts`, `11-scripts` and `12-scripts` use the settings in the aut
 | 11 | $t=20$, five values of $\kappa$ for four curves | $t=50$, $\kappa/g^2=0, 0.1, 0.3, 1$ |
 | 12 | 100 sweeps, noise on chain and bath (text) | 100 cycles in total, noise on the chain only |
 
-Two settings of 2503.24330 come from the published curves and not from scripts: $\Delta=0.991$ and $t=3.27$ in Fig. 13, and four times the noise rate in Fig. 18. The times printed in Table I are half of the cycle time.
+Some settings of 2503.24330 come from the published curves and not from scripts: $\Delta=0.991$ and $t=3.27$ in Fig. 13, four times the noise rate in Fig. 18, and $nn=1$ in Fig. 23. The times printed in Table I are half of the cycle time.
 
 In Fig. 8 of 2606.20551 the frequencies have the exact spacing $x\gamma_0$. The caption does not state their position. The published curve fits frequencies centered in the window.
