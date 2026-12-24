@@ -174,7 +174,8 @@ def mean_cycle(
     Gibbs state at inverse temperature $\beta$ for long cycles at weak coupling.
     """
     E, U = eigh(bloch_hamiltonian(theta, g, Deltas, q))
-    bath = bath_covariance(jnp.broadcast_to(bath_occupation, Deltas.shape))[:, None]
+    occupation = jnp.broadcast_to(bath_occupation, Deltas.shape)
+    bath = bath_covariance(occupation.reshape(Deltas.shape + (1,) * q.ndim))
     return lindblad.random_time_channel(E, U, t, kappa, [SYSTEM], bath.astype(U.dtype)).mean(0)
 
 

@@ -250,6 +250,9 @@ def test_driven_channel_solves_the_master_equation_in_second_order():
         batch = lindblad.driven_channel(hamiltonian, jnp.ones(3), 0.5, rates)
         single = lindblad.linear_channel(jnp.asarray(h0 + h1), jnp.asarray(M), 1.5)
         np.testing.assert_allclose(batch(Gamma)[1], single(Gamma), atol=1e-12)
+        # A Hamiltonian in single precision with a time step in double precision.
+        mixed = lindblad.driven_channel(lambda x: jnp.asarray(h0, jnp.complex64), jnp.ones(3), jnp.full(3, 0.5))
+        np.testing.assert_allclose(mixed(Gamma), lindblad.unitary_channel(h0, 1.5)(Gamma), atol=1e-5)
     assert fine < 2e-4
     np.testing.assert_allclose(coarse / fine, 16, rtol=0.05)
 
@@ -284,6 +287,11 @@ def test_occupied_bath():
                 cycle = gc.driven_cycle(theta, jnp.full(1, g), Delta[None], tau, q, kappa, occupation)
                 expected = expected + weight * cycle(Gamma)
         np.testing.assert_allclose(gc.mean_cycle(theta, g, Deltas, t, q, kappa, nu)(Gamma), expected, atol=1e-12)
+
+        for occupation in (0.0, nu):
+            blocks = gc.mean_cycle(theta, g, Deltas, t, q, kappa, occupation)
+            one = gc.mean_cycle(theta, g, Deltas, t, q[1], kappa, occupation)
+            np.testing.assert_allclose(one(Gamma[1]), blocks(Gamma)[1], atol=1e-13)
 
         epsilon, errors = gc.dispersion(theta, q), []
         for t in (100.0, 200.0):

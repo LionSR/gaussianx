@@ -267,17 +267,18 @@ def driven_channel(
         Jump matrices as in `linear_channel`. `M_minus` has no effect without `M`.
     """
     dt = jnp.broadcast_to(jnp.asarray(dt), jax.tree.leaves(controls)[0].shape[:1])
-    block = jax.eval_shape(h_f, jax.tree.map(lambda x: x[0], controls))
-    shape = jnp.broadcast_shapes(block.shape, *(m.shape for m in (M, M_minus) if m is not None))
-    X = jnp.broadcast_to(jnp.eye(shape[-1], dtype=jnp.result_type(block.dtype, 1j)), shape)
+    steps = controls, dt
 
-    def step(done, inputs):
+    def channel(inputs):
         control, t = inputs
         h = h_f(control)
-        now = unitary_channel(h, t) if M is None else linear_channel(h, M, t, M_minus=M_minus)
-        return done.then(now), None
+        return unitary_channel(h, t) if M is None else linear_channel(h, M, t, M_minus=M_minus)
 
-    return jax.lax.scan(step, GaussianChannel(X, jnp.zeros_like(X)), (controls, dt))[0]
+    # The batch axes and the dtype follow from the Hamiltonian, the jump matrices and dt together.
+    block = jax.eval_shape(channel, jax.tree.map(lambda x: x[0], steps)).X
+    X = jnp.broadcast_to(jnp.eye(block.shape[-1], dtype=block.dtype), block.shape)
+    identity = GaussianChannel(X, jnp.zeros_like(X))
+    return jax.lax.scan(lambda done, x: (done.then(channel(x)), None), identity, steps)[0]
 
 
 def linear_dissipator_rhs(
