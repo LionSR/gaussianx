@@ -303,7 +303,7 @@ def _width_matrices(lam: Array, off: Array, rank: int | None) -> Array:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class MultiGaussianWavefunction:
-    r"""Superposition of $N_c$ Gaussian wave packets,
+    r"""Superposition of $N_c$ Gaussian wave packets in $N$ modes.
 
     $$
     \psi(\mathbf{x}) = \sum_{k=1}^{N_c} C_k \nu_k
