@@ -25,8 +25,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.dynamics import record_steps
-from gaussianx.experiment import Config, Run, run_cli, sweep, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, sweep_cli, write_arrays, write_rows
 from gaussianx.gaussian import lindblad
 from gaussianx.geometry import eigh
 from gaussianx.models import gaussian_cooling as gc
@@ -128,16 +127,14 @@ def script_channel(
 ) -> lindblad.GaussianChannel:
     """Channel of the cycles of `times`, shape `(L,)`, with noise on the chain only, before each cycle."""
     E, U = eigh(gc.bloch_hamiltonian(theta, g, Deltas, q))
-    vacuum = jnp.diag(jnp.array([1.0, 0.0], dtype=U.dtype))
+    vacuum = gc.bath_covariance(0.0).astype(U.dtype)
 
-    def cycle(done, inputs):
-        r, t = inputs
-        noisy = done.then(lindblad.depolarizing_channel(kappa * t, 1))
-        return noisy.then(lindblad.spectral_channel(E[r], U[r], t).reset([gc.SYSTEM], vacuum))
+    def cycle(step):
+        r, t = step
+        noise = lindblad.depolarizing_channel(kappa * t, 1)
+        return noise.then(lindblad.spectral_channel(E[r], U[r], t).reset([gc.SYSTEM], vacuum))
 
-    eye = jnp.broadcast_to(jnp.eye(2, dtype=U.dtype), (len(q), 2, 2))
-    inputs = (jnp.arange(len(times))[None] % len(Deltas), times[None])
-    return record_steps(cycle, lindblad.GaussianChannel(eye, jnp.zeros_like(eye)), inputs, lambda _: ())[0]
+    return lindblad.compose(cycle, (jnp.arange(len(times)) % len(Deltas), times))
 
 
 def compute(point: Point, _run: Run):
@@ -220,21 +217,5 @@ def collect(root: Path) -> None:
     print(f"{len(totals)} totals, {len(pairs)} pairs, {len(unconverged)} rows above the residual tolerance")
 
 
-class Options(Config):
-    stage: Literal["run", "collect"] = "run"
-    figures: tuple[str, ...] = ()
-    root: Path = Path("runs/gaussian_cooling")
-    shard: tuple[int, int] | None = None
-    workers: int = 1
-
-
-def main(options: Options) -> None:
-    if options.stage == "collect":
-        return collect(options.root)
-    points = [p for name, row in grid().items() if not options.figures or name in options.figures for p in row]
-    done = sweep(points, compute, root=options.root, shard=options.shard, workers=options.workers)
-    print(f"{len(done)} points, {sum(r.metrics['seconds'] for r in done):.0f} s of computation")
-
-
 if __name__ == "__main__":
-    run_cli(Options, main)
+    sweep_cli(grid(), compute, collect, "runs/gaussian_cooling")

@@ -7,22 +7,24 @@ figures `figures/randomized_*.pdf`. Panels, axes and colors follow the paper. Ru
     python benchmarks/gaussian_cooling/code/figure-reproduction/figures_2606_20551.py
 """
 
-from pathlib import Path
+from functools import partial
 
-from figures_2503_24330 import GRAY, PAPER, Comparison, dots, page, published, scientific
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import adiabatic
+from adiabatic import one_frequency
+import paper_figures
+from paper_figures import GRAY, PAPER, Comparison, dots, page, scientific
 from reproduce_2606_20551 import COUPLINGS, ETA, band_width, equidistant, window_function
 
 import gaussianx as ng
 from gaussianx.experiment import write_rows
 
-HERE = Path(__file__).resolve().parent
-DATA = HERE.parents[1] / "data/2606_20551"
-ASSETS = HERE.parents[3] / "docs/assets/benchmarks/molpeceres_2026_randomized_cooling"
+DATA = paper_figures.RANDOMIZED_DATA
+save = partial(paper_figures.save, record="molpeceres_2026_randomized_cooling", prefix="randomized_")
 BLUE, ORANGE, GREEN, PURPLE = (0, 0.606, 0.979), (0.889, 0.436, 0.278), (0.242, 0.643, 0.304), (0.764, 0.444, 0.824)
-COOLING = (0.122, 0.467, 0.706)
+COOLING, IDEAL, REALISTIC = (0.122, 0.467, 0.706), (1.0, 0.498, 0.055), (0.173, 0.627, 0.173)
 
 
 def many_frequencies(theta, kappa, window):
@@ -32,21 +34,12 @@ def many_frequencies(theta, kappa, window):
     return 3 / C * (A**2 / ETA**2 * kappa) ** (1 / 3)
 
 
-def one_frequency(kappa):
-    """Appendix A.4: the optimal energy with one frequency."""
-    return 9 / 4 * ETA ** (-4 / 3) * kappa ** (2 / 3)
-
-
-def save(fig, name):
-    ng.plotting.savefig(fig, HERE / f"figures/randomized_{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
-
-
 def main():
     curves = pd.read_csv(DATA / "curves.csv", dtype={"figure": str})
     sizes = pd.read_csv(DATA / "sizes.csv")
-    table = pd.read_csv(DATA / "published.csv", dtype={"figure": str})
-    P = {key: row[["x", "y"]].to_numpy().T for key, row in table.groupby(["figure", "curve"])}
-    Q = published()  # points of arXiv:2503.24330
+    ramps = pd.read_csv(DATA / "ramps.csv", dtype={"figure": str})
+    P = paper_figures.curves(DATA / "published.csv")
+    Q = paper_figures.curves(paper_figures.COOLING_DATA / "published.csv")  # points of arXiv:2503.24330
     compare = Comparison()
 
     def curve(figure, **match):
@@ -65,7 +58,8 @@ def main():
 
     draws = ["draw_median", "draw_min", "draw_max"]
     with ng.plotting.style(), plt.rc_context(PAPER):
-        # Fig. 4: optimal energy with cooling.
+        # Fig. 4: optimal energy of cooling and of adiabatic evolution from the exact or from the cooled product state.
+        start = curve("4", theta=np.pi / 2)
         fig, panel = page(1200, 963)
         for i, n in enumerate((3, 6, 8, 10)):
             left, top, letter = 105 + 620 * (i % 2), 40 + 490 * (i // 2), "abcd"[i]
@@ -77,13 +71,21 @@ def main():
             ax.plot(c.x, np.log10(many_frequencies(np.pi / n, 10**c.x, 0.4)), "--", color=COOLING, lw=1, label="Analytical")
             dots(ax, P[f"4{letter}", "cooling"], COOLING, label="Published")
             add(f"4{letter}", "cooling", c, ["mean"], "mean channel")
+            ramp = ramps[(ramps.figure == "4") & np.isclose(ramps.theta, np.pi / n)]
+            ideal = adiabatic.best_energy(ramp["T"].to_numpy(), ramp.e.to_numpy(), 10**c.x.to_numpy())
+            realistic = 1 - (1 - ideal) * (1 - start["mean"].to_numpy())
+            for name, e, color in (("ideal", ideal, IDEAL), ("realistic", realistic, REALISTIC)):
+                ax.plot(c.x, np.log10(e), color=color, lw=1)
+                ax.plot(c.x, np.log10(adiabatic.optimum(np.pi / n, 10**c.x, name == "realistic")), "--", color=color, lw=1)
+                dots(ax, P[f"4{letter}", name], color, "s", label=f"{name.capitalize()} adiabatic")
+                compare.add(f"4{letter}", name, "ramp", "log10 e", *P[f"4{letter}", name], c.x.to_numpy(), np.log10(e)[None])
             if i == 0:
                 ax.legend(loc="lower right")
         save(fig, "fig4_optimal_energy")
 
         # Fig. 8: spacing of the frequencies.
         fig, panel = page(643, 520)
-        ax = panel(98, 12, 630, 440, xlim=(-0.14, 8.4), ylim=(0.0268, 0.0755), xticks=(0, 2, 4, 6, 8),
+        ax = panel(98, 12, 630, 440, xlim=(-0.14, 8.4), ylim=(0.0268, 0.08), xticks=(0, 2, 4, 6, 8),
                    yticks=(0.03, 0.04, 0.05, 0.06, 0.07), xlabel=r"$\mathrm{x}$", ylabel="$e$")
         for t, color in ((50, BLUE), (200, GREEN)):
             c, name = curve("8", t=t), f"t{t}"

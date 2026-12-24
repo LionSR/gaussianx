@@ -30,6 +30,7 @@ from gaussianx.experiment import (
     runs,
     subcommand_cli,
     sweep,
+    sweep_cli,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -625,3 +626,29 @@ def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path
     )
     assert [r.path for r in results] == [first.path, second.path]
     assert [r.metrics["fixed"] for r in results] == [False, True]
+
+
+class _Square(Config):
+    x: int
+
+
+def _square(config, _run):
+    return {"seconds": 0.0, "y": config.x**2}
+
+
+def test_sweep_cli_runs_the_chosen_figures_and_collects(tmp_path):
+    pytest.importorskip("tyro")
+    grid = {"1": [_Square(x=1), _Square(x=2)], "2": [_Square(x=3)]}
+    collected = []
+
+    def command(*argv):
+        sweep_cli(grid, _square, collected.append, "unused", argv=[*argv, "--root", str(tmp_path)])
+
+    command("--figures", "1")
+    assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4]
+    command("--stage", "collect")
+    assert collected == [tmp_path]
+    command()
+    assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4, 9]
+    with pytest.raises(ValueError, match="unknown figures"):
+        command("--figures", "7")

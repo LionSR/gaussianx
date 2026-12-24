@@ -138,6 +138,33 @@ def test_bloch_blocks_reproduce_the_real_space_ladder(theta):
         )
 
 
+@pytest.mark.parametrize("n_rungs", [1, 2, 3])
+def test_couplings_to_other_cells(n_rungs):
+    """Bloch blocks against the real-space ladder, and the weak-coupling rates against the exact channel."""
+    with jax.enable_x64():
+        N, theta, Delta, t = 6, 0.4, 0.9, 5.0
+        rungs = jnp.asarray(np.random.default_rng(n_rungs).uniform(-1, 1, (2, n_rungs)))
+        lattice = gc.ladder(N, n_rungs)
+        q = jnp.asarray(lattice.q_grid[:, 0])
+        for system in (1.0, 0.0):  # cooling, and dissipative state preparation
+            H = QuadraticFermion.from_lattice(lattice, **gc.couplings(theta, 0.3, Delta, rungs, system))
+            blocks, rest = _bloch(lattice, H.H_f)
+            assert rest < 1e-14
+            np.testing.assert_allclose(gc.bloch_hamiltonian(theta, 0.3, Delta, q, rungs, system), blocks, atol=1e-14)
+
+            g = 1e-3
+            kappa = 0.1 * g**2
+            channel = gc.cooling_channel(
+                theta, g, jnp.array([Delta]), jnp.array([[t]]), q, kappa, rungs=rungs, system=system
+            )
+            cooling, heating = gc.cycle_rates(theta, g, Delta, t, q, kappa, rungs, system)
+            e = gc.relative_energy(theta, q, channel.steady_state())
+            np.testing.assert_allclose(e, 2 * heating / (cooling + heating), atol=1e-3)
+            for wrong_kappa, wrong_rungs in ((4 * kappa, rungs), (kappa, rungs[::-1])):
+                cooling, heating = gc.cycle_rates(theta, g, Delta, t, q, wrong_kappa, wrong_rungs, system)
+                assert jnp.abs(e - 2 * heating / (cooling + heating)).max() > 1e-2
+
+
 @pytest.mark.parametrize("n_cells", [7, 8])
 def test_half_momenta_sum_over_the_whole_chain(n_cells):
     q, count = gc.half_momenta(n_cells)
@@ -145,6 +172,12 @@ def test_half_momenta_sum_over_the_whole_chain(n_cells):
     assert count.sum() == n_cells
     np.testing.assert_allclose((count * np.cos(3 * q)).sum(), np.cos(3 * full).sum(), atol=1e-12)
     np.testing.assert_allclose((count * np.exp(np.cos(q))).sum(), np.exp(np.cos(full)).sum(), rtol=1e-12)
+    with jax.enable_x64():
+        # The filled chain: the average over the modes is the ratio of the total energies.
+        theta, filled = 1.1, jnp.diag(jnp.array([0.0, 1.0]))
+        e = gc.relative_energy(theta, jnp.asarray(q), filled)
+        total = gc.energy(theta, jnp.asarray(full), filled).sum() / gc.dispersion(theta, jnp.asarray(full)).sum()
+        np.testing.assert_allclose(gc.chain_energy(theta, q, count, e), 1 + total, rtol=1e-12)
 
 
 def test_weak_coupling_rates():
@@ -200,6 +233,7 @@ def test_edge_cases_of_the_inputs():
         highest = gc.highest_state(jnp.pi / 4, q)
         np.testing.assert_allclose(highest[1], 0.5 * np.eye(2), atol=1e-12)
         np.testing.assert_allclose(gc.energy(jnp.pi / 4, q, highest), [np.sqrt(2), 0.0], atol=1e-12)
+        np.testing.assert_allclose(gc.relative_energy(jnp.pi / 4, q, highest), [2.0, 1.0], atol=1e-12)
         np.testing.assert_allclose(
             gc.bloch_hamiltonian(0.3, 0.1, 0.9, jnp.array([0])), gc.bloch_hamiltonian(0.3, 0.1, 0.9, jnp.array([0.0]))
         )

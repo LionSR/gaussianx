@@ -1,0 +1,29 @@
+figure,map,points,rms_difference,largest_absolute_difference,same_sign,points_above_0.01,same_sign_above_0.01,points_with_implied_cooling_energy,median_log10_ratio_of_cooling_energies
+1a,"ideal, topological",483,0.0166,0.0681,0.967,339,0.982,241,0.0529
+1b,"ideal, trivial",483,0.0103,0.0453,1,334,1,220,0.0493
+1c,"realistic, topological",483,0.0119,0.0674,0.986,345,0.991,214,0.0475
+1d,"realistic, trivial",483,0.0163,0.0639,0.936,275,0.942,258,0.0474
+2a,"12 parameters, delta=0",325,0.0245,0.0761,0.92,220,0.964,95,-0.396
+2a,"12 parameters, delta=0, exact cooling",325,0.0442,0.146,0.585,220,0.668,108,-0.581
+2b,"12 parameters, delta=0.02",325,0.0258,0.194,0.855,222,0.964,96,-0.366
+2b,"12 parameters, delta=0.02, exact cooling",325,0.0449,0.194,0.603,222,0.68,104,-0.557
+2c,"12 parameters, delta=0.05",325,0.0251,0.187,0.895,235,0.987,75,-0.248
+2c,"12 parameters, delta=0.05, exact cooling",325,0.0427,0.187,0.708,235,0.77,94,-0.501
+2a,"12 parameters, delta=0, QAOA noise divided by 3",325,0.0155,0.0671,0.96,220,1,73,-0.194
+2a,"12 parameters, delta=0, QAOA noise divided by 3, exact cooling",325,0.0346,0.12,0.794,220,0.8,94,-0.408
+2a,"12 parameters, delta=0, QAOA noise divided by 6",325,0.0154,0.0646,0.957,220,1,64,-0.247
+2a,"12 parameters, delta=0, QAOA noise divided by 6, exact cooling",325,0.0313,0.11,0.828,220,0.85,88,-0.347
+2a,"12 parameters, delta=0, QAOA noise divided by 30",325,0.0174,0.0625,0.945,220,0.991,55,-0.272
+2a,"12 parameters, delta=0, QAOA noise divided by 30, exact cooling",325,0.0286,0.0996,0.883,220,0.927,80,-0.31
+2d,"20 parameters, delta=0",325,0.0351,0.145,0.732,183,0.913,102,-0.705
+2d,"20 parameters, delta=0, exact cooling",325,0.0422,0.178,0.538,183,0.776,120,-0.716
+2e,"20 parameters, delta=0.02",325,0.0327,0.14,0.782,252,0.849,91,-0.686
+2e,"20 parameters, delta=0.02, exact cooling",325,0.0392,0.175,0.834,252,0.857,106,-0.709
+2f,"20 parameters, delta=0.05",325,0.0471,0.114,0.757,319,0.759,46,-0.481
+2f,"20 parameters, delta=0.05, exact cooling",325,0.0474,0.151,0.92,319,0.928,51,-0.595
+2d,"20 parameters, delta=0, QAOA noise divided by 3",325,0.0168,0.0788,0.895,183,0.962,71,-0.421
+2d,"20 parameters, delta=0, QAOA noise divided by 3, exact cooling",325,0.0259,0.119,0.612,183,0.787,95,-0.475
+2d,"20 parameters, delta=0, QAOA noise divided by 10",325,0.00652,0.0463,0.914,183,0.978,44,-0.0702
+2d,"20 parameters, delta=0, QAOA noise divided by 10, exact cooling",325,0.0154,0.0893,0.772,183,0.902,78,-0.24
+2d,"20 parameters, delta=0, QAOA noise divided by 30",325,0.00695,0.0417,0.926,183,1,36,0.0359
+2d,"20 parameters, delta=0, QAOA noise divided by 30, exact cooling",325,0.0123,0.0754,0.825,183,0.945,64,-0.206

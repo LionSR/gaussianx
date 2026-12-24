@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Read the curves of Figs. 3 to 12 of arXiv:2503.24330v2 from the vector graphics of its source.
+r"""Read the curves of Figs. 2 to 18 and 21 to 23 of arXiv:2503.24330v2 from the vector graphics of its source.
 
 The figures are vector PDFs, so every plotted point is recovered to the resolution of the file,
 about $10^{-3}$ of an axis. Each axis is calibrated on its major ticks, and the largest misfit of
@@ -148,6 +148,7 @@ def read(panel: Panel, source: Path) -> list[dict]:
 PAIR = {"numerical": (ORANGE, False), "analytical": (ORANGE_DASH, True)}
 RATE = {"numerical": (BLUE, False), "analytical": (BLUE_DASH, True)}
 E = (-1.5, -1, -0.5)
+YELLOW = (93, 69, 13)
 FOUR = {"orange": (ORANGE, False), "blue": (BLUE, False), "green": (GREEN, False), "purple": (PURPLE, False)}
 SYMBOLS = {f"{name}-symbol": color for name, (color, _) in FOUR.items()}
 PANELS = [
@@ -194,6 +195,25 @@ PANELS = [
     *(Panel(f"12{'abcdefghi'[3 * i + j]}", "NewFig3_combined", (x, y), K2, E if j == 0 else (*E, 0),
             {"R1": ((0, 0, 100), False), "R11": (ORANGE, True), "R21": ((93, 69, 13), True)})
       for i, y in enumerate((111.4, 246.3, 380.7)) for j, x in enumerate((36.5, 179.5, 322.5))),
+    Panel("2", "Fig1", (36.5, 116.3), THETA, (-0.6, -0.4, -0.2, 0), {"DSP": (PURPLE, False), "GS": ((50, 50, 50), False)}),
+    Panel("2-inset", "Fig1", (135.5, 55.1), (0, 0.5), (0, 0.5, 1), {"DSP": (PURPLE, False)}),
+    Panel("13a", "Fig2opt", (28.5, 116.3), K, (-2, -1, 0, 1, 2),
+          {"n5": ((84, 24, 31), False), "n10": ((20, 60, 86), False), "n40": ((46, 44, 70), False), "initial": (YELLOW, False)}),
+    Panel("13b", "Fig2opt_inset", (38.0, 116.3), K, (0, 0.01, 0.02, 0.03), {"steady": ((46, 44, 70), False)}),
+    *(Panel(f, file, (39.5, 116.3), THETA, y, {"nn0": (ORANGE, False), "nn1": (GREEN, True), "nn2": (YELLOW, True)}, log=True)
+      for f, file, y in (("14", "Fig13_cooling_theta-specific", (1e-9, 1e-6, 1e-3, 1)),
+                         ("15", "Fig14_dsp_theta-specific", (1e-9, 1e-6, 1e-3, 1)))),
+    *(Panel(f, file, (39.5, 116.3), THETA, (1e-6, 1e-4, 1e-2, 1),
+            {"nn0": (ORANGE, False), "nn0.5": (BLUE, True), "nn1": (GREEN, True), "nn1.5": (PURPLE, True), "nn2": (YELLOW, False)}, log=True)
+      for f, file in (("16", "Fig15_cooling_phase-averaged"), ("17", "Fig16_dsp_phase-averaged"))),
+    Panel("18", "Fig18_g01_energy_spectrum_g01_spec", (36.5, 116.3), K, (*E, 0),
+          {"k0.01": ((64, 8, 18), False), "k0.03": (ORANGE, True), "k0.1": (BLUE, True), "k0.3": (GREEN, True)}),
+    *(Panel(f, file, corner, THETA, y, {f"{name}:e{e}": (color, dashed) for name, dashed in (("noiseless", True), ("reoptimized", False))
+                                        for e, color in ((0.01, ORANGE), (0.04, BLUE), (0.1, GREEN))}, log=True)
+      for f, file, corner, y in (("21", "FigActual18_dsp_phase-averaged", (39.5, 116.3), (1e-4, 1e-3, 1e-2, 1e-1, 1)),
+                                 ("22", "FigActual19_cooling_phase-averaged", (39.5, 114.7), (1e-5, 1e-4, 1e-3)))),
+    Panel("23", "FigActual21_cooling_scalability", (40.0, 116.9), THETA, (1e-6, 1e-5, 1e-4, 1e-3, 1e-2),
+          {"N20": (ORANGE, False), "N200": (BLUE, False), "N2000": (GREEN, False)}, log=True),
 ]
 
 if __name__ == "__main__":
