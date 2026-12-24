@@ -637,6 +637,7 @@ def _square(config, _run):
 
 
 def test_sweep_cli_runs_the_chosen_figures_and_collects(tmp_path):
+    pytest.importorskip("tyro")
     grid = {"1": [_Square(x=1), _Square(x=2)], "2": [_Square(x=3)]}
     collected = []
 
