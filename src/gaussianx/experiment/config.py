@@ -69,9 +69,19 @@ class Resources(Config):
 
 @contextlib.contextmanager
 def _atomic_open(path: str | Path) -> Iterator[BinaryIO]:
-    """Open a sibling temporary file and atomically replace ``path`` on exit."""
+    """Open a sibling temporary file and atomically replace ``path`` on exit.
+
+    ``mkstemp`` makes the file private, so give it the permissions of the file that it replaces,
+    or those of any new file. Otherwise nobody else could read a shared data root.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        mode = target.stat().st_mode & 0o777
+    else:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
     fd, tmp_name = tempfile.mkstemp(
         dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
     )
@@ -80,6 +90,7 @@ def _atomic_open(path: str | Path) -> Iterator[BinaryIO]:
         with os.fdopen(fd, "wb") as handle:
             yield handle
             handle.flush()
+            os.fchmod(handle.fileno(), mode)
             os.fsync(handle.fileno())
         os.replace(tmp_path, target)
     except BaseException:

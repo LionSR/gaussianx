@@ -35,7 +35,7 @@ PACKAGE_ORDER = (
     *("_state", "_words", "transformations", "vqs"),  # Layer 1
     "operator",  # Layer 2
     *("solvers", "minimizers", "driver", "fock", "observable", "plotting"),  # Layer 3
-    *("experiment", "models"),  # Layer 4
+    *("experiment", "reference", "models"),  # Layer 4
 )
 # Library imports inside a function, each breaking a cycle that a module-level import would close.
 DEFERRED_IMPORTS = {

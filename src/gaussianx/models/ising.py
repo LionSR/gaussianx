@@ -36,6 +36,7 @@ from jax import Array, nn
 from jax.scipy.special import xlog1py, xlogy
 
 from .. import minimizers, solvers
+from ..fock import renyi2_weights
 from ..gaussian import fermions
 
 MAX_RENYI2_L: int = 16
@@ -403,12 +404,6 @@ def even_parity_energy(chain: OpenIsingChain, beta: Array | float) -> Array:
     return e_full - correction
 
 
-def _ratio(a: Array, b: Array) -> Array:
-    r"""Return $a / b$ with $0 / 0 = 0$, avoiding division by zero in unused branches."""
-    safe_b = jnp.where(a == 0, 1.0, b)
-    return jnp.where(a == 0, 0.0, a / safe_b)
-
-
 def _check_renyi2_size(chain: OpenIsingChain, caller: str) -> None:
     if chain.L > MAX_RENYI2_L:
         raise ValueError(
@@ -450,16 +445,11 @@ def renyi2_observables(
 ) -> dict[str, Array]:
     r"""Exact minimizer of the Rényi-2 free energy $\beta_R \mathrm{tr}(\rho H) - S_2(\rho)$ ($L \le 16$).
 
-    Here $S_2(\rho) = -\ln \mathrm{tr}(\rho^2)$ is the total Rényi-2 entropy. Stationarity
-    yields the truncated linear spectrum $\rho \propto (E_c - H)_+$ with
-    $E_c - \mathrm{tr}(\rho H) = 2 / \beta_R$, which is **not** a Gibbs state. On the
-    lowest $m$ eigenstates of mean $\mu_m$ and variance $v_m$, the cutoff solves a quadratic
-    $E_c - \mu_m \in \{y, v_m / y\}$ with $y = T + \sqrt{T^2 - v_m}$ and $T = 1 / \beta_R$;
-    every stationary point is among these $2 \cdot 2^L$ candidates, and the global minimizer
-    is selected directly.
+    Here $S_2(\rho) = -\ln \mathrm{tr}(\rho^2)$ is the total Rényi-2 entropy. The minimizer has
+    the truncated linear spectrum of `fock.renyi2_weights`, which is **not** a Gibbs state.
 
-    Restricted to $L \le 16$ because the exact support search enumerates all $2^L$ mode
-    eigenvalues. Assumes a unique ground state ($s_{\min} > 0$) at $\beta_R = \infty$.
+    Restricted to $L \le 16$ because the search enumerates all $2^L$ mode eigenvalues.
+    Assumes a unique ground state ($s_{\min} > 0$) at $\beta_R = \infty$.
 
     Parameters
     ----------
@@ -496,28 +486,7 @@ def renyi2_observables(
     b_flat = beta_arr.reshape((-1,))
 
     gap, signs = _spectrum_from_s(s)
-    m = jnp.arange(1, gap.size + 1)
-    mean = jnp.cumsum(gap) / m
-    var = jnp.maximum(jnp.cumsum(gap**2) / m - mean**2, 0.0)
-    T = 1.0 / b_flat[:, None]
-    y = T + jnp.sqrt(T**2 - var)  # NaN when no stationary point exists on this support
-    x = jnp.stack((y, _ratio(var, y)), axis=1)  # E_c - μ, shape (B, 2, 2^L)
-    drop = jnp.stack((_ratio(var, y), y), axis=1)  # μ - E
-    cutoff = mean + x
-    # The second root at v = 0 places E_c directly on the level: no normalized state.
-    admissible = (
-        (gap <= cutoff)
-        & (cutoff <= jnp.append(gap[1:], jnp.inf))
-        & jnp.stack((jnp.ones_like(y, bool), x[:, 1] > 0), axis=1)
-    )
-    entropy = jnp.log(m) - jnp.log1p(_ratio(var, x**2))
-    objective = jnp.where(
-        admissible, mean - drop - T[..., None] * entropy, jnp.inf
-    )
-    root, k = jnp.divmod(objective.reshape(b_flat.size, -1).argmin(-1), gap.size)
-    x_opt = x[jnp.arange(b_flat.size), root, k, None]
-    tilt = jnp.where(m <= m[k, None], 1.0 + _ratio(mean[k, None] - gap, x_opt), 0.0)
-    weights = tilt / m[k, None]
+    weights = jax.vmap(renyi2_weights, (None, 0))(gap, b_flat)
 
     out = _observables_from_modes(u, s, vh, weights @ signs)
     renyi2 = -jnp.log((weights**2).sum(-1)) / L
@@ -531,7 +500,7 @@ def renyi2_observables(
         "zz": out["zz"],
         "renyi2": renyi2,
         "free_energy": b_flat * out["energy"] - renyi2,
-        "support": m[k],
+        "support": jnp.count_nonzero(weights, axis=-1),
         "beta_gibbs": beta_gibbs,
         "mx_gibbs": reference["mx"],
         "zz_gibbs": reference["zz"],

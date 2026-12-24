@@ -53,7 +53,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import itertools
 import math
 from pathlib import Path
 import time
@@ -65,10 +64,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 from jax.scipy.linalg import expm
-from scipy.special import entr, softmax
 
-from gaussianx import minimizers, operator, vqs
-from gaussianx.ed import basis_occupations, build_quspin_basis, to_quspin_hamiltonian
+from gaussianx import ed, minimizers, operator, reference, vqs
 from gaussianx.experiment import Config, Resources, Run, cache_or_run, run_cli
 from gaussianx.geometry.tangent import real_chart
 from gaussianx.observable.fock_estimators import (
@@ -436,66 +433,32 @@ def _down_fock_samples(samp, weights: Array | None = None) -> FockSamples:
     )
 
 
-def _exact_diag_observables(
-    probs: np.ndarray,
-    occ_d: np.ndarray,
-    occ_u: np.ndarray,
-    edges: list[tuple[int, int]],
-) -> dict[str, float]:
-    """Compute exact diagonal observables from Fock probabilities `probs` `(4900,)`."""
-    n_d = probs @ occ_d  # (8,)
-    n_u = probs @ occ_u  # (8,)
-    cd = occ_d - n_d[None, :]
-    cu = occ_u - n_u[None, :]
-    cov_dd = (cd * probs[:, None]).T @ cd
-    cov_uu = (cu * probs[:, None]).T @ cu
-    cov_du = (cd * probs[:, None]).T @ cu
-
-    sz = 0.5 * (occ_u - occ_d)
-    nn_sz = float(np.mean([np.sum(probs * sz[:, i] * sz[:, j]) for i, j in edges]))
-    doublon = float(np.mean(probs @ (occ_d * occ_u)))
-    off_mask = ~np.eye(N_SITES, dtype=bool)
-    return {
-        "doublon_density": doublon,
-        "nn_sz_sz": nn_sz,
-        "cov_dn_dn_nn": float(np.mean([cov_dd[i, j] for i, j in edges])),
-        "cov_up_up_nn": float(np.mean([cov_uu[i, j] for i, j in edges])),
-        "max_offdiag_cov_dn_dn": float(np.max(cov_dd[off_mask])),
-        "max_offdiag_cov_up_up": float(np.max(cov_uu[off_mask])),
-        "cov_dn_up_onsite": float(np.mean(np.diag(cov_du))),
-        "cov_dn_up_nn": float(np.mean([cov_du[i, j] for i, j in edges])),
-    }
-
-
 def exact_reference(U: float, T: float) -> dict[str, float]:
     """Exact energy, free energy, entropy, and density correlations at temperature `T >= 0`."""
-    H = open_2x4_hubbard(U)
-    sites = np.arange(N_SITES).reshape(LATTICE_SHAPE)
-    maps = (sites[::-1].ravel(), sites[:, ::-1].ravel(), -(sites.ravel() + 1))  # reflections, spin flip
-    sectors = [
-        to_quspin_hamiltonian(
-            H, n_particles=(N_DN, N_UP), blocks=dict(zip("xyz", zip(maps, parities)))
-        )
-        for parities in itertools.product((0, 1), repeat=3)
-    ]
-    levels, vectors = zip(*(h.eigh() for h in sectors))
-    energies = np.concatenate(levels)
-    ground = energies == energies.min()
-    weights = softmax(-energies / T) if T > 0.0 else ground / ground.sum()
-    energy, entropy = float(weights @ energies), float(entr(weights).sum())
-
-    split = np.split(weights, np.cumsum([e.size for e in levels])[:-1])
-    probs = sum(
-        h.basis.project_from(v, sparse=False, pcon=True) ** 2 @ w
-        for h, v, w in zip(sectors, vectors, split)
+    problem = reference.Problem(
+        model=reference.Hubbard(U=U),
+        lattice=reference.Lattice.square(*LATTICE_SHAPE, "open"),
+        sector=reference.Sector(n_dn=N_DN, n_up=N_UP),
+        target="thermal",
     )
-    basis = build_quspin_basis(H, n_particles=(N_DN, N_UP))
-    occ_d, occ_u = np.split(basis_occupations(basis), 2, axis=1)
+    exact = ed.exact(problem).thermal(1.0 / T if T > 0.0 else np.inf)
+    # The spin flip and the particle-hole map fix half a fermion of each spin on every site.
+    cov_equal = exact["nn"] / 4 + exact["szsz"] - 0.25
+    cov_opposite = exact["nn"] / 4 - exact["szsz"] - 0.25
+    i, j = np.array(open_2x4_edges()).T
+    equal_nn, equal_max = float(cov_equal[i, j].mean()), float(cov_equal[~np.eye(N_SITES, dtype=bool)].max())
     return {
-        "energy": energy,
-        "free_energy": energy - T * entropy,
-        "entropy": entropy,
-        **_exact_diag_observables(probs, occ_d, occ_u, open_2x4_edges(H)),
+        "energy": float(exact["energy"]),
+        "free_energy": float(exact["energy"] - T * exact["entropy"]),
+        "entropy": float(exact["entropy"]),
+        "doublon_density": float(exact["double_occupancy"]),
+        "nn_sz_sz": float(exact["szsz"][i, j].mean()),
+        "cov_dn_dn_nn": equal_nn,
+        "cov_up_up_nn": equal_nn,
+        "max_offdiag_cov_dn_dn": equal_max,
+        "max_offdiag_cov_up_up": equal_max,
+        "cov_dn_up_onsite": float(np.diag(cov_opposite).mean()),
+        "cov_dn_up_nn": float(cov_opposite[i, j].mean()),
     }
 
 

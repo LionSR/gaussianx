@@ -471,6 +471,55 @@ def renyi2_entropy(rho: Array, *, units: str = "nats") -> Array:
     return -scale * jnp.log(jnp.maximum(purity, floor))
 
 
+def renyi2_weights(energies: Array, beta: Array | float, multiplicity: Array | float = 1.0) -> Array:
+    r"""Spectrum of the state that minimizes $\beta\,\mathrm{tr}(\rho H) - S_2(\rho)$, with $S_2 = -\ln \mathrm{tr} \rho^2$.
+
+    The minimum over all density operators is diagonal in the energy and truncated linear,
+    $p_n \propto (E_c - E_n)_+$ with $E_c - \mathrm{tr}(\rho H) = 2 / \beta$. On the lowest $m$
+    levels, of mean $\mu$ and variance $v$, the cutoff solves $x + v / x = 2 / \beta$ for
+    $x = E_c - \mu$. Every stationary point is one of these $2 m$ candidates, and the lowest is taken.
+
+    Parameters
+    ----------
+    energies : Array
+        Levels in any order, shape `(L,)`.
+    beta : Array or float
+        One inverse temperature in $[0, \infty]$. Use `jax.vmap` for several.
+    multiplicity : Array or float
+        Number of states of each level.
+
+    Returns
+    -------
+    Array
+        Probability $p_n$ of one state of each level, so that `sum(multiplicity * p) = 1`.
+    """
+
+    def ratio(a, b):  # with 0 / 0 = 0
+        return jnp.where(a == 0, 0.0, a / jnp.where(a == 0, 1.0, b))
+
+    energies = jnp.asarray(energies)
+    order = jnp.argsort(energies)
+    gap = energies[order] - energies[order[0]]
+    states = jnp.broadcast_to(jnp.asarray(multiplicity, gap.dtype), gap.shape)[order]
+    count = jnp.cumsum(states)
+    mean = jnp.cumsum(states * gap) / count
+    var = jnp.maximum(jnp.cumsum(states * gap**2) / count - mean**2, 0.0)
+    T = 1.0 / jnp.asarray(beta, gap.dtype)
+    y = T + jnp.sqrt(T**2 - var)  # NaN when these levels have no stationary point
+    x = jnp.stack((y, ratio(var, y)))  # E_c - mean
+    drop = x[::-1]  # mean - tr(rho H)
+    cutoff = mean + x
+    # The second root at v = 0 puts the cutoff on the level itself, which leaves no state.
+    admissible = (
+        (gap <= cutoff) & (cutoff <= jnp.append(gap[1:], jnp.inf)) & jnp.stack((jnp.ones_like(y, bool), x[1] > 0))
+    )
+    entropy = jnp.log(count) - jnp.log1p(ratio(var, x**2))
+    objective = jnp.where(admissible, mean - drop - T * entropy, jnp.inf)
+    root, k = jnp.divmod(objective.argmin(), gap.size)
+    weights = jnp.where(jnp.arange(gap.size) <= k, 1.0 + ratio(mean[k] - gap, x[root, k]), 0.0) / count[k]
+    return jnp.zeros_like(weights).at[order].set(weights)
+
+
 __all__ = [
     "eigh",
     "evolve",
@@ -481,6 +530,7 @@ __all__ = [
     "ground_state",
     "partial_trace",
     "renyi2_entropy",
+    "renyi2_weights",
     "spectral_weights",
     "variance",
     "vn_entropy",
