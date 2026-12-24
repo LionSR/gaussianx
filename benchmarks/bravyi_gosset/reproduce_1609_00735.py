@@ -126,90 +126,70 @@ class BravyiGossetSuiteConfig(Config):
 
 
 def compute_fig1_zolotarev() -> tuple[dict[str, np.ndarray], dict[str, float]]:
-    """Compute Fig. 1 (square_root_plot.pdf): Zolotarev minimax vs MATLAB m=mu & Newman."""
+    """Fig. 1: worst-case relative errors with both elliptic parameters, the bound of Lemma 2, and Newman's approximation."""
     t0 = time.perf_counter()
     omegas = np.geomspace(1.0e-6, 1.0e-2, 45)
     degrees = np.array([4, 6, 8, 10, 12], dtype=np.int32)
 
-    err_minimax = np.zeros((len(degrees), len(omegas)), dtype=np.float64)
-    err_matlab = np.zeros((len(degrees), len(omegas)), dtype=np.float64)
-    bound_tight = np.zeros((len(degrees), len(omegas)), dtype=np.float64)
-    err_newman = np.zeros((len(degrees), len(omegas)), dtype=np.float64)
+    def error(approximation, omega: float, n_grid: int) -> float:
+        x = np.geomspace(omega, 1.0, n_grid)
+        return np.max(np.abs(1.0 - approximation(x) / np.sqrt(x)))
 
-    for id_d, d in enumerate(degrees):
-        d_i = int(d)
-        fn_mm = jax.jit(
-            jax.vmap(lambda om: ir.zolotarev_sqrt_error(om, d_i, n_grid=2048, modulus_as_parameter=False))
-        )
-        fn_ml = jax.jit(
-            jax.vmap(lambda om: ir.zolotarev_sqrt_error(om, d_i, n_grid=2048, modulus_as_parameter=True))
-        )
-        err_minimax[id_d] = np.asarray(fn_mm(jnp.asarray(omegas)))
-        err_matlab[id_d] = np.asarray(fn_ml(jnp.asarray(omegas)))
-        bound_tight[id_d] = np.asarray(ir.zolotarev_theoretical_bound(jnp.asarray(omegas), d_i, tight=True))
-
-        # Newman error on [omega, 1] for direct comparison
-        for io_m, om in enumerate(omegas):
-            xs = jnp.exp(jnp.linspace(jnp.log(om), 0.0, 1024))
-            approx_n = ir.newman_sqrt_eval(xs, d_i)
-            err_newman[id_d, io_m] = float(jnp.max(jnp.abs(jnp.sqrt(xs) - approx_n) / jnp.sqrt(xs)))
-
-    wall = time.perf_counter() - t0
-    data = {
-        "omegas": omegas,
-        "degrees": degrees,
-        "err_minimax": err_minimax,
-        "err_matlab": err_matlab,
-        "bound_tight": bound_tight,
-        "err_newman": err_newman,
+    curves = {
+        "err_minimax": lambda om, d: error(lambda x: ir.zolotarev_sqrt(x, om, d), om, 2048),
+        "err_matlab": lambda om, d: error(lambda x: ir.zolotarev_sqrt(x, om, d, m=np.sqrt(1.0 - om)), om, 2048),
+        "bound_tight": ir.zolotarev_error_bound,
+        "err_newman": lambda om, d: error(lambda x: ir.newman_sqrt(x, d), om, 1024),
     }
+    data = {name: np.array([[f(om, int(d)) for om in omegas] for d in degrees]) for name, f in curves.items()}
     metrics = {
-        "fig1_wall_s": wall,
-        "fig1_d4_om1e6_minimax": float(err_minimax[0, 0]),
-        "fig1_d4_om1e6_matlab": float(err_matlab[0, 0]),
-        "fig1_d12_om1e2_minimax": float(err_minimax[-1, -1]),
-        "fig1_d12_om1e2_matlab": float(err_matlab[-1, -1]),
+        "fig1_wall_s": time.perf_counter() - t0,
+        "fig1_d4_om1e6_minimax": float(data["err_minimax"][0, 0]),
+        "fig1_d4_om1e6_matlab": float(data["err_matlab"][0, 0]),
+        "fig1_d12_om1e2_minimax": float(data["err_minimax"][-1, -1]),
+        "fig1_d12_om1e2_matlab": float(data["err_matlab"][-1, -1]),
     }
-    return data, metrics
+    return {"omegas": omegas, "degrees": degrees} | data, metrics
+
+
+def optimize_gaussian(H, ket, *, max_steps: int) -> tuple[vqs.GaussianSum, float]:
+    """Optimize one Gaussian state."""
+    state = vqs.GaussianSum.from_branches(jnp.ones(1), [ket])
+    result = minimizers.minimize_gaussian_sum(H, state, strategy="varpro", tol=1.0e-11, max_steps=max_steps)
+    return result.value, float(result.objective)
+
+
+def add_branches(
+    H, state: vqs.GaussianSum, rank: int, *, max_steps: int, polish_steps: int, seed: int, scale: float
+) -> tuple[vqs.GaussianSum, float]:
+    """Grow `state` to `rank` Gaussian states from random perturbations of its branches, then optimize all of them."""
+    grown = minimizers.minimize_gaussian_sum(
+        H, state, strategy="boutin_bauer", target_branches=rank, tol=1.0e-11, max_steps=max_steps, seed=seed, perturb_scale=scale
+    )
+    polished = minimizers.minimize_gaussian_sum(H, grown.value, strategy="varpro", tol=1.0e-11, max_steps=polish_steps)
+    return polished.value, min(float(grown.objective), float(polished.objective))
 
 
 def _fig2_point(n: int, U: float, i_n: int, i_u: int, cfg: BravyiGossetSuiteConfig) -> dict[str, float]:
     """Rank-1, rank-2 and rank-3 energies of one chain; exact diagonalization for ``n <= 10``."""
     t0 = time.perf_counter()
-    H_op = ir.critical_majorana_impurity_hamiltonian(n, U)
-    ket0 = ir.critical_majorana_free_hfb_ket(n)
-    g0 = vqs.GaussianSum.from_branches(jnp.array([1.0], dtype=jnp.float64), [ket0])
-    res1 = minimizers.minimize_gaussian_sum(H_op, g0, strategy="varpro", tol=1.0e-11, max_steps=cfg.max_steps_chi1)
-    energies = [float(res1.objective)]
-    state = res1.value
-    for rank, max_steps, polish_steps, seed in (
-        (2, cfg.max_steps_chi2, cfg.polish_steps[0], 11),
-        (3, cfg.max_steps_chi3, cfg.polish_steps[1], 29),
-    ):
-        grown = minimizers.minimize_gaussian_sum(
-            H_op,
-            state,
-            strategy="boutin_bauer",
-            target_branches=rank,
-            tol=1.0e-11,
-            max_steps=max_steps,
-            seed=seed + 100 * i_n + 7 * i_u,
-            perturb_scale=0.12 if U <= 2.0 else 0.25,
-        )
-        polished = minimizers.minimize_gaussian_sum(
-            H_op, grown.value, strategy="varpro", tol=1.0e-11, max_steps=polish_steps
-        )
-        # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
-        ceiling = energies[-1] if rank == 3 else np.inf
-        energies.append(min(float(grown.objective), float(polished.objective), ceiling))
-        state = polished.value
+    H = ir.critical_majorana_impurity_hamiltonian(n, U)
+    seed, scale = 100 * i_n + 7 * i_u, 0.12 if U <= 2.0 else 0.25
+    state, E_chi1 = optimize_gaussian(H, ir.critical_majorana_free_hfb_ket(n), max_steps=cfg.max_steps_chi1)
+    state, E_chi2 = add_branches(
+        H, state, 2, max_steps=cfg.max_steps_chi2, polish_steps=cfg.polish_steps[0], seed=11 + seed, scale=scale
+    )
+    _, E_chi3 = add_branches(
+        H, state, 3, max_steps=cfg.max_steps_chi3, polish_steps=cfg.polish_steps[1], seed=29 + seed, scale=scale
+    )
     exact = np.nan
     if n <= 10:
-        exact = float(fock.ground_state(fock.compile_operator(H_op, fock.FermionFock(n)))[0])
+        exact = float(fock.ground_state(fock.compile_operator(H, fock.FermionFock(n)))[0])
     return {
-        "E_chi1": energies[0],
-        "E_chi2": energies[1],
-        "E_chi3": energies[2],
+        "E_chi1": E_chi1,
+        "E_chi2": E_chi2,
+        # Rank 3 contains rank 2, so a worse rank-3 optimum is replaced by the rank-2 energy.
+        "E_chi3": min(E_chi2, E_chi3),
         "E_exact": exact,
         "wall_s": time.perf_counter() - t0,
     }
@@ -279,140 +259,112 @@ def compute_fig2_variational(
     return data, metrics
 
 
+def rank_errors(H, ket, E_exact: float, ranks: tuple[int, ...], *, max_steps: int, seed: int) -> np.ndarray:
+    """Energy above `E_exact` for 1 = ranks[0] < ranks[1] < ... Gaussian states, each optimum being the start of the next."""
+    state, energy = optimize_gaussian(H, ket, max_steps=max_steps)
+    energies = [energy]
+    for i, rank in enumerate(ranks[1:], start=1):
+        state, energy = add_branches(
+            H, state, rank, max_steps=max_steps, polish_steps=max_steps // 2, seed=seed + 17 * i + rank, scale=0.30
+        )
+        energies.append(energy)
+    return np.maximum(np.array(energies) - E_exact, 1.0e-16)
+
+
 def compute_fig3_bath_and_rank(cfg: BravyiGossetSuiteConfig) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     """Compute Theorem 2 covariance decay, BNO active-space compression, SIAM rank convergence & S(rho||rho_G)."""
     t0 = time.perf_counter()
 
-    # 1. Exact Majorana-chain n=10 covariance excitation spectrum (U = 1, 8, 64)
-    n_maj = 10
-    sp_maj = fock.FermionFock(n_maj)
-    maj_Us = np.array([1.0, 8.0, 64.0], dtype=np.float64)
+    def exact_ground_state(H, space, **options):
+        E, psi = fock.ground_state(fock.compile_operator(H, space))
+        return float(E), ng_obs.fock_non_gaussianity_diagnostics(psi, space, **options)
+
+    # 1. Majorana chain with n = 10: covariance spectrum
+    maj_Us = np.array([1.0, 8.0, 64.0])
+    space = fock.FermionFock(10)
     maj_spectra = []
     for U in maj_Us:
-        H_m = ir.critical_majorana_impurity_hamiltonian(n_maj, float(U))
-        _, psi_m = fock.ground_state(fock.compile_operator(H_m, sp_maj))
-        diag_m = ng_obs.fock_non_gaussianity_diagnostics(psi_m, sp_maj, compute_four_point=False)
-        maj_spectra.append(np.asarray(diag_m.majorana_excitation_spectrum))
-    maj_spectra_arr = np.stack(maj_spectra, axis=0)
+        _, exact = exact_ground_state(ir.critical_majorana_impurity_hamiltonian(10, U), space, compute_four_point=False)
+        maj_spectra.append(np.asarray(ng_obs.majorana_bath_excitation_spectrum(exact.Gamma_f)))
 
-    # 2. Exact L=6 spinful SIAM bath natural orbitals & active-space compression (U = 2, 4, 8)
-    L_siam = 6
-    n_occ = 3
-    sp_siam = fock.FermionFock(2 * L_siam, n_particles=(n_occ, n_occ))
-    siam_Us = np.array([2.0, 4.0, 8.0], dtype=np.float64)
+    # 2. Anderson chain with six sites at half filling: natural orbitals of the bath, energies with few of them.
+    #    The first two have nu = 1/2, so that at k = 0 rounding decides whether they are frozen filled or empty.
+    #    The others come in groups of four with equal sigma, of which k = 4 and 8 keep a part that depends on
+    #    the eigensolver.
+    L = 6
+    space = fock.FermionFock(2 * L, n_particles=(L // 2, L // 2))
+    siam_Us = np.array([2.0, 4.0, 8.0])
     k_active_grid = np.array([0, 2, 4, 6, 8, 10], dtype=np.int32)
-    siam_spectra = []
-    siam_comp_errs = np.zeros((len(siam_Us), len(k_active_grid)), dtype=np.float64)
-    siam_trunc_bounds = np.zeros((len(siam_Us), len(k_active_grid)), dtype=np.float64)
-    siam_exact_Es = np.zeros(len(siam_Us), dtype=np.float64)
+    siam_E, siam_spectra, siam_comp_errs, siam_trunc_bounds = [], [], [], []
+    for U in siam_Us:
+        h, W, H = ir.siam_chain_hamiltonian(L, U, V=0.6)
+        E, exact = exact_ground_state(H, space, compute_four_point=False)
+        orbitals = ng_obs.bath_natural_orbitals(exact.two_pt, impurity_indices=(0, L))
+        E_k = [ir.compressed_impurity_fock_energy(h, W, orbitals, k, n_particles=L) for k in k_active_grid.tolist()]
+        siam_E.append(E)
+        siam_spectra.append(np.asarray(orbitals.excitation_spectrum))
+        siam_comp_errs.append(np.maximum(np.array(E_k) - E, 1.0e-16))
+        siam_trunc_bounds.append([float(orbitals.truncation_bound(k)) for k in k_active_grid])
 
-    for iu, U in enumerate(siam_Us):
-        h_s, V_s, H_s = ir.siam_chain_hamiltonian(L_siam, float(U), V=0.6)
-        E_ex, psi_ex = fock.ground_state(fock.compile_operator(H_s, sp_siam))
-        siam_exact_Es[iu] = float(E_ex)
-        diag_s = ng_obs.fock_non_gaussianity_diagnostics(
-            psi_ex, sp_siam, impurity_indices=(0, L_siam), compute_four_point=False
+    # 3. Convergence with the number of Gaussian states
+    siam_rank_errs = []
+    for i, U in enumerate((4.0, 8.0)):
+        h, _, H = ir.siam_chain_hamiltonian(L, U, V=0.6)
+        filled = jnp.linalg.eigh(h[:L, :L])[1][:, : L // 2]
+        ket, E = vqs.SpinSlater(down=filled, up=filled), siam_E[siam_Us.tolist().index(U)]
+        siam_rank_errs.append(rank_errors(H, ket, E, cfg.siam_ranks, max_steps=120, seed=70 + 13 * i))
+        print(f"  [SIAM L=6 U={U:.0f}] rank errs: {[f'{e:.2e}' for e in siam_rank_errs[-1]]}", flush=True)
+    # Every number of branches has its own large programs. Together with those of the next scan, they
+    # would exceed the number of memory maps that Linux allows a process by default.
+    jax.clear_caches()
+    maj_ranks = (1, 2, 4, 8)
+    maj_rank_errs = []
+    for i, U in enumerate((8.0, 64.0)):
+        H = ir.critical_majorana_impurity_hamiltonian(8, U)
+        E = float(fock.ground_state(fock.compile_operator(H, fock.FermionFock(8)))[0])
+        maj_rank_errs.append(
+            rank_errors(H, ir.critical_majorana_free_hfb_ket(8), E, maj_ranks, max_steps=140, seed=90 + 13 * i)
         )
-        bno = ng_obs.bath_natural_orbitals(diag_s.two_pt, impurity_indices=(0, L_siam), tol=1.0e-12)
-        exc_desc = np.asarray(bno.excitation_spectrum)
-        siam_spectra.append(exc_desc)
-        for ik, k_act in enumerate(k_active_grid):
-            E_k = float(ir.compressed_impurity_fock_energy(h_s, V_s, bno, int(k_act), n_particles_total=2 * n_occ))
-            siam_comp_errs[iu, ik] = max(E_k - float(E_ex), 1.0e-16)
-            tail = exc_desc[int(k_act):]
-            siam_trunc_bounds[iu, ik] = float(np.sum(np.sqrt(np.maximum(tail, 0.0))))
-    siam_spectra_arr = np.stack(siam_spectra, axis=0)
+        print(f"  [Majorana n=8 U={U:.0f}] rank errs: {[f'{e:.2e}' for e in maj_rank_errs[-1]]}", flush=True)
 
-    # 3. GaussianSum rank convergence M = 1..16 vs exact Fock on L=6 SIAM (U=4, U=8) and n=8 Majorana (U=8, U=64)
-    siam_ranks = np.array(cfg.siam_ranks, dtype=np.int32)
-    siam_rank_errs = np.zeros((2, len(siam_ranks)), dtype=np.float64)
-    for idx_u, U_val in enumerate([4.0, 8.0]):
-        bench = ir.bravyi_gosset_impurity_benchmark(
-            2 * L_siam,
-            U_val,
-            ranks=cfg.siam_ranks,
-            model="siam",
-            V_hyb=0.6,
-            max_steps=120,
-            tol=1.0e-11,
-            perturb_scale=0.30,
-            seed=70 + 13 * idx_u,
-            compute_exact_fock=True,
-        )
-        assert bench.aux["exact_energy"] is not None
-        siam_rank_errs[idx_u] = np.maximum(np.asarray(bench.aux["rank_energies"]) - bench.aux["exact_energy"], 1.0e-16)
-        print(f"  [SIAM L=6 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in siam_rank_errs[idx_u]]}")
-
-    maj_ranks = np.array([1, 2, 4, 8], dtype=np.int32)
-    maj_rank_errs = np.zeros((2, len(maj_ranks)), dtype=np.float64)
-    for idx_u, U_val in enumerate([8.0, 64.0]):
-        bench_m = ir.bravyi_gosset_impurity_benchmark(
-            8,
-            U_val,
-            ranks=(1, 2, 4, 8),
-            model="majorana",
-            max_steps=140,
-            tol=1.0e-11,
-            perturb_scale=0.30,
-            seed=90 + 13 * idx_u,
-            compute_exact_fock=True,
-        )
-        assert bench_m.aux["exact_energy"] is not None
-        maj_rank_errs[idx_u] = np.maximum(np.asarray(bench_m.aux["rank_energies"]) - bench_m.aux["exact_energy"], 1.0e-16)
-        print(f"  [Majorana n=8 U={U_val:.0f}] rank errs: {[f'{e:.2e}' for e in maj_rank_errs[idx_u]]}")
-
-    # 4. Non-Gaussianity diagnostics S(rho || rho_G) & normalized 4-pt cumulant vs U on n=6 Majorana & L=4 SIAM
-    U_ng_grid = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0], dtype=np.float64)
-    sp_m6 = fock.FermionFock(6)
-    sp_s4 = fock.FermionFock(8, n_particles=(2, 2))
-    srel_maj = np.zeros_like(U_ng_grid)
-    gnorm_maj = np.zeros_like(U_ng_grid)
-    srel_siam = np.zeros_like(U_ng_grid)
-    gnorm_siam = np.zeros_like(U_ng_grid)
+    # 4. Relative entropy to the Gaussian states and norm of the connected four-point function against U
+    U_ng_grid = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0])
+    curves = {name: np.zeros_like(U_ng_grid) for name in ("srel_maj", "gnorm_maj", "srel_siam", "gnorm_siam")}
+    spaces = {"maj": fock.FermionFock(6), "siam": fock.FermionFock(8, n_particles=(2, 2))}
     for iu, U in enumerate(U_ng_grid):
-        _, psi_m6 = fock.ground_state(fock.compile_operator(ir.critical_majorana_impurity_hamiltonian(6, float(U)), sp_m6))
-        dm6 = ng_obs.fock_non_gaussianity_diagnostics(psi_m6, sp_m6, compute_four_point=True)
-        srel_maj[iu] = float(dm6.relative_entropy)
-        assert dm6.cumulant is not None
-        gnorm_maj[iu] = float(dm6.cumulant.normalized_norm)
+        for model, H in (
+            ("maj", ir.critical_majorana_impurity_hamiltonian(6, U)),
+            ("siam", ir.siam_chain_hamiltonian(4, U, V=0.6)[2]),
+        ):
+            _, exact = exact_ground_state(H, spaces[model])
+            curves[f"srel_{model}"][iu] = exact.relative_entropy
+            curves[f"gnorm_{model}"][iu] = jnp.linalg.norm(exact.cumulant) / jnp.linalg.norm(exact.four_pt)
 
-        _, _, H_s4 = ir.siam_chain_hamiltonian(4, float(U), V=0.6)
-        _, psi_s4 = fock.ground_state(fock.compile_operator(H_s4, sp_s4))
-        ds4 = ng_obs.fock_non_gaussianity_diagnostics(psi_s4, sp_s4, impurity_indices=(0, 4), compute_four_point=True)
-        srel_siam[iu] = float(ds4.relative_entropy)
-        assert ds4.cumulant is not None
-        gnorm_siam[iu] = float(ds4.cumulant.normalized_norm)
-
-    wall = time.perf_counter() - t0
     data = {
         "maj_Us": maj_Us,
-        "maj_spectra": maj_spectra_arr,
+        "maj_spectra": np.stack(maj_spectra),
         "siam_Us": siam_Us,
-        "siam_spectra": siam_spectra_arr,
+        "siam_spectra": np.stack(siam_spectra),
         "k_active_grid": k_active_grid,
-        "siam_comp_errs": siam_comp_errs,
-        "siam_trunc_bounds": siam_trunc_bounds,
-        "siam_ranks": siam_ranks,
-        "siam_rank_errs": siam_rank_errs,
-        "maj_ranks": maj_ranks,
-        "maj_rank_errs": maj_rank_errs,
+        "siam_comp_errs": np.stack(siam_comp_errs),
+        "siam_trunc_bounds": np.array(siam_trunc_bounds),
+        "siam_ranks": np.array(cfg.siam_ranks, dtype=np.int32),
+        "siam_rank_errs": np.stack(siam_rank_errs),
+        "maj_ranks": np.array(maj_ranks, dtype=np.int32),
+        "maj_rank_errs": np.stack(maj_rank_errs),
         "U_ng_grid": U_ng_grid,
-        "srel_maj": srel_maj,
-        "gnorm_maj": gnorm_maj,
-        "srel_siam": srel_siam,
-        "gnorm_siam": gnorm_siam,
-    }
+    } | curves
     metrics = {
-        "fig3_wall_s": wall,
-        "fig3_siam_U4_k6_comp_err": float(siam_comp_errs[1, 3]),
-        "fig3_siam_U4_k10_comp_err": float(siam_comp_errs[1, -1]),
-        "fig3_siam_U4_M16_err": float(siam_rank_errs[0, -1]),
-        "fig3_siam_U8_M16_err": float(siam_rank_errs[1, -1]),
-        "fig3_maj_n8_U64_M8_err": float(maj_rank_errs[1, -1]),
-        "fig3_srel_maj_U0": float(srel_maj[0]),
-        "fig3_srel_maj_U64": float(srel_maj[-1]),
-        "fig3_srel_siam_U0": float(srel_siam[0]),
-        "fig3_srel_siam_U64": float(srel_siam[-1]),
+        "fig3_wall_s": time.perf_counter() - t0,
+        "fig3_siam_U4_k6_comp_err": float(data["siam_comp_errs"][1, 3]),
+        "fig3_siam_U4_k10_comp_err": float(data["siam_comp_errs"][1, -1]),
+        "fig3_siam_U4_M16_err": float(data["siam_rank_errs"][0, -1]),
+        "fig3_siam_U8_M16_err": float(data["siam_rank_errs"][1, -1]),
+        "fig3_maj_n8_U64_M8_err": float(data["maj_rank_errs"][1, -1]),
+        "fig3_srel_maj_U0": float(curves["srel_maj"][0]),
+        "fig3_srel_maj_U64": float(curves["srel_maj"][-1]),
+        "fig3_srel_siam_U0": float(curves["srel_siam"][0]),
+        "fig3_srel_siam_U64": float(curves["srel_siam"][-1]),
     }
     return data, metrics
 

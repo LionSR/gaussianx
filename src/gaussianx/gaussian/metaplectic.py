@@ -91,9 +91,15 @@ def _majorana_generator_from_bdg(H_bdg: Array) -> Array:
 
 
 def complement_sites(n_modes: int, sites: tuple[int, ...] | list[int] | Array) -> tuple[int, ...]:
-    r"""Return sorted complementary 0-based mode indices in $\{0, \dots, n_{\mathrm{modes}} - 1\}$."""
+    r"""Return sorted complementary 0-based mode indices in $\{0, \dots, n_{\mathrm{modes}} - 1\}$.
+
+    Raises `ValueError` if an entry of `sites` is repeated or outside of this range.
+    """
     chosen = {int(i) for i in sites}
-    return tuple(i for i in range(n_modes) if i not in chosen)
+    others = tuple(i for i in range(n_modes) if i not in chosen)
+    if len(sites) + len(others) != n_modes:
+        raise ValueError(f"sites must be distinct and in range({n_modes}), got {sites}.")
+    return others
 
 
 def restrict_covariance(Gamma: Array, sites: tuple[int, ...] | list[int] | Array) -> Array:

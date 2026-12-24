@@ -22,6 +22,7 @@ python benchmarks/dephasing_wire/reproduce_2004_07797.py --plot-only
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -33,6 +34,7 @@ import jax.numpy as jnp
 import matplotlib
 import numpy as np
 import qutip
+from scipy.special import expit
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -40,6 +42,7 @@ import matplotlib.pyplot as plt
 import gaussianx as ng
 from gaussianx import plotting
 from gaussianx.experiment import Config, Resources, Run, cache_or_run, read_arrays, run_cli, write_arrays, write_rows, peak_rss_bytes
+from gaussianx.gaussian import fermions
 from gaussianx.models import dephasing_wire as dw
 from gaussianx.observable.non_gaussianity import fock_non_gaussianity_diagnostics
 
@@ -49,7 +52,9 @@ WEB_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "dolgirev_2020_de
 
 
 STAGES = ("fig2", "fig3", "fig5", "figS3", "ext")
+K_F = math.pi / 4.0  # Fermi momentum of the initial state in all figures of the paper
 V_MAX = 2.0  # maximum group velocity 2J at J = 1
+L_WINDOW = 5  # the number statistics count the sites |x| <= 5
 
 # Dimension names of the saved arrays, per stage; arrays not listed are scalars. The `fig3` arrays
 # of each ring size have their own grid of rates and are named in `_stage_dims`.
@@ -110,105 +115,81 @@ class DephasingSuiteConfig(Config):
 # ---------------------------------------------------------------------------
 
 
+def ring_density(N: int, gamma: float, dt: float, n_steps: int, stride: int) -> tuple[np.ndarray, np.ndarray]:
+    """Times and densities on a ring of `N` sites, from the Fermi sea on, by RK4 for the two-point function."""
+    wire = dw.DephasingWireParams.local_dephasing_chain(N, gamma=gamma)
+    times, n, _ = dw.evolve(wire, dw.fermi_sea(N, k_F=K_F), dt, n_steps, stride=stride)
+    return np.asarray(times), np.asarray(n)
+
+
 def compute_fig2_lindblad(n_relax: int) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     """Compute Fig. 2 (Lindblad.pdf): ballistic front, NESS profile, weak/strong t^-2 & Zeno trapping."""
     t0 = time.perf_counter()
-    k_F = math.pi / 4.0
 
     # (a) Ballistic density front at t = 2, 10, 25, 50 for gamma = 1, N = 300
-    N_a = 300
-    C0_a = dw.fermi_sea_initial_C(N_a, k_F=k_F, periodic=True)
-    ts_a, diag_a, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_two_point(N_a, 1.0, C, 0.05, 1000, stride=20)
-    )(C0_a)
-    jax.block_until_ready(diag_a)
-    ts_a_np = np.asarray(ts_a)
-    diag_a_np = np.asarray(diag_a)
+    ts_a, n_a = ring_density(300, 1.0, 0.05, 1000, stride=20)
     snap_ts = np.array([2.0, 10.0, 25.0, 50.0])
-    snap_idx = [int(np.argmin(np.abs(ts_a_np - t_val))) for t_val in snap_ts]
-    snaps = diag_a_np[snap_idx, :121]
+    snaps = n_a[[int(np.argmin(np.abs(ts_a - t))) for t in snap_ts], :121]
 
-    # Inset of (a): analytical NESS profile Eq. (S19) for x in [40, 200]
-    xs_inset = np.arange(40, 201, dtype=np.float64)
-    ness_prof = np.asarray(dw.local_dephasing_ness_density_profile(jnp.asarray(xs_inset), gamma=1.0, k_F=k_F))
+    # Inset of (a): steady state of the infinite chain, Eq. (S19), for x in [40, 200]
+    xs_inset = np.arange(40, 201)
+    ness_prof = np.asarray(dw.steady_density(xs_inset, 1.0, k_F=K_F))
 
     # (b) Regime I (gamma = 1) and (c) Regime II (gamma = 15) up to t = 200, the published time axis.
     # The paper does not state the ring size. The ring must exceed 400 sites to keep the revival out,
     # and the late-time offset of n_0 from the infinite-chain value falls as 1 / N^2.
-    # RK4 on the periodic chain has no splitting shift in n_0^\infty at large gamma.
-    N_bc = int(n_relax)
-    C0_bc = dw.fermi_sea_initial_C(N_bc, k_F=k_F, periodic=True)
-    ts_bc, d_g1, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_two_point(N_bc, 1.0, C, 0.05, 4000, stride=4)
-    )(C0_bc)
-    _, d_g15, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_two_point(N_bc, 15.0, C, 0.025, 8000, stride=8)
-    )(C0_bc)
-    jax.block_until_ready(d_g15)
-    n0_g1 = d_g1[:, 0]
-    n0_g15 = d_g15[:, 0]
-    n0_inf_1 = float(dw.local_dephasing_ness_density_origin(1.0, k_F=k_F))
-    n0_inf_15 = float(dw.local_dephasing_ness_density_origin(15.0, k_F=k_F))
+    # RK4 on the ring has no splitting shift in n_0^\infty at large gamma.
+    ts_bc, n_g1 = ring_density(n_relax, 1.0, 0.05, 4000, stride=4)
+    _, n_g15 = ring_density(n_relax, 15.0, 0.025, 8000, stride=8)
+    n0_g1, n0_g15 = n_g1[:, 0], n_g15[:, 0]
+    n0_inf_1, n0_inf_15 = np.asarray(dw.steady_density(0, np.array([1.0, 15.0]), k_F=K_F))
 
     # Inset of (c): short-time exponential Zeno decay for gamma = 15, 30, 45 on N = 160, t in [0, 25]
-    N_z = 160
-    C0_z = dw.fermi_sea_initial_C(N_z, k_F=k_F, periodic=True)
-    evolve_z = jax.jit(
-        lambda g, C: dw.evolve_local_dephasing_chain_two_point(N_z, g, C, 0.02, 1250, stride=10)
-    )
     zeno_gammas = np.array([15.0, 30.0, 45.0])
-    zeno_n0 = []
-    zeno_n0_inf = []
-    for g in zeno_gammas:
-        ts_z, d_z, _ = evolve_z(float(g), C0_z)
-        zeno_n0.append(np.asarray(d_z[:, 0]))
-        zeno_n0_inf.append(float(dw.local_dephasing_ness_density_origin(float(g), k_F=k_F)))
-    ts_z_np = np.asarray(ts_z)
+    zeno_runs = [ring_density(160, gamma, 0.02, 1250, stride=10) for gamma in zeno_gammas]
+    ts_z = zeno_runs[0][0]
+    zeno_n0 = np.stack([n[:, 0] for _, n in zeno_runs])
+    zeno_n0_inf = np.asarray(dw.steady_density(0, zeno_gammas, k_F=K_F))
 
-    # Fit late-time power-law exponent on gamma=1 over t in [20, 140]
-    ts_bc_np = np.asarray(ts_bc)
-    n0_g1_np = np.asarray(n0_g1)
-    n0_g15_np = np.asarray(n0_g15)
-    dn1 = n0_g1_np - n0_inf_1
-    mask_fit = (ts_bc_np >= 20.0) & (ts_bc_np <= 140.0) & (dn1 > 0)
-    slope_I = float(np.polyfit(np.log(ts_bc_np[mask_fit]), np.log(dn1[mask_fit]), 1)[0])
-
-    # Fit short-time exponential rates lambda_2 for gamma = 15, 30, 45 over t in [6, 16]
+    # Late-time power law for gamma = 1 over t in [20, 140], and exponential rates over t in [6, 16]
+    dn = n0_g1 - n0_inf_1
+    fit = (ts_bc >= 20.0) & (ts_bc <= 140.0) & (dn > 0)
+    slope_I = np.polyfit(np.log(ts_bc[fit]), np.log(dn[fit]), 1)[0]
     zeno_rates = []
-    for k_i in range(len(zeno_gammas)):
-        dn_z = zeno_n0[k_i] - zeno_n0_inf[k_i]
-        m_z = (ts_z_np >= 6.0) & (ts_z_np <= 16.0) & (dn_z > 0)
-        zeno_rates.append(float(-np.polyfit(ts_z_np[m_z], np.log(dn_z[m_z]), 1)[0]))
+    for dn in zeno_n0 - zeno_n0_inf[:, None]:
+        fit = (ts_z >= 6.0) & (ts_z <= 16.0) & (dn > 0)
+        zeno_rates.append(-np.polyfit(ts_z[fit], np.log(dn[fit]), 1)[0])
 
-    wall = time.perf_counter() - t0
     data = {
-        "n_relax": np.asarray(N_bc),
+        "n_relax": np.asarray(n_relax),
         "snap_ts": snap_ts,
         "snaps_nx": snaps,
-        "xs_inset": xs_inset,
+        "xs_inset": xs_inset.astype(float),
         "ness_prof": ness_prof,
-        "ts_bc": ts_bc_np,
-        "n0_g1": n0_g1_np,
-        "n0_g15": n0_g15_np,
-        "n0_inf_1": np.asarray(n0_inf_1),
-        "n0_inf_15": np.asarray(n0_inf_15),
-        "ts_z": ts_z_np,
+        "ts_bc": ts_bc,
+        "n0_g1": n0_g1,
+        "n0_g15": n0_g15,
+        "n0_inf_1": n0_inf_1,
+        "n0_inf_15": n0_inf_15,
+        "ts_z": ts_z,
         "zeno_gammas": zeno_gammas,
-        "zeno_n0": np.stack(zeno_n0, axis=0),
-        "zeno_n0_inf": np.asarray(zeno_n0_inf),
+        "zeno_n0": zeno_n0,
+        "zeno_n0_inf": zeno_n0_inf,
     }
     metrics = {
-        "fig2_wall_s": wall,
-        "fig2_power_law_slope_I": slope_I,
-        "fig2_n_relax": float(N_bc),
-        "fig2_g15_offset_t150_t190": float(np.mean((n0_g15_np - n0_inf_15)[(ts_bc_np >= 150.0) & (ts_bc_np <= 190.0)])),
-        "fig2_n0_inf_g1": n0_inf_1,
-        "fig2_n0_inf_g15": n0_inf_15,
-        "fig2_zeno_rate_g15": zeno_rates[0],
-        "fig2_zeno_rate_g30": zeno_rates[1],
-        "fig2_zeno_rate_g45": zeno_rates[2],
-    }
+        "fig2_wall_s": time.perf_counter() - t0,
+        "fig2_power_law_slope_I": float(slope_I),
+        "fig2_n_relax": float(n_relax),
+        "fig2_g15_offset_t150_t190": float(np.mean((n0_g15 - n0_inf_15)[(ts_bc >= 150.0) & (ts_bc <= 190.0)])),
+        "fig2_n0_inf_g1": float(n0_inf_1),
+        "fig2_n0_inf_g15": float(n0_inf_15),
+    } | {f"fig2_zeno_rate_g{gamma:.0f}": float(rate) for gamma, rate in zip(zeno_gammas, zeno_rates)}
     return data, metrics
+
+
+def local_dos(omega, gamma: float) -> np.ndarray:
+    """Local density of states at the dephased site for zero chemical potential, Eq. (S12)."""
+    return -np.asarray(dw.local_dephasing_retarded_greens(omega, gamma).imag) / math.pi
 
 
 def compute_fig3_ness(sizes: tuple[int, ...]) -> tuple[dict[str, np.ndarray], dict[str, float]]:
@@ -218,7 +199,6 @@ def compute_fig3_ness(sizes: tuple[int, ...]) -> tuple[dict[str, np.ndarray], di
     evaluation time sets the scale of f. Both t = N / 2 v_m and t = N / v_m are stored.
     """
     t0 = time.perf_counter()
-    k_F = math.pi / 4.0
     gammas = np.array(
         [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0, 27.0, 30.0, 33.0, 36.0, 39.0, 42.0],
         dtype=np.float64,
@@ -229,151 +209,125 @@ def compute_fig3_ness(sizes: tuple[int, ...]) -> tuple[dict[str, np.ndarray], di
     n_samples = 10  # t / t_end = 0, 0.1, ..., 1 with t_end = N / v_m
     i_half, i_plateau, i_full = n_samples // 2, 4 * n_samples // 5, n_samples
 
-    def _run_N(N_val: int, g_grid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        n_steps = n_samples * int(round(N_val / V_MAX / dt / n_samples))
-        sweep = jax.jit(
-            jax.vmap(
-                lambda g: dw.evolve_local_dephasing_momentum_strang(
-                    N_val, g, dt, n_steps, k_F=k_F, stride=n_steps // n_samples
-                )
-            )
-        )
-        _, n0_j, ks_j, nk_j = sweep(jnp.asarray(g_grid))
-        nk = np.asarray(nk_j)  # (gamma, sample, k)
-        pocket = nk[0, 0] > 0.5
-        f_t = 1.0 - nk[:, :, pocket].sum(axis=-1) / nk[0, 0, pocket].sum()
-        # The density at the origin is read on the plateau, before the revival returns at t = N / v_m.
-        return f_t, np.asarray(n0_j)[:, i_plateau], np.asarray(ks_j)[0], nk
-
     data: dict[str, np.ndarray] = {"gammas": gammas, "sizes": np.asarray(sizes)}
-    for N_val in sizes:
-        grid = gammas_large if N_val >= 1000 else gammas
-        f_t, n0, ks, nk = _run_N(N_val, grid)
+    for N in sizes:
+        grid = gammas_large if N >= 1000 else gammas
+        stride = round(N / V_MAX / dt / n_samples)
+        _, n0, ks, nk = jax.vmap(
+            lambda gamma: dw.evolve_local_dephasing_momentum_strang(N, gamma, dt, n_samples * stride, k_F=K_F, stride=stride)
+        )(jnp.asarray(grid))
+        nk = np.asarray(nk)  # (gamma, sample, k)
+        pocket = nk[0, 0] > 0.5
+        f = 1.0 - nk[:, :, pocket].sum(axis=-1) / nk[0, 0, pocket].sum()
         data |= {
-            f"g_{N_val}": grid,
-            f"f_half_{N_val}": f_t[:, i_half],
-            f"f_full_{N_val}": f_t[:, i_full],
-            f"n0_{N_val}": n0,
+            f"g_{N}": grid,
+            f"f_half_{N}": f[:, i_half],
+            f"f_full_{N}": f[:, i_full],
+            # The density at the origin is read on the plateau, before the revival returns at t = N / v_m.
+            f"n0_{N}": np.asarray(n0)[:, i_plateau],
         }
-        if N_val == sizes[0]:
-            i_g1 = int(np.argmin(np.abs(grid - 1.0)))
+        if N == sizes[0]:
+            n_t = nk[int(np.argmin(np.abs(grid - 1.0)))]
             data |= {
-                "ks_inset": ks,
-                "nk0_inset": nk[i_g1, 0],
-                "nk_half_inset": nk[i_g1, i_half],
-                "nk_full_inset": nk[i_g1, i_full],
+                "ks_inset": np.asarray(ks)[0],
+                "nk0_inset": n_t[0],
+                "nk_half_inset": n_t[i_half],
+                "nk_full_inset": n_t[i_full],
             }
     N_ref = sizes[min(1, len(sizes) - 1)]
 
-    # Analytical n0_inf(gamma) curve
     g_dense = np.linspace(0.0, 42.0, 200)
-    n0_an_dense = np.asarray(dw.local_dephasing_ness_density_origin(jnp.asarray(g_dense), k_F=k_F))
-
-    # Local DOS nu_0(omega) at mu=0 (band edges +-2J, matching Fig. 3c)
     omegas = np.linspace(-5.0, 5.0, 1200)
-    dos_g0 = np.asarray(dw.local_dephasing_local_dos(jnp.asarray(omegas), 0.0, J=1.0, mu=0.0))
-    dos_g1 = np.asarray(dw.local_dephasing_local_dos(jnp.asarray(omegas), 1.0, J=1.0, mu=0.0))
-
-    wall = time.perf_counter() - t0
     data |= {
         "n0_ref_size": np.asarray(N_ref),
         "g_dense": g_dense,
-        "n0_an_dense": n0_an_dense,
+        "n0_an_dense": np.asarray(dw.steady_density(0, g_dense, k_F=K_F)),
         "omegas": omegas,
-        "dos_g0": dos_g0,
-        "dos_g1": dos_g1,
+        "dos_g0": local_dos(omegas, 0.0),
+        "dos_g1": local_dos(omegas, 1.0),
     }
-    n0_an_ref = np.asarray(dw.local_dephasing_ness_density_origin(jnp.asarray(data[f"g_{N_ref}"]), k_F=k_F))
+    n0_an_ref = np.asarray(dw.steady_density(0, data[f"g_{N_ref}"], k_F=K_F))
     metrics = {
-        "fig3_wall_s": wall,
+        "fig3_wall_s": time.perf_counter() - t0,
         "fig3_n0_qme_vs_analytic_max_err": float(np.max(np.abs(data[f"n0_{N_ref}"] - n0_an_ref))),
-        "fig3_dos_g1_at_0": float(dw.local_dephasing_local_dos(0.0, 1.0, J=1.0, mu=0.0)),
+        "fig3_dos_g1_at_0": float(local_dos(0.0, 1.0)),
     }
-    for N_val in sizes:
-        grid = data[f"g_{N_val}"]
+    for N in sizes:
         for label in ("half", "full"):
-            f = data[f"f_{label}_{N_val}"]
+            f = data[f"f_{label}_{N}"]
             metrics |= {
-                f"fig3_f_{label}_{N_val}_peak": float(f.max()),
-                f"fig3_f_{label}_{N_val}_peak_gamma": float(grid[int(np.argmax(f))]),
-                f"fig3_f_{label}_{N_val}_g42": float(f[-1]),
+                f"fig3_f_{label}_{N}_peak": float(f.max()),
+                f"fig3_f_{label}_{N}_peak_gamma": float(data[f"g_{N}"][int(np.argmax(f))]),
+                f"fig3_f_{label}_{N}_g42": float(f[-1]),
             }
     return data, metrics
+
+
+def number_statistics(C, D) -> dict[str, np.ndarray]:
+    r"""Fluctuations of the particle numbers $N_L$ and $N_R$ on the two sides of the dephased site.
+
+    `C` and `D` are the two-point function and the density covariance on the sites $|x| \le$ `L_WINDOW`, with
+    any batch axes. Returns `lr`, the covariance $\Delta_{\mathrm{LR}}$ of $N_L$ and $N_R$; `lr_gauss`, its value
+    in the Gaussian state with the same `C`; `diff`, the second moment $\Delta = \langle(N_L - N_R)^2\rangle$; and
+    `excess`, the part of `D` that Wick's theorem does not give.
+    """
+    side = np.sign(np.arange(-L_WINDOW, L_WINDOW + 1))
+    left, right = (side < 0).astype(float), (side > 0).astype(float)
+    n, D_gauss = fermions.density_correlations(fermions.normal_covariance(jnp.asarray(C)))
+    statistics = {
+        "lr": D @ right @ left,
+        "lr_gauss": D_gauss @ right @ left,
+        "diff": D @ (left - right) @ (left - right) + (n @ (left - right)) ** 2,
+        "excess": D - D_gauss,
+    }
+    return {name: np.asarray(value) for name, value in statistics.items()}
+
+
+def equilibrium_number_variance(T_grid: np.ndarray, N: int) -> np.ndarray:
+    r"""Second moment $\Delta$ of `number_statistics` on a ring of `N` sites in thermal equilibrium."""
+    k = 2.0 * np.pi * np.arange(N) / N
+    xi = 2.0 * (math.cos(K_F) - np.cos(k))
+    # At T = 0, the two levels at the chemical potential of a ring with N / 8 integer are empty.
+    filling = np.stack([expit(-xi / T) if T > 0 else xi < -1.0e-12 for T in T_grid]).astype(float)
+    waves = np.exp(1j * np.outer(k, np.arange(-L_WINDOW, L_WINDOW + 1))) / math.sqrt(N)
+    C = np.einsum("tk,ki,kj->tij", filling, waves.conj(), waves)
+    D = fermions.density_correlations(fermions.normal_covariance(jnp.asarray(C)))[1]
+    return number_statistics(C, D)["diff"]
 
 
 def compute_fig5_sse(n_sse_traj: int, n_sse_sweep_traj: int) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     """Compute Fig. 5 (SSE_new.pdf): SSE trajectories, relative non-Gaussianity, and NESS Zeno crossover."""
     t0 = time.perf_counter()
-    k_F = math.pi / 4.0
 
-    # (a, b) N = 200, gamma = 1, t in [0, 60]
-    dt_ab = 0.05
-    n_steps_ab = int(round(60.0 / dt_ab))
-    sse_ab = dw.evolve_local_dephasing_sse(
-        200,
-        gamma=1.0,
-        dt=dt_ab,
-        n_steps=n_steps_ab,
-        n_traj=n_sse_traj,
-        k_F=k_F,
-        l_window=5,
-        stride=4,
-        chunk_size=256,
-        n_store_trajs=3,
-        seed=42,
+    # (a, b) N = 200, gamma = 1, t in [0, 60]; (a) shows deviations of single trajectories from the master equation
+    times_ab, C, D, n0 = dw.evolve_local_dephasing_sse(
+        200, 1.0, 0.05, 1200, n_sse_traj, k_F=K_F, l_window=L_WINDOW, stride=4, chunk_size=256, n_store_trajs=3, seed=42
     )
-    # Exact QME n0(t) for subtracting from trajectories in panel (a)
-    C0_200 = dw.fermi_sea_initial_C(200, k_F=k_F, periodic=True)
-    _, d_qme_200, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_two_point(200, 1.0, C, dt_ab, n_steps_ab, stride=4)
-    )(C0_200)
-    n0_qme_200 = np.asarray(d_qme_200[:, 0])
+    n0_trajs_diff = np.asarray(n0) - ring_density(200, 1.0, 0.05, 1200, stride=4)[1][:, 0]
+    ab = number_statistics(C, D)
+    correlated = np.abs(ab["lr"]) > 1.0e-12
+    rel_ng_t = np.divide(ab["lr"] - ab["lr_gauss"], ab["lr"], out=np.zeros_like(ab["lr"]), where=correlated)
 
-    # (c, d) Sweep gamma in [0.25, 5.0] at N = 160, time-averaged over t in [25, 60]
+    # (c, d) Sweep gamma in [0.25, 5.0] at N = 160, averaged over t in [25, 60]
     gammas_cd = np.array([0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0], dtype=np.float64)
-    delta_lr_ness = np.zeros_like(gammas_cd)
-    delta_lr_se = np.zeros_like(gammas_cd)
-    delta_diff_ness = np.zeros_like(gammas_cd)
-    delta_diff_se = np.zeros_like(gammas_cd)
-    for idx, g in enumerate(gammas_cd):
-        # One time step for the whole sweep, so the SSE kernel compiles once.
-        dt_g = 0.025
-        n_st = int(round(60.0 / dt_g))
-        stride_g = max(1, int(round(0.5 / dt_g)))
-        res_g = dw.evolve_local_dephasing_sse(
-            160,
-            gamma=float(g),
-            dt=dt_g,
-            n_steps=n_st,
-            n_traj=n_sse_sweep_traj,
-            k_F=k_F,
-            l_window=5,
-            stride=stride_g,
-            chunk_size=256,
-            n_store_trajs=0,
-            seed=100 + idx,
+    late = []
+    for i, gamma in enumerate(gammas_cd):
+        times, C, D, _ = dw.evolve_local_dephasing_sse(
+            160, gamma, 0.025, 2400, n_sse_sweep_traj, k_F=K_F, l_window=L_WINDOW, stride=20, chunk_size=256, seed=100 + i
         )
-        t_g = np.asarray(res_g.times)
-        m_t = t_g >= 25.0
-        dlr = np.asarray(res_g.delta_lr_mean)[m_t]
-        ddf = np.asarray(res_g.delta_diff_mean)[m_t]
-        delta_lr_ness[idx] = float(np.mean(dlr))
-        delta_lr_se[idx] = float(np.std(dlr) / math.sqrt(max(len(dlr), 1)))
-        delta_diff_ness[idx] = float(np.mean(ddf))
-        delta_diff_se[idx] = float(np.std(ddf) / math.sqrt(max(len(ddf), 1)))
+        cd = number_statistics(C, D)
+        late.append([cd[name][np.asarray(times) >= 25.0] for name in ("lr", "diff")])
+    late = np.array(late)  # (gamma, statistic, time)
+    delta_lr_ness, delta_diff_ness = late.mean(axis=-1).T
+    delta_lr_se, delta_diff_se = late.std(axis=-1).T / math.sqrt(late.shape[-1])
 
-    # Inset of (d): equilibrium thermal Delta(T) over T in [0, 0.8]
+    # Inset of (d): thermal equilibrium
     T_grid = np.linspace(0.0, 0.8, 60)
-    delta_eq_T = dw.equilibrium_number_variance(T_grid, n_sites=200, k_F=k_F, l_win=5)
+    delta_eq_T = equilibrium_number_variance(T_grid, 200)
 
-    dlr_t = np.asarray(sse_ab.delta_lr_mean)
-    dlr_gs_t = np.asarray(sse_ab.delta_lr_gauss)
-    rel_ng_t = np.where(np.abs(dlr_t) > 1.0e-12, (dlr_t - dlr_gs_t) / dlr_t, 0.0)
-
-    wall = time.perf_counter() - t0
     data = {
-        "times_ab": np.asarray(sse_ab.times),
-        "n0_trajs_diff": np.asarray(sse_ab.n0_sample_trajs) - n0_qme_200[None, :],
+        "times_ab": np.asarray(times_ab),
+        "n0_trajs_diff": n0_trajs_diff,
         "rel_ng_t": rel_ng_t,
         "gammas_cd": gammas_cd,
         "delta_lr_ness": delta_lr_ness,
@@ -384,7 +338,7 @@ def compute_fig5_sse(n_sse_traj: int, n_sse_sweep_traj: int) -> tuple[dict[str, 
         "delta_eq_T": delta_eq_T,
     }
     metrics = {
-        "fig5_wall_s": wall,
+        "fig5_wall_s": time.perf_counter() - t0,
         "fig5_rel_ng_peak": float(np.max(rel_ng_t)),
         "fig5_rel_ng_late": float(np.mean(rel_ng_t[-20:])),
         "fig5_delta_lr_min": float(np.min(delta_lr_ness)),
@@ -399,74 +353,50 @@ def compute_fig5_sse(n_sse_traj: int, n_sse_sweep_traj: int) -> tuple[dict[str, 
 def compute_figS3_ngmap(n_sse_max: int) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     """Compute Fig. S3 (NGmap.pdf): SSE vs QME, exact 4-point cumulant norm & spatial map on N=20."""
     t0 = time.perf_counter()
-    N = 20
-    k_F = math.pi / 4.0
-    gamma = 1.0
-    l_win = 5
-    C0 = dw.fermi_sea_initial_C(N, k_F=k_F, periodic=True)
+    N, gamma, dt = 20, 1.0, 0.025
 
-    # Exact deterministic 2-point QME and 4-point cumulant hierarchy up to t = 10
-    dt_ex = 0.025
-    n_steps_10 = int(round(10.0 / dt_ex))
-    ts_ex, d_ex, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_two_point(N, gamma, C, dt_ex, n_steps_10, stride=4)
-    )(C0)
-    _, pi_ex, _ = jax.jit(
-        lambda C: dw.evolve_local_dephasing_chain_four_point(N, gamma, C, dt_ex, n_steps_10, stride=4)
-    )(C0)
-    jax.block_until_ready(pi_ex)
+    # Two-point function and connected four-point function up to t = 10
+    start = dw.fermi_sea(N, k_F=K_F), jnp.zeros((N,) * 4)
+    ts, (n, excess), _ = dw.evolve(
+        dw.DephasingWireParams.local_dephasing_chain(N, gamma=gamma),
+        start,
+        dt,
+        400,
+        observe=lambda state: (dw.density(state), dw.density_cumulant(state)),
+        stride=4,
+    )
+    window = np.arange(-L_WINDOW, L_WINDOW + 1) % N
+    excess = np.asarray(excess)[:, window[:, None], window]
+    # Spectral norm (MATLAB's norm(M), as in the published Fig. S3b) and Frobenius norm
+    spec_norm = np.linalg.norm(excess, ord=2, axis=(-2, -1))
+    frob_norm = np.linalg.norm(excess, axis=(-2, -1))
 
-    ts_ex_np = np.asarray(ts_ex)
-    n0_ex_np = np.asarray(d_ex[:, 0])
-    win_idx = np.array([(x % N) for x in range(-l_win, l_win + 1)])
-    pi_win_ex = np.asarray(pi_ex)[:, win_idx[:, None], win_idx[None, :]]
-    # Spectral 2-norm (matching MATLAB norm(M) in published Fig. S3b) & Frobenius norm
-    spec_norm_ex = np.array([np.linalg.norm(m, ord=2) for m in pi_win_ex])
-    frob_norm_ex = np.sqrt(np.sum(pi_win_ex**2, axis=(-2, -1)))
-    pi_map_t10 = pi_win_ex[-1]
-
-    # SSE comparison over t in [0, 8] at three trajectory counts up to n_sse_max
-    n_steps_8 = int(round(8.0 / dt_ex))
-    n_xi_list = [max(1, int(n_sse_max) // 100), max(1, int(n_sse_max) // 10), int(n_sse_max)]
-    sse_n0_errs = []
-    sse_spec_norms = []
-    for k_i, n_xi in enumerate(n_xi_list):
-        # Compute spectral norm of window Pi_diff at each time slice via SSE
-        sse_r = dw.evolve_local_dephasing_sse(
-            N,
-            gamma=gamma,
-            dt=dt_ex,
-            n_steps=n_steps_8,
-            n_traj=n_xi,
-            k_F=k_F,
-            l_window=l_win,
-            stride=4,
-            chunk_size=1000,
-            n_store_trajs=0,
-            seed=200 + k_i,
+    # Trajectories over t in [0, 8] at three trajectory counts up to n_sse_max
+    n_xi_list = [max(1, n_sse_max // 100), max(1, n_sse_max // 10), n_sse_max]
+    sse_n0_errs, sse_frob_norms = [], []
+    for i, n_xi in enumerate(n_xi_list):
+        ts_8, C, D, _ = dw.evolve_local_dephasing_sse(
+            N, gamma, dt, 320, n_xi, k_F=K_F, l_window=L_WINDOW, stride=4, chunk_size=1000, seed=200 + i
         )
-        m_8 = len(sse_r.times)
-        sse_n0_errs.append(np.asarray(sse_r.n0_mean) - n0_ex_np[:m_8])
-        # Rescale SSE Frobenius norm ratio check -> also store SSE Frobenius norm directly
-        sse_spec_norms.append(np.asarray(sse_r.pi_norm_traj))
+        sse_n0_errs.append(np.asarray(dw.density(C)[:, L_WINDOW] - n[: len(ts_8), 0]))
+        sse_frob_norms.append(np.linalg.norm(number_statistics(C, D)["excess"], axis=(-2, -1)))
+    m_8 = len(ts_8)
 
-    idx_8 = int(np.argmin(np.abs(ts_ex_np - 8.0))) + 1
-    wall = time.perf_counter() - t0
     data = {
-        "ts_8": ts_ex_np[:idx_8],
+        "ts_8": np.asarray(ts[:m_8]),
         "n_xi_list": np.asarray(n_xi_list),
-        "sse_n0_errs": np.stack(sse_n0_errs, axis=0),
-        "sse_frob_norms": np.stack(sse_spec_norms, axis=0),
-        "exact_spec_norm_8": spec_norm_ex[:idx_8],
-        "exact_frob_norm_8": frob_norm_ex[:idx_8],
-        "pi_map_t10": pi_map_t10,
+        "sse_n0_errs": np.stack(sse_n0_errs),
+        "sse_frob_norms": np.stack(sse_frob_norms),
+        "exact_spec_norm_8": spec_norm[:m_8],
+        "exact_frob_norm_8": frob_norm[:m_8],
+        "pi_map_t10": excess[-1],
     }
     metrics = {
-        "figS3_wall_s": wall,
-        "figS3_exact_spec_norm_peak": float(np.max(spec_norm_ex[:idx_8])),
-        "figS3_exact_spec_norm_t8": float(spec_norm_ex[idx_8 - 1]),
-        "figS3_exact_frob_norm_peak": float(np.max(frob_norm_ex[:idx_8])),
-        "figS3_pi_map_t10_min": float(np.min(pi_map_t10)),
+        "figS3_wall_s": time.perf_counter() - t0,
+        "figS3_exact_spec_norm_peak": float(np.max(spec_norm[:m_8])),
+        "figS3_exact_spec_norm_t8": float(spec_norm[m_8 - 1]),
+        "figS3_exact_frob_norm_peak": float(np.max(frob_norm[:m_8])),
+        "figS3_pi_map_t10_min": float(np.min(excess[-1])),
         "figS3_sse_max_n0_err": float(np.max(np.abs(sse_n0_errs[-1]))),
     }
     return data, metrics
@@ -476,88 +406,70 @@ def compute_exact_fock_and_diffusive() -> tuple[dict[str, np.ndarray], dict[str,
     """Compute exact L=4 Fock Lindblad validation, boundary-driven diffusive NESS, and Keldysh G^K."""
     t0 = time.perf_counter()
 
-    # (a) Exact L=4 full Fock Lindblad vs 2-point & 4-point cumulant hierarchy (GL4, dt=0.005)
-    L4 = 4
-    p4 = dw.DephasingWireParams.local_dephasing_chain(L4, J=1.0, gamma=1.5, impurity_site=0, periodic=True)
-    C0_4 = dw.fermi_sea_initial_C(L4, k_F=math.pi / 2.0, periodic=True)
-    space4 = ng.fock.FermionFock(L4)
-    evals4, U4 = jnp.linalg.eigh(C0_4)
-    psi0_4 = ng.fock.state_vector(ng.vqs.SlaterKet(U4[:, evals4 > 0.5].conj()), space4)
-    rho0_4 = jnp.outer(psi0_4, psi0_4.conj())
-
-    H4, jumps4 = p4.lindblad_operators([qutip.fdestroy(L4, j) for j in range(L4)])
-    exact4 = qutip.mesolve(
-        H4,
-        qutip.Qobj(np.asarray(rho0_4), dims=H4.dims),
+    # (a) Ring of four sites: master equation in Fock space against the two- and four-point equations
+    L = 4
+    wire = dw.DephasingWireParams.local_dephasing_chain(L, gamma=1.5)
+    C0 = dw.fermi_sea(L, k_F=math.pi / 2.0)
+    space = ng.fock.FermionFock(L)
+    sea = jnp.linalg.eigh(C0)[1][:, L // 2 :]
+    psi0 = ng.fock.state_vector(ng.vqs.SlaterKet(sea.conj()), space)
+    H, jumps = wire.lindblad_operators([qutip.fdestroy(L, j) for j in range(L)])
+    exact = qutip.mesolve(
+        H,
+        qutip.Qobj(np.asarray(jnp.outer(psi0, psi0.conj())), dims=H.dims),
         0.1 * np.arange(41),
-        jumps4,
+        jumps,
         options={"method": "vern9", "atol": 1e-14, "rtol": 1e-13},
     )
-    fock4 = [fock_non_gaussianity_diagnostics(jnp.asarray(r.full()), space4, normal_only=True) for r in exact4.states]
-    ts4, C4_h, G4_h = dw.evolve_four_point_cumulant(p4, C0_4, None, 0.005, 800, stride=20, integrator="gl4")
-    err_C4 = np.max(np.abs(np.stack([d.two_pt for d in fock4]) - C4_h), axis=(-2, -1))
-    err_G4 = np.max(np.abs(np.stack([d.cumulant.cumulant for d in fock4]) - G4_h), axis=(-4, -3, -2, -1))
+    fock_4 = [fock_non_gaussianity_diagnostics(jnp.asarray(rho.full()), space) for rho in exact.states]
+    ts4, (C, G), _ = dw.evolve(
+        wire, (C0, jnp.zeros((L,) * 4)), 0.005, 800, observe=lambda state: state, integrator="gl4", stride=20
+    )
+    err_C4 = np.max(np.abs(np.stack([d.two_pt for d in fock_4]) - C), axis=(-2, -1))
+    err_G4 = np.max(np.abs(np.stack([d.cumulant for d in fock_4]) - G), axis=(-4, -3, -2, -1))
 
-    # (b) Boundary-driven diffusive wire current scaling I(gamma, L) ~ 1 / (gamma L)
+    # (b) Open wire between a source and a drain: current I(gamma, L) ~ 1 / (gamma L)
     Ls_diff = np.array([8, 12, 16, 24, 32, 48], dtype=np.int32)
     gammas_diff = np.array([0.0, 0.5, 1.0, 2.0, 4.0], dtype=np.float64)
-    currents = np.zeros((len(gammas_diff), len(Ls_diff)), dtype=np.float64)
-    prof_L24_g0 = None
-    prof_L24_g2 = None
-    for ig, g in enumerate(gammas_diff):
-        for iL, L_val in enumerate(Ls_diff):
-            p_bd = dw.DephasingWireParams.boundary_driven_chain(
-                int(L_val), J=1.0, gamma=float(g), gamma_L_plus=1.0, gamma_L_minus=0.0, gamma_R_plus=0.0, gamma_R_minus=1.0
-            )
-            C_ness = dw.solve_two_point_ness(p_bd)
-            I_bonds = np.asarray(dw.bond_current(C_ness, p_bd.h))
-            currents[ig, iL] = float(np.mean(I_bonds))
-            if L_val == 24 and g == 0.0:
-                prof_L24_g0 = np.real(np.diag(np.asarray(C_ness)))
-            if L_val == 24 and g == 2.0:
-                prof_L24_g2 = np.real(np.diag(np.asarray(C_ness)))
+    currents = np.zeros((len(gammas_diff), len(Ls_diff)))
+    profiles = {}
+    for (ig, gamma), (iL, L) in itertools.product(enumerate(gammas_diff), enumerate(Ls_diff.tolist())):
+        wire = dw.DephasingWireParams.boundary_driven_chain(L, gamma=gamma)
+        C = dw.solve_two_point_ness(wire)
+        currents[ig, iL] = dw.bond_current(C, wire)[:-1].mean()
+        if L == 24 and gamma in (0.0, 2.0):
+            profiles[f"prof_L24_g{gamma:.0f}"] = np.asarray(dw.density(C))
 
-    # (c) Boundary-driven 4-point cumulant NESS ||G_NESS||_F vs gamma for L = 4, 6, 8
+    # (c) Norm of the connected four-point function in the steady state of the same wire
     g_cum_sweep = np.geomspace(0.05, 20.0, 18)
     Ls_cum = np.array([4, 6, 8], dtype=np.int32)
-    g_ness_norms = np.zeros((len(Ls_cum), len(g_cum_sweep)), dtype=np.float64)
-    for iL, L_val in enumerate(Ls_cum):
-        for ig, g in enumerate(g_cum_sweep):
-            p_bd = dw.DephasingWireParams.boundary_driven_chain(
-                int(L_val), J=1.0, gamma=float(g), gamma_L_plus=1.0, gamma_L_minus=0.0, gamma_R_plus=0.0, gamma_R_minus=1.0
-            )
-            C_n = dw.solve_two_point_ness(p_bd)
-            G_n = dw.solve_four_point_cumulant_ness(p_bd, C_n, rtol=1.0e-10, atol=1.0e-11)
-            g_ness_norms[iL, ig] = float(jnp.linalg.norm(G_n))
+    g_ness_norms = np.zeros((len(Ls_cum), len(g_cum_sweep)))
+    for (iL, L), (ig, gamma) in itertools.product(enumerate(Ls_cum.tolist()), enumerate(g_cum_sweep)):
+        wire = dw.DephasingWireParams.boundary_driven_chain(L, gamma=gamma)
+        G = dw.solve_four_point_cumulant_ness(wire, dw.solve_two_point_ness(wire), rtol=1.0e-10, atol=1.0e-11)
+        g_ness_norms[iL, ig] = jnp.linalg.norm(G)
 
-    # (d) NESS Keldysh Green's function Im G^K_omega(0,0) vs local DOS nu_0(omega) for gamma = 0, 1, 4
+    # (d) Keldysh Green's function Im G^K_omega(0, 0) in the steady state of the infinite chain
     w_gk = np.linspace(-4.0, 4.0, 1000)
-    gk_g0 = np.imag(np.asarray(dw.local_dephasing_keldysh_greens(jnp.asarray(w_gk), 0.0, k_F=math.pi / 4.0)))
-    gk_g1 = np.imag(np.asarray(dw.local_dephasing_keldysh_greens(jnp.asarray(w_gk), 1.0, k_F=math.pi / 4.0)))
-    gk_g4 = np.imag(np.asarray(dw.local_dephasing_keldysh_greens(jnp.asarray(w_gk), 4.0, k_F=math.pi / 4.0)))
+    keldysh = {f"gk_g{g}": np.asarray(dw.local_dephasing_keldysh_greens(w_gk, float(g), k_F=K_F).imag) for g in (0, 1, 4)}
 
-    wall = time.perf_counter() - t0
     data = {
         "ts4": np.asarray(ts4),
-        "S_rel4": np.stack([d.relative_entropy for d in fock4]),
-        "G_norm4": np.stack([d.cumulant.frobenius_norm for d in fock4]),
+        "S_rel4": np.stack([d.relative_entropy for d in fock_4]),
+        "G_norm4": np.stack([jnp.linalg.norm(d.cumulant) for d in fock_4]),
         "err_C4": err_C4,
         "err_G4": err_G4,
         "Ls_diff": Ls_diff,
         "gammas_diff": gammas_diff,
         "currents": currents,
-        "prof_L24_g0": prof_L24_g0,
-        "prof_L24_g2": prof_L24_g2,
         "g_cum_sweep": g_cum_sweep,
         "Ls_cum": Ls_cum,
         "g_ness_norms": g_ness_norms,
         "w_gk": w_gk,
-        "gk_g0": gk_g0,
-        "gk_g1": gk_g1,
-        "gk_g4": gk_g4,
     }
+    data |= profiles | keldysh
     metrics = {
-        "ext_wall_s": wall,
+        "ext_wall_s": time.perf_counter() - t0,
         "ext_L4_max_C_err": float(np.max(err_C4)),
         "ext_L4_max_G_err": float(np.max(err_G4)),
         "ext_L4_max_S_rel": float(np.max(data["S_rel4"])),
@@ -928,7 +840,7 @@ def _export_csv(d3: dict, d5: dict, dext: dict) -> None:
     rows = []
     for N_val in d3["sizes"]:
         grid = d3[f"g_{N_val}"]
-        n0_an = np.asarray(dw.local_dephasing_ness_density_origin(jnp.asarray(grid), k_F=math.pi / 4.0))
+        n0_an = np.asarray(dw.steady_density(0, grid, k_F=K_F))
         rows += [
             [
                 int(N_val),
