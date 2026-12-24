@@ -248,3 +248,10 @@ comparison:
         Figs. 2 and 13–23 are not calculated. The random times of the paper are unknown, so single points agree only
         within the spread of the draws. Figs. 3, 11 and 12 use settings from the authors' scripts that
         differ from the captions or the text.
+
+audit:
+  date: 2026-12-24
+  by: Claude (independent subagent)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/465#issuecomment-8016654006
+  digest: sha256:a41ccc36c12c5efd

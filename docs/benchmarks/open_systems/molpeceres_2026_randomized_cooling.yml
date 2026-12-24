@@ -187,3 +187,10 @@ comparison:
       limits: >-
         Only multifrequency cooling is calculated. The published cooling points of Fig. 4 lie 0.03 to 0.33 in $\log_{10}e$
         below the mean over random cycles, and those of Fig. 9(a) up to 0.08.
+
+audit:
+  date: 2026-12-24
+  by: Claude (independent subagent)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/465#issuecomment-8016660385
+  digest: sha256:a73281459871359a
