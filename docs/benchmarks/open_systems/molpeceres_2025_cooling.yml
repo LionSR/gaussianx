@@ -66,7 +66,7 @@ notes:
     note: Cycles and noise in Fig. 12
     refs: [fig12]
     body: |-
-      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol. Per curve, 6 to 10 of the 10 published points then lie within the range of the draws, and the median absolute difference is at most $0.037$, except for $R=11$ in panel (i). There it is $0.11$, the largest difference is $0.35$, and 7 of 10 points lie within the range.
+      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol. Per curve, 6 to 10 of the 10 published points then lie within the range of the draws, and the median absolute difference is at most $0.042$, except for $R=11$ in panel (i). There it is $0.11$, the largest difference is $0.35$, and 7 of 10 points lie within the range.
 
       With 100 complete sweeps and noise on both legs, as in the text, the published energies at $g=0.1$ and $\kappa=3\times10^{-3}$ are lower than ours by a median of $0.11$ for $R=11$ and $0.28$ for $R=21$. Without noise the difference is $0.084$ for $R=21$. `summary.csv` lists both protocols.
   - id: note-captions-of-figs-9-and-10
