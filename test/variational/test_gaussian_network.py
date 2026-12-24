@@ -29,8 +29,9 @@ def pairing(rng, sites, m, dtype):
     return z - z.swapaxes(1, 2)
 
 
+@pytest.mark.parametrize("delay", [1, 6])
 @pytest.mark.parametrize("dtype", [float, complex])
-def test_sum_over_bond_occupations(dtype):
+def test_sum_over_bond_occupations(dtype, delay):
     r"""Project every bond on $\langle00|+\langle11|$ term by term, signs included.
 
     The chain has an unbonded mode, a double bond and a bond within one site.
@@ -54,8 +55,8 @@ def test_sum_over_bond_occupations(dtype):
                 total += pfaffian(full[np.ix_(occupied + ends, occupied + ends)])
         reference.append(total / 4)
     with jax.enable_x64():
-        net = GaussianNetwork([[0], [1], [2]], 2, 3, bonds, order=order)
-        phase, logabs = jax.vmap(net.slog_amplitude, (None, 0))(jnp.asarray(z), jnp.asarray(bits.reshape(-1, 3, 2)))
+        net = GaussianNetwork([[0], [1], [2]], 2, 3, bonds, order=order, delay=delay)
+        phase, logabs = net.slog_amplitude(jnp.asarray(z), jnp.asarray(bits.reshape(-1, 3, 2)))
         value = np.asarray(phase * jnp.exp(logabs))
     reference = np.array(reference)
     top = np.argmax(abs(reference))
@@ -63,13 +64,14 @@ def test_sum_over_bond_occupations(dtype):
     np.testing.assert_allclose(value * np.sign((reference[top] / value[top]).real), reference, atol=1e-12)
 
 
+@pytest.mark.parametrize("delay", [1, 6])
 @pytest.mark.parametrize("shape,periodic", [((4, 4), (True, True)), ((3, 5), (True, False))])
-def test_dense_pfaffian_and_gradient(shape, periodic):
+def test_dense_pfaffian_and_gradient(shape, periodic, delay):
     """Value, sign and derivative of random configurations against one dense Pfaffian."""
     v, sites = 1, shape[0] * shape[1]
     m = 2 + 4 * v
     with jax.enable_x64():
-        net = square_lattice_network(shape, v, periodic=periodic)
+        net = square_lattice_network(shape, v, periodic=periodic, delay=delay)
         rng = np.random.default_rng(2)
         z, direction = (jnp.asarray(0.4 * pairing(rng, sites, m, float)) for _ in range(2))
         lx, ly = shape
@@ -124,3 +126,32 @@ def test_odd_and_overfull_regions_vanish():
         assert tight.slog_amplitude(z, n)[1] == -np.inf
         grad = jax.grad(lambda z: tight.slog_amplitude(z, n)[1])(z)
         assert np.all(np.isfinite(grad))
+
+
+def test_gradients_of_single_configurations_in_a_batch():
+    """Stochastic reconfiguration differentiates every sample on its own, under `vmap`."""
+    rng = np.random.default_rng(4)
+    with jax.enable_x64():
+        net = square_lattice_network((2, 3), 1, delay=1)
+        z = jnp.asarray(np.stack([pairing(rng, 6, 6, float) for _ in range(3)]))
+        n = jnp.asarray(rng.permuted(np.tile([1] * 6 + [0] * 6, (3, 1)), axis=1).reshape(3, 6, 2))
+        logabs = lambda z, n: net.slog_amplitude(z, n)[1]
+        together = jax.grad(lambda z: jnp.sum(logabs(z, n)))(z)
+        np.testing.assert_allclose(jax.vmap(jax.grad(logabs))(z, n), together, atol=1e-10)
+        np.testing.assert_allclose(jax.vmap(jax.jacrev(logabs))(z, n), together, atol=1e-10)
+
+
+def test_singular_regions_have_no_spurious_amplitudes():
+    """Equal tensors on a lattice of width two make some closed blocks singular up to rounding."""
+    z = pairing(np.random.default_rng(5), 1, 6, float)
+    bits = np.array(list(itertools.product((0, 1), repeat=6)))
+    n = np.array([np.stack((down, up), 1) for down in bits for up in bits if down.sum() == up.sum() == 2])
+    with jax.enable_x64():
+        z = jnp.asarray(np.broadcast_to(z, (len(n), 6, 6, 6)))
+        (sa, a), (sb, b) = (square_lattice_network((2, 3), 1, delay=d).slog_amplitude(z, n) for d in (1, 6))
+        found = np.isfinite(a)
+        assert 0 < found.sum() < len(n)
+        np.testing.assert_allclose((sa * jnp.exp(a))[found], (sb * jnp.exp(b))[found], rtol=1e-8)
+        net = square_lattice_network((2, 3), 1, delay=1)
+        grad = jax.vmap(jax.grad(lambda z, n: net.slog_amplitude(z, n)[1]))(z, jnp.asarray(n))
+    assert np.max(np.abs(grad)) < 1e8
