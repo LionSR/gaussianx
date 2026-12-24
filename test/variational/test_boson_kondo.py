@@ -1,29 +1,26 @@
-"""Verification tests for `gaussianx.models.boson_kondo` (`1905.08523` & `1905.09615`).
+"""Bosonic Kondo model of 1905.08523 and 1905.09615: Fock space, published equations and solvable limits."""
 
-Covers:
-  1. Zero forbidden imports (`scipy`, `netket`, `diffrax`, `fermix`, `feedforwardtns`).
-  2. Exact truncated multi-mode Fock-space ED check (`N_b = 2` spatial modes = 4 bosonic
-     spin-modes x 1 spin-1/2 impurity, both parity sectors s = +/-1) for `energy` and
-     App. C spin-conservation penalty.
-  3. Gradient of the energy against `1905.09615` Eqs. (18)-(22) `< 1e-12`.
-  4. Exact verification of `BosonKet` (`overlap.amplitude`) real-time return amplitude S(t)
-     against `1905.09615` Eqs. (26)-(29) normal-ordered (theta(t), Xi(t)) Riccati ODE `< 1e-10`.
-  5. Exact quadratic H_parallel return amplitude vs `mean_field_ramsey`, energy/purity
-     conservation, and real-time Fock ED comparison.
-  6. Imaginary-time `solve_ground_state` (`1905.09615` App. A) variational bound & accuracy.
-  7. 87Rb(87s) radial Rydberg bath bound states vs `1905.09615` App. Fig. 1.
-"""
-
-import math
+import copy
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
-from gaussianx import fock
+from gaussianx import dynamics, fock, minimizers
 from gaussianx.gaussian import bosons
 from gaussianx.models import boson_kondo as bk
 from gaussianx.vqs import BosonGaussian, BosonKet
+
+SX = np.array([[0, 1], [1, 0]])
+SY = np.array([[0, -1j], [1j, 0]])
+SZ = np.array([[1, 0], [0, -1]])
+
+
+@pytest.fixture(autouse=True)
+def _x64():
+    with jax.enable_x64():
+        yield
 
 
 def _energy_and_fields(H, state):
@@ -32,403 +29,209 @@ def _energy_and_fields(H, state):
     return E, 2.0 * g.Delta_R, 2.0 * (g.Gamma_b + g.Gamma_b.T)
 
 
-def test_energy_and_fields_match_fock_space_and_published_equations():
-    """Energies and magnetization on two spatial modes, and the fields of 1905.09615 Eqs. (18)-(22)."""
-    with jax.enable_x64():
-        nb = 2
-        M = 2 * nb  # 4 bosonic modes: (up_0, up_1, dn_0, dn_1)
-        # The basis with at most 6 bosons has C(10, 4) = 210 states.
-        sp_b = fock.BosonFock(M, 6, total_cutoff=True)
-        b_j, bd_j = sp_b.boson_ops()
-        b_ops, bd_ops = [np.asarray(x) for x in b_j], [np.asarray(x) for x in bd_j]
-        dim_b = sp_b.dim
-        I_b = np.eye(dim_b, dtype=np.complex128)
-
-        SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
-        SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
-        SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-        I2 = np.eye(2, dtype=np.complex128)
-
-        rng = np.random.default_rng(1905)
-        eps = rng.uniform(0.4, 1.4, size=M)
-
-        def _rsym():
-            a = rng.normal(scale=0.35, size=(nb, nb))
-            return 0.5 * (a + a.T)
-
-        gx, gy, gz = _rsym(), _rsym(), _rsym()
-        hz = 0.41
-        lam = 1.75
-
-        # Build full physical Bosonic Kondo Hamiltonian on (spin-1/2) x (4 bosonic modes)
-        H_bath = sum(eps[k] * (bd_ops[k] @ b_ops[k]) for k in range(M))
-        S_env_x = np.zeros((dim_b, dim_b), dtype=np.complex128)
-        S_env_y = np.zeros((dim_b, dim_b), dtype=np.complex128)
-        S_env_z = np.zeros((dim_b, dim_b), dtype=np.complex128)
-        for m in range(nb):
-            for n in range(nb):
-                S_env_x += 0.5 * gx[m, n] * (bd_ops[m] @ b_ops[nb + n] + bd_ops[nb + m] @ b_ops[n])
-                S_env_y += 0.5 * gy[m, n] * (-1j * bd_ops[m] @ b_ops[nb + n] + 1j * bd_ops[nb + m] @ b_ops[n])
-                S_env_z += 0.5 * gz[m, n] * (bd_ops[m] @ b_ops[n] - bd_ops[nb + m] @ b_ops[nb + n])
-
-        H_phys = (
-            np.kron(I2, H_bath)
-            + 0.5 * np.kron(SX, S_env_x)
-            + 0.5 * np.kron(SY, S_env_y)
-            + 0.5 * np.kron(SZ, S_env_z)
-            + 0.5 * hz * np.kron(SZ, I_b)
-        )
-        N_up_op = sum(bd_ops[m] @ b_ops[m] for m in range(nb))
-        O_cons = np.kron(SZ, I_b) + 2.0 * np.kron(I2, N_up_op) - np.kron(I2, I_b)
-        H_phys_pen = H_phys + lam * (O_cons @ O_cons)
-
-        # Parity-decoupling unitary U = (1 + i sigma_e^y P_env) / sqrt(2) applied directly to vectors
-        p_diag = np.exp(1j * np.pi * np.diag(N_up_op).real)
-
-        def apply_U(vec_full):
-            v_up = vec_full[:dim_b]
-            v_dn = vec_full[dim_b:]
-            # i sigma_y = [[0, 1], [-1, 0]]
-            out_up = (v_up + p_diag * v_dn) / np.sqrt(2.0)
-            out_dn = (v_dn - p_diag * v_up) / np.sqrt(2.0)
-            return np.concatenate([out_up, out_dn])
-
-        # Build a generic displaced + multi-mode-squeezed pure Gaussian state in Fock space
-        x_j, p_j = sp_b.quadrature_ops()
-        R_ops = [np.asarray(x) for x in x_j] + [np.asarray(x) for x in p_j]
-        h_sq = rng.normal(scale=0.02, size=(2 * M, 2 * M))
-        h_sq = 0.5 * (h_sq + h_sq.T)
-        H_sq = sum(0.25 * h_sq[i, j] * (R_ops[i] @ R_ops[j]) for i in range(2 * M) for j in range(2 * M))
-        U_sq = np.asarray(fock.expm_herm(H_sq, -1j))
-        d_target = rng.normal(scale=0.04, size=2 * M)
-        sigma = np.block([[np.zeros((M, M)), np.eye(M)], [-np.eye(M), np.zeros((M, M))]])
-        G_disp = sum(0.5 * (sigma @ d_target)[i] * R_ops[i] for i in range(2 * M))
-        U_d = np.asarray(fock.expm_herm(G_disp, 1j))
-        vac = np.asarray(sp_b.vacuum())
-        psi_G = U_d @ U_sq @ vac
-        psi_G /= np.linalg.norm(psi_G)
-
-        # Measure exact moments from Fock vector
-        Delta_R = np.array([np.vdot(psi_G, R_ops[i] @ psi_G).real for i in range(2 * M)])
-        Gamma_b = np.zeros((2 * M, 2 * M))
-        R_psi = [R_ops[i] @ psi_G - Delta_R[i] * psi_G for i in range(2 * M)]
-        for i in range(2 * M):
-            for j in range(i, 2 * M):
-                val = np.vdot(R_psi[i], R_psi[j]).real
-                Gamma_b[i, j] = Gamma_b[j, i] = val
-
-        st = BosonGaussian(jnp.asarray(Delta_R), jnp.asarray(Gamma_b))
-        xp = np.array([1.0, 1.0]) / np.sqrt(2.0)
-        xm = np.array([1.0, -1.0]) / np.sqrt(2.0)
-
-        for s_val, spin_ket in [(1.0, xp), (-1.0, xm)]:
-            psi_phys = apply_U(np.kron(spin_ket, psi_G))
-            E_ed = float(np.vdot(psi_phys, H_phys_pen @ psi_phys).real)
-            mz_ed = float(np.vdot(psi_phys, np.kron(SZ, I_b) @ psi_phys).real)
-
-            H_bk = bk.BosonicKondoHamiltonian(
-                eps=jnp.asarray(eps),
-                gx=jnp.asarray(gx),
-                gy=jnp.asarray(gy),
-                gz=jnp.asarray(gz),
-                hz=jnp.asarray(hz),
-                lam=jnp.asarray(lam),
-                sector_sign=s_val,
-            )
-
-            # (i) Exact Fock space
-            np.testing.assert_allclose(H_bk.energy(st), E_ed, atol=1e-6)
-            np.testing.assert_allclose(H_bk.magnetization(st), mz_ed, atol=1e-6)
-
-            # (ii) Direct cross-check vs literal 1905.09615 Eqs. (18)-(22) at lam=0
-            H_bk0 = bk.BosonicKondoHamiltonian(
-                eps=jnp.asarray(eps),
-                gx=jnp.asarray(gx),
-                gy=jnp.asarray(gy),
-                gz=jnp.asarray(gz),
-                hz=jnp.asarray(hz),
-                lam=jnp.asarray(0.0),
-                sector_sign=s_val,
-            )
-            _, h_d0, h_b0 = _energy_and_fields(H_bk0, st)
-            Sz_2nb = np.kron(np.diag([1.0, -1.0]), np.eye(nb))
-            Lam = np.kron(np.eye(2), Sz_2nb)
-            I4 = np.eye(4 * nb)
-            GB = (I4 + Lam) @ Gamma_b + (I4 - Lam)
-            GB_inv = np.linalg.inv(GB)
-            p_p = np.exp(-0.5 * Delta_R @ GB_inv @ (I4 + Lam) @ Delta_R) / np.sqrt(np.linalg.det(0.5 * GB))
-            left = np.hstack([np.eye(M), -1j * np.eye(M)])
-            right = np.vstack([np.eye(M), 1j * np.eye(M)])
-            Om_p = -Sz_2nb * p_p @ left @ GB_inv.T @ (0.5 * (Gamma_b - I4) + np.outer(Delta_R, Delta_R) @ GB_inv) @ right
-            H0_np, Sg_np = H_bk0._matrices(jnp.float64)
-            H0_np, Sg_np = np.asarray(H0_np), np.asarray(Sg_np)
-            E1_p = (0.25 * np.trace(Sg_np.T @ Om_p) + 0.5 * hz * s_val * p_p).real
-            Phi = np.outer(Delta_R, Delta_R) @ GB_inv @ (I4 + Lam)
-            calG = np.vstack([np.eye(M), -1j * np.eye(M)]) @ Sz_2nb @ Sg_np @ np.hstack([np.eye(M), 1j * np.eye(M)])
-            sym = lambda A: 0.5 * (A + A.T)
-            H_phi_p = (H0_np @ Delta_R - 2.0 * E1_p * GB_inv @ (I4 + Lam) @ Delta_R - p_p * GB_inv @ sym(calG) @ GB_inv.T @ Delta_R).real
-            H_Gam_p = (H0_np + sym(2.0 * E1_p * GB_inv @ (I4 + Lam) @ (Phi - I4) + p_p * GB_inv @ calG @ GB_inv.T @ (2.0 * Phi - I4))).real
-            np.testing.assert_allclose(h_d0, H_phi_p, rtol=1e-13, atol=1e-13)
-            np.testing.assert_allclose(h_b0, H_Gam_p, rtol=1e-13, atol=1e-13)
+def _symmetric(rng, n):
+    a = rng.normal(scale=0.35, size=(n, n))
+    return a + a.T
 
 
-def test_boson_ket_overlap_matches_1905_riccati_theta_xi():
-    """Verify `BosonKet` (`overlap.amplitude`) matches `1905.09615` Eqs. (26)-(29) to < 1e-10."""
-    with jax.enable_x64():
-        nb = 2
-        M = 2 * nb
-        eps = jnp.array([-1.2, 0.7, -1.2, 0.7])
-        g = jnp.array([[-0.9, 0.25], [0.25, -0.4]])
-        H = bk.BosonicKondoHamiltonian(
-            eps=eps, gx=g, gy=g, gz=g, hz=jnp.asarray(0.3), lam=jnp.asarray(2.5), sector_sign=1.0
-        )
-        alpha0 = jnp.array([0.0, 0.0, 0.65, -0.35])
-        st0 = BosonGaussian.coherent(alpha0)
-        ket0 = BosonKet(st0, jnp.asarray(0.0))
+def test_energy_matches_fock_space():
+    """Lab-frame Hamiltonian, energy and magnetization of a squeezed displaced state on two spatial modes."""
+    rng = np.random.default_rng(1905)
+    nb, hz, lam = 2, 0.41, 1.75
+    eps = rng.uniform(0.4, 1.4, size=2 * nb)
+    exchange = [_symmetric(rng, nb) for _ in range(3)]
+    space = fock.BosonFock(2 * nb, 6, total_cutoff=True)
+    b = [np.asarray(m) for m in space.boson_ops()[0]]
+    spin_id, bath_id = np.eye(2), np.eye(space.dim)
 
-        dt = 0.002
-        n_steps = 100
-        stride = 5
-        traj = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_steps, stride=stride)
+    def bilinear(matrix):
+        pairs = np.ndenumerate(matrix)
+        return sum(x * b[m].conj().T @ b[n] for (m, n), x in pairs)
 
-        # Independent compiled RK4 integration of 1905.09615 Eqs. (14)-(15), (26)-(29) for (phi, Gamma, theta, Xi)
-        I_M = jnp.eye(M, dtype=jnp.complex128)
-        B_mat = jnp.block([[I_M, I_M], [-1j * I_M, 1j * I_M]])  # 1905.09615 Eq. (27)
-        phi0_j = st0.Delta_R
-        beta0_j = 0.5 * (B_mat.conj().T @ phi0_j)
+    N_up = bilinear(np.diag([1.0] * nb + [0.0] * nb))
+    H_lab = np.kron(spin_id, bilinear(np.diag(eps))) + 0.5 * hz * np.kron(SZ, bath_id)
+    for sigma, g in zip((SX, SY, SZ), exchange, strict=True):
+        H_lab = H_lab + 0.5 * np.kron(sigma, bilinear(0.5 * np.kron(sigma, g)))
+    excess = np.kron(SZ, bath_id) + 2.0 * np.kron(spin_id, N_up) - np.eye(2 * space.dim)
+    H_lab = H_lab + lam * excess @ excess
 
-        def rhs_paper(y):
-            phi, Gam, theta, Xi = y
-            E_c, Hp, HG = _energy_and_fields(H, BosonGaussian(phi, Gam))
-            x, p = jnp.split(Hp, 2)
-            dphi = jnp.concatenate([p, -x])
-            dGam = bosons.real_time_rhs(Gam, HG)
-            h_blk = 0.5 * (B_mat.conj().T @ HG @ B_mat)
-            h_G = h_blk[:M, :M]
-            hp_G = h_blk[:M, M:]
-            dphi_diff = phi - phi0_j
-            dtheta = (
-                -E_c
-                + 0.25 * jnp.dot(dphi_diff, Hp)
-                + 0.25 * jnp.trace(HG @ Gam)
-                - 0.5 * jnp.trace(h_G)
-                - jnp.trace(hp_G.conj() @ Xi)
-            )
-            dXi = -1j * (0.5 * hp_G + h_G @ Xi + Xi @ h_G.T + 2.0 * Xi @ hp_G.conj() @ Xi)
-            return (dphi, dGam, dtheta, dXi)
+    H = bk.BosonicKondoHamiltonian(jnp.asarray(eps), *map(jnp.asarray, exchange), hz, lam)
+    lab = fock.compile_operator(H.to_operator_sum(), fock.ProductSpace((fock.SpinFock(1), space)))
+    np.testing.assert_allclose(lab.to_dense(), H_lab, atol=1e-12)
 
-        @jax.jit
-        def _run_paper_riccati(y0):
-            def rk4_once(y):
-                k1 = rhs_paper(y)
-                k2 = rhs_paper(jax.tree.map(lambda a, b: a + 0.5 * dt * b, y, k1))
-                k3 = rhs_paper(jax.tree.map(lambda a, b: a + 0.5 * dt * b, y, k2))
-                k4 = rhs_paper(jax.tree.map(lambda a, b: a + dt * b, y, k3))
-                return jax.tree.map(
-                    lambda a, b1, b2, b3, b4: a + (dt / 6.0) * (b1 + 2 * b2 + 2 * b3 + b4),
-                    y,
-                    k1,
-                    k2,
-                    k3,
-                    k4,
-                )
-
-            def macro(y, _):
-                y_n = jax.lax.fori_loop(0, stride, lambda _i, cur: rk4_once(cur), y)
-                phi_t, _, theta_t, Xi_t = y_n
-                dbeta = (0.5 * (B_mat.conj().T @ phi_t) - beta0_j)[:M]
-                S_val = jnp.exp(
-                    1j * theta_t
-                    - 0.5 * jnp.vdot(dbeta, dbeta)
-                    + dbeta.conj() @ Xi_t @ dbeta.conj()
-                )
-                return y_n, S_val
-
-            _, S_rest = jax.lax.scan(macro, y0, None, length=n_steps // stride)
-            return jnp.concatenate([jnp.array([1.0 + 0.0j]), S_rest])
-
-        y0 = (
-            phi0_j,
-            jnp.eye(2 * M, dtype=jnp.float64),
-            jnp.asarray(0.0 + 0.0j, dtype=jnp.complex128),
-            jnp.zeros((M, M), dtype=jnp.complex128),
-        )
-        S_paper = np.asarray(_run_paper_riccati(y0))
-        np.testing.assert_allclose(np.asarray(traj.S), S_paper, rtol=1e-10, atol=1e-10)
-        # Also verify energy and symplectic purity conservation
-        np.testing.assert_allclose(np.asarray(traj.E), float(traj.E[0]), rtol=1e-9, atol=1e-9)
-        assert float(bosons.purity_defect(traj.final_ket.state.Gamma_b)) < 1e-11
-
-
-def test_rydberg_bound_states_and_mean_field_ramsey_signal():
-    """The 87Rb(87s) potential has the published bound states, and evolution under H_parallel is analytic."""
-    with jax.enable_x64():
-        bath = bk.build_rydberg_bath(n_modes=12, n_grid=500)
-        # Check 87Rb(87s) bound states of V_mean against (-21.5, -13.1, -3.8) kHz
-        eb = np.asarray(bath.bound_energies_mean)
-        assert len(eb) >= 3
-        np.testing.assert_allclose(eb[:3], np.array([-21.5, -13.1, -3.8]), atol=0.8)
-        # Check outermost well depth near -61 kHz
-        r_np = np.asarray(bath.r_grid)
-        v_out = float(np.min(np.asarray(bath.V_mean)[r_np > 13000.0]))
-        assert -64.0 < v_out < -58.0
-
-        # H_parallel real-time trajectory must match exact analytical mean_field_ramsey to < 1e-10
-        H_mf = bk.BosonicKondoHamiltonian.mean_field(bath, hz=12.5)
-        ket0 = bk.initial_state(bath, rho_cm3=1.2e12, ket=True)
-        traj_mf = bk.evolve_bosonic_kondo(H_mf, ket0, dt=0.00025, n_steps=100, stride=20)
-        S_an, Delta_mf = bk.mean_field_ramsey(bath, 1.2e12, traj_mf.t, hz=12.5)
-        np.testing.assert_allclose(np.asarray(traj_mf.S), np.asarray(S_an), rtol=1e-11, atol=1e-11)
-        np.testing.assert_allclose(float(traj_mf.E[0]), float(Delta_mf), rtol=1e-12, atol=1e-12)
-        np.testing.assert_allclose(np.asarray(traj_mf.mz), 1.0, atol=1e-13)
-
-
-def test_static_impurity_spectrum():
-    """The spectrum of static atoms starts from a polarized impurity, and its mean detuning is strongly negative."""
-    with jax.enable_x64():
-        bath = bk.build_rydberg_bath(n_modes=12, n_grid=500)
-        mc = bk.static_central_spin_mc(
-            jax.random.PRNGKey(0),
-            bath.r_grid,
-            bath.V_0,
-            bath.g_r,
-            bath.g_r,
-            rho_cm3=3.0e12,
-            n_samples=64,
-            t_grid=jnp.linspace(0.0, 0.1, 51),
-            omega_grid=jnp.linspace(-400.0, 50.0, 181),
-            gamma=8.0,
-        )
-        assert mc.A_omega.shape == (181,) and jnp.all(jnp.isfinite(mc.A_omega))
-        assert np.isclose(float(mc.mz_mean[0]), 1.0, atol=1e-12)
-        assert float(mc.mean_omega) < -50.0
-
-
-def test_ground_state_imaginary_time_vs_fock_ed():
-    """Verify `solve_ground_state` (`1905.09615` App. A) respects exact Fock variational bound."""
-    with jax.enable_x64():
-        # Single spatial mode (2 spin modes) x 1 spin-1/2 impurity in Fock space (N_tot <= 14)
-        sp_b2 = fock.BosonFock(2, 14, total_cutoff=True)
-        b2_j, bd2_j = sp_b2.boson_ops()
-        b_ops, bd_ops = [np.asarray(x) for x in b2_j], [np.asarray(x) for x in bd2_j]
-        I_b = np.eye(sp_b2.dim, dtype=np.complex128)
-        SX = np.array([[0, 1], [1, 0]], dtype=np.complex128)
-        SY = np.array([[0, -1j], [1j, 0]], dtype=np.complex128)
-        SZ = np.array([[1, 0], [0, -1]], dtype=np.complex128)
-        I2 = np.eye(2, dtype=np.complex128)
-
-        # Positive trapping frequencies so ground state is bounded below in Fock space
-        eps = np.array([1.2, 1.5])
-        gx, gy, gz = np.array([[-0.6]]), np.array([[-0.6]]), np.array([[-0.4]])
-        hz = 0.55
-
-        H_bath = eps[0] * (bd_ops[0] @ b_ops[0]) + eps[1] * (bd_ops[1] @ b_ops[1])
-        Sx_b = 0.5 * gx[0, 0] * (bd_ops[0] @ b_ops[1] + bd_ops[1] @ b_ops[0])
-        Sy_b = 0.5 * gy[0, 0] * (-1j * bd_ops[0] @ b_ops[1] + 1j * bd_ops[1] @ b_ops[0])
-        Sz_b = 0.5 * gz[0, 0] * (bd_ops[0] @ b_ops[0] - bd_ops[1] @ b_ops[1])
-        H_phys = (
-            np.kron(I2, H_bath)
-            + 0.5 * np.kron(SX, Sx_b)
-            + 0.5 * np.kron(SY, Sy_b)
-            + 0.5 * np.kron(SZ, Sz_b)
-            + 0.5 * hz * np.kron(SZ, I_b)
-        )
-        # Project onto parity sector P = sigma_e^z exp(i pi N_up) = -1 (where |dn>_e |0,0> lives -> E = -hz/2)
-        P_tot = np.kron(SZ, np.asarray(sp_b2.parity_op((0,))))
-        # Verify lowest eigenvalue in s = -1 sector is exact -hz/2 (vacuum) and in s = +1 sector
-        eigs_full, vecs_full = np.linalg.eigh(0.5 * (H_phys + H_phys.conj().T))
-        p_vals = np.real(np.sum(vecs_full.conj() * (P_tot @ vecs_full), axis=0))
-        E_ed_minus = float(np.min(eigs_full[p_vals < 0]))
-        E_ed_plus = float(np.min(eigs_full[p_vals > 0]))
-
-        for s_val, E_ed in [(-1.0, E_ed_minus), (1.0, E_ed_plus)]:
-            H_bk = bk.BosonicKondoHamiltonian(
-                eps=jnp.asarray(eps),
-                gx=jnp.asarray(gx),
-                gy=jnp.asarray(gy),
-                gz=jnp.asarray(gz),
-                hz=jnp.asarray(hz),
-                lam=jnp.asarray(0.0),
-                sector_sign=s_val,
-            )
-            seed = BosonGaussian.coherent(jnp.array([0.2, -0.15]))
-            res = bk.solve_ground_state(H_bk, seed, dt=0.05, tol=1e-9, max_steps=2000).checked()
-            E_var = float(H_bk.energy(res.value))
-            assert res.residual <= 1e-9
-            assert E_var >= E_ed - 1e-11
-            # For positive eps and subcritical |g| < eps, the vacuum (E = s * hz / 2) is exact in s = -1
-            if s_val < 0:
-                np.testing.assert_allclose(E_var, E_ed, rtol=1e-10, atol=1e-10)
-
-
-def test_tabulated_potential_interpolation():
-    """Linear and monotone cubic interpolation match NumPy and SciPy; outside the table the fill value is returned."""
-    from scipy.interpolate import PchipInterpolator
-
-    with jax.enable_x64():
-        r_tab = jnp.linspace(0.2, 5.0, 41, dtype=jnp.float64)[::-1]
-        V_T_tab = -2.0 * jnp.exp(-r_tab**2)
-        V_S_tab = 0.5 * jnp.exp(-0.5 * r_tab**2)
-        r_q = jnp.array([0.1, 0.2, 1.35, 3.2, 5.0, 6.0], dtype=jnp.float64)
-        inside = np.array([False, True, True, True, True, False])
-
-        lin = jax.jit(lambda x: bk.interpolate_rydberg_potential(x, r_tab, V_T_tab, method="linear"))(r_q)
-        pch = jax.jit(lambda x: bk.interpolate_rydberg_potential(x, r_tab, V_T_tab, V_S_tab, fill_value=7.0))(r_q)
-        np.testing.assert_array_equal(np.asarray(pch["V_T"])[~inside], 7.0)
-        np.testing.assert_array_equal(np.asarray(lin["V_T"])[~inside], 0.0)
-        np.testing.assert_array_equal(lin["g_r"], 0.0)
+    state = BosonGaussian.vacuum(2 * nb).perturb(jax.random.key(3), scale=0.05)
+    assert float(jnp.linalg.norm(state.Gamma_b - jnp.eye(4 * nb))) > 0.1
+    psi = np.asarray(fock.state_vector(state, space, normalize=True))
+    parity = np.asarray(space.parity_op(range(nb)))
+    U = (np.eye(2 * space.dim) + 1j * np.kron(SY, parity)) / np.sqrt(2.0)
+    for s in (1.0, -1.0):
+        psi_lab = U @ np.kron(np.array([1.0, s]) / np.sqrt(2.0), psi)
+        H_s = copy.replace(H, sector_sign=s)
+        np.testing.assert_allclose(H_s.energy(state), np.vdot(psi_lab, H_lab @ psi_lab).real, atol=1e-6)
         np.testing.assert_allclose(
-            np.asarray(lin["V_T"])[inside], np.interp(r_q[inside], r_tab[::-1], V_T_tab[::-1]), rtol=1e-14
+            H_s.magnetization(state), np.vdot(psi_lab, np.kron(SZ, bath_id) @ psi_lab).real, atol=1e-6
         )
-        for key, tab in (("V_T", V_T_tab), ("V_S", V_S_tab)):
-            ref = PchipInterpolator(np.asarray(r_tab[::-1]), np.asarray(tab[::-1]))(np.asarray(r_q[inside]))
-            np.testing.assert_allclose(np.asarray(pch[key])[inside], ref, rtol=1e-13, atol=1e-15)
-        np.testing.assert_allclose(pch["V_T"][2], -2.0 * math.exp(-(1.35**2)), atol=1e-4)
-        np.testing.assert_allclose(pch["V_0"], 0.25 * (3.0 * pch["V_T"] + pch["V_S"]), rtol=1e-14)
-        np.testing.assert_allclose(pch["g_r"], pch["V_T"] - pch["V_S"], rtol=1e-14)
-        v_vm = jax.vmap(lambda ri: bk.interpolate_rydberg_potential(ri, r_tab, V_T_tab, V_S_tab, fill_value=7.0)["V_T"])(r_q)
-        np.testing.assert_allclose(v_vm, pch["V_T"], rtol=1e-14, atol=1e-14)
 
 
-def test_tabulated_potential_reproduces_the_bath():
-    """A bath built from its own potentials, tabulated on its radial mesh, is unchanged."""
-    with jax.enable_x64():
-        bath_ref = bk.build_rydberg_bath(n_modes=6, n_grid=200)
-        for method in ("pchip", "linear"):
-            bath_tab = bk.build_rydberg_bath(
-                n_modes=6,
-                n_grid=200,
-                tabulated_potential=(bath_ref.r_grid, bath_ref.V_T, bath_ref.V_S),
-                interp_method=method,
-            )
-            for name in ("eps", "g_mn", "V_0", "g_r"):
-                ref = np.asarray(getattr(bath_ref, name))
-                np.testing.assert_allclose(getattr(bath_tab, name), ref, rtol=1e-9, atol=1e-9 * np.abs(ref).max())
-            np.testing.assert_allclose(np.abs(bath_tab.c_n), np.abs(bath_ref.c_n), rtol=1e-8, atol=1e-10)
+@pytest.mark.parametrize("s", [1.0, -1.0])
+def test_fields_match_published_equations(s):
+    """Gradients of the energy against Eqs. (18)-(22) of 1905.09615."""
+    rng = np.random.default_rng(1905)
+    nb, hz = 2, 0.41
+    M = 2 * nb
+    eps = jnp.asarray(rng.uniform(0.4, 1.4, size=M))
+    H = bk.BosonicKondoHamiltonian(eps, *(jnp.asarray(_symmetric(rng, nb)) for _ in range(3)), hz, sector_sign=s)
+    state = BosonGaussian.vacuum(M).perturb(jax.random.key(3), scale=0.3)
+    _, h_Delta, h_b = _energy_and_fields(H, state)
+
+    d, Gamma = np.asarray(state.Delta_R), np.asarray(state.Gamma_b)
+    h0, Sigma_g = map(np.asarray, H.couplings())
+    H0 = np.kron(np.eye(2), h0)
+    Sz = np.kron(np.diag([1.0, -1.0]), np.eye(nb))
+    up2 = np.eye(2 * M) + np.kron(np.eye(2), Sz)  # twice the projector on spin-up quadratures
+    GB = up2 @ Gamma + 2.0 * np.eye(2 * M) - up2
+    GB_inv = np.linalg.inv(GB)
+    p = np.exp(-0.5 * d @ GB_inv @ up2 @ d) / np.sqrt(np.linalg.det(0.5 * GB))
+    left, right = np.hstack([np.eye(M), -1j * np.eye(M)]), np.vstack([np.eye(M), 1j * np.eye(M)])
+    inner = 0.5 * (Gamma - np.eye(2 * M)) + np.outer(d, d) @ GB_inv
+    Omega = -Sz * p @ left @ GB_inv.T @ inner @ right
+    E1 = (0.25 * np.trace(Sigma_g.T @ Omega) + 0.5 * hz * s * p).real
+    Phi = np.outer(d, d) @ GB_inv @ up2
+    G = left.T @ Sz @ Sigma_g @ right.T
+
+    def sym(A):
+        return 0.5 * (A + A.T)
+
+    expected = (H0 @ d - 2.0 * E1 * GB_inv @ up2 @ d - p * GB_inv @ sym(G) @ GB_inv.T @ d).real
+    np.testing.assert_allclose(h_Delta, expected, rtol=1e-12, atol=1e-12)
+    one = np.eye(2 * M)
+    change = 2.0 * E1 * GB_inv @ up2 @ (Phi - one) + p * GB_inv @ G @ GB_inv.T @ (2.0 * Phi - one)
+    np.testing.assert_allclose(h_b, (H0 + sym(change)).real, rtol=1e-12, atol=1e-12)
 
 
-def test_ramsey_evolution_continues_from_the_final_ket():
+def _two_mode_quench():
+    g = jnp.array([[-0.9, 0.25], [0.25, -0.4]])
+    H = bk.BosonicKondoHamiltonian(jnp.array([-1.2, 0.7, -1.2, 0.7]), g, g, g, 0.3, 2.5)
+    return H, BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, 0.65, -0.35])))
+
+
+def test_ramsey_amplitude_matches_published_equations():
+    """The overlap of `BosonKet` against the equations (26)-(29) of 1905.09615 for theta(t) and Xi(t)."""
+    H, ket0 = _two_mode_quench()
+    M = 2 * H.n_modes
+    dt, n_steps, stride = 0.002, 100, 5
+    run = bk.evolve_bosonic_kondo(H, ket0, dt, n_steps, stride=stride)
+
+    one = jnp.eye(M, dtype=complex)
+    B = jnp.block([[one, one], [-1j * one, 1j * one]])  # Eq. (27)
+    phi0 = ket0.state.Delta_R
+
+    def rhs(y):
+        phi, Gamma, theta, Xi = y
+        E, h_phi, h_Gamma = _energy_and_fields(H, BosonGaussian(phi, Gamma))
+        block = 0.5 * (B.conj().T @ h_Gamma @ B)
+        h, h_pair = block[:M, :M], block[:M, M:]
+        dtheta = (
+            -E
+            + 0.25 * (phi - phi0) @ h_phi
+            + 0.25 * jnp.trace(h_Gamma @ Gamma)
+            - 0.5 * jnp.trace(h)
+            - jnp.trace(h_pair.conj() @ Xi)
+        )
+        dXi = -1j * (0.5 * h_pair + h @ Xi + Xi @ h.T + 2.0 * Xi @ h_pair.conj() @ Xi)
+        return bosons.apply_sigma(h_phi, axis=-1), bosons.real_time_rhs(Gamma, h_Gamma), dtheta, dXi
+
+    def step(y, _):
+        y = dynamics.rk4_step(rhs, y, dt)
+        dbeta = (0.5 * (B.conj().T @ (y[0] - phi0)))[:M].conj()
+        return y, jnp.exp(1j * y[2] - 0.5 * jnp.vdot(dbeta, dbeta) + dbeta @ y[3] @ dbeta)
+
+    start = (phi0, ket0.state.Gamma_b, jnp.zeros((), complex), jnp.zeros((M, M), complex))
+    _, S = jax.jit(lambda y: jax.lax.scan(step, y, length=n_steps))(start)
+    np.testing.assert_allclose(run.S[1:], S[stride - 1 :: stride], rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(run.E, run.E[0], rtol=1e-9)
+    assert float(bosons.purity_defect(run.final_state.state.Gamma_b)) < 1e-11
+
+
+def test_ramsey_evolution_continues_from_the_final_state():
     """Two half-length runs join into the full one when the second keeps the original ket as its reference."""
-    with jax.enable_x64():
-        H = bk.BosonicKondoHamiltonian(
-            eps=jnp.array([-1.2, 0.7, -1.2, 0.7]),
-            gx=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
-            gy=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
-            gz=jnp.array([[-0.9, 0.25], [0.25, -0.4]]),
-            hz=jnp.asarray(0.3),
-            lam=jnp.asarray(2.5),
-            sector_sign=1.0,
-        )
-        ket0 = BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, 0.65, -0.35])), jnp.asarray(0.0))
-        dt, n_half = 0.002, 40
-        full = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=2 * n_half, stride=4)
-        part1 = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=n_half, stride=4)
-        part2 = bk.evolve_bosonic_kondo(H, part1.final_ket, dt=dt, n_steps=n_half, stride=4, ref_ket=ket0)
-        half = n_half // 4
-        assert abs(complex(full.S[half]) - 1.0) > 1e-3
-        for name in ("S", "mz", "E", "N_up"):
-            np.testing.assert_allclose(getattr(part2, name), getattr(full, name)[half:], rtol=1e-11, atol=1e-11)
-        # Without `ref_ket` the overlap reference silently restarts at the chunk boundary
-        np.testing.assert_allclose(
-            bk.evolve_bosonic_kondo(H, part1.final_ket, dt=dt, n_steps=n_half, stride=4).S[0], 1.0, atol=1e-13
-        )
+    H, ket0 = _two_mode_quench()
+    full = bk.evolve_bosonic_kondo(H, ket0, 0.002, 80, stride=4)
+    first = bk.evolve_bosonic_kondo(H, ket0, 0.002, 40, stride=4)
+    second = bk.evolve_bosonic_kondo(H, first.final_state, 0.002, 40, stride=4, reference=ket0)
+    assert abs(complex(full.S[10]) - 1.0) > 1e-3
+    for name in ("S", "mz", "E", "S_tot_z"):
+        np.testing.assert_allclose(getattr(second, name), getattr(full, name)[10:], rtol=1e-11, atol=1e-11)
+
+
+def test_rydberg_bath():
+    """Free modes without a potential; for 87Rb(87s) the published bound states and an analytic Ramsey signal."""
+    free = bk.build_rydberg_bath(4, n_grid=1200, potentials=lambda r: (0.0 * r, 0.0 * r))
+    momenta = np.pi * np.arange(1, 5) / (free.R - free.r0)
+    np.testing.assert_allclose(free.eps, bk.HARTREE_KHZ * momenta**2 / (2.0 * bk.RB87_MASS), rtol=2e-4)
+    assert free.bound_energies_mean.size == 0 and not np.any(free.g_mn)
+
+    bath = bk.build_rydberg_bath(n_modes=12, n_grid=500)
+    np.testing.assert_allclose(bath.bound_energies_mean, [-21.5, -13.1, -3.8], atol=0.8)
+    outermost = bath.V_mean[bath.r_grid > 13000.0]
+    np.testing.assert_allclose(outermost.min(), -61.0, atol=3.0)
+
+    H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=0.0, hz=12.5)
+    run = bk.evolve_bosonic_kondo(H, bk.initial_state(bath, 1.2e12), dt=0.00025, n_steps=100, stride=20)
+    S, shift = bk.mean_field_ramsey(bath, 1.2e12, run.t, hz=12.5)
+    np.testing.assert_allclose(run.S, S, rtol=1e-11, atol=1e-11)
+    np.testing.assert_allclose(run.E[0], shift, rtol=1e-12)
+    np.testing.assert_allclose(run.mz, 1.0, atol=1e-13)
+
+
+def test_static_atoms_match_fock_space():
+    """Atoms at fixed positions are modes with one boson each, which the exchange flips but does not move."""
+    v0, g_par, g_perp = jnp.array([-0.7, 0.4, 0.2]), jnp.array([0.9, -0.5, 1.4]), jnp.array([1.3, 0.6, -0.8])
+    H = bk.BosonicKondoHamiltonian(jnp.tile(v0, 2), jnp.diag(g_perp), jnp.diag(g_perp), jnp.diag(g_par))
+    space = fock.ProductSpace((fock.SpinFock(1), fock.BosonFock(6, 3, total_cutoff=True)))
+    atoms = space.factors[1].vacuum()
+    for site in (3, 4, 5):  # spin-down modes
+        atoms = space.factors[1].apply_bd(atoms, site)
+    psi0 = jnp.kron(jnp.array([1.0, 0.0]), atoms)
+    t = jnp.linspace(0.0, 6.0, 25)
+
+    def magnetization(psi):
+        up, down = jnp.sum(jnp.abs(psi.reshape(2, -1)) ** 2, axis=1)
+        return up - down
+
+    H_lab = fock.compile_operator(H.to_operator_sum(), space)
+    omega = jnp.linspace(-400.0, 400.0, 16001)
+    spectrum, mz, mean = bk.static_central_spin(v0, g_par, g_perp, t, omega, 0.1)
+    np.testing.assert_allclose(mz, fock.evolve(H_lab, psi0, t, magnetization), atol=1e-10)
+    assert float(mz.min()) < 0.0
+    np.testing.assert_allclose(mean, fock.expect(H_lab, psi0), rtol=1e-12)
+    np.testing.assert_allclose(jnp.trapezoid(spectrum, omega), jnp.pi, rtol=1e-3)
+
+
+def test_static_atoms_have_the_mean_field_detuning():
+    """Uniform random positions average the detuning to rho times the volume integral of V_mean."""
+    bath = bk.build_rydberg_bath(n_modes=4, n_grid=500)
+    t, omega, n = jnp.linspace(0.0, 0.1, 11), jnp.linspace(-400.0, 50.0, 46), 1000
+    mc = bk.static_central_spin_mc(jax.random.key(0), bath, 3.0e12, t, omega, gamma=8.0, n_samples=n)
+    shell = 4.0 * jnp.pi * bath.r_grid**2 * 3.0e12 * bk.BOHR_CM**3 * (bath.r_grid < 18000.0)
+    mean = jnp.trapezoid(shell * bath.V_mean, bath.r_grid)
+    error = jnp.sqrt(jnp.trapezoid(shell * bath.V_mean**2, bath.r_grid) / n)
+    assert abs(float(mc.mean_omega - mean)) < 4.0 * float(error) < 0.2 * abs(float(mean))
+    np.testing.assert_allclose(mc.mz_samples[:, 0], 1.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("s", [1.0, -1.0])
+def test_ground_state_is_variational(s):
+    """Imaginary time stays above the exact energy of its parity sector and finds the vacuum, exact for s = -1."""
+    exchange = (jnp.array([[g]]) for g in (-0.6, -0.6, -0.4))
+    H = bk.BosonicKondoHamiltonian(jnp.array([1.2, 1.5]), *exchange, 0.55, sector_sign=s)
+    space = fock.ProductSpace((fock.SpinFock(1), fock.BosonFock(2, 14, total_cutoff=True)))
+    parity = jnp.kron(SZ, space.factors[1].parity_op((0,)))
+    other_sector = 50.0 * (jnp.eye(space.dim) - s * parity)
+    exact = fock.eigh(fock.to_dense(H.to_operator_sum(), space) + other_sector)[0][0]
+
+    start = BosonGaussian.coherent(jnp.array([0.2, -0.15]))
+    found = minimizers.minimize(H, start, minimizers.ImaginaryTimeFlow(0.05, 1e-9, 2000)).checked()
+    assert found.objective >= exact - 1e-11
+    if s < 0:
+        np.testing.assert_allclose(found.objective, exact, rtol=1e-10)

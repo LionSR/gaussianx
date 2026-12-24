@@ -1,479 +1,203 @@
-r"""Nonperturbative multimode waveguide QED in the asymptotically decoupled frame.
+r"""Quantum emitters in a waveguide at any light–matter coupling (Ashida et al., `arXiv:2105.08833`).
 
-Implements the asymptotically decoupled (AD) non-Gaussian polaron formulation of
-minimal-coupling multimode waveguide quantum electrodynamics from Y. Ashida,
-T. Yokota, A. İmamoğlu, and E. Demler, *Nonperturbative Waveguide Quantum
-Electrodynamics*, Phys. Rev. Research **4**, 023194 (2022) (`arXiv:2105.08833`):
+An emitter of mass $m$ in a symmetric quartic potential $V$ couples to photon modes in the Coulomb gauge (Eq. 1),
 
-- Exact Bogoliubov + AD unitary decoupling $\hat{U} = \exp(-i \hat{P}\hat{\Xi})$
-  for arbitrary multimode photonic baths: even-parity folded 1D coupled-cavity
-  arrays (Sec. IV & App. B), discretized 1D photonic continua
-  (`gaussianx.quadrature.QuadratureGrid.gauss_legendre`), and gapless
-  circuit-QED transmission lines (Sec. VI.B).
-- Exact Gauss–Hermite vacuum-dressed effective potentials $V_{\mathrm{eff}}(Q)$
-  (`transformations.asymptotic_decoupling.gaussian_convolved_potential`,
-  `double_well_effective_barrier`, Eqs. 23 and 52).
-- Real-symmetric polynomial-scaling few-photon AD exact diagonalization on
-  `gaussianx.fock.BosonFock(M, N_c, total_cutoff=True)` with exact $\mathbb{Z}_2$
-  parity splitting and optional variational polaron optimization via
-  `gaussianx.minimizers.lbfgs`.
-- Effective two-level AD-frame Jaynes–Cummings (RWA, Eqs. 53–56) and multimode
-  Quantum Rabi (Eq. 60) models vs. naive Coulomb-gauge RWA (Eqs. 57–59).
-- Single-photon waveguide scattering of the AD-frame two-level rotating-wave model ($t(\omega)$,
-  $r(\omega)$, $T(\omega) + R(\omega) = 1$, diamagnetic phase shift, Lamb shift,
-  and quasi-BIC linewidth turnover $\Gamma_{\mathrm{AD}} \propto g^{-3/2}$).
-- Quench dynamics $d_i \to d_f$ (`waveguide_quench` with `gaussianx.fock.evolve`,
-  Sec. IV.D, Fig. 6), transforming back to Coulomb-gauge real-space
-  photon occupations $n_x(t) = \langle \hat{a}_x^\dagger \hat{a}_x \rangle_{\mathrm{C}}$.
-- Multi-emitter waveguide-mediated couplings $\mu_{ij}$, position-dependent
-  effective mass $m_{\mathrm{eff},j}$, and effective transverse-field Ising
-  couplings $J_{ij}$ (Sec. V, Eqs. 64–76).
-- Gapless circuit-QED continuum Dyson–SCHA variational Gaussian reentrant
-  localization–delocalization phase boundary (Sec. VI, Eqs. 95–100).
+$$
+\hat{H}_{\mathrm{C}} = \frac{(\hat{P} - q\hat{A})^2}{2m} + V(\hat{Q}) + \sum_k \omega_k \hat{a}_k^\dagger \hat{a}_k,
+\qquad
+q\hat{A} = \sum_k g_k \sqrt{\frac{m}{\omega_k}}\, (\hat{a}_k + \hat{a}_k^\dagger).
+$$
 
-Units follow `NOTATION.md` ($\hbar = 1$), with default cavity/emitter scales
-$\omega_c = m = 1$. All parameter and state containers are immutable JAX
-PyTrees compatible with `jax.jit`, `jax.vmap`, and automatic differentiation.
+In the asymptotically decoupled (AD) frame of `transformations.multimode_ad_params` it becomes (Eq. 14)
+
+$$
+\hat{H}_U = \frac{\hat{P}^2}{2 m_{\mathrm{eff}}} + V(\hat{Q} + \hat{\Xi}) + \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n,
+\qquad
+\hat{\Xi} = i \sum_n \xi_n (\hat{b}_n^\dagger - \hat{b}_n),
+$$
+
+up to the zero-point energy $\frac{1}{2}\sum_n (\Omega_n - \omega_n)$. The displacements $\xi_n$ are small for weak
+and for strong coupling, so a few dressed photons describe the emitter at any coupling.
+
+- `cavity_array` gives the modes of an array of cavities (Sec. IV). Other baths are built as `WaveguideQEDParams`.
+- `solve_waveguide_qed_ground` diagonalizes $\hat{H}_U$ with a cutoff in the number of dressed photons,
+  `solve_waveguide_two_level_models` keeps two levels of the emitter (Fig. 5), and `waveguide_quench` prepares the
+  dynamics after a change of the potential (Fig. 6).
+- `solve_waveguide_polaron` optimizes the displacements of a state without photons, and
+  `waveguide_single_photon_scattering` gives the transmission of one photon. Both go beyond the paper.
+- `two_emitter_waveguide_parameters` (Fig. 7) and `circuit_qed_reentrant_phase` (Fig. 9) evaluate the interaction of
+  two emitters and the localization boundary of a Josephson junction on a transmission line.
+
+Units are $\hbar = 1$, and by default $\omega_c = m = 1$.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass
+from functools import partial
 import math
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from .. import fock, minimizers, quadrature, solvers
-from ..operator.terms import OperatorSum, product_word
-from ..transformations import asymptotic_decoupling as _ad
-
-
-# ---------------------------------------------------------------------------
-# Pure-JAX PyTree containers
-# ---------------------------------------------------------------------------
+from ..operator import SpinBosonSystem
+from ..results import SolveResult
+from ..transformations import MultimodeADParams, multimode_ad_params
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class WaveguideQEDParams:
-    r"""Parameters for a quantum emitter coupled to a multimode 1D photonic waveguide.
-
-    Covers coupled-cavity arrays (`2105.08833` Sec. IV & App. B), discretized 1D
-    photonic continua via `gaussianx.quadrature`, and single-mode reference checks.
+    r"""Emitter and photon modes of $\hat{H}_{\mathrm{C}}$.
 
     Attributes
     ----------
     omega_k : Array
-        Bare photonic mode frequencies $\omega_k$ of shape `(M,)`.
+        Mode frequencies $\omega_k$, of shape `(M,)`.
     g_k : Array
-        Bare light–matter mode couplings $g_k = q f_k \sqrt{\omega_k / (m \hbar)}$ of shape `(M,)`.
-    g : Array
-        Characteristic coupling strength $g = \sqrt{\sum_k g_k^2}$.
-    omega_c : Array
-        Characteristic resonator frequency $\omega_c > 0$.
+        Couplings $g_k$, of shape `(M,)`.
+    potential : Array
+        Coefficients $(c_0, c_2, c_4)$ of $V(Q) = c_0 + c_2 Q^2 + c_4 Q^4$.
     mass : Array
-        Bare emitter mass $m > 0$.
-    v : Array
-        Double-well potential barrier $v$ in $V(Q) = v (1 - Q^2 / d^2)^2$
-        (or harmonic frequency $\omega_0$ when `potential_kind == "harmonic"`).
-    d : Array
-        Double-well minimum position $d$ (unused when `potential_kind == "harmonic"`).
-    mode_weights : Array
-        Real-space mode amplitude $M_{0p}$ at the emitter position $x = 0$, shape `(M,)`.
-    mode_transform : Array
-        Orthogonal real-space-to-eigenmode matrix $M_{xp}$ of shape `(M, M)`.
-    bandwidth : Array
-        Cavity-array hopping $J$ (or UV cutoff $\Omega_{\mathrm{UV}}$ for `"continuum"`).
-    bath_kind : str
-        Bath discretization kind: `"cavity_array"` or `"continuum"`.
-    potential_kind : str
-        Emitter potential kind: `"double_well"` ($v (1 - Q^2 / d^2)^2$) or
-        `"harmonic"` ($\frac{1}{2} m v^2 Q^2$).
+        Emitter mass $m$.
+    omega_c, J, cavity_modes : Array or None
+        Frequency and hopping of a cavity array, and the amplitudes $M_{xp}$ of its modes $p$ at the cavities $x \ge 0$
+        (see `cavity_array`).
     """
 
     omega_k: Array
     g_k: Array
-    g: Array
-    omega_c: Array
-    mass: Array
-    v: Array
-    d: Array
-    mode_weights: Array
-    mode_transform: Array
-    bandwidth: Array
-    bath_kind: str = field(default="cavity_array", metadata={"static": True})
-    potential_kind: str = field(default="double_well", metadata={"static": True})
+    potential: Array
+    mass: Array | float = 1.0
+    omega_c: Array | float | None = None
+    J: Array | float | None = None
+    cavity_modes: Array | None = None
+
+    def ad_frame(self) -> MultimodeADParams:
+        """Dressed modes, displacements and effective mass of the asymptotically decoupled frame."""
+        return multimode_ad_params(self.omega_k, self.g_k, mass=self.mass)
 
 
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class WaveguideQEDState:
-    r"""Asymptotically decoupled ground and low-lying spectral state of waveguide QED."""
-
-    params: WaveguideQEDParams
-    omega_dressed: Array
-    orthogonal_O: Array
-    zeta_n: Array
-    xi_n: Array
-    xi_sq: Array
-    m_eff: Array
-    v_eff: Array
-    d_eff: Array
-    matter_energies: Array
-    matter_states: Array
-    matter_parities: Array
-    x_grid: Array
-    delta_g: Array
-    g_tilde_n: Array
-    g_tilde_n_bare_dv: Array
-    ed_energies: Array
-    ed_eigenvectors: Array
-    ground_state: Array
-    photon_number_ad: Array
-    photon_number_coulomb: Array
-    mode_occupations_ad: Array
-    mode_occupations_coulomb: Array
-    zero_point_shift: Array
-    n_photon_cutoff: int = field(default=2, metadata={"static": True})
-    alpha_cutoff: int = field(default=10, metadata={"static": True})
-    parity_sector: str | None = field(default=None, metadata={"static": True})
-
-
-# ---------------------------------------------------------------------------
-# Coordinate grids, effective potentials, and 1D parity-adapted matter solver
-# ---------------------------------------------------------------------------
-
-
-def _matter_states(p2_op: Array, potential: Array, mass: Array, n_states: int) -> tuple[Array, Array]:
-    r"""Lowest eigenpairs of $\hat{P}^2 / (2m) + V(Q)$ for a symmetric potential, alternately even and odd."""
-    return quadrature.parity_eigh(0.5 * p2_op / mass + jnp.diag(potential), n_states)
+def double_well(v: float | Array, d: float | Array) -> Array:
+    r"""Coefficients $(c_0, c_2, c_4)$ of $V(Q) = v (1 - Q^2 / d^2)^2$ (Eq. 46)."""
+    return jnp.array([v, -2.0 * v / d**2, v / d**4])
 
 
 def double_well_effective_barrier(
-    v: float | Array,
-    d: float | Array,
-    xi_sq: float | Array,
+    v: float | Array, d: float | Array, xi_sq: float | Array
 ) -> tuple[Array, Array]:
-    r"""Vacuum-renormalized double-well barrier $v_{\mathrm{eff}}$ and minimum $d_{\mathrm{eff}}$ (`2105.08833` Eq. 52).
-
-    For $V(Q) = v (1 - Q^2 / d^2)^2$ dressed by vacuum fluctuations of variance
-    $\xi^2 = \sum_n \xi_n^2$:
+    r"""Barrier and minima of $v (1 - Q^2/d^2)^2$ dressed by the fluctuations $\xi^2 = \sum_n \xi_n^2$ (Eq. 52).
 
     $$
-    v_{\mathrm{eff}} = \begin{cases}
-      v \left(1 - \frac{3 \xi^2}{d^2}\right)^2, & \xi \le d / \sqrt{3}, \\
-      0, & \xi > d / \sqrt{3},
-    \end{cases}
-    \qquad
-    d_{\mathrm{eff}} = d \left(\frac{v_{\mathrm{eff}}}{v}\right)^{1/4}.
+    v_{\mathrm{eff}} = v \left(1 - \frac{3 \xi^2}{d^2}\right)^2, \qquad
+    d_{\mathrm{eff}} = d \left(1 - \frac{3 \xi^2}{d^2}\right)^{1/2}.
     $$
+
+    Both vanish for $\xi \ge d / \sqrt{3}$, where the dressed potential has a single minimum.
     """
-    v_a = jnp.asarray(v)
-    d_a = jnp.asarray(d)
-    xi2 = jnp.asarray(xi_sq)
-    factor = jnp.maximum(1.0 - 3.0 * xi2 / (d_a * d_a), 0.0)
-    v_eff = v_a * factor * factor
-    d_eff = d_a * jnp.sqrt(factor)
-    return v_eff, d_eff
+    factor = jnp.maximum(1.0 - 3.0 * xi_sq / d**2, 0.0)
+    return v * factor**2, d * jnp.sqrt(factor)
 
 
-def _potential_coeffs(params: WaveguideQEDParams) -> tuple[Array, Array, Array]:
-    r"""Return `(c0, c2, c4)` for $V(Q) = c_0 + c_2 Q^2 + c_4 Q^4$."""
-    if params.potential_kind == "double_well":
-        v, d = params.v, params.d
-        return v, -2.0 * v / (d * d), v / (d**4)
-    if params.potential_kind == "harmonic":
-        w0 = params.v
-        return jnp.zeros_like(w0), 0.5 * params.mass * w0 * w0, jnp.zeros_like(w0)
-    raise ValueError(
-        f"Unknown potential_kind {params.potential_kind!r}; expected 'double_well' or 'harmonic'."
-    )
-
-
-def _quartic_veff_derivatives(
-    x: Array,
-    c0: Array,
-    c2: Array,
-    c4: Array,
-    xi_sq: Array,
-) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Exact derivatives $V_{\mathrm{eff}}^{(l)}(Q)$ ($l = 0, \dots, 4$) for $V(Q) = c_0 + c_2 Q^2 + c_4 Q^4$."""
-    c0_eff = c0 + c2 * xi_sq + 3.0 * c4 * xi_sq * xi_sq
-    c2_eff = c2 + 6.0 * c4 * xi_sq
-    x2 = x * x
-    v0 = c0_eff + c2_eff * x2 + c4 * x2 * x2
-    v1 = 2.0 * c2_eff * x + 4.0 * c4 * x2 * x
-    v2 = 2.0 * c2_eff + 12.0 * c4 * x2
-    v3 = 24.0 * c4 * x
-    v4 = jnp.full_like(x, 24.0 * c4)
-    return v0, v1, v2, v3, v4
-
-
-# ---------------------------------------------------------------------------
-# Waveguide bath builders & exact Bogoliubov-AD diagonalization
-# ---------------------------------------------------------------------------
-
-
-def waveguide_qed_bath(
+def cavity_array(
     n_modes: int,
+    g: float | Array,
+    J: float | Array,
+    potential: Array,
     *,
-    g: float | Array = 1.0,
     omega_c: float | Array = 1.0,
-    bandwidth: float | Array = 0.1,
     mass: float | Array = 1.0,
-    v: float | Array = 0.5,
-    d: float | Array = 0.87,
-    bath_kind: str = "cavity_array",
-    potential_kind: str = "double_well",
-    alpha: float | Array | None = None,
-    omega_uv: float | Array | None = None,
-    s_ohmic: float = 1.0,
-    omega_min: float = 0.0,
 ) -> WaveguideQEDParams:
-    r"""Construct a multimode 1D photonic waveguide bath (`2105.08833` Sec. IV & App. B).
+    r"""Emitter at the central cavity of an array of $L = 2M - 1$ cavities with band $\omega_c - J \cos k$ (App. B).
 
-    Supports:
-
-    - `bath_kind="cavity_array"`: Even-parity folded 1D coupled-cavity array of
-      $L = 2 M - 1$ cavities (`n_modes` $= M = (L + 1) / 2$), nearest-neighbor
-      hopping $J =$ `bandwidth`, bare dispersion $\omega_k = \omega_c - J \cos k$,
-      and local emitter coupling $g_p = g \sqrt{\omega_p / \omega_c}\, M_{0p}$
-      (Eqs. 41–45, App. B).
-    - `bath_kind="continuum"`: Discretized 1D photonic continuum of `n_modes`
-      modes on $[\omega_{\min}, \Omega_{\mathrm{UV}}]$ built with
-      `gaussianx.quadrature.QuadratureGrid.gauss_legendre`.
-
-    Parameters
-    ----------
-    n_modes : int
-        Number of coupled bath modes $M$ (for `"cavity_array"`, even modes
-        $M_e = (L + 1) / 2$).
-    g : float or Array, optional
-        Characteristic light–matter coupling strength $g = \sqrt{\sum_k g_k^2}$.
-    omega_c : float or Array, optional
-        Resonator center frequency $\omega_c$ (default `1.0`).
-    bandwidth : float or Array, optional
-        Cavity-array hopping $J$ (or UV cutoff for `"continuum"` if `omega_uv=None`).
-    mass : float or Array, optional
-        Bare emitter mass $m$ (default `1.0`).
-    v, d : float or Array, optional
-        Double-well parameters $V(Q) = v (1 - Q^2 / d^2)^2$ (or `v` $=\omega_0$
-        when `potential_kind="harmonic"`).
-    bath_kind : {"cavity_array", "continuum"}, optional
-        Bath model (default `"cavity_array"`).
-    potential_kind : {"double_well", "harmonic"}, optional
-        Emitter potential kind (default `"double_well"`).
-    alpha : float, Array, or None, optional
-        Dimensionless fine-structure / Ohmic coupling strength $\alpha$ for
-        `bath_kind="continuum"` (overrides `g` when provided).
-    omega_uv : float, Array, or None, optional
-        UV cutoff $\Omega_{\mathrm{UV}}$ for `bath_kind="continuum"`.
-    s_ohmic : float, optional
-        Spectral exponent $s$ for `bath_kind="continuum"` (default `1.0`).
-    omega_min : float, optional
-        IR frequency cutoff for `bath_kind="continuum"` (default `0.0`).
+    Only the `n_modes` $= M$ modes that are even under reflection couple to the emitter. They are the modes of a half
+    chain that starts at cavity 0, whose first bond is $-J/\sqrt{2}$ and whose other bonds are $-J/2$. A mode with the
+    amplitude $M_{0p}$ at the emitter has the coupling $g_p = g \sqrt{\omega_p / \omega_c}\, M_{0p}$ (Eqs. 41–45), so
+    $\sum_p g_p^2 = g^2$.
     """
-    M = int(n_modes)
-    if M < 1:
-        raise ValueError(f"n_modes must be >= 1, got {n_modes}.")
-    g_a = jnp.asarray(g)
-    wc = jnp.asarray(omega_c, dtype=g_a.dtype)
-    J = jnp.asarray(bandwidth, dtype=g_a.dtype)
-    m = jnp.asarray(mass, dtype=g_a.dtype)
-    v_a = jnp.asarray(v, dtype=g_a.dtype)
-    d_a = jnp.asarray(d, dtype=g_a.dtype)
-
-    if bath_kind == "cavity_array":
-        if M == 1:
-            omega_k = jnp.array([wc])
-            M_mat = jnp.ones((1, 1), dtype=g_a.dtype)
-            w0 = jnp.ones((1,), dtype=g_a.dtype)
-        else:
-            h = jnp.diag(jnp.full((M,), wc))
-            h = h.at[0, 1].set(-J / math.sqrt(2.0)).at[1, 0].set(-J / math.sqrt(2.0))
-            if M > 2:
-                idx = jnp.arange(1, M - 1)
-                h = h.at[idx, idx + 1].set(-0.5 * J).at[idx + 1, idx].set(-0.5 * J)
-            omega_k, M_mat = jnp.linalg.eigh(h)
-            w0 = M_mat[0, :]
-        g_k = g_a * jnp.sqrt(omega_k / wc) * w0
-        return WaveguideQEDParams(
-            omega_k=omega_k,
-            g_k=g_k,
-            g=g_a,
-            omega_c=wc,
-            mass=m,
-            v=v_a,
-            d=d_a,
-            mode_weights=w0,
-            mode_transform=M_mat,
-            bandwidth=J,
-            bath_kind="cavity_array",
-            potential_kind=str(potential_kind),
-        )
-
-    if bath_kind == "continuum":
-        uv = float(omega_uv) if omega_uv is not None else float(J)
-        lo = float(omega_min)
-        grid = quadrature.QuadratureGrid.gauss_legendre(M, lo, uv)
-        omega_k = jnp.asarray(grid.nodes, dtype=g_a.dtype)
-        weights = jnp.asarray(grid.weights, dtype=g_a.dtype)
-        if alpha is not None:
-            alpha_a = jnp.asarray(alpha, dtype=g_a.dtype)
-            g_k_sq = (
-                alpha_a
-                * (omega_k ** float(s_ohmic))
-                * (uv ** (1.0 - float(s_ohmic)))
-                * weights
-                * wc
-            )
-            g_k = jnp.sqrt(jnp.maximum(g_k_sq, 0.0))
-            g_eff = jnp.sqrt(jnp.sum(g_k * g_k))
-        else:
-            w_norm = (omega_k ** float(s_ohmic)) * weights
-            w_norm = w_norm / jnp.sum(w_norm)
-            g_k = g_a * jnp.sqrt(w_norm)
-            g_eff = g_a
-        w0 = g_k / jnp.where(g_eff > 0.0, g_eff, 1.0)
-        M_mat = jnp.eye(M, dtype=g_a.dtype)
-        return WaveguideQEDParams(
-            omega_k=omega_k,
-            g_k=g_k,
-            g=g_eff,
-            omega_c=wc,
-            mass=m,
-            v=v_a,
-            d=d_a,
-            mode_weights=w0,
-            mode_transform=M_mat,
-            bandwidth=jnp.asarray(uv, dtype=g_a.dtype),
-            bath_kind="continuum",
-            potential_kind=str(potential_kind),
-        )
-
-    raise ValueError(
-        f"Unknown bath_kind {bath_kind!r}; expected 'cavity_array' or 'continuum'."
-    )
-
-
-def waveguide_ad_diagonalize(params: WaveguideQEDParams) -> dict[str, Array]:
-    r"""Exact multimode Bogoliubov + AD transformation (`2105.08833` Eqs. 4–16, App. A).
-
-    Diagonalizes the diamagnetic quadratic photon matrix
-
-    $$
-    K_{kk'} = \delta_{kk'} \omega_k^2 + 2 g_k g_{k'}
-      = \sum_n O_{kn} \Omega_n^2 O_{k'n},
-    $$
-
-    sorted so that $n = 0$ is the highest-frequency localized dominant mode
-    $\Omega_0 \simeq \sqrt{\omega_c^2 + 2 g^2}$. Returns $\Omega_n$, $O_{kn}$,
-    $\zeta_n$, $\xi_n = \zeta_n / \Omega_n$, $\Theta = \sum_k (g_k / \omega_k)^2$,
-    $m_{\mathrm{eff}} = m (1 + 2 \Theta)$, and $\delta E_{\mathrm{ZP}} = \frac{1}{2}\sum_n (\Omega_n - \omega_n)$.
-    """
-    wk = params.omega_k
-    gk = params.g_k
-    m = params.mass
-    ad = _ad.multimode_ad_params(wk, gk, mass=m, descending=True, fix_sign=True)
-    Om = ad.omega_dressed
-    O_mat = ad.orth
-    c_n = O_mat.T @ gk
-    zeta_n = ad.zeta[:, 0]
-    xi_n = ad.xi[:, 0]
-    Theta = jnp.sum((gk / wk) ** 2)
-    m_eff = m * (1.0 + 2.0 * Theta)
-    zp_shift = 0.5 * jnp.sum(Om - wk)
-    return {
-        "omega_dressed": Om,
-        "orthogonal_O": O_mat,
-        "c_n": c_n,
-        "zeta_n": zeta_n,
-        "xi_n": xi_n,
-        "xi_sq": jnp.sum(xi_n * xi_n),
-        "Theta": Theta,
-        "m_eff": m_eff,
-        "zero_point_shift": zp_shift,
-    }
+    bonds = np.full(n_modes - 1, 0.5)
+    bonds[:1] = math.sqrt(0.5)
+    hopping = np.diag(bonds, 1) + np.diag(bonds, -1)
+    omega_k, modes = jnp.linalg.eigh(omega_c * np.eye(n_modes) - J * hopping)
+    return WaveguideQEDParams(omega_k, g * jnp.sqrt(omega_k / omega_c) * modes[0], potential, mass, omega_c, J, modes)
 
 
 # ---------------------------------------------------------------------------
-# Few-photon AD Hamiltonian & exact Coulomb-gauge photon observables
+# Few-photon Hamiltonian in the AD frame
 # ---------------------------------------------------------------------------
 
 
-def _lowering_tables(bf: fock.BosonFock) -> tuple[Array, Array]:
-    r"""Dense `(M, n_low)` tables of $\hat{b}_m$ on a graded total-cutoff space.
+def _effective_potential(x: Array, potential: Array, xi_sq: Array | float) -> tuple[Array, ...]:
+    r"""Vacuum average $V_{\mathrm{eff}}(x) = \langle V(x + \hat{\Xi})\rangle$ and its first four derivatives.
 
-    States with fewer than `cutoff` photons are the first `n_low` basis states,
-    and $(\hat{b}_m \psi)_j = \mathrm{val}_{mj}\, \psi_{\mathrm{dst}_{mj}}$ for $j < n_{\mathrm{low}}$.
-    Gathers through these tables replace the sparse matrices of each mode.
+    `xi_sq` is $\langle\hat{\Xi}^2\rangle$, so zero gives the bare potential.
     """
-    tables = bf.raise_tables
+    c0, c2, c4 = potential
+    quadratic = c2 + 6.0 * c4 * xi_sq
     return (
-        jnp.stack([dst for _, dst, _ in tables]),
-        jnp.stack([val for _, _, val in tables]),
+        c0 + c2 * xi_sq + 3.0 * c4 * xi_sq**2 + quadratic * x**2 + c4 * x**4,
+        2.0 * quadratic * x + 4.0 * c4 * x**3,
+        2.0 * quadratic + 12.0 * c4 * x**2,
+        24.0 * c4 * x,
+        jnp.full_like(x, 24.0 * c4),
     )
 
 
-def _collective_raising(bf: fock.BosonFock, coef: Array) -> Array:
-    r"""Dense matrix of $\sum_m \mathrm{coef}_m \hat{b}_m^\dagger$."""
-    out = jnp.zeros((bf.dim, bf.dim), dtype=jnp.float64)
-    for c, (src, dst, val) in zip(coef, bf.raise_tables):
-        out = out.at[dst, src].add(c * val)
-    return out
+def _emitter_levels(
+    grid: tuple[Array, Array, Array], potential: Array, xi_sq: Array | float, mass: Array, n_levels: int
+) -> tuple[Array, Array]:
+    r"""Lowest eigenpairs of $\hat{P}^2/2m + V_{\mathrm{eff}}(\hat{Q})$ on a sinc grid, alternately even and odd."""
+    x, minus_d2, _ = grid
+    H = 0.5 * minus_d2 / mass + jnp.diag(_effective_potential(x, potential, xi_sq)[0])
+    return quadrature.parity_eigh(H, n_levels)
 
 
-def _matter_photon_space(
-    n_levels: int, bf: fock.BosonFock, parity_sector: str | None
-) -> fock.ProductSpace | fock.SymmetrySector:
-    r"""Matter levels times photons, restricted to one value of $(-1)^{\alpha + N}$ unless `parity_sector` is `None`."""
-    space = fock.ProductSpace((fock.SpinFock(1, local_dim=n_levels, sector="cluster"), bf))
-    if parity_sector is None:
-        return space
-    if parity_sector not in ("even", "odd"):
-        raise ValueError(f"parity_sector must be None, 'even', or 'odd'; got {parity_sector!r}.")
-    return fock.SymmetrySector.matter_boson_parity(space, int(parity_sector == "odd"))
+def _lowering_tables(photons: fock.BosonFock) -> tuple[Array, Array]:
+    r"""Tables of shape `(M, n_low)` with $(\hat{b}_m \psi)_j = \mathrm{val}_{mj}\, \psi_{\mathrm{dst}_{mj}}$.
 
-
-def _few_photon_ad_hamiltonian(
-    e_m: Array,
-    U_m: Array,
-    xs: Array,
-    params: WaveguideQEDParams,
-    Om: Array,
-    xi_n: Array,
-    bf: fock.BosonFock,
-    parity_sector: str | None,
-) -> fock.FockOperator:
-    r"""Few-photon AD Hamiltonian, real symmetric after the phase rotation $\hat{b}_n = -i \tilde{b}_n$.
-
-    It is applied without being formed. With $B = -\sum_n \xi_n \tilde{b}_n$,
-
-    $$
-    \sum_{l=1}^{4} \frac{V^{(l)}}{l!} :\!\hat{\Xi}^l\!:
-      = \sum_{k=0}^{4} (B^\dagger)^k \sum_{j} \frac{V^{(k+j)}}{k!\, j!} B^j ,
-    $$
-
-    which costs four collective lowerings and four raisings per application. Each
-    lowering shrinks the support to states with one photon fewer, so only the first
-    lowering and the last raising touch arrays of the size of the full state.
+    The basis is ordered by the number of photons. The first `n_low` states have fewer than `cutoff` photons, and
+    $\hat{b}_m \psi$ vanishes on the others.
     """
-    dst, val = _lowering_tables(bf)
-    coef = -xi_n[:, None] * val
-    c0, c2, c4 = _potential_coeffs(params)
-    derivs = _quartic_veff_derivatives(xs, c0, c2, c4, jnp.sum(xi_n * xi_n))[1:]
-    V = [U_m.T @ (v[:, None] * U_m) for v in derivs]
-    h_ph = bf.occupations @ Om
-    shape = (e_m.shape[0], bf.dim)
+    tables = photons.raise_tables
+    return jnp.stack([dst for _, dst, _ in tables]), jnp.stack([val for _, _, val in tables])
 
-    # widths[j]: number of basis states with at most N_c - j photons. A state lowered j times,
-    # or one that will still be raised j times, lives on the first widths[j] states.
-    totals = bf.total_occupation
-    widths = [int((totals <= bf.cutoff - j).sum()) for j in range(5)]
+
+def _ad_hamiltonian(
+    energies: Array,
+    levels: Array,
+    x: Array,
+    potential: Array,
+    frame: MultimodeADParams,
+    photons: fock.BosonFock,
+    parity: int | None,
+) -> fock.FockOperator:
+    r"""$\hat{H}_U$ on emitter levels times photons, real symmetric with the phases $\hat{b}_n = -i \tilde{b}_n$.
+
+    It is applied without being formed. With $B = -\sum_n \xi_n \tilde{b}_n$, the photon-dependent part of
+    $V(\hat{Q} + \hat{\Xi})$ is
+
+    $$
+    \sum_{l=1}^{4} \frac{V_{\mathrm{eff}}^{(l)}}{l!} :\!\hat{\Xi}^l\!:
+      = \sum_{k + j \ge 1} (B^\dagger)^k \frac{V_{\mathrm{eff}}^{(k+j)}}{k!\, j!} B^j ,
+    $$
+
+    which costs four collective lowerings and four raisings per application. Each lowering shrinks the support to
+    states with one photon fewer, so only the first lowering and the last raising touch arrays of the full size.
+    """
+    dst, val = _lowering_tables(photons)
+    coef = -frame.xi[:, None] * val
+    derivatives = _effective_potential(x, potential, jnp.sum(frame.xi**2))[1:]
+    V = [levels.T @ (dv[:, None] * levels) for dv in derivatives]
+    photon_energies = photons.occupations @ frame.omega_dressed
+    shape = (energies.size, photons.dim)
+    # A state lowered j times, or one that will still be raised j times, lives on the first widths[j] basis states.
+    widths = [int((photons.total_occupation <= photons.cutoff - j).sum()) for j in range(5)]
 
     # One gather or scatter over all modes at once: a scan over modes launches
     # one small kernel per mode and is slower on both CPU and GPU.
@@ -483,57 +207,49 @@ def _few_photon_ad_hamiltonian(
     def raise_(psi: Array, width: int) -> Array:
         w_in = psi.shape[1]
         updates = coef[None, :, :w_in] * psi[:, None, :]
-        return (
-            jnp.zeros((psi.shape[0], width), psi.dtype)
-            .at[:, dst[:, :w_in].reshape(-1)]
-            .add(updates.reshape(psi.shape[0], -1))
-        )
+        out = jnp.zeros((psi.shape[0], width), psi.dtype)
+        return out.at[:, dst[:, :w_in].reshape(-1)].add(updates.reshape(psi.shape[0], -1))
 
     def matvec(vector: Array) -> Array:
         psi = vector.reshape(shape)
         lowered = [psi]
-        for j in range(1, 5):
-            lowered.append(lower(lowered[-1], widths[j]))
+        for width in widths[1:]:
+            lowered.append(lower(lowered[-1], width))
         acc = None
         for k in range(4, -1, -1):
-            w = widths[k]
-            term = jnp.zeros((psi.shape[0], w), psi.dtype)
-            for j in range(5 - k):
-                if k + j == 0:
-                    continue
-                part = (V[k + j - 1] @ lowered[j][:, :w]) / (math.factorial(k) * math.factorial(j))
+            width = widths[k]
+            term = jnp.zeros((psi.shape[0], width), psi.dtype)
+            for j in range(1 if k == 0 else 0, 5 - k):  # k = j = 0 is V_eff itself, which `energies` contains
+                part = (V[k + j - 1] @ lowered[j][:, :width]) / (math.factorial(k) * math.factorial(j))
                 term = term.at[:, : part.shape[1]].add(part)
-            acc = term if acc is None else term + raise_(acc, w)
-        return (e_m[:, None] * psi + psi * h_ph[None, :] + acc).ravel()
+            acc = term if acc is None else term + raise_(acc, width)
+        return (energies[:, None] * psi + psi * photon_energies + acc).ravel()
 
-    full = fock.FockOperator(_matter_photon_space(e_m.shape[0], bf, None), matvec, dtype=jnp.float64)
-    return fock.compile_operator(full, _matter_photon_space(e_m.shape[0], bf, parity_sector))
-
-
-def _mode_transforms(params: WaveguideQEDParams, Om: Array, O_mat: Array) -> tuple[Array, Array]:
-    r"""Matrices $C, S$ in $\hat{a}_p = \sum_n (C_{pn} \hat{b}_n + S_{pn} \hat{b}_n^\dagger) + \dots$ of the Bogoliubov step."""
-    ratio = jnp.sqrt(Om[None, :] / params.omega_k[:, None])
-    return O_mat * 0.5 * (ratio + 1.0 / ratio), O_mat * 0.5 * (ratio - 1.0 / ratio)
+    space = fock.ProductSpace((fock.SpinFock(1, local_dim=energies.size, sector="cluster"), photons))
+    H = fock.FockOperator(space, matvec, dtype=jnp.float64)
+    return H if parity is None else fock.compile_operator(H, fock.SymmetrySector.matter_boson_parity(space, parity))
 
 
-def _photon_occupations(
+def _photon_numbers(
     psi: Array,
-    bf: fock.BosonFock,
+    photons: fock.BosonFock,
+    frame: MultimodeADParams,
+    grid: tuple[Array, Array, Array],
+    levels: Array,
     C: Array,
     S: Array,
-    xi_n: Array,
-    p_im: Array,
-    p2: Array,
 ) -> tuple[Array, Array]:
-    r"""Occupations of the modes $\hat{b}_n$ and of $\hat{a}_p$ in a state of shape `(alpha, n_ph)`.
+    r"""Number of dressed photons and occupations $\langle\hat{a}_p^\dagger\hat{a}_p\rangle$ in the Coulomb gauge.
 
-    $\hat{a} = C \hat{b} + S \hat{b}^\dagger$ plus a displacement $(C - S)\,\xi$ times the emitter
-    momentum, of which `p_im` and `p2` are the imaginary part and the square in the matter levels.
+    The state `psi` has the shape `(alpha, n_ph)` and the phases of `_ad_hamiltonian`. In the AD frame,
+    $\hat{a} = C \hat{b} - S \hat{b}^\dagger + (C - S)\,\xi\, \hat{P}$ with the matrices of `_bogoliubov_matrices`.
     """
-    dst, val = _lowering_tables(bf)
+    _, minus_d2, ddx = grid
+    p_im, p2 = -levels.T @ ddx @ levels, levels.T @ minus_d2 @ levels  # imaginary part of P, and P^2
+    dst, val = _lowering_tables(photons)
     n_low = dst.shape[1]
     # b_m maps the n_low2 states with at most N_c - 2 photons back into the first n_low.
-    n_low2 = int((bf.total_occupation <= bf.cutoff - 2).sum())
+    n_low2 = int((photons.total_occupation <= photons.cutoff - 2).sum())
     b_psi = val[None] * psi[:, dst]  # (alpha, M, n_low): b_m psi
     # conj(b_m^dagger psi) on the first n_low states. val is real, so conjugating psi first
     # avoids a second (alpha, M, n_low) temporary.
@@ -543,439 +259,316 @@ def _photon_occupations(
     )(dst[:, :n_low2], val[:, :n_low2])
     # C and S are real, so only the real parts of the two correlation matrices enter.
     G = jnp.einsum("ani,ami->nm", b_psi.conj(), b_psi).real
-    F = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj).real  # -<b_m b_n> for the rotated b_n
+    F = jnp.einsum("ani,ami->nm", b_psi, bd_psi_conj).real  # -<b_m b_n>, with the sign from the phases of the basis
     Pb = jnp.einsum("ani,ai->n", b_psi, (p_im.T @ psi[:, :n_low]).conj())
-    p2_exp = jnp.real(jnp.vdot(psi, p2 @ psi))
-
-    d = (C - S) @ xi_n
+    shift = (C - S) @ frame.xi
     occupations = (
         jnp.sum(S * S + C @ G * C + S @ G * S + 2.0 * C * (S @ F.T), axis=1)
-        + 2.0 * d * jnp.real((C - S) @ Pb)
-        + d * d * p2_exp
+        + 2.0 * shift * jnp.real((C - S) @ Pb)
+        + shift**2 * jnp.real(jnp.vdot(psi, p2 @ psi))
     )
-    return jnp.diag(G), occupations
+    return jnp.trace(G), occupations
+
+
+def _bogoliubov_matrices(omega_k: Array, frame: MultimodeADParams) -> tuple[Array, Array]:
+    r"""Matrices $C, S$ of the diamagnetic step $\hat{a}_k = \sum_n (C_{kn} \hat{b}_n - S_{kn} \hat{b}_n^\dagger)$."""
+    ratio = jnp.sqrt(frame.omega_dressed / omega_k[:, None])
+    return 0.5 * frame.orth * (ratio + 1.0 / ratio), 0.5 * frame.orth * (ratio - 1.0 / ratio)
+
+
+# ---------------------------------------------------------------------------
+# Spectrum and ground state
+# ---------------------------------------------------------------------------
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, slots=True, eq=False)
+class WaveguideQEDState:
+    r"""Spectrum of $\hat{H}_U$ and the photons of its ground state.
+
+    Attributes
+    ----------
+    params, frame : WaveguideQEDParams, MultimodeADParams
+        The model and its frame.
+    x_grid : Array
+        Positions of the emitter.
+    matter_energies, matter_states : Array
+        Lowest eigenpairs of $\hat{P}^2/2m_{\mathrm{eff}} + V_{\mathrm{eff}}(\hat{Q})$, alternately even and odd.
+    energies : Array
+        Eigenvalues of $\hat{H}_U$ in ascending order. Those of $\hat{H}_{\mathrm{C}}$ lie higher by `zero_point_shift`.
+    photon_number_ad : Array
+        Number of dressed photons $\sum_n \langle\hat{b}_n^\dagger \hat{b}_n\rangle$.
+    mode_occupations : Array
+        Photons $\langle\hat{a}_k^\dagger \hat{a}_k\rangle$ of every mode in the Coulomb gauge.
+    """
+
+    params: WaveguideQEDParams
+    frame: MultimodeADParams
+    x_grid: Array
+    matter_energies: Array
+    matter_states: Array
+    energies: Array
+    photon_number_ad: Array
+    mode_occupations: Array
+
+    @property
+    def gap(self) -> Array:
+        r"""Splitting $\Delta_g$ of the two lowest levels of the dressed emitter."""
+        return self.matter_energies[1] - self.matter_energies[0]
+
+    @property
+    def zero_point_shift(self) -> Array:
+        r"""Zero-point energy $\frac{1}{2}\sum_n (\Omega_n - \omega_n)$ that `energies` leaves out."""
+        return 0.5 * jnp.sum(self.frame.omega_dressed - self.params.omega_k)
+
+
+def _solve(
+    params: WaveguideQEDParams,
+    frame: MultimodeADParams,
+    grid: tuple[Array, Array, Array],
+    n_photon_cutoff: int,
+    n_levels: int,
+    parity: int | None,
+) -> WaveguideQEDState:
+    e, levels = _emitter_levels(grid, params.potential, jnp.sum(frame.xi**2), frame.m_eff, n_levels)
+    photons = fock.BosonFock(params.omega_k.size, n_photon_cutoff, total_cutoff=True)
+    H = _ad_hamiltonian(e, levels, grid[0], params.potential, frame, photons, parity)
+    energies, vectors = fock.eigh(H)
+    psi = vectors[:, 0] if parity is None else H.space.embed(vectors[:, 0])
+    photon_number_ad, occupations = _photon_numbers(
+        psi.reshape(e.size, photons.dim), photons, frame, grid, levels, *_bogoliubov_matrices(params.omega_k, frame)
+    )
+    return WaveguideQEDState(params, frame, grid[0], e, levels, energies, photon_number_ad, occupations)
 
 
 def solve_waveguide_qed_ground(
     params: WaveguideQEDParams,
     *,
     n_photon_cutoff: int = 2,
-    alpha_cutoff: int = 10,
+    n_levels: int = 10,
     n_grid: int = 121,
     x_max: float = 3.5,
-    n_eig: int = 10,
-    parity_sector: str | None = None,
-    optimize_polaron: bool = False,
-    use_veff_derivative: bool = True,
-    include_zp_shift: bool = False,
+    parity: Literal[0, 1] | None = None,
 ) -> WaveguideQEDState:
-    r"""Solve multimode waveguide QED ground and low-lying states in the AD frame (`2105.08833`).
+    r"""Diagonalize $\hat{H}_U$ with at most `n_photon_cutoff` dressed photons in all modes together (Eq. 31).
 
-    Performs the exact diamagnetic Bogoliubov and AD transformation
-    (`waveguide_ad_diagonalize`), solves the vacuum-dressed matter Hamiltonian
-    $\hat{H}_{\mathrm{matter}} = \hat{P}^2 / (2 m_{\mathrm{eff}}) + V_{\mathrm{eff}}(\hat{Q})$,
-    and when `n_photon_cutoff >= 1` diagonalizes the exact Wick normal-ordered
-    few-photon AD Hamiltonian on `BosonFock(M, n_photon_cutoff, total_cutoff=True)`.
-
-    When `n_photon_cutoff == 0` and `optimize_polaron=True`, variationally
-    optimizes the multimode polaron dressing vector $\xi_n$ via
-    `gaussianx.minimizers.lbfgs`.
+    The emitter is represented by its `n_levels` lowest dressed levels on `n_grid` points in $|Q| \le x_{\max}$.
+    Level $\alpha$ has parity $(-1)^\alpha$, and $\hat{H}_U$ conserves $(-1)^{\alpha + N}$ for $N$ photons.
+    `parity=0` selects the even sector, which contains the ground state, and `parity=1` the odd one.
     """
-    ad = waveguide_ad_diagonalize(params)
-    Om = ad["omega_dressed"]
-    O_mat = ad["orthogonal_O"]
-    zeta_n = ad["zeta_n"]
-    xi_n = ad["xi_n"]
-    m_eff = ad["m_eff"]
-    zp = ad["zero_point_shift"] if include_zp_shift else jnp.zeros_like(m_eff)
-
-    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
-    c0, c2, c4 = _potential_coeffs(params)
-
-    if optimize_polaron and int(n_photon_cutoff) == 0:
-        def _polaron_energy(xi_vec: Array) -> Array:
-            inv_2m = (
-                0.5 / params.mass
-                - 2.0 * jnp.sum(zeta_n * xi_vec)
-                + jnp.sum(Om * xi_vec * xi_vec)
-            )
-            m_var = 0.5 / jnp.maximum(inv_2m, 1e-12)
-            v0_x, _, _, _, _ = _quartic_veff_derivatives(
-                xs, c0, c2, c4, jnp.sum(xi_vec * xi_vec)
-            )
-            ev_x, _ = _matter_states(p2_op, v0_x, m_var, 1)
-            return ev_x[0] + zp
-
-        sol = minimizers.lbfgs(_polaron_energy, xi_n, gtol=1e-11, max_steps=100)
-        xi_n = sol.value
-        inv_2m_opt = (
-            0.5 / params.mass
-            - 2.0 * jnp.sum(zeta_n * xi_n)
-            + jnp.sum(Om * xi_n * xi_n)
-        )
-        m_eff = 0.5 / inv_2m_opt
-
-    xi_sq = jnp.sum(xi_n * xi_n)
-    if params.potential_kind == "double_well":
-        v_eff, d_eff = double_well_effective_barrier(params.v, params.d, xi_sq)
-    else:
-        v_eff = jnp.zeros_like(xi_sq)
-        d_eff = jnp.zeros_like(xi_sq)
-    v0, v1_eff, _, _, _ = _quartic_veff_derivatives(xs, c0, c2, c4, xi_sq)
-    v1_bare = 2.0 * c2 * xs + 4.0 * c4 * (xs**3)
-
-    e_m, U_m = _matter_states(p2_op, v0, m_eff, int(alpha_cutoff))
-    ac = int(e_m.shape[0])
-    parities = 1 - 2 * (jnp.arange(ac, dtype=jnp.int32) % 2)  # state i has parity (-1)^i
-    delta_g = e_m[1] - e_m[0] if ac >= 2 else jnp.zeros_like(e_m[0])
-
-    if ac >= 2:
-        d_veff_12 = jnp.abs(jnp.dot(U_m[:, 0], v1_eff * U_m[:, 1]))
-        d_vbare_12 = jnp.abs(jnp.dot(U_m[:, 0], v1_bare * U_m[:, 1]))
-    else:
-        d_veff_12 = jnp.zeros_like(delta_g)
-        d_vbare_12 = jnp.zeros_like(delta_g)
-
-    g_tilde_veff = xi_n * d_veff_12
-    g_tilde_bare = xi_n * d_vbare_12
-    g_tilde_primary = g_tilde_veff if use_veff_derivative else g_tilde_bare
-
-    bf = fock.BosonFock(params.omega_k.shape[0], int(n_photon_cutoff), total_cutoff=True)
-    H = _few_photon_ad_hamiltonian(e_m, U_m, xs, params, Om, xi_n, bf, parity_sector)
-    evals_all, evecs_all = fock.eigh(H)
-    k = min(int(n_eig), int(evals_all.shape[0]))
-    gs_sub = evecs_all[:, 0]
-    psi0 = gs_sub if parity_sector is None else H.space.embed(gs_sub)
-    occ_ad, occ_coul = _photon_occupations(
-        psi0.reshape(ac, bf.dim),
-        bf,
-        *_mode_transforms(params, Om, O_mat),
-        xi_n,
-        -U_m.T @ ddx @ U_m,
-        U_m.T @ p2_op @ U_m,
-    )
-
-    return WaveguideQEDState(
-        params=params,
-        omega_dressed=Om,
-        orthogonal_O=O_mat,
-        zeta_n=zeta_n,
-        xi_n=xi_n,
-        xi_sq=xi_sq,
-        m_eff=m_eff,
-        v_eff=v_eff,
-        d_eff=d_eff,
-        matter_energies=e_m,
-        matter_states=U_m,
-        matter_parities=parities,
-        x_grid=xs,
-        delta_g=delta_g,
-        g_tilde_n=g_tilde_primary,
-        g_tilde_n_bare_dv=g_tilde_bare,
-        ed_energies=evals_all[:k] + zp,
-        ed_eigenvectors=evecs_all[:, :k],
-        ground_state=gs_sub,
-        photon_number_ad=jnp.sum(occ_ad),
-        photon_number_coulomb=jnp.sum(occ_coul),
-        mode_occupations_ad=occ_ad,
-        mode_occupations_coulomb=occ_coul,
-        zero_point_shift=zp,
-        n_photon_cutoff=int(n_photon_cutoff),
-        alpha_cutoff=ac,
-        parity_sector=parity_sector,
-    )
+    return _solve(params, params.ad_frame(), quadrature.sinc_dvr(n_grid, x_max), n_photon_cutoff, n_levels, parity)
 
 
-def solve_waveguide_coulomb_reference(
-    params: WaveguideQEDParams,
-    *,
-    n_photon_cutoff: int = 12,
-    alpha_cutoff: int = 24,
-    n_grid: int = 101,
-    x_max: float = 4.0,
-    n_eig: int = 4,
-    frame: str = "coulomb",
-) -> dict[str, Array]:
-    r"""Small-mode exact Coulomb-gauge or PZW (dipole-gauge) reference solver for gauge-invariance checks.
+def _with_displacements(frame: MultimodeADParams, mass: Array | float, xi: Array) -> MultimodeADParams:
+    """The frame with the displacements `xi` and the effective mass that belongs to them."""
+    inverse_mass = 1.0 / mass + 2.0 * jnp.sum(xi * (frame.omega_dressed * xi - 2.0 * frame.zeta))
+    return frame._replace(xi=xi, m_eff=1.0 / inverse_mass)
 
-    Solves the exact minimal-coupling Coulomb Hamiltonian (Eq. 1) or PZW dipole
-    Hamiltonian (Eq. 40) on `BosonFock(M, n_photon_cutoff, total_cutoff=True)`
-    for small mode counts ($M = 1, 2$), enabling machine-precision verification
-    of $E_{\mathrm{Coulomb}} = E_{\mathrm{PZW}} = E_{\mathrm{AD}}$ and exact
-    Coulomb-gauge photon counts.
+
+def _polaron_energy(xi: Array, params: WaveguideQEDParams, frame: MultimodeADParams, grid: tuple) -> Array:
+    m_eff = _with_displacements(frame, params.mass, xi).m_eff
+    return _emitter_levels(grid, params.potential, jnp.sum(xi**2), m_eff, 1)[0][0]
+
+
+def solve_waveguide_polaron(
+    params: WaveguideQEDParams, *, n_levels: int = 10, n_grid: int = 121, x_max: float = 3.5
+) -> SolveResult:
+    r"""Best state without photons after $\exp(-i\hat{P}\hat{\Xi})$ with variational displacements $\xi_n$.
+
+    The energy
+
+    $$
+    E(\xi) = \min_\psi \langle\psi| \hat{P}^2 \Bigl[\frac{1}{2m} - 2\sum_n \zeta_n \xi_n + \sum_n \Omega_n \xi_n^2\Bigr]
+      + V_{\mathrm{eff}}(\hat{Q}) |\psi\rangle
+    $$
+
+    is minimized from the values $\xi_n = \zeta_n/\Omega_n$ of the AD frame, which give the smallest kinetic energy but
+    not the best potential energy. The `value` of the result is a `WaveguideQEDState` for `n_photon_cutoff=0`, with the
+    optimized displacements in `frame`.
     """
-    frame_key = frame.lower()
-    if frame_key == "pzw":
-        frame_key = "dipole"
-    if frame_key not in ("coulomb", "dipole"):
-        raise ValueError(f"Unknown frame {frame!r}; expected 'coulomb', 'dipole', or 'pzw'.")
-
-    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
-    c0, c2, c4 = _potential_coeffs(params)
-    v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    g_tot_sq = jnp.sum(params.g_k * params.g_k)
-    v_ref = v_bare + (params.mass * g_tot_sq * xs * xs if frame_key == "dipole" else 0.0)
-    e_m, U_m = _matter_states(p2_op, v_ref, params.mass, int(alpha_cutoff))
-    ac = int(e_m.shape[0])
-
-    bf = fock.BosonFock(params.omega_k.shape[0], int(n_photon_cutoff), total_cutoff=True)
-    space = _matter_photon_space(ac, bf, None)
-    I_m, I_p = jnp.eye(ac), jnp.eye(bf.dim)
-    terms = [(jnp.diag(e_m), I_p), (I_m, jnp.diag(bf.occupations @ params.omega_k))]
-    # The phase rotation a_k = -i a_tilde_k makes both Hamiltonians real symmetric.
-    if frame_key == "coulomb":
-        # (q^2 / 2m) A^2 is normal-ordered: -(m/2) :(A_d - A_d^T)^2: plus its vacuum value.
-        coef = params.g_k / jnp.sqrt(params.mass * params.omega_k)
-        A_d = _collective_raising(bf, coef)
-        A2 = 2.0 * (A_d @ A_d.T) - A_d @ A_d - (A_d @ A_d).T + jnp.sum(coef**2) * I_p
-        terms += [(I_m, 0.5 * params.mass * A2), (U_m.T @ ddx @ U_m, A_d.T - A_d)]
-    else:
-        # Eq. (40): P^2/(2m) + V(Q) + m g^2 Q^2 + Q E + sum_k w_k a_k^dag a_k
-        E_d = _collective_raising(bf, params.g_k * jnp.sqrt(params.mass * params.omega_k))
-        terms.append((-U_m.T @ (xs[:, None] * U_m), E_d + E_d.T))
-    H = OperatorSum(tuple(product_word(term, sector=space.sector) for term in terms))
-    evals, evecs = fock.eigh(fock.to_dense(H, space))
-    k = min(int(n_eig), int(evals.shape[0]))
-    n_bare = jnp.sum(evecs[:, 0].reshape(ac, bf.dim) ** 2 @ bf.total_occupation)
-    return {
-        "energies": evals[:k],
-        "photon_number": n_bare,
-    }
+    frame, grid = params.ad_frame(), quadrature.sinc_dvr(n_grid, x_max)
+    result = minimizers.lbfgs(_polaron_energy, frame.xi, params, frame, grid, gtol=1e-11, max_steps=100)
+    optimized = _with_displacements(frame, params.mass, result.value)
+    return copy.replace(result, value=_solve(params, optimized, grid, 0, n_levels, None))
 
 
 # ---------------------------------------------------------------------------
-# Two-level effective models (Sec. IV.C, Fig. 5 / fig_rwa_rev.pdf)
+# Two-level models (Sec. IV.C, Fig. 5)
 # ---------------------------------------------------------------------------
 
 
-def _bare_two_level_params(state: WaveguideQEDState) -> tuple[Array, Array]:
-    r"""Return bare-emitter splitting $\Delta_0$ and transition element $|\langle\psi_1^0|\partial_Q|\psi_2^0\rangle|$."""
+def _bare_emitter(state: WaveguideQEDState) -> tuple[Array, Array]:
+    r"""Splitting $\Delta_0$ and element $|\langle\psi_0|\partial_Q|\psi_1\rangle|$ of the emitter without photons."""
     params = state.params
-    xs = state.x_grid
-    _, p2_op, ddx = quadrature.sinc_dvr(xs.shape[0], jnp.max(jnp.abs(xs)))
-    c0, c2, c4 = _potential_coeffs(params)
-    v_bare = c0 + c2 * (xs * xs) + c4 * (xs**4)
-    e_b, U_b = _matter_states(p2_op, v_bare, params.mass, 2)
-    Delta_0 = e_b[1] - e_b[0]
-    dq_12 = jnp.abs(jnp.vdot(U_b[:, 0], ddx @ U_b[:, 1]))
-    return Delta_0, dq_12
+    grid = quadrature.sinc_dvr(state.x_grid.size, state.x_grid[-1])
+    e, levels = _emitter_levels(grid, params.potential, 0.0, params.mass, 2)
+    return e[1] - e[0], jnp.abs(levels[:, 0] @ grid[2] @ levels[:, 1])
 
 
-def _diamagnetic_denom_sq(
-    w: Array,
-    vg: Array,
-    *,
-    g: Array,
-    J: Array,
-    wc: Array,
-    return_denom: bool = False,
-) -> Array | tuple[Array, Array]:
-    r"""Diamagnetic background factor $|1 - 2 D_+(\omega)|^2$ (and complex $1 - 2 D_+(\omega)$ when requested)."""
-    re_counter = 1.0 / jnp.sqrt(jnp.maximum((w + wc) ** 2 - J * J, 1e-30))
-    D_plus = (0.5 * g * g / wc) * (-re_counter - 1j / vg)
-    denom = 1.0 - 2.0 * D_plus
-    denom_abs2 = jnp.real(denom * jnp.conj(denom))
-    if return_denom:
-        return denom, denom_abs2
-    return denom_abs2
+def _force_element(state: WaveguideQEDState, xi_sq: Array | float) -> Array:
+    r"""$|\langle\psi_0|V_{\mathrm{eff}}'(\hat{Q})|\psi_1\rangle|$ between the two lowest dressed levels."""
+    force = _effective_potential(state.x_grid, state.params.potential, xi_sq)[1]
+    return jnp.abs(state.matter_states[:, 0] @ (force * state.matter_states[:, 1]))
+
+
+class TwoLevelEnergies(NamedTuple):
+    r"""Lowest excitation energies of the two-level models.
+
+    Attributes
+    ----------
+    jaynes_cummings : Array
+        Rotating-wave model in the AD frame (Eqs. 53–56).
+    rabi : Array
+        Quantum Rabi model in the AD frame (Eq. 60).
+    coulomb : Array
+        Rotating-wave model in the Coulomb gauge (Eqs. 57–59).
+    """
+
+    jaynes_cummings: Array
+    rabi: Array
+    coulomb: Array
 
 
 def solve_waveguide_two_level_models(
-    state: WaveguideQEDState,
-    *,
-    n_rabi_photons: int = 2,
-    use_veff_derivative: bool = True,
-) -> dict[str, Array]:
-    r"""Effective two-level waveguide models in the AD and Coulomb frames (`2105.08833` Sec. IV.C, Fig. 5).
+    state: WaveguideQEDState, *, n_rabi_photons: int = 2, dressed_force: bool = True
+) -> TwoLevelEnergies:
+    r"""Excitation energies with the emitter reduced to two levels.
 
-    Computes the lowest excitation energy $E_{\mathrm{ex}}$ for:
-
-    1. **AD-frame Jaynes–Cummings (RWA)** (`Eqs. 53–56`): single-excitation
-       eigenvalue of $\hat{H}_U^{\mathrm{JC}}$ satisfying
-       $E_{\mathrm{ex}} - \Delta_g = \sum_n \tilde{g}_n^2 / (E_{\mathrm{ex}} - \Omega_n)$.
-    2. **AD-frame multimode Quantum Rabi** (`Eq. 60`): exact diagonalization of
-       $\hat{H}_U^{\mathrm{Rabi}} = \frac{\Delta_g}{2}\sigma^z +
-       \sigma^x \sum_n \tilde{g}_n (\hat{b}_n^\dagger + \hat{b}_n) +
-       \sum_n \Omega_n \hat{b}_n^\dagger \hat{b}_n$ on
-       `BosonFock(M, n_rabi_photons, total_cutoff=True)`.
-    3. **Coulomb-gauge Jaynes–Cummings (RWA)** (`Eqs. 57–59`): naive bare-emitter
-       two-level projection using unrenormalized $\Delta_{g=0}$ and
-       $\tilde{g}_k^{\mathrm{C}} = g x_{\omega_c} M_{0k} \langle \psi_1^0 | \partial_Q | \psi_2^0 \rangle$.
+    In the AD frame, the splitting is $\Delta_g$ and mode $n$ has the coupling $\xi_n |\langle\psi_0|V'|\psi_1\rangle|$.
+    Here $V'$ is the derivative of $V_{\mathrm{eff}}$, or of the bare potential for `dressed_force=False`. The quantum
+    Rabi model keeps at most `n_rabi_photons` photons. The Coulomb-gauge model uses the levels of the emitter without
+    photons, and its energy can become negative.
     """
-    params = state.params
-    Om = state.omega_dressed
-    Delta_g = state.delta_g
-    gn = state.g_tilde_n if use_veff_derivative else state.g_tilde_n_bare_dv
-    M = int(Om.shape[0])
 
-    # 1. AD-frame Jaynes-Cummings (Eq. 56)
-    H_jc_ad = jnp.zeros((M + 1, M + 1), dtype=Om.dtype)
-    H_jc_ad = H_jc_ad.at[0, 0].set(Delta_g)
-    H_jc_ad = H_jc_ad.at[1:, 1:].set(jnp.diag(Om))
-    H_jc_ad = H_jc_ad.at[0, 1:].set(gn).at[1:, 0].set(gn)
-    E_jc_ad = jnp.linalg.eigvalsh(H_jc_ad)[0]
+    def one_excitation(gap: Array, omega: Array, coupling: Array) -> Array:
+        # Emitter excited, or one photon in mode n: E - gap = sum_n coupling_n^2 / (E - omega_n)
+        H = jnp.diag(jnp.append(gap, omega))
+        return jnp.linalg.eigvalsh(H.at[0, 1:].set(coupling).at[1:, 0].set(coupling))[0]
 
-    # 2. AD-frame multimode Quantum Rabi (Eq. 60)
-    bf = fock.BosonFock(M, int(n_rabi_photons), total_cutoff=True)
-    X = _collective_raising(bf, gn)
-    X = X + X.T
-    photons, half_gap = jnp.diag(bf.occupations @ Om), 0.5 * Delta_g * jnp.eye(bf.dim)
-    ev_rabi = jnp.linalg.eigvalsh(jnp.block([[photons - half_gap, X], [X, photons + half_gap]]))
-    E_rabi_ad = ev_rabi[1] - ev_rabi[0]
-
-    # 3. Bare Coulomb-gauge Jaynes-Cummings (Eqs. 57–59)
-    Delta_0, dq_12 = _bare_two_level_params(state)
-    x_wc = 1.0 / jnp.sqrt(params.mass * params.omega_c)
-    g_coul_k = params.g * x_wc * params.mode_weights * dq_12
-    H_jc_c = jnp.zeros((M + 1, M + 1), dtype=Om.dtype)
-    H_jc_c = H_jc_c.at[0, 0].set(Delta_0)
-    H_jc_c = H_jc_c.at[1:, 1:].set(jnp.diag(params.omega_k))
-    H_jc_c = H_jc_c.at[0, 1:].set(g_coul_k).at[1:, 0].set(g_coul_k)
-    E_jc_coul = jnp.linalg.eigvalsh(H_jc_c)[0]
-
-    return {
-        "E_jc_ad": E_jc_ad,
-        "E_rabi_ad": E_rabi_ad,
-        "E_jc_coulomb": E_jc_coul,
-        "Delta_g": Delta_g,
-        "Delta_bare": Delta_0,
-    }
+    params, omega = state.params, state.frame.omega_dressed
+    coupling = state.frame.xi * _force_element(state, jnp.sum(state.frame.xi**2) if dressed_force else 0.0)
+    rabi = SpinBosonSystem(state.gap[None], jnp.diag(omega), coupling[:, None]).to_operator_sum()
+    space = fock.ProductSpace((fock.SpinFock(1), fock.BosonFock(omega.size, n_rabi_photons, total_cutoff=True)))
+    levels = fock.eigh(fock.to_dense(rabi, space))[0]
+    bare_gap, momentum = _bare_emitter(state)
+    bare_coupling = momentum * params.g_k / jnp.sqrt(params.mass * params.omega_k)
+    return TwoLevelEnergies(
+        jaynes_cummings=one_excitation(state.gap, omega, coupling),
+        rabi=levels[1] - levels[0],
+        coulomb=one_excitation(bare_gap, params.omega_k, bare_coupling),
+    )
 
 
 # ---------------------------------------------------------------------------
-# Nonperturbative single-photon scattering in the AD frame
+# Scattering of one photon
 # ---------------------------------------------------------------------------
+
+
+class SinglePhotonScattering(NamedTuple):
+    r"""Transmission and reflection of a photon, and the self-energy $\Delta - i\Gamma/2$ of the excited level.
+
+    Attributes
+    ----------
+    T, R : Array
+        Transmission and reflection probabilities at every frequency $\omega$.
+    linewidth : Array
+        Decay rate $\Gamma(\omega)$ into the waveguide.
+    shift : Array
+        Level shift $\Delta(\omega)$.
+    """
+
+    T: Array
+    R: Array
+    linewidth: Array
+    shift: Array
 
 
 def waveguide_single_photon_scattering(
-    state: WaveguideQEDState,
-    freqs: Array,
-    *,
-    include_diamagnetic_bg: bool = True,
-    n_quad_pv: int = 128,
-) -> dict[str, Array]:
-    r"""Single-photon scattering off the AD-frame two-level rotating-wave model.
+    state: WaveguideQEDState, freqs: Array
+) -> tuple[SinglePhotonScattering, SinglePhotonScattering]:
+    r"""Scattering of one photon off the two-level rotating-wave models of an infinite cavity array.
 
-    This is an extension beyond `2105.08833`, which shows no scattering result.
-    The emitter is truncated to its two lowest AD-frame levels and coupled to
-    the dressed band in the rotating-wave approximation, so the result is not
-    an exact solution of the full Hamiltonian.
+    The first result is for the AD frame and the second one for the Coulomb gauge, where the shift vanishes inside the
+    band. The paper shows no scattering. The emitter keeps two levels and the coupling is in the rotating-wave
+    approximation, so the result is not an exact solution of $\hat{H}_{\mathrm{C}}$. `freqs` must lie inside the band.
 
-    Computes the single-photon transmission $t(\omega)$, reflection $r(\omega)$,
-    $T(\omega) = |t(\omega)|^2$, $R(\omega) = |r(\omega)|^2$, phase shift
-    $\phi(\omega) = \arg t(\omega)$, effective nonperturbative decay rate
-    $\Gamma_{\mathrm{AD}}(\omega)$, Lamb shift $\Delta_{\mathrm{LS}}(\omega)$,
-    diamagnetic background phase $\delta_{\mathrm{dia}}(\omega)$, and bare
-    Coulomb-gauge RWA / Wigner–Weisskopf comparison for an emitter locally
-    coupled to a 1D coupled-cavity waveguide ($\omega_k = \omega_c - J \cos k$).
+    The even channel has the group velocity $v_g(\omega) = \sqrt{J^2 - (\omega - \omega_c)^2}$, and the $\hat{A}^2$ term
+    multiplies its amplitude at the emitter by $1/D(\omega)$ with
 
-    The even-channel $S$-matrix has unit modulus by construction, so
-    $T(\omega) + R(\omega) = 1$ holds identically and is not an independent
-    check. The expression reduces to Wigner–Weisskopf as $g \to 0$ and gives a
-    red-shifted resonance whose width falls as $g^{-3/2}$ at large $g$.
+    $$
+    D(\omega) = 1 + \frac{g^2}{\omega_c} \left[\frac{1}{\sqrt{(\omega + \omega_c)^2 - J^2}}
+      + \frac{i}{v_g(\omega)}\right].
+    $$
+
+    With $f(\omega) = \langle\psi_0|V_{\mathrm{eff}}'|\psi_1\rangle^2 g^2 / (m \omega_c \omega^2 |D|^2)$, the linewidth
+    is $\Gamma = 2 f / v_g$. The band $\omega_k = \omega_c - J \cos k$ and the bound mode at $\Omega_0$ give the shift
+
+    $$
+    \Delta(\omega) = \mathrm{P}\!\int_0^\pi \frac{\mathrm{d}k}{\pi} \frac{f(\omega_k)}{\omega - \omega_k}
+      + \frac{\xi_0^2 \langle\psi_0|V_{\mathrm{eff}}'|\psi_1\rangle^2}{\omega - \Omega_0}.
+    $$
+
+    With the scattering matrix
+
+    $$
+    S = \frac{D^*}{D}\, \frac{\omega - \Delta_g - \Delta - i\Gamma/2}{\omega - \Delta_g - \Delta + i\Gamma/2},
+    $$
+
+    the probabilities are $T = |1 + S|^2/4$ and $R = |1 - S|^2/4$, so $T + R = 1$ holds by construction.
     """
-    params = state.params
-    w = jnp.asarray(freqs)
-    wc = params.omega_c
-    J = params.bandwidth
-    g = params.g
-    m = params.mass
+    params, frame = state.params, state.frame
+    mass, omega_c, J = params.mass, params.omega_c, params.J
+    g_sq = omega_c * jnp.sum(params.g_k**2 / params.omega_k)
+    force = _force_element(state, jnp.sum(frame.xi**2))
 
-    vg = jnp.sqrt(jnp.maximum(J * J - (w - wc) ** 2, 1e-30))
-    rho0 = 1.0 / (jnp.pi * vg)
-    denom, denom_abs2 = _diamagnetic_denom_sq(w, vg, g=g, J=J, wc=wc, return_denom=True)
+    def velocity(w: Array) -> Array:
+        return jnp.sqrt(J**2 - (w - omega_c) ** 2)
 
-    S_dia = jnp.conj(denom) / denom if include_diamagnetic_bg else jnp.ones_like(denom)
-    delta_dia = 0.5 * jnp.angle(S_dia)
+    def background(w: Array) -> Array:
+        return 1.0 + g_sq / omega_c * (1.0 / jnp.sqrt((w + omega_c) ** 2 - J**2) + 1j / velocity(w))
 
-    xs = state.x_grid
-    c0, c2, c4 = _potential_coeffs(params)
-    _, v1_eff, _, _, _ = _quartic_veff_derivatives(xs, c0, c2, c4, state.xi_sq)
-    d12_ad = jnp.abs(jnp.dot(state.matter_states[:, 0], v1_eff * state.matter_states[:, 1]))
+    def coupling_sq(w: Array) -> Array:
+        return force**2 * g_sq / (mass * omega_c * w**2 * jnp.abs(background(w)) ** 2)
 
-    Gamma_ad = (2.0 * jnp.pi * (d12_ad**2) * (g**2) * rho0) / (
-        m * wc * (w**2) * denom_abs2
-    )
+    def scatter(gap: Array, linewidth: Array, shift: Array, phase: Array | float) -> SinglePhotonScattering:
+        detuning = freqs - gap - shift
+        S = phase * (detuning - 0.5j * linewidth) / (detuning + 0.5j * linewidth)
+        return SinglePhotonScattering(0.25 * jnp.abs(1.0 + S) ** 2, 0.25 * jnp.abs(1.0 - S) ** 2, linewidth, shift)
 
-    g0_ad = state.xi_n[0] * d12_ad
-    Om0 = state.omega_dressed[0]
-    ls_bound = (g0_ad * g0_ad) / (w - Om0)
-
-    gl = quadrature.QuadratureGrid.gauss_legendre(int(n_quad_pv), 0.0, math.pi)
-    th = jnp.asarray(gl.nodes, dtype=w.dtype)
-    w_th = jnp.asarray(gl.weights, dtype=w.dtype)
-    wp = wc - J * jnp.cos(th)
-    vg_p = J * jnp.sin(th)
-    den_p2 = _diamagnetic_denom_sq(wp, vg_p, g=g, J=J, wc=wc)
-    f_p = ((d12_ad**2) * (g**2)) / (m * wc * (wp**2) * den_p2)
-    f_w = ((d12_ad**2) * (g**2)) / (m * wc * (w**2) * denom_abs2)
-    diff_w = w[:, None] - wp[None, :]
-    safe_dw = jnp.where(jnp.abs(diff_w) > 1e-12, diff_w, 1.0)
-    integrand = jnp.where(
-        jnp.abs(diff_w) > 1e-12, (f_p[None, :] - f_w[:, None]) / safe_dw, 0.0
-    )
-    ls_cont = jnp.sum(integrand * (w_th[None, :] / jnp.pi), axis=-1)
-    Delta_ls = ls_bound + ls_cont
-
-    Delta_g = state.delta_g
-    num = (w - Delta_g - Delta_ls) - 0.5j * Gamma_ad
-    den = (w - Delta_g - Delta_ls) + 0.5j * Gamma_ad
-    S_e = S_dia * (num / den)
-    t_ad = 0.5 * (1.0 + S_e)
-    r_ad = 0.5 * (S_e - 1.0)
-    T_ad = jnp.real(t_ad * jnp.conj(t_ad))
-    R_ad = jnp.real(r_ad * jnp.conj(r_ad))
-    phase_ad = jnp.angle(t_ad)
-
-    # Bare Coulomb-gauge RWA / Wigner-Weisskopf comparison
-    Delta_0, dq_12 = _bare_two_level_params(state)
-    Gamma_ww = (2.0 * jnp.pi * (g**2) * (dq_12**2) * rho0) / (m * wc)
-    S_rwa = ((w - Delta_0) - 0.5j * Gamma_ww) / ((w - Delta_0) + 0.5j * Gamma_ww)
-    t_rwa = 0.5 * (1.0 + S_rwa)
-    r_rwa = 0.5 * (S_rwa - 1.0)
-    T_rwa = jnp.real(t_rwa * jnp.conj(t_rwa))
-    R_rwa = jnp.real(r_rwa * jnp.conj(r_rwa))
-
-    res_ad = Delta_g + jnp.interp(Delta_g, w, Delta_ls)
-    return {
-        "freqs": w,
-        "t": t_ad,
-        "r": r_ad,
-        "T": T_ad,
-        "R": R_ad,
-        "phase": phase_ad,
-        "Gamma_ad": Gamma_ad,
-        "Delta_ls": Delta_ls,
-        "delta_dia": delta_dia,
-        "T_rwa": T_rwa,
-        "R_rwa": R_rwa,
-        "Gamma_ww": Gamma_ww,
-        "resonance_ad": res_ad,
-        "resonance_rwa": Delta_0,
-    }
+    # The principal value of the integral of 1 / (w - w') over k vanishes inside the band, so f(w) can be subtracted.
+    k = quadrature.QuadratureGrid.gauss_legendre(128, 0.0, math.pi)
+    band = omega_c - J * jnp.cos(k.nodes)
+    distance = freqs[:, None] - band  # zero if a frequency is a node, which is then left out
+    integrand = (coupling_sq(band) - coupling_sq(freqs)[:, None]) / jnp.where(distance == 0.0, 1.0, distance)
+    shift = integrand @ k.weights / math.pi + (frame.xi[0] * force) ** 2 / (freqs - frame.omega_dressed[0])
+    D = background(freqs)
+    ad = scatter(state.gap, 2.0 * coupling_sq(freqs) / velocity(freqs), shift, D.conj() / D)
+    bare_gap, momentum = _bare_emitter(state)
+    bare_linewidth = 2.0 * g_sq * momentum**2 / (mass * omega_c * velocity(freqs))
+    return ad, scatter(bare_gap, bare_linewidth, jnp.zeros_like(freqs), 1.0)
 
 
 # ---------------------------------------------------------------------------
-# Real-time quench dynamics (Sec. IV.D, Fig. 6 / fig_quench.pdf)
+# Quench dynamics (Sec. IV.D, Fig. 6)
 # ---------------------------------------------------------------------------
 
 
 class WaveguideQuench(NamedTuple):
-    r"""Sudden quench of the waveguide QED parameters in the $\mathbb{Z}_2$-even sector.
+    r"""Dynamics after a sudden change of the emitter potential, in the sector of even parity.
 
     Attributes
     ----------
     hamiltonian : fock.FockOperator
-        AD-frame Hamiltonian after the quench.
+        $\hat{H}_U$ after the quench.
     psi0 : Array
         Normalized initial state, for `fock.evolve` and `fock.spectral_weights`.
     initial_norm : Array
-        Norm of the initial state after projection onto the retained final
-        emitter levels. A value below one signals that `alpha_cutoff` is too small.
+        Norm of the initial state on the retained levels of the final emitter. A value below one
+        signals that `n_levels` is too small.
     x_sites : Array
-        Positions of the $L = 2 M_e - 1$ cavities.
+        Positions of the $L = 2M - 1$ cavities.
     occupations : Callable[[Array], Array]
-        Map from a state to the Coulomb-gauge photon occupations of all cavities.
+        Map from a state to the Coulomb-gauge photon numbers of all cavities.
     """
 
     hamiltonian: fock.FockOperator
@@ -986,75 +579,52 @@ class WaveguideQuench(NamedTuple):
 
 
 def waveguide_quench(
-    params_initial: WaveguideQEDParams,
-    params_final: WaveguideQEDParams,
+    params: WaveguideQEDParams,
+    initial_potential: Array,
     *,
     n_photon_cutoff: int = 2,
-    alpha_cutoff: int = 10,
+    n_levels: int = 10,
     n_grid: int = 121,
     x_max: float = 4.5,
 ) -> WaveguideQuench:
-    r"""Waveguide QED quench $d_i \to d_f$ (`2105.08833` Sec. IV.D, Eqs. 61–63, Fig. 6).
+    r"""Ground state in `initial_potential`, to be evolved with a cavity array `params` (Eqs. 61–63).
 
-    Prepares the AD-frame ground state of `params_initial` and rotates its emitter
-    basis onto `params_final`. This gives the photon occupations of all cavities in time:
+    The frame depends only on the modes and the mass, so the quench changes the emitter levels and the potential in
+    $\hat{H}_U$. This gives the photon numbers of all cavities at all times:
 
-    >>> q = waveguide_quench(p_i, p_f)  # doctest: +SKIP
+    >>> q = waveguide_quench(params, double_well(v, d_initial))  # doctest: +SKIP
     >>> n_xt = fock.evolve(q.hamiltonian, q.psi0, times, q.occupations)  # doctest: +SKIP
     """
-    ad = waveguide_ad_diagonalize(params_final)
-    Om, xi_n, xi_sq, m_eff = (ad[k] for k in ("omega_dressed", "xi_n", "xi_sq", "m_eff"))
-    xs, p2_op, ddx = quadrature.sinc_dvr(int(n_grid), float(x_max))
-    bf = fock.BosonFock(Om.shape[0], int(n_photon_cutoff), total_cutoff=True)
+    frame = params.ad_frame()
+    grid = quadrature.sinc_dvr(n_grid, x_max)
+    M = params.omega_k.size
+    photons = fock.BosonFock(M, n_photon_cutoff, total_cutoff=True)
 
-    def compile_model(params: WaveguideQEDParams) -> tuple[fock.FockOperator, Array]:
-        v0 = _quartic_veff_derivatives(xs, *_potential_coeffs(params), xi_sq)[0]
-        e_m, U_m = _matter_states(p2_op, v0, m_eff, int(alpha_cutoff))
-        return _few_photon_ad_hamiltonian(e_m, U_m, xs, params, Om, xi_n, bf, "even"), U_m
+    def model(potential: Array) -> tuple[fock.FockOperator, Array]:
+        e, levels = _emitter_levels(grid, potential, jnp.sum(frame.xi**2), frame.m_eff, n_levels)
+        return _ad_hamiltonian(e, levels, grid[0], potential, frame, photons, parity=0), levels
 
-    H_i, U_i = compile_model(params_initial)
-    H_f, U_f = compile_model(params_final)
-    sector = H_f.space
-    shape = (U_f.shape[1], bf.dim)
+    H_initial, initial_levels = model(initial_potential)
+    H, levels = model(params.potential)
+    sector = H.space
+    shape = (levels.shape[1], photons.dim)
     vacuum = jnp.zeros(sector.dim).at[0].set(1.0)
-    _, ground = fock.ground_state(H_i, v0=vacuum, tol=1e-10, max_steps=4800)
-    psi0 = sector.project((U_f.T @ U_i @ sector.embed(ground).reshape(shape)).ravel())
-    initial_norm = jnp.linalg.norm(psi0)
-
-    C, S = (params_final.mode_transform @ T for T in _mode_transforms(params_final, Om, ad["orthogonal_O"]))
-    p_im, p2 = -U_f.T @ ddx @ U_f, U_f.T @ p2_op @ U_f
+    _, ground = fock.ground_state(H_initial, v0=vacuum, tol=1e-10, max_steps=4800)
+    psi0 = sector.project((levels.T @ initial_levels @ sector.embed(ground).reshape(shape)).ravel())
+    norm = jnp.linalg.norm(psi0)
+    C, S = (params.cavity_modes @ matrix for matrix in _bogoliubov_matrices(params.omega_k, frame))
 
     def occupations(psi: Array) -> Array:
-        even = _photon_occupations(sector.embed(psi).reshape(shape), bf, C, S, xi_n, p_im, p2)[1]
-        wing = 0.5 * even[1:]
-        return jnp.concatenate([wing[::-1], even[:1], wing])
+        half = _photon_numbers(sector.embed(psi).reshape(shape), photons, frame, grid, levels, C, S)[1]
+        wing = 0.5 * half[1:]  # an even mode is shared by the cavities x and -x
+        return jnp.concatenate([wing[::-1], half[:1], wing])
 
-    M_e = Om.shape[0]
-    return WaveguideQuench(H_f, psi0 / initial_norm, initial_norm, jnp.arange(1 - M_e, M_e), occupations)
+    return WaveguideQuench(H, psi0 / norm, norm, jnp.arange(1 - M, M), occupations)
 
 
 # ---------------------------------------------------------------------------
-# Multi-emitter waveguide couplings (Sec. V, Fig. 7 / fig_G12.pdf)
+# Two emitters (Sec. V, Fig. 7) and the Josephson junction (Sec. VI, Fig. 9)
 # ---------------------------------------------------------------------------
-
-
-def _waveguide_green_1d(
-    distances: Array,
-    *,
-    g: Array,
-    J: Array,
-    omega_c: Array,
-    n_quad: int,
-) -> Array:
-    r"""Evaluate $G(r) = \frac{g^2}{\omega_c}\int_0^\pi \frac{dk}{\pi}\frac{\cos(rk)}{\omega_c - J\cos k}$ for arbitrary `distances` shape."""
-    gl = quadrature.QuadratureGrid.gauss_legendre(int(n_quad), 0.0, math.pi)
-    dtype = distances.dtype
-    ks = jnp.asarray(gl.nodes, dtype=dtype)
-    wk_w = jnp.asarray(gl.weights, dtype=dtype) / jnp.pi
-    inv_wk = 1.0 / (omega_c - J * jnp.cos(ks))
-    return (g * g / omega_c) * jnp.sum(
-        jnp.cos(distances[..., None] * ks) * (wk_w * inv_wk), axis=-1
-    )
 
 
 def two_emitter_waveguide_parameters(
@@ -1064,157 +634,110 @@ def two_emitter_waveguide_parameters(
     J: float | Array = 0.2,
     omega_c: float | Array = 1.0,
     mass: float | Array = 1.0,
-    n_quad: int = 512,
-) -> dict[str, Array]:
-    r"""Two-emitter waveguide-mediated interaction $\mu_{21}$ and effective mass $m_{\mathrm{eff}}$ (`2105.08833` Eqs. 69–70, Fig. 7).
+) -> tuple[Array, Array]:
+    r"""Coupling $\mu_{21}(r)$ of the momenta of two emitters and effective mass $m_{\mathrm{eff}}(r)$ (Eqs. 69–70).
 
-    Evaluates $G_{ij} = \frac{g^2}{\omega_c} \int_{-\pi}^{\pi} \frac{dk}{2\pi}
-    \frac{\cos(k |x_i - x_j|)}{\omega_c - J \cos k}$ via Gauss–Legendre
-    quadrature and returns $m_{\mathrm{eff}}(r) = m / [(1 + 2 G)^{-1}]_{11}$
-    and $\mu_{21}(r) = [(1 + 2 G)^{-1}]_{21} / m$.
+    In an infinite cavity array, $\mu_{ij} = [(1 + 2G)^{-1}]_{ij} / m$ and $m_{\mathrm{eff}} = 1/\mu_{11}$ with
+
+    $$
+    G_{ij} = \frac{g^2}{\omega_c} \int_0^{\pi} \frac{\mathrm{d}k}{\pi} \frac{\cos(k |x_i - x_j|)}{\omega_c - J \cos k}.
+    $$
     """
-    rs = jnp.asarray(separations)
-    g_a = jnp.asarray(g, dtype=rs.dtype)
-    J_a = jnp.asarray(J, dtype=rs.dtype)
-    wc = jnp.asarray(omega_c, dtype=rs.dtype)
-    m = jnp.asarray(mass, dtype=rs.dtype)
-
-    G0 = _waveguide_green_1d(jnp.zeros((), dtype=rs.dtype), g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
-    Gr = _waveguide_green_1d(rs, g=g_a, J=J_a, omega_c=wc, n_quad=n_quad)
-
-    diag_val = 1.0 + 2.0 * G0
-    det = diag_val * diag_val - 4.0 * Gr * Gr
-    m_eff = m * det / diag_val
-    mu_21 = (-2.0 * Gr / det) / m
-    return {
-        "separations": rs,
-        "mu_21": mu_21,
-        "m_eff": m_eff,
-        "G0": G0,
-        "Gr": Gr,
-    }
+    k = quadrature.QuadratureGrid.gauss_legendre(512, 0.0, math.pi)
+    weights = g**2 / omega_c * k.weights / math.pi / (omega_c - J * jnp.cos(k.nodes))
+    diagonal = 1.0 + 2.0 * jnp.sum(weights)
+    off_diagonal = 2.0 * jnp.cos(jnp.asarray(separations)[..., None] * k.nodes) @ weights
+    determinant = diagonal**2 - off_diagonal**2
+    return -off_diagonal / determinant / mass, mass * determinant / diagonal
 
 
-# ---------------------------------------------------------------------------
-# Gapless circuit-QED reentrant localization–delocalization boundary (Sec. VI.B)
-# ---------------------------------------------------------------------------
+class CircuitQEDBoundary(NamedTuple):
+    r"""Effective charging energy and localization boundary of a Josephson junction on a transmission line.
+
+    Attributes
+    ----------
+    charging_energy : Array
+        $E_C^{\mathrm{eff}}(\eta)$ of an infinite transmission line (Eq. 99).
+    charging_energy_finite : Array
+        The same for `n_modes` modes.
+    inverse_barrier : Array
+        Boundary $1 / v_c(\eta)$.
+    """
+
+    charging_energy: Array
+    charging_energy_finite: Array
+    inverse_barrier: Array
 
 
+@partial(jax.jit, static_argnames="n_modes")
 def circuit_qed_reentrant_phase(
-    etas: Array,
+    eta: Array,
     *,
     e_c: float | Array = 1.0,
     W: float | Array = 30.0,
     phi0: float | Array = 1.0,
     n_modes: int = 200,
-    n_freq_quad: int = 128,
-) -> dict[str, Array]:
-    r"""Gapless circuit-QED AD-frame effective charging energy and a Gaussian variational localization boundary (`2105.08833` Sec. VI, Eqs. 95–100, Fig. 9).
+) -> CircuitQEDBoundary:
+    r"""Localization of a resistively shunted Josephson junction (Sec. VI, Eqs. 95–100).
 
-    The published Fig. 9 boundary is a functional renormalization group result.
-    The boundary returned here is a self-consistent harmonic approximation and
-    agrees with it only in the position of the cusp at $\eta = 1$.
+    The junction has the charging energy $E_C$ and couples to a transmission line of bandwidth $W$. The array `eta`
+    holds the couplings $\eta = \alpha E_C / (\pi W) > 0$. In the AD frame of an infinite line,
+    $E_C^{\mathrm{eff}} = E_C (\eta - 1)/(\eta - 1/2)$ for $\eta > 1$ and zero below. The phase plus $\hat{\Xi}$ has the
+    propagator
 
-    For the resistively shunted Josephson junction coupled to an Ohmic
-    transmission-line continuum with cutoff $W$, charging energy $E_C$, and
-    dimensionless coupling $\eta = \alpha E_C / (\pi W)$, evaluates:
+    $$
+    G_0(i\omega) = \frac{2 E_C^{\mathrm{eff}}}{\omega^2}
+      + \frac{2 E_C / \eta}{\omega \bigl(|1/\eta - 1|\,\omega + \sqrt{\omega^2 + W^2}\bigr)}.
+    $$
 
-    - the exact thermodynamic-limit ($M \to \infty$) and finite-$M$ effective
-      charging energy $E_C^{\mathrm{eff}}(\eta)$ (Eq. 99), vanishing for
-      $\eta \le 1$ (infinite effective mass) and reopening as
-      $E_C (\eta - 1) / (\eta - 1/2)$ for $\eta > 1$,
-    - the exact continuum Matsubara bare propagator of the AD composite field
-      $\Phi = \varphi + \hat{\Xi}$,
-
-      $$
-      G_0(i\omega) = \frac{2 E_C^{\mathrm{eff}}(\eta)}{\omega^2}
-        + \frac{2\pi W / \alpha}{\omega \bigl(|1/\eta - 1|\,\omega + \sqrt{\omega^2 + W^2}\bigr)},
-      $$
-
-    - and the self-consistent variational Gaussian (SCHA) localization boundary
-      $1 / v_c(\eta) = \max_{k > 0} [\varphi_0^2 - 3 \sigma^2(k)] / k$ for
-      $V(\varphi) = \frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 96), using
-      `gaussianx.quadrature.QuadratureGrid.log_gauss_legendre` and
-      `gaussianx.solvers.bracketed`.
+    In the potential $\frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 96), a Gaussian state with the curvature $k$ of its
+    self-consistent harmonic potential has the variance $\sigma^2(k) = \int_0^\infty \frac{\mathrm{d}\omega}{\pi}
+    \frac{G_0}{1 + k G_0}$, and it localizes above the barrier $v_c$ with
+    $1/v_c = \max_{k > 0} [\varphi_0^2 - 3\sigma^2(k)]/k$. The published Fig. 9 is a functional renormalization group
+    result and agrees with this boundary only in the position of the cusp at $\eta = 1$.
     """
-    eta_arr = jnp.asarray(etas, dtype=jnp.float64)
-    ec = jnp.asarray(e_c, dtype=jnp.float64)
-    W_a = jnp.asarray(W, dtype=jnp.float64)
-    p0 = jnp.asarray(phi0, dtype=jnp.float64)
-    M = int(n_modes)
+    slope = jnp.abs(1.0 / eta - 1.0)
+    tangent = jnp.tan(np.arange(1, n_modes) * math.pi / (2 * n_modes))
+    occupied = jnp.sum(1.0 / (1.0 + (slope[:, None] * tangent) ** 2), axis=1) / n_modes
+    finite = jnp.maximum(e_c * (1.0 - occupied / eta), 0.0)
+    infinite = jnp.where(eta <= 1.0, 0.0, e_c * (eta - 1.0) / (eta - 0.5))
 
-    m_idx = jnp.arange(1, M, dtype=jnp.float64)
-    ang = (m_idx * jnp.pi) / (2.0 * M)
-    Om_m = W_a * jnp.sin(ang)
-    tan_m = jnp.tan(ang)
+    # G_0 falls as 1/w^2 beyond W, so the grid has to reach far above it.
+    grid = quadrature.QuadratureGrid.log_gauss_legendre(128, 0.0, 1e7, shift=-1e-11)
+    w, weights = W * grid.nodes, W * grid.weights / math.pi
 
-    fgrid = quadrature.QuadratureGrid.log_gauss_legendre(
-        int(n_freq_quad), 0.0, 1e4, shift=-1e-9
-    )
-    ws = jnp.asarray(fgrid.nodes, dtype=jnp.float64)
-    wts = jnp.asarray(fgrid.weights, dtype=jnp.float64) / jnp.pi
+    @jax.vmap
+    def inverse_barrier(eta: Array, slope: Array, charging_energy: Array) -> Array:
+        G0 = 2.0 * charging_energy / w**2 + 2.0 * e_c / eta / (w * (slope * w + jnp.sqrt(w**2 + W**2)))
 
-    ec_eff_inf = jnp.where(eta_arr <= 1.0, 0.0, ec * (eta_arr - 1.0) / (eta_arr - 0.5))
+        def order(k: Array) -> Array:  # phi_0^2 - 3 sigma^2(k)
+            return phi0**2 - 3.0 * jnp.sum(weights * G0 / (1.0 + k * G0))
 
-    def _eval_one(eta_val: Array):
-        alpha_val = jnp.maximum(eta_val * jnp.pi * W_a / ec, 1e-12)
-        c_eta = jnp.abs((1.0 / jnp.maximum(eta_val, 1e-12)) - 1.0)
-        denom = 1.0 + (c_eta * tan_m) ** 2
-        zeta_sq = (jnp.pi * W_a * Om_m) / (M * alpha_val * denom)
-        ec_eff_M = jnp.maximum(ec - jnp.sum(zeta_sq / Om_m), 0.0)
-        xi_sq_M = jnp.sum(zeta_sq / (Om_m * Om_m))
-
-        ec_eff_th = jnp.where(
-            eta_val <= 1.0, 0.0, ec * (eta_val - 1.0) / (eta_val - 0.5)
-        )
-        G_xi = (2.0 * jnp.pi * W_a / alpha_val) / (
-            ws * (c_eta * ws + jnp.sqrt(ws * ws + W_a * W_a))
-        )
-        G0 = (2.0 * ec_eff_th) / (ws * ws) + G_xi
-
-        def _stat_residual(log_k: Array) -> Array:
+        def stationarity(log_k: Array) -> Array:
             k = jnp.exp(log_k)
-            inv_den = 1.0 / (1.0 + k * G0)
-            sig2 = jnp.sum(wts * (G0 * inv_den))
-            neg_dsig2_dk = jnp.sum(wts * (G0 * G0 * inv_den * inv_den))
-            return p0 * p0 - 3.0 * sig2 - 3.0 * k * neg_dsig2_dk
+            return order(k) - 3.0 * k * jnp.sum(weights * (G0 / (1.0 + k * G0)) ** 2)
 
-        lk_opt, _, _ = solvers.bracketed(
-            _stat_residual,
-            jnp.asarray(-30.0, dtype=jnp.float64),
-            jnp.asarray(16.0, dtype=jnp.float64),
-            xtol=1e-11,
-            max_steps=100,
-        )
-        k_opt = jnp.exp(lk_opt)
-        sig2_opt = jnp.sum(wts * (G0 / (1.0 + k_opt * G0)))
-        inv_vc = jnp.maximum((p0 * p0 - 3.0 * sig2_opt) / k_opt, 0.0)
-        v_c = 1.0 / jnp.maximum(inv_vc, 1e-30)
-        return ec_eff_M, xi_sq_M, v_c, inv_vc
+        k = jnp.exp(solvers.bracketed(stationarity, -30.0, 16.0, xtol=1e-11)[0])
+        return jnp.maximum(order(k) / k, 0.0)
 
-    ec_eff_M, xi_sq_M, v_c, inv_vc = jax.vmap(_eval_one)(eta_arr)
-    return {
-        "etas": eta_arr,
-        "ec_eff_exact": ec_eff_inf,
-        "ec_eff_finite_M": ec_eff_M,
-        "xi_sq": xi_sq_M,
-        "v_c": v_c,
-        "inv_v_c": inv_vc,
-    }
+    return CircuitQEDBoundary(infinite, finite, inverse_barrier(eta, slope, infinite))
 
 
 __all__ = [
+    "CircuitQEDBoundary",
+    "SinglePhotonScattering",
+    "TwoLevelEnergies",
     "WaveguideQEDParams",
     "WaveguideQEDState",
     "WaveguideQuench",
+    "cavity_array",
     "circuit_qed_reentrant_phase",
+    "double_well",
     "double_well_effective_barrier",
-    "solve_waveguide_coulomb_reference",
+    "solve_waveguide_polaron",
     "solve_waveguide_qed_ground",
     "solve_waveguide_two_level_models",
     "two_emitter_waveguide_parameters",
-    "waveguide_ad_diagonalize",
-    "waveguide_qed_bath",
     "waveguide_quench",
     "waveguide_single_photon_scattering",
 ]

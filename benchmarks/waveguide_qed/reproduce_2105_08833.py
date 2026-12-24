@@ -47,7 +47,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx import fock, plotting
+from gaussianx import fock, plotting, quadrature
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -61,7 +61,7 @@ from gaussianx.experiment import (
     peak_rss_bytes,
 )
 from gaussianx.models import waveguide_qed as wq
-from gaussianx.transformations.asymptotic_decoupling import gaussian_convolved_potential
+from gaussianx.transformations import gaussian_convolved_potential
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
@@ -204,11 +204,9 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         # --- Fig. 2 (fig_xi): Omega_n, xi_n, and 2-lowest-state photon counts ---
         g_modes = np.geomspace(1e-2, 1e2, task.n_g_xi_modes)
 
-        def _ad(gv, m=task.m_xi):
-            ad = wq.waveguide_ad_diagonalize(
-                wq.waveguide_qed_bath(m, g=gv, bandwidth=0.2, v=0.5, d=1.2)
-            )
-            return ad["omega_dressed"], ad["xi_n"]
+        def _ad(gv, m):
+            frame = wq.cavity_array(m, gv, 0.2, wq.double_well(0.5, 1.2)).ad_frame()
+            return frame.omega_dressed, frame.xi
 
         om_all, xi_all = _sweep(lambda gv: _ad(gv, task.m_xi_modes), g_modes)
 
@@ -231,79 +229,53 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         g_ph = np.geomspace(1e-2, 50.0, task.n_g_xi_photons)
 
         def _photons(gv):
-            par = wq.waveguide_qed_bath(task.m_xi, g=gv, bandwidth=0.2, v=0.5, d=1.2)
-            kw = dict(n_photon_cutoff=2, alpha_cutoff=10, n_grid=141, x_max=3.2, n_eig=2)
-            se = wq.solve_waveguide_qed_ground(par, parity_sector="even", **kw)
-            so = wq.solve_waveguide_qed_ground(par, parity_sector="odd", **kw)
-            return (
-                se.photon_number_ad,
-                so.photon_number_ad,
-                se.photon_number_coulomb,
-                so.photon_number_coulomb,
-            )
+            params = wq.cavity_array(task.m_xi, gv, 0.2, wq.double_well(0.5, 1.2))
+            states = [
+                wq.solve_waveguide_qed_ground(params, n_grid=141, x_max=3.2, parity=parity) for parity in (0, 1)
+            ]
+            return [st.photon_number_ad for st in states] + [st.mode_occupations.sum() for st in states]
 
         n_ad_gs, n_ad_ex, n_coul_gs, n_coul_ex = _sweep(_photons, g_ph)
 
         # --- Fig. 4 (fig_veff): Effective potential barrier v_eff(g) ---
         g_veff = np.geomspace(1e-2, 1e2, task.n_g_veff)
-        veff_ad = jax.jit(
-            lambda gv: wq.waveguide_ad_diagonalize(
-                wq.waveguide_qed_bath(task.m_veff, g=gv, bandwidth=0.1, v=0.5, d=1.0)
-            )["xi_sq"]
+
+        @jax.jit
+        def xi_sq(gv):
+            return jnp.sum(wq.cavity_array(task.m_veff, gv, 0.1, wq.double_well(0.5, 1.0)).ad_frame().xi ** 2)
+
+        xi_sq_veff = _sweep(xi_sq, g_veff)
+        veff_d10, veff_d06 = (
+            np.asarray(wq.double_well_effective_barrier(0.5, d, xi_sq_veff)[0]) for d in (1.0, 0.6)
         )
-        xi_sq_veff = _sweep(veff_ad, g_veff)
-        veff_d10, deff_d10 = wq.double_well_effective_barrier(
-            0.5, 1.0, jnp.asarray(xi_sq_veff)
-        )
-        veff_d06, deff_d06 = wq.double_well_effective_barrier(
-            0.5, 0.6, jnp.asarray(xi_sq_veff)
-        )
-        veff_d10 = np.asarray(veff_d10)
-        veff_d06 = np.asarray(veff_d06)
 
         # Representative spatial V_eff(Q) profiles for insets
         q_prof = np.linspace(-1.6, 1.6, 161)
-        g_samples = (0.05, 1.0, 20.0)
-        prof_d10 = {}
-        prof_d06 = {}
-        for gs in g_samples:
-            x2 = float(veff_ad(jnp.asarray(gs)))
-            prof_d10[gs] = np.asarray(
-                gaussian_convolved_potential(
-                    lambda q: 0.5 * (1.0 - (q / 1.0) ** 2) ** 2,
-                    jnp.asarray(q_prof),
-                    x2,
+        prof_d10, prof_d06 = (
+            {
+                gv: np.asarray(
+                    gaussian_convolved_potential(lambda q, d=d: 0.5 * (1.0 - (q / d) ** 2) ** 2, q_prof, xi_sq(gv))
                 )
-            )
-            prof_d06[gs] = np.asarray(
-                gaussian_convolved_potential(
-                    lambda q: 0.5 * (1.0 - (q / 0.6) ** 2) ** 2,
-                    jnp.asarray(q_prof),
-                    x2,
-                )
-            )
+                for gv in (0.05, 1.0, 20.0)
+            }
+            for d in (1.0, 0.6)
+        )
 
         # --- Fig. 7 (fig_G12): Two-emitter mu_21(r) and m_eff(r) ---
         rs = np.linspace(0.0, 5.0, task.n_r_g12)
-        g12_data = {}
+        mu21, meff = {}, {}
         for gv in (0.5, 2.0, 5.0):
-            res = wq.two_emitter_waveguide_parameters(jnp.asarray(rs), g=gv, J=0.2)
-            g12_data[gv] = {
-                "mu_21": np.asarray(res["mu_21"]),
-                "m_eff": np.asarray(res["m_eff"]),
-            }
+            mu21[gv], meff[gv] = map(np.asarray, wq.two_emitter_waveguide_parameters(rs, g=gv, J=0.2))
 
         # --- Fig. 9 (fig_frg): Circuit-QED reentrant localization boundary ---
         etas_lo = np.linspace(0.02, 0.94, 48, endpoint=False)
         etas_mid = np.linspace(0.94, 1.06, 36, endpoint=False)
         etas_hi = np.linspace(1.06, 1.50, 36)
         etas = np.concatenate([etas_lo, etas_mid, etas_hi])
-        cq = wq.circuit_qed_reentrant_phase(
-            jnp.asarray(etas), e_c=1.0, W=30.0, phi0=1.0, n_modes=200, n_freq_quad=128
-        )
-        inv_vc = np.asarray(cq["inv_v_c"])
-        ec_eff_inf = np.asarray(cq["ec_eff_exact"])
-        ec_eff_m = np.asarray(cq["ec_eff_finite_M"])
+        boundary = wq.circuit_qed_reentrant_phase(etas, e_c=1.0, W=30.0, phi0=1.0, n_modes=200)
+        inv_vc = np.asarray(boundary.inverse_barrier)
+        ec_eff_inf = np.asarray(boundary.charging_energy)
+        ec_eff_m = np.asarray(boundary.charging_energy_finite)
 
     wall_s = time.perf_counter() - t0
     peak_mb = peak_rss_bytes() / 2**20
@@ -331,12 +303,12 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
             "prof_d06_100": prof_d06[1.0],
             "prof_d06_2000": prof_d06[20.0],
             "rs": rs,
-            "mu21_05": g12_data[0.5]["mu_21"],
-            "meff_05": g12_data[0.5]["m_eff"],
-            "mu21_20": g12_data[2.0]["mu_21"],
-            "meff_20": g12_data[2.0]["m_eff"],
-            "mu21_50": g12_data[5.0]["mu_21"],
-            "meff_50": g12_data[5.0]["m_eff"],
+            "mu21_05": mu21[0.5],
+            "meff_05": meff[0.5],
+            "mu21_20": mu21[2.0],
+            "meff_20": meff[2.0],
+            "mu21_50": mu21[5.0],
+            "meff_50": meff[5.0],
             "etas": etas,
             "inv_vc": inv_vc,
             "ec_eff_inf": ec_eff_inf,
@@ -377,12 +349,12 @@ def _run_static(task: StaticParametersTask, run) -> dict[str, Any]:
         [
             {
                 "r": f"{rs[i]:.4f}",
-                "mu21_g0.5": f"{g12_data[0.5]['mu_21'][i]:.8f}",
-                "meff_g0.5": f"{g12_data[0.5]['m_eff'][i]:.8f}",
-                "mu21_g2": f"{g12_data[2.0]['mu_21'][i]:.8f}",
-                "meff_g2": f"{g12_data[2.0]['m_eff'][i]:.8f}",
-                "mu21_g5": f"{g12_data[5.0]['mu_21'][i]:.8f}",
-                "meff_g5": f"{g12_data[5.0]['m_eff'][i]:.8f}",
+                "mu21_g0.5": f"{mu21[0.5][i]:.8f}",
+                "meff_g0.5": f"{meff[0.5][i]:.8f}",
+                "mu21_g2": f"{mu21[2.0][i]:.8f}",
+                "meff_g2": f"{meff[2.0][i]:.8f}",
+                "mu21_g5": f"{mu21[5.0][i]:.8f}",
+                "meff_g5": f"{meff[5.0][i]:.8f}",
             }
             for i in range(len(rs))
         ],
@@ -428,27 +400,21 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
     t0 = time.perf_counter()
     with jax.enable_x64():
         # --- Fig. 3 (fig_sp): L=19 (M_e=10), J=0.1, v=0.5, d=0.87, N_c=2 ---
-        def _sectors(gv, *, m, J, n_photon_cutoff, alpha_cutoff, n_eig):
-            par = wq.waveguide_qed_bath(m, g=gv, bandwidth=J, v=0.5, d=0.87)
-            kw = dict(
-                n_photon_cutoff=n_photon_cutoff,
-                alpha_cutoff=alpha_cutoff,
-                n_grid=161,
-                x_max=3.2,
-                n_eig=n_eig,
-            )
-            se = wq.solve_waveguide_qed_ground(par, parity_sector="even", **kw)
-            so = wq.solve_waveguide_qed_ground(par, parity_sector="odd", **kw)
-            return se, so
+        def _sectors(gv, *, m, J, n_photon_cutoff, n_levels):
+            params = wq.cavity_array(m, gv, J, wq.double_well(0.5, 0.87))
+            return [
+                wq.solve_waveguide_qed_ground(
+                    params, n_photon_cutoff=n_photon_cutoff, n_levels=n_levels, n_grid=161, x_max=3.2, parity=parity
+                )
+                for parity in (0, 1)
+            ]
 
         def _solve_sp_point(gv):
-            se, so = _sectors(
-                gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, alpha_cutoff=task.alpha_sp, n_eig=43
-            )
-            e0 = jnp.minimum(se.ed_energies[0], so.ed_energies[0])
+            se, so = _sectors(gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, n_levels=task.alpha_sp)
+            e0 = jnp.minimum(se.energies[0], so.energies[0])
             return (
-                se.ed_energies - e0,
-                so.ed_energies - e0,
+                se.energies[:43] - e0,
+                so.energies[:43] - e0,
                 se.matter_energies[1:13] - se.matter_energies[0],
             )
 
@@ -465,24 +431,20 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
 
         # --- Fig. 5 (fig_rwa_rev): ED vs AD-RWA, Coulomb-RWA, AD-Rabi ---
         def _solve_rwa_point(gv):
-            se, so = _sectors(
-                gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, alpha_cutoff=14, n_eig=2
-            )
-            tl_bare = wq.solve_waveguide_two_level_models(
-                se, n_rabi_photons=2, use_veff_derivative=False
-            )
-            tl_veff = wq.solve_waveguide_two_level_models(
-                se, n_rabi_photons=2, use_veff_derivative=True
+            se, so = _sectors(gv, m=task.m_sp, J=0.1, n_photon_cutoff=2, n_levels=14)
+            bare, dressed = (
+                wq.solve_waveguide_two_level_models(se, dressed_force=dressed_force)
+                for dressed_force in (False, True)
             )
             return jnp.stack(
                 [
-                    so.ed_energies[0] - se.ed_energies[0],
-                    tl_bare["E_jc_ad"],
-                    tl_veff["E_jc_ad"],
-                    tl_bare["E_rabi_ad"],
-                    tl_veff["E_rabi_ad"],
-                    tl_bare["E_jc_coulomb"],
-                    se.delta_g,
+                    so.energies[0] - se.energies[0],
+                    bare.jaynes_cummings,
+                    dressed.jaynes_cummings,
+                    bare.rabi,
+                    dressed.rabi,
+                    bare.coulomb,
+                    se.gap,
                 ]
             )
 
@@ -497,10 +459,8 @@ def _run_spectrum(task: SpectrumTask, run) -> dict[str, Any]:
         for j, nc in enumerate(nc_vals):
 
             def _solve_nc(gv, _nc=nc):
-                se, so = _sectors(
-                    gv, m=task.m_nc, J=0.2, n_photon_cutoff=_nc, alpha_cutoff=10, n_eig=8
-                )
-                return se.ed_energies, so.ed_energies
+                se, so = _sectors(gv, m=task.m_nc, J=0.2, n_photon_cutoff=_nc, n_levels=10)
+                return se.energies[:8], so.energies[:8]
 
             ee, eo = _sweep(_solve_nc, nc_couplings)
             merged = np.sort(np.concatenate([ee, eo], axis=1), axis=1)
@@ -600,6 +560,18 @@ QUENCH_PROTOCOLS = {
 }
 
 
+def _quench(protocol: str, m: int, task: QuenchTask | QuenchCutoffTask) -> wq.WaveguideQuench:
+    pr = QUENCH_PROTOCOLS[protocol]
+    return wq.waveguide_quench(
+        wq.cavity_array(m, pr["g"], pr["J"], wq.double_well(pr["v"], pr["d_f"])),
+        wq.double_well(pr["v"], pr["d_i"]),
+        n_photon_cutoff=task.n_photon_cutoff,
+        n_levels=task.alpha_cutoff,
+        n_grid=161,
+        x_max=pr["x_max"],
+    )
+
+
 def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
     t0 = time.perf_counter()
     arrays: dict[str, np.ndarray] = {}
@@ -608,20 +580,9 @@ def _run_quench(task: QuenchTask, run) -> dict[str, Any]:
     with jax.enable_x64():
         for key, pr in QUENCH_PROTOCOLS.items():
             m = task.m_esc if key == "c" else task.m_dsc
-            p_i, p_f = (
-                wq.waveguide_qed_bath(m, g=pr["g"], bandwidth=pr["J"], v=pr["v"], d=d)
-                for d in (pr["d_i"], pr["d_f"])
-            )
             t_map = np.linspace(0.0, pr["t_map"], task.n_map)
             t_trace = np.linspace(0.0, pr["t_trace"], task.n_trace)
-            q = wq.waveguide_quench(
-                p_i,
-                p_f,
-                n_photon_cutoff=task.n_photon_cutoff,
-                alpha_cutoff=task.alpha_cutoff,
-                n_grid=161,
-                x_max=pr["x_max"],
-            )
+            q = _quench(key, m, task)
             H = q.hamiltonian
             energies, weights = fock.spectral_weights(H, q.psi0)
             n_xt = np.asarray(
@@ -679,24 +640,12 @@ def _published_cavities(protocol: str) -> int:
 
 
 def _run_quench_cutoff(task: QuenchCutoffTask, run) -> dict[str, Any]:
-    pr = QUENCH_PROTOCOLS[task.protocol]
     m = (task.cavities or _published_cavities(task.protocol)) // 2 + 1
-    t_max = task.t_max or pr["t_map"]
+    t_max = task.t_max or QUENCH_PROTOCOLS[task.protocol]["t_map"]
     times = np.linspace(0.0, t_max, int(round(t_max / task.dt)) + 1)
     t0 = time.perf_counter()
     with jax.enable_x64():
-        p_i, p_f = (
-            wq.waveguide_qed_bath(m, g=pr["g"], bandwidth=pr["J"], v=pr["v"], d=d)
-            for d in (pr["d_i"], pr["d_f"])
-        )
-        q = wq.waveguide_quench(
-            p_i,
-            p_f,
-            n_photon_cutoff=task.n_photon_cutoff,
-            alpha_cutoff=task.alpha_cutoff,
-            n_grid=161,
-            x_max=pr["x_max"],
-        )
+        q = _quench(task.protocol, m, task)
 
         def observe(psi):
             return q.occupations(psi), jnp.vdot(psi, q.hamiltonian(psi)).real, jnp.vdot(psi, psi).real
@@ -751,98 +700,59 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
     t0 = time.perf_counter()
     with jax.enable_x64():
         # --- Single-photon scattering spectra at g = 0.05, 0.35, 0.80 (J=0.3) ---
-        freqs = jnp.linspace(0.71, 1.29, task.n_freqs)
-        g_spec = (0.05, 0.35, 0.80)
-        spec_out = {}
-        max_unitarity_err = 0.0
-        for gv in g_spec:
-            par = wq.waveguide_qed_bath(task.m_scat, g=gv, bandwidth=0.3, v=0.5, d=0.87)
-            st = wq.solve_waveguide_qed_ground(par, n_photon_cutoff=0, n_grid=121, x_max=3.8)
-            sc = wq.waveguide_single_photon_scattering(st, freqs)
-            u_err = float(jnp.max(jnp.abs(sc["T"] + sc["R"] - 1.0)))
-            max_unitarity_err = max(max_unitarity_err, u_err)
-            spec_out[gv] = {
-                "T": np.asarray(sc["T"]),
-                "R": np.asarray(sc["R"]),
-                "T_rwa": np.asarray(sc["T_rwa"]),
-                "res_ad": float(sc["resonance_ad"]),
-                "res_rwa": float(sc["resonance_rwa"]),
-            }
+        def scatter(gv, freqs, n_grid):
+            params = wq.cavity_array(task.m_scat, gv, 0.3, wq.double_well(0.5, 0.87))
+            st = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=0, n_grid=n_grid, x_max=3.8)
+            return *wq.waveguide_single_photon_scattering(st, freqs), st.gap
 
-        # --- Linewidth turnover Gamma_AD vs Gamma_WW across g in [0.02, 5.0] ---
+        freqs = jnp.linspace(0.71, 1.29, task.n_freqs)
+        spectra = {gv: scatter(gv, freqs, 121)[:2] for gv in (0.05, 0.35, 0.80)}
+
+        # --- Linewidth turnover Gamma_AD vs Gamma_WW across g in [0.02, 5.0], at the band center ---
         g_gam = np.geomspace(0.02, 5.0, task.n_g_gamma)
-        gam_ad = np.zeros(len(g_gam))
-        gam_ww = np.zeros(len(g_gam))
-        w_res_ad = np.zeros(len(g_gam))
-        for i, gv in enumerate(g_gam):
-            par = wq.waveguide_qed_bath(task.m_scat, g=gv, bandwidth=0.3, v=0.5, d=0.87)
-            st = wq.solve_waveguide_qed_ground(par, n_photon_cutoff=0, n_grid=101, x_max=3.8)
-            # Evaluate linewidth at band center wc = 1.0 (in-band proxy) and at Delta_g
-            sc_c = wq.waveguide_single_photon_scattering(st, jnp.array([1.0]))
-            gam_ad[i] = float(sc_c["Gamma_ad"][0])
-            gam_ww[i] = float(sc_c["Gamma_ww"][0])
-            w_res_ad[i] = float(st.delta_g)
+
+        def linewidths(gv):
+            ad, bare, gap = scatter(gv, jnp.array([1.0]), 101)
+            return ad.linewidth[0], bare.linewidth[0], gap
+
+        gam_ad, gam_ww, w_res_ad = _sweep(linewidths, g_gam)
 
         # --- N_b = 200 continuum waveguide: canonical vs L-BFGS variational polaron ---
         alphas = (0.15, 0.50, 1.20)
-        cont_out = {}
-        for alp in alphas:
-            p_c = wq.waveguide_qed_bath(
-                task.n_modes_cont,
-                alpha=alp,
-                omega_uv=4.0,
-                omega_min=0.04,
-                bath_kind="continuum",
-                v=0.5,
-                d=1.0,
+        modes = quadrature.QuadratureGrid.gauss_legendre(task.n_modes_cont, 0.04, 4.0)
+        settings = dict(n_levels=6, n_grid=101, x_max=3.8)
+        canonical, polaron = {}, {}
+        for alpha in alphas:
+            params = wq.WaveguideQEDParams(
+                jnp.asarray(modes.nodes), jnp.sqrt(alpha * modes.nodes * modes.weights), wq.double_well(0.5, 1.0)
             )
-            st_can = wq.solve_waveguide_qed_ground(
-                p_c, n_photon_cutoff=0, alpha_cutoff=6, n_grid=101, x_max=3.8, optimize_polaron=False
-            )
-            st_opt = wq.solve_waveguide_qed_ground(
-                p_c, n_photon_cutoff=0, alpha_cutoff=6, n_grid=101, x_max=3.8, optimize_polaron=True
-            )
-            cont_out[alp] = {
-                "omega_k": np.asarray(p_c.omega_k),
-                "omega_dressed": np.asarray(st_can.omega_dressed),
-                "xi_can": np.asarray(st_can.xi_n),
-                "xi_opt": np.asarray(st_opt.xi_n),
-                "occ_coul_can": np.asarray(st_can.mode_occupations_coulomb),
-                "occ_coul_opt": np.asarray(st_opt.mode_occupations_coulomb),
-                "e_can": float(st_can.ed_energies[0]),
-                "e_opt": float(st_opt.ed_energies[0]),
-                "n_coul_opt": float(st_opt.photon_number_coulomb),
-            }
+            canonical[alpha] = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=0, **settings)
+            polaron[alpha] = wq.solve_waveguide_polaron(params, **settings).checked().value
+        canonical, polaron = jax.device_get((canonical, polaron))
 
     wall_s = time.perf_counter() - t0
     peak_mb = peak_rss_bytes() / 2**20
 
     run.save_arrays(
         {
-            "freqs": np.asarray(freqs),
-            "T_005": spec_out[0.05]["T"],
-            "T_rwa_005": spec_out[0.05]["T_rwa"],
-            "T_035": spec_out[0.35]["T"],
-            "T_rwa_035": spec_out[0.35]["T_rwa"],
-            "T_080": spec_out[0.80]["T"],
-            "T_rwa_080": spec_out[0.80]["T_rwa"],
+            "freqs": freqs,
+            **{f"T_{tag}": spectra[gv][0].T for gv, tag in ((0.05, "005"), (0.35, "035"), (0.80, "080"))},
+            **{f"T_rwa_{tag}": spectra[gv][1].T for gv, tag in ((0.05, "005"), (0.35, "035"), (0.80, "080"))},
             "g_gam": g_gam,
             "gam_ad": gam_ad,
             "gam_ww": gam_ww,
             "w_res_ad": w_res_ad,
-            "cont_wk": cont_out[0.15]["omega_k"],
-            "cont_om_015": cont_out[0.15]["omega_dressed"],
-            "cont_xi_can_015": cont_out[0.15]["xi_can"],
-            "cont_xi_opt_015": cont_out[0.15]["xi_opt"],
-            "cont_occ_015": cont_out[0.15]["occ_coul_opt"],
-            "cont_om_050": cont_out[0.50]["omega_dressed"],
-            "cont_xi_can_050": cont_out[0.50]["xi_can"],
-            "cont_xi_opt_050": cont_out[0.50]["xi_opt"],
-            "cont_occ_050": cont_out[0.50]["occ_coul_opt"],
-            "cont_om_120": cont_out[1.20]["omega_dressed"],
-            "cont_xi_can_120": cont_out[1.20]["xi_can"],
-            "cont_xi_opt_120": cont_out[1.20]["xi_opt"],
-            "cont_occ_120": cont_out[1.20]["occ_coul_opt"],
+            "cont_wk": modes.nodes,
+            **{
+                f"cont_{name}_{tag}": array
+                for alpha, tag in zip(alphas, ("015", "050", "120"))
+                for name, array in (
+                    ("om", canonical[alpha].frame.omega_dressed),
+                    ("xi_can", canonical[alpha].frame.xi),
+                    ("xi_opt", polaron[alpha].frame.xi),
+                    ("occ", polaron[alpha].mode_occupations),
+                )
+            },
         }
     )
 
@@ -864,14 +774,10 @@ def _run_scattering(task: ScatteringContinuumTask, run) -> dict[str, Any]:
         "wall_s": round(wall_s, 3),
         "peak_rss_mb": round(peak_mb, 1),
         "hardware": hardware_label(precision="float64"),
-        "max_unitarity_err": max_unitarity_err,
         "cont_de_var": {
-            f"alpha_{a:.2f}": round(cont_out[a]["e_can"] - cont_out[a]["e_opt"], 6)
-            for a in alphas
+            f"alpha_{a:.2f}": round(float(canonical[a].energies[0] - polaron[a].energies[0]), 6) for a in alphas
         },
-        "cont_n_coul": {
-            f"alpha_{a:.2f}": round(cont_out[a]["n_coul_opt"], 4) for a in alphas
-        },
+        "cont_n_coul": {f"alpha_{a:.2f}": round(float(np.sum(polaron[a].mode_occupations)), 4) for a in alphas},
     }
 
 
@@ -1664,7 +1570,7 @@ def main(cfg: WaveguideConfig) -> None:
         for name, r_obj, desc in (
             ("static", run_static, "Figs. 2, 4, 7, 9 (L=19 to 85, N_c=2; L scan of xi_n; circuit QED)"),
             ("spectrum", run_spec, "Figs. 3, 5, 10 (L=19, N_c=2; Fig. 10 N_c=0..4)"),
-            ("quench", run_quench, "Fig. 6(a-i) (L=41 and L=21, N_c=2, alpha_c=24, GL4 check)"),
+            ("quench", run_quench, "Fig. 6(a-i) (L=41 and L=21, N_c=2, alpha_c=24)"),
             ("scattering", run_scat, "AD vs RWA scattering (M_e=15) & N_b=200 continuum L-BFGS"),
         ):
             m = r_obj.metrics

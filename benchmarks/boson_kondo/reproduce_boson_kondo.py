@@ -16,6 +16,7 @@ Run from repository root (CPU, x64):
 """
 
 import argparse
+import copy
 import math
 import time
 from pathlib import Path
@@ -30,7 +31,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.signal import find_peaks
 
-from gaussianx import plotting
+from gaussianx import fock, minimizers, plotting
 from gaussianx.models import boson_kondo as bk
 from gaussianx.observable import spectra
 from gaussianx.vqs import BosonGaussian, BosonKet
@@ -48,27 +49,15 @@ GOLD = plotting.GOLD
 
 
 def _peak_mag_freq(
-    t: np.ndarray,
-    mz: np.ndarray,
-    f_lo: float = 80.0,
-    f_hi: float = 950.0,
-    *,
-    t_max: float | None = 0.16,
-) -> tuple[float, np.ndarray, np.ndarray]:
-    if t_max is not None:
-        m = t <= t_max + 1e-9
-        t_use, mz_use = t[m], mz[m]
-    else:
-        t_use, mz_use = t, mz
-    om_grid = jnp.linspace(f_lo, f_hi, 1741)
-    spec = np.asarray(bk.magnetization_spectrum(jnp.asarray(t_use), jnp.asarray(mz_use), om_grid, subtract_mean=True, hann=True))
-    om_np = np.asarray(om_grid)
-    pk = int(np.argmax(spec))
-    # Weighted mean around main peak (matching 1905.08523 Fig. 4-5 caption)
-    win = np.abs(om_np - om_np[pk]) <= 35.0
-    w = spec[win] ** 2
-    om_mean = float(np.sum(om_np[win] * w) / max(float(np.sum(w)), 1e-15))
-    return om_mean, om_np, spec
+    tr: bk.BosonicKondoTrajectory, f_lo: float = 80.0, f_hi: float = 950.0, *, t_max: float = 0.16
+) -> float:
+    """Frequency of the main line of m_z(t) up to `t_max`, averaged around its maximum as in 1905.08523 Figs. 4-5."""
+    keep = np.asarray(tr.t) <= t_max + 1e-9
+    t, mz = np.asarray(tr.t)[keep], np.asarray(tr.mz)[keep]
+    om = np.linspace(f_lo, f_hi, 1741)
+    spec = np.asarray(bk.magnetization_spectrum(t, mz - mz.mean(), om))
+    line = np.abs(om - om[np.argmax(spec)]) <= 35.0 + 1e-6  # with both ends, which can be points of the grid
+    return float(np.average(om[line], weights=spec[line] ** 2))
 
 
 # The papers give no penalty strength. This schedule is our choice. It scales lambda with g_perp * sqrt(rho), the
@@ -94,62 +83,45 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         eb_mean = np.asarray(bath.bound_energies_mean)
         print(f"      V_mean bound states nu=1,2,3 [kHz]: {np.round(eb_mean[:3], 2)} (paper: -21.5, -13.1, -3.8)")
 
+        def trajectory(rho, anisotropy, lam, *, hz=0.0, cap=2.2e-4, ramsey=False):
+            """3600 steps with the Ramsey amplitude or 1600 steps without; equal shapes share one compiled program."""
+            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=anisotropy, hz=hz, lam=lam)
+            ket = bk.initial_state(bath, rho)
+            state, n_steps, stride = (ket, 3600, 8) if ramsey else (ket.state, 1600, 4)
+            return bk.evolve_bosonic_kondo(H, state, _safe_dt(lam, cap=cap), n_steps, stride=stride)
+
+        def spin_drift(tr):
+            return float(jnp.max(jnp.abs(tr.S_tot_z - 1.0)))
+
         # =====================================================================
-        # Shared real-time trajectories (n_steps=3600, stride=8 -> single XLA compile)
+        # Ramsey trajectories of Figs. 1-3
         # =====================================================================
         print("[2/5] Running real-time BosonKet trajectories for Figs. 1, 2, 3...")
         omega_ramsey = jnp.linspace(-550.0, 60.0, 1221)
         aniso_xxz = math.sqrt(2.0)
 
-        # (a) Anisotropic XXZ: rho = 0.6, 1.2, 3.0e12 (Fig. 1b-c & Fig. 3b)
-        aniso_rhos = [6.0e11, 1.2e12, 3.0e12]
-        aniso_trajs = {}
-        aniso_A = {}
-        aniso_DeltaMF = {}
-        for rho in aniso_rhos:
-            lam = _penalty_schedule(rho, aniso_xxz)
-            dt = _safe_dt(lam, cap=0.00022)
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=0.0, lam=lam)
-            ket0 = bk.initial_state(bath, rho, ket=True)
-            t0 = time.perf_counter()
-            tr = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=3600, stride=8, track_overlap=True)
-            jax.block_until_ready(tr.mz)
-            _, dmf = bk.mean_field_ramsey(bath, rho, tr.t[:2])
-            gamma_A = 3.0 if rho <= 1.2e12 else 4.0
-            A_om = np.asarray(spectra.absorption(tr.S, tr.t, eta=gamma_A, omega_grid=omega_ramsey, pi_norm=False)[1])
-            aniso_trajs[rho] = tr
-            aniso_A[rho] = A_om
-            aniso_DeltaMF[rho] = float(dmf)
-            cons_err = float(jnp.max(jnp.abs(tr.S_tot_z - 1.0)))
-            print(
-                f"      XXZ rho={rho:.1e} (lam={lam:6.0f}, dt={dt:.6f}, T={float(tr.t[-1]):.2f}ms, {time.perf_counter()-t0:.1f}s): "
-                f"Delta_MF={float(dmf):6.1f} kHz, cons_err={cons_err:.4f}, mz_min={float(jnp.min(tr.mz)):.3f}"
-            )
+        def ramsey_scan(label, anisotropy, broadening):
+            """Trajectory, absorption spectrum and mean-field shift at each density, a key of `broadening`."""
+            runs, absorption, shifts = {}, {}, {}
+            for rho, eta in broadening.items():
+                lam = _penalty_schedule(rho, anisotropy)
+                t0 = time.perf_counter()
+                tr = runs[rho] = trajectory(rho, anisotropy, lam, ramsey=True)
+                jax.block_until_ready(tr.mz)
+                A = spectra.absorption(tr.S, tr.t, eta=eta, omega_grid=omega_ramsey, pi_norm=False)[1]
+                absorption[rho] = np.asarray(A)
+                shifts[rho] = float(bk.mean_field_ramsey(bath, rho, tr.t[:2])[1])
+                print(
+                    f"      {label} rho={rho:.1e} (lam={lam:6.0f}, T={float(tr.t[-1]):.2f}ms, "
+                    f"{time.perf_counter() - t0:.1f}s): Delta_MF={shifts[rho]:6.1f} kHz, "
+                    f"cons_err={spin_drift(tr):.4f}, mz_min={float(jnp.min(tr.mz)):.3f}"
+                )
+            return runs, absorption, shifts
 
-        # (b) Isotropic SU(2): rho = 1.2, 1.8, 3.0, 6.0e12 (Fig. 1d, Fig. 2a-b, Fig. 3a-b)
-        iso_rhos_full = [1.2e12, 1.8e12, 3.0e12, 6.0e12]
-        iso_trajs = {}
-        iso_A = {}
-        iso_DeltaMF = {}
-        for rho in iso_rhos_full:
-            lam = _penalty_schedule(rho, 1.0)
-            dt = _safe_dt(lam, cap=0.00022)
-            H = bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=1.0, hz=0.0, lam=lam)
-            ket0 = bk.initial_state(bath, rho, ket=True)
-            t0 = time.perf_counter()
-            tr = bk.evolve_bosonic_kondo(H, ket0, dt=dt, n_steps=3600, stride=8, track_overlap=True)
-            jax.block_until_ready(tr.mz)
-            _, dmf = bk.mean_field_ramsey(bath, rho, tr.t[:2])
-            gamma_A = 4.0 if rho <= 3.0e12 else 5.5
-            A_om = np.asarray(spectra.absorption(tr.S, tr.t, eta=gamma_A, omega_grid=omega_ramsey, pi_norm=False)[1])
-            iso_trajs[rho] = tr
-            iso_A[rho] = A_om
-            iso_DeltaMF[rho] = float(dmf)
-            cons_err = float(jnp.max(jnp.abs(tr.S_tot_z - 1.0)))
-            print(
-                f"      SU2 rho={rho:.1e} (lam={lam:6.0f}, dt={dt:.6f}, T={float(tr.t[-1]):.2f}ms, {time.perf_counter()-t0:.1f}s): "
-                f"Delta_MF={float(dmf):6.1f} kHz, cons_err={cons_err:.4f}, mz_min={float(jnp.min(tr.mz)):.3f}"
-            )
+        # (a) Anisotropic XXZ (Fig. 1b-c & Fig. 3b)
+        aniso_trajs, aniso_A, aniso_DeltaMF = ramsey_scan("XXZ", aniso_xxz, {6.0e11: 3.0, 1.2e12: 3.0, 3.0e12: 4.0})
+        # (b) Isotropic SU(2) (Fig. 1d, Fig. 2a-b, Fig. 3a-b)
+        iso_trajs, iso_A, iso_DeltaMF = ramsey_scan("SU2", 1.0, {1.2e12: 4.0, 1.8e12: 4.0, 3.0e12: 4.0, 6.0e12: 5.5})
 
         # Exact quadratic H_parallel comparison at rho = 3.0e12 (Fig. 1d & Fig. 3a)
         t_mf = jnp.linspace(0.0, 0.80, 1601)
@@ -164,23 +136,9 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         mc_results = {}
         t0 = time.perf_counter()
         for idx_r, rho in enumerate([1.8e12, 3.0e12, 6.0e12]):
-            mc = bk.static_central_spin_mc(
-                jax.random.PRNGKey(1905 + idx_r),
-                bath.r_grid,
-                bath.V_0,
-                bath.g_r,
-                bath.g_r,
-                rho_cm3=rho,
-                r_min=2200.0,
-                r_max=18000.0,
-                n_samples=4000,
-                t_grid=t_mc,
-                omega_grid=omega_ramsey,
-                gamma=6.0,
-                n_traces=3,
+            mc = mc_results[rho] = bk.static_central_spin_mc(
+                jax.random.PRNGKey(1905 + idx_r), bath, rho, t_mc, omega_ramsey, gamma=6.0, n_samples=4000
             )
-            jax.block_until_ready(mc.A_omega)
-            mc_results[rho] = mc
             print(
                 f"      MC rho={rho:.1e}: <omega>={float(mc.mean_omega):6.1f} kHz, "
                 f"mz_min={float(jnp.min(mc.mz_mean)):.3f}, mz_late={float(jnp.mean(mc.mz_mean[100:])):.3f}"
@@ -188,222 +146,104 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         print(f"      Static MC total wall time: {time.perf_counter()-t0:.2f}s")
 
         # =====================================================================
-        # Fig. 3 extra fast scaling & Zeeman runs (track_overlap=False, n_steps=1000)
+        # Fig. 3: autocorrelation, oscillation frequencies and Zeeman scans
         # =====================================================================
         print("[4/5] Running fast magnetization scaling & Zeeman-field scans (Fig. 3)...")
         scaling_rows = []
-        # Autocorrelation C(nu) for rho = 1.2, 1.8, 3.0, 6.0e12 (ISO) & H_parallel
-        nu_mf, C_mf, _ = bk.spectral_autocorrelation(omega_ramsey, jnp.asarray(A_mf_3), fit_gaussian=True)
-        nu_np = np.asarray(nu_mf)
-        C_mf_np = np.asarray(C_mf)
-        C_low = C_mf_np[nu_np <= 95.0]
+        nu, C_mf = bk.spectral_autocorrelation(omega_ramsey, A_mf_3)
+        C_low = C_mf[nu <= 95.0]
         pks_mf, _ = find_peaks(C_low, height=0.05 * C_low.max(), distance=18)
-        omega_b_ac = float(nu_np[pks_mf[0]]) if pks_mf.size else abs(float(eb_mean[0]))
+        omega_b_ac = float(nu[pks_mf[0]]) if pks_mf.size else abs(float(eb_mean[0]))
 
-        ac_curves = {"MF": C_mf_np}
+        ac_curves = {"MF": C_mf}
         ac_shifts = []
-        for rho in iso_rhos_full:
-            _, C_iso, _ = bk.spectral_autocorrelation(omega_ramsey, jnp.asarray(iso_A[rho]), fit_gaussian=True)
-            C_np = np.asarray(C_iso)
-            ac_curves[rho] = C_np
-            mask_ac = (nu_np >= 16.0) & (nu_np <= 40.0)
-            idx_pk = int(np.argmax(C_np[mask_ac]))
-            om_s = float(nu_np[mask_ac][idx_pk])
+        for rho in iso_trajs:
+            C = ac_curves[rho] = bk.spectral_autocorrelation(omega_ramsey, iso_A[rho])[1]
+            window = (nu >= 16.0) & (nu <= 40.0)
+            om_s = float(nu[window][np.argmax(C[window])])
             ac_shifts.append((rho, om_s, om_s - omega_b_ac))
             print(f"      Autocorr rho={rho:.1e}: omega_s={om_s:.2f} kHz (omega_b={omega_b_ac:.2f}, shift={om_s - omega_b_ac:+.2f} kHz)")
 
-        # Collect omega_mag(rho) for ISO (0.6, 1.2, 1.8, 3.0, 6.0e12) and XXZ (0.6, 1.2, 1.8, 2.4, 3.0e12)
-        # All fast trajectories share (n_steps=1600, stride=4) -> single XLA compile
-        lam_iso_6 = _penalty_schedule(6.0e11, 1.0)
-        extra_iso_6 = bk.evolve_bosonic_kondo(
-            bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=1.0, hz=0.0, lam=lam_iso_6),
-            bk.initial_state(bath, 6.0e11, ket=False),
-            dt=_safe_dt(lam_iso_6),
-            n_steps=1600,
-            stride=4,
-            track_overlap=False,
-        )
-        lam_xxz_18 = _penalty_schedule(1.8e12, aniso_xxz)
-        extra_xxz_18 = bk.evolve_bosonic_kondo(
-            bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=0.0, lam=lam_xxz_18),
-            bk.initial_state(bath, 1.8e12, ket=False),
-            dt=_safe_dt(lam_xxz_18),
-            n_steps=1600,
-            stride=4,
-            track_overlap=False,
-        )
-        lam_xxz_24 = _penalty_schedule(2.4e12, aniso_xxz)
-        extra_xxz_24 = bk.evolve_bosonic_kondo(
-            bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=0.0, lam=lam_xxz_24),
-            bk.initial_state(bath, 2.4e12, ket=False),
-            dt=_safe_dt(lam_xxz_24),
-            n_steps=1600,
-            stride=4,
-            track_overlap=False,
-        )
-
-        # Also run fixed-lambda = 400 kHz comparison points for transparent documentation
-        fixed_lam_pts = {}
-        for an_name, an_val, r_list in [("ISO_fixed400", 1.0, [6.0e11, 1.8e12, 3.0e12]), ("XXZ_fixed400", aniso_xxz, [6.0e11, 1.8e12, 3.0e12])]:
-            fixed_lam_pts[an_name] = []
-            for rho in r_list:
-                tr_f = bk.evolve_bosonic_kondo(
-                    bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=an_val, hz=0.0, lam=400.0),
-                    bk.initial_state(bath, rho, ket=False),
-                    dt=_safe_dt(400.0),
-                    n_steps=1600,
-                    stride=4,
-                    track_overlap=False,
-                )
-                om_f, _, _ = _peak_mag_freq(np.asarray(tr_f.t), np.asarray(tr_f.mz))
-                fixed_lam_pts[an_name].append((rho, om_f, float(jnp.max(jnp.abs(tr_f.S_tot_z - 1.0)))))
-
-        iso_freq_pts = []
-        for rho, tr_cur in [(6.0e11, extra_iso_6)] + [(r, iso_trajs[r]) for r in iso_rhos_full]:
-            om_m, _, _ = _peak_mag_freq(np.asarray(tr_cur.t), np.asarray(tr_cur.mz))
-            iso_freq_pts.append((rho, om_m))
-            scaling_rows.append({"kind": "freq_iso", "x": rho, "y": om_m, "y2": om_m / math.sqrt(rho / 1e12), "extra": float(jnp.min(tr_cur.mz))})
-
-        xxz_freq_pts = []
-        for rho, tr_cur in [
-            (6.0e11, aniso_trajs[6.0e11]),
-            (1.2e12, aniso_trajs[1.2e12]),
-            (1.8e12, extra_xxz_18),
-            (2.4e12, extra_xxz_24),
-            (3.0e12, aniso_trajs[3.0e12]),
+        # omega_mag(rho) from the runs above and from faster ones at the densities still missing
+        freq_pts = {}
+        for kind, anisotropy, runs, missing in [
+            ("freq_iso", 1.0, iso_trajs, [6.0e11]),
+            ("freq_xxz", aniso_xxz, aniso_trajs, [1.8e12, 2.4e12]),
         ]:
-            om_m, _, _ = _peak_mag_freq(np.asarray(tr_cur.t), np.asarray(tr_cur.mz))
-            xxz_freq_pts.append((rho, om_m))
-            scaling_rows.append({"kind": "freq_xxz", "x": rho, "y": om_m, "y2": om_m / math.sqrt(rho / 1e12), "extra": float(jnp.min(tr_cur.mz))})
+            runs = runs | {rho: trajectory(rho, anisotropy, _penalty_schedule(rho, anisotropy)) for rho in missing}
+            freq_pts[kind] = [(rho, _peak_mag_freq(runs[rho])) for rho in sorted(runs)]
+            for rho, om_m in freq_pts[kind]:
+                scaled, mz_min = om_m / math.sqrt(rho / 1e12), float(jnp.min(runs[rho].mz))
+                scaling_rows.append({"kind": kind, "x": rho, "y": om_m, "y2": scaled, "extra": mz_min})
 
-        # Zeeman scan at rho = 6e11 XXZ: hz in {-62, -21, 0, +21, +62} kHz (both lam=120 & lam=400*sqrt(2))
-        hz_values = [-62.0, -21.0, 0.0, 21.0, 62.0]
-        hz_trajs_hi = {}
-        hz_freqs_hi = []
-        hz_freqs_lo = []
-        lam_hz_hi = _penalty_schedule(6.0e11, aniso_xxz)
-        lam_hz_lo = 120.0
-        for hz_val in hz_values:
-            tr_hi = bk.evolve_bosonic_kondo(
-                bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=hz_val, lam=lam_hz_hi),
-                bk.initial_state(bath, 6.0e11, ket=False),
-                dt=_safe_dt(lam_hz_hi),
-                n_steps=1600,
-                stride=4,
-                track_overlap=False,
-            )
-            om_hi, _, _ = _peak_mag_freq(np.asarray(tr_hi.t), np.asarray(tr_hi.mz), f_lo=120.0, f_hi=520.0, t_max=0.25)
-            hz_trajs_hi[hz_val] = tr_hi
-            hz_freqs_hi.append((hz_val, om_hi, float(jnp.min(tr_hi.mz)), float(jnp.mean(tr_hi.mz))))
+        # Fixed lambda = 400 kHz for comparison with the schedule
+        fixed_lam_pts = {"ISO_fixed400": [], "XXZ_fixed400": []}
+        for pts, anisotropy in zip(fixed_lam_pts.values(), (1.0, aniso_xxz), strict=True):
+            for rho in (6.0e11, 1.8e12, 3.0e12):
+                tr = trajectory(rho, anisotropy, 400.0)
+                pts.append((rho, _peak_mag_freq(tr), spin_drift(tr)))
 
-            tr_lo = bk.evolve_bosonic_kondo(
-                bk.BosonicKondoHamiltonian.from_bath(bath, anisotropy=aniso_xxz, hz=hz_val, lam=lam_hz_lo),
-                bk.initial_state(bath, 6.0e11, ket=False),
-                dt=_safe_dt(lam_hz_lo, cap=0.00025),
-                n_steps=1600,
-                stride=4,
-                track_overlap=False,
-            )
-            om_lo, _, _ = _peak_mag_freq(np.asarray(tr_lo.t), np.asarray(tr_lo.mz), f_lo=80.0, f_hi=420.0, t_max=0.25)
-            hz_freqs_lo.append((hz_val, om_lo, float(jnp.min(tr_lo.mz)), float(jnp.mean(tr_lo.mz))))
-
-        om0_hi = dict((h, o) for h, o, _, _ in hz_freqs_hi)[0.0]
-        om0_lo = dict((h, o) for h, o, _, _ in hz_freqs_lo)[0.0]
-        for h_val, o_hi, mmin_hi, mavg_hi in hz_freqs_hi:
-            scaling_rows.append({"kind": "zeeman_hi", "x": h_val, "y": o_hi - om0_hi, "y2": mmin_hi, "extra": mavg_hi})
-        for h_val, o_lo, mmin_lo, mavg_lo in hz_freqs_lo:
-            scaling_rows.append({"kind": "zeeman_lo", "x": h_val, "y": o_lo - om0_lo, "y2": mmin_lo, "extra": mavg_lo})
+        # Zeeman scan at rho = 6e11 XXZ with the scheduled and with a low penalty
+        zeeman_trajs, zeeman_freqs = {}, {}
+        for kind, lam, cap, band in [
+            ("zeeman_hi", _penalty_schedule(6.0e11, aniso_xxz), 2.2e-4, (120.0, 520.0)),
+            ("zeeman_lo", 120.0, 2.5e-4, (80.0, 420.0)),
+        ]:
+            for hz_val in (-62.0, -21.0, 0.0, 21.0, 62.0):
+                tr = zeeman_trajs[kind, hz_val] = trajectory(6.0e11, aniso_xxz, lam, hz=hz_val, cap=cap)
+                zeeman_freqs[kind, hz_val] = _peak_mag_freq(tr, *band, t_max=0.25)
+        for (kind, hz_val), tr in zeeman_trajs.items():
+            shift = zeeman_freqs[kind, hz_val] - zeeman_freqs[kind, 0.0]
+            mz_min, mz_mean = float(jnp.min(tr.mz)), float(jnp.mean(tr.mz))
+            scaling_rows.append({"kind": kind, "x": hz_val, "y": shift, "y2": mz_min, "extra": mz_mean})
         for rho, om_s, shift in ac_shifts:
             scaling_rows.append({"kind": "autocorr_shift", "x": rho, "y": om_s, "y2": shift, "extra": omega_b_ac})
 
         # =====================================================================
-        # Fig. 4: Exact N_b = 2 Fock ED real-time check + App. A ground state
+        # Fig. 4: two spatial modes against exact diagonalization with at most 7 bosons
         # =====================================================================
         print("[5/5] Running exact N_b = 2 Fock ED validation & App. A ground-state scan (Fig. 4)...")
-        nb_ed = 2
+        space = fock.ProductSpace((fock.SpinFock(1), fock.BosonFock(4, 7, total_cutoff=True)))
 
-        # (a) Real-time N_b = 2 Fock ED vs Gaussian TDVP (weak-to-moderate coupling coherent quench)
-        eps_rt = np.array([1.2, 2.3])
-        g_rt = np.array([[-0.55, 0.18], [0.18, -0.35]])
-        hz_rt = 0.4
-        alpha_dn_rt = np.array([0.60, -0.42])
-        t_rt = np.linspace(0.0, 12.0, 241)
+        def spin_z(psi):
+            up, down = jnp.sum(jnp.abs(psi.reshape(2, -1)) ** 2, axis=1)
+            return up - down
 
-        H_bk_rt = bk.BosonicKondoHamiltonian(
-            eps=jnp.concatenate([jnp.asarray(eps_rt), jnp.asarray(eps_rt)]),
-            gx=jnp.asarray(g_rt),
-            gy=jnp.asarray(g_rt),
-            gz=jnp.asarray(g_rt),
-            hz=jnp.asarray(hz_rt),
-            lam=jnp.asarray(0.0),
-            sector_sign=1.0,
-        )
-        mz_ed_rt_j, S_ed_rt_j = bk.exact_bosonic_kondo_fock_evolve(
-            H_bk_rt, jnp.zeros(nb_ed), jnp.asarray(alpha_dn_rt), jnp.asarray(t_rt), n_max=7, spin_up=True
-        )
-        mz_ed_rt = np.asarray(mz_ed_rt_j)
-        S_ed_rt = np.asarray(S_ed_rt_j)
-        ket0_rt = BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, alpha_dn_rt[0], alpha_dn_rt[1]])), jnp.asarray(0.0))
-        traj_rt = bk.evolve_bosonic_kondo(H_bk_rt, ket0_rt, dt=0.01, n_steps=1200, stride=5, track_overlap=True)
+        # (a) Quench of a coherent state at weak to moderate coupling
+        g_rt = jnp.array([[-0.55, 0.18], [0.18, -0.35]])
+        H_rt = bk.BosonicKondoHamiltonian(jnp.array([1.2, 2.3, 1.2, 2.3]), g_rt, g_rt, g_rt, hz=0.4)
+        ket0_rt = BosonKet(BosonGaussian.coherent(jnp.array([0.0, 0.0, 0.60, -0.42])))
+        traj_rt = bk.evolve_bosonic_kondo(H_rt, ket0_rt, dt=0.01, n_steps=1200, stride=5)
+        psi0 = jnp.kron(jnp.array([1.0, 0.0]), fock.state_vector(ket0_rt, space.factors[1], normalize=True))
+        H_ed = fock.compile_operator(H_rt.to_operator_sum(), space)
+        mz_ed_rt, S_ed_rt = fock.evolve(H_ed, psi0, traj_rt.t, lambda psi: (spin_z(psi), jnp.vdot(psi0, psi)))
         rt_E_drift = float(jnp.max(jnp.abs(traj_rt.E - traj_rt.E[0])))
-        rt_S_err = float(np.max(np.abs(np.asarray(traj_rt.S) - S_ed_rt)))
-        rt_mz_err = float(np.max(np.abs(np.asarray(traj_rt.mz) - mz_ed_rt)))
+        rt_S_err = float(jnp.max(jnp.abs(traj_rt.S - S_ed_rt)))
+        rt_mz_err = float(jnp.max(jnp.abs(traj_rt.mz - mz_ed_rt)))
         print(f"      N_b=2 RT vs Fock ED: max|Delta E|={rt_E_drift:.2e}, max|Delta S|={rt_S_err:.4f}, max|Delta mz|={rt_mz_err:.4f}")
 
-        # (b) Imaginary-time ground state (1905.09615 App. A) across h_z and anisotropy g_perp / g_par
-        # Solve both parity sectors (s = +1 and s = -1) via `bk.solve_ground_state` and select the
-        # global variational minimum, comparing against full-Hilbert-space exact Fock ED.
-        eps_gs = np.array([0.40, 1.15, 0.85, 1.60])
-        g_gs = np.array([[-1.05, 0.22], [0.22, -0.45]])
-        lam_gs = 0.25
-
-        hz_gs_grid = np.linspace(-1.0, 1.4, 13)
+        # (b) Imaginary-time ground state (1905.09615 App. A): the lower one of the two parity sectors
+        eps_gs = jnp.array([0.40, 1.15, 0.85, 1.60])
+        g_gs = jnp.array([[-1.05, 0.22], [0.22, -0.45]])
+        start = BosonGaussian.coherent(jnp.array([0.35, -0.08, 0.25, -0.08]))
+        flow = minimizers.ImaginaryTimeFlow(dt=0.06, tol=1e-5, max_steps=12000)
         gs_records = []
         for aniso_gs in [0.0, 1.0, math.sqrt(2.0)]:
-            for hz_val in hz_gs_grid:
-                H_bk_ed = bk.BosonicKondoHamiltonian(
-                    eps=jnp.asarray(eps_gs),
-                    gx=jnp.asarray(aniso_gs * g_gs),
-                    gy=jnp.asarray(aniso_gs * g_gs),
-                    gz=jnp.asarray(g_gs),
-                    hz=jnp.asarray(hz_val),
-                    lam=jnp.asarray(lam_gs),
-                    sector_sign=1.0,
-                )
-                E_ed_gs, mz_ed_gs, _ = bk.exact_bosonic_kondo_fock_ground(H_bk_ed, n_max=7)
-
-                best_E = float("inf")
-                best_mz = 0.0
-                for s_sign in (+1.0, -1.0):
-                    H_bk_gs = bk.BosonicKondoHamiltonian(
-                        eps=jnp.asarray(eps_gs),
-                        gx=jnp.asarray(aniso_gs * g_gs),
-                        gy=jnp.asarray(aniso_gs * g_gs),
-                        gz=jnp.asarray(g_gs),
-                        hz=jnp.asarray(hz_val),
-                        lam=jnp.asarray(lam_gs),
-                        sector_sign=s_sign,
-                    )
-                    res = bk.solve_ground_state(
-                        H_bk_gs,
-                        BosonGaussian.coherent(jnp.array([0.35, -0.08, 0.25, -0.08])),
-                        dt=0.06,
-                        tol=1e-5,
-                        max_steps=12000,
-                    ).checked()
-                    E_c = float(H_bk_gs.energy(res.value))
-                    if E_c < best_E:
-                        best_E = E_c
-                        best_mz = float(H_bk_gs.magnetization(res.value))
-                assert best_E >= E_ed_gs - 1e-8, f"Variational bound violated: {best_E} < {E_ed_gs}"
+            for hz_val in np.linspace(-1.0, 1.4, 13):
+                H_even = bk.BosonicKondoHamiltonian(eps_gs, aniso_gs * g_gs, aniso_gs * g_gs, g_gs, hz=hz_val, lam=0.25)
+                E_ed, psi_ed = fock.ground_state(fock.compile_operator(H_even.to_operator_sum(), space))
+                H_odd = copy.replace(H_even, sector_sign=-1.0)
+                sectors = [(H, minimizers.minimize(H, start, flow).checked()) for H in (H_even, H_odd)]
+                H_best, best = min(sectors, key=lambda pair: float(pair[1].objective))
+                assert best.objective >= E_ed - 1e-8, f"Variational bound violated: {best.objective} < {E_ed}"
                 gs_records.append(
                     {
                         "anisotropy": aniso_gs,
                         "hz": float(hz_val),
-                        "E_var": best_E,
-                        "E_ed": E_ed_gs,
-                        "mz_var": best_mz,
-                        "mz_ed": mz_ed_gs,
+                        "E_var": float(best.objective),
+                        "E_ed": float(E_ed),
+                        "mz_var": float(H_best.magnetization(best.value)),
+                        "mz_ed": float(spin_z(psi_ed)),
                     }
                 )
 
@@ -428,8 +268,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                         "y4": float(u_b_np[i, 2]),
                     }
                 )
-        for rho in aniso_rhos:
-            tr = aniso_trajs[rho]
+        for rho, tr in aniso_trajs.items():
             t_np, S_np = np.asarray(tr.t), np.asarray(tr.S)
             for i in range(len(t_np)):
                 fig1_rows.append(
@@ -444,7 +283,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                     }
                 )
         om_np = np.asarray(omega_ramsey)
-        for rho in aniso_rhos:
+        for rho in aniso_trajs:
             for i in range(len(om_np)):
                 if -360.0 <= om_np[i] <= 55.0:
                     fig1_rows.append(
@@ -506,7 +345,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                         }
                     )
             mc = mc_results[rho]
-            tm_np = np.asarray(mc.t)
+            tm_np = np.asarray(t_mc)
             mzm_np = np.asarray(mc.mz_mean)
             trc_np = np.asarray(mc.mz_samples)
             for i in range(len(tm_np)):
@@ -530,11 +369,12 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         # CSV 3: fig3_scaling.csv
         fig3_rows = list(scaling_rows)
         for name_ac, arr_ac in [("MF", ac_curves["MF"]), ("iso_1.2e12", ac_curves[1.2e12]), ("iso_3.0e12", ac_curves[3.0e12])]:
-            for i in range(len(nu_np)):
-                if nu_np[i] <= 105.0:
-                    fig3_rows.append({"kind": f"ac_{name_ac}", "x": float(nu_np[i]), "y": float(arr_ac[i]), "y2": omega_b_ac, "extra": 0.0})
+            for i in range(len(nu)):
+                if nu[i] <= 105.0:
+                    row = {"kind": f"ac_{name_ac}", "x": float(nu[i]), "y": float(arr_ac[i])}
+                    fig3_rows.append({**row, "y2": omega_b_ac, "extra": 0.0})
         for hz_val in [-62.0, 0.0, 62.0]:
-            tr_h = hz_trajs_hi[hz_val]
+            tr_h = zeeman_trajs["zeeman_hi", hz_val]
             t_np, mz_np = np.asarray(tr_h.t), np.asarray(tr_h.mz)
             for i in range(len(t_np)):
                 if t_np[i] <= 0.251:
@@ -589,11 +429,9 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
             "bound_energies_mean": eb_mean[:3].tolist(),
             "omega_b_ac": omega_b_ac,
             "ac_shifts": ac_shifts,
-            "iso_freq_pts": iso_freq_pts,
-            "xxz_freq_pts": xxz_freq_pts,
+            "freq_pts": freq_pts,
             "fixed_lam_pts": fixed_lam_pts,
-            "hz_freqs_hi": hz_freqs_hi,
-            "hz_freqs_lo": hz_freqs_lo,
+            "zeeman_freqs": zeeman_freqs,
             "rt_E_drift": rt_E_drift,
             "rt_S_err": rt_S_err,
             "rt_mz_err": rt_mz_err,
@@ -1031,11 +869,10 @@ def main():
         print(f"Total compute time: {summary['wall_s']:.1f}s")
         print("Bound states V_mean [kHz]:", [round(v, 2) for v in summary["bound_energies_mean"]])
         print("Autocorr shifts (rho, om_s, om_s - om_b):", [(f"{r:.1e}", round(s, 2), round(d, 2)) for r, s, d in summary["ac_shifts"]])
-        print("ISO omega_mag [kHz]:", [(f"{r:.1e}", round(o, 1)) for r, o in summary["iso_freq_pts"]])
-        print("XXZ omega_mag [kHz]:", [(f"{r:.1e}", round(o, 1)) for r, o in summary["xxz_freq_pts"]])
+        print("omega_mag [kHz]:", {k: [(f"{r:.1e}", round(o, 1)) for r, o in v] for k, v in summary["freq_pts"].items()})
         print("Fixed lam=400:", {k: [(f"{r:.1e}", round(o, 1), round(c, 4)) for r, o, c in v] for k, v in summary["fixed_lam_pts"].items()})
-        print("Zeeman hi (hz, om, mz_min):", [(h, round(o, 1), round(m, 3)) for h, o, m, _ in summary["hz_freqs_hi"]])
-        print("Zeeman lo (hz, om, mz_min):", [(h, round(o, 1), round(m, 3)) for h, o, m, _ in summary["hz_freqs_lo"]])
+        zeeman = {f"{kind} {hz:+.0f}": round(om, 1) for (kind, hz), om in summary["zeeman_freqs"].items()}
+        print("Zeeman scans omega_mag [kHz]:", zeeman)
         print(f"N_b=2 RT ED: max|dE|={summary['rt_E_drift']:.2e}, max|dS|={summary['rt_S_err']:.4f}, max|dmz|={summary['rt_mz_err']:.4f}")
     render_figures()
 
