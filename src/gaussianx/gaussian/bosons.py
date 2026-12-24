@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
+from jax.typing import ArrayLike
 
 from ..geometry.tangent import symmetric_function
 
@@ -208,11 +209,15 @@ def symplectic_eigenvalues(Gamma_b: Array) -> Array:
     return jnp.linalg.eigvalsh(H)[..., Gamma_b.shape[-1] // 2 :]
 
 
-def mode_entropy_from_nu(nu: Array, *, tol: float | None = None) -> Array:
-    r"""Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue $\nu \ge 1$."""
+def mode_entropy_from_nu(nu: Array, *, tol: ArrayLike | None = None) -> Array:
+    r"""Bosonic von Neumann entropy (nats) per mode from symplectic eigenvalue $\nu \ge 1$.
+
+    An occupation $(\nu - 1) / 2$ that is negative by at most `tol`, by default the square root of the
+    precision, counts as zero. A lower one gives NaN.
+    """
     occ = 0.5 * (nu - 1.0)
     if tol is None:
-        tol = 1e-13 if occ.dtype == jnp.float64 else 1e-6
+        tol = jnp.sqrt(jnp.finfo(occ.dtype).eps)
     occ = jnp.where((occ < 0.0) & (occ >= -tol), 0.0, occ)
     # Avoid cancellation at large occupation and 0 log 0 in the vacuum.
     safe = jnp.where(occ == 0.0, 1.0, occ)
@@ -222,12 +227,17 @@ def mode_entropy_from_nu(nu: Array, *, tol: float | None = None) -> Array:
 def entropy(Gamma_b: Array) -> Array:
     r"""Total Gaussian entropy in nats per batch element.
 
-    A pure mode ($\nu = 1$ to eigensolver precision) contributes zero, but
-    the entropy derivative is singular there.
+    A pure mode ($\nu = 1$ up to rounding errors) contributes zero, but
+    the entropy derivative is singular there. Lower values of $\nu$ give NaN, so
+    an invalid state is not repaired. An occupation $(\nu - 1) / 2$ below $-0.01$ always counts
+    as invalid, even where strong squeezing makes the rounding errors that large.
     """
     nu = symplectic_eigenvalues(Gamma_b)
-    tol = Gamma_b.shape[-1] * jnp.finfo(nu.dtype).eps
-    return jnp.sum(mode_entropy_from_nu(nu, tol=tol), axis=-1)
+    eps = jnp.finfo(nu.dtype).eps
+    # The condition number of the covariance, large under strong squeezing, amplifies its rounding errors.
+    condition = jnp.linalg.cond(jax.lax.stop_gradient(Gamma_b), 1) if nu.shape[-1] else 0.0
+    tol = jnp.minimum(jnp.sqrt(eps) + eps * condition, 0.01)
+    return jnp.sum(mode_entropy_from_nu(nu, tol=tol[..., None]), axis=-1)
 
 
 def purity_defect(Gamma_b: Array) -> Array:
