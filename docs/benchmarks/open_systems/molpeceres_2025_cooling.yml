@@ -1,0 +1,257 @@
+title: Cooling a fermion chain with a bath that is reset
+illustration: bath-cooling
+label: Multifrequency cooling
+order: 286
+scope_note: The comparison covers cooling at weak interaction (Sec. V, Figs. 3–12). Variational optimization in Sec. VI and its appendices (Figs. 13–23) and dissipative state preparation (Fig. 2) are not calculated. Figs. 3, 11 and 12 use settings of the authors' scripts that differ from the captions or the text.
+
+intro: |-
+  The paper studies the cooling of free fermions that are coupled to a second set of modes, the bath. After each cycle the bath returns to its ground state. The questions are which energy the chain reaches, how fast, and what noise changes.
+
+hamiltonian: |-
+  The chain has $N$ modes with periodic boundary conditions ([Sec. II][sec2]):
+
+  $$
+  H_S = \frac{\sin\theta}{2}\sum_n (a_n^\dagger a_n - a_n a_n^\dagger) + \frac{\cos\theta}{2}\sum_n \left[a_n^\dagger(a_{n+1} + i a_{n+1}^\dagger) + \text{h.c.}\right],
+  $$
+
+  with mode energies $\epsilon_k=\sqrt{1+\sin 2\theta\cos(2\pi k/N)}$. The bath $H_B=\Delta\sum_n b_n^\dagger b_n$ and the coupling $V=g\sum_n(a_n^\dagger b_n + i a_n b_n + \text{h.c.})$ make it a ladder with two legs. One cycle evolves both legs for a time $t$ and resets the bath leg. With $R$ frequencies $\Delta_r$, the cycles use them in turn, and each cycle time is drawn uniformly from $[0,2t]$. Noise adds and removes fermions at rate $\kappa$ on every site ([Eq. (19)][eq19]).
+
+papers:
+  - arxiv: 2503.24330v2
+    tags: [partial]
+    authors: Molpeceres, Lu, Cirac & Kraus (2025)
+    comparison: Figs. 3–12
+    coverage: "Steady states and cooling rates with one and many bath frequencies, on up to $10^5$ sites. Fig. 2 (dissipative state preparation) and Figs. 13–23 (variational optimization) are not calculated."
+    references:
+      sec2: S2
+      eq19: S3.E19
+      fig1: S1.F1
+      fig2: S4.F2
+      fig3: S5.F3
+      fig4: S5.F4
+      fig5: S5.F5
+      fig6: S5.F6
+      fig7: S5.F7
+      fig8: S5.F8
+      fig9: S5.F9
+      fig10: S5.F10
+      fig11: S5.F11
+      fig12: S5.F12
+      fig13: S6.F13
+
+citation: |-
+  D. Molpeceres, S. Lu, J. I. Cirac, and B. Kraus, *Quantum algorithms for cooling: a simple case study*, Phys. Rev. Research **7**, 033162 (2025), [arXiv:2503.24330](https://arxiv.org/abs/2503.24330).
+
+notes:
+  - id: note-settings-in-the-scripts
+    note: Settings of Figs. 3, 10 and 11
+    refs: [fig3, fig10, fig11]
+    body: |-
+      The authors' scripts contain settings that differ from two captions, and the published curves agree with the scripts.
+
+      | Figure | Caption | Scripts |
+      | --- | --- | --- |
+      | [Fig. 3][fig3] | $t=10$ | $t=20$ |
+      | [Fig. 11][fig11] | $t=20$, $g=10^{-4}$, five values of $\kappa/g^2$ for four curves | $t=50$, $g=10^{-2}$, $\kappa/g^2=0$, $0.1$, $0.3$, $1$ |
+
+      At $t=10$ the curves of Fig. 3 differ from the published ones by up to $2.55$, at $t=20$ by at most $2.2\times10^{-4}$. For Fig. 11 the calculation uses $t=50$ and keeps $g=10^{-4}$. At fixed $\kappa/g^2$ the median total energy of 20 draws differs by at most $0.0042$ between the two couplings (rows `11-scripts` and `11-coupling` of `totals.csv`).
+
+      The scripts for [Fig. 10][fig10] run $\max(100,R)$ cycles in total, while the calculation uses 100 sweeps of $R$ cycles. At 15 points of Fig. 10(a) the medians of the two protocols differ by at most $0.002$ in $e$ (rows `10a-scripts`). The relative difference is largest for $g=10^{-3}$, $t=200$, $N=300$, with $0.0016$ against $0.0011$ and a published value of $0.0013$. Fig. 10(b) was not tested, and we have no script for [Fig. 9][fig9].
+  - id: note-cooling-rates
+    note: Three normalizations of the cooling rate
+    refs: [fig6(d-f), fig7(b), fig8(b), fig8(d), fig11(c)]
+    body: |-
+      The text defines $\alpha_k$ per elementary cycle. The scripts plot the rate per sweep over the $R$ frequencies in [Figs. 7][fig7] and [8][fig8], and the rate per $L$ cycles in [Fig. 11(c)][fig11]. In [Fig. 6(d–f)][fig6] they plot $(1-|\lambda|)/L$ in place of $-\ln|\lambda|/L$, where $\lambda$ is the second eigenvalue of the map of $L$ cycles, so the points saturate at $1/L$. They select the eigenvalue with the largest real part, not the largest modulus. This map acts on the full density matrix. Its second eigenvalue can belong to operators that change the fermion parity, which do not affect the energy.
+  - id: note-fig-12-strong-coupling
+    note: Cycles and noise in Fig. 12
+    refs: [fig12]
+    body: |-
+      The scripts run 100 cycles in total, not 100 sweeps over the $R$ frequencies, so the last sweep is incomplete for $R=11$ and $21$. They also apply the noise to the chain before each cycle but not to the bath. The figure uses this protocol. Per curve, 6 to 10 of the 10 published points then lie within the range of the draws, and the median absolute difference is at most $0.042$, except for $R=11$ in panel (i). There it is $0.11$, the largest difference is $0.35$, and 7 of 10 points lie within the range.
+
+      With 100 complete sweeps and noise on both legs, as in the text, the published energies at $g=0.1$ and $\kappa=3\times10^{-3}$ are lower than ours by a median of $0.11$ for $R=11$ and $0.28$ for $R=21$. Without noise the difference is $0.084$ for $R=21$. `summary.csv` lists both protocols.
+  - id: note-captions-of-figs-9-and-10
+    note: Captions of Figs. 9 and 10
+    refs: [fig9, fig10]
+    body: |-
+      In [Fig. 10(a)][fig10] the two upper curves belong to $g=10^{-2}$ and the three lower ones to $g=10^{-3}$. The caption states the opposite, while the main text agrees with the calculation. In panel (b) the lowest curves belong to $g=10^{-3}$, not to $g=10^{-2}$. For $g=10^{-3}$ in [Fig. 9][fig9] the caption gives $e\approx0.025$ at $R=1$ and $0.006$ at $R=250$. The plotted points are $0.055$ and $0.0043$, and the calculation gives $0.0533$ and $0.0043$.
+
+methods:
+  - name: Molpeceres, Lu, Cirac & Kraus (2025) · Method and code
+    settings: |-
+      A quadratic Hamiltonian and linear jump operators map a fermionic Gaussian state to a Gaussian state ([Bravyi and König](https://arxiv.org/abs/1112.2184)). For the covariance matrix $\Gamma=\langle CC^\dagger\rangle$ a cycle is $\Gamma\mapsto X\Gamma X^\dagger+Y$. The ladder is a lattice with two sites per cell, so each momentum has a $4\times4$ block for the evolution and a $2\times2$ block for the chain after the reset. The code composes all $LR$ cycles (100 cycles in total for Fig. 12) without expansion in $g$, then solves for the fixed point and the decay rate.
+
+      The settings were checked against the authors' scripts. The random times of the figures are not used. Each point is repeated for several draws (20 for 200 sites, 5 for Fig. 9, 2 for Fig. 10(a), 3 for Fig. 10(b)). The figures use the panels and axes of the paper. Solid lines are the median of the draws, bands their full range, dashed lines the approximate analytical rates (Eqs. 44, 45 and 52) and open symbols the published points. All counts of points within the range widen it by $10^{-3}$ of the span of the published curve, the resolution of the figures. With few draws this range is not a confidence interval.
+
+      Published values come from the vector graphics of the arXiv source. A test compares the channel with the Fock-space master equation, and another compares the momentum blocks with the real-space ladder.
+    modules: |-
+      `gaussianx.gaussian.lindblad` (`GaussianChannel`, `linear_channel`, `spectral_channel`, `depolarizing_channel`), `gaussianx.models.gaussian_cooling` (`cooling_channel`, `averaged_rates`), `gaussianx.operator.QuadraticFermion.bloch_matrices` · **Benchmark script:** [reproduce_2503_24330.py](https://github.com/LionSR/gaussianx/blob/main/benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py)
+    compute: |-
+      CPU only, JAX `float64`, one thread per process. Three batch jobs allocated 102 core-hours, including a first run that was cancelled, tests with other settings that are not shown, and points on one node that ran about four times slower than elsewhere. About 1.5 process-hours ran on a 10-process workstation. Fig. 10(a) takes most of the time: one point with 4,900 sites and 980 frequencies needs about 650 s for two draws. All 200-site figures together take a few minutes.
+
+  - ledger:
+      rows:
+        - refs: [fig1]
+          description: Cooling algorithm
+          tags: [schematic]
+        - refs: [fig2]
+          description: Dissipative state preparation (Sec. IV), outside the scope of this record
+          tags: [partial]
+        - refs: [fig3]
+          description: One frequency and a fixed cycle time (time from the scripts)
+          tags: [compared]
+        - id: random-times
+          item: Figs. 4–6
+          refs: [fig4, fig5, fig6]
+          description: One frequency with random cycle times, against $k$ and $\theta$
+          tags: [compared]
+        - id: few-frequencies
+          item: Figs. 7–8
+          refs: [fig7, fig8]
+          description: Three and nine frequencies
+          tags: [compared]
+        - id: many-frequencies
+          item: Figs. 9–10
+          refs: [fig9, fig10]
+          description: Total and mode energies for up to 20,020 frequencies and 100,100 sites
+          tags: [compared]
+        - id: noise
+          item: Figs. 11–12
+          refs: [fig11, fig12]
+          description: Noise with one, 11 and 21 frequencies (settings from the scripts)
+          tags: [compared]
+        - id: variational
+          refs: [fig13]
+          item: Figs. 13–23
+          description: Variational optimization of cooling and dissipative state preparation, outside the scope of this record
+          tags: [partial]
+
+results:
+  - divider: true
+
+  - section: Fig. 3 · One frequency, fixed cycle time
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 3
+        ref: fig3
+        image: molpeceres_2025_cooling/orig_fig3.webp
+        alt: Published mode energies after 10, 100 and 1000 cycles and relative energy in the steady state
+        caption: |-
+          (a) Snapshots of the mode energies $E_k$ at different stages of cooling with a single bath frequency $\Delta=\epsilon_{N/4}$, starting from the most excited state, after $n=10$, $100$, and $1000$ cycles. Other parameters are $\theta=\pi/3$, $N=200$, $g=0.01$, and $t=10$. (b) Relative energy $e_k$ of each mode in steady state. (Shortened.)
+      calculation:
+        label: Lines, calculated at $t=20$ · symbols, published
+        image: molpeceres_2025_cooling/fig3_single_time.webp
+        alt: Calculated mode energies after 10, 100 and 1000 cycles and relative energy, with the published points
+      result: |-
+        The figure uses $t=20$ from the scripts, where all points agree within $2.2\times10^{-4}$. At the stated $t=10$ the calculation differs from the paper by up to $2.55$. Panel (b) shows the exact steady state. The published points of Fig. 3(b) agree with it within $1.4\times10^{-4}$, although their label is $n=1000$. After 1,000 cycles the modes near the heating peaks are still far from the steady state.
+
+  - section: Figs. 4, 7, 8 · Random cycle times and several frequencies
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 4, 7 and 8
+        ref: fig7
+        image: molpeceres_2025_cooling/orig_fig4_7_8.webp
+        alt: Published energies and cooling rates for one, three and nine bath frequencies
+        caption: |-
+          Steady-state energies and cooling rates $\alpha_k/g^2$ versus $k$ for $\theta=\pi/3$, $N=200$, $g=10^{-4}$ and $L=100$. Top: $\Delta=\epsilon_{N/4}$, $t=20$ (Fig. 4). Middle: $\Delta=\epsilon_{N/8},\epsilon_{N/4},\epsilon_{3N/8}$, $t=50$ (Fig. 7). Bottom: nine frequencies with $t=50$ and $t=200$ (Fig. 8). (Summary of three captions.)
+      calculation:
+        label: Lines and bands, median and range of 20 draws · dashed, analytical · symbols, published
+        image: molpeceres_2025_cooling/fig4_7_8_frequencies.webp
+        alt: Calculated energies and cooling rates with the published points
+      result: |-
+        Random times remove the heating peaks. The published relative energies lie within the range of our 20 draws for 92 of 97 modes with one frequency, 90 of 99 with three, and 87 and 95 of 99 with nine. The median ratio of calculated to published values is between $0.995$ and $1.05$. The rates agree after multiplication by $R$ (see the differences below).
+
+  - section: Figs. 5 and 6 · Scan of the Hamiltonian
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 5 and 6
+        ref: fig6
+        image: molpeceres_2025_cooling/orig_fig5_6.webp
+        alt: Published total relative energy and cooling rate against theta for four couplings
+        caption: |-
+          Relative energy $e$ and cooling rate $\alpha/g^2$ as a function of $\theta$ for $N=200$, $t=20$, $\Delta=\epsilon_{N/4}$, and $L=100$. Left: $g=10^{-4}$ (Fig. 5). Right: $g=10^{-3}$, $10^{-2}$, and $10^{-1}$ (Fig. 6). Dots show numerical results and lines show analytical predictions. (Summary of two captions.)
+      calculation:
+        label: Lines and bands, median and range of 20 draws · dashed, analytical · symbols, published
+        image: molpeceres_2025_cooling/fig5_6_theta.webp
+        alt: Calculated energies and two definitions of the cooling rate with the published points
+      result: |-
+        For the four couplings, 44 to 49 of the 53 published energies lie within the range of the draws. The energy is largest near the critical point $\theta=\pi/4$, at about $0.063$ for $g\le10^{-2}$ and $0.08$ for $g=0.1$. Most published rates lie near one of two curves (blue and gray), which are explained below. Some in Figs. 6(d, e) lie between them.
+
+  - section: Figs. 9 and 10 · Many frequencies
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Figs. 9 and 10
+        ref: fig10
+        image: molpeceres_2025_cooling/orig_fig9_10.webp
+        alt: Published relative energy against the number of frequencies and against the number of sites
+        caption: |-
+          Left: total relative energy $e$ versus the number of bath frequencies $R$ for $N=1000$, $\theta=\pi/3$, $t=50$ and $g=0.1$, $0.01$, $0.001$ (Fig. 9). Middle and right: total relative energy, and relative energy $e_k$ for $k=N/8$ (solid) and $k=N/4$ (dashed), as a function of $N$ with $R=N/5$ (Fig. 10). (Summary of two captions.)
+      calculation:
+        label: Lines, calculated · symbols, published
+        image: molpeceres_2025_cooling/fig9_10_many_frequencies.webp
+        alt: Calculated relative energies with the published points
+      result: |-
+        All lines use the frequencies in turn. At weak coupling, $g=10^{-3}$, the energy falls from $0.0533$ with one frequency to $0.0042$ with 15 and then stays between $0.0042$ and $0.0043$ up to $R=250$. At $g=10^{-2}$ it has a minimum near $R=20$ and rises to $0.0164$ at $R=250$. At $g=0.1$ the published points scatter more than our five draws. For Fig. 10(a) the median absolute difference from the published points is $0.0021$ for $g=10^{-2}$, $t=10$ and at most $0.0006$ for the other curves. The largest difference is $0.0040$. The frame of the published figure cuts the two curves for $g=10^{-2}$ at $N=2100$ and $2500$. For Fig. 10(b) the largest difference is $0.013$ at $g=10^{-2}$, where the published curves leave the frame at $e_k=0.25$.
+
+  - section: Fig. 11 · Noise with one frequency
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 11
+        ref: fig11
+        image: molpeceres_2025_cooling/orig_fig11.webp
+        alt: Published energies and cooling rates with noise
+        caption: |-
+          (a) Energy $E_k$, (b) relative energy $e_k$, and (c) cooling rate $\alpha_k/g^2$ for the same parameters as in Fig. 4, with varying noise strength $\kappa$. The solid lines correspond to the analytical approximations with noisy rates $\gamma_k^{\mathrm{c,h}}+\kappa t$. The relative energies $e$ for the steady state of the full system are, from bottom to top: $0.052, 0.292, 0.479, 0.673$. (Shortened.)
+      calculation:
+        label: Settings of the scripts, 20 draws · dashed, analytical · symbols, published
+        image: molpeceres_2025_cooling/fig11_noise.webp
+        alt: Calculated energies and rates for four noise strengths with the published curves
+      result: |-
+        At these settings, 89 to 96 of the 99 energies per curve lie within the range of the draws. The published rates in (c) are below $0.7$ of ours, often about half, for 15 to 34 of the 99 modes per curve, near the resonance and also far from it. Far from resonance, noise at $\kappa=0.1g^2$ raises $e_k$ at $k=1$ from $0.05$ to $0.42$.
+
+  - section: Fig. 12 · Noise with many frequencies
+
+  - figure:
+      paper:
+        source: arXiv:2503.24330 Fig. 12
+        ref: fig12
+        image: molpeceres_2025_cooling/orig_fig12.webp
+        alt: Published mode energies for three couplings, three noise strengths and three numbers of frequencies
+        caption: |-
+          Energy $E_k$ as function of $k$ for $N=200$, $\theta=\pi/3$. Rows: $g=0.001$, $0.01$, and $0.1$ with cycle times $t=50$, $50$, and $10$. The number of bath frequencies is $R=1$ (solid), $R=11$ (dashed), and $R=21$ (dash-dotted). The crosses are the exact ground-state energies. The noise strengths are $\kappa=0$ in (a,d,g) and $3\times10^{-7}$, $10^{-6}$, $3\times10^{-5}$, $10^{-4}$, $10^{-3}$, $3\times10^{-3}$ in (b,c,e,f,h,i). (Shortened.)
+      calculation:
+        label: Lines and bands, median and range of 20 draws · circles, published
+        image: molpeceres_2025_cooling/fig12_noise_many_frequencies.webp
+        alt: Calculated mode energies with the published points
+      result: |-
+        The styles are those of the paper, with $R=1$ solid, $R=11$ dashed and $R=21$ dash-dotted. Without noise and for $g\le0.01$, the median difference is at most $0.004$. The calculation follows the scripts, with 100 cycles in total (see the differences below). For $g\le0.01$, several frequencies bring 86 to 88 of the 101 modes closer to the ground state than one frequency does, with and without noise, but not the resonant mode at $k=N/4$, as the paper states. At $g=0.1$ this holds for only about half of the modes (49 to 58).
+
+comparison:
+  order: 196
+  heading: >-
+    Molpeceres, Lu, Cirac & Kraus, [cooling with a bath that is reset](https://arxiv.org/abs/2503.24330)
+  rows:
+    - target: "3–12"
+      calculation: >-
+        [Exact Gaussian channel of all cycles, one block per momentum](gaussian_cooling/README.md)
+        ([Fig. 3](gaussian_cooling/code/figure-reproduction/figures/fig3_single_time.pdf), [Figs. 4, 7, 8](gaussian_cooling/code/figure-reproduction/figures/fig4_7_8_frequencies.pdf),
+        [Figs. 5, 6](gaussian_cooling/code/figure-reproduction/figures/fig5_6_theta.pdf), [Figs. 9, 10](gaussian_cooling/code/figure-reproduction/figures/fig9_10_many_frequencies.pdf),
+        [Fig. 11](gaussian_cooling/code/figure-reproduction/figures/fig11_noise.pdf), [Fig. 12](gaussian_cooling/code/figure-reproduction/figures/fig12_noise_many_frequencies.pdf)) via `models.gaussian_cooling`.
+        Data: [totals](gaussian_cooling/data/2503_24330/totals.csv), [mode pairs](gaussian_cooling/data/2503_24330/pairs.csv),
+        [modes](gaussian_cooling/data/2503_24330/modes.nc), [published points](gaussian_cooling/data/2503_24330/published.csv),
+        [differences](gaussian_cooling/data/2503_24330/comparison.csv), [summary](gaussian_cooling/data/2503_24330/summary.csv)
+      limits: >-
+        Figs. 2 and 13–23 are not calculated. The random times of the paper are unknown, so single points agree only
+        within the spread of the draws. Figs. 3, 11 and 12 use settings from the authors' scripts that
+        differ from the captions or the text.
+
+audit:
+  date: 2026-12-24
+  by: Claude (independent subagent)
+  verdict: passed
+  report: https://github.com/LionSR/gaussianx/pull/465#issuecomment-8016654006
+  digest: sha256:a41ccc36c12c5efd

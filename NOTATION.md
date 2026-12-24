@@ -114,6 +114,12 @@ For matrix exchange, an oriented path $i\to j$ contributes $-w\sum_{a,b}J^{ab}O_
 
 On an oriented path $i\to j$, spinless pairing contributes $w\Delta c_i^\dagger c_j^\dagger$ and its adjoint. The pairing block satisfies $D^T=-D$. For the normal block $h$, the Nambu Hamiltonian includes the constant $\mathrm{tr}(h)/2$ so that the vacuum has zero expectation.
 
+At momentum $k$, `QuadraticFermion.bloch_matrices` orders the block as $(c_k, c_{-k}^\dagger)$. Both halves carry the phase $F_{k,r}\propto e^{-ik\cdot r}$ of `Lattice.F_qr`, so each block is the diagonal block of $F h_f F^\dagger$ and $D(k)^T=-D(-k)$.
+
+### Fermionic Gaussian channels
+
+`gaussian.lindblad.GaussianChannel` acts on $\Gamma_f=\langle CC^\dagger\rangle$ as $\Gamma_f\mapsto X\Gamma_f X^\dagger+Y$. The jump operators are $L_\mu=\sum_j(\ell_{\mu j}c_j+\ell'_{\mu j}c_j^\dagger)$ with the dissipator $L\rho L^\dagger-\tfrac12\{L^\dagger L,\rho\}$. Loss and gain at the same rate $\kappa$ on every mode give $X=e^{-\kappa t}$ and $Y=\tfrac12(1-e^{-2\kappa t})$, so $\Gamma_f-\tfrac12$ decays as $e^{-2\kappa t}$. `decay_rate` returns the rate of $\Gamma_f$ per application, $-2\ln\rho(X)$. Operators of odd fermion parity decay at half this rate.
+
 ## Gaussian reference
 
 Take $\langle\cdot\rangle_G$ in the Gaussian reference before any non-Gaussian transformation $U(\xi_u)$. The shifted quadrature $\tilde{R} = R - \Delta_R$ is $\delta R$ in Shi, Demler & Cirac (2018).
