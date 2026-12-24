@@ -19,6 +19,7 @@ import numpy as np
 
 from gaussianx.experiment import Config, Run, read_rows, run_cli, sweep, write_rows
 from gaussianx.lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
+from gaussianx.minimizers import minimize
 from gaussianx.models import hubbard_equilibrium as eq, kraus_hubbard as kh
 from gaussianx.observable.mean_field import critical_beta
 from gaussianx.operator import Hubbard
@@ -91,9 +92,7 @@ def axes(us, key):
         )
 
         def descend(s):
-            sol = kh.solve_ghft_ground_state(
-                H, SHAPE, u=u, init=s, normal_only=True, tol=1.0e-9, max_steps=5000
-            )
+            sol = minimize(H, s, normal_only=True, tol=1.0e-9, max_steps=5000)
             return (
                 sol.value,
                 sol.objective + 25 * u,
@@ -110,8 +109,8 @@ def axes(us, key):
 
         def rotate(angle):
             st = kh.rotate_spin_axis(state, angle)
-            o = kh.hubbard_ghft_observables(st, SHAPE)
-            return H.energy(st) + 25 * u, o.C_y[ix, iy], o.S_k[ix, iy], o.A_y[1, 0]
+            C, A, S = kh.spin_correlations(st, SHAPE)
+            return H.energy(st) + 25 * u, C[ix, iy], S[ix, iy], A[1, 0]
 
         E, C, S, A = jax.vmap(rotate)(jnp.array([0.0, jnp.pi / 2]))
         density = state.density_matrix

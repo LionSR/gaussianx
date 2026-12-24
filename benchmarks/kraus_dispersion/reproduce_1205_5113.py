@@ -39,15 +39,14 @@ from gaussianx.models.kraus_dispersion import (
     hubbard_rpa_path,
     tdvp_rpa_spectra,
 )
-from gaussianx.models.kraus_hubbard import (
-    kraus_hubbard_hamiltonian,
-    solve_ghft_ground_state,
-)
+from gaussianx.minimizers import minimize
+from gaussianx.models.hubbard_fgs import mean_field_start
 from gaussianx.observable.fermion_rpa import (
     afm_spinwave_mode,
     solve_hubbard_afm,
 )
 from gaussianx.observable.tangent import linearize
+from gaussianx.operator import Hubbard
 from gaussianx.experiment import Config, Run, read_rows, records, run_cli, sweep, write_arrays, write_rows
 
 HERE = Path(__file__).resolve().parent
@@ -165,8 +164,8 @@ def compute_control(c: Control, run: Run):
             )
             write_arrays(run.arrays_path, dataset)
             return metrics
-        h, _ = kraus_hubbard_hamiltonian(c.shape, u=c.u, mu=c.mu, shifted_interaction=False)
-        sol = solve_ghft_ground_state(h, c.shape, u=c.u, tol=1e-12, max_steps=1200).checked()
+        h = Hubbard.square(c.shape, U=c.u).with_potential(c.mu)
+        sol = minimize(h, mean_field_start(h, c.shape, "neel"), tol=1e-12, max_steps=1200).checked()
         modes = linearize(h, sol.value).modes(zero_rtol=1e-7)
         band = np.fft.fft2(np.asarray(h.hopping[0]).reshape(c.shape)).real - c.mu
         state = solve_hubbard_afm(c.shape, u=c.u, eps_k=band)

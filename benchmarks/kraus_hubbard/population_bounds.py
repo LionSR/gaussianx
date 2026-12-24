@@ -15,18 +15,16 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx.experiment import Config, read_rows, run_cli, write_rows
+from gaussianx.lattice import rectangular_hopping
 from gaussianx.models import hubbard_equilibrium as eq
-from gaussianx.models import kraus_hubbard as kh
 from gaussianx.vqs import CollinearGeminals, QuartetGaussian
 
 if __package__:
     from . import kraus_data as kd
-    from .charge_sectors import occupied
-    from .reproduce_1305_4577 import TABLE1_REF, _fig2
+    from .reproduce_1305_4577 import TABLE1_REF, _fig2, occupied
 else:
     import kraus_data as kd
-    from charge_sectors import occupied
-    from reproduce_1305_4577 import TABLE1_REF, _fig2
+    from reproduce_1305_4577 import TABLE1_REF, _fig2, occupied
 
 
 OUT = Path(__file__).resolve().parent
@@ -54,6 +52,11 @@ def lower(x):
     return _directed(x, up=False)
 
 
+def hopping():
+    """The integer hopping matrix of the periodic square lattice."""
+    return np.asarray(rectangular_hopping((10, 10), pbc=True), dtype=int)
+
+
 def original_trials(folder):
     """Enclose the two primary fits that already use real spin frames."""
     reference = kd.load(folder / "1305_4577_states.nc")
@@ -69,10 +72,7 @@ def original_trials(folder):
             jnp.asarray(reference[f"O_{u}"]), jnp.asarray(reference[f"beta_{u}"])
         )
         state = CollinearGeminals.from_quartet(q, occupied(n))
-        H, _ = kh.kraus_hubbard_hamiltonian((10, 10), u=u, shifted_interaction=False)
-        bounds = eq.geminal_energy_bounds(
-            np.asarray(H.hopping, dtype=int), str(u), state
-        )
+        bounds = eq.geminal_energy_bounds(hopping(), str(u), state)
         value = Fraction(row["E_FSBS4"]) - n * Fraction(row["mu"])
         if not Fraction(bounds.lower) <= value <= Fraction(bounds.upper):
             raise ArithmeticError("Unexpected primary energy.")
@@ -138,12 +138,7 @@ def trials(verify=False, folder=OUT):
                 state = CollinearGeminals(
                     files["orbitals"][i], angles[np.asarray(flags)], flags
                 )
-                H, _ = kh.kraus_hubbard_hamiltonian(
-                    (10, 10), u=u, shifted_interaction=False
-                )
-                result = eq.geminal_energy_bounds(
-                    np.asarray(H.hopping, dtype=int), str(u), state
-                )
+                result = eq.geminal_energy_bounds(hopping(), str(u), state)
                 if Fraction(result.upper) > hi or Fraction(result.lower) < lo:
                     raise ArithmeticError(
                         f"The bounds did not reproduce at {family}, U={u}, index {i}"

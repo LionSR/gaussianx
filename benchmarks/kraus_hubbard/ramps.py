@@ -18,7 +18,10 @@ import numpy as np
 
 from gaussianx.experiment import Config, Run, read_rows, run_cli, sweep, write_rows
 from gaussianx.lattice import dispersion_cubic, rectangular_hopping
-from gaussianx.models import hubbard_evolution as he, kraus_hubbard as kh
+from gaussianx.minimizers import minimize
+from gaussianx.models import hubbard_evolution as he
+from gaussianx.models.hubbard_fgs import mean_field_start
+from gaussianx.models.kraus_hubbard import harmonic_trap, trapped_hubbard
 from gaussianx.observable.mean_field import thermal_gap
 from gaussianx.vqs import FermionGaussian
 
@@ -89,10 +92,9 @@ def grid() -> list[Ramp]:
 
 
 def initial_trap(c):
-    H, _ = kh.kraus_hubbard_hamiltonian(
-        SHAPE, u=c.u0, mu=3.0, V_trap=0.1, pbc=False, shifted_interaction=False
-    )
-    sol = kh.solve_ghft_ground_state(H, SHAPE, u=c.u0, tol=c.tol, max_steps=c.max_steps)
+    H = trapped_hubbard(SHAPE, c.u0, 0.1).with_potential(3.0)
+    start = mean_field_start(H, SHAPE, "bcs")
+    sol = minimize(H, start, tol=c.tol, max_steps=c.max_steps)
     if not sol.converged:
         raise ArithmeticError(f"Unconverged initial state, residual {sol.residual}")
     block = sol.value.spin_block
@@ -111,8 +113,7 @@ def initial_trap(c):
 
 def trap(c, block):
     h = rectangular_hopping(SHAPE, pbc=False)
-    x2 = (jnp.arange(10) - 4.5) ** 2
-    r2 = (x2[None, :] + x2[:, None]).reshape(-1)
+    r2 = harmonic_trap(SHAPE)
     vt = 0.25 - 0.15 * jnp.abs(jnp.linspace(-1.0, 1.0, 2 * c.intervals + 1))
     v = 3.0 + vt[:, None] * r2
     y = he.spin_block_ramp(

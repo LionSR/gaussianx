@@ -17,7 +17,6 @@ import jax
 import jax.numpy as jnp
 
 from gaussianx.experiment import read_rows, write_rows
-from gaussianx.gaussian import fermions
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import hubbard_fgs as hf
 from gaussianx.operator import Hubbard
@@ -177,11 +176,10 @@ def direct(points):
         att = hf.partial_particle_hole_state(tilted, SHAPE)
         obs = hf.hubbard_fgs_observables(att, h, -g)
         H = Hubbard(h, g)
-        _, cov = fermions.density_correlations(att.Gamma_f)
         sign = jnp.repeat(jnp.array([1.0, -1.0]), V)
         return dict(
-            var_difference=sign @ cov @ sign,
-            var_sum=cov.sum(),
+            var_difference=att.number_variance(sign),
+            var_sum=att.number_variance(),
             real_space=obs.energy_per_site,
             repulsive_shifted=(H.energy(rep) - g * n) / V,
             rho_up=obs.rho_up,

@@ -68,6 +68,15 @@ def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
         assert abs(eb_bcs - eb_riem) < 1.0e-7
 
 
+def test_paired_start_with_one_interaction_per_site():
+    """Without hopping, a site with energy 1 and pairing d has the amplitude d / (2 sqrt(1 + d^2))."""
+    with jax.enable_x64():
+        d = np.array([0.25, 0.5, 1.0, 2.0])
+        start = hf.mean_field_start(ng.operator.Hubbard(jnp.eye(4), jnp.asarray(-4 * d)), (2, 2), "bcs")
+        amplitude = np.abs(start.pairing_matrix[:4, 4:])
+        np.testing.assert_allclose(amplitude, np.diag(d / (2 * np.hypot(1, d))), atol=1e-14)
+
+
 def test_balanced_fgs_variational_bound_and_filling():
     """Balanced FGS hits the target density and stays above the exact energy with either solver."""
     with jax.enable_x64():
