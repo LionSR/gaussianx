@@ -25,6 +25,7 @@ Run from the repository root::
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 from pathlib import Path
@@ -42,7 +43,7 @@ from benchmarks.gfpeps.plot_wahl_2014 import plot_wahl_2014
 from gaussianx import plotting, solvers
 from gaussianx.experiment import Choice, Config, Resources, cache_or_run, hardware_summary, read_rows, run_cli, write_rows
 from gaussianx.models import gfpeps
-from gaussianx.vqs import GaussianFPEPS, fhs_chern_number
+from gaussianx.vqs import GaussianFPEPS, bloch_entropy, bloch_momenta, fhs_chern_number
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parents[1]
@@ -130,6 +131,11 @@ class GfPEPSRunConfig(Config):
     resources: Resources = Resources()
 
 
+def _trace_norm(blocks) -> np.ndarray:
+    """Trace norms of the covariance blocks between two sites."""
+    return np.asarray(jnp.linalg.norm(blocks, "nuc", axis=(-2, -1)))
+
+
 # ---------------------------------------------------------------------------
 # Suite 1: Kraus–Schuch–Verstraete–Cirac (arXiv:0904.4667)
 # ---------------------------------------------------------------------------
@@ -141,19 +147,19 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
         with jax.enable_x64():
             # 1. Exact 2x2 Fock projection cross-check across 4 models
             fock_rows = []
-            for label, st, bcx, bcy in [
-                ("kraus_critical_chi1", gfpeps.kraus_critical_gfpeps(chi=1), "PBC", "PBC"),
-                ("kraus_gapped_m0.5", gfpeps.kraus_gapped_gfpeps(mass=0.5), "PBC", "PBC"),
-                ("wahl_chiral_sc", gfpeps.wahl_chiral_superconductor_gfpeps(0.5), "APBC", "APBC"),
-                ("wahl_trivial_c0", gfpeps.wahl_trivial_gfpeps(0.45), "PBC", "PBC"),
+            for label, st, bc in [
+                ("kraus_critical_chi1", gfpeps.kraus_critical_gfpeps(), "PBC"),
+                ("kraus_gapped_m0.5", gfpeps.kraus_gapped_gfpeps(0.5), "PBC"),
+                ("wahl_chiral_sc", gfpeps.wahl_chiral_superconductor_gfpeps(0.5), "APBC"),
+                ("wahl_trivial_c0", gfpeps.wahl_trivial_gfpeps(0.45), "PBC"),
             ]:
-                G_fft = st.realspace_covariance(2, 2, bc_x=bcx, bc_y=bcy, method="fft")
-                G_sch = st.realspace_schur_covariance(2, 2, bc_x=bcx, bc_y=bcy)
-                G_fk, pnorm = gfpeps.fock_project_gfpeps(st, 2, 2, bc_x=bcx, bc_y=bcy)
+                G_fft = st.realspace_covariance(2, 2, bc=bc)
+                G_sch = st.realspace_schur_covariance(2, 2, bc=bc)
+                G_fk, pnorm = gfpeps.fock_project_gfpeps(st, 2, 2, bc=bc)
                 fock_rows.append(
                     {
                         "model": label,
-                        "bc": f"{bcx}/{bcy}",
+                        "bc": f"{bc}/{bc}",
                         "proj_norm": float(pnorm),
                         "err_fft_vs_schur": float(jnp.max(jnp.abs(G_fft - G_sch))),
                         "err_fft_vs_fock": float(jnp.max(jnp.abs(G_fft - G_fk))),
@@ -219,11 +225,10 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
             # 3. Critical vs gapped correlation decay on 129x129
             gap_rows = []
             masses = (0.0, 0.2, 0.5, 1.0)
-            tns = {}
-            for m in masses:
-                st_m = gfpeps.kraus_gapped_gfpeps(mass=m)
-                _, tn_m = st_m.realspace_correlations(task.n_gap, task.n_gap, bc_x="PBC", bc_y="PBC")
-                tns[m] = np.asarray(tn_m)
+            tns = {
+                m: _trace_norm(gfpeps.kraus_gapped_gfpeps(m).realspace_correlations(task.n_gap, task.n_gap))
+                for m in masses
+            }
             for r in range(1, 41, 2):  # odd r so critical p_{r,0} is nonzero
                 gap_rows.append(
                     {
@@ -241,40 +246,19 @@ def _run_kraus_0904(task: Kraus0904Task, *, force: bool = False) -> dict[str, An
             )
 
             # 4. Variational GfPEPS convergence vs chi = 1, 2, 3 on 2D spinless chiral p+ip (10x10 APBC)
-            nk = task.n_var_k
-            k1 = 2.0 * jnp.pi * (jnp.arange(nk, dtype=jnp.float64) + 0.5) / nk
-            kx_v, ky_v = jnp.meshgrid(k1, k1, indexing="ij")
-            H_bdg, _ = gfpeps.chiral_p_wave_hamiltonian_k(kx_v, ky_v, t=1.0, mu=2.0, delta=1.0)
+            momenta = bloch_momenta(task.n_var_k, task.n_var_k, bc="APBC")
+            H_bdg, h_maj = gfpeps.chiral_p_wave_hamiltonian_k(*momenta, t=1.0, mu=2.0, delta=1.0)
             ev_ex = jnp.linalg.eigvalsh(H_bdg)
             E_ex_pwave = float(0.5 * jnp.mean(ev_ex[..., 0]))  # lower BdG band / 2
 
             var_rows = []
             for chi in task.chi_list:
-                results = []
-                for seed in range(3):
-                    if chi == 1 and seed == 0:
-                        init_st = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
-                    else:
-                        n2 = 2 + 4 * chi
-                        key = jax.random.PRNGKey(300 * chi + seed)
-                        K = 0.35 * jax.random.normal(key, (n2, n2), dtype=jnp.float64)
-                        init_st = GaussianFPEPS.from_generator(K, n_phys=1, chi=chi, dim=2)
-                    results.append(
-                        gfpeps.optimize_gfpeps_ground(
-                            lambda x, y: gfpeps.chiral_p_wave_hamiltonian_k(x, y, t=1.0, mu=2.0, delta=1.0)[1],
-                            init_st,
-                            nkx=nk,
-                            bc="APBC",
-                            T=0.0,
-                            pure=True,
-                            symmetry="none",
-                            chart="exponential",
-                            gtol=1e-7,
-                            max_steps=400,
-                            reg=1e-11,
-                        )
+                best_res = solvers.lowest(
+                    gfpeps.minimize_free_energy(
+                        h_maj, momenta, GaussianFPEPS.random(jax.random.key(seed), 1, chi), max_steps=2000
                     )
-                best_res = solvers.lowest(results)
+                    for seed in range(20)
+                )
                 rel = (best_res.aux["energy_per_site"] - E_ex_pwave) / abs(E_ex_pwave)
                 c_val = float(best_res.value.chern_number(24, particle_conserving=False))
                 var_rows.append(
@@ -319,8 +303,7 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             # 1. Analytical C = -1 chiral GfPEPS correlation decay on 500x500 (1308 Fig. 2)
             lam = 1.0 / math.sqrt(2.0)
             st_an = gfpeps.wahl_analytical_chiral_gfpeps(lam=lam)
-            _, tn = st_an.realspace_correlations(task.n_analytical, task.n_analytical, bc_x="PBC", bc_y="PBC")
-            tn_np = np.asarray(tn)
+            tn_np = _trace_norm(st_an.realspace_correlations(task.n_analytical, task.n_analytical))
             an_rows = []
             max_d = task.n_analytical // 2
             for d in range(1, max_d):
@@ -341,52 +324,23 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             )
 
             # 2. Fig. 3a: 10x10 QWZ (e_S=1, T=0) covariance fit across chi = 2, 4, 6, 8
-            ex0 = gfpeps.qwz_exact_observables(task.n_qwz, e_S=1.0, T=0.0, bc="PBC")
-            G_target = ex0["G_exact_k"]
+            momenta = bloch_momenta(task.n_qwz, task.n_qwz)
+            G_target = gfpeps.qwz_exact_observables(*momenta, e_S=1.0)["G_exact_k"]
             chi_rows = []
             for chi in task.chi_fit:
-                best_delta = 1e9
-                best_st = None
-                n_seeds = 3 if chi <= 4 else 4
-                for seed in range(n_seeds):
-                    key = jax.random.PRNGKey(700 * chi + seed)
-                    # For chi >= 4, higher-bond GfPEPS approach the pure T=0 target exponentially;
-                    # initialize with larger spectral angles (closer to pure) for chi >= 4 so L-BFGS
-                    # avoids shallow mixed plateaus and converges cleanly in delta, S, and Hall error.
-                    m = 1 + 2 * (chi // 2)
-                    if chi == 2:
-                        init_st = gfpeps.random_quaternion_gfpeps(chi, key, pure=False, scale=0.35, reg=1e-11)
-                    else:
-                        k1, k2, k3, k4, k5 = jax.random.split(key, 5)
-                        sc = 0.30
-                        Xr = sc * jax.random.normal(k1, (m, m), dtype=jnp.float64)
-                        Xi = sc * jax.random.normal(k2, (m, m), dtype=jnp.float64)
-                        Xj = sc * jax.random.normal(k3, (m, m), dtype=jnp.float64)
-                        Xk = sc * jax.random.normal(k4, (m, m), dtype=jnp.float64)
-                        # Mix near-pure and moderately pure initializations across seeds
-                        th_base = 2.2 + 0.6 * (seed % 3)
-                        th = th_base + 0.25 * jax.random.normal(k5, (m,), dtype=jnp.float64)
-                        init_st = gfpeps.quaternion_gfpeps_from_chart(
-                            (Xr, Xi, Xj, Xk, th), dim=2, pure=False, reg=1e-11
-                        )
-                    st_opt, delta_4 = gfpeps.fit_gfpeps_covariance(
+                pure = [GaussianFPEPS.random(jax.random.key(seed), 2, chi) for seed in range(6)]
+                best = solvers.lowest(
+                    gfpeps.fit_covariance(
                         G_target,
-                        init_st,
-                        bc="PBC",
-                        symmetry="quaternion",
-                        pure=False,
-                        p_norm=12.0,
-                        gtol=1e-8,
-                        max_steps=800 if chi >= 6 else 500,
-                        memory=25,
-                        reg=1e-12,
+                        momenta,
+                        copy.replace(start, M=0.5 * start.M, pure=False),
+                        symmetry=gfpeps.traceless_charge_symmetry(chi),
                     )
-                    if delta_4 < best_delta:
-                        best_delta = delta_4
-                        best_st = st_opt
-                assert best_st is not None
-                S_g = float(best_st.entropy_per_site(task.n_qwz, task.n_qwz, bc="PBC"))
-                sig = float(best_st.hall_conductivity(24, 24, bc="APBC", particle_conserving=True))
+                    for start in pure
+                )
+                best_delta = best.aux["trace_distance"]
+                S_g = float(bloch_entropy(best.value.bloch_covariance(*momenta)))
+                sig = float(best.value.hall_conductivity(24, particle_conserving=True))
                 chi_rows.append(
                     {
                         "chi": chi,
@@ -406,37 +360,22 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             # 3. Fig. 3b & 3c: 10x10 QWZ (e_S=1, chi=2) finite-temperature free energy sweep
             # Choose temperatures spanning S_ex / N^2 from 0 to ~1.37 (max 2 ln 2 = 1.386)
             temps = [0.0, 0.05, 0.12, 0.2, 0.3, 0.42, 0.55, 0.7, 0.9, 1.15, 1.5, 2.0, 2.8, 4.0, 6.0, 10.0, 20.0, 60.0]
+            symmetry = gfpeps.traceless_charge_symmetry(2)
+            random_starts = [GaussianFPEPS.random(jax.random.key(seed), 2, 2) for seed in range(16)]
+            _, h_maj = gfpeps.qwz_chern_hamiltonian_k(*momenta, e_S=1.0)
             thermal_rows = []
-            prev_state = gfpeps.wahl_analytical_chiral_gfpeps(0.705)
+            previous = []
             for T in temps[: task.n_temps]:
-                ex_T = gfpeps.qwz_exact_observables(task.n_qwz, e_S=1.0, T=T, bc="PBC")
-                is_pure = T == 0.0
-                # Warm-start from previous T and also try a fresh mixed seed for low-to-mid T
-                cands = [prev_state]
-                if T > 0.0:
-                    cands.append(
-                        gfpeps.random_quaternion_gfpeps(2, jax.random.PRNGKey(int(round(T * 1000)) + 17), pure=False, scale=0.3)
-                    )
+                ex_T = gfpeps.qwz_exact_observables(*momenta, e_S=1.0, T=T)
                 best_r = solvers.lowest(
-                    gfpeps.optimize_gfpeps_ground(
-                        lambda x, y: gfpeps.qwz_chern_hamiltonian_k(x, y, e_S=1.0)[1],
-                        st0,
-                        nkx=task.n_qwz,
-                        bc="PBC",
-                        T=T,
-                        pure=is_pure,
-                        symmetry="quaternion",
-                        gtol=1e-7,
-                        max_steps=300,
-                        reg=1e-11,
-                    )
-                    for st0 in cands
+                    gfpeps.minimize_free_energy(h_maj, momenta, start, T=T, symmetry=symmetry, max_steps=1000)
+                    for start in [*previous, *random_starts[:4]]
                 )
-                prev_state = best_r.value
+                previous = [best_r.value]
                 F_ex = float(ex_T["free_energy_per_site"])
                 S_ex = float(ex_T["entropy_per_site"])
                 sig_ex = float(ex_T["hall_conductivity"])
-                sig_g = float(best_r.value.hall_conductivity(24, 24, bc="APBC", particle_conserving=True))
+                sig_g = float(best_r.value.hall_conductivity(24, particle_conserving=True))
                 rel_F = (best_r.objective - F_ex) / abs(F_ex)
                 thermal_rows.append(
                     {
@@ -456,45 +395,32 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
                 ["T", "S_ex", "S_gfpeps", "F_ex", "F_gfpeps", "rel_F_err", "hall_ex", "hall_gfpeps"],
             )
 
-            # 4. Fig. 3d: 10x10 QWZ (T=0, chi=2) QPT scan over e_S in [-1, 1]
+            # 4. Fig. 3d: 10x10 QWZ (T=0, chi=2) scan over e_S in [-1, 1], with the lowest state of each Chern number
             es_vals = [-1.0, -0.75, -0.5, -0.25, -0.1, -0.04, 0.04, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0][: task.n_es]
             es_rows = []
-            triv_seed = gfpeps.random_quaternion_gfpeps(2, jax.random.PRNGKey(99), pure=True, scale=0.15)
-            chiral_seed = gfpeps.wahl_analytical_chiral_gfpeps(0.705)
             for e_S in es_vals:
-                ex_e = gfpeps.qwz_exact_observables(task.n_qwz, e_S=e_S, T=0.0, bc="PBC")
-                best_r = solvers.lowest(
-                    gfpeps.optimize_gfpeps_ground(
-                        lambda x, y, es=e_S: gfpeps.qwz_chern_hamiltonian_k(x, y, e_S=es)[1],
-                        st0,
-                        nkx=task.n_qwz,
-                        bc="PBC",
-                        T=0.0,
-                        pure=True,
-                        symmetry="quaternion",
-                        gtol=1e-7,
-                        max_steps=300,
-                        reg=1e-11,
+                E_ex = float(gfpeps.qwz_exact_observables(*momenta, e_S=e_S)["energy_per_site"])
+                _, h_maj = gfpeps.qwz_chern_hamiltonian_k(*momenta, e_S=e_S)
+                branches = {0: [], -1: []}
+                for start in random_starts:
+                    res = gfpeps.minimize_free_energy(h_maj, momenta, start, symmetry=symmetry)
+                    chern = float(res.value.chern_number(24, particle_conserving=True))
+                    if round(chern) in branches:
+                        branches[round(chern)].append((res, chern))
+                for chern_int, states in branches.items():
+                    if not states:
+                        continue
+                    res, chern = min(states, key=lambda pair: pair[0].objective)
+                    es_rows.append(
+                        {
+                            "e_S": e_S,
+                            "E_ex": E_ex,
+                            "E_gfpeps": res.objective,
+                            "rel_E_err": (res.objective - E_ex) / abs(E_ex),
+                            "chern": chern_int,
+                            "chern_raw": chern,
+                        }
                     )
-                    for st0 in (triv_seed, chiral_seed)
-                )
-                E_ex = float(ex_e["energy_per_site"])
-                rel_E = (best_r.aux["energy_per_site"] - E_ex) / abs(E_ex)
-                c_val = float(best_r.value.chern_number(24, particle_conserving=True))
-                if abs(c_val) < 0.2:
-                    triv_seed = best_r.value
-                elif abs(c_val + 1.0) < 0.2:
-                    chiral_seed = best_r.value
-                es_rows.append(
-                    {
-                        "e_S": e_S,
-                        "E_ex": E_ex,
-                        "E_gfpeps": best_r.aux["energy_per_site"],
-                        "rel_E_err": rel_E,
-                        "chern": round(c_val),
-                        "chern_raw": c_val,
-                    }
-                )
             write_rows(
                 BENCH_DIR / "wahl_1308_es_scan.csv",
                 es_rows,
@@ -506,7 +432,7 @@ def _run_wahl_1308(task: Wahl1308Task, *, force: bool = False) -> dict[str, Any]
             "suite": "wahl1308",
             "wall_time_s": elapsed,
             "chi_convergence": chi_rows,
-            "rel_err_es1_T0": es_rows[-1]["rel_E_err"],
+            "rel_err_es1_T0": min(r["rel_E_err"] for r in es_rows if r["e_S"] == es_vals[-1]),
             "hardware": hardware_summary(precision="float64"),
         }
         return summary
@@ -527,10 +453,7 @@ def _chern_insulator_boundary(task: Wahl1405Task) -> None:
     columns = {"ky": np.asarray(ky)}
     for eta in (0.25, 0.5, 0.75):
         state = gfpeps.wahl_analytical_chiral_gfpeps(eta)
-        spectrum = state.cylinder_entanglement_spectrum(
-            len(ky), ky_grid=ky, n_doublings=task.boundary_doublings
-        )
-        bands = np.asarray(spectrum["boundary_H_R_eigs"])
+        bands = np.asarray(state.cylinder_edge_spectra(ky, n_cols=2**task.boundary_doublings)["hamiltonian"])
         np.testing.assert_allclose(bands[:, 0], bands[:, 1], atol=1e-10, rtol=0.0)
         columns[f"eta{eta:.2f}"] = bands[:, 0]
     rows = [
@@ -579,8 +502,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             n_g = task.n_phase_grid
             mu_vals = np.linspace(-0.2, 0.2, n_g)
             nu_vals = np.linspace(-0.2, 0.2, n_g)
-            k1 = 2.0 * jnp.pi * (jnp.arange(32, dtype=jnp.float64) + 0.5) / 32.0
-            kx, ky = jnp.meshgrid(k1, k1, indexing="ij")
+            kx, ky = bloch_momenta(32, 32, bc="APBC")
             phase_rows = []
             for mu0 in mu_vals:
                 for nu0 in nu_vals:
@@ -619,17 +541,12 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             sc_curves = {}
             triv_curves = {}
             for p in (0.25, 0.5, 0.75):
-                st_sc = gfpeps.wahl_chiral_superconductor_gfpeps(p)
-                sp_sc = st_sc.cylinder_entanglement_spectrum(
-                    task.n_ky, ky_grid=ky_pos, n_doublings=task.boundary_doublings
-                )
-                sc_curves[p] = np.asarray(sp_sc["boundary_H_R_eigs"][:, 0])
-
-                st_tr = gfpeps.wahl_trivial_gfpeps(p)
-                sp_tr = st_tr.cylinder_entanglement_spectrum(
-                    task.n_ky, ky_grid=ky_sym, n_doublings=task.boundary_doublings
-                )
-                triv_curves[p] = np.asarray(sp_tr["boundary_H_R_eigs"][:, 0])
+                for curves, state, ky in (
+                    (sc_curves, gfpeps.wahl_chiral_superconductor_gfpeps(p), ky_pos),
+                    (triv_curves, gfpeps.wahl_trivial_gfpeps(p), ky_sym),
+                ):
+                    spectra = state.cylinder_edge_spectra(ky, n_cols=2**task.boundary_doublings)
+                    curves[p] = np.asarray(spectra["hamiltonian"][:, 0])
 
             bnd_rows = []
             for i in range(task.n_ky):
@@ -670,11 +587,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                     ]
                 )
             )
-            st_c2 = gfpeps.wahl_chern2_gfpeps(project_physical=True)
-            sp_c2 = st_c2.cylinder_entanglement_spectrum(
-                len(ky_c2), ky_grid=jnp.asarray(ky_c2), n_doublings=20
-            )
-            ev_c2 = np.asarray(sp_c2["boundary_H_R_eigs"])
+            ev_c2 = np.asarray(gfpeps.wahl_chern2_gfpeps().cylinder_edge_spectra(ky_c2, n_cols=2**20)["hamiltonian"])
             c2_rows = [
                 {
                     "ky": float(ky_c2[i]),
@@ -697,14 +610,9 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             )
             conv_data = {}
             for N_col in (1, 3, 8, 100):
-                sp_N = st_ci.cylinder_entanglement_spectrum(
-                    240, ky_grid=ky_conv, n_cols=N_col
-                )
+                sp_N = st_ci.cylinder_edge_spectra(ky_conv, n_cols=N_col)
                 # Both bands are degenerate; take band 0
-                conv_data[N_col] = (
-                    np.asarray(sp_N["sigma_R_eigs"][:, 0]),
-                    np.asarray(sp_N["inter_edge_coupling"]),
-                )
+                conv_data[N_col] = (np.asarray(sp_N["covariance"][:, 0]), np.asarray(sp_N["coupling"]))
             conv_rows = []
             for i in range(240):
                 row = {"ky": float(ky_conv[i])}
@@ -732,22 +640,14 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             st_sc_half = gfpeps.wahl_chiral_superconductor_gfpeps(0.5)
             ent_rows = []
             for Nv in task.entropy_sizes:
-                sp_e = st_sc_half.cylinder_entanglement_spectrum(
-                    Nv, n_doublings=task.boundary_doublings, bc_y="PBC"
-                )
-                s_peschel = np.nan
-                if Nv <= 12:
-                    _, sp_p = st_sc_half.peschel_cylinder_entanglement(
-                        40, Nv, 20, bc_x="APBC", bc_y="PBC"
-                    )
-                    s_peschel = float(sp_p)
+                S_vN, S_0 = map(float, st_sc_half.cylinder_entropies(Nv, n_cols=2**task.boundary_doublings))
                 ent_rows.append(
                     {
                         "Nv": Nv,
-                        "S_vN": float(sp_e["S_vN"]),
-                        "S_0": float(sp_e["S_0"]),
-                        "S_vN_per_Nv": float(sp_e["S_vN"]) / Nv,
-                        "S_peschel": s_peschel,
+                        "S_vN": S_vN,
+                        "S_0": S_0,
+                        "S_vN_per_Nv": S_vN / Nv,
+                        "S_peschel": float(st_sc_half.peschel_cylinder_entropy(40, Nv, 20)) if Nv <= 12 else np.nan,
                     }
                 )
             write_rows(
@@ -760,9 +660,7 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             nv_fit = np.array([r["Nv"] for r in fit_rows], dtype=float)
             svn_fit = np.polyfit(nv_fit, [r["S_vN"] for r in fit_rows], 1)
             s0_fit = np.polyfit(nv_fit, [r["S_0"] for r in fit_rows], 1)
-            deeper = st_sc_half.cylinder_entanglement_spectrum(
-                task.entropy_sizes[-1], n_doublings=task.boundary_doublings + 4, bc_y="PBC"
-            )
+            deeper, _ = st_sc_half.cylinder_entropies(task.entropy_sizes[-1], n_cols=2 ** (task.boundary_doublings + 4))
             entropy_fit = {
                 "points": len(fit_rows),
                 "Nv_min": int(nv_fit[0]),
@@ -771,18 +669,17 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
                 "S_vN_intercept": float(svn_fit[1]),
                 "S_0_slope": float(s0_fit[0]),
                 "S_0_intercept": float(s0_fit[1]),
-                "S_vN_doubling_change": abs(float(deeper["S_vN"]) - fit_rows[-1]["S_vN"]),
+                "S_vN_doubling_change": abs(float(deeper) - fit_rows[-1]["S_vN"]),
             }
 
             # 5. Boundary hopping |[H_inf^R]_{1, 1+y}| (Fig. 10) and bulk trace norms (Fig. 2)
             # Periodic around the cylinder, as for the entropies of Fig. 9; antiperiodic and
             # four times the circumference show how much of the slope is finite size.
-            def hopping(n_sites, bc_y="PBC"):
-                return np.asarray(
-                    gfpeps.boundary_hopping_amplitudes(
-                        st_sc_half, n_sites, n_doublings=task.boundary_doublings, bc_y=bc_y
-                    )
-                )[1 : task.hop_y_max + 1]
+            def hopping(n_sites, bc="PBC"):
+                amplitudes = gfpeps.boundary_hopping_amplitudes(
+                    st_sc_half, n_sites, bc=bc, n_cols=2**task.boundary_doublings
+                )
+                return np.asarray(amplitudes)[1 : task.hop_y_max + 1]
 
             ys = np.arange(1, task.hop_y_max + 1)
             tail = ys >= 100
@@ -827,10 +724,9 @@ def _run_wahl_1405(task: Wahl1405Task, *, force: bool = False) -> dict[str, Any]
             assert task.n_bulk_corr in task.bulk_grids
             bulk_fit = []
             for grid in task.bulk_grids:
-                tn = st_sc_half.realspace_correlations(grid, grid, bc_x="APBC", bc_y="APBC")[1]
+                blocks = st_sc_half.realspace_correlations(grid, grid, bc="APBC")
                 steps = np.arange(1, grid // 2)
-                axis = np.asarray(tn[steps, 0])
-                diag = np.asarray(tn[steps, steps])
+                axis, diag = _trace_norm(blocks[steps, 0]), _trace_norm(blocks[steps, steps])
                 if grid == task.n_bulk_corr:
                     bulk_axis, bulk_diag = axis, diag
                 bulk_fit.append(

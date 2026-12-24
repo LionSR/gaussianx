@@ -1,29 +1,52 @@
 r"""Momentum-space kernels of a GfPEPS.
 
-Holds the virtual-bond covariance at a Bloch momentum, the regularized Schur
-complement, the maps of Dirac and BdG Bloch Hamiltonians to the Majorana basis,
-and the Fukui–Hatsugai–Suzuki Chern number of a Bloch covariance grid.
+Holds the momenta of a ring or torus, the covariance of the virtual bonds, the regularized Schur
+complement, the maps of Dirac and BdG Bloch Hamiltonians to the Majorana basis, and the energy,
+entropy and Chern number of a Bloch covariance $G(\mathbf{k})$.
 """
 
 from __future__ import annotations
 
 import jax.numpy as jnp
 from jax import Array
+import numpy as np
 
+from ...gaussian import fermions
 from ...geometry.phase import plaquette_chern_number
 
 
-def virtual_bond_covariance_k(
-    kx: Array | float,
-    ky: Array | float | None = None,
-    *,
-    chi: int = 1,
-    dim: int = 2,
-) -> Array:
+def boundary_signs(bc: str | tuple[str, ...], dim: int) -> np.ndarray:
+    """Sign of a hop across the boundary: 1 for `"PBC"`, -1 for `"APBC"`, given once or for each of `dim` directions."""
+    names = (bc,) * dim if isinstance(bc, str) else tuple(bc)
+    if len(names) != dim or not set(names) <= {"PBC", "APBC"}:
+        raise ValueError(f"Expected 'PBC' or 'APBC' for each of {dim} directions, got {bc!r}.")
+    return np.array([1 if name == "PBC" else -1 for name in names])
+
+
+def bloch_momenta(*lengths: int, bc: str | tuple[str, ...] = "PBC") -> tuple[Array, ...]:
+    r"""Momenta of a ring or torus, one array of shape `lengths` per direction.
+
+    They are $2\pi n / L$ in a periodic direction (`"PBC"`) and $2\pi (n + 1/2) / L$ in an antiperiodic one
+    (`"APBC"`). `bc` is one name or one per direction.
+    """
+    shifts = (1 - boundary_signs(bc, len(lengths))) / 4
+    axes = [2.0 * jnp.pi * (jnp.arange(length) + shift) / length for length, shift in zip(lengths, shifts)]
+    return tuple(jnp.meshgrid(*axes, indexing="ij"))
+
+
+def virtual_links(dim: int, chi: int) -> np.ndarray:
+    r"""Pairing of leg $L$ ($U$) of a site with leg $R$ ($D$) of its neighbor in direction $x$ ($y$).
+
+    Returns one matrix of size $2 d \chi$ in $(L, R, U, D)$ order per direction.
+    """
+    leg = np.kron([[0.0, 1.0], [0.0, 0.0]], np.eye(chi))
+    return np.stack([np.kron(np.diag(np.arange(dim) == axis), leg) for axis in range(dim)])
+
+
+def virtual_bond_covariance_k(*momenta: Array | float, chi: int = 1) -> Array:
     r"""Momentum-space maximally entangled virtual bond covariance $G_{\mathrm{in}}(\mathbf{k})$ (`1308.0316` Eq. 1).
 
-    For `dim == 2` and bond multiplicity $\chi$, returns shape `(..., 4*chi, 4*chi)` in
-    $(L, R, U, D)$ ordering:
+    In two dimensions, with bond multiplicity $\chi$ and $(L, R, U, D)$ ordering,
 
     $$
     G_{\mathrm{in}}(k_x, k_y) =
@@ -32,35 +55,14 @@ def virtual_bond_covariance_k(
     \begin{pmatrix} 0 & e^{i k_y} I_\chi \\ -e^{-i k_y} I_\chi & 0 \end{pmatrix}.
     $$
 
-    For `dim == 1`, returns shape `(..., 2*chi, 2*chi)` in $(L, R)$ ordering.
+    One momentum gives the first block alone, with shape `(..., 2*chi, 2*chi)`.
     """
-    kx_arr = jnp.asarray(kx)
-    cdtype = jnp.promote_types(kx_arr.dtype, jnp.complex64)
-    if dim == 1:
-        batch_shape = kx_arr.shape
-        ex = jnp.exp(1j * kx_arr.astype(cdtype))
-        I_c = jnp.eye(chi, dtype=cdtype)
-        Z0 = jnp.zeros(batch_shape + (chi, chi), dtype=cdtype)
-        top = jnp.concatenate([Z0, ex[..., None, None] * I_c], axis=-1)
-        bot = jnp.concatenate([-ex.conj()[..., None, None] * I_c, Z0], axis=-1)
-        return jnp.concatenate([top, bot], axis=-2)
-
-    if dim != 2:
-        raise ValueError(f"dim must be 1 or 2, got {dim}.")
-    if ky is None:
-        raise ValueError("ky is required when dim == 2.")
-    kx_b, ky_b = jnp.broadcast_arrays(kx_arr, jnp.asarray(ky))
-    cdtype = jnp.promote_types(jnp.result_type(kx_b, ky_b), jnp.complex64)
-    batch_shape = kx_b.shape
-    ex = jnp.exp(1j * kx_b.astype(cdtype))
-    ey = jnp.exp(1j * ky_b.astype(cdtype))
-    I_c = jnp.eye(chi, dtype=cdtype)
-    Z0 = jnp.zeros(batch_shape + (chi, chi), dtype=cdtype)
-    r0 = jnp.concatenate([Z0, ex[..., None, None] * I_c, Z0, Z0], axis=-1)
-    r1 = jnp.concatenate([-ex.conj()[..., None, None] * I_c, Z0, Z0, Z0], axis=-1)
-    r2 = jnp.concatenate([Z0, Z0, Z0, ey[..., None, None] * I_c], axis=-1)
-    r3 = jnp.concatenate([Z0, Z0, -ey.conj()[..., None, None] * I_c, Z0], axis=-1)
-    return jnp.concatenate([r0, r1, r2, r3], axis=-2)
+    total = 0.0
+    for k, link in zip(momenta, virtual_links(len(momenta), chi)):
+        phase = jnp.exp(1j * jnp.asarray(k))[..., None, None]
+        link = link.astype(phase.dtype)
+        total = total + phase * link - phase.conj() * link.T
+    return total
 
 
 def _regularized_schur(A: Array, B: Array, Z: Array, reg: float) -> Array:
@@ -78,47 +80,47 @@ def _regularized_schur(A: Array, B: Array, Z: Array, reg: float) -> Array:
 
 
 def dirac_to_majorana_hamiltonian_k(h_k: Array) -> Array:
-    r"""Convert a number-conserving Bloch Hamiltonian $h(\mathbf{k}) \in \mathbb{C}^{f\times f}$ to its Majorana-basis matrix $M(\mathbf{k}) \in \mathbb{C}^{2f\times 2f}$.
+    r"""Convert a number-conserving $f \times f$ Bloch Hamiltonian $h(\mathbf{k})$ to its Majorana-basis matrix.
 
     For $H = \sum_{\mathbf{k}} a_{\mathbf{k}}^\dagger h(\mathbf{k}) a_{\mathbf{k}}$ with
     $a_{\mathbf{k}, j} = \frac{1}{2}(d_{\mathbf{k}, 2j-1} - i d_{\mathbf{k}, 2j})$, returns
-    $M(\mathbf{k}) = \frac{1}{4} U^\dagger h(\mathbf{k}) U$ so that
+    $M(\mathbf{k}) = \frac{1}{4} U^\dagger h(\mathbf{k}) U$, whose energy is :func:`bloch_energy`.
+    """
+    U = jnp.kron(jnp.eye(h_k.shape[-1]), jnp.array([[1.0, -1.0j]]))
+    return 0.25 * U.conj().T @ h_k @ U
+
+
+def bdg_to_majorana_hamiltonian_k(H_bdg_k: Array) -> Array:
+    r"""Convert a $2f \times 2f$ BdG Bloch Hamiltonian $H_{\mathrm{BdG}}(\mathbf{k})$ to its Majorana-basis matrix.
+
+    For $H = \frac{1}{2}\sum_{\mathbf{k}} \Psi_{\mathbf{k}}^\dagger H_{\mathrm{BdG}}(\mathbf{k}) \Psi_{\mathbf{k}}$
+    with $\Psi_{\mathbf{k}} = (a_{\mathbf{k}}, a_{-\mathbf{k}}^\dagger)^{\mathsf{T}}$, returns
+    $M(\mathbf{k}) = \frac{1}{8} W^\dagger H_{\mathrm{BdG}}(\mathbf{k}) W$, whose energy is :func:`bloch_energy`.
+    """
+    U = jnp.kron(jnp.eye(H_bdg_k.shape[-1] // 2), jnp.array([[1.0, -1.0j]]))
+    W = jnp.concatenate([U, U.conj()])
+    return 0.125 * W.conj().T @ H_bdg_k @ W
+
+
+def bloch_energy(h_maj_k: Array, G_k: Array) -> Array:
+    r"""Energy per site of a Majorana-basis Bloch Hamiltonian $M(\mathbf{k})$ in a state of covariance $G(\mathbf{k})$,
 
     $$
     \frac{\langle H \rangle}{N_{\mathrm{sites}}}
     = \frac{1}{N_{\mathrm{sites}}} \sum_{\mathbf{k}}
-      \mathrm{Re}\!\left[\mathrm{tr}\,M(\mathbf{k}) + i\,\mathrm{tr}\!\left(M(\mathbf{k})\,G_{\mathrm{out}}(\mathbf{k})\right)\right].
+      \mathrm{Re}\left[\mathrm{tr}\,M(\mathbf{k}) + i\,\mathrm{tr}\left(M(\mathbf{k})\,G(\mathbf{k})\right)\right].
     $$
     """
-    h_arr = jnp.asarray(h_k)
-    cdtype = jnp.promote_types(h_arr.dtype, jnp.complex64)
-    h_c = h_arr.astype(cdtype)
-    f = h_c.shape[-1]
-    U = jnp.kron(jnp.eye(f, dtype=cdtype), jnp.array([[1.0, -1.0j]], dtype=cdtype))
-    return 0.25 * jnp.einsum("ai,...ab,bj->...ij", U.conj(), h_c, U)
+    constant = jnp.trace(h_maj_k, axis1=-2, axis2=-1)
+    return jnp.mean(jnp.real(constant + 1.0j * jnp.einsum("...ij,...ji->...", h_maj_k, G_k)))
 
 
-def bdg_to_majorana_hamiltonian_k(H_bdg_k: Array) -> Array:
-    r"""Convert a general BdG Bloch Hamiltonian $H_{\mathrm{BdG}}(\mathbf{k}) \in \mathbb{C}^{2f\times 2f}$ to its Majorana-basis matrix $M(\mathbf{k})$.
-
-    For $H = \frac{1}{2}\sum_{\mathbf{k}} \Psi_{\mathbf{k}}^\dagger H_{\mathrm{BdG}}(\mathbf{k}) \Psi_{\mathbf{k}}$
-    with $\Psi_{\mathbf{k}} = (a_{\mathbf{k}}, a_{-\mathbf{k}}^\dagger)^{\mathsf{T}}$, returns
-    $M(\mathbf{k}) = \frac{1}{8} W^\dagger H_{\mathrm{BdG}}(\mathbf{k}) W$ so that
-    $\langle H \rangle / N_{\mathrm{sites}} = \frac{1}{N}\sum_{\mathbf{k}} \mathrm{Re}[\mathrm{tr}\,M(\mathbf{k}) + i\,\mathrm{tr}(M(\mathbf{k}) G_{\mathrm{out}}(\mathbf{k}))]$.
-    """
-    H_arr = jnp.asarray(H_bdg_k)
-    cdtype = jnp.promote_types(H_arr.dtype, jnp.complex64)
-    H_c = H_arr.astype(cdtype)
-    n2 = H_c.shape[-1]
-    if n2 % 2 != 0:
-        raise ValueError(f"BdG Hamiltonian dimension must be even, got {n2}.")
-    f = n2 // 2
-    U = jnp.kron(jnp.eye(f, dtype=cdtype), jnp.array([[1.0, -1.0j]], dtype=cdtype))
-    W = jnp.concatenate([U, U.conj()], axis=0)
-    return 0.125 * jnp.einsum("ai,...ab,bj->...ij", W.conj(), H_c, W)
+def bloch_entropy(G_k: Array) -> Array:
+    r"""Von Neumann entropy per site, in nats, from $G(\mathbf{k})$ on a grid closed under inversion."""
+    return jnp.mean(fermions.entropy(0.5 * (jnp.eye(G_k.shape[-1]) - 1.0j * G_k)))
 
 
-def fhs_chern_number(G_grid: Array, *, particle_conserving: bool = False) -> Array:
+def fhs_chern_number(G_grid: Array, *, particle_conserving: bool = False, thermal: bool = False) -> Array:
     r"""Fukui–Hatsugai–Suzuki gauge-invariant plaquette Chern number on a 2D Bloch covariance grid.
 
     Computes the Chern number of the occupied subspace of the Hermitian flat-band
@@ -135,9 +137,12 @@ def fhs_chern_number(G_grid: Array, *, particle_conserving: bool = False) -> Arr
         If `True`, divide the Majorana BdG Chern number by 2 to return the fermionic
         Chern insulator invariant (since a particle-number-conserving state consists
         of two identical Majorana copies with equal chirality).
+    thermal : bool, optional
+        If `True`, weight the Berry curvature of a mixed state by the mean
+        $\nu(\mathbf{k}) = -\frac{1}{f}\sum_{n=1}^{f} \lambda_n(\mathbf{k}) \in [0, 1]$ of its lower $f$
+        eigenvalues, which gives the Hall conductivity $-\sigma_{xy} / (2\pi)$ (`1308.0316` SM Eq. 27).
     """
-    H_k = -1.0j * jnp.asarray(G_grid)
-    H_k = 0.5 * (H_k + H_k.conj().mT)
-    _, vecs = jnp.linalg.eigh(H_k)
-    chern = plaquette_chern_number(vecs[..., :, : H_k.shape[-1] // 2])
+    bands, vecs = jnp.linalg.eigh(-1.0j * G_grid)
+    f = bands.shape[-1] // 2
+    chern = plaquette_chern_number(vecs[..., :f], -jnp.mean(bands[..., :f], axis=-1) if thermal else None)
     return 0.5 * chern if particle_conserving else chern
