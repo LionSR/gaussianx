@@ -142,6 +142,29 @@ class QuadraticFermion(NamedTuple):
             raise ValueError("Spinless pairing requires a Lattice with oriented bonds.")
         return cls(jnp.block([[h, D], [D.conj().T, -h.T]]), jnp.trace(h).real / 2)
 
+    @staticmethod
+    def bloch_matrices(
+        lattice: Lattice,
+        k: Array,
+        *,
+        t: Hopping = 1.0,
+        mu: Array | float = 0.0,
+        pairing: Hopping = 0.0,
+        A_vec: Array | None = None,
+    ) -> Array:
+        r"""Blocks $h_f(k)$ of the `from_lattice` Hamiltonian over $(c_k, c_{-k}^\dagger)$.
+
+        `k` holds Cartesian momenta of shape `(..., dim)`. With $n$ sites per cell the
+        blocks have shape `(..., 2n, 2n)`, and $H = \frac{1}{2}\sum_k C_k^\dagger h_f(k) C_k + c$
+        with the constant of `from_lattice`. `mu` is a scalar or one value per basis site.
+        """
+        k = jnp.asarray(k)
+        onsite = jnp.diag(jnp.broadcast_to(jnp.asarray(mu), (lattice.n_basis,)))
+        h = lattice.bloch_hopping(k, t, A_vec) - onsite
+        h_minus = lattice.bloch_hopping(-k, t, A_vec) - onsite
+        D = lattice.bloch_pairing(k, pairing)
+        return jnp.block([[h, D], [D.conj().mT, -h_minus.mT]])
+
     def energy(self, state):
         if getattr(state, "_uses_transition_contraction", False):
             return contraction.evaluate(self, state)

@@ -166,11 +166,16 @@
 "2502.00095":
   title: "A neutral-atom Hubbard quantum simulator in the cryogenic regime"
   journal: "Nature 642, 909 (2025)"
+"2503.24330":
+  title: "Quantum algorithms for cooling: a simple case study"
+  journal: "Phys. Rev. Research 7, 033162 (2025)"
 "2507.14076":
   title: "Variational Multi-Gaussian Phase-Space Dynamics via Automatic Differentiation"
   journal: "Phys. Rev. X 16, 031077 (2026)"
 "2603.27627":
   title: "Quantum simulation of a nonuniform Dicke model in a two-dimensional trapped-ion crystal"
+"2606.20551":
+  title: "Benchmark of quantum algorithms for ground state preparation in the presence of noise"
 "2607.08176":
   title: "Scalable Simulation of Strongly Correlated Electron-Phonon Systems via Non-Gaussian Matrix Product States"
 "2607.17934":

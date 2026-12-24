@@ -422,6 +422,24 @@ class Lattice:
             values = values.astype(jnp.result_type(dtype, 1j))
         return _hermitian(self.n_basis, *self.bond_basis.T, values)
 
+    def bloch_pairing(self, k, pairing: Hopping) -> Array:
+        r"""Pairing blocks at Cartesian momenta `k` of shape `(..., dim)`.
+
+        Both halves of $(c_k, c_{-k}^\dagger)$ transform with the phases
+        $F_{k,r}\propto e^{-ik\cdot r}$ of `F_qr`, so the block is the diagonal
+        part of $F D F^\dagger$ for the matrix $D$ of `pairing_matrix`. It
+        satisfies $D(k)^T=-D(-k)$. Use cell-independent strengths.
+        """
+        self._require_periodic()
+        delta = self._bond_values(pairing, None, None)
+        if delta.ndim != 1:
+            raise ValueError("Bloch pairing requires the same bonds in every cell.")
+        waves = jnp.exp(1j * (jnp.asarray(k) @ self.bond_vectors.T))
+        source, target = self.bond_basis.T
+        D = jnp.zeros((*waves.shape[:-1], self.n_basis, self.n_basis), jnp.result_type(waves, delta))
+        D = D.at[..., source, target].add(delta * waves)
+        return D.at[..., target, source].add(-delta * waves.conj())
+
     def dispersion(
         self,
         t: Hopping = 1.0,

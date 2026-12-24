@@ -158,6 +158,23 @@ Gaussian functions with complex centers can represent negative Wigner fringes, a
 
 Under a quadratic Hamiltonian and linear jump operators, a fermionic Gaussian state remains Gaussian and `gaussian.lindblad` evolves its covariance directly, whereas more general dissipators require variational projection.
 
+For linear jump operators, `gaussian.lindblad` also gives the finite-time map $\Gamma_f \mapsto X\Gamma_f X^\dagger + Y$ as a `GaussianChannel` ([Bravyi and König](https://arxiv.org/abs/1112.2184)). Channels compose with `then`, `reset` returns some of the modes to a fixed state, and `steady_state` and `decay_rate` describe many repetitions. For a translation-invariant lattice, `QuadraticFermion.bloch_matrices` returns one small block per momentum, and the same channel functions act on the blocks through their batch axes:
+
+```python
+import jax.numpy as jnp
+from gaussianx.gaussian import lindblad
+from gaussianx.lattice import Lattice
+from gaussianx.operator import QuadraticFermion
+
+chain = Lattice.rectangular((1000,))
+k = chain.momenta
+h = QuadraticFermion.bloch_matrices(chain, k, t=1.0, mu=0.2, pairing=0.5)  # (1000, 2, 2)
+loss = lindblad.jump_matrix(jnp.eye(1), jnp.zeros((1, 1)), 0.1)
+Gamma = lindblad.linear_channel(h, loss, 0.5).steady_state()  # one block per momentum
+```
+
+`models.gaussian_cooling` applies this to a chain cooled by a second leg of bath modes that is reset after every cycle.
+
 </details>
 
 ### Strongly correlated electrons
