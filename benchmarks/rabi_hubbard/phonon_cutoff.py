@@ -13,8 +13,7 @@ import jax
 import numpy as np
 
 from gaussianx.experiment import Config, Resources, records, run_cli, sweep, write_rows
-from gaussianx.models.rabi_hubbard import RabiHubbardSystem, rabi_hubbard_uniform_chain
-from gaussianx.operator.terms import OperatorSum, local_spin_word
+from gaussianx.models.rabi_hubbard import rabi_hubbard_uniform_chain
 from gaussianx.tn.mpo_builder import build_mpo, random_mps
 from gaussianx.tn.observables import MPSTransfer
 from gaussianx.tn.quimb_backend import solve_dmrg2
@@ -22,7 +21,6 @@ from gaussianx.tn.sites import BosonSite, SpinSite
 
 HERE = Path(__file__).parent
 SX = np.array([[0.0, 1.0], [1.0, 0.0]])
-SZ = np.diag([1.0, -1.0])
 
 
 class Point(Config):
@@ -31,31 +29,6 @@ class Point(Config):
     cutoff: int  # Largest phonon number on each ion.
     max_bond: int = 30
     seed: int = 1
-
-
-def hamiltonian(system: RabiHubbardSystem, boson: BosonSite) -> OperatorSum:
-    """The chain with the spin of ion `i` on site `2 i` and its phonon on site `2 i + 1`."""
-    n = system.n_sites
-    ion = np.arange(n)
-    omega = np.asarray(system.Omega)
-    left, right = np.nonzero(~np.eye(n, dtype=bool))
-    create, destroy, x, number = (np.asarray(boson.op(k)) for k in ("a_dag", "a", "x", "n"))
-    # Both factors of the coupling share one array, so sigma^x is padded to the phonon dimension.
-    sx = np.zeros_like(x)
-    sx[:2, :2] = SX
-
-    def word(sites, *ops, coeff):
-        ops = np.broadcast_to(np.stack(ops), (len(coeff), len(ops), *ops[0].shape))
-        return local_spin_word(np.stack(sites, axis=1), ops, coeff)
-
-    return OperatorSum(
-        (
-            word([2 * ion], SZ, coeff=np.asarray(system.omega_0) / 2),
-            word([2 * ion + 1], number, coeff=np.diag(omega)),
-            word([2 * left + 1, 2 * right + 1], create, destroy, coeff=omega[left, right]),
-            word([2 * ion, 2 * ion + 1], sx, x, coeff=np.asarray(system.g)),
-        )
-    )
 
 
 def pairs(cfg: Point) -> dict[str, list[tuple[int, int]]]:
@@ -75,10 +48,11 @@ def compute(cfg: Point, run):
         else:
             system = rabi_hubbard_uniform_chain(cfg.n_sites, 0.0)
             system = system.with_g(1.6 * system.g_c_mf)
+        # The spin of ion i is on site 2 i and its phonon on site 2 i + 1.
         boson = BosonSite(cfg.cutoff)
         sites = [SpinSite(pauli=True), boson] * cfg.n_sites
         result = solve_dmrg2(
-            build_mpo(hamiltonian(system, boson), sites),
+            build_mpo(system, sites),
             bond_dims=[8, 16, cfg.max_bond],
             max_sweeps=60,
             tol=1e-6,

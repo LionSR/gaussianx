@@ -11,7 +11,7 @@ import pytest
 
 from gaussianx import fock, vqs
 from gaussianx.operator.bose_hubbard import BoseHubbard, BosePolaronRecoil
-from gaussianx.operator.coupled import DensityPhonon
+from gaussianx.operator.coupled import DensityPhonon, SpinBosonSystem
 from gaussianx.operator.hubbard import Hubbard
 from gaussianx.operator.quadratic import Harmonic, QuadraticFermion
 from gaussianx.operator.spin import SpinHamiltonian
@@ -136,6 +136,7 @@ def test_build_mpo_matches_fock_across_all_statistics():
             np.asarray(fock.to_dense(H_tfim_s1, fock.SpinFock(3, spin=1.0))),
             atol=1e-12,
         )
+        assert (mpo_heis.dtype, mpo_s1.dtype) == ("complex128", "float64")
 
         # D. Heterogeneous DensityPhonon: SpinlessFermion + BosonSite(3)
         N_dp = 2
@@ -215,6 +216,23 @@ def test_build_mpo_matches_fock_across_all_statistics():
             site_order=order,
         )
         np.testing.assert_allclose(np.asarray(rho_up), np.asarray(mom_ed.one_rdm_up), atol=1e-12)
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2, 3), (0, 2, 1, 3), (2, 0, 1, 3)])
+def test_spins_and_modes_in_any_order(order):
+    """Words number the spins 0, 1 and the modes 2, 3 of a chain separately, wherever they sit."""
+    pytest.importorskip("quimb")
+    from gaussianx.tn import BosonSite, SpinSite, build_mpo
+
+    rng = np.random.default_rng(5)
+    hopping = rng.normal(size=(2, 2))
+    with jax.enable_x64():
+        system = SpinBosonSystem(rng.normal(size=2), jnp.asarray(hopping + hopping.T), rng.normal(size=(2, 2)))
+        space = fock.ProductSpace((fock.SpinFock(2), fock.BosonFock(2, 3)))
+        dense = np.asarray(fock.to_dense(system.to_operator_sum(), space)).reshape((2, 2, 3, 3) * 2)
+        dense = dense.transpose(*order, *(4 + k for k in order)).reshape(36, 36)
+        mpo = build_mpo(system, [SpinSite() if k < 2 else BosonSite(2) for k in order])
+        np.testing.assert_allclose(np.asarray(mpo.to_dense()), dense, atol=1e-12)
 
 
 # ---------------------------------------------------------------------------
