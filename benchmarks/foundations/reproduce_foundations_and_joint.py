@@ -38,7 +38,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import fock, minimizers, operator, plotting, solvers
+from gaussianx import fock, lattice, minimizers, operator, plotting, solvers
 from gaussianx.gaussian import boson_twist, metaplectic as mp
 from gaussianx.models.kondo_parity import TwoImpurityKondoHamiltonian, two_impurity_kondo_seed
 from gaussianx.transformations import ParityFilter, TwoSpinParityDecoupling
@@ -366,6 +366,12 @@ def compute_fig1_u3() -> tuple[list[dict[str, object]], dict[str, float]]:
 # ---------------------------------------------------------------------------
 
 
+@jax.jit
+def _observe_impurities(H: TwoImpurityKondoHamiltonian, state: FermionGaussian):
+    """<S_1 . S_2>, and <S_1 . s_j> and the pairing at every site j."""
+    return H.impurity_correlation(state), H.spin_correlations(state).chi, H.pairing_profile(state).real
+
+
 def compute_fig2_two_impurity_kondo(
     L: int,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, float]]:
@@ -395,6 +401,7 @@ def compute_fig2_two_impurity_kondo(
     max_sum_err_sc = 0.0
 
     dec = TwoSpinParityDecoupling(s1_x=-1.0, s2_z=-1.0)
+    hopping = lattice.open_chain_hopping(L)
     for tag, U_val, J_val in regimes:
         t_reg = time.perf_counter()
         print(f"\n=== Two-Impurity Kondo {tag} (L={L}, U={U_val}, J={J_val}) ===", flush=True)
@@ -402,10 +409,12 @@ def compute_fig2_two_impurity_kondo(
         for R in R_grid:
             j1 = (L - 1 - R) // 2
             j2 = j1 + R
-            H = TwoImpurityKondoHamiltonian(L, j1, j2, J_val, U_val, decoupling=dec)
+            H = TwoImpurityKondoHamiltonian(
+                hopping + 0.5 * U_val * jnp.eye(L), jnp.array([j1, j2]), jnp.array(J_val), jnp.array(U_val), dec
+            )
             seeds = [
-                two_impurity_kondo_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=0.04),
-                two_impurity_kondo_seed(L, j1, j2, delta0=0.40 if U_val > 0 else 0.05, zeeman=2.0),
+                two_impurity_kondo_seed(hopping, (j1, j2), delta0=0.40 if U_val > 0 else 0.05, zeeman=zeeman)
+                for zeeman in (0.04, 2.0)
             ]
             if (R % 2) in prev_by_parity:
                 seeds.append(prev_by_parity[R % 2])
@@ -413,16 +422,19 @@ def compute_fig2_two_impurity_kondo(
             best_res = solvers.lowest(minimizers.minimize(H, sd, tol=1.0e-7, max_steps=300) for sd in seeds)
             prev_by_parity[R % 2] = best_res.value
 
-            obs = H.measure(best_res.value)
+            S1S2, chi1, Delta_j = map(np.asarray, _observe_impurities(H, best_res.value))
+            sum_chi1 = chi1.sum()
+            total_sum = S1S2 + sum_chi1
+            sum_err = abs(total_sum + 0.75)
             if U_val == 0.0:
-                max_sum_err_normal = max(max_sum_err_normal, float(obs["sum_err"]))
+                max_sum_err_normal = max(max_sum_err_normal, float(sum_err))
             else:
-                max_sum_err_sc = max(max_sum_err_sc, float(obs["sum_err"]))
+                max_sum_err_sc = max(max_sum_err_sc, float(sum_err))
 
             print(
                 f"  R={R:2d} (j1={j1:2d}, j2={j2:2d}) | E={float(best_res.objective):+.5f} "
-                f"| <S1.S2>={obs['S1S2']:+.5f} | sum<S1.sj>={obs['sum_chi1']:+.5f} "
-                f"| sum={obs['total_sum']:+.6f} (err={obs['sum_err']:.2e})",
+                f"| <S1.S2>={S1S2:+.5f} | sum<S1.sj>={sum_chi1:+.5f} "
+                f"| sum={total_sum:+.6f} (err={sum_err:.2e})",
                 flush=True,
             )
             scan_rows.append(
@@ -435,18 +447,18 @@ def compute_fig2_two_impurity_kondo(
                     "j1": j1,
                     "j2": j2,
                     "energy": f"{float(best_res.objective):.10f}",
-                    "S1S2": f"{obs['S1S2']:.10f}",
-                    "sum_chi1": f"{obs['sum_chi1']:.10f}",
-                    "total_sum": f"{obs['total_sum']:.10f}",
-                    "sum_err": f"{obs['sum_err']:.3e}",
+                    "S1S2": f"{S1S2:.10f}",
+                    "sum_chi1": f"{sum_chi1:.10f}",
+                    "total_sum": f"{total_sum:.10f}",
+                    "sum_err": f"{sum_err:.3e}",
                     "steps": int(best_res.steps),
                     "residual": f"{float(best_res.residual):.3e}",
                 }
             )
 
             if R == R_prof and tag in ("normal_J2.0", "sc_J1.4", "sc_J2.6"):
-                chi1 = obs["chi1"]
-                Delta_j = obs["Delta_j"]
+                if Delta_j[0] < 0.0:
+                    Delta_j = -Delta_j  # the sign of the pairing is a choice of gauge
                 for site in range(L):
                     prof_rows.append(
                         {

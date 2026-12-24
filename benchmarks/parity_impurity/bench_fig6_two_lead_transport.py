@@ -72,16 +72,9 @@ def _run_bias_sweep(
     """Evolve `state0` across all biases in `V_grid`, reusing one compiled XLA executable."""
 
     def obs_fn(st, H, _):
-        lp = kp.lead_profiles(st, L_lead)
-        return jnp.array(
-            [
-                kp.junction_current(st, L_lead, H=H),
-                H.impurity_mz(st),
-                H.energy(st),
-                lp.N_left,
-                lp.N_right,
-            ]
-        )
+        n_dn, n_up = H.local_densities(st)
+        N_left, N_right = jnp.sum((n_dn + n_up).reshape(2, L_lead), axis=1)
+        return jnp.array([H.junction_current(st, L_lead), H.impurity_mz(st), H.energy(st), N_left, N_right])
 
     @jax.jit
     def _evolve_one(V_val, st_init):
@@ -187,14 +180,13 @@ def run_calculations(
         assert abs(float(H_front.impurity_mz(st_normal_A)) - 1.0) < 1e-8
 
         def obs_front(st, H, _):
-            lp = kp.lead_profiles(st, L_lead)
-            sc = H.spin_correlations(st)
+            n_dn, n_up = H.local_densities(st)
             return (
-                kp.junction_current(st, L_lead, H=H),
+                H.junction_current(st, L_lead),
                 H.impurity_mz(st),
                 H.energy(st),
-                lp.n_site - 1.0,
-                sc.chi_z,
+                n_dn + n_up - 1.0,
+                H.spin_correlations(st).chi_z,
             )
 
         _, (I_f_j, mz_f_j, E_f_j, dn_f_j, chiz_f_j) = driver.RealTime(H_front, st_normal_A, dt=dt).trajectory(
@@ -406,7 +398,7 @@ def run_calculations(
             jos_inits.append((tag, j_val, rj.value))
 
         def obs_jos(st, H, _):
-            return jnp.array([kp.junction_current(st, L_lead, H=H), H.impurity_mz(st), H.energy(st)])
+            return jnp.array([H.junction_current(st, L_lead), H.impurity_mz(st), H.energy(st)])
 
         @jax.jit
         def _evolve_jos(j_val, st_init):

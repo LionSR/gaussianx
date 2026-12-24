@@ -331,8 +331,3 @@ def test_u3_parity_filter_superposition_interference_vs_ed():
             np.testing.assert_allclose(norm_sq, norm_sq_ed, atol=1.0e-12)
             np.testing.assert_allclose(n_u3, n_ed, atol=1.0e-12)
             np.testing.assert_allclose(x_u3, x_ed, atol=1.0e-12)
-
-
-# ---------------------------------------------------------------------------
-# Two-impurity Kondo TwoSpinParityDecoupling (normal & paired SC bath) vs ED
-# ---------------------------------------------------------------------------
