@@ -155,3 +155,12 @@ def test_singular_regions_have_no_spurious_amplitudes():
         net = square_lattice_network((2, 3), 1, delay=1)
         grad = jax.vmap(jax.grad(lambda z, n: net.slog_amplitude(z, n)[1]))(z, jnp.asarray(n))
     assert np.max(np.abs(grad)) < 1e8
+
+
+def test_single_mode_without_bonds():
+    """The vacuum has amplitude one, and one particle has none."""
+    net = GaussianNetwork([[0]], 1, 1, [], delay=1)
+    logabs = lambda z: net.slog_amplitude(z, jnp.array([[[0]], [[1]]]))[1]
+    z = jnp.zeros((2, 1, 2, 2))
+    np.testing.assert_array_equal(logabs(z), [0, -np.inf])
+    assert np.all(jax.grad(lambda z: logabs(z)[0])(z) == 0)

@@ -163,6 +163,9 @@ def _pivots(M, alive, c, root):
     base, slot = M[:, :c], jnp.broadcast_to(jnp.arange(c), (len(M), c))
     unit = jnp.ones(len(M), M.dtype)
     phase, logabs, steps, xs, ys = unit, unit.real * 0, [], [], []
+    if c == 1:  # only the root can have a single slot, which leaves nothing to pair
+        none = jnp.zeros((len(M), 0), int)
+        return (phase, logabs, pairs == 0, None), (none, none, none.astype(bool), None)
     for t in range(c // 2):
         k = c - 2 * t
         row = batch[:, 0]
