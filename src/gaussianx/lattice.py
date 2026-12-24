@@ -12,7 +12,8 @@ Provides:
   Peierls-dressed hopping matrices, and tight-binding dispersions.
 - `square_disk_cover`: a finite cover of disk-shaped observation regions on a square lattice.
 - `dispersion_cubic`: $d$-dimensional hypercubic tight-binding dispersion.
-- `chain_branch_sqrt`: branch square root of the infinite-chain Green's function.
+- `chain_branch_sqrt`, `chain_decay_ratio`: branch square root of the infinite-chain Green's function and its
+  ratio between neighbouring sites.
 - `open_chain_hopping`: 1D open-boundary tridiagonal hopping matrix.
 - `rectangular_hopping`: open, cylindrical, or periodic hopping on a rectangular grid.
 - `even_folded_chain_hopping`: even-parity folded $(L + 1)$-site impurity-bath hopping.
@@ -1239,6 +1240,17 @@ def chain_branch_sqrt(z: Array | complex | float, J: float | Array = 1.0) -> Arr
     return jnp.sqrt(z - 2.0 * J) * jnp.sqrt(z + 2.0 * J)
 
 
+def chain_decay_ratio(z: Array | complex, root: Array | complex, J: float | Array = 1.0) -> Array:
+    r"""Ratio $y = (s - z)/2J$ of the Green's functions $G_{r+1}/G_r$ of the infinite chain, for a given root $s$.
+
+    `root` is either square root of $z^2 - 4J^2$, on the first sheet `chain_branch_sqrt`, where $|y| < 1$. The ratio is
+    evaluated as $-2J/(z + s)$ where $s - z$ cancels.
+    """
+    outer, inner = z + root, z - root
+    large = jnp.abs(outer) >= jnp.abs(inner)
+    return jnp.where(large, -2.0 * J / jnp.where(large, outer, 1.0), -inner / (2.0 * J))
+
+
 def open_chain_hopping(N: int, t: float | Array = 1.0, *, dtype=jnp.float64) -> Array:
     r"""Build the `(N, N)` open-boundary tridiagonal nearest-neighbor hopping matrix with $-t$ on the $\pm 1$ diagonals."""
     if N < 1:
@@ -1606,6 +1618,7 @@ def space_group_irrep(
 
 __all__ = [
     "chain_branch_sqrt",
+    "chain_decay_ratio",
     "Lattice",
     "PeriodicLattice",
     "circulant_matrix",

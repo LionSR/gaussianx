@@ -38,7 +38,7 @@ import numpy as np
 
 from .. import fock
 from ..geometry.krylov import eigsh
-from ..vqs.gaussian_peps import GaussianFPEPS, fhs_chern_number
+from ..vqs.gaussian_peps import GaussianFPEPS
 
 
 # ---------------------------------------------------------------------------
@@ -46,48 +46,20 @@ from ..vqs.gaussian_peps import GaussianFPEPS, fhs_chern_number
 # ---------------------------------------------------------------------------
 
 
-def _build_u1_to_gaussian_peps_basis() -> np.ndarray:
-    r"""Exact $18 \times 18$ orthogonal map $Q$ aligning `1507.08837` App. B with `GaussianFPEPS`.
+def _u1_majorana_modes() -> np.ndarray:
+    r"""Majorana modes $(\psi, L, R, U, D)$ of `GaussianFPEPS` in terms of the Dirac operators of `1507.08837` App. A.
 
-    Maps the Dirac-mode ordering $(a_0..a_4, b_1..b_4) = (\psi, l_+, r_-, u_-, d_+, l_-, r_+, u_+, d_-)$
-    (each carrying two Majoranas $c_{2k-1}, c_{2k}$) onto :class:`GaussianFPEPS`'s
-    canonical $(\psi, L, R, U, D)$ Majorana basis with $\chi = 4$ so that
-    $Q_v G_{\mathrm{in}}^{\mathrm{U1}}(k_1, k_2) Q_v^{\mathsf{T}} = G_{\mathrm{in}}^{\mathrm{GP}}(k_1, k_2)$
-    identically while leaving the physical $2 \times 2$ block $A$ untouched.
+    The columns are $(\alpha^\dagger, \alpha)$ with the modes in the order
+    $(\psi, l_+, r_-, u_-, d_+, l_-, r_+, u_+, d_-)$. The two Majorana modes of $r_\pm$ and $u_\pm$ are exchanged, with
+    a sign for $u_\pm$, so that the bonds of the paper become those of `GaussianFPEPS`, whose legs $U$ and $D$ hold
+    $d_\pm$ and $u_\pm$.
     """
-    Q = np.zeros((18, 18), dtype=np.float64)
-    I2 = np.eye(2, dtype=np.float64)
-    sx = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
-    # Physical mode: 0 -> 0
-    Q[0:2, 0:2] = I2
-    # L = (l+=1, l-=5)
-    Q[2:4, 2:4] = I2
-    Q[4:6, 10:12] = I2
-    # R = (sx * r-=2, sx * r+=6)
-    Q[6:8, 4:6] = sx
-    Q[8:10, 12:14] = sx
-    # U_GP = (d+=4, d-=8)
-    Q[10:12, 8:10] = I2
-    Q[12:14, 16:18] = I2
-    # D_GP = (-sx * u-=3, -sx * u+=7)
-    Q[14:16, 6:8] = -sx
-    Q[16:18, 14:16] = -sx
-    return Q
-
-
-def _build_dirac_to_majorana_u9() -> np.ndarray:
-    r"""Unitary $18 \times 18$ transformation from App. A Dirac $(\alpha^\dagger, \alpha)$ to Kraus–Wahl Majorana $(c_1, c_2)$."""
-    U9 = np.zeros((18, 18), dtype=np.complex128)
-    for k in range(9):
-        U9[2 * k, k] = 1.0
-        U9[2 * k, 9 + k] = 1.0
-        U9[2 * k + 1, k] = -1.0j
-        U9[2 * k + 1, 9 + k] = 1.0j
-    return U9
-
-
-_Q_U1_TO_GP = _build_u1_to_gaussian_peps_basis()
-_U9_DIRAC_TO_MAJ = _build_dirac_to_majorana_u9()
+    keep, swap = np.eye(2), np.array([[0.0, 1.0], [1.0, 0.0]])
+    legs = [(0, keep), (1, keep), (5, keep), (2, swap), (6, swap), (4, keep), (8, keep), (3, -swap), (7, -swap)]
+    W = np.zeros((18, 18), dtype=complex)
+    for row, (mode, rotation) in enumerate(legs):
+        W[2 * row : 2 * row + 2, [mode, 9 + mode]] = rotation @ np.array([[1, 1], [-1j, 1j]])
+    return W
 
 
 def u1_t_matrix(t: Array | float, y: Array | complex, z: Array | complex) -> Array:
@@ -96,40 +68,28 @@ def u1_t_matrix(t: Array | float, y: Array | complex, z: Array | complex) -> Arr
     Rows correspond to negative modes $(\psi, l_+, r_-, u_-, d_+)$ on even vertices
     and columns to positive modes $(l_-, r_+, u_+, d_-)$, with $\eta_p = e^{i\pi/4}$.
     """
-    t_a = jnp.asarray(t)
-    y_a = jnp.asarray(y)
-    z_a = jnp.asarray(z)
-    rdtype = jnp.result_type(t_a.real, y_a.real, z_a.real, jnp.float64 if jax.config.jax_enable_x64 else jnp.float32)
-    cdtype = jnp.promote_types(rdtype, jnp.complex64)
-    t_c = t_a.astype(cdtype)
-    y_c = y_a.astype(cdtype)
-    z_c = z_a.astype(cdtype)
-    ep = jnp.exp(jnp.asarray(1.0j * math.pi / 4.0, dtype=cdtype))
-    zs = z_c / jnp.sqrt(jnp.asarray(2.0, dtype=rdtype))
-    zero = jnp.asarray(0.0, dtype=cdtype)
+    t, y, z = (jnp.asarray(value, dtype=complex) for value in (t, y, z))
+    eta = jnp.exp(0.25j * math.pi)
+    v = z / math.sqrt(2.0)
+    zero = jnp.zeros_like(t)
     return jnp.array(
         [
-            [t_c, (ep * ep) * t_c, ep * t_c, (ep * ep * ep) * t_c],
-            [zero, y_c, zs, zs],
-            [-y_c, zero, -zs, zs],
-            [-zs, zs, zero, y_c],
-            [-zs, -zs, -y_c, zero],
-        ],
-        dtype=cdtype,
+            [t, eta**2 * t, eta * t, eta**3 * t],
+            [zero, y, v, v],
+            [-y, zero, -v, v],
+            [-v, v, zero, y],
+            [-v, -v, -y, zero],
+        ]
     )
 
 
 def u1_matter_gfpeps(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    *,
-    reg: float = 1e-12,
+    t: Array | float, y: Array | complex, z: Array | complex, *, reg: float = 1e-12
 ) -> GaussianFPEPS:
-    r"""Build the globally $\mathrm{U}(1)$-invariant staggered-fermion GfPEPS as a Layer-1 :class:`GaussianFPEPS`.
+    r"""Build the globally $\mathrm{U}(1)$-invariant staggered-fermion GfPEPS (`n_phys=1, chi=4`).
 
-    Computes the exact pure fiducial covariance matrix $M(t, y, z) \in \mathbb{R}^{18\times 18}$
-    smoothly from $T(t, y, z)$ via the rational Dirac covariance identities of Appendix A,
+    The covariance matrix of the fiducial state $\exp(\sum_{ij} T_{ij} a_i^\dagger b_j^\dagger) |\Omega\rangle$ has the
+    blocks of `1507.08837` App. A,
 
     $$
     \mathcal{R}_{aa} = \frac{i}{2}(I_5 - T T^\dagger)(I_5 + T T^\dagger)^{-1},
@@ -139,36 +99,17 @@ def u1_matter_gfpeps(
     \mathcal{Q}_{ab} = -i (I_5 + T T^\dagger)^{-1} T,
     $$
 
-    transforms to Majorana operators, and applies the exact orthogonal basis map $Q$
-    aligning virtual bonds with :class:`~gaussianx.vqs.GaussianFPEPS` (`n_phys=1, chi=4, dim=2`).
+    where $a$ and $b$ are the negative and the positive modes of :func:`u1_t_matrix`. The Majorana modes of
+    `GaussianFPEPS` are linear in these Dirac operators, which gives the covariance matrix $M$ of the state.
     """
     T = u1_t_matrix(t, y, z)
-    cdtype = T.dtype
-    rdtype = T.real.dtype
-    I5 = jnp.eye(5, dtype=cdtype)
-    I4 = jnp.eye(4, dtype=cdtype)
-    TTd = T @ T.conj().T
-    TtTs = T.T @ T.conj()
-    inv5 = jnp.linalg.inv(I5 + TTd)
-    inv4 = jnp.linalg.inv(I4 + TtTs)
-    Raa = 0.5j * (I5 - TTd) @ inv5
-    Rbb = 0.5j * (I4 - TtTs) @ inv4
-    Qab = -1.0j * inv5 @ T
-    Z54 = jnp.zeros((5, 4), dtype=cdtype)
-    Z45 = jnp.zeros((4, 5), dtype=cdtype)
-    Z55 = jnp.zeros((5, 5), dtype=cdtype)
-    Z44 = jnp.zeros((4, 4), dtype=cdtype)
-    R = jnp.block([[Raa, Z54], [Z45, Rbb]])
-    Q_blk = jnp.block([[Z55, Qab], [-Qab.T, Z44]])
-    GD = jnp.block([[R.conj(), Q_blk.conj()], [Q_blk, R]])
-
-    U9 = jnp.asarray(_U9_DIRAC_TO_MAJ, dtype=cdtype)
-    M_ab = jnp.real(U9 @ GD @ U9.conj().T).astype(rdtype)
-    M_ab = 0.5 * (M_ab - M_ab.T)
-    Q_map = jnp.asarray(_Q_U1_TO_GP, dtype=rdtype)
-    M_gp = Q_map @ M_ab @ Q_map.T
-    M_gp = 0.5 * (M_gp - M_gp.T)
-    return GaussianFPEPS(M=M_gp, n_phys=1, chi=4, dim=2, pure=True, reg=reg)
+    # The pairing matrix of all nine modes gives both diagonal blocks and Q_ab at once.
+    pairing = jnp.zeros((9, 9), dtype=T.dtype).at[:5, 5:].set(T).at[5:, :5].set(-T.T)
+    inverse = jnp.linalg.inv(jnp.eye(9) + pairing @ pairing.conj().T)
+    R, Q = 1.0j * inverse - 0.5j * jnp.eye(9), -1.0j * inverse @ pairing
+    modes = _u1_majorana_modes()
+    M = (modes @ jnp.block([[R.conj(), Q.conj()], [Q, R]]) @ modes.conj().T).real
+    return GaussianFPEPS(0.5 * (M - M.T), n_phys=1, chi=4, reg=reg)
 
 
 def u1_bcs_amplitudes(
@@ -184,50 +125,35 @@ def u1_bcs_amplitudes(
     $\alpha(\Lambda\mathbf{k}) = \alpha(\mathbf{k})$ and $\beta(\Lambda\mathbf{k}) = -i\beta(\mathbf{k})$
     under $\Lambda(k_1, k_2) = (-k_2, k_1)$.
     """
-    kx_b, ky_b = jnp.broadcast_arrays(jnp.asarray(kx), jnp.asarray(ky))
-    rdtype = jnp.result_type(kx_b.real, ky_b.real, jnp.asarray(t).real, jnp.asarray(y).real, jnp.asarray(z).real)
-    cdtype = jnp.promote_types(rdtype, jnp.complex64)
-    t_a = jnp.asarray(t, dtype=rdtype)
-    y_c = jnp.asarray(y, dtype=cdtype)
-    z_c = jnp.asarray(z, dtype=cdtype)
-    kx_r = kx_b.astype(rdtype)
-    ky_r = ky_b.astype(rdtype)
+    y, z = jnp.asarray(y, dtype=complex), jnp.asarray(z, dtype=complex)
+    y2, y4, z2, z4 = y**2, y**4, z**2, z**4
 
-    y2, y4, y6 = y_c**2, y_c**4, y_c**6
-    z2, z4, z6, z8 = z_c**2, z_c**4, z_c**6, z_c**8
-
-    A0 = (1.0 + y4) ** 2 - 4.0 * y6 * z2 + 3.0 * (1.0 + 2.0 * y4) * z4 - 4.0 * y2 * z6 + z8
-    A1 = -2.0 * z2 * (1.0 + y4 + z4 - 2.0 * y2 * (1.0 + z2))
-    A2 = 4.0 * y4 * z2 - 2.0 * y2 * (z4 + 1.0) + z4 - 2.0 * y6
-    A3 = 0.5 * (z2 - 2.0 * y2) ** 2
-
-    B1 = (
-        (1.0 + z2) * (1.0 + z4 - 2.0 * y_c * z_c**3)
-        + y2 * (1.0 + 2.0 * z2 - z4)
-        + 2.0 * z_c * y_c**3 * (2.0 * z2 - 1.0)
-        - y4 * (z2 - 1.0)
-        + y_c**5 * (y_c - 2.0 * z_c)
-    )
-    B2 = y_c * (z_c - y_c) * (1.0 + y2 - z2) + 0.5j * z_c * (
-        -2.0 * y_c + 2.0 * y_c**3 + z_c - 3.0 * y2 * z_c + z_c**3
-    )
-    # Note: Statement 6 uses formal algebraic conjugate B2_minus (flipping the explicit +i/2 to -i/2)
-    # so the analytical continuation stays valid for complex y, z as well as real y, z.
-    B2_m = y_c * (z_c - y_c) * (1.0 + y2 - z2) - 0.5j * z_c * (
-        -2.0 * y_c + 2.0 * y_c**3 + z_c - 3.0 * y2 * z_c + z_c**3
-    )
-
+    A0 = (1 + y4) ** 2 - 4 * y**6 * z2 + 3 * (1 + 2 * y4) * z4 - 4 * y2 * z**6 + z**8
+    A1 = -2 * z2 * (1 + y4 + z4 - 2 * y2 * (1 + z2))
+    A2 = 4 * y4 * z2 - 2 * y2 * (z4 + 1) + z4 - 2 * y**6
+    A3 = 0.5 * (z2 - 2 * y2) ** 2
     alpha = (
         A0
-        + A1 * (jnp.cos(kx_r + ky_r) + jnp.cos(kx_r - ky_r))
-        + A2 * (jnp.cos(2.0 * kx_r) + jnp.cos(2.0 * ky_r))
-        + A3 * (jnp.cos(2.0 * kx_r + 2.0 * ky_r) + jnp.cos(2.0 * kx_r - 2.0 * ky_r))
+        + A1 * (jnp.cos(kx + ky) + jnp.cos(kx - ky))
+        + A2 * (jnp.cos(2 * kx) + jnp.cos(2 * ky))
+        + A3 * (jnp.cos(2 * kx + 2 * ky) + jnp.cos(2 * kx - 2 * ky))
     )
-    t2 = 2.0 * (t_a * t_a)
-    beta = (
-        t2 * B1 * (jnp.sin(kx_r) - 1.0j * jnp.sin(ky_r))
-        + t2 * B2 * (jnp.sin(kx_r + 2.0 * ky_r) - 1.0j * jnp.sin(ky_r - 2.0 * kx_r))
-        - t2 * B2_m * (jnp.sin(2.0 * ky_r - kx_r) + 1.0j * jnp.sin(ky_r + 2.0 * kx_r))
+
+    B1 = (
+        (1 + z2) * (1 + z4 - 2 * y * z**3)
+        + y2 * (1 + 2 * z2 - z4)
+        + 2 * z * y**3 * (2 * z2 - 1)
+        - y4 * (z2 - 1)
+        + y**5 * (y - 2 * z)
+    )
+    # The coefficients even + odd and even - odd differ in the sign of the explicit i. A complex conjugate
+    # in place of the second one would be wrong for complex y and z.
+    even = y * (z - y) * (1 + y2 - z2)
+    odd = 0.5j * z * (-2 * y + 2 * y**3 + z - 3 * y2 * z + z**3)
+    beta = 2 * t**2 * (
+        B1 * (jnp.sin(kx) - 1j * jnp.sin(ky))
+        + (even + odd) * (jnp.sin(kx + 2 * ky) - 1j * jnp.sin(ky - 2 * kx))
+        - (even - odd) * (jnp.sin(2 * ky - kx) + 1j * jnp.sin(ky + 2 * kx))
     )
     return alpha, beta
 
@@ -239,103 +165,36 @@ def u1_parent_dispersion(
     kx: Array | float,
     ky: Array | float,
 ) -> tuple[Array, Array, Array, Array]:
-    r"""Return $(E(\mathbf{k}), R_0(\mathbf{k}), P_0(\mathbf{k}), I_0(\mathbf{k}))$ of the local BdG parent Hamiltonian (`1507.08837` Sec. 3.2)."""
+    r"""Return $(E, R_0, P_0, I_0)(\mathbf{k})$ of the local BdG parent Hamiltonian (`1507.08837` Sec. 3.2)."""
     alpha, beta = u1_bcs_amplitudes(t, y, z, kx, ky)
-    a2 = jnp.abs(alpha) ** 2
-    b2 = jnp.abs(beta) ** 2
-    E_k = a2 + b2
-    R0 = a2 - b2
-    Delta0 = 2.0 * jnp.conj(alpha) * beta
-    P0 = jnp.real(Delta0)
-    I0 = -jnp.imag(Delta0)
-    return E_k, R0, P0, I0
+    a2, b2 = alpha.real**2 + alpha.imag**2, beta.real**2 + beta.imag**2
+    pair = 2.0 * alpha.conj() * beta
+    return a2 + b2, a2 - b2, pair.real, -pair.imag
 
 
-def u1_bloch_components(
-    state: GaussianFPEPS,
-    kx: Array | float,
-    ky: Array | float,
-    *,
-    reg: float | None = None,
-) -> tuple[Array, Array, Array]:
-    r"""Extract $(R(\mathbf{k}), P(\mathbf{k}), I(\mathbf{k}))$ directly from `state.bloch_covariance(kx, ky)`.
+def u1_bloch_components(state: GaussianFPEPS, kx: Array | float, ky: Array | float) -> tuple[Array, Array, Array]:
+    r"""Extract $(R(\mathbf{k}), P(\mathbf{k}), I(\mathbf{k}))$ from `state.bloch_covariance(kx, ky)`.
 
     Follows Eq. (33) of `1507.08837`:
     $G_{\mathrm{out}}(\mathbf{k}) = \bigl(\begin{smallmatrix} i P & R + i I \\ -R + i I & -i P \end{smallmatrix}\bigr)$.
     """
-    G_k = state.bloch_covariance(kx, ky, reg=reg)
-    P_k = jnp.imag(G_k[..., 0, 0])
-    R_k = jnp.real(G_k[..., 0, 1])
-    I_k = jnp.imag(G_k[..., 0, 1])
-    return R_k, P_k, I_k
+    G_k = state.bloch_covariance(kx, ky)
+    return G_k[..., 0, 1].real, G_k[..., 0, 0].imag, G_k[..., 0, 1].imag
 
 
-def u1_realspace_correlators(
-    state: GaussianFPEPS,
-    Lx: int,
-    Ly: int | None = None,
-    *,
-    bc: str = "PBC",
-    reg: float | None = None,
-) -> tuple[Array, Array]:
-    r"""Compute real-space matter correlators $(\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}} \rangle, \langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}}^\dagger \rangle)$ via :meth:`GaussianFPEPS.realspace_correlations`.
+def u1_realspace_correlators(state: GaussianFPEPS, *lengths: int, bc="PBC") -> tuple[Array, Array]:
+    r"""Matter correlators $\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}} \rangle$ and
+    $\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}}^\dagger \rangle$ on a torus.
 
-    Uses Eqs. (40)–(41) of `1507.08837`:
-    $\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}} \rangle = \frac{1}{2}(\delta_{\mathbf{x},\mathbf{0}} - \hat{R}(\mathbf{x}))$
-    and $\langle \psi_{\mathbf{x}}^\dagger \psi_{\mathbf{0}}^\dagger \rangle = -\frac{1}{2}\hat{\Delta}(\mathbf{x}) = -\frac{1}{2}(\hat{P}(\mathbf{x}) - i\hat{I}(\mathbf{x}))$,
-    where $\hat{R}, \hat{P}, \hat{I}$ are obtained from the inverse 2D FFT of $G_{\mathrm{out}}(\mathbf{k})$.
+    With the Fourier transforms $\hat{R}, \hat{P}, \hat{I}$ of :func:`u1_bloch_components` they are
+    $\frac{1}{2}(\delta_{\mathbf{x},\mathbf{0}} - \hat{R}(\mathbf{x}))$ and
+    $-\frac{1}{2}(\hat{P}(\mathbf{x}) - i\hat{I}(\mathbf{x}))$ (`1507.08837` Eqs. 40 and 41).
     """
-    ly = int(Lx if Ly is None else Ly)
-    Gamma_r, _ = state.realspace_correlations(int(Lx), ly, bc_x=bc, bc_y=bc, reg=reg)
-    # With psi^dag = (c_1 + i c_2)/2 and Gamma_ab(x) = i <c_{0,a} c_{x,b}> for x != 0.
-    g11 = Gamma_r[..., 0, 0]
-    g12 = Gamma_r[..., 0, 1]
-    g21 = Gamma_r[..., 1, 0]
-    g22 = Gamma_r[..., 1, 1]
-    R_hat = 0.5 * (g12 - g21)
-    delta0 = jnp.zeros_like(R_hat).at[0, 0].set(1.0)
-    corr_normal = 0.5 * (delta0 - R_hat)
-    corr_pair = 0.25 * ((g12 + g21) - 1.0j * (g11 - g22))
-    return corr_normal, corr_pair
-
-
-def u1_chern_number_bcs(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    *,
-    n_grid: int = 64,
-    bc: str = "APBC",
-) -> Array:
-    r"""Gauge-invariant Fukui–Hatsugai–Suzuki Chern number of the BdG parent Hamiltonian (`1507.08837` Fig. 5).
-
-    Evaluates the Chern number of the occupied band of
-    $\mathcal{H}(\mathbf{k}) = R_0(\mathbf{k})\sigma_z + I_0(\mathbf{k})\sigma_y + P_0(\mathbf{k})\sigma_x$
-    (matching the signed convention in Fig. 5 of `1507.08837`: $0$ in gapped phases and on
-    lines A and points E, $-2$ on lines B and points D, and $+2$ on hyperbola C).
-    Uses an anti-periodic (`bc="APBC"`) shifted Brillouin-zone grid by default so band-touching
-    points at $(0, 0), (\pi, \pi), (0, \pi), (\pi, 0)$ never fall on a grid vertex.
-    """
-    n = int(n_grid)
-    shift = 0.5 if bc == "APBC" else 0.0
-    k1 = 2.0 * jnp.pi * (jnp.arange(n, dtype=jnp.float64) + shift) / n
-    kx, ky = jnp.meshgrid(k1, k1, indexing="ij")
-    E_k, R0, P0, I0 = u1_parent_dispersion(t, y, z, kx, ky)
-    safe_E = jnp.where(E_k > 0.0, E_k, 1.0)
-    # Build anti-Hermitian G_out = [[i P, R + i I], [-R + i I, -i P]] so -i G_out = P sz + I sx - R sy
-    # has the same normalized Bloch vector orientation up to a rigid SO(3) rotation.
-    P = P0 / safe_E
-    R = R0 / safe_E
-    I_k = I0 / safe_E
-    G_grid = jnp.stack(
-        [
-            jnp.stack([1.0j * P, R + 1.0j * I_k], axis=-1),
-            jnp.stack([-R + 1.0j * I_k, -1.0j * P], axis=-1),
-        ],
-        axis=-2,
-    )
-    # fhs_chern_number directly returns the exact signed Chern number of Fig. 5 (B, D: -2; C: +2; A, E: 0).
-    return fhs_chern_number(G_grid, particle_conserving=False)
+    Gamma = state.realspace_correlations(*lengths, bc=bc)
+    # With psi^dag = (c_1 + i c_2)/2 and Gamma_ab(x) = i <c_{x,a} c_{0,b}> for x != 0.
+    g11, g12, g21, g22 = Gamma[..., 0, 0], Gamma[..., 0, 1], Gamma[..., 1, 0], Gamma[..., 1, 1]
+    normal = (-0.25 * (g12 - g21)).at[0, 0].add(0.5)
+    return normal, 0.25 * ((g12 + g21) - 1.0j * (g11 - g22))
 
 
 # ---------------------------------------------------------------------------
@@ -971,7 +830,6 @@ __all__ = [
     "thooft_loop_expectation",
     "u1_bcs_amplitudes",
     "u1_bloch_components",
-    "u1_chern_number_bcs",
     "u1_matter_gfpeps",
     "u1_parent_dispersion",
     "u1_realspace_correlators",

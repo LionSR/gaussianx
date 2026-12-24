@@ -59,7 +59,7 @@ def test_u1_magic_point_closed_form_and_realspace_correlators():
         )
 
         state = gpeps.u1_matter_gfpeps(t, 1.0, math.sqrt(2.0), reg=1e-15)
-        corr_n, corr_p = gpeps.u1_realspace_correlators(state, N, N, bc="PBC")
+        corr_n, corr_p = gpeps.u1_realspace_correlators(state, N, N)
         # Eqs. (65)-(66) evaluated from the closed form on the same momentum grid
         E_k, R0, P0, I0 = gpeps.u1_parent_dispersion(t, 1.0, math.sqrt(2.0), kx, ky)
         R_hat = jnp.fft.ifft2(R0 / E_k).real
@@ -101,7 +101,7 @@ def test_u1_gapless_phase_boundaries_and_chern_numbers():
                     assert float(jnp.max(jnp.abs(e))) < 1e-13, f"{name} should close at {where}"
                 else:
                     assert float(jnp.min(e)) > 1e-3, f"{name} should be gapped at {where}"
-            chern = float(gpeps.u1_chern_number_bcs(t, y, z, n_grid=48, bc="APBC"))
+            chern = float(gpeps.u1_matter_gfpeps(t, y, z).chern_number(48))
             assert abs(chern - expected_c) < 1e-6, f"{name}: got C={chern}, expected {expected_c}"
 
 

@@ -229,7 +229,7 @@ Lagrangian and McLachlan projections agree on Kähler manifolds, but they can pr
 
 </details>
 
-Near a stationary state, `observable.tangent.linearize` computes normal-mode frequencies and `observable.low_rank` computes linear response functions.
+Near a stationary state, `observable.tangent.linearize` computes normal-mode frequencies and `observable.low_rank` computes linear response functions. `observable.resolvent` gives the exact decay of a discrete level into a bath with bands and gaps.
 
 ## Accuracy checks
 

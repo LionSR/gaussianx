@@ -165,7 +165,7 @@ def stage_matter(**_) -> dict[str, np.ndarray]:
     data["fig5_label"] = np.array([s[0] for s in samples])
     data["fig5_y"] = np.array([s[1] for s in samples])
     data["fig5_z"] = np.array([s[2] for s in samples])
-    data["fig5_chern"] = np.array([float(gpeps.u1_chern_number_bcs(1.0, y, z, n_grid=64)) for _, y, z in samples])
+    data["fig5_chern"] = np.array([float(gpeps.u1_matter_gfpeps(1.0, y, z).chern_number(64)) for _, y, z in samples])
 
     magic = gpeps.u1_matter_gfpeps(0.6324, 1.0, math.sqrt(2.0))
     normal, pair = gpeps.u1_realspace_correlators(magic, 50, 50)

@@ -1,7 +1,7 @@
 r"""Cylinder boundary algebra of a GfPEPS (`1405.0447`).
 
-Holds the single-column boundary covariance, the concatenation of two columns,
-the symmetrized boundary covariance, and the boundary Hamiltonian spectrum.
+Holds the boundary covariance of a cylinder of any length, the symmetrized boundary
+covariance, and the boundary Hamiltonian.
 """
 
 from __future__ import annotations
@@ -9,7 +9,8 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
-from .bloch import _regularized_schur
+from ...geometry.tangent import safe_svd, symmetric_function
+from .bloch import _regularized_schur, virtual_bond_covariance_k
 
 
 def boundary_column_cm(D: Array, ky: Array | float, *, reg: float = 1e-12) -> Array:
@@ -20,111 +21,63 @@ def boundary_column_cm(D: Array, ky: Array | float, *, reg: float = 1e-12) -> Ar
     $\hat D_1(k_y) = H + K (V + \hat\omega(k_y)^{-1})^{-1} K^{\mathsf{T}}$ with
     $\hat\omega(k_y)^{-1} = -\hat\omega(k_y)$.
     """
-    D_arr = jnp.asarray(D)
-    ky_arr = jnp.asarray(ky)
-    cdtype = jnp.promote_types(jnp.result_type(D_arr, ky_arr), jnp.complex64)
-    chi = D_arr.shape[-1] // 4
-    H = D_arr[: 2 * chi, : 2 * chi].astype(cdtype)
-    K = D_arr[: 2 * chi, 2 * chi :].astype(cdtype)
-    V = D_arr[2 * chi :, 2 * chi :].astype(cdtype)
-
-    ey = jnp.exp(1.0j * ky_arr.astype(cdtype))
-    batch_shape = ky_arr.shape
-    I_c = jnp.eye(chi, dtype=cdtype)
-    Z0 = jnp.zeros(batch_shape + (chi, chi), dtype=cdtype)
-    w_inv = jnp.concatenate(
-        [
-            jnp.concatenate([Z0, -ey[..., None, None] * I_c], axis=-1),
-            jnp.concatenate([ey.conj()[..., None, None] * I_c, Z0], axis=-1),
-        ],
-        axis=-2,
-    )
-    return _regularized_schur(H, K, V + w_inv, reg)
+    n = D.shape[-1] // 2
+    return _regularized_schur(D[:n, :n], D[:n, n:], D[n:, n:] - virtual_bond_covariance_k(ky, chi=n // 2), reg)
 
 
 def concat_boundary_columns(D_a: Array, D_b: Array, *, reg: float = 1e-12) -> Array:
     r"""Concatenate two virtual cylinder blocks $\hat D_a$ and $\hat D_b$ (`1405.0447` Eq. 39)."""
     chi = D_a.shape[-1] // 2
-    batch_shape = D_a.shape[:-2]
-    cdtype = jnp.result_type(D_a, D_b)
-    Ra = D_a[..., :chi, :chi]
-    Sa = D_a[..., :chi, chi:]
-    Ta = D_a[..., chi:, chi:]
-    Rb = D_b[..., :chi, :chi]
-    Sb = D_b[..., :chi, chi:]
-    Tb = D_b[..., chi:, chi:]
+    one = jnp.broadcast_to(jnp.eye(chi, dtype=D_a.dtype), D_a.shape[:-2] + (chi, chi))
+    zero = jnp.zeros_like(one)
+    outer = jnp.block([[D_a[..., :chi, :chi], zero], [zero, D_b[..., chi:, chi:]]])
+    coupling = jnp.block([[-D_a[..., :chi, chi:], zero], [zero, D_b[..., :chi, chi:].conj().mT]])
+    middle = jnp.block([[D_a[..., chi:, chi:], one], [-one, D_b[..., :chi, :chi]]])
+    return _regularized_schur(outer, coupling, middle, reg)
 
-    I_c = jnp.broadcast_to(jnp.eye(chi, dtype=cdtype), batch_shape + (chi, chi))
-    Z0 = jnp.zeros(batch_shape + (chi, chi), dtype=cdtype)
-    M_mid = jnp.concatenate(
-        [
-            jnp.concatenate([Ta, I_c], axis=-1),
-            jnp.concatenate([-I_c, Rb], axis=-1),
-        ],
-        axis=-2,
-    )
-    left = jnp.concatenate(
-        [
-            jnp.concatenate([-Sa, Z0], axis=-1),
-            jnp.concatenate([Z0, Sb.conj().mT], axis=-1),
-        ],
-        axis=-2,
-    )
-    base = jnp.concatenate(
-        [
-            jnp.concatenate([Ra, Z0], axis=-1),
-            jnp.concatenate([Z0, Tb], axis=-1),
-        ],
-        axis=-2,
-    )
-    return _regularized_schur(base, left, M_mid, reg)
+
+def cylinder_boundary_cm(D: Array, ky: Array | float, n_cols: int, *, reg: float = 1e-12) -> Array:
+    r"""Virtual boundary covariance $\hat D_N(k_y)$ of $N$ = `n_cols` columns in $O(\log N)$ concatenations."""
+    if n_cols < 1:
+        raise ValueError(f"A cylinder needs at least one column, got {n_cols}.")
+    power = boundary_column_cm(D, ky, reg=reg)
+    total = None
+    while True:
+        if n_cols & 1:
+            total = power if total is None else concat_boundary_columns(total, power, reg=reg)
+        n_cols >>= 1
+        if not n_cols:
+            return total
+        power = concat_boundary_columns(power, power, reg=reg)
 
 
 def symmetrized_boundary_cm(D_N: Array, *, reg: float = 1e-12) -> Array:
-    r"""Compute the symmetrized boundary covariance $\hat\Sigma_N$ from $\hat D_N$ (`1405.0447` Eq. 35).
+    r"""Symmetrized boundary covariance $\hat\Sigma_N$ of $G = \hat D_N$ (`1405.0447` Eq. 35),
 
-    Uses $(G + \bar G^{-1})^{-1} = \bar G (G \bar G + I)^{-1}$ so $\bar G$ never needs
-    to be inverted even at singular/decoupled momenta.
+    $$
+    \hat\Sigma_N = \sqrt{1 + G^2}\,(G + \bar G^{-1})^{-1} \sqrt{1 + G^2} - G,
+    \qquad (G + \bar G^{-1})^{-1} = \bar G\,(G \bar G + 1)^{-1},
+    $$
+
+    where $\bar G$ is $G$ with the two edges exchanged. The second form exists for singular $\bar G$, at
+    decoupled edges. $G \bar G + 1$ is singular if an edge mode is pure in both. Its singular values $s$ are
+    inverted as $s / (s^2 + \mathrm{reg}^2)$, which leaves out a zero and makes such a mode pure in $\hat\Sigma_N$.
     """
-    chi = D_N.shape[-1] // 2
-    batch_shape = D_N.shape[:-2]
-    cdtype = D_N.dtype
-    I_c = jnp.eye(chi, dtype=cdtype)
-    Z0 = jnp.zeros((chi, chi), dtype=cdtype)
-    P = jnp.concatenate(
-        [jnp.concatenate([Z0, I_c], axis=-1), jnp.concatenate([I_c, Z0], axis=-1)],
-        axis=-2,
-    )
-    G = 0.5 * (D_N - D_N.conj().mT)
-    Gb = jnp.einsum("ij,...jk,kl->...il", P, G, P)
-
-    # I + G^2 = I - (i G)^2 >= 0 on physical CMs; clamp roundoff undershoots cleanly.
-    H_G = 1.0j * G
-    H_G = 0.5 * (H_G + H_G.conj().mT)
-    evals, evecs = jnp.linalg.eigh(H_G)
-    sq_vals = jnp.sqrt(jnp.maximum(0.0, 1.0 - evals * evals))
-    sq = (evecs * sq_vals[..., None, :]) @ evecs.conj().mT
-
-    I_2c = jnp.broadcast_to(jnp.eye(2 * chi, dtype=cdtype), batch_shape + (2 * chi, 2 * chi))
-    A_sys = G @ Gb + I_2c
-    if reg > 0.0:
-        eps_sq = jnp.asarray(reg * reg, dtype=G.real.dtype)
-        Ah = A_sys.conj().mT
-        mid = Gb @ jnp.linalg.solve(Ah @ A_sys + eps_sq * I_2c, Ah @ sq)
-    else:
-        mid = Gb @ jnp.linalg.solve(A_sys, sq)
-    Sig = -G + sq @ mid
-    return 0.5 * (Sig - Sig.conj().mT)
+    exchanged = jnp.roll(D_N, D_N.shape[-1] // 2, axis=(-2, -1))
+    # 1 + G^2 = 1 - (i G)^2 >= 0 on physical covariances. Clamp roundoff below zero.
+    root = symmetric_function(lambda e: jnp.sqrt(jnp.maximum(0.0, 1.0 - e * e)), 1.0j * D_N)[1]
+    U, s, Vh = safe_svd(D_N @ exchanged + jnp.eye(D_N.shape[-1]))
+    inverse = (Vh.conj().mT * (s / (s * s + reg**2))[..., None, :]) @ U.conj().mT
+    Sigma = root @ exchanged @ inverse @ root - D_N
+    return 0.5 * (Sigma - Sigma.conj().mT)
 
 
-def boundary_hamiltonian_spectrum(Sigma_block: Array, *, clip: float = 1.0 - 1e-12) -> Array:
-    r"""Single-particle entanglement/boundary Hamiltonian spectrum $\mathrm{spec}(-i \hat H^{\mathrm{b}})$ (`1405.0447` Eq. A18).
+def boundary_hamiltonian(Sigma_block: Array) -> tuple[Array, Array]:
+    r"""Eigenvalues and matrix of the entanglement Hamiltonian of a boundary covariance block (`1405.0447` Eq. A18).
 
-    For an anti-Hermitian boundary covariance block $\hat\Sigma$, returns the real
-    eigenvalues of $-i \hat H^{\mathrm{b}} = -2i \arctan(\hat\Sigma) = \ln((I - i\hat\Sigma)(I + i\hat\Sigma)^{-1})$.
+    The matrix $-i \hat H^{\mathrm{b}} = -2i \arctan(\hat\Sigma) = 2\,\mathrm{artanh}(-i \hat\Sigma)$ is Hermitian.
+    Eigenvalues of $-i\hat\Sigma$ within $10^{-12}$ of $\pm 1$ are cut off there.
     """
-    H_sig = -1.0j * Sigma_block
-    H_sig = 0.5 * (H_sig + H_sig.conj().mT)
-    ev = jnp.linalg.eigvalsh(H_sig)
-    ev_c = jnp.clip(ev, -clip, clip)
-    return jnp.log((1.0 + ev_c) / (1.0 - ev_c))
+    edge = 1.0 - 1e-12
+    bands, H = symmetric_function(lambda e: 2.0 * jnp.arctanh(jnp.clip(e, -edge, edge)), -1.0j * Sigma_block)
+    return 2.0 * jnp.arctanh(jnp.clip(bands, -edge, edge)), H

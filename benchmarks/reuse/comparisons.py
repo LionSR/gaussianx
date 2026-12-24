@@ -30,8 +30,8 @@ Consolidates all four required verification comparisons in one reproducible scri
      matches analytic 2/(1 - z²) across complex frequencies z = ω + iη
   4. Bose-polaron vacuum agreement:
      4-mode recoil Hamiltonian comparing `tangent.linearize` on `BosonGaussian`
-     vacuum against `truncated_boson_012_hamiltonian` on all 14 excitation
-     frequencies and 1-boson / 2-boson spectral weights
+     vacuum against the diagonalization with at most two bosons on all 14
+     excitation frequencies and 1-boson / 2-boson spectral weights
 """
 
 from pathlib import Path

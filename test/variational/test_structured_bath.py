@@ -6,183 +6,108 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import scipy.special
 
-from gaussianx import fock, lattice, operator, quadrature
+from gaussianx import fock, lattice, operator
 from gaussianx.models import structured_bath as sb
+from gaussianx.observable import resolvent
 
 
-def test_self_energy_symmetries_and_bz_agreement():
-    """1D and 2D analytic self-energies match direct Brillouin-zone sums to < 1e-10 and obey symmetries."""
+def test_greens_functions_match_brillouin_zone_sums():
+    """Every continuation is the momentum sum above the real axis, and that through a gap also below it."""
     with jax.enable_x64():
         J = 1.3
-        g = 0.7
-
-        # 1D BZ comparison (N = 2048)
-        k1 = 2.0 * jnp.pi * jnp.arange(2048) / 2048
-        w1 = lattice.dispersion_cubic((2048,), J=J)
-        for r1 in (0, 1, 2, 4):
-            for z in (-3.2 + 0.05j, -0.8 + 0.15j, 1.1 + 0.2j, 3.5 + 0.02j):
-                bz = (g**2) * jnp.mean(jnp.exp(1.0j * k1 * r1) / (z - w1))
-                an = sb.bath_self_energy_1d(z, g, J=J, r=r1, sheet=1)
-                np.testing.assert_allclose(an, bz, rtol=1e-12, atol=1e-12)
-                # Derivative check
-                h = 1e-7j
-                fd = (
-                    sb.bath_self_energy_1d(z + h, g, J=J, r=r1, sheet=1)
-                    - sb.bath_self_energy_1d(z - h, g, J=J, r=r1, sheet=1)
-                ) / (2.0 * h)
-                np.testing.assert_allclose(
-                    sb.bath_dself_energy_1d(z, g, J=J, r=r1, sheet=1), fd, rtol=1e-8, atol=1e-8
-                )
-
-        # 2D BZ comparison (N = 256)
-        k2 = jnp.linspace(-jnp.pi, jnp.pi, 256, endpoint=False)
-        kx, ky = jnp.meshgrid(k2, k2, indexing="ij")
-        w2 = sb.bath_dispersion_2d(kx, ky, J=J)
-        for r2 in ((0, 0), (1, 0), (0, 1), (1, 1), (3, 3), (2, 1)):
-            for z in (-6.0 + 0.05j, -2.5 + 0.3j, 1.4 + 0.25j, 6.2 + 0.03j):
-                bz = (g**2) * jnp.mean(jnp.exp(1.0j * (kx * r2[0] + ky * r2[1])) / (z - w2))
-                an = sb.bath_self_energy_2d(z, g, J=J, r=r2, sheet=1)
-                np.testing.assert_allclose(an, bz, rtol=1e-10, atol=1e-10)
-
-        # Particle-hole and Schwarz reflection symmetries: Sigma(-z) = -Sigma(z), Sigma(z*) = Sigma(z)*
-        z_test = 1.7 + 0.4j
-        s_pos = sb.bath_self_energy_2d(z_test, g, J=J)
-        s_neg = sb.bath_self_energy_2d(-z_test, g, J=J)
-        s_conj = sb.bath_self_energy_2d(jnp.conj(z_test), g, J=J)
-        np.testing.assert_allclose(s_neg, -s_pos, rtol=1e-14, atol=1e-14)
-        np.testing.assert_allclose(s_conj, jnp.conj(s_pos), rtol=1e-14, atol=1e-14)
-
-        # Retarded real-axis limits: band edge DOS = 1/(4 pi J) and Van Hove log divergence at E -> 0+
-        np.testing.assert_allclose(
-            sb.bath_dos_2d(4.0 * J - 1e-10, J=J), 1.0 / (4.0 * jnp.pi * J), rtol=1e-6
-        )
-        for E_small in (1e-4 * J, 1e-6 * J):
-            se_ret = sb.bath_self_energy_2d_retarded(E_small, g, J=J)
-            # Note: PRL 1705.06673 Eq. (3) prints -(2i/pi) log(|E|/(16J)), which has a sign typo
-            # since log(|E|/(16J)) < 0 for |E| << 16J; the physical retarded limit has Im < 0:
-            asymp = (g**2 / (4.0 * J)) * (1.0 - (2.0j / jnp.pi) * jnp.log((16.0 * J) / E_small))
-            np.testing.assert_allclose(se_ret, asymp, rtol=1e-4)
-
-        # Exact retarded vs z = E + i*1e-12 for (0,0), (1,0), (1,1)
-        for r2 in ((0, 0), (1, 0), (1, 1)):
-            for E_val in (-5.5 * J, -2.1 * J, 1.3 * J, 5.5 * J):
-                ret = sb.bath_self_energy_2d_retarded(E_val, g, J=J, r=r2)
-                lim = sb.bath_self_energy_2d(E_val + 1e-12j, g, J=J, r=r2, sheet=1)
-                np.testing.assert_allclose(ret, lim, rtol=1e-8, atol=1e-8)
-
-        # Analytic continuation continuity across (-4J, 0) -> sheet II and (0, 4J) -> sheet III
-        for r2 in ((0, 0), (1, 0), (1, 1), (3, 3)):
-            for E_val, sh in ((-2.0 * J, 2), (2.0 * J, 3)):
-                above = sb.bath_self_energy_2d(E_val + 1e-8j, g, J=J, r=r2, sheet=1)
-                below = sb.bath_self_energy_2d(E_val - 1e-8j, g, J=J, r=r2, sheet=sh)
-                np.testing.assert_allclose(above, below, rtol=1e-6, atol=1e-6)
+        q = 2 * np.pi * np.arange(256) / 256
+        chain = -2 * J * np.cos(q)
+        square = np.add.outer(chain, chain)
+        cases = [(sb.ChainBath(J), chain, 1.0), (sb.SquareBath(J), square, 1.0)]
+        for parity in (1, -1):
+            cases += [(sb.ChainBath(J, r, parity), chain, 1 + parity * np.cos(r * q)) for r in (1, -4)]
+            cases += [(sb.SquareBath(J, None, parity), square, 1 + parity * np.cos(q))]
+            cases += [
+                (sb.SquareBath(J, n, parity), square, 1 + parity * np.cos(n * np.add.outer(q, q))) for n in (0, 1, -3)
+            ]
+        z = J * np.array([-4.6 + 0.2j, -1.9 + 0.3j, 1.1 + 0.25j, 5.0 + 0.1j])
+        for bath, energies, weight in cases:
+            exact = np.array([(weight / (x - energies)).mean() for x in z])
+            for interval in range(len(bath.edges) + 1):
+                np.testing.assert_allclose(bath.green(z, interval), exact, rtol=1e-11)
+                if interval not in bath.bands:
+                    np.testing.assert_allclose(bath.green(z.conj(), interval), exact.conj(), rtol=1e-11)
 
 
-def test_bound_states_normalization_and_fractional_decay():
-    """Bound states satisfy E_BS = Delta + Sigma(E_BS), exact unit norm < 1e-12, and fractional decay."""
+def test_density_of_states_at_the_edges_and_the_centre_of_the_square_band():
+    """The step 1/(4 pi J) at the band edges and the logarithm at the centre.
+
+    Eq. (3) of 1705.06673 prints the logarithm with the opposite sign, which would give a negative decay rate.
+    """
     with jax.enable_x64():
-        J = 1.0
-        g = 0.5
-        Delta = -4.2
+        J = 1.3
+        edge = resolvent.retarded(sb.SquareBath(J), 4 * J * (1 - 1e-10))
+        np.testing.assert_allclose(-edge.imag / np.pi, 1 / (4 * np.pi * J), rtol=1e-6)
+        E = J * np.array([1e-4, 1e-6])
+        centre = (1 - 2j / np.pi * np.log(16 * J / E)) / (4 * J)
+        np.testing.assert_allclose(resolvent.retarded(sb.SquareBath(J), E), centre, rtol=1e-4)
 
-        lbs, ubs = sb.find_bound_states_2d(Delta, g, J=J, L=64)
-        assert bool(lbs.exists) and bool(ubs.exists)
-        assert float(lbs.energy) < -4.0 * J
-        assert float(ubs.gap) > 0.0
-        assert bool(jnp.all(jnp.isfinite(ubs.bath_profile)))
 
-        # Symmetric strong-coupling check where both LBS and UBS have macroscopic gaps (xi_BS << L)
-        lbs_sym, ubs_sym = sb.find_bound_states_2d(0.0, 3.5, J=J, L=64)
-        assert float(lbs_sym.energy) < -4.0 * J and float(ubs_sym.energy) > 4.0 * J
-        np.testing.assert_allclose(lbs_sym.energy, -ubs_sym.energy, rtol=1e-12)
-        np.testing.assert_allclose(
-            ubs_sym.residue + jnp.sum(jnp.abs(ubs_sym.bath_profile) ** 2), 1.0, atol=1e-12
-        )
+def test_bound_states_in_the_square_lattice():
+    """Pole equation and normalization as momentum sums, and the gap close to the band edge."""
+    with jax.enable_x64():
+        q = 2 * np.pi * np.arange(64) / 64
+        band = -2 * np.add.outer(np.cos(q), np.cos(q))
+        g = 3.5
+        energies, residues = resolvent.bound_states(sb.SquareBath(), 0.0, g)
+        assert energies[0] < -4 and energies[1] > 4
+        for energy, residue in zip(energies, residues, strict=True):
+            np.testing.assert_allclose(energy, g**2 * (1 / (energy - band)).mean(), rtol=1e-12)
+            np.testing.assert_allclose(1 / residue, 1 + g**2 * (1 / (energy - band) ** 2).mean(), rtol=1e-12)
 
-        # Exact eigenvalue equation E_BS = Delta + Sigma_e(E_BS)
-        sig_l = jnp.real(sb.bath_self_energy_2d(lbs.energy + 0.0j, g, J=J, sheet=1))
-        np.testing.assert_allclose(lbs.energy, Delta + sig_l, rtol=1e-12, atol=1e-12)
-
-        # Lambert-W approximation of the lower bound-state gap, Eq. (37) of 1705.06677v3
-        lbs_w, _ = sb.find_bound_states_2d(-3.0, 1.0, J=J)
-        x_w = 128.0 * jnp.pi * jnp.exp(-4.0 * jnp.pi * (-3.0 + 4.0))
-        np.testing.assert_allclose(lbs_w.gap, sb.lambert_w0(x_w) / (4.0 * jnp.pi), rtol=1e-3)
-
-        # Exact normalization Z_BS + sum_n |psi_n|^2 = 1 to < 1e-12
-        bath_weight = jnp.sum(jnp.abs(lbs.bath_profile) ** 2)
-        np.testing.assert_allclose(lbs.residue + bath_weight, 1.0, rtol=1e-12, atol=1e-12)
-
-        # Verify asymptotic fractional decay |C_e(t -> inf)|^2 -> |Z_BS|^2 (Delta = -4.0J, g = 0.5J)
-        lbs_edge, _ = sb.find_bound_states_2d(-4.0, g, J=J)
-        t_long = jnp.array([0.0, 50.0, 200.0, 800.0, 2000.0])
-        c_exact = sb.evolve_single_emitter_2d_exact(-4.0, g, t_long, J=J)
-        np.testing.assert_allclose(jnp.abs(c_exact[0]) ** 2, 1.0, atol=1e-7)
-        np.testing.assert_allclose(
-            jnp.abs(c_exact[-1]) ** 2, float(lbs_edge.residue) ** 2, rtol=2e-3
-        )
+        # Eq. (37) of 1705.06677v3 for Delta = -3 and g = 1
+        energies, _ = resolvent.bound_states(sb.SquareBath(), -3.0, 1.0)
+        gap = scipy.special.lambertw(128 * np.pi * np.exp(-4 * np.pi)).real / (4 * np.pi)
+        np.testing.assert_allclose(-4 - energies[0], gap, rtol=1e-3)
 
 
 @pytest.mark.slow
-def test_resolvent_contour_sum_rules_1d_and_2d():
-    """Bromwich contour decompositions satisfy sum_rule_total == 1 at t = 0 across 1D and 2D regimes."""
+def test_contour_sum_rule():
+    """Poles and cuts add up to C(0) = 1, also where an unstable pole comes within 0.03 J of a cut."""
     with jax.enable_x64():
-        # 1D single and two-emitter
-        for r1, par in ((0, None), (1, 1), (1, -1), (2, 1), (2, -1)):
-            for Delta in (-3.0, -1.5, 0.0, 1.5, 3.0):
-                dec = sb.decompose_resolvent_1d(Delta, 0.4, J=1.0, r=r1, parity=par)
-                np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-6)
+        near_1d, near_2d = [-2.5, -2.3, -2.1, 2.4], [-3.6, -0.6, -0.4, 0.4, 3.6]
+        chain = [(sb.ChainBath(separation=r, parity=p), 0.4) for r, p in ((0, None), (1, 1), (2, 1))]
+        square = [(sb.SquareBath(diagonal=n, parity=p), 1.0) for n, p in ((None, None), (None, 1), (1, -1))]
+        for cases, detunings in (
+            (chain, [-3.0, -1.5, 0.0, 1.5, 3.0, *near_1d]),
+            (square, [-5.0, -3.5, -2.0, -0.5, -0.2, 0.2, 0.5, 2.0, 5.0, *near_2d]),
+        ):
+            for bath, coupling in cases:
+                total = jax.vmap(lambda d: resolvent.decompose(bath, d, coupling).amplitude(0.0))(jnp.array(detunings))
+                np.testing.assert_allclose(total, 1.0, atol=1e-11)
 
-        # 2D single emitter (including Van Hove coexistence window Delta in [-0.5, 0.5] at g=J)
-        for Delta in (-5.0, -3.5, -2.0, -0.2, 0.0, 0.2, 2.0):
-            dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0)
-            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-7)
-        dec0 = sb.decompose_resolvent_2d(0.0, 1.0, J=1.0)
-        assert bool(dec0.up_ii_valid) and bool(dec0.up_iii_valid)
-        np.testing.assert_allclose(jnp.abs(dec0.up_ii_residue), jnp.abs(dec0.up_iii_residue), rtol=1e-10)
-
-        # 2D two-emitter (1, 0) and (1, 1)
-        for r2 in ((1, 0), (1, 1)):
-            for par in (-1, 1):
-                for Delta in (-5.0, -0.5, 0.5, 5.0):
-                    dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0, r=r2, parity=par)
-                    np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-6)
-
-        # Detunings where an unstable pole lies within 0.03 J of a vertical cut. A rule
-        # that ignores the pole misses the sum rule by 4e-4 to 4e-2 here.
-        for r1, par, Delta in ((0, None, -2.1), (1, 1, -2.3), (2, 1, -2.5), (2, 1, 2.4)):
-            dec = sb.decompose_resolvent_1d(Delta, 0.4, J=1.0, r=r1, parity=par)
-            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-9)
-        for Delta in (-3.6, -0.6, -0.4, 0.4, 3.6):
-            dec = sb.decompose_resolvent_2d(Delta, 1.0, J=1.0)
-            np.testing.assert_allclose(dec.sum_rule_total, 1.0 + 0.0j, atol=1e-7)
+        # At the band centre both half-bands hold an unstable pole, with equal weights.
+        dec = resolvent.decompose(sb.SquareBath(), 0.0, 1.0)
+        np.testing.assert_allclose(dec.amplitude(0.0), 1.0, atol=1e-11)
+        np.testing.assert_allclose(dec.poles[1], -dec.poles[2].conj(), rtol=1e-12)
+        np.testing.assert_allclose(dec.residues[1], dec.residues[2].conj(), rtol=1e-12)
 
 
-def test_filon_cosine_is_exact_for_linear_panels_and_stable_at_large_t():
-    """Filon panels integrate linear data exactly and do not alias at large transform variable."""
-    x = np.linspace(0.0, 1.0, 7)
-    t = np.array([0.3, 5.0, 1e3, 1e5])
-    np.testing.assert_allclose(
-        quadrature.filon_cosine(x, x, t), (np.cos(t) + t * np.sin(t) - 1.0) / t**2, atol=1e-14
-    )
-    np.testing.assert_allclose(quadrature.filon_cosine(x, x, 0.0), 0.5, atol=1e-15)
-    grid = np.concatenate([np.linspace(0.0, 1.0, 2001)[:-1], np.geomspace(1.0, 60.0, 6000)])
-    t = np.array([0.0, 1.0, 30.0, 1e4])
-    np.testing.assert_allclose(
-        quadrature.filon_cosine(grid, np.exp(-grid), t), 1.0 / (1.0 + t**2), atol=2e-7
-    )
+@pytest.mark.parametrize(("separation", "parity", "coupling", "start"), [(2, -1, 1.0, 1.0), (25, 1, 0.1, 120.0)])
+def test_two_emitters_on_a_finite_chain(separation, parity, coupling, start):
+    r"""The amplitude agrees with a finite chain until light returns from its ends.
 
-
-@pytest.mark.parametrize("n", [40, 41])
-@pytest.mark.parametrize("grid", [quadrature.sinc_dvr, quadrature.sine_dvr])
-def test_parity_eigenstates_of_the_harmonic_oscillator(grid, n):
-    """Energies are i + 1/2, parities alternate, and <0|d/dx|1> = 1/sqrt(2)."""
+    Deep below the band $g^2 G_b$ approaches $z$ in the first case and overflows in the second, where the faster poles
+    have decayed at the first time.
+    """
     with jax.enable_x64():
-        x, minus_d2, ddx = grid(n, 8.0)
-        energies, states = quadrature.parity_eigh(jnp.asarray(0.5 * minus_d2 + np.diag(0.5 * x**2)), 5)
-        np.testing.assert_allclose(energies, np.arange(5) + 0.5, atol=1e-9)
-        np.testing.assert_allclose(states[::-1], states * (-1.0) ** np.arange(5), atol=1e-12)
-        np.testing.assert_allclose(abs(states[:, 0] @ ddx @ states[:, 1]), np.sqrt(0.5), atol=1e-9)
+        n = 500
+        H = np.zeros((n + 1, n + 1))
+        H[:n, :n] = -np.eye(n, k=1) - np.eye(n, k=-1)
+        sites = [n // 2, n // 2 + separation]
+        H[sites, n] = H[n, sites] = coupling * np.array([1, parity]) / np.sqrt(2)
+        energies, states = np.linalg.eigh(H)
+        t = start + np.linspace(0.0, 60.0, 8)
+        exact = np.exp(-1j * np.outer(t, energies)) @ states[n] ** 2
+        dec = resolvent.decompose(sb.ChainBath(separation=separation, parity=parity), 0.0, coupling)
+        np.testing.assert_allclose(dec.amplitude(t), exact, atol=1e-12)
 
 
 def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
@@ -279,11 +204,10 @@ def test_exact_fock_crosscheck_2x2_and_3x3():
         )
         for cfg, shape, cutoff in ((one, (2, 2), 2), (two, (3, 3), 1)):
             pops, bath = _fock_evolution(shape, cfg, t_grid, cutoff)
-            for method, dt, atol in (("krylov", 0.05, 1e-12), ("split_step", 0.002, 1e-6)):
-                res = sb.evolve_emitters_2d_lattice(cfg, *shape, t_grid, method=method, dt=dt)
-                np.testing.assert_allclose(res.emitter_populations, pops, atol=atol)
-                np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, bath, atol=atol)
-                np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
+            res = sb.evolve_emitters_2d_lattice(cfg, *shape, t_grid, dt=0.002)
+            np.testing.assert_allclose(res.emitter_populations, pops, atol=1e-6)
+            np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, bath, atol=1e-6)
+            np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
 
 
 def test_van_hove_directional_emission_and_four_emitter_subradiance():
@@ -307,8 +231,8 @@ def test_van_hove_directional_emission_and_four_emitter_subradiance():
         )
         assert frac_vh > 0.90, f"Expected >90% far-field diagonal emission at Delta=0, got {frac_vh:.4f}"
 
-        # Matches exact thermodynamic-limit Bromwich evolution before boundary reflection
-        c_exact = sb.evolve_single_emitter_2d_exact(0.0, 0.05, t_grid, J=1.0)
+        # Matches the infinite lattice before the emitted light crosses the boundary
+        c_exact = resolvent.decompose(sb.SquareBath(), 0.0, 0.05).amplitude(t_grid)
         np.testing.assert_allclose(
             res_vh.collective_population, jnp.abs(c_exact) ** 2, atol=2e-4
         )

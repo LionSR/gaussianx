@@ -4,6 +4,7 @@ From the repository root, run python benchmarks/methods/check_reproduction.py.
 The spectrum comparison reuses saved data. No simulation output is overwritten.
 """
 
+import copy
 import csv
 from collections import defaultdict
 from pathlib import Path
@@ -52,7 +53,7 @@ def purity():
             print(f"  Eq. (9), {x.size:4} momenta   max absolute error {err:.3g}")
             if sign > 0 and x.size > 1:
                 # This shifted grid avoids the singular momenta.
-                direct = np.asarray(test.bloch_covariance(x, y, reg=0))
+                direct = np.asarray(copy.replace(test, reg=0.0).bloch_covariance(x, y))
                 print(
                     f"  Direct solve on the same grid {np.max(abs(direct - ref)):.3g}"
                 )

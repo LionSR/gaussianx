@@ -6,8 +6,8 @@ r"""Reproduction of A. González-Tudela & J. I. Cirac (2017):
 2. *Markovian and Non-Markovian Dynamics of Quantum Emitters coupled to Two-dimensional
    Structured Reservoirs*, Phys. Rev. A **96**, 043811 (2017) (`arXiv:1705.06677`, Figs. 1–15).
 
-Recomputes the 18 figures of both papers using
-`gaussianx.models.structured_bath`, orchestrated through `gaussianx.experiment`
+Recomputes the 18 figures of both papers using `gaussianx.models.structured_bath`
+and `gaussianx.observable.resolvent`, orchestrated through `gaussianx.experiment`
 (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`, and typed `tyro` `run_cli`).
 
 Run from the repository root::
@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx import plotting
-from gaussianx.observable import spectra
+from gaussianx.observable import resolvent, spectra
 from gaussianx.experiment import (
     Choice,
     Config,
@@ -148,24 +148,26 @@ class BenchmarkCLI(Config):
 # ---------------------------------------------------------------------------
 
 
-_CONTOUR_PARTS = {
-    "lbs": "lbs_residue", "ubs": "ubs_residue", "up2": "up_ii_residue", "up3": "up_iii_residue",
-    "lbc": "bc_lower", "mbc": "bc_middle", "ubc": "bc_upper", "bc": "bc_total",
-}
+def _scan_contour(bath, coupling: float, deltas: np.ndarray) -> dict[str, np.ndarray]:
+    """Contour parts at t = 0 over the detuning: magnitudes, decay rates of the unstable poles and sum-rule error."""
+    dec = jax.vmap(resolvent.decompose, (None, 0, None))(bath, jnp.asarray(deltas), coupling)
+    residues = np.asarray(dec.residues)
+    cuts = np.asarray(jax.vmap(lambda d: d.cuts(0.0))(dec))
+    # Interval 1 of the real axis continues to the second Riemann sheet and interval 2 to the third.
+    poles = ["lbs", *(f"up{band + 1}" for band in bath.bands), "ubs"]
+    out = dict(zip(poles, np.abs(residues).T, strict=True))
+    out |= dict(zip(["lbc", "ubc"] if len(bath.bands) == 1 else ["lbc", "mbc", "ubc"], np.abs(cuts).T, strict=True))
+    out |= {f"gam{band + 1}": np.nan_to_num(-2.0 * np.asarray(dec.poles)[:, band].imag) for band in bath.bands}
+    out["bc"] = np.abs(cuts.sum(axis=1))
+    out["sr"] = np.abs(residues.sum(axis=1) + cuts.sum(axis=1) - 1.0)
+    return out
 
 
-def _scan_contour(decompose, deltas: np.ndarray) -> dict[str, np.ndarray]:
-    """Batched t = 0 contour parts over detuning: magnitudes, pole rates and sum-rule error."""
-
-    def point(delta):
-        dec = decompose(delta)
-        out = {key: jnp.abs(getattr(dec, name)) for key, name in _CONTOUR_PARTS.items()}
-        out["gam2"] = jnp.where(dec.up_ii_valid, -2.0 * jnp.imag(dec.up_ii_pole), 0.0)
-        out["gam3"] = jnp.where(dec.up_iii_valid, -2.0 * jnp.imag(dec.up_iii_pole), 0.0)
-        out["sr"] = jnp.abs(dec.sum_rule_total - 1.0)
-        return out
-
-    return {key: np.asarray(val) for key, val in jax.jit(jax.vmap(point))(jnp.asarray(deltas)).items()}
+def _population(deltas, couplings, t) -> np.ndarray:
+    """|C_e(t)|^2 of one emitter in the infinite square lattice, for arrays of detunings and couplings."""
+    deltas, couplings = jnp.broadcast_arrays(jnp.asarray(deltas), jnp.asarray(couplings))
+    dec = jax.vmap(resolvent.decompose, (None, 0, 0))(sb.SquareBath(), deltas, couplings)
+    return np.abs(np.asarray(jax.vmap(lambda d: d.amplitude(t))(dec))) ** 2
 
 
 def _prefixed(scans: dict[str, dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
@@ -178,28 +180,29 @@ def _compute_stage1(cfg: DispersionSelfEnergyTask):
         with jax.enable_x64():
             ks_s = np.linspace(-np.pi, np.pi, cfg.n_k_surf)
             kxs, kys = np.meshgrid(ks_s, ks_s, indexing="ij")
-            ws = np.asarray(sb.bath_dispersion_2d(kxs, kys, J=1.0))
+            ws = -2.0 * (np.cos(kxs) + np.cos(kys))
 
             ks_m = np.linspace(-np.pi, np.pi, cfg.n_k_map)
             kxm, kym = np.meshgrid(ks_m, ks_m, indexing="ij")
-            wm = np.asarray(sb.bath_dispersion_2d(kxm, kym, J=1.0))
+            wm = -2.0 * (np.cos(kxm) + np.cos(kym))
 
             # Avoid exact E = 0 and E = +-4 to keep finite plotting points while approaching singularities cleanly
             e_grid = np.linspace(-6.0, 6.0, cfg.n_e)
             e_safe = np.where(np.abs(e_grid) < 1e-4, np.where(e_grid >= 0, 1e-4, -1e-4), e_grid)
             e_safe = np.where(np.abs(np.abs(e_safe) - 4.0) < 1e-4, np.sign(e_safe) * 3.9999, e_safe)
-            dos = np.asarray(sb.bath_dos_2d(e_safe, J=1.0))
-            sig_ret = np.asarray(sb.bath_self_energy_2d_retarded(e_safe, g=1.0, J=1.0))
+            sig_ret = np.asarray(resolvent.retarded(sb.SquareBath(), e_safe))  # g = J = 1
+            dos = -np.imag(sig_ret) / np.pi
             delta_w = np.real(sig_ret)
             gamma_half = -np.imag(sig_ret)  # Gamma_e / 2
+            at_edge, above_centre = np.asarray(resolvent.retarded(sb.SquareBath(), jnp.array([3.999999, 1e-6])))
 
             dt = time.perf_counter() - t0
             metrics = {
                 "stage": "stage1",
                 "wall_s": dt,
-                "dos_edge": float(sb.bath_dos_2d(3.999999, J=1.0)),
-                "delta_w_0p": float(np.real(sb.bath_self_energy_2d_retarded(1e-6, g=1.0, J=1.0))),
-                "gamma_half_edge": float(-np.imag(sb.bath_self_energy_2d_retarded(3.999999, g=1.0, J=1.0))),
+                "dos_edge": float(-at_edge.imag / np.pi),
+                "delta_w_0p": float(above_centre.real),
+                "gamma_half_edge": float(-at_edge.imag),
             }
             arrays = {
                 "ks_s": ks_s,
@@ -250,9 +253,7 @@ def _compute_stage2(cfg: Chain1DTask):
 
             # PRA Fig. 3 (one emitter) and Fig. 4 (two emitters at n12 = 1, 2 with both parities)
             scans_1d = {
-                name: _scan_contour(
-                    lambda d, r1=r1, par=par: sb.decompose_resolvent_1d(d, 0.4, J=1.0, r=r1, parity=par), deltas_1d
-                )
+                name: _scan_contour(sb.ChainBath(separation=r1, parity=par), 0.4, deltas_1d)
                 for name, r1, par in (("s1", 0, None), ("n1p", 1, +1), ("n1m", 1, -1), ("n2p", 2, +1), ("n2m", 2, -1))
             }
 
@@ -355,19 +356,13 @@ def _compute_stage3(cfg: SingleQE2DTask):
             #    and PRL Fig. 2(a) (subset Delta = -3, -2, -1, 0)
             t_lin = np.linspace(0.0, 400.0, 401)
             deltas_11 = np.linspace(-5.0, 0.0, 11)
-            pops_11 = np.zeros((len(deltas_11), len(t_lin)))
-            for i, d_val in enumerate(deltas_11):
-                c_t = sb.evolve_single_emitter_2d_exact(d_val, 0.1, t_lin, J=1.0, n_quad=160)
-                pops_11[i] = np.abs(np.asarray(c_t)) ** 2
+            pops_11 = _population(deltas_11, 0.1, t_lin)
 
             # 2. Ultra-long-time log-log Van Hove dynamics at Delta = 0 for g = 0.1, 0.2, 0.3
             #    (PRL Fig. 2a inset: g=0.1, tJ in [0.1, 1e4]; PRA Fig. 8: g=0.1, 0.2, 0.3, tJ in [1, 1e4])
             t_log = np.geomspace(0.1, 1e4, 500)
             gs_vh = np.array([0.1, 0.2, 0.3])
-            pops_vh_log = np.zeros((len(gs_vh), len(t_log)))
-            for i, g_val in enumerate(gs_vh):
-                c_t = sb.evolve_single_emitter_2d_exact(0.0, g_val, t_log, J=1.0, n_quad=192)
-                pops_vh_log[i] = np.abs(np.asarray(c_t)) ** 2
+            pops_vh_log = _population(0.0, gs_vh, t_log)
 
             # 3. Full 512x512 2D-FFT spatial & k-space bath maps at tJ = 100 for Delta/J = -3, -2, -1, 0
             #    (PRL Fig. 2b-c & PRA Fig. 6c-j)
@@ -408,7 +403,7 @@ def _compute_stage3(cfg: SingleQE2DTask):
             # 4. PRA Fig. 7: 2D single-QE 3-sheet Bromwich decomposition at g = J, Delta/J in [-6, 6]
             deltas_7 = np.linspace(-6.0, 6.0, cfg.n_delta)
             deltas_7 = np.where(np.abs(np.abs(deltas_7) - 4.0) < 1e-6, deltas_7 + 1e-3, deltas_7)
-            d7 = _scan_contour(lambda d: sb.decompose_resolvent_2d(d, 1.0, J=1.0), deltas_7)
+            d7 = _scan_contour(sb.SquareBath(), 1.0, deltas_7)
             max_sr_err = d7["sr"].max()
 
             dt = time.perf_counter() - t0
@@ -462,12 +457,8 @@ def _compute_stage4(cfg: TwoQE2DTask):
             deltas_9 = np.where(np.abs(deltas_9) < 1e-2, np.where(deltas_9 >= 0, 0.02, -0.02), deltas_9)
 
             scans_9 = {
-                name: _scan_contour(
-                    lambda d, r2=r2, par=par: sb.decompose_resolvent_2d(d, 1.0, J=1.0, r=r2, parity=par), deltas_9
-                )
-                for name, r2, par in (
-                    ("f9_10m", (1, 0), -1), ("f9_10p", (1, 0), +1), ("f9_11m", (1, 1), -1), ("f9_11p", (1, 1), +1)
-                )
+                name: _scan_contour(sb.SquareBath(diagonal=n, parity=par), 1.0, deltas_9)
+                for name, n, par in (("f9_10m", None, -1), ("f9_10p", None, +1), ("f9_11m", 1, -1), ("f9_11p", 1, +1))
             }
 
             # 2. PRA Fig. 10: 2D two-QE dynamics along diagonal n12=(n,n), n=2,4,6,8,10, g=0.1J, Delta=0
@@ -500,48 +491,27 @@ def _compute_stage4(cfg: TwoQE2DTask):
             # 3. PRA Fig. 11: 2D two-QE diagonal poles vs n in {1, 3, 5, ..., 25} for 8 log-spaced g/J in [5e-4, 1e-1]
             gs_11 = np.geomspace(5e-4, 1e-1, 8)
             ns_11 = np.arange(1, cfg.n_diag_max + 1, 2)  # odd n = 1, 3, ..., 25 (matches published markers)
-            gam_e_11 = np.zeros(len(gs_11))
-            del_e_11 = np.zeros(len(gs_11))
-            gam_sp_11 = np.zeros((len(gs_11), len(ns_11)))
-            gam_sb_11 = np.zeros((len(gs_11), len(ns_11)))
-            del_sp_11 = np.zeros((len(gs_11), len(ns_11)))
-            r_sp_11 = np.zeros((len(gs_11), len(ns_11)))
-            r_sb_11 = np.zeros((len(gs_11), len(ns_11)))
 
-            for ig, gv in enumerate(gs_11):
-                z_e, _, _ = sb.find_unstable_pole_2d(0.0, gv, 1.0, sheet=2)
-                gam_e_11[ig] = -2.0 * float(jnp.imag(z_e))
-                del_e_11[ig] = -float(jnp.real(z_e))
-                z_prev = complex(-1.95 * del_e_11[ig], -0.9 * gam_e_11[ig])
-                for jn, nv in enumerate(ns_11):
-                    par_sp = 1 if (int(nv) % 2 == 0) else -1
-                    z_sp, rsp, _ = sb.find_unstable_pole_2d(
-                        0.0, gv, 1.0, sheet=2, r=(int(nv), int(nv)), parity=par_sp, z0=z_prev
-                    )
-                    z_prev = complex(z_sp)
-                    gam_sp_11[ig, jn] = -2.0 * float(jnp.imag(z_sp))
-                    del_sp_11[ig, jn] = -float(jnp.real(z_sp))
-                    r_sp_11[ig, jn] = abs(complex(rsp))
+            def pole(g, n=None):
+                """Pole at Delta = 0 for one emitter, or for the superradiant pair at an odd separation n."""
+                bath = sb.SquareBath() if n is None else sb.SquareBath(diagonal=n, parity=-1)
+                return resolvent.unstable_pole(bath, 0.0, g, 1)
 
-                    gsb, rsb = sb.subradiant_pole_2d_diagonal(int(nv), gv, 1.0)
-                    gam_sb_11[ig, jn] = float(gsb)
-                    r_sb_11[ig, jn] = float(rsb)
+            z_e, _ = map(np.asarray, jax.vmap(pole)(gs_11))
+            z_sp, res_sp = map(np.asarray, jax.vmap(jax.vmap(pole, (None, 0)), (0, None))(gs_11, ns_11))
+            gam_e_11, del_e_11 = -2.0 * z_e.imag, -z_e.real
+            gam_sp_11, del_sp_11, r_sp_11 = -2.0 * z_sp.imag, -z_sp.real, np.abs(res_sp)
+            subradiant = jax.vmap(jax.vmap(sb.subradiant_pole_2d_diagonal, (0, None)), (None, 0))
+            gam_sb_11, r_sb_11 = map(np.asarray, subradiant(ns_11, gs_11))
 
             # 4. PRA Fig. 12: Subradiant pole vs 2n for n12 = (2n, 2n), g/J = 1e-4, 1e-3, 1e-2, 1e-1
             gs_12 = np.array([1e-4, 1e-3, 1e-2, 1e-1])
             ns_12 = np.unique(
                 np.concatenate([np.array([1, 3, 6, 9, 13, 17, 21, 25]), np.round(np.geomspace(26, cfg.n_asymp_max, 24)).astype(int)])
             )
-            gam_e_12 = np.zeros(len(gs_12))
-            gam_sb_12 = np.zeros((len(gs_12), len(ns_12)))
-            gam_asymp_12 = np.zeros((len(gs_12), len(ns_12)))
-            for ig, gv in enumerate(gs_12):
-                z_e, _, _ = sb.find_unstable_pole_2d(0.0, gv, 1.0, sheet=2)
-                gam_e_12[ig] = -2.0 * float(jnp.imag(z_e))
-                for jn, nv in enumerate(ns_12):
-                    gsb, _ = sb.subradiant_pole_2d_diagonal(2 * int(nv), gv, 1.0)
-                    gam_sb_12[ig, jn] = float(gsb)
-                    gam_asymp_12[ig, jn] = float(sb.subradiant_rate_2d_asymptotic(int(nv), gv, 1.0))
+            gam_e_12 = -2.0 * np.asarray(jax.vmap(pole)(gs_12)[0]).imag
+            gam_sb_12 = np.asarray(subradiant(2 * ns_12, gs_12)[0])
+            gam_asymp_12 = np.asarray(sb.subradiant_rate_2d_asymptotic(ns_12, gs_12[:, None]))
 
             dt = time.perf_counter() - t0
             metrics = {
@@ -643,9 +613,7 @@ def _compute_stage5(cfg: MultiQE2DTask):
 
             # 3. PRA Fig. 14(b): single-emitter 1/e time from the contour integral, which has no lattice
             t_14 = np.linspace(0.0, 360.0, 1441)
-            contour_14 = np.stack([
-                np.abs(np.asarray(sb.evolve_single_emitter_2d_exact(0.0, g, t_14, J=1.0))) ** 2 for g in _GS_MANY
-            ])
+            contour_14 = _population(0.0, np.array(_GS_MANY), t_14)
 
             # 4. PRA Fig. 15(b): Bath loss kappa/g in {0, 0.01, 0.02, 0.05, 0.1}, n=1, g=0.1J, Delta=0
             t_15 = np.geomspace(0.01, 1e4, 240)
@@ -1128,7 +1096,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dic
 
         ax_c = fig.add_subplot(gs[2])
         d_dense = np.linspace(-4.0, 4.0, 600)
-        markov_1d = 2.0 * np.pi * (0.4**2) * np.asarray(sb.bath_dos_1d(d_dense, J=1.0))
+        markov_1d = -2.0 * 0.4**2 * np.asarray(resolvent.retarded(sb.ChainBath(), d_dense)).imag
         ax_c.plot(d_dense, np.minimum(markov_1d, 0.6), color=plotting.INK, lw=1.3, label="Markov")
         ax_c.plot(d1[::2], s2["s1_gam2"][::2], "^", ms=3.8, color=plotting.RUST, mfc="white", label="UP")
         ax_c.set_xlim(-4, 4)
@@ -1145,9 +1113,8 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dic
         fig, axes = plt.subplots(2, 3, figsize=(8.8, 4.8))
         d1 = s2["deltas_1d"]
         d_d = np.linspace(-2.2, 2.2, 500)
-        dos_1d = np.asarray(sb.bath_dos_1d(d_d, J=1.0))
         k_1d = np.arccos(np.clip(-d_d / 2.0, -1.0, 1.0))
-        gam_m_1d = 2.0 * np.pi * (0.4**2) * dos_1d
+        gam_m_1d = -2.0 * 0.4**2 * np.asarray(resolvent.retarded(sb.ChainBath(), d_d)).imag
 
         rows_f4 = [
             (0, 1, "n1p", "n1m", "(a)", "(b)", "(c)"),
@@ -1334,7 +1301,7 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dic
         ax_7c = fig.add_subplot(gs[2])
         e_d = np.linspace(-6.0, 6.0, 600)
         e_d = np.where(np.abs(e_d) < 1e-3, 1e-3, e_d)
-        markov_2d = 2.0 * np.pi * np.asarray(sb.bath_dos_2d(e_d, J=1.0))  # g=J -> Gamma_e(Delta)/J
+        markov_2d = -2.0 * np.asarray(resolvent.retarded(sb.SquareBath(), e_d)).imag  # g=J -> Gamma_e(Delta)/J
         ax_7c.plot(e_d, np.minimum(markov_2d, 1.4), color=plotting.INK, lw=1.3, label="Markov")
         ax_7c.plot(d7[s3["d7_gam2"] > 0], s3["d7_gam2"][s3["d7_gam2"] > 0], "^", ms=3.4, color=plotting.RUST, mfc="white", label="UPII")
         ax_7c.plot(d7[s3["d7_gam3"] > 0], s3["d7_gam3"][s3["d7_gam3"] > 0], "p", ms=3.4, color=plotting.TEAL, mfc="white", label="UPIII")
@@ -1368,17 +1335,14 @@ def render_all_figures(s1: dict, s2: dict, s3: dict, s4: dict, s5: dict, s6: dic
         d9 = s4["deltas_9"]
         e_d9 = np.linspace(-6.0, 6.0, 600)
         e_d9 = np.where(np.abs(e_d9) < 1e-3, 1e-3, e_d9)
-        se_d9 = np.asarray(sb.bath_self_energy_2d_retarded(e_d9, 1.0, 1.0, r=(0, 0)))
-        s10_d9 = np.asarray(sb.bath_self_energy_2d_retarded(e_d9, 1.0, 1.0, r=(1, 0)))
-        s11_d9 = np.asarray(sb.bath_self_energy_2d_retarded(e_d9, 1.0, 1.0, r=(1, 1)))
-
         cols_f9 = [
-            (0, "f9_10m", r"$\mathbf{n}=(1,0),\;\Sigma_-(z)$", -2.0 * np.imag(se_d9 - s10_d9), "(a)", "(e)"),
-            (1, "f9_10p", r"$\mathbf{n}=(1,0),\;\Sigma_+(z)$", -2.0 * np.imag(se_d9 + s10_d9), "(b)", "(f)"),
-            (2, "f9_11m", r"$\mathbf{n}=(1,1),\;\Sigma_-(z)$", -2.0 * np.imag(se_d9 - s11_d9), "(c)", "(g)"),
-            (3, "f9_11p", r"$\mathbf{n}=(1,1),\;\Sigma_+(z)$", -2.0 * np.imag(se_d9 + s11_d9), "(d)", "(h)"),
+            (0, "f9_10m", r"$\mathbf{n}=(1,0),\;\Sigma_-(z)$", sb.SquareBath(parity=-1), "(a)", "(e)"),
+            (1, "f9_10p", r"$\mathbf{n}=(1,0),\;\Sigma_+(z)$", sb.SquareBath(parity=1), "(b)", "(f)"),
+            (2, "f9_11m", r"$\mathbf{n}=(1,1),\;\Sigma_-(z)$", sb.SquareBath(diagonal=1, parity=-1), "(c)", "(g)"),
+            (3, "f9_11p", r"$\mathbf{n}=(1,1),\;\Sigma_+(z)$", sb.SquareBath(diagonal=1, parity=1), "(d)", "(h)"),
         ]
-        for ci, key, ttl, gam_mark, lt, lb in cols_f9:
+        for ci, key, ttl, bath, lt, lb in cols_f9:
+            gam_mark = -2.0 * np.asarray(resolvent.retarded(bath, e_d9)).imag
             ax_t = axes[0, ci]
             ax_t.plot(d9[s4[f"{key}_lbs"] > 1e-3], s4[f"{key}_lbs"][s4[f"{key}_lbs"] > 1e-3], "s", ms=2.6, color=plotting.INK, mfc="#c8cfd4", label="LBS")
             ax_t.plot(d9[s4[f"{key}_ubs"] > 1e-3], s4[f"{key}_ubs"][s4[f"{key}_ubs"] > 1e-3], "o", ms=2.6, color=plotting.BLUE, mfc="white", label="UBS")
