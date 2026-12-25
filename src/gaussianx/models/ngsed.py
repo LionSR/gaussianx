@@ -275,13 +275,13 @@ def solve_ngsed_ground(
     `g` is the Holstein coupling or an array `(N,)` of couplings $g_q = g_{-q}$ in the order of `lattice.q_grid`.
     The electrons and the phonon parameters are optimized in turn. The parameters start from `init_state`, whose
     `matter_state` may be `None`. Otherwise they start from the Lang–Firsov values $g_q / \omega_0$ times
-    `init_lam_frac`, one number or one for each momentum. Without it, the solve returns the lowest energy of three
-    starts: half of the Lang–Firsov values, 0.05 of them but 0.95 at $(\pi, \pi)$, and 0.95 but 0.05 at $(\pi, \pi)$.
-    It uses only the first one if `multi_start` is false. At strong coupling to slow phonons
-    ($\omega_0 \lesssim t$) the energy has many local minima, and these starts can miss the lowest one. Use
-    `solvers.lowest_start` to compare more.
+    `init_lam_frac`, one number or one for each momentum. Without it, the solve returns the lowest energy of four
+    starts: 0.5 times the Lang–Firsov values, 0.95 times them, 0.05 times them but 0.95 at $(\pi, \pi)$, and 0.95
+    times them but 0.05 at $(\pi, \pi)$. It uses only the first one if `multi_start` is false. At strong coupling to
+    slow phonons ($\omega_0 \lesssim t$) the energy has many local minima, and these starts can miss the lowest one.
+    Use `solvers.lowest_start` to compare more.
 
-    The three starts also vary by up to 10 percent from momentum to momentum. A solve that starts with the symmetry
+    The four starts also vary by up to 10 percent from momentum to momentum. A solve that starts with the symmetry
     of the lattice keeps it, but on doped lattices the lowest solution often has less symmetry. The solution always
     keeps the symmetries on which `backend` relies.
 
@@ -322,6 +322,7 @@ def solve_ngsed_ground(
     starts = {"half": 0.5 * uneven}
     if multi_start and jnp.any(lang_firsov):
         starts |= {
+            "strong": 0.95 * uneven,
             "staggered": jnp.where(at_pi, 0.95, 0.05) * uneven,
             "not staggered": jnp.where(at_pi, 0.05, 0.95) * uneven,
         }
