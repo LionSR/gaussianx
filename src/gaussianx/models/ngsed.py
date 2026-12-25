@@ -281,9 +281,9 @@ def solve_ngsed_ground(
     slow phonons ($\omega_0 \lesssim t$) the energy has many local minima, and these starts can miss the lowest one.
     Use `solvers.lowest_start` to compare more.
 
-    The four starts also vary by up to 10 percent from momentum to momentum. A solve that starts with the symmetry
-    of the lattice keeps it, but on doped lattices the lowest solution often has less symmetry. The solution always
-    keeps the symmetries on which `backend` relies.
+    The four starts also vary by up to 10 percent from momentum to momentum; the last two are lowered where the first
+    two are raised. A solve that starts with the symmetry of the lattice keeps it, but on doped lattices the lowest
+    solution often has less symmetry. The solution always keeps the symmetries on which `backend` relies.
 
     Returns the `SolveResult` of `solvers.alternate` with a `HubbardHolsteinNGSState` as `value` and its energy as
     `objective`; `aux["history"]` holds the energy of every step. The iteration of the paper is `accelerate=False`.
@@ -317,16 +317,17 @@ def solve_ngsed_ground(
     if init_lam_frac is not None:
         return run(init_lam_frac * lang_firsov, jnp.zeros(N))
     uneven = backend.symmetrize(lattice.momentum_to_real_matrix(lattice.symmetrize_q(solvers.uneven(N))))
-    uneven = lattice.real_to_momentum_corr(uneven) * lang_firsov
+    uneven = lattice.real_to_momentum_corr(uneven)
+    opposite = 2.0 - uneven  # one pattern can lead every start to the same one of two symmetric solutions
     at_pi = jnp.arange(N) == (-1 if lattice.q_idx_pi is None else lattice.q_idx_pi)
     starts = {"half": 0.5 * uneven}
     if multi_start and jnp.any(lang_firsov):
         starts |= {
             "strong": 0.95 * uneven,
-            "staggered": jnp.where(at_pi, 0.95, 0.05) * uneven,
-            "not staggered": jnp.where(at_pi, 0.05, 0.95) * uneven,
+            "staggered": jnp.where(at_pi, 0.95, 0.05) * opposite,
+            "not staggered": jnp.where(at_pi, 0.05, 0.95) * opposite,
         }
-    return solvers.lowest_start({name: partial(run, u_q, jnp.zeros(N)) for name, u_q in starts.items()})
+    return solvers.lowest_start({name: partial(run, f * lang_firsov, jnp.zeros(N)) for name, f in starts.items()})
 
 
 def _as_matrix(values: float | Array, size: int) -> Array:

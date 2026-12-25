@@ -410,6 +410,17 @@ def test_starts_of_the_momentum_space_solver():
         assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.3
 
 
+def test_symmetric_sectors_find_the_lower_of_two_symmetric_solutions():
+    """The phonons couple more strongly either at (π, 0) and (0, π) or, with lower energy, at (±π/2, ±π/2)."""
+    lat = PeriodicLattice.tilted_8()
+    solve = partial(solve_ngsed_ground, lat, 3, 3, U=8.0, omega=5.0, g=1.0)
+    symmetric, free = (
+        solve(backend=_quspin_backend(lat, 3, 3, A_vec=A_vec)).checked().objective
+        for A_vec in (None, peierls_test_field(lat))
+    )
+    np.testing.assert_allclose(symmetric, free, rtol=1e-9)
+
+
 def test_momentum_space_solution_keeps_the_symmetries_of_the_sectors():
     """The phonons distort a plaquette with three electrons (Jahn–Teller), unless the sectors use its symmetry."""
     lat = PeriodicLattice.square(2, 2)
