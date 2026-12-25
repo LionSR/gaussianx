@@ -572,7 +572,12 @@ def test_physical_squared_distance_on_a_dimer_and_an_empty_span():
         assert_allclose(result.objective,ref,atol=1e-12)
         assert_allclose(result.variance+(result.energy-targets)**2,ref,atol=1e-12)
         assert_allclose(jnp.linalg.norm(result.coefficients@B.T,axis=-1),1.,atol=1e-13)
-        empty = jax.tree.map(jnp.zeros_like,m).minimum_residual(0.)
+        for size in (1, 2):
+            first = th.HamiltonianMoments.from_branches(h, jax.tree.map(lambda x: x[:size], states))
+            part, whole = m.leading(size).minimum_residual(1.), first.minimum_residual(1.)
+            assert part.rank == size
+            assert_allclose(part[1:4], whole[1:4], atol=1e-13)
+        empty = m.leading(0).minimum_residual(0.)
         assert int(empty.rank) == 0 and np.isnan(empty.energy) and np.isnan(empty.objective)
 
 

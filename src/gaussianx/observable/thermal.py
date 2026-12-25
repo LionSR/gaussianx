@@ -927,6 +927,15 @@ class HamiltonianMoments(NamedTuple):
         r"""Use the overlap and first moment with `ProjectedSpectrum.from_matrices`."""
         return ProjectedSpectrum.from_matrices(self.first, self.gram, **kwargs)
 
+    def leading(self, size: Array) -> HamiltonianMoments:
+        r"""Matrices of the first `size` trial kets, with zeros for the others.
+
+        The shape does not depend on `size`, so `jax.vmap` covers several
+        sizes. The spectral cutoffs remove the zero rows and columns.
+        """
+        kept = jnp.arange(self.gram.shape[-1]) < size
+        return HamiltonianMoments(*(jnp.where(kept & kept[:, None], A, 0) for A in self))
+
     def shifted_square(self, target: Array) -> Array:
         r"""Return $B^\dagger (H-E)^2 B$ for real target energies $E$."""
         e = jnp.asarray(target)[...,None,None]

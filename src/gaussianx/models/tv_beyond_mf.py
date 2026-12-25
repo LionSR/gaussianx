@@ -1,39 +1,33 @@
-r"""Equilibrium fermionic Gaussian states beyond mean-field for the 2D $t\text{--}V$ model (`arXiv:2611.19313`).
+r"""Gaussian states beyond mean field for the $t\text{--}V$ model on the square lattice (`arXiv:2611.19313`).
 
-Implements the microcanonical and canonical non-Gaussian variational methods of
-Cruz, Cirac & Wild ([`arXiv:2611.19313`](https://arxiv.org/abs/2611.19313)) for
-spinless fermions on a periodic 2D square lattice:
+Cruz, Cirac and Wild ([arXiv:2611.19313](https://arxiv.org/abs/2611.19313)) study spinless fermions at half filling on a
+periodic square lattice,
 
 $$
 H = J \sum_{\langle i, j \rangle} \left(a_i^\dagger a_j + a_j^\dagger a_i\right)
   + V \sum_{\langle i, j \rangle} \left(n_i - \tfrac{1}{2}\right)\left(n_j - \tfrac{1}{2}\right),
 $$
 
-including:
+at fixed energy and at fixed temperature:
 
-1. **Minimum variance at fixed energy:** minimization of $\mathrm{Var}_H(P)$ over the
-   Slater Grassmannian ($P^2 = P$, $\mathrm{Tr}\,P = N/2$) with $E(P) = E(P_0)$, by L-BFGS
-   in charts of the energy shell.
-2. **Real-time TDVP Krylov Gaussian subspace** $V_\Psi = \mathrm{span}\{|\Psi_G(k\Delta t)\rangle\}$
-   with greedy orthogonal filtering ($\|(I - \Pi_\Psi)|\Psi_G^k\rangle\|^2 > \eta_{\mathrm{tol}}$)
-   and exact variance-minimizing superposition $|\mu_\Psi\rangle$ from
-   $K_\Psi \mathbf{c} = \lambda S \mathbf{c}$ using Layer-2 `hamiltonian_squared_matrix`.
-3. **Thermal Gaussian mean-field** $P = (I + e^{\beta h(P)})^{-1}$ and exact
-   Levitov–Lesovik cumulants $(\kappa_1, \kappa_2, \kappa_3, \kappa_4)$ for the
-   staggered density order parameter $M_2 = \langle m^2\rangle$ and Binder cumulant
-   $U_4 = 1 - \langle m^4\rangle / (3 M_2^2)$.
-4. **Canonical Gaussian sampling** (`iGasampling` via vectorized imaginary-time TDVP
-   with exact log-norm $\ln\|\Psi_G(\beta/2)\|^2 = -2\int_0^{\beta/2} E(\tau)\,\mathrm{d}\tau$,
-   and `rGasampling` via Krylov-subspace Boltzmann weighting).
+- `minimize_variance` minimizes the energy variance of a Slater determinant at fixed mean energy (Sec. III A).
+- `tdvp_real_time_orbitals`, `select_krylov_orbitals` and `solve_krylov_from_matrices` combine the determinants of a
+  real-time trajectory into a state with a smaller variance (Sec. III B).
+- `thermal_mf_tv` solves the mean-field equations at a finite temperature (Sec. IV).
+- `igasampling_tv` and `rgasampling_tv_exact_or_mcmc` average over product states, which are evolved in imaginary time
+  (Eq. 13) or projected onto the span of their real-time trajectories (Eq. 14).
+
+A determinant is given by orthonormal orbitals in the columns of $U$, or by the projector $P = U U^\dagger$ with the
+elements $P_{ij} = \langle a_j^\dagger a_i \rangle$.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from copy import replace
+from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from itertools import combinations
 import math
-from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -41,40 +35,44 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from copy import replace
-from ..driver.mcmc import metropolis_scan
-from ..gaussian import fermions, transition
+from ..gaussian import fermions
 from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
-from ..lattice import Lattice, PeriodicLattice, circulant_matrix, dispersion_cubic
+from ..lattice import Lattice, circulant_matrix
 from ..minimizers import ManifoldProblem, minimize
-from ..results import SolveResult
+from ..observable import sampling
 from ..observable.mean_field import tanh_over_energy
-from ..observable.thermal import HamiltonianMoments
-from ..operator import OperatorSum, spinless_t_v
-from ..vqs.gaussian_sum import SlaterKet
-
-
-# ---------------------------------------------------------------------------
-# Lattice specification
-# ---------------------------------------------------------------------------
+from ..observable.thermal import (
+    HamiltonianMoments,
+    ProjectedSpectrum,
+    ResidualMinimum,
+    log_boltzmann,
+    weighted_trace,
+)
+from ..operator import OperatorSum, OperatorWord, fermion_density_density_word, spinless_t_v
+from ..operator.contraction import hamiltonian_matrix
+from ..results import SolveResult
+from ..vqs.gaussian_sum import GaussianSum, SlaterKet
 
 
 @lru_cache(maxsize=32)
-def _lattice(Lx: int, Ly: int) -> PeriodicLattice:
-    """Row-major periodic square lattice (site index `x * Ly + y`)."""
-    with jax.enable_x64():
-        return PeriodicLattice.hypercube((Lx, Ly))
+def _square_lattice(Lx: int, Ly: int) -> tuple[Lattice, np.ndarray]:
+    lattice = Lattice.rectangular((Lx, Ly))
+    adjacency = np.zeros((lattice.n_sites, lattice.n_sites))
+    i, j = lattice.edges().T
+    adjacency[i, j] = adjacency[j, i] = 1.0
+    return lattice, adjacency
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class TVLatticeSpec:
-    r"""Periodic 2D square-lattice spinless $t\text{--}V$ model specification."""
+    r"""The half-filled $t\text{--}V$ model on a periodic $L_x \times L_y$ lattice with the site index `x * Ly + y`."""
 
-    Lx: int
-    Ly: int
-    J: float = 1.0
-    V: float = 1.0
+    Lx: int = field(metadata={"static": True})
+    Ly: int = field(metadata={"static": True})
+    J: float | Array = 1.0
+    V: float | Array = 1.0
 
     @property
     def n_sites(self) -> int:
@@ -85,134 +83,112 @@ class TVLatticeSpec:
         return self.n_sites // 2
 
     @property
-    def lattice(self) -> PeriodicLattice:
-        """Periodic lattice with site index `x * Ly + y`."""
-        return _lattice(self.Lx, self.Ly)
+    def lattice(self) -> Lattice:
+        return _square_lattice(self.Lx, self.Ly)[0]
 
     @property
-    def adjacency(self) -> Array:
-        """`(N, N)` adjacency matrix; a length-two axis has one bond per pair of sites."""
-        return self.lattice.adjacency_matrix(double_bonds=False)
+    def adjacency(self) -> np.ndarray:
+        """`(N, N)` matrix with ones for neighbors. On an axis of length two they have a single bond."""
+        return _square_lattice(self.Lx, self.Ly)[1]
+
+    @property
+    def signs(self) -> np.ndarray:
+        r"""Signs $\eta_i = \pm 1$ of the two sublattices."""
+        return self.lattice.sublattice_signs()
 
     def as_operator_sum(self) -> OperatorSum:
-        r"""Build Layer-2 `OperatorSum` for exact `hamiltonian_squared_matrix` contractions."""
-        # This model uses +J for the hopping and densities relative to half filling.
-        grid = Lattice.rectangular((self.Lx, self.Ly))
-        return spinless_t_v(grid, t=-self.J, V=self.V, offset=-0.5)
+        """Hamiltonian for the general contractions and for exact diagonalization."""
+        return spinless_t_v(self.lattice, t=-self.J, V=self.V, offset=-0.5)
+
+    def order_parameter(self) -> OperatorWord:
+        r"""Operator $m^2$ with the staggered density $m = \frac{1}{N} \sum_i \eta_i n_i$ (Eq. 6)."""
+        m = self.signs / self.n_sites
+        return fermion_density_density_word(2.0 * np.outer(m, m))
 
 
-# ---------------------------------------------------------------------------
-# Exact O(N^2) pure-Slater & thermal-Gaussian energy, variance, and cumulants
-# ---------------------------------------------------------------------------
+# --- Energy, variance and order parameter of one Gaussian state ---
 
 
-def tv_energy_and_mf(
-    P: Array,
-    adj: Array,
-    *,
-    J: float | Array = 1.0,
-    V: float | Array = 1.0,
-) -> tuple[Array, Array]:
-    r"""Return exact energy $E(P)$ and Hartree–Fock Hamiltonian $h(P)$ for 1-RDM $P_{ij} = \langle a_j^\dagger a_i \rangle$."""
-    q = jnp.real(jnp.diag(P)) - 0.5
-    e_hop = J * jnp.real(jnp.sum(adj * P.T))
-    e_hartree = 0.5 * V * jnp.dot(q, adj @ q)
-    e_fock = -0.5 * V * jnp.sum(adj * (P.real**2 + P.imag**2))
-    E = e_hop + e_hartree + e_fock
-
-    hartree_diag = V * (adj @ q)
-    h = J * adj - V * (adj * P) + jnp.diag(hartree_diag)
-    h = 0.5 * (h + h.conj().T)
-    return E, h
+def tv_energy_and_mf(P: Array, spec: TVLatticeSpec) -> tuple[Array, Array]:
+    r"""Energy $E(P)$ of a Gaussian state and its mean-field Hamiltonian $h(P)$."""
+    q = jnp.diagonal(P).real - 0.5
+    kinetic, repulsion = spec.J * spec.adjacency, spec.V * spec.adjacency
+    potential, exchange = repulsion @ q, repulsion * P
+    energy = jnp.sum(kinetic * P.real) + 0.5 * q @ potential - 0.5 * jnp.sum((exchange * P.conj()).real)
+    h = kinetic - exchange + jnp.diag(potential)
+    return energy, 0.5 * (h + h.conj().T)
 
 
-def tv_variance_pure(
-    P: Array,
-    adj: Array,
-    edges: Array,
-    *,
-    J: float | Array = 1.0,
-    V: float | Array = 1.0,
-) -> Array:
-    r"""Exact energy variance $\mathrm{Var}_H(P)$ for a pure Slater 1-RDM ($P^2 = P$) in $O(|E|^2) = O(N^2)$."""
-    N = P.shape[0]
-    Q = jnp.eye(N, dtype=P.dtype) - P
-    _, h = tv_energy_and_mf(P, adj, J=J, V=V)
+def tv_variance_pure(P: Array, spec: TVLatticeSpec) -> Array:
+    r"""Energy variance of a Slater determinant.
 
-    # 1p-1h connected contribution: ||Q h P||_F^2
-    qhp = Q @ h @ P
-    var_1 = jnp.real(jnp.sum(qhp * qhp.conj()))
-
-    # 2p-2h connected contribution summed over all pairs of undirected edges e=(i,j), e'=(k,l)
-    # Using P_{ab} = <a_b^dag a_a>, <a_i^dag a_k> = P_{ki} and <a_i a_k^dag> = Q_{ik}.
-    ei = edges[:, 0]
-    ej = edges[:, 1]
-    # det([[P_{ki}, P_{li}], [P_{kj}, P_{lj}]]) with shape (n_edges, n_edges)
-    P_ki = P[ei[None, :], ei[:, None]]
-    P_li = P[ej[None, :], ei[:, None]]
-    P_kj = P[ei[None, :], ej[:, None]]
-    P_lj = P[ej[None, :], ej[:, None]]
-    det_P = P_ki * P_lj - P_li * P_kj
-
-    Q_ik = Q[ei[:, None], ei[None, :]]
-    Q_il = Q[ei[:, None], ej[None, :]]
-    Q_jk = Q[ej[:, None], ei[None, :]]
-    Q_jl = Q[ej[:, None], ej[None, :]]
-    det_Q = Q_ik * Q_jl - Q_il * Q_jk
-
-    var_2 = (V**2) * jnp.real(jnp.sum(det_P * det_Q))
-    return var_1 + var_2
-
-
-def tv_staggered_moments(P: Array, eta: Array) -> tuple[Array, Array]:
-    r"""Exact Wick moments $(M_2, \langle m^4 \rangle)$ of $m = \frac{1}{N}\sum_i \eta_i n_i$ via Levitov–Lesovik cumulants.
-
-    Works identically for both pure Slater determinants ($P^2 = P$) and thermal
-    Gaussian states ($0 \preceq P \preceq I$).
+    Single excitations contribute $\|Q h P\|^2$ with $Q = 1 - P$. Double excitations contribute $V^2$ times a sum over
+    pairs of bonds of a $2 \times 2$ minor of $P$ times one of $Q$, so the whole effort beyond matrix products is
+    $O(N^2)$.
     """
-    N = P.shape[0]
-    # M(lambda) = I + (cosh lambda - 1) P + sinh(lambda) P D with D = diag(eta), D^2 = I.
-    A1 = P * eta[None, :]  # P D
-    A2 = P
-    A1_sq = A1 @ A1
-    k1 = jnp.real(jnp.trace(A1))
-    k2 = jnp.real(jnp.trace(A2) - jnp.trace(A1_sq))
-    A2_A1 = A2 @ A1
-    k3 = jnp.real(k1 - 3.0 * jnp.trace(A2_A1) + 2.0 * jnp.sum(A1_sq * A1.T))
-    k4 = jnp.real(
-        jnp.trace(A2)
-        - 4.0 * jnp.trace(A1_sq)
-        - 3.0 * jnp.sum(A2 * A2.T)
-        + 12.0 * jnp.sum(A2 * A1_sq.T)
-        - 6.0 * jnp.sum(A1_sq * A1_sq.T)
-    )
-    x2 = k1**2 + k2
-    x4 = k4 + 4.0 * k3 * k1 + 3.0 * k2**2 + 6.0 * k2 * k1**2 + k1**4
-    inv_n2 = 1.0 / float(N * N)
-    return x2 * inv_n2, x4 * (inv_n2 * inv_n2)
+    Q = jnp.eye(spec.n_sites) - P
+    singles = Q @ tv_energy_and_mf(P, spec)[1] @ P
+    i, j = spec.lattice.edges().T
+
+    def minors(A):
+        return A[i[:, None], i] * A[j[:, None], j] - A[i[:, None], j] * A[j[:, None], i]
+
+    doubles = spec.V**2 * jnp.sum(minors(P).T * minors(Q)).real
+    return jnp.sum(singles.real**2 + singles.imag**2) + doubles
 
 
-def tv_subsystem_entropy(P: Array, sub_sites: Array) -> Array:
-    r"""Exact von Neumann entanglement entropy $S(\rho_A)$ of a fermionic Gaussian state on `sub_sites`."""
-    return fermions.entropy(fermions.normal_covariance(P[jnp.ix_(sub_sites, sub_sites)]))
+def tv_staggered_moments(P: Array, spec: TVLatticeSpec) -> Array:
+    r"""Moments $M_2 = \langle m^2 \rangle$ and $\langle m^4 \rangle$ of the staggered density in a pure or mixed state.
+
+    With $m$ as in `TVLatticeSpec.order_parameter`, they follow from the first four cumulants of $N m$. These are the
+    derivatives of $\ln \langle e^{\lambda N m} \rangle = \ln \det[1 + P (e^{\lambda \eta} - 1)]$ at $\lambda = 0$.
+    """
+    A = P * spec.signs
+    A2 = A @ A
+
+    def trace(X, Y):
+        return jnp.sum(X * Y.T).real
+
+    k1 = jnp.trace(A).real
+    k2 = jnp.trace(P - A2).real
+    k3 = k1 - 3 * trace(P, A) + 2 * trace(A2, A)
+    k4 = jnp.trace(P - 4 * A2).real - 3 * trace(P, P) + 12 * trace(P, A2) - 6 * trace(A2, A2)
+    second = k2 + k1**2
+    fourth = k4 + 4 * k3 * k1 + 3 * k2**2 + 6 * k2 * k1**2 + k1**4
+    n = float(spec.n_sites)
+    return jnp.stack([second / n**2, fourth / n**4])
 
 
-# ---------------------------------------------------------------------------
-# 1. Minimum variance at fixed energy (Sec. III.A / App. A)
-# ---------------------------------------------------------------------------
+def binder_cumulant(moments: Array) -> Array:
+    r"""$U_4 = 1 - \langle m^4 \rangle / (3 M_2^2)$ from the moments of `tv_staggered_moments` on the last axis."""
+    return 1 - moments[..., 1] / (3 * moments[..., 0] ** 2)
 
 
-def _fixed_energy_problem(E0: Array, adj: Array, edges: Array, J: Array, V: Array) -> ManifoldProblem:
-    r"""Variance over Slater frames $U$ with $E(UU^\dagger) = E_0$, in charts that stay on this energy shell."""
+def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
+    """The `n_occ` orbitals of highest occupation."""
+    return jnp.linalg.eigh(P)[1][:, -n_occ:]
+
+
+def random_half_filled_slater(n_sites: int, *, seed: int = 0) -> Array:
+    """Orbitals of a random Slater determinant at half filling, uniform in the Haar measure."""
+    real, imag = np.random.default_rng(seed).normal(size=(2, n_sites, n_sites // 2))
+    return jnp.asarray(np.linalg.qr(real + 1j * imag)[0])
+
+
+# --- Smallest variance at fixed energy (Sec. III A) ---
+
+
+def _fixed_energy_problem(E0: Array, spec: TVLatticeSpec) -> ManifoldProblem:
+    r"""Variance over orbitals $U$ with the energy $E(U U^\dagger) = E_0$, in charts that stay on this energy shell."""
     manifold = GrassmannManifold()
 
     def energy_gradient(U: Array) -> Array:
         """Half of the Riemannian gradient of the energy."""
-        return project_grassmann(U, tv_energy_and_mf(U @ U.conj().T, adj, J=J, V=V)[1] @ U)
+        return project_grassmann(U, tv_energy_and_mf(U @ U.conj().T, spec)[1] @ U)
 
     def excess(step: Array, U: Array, xi: Array) -> Array:
         X = manifold.retract_step(U, xi, step)
-        return tv_energy_and_mf(X @ X.conj().T, adj, J=J, V=V)[0] - E0
+        return tv_energy_and_mf(X @ X.conj().T, spec)[0] - E0
 
     def chart(U: Array):
         def point(K: Array) -> Array:
@@ -231,32 +207,17 @@ def _fixed_energy_problem(E0: Array, adj: Array, edges: Array, J: Array, V: Arra
         xi = energy_gradient(U)
         norm2 = jnp.sum(xi.real**2 + xi.imag**2)
         along = jnp.real(jnp.vdot(xi, g)) / jnp.where(norm2 > 1e-24, norm2, 1.0)
-        # The norm of the generator B in the flow dP/dt = [B, P] of the paper.
+        # The norm of the generator B in the flow dP/ds = [B, P], the form of Eq. (7) for the projector P.
         return jnp.linalg.norm(g - along * xi) / math.sqrt(2.0)
 
-    def variance(U: Array) -> Array:
-        return tv_variance_pure(U @ U.conj().T, adj, edges, J=J, V=V)
-
-    return ManifoldProblem(variance, chart, residual)
+    return ManifoldProblem(lambda U: tv_variance_pure(U @ U.conj().T, spec), chart, residual)
 
 
 @partial(jax.jit, static_argnames="max_steps")
-def _minimize_variance(U0, adj, edges, J, V, grad_tol, max_steps) -> SolveResult:
-    E0, _ = tv_energy_and_mf(U0 @ U0.conj().T, adj, J=J, V=V)
-    problem = _fixed_energy_problem(E0, adj, edges, J, V)
-    result = minimize(problem, U0, tol=grad_tol, max_steps=max_steps)
-    P = result.value @ result.value.conj().T
-    return replace(result, value=P, aux={**result.aux, "energy": tv_energy_and_mf(P, adj, J=J, V=V)[0]})
-
-
 def minimize_variance(
-    P0: Array,
-    spec: TVLatticeSpec,
-    *,
-    max_steps: int = 2000,
-    grad_tol: float = 1e-6,
+    P0: Array, spec: TVLatticeSpec, *, max_steps: int = 2000, grad_tol: float = 1e-6
 ) -> SolveResult:
-    r"""Minimize $\mathrm{Var}_H(P)$ over Slater determinants with the mean energy of the projector $P_0$.
+    r"""Minimize the energy variance over Slater determinants with the mean energy of the projector $P_0$.
 
     Uses `minimizers.minimize` (L-BFGS) in charts of the Grassmannian that return to the energy
     shell $E(P) = E(P_0)$. The variance has many local minima: compare several `P0`.
@@ -265,591 +226,274 @@ def minimize_variance(
     the mean energy as `aux["energy"]`. It has converged when `residual`, the norm of the
     gradient at fixed energy, is at most `grad_tol`.
     """
-    U0 = orbitals_from_1rdm(jnp.asarray(P0, dtype=jnp.complex128), spec.n_occ)
-    edges = jnp.asarray(spec.lattice.edges(), dtype=jnp.int32)
-    return _minimize_variance(U0, spec.adjacency, edges, spec.J, spec.V, grad_tol, max_steps)
+    U0 = orbitals_from_1rdm(P0.astype(complex), spec.n_occ)
+    E0, _ = tv_energy_and_mf(U0 @ U0.conj().T, spec)
+    result = minimize(_fixed_energy_problem(E0, spec), U0, tol=grad_tol, max_steps=max_steps)
+    P = result.value @ result.value.conj().T
+    return replace(result, value=P, aux={**result.aux, "energy": tv_energy_and_mf(P, spec)[0]})
 
 
-# ---------------------------------------------------------------------------
-# 2. Real-time & Imaginary-time TDVP for Slater states
-# ---------------------------------------------------------------------------
+# --- Time evolution of determinants with the time-dependent variational principle (TDVP) ---
 
 
 @partial(jax.jit, static_argnames=("n_steps", "sub_steps"))
-def _tdvp_real_time_orbitals(U0, adj, dt, J, V, n_steps, sub_steps) -> Array:
-    def rhs(U: Array) -> Array:
-        return -1j * (tv_energy_and_mf(U @ U.conj().T, adj, J=J, V=V)[1] @ U)
-
-    def step(U: Array, h: Array) -> Array:
-        return polar_retract(dynamics.rk4_step(rhs, U, h))
-
-    dts = jnp.full((n_steps, sub_steps), dt / sub_steps)
-    return dynamics.record_steps(step, U0, dts, lambda U: U)[1]
-
-
 def tdvp_real_time_orbitals(
-    U0: Array,
-    spec: TVLatticeSpec,
-    *,
-    dt: float,
-    n_steps: int,
-    sub_steps: int = 4,
+    U0: Array, spec: TVLatticeSpec, *, dt: float | Array, n_steps: int, sub_steps: int = 4
 ) -> Array:
-    r"""Evolve orthonormal Slater orbitals $U(t) \in \mathbb{C}^{N \times N_e}$ under real-time TDVP $\dot{U} = -i h(U U^\dagger) U$.
+    r"""Orbitals at `n_steps + 1` times with the distance `dt` (first axis), from $\dot{U} = -i h(U U^\dagger) U$.
 
-    Uses 4th-order RK4 with polar re-orthonormalization preserving $U^\dagger U = I$
-    and mean energy $E(t) = E(0)$.
+    Each interval consists of `sub_steps` Runge–Kutta steps of fourth order. The mean energy is conserved.
     """
-    return _tdvp_real_time_orbitals(
-        jnp.asarray(U0, dtype=jnp.complex128), spec.adjacency, dt, spec.J, spec.V, int(n_steps), int(sub_steps)
-    )
+
+    def velocity(U):
+        return -1j * tv_energy_and_mf(U @ U.conj().T, spec)[1] @ U
+
+    def step(U, h):
+        return polar_retract(dynamics.rk4_step(velocity, U, h))
+
+    steps = jnp.full((n_steps, sub_steps), dt / sub_steps)
+    return dynamics.record_steps(step, U0.astype(complex), steps, lambda U: U)[1]
 
 
 @partial(jax.jit, static_argnames="n_steps")
 def tdvp_imag_time_1rdm(
-    P0: Array,
-    adj: Array,
-    *,
-    tau_final: float | Array,
-    n_steps: int,
-    J: float | Array = 1.0,
-    V: float | Array = 1.0,
+    P0: Array, spec: TVLatticeSpec, *, tau_final: float | Array, n_steps: int
 ) -> tuple[Array, Array]:
-    r"""Evolve pure Slater 1-RDM under imaginary-time TDVP $\dot{P} = -\{(I - P), h(P) P\}$ and accumulate exact log-norm.
+    r"""Projector and log squared norm after imaginary-time evolution of a determinant.
 
-    Returns final 1-RDM `P(tau_final)` and exact TDVP log-squared-norm
-    $\ln\|\Psi_G(\tau_{\mathrm{final}})\|^2 = -2 \int_0^{\tau_{\mathrm{final}}} E(P(\tau))\,\mathrm{d}\tau$
-    integrated via RK4. This is a fixed-time evolution: the log-norm depends on
-    `tau_final`, so no residual stops it early.
+    The projector follows $\dot{P} = -(1 - P) h P - P h (1 - P)$, and the log squared norm is
+    $-2 \int_0^\tau E(P(\tau'))\,\mathrm{d}\tau'$. Both are integrated with `n_steps` Runge–Kutta steps.
     """
-    def field(P):
-        return tv_energy_and_mf(P, adj, J=J, V=V)
-
-    dts = jnp.full((1, n_steps), tau_final / n_steps, dtype=P0.real.dtype)
-    return fermions.slater_norm_path(field, P0, dts)[0]
+    steps = jnp.full((1, n_steps), tau_final / n_steps)
+    return fermions.slater_norm_path(lambda P: tv_energy_and_mf(P, spec), P0, steps)[0]
 
 
-def orbitals_from_1rdm(P: Array, n_occ: int) -> Array:
-    r"""Extract orthonormal occupied Slater orbitals $U \in \mathbb{C}^{N \times N_e}$ from pure 1-RDM $P$."""
-    evals, evecs = jnp.linalg.eigh(0.5 * (P + P.conj().T))
-    return evecs[:, -n_occ:]
+# --- Superposition of the states of a trajectory (Sec. III B) ---
 
 
-def random_half_filled_slater(n_sites: int, *, seed: int = 0) -> Array:
-    r"""Draw a Haar-random half-filled Slater orbital matrix $U \in \mathbb{C}^{N \times N/2}$."""
-    rng = np.random.default_rng(seed)
-    n_occ = n_sites // 2
-    Z = rng.normal(size=(n_sites, n_occ)) + 1j * rng.normal(size=(n_sites, n_occ))
-    Q, _ = np.linalg.qr(Z)
-    return jnp.asarray(Q, dtype=jnp.complex128)
-
-
-# ---------------------------------------------------------------------------
-# 3. Krylov Gaussian subspace |mu_Psi> (Sec. III.B / App. B)
-# ---------------------------------------------------------------------------
-
-
+@partial(jax.jit, static_argnames="max_dim")
 def select_krylov_orbitals(
-    U_traj: Array,
-    *,
-    eta_tol: float = 1e-3,
-    max_dim: int | None = None,
-) -> tuple[Array, np.ndarray]:
-    r"""Greedily retain linearly independent Slater snapshots with $\|(I - \Pi_\Psi)|\Psi_G^k\rangle\|^2 > \eta_{\mathrm{tol}}$.
+    trajectory: Array, *, max_dim: int, eta_tol: float | Array = 2e-2
+) -> tuple[Array, Array]:
+    r"""Keep the states of a trajectory that add a new direction to the span of those kept before them.
 
-    Returns selected orbital stack of shape `(K, N, N_e)` and original snapshot indices.
+    A state is new if the squared norm of its part outside this span exceeds `eta_tol`. The projections are the
+    columns of a Cholesky factorization of the overlap matrix that skips the other states, so only the overlaps with the
+    kept states are computed.
+
+    Returns the orbitals of `max_dim` states and their increasing indices in the trajectory. If there are fewer new
+    states, the remaining indices equal the length of the trajectory and belong to copies of its first state.
     """
-    U_np = np.asarray(U_traj, dtype=np.complex128)
-    n_snap = U_np.shape[0]
-    selected: list[int] = [0]
-    S_sel = np.array([[1.0 + 0.0j]], dtype=np.complex128)
-    L_sel = np.array([[1.0 + 0.0j]], dtype=np.complex128)
-    use_eigh = False
-    ev_keep = np.array([1.0], dtype=np.float64)
-    vec_keep = np.array([[1.0 + 0.0j]], dtype=np.complex128)
-    eig_floor = max(1e-13, 1e-3 * float(eta_tol))
+    length = len(trajectory)
 
-    for k in range(1, n_snap):
-        if max_dim is not None and len(selected) >= max_dim:
-            break
-        Uk = U_np[k]
-        U_prev = U_np[selected]  # (m, N, Ne)
-        ov_mats = np.einsum("mni,nj->mij", U_prev.conj(), Uk)
-        s_vec = np.linalg.det(ov_mats)  # (m,)
-        if not use_eigh:
-            y = np.linalg.solve(L_sel, s_vec)
-            resid = float(1.0 - np.real(np.vdot(y, y)))
-        else:
-            proj = vec_keep.conj().T @ s_vec
-            resid = float(1.0 - np.sum((np.abs(proj) ** 2) / ev_keep))
+    def keep(carry, column):
+        factor, outside = carry
+        new = outside > eta_tol
+        index = jnp.argmax(new)
+        overlaps = slater_gram(trajectory, trajectory[index][None])[:, 0]
+        part = (overlaps - factor @ factor[index].conj()) / jnp.sqrt(jnp.where(new[index], outside[index], jnp.inf))
+        outside = outside - (part.real**2 + part.imag**2)
+        return (factor.at[:, column].set(part), outside), jnp.where(new[index], index, length)
 
-        if resid > eta_tol:
-            selected.append(k)
-            m = len(selected)
-            S_new = np.zeros((m, m), dtype=np.complex128)
-            S_new[:-1, :-1] = S_sel
-            S_new[:-1, -1] = s_vec
-            S_new[-1, :-1] = s_vec.conj()
-            S_new[-1, -1] = 1.0
-            S_sel = S_new
-            if not use_eigh and resid >= 1e-6:
-                L_new = np.zeros((m, m), dtype=np.complex128)
-                L_new[:-1, :-1] = L_sel
-                L_new[-1, :-1] = y.conj()
-                L_new[-1, -1] = math.sqrt(resid)
-                L_sel = L_new
-            else:
-                use_eigh = True
-                ev, vec = np.linalg.eigh(0.5 * (S_sel + S_sel.conj().T))
-                mask = ev > eig_floor * max(float(ev[-1]), 1.0)
-                ev_keep = ev[mask]
-                vec_keep = vec[:, mask]
-
-    idx = np.asarray(selected, dtype=np.int32)
-    return jnp.asarray(U_np[idx], dtype=jnp.complex128), idx
+    start = jnp.zeros((length, max_dim), trajectory.dtype), jnp.ones(length)
+    _, indices = jax.lax.scan(keep, start, jnp.arange(max_dim))
+    return trajectory[indices % length], indices
 
 
-def krylov_subspace_dimension(
-    U_traj: Array,
-    snap_indices: list[int] | np.ndarray,
-    *,
-    tol: float = 1e-10,
-) -> np.ndarray:
-    r"""Compute exact linear-independence rank $\dim V_\Psi(t_{\max})$ at each prefix snapshot index."""
-    snaps = [min(int(k), int(U_traj.shape[0]) - 1) for k in snap_indices]
-    k_max = max(snaps)
-    S_full = np.asarray(slater_gram(jnp.asarray(U_traj[: k_max + 1], dtype=jnp.complex128), batch_size=16))
-    S_full = 0.5 * (S_full + S_full.conj().T)
-    dims = np.zeros(len(snaps), dtype=np.int32)
-    for i, k in enumerate(snaps):
-        ev = np.linalg.eigvalsh(S_full[: k + 1, : k + 1])
-        dims[i] = int(np.sum(ev > tol * max(float(ev[-1]), 1.0)))
-    return dims
+def krylov_subspace_dimension(trajectory: Array, indices: np.ndarray, *, tol: float = 1e-10) -> np.ndarray:
+    r"""Dimension of the span of a trajectory up to each of the `indices`.
+
+    It is the number of eigenvalues of the overlap matrix above `tol` times the largest one.
+    """
+    overlaps = np.asarray(slater_gram(trajectory[: max(indices) + 1], batch_size=16))
+    spectra = [np.linalg.eigvalsh(overlaps[: k + 1, : k + 1]) for k in indices]
+    return np.array([np.sum(s > tol * s[-1]) for s in spectra])
 
 
 def build_krylov_gram_matrices(
-    U_basis: Array,
-    spec: TVLatticeSpec,
-    *,
-    chunk_size: int | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    r"""Build exact Hermitian `(S, H, H2)` Gram matrices on a `SlaterKet` Krylov basis `U_basis`."""
-    S_mat, H_mat, H2_mat = HamiltonianMoments.from_branches(
-        spec.as_operator_sum(), SlaterKet(orbitals=U_basis), chunk_size=chunk_size
-    )
-    S_np = np.asarray(0.5 * (S_mat + S_mat.conj().T), dtype=np.complex128)
-    H_np = np.asarray(0.5 * (H_mat + H_mat.conj().T), dtype=np.complex128)
-    H2_np = np.asarray(0.5 * (H2_mat + H2_mat.conj().T), dtype=np.complex128)
-    return S_np, H_np, H2_np
-
-
-def solve_krylov_from_matrices(
-    S_np: np.ndarray,
-    H_np: np.ndarray,
-    H2_np: np.ndarray,
-    *,
-    E_target: float | None = None,
-    s_eig_cut: float = 1e-10,
-) -> dict[str, Any]:
-    r"""Solve $K_\Psi \mathbf{c} = \lambda S \mathbf{c}$ for $|\mu_\Psi\rangle$ from precomputed `(S, H, H2)`."""
-    if E_target is None:
-        E_target = float(np.real(H_np[0, 0] / S_np[0, 0]))
-
-    with jax.enable_x64():
-        result = HamiltonianMoments(S_np, H_np, H2_np).minimum_residual(
-            E_target, rtol=s_eig_cut, atol=s_eig_cut
-        )
-        if not int(result.rank):
-            raise ValueError("No direction survives the Gram cutoff.")
-        c = jnp.asarray(result.coefficients, dtype=jnp.complex128)
-    return {
-        "coeffs": c,
-        "S": S_np,
-        "H": H_np,
-        "H2": H2_np,
-        "E_target": E_target,
-        "E": float(result.energy),
-        "variance": max(0.0, float(result.variance)),
-        "lambda_min": float(result.objective),
-        "eff_dim": int(result.rank),
-    }
-
-
-def solve_krylov_min_variance(
-    U_basis: Array,
-    spec: TVLatticeSpec,
-    *,
-    E_target: float | None = None,
-    s_eig_cut: float = 1e-10,
-    chunk_size: int | None = None,
-) -> dict[str, Any]:
-    r"""Build exact $(S, H, H^2)$ on `U_basis` and solve $K_\Psi \mathbf{c} = \lambda S \mathbf{c}$ for $|\mu_\Psi\rangle$.
-
-    Uses Layer-2 `hamiltonian_squared_matrix`, which also holds between orthogonal
-    states, and canonical Löwdin orthogonalization with eigenvalue cutoff `s_eig_cut`.
-    """
-    S_np, H_np, H2_np = build_krylov_gram_matrices(U_basis, spec, chunk_size=chunk_size)
-    return solve_krylov_from_matrices(S_np, H_np, H2_np, E_target=E_target, s_eig_cut=s_eig_cut)
+    orbitals: Array, spec: TVLatticeSpec, *, chunk_size: int | None = None
+) -> HamiltonianMoments:
+    r"""Matrices of $1$, $H$ and $H^2$ between determinants, whose orbitals are stacked on the first axis."""
+    return HamiltonianMoments.from_branches(spec.as_operator_sum(), SlaterKet(orbitals), chunk_size=chunk_size)
 
 
 @jax.jit
-def _krylov_m2_matrix_jit(U_basis: Array, eta_arr: Array) -> Array:
-    N = U_basis.shape[1]
-    h_1 = jnp.eye(N, dtype=jnp.float64)
-    V_2 = 2.0 * (jnp.outer(eta_arr, eta_arr) - h_1)
-    tr = transition.slater_transition(U_basis[:, None], U_basis)
-    return transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
+def solve_krylov_from_matrices(moments: HamiltonianMoments, sizes: Array) -> ResidualMinimum:
+    r"""State of small variance in the span of the first states, for each number of states in `sizes`.
+
+    This state $|\mu_\Psi\rangle$ minimizes $\langle (H - E)^2 \rangle$ with the energy $E$ of the first state (Eq. 10).
+    Eigenvalues of the overlap matrix below $10^{-10}$ times the largest one are left out.
+    """
+    energy = moments.first[0, 0].real / moments.gram[0, 0].real
+    return jax.vmap(lambda size: moments.leading(size).minimum_residual(energy))(sizes)
 
 
-def krylov_m2_matrix(U_basis: Array, eta: Array) -> np.ndarray:
-    r"""Build the exact staggered-order matrix $M_{ab} = \langle U_a | (\sum_i \eta_i n_i)^2 | U_b \rangle$."""
-    M_mat = _krylov_m2_matrix_jit(
-        jnp.asarray(U_basis, dtype=jnp.complex128), jnp.asarray(eta, dtype=jnp.float64)
-    )
-    return np.asarray(M_mat, dtype=np.complex128)
+# --- Thermal averages (Secs. IV and V) ---
 
 
-# ---------------------------------------------------------------------------
-# 4. Thermal Gaussian Mean-Field & Canonical iGasampling / rGasampling (Sec. IV)
-# ---------------------------------------------------------------------------
-
-
-@partial(jax.jit, static_argnames=("max_iter", "tol", "mixing"))
-def _thermal_mf_sites(P0, adj, beta, J, V, max_iter, tol, mixing) -> SolveResult:
-    """Self-consistent density matrix in real space."""
-
-    def gibbs(P: Array) -> Array:
-        _, h = tv_energy_and_mf(P, adj, J=J, V=V)
-        evals, evecs = jnp.linalg.eigh(h)
-        P_new = (evecs * jax.nn.sigmoid(-beta * evals)) @ evecs.T
-        return 0.5 * (P_new + P_new.T)
-
-    # `max_iter` counts evaluations of the map, the first one included.
-    return solvers.fixed_point(gibbs, P0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
-
-
-@partial(jax.jit, static_argnames=("shape", "max_iter", "tol", "mixing"))
-def _thermal_mf_bloch(seed_order, beta, J, V, shape, max_iter, tol, mixing) -> SolveResult:
-    r"""Self-consistent $(n_{\mathbf{k}}, d_{\mathbf{k}})$ of the $2\times2$ Bloch blocks, for even lengths $\ge 4$."""
-    eps = dispersion_cubic(shape, J=-1.0).reshape(shape)
-
-    def bloch(x: Array) -> tuple[Array, Array, Array]:
-        delta = 4.0 * V * x[0]
-        t_eff = J - V * x[1]
-        Ek = jnp.sqrt(delta**2 + (t_eff * eps) ** 2)
-        return delta, t_eff, tanh_over_energy(Ek, beta)
-
-    def update(x: Array) -> Array:
-        delta, t_eff, th = bloch(x)
-        return jnp.stack([jnp.mean(0.5 * delta * th), -jnp.mean(0.125 * t_eff * (eps**2) * th)])
-
-    x0 = jnp.stack([seed_order, jnp.zeros_like(seed_order)])
-    sol = solvers.fixed_point(update, x0, mixing=mixing, tol=tol, max_steps=max_iter - 1)
-    delta, t_eff, th = bloch(sol.value)
-    return replace(sol, value=(0.5 - 0.5 * (t_eff * eps) * th, 0.5 * delta * th))
-
-
+@partial(jax.jit, static_argnames="max_iter")
 def thermal_mf_tv(
     spec: TVLatticeSpec,
-    beta: float,
+    beta: float | Array,
     *,
-    max_iter: int = 2000,
+    max_iter: int = 1_000_000,
     tol: float = 1e-12,
     mixing: float = 0.5,
     seed_order: float = 0.25,
-) -> dict[str, Any]:
-    r"""Solve thermal Gaussian mean-field self-consistency $P = (I + e^{\beta h(P)})^{-1}$ at half-filling.
+) -> SolveResult:
+    r"""Self-consistent thermal Gaussian state $P = (1 + e^{\beta h(P)})^{-1}$ on a lattice with even sides.
 
-    Exploits exact $2\times 2$ bipartite Bloch block-diagonalization on even
-    periodic $L_x \times L_y$ lattices ($L_x, L_y \ge 4$) for $O(N \log N)$
-    convergence to machine precision, reconstructing the full $N \times N$
-    1-RDM via 2D IFFT to evaluate exact `E`, `M2`, 4th moment `m4`, and Binder
-    cumulant `U4`. Falls back to real-space self-consistency for odd/tiny grids.
+    The sublattices have the densities $\frac{1}{2} \pm \delta$, and neighbors in the direction $a = x, y$ the
+    correlation $\langle a_i^\dagger a_j \rangle = c_a$. The mean field then couples only the momenta $k$ and
+    $k + (\pi, \pi)$, with the energies $\pm\sqrt{(V \delta \sum_a z_a)^2 + \varepsilon_k^2}$ for
+    $\varepsilon_k = \sum_a z_a (J - V c_a) \cos k_a$. Here $z_a = 2$ is the number of neighbors in the direction $a$,
+    or $z_a = 1$ on a side of length two. The damped iteration for $(\delta, c_x, c_y)$ starts from
+    $\delta$ = `seed_order` and $c_a = 0$. It becomes slow close to the critical temperature.
+
+    Returns a `SolveResult` with the density matrix $P$ as `value`, its energy as `aux["energy"]` and the moments of
+    `tv_staggered_moments` as `aux["moments"]`.
     """
-    adj = spec.adjacency
-    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
-    Lx, Ly = int(spec.Lx), int(spec.Ly)
-    options = {"max_iter": int(max_iter), "tol": float(tol), "mixing": float(mixing)}
+    shape = (spec.Lx, spec.Ly)
+    cosines = np.cos(2 * np.pi * np.indices(shape) / np.reshape(shape, (2, 1, 1)))
+    neighbors = np.minimum(2, np.array(shape) - 1)
 
-    if Lx >= 4 and Ly >= 4 and Lx % 2 == 0 and Ly % 2 == 0:
-        seed = jnp.asarray(seed_order, dtype=jnp.float64)
-        sol = _thermal_mf_bloch(seed, beta, spec.J, spec.V, (Lx, Ly), **options)
-        g0, gQ = (circulant_matrix(jnp.fft.ifft2(a).real) for a in sol.value)
-        P = g0 + eta[:, None] * gQ
-    else:
-        P0 = jnp.diag(0.5 + seed_order * eta).astype(jnp.float64)
-        sol = _thermal_mf_sites(P0, adj, beta, spec.J, spec.V, **options)
-        P = sol.value
-    M2, m4 = (float(m) for m in tv_staggered_moments(P, eta))
-    return {
-        "P": P,
-        "E": float(tv_energy_and_mf(P, adj, J=spec.J, V=spec.V)[0]),
-        "M2": M2,
-        "m4": m4,
-        "U4": 1.0 - m4 / max(3.0 * M2 * M2, 1e-30),
-        "residual": float(sol.residual),
-        "n_iter": int(sol.steps) + 1,
-    }
+    def density_matrix(x):
+        r"""Elements between $k$ and $k$ (without the constant $1/2$), and between $k$ and $k + (\pi, \pi)$."""
+        gap = spec.V * neighbors.sum() * x[0]
+        band = jnp.tensordot(neighbors * (spec.J - spec.V * x[1:]), cosines, axes=1)
+        thermal = 0.5 * tanh_over_energy(jnp.hypot(gap, band), beta)
+        return -band * thermal, gap * thermal
+
+    def update(x):
+        normal, staggered = density_matrix(x)
+        return jnp.append(jnp.mean(staggered), jnp.mean(normal * cosines, axis=(1, 2)))
+
+    start = jnp.asarray([seed_order, 0.0, 0.0])
+    result = solvers.fixed_point(update, start, mixing=mixing, tol=tol, max_steps=max_iter)
+    normal, staggered = (circulant_matrix(jnp.fft.ifft2(x).real) for x in density_matrix(result.value))
+    P = 0.5 * jnp.eye(spec.n_sites) + normal + spec.signs[:, None] * staggered
+    aux = {"energy": tv_energy_and_mf(P, spec)[0], "moments": tv_staggered_moments(P, spec)}
+    return replace(result, value=P, aux=aux)
 
 
-# Steps per compiled Metropolis call: a long scan holds memory in proportion to its length on Linux CPU (~0.6 MB per
-# step at L = 6), so `igasampling_tv` runs the chains in calls of this many steps and carries the configurations.
-_IGASAMPLING_CHUNK = 200
-
-
-@partial(jax.jit, static_argnames=("n_steps", "n_it"))
-def _igasampling_chains(occ0, key, adj, eta, tau, J, V, n_steps, n_it):
-    """Advance every chain of `occ0` by `n_steps` Metropolis steps; return the configurations and the series."""
-    n_chains = occ0.shape[0]
-
-    def evaluate(occ: Array) -> tuple[Array, Array, Array]:
-        P0 = jnp.diag(occ.astype(jnp.float64))
-        P_fin, log_w = tdvp_imag_time_1rdm(P0, adj, tau_final=tau, n_steps=n_it, J=J, V=V)
-        return log_w, *tv_staggered_moments(P_fin, eta)
-
-    evaluate = jax.vmap(evaluate)
-
-    @jax.vmap
-    def hop(occ: Array, key: Array) -> Array:
-        k1, k2 = jax.random.split(key)
-        i_rem = jax.random.categorical(k1, jnp.where(occ == 1, 0.0, -1e9))
-        j_add = jax.random.categorical(k2, jnp.where(occ == 0, 0.0, -1e9))
-        return occ.at[i_rem].set(0).at[j_add].set(1)
-
-    def propose(carry, step_key):
-        occ, log_w, _, _ = carry
-        k_prop, k_acc = jax.random.split(step_key)
-        occ_new = hop(occ, jax.random.split(k_prop, n_chains))
-        log_w_new, m2, m4 = evaluate(occ_new)
-        u = jnp.log(jax.random.uniform(k_acc, shape=(n_chains,), minval=1e-15, maxval=1.0))
-        return (occ_new, log_w_new, m2, m4), log_w_new - log_w, u, None
-
-    def measure(state, accept, _):
-        return state[2], state[3], accept.astype(jnp.float64)
-
-    (occ, *_), series = metropolis_scan(
-        (occ0, *evaluate(occ0)), jax.random.split(key, n_steps), propose=propose, measure=measure
-    )
-    return occ, series
-
-
-def binder_chain_statistics(m2_chain: np.ndarray, m4_chain: np.ndarray) -> dict[str, Any]:
-    r"""Pool independent Markov chains into $M_2$, the Binder cumulant $U_4 = 1 - m_4/(3M_2^2)$ and their errors.
-
-    `m2_chain` and `m4_chain` hold the per-chain sample means of $m^2$ and $m^4$. The error of $M_2$ is the
-    standard error across chains and that of $U_4$ a leave-one-chain-out jackknife. Chains from separate
-    runs at the same temperature can be concatenated before the call.
-    """
-    m2_chain = np.asarray(m2_chain, dtype=np.float64)
-    m4_chain = np.asarray(m4_chain, dtype=np.float64)
-    n = m2_chain.size
-
-    def _u4(m2, m4):
-        return 1.0 - m4 / np.maximum(3.0 * m2**2, 1e-30)
-
-    M2 = float(np.mean(m2_chain))
-    m4 = float(np.mean(m4_chain))
-    stats = {"M2": M2, "M2_err": 0.0, "m4": m4, "U4": float(_u4(M2, m4)), "U4_err": 0.0}
-    if n > 1:
-        stats["M2_err"] = float(np.std(m2_chain, ddof=1) / math.sqrt(n))
-    if n > 2:
-        jk = _u4((M2 * n - m2_chain) / (n - 1), (m4 * n - m4_chain) / (n - 1))
-        stats["U4_err"] = float(math.sqrt((n - 1.0) / n * np.sum((jk - np.mean(jk)) ** 2)))
-    return {**stats, "M2_chain": m2_chain, "m4_chain": m4_chain}
-
-
+@partial(jax.jit, static_argnames=("n_chains", "n_blocks", "block", "n_it_steps"))
 def igasampling_tv(
     spec: TVLatticeSpec,
-    beta: float,
+    beta: float | Array,
     *,
     n_chains: int = 16,
-    n_burnin: int = 200,
-    n_samples: int = 600,
+    n_blocks: int = 40,
+    block: int = 20,
     n_it_steps: int = 16,
-    seed: int = 0,
-) -> dict[str, Any]:
-    r"""Canonical `iGasampling` Metropolis–Hastings algorithm (`2611.19313` Eq. 13) in pure JAX.
+    seed: int | Array = 0,
+) -> tuple[Array, Array]:
+    r"""Sample thermal averages of $m^2$ and $m^4$ with states evolved in imaginary time (`iGasampling`, Eq. 13).
 
-    Samples half-filled real-space Fock configurations $|\Psi\rangle$ with weight
-    $\pi_\Psi = \|\Psi_G(\beta/2)\|^2 = \exp(-2\int_0^{\beta/2} E(\tau)\,\mathrm{d}\tau)$
-    via vectorized parallel Markov chains (half initialized from checkerboard
-    order, half from random half-filled Fock states) using single particle–hole
-    hop proposals.
-    The per-step series `m2_samples` and `m4_samples` of shape `(n_samples, n_chains)` are returned for
-    autocorrelation and burn-in analysis.
+    A Markov chain moves one particle at a time through the half-filled product states $|\Psi\rangle$. Each of them
+    evolves into $|\Psi_G(\beta/2)\rangle$ by TDVP with `n_it_steps` steps. The squared norm of this state is the weight
+    of $|\Psi\rangle$, and its moments are averaged. A quarter of the chains starts from each of the two checkerboard
+    states, the others from random states.
+
+    Returns averages over successive blocks of `block` steps with the shape `(n_chains, n_blocks, 2)`, and the fraction
+    of accepted moves in each chain. The averages are NaN if the evolution of a state failed. Leave out the first
+    blocks, check the others with `observable.mcmc.diagnostics` and pool the chains with
+    `observable.thermal.replicate_trace`.
     """
-    N = spec.n_sites
-    n_occ = spec.n_occ
-    adj = spec.adjacency
-    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
-    tau = 0.5 * float(beta)
-    n_it = max(4, int(n_it_steps))
+    if n_blocks % 2:
+        raise ValueError(f"The number of blocks must be even, got {n_blocks}.")
 
-    rng = np.random.default_rng(seed)
-    occ_init = np.zeros((n_chains, N), dtype=np.int32)
-    cb_a = np.where(np.asarray(eta) > 0)[0]
-    cb_b = np.where(np.asarray(eta) < 0)[0]
-    for c in range(n_chains):
-        if c < n_chains // 4:
-            occ_init[c, cb_a] = 1
-        elif c < n_chains // 2:
-            occ_init[c, cb_b] = 1
-        else:
-            idx = rng.choice(N, size=n_occ, replace=False)
-            occ_init[c, idx] = 1
+    def evaluate(occupied):
+        P, log_norm = tdvp_imag_time_1rdm(jnp.diag(occupied), spec, tau_final=beta / 2, n_steps=n_it_steps)
+        return log_norm, tv_staggered_moments(P, spec)
 
-    n_total = int(n_burnin) + int(n_samples)
-    chunk = min(n_total, _IGASAMPLING_CHUNK)
-    occ, key, chunks = jnp.asarray(occ_init), jax.random.PRNGKey(seed + 101), []
-    for _ in range(-(-n_total // _IGASAMPLING_CHUNK)):
-        key, sub = jax.random.split(key)
-        occ, series = _igasampling_chains(occ, sub, adj, eta, tau, spec.J, spec.V, chunk, n_it)
-        chunks.append(np.asarray(series))
-    m2_s, m4_s, acc_s = np.concatenate(chunks, axis=1)[:, n_burnin:n_total]
-    return {
-        **binder_chain_statistics(m2_s.mean(axis=0), m4_s.mean(axis=0)),
-        "accept_rate": float(acc_s.mean()),
-        "n_total_samples": int(n_chains * n_samples),
-        "m2_samples": m2_s,
-        "m4_samples": m4_s,
-    }
+    def move(key, occupied):
+        source, target = jax.random.split(key)
+        i = jax.random.categorical(source, jnp.log(occupied))
+        j = jax.random.categorical(target, jnp.log(1 - occupied))
+        return occupied.at[i].set(0).at[j].set(1), 0.0
+
+    def two_blocks(occupied, key):
+        chains = sampling.metropolis(key, occupied, evaluate, move, burn=0, half=block)
+        return chains.final_state, (jnp.where(chains.finite[:, None, None], chains.mean, jnp.nan), chains.move_rate)
+
+    start_key, key = jax.random.split(jax.random.key(seed))
+    checkerboard = 0.5 * (1 + spec.signs)
+    random = jax.vmap(lambda key: jax.random.permutation(key, checkerboard))(jax.random.split(start_key, n_chains))
+    quarter = 4 * jnp.arange(n_chains)[:, None] // n_chains
+    start = jnp.where(quarter == 0, checkerboard, jnp.where(quarter == 1, 1 - checkerboard, random))
+    _, (moments, rates) = jax.lax.scan(two_blocks, start, jax.random.split(key, n_blocks // 2))
+    return moments.swapaxes(0, 1).reshape(n_chains, -1, 2), rates.mean(axis=(0, 2))
 
 
-@jax.jit
-def _krylov_sh_m2_matrices_jit(
-    U_basis: Array, h_kin: Array, V_int: Array, eta_arr: Array
-) -> tuple[Array, Array, Array]:
-    """Compute exact `(S, H, M2)` matrices on `U_basis (K, N, Ne)` without evaluating `H^2`."""
-    N = U_basis.shape[1]
-    h_1 = jnp.eye(N, dtype=jnp.float64)
-    V_2 = 2.0 * (jnp.outer(eta_arr, eta_arr) - h_1)
-    tr = transition.slater_transition(U_basis[:, None], U_basis)
-    h_val = transition.slater_1body(tr, h_kin) + transition.slater_2body_density(tr, V_int)
-    m2_val = transition.slater_1body(tr, h_1) + transition.slater_2body_density(tr, V_2)
-    return tr.overlap, h_val, m2_val
+def _sample_product_states(spec: TVLatticeSpec, n_states: int, rng: np.random.Generator):
+    """Occupied sites of at least four product states per interaction energy, and the logarithms of their weights."""
+    states = np.array(list(combinations(range(spec.n_sites), spec.n_occ)))
+    spins = -np.ones((len(states), spec.n_sites), dtype=int)
+    np.put_along_axis(spins, states, 1, axis=1)
+    i, j = spec.lattice.edges().T
+    levels, shell = np.unique(np.sum(spins[:, i] * spins[:, j], axis=1), return_inverse=True)
+    chosen, log_weights = [], []
+    for level in range(len(levels)):
+        members = np.flatnonzero(shell == level)
+        count = min(len(members), max(4, math.ceil(n_states / len(levels))))
+        chosen.append(members if count == len(members) else rng.choice(members, size=count, replace=False))
+        log_weights.append(np.full(count, math.log(len(members) / count)))
+    return states[np.concatenate(chosen)], np.concatenate(log_weights)
+
+
+@partial(jax.jit, static_argnames=("n_steps", "max_dim"))
+def _subspace_averages(orbitals, spec, betas, times, dt, n_steps, max_dim):
+    """Weight and order parameter of every initial state for all `times` (in steps) and inverse temperatures."""
+
+    def average(U0):
+        trajectory = tdvp_real_time_orbitals(U0, spec, dt=dt, n_steps=n_steps, sub_steps=2)
+        basis, indices = select_krylov_orbitals(trajectory, max_dim=max_dim)
+        span = GaussianSum(jnp.ones(max_dim), SlaterKet(basis))
+        S, H = hamiltonian_matrix(spec.as_operator_sum(), span, hermitian=True)
+        _, M = hamiltonian_matrix(spec.order_parameter(), span, hermitian=True)
+
+        def until(time):
+            kept = (indices <= time) & (indices <= time)[:, None]
+            spectrum = ProjectedSpectrum.from_matrices(jnp.where(kept, H, 0), jnp.where(kept, S, 0))
+            return spectrum.term(M[None], log_boltzmann(spectrum.energies, betas))
+
+        return jax.vmap(until)(times)
+
+    # Under `jax.vmap` both branches of the `lax.cond` for nearly singular overlaps would run for every pair.
+    return jax.lax.map(average, orbitals)
 
 
 def rgasampling_tv_exact_or_mcmc(
     spec: TVLatticeSpec,
-    betas: np.ndarray,
+    betas: Array,
     *,
     dt: float = 0.05,
     t_max_list: tuple[float, ...] = (0.1, 0.5, 2.0, 10.0),
     n_fock_samples: int = 80,
+    max_dim: int = 80,
     seed: int = 0,
-    s_eig_cut: float = 1e-10,
-) -> dict[float, np.ndarray]:
-    r"""Canonical Krylov-subspace sampling (`rGasampling`, `2611.19313` Eq. 14) on small lattices.
+) -> Array:
+    r"""Thermal average $M_2$ from projections onto the spans of real-time trajectories (`rGasampling`, Eq. 14).
 
-    Draws half-filled Fock states $|\Psi\rangle$, constructs the real-time TDVP
-    Krylov subspace $V_\Psi$ up to $\max t_{\max}$ once per sample, slices prefixes
-    for each $t_{\max}$, diagonalizes $\tilde{H}_\Psi = \Pi_\Psi H \Pi_\Psi$, and
-    evaluates the exact importance-weighted canonical expectation $M_2(\beta)$
-    across all inverse temperatures `betas` simultaneously.
+    Every half-filled product state $|\Psi\rangle$ evolves by TDVP up to the longest time of `t_max_list`, and $H$ is
+    diagonalized in the span of the (at most `max_dim`) states that `select_krylov_orbitals` keeps. The trace runs over
+    all product states, or over about `n_fock_samples` of them, drawn separately at each interaction energy with at
+    least four per energy. All product states are listed first, which limits the size of the lattice.
+
+    Returns $M_2$ for each time (first axis) and each inverse temperature in `betas` (second axis).
     """
-    N = spec.n_sites
-    n_occ = spec.n_occ
-    adj = spec.adjacency
-    h_kin = float(spec.J) * adj
-    V_int = float(spec.V) * adj
-    eta = jnp.asarray(spec.lattice.sublattice_signs(), dtype=jnp.float64)
-
-    t_max_max = max(t_max_list)
-    n_steps_max = int(round(t_max_max / dt))
-    rng = np.random.default_rng(seed)
-
-    betas_arr = np.asarray(betas, dtype=np.float64)
-    n_b = len(betas_arr)
-
-    sample_occ_list: list[np.ndarray] = []
-    sample_log_mult: list[float] = []
-    if N <= 18:
-        edges = spec.lattice.edges()
-        states = np.fromiter(
-            (sum(1 << i for i in comb) for comb in combinations(range(N), n_occ)),
-            dtype=np.int32,
-        )
-        e_int = np.zeros(len(states), dtype=np.int32)
-        for u, v in edges:
-            nu = (states >> int(u)) & 1
-            nv = (states >> int(v)) & 1
-            e_int += (2 * nu - 1) * (2 * nv - 1)
-        uniq_e = np.unique(e_int)
-        per_shell = max(4, int(math.ceil(n_fock_samples / max(len(uniq_e), 1))))
-        for ev_val in uniq_e:
-            shell_states = states[e_int == ev_val]
-            g_k = len(shell_states)
-            m_k = min(g_k, per_shell)
-            chosen = shell_states if m_k == g_k else rng.choice(shell_states, size=m_k, replace=False)
-            lm = math.log(float(g_k) / float(m_k))
-            for st in chosen:
-                occ_idx = np.array([i for i in range(N) if (int(st) >> i) & 1], dtype=np.int32)
-                sample_occ_list.append(occ_idx)
-                sample_log_mult.append(lm)
-    else:
-        for _ in range(n_fock_samples):
-            sample_occ_list.append(np.sort(rng.choice(N, size=n_occ, replace=False)))
-            sample_log_mult.append(0.0)
-
-    n_tot = len(sample_occ_list)
-    log_pi = {tm: np.zeros((n_tot, n_b), dtype=np.float64) for tm in t_max_list}
-    a_vals = {tm: np.zeros((n_tot, n_b), dtype=np.float64) for tm in t_max_list}
-
-    for s_idx, (occ_idx, lm) in enumerate(zip(sample_occ_list, sample_log_mult)):
-        U0 = np.zeros((N, n_occ), dtype=np.complex128)
-        for col, site in enumerate(occ_idx):
-            U0[site, col] = 1.0
-        U_traj = tdvp_real_time_orbitals(jnp.asarray(U0), spec, dt=dt, n_steps=n_steps_max, sub_steps=2)
-        U_sel_full, idx_full = select_krylov_orbitals(U_traj, eta_tol=2e-2, max_dim=80)
-        S_m, H_m, M_m = _krylov_sh_m2_matrices_jit(U_sel_full, h_kin, V_int, eta)
-        S_full = np.asarray(0.5 * (S_m + S_m.conj().T), dtype=np.complex128)
-        H_full = np.asarray(0.5 * (H_m + H_m.conj().T), dtype=np.complex128)
-        M_full = np.asarray(0.5 * (M_m + M_m.conj().T), dtype=np.complex128) / float(N * N)
-
-        for tm in t_max_list:
-            n_k = max(1, int(round(tm / dt)))
-            m_k = max(1, int(np.searchsorted(idx_full, n_k, side="right")))
-            S_np = S_full[:m_k, :m_k]
-            H_np = H_full[:m_k, :m_k]
-            M_np = M_full[:m_k, :m_k]
-
-            s_ev, s_vec = np.linalg.eigh(S_np)
-            keep = s_ev > s_eig_cut * max(float(s_ev[-1]), 1.0)
-            X = s_vec[:, keep] / np.sqrt(s_ev[keep])[None, :]
-            H_orth = 0.5 * ((X.conj().T @ H_np @ X) + (X.conj().T @ H_np @ X).conj().T)
-            M_orth = 0.5 * ((X.conj().T @ M_np @ X) + (X.conj().T @ M_np @ X).conj().T)
-            evals, evecs = np.linalg.eigh(H_orth)
-
-            v0 = X.conj().T @ S_np[:, 0]
-            alpha = evecs.conj().T @ v0
-            M_eig = evecs.conj().T @ M_orth @ evecs
-
-            for bi, beta in enumerate(betas_arr):
-                shift = float(evals[0])
-                w_half = np.exp(-0.5 * beta * (evals - shift)) * alpha
-                den = max(float(np.real(np.vdot(w_half, w_half))), 1e-300)
-                num = float(np.real(np.vdot(w_half, M_eig @ w_half)))
-                log_pi[tm][s_idx, bi] = lm - beta * shift + math.log(den)
-                a_vals[tm][s_idx, bi] = num / den
-
-    out: dict[float, np.ndarray] = {}
-    for tm in t_max_list:
-        res = np.zeros(n_b, dtype=np.float64)
-        for bi in range(n_b):
-            lw = log_pi[tm][:, bi]
-            lw = lw - np.max(lw)
-            w = np.exp(lw)
-            res[bi] = float(np.sum(w * a_vals[tm][:, bi]) / np.sum(w))
-        out[tm] = res
-    return out
+    states, log_weights = _sample_product_states(spec, n_fock_samples, np.random.default_rng(seed))
+    orbitals = np.eye(spec.n_sites)[states].swapaxes(1, 2)
+    times = np.rint(np.asarray(t_max_list) / dt).astype(int)
+    terms = _subspace_averages(orbitals, spec, jnp.asarray(betas), times, dt, int(max(times)), max_dim)
+    return weighted_trace(*terms, log_measure=log_weights[:, None, None]).moments[..., 0]
 
 
 __all__ = [
     "TVLatticeSpec",
-    "binder_chain_statistics",
+    "binder_cumulant",
     "build_krylov_gram_matrices",
     "igasampling_tv",
-    "krylov_m2_matrix",
     "krylov_subspace_dimension",
     "minimize_variance",
     "orbitals_from_1rdm",
@@ -857,12 +501,10 @@ __all__ = [
     "rgasampling_tv_exact_or_mcmc",
     "select_krylov_orbitals",
     "solve_krylov_from_matrices",
-    "solve_krylov_min_variance",
     "tdvp_imag_time_1rdm",
     "tdvp_real_time_orbitals",
     "thermal_mf_tv",
     "tv_energy_and_mf",
     "tv_staggered_moments",
-    "tv_subsystem_entropy",
     "tv_variance_pure",
 ]
