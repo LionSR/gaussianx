@@ -223,7 +223,8 @@ def plot(exact: list[dict], crossover: list[dict], convergence: list[dict]) -> N
         c.set(xlabel=coupling, ylabel="Dressing / renormalization ratio")
         c.set_title(r"(c) Real-space polaron cloud & bandwidth ($2\times 6$)")
         c.set(ylim=(-0.04, 1.24), yticks=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-        c.legend(handles=curves, loc="upper left", ncol=2, fontsize=6.9, columnspacing=0.9)
+        opaque = dict(frameon=True, facecolor="white", edgecolor="none", framealpha=1.0)
+        c.legend(handles=curves, loc="upper left", ncol=2, fontsize=6.9, columnspacing=0.9, **opaque)
 
         for value, color, marker, order in ((0.8, BLUE, "o", "AFM"), (2.4, RUST, "s", "CDW")):
             (static,), rows = (
@@ -233,9 +234,9 @@ def plot(exact: list[dict], crossover: list[dict], convergence: list[dict]) -> N
             chi, E, name = column(rows, "max_bond"), column(rows, "E_per_site"), rf"($\lambda = {value}$)"
             d.semilogy(chi[:-1], E[:-1] - E[-1], f"{marker}-", color=color, ms=4.2, label=f"NGSMPS {order} {name}")
             d.axhline(static["E_per_site"] - E[-1], color=color, ls=":", lw=1.1, label=f"Static LF gap {name}")
-        d.set(xlabel=r"MPS bond dimension $\chi$", ylabel=r"$(E(\chi) - E(\chi_{\max})) / N$ ($t$)", ylim=(4e-7, 0.8))
+        d.set(xlabel=r"MPS bond dimension $\chi$", ylabel=r"$(E(\chi) - E(\chi_{\max})) / N$ ($t$)", ylim=(4e-7, 40.0))
         d.set_title(r"(d) $2\times 6$ bond-dimension convergence ($\chi_{\max}=96$)")
-        d.legend(loc="center right", bbox_to_anchor=(0.99, 0.43), fontsize=7.2)
+        d.legend(loc="upper center", ncol=2, fontsize=6.9, columnspacing=0.9)
 
         savefig(fig, HERE / "fig1_ngsmps_cylinder.pdf")
         plt.close(fig)
