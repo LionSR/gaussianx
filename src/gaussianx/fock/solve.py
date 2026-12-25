@@ -79,9 +79,9 @@ def ground_state(
     - When `D <= dense_threshold`: uses dense `eigh(H)`.
     - When `D > dense_threshold`: uses matrix-free `geometry.krylov.eigsh` from a random vector,
       or from `v0` of shape `(D,)`, until every residual norm $\|H\psi - E\psi\|$ is at most
-      `tol * max(1, |E|)`. It cannot run inside `jax.jit`, and it can miss copies of a degenerate
-      level. In a scan, do not pass the last ground state as `v0`: if the symmetry of the ground
-      state changes, the result would be an excited state.
+      `tol * max(1, |E|)` or at rounding accuracy. It cannot run inside `jax.jit`, and it can miss
+      copies of a degenerate level. In a scan, do not pass the last ground state as `v0`: if the
+      symmetry of the ground state changes, the result would be an excited state.
 
     Returns `(E0, psi0)` (scalar and `(D,)`) when `k == 1`, or `(evals, evecs)`
     of shapes `(k,)` and `(D, k)` when `k > 1`. Raises `RuntimeError` if about `max_steps`

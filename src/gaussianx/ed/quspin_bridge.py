@@ -821,7 +821,7 @@ def quspin_ground_state(
     zblock: int | tuple[Any, int] | None = None,
     blocks: Mapping[str, tuple[Any, int]] | None = None,
     tol: float = 1e-10,
-    maxiter: int | None = None,
+    maxiter: int = 1000,
     v0: Any = None,
     seed: int = 0,
     below: np.ndarray | None = None,
@@ -836,16 +836,18 @@ def quspin_ground_state(
     ARPACK `eigsh(k=k, which='SA')`, started from a normal vector drawn with `seed`, or
     from `v0`. The iteration keeps the symmetry of `v0`: from the ground state at other
     parameters it can return an excited state if the new ground state has another symmetry.
-    ARPACK stores 40 vectors, or `2 * k + 1`, because SciPy's default of 20 can fail to converge on nearly
-    degenerate lowest levels. Raises `NotConverged` if `maxiter` restarts are not enough.
+    The residual norms are at most `tol` times the size of the energies, or at rounding accuracy.
+    ARPACK first stores 40 vectors, or `2 * k + 1`, which is fastest. This can stall on nearly
+    degenerate lowest levels, such as those of electrons that hardly move, so after 100 restarts
+    it begins again with 120 vectors, or `4 * k`. Raises `NotConverged` if `maxiter` restarts are
+    not enough then.
     Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)`
     when `k > 1`, as NumPy arrays, which keep double precision also when `jax_enable_x64`
     is off.
 
     With the lowest states in `below`, one normalized vector or orthonormal columns, and `k == 1`,
-    the next level is returned. ARPACK then solves the Hamiltonian with these states moved to the
-    energy of a trial state orthogonal to them, which bounds the next level from above. Unlike
-    `k = 2` from one start vector, this finds further states of the same energy.
+    the next level is returned, from the Hamiltonian with these states moved to a higher energy.
+    Unlike `k = 2` from one start vector, this finds further states of the same energy.
     """
     from scipy.sparse import issparse
     from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
@@ -890,25 +892,28 @@ def quspin_ground_state(
             v0 = np.random.default_rng(seed + skip).normal(size=dim)
         v0 = np.asarray(v0).ravel()
         v0 = (v0 if np.issubdtype(H.dtype, np.complexfloating) else np.real(v0)).astype(H.dtype)
-        if skip:
-            bra = below.conj().T
+        bra = below.conj().T
 
-            def project(x: np.ndarray) -> np.ndarray:
-                return x - below @ (bra @ x)
+        def project(x: np.ndarray) -> np.ndarray:
+            return x - below @ (bra @ x) if skip else x
 
-            H_full, v0 = H, project(v0)
-            v0 = v0 / np.linalg.norm(v0)
-            shift = float(np.real(np.vdot(v0, H_full @ v0)))
-            H = LinearOperator(
-                H_full.shape,
-                dtype=H_full.dtype,
-                matvec=lambda x: project(H_full @ project(x)) + below @ (shift * (bra @ x)),
-            )
-        ncv = min(dim, max(40, 2 * k_int + 1))
-        try:
-            evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0, ncv=ncv)
-        except ArpackNoConvergence as error:
-            raise NotConverged(f"Exact ground state of {dim} states: {error}") from error
+        v0 = project(v0)
+        # ARPACK first multiplies `v0` by the matrix, which removes a level of energy zero from it
+        # (https://github.com/scipy/scipy/issues/26823). It gets the matrix minus `top` instead. The lowest wanted
+        # level is at most the energy of `v0`, so it lies below `top`; the states in `below` are moved to `top`.
+        top = float(1.1 * np.linalg.norm(H @ v0) / np.linalg.norm(v0)) or 1.0
+        shifted = LinearOperator(H.shape, dtype=H.dtype, matvec=lambda x: project(H @ project(x) - top * x))
+        for ncv, restarts in ((max(40, 2 * k_int + 1), min(100, maxiter)), (max(120, 4 * k_int), maxiter)):
+            try:
+                evals, evecs = eigsh(
+                    shifted, k=k_int, which="SA", tol=float(tol), maxiter=restarts, v0=v0, ncv=min(dim, ncv)
+                )
+                break
+            except ArpackNoConvergence as error:
+                failure = str(error)  # the exception itself would keep ARPACK's vectors in memory
+        else:
+            raise NotConverged(f"Exact ground state of {dim} states: {failure}")
+        evals = evals + top
         order = np.argsort(evals)
         evals, evecs = evals[order], evecs[:, order]
         if k_int > 1:  # ARPACK's vectors of a degenerate level of a complex matrix are not orthogonal
@@ -924,12 +929,12 @@ class QuSpinEDConfig:
     """Eigensolver settings of `QuSpinEDBackend`.
 
     Sectors of at most `dense_threshold` states are diagonalized densely. `tol` bounds the
-    ARPACK tolerance from above, `maxiter` its number of restarts, and `seed` fixes the start vector.
+    ARPACK tolerance from above, `maxiter` limits its restarts, and `seed` fixes the start vector.
     """
 
     dense_threshold: int = 64
     tol: float = 1e-12
-    maxiter: int | None = None
+    maxiter: int = 1000
     seed: int = 0
 
 
