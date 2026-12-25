@@ -46,7 +46,6 @@ The system is a `gaussianx.operator.SpinBosonSystem`. The pullback is an
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 import math
 from typing import Any
 
@@ -59,8 +58,9 @@ from .. import solvers
 from copy import replace
 from ..dynamics import rk4_step
 from ..gaussian import bosons as _bosons
+from ..geometry.tangent import symmetric_function
 from ..group import su2
-from ..minimizers import lbfgs as _lbfgs
+from ..minimizers import lbfgs
 from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, local_spin_word
 from ..results import SolveResult
@@ -448,93 +448,39 @@ def _even_parity_initial_mps(n_sites: int, *, seed: int = 42) -> Any:
     return psi
 
 
-def _spd_from_lower_tri(theta: Array, n: int) -> Array:
-    """Map unconstrained `(n*(n+1)//2,)` vector to SPD matrix `L L^T` with softplus diagonal."""
-    idx_r, idx_c = np.tril_indices(n)
-    L = jnp.zeros((n, n), dtype=jnp.float64).at[idx_r, idx_c].set(theta)
-    diag_raw = jnp.diagonal(L)
-    # Smooth strictly positive diagonal via exp(clip) centered at 1 when diag_raw == 0
-    diag_pos = jnp.exp(jnp.clip(diag_raw, -6.0, 6.0))
-    L = L.at[jnp.arange(n), jnp.arange(n)].set(diag_pos)
-    G = L @ L.T
-    return 0.5 * (G + G.T)
+def _boson_moments(Delta_x: Array, y: Array) -> tuple[Array, Array]:
+    r"""$\Delta_R = (\Delta_x, 0)$ and $\Gamma_b = e^{-y} \oplus e^y$ for a symmetric matrix $y$."""
+    _, covariances = symmetric_function(_bosons.squeezed_variances, y)
+    return jnp.append(Delta_x, jnp.zeros_like(Delta_x)), jax.scipy.linalg.block_diag(*covariances)
 
 
-def _lower_tri_from_spd(G: Array) -> Array:
-    """Inverse chart of `_spd_from_lower_tri` for SPD matrix `G`."""
-    n = int(G.shape[0])
-    L = jnp.linalg.cholesky(0.5 * (G + G.T) + 1e-14 * jnp.eye(n, dtype=jnp.float64))
-    diag_log = jnp.log(jnp.maximum(jnp.diagonal(L), 1e-6))
-    L_chart = L.at[jnp.arange(n), jnp.arange(n)].set(diag_log)
-    idx_r, idx_c = np.tril_indices(n)
-    return L_chart[idx_r, idx_c]
+@jax.jit
+def _optimal_bosons(couplings: tuple[Array, ...], spins: tuple[Array, ...], x: tuple[Array, ...]):
+    r"""Parameters $(\lambda_x, \Delta_x, y)$ of lowest energy at fixed spins, and the gradient of the energy at `x`.
 
+    `couplings` are $\omega_0$, $\Omega$ and $G$, and `spins` the averages of $\sigma^x_j$, $\sigma^x_j \sigma^x_k$ and
+    $\sigma^z_j$. For them the best displacement is $\Delta_x = -(\lambda_x + 2\Omega^{-1} G)\langle\sigma^x\rangle$.
+    """
+    w0, Om, G = couplings
+    mx, Sxx, mz = spins
 
-def _quadrature_covariances(g_param: Array, N_b: int, squeezing: str) -> tuple[Array, Array]:
-    """Covariances `(Gamma_pp, Gamma_xx)`, inverse to each other, of the squeezing chart."""
-    eye_b = jnp.eye(N_b, dtype=jnp.float64)
-    if squeezing == "none":
-        return eye_b, eye_b
-    if squeezing == "diagonal":
-        d_pp = jnp.exp(jnp.clip(g_param, -6.0, 6.0))
-        return jnp.diag(d_pp), jnp.diag(1.0 / d_pp)
-    G_pp = _spd_from_lower_tri(g_param, N_b)
-    Lc = jnp.linalg.cholesky(G_pp + 1e-14 * eye_b)
-    Linv = jax.lax.linalg.triangular_solve(Lc, eye_b, left_side=True, lower=True)
-    G_xx = Linv.T @ Linv
-    return G_pp, 0.5 * (G_xx + G_xx.T)
+    def best_displacement(lx: Array) -> Array:
+        return -(lx + 2.0 * jnp.linalg.solve(Om, G)) @ mx
 
+    def energy(lx: Array, dx: Array, y: Array) -> Array:
+        _, (G_xx, G_pp) = symmetric_function(_bosons.squeezed_variances, y)
+        bosons = 0.25 * (jnp.trace(Om @ (G_xx + G_pp)) + dx @ Om @ dx) - 0.5 * jnp.trace(Om)
+        coupling = jnp.sum((lx.T @ (0.25 * Om @ lx + G)) * Sxx) + dx @ (0.5 * Om @ lx + G) @ mx
+        overlap = jnp.exp(-0.5 * jnp.sum(lx * (G_pp @ lx), axis=0))
+        return bosons + coupling + 0.5 * jnp.sum(w0 * mz * overlap)
 
-@partial(jax.jit, static_argnames=("z2_symmetric", "squeezing", "max_steps", "gtol"))
-def _optimize_trs_bosons_lbfgs(
-    w0: Array,
-    Om: Array,
-    G: Array,
-    mx: Array,
-    Sxx: Array,
-    mz: Array,
-    lam_x_init: Array,
-    Delta_x_init: Array,
-    Gamma_pp_init: Array,
-    *,
-    z2_symmetric: bool,
-    squeezing: str,
-    max_steps: int,
-    gtol: float,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Minimize exact TRS Spin–Boson variational energy over $(\lambda_x, \Delta_x, \Gamma_{pp})$ via `minimizers.lbfgs`."""
-    N_b = G.shape[0]
-    Om_sym = 0.5 * (Om + Om.T)
-    tr_Om = jnp.trace(Om_sym)
-    e_scale = jnp.maximum(jnp.max(jnp.abs(Om_sym)) + jnp.max(jnp.abs(w0)), 1.0)
+    def reduced(free: tuple[Array, Array]) -> Array:
+        lx, y = free
+        return energy(lx, best_displacement(lx), y)
 
-    if squeezing == "none":
-        g_init = jnp.zeros((1,), dtype=jnp.float64)
-    elif squeezing == "diagonal":
-        g_init = jnp.log(jnp.maximum(jnp.diagonal(Gamma_pp_init), 1e-6))
-    else:
-        g_init = _lower_tri_from_spd(Gamma_pp_init)
-
-    def displacement(dx_p: Array) -> Array:
-        return jnp.zeros((N_b,), dtype=jnp.float64) if z2_symmetric else dx_p
-
-    def loss(params: tuple[Array, Array, Array]) -> Array:
-        lx, dx_p, g_p = params
-        G_pp, G_xx = _quadrature_covariances(g_p, N_b, squeezing)
-        dx = displacement(dx_p)
-        E_b = 0.25 * (
-            jnp.trace(Om_sym @ G_xx) + jnp.trace(Om_sym @ G_pp) + dx @ Om_sym @ dx
-        ) - 0.5 * tr_Om
-        E_lin = dx @ ((0.5 * (Om_sym @ lx) + G) @ mx)
-        M_xx = 0.25 * (lx.T @ Om_sym @ lx) + lx.T @ G
-        E_quad = jnp.sum(M_xx * Sxx)
-        q_diag = jnp.einsum("ai,ab,bi->i", lx, G_pp, lx)
-        E_sz = 0.5 * jnp.sum(w0 * mz * jnp.exp(-0.5 * q_diag))
-        return (E_b + E_lin + E_quad + E_sz) / e_scale
-
-    x0 = (lam_x_init, displacement(Delta_x_init), g_init)
-    lx, dx, g_p = _lbfgs(loss, x0, gtol=gtol, max_steps=max_steps).value
-    return lx, displacement(dx), *_quadrature_covariances(g_p, N_b, squeezing)
+    scale = jnp.maximum(jnp.max(jnp.abs(Om)) + jnp.max(jnp.abs(w0)), 1.0)
+    lx, y = lbfgs(reduced, (x[0], x[2]), gtol=1e-10 * scale, max_steps=120).value
+    return (lx, best_displacement(lx), y), jax.grad(energy, argnums=(0, 1, 2))(*x)
 
 
 def _mean_field_gap(b0: Array, w0: Array, g0: Array, d0: Array) -> Array:
@@ -687,160 +633,74 @@ def solve_spin_boson_ngsmps_ground(
     system: SpinBosonSystem,
     *,
     max_bond: int = 32,
-    dmrg_sweeps: int = 12,
-    dmrg_tol: float = 1e-10,
-    mpo_cutoff: float = 1e-12,
     max_iter: int = 200,
     tol: float = 1e-7,
     z2_symmetric: bool = False,
-    z2_penalty: float | None = None,
     multi_start: bool = True,
-    squeezing: str = "full",
-    lbfgs_steps: int = 120,
-    lbfgs_gtol: float = 1e-10,
     init_state: SpinBosonNGSMPSState | None = None,
     seed: int = 42,
 ) -> SolveResult:
-    r"""Solve the equilibrium Spin–Boson ground state via alternating `quimb.tensor.DMRG2` + `minimizers.lbfgs`.
+    r"""Variational ground state, from DMRG for the spins and `minimizers.lbfgs` for the bosons in turn.
 
-    Under time-reversal symmetry ($\lambda_p = 0, \Delta_p = 0, \Gamma_{xp} = 0, \Gamma_{xx} = \Gamma_{pp}^{-1}$),
-    alternates `solve_dmrg2` on the effective $d_{\mathrm{loc}} = 2$ spin chain with
-    compiled JAX `minimizers.lbfgs` optimization over $(\lambda_x, \Delta_x, \Gamma_{pp})$.
+    The state is invariant under time reversal: $\lambda_p = 0$, $\Delta_p = 0$, $\Gamma_{xp} = 0$ and
+    $\Gamma_{xx} = \Gamma_{pp}^{-1}$. The solve starts from `init_state`, or else from a state of even parity with
+    $\Delta_x = 0$ and a $\lambda_x$ that varies by up to 10 percent between the spins, since at strong coupling the
+    lowest solution of even parity has fewer symmetries than the system. With `multi_start=True` it then also starts
+    from the displaced mean-field state and returns the lower energy. Pass the result to `z2_projected_observables` for
+    the energy and the correlations of its projection onto even parity.
 
-    - When `z2_symmetric=True`: restricts $\Delta_x = 0$ and applies an exact bond-1
-      $\mathbb{Z}_2$-parity penalty $\Lambda_{\mathbb{Z}_2}\frac{1}{2}(I - \prod_k(-\sigma_k^z))$
-      during DMRG2 sweeps.
-    - When `z2_symmetric=False` (default): optimizes unrestricted $(\lambda_x, \Delta_x, \Gamma_{pp})$
-      (with automatic multi-start from both the unbroken $\Delta_x = 0$ state and the
-      mean-field coherent displacement seed when `multi_start=True` and `init_state is None`).
-      Pass the resulting state to `z2_projected_observables` for exact $\mathbb{Z}_2$-even
-      cat-state energy and unbroken spin–spin correlations $C_{ij}^{\mathrm{even}}$.
+    With `z2_symmetric=True` there is only the first start, $\Delta_x = 0$, and a penalty for odd
+    $\prod_k (-\sigma^z_k)$ keeps the spins even.
 
     Returns the `SolveResult` of `solvers.alternate` with a `SpinBosonNGSMPSState` as `value`.
     """
-    if squeezing not in ("full", "diagonal", "none"):
-        raise ValueError(f"squeezing must be 'full', 'diagonal', or 'none', got {squeezing!r}.")
-
-    w0_j, Om_j, G_j = system.omega_0, system.Omega, system.coupling
     N_b, N = system.n_modes, system.n_sites
+    couplings = system.omega_0, system.Omega, system.coupling
+    lowest_mode = float(jnp.min(jnp.linalg.eigvalsh(system.Omega)))
+    if lowest_mode <= 0.0:
+        raise ValueError(f"The ground state requires a positive definite Omega (lowest eigenvalue {lowest_mode:.4g}).")
+    mean_field = float(jnp.mean(jnp.abs(system.omega_0)))
+    penalty = 4.0 * mean_field + 20.0 if z2_symmetric else 0.0
+    zeros = jnp.zeros((N_b, N))
 
-    eig_min = float(jnp.min(jnp.linalg.eigvalsh(Om_j)))
-    if eig_min <= 0.0:
-        raise ValueError(
-            f"Equilibrium ground-state solver requires positive-definite Omega (min eig = {eig_min:.4g})."
+    def hamiltonian(x, penalty: float):
+        lx, dx, y = x
+        return pullback_spin_hamiltonian_mpo(system, *_boson_moments(dx, y), lx, zeros, z2_penalty=penalty)
+
+    def step(x, mps):
+        H_penalized = hamiltonian(x, penalty)
+        mps = solve_dmrg2(
+            H_penalized, max_bond=max_bond, cutoffs=1e-11, tol=1e-10, max_sweeps=12, p0=mps, seed=seed
+        ).value
+        energy = float(mps_expect_mpo(mps, hamiltonian(x, 0.0) if penalty else H_penalized))
+        T, mx, Sxx = _x_moments(mps)
+        mz = np.real(T.local([_SZ_REAL])[0])
+        if z2_symmetric:
+            mx = 0.0 * mx  # a state of definite parity
+        x, gradient = _optimal_bosons(couplings, (mx, Sxx, mz), x)
+        return x, mps, energy, gradient
+
+    def run(mps, lx: Array, dx: Array, y: Array) -> SolveResult:
+        result = solvers.alternate(step, (lx, dx, y), mps.copy(), tol=tol, max_steps=max_iter)
+        x, mps = result.value
+        energy = float(mps_expect_mpo(mps, hamiltonian(x, 0.0)))
+        lx, dx, y = x
+        return replace(
+            result, value=SpinBosonNGSMPSState(mps, *_boson_moments(dx, y), lx, zeros, energy), objective=energy
         )
-
-    pen_val = (
-        0.0
-        if not z2_symmetric
-        else (
-            float(z2_penalty)
-            if z2_penalty is not None
-            else float(4.0 * jnp.mean(jnp.abs(w0_j)) + 20.0)
-        )
-    )
-
-    eye_b = jnp.eye(N_b, dtype=jnp.float64)
-    zeros_b = jnp.zeros((N_b,), dtype=jnp.float64)
-    zeros_lp = jnp.zeros((N_b, N), dtype=jnp.float64)
-
-    def _pack_boson(dx_v: Array, gxx: Array, gpp: Array) -> tuple[Array, Array]:
-        DR = jnp.concatenate([dx_v, zeros_b], axis=0)
-        zb = jnp.zeros((N_b, N_b), dtype=jnp.float64)
-        Gb = jnp.block([[gxx, zb], [zb, gpp]])
-        return DR, Gb
-
-    def _run_branch(
-        mps_start: Any,
-        lx_start: Array,
-        dx_start: Array,
-        G_pp_start: Array,
-        G_xx_start: Array,
-    ) -> SolveResult:
-        def mpo(x, G_xx: Array, penalty: float):
-            lx, dx, G_pp = x
-            DR, Gb = _pack_boson(dx, G_xx, G_pp)
-            return pullback_spin_hamiltonian_mpo(
-                system, DR, Gb, lx, zeros_lp, mpo_cutoff=mpo_cutoff, z2_penalty=penalty
-            )
-
-        def step(x, state):
-            mps, G_xx = state
-            H_penalized = mpo(x, G_xx, pen_val)
-            mps = solve_dmrg2(
-                H_penalized,
-                max_bond=int(max_bond),
-                cutoffs=1e-11,
-                tol=float(dmrg_tol),
-                max_sweeps=int(dmrg_sweeps),
-                p0=mps,
-                seed=seed,
-            ).value
-            H = mpo(x, G_xx, 0.0) if pen_val else H_penalized
-            energy = float(mps_expect_mpo(mps, H))
-
-            T, mx, Sxx = _x_moments(mps)
-            mz = np.real(T.local([_SZ_REAL])[0])
-            if z2_symmetric:
-                mx = np.zeros((N,))
-
-            lx, dx, G_pp = x
-            lx, dx, G_pp, G_xx = _optimize_trs_bosons_lbfgs(
-                w0_j,
-                Om_j,
-                G_j,
-                mx,
-                Sxx,
-                mz,
-                lx,
-                dx,
-                G_pp,
-                z2_symmetric=z2_symmetric,
-                squeezing=squeezing,
-                max_steps=lbfgs_steps,
-                gtol=lbfgs_gtol,
-            )
-            return (lx, dx, G_pp), (mps, G_xx), energy
-
-        x0 = (lx_start, zeros_b if z2_symmetric else dx_start, G_pp_start)
-        result = solvers.alternate(
-            step,
-            x0,
-            (mps_start.copy(), G_xx_start),
-            tol=tol,
-            x_tol=max(1e-6, 10.0 * float(tol)),
-            max_steps=max_iter,
-        )
-        x, (mps, G_xx) = result.value
-        lx, dx, G_pp = x
-        DR, Gb = _pack_boson(dx, G_xx, G_pp)
-        energy = float(mps_expect_mpo(mps, mpo(x, G_xx, 0.0)))
-        state = SpinBosonNGSMPSState(
-            spin_mps=mps, Delta_R=DR, Gamma_b=Gb, lam_x=lx, lam_p=zeros_lp, energy=energy
-        )
-        return replace(result, value=state, objective=energy)
 
     if init_state is not None:
-        return _run_branch(
-            init_state.spin_mps,
-            jnp.asarray(init_state.lam_x, dtype=jnp.float64),
-            zeros_b if z2_symmetric else jnp.asarray(init_state.Delta_R[:N_b], dtype=jnp.float64),
-            jnp.asarray(init_state.Gamma_b[N_b:, N_b:], dtype=jnp.float64),
-            jnp.asarray(init_state.Gamma_b[:N_b, :N_b], dtype=jnp.float64),
-        )
+        _, y = symmetric_function(jnp.log, init_state.Gamma_b[N_b:, N_b:])
+        dx = jnp.zeros(N_b) if z2_symmetric else init_state.Delta_R[:N_b]
+        return run(init_state.spin_mps, init_state.lam_x, dx, y)
 
-    w0_bar = float(jnp.mean(jnp.abs(w0_j)))
-    lx_sym = -2.0 * jnp.linalg.solve(Om_j + w0_bar * eye_b, G_j)
-    mps_sym = _even_parity_initial_mps(N, seed=seed)
-    cand_sym = _run_branch(mps_sym, lx_sym, zeros_b, eye_b, eye_b)
-
-    if z2_symmetric or not multi_start or float(jnp.max(jnp.abs(G_j))) < 1e-14:
-        return cand_sym
-
-    # Also test mean-field coherent symmetry-broken seed when g is near/above critical coupling
-    mps_mf, dx_mf, lx_mf = _mean_field_broken_seed(system)
-    cand_sb = _run_branch(mps_mf, lx_mf, dx_mf, eye_b, eye_b)
-    return solvers.lowest((cand_sym, cand_sb))
+    unsqueezed = jnp.zeros((N_b, N_b))
+    lx = -2.0 * solvers.uneven(N) * jnp.linalg.solve(system.Omega + mean_field * jnp.eye(N_b), system.coupling)
+    even = run(_even_parity_initial_mps(N, seed=seed), lx, jnp.zeros(N_b), unsqueezed)
+    if z2_symmetric or not multi_start or float(jnp.max(jnp.abs(system.coupling))) < 1e-14:
+        return even
+    mps, dx, lx = _mean_field_broken_seed(system)
+    return solvers.lowest((even, run(mps, lx, dx, unsqueezed)))
 
 
 # ---------------------------------------------------------------------------

@@ -50,11 +50,7 @@ from gaussianx.gaussian import bosons
 from gaussianx.observable import tangent
 from gaussianx.observable.response import branch_derivative, flow_susceptibility
 from gaussianx.transformations.displacement import WeylLangFirsov
-from gaussianx.vqs.exact_sector import (
-    ExactKet,
-    SpinSectorSpace,
-    ngsed_effective_matvec,
-)
+from gaussianx.vqs.exact_sector import ExactKet, SpinSectorSpace
 
 HERE = Path(__file__).parent
 
@@ -484,11 +480,11 @@ def run_part2_matter_and_moving_orbit():
     B_x = jnp.array([[0.5 * g_val, -0.5 * g_val]])
     t_bare = jnp.array([[0.0, -j_hop], [-j_hop, 0.0]], dtype=jnp.complex128)
 
-    # ExactKet effective Hamiltonian matvec (subtract phonon zero-point ω/2 to match ω b† b):
-    mv_eff_raw = ngsed_effective_matvec(
-        space, Delta_vac, Gamma_vac, weyl_static, t_bare, K_b, K_b, B_x, U=U_val
+    # Hamiltonian of the electrons after the average over the phonon, without its zero-point energy:
+    H_eff = fock.compile_operator(
+        vqs.EffectiveHubbardHamiltonian.from_weyl(weyl_static, Delta_vac, Gamma_vac, t_bare, K_b, K_b, B_x, U=U_val),
+        space,
     )
-    mv_eff = lambda psi: mv_eff_raw(psi) - 0.5 * omega * psi
 
     # SpinSlater bonding determinant via DensityPhonon + LangFirsov (exact same operator reduction):
     orb_b = jnp.array([[1.0], [1.0]]) / math.sqrt(2.0)
@@ -528,9 +524,8 @@ def run_part2_matter_and_moving_orbit():
     psi_anti = jnp.array([[1.0, 0.0], [0.0, -1.0]], dtype=jnp.complex128) / math.sqrt(2.0)
 
     def eval_ket(psi):
-        hpsi = mv_eff(psi)
-        E = float(jnp.vdot(psi, hpsi).real)
-        var_red = float(jnp.vdot(hpsi, hpsi).real - E**2)
+        E = float(fock.expect(H_eff, psi.ravel()).real)
+        var_red = float(fock.variance(H_eff, psi.ravel()))
         pair_t = float(a_pair * 2.0 * (psi[0, 0].conj() * psi[1, 1]).real)
         rdm = np.asarray(ExactKet(psi, space).one_spin_rdm())
         return E, var_red, pair_t, rdm
@@ -584,7 +579,6 @@ def run_part2_matter_and_moving_orbit():
     ts_orb = np.linspace(0.0, T_orb, n_steps + 1)
     t_zero = jnp.zeros((2, 2), dtype=jnp.complex128)
 
-    ket_cur = ExactKet(psi_bond, space)
     H_ep_orb = fock.compile_operator(
         H_dp_bond._replace(hopping=jnp.zeros((4, 4)), V=None), ep_space
     )
@@ -592,36 +586,26 @@ def run_part2_matter_and_moving_orbit():
     psi_ep0 = np.kron(np.full(4, 0.5), vac_f)
     psi_ep = np.asarray(fock.evolve(H_ep_orb, psi_ep0, ts_orb)).reshape(-1, 4, n_fock)
 
-    def _orbit_step(ket, t_cur):
-        # 2-stage 4th-order Gauss-Legendre Krylov step (c = 1/2 ± 1/(2√3)):
+    def _orbit_step(psi, t_cur):
+        # One exponential at each Gauss-Legendre node (c = 1/2 ± 1/(2√3)):
         for c_gl in (dynamics.GL4_COEFFS.c1, dynamics.GL4_COEFFS.c2):
             t_s = t_cur + c_gl * dt_orb
-            wx_s = alpha * (1.0 - jnp.cos(omega * t_s)) * d_vec
-            wp_s = alpha * jnp.sin(omega * t_s) * d_vec
-            dwx_s = alpha * omega * jnp.sin(omega * t_s) * d_vec
-            dwp_s = alpha * omega * jnp.cos(omega * t_s) * d_vec
-            mv_t = ngsed_effective_matvec(
-                space,
-                Delta_vac,
-                Gamma_vac,
-                WeylLangFirsov(wx_s, wp_s),
-                t_zero,
-                K_b,
-                K_b,
-                B_x,
-                dW_x=dwx_s,
-                dW_p=dwp_s,
+            weyl = WeylLangFirsov(alpha * (1.0 - jnp.cos(omega * t_s)) * d_vec, alpha * jnp.sin(omega * t_s) * d_vec)
+            H_s = vqs.EffectiveHubbardHamiltonian.from_weyl(
+                weyl, Delta_vac, Gamma_vac, t_zero, K_b, K_b, B_x,
+                dW_x=alpha * omega * jnp.sin(omega * t_s) * d_vec,
+                dW_p=alpha * omega * jnp.cos(omega * t_s) * d_vec,
             )
-            ket = ket.krylov_step(mv_t, 0.5 * dt_orb, m=4)
-        return ket
+            psi = fock.expm_step(fock.compile_operator(H_s, space, mode="matvec"), psi, 0.5 * dt_orb)
+        return psi
 
-    def _orbit_obs(ket):
-        rdm = ket.one_spin_rdm()
-        return ket.psi, jnp.real(jnp.trace(rdm @ rdm))
+    def _orbit_obs(psi):
+        rdm = ExactKet(psi.reshape(space.shape), space).one_spin_rdm()
+        return psi.reshape(space.shape), jnp.real(jnp.trace(rdm @ rdm))
 
-    ket_cur, (psi_weyl_traj, purity_weyl_j) = jax.jit(
-        lambda k0, ts: dynamics.record_steps(_orbit_step, k0, ts[:, None], _orbit_obs)
-    )(ket_cur, jnp.asarray(ts_orb[:-1]))
+    psi_final, (psi_weyl_traj, purity_weyl_j) = jax.jit(
+        lambda psi, ts: dynamics.record_steps(_orbit_step, psi, ts[:, None], _orbit_obs)
+    )(psi_bond.ravel(), jnp.asarray(ts_orb[:-1]))
     psi_weyl_traj = np.asarray(psi_weyl_traj)
     purity_weyl = np.asarray(purity_weyl_j)
 
@@ -661,16 +645,9 @@ def run_part2_matter_and_moving_orbit():
             ],
             dtype=np.complex128,
         )
-        C_weyl_t = psi_weyl_traj[k_idx] * np.exp(1j * 0.5 * omega * t_cur)
-        # Fix the undetermined global phase only (unit-modulus factor). The modulus of this ratio
-        # deviates from 1 by < 1e-14 over the orbit, so no amplitude is fitted to the ED reference.
-        _gauge = C_ed_t[0, 1] / C_weyl_t[0, 1]
-        C_weyl_t = C_weyl_t * (_gauge / abs(_gauge))
-        max_C_err_orb = max(max_C_err_orb, float(np.max(np.abs(C_weyl_t - C_ed_t))))
+        max_C_err_orb = max(max_C_err_orb, float(np.max(np.abs(psi_weyl_traj[k_idx] - C_ed_t))))
 
-    C_final = np.asarray(ket_cur.psi) * np.exp(1j * 0.5 * omega * T_orb)
-    _gauge_f = 0.5 / C_final[0, 1]
-    C_final = C_final * (_gauge_f / abs(_gauge_f))  # global phase only
+    C_final = np.asarray(psi_final).reshape(space.shape)
     C_exact = 0.5 * np.array([[1j, 1.0], [1.0, 1j]], dtype=np.complex128)
     np.testing.assert_allclose(C_final, C_exact, atol=1e-10)
     np.testing.assert_allclose(purity_weyl, purity_exact, atol=1e-10)

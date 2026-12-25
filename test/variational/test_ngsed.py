@@ -1,33 +1,35 @@
-"""Exact Fock-space, WeylLangFirsov, variational, and TD-NGSED tests for `gaussianx.models.ngsed`."""
+"""Ground states, evolution and observables of `gaussianx.models.ngsed` against Fock space and exact limits."""
 
 from __future__ import annotations
 
 import math
+from copy import replace
+from functools import partial
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import fock, lattice
-from copy import replace
+from gaussianx import fock
 from gaussianx.ed import QuSpinEDBackend, plan
-from gaussianx.lattice import PeriodicLattice
-from gaussianx.models import ngsed
+from gaussianx.lattice import PeriodicLattice, open_chain_hopping, rectangular_hopping
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
-    effective_hamiltonian_params,
     evolve_td_ngsed,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
     ngsed_excitation_gap,
     ngsed_observables,
+    ngsmps_realspace_seeds,
     peierls_test_field,
     solve_ngsed_ground,
+    solve_ngsmps_realspace_ground,
 )
+from gaussianx.operator import DensityPhonon
 from gaussianx.transformations import WeylLangFirsov
 from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, SpinSectorSpace
-from gaussianx.vqs.exact_sector import ExactKet, annihilation_tables, ngsed_effective_matvec
+from gaussianx.vqs.exact_sector import ExactKet, annihilation_tables
 
 
 def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, A_vec=None) -> QuSpinEDBackend:
@@ -38,115 +40,46 @@ def _quspin_backend(lat: PeriodicLattice, n_up: int, n_dn: int, *, A_vec=None) -
     return QuSpinEDBackend(lat.n_sites, n_dn, n_up, sectors=sectors)
 
 
-def test_periodic_lattice_geometries():
-    """Verify exact BZ unitarity, inversion symmetry, and dispersion across all cluster types."""
-    for lat in [
-        PeriodicLattice.dimer(),
-        PeriodicLattice.chain(4),
-        PeriodicLattice.square(2, 2),
-        PeriodicLattice.tilted_8(),
-        PeriodicLattice.tilted_10(),
-        PeriodicLattice.square(4, 4),
-    ]:
-        N = lat.n_sites
-        F = np.asarray(lat.F_qr)
-        np.testing.assert_allclose(F @ F.conj().T, np.eye(N), atol=1e-14)
-        assert lat.q_idx_pi is not None  # all selected clusters are bipartite
-
-        # Single-particle dispersion eigenvalues of hopping_matrix match analytical -2(cos q_x + cos q_y)
-        H1 = np.asarray(lat.hopping_matrix(jnp.ones((lat.bond_dirs.shape[0],))))
-        np.testing.assert_allclose(H1, H1.conj().T, atol=1e-14)
-        evals = np.sort(np.linalg.eigvalsh(H1))
-        if lat.is_dimer:
-            expected = np.array([-1.0, 1.0])
-        elif lat.dim == 1:
-            expected = np.sort(-2.0 * np.cos(lat.q_grid[:, 0]))
-        else:
-            expected = np.sort(-2.0 * (np.cos(lat.q_grid[:, 0]) + np.cos(lat.q_grid[:, 1])))
-        np.testing.assert_allclose(evals, expected, atol=1e-13, err_msg=lat.name)
-
-    # Specifically verify 8-site tilted cluster has Γ, M=(π,π), X=(π,0),(0,π), and 4 nodal (±π/2,±π/2)
-    lat8 = PeriodicLattice.tilted_8()
-    assert lat8.n_sites == 8
-    qs = {tuple(np.round(q / (np.pi / 2)).astype(int)) for q in lat8.q_grid}
-    assert qs == {(0, 0), (2, 2), (2, 0), (0, 2), (1, 1), (-1, -1), (1, -1), (-1, 1)}
+def _electrons_and_phonons(hopping, U, K, B) -> DensityPhonon:
+    """Coupled Hamiltonian with the zero-point energy, for the spin orbitals of both spins."""
+    repulsion = jnp.kron(jnp.array([[0, 1], [1, 0]]), U * jnp.eye(len(hopping)))
+    return DensityPhonon(jnp.kron(jnp.eye(2), hopping), K, K, jnp.tile(B, (1, 2)), V=repulsion)
 
 
-def test_rectangular_hopping_spectrum_and_momentum_lookup():
-    """Per-axis boundary conditions give the sum of chain spectra; momenta are found modulo $2\\pi$."""
-    with jax.enable_x64():
-        H = lattice.rectangular_hopping((4, 5), pbc=(False, True))
-        open_axis = -2.0 * np.cos(np.pi * np.arange(1, 5) / 5)
-        ring_axis = -2.0 * np.cos(2.0 * np.pi * np.arange(5) / 5)
-        expected = np.sort((open_axis[:, None] + ring_axis[None, :]).ravel())
-        np.testing.assert_allclose(np.linalg.eigvalsh(np.asarray(H)), expected, atol=1e-12)
-        lat = PeriodicLattice.tilted_8()
-        shifted = lat.q_grid + 2.0 * np.pi * np.array([1.0, -2.0])
-        assert [lat.momentum_index(q) for q in shifted] == list(range(lat.n_sites))
+def test_effective_hamiltonian_is_the_average_over_the_phonons():
+    """Any `WeylLangFirsov` gate and phonon covariance give the energy of the state in Fock space, with all phases."""
+    rng = np.random.default_rng(3)
+    hopping = jnp.array([[0.2, -0.8 + 0.5j], [-0.8 - 0.5j, -0.1]])
+    K, B = jnp.array([[1.3, 0.2], [0.2, 1.1]]), jnp.asarray(rng.normal(scale=0.5, size=(2, 2)))
+    weyl = WeylLangFirsov(*jnp.asarray(rng.normal(scale=0.2, size=(2, 2, 2))))
+    generator = rng.normal(scale=0.1, size=(4, 4))
+    sigma = np.kron([[0, 1], [-1, 0]], np.eye(2))
+    squeezing = jax.scipy.linalg.expm(sigma @ (generator + generator.T))
+    bosons = BosonGaussian(jnp.asarray(rng.normal(scale=0.2, size=4)), squeezing @ squeezing.T)
+    psi = jnp.asarray(rng.normal(size=4) + 1j * rng.normal(size=4))
+    psi = psi / jnp.linalg.norm(psi)
+
+    H = EffectiveHubbardHamiltonian.from_weyl(
+        weyl, bosons.Delta_R, bosons.Gamma_b, hopping, K, K, B, U=1.7, subtract_zpe=False
+    )
+    assert jnp.max(jnp.abs(H.peierls_omega)) > 0.02
+    energy = fock.expect(fock.compile_operator(H, SpinSectorSpace.create(2, 1, 1), mode="matvec"), psi)
+
+    phonons = fock.BosonFock(2, 18)
+    space = fock.ProductSpace((fock.FermionFock(4, n_particles=(1, 1)), phonons))
+    state = fock.apply_transformation(weyl, jnp.kron(psi, fock.state_vector(bosons, phonons)), space)
+    exact = fock.expect(fock.compile_operator(_electrons_and_phonons(hopping, 1.7, K, B), space), state)
+    np.testing.assert_allclose(energy, exact, atol=1e-7)
 
 
-def test_momentum_space_matvec_matches_weyl_lang_firsov():
-    """The momentum-space effective Hamiltonian equals the real-space one, and it gives the energy of the state."""
-    pytest.importorskip("quspin")
-    rng = np.random.default_rng(2026)
-    for lat, n_up, n_dn in [(PeriodicLattice.dimer(), 1, 1), (PeriodicLattice.square(2, 2), 2, 2)]:
-        N = lat.n_sites
-        space = SpinSectorSpace.create(N, n_dn, n_up)
-
-        u_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.3, size=N)))
-        v_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.25, size=N)))
-        du_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.15, size=N))).at[lat.q_idx_zero].set(0.0)
-        dv_q = lat.symmetrize_q(jnp.asarray(rng.normal(scale=0.15, size=N))).at[lat.q_idx_zero].set(0.0)
-        r_q = lat.symmetrize_q(jnp.asarray(rng.uniform(-0.25, 0.25, size=N)))
-        th_q = lat.symmetrize_q(jnp.asarray(rng.uniform(-0.6, 0.6, size=N)))
-        Gamma_q = np.zeros((N, 2, 2), dtype=np.float64)
-        for q in range(N):
-            c, s = math.cos(float(th_q[q])), math.sin(float(th_q[q]))
-            R = np.array([[c, -s], [s, c]])
-            D = np.diag([math.exp(2.0 * float(r_q[q])), math.exp(-2.0 * float(r_q[q]))])
-            Gamma_q[q] = R @ D @ R.T
-        Gamma_q_j = jnp.asarray(Gamma_q)
-        Delta_R0 = jnp.asarray([0.22, -0.17], dtype=jnp.float64)
-        psi = jnp.asarray(rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape))
-        psi = psi / jnp.linalg.norm(psi)
-        ket = ExactKet(psi, space)
-        state = HubbardHolsteinNGSState(ket, u_q, v_q, Gamma_q_j, Delta_R0, lat, n_dn, n_up)
-
-        U_val, om_val, g_val, t_val = 2.7, 1.9, 0.85, 1.1
-        A_vec = jnp.asarray(rng.normal(scale=0.35, size=lat.dim))
-
-        # Momentum-space effective Hamiltonian, with the gauge connection
-        params = effective_hamiltonian_params(
-            lat, u_q, v_q, Gamma_q_j, Delta_R0, U=U_val, omega=om_val, g=g_val, t=t_val, du_q=du_q, dv_q=dv_q
-        )
-        H_eff = EffectiveHubbardHamiltonian.from_ngsed_params(lat, params, U=U_val, A_vec=A_vec)
-        # Real-space WeylLangFirsov + ngsed_effective_matvec
-        to_real = lat.momentum_to_real_matrix
-        weyl = WeylLangFirsov(to_real(u_q), to_real(v_q))
-        G_xx, G_xp, G_pp = (to_real(Gamma_q_j[:, i, j]) for i, j in ((0, 0), (0, 1), (1, 1)))
-        Gamma_b = jnp.block([[G_xx, G_xp], [G_xp.T, G_pp]])
-        Delta_R = jnp.repeat(Delta_R0, N)
-        t_bare = lat.hopping_matrix(jnp.full((lat.bond_dirs.shape[0],), t_val), A_vec=A_vec)
-        K = om_val * jnp.eye(N)
-        mv_weyl = ngsed_effective_matvec(
-            space, Delta_R, Gamma_b, weyl, t_bare, K, K, lat.momentum_to_real_matrix(jnp.full((N,), g_val)),
-            U=U_val, dW_x=lat.momentum_to_real_matrix(du_q), dW_p=lat.momentum_to_real_matrix(dv_q),
-        )
-        H_psi = fock.compile_operator(H_eff, space, mode="matvec").matvec(psi.ravel())
-        expected = mv_weyl(psi) - 0.5 * N * om_val * psi
-        np.testing.assert_allclose(np.asarray(H_psi).reshape(space.shape), np.asarray(expected), rtol=1e-13, atol=1e-13)
-
-        # Verify variational energy from ngsed_observables matches <psi | H_eff | psi> (with du=dv=0)
-        params0 = effective_hamiltonian_params(
-            lat, u_q, v_q, Gamma_q_j, Delta_R0, U=U_val, omega=om_val, g=g_val, t=t_val
-        )
-        H0 = EffectiveHubbardHamiltonian.from_ngsed_params(lat, params0, U=U_val, A_vec=A_vec)
-        e_mv = float(jnp.real(fock.expect(fock.compile_operator(H0, space), psi.ravel())))
-        backend = QuSpinEDBackend(ket.space.n_sites, ket.space.n_dn, ket.space.n_up)
-        sector_ket = backend.sector_state(ket.psi, ket.space.occ_dn, ket.space.occ_up)
-        state = replace(state, matter_state=sector_ket)
-        obs = ngsed_observables(lat, state, backend=backend, U=U_val, omega=om_val, g=g_val, t=t_val, A_vec=A_vec)
-        np.testing.assert_allclose(float(obs["E"]), e_mv, rtol=1e-13, atol=1e-13)
+def test_exact_solver_without_the_uniform_mode_matches_the_full_fock_space():
+    """The solver treats the mode q = 0 in closed form and keeps one mode of the dimer."""
+    dimer, U, omega, g = PeriodicLattice.dimer(), 2.0, 1.5, 0.8
+    space = fock.ProductSpace((fock.FermionFock(4, n_particles=(1, 1)), fock.BosonFock(2, 14)))
+    H = _electrons_and_phonons(dimer.hopping_matrix(), U, omega * jnp.eye(2), g * jnp.eye(2))
+    full, _ = fock.ground_state(fock.compile_operator(H, space, mode="matvec"))
+    reduced = exact_hubbard_holstein_ed(dimer, 1, 1, U=U, omega=omega, g=g, n_ph_max=14)["E"]
+    np.testing.assert_allclose(reduced, full - omega, atol=1e-9)
 
 
 def test_observables_match_fock_space_on_four_sites():
@@ -157,7 +90,7 @@ def test_observables_match_fock_space_on_four_sites():
     space4 = SpinSectorSpace.create(4, 2, 2)
     N = 4
 
-    # Small polaron amplitudes & squeezing so n_cut = 9 per mode (9^4 = 6561) has < 1e-14 Fock truncation error
+    # Displacements and squeezing are small enough for a truncation at 18 levels per mode (`n_cut`)
     u_q = np.array([0.14, 0.11, -0.09, 0.12], dtype=np.float64)
     v_q = np.array([-0.08, 0.10, 0.07, -0.11], dtype=np.float64)
     r_q = np.array([0.08, -0.06, 0.07, 0.09], dtype=np.float64)
@@ -342,7 +275,7 @@ def test_ground_state_is_stationary_in_the_phonon_parameters():
         st_tmp = replace(st4, u_q=lam_vec, Gamma_q=Gq)
         return ngsed_observables(lat4, st_tmp, U=U4, omega=om4, g=g4, backend=sectors4)["E"]
 
-    gl, gs = jax.jit(jax.grad(energy_wrt_phonons, argnums=(0, 1)))(st4.lam_q, jnp.log(st4.Gamma_q[:, 1, 1]))
+    gl, gs = jax.jit(jax.grad(energy_wrt_phonons, argnums=(0, 1)))(st4.u_q, jnp.log(st4.Gamma_q[:, 1, 1]))
     np.testing.assert_allclose(np.asarray(gl), 0.0, atol=1e-7)
     np.testing.assert_allclose(np.asarray(gs), 0.0, atol=1e-7)
 
@@ -376,26 +309,18 @@ def test_quench_from_zero_displacement_conserves_energy():
     def obs_fn(t_val, st):
         o = ngsed_observables(lat4, st, U=U_val, omega=om_val, g=g_val, backend=ed4)
         dets = st.Gamma_q[:, 0, 0] * st.Gamma_q[:, 1, 1] - st.Gamma_q[:, 0, 1] ** 2
-        return (o["E"], o["N_pi"], o["P_d"], jnp.max(jnp.abs(dets - 1.0)), jnp.linalg.norm(st.matter_state.psi))
+        return o["E"], jnp.max(jnp.abs(dets - 1.0)), jnp.linalg.norm(st.matter_state.psi)
 
     final_st, times, traj = evolve_td_ngsed(
         lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=100, observe=obs_fn, stride=10
     )
-    E_traj, N_traj, Pd_traj, det_err, nrm_traj = [np.asarray(x) for x in traj]
+    E_traj, det_err, nrm_traj = [np.asarray(x) for x in traj]
     assert np.all(np.isfinite(E_traj))
     assert float(np.max(np.abs(E_traj - E_traj[0]))) < 1e-9
     assert float(np.max(det_err)) < 1e-13
     np.testing.assert_allclose(nrm_traj, 1.0, atol=1e-13)
     # Confirm nontrivial quench dynamics actually happened (u_q grew away from 0)
     assert float(np.max(np.abs(final_st.u_q[1:]))) > 1e-2
-
-    # Also verify Krylov CF4 integrator matches GL4 trajectory closely
-    final_st_k, _, traj_k = evolve_td_ngsed(
-        lat4, st_hub, backend=ed4, U=U_val, omega=om_val, g=g_val, A_fn=None, dt=0.005, n_steps=100, observe=obs_fn, stride=10,
-        integrator="krylov", krylov_m=14,
-    )
-    np.testing.assert_allclose(np.asarray(traj_k[1]), N_traj, rtol=1e-5, atol=1e-5)
-    np.testing.assert_allclose(np.asarray(traj_k[2]), Pd_traj, rtol=1e-5, atol=1e-5)
 
 
 def test_driven_run_requires_a_sector_preserved_by_the_field():
@@ -420,140 +345,186 @@ def test_driven_run_requires_a_sector_preserved_by_the_field():
 
 
 def test_driven_dimer_matches_fock_space():
-    """Under a Peierls pulse the dimer is exact without phonons and within two percent at moderate coupling."""
+    """Under a Peierls pulse the dimer is exact without phonons and close to exact at moderate coupling."""
     dimer = PeriodicLattice.dimer()
     # Exchanging the sites conjugates the Peierls phase on the single bond.
     with pytest.warns(UserWarning, match="1 of 2 translations"):
-        ed2 = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
+        backend = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
     A_fn = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5, pol=(1.0,))
+    time = dict(A_fn=A_fn, dt=0.01, n_steps=400, stride=20)
 
-    # (a) Pure Hubbard limit (g=0): TD-NGSED matches exact Fock ED to < 1e-8 across the laser pulse
-    st_g0 = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=5.0, g=0.0, backend=ed2).checked().value
-    _, _, traj_g0 = evolve_td_ngsed(
-        dimer, st_g0, backend=ed2, U=4.0, omega=5.0, g=0.0, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, stride=20,
-        observe=lambda t_val, st: (
-            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val), backend=ed2)["S_pi"],
-            ngsed_observables(dimer, st, U=4.0, omega=5.0, g=0.0, A_vec=A_fn(t_val), backend=ed2)["P_s"],
-        ),
+    def errors(n_ph_max, **model):
+        """Largest errors of the spin and pair correlations during the pulse."""
+        state = solve_ngsed_ground(dimer, 1, 1, **model, backend=backend).checked().value
+
+        def observe(t, state):
+            values = ngsed_observables(dimer, state, **model, A_vec=A_fn(t), backend=backend)
+            return values["S_pi"], values["P_s"]
+
+        samples = evolve_td_ngsed(dimer, state, **model, **time, observe=observe, backend=backend)[2]
+        exact = exact_hubbard_holstein_ed(dimer, 1, 1, **model, **time, n_ph_max=n_ph_max)["traj"]
+        exact = np.array([(row["S_pi"], row["P_s"]) for row in exact])
+        return np.max(np.abs(np.transpose(samples) - exact), axis=0)
+
+    assert max(errors(2, U=4.0, omega=5.0, g=0.0)) < 1e-7
+    # `2101.03495`, Fig. 5: the spin correlation is about 1.9, the pair correlation between 0.035 and 0.071.
+    spin, pair = errors(16, U=8.0, omega=5.0, g=1.0)
+    assert spin < 0.015 and pair < 0.007
+
+
+def test_evolution_stepped_from_python_has_fourth_order():
+    """A backend without `sector_matrices` reaches the compiled evolution of a driven dimer as dt^4."""
+
+    class Stepped(QuSpinEDBackend):
+        @property
+        def sector_matrices(self):
+            raise AttributeError("sector_matrices")
+
+    dimer, coupling = PeriodicLattice.dimer(), dict(U=4.0, omega=2.0, g=1.2)
+    with pytest.warns(UserWarning, match="1 of 2 translations"):
+        compiled = _quspin_backend(dimer, 1, 1, A_vec=peierls_test_field(dimer))
+    pulse = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=0.5, t0=0.2, pol=(1.0,))
+
+    def evolve(backend, n_steps):
+        start = solve_ngsed_ground(dimer, 1, 1, U=4.0, omega=2.0, g=0.5, backend=backend).checked().value
+        final, times, energies = evolve_td_ngsed(
+            dimer, start, backend=backend, A_fn=pulse, dt=0.4 / n_steps, n_steps=n_steps, stride=n_steps // 4,
+            observe=lambda t, state: ngsed_observables(dimer, state, backend=backend, A_vec=pulse(t), **coupling)["E"],
+            **coupling,
+        )
+        np.testing.assert_allclose(times, [0.0, 0.1, 0.2, 0.3, 0.4], atol=1e-14)
+        return np.concatenate([energies, final.u_q, final.v_q, final.Gamma_q.ravel(), final.Delta_R0])
+
+    reference = evolve(compiled, 160)
+    coarse, fine = (np.max(np.abs(evolve(Stepped(2, 1, 1), n) - reference)) for n in (8, 16))
+    assert fine < 5e-6 and coarse > 12.0 * fine
+
+
+def test_starts_of_the_momentum_space_solver():
+    """At strong coupling to slow phonons, equal fractions at all momenta miss the lowest solution on a ring."""
+    pytest.importorskip("quspin")
+    lat, backend = PeriodicLattice.chain(6), QuSpinEDBackend(6, 3, 3)
+    solve = partial(solve_ngsed_ground, lat, 3, 3, U=7.0, omega=0.5, g=2.0**0.5, backend=backend)
+    lowest = solve().checked().objective
+    for fraction in (0.05, 0.5, 0.95):
+        assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.3
+
+
+def test_symmetric_sectors_find_the_lower_of_two_symmetric_solutions():
+    """The phonons couple more strongly either at (π, 0) and (0, π) or, with lower energy, at (±π/2, ±π/2)."""
+    lat = PeriodicLattice.tilted_8()
+    solve = partial(solve_ngsed_ground, lat, 3, 3, U=8.0, omega=5.0, g=1.0)
+    symmetric, free = (
+        solve(backend=_quspin_backend(lat, 3, 3, A_vec=A_vec)).checked().objective
+        for A_vec in (None, peierls_test_field(lat))
     )
-    ed_g0 = exact_hubbard_holstein_ed(
-        dimer, 1, 1, U=4.0, omega=5.0, g=0.0, n_ph_max=2, A_fn=A_fn, dt=0.01, n_steps=400, stride=20
+    np.testing.assert_allclose(symmetric, free, rtol=1e-9)
+
+
+def test_momentum_space_solution_keeps_the_symmetries_of_the_sectors():
+    """The phonons distort a plaquette with three electrons (Jahn–Teller), unless the sectors use its symmetry."""
+    lat = PeriodicLattice.square(2, 2)
+    distorted, symmetric = (
+        solve_ngsed_ground(
+            lat, 2, 1, U=4.0, omega=0.5, g=2.0**0.5, backend=_quspin_backend(lat, 2, 1, A_vec=A_vec)
+        ).checked()
+        for A_vec in (peierls_test_field(lat), None)
     )
-    np.testing.assert_allclose(np.asarray(traj_g0[0]), [r["S_pi"] for r in ed_g0["traj"]], atol=1e-7)
-    np.testing.assert_allclose(np.asarray(traj_g0[1]), [r["P_s"] for r in ed_g0["traj"]], atol=1e-7)
+    assert distorted.objective < symmetric.objective - 0.3
+    x, y = (lat.momentum_index(np.array(q)) for q in ((np.pi, 0.0), (0.0, np.pi)))
+    assert abs(distorted.value.u_q[x] - distorted.value.u_q[y]) > 1.0
+    np.testing.assert_allclose(symmetric.value.u_q[x], symmetric.value.u_q[y], rtol=1e-9)
 
-    # (b) 2101.03495 Fig. 5 parameters (U=8, ω_0=5, g=1, A_0=0.4, Ω=5): sub-percent agreement with exact Fock ED
-    U_d, om_d, g_d = 8.0, 5.0, 1.0
-    st_d0 = solve_ngsed_ground(dimer, 1, 1, U=U_d, omega=om_d, g=g_d, backend=ed2).checked().value
 
-    def obs_d(t_val, st):
-        o = ngsed_observables(dimer, st, U=U_d, omega=om_d, g=g_d, A_vec=A_fn(t_val), backend=ed2)
-        return (o["S_pi"], o["N_pi"], o["P_s"])
-
-    _, t_ng, traj_ng = evolve_td_ngsed(
-        dimer, st_d0, backend=ed2, U=U_d, omega=om_d, g=g_d, A_fn=A_fn, t0=0.0, dt=0.01, n_steps=400, observe=obs_d, stride=20
+def test_starts_of_the_real_space_solver():
+    """At strong coupling without repulsion the pairs order on alternate sites, which a uniform start misses."""
+    pytest.importorskip("quspin")
+    hopping, backend = open_chain_hopping(4), QuSpinEDBackend(4, 2, 2)
+    seeds = ngsmps_realspace_seeds(hopping, 1.6, 1.0, 1.0)
+    np.testing.assert_allclose(seeds["cdw"][1], [1.35, 0.65, 1.35, 0.65])
+    best, uniform = (
+        solve_ngsmps_realspace_ground(hopping, 0.0, 1.6, 1.0, backend, multi_start=flag).checked().value
+        for flag in (True, False)
     )
-    ed_d = exact_hubbard_holstein_ed(
-        dimer, 1, 1, U=U_d, omega=om_d, g=g_d, n_ph_max=16, A_fn=A_fn, dt=0.01, n_steps=400, stride=20
+    assert best.energy < uniform.energy - 0.1
+    np.testing.assert_allclose(best.moments.density, [2.0, 0.0, 2.0, 0.0], atol=0.1)
+
+
+def test_real_space_starts_break_the_symmetry_of_the_lattice():
+    """The phonons trap the hole of a doped ring on one site, which no start with equal sites finds."""
+    pytest.importorskip("quspin")
+    solve = partial(
+        solve_ngsmps_realspace_ground, rectangular_hopping((4,), pbc=True), 8.0, 2.0, 1.0, QuSpinEDBackend(4, 1, 2)
     )
-    S_ng = np.asarray(traj_ng[0])
-    S_ed = np.array([row["S_pi"] for row in ed_d["traj"]])
-    Ps_ng = np.asarray(traj_ng[2])
-    Ps_ed = np.array([row["P_s"] for row in ed_d["traj"]])
-    np.testing.assert_allclose(S_ng, S_ed, rtol=2e-2, atol=2e-2)
-    np.testing.assert_allclose(Ps_ng, Ps_ed, rtol=2e-2, atol=2e-2)
+    best = solve().checked().value
+    np.testing.assert_allclose(np.sort(best.moments.density), [0.05, 0.98, 0.98, 0.99], atol=0.01)
+    for scale in (0.05, 0.5, 0.95):
+        assert solve(init_W_x=scale * 2.0 * jnp.eye(4)).checked().objective > best.energy + 0.1
 
 
-def test_ngsed_staggered_cdw_seed_and_effective_interaction_gauge():
-    """Verify staggered CDW multi-start seed and canonical gauges in `effective_interaction`."""
-    with jax.enable_x64():
-        N = 4
-        t_bare = np.zeros((N, N), dtype=np.float64)
-        for i in range(N - 1):
-            t_bare[i, i + 1] = t_bare[i + 1, i] = 1.0
-        pytest.importorskip("quspin")
-        backend = QuSpinEDBackend(N, 2, 2)
+def test_real_space_ground_state_solves_its_fixed_point_equations():
+    r"""With a coupling of finite range the phonon parameters are stationary, and `2607.08176`, Eq. (9) holds.
 
-        # Strong-coupling Holstein CDW regime (U=0, g=1.6, omega=1.0)
-        st_multi = ngsed.solve_ngsmps_realspace_ground(
-            jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=True
-        ).checked().value
-        st_single = ngsed.solve_ngsmps_realspace_ground(
-            jnp.asarray(t_bare), U=0.0, g_eph=1.6, omega_0=1.0, backend=backend, max_iter=25, multi_start=False
-        ).checked().value
-        assert st_multi.energy <= st_single.energy + 1e-8
+    With the softening $\kappa = 2 \sum_{ij} \Lambda_{ij} \Lambda_{ij}^T \tilde t_{ij} \rho_{ij}$ and
+    $\Lambda_{ij} = W_{\cdot i} - W_{\cdot j}$, the equation reads $\Gamma_{pp} (\omega - \kappa) \Gamma_{pp} = \omega$.
+    Here $\tilde t$ is the dressed hopping and $\rho$ the one-body density matrix summed over the spins.
+    """
+    pytest.importorskip("quspin")
+    L, U, omega = 4, 2.0, 1.0
+    distance = np.abs(np.subtract.outer(np.arange(L), np.arange(L)))
+    B = jnp.asarray(np.where(distance <= 2, 0.65 / np.sqrt(1.0 + distance**2), 0.0))
+    hopping, K = open_chain_hopping(L), omega * jnp.eye(L)
+    backend = QuSpinEDBackend(L, 2, 2)
+    state = solve_ngsmps_realspace_ground(hopping, U, B, omega, backend, squeezing="full").checked().value
 
-        # Canonical gauge checks on effective_interaction
-        g_val, om_val = 1.4, 0.8
-        W_lf = (g_val / om_val) * jnp.eye(N, dtype=jnp.float64)
-        V_loc = ngsed.effective_interaction(W_lf, g_val, om_val, gauge="localized")
-        V_zd = ngsed.effective_interaction(W_lf, g_val, om_val, gauge="zero_disp")
-        expected_lf = -(2.0 * g_val**2 / om_val) * np.eye(N)
-        np.testing.assert_allclose(V_loc, expected_lf, rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(V_zd, expected_lf, rtol=1e-13, atol=1e-13)
+    def energy(W_x, Delta_x, squeezing):
+        squeezed = squeezing @ G_xx @ squeezing.T
+        H = EffectiveHubbardHamiltonian.from_weyl(
+            WeylLangFirsov(W_x, jnp.zeros_like(W_x)), jnp.append(Delta_x, jnp.zeros(L)),
+            jax.scipy.linalg.block_diag(squeezed, jnp.linalg.inv(squeezed)), hopping, K, K, B, U=U,
+        )
+        return replace(H, peierls_omega=None).expect_from_moments(state.moments)
 
-        # Arbitrary per-row constant shifts leave both gauges strictly invariant
-        rng = np.random.default_rng(33)
-        N_big = 8
-        idx = np.arange(N_big)
-        dist = np.minimum(np.abs(idx[:, None] - idx[None, :]), N_big - np.abs(idx[:, None] - idx[None, :]))
-        W_base = jnp.asarray((g_val / om_val) * np.exp(-1.2 * dist), dtype=jnp.float64)
-        row_shift = jnp.asarray(rng.normal(scale=0.7, size=(N_big, 1)), dtype=jnp.float64)
-        W_shifted = W_base + row_shift
+    W, G_xx, G_pp = state.weyl.W_x, state.bosons.Gamma_b[:L, :L], state.bosons.Gamma_b[L:, L:]
+    point = W, state.bosons.Delta_R[:L], jnp.eye(L)
+    np.testing.assert_allclose(energy(*point), state.energy, atol=1e-12)
+    for gradient in jax.grad(energy, argnums=(0, 1, 2))(*point):
+        np.testing.assert_allclose(gradient, 0.0, atol=1e-7)
 
-        for gauge, pbc in (("localized", False), ("localized", True), ("zero_disp", False)):
-            V1 = ngsed.effective_interaction(W_base, g_val, om_val, gauge=gauge, pbc_1d=pbc)
-            V2 = ngsed.effective_interaction(W_shifted, g_val, om_val, gauge=gauge, pbc_1d=pbc)
-            np.testing.assert_allclose(V1, V2, rtol=1e-12, atol=1e-12)
-            # Symmetric matrix
-            np.testing.assert_allclose(V1, V1.T, rtol=1e-14, atol=1e-14)
-            # Every gauge traces: jit reproduces the eager value and the gradient is finite
-            f = lambda W: ngsed.effective_interaction(W, g_val, om_val, gauge=gauge, pbc_1d=pbc)
-            np.testing.assert_allclose(jax.jit(f)(W_shifted), V2, rtol=1e-13, atol=1e-13)
-            assert bool(jnp.all(jnp.isfinite(jax.grad(lambda W: jnp.sum(f(W) ** 2))(W_shifted))))
-
-        # Accepts RealSpaceNGSState directly
-        V_from_state = ngsed.effective_interaction(st_multi, 1.6, 1.0, gauge="localized")
-        V_from_mat = ngsed.effective_interaction(st_multi.weyl.W_x, 1.6, 1.0, gauge="localized")
-        np.testing.assert_allclose(V_from_state, V_from_mat, rtol=1e-14, atol=1e-14)
+    dressed = hopping * state.weyl.hopping_dressing(state.bosons.Delta_R, state.bosons.Gamma_b)
+    steps = W[:, :, None] - W[:, None, :]
+    softening = 2.0 * jnp.einsum("aij,bij,ij->ab", steps, steps, jnp.real(dressed * state.moments.one_rdm))
+    assert jnp.max(jnp.abs(softening)) > 0.05
+    np.testing.assert_allclose(G_pp @ (K - softening) @ G_pp, K, atol=1e-7)
 
 
-def test_ngsed_momentum_dependent_gq():
-    """Verify momentum-dependent `g_q` across ground state, exact ED, observables, and TD-NGSED."""
-    with jax.enable_x64():
-        # 2x2 periodic lattice (all q are self-conjugate so exact_hubbard_holstein_ed applies)
-        lat = PeriodicLattice.square(2, 2)
-        N = lat.n_sites
-        backend = _quspin_backend(lat, 2, 2)
-        U, omega, t = 2.0, 1.5, 1.0
+def test_spinless_fermions_are_a_sector_of_one_spin():
+    """Two spinless fermions on an open chain of four sites lie less than 0.1 percent above the exact energy."""
+    pytest.importorskip("quspin")
+    hopping, omega, g, backend = open_chain_hopping(4), 1.5, math.sqrt(0.75), QuSpinEDBackend(4, 2, 0)
+    energy = solve_ngsmps_realspace_ground(hopping, 0.0, g, omega, backend, squeezing="full").checked().objective
+    H = DensityPhonon(hopping, omega * jnp.eye(4), omega * jnp.eye(4), g * jnp.eye(4), constant=-2.0 * omega)
+    space = fock.ProductSpace((fock.FermionFock(4, n_particles=2), fock.BosonFock(4, 8)))
+    exact, _ = fock.ground_state(fock.compile_operator(H, space, mode="matvec"), dense_threshold=0, tol=1e-9)
+    assert 0.0 < energy - exact < 1e-3 * abs(exact)
 
-        # Uniform vector g_q == scalar g identically
-        g_scalar = 0.75
-        g_unif = jnp.full((N,), g_scalar, dtype=jnp.float64)
-        st_s = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_scalar, t=t, max_iter=40, tol=1e-10, backend=backend).checked().value
-        st_v = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_unif, t=t, max_iter=40, tol=1e-10, backend=backend).checked().value
-        obs_s = ngsed.ngsed_observables(lat, st_s, U=U, omega=omega, g=g_scalar, t=t, backend=backend)
-        obs_v = ngsed.ngsed_observables(lat, st_v, U=U, omega=omega, g=g_unif, t=t, backend=backend)
-        np.testing.assert_allclose(obs_v["E"], obs_s["E"], rtol=1e-11, atol=1e-11)
 
-        # Non-uniform inversion-even g_q: stronger coupling at q=(pi,pi) than q=0
-        g_q = np.full((N,), 0.6, dtype=np.float64)
-        g_q[lat.q_idx_zero] = 0.35
-        g_q[lat.q_idx_pi] = 1.05
-        g_q_j = jnp.asarray(g_q, dtype=jnp.float64)
+def test_coupling_that_depends_on_the_momentum():
+    """A coupling per momentum contains the Holstein coupling, bounds the exact energy and conserves it in time."""
+    lat, U, omega = PeriodicLattice.square(2, 2), 2.0, 1.5
+    backend = _quspin_backend(lat, 2, 2)
 
-        st_gq = ngsed.solve_ngsed_ground(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, max_iter=50, tol=1e-10, backend=backend).checked().value
-        obs_gq = ngsed.ngsed_observables(lat, st_gq, U=U, omega=omega, g=g_q_j, t=t, backend=backend)
-        ed_gq = ngsed.exact_hubbard_holstein_ed(lat, n_up=2, n_dn=2, U=U, omega=omega, g=g_q_j, t=t, n_ph_max=6)
+    def ground(g):
+        state = solve_ngsed_ground(lat, 2, 2, U=U, omega=omega, g=g, tol=1e-10, backend=backend).checked().value
+        return state, ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)["E"]
 
-        # Variational principle: E_NGSED >= E_ED, and accurate on 2x2
-        assert float(obs_gq["E"]) >= float(ed_gq["E"]) - 1e-8
-        assert abs(float(obs_gq["E"]) - float(ed_gq["E"])) < 0.25
+    np.testing.assert_allclose(ground(jnp.full(4, 0.75))[1], ground(0.75)[1], rtol=1e-11)
 
-        # Real-time TD-NGSED with momentum-dependent g_q conserves energy (gl4 & krylov)
-        obs_fn = lambda _t, st: ngsed.ngsed_observables(lat, st, U=U, omega=omega, g=g_q_j, t=t, backend=backend)["E"]
-        for integ in ("gl4", "krylov"):
-            _, _, e_traj = ngsed.evolve_td_ngsed(
-                lat, st_gq, backend=backend, U=U, omega=omega, g=g_q_j, t=t, dt=0.02, n_steps=10, observe=obs_fn, integrator=integ
-            )
-            np.testing.assert_allclose(e_traj, e_traj[0], rtol=1e-7, atol=1e-7)
+    g_q = jnp.full(4, 0.6).at[lat.q_idx_zero].set(0.35).at[lat.q_idx_pi].set(1.05)
+    state, energy = ground(g_q)
+    exact = exact_hubbard_holstein_ed(lat, 2, 2, U=U, omega=omega, g=g_q, n_ph_max=6)["E"]
+    assert exact < energy < exact + 2e-3
+    quenched = dict(U=U, omega=omega, g=0.8 * g_q, backend=backend)
+    observe = lambda _, state: ngsed_observables(lat, state, **quenched)["E"]
+    energies = evolve_td_ngsed(lat, state, dt=0.02, n_steps=10, observe=observe, **quenched)[2]
+    np.testing.assert_allclose(energies, energies[0], rtol=1e-7)

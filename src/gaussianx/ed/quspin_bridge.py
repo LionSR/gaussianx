@@ -28,6 +28,7 @@ import contextlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import product as cartesian_product
 from typing import Any, NamedTuple
 
@@ -58,6 +59,7 @@ from ..operator.normal_form import (
     canonicalize_spin,
     classify_operator,
 )
+from ..results import NotConverged
 from .sectors import SymmetrySector, _ground_state_is_singlet, _sector_couplings
 
 
@@ -832,10 +834,14 @@ def quspin_ground_state(
     `op` is a gaussianx operator, a QuSpin `hamiltonian`, or a SciPy sparse matrix or
     `LinearOperator`, such as `quantum_operator.tocsr(pars)`. Matrices of at most
     `dense_threshold` states (or `k + 1`) are diagonalized densely, larger ones with
-    ARPACK `eigsh(k=k, which='SA')`, started from `v0` or from a normal vector drawn
-    with `seed`. Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)`
-    and `(D, k)` when `k > 1`, as NumPy arrays, which keep double precision also when
-    `jax_enable_x64` is off.
+    ARPACK `eigsh(k=k, which='SA')`, started from a normal vector drawn with `seed`, or
+    from `v0`. The iteration keeps the symmetry of `v0`: from the ground state at other
+    parameters it can return an excited state if the new ground state has another symmetry.
+    ARPACK stores 40 vectors, or `2 * k + 1`, because SciPy's default of 20 can fail to converge on nearly
+    degenerate lowest levels. Raises `NotConverged` if `maxiter` restarts are not enough.
+    Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)`
+    when `k > 1`, as NumPy arrays, which keep double precision also when `jax_enable_x64`
+    is off.
 
     With the lowest states in `below`, one normalized vector or orthonormal columns, and `k == 1`,
     the next level is returned. ARPACK then solves the Hamiltonian with these states moved to the
@@ -843,7 +849,7 @@ def quspin_ground_state(
     `k = 2` from one start vector, this finds further states of the same energy.
     """
     from scipy.sparse import issparse
-    from scipy.sparse.linalg import LinearOperator, eigsh
+    from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
     _, _, qs_operators = _require_quspin()
     k_int = int(k)
@@ -899,7 +905,11 @@ def quspin_ground_state(
                 dtype=H_full.dtype,
                 matvec=lambda x: project(H_full @ project(x)) + below @ (shift * (bra @ x)),
             )
-        evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0)
+        ncv = min(dim, max(40, 2 * k_int + 1))
+        try:
+            evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0, ncv=ncv)
+        except ArpackNoConvergence as error:
+            raise NotConverged(f"Exact ground state of {dim} states: {error}") from error
         order = np.argsort(evals)
         evals, evecs = evals[order], evecs[:, order]
         if k_int > 1:  # ARPACK's vectors of a degenerate level of a complex matrix are not orthogonal
@@ -1157,7 +1167,6 @@ class _SectorOperators:
         H_eff: EffectiveHubbardHamiltonian,
         *,
         tol: float,
-        v0: Any,
         config: QuSpinEDConfig,
         below: np.ndarray | None = None,
     ) -> tuple[float, np.ndarray]:
@@ -1173,7 +1182,6 @@ class _SectorOperators:
             operator.tocsr(pars) if merge else operator.aslinearoperator(pars),
             tol=tol,
             maxiter=config.maxiter,
-            v0=v0,
             seed=config.seed,
             below=below,
             dense_threshold=config.dense_threshold,
@@ -1253,6 +1261,22 @@ def _sparse_terms(matrices: Sequence[Any]) -> SparseTerms:
     return SparseTerms(*(jnp.asarray(x[order]) for x in (rows, cols, data, term)), n_terms=len(parts))
 
 
+class _OneSpin:
+    """Configurations of the electrons of one spin, in the order of QuSpin."""
+
+    def __init__(self, n_sites: int, n_electrons: int) -> None:
+        self.basis = build_quspin_basis(kind="fermion", n_sites=n_sites, spinful=False, n_particles=n_electrons)
+        self.occupied = basis_occupations(self.basis).astype(float)
+        self._hops: dict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    def expect_hop(self, psi: np.ndarray, i: int, j: int) -> complex:
+        r"""Return $\langle c_i^\dagger c_j \rangle$ for amplitudes with these configurations as rows."""
+        if (i, j) not in self._hops:
+            self._hops[i, j] = self.basis.Op("+-", [i, j], 1.0, np.float64)
+        values, rows, cols = self._hops[i, j]
+        return np.vdot(psi[rows], values[:, None] * psi[cols])
+
+
 class QuSpinEDBackend:
     r"""Exact diagonalization of the effective Hubbard Hamiltonian with QuSpin (`MatterBackend` protocol).
 
@@ -1313,6 +1337,11 @@ class QuSpinEDBackend:
             self._operators[sector] = _SectorOperators(self.n_sites, self.n_dn, self.n_up, sector)
         return self._operators[sector]
 
+    @cached_property
+    def _spins(self) -> tuple[_OneSpin, _OneSpin]:
+        """Up and down electrons. The full basis is their product, with the down electrons as the fast index."""
+        return _OneSpin(self.n_sites, self.n_up), _OneSpin(self.n_sites, self.n_dn)
+
     def _product_indices(self, occ_dn: Any, occ_up: Any) -> tuple[np.ndarray, np.ndarray]:
         r"""Indices of each QuSpin basis vector in the two occupation lists."""
         n_s = self.n_sites
@@ -1329,6 +1358,21 @@ class QuSpinEDBackend:
             return found
 
         return rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])
+
+    @cached_property
+    def _site_groups(self) -> list[np.ndarray]:
+        """The different groups of site permutations of the sectors."""
+        groups = [sector.site_group(self.n_sites) for sector in self.sectors]
+        return list({group.tobytes(): group for group in groups}.values())
+
+    def symmetrize(self, values: Array) -> np.ndarray:
+        """Average values on the sites, `(N,)`, or on pairs of sites, `(N, N)`, over the symmetries of the sectors."""
+        values = np.asarray(values)
+        # One group after the other gives the average over all of them if they are nested, as those of `plan` are.
+        for maps in self._site_groups:
+            images = maps if values.ndim == 1 else (maps[:, :, None], maps[:, None, :])
+            values = values[images].mean(axis=0)
+        return values
 
     def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
         r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.
@@ -1369,14 +1413,16 @@ class QuSpinEDBackend:
     ) -> tuple[SectorState, MatterMoments]:
         """Return the lowest state over all sectors and its moments, with the energy of every sector solved.
 
-        Between sectors of equal energy the sector of `init_state` is kept.
+        `init_state` only decides between sectors of equal energy, of which its own is kept. Each solve starts from
+        the same random vector: from the ground state at other parameters it would miss a new ground state whose
+        symmetry is not resolved by the sectors.
         """
         del max_sweeps  # only tensor-network solvers sweep
         singlet = _ground_state_is_singlet(H_eff, self.n_dn, self.n_up)
         if not singlet and any(s.requires_singlet for s in self.sectors):
             raise ValueError("The unique singlet criterion no longer holds. Recompute the symmetry sectors.")
         sectors = [s for s in self.sectors if not (singlet and s.spin_parity == 1)]
-        found, states = self._lowest_of(sectors, H_eff, tol=min(tol, self.config.tol), init_state=init_state)
+        found, states = self._lowest_of(sectors, H_eff, tol=min(tol, self.config.tol))
         lowest = min(e.energy for e in found)
         ties = [i for i, e in enumerate(found) if e.energy - lowest < 1e-9 * max(1.0, abs(lowest))]
         kept = [i for i in ties if init_state is not None and found[i].sector == init_state.sector]
@@ -1397,7 +1443,7 @@ class QuSpinEDBackend:
         The level holds every energy closer to the lowest than `near`, relative to it. Each of its
         sectors is searched for one more state, orthogonal to those found, until one lies above the level.
         """
-        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol, init_state=None)
+        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol)
         lowest = min(e.energy for e in found)
         level: list[tuple[float, SectorState]] = []
         for (sector, dimension, energy), psi in zip(found, states, strict=True):
@@ -1408,13 +1454,13 @@ class QuSpinEDBackend:
                 if known.shape[1] == dimension:
                     break
                 energy, psi = self.sector_operators(sector).ground(
-                    H_eff, tol=self.config.tol, v0=None, config=self.config, below=known
+                    H_eff, tol=self.config.tol, config=self.config, below=known
                 )
                 energy += float(H_eff.const_shift)
         return found, level
 
     def _lowest_of(
-        self, sectors: Sequence[SymmetrySector], H_eff: EffectiveHubbardHamiltonian, *, tol: float, init_state: Any
+        self, sectors: Sequence[SymmetrySector], H_eff: EffectiveHubbardHamiltonian, *, tol: float
     ) -> tuple[list[SectorEnergy], list[np.ndarray]]:
         """Return the lowest energy and state of each of `sectors` that is not empty."""
         found: list[SectorEnergy] = []
@@ -1423,25 +1469,22 @@ class QuSpinEDBackend:
             ops = self.sector_operators(sector)
             if ops.dimension == 0:
                 continue
-            warm = init_state is not None and init_state.sector == sector
-            energy, psi = ops.ground(H_eff, tol=tol, v0=init_state.psi if warm else None, config=self.config)
+            energy, psi = ops.ground(H_eff, tol=tol, config=self.config)
             found.append(SectorEnergy(sector, ops.dimension, energy + float(H_eff.const_shift)))
             states.append(psi)
         if not found:
             raise ValueError(f"No sector to solve for (n_dn={self.n_dn}, n_up={self.n_up}) among {self.sectors}.")
         return found, states
 
-    def lowest_levels(
-        self, H_eff: EffectiveHubbardHamiltonian, *, init_state: SectorState | None = None
-    ) -> tuple[float, float]:
+    def lowest_levels(self, H_eff: EffectiveHubbardHamiltonian) -> tuple[float, float]:
         """Return the two lowest energies of `H_eff` in all sectors of the backend, equal when degenerate.
 
         Use a complete `plan` (`unique_ground=False`) for the excitation gap. Each sector
         counts with its multiplicity, including equivalent momenta and rows of an irrep.
         All supplied spin parities contribute. Only the winning sector can require a
-        second eigenvalue. `init_state` starts the solve of its sector.
+        second eigenvalue.
         """
-        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol, init_state=init_state)
+        found, states = self._lowest_of(self.sectors, H_eff, tol=self.config.tol)
         best = min(range(len(found)), key=lambda i: found[i].energy)
         sector, dimension, lowest = found[best]
         levels = [e.energy for i, e in enumerate(found) if i != best]
@@ -1449,7 +1492,7 @@ class QuSpinEDBackend:
             levels.append(lowest)
         elif dimension > 1:
             second, _ = self.sector_operators(sector).ground(
-                H_eff, tol=self.config.tol, v0=None, config=self.config, below=states[best]
+                H_eff, tol=self.config.tol, config=self.config, below=states[best]
             )
             levels.append(second + float(H_eff.const_shift))
         if not levels:
@@ -1482,21 +1525,23 @@ class QuSpinEDBackend:
             return mom._replace(energy=jnp.real(jnp.vdot(state.psi, H_psi) / jnp.vdot(state.psi, state.psi)))
         if H_eff is not None and state.sector.blocks:
             return self.sector_operators(state.sector).moments(state.psi, H_eff)
-        full, psi = self._lift(state)
-        orbit, out = self.sector_operators(state.sector).orbit, {}
-        for name, one, two in (("up", "+-|", "nn|"), ("dn", "|+-", "|nn")):
-            out[f"rdm_{name}"] = _per_orbit(orbit, lambda i, j, s=one: full.expect(psi, [[s, [[1.0, i, j]]]]))
-            out[f"nn_{name}"] = np.real(_per_orbit(orbit, lambda i, j, s=two: full.expect(psi, [[s, [[1.0, i, j]]]])))
-        nn_du = np.real(_per_orbit(orbit, lambda i, j: full.expect(psi, [["n|n", [[1.0, j, i]]]])))
-        return MatterMoments(
-            energy=jnp.zeros(()) if H_eff is None else self.expect_operator(state, H_eff),
-            one_rdm_dn=jnp.asarray(out["rdm_dn"]),
-            one_rdm_up=jnp.asarray(out["rdm_up"]),
-            density=jnp.asarray(np.real(np.diag(out["rdm_dn"] + out["rdm_up"]))),
-            nn_dd=jnp.asarray(out["nn_dn"]),
-            nn_uu=jnp.asarray(out["nn_up"]),
-            nn_du=jnp.asarray(nn_du),
+        _, psi = self._lift(state)
+        orbit = self.sector_operators(state.sector).orbit
+        up, dn = self._spins
+        psi = psi.reshape(up.basis.Ns, dn.basis.Ns)
+        weights = psi.real**2 + psi.imag**2
+        rdm_up = _per_orbit(orbit, lambda i, j: up.expect_hop(psi, i, j))
+        rdm_dn = _per_orbit(orbit, lambda i, j: dn.expect_hop(psi.T, i, j))
+        moments = MatterMoments(
+            energy=jnp.zeros(()),
+            one_rdm_dn=jnp.asarray(rdm_dn),
+            one_rdm_up=jnp.asarray(rdm_up),
+            density=jnp.asarray(np.real(np.diag(rdm_dn + rdm_up))),
+            nn_dd=jnp.asarray(dn.occupied.T @ (weights.sum(axis=0)[:, None] * dn.occupied)),
+            nn_uu=jnp.asarray(up.occupied.T @ (weights.sum(axis=1)[:, None] * up.occupied)),
+            nn_du=jnp.asarray(dn.occupied.T @ (weights.T @ up.occupied)),
         )
+        return moments if H_eff is None else moments._replace(energy=H_eff.expect_from_moments(moments))
 
     def sector_matrices(self, state: SectorState, H_eff: EffectiveHubbardHamiltonian) -> SectorMatrices:
         """Return the matrices of the sector of `state` for compiled JAX code.

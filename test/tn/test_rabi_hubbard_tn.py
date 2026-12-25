@@ -120,6 +120,15 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         assert abs(ov) < 1.0
 
 
+def test_even_solution_at_strong_coupling_breaks_the_mirror_symmetry():
+    """One ion next to the center takes over the phonons. A start with mirror symmetry ends 2% higher in energy."""
+    with jax.enable_x64():
+        chain = rh.rabi_hubbard_uniform_chain(4, 0.0)
+        chain = chain.with_g(1.8 * chain.g_c_mf)
+        lam = solve_spin_boson_ngsmps_ground(chain, max_bond=16, z2_symmetric=True).checked().value.lam_x
+        assert jnp.max(jnp.abs(lam - lam[::-1, ::-1])) > 1.0
+
+
 def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():
     """Equilibrium NGSMPS satisfies variational bound and tracks exact Fock on N=2 and N=4 across QPT."""
     with jax.enable_x64():

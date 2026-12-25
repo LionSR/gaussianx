@@ -1,7 +1,7 @@
 r"""Krylov methods for operators given as JAX functions.
 
 1. `eigsh`: extremal eigenpairs of a Hermitian operator with SciPy or CuPy.
-2. `krylov_expm_multiply`: compiled $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`ExactKet`, `fock` and TDVP).
+2. `krylov_expm_multiply`: compiled $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`fock` and TDVP).
 3. `g_skew_tridiagonal`: Lanczos basis of a skew-adjoint operator in a metric $g$ (linearized Gaussian flows).
 """
 
@@ -232,8 +232,10 @@ def eigsh(
         function is compiled here; a `jax.tree_util.Partial` of a `jax.jit` function and its
         parameters reuses the compiled code for other parameters.
     v0 : Array
-        Starting vector. It must overlap with the wanted states. A symmetry of `v0` does not
-        confine the result: ARPACK adds a random vector if the products of `v0` span a small space.
+        Starting vector. It must overlap with the wanted states. The iteration keeps the symmetry of
+        `v0`: from the ground state at other parameters it can return an excited state if the new
+        ground state has another symmetry. This does not select a symmetry reliably, since ARPACK
+        adds a random vector if the products of `v0` span a small space.
     k : int, optional
         Number of eigenpairs. `None` (default) returns one pair without the leading axis.
         All are grown from the one vector `v0`, so copies of a degenerate level can be missed.

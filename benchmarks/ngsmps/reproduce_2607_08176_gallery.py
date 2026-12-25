@@ -39,15 +39,17 @@ import numpy as np
 from gaussianx import lattice, plotting, solvers
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
+    HubbardHolsteinNGSState,
     ngsed_observables,
     ngsmps_realspace_seeds,
+    peierls_test_field,
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
 from gaussianx.ed import QuSpinEDBackend, plan
 from gaussianx.experiment import read_arrays, write_arrays, write_rows
+from gaussianx.observable.pairing import cooper_channel_correlations, dressed_pair_correlations
 from gaussianx.results import SolveResult
-from gaussianx.tn import cooper_channel_correlations, dressed_pair_correlations
 from gaussianx.vqs import EffectiveHubbardHamiltonian
 
 HERE = Path(__file__).resolve().parent
@@ -86,7 +88,6 @@ def make_backend(
             config=QuimbMPSConfig(
                 max_bond=max_bond,
                 cutoff=1e-10,
-                mpo_cutoff=1e-10,
                 max_sweeps=16,
                 dmrg_tol=1e-8,
                 penalty=15.0,
@@ -99,18 +100,23 @@ def make_backend(
 
 @lru_cache
 def _momentum_backend(lat: PeriodicLattice, n: int) -> QuSpinEDBackend:
-    """QuSpin backend that keeps its sector bases for all parameters of one lattice."""
+    """QuSpin backend that keeps its sector bases for all parameters of one lattice.
+
+    The sectors use translations and spin only, because the phonons of a doped lattice can break its point group.
+    """
     with jax.enable_x64():
-        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix())
+        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(A_vec=peierls_test_field(lat)))
         sectors = plan(H, lattice=lat, n_particles=(n, n))
     return QuSpinEDBackend(lat.n_sites, n, n, sectors=sectors)
 
 
-def momentum_space_reference(lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float) -> dict:
-    """Observables of the momentum-space NGSED ground state with `n` electrons of each spin."""
+def momentum_space_reference(
+    lat: PeriodicLattice, n: int, *, U: float, omega: float, g: float
+) -> tuple[HubbardHolsteinNGSState, dict]:
+    """Momentum-space NGSED ground state with `n` electrons of each spin and its observables."""
     backend = _momentum_backend(lat, n)
     state = solve_ngsed_ground(lat, n, n, U=U, omega=omega, g=g, backend=backend).checked().value
-    return ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)
+    return state, ngsed_observables(lat, state, U=U, omega=omega, g=g, backend=backend)
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +296,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         # 12.5% on L=8 (4+3), 20% on L=10 (4+4); 25% on L=8 (3+3), 20%/30% on L=10 (4+3)
         sectors = [((4, 3), (5, 4)), ((3, 3), (4, 4))]
 
-    # Store V_pbc (one unrestricted PBC solve per point; no translation-invariant NGSMPS* solve is run),
+    # Store V_pbc (unrestricted PBC solves; no translation-invariant NGSMPS* solve is run),
     # V_obc (unrestricted OBC), plus PS flags
     V_pbc = np.full((2, len(rgs), len(lams)), np.nan)
     V_obc = np.full((2, len(rgs), len(lams)), np.nan)
@@ -311,12 +317,9 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
             prev_mo = None
             for il, lam in enumerate(lams):
                 g0 = math.sqrt(float(lam) * om)
-                # PBC (restricted/ring)
+                # PBC (ring): the lowest of the library's seeds. At strong coupling it breaks the translations.
                 B_p = extended_1d_coupling(L_pbc, g0, int(rg), pbc=True)
-                sol_p = solve_ngsmps_realspace_ground(
-                    t_pbc, U, jnp.asarray(B_p), om, be_p,
-                    tol=1e-6, init_W_x=jnp.asarray(0.05 * B_p / om), multi_start=False
-                )
+                sol_p = solve_ngsmps_realspace_ground(t_pbc, U, jnp.asarray(B_p), om, be_p, tol=1e-6)
                 log_pbc[idop, ir, il] = sol_p
                 res_p = sol_p.value
                 Vp = localized_polaron_V(np.asarray(res_p.weyl.W_x), B_p, om, pbc_1d=True)
@@ -333,9 +336,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 }
                 if prev_Wo is not None:
                     starts["prev"] = partial(solve_o, init_W_x=prev_Wo, init_matter=prev_mo)
-                # Backend eigensolves (ArpackNoConvergence) and DMRG2 sector checks raise RuntimeError
-                # (of which NotConverged is a subclass); drop failed starts rather than aborting the sweep.
-                sol_o = solvers.lowest_start(starts, prefer_converged=True, catch=RuntimeError)
+                sol_o = solvers.lowest_start(starts, prefer_converged=True)
                 failed = sol_o.aux["failed_starts"]
                 failed_obc[idop, ir, il] = len(failed)
                 for name, err in failed.items():
@@ -588,7 +589,9 @@ def compute_fig4_and_tables(cluster: bool = False, force: bool = False) -> dict:
         dr = np.real(np.asarray(r_p.weyl.hopping_dressing(r_p.bosons.Delta_R, r_p.bosons.Gamma_b)))
         t2_tx.append(float(dr[c_site, x_nb]))
         t2_ty.append(float(dr[c_site, y_nb]))
-        t2_torus.append(float(momentum_space_reference(lat8, 4, U=u_p, omega=om, g=g_p)["t_dirs"][0]))
+        torus, _ = momentum_space_reference(lat8, 4, U=u_p, omega=om, g=g_p)
+        dressing = torus.weyl.hopping_dressing(torus.bosons.Delta_R, torus.bosons.Gamma_b)
+        t2_torus.append(float(dressing[0, lat8.pos_neighbors[0, 0]].real))
 
     # Write Table I and Table II CSVs
     pub_t1 = [(1.68, 1.64, 1.68), (1.75, 1.49, 1.70), (2.08, 1.02, 1.90), (1.71, 1.63, 1.72), (1.97, 1.28, 1.82)]
@@ -929,7 +932,7 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         Srho_ed, Ssig_ed, P0_ed = [], [], []
         Srho_mps, Ssig_mps, P0_mps = [], [], []
         for iu, u in enumerate(us):
-            o_ed = momentum_space_reference(lat, n_half, U=float(u), omega=om, g=g)
+            _, o_ed = momentum_space_reference(lat, n_half, U=float(u), omega=om, g=g)
             Srho_ed.append(float(o_ed["N_pi"]))
             Ssig_ed.append(float(o_ed["S_pi"]))
             P0_ed.append(float(o_ed["P_s"]))
@@ -952,23 +955,19 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
     n_conv = log_a.converged.sum() + log_b.converged.sum()
     print(f"  [fig9] (a), (b): {n_conv} of {len(us_a) + len(us_b)} converged ({time.perf_counter()-t0:.1f}s)", flush=True)
 
-    # Panel (c) runs the seeds of the multi-start one by one and keeps every result. NGSED is translation
-    # invariant, so the main panel compares it with the lowest real-space solution of uniform density; the
-    # staggered-density seed can reach a lower, translation-breaking bipolaron crystal, stored beside it.
-    # A seed the library does not offer for this lattice leaves NaN in its column.
+    # Panel (c) keeps the result of every start. NGSED is translation invariant, so the main panel compares it with
+    # the solution of uniform density. The start with equal sites leads to it, unless rounding errors grow before the
+    # iteration converges (NaN then). The starts of the library reach lower states that break the translations.
     om_c, g_c = 1.0, 2.0
-    seed_names = ("weak", "strong", "cdw")
-    seeds_c = ngsmps_realspace_seeds(t_torus, g_c, om_c, 2 * n_dop / N)
-    log_c = SolveLog("c", (len(us_c), len(seed_names)))
-    mz2_c, nstd_c = np.full((2, len(us_c), len(seed_names)), np.nan)
+    starts_c = {"uniform": (0.95 * g_c / om_c * np.eye(N), None)}
+    starts_c |= ngsmps_realspace_seeds(t_torus, g_c, om_c, 2 * n_dop / N)
+    log_c = SolveLog("c", (len(us_c), len(starts_c)))
+    mz2_c, nstd_c = np.zeros((2, len(us_c), len(starts_c)))
     E_c_ed, mz2_ed = np.zeros((2, len(us_c)))
     for iu, u in enumerate(us_c):
-        o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
+        _, o_ed = momentum_space_reference(lat, n_dop, U=float(u), omega=om_c, g=g_c)
         E_c_ed[iu], mz2_ed[iu] = float(o_ed["E"]), float(o_ed["m_z2"])
-        for js, name in enumerate(seed_names):
-            if name not in seeds_c:
-                continue
-            W0, n0 = seeds_c[name]
+        for js, (W0, n0) in enumerate(starts_c.values()):
             sol = solve_ngsmps_realspace_ground(
                 t_torus, float(u), g_c, om_c, be_dop, tol=1e-9, squeezing="diagonal",
                 init_W_x=W0, init_density=n0, multi_start=False,
@@ -977,13 +976,10 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
             n_v = np.asarray(sol.value.moments.density)
             mz2_c[iu, js] = float(np.mean(n_v) - 2.0 * float(sol.value.moments.double_occ))
             nstd_c[iu, js] = float(np.std(n_v))
-        print(f"  [fig9] (c) u={u:.1f}: E_ed={E_c_ed[iu]:.4f}, E_seeds={log_c.energy[iu]}, converged={log_c.converged[iu]}", flush=True)
+        print(f"  [fig9] (c) u={u:.1f}: E_ed={E_c_ed[iu]:.4f}, E={log_c.energy[iu]}", flush=True)
 
-    E_seeds = log_c.energy
-    E_uniform = np.where(nstd_c < 1e-3, E_seeds, np.inf)
-    rows = np.arange(len(us_c))
-    i_uni, i_low = E_uniform.argmin(axis=1), np.nan_to_num(E_seeds, nan=np.inf).argmin(axis=1)
-    has_uniform = np.isfinite(E_uniform[rows, i_uni])
+    uniform = nstd_c[:, 0] < 1e-3
+    lowest = np.arange(len(us_c)), log_c.energy.argmin(axis=1)
 
     data = {
         "N": np.asarray(N),
@@ -992,10 +988,10 @@ def compute_fig9(cluster: bool = False, force: bool = False) -> dict:
         "us_b": us_b, "Srho_b_ed": b_res[0], "Ssig_b_ed": b_res[1], "P0_b_ed": b_res[2],
         "Srho_b_mps": b_res[3], "Ssig_b_mps": b_res[4], "P0_b_mps": b_res[5],
         "us_c": us_c, "E_c_ed": E_c_ed, "mz2_c_ed": mz2_ed,
-        "E_c_mps": np.where(has_uniform, E_seeds[rows, i_uni], np.nan),
-        "mz2_c_mps": np.where(has_uniform, mz2_c[rows, i_uni], np.nan),
-        "E_c_low": E_seeds[rows, i_low], "mz2_c_low": mz2_c[rows, i_low], "nstd_c_low": nstd_c[rows, i_low],
-        "seeds_c": np.asarray(seed_names), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
+        "E_c_mps": np.where(uniform, log_c.energy[:, 0], np.nan),
+        "mz2_c_mps": np.where(uniform, mz2_c[:, 0], np.nan),
+        "E_c_low": log_c.energy[lowest], "mz2_c_low": mz2_c[lowest], "nstd_c_low": nstd_c[lowest],
+        "seeds_c": np.asarray(list(starts_c)), "mz2_c_seeds": mz2_c, "nstd_c_seeds": nstd_c,
         **log_a.arrays(), **log_b.arrays(), **log_c.arrays(),
     }
     write_arrays(cache, data, DIMS["fig9"])
@@ -1148,7 +1144,7 @@ def plot_fig1(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
         ]
 
         for idop in range(2):
-            # Top row: (a), (c) the single unrestricted PBC solve vs experimental band |V_nn/t| ~ 1.
+            # Top row: (a), (c) the unrestricted PBC solves vs experimental band |V_nn/t| ~ 1.
             # No translation-invariant (NGSMPS*) solve is run; the same V_pbc array is redrawn in the bottom row.
             ax_t = axes[0, idop]
             ax_t.axhspan(0.95, 1.05, color="#cbd5e1", alpha=0.6, lw=0)

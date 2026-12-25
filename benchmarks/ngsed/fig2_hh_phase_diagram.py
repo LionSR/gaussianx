@@ -61,7 +61,7 @@ def _solve_best_branch(
     if not near_boundary:
         return st_w
     lam_lf = g / omega if omega > 0 else 1.0
-    mean_frac = float(np.mean(np.asarray(st_w.lam_q)[1:])) / max(lam_lf, 1e-12)
+    mean_frac = float(np.mean(np.asarray(st_w.u_q)[1:])) / max(lam_lf, 1e-12)
     opp_frac = 0.05 if mean_frac > 0.45 else 0.95
     st_o = solve_ngsed_ground(
         lattice,
@@ -94,7 +94,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
     # Physical q_phys = 0 Cooper-pair momentum in Peierls gauge: q_lat = -2 A_vec mod 2π
     idx_pair0 = idx_gamma if A_vec is None else lat.momentum_index(-2.0 * np.asarray(A_vec))
 
-    def _pack_row(panel: str, om_v: float, lam_v: float, u_v: float, obs: dict, gap_site: float) -> dict:
+    def _pack_row(panel: str, om_v: float, lam_v: float, u_v: float, st, obs: dict, gap_site: float) -> dict:
         ps_phys = float(obs["P_s_q"][idx_pair0])
         n_d = float(obs["n_d"])
         return {
@@ -113,10 +113,10 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
             "P_s_nonlocal": ps_phys - n_d,
             "P_d": float(obs["P_d"]),
             "gap_per_site": gap_site,
-            "lam_gamma": float(obs["lam_q"][idx_gamma]),
-            "lam_nodal": float(obs["lam_q"][idx_nodal]),
-            "lam_x": float(obs["lam_q"][idx_x]),
-            "lam_pi": float(obs["lam_q"][idx_pi]),
+            "lam_gamma": float(st.u_q[idx_gamma]),
+            "lam_nodal": float(st.u_q[idx_nodal]),
+            "lam_x": float(st.u_q[idx_x]),
+            "lam_pi": float(st.u_q[idx_pi]),
             "Ueff_gamma": float(obs["U_eff_q"][idx_gamma]),
             "Ueff_nodal": float(obs["U_eff_q"][idx_nodal]),
             "Ueff_x": float(obs["U_eff_q"][idx_x]),
@@ -141,7 +141,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
             st = _solve_best_branch(lat, n_half, u_f, omega_map, g_val, A_vec, prev_st=prev_st, near_boundary=near)
             prev_st = st
             obs = ngsed_observables(lat, st, U=u_f, omega=omega_map, g=g_val, A_vec=A_vec)
-            rows.append(_pack_row("a_map_w5", omega_map, lam_f, u_f, obs, 0.0))
+            rows.append(_pack_row("a_map_w5", omega_map, lam_f, u_f, st, obs, 0.0))
     print(
         f"[fig2] Panel (a) 2D phase map ({len(u_grid)}x{len(lam_grid)} = {len(u_grid)*len(lam_grid)} pts) "
         f"done in {time.perf_counter() - t0:.2f}s",
@@ -168,7 +168,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
             prev_st = st
             obs = ngsed_observables(lat, st, U=u_f, omega=om_c, g=g_c, A_vec=A_vec)
             gap = ngsed_excitation_gap(lat, st, U=u_f, omega=om_c, g=g_c, A_vec=A_vec)
-            rows.append(_pack_row(tag, om_c, lam_c, u_f, obs, gap / N))
+            rows.append(_pack_row(tag, om_c, lam_c, u_f, st, obs, gap / N))
     print(f"[fig2] Panels (b-c) cuts + excitation gaps done in {time.perf_counter() - t0:.2f}s", flush=True)
 
     # ------------------------------------------------------------------
@@ -185,7 +185,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
         g_m = math.sqrt(lam_m * om_m)
         st = solve_ngsed_ground(lat, n_half, n_half, U=u_m, omega=om_m, g=g_m, A_vec=A_vec, multi_start=True)
         obs = ngsed_observables(lat, st, U=u_m, omega=om_m, g=g_m, A_vec=A_vec)
-        rows.append(_pack_row("d_momentum", om_m, lam_m, u_m, obs, 0.0))
+        rows.append(_pack_row("d_momentum", om_m, lam_m, u_m, st, obs, 0.0))
     print(f"[fig2] Panel (d) momentum-resolved snapshots done in {time.perf_counter() - t0:.2f}s", flush=True)
     print(f"[fig2] Total compute wall time: {time.perf_counter() - t_start:.2f}s", flush=True)
     return rows

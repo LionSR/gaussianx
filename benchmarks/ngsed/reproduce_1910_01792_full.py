@@ -27,9 +27,10 @@ from gaussianx import plotting
 from gaussianx.experiment import read_arrays, write_arrays
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models import holstein
-from gaussianx.models.ngsed import adiabatic_mft_solve, bond_form_factor
+from gaussianx.models.ngsed import adiabatic_mft_solve
+from gaussianx.observable.pairing import bond_form_factor, dressed_pair_correlations, positive_bonds
 
-from clusters import dressed_pair_correlations, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
+from clusters import matter_backend, ngsed_excitation_gap, ngsed_observables, run_ngsed_ground, solve_ngsed_ground
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data_1910"
@@ -44,15 +45,17 @@ def _pair_observables_1910(
     lattice: PeriodicLattice, state, obs: dict
 ) -> tuple[float, float, np.ndarray, np.ndarray]:
     """Return Eq. (E5) (P_d, P_sstar) and real-space + momentum s-wave pairing."""
-    W_sstar = bond_form_factor(lattice, "extended_s")
-    p_s_dr, p_bond_dr = dressed_pair_correlations(lattice, state)
+    bonds = positive_bonds(lattice)
+    pairs = matter_backend(lattice, state.n_up, state.n_dn).pair_correlations(state.matter_state, bonds=bonds)
+    pairs = dressed_pair_correlations(state.weyl, state.bosons, pairs, bonds=bonds)
+    form = bond_form_factor(lattice, "extended_s")
     # Eq. (E5) uses c_{i dn} c_{i+delta up} with f=+/-1/4 -> 1/2 of spin-singlet bond P_d
     p_d = 0.5 * float(obs["P_d"])
     p_sstar = 0.5 * float(
-        jnp.real(lattice.real_to_momentum_corr(W_sstar @ p_bond_dr @ W_sstar.T)[lattice.q_idx_zero])
+        jnp.real(lattice.real_to_momentum_corr(form @ pairs.P_bond @ form.T)[lattice.q_idx_zero])
     )
     # Real-space dressed s-wave pair correlator <Delta^+_{i+dr} Delta_i>
-    p_s_ij_dr = np.real(np.asarray(p_s_dr))
+    p_s_ij_dr = np.real(np.asarray(pairs.P_s_ij))
     p_s_q = np.real(np.asarray(obs["P_s_q"]))
     return p_d, p_sstar, p_s_q, p_s_ij_dr
 
@@ -232,7 +235,7 @@ def compute_all(resume: bool = False) -> None:
                 obs = ngsed_observables(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 gap = ngsed_excitation_gap(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
-                lam_q = np.real(np.asarray(obs["lam_q"]))
+                lam_q = np.asarray(st.u_q)
                 ueff_q = np.real(np.asarray(obs["U_eff_q"]))
                 row = {
                     "lambda": lam_c, "u": float(u_v),
@@ -418,9 +421,9 @@ def compute_all(resume: bool = False) -> None:
         for u_v in np.linspace(0.0, 10.0, 11):
             st_w = _solve_warmup(lat8, 4, 4, U=float(u_v), omega=1.0, lam=lam_c, alphas=(16.0, 8.0, 4.0, 2.0, 1.0))
             o_w = ngsed_observables(lat8, st_w, U=float(u_v), omega=1.0, g=g1)
-            # Without warm-up: start directly at omega=t from small uniform lam_q = 0.05 * g/omega
+            # Without warm-up: the steps of the paper directly at omega=t, from small uniform lam_q = 0.05 * g/omega
             st_nw = solve_ngsed_ground(
-                lat8, 4, 4, U=float(u_v), omega=1.0, g=g1, init_lam_frac=0.05, multi_start=False, max_iter=150
+                lat8, 4, 4, U=float(u_v), omega=1.0, g=g1, init_lam_frac=0.05, max_iter=150, accelerate=False
             )
             o_nw = ngsed_observables(lat8, st_nw, U=float(u_v), omega=1.0, g=g1)
             ueff_w = np.real(np.asarray(o_w["U_eff_q"]))

@@ -240,6 +240,16 @@ def entropy(Gamma_b: Array) -> Array:
     return jnp.sum(mode_entropy_from_nu(nu, tol=tol[..., None]), axis=-1)
 
 
+def squeezed_variances(y: Array) -> tuple[Array, Array]:
+    r"""Variances $e^{-y}$ of $x$ and $e^y$ of $p$ of a pure state, within $[10^{-4}, 10^4]$.
+
+    With `geometry.tangent.symmetric_function` they give the covariance $e^{-y} \oplus e^y$ of a pure state without
+    correlations between $x$ and $p$ for any symmetric matrix $y$.
+    """
+    y = jnp.clip(y, -9.2, 9.2)
+    return jnp.exp(-y), jnp.exp(y)
+
+
 def purity_defect(Gamma_b: Array) -> Array:
     r"""Return $\max |\Gamma_b \sigma \Gamma_b - \sigma|$, vanishing identically for a pure state."""
     sigma = symplectic_matrix(Gamma_b.shape[-1] // 2, dtype=Gamma_b.dtype)

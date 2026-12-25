@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 import math
 from typing import Any, NamedTuple
 
@@ -240,24 +241,30 @@ def effective_spin_hamiltonian(
     return _effective_hamiltonian(lam, xi, Sx, *_energy_scales(model))
 
 
-def _variational_energy(lam, xi, moments: dict[str, Array], scales: tuple[Array, ...]) -> Array:
-    """Energy for a spin state whose averages of the operators are `moments`."""
-    constant, coefficients = _effective_hamiltonian(lam, xi, moments["Sx"], *scales)
-    return constant + sum(coefficients[name] * moments[name] for name in moments)
+@partial(jax.jit, static_argnames="dressed")
+def _optimize_photons(
+    x: Array, moments: dict[str, Array], scales: tuple[Array, ...], dressed: bool
+) -> tuple[SolveResult, Array]:
+    r"""Minimize the energy over $x = (\lambda, \xi, \langle S^x \rangle)$ for a spin state, and its gradient at `x`.
 
+    The spin state enters through the averages `moments` of the operators. $|\xi| \le 6$, and $\lambda$ and $\xi$ do
+    not change unless `dressed`.
+    """
 
-@jax.jit
-def _optimize_photons(start: Array, moments: dict[str, Array], scales: tuple[Array, ...]) -> SolveResult:
-    r"""Minimize the energy over $(\lambda, \xi)$ with $|\xi| \le 6$ at a fixed spin state."""
+    def energy(x: Array) -> Array:
+        constant, coefficients = _effective_hamiltonian(*x, *scales)
+        return constant + sum(coefficients[name] * moments[name] for name in moments)
 
-    def clipped(p: Array) -> Array:
-        return p.at[1].set(jnp.clip(p[1], -6.0, 6.0))
+    def best_displacement(photons: Array) -> Array:
+        return jnp.array([photons[0], jnp.clip(photons[1], -6.0, 6.0), moments["Sx"]])
 
-    def energy(p: Array) -> Array:
-        return _variational_energy(*clipped(p), moments, scales)
-
-    result = lbfgs(energy, start, gtol=1e-13, max_steps=200)
-    return replace(result, value=clipped(result.value), objective=energy(result.value))
+    gradient = jax.grad(energy)(x)
+    if not dressed:
+        best = best_displacement(x[:2])
+        return SolveResult(best, 0.0, 0, True, energy(best)), gradient.at[:2].set(0.0)
+    result = lbfgs(lambda photons: energy(best_displacement(photons)), x[:2], gtol=1e-13, max_steps=200)
+    best = best_displacement(result.value)
+    return replace(result, value=best, objective=energy(best)), gradient
 
 
 def _dressed_observables(
@@ -284,6 +291,7 @@ def solve_dicke_ising_ngs(
     tol: float = 1e-10,
     x_tol: float = 1e-4,
     max_steps: int = 60,
+    accelerate: bool = True,
 ) -> SolveResult:
     r"""Variational ground state, from the best spin state and the best photon parameters in turn.
 
@@ -307,6 +315,8 @@ def solve_dicke_ising_ngs(
         $\lambda$, $\xi$ and $\langle S^x \rangle$ by at most `x_tol`.
     max_steps : int, optional
         Largest number of steps, each with one call of `spin_solver`.
+    accelerate : bool, optional
+        Predict the parameters of the next step from the last ones, see `solvers.alternate`.
 
     Returns
     -------
@@ -318,9 +328,10 @@ def solve_dicke_ising_ngs(
         whether every spin solve and every photon optimization converged, `"spins_converged"` and
         `"photons_converged"`.
     """
+    options = dict(tol=tol, x_tol=x_tol, max_steps=max_steps)
     if start is None:
         starts = DickeIsingNGS(0.5, 0.0, 0.0), DickeIsingNGS(0.15, 0.0, 0.45 * model.n_sites)
-        options = dict(dressed=dressed, tol=tol, x_tol=x_tol, max_steps=max_steps)
+        options |= dict(dressed=dressed, accelerate=accelerate)
         return solvers.lowest([solve_dicke_ising_ngs(model, spin_solver, s, **options) for s in starts])
 
     spin_flags, photon_flags = [], []
@@ -330,18 +341,14 @@ def solve_dicke_ising_ngs(
         solve = spin_solver({name: float(c) for name, c in coefficients.items()}, state[0])
         spin_flags.append(bool(solve.converged))
         moments = {name: jnp.asarray(solve.aux[name], dtype=float) for name in coefficients}
-        if dressed:
-            photons = _optimize_photons(jnp.asarray(x[:2]), moments, scales)
-            photon_flags.append(bool(photons.converged))
-            (lam, xi), energy = photons.value, photons.objective
-        else:
-            lam, xi, energy = 0.0, 0.0, _variational_energy(0.0, 0.0, moments, scales)
-        return np.array([lam, xi, moments["Sx"]]), (solve.value, solve.aux), float(energy)
+        photons, gradient = _optimize_photons(x, moments, scales, dressed)
+        photon_flags.append(bool(photons.converged))
+        return photons.value, (solve.value, solve.aux), float(photons.objective), gradient if accelerate else None
 
     with jax.enable_x64():
         scales = _energy_scales(model)
         x0 = np.array([start.lam, start.xi, start.Sx] if dressed else [0.0, 0.0, start.Sx])
-        result = solvers.alternate(step, x0, (start.spin, None), tol=tol, x_tol=x_tol, max_steps=max_steps)
+        result = solvers.alternate(step, x0, (start.spin, None), **options)
         x, (spin, moments) = result.value
         state = DickeIsingNGS(*x.tolist(), spin)
         aux = result.aux | _dressed_observables(state, model.n_sites, float(scales[3]), moments)
@@ -360,9 +367,10 @@ def _exact_spin_solver(operators: dict[str, fock.FockOperator]) -> SpinSolver:
     """Exact ground state of a sum of the `operators`, and their averages."""
 
     def solver(coefficients: dict[str, float], spin: Array | None = None) -> SolveResult:
+        del spin  # a start of another symmetry could hide the ground state
         with jax.enable_x64():
             H = sum(op * coefficients[name] for name, op in operators.items() if name in coefficients)
-            energy, psi = fock.ground_state(H, v0=spin)
+            energy, psi = fock.ground_state(H)
             aux = {name: fock.expect(op, psi) for name, op in operators.items()}
             return SolveResult(psi, 0.0, 0, True, energy, aux).to_host()
 

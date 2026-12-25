@@ -1,17 +1,15 @@
-"""End-to-end ground-state NGSMPS and real-time TD-NGSMPS tests for `QuimbMPSBackend`."""
+"""Electrons and phonons with matrix product states: ground states and evolution against exact electrons."""
 
-from __future__ import annotations
+from copy import replace
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import fock
-from copy import replace
+from gaussianx import fock, tn
+from gaussianx.ed import QuSpinEDBackend
 from gaussianx.lattice import PeriodicLattice, rectangular_hopping
 from gaussianx.models.ngsed import (
-    effective_hamiltonian_params,
     evolve_td_ngsed,
     ngsed_observables,
     solve_ngsed_ground,
@@ -19,261 +17,99 @@ from gaussianx.models.ngsed import (
 )
 from gaussianx.vqs import EffectiveHubbardHamiltonian, ExactKet, SpinSectorSpace
 
-
-def test_quimb_ground_state_ngsmps_2x2_with_peierls():
-    """Ground-state NGSMPS matches QuSpin on 2x2 (including complex Peierls flux) to < 1e-10."""
-    pytest.importorskip("quimb")
-    pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig
-
-    with jax.enable_x64():
-        lat = PeriodicLattice.square(2, 2)
-        U_val, om_val, g_val = 2.5, 2.0, 1.2
-        A_vec = jnp.array([0.23, -0.17], dtype=jnp.float64)
-
-        ed_be = QuSpinEDBackend(lat.n_sites, 2, 2)
-        st_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-12, backend=ed_be).checked().value
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=ed_be)
-
-        mps_be = QuimbMPSBackend(
-            lat.n_sites,
-            2,
-            2,
-            config=QuimbMPSConfig(
-                max_bond=32,
-                cutoff=1e-13,
-                mpo_cutoff=1e-13,
-                max_sweeps=14,
-                dmrg_tol=1e-12,
-                penalty=20.0,
-                max_number_var=1e-10,
-                local_eig_tol=1e-11,
-                local_eig_ncv=24,
-            ),
-        )
-        st_mps = solve_ngsed_ground(
-            lat, 2, 2, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, tol=1e-11, backend=mps_be
-        ).checked().value
-        obs_mps = ngsed_observables(
-            lat, st_mps, U=U_val, omega=om_val, g=g_val, A_vec=A_vec, backend=mps_be
-        )
-
-        assert abs(float(obs_mps["E"]) - float(obs_ed["E"])) < 1e-10
-        var_dn, var_up = mps_be.number_variance(st_mps.matter_state)
-        assert var_dn + var_up < 1e-12
-
-        for key in ("N_pi", "S_pi", "n_d", "m_z2", "n_ph", "P_s", "P_d", "E_kin"):
-            np.testing.assert_allclose(float(obs_mps[key]), float(obs_ed[key]), atol=1e-8, err_msg=key)
+pytest.importorskip("quimb")
+pytest.importorskip("quspin")
 
 
-def test_quimb_ground_state_ngsmps_tilted_8():
-    """Ground-state NGSMPS matches QuSpin on tilted_8 (3,3) to < 1e-8 in energy and < 1e-7 in observables."""
-    pytest.importorskip("quimb")
-    pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig
-
-    with jax.enable_x64():
-        lat = PeriodicLattice.tilted_8()
-        U_val, om_val, g_val = 2.0, 2.0, 1.4
-
-        ed_be = QuSpinEDBackend(lat.n_sites, 3, 3)
-        st_ed = solve_ngsed_ground(lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-11, backend=ed_be).checked().value
-        obs_ed = ngsed_observables(lat, st_ed, U=U_val, omega=om_val, g=g_val, backend=ed_be)
-
-        mps_be = QuimbMPSBackend(
-            lat.n_sites,
-            3,
-            3,
-            config=QuimbMPSConfig(
-                max_bond=144,
-                cutoff=1e-12,
-                mpo_cutoff=1e-12,
-                max_sweeps=12,
-                dmrg_tol=1e-10,
-                penalty=15.0,
-                max_number_var=1e-8,
-                local_eig_tol=1e-8,
-                local_eig_ncv=16,
-            ),
-        )
-        st_mps = solve_ngsed_ground(
-            lat, 3, 3, U=U_val, omega=om_val, g=g_val, tol=1e-10, multi_start=False, backend=mps_be
-        ).checked().value
-        obs_mps = ngsed_observables(lat, st_mps, U=U_val, omega=om_val, g=g_val, backend=mps_be)
-
-        assert abs(float(obs_mps["E"]) - float(obs_ed["E"])) < 1e-8
-        var_dn, var_up = mps_be.number_variance(st_mps.matter_state)
-        assert var_dn + var_up < 1e-10
-
-        for key in ("N_pi", "S_pi", "n_d", "m_z2", "n_ph", "P_s", "P_d"):
-            np.testing.assert_allclose(float(obs_mps[key]), float(obs_ed[key]), atol=1e-7, err_msg=key)
+def test_ground_state_with_a_flux():
+    """The momentum-space solver finds the same state with both backends for a complex hopping."""
+    lat = PeriodicLattice.square(2, 2)
+    model = dict(U=2.5, omega=2.0, g=1.2, A_vec=jnp.array([0.23, -0.17]))
+    config = tn.QuimbMPSConfig(max_bond=32, cutoff=1e-13, max_sweeps=14, dmrg_tol=1e-12, local_eig_tol=1e-11)
+    observables = {}
+    for backend in (QuSpinEDBackend(4, 2, 2), tn.QuimbMPSBackend(4, 2, 2, config=config)):
+        state = solve_ngsed_ground(lat, 2, 2, tol=1e-11, backend=backend, **model).checked().value
+        observables[type(backend)] = ngsed_observables(lat, state, backend=backend, **model)
+    exact, mps = observables.values()
+    np.testing.assert_allclose(mps["E"], exact["E"], atol=1e-10)
+    for key in ("N_pi", "S_pi", "n_d", "m_z2", "n_ph", "P_s", "P_d", "E_kin"):
+        np.testing.assert_allclose(mps[key], exact[key], atol=1e-8, err_msg=key)
+    var_dn, var_up = backend.number_variance(state.matter_state)
+    assert var_dn + var_up < 1e-12
 
 
-def test_quimb_realspace_inhomogeneous_2x4_cylinder():
-    """Inhomogeneous open-boundary 2x4 real-space WeylLangFirsov NGSMPS matches QuSpin."""
-    pytest.importorskip("quimb")
-    pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+def test_inhomogeneous_ladder():
+    """The real-space solver finds the same state with both backends on an open ladder with a potential gradient."""
+    shape, n_sites = (4, 2), 8
+    hopping = rectangular_hopping(shape) + jnp.diag(jnp.linspace(-0.15, 0.15, n_sites))
+    config = tn.QuimbMPSConfig(max_bond=144, dmrg_tol=1e-10, local_eig_tol=1e-8, site_order=tn.snake_order_2d(*shape))
+    exact, mps = (
+        solve_ngsmps_realspace_ground(hopping, 3.0, 1.3, 2.0, backend, multi_start=False).checked().value
+        for backend in (QuSpinEDBackend(n_sites, 3, 3), tn.QuimbMPSBackend(n_sites, 3, 3, config=config))
+    )
+    np.testing.assert_allclose(mps.energy, exact.energy, atol=1e-8)
+    np.testing.assert_allclose(mps.moments.density, exact.moments.density, atol=1e-6)
+    np.testing.assert_allclose(mps.moments.density_density, exact.moments.density_density, atol=1e-6)
+    np.testing.assert_allclose(mps.weyl.W_x, exact.weyl.W_x, atol=1e-6)
+    np.testing.assert_allclose(mps.bosons.Delta_R, exact.bosons.Delta_R, atol=1e-6)
+    assert np.ptp(mps.moments.density) > 0.01
 
-    with jax.enable_x64():
-        Lx, Ly = 4, 2
-        N = Lx * Ly
-        # Open-boundary 4x2 ladder with mild inhomogeneous onsite disorder / edge pinning
-        t_bare = rectangular_hopping((Lx, Ly))
-        t_bare = t_bare + jnp.diag(jnp.linspace(-0.15, 0.15, N))
-        U_val, om_val, g_val = 3.0, 2.0, 1.3
-        order = snake_order_2d(Lx, Ly)
 
-        ed_be = QuSpinEDBackend(N, 3, 3)
-        mps_be = QuimbMPSBackend(
-            N,
-            3,
-            3,
-            config=QuimbMPSConfig(
-                max_bond=144,
-                cutoff=1e-12,
-                mpo_cutoff=1e-12,
-                max_sweeps=12,
-                dmrg_tol=1e-10,
-                penalty=15.0,
-                max_number_var=1e-8,
-                local_eig_tol=1e-8,
-                local_eig_ncv=16,
-                site_order=order,
-            ),
-        )
-
-        res_ed = solve_ngsmps_realspace_ground(
-            t_bare, U_val, g_val, om_val, ed_be, max_iter=35, tol=1e-10, squeezing="diagonal", multi_start=False
-        ).checked().value
-        res_mps = solve_ngsmps_realspace_ground(
-            t_bare, U_val, g_val, om_val, mps_be, max_iter=35, tol=1e-9, squeezing="diagonal", multi_start=False
-        ).checked().value
-
-        assert abs(res_mps.energy - res_ed.energy) < 1e-8
-        var_dn, var_up = mps_be.number_variance(res_mps.matter_state)
-        assert var_dn + var_up < 1e-10
+def test_time_steps_match_fock():
+    """One step in real and in imaginary time with a flux and interactions between all sites."""
+    rng = np.random.default_rng(8)
+    space = SpinSectorSpace.create(4, 2, 2)
+    V = rng.normal(size=(4, 4))
+    H = EffectiveHubbardHamiltonian.from_hopping(
+        PeriodicLattice.square(2, 2).hopping_matrix(A_vec=jnp.array([0.3, -0.2])), U=4.0
+    )
+    H = replace(H, V_nn=jnp.asarray(V + V.T))
+    psi = rng.normal(size=space.shape) + 1j * rng.normal(size=space.shape)
+    ket = ExactKet(jnp.asarray(psi / np.linalg.norm(psi)), space)
+    backend = tn.QuimbMPSBackend(4, 2, 2, config=tn.QuimbMPSConfig(max_bond=32, tdvp_cutoff=1e-13, tdvp_krylov_m=20))
+    start = tn.exact_ket_to_mps(ket, cutoff=1e-14)
+    for step, imag in ((backend.step_real_time, True), (backend.step_imag_time, False)):
+        exact = fock.expm_step(fock.compile_operator(H, space), ket.psi.ravel(), 0.05, imag=imag)
+        moved, moments = step(start, H, 0.05)
         np.testing.assert_allclose(
-            np.asarray(res_mps.moments.density), np.asarray(res_ed.moments.density), atol=1e-6
+            tn.mps_to_exact_ket(moved, space).psi.ravel(), exact / jnp.linalg.norm(exact), atol=1e-11
         )
-        np.testing.assert_allclose(
-            np.asarray(res_mps.moments.density_density),
-            np.asarray(res_ed.moments.density_density),
-            atol=1e-6,
+        np.testing.assert_allclose(jnp.trace(moments.one_rdm), 4.0, atol=1e-11)
+
+
+def test_quench_with_both_backends():
+    """After a quench of the coupling, both backends follow the same time steps."""
+
+    class Stepped(QuSpinEDBackend):
+        """Without `sector_matrices`, `evolve_td_ngsed` steps this backend from Python too."""
+
+        @property
+        def sector_matrices(self):
+            raise AttributeError("sector_matrices")
+
+    lat, model = PeriodicLattice.square(2, 2), dict(U=4.0, omega=2.0, g=1.2)
+    exact = Stepped(4, 2, 2)
+    config = tn.QuimbMPSConfig(max_bond=32, cutoff=1e-13, tdvp_cutoff=1e-13, tdvp_krylov_m=20, penalty=60.0)
+    start = solve_ngsed_ground(lat, 2, 2, U=4.0, omega=2.0, g=0.0, backend=exact).checked().value
+    hubbard = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(), U=4.0)
+    space = SpinSectorSpace.create(4, 2, 2)
+    _, psi = fock.ground_state(fock.compile_operator(hubbard, space))
+    mps = tn.exact_ket_to_mps(ExactKet(psi.reshape(space.shape), space), cutoff=1e-14)
+
+    def evolve(backend, start):
+        def observe(_, state):
+            values = ngsed_observables(lat, state, backend=backend, **model)
+            return jnp.stack([values[key] for key in ("E", "N_pi", "S_pi", "P_d", "n_ph")])
+
+        final, _, values = evolve_td_ngsed(
+            lat, start, backend=backend, dt=0.05, n_steps=8, stride=2, observe=observe, **model
         )
-        # Verify genuine inhomogeneous phonon dressing and displacement (x0 != 0 due to open ends)
-        assert float(jnp.max(jnp.abs(res_mps.bosons.Delta_R[:N]))) > 1e-3
-        assert float(jnp.max(jnp.abs(res_mps.weyl.W_x))) > 0.1
+        return final, values
 
-
-def test_quimb_tdvp_and_td_ngsmps_2x2():
-    """Real-time TD-NGSMPS matches exact diagonalization on 2x2 to < 1e-6 with energy drift < 1e-7 and |det Gamma - 1| < 1e-12."""
-    pytest.importorskip("quimb")
-    pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, exact_ket_to_mps, mps_to_exact_ket
-
-    with jax.enable_x64():
-        lat = PeriodicLattice.square(2, 2)
-        U_val, om_val, g_val = 4.0, 2.0, 1.2
-        mps_be = QuimbMPSBackend(
-            lat.n_sites,
-            2,
-            2,
-            config=QuimbMPSConfig(
-                max_bond=32,
-                cutoff=1e-13,
-                mpo_cutoff=1e-13,
-                tdvp_cutoff=1e-13,
-                tdvp_krylov_m=20,
-                penalty=60.0,
-                max_number_var=1e-10,
-            ),
-        )
-        ed_be = QuSpinEDBackend(lat.n_sites, 2, 2)
-
-        # 1. Standalone 2-site TDVP step with complex Peierls flux matches `fock.expm_step` to < 1e-12
-        st_hub_ed = solve_ngsed_ground(lat, 2, 2, U=U_val, omega=om_val, g=0.0, tol=1e-12, backend=ed_be).checked().value
-        space = SpinSectorSpace.create(lat.n_sites, 2, 2)
-        H_hub = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(), U=U_val)
-        _, psi0 = fock.ground_state(fock.compile_operator(H_hub, space))  # the unique ground state at g = 0
-        params_t = effective_hamiltonian_params(
-            lat,
-            jnp.array([0.5, 0.2, -0.1, 0.2]),
-            jnp.array([0.0, 0.1, 0.15, 0.1]),
-            jnp.broadcast_to(jnp.eye(2), (4, 2, 2)),
-            jnp.zeros((2,)),
-            U=U_val,
-            omega=om_val,
-            g=g_val,
-        )
-        H_test = EffectiveHubbardHamiltonian.from_ngsed_params(
-            lat, params_t, U=U_val, A_vec=jnp.array([0.3, -0.2])
-        )
-        mps0 = exact_ket_to_mps(ExactKet(psi0.reshape(space.shape), space), cutoff=1e-14)
-        psi_step = fock.expm_step(fock.compile_operator(H_test, space), psi0, 0.05)
-        mps_step, _ = mps_be.step_real_time(mps0, H_test, 0.05)
-        ket_from_mps = mps_to_exact_ket(mps_step, space)
-        np.testing.assert_allclose(np.asarray(ket_from_mps.psi).ravel(), np.asarray(psi_step), atol=1e-12)
-
-        # 2. Coupled real-time TD-NGSMPS quench (g = 0 -> g = 1.2) matching QuSpin to < 1e-6
-        st_mps0 = replace(st_hub_ed, matter_state=mps0)
-
-        def obs_ed_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val, backend=ed_be)
-            return (o["E"], o["N_pi"], o["S_pi"], o["P_d"])
-
-        def obs_mps_fn(t_val, st):
-            o = ngsed_observables(lat, st, U=U_val, omega=om_val, g=g_val, backend=mps_be)
-            dets = st.Gamma_q[:, 0, 0] * st.Gamma_q[:, 1, 1] - st.Gamma_q[:, 0, 1] ** 2
-            return (o["E"], o["N_pi"], o["S_pi"], o["P_d"], jnp.max(jnp.abs(dets - 1.0)))
-
-        fin_ed, _, traj_ed = evolve_td_ngsed(
-            lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
-            observe=obs_ed_fn, integrator="krylov", backend=ed_be,
-        )
-        fin_mps, _, traj_mps = evolve_td_ngsed(
-            lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=40, stride=4,
-            observe=obs_mps_fn, backend=mps_be,
-        )
-
-        E_mps = np.asarray(traj_mps[0])
-        N_mps = np.asarray(traj_mps[1])
-        S_mps = np.asarray(traj_mps[2])
-        Pd_mps = np.asarray(traj_mps[3])
-        det_err = np.asarray(traj_mps[4])
-
-        assert float(np.max(np.abs(E_mps - E_mps[0]))) < 1e-7
-        assert float(np.max(det_err)) < 1e-12
-        np.testing.assert_allclose(E_mps, np.asarray(traj_ed[0]), atol=1e-6)
-        np.testing.assert_allclose(N_mps, np.asarray(traj_ed[1]), atol=1e-6)
-        np.testing.assert_allclose(S_mps, np.asarray(traj_ed[2]), atol=1e-6)
-        np.testing.assert_allclose(Pd_mps, np.asarray(traj_ed[3]), atol=1e-6)
-        # Confirm nontrivial polaron quench dynamics
-        assert float(jnp.max(jnp.abs(fin_mps.u_q[1:]))) > 0.005
-        np.testing.assert_allclose(np.asarray(fin_mps.u_q), np.asarray(fin_ed.u_q), atol=1e-6)
-
-        # 3. Also verify Strang-split TD-NGSMPS matches the Strang steps of exact diagonalization to < 1e-11
-        class SteppedED(QuSpinEDBackend):
-            """Without `sector_matrices`, `evolve_td_ngsed` steps this backend from Python."""
-
-            @property
-            def sector_matrices(self):
-                raise AttributeError("sector_matrices")
-
-        stepped = SteppedED(lat.n_sites, 2, 2)
-        fin_str_ed, _, _ = evolve_td_ngsed(
-            lat, st_hub_ed, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
-            integrator="strang", backend=stepped,
-        )
-        fin_str_mps, _, _ = evolve_td_ngsed(
-            lat, st_mps0, U=U_val, omega=om_val, g=g_val, dt=0.005, n_steps=10,
-            integrator="strang", backend=mps_be,
-        )
-        np.testing.assert_allclose(np.asarray(fin_str_mps.u_q), np.asarray(fin_str_ed.u_q), atol=1e-11)
-        np.testing.assert_allclose(np.asarray(fin_str_mps.v_q), np.asarray(fin_str_ed.v_q), atol=1e-11)
-        dets_str = fin_str_mps.Gamma_q[:, 0, 0] * fin_str_mps.Gamma_q[:, 1, 1] - fin_str_mps.Gamma_q[:, 0, 1] ** 2
-        assert float(jnp.max(jnp.abs(dets_str - 1.0))) < 1e-12
+    final, values = evolve(tn.QuimbMPSBackend(4, 2, 2, config=config), replace(start, matter_state=mps))
+    reference, expected = evolve(exact, start)
+    np.testing.assert_allclose(values, expected, atol=1e-9)
+    for name in ("u_q", "v_q", "Gamma_q", "Delta_R0"):
+        np.testing.assert_allclose(getattr(final, name), getattr(reference, name), atol=1e-9, err_msg=name)
+    np.testing.assert_allclose(jnp.linalg.det(final.Gamma_q), 1.0, atol=1e-12)
+    assert jnp.max(jnp.abs(final.u_q)) > 0.05

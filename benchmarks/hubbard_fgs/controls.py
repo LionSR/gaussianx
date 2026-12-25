@@ -114,7 +114,7 @@ def exact(L, n, g):
     H = Effective.from_hopping(h, U=-float(g))
     test = Effective.from_hopping(h, U=-float(g + 1))
     ops = ed.sector_operators(ed.sectors[0])
-    e, y = ops.ground(H, tol=1.0e-13, v0=None, config=ed.config)
+    e, y = ops.ground(H, tol=1.0e-13, config=ed.config)
     op, params = ops.hamiltonian(H)
     residual = float(np.linalg.norm(op.aslinearoperator(params) @ y - e * y))
     if not residual < 1.0e-8:

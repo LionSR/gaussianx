@@ -7,17 +7,15 @@ import jax.numpy as jnp
 
 from gaussianx import fock
 from gaussianx.gaussian import boson_twist
-from gaussianx.geometry.krylov import eigsh
 from gaussianx.models.kondo_parity import ParityKondoHamiltonian
 from gaussianx.observable import tangent
-from gaussianx.operator import BosePolaronRecoil, QuadraticFermion
+from gaussianx.operator import BosePolaronRecoil, DensityPhonon, QuadraticFermion
 from gaussianx.operator.schwinger import Schwinger1D
 from gaussianx.transformations.displacement import WeylLangFirsov
 from gaussianx.transformations.parity import (
     BosonParityDecoupling,
 )
-from gaussianx.vqs import BosonGaussian, ExactKet, FermionGaussian, SpinSectorSpace
-from gaussianx.vqs.exact_sector import ngsed_effective_matvec
+from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian, FermionGaussian, SpinSectorSpace
 
 
 def _build_ed_fermion_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure_ground: bool, excite_qp: bool = False):
@@ -280,120 +278,39 @@ def test_schwinger_energy_and_flux_match_explicit_gauge_links():
         np.testing.assert_allclose(flux_g[link], np.trace(rho_g @ E_op_full).real, atol=1e-12)
 
 
-def test_exact_ket_krylov_solvers():
-    """Lanczos ground state and Krylov time step of a phonon-dressed Hamiltonian match its dense matrix."""
-    rng = np.random.default_rng(16)
-
-    # 1. NGSED spin-factorized ExactKet (N=4, 2 dn, 2 up, D=36) with Cartesian WeylLangFirsov (nonzero W_x & W_p):
-    #    verify matvec, two-pass Lanczos GS, and two-pass Krylov expm RT against dense 36 x 36 ED
-    N_sites = 4
-    space = SpinSectorSpace.create(N_sites, 2, 2)
-    assert space.shape == (6, 6) and space.dim == 36
-
-    t_bare = jnp.array(
-        [
-            [0.1, -1.0, 0.0, -0.4],
-            [-1.0, -0.2, -1.0, 0.0],
-            [0.0, -1.0, 0.15, -1.0],
-            [-0.4, 0.0, -1.0, -0.05],
-        ],
-        dtype=jnp.complex128,
-    )
-    W_x = jnp.asarray(rng.normal(scale=0.35, size=(N_sites, N_sites)))
-    W_p = jnp.asarray(rng.normal(scale=0.35, size=(N_sites, N_sites)))
-    weyl = WeylLangFirsov(W_x, W_p)
-    Delta_R = jnp.asarray(rng.normal(scale=0.4, size=2 * N_sites))
-    Gamma_b = jnp.eye(2 * N_sites, dtype=jnp.float64)
-    K_x = 2.0 * jnp.eye(N_sites)
-    K_p = 2.0 * jnp.eye(N_sites)
-    B_x = 0.8 * jnp.eye(N_sites)
-    matvec = ngsed_effective_matvec(space, Delta_R, Gamma_b, weyl, t_bare, K_x, K_p, B_x, U=1.5)
-
-    # Materialize dense 36x36 matrix by probing basis vectors and check Hermiticity + Lanczos + Krylov
-    basis_36 = jnp.eye(36, dtype=jnp.complex128).reshape(36, 6, 6)
-    H_dense = np.asarray(jax.jit(jax.vmap(matvec))(basis_36)).reshape(36, 36).T
-    np.testing.assert_allclose(H_dense, H_dense.conj().T, atol=1e-13)
-
-    psi0_arr = rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6))
-    ket0 = ExactKet(jnp.asarray(psi0_arr), space).retract()
-    e_lanc, psi_gs = eigsh(matvec, ket0.psi, tol=1e-12).checked().value
-    ket_t = jax.jit(lambda k0: k0.krylov_step(matvec, 0.75, m=22))(ket0)
-    evals_ed, evecs_ed = np.linalg.eigh(H_dense)
-    np.testing.assert_allclose(e_lanc, evals_ed[0], rtol=1e-12, atol=1e-12)
-    overlap_gs = abs(np.vdot(evecs_ed[:, 0], np.asarray(psi_gs).ravel()))
-    np.testing.assert_allclose(overlap_gs, 1.0, atol=1e-11)
-
-    dt = 0.75
-    psi_t_ed = np.asarray(fock.expm_step(H_dense, ket0.psi.ravel(), dt, imag=True))
-    np.testing.assert_allclose(np.asarray(ket_t.psi).ravel(), psi_t_ed, rtol=1e-11, atol=1e-11)
-
-
 def test_moving_phonon_frame_leaves_a_bond_phase():
     """After one phonon period the gauge connection of the moving frame turns a bonding pair into C = [[i, 1], [1, i]] / 2.
 
     H = omega b^dag b + g (b + b^dag) D with D = (n_L - n_R) / 2 and alpha = g / omega = 1 / 2.
     """
-    bond_space = SpinSectorSpace.create(2, 1, 1)
-    omega_ph = 2.0
-    g_ph = 1.0  # alpha = g / omega = 0.5
-    alpha = g_ph / omega_ph
-    T_orb = 2.0 * math.pi / omega_ph
-    # D = (n_L - n_R)/2 = [+0.5, -0.5] · n, so x B_x n = g x D -> B_x = [[+0.5 g, -0.5 g]]
-    # Phonon H_b = (omega/4)(x^2 + p^2) -> K_x = K_p = [[omega]] (ignoring zero-point constant -omega/2).
-    K_b1 = jnp.array([[omega_ph]])
-    B_x1 = jnp.array([[0.5 * g_ph, -0.5 * g_ph]])
-    t_zero = jnp.zeros((2, 2), dtype=jnp.complex128)
-    Delta_vac = jnp.zeros((2,), dtype=jnp.float64)
-    Gamma_vac = jnp.eye(2, dtype=jnp.float64)
-
-    # Exact moving-frame orbit keeping phonon reference in vacuum:
-    # w_x(t) = alpha (1 - cos(w t)), w_p(t) = alpha sin(w t), multiplied by [0.5, -0.5] for D
-    d_vec = jnp.array([[0.5, -0.5]])
-    n_steps = 80
-    dt_orb = T_orb / n_steps
-    psi_bond = jnp.full((2, 2), 0.5, dtype=jnp.complex128)
-    ket_bond = ExactKet(psi_bond, bond_space)
+    omega, g, n_steps = 2.0, 1.0, 80
+    alpha, period = g / omega, 2.0 * math.pi / omega
+    D, K = jnp.array([[0.5, -0.5]]), jnp.array([[omega]])
+    bonding = jnp.full(4, 0.5, dtype=complex)
+    expected = 0.5 * np.array([[1j, 1.0], [1.0, 1j]])
 
     @jax.jit
-    def _evolve_moving_bond_orbit(k0):
-        def _step(step_idx, ket):
-            t_mid = (step_idx + 0.5) * dt_orb
-            wx_t = alpha * (1.0 - jnp.cos(omega_ph * t_mid)) * d_vec
-            wp_t = alpha * jnp.sin(omega_ph * t_mid) * d_vec
-            dwx_t = alpha * omega_ph * jnp.sin(omega_ph * t_mid) * d_vec
-            dwp_t = alpha * omega_ph * jnp.cos(omega_ph * t_mid) * d_vec
-            mv_t = ngsed_effective_matvec(
-                bond_space, Delta_vac, Gamma_vac, WeylLangFirsov(wx_t, wp_t), t_zero, K_b1, K_b1, B_x1,
-                dW_x=dwx_t, dW_p=dwp_t,
+    def evolve(psi):
+        def step(k, psi):
+            # In the frame W = alpha (1 - cos(omega t), sin(omega t)) D the phonon stays in its vacuum.
+            angle = omega * (k + 0.5) * period / n_steps
+            weyl = WeylLangFirsov(alpha * (1.0 - jnp.cos(angle)) * D, alpha * jnp.sin(angle) * D)
+            H = EffectiveHubbardHamiltonian.from_weyl(
+                weyl, jnp.zeros(2), jnp.eye(2), jnp.zeros((2, 2)), K, K, g * D,
+                dW_x=g * jnp.sin(angle) * D, dW_p=g * jnp.cos(angle) * D,
             )
-            return ket.krylov_step(mv_t, dt_orb, m=4)
+            compiled = fock.compile_operator(H, SpinSectorSpace.create(2, 1, 1), mode="matvec")
+            return fock.expm_step(compiled, psi, period / n_steps)
 
-        return jax.lax.fori_loop(0, n_steps, _step, k0)
+        return jax.lax.fori_loop(0, n_steps, step, psi)
 
-    ket_bond = _evolve_moving_bond_orbit(ket_bond)
+    np.testing.assert_allclose(evolve(bonding).reshape(2, 2), expected, atol=1e-10)
 
-    # Remove scalar zero-point phase exp(-i * 0.5 * omega * T_orb) from K_x/K_p without -omega/2 subtraction:
-    C_final = np.asarray(ket_bond.psi) * np.exp(1j * 0.5 * omega_ph * T_orb)
-    # Match global phase to C[0, 1] = +0.5:
-    C_final = C_final * (0.5 / C_final[0, 1])
-    C_exact = 0.5 * np.array([[1j, 1.0], [1.0, 1j]], dtype=np.complex128)
-    np.testing.assert_allclose(C_final, C_exact, atol=1e-10)
-    np.testing.assert_allclose(C_final @ C_final.conj().T, 0.5 * np.eye(2), atol=1e-10)
-
-    # Independent check against coupled electron-phonon Fock ED (4 electronic states x 18 boson Fock levels)
-    n_fock = 18
-    sp_b1 = fock.BosonFock(1, n_fock)
-    (b_j,), (bd_j,) = sp_b1.boson_ops()
-    b_op, bd_op = np.asarray(b_j), np.asarray(bd_j)
-    D_diag = np.diag([1.0, 0.0, 0.0, -1.0])  # LL, LR, RL, RR
-    H_ep = omega_ph * np.kron(np.eye(4), bd_op @ b_op) + g_ph * np.kron(D_diag, b_op + bd_op)
-    psi_ep0 = np.kron(np.full(4, 0.5, dtype=np.complex128), np.asarray(sp_b1.vacuum()))
-    psi_ep_T = np.asarray(fock.expm_step(H_ep, psi_ep0, T_orb, imag=True))
-    psi_ep_mat = psi_ep_T.reshape(4, n_fock)
-    # Phonon must return to vacuum (norm in n=0 is 1):
-    np.testing.assert_allclose(np.linalg.norm(psi_ep_mat[:, 0]), 1.0, atol=1e-10)
-    C_ed = psi_ep_mat[:, 0].reshape(2, 2)
-    np.testing.assert_allclose(C_ed, C_exact, atol=1e-10)
+    phonon = fock.BosonFock(1, 18)
+    space = fock.ProductSpace((fock.FermionFock(4, n_particles=(1, 1)), phonon))
+    H = DensityPhonon(jnp.zeros((4, 4)), K, K, g * jnp.tile(D, (1, 2)), constant=-0.5 * omega)
+    psi = fock.expm_step(fock.compile_operator(H, space), jnp.kron(bonding, phonon.vacuum()), period)
+    np.testing.assert_allclose(psi.reshape(2, 2, -1)[:, :, 0], expected, atol=1e-10)
 
 
 def test_bose_polaron_vacuum_spectrum():

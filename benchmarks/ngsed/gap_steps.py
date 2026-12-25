@@ -1,4 +1,4 @@
-"""Energy and excitation gap of one NGSED point against the cap on alternating matter/phonon steps.
+"""Energy and excitation gap of one NGSED point against the cap on alternating matter/phonon steps, not accelerated.
 
 Example: ``python benchmarks/ngsed/gap_steps.py tilted_8 4 --omega 5 --lam 4 --u 10``
 """
@@ -27,11 +27,12 @@ def main() -> None:
     point = dict(U=args.u, omega=args.omega, g=math.sqrt(args.lam * args.omega))
     for steps in args.steps:
         start = time.perf_counter()
-        result = run_ngsed_ground(lattice, n, n, max_iter=steps, **point)
+        result = run_ngsed_ground(lattice, n, n, max_iter=steps, accelerate=False, **point)
         gap = ngsed_excitation_gap(lattice, result.value, **point)
         print(
             f"{args.lattice} omega={args.omega:g} lambda={args.lam:g} u={args.u:g} cap={steps} "
-            f"steps={int(result.steps)} converged={bool(result.converged)} E/N={result.aux['history'][-1] / lattice.n_sites:.10f} gap/N={gap / lattice.n_sites:.6f} "
+            f"steps={int(result.steps)} converged={bool(result.converged)} "
+            f"E/N={result.objective / lattice.n_sites:.10f} gap/N={gap / lattice.n_sites:.6f} "
             f"({time.perf_counter() - start:.0f} s)",
             flush=True,
         )

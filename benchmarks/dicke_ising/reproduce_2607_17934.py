@@ -210,8 +210,8 @@ class Trace(Choice):
         spins = dmrg.make_dicke_ising_dmrg_spin_solver(self.N, max_bond=96, cutoffs=1e-8, tol=1e-9, max_sweeps=15)
         start = di.DickeIsingNGS(self.lam, 0.0, self.Sx * self.N, dmrg.make_spin_seed_mps(self.N, self.spins))
         model = di.DickeIsingModel(self.N, g=self.g, J=self.J)
-        result = di.solve_dicke_ising_ngs(model, spins, start, tol=1e-9 / self.N, x_tol=3e-4, max_steps=22)
-        return {"energies": result.checked().aux["history"]}
+        options = dict(tol=1e-9 / self.N, x_tol=3e-4, max_steps=22, accelerate=False)
+        return {"energies": di.solve_dicke_ising_ngs(model, spins, start, **options).checked().aux["history"]}
 
 
 # Footnote 1 of the paper: random starts, cutoff and tolerance 1e-8, at least ten sweeps. quimb counts each direction.
@@ -247,7 +247,8 @@ class TimedNGS(Choice):
                 return (first if state is None else later)(coefficients, state)
 
             model, start = di.DickeIsingModel(N, g=self.g, J=self.J), di.DickeIsingNGS(lam, 0.0, Sx * N)
-            return di.solve_dicke_ising_ngs(model, spins, start, tol=1e-8 / N, x_tol=1e-3, max_steps=MAX_STEPS)
+            options = dict(tol=1e-8 / N, x_tol=1e-3, max_steps=MAX_STEPS, accelerate=False)  # the paper's iteration
+            return di.solve_dicke_ising_ngs(model, spins, start, **options)
 
         solve(10, 0.3, 0.2, 0)  # compiles
         return columns([timed(solve, self.N, *start) for start in zip(self.lam, self.Sx, self.seeds, strict=True)])

@@ -7,7 +7,7 @@ matrix product states (`gaussianx.tn.QuimbMPSBackend`), or future tensor-network
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, NamedTuple, Protocol, runtime_checkable
@@ -16,7 +16,6 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ..lattice import PeriodicLattice
 from ..transformations.displacement import WeylLangFirsov
 
 
@@ -75,6 +74,14 @@ class EffectiveHubbardHamiltonian:
         omega = self.peierls_omega
         return omega is not None and (is_traced(omega) or float(jnp.max(jnp.abs(omega))) > 1e-14)
 
+    def bond_energies(self, moments: MatterMoments) -> Array:
+        r"""Energy $\sum_\sigma \mathrm{Re}\, t_{ij} \langle c_{i\sigma}^\dagger c_{j\sigma} \rangle$ of each hop.
+
+        Entries without hopping vanish, although a symmetry sector leaves the density matrix unknown there (NaN).
+        """
+        rdm = jnp.where(self.t_mat == 0, 0.0, moments.one_rdm)
+        return jnp.real(self.t_mat * rdm)
+
     def expect_from_moments(self, moments: MatterMoments) -> Array:
         r"""Evaluate exact $\langle H_{\mathrm{eff}}^{\mathrm{el}} \rangle$ from `MatterMoments` when $\omega = 0$."""
         if self.has_peierls_phases and not is_traced(self.peierls_omega):
@@ -82,7 +89,7 @@ class EffectiveHubbardHamiltonian:
                 "expect_from_moments requires peierls_omega == 0; "
                 "use backend.expect_operator(state, H_eff) when peierls_omega != 0."
             )
-        e_kin = jnp.real(jnp.sum(self.t_mat * moments.one_rdm))
+        e_kin = jnp.sum(self.bond_energies(moments))
         e_u = jnp.sum(self.U_vec * jnp.diag(moments.nn_du))
         e_h = jnp.sum(self.h_n * moments.density)
         V_sym = 0.5 * (self.V_nn + self.V_nn.T)
@@ -99,43 +106,6 @@ class EffectiveHubbardHamiltonian:
             h_n=jnp.zeros(n, dtype=jnp.float64),
             V_nn=jnp.zeros((n, n), dtype=jnp.float64),
             const_shift=jnp.asarray(0.0, dtype=jnp.float64),
-        )
-
-    @classmethod
-    def from_ngsed_params(
-        cls,
-        lattice: PeriodicLattice,
-        params: Mapping[str, Array],
-        *,
-        U: float | Array,
-        A_vec: Array | None = None,
-    ) -> EffectiveHubbardHamiltonian:
-        r"""Build `EffectiveHubbardHamiltonian` from `models.ngsed.effective_hamiltonian_params`.
-
-        Parameters
-        ----------
-        lattice : PeriodicLattice
-            Periodic lattice geometry supplying directed bond hoppings and Peierls factors.
-        params : Mapping[str, Array]
-            Dictionary containing ``t_dirs``, ``V_nn``, ``h_n``, and ``E_const``.
-        U : float or Array
-            Onsite Hubbard interaction (scalar or shape `(N,)`).
-        A_vec : Array or None, optional
-            Optional Peierls vector potential $\mathbf{A}$.
-        """
-        t_mat = lattice.hopping_matrix(params["t_dirs"], A_vec=A_vec)
-        V_nn = jnp.asarray(params["V_nn"], dtype=jnp.float64)
-        V_nn = 0.5 * (V_nn + V_nn.T)
-        h_n = jnp.asarray(params["h_n"], dtype=jnp.float64)
-        const_shift = jnp.asarray(params["E_const"], dtype=jnp.float64)
-        U_arr = jnp.asarray(U, dtype=jnp.float64)
-        return cls(
-            t_mat=t_mat,
-            U=U_arr,
-            h_n=h_n,
-            V_nn=V_nn,
-            const_shift=const_shift,
-            peierls_omega=None,
         )
 
     @classmethod
@@ -294,6 +264,8 @@ class SparseTerms:
 
     def apply(self, coefficients: Array, psi: Array) -> Array:
         """Apply the sum of the matrices with the given coefficients."""
+        # Without the barrier, XLA evaluates the formula of a coefficient again for every matrix element.
+        coefficients = jax.lax.optimization_barrier(coefficients)
         elements = coefficients[self.term] * self.data * psi[self.cols]
         return jax.ops.segment_sum(elements, self.rows, psi.shape[0], indices_are_sorted=True)
 
@@ -342,16 +314,15 @@ class SectorMatrices:
 
     def moments(self, psi: Array) -> MatterMoments:
         """Return the moments of `psi`, normalized, with zero in place of the energy."""
-        return self._contract(psi, psi)
+        weights = psi.real**2 + psi.imag**2
+        values = jnp.append(jnp.real(self.hops.expect(psi, psi)), self.diagonals @ weights)
+        return moments_from_terms(values / jnp.sum(weights), self.averages, jnp.zeros(()))
 
     def density_density_time_derivative(self, psi: Array, T_psi: Array) -> Array:
         r"""Return $2\,\mathrm{Im}\langle\psi | n_i n_j | T\psi\rangle$ from the product `T_psi` of the hopping with `psi`."""
-        return self._contract(psi, -2.0j * T_psi).density_density
-
-    def _contract(self, bra: Array, ket: Array) -> MatterMoments:
-        values = jnp.real(jnp.concatenate([self.hops.expect(bra, ket), self.diagonals @ (jnp.conj(bra) * ket)]))
-        values = values / jnp.sum(bra.real**2 + bra.imag**2)
-        return moments_from_terms(values, self.averages, jnp.zeros(()))
+        rates = self.diagonals @ (2.0 * jnp.imag(jnp.conj(psi) * T_psi)) / jnp.sum(psi.real**2 + psi.imag**2)
+        values = jnp.append(jnp.zeros(self.hops.n_terms), rates)
+        return moments_from_terms(values, self.averages, jnp.zeros(())).density_density
 
 
 def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterMoments:
@@ -370,7 +341,11 @@ def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterM
 
 @runtime_checkable
 class MatterBackend(Protocol):
-    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.)."""
+    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.).
+
+    A backend may rely on symmetries of the lattice, which every `H_eff` must then have. `symmetrize`
+    averages over them the values on the sites, `(n_sites,)`, or on the pairs of sites, `(n_sites, n_sites)`.
+    """
 
     @property
     def n_sites(self) -> int: ...
@@ -380,6 +355,8 @@ class MatterBackend(Protocol):
 
     @property
     def n_up(self) -> int: ...
+
+    def symmetrize(self, values: Array) -> Array: ...
 
     def solve_ground(
         self,

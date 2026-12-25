@@ -275,8 +275,8 @@ def plan(
         sectors = plan(H, lattice=lattice, n_particles=(n_dn, n_up))
     ```
 
-    For dressed couplings, pass the same `A_vec` to
-    `EffectiveHubbardHamiltonian.from_ngsed_params`. Use the resulting sectors
+    For dressed couplings, pass the same hopping matrix to
+    `EffectiveHubbardHamiltonian.from_weyl`. Use the resulting sectors
     for both the initial ground state and the subsequent evolution.
     """
     n = lattice.n_sites

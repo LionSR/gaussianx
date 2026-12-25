@@ -1,4 +1,4 @@
-r"""Optional thin `quimb` tensor-network bridge (`gaussianx[tn]`) and NGSMPS engine.
+r"""Optional thin `quimb` tensor-network bridge (`gaussianx[tn]`).
 
 Delegates MPS/MPO storage, compression, Givens gate splitting, and DMRG2 directly
 to `quimb.tensor` while providing:
@@ -11,9 +11,9 @@ to `quimb.tensor` while providing:
 - `observables`: one transfer-matrix kernel (`MPSTransfer`) for MPS expectation values,
 - `quimb_backend`: `QuimbMPSBackend` (`MatterBackend`) and multi-statistics `solve_dmrg2`,
 - `gaussian_init`: Fishman–White Gaussian/Slater $\to$ `quimb` MPS Givens bridge,
-- `ngsmps`: generalized nonlocal Hubbard–Holstein & spinless Holstein NGSMPS
-  (`arXiv:2607.08176`), including natural-gradient $\mathcal{C}^{-1}$ / Riccati-$\Gamma_{pp}$
-  phonon flow and dressed 4-point Cooper-pair correlators.
+- `spin_boson`, `site_dicke`, `clustered_dicke`: spins coupled to bosonic modes, with a non-Gaussian
+  transformation in front of the MPS. Electrons coupled to phonons are in `models.ngsed`, which takes
+  `QuimbMPSBackend` as its `backend`.
 
 All `quimb` imports are strictly deferred to call sites so `import gaussianx`
 and `import gaussianx.tn` never load `quimb` or `cotengra`.
@@ -46,21 +46,6 @@ from .mpo_builder import (
     random_spinless_sector_mps,
     snake_order_2d,
     transpose_mpo_phys,
-)
-from .ngsmps import (
-    ElectronPhononSystem,
-    NGSMPSState,
-    cooper_channel_bonds,
-    cooper_channel_correlations,
-    dressed_pair_correlations,
-    effective_V_nn,
-    natural_gradient_phonon_step,
-    optimal_squeezing_gamma_pp,
-    optimize_phonons_natural_gradient,
-    phonon_softening_matrix,
-    pullback_effective_hamiltonian,
-    solve_ngsmps_ground,
-    solve_spinless_holstein_ngsmps,
 )
 from .observables import (
     MPSTransfer,
@@ -103,11 +88,9 @@ __all__ = [
     "ClusteredDicke",
     "ClusteredDickeObservables",
     "ClusteredDickeState",
-    "ElectronPhononSystem",
     "GivensGate",
     "LocalSite",
     "MPSTransfer",
-    "NGSMPSState",
     "QuimbMPSBackend",
     "QuimbMPSConfig",
     "SiteDicke",
@@ -122,11 +105,7 @@ __all__ = [
     "apply_givens_circuit_to_mps",
     "build_effective_hubbard_mpo",
     "build_mpo",
-    "cooper_channel_bonds",
-    "cooper_channel_correlations",
     "correlation_matrix_to_givens_circuit",
-    "dressed_pair_correlations",
-    "effective_V_nn",
     "evolve_spin_boson_td_ngsmps",
     "exact_ket_to_mps",
     "extract_mpo_arrays",
@@ -144,13 +123,8 @@ __all__ = [
     "mps_moments",
     "mps_pair_correlations",
     "mps_spin_correlations",
-    "natural_gradient_phonon_step",
     "normalize_site_order",
-    "optimal_squeezing_gamma_pp",
-    "optimize_phonons_natural_gradient",
-    "phonon_softening_matrix",
     "product_state_mps",
-    "pullback_effective_hamiltonian",
     "pullback_spin_hamiltonian_mpo",
     "random_mps",
     "random_sector_mps",
@@ -160,9 +134,7 @@ __all__ = [
     "solve_dicke_ising_reference_dmrg",
     "solve_dmrg2",
     "solve_ising_mixed_field_dmrg",
-    "solve_ngsmps_ground",
     "solve_spin_boson_ngsmps_ground",
-    "solve_spinless_holstein_ngsmps",
     "spin_boson_observables",
     "spin_slater_to_mps",
     "tdvp2_step",

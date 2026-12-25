@@ -1,740 +1,246 @@
-r"""Hubbard–Holstein 2-leg cylinder Non-Gaussian MPS (`gaussianx[tn]` $\times$ `quimb`) benchmark.
+r"""Half-filled open two-leg ladders of the Hubbard–Holstein model with matrix-product states for the electrons.
 
-Reproducible, content-addressed benchmark driver built on ``gaussianx.experiment``
-(``Config`` / ``Choice`` / ``Resources`` / ``cache_or_run`` / ``records`` / ``run_cli``;
-zero ``argparse``) targeting the real-space NGSMPS methodology of Jiang & Shi
-(arXiv:2607.08176) on open 2-leg Hubbard–Holstein cylinders:
+The phonons follow the electrons as in `gaussianx.models.ngsed.solve_ngsmps_realspace_ground` (`arXiv:2607.08176`),
+here for $U = 3t$, $\omega_0 = 2t$ and $\lambda = g^2 / (t \omega_0)$. The script writes
 
-1. **Exact $2\times 4$ cross-check ($N = 8$, half-filled $(4, 4)$, $D = 4{,}900$):**
-   Real-space ``WeylLangFirsov`` + ``BosonGaussian`` NGSMPS (``QuimbMPSBackend``,
-   ``snake_order_2d(4, 2)``) benchmarked point-by-point against ``QuSpinEDBackend``
-   across $\lambda = g^2 / (t\omega_0) \in [0, 2.4]$ at $U/t = 3.0$, $\omega_0/t = 2.0$.
-
-2. **Beyond-ED $2\times 6$ cylinder crossover ($N = 12$, half-filled $(6, 6)$,
-   $D = 853{,}776$):**
-   AFM $\leftrightarrow$ CDW / bipolaron crossover across $\lambda \in [0, 2.5]$,
-   measuring staggered charge/spin structure factors $N(\pi, \pi)$ and $S(\pi, \pi)$,
-   double occupancy $n_d$, inhomogeneous edge-vs-bulk polaron dressing $W_{x,ii}$,
-   effective hopping renormalization $t_{\mathrm{eff}}/t$, and physical phonon density
-   $n_{\mathrm{ph}}$.
-
-3. **Bond-dimension convergence on $2\times 6$ ($N = 12$):**
-   Convergence vs $\chi \in \{16, 32, 48, 64, 96, 128\}$ on both the AFM ($\lambda = 0.8$)
-   and CDW/bipolaron ($\lambda = 2.0$) sides, plus direct comparison against static
-   full Lang–Firsov ($W_x = (g/\omega_0) I$, $\Gamma_b = I$).
+- `exact_check_2x4.csv`: $2 \times 4$ sites, where the electrons are also solved exactly (4,900 states);
+- `cylinder_2x6_crossover.csv`: $2 \times 6$ sites (853,776 states) from antiferromagnetic to charge order;
+- `bond_convergence_2x6.csv`: both sides of this crossover against the bond dimension, and with the Lang–Firsov
+  values of the phonon parameters, $W_x = g / \omega_0$ without squeezing;
+- `fig1_ngsmps_cylinder.pdf`.
 
 Run from the repository root::
 
-    .venv_tn/bin/python benchmarks/ngsmps/run_ngsmps.py
-    .venv_tn/bin/python benchmarks/ngsmps/run_ngsmps.py --suite plot
-    .venv_tn/bin/python -m gaussianx.experiment list --root benchmarks/ngsmps/runs
+    python benchmarks/ngsmps/run_ngsmps.py --stage run --workers 8
+    python benchmarks/ngsmps/run_ngsmps.py --stage collect
 """
 
-from __future__ import annotations
-
-import math
-import time
 from copy import replace
+from functools import partial
+from math import sqrt
 from pathlib import Path
-from typing import Any, Literal
+from time import perf_counter
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-import gaussianx as ng
-from gaussianx.experiment import (
-    Choice,
-    Config,
-    Resources,
-    cache_or_run,
-    records,
-    run_cli,
-    write_rows,
-)
 from gaussianx.ed import QuSpinEDBackend
-from gaussianx.models.ngsed import solve_ngsmps_realspace_ground
-from gaussianx.transformations.displacement import WeylLangFirsov
-from gaussianx.vqs import EffectiveHubbardHamiltonian
+from gaussianx.experiment import Config, Run, records, sweep_cli, write_rows
+from gaussianx.lattice import rectangular_hopping
+from gaussianx.models.ngsed import RealSpaceNGSState, phonon_number, solve_ngsmps_realspace_ground
+from gaussianx.observable.pairing import dressed_pair_correlations
+from gaussianx.results import SolveResult
+from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
+from gaussianx.transformations import WeylLangFirsov
+from gaussianx.vqs import BosonGaussian, EffectiveHubbardHamiltonian
 
-BENCH_DIR = Path(__file__).resolve().parent
-
-
-# ---------------------------------------------------------------------------
-# Typed experiment configurations (gaussianx.experiment)
-# ---------------------------------------------------------------------------
-
-
-class NGSMPSBenchmarkTask(Choice):
-    """Tagged union base for NGSMPS cylinder benchmark tasks."""
+HERE = Path(__file__).resolve().parent
 
 
-class ExactCheck2x4(NGSMPSBenchmarkTask):
-    """Exact 2x4 (N=8, half-filled) cross-check: QuimbMPSBackend vs QuSpinEDBackend."""
+class Ladder(Config):
+    """Half-filled open ladder with `Lx` rungs and bond dimension `max_bond`."""
 
-    Lx: int = 4
-    Ly: int = 2
+    Lx: int
+    lam: float
+    max_bond: int
     U: float = 3.0
     omega: float = 2.0
-    lam: float = 1.0
-    max_bond: int = 192
-    penalty: float = 15.0
-    tol: float = 1e-9
-
-    @property
-    def slug(self) -> str:
-        return f"exact-2x4-lam{self.lam:.2f}-chi{self.max_bond}"
-
-
-class CylinderCrossover2x6(NGSMPSBenchmarkTask):
-    """Beyond-ED 2x6 (N=12, half-filled) open cylinder AFM <-> CDW crossover."""
-
-    Lx: int = 6
-    Ly: int = 2
-    U: float = 3.0
-    omega: float = 2.0
-    lam: float = 1.0
-    max_bond: int = 64
-    penalty: float = 12.0
-    tol: float = 1e-6
-
-    @property
-    def slug(self) -> str:
-        return f"cyl-2x6-lam{self.lam:.2f}-chi{self.max_bond}"
-
-
-class BondConvergence2x6(NGSMPSBenchmarkTask):
-    """Bond-dimension convergence on 2x6 (N=12) cylinder in AFM & CDW regimes."""
-
-    Lx: int = 6
-    Ly: int = 2
-    U: float = 3.0
-    omega: float = 2.0
-    lam: float = 0.8
-    max_bond: int = 64
     ansatz: Literal["ngsmps", "full_lf"] = "ngsmps"
-    penalty: float = 12.0
-    tol: float = 1e-6
 
     @property
     def slug(self) -> str:
-        return f"conv-2x6-{self.ansatz}-lam{self.lam:.2f}-chi{self.max_bond}"
+        return f"{self.ansatz}-2x{self.Lx}-U{self.U:g}-omega{self.omega:g}-lam{self.lam:.2f}-chi{self.max_bond}"
 
 
-class SuiteConfig(Config):
-    """Top-level CLI configuration for the NGSMPS cylinder benchmark suite."""
-
-    suite: Literal["all", "exact", "crossover", "convergence", "plot"] = "all"
-    root: str = str(BENCH_DIR / "runs")
-    force: bool = False
-    resources: Resources = Resources()
-
-
-# ---------------------------------------------------------------------------
-# Geometry and physical observable helpers
-# ---------------------------------------------------------------------------
+GRID = {
+    "exact": [Ladder(Lx=4, lam=lam, max_bond=192) for lam in (0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4)],
+    "crossover": [Ladder(Lx=6, lam=lam, max_bond=64) for lam in (0.0, 0.4, 0.8, 1.2, 1.6, 1.9, 2.1, 2.4, 2.8)],
+    "convergence": [
+        Ladder(Lx=6, lam=lam, max_bond=max_bond, ansatz=ansatz)
+        for ansatz, bonds in (("full_lf", (96,)), ("ngsmps", (16, 24, 32, 48, 64, 96)))
+        for lam in (0.8, 2.4)
+        for max_bond in bonds
+    ],
+}
 
 
-def open_ladder(Lx: int, Ly: int) -> tuple[jnp.ndarray, np.ndarray, np.ndarray]:
-    """Return `(t_bare, coords, nn_bonds)` for an open $L_x \\times L_y$ ladder (`site = x * Ly + y`)."""
-    t_bare = ng.lattice.rectangular_hopping((Lx, Ly))
-    coords = np.indices((Lx, Ly)).reshape(2, -1).T
-    return t_bare, coords, np.argwhere(np.triu(np.asarray(t_bare)) != 0)
+def solve(task: Ladder, backend, tol: float) -> SolveResult:
+    """Find the state of lowest energy, or for `full_lf` the ground state of the electrons in the Lang–Firsov frame."""
+    hopping, g = rectangular_hopping((task.Lx, 2)), sqrt(task.lam * task.omega)
+    if task.ansatz == "ngsmps":
+        return solve_ngsmps_realspace_ground(hopping, task.U, g, task.omega, backend, tol=tol)
+    one = jnp.eye(2 * task.Lx)
+    K, B = task.omega * one, g * one
+    weyl = WeylLangFirsov(B / task.omega, 0.0 * one)
+    bosons = BosonGaussian(jnp.zeros(4 * task.Lx), jnp.eye(4 * task.Lx))
+    H = EffectiveHubbardHamiltonian.from_weyl(weyl, bosons.Delta_R, bosons.Gamma_b, hopping, K, K, B, U=task.U)
+    electrons, moments = backend.solve_ground(replace(H, peierls_omega=None), tol=tol)
+    energy = float(moments.energy)
+    return SolveResult(RealSpaceNGSState(electrons, weyl, bosons, moments, energy), 0.0, 1, True, energy)
 
 
-def measure_realspace_observables(
-    Lx: int,
-    Ly: int,
-    coords: np.ndarray,
-    bonds: np.ndarray,
-    weyl: WeylLangFirsov,
-    Delta_R: jnp.ndarray,
-    Gamma_b: jnp.ndarray,
-    moments: Any,
-    *,
-    g: float,
-    omega: float,
-) -> dict[str, float]:
-    """Compute physical staggered charge/spin structure factors, dressing ratios, and phonon density."""
-    N = Lx * Ly
-    sgn = np.where((coords[:, 0] + coords[:, 1]) % 2 == 0, 1.0, -1.0)
-    nn = np.asarray(moments.density_density, dtype=np.float64)
-    ss = np.asarray(moments.spin_spin, dtype=np.float64)
-    n_vec = np.asarray(moments.density, dtype=np.float64)
+def measure(task: Ladder, state: RealSpaceNGSState, backend) -> dict[str, float]:
+    r"""Energy, staggered structure factors of charge and spin ($n_\uparrow - n_\downarrow$), pairs and phonons.
 
-    N_pi = float((sgn @ nn @ sgn) / N)
-    S_pi = float((sgn @ ss @ sgn) / N)
-    n_d = float(moments.double_occ)
-    m_z2 = float(np.mean(n_vec) - 2.0 * n_d)
-
-    W_x = np.asarray(weyl.W_x, dtype=np.float64)
-    x0 = np.asarray(Delta_R[:N], dtype=np.float64)
-    G_xx = np.asarray(Gamma_b[:N, :N], dtype=np.float64)
-    G_pp = np.asarray(Gamma_b[N:, N:], dtype=np.float64)
-
-    # Physical phonon number per site: (1/(4N)) [tr(G_xx+G_pp-2I) + ||x0||^2 - 4 x0^T W_x n + 4 tr(W_x^T W_x C)]
-    n_ph = float(
-        0.25
-        * (
-            np.trace(G_xx + G_pp) - 2.0 * N
-            + float(x0 @ x0)
-            - 4.0 * float(x0 @ (W_x @ n_vec))
-            + 4.0 * float(np.sum((W_x.T @ W_x) * nn))
-        )
-        / N
-    )
-
-    dress = np.real(np.asarray(weyl.hopping_dressing(Delta_R, Gamma_b)))
-    t_eff_ratio = float(np.mean([dress[i, j] for i, j in bonds]))
-
-    w_diag = np.diag(W_x)
-    edge_mask = (coords[:, 0] == 0) | (coords[:, 0] == Lx - 1)
-    bulk_mask = ~edge_mask
-    lam_lf = g / omega if g > 1e-15 else 1.0
-    w_loc_ratio = float(np.mean(w_diag) / lam_lf) if g > 1e-15 else 0.0
-    w_edge_ratio = float(np.mean(w_diag[edge_mask]) / lam_lf) if g > 1e-15 else 0.0
-    w_bulk_ratio = (
-        float(np.mean(w_diag[bulk_mask]) / lam_lf)
-        if (g > 1e-15 and np.any(bulk_mask))
-        else w_loc_ratio
-    )
-    s_mean = float(np.mean(np.diag(G_pp)))
-
+    `P_s` is the structure factor of on-site pairs at $q = 0$ and `t_eff_ratio` the mean reduction of the hopping.
+    The `w_*_ratio` are the mean diagonal of $W_x$ in units of $g / \omega_0$ on all sites, on the two end rungs and on
+    the other rungs, and `s_mean` is the mean variance of the phonon momenta.
+    """
+    N, moments = 2 * task.Lx, state.moments
+    x, y = np.indices((task.Lx, 2)).reshape(2, -1)
+    stagger, ends = (-1.0) ** (x + y), (x == 0) | (x == task.Lx - 1)
+    dressing = np.real(state.weyl.hopping_dressing(state.bosons.Delta_R, state.bosons.Gamma_b))
+    bonds = np.nonzero(np.triu(rectangular_hopping((task.Lx, 2))))
+    displacement = np.diag(state.weyl.W_x) * sqrt(task.omega / task.lam) if task.lam > 0.0 else np.zeros(N)
+    pairs = dressed_pair_correlations(state.weyl, state.bosons, backend.pair_correlations(state.matter_state))
     return {
-        "N_pi": N_pi,
-        "S_pi": S_pi,
-        "n_d": n_d,
-        "m_z2": m_z2,
-        "n_ph": n_ph,
-        "t_eff_ratio": t_eff_ratio,
-        "w_loc_ratio": w_loc_ratio,
-        "w_edge_ratio": w_edge_ratio,
-        "w_bulk_ratio": w_bulk_ratio,
-        "s_mean": s_mean,
+        "E_per_site": state.energy / N,
+        "N_pi": stagger @ moments.density_density @ stagger / N,
+        "S_pi": stagger @ moments.spin_spin @ stagger / N,
+        "n_d": moments.double_occ,
+        "P_s": jnp.sum(pairs.P_s_ij).real / N,
+        "m_z2": jnp.mean(moments.density) - 2.0 * moments.double_occ,
+        "n_ph": phonon_number(state.weyl, state.bosons, moments) / N,
+        "t_eff_ratio": np.mean(dressing[bonds]),
+        "w_loc_ratio": np.mean(displacement),
+        "w_edge_ratio": np.mean(displacement[ends]),
+        "w_bulk_ratio": np.mean(displacement[~ends]),
+        "s_mean": jnp.mean(jnp.diag(state.bosons.Gamma_b)[N:]),
     }
 
 
-# ---------------------------------------------------------------------------
-# Cached task runners
-# ---------------------------------------------------------------------------
+def with_each_solver(solve, measure, n_sites: int, n: int, config: QuimbMPSConfig) -> dict[str, float]:
+    """Observables with matrix-product states and, on eight sites, also with exact electrons (names with `_ed`).
 
-
-def _run_exact_check_2x4(cfg: ExactCheck2x4) -> dict[str, Any]:
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
-
+    There are `n` electrons of each spin, `solve(backend, tol)` returns the state and `measure(state, backend)` its row.
+    """
+    solvers = {"": (QuimbMPSBackend(n_sites, n, n, config=config), 1e-8 if n_sites == 8 else 1e-6)}
+    if n_sites == 8:
+        solvers["_ed"] = QuSpinEDBackend(n_sites, n, n), 1e-10
+    row = {}
     with jax.enable_x64():
-        N = cfg.Lx * cfg.Ly
-        n_half = N // 2
-        g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
-        order = snake_order_2d(cfg.Lx, cfg.Ly)
-
-        t0 = time.perf_counter()
-        ed_be = QuSpinEDBackend(N, n_half, n_half)
-        res_ed_run = solve_ngsmps_realspace_ground(
-            t_bare, cfg.U, g, cfg.omega, ed_be, tol=1e-10, squeezing="diagonal"
-        ).checked()
-        res_ed = res_ed_run.value
-        t_ed = time.perf_counter() - t0
-
-        t1 = time.perf_counter()
-        mps_be = QuimbMPSBackend(
-            N,
-            n_half,
-            n_half,
-            config=QuimbMPSConfig(
-                max_bond=cfg.max_bond,
-                cutoff=1e-12,
-                mpo_cutoff=1e-12,
-                max_sweeps=12,
-                dmrg_tol=1e-10,
-                penalty=cfg.penalty,
-                max_number_var=1e-5,
-                local_eig_tol=1e-8,
-                local_eig_ncv=16,
-                site_order=order,
-            ),
-        )
-        res_mps_run = solve_ngsmps_realspace_ground(
-            t_bare, cfg.U, g, cfg.omega, mps_be, tol=cfg.tol, squeezing="diagonal"
-        ).checked()
-        res_mps = res_mps_run.value
-        t_mps = time.perf_counter() - t1
-
-        obs_ed = measure_realspace_observables(
-            cfg.Lx, cfg.Ly, coords, bonds, res_ed.weyl, res_ed.bosons.Delta_R, res_ed.bosons.Gamma_b, res_ed.moments, g=g, omega=cfg.omega
-        )
-        obs_mps = measure_realspace_observables(
-            cfg.Lx, cfg.Ly, coords, bonds, res_mps.weyl, res_mps.bosons.Delta_R, res_mps.bosons.Gamma_b, res_mps.moments, g=g, omega=cfg.omega
-        )
-        var_dn, var_up = mps_be.number_variance(res_mps.matter_state)
-
-        return {
-            "E_ed": float(res_ed.energy),
-            "E_mps": float(res_mps.energy),
-            "E_per_site_ed": float(res_ed.energy) / N,
-            "E_per_site_mps": float(res_mps.energy) / N,
-            "abs_dE": abs(float(res_mps.energy) - float(res_ed.energy)),
-            "abs_dE_per_site": abs(float(res_mps.energy) - float(res_ed.energy)) / N,
-            "number_var": float(var_dn + var_up),
-            "N_pi_ed": obs_ed["N_pi"],
-            "N_pi_mps": obs_mps["N_pi"],
-            "S_pi_ed": obs_ed["S_pi"],
-            "S_pi_mps": obs_mps["S_pi"],
-            "n_d_ed": obs_ed["n_d"],
-            "n_d_mps": obs_mps["n_d"],
-            "n_ph_ed": obs_ed["n_ph"],
-            "n_ph_mps": obs_mps["n_ph"],
-            "w_loc_ratio_mps": obs_mps["w_loc_ratio"],
-            "t_eff_ratio_mps": obs_mps["t_eff_ratio"],
-            "iters_ed": res_ed_run.steps,
-            "iters_mps": res_mps_run.steps,
-            "wall_s_ed": t_ed,
-            "wall_s_mps": t_mps,
-        }
+        for suffix, (backend, tol) in solvers.items():
+            start = perf_counter()
+            result = solve(backend, tol).checked()
+            values = measure(result.value, backend) | {"iters": result.steps}
+            if not suffix:
+                values["number_var"] = sum(backend.number_variance(result.value.matter_state))
+            values["wall_s"] = perf_counter() - start
+            row |= {name + suffix: float(value) for name, value in values.items()}
+    return row
 
 
-def _backend_2x6(cfg: CylinderCrossover2x6 | BondConvergence2x6):
-    """Half-filled matrix-product backend with the sites in snake order."""
-    from gaussianx.tn import QuimbMPSBackend, QuimbMPSConfig, snake_order_2d
-
-    n_half = cfg.Lx * cfg.Ly // 2
-    config = QuimbMPSConfig(
-        max_bond=cfg.max_bond,
-        cutoff=1e-10,
-        mpo_cutoff=1e-9,
-        max_sweeps=8,
-        dmrg_tol=cfg.tol,
-        penalty=cfg.penalty,
-        max_number_var=1e-4,
-        local_eig_tol=1e-6,
-        local_eig_ncv=12,
-        site_order=snake_order_2d(cfg.Lx, cfg.Ly),
-    )
-    return QuimbMPSBackend(2 * n_half, n_half, n_half, config=config)
+def compute(task: Ladder, _run: Run) -> dict[str, float]:
+    config = QuimbMPSConfig(max_bond=task.max_bond, site_order=snake_order_2d(task.Lx, 2))
+    return with_each_solver(partial(solve, task), partial(measure, task), 2 * task.Lx, task.Lx, config)
 
 
-def _run_cylinder_crossover_2x6(cfg: CylinderCrossover2x6) -> dict[str, Any]:
-    with jax.enable_x64():
-        N = cfg.Lx * cfg.Ly
-        g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
-
-        t0 = time.perf_counter()
-        mps_be = _backend_2x6(cfg)
-        # Multi-start across the retarded crossover window [1.4, 2.3]
-        use_multi = 1.4 <= cfg.lam <= 2.3
-        init_frac = None if use_multi else (0.15 if cfg.lam < 1.4 else 0.92)
-        init_W = None if init_frac is None else (init_frac * (g / cfg.omega)) * jnp.eye(N, dtype=jnp.float64)
-        run = solve_ngsmps_realspace_ground(
-            t_bare,
-            cfg.U,
-            g,
-            cfg.omega,
-            mps_be,
-            tol=cfg.tol,
-            squeezing="diagonal",
-            init_W_x=init_W,
-            multi_start=use_multi,
-        ).checked()
-        res = run.value
-        wall = time.perf_counter() - t0
-        obs = measure_realspace_observables(
-            cfg.Lx, cfg.Ly, coords, bonds, res.weyl, res.bosons.Delta_R, res.bosons.Gamma_b, res.moments, g=g, omega=cfg.omega
-        )
-        var_dn, var_up = mps_be.number_variance(res.matter_state)
-
-        return {
-            "E": float(res.energy),
-            "E_per_site": float(res.energy) / N,
-            "number_var": float(var_dn + var_up),
-            "iters": run.steps,
-            "wall_s": wall,
-            **obs,
-        }
+def collect(root: Path) -> None:
+    exact, crossover, convergence = (records(Run.of(task, root) for task in tasks) for tasks in GRID.values())
+    compared, measured = ("E_per_site", "N_pi", "S_pi", "n_d"), ("n_ph", "w_loc_ratio", "t_eff_ratio", "wall_s")
+    for row in exact:
+        row |= {f"{name}_mps": row[name] for name in compared + measured}
+        row["abs_dE_per_site"] = abs(row["E_per_site_mps"] - row["E_per_site_ed"])
+        row["abs_dE"] = 8 * row["abs_dE_per_site"]
+    write_rows(HERE / "exact_check_2x4.csv", exact, [
+        "lam", "U", "omega", "max_bond", "E_per_site_ed", "E_per_site_mps", "abs_dE", "abs_dE_per_site", "number_var",
+        *(f"{name}_{method}" for name in compared[1:] for method in ("ed", "mps")),
+        "n_ph_mps", "w_loc_ratio_mps", "t_eff_ratio_mps", "wall_s_ed", "wall_s_mps",
+    ], extras="ignore")
+    write_rows(HERE / "cylinder_2x6_crossover.csv", crossover, [
+        "lam", "U", "omega", "max_bond", "E_per_site", "N_pi", "S_pi", "n_d", "m_z2", "n_ph", "t_eff_ratio",
+        "w_loc_ratio", "w_edge_ratio", "w_bulk_ratio", "s_mean", "number_var", "iters", "wall_s",
+    ], extras="ignore")
+    write_rows(HERE / "bond_convergence_2x6.csv", convergence, [
+        "ansatz", "lam", "max_bond", "E_per_site", "N_pi", "S_pi", "n_d", "n_ph", "w_loc_ratio", "number_var", "wall_s",
+    ], extras="ignore")
+    plot(exact, crossover, convergence)
 
 
-def _run_bond_convergence_2x6(cfg: BondConvergence2x6) -> dict[str, Any]:
-    with jax.enable_x64():
-        N = cfg.Lx * cfg.Ly
-        g = math.sqrt(cfg.lam * cfg.omega)
-        t_bare, coords, bonds = open_ladder(cfg.Lx, cfg.Ly)
-
-        t0 = time.perf_counter()
-        mps_be = _backend_2x6(cfg)
-
-        if cfg.ansatz == "full_lf":
-            # Static full Lang–Firsov frame: W_x = (g / omega) * I, vacuum phonons
-            W_lf = (g / cfg.omega) * jnp.eye(N, dtype=jnp.float64)
-            weyl = WeylLangFirsov(W_lf, jnp.zeros((N, N), dtype=jnp.float64))
-            Delta_R = jnp.zeros((2 * N,), dtype=jnp.float64)
-            Gamma_b = jnp.eye(2 * N, dtype=jnp.float64)
-            K = cfg.omega * jnp.eye(N, dtype=jnp.float64)
-            B_x = g * jnp.eye(N, dtype=jnp.float64)
-            H_eff = EffectiveHubbardHamiltonian.from_weyl(
-                weyl, Delta_R, Gamma_b, t_bare, K, K, B_x, U=cfg.U, subtract_zpe=True
-            )
-            m_st, mom = mps_be.solve_ground(replace(H_eff, peierls_omega=None), tol=cfg.tol)
-            energy = float(mom.energy)
-            iters = 1
-            obs = measure_realspace_observables(
-                cfg.Lx, cfg.Ly, coords, bonds, weyl, Delta_R, Gamma_b, mom, g=g, omega=cfg.omega
-            )
-        else:
-            init_frac = 0.15 if cfg.lam < 1.5 else 0.92
-            init_W = (init_frac * (g / cfg.omega)) * jnp.eye(N, dtype=jnp.float64)
-            run = solve_ngsmps_realspace_ground(
-                t_bare,
-                cfg.U,
-                g,
-                cfg.omega,
-                mps_be,
-                tol=cfg.tol,
-                squeezing="diagonal",
-                init_W_x=init_W,
-                multi_start=False,
-            ).checked()
-            res = run.value
-            m_st = res.matter_state
-            energy = float(res.energy)
-            iters = run.steps
-            obs = measure_realspace_observables(
-                cfg.Lx, cfg.Ly, coords, bonds, res.weyl, res.bosons.Delta_R, res.bosons.Gamma_b, res.moments, g=g, omega=cfg.omega
-            )
-
-        wall = time.perf_counter() - t0
-        var_dn, var_up = mps_be.number_variance(m_st)
-        return {
-            "E": energy,
-            "E_per_site": energy / N,
-            "number_var": float(var_dn + var_up),
-            "iters": iters,
-            "wall_s": wall,
-            **obs,
-        }
-
-
-# ---------------------------------------------------------------------------
-# CSV aggregation & publication figure generation
-# ---------------------------------------------------------------------------
-
-
-def export_csvs(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Aggregate cached Run records via `gaussianx.experiment.records` into clean CSV tables."""
-    all_recs = list(records(root=root))
-    exact_rows: list[dict[str, Any]] = []
-    cross_rows: list[dict[str, Any]] = []
-    conv_rows: list[dict[str, Any]] = []
-
-    for rec in all_recs:
-        t = rec.get("type")
-        if t == "ExactCheck2x4":
-            exact_rows.append(
-                {
-                    "lam": rec["lam"],
-                    "U": rec["U"],
-                    "omega": rec["omega"],
-                    "max_bond": rec["max_bond"],
-                    "E_per_site_ed": rec["E_per_site_ed"],
-                    "E_per_site_mps": rec["E_per_site_mps"],
-                    "abs_dE": rec["abs_dE"],
-                    "abs_dE_per_site": rec["abs_dE_per_site"],
-                    "number_var": rec["number_var"],
-                    "N_pi_ed": rec["N_pi_ed"],
-                    "N_pi_mps": rec["N_pi_mps"],
-                    "S_pi_ed": rec["S_pi_ed"],
-                    "S_pi_mps": rec["S_pi_mps"],
-                    "n_d_ed": rec["n_d_ed"],
-                    "n_d_mps": rec["n_d_mps"],
-                    "n_ph_mps": rec["n_ph_mps"],
-                    "w_loc_ratio_mps": rec["w_loc_ratio_mps"],
-                    "t_eff_ratio_mps": rec["t_eff_ratio_mps"],
-                    "wall_s_ed": rec["wall_s_ed"],
-                    "wall_s_mps": rec["wall_s_mps"],
-                }
-            )
-        elif t == "CylinderCrossover2x6":
-            cross_rows.append(
-                {
-                    "lam": rec["lam"],
-                    "U": rec["U"],
-                    "omega": rec["omega"],
-                    "max_bond": rec["max_bond"],
-                    "E_per_site": rec["E_per_site"],
-                    "N_pi": rec["N_pi"],
-                    "S_pi": rec["S_pi"],
-                    "n_d": rec["n_d"],
-                    "m_z2": rec["m_z2"],
-                    "n_ph": rec["n_ph"],
-                    "t_eff_ratio": rec["t_eff_ratio"],
-                    "w_loc_ratio": rec["w_loc_ratio"],
-                    "w_edge_ratio": rec["w_edge_ratio"],
-                    "w_bulk_ratio": rec["w_bulk_ratio"],
-                    "s_mean": rec["s_mean"],
-                    "number_var": rec["number_var"],
-                    "iters": rec["iters"],
-                    "wall_s": rec["wall_s"],
-                }
-            )
-        elif t == "BondConvergence2x6":
-            conv_rows.append(
-                {
-                    "ansatz": rec["ansatz"],
-                    "lam": rec["lam"],
-                    "max_bond": rec["max_bond"],
-                    "E_per_site": rec["E_per_site"],
-                    "N_pi": rec["N_pi"],
-                    "S_pi": rec["S_pi"],
-                    "n_d": rec["n_d"],
-                    "n_ph": rec["n_ph"],
-                    "w_loc_ratio": rec["w_loc_ratio"],
-                    "number_var": rec["number_var"],
-                    "wall_s": rec["wall_s"],
-                }
-            )
-
-    exact_rows.sort(key=lambda r: float(r["lam"]))
-    cross_rows.sort(key=lambda r: float(r["lam"]))
-    conv_rows.sort(key=lambda r: (str(r["ansatz"]), float(r["lam"]), int(r["max_bond"])))
-
-    write_rows(BENCH_DIR / "exact_check_2x4.csv", exact_rows)
-    write_rows(BENCH_DIR / "cylinder_2x6_crossover.csv", cross_rows)
-    write_rows(BENCH_DIR / "bond_convergence_2x6.csv", conv_rows)
-    return exact_rows, cross_rows, conv_rows
-
-
-def plot_figure(
-    exact_rows: list[dict[str, Any]],
-    cross_rows: list[dict[str, Any]],
-    conv_rows: list[dict[str, Any]],
-) -> Path:
-    """Render publication 2x2 figure `fig1_ngsmps_cylinder.pdf` using `gaussianx.plotting.style()`."""
+def plot(exact: list[dict], crossover: list[dict], convergence: list[dict]) -> None:
+    """Draw `fig1_ngsmps_cylinder.pdf` from the rows of the three tables."""
     import matplotlib.pyplot as plt
+
     from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savefig, style
 
-    out_pdf = BENCH_DIR / "fig1_ngsmps_cylinder.pdf"
+    def column(rows, name):
+        return np.array([row[name] for row in rows])
+
+    def right_axis(ax, x, y, color, marker, label, name, limits):
+        right = ax.twinx()
+        right.spines["top"].set_visible(False)
+        right.spines["right"].set(visible=True, color=color)
+        (curve,) = right.plot(x, y, ":", marker=marker, color=color, ms=3.6, lw=1.1, label=label)
+        right.set_ylabel(name, color=color)
+        right.tick_params(axis="y", colors=color, labelsize=8)
+        right.set_ylim(*limits)
+        return curve
+
     with style():
-        fig, axes = plt.subplots(2, 2, figsize=(7.8, 5.9))
+        fig, ((a, b), (c, d)) = plt.subplots(2, 2, figsize=(7.8, 5.9))
+        coupling = r"$\lambda = g^2 / (t \omega_0)$"
 
-        # --- Panel (a): 2x4 exact cross-check vs QuSpinEDBackend ---
-        ax = axes[0, 0]
-        if exact_rows:
-            lams = np.array([r["lam"] for r in exact_rows])
-            e_ed = np.array([r["E_per_site_ed"] for r in exact_rows])
-            e_mps = np.array([r["E_per_site_mps"] for r in exact_rows])
-            de = np.maximum(np.array([r["abs_dE_per_site"] for r in exact_rows]), 1e-13)
+        lam = column(exact, "lam")
+        a.plot(lam, column(exact, "E_per_site_ed"), "-", color=INK, lw=1.3, label=r"Exact NGSED ($D = 4{,}900$)")
+        points = dict(ms=4.8, mfc="white", mew=1.2, label=r"NGSMPS ($\chi = 192$)")
+        a.plot(lam, column(exact, "E_per_site_mps"), "o", color=BLUE, **points)
+        a.set(xlabel=coupling, ylabel=r"$E / N$ ($t$)")
+        a.set_title(r"(a) $2\times 4$ exact cross-check ($U=3t,\ \omega_0=2t$)")
+        a.legend(loc="lower left")
+        inset = a.inset_axes([0.57, 0.56, 0.40, 0.39])
+        inset.set_facecolor("white")
+        inset.semilogy(lam, np.maximum(column(exact, "abs_dE_per_site"), 1e-13), "s-", color=RUST, ms=3.0, lw=1.0)
+        inset.set_ylabel(r"$|\Delta E|/N$", fontsize=7, labelpad=1.5)
+        inset.set_xlabel(r"$\lambda$", fontsize=7, labelpad=1.0)
+        inset.tick_params(labelsize=6.5)
+        inset.set(ylim=(1e-13, 1e-6), yticks=[1e-12, 1e-9, 1e-6])
 
-            ax.plot(lams, e_ed, "-", color=INK, lw=1.3, label=r"Exact NGSED ($D = 4{,}900$)")
-            ax.plot(
-                lams,
-                e_mps,
-                "o",
-                color=BLUE,
-                ms=4.8,
-                mfc="white",
-                mew=1.2,
-                label=r"NGSMPS ($\chi = 192$)",
+        lam = column(crossover, "lam")
+        n_d, n_ph = column(crossover, "n_d"), column(crossover, "n_ph")
+        curves = [
+            b.axvline(1.5, color=GRAY, ls="--", lw=0.9, label=r"$\lambda = U/(2t) = 1.5$"),
+            *b.plot(lam, column(crossover, "N_pi"), "o-", color=RUST, ms=4.0, label=r"$N(\pi,\pi)$ (CDW)"),
+            *b.plot(lam, column(crossover, "S_pi"), "s-", color=BLUE, ms=3.8, label=r"$S(\pi,\pi)$ (AFM)"),
+            right_axis(b, lam, n_d, TEAL, "^", r"$n_d$ (right axis)", r"Double occupancy $n_d$", (0.0, 0.55)),
+        ]
+        b.set(xlabel=coupling, ylabel="Staggered structure factor")
+        b.set_title(r"(b) $2\times 6$ cylinder crossover ($N=12,\ D=8.5\times 10^5$)")
+        b.legend(handles=curves, loc="upper left", fontsize=7.4)
+
+        c.axvline(1.5, color=GRAY, ls="--", lw=0.9)
+        curves = [
+            c.plot(lam[k:], column(crossover, name)[k:], line, color=color, ms=size, label=label)[0]
+            for name, k, line, color, size, label in (
+                ("w_bulk_ratio", 1, "o-", BLUE, 3.8, r"$\langle W_{ii}\rangle_{\mathrm{bulk}} / (g/\omega_0)$"),
+                ("w_edge_ratio", 1, "d--", PLUM, 3.6, r"$\langle W_{ii}\rangle_{\mathrm{edge}} / (g/\omega_0)$"),
+                ("t_eff_ratio", 0, "s-", RUST, 3.6, r"$\langle t_{\mathrm{eff}}\rangle / t$"),
             )
-            ax.set_xlabel(r"$\lambda = g^2 / (t \omega_0)$")
-            ax.set_ylabel(r"$E / N$ ($t$)")
-            ax.set_title(r"(a) $2\times 4$ exact cross-check ($U=3t,\ \omega_0=2t$)")
-            ax.legend(loc="lower left")
+        ]
+        right = r"$n_{\mathrm{ph}}$ (right axis)", r"Phonon density $n_{\mathrm{ph}}$", (-0.1, 3.0)
+        curves.append(right_axis(c, lam, n_ph, GOLD, "v", *right))
+        c.set(xlabel=coupling, ylabel="Dressing / renormalization ratio")
+        c.set_title(r"(c) Real-space polaron cloud & bandwidth ($2\times 6$)")
+        c.set(ylim=(-0.04, 1.24), yticks=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+        opaque = dict(frameon=True, facecolor="white", edgecolor="none", framealpha=1.0)
+        c.legend(handles=curves, loc="upper left", ncol=2, fontsize=6.9, columnspacing=0.9, **opaque)
 
-            ax_in = ax.inset_axes([0.57, 0.56, 0.40, 0.39])
-            ax_in.set_facecolor("white")
-            ax_in.semilogy(lams, de, "s-", color=RUST, ms=3.0, lw=1.0)
-            ax_in.set_ylabel(r"$|\Delta E|/N$", fontsize=7, labelpad=1.5)
-            ax_in.set_xlabel(r"$\lambda$", fontsize=7, labelpad=1.0)
-            ax_in.tick_params(labelsize=6.5)
-            ax_in.set_ylim(1e-13, 1e-6)
-            ax_in.set_yticks([1e-12, 1e-9, 1e-6])
-
-        # --- Panel (b): Beyond-ED 2x6 AFM <-> CDW crossover ---
-        ax = axes[0, 1]
-        if cross_rows:
-            lams = np.array([r["lam"] for r in cross_rows])
-            N_pi = np.array([r["N_pi"] for r in cross_rows])
-            S_pi = np.array([r["S_pi"] for r in cross_rows])
-            n_d = np.array([r["n_d"] for r in cross_rows])
-
-            l0 = ax.axvline(1.5, color=GRAY, ls="--", lw=0.9, label=r"$\lambda = U/(2t) = 1.5$")
-            (l1,) = ax.plot(lams, N_pi, "o-", color=RUST, ms=4.0, label=r"$N(\pi,\pi)$ (CDW)")
-            (l2,) = ax.plot(lams, S_pi, "s-", color=BLUE, ms=3.8, label=r"$S(\pi,\pi)$ (AFM)")
-            ax.set_xlabel(r"$\lambda = g^2 / (t \omega_0)$")
-            ax.set_ylabel(r"Staggered structure factor")
-            ax.set_title(r"(b) $2\times 6$ cylinder crossover ($N=12,\ D=8.5\times 10^5$)")
-
-            ax2 = ax.twinx()
-            ax2.spines["top"].set_visible(False)
-            ax2.spines["right"].set_visible(True)
-            ax2.spines["right"].set_color(TEAL)
-            (l3,) = ax2.plot(lams, n_d, "^:", color=TEAL, ms=3.6, lw=1.1, label=r"$n_d$ (right axis)")
-            ax2.set_ylabel(r"Double occupancy $n_d$", color=TEAL)
-            ax2.tick_params(axis="y", colors=TEAL, labelsize=8)
-            ax2.set_ylim(0.0, 0.55)
-            ax.legend(handles=[l0, l1, l2, l3], loc="upper left", fontsize=7.4)
-
-        # --- Panel (c): Inhomogeneous phonon dressing & hopping renormalization on 2x6 ---
-        ax = axes[1, 0]
-        if cross_rows:
-            lams = np.array([r["lam"] for r in cross_rows])
-            nz = lams > 0.0
-            w_bulk = np.array([r["w_bulk_ratio"] for r in cross_rows])[nz]
-            w_edge = np.array([r["w_edge_ratio"] for r in cross_rows])[nz]
-            t_eff = np.array([r["t_eff_ratio"] for r in cross_rows])
-            n_ph = np.array([r["n_ph"] for r in cross_rows])
-
-            ax.axvline(1.5, color=GRAY, ls="--", lw=0.9)
-            (c1,) = ax.plot(
-                lams[nz], w_bulk, "o-", color=BLUE, ms=3.8,
-                label=r"$\langle W_{ii}\rangle_{\mathrm{bulk}} / (g/\omega_0)$",
+        for value, color, marker, order in ((0.8, BLUE, "o", "AFM"), (2.4, RUST, "s", "CDW")):
+            (static,), rows = (
+                [row for row in convergence if (row["ansatz"], row["lam"]) == (ansatz, value)]
+                for ansatz in ("full_lf", "ngsmps")
             )
-            (c2,) = ax.plot(
-                lams[nz], w_edge, "d--", color=PLUM, ms=3.6,
-                label=r"$\langle W_{ii}\rangle_{\mathrm{edge}} / (g/\omega_0)$",
-            )
-            (c3,) = ax.plot(
-                lams, t_eff, "s-", color=RUST, ms=3.6,
-                label=r"$\langle t_{\mathrm{eff}}\rangle / t$",
-            )
-            ax.set_xlabel(r"$\lambda = g^2 / (t \omega_0)$")
-            ax.set_ylabel(r"Dressing / renormalization ratio")
-            ax.set_ylim(-0.04, 1.24)
-            ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-            ax.set_title(r"(c) Real-space polaron cloud & bandwidth ($2\times 6$)")
+            chi, E, name = column(rows, "max_bond"), column(rows, "E_per_site"), rf"($\lambda = {value}$)"
+            d.semilogy(chi[:-1], E[:-1] - E[-1], f"{marker}-", color=color, ms=4.2, label=f"NGSMPS {order} {name}")
+            d.axhline(static["E_per_site"] - E[-1], color=color, ls=":", lw=1.1, label=f"Static LF gap {name}")
+        d.set(xlabel=r"MPS bond dimension $\chi$", ylabel=r"$(E(\chi) - E(\chi_{\max})) / N$ ($t$)", ylim=(4e-7, 40.0))
+        d.set_title(r"(d) $2\times 6$ bond-dimension convergence ($\chi_{\max}=96$)")
+        d.legend(loc="upper center", ncol=2, fontsize=6.9, columnspacing=0.9)
 
-            ax2 = ax.twinx()
-            ax2.spines["top"].set_visible(False)
-            ax2.spines["right"].set_visible(True)
-            ax2.spines["right"].set_color(GOLD)
-            (c4,) = ax2.plot(
-                lams, n_ph, "v:", color=GOLD, ms=3.6, lw=1.1, label=r"$n_{\mathrm{ph}}$ (right axis)"
-            )
-            ax2.set_ylabel(r"Phonon density $n_{\mathrm{ph}}$", color=GOLD)
-            ax2.tick_params(axis="y", colors=GOLD, labelsize=8)
-            ax2.set_ylim(-0.1, 3.0)
-            ax.legend(handles=[c1, c2, c3, c4], loc="upper left", ncol=2, fontsize=6.9, columnspacing=0.9)
-
-        # --- Panel (d): Bond-dimension convergence on 2x6 (AFM vs CDW & vs static full LF) ---
-        ax = axes[1, 1]
-        if conv_rows:
-            for lam_val, color, marker, label in (
-                (0.8, BLUE, "o", r"NGSMPS AFM ($\lambda = 0.8$)"),
-                (2.4, RUST, "s", r"NGSMPS CDW ($\lambda = 2.4$)"),
-            ):
-                sub = [
-                    r for r in conv_rows if r["ansatz"] == "ngsmps" and abs(float(r["lam"]) - lam_val) < 1e-9
-                ]
-                sub.sort(key=lambda r: int(r["max_bond"]))
-                if len(sub) >= 2:
-                    chis = np.array([int(r["max_bond"]) for r in sub])
-                    es = np.array([float(r["E_per_site"]) for r in sub])
-                    e_ref = es[-1]
-                    errs = np.maximum(es[:-1] - e_ref, 1e-10)
-                    ax.semilogy(chis[:-1], errs, f"{marker}-", color=color, ms=4.2, label=label)
-
-                # Plot static full Lang–Firsov energy penalty at largest chi as horizontal reference
-                sub_lf = [
-                    r for r in conv_rows if r["ansatz"] == "full_lf" and abs(float(r["lam"]) - lam_val) < 1e-9
-                ]
-                if sub_lf and sub:
-                    e_lf = float(sub_lf[-1]["E_per_site"])
-                    gap = max(e_lf - float(sub[-1]["E_per_site"]), 1e-10)
-                    ax.axhline(
-                        gap,
-                        color=color,
-                        ls=":",
-                        lw=1.1,
-                        label=rf"Static LF gap ($\lambda = {lam_val:.1f}$)",
-                    )
-
-            ax.set_xlabel(r"MPS bond dimension $\chi$")
-            ax.set_ylabel(r"$(E(\chi) - E(\chi_{\max})) / N$ ($t$)")
-            ax.set_ylim(4e-7, 0.8)
-            ax.set_title(r"(d) $2\times 6$ bond-dimension convergence ($\chi_{\max}=96$)")
-            ax.legend(loc="center right", bbox_to_anchor=(0.99, 0.43), fontsize=7.2)
-
-        savefig(fig, out_pdf)
+        savefig(fig, HERE / "fig1_ngsmps_cylinder.pdf")
         plt.close(fig)
-    return out_pdf
-
-
-# ---------------------------------------------------------------------------
-# Suite runner
-# ---------------------------------------------------------------------------
-
-
-def run_suite(cfg: SuiteConfig) -> None:
-    """Execute requested NGSMPS cylinder benchmark tasks and generate CSVs & figure."""
-    root = Path(cfg.root)
-    root.mkdir(parents=True, exist_ok=True)
-
-    if cfg.suite in ("all", "exact"):
-        for lam in (0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4):
-            task = ExactCheck2x4(lam=lam)
-            run = cache_or_run(
-                task, lambda _r, t=task: _run_exact_check_2x4(t), root=root, force=cfg.force
-            )
-            m = run.metrics
-            print(
-                f"[exact 2x4] lam={lam:4.2f}  E/N={m['E_per_site_mps']:+.8f}  "
-                f"|dE|/N={m['abs_dE_per_site']:.2e}  var={m['number_var']:.2e}  "
-                f"t_mps={m['wall_s_mps']:.1f}s",
-                flush=True,
-            )
-
-    if cfg.suite in ("all", "crossover"):
-        for lam in (0.0, 0.4, 0.8, 1.2, 1.6, 1.9, 2.1, 2.4, 2.8):
-            task = CylinderCrossover2x6(lam=lam)
-            run = cache_or_run(
-                task,
-                lambda _r, t=task: _run_cylinder_crossover_2x6(t),
-                root=root,
-                force=cfg.force,
-            )
-            m = run.metrics
-            print(
-                f"[cyl 2x6]   lam={lam:4.2f}  E/N={m['E_per_site']:+.6f}  "
-                f"N_pi={m['N_pi']:.3f}  S_pi={m['S_pi']:.3f}  n_d={m['n_d']:.3f}  "
-                f"w_bulk={m['w_bulk_ratio']:.3f}  t_eff={m['t_eff_ratio']:.3f}  "
-                f"t={m['wall_s']:.1f}s",
-                flush=True,
-            )
-
-    if cfg.suite in ("all", "convergence"):
-        for lam in (0.8, 2.4):
-            for chi in (16, 24, 32, 48, 64, 96):
-                task = BondConvergence2x6(lam=lam, max_bond=chi, ansatz="ngsmps")
-                run = cache_or_run(
-                    task,
-                    lambda _r, t=task: _run_bond_convergence_2x6(t),
-                    root=root,
-                    force=cfg.force,
-                )
-                m = run.metrics
-                print(
-                    f"[conv 2x6]  ngsmps  lam={lam:4.2f}  chi={chi:3d}  "
-                    f"E/N={m['E_per_site']:+.7f}  var={m['number_var']:.2e}  t={m['wall_s']:.1f}s",
-                    flush=True,
-                )
-            lf_task = BondConvergence2x6(lam=lam, max_bond=96, ansatz="full_lf")
-            lf_run = cache_or_run(
-                lf_task,
-                lambda _r, t=lf_task: _run_bond_convergence_2x6(t),
-                root=root,
-                force=cfg.force,
-            )
-            ml = lf_run.metrics
-            print(
-                f"[conv 2x6]  full_lf lam={lam:4.2f}  chi= 96  "
-                f"E/N={ml['E_per_site']:+.7f}  var={ml['number_var']:.2e}  t={ml['wall_s']:.1f}s",
-                flush=True,
-            )
-
-    exact_rows, cross_rows, conv_rows = export_csvs(root)
-    out_pdf = plot_figure(exact_rows, cross_rows, conv_rows)
-    print(f"Wrote CSVs and figure: {out_pdf}", flush=True)
 
 
 if __name__ == "__main__":
-    run_cli(SuiteConfig, run_suite)
+    sweep_cli(GRID, compute, collect, HERE / "runs")

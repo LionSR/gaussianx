@@ -1,8 +1,4 @@
-"""Comprehensive `quimb`-bridged tests for `gaussianx.tn` (multi-statistics MPO, DMRG2, TDVP2, Fishman-White, NGSMPS)."""
-
-from __future__ import annotations
-
-import math
+"""Operators, ground states, time steps and Slater states of `gaussianx.tn` against `gaussianx.fock`."""
 
 import jax
 import jax.numpy as jnp
@@ -245,13 +241,11 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
     pytest.importorskip("quimb")
     from gaussianx.tn import (
         BosonSite,
-        ElectronPhononSystem,
         SpinSite,
         SpinlessFermionSite,
         mps_entanglement_entropy,
         random_spinless_sector_mps,
         solve_dmrg2,
-        solve_spinless_holstein_ngsmps,
     )
 
     with jax.enable_x64():
@@ -336,20 +330,33 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
         )
         assert abs(res_dp.objective - float(e_dp_ed)) < 1e-10
 
-        # 5. Spinless Holstein NGSMPS via quimb.tensor.DMRG2 satisfies exact variational bound vs Fock ED
-        sys_sl = ElectronPhononSystem.chain_1d(4, t=1.0, omega=1.5, g0=math.sqrt(1.5 * 0.5), spinful=False)
-        res_sl = solve_spinless_holstein_ngsmps(
-            sys_sl, 2, max_bond=24, cutoff=1e-12, dmrg_tol=1e-10, max_iter=20, tol=1e-8
-        ).checked().value
-        H_dp4 = DensityPhonon(
-            sys_sl.t_bare, sys_sl.omega, sys_sl.omega, sys_sl.g_eph, constant=-0.5 * 4 * 1.5
-        )
-        prod4 = fock.ProductSpace((fock.FermionFock(4, n_particles=2), fock.BosonFock(4, cutoff=5)))
-        e_sl_ed, _ = fock.ground_state(
-            fock.compile_operator(H_dp4, prod4, mode="matvec"), dense_threshold=0, tol=1e-10
-        )
-        assert res_sl.energy >= float(e_sl_ed) - 1e-8
-        assert res_sl.energy - float(e_sl_ed) < 0.01
+
+def test_dmrg_with_truncated_bonds_ends_at_a_minimum():
+    r"""At a minimum, the derivative of the energy in the interaction $V$ is the average of the interaction."""
+    pytest.importorskip("quimb")
+    from gaussianx.tn import (
+        SpinlessFermionSite,
+        build_mpo,
+        mps_expect_mpo,
+        random_spinless_sector_mps,
+        solve_dmrg2,
+    )
+
+    N, chi = 10, 6
+    neighbors = jnp.eye(N, k=1) + jnp.eye(N, k=-1)
+    hopping, interaction = fermion_quadratic_word(-neighbors), fermion_density_density_word(neighbors)
+    sites = [SpinlessFermionSite()] * N
+    start = random_spinless_sector_mps(N, N // 2, seed=11)
+    assert start.max_bond() > chi
+
+    def solve(V, start):
+        mpo = build_mpo(hopping + V * interaction, sites, penalty_terms=[("n", N // 2, 20.0)])
+        return solve_dmrg2(mpo, p0=start, max_bond=chi).checked()
+
+    result = solve(1.5, start)
+    assert result.aux["max_bond"] == chi
+    below, above = (solve(V, result.value).objective for V in (1.499, 1.501))
+    assert abs((above - below) / 0.002 - mps_expect_mpo(result.value, build_mpo(interaction, sites))) < 1e-6
 
 
 # ---------------------------------------------------------------------------
@@ -550,86 +557,3 @@ def test_slater_and_spin_slater_to_quimb_mps_matches_fock():
             mom = mps_moments(mps, site_order=order)
             np.testing.assert_allclose(np.asarray(mom.one_rdm_dn), np.asarray(U_dn.conj() @ U_dn.T), atol=1e-12)
             np.testing.assert_allclose(np.asarray(mom.one_rdm_up), np.asarray(U_up.conj() @ U_up.T), atol=1e-12)
-
-
-# ---------------------------------------------------------------------------
-# 5. Two-stage SpinSlater -> ITE TDVP2 -> QuimbMPSBackend (DMRG2) + natural_gradient
-# ---------------------------------------------------------------------------
-
-
-def test_two_stage_slater_ite_warmup_dmrg2_natural_gradient():
-    """SpinSlater -> spin_slater_to_mps -> warmup_ite_steps=2 -> QuimbMPSBackend (DMRG2) + natural_gradient matches QuSpin to < 1e-8."""
-    pytest.importorskip("quimb")
-    pytest.importorskip("quspin")
-    from gaussianx.ed import QuSpinEDBackend
-    from gaussianx.tn import (
-        ElectronPhononSystem,
-        QuimbMPSBackend,
-        QuimbMPSConfig,
-        solve_ngsmps_ground,
-        spin_slater_to_mps,
-    )
-
-    with jax.enable_x64():
-        L, n_dn, n_up = 4, 2, 2
-        sys4 = ElectronPhononSystem.chain_1d(L, t=1.0, U=4.0, omega=1.0, g0=0.65, r_g=2)
-
-        ed_be = QuSpinEDBackend(L, n_dn, n_up)
-        res_ed = solve_ngsmps_ground(
-            sys4, ed_be, max_iter=30, tol=1e-10, squeezing="full", phonon_solver="natural_gradient"
-        ).checked().value
-
-        _, evecs = jnp.linalg.eigh(sys4.t_bare)
-        U_seed = evecs[:, :2]
-        slater_seed = vqs.SpinSlater(down=U_seed, up=U_seed)
-
-        q_be = QuimbMPSBackend(
-            L,
-            n_dn,
-            n_up,
-            config=QuimbMPSConfig(
-                max_bond=32,
-                cutoff=1e-13,
-                mpo_cutoff=1e-13,
-                dmrg_tol=1e-12,
-                max_sweeps=12,
-                penalty=20.0,
-                max_number_var=1e-10,
-                local_eig_tol=1e-11,
-                local_eig_ncv=24,
-            ),
-        )
-
-        # Standalone ITE warmup step lowers energy and conserves particle number
-        mps_seed = spin_slater_to_mps(slater_seed, max_bond=32, cutoff=1e-13, tol=1e-12)
-        e0_seed = float(q_be.expect_operator(mps_seed, res_ed.effective_hamiltonian))
-        mps_ite, mom_ite = q_be.step_imag_time(mps_seed, res_ed.effective_hamiltonian, dtau=0.1)
-        assert float(mom_ite.energy) < e0_seed
-        vd_ite, vu_ite = q_be.number_variance(mps_ite)
-        assert vd_ite + vu_ite < 1e-10
-
-        # Full two-stage protocol: SpinSlater -> 2 ITE TDVP2 steps -> QuimbMPSBackend DMRG2 + natural_gradient
-        res_2stage = solve_ngsmps_ground(
-            sys4,
-            q_be,
-            max_iter=30,
-            tol=1e-10,
-            squeezing="full",
-            phonon_solver="natural_gradient",
-            init_slater=slater_seed,
-            warmup_ite_steps=2,
-            warmup_ite_dtau=0.1,
-        ).checked().value
-
-        assert abs(res_2stage.energy - res_ed.energy) < 1e-8
-        np.testing.assert_allclose(
-            np.asarray(res_2stage.V_total), np.asarray(res_ed.V_total), atol=1e-6
-        )
-        np.testing.assert_allclose(
-            np.asarray(res_2stage.density), np.asarray(res_ed.density), atol=1e-6
-        )
-        np.testing.assert_allclose(
-            np.asarray(res_2stage.one_rdm), np.asarray(res_ed.one_rdm), atol=1e-6
-        )
-        vd_fin, vu_fin = q_be.number_variance(res_2stage.matter_state)
-        assert vd_fin + vu_fin < 1e-10
