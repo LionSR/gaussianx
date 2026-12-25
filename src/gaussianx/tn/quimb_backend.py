@@ -3,7 +3,7 @@ r"""`quimb` Matrix Product State implementation of gaussianx's `MatterBackend` p
 Connects gaussianx's Gaussian partial-contraction and moving-frame pullback
 engine directly to:
 
-- `quimb.tensor.DMRG2` (`QuimbMPSBackend.solve_ground` and multi-statistics
+- `quimb.tensor.DMRG2` and `DMRG1` (`QuimbMPSBackend.solve_ground` and multi-statistics
   `solve_dmrg2` across fermions, bosons, spins, and heterogeneous chains),
 - symmetric 2-site TDVP (`tdvp.py`, real time and imaginary time),
 - canonical transfer-matrix sweeps (`observables.py`, 1-RDM, 2-RDM, spin–spin,
@@ -69,10 +69,16 @@ def solve_dmrg2(
     verbosity: int = 0,
     threads: int | None = 1,
 ) -> SolveResult:
-    r"""Solve the ground state of any gaussianx operator or `quimb` MPO via `quimb.tensor.DMRG2`.
+    r"""Solve the ground state of any gaussianx operator or `quimb` MPO with the DMRG of `quimb.tensor`.
 
     Works uniformly for Bose–Hubbard, Spinless/Spinful Holstein, Spin chains,
     Rabi–Hubbard, and arbitrary heterogeneous `OperatorSum` models.
+
+    Two-site sweeps find the state and its bond dimensions. If these reach the maximum, every update of
+    two sites ends with a truncation, which raises the energy again. One-site sweeps, which truncate
+    nothing, then lower the energy to a minimum at fixed bond dimensions. If `p0` has the maximal bond
+    dimension, one-site sweeps start both from the two-site result and from `p0`, and the lower energy
+    counts, so that the energy of the result never lies above that of `p0`.
 
     Parameters
     ----------
@@ -91,14 +97,15 @@ def solve_dmrg2(
     mpo_cutoff : float, optional
         Compression of the MPO, as in `build_mpo` (default `1e-16`).
     tol : float, optional
-        Converged when the energy changes by less than this over two sweeps, one in each
-        direction (default `1e-10`). Energies of consecutive sweeps are taken at opposite ends
-        of the chain and differ by the truncation, so comparing them can fail forever.
+        Converged when the energy decreases by less than this over two sweeps, one in each
+        direction (default `1e-10`). Energies of consecutive two-site sweeps are taken at opposite
+        ends of the chain and differ by the truncation, so comparing them can fail forever.
     max_sweeps : int, optional
-        Maximum number of sweeps, each in one direction (default `12`). At least three are
-        needed to test convergence.
+        Maximum number of two-site sweeps, each in one direction (default `12`). From each start,
+        four times as many one-site sweeps may follow, which take a fraction of the time. At least
+        three sweeps are needed to test convergence.
     min_sweeps : int, optional
-        Minimum number of sweeps (default: one per entry of `bond_dims`).
+        Minimum number of two-site sweeps (default: one per entry of `bond_dims`).
     p0 : quimb.tensor.MatrixProductState or None, optional
         Optional initial trial MPS.
     penalty_terms : Sequence[tuple], optional
@@ -106,7 +113,7 @@ def solve_dmrg2(
     site_order : Sequence[int] or None, optional
         Optional site permutation forwarded to `build_mpo`.
     local_eig_tol : float or None, optional
-        Relative tolerance of the Lanczos solver in each two-site problem (default `tol`, but at
+        Relative tolerance of the Lanczos solver in each local problem (default `tol`, but at
         least `1e-10`). These solves take most of the time. A much looser tolerance spoils the
         particle number that `penalty_terms` fix.
     local_eig_ncv : int, optional
@@ -122,16 +129,16 @@ def solve_dmrg2(
     Returns
     -------
     SolveResult
-        The normalized MPS in `value`, the energy in `objective`, the number of sweeps in
-        `steps`, and in `residual` the energy change over the last two sweeps (infinite
-        before three sweeps), which `converged` compares with `tol`. `aux["max_bond"]` is the
-        largest bond dimension of the MPS. Chains of one and two sites are diagonalized
-        exactly, in zero sweeps.
+        The normalized MPS in `value`, the energy in `objective`, the number of all sweeps in
+        `steps`, and in `residual` the decrease of the energy over the last two sweeps (infinite
+        before three sweeps, zero if the energy rose), which `converged` compares with `tol`.
+        `aux["max_bond"]` is the largest bond dimension of the MPS. Chains of one and two sites
+        are diagonalized exactly, in zero sweeps.
 
     Raises
     ------
     NotConverged
-        If the Lanczos solver of a two-site problem fails.
+        If the Lanczos solver of a local problem fails.
     """
     qtn = _require_quimb()
 
@@ -184,37 +191,35 @@ def solve_dmrg2(
             seed=seed,
         )
 
-    dmrg = qtn.DMRG2(
-        H_T,
-        bond_dims=bond_dims_use,
-        cutoffs=cutoffs,
-        p0=p0_use,
-    )
-    dmrg.opts["local_eig_tol"] = max(float(tol), 1e-10) if local_eig_tol is None else float(local_eig_tol)
-    dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
-    dmrg.opts["default_sweep_sequence"] = "RL"
-
-    def sweep(count):
-        order = "LR" if len(dmrg.energies) % 2 else "RL"  # quimb restarts the order at every call
-        dmrg.solve(tol=0.0, max_sweeps=count, sweep_sequence=order, verbosity=int(verbosity), suppress_warnings=True)
-
-    def change():
-        """Energy change over the last two sweeps, one in each direction."""
-        return abs(dmrg.energies[-1] - dmrg.energies[-3]) if len(dmrg.energies) > 2 else math.inf
-
-    def settled():
-        return change() < float(tol)
+    def minimize(dmrg, min_sweeps, max_sweeps):
+        """Sweep until the energy stops to decrease, and return its decrease over the last two sweeps."""
+        dmrg.opts["local_eig_tol"] = max(float(tol), 1e-10) if local_eig_tol is None else float(local_eig_tol)
+        dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
+        energies, decrease = dmrg.energies, math.inf
+        while len(energies) < min_sweeps or (decrease >= tol and len(energies) < max_sweeps):
+            direction = "L" if len(energies) % 2 else "R"
+            dmrg.solve(tol=0.0, max_sweeps=1, sweep_sequence=direction, verbosity=verbosity, suppress_warnings=True)
+            if len(energies) > 2:
+                decrease = max(0.0, float(np.real(energies[-3] - energies[-1])))
+        return decrease
 
     from scipy.sparse.linalg import ArpackNoConvergence
     from threadpoolctl import threadpool_limits
 
     try:
         with threadpool_limits(limits=threads):
-            sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
-            while not settled() and len(dmrg.energies) < int(max_sweeps):
-                sweep(1)
+            dmrg = qtn.DMRG2(H_T, bond_dims=bond_dims_use, cutoffs=cutoffs, p0=p0_use)
+            decrease = minimize(dmrg, min(max(min_sweeps, len(bond_dims_use)), max_sweeps), max_sweeps)
+            steps, chi = len(dmrg.energies), bond_dims_use[-1]
+            warm = p0 is not None and p0.max_bond() == chi
+            if warm or dmrg.state.max_bond() == chi:
+                starts = [dmrg.state, p0_use] if warm else [dmrg.state]
+                runs = [qtn.DMRG1(H_T, bond_dims=1, p0=psi) for psi in starts]  # keeps their bond dimensions
+                decreases = [minimize(run, 0, 4 * max_sweeps) for run in runs]
+                steps += sum(len(run.energies) for run in runs)
+                dmrg, decrease = min(zip(runs, decreases, strict=True), key=lambda pair: np.real(pair[0].energy))
     except ArpackNoConvergence as error:
-        raise NotConverged(f"Two-site problem of DMRG: {error}") from error
+        raise NotConverged(f"Local problem of DMRG: {error}") from error
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
@@ -222,9 +227,9 @@ def solve_dmrg2(
 
     return SolveResult(
         value=psi,
-        residual=float(change()),
-        steps=len(dmrg.energies),
-        converged=bool(settled()),
+        residual=decrease,
+        steps=steps,
+        converged=decrease < tol,
         objective=float(np.real(dmrg.energy)),
         aux={"max_bond": int(psi.max_bond())},
     )
@@ -245,9 +250,9 @@ class QuimbMPSConfig:
     mpo_cutoff : float
         Compression of the MPO of the effective Hamiltonian, as in `build_mpo`.
     max_sweeps : int
-        Maximum DMRG2 sweeps per ground-state solve.
+        Maximum number of two-site sweeps per ground-state solve, as in `solve_dmrg2`.
     dmrg_tol : float
-        Energy convergence tolerance for DMRG2.
+        Energy convergence tolerance of a ground-state solve, `tol` of `solve_dmrg2`.
     penalty : float
         Quadratic particle-number penalty $\Lambda [(\hat N_\uparrow - N_\uparrow)^2 + (\hat N_\downarrow - N_\downarrow)^2]$
         applied during DMRG2 ground-state solves (`0.0` is always used in TDVP).
@@ -255,7 +260,7 @@ class QuimbMPSConfig:
         Upper bound asserted on $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow)$
         after every ground-state solve.
     local_eig_tol : float or None
-        Relative tolerance of the two-site eigenproblems, as in `solve_dmrg2`.
+        Relative tolerance of the local eigenproblems, as in `solve_dmrg2`.
     local_eig_ncv : int
         Dimension of their Krylov space.
     tdvp_krylov_m : int
@@ -375,7 +380,7 @@ class QuimbMPSBackend:
         max_sweeps: int | None = None,
         init_state: Any = None,
     ) -> tuple[Any, MatterMoments]:
-        r"""Find ground state of `H_eff` via `quimb.tensor.DMRG2` and return `(mps, unpenalized_moments)`.
+        r"""Find ground state of `H_eff` with `solve_dmrg2` and return `(mps, unpenalized_moments)`.
 
         Raises `NotConverged` if the particle numbers of the state are not those of the backend.
         """

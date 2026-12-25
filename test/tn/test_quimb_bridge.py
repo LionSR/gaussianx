@@ -331,6 +331,34 @@ def test_solve_dmrg2_multi_statistics_matches_fock():
         assert abs(res_dp.objective - float(e_dp_ed)) < 1e-10
 
 
+def test_dmrg_with_truncated_bonds_ends_at_a_minimum():
+    r"""At a minimum, the derivative of the energy in the interaction $V$ is the average of the interaction."""
+    pytest.importorskip("quimb")
+    from gaussianx.tn import (
+        SpinlessFermionSite,
+        build_mpo,
+        mps_expect_mpo,
+        random_spinless_sector_mps,
+        solve_dmrg2,
+    )
+
+    N, chi = 10, 6
+    neighbors = jnp.eye(N, k=1) + jnp.eye(N, k=-1)
+    hopping, interaction = fermion_quadratic_word(-neighbors), fermion_density_density_word(neighbors)
+    sites = [SpinlessFermionSite()] * N
+    start = random_spinless_sector_mps(N, N // 2, seed=11)
+    assert start.max_bond() > chi
+
+    def solve(V, start):
+        mpo = build_mpo(hopping + V * interaction, sites, penalty_terms=[("n", N // 2, 20.0)])
+        return solve_dmrg2(mpo, p0=start, max_bond=chi).checked()
+
+    result = solve(1.5, start)
+    assert result.aux["max_bond"] == chi
+    below, above = (solve(V, result.value).objective for V in (1.499, 1.501))
+    assert abs((above - below) / 0.002 - mps_expect_mpo(result.value, build_mpo(interaction, sites))) < 1e-6
+
+
 # ---------------------------------------------------------------------------
 # 3. tdvp2_step real-time & imaginary-time on quimb MPS/MPO vs gaussianx.fock
 # ---------------------------------------------------------------------------
