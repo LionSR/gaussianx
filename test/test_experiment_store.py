@@ -21,6 +21,7 @@ from gaussianx.experiment import (
     data_root,
     digest,
     dump,
+    finished,
     identity,
     load,
     process_map,
@@ -646,11 +647,13 @@ def test_sweep_cli_runs_the_chosen_figures_and_collects(tmp_path):
 
     command("--figures", "1")
     assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4]
+    assert dict(finished(grid, tmp_path)) == {"1": grid["1"]}
     command("--stage", "collect")
     command("--stage", "plot")
     assert calls == [tmp_path, "plot", "plot"]
     command()
     assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4, 9]
+    assert dict(finished(grid, tmp_path)) == grid
     with pytest.raises(ValueError, match="unknown figures"):
         command("--figures", "7")
     with pytest.raises(ValueError, match="no figures"):

@@ -32,7 +32,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 import xarray as xr
 
-from gaussianx.experiment import Choice, Run, read_arrays, sweep_cli, write_arrays
+from gaussianx.experiment import Choice, Run, finished, read_arrays, sweep_cli, write_arrays
 from gaussianx.models import dicke_ising as di
 from gaussianx.results import SolveResult
 from gaussianx.tn import dicke_ising as dmrg
@@ -573,18 +573,18 @@ def collect(root: Path) -> None:
     def load(config: Choice) -> dict[str, np.ndarray]:
         return Run.of(config, root).load_arrays()
 
-    for name, (figures, table) in TABLES.items():
-        configs = dict.fromkeys(config for figure in figures for config in GRID[figure])  # each once
-        runs = [Run.of(config, root) for config in configs]
-        if missing := sum(not run.complete for run in runs):
-            print(f"{name}: left as it is, {missing} of {len(runs)} runs are missing")
-            continue
-        seconds = sum(run.metrics["seconds"] for run in runs)
+    points = {
+        name: dict.fromkeys(config for figure in figures for config in GRID[figure])  # each once
+        for name, (figures, _) in TABLES.items()
+    }
+    for name, configs in finished(points, root):
+        _, table = TABLES[name]
+        seconds = sum(Run.of(config, root).metrics["seconds"] for config in configs)
         with jax.enable_x64():
             write_arrays(DATA / name, table(load).assign(wall_time=seconds))
         flags = [x for config in configs for column, x in load(config).items() if column.startswith("converged")]
         capped, solves = sum(np.sum(~x) for x in flags), sum(x.size for x in flags)
-        print(f"{name}: {len(runs)} runs, {seconds:.0f} s, {capped} of {solves} solves stopped at a cap")
+        print(f"{name}: {len(configs)} runs, {seconds:.0f} s, {capped} of {solves} solves stopped at a cap")
     text = json.dumps(summary(), indent=2, default=lambda x: x.tolist())
     (DATA / "summary.json").write_text(text + "\n", encoding="utf-8")
 

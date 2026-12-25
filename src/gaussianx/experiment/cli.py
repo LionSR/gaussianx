@@ -151,7 +151,8 @@ def sweep_cli(
     compute : Callable
         Computes one configuration, as in :func:`gaussianx.experiment.sweep`.
     collect : Callable[[Path], None]
-        Reads the finished runs below a root and writes the tables.
+        Reads the finished runs below a root and writes the tables. :func:`gaussianx.experiment.finished`
+        selects the figures whose runs are all there.
     root : str or Path
         Default root of the runs.
     plot : Callable[[], None] or None, optional
