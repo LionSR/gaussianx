@@ -639,16 +639,19 @@ def _square(config, _run):
 def test_sweep_cli_runs_the_chosen_figures_and_collects(tmp_path):
     pytest.importorskip("tyro")
     grid = {"1": [_Square(x=1), _Square(x=2)], "2": [_Square(x=3)]}
-    collected = []
+    calls = []
 
-    def command(*argv):
-        sweep_cli(grid, _square, collected.append, "unused", argv=[*argv, "--root", str(tmp_path)])
+    def command(*argv, plot=lambda: calls.append("plot")):
+        sweep_cli(grid, _square, calls.append, "unused", plot=plot, argv=[*argv, "--root", str(tmp_path)])
 
     command("--figures", "1")
     assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4]
     command("--stage", "collect")
-    assert collected == [tmp_path]
+    command("--stage", "plot")
+    assert calls == [tmp_path, "plot", "plot"]
     command()
     assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4, 9]
     with pytest.raises(ValueError, match="unknown figures"):
         command("--figures", "7")
+    with pytest.raises(ValueError, match="no figures"):
+        command("--stage", "plot", plot=None)

@@ -83,7 +83,7 @@ def test_exact_solver_without_the_uniform_mode_matches_the_full_fock_space():
 
 
 def test_observables_match_fock_space_on_four_sites():
-    """Energy, phonon number, and dressed s- and d-wave pairing match the explicit state U_NGS |psi_e> |psi_ph>."""
+    """Energy, phonon number, and dressed s, d and extended s pairs match the explicit state U_NGS |psi_e> |psi_ph>."""
     pytest.importorskip("quspin")
     rng = np.random.default_rng(2026)
     lat4 = PeriodicLattice.square(2, 2)
@@ -224,26 +224,27 @@ def test_observables_match_fock_space_on_four_sites():
     P_s_q_fock = np.asarray(lat4.real_to_momentum_corr(jnp.asarray(P_s_ij_fock)))
     np.testing.assert_allclose(np.asarray(obs["P_s_q"]), P_s_q_fock, rtol=1e-13, atol=1e-13)
 
-    # d-wave site-centered operator Δ_i^{(d)} = ½ (b_{i,+x} + b_{i,-x} - b_{i,+y} - b_{i,-y})
+    # Site-centered pairs Δ_i = ½ (b_{i,+x} + b_{i,-x} ± b_{i,+y} ± b_{i,-y}), - for d wave and + for extended s wave
     def singlet_bond_mat(s1: int, s2: int) -> np.ndarray:
         return (pair_op_matrix(s1, s2) + pair_op_matrix(s2, s1)) / math.sqrt(2.0)
 
-    A_d = []
-    for i in range(N):
-        px = int(lat4.pos_neighbors[i, 0])
-        nx = int(lat4.neg_neighbors[i, 0])
-        py = int(lat4.pos_neighbors[i, 1])
-        ny = int(lat4.neg_neighbors[i, 1])
-        A_d.append(
-            0.5 * (singlet_bond_mat(i, px) + singlet_bond_mat(i, nx) - singlet_bond_mat(i, py) - singlet_bond_mat(i, ny))
-        )
-    P_d_ij_fock = np.zeros((N, N), dtype=np.complex128)
-    for i in range(N):
-        for j in range(N):
-            op_ij = A_d[i].T @ A_d[j]
-            P_d_ij_fock[i, j] = np.einsum("a,ab,ab,b->", psi_flat.conj(), op_ij, S_ph, psi_flat)
-    P_d_k_fock = np.asarray(lat4.real_to_momentum_corr(jnp.asarray(P_d_ij_fock)))
-    np.testing.assert_allclose(np.asarray(obs["P_d_k"]), P_d_k_fock, rtol=1e-13, atol=1e-13)
+    def pair_spectrum(sign: float) -> np.ndarray:
+        pairs = [
+            0.5 * sum(
+                weight * singlet_bond_mat(i, int(ends[i, axis]))
+                for axis, weight in enumerate((1.0, sign))
+                for ends in (lat4.pos_neighbors, lat4.neg_neighbors)
+            )
+            for i in range(N)
+        ]
+        correlations = [
+            [np.einsum("a,ab,ab,b->", psi_flat.conj(), left.T @ right, S_ph, psi_flat) for right in pairs]
+            for left in pairs
+        ]
+        return np.asarray(lat4.real_to_momentum_corr(jnp.asarray(correlations)))
+
+    np.testing.assert_allclose(np.asarray(obs["P_d_k"]), pair_spectrum(-1.0), rtol=1e-13, atol=1e-13)
+    np.testing.assert_allclose(obs["P_sstar"], pair_spectrum(1.0)[lat4.q_idx_zero], rtol=1e-13, atol=1e-13)
 
 
 def test_dimer_energy_is_a_tight_upper_bound():

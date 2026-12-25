@@ -121,7 +121,7 @@ def subcommand_cli(
 class SweepOptions(Config):
     """Command line of :func:`sweep_cli`."""
 
-    stage: Literal["run", "collect"] = "run"
+    stage: Literal["run", "collect", "plot"] = "run"
     figures: tuple[str, ...] = ()
     root: Path = Path("runs")
     shard: tuple[int, int] | None = None
@@ -134,13 +134,15 @@ def sweep_cli(
     collect: Callable[[Path], None],
     root: str | Path,
     *,
+    plot: Callable[[], None] | None = None,
     argv: Sequence[str] | None = None,
 ) -> None:
     r"""Command line of a script that computes the configurations of several figures and then writes its tables.
 
     ``--stage run`` sweeps the grid, optionally only the names in ``--figures`` and with
     ``--shard i n`` or ``--workers k`` as in :func:`gaussianx.experiment.sweep`.
-    ``--stage collect`` calls ``collect(root)``.
+    ``--stage collect`` calls ``collect(root)`` and then ``plot()``, and ``--stage plot`` only
+    ``plot()``, which draws the figures again from the written tables.
 
     Parameters
     ----------
@@ -152,17 +154,26 @@ def sweep_cli(
         Reads the finished runs below a root and writes the tables.
     root : str or Path
         Default root of the runs.
+    plot : Callable[[], None] or None, optional
+        Draws the figures from the tables.
     argv : Sequence[str] or None, optional
         Explicit argument vector. Defaults to ``sys.argv[1:]``.
     """
     options = _import_tyro().cli(SweepOptions, default=SweepOptions(root=Path(root)), args=argv)
-    if options.stage == "collect":
-        return collect(options.root)
+    if options.stage == "plot" and plot is None:
+        raise ValueError("this script draws no figures from its tables")
+    if options.stage != "run":
+        if options.stage == "collect":
+            collect(options.root)
+        if plot is not None:
+            plot()
+        return
     if unknown := set(options.figures) - set(grid):
         raise ValueError(f"unknown figures {sorted(unknown)}; choose from {list(grid)}")
     configs = [c for name, group in grid.items() if not options.figures or name in options.figures for c in group]
     done = sweep(configs, compute, root=options.root, shard=options.shard, workers=options.workers)
-    print(f"{len(done)} runs, {sum(r.metrics.get('seconds', 0.0) for r in done):.0f} s of computation")
+    seconds = sum(run.metrics.get("seconds", 0.0) for run in done)
+    print(f"{len(done)} runs" + (f", {seconds:.0f} s of computation" if seconds else ""))
 
 
 __all__ = [
