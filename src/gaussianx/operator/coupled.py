@@ -10,6 +10,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .._jit import every_entry
 from ..gaussian import bosons, fermions, overlap
 from ..group import su2
 from ..lattice import (
@@ -125,7 +126,7 @@ def polaron_energy(
             return u + v + 1j * jnp.angle(s * r)
 
         logdet = jax.lax.cond(
-            jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi,
+            every_entry(jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi),
             principal,
             lambda: _polaron_logdet(C, D) + _polaron_logdet(C_inv, D),
         )

@@ -459,7 +459,7 @@ def _subspace_averages(orbitals, spec, betas, times, dt, n_steps, max_dim):
 
         return jax.vmap(until)(times)
 
-    # Under `jax.vmap` both branches of the `lax.cond` for nearly singular overlaps would run for every pair.
+    # Under `jax.vmap`, the repair of nearly singular overlaps of one state would run for all of them.
     return jax.lax.map(average, orbitals)
 
 

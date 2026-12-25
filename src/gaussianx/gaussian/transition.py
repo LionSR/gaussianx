@@ -351,9 +351,9 @@ def _overlap_factors(bra: Array, ket: Array) -> pfaffian.Factors:
 def slater_transition(U_a: Array, U_b: Array) -> SlaterTransition:
     r"""Overlap and weighted density of frames `(..., N, N_occ)`, for the contractions of this module.
 
-    The leading axes broadcast, so `U_a[:, None]` and `U_b[None]` give all pairs. Pass pairs as such
-    batch axes rather than under `jax.vmap`, which evaluates the extrapolation for small overlaps for
-    every pair (see `pfaffian.minor_sum`).
+    The leading axes broadcast, so `U_a[:, None]` and `U_b[None]` give all pairs. Prefer such batch
+    axes to `jax.vmap`, under which one small overlap makes every pair pay for the extrapolation of
+    `pfaffian.minor_sum`.
     """
     if U_a.ndim < 2 or U_b.ndim < 2:
         raise ValueError("Slater orbital frames must have shape (..., N, N_occ)")

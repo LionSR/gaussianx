@@ -248,16 +248,31 @@ def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
             assert_allclose(x, math.factorial(order) * taylor, rtol=0, atol=1e-12, err_msg=f"{name}, {order}")
 
 
-def test_gradient_under_vmap():
-    """Under `jax.vmap` a conditional evaluates both branches, and reverse mode stores complex arrays for them."""
+def test_repair_of_mapped_matrices(monkeypatch):
+    """`jax.vmap` gives the derivatives of a batch, and decomposes matrices only if one of them is singular."""
+    decompositions, solver = [], jnp.linalg.eigh
+
+    def counted(A):
+        jax.debug.callback(lambda: decompositions.append(A.shape))
+        return solver(A)
+
+    monkeypatch.setattr(jnp.linalg, "eigh", counted)
     rng = np.random.default_rng(13)
-    M = rng.normal(size=(2, 3, 6, 6)) + 1j * rng.normal(size=(2, 3, 6, 6))
-    M[:, 1, :, 0] = 0
+    regular = rng.normal(size=(2, 3, 6, 6)) + 1j * rng.normal(size=(2, 3, 6, 6))
+    singular = regular.copy()
+    singular[1, 1, :, 0] = 0
 
-    def total(M):
-        return jnp.sum(det_and_adjugate(M)[1].real)
-
-    assert_allclose(jax.grad(lambda M: jnp.sum(jax.vmap(total)(M)))(M), jax.grad(total)(M), rtol=1e-12)
+    gradient = jax.grad(lambda M: jnp.sum(det_and_adjugate(M)[1].real))
+    kernels = [jax.jit(f) for f in (gradient, jax.vmap(gradient), jax.vmap(jax.vmap(gradient)))]
+    for M in (regular, singular):
+        values = []
+        for kernel in kernels:
+            decompositions.clear()
+            values.append(jax.block_until_ready(kernel(M)))
+            jax.effects_barrier()
+            assert bool(decompositions) == (M is singular)
+        assert_allclose(values[1], values[0], rtol=1e-12)
+        assert_allclose(values[2], values[0], rtol=1e-12)
 
 
 def test_gradient_at_zero_pivot():
