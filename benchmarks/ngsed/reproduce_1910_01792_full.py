@@ -421,9 +421,9 @@ def compute_all(resume: bool = False) -> None:
         for u_v in np.linspace(0.0, 10.0, 11):
             st_w = _solve_warmup(lat8, 4, 4, U=float(u_v), omega=1.0, lam=lam_c, alphas=(16.0, 8.0, 4.0, 2.0, 1.0))
             o_w = ngsed_observables(lat8, st_w, U=float(u_v), omega=1.0, g=g1)
-            # Without warm-up: start directly at omega=t from small uniform lam_q = 0.05 * g/omega
+            # Without warm-up: the steps of the paper directly at omega=t, from small uniform lam_q = 0.05 * g/omega
             st_nw = solve_ngsed_ground(
-                lat8, 4, 4, U=float(u_v), omega=1.0, g=g1, init_lam_frac=0.05, multi_start=False, max_iter=150
+                lat8, 4, 4, U=float(u_v), omega=1.0, g=g1, init_lam_frac=0.05, max_iter=150, accelerate=False
             )
             o_nw = ngsed_observables(lat8, st_nw, U=float(u_v), omega=1.0, g=g1)
             ueff_w = np.real(np.asarray(o_w["U_eff_q"]))
