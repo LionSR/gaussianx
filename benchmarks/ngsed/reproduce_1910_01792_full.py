@@ -77,7 +77,7 @@ def _solve_warmup(
         g_a = math.sqrt(lam * om_a)
         if st is None:
             st = solve_ngsed_ground(
-                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a, multi_start=True
+                lattice, n_up, n_dn, U=U, omega=om_a, g=g_a
             )
         else:
             st = solve_ngsed_ground(
@@ -86,7 +86,7 @@ def _solve_warmup(
     # Also compare directly against multi-start at alpha=1 to guarantee global variational minimum
     g1 = math.sqrt(lam * omega)
     st_ms = solve_ngsed_ground(
-        lattice, n_up, n_dn, U=U, omega=omega, g=g1, multi_start=True, max_iter=150
+        lattice, n_up, n_dn, U=U, omega=omega, g=g1, max_iter=150
     )
     e_w = float(ngsed_observables(lattice, st, U=U, omega=omega, g=g1)["E"])
     e_m = float(ngsed_observables(lattice, st_ms, U=U, omega=omega, g=g1)["E"])
@@ -127,7 +127,7 @@ def fig2_history(lattice: PeriodicLattice, n_spin: int, u_val: float, iterations
     st = solve_ngsed_ground(lattice, n_spin, n_spin, U=u_val, omega=FIG2_OMEGA, g=0.0)
     yield row(0, st)
     one_step = dict(**kw, max_iter=1, tol=0.0)
-    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05, multi_start=False).value
+    st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_lam_frac=0.05).value
     yield row(1, st)
     for k in range(2, iterations + 1):
         st = run_ngsed_ground(lattice, n_spin, n_spin, **one_step, init_state=st).value
@@ -167,7 +167,7 @@ def compute_all(resume: bool = False) -> None:
                 else:
                     g_v = math.sqrt(lf * om)
                     if prev is None or (lf <= 2.5 and om >= 0.5):
-                        st = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=om, g=g_v, multi_start=True)
+                        st = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=om, g=g_v)
                     else:
                         st = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=om, g=g_v, init_state=prev)
                     obs = ngsed_observables(lat8, st, U=0.0, omega=om, g=g_v)
@@ -200,9 +200,9 @@ def compute_all(resume: bool = False) -> None:
     else:
         t0 = time.perf_counter()
         g45 = math.sqrt(4.0 * 5.0)
-        st_afm = solve_ngsed_ground(lat8, 4, 4, U=10.0, omega=5.0, g=g45, multi_start=True)
+        st_afm = solve_ngsed_ground(lat8, 4, 4, U=10.0, omega=5.0, g=g45)
         obs_afm = ngsed_observables(lat8, st_afm, U=10.0, omega=5.0, g=g45)
-        st_cdw = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=5.0, g=g45, multi_start=True)
+        st_cdw = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=5.0, g=g45)
         obs_cdw = ngsed_observables(lat8, st_cdw, U=0.0, omega=5.0, g=g45)
         fig4 = {
             "q_grid": np.asarray(lat8.q_grid),
@@ -231,7 +231,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_c, u_list in u_cuts.items():
             g_c = math.sqrt(lam_c * 5.0)
             for u_v in u_list:
-                st = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_c, multi_start=True)
+                st = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_c)
                 obs = ngsed_observables(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 gap = ngsed_excitation_gap(lat8, st, U=float(u_v), omega=5.0, g=g_c)
                 p_d, p_sstar, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
@@ -261,7 +261,7 @@ def compute_all(resume: bool = False) -> None:
             cdw_sub = sub[sub["N_pi"] > sub["S_pi"]]
             u_mid = float(cdw_sub.iloc[-1]["u"]) if len(cdw_sub) > 0 else float(sub.iloc[0]["u"])
             g_c = math.sqrt(lam_c * 5.0)
-            st = solve_ngsed_ground(lat8, 4, 4, U=u_mid, omega=5.0, g=g_c, multi_start=True)
+            st = solve_ngsed_ground(lat8, 4, 4, U=u_mid, omega=5.0, g=g_c)
             obs = ngsed_observables(lat8, st, U=u_mid, omega=5.0, g=g_c)
             _, _, p_s_q, p_s_ij = _pair_observables_1910(lat8, st, obs)
             fflo_snaps[f"u_lam{int(lam_c)}"] = np.array(u_mid)
@@ -279,7 +279,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_m in np.linspace(0.5, 5.0, 10):
             g_m = math.sqrt(float(lam_m) * 5.0)
             for u_m in np.linspace(0.0, 10.0, 11):
-                st = solve_ngsed_ground(lat8, 4, 4, U=float(u_m), omega=5.0, g=g_m, multi_start=True)
+                st = solve_ngsed_ground(lat8, 4, 4, U=float(u_m), omega=5.0, g=g_m)
                 obs = ngsed_observables(lat8, st, U=float(u_m), omega=5.0, g=g_m)
                 rows_map5.append({
                     "omega": 5.0, "lambda": float(lam_m), "u": float(u_m),
@@ -302,9 +302,9 @@ def compute_all(resume: bool = False) -> None:
                 np.linspace(2.8, 4.2, 8) if lam_b == 2.0 else np.linspace(6.6, 8.0, 8),
             ]), 2)))
             for u_v in u_grid_b:
-                s0 = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_b, multi_start=True)
-                s1 = solve_ngsed_ground(lat8, 4, 3, U=float(u_v), omega=5.0, g=g_b, multi_start=True)
-                s2 = solve_ngsed_ground(lat8, 3, 3, U=float(u_v), omega=5.0, g=g_b, multi_start=True)
+                s0 = solve_ngsed_ground(lat8, 4, 4, U=float(u_v), omega=5.0, g=g_b)
+                s1 = solve_ngsed_ground(lat8, 4, 3, U=float(u_v), omega=5.0, g=g_b)
+                s2 = solve_ngsed_ground(lat8, 3, 3, U=float(u_v), omega=5.0, g=g_b)
                 o0 = ngsed_observables(lat8, s0, U=float(u_v), omega=5.0, g=g_b)
                 e0 = float(o0["E"])
                 e1 = float(ngsed_observables(lat8, s1, U=float(u_v), omega=5.0, g=g_b)["E"])
@@ -329,7 +329,7 @@ def compute_all(resume: bool = False) -> None:
                 if om <= 2.0:
                     st = _solve_warmup(lat8, 4, 4, U=8.0, omega=om, lam=lf, alphas=(8.0, 4.0, 2.0, 1.0))
                 else:
-                    st = solve_ngsed_ground(lat8, 4, 4, U=8.0, omega=om, g=math.sqrt(lf * om), multi_start=True)
+                    st = solve_ngsed_ground(lat8, 4, 4, U=8.0, omega=om, g=math.sqrt(lf * om))
                 obs = ngsed_observables(lat8, st, U=8.0, omega=om, g=math.sqrt(lf * om))
                 rows_f9a.append({
                     "omega": om, "lambda": lf, "N_pi": float(obs["N_pi"]), "S_pi": float(obs["S_pi"]),
@@ -359,7 +359,7 @@ def compute_all(resume: bool = False) -> None:
         for lam_d in (2.0, 4.0):
             g_d = math.sqrt(lam_d * 5.0)
             for u_v in u_doped:
-                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d, multi_start=True)
+                st = solve_ngsed_ground(lat10, 4, 4, U=u_v, omega=5.0, g=g_d)
                 obs = ngsed_observables(lat10, st, U=u_v, omega=5.0, g=g_d)
                 rows_f10.append({
                     "lambda": lam_d, "u": u_v, "N": 10, "doping": 0.20,
@@ -375,7 +375,7 @@ def compute_all(resume: bool = False) -> None:
     for om in (0.2, 1.0, 5.0):
         g_v = math.sqrt(1.0 * om)
         m4 = holstein.nearest_neighbor((4, 4), omega_b=om, g=g_v, t=1.0)
-        st_ng = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=om, g=g_v, multi_start=True)
+        st_ng = solve_ngsed_ground(lat8, 4, 4, U=0.0, omega=om, g=g_v)
         o_ng = ngsed_observables(lat8, st_ng, U=0.0, omega=om, g=g_v)
         for beta in betas:
             # Compare weak- and strong-staggered seeds and take global free-energy minimum (avoids metastable CDW overshoot near T_c)

@@ -53,7 +53,7 @@ GRID = {
     "chains": [
         *(Chain(L=8, n=3, r_g=r_g, lam=0.15, max_bond=64) for r_g in (0, 1, 2, 4)),
         *(Chain(L=16, n=6, r_g=r_g, lam=lam, max_bond=48) for r_g in (0, 1, 2, 4) for lam in (0.05, 0.15, 0.25)),
-        Chain(L=16, n=6, r_g=4, lam=0.35, max_bond=48),
+        *(Chain(L=16, n=6, r_g=4, lam=lam, max_bond=48) for lam in (0.35, 0.45)),
         *(Chain(L=16, n=7, r_g=r_g, lam=0.15, max_bond=48) for r_g in (0, 2, 4)),
     ],
     "ladders": [

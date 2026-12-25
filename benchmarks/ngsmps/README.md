@@ -49,15 +49,15 @@ Below the transition the sites at the ends of the ladder carry a larger part of 
 
 ### Bond dimension
 
-On $2 \times 6$ sites the energy per site at $\chi = 16$ and $64$ lies above the one at $\chi = 96$ by $4.5 \times 10^{-2} t$ and $1.3 \times 10^{-3} t$ at $\lambda = 0.8$, and by $1.1 \times 10^{-3} t$ and $1.2 \times 10^{-6} t$ with charge order at $\lambda = 2.4$ ([table](bond_convergence_2x6.csv)). At $\chi = 96$ it is lower than that of the Lang–Firsov transformation with its full displacement $W_x = g/\omega_0$ by $0.246 t$ and $0.313 t$. The present version ends with one-site sweeps, which lower the energies at small $\chi$, for example by $3.2 \times 10^{-3} t$ per site at $\lambda = 0.8$ and $\chi = 24$.
+On $2 \times 6$ sites the energy per site at $\chi = 16$ and $64$ lies above the one at $\chi = 96$ by $4.5 \times 10^{-2} t$ and $1.3 \times 10^{-3} t$ at $\lambda = 0.8$, and by $1.1 \times 10^{-3} t$ and $1.2 \times 10^{-6} t$ with charge order at $\lambda = 2.4$ ([table](bond_convergence_2x6.csv)). At $\chi = 96$ it is lower than that of the Lang–Firsov transformation with its full displacement $W_x = g/\omega_0$ by $0.246 t$ and $0.313 t$. The present version ends with one-site sweeps, which lower the energies at small $\chi$, for example by $2.5 \times 10^{-3} t$ per site at $\lambda = 0.8$ and $\chi = 16$.
 
 ### Chains with a coupling of longer range
 
-On 16 sites with 12 electrons and $\lambda = 0.05$ the interaction between neighbors grows from $-0.003 t$ at $r_g = 0$ to $-0.077 t$ at $r_g = 4$, while the hopping keeps more than 99.9% of its value ([table](repro_2607_fig1_chains.csv)). For $r_g \ge 1$ the retarded part cancels 69% to 78% of the instantaneous attraction. At stronger coupling the electrons gather in one part of the chain: the densities of two sites differ by up to 0.92 at $r_g = 2$, $\lambda = 0.25$, and by 0.86, 0.97 and 1.00 at $r_g = 4$ and $\lambda = 0.15$, 0.25 and 0.35.
+On 16 sites with 12 electrons and $\lambda = 0.05$ the interaction between neighbors grows from $-0.003 t$ at $r_g = 0$ to $-0.077 t$ at $r_g = 4$, while the hopping keeps more than 99.9% of its value ([table](repro_2607_fig1_chains.csv)). For $r_g \ge 1$ the retarded part cancels 69% to 78% of the instantaneous attraction. At stronger coupling the electrons gather in one part of the chain: the densities of two sites differ by up to 0.92 at $r_g = 2$, $\lambda = 0.25$, and by 0.86, 0.97 and 1.00 at $r_g = 4$ and $\lambda = 0.15$, 0.25 and 0.35. At $\lambda = 0.45$ the difference is 1.97, because some sites hold two electrons and others almost none.
 
 ### Several solutions at strong coupling
 
-With slow phonons and strong coupling the alternation between electrons and phonons can end in different states, and the default starts do not always lead to the lowest one. On the chain of 16 sites with 12 electrons, $r_g = 4$ and $\lambda = 0.45$, 18 starts ended in three states whose electrons gather in different places, with $E/N = -5.81798 t$, $-5.83564 t$ and $-5.86241 t$. The solver returns the second one from its default starts, so this point is not in the table.
+With slow phonons and strong coupling the alternation between electrons and phonons can end in different states, so the solver compares four starts. On the chain of 16 sites with 12 electrons, $r_g = 4$ and $\lambda = 0.45$, these and 18 other starts ended in four states whose electrons gather in different places, with $E/N = -5.81798 t$, $-5.83564 t$, $-5.85375 t$ and $-5.86241 t$. Two of the default starts lead to the lowest one, which is in the table. Other systems can have a lower state that none of the four starts reaches.
 
 ## How to run
 
