@@ -154,7 +154,7 @@ def _evaluate(jaxpr: Any, constants: list, arguments: list, weights: Array) -> l
             out = _bind(eqn, inputs)
         elif name == "stop_gradient":
             # A constant from here on: zero derivatives would cost time, and those of a singular operation are NaN.
-            out = [inputs[0].value]
+            out = _bind(eqn, [inputs[0].value])  # still a barrier for derivatives of the result
         elif name in ("jit", "pjit"):
             out = _evaluate(eqn.params["jaxpr"].jaxpr, eqn.params["jaxpr"].consts, inputs, weights)
         elif name == "scan":
