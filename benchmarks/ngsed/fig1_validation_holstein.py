@@ -181,7 +181,6 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
                         U=0.0,
                         omega=om,
                         g=g_val,
-                        multi_start=True,
                     )
                 else:
                     st = solve_ngsed_ground(
@@ -228,7 +227,7 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
             for lam_f in lam_10:
                 g_val = math.sqrt(lam_f * om)
                 st10 = solve_ngsed_ground(
-                    lat10, 5, 5, U=0.0, omega=om, g=g_val, multi_start=True
+                    lat10, 5, 5, U=0.0, omega=om, g=g_val
                 )
                 obs10 = ngsed_observables(lat10, st10, U=0.0, omega=om, g=g_val)
                 rows.append(

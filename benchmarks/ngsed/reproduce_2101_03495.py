@@ -528,7 +528,7 @@ def _fig5_pulse(sigma: float, dt: float = 0.02):
     lat8 = PeriodicLattice.tilted_8()
     U, om, g, A0, Om = FIG5_INPUTS
 
-    st8 = solve_ngsed_ground(lat8, 4, 4, U=U, omega=om, g=g, multi_start=True)
+    st8 = solve_ngsed_ground(lat8, 4, 4, U=U, omega=om, g=g)
     A_fn8 = gaussian_peierls_pulse(A0=A0, Omega=Om, sigma=sigma, t0=0.0)
 
     def obs8(tv, st):
@@ -579,7 +579,7 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
     ts8, tr8 = _fig5_pulse(sigma=2.5)
 
     # Undriven quench conservation check on 8-site
-    st_q0 = solve_ngsed_ground(lat8, 4, 4, U=6.0, omega=om, g=g, multi_start=True)
+    st_q0 = solve_ngsed_ground(lat8, 4, 4, U=6.0, omega=om, g=g)
     _, _, tr_c = evolve_td_ngsed(
         lat8,
         st_q0,
@@ -599,7 +599,7 @@ def compute_fig5_ed_benchmark(force: bool = False) -> dict:
 
     # Separate 2x2 check with a shorter pulse.
     lat4 = PeriodicLattice.square(2, 2)
-    st4 = solve_ngsed_ground(lat4, 2, 2, U=U, omega=om, g=g, multi_start=True)
+    st4 = solve_ngsed_ground(lat4, 2, 2, U=U, omega=om, g=g)
     A_fn4 = gaussian_peierls_pulse(A0=A0, Omega=Om, sigma=1.5, t0=3.5)
 
     def obs4(tv, st):

@@ -45,7 +45,6 @@ from ..vqs.matter_backend import (
     PairCorrelations,
     SectorMatrices,
     SparseTerms,
-    moments_from_terms,
 )
 from ..operator.normal_form import (
     PAULI_X,
@@ -822,7 +821,7 @@ def quspin_ground_state(
     zblock: int | tuple[Any, int] | None = None,
     blocks: Mapping[str, tuple[Any, int]] | None = None,
     tol: float = 1e-10,
-    maxiter: int | None = None,
+    maxiter: int = 1000,
     v0: Any = None,
     seed: int = 0,
     below: np.ndarray | None = None,
@@ -837,16 +836,18 @@ def quspin_ground_state(
     ARPACK `eigsh(k=k, which='SA')`, started from a normal vector drawn with `seed`, or
     from `v0`. The iteration keeps the symmetry of `v0`: from the ground state at other
     parameters it can return an excited state if the new ground state has another symmetry.
-    ARPACK stores 40 vectors, or `2 * k + 1`, because SciPy's default of 20 can fail to converge on nearly
-    degenerate lowest levels. Raises `NotConverged` if `maxiter` restarts are not enough.
+    The residual norms are at most `tol` times the size of the energies, or at rounding accuracy.
+    ARPACK first stores 40 vectors, or `2 * k + 1`, which is fastest. This can stall on nearly
+    degenerate lowest levels, such as those of electrons that hardly move, so after 100 restarts
+    it begins again with 120 vectors, or `4 * k`. Raises `NotConverged` if `maxiter` restarts are
+    not enough then.
     Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)`
     when `k > 1`, as NumPy arrays, which keep double precision also when `jax_enable_x64`
     is off.
 
     With the lowest states in `below`, one normalized vector or orthonormal columns, and `k == 1`,
-    the next level is returned. ARPACK then solves the Hamiltonian with these states moved to the
-    energy of a trial state orthogonal to them, which bounds the next level from above. Unlike
-    `k = 2` from one start vector, this finds further states of the same energy.
+    the next level is returned, from the Hamiltonian with these states moved to a higher energy.
+    Unlike `k = 2` from one start vector, this finds further states of the same energy.
     """
     from scipy.sparse import issparse
     from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
@@ -891,25 +892,28 @@ def quspin_ground_state(
             v0 = np.random.default_rng(seed + skip).normal(size=dim)
         v0 = np.asarray(v0).ravel()
         v0 = (v0 if np.issubdtype(H.dtype, np.complexfloating) else np.real(v0)).astype(H.dtype)
-        if skip:
-            bra = below.conj().T
+        bra = below.conj().T
 
-            def project(x: np.ndarray) -> np.ndarray:
-                return x - below @ (bra @ x)
+        def project(x: np.ndarray) -> np.ndarray:
+            return x - below @ (bra @ x) if skip else x
 
-            H_full, v0 = H, project(v0)
-            v0 = v0 / np.linalg.norm(v0)
-            shift = float(np.real(np.vdot(v0, H_full @ v0)))
-            H = LinearOperator(
-                H_full.shape,
-                dtype=H_full.dtype,
-                matvec=lambda x: project(H_full @ project(x)) + below @ (shift * (bra @ x)),
-            )
-        ncv = min(dim, max(40, 2 * k_int + 1))
-        try:
-            evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0, ncv=ncv)
-        except ArpackNoConvergence as error:
-            raise NotConverged(f"Exact ground state of {dim} states: {error}") from error
+        v0 = project(v0)
+        # ARPACK first multiplies `v0` by the matrix, which removes a level of energy zero from it
+        # (https://github.com/scipy/scipy/issues/26823). It gets the matrix minus `top` instead. The lowest wanted
+        # level is at most the energy of `v0`, so it lies below `top`; the states in `below` are moved to `top`.
+        top = float(1.1 * np.linalg.norm(H @ v0) / np.linalg.norm(v0)) or 1.0
+        shifted = LinearOperator(H.shape, dtype=H.dtype, matvec=lambda x: project(H @ project(x) - top * x))
+        for ncv, restarts in ((max(40, 2 * k_int + 1), min(100, maxiter)), (max(120, 4 * k_int), maxiter)):
+            try:
+                evals, evecs = eigsh(
+                    shifted, k=k_int, which="SA", tol=float(tol), maxiter=restarts, v0=v0, ncv=min(dim, ncv)
+                )
+                break
+            except ArpackNoConvergence as error:
+                failure = str(error)  # the exception itself would keep ARPACK's vectors in memory
+        else:
+            raise NotConverged(f"Exact ground state of {dim} states: {failure}")
+        evals = evals + top
         order = np.argsort(evals)
         evals, evecs = evals[order], evecs[:, order]
         if k_int > 1:  # ARPACK's vectors of a degenerate level of a complex matrix are not orthogonal
@@ -924,16 +928,13 @@ def quspin_ground_state(
 class QuSpinEDConfig:
     """Eigensolver settings of `QuSpinEDBackend`.
 
-    Sectors of at most `dense_threshold` states are diagonalized densely. Up to `merge_threshold`
-    states the terms of the Hamiltonian are added into one sparse matrix for each solve, which
-    is faster; in larger sectors they stay separate, which needs less memory. `tol` bounds the
-    ARPACK tolerance from above, `maxiter` its number of restarts, and `seed` fixes the start vector.
+    Sectors of at most `dense_threshold` states are diagonalized densely. `tol` bounds the
+    ARPACK tolerance from above, `maxiter` limits its restarts, and `seed` fixes the start vector.
     """
 
     dense_threshold: int = 64
-    merge_threshold: int = 50_000
     tol: float = 1e-12
-    maxiter: int | None = None
+    maxiter: int = 1000
     seed: int = 0
 
 
@@ -969,19 +970,8 @@ class SectorState:
     degenerate: bool = False
 
 
-_MOMENTS = ("rdm_dn", "rdm_up", "nn_dn", "nn_up", "nn_du")
-
-
-class _Term(NamedTuple):
-    """One symmetry-summed operator, its entry of `hubbard_couplings`, and the matrix elements that it averages."""
-
-    static: list[list[Any]]
-    coupling: tuple[int, int, int]
-    averages: np.ndarray  # (5, N, N): expectation value times this gives its part of each of _MOMENTS
-
-
 class _SectorOperators:
-    """QuSpin basis and matrices of one sector. A new Hamiltonian changes only the coefficients."""
+    """QuSpin basis of one sector and its `SectorMatrices`. A new Hamiltonian changes only the coefficients."""
 
     def __init__(self, n_sites: int, n_dn: int, n_up: int, sector: SymmetrySector) -> None:
         self.n_sites, self.sector = n_sites, sector
@@ -1004,13 +994,11 @@ class _SectorOperators:
                 f"Sector {sector.name!r} has dimension {self.dimension} in QuSpin, "
                 f"expected {sector.dimension} from its character."
             )
-        # (i, j) and (j, i) get the labels of their orbits under the site permutations
+        # label of the orbit of each pair of sites (i, j) under the site permutations
         self.orbit = (self.group[:, :, None] * n_sites + self.group[:, None, :]).min(axis=0)
-        self.pair = np.minimum(self.orbit, self.orbit.T)
         self.hops = np.zeros((n_sites, n_sites), dtype=bool)
         self.current = False
-        self.terms: dict[str, _Term] = {}
-        self.operator: Any = None
+        self.matrices: SectorMatrices | None = None
         self.jax_matrices: SectorMatrices | None = None
         self._pairs: dict[tuple[tuple[int, int], ...], _PairOrbits] = {}
 
@@ -1018,8 +1006,12 @@ class _SectorOperators:
     def dimension(self) -> int:
         return int(self.basis.Ns)
 
-    def couplings(self, H_eff: EffectiveHubbardHamiltonian) -> np.ndarray:
-        """Return `hubbard_couplings(H_eff)`; raise when they lack a symmetry of the sector."""
+    def prepare(self, H_eff: EffectiveHubbardHamiltonian) -> tuple[SectorMatrices, np.ndarray]:
+        """Return the matrices of the sector and `hubbard_couplings(H_eff)`.
+
+        The matrices are made again only when `H_eff` has hops or currents that they lack. Raises when the couplings
+        lack a symmetry of the sector.
+        """
         couplings = _sector_couplings(H_eff, self.n_sites)
         names = ("hopping", "hopping", "density interaction", "on-site interaction", "on-site energy")
         for name, M in zip(names, couplings, strict=True):
@@ -1029,126 +1021,96 @@ class _SectorOperators:
                     f"Sector {self.sector.name!r} uses a symmetry that the {name} lacks (defect {defect:.1e})."
                 )
         couplings[CouplingLayer.HOP_IM][self.orbit == self.orbit.T] = 0.0  # real by symmetry
-        return couplings
+        current = bool(np.any(couplings[CouplingLayer.HOP_IM]))
+        hops = (couplings[CouplingLayer.HOP_RE] != 0) | (couplings[CouplingLayer.HOP_IM] != 0)
+        if self.matrices is None or np.any(hops & ~self.hops) or (current and not self.current):
+            self.hops, self.current = self.hops | hops, self.current or current
+            self.matrices, self.jax_matrices = self._make_matrices(), None
+        return self.matrices, couplings
 
-    def _make_terms(self) -> dict[str, _Term]:
-        """Sum every one- and two-body operator of the Hamiltonian over its symmetry orbit."""
-        flips = self.sector.flips_spin
-        terms: dict[str, _Term] = {}
-        # with a spin flip only the sum over both spins stays in the sector
-        spins = [("", ("{}|", "|{}"), ("up", "dn"))] if flips else [("u", ("{}|",), ("up",)), ("d", ("|{}",), ("dn",))]
-
-        def rows(mask: np.ndarray, coeff: complex = 1.0) -> list[list[Any]]:
-            return [[coeff, int(i), int(j)] for i, j in zip(*np.nonzero(mask), strict=True)]
-
-        def add(key: str, static: list[list[Any]], coupling: tuple[int, int, int], entries: Any) -> None:
-            averages = np.zeros((len(_MOMENTS), self.n_sites, self.n_sites), dtype=np.complex128)
-            for name, weight in entries:
-                averages[_MOMENTS.index(name)] += weight
-            terms[key] = _Term(static, coupling, averages)
-
-        for label in np.unique(self.pair).tolist():
-            a, b = divmod(label, self.n_sites)
-            mask = self.pair == label
+    def _make_matrices(self) -> SectorMatrices:
+        """Sum the hops over their symmetry orbits, and with a spin flip also over both spins."""
+        N, flips = self.n_sites, self.sector.flips_spin
+        real = self.sector.is_real and not self.current
+        operators, coupling, averages = [], [], []
+        for label in np.unique(np.minimum(self.orbit, self.orbit.T)[self.hops]).tolist():
+            a, b = divmod(label, N)
             forward = self.orbit == label
-            size = np.count_nonzero(mask)
-            if a == b:
-                onsite = rows(mask)
-                add(f"U{label}", [["n|n", onsite]], (CouplingLayer.ONSITE, a, a), [("nn_du", mask / size)])
-                for tag, strings, names in spins:
-                    static = [[s.format("n"), [r[:2] for r in onsite]] for s in strings]
-                    weight = mask / (size * len(names))
-                    add(f"h{tag}{label}", static, (CouplingLayer.FIELD, a, a), [(f"{k}_{s}", weight) for s in names for k in ("rdm", "nn")])
-                continue
-            for tag, strings, names in spins:
-                n_equal = size * len(names)
-                static = [[s.format("nn"), rows(mask, 0.5)] for s in strings]
-                add(f"V{tag}{label}", static, (CouplingLayer.DENSITY, a, b), [(f"nn_{s}", 2.0 * mask / n_equal) for s in names])
-                if not self.hops[a, b]:
-                    continue
-                static = [[s.format("+-"), rows(mask)] for s in strings]
-                add(f"t{tag}{label}", static, (CouplingLayer.HOP_RE, a, b), [(f"rdm_{s}", mask / n_equal) for s in names])
-                if self.current and not np.array_equal(forward, mask):
-                    # t_ij c_i^dag c_j + h.c. = Re t (c_i^dag c_j + h.c.) + Im t (i c_i^dag c_j + h.c.)
-                    static = [[s.format("+-"), rows(forward, 1.0j) + rows(forward.T, -1.0j)] for s in strings]
-                    weight = -1.0j * (forward * 1.0 - forward.T) / n_equal
-                    add(f"j{tag}{label}", static, (CouplingLayer.HOP_IM, a, b), [(f"rdm_{s}", weight) for s in names])
-            # QuSpin orders "up|down", while nn_du[i, j] = <n_dn,i n_up,j>, hence the transposed rows
-            whole = flips or np.array_equal(forward, mask)
-            for tag, m in [("X", mask)] if whole else [("X", forward), ("Y", forward.T)]:
-                add(f"{tag}{label}", [["n|n", rows(m.T)]], (CouplingLayer.DENSITY, a, b), [("nn_du", m / np.count_nonzero(m))])
-        return terms
+            backward = forward.T
+            # t_ij c_i^dag c_j + h.c. = Re t (c_i^dag c_j + h.c.) + Im t (i c_i^dag c_j + h.c.)
+            parts = [(CouplingLayer.HOP_RE, 1.0 * (forward | backward))]
+            if not real and not np.array_equal(forward, backward):
+                parts.append((CouplingLayer.HOP_IM, 1.0j * forward - 1.0j * backward))
+            for layer, weights in parts:
+                rows = [[weights[i, j].item(), i, j] for i, j in np.argwhere(weights).tolist()]
+                for spins in ((0, 1),) if flips else ((0,), (1,)):  # down is 0
+                    average = np.zeros((2, N, N), dtype=np.complex128)
+                    average[list(spins)] = weights.conj() / (len(rows) * len(spins))
+                    operators.append([[("|+-", "+-|")[spin], rows] for spin in spins])
+                    coupling.append((layer, a, b))
+                    averages.append(average)
+        maps = np.hstack([self.group, self.group + N])
+        if flips:
+            maps = np.vstack([maps, np.roll(maps, N, axis=1)])
+        return SectorMatrices(
+            hops=self.sparse_terms(operators, real=real),
+            coupling=np.array(coupling, dtype=np.int64).reshape(-1, 3),
+            averages=np.moveaxis(np.array(averages, dtype=np.complex128).reshape(-1, 2, N, N), 0, -1),
+            local=np.where(self.hops | np.eye(N, dtype=bool), np.eye(N), np.nan),
+            occupied=basis_occupations(self.basis).astype(np.float64),
+            maps=maps,
+        )
 
-    def quantum_operator(self, static: dict[str, list[list[Any]]], *, real: bool) -> tuple[Any, dict[str, Any]]:
-        """Let QuSpin build the matrices of `static` in this sector; it leaves out those that vanish."""
+    def sparse_terms(self, operators: Sequence[list[list[Any]]], *, real: bool) -> SparseTerms:
+        """Let QuSpin build the matrices of `operators`, given as static lists, in this sector."""
+        from scipy import sparse
+
         *_, qs_operators = _require_quspin()
+        static = {str(k): operator for k, operator in enumerate(operators)}
         with warnings.catch_warnings():
             # characters +1 and -1 leave imaginary parts of the order of rounding errors
             warnings.filterwarnings("ignore", message="attempting to use real type")
-            operator = qs_operators.quantum_operator(
+            built = qs_operators.quantum_operator(
                 static,
                 basis=self.basis,
-                dtype=np.float64 if self.sector.is_real and real else np.complex128,
+                shape=(self.dimension,) * 2,  # for an empty list
+                dtype=np.float64 if real else np.complex128,
                 check_symm=False,
                 check_herm=False,
                 check_pcon=False,
             )
-        matrices = {}
-        for key in static:
-            with contextlib.suppress(KeyError):
-                matrices[key] = operator.get_operators(key)
-        return operator, matrices
+        parts = [sparse.coo_matrix((self.dimension,) * 2)] * len(static)
+        for k, key in enumerate(static):
+            with contextlib.suppress(KeyError):  # QuSpin leaves out matrices that vanish
+                parts[k] = built.get_operators(key).tocoo()
 
-    def build(self, couplings: np.ndarray) -> Any:
-        """Return the QuSpin operator for these couplings, built once per hopping pattern."""
-        current = bool(np.any(couplings[CouplingLayer.HOP_IM]))
-        hops = (couplings[CouplingLayer.HOP_RE] != 0) | (couplings[CouplingLayer.HOP_IM] != 0)
-        if self.operator is None or np.any(hops & ~self.hops) or (current and not self.current):
-            self.hops, self.current = self.hops | hops, self.current or current
-            terms = self._make_terms()
-            self.operator, kept = self.quantum_operator(
-                {key: term.static for key, term in terms.items()}, real=not self.current
-            )
-            self.terms = {key: terms[key] for key in kept}
-            self.operator.update_matrix_formats(
-                {key: "csr" if self.is_hop(key) else "dia" for key in self.terms}
-            )
-            self.jax_matrices = None
-        return self.operator
+        def merged(arrays: list[np.ndarray], dtype: Any) -> np.ndarray:
+            return np.concatenate([np.zeros(0, dtype), *arrays]).astype(dtype)
 
-    def is_hop(self, key: str) -> bool:
-        return self.terms[key].coupling[0] in (CouplingLayer.HOP_RE, CouplingLayer.HOP_IM)
+        rows, cols = merged([m.row for m in parts], np.int32), merged([m.col for m in parts], np.int32)
+        data = merged([m.data for m in parts], np.complex128)
+        term = np.repeat(np.arange(len(parts), dtype=np.int32), [m.nnz for m in parts])
+        order = np.argsort(rows, kind="stable")
+        if not np.any(data.imag):
+            data = data.real
+        return SparseTerms(*(x[order] for x in (rows, cols, data, term)), n_terms=len(parts))
 
-    def averages(self, keys: Sequence[str]) -> np.ndarray:
-        """Stack the averages of the given terms; one-body entries of pairs without hopping are NaN."""
-        none = np.zeros((len(_MOMENTS), 0, self.n_sites, self.n_sites), dtype=np.complex128)
-        averages = np.concatenate([none, *(self.terms[key].averages[:, None] for key in keys)], axis=1)
-        unknown = ~(self.hops | np.eye(self.n_sites, dtype=bool))
-        averages[:2, :, unknown] = np.nan
-        return averages
+    def matrix(self, H_eff: EffectiveHubbardHamiltonian) -> Any:
+        """Return `H_eff` without its constant as a SciPy matrix in this sector."""
+        from scipy import sparse
 
-    def hamiltonian(self, H_eff: EffectiveHubbardHamiltonian) -> tuple[Any, dict[str, float]]:
-        """Return the QuSpin `quantum_operator` and the coefficient of each of its terms in `H_eff`."""
-        couplings = self.couplings(H_eff)
-        operator = self.build(couplings)
-        return operator, {key: float(couplings[term.coupling]) for key, term in self.terms.items()}
-
-    def term_values(self, bra: np.ndarray, ket: np.ndarray, keys: Sequence[str]) -> np.ndarray:
-        """Return the matrix element of each of the given terms."""
-        return np.array([np.vdot(bra, self.operator.get_operators(key).dot(ket)) for key in keys], dtype=np.complex128)
+        matrices, couplings = self.prepare(H_eff)
+        coefficients, diagonal = matrices.coefficients(couplings)
+        hops = matrices.hops
+        elements = coefficients[hops.term] * hops.data
+        hopping = sparse.csr_matrix((elements, (hops.rows, hops.cols)), shape=(self.dimension,) * 2)
+        return hopping + sparse.diags(diagonal)
 
     def to_jax(self) -> SectorMatrices:
-        """Return the matrices of the last `build` as JAX arrays."""
+        """Return the matrices as JAX arrays; they have no hops before the first `prepare`."""
         if self.jax_matrices is None:
-            hops = [key for key in self.terms if self.is_hop(key)]
-            densities = [key for key in self.terms if not self.is_hop(key)]
-            diagonals = [np.real(self.operator.get_operators(key).diagonal()) for key in densities]
-            self.jax_matrices = SectorMatrices(
-                hops=_sparse_terms([self.operator.get_operators(key) for key in hops]),
-                diagonals=jnp.asarray(np.array(diagonals).reshape(-1, self.dimension)),
-                coupling=jnp.asarray(np.array([self.terms[k].coupling for k in (*hops, *densities)]).reshape(-1, 3)),
-                averages=jnp.asarray(self.averages((*hops, *densities))),
-            )
+            self.matrices = self.matrices or self._make_matrices()
+            self.jax_matrices = _to_jax(self.matrices)
         return self.jax_matrices
 
     def pair_orbits(self, bonds: tuple[tuple[int, int], ...]) -> _PairOrbits:
@@ -1174,12 +1136,8 @@ class _SectorOperators:
 
         With the lowest states in `below`, return the next one instead.
         """
-        operator, pars = self.hamiltonian(H_eff)
-        # One matrix is faster than a threaded product per term, but takes as much memory as all terms.
-        # Sectors small enough for dense diagonalization always use one matrix.
-        merge = self.dimension <= max(config.merge_threshold, config.dense_threshold)
         energy, psi = quspin_ground_state(
-            operator.tocsr(pars) if merge else operator.aslinearoperator(pars),
+            self.matrix(H_eff),
             tol=tol,
             maxiter=config.maxiter,
             seed=config.seed,
@@ -1187,14 +1145,6 @@ class _SectorOperators:
             dense_threshold=config.dense_threshold,
         )
         return float(energy), psi
-
-    def moments(self, psi: np.ndarray, H_eff: EffectiveHubbardHamiltonian) -> MatterMoments:
-        """Moments from the matrices of the Hamiltonian; pairs of sites without hopping have no one-body entry."""
-        _, pars = self.hamiltonian(H_eff)
-        keys = list(self.terms)
-        values = np.real(self.term_values(psi, psi, keys))
-        energy = float(H_eff.const_shift) + sum(pars[key] * x for key, x in zip(keys, values, strict=True))
-        return moments_from_terms(jnp.asarray(values), jnp.asarray(self.averages(keys)), jnp.asarray(energy))
 
 
 class _PairOrbits:
@@ -1228,37 +1178,22 @@ class _PairOrbits:
 
     def matrices(self) -> SparseTerms:
         """Return the operators averaged over their orbits, as JAX matrices in the sector."""
-        from scipy import sparse
-
         if self._matrices is None:
-            with jax.ensure_compile_time_eval():
-                group = self._ops.group.tolist()
-                static = {}
-                for k, rows in enumerate(self.representatives):
-                    images = [tuple(g[s] for s in sites) for _, *sites in rows for g in group]
-                    sites, counts = np.unique(np.array(images), axis=0, return_counts=True)
-                    weights = rows[0][0] * counts / len(group)
-                    static[str(k)] = [["+-|+-", [[w, *s] for w, s in zip(weights.tolist(), sites.tolist(), strict=True)]]]
-                _, kept = self._ops.quantum_operator(static, real=True)
-                empty = sparse.coo_matrix((self._ops.dimension,) * 2)
-                self._matrices = _sparse_terms([kept.get(key, empty) for key in static])
+            group = self._ops.group.tolist()
+            operators = []
+            for rows in self.representatives:
+                images = [tuple(g[s] for s in sites) for _, *sites in rows for g in group]
+                sites, counts = np.unique(np.array(images), axis=0, return_counts=True)
+                weights = rows[0][0] * counts / len(group)
+                operators.append([["+-|+-", [[w, *s] for w, s in zip(weights.tolist(), sites.tolist(), strict=True)]]])
+            self._matrices = _to_jax(self._ops.sparse_terms(operators, real=self._ops.sector.is_real))
         return self._matrices
 
 
-def _sparse_terms(matrices: Sequence[Any]) -> SparseTerms:
-    """Merge SciPy matrices into `SparseTerms`."""
-    parts = [m.tocoo() for m in matrices]
-
-    def merged(arrays: list[np.ndarray], dtype: Any) -> np.ndarray:
-        return np.concatenate([np.zeros(0, dtype), *arrays]).astype(dtype)
-
-    rows, cols = merged([m.row for m in parts], np.int32), merged([m.col for m in parts], np.int32)
-    data = merged([m.data for m in parts], np.complex128)
-    term = np.repeat(np.arange(len(parts), dtype=np.int32), [m.nnz for m in parts])
-    order = np.argsort(rows, kind="stable")
-    if not np.any(data.imag):
-        data = data.real
-    return SparseTerms(*(jnp.asarray(x[order]) for x in (rows, cols, data, term)), n_terms=len(parts))
+def _to_jax[T](matrices: T) -> T:
+    """Turn NumPy arrays into JAX arrays that can be kept, also while JAX traces the caller."""
+    with jax.ensure_compile_time_eval():
+        return jax.tree.map(jnp.asarray, matrices)
 
 
 class _OneSpin:
@@ -1297,13 +1232,14 @@ class QuSpinEDBackend:
     Notes
     -----
     QuSpin builds the matrices of a sector once, one for each symmetry orbit of hopping
-    bonds and of density products, and a new Hamiltonian changes only their coefficients.
-    The backend keeps the matrices of every sector it has solved, so its memory is the sum over
-    `sectors`. For the ground state alone, plan with `unique_ground=True`: on the half-filled
-    4 x 4 Hubbard square that keeps 8 small blocks, while the complete plan, whose blocks span
-    the whole space, exceeded 24 GB. The backend checks the couplings before each solve. For instance, a Peierls field that
-    breaks inversion is incompatible with a sector of fixed inversion parity. At half
-    filling, `solve_ground` skips odd total spin when the singlet criterion holds.
+    bonds, and a new Hamiltonian changes only their coefficients. All other terms follow from
+    the occupations of the basis states. The backend keeps the matrices of every sector it has
+    solved, so its memory is the sum over `sectors`. For the ground state alone, plan with
+    `unique_ground=True`: on the half-filled 4 x 4 Hubbard square that keeps 8 small blocks,
+    while the complete plan, whose blocks span the whole space, exceeded 24 GB. The backend
+    checks the couplings before each solve. For instance, a Peierls field that breaks inversion
+    is incompatible with a sector of fixed inversion parity. At half filling, `solve_ground`
+    skips odd total spin when the singlet criterion holds.
 
     The electronic Hamiltonian has equal hopping for both spins and couples only densities,
     so it has the full SU(2) spin symmetry. QuSpin reduces the basis only by one-dimensional
@@ -1516,15 +1452,18 @@ class QuSpinEDBackend:
         A state whose amplitudes are a JAX array, as inside `evolve_td_ngsed`, is always
         evaluated with the JAX matrices of its sector.
         """
+        ops = self.sector_operators(state.sector)
         if isinstance(state.psi, jax.Array):
-            matrices = self.sector_operators(state.sector).to_jax()
-            mom = matrices.moments(state.psi)
-            if H_eff is None:
-                return mom
-            H_psi = matrices.matvec(matrices.coefficients(H_eff), state.psi)
-            return mom._replace(energy=jnp.real(jnp.vdot(state.psi, H_psi) / jnp.vdot(state.psi, state.psi)))
-        if H_eff is not None and state.sector.blocks:
-            return self.sector_operators(state.sector).moments(state.psi, H_eff)
+            moments = ops.to_jax().moments(state.psi)
+        elif H_eff is not None and state.sector.blocks:
+            matrices, _ = ops.prepare(H_eff)
+            moments = jax.tree.map(jnp.asarray, matrices.moments(state.psi))
+        else:
+            moments = self._all_moments(state)
+        return moments if H_eff is None else moments._replace(energy=H_eff.expect_from_moments(moments))
+
+    def _all_moments(self, state: SectorState) -> MatterMoments:
+        """Moments with every entry of the one-body density matrix, and zero in place of the energy."""
         _, psi = self._lift(state)
         orbit = self.sector_operators(state.sector).orbit
         up, dn = self._spins
@@ -1532,7 +1471,7 @@ class QuSpinEDBackend:
         weights = psi.real**2 + psi.imag**2
         rdm_up = _per_orbit(orbit, lambda i, j: up.expect_hop(psi, i, j))
         rdm_dn = _per_orbit(orbit, lambda i, j: dn.expect_hop(psi.T, i, j))
-        moments = MatterMoments(
+        return MatterMoments(
             energy=jnp.zeros(()),
             one_rdm_dn=jnp.asarray(rdm_dn),
             one_rdm_up=jnp.asarray(rdm_up),
@@ -1541,7 +1480,6 @@ class QuSpinEDBackend:
             nn_uu=jnp.asarray(up.occupied.T @ (weights.sum(axis=1)[:, None] * up.occupied)),
             nn_du=jnp.asarray(dn.occupied.T @ (weights.T @ up.occupied)),
         )
-        return moments if H_eff is None else moments._replace(energy=H_eff.expect_from_moments(moments))
 
     def sector_matrices(self, state: SectorState, H_eff: EffectiveHubbardHamiltonian) -> SectorMatrices:
         """Return the matrices of the sector of `state` for compiled JAX code.
@@ -1550,7 +1488,7 @@ class QuSpinEDBackend:
         complex when theirs is. Raises when `H_eff` lacks a symmetry of the sector.
         """
         ops = self.sector_operators(state.sector)
-        ops.build(ops.couplings(H_eff))
+        ops.prepare(H_eff)
         return ops.to_jax()
 
     def total_spin(self, state: SectorState) -> float:
@@ -1577,8 +1515,8 @@ class QuSpinEDBackend:
 
     def expect_operator(self, state: SectorState, H_eff: EffectiveHubbardHamiltonian) -> Array:
         r"""Return $\langle \psi | H_{\mathrm{eff}}^{\mathrm{el}} | \psi \rangle$."""
-        operator, pars = self.sector_operators(state.sector).hamiltonian(H_eff)
-        value = float(np.real(np.vdot(state.psi, operator.dot(state.psi, pars=pars))))
+        H = self.sector_operators(state.sector).matrix(H_eff)
+        value = float(np.real(np.vdot(state.psi, H @ state.psi)))
         return jnp.asarray(value + float(H_eff.const_shift), dtype=jnp.float64)
 
     def step_real_time(
@@ -1587,8 +1525,8 @@ class QuSpinEDBackend:
         r"""Advance `state` by $\exp(-i\,\mathrm{d}t\,H_{\mathrm{eff}}^{\mathrm{el}})$ inside its sector."""
         from scipy.sparse.linalg import expm_multiply
 
-        operator, pars = self.sector_operators(state.sector).hamiltonian(H_eff)
-        psi = expm_multiply(-1.0j * float(dt) * operator.tocsr(pars), state.psi.astype(np.complex128))
+        H = self.sector_operators(state.sector).matrix(H_eff)
+        psi = expm_multiply(-1.0j * float(dt) * H, state.psi.astype(np.complex128))
         psi = psi * np.exp(-1.0j * float(dt) * float(H_eff.const_shift))
         new = SectorState(psi=psi, sector=state.sector)
         return new, self.moments(new, H_eff)
@@ -1596,13 +1534,8 @@ class QuSpinEDBackend:
     def density_density_time_derivative(self, state: SectorState, H_eff: EffectiveHubbardHamiltonian) -> Array:
         r"""Return the `(N, N)` matrix $2\,\mathrm{Im}\langle\psi | n_i n_j T_{\mathrm{eff}} | \psi\rangle$."""
         ops = self.sector_operators(state.sector)
-        operator, pars = ops.hamiltonian(H_eff)
-        T_psi = operator.dot(state.psi, pars={key: p if ops.is_hop(key) else 0.0 for key, p in pars.items()})
-        keys = [key for key in ops.terms if not ops.is_hop(key)]
-        values = 2.0 * np.imag(ops.term_values(state.psi, T_psi, keys))
-        return moments_from_terms(
-            jnp.asarray(values), jnp.asarray(ops.averages(keys)), jnp.zeros(())
-        ).density_density
+        H_psi = ops.matrix(H_eff) @ state.psi
+        return jnp.asarray(ops.matrices.density_density_time_derivative(state.psi, H_psi))
 
     def pair_correlations(
         self, state: SectorState, bonds: Sequence[tuple[int, int]] | Array | None = None

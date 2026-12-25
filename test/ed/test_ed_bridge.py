@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, diags
 
 from gaussianx import fock
 from gaussianx.ed import (
@@ -489,8 +489,8 @@ def test_symmetry_sectors_reproduce_the_full_space():
         full = QuSpinEDBackend(N, n, n)
 
         def spectrum(backend, sector):
-            operator, coefficients = backend.sector_operators(sector).hamiltonian(H)
-            return np.repeat(np.linalg.eigvalsh(operator.toarray(coefficients)), sector.multiplicity)
+            matrix = backend.sector_operators(sector).matrix(H)
+            return np.repeat(np.linalg.eigvalsh(matrix.toarray()), sector.multiplicity)
 
         union = np.sort(np.concatenate([spectrum(by_sector, s) for s in sectors]))
         np.testing.assert_allclose(union, spectrum(full, full.sectors[0]), atol=1e-11)
@@ -561,6 +561,17 @@ def test_lowest_states_of_a_degenerate_level_are_orthonormal():
     energies, states = quspin_ground_state(H, k=4)
     np.testing.assert_allclose(states.conj().T @ states, np.eye(4), atol=1e-12)
     np.testing.assert_allclose(H @ states, states * energies, atol=1e-8)
+
+
+def test_nearly_degenerate_levels_at_zero_energy():
+    """ARPACK loses a level of energy zero, and 40 Krylov vectors do not resolve these levels in 3,000 restarts."""
+    pytest.importorskip("quspin")
+    levels = np.linspace(0.0, 1.0, 600) ** 3.25  # the lowest two differ by 1e-9
+    H = diags(levels).tocsr()
+    energy, state = quspin_ground_state(H, tol=1e-12)
+    np.testing.assert_allclose([energy, state[0] ** 2], [0.0, 1.0], atol=1e-4)
+    second, _ = quspin_ground_state(H, tol=1e-12, below=state)
+    np.testing.assert_allclose([energy, second], levels[:2], rtol=0, atol=1e-11)
 
 
 def test_sector_state_keeps_the_energy_of_an_exact_ket():

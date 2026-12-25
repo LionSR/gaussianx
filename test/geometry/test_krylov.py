@@ -33,6 +33,16 @@ def test_eigsh_returns_orthonormal_eigenvectors(which, first, complex_mat):
             assert_allclose(flat @ H.T, energies[:, None] * flat, atol=2e-9)
 
 
+def test_level_of_energy_zero():
+    """ARPACK removes such a level, for example the vacuum, from its start vector."""
+    with jax.enable_x64():
+        levels = jnp.arange(100.0)
+        start = jnp.asarray(np.random.default_rng(0).normal(size=100))
+        for which, sign in (("SA", 1.0), ("LA", -1.0)):
+            found = eigsh(lambda x, sign=sign: sign * levels * x, start, k=3, which=which).checked()
+            assert_allclose(found.value[0], sign * levels[:3], atol=1e-12)
+
+
 def test_unfinished_ground_state_is_reported():
     """A run cut short says so and returns a finite variational state; `fock.ground_state` raises."""
     with jax.enable_x64():

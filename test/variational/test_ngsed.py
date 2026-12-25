@@ -401,13 +401,15 @@ def test_evolution_stepped_from_python_has_fourth_order():
 
 
 def test_starts_of_the_momentum_space_solver():
-    """At strong coupling to slow phonons, equal fractions at all momenta miss the lowest solution on a ring."""
+    """The lowest solution on a ring can have different displacements at every momentum or strongly squeezed phonons."""
     pytest.importorskip("quspin")
     lat, backend = PeriodicLattice.chain(6), QuSpinEDBackend(6, 3, 3)
-    solve = partial(solve_ngsed_ground, lat, 3, 3, U=7.0, omega=0.5, g=2.0**0.5, backend=backend)
-    lowest = solve().checked().objective
-    for fraction in (0.05, 0.5, 0.95):
-        assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.3
+    # Starts with equal fractions and without squeezing end in other solutions.
+    for U, omega, lam, fractions in ((7.0, 0.5, 4.0, (0.05, 0.5, 0.95)), (0.0, 0.1, 2.0, (0.5, 0.95))):
+        solve = partial(solve_ngsed_ground, lat, 3, 3, U=U, omega=omega, g=(lam * omega) ** 0.5, backend=backend)
+        lowest = solve().checked().objective
+        for fraction in fractions:
+            assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.3
 
 
 def test_symmetric_sectors_find_the_lower_of_two_symmetric_solutions():
@@ -436,18 +438,32 @@ def test_momentum_space_solution_keeps_the_symmetries_of_the_sectors():
     np.testing.assert_allclose(symmetric.value.u_q[x], symmetric.value.u_q[y], rtol=1e-9)
 
 
-def test_starts_of_the_real_space_solver():
-    """At strong coupling without repulsion the pairs order on alternate sites, which a uniform start misses."""
+@pytest.mark.parametrize(
+    "start, n_sites, pbc, U, omega, lam, reach",
+    [
+        ("strong", 6, True, 4.0, 0.3, 2.0, 0),
+        ("strong, not squeezed", 4, False, 8.0, 0.12, 2.0, 1),
+        ("one side", 4, True, 0.0, 1.0, 1.0, 1),
+        ("cdw", 4, False, 0.0, 0.12, 2.0, 0),
+    ],
+)
+def test_each_real_space_start_is_needed(start, n_sites, pbc, U, omega, lam, reach):
+    """Four electrons on a small ring or chain, where only one of the starts leads to the lowest energy.
+
+    The phonons couple to the sites up to the distance `reach`.
+    """
     pytest.importorskip("quspin")
-    hopping, backend = open_chain_hopping(4), QuSpinEDBackend(4, 2, 2)
-    seeds = ngsmps_realspace_seeds(hopping, 1.6, 1.0, 1.0)
-    np.testing.assert_allclose(seeds["cdw"][1], [1.35, 0.65, 1.35, 0.65])
-    best, uniform = (
-        solve_ngsmps_realspace_ground(hopping, 0.0, 1.6, 1.0, backend, multi_start=flag).checked().value
-        for flag in (True, False)
-    )
-    assert best.energy < uniform.energy - 0.1
-    np.testing.assert_allclose(best.moments.density, [2.0, 0.0, 2.0, 0.0], atol=0.1)
+    distance = np.abs(np.subtract.outer(np.arange(n_sites), np.arange(n_sites)))
+    if pbc:
+        distance = np.minimum(distance, n_sites - distance)
+    coupling = jnp.asarray(np.where(distance <= reach, np.sqrt(lam * omega / (1.0 + distance**2)), 0.0))
+    hopping = rectangular_hopping((n_sites,), pbc=pbc)
+    solve = partial(solve_ngsmps_realspace_ground, hopping, U, coupling, omega, QuSpinEDBackend(n_sites, 2, 2))
+    starts = ngsmps_realspace_seeds(hopping, coupling, omega, 4 / n_sites)
+    energies = {name: solve(**options).checked().objective for name, options in starts.items()}
+    lowest = energies.pop(start)
+    assert min(energies.values()) > lowest + 0.1
+    np.testing.assert_allclose(solve().objective, lowest, rtol=1e-9)
 
 
 def test_real_space_starts_break_the_symmetry_of_the_lattice():

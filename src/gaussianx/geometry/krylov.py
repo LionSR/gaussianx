@@ -248,8 +248,8 @@ def eigsh(
         nearly degenerate lowest levels. The whole matrix is diagonalized if its
         dimension is at most `ncv`.
     tol : float, optional
-        Converged when every residual norm $\|H\psi - E\psi\|_2$ is at most `tol * max(1, |E|)`.
-        Values below 100 machine epsilons are raised to that.
+        Converged when every residual norm $\|H\psi - E\psi\|_2$ is at most `tol * max(1, |E|)`, or at
+        rounding accuracy: 100 machine epsilons times $\max(1, |E|, \|H v_0\| / \|v_0\|)$.
         The error of the energy is of the order of the residual squared over the gap, that of
         the state linear in it: if only the energy is needed, a larger `tol` saves products.
     max_steps : int, optional
@@ -274,7 +274,8 @@ def eigsh(
     product = matvec if isinstance(matvec, Partial) else jax.jit(matvec)
     dtype = jnp.result_type(start, jax.eval_shape(product, start), jnp.float32)
     start = start.astype(dtype)
-    tol = max(tol, 100 * float(jnp.finfo(dtype).eps))
+    eps = float(jnp.finfo(dtype).eps)
+    tol = max(tol, 100 * eps)
     linalg, to_jax, from_jax, memory = _eigen_library(start)
     if ncv is None:
         ncv = max(2 * count + 1, min(40, memory // (2 * n * dtype.itemsize)))
@@ -291,6 +292,7 @@ def eigsh(
     def wanted_first(evals):
         return jnp.argsort({"SA": evals, "LA": -evals, "LM": -jnp.abs(evals)}[which])
 
+    size = float(jnp.linalg.norm(apply(start)) / jnp.linalg.norm(start))  # root mean square energy of `start`
     x0 = from_jax(start.reshape(-1))
     if n <= max(ncv, count + 1):
         evals, V = eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
@@ -302,13 +304,24 @@ def eigsh(
             V = to_jax(linalg.lobpcg(operator(apply), x0[:, None], M=M, tol=tol, maxiter=max_steps, largest=False)[1])
     else:
         options = {"k": count, "which": which, "v0": x0, "ncv": ncv}
-        unconverged = getattr(linalg, "ArpackNoConvergence", None)  # CuPy returns its last vectors instead
-        # CuPy limits the number of products, ARPACK that of restarts with about ncv / 2 products each.
-        maxiter = max_steps if unconverged is None else 1 + max(0, max_steps - ncv) // max(1, ncv // 2)
-        try:
-            V = linalg.eigsh(operator(apply), **options, tol=0.5 * tol, maxiter=maxiter)[1]
-        except unconverged or ():
-            V = linalg.eigsh(operator(apply), **options, tol=np.inf)[1]
+        if hasattr(linalg, "ArpackNoConvergence"):
+            # ARPACK first multiplies the start vector by the matrix, which removes a level of energy zero from
+            # it (https://github.com/scipy/scipy/issues/26823). A shift moves the wanted level away from zero:
+            # the lowest level is at most the energy of the start vector, which is at most `size`, and the
+            # highest is at least `-size`. The level of largest magnitude is zero only if the matrix is.
+            shift = {"SA": -1.1, "LA": 1.1, "LM": 0.0}[which] * (size or 1.0)
+            shifted = operator(lambda x: apply(x) + shift * x)
+            # Its tolerance is relative to the shifted energy. A restart takes about ncv / 2 products.
+            limits = {
+                "tol": max(0.5 * tol / (1.0 + abs(shift)), eps),
+                "maxiter": 1 + max(0, max_steps - ncv) // max(1, ncv // 2),
+            }
+            try:
+                V = linalg.eigsh(shifted, **options, **limits)[1]
+            except linalg.ArpackNoConvergence:
+                V = linalg.eigsh(shifted, **options, tol=np.inf)[1]
+        else:  # CuPy, which returns its last vectors if they have not converged
+            V = linalg.eigsh(operator(apply), **options, tol=0.5 * tol, maxiter=max_steps)[1]
         # The vectors of a degenerate level of a complex matrix are not orthogonal in ARPACK.
         V = to_jax(V) if count == 1 else jnp.linalg.qr(to_jax(V))[0]
 
@@ -318,7 +331,7 @@ def eigsh(
     order = wanted_first(evals)
     evals, X, HX = evals[order], X[order], HX[order]
     residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
-    limit = tol * jnp.maximum(1.0, jnp.abs(evals))
+    limit = jnp.maximum(tol * jnp.maximum(1.0, jnp.abs(evals)), 100 * eps * size)
     converged, evecs = jnp.all(residual <= limit), X.reshape(count, *shape)
     if k is None:
         evals, evecs, residual = evals[0], evecs[0], residual[0]

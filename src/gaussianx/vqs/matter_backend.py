@@ -14,6 +14,7 @@ from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from ..transformations.displacement import WeylLangFirsov
@@ -235,6 +236,7 @@ class CouplingLayer(IntEnum):
     FIELD = 4
 
 
+@jax.jit
 def hubbard_couplings(H_eff: EffectiveHubbardHamiltonian) -> Array:
     r"""Return the couplings of `H_eff` as one `(5, N, N)` array without redundant entries.
 
@@ -270,73 +272,87 @@ class SparseTerms:
         return jax.ops.segment_sum(elements, self.rows, psi.shape[0], indices_are_sorted=True)
 
     def expect(self, bra: Array, ket: Array) -> Array:
-        """Return the matrix element of every matrix."""
-        return jax.ops.segment_sum(jnp.conj(bra[self.rows]) * self.data * ket[self.cols], self.term, self.n_terms)
+        """Return the matrix element of every matrix, with NumPy for NumPy arrays."""
+        elements = bra[self.rows].conj() * self.data * ket[self.cols]
+        if isinstance(elements, np.ndarray):
+            real, imag = (np.bincount(self.term, x, self.n_terms) for x in (elements.real, elements.imag))
+            return real + 1j * imag
+        return jax.ops.segment_sum(elements, self.term, self.n_terms)
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class SectorMatrices:
-    r"""Matrices of the effective Hubbard model in one symmetry sector, for compiled JAX code.
+    r"""The effective Hubbard model in one symmetry sector, as NumPy arrays or, for compiled code, as JAX arrays.
 
-    The Hamiltonian is $E_0 + \sum_k c_k O_k$. Each $O_k$ is summed over a symmetry orbit, and $c_k$
-    is the entry `(layer, i, j)` of `hubbard_couplings` given by row `k` of `coupling`.
+    The hopping is $\sum_k c_k O_k$, where each matrix $O_k$ is summed over a symmetry orbit of bonds. All other terms
+    are diagonal and follow from the occupations of the basis states. The $2N$ orbitals are those of all
+    $\downarrow$ electrons before those of all $\uparrow$ electrons.
 
     Parameters
     ----------
     hops : SparseTerms
-        The hopping terms, which come first in `coupling`.
-    diagonals : Array
-        Diagonals of the density terms, shape `(n_diagonal, dimension)`.
+        The matrices $O_k$.
     coupling : Array
-        Integer array `(n_terms, 3)`.
+        Integer array `(n_hops, 3)`: $c_k$ is the entry `(layer, i, j)` of `hubbard_couplings`.
     averages : Array
-        Array `(5, n_terms, N, N)`. Contracted with the expectation values of the terms it gives
-        `one_rdm_dn`, `one_rdm_up`, `nn_dd`, `nn_uu` and `nn_du`. Pairs of sites without hopping are
-        NaN in the one-body matrices.
+        Array `(2, N, N, n_hops)`. Its product with the expectation values of the $O_k$ is the one-body density
+        matrix of the $\downarrow$ and of the $\uparrow$ electrons between sites with hopping.
+    local : Array
+        The unit matrix `(N, N)`, with NaN for pairs of sites without hopping, whose one-body entries stay unknown.
+    occupied : Array
+        Occupations, 0 or 1, of the orbitals in each basis state, shape `(dimension, 2N)`.
+    maps : Array
+        The symmetries of the sector as permutations of the orbitals, shape `(order, 2N)`.
     """
 
     hops: SparseTerms
-    diagonals: Array
     coupling: Array
     averages: Array
+    local: Array
+    occupied: Array
+    maps: Array
 
-    def coefficients(self, H_eff: EffectiveHubbardHamiltonian) -> tuple[Array, Array]:
-        """Return the coefficients of the hops and the diagonal of `H_eff`, as used by `matvec`."""
-        c = hubbard_couplings(H_eff)[tuple(self.coupling.T)]
-        n = self.hops.n_terms
-        return c[:n], c[n:] @ self.diagonals + H_eff.const_shift
-
-    def matvec(self, coefficients: tuple[Array, Array], psi: Array) -> Array:
-        """Apply the Hamiltonian with the given `coefficients`."""
-        hops, diagonal = coefficients
-        return self.hops.apply(hops, psi) + diagonal * psi
+    def coefficients(self, couplings: Array) -> tuple[Array, Array]:
+        """Return the coefficients of `hops` and the diagonal of all other terms for these `hubbard_couplings`."""
+        _, _, V, onsite, field = couplings
+        N = len(V)
+        n_dn, n_up = self.occupied[:, :N], self.occupied[:, N:]
+        n = n_dn + n_up
+        diagonal = (0.5 * (n @ V) * n + (n_dn @ onsite) * n_up + n @ field).sum(axis=1)
+        return couplings[tuple(self.coupling.T)], diagonal
 
     def moments(self, psi: Array) -> MatterMoments:
         """Return the moments of `psi`, normalized, with zero in place of the energy."""
         weights = psi.real**2 + psi.imag**2
-        values = jnp.append(jnp.real(self.hops.expect(psi, psi)), self.diagonals @ weights)
-        return moments_from_terms(values / jnp.sum(weights), self.averages, jnp.zeros(()))
+        norm = weights.sum()
+        nn = self._correlations(weights / norm)
+        N = len(self.local)
+        nn_dd, nn_uu, nn_du = nn[:N, :N], nn[N:, N:], nn[:N, N:]
+        hops_dn, hops_up = self.averages @ (self.hops.expect(psi, psi).real / norm)
+        return MatterMoments(
+            energy=jnp.zeros(()),
+            one_rdm_dn=hops_dn + self.local * nn_dd,
+            one_rdm_up=hops_up + self.local * nn_uu,
+            density=nn_dd.diagonal() + nn_uu.diagonal(),
+            nn_dd=nn_dd,
+            nn_uu=nn_uu,
+            nn_du=nn_du,
+        )
 
-    def density_density_time_derivative(self, psi: Array, T_psi: Array) -> Array:
-        r"""Return $2\,\mathrm{Im}\langle\psi | n_i n_j | T\psi\rangle$ from the product `T_psi` of the hopping with `psi`."""
-        rates = self.diagonals @ (2.0 * jnp.imag(jnp.conj(psi) * T_psi)) / jnp.sum(psi.real**2 + psi.imag**2)
-        values = jnp.append(jnp.zeros(self.hops.n_terms), rates)
-        return moments_from_terms(values, self.averages, jnp.zeros(())).density_density
+    def density_density_time_derivative(self, psi: Array, H_psi: Array) -> Array:
+        r"""Return $2\,\mathrm{Im}\langle\psi | n_i n_j H | \psi\rangle$ from $H\psi$.
 
+        The diagonal terms of $H$ do not contribute and may be missing in `H_psi`.
+        """
+        norm = (psi.real**2 + psi.imag**2).sum()
+        N = len(self.local)
+        return self._correlations(2.0 * (psi.conj() * H_psi).imag / norm).reshape(2, N, 2, N).sum(axis=(0, 2))
 
-def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterMoments:
-    """Combine the expectation values of the terms of a sector; `averages` as in `SectorMatrices`."""
-    rdm_dn, rdm_up, nn_dd, nn_uu, nn_du = jnp.einsum("k,mkij->mij", values, averages)
-    return MatterMoments(
-        energy=energy,
-        one_rdm_dn=rdm_dn,
-        one_rdm_up=rdm_up,
-        density=jnp.real(jnp.diag(rdm_dn + rdm_up)),
-        nn_dd=jnp.real(nn_dd),
-        nn_uu=jnp.real(nn_uu),
-        nn_du=jnp.real(nn_du),
-    )
+    def _correlations(self, weights: Array) -> Array:
+        r"""Return $\sum_s w_s n_a(s) n_b(s)$ for the orbitals $a$ and $b$, averaged over the symmetries."""
+        nn = self.occupied.T @ (weights[:, None] * self.occupied)
+        return nn[self.maps[:, :, None], self.maps[:, None, :]].mean(axis=0)
 
 
 @runtime_checkable
@@ -409,5 +425,4 @@ __all__ = [
     "SparseTerms",
     "hubbard_couplings",
     "is_traced",
-    "moments_from_terms",
 ]

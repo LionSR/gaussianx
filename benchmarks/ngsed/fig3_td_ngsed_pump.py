@@ -71,7 +71,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     t0_w = time.perf_counter()
     n_half = N // 2
     U_f5, om_f5, g_f5 = 8.0, 5.0, 1.0
-    st_f5 = solve_ngsed_ground(lat, n_half, n_half, U=U_f5, omega=om_f5, g=g_f5, multi_start=True)
+    st_f5 = solve_ngsed_ground(lat, n_half, n_half, U=U_f5, omega=om_f5, g=g_f5)
     rows += pump_rows(
         {"panel": "a_fig5_benchmark", "lattice": lattice_name}, lat, st_f5,
         U=U_f5, omega=om_f5, g=g_f5, A0=0.4, Omega=5.0, dt=0.02, n_steps=1250,
@@ -80,7 +80,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
 
     # Undriven A_0 = 0 exact energy conservation check (nontrivial U=6 -> 8 quench on 8-site tilted)
     t0_w = time.perf_counter()
-    st_q0 = solve_ngsed_ground(lat, n_half, n_half, U=6.0, omega=om_f5, g=g_f5, multi_start=True)
+    st_q0 = solve_ngsed_ground(lat, n_half, n_half, U=6.0, omega=om_f5, g=g_f5)
 
     def obs_cons(t_val, st):
         o = ngsed_observables(lat, st, U=U_f5, omega=om_f5, g=g_f5)
@@ -139,7 +139,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     t0_w = time.perf_counter()
     lat4 = PeriodicLattice.square(2, 2)
     A_fn_4 = gaussian_peierls_pulse(A0=0.4, Omega=5.0, sigma=1.5, t0=2.5)
-    st4_0 = solve_ngsed_ground(lat4, 2, 2, U=U_f5, omega=om_f5, g=g_f5, multi_start=True)
+    st4_0 = solve_ngsed_ground(lat4, 2, 2, U=U_f5, omega=om_f5, g=g_f5)
 
     def obs_4(t_val, st):
         o = ngsed_observables(lat4, st, U=U_f5, omega=om_f5, g=g_f5, A_vec=A_fn_4(t_val))
@@ -207,7 +207,7 @@ def compute_all(lattice_name: str = "tilted_8") -> list[dict]:
     n_dop = max(1, n_half - 1)
     U_dp, om_dp, lam_dp = 2.0, 1.0, 2.60
     g_dp = math.sqrt(lam_dp * om_dp)
-    st_dp0 = solve_ngsed_ground(lat, n_dop, n_dop, U=U_dp, omega=om_dp, g=g_dp, multi_start=True)
+    st_dp0 = solve_ngsed_ground(lat, n_dop, n_dop, U=U_dp, omega=om_dp, g=g_dp)
 
     pump_cases = [
         ("amp", 0.2, 4.0),

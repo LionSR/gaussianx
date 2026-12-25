@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from gaussianx import fock
-from gaussianx.ed import QuSpinEDBackend, SymmetrySector, has_quspin, plan
+from gaussianx.ed import QuSpinEDBackend, SectorState, SymmetrySector, has_quspin, plan
 from gaussianx.lattice import PeriodicLattice, translation_perms
 from gaussianx.vqs.matter_backend import EffectiveHubbardHamiltonian
 
@@ -24,8 +24,7 @@ def _spectrum(backend, sector, H):
 
     ops = backend.sector_operators(sector)
     assert ops.dimension == sector.dimension
-    operator, coefficients = ops.hamiltonian(H)
-    return eigvalsh(operator.toarray(coefficients)) + float(H.const_shift)
+    return eigvalsh(ops.matrix(H).toarray()) + float(H.const_shift)
 
 
 def _scan(lattice, H, counts):
@@ -67,6 +66,34 @@ def test_nonzero_ground_momentum_and_real_E_row():
     assert (q, m) == (1, 0)
     other = replace(row, blocks=(*row.blocks[:-1], (mirror, 1)))
     np.testing.assert_allclose(_spectrum(backend, row, H), _spectrum(backend, other, H), atol=1e-12)
+
+
+@pytest.mark.parametrize("field, counts", [(0.0, (1, 2)), (0.3, (2, 2))])
+def test_moments_in_every_sector(field, counts):
+    """The matrices of a sector give the moments of the full space, also for a momentum with complex phases."""
+    lattice = PeriodicLattice.chain(6)
+    H = replace(_hubbard(lattice), t_mat=lattice.hopping_matrix(A_vec=jnp.array([field])))
+    backend = QuSpinEDBackend(6, *counts, sectors=plan(H, lattice=lattice, n_particles=counts))
+    bonds = np.asarray(H.t_mat) != 0
+    for sector in backend.sectors:
+        _, psi = backend.sector_operators(sector).ground(H, tol=1e-12, config=backend.config)
+        full = backend.moments(SectorState(psi=psi, sector=sector))
+        for amplitudes in (psi, jnp.asarray(psi)):
+            found = backend.moments(SectorState(psi=amplitudes, sector=sector), H)
+            for name in ("one_rdm_dn", "one_rdm_up"):
+                a, b = (np.asarray(getattr(m, name))[bonds] for m in (found, full))
+                np.testing.assert_allclose(a, b, atol=1e-12, err_msg=f"{sector.name} {name}")
+            for name in ("density", "nn_dd", "nn_uu", "nn_du"):
+                a, b = (getattr(m, name) for m in (found, full))
+                np.testing.assert_allclose(a, b, atol=1e-12, err_msg=f"{sector.name} {name}")
+
+
+def test_ground_state_without_hopping():
+    """Two electrons of each spin on three sites doubly occupy one site."""
+    H = EffectiveHubbardHamiltonian.from_hopping(jnp.zeros((3, 3)), U=4.0)
+    _, moments = QuSpinEDBackend(3, 2, 2).solve_ground(H)
+    np.testing.assert_allclose(moments.energy, 4.0, atol=1e-12)
+    np.testing.assert_allclose(moments.density.sum(), 4.0, atol=1e-12)
 
 
 def test_a_start_with_another_symmetry_does_not_hide_the_ground_state():

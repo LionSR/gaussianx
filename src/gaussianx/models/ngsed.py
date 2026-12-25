@@ -60,7 +60,7 @@ from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import SpinSectorSpace, annihilation_tables
 from ..vqs.gaussian import BosonGaussian
-from ..vqs.matter_backend import EffectiveHubbardHamiltonian, MatterBackend, MatterMoments
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, MatterBackend, MatterMoments, hubbard_couplings
 
 
 def peierls_test_field(lattice: PeriodicLattice) -> Array:
@@ -229,6 +229,29 @@ def _optimal_phonons(form, model: _Model, x, moments: MatterMoments):
     return (params, moments.density), jax.grad(energy, argnums=(0, 1))(*x)
 
 
+def _free_electron_squeezing(form, model: _Model, backend: MatterBackend, W_x: Array) -> Array:
+    r"""Squeezing parameters $y$ with which phonons follow free electrons, as a start for the displacements `W_x`.
+
+    If `form` is a lattice, `W_x` holds $u_q$. The best variance of mode $l$ is
+    $\Gamma_{pp} = (1 - \kappa_l / K_{ll})^{-1/2}$ with
+    $\kappa_l = 2 \sum_{ij} (W_{li} - W_{lj})^2 \tilde t_{ij} \rho_{ij}$ (`2607.08176`, Eq. 9). Here
+    $\tilde t_{ij} \rho_{ij}$ is the energy of free electrons with the bare hopping, shared by the bonds in proportion
+    to $|t_{ij}|$. Slow phonons without squeezing suppress the hopping of the first step so strongly that the solve
+    can end with electrons that do not move.
+    """
+    hopping = np.asarray(model.hopping - jnp.diag(jnp.diagonal(model.hopping)))
+    levels, sizes = np.linalg.eigvalsh(hopping), np.abs(hopping)
+    kinetic = levels[: backend.n_dn].sum() + levels[: backend.n_up].sum()
+    bond_energies = kinetic / max(sizes.sum(), np.finfo(float).tiny) * sizes
+    laplacian = np.diag(bond_energies.sum(axis=1)) - bond_energies
+    if isinstance(form, PeriodicLattice):
+        kappa = 4.0 * W_x**2 * form.real_to_momentum_corr(laplacian)
+    else:
+        kappa = 4.0 * jnp.einsum("li,ij,lj->l", W_x, laplacian, W_x)
+    y = -0.5 * jnp.log1p(-kappa / jnp.diagonal(model.K))
+    return jnp.diag(y) if form == "full" else y
+
+
 def _alternate(
     form, model: _Model, backend: MatterBackend, params, density: Array, matter, *,
     tol: float, max_steps: int, accelerate: bool = True,
@@ -267,19 +290,18 @@ def solve_ngsed_ground(
     tol: float = 1e-11,
     init_state: HubbardHolsteinNGSState | None = None,
     init_lam_frac: float | Array | None = None,
-    multi_start: bool = True,
     accelerate: bool = True,
 ) -> SolveResult:
     r"""Ground state with translation-invariant phonon parameters (`1910.01792`, Eqs. 11–22).
 
     `g` is the Holstein coupling or an array `(N,)` of couplings $g_q = g_{-q}$ in the order of `lattice.q_grid`.
     The electrons and the phonon parameters are optimized in turn. The parameters start from `init_state`, whose
-    `matter_state` may be `None`. Otherwise they start from the Lang–Firsov values $g_q / \omega_0$ times
-    `init_lam_frac`, one number or one for each momentum. Without it, the solve returns the lowest energy of four
-    starts: 0.5 times the Lang–Firsov values, 0.95 times them, 0.05 times them but 0.95 at $(\pi, \pi)$, and 0.95
-    times them but 0.05 at $(\pi, \pi)$. It uses only the first one if `multi_start` is false. At strong coupling to
-    slow phonons ($\omega_0 \lesssim t$) the energy has many local minima, and these starts can miss the lowest one.
-    Use `solvers.lowest_start` to compare more.
+    `matter_state` may be `None`, or from the Lang–Firsov values $g_q / \omega_0$ times `init_lam_frac`, one number or
+    one for each momentum, and phonons without squeezing. With neither, the solve returns the lowest energy of four
+    starts: twice from 0.95 times the Lang–Firsov values, from 0.05 times them but 0.95 at $(\pi, \pi)$, and from 0.95
+    times them but 0.05 at $(\pi, \pi)$. In all but the first, the phonons are squeezed as if they followed free
+    electrons, which matters for slow phonons ($\omega_0 \lesssim t$). At strong coupling the energy has many local
+    minima, and these starts can miss the lowest one. Use `solvers.lowest_start` to compare more.
 
     The four starts also vary by up to 10 percent from momentum to momentum; the last two are lowered where the first
     two are raised. A solve that starts with the symmetry of the lattice keeps it, but on doped lattices the lowest
@@ -314,20 +336,24 @@ def solve_ngsed_ground(
 
     if init_state is not None:
         return run(init_state.u_q, jnp.log(init_state.Gamma_q[:, 1, 1]), init_state.matter_state)
+    if init_lam_frac is None and not jnp.any(lang_firsov):  # all starts agree
+        init_lam_frac = 0.0
     if init_lam_frac is not None:
         return run(init_lam_frac * lang_firsov, jnp.zeros(N))
     uneven = backend.symmetrize(lattice.momentum_to_real_matrix(lattice.symmetrize_q(solvers.uneven(N))))
     uneven = lattice.real_to_momentum_corr(uneven)
     opposite = 2.0 - uneven  # one pattern can lead every start to the same one of two symmetric solutions
     at_pi = jnp.arange(N) == (-1 if lattice.q_idx_pi is None else lattice.q_idx_pi)
-    starts = {"half": 0.5 * uneven}
-    if multi_start and jnp.any(lang_firsov):
-        starts |= {
-            "strong": 0.95 * uneven,
-            "staggered": jnp.where(at_pi, 0.95, 0.05) * opposite,
-            "not staggered": jnp.where(at_pi, 0.05, 0.95) * opposite,
-        }
-    return solvers.lowest_start({name: partial(run, f * lang_firsov, jnp.zeros(N)) for name, f in starts.items()})
+    fractions = {
+        "strong": 0.95 * uneven,
+        "staggered": jnp.where(at_pi, 0.95, 0.05) * opposite,
+        "not staggered": jnp.where(at_pi, 0.05, 0.95) * opposite,
+    }
+    starts = {"strong, not squeezed": (fractions["strong"] * lang_firsov, jnp.zeros(N))}
+    for name, fraction in fractions.items():
+        u_q = fraction * lang_firsov
+        starts[name] = u_q, _free_electron_squeezing(lattice, model, backend, u_q)
+    return solvers.lowest_start({name: partial(run, *start) for name, start in starts.items()})
 
 
 def _as_matrix(values: float | Array, size: int) -> Array:
@@ -345,30 +371,42 @@ def _phonon_couplings(n_sites: int, g_eph: float | Array, omega_0: float | Array
 
 def ngsmps_realspace_seeds(
     t_bare: Array, g_eph: float | Array, omega_0: float | Array, filling: float
-) -> dict[str, tuple[Array, Array | None]]:
-    r"""Starting points `(W_x, density)` that `solve_ngsmps_realspace_ground` compares when `multi_start=True`.
+) -> dict[str, dict[str, Any]]:
+    r"""The starts that `solve_ngsmps_realspace_ground` compares by default, as keyword arguments of that function.
 
-    `"weak"` and `"strong"` scale the Lang–Firsov matrix $K^{-1} B$ by 0.05 and 0.95 and leave the
-    density to the solver (`None`). `"cdw"` scales it by 0.5 and staggers the density around `filling`
-    (electrons per site) on the two sublattices of the hopping graph, or on alternate sites if the graph is
-    not bipartite. It is absent for an empty or full lattice and for a hopping matrix without bonds.
-    Pass one as `init_W_x` and `init_density` to follow a single branch.
+    They scale the Lang–Firsov matrix $K^{-1} B$ and lead to different kinds of solutions:
 
-    The scale also varies by up to 10 percent from site to site. A solve that starts with equal sites keeps them
-    equal unless rounding errors grow, but at strong coupling the lowest solution often has fewer symmetries than
-    the lattice.
+    - `"strong"`: 0.95 times the matrix, for electrons that hardly move.
+    - `"strong, not squeezed"`: 0.75 times the matrix and phonons without squeezing, for slow phonons that localize
+      the electrons.
+    - `"one side"`: 0.75 times the matrix, for electrons that gather in one part of the lattice. The density falls
+      from the first site to the last around `filling`, the number of electrons per site.
+    - `"cdw"`: 0.25 times the matrix, for charge order. The density alternates around `filling` between the two
+      sublattices of the hopping graph, or from site to site if the graph is not bipartite.
+
+    An empty or full lattice has only the first two starts, and a hopping matrix without bonds has no `"cdw"`. Pass one
+    of them to the solver to follow a single branch.
+
+    $W_x$ also varies by up to 10 percent from site to site. A solve that starts with equal sites keeps them equal
+    unless rounding errors grow, but at strong coupling the lowest solution often has fewer symmetries than the
+    lattice.
     """
     N = len(t_bare)
-    W_lf = solvers.uneven(N) * jnp.linalg.solve(*_phonon_couplings(N, g_eph, omega_0))
-    seeds: dict[str, tuple[Array, Array | None]] = {"weak": (0.05 * W_lf, None), "strong": (0.95 * W_lf, None)}
+    uneven, lang_firsov = solvers.uneven(N), jnp.linalg.solve(*_phonon_couplings(N, g_eph, omega_0))
+    starts = {
+        "strong": {"init_W_x": 0.95 * uneven * lang_firsov},
+        "strong, not squeezed": {"init_W_x": 0.75 * (2.0 - uneven) * lang_firsov, "init_squeezed": False},
+    }
     signs = bipartition(N, *np.nonzero(np.triu(np.abs(np.asarray(t_bare)) > 1e-12, 1)))
     if signs is None:
         signs = np.where(np.arange(N) % 2 == 0, 1.0, -1.0)
-    stagger = signs - np.mean(signs)
     amplitude = min(0.45 * filling, 0.45 * (2.0 - filling), 0.35)
-    if amplitude > 1e-6 and np.any(stagger):
-        seeds["cdw"] = 0.5 * W_lf, jnp.asarray(filling + amplitude * stagger)
-    return seeds
+    for name, scale, pattern in (("one side", 0.75, np.linspace(1.0, -1.0, N)), ("cdw", 0.25, signs)):
+        pattern = pattern - np.mean(pattern)
+        if amplitude > 1e-6 and np.any(pattern):
+            density = jnp.asarray(filling + amplitude * pattern)
+            starts[name] = {"init_W_x": scale * uneven * lang_firsov, "init_density": density}
+    return starts
 
 
 def solve_ngsmps_realspace_ground(
@@ -384,16 +422,19 @@ def solve_ngsmps_realspace_ground(
     init_W_x: Array | None = None,
     init_matter: Any = None,
     init_density: Array | None = None,
-    multi_start: bool = True,
+    init_squeezed: bool = True,
 ) -> SolveResult:
     r"""Ground state for any hopping matrix `t_bare`, such as an open chain or a cylinder (`arXiv:2607.08176`).
 
     `g_eph` and `omega_0` are the matrices $B$ and $K$. A vector stands for a diagonal matrix, and a number for a
     multiple of the identity. All entries of $W_x$ are free, and `squeezing` allows each mode its own squeezing
-    (`"diagonal"`) or any real covariance (`"full"`). The electrons and these parameters are optimized in turn,
-    starting from `init_W_x`, `init_density` and `init_matter`. Without `init_W_x`, the solve runs from every start of
-    `ngsmps_realspace_seeds` and returns the lowest energy, or from half the Lang–Firsov matrix only if `multi_start`
-    is false. At strong coupling to slow phonons ($\omega_0 \lesssim t$) other starts can end lower.
+    (`"diagonal"`) or any real covariance (`"full"`).
+
+    The electrons and these parameters are optimized in turn. They start from `init_W_x`, from the electronic state
+    `init_matter`, from `init_density` (uniform by default), and from phonons that are squeezed as if they followed
+    free electrons, unless `init_squeezed` is false. Without `init_W_x`, the solve returns the lowest energy of the
+    starts of `ngsmps_realspace_seeds`, some of which set `init_density` or `init_squeezed` themselves. At strong
+    coupling other starts can end lower.
 
     Returns the `SolveResult` of `solvers.alternate` with a `RealSpaceNGSState` as `value` and its energy as
     `objective`; `aux["history"]` holds the energy of every step, and `aux["failed_starts"]` names the starts whose
@@ -408,24 +449,22 @@ def solve_ngsmps_realspace_ground(
     model = _Model(jnp.asarray(t_bare), jnp.asarray(U, dtype=jnp.float64), K, B)
     filling = (backend.n_dn + backend.n_up) / N
 
-    def run(W_x, density) -> SolveResult:
-        density = jnp.broadcast_to(filling if density is None else density, (N,))
-        params = W_x, jnp.zeros(K.shape if squeezing == "full" else len(K))
+    def run(init_W_x, init_density=init_density, init_squeezed=init_squeezed) -> SolveResult:
+        density = jnp.broadcast_to(filling if init_density is None else init_density, (N,))
+        y = _free_electron_squeezing(squeezing, model, backend, init_W_x)
+        params = init_W_x, y if init_squeezed else jnp.zeros_like(y)
         result = _alternate(squeezing, model, backend, params, density, init_matter, tol=tol, max_steps=max_iter)
         params, matter, moments = result.value
         weyl, bosons = _phonons(squeezing, model, params, moments.density)
         return replace(result, value=RealSpaceNGSState(matter, weyl, bosons, moments, result.objective))
 
     if init_W_x is not None:
-        starts = {"given": (init_W_x, init_density)}
-    elif multi_start and jnp.any(B != 0.0):
-        starts = {
-            name: (W_x, init_density if density is None else density)
-            for name, (W_x, density) in ngsmps_realspace_seeds(t_bare, B, K, filling).items()
-        }
+        starts = {"given": {"init_W_x": init_W_x}}
+    elif jnp.any(B):
+        starts = ngsmps_realspace_seeds(t_bare, B, K, filling)
     else:
-        starts = {"half": (0.5 * jnp.linalg.solve(K, B), init_density)}
-    return solvers.lowest_start({name: partial(run, *start) for name, start in starts.items()})
+        starts = {"no coupling": {"init_W_x": jnp.zeros_like(B)}}
+    return solvers.lowest_start({name: partial(run, **start) for name, start in starts.items()})
 
 
 def ngsed_excitation_gap(
@@ -627,11 +666,11 @@ def evolve_td_ngsed(
     def rhs(carry, time):
         psi, phonons = carry
         model = model_at(time)
-        hops, _ = matrices.coefficients(model.effective(*_real_space(lattice, *phonons)))
+        hops, _ = matrices.coefficients(hubbard_couplings(model.effective(*_real_space(lattice, *phonons))))
         T_psi = matrices.hops.apply(hops, psi)
         dC = matrices.density_density_time_derivative(psi, T_psi)
         rates, H = _phonon_rates(lattice, model, phonons, matrices.moments(psi), dC)
-        _, diagonal = matrices.coefficients(H)  # the hopping is the same in the moving frame
+        _, diagonal = matrices.coefficients(hubbard_couplings(H))  # the hopping is the same in the moving frame
         H_psi = T_psi + diagonal * psi
         energy = jnp.real(jnp.vdot(psi, H_psi)) / jnp.real(jnp.vdot(psi, psi))
         return -1j * (H_psi - energy * psi), rates

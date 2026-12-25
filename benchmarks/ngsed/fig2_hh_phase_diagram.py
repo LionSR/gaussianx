@@ -53,7 +53,7 @@ def _solve_best_branch(
     """Solve ground state via warm-start, checking opposite polaron basin near u ≈ 2 λ."""
     if prev_st is None:
         return solve_ngsed_ground(
-            lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, multi_start=True
+            lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec
         )
     st_w = solve_ngsed_ground(
         lattice, n_half, n_half, U=U, omega=omega, g=g, A_vec=A_vec, init_state=prev_st
@@ -72,7 +72,6 @@ def _solve_best_branch(
         g=g,
         A_vec=A_vec,
         init_lam_frac=opp_frac,
-        multi_start=False,
     )
     e_w = float(ngsed_observables(lattice, st_w, U=U, omega=omega, g=g, A_vec=A_vec)["E"])
     e_o = float(ngsed_observables(lattice, st_o, U=U, omega=omega, g=g, A_vec=A_vec)["E"])
@@ -183,7 +182,7 @@ def compute_all(lattice_name: str = "tilted_8", bc: str = "apbc") -> list[dict]:
     ]
     for om_m, lam_m, u_m in mom_specs:
         g_m = math.sqrt(lam_m * om_m)
-        st = solve_ngsed_ground(lat, n_half, n_half, U=u_m, omega=om_m, g=g_m, A_vec=A_vec, multi_start=True)
+        st = solve_ngsed_ground(lat, n_half, n_half, U=u_m, omega=om_m, g=g_m, A_vec=A_vec)
         obs = ngsed_observables(lat, st, U=u_m, omega=om_m, g=g_m, A_vec=A_vec)
         rows.append(_pack_row("d_momentum", om_m, lam_m, u_m, st, obs, 0.0))
     print(f"[fig2] Panel (d) momentum-resolved snapshots done in {time.perf_counter() - t0:.2f}s", flush=True)

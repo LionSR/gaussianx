@@ -44,7 +44,7 @@ def test_inhomogeneous_ladder():
     hopping = rectangular_hopping(shape) + jnp.diag(jnp.linspace(-0.15, 0.15, n_sites))
     config = tn.QuimbMPSConfig(max_bond=144, dmrg_tol=1e-10, local_eig_tol=1e-8, site_order=tn.snake_order_2d(*shape))
     exact, mps = (
-        solve_ngsmps_realspace_ground(hopping, 3.0, 1.3, 2.0, backend, multi_start=False).checked().value
+        solve_ngsmps_realspace_ground(hopping, 3.0, 1.3, 2.0, backend, init_W_x=0.3 * jnp.eye(n_sites)).checked().value
         for backend in (QuSpinEDBackend(n_sites, 3, 3), tn.QuimbMPSBackend(n_sites, 3, 3, config=config))
     )
     np.testing.assert_allclose(mps.energy, exact.energy, atol=1e-8)
