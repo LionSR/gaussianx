@@ -44,7 +44,6 @@ from gaussianx.observable import spectra
 from gaussianx.lattice import PeriodicLattice
 from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
-    charge_correlation_length,
     exact_hubbard_holstein_ed,
     gaussian_peierls_pulse,
 )
@@ -52,7 +51,6 @@ from gaussianx.models.ngsed import (
 from clusters import (
     evolve_td_ngsed,
     ngsed_observables,
-    realspace_dwave_correlator,
     run_ngsed_ground,
     solve_ngsed_ground,
 )
@@ -392,15 +390,11 @@ def compute_pump_sweep(lattice: PeriodicLattice, n_up: int, n_dn: int, force: bo
             A_fn = gaussian_peierls_pulse(A0=float(A0), Omega=Omega, sigma=sigma, t0=0.0)
             is_snap = any(abs(float(A0) - sA) < 1e-6 for sA in snap_A0s)
 
-            if is_snap:
-                def obs_fn(tv, st, u_v=float(u_val), af=A_fn):
-                    o = ngsed_observables(lattice, st, U=u_v, omega=om, g=g, A_vec=af(tv))
-                    rvec = realspace_dwave_correlator(lattice, st)
-                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], charge_correlation_length(lattice, o["N_q"]), rvec)
-            else:
-                def obs_fn(tv, st, u_v=float(u_val), af=A_fn):
-                    o = ngsed_observables(lattice, st, U=u_v, omega=om, g=g, A_vec=af(tv))
-                    return (o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], charge_correlation_length(lattice, o["N_q"]))
+            def obs_fn(tv, st, u_v=float(u_val), af=A_fn):
+                o = ngsed_observables(lattice, st, U=u_v, omega=om, g=g, A_vec=af(tv))
+                xi_c = lattice.correlation_length(o["N_q"], lattice.q_idx_pi)
+                P_d_r = 0.5 * lattice.momentum_to_real_matrix(o["P_d_k"])[:, 0]
+                return o["N_q"], o["S_q"], 0.5 * o["P_d"], o["xi_d"], xi_c, P_d_r
 
             _, ts, tr = evolve_td_ngsed(
                 lattice,

@@ -44,7 +44,6 @@ from .observables import (
     mps_expect_mpo,
     mps_moments,
     mps_pair_correlations,
-    mps_spin_correlations,
 )
 from .sites import LocalSite
 from .tdvp import tdvp2_step
@@ -57,7 +56,7 @@ def solve_dmrg2(
     bond_dims: int | Sequence[int] | None = None,
     max_bond: int = 64,
     cutoffs: float | Sequence[float] = 1e-10,
-    mpo_cutoff: float = 1e-12,
+    mpo_cutoff: float = 1e-16,
     tol: float = 1e-10,
     max_sweeps: int = 12,
     min_sweeps: int = 0,
@@ -90,7 +89,7 @@ def solve_dmrg2(
     cutoffs : float or Sequence[float], optional
         SVD truncation cutoff passed to `quimb.tensor.DMRG2` (default `1e-10`).
     mpo_cutoff : float, optional
-        MPO SVD compression cutoff when compiling `op_or_mpo` (default `1e-12`).
+        Compression of the MPO, as in `build_mpo` (default `1e-16`).
     tol : float, optional
         Converged when the energy changes by less than this over two sweeps, one in each
         direction (default `1e-10`). Energies of consecutive sweeps are taken at opposite ends
@@ -106,6 +105,12 @@ def solve_dmrg2(
         Optional quadratic conservation penalties forwarded to `build_mpo`.
     site_order : Sequence[int] or None, optional
         Optional site permutation forwarded to `build_mpo`.
+    local_eig_tol : float or None, optional
+        Relative tolerance of the Lanczos solver in each two-site problem (default `tol`, but at
+        least `1e-10`). These solves take most of the time. A much looser tolerance spoils the
+        particle number that `penalty_terms` fix.
+    local_eig_ncv : int, optional
+        Dimension of its Krylov space (default `16`).
     threads : int or None, optional
         BLAS and OpenMP threads during the sweeps (default `1`). The many small contractions
         of a sweep make extra threads spin: an 80-site chain took 5.6 times longer with 8 threads
@@ -180,12 +185,7 @@ def solve_dmrg2(
         cutoffs=cutoffs,
         p0=p0_use,
     )
-    loc_tol = (
-        float(local_eig_tol)
-        if local_eig_tol is not None
-        else min(max(float(tol) * 1e-1, 1e-10), 1e-7)
-    )
-    dmrg.opts["local_eig_tol"] = loc_tol
+    dmrg.opts["local_eig_tol"] = max(float(tol), 1e-10) if local_eig_tol is None else float(local_eig_tol)
     dmrg.opts["local_eig_ncv"] = int(local_eig_ncv)
     dmrg.opts["default_sweep_sequence"] = "RL"
 
@@ -234,7 +234,7 @@ class QuimbMPSConfig:
     cutoff : float
         SVD truncation cutoff inside DMRG2.
     mpo_cutoff : float
-        SVD compression cutoff for the compiled effective Hamiltonian MPO.
+        Compression of the MPO of the effective Hamiltonian, as in `build_mpo`.
     max_sweeps : int
         Maximum DMRG2 sweeps per ground-state solve.
     dmrg_tol : float
@@ -245,6 +245,10 @@ class QuimbMPSConfig:
     max_number_var : float
         Upper bound asserted on $\mathrm{Var}(\hat N_\downarrow) + \mathrm{Var}(\hat N_\uparrow)$
         after every ground-state solve.
+    local_eig_tol : float or None
+        Relative tolerance of the two-site eigenproblems, as in `solve_dmrg2`.
+    local_eig_ncv : int
+        Dimension of their Krylov space.
     tdvp_krylov_m : int
         Krylov subspace dimension for 2-site TDVP local matrix exponentials.
     tdvp_cutoff : float
@@ -264,7 +268,7 @@ class QuimbMPSConfig:
     max_bond: int = 128
     bond_dims: tuple[int, ...] | None = None
     cutoff: float = 1e-10
-    mpo_cutoff: float = 1e-12
+    mpo_cutoff: float = 1e-16
     max_sweeps: int = 12
     dmrg_tol: float = 1e-10
     penalty: float = 20.0
@@ -459,10 +463,6 @@ class QuimbMPSBackend:
     ) -> PairCorrelations:
         """Compute bare $s$-wave `P_s_ij` and singlet-bond `P_bond` correlation matrices."""
         return mps_pair_correlations(state, site_order=self._site_order, bonds=bonds)
-
-    def spin_correlations(self, state: Any) -> Array:
-        r"""Compute exact vector spin–spin correlation matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$."""
-        return mps_spin_correlations(state, site_order=self._site_order)
 
 
 __all__ = [

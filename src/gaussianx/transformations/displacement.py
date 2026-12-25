@@ -160,7 +160,7 @@ class WeylLangFirsov(Unitary):
         H_m^{\mathrm{eff}} = E_{\mathrm{const}} + h_n^T n + \frac{1}{2} n^T V_{nn} n,
         $$
 
-        which is exact for both `ExactKet` NGSED and Gaussian matter.
+        which is exact for any state of the matter.
         """
         N_b = self.W_x.shape[0]
         x, p = jnp.split(Delta_R, 2)

@@ -54,7 +54,7 @@ def test_nonzero_ground_momentum_and_real_E_row():
     state, moments = backend.solve_ground(H)
     np.testing.assert_allclose(moments.energy, -8.40724437390322, atol=1e-12, rtol=0)
     assert state.degenerate and state.sector.multiplicity == 4
-    np.testing.assert_allclose(backend.lowest_levels(H, init_state=state), spectrum[:2], atol=1e-12, rtol=0)
+    np.testing.assert_allclose(backend.lowest_levels(H), spectrum[:2], atol=1e-12, rtol=0)
     assert " s=" in state.sector.name and " p=" not in state.sector.name
     star = lattice.q_grid[list(state.sector.star)] / (2 * np.pi / 3)
     assert {tuple(k) for k in star.round(12).tolist()} == {(-1, 0), (0, -1), (0, 1), (1, 0)}
@@ -69,6 +69,15 @@ def test_nonzero_ground_momentum_and_real_E_row():
     np.testing.assert_allclose(_spectrum(backend, row, H), _spectrum(backend, other, H), atol=1e-12)
 
 
+def test_a_start_with_another_momentum_does_not_hide_the_ground_state():
+    r"""The half-filled ring of 8 sites has momentum $\pi$ for $U > 0$ and 0 for $U < 0$, with $E(-U) = E(U) - 4U$."""
+    lattice, backend, U = PeriodicLattice.chain(8), QuSpinEDBackend(8, 4, 4), 6.0
+    repulsive, attractive = (replace(_hubbard(lattice), U=sign * U) for sign in (1.0, -1.0))
+    state, moments = backend.solve_ground(repulsive)
+    _, found = backend.solve_ground(attractive, init_state=state)
+    np.testing.assert_allclose(found.energy, moments.energy - 4 * U, atol=1e-10, rtol=0)
+
+
 def test_lowest_levels_include_the_triplet_above_a_singlet():
     """The singlet criterion applies to the ground state alone."""
     lattice = PeriodicLattice.chain(4)
@@ -79,7 +88,7 @@ def test_lowest_levels_include_the_triplet_above_a_singlet():
     state, _ = backend.solve_ground(H)
     assert all(e.sector.spin_parity == 0 for e in state.energies)
     full = QuSpinEDBackend(lattice.n_sites, *counts)
-    levels = backend.lowest_levels(H, init_state=state)
+    levels = backend.lowest_levels(H)
     np.testing.assert_allclose(levels, full.lowest_levels(H), atol=1e-12, rtol=0)
     # With four electrons the only odd total spin is S = 1.
     triplet = min(_spectrum(backend, s, H)[0] for s in sectors if s.spin_parity == 1)
@@ -192,9 +201,8 @@ def test_canonical_couplings_and_partial_translations():
 
 def test_roundoff_in_dressed_couplings_preserves_translations():
     lattice = PeriodicLattice.chain(4)
-    V = -1e3 * jnp.eye(4)
-    params = dict(t_dirs=0.8, V_nn=V.at[0, 0].add(1e-11), h_n=jnp.zeros(4), E_const=0.0)
-    H = EffectiveHubbardHamiltonian.from_ngsed_params(lattice, params, U=0.0)
+    H = EffectiveHubbardHamiltonian.from_hopping(0.8 * lattice.hopping_matrix())
+    H = replace(H, V_nn=(-1e3 * jnp.eye(4)).at[0, 0].add(1e-11))
     sectors = plan(H, lattice=lattice, n_particles=(1, 1))
     assert {k for s in sectors for k in s.star} == set(range(4))
     assert sectors[0].max_coupling_change > 1e-12

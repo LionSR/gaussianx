@@ -360,9 +360,10 @@ def _exact_spin_solver(operators: dict[str, fock.FockOperator]) -> SpinSolver:
     """Exact ground state of a sum of the `operators`, and their averages."""
 
     def solver(coefficients: dict[str, float], spin: Array | None = None) -> SolveResult:
+        del spin  # a start of another symmetry could hide the ground state
         with jax.enable_x64():
             H = sum(op * coefficients[name] for name, op in operators.items() if name in coefficients)
-            energy, psi = fock.ground_state(H, v0=spin)
+            energy, psi = fock.ground_state(H)
             aux = {name: fock.expect(op, psi) for name, op in operators.items()}
             return SolveResult(psi, 0.0, 0, True, energy, aux).to_host()
 

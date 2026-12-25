@@ -8,6 +8,7 @@ import pytest
 
 from gaussianx.lattice import (
     Lattice,
+    PeriodicLattice,
     dispersion_cubic,
     power_law_coupling,
     rectangular_hopping,
@@ -303,6 +304,46 @@ def test_hubbard_energy_and_flux_derivative_on_a_ring():
     angles = (k - np.asarray(A)[:, None]) * np.arange(1, 3)
     assert_allclose(values, 4 / n - 2 * np.cos(angles) @ t, atol=2e-15)
     assert_allclose(slopes, -2 * np.sin(angles) @ (np.arange(1, 3) * t), atol=2e-15)
+
+
+@pytest.mark.parametrize(
+    "name, shape",
+    [("dimer", ()), ("chain", (4,)), ("square", (2, 2)), ("tilted_8", ()), ("tilted_10", ()), ("square", (4, 4))],
+)
+def test_plane_waves_diagonalize_the_hopping_of_a_cluster(name, shape):
+    """The energies are -2 (cos q_x + cos q_y), and -cos q on a dimer, which has a single bond."""
+    cluster = getattr(PeriodicLattice, name)(*shape)
+    waves = np.asarray(cluster.F_qr)
+    energies = -np.cos(cluster.q_grid).sum(axis=1) * (1.0 if cluster.is_dimer else 2.0)
+    assert_allclose(waves @ waves.conj().T, np.eye(cluster.n_sites), atol=1e-14)
+    assert_allclose(waves @ cluster.hopping_matrix() @ waves.conj().T, np.diag(energies), atol=1e-13)
+
+
+def test_momenta_of_the_tilted_cluster_with_eight_sites():
+    cluster = PeriodicLattice.tilted_8()
+    quarter_turns = {tuple(q) for q in np.round(cluster.q_grid / (np.pi / 2)).astype(int).tolist()}
+    assert quarter_turns == {(0, 0), (2, 2), (2, 0), (0, 2), (1, 1), (-1, -1), (1, -1), (-1, 1)}
+    equivalent = cluster.q_grid + 2.0 * np.pi * np.array([1.0, -2.0])
+    assert [cluster.momentum_index(q) for q in equivalent] == list(range(8))
+
+
+def test_correlation_length_of_a_lorentzian_peak():
+    """The length follows from the peak at Q and its neighbors on the momentum grid, also across the zone boundary."""
+    cluster = PeriodicLattice.square(6, 4)
+    peak = cluster.q_idx_pi
+    distance = 2.0 * np.pi / 6
+    neighbors = [cluster.momentum_index(cluster.q_grid[peak] + step) for step in ([distance, 0.0], [-distance, 0.0])]
+    structure = np.zeros(cluster.n_sites)
+    structure[peak], structure[neighbors] = 3.0, 3.0 / (1.0 + (1.7 * distance) ** 2)
+    assert_allclose(cluster.correlation_length(jnp.asarray(structure), peak), 1.7, rtol=1e-13)
+    assert cluster.correlation_length(jnp.ones(cluster.n_sites), peak) == 0.0
+
+
+def test_rectangular_hopping_with_one_open_direction():
+    H = rectangular_hopping((4, 5), pbc=(False, True))
+    open_chain = -2.0 * np.cos(np.pi * np.arange(1, 5) / 5)
+    ring = -2.0 * np.cos(2.0 * np.pi * np.arange(5) / 5)
+    assert_allclose(np.linalg.eigvalsh(H), np.sort(np.add.outer(open_chain, ring).ravel()), atol=1e-12)
 
 
 def test_power_law_coupling():

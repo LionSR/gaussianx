@@ -473,26 +473,7 @@ class Lattice:
 
     @cached_property
     def _bipartition(self) -> np.ndarray | None:
-        neighbors = [[] for _ in range(self.n_sites)]
-        for i, j in zip(self.sources, self.targets, strict=True):
-            neighbors[i].append(j)
-            neighbors[j].append(i)
-        signs = np.zeros(self.n_sites)
-        for root in range(self.n_sites):
-            if signs[root]:
-                continue
-            signs[root] = 1.0
-            stack = [root]
-            while stack:
-                i = stack.pop()
-                for j in neighbors[i]:
-                    if signs[j] == signs[i]:
-                        return None
-                    if not signs[j]:
-                        signs[j] = -signs[i]
-                        stack.append(j)
-        signs.setflags(write=False)
-        return signs
+        return bipartition(self.n_sites, self.sources, self.targets)
 
     @property
     def is_bipartite(self) -> bool:
@@ -596,7 +577,6 @@ class PeriodicLattice:
     pos_neighbors: np.ndarray  # (N, n_pos) neighbor for +x (, +y, ...)
     neg_neighbors: np.ndarray  # (N, n_pos) neighbor for -x (, -y, ...)
     F_qr: Array  # (N, N) unitary DFT matrix F[q, j] = exp(-i q · r_j) / sqrt(N)
-    one_minus_cos_qd: Array  # (n_dirs, N) real 1 - cos(q · d)
     is_dimer: bool = False  # True for single-bond 2-site dimer (1 undirected bond)
 
     @classmethod
@@ -867,7 +847,7 @@ class PeriodicLattice:
                 raise RuntimeError(f"Reciprocal grid not inversion symmetric for q={q_grid[i]}.")
             q_neg_idx[i] = j
 
-        # Smallest nonzero |q| shell (for Ornstein-Zernike correlation length)
+        # Smallest nonzero |q| shell
         nonzero = [i for i in range(N) if i != q_idx_zero]
         if nonzero:
             min_norm = min(float(norms[i]) for i in nonzero)
@@ -880,10 +860,6 @@ class PeriodicLattice:
         F_np = np.exp(-1j * phases) / math.sqrt(N)
         if float(np.max(np.abs(F_np @ F_np.conj().T - np.eye(N)))) > 1e-11:
             raise RuntimeError(f"Fourier matrix is not unitary for lattice {name}.")
-
-        # 1 - cos(q · d) for every directed bond vector d
-        qd = bond_dirs.astype(np.float64) @ q_grid.T  # (n_dirs, N)
-        one_minus_cos = 1.0 - np.cos(qd)
 
         return cls(
             name=name,
@@ -901,7 +877,6 @@ class PeriodicLattice:
             pos_neighbors=pos_neighbors,
             neg_neighbors=neg_neighbors,
             F_qr=jnp.asarray(F_np, dtype=complex),
-            one_minus_cos_qd=jnp.asarray(one_minus_cos, dtype=float),
             is_dimer=is_dimer,
         )
 
@@ -1070,6 +1045,45 @@ class PeriodicLattice:
         """Enforce exact inversion symmetry $f_q = f_{-q}$ along axis 0."""
         idx = jnp.asarray(self.q_neg_idx, dtype=jnp.int32)
         return 0.5 * (arr_q + arr_q[idx])
+
+    def correlation_length(self, S_q: Array, center: int) -> Array:
+        r"""Ornstein–Zernike length $\sqrt{S_Q / \bar S - 1}\, / |\delta q|$ of a structure factor that peaks at $Q$.
+
+        `center` is the index of $Q$ in `q_grid`, and $\bar S$ the mean of `S_q` over the grid
+        points nearest to $Q$, at the distance $|\delta q|$. The length is zero without a peak.
+        """
+        steps = self.q_grid[list(self.smallest_q_indices)]
+        nearest = np.array([self.momentum_index(self.q_grid[center] + step) for step in steps])
+        ratio = S_q[center] / jnp.maximum(jnp.mean(S_q[nearest]), 1e-14)
+        return jnp.sqrt(jnp.maximum(ratio - 1.0, 0.0)) / float(np.linalg.norm(steps[0]))
+
+
+def bipartition(n_sites: int, sources: np.ndarray, targets: np.ndarray) -> np.ndarray | None:
+    r"""Signs $\pm 1$ of the sites that alternate along every bond, or `None` if the bonds contain an odd cycle.
+
+    Bond `k` joins the sites `sources[k]` and `targets[k]`. The first site of each connected
+    component has sign $+1$. The array is read-only.
+    """
+    neighbors = [[] for _ in range(n_sites)]
+    for i, j in zip(sources, targets, strict=True):
+        neighbors[i].append(j)
+        neighbors[j].append(i)
+    signs = np.zeros(n_sites)
+    for root in range(n_sites):
+        if signs[root]:
+            continue
+        signs[root] = 1.0
+        stack = [root]
+        while stack:
+            i = stack.pop()
+            for j in neighbors[i]:
+                if signs[j] == signs[i]:
+                    return None
+                if not signs[j]:
+                    signs[j] = -signs[i]
+                    stack.append(j)
+    signs.setflags(write=False)
+    return signs
 
 
 def site_values(lattice: Lattice | PeriodicLattice, values: Coupling) -> Array:
@@ -1621,6 +1635,7 @@ __all__ = [
     "chain_decay_ratio",
     "Lattice",
     "PeriodicLattice",
+    "bipartition",
     "circulant_matrix",
     "coupling_matrix",
     "dispersion_cubic",

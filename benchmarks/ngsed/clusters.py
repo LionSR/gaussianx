@@ -1,7 +1,7 @@
 """Periodic clusters selectable by name, and the NGSED functions with QuSpin as matter solver.
 
-`run_ngsed_ground`, `ngsed_observables`, `ngsed_excitation_gap`, `dressed_pair_correlations` and
-`evolve_td_ngsed` are those of `gaussianx.models.ngsed` with the backend filled in, which needs `gaussianx[quspin]`.
+`run_ngsed_ground`, `ngsed_observables`, `ngsed_excitation_gap` and `evolve_td_ngsed` are those of
+`gaussianx.models.ngsed` with the backend filled in, which needs `gaussianx[quspin]`.
 """
 
 from functools import lru_cache, partial
@@ -51,7 +51,5 @@ def _with_backend(function):
 
 
 ngsed_observables = _with_backend(ngsed.ngsed_observables)
-dressed_pair_correlations = _with_backend(ngsed.dressed_pair_correlations)
-realspace_dwave_correlator = _with_backend(ngsed.realspace_dwave_correlator)
 evolve_td_ngsed = _with_backend(ngsed.evolve_td_ngsed)
 ngsed_excitation_gap = _with_backend(ngsed.ngsed_excitation_gap)

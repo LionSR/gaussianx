@@ -1,11 +1,8 @@
-r"""Spin-factorized exact matter sector (`ExactKet`) for NGSED.
+r"""Exact states of spinful fermions with fixed populations of both spins.
 
-Implements `ExactKet`: spin-factorized `(D_dn, D_up)` exact fermionic sector with
-matrix-free Hubbard–Holstein Hamiltonian action (including Cartesian `WeylLangFirsov`
-density-dependent Peierls phases), two-pass $\mathcal{O}(D)$-memory Krylov `expm`
-real-time steps via `geometry.krylov`, and exact moving-frame
-gauge-connection dynamics (1910.01792, 2101.03495, and the moving-phonon closed-orbit
-bond phase).
+`SpinSectorSpace` holds the configurations of a sector and its hopping tables, and applies extended Hubbard
+Hamiltonians without storing them, including hopping phases that depend on the densities. `ExactKet` stores the
+amplitudes as a matrix `(D_dn, D_up)` with one row for each configuration of the down electrons.
 """
 
 from dataclasses import dataclass, field
@@ -18,8 +15,6 @@ from jax import Array
 
 from .._state import VariationalState
 from ..gaussian.fock_slater import relabel_fock_sign
-from ..geometry.krylov import krylov_expm_multiply
-from ..transformations.displacement import WeylLangFirsov
 
 
 def spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
@@ -363,70 +358,3 @@ class ExactKet(VariationalState):
         r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""
         psi_n = self.psi / jnp.linalg.norm(self.psi)
         return psi_n @ psi_n.conj().T
-
-    def krylov_step(self, matvec, dt: float | Array, *, m: int = 20) -> "ExactKet":
-        r"""Two-pass $\mathcal{O}(D)$-memory Krylov time step $\exp(-i\, dt\, H)|\psi\rangle$ via `geometry.krylov`."""
-        shape = self.psi.shape
-
-        def mv_flat(v: Array) -> Array:
-            return matvec(v.reshape(shape)).ravel()
-
-        v_next = krylov_expm_multiply(mv_flat, self.psi.ravel(), dt, m=m)
-        return ExactKet(v_next.reshape(shape), self.space).retract()
-
-
-def ngsed_effective_matvec(
-    space: SpinSectorSpace,
-    Delta_R: Array,
-    Gamma_b: Array,
-    weyl: WeylLangFirsov,
-    t_bare: Array,
-    K_x: Array,
-    K_p: Array,
-    B_x: Array,
-    *,
-    U: float | Array = 0.0,
-    B_p: Array | None = None,
-    dW_x: Array | None = None,
-    dW_p: Array | None = None,
-):
-    r"""Build exact phonon-contracted NGSED matter Hamiltonian matvec (including moving connection).
-
-    For the Hamiltonian
-
-    $$
-    H = \sum_{i,j,\sigma} t_{ij} c_{i\sigma}^\dagger c_{j\sigma}
-      + U \sum_i n_{i\downarrow} n_{i\uparrow}
-      + \frac{1}{4}\bigl(x^T K_x x + p^T K_p p\bigr)
-      + x^T B_x n + p^T B_p n
-    $$
-
-    in the moving frame $U(t) = \exp\!\bigl(i (p^T W_x - x^T W_p) n\bigr)$:
-
-    - Hopping acquires phonon Weyl dressing `weyl.hopping_dressing(Delta_R, Gamma_b)`
-      and exact density-dependent Peierls phase `weyl.symplectic_area()`.
-    - Phonon diagonal terms partially contract via `weyl.partial_contract_boson(...)`
-      into `(E_const, h_n, V_nn)`.
-    - Moving-frame gauge connection adds
-      $-i U^\dagger \dot{U} = (p^T \dot{W}_x - x^T \dot{W}_p) n + n^T (W_x^T \dot{W}_p - W_p^T \dot{W}_x) n$,
-      shifting `h_n` by $p^T \dot{W}_x - x^T \dot{W}_p$ and `V_nn` by
-      $2\mathrm{sym}(W_x^T \dot{W}_p - W_p^T \dot{W}_x)$.
-    """
-    E_const, h_n, V_nn = weyl.partial_contract_boson(Delta_R, Gamma_b, K_x, K_p, B_x, B_p=B_p)
-    if dW_x is not None and dW_p is not None:
-        x, p = jnp.split(Delta_R, 2)
-        h_n = h_n + p @ dW_x - x @ dW_p
-        A_conn = weyl.gauge_connection_energy_shift(dW_x, dW_p)
-        V_nn = V_nn + (A_conn + A_conn.T)
-
-    dress = weyl.hopping_dressing(Delta_R, Gamma_b)
-    t_eff = t_bare * dress
-    omega = weyl.symplectic_area()
-    return space.hubbard_holstein_matvec(
-        t_eff,
-        U=U,
-        h_n=h_n,
-        V_nn=V_nn,
-        peierls_omega=omega,
-        const_shift=E_const,
-    )

@@ -479,29 +479,25 @@ def solve_spin_chain_u1_sector(
     max_steps: int = 2000,
     tol: float = 1e-10,
     seed: int = 42,
-    v0: Array | None = None,
     return_residual: bool = False,
 ) -> tuple[float, Array] | tuple[float, Array, float]:
     r"""Exact ground state `(E0, psi0)` of Eq. (16) in the fixed-$N_\uparrow$ sector.
 
     Dispatches to dense `jnp.linalg.eigh` for sector dimension $D \le$ `dense_threshold`
     and to the matrix-free `gaussianx.geometry.krylov.eigsh` (about `max_steps` products at most,
-    started from `v0` or a seeded random vector) for larger sectors, e.g.
+    started from a seeded random vector) for larger sectors, e.g.
     $N_e = 20$, $N_\uparrow = 10$ with $D = 184{,}756$. With `return_residual=True`
     the eigen-residual $\|H\psi_0 - E_0\psi_0\|_2$ is appended. Raises `RuntimeError` if the
-    products do not suffice for a residual of `tol * max(1, |E0|)`. `psi0` and `v0` are in the
+    products do not suffice for a residual of `tol * max(1, |E0|)`. `psi0` is in the
     basis of `gaussianx.fock.SpinFock(2 * n_cells, n_up)`.
     """
     n_cells, n_up = int(n_cells), int(n_up)
     delta_sign = 1 if delta_sign >= 0 else -1
     n_e = 2 * n_cells
-    dim = math.comb(n_e, n_up)
-    if v0 is None:
-        v0 = jax.random.normal(jax.random.PRNGKey(seed), (dim,), dtype=jnp.float64)
     weights = jnp.asarray(_chiral_bond_weights(_chiral_bonds(n_cells, delta_sign)[2], xi, J0))
     apply = Partial(partial(_apply_chiral_exchange, n_cells=n_cells, n_up=n_up, delta_sign=delta_sign), weights)
     H = fock.FockOperator(fock.SpinFock(n_e, n_up), apply, dtype=weights.dtype)
-    e0, psi = fock.ground_state(H, v0=v0, max_steps=max_steps, tol=tol, dense_threshold=dense_threshold)
+    e0, psi = fock.ground_state(H, max_steps=max_steps, tol=tol, seed=seed, dense_threshold=dense_threshold)
     energy = float(e0) - 0.5 * float(mu) * (2 * n_up - n_e)
     if return_residual:
         return energy, psi, float(jnp.linalg.norm(apply(psi) - e0 * psi))
@@ -573,9 +569,8 @@ def spin_chain_phase_diagram(
     r"""Compute the exact $(\xi, \mu)$ ground-state magnetization phase diagram for Eq. (16).
 
     Uses $[H, \sum_i \sigma_i^z] = 0$: solves $E_0(N_\uparrow; \xi)$ once per
-    $(\xi, N_\uparrow)$ for $N_\uparrow \in \{N, \dots, 2N\}$, warm-starting each
-    $\xi$ from the previous eigenvector, and obtains the whole $\mu \ge 0$ axis from
-    $\arg\min_{N_\uparrow} [E_0(N_\uparrow; \xi) - \mu(N_\uparrow - N)]$.
+    $(\xi, N_\uparrow)$ for $N_\uparrow \in \{N, \dots, 2N\}$, and obtains the whole
+    $\mu \ge 0$ axis from $\arg\min_{N_\uparrow} [E_0(N_\uparrow; \xi) - \mu(N_\uparrow - N)]$.
     """
     N = int(n_cells)
     xis = np.asarray(xi_grid, dtype=np.float64)
@@ -584,11 +579,9 @@ def spin_chain_phase_diagram(
     sec_e = np.zeros((len(xis), len(n_ups)), dtype=np.float64)
     residuals = np.zeros_like(sec_e)
     for j_k, k in enumerate(n_ups):
-        psi = None
         for i_xi, xi_val in enumerate(xis):
-            sec_e[i_xi, j_k], psi, residuals[i_xi, j_k] = solve_spin_chain_u1_sector(
-                N, k, xi_val, J0=J0, delta_sign=delta_sign, max_steps=max_steps, tol=tol,
-                seed=42 + int(k), v0=psi, return_residual=True,
+            sec_e[i_xi, j_k], _, residuals[i_xi, j_k] = solve_spin_chain_u1_sector(
+                N, k, xi_val, J0=J0, delta_sign=delta_sign, max_steps=max_steps, tol=tol, return_residual=True
             )
 
     # E(mu, xi, k) = E_0(xi, k) - mu (k - N); magnetization per spin (2k - N_e) / N_e

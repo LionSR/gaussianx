@@ -590,7 +590,7 @@ class _FSMBuilder:
         terms = [(k, 1.0, op_k) for k, op_k in active]
         self.add_all_pairs(2.0 * lam, terms, terms)
 
-    def assemble(self, *, cutoff: float = 1e-12, max_bond: int | None = None) -> Any:
+    def assemble(self, *, cutoff: float = 1e-16, max_bond: int | None = None) -> Any:
         """Return the MPO, compressed unless `cutoff` is zero and `max_bond` is not given."""
         N = self.N
         dtype = np.complex128 if self.use_complex else np.float64
@@ -728,7 +728,7 @@ def build_effective_hubbard_mpo(
     n_dn: int | None = None,
     n_up: int | None = None,
     penalty: float = 0.0,
-    mpo_cutoff: float = 1e-12,
+    mpo_cutoff: float = 1e-16,
     max_bond: int | None = None,
     hopping_only: bool = False,
 ) -> Any:
@@ -955,7 +955,7 @@ def build_mpo(
     sites: Sequence[LocalSite],
     *,
     site_order: Sequence[int] | None = None,
-    mpo_cutoff: float = 1e-12,
+    mpo_cutoff: float = 1e-16,
     max_bond: int | None = None,
     penalty_terms: Sequence[tuple[Any, ...]] | None = None,
 ) -> Any:
@@ -984,8 +984,10 @@ def build_mpo(
     site_order : Sequence[int] or None, optional
         Permutation mapping MPS chain position `p` to physical site `site_order[p]`.
     mpo_cutoff : float, optional
-        SVD compression cutoff passed to `H_mpo.compress` (default `1e-12`; pass `0.0`
-        to disable compression).
+        Compression of the MPO: the squares of the dropped singular values add up to at most this
+        fraction of the total (default `1e-16`; `0.0` disables compression). Strong terms such as a
+        number penalty raise the total and can hide weak long-range couplings: with a penalty of 20,
+        the value `1e-12` changed the energy of a 12-site Holstein chain by $10^{-7} t$.
     max_bond : int or None, optional
         Optional maximum MPO bond dimension during compression.
     penalty_terms : Sequence of `(op_name, target, strength)` or `(op_name, target, strength, site_indices)`, optional

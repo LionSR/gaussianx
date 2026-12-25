@@ -485,7 +485,7 @@ def mps_moments(
     *,
     site_order: Sequence[int] | None = None,
     H_eff: EffectiveHubbardHamiltonian | None = None,
-    mpo_cutoff: float = 1e-12,
+    mpo_cutoff: float = 1e-16,
 ) -> MatterMoments:
     r"""Compute exact spinful-fermion `MatterMoments` with `mps_fermion_correlations`."""
     order = normalize_site_order(mps.L, site_order)
@@ -604,7 +604,7 @@ def mps_density_density_time_derivative(
     H_eff: EffectiveHubbardHamiltonian,
     *,
     site_order: Sequence[int] | None = None,
-    mpo_cutoff: float = 1e-12,
+    mpo_cutoff: float = 1e-16,
     apply_max_bond: int = 256,
 ) -> Array:
     r"""Compute the real `(N, N)` matrix $2\,\mathrm{Im}\,\langle\psi | n_i n_j | T_{\mathrm{eff}} \psi\rangle$ from transition environments."""
@@ -615,9 +615,7 @@ def mps_density_density_time_derivative(
     T_mpo = build_effective_hubbard_mpo(
         H_eff, site_order=order, mpo_cutoff=mpo_cutoff, hopping_only=True
     )
-    phi = T_mpo.apply(
-        mps_n, compress=True, cutoff=min(mpo_cutoff, 1e-13), max_bond=apply_max_bond
-    )
+    phi = T_mpo.apply(mps_n, compress=True, cutoff=1e-13, max_bond=apply_max_bond)
 
     (n,) = _site_ops(SpinfulFermionSite(), "n_tot")
     T = MPSTransfer.from_mps(mps_n, ket=phi)
