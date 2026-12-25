@@ -15,9 +15,8 @@ from typing import Any, Protocol, runtime_checkable
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
 
-from .tangent import eigh, qr_orthonormalize, symmetric_function
+from .tangent import eigh, expm, qr_orthonormalize, symmetric_function
 
 
 def wirtinger_to_euc(x: Array, g: Array) -> Array:

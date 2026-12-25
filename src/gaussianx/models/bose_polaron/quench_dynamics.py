@@ -35,6 +35,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ... import dynamics, fock, solvers
+from ...geometry import expm
 from ...quadrature import QuadratureGrid
 
 
@@ -191,7 +192,7 @@ def coherent_quench(
             [jnp.zeros((1, 2 * n + 2), f.dtype)],
         ]
     )
-    propagator = jax.scipy.linalg.expm(generator * (t_max / n_steps))
+    propagator = expm(generator * (t_max / n_steps))
     phase, number, drift = _coherent_path(propagator, H_q, H_p, f, n_steps)
     return QuenchTrajectory(
         times=jnp.linspace(0.0, t_max, n_steps + 1, dtype=f.dtype),

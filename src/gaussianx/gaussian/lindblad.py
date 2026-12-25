@@ -27,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..geometry import eigh
+from ..geometry import eigh, expm
 
 # Doublings of a channel. 2^60 repetitions reach the steady state for any rate above rounding.
 _DOUBLINGS = 60
@@ -246,7 +246,7 @@ def linear_channel(
     # The upper-right block of exp([[G, M], [0, -G†]] t) is Y exp(-G† t) (Van Loan, 1978).
     joint = jnp.block([[G, M], [jnp.zeros_like(G), -G.conj().mT]])
     dt = jnp.asarray(t)[..., None, None] / 2**_SUBSTEPS
-    full = jax.scipy.linalg.expm(joint * dt)
+    full = expm(joint * dt)
     X = full[..., : 2 * n, : 2 * n]
     channel = GaussianChannel(X, full[..., : 2 * n, 2 * n :] @ X.conj().mT)
     return jax.lax.scan(lambda c, _: (c.then(c), None), channel, None, length=_SUBSTEPS)[0]

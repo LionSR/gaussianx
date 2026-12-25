@@ -31,10 +31,10 @@ import math
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
 import numpy as np
 
 from .. import dynamics, fock
+from ..geometry import expm
 from ..lattice import power_law_coupling
 from ..operator.coupled import SpinBosonSystem
 from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
@@ -394,7 +394,7 @@ def holstein_primakoff_dynamics(
 ) -> HolsteinPrimakoffResult:
     r"""Solve exact linear Holstein–Primakoff dynamics from $|\uparrow, 0\rangle^{\otimes N}$ (`SM Sec. VI.C`).
 
-    Uses $B(t) = e^{A t}$ via `jax.scipy.linalg.expm` and evaluates
+    Uses $B(t) = e^{A t}$ via `geometry.expm` and evaluates
     $\langle\sigma_z^i(t)\rangle = 1 - 2\langle s_i^\dagger s_i\rangle(t)$,
     local $\langle a_i^\dagger a_i\rangle(t)$, collective $\langle b_k^\dagger b_k\rangle(t)$,
     and the maximum real part of $\mathrm{spec}(A)$ diagnosing parametric instability.

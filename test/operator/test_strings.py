@@ -209,7 +209,7 @@ def test_transfer_across_a_half_filled_site():
 
 
 def test_pairing_fixed_number_fast_path():
-    """Verify _pairing(..., fixed_number=True) fast path is exact on normal & paired states under JIT."""
+    """`pairing(..., fixed_number=True)` is zero only if every state conserves the particle number."""
     rng = np.random.default_rng(202607)
     Q = np.linalg.qr(rng.normal(size=(N, N)))[0]
     C = (Q * np.linspace(0.1, 0.85, N)) @ Q.T
@@ -226,8 +226,10 @@ def test_pairing_fixed_number_fast_path():
     G_paired = _rotated(0.35)
     assert float(jnp.max(jnp.abs(G_paired[:N, N:]))) > 1e-2
     assert_allclose(jit_pair(G_paired), _pairing(G_paired), atol=1e-14)
-    G_mix_batch = jnp.stack([G_paired, G_paired.conj()])
+    G_mix_batch = jnp.stack([G_paired, G_norm])
     assert_allclose(jit_pair(G_mix_batch), _pairing(G_mix_batch), atol=1e-14)
+    assert_allclose(jax.vmap(jit_pair)(G_mix_batch), _pairing(G_mix_batch), atol=1e-14)
+    assert jnp.isnan(jit_pair(G_norm.at[:N, N:].set(jnp.nan))).any()
 
 
 _TABLES = {

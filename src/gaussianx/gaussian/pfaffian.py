@@ -31,6 +31,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array, lax
 
+from .._jit import any_entry
 from ..geometry.tangent import eigh
 from ._batch import keep, replace_flagged
 
@@ -495,7 +496,8 @@ def _extrapolate(M: Array, scale: Array, contract, degree: int, skew: bool) -> A
 
     def add(total, node):
         needed, weight, z = node
-        return lax.cond(needed, lambda: jax.tree.map(jnp.add, total, term(weight, z)), lambda: total), None
+        # The weights of the nodes that an entry does not need are zero.
+        return lax.cond(any_entry(needed), lambda: jax.tree.map(jnp.add, total, term(weight, z)), lambda: total), None
 
     zero = jax.tree.map(jnp.zeros_like, jax.eval_shape(term, weight[0], z[0]))
     return lax.scan(add, zero, (jnp.arange(most) < jnp.max(k), weight, z))[0]

@@ -260,8 +260,11 @@ def test_fermion_twist_with_batch_axes():
     for rows in (None, fermion_twist.mode_majorana_rows(2, (0, 1))):
         batch = fermion_twist.fermion_twisted_expect(states[:, None], angles, rows)
         single = [[fermion_twist.fermion_twisted_expect(Gm, a, rows) for a in angles] for Gm in states]
+        mapped = jax.vmap(lambda Gm: fermion_twist.fermion_twisted_expect(Gm, angles, rows))(states)
         np.testing.assert_allclose(batch, single, atol=1e-13)
+        np.testing.assert_allclose(mapped, single, atol=1e-13)
         assert fermion_twist.fermion_twisted_expect(states[:0, None], angles, rows).shape == (0, 3)
+    assert jnp.isnan(fermion_twist.fermion_twisted_expect(paired.at[0, 1].set(jnp.nan), angles[1]))
 
 
 def test_fermion_twist_derivatives_at_zero_angle():

@@ -17,11 +17,14 @@ Conventions match `NOTATION.md` and `2004.01015`:
 
 from dataclasses import dataclass
 from functools import partial
+import math
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.flatten_util import ravel_pytree
+
+from .._jit import any_entry, every_entry
 
 
 def real_chart(state):
@@ -59,7 +62,6 @@ def safe_svd(A: Array, epsilon: float = DEFAULT_SVD_EPS) -> tuple[Array, Array, 
     singular values by replacing $1/(s_j - s_i)$ and $1/s_i$ with safe reciprocals.
 
     For a nonfinite decomposition retry the same input with QR iteration.
-    Pass any leading batch axes directly so this test runs once per batch.
     In particular, equal singular values in Slater overlaps can defeat
     divide-and-conquer iteration even for a nonsingular matrix.
     """
@@ -68,11 +70,12 @@ def safe_svd(A: Array, epsilon: float = DEFAULT_SVD_EPS) -> tuple[Array, Array, 
     finite = jnp.isfinite(s).all() & jnp.isfinite(u).all() & jnp.isfinite(vh).all()
 
     def retry(x):
-        return jax.lax.linalg.svd(
+        again = jax.lax.linalg.svd(
             x, full_matrices=False, algorithm=jax.lax.linalg.SvdAlgorithm.QR
         )
+        return jax.tree.map(lambda new, old: jnp.where(finite, old, new), again, factors)
 
-    return jax.lax.cond(finite, lambda _: factors, retry, A)
+    return jax.lax.cond(every_entry(finite), lambda _: factors, retry, A)
 
 
 def svd_tangent(
@@ -158,7 +161,7 @@ def _eigh_repeated(A: Array) -> tuple[Array, Array]:
     """`jnp.linalg.eigh`, repeated in reversed order and with a shift for matrices that come back as NaN."""
     e, U = jnp.linalg.eigh(A)
     failed = jnp.isnan(e).any(axis=-1)
-    return jax.lax.cond(jnp.any(failed), _decompose_again, _keep, A, failed, e, U)
+    return jax.lax.cond(any_entry(failed), _decompose_again, _keep, A, failed, e, U)
 
 
 @_eigh_repeated.defjvp
@@ -182,7 +185,6 @@ def eigh(A: Array) -> tuple[Array, Array]:
     - In single precision, a few matrices of more than 32 rows with groups of nearly equal levels
       fail, for example up to 8 in a million hopping matrices of a 12×12 lattice whose site energies
       are close to a checkerboard. They are decomposed again in reversed order and with a shift.
-      Under `jax.vmap` this second decomposition always runs.
 
     V100, P100 and A100 cards behave alike. Every other matrix is passed on unchanged, and
     derivatives are those of `jnp.linalg.eigh`. Use this function in single precision, and wherever
@@ -195,6 +197,58 @@ def eigh(A: Array) -> tuple[Array, Array]:
     zero = jnp.all(jnp.abs(A) < jnp.finfo(A.dtype).tiny, axis=(-2, -1), keepdims=True)
     values, vectors = solve(jnp.where(zero, A + jnp.eye(A.shape[-1], dtype=A.dtype), A))
     return values - jax.lax.stop_gradient(jnp.where(zero[..., 0], values, 0)), vectors
+
+
+# Orders of the diagonal Padé approximants of the exponential, with the 1-norms up to which they and their
+# derivatives are exact to rounding in double precision (Al-Mohy and Higham, SIAM J. Matrix Anal. Appl.
+# 30, 1639, 2009).
+_PADE_NORMS = {3: 1.08e-2, 5: 2.00e-1, 7: 7.83e-1, 9: 1.78, 13: 4.74}
+_dot = partial(jnp.matmul, precision="highest")
+
+
+def _pade_parts(A: Array, order: int) -> tuple[Array, Array]:
+    r"""Even and odd part of the polynomial $q$ in the Padé approximant $q(-A)^{-1} q(A)$ of $e^A$."""
+    b = [float(math.perm(2 * order - k, order) // math.factorial(k)) for k in range(order + 1)]
+    powers = [jnp.eye(A.shape[-1], dtype=A.dtype), _dot(A, A)]
+    n_powers = 4 if order == 13 else order // 2 + 1  # the rest is a multiple of the last power
+    while len(powers) < n_powers:
+        powers.append(_dot(powers[-1], powers[1]))
+
+    def polynomial(b):
+        value = sum(c * P for c, P in zip(b, powers))
+        if len(b) > n_powers:
+            value = value + _dot(powers[-1], sum(c * P for c, P in zip(b[n_powers:], powers[1:])))
+        return value
+
+    return polynomial(b[::2]), _dot(A, polynomial(b[1::2]))
+
+
+@jax.jit
+def expm(A: Array) -> Array:
+    r"""Matrix exponential of a batch `(..., n, n)`, from a Padé approximant with scaling and squaring.
+
+    For a single matrix, `jax.scipy.linalg.expm` chooses one of five approximants and the number of
+    squarings by the norm. For a batch, and under `jax.vmap`, it evaluates all five and squares
+    sixteen times. Here the largest norm decides for the whole batch, while each matrix is scaled by
+    its own norm. As in JAX, a matrix that needs more than sixteen squarings, of 1-norm above
+    $3.1 \times 10^5$, gives NaN.
+    """
+    A = jnp.asarray(A, jnp.result_type(A, 1.0))
+    norm = jax.lax.stop_gradient(jnp.max(jnp.sum(jnp.abs(A), axis=-2), axis=-1, initial=0))
+    *bounds, largest = _PADE_NORMS.values()
+    squarings = jnp.ceil(jnp.log2(jnp.maximum(norm / largest, 1)))[..., None, None]
+    even, odd = jax.lax.switch(
+        sum(any_entry(norm > bound) for bound in bounds),
+        [partial(_pade_parts, order=order) for order in _PADE_NORMS],
+        A / jnp.exp2(squarings),
+    )
+
+    def square(X, i):
+        needed = i < squarings
+        return jax.lax.cond(any_entry(needed), lambda: jnp.where(needed, _dot(X, X), X), lambda: X), None
+
+    X = jax.lax.scan(square, jnp.linalg.solve(even - odd, even + odd), jnp.arange(16))[0]
+    return jnp.where(squarings <= 16, X, jnp.nan)
 
 
 def _eigh_fast(A: Array) -> tuple[Array, Array]:

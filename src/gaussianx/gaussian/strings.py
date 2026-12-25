@@ -33,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from .._jit import every_entry
 from . import fermions, wick
 
 type _End = tuple[tuple[complex, complex], bool]  # Majorana pair, and whether at j
@@ -117,9 +118,8 @@ def pairing(Gamma_f: Array, *, fixed_number: bool = False) -> Array:
     N = Gamma_f.shape[-1] // 2
     if fixed_number:
         anom = Gamma_f[..., :N, N:]
-        is_zero = jax.lax.stop_gradient(jnp.max(jnp.abs(anom)) <= 1.0e-14)
         return jax.lax.cond(
-            is_zero,
+            every_entry(jnp.abs(anom) <= 1.0e-14),
             lambda G: jnp.zeros((*G.shape[:-2], N, N), G.dtype),
             lambda G: (lambda u: u + u.mT)(
                 _upper(G, ((_ANNIHILATE, True), (_ANNIHILATE, False)))

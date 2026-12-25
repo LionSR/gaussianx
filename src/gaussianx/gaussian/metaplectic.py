@@ -28,10 +28,10 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm, solve_triangular
+from jax.scipy.linalg import solve_triangular
 
 from ..geometry.manifolds import symplectic_inverse
-from ..geometry.tangent import eigh
+from ..geometry.tangent import eigh, expm
 from . import _batch, bosons, fermions, overlap, pfaffian
 
 # ---------------------------------------------------------------------------
@@ -687,8 +687,7 @@ def metaplectic_from_generator(
     A_aug = A_aug.at[0, 1 : n2 + 1].set(d_l)
     A_aug = A_aug.at[1 : n2 + 1, 1 : n2 + 1].set(K)
     A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * bosons.apply_sigma(d_l, axis=-1))
-    # Choose number of squarings k so ||(t / 2^k) K||_F <= 0.25 (strictly on identity sheet
-    # and well inside Padé accuracy radius of jax.scipy.linalg.expm).
+    # Choose the number of squarings k so that ||(t / 2^k) K||_F <= 0.25, strictly on the identity sheet.
     if n_steps is not None:
         k = max(1, int(math.ceil(math.log2(max(1, int(n_steps))))))
     elif isinstance(t_arr, jax.core.Tracer) or isinstance(K, jax.core.Tracer):
@@ -777,17 +776,11 @@ def fermion_cocycle_factor(M1: Array, M2: Array) -> Array:
 
 
 def _deterministic_so_stack(n2: int, start: int, stop: int, dtype) -> Array:
-    r"""Build a `(stop - start, n2, n2)` batch of deterministic $\mathrm{SO}(2N)$ frame candidates via `vmap`."""
-    k = jnp.arange(n2, dtype=dtype)
-    idxs = jnp.arange(start, stop, dtype=dtype)
-
-    def _one(idx: Array) -> Array:
-        freq = 0.37 * idx + 0.13
-        M_raw = jnp.sin(freq * (k[:, None] + 1.0) + 0.71 * (k[None, :] + 1.0) * idx)
-        A = 0.35 * (M_raw - M_raw.T) / float(n2)
-        return expm(A)
-
-    return jax.vmap(_one)(idxs)
+    r"""Build a `(stop - start, n2, n2)` batch of deterministic $\mathrm{SO}(2N)$ frame candidates."""
+    k = jnp.arange(1, n2 + 1, dtype=dtype)
+    idx = jnp.arange(start, stop, dtype=dtype)[:, None, None]
+    M_raw = jnp.sin((0.37 * idx + 0.13) * k[:, None] + 0.71 * idx * k)
+    return expm(0.35 / n2 * (M_raw - M_raw.mT))
 
 
 def _min_det_c(matrices: tuple[Array, ...]) -> Array:

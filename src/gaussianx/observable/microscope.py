@@ -15,6 +15,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from .._jit import every_entry
 from ..gaussian import pfaffian, transition
 from ..lattice import PeriodicLattice
 
@@ -472,7 +473,7 @@ def _transition_charge_pairs(P, c, i, j, doublon):
     P = jnp.asarray(P, dtype=jnp.result_type(P, 1.))
     limit = jnp.finfo(P.dtype).eps**(-1/6)
     return jax.lax.cond(
-        jnp.max(jnp.abs(P)) <= limit,
+        every_entry(jnp.abs(P) <= limit),
         lambda p: _charge_pairs(p, c, i, j, doublon),
         lambda p: _charge_pairs(p, c, i, j, doublon, factorized=True),
         P,
@@ -973,8 +974,8 @@ class SpinProductPolynomials(NamedTuple):
         """
         rho = jnp.asarray(rho, dtype=jnp.result_type(rho, 1.))
         return jax.lax.cond(
-            jnp.max(jnp.abs(rho)) <= 4,  # larger entries cancel to a power of up to six
-            lambda r: self._bounded_wick(r),
+            every_entry(jnp.abs(rho) <= 4),  # larger entries cancel to a power of up to six
+            self._bounded_wick,
             lambda r: sum(b._factorized(r) for b in self.blocks),
             rho,
         )

@@ -11,6 +11,8 @@ from jax import Array, lax
 from jax.ad_checkpoint import checkpoint_name
 import jax.numpy as jnp
 
+from .._jit import any_entry
+
 
 def _leaves(args: Sequence[Any], ndims: Sequence[Any]) -> tuple[list[Array], list[int], Any]:
     """Array leaves of `args` with their ranks in `ndims`, and the tree that holds them."""
@@ -67,14 +69,17 @@ def replace_flagged(
     `fn` takes the same entries of all arguments along one leading axis, and returns the arrays of
     `values` for them. `ndims` gives the ranks without batch axes as in `run_batched`; arguments that
     have none are passed as they are. The flagged entries are gathered into groups of equal size, and
-    groups without any are skipped, so that the cost follows their number. Under `jax.vmap` every entry
-    is recomputed.
+    groups without any are skipped, so that the cost follows their number. Prefer batch axes of the
+    arguments to `jax.vmap`: a group runs for all mapped entries if one of them needs it.
     """
     batch, size = flagged.shape, flagged.size
     if size == 0:
         return values
     if not batch:
-        return lax.cond(flagged, lambda: fn(*args), lambda: values)
+        def recompute_entry():
+            return jax.tree.map(lambda new, old: jnp.where(flagged, new, old), fn(*args), values)
+
+        return lax.cond(any_entry(flagged), recompute_entry, lambda: values)
     # Large groups suit a GPU, where a batch costs little more than one entry and each step of a loop
     # has a fixed cost. For 8 to 40 particles, these numbers were the best compromise between a few
     # flagged entries and a fully flagged batch.
@@ -105,7 +110,7 @@ def replace_flagged(
                 return fn(*tree.unflatten(here))
 
             empty = jax.tree.map(jnp.zeros_like, jax.eval_shape(evaluate))
-            return lax.cond(first < size, evaluate, lambda: empty)
+            return lax.cond(any_entry(first < size), evaluate, lambda: empty)
 
         new = lax.map(one_group, (index[::group], gathered))
 
@@ -117,4 +122,4 @@ def replace_flagged(
 
         return jax.tree.map(put, values, new)
 
-    return lax.cond(jnp.any(flagged), recompute, lambda: values)
+    return lax.cond(any_entry(flagged), recompute, lambda: values)

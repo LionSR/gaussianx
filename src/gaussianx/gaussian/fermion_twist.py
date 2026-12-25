@@ -17,6 +17,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from .._jit import every_entry
 from .bosons import blocked_indices
 from .fermions import majorana_covariance
 from .pfaffian import (
@@ -46,7 +47,7 @@ def _is_block_offdiag(A: Array) -> Array:
         return jnp.max(jnp.abs(x), initial=initial)
 
     diagonal = jnp.maximum(largest(A[..., :m, :m], 0), largest(A[..., m:, m:], 0))
-    return jax.lax.stop_gradient(diagonal <= 1.0e-14 * largest(A[..., :m, m:], 1))
+    return every_entry(diagonal <= 1.0e-14 * largest(A[..., :m, m:], 1))
 
 
 def _factorize(A: Array) -> Factors:
