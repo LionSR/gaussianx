@@ -10,7 +10,7 @@
   & pre {
     margin: 0;
     padding: 0.72rem 0.9rem;
-    font-size: 0.85rem;
+    font-size: var(--sl-text-sm);
     line-height: 1.5;
     border: none;
     border-radius: 0;
@@ -41,7 +41,7 @@
 .jp-error,
 .jp-RawCell {
   font-family: var(--sl-font-mono);
-  font-size: 0.83rem;
+  font-size: var(--sl-text-xs);
   line-height: 1.45;
   padding: 0.45rem 0.9rem;
   border: none;

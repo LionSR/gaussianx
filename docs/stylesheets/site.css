@@ -12,12 +12,14 @@
   --sl-nav-gap: 0.75rem;
   --sl-content-width: 57rem;
   --sl-sidebar-width: 17.5rem;
-  --sl-text-body: 1.125rem;
-  /* Sizes 14, 18, 24 and 36 on a line of 28; small text takes three quarters of a line. */
+  --sl-text-body: 1rem;
+  /* Sizes 14, 18, 24 and 36 on a line of 28, and 16 on a phone. Small text takes three quarters of a line. */
   --sl-text-h1: clamp(1.75rem, 3.5vw, 2.25rem);
   --sl-text-h2: 1.5rem;
   --sl-text-h3: 1.125rem;
   --sl-text-h4: 1.125rem;
+  /* Monospaced letters are wide, so code is smaller than the text around it, at any size. */
+  --sl-text-code-sm: 0.875em;
   --line: 1.75rem;
   --line-small: 1.3125rem;
   --measure: 40rem; /* About 75 characters. */
@@ -29,6 +31,21 @@
   --border: 1px solid var(--sl-color-hairline-light);
   --tint: color-mix(in srgb, var(--blue) 8%, transparent);
   --radius: 0.3rem;
+}
+@media (min-width: 50rem) {
+  :root {
+    --sl-text-body: 1.125rem;
+  }
+}
+
+/* The larger a title, the tighter its lines and letters. Mathematics keeps its own spacing. */
+h1 {
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.katex {
+  letter-spacing: 0;
 }
 
 sl-sidebar-pane [aria-current="page"] {
@@ -67,11 +84,15 @@ sl-sidebar-pane ul ul .large {
   & :is(.fig-pair, .doc-figure:not(.narrow), .doc-gallery) {
     inline-size: 100cqi;
   }
-  & :is(figcaption, .fig-pair p:not(:has(img))) {
-    max-inline-size: var(--measure);
+  /* In ch, so a line of small text holds as many characters as a line of the body. */
+  & :is(p:not(:has(img)), figcaption, blockquote, :is(ul, ol):not([class]) > li:not([class])) {
+    max-inline-size: min(65ch, var(--measure));
   }
 }
 .sl-markdown-content {
+  font-size: var(--sl-text-body);
+  line-height: calc(28 / 18);
+
   & [hidden] {
     display: none;
   }
@@ -96,13 +117,30 @@ sl-sidebar-pane ul ul .large {
     line-height: var(--line-small);
   }
   & :is(h2, h3, h4) {
+    line-height: 1.33;
+    text-wrap: balance;
+  }
+  & h2 {
+    font-size: var(--sl-text-h2);
     line-height: var(--line);
+    letter-spacing: -0.01em;
   }
   & h4 {
     font-weight: 500;
   }
+  & :where(p, li, dd, blockquote, figcaption) {
+    text-wrap: pretty;
+  }
+  /* A heading belongs to what follows it. */
+  & :where(h2, h3, h4) + :is(p, ul, ol, dl) {
+    margin-block-start: 0.5rem;
+  }
+  & :not(h2, h3, script) + :is(h3, h4) {
+    margin-block-start: var(--line);
+  }
   /* A page's script comes before its first heading. */
-  & :not(script) + h2 {
+  & :not(script) + h2,
+  & section:has(> h2:first-child) {
     margin-block-start: calc(2 * var(--line));
   }
   & :where(table) {
@@ -122,7 +160,6 @@ sl-sidebar-pane ul ul .large {
   & td code {
     padding: 0;
     background: none;
-    font-size: 0.75rem;
     overflow-wrap: break-word;
   }
   & details {
@@ -137,7 +174,8 @@ sl-sidebar-pane ul ul .large {
   }
   & summary h2 {
     display: inline;
-    font-size: 1.05rem;
+    font-size: var(--sl-text-h3);
+    letter-spacing: 0;
   }
   & :where(summary:hover) {
     color: var(--blue);
@@ -147,6 +185,14 @@ sl-sidebar-pane ul ul .large {
   }
   & .katex-display > .katex {
     text-align: start;
+  }
+  /* A long equation has to fit the column. */
+  & .katex-display {
+    font-size: 1rem;
+  }
+  /* Links between API pages are already small. */
+  & .pyd-provenance code {
+    font-size: inherit;
   }
   /* API signatures supply their own padding for hanging indents. */
   & :where(pre:not(.pyd-signature)) {
