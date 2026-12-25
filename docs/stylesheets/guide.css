@@ -20,7 +20,6 @@
     align-items: center;
     padding-block: 1rem;
     gap: 1rem;
-    border-block-start: var(--border);
   }
   & figcaption {
     text-align: center;

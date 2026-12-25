@@ -86,7 +86,6 @@
 /* Both panes share label, chart and caption rows even when their labels wrap. */
 .fig-pair {
   container-type: inline-size;
-  border-block-start: var(--border);
   font-size: var(--sl-text-sm);
   & :where(p) {
     margin-block: 0.5rem;

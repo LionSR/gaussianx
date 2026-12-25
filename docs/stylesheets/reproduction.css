@@ -2,8 +2,7 @@
 .bench-filters,
 .queue-tools,
 .queue-form {
-  border-block: var(--border);
-  padding-block: 1rem;
+  padding-block: 0.5rem;
 }
 .bench-filters .fields {
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -20,8 +19,7 @@
 }
 .bench-records li {
   margin: 0;
-  padding-block: 0.5rem;
-  border-top: var(--border);
+  padding-block: 0.625rem;
 }
 .bench-record > div {
   flex: 1 1 9rem;
