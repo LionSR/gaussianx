@@ -296,7 +296,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
         # 12.5% on L=8 (4+3), 20% on L=10 (4+4); 25% on L=8 (3+3), 20%/30% on L=10 (4+3)
         sectors = [((4, 3), (5, 4)), ((3, 3), (4, 4))]
 
-    # Store V_pbc (one unrestricted PBC solve per point; no translation-invariant NGSMPS* solve is run),
+    # Store V_pbc (unrestricted PBC solves; no translation-invariant NGSMPS* solve is run),
     # V_obc (unrestricted OBC), plus PS flags
     V_pbc = np.full((2, len(rgs), len(lams)), np.nan)
     V_obc = np.full((2, len(rgs), len(lams)), np.nan)
@@ -317,12 +317,9 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
             prev_mo = None
             for il, lam in enumerate(lams):
                 g0 = math.sqrt(float(lam) * om)
-                # PBC (restricted/ring)
+                # PBC (ring): the lowest of the library's seeds. At strong coupling it breaks the translations.
                 B_p = extended_1d_coupling(L_pbc, g0, int(rg), pbc=True)
-                sol_p = solve_ngsmps_realspace_ground(
-                    t_pbc, U, jnp.asarray(B_p), om, be_p,
-                    tol=1e-6, init_W_x=jnp.asarray(0.05 * B_p / om), multi_start=False
-                )
+                sol_p = solve_ngsmps_realspace_ground(t_pbc, U, jnp.asarray(B_p), om, be_p, tol=1e-6)
                 log_pbc[idop, ir, il] = sol_p
                 res_p = sol_p.value
                 Vp = localized_polaron_V(np.asarray(res_p.weyl.W_x), B_p, om, pbc_1d=True)
@@ -1147,7 +1144,7 @@ def plot_fig1(data: dict, out_pdf: Path, *, webp: Path | None = None) -> None:
         ]
 
         for idop in range(2):
-            # Top row: (a), (c) the single unrestricted PBC solve vs experimental band |V_nn/t| ~ 1.
+            # Top row: (a), (c) the unrestricted PBC solves vs experimental band |V_nn/t| ~ 1.
             # No translation-invariant (NGSMPS*) solve is run; the same V_pbc array is redrawn in the bottom row.
             ax_t = axes[0, idop]
             ax_t.axhspan(0.95, 1.05, color="#cbd5e1", alpha=0.6, lw=0)
