@@ -44,7 +44,14 @@ def solves(x):
     return jax.lax.cond(x[0] > 0, jnp.sum, lambda v: jnp.sum(v**2), solved) / jnp.where(x[1] > 0, x[1], 3.0)
 
 
-@pytest.mark.parametrize("f", [determinant, loop, network, solves, lambda x: jnp.ones(2)])
+def elimination(x):
+    """A unitary that counts as a constant, although the derivatives of its factorization are not finite."""
+    columns = jnp.concatenate((jnp.eye(4)[:, :2], jnp.outer(x, jnp.eye(4)[1])[:, :2]), axis=1)
+    Q = jnp.linalg.qr(jax.lax.stop_gradient(columns), mode="complete")[0]
+    return jnp.sin(Q.T @ columns)
+
+
+@pytest.mark.parametrize("f", [determinant, loop, network, solves, elimination, lambda x: jnp.ones(2)])
 def test_forward_laplacian_agrees_with_nested_derivatives(f):
     with jax.enable_x64():
         x, weights = jnp.asarray(X), jnp.asarray(WEIGHTS)
