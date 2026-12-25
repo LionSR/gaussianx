@@ -14,7 +14,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 from jax.typing import ArrayLike
 
-from ..geometry.tangent import symmetric_function
+from ..geometry.tangent import expm, symmetric_function
 
 
 def harmonic_modes(
@@ -432,7 +432,7 @@ def symplectic_geodesic_retract(
       eigendecomposition or matrix exponential overhead.
     - For general multi-mode bosons ($N_b > 1$), projects $\dot\Gamma_b$ onto $\mathfrak{sp}(2 N_b, \mathbb{R})$
       via $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$, forms $S(\alpha) = \exp(\alpha K)$ with
-      `jax.scipy.linalg.expm`, applies $S \Gamma_b S^{\mathsf{T}}$, and runs one Cholesky–Newton
+      `geometry.expm`, applies $S \Gamma_b S^{\mathsf{T}}$, and runs one Cholesky–Newton
       symplectic purity polish $\frac{1}{2}(\Gamma - \sigma \Gamma^{-1} \sigma)$.
     """
     G = 0.5 * (Gamma_b + Gamma_b.mT)
@@ -488,7 +488,7 @@ def symplectic_geodesic_retract(
     A = 0.5 * (dG_sig_G + dG_sig_G.mT)
     K = 0.5 * apply_sigma(A, axis=-1)
     a_mat = step_arr[..., None, None] if step_arr.ndim > 0 else step_arr
-    S = jax.scipy.linalg.expm(a_mat * K)
+    S = expm(a_mat * K)
     G_new = S @ G @ S.mT
     G_new = 0.5 * (G_new + G_new.mT)
     L = jnp.linalg.cholesky(G_new)

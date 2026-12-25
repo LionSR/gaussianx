@@ -72,7 +72,7 @@ def test_forced_oscillator_and_free_drive():
         out.c[:, 0], 1j * phase - 0.5 * jnp.abs(alpha) ** 2, atol=1e-13, rtol=0
     )
     assert_allclose(out.u[:, 1, 0], -1j * f * t, atol=1e-13)
-    assert_allclose(out.c[:, 1], -1j * e * t - 0.5 * (f * t) ** 2, atol=1e-13, rtol=0)
+    assert_allclose(out.c[:, 1], -1j * e * t - 0.5 * (f * t) ** 2, rtol=1e-14)
 
 
 def test_metaplectic_gauge_and_grid():

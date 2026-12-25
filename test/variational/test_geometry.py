@@ -13,6 +13,7 @@ from gaussianx.geometry import (
     TangentGeometry,
     berry_phase_rhs,
     eigh,
+    expm,
     kahler_defect,
     masked_symplectic_solve,
     project_flow,
@@ -98,6 +99,29 @@ def test_eigh_repeats_matrices_that_fail(monkeypatch):
     for f in (cube, jax.vmap(cube)):
         for x, y in zip(derivatives(f), expected, strict=True):
             np.testing.assert_allclose(x, y, atol=1e-5 * np.abs(y).max())
+
+
+def test_exponentials_of_a_batch():
+    """Matrices of any norm agree with their eigendecomposition, alone and in a common batch."""
+    rng = np.random.default_rng(5)
+    norms = np.array([0, 0.01, 0.2, 0.7, 1.7, 4, 10.6, 300])[:, None, None]
+    with jax.enable_x64():
+        H, E, W = (x + 1j * y for x, y in rng.normal(size=(3, 2, len(norms), 4, 4)))
+        H = H + H.conj().mT
+        H = H * norms / np.linalg.norm(H, 1, axis=(1, 2), keepdims=True)
+        energies, vectors = np.linalg.eigh(H)
+        exact = (vectors * np.exp(-1j * energies)[:, None]) @ vectors.conj().mT
+        X = jnp.asarray(-1j * H)
+        error = np.finfo(float).eps * (20 + 4 * norms)
+        for result in (expm(X), jax.vmap(expm)(X), jnp.stack([expm(x) for x in X])):
+            np.testing.assert_array_less(np.abs(result - exact), np.broadcast_to(error, exact.shape))
+
+        # The upper-right block of exp([[X, E], [0, X]]) is the derivative of exp(X) in the direction E.
+        block = expm(jnp.block([[X, E], [jnp.zeros_like(X), X]]))[:, :4, 4:]
+        np.testing.assert_allclose(jax.jvp(expm, (X,), (jnp.asarray(E),))[1], block, atol=1e-12)
+        cotangent = jax.vjp(expm, X)[1](jnp.asarray(W))[0]
+        np.testing.assert_allclose(jnp.sum(cotangent * E), jnp.sum(W * block), rtol=1e-12)
+        assert jnp.isnan(expm(1e6 * jnp.eye(2))).all()
 
 
 def test_non_kahler_signs_example6_constraints_and_berry():

@@ -30,6 +30,7 @@ from .projection import conserve_projector, project_flow
 from .tangent import (
     TangentGeometry,
     eigh,
+    expm,
     kahler_defect,
     lowest_projector,
     masked_symmetric_solve,
@@ -53,6 +54,7 @@ __all__ = [
     "cayley_unitary",
     "conserve_projector",
     "eigh",
+    "expm",
     "forward_laplacian",
     "kahler_defect",
     "krylov",

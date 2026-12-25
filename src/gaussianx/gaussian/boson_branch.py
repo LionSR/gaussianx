@@ -6,9 +6,9 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array, lax
-from jax.scipy.linalg import expm
 
 from .. import dynamics
+from ..geometry.tangent import expm
 from . import metaplectic, overlap
 
 
@@ -44,23 +44,6 @@ def _generator(H, t):
     return G, e, A, B
 
 
-def _affine_expm(X):
-    # JAX 0.12.1 floors the log2 scale; Padé errors near twice the
-    # threshold can swamp a small vacuum phase after many rotations.
-    # Use a common ceil scale so the batch can share the squaring loop.
-    bound = 4.0 if X.dtype == jnp.float64 else 2.0
-    norm = jnp.max(jnp.linalg.norm(X, ord=1, axis=(-2, -1)))
-    k = lax.stop_gradient(jnp.ceil(jnp.log2(jnp.maximum(1.0, norm / bound))))
-    E = expm(X / jnp.exp2(k), max_squarings=0)
-
-    def square(i, M):
-        return lax.cond(i < k, lambda Y: Y @ Y, lambda Y: Y, M)
-
-    # Static bound for reverse AD. Fail closed beyond the scale budget.
-    result = lax.fori_loop(0, 16, square, E)
-    return jnp.where(k <= 16, result, jnp.nan)
-
-
 def _squeeze(C, D):
     # Time reversal (real coefficients): C^T=C, D^dagger=-D.
     Z = -jnp.linalg.solve(C, D)
@@ -74,7 +57,7 @@ def _lift(G, times):
     K = G[..., 1:-1, 1:-1]
     norm = jnp.max(jnp.linalg.norm(K, ord=1, axis=(-2, -1)))
     k = jnp.ceil(jnp.log2(jnp.maximum(1.0, 2 * norm * jnp.max(jnp.abs(times)))))
-    M = expm((times / jnp.exp2(k))[..., None, None] * K, max_squarings=0)
+    M = expm((times / jnp.exp2(k))[..., None, None] * K)
     C, _ = metaplectic._cd_complex_blocks(M)
     angle = overlap.continuous_logdet((C + C.mT) / 2).imag
     eye = jnp.eye(C.shape[-1], dtype=C.dtype)
@@ -170,7 +153,7 @@ def vacuum_branch(H, times: Array) -> BargmannBranch:
     t = jnp.asarray(times, G.dtype)
     if t.ndim != 1 or not t.size:
         raise ValueError("Expected a nonempty 1D time array")
-    E = _affine_expm(t.reshape((-1,) + (1,) * G.ndim) * G)
+    E = expm(t.reshape((-1,) + (1,) * G.ndim) * G)
     return _extract(data, t, E)
 
 
@@ -188,7 +171,7 @@ def vacuum_grid(H, dt: Array, count: int) -> BargmannBranch:
     dt = jnp.asarray(dt, G.dtype)
     if dt.ndim != 0 or count < 1:
         raise ValueError("Expected scalar dt and positive count")
-    S = _affine_expm(dt * G)
+    S = expm(dt * G)
     I = jnp.broadcast_to(jnp.eye(G.shape[-1], dtype=G.dtype), G.shape)
     _, E = dynamics.record_steps(
         lambda M, _: S @ M, I, jnp.zeros((count - 1, 1)), lambda M: M

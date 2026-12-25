@@ -30,10 +30,10 @@ from typing import Literal, NamedTuple
 import jax
 import jax.numpy as jnp
 from jax import Array, lax
-from jax.scipy.linalg import expm
 import numpy as np
 
 from ..gaussian import canonical, fock_slater, pfaffian
+from ..geometry import expm
 from .base import Unitary
 
 

@@ -46,7 +46,7 @@ from ..dynamics import record_path
 from ..fock import FermionFock
 from ..gaussian.fermion_twist import twisted_pair_products
 from ..gaussian.pfaffian import pf_small
-from ..geometry.tangent import tikhonov_solve
+from ..geometry.tangent import expm, tikhonov_solve
 
 PAIRS = np.triu_indices(4, 1)
 ROTATIONS = np.triu_indices(8, 1)
@@ -300,16 +300,16 @@ class PurifiedHubbard:
         """Move along tangent coordinates and restore purity and orthogonality."""
         gaussian, coupling, rotation = _split(self, v)
         X = _symmetric(_skew(gaussian, MODES, 16), self.lattice)
-        g = jax.scipy.linalg.expm(X)
+        g = expm(X)
         G = g @ self.covariance @ g.mT
         G = _symmetric(0.5 * (G - G.mT), self.lattice)
-        u = jax.scipy.linalg.expm(_skew(rotation, ROTATIONS, 8)) @ self.rotation
+        u = expm(_skew(rotation, ROTATIONS, 8)) @ self.rotation
         K = jnp.einsum("sk,kij->sij", rotation, _generators()[0])
         return PurifiedHubbard(
             1.5 * G + 0.5 * G @ G @ G,
             *_shift_couplings(self, coupling),
             1.5 * u - 0.5 * u @ u.mT @ u,
-            jax.scipy.linalg.expm(-1j * K) @ self.lift,
+            expm(-1j * K) @ self.lift,
             self.L,
         )
 

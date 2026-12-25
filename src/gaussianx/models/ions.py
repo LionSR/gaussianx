@@ -12,9 +12,9 @@ from typing import NamedTuple
 
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.linalg import expm
 
 from ..gaussian import bosons, fermions, strings
+from ..geometry import expm
 from ..transformations import LangFirsov, lang_firsov
 from ..vqs import BosonGaussian, FermionGaussian, NonGaussian, ProductGaussian
 

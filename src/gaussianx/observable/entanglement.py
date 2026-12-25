@@ -27,12 +27,12 @@ from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
-from jax.scipy.linalg import expm
 import numpy as np
 from jax import Array
 
 from ..gaussian import bosons, fermions
 from ..gaussian.fermion_overlap import slater_gram
+from ..geometry import expm
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet
 from ..vqs.slater import SpinSlater
 
@@ -1163,7 +1163,7 @@ def boson_gaussian_entanglement_trajectory(
     r"""Exact overflow-safe Gaussian subsystem entanglement trajectory under $\Gamma(t) = e^{t K} \Gamma_0 e^{t K^{\mathsf{T}}}$.
 
     Evaluates the symplectic propagator $M(t) = \exp(t K)$ vectorized over ``times`` via
-    ``jax.vmap`` and ``jax.scipy.linalg.expm`` (no time-stepping integrator), factors the
+    `jax.vmap` and `geometry.expm` (no time-stepping integrator), factors the
     initial covariance $\Gamma_0 = L_0 L_0^{\mathsf{T}}$ (supporting both pure and mixed
     Gaussian initial states such as $\varrho_{|n,n\rangle}$), and extracts
     $\ln \nu_k(t)$ directly from the SVD of $F_A(t) = P_A e^{t K} L_0$ so large-time
