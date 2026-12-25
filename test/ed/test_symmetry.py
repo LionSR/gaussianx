@@ -69,13 +69,16 @@ def test_nonzero_ground_momentum_and_real_E_row():
     np.testing.assert_allclose(_spectrum(backend, row, H), _spectrum(backend, other, H), atol=1e-12)
 
 
-def test_a_start_with_another_momentum_does_not_hide_the_ground_state():
-    r"""The half-filled ring of 8 sites has momentum $\pi$ for $U > 0$ and 0 for $U < 0$, with $E(-U) = E(U) - 4U$."""
-    lattice, backend, U = PeriodicLattice.chain(8), QuSpinEDBackend(8, 4, 4), 6.0
-    repulsive, attractive = (replace(_hubbard(lattice), U=sign * U) for sign in (1.0, -1.0))
-    state, moments = backend.solve_ground(repulsive)
-    _, found = backend.solve_ground(attractive, init_state=state)
-    np.testing.assert_allclose(found.energy, moments.energy - 4 * U, atol=1e-10, rtol=0)
+def test_a_start_with_another_symmetry_does_not_hide_the_ground_state():
+    """Under a quarter turn, the ground state of six electrons on 3 × 3 sites is even for U = -6 and odd for U = 6."""
+    lattice, counts = PeriodicLattice.square(3, 3), (3, 3)
+    attractive, repulsive = (replace(_hubbard(lattice), U=U) for U in (-6.0, 6.0))
+    backend = QuSpinEDBackend(9, *counts)
+    state, _ = backend.solve_ground(attractive)
+    _, found = backend.solve_ground(repulsive, init_state=state)
+    sectors = plan(repulsive, lattice=lattice, n_particles=counts)
+    _, resolved = QuSpinEDBackend(9, *counts, sectors=sectors).solve_ground(repulsive)
+    np.testing.assert_allclose(found.energy, resolved.energy, atol=1e-10, rtol=0)
 
 
 def test_lowest_levels_include_the_triplet_above_a_singlet():
