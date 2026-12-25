@@ -115,12 +115,10 @@ def exact(L, n, g):
     test = Effective.from_hopping(h, U=-float(g + 1))
     ops = ed.sector_operators(ed.sectors[0])
     e, y = ops.ground(H, tol=1.0e-13, config=ed.config)
-    op, params = ops.hamiltonian(H)
-    residual = float(np.linalg.norm(op.aslinearoperator(params) @ y - e * y))
+    residual = float(np.linalg.norm(ops.matrix(H) @ y - e * y))
     if not residual < 1.0e-8:
         raise ArithmeticError("Unresolved ground state.")
-    op, params = ops.hamiltonian(test)
-    v = op.aslinearoperator(params) @ y
+    v = ops.matrix(test) @ y
     variance = np.linalg.norm(v - np.vdot(y, v) * y) ** 2
     e0 = (e + float(H.const_shift)) / V
     d0 = e0 - (np.vdot(y, v).real + float(test.const_shift)) / V

@@ -489,8 +489,8 @@ def test_symmetry_sectors_reproduce_the_full_space():
         full = QuSpinEDBackend(N, n, n)
 
         def spectrum(backend, sector):
-            operator, coefficients = backend.sector_operators(sector).hamiltonian(H)
-            return np.repeat(np.linalg.eigvalsh(operator.toarray(coefficients)), sector.multiplicity)
+            matrix = backend.sector_operators(sector).matrix(H)
+            return np.repeat(np.linalg.eigvalsh(matrix.toarray()), sector.multiplicity)
 
         union = np.sort(np.concatenate([spectrum(by_sector, s) for s in sectors]))
         np.testing.assert_allclose(union, spectrum(full, full.sectors[0]), atol=1e-11)

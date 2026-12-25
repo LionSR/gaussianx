@@ -60,7 +60,7 @@ from ..results import SolveResult
 from ..transformations.displacement import WeylLangFirsov
 from ..vqs.exact_sector import SpinSectorSpace, annihilation_tables
 from ..vqs.gaussian import BosonGaussian
-from ..vqs.matter_backend import EffectiveHubbardHamiltonian, MatterBackend, MatterMoments
+from ..vqs.matter_backend import EffectiveHubbardHamiltonian, MatterBackend, MatterMoments, hubbard_couplings
 
 
 def peierls_test_field(lattice: PeriodicLattice) -> Array:
@@ -627,11 +627,11 @@ def evolve_td_ngsed(
     def rhs(carry, time):
         psi, phonons = carry
         model = model_at(time)
-        hops, _ = matrices.coefficients(model.effective(*_real_space(lattice, *phonons)))
+        hops, _ = matrices.coefficients(hubbard_couplings(model.effective(*_real_space(lattice, *phonons))))
         T_psi = matrices.hops.apply(hops, psi)
         dC = matrices.density_density_time_derivative(psi, T_psi)
         rates, H = _phonon_rates(lattice, model, phonons, matrices.moments(psi), dC)
-        _, diagonal = matrices.coefficients(H)  # the hopping is the same in the moving frame
+        _, diagonal = matrices.coefficients(hubbard_couplings(H))  # the hopping is the same in the moving frame
         H_psi = T_psi + diagonal * psi
         energy = jnp.real(jnp.vdot(psi, H_psi)) / jnp.real(jnp.vdot(psi, psi))
         return -1j * (H_psi - energy * psi), rates
