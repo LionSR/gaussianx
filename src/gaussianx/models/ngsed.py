@@ -487,7 +487,7 @@ def ngsed_excitation_gap(
     H = _periodic_model(lattice, U, omega, g, t, A_vec).effective(state.weyl, state.bosons)
     e0, e1 = backend.lowest_levels(H)
     excess = float(backend.expect_operator(state.matter_state, H)) - e0
-    if excess > 1e-8:
+    if excess > 1e-8 * max(1.0, abs(e0)):  # levels closer than 1e-9 of the energy count as degenerate in `backend`
         raise RuntimeError(f"`state` is not the ground state: its energy is {excess:.3e} above the lowest level.")
     return max(0.0, e1 - e0)
 
@@ -734,6 +734,7 @@ def ngsed_observables(
     - `P_d_k`: structure factor of the $d$-wave pairs of `observable.pairing.bond_form_factor` in two dimensions, with
       the value `P_d` at $q = 0$, the same value `P_d_bare` without the dressing by phonons, and the correlation length
       `xi_d` (all zero in other dimensions);
+    - `P_sstar`: the value at $q = 0$ for extended $s$-wave pairs, also zero in other dimensions;
     - `U_eff_q`: $U$ plus the interaction mediated by the phonons.
     """
     N, q0 = lattice.n_sites, lattice.q_idx_zero
@@ -748,11 +749,13 @@ def ngsed_observables(
     energy = H.expect_from_moments(moments)
     N_q, S_q, P_s_q = spectrum(moments.density_density), spectrum(moments.spin_spin), spectrum(dressed.P_s_ij)
     if lattice.dim == 2:
-        form = bond_form_factor(lattice)
-        P_d_k, bare_k = (spectrum(form @ pairs.P_bond @ form.T) for pairs in (dressed, bare))
+        d, s = bond_form_factor(lattice), bond_form_factor(lattice, "extended_s")
+        P_d_k, bare_k, P_sstar_k = (
+            spectrum(form @ pairs.P_bond @ form.T) for form, pairs in ((d, dressed), (d, bare), (s, dressed))
+        )
         xi_d = lattice.correlation_length(P_d_k, q0)
     else:
-        P_d_k = bare_k = jnp.zeros(N)
+        P_d_k = bare_k = P_sstar_k = jnp.zeros(N)
         xi_d = jnp.zeros(())
 
     def at_pi(values):
@@ -775,6 +778,7 @@ def ngsed_observables(
         "P_d": P_d_k[q0],
         "P_d_bare": bare_k[q0],
         "xi_d": xi_d,
+        "P_sstar": P_sstar_k[q0],
         "U_eff_q": U + spectrum(H.V_nn),
     }
 
