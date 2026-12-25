@@ -271,7 +271,7 @@ def test_boutin_bauer_siam_l4_vs_ed():
     """Growing from one to two branches reaches the exact energy and screening cloud of the L=4 SIAM."""
     with jax.enable_x64():
         L, U = 4, 2.0
-        t_mat, U_vec, _ = lcgs_impurity.siam_chain(L, U, u_over_gamma=U / 0.36)  # t' = 0.6
+        t_mat, U_vec = lcgs_impurity.siam_chain(L, U, u_over_gamma=U / 0.36)  # t' = 0.6
         H_siam = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
         E_ed, _, _, C_ed = _sector_spin_ed(t_mat, U_vec, None, k_dn=L // 2, k_up=L // 2)
 
@@ -749,7 +749,7 @@ def test_spin_flip_pair_lowers_the_siam_energy_below_uhf():
     """On a 6-site SIAM the spin-symmetric determinant is a saddle; one broken-spin determinant and its pair go below."""
     with jax.enable_x64():
         L_s, K_s = 6, 3
-        t_mat, U_vec, _ = lcgs_impurity.siam_chain(L_s, 2.0, u_over_gamma=6.0)
+        t_mat, U_vec = lcgs_impurity.siam_chain(L_s, 2.0, u_over_gamma=6.0)
         H_siam = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
 
         # R=1 spin-symmetric RHF seed
@@ -781,7 +781,7 @@ def test_spin_flip_pair_lowers_the_siam_energy_below_uhf():
 def test_greedy_growth_finds_a_second_determinant_on_a_long_chain():
     """The second determinant must gain more than the spin-flipped first one; a random one gains 1e-12 on 24 sites."""
     with jax.enable_x64():
-        t_mat, U_vec, _ = lcgs_impurity.siam_chain(24, U=1.0, u_over_gamma=5.0)
+        t_mat, U_vec = lcgs_impurity.siam_chain(24, U=1.0, u_over_gamma=5.0)
         H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
         first = minimize_gaussian_sum(H, lcgs_impurity.siam_seed(t_mat), tol=1e-9, lr=0.25).checked()
         grown = minimize_gaussian_sum(

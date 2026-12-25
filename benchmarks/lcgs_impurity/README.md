@@ -1,88 +1,108 @@
-# Quantum Impurity LCGS: Boutin–Bauer Optimization, Rényi-2 Entropy, and Two-Channel Kondo
+# Quantum impurities with sums of Slater determinants
 
-- **Target:** Boutin & Bauer (`arXiv:2105.01088`, PRR 3, 033188 (2021)) `GaussianSum[SpinSlater]` benchmarks for the Single-Impurity Anderson Model (SIAM) and symmetric Two-Channel Kondo (2CK) model.
-- **Key result:** Matches 6-site Fock ED to $2.98\times 10^{-7}$ (SIAM, $M = 12$) and $5.49\times 10^{-6}$ (2CK, $M = 16$), achieves $\delta_H^2 = 5.89\times 10^{-6}$ and $\Sigma(L-1) = 3.67\times 10^{-7}$ on $L = 16$ SIAM ($U/\Gamma = 5, M = 8$), and brackets the 2CK sign reversal of $K_U(r=3)$ between $g = 0.50$ and $0.70$ on the five-point grid at $2L = 16, 60, 100$ (the finer $2L = 32$ scan places it between $0.60$ and $0.75$ depending on $r$).
-- **Run the 26-point CPU suite, export CSVs, and plot** (~60 s from the repository root):
+- **Paper:** S. Boutin and B. Bauer, `arXiv:2105.01088`, Phys. Rev. Research **3**, 033188 (2021). The ground states of the single-impurity Anderson model (SIAM) and of the symmetric two-channel Kondo model (2CK) are approximated by sums of $M$ Slater determinants (`GaussianSum[SpinSlater]`).
+- **Key result:** On 6 sites the energies agree with exact diagonalization within $2.98\times 10^{-7}$ (SIAM, $M = 12$) and $5.49\times 10^{-6}$ (2CK, $M = 16$). On 16 sites of the SIAM with $U/\Gamma = 5$, eight determinants reach the variance $\delta_H^2 = 5.89\times 10^{-6}$ and $\Sigma(L-1) = 3.67\times 10^{-7}$. In the 2CK, $K_U(r=3)$ changes sign between $g = 0.50$ and $0.70$ for $2L = 16, 60, 100$. The finer grid for $2L = 32$ places the change between $0.60$ and $0.75$ at $r = 3$ and at all $r \geq 6$.
 
-```sh
-.venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite quick
-```
+## Files
 
-## Reproduction
-
-- **Amplitude-preconditioned Riemannian minimization (`minimize_gaussian_sum(..., strategy="boutin_bauer")`):** Alternates exact generalized eigenproblems $H c = E S c$ with parallel decoupled orthogonal updates preconditioned by $w_\mu = 1/\sqrt{|c_\mu|^2 + \epsilon^2}$, using monotone backtracking and staged rank growth.
-- **Subsystem Rényi-2 entanglement entropy (`observable.entanglement.gaussian_sum_renyi2_entropy`):** Evaluates the division-free two-copy fermionic SWAP determinant in nats directly on Gaussian branches without a $2^N$ Fock basis, staying exact across orthogonal branch pairs ($S_{\alpha\beta} = 0$).
-- **Spin-exchange operator and correlations (`operator.fermion_spin_exchange_word`, `observable.spin_spin_correlations`):** Performs one-pass $O(N^2)$-memory contractions verified against dense Fock ED to $< 10^{-13}$.
-- **Files:** [run_boutin_bauer.py](run_boutin_bauer.py) (`gaussianx.experiment` typed driver with `Config`/`Choice`/`Resources`/`cache_or_run`/`records`/`run_cli`, zero `argparse`), [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf) (2×2 figure via `gaussianx.plotting.style()` and `savefig()`), and tables [siam_convergence.csv](siam_convergence.csv), [siam_entropy.csv](siam_entropy.csv), [two_channel_kondo.csv](two_channel_kondo.csv), [ed_verification.csv](ed_verification.csv), and [hpc_summary.csv](hpc_summary.csv) covering the CPU suite and GPU large-bath runs ($L = 60, 100$ SIAM and $2L = 60, 100$ 2CK).
+- [reproduce_2105_01088.py](reproduce_2105_01088.py): Figs. 1–7 of the paper. The results are in `data_2105/`, and [figures_2105.py](figures_2105.py) draws them.
+- [run_boutin_bauer.py](run_boutin_bauer.py): the small systems of sections 1 to 3, their tables and [fig1_boutin_bauer_impurity.pdf](fig1_boutin_bauer_impurity.pdf). With `--cluster` it computes the larger systems of section 4 instead.
+- [impurity.py](impurity.py): what both scripts share, namely chains of minimizations, each of which starts from the state of the one before, and the correlations of the impurity spin.
 
 ```sh
-# Re-export CSVs and re-render fig1_boutin_bauer_impurity.pdf from cached runs (~1.5 s)
-.venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite plot
+# Calculations for this page (about 5 minutes), then its tables and figure
+.venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --workers 4
+.venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --stage collect
 
-# Large-bath HPC sweep (SIAM L=60, 100 up to M=16; 2CK 2L=60, 100 at M=24)
-.venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite hpc
-
-# Inspect cached content-addressed runs from the terminal
-.venv/bin/python -m gaussianx.experiment list --root benchmarks/lcgs_impurity/runs
+# Figs. 1-7 of the paper on 32 to 80 sites (about 9 minutes); `--cluster` selects the larger sizes
+.venv/bin/python benchmarks/lcgs_impurity/reproduce_2105_01088.py --workers 4
+.venv/bin/python benchmarks/lcgs_impurity/reproduce_2105_01088.py --stage collect
 ```
 
-## 1. Single-Impurity Anderson Model (SIAM)
+Finished calculations are kept in `runs/`, so a repeated command only computes what is missing. `--stage plot` draws the figures from the stored tables and data files.
 
-On an open chain of $L$ sites at half filling ($N_\downarrow = N_\uparrow = L/2$, `arXiv:2105.01088` Sec. IV.A), the particle-hole symmetric SIAM Hamiltonian is
+## Method
+
+- **Minimization**, `minimize_gaussian_sum(..., strategy="boutin_bauer")`: the coefficients solve $H c = E S c$ at every step, and the orbitals of all determinants move together. The step of determinant $\mu$ is scaled by $1/\sqrt{|c_\mu|^2 + \epsilon^2}$, because its gradient is proportional to its coefficient.
+- **Growth:** the second determinant is the first one with exchanged spins. Every further one is a copy of the determinant with the largest coefficient, rotated at random on the first 16 sites, followed by its own copy with exchanged spins. In Figs. 1–3 only rotated copies are added, as in the paper.
+- **Rényi-2 entropy**, `observable.entanglement.gaussian_sum_renyi2_profile`: determinants for two copies of the state give the exact value without a Fock basis, also for orthogonal determinants.
+- **Correlations**, `operator.contraction.spin_spin_correlations`: exact contractions in $O(N^2)$ memory.
+
+## Stored results and present code
+
+The tables on this page and the data of Figs. 4–7 were computed before the minimization used L-BFGS steps, and the rows `greedy_fed` + `varpro` also before the growth with `strategy="greedy_fed"` was repaired, which used to stop at rank 2. They are kept because the benchmark pages quote them. The present code gives:
+
+| Quantity | Stored | Present code |
+|---|---:|---:|
+| SIAM, $L = 16$, $U/\Gamma = 5$, `boutin_bauer`: $\delta_H^2$ at $M = 4$ and $8$ | $8.6\times 10^{-5}$, $5.9\times 10^{-6}$ | $3.7\times 10^{-6}$, $6.8\times 10^{-7}$ |
+| The same with `greedy_fed` + `varpro` | $5.6\times 10^{-4}$, $5.6\times 10^{-4}$ | $7.2\times 10^{-6}$, $1.4\times 10^{-6}$ |
+| SIAM, $L = 6$: energy error at $M = 12$ | $2.98\times 10^{-7}$ | $5.9\times 10^{-10}$ |
+| 2CK, $2L = 6$: energy error at $M = 16$ | $5.49\times 10^{-6}$ | $3.6\times 10^{-7}$ |
+
+The entropies and correlations in the tables change by at most $2.5\times 10^{-3}$. In Figs. 4–7 the energies change by at most $2.4\times 10^{-3}$ and the lengths of the scaling collapses by at most 8%. In Figs. 1–3 on 40 sites the extrapolated energy changes by $2.4\times 10^{-7}$.
+
+## 1. Single-impurity Anderson model
+
+An open chain of $L$ sites at half filling, $N_\downarrow = N_\uparrow = L/2$, with the impurity on site 0 (Eqs. 19 and 20 of the paper, at the particle–hole symmetric point):
 
 $$
 H_{\mathrm{SIAM}} = -t' \sum_\sigma \left(c_{0\sigma}^\dagger c_{1\sigma} + \mathrm{H.c.}\right)
 - t \sum_{x=1}^{L-2} \sum_\sigma \left(c_{x\sigma}^\dagger c_{x+1,\sigma} + \mathrm{H.c.}\right)
-+ U \left(n_{0\uparrow} - \tfrac{1}{2}\right)\left(n_{0\downarrow} - \tfrac{1}{2}\right),
+- \frac{U}{2}\, n_0 + U n_{0\uparrow} n_{0\downarrow},
+\qquad \Gamma = \frac{t'^2}{t}.
 $$
 
-with hybridization width $\Gamma = (t')^2 / t$, exact total Hamiltonian variance $\delta_H^2 = \langle H^2\rangle - \langle H\rangle^2$ (`operator.contraction.energy_variance`), and integrated Kondo screening cloud $\Sigma(x) = 1 + \sum_{r=1}^{x} \langle \mathbf{S}_0 \cdot \mathbf{S}_r\rangle / \langle \mathbf{S}_0^2\rangle$ ($\Sigma(L-1) \to 0$ for an exact spin singlet).
+The tables contain total energies, the variance $\delta_H^2 = \langle H^2\rangle - \langle H\rangle^2$ and the screening cloud $\Sigma(x) = 1 + \sum_{r=1}^{x} \langle \mathbf{S}_0 \cdot \mathbf{S}_r\rangle / \langle \mathbf{S}_0^2\rangle$ (Eq. 24). In a spin singlet $\Sigma(L-1) = 0$.
 
-### Rank convergence at $L = 16$, $U = t = 1$, $U/\Gamma = 5$ ([siam_convergence.csv](siam_convergence.csv))
+### Convergence with the rank for $L = 16$, $U = t = 1$, $U/\Gamma = 5$ ([siam_convergence.csv](siam_convergence.csv))
 
-| Method | $M$ | $E_{\mathrm{total}}$ | $\delta_H^2$ | $\Sigma(L-1)$ | Eff. rank |
-|---|---:|---:|---:|---:|---:|
-| `boutin_bauer` | 1 | $-19.0590535$ | $3.35\times 10^{-2}$ | $3.14\times 10^{-1}$ | 1 |
-| `boutin_bauer` | 2 | $-19.1127986$ | $5.30\times 10^{-4}$ | $1.20\times 10^{-4}$ | 2 |
-| `boutin_bauer` | 4 | $-19.1130592$ | $8.59\times 10^{-5}$ | $1.82\times 10^{-5}$ | 4 |
-| `boutin_bauer` | 8 | $-19.1131028$ | $5.89\times 10^{-6}$ | $3.67\times 10^{-7}$ | 8 |
-| `greedy_fed` + `varpro` | 1 | $-19.0590535$ | $3.35\times 10^{-2}$ | $3.14\times 10^{-1}$ | 1 |
-| `greedy_fed` + `varpro` | 2 | $-19.1127820$ | $5.65\times 10^{-4}$ | $8.19\times 10^{-5}$ | 2 |
-| `greedy_fed` + `varpro` | 4 | $-19.1127840$ | $5.61\times 10^{-4}$ | $8.61\times 10^{-5}$ | 4 |
-| `greedy_fed` + `varpro` | 8 | $-19.1127859$ | $5.57\times 10^{-4}$ | $9.02\times 10^{-5}$ | 8 |
+The complete screening clouds of `boutin_bauer` are in [siam_screening.csv](siam_screening.csv).
 
-### Impurity Rényi-2 entanglement entropy ($L = 16, U = t = 1, M = 8$, [siam_entropy.csv](siam_entropy.csv))
+| Method | $M$ | $E_{\mathrm{total}}$ | $\delta_H^2$ | $\Sigma(L-1)$ |
+|---|---:|---:|---:|---:|
+| `boutin_bauer` | 1 | $-19.0590535$ | $3.35\times 10^{-2}$ | $3.14\times 10^{-1}$ |
+| `boutin_bauer` | 2 | $-19.1127986$ | $5.30\times 10^{-4}$ | $1.20\times 10^{-4}$ |
+| `boutin_bauer` | 4 | $-19.1130592$ | $8.59\times 10^{-5}$ | $1.82\times 10^{-5}$ |
+| `boutin_bauer` | 8 | $-19.1131028$ | $5.89\times 10^{-6}$ | $3.67\times 10^{-7}$ |
+| `greedy_fed` + `varpro` | 1 | $-19.0590535$ | $3.35\times 10^{-2}$ | $3.14\times 10^{-1}$ |
+| `greedy_fed` + `varpro` | 2 | $-19.1127820$ | $5.65\times 10^{-4}$ | $8.19\times 10^{-5}$ |
+| `greedy_fed` + `varpro` | 4 | $-19.1127840$ | $5.61\times 10^{-4}$ | $8.61\times 10^{-5}$ |
+| `greedy_fed` + `varpro` | 8 | $-19.1127859$ | $5.57\times 10^{-4}$ | $9.02\times 10^{-5}$ |
 
-For subsystem $A(l) = \{0, 1, \dots, l\}$, the uniform-filtered impurity contribution $S_{\mathrm{imp}}(l) = S_{2,U}^{\mathrm{SIAM}}(l) - S_{2,U}^{(0)}(l)$ (in nats, bounded by $\ln 2 \approx 0.6931$ nats for a Kondo singlet) approaches $\ln 2$ at small $l$ as $U/\Gamma$ moves into the local-moment regime and decays over the Kondo screening length $\xi_K$:
+### Rényi-2 entropy due to the impurity for $L = 16$, $U = t = 1$, $M = 8$ ([siam_entropy.csv](siam_entropy.csv))
 
-| $U/\Gamma$ | $S_{\mathrm{imp}}(l=1)$ (nats) | $S_{\mathrm{imp}}(l=4)$ (nats) | $S_{\mathrm{imp}}(l=8)$ (nats) | $\Sigma(L-1)$ |
-|---:|---:|---:|---:|---:|
-| 5 | $0.3935$ | $0.2244$ | $0.0669$ | $5.37\times 10^{-7}$ |
-| 10 | $0.5352$ | $0.3273$ | $0.1156$ | $6.25\times 10^{-6}$ |
-| 20 | $0.6151$ | $0.4044$ | $0.1591$ | $8.25\times 10^{-6}$ |
+The subsystem contains the impurity and the next $l$ sites. $S_{\mathrm{imp}}(l)$ is the uniform part of its entropy minus that of $l$ sites of an open chain (Eq. 29), in nats. The impurity spin contributes at most $\ln 2 \approx 0.6931$. Close to the impurity, $S_{\mathrm{imp}}$ approaches this value as $U/\Gamma$ grows, and it decays over the Kondo length:
 
-## 2. Symmetric Two-Channel Kondo (2CK) model
+| $U/\Gamma$ | $S_{\mathrm{imp}}(1)$ | $S_{\mathrm{imp}}(4)$ | $S_{\mathrm{imp}}(8)$ |
+|---:|---:|---:|---:|
+| 5 | $0.3935$ | $0.2244$ | $0.0669$ |
+| 10 | $0.5352$ | $0.3273$ | $0.1156$ |
+| 20 | $0.6151$ | $0.4044$ | $0.1591$ |
 
-Following `arXiv:2105.01088` Sec. IV.B (Eqs. (20)–(22)), the closed-ring $2L$-site symmetric 2CK model couples impurity site $0$ to two symmetric channels of length $L - 1$ sharing a far boundary site $L$, with hopping $t = 0.5$ and antiferromagnetic exchange $J = 4 t g$ (`operator.fermion_spin_exchange_word`):
+## 2. Symmetric two-channel Kondo model
+
+A ring of $2L$ sites (Eqs. 31–33 of the paper): the impurity spin on site 0 couples to the first site of two channels with $L - 1$ sites each, and both channels end at the same additional site. The hopping is $t = 0.5$ and the exchange is $J = 4 t g$ (`operator.fermion_spin_exchange_word`):
 
 $$
 H_{\mathrm{2CK}} = -t \sum_{\alpha=1,2}\sum_{x=1}^{L-1}\sum_\sigma \left(c_{\alpha,x,\sigma}^\dagger c_{\alpha,x+1,\sigma} + \mathrm{H.c.}\right)
 + J\,\mathbf{S}_0 \cdot \left(\mathbf{S}_{1,1} + \mathbf{S}_{2,1}\right).
 $$
 
-Because impurity charge $n_0 = 1$ commutes with $H_{\mathrm{2CK}}$, every `SpinSlater` branch is initialized in the $n_0 = 1$ sector, maintaining $\langle n_0\rangle = 1$ and $\mathrm{Var}(n_0) < 10^{-15}$ throughout optimization. The uniform component $K_U(r)$ of the channel-summed spin–spin correlator $K(r) = \langle \mathbf{S}_0 \cdot (\mathbf{S}_{1,r} + \mathbf{S}_{2,r})\rangle = -K_U(r) - (-1)^r K_{2k_F}(r)$ reverses sign between $g = 0.50$ and $g = 0.70$ on this grid ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)); the grid has no point between those two, so it does not locate the crossing more precisely:
+The occupation $n_0 = 1$ of the impurity is conserved. Every determinant starts with it, and the stored states have $\langle (n_0 - 1)^2 \rangle < 10^{-15}$.
 
-| $g = J/(4t)$ | $J$ | $E_{\mathrm{total}}$ | $K_U(r=3)$ | $K_U(r=5)$ | $K_U(r=7)$ | $\mathrm{Var}(n_0)$ |
-|---:|---:|---:|---:|---:|---:|---:|
-| 0.25 | 0.50 | $-9.348389$ | $+0.04598$ | $+0.03425$ | $+0.02921$ | $0.0$ |
-| 0.50 | 1.00 | $-9.685844$ | $+0.01151$ | $+0.00721$ | $+0.00495$ | $0.0$ |
-| 0.70 | 1.40 | $-10.000382$ | $-0.00347$ | $-0.00107$ | $-0.00163$ | $0.0$ |
-| 1.00 | 2.00 | $-10.506112$ | $-0.01600$ | $-0.00701$ | $-0.00622$ | $2.2\times 10^{-16}$ |
-| 1.50 | 3.00 | $-11.394797$ | $-0.02658$ | $-0.01167$ | $-0.00980$ | $0.0$ |
+The impurity spin has the correlations $K(r) = \langle \mathbf{S}_0 \cdot (\mathbf{S}_{1,r} + \mathbf{S}_{2,r})\rangle$ with both channels (Eq. 34). They consist of the uniform part $-K_U(r)$ and a part that alternates in sign. $K_U$ changes sign between $g = 0.50$ and $0.70$. The grid has no point in between, so it does not locate the change more precisely ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)):
 
-## 3. Exact 6-site Fock-ED verification ($\dim = 400$, [ed_verification.csv](ed_verification.csv))
+| $g = J/(4t)$ | $J$ | $E_{\mathrm{total}}$ | $K_U(r=3)$ | $K_U(r=5)$ | $K_U(r=7)$ |
+|---:|---:|---:|---:|---:|---:|
+| 0.25 | 0.50 | $-9.348389$ | $+0.04598$ | $+0.03425$ | $+0.02921$ |
+| 0.50 | 1.00 | $-9.685844$ | $+0.01151$ | $+0.00721$ | $+0.00495$ |
+| 0.70 | 1.40 | $-10.000382$ | $-0.00347$ | $-0.00107$ | $-0.00163$ |
+| 1.00 | 2.00 | $-10.506112$ | $-0.01600$ | $-0.00701$ | $-0.00622$ |
+| 1.50 | 3.00 | $-11.394797$ | $-0.02658$ | $-0.01167$ | $-0.00980$ |
 
-Both models are checked against exact diagonalization in the $(3_\downarrow, 3_\uparrow)$ sector ($\binom{6}{3}^2 = 400$): SIAM ($L = 6, U = 2, t' = 0.6$, $E_{\mathrm{ED}} = -6.95071934$) and symmetric 2CK ($2L = 6, t = 0.5, J = 1.0$, $E_{\mathrm{ED}} = -3.40273842$).
+## 3. Exact diagonalization on 6 sites ([ed_verification.csv](ed_verification.csv))
+
+Both models are compared with exact diagonalization for three electrons of each spin ($\binom{6}{3}^2 = 400$ states): the SIAM with $U = 2$, $t' = 0.6$ ($E_{\mathrm{ED}} = -6.95071934$) and the 2CK with $t = 0.5$, $J = 1.0$ ($E_{\mathrm{ED}} = -3.40273842$).
 
 | Model | $M$ | $E_M$ | $E_M - E_{\mathrm{ED}}$ | $\max_r \vert C_M(r) - C_{\mathrm{ED}}(r)\vert $ |
 |---|---:|---:|---:|---:|
@@ -97,13 +117,13 @@ Both models are checked against exact diagonalization in the $(3_\downarrow, 3_\
 | 2CK ($2L=6$) | 12 | $-3.40271201$ | $2.64\times 10^{-5}$ | $6.92\times 10^{-5}$ |
 | 2CK ($2L=6$) | 16 | $-3.40273293$ | $5.49\times 10^{-6}$ | $3.54\times 10^{-5}$ |
 
-## 4. Large-bath GPU scaling ($L = 60, 100$ SIAM and $2L = 60, 100$ 2CK, [hpc_summary.csv](hpc_summary.csv))
+## 4. Larger systems ([hpc_summary.csv](hpc_summary.csv))
 
-GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ and $L = 100$ sites in SIAM and to $2L = 60$ and $2L = 100$ sites in symmetric 2CK. Provenance: the suite is defined in `run_boutin_bauer.py --suite hpc` (26 points), but [hpc_summary.csv](hpc_summary.csv) was copied in from cluster runs whose run directories and logs are not in the repository, and no committed code writes this file, so its rows cannot be checked against run records here. It holds 21 of the 26 points: all ten 2CK points, all eight $L = 60$ SIAM points, and three of the eight $L = 100$ SIAM points ($U/\Gamma = 5$, $M = 1, 4, 8$). The $L = 100$, $U/\Gamma = 5$, $M = 16$ point and all four $L = 100$, $U/\Gamma = 10$ points are absent. During staged SIAM rank expansion ($M = 1 \to 4 \to 8 \to 16$), restricting orthogonal branch perturbations to an impurity-localized window of $\min(L, 16)$ sites leaves far-boundary bath orbitals untouched; this was introduced to avoid branch-overlap collapse at $L = 100$, but no $L = 100$, $M = 16$ row is saved to show the outcome.
+`run_boutin_bauer.py --cluster` computes 30 points on 60 and 100 sites, and with `--stage collect` it writes [hpc_summary.csv](hpc_summary.csv): the SIAM with $U/\Gamma = 5$ and $10$ and up to 16 determinants, and the 2CK with 24 determinants at five couplings. The stored file comes from earlier runs on GPUs whose records are not in the repository. It has 21 rows. Of the SIAM it lacks the points with $M = 2$ and, for $L = 100$, all except $U/\Gamma = 5$ with $M = 1, 4, 8$. With the present code the energies of the SIAM with $M \geq 4$ are lower than the stored ones by $2.3\times 10^{-5}$ to $9.1\times 10^{-4}$, and 16 determinants reach variances between $0.6\times 10^{-6}$ and $1.5\times 10^{-6}$. The energies of the 2CK are lower by $1.6\times 10^{-4}$ to $3.9\times 10^{-3}$. The exception is $2L = 100$ with $g = 1$, which has not converged after 350 steps and ends $8.6\times 10^{-4}$ above the stored energy. $K_U(r=3)$ changes by at most $5\times 10^{-4}$.
 
-### SIAM GPU convergence ($U = t = 1$)
+### Anderson model ($U = t = 1$)
 
-| $L$ | $U/\Gamma$ | $M$ | $E_{\mathrm{total}}$ | $\delta_H^2$ | $\Sigma(L-1)$ | $S_{\mathrm{imp}}(l=1)$ (nats) |
+| $L$ | $U/\Gamma$ | $M$ | $E_{\mathrm{total}}$ | $\delta_H^2$ | $\Sigma(L-1)$ | $S_{\mathrm{imp}}(1)$ |
 |---:|---:|---:|---:|---:|---:|---:|
 | 60 | 5 | 1 | $-75.0864649$ | $1.76\times 10^{-2}$ | $5.04\times 10^{-1}$ | — |
 | 60 | 5 | 4 | $-75.1279789$ | $1.09\times 10^{-3}$ | $4.86\times 10^{-4}$ | — |
@@ -117,9 +137,9 @@ GPU runs extend the Boutin–Bauer `GaussianSum[SpinSlater]` solver to $L = 60$ 
 | 100 | 5 | 4 | $-126.0561529$ | $2.52\times 10^{-4}$ | $8.01\times 10^{-5}$ | — |
 | 100 | 5 | 8 | $-126.0563692$ | $1.00\times 10^{-4}$ | $2.23\times 10^{-5}$ | — |
 
-### Symmetric 2CK GPU scaling ($t = 0.5$, $M = 24$)
+### Two-channel Kondo model ($t = 0.5$, $M = 24$)
 
-Across $2L = 60$ and $2L = 100$ sites, the uniform spin–spin correlator $K_U(r = 3)$ changes sign between $g = 0.50$ and $g = 0.70$ at both bath sizes. The grid has no point between these, so the crossing is bracketed to $(0.50, 0.70)$ and not located at a specific $g^*$ (linear interpolation gives $0.66$ at both sizes). On the finer $2L = 32$ scan of `reproduce_2105_01088.py` the sign change lies between $0.70$ and $0.75$ at $r = 3$, between $0.65$ and $0.70$ at $r = 6$, and between $0.60$ and $0.65$ at $r = 10$:
+$K_U(r = 3)$ changes sign between $g = 0.50$ and $0.70$ for both sizes, and linear interpolation gives $0.66$. On the finer grid of `reproduce_2105_01088.py` for $2L = 32$ the change lies between $0.70$ and $0.75$ at $r = 3$, between $0.65$ and $0.70$ at $r = 6$, and between $0.60$ and $0.65$ at $r = 10$. At $r = 4$ and $5$ the interpolation that separates $K_U$ from the alternating part includes the sites $r = 1$ and $2$ next to the impurity, so the sign there says little.
 
 | $g = J/(4t)$ | $E_{\mathrm{total}}$ ($2L = 60$) | $K_U(r=3)$ ($2L = 60$) | $E_{\mathrm{total}}$ ($2L = 100$) | $K_U(r=3)$ ($2L = 100$) |
 |---:|---:|---:|---:|---:|
