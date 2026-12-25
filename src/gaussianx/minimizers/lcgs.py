@@ -271,6 +271,29 @@ def _varpro_rayleigh_objective(sh_fn, rtol: float):
     return energy
 
 
+def _negative_root_gain(row_fn, S: Array, H: Array, rtol: float):
+    r"""$-\sqrt{E - E'}$ as a function of one more branch, for the lowest energies $E$ without and $E'$ with it.
+
+    `S` and `H` are the matrices of the earlier branches, and `row_fn` contracts the new branch with them and
+    with itself. The energy is stationary wherever the new branch has no weight, and near a random branch it is
+    so flat that a minimization stops there. The square root of the gain is linear in the amplitude of the new
+    branch instead. It is evaluated in the Ritz basis of the earlier branches with energies measured from $E$,
+    so that no digits of a small gain cancel.
+    """
+    levels, ritz, active = generalized_eigh(H, S, rtol=rtol)
+    excitations = jnp.where(active, levels - levels[0], 0)
+
+    def objective(b):
+        overlaps, elements, norm, energy = row_fn(b)
+        overlaps, elements = ritz.conj().T @ overlaps, ritz.conj().T @ elements
+        S_new = border_hermitian(jnp.diag(active), overlaps, norm)
+        H_new = border_hermitian(jnp.diag(excitations), elements - levels[0] * overlaps, energy - levels[0] * norm)
+        gain = -rayleigh_ritz_energy(H_new, S_new, rtol=rtol)
+        return -jnp.sqrt(jnp.maximum(gain, jnp.finfo(gain.dtype).tiny))
+
+    return objective
+
+
 def _scaled_chart(base_chart, scale_fn):
     def chart(b):
         retract = base_chart(b)
@@ -394,11 +417,10 @@ def _minimize_lcgs_core(
         def chart_fn(b):
             return b.tangent_chart(fixed)
 
-    def perturb(parent, key, scale=0.25, *, unitary=False):
-        if unitary and isinstance(parent, (SpinSlater, SlaterKet, HFBKet)):
-            child = parent.perturb(key, scale=scale, unitary=True)
-        else:
-            child = parent.perturb(key, scale=scale)
+    def perturb(parent, key):
+        # Noise on every orbital coefficient would make the overlap with the parent vanish in large systems.
+        unitary = {"unitary": True} if isinstance(parent, (SpinSlater, SlaterKet, HFBKet)) else {}
+        child = parent.perturb(key, scale=perturb_scale, **unitary)
         if fixed is not None:
             return chart_fn(parent)(jax.tree.map(jnp.subtract, child, parent))
         return child
@@ -444,9 +466,7 @@ def _minimize_lcgs_core(
             _, c_r = solve_generalized_eigen(H_r, S_r, rtol=rtol)
             idx_max = jnp.argmax(jnp.abs(c_r))
             parent = jax.tree.map(lambda x: x[idx_max], sol.value)
-            new_branch = perturb(
-                parent, jax.random.PRNGKey(seed + r), scale=perturb_scale, unitary=True
-            )
+            new_branch = perturb(parent, jax.random.PRNGKey(seed + r))
             grown = jax.tree.map(
                 lambda x, y: jnp.concatenate((x, y[None, ...]), axis=0), sol.value, new_branch
             )
@@ -493,20 +513,14 @@ def _minimize_lcgs_core(
     for k in range(len(acc_branches), m_target):
         prev_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
         if k < m_init:
-            bk_init = jax.tree.map(lambda x: x[k], branches0)
+            new_branch = jax.tree.map(lambda x: x[k], branches0)
         else:
-            bk_init = perturb(acc_branches[-1], jax.random.PRNGKey(seed + k))
-
-        S_prev_fixed = S_cur
-        H_prev_fixed = H_cur
-
-        def _aug_matrices(b_new, pb=prev_branches, sp=S_prev_fixed, hp=H_prev_fixed):
-            s_vec, h_vec, s_diag, h_diag = row_sh_fn(pb, b_new)
-            return border_hermitian(sp, s_vec, s_diag), border_hermitian(hp, h_vec, h_diag)
-
-        sol = minimize(_varpro_rayleigh_objective(_aug_matrices, rtol), bk_init)
+            new_branch = perturb(acc_branches[-1], jax.random.PRNGKey(seed + k))
+        row_fn = partial(row_sh_fn, prev_branches)
+        sol = minimize(_negative_root_gain(row_fn, S_cur, H_cur, rtol), new_branch)
         acc_branches.append(sol.value)
-        S_cur, H_cur = _aug_matrices(sol.value)
+        overlaps, elements, norm, energy = row_fn(sol.value)
+        S_cur, H_cur = border_hermitian(S_cur, overlaps, norm), border_hermitian(H_cur, elements, energy)
         total_steps = total_steps + sol.steps
 
     final_branches = jax.tree.map(lambda *xs: jnp.stack(xs, axis=0), *acc_branches)
@@ -538,8 +552,10 @@ def minimize_gaussian_sum(
 ) -> SolveResult:
     r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
 
-    Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (incremental
-    $O(M N^3)$ branch growth), and `"boutin_bauer"` (amplitude-preconditioned rank growth).
+    Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (one branch after
+    the other at $O(M N^3)$, with the earlier ones fixed), and `"boutin_bauer"`
+    (amplitude-preconditioned rank growth). In `"greedy_fed"` the `tol` and `residual` of an
+    added branch refer to the square root of its energy gain.
     For spin exchange with spin-independent hopping, the default chart preserves
     unit occupation on isolated sites initially singly occupied in every determinant.
     With positive `saddle_checks`, tests the endpoint curvature in amplitude-balanced branch

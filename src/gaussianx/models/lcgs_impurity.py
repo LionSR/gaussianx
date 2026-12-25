@@ -1,9 +1,8 @@
 r"""Impurity models and seeds for sums of spinful Slater determinants (`2105.01088`).
 
 Single-impurity Anderson chain and symmetric two-channel Kondo ring in the site
-basis used with `GaussianSum` over `SpinSlater` branches, together with the
-symmetry-broken initial states and the localized orbital rotations that grow the
-rank.
+basis used with `GaussianSum` over `SpinSlater` branches, together with
+symmetry-broken initial states.
 """
 
 import math
@@ -13,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..minimizers.lcgs import perturb_sites, spin_flip_pair
+from ..minimizers.lcgs import spin_flip_pair
 from ..operator import fermion_quadratic_word, fermion_spin_exchange_word
 from ..vqs import GaussianSum, SpinSlater
 
@@ -25,15 +24,15 @@ def siam_chain(
     t: float = 1.0,
     L_wilson: int = 0,
     lam: float = 1.2,
-) -> tuple[np.ndarray, np.ndarray, float]:
-    r"""Particle-hole symmetric single-impurity Anderson chain (`2105.01088` Eqs. 15–16).
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Particle-hole symmetric single-impurity Anderson chain (`2105.01088` Eqs. 19–20).
 
     Site `0` is the impurity with on-site energy $-U/2$ and repulsion $U$; it couples
     to a uniform bath chain of hopping $t$ through $t' = \sqrt{\Gamma t}$ with
     $\Gamma = U /$ `u_over_gamma`. An optional Wilson tail of `L_wilson` sites with
     hoppings $t \Lambda^{-n}$ extends the chain.
 
-    Returns `(t_mat, U_vec, t_prime)` for `operator.Hubbard(t_mat, U_vec)`.
+    Returns `(t_mat, U_vec)` for `operator.Hubbard(t_mat, U_vec)`.
     """
     L_tot = L_uni + L_wilson
     t_prime = math.sqrt(U / u_over_gamma * t)
@@ -47,11 +46,11 @@ def siam_chain(
         t_mat[r - 1, r] = t_mat[r, r - 1] = -t * lam ** (-n)
     U_vec = np.zeros((L_tot,), dtype=np.float64)
     U_vec[0] = U
-    return t_mat, U_vec, t_prime
+    return t_mat, U_vec
 
 
 def two_channel_kondo_hopping(L: int, t: float = 0.5) -> np.ndarray:
-    r"""Hopping matrix of the symmetric two-channel Kondo ring on $2L$ sites (`2105.01088` Eqs. 20–22).
+    r"""Hopping matrix of the symmetric two-channel Kondo ring on $2L$ sites (`2105.01088` Eqs. 31–33).
 
     Site `0` is the impurity orbital (no hopping); channel 1 occupies sites
     `1 .. L-1`, channel 2 sites `L .. 2L-2`, and both channels end on the shared
@@ -89,20 +88,6 @@ def two_channel_kondo(t_mat: Array, J: float | Array):
     return fermion_quadratic_word(t_mat) + fermion_spin_exchange_word(J_mat, sites=(0, 1, L))
 
 
-def _rng_to_key(rng: np.random.Generator | Array) -> Array:
-    if isinstance(rng, np.random.Generator):
-        return jax.random.key(int(rng.integers(0, 2**31 - 1)))
-    return rng
-
-
-def rotated_branch(
-    parent: SpinSlater, rng: np.random.Generator, *, scale: float = 0.35, win: int = 16
-) -> SpinSlater:
-    r"""Copy of `parent` with independent Cayley rotations of both spin orbitals on the first `win` sites."""
-    w = min(parent.down.shape[-2], win)
-    return perturb_sites(parent, slice(0, w), _rng_to_key(rng), scale=scale, spin="both")
-
-
 def siam_seed(t_mat: np.ndarray) -> GaussianSum:
     r"""Rank-1 half-filled seed for the Anderson chain with opposite impurity fields $\mp 0.45$ on the two spins."""
     K = t_mat.shape[0] // 2
@@ -116,38 +101,6 @@ def siam_seed(t_mat: np.ndarray) -> GaussianSum:
         jnp.array([1.0], dtype=jnp.float64),
         [SpinSlater(down=jnp.asarray(Ud0), up=jnp.asarray(Uu0))],
     )
-
-
-def siam_expand(state: GaussianSum, R: int, seed: int = 7) -> GaussianSum:
-    r"""Grow a superposition of `SpinSlater` branches to rank `R` with equal coefficients.
-
-    A single branch is first paired with its spin flip. Further branches rotate the first
-    one near the impurity (`perturb_sites`) and again come in spin-flipped pairs.
-    """
-    b0 = state.branch(0)
-    w = min(b0.down.shape[-2], 16)
-    coeffs = jnp.ones((R,), dtype=jnp.finfo(b0.down.dtype).dtype)
-    if state.n_branches == 1:
-        return spin_flip_pair(
-            b0,
-            coeffs=coeffs,
-            target_branches=R,
-            sites=slice(0, w),
-            key=jax.random.key(seed),
-            scale=0.35,
-        )
-    branches = [state.branch(i) for i in range(min(state.n_branches, R))]
-    n_add = R - len(branches)
-    if n_add > 0:
-        extra = spin_flip_pair(
-            b0,
-            target_branches=2 + n_add,
-            sites=slice(0, w),
-            key=jax.random.key(seed),
-            scale=0.35,
-        )
-        branches.extend(extra.branch(i) for i in range(2, 2 + n_add))
-    return GaussianSum.from_branches(coeffs, branches)
 
 
 def two_channel_kondo_seed(t_mat: np.ndarray, R: int, seed: int = 7) -> GaussianSum:

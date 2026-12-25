@@ -1,1005 +1,325 @@
-r"""Boutin & Bauer (arXiv:2105.01088) Quantum Impurity LCGS Benchmark Suite.
+r"""Sums of Slater determinants for quantum impurities (`arXiv:2105.01088`) in small systems.
 
-Reproducible, content-addressed benchmark driver built exclusively on
-``gaussianx.experiment`` (``Config`` / ``Choice`` / ``Resources`` / ``Run`` /
-``cache_or_run`` / ``records`` / ``run_cli``; zero ``argparse``) reproducing
-the physics of Boutin & Bauer (*Phys. Rev. Research* **3**, 033188, 2021;
-``arXiv:2105.01088``) using gaussianx's ``SpinSlater`` ``GaussianSum``,
-``strategy="boutin_bauer"``, exact division-free ``fermion_spin_exchange_word``
-and ``spin_spin_correlations``, and exact ``gaussian_sum_renyi2_entropy``:
+- (a) Anderson model with $U / \Gamma = 5$ on 16 sites. Up to 8 determinants are optimized together
+  (`"boutin_bauer"`), or each of them is added with the others fixed (`"greedy_fed"`) before all are optimized
+  (`"varpro"`).
+- (b) Rényi-2 entropy due to the impurity for $U / \Gamma = 5, 10, 20$ on 16 sites.
+- (c) Uniform part of the correlations in the two-channel Kondo model on 16 sites.
+- (d) Errors on 6 sites, from exact diagonalization.
 
-1. **Panel (a) — SIAM Energy Convergence & Screening Cloud** ($L = 16$,
-   $U = t = 1$, $U/\Gamma = 5$): ``boutin_bauer`` vs. ``greedy_fed`` + ``varpro``
-   across $M = 1, 2, 4, 8$, plus integrated Kondo cloud $\Sigma(x) \to 0$.
-2. **Panel (b) — SIAM Impurity Rényi-2 Entanglement Entropy** ($L = 16$,
-   $U = t = 1$, $U/\Gamma \in \{5, 10, 20\}$, $M = 8$): exact subsystem
-   $S_{\mathrm{imp}}(l) = S_2^U(l) - S_2^{0,U}(l)$ approaching $\ln 2$ near the
-   impurity and decaying over the Kondo screening length $\xi_K$.
-3. **Panel (c) — Symmetric Two-Channel Kondo (2CK) Fixed-Point Sign Reversal**
-   ($2L = 16$ sites, $t = 0.5$, $g = J / (4t) \in \{0.25, 0.5, 0.7, 1.0, 1.5\}$):
-   uniform spin–spin correlation $K_U(r)$ reversing sign across the
-   intermediate-coupling non-Fermi-liquid fixed point $g^* \approx 0.7$
-   (Fig. 6 of ``2105.01088``).
-4. **Panel (d) — Exact Fock-Space ED Verification**: exponential decay of
-   $|E_M - E_{\mathrm{ED}}|$ vs. rank $M$ on $L = 6$ SIAM and $2L = 6$ 2CK
-   ($\dim = 400$ fixed-sector exact diagonalization).
+Run from the repository root::
 
-Run from the gaussianx repository root::
+    python benchmarks/lcgs_impurity/run_boutin_bauer.py --workers 4
+    python benchmarks/lcgs_impurity/run_boutin_bauer.py --stage collect  # tables and figure
 
-    .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite quick
-    .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite plot
-    .venv/bin/python benchmarks/lcgs_impurity/run_boutin_bauer.py --suite hpc
-    .venv/bin/python -m gaussianx.experiment list --root benchmarks/lcgs_impurity/runs
+`--stage plot` only draws `fig1_boutin_bauer_impurity.pdf` from the tables. With `--cluster` the calculations are those
+for `hpc_summary.csv` with 60 and 100 sites.
 """
 
-from __future__ import annotations
-
-import math
-import time
-from functools import cache, partial
+import sys
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import ClassVar
 
 import jax
 import jax.numpy as jnp
+import matplotlib.pyplot as plt
 import numpy as np
-
-import gaussianx as ng
-from gaussianx import fock
-from gaussianx.experiment import (
-    Choice,
-    Config,
-    Resources,
-    Run,
-    cache_or_run,
-    records,
-    replace,
-    run_cli,
-    runs,
-    write_rows,
+import pandas as pd
+from impurity import (
+    HERE,
+    RUNS,
+    Chain,
+    Stage,
+    channel_correlations,
+    compute,
+    load,
+    open_chain_entropy,
+    screening_cloud,
 )
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+
+from gaussianx import fock, plotting
+from gaussianx.experiment import finished, sweep_cli, write_rows
 from gaussianx.minimizers import minimize_gaussian_sum
-from gaussianx.models import lcgs_impurity
-from gaussianx.observable.entanglement import gaussian_sum_renyi2_profile
 from gaussianx.observable.spectra import sorensen_filter
-from gaussianx.operator import (
-    Hubbard,
-    contraction,
-    fermion_density_density_word,
-    fermion_quadratic_word,
-    fermion_spin_exchange_word,
-)
-from gaussianx.vqs import GaussianSum, SpinSlater
+from gaussianx.operator import fermion_spin_exchange_word
+from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL
+from gaussianx.vqs import GaussianSum
+
+KONDO = (0.25, 0.5, 0.7, 1.0, 1.5)  # couplings g
 
 
-BENCH_DIR = Path(__file__).resolve().parent
+class GreedyChain(Chain):
+    """Each determinant is added with the others fixed, and then all of them are optimized."""
+
+    strategy: ClassVar[str] = "varpro"
+
+    def grow(self, state: GaussianSum) -> GaussianSum:
+        rank = self.stages[-1].rank
+        if state.n_branches == rank:
+            return state
+        return minimize_gaussian_sum(
+            self.hamiltonian()[1],
+            state,
+            strategy="greedy_fed",
+            freeze_init=True,
+            target_branches=rank,
+            max_steps=120,
+            tol=1e-10,
+            seed=self.seed + rank,
+        ).value
 
 
-# ---------------------------------------------------------------------------
-# Typed experiment configurations (gaussianx.experiment)
-# ---------------------------------------------------------------------------
+def anderson(kind, sites: int, coupling: float, ranks: tuple[int, ...], steps: int, **options) -> Chain:
+    stages = tuple(Stage(coupling, rank, steps, variance=True, entropy=True) for rank in ranks)
+    return kind("anderson", sites, stages, seed=42, **options)
 
 
-class ImpurityTask(Choice):
-    """Tagged union base for Boutin–Bauer quantum impurity benchmark tasks."""
+def kondo(sites: int, coupling: float, rank: int, steps: int) -> Chain:
+    return Chain("kondo", sites, (Stage(coupling, rank, steps),), seed=7)
 
 
-class SIAMTask(ImpurityTask):
-    """Particle-hole symmetric Single-Impurity Anderson Model (2105.01088 Sec. IV)."""
-
-    L: int = 16
-    U: float = 1.0
-    t: float = 1.0
-    u_over_gamma: float = 5.0
-    M: int = 8
-    method: str = "boutin_bauer"  # "boutin_bauer" or "greedy_fed_varpro"
-    compute_entropy: bool = False
-    seed: int = 42
-
-
-class TwoChannelKondoTask(ImpurityTask):
-    """Symmetric Two-Channel Kondo model on 2*L sites (2105.01088 Sec. V)."""
-
-    L: int = 8  # total sites = 2 * L
-    t: float = 0.5
-    g: float = 0.5  # dimensionless coupling g = J / (4 t)
-    M: int = 12
-    seed: int = 7
+def grid(large: bool) -> dict[str, list[Chain]]:
+    """Calculations for every table."""
+    if large:
+        sums = [anderson(Chain, L, coupling, (1, 2, 4, 8, 16), 300) for L in (60, 100) for coupling in (5.0, 10.0)]
+        return {"hpc_summary": [*sums, *(kondo(L, g, 24, 350) for L in (60, 100) for g in KONDO)]}
+    ranks = (1, 2, 4, 8)
+    sums = [anderson(Chain, 16, coupling, ranks, 200) for coupling in (5.0, 10.0, 20.0)]
+    small = [anderson(Chain, 6, 2.0 / 0.36, (1, 2, 4, 8, 12), 260, U=2.0)]  # t' = 0.6
+    return {
+        "siam_convergence": [sums[0], anderson(GreedyChain, 16, 5.0, ranks, 200)],
+        "siam_screening": sums[:1],
+        "siam_entropy": sums,
+        "two_channel_kondo": [kondo(16, g, 12, 260) for g in KONDO],
+        "ed_verification": small + [kondo(6, 0.5, rank, 450) for rank in (2, 4, 8, 12, 16)],
+    }
 
 
-class EDVerificationTask(ImpurityTask):
-    """Exact 6-site Fock-ED convergence benchmark for SIAM (L=6) and 2CK (2L=6)."""
-
-    model: str = "siam"  # "siam" or "2ck"
-    M: int = 8
-    seed: int = 17
-
-
-type AnyImpurityTask = SIAMTask | TwoChannelKondoTask | EDVerificationTask
-
-
-class RunSpec(Config):
-    """Single content-addressed run point."""
-
-    task: AnyImpurityTask
-    max_steps: int = 240
-    tol: float = 1.0e-9
-    resources: Resources = Resources()
-
-    @property
-    def slug(self) -> str:
-        t = self.task
-        if isinstance(t, SIAMTask):
-            tag = "bb" if t.method == "boutin_bauer" else "fedvp"
-            ent = "-ent" if t.compute_entropy else ""
-            return f"siam-L{t.L}-UG{t.u_over_gamma:g}-M{t.M}-{tag}{ent}"
-        if isinstance(t, TwoChannelKondoTask):
-            return f"2ck-2L{2 * t.L}-g{t.g:g}-M{t.M}"
-        if isinstance(t, EDVerificationTask):
-            return f"ed-{t.model}-M{t.M}"
-        return "lcgs-impurity"
-
-    @property
-    def identity(self) -> RunSpec:
-        return replace(self, max_steps=0)
+def exact(H) -> tuple[float, np.ndarray]:
+    """Lowest energy with three electrons of each spin on 6 sites, and the correlations of the impurity spin."""
+    space = fock.FermionFock(12, (3, 3))
+    energy, psi = fock.ground_state(fock.compile_operator(H, space))
+    C = []
+    for site in np.eye(6):
+        bond = np.outer(np.eye(6)[0], site)
+        word = fermion_spin_exchange_word(jnp.asarray(bond + bond.T))
+        C.append(float(fock.expect(fock.compile_operator(word, space), psi).real))
+    return float(energy), np.array(C)
 
 
-class SuiteConfig(Config):
-    """CLI configuration for running and plotting the Boutin–Bauer impurity suite."""
+def impurity_entropy(S2: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    r"""Entropy of the first $l = 0, 1, ...$ sites of an open chain, and the entropy due to the impurity (Eq. 29).
 
-    suite: str = "quick"  # "quick", "hpc", or "plot"
-    force: bool = False
-    plot: bool = True
-    runs_dir: str = str(BENCH_DIR / "runs")
-    resources: Resources = Resources()
-
-
-# ---------------------------------------------------------------------------
-# Model builders & exact small-cluster Fock ED (dim = 400 for 6 sites)
-# ---------------------------------------------------------------------------
+    The latter is the uniform part of the entropy of the impurity and $l$ sites of the bath, minus the one of the open
+    chain. In Fig. 5 of `reproduce_2105_01088.py` as in the paper's, both systems have $l$ sites, impurity included.
+    """
+    free = np.append(0.0, open_chain_entropy(len(S2) + 1)[:-1])
+    uniform, uniform_free = (sorensen_filter(values[1:], order=1) for values in (S2, free))
+    return free, np.append(S2[0], uniform - uniform_free)
 
 
-def _ed_hamiltonian(model: str):
-    """6-site Hamiltonian and hopping matrix of the ED verification panel."""
-    if model == "siam":
-        t_mat, U_vec, _ = lcgs_impurity.siam_chain(6, 2.0, 2.0 / 0.36)
-        H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
-    elif model == "2ck":
-        t_mat = lcgs_impurity.two_channel_kondo_hopping(3, t=0.5)
-        H = lcgs_impurity.two_channel_kondo(t_mat, 4.0 * 0.5 * 0.5)
-    else:
-        raise ValueError(f"Unknown ED model {model!r}.")
-    return H, t_mat
+def uniform_correlations(C: np.ndarray) -> np.ndarray:
+    r"""$K_U(r)$ at $r = 1, 2, ...$ in the two-channel Kondo model, minus the uniform part of $K(r)$ (Eq. 34)."""
+    return -sorensen_filter(channel_correlations(C), order=1)
 
 
-@cache
-def get_ed_reference(model: str) -> tuple[float, np.ndarray]:
-    """Exact ground-state energy and C(r) = <S_0 . S_r> in the (3, 3) sector of 6 sites."""
-    n_sites = 6
-    space = fock.FermionFock(2 * n_sites, (3, 3))
-    E0, psi0 = fock.ground_state(fock.compile_operator(_ed_hamiltonian(model)[0], space))
-    C_ed = np.zeros(n_sites, dtype=np.float64)
-    for r in range(n_sites):
-        # sum_ij J_ij S_i . S_j / 2 equals S_0 . S_r for J_0r = J_r0 = 1 (J_00 = 2 at r = 0)
-        J = jnp.zeros((n_sites, n_sites)).at[0, r].add(1.0).at[r, 0].add(1.0)
-        S0_Sr = fock.compile_operator(fermion_spin_exchange_word(J), space)
-        C_ed[r] = float(jnp.real(fock.expect(S0_Sr, psi0)))
-    return float(E0), C_ed
+# One function for each table, which has the results of all stages of all chains
 
 
-# ---------------------------------------------------------------------------
-# Compiled solves, shared by all couplings of one shape
-# ---------------------------------------------------------------------------
-
-
-def _chunk_size(M: int) -> int | None:
-    return 16 if M >= 16 else None
-
-
-@partial(
-    jax.jit,
-    static_argnames=("strategy", "max_steps", "tol", "lr", "chunk_size", "target_branches", "freeze_init", "seed"),
-)
-def _minimize(
-    H, state: GaussianSum, *, strategy, max_steps, tol, lr=0.25, chunk_size=None, target_branches=None, freeze_init=False, seed=0
-):
-    return minimize_gaussian_sum(
-        H,
-        state,
-        strategy=strategy,
-        max_steps=max_steps,
-        tol=tol,
-        lr=lr,
-        chunk_size=chunk_size,
-        target_branches=target_branches,
-        freeze_init=freeze_init,
-        seed=seed,
-    )
-
-
-@partial(jax.jit, static_argnames=("max_steps", "tol"))
-def _solve_two_channel_kondo(t_mat, J_val, init: GaussianSum, *, max_steps: int, tol: float):
-    """Boutin–Bauer minimum, its correlations C(r) and the impurity occupation moments <n_0> and <n_0^2>."""
-    n_sites = t_mat.shape[0]
-    chunk = _chunk_size(init.n_branches)
-    n0_op = fermion_quadratic_word(jnp.zeros((n_sites, n_sites)).at[0, 0].set(1.0))
-    V_2n = jnp.zeros((2 * n_sites, 2 * n_sites)).at[0, n_sites].set(2.0).at[n_sites, 0].set(2.0)
-    H = lcgs_impurity.two_channel_kondo(t_mat, J_val)
-    sol = _minimize(H, init, strategy="boutin_bauer", max_steps=max_steps, tol=tol, chunk_size=chunk)
-    C_r = contraction.spin_spin_correlations(sol.value, source_site=0, chunk_size=chunk)
-    n0_sq = sol.value.expect(n0_op + fermion_density_density_word(V_2n))
-    return sol, C_r, sol.value.expect(n0_op), n0_sq
-
-
-# ---------------------------------------------------------------------------
-# Task runners (content-addressed via cache_or_run)
-# ---------------------------------------------------------------------------
-
-
-def _run_siam_task(
-    spec: RunSpec,
-    *,
-    runs_root: Path,
-    force: bool,
-    prev_state: GaussianSum | None = None,
-) -> tuple[Run, GaussianSum]:
-    task = spec.task
-    assert isinstance(task, SIAMTask)
-    L, K, M = task.L, task.L // 2, task.M
-    t_mat, U_vec, t_prime = lcgs_impurity.siam_chain(L, task.U, task.u_over_gamma, task.t)
-    H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
-    template = GaussianSum(
-        coeffs=jnp.zeros((M,), dtype=jnp.float64),
-        branches=SpinSlater(
-            down=jnp.zeros((M, L, K), dtype=jnp.float64),
-            up=jnp.zeros((M, L, K), dtype=jnp.float64),
-        ),
-    )
-
-    def _compute(_run: Run):
-        t0 = time.perf_counter()
-        chunk = _chunk_size(M)
-        minimize = partial(_minimize, H, max_steps=spec.max_steps, tol=spec.tol, chunk_size=chunk)
-
-        if task.method == "boutin_bauer":
-            minimize = partial(minimize, strategy="boutin_bauer")
-            if prev_state is not None and prev_state.n_branches < M:
-                sol = minimize(lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 17 * M))
-                steps = int(sol.steps)
-            elif M == 1:
-                sol = minimize(lcgs_impurity.siam_seed(t_mat))
-                steps = int(sol.steps)
-            else:
-                # Staged rank growth 1 -> 2 -> ... -> M without amplitude collapse
-                sol = minimize(lcgs_impurity.siam_seed(t_mat), max_steps=140, chunk_size=None)
-                steps = int(sol.steps)
-                for rank in [r for r in (2, 4, 8, 16) if r < M] + [M]:
-                    sol = minimize(
-                        lcgs_impurity.siam_expand(sol.value, rank, seed=task.seed + 17 * rank),
-                        max_steps=spec.max_steps if rank == M else min(spec.max_steps, 180),
-                        chunk_size=_chunk_size(rank),
-                    )
-                    steps += int(sol.steps)
-        elif task.method == "greedy_fed_varpro":
-            if M == 1 or prev_state is None:
-                start = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
-                steps = 0
-            else:
-                grow = partial(
-                    minimize, strategy="greedy_fed", max_steps=min(spec.max_steps, 120), chunk_size=None, target_branches=M
-                )
-                # Expand with spin-flipped / Frobenius-rotated seeds
-                expanded = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 100 * M)
-                if prev_state.n_branches == 1 and M == 2:
-                    fed = grow(expanded)
-                    start = fed.value
-                else:
-                    # Freeze the previous branches and grow the new ones; if their random seeds
-                    # did not improve on the expansion, polish the expansion
-                    fed = grow(prev_state, freeze_init=True, seed=task.seed + 100 * M)
-                    start = expanded if float(fed.objective) > float(expanded.expect(H)) else fed.value
-                steps = int(fed.steps)
-            sol = minimize(start, strategy="varpro")
-            steps += int(sol.steps)
-        else:
-            raise ValueError(f"Unsupported SIAM method {task.method!r}.")
-        state_opt, E_opt, grad_norm = sol.value, float(sol.objective), float(sol.residual)
-
-        var_tot = max(
-            float(jax.jit(lambda st: contraction.energy_variance(H, st, chunk_size=chunk))(state_opt)),
-            0.0,
-        )
-        C_r = np.asarray(
-            jax.jit(lambda st: contraction.spin_spin_correlations(st, source_site=0, chunk_size=chunk))(
-                state_opt
-            ),
-            dtype=np.float64,
-        )
-        Sigma_r = np.empty(L, dtype=np.float64)
-        Sigma_r[0] = 1.0
-        Sigma_r[1:] = 1.0 + np.cumsum(C_r[1:]) / C_r[0]
-        eff_rank = int(state_opt.effective_rank())
-
-        arrays: dict[str, np.ndarray] = {
-            "coeffs": np.asarray(state_opt.coeffs),
-            "C_r": C_r,
-            "Sigma_r": Sigma_r,
+def siam_convergence(chains):
+    return [
+        {
+            "method": method,
+            "M": state.stage.rank,
+            "E_total": state.E,
+            "var_total": state.variance,
+            "Sigma_end": screening_cloud(state.C)[-1],
+            "steps": state.steps,
+            "residual": state.residual,
         }
-        s_imp_l1 = float("nan")
-        if task.compute_entropy:
-            # Subsystem A(l) = {0, 1, ..., l} (impurity + l bath sites, l = 0..L-2)
-            l_vals = np.arange(0, L - 1, dtype=np.int32)
-            s2_imp = np.asarray(
-                jax.jit(gaussian_sum_renyi2_profile)(state_opt, jnp.asarray(l_vals + 1)),
-                dtype=np.float64,
-            )
-            # Free bath open chain of L sites at half filling (l = 0..L-2 sites)
-            t_free = np.zeros((L, L), dtype=np.float64)
-            for r in range(1, L):
-                t_free[r - 1, r] = t_free[r, r - 1] = -task.t
-            U_free = np.linalg.eigh(t_free)[1][:, :K]
-            free_state = SpinSlater(jnp.asarray(U_free), jnp.asarray(U_free))
-            s2_free = np.asarray(
-                jax.jit(gaussian_sum_renyi2_profile)(free_state, jnp.asarray(l_vals)),
-                dtype=np.float64,
-            )
-            s_imp_u = sorensen_filter(s2_imp[1:], kind="uniform", order=1) - sorensen_filter(
-                s2_free[1:], kind="uniform", order=1
-            )
-            arrays["l_vals"] = l_vals
-            arrays["S2_imp"] = s2_imp
-            arrays["S2_free"] = s2_free
-            arrays["S_imp_U"] = s_imp_u
-            s_imp_l1 = float(s_imp_u[0])
+        for method, results in zip(("boutin_bauer", "greedy_fed + varpro"), chains)
+        for state in results
+    ]
 
-        wall = time.perf_counter() - t0
-        metrics = {
-            "E_total": E_opt,
-            "t_prime": t_prime,
-            "var_total": var_tot,
-            "C0": float(C_r[0]),
-            "Sigma_end": float(Sigma_r[-1]),
-            "S_imp_l1": s_imp_l1,
-            "effective_rank": eff_rank,
-            "gradient": grad_norm,
-            "steps": steps,
-            "wall_s": wall,
+
+def siam_screening(chains):
+    return [
+        {"M": state.stage.rank, "x": x, "C": C, "Sigma": Sigma}
+        for state in chains[0]
+        for x, (C, Sigma) in enumerate(zip(state.C, screening_cloud(state.C)))
+    ]
+
+
+def siam_entropy(chains):
+    return [
+        {
+            "u_over_gamma": state.stage.coupling,
+            "M": state.stage.rank,
+            "l": l,
+            "S2": S2,
+            "S2_free": free,
+            "S_imp": impurity,
+            "residual": state.residual,
         }
-        return metrics, arrays, state_opt
+        for *_, state in chains
+        for l, (S2, free, impurity) in enumerate(zip(state.S2, *impurity_entropy(state.S2)))
+    ]
 
-    run = cache_or_run(spec, _compute, root=runs_root, force=force, state_like=template)
-    return run, run.load_state(template)
 
-
-def _run_2ck_task(spec: RunSpec, *, runs_root: Path, force: bool) -> Run:
-    task = spec.task
-    assert isinstance(task, TwoChannelKondoTask)
-    L, M = task.L, task.M
-    n_sites = 2 * L
-    J_val = 4.0 * task.t * task.g
-    t_mat = lcgs_impurity.two_channel_kondo_hopping(L, t=task.t)
-    template = GaussianSum(
-        coeffs=jnp.zeros((M,), dtype=jnp.float64),
-        branches=SpinSlater(
-            down=jnp.zeros((M, n_sites, L), dtype=jnp.float64),
-            up=jnp.zeros((M, n_sites, L), dtype=jnp.float64),
-        ),
-    )
-
-    def _compute(_run: Run):
-        t0 = time.perf_counter()
-        init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
-        sol, C_r, n0_v, n0_sq = _solve_two_channel_kondo(
-            jnp.asarray(t_mat), J_val, init_st, max_steps=spec.max_steps, tol=spec.tol
-        )
-        C_np = np.asarray(C_r, dtype=np.float64)
-        # Channel-summed correlation K(r) = <S_0 . (S_1(r) + S_2(r))> for r = 1..L-1
-        r_vals = np.arange(1, L, dtype=np.int32)
-        K_r = np.array([C_np[r] + C_np[L + r - 1] for r in r_vals], dtype=np.float64)
-        # K(r) = -K_U(r) - (-1)^r K_{2k_F}(r) (2105.01088 Eq. 635)
-        K_U = -sorensen_filter(K_r, kind="uniform", order=1)
-        K_2kf = np.array([((-1) ** int(r)) * (-K_r[i] - K_U[i]) for i, r in enumerate(r_vals)])
-        n0_mean = float(n0_v)
-        var_n0 = max(float(n0_sq) - n0_mean * n0_mean, 0.0)
-        wall = time.perf_counter() - t0
-        metrics = {
-            "J": J_val,
-            "E_total": float(sol.objective),
-            "n0_mean": n0_mean,
-            "var_n0": var_n0,
-            "C0": float(C_np[0]),
-            "K1": float(K_r[0]),
-            "K_U_r3": float(K_U[2]) if K_U.size > 2 else float("nan"),
-            "K_U_mid": float(K_U[L // 2 - 1]) if K_U.size > 2 else float("nan"),
-            "gradient": float(sol.residual),
-            "steps": int(sol.steps),
-            "wall_s": wall,
-        }
-        arrays = {
-            "coeffs": np.asarray(sol.value.coeffs),
-            "C_r": C_np,
-            "r_vals": r_vals,
-            "K_r": K_r,
+def two_channel_kondo(chains):
+    return [
+        {
+            "g": state.stage.coupling,
+            "M": state.stage.rank,
+            "r": r,
+            "K": K,
             "K_U": K_U,
-            "K_2kf": K_2kf,
+            "E_total": state.E,
+            "charge": 1.0 - 4.0 / 3.0 * state.C[0],  # <(n_0 - 1)^2>
+            "residual": state.residual,
         }
-        return metrics, arrays, sol.value
-
-    return cache_or_run(spec, _compute, root=runs_root, force=force, state_like=template)
-
-
-def _run_ed_verification_task(
-    spec: RunSpec,
-    *,
-    runs_root: Path,
-    force: bool,
-    prev_state: GaussianSum | None = None,
-) -> tuple[Run, GaussianSum]:
-    task = spec.task
-    assert isinstance(task, EDVerificationTask)
-    M = task.M
-    n_sites = 6
-    K = 3
-    template = GaussianSum(
-        coeffs=jnp.zeros((M,), dtype=jnp.float64),
-        branches=SpinSlater(
-            down=jnp.zeros((M, n_sites, K), dtype=jnp.float64),
-            up=jnp.zeros((M, n_sites, K), dtype=jnp.float64),
-        ),
-    )
-
-    def _compute(_run: Run):
-        t0 = time.perf_counter()
-        E_ed, C_ed = get_ed_reference(task.model)
-        H, t_mat = _ed_hamiltonian(task.model)
-        if task.model == "siam":
-            if prev_state is not None and prev_state.n_branches < M:
-                init_st = lcgs_impurity.siam_expand(prev_state, M, seed=task.seed + 13 * M)
-            else:
-                init_st = lcgs_impurity.siam_expand(lcgs_impurity.siam_seed(t_mat), M, seed=task.seed)
-        else:
-            init_st = lcgs_impurity.two_channel_kondo_seed(t_mat, M, task.seed)
-
-        sol = _minimize(H, init_st, strategy="boutin_bauer", max_steps=spec.max_steps, tol=spec.tol, lr=0.3)
-        E_opt = float(sol.objective)
-        C_ng = np.asarray(contraction.spin_spin_correlations(sol.value, source_site=0), dtype=np.float64)
-        abs_err = max(E_opt - E_ed, 1.0e-15)
-        max_c_err = float(np.max(np.abs(C_ng - C_ed)))
-        wall = time.perf_counter() - t0
-        metrics = {
-            "E_total": E_opt,
-            "E_ed": E_ed,
-            "abs_err": abs_err,
-            "rel_err": abs_err / abs(E_ed),
-            "max_C_err": max_c_err,
-            "residual": float(sol.residual),
-            "steps": int(sol.steps),
-            "wall_s": wall,
-        }
-        return metrics, {"C_r": C_ng, "C_ed": C_ed}, sol.value
-
-    run = cache_or_run(spec, _compute, root=runs_root, force=force, state_like=template)
-    return run, run.load_state(template)
+        for (state,) in chains
+        for r, (K, K_U) in enumerate(zip(channel_correlations(state.C), uniform_correlations(state.C)), start=1)
+    ]
 
 
-# ---------------------------------------------------------------------------
-# Summary CSV export and publication-grade 2x2 figure
-# ---------------------------------------------------------------------------
+def ed_verification(chains):
+    rows = []
+    for model, results in (("siam", chains[0]), ("2ck", [state for (state,) in chains[1:]])):
+        E, C = exact(results[0].chain.hamiltonian()[1])
+        for state in results:
+            errors = {"error": state.E - E, "max_C_error": np.abs(state.C - C).max()}
+            rows.append({"model": model, "M": state.stage.rank, "E_total": state.E, "E_ed": E} | errors)
+    return rows
 
 
-def export_summary_csvs(runs_root: Path):
-    """Aggregate cached Run records via gaussianx.experiment.records and export CSVs."""
-    all_rows = records(root=runs_root)
-    run_map = {r.id: r for r in runs(root=runs_root)}
-
-    siam_conv = sorted(
-        [r for r in all_rows if r.get("task.type") == "SIAMTask" and not bool(r.get("task.compute_entropy"))],
-        key=lambda r: (int(r["task.L"]), float(r["task.u_over_gamma"]), str(r["task.method"]), int(r["task.M"])),
-    )
-    siam_ent_runs = sorted(
-        [r for r in all_rows if r.get("task.type") == "SIAMTask" and bool(r.get("task.compute_entropy"))],
-        key=lambda r: (int(r["task.L"]), float(r["task.u_over_gamma"]), int(r["task.M"])),
-    )
-    kondo_runs = sorted(
-        [r for r in all_rows if r.get("task.type") == "TwoChannelKondoTask"],
-        key=lambda r: (int(r["task.L"]), float(r["task.g"]), int(r["task.M"])),
-    )
-    ed_runs = sorted(
-        [r for r in all_rows if r.get("task.type") == "EDVerificationTask"],
-        key=lambda r: (str(r["task.model"]), int(r["task.M"])),
-    )
-
-    if siam_conv:
-        write_rows(
-            BENCH_DIR / "siam_convergence.csv",
-            siam_conv,
-            [
-                "run",
-                "task.L",
-                "task.U",
-                "task.u_over_gamma",
-                "task.M",
-                "task.method",
-                "E_total",
-                "var_total",
-                "C0",
-                "Sigma_end",
-                "effective_rank",
-                "steps",
-                "wall_s",
-            ],
-            extras="ignore",
+def hpc_summary(chains):
+    rows = []
+    for state in (state for results in chains for state in results):
+        coupling, siam = state.stage.coupling, state.chain.model == "anderson"
+        rows.append(
+            {
+                "model": "siam" if siam else "2ck",
+                "size": state.chain.sites,
+                "param": f"U/G={coupling}" if siam else f"g={coupling}",
+                "M": state.stage.rank,
+                "E_total": state.E,
+                "var_total": state.variance if siam else None,
+                "Sigma_end": screening_cloud(state.C)[-1] if siam else None,
+                "K_U_r3": None if siam else uniform_correlations(state.C)[2],
+                "S_imp_l1": impurity_entropy(state.S2)[1][1] if siam else None,
+                "residual": state.residual,
+                "wall_s": state.seconds,
+            }
         )
-
-    # Expand per-cut entropy rows into siam_entropy.csv
-    ent_rows: list[dict[str, Any]] = []
-    for r in siam_ent_runs:
-        arrs = run_map[r["run"]].load_arrays()
-        l_vals = arrs["l_vals"]
-        s2_imp = arrs["S2_imp"]
-        s2_free = arrs["S2_free"]
-        s_imp_u = arrs["S_imp_U"]
-        for i, lv in enumerate(l_vals):
-            ent_rows.append(
-                {
-                    "run": r["run"],
-                    "L": int(r["task.L"]),
-                    "u_over_gamma": float(r["task.u_over_gamma"]),
-                    "M": int(r["task.M"]),
-                    "l": int(lv),
-                    "S2_imp": float(s2_imp[i]),
-                    "S2_free": float(s2_free[i]),
-                    "S_imp_U": float(s_imp_u[i - 1]) if i >= 1 else float(s2_imp[0]),
-                }
-            )
-    if ent_rows:
-        write_rows(
-            BENCH_DIR / "siam_entropy.csv",
-            ent_rows,
-            ["run", "L", "u_over_gamma", "M", "l", "S2_imp", "S2_free", "S_imp_U"],
-            extras="ignore",
-        )
-
-    # Expand per-distance 2CK correlation rows into two_channel_kondo.csv
-    kondo_csv_rows: list[dict[str, Any]] = []
-    for r in kondo_runs:
-        arrs = run_map[r["run"]].load_arrays()
-        for i, rv in enumerate(arrs["r_vals"]):
-            kondo_csv_rows.append(
-                {
-                    "run": r["run"],
-                    "L": int(r["task.L"]),
-                    "n_sites": 2 * int(r["task.L"]),
-                    "g": float(r["task.g"]),
-                    "J": float(r["J"]),
-                    "M": int(r["task.M"]),
-                    "r": int(rv),
-                    "K_r": float(arrs["K_r"][i]),
-                    "K_U": float(arrs["K_U"][i]),
-                    "K_2kf": float(arrs["K_2kf"][i]),
-                    "E_total": float(r["E_total"]),
-                    "n0_mean": float(r["n0_mean"]),
-                    "var_n0": float(r["var_n0"]),
-                }
-            )
-    if kondo_csv_rows:
-        write_rows(
-            BENCH_DIR / "two_channel_kondo.csv",
-            kondo_csv_rows,
-            [
-                "run",
-                "L",
-                "n_sites",
-                "g",
-                "J",
-                "M",
-                "r",
-                "K_r",
-                "K_U",
-                "K_2kf",
-                "E_total",
-                "n0_mean",
-                "var_n0",
-            ],
-            extras="ignore",
-        )
-
-    if ed_runs:
-        write_rows(
-            BENCH_DIR / "ed_verification.csv",
-            ed_runs,
-            [
-                "run",
-                "task.model",
-                "task.M",
-                "E_total",
-                "E_ed",
-                "abs_err",
-                "rel_err",
-                "max_C_err",
-                "steps",
-                "wall_s",
-            ],
-            extras="ignore",
-        )
-
-    return siam_conv, siam_ent_runs, kondo_runs, ed_runs
+    return rows
 
 
-def render_figure(
-    siam_conv: list[dict],
-    siam_ent_runs: list[dict],
-    kondo_runs: list[dict],
-    ed_runs: list[dict],
-    runs_root: Path,
-    out_path: Path,
-) -> None:
-    """Render publication-grade 2x2 PDF using gaussianx.plotting.style() and savefig()."""
-    run_map = {r.id: r for r in runs(root=runs_root)}
-    with ng.plotting.style():
-        import matplotlib.pyplot as plt
-        from mpl_toolkits.axes_grid1.inset_locator import inset_axes
-
-        BLUE = ng.plotting.BLUE
-        RUST = ng.plotting.RUST
-        TEAL = ng.plotting.TEAL
-        GOLD = ng.plotting.GOLD
-        PLUM = ng.plotting.PLUM
-        INK = ng.plotting.INK
-        GRAY = ng.plotting.GRAY
-
-        fig, axes = plt.subplots(2, 2, figsize=(10.4, 7.7))
-        ax_a, ax_b, ax_c, ax_d = axes.ravel()
-
-        # --- Panel (a): SIAM L=16 convergence (boutin_bauer vs greedy_fed+varpro) + Sigma(x) inset ---
-        siam16 = [
-            r
-            for r in siam_conv
-            if int(r["task.L"]) == 16 and math.isclose(float(r["task.u_over_gamma"]), 5.0)
-        ]
-        bb_rows = [r for r in siam16 if r["task.method"] == "boutin_bauer"]
-        fv_rows = [r for r in siam16 if r["task.method"] == "greedy_fed_varpro"]
-        if bb_rows:
-            e_ref = min(float(r["E_total"]) for r in siam16)
-            for rows, color, marker, ls, label in [
-                (bb_rows, BLUE, "o", "-", "Boutin–Bauer"),
-                (fv_rows, RUST, "s", "--", "Greedy FED + VarPro"),
-            ]:
-                if not rows:
-                    continue
-                Ms = np.array([int(r["task.M"]) for r in rows])
-                # Plot exact Hamiltonian variance delta_H^2 (2105.01088 Fig. 1a) and energy gain
-                vars_ = np.maximum(np.array([float(r["var_total"]) for r in rows]), 1.0e-12)
-                raw_dEs = np.array([float(r["E_total"]) - e_ref for r in rows])
-                ax_a.plot(
-                    Ms,
-                    vars_,
-                    color=color,
-                    marker=marker,
-                    ls=ls,
-                    lw=1.45,
-                    ms=4.8,
-                    label=label + r" ($\delta_H^2$)",
-                )
-                # Show energy above best M=8 reference wherever strictly positive
-                mask = raw_dEs > 1.0e-9
-                if np.any(mask):
-                    ax_a.plot(
-                        Ms[mask],
-                        raw_dEs[mask],
-                        color=color,
-                        marker=marker,
-                        mfc="white",
-                        ls=":",
-                        lw=1.05,
-                        ms=4.3,
-                        alpha=0.90,
-                        label=label + r" ($E_M - E_{\mathrm{ref}}$)",
-                    )
-
-            # Inset: Integrated Kondo screening cloud Sigma(x) -> 0 for M=1 vs M=8 (in open upper-right)
-            ax_in = inset_axes(ax_a, width="43%", height="38%", loc="upper right", borderpad=1.0)
-            ax_in.set_facecolor("white")
-            r_m1 = next((r for r in bb_rows if int(r["task.M"]) == 1), None)
-            r_m8 = next((r for r in bb_rows if int(r["task.M"]) == 8), None)
-            xs = np.arange(16)
-            if r_m1 is not None:
-                sig1 = run_map[r_m1["run"]].load_arrays()["Sigma_r"]
-                ax_in.plot(xs, sig1, color=GRAY, ls="--", lw=1.05, label=r"$M=1$")
-            if r_m8 is not None:
-                sig8 = run_map[r_m8["run"]].load_arrays()["Sigma_r"]
-                ax_in.plot(xs, sig8, color=BLUE, ls="-", lw=1.35, label=r"$M=8$")
-            ax_in.axhline(0.0, color=INK, ls=":", lw=0.75)
-            ax_in.set_xticks([0, 5, 10, 15])
-            ax_in.set_yticks([0.0, 0.5, 1.0])
-            ax_in.set_xlabel(r"$x$", fontsize=7, labelpad=1)
-            ax_in.set_ylabel(r"$\Sigma(x)$", fontsize=7, labelpad=1)
-            ax_in.tick_params(labelsize=6.5)
-            ax_in.set_ylim(-0.08, 1.08)
-            ax_in.legend(loc="upper right", fontsize=6.5, frameon=False, handlelength=1.2)
-
-        ax_a.set_xscale("log", base=2)
-        ax_a.set_yscale("log")
-        ax_a.set_xticks([1, 2, 4, 8])
-        ax_a.set_xticklabels(["1", "2", "4", "8"])
-        ax_a.set_ylim(2.0e-6, 0.35)
-        ax_a.set_xlabel(r"Gaussian rank $M$")
-        ax_a.set_ylabel(r"Variance $\delta_H^2$ (solid) & $E_M - E_{\mathrm{ref}}$ (dotted)")
-        ax_a.set_title(r"(a) SIAM convergence & screening cloud ($L=16,\ U/\Gamma=5$)")
-        ax_a.legend(loc="lower left", fontsize=6.9, frameon=False, handlelength=1.6)
-
-        # --- Panel (b): SIAM Impurity Rényi-2 Entanglement Entropy S_imp(l) ---
-        ent_palette = {5.0: (BLUE, "o"), 10.0: (TEAL, "s"), 20.0: (RUST, "^")}
-        for r in siam_ent_runs:
-            if int(r["task.L"]) != 16:
-                continue
-            ug = float(r["task.u_over_gamma"])
-            color, marker = ent_palette.get(ug, (INK, "o"))
-            arrs = run_map[r["run"]].load_arrays()
-            ls_b = arrs["l_vals"][1:]  # l = 1 .. L-2
-            s_imp_u = arrs["S_imp_U"]
-            ax_b.plot(
-                ls_b,
-                s_imp_u,
-                color=color,
-                marker=marker,
-                lw=1.4,
-                ms=4.3,
-                label=rf"$U/\Gamma = {ug:g}$ ($M={int(r['task.M'])}$)",
-            )
-        ax_b.axhline(math.log(2.0), color=INK, ls="--", lw=1.0, label=r"$\ln 2$ (Kondo singlet)")
-        ax_b.axhline(0.0, color=GRAY, ls=":", lw=0.8)
-        ax_b.set_xlim(0.7, 14.3)
-        ax_b.set_ylim(-0.06, 0.78)
-        ax_b.set_xlabel(r"Bath cut length $l$ (sites)")
-        ax_b.set_ylabel(r"Impurity Rényi-2 entropy $S_{\mathrm{imp}}(l)$ (nats)")
-        ax_b.set_title(r"(b) SIAM impurity Rényi-2 entropy ($L=16,\ U=t=1$)")
-        ax_b.legend(
-            loc="upper right",
-            bbox_to_anchor=(0.99, 0.87),
-            fontsize=7.4,
-            frameon=False,
-        )
-
-        # --- Panel (c): 2CK Uniform Spin-Spin Correlation K_U(r) Sign Reversal ---
-        g_styles = {
-            0.25: (BLUE, "o", "-"),
-            0.50: (TEAL, "s", "-"),
-            0.70: (GOLD, "D", "--"),
-            1.00: (RUST, "^", "-"),
-            1.50: (PLUM, "v", "-"),
-        }
-        kondo16 = [r for r in kondo_runs if int(r["task.L"]) == 8]
-        for r in kondo16:
-            gv = round(float(r["task.g"]), 2)
-            color, marker, ls = g_styles.get(gv, (INK, "o", "-"))
-            arrs = run_map[r["run"]].load_arrays()
-            rv = arrs["r_vals"]
-            ku = arrs["K_U"]
-            # Focus on bulk distances r >= 3 away from direct impurity bond r=1 (2105.01088 Fig. 6)
-            mask = rv >= 3
-            tag = r" ($\approx g^*$)" if abs(gv - 0.7) < 1e-6 else ""
-            ax_c.plot(
-                rv[mask],
-                ku[mask],
-                color=color,
-                marker=marker,
-                ls=ls,
-                lw=1.45,
-                ms=4.8,
-                label=rf"$g = {gv:g}${tag}",
-            )
-        ax_c.axhline(0.0, color=INK, ls=":", lw=0.9)
-        ax_c.set_yscale("symlog", linthresh=0.01)
-        ax_c.axhspan(-0.01, 0.01, color=GRAY, alpha=0.10, zorder=0)
-        ax_c.set_ylim(-0.07, 0.36)
-        ax_c.set_xticks([3, 4, 5, 6, 7])
-        ax_c.set_xlabel(r"Distance from impurity $r$")
-        ax_c.set_ylabel(r"Uniform spin correlation $K_U(r)$")
-        ax_c.set_title(r"(c) 2CK sign reversal across $g^* \approx 0.7$ ($2L=16,\ M=12$)")
-        ax_c.legend(loc="upper right", fontsize=7.2, ncol=2, columnspacing=0.8, frameon=False)
-        ax_c.annotate(
-            r"Weak ($g < g^*$): $K_U > 0$",
-            xy=(3.05, 0.085),
-            fontsize=7.2,
-            color=BLUE,
-        )
-        ax_c.annotate(
-            r"Strong ($g > g^*$): $K_U < 0$",
-            xy=(3.05, -0.052),
-            fontsize=7.2,
-            color=PLUM,
-        )
-
-        # --- Panel (d): Exact 6-site Fock-ED Verification (SIAM L=6 & 2CK 2L=6) ---
-        siam_ed = [r for r in ed_runs if r["task.model"] == "siam"]
-        kondo_ed = [r for r in ed_runs if r["task.model"] == "2ck"]
-        if siam_ed:
-            ax_d.plot(
-                [int(r["task.M"]) for r in siam_ed],
-                [float(r["abs_err"]) for r in siam_ed],
-                color=BLUE,
-                marker="o",
-                lw=1.5,
-                ms=5.0,
-                label=r"SIAM ($L=6,\ U=2,\ t'=0.6$)",
-            )
-        if kondo_ed:
-            ax_d.plot(
-                [int(r["task.M"]) for r in kondo_ed],
-                [float(r["abs_err"]) for r in kondo_ed],
-                color=RUST,
-                marker="s",
-                lw=1.5,
-                ms=5.0,
-                label=r"2CK ($2L=6,\ t=0.5,\ J=1.0$)",
-            )
-        ax_d.set_yscale("log")
-        ax_d.set_xticks([1, 2, 4, 8, 12, 16])
-        ax_d.set_xlabel(r"Gaussian rank $M$")
-        ax_d.set_ylabel(r"Ground-state energy error $E_M - E_{\mathrm{ED}}$")
-        ax_d.set_title(r"(d) Exact Fock-ED verification ($\dim = 400$)")
-        ax_d.legend(loc="upper right", fontsize=7.6, frameon=False)
-
-        ng.plotting.savefig(fig, out_path)
-        plt.close(fig)
+TABLES = {
+    function.__name__: function
+    for function in (siam_convergence, siam_screening, siam_entropy, two_channel_kondo, ed_verification, hpc_summary)
+}
 
 
-# ---------------------------------------------------------------------------
-# Suite runner (CLI entrypoint via gaussianx.experiment.run_cli)
-# ---------------------------------------------------------------------------
+def collect(points: dict[str, list[Chain]], root: Path) -> None:
+    """Write the tables whose calculations are complete."""
+    for name, chains in finished(points, root):
+        with jax.enable_x64():
+            rows = TABLES[name]([[load(part, root) for part in chain.beginnings] for chain in chains])
+        write_rows(HERE / f"{name}.csv", rows)
 
 
-def run_suite(cfg: SuiteConfig) -> None:
-    """Execute requested Boutin–Bauer impurity suites, cache runs, export CSVs, and render PDF."""
-    runs_root = Path(cfg.runs_dir)
-    runs_root.mkdir(parents=True, exist_ok=True)
-    t_start = time.perf_counter()
+@plotting.style()
+def plot() -> None:
+    names = ("siam_convergence", "siam_screening", "siam_entropy", "two_channel_kondo", "ed_verification")
+    convergence, screening, entropy, correlations, errors = (pd.read_csv(HERE / f"{name}.csv") for name in names)
+    figure, ((ax_a, ax_b), (ax_c, ax_d)) = plt.subplots(2, 2, figsize=(10.4, 7.7))
 
-    with jax.enable_x64():
-        if cfg.suite == "quick":
-            print("=== [Panel a] SIAM L=16 (U=1, t=1, U/Gamma=5) Convergence & Screening Cloud ===")
-            for method in ("boutin_bauer", "greedy_fed_varpro"):
-                prev: GaussianSum | None = None
-                for M in (1, 2, 4, 8):
-                    spec = RunSpec(
-                        task=SIAMTask(
-                            L=16,
-                            U=1.0,
-                            t=1.0,
-                            u_over_gamma=5.0,
-                            M=M,
-                            method=method,
-                            compute_entropy=False,
-                            seed=42,
-                        ),
-                        max_steps=200,
-                        tol=1.0e-9,
-                        resources=cfg.resources,
-                    )
-                    run, prev = _run_siam_task(
-                        spec, runs_root=runs_root, force=cfg.force, prev_state=prev
-                    )
-                    m = run.metrics
-                    print(
-                        f"  {method:17s} M={M}: E={m['E_total']:.7f}, var={m['var_total']:.2e}, "
-                        f"Sigma(L-1)={m['Sigma_end']:.2e} [{run.id}, {m['wall_s']:.2f}s]"
-                    )
+    lowest = convergence.E_total.min()
+    looks = (("Boutin–Bauer", BLUE, "o", "-"), ("Greedy FED + VarPro", RUST, "s", "--"))
+    for (label, color, marker, line), (_, part) in zip(looks, convergence.groupby("method", sort=False)):
+        style = {"color": color, "marker": marker}
+        ax_a.plot(part.M, part.var_total, ls=line, lw=1.45, ms=4.8, label=rf"{label} ($\delta_H^2$)", **style)
+        part = part[part.E_total > lowest + 1e-9]
+        style |= {"mfc": "white", "alpha": 0.9, "label": rf"{label} ($E_M - E_{{\mathrm{{ref}}}}$)"}
+        ax_a.plot(part.M, part.E_total - lowest, ls=":", lw=1.05, ms=4.3, **style)
+    ax_a.set_xscale("log", base=2)
+    ax_a.set_yscale("log")
+    ax_a.set_xticks([1, 2, 4, 8], ["1", "2", "4", "8"])
+    ax_a.set_ylim(0.34 * convergence.var_total.min(), 0.35)
+    ax_a.set_xlabel(r"Gaussian rank $M$")
+    ax_a.set_ylabel(r"Variance $\delta_H^2$ (solid) & $E_M - E_{\mathrm{ref}}$ (dotted)")
+    ax_a.set_title(r"(a) SIAM convergence & screening cloud ($L=16,\ U/\Gamma=5$)")
+    ax_a.legend(loc="lower left", fontsize=6.9, handlelength=1.6)
 
-            print("\n=== [Panel b] SIAM L=16 Impurity Rényi-2 Entanglement Entropy ===")
-            for ug in (5.0, 10.0, 20.0):
-                spec = RunSpec(
-                    task=SIAMTask(
-                        L=16,
-                        U=1.0,
-                        t=1.0,
-                        u_over_gamma=ug,
-                        M=8,
-                        method="boutin_bauer",
-                        compute_entropy=True,
-                        seed=42,
-                    ),
-                    max_steps=200,
-                    tol=1.0e-9,
-                    resources=cfg.resources,
-                )
-                run, _ = _run_siam_task(spec, runs_root=runs_root, force=cfg.force)
-                m = run.metrics
-                print(
-                    f"  U/Gamma={ug:4.1f} M=8: E={m['E_total']:.7f}, S_imp(l=1)={m['S_imp_l1']:.4f} "
-                    f"(ln2={math.log(2):.4f}), Sigma(L-1)={m['Sigma_end']:.2e} [{run.id}, {m['wall_s']:.2f}s]"
-                )
+    inset = inset_axes(ax_a, width="43%", height="38%", loc="upper right", borderpad=1.0)
+    for rank, style in ((1, {"color": GRAY, "ls": "--", "lw": 1.05}), (8, {"color": BLUE, "lw": 1.35})):
+        cloud = screening[screening.M == rank]
+        inset.plot(cloud.x, cloud.Sigma, label=f"$M={rank}$", **style)
+    inset.axhline(0.0, color=INK, ls=":", lw=0.75)
+    inset.set_xticks([0, 5, 10, 15])
+    inset.set_yticks([0.0, 0.5, 1.0])
+    inset.set_xlabel("$x$", fontsize=7, labelpad=1)
+    inset.set_ylabel(r"$\Sigma(x)$", fontsize=7, labelpad=1)
+    inset.tick_params(labelsize=6.5)
+    inset.set_ylim(-0.08, 1.08)
+    inset.legend(loc="upper right", fontsize=6.5, handlelength=1.2)
 
-            print("\n=== [Panel c] Symmetric 2CK 2L=16 (t=0.5) K_U(r) Sign Reversal ===")
-            for g in (0.25, 0.5, 0.7, 1.0, 1.5):
-                spec = RunSpec(
-                    task=TwoChannelKondoTask(L=8, t=0.5, g=g, M=12, seed=7),
-                    max_steps=260,
-                    tol=1.0e-8,
-                    resources=cfg.resources,
-                )
-                run = _run_2ck_task(spec, runs_root=runs_root, force=cfg.force)
-                m = run.metrics
-                print(
-                    f"  g={g:4.2f} (J={m['J']:4.2f}) M=12: E={m['E_total']:.6f}, "
-                    f"K_U(r=3)={m['K_U_r3']:+.4f}, n0={m['n0_mean']:.6f}, var(n0)={m['var_n0']:.1e} "
-                    f"[{run.id}, {m['wall_s']:.2f}s]"
-                )
+    entropy = entropy[entropy.l > 0]
+    for ((coupling, rank), part), color, marker in zip(
+        entropy.groupby(["u_over_gamma", "M"]), (BLUE, TEAL, RUST), "os^"
+    ):
+        label = rf"$U/\Gamma = {coupling:g}$ ($M={rank}$)"
+        ax_b.plot(part.l, part.S_imp, color=color, marker=marker, lw=1.4, ms=4.3, label=label)
+    ax_b.axhline(np.log(2.0), color=INK, ls="--", lw=1.0, label=r"$\ln 2$ (Kondo singlet)")
+    ax_b.axhline(0.0, color=GRAY, ls=":", lw=0.8)
+    ax_b.set_xlim(0.7, 14.3)
+    ax_b.set_ylim(-0.06, 0.78)
+    ax_b.set_xlabel(r"Bath cut length $l$ (sites)")
+    ax_b.set_ylabel(r"Impurity Rényi-2 entropy $S_{\mathrm{imp}}(l)$ (nats)")
+    ax_b.set_title(r"(b) SIAM impurity Rényi-2 entropy ($L=16,\ U=t=1$)")
+    ax_b.legend(loc="upper right", bbox_to_anchor=(0.99, 0.87), fontsize=7.4)
 
-            print("\n=== [Panel d] Exact 6-Site Fock-ED Verification (SIAM L=6 & 2CK 2L=6) ===")
-            for model, m_list in [("siam", (1, 2, 4, 8, 12)), ("2ck", (2, 4, 8, 12, 16))]:
-                prev_ed: GaussianSum | None = None
-                for M in m_list:
-                    spec = RunSpec(
-                        task=EDVerificationTask(model=model, M=M, seed=17 if model == "siam" else 7),
-                        max_steps=450 if model == "2ck" else 260,
-                        tol=1.0e-10,
-                        resources=cfg.resources,
-                    )
-                    run, prev_ed = _run_ed_verification_task(
-                        spec, runs_root=runs_root, force=cfg.force, prev_state=prev_ed
-                    )
-                    m = run.metrics
-                    print(
-                        f"  {model:4s} M={M:2d}: E={m['E_total']:.8f} (ED={m['E_ed']:.8f}), "
-                        f"err={m['abs_err']:.2e}, max|dC|={m['max_C_err']:.2e} "
-                        f"[{run.id}, {m['wall_s']:.2f}s]"
-                    )
+    correlations = correlations[correlations.r >= 3]  # without the strong bond at the impurity
+    looks = zip((BLUE, TEAL, GOLD, RUST, PLUM), "osD^v", ("-", "-", "--", "-", "-"))
+    for (g, part), (color, marker, line) in zip(correlations.groupby("g"), looks):
+        label = f"$g = {g:g}$" + (r" ($\approx g^*$)" if g == 0.7 else "")
+        ax_c.plot(part.r, part.K_U, color=color, marker=marker, ls=line, lw=1.45, ms=4.8, label=label)
+    ax_c.axhline(0.0, color=INK, ls=":", lw=0.9)
+    ax_c.set_yscale("symlog", linthresh=0.01)
+    ax_c.axhspan(-0.01, 0.01, color=GRAY, alpha=0.1, zorder=0)
+    ax_c.set_ylim(-0.07, 0.36)
+    ax_c.set_xticks([3, 4, 5, 6, 7])
+    ax_c.set_xlabel("Distance from impurity $r$")
+    ax_c.set_ylabel("Uniform spin correlation $K_U(r)$")
+    ax_c.set_title(r"(c) 2CK sign reversal across $g^* \approx 0.7$ ($2L=16,\ M=12$)")
+    ax_c.legend(loc="upper right", fontsize=7.2, ncol=2, columnspacing=0.8)
+    ax_c.annotate("Weak ($g < g^*$): $K_U > 0$", xy=(3.05, 0.085), fontsize=7.2, color=BLUE)
+    ax_c.annotate("Strong ($g > g^*$): $K_U < 0$", xy=(3.05, -0.052), fontsize=7.2, color=PLUM)
 
-        elif cfg.suite == "hpc":
-            print("=== [HPC] Large-Bath SIAM (L=60, 100) & 2CK (2L=60, 100) ===")
-            for L in (60, 100):
-                for ug in (5.0, 10.0):
-                    for M in (1, 4, 8, 16):
-                        spec = RunSpec(
-                            task=SIAMTask(
-                                L=L,
-                                U=1.0,
-                                t=1.0,
-                                u_over_gamma=ug,
-                                M=M,
-                                method="boutin_bauer",
-                                compute_entropy=(M == 16),
-                                seed=42,
-                            ),
-                            max_steps=300,
-                            tol=1.0e-8,
-                            resources=cfg.resources,
-                        )
-                        run, _ = _run_siam_task(spec, runs_root=runs_root, force=cfg.force)
-                        m = run.metrics
-                        print(
-                            f"  SIAM L={L:3d} U/G={ug:4.1f} M={M:2d}: E={m['E_total']:.7f}, "
-                            f"var={m['var_total']:.2e}, Sigma={m['Sigma_end']:.2e} [{run.id}, {m['wall_s']:.1f}s]"
-                        )
-            for L in (30, 50):
-                for g in (0.25, 0.5, 0.7, 1.0, 1.5):
-                    spec = RunSpec(
-                        task=TwoChannelKondoTask(L=L, t=0.5, g=g, M=24, seed=7),
-                        max_steps=350,
-                        tol=1.0e-8,
-                        resources=cfg.resources,
-                    )
-                    run = _run_2ck_task(spec, runs_root=runs_root, force=cfg.force)
-                    m = run.metrics
-                    print(
-                        f"  2CK 2L={2 * L:3d} g={g:4.2f} M=24: E={m['E_total']:.6f}, "
-                        f"K_U(r=3)={m['K_U_r3']:+.4f} [{run.id}, {m['wall_s']:.1f}s]"
-                    )
-        elif cfg.suite != "plot":
-            raise ValueError(f"Unsupported suite {cfg.suite!r}; expected 'quick', 'hpc', or 'plot'.")
+    looks = {
+        "siam": {"color": BLUE, "marker": "o", "label": r"SIAM ($L=6,\ U=2,\ t'=0.6$)"},
+        "2ck": {"color": RUST, "marker": "s", "label": r"2CK ($2L=6,\ t=0.5,\ J=1.0$)"},
+    }
+    for model, style in looks.items():
+        part = errors[errors.model == model]
+        ax_d.plot(part.M, part.error, lw=1.5, ms=5.0, **style)
+    ax_d.set_yscale("log")
+    ax_d.set_xticks([1, 2, 4, 8, 12, 16])
+    ax_d.set_xlabel("Gaussian rank $M$")
+    ax_d.set_ylabel(r"Ground-state energy error $E_M - E_{\mathrm{ED}}$")
+    ax_d.set_title(r"(d) Exact Fock-ED verification ($\dim = 400$)")
+    ax_d.legend(loc="upper right", fontsize=7.6)
 
-    siam_conv, siam_ent_runs, kondo_runs, ed_runs = export_summary_csvs(runs_root)
-    if cfg.plot or cfg.suite == "plot":
-        fig_path = BENCH_DIR / "fig1_boutin_bauer_impurity.pdf"
-        render_figure(siam_conv, siam_ent_runs, kondo_runs, ed_runs, runs_root, fig_path)
-        print(f"\nRendered figure -> {fig_path}")
-    print(f"Total elapsed: {time.perf_counter() - t_start:.1f}s")
-
-
-def main() -> None:
-    run_cli(SuiteConfig, run_suite, prog="run_boutin_bauer.py")
+    webp = HERE.parents[1] / "docs/assets/benchmarks/lcgs/repro_fig_boutin_bauer_impurity.webp"
+    plotting.savefig(figure, HERE / "fig1_boutin_bauer_impurity.pdf", webp=webp, dpi=200, max_width=1650, close=True)
 
 
 if __name__ == "__main__":
-    main()
+    arguments = sys.argv[1:]
+    if large := "--cluster" in arguments:
+        arguments.remove("--cluster")
+    points = grid(large)
+    sweep_cli(points, compute, partial(collect, points), RUNS, plot=plot, argv=arguments)

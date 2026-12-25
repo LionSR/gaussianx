@@ -175,3 +175,17 @@ def test_hann_amplitude_peak_and_first_downward_zero():
     # Upward crossings are skipped; the zero is interpolated linearly.
     assert spectra.first_downward_zero([0.0, 1.0, 2.0, 3.0], [-1.0, 1.0, -1.0, 3.0]) == 1.5
     assert np.isnan(spectra.first_downward_zero([0.0, 1.0], [-1.0, 1.0]))
+
+
+@pytest.mark.parametrize(
+    "order, degree, exact",
+    [(1, 1, slice(1, -1)), (3, 1, slice(None)), (3, 2, slice(1, -1)), (3, 3, slice(3, -3))],
+)
+def test_sorensen_filter_separates_smooth_and_alternating_parts(order, degree, exact):
+    """The interpolation between sites of equal parity is exact for polynomials, of lower degree near the ends."""
+    r = np.arange(12.0)
+    smooth, amplitude = (r / 5 - 1) ** degree + r / 7, (0.9 - r / 9) ** degree - 0.3
+    alternating = (-1) ** r * amplitude
+    for kind, part in (("uniform", smooth), ("staggered", alternating)):
+        filtered = spectra.sorensen_filter(smooth + alternating, kind=kind, order=order)
+        assert_allclose(filtered[exact], part[exact], atol=1e-14)

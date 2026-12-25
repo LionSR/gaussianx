@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -542,6 +542,18 @@ def _sweep_shard(configs, compute_fn, root, force, shard) -> list[Run]:
     return sweep(configs, compute_fn, shard=shard, root=root, force=force)
 
 
+def finished[T](grid: Mapping[str, Collection[T]], root: str | Path = ROOT) -> Iterator[tuple[str, Collection[T]]]:
+    r"""Yield the entries of a grid whose runs are all complete, and print how many are missing in the others.
+
+    With it, a script writes the tables of some figures before the runs of all others are done.
+    """
+    for name, configs in grid.items():
+        if missing := sum(not Run.of(config, root).complete for config in configs):
+            print(f"{name}: {missing} of {len(configs)} runs are missing")
+        else:
+            yield name, configs
+
+
 def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int = 1) -> Iterator[Any]:
     r"""Yield ``fn(*args)`` in order, like :func:`map`, from ``workers`` spawned processes.
 
@@ -646,6 +658,7 @@ __all__ = [
     "Run",
     "cache_or_run",
     "data_root",
+    "finished",
     "process_map",
     "records",
     "runs",

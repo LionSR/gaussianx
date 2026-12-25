@@ -371,11 +371,13 @@ def sorensen_filter(
 ) -> np.ndarray:
     r"""Decompose a 1D spatial profile into uniform and alternating $(-1)^r$ parts (Sørensen–Affleck filter).
 
-    - `order=1` (default): 3-point filter with interior weights $(\frac{1}{4}, \frac{1}{2}, \frac{1}{4})$
-      and boundary two-point averages $\frac{1}{2}(v_0 + v_1)$, $\frac{1}{2}(v_{L-2} + v_{L-1})$.
-    - `order=3`: cubic opposite-parity interpolation on interior sites $3 \le r \le L - 4$
-      with weights $(-\frac{1}{32}, 0, \frac{9}{32}, \frac{1}{2}, \frac{9}{32}, 0, -\frac{1}{32})$,
-      falling back to `order=1` near the edges.
+    With $v(r) = u(r) + (-1)^r a(r)$, the sites of the other parity carry $u - (-1)^r a$. Interpolated to the
+    site $r$ and averaged with $v(r)$, they leave the uniform part $u(r)$.
+
+    - `order=1` (default): the mean of the two neighbors, and the only neighbor at the two ends.
+    - `order=3`: cubic interpolation through $r \pm 1$ and $r \pm 3$ with weights $\frac{9}{16}$ and
+      $-\frac{1}{16}$, quadratic interpolation where one of these sites is missing, and linear extrapolation
+      at the two ends. Profiles of fewer than six sites use `order=1`.
     - `kind="staggered"` returns `vals - sorensen_filter(vals, kind="uniform", order=order)`
       so the uniform and staggered parts sum identically to `vals`.
     """
@@ -387,19 +389,17 @@ def sorensen_filter(
     v = np.asarray(vals, dtype=dtype)
     if v.ndim != 1:
         raise ValueError(f"sorensen_filter expects a 1D array, got shape {v.shape}.")
-    if v.size <= 1:
-        uniform = v.copy()
-    else:
-        uniform = np.empty_like(v)
-        uniform[0] = 0.5 * (v[0] + v[1])
-        uniform[-1] = 0.5 * (v[-2] + v[-1])
-        if v.size > 2:
-            uniform[1:-1] = 0.25 * v[:-2] + 0.5 * v[1:-1] + 0.25 * v[2:]
-        if order == 3 and v.size >= 7:
-            uniform[3:-3] = (
-                -v[:-6] + 9.0 * v[2:-4] + 16.0 * v[3:-3] + 9.0 * v[4:-2] - v[6:]
-            ) / 32.0
-    return uniform if kind == "uniform" else (v - uniform)
+    other = v.copy()
+    if order == 3 and v.size >= 6:
+        other[3:-3] = (9 * (v[2:-4] + v[4:-2]) - v[:-6] - v[6:]) / 16
+        other[1:3] = (3 * v[:2] + 6 * v[2:4] - v[4:6]) / 8
+        other[-3:-1] = (3 * v[-2:] + 6 * v[-4:-2] - v[-6:-4]) / 8
+        other[0], other[-1] = (3 * v[1] - v[3]) / 2, (3 * v[-2] - v[-4]) / 2
+    elif v.size > 1:
+        other[1:-1] = (v[:-2] + v[2:]) / 2
+        other[0], other[-1] = v[1], v[-2]
+    uniform = (v + other) / 2
+    return uniform if kind == "uniform" else v - uniform
 
 
 def extract_dos_peak(
