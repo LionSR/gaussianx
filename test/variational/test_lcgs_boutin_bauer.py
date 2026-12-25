@@ -778,6 +778,18 @@ def test_spin_flip_pair_lowers_the_siam_energy_below_uhf():
         assert float(sol_pair.objective) < float(sol_uhf.objective) - 0.05
 
 
+def test_greedy_growth_finds_a_second_determinant_on_a_long_chain():
+    """The second determinant must gain more than the spin-flipped first one; a random one gains 1e-12 on 24 sites."""
+    with jax.enable_x64():
+        t_mat, U_vec, _ = lcgs_impurity.siam_chain(24, U=1.0, u_over_gamma=5.0)
+        H = Hubbard(jnp.asarray(t_mat), jnp.asarray(U_vec))
+        first = minimize_gaussian_sum(H, lcgs_impurity.siam_seed(t_mat), tol=1e-9, lr=0.25).checked()
+        grown = minimize_gaussian_sum(
+            H, first.value, strategy="greedy_fed", target_branches=2, freeze_init=True, tol=1e-8, lr=0.25
+        ).checked()
+        assert float(grown.objective) < float(spin_flip_pair(first.value).expect(H)) < float(first.objective) - 0.01
+
+
 def test_two_channel_kondo_seed_has_unit_impurity_occupation():
     """Every seed branch has orthonormal orbitals and exactly one electron on the impurity site."""
     with jax.enable_x64():
