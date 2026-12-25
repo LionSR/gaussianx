@@ -4,7 +4,7 @@ Calculations for S. Jiang and T. Shi, *Scalable Simulation of Strongly Correlate
 
 | Script | Systems | Output |
 |---|---|---|
-| [reproduce_2607_08176_gallery.py](reproduce_2607_08176_gallery.py) | All figures and tables of the paper, with exact electrons on 8 to 12 sites | `fig1_2607_*.pdf` to `fig11_2607_*.pdf`, `data_2607/` |
+| [reproduce_2607_08176_gallery.py](reproduce_2607_08176_gallery.py) | All figures and tables of the paper, with exact electrons on 8 to 12 sites. [gallery_figures.py](gallery_figures.py) draws them | `data_2607/`, `fig1_2607_*.pdf` to `fig11_2607_*.pdf` |
 | [reproduce_2607_08176.py](reproduce_2607_08176.py) | Open chains of 8 and 16 sites with the couplings of Fig. 1, half-filled ladders with those of Fig. 3 | `repro_2607_fig1_chains.csv`, `repro_2607_fig3_ladders.csv` |
 | [run_ngsmps.py](run_ngsmps.py) | Half-filled ladders at $U=3t$, $\omega_0=2t$ | `exact_check_2x4.csv`, `cylinder_2x6_crossover.csv`, `bond_convergence_2x6.csv`, `fig1_ngsmps_cylinder.pdf` |
 
@@ -59,18 +59,29 @@ On 16 sites with 12 electrons and $\lambda = 0.05$ the interaction between neigh
 
 With slow phonons and strong coupling the alternation between electrons and phonons can end in different states, so the solver compares four starts. On the chain of 16 sites with 12 electrons, $r_g = 4$ and $\lambda = 0.45$, these and 18 other starts ended in four states whose electrons gather in different places, with $E/N = -5.81798 t$, $-5.83564 t$, $-5.85375 t$ and $-5.86241 t$. Two of the default starts lead to the lowest one, which is in the table. Other systems can have a lower state that none of the four starts reaches.
 
+### Stored data that miss the lowest state
+
+`data_2607/` was computed with earlier versions of the solver. At the following points the present version finds a lower state. The files stay as they are until the comparison page is revised.
+
+| File | Points | Present result |
+|:--|:--|:--|
+| `fig1_local.nc`, rings | 12 of 60, with $r_g \ge 1$ and $\lambda \ge 0.61$ | total energy lower by $0.03t$ to $5.8t$, with a density that is not uniform and a weaker attraction between neighbors. With one hole, $\lambda = 1.37$ and $r_g = 3$ or 4 the attraction is $0.67t$ instead of about $1.05t$ |
+| `fig1_local.nc`, open chains | 6 of 60, with $r_g = 1$ to 3 and $\lambda = 0.61$ or $0.96$ | total energy lower by $0.001t$ to $0.13t$. The chains are phase separated as before |
+| `fig9_local.nc`, panel (c) | $u = 7$ and $10$ | total energy $-29.778t$ instead of $-29.036t$, and $-27.030t$ instead of $-26.902t$. The energy of the translation-invariant state at $u = 7$ falls from $-27.073t$ to $-27.333t$ |
+| `fig11_local.nc`, $3 \times 3$ sites | $\lambda = 6.5$ and $7$ | total energy lower by $0.024t$ and $0.033t$, double occupancy changed by less than $10^{-3}$ |
+
+A state whose density breaks a symmetry of the lattice has copies of the same energy, and a new calculation can return another copy. The densities in Figs. 2(a) and 6(a) can then appear reflected or shifted. The interactions in Figs. 1(a, c) and 6(b) change as well, by up to $0.04t$, because their definition refers to one site of the lattice.
+
 ## How to run
 
-Install the optional packages with `uv pip install -e '.[tn,quspin,benchmarks]'`. Both scripts compute their points first and then write the tables:
+Install the optional packages with `uv pip install -e '.[tn,quspin,benchmarks]'`. The three scripts take the same options. They compute their points first and then write the tables and figures, for example:
 
 ```sh
-python benchmarks/ngsmps/run_ngsmps.py --stage run --workers 8
-python benchmarks/ngsmps/run_ngsmps.py --stage collect
-python benchmarks/ngsmps/reproduce_2607_08176.py --stage run --workers 8
-python benchmarks/ngsmps/reproduce_2607_08176.py --stage collect
+python benchmarks/ngsmps/reproduce_2607_08176_gallery.py --stage run --workers 8
+python benchmarks/ngsmps/reproduce_2607_08176_gallery.py --stage collect
 ```
 
-Finished points are kept in `benchmarks/ngsmps/runs` and not computed again. With `--shard i n` a job array can share the points.
+Finished points are kept in `benchmarks/ngsmps/runs` and not computed again. With `--shard i n` a job array can share the points. `--stage plot` only draws the figures again from the stored data. With `--cluster` the gallery script uses the lattices of the paper and matrix-product states, which would take very long at present (see below).
 
 ## Limits
 
