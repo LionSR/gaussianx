@@ -6,6 +6,8 @@ Skipped automatically when `quimb` is absent; runs in `< 35 s` when installed:
 - Real-time moving-frame `evolve_spin_boson_td_ngsmps` energy/purity conservation & accuracy vs `fock` and HP on N=2, 4 (with negative delta_k < 0), plus N=16 unbounded-phonon smoke test.
 """
 
+from functools import partial
+
 import pytest
 
 qtn = pytest.importorskip("quimb.tensor")
@@ -120,13 +122,17 @@ def test_exact_conditional_weyl_pullback_and_z2_projection_vs_fock_n2():
         assert abs(ov) < 1.0
 
 
-def test_even_solution_at_strong_coupling_breaks_the_mirror_symmetry():
-    """One ion next to the center takes over the phonons. A start with mirror symmetry ends 2% higher in energy."""
+def test_phonons_follow_one_ion_at_strong_coupling_and_even_parity():
+    """The other ions then keep the energy of their transverse fields. The start for weak coupling ends 5% higher."""
     with jax.enable_x64():
         chain = rh.rabi_hubbard_uniform_chain(4, 0.0)
-        chain = chain.with_g(1.8 * chain.g_c_mf)
-        lam = solve_spin_boson_ngsmps_ground(chain, max_bond=16, z2_symmetric=True).checked().value.lam_x
-        assert jnp.max(jnp.abs(lam - lam[::-1, ::-1])) > 1.0
+        solve = partial(
+            solve_spin_boson_ngsmps_ground, chain.with_g(1.6 * chain.g_c_mf), max_bond=16, z2_symmetric=True
+        )
+        state = solve().checked().value
+        displacements = jnp.sort(jnp.linalg.norm(state.lam_x, axis=0))
+        assert displacements[-1] > 50.0 * displacements[-2]
+        assert state.energy < 1.04 * solve(multi_start=False).checked().objective
 
 
 def test_equilibrium_ngsmps_ground_variational_bound_and_accuracy_n2_n4():

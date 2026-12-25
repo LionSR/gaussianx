@@ -46,6 +46,7 @@ The system is a `gaussianx.operator.SpinBosonSystem`. The pullback is an
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import math
 from typing import Any
 
@@ -406,6 +407,15 @@ def spin_boson_observables(
 # ---------------------------------------------------------------------------
 
 
+def _even_superposition(vecs: list[np.ndarray]) -> Any:
+    r"""Normalized sum of the product state of `vecs` and its image under the parity $P = \prod_k (-\sigma^z_k)$."""
+    sites = [SpinSite(pauli=True)] * len(vecs)
+    image = [np.array([-1.0, 1.0]) * v for v in vecs]
+    psi = product_state_mps(sites, vecs, dtype=np.float64) + product_state_mps(sites, image, dtype=np.float64)
+    psi.normalize()
+    return psi
+
+
 def _even_parity_initial_mps(n_sites: int, *, seed: int = 42) -> Any:
     r"""Build a small-bond $\mathbb{Z}_2$-even ($P = \prod_k (-\sigma_k^z) = +1$) spin trial MPS.
 
@@ -419,21 +429,13 @@ def _even_parity_initial_mps(n_sites: int, *, seed: int = 42) -> Any:
     if N == 1:
         return product_state_mps(sites, [1])
 
-    # P |s_1 ... s_N>_x = (-1)^N |-s_1 ... -s_N>_x, so |s>_x + (-1)^N |-s>_x has P = +1.
     p_x = np.array([1.0, 1.0]) / math.sqrt(2.0)
     m_x = np.array([1.0, -1.0]) / math.sqrt(2.0)
-    sign = 1.0 if N % 2 == 0 else -1.0
-
-    def cat(a: list[np.ndarray], b: list[np.ndarray]) -> Any:
-        psi = product_state_mps(sites, a) + product_state_mps(sites, [sign * b[0], *b[1:]])
-        psi.normalize()
-        return psi
-
-    stag = [p_x if k % 2 == 0 else m_x for k in range(N)]
+    staggered = [p_x if k % 2 == 0 else m_x for k in range(N)]
     psi = (
         product_state_mps(sites, [1] * N)
-        + 0.4 * cat(stag, [m_x if k % 2 == 0 else p_x for k in range(N)])
-        + 0.15 * cat([p_x] * N, [m_x] * N)
+        + 0.4 * _even_superposition(staggered)
+        + 0.15 * _even_superposition([p_x] * N)
     )
     rng = np.random.default_rng(seed)
     for _ in range(min(3, N)):
@@ -488,11 +490,15 @@ def _mean_field_gap(b0: Array, w0: Array, g0: Array, d0: Array) -> Array:
     return jnp.sum(4.0 * g0**2 / (d0 * jnp.sqrt(w0**2 + 16.0 * g0**2 * b0**2))) - 1.0
 
 
-def _mean_field_broken_seed(system: SpinBosonSystem) -> tuple[Any, Array, Array]:
-    r"""Build mean-field broken-$\mathbb{Z}_2$ seed `(spin_mps, Delta_x, lam_x)` from `SM Sec. V.A` (`Eq. (S14)`).
+def _mean_field_start(system: SpinBosonSystem, *, even: bool) -> tuple[Any, Array, Array]:
+    r"""Spins, $\lambda_x$ and $\Delta_x$ of the displaced mean-field state (`2110.03227`, SM Sec. V.A, Eq. (S14)).
 
-    The soft-mode amplitude $b_0$ solves the mean-field gap equation in mode 0; below
-    threshold, or for $b_0 < 1/4$, a small symmetry-breaking amplitude $b_0 = 1/4$ is used.
+    The amplitude $b_0$ of the lowest mode solves the mean-field gap equation. Below the transition, or for
+    $b_0 < 1/4$, the value 1/4 breaks the parity.
+
+    With `even=True` the displacement follows the sign of one $\sigma^x_j$ instead, through $\lambda_x$. The sum over
+    both signs, with all other spins reversed too, has even parity. Compared with the mean-field state it loses only
+    the energy of spin $j$ in the field $\omega_{0,j}$, so $j$ is the spin for which this energy is smallest.
     """
     w0_np, Om_np, G_np = _arrays(system)
     N_b, N = G_np.shape
@@ -512,16 +518,23 @@ def _mean_field_broken_seed(system: SpinBosonSystem) -> tuple[Any, Array, Array]
     # Spin ground states of hz_i sz_i + hx_i sx_i, with <sx_i> = -hx_i / r_i
     hx_i = 2.0 * g0 * b0
     hz_i = 0.5 * w0_np
-    sx_mf = -hx_i / np.maximum(np.hypot(hx_i, hz_i), 1e-12)
+    r_i = np.maximum(np.hypot(hx_i, hz_i), 1e-12)
     vecs = [np.linalg.eigh(np.array([[hz, hx], [hx, -hz]]))[1][:, 0] for hz, hx in zip(hz_i, hx_i)]
 
     # Multi-mode mean-field displacement x_mf = -2 Omega^{-1} G <sigma_x>, and a small
     # polaron dressing that does not quench the transverse field.
-    Delta_x = -2.0 * np.linalg.solve(Om_np, G_np @ sx_mf)
+    Delta_x = 2.0 * np.linalg.solve(Om_np, G_np @ (hx_i / r_i))
     w0_bar = float(np.mean(np.abs(w0_np)))
     lam_x = -0.15 * 2.0 * np.linalg.solve(Om_np + w0_bar * np.eye(N_b), G_np)
-    mps = product_state_mps([SpinSite(pauli=True)] * N, vecs, dtype=np.float64)
-    return mps, jnp.asarray(Delta_x, dtype=jnp.float64), jnp.asarray(lam_x, dtype=jnp.float64)
+    if not even:
+        mps = product_state_mps([SpinSite(pauli=True)] * N, vecs, dtype=np.float64)
+        return mps, jnp.asarray(lam_x), jnp.asarray(Delta_x)
+
+    j = int(np.argmin(hz_i**2 / r_i))
+    sign = -math.copysign(1.0, hx_i[j])
+    vecs[j] = np.array([1.0, sign])
+    lam_x[:, j] = sign * Delta_x
+    return _even_superposition(vecs), jnp.asarray(lam_x), jnp.zeros(N_b)
 
 
 def z2_projected_observables(
@@ -644,13 +657,13 @@ def solve_spin_boson_ngsmps_ground(
 
     The state is invariant under time reversal: $\lambda_p = 0$, $\Delta_p = 0$, $\Gamma_{xp} = 0$ and
     $\Gamma_{xx} = \Gamma_{pp}^{-1}$. The solve starts from `init_state`, or else from a state of even parity with
-    $\Delta_x = 0$ and a $\lambda_x$ that varies by up to 10 percent between the spins, since at strong coupling the
-    lowest solution of even parity has fewer symmetries than the system. With `multi_start=True` it then also starts
-    from the displaced mean-field state and returns the lower energy. Pass the result to `z2_projected_observables` for
-    the energy and the correlations of its projection onto even parity.
+    $\Delta_x = 0$ and the $\lambda_x$ of weak coupling. With `multi_start=True` it then also starts from the displaced
+    mean-field state and returns the lower energy. Pass the result to `z2_projected_observables` for the energy and the
+    correlations of its projection onto even parity.
 
-    With `z2_symmetric=True` there is only the first start, $\Delta_x = 0$, and a penalty for odd
-    $\prod_k (-\sigma^z_k)$ keeps the spins even.
+    With `z2_symmetric=True`, $\Delta_x = 0$, and a penalty for odd $\prod_k (-\sigma^z_k)$ keeps the spins even. The
+    mean-field displacement of the second start then follows the sign of one $\sigma^x_j$. At strong coupling the lowest
+    solution of even parity has this form, also if all spins are equivalent.
 
     Returns the `SolveResult` of `solvers.alternate` with a `SpinBosonNGSMPSState` as `value`.
     """
@@ -695,12 +708,11 @@ def solve_spin_boson_ngsmps_ground(
         return run(init_state.spin_mps, init_state.lam_x, dx, y)
 
     unsqueezed = jnp.zeros((N_b, N_b))
-    lx = -2.0 * solvers.uneven(N) * jnp.linalg.solve(system.Omega + mean_field * jnp.eye(N_b), system.coupling)
-    even = run(_even_parity_initial_mps(N, seed=seed), lx, jnp.zeros(N_b), unsqueezed)
-    if z2_symmetric or not multi_start or float(jnp.max(jnp.abs(system.coupling))) < 1e-14:
-        return even
-    mps, dx, lx = _mean_field_broken_seed(system)
-    return solvers.lowest((even, run(mps, lx, dx, unsqueezed)))
+    lx = -2.0 * jnp.linalg.solve(system.Omega + mean_field * jnp.eye(N_b), system.coupling)
+    starts = {"weak coupling": partial(run, _even_parity_initial_mps(N, seed=seed), lx, jnp.zeros(N_b), unsqueezed)}
+    if multi_start and float(jnp.max(jnp.abs(system.coupling))) >= 1e-14:
+        starts["mean field"] = partial(run, *_mean_field_start(system, even=z2_symmetric), unsqueezed)
+    return solvers.lowest_start(starts)
 
 
 # ---------------------------------------------------------------------------
