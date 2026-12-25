@@ -1,6 +1,7 @@
 """Solver interoperability, not tests of the upstream integrators themselves."""
 
 import math
+from functools import partial
 
 import diffrax as dfx
 import jax
@@ -292,23 +293,66 @@ def test_solvers_newton_expand_bracket_fixed_point_and_least_squares():
 
 
 def test_alternate_minimizes_a_coupled_quadratic():
-    """For (x - y)^2 + (y - 1)^2 + x^2 / 2 each step contracts the error by 1/3, and a cap leaves it unconverged."""
+    """For x.M x/2 + |y|^2/2 - x.D y - b.x, each step alone multiplies the error of x by M^-1 D D^T.
 
-    def step(x, y):
-        y = float((x + 1.0) / 2.0)
-        return jnp.asarray(2.0 * y / 3.0), y, float((x - y) ** 2 + (y - 1.0) ** 2 + x**2 / 2)
+    Its eigenvalues are at most 0.98. The entries of the diagonal matrix M range from 1 to 64.
+    """
+    with jax.enable_x64():
+        root = 2.0 ** jnp.arange(4)
+        rotation = np.linalg.qr(np.random.default_rng(1).normal(size=(4, 4)))[0]
+        M, D = root**2, root[:, None] * rotation * jnp.array([0.2, 0.8, 0.95, 0.99])
+        b = jnp.array([1.0, -2.0, 0.5, 0.1])
+
+        def step(x, _, accelerate=True):
+            y = D.T @ x
+            energy, gradient = float(0.5 * x @ (M * x) + 0.5 * y @ y - x @ D @ y - b @ x), M * x - D @ y - b
+            return (D @ y + b) / M, y, energy, gradient if accelerate else None
+
+        def solve(step):
+            return solvers.alternate(step, jnp.zeros(4), tol=1e-14, max_steps=40)
+
+        exact = jnp.linalg.solve(jnp.diag(M) - D @ D.T, b)
+        result = solve(step).checked()
+        assert_allclose(result.value[0], exact, atol=1e-6)
+        assert_allclose(result.objective, -0.5 * b @ exact, atol=1e-12)
+        plain = solve(partial(step, accelerate=False))
+        assert not plain.converged and np.all(np.diff(plain.aux["history"]) <= 1e-14)
+        # parameters that no step changes are final
+        assert solvers.alternate(lambda x, s: (x, s, 1.0, 0.0 * x), b, tol=0.0, max_steps=9).steps == 1
+        failed = solvers.alternate(lambda x, s: (x, s, math.nan, None), b, tol=0.0, max_steps=9)
+        assert not failed.converged and solvers.lowest([failed, result]) is result
+
+
+def test_alternate_ignores_the_motion_of_a_parameter_without_effect():
+    """The second parameter does not enter the energy, and every step gives it another value."""
+    values = iter(np.random.default_rng(0).normal(size=20))
+
+    def step(x, _):
+        return jnp.array([0.5 * x[0], next(values)]), None, float(x[0] ** 2), jnp.array([2.0 * x[0], 0.0])
 
     with jax.enable_x64():
-        start = jnp.asarray(5.0)
-        result = solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=100).checked()
-        x, y = result.value
-        assert_allclose([x, y, result.objective], [0.5, 0.75, 0.25], atol=1e-9)
-        assert np.all(np.diff(result.aux["history"]) <= 1e-15)
-        assert not solvers.alternate(step, start, tol=1e-14, x_tol=1e-10, max_steps=5).converged
-        # parameters that no step changes are final
-        assert solvers.alternate(lambda x, s: (x, s, 1.0), start, tol=0.0, x_tol=0.0, max_steps=9).steps == 1
-        failed = solvers.alternate(lambda x, s: (x, s, math.nan), start, tol=0.0, x_tol=0.0, max_steps=9)
-        assert not failed.converged and solvers.lowest([failed, result]) is result
+        result = solvers.alternate(step, jnp.ones(2), tol=1e-12, max_steps=20).checked()
+        assert_allclose(result.value[0][0], 0.0, atol=1e-7)
+
+
+def test_alternate_returns_from_a_bad_prediction():
+    """The energy log cosh x is flat far away from its minimum, so that the first prediction overshoots."""
+
+    def step(x, _, limit=math.inf):
+        assert abs(x) < 10.0  # The curvature at the first two points suggests a step by 30, but the first one was 1.
+        if abs(x) > limit:
+            raise NotConverged("The state cannot be found this far away.")
+        return x - jnp.tanh(x), None, float(jnp.log(jnp.cosh(x))), jnp.tanh(x)
+
+    with jax.enable_x64():
+        result = solvers.alternate(step, jnp.asarray(3.0), tol=1e-12, max_steps=30).checked()
+        assert np.any(np.diff(result.aux["history"]) > 1.0)
+        assert_allclose(result.value[0], 0.0, atol=1e-6)
+        result = solvers.alternate(partial(step, limit=4.0), jnp.asarray(3.0), tol=1e-12, max_steps=30).checked()
+        assert np.any(np.isinf(result.aux["history"]))
+        assert_allclose(result.value[0], 0.0, atol=1e-6)
+        with pytest.raises(NotConverged):
+            solvers.alternate(partial(step, limit=1.0), jnp.asarray(3.0), tol=1e-12, max_steps=30)
 
 
 def test_to_host_fetches_everything_but_the_value():
@@ -338,41 +382,6 @@ def test_lowest_start_drops_a_start_that_does_not_converge():
     assert solvers.lowest_start(raw, prefer_converged=True).objective == 2.0
     unconv = {"b": raw["b"], "c": lambda: SolveResult(3.0, 0.5, 10, False, 3.0)}
     assert solvers.lowest_start(unconv, prefer_converged=True).objective == 1.0
-
-
-def test_lowest_start_catch_handles_backend_runtime_errors():
-    def fail(exc):
-        def _run():
-            raise exc
-
-        return _run
-
-    starts = {
-        "sector": fail(RuntimeError("violated particle-number conservation")),
-        "unconv": fail(NotConverged("residual=0.2")),
-        "slow": lambda: SolveResult(1.0, 0.5, 10, False, 1.0),
-        "good": lambda: SolveResult(2.0, 0.0, 4, True, 2.0),
-    }
-    # Default catch=(NotConverged,) lets plain RuntimeError propagate.
-    with pytest.raises(RuntimeError, match="particle-number"):
-        solvers.lowest_start(starts)
-
-    # Widening catch to RuntimeError drops both plain RuntimeError and NotConverged,
-    # preserves failed_starts, and still respects prefer_converged.
-    best = solvers.lowest_start(starts, prefer_converged=True, catch=RuntimeError)
-    assert best.objective == 2.0
-    assert best.aux["failed_starts"] == {
-        "sector": "violated particle-number conservation",
-        "unconv": "residual=0.2",
-    }
-
-    # Tuple form works identically and raises NotConverged when every start fails.
-    with pytest.raises(NotConverged, match="particle-number"):
-        solvers.lowest_start({"sector": starts["sector"]}, catch=(NotConverged, RuntimeError))
-
-    # Exceptions outside `catch` still propagate.
-    with pytest.raises(ValueError, match="bad shape"):
-        solvers.lowest_start({"bad": fail(ValueError("bad shape")), "good": starts["good"]}, catch=RuntimeError)
 
 
 def test_start_sensitivity_exposes_degenerate_minima():

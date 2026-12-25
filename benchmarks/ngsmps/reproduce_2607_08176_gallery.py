@@ -42,6 +42,7 @@ from gaussianx.models.ngsed import (
     HubbardHolsteinNGSState,
     ngsed_observables,
     ngsmps_realspace_seeds,
+    peierls_test_field,
     solve_ngsed_ground,
     solve_ngsmps_realspace_ground,
 )
@@ -99,9 +100,12 @@ def make_backend(
 
 @lru_cache
 def _momentum_backend(lat: PeriodicLattice, n: int) -> QuSpinEDBackend:
-    """QuSpin backend that keeps its sector bases for all parameters of one lattice."""
+    """QuSpin backend that keeps its sector bases for all parameters of one lattice.
+
+    The sectors use translations and spin only, because the phonons of a doped lattice can break its point group.
+    """
     with jax.enable_x64():
-        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix())
+        H = EffectiveHubbardHamiltonian.from_hopping(lat.hopping_matrix(A_vec=peierls_test_field(lat)))
         sectors = plan(H, lattice=lat, n_particles=(n, n))
     return QuSpinEDBackend(lat.n_sites, n, n, sectors=sectors)
 
@@ -335,9 +339,7 @@ def compute_fig1(cluster: bool = False, force: bool = False) -> dict:
                 }
                 if prev_Wo is not None:
                     starts["prev"] = partial(solve_o, init_W_x=prev_Wo, init_matter=prev_mo)
-                # Backend eigensolves (ArpackNoConvergence) and DMRG2 sector checks raise RuntimeError
-                # (of which NotConverged is a subclass); drop failed starts rather than aborting the sweep.
-                sol_o = solvers.lowest_start(starts, prefer_converged=True, catch=RuntimeError)
+                sol_o = solvers.lowest_start(starts, prefer_converged=True)
                 failed = sol_o.aux["failed_starts"]
                 failed_obc[idop, ir, il] = len(failed)
                 for name, err in failed.items():

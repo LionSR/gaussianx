@@ -2,7 +2,9 @@
 
 import math
 import warnings
+from collections import deque
 from collections.abc import Callable, Mapping
+from copy import replace
 
 import equinox as eqx
 import jax
@@ -11,9 +13,9 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 from jax import Array
+from jax.flatten_util import ravel_pytree
 
 from . import dynamics
-from copy import replace
 from .geometry.tangent import real_chart
 from .results import NotConverged, SolveResult
 
@@ -468,34 +470,97 @@ def fixed_point(
     )
 
 
-def alternate(step, x0, state0=None, *, tol: float, x_tol: float, max_steps: int) -> SolveResult:
+def _predict_change(pairs, gradient, change):
+    """Change of the parameters that leads to the minimum of the energy, by the two-loop recursion of L-BFGS.
+
+    `gradient` is the derivative of the energy at the present point, and `change` leads from there to the best
+    parameters for the present state. That is minus the gradient times an approximate inverse Hessian, which takes the
+    place of the usual multiple of the identity. Each of the `pairs` holds the differences of the parameters, of the
+    gradient and of `change` between two successive points.
+    """
+    factors = []
+    for dx, dg, dc in reversed(pairs):
+        factors.append((dx @ gradient) / (dx @ dg))
+        gradient, change = gradient - factors[-1] * dg, change - factors[-1] * dc
+    for (dx, dg, _), factor in zip(pairs, reversed(factors), strict=True):
+        change = change - (factor + (dg @ change) / (dx @ dg)) * dx
+    return change
+
+
+def alternate(step, x0, state0=None, *, tol: float, x_tol: float | None = None, max_steps: int) -> SolveResult:
     """Minimize an energy over a state and over parameters in turn, on the host.
 
-    `step(x, state)` returns `(x, state, energy)`. It finds the best state at the parameters
-    `x`, starting from the given one, for example with an eigensolver or DMRG. Then it optimizes
-    the parameters at that state. `energy` belongs to the new state, at the old or the new
-    parameters. `x` is a PyTree of arrays and the state any Python object.
+    `step(x, state)` returns `(x, state, energy, gradient)`. It finds the best state at the parameters `x`, starting
+    from the given one, for example with an eigensolver or DMRG. Then it optimizes the parameters at that state.
+    `energy` belongs to the new state, at the old or the new parameters. `gradient` is the derivative of the energy
+    with respect to the parameters, for the new state at the old parameters. `x` is a PyTree of real numbers or
+    arrays, which `step` gets as arrays of default precision, and the state any Python object. The result may depend
+    on the old state only through the start of the solver: every other parameter is in `x`.
 
-    The iteration has converged when a step changes the energy by at most `tol` times
-    `max(1, |energy|)` and every parameter by at most `x_tol`, or when it leaves the
-    parameters exactly as they were. `value` is `(x, state)`, `objective` the last energy and
-    `residual` its last change. `aux` holds the last `x_change` and the energies of all steps
-    as `history`.
+    Repeating the step never raises the energy, but takes many steps where the best state depends strongly on the
+    parameters. The lowest energy at fixed parameters is a function of them with the same `gradient`. The next step
+    therefore starts at the minimum that L-BFGS predicts for it from up to nine points, but at most ten times as far
+    away as the last start. If the energy is higher there, or `step` raises `NotConverged`, the next step starts from
+    the last parameters instead. With `None` in place of the gradient, the step alone is repeated.
+
+    The iteration has converged when a step changes the energy by at most `tol` times `max(1, |energy|)` and every
+    parameter by at most `x_tol`, and the predicted minimum is as close. By default `x_tol` is `0.1 * sqrt(tol)`, since
+    the energy is quadratic around its minimum. Parameters that hardly affect the energy may never come to rest, so
+    larger changes are accepted once the gradient times the predicted change is below the rounding error of the energy.
+    If the first step changes no parameter, it is also the last.
+
+    `value` is `(x, state)`, `objective` its energy and `residual` the last change of the energy. `aux` holds the last
+    `x_change` and, as `history`, the energies of all steps, including those that were too high and `inf` where `step`
+    failed.
     """
-    x, state, history, converged = x0, state0, [], False
-    x_change = energy_change = math.inf
+    if x_tol is None:
+        x_tol = 0.1 * math.sqrt(tol)
+
+    def flat(tree) -> np.ndarray:
+        return np.asarray(ravel_pytree(tree)[0])
+
+    x = jax.tree.map(lambda v: jnp.asarray(v, dtype=float), x0)
+    _, unravel = ravel_pytree(x)
+    state, energy, history = state0, math.inf, []
+    start, predicted, length, moved = flat(x), False, 0.0, 0.0
+    point, pairs = None, deque(maxlen=8)
+    x_change, energy_change, converged = math.inf, math.inf, False
     while len(history) < max_steps and not converged:
-        x_new, state, energy = step(x, state)
-        x_change = float(dynamics.max_abs(jax.tree.map(jnp.subtract, x_new, x)))
-        energy_change = abs(energy - history[-1]) if history else math.inf
-        if x_change == 0.0:
-            energy_change = 0.0
-        small = energy_change <= tol * max(1.0, abs(energy)) and x_change <= x_tol
-        converged = small and math.isfinite(energy)
-        x = x_new
-        history.append(energy)
+        try:
+            new_x, new_state, new_energy, gradient = step(unravel(start), state)
+        except NotConverged:
+            if not predicted:
+                raise
+            new_energy = math.inf
+        history.append(new_energy)
+        if predicted and not new_energy <= energy + tol * max(1.0, abs(energy)):
+            start, predicted, length = flat(x), False, moved
+            continue
+        jump = change = flat(new_x) - start
+        decrease = math.inf
+        if gradient is not None:
+            last, point = point, (start, flat(gradient), change)
+            if last is not None:
+                dx, dg, dc = (new - old for new, old in zip(point, last, strict=True))
+                if dx @ dg > 1e-4 * np.linalg.norm(dx) * np.linalg.norm(dg):
+                    pairs.append((dx, dg, dc))
+                else:  # The energy is not convex between the two points.
+                    pairs.clear()
+            jump = _predict_change(pairs, *point[1:])
+            decrease = abs(point[1] @ jump)
+        moved, reach = (float(np.max(np.abs(v), initial=0.0)) for v in (change, jump))
+        x_change = max(moved, reach)
+        energy_change = abs(new_energy - energy) if x_change else 0.0
+        x, state, energy = new_x, new_state, new_energy
+        scale = max(1.0, abs(energy))
+        at_rest = x_change <= x_tol or decrease <= np.finfo(jump.dtype).eps * scale
+        converged = at_rest and energy_change <= tol * scale and math.isfinite(energy)
+        predicted = len(pairs) > 0
+        if predicted and reach > 10.0 * length:
+            jump, reach = jump * (10.0 * length / reach), 10.0 * length
+        start, length = start + jump, reach
     aux = {"x_change": x_change, "history": np.array(history)}
-    return SolveResult((x, state), energy_change, len(history), converged, history[-1], aux)
+    return SolveResult((x, state), energy_change, len(history), converged, energy, aux)
 
 
 def lowest(results) -> SolveResult:
@@ -506,17 +571,25 @@ def lowest(results) -> SolveResult:
     return min(results, key=lambda r: math.inf if math.isnan(r.objective) else r.objective)
 
 
+def uneven(size: int) -> np.ndarray:
+    """Factors between 0.9 and 1.1 without any symmetry, from multiples of the golden ratio.
+
+    An iteration that starts with a symmetry of the problem keeps it, apart from rounding errors, and may end at a
+    saddle point of the energy. With these factors in its start it can reach solutions of less symmetry.
+    """
+    return 0.9 + 0.2 * (0.5 * (1.0 + math.sqrt(5.0)) * np.arange(1, size + 1) % 1.0)
+
+
 def lowest_start(
     starts: Mapping[str, Callable[[], SolveResult]],
     *,
     prefer_converged: bool = False,
-    catch: type[Exception] | tuple[type[Exception], ...] = (NotConverged,),
 ) -> SolveResult:
     """Run the solve of every start and return the result of lowest objective.
 
-    A start whose solve raises an exception matching `catch` (by default `NotConverged`)
-    is dropped, so it cannot abort the others. `aux["failed_starts"]` of the result maps
-    the name of each dropped start to its message; `aux` must be a dictionary or `None`.
+    A start whose solve raises `NotConverged` is dropped, so it cannot abort the others.
+    `aux["failed_starts"]` of the result maps the name of each dropped start to its
+    message; `aux` must be a dictionary or `None`.
     With `prefer_converged=True`, a converged start is chosen over an unconverged one
     whenever at least one converged. Raises `NotConverged` if every start fails.
     """
@@ -524,7 +597,7 @@ def lowest_start(
     for name, solve in starts.items():
         try:
             results.append(solve())
-        except catch as error:
+        except NotConverged as error:
             failed[name] = str(error)
     if not results:
         raise NotConverged(f"Every start failed: {failed}")

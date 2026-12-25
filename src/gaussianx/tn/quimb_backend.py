@@ -24,7 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ..results import SolveResult
+from ..results import NotConverged, SolveResult
 from ..vqs.matter_backend import (
     EffectiveHubbardHamiltonian,
     MatterMoments,
@@ -127,6 +127,11 @@ def solve_dmrg2(
         before three sweeps), which `converged` compares with `tol`. `aux["max_bond"]` is the
         largest bond dimension of the MPS. Chains of one and two sites are diagonalized
         exactly, in zero sweeps.
+
+    Raises
+    ------
+    NotConverged
+        If the Lanczos solver of a two-site problem fails.
     """
     qtn = _require_quimb()
 
@@ -200,12 +205,16 @@ def solve_dmrg2(
     def settled():
         return change() < float(tol)
 
+    from scipy.sparse.linalg import ArpackNoConvergence
     from threadpoolctl import threadpool_limits
 
-    with threadpool_limits(limits=threads):
-        sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
-        while not settled() and len(dmrg.energies) < int(max_sweeps):
-            sweep(1)
+    try:
+        with threadpool_limits(limits=threads):
+            sweep(min(max(int(min_sweeps), len(bond_dims_use)), int(max_sweeps)))
+            while not settled() and len(dmrg.energies) < int(max_sweeps):
+                sweep(1)
+    except ArpackNoConvergence as error:
+        raise NotConverged(f"Two-site problem of DMRG: {error}") from error
 
     psi = dmrg.state.copy()
     psi.canonicalize(0, inplace=True)
@@ -328,6 +337,10 @@ class QuimbMPSBackend:
         var_up = max(0.0, float(np.sum(np.asarray(mom.nn_uu))) - n_up_mean**2)
         return n_dn_mean, n_up_mean, var_dn, var_up
 
+    def symmetrize(self, values: Array) -> Array:
+        """Return `values`, because the MPS uses no symmetry of the lattice."""
+        return values
+
     def number_variance(self, state: Any) -> tuple[float, float]:
         r"""Return $(\mathrm{Var}(\hat N_\downarrow), \mathrm{Var}(\hat N_\uparrow))$ of an MPS."""
         _, _, var_dn, var_up = self._number_stats_from_moments(self.moments(state))
@@ -362,7 +375,10 @@ class QuimbMPSBackend:
         max_sweeps: int | None = None,
         init_state: Any = None,
     ) -> tuple[Any, MatterMoments]:
-        r"""Find ground state of `H_eff` via `quimb.tensor.DMRG2` and return `(mps, unpenalized_moments)`."""
+        r"""Find ground state of `H_eff` via `quimb.tensor.DMRG2` and return `(mps, unpenalized_moments)`.
+
+        Raises `NotConverged` if the particle numbers of the state are not those of the backend.
+        """
         bond_dims = self.config.bond_dims
         if bond_dims is None:
             mb = self.config.max_bond
@@ -393,7 +409,7 @@ class QuimbMPSBackend:
             or abs(n_up_mean - self.n_up) > 1e-3
             or tot_var >= self.config.max_number_var
         ):
-            raise RuntimeError(
+            raise NotConverged(
                 f"QuimbMPSBackend.solve_ground violated particle-number conservation: "
                 f"<N_dn>={n_dn_mean:.6f} (target {self.n_dn}), "
                 f"<N_up>={n_up_mean:.6f} (target {self.n_up}), "

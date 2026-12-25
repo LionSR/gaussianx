@@ -401,13 +401,28 @@ def test_evolution_stepped_from_python_has_fourth_order():
 
 
 def test_starts_of_the_momentum_space_solver():
-    """At strong coupling to slow phonons only the intermediate start reaches the lowest solution on 2 x 2 sites."""
+    """At strong coupling to slow phonons, equal fractions at all momenta miss the lowest solution on a ring."""
     pytest.importorskip("quspin")
-    lat, backend = PeriodicLattice.square(2, 2), QuSpinEDBackend(4, 2, 2)
-    solve = partial(solve_ngsed_ground, lat, 2, 2, U=4.0, omega=1.0, g=2.0, backend=backend)
+    lat, backend = PeriodicLattice.chain(6), QuSpinEDBackend(6, 3, 3)
+    solve = partial(solve_ngsed_ground, lat, 3, 3, U=7.0, omega=0.5, g=2.0**0.5, backend=backend)
     lowest = solve().checked().objective
-    for fraction in (0.05, 0.95):
-        assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.5
+    for fraction in (0.05, 0.5, 0.95):
+        assert solve(init_lam_frac=fraction).checked().objective > lowest + 0.3
+
+
+def test_momentum_space_solution_keeps_the_symmetries_of_the_sectors():
+    """The phonons distort a plaquette with three electrons (Jahn–Teller), unless the sectors use its symmetry."""
+    lat = PeriodicLattice.square(2, 2)
+    distorted, symmetric = (
+        solve_ngsed_ground(
+            lat, 2, 1, U=4.0, omega=0.5, g=2.0**0.5, backend=_quspin_backend(lat, 2, 1, A_vec=A_vec)
+        ).checked()
+        for A_vec in (peierls_test_field(lat), None)
+    )
+    assert distorted.objective < symmetric.objective - 0.3
+    x, y = (lat.momentum_index(np.array(q)) for q in ((np.pi, 0.0), (0.0, np.pi)))
+    assert abs(distorted.value.u_q[x] - distorted.value.u_q[y]) > 1.0
+    np.testing.assert_allclose(symmetric.value.u_q[x], symmetric.value.u_q[y], rtol=1e-9)
 
 
 def test_starts_of_the_real_space_solver():

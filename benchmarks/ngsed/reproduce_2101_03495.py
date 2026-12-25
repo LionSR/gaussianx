@@ -145,7 +145,7 @@ EQ_CUT_LAM = 4.0
 EQ_US_CUT = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.5, 6.0, 6.2, 6.4, 6.6, 6.8, 6.9, 7.0, 7.1, 7.2, 7.4, 7.6, 8.0, 8.5, 9.0, 10.0])
 EQ_MAX_ITER = 2000  # alternating matter/phonon steps; a start that uses all of them is not converged
 EQ_TOL = 1e-10
-EQ_STARTS = ("weak", "strong", "cdw", "warm_up", "warm_down")
+EQ_STARTS = ("default", "cdw", "warm_up", "warm_down")
 EQ_ROWS = DATA_DIR / "fig2_eq_rows"
 
 # Dimension names of the saved arrays, per file; arrays not listed are scalars.
@@ -173,21 +173,19 @@ ED_DIMS = {name: ("t8",) for name in ("ts8", "Npi8", "Spi8", "Pd8", "Ps8", "E8")
 
 
 def _eq_starts(lattice, n_up, n_dn, u: float, lam: float, warm):
-    """`SolveResult`s at one (u, lambda): uniform weak and strong polaron starts, the CDW seed,
-    or a warm start from a neighbouring point; returns {start: result}."""
+    """`SolveResult`s at one (u, lambda) by name of the start: the lowest of the default starts of the solver and
+    the CDW seed, or with `warm` only the start from a neighbouring point."""
     g = math.sqrt(max(lam, 0.0) * EQ_OMEGA)
     common = dict(U=u, omega=EQ_OMEGA, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
     if g < 1e-14:
-        return {"weak": run_ngsed_ground(lattice, n_up, n_dn, g=0.0, **common)}
+        return {"default": run_ngsed_ground(lattice, n_up, n_dn, g=0.0, **common)}
     if warm is not None:
         label, state = warm
         return {label: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_state=state, **common)}
-    out = {
-        name: run_ngsed_ground(lattice, n_up, n_dn, g=g, init_lam_frac=frac, multi_start=False, **common)
-        for name, frac in (("weak", 0.05), ("strong", 0.95))
+    return {
+        "default": run_ngsed_ground(lattice, n_up, n_dn, g=g, **common),
+        "cdw": _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=lam, max_iter=EQ_MAX_ITER, tol=EQ_TOL),
     }
-    out["cdw"] = _solve_cdw_branch(lattice, n_up, n_dn, U=u, omega=EQ_OMEGA, lam=lam, max_iter=EQ_MAX_ITER, tol=EQ_TOL)
-    return out
 
 
 def _eq_sweep(lattice, n_up: int, n_dn: int, lam: float, us: np.ndarray):

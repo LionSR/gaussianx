@@ -120,9 +120,9 @@ def compute_all(primary_name: str = "tilted_8", *, include_10site: bool = True) 
             omega=om_conv,
             g=g_conv,
             init_lam_frac=0.5,
-            multi_start=False,
             max_iter=50,
             tol=1e-13,
+            accelerate=False,
         )
         hist_c = run.aux["history"]
         e_star = hist_c[-1]

@@ -59,6 +59,7 @@ from ..operator.normal_form import (
     canonicalize_spin,
     classify_operator,
 )
+from ..results import NotConverged
 from .sectors import SymmetrySector, _ground_state_is_singlet, _sector_couplings
 
 
@@ -836,6 +837,8 @@ def quspin_ground_state(
     ARPACK `eigsh(k=k, which='SA')`, started from a normal vector drawn with `seed`, or
     from `v0`. The iteration keeps the symmetry of `v0`: from the ground state at other
     parameters it can return an excited state if the new ground state has another symmetry.
+    ARPACK stores 40 vectors, or `2 * k + 1`, because SciPy's default of 20 can fail to converge on nearly
+    degenerate lowest levels. Raises `NotConverged` if `maxiter` restarts are not enough.
     Returns `(E0, psi0)` when `k == 1`, or `(evals, evecs)` of shapes `(k,)` and `(D, k)`
     when `k > 1`, as NumPy arrays, which keep double precision also when `jax_enable_x64`
     is off.
@@ -846,7 +849,7 @@ def quspin_ground_state(
     `k = 2` from one start vector, this finds further states of the same energy.
     """
     from scipy.sparse import issparse
-    from scipy.sparse.linalg import LinearOperator, eigsh
+    from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
 
     _, _, qs_operators = _require_quspin()
     k_int = int(k)
@@ -902,7 +905,11 @@ def quspin_ground_state(
                 dtype=H_full.dtype,
                 matvec=lambda x: project(H_full @ project(x)) + below @ (shift * (bra @ x)),
             )
-        evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0)
+        ncv = min(dim, max(40, 2 * k_int + 1))
+        try:
+            evals, evecs = eigsh(H, k=k_int, which="SA", tol=float(tol), maxiter=maxiter, v0=v0, ncv=ncv)
+        except ArpackNoConvergence as error:
+            raise NotConverged(f"Exact ground state of {dim} states: {error}") from error
         order = np.argsort(evals)
         evals, evecs = evals[order], evecs[:, order]
         if k_int > 1:  # ARPACK's vectors of a degenerate level of a complex matrix are not orthogonal
@@ -1351,6 +1358,21 @@ class QuSpinEDBackend:
             return found
 
         return rows(occ_dn, bits[:, :n_s]), rows(occ_up, bits[:, n_s:])
+
+    @cached_property
+    def _site_groups(self) -> list[np.ndarray]:
+        """The different groups of site permutations of the sectors."""
+        groups = [sector.site_group(self.n_sites) for sector in self.sectors]
+        return list({group.tobytes(): group for group in groups}.values())
+
+    def symmetrize(self, values: Array) -> np.ndarray:
+        """Average values on the sites, `(N,)`, or on pairs of sites, `(N, N)`, over the symmetries of the sectors."""
+        values = np.asarray(values)
+        # One group after the other gives the average over all of them if they are nested, as those of `plan` are.
+        for maps in self._site_groups:
+            images = maps if values.ndim == 1 else (maps[:, :, None], maps[:, None, :])
+            values = values[images].mean(axis=0)
+        return values
 
     def sector_state(self, psi: Any, occ_dn: Any, occ_up: Any) -> SectorState:
         r"""Return the full-space `SectorState` of amplitudes `psi[a, b]` on product configurations.

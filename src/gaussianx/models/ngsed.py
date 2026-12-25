@@ -43,7 +43,7 @@ import numpy as np
 from jax import Array
 
 from .. import dynamics, fock, solvers
-from ..gaussian.bosons import real_time_rhs, retract_pure_covariance
+from ..gaussian.bosons import real_time_rhs, retract_pure_covariance, squeezed_variances
 from ..geometry.tangent import symmetric_function
 from ..lattice import PeriodicLattice, bipartition
 from ..minimizers import lbfgs
@@ -184,12 +184,6 @@ def _real_space(
 # ---------------------------------------------------------------------------
 
 
-def _squeezed_variances(y: Array) -> tuple[Array, Array]:
-    r"""Variances $e^{-y}$ of $x$ and $e^y$ of $p$."""
-    y = jnp.clip(y, -9.2, 9.2)
-    return jnp.exp(-y), jnp.exp(y)
-
-
 def _phonons(
     form: PeriodicLattice | str, model: _Model, params: tuple[Array, Array], density: Array
 ) -> tuple[WeylLangFirsov, BosonGaussian]:
@@ -205,13 +199,13 @@ def _phonons(
     W_x, y = params
     if isinstance(form, PeriodicLattice):
         W_x, G_xx, G_pp = (
-            form.momentum_to_real_matrix(form.symmetrize_q(v)) for v in (W_x, *_squeezed_variances(y))
+            form.momentum_to_real_matrix(form.symmetrize_q(v)) for v in (W_x, *squeezed_variances(y))
         )
         density = jnp.full_like(density, jnp.mean(density))
     elif form == "diagonal":
-        G_xx, G_pp = map(jnp.diag, _squeezed_variances(y))
+        G_xx, G_pp = map(jnp.diag, squeezed_variances(y))
     else:
-        _, (G_xx, G_pp) = symmetric_function(_squeezed_variances, y)
+        _, (G_xx, G_pp) = symmetric_function(squeezed_variances, y)
     W_lf = jnp.linalg.solve(model.K, model.B)
     W_x = W_x + jnp.mean(W_lf - W_x, axis=1, keepdims=True)
     Delta_x = 2.0 * (W_x - W_lf) @ density
@@ -225,34 +219,36 @@ def _effective(form, model: _Model, params, density: Array) -> EffectiveHubbardH
 
 
 @partial(jax.jit, static_argnames="form")
-def _optimal_phonons(form, model: _Model, params, moments: MatterMoments):
-    """Parameters of lowest energy at fixed `moments` of the electrons, starting from `params`."""
+def _optimal_phonons(form, model: _Model, x, moments: MatterMoments):
+    """Phonon parameters and density of lowest energy at fixed `moments` of the electrons, and the gradient at `x`."""
 
-    def energy(params):
-        return _effective(form, model, params, moments.density).expect_from_moments(moments)
+    def energy(params, density):
+        return _effective(form, model, params, density).expect_from_moments(moments)
 
-    return lbfgs(energy, params, gtol=1e-12, max_steps=100).value
+    params = lbfgs(energy, x[0], moments.density, gtol=1e-12, max_steps=100).value
+    return (params, moments.density), jax.grad(energy, argnums=(0, 1))(*x)
 
 
 def _alternate(
-    form, model: _Model, backend: MatterBackend, params, density: Array, matter, *, tol: float, max_steps: int
+    form, model: _Model, backend: MatterBackend, params, density: Array, matter, *,
+    tol: float, max_steps: int, accelerate: bool = True,
 ) -> SolveResult:
     """Alternate between the electrons at fixed phonon parameters and the parameters at fixed moments of the electrons.
 
-    `value` is `(params, matter, moments)` and `objective` the energy of this state.
+    `value` is `(params, matter, moments)` and `objective` the energy of this state. The `density`, which sets the
+    displacement of the phonons, counts as one of the parameters.
     """
 
-    def step(params, electrons):
-        matter, density, _ = electrons
-        matter, moments = backend.solve_ground(_effective(form, model, params, density), tol=tol, init_state=matter)
-        params = _optimal_phonons(form, model, params, moments)
-        return params, (matter, moments.density, moments), float(moments.energy)
+    def step(x, electrons):
+        matter, moments = backend.solve_ground(_effective(form, model, *x), tol=tol, init_state=electrons[0])
+        # One state of a degenerate level can have less symmetry than the backend needs in the next step.
+        average = jax.tree.map(lambda m: backend.symmetrize(m) if jnp.ndim(m) else m, moments)
+        x, gradient = _optimal_phonons(form, model, x, average)
+        return x, (matter, moments), float(moments.energy), gradient if accelerate else None
 
-    result = solvers.alternate(
-        step, params, (matter, density, None), tol=tol, x_tol=max(1e-9, 10.0 * tol), max_steps=max_steps
-    )
-    params, (matter, density, moments) = result.value
-    energy = float(_effective(form, model, params, density).expect_from_moments(moments))
+    result = solvers.alternate(step, (params, density), (matter, None), tol=tol, max_steps=max_steps)
+    (params, _), (matter, moments) = result.value
+    energy = float(_effective(form, model, params, moments.density).expect_from_moments(moments))
     return replace(result, value=(params, matter, moments), objective=energy)
 
 
@@ -270,20 +266,27 @@ def solve_ngsed_ground(
     max_iter: int = 200,
     tol: float = 1e-11,
     init_state: HubbardHolsteinNGSState | None = None,
-    init_lam_frac: float | None = None,
+    init_lam_frac: float | Array | None = None,
     multi_start: bool = True,
+    accelerate: bool = True,
 ) -> SolveResult:
     r"""Ground state with translation-invariant phonon parameters (`1910.01792`, Eqs. 11–22).
 
     `g` is the Holstein coupling or an array `(N,)` of couplings $g_q = g_{-q}$ in the order of `lattice.q_grid`.
     The electrons and the phonon parameters are optimized in turn. The parameters start from `init_state`, whose
     `matter_state` may be `None`. Otherwise they start from the Lang–Firsov values $g_q / \omega_0$ times
-    `init_lam_frac`. Without this fraction, the solve starts from 0.05, 0.5 and 0.95 and returns the lowest energy,
-    or from 0.5 only if `multi_start` is false. At strong coupling to slow phonons ($\omega_0 \lesssim t$) the energy
-    has many local minima, and these starts can miss the lowest one. Use `solvers.lowest_start` to compare more.
+    `init_lam_frac`, one number or one for each momentum. Without it, the solve returns the lowest energy of three
+    starts: half of the Lang–Firsov values, 0.05 of them but 0.95 at $(\pi, \pi)$, and 0.95 but 0.05 at $(\pi, \pi)$.
+    It uses only the first one if `multi_start` is false. At strong coupling to slow phonons
+    ($\omega_0 \lesssim t$) the energy has many local minima, and these starts can miss the lowest one. Use
+    `solvers.lowest_start` to compare more.
+
+    The three starts also vary by up to 10 percent from momentum to momentum. A solve that starts with the symmetry
+    of the lattice keeps it, but on doped lattices the lowest solution often has less symmetry. The solution always
+    keeps the symmetries on which `backend` relies.
 
     Returns the `SolveResult` of `solvers.alternate` with a `HubbardHolsteinNGSState` as `value` and its energy as
-    `objective`; `aux["history"]` holds the energy of every step.
+    `objective`; `aux["history"]` holds the energy of every step. The iteration of the paper is `accelerate=False`.
     """
     N, q0 = lattice.n_sites, lattice.q_idx_zero
     model = _periodic_model(lattice, U, omega, g, t, A_vec)
@@ -292,9 +295,11 @@ def solve_ngsed_ground(
 
     def run(u_q, y, matter=None) -> SolveResult:
         params = u_q.at[q0].set(lang_firsov[q0]), y
-        result = _alternate(lattice, model, backend, params, filling, matter, tol=tol, max_steps=max_iter)
+        result = _alternate(
+            lattice, model, backend, params, filling, matter, tol=tol, max_steps=max_iter, accelerate=accelerate
+        )
         (u_q, y), matter, _ = result.value
-        variances = jnp.stack(_squeezed_variances(lattice.symmetrize_q(y)), axis=-1)
+        variances = jnp.stack(squeezed_variances(lattice.symmetrize_q(y)), axis=-1)
         state = HubbardHolsteinNGSState(
             matter_state=matter,
             u_q=lattice.symmetrize_q(u_q),
@@ -310,14 +315,17 @@ def solve_ngsed_ground(
     if init_state is not None:
         return run(init_state.u_q, jnp.log(init_state.Gamma_q[:, 1, 1]), init_state.matter_state)
     if init_lam_frac is not None:
-        fractions = (init_lam_frac,)
-    elif multi_start and jnp.any(lang_firsov != 0.0):
-        fractions = (0.05, 0.5, 0.95)
-    else:
-        fractions = (0.5,)
-    return solvers.lowest_start({
-        f"{fraction} of Lang-Firsov": partial(run, fraction * lang_firsov, jnp.zeros(N)) for fraction in fractions
-    })
+        return run(init_lam_frac * lang_firsov, jnp.zeros(N))
+    uneven = backend.symmetrize(lattice.momentum_to_real_matrix(lattice.symmetrize_q(solvers.uneven(N))))
+    uneven = lattice.real_to_momentum_corr(uneven) * lang_firsov
+    at_pi = jnp.arange(N) == (-1 if lattice.q_idx_pi is None else lattice.q_idx_pi)
+    starts = {"half": 0.5 * uneven}
+    if multi_start and jnp.any(lang_firsov):
+        starts |= {
+            "staggered": jnp.where(at_pi, 0.95, 0.05) * uneven,
+            "not staggered": jnp.where(at_pi, 0.05, 0.95) * uneven,
+        }
+    return solvers.lowest_start({name: partial(run, u_q, jnp.zeros(N)) for name, u_q in starts.items()})
 
 
 def _as_matrix(values: float | Array, size: int) -> Array:
@@ -349,9 +357,7 @@ def ngsmps_realspace_seeds(
     the lattice.
     """
     N = len(t_bare)
-    golden_ratio = 0.5 * (1.0 + math.sqrt(5.0))
-    strength = 0.9 + 0.2 * (golden_ratio * np.arange(1, N + 1) % 1.0)
-    W_lf = strength * jnp.linalg.solve(*_phonon_couplings(N, g_eph, omega_0))
+    W_lf = solvers.uneven(N) * jnp.linalg.solve(*_phonon_couplings(N, g_eph, omega_0))
     seeds: dict[str, tuple[Array, Array | None]] = {"weak": (0.05 * W_lf, None), "strong": (0.95 * W_lf, None)}
     signs = bipartition(N, *np.nonzero(np.triu(np.abs(np.asarray(t_bare)) > 1e-12, 1)))
     if signs is None:
@@ -401,8 +407,8 @@ def solve_ngsmps_realspace_ground(
     filling = (backend.n_dn + backend.n_up) / N
 
     def run(W_x, density) -> SolveResult:
-        density = jnp.full(N, filling) if density is None else jnp.asarray(density, dtype=jnp.float64)
-        params = jnp.asarray(W_x, dtype=jnp.float64), jnp.zeros(K.shape if squeezing == "full" else len(K))
+        density = jnp.broadcast_to(filling if density is None else density, (N,))
+        params = W_x, jnp.zeros(K.shape if squeezing == "full" else len(K))
         result = _alternate(squeezing, model, backend, params, density, init_matter, tol=tol, max_steps=max_iter)
         params, matter, moments = result.value
         weyl, bosons = _phonons(squeezing, model, params, moments.density)

@@ -341,7 +341,11 @@ def moments_from_terms(values: Array, averages: Array, energy: Array) -> MatterM
 
 @runtime_checkable
 class MatterBackend(Protocol):
-    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.)."""
+    r"""Protocol for pluggable correlated electronic matter solvers (QuSpin exact diagonalization, `quimb` MPS, etc.).
+
+    A backend may rely on symmetries of the lattice, which every `H_eff` must then have. `symmetrize`
+    averages over them the values on the sites, `(n_sites,)`, or on the pairs of sites, `(n_sites, n_sites)`.
+    """
 
     @property
     def n_sites(self) -> int: ...
@@ -351,6 +355,8 @@ class MatterBackend(Protocol):
 
     @property
     def n_up(self) -> int: ...
+
+    def symmetrize(self, values: Array) -> Array: ...
 
     def solve_ground(
         self,
