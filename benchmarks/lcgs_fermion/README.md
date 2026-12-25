@@ -63,3 +63,31 @@ Comparing unprojected `SpinSlater` `GaussianSum` ($M = 1, 2, 4, 8$) against $\ma
 ### Greedy symmetry-projected FED on $4\times 4$ ([hubbard4x4_fed.csv](hubbard4x4_fed.csv))
 
 `--suite hubbard_fed` builds the half-filled $4\times 4$ ground state as a greedy sum of up to 16 UHF determinants, each projected onto zero momentum, the $A_1$ point-group irrep and spin zero (`models.hubbard_fed.greedy_fed_hubbard`, the method of `arXiv:1408.2567`). Each determinant's L-BFGS run stores whether it converged (the stored runs predate #282, so their flags are unreliable); the export keeps the lowest of the starts at every $M$.
+
+## 3. Figures of `arXiv:2611.19313`
+
+[reproduce_2611_19313.py](reproduce_2611_19313.py) computes Figs. 1–14 of E. Cruz, J. I. Cirac and D. S. Wild: spinless fermions at half filling on the periodic $L \times L$ lattice with the hopping $J = 1$ and the interaction $V \sum_{\langle i, j\rangle} (n_i - \tfrac{1}{2})(n_j - \tfrac{1}{2})$ for $V = 1$ and $2$. The results are in `data_2611/`, and [figures_2611.py](figures_2611.py) draws them.
+
+```sh
+# All calculations (about 3 hours in total, divided among the workers), then the data files and the figures
+.venv/bin/python benchmarks/lcgs_fermion/reproduce_2611_19313.py --workers 4
+.venv/bin/python benchmarks/lcgs_fermion/reproduce_2611_19313.py --stage collect
+```
+
+The methods are in `gaussianx.models.tv_beyond_mf`:
+
+- **Determinants with a small variance of the energy** (Figs. 1 and 2), `minimize_variance`: the variance is minimized at a fixed mean energy. The starts are random determinants after an evolution in imaginary time.
+- **Superpositions along a trajectory** (Figs. 3, 4 and 8–10), `tdvp_real_time_orbitals` and `select_krylov_orbitals`: a determinant evolves in real time, and the variance is minimized in the space of the determinants that it passes. Those that nearly depend linearly on earlier ones are left out, and at most 160, 80 and 64 are kept for $L = 4$, $6$ and $8$.
+- **Finite temperature** (Figs. 5–7 and 11–14): mean-field theory with `thermal_mf_tv`, sampling of product states with weights from their evolution in imaginary time with `igasampling_tv`, and for $L = 4$ sampling with the spaces of real-time trajectories with `rgasampling_tv_exact_or_mcmc`.
+
+The sampling with `igasampling_tv` stops at $L = 10$ after 440 or 580 steps in each of 12 chains. They are not in equilibrium: split $\hat R$ is between 1.04 and 1.4 for $L = 4$ and up to 11 for $L = 10$. Figs. 5(b), 6, 12(b) and 14 therefore do not give a transition temperature. `--cluster` selects lattices up to $L = 18$ and 20,000 steps, and these results are only collected if split $\hat R$ is at most 1.05 at every temperature.
+
+### Stored results and present code
+
+The files in `data_2611/` come from an earlier version of the script and are kept because the benchmark page describes them. The present code gives other values in the following places:
+
+- **Fig. 7, sampling with real-time trajectories.** The stored curves `fig7_rga_*` for trajectories up to $Jt = 2$, $4$, $8$ and $16$ were computed with the wrong sign of the hopping in the projected Hamiltonian. They lie up to 27% below the exact result, and still up to 18% for $Jt = 16$. The library has since been corrected, and the script uses the times $4$, $8$, $16$ and $32$ of the paper. For $Jt = 16$ and $32$ the deviation is now at most 1.8% for $T/J \leq 1.2$ and 2.4% at $T/J = 1.5$.
+- **Mean-field theory.** The stored iterations stopped after 2,000 steps. Next to the transition, converged ones change $M_2$ by up to $1.2\times 10^{-4}$ and $U_4$ by up to $9\times 10^{-4}$.
+- **Small variances.** The stored starts were computed with larger steps in imaginary time. For $L = 4$ and $6$ all states are reproduced, with energies within $1.3\times 10^{-5}$ and variances within $1.9\times 10^{-5}$. For $L = 8$ and $10$, 7 of the 49 states end in another local minimum, where the variance differs by up to 10%.
+- **Sampling with imaginary-time evolution.** The random numbers are different, and the results agree within their statistical errors.
+- **Single eigenstates for $L = 4$** (Figs. 2 and 4). The eigenvectors within a degenerate level are arbitrary, so $M_2$, the entropy and the overlaps with product states differ for single states. The sums of $M_2$ over each level agree.
