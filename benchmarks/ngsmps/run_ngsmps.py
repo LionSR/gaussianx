@@ -12,7 +12,7 @@ here for $U = 3t$, $\omega_0 = 2t$ and $\lambda = g^2 / (t \omega_0)$. The scrip
 Run from the repository root::
 
     python benchmarks/ngsmps/run_ngsmps.py --stage run --workers 8
-    python benchmarks/ngsmps/run_ngsmps.py --stage collect
+    python benchmarks/ngsmps/run_ngsmps.py --stage collect  # tables and figure; --stage plot draws only the figure
 """
 
 from copy import replace
@@ -27,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from gaussianx.ed import QuSpinEDBackend
-from gaussianx.experiment import Config, Run, records, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, read_rows, records, sweep_cli, write_rows
 from gaussianx.lattice import rectangular_hopping
 from gaussianx.models.ngsed import RealSpaceNGSState, phonon_number, solve_ngsmps_realspace_ground
 from gaussianx.observable.pairing import dressed_pair_correlations
@@ -156,14 +156,18 @@ def collect(root: Path) -> None:
     write_rows(HERE / "bond_convergence_2x6.csv", convergence, [
         "ansatz", "lam", "max_bond", "E_per_site", "N_pi", "S_pi", "n_d", "n_ph", "w_loc_ratio", "number_var", "wall_s",
     ], extras="ignore")
-    plot(exact, crossover, convergence)
 
 
-def plot(exact: list[dict], crossover: list[dict], convergence: list[dict]) -> None:
-    """Draw `fig1_ngsmps_cylinder.pdf` from the rows of the three tables."""
+def plot() -> None:
+    """Draw `fig1_ngsmps_cylinder.pdf` from the three tables."""
     import matplotlib.pyplot as plt
 
     from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL, savefig, style
+
+    exact, crossover, convergence = (
+        read_rows(HERE / f"{name}.csv", types={"ansatz": str}, default=float)
+        for name in ("exact_check_2x4", "cylinder_2x6_crossover", "bond_convergence_2x6")
+    )
 
     def column(rows, name):
         return np.array([row[name] for row in rows])
@@ -243,4 +247,4 @@ def plot(exact: list[dict], crossover: list[dict], convergence: list[dict]) -> N
 
 
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, HERE / "runs")
+    sweep_cli(GRID, compute, collect, HERE / "runs", plot=plot)
