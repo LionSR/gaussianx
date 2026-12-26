@@ -203,7 +203,6 @@ class AndersonParityHamiltonian:
     hybrid_site: int = field(default=0, metadata={"static": True})
     spin_symmetric: bool = field(default=False, metadata={"static": True})
     sector = "fermion"
-    complex_frame = True
 
     def __post_init__(self):
         if (

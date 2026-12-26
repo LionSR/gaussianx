@@ -30,7 +30,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from ... import lattice, minimizers, solvers
+from ... import lattice, solvers
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult
@@ -306,9 +306,8 @@ class D4BlockFermionState(EnergyState):
     def evolution_state(
         self, H: object, *, real_time: bool
     ) -> D4BlockFermionState:
-        """Promote blocks to complex dtype when real-time or complex Hamiltonian requires it."""
-        need_complex = real_time or bool(getattr(H, "complex_frame", True))
-        if not need_complex or all(jnp.iscomplexobj(G) for G in self.blocks):
+        """Make the blocks complex for real time. In imaginary time real blocks stay real."""
+        if not real_time or all(jnp.iscomplexobj(G) for G in self.blocks):
             return self
         return replace(self, blocks=tuple(G.astype(jnp.result_type(G, 1j)) for G in self.blocks))
 
@@ -386,17 +385,9 @@ class D4SCKondoHamiltonian:
     irrep_names: tuple[str, ...] = field(metadata={"static": True})
     multiplicities: tuple[float, ...] = field(metadata={"static": True})
     t_h: float = field(default=1.0, metadata={"static": True})
-    fixed_parity: int | None = field(default=None, metadata={"static": True})
     bcs_only: bool = field(default=False, metadata={"static": True})
     periodic: bool = field(default=False, metadata={"static": True})
     sector = "d4_fermion"
-    complex_frame = True
-
-    def __post_init__(self):
-        if self.fixed_parity not in (None, 1, -1):
-            raise ValueError(
-                f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
-            )
 
     @property
     def geometry(self) -> D4SquareGeometry:
@@ -405,9 +396,7 @@ class D4SCKondoHamiltonian:
 
     @property
     def unitary(self) -> SpinParityDecoupling:
-        return SpinParityDecoupling(
-            sector_sign=self.sigma_x_imp, mode="global_sc", fixed_parity=self.fixed_parity
-        )
+        return SpinParityDecoupling(sector_sign=self.sigma_x_imp, mode="global_sc")
 
     def _orbit_average(self, diagonals) -> Array:
         """Average over the sites of every orbit of one diagonal per irrep block."""
@@ -501,7 +490,7 @@ class D4SCKondoHamiltonian:
 
 
 # ---------------------------------------------------------------------------
-# Builders, Self-Consistent D4 BCS Seeds, and Ground-State Solver
+# Builders and Self-Consistent D4 BCS Seeds
 # ---------------------------------------------------------------------------
 
 
@@ -514,7 +503,6 @@ def sc_kondo_square_2d_d4(
     mu: float | None = None,
     hz: float = 0.0,
     sigma_x_imp: float = 1.0,
-    fixed_parity: int | None = None,
     bcs_only: bool = False,
     periodic: bool = False,
 ) -> D4SCKondoHamiltonian:
@@ -542,7 +530,6 @@ def sc_kondo_square_2d_d4(
         irrep_names=geom.irrep_names,
         multiplicities=geom.multiplicities,
         t_h=float(t_h),
-        fixed_parity=fixed_parity,
         bcs_only=bcs_only,
         periodic=periodic,
     )
@@ -580,57 +567,17 @@ def d4_sc_bulk_gap(
     return replace(sol, value=np.array(sol.value))
 
 
-def d4_bcs_parity_seeds(
-    H: D4SCKondoHamiltonian,
-    *,
-    local_flip_odd: bool = True,
-    d_orb: np.ndarray | None = None,
-) -> tuple[D4BlockFermionState, D4BlockFermionState]:
-    r"""Build exact spin-symmetric even (doublet) and odd (singlet) $D_4$ BCS seeds.
-
-    Returns `(doublet_seed, singlet_seed)` with exact total bath parities $(+1, -1)$
-    and exact half-filling.
-    """
+def d4_bcs_parity_seeds(H: D4SCKondoHamiltonian) -> tuple[D4BlockFermionState, D4BlockFermionState]:
+    r"""The states of `bcs_parity_seeds` without a kink: even and odd fermion parity, a doublet and a singlet."""
     geom = H.geometry
-    U_val = float(H.U_attr)
-    if d_orb is None:
-        d_orb = d4_sc_bulk_gap(geom, U_val).value
-    d_odd = d_orb.copy()
-    if local_flip_odd:
-        d_odd[0] = -0.3 * d_orb[0]
-
-    # Effective half-filled hopping h_eff = h_bare (since h_blocks = h_bare - mu I with -mu = +U/2)
-    G_A1_even, _ = _bcs_even_and_singlet_states(geom.h_blocks[0], d_orb)
-    _, G_A1_odd = _bcs_even_and_singlet_states(geom.h_blocks[0], d_odd)
-    G_others = tuple(
-        _bcs_even_and_singlet_states(
-            geom.h_blocks[k_i], d_orb[np.asarray(geom.oid_blocks[k_i])]
-        )[0]
-        for k_i in range(1, len(geom.h_blocks))
-    )
-    doublet = D4BlockFermionState(
-        (G_A1_even, *G_others), geom.irrep_names, geom.multiplicities
-    )
-    return doublet, replace(doublet, blocks=(G_A1_odd, *G_others))
-
-
-def solve_d4_ground(
-    H: D4SCKondoHamiltonian,
-    init: D4BlockFermionState,
-    *,
-    tol: float = 1e-8,
-    max_steps: int = 600,
-) -> SolveResult:
-    r"""Relax a `D4BlockFermionState` to a variational ground state of `H` by L-BFGS in block Cayley coordinates.
-
-    Returns an unchecked `SolveResult` with the relaxed state as `value` and the energy as
-    `objective`. Call `checked()` to raise unless it converged.
-    """
-    is_real = not any(jnp.iscomplexobj(G) for G in init.blocks) and not any(
-        jnp.iscomplexobj(x) for x in jax.tree.leaves(H)
-    )
-    state0 = init if is_real else init.evolution_state(H, real_time=False)
-    return minimizers.minimize(H, state0, tol=tol, max_steps=max_steps).to_host()
+    gap = d4_sc_bulk_gap(geom, float(H.U_attr)).value
+    states = [
+        _bcs_even_and_singlet_states(h, gap[np.asarray(orbits)], jnp.eye(1, h.shape[0], dtype=h.dtype)[0])
+        for h, orbits in zip(geom.h_blocks, geom.oid_blocks, strict=True)
+    ]
+    doublet = D4BlockFermionState(tuple(even for even, _ in states), geom.irrep_names, geom.multiplicities)
+    # The quasi-particle of the singlet is in the first block, whose first orbital is the site of the impurity.
+    return doublet, replace(doublet, blocks=(states[0][1], *doublet.blocks[1:]))
 
 
 __all__ = [
@@ -641,5 +588,4 @@ __all__ = [
     "d4_bcs_parity_seeds",
     "d4_sc_bulk_gap",
     "sc_kondo_square_2d_d4",
-    "solve_d4_ground",
 ]

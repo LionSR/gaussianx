@@ -299,11 +299,11 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
                 H_m = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(g_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur = kp.solve_parity_ground(H_m, cur, dt=0.05, tol=tol, max_steps=4000).checked().value
-            res = kp.solve_parity_ground(H, cur, dt=0.05, tol=tol, max_steps=4000).checked()
+                cur = minimizers.minimize(H_m, cur, tol=tol, max_steps=4000).checked().value
+            res = minimizers.minimize(H, cur, tol=tol, max_steps=4000).checked()
         else:
             sd = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, sd, dt=0.05, tol=tol, max_steps=4000).checked()
+            res = minimizers.minimize(H, sd, tol=tol, max_steps=4000).checked()
             if tag == "a":
                 state_a = res.value
         nd = float(H.impurity_occupancy(res.value))
@@ -336,7 +336,7 @@ def compute_fig3_and_fig4(data_dir: Path, *, N_bath: int = 101) -> tuple[dict, d
         N_bath, eps_d=eps_d, U=1.0, V=math.sqrt(0.16), t_0=1.0, gamma=gamma, two_leads=True, hz=CONTROL_HZ
     )
     sd = kp.anderson_seed(H_h.h_bath, f_occ=0.0, gamma=gamma, mix_eps=0.03)
-    res = kp.solve_parity_ground(H_h, sd, dt=0.05, tol=tol, max_steps=4000).checked()
+    res = minimizers.minimize(H_h, sd, tol=tol, max_steps=4000).checked()
     sc = H_h.spin_correlations(res.value)
     d3["control_cy"], d3["control_cz"] = 0.5 * np.asarray(sc.chi_y), 0.5 * np.asarray(sc.chi_z)
     d3["control_hz"], d3["control_mz"] = CONTROL_HZ, float(H_h.impurity_mz(res.value))
