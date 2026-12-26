@@ -91,6 +91,8 @@ The paper approximates ground states of the Hubbard model by $\hat P \sum_i f_i 
 
 # One basis of Tables I and II: rows 0 to 17 of Table I, 18 to 21 for the collinear ones of Table II
 .venv/bin/python benchmarks/lcgs_fermion/reproduce_1408_2567.py --basis-row 4
+# published_basis.csv, when all 22 rows are there
+.venv/bin/python benchmarks/lcgs_fermion/reproduce_1408_2567.py --cluster --stage collect
 ```
 
 - **Figs. 2–9** use fewer and simpler determinants than the paper: collinear ones (UHF), at most six on $4 \times 4$ sites, four on $6 \times 6$ and three on $8 \times 8$ and $16 \times 4$, each after 35 to 45 iterations. The paper has 10 to 120, which are noncollinear (GHF) in Figs. 2, 3, 6 and 7. `--cluster` selects 10 to 20 collinear determinants and up to 120 iterations.

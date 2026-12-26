@@ -17,8 +17,9 @@ Run from the repository root (needs `gaussianx[benchmarks]`)::
 
 The figures use up to 6 real collinear determinants, and each minimization stops after 35 or 45 iterations. With
 `--cluster` they use up to 20 determinants and 120 iterations, and the bases of the tables with up to 160 determinants
-are computed as well. `--basis-row I` computes only the basis `I` of the tables (0 to 21), best on a GPU. Every
-determinant is stored as soon as it is found, so a repeated command continues an interrupted calculation.
+are computed as well. `--basis-row I` computes only the basis `I` of the tables (0 to 21), best on a GPU; when all 22 are
+there, `--cluster --stage collect` writes `published_basis.csv`. Every determinant is stored as soon as it is found, so a
+repeated command continues an interrupted calculation.
 """
 
 import json
