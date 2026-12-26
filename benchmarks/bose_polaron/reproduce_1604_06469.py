@@ -77,8 +77,8 @@ def _spectra(model, inv_a, omega, *, batch_size: int = 25):
     """Coherent-state absorption spectra for a batch of couplings, compiled once."""
 
     def one(x):
-        overlap = qd.coherent_quench(model, x, t_max=T_MAX, n_steps=round(T_MAX / DT)).overlap
-        return spectra.absorption(overlap, DT, eta=ETA, omega_grid=omega)[1]
+        quench = qd.coherent_quench(model, x, t_max=T_MAX, n_steps=round(T_MAX / DT))
+        return spectra.absorption(quench.overlap, quench.times, omega, eta=ETA)
 
     return np.asarray(jax.lax.map(one, jnp.asarray(inv_a), batch_size=batch_size))
 

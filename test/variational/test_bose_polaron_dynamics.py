@@ -88,12 +88,12 @@ def _bound_mode(model, inv_a):
 
 def test_spectral_lines_follow_the_polaron_branch_and_the_bound_mode(model):
     with jax.enable_x64():
-        dt, eta = 0.005, 0.05
+        eta = 0.05
         omega = jnp.linspace(-30.0, 15.0, 9001)
 
         def lines(inv_a, floor):
             trajectory = qd.coherent_quench(model, inv_a, t_max=80.0, n_steps=16000)
-            A = np.asarray(spectra.absorption(trajectory.overlap, dt, eta=eta, omega_grid=omega)[1])
+            A = np.asarray(spectra.absorption(trajectory.overlap, trajectory.times, omega, eta=eta))
             peak = (A[1:-1] > A[:-2]) & (A[1:-1] > A[2:]) & (A[1:-1] > floor * A.max())
             return np.asarray(omega)[1:-1][peak]
 

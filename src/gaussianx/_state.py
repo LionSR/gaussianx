@@ -76,7 +76,7 @@ class VariationalState:
         return jax.tree.map(wirtinger_to_euc, self, euc_grad)
 
     def tangent_inner(self, u, v) -> Array:
-        """Real Riemannian inner product $\\mathrm{Re}\\langle u, v \\rangle$ on $T_x M$."""
+        r"""Real Riemannian inner product $\mathrm{Re}\langle u, v \rangle$ on $T_x M$."""
         return tree_frob_inner(u, v)
 
     def project_tangent(self, euc_grad, *, real_time: bool = False):

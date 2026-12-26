@@ -1,26 +1,27 @@
-# Lee–Low–Pines Fermi polaron benchmarks
+# Fermi polaron benchmarks
 
-Scripts for Dolgirev et al. ([arXiv:2008.02416](https://arxiv.org/abs/2008.02416)), Qu et al. ([arXiv:2209.10998](https://arxiv.org/abs/2209.10998)) and Schmidt et al. ([arXiv:1702.08587](https://arxiv.org/abs/1702.08587)). Comparisons, settings and results are on the [benchmark page](../../docs/benchmarks/polarons/dolgirev_qu_fermi_polaron.yml); the model code is `gaussianx.models.fermi_polaron`.
+Scripts for Dolgirev et al. ([arXiv:2008.02416](https://arxiv.org/abs/2008.02416)), Qu et al. ([arXiv:2209.10998](https://arxiv.org/abs/2209.10998)) and Schmidt et al. ([arXiv:1702.08587](https://arxiv.org/abs/1702.08587)). Comparisons, settings and results are on the benchmark pages of [the first two papers](../../docs/benchmarks/polarons/dolgirev_qu_fermi_polaron.yml) and of [the third one](../../docs/benchmarks/polarons/schmidt_2018_fermi_fda.yml). The model code is `gaussianx.models.fermi_polaron`.
 
-From the repository root (CPU, x64):
+| Script | Figures | Data | Time |
+|---|---|---|---|
+| `reproduce_1d_figures.py` | 2008.02416, Figs. 1–10 | `data_2008/` | 10 minutes, or 5 with six workers |
+| `ramsey_1d.py` | evolutions of Fig. 3 | `data_2008/fig3_*` | 0.4 to 3.5 hours for each of ten evolutions |
+| `reproduce_2d_figures.py` | 2209.10998, Figs. 1–3 and 5–7 | `data_2209/` | 35 minutes, or 10 with five workers |
+| `reproduce_1702_08587.py` | 1702.08587, Figs. 3–5 and 7–20 | `data_1702/`, `fig11_thermal_weights.csv`, `fig13_high_t_decoherence.csv` | 10 minutes, or 2 with six workers |
+
+All scripts have the same options. From the repository root:
 
 ~~~sh
-# 2008.02416 Fig. 3(c-f): one Ramsey trajectory per point (--point i for a job array), then the saved tables
-python benchmarks/fermi_polaron/ramsey_1d.py --point 0
-python benchmarks/fermi_polaron/ramsey_1d.py --summarize
-# 2008.02416 Figs. 1-10 (Fig. 3 from data_2008/); --plot-only re-renders from saved data
-python benchmarks/fermi_polaron/reproduce_1d_figures.py
-# 2209.10998 Figs. 1-3, 5-7
-python benchmarks/fermi_polaron/reproduce_2d_figures.py
-# 1702.08587 Figs. 3-5, 7-20
-python benchmarks/fermi_polaron/reproduce_1702_08587.py
-# Older compact summaries (CSV tables, not used on the page)
-python benchmarks/fermi_polaron/run_1d_benchmarks.py
-python benchmarks/fermi_polaron/run_2d_benchmarks.py
+python benchmarks/fermi_polaron/reproduce_1d_figures.py --workers 4        # compute the runs that are missing
+python benchmarks/fermi_polaron/reproduce_1d_figures.py --stage collect    # write the data files and draw the figures
+python benchmarks/fermi_polaron/reproduce_1d_figures.py --stage plot       # only draw the figures
+python benchmarks/fermi_polaron/ramsey_1d.py --shard 0 19                  # first of 19 tasks of a job array
 python -m pytest test/variational/test_fermi_polaron.py test/variational/test_fermi_polaron_fda.py
 ~~~
 
-Saved data: `fermi_polaron_1d_cache.npz`, `fermi_polaron_2d_cache.npz`, `data_2008/` (Fig. 3 Ramsey points, traces and spectra) and the CSV tables next to the scripts.
+`figures_2008.py`, `figures_2209.py` and `figures_1702.py` contain the drawing functions, and `runs/` the finished runs.
+
+The benchmark page of the first two papers still links five files of earlier scripts: `fermi_polaron_1d_cache.npz`, `fermi_polaron_2d_cache.npz`, `fig3_2d_polaron_molecule.csv`, `fig2_1d_correlations_and_ramsey.pdf` and `fig4_2d_ramsey_rf.pdf`. No script reads or writes them. The numbers of the two `.npz` files are in `data_2008/` and `data_2209/`, which also have the residuals of all ground states and the branches above the lowest one. The five files can be removed when the page is audited again.
 
 ## Reading the original drawings
 
@@ -35,4 +36,4 @@ The following readings use the [Dolgirev et al. source archive](https://arxiv.or
 
 ## Choice of radial data
 
-For Qu et al. Fig. 2 use [the radial calculation](repro_2209_fig2_crossing.pdf) from `fermi_polaron_2d_cache.npz`. At $x=0.1,0.2$ the older [compact summary](fig3_2d_polaron_molecule.csv) gives $-0.16864,-0.13711$ for $(E-E_{\rm FS}+E_B)/E_F$. These values agree with the unoptimized Fermi sea. The radial minima are $-0.42308,-0.54081$. The comparison uses the latter throughout.
+For Qu et al. Fig. 2 use [the radial calculation](repro_2209_fig2_crossing.pdf), whose numbers are in `data_2209/fig2_3_radial.csv`. At $x=0.1,0.2$ the older [compact summary](fig3_2d_polaron_molecule.csv) gives $-0.16864,-0.13711$ for $(E-E_{\rm FS}+E_B)/E_F$. These values agree with the unoptimized Fermi sea. The radial minima are $-0.42308,-0.54081$ with a cutoff of $20\, k_F$ and 40 momenta per $k_F$. The comparison uses the latter throughout.

@@ -38,7 +38,7 @@ injection–ejection detailed-balance relation (Liu, Shi, Levinsen & Parish, *Ph
 $$
 A_{\mathrm{ej}}(\omega) = e^{\beta(\Delta F + \omega)} A_{\mathrm{inj}}(-\omega),
 \qquad
-e^{-\beta \Delta F} = \int_{-\infty}^{\infty} \frac{\mathrm{d}\omega}{2\pi}\, e^{-\beta\omega}\, A_{\mathrm{inj}}(\omega).
+e^{-\beta \Delta F} = \int_{-\infty}^{\infty} \mathrm{d}\omega\, e^{-\beta\omega}\, A_{\mathrm{inj}}(\omega).
 $$
 """
 
@@ -523,7 +523,8 @@ def boson_fda_free_energy_shift(
     detailed-balance identity
 
     $$
-    e^{-\beta\Delta\Omega} = S(-i\beta) = \int_{-\infty}^{\infty}\frac{\mathrm{d}\omega}{2\pi}\, e^{-\beta\omega}\, A_{\mathrm{inj}}(\omega).
+    e^{-\beta\Delta\Omega} = S(-i\beta)
+        = \int_{-\infty}^{\infty} \mathrm{d}\omega\, e^{-\beta\omega}\, A_{\mathrm{inj}}(\omega).
     $$
 
     Condensed modes with $E \le \mu$ or deep bound states with $E^{(f)} \le \mu$ make
@@ -600,7 +601,14 @@ def detailed_balance_free_energy(
     injection_spectrum: Array,
     temperature: float | Array,
 ) -> Array:
-    r"""Extract equilibrium free-energy shift $\Delta F = -T \ln \int \frac{\mathrm{d}\omega}{2\pi} e^{-\beta\omega} A_{\mathrm{inj}}(\omega)$."""
+    r"""Extract the equilibrium free-energy shift from an injection spectrum.
+
+    $$
+    \Delta F = -T \ln \int \mathrm{d}\omega\, e^{-\beta\omega} A_{\mathrm{inj}}(\omega)
+    $$
+
+    The spectrum has the area one, as that of `spectra.absorption`.
+    """
     rdtype = jnp.result_type(omega, injection_spectrum, temperature, 0.0)
     if jnp.issubdtype(rdtype, jnp.complexfloating):
         rdtype = jnp.finfo(rdtype).dtype
@@ -631,7 +639,7 @@ def detailed_balance_free_energy(
         jnp.sign(a_inj) * jnp.exp(jnp.where(nz, log_mag - safe_shift, -jnp.inf)),
         jnp.asarray(0.0, dtype=rdtype),
     )
-    integral = jnp.trapezoid(scaled / (2.0 * jnp.pi), om, axis=-1)
+    integral = jnp.trapezoid(scaled, om, axis=-1)
     tiny = jnp.asarray(np.finfo(np.dtype(rdtype)).tiny, dtype=rdtype)
     return -temp * (safe_shift[..., 0] + jnp.log(jnp.maximum(integral, tiny)))
 

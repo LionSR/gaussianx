@@ -410,7 +410,7 @@ def efimov_trimer_energy(
 
 
 def _n_residual_log(t: Array, r: Array, mult: Array, target_N: Array) -> Array:
-    """Cancellation-free residual for $u = 1 - e^{-t}$: $\\sum_\\ell (2\\ell+1)\\sum_i \\frac{u r}{1 - r + r e^{-t}} - N$."""
+    r"""$\sum_\ell (2\ell+1)\sum_i \frac{u r}{1 - r + r e^{-t}} - N$ with $u = 1 - e^{-t}$, free of cancellation."""
     return jnp.sum(mult[:, None] * ((-jnp.expm1(-t)) * r / ((1.0 - r) + r * jnp.exp(-t)))) - target_N
 
 

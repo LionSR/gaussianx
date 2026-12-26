@@ -662,7 +662,7 @@ def render_all_1to1():
 
             # Bottom panel: A(omega)
             ax_b = axes[1, col_i]
-            A_om = np.asarray(spectra.absorption(jnp.asarray(S_np[m1]), jnp.asarray(t_np[m1]), eta=gam_a, omega_grid=om_f1, pi_norm=False)[1])
+            A_om = np.asarray(spectra.absorption(S_np[m1], t_np[m1], om_f1, eta=gam_a))
             # Scale roughly to paper arb. units (area normalized)
             area = float(np.trapezoid(np.maximum(A_om, 0.0), om_f1_np))
             A_s = np.maximum(A_om, 0.0) / max(area, 1e-12) * 50.0

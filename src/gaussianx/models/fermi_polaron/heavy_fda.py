@@ -1,12 +1,12 @@
-r"""Heavy-impurity 3D Fermi polaron via the exact Functional Determinant Approach (FDA).
+r"""A static impurity in a three-dimensional Fermi sea, solved exactly with functional determinants.
 
-Implements the two-channel Anderson–Fano model of an infinitely heavy impurity
-immersed in a 3D spinless Fermi gas near a Feshbach resonance of arbitrary
-width $k_F r^*$ (Schmidt, Knap, Ivanov, You, Cetina & Demler, Rep. Prog. Phys.
-**81**, 024401 (2018), [`arXiv:1702.08587`](https://arxiv.org/abs/1702.08587)).
+The two-channel model of a Feshbach resonance of the width $k_F r^*$ of Schmidt, Knap, Ivanov, You, Cetina and Demler
+(Rep. Prog. Phys. **81**, 024401 (2018), [`arXiv:1702.08587`](https://arxiv.org/abs/1702.08587)). Only s-waves
+scatter. Numbers of equations and figures are those of version 2 of the preprint.
 
-Units throughout this module are $\hbar = 2m = k_F = \epsilon_F = 1$ (so
-$m = \mu_{\mathrm{red}} = 1/2$, $\epsilon_k = k^2$, and $T_F = \epsilon_F = 1$).
+Units throughout this module are $\hbar = 2m = k_F = \epsilon_F = 1$, so $\epsilon_k = k^2$, the reduced mass is
+$1/2$ and $T_F = 1$. The scattering length $a$ enters as `inv_a` $= 1/(k_F a)$ and the range as `r_star` $= k_F r^*$;
+`r_star = 0` is the contact interaction.
 """
 
 from __future__ import annotations
@@ -24,25 +24,79 @@ from ... import solvers
 from ...observable.fermion_fda import (
     chemical_potential_free_fermi,
     fda_ramsey_overlap,
-    fda_rf_spectrum,
     fda_spin_echo_overlap,
     fermi_dirac,
 )
 from ...quadrature import QuadratureGrid
 
+# ---------------------------------------------------------------------------
+# Scattering, energy and contact
+# ---------------------------------------------------------------------------
 
-class HeavyFermiPolaronGrid(NamedTuple):
-    """Composite radial momentum quadrature grid for the 3D s-wave spherical box."""
 
-    k: np.ndarray
-    w: np.ndarray
-    box_radius: float
-    k_dense: float
-    k_max: float
+def scattering_phase_shift(k: float | np.ndarray, inv_a: float, r_star: float = 0.0) -> np.ndarray:
+    r"""Phase shift $\delta_k$ of the s-wave, with $k \cot\delta_k = -1/a - r^* k^2$.
+
+    As in Fig. 3, $\delta_k \in [0, \pi]$ for $a < 0$, where $\delta_F > \pi/2$ is the mixed regime, and
+    $\delta_k \in [-\pi, 0]$ for $a > 0$, where a bound state exists.
+    """
+    k = np.asarray(k, dtype=np.float64)
+    delta = np.arctan2(k, -inv_a - r_star * k**2)
+    return delta - math.pi if inv_a > 0.0 else delta
+
+
+def bound_state_energy(inv_a: float, r_star: float = 0.0) -> float | None:
+    r"""Energy $\epsilon_B = -\kappa^2$ of the bound state, $r^* \kappa^2 + \kappa = 1/a$, or `None` for $1/a \le 0$."""
+    if inv_a <= 0.0:
+        return None
+    return -((2.0 * inv_a / (1.0 + math.sqrt(1.0 + 4.0 * r_star * inv_a))) ** 2)
+
+
+def fumi_energy(inv_a: float, r_star: float = 0.0, *, include_bound_state: bool = False) -> float:
+    r"""Energy shift of the Fermi sea from Fumi's theorem, $\Delta E = -\int_0^1 \frac{dE}{\pi} \delta(E)$ (Eq. (24)).
+
+    For $a > 0$ this is the state without a bound fermion. `include_bound_state` moves one fermion from the Fermi
+    edge into the bound state, which gives the ground state with the shift $\Delta E + \epsilon_B - \epsilon_F$.
+    """
+    grid = QuadratureGrid.gauss_legendre(256, 0.0, 1.0)
+    k = grid.nodes
+    shift = -float(np.sum(2.0 * k * grid.weights * scattering_phase_shift(k, inv_a, r_star))) / math.pi
+    if include_bound_state and inv_a > 0.0:
+        return shift + bound_state_energy(inv_a, r_star) - 1.0
+    return shift
+
+
+def tan_contact_heavy_impurity(inv_a: float) -> float:
+    r"""Contact $C = -4\pi\, d\Delta E / d(1/a)$ of the ground state for $r^* = 0$ (adiabatic theorem, Eq. (43)).
+
+    The phase shift has the derivative $\partial\delta_k / \partial(1/a) = k / (k^2 + a^{-2})$, and for $a > 0$ the
+    bound state adds $8\pi / a$.
+    """
+    x = abs(inv_a)
+    return 8.0 * (1.0 - x * math.atan2(1.0, x)) + 8.0 * math.pi * max(inv_a, 0.0)
+
+
+def tan_ope_rf_tail(omega: float | np.ndarray, inv_a_i: float, inv_a_f: float) -> np.ndarray:
+    r"""High-frequency tail of the spectrum between two contact interactions, Eq. (44).
+
+    The area of this spectrum is $\pi$, as in Fig. 19.
+    """
+    w = np.asarray(omega, dtype=np.float64)
+    contact = tan_contact_heavy_impurity(inv_a_i)
+    return (inv_a_i - inv_a_f) ** 2 * contact / (4.0 * math.pi * w**1.5 * (inv_a_f**2 + w))
+
+
+# ---------------------------------------------------------------------------
+# Decay at long times from the theory of Toeplitz determinants
+# ---------------------------------------------------------------------------
 
 
 class ToeplitzRateResult(NamedTuple):
-    """Leading and subleading finite-temperature Toeplitz determinant rates."""
+    r"""Rates $\gamma$ and frequencies $\omega$ of the two slowest terms $e^{-\gamma t - i\omega t}$ of the overlap.
+
+    `symbol_root` is the zero of the symbol from which the second term follows. It is `nan`, like this term, if no
+    zero was found.
+    """
 
     gamma_leading: float
     omega_leading: float
@@ -51,525 +105,241 @@ class ToeplitzRateResult(NamedTuple):
     symbol_root: complex
 
 
-# ---------------------------------------------------------------------------
-# Analytical scattering theory, Fumi's theorem, and Tan contact OPE
-# ---------------------------------------------------------------------------
-
-
-def scattering_phase_shift(
-    k: float | np.ndarray,
-    inv_a: float,
-    r_star: float = 0.0,
-    rho: float = 0.0,
-) -> np.ndarray:
-    """Exact 3D s-wave scattering phase shift $\\delta_k$ in the paper's convention.
-
-    Satisfies $k\\cot\\delta_k = -1/a - r^* k^2$ for $\\rho = 0$ and the exact
-    two-channel Eq. (A.4) scattering amplitude for $\\rho > 0$.
-
-    Branch convention (Fig. 3 of arXiv:1702.08587):
-    - Attractive ($a < 0, \\delta_F < \\pi/2$) and mixed ($a < 0, \\delta_F > \\pi/2$):
-      $\\delta_k \\in [0, \\pi]$.
-    - Repulsive ($a > 0$, bound state present): $\\delta_k \\in [-\\pi, 0]$.
-    """
-    k_arr = np.asarray(k, dtype=np.float64)
-    if rho > 0.0:
-        kr2 = (k_arr * rho) ** 2
-        kcot = ((1.0 + kr2) ** 2) * (-inv_a - r_star * (k_arr**2)) + 1.5 * rho * (k_arr**2) + 0.5 * (rho**3) * (k_arr**4)
-    else:
-        kcot = -inv_a - r_star * (k_arr**2)
-    # arctan2(k, kcot) lies in [0, pi] for k >= 0
-    delta = np.arctan2(k_arr, kcot)
-    if inv_a > 0.0:
-        delta = np.where(k_arr > 0.0, delta - math.pi, 0.0)
-    return delta
-
-
-def _pole_equation(kappa, inv_a, r_star, rho):
-    r"""Pole of Eq. (A.4) at $k = i\kappa$: zero at the bound state, negative at $\kappa = 0$."""
-    kr2 = (kappa * rho) ** 2
-    return (
-        (1.0 - kr2) ** 2 * (-inv_a + r_star * kappa**2)
-        - 1.5 * rho * kappa**2
-        + 0.5 * rho**3 * kappa**4
-        + kappa
-    )
-
-
-def bound_state_energy(
-    inv_a: float,
-    r_star: float = 0.0,
-    rho: float = 0.0,
-) -> float | None:
-    """Exact single-particle molecular bound-state energy $\\epsilon_B = -\\kappa^2 < 0$ for $a > 0$.
-
-    Returns `None` for $a \\le 0$. Raises `RuntimeError` if $\\rho > 0$ leaves no pole with $\\kappa < 1/\\rho$.
-    """
-    if inv_a <= 0.0:
-        return None
-    if rho <= 0.0:
-        if r_star <= 0.0:
-            kappa = inv_a
-        else:
-            kappa = (-1.0 + math.sqrt(1.0 + 4.0 * r_star * inv_a)) / (2.0 * r_star)
-        return -(kappa * kappa)
-
-    hi = max(inv_a, 1.0)
-    while _pole_equation(hi, inv_a, r_star, rho) < 0.0 and hi < 0.99 / rho:
-        hi = min(2.0 * hi, 0.99 / rho)
-    with jax.enable_x64():
-        kappa = float(solvers.zero(_pole_equation, 0.0, hi, inv_a, r_star, rho, xtol=1e-15)[0])
-    return -(kappa * kappa)
-
-
-def fumi_energy(
-    inv_a: float,
-    r_star: float = 0.0,
-    *,
-    ef: float = 1.0,
-    rho: float = 0.0,
-    include_bound_state: bool = False,
-) -> float:
-    """Fumi's theorem energy shift $\\Delta E = -\\int_0^{\\epsilon_F} \\frac{dE}{\\pi} \\delta(E)$.
-
-    When ``include_bound_state=True`` and ``inv_a > 0``, returns the molecular
-    ground-state onset $E_{\\mathrm{mol}} = \\Delta E_{\\mathrm{rep}} + \\epsilon_B - \\epsilon_F$.
-    """
-    grid = QuadratureGrid.gauss_legendre(256, 0.0, math.sqrt(ef))
-    delta = scattering_phase_shift(grid.nodes, inv_a, r_star=r_star, rho=rho)
-    shift = -float(np.sum(2.0 * grid.nodes * grid.weights * delta)) / math.pi  # E = k^2
-    if include_bound_state and inv_a > 0.0:
-        eb = bound_state_energy(inv_a, r_star=r_star, rho=rho)
-        assert eb is not None
-        return shift + eb - ef
-    return shift
-
-
-def tan_contact_heavy_impurity(
-    inv_a: float,
-    *,
-    ef: float = 1.0,
-) -> float:
-    """Exact zero-range Tan contact $C(a) = -8\\pi\\mu_{\\mathrm{red}} \\frac{d\\Delta E}{d(1/a)}$ (Eq. 34).
-
-    In units $\\hbar = 2m = 1$ ($\\mu_{\\mathrm{red}} = 1/2$), $C = -4\\pi \\frac{d\\Delta E}{d(1/a)}$.
-    """
-    kf = math.sqrt(ef)
-    if inv_a <= 0.0:
-        x = abs(inv_a)
-        if x == 0.0:
-            return 8.0 * kf
-        dE_dinv = -(2.0 / math.pi) * (kf - x * math.atan(kf / x))
-        return -4.0 * math.pi * dE_dinv
-    # Repulsive side ground state (molecular state E_mol = fumi_rep - inv_a^2 - ef)
-    h = 1e-6
-    e_plus = fumi_energy(inv_a + h, 0.0, ef=ef, include_bound_state=True)
-    e_minus = fumi_energy(inv_a - h, 0.0, ef=ef, include_bound_state=True)
-    return -4.0 * math.pi * (e_plus - e_minus) / (2.0 * h)
-
-
-def tan_ope_rf_tail(
-    omega: float | np.ndarray,
-    inv_a_i: float,
-    inv_a_f: float,
-    *,
-    ef: float = 1.0,
-) -> np.ndarray:
-    """Exact Braaten et al. OPE high-frequency RF tail (Eq. 35 of arXiv:1702.08587).
-
-    In units $\\hbar = 2m = k_F = \\epsilon_F = 1$ ($2\\mu_{\\mathrm{red}} = 1$),
-    normalized to $\\int A(\\omega)\\, d\\omega = \\pi$ (matching Fig. 17).
-    """
-    w = np.asarray(omega, dtype=np.float64)
-    c_val = tan_contact_heavy_impurity(inv_a_i, ef=ef)
-    return (1.0 / (4.0 * math.pi * (w**1.5))) * ((inv_a_i - inv_a_f) ** 2) * c_val / (inv_a_f**2 + w)
-
-
-# ---------------------------------------------------------------------------
-# Toeplitz determinant asymptotics (leading + subleading branches)
-# ---------------------------------------------------------------------------
-
-
-def toeplitz_symbol(
-    energies: np.ndarray,
-    inv_a: float,
-    r_star: float,
-    temperature: float,
-    *,
-    mu: float | None = None,
-    rho: float = 0.0,
-) -> np.ndarray:
-    """Toeplitz symbol $\\sigma(E) = 1 - n_F(E) + n_F(E) e^{2i\\delta(E)}$ (Eq. 28)."""
-    e_arr = np.asarray(energies, dtype=np.float64)
-    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
-    n_f = np.asarray(fermi_dirac(e_arr, mu_val, temperature), dtype=np.float64)
-    delta = scattering_phase_shift(np.sqrt(np.maximum(e_arr, 0.0)), inv_a, r_star=r_star, rho=rho)
-    return 1.0 - n_f + n_f * np.exp(2j * delta)
+def toeplitz_symbol(energies: np.ndarray, inv_a: float, r_star: float, temperature: float) -> np.ndarray:
+    r"""Symbol $\sigma(E) = 1 - n_F(E) + n_F(E)\, e^{2i\delta(E)}$ at energies $E \ge 0$, Eq. (35)."""
+    energies = np.asarray(energies, dtype=np.float64)
+    excess = energies - chemical_potential_free_fermi(temperature)
+    occupation = 0.5 - 0.5 * np.tanh(0.5 * excess / max(temperature, 1e-300))  # half at the Fermi edge for T = 0
+    return 1.0 - occupation + occupation * np.exp(2j * scattering_phase_shift(np.sqrt(energies), inv_a, r_star))
 
 
 def toeplitz_log_symbol_unwrapped(
-    energies: np.ndarray,
-    inv_a: float,
-    r_star: float,
-    temperature: float,
-    *,
-    mu: float | None = None,
-    rho: float = 0.0,
+    energies: np.ndarray, inv_a: float, r_star: float, temperature: float
 ) -> np.ndarray:
-    """Analytically continued $\\ln \\sigma(E)$ anchored to $\\ln \\sigma(\\infty) = 0$ (Fig. 12)."""
-    sig = toeplitz_symbol(energies, inv_a, r_star, temperature, mu=mu, rho=rho)
-    re_part = np.log(np.maximum(np.abs(sig), 1e-300))
-    # Unwrap imaginary part backward from high E (where arg(sigma) -> 0) down to E = 0
-    ang_rev = np.unwrap(np.angle(sig[::-1]))
-    im_part = ang_rev[::-1]
-    # Ensure high-E tail is strictly anchored to 0 (no global 2pi shift)
-    shift = 2.0 * math.pi * round(float(im_part[-1]) / (2.0 * math.pi))
-    im_part = im_part - shift
-    return re_part + 1j * im_part
+    r"""$\ln \sigma(E)$, continued from $\ln \sigma(\infty) = 0$ down to low energies as in Fig. 14.
 
-
-def _s_matrix_complex(e_z: Array, inv_a: float, r_star: float) -> Array:
-    """Analytic continuation of $e^{2i\\delta(E)} = (-1/a - r^* E + i\\sqrt{E})/(-1/a - r^* E - i\\sqrt{E})$."""
-    k_z = jnp.sqrt(e_z)  # principal branch Re(k_z) >= 0
-    num = -inv_a - r_star * e_z + 1j * k_z
-    den = -inv_a - r_star * e_z - 1j * k_z
-    return num / den
+    The energies ascend, close enough to follow the phase, to a last one far above the Fermi edge.
+    """
+    symbol = toeplitz_symbol(energies, inv_a, r_star, temperature)
+    phase = np.unwrap(np.angle(symbol[::-1]))[::-1]
+    return np.log(np.maximum(np.abs(symbol), 1e-300)) + 1j * phase
 
 
 @jax.jit
 def _symbol_roots(
     starts: Array, mu: Array, temperature: Array, inv_a: Array, r_star: Array
 ) -> tuple[Array, Array]:
-    r"""Complex roots of $e^{(E - \mu)/T} + S(E)$ reached from `starts`, with their residuals."""
+    r"""Complex zeros of $\sigma(E)\, (1 + e^{(E - \mu)/T})$ reached from `starts`, with their residuals."""
 
-    def symbol(z):
-        return jnp.exp((z - mu) / temperature) + _s_matrix_complex(z, inv_a, r_star)
+    def symbol(E):
+        k, k_cot = jnp.sqrt(E), -inv_a - r_star * E
+        return jnp.exp((E - mu) / temperature) + (k_cot + 1j * k) / (k_cot - 1j * k)
 
     roots, _, residuals = jax.vmap(lambda z: solvers.newton(symbol, z, atol=1e-12, max_steps=80))(starts)
     return roots, residuals
 
 
-def toeplitz_rates(
-    inv_a: float,
-    r_star: float,
-    temperature: float,
-    *,
-    mu: float | None = None,
-    rho: float = 0.0,
-) -> ToeplitzRateResult:
-    """Compute exact leading ($\\gamma_L, \\omega_L$) and subleading ($\\gamma_{SL}, \\omega_{SL}$) Toeplitz rates.
+def toeplitz_rates(inv_a: float, r_star: float, temperature: float) -> ToeplitzRateResult:
+    r"""Decay rates and frequencies of the overlap at long times, Eqs. (33)-(38).
 
-    Evaluates Eq. (27) along the real axis with analytic-continuation phase
-    unwrapping and locates the logarithmic branch point $\\sigma(E_r) = 0$
-    in the complex energy plane for Eq. (30). The subleading rates are NaN if no root is found.
+    The leading term has $\gamma_L + i\omega_L = -\int_0^\infty \frac{dE}{2\pi} \ln\sigma(E)$. The next one follows
+    from the zero $E_r$ of $\sigma$ in the complex plane that lies closest to the real axis:
+    $\gamma_{SL} = \gamma_L + |\mathrm{Im}\, E_r|$ and
+    $\omega_{SL} = \omega_L - \mathrm{sign}(\mathrm{Im}\, E_r)\, \mathrm{Re}\, E_r$.
     """
-    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
-    e_max = max(mu_val + 40.0 * temperature, 15.0)
-    # Dense composite grid in u = sqrt(E) for smooth phase unwrapping and quadrature
-    u_dense = np.linspace(0.0, math.sqrt(max(mu_val + 18.0 * temperature, 4.0)), 4000)
-    u_tail = np.linspace(u_dense[-1], math.sqrt(e_max), 800)[1:]
-    u = np.concatenate([u_dense, u_tail])
-    e_grid = u * u
+    mu = chemical_potential_free_fermi(temperature)
+    # The panels shrink towards the threshold and towards the Fermi edge, where sigma vanishes if delta_F = pi / 2.
+    k_max, k_edge = math.sqrt(max(mu + 40.0 * temperature, 4.0)), math.sqrt(max(mu, 0.0))
+    steps = 0.5 ** np.arange(40)
+    breaks = np.concatenate([np.linspace(0.0, k_max, 40), steps, k_edge - steps, k_edge + steps])
+    grid = QuadratureGrid.composite_gauss_legendre(np.unique(breaks.clip(0.0, k_max)), 16)
+    log_symbol = toeplitz_log_symbol_unwrapped(grid.nodes**2, inv_a, r_star, temperature)
+    leading = complex(-np.sum(grid.weights * grid.nodes * log_symbol)) / math.pi
 
-    log_sig = toeplitz_log_symbol_unwrapped(e_grid, inv_a, r_star, temperature, mu=mu_val, rho=rho)
-    # Integral = - int_0^inf (dE / 2pi) ln sigma(E)
-    integral = -np.trapezoid(log_sig, e_grid) / (2.0 * math.pi)
-    gamma_l = float(np.real(integral))
-    omega_l = float(np.imag(integral))
-
-    # Locate the complex root E_r of sigma(E_r) = 0 <=> exp((E_r - mu)/T) + S(E_r) = 0
-    e_ref = max(mu_val, 0.15)
-    d_ref = float(scattering_phase_shift(math.sqrt(e_ref), inv_a, r_star=r_star, rho=0.0))
-    # Target sheet: attractive/mixed use 2*d - pi; repulsive uses 2*d + pi
-    sheet_shift = -math.pi if inv_a <= 0.0 else +math.pi
-    z0 = complex(e_ref, temperature * (2.0 * d_ref + sheet_shift))
-
-    # Newton's method from several starts, from which the root closest to the real axis is taken.
+    # At low temperatures E_r = mu + i T (2 delta_F ± pi). Newton's method also starts from other points near mu.
+    edge = max(mu, 0.15)
+    phase = 2.0 * float(scattering_phase_shift(math.sqrt(edge), inv_a, r_star))
+    first = complex(edge, temperature * (phase + (math.pi if inv_a > 0.0 else -math.pi)))
     width = math.pi * temperature
-    starts = [z0, complex(max(mu_val, 0.5), -z0.imag)]
-    starts += [complex(e_ref, y) for y in (width, -width, width / 3.0, -width / 3.0)]
+    starts = [first, complex(max(mu, 0.5), -first.imag)]
+    starts += [complex(edge, y) for y in (width, -width, width / 3.0, -width / 3.0)]
     with jax.enable_x64():
-        roots, residuals = _symbol_roots(jnp.asarray(starts), mu_val, temperature, inv_a, r_star)
+        roots, residuals = _symbol_roots(jnp.asarray(starts), mu, temperature, inv_a, r_star)
         candidates = zip(roots.tolist(), residuals.tolist())
-    # Other real roots are no branch points, but at unitarity with r* = 0 the start itself is the root.
+    # Other real roots are no zeros of sigma, but at unitarity with r* = 0 the first start is itself one.
     valid = [
-        c
-        for c, res in candidates
-        if res < 1e-9 and c.real > -10.0 and (abs(c.imag) > 1e-8 or abs(c - z0) < 1e-12)
+        root
+        for root, residual in candidates
+        if residual < 1e-9 and root.real > -10.0 and (abs(root.imag) > 1e-8 or abs(root - first) < 1e-12)
     ]
-    e_r = min(valid, key=lambda z: abs(z.imag), default=complex(math.nan, math.nan))
-
-    gamma_sl = gamma_l + abs(e_r.imag)
-    omega_sl = omega_l - math.copysign(1.0, e_r.imag) * e_r.real
+    root = min(valid, key=lambda z: abs(z.imag), default=complex(math.nan, math.nan))
     return ToeplitzRateResult(
-        gamma_leading=gamma_l,
-        omega_leading=omega_l,
-        gamma_subleading=gamma_sl,
-        omega_subleading=omega_sl,
-        symbol_root=e_r,
+        gamma_leading=leading.real,
+        omega_leading=leading.imag,
+        gamma_subleading=leading.real + abs(root.imag),
+        omega_subleading=leading.imag - math.copysign(1.0, root.imag) * root.real,
+        symbol_root=root,
     )
 
 
 # ---------------------------------------------------------------------------
-# Spherical-box Anderson–Fano discretization & exact FDA solvers
+# Overlaps in a spherical box
 # ---------------------------------------------------------------------------
 
 
 def build_radial_box_grid(
-    *,
-    box_radius: float = 250.0,
-    k_dense: float = 2.4,
-    k_max: float = 2000.0,
-    n_uv: int = 100,
-) -> HeavyFermiPolaronGrid:
-    """Build composite uniform-box + log-stretched Gauss–Legendre radial momentum grid.
+    *, box_radius: float = 250.0, k_dense: float = 2.4, k_max: float = 2000.0, n_uv: int = 100
+) -> QuadratureGrid:
+    r"""Radial momenta of a spherical box, with a coarse grid for the high ones.
 
-    Uses exact midpoint quantization $k_n = (n - 1/2)\\pi / R$ on $[0, k_{\\mathrm{dense}}]$
-    (guaranteeing revival time $T_{\\mathrm{rev}} \\approx R / k_F$ and $O(\\Delta k^2)$
-    self-energy accuracy) coupled to ``n_uv`` log-spaced Gauss–Legendre modes on
-    $[k_{\\mathrm{dense}}, k_{\\max}]$ to resolve the Lippmann–Schwinger UV counterterm
-    and high-frequency Tan contact tail accurately with only a few hundred modes.
+    Up to $k_{\mathrm{dense}}$ these are the momenta $k_n = (n - 1/2)\pi / R$ of a box of the radius $R$, in which
+    the first reflection returns after the time $R / k_F$. From there to $k_{\max}$, `n_uv` Gauss–Legendre points
+    in the logarithm of the momentum carry the counterterm of the contact interaction and the high-frequency tail.
     """
     dk = math.pi / box_radius
-    n_low = int(math.ceil(k_dense / dk))
+    n_low = math.ceil(k_dense / dk)
     k_start = n_low * dk
     box = QuadratureGrid.uniform_midpoint(n_low, 0.0, k_start)
-    k, w = box.nodes, box.weights
-    if n_uv > 0 and k_max > k_start:
-        tail = QuadratureGrid.log_gauss_legendre(n_uv, k_start, k_max)
-        k, w = np.concatenate([k, tail.nodes]), np.concatenate([w, tail.weights])
-    return HeavyFermiPolaronGrid(
-        k=k,
-        w=w,
-        box_radius=float(box_radius),
-        k_dense=float(k_start),
-        k_max=float(k[-1]),
+    tail = QuadratureGrid.log_gauss_legendre(n_uv, k_start, k_max)
+    return QuadratureGrid(
+        nodes=np.concatenate([box.nodes, tail.nodes]),
+        weights=np.concatenate([box.weights, tail.weights]),
+        domain=(0.0, tail.domain[1]),
     )
 
 
-def build_anderson_fano_hamiltonian(
-    grid: HeavyFermiPolaronGrid,
-    inv_a: float,
-    r_star: float = 0.0,
-    *,
-    rho: float = 0.0,
-) -> tuple[np.ndarray, bool]:
-    """Build the exact real-symmetric single-particle Anderson–Fano Hamiltonian.
+def build_anderson_fano_hamiltonian(grid: QuadratureGrid, inv_a: float, r_star: float = 0.0) -> np.ndarray:
+    r"""Hamiltonian of one fermion that interacts with the impurity, for the radial momenta of `grid`.
 
-    - For ``r_star > 0``: $(N+1)\\times(N+1)$ two-channel arrowhead matrix coupling
-      the closed-channel molecule $|m\\rangle$ (index 0) to the $N$ radial open-channel
-      s-wave modes (indices $1\\dots N$), with exact finite-grid Lippmann–Schwinger
-      counterterm $\\epsilon_m = (-1/a + \\Sigma_0) / r^*$.
-    - For ``r_star == 0``: $N\\times N$ rank-1 separable contact potential
-      $h = \\mathrm{diag}(k_j^2) + g_0 u u^{\\mathsf{T}}$ with
-      $g_0 = (1/a - \\Sigma_0)^{-1}$.
+    With $u_j = k_j \sqrt{2 w_j / \pi}$ and the counterterm $\Sigma_0 = \sum_j u_j^2 / k_j^2$ of this grid:
 
-    Returns ``(h_matrix, has_closed_channel)``.
+    - For $r^* > 0$ the state 0 is the molecule of the closed channel. It has the energy
+      $(\Sigma_0 - 1/a) / r^*$ and the coupling $u_j / \sqrt{r^*}$ to the momentum $k_j$.
+    - For $r^* = 0$ there are only the momenta, with the contact interaction $u u^T / (1/a - \Sigma_0)$.
     """
-    k = grid.k
-    w = grid.w
-    eps = k * k
-    chi = 1.0 / (1.0 + (k * rho) ** 2) if rho > 0.0 else np.ones_like(k)
-    u = np.sqrt(2.0 * w / math.pi) * k * chi
-    sigma0 = float(np.sum((u * u) / eps))
-    if r_star > 0.0:
-        v_vec = u / math.sqrt(r_star)
-        eps_m = (-inv_a + sigma0) / r_star
-        n_modes = len(k)
-        h = np.zeros((n_modes + 1, n_modes + 1), dtype=np.float64)
-        h[0, 0] = eps_m
-        h[0, 1:] = v_vec
-        h[1:, 0] = v_vec
-        h[1:, 1:] = np.diag(eps)
-        return h, True
-    g0 = 1.0 / (inv_a - sigma0)
-    h = np.diag(eps) + g0 * np.outer(u, u)
-    return h, False
+    k = grid.nodes
+    u = k * np.sqrt(2.0 * grid.weights / math.pi)
+    counterterm = np.sum((u / k) ** 2)
+    if r_star == 0.0:
+        return np.diag(k**2) + np.outer(u, u) / (inv_a - counterterm)
+    h = np.diag(np.concatenate([[(counterterm - inv_a) / r_star], k**2]))
+    h[0, 1:] = h[1:, 0] = u / math.sqrt(r_star)
+    return h
 
 
-def _eigenmodes(grid: HeavyFermiPolaronGrid, inv_a: float, r_star: float, rho: float) -> tuple[Array, Array]:
-    h, _ = build_anderson_fano_hamiltonian(grid, inv_a, r_star, rho=rho)
-    return jnp.linalg.eigh(jnp.asarray(h, dtype=jnp.float64))
+def _eigenmodes(grid: QuadratureGrid, inv_a: float, r_star: float) -> tuple[Array, Array]:
+    return jnp.linalg.eigh(jnp.asarray(build_anderson_fano_hamiltonian(grid, inv_a, r_star)))
 
 
-def _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu) -> tuple[Array, Array, Array, Array]:
-    """`(e_init, e_final, overlap_u, occ_init)` of the sudden change of the impurity interaction."""
-    e_f, v_f = _eigenmodes(grid, inv_a, r_star, rho)
+def _occupations(energies: Array, temperature: float) -> Array:
+    return fermi_dirac(energies, chemical_potential_free_fermi(temperature), temperature)
+
+
+def _quench(
+    grid: QuadratureGrid, inv_a: float, r_star: float, temperature: float, inv_a_init: float | None
+) -> tuple[Array, Array, Array, Array]:
+    """Initial and final energies, overlaps of the modes, and occupations of the initial ones."""
+    e_f, v_f = _eigenmodes(grid, inv_a, r_star)
     if inv_a_init is None:
-        # The free Fermi sea leaves the molecule empty, so only the open-channel rows are needed. In the
-        # spin echo, the middle evolution then also stays in the open channel: the RF pulse flips the
-        # atomic spin but not the molecule.
-        e_i, overlap = jnp.asarray(grid.k**2, dtype=jnp.float64), v_f[-grid.k.size :]
+        # The free Fermi sea leaves the molecule empty, so only the rows of the momenta are needed. In the spin
+        # echo the evolution in the middle then also stays there: the pulse flips the atom but not the molecule.
+        e_i, overlap = jnp.asarray(grid.nodes**2), v_f[-grid.n_points :]
     else:
-        e_i, v_i = _eigenmodes(grid, inv_a_init, r_star if r_star_init is None else r_star_init, rho)
-        if v_i.shape != v_f.shape:
-            raise ValueError("Initial and final interactions need the same channels (both r_star > 0 or both r_star = 0).")
+        e_i, v_i = _eigenmodes(grid, inv_a_init, r_star)
         overlap = v_i.T @ v_f
-    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
-    return e_i, e_f, overlap, fermi_dirac(e_i, mu_val, temperature)
+    return e_i, e_f, overlap, _occupations(e_i, temperature)
 
 
 def heavy_polaron_ramsey(
-    grid: HeavyFermiPolaronGrid,
+    grid: QuadratureGrid,
     inv_a: float,
     r_star: float,
     temperature: float,
     times: np.ndarray,
     *,
     inv_a_init: float | None = None,
-    r_star_init: float | None = None,
-    rho: float = 0.0,
-    mu: float | None = None,
-    active_tol: float = 1e-14,
-) -> jax.Array:
-    r"""Compute exact FDA Ramsey overlap $S(t) = \langle e^{i\hat{H}_i t} e^{-i\hat{H}_f t}\rangle_i$.
+) -> Array:
+    r"""Overlap $S(t) = \langle e^{i\hat{H}_i t} e^{-i\hat{H}_f t} \rangle_i$ after the interaction is switched on.
 
-    When `inv_a_init is None`, computes the reverse-RF / Ramsey overlap from
-    the non-interacting Fermi sea ($H_i = H_0$) to the interacting state
-    $(a, r^*)$. When `inv_a_init` is provided, computes the mixed initial-
-    and final-state interacting overlap Eq. (32).
+    The impurity does not interact before (Eq. (10)), or it has the scattering length of `inv_a_init` (Eq. (41)).
     """
-    quench = _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu)
-    return fda_ramsey_overlap(*quench, times, active_tol=active_tol)
-
-
-def heavy_polaron_standard_ramsey(
-    grid: HeavyFermiPolaronGrid,
-    inv_a: float,
-    r_star: float,
-    temperature: float,
-    times: np.ndarray,
-    *,
-    rho: float = 0.0,
-    mu: float | None = None,
-    active_tol: float = 1e-14,
-) -> tuple[jax.Array, float]:
-    r"""Compute the standard-RF time overlap $\langle e^{i\hat{H}t} \hat{P}_{\mathrm{open}} e^{-i\hat{H}_0 t}\rangle_{\mathrm{GS}}$ (Eq. 8).
-
-    Projects out the far-off-resonant closed-channel bare state $|m\rangle$ in
-    $H_0$ (preventing UV $\epsilon_m$ aliasing) and returns `(S_std(t), z_open)`,
-    where $z_{\mathrm{open}} = 1 - \langle \hat{m}^\dagger \hat{m} \rangle_{\mathrm{GS}} = S_{\mathrm{std}}(0)$.
-    """
-    mu_val = chemical_potential_free_fermi(temperature) if mu is None else mu
-    e_i, v_i = _eigenmodes(grid, inv_a, r_star, rho)
-    occ_i = fermi_dirac(e_i, mu_val, temperature)
-    open_channel, molecule = v_i[-grid.k.size :], v_i[: -grid.k.size]
-    z_open = float(1.0 - occ_i @ jnp.sum(molecule**2, axis=0))
-    return fda_ramsey_overlap(e_i, grid.k**2, open_channel.T, occ_i, times, active_tol=active_tol), z_open
+    return fda_ramsey_overlap(*_quench(grid, inv_a, r_star, temperature, inv_a_init), times)
 
 
 def heavy_polaron_spin_echo(
-    grid: HeavyFermiPolaronGrid,
+    grid: QuadratureGrid,
     inv_a: float,
     r_star: float,
     temperature: float,
     times: np.ndarray,
     *,
     inv_a_init: float | None = None,
-    r_star_init: float | None = None,
-    rho: float = 0.0,
-    mu: float | None = None,
-    active_tol: float = 1e-14,
-) -> jax.Array:
-    r"""Compute exact FDA spin-echo overlap $S_{\mathrm{SE}}(t)$ (Eq. 11)."""
-    quench = _quench(grid, inv_a, r_star, temperature, inv_a_init, r_star_init, rho, mu)
-    return fda_spin_echo_overlap(*quench, times, active_tol=active_tol)
+) -> Array:
+    r"""Spin echo of Eq. (11), with the initial states of `heavy_polaron_ramsey`.
 
-
-def heavy_polaron_rf_spectrum(
-    times: np.ndarray,
-    overlap: jax.Array,
-    omega: np.ndarray,
-    *,
-    eta: float = 0.0,
-    gaussian_sigma: float = 0.0,
-    area: str = "pi",
-) -> jax.Array:
-    """Convert a Ramsey overlap $S(t)$ into an RF spectrum $A(\\omega)$.
-
-    - ``area="pi"`` (default): $A(\\omega) = \\mathrm{Re}\\int_0^\\infty dt\\, e^{i\\omega t} S(t)$
-      with $\\int A(\\omega)\\, d\\omega = \\pi$, matching Figs. 4, 5, 7, 16, and 17 of
-      arXiv:1702.08587 and Braaten's OPE Eq. (35).
-    - ``area="2pi"``: $A(\\omega) = 2\\mathrm{Re}\\int_0^\\infty dt\\, e^{i\\omega t} S(t)$
-      matching the literal text of Eqs. (8), (9), and (32).
+    $$
+    S_{SE}(t) = \langle e^{i\hat{H}_i t/2} e^{i\hat{H}_f t/2} e^{-i\hat{H}_i t/2} e^{-i\hat{H}_f t/2} \rangle_i
+    $$
     """
-    spec_2pi = fda_rf_spectrum(
-        jnp.asarray(times, dtype=jnp.float64),
-        jnp.asarray(overlap, dtype=jnp.complex128),
-        jnp.asarray(omega, dtype=jnp.float64),
-        eta=eta,
-        gaussian_sigma=gaussian_sigma,
-    )
-    if area == "pi":
-        return 0.5 * spec_2pi
-    if area == "2pi":
-        return spec_2pi
-    raise ValueError(f"Unknown area convention {area!r}; expected 'pi' or '2pi'.")
+    return fda_spin_echo_overlap(*_quench(grid, inv_a, r_star, temperature, inv_a_init), times)
+
+
+def heavy_polaron_standard_ramsey(
+    grid: QuadratureGrid, inv_a: float, r_star: float, temperature: float, times: np.ndarray
+) -> Array:
+    r"""Overlap $\langle e^{i\hat{H} t} \hat{P} e^{-i\hat{H}_0 t} \rangle$ after the interaction ends (Eq. (8)).
+
+    $\hat{P}$ keeps the states without a molecule, which does not take part in this transition, so the overlap
+    starts from $S(0) = 1 - \langle \hat{m}^\dagger \hat{m} \rangle$.
+    """
+    e_i, v_i = _eigenmodes(grid, inv_a, r_star)
+    overlap = v_i[-grid.n_points :].T
+    return fda_ramsey_overlap(e_i, grid.nodes**2, overlap, _occupations(e_i, temperature), times)
 
 
 # ---------------------------------------------------------------------------
-# Bosonization branch functions (Eqs. 19, 22 and D13)
+# Branches of the bosonization theory
 # ---------------------------------------------------------------------------
 
 
 def bosonization_fs_branch(
-    times: np.ndarray,
-    delta_f: float,
-    delta_e: float,
-    temperature: float,
-    *,
-    n_shift: int = 0,
-    ef: float = 1.0,
+    times: np.ndarray, delta_f: float, delta_e: float, temperature: float, *, n_shift: int = 0
 ) -> np.ndarray:
-    """Finite-temperature Fermi-surface branch $S_n^{(\\mathrm{FS})}(t)$ (Eq. 19)."""
-    t = np.asarray(times, dtype=np.float64)
-    alpha = (delta_f / math.pi - n_shift) ** 2
-    omega_n = delta_e + n_shift * ef
-    # Use log-sinh to avoid overflow at large T*t:
-    # (pi*T / sinh(pi*T*t))^alpha = (2*pi*T)^alpha * exp(-alpha * pi*T*t) / (1 - exp(-2*pi*T*t))^alpha
-    x = math.pi * temperature * t
-    if temperature <= 0.0:
-        env = np.where(t > 0.0, t ** (-alpha), 0.0)
-    else:
-        safe_x = np.maximum(x, 1e-12)
-        log_env = alpha * (math.log(2.0 * math.pi * temperature) - safe_x - np.log1p(-np.exp(-2.0 * safe_x)))
-        env = np.exp(log_env)
-    return env * np.exp(-1j * omega_n * t)
+    r"""Contribution of the Fermi surface at times $t > 0$, without its prefactor, Eq. (26).
 
+    $$
+    S_n(t) = e^{-i(\Delta E + n \epsilon_F) t} \left( \frac{\pi T}{\sinh \pi T t} \right)^{(\delta_F / \pi - n)^2}
+    $$
 
-def bosonization_fb_integral(
-    times: np.ndarray,
-    inv_a: float,
-    r_star: float = 0.0,
-    *,
-    n_quad: int = 160,
-) -> np.ndarray:
-    """Bottom-of-the-Fermi-sea factor $S_{-1}^{(\\mathrm{FB})}(t) = \\int_0^\\infty \\frac{dE}{\\sqrt{E}} \\sin^2\\delta(E) e^{iEt}$ (Eqs. 22 and D13, without their prefactor).
-
-    Evaluated via complex contour rotation $E = (u^2 / t) e^{i\\theta}$ into the
-    upper half-plane (strictly below any resonance poles of $\\sin^2\\delta(E)$),
-    eliminating finite-cutoff Gibbs artifacts at large $t$.
+    `n_shift` is $n$. For $T = 0$ the bracket is $1/t$.
     """
     t = np.asarray(times, dtype=np.float64)
-    theta = 0.14
-    if r_star > 0.0:
-        roots = np.roots([r_star**2, 2.0 * r_star * inv_a + 1.0, inv_a**2])
-        pos_ang = [math.atan2(float(r.imag), float(r.real)) for r in roots if float(r.imag) > 1e-12]
-        if pos_ang:
-            theta = min(theta, 0.45 * min(pos_ang))
-    u_max = math.sqrt(38.0 / math.sin(theta))
-    grid = QuadratureGrid.gauss_legendre(n_quad, 0.0, u_max)
-    u2 = grid.nodes**2
-    rotation = cmath.exp(1j * theta)
-    safe_t = np.where(t > 0.0, t, 1.0)
-    e_val = (u2 / safe_t[..., None]) * rotation
-    sin2 = e_val / (e_val + (inv_a + r_star * e_val) ** 2)
-    integral = np.sum(grid.weights * sin2 * np.exp(1j * rotation * u2), axis=-1)
-    return np.where(t > 0.0, 2.0 * cmath.exp(0.5j * theta) / np.sqrt(safe_t) * integral, 0.0)
+    log_bracket = -np.log(t)
+    if temperature > 0.0:
+        x = math.pi * temperature * t
+        log_bracket = math.log(2.0 * math.pi * temperature) - x - np.log1p(-np.exp(-2.0 * x))  # sinh would overflow
+    return np.exp((delta_f / math.pi - n_shift) ** 2 * log_bracket - 1j * (delta_e + n_shift) * t)
+
+
+def bosonization_fb_integral(times: np.ndarray, inv_a: float, r_star: float = 0.0) -> np.ndarray:
+    r"""Contribution $\int_0^\infty \frac{dE}{\sqrt{E}} \sin^2\delta(E)\, e^{iEt}$ of the bottom of the band at $t > 0$.
+
+    These are Eqs. (22) and (D13) without their prefactors. On the path $E = e^{i\theta} u^2 / t$, halfway between
+    the real axis and the first pole of $\sin^2\delta(E)$ in the upper half plane, the oscillation becomes a decay.
+    """
+    t = np.asarray(times, dtype=np.float64)
+    poles = np.roots([r_star**2, 2.0 * r_star * inv_a + 1.0, inv_a**2])
+    theta = min([math.pi / 4.0, *(0.5 * np.angle(pole) for pole in poles if pole.imag > 0.0)])
+    # The error of the trapezoidal rule in ln(u) falls like exp(-pi theta / step).
+    step = 0.09 * theta
+    u = np.exp(np.arange(-36.0, 0.5 * math.log(38.0 / math.sin(theta)), step))
+    u2 = cmath.exp(1j * theta) * u**2
+    energy = u2 / t[..., None]
+    sin2 = energy / (energy + (inv_a + r_star * energy) ** 2)
+    return 2.0 * step * cmath.exp(0.5j * theta) / np.sqrt(t) * np.sum(u * sin2 * np.exp(1j * u2), axis=-1)
 
 
 __all__ = [
-    "HeavyFermiPolaronGrid",
     "ToeplitzRateResult",
     "bosonization_fb_integral",
     "bosonization_fs_branch",
@@ -578,7 +348,6 @@ __all__ = [
     "build_radial_box_grid",
     "fumi_energy",
     "heavy_polaron_ramsey",
-    "heavy_polaron_rf_spectrum",
     "heavy_polaron_spin_echo",
     "heavy_polaron_standard_ramsey",
     "scattering_phase_shift",

@@ -114,8 +114,7 @@ def _mean_field_spectrum(
     flip = np.where(np.arange(2 * n) == 0, -1.0, 1.0)
     state = np.asarray(fermions.nambu_covariance(flip[:, None] * Gamma_m * flip))
     state = np.asarray(fermions.majorana_covariance(jnp.asarray(basis.conj().T @ state @ basis)))
-    dt = t_max / n_t
-    times = jnp.asarray(dt * np.arange(n_t + 1))
+    times = jnp.linspace(0.0, t_max, n_t + 1)
     if max(np.max(np.abs(state[:n, :n])), np.max(np.abs(state[n:, n:]))) < 1e-12:
         evolution = _mode_evolution_expect_block(jnp.asarray(state[:n, n:]), jnp.asarray(energies), times)
     else:
@@ -126,7 +125,7 @@ def _mean_field_spectrum(
         parts = ((particle, levels, particles, evolution), (hole, -levels, holes, evolution.conj()))
         for omega, poles, weights, signal in parts:
             resolvent = np.sum(0.25 * weights / (omega[:, None] + 1j * delta - poles), axis=1)
-            _, tail = spectra.absorption(0.25 * signal, dt, eta=delta, omega_grid=omega, pi_norm=True)
+            tail = spectra.absorption(0.25 * signal, times, omega, eta=delta)
             total += np.asarray(tail) - resolvent.imag / math.pi
         return total
 

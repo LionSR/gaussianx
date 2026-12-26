@@ -326,7 +326,7 @@ class QuartetGaussian(VariationalState):
         return QuartetGaussian(fitted, beta), unitary
 
     def majorana_covariance(self) -> Array:
-        """Return the rotated real skew-symmetric Majorana covariance $G = O G^{(0)} O^\\top$."""
+        r"""Return the rotated real skew-symmetric Majorana covariance $G = O G^{(0)} O^\top$."""
         w = jnp.repeat(jnp.cos(2.0 * self.beta), 4)
         O_even = self.O[:, 0::2]
         O_odd = self.O[:, 1::2]
@@ -334,7 +334,7 @@ class QuartetGaussian(VariationalState):
         return 0.5 * (G - G.T)
 
     def nambu_covariance(self) -> Array:
-        """Return the exact 1-body Nambu covariance $\\Gamma_f = \\langle C C^\\dagger \\rangle$."""
+        r"""Return the exact 1-body Nambu covariance $\Gamma_f = \langle C C^\dagger \rangle$."""
         return fermions.nambu_covariance(fermions.majorana_interleaved_to_blocked(self.majorana_covariance()))
 
     @property
@@ -352,7 +352,7 @@ class QuartetGaussian(VariationalState):
         return QuartetGaussian(passive_unitary_to_majorana_orthogonal(U) @ self.O, self.beta)
 
     def n_particles(self) -> Array:
-        """Total particle number $\\sum_r \\langle a^\\dagger_r a_r \\rangle$."""
+        r"""Total particle number $\sum_r \langle a^\dagger_r a_r \rangle$."""
         G = self.majorana_covariance()
         idx = jnp.arange(self.n_modes)
         return jnp.sum(0.5 * (1.0 - G[2 * idx, 2 * idx + 1]))

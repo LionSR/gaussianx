@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 import math
 
 import jax
@@ -35,6 +35,15 @@ from jax import Array
 import numpy as np
 
 from .group import su2
+
+
+@lru_cache(maxsize=64)
+def _legendre_rule(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Gauss–Legendre rule on [-1, 1]. Computing it takes longer than most integrals, so the rules are kept."""
+    rule = np.polynomial.legendre.leggauss(n)
+    for values in rule:
+        values.flags.writeable = False
+    return rule
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +68,7 @@ class QuadratureGrid:
             raise ValueError(f"Require n >= 1, got {n}.")
         if not (b_f > a_f):
             raise ValueError(f"Require b > a, got domain ({a_f}, {b_f}).")
-        u, w = np.polynomial.legendre.leggauss(n_int)
+        u, w = _legendre_rule(n_int)
         half = 0.5 * (b_f - a_f)
         mid = 0.5 * (a_f + b_f)
         nodes = half * u + mid
@@ -108,7 +117,7 @@ class QuadratureGrid:
             raise ValueError(f"Require shift < k_min for log_gauss_legendre, got shift={sh}, k_min={lo}.")
         s1 = hi - sh
         alpha = math.log(s1 / s0)
-        u, w = np.polynomial.legendre.leggauss(n_int)
+        u, w = _legendre_rule(n_int)
         t = 0.5 * (u + 1.0)
         wt = 0.5 * w
         # k(t) = lo + s0 * (exp(alpha * t) - 1) avoids cancellation near lo = 0 and overflow
@@ -149,13 +158,10 @@ class QuadratureGrid:
         if any(c < 1 for c in panel_counts):
             raise ValueError(f"All panel node counts must be >= 1, got {panel_counts!r}.")
 
-        rule_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         ks: list[np.ndarray] = []
         ws: list[np.ndarray] = []
         for lo, hi, cnt in zip(bps[:-1], bps[1:], panel_counts):
-            if cnt not in rule_cache:
-                rule_cache[cnt] = np.polynomial.legendre.leggauss(cnt)
-            u, w = rule_cache[cnt]
+            u, w = _legendre_rule(cnt)
             ks.append(0.5 * (hi - lo) * u + 0.5 * (hi + lo))
             ws.append(0.5 * (hi - lo) * w)
 
@@ -509,7 +515,7 @@ def branch_cut_detour_rule(
     dtype = jnp.result_type(scale_arr, 0.0)
     scale_arr = scale_arr.astype(dtype)
 
-    u_gl, w_gl = np.polynomial.legendre.leggauss(n_int)
+    u_gl, w_gl = _legendre_rule(n_int)
     u_gl_j = jnp.asarray(u_gl, dtype=dtype)
     w_gl_j = jnp.asarray(w_gl, dtype=dtype)
 

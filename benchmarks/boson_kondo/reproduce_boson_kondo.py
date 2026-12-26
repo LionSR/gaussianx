@@ -108,8 +108,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
                 t0 = time.perf_counter()
                 tr = runs[rho] = trajectory(rho, anisotropy, lam, ramsey=True)
                 jax.block_until_ready(tr.mz)
-                A = spectra.absorption(tr.S, tr.t, eta=eta, omega_grid=omega_ramsey, pi_norm=False)[1]
-                absorption[rho] = np.asarray(A)
+                absorption[rho] = math.pi * np.asarray(spectra.absorption(tr.S, tr.t, omega_ramsey, eta=eta))
                 shifts[rho] = float(bk.mean_field_ramsey(bath, rho, tr.t[:2])[1])
                 print(
                     f"      {label} rho={rho:.1e} (lam={lam:6.0f}, T={float(tr.t[-1]):.2f}ms, "
@@ -126,7 +125,7 @@ def compute_all_data(*, n_modes: int = 28, n_grid: int = 900) -> dict:
         # Exact quadratic H_parallel comparison at rho = 3.0e12 (Fig. 1d & Fig. 3a)
         t_mf = jnp.linspace(0.0, 0.80, 1601)
         S_mf_3, dmf_3 = bk.mean_field_ramsey(bath, 3.0e12, t_mf)
-        A_mf_3 = np.asarray(spectra.absorption(S_mf_3, t_mf, eta=4.0, omega_grid=omega_ramsey, pi_norm=False)[1])
+        A_mf_3 = math.pi * np.asarray(spectra.absorption(S_mf_3, t_mf, omega_ramsey, eta=4.0))
 
         # =====================================================================
         # Exact m -> infinity static central-spin MC (Fig. 2c-d)
