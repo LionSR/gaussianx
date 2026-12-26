@@ -562,11 +562,11 @@ def collect(calculations: dict[str, list[Config]], folder: Path, root: Path) -> 
 
 @plotting.style()
 def plot(folder: Path, assets: Path) -> None:
-    files, pictures = figures_qsk.draw({name: pd.read_csv(folder / f"{name}.csv") for name in TABLES})
-    for name, figure in files.items():
-        plotting.savefig(figure, folder / f"{name}.pdf")
-    for name, figure in pictures.items():
-        plotting.savefig(figure, webp=assets / f"repro_{name}.webp")
+    tables = {name: pd.read_csv(path) for name in TABLES if (path := folder / f"{name}.csv").exists()}
+    for name, figure in figures_qsk.draw(figures_qsk.FILES | figures_qsk.PICTURES, tables):
+        pdf = folder / f"{name}.pdf" if name in figures_qsk.FILES else None
+        webp = assets / f"repro_{name}.webp" if name in figures_qsk.PICTURES else None
+        plotting.savefig(figure, pdf, webp=webp, close=True)
 
 
 if __name__ == "__main__":

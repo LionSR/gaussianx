@@ -1,6 +1,7 @@
 r"""Figures 1–6 of `arXiv:2204.02923` and the thermal states, drawn from the tables of this folder.
 
-Every panel is a function of its axes and a table, a data frame with the columns of the CSV file. `draw` arranges them.
+Every panel is a function of its axes and a table, a data frame with the columns of the CSV file. `FILES` and `PICTURES`
+arrange them.
 """
 
 import matplotlib.pyplot as plt
@@ -230,40 +231,44 @@ def thermal_susceptibility(ax, table):
 
 # --- Arrangement ---
 
+# A panel is a function, the name of its table and further arguments.
+SUSCEPTIBILITY_PANELS = [
+    (susceptibility, "fig2_chi_sg"),
+    (susceptibility_per_spin, "fig2_chi_sg", "GCS"),
+    (susceptibility_per_spin, "fig2_chi_sg", "CS"),
+]
+ENTROPY_PANELS = [(entropy, "fig3_entropy"), (graph_state_entropy, "fig3_entropy")]
+SLOPE_PANELS = [(entropy_slope, "fig4_C_vs_g")]
+FIELD_PANELS = [(longitudinal_fields, "fig5_finite_h"), (magnetization, "fig5_finite_h")]
+THERMAL_PANELS = [(free_energy, "thermal_qsk"), (thermal_susceptibility, "thermal_qsk")]
 
-def arrange(size, layout, panels, **options):
-    """Figure with a panel for every letter of the `layout`, given by a function and its arguments after the axes."""
-    fig, axes = plt.subplot_mosaic(layout, figsize=size, **options)
-    for letter, (draw_panel, *arguments) in zip("abcd", panels):
-        draw_panel(axes[letter], *arguments)
-        if len(axes) > 1:
-            axes[letter].set_title(f"({letter})", loc="left", fontsize=10)
-    return fig
+# Panels a, b, ... and arguments of `plt.subplot_mosaic` for the figures in this folder and the pictures of the website
+SHARED = {
+    "fig1_energy": ([(energy_errors, "fig1_energy")], {"mosaic": "a", "figsize": (7.4, 4.7)}),
+    "fig2_chi_sg": (SUSCEPTIBILITY_PANELS, {"mosaic": "ab;ac", "figsize": (9.4, 4.7), "width_ratios": [1.12, 1]}),
+}
+FILES = SHARED | {
+    "fig3_4_entropy": (ENTROPY_PANELS + SLOPE_PANELS, {"mosaic": "ac;bc", "figsize": (10.2, 5.8)}),
+    "fig5_finite_h_and_thermal": (FIELD_PANELS + THERMAL_PANELS, {"mosaic": "ab;cd", "figsize": (10.4, 6.9)}),
+}
+PICTURES = SHARED | {
+    "fig3_entropy": (ENTROPY_PANELS, {"mosaic": "a;b", "figsize": (6.4, 5.4)}),
+    "fig4_C_vs_g": (SLOPE_PANELS, {"mosaic": "a", "figsize": (7.0, 3.6)}),
+    "fig5_finite_h": (FIELD_PANELS[:1], {"mosaic": "a", "figsize": (6.4, 3.9)}),
+    "figS1_magnetization": (FIELD_PANELS[1:], {"mosaic": "a", "figsize": (6.4, 3.9)}),
+    "fig_thermal_chart_b": (THERMAL_PANELS, {"mosaic": "ab", "figsize": (10.2, 3.6)}),
+}
 
 
-def draw(tables):
-    """Figures for this folder and pictures for the website, by name."""
-    energy, chi, profiles, slopes, fields, thermal = (
-        tables[name]
-        for name in ("fig1_energy", "fig2_chi_sg", "fig3_entropy", "fig4_C_vs_g", "fig5_finite_h", "thermal_qsk")
-    )
-    chi_panels = [(susceptibility, chi), (susceptibility_per_spin, chi, "GCS"), (susceptibility_per_spin, chi, "CS")]
-    entropy_panels = [(entropy, profiles), (graph_state_entropy, profiles)]
-    field_panels = [(longitudinal_fields, fields), (magnetization, fields)]
-    thermal_panels = [(free_energy, thermal), (thermal_susceptibility, thermal)]
-    shared = {
-        "fig1_energy": arrange((7.4, 4.7), "a", [(energy_errors, energy)]),
-        "fig2_chi_sg": arrange((9.4, 4.7), "ab;ac", chi_panels, width_ratios=[1.12, 1]),
-    }
-    files = shared | {
-        "fig3_4_entropy": arrange((10.2, 5.8), "ac;bc", [*entropy_panels, (entropy_slope, slopes)]),
-        "fig5_finite_h_and_thermal": arrange((10.4, 6.9), "ab;cd", [*field_panels, *thermal_panels]),
-    }
-    pictures = shared | {
-        "fig3_entropy": arrange((6.4, 5.4), "a;b", entropy_panels),
-        "fig4_C_vs_g": arrange((7.0, 3.6), "a", [(entropy_slope, slopes)]),
-        "fig5_finite_h": arrange((6.4, 3.9), "a", field_panels[:1]),
-        "figS1_magnetization": arrange((6.4, 3.9), "a", field_panels[1:]),
-        "fig_thermal_chart_b": arrange((10.2, 3.6), "ab", thermal_panels),
-    }
-    return files, pictures
+def draw(figures, tables):
+    """Yield the name and the figure for every entry of `FILES` or `PICTURES` whose tables are all there."""
+    for name, (panels, layout) in figures.items():
+        if missing := {table for _, table, *_ in panels} - set(tables):
+            print(f"{name}: no table {', '.join(sorted(missing))}")
+            continue
+        fig, axes = plt.subplot_mosaic(**layout)
+        for letter, (draw_panel, table, *arguments) in zip("abcd", panels):
+            draw_panel(axes[letter], tables[table], *arguments)
+            if len(axes) > 1:
+                axes[letter].set_title(f"({letter})", loc="left", fontsize=10)
+        yield name, fig
