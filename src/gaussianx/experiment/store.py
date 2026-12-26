@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+import traceback
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, suppress
@@ -607,10 +608,12 @@ def sweep[T](
     force : bool, optional
         Recompute points that are already complete.
     workers : int, optional
-        Split this shard further into ``workers`` shards, each run in its own
-        spawned process set up as in :func:`process_map`, as suits a scan of small
-        problems on one node. ``compute_fn`` and the configurations must then
-        be picklable: a module-level function, not a closure.
+        Number of processes, set up as in :func:`process_map`. Each takes the next
+        point as soon as it is free, as suits a scan of small problems on one node.
+        For more than one, ``compute_fn`` and the configurations must be picklable
+        (a module-level function, not a closure), and points that fail do not stop
+        the others: an ``ExceptionGroup`` with all errors is raised at the end. In
+        a single process the first error ends the scan.
 
     Returns
     -------
@@ -621,25 +624,29 @@ def sweep[T](
     index, count = shard or (0, 1)
     if not 0 <= index < count:
         raise ValueError(f"shard must satisfy 0 <= index < count, got {shard}.")
-    if workers < 1:
-        raise ValueError(f"workers must be >= 1, got {workers}.")
     points = {}
     for config in configs:
         run = Run.of(config, root)
         if int(run.id, 16) % count == index:
             points[run.path] = config
-    mine = list(points.values())
-    if workers == 1:
-        return [cache_or_run(config, partial(compute_fn, config), root=root, force=force) for config in mine]
-    # A point in residue class index + j * count modulo count * workers is in class index modulo count.
-    shards = [(index + j * count, count * workers) for j in range(workers)]
-    parts = process_map(partial(_sweep_shard, mine, compute_fn, root, force), shards, workers=workers)
-    done = {run.path: run for part in parts for run in part}
-    return [done[path] for path in points]
+    point = partial(_point if workers == 1 else _attempt, compute_fn, root, force)
+    done = list(process_map(point, points.values(), workers=workers))
+    if errors := [result for result in done if isinstance(result, Exception)]:
+        raise ExceptionGroup(f"{len(errors)} of {len(done)} runs failed", errors)
+    return done
 
 
-def _sweep_shard(configs, compute_fn, root, force, shard) -> list[Run]:
-    return sweep(configs, compute_fn, shard=shard, root=root, force=force)
+def _point(compute_fn, root, force, config) -> Run:
+    return cache_or_run(config, partial(compute_fn, config), root=root, force=force)
+
+
+def _attempt(compute_fn, root, force, config) -> Run | Exception:
+    """`_point` in another process. An error is returned, with its traceback as a note, because pickling drops it."""
+    try:
+        return _point(compute_fn, root, force, config)
+    except Exception as error:
+        error.add_note(f"{config}\n{traceback.format_exc()}")
+        return error
 
 
 def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int = 1) -> Iterator[Any]:
