@@ -8,6 +8,7 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from copy import replace
 from ..geometry.manifolds import retract_orthonormal
@@ -97,9 +98,9 @@ def minimize(
     solver : str, AbstractMinimizer, or None, optional
         Minimizer name (`"lbfgs"`, `"flow"` for `ImaginaryTimeFlow`,
         `"varpro"`, `"greedy_fed"`, `"boutin_bauer"`) or an `AbstractMinimizer` instance.
-        Defaults to `VarPro` for `GaussianSum` and `LBFGS` otherwise. A state with
-        `evolution_state` is first moved to the dtype of its imaginary-time flow: a
-        `FermionGaussian` always, other states for `ImaginaryTimeFlow`.
+        Defaults to `VarPro` for `GaussianSum` and `LBFGS` otherwise. A real state first
+        becomes complex if the Hamiltonian is complex, and for `ImaginaryTimeFlow` also if
+        the frame of the state requires it.
     T : float, Array, or None, optional
         Positive temperature for free-energy minimization $F = E - T S$.
         For `BosonGaussian` and `FermionGaussian`, a boundary start is moved
@@ -148,10 +149,13 @@ def minimize(
     if isinstance(problem_or_H, ManifoldProblem):
         problem = problem_or_H
     else:
-        if (
-            isinstance(x0, FermionGaussian) or isinstance(solver_obj, ImaginaryTimeFlow)
-        ) and hasattr(x0, "evolution_state") and hasattr(problem_or_H, "energy"):
-            x0 = x0.evolution_state(problem_or_H, real_time=False)
+        if hasattr(x0, "evolution_state") and hasattr(problem_or_H, "energy"):
+            # A descent from a real state stays real, which is not general enough for a complex Hamiltonian.
+            is_complex = getattr(problem_or_H, "complex_frame", False) or any(
+                np.iscomplexobj(leaf) for leaf in jax.tree.leaves(problem_or_H)
+            )
+            if is_complex or isinstance(solver_obj, ImaginaryTimeFlow):
+                x0 = x0.evolution_state(problem_or_H, real_time=False)
         problem = ManifoldProblem.from_state(problem_or_H, x0, T=T)
     solve = (
         partial(minimize_past_saddles, solver_obj, checks=saddle_checks) if saddle_checks else solver_obj.minimize

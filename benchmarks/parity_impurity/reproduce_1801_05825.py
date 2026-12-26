@@ -197,41 +197,6 @@ def chain(L: int, j_par: float, j_perp: float, hz: float = 0.0, sx: float = 1.0)
     return kp.folded_kondo_chain(L, 2 * math.pi * j_perp, 2 * math.pi * j_par, hz=hz, sigma_x_imp=sx)
 
 
-def checkpointed(run: Run, H, state, dt: float, n: int, observe, stride: int, *, chunk: int = CHUNK):
-    """Real-time trajectory in chunks of `chunk` steps, resuming via `run.checkpointed`."""
-    state = state.evolution_state(H, real_time=True)
-    n_samples = n // stride + 1
-    obs0 = jax.tree.map(np.asarray, observe(state, H, state))
-    init_obs = jax.tree.map(
-        lambda x: np.concatenate([x[None], np.zeros((n_samples - 1, *x.shape), dtype=x.dtype)], axis=0),
-        obs0,
-    )
-    step = jax.jit(lambda s, k: driver.RealTime(H, s, dt=dt).trajectory(k, observe, stride=stride), static_argnums=1)
-    chunk_steps = max(stride, (chunk // stride) * stride)
-
-    def advance(carry):
-        done, s, history = carry
-        done_i = int(done)
-        k = min(chunk_steps, n - done_i)
-        s_next, seg = step(s, k)
-        i0, i1 = done_i // stride, (done_i + k) // stride
-
-        def _write(buf, new):
-            out = buf.copy()
-            arr = np.asarray(new)
-            if i0 == 0:
-                out[: i1 + 1] = arr
-            else:
-                out[i0 + 1 : i1 + 1] = arr[1:]
-            return out
-
-        return np.int64(done_i + k), s_next, jax.tree.map(_write, history, seg)
-
-    init = (np.int64(0), state, init_obs)
-    _, _, history = run.checkpointed(init, advance, lambda carry: int(carry[0]) >= n)
-    return history
-
-
 def ground(_run: Run, p: Ground):
     h_bath = chain(p.L, 0.0, 0.0).h_bath
 
@@ -258,11 +223,12 @@ def quench(run: Run, p: Quench):
         # Sigma_AF sums chi_m over even |m|; the folded site m holds both +m and -m.
         return H.impurity_mz(state), jnp.sum(sc.chi[::2]), H.energy(state), kp.unfold_spin_correlations(sc.chi_z)[: p.n_map]
 
-    mz, s_af, energy, chi_map = checkpointed(run, H, state0, p.dt, int(round(p.t_max / p.dt)), observe, p.stride)
-    energy = np.asarray(energy)
-    arrays = {"t": np.arange(len(energy)) * p.dt * p.stride, "mz": np.asarray(mz), "sigma_af": np.asarray(s_af)}
+    evolution = driver.RealTime(H, state0, dt=p.dt)
+    steps = int(round(p.t_max / p.dt))
+    _, (mz, s_af, energy, chi_map) = run.trajectory(evolution, steps, observe, stride=p.stride, every=CHUNK)
+    arrays = {"t": np.arange(len(energy)) * p.dt * p.stride, "mz": mz, "sigma_af": s_af}
     if p.n_map:
-        arrays["chi_z"] = np.asarray(chi_map)
+        arrays["chi_z"] = chi_map
     return {"max_energy_drift": float(np.max(np.abs(energy - energy[0])))}, arrays
 
 
@@ -278,8 +244,8 @@ def lead(run: Run, p: Lead):
     # Each folded contact carries J = pi j, so the even channel sees 2 pi j as in Eq. (8).
     H = kp.two_lead_kondo_chain(p.L_lead, math.pi * p.j, math.pi * p.j, V_bias=p.V, hz=p.hz, folded=True, sigma_x_imp=sx)
     n, window = lead_window(p.L_lead, p.dt)
-    current = checkpointed(run, H, state0, p.dt, n, lambda s, H, _: H.junction_current(s, p.L_lead), 2)
-    current = np.asarray(current)
+    evolution = driver.RealTime(H, state0, dt=p.dt)
+    _, current = run.trajectory(evolution, n, lambda s, H, _: H.junction_current(s, p.L_lead), stride=2, every=CHUNK)
     return {"I": float(current[window].mean()), "I_std": float(current[window].std()), "n_window": int(window.sum())}, {"current": current}
 
 

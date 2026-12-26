@@ -23,13 +23,14 @@ import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
 import equinox as eqx
+import jax
 import msgspec
 import numpy as np
 
@@ -361,7 +362,6 @@ class Run:
             raise FileNotFoundError(f"{target} does not exist.")
         return eqx.tree_deserialise_leaves(target, like)
 
-
     def checkpointed[T](self, init: T, advance: Callable[[T], T], finished: Callable[[T], Any], name: str = "checkpoint.eqx") -> T:
         r"""Iterate `state = advance(state)` until `finished(state)`, saving each state, and resume after a stop.
 
@@ -390,6 +390,64 @@ class Run:
             self.save_state(state, name)
         self.state_path(name).unlink(missing_ok=True)
         return state
+
+    def trajectory(
+        self,
+        driver: Any,
+        n_steps: int,
+        observe: Callable[..., Any],
+        *,
+        stride: int = 1,
+        every: int = 240,
+        name: str = "checkpoint.eqx",
+    ) -> tuple[Any, Any]:
+        r"""`driver.trajectory(n_steps, observe, stride=stride)` in chunks of `every` steps, to resume after a stop.
+
+        The checkpoint of :meth:`checkpointed` holds the state and all samples so far. The chunks do not depend on
+        where a run stops, so a resumed evolution equals an uninterrupted one.
+
+        Parameters
+        ----------
+        driver : gaussianx.driver.RealTime, ImaginaryTime or FreeEnergy
+            The evolution and its initial state. To share one compiled program between runs, a time-dependent
+            Hamiltonian should be a PyTree such as ``jax.tree_util.Partial(H_of_parameters_and_t, parameters)``.
+        n_steps : int
+            Number of steps, a multiple of `stride`.
+        observe : Callable
+            Observer as for `driver.trajectory`. It sees the state at step 0 as `initial` in every chunk.
+        stride : int, optional
+            Steps between two samples.
+        every : int, optional
+            Steps between two checkpoints, rounded down to a multiple of `stride`.
+        name : str, optional
+            File of the checkpoint. Two evolutions in one run need different names.
+
+        Returns
+        -------
+        tuple
+            The last state, and the samples as NumPy arrays with time on the first axis.
+        """
+        if n_steps < 0 or stride < 1 or n_steps % stride:
+            raise ValueError(f"n_steps must be a nonnegative multiple of stride, got {n_steps} and {stride}.")
+        begin, first = driver.trajectory(0, observe, stride=stride)
+        later = n_steps // stride
+        samples = jax.tree.map(lambda x: np.concatenate([x, np.zeros((later, *x.shape[1:]), x.dtype)]), first)
+        chunk = max(every // stride, 1) * stride
+
+        def advance(carry):
+            done, state, samples = carry
+            done = int(done)
+            steps = min(chunk, n_steps - done)
+            part = replace(driver, variational_state=state, t0=driver.t0 + done * driver.dt)
+            state, new = part.trajectory(steps, observe, stride=stride, reference=begin)
+            rows = slice(done // stride + 1, (done + steps) // stride + 1)
+            for kept, values in zip(jax.tree.leaves(samples), jax.tree.leaves(new), strict=True):
+                kept[rows] = values[1:]
+            return np.int64(done + steps), state, samples
+
+        start = (np.int64(0), begin, samples)
+        _, state, samples = self.checkpointed(start, advance, lambda carry: carry[0] >= n_steps, name)
+        return state, samples
 
 
 @contextmanager

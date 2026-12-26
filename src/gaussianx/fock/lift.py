@@ -32,7 +32,7 @@ from ..transformations.cartan import (
     ParityFilter,
 )
 from ..transformations.composition import ComposedTransformation
-from ..transformations.conditional_weyl import ConditionalWeyl
+from ..transformations.conditional_weyl import ControlledWeyl
 from ..transformations.displacement import LangFirsov, WeylLangFirsov
 from ..transformations.parity import (
     AndersonParity,
@@ -872,9 +872,13 @@ def _apply_controlled_boson_weyl(
     W_x: Array,
     W_p: Array,
     *,
+    charges: Array | None = None,
     dagger: bool,
 ) -> Array:
-    r"""Apply $U = \exp(i (p^{\mathsf{T}} W_x - x^{\mathsf{T}} W_p) n)$ on `ProductSpace(Boson, Fermion)`."""
+    r"""Apply $U = \exp(i (p^{\mathsf{T}} W_x - x^{\mathsf{T}} W_p) n)$ on `ProductSpace(Boson, Fermion)`.
+
+    $n$ holds the occupations of the orbitals, or the columns of `charges`, given for every fermion basis state.
+    """
     b_ax, f_ax = _find_bose_fermi_axes(space)
     b_space = space.factors[b_ax]
     assert isinstance(b_space, BosonFock)
@@ -883,9 +887,10 @@ def _apply_controlled_boson_weyl(
 
     Wx = jnp.asarray(W_x, dtype=jnp.float64)
     Wp = jnp.asarray(W_p, dtype=jnp.float64)
-    n_occ = _fermion_density_matrix_for_coupling(f_space, int(Wx.shape[1]))  # (D_f, N_cols)
-    cx_all = n_occ @ Wx.T  # (D_f, N_b)
-    cp_all = n_occ @ Wp.T  # (D_f, N_b)
+    if charges is None:
+        charges = _fermion_density_matrix_for_coupling(f_space, int(Wx.shape[1]))  # (D_f, N_cols)
+    cx_all = charges @ Wx.T  # (D_f, N_b)
+    cp_all = charges @ Wp.T  # (D_f, N_b)
     f_dims = space.factor_dims
 
     def apply_ket(psi: Array, dag: bool) -> Array:
@@ -1022,7 +1027,7 @@ def apply_transformation(
     r"""Apply a gaussianx transformation `U` (or $U^\dagger$ when `dagger=True`) to a ket or density matrix.
 
     Supports `CartanPhase`, `LocalRotation` (`su2`, `sun`, `cluster`, `so2n`, `sp2n`),
-    `NumberTwist`, `LangFirsov`, `WeylLangFirsov`, `ConditionalWeyl`, `ParityFilter`,
+    `NumberTwist`, `LangFirsov`, `WeylLangFirsov`, `ConditionalWeyl`, `AndersonPolaron`, `ParityFilter`,
     `SpinParityDecoupling`, `BosonParityDecoupling`, `AndersonParity`,
     `TwoSpinParityDecoupling`, and `ComposedTransformation`.
     """
@@ -1163,18 +1168,21 @@ def apply_transformation(
             raise TypeError(f"WeylLangFirsov requires ProductSpace, got {type(fspace).__name__}.")
         return _apply_controlled_boson_weyl(vec_or_rho, fspace, U.W_x, U.W_p, dagger=dagger)
 
-    if isinstance(U, ConditionalWeyl):
+    if isinstance(U, ControlledWeyl):
         if not isinstance(fspace, ProductSpace):
-            raise TypeError(f"ConditionalWeyl requires ProductSpace, got {type(fspace).__name__}.")
-        b_ax, f_ax = _find_bose_fermi_axes(fspace)
-        b_space = fspace.factors[b_ax]
-        f_space = _as_fock_space(fspace.factors[f_ax])
-        assert isinstance(b_space, BosonFock) and isinstance(f_space, FermionFock)
-        # U = exp(i R^T w n_j) = exp(i (p^T w_p - x^T (-w_x)) n_j)
+            raise TypeError(f"{type(U).__name__} requires ProductSpace, got {type(fspace).__name__}.")
+        _, f_ax = _find_bose_fermi_axes(fspace)
+        occupations = _as_fock_space(fspace.factors[f_ax]).occupations
+        # U = exp(i R^T w C) = exp(i (p^T w_p - x^T (-w_x)) C)
         w_x, w_p = jnp.split(jnp.asarray(U.w, dtype=jnp.float64), 2)
-        Wx = jnp.zeros((b_space.n_modes, f_space.n_modes), dtype=jnp.float64).at[:, U.orbital].set(w_p)
-        Wp = jnp.zeros((b_space.n_modes, f_space.n_modes), dtype=jnp.float64).at[:, U.orbital].set(-w_x)
-        return _apply_controlled_boson_weyl(vec_or_rho, fspace, Wx, Wp, dagger=dagger)
+        return _apply_controlled_boson_weyl(
+            vec_or_rho,
+            fspace,
+            w_p[:, None],
+            -w_x[:, None],
+            charges=U.control_values(occupations)[:, None],
+            dagger=dagger,
+        )
 
     if isinstance(U, SpinParityDecoupling):
         s_ax, f_ax = _find_spin_bath_axes(

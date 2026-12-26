@@ -97,6 +97,24 @@ def test_imaginary_time_flow_reaches_the_lbfgs_minimum():
         assert 0 < early.objective - flow.objective < 1e-4
 
 
+def test_a_complex_hamiltonian_is_minimized_over_complex_states():
+    """A gauge transformation keeps the ground-state energy of a polaron, also for a real start."""
+    hopping = -(jnp.eye(3, k=1) + jnp.eye(3, k=-1))
+    phases = jnp.exp(1j * jnp.array([0.0, 0.7, 1.9]))
+    start = vqs.NonGaussian(
+        vqs.ProductGaussian(
+            vqs.BosonGaussian.vacuum(3), vqs.FermionGaussian.from_density(jnp.full((3, 3), 1.0 / 3.0))
+        ),
+        ng.transformations.LangFirsov(0.2 * jnp.eye(3)),
+    )
+    real, gauged = (
+        minimizers.minimize(operator.DensityPhonon(t, jnp.eye(3), jnp.eye(3), 0.6 * jnp.eye(3)), start).checked()
+        for t in (hopping, phases[:, None] * hopping * phases.conj())
+    )
+    assert not jnp.iscomplexobj(real.value.reference.fermions.Gamma_f)
+    assert_allclose(gauged.objective, real.objective, atol=1e-10)
+
+
 def test_thermal_minima_are_the_quadratic_gibbs_states():
     """A pure start may heat up, and a mixed start may approach a projector."""
     with jax.enable_x64():

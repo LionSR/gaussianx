@@ -636,6 +636,46 @@ def test_checkpointed_lbfgs_resumes_bit_for_bit(tmp_path: Path):
     assert int(resumed.aux["evaluations"]) == int(whole.aux["evaluations"])
 
 
+def test_trajectory_resumes_after_a_stop(tmp_path: Path, monkeypatch):
+    """A driven evolution continues after its last checkpoint and agrees with the evolution in one piece."""
+
+    def tilted(hopping, t):
+        return ng.operator.fermion_quadratic_word(hopping + jnp.diag(jnp.sin(t) * jnp.arange(4.0)))
+
+    def observe(state, t, H, initial):
+        return {"t": t, "energy": H.energy(state), "change": state.Gamma_f - initial.Gamma_f}
+
+    class Stop(Exception):
+        pass
+
+    saved, save_state = [], Run.save_state
+
+    def save(self, carry, name):
+        save_state(self, carry, name)
+        saved.append(int(carry[0]))
+        if len(saved) == 1:
+            raise Stop
+
+    monkeypatch.setattr(Run, "save_state", save)
+    with jax.enable_x64():
+        hopping = ng.lattice.open_chain_hopping(4)
+        start = ng.vqs.FermionGaussian.fermi_sea(hopping, n_occ=2)
+        driver = ng.driver.RealTime(jax.tree_util.Partial(tilted, hopping), start, dt=0.05, t0=0.3)
+        run = Run(tmp_path / "evolution")
+        with pytest.raises(ValueError, match="multiple of stride"):
+            run.trajectory(driver, 21, observe, stride=2, every=9)
+        with pytest.raises(Stop):
+            run.trajectory(driver, 20, observe, stride=2, every=9)
+        last, samples = run.trajectory(driver, 20, observe, stride=2, every=9)
+        whole_last, whole = driver.trajectory(20, observe, stride=2)
+
+    assert saved == [8, 16, 20] and not run.state_path("checkpoint.eqx").exists()
+    np.testing.assert_allclose(samples["t"], 0.3 + 0.1 * np.arange(11), atol=1e-14)
+    for part, exact in ((samples, whole), (last, whole_last)):
+        for x, y in zip(jax.tree.leaves(part), jax.tree.leaves(exact), strict=True):
+            np.testing.assert_allclose(x, y, atol=1e-13)
+
+
 class Trial(Config):
     N: int
 

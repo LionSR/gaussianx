@@ -96,6 +96,15 @@ def nambu_hamiltonian(h: Array, D: Array | None = None) -> Array:
     return jnp.block([[h, D], [D.conj().mT, -h.mT]])
 
 
+def mean_field_hamiltonian(gradient: Array) -> Array:
+    r"""Return $h_f$ of the mean-field Hamiltonian $\frac{1}{2} C^\dagger h_f C$ from the JAX gradient of the energy."""
+    # JAX uses Re(sum(g δΓ)). Project to Hermitian particle–hole odd fields.
+    g = gradient.conj()
+    g = (g + g.conj().mT) / 2
+    n = g.shape[-1] // 2
+    return jnp.roll(g.mT, (n, n), axis=(-2, -1)) - g
+
+
 def normal_covariance(C: Array) -> Array:
     r"""Return $\Gamma_f$ without anomalous blocks from $C_{ij} = \langle c_i^\dagger c_j \rangle_G$."""
     I = jnp.eye(C.shape[-1], dtype=C.dtype)
