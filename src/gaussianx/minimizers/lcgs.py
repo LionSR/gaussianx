@@ -271,23 +271,26 @@ def _varpro_rayleigh_objective(sh_fn, rtol: float):
     return energy
 
 
-def _negative_root_gain(row_fn, S: Array, H: Array, rtol: float):
+def negative_root_gain(row_fn, S: Array, H: Array, rtol: float):
     r"""$-\sqrt{E - E'}$ as a function of one more branch, for the lowest energies $E$ without and $E'$ with it.
 
-    `S` and `H` are the matrices of the earlier branches, and `row_fn` contracts the new branch with them and
-    with itself. The energy is stationary wherever the new branch has no weight, and near a random branch it is
-    so flat that a minimization stops there. The square root of the gain is linear in the amplitude of the new
-    branch instead. It is evaluated in the Ritz basis of the earlier branches with energies measured from $E$,
-    so that no digits of a small gain cancel.
+    `S` and `H` are the matrices of the earlier branches. `row_fn(b)` returns `(overlaps, elements, norm, energy)`,
+    the overlaps and Hamiltonian elements of the new branch `b` with them and those with itself. The energy is
+    stationary wherever the new branch has no weight, and near a random branch it is so flat that a minimization
+    stops there. The square root of the gain is linear in the amplitude of the new branch instead. It is evaluated
+    in the Ritz basis of the earlier branches with energies measured from $E$, so that no digits of a small gain
+    cancel. The new branch is normalized, so that the relative cut `rtol` of the overlap eigenvalues does not depend
+    on its norm, which is small after a projection.
     """
     levels, ritz, active = generalized_eigh(H, S, rtol=rtol)
     excitations = jnp.where(active, levels - levels[0], 0)
 
     def objective(b):
         overlaps, elements, norm, energy = row_fn(b)
-        overlaps, elements = ritz.conj().T @ overlaps, ritz.conj().T @ elements
-        S_new = border_hermitian(jnp.diag(active), overlaps, norm)
-        H_new = border_hermitian(jnp.diag(excitations), elements - levels[0] * overlaps, energy - levels[0] * norm)
+        scale = jax.lax.rsqrt(norm.real)
+        overlaps, elements = scale * (ritz.conj().T @ overlaps), scale * (ritz.conj().T @ elements)
+        S_new = border_hermitian(jnp.diag(active), overlaps, jnp.ones_like(norm))
+        H_new = border_hermitian(jnp.diag(excitations), elements - levels[0] * overlaps, energy / norm - levels[0])
         gain = -rayleigh_ritz_energy(H_new, S_new, rtol=rtol)
         return -jnp.sqrt(jnp.maximum(gain, jnp.finfo(gain.dtype).tiny))
 
@@ -517,7 +520,7 @@ def _minimize_lcgs_core(
         else:
             new_branch = perturb(acc_branches[-1], jax.random.PRNGKey(seed + k))
         row_fn = partial(row_sh_fn, prev_branches)
-        sol = minimize(_negative_root_gain(row_fn, S_cur, H_cur, rtol), new_branch)
+        sol = minimize(negative_root_gain(row_fn, S_cur, H_cur, rtol), new_branch)
         acc_branches.append(sol.value)
         overlaps, elements, norm, energy = row_fn(sol.value)
         S_cur, H_cur = border_hermitian(S_cur, overlaps, norm), border_hermitian(H_cur, elements, energy)
@@ -789,6 +792,7 @@ __all__ = [
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
     "minimize_projected_gaussian_sum",
+    "negative_root_gain",
     "perturb_sites",
     "rayleigh_ritz_energy",
     "solve_generalized_eigen",

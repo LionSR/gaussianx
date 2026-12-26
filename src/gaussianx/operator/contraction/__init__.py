@@ -10,7 +10,7 @@ transition matrix elements $\langle a | \hat{O} | b \rangle$ for `GaussianSum`,
 from __future__ import annotations
 
 from .correlations import spin_spin_correlations
-from .expectation import evaluate
+from .expectation import evaluate, projected_expectation
 from .matrices import (
     hamiltonian_matrix,
     projected_hamiltonian_matrix,
@@ -34,6 +34,7 @@ __all__ = [
     "hamiltonian_squared_matrix",
     "matrix_element",
     "projected_energy_variance",
+    "projected_expectation",
     "projected_hamiltonian_matrix",
     "projected_row_matrix_elements",
     "row_matrix_elements",

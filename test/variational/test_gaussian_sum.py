@@ -12,6 +12,7 @@ from numpy.testing import assert_allclose
 import gaussianx as ng
 from gaussianx import fock
 from gaussianx.minimizers import minimize_gaussian_sum, rayleigh_ritz_energy, solve_generalized_eigen
+from gaussianx.minimizers.lcgs import negative_root_gain
 from gaussianx.operator import (
     BoseHubbard,
     Harmonic,
@@ -512,6 +513,19 @@ def test_rayleigh_ritz_energy_has_finite_derivatives_on_a_rank_deficient_overlap
         energy = lambda x: solve_generalized_eigen(*matrices(x), rtol=1e-9)[0]
         fd = [(energy(1e-6 * e) - energy(-1e-6 * e)) / 2e-6 for e in jnp.eye(6)]
         assert_allclose(grad, fd, atol=1e-8)
+
+
+def test_negative_root_gain_of_a_weakly_coupled_branch_with_a_small_norm():
+    r"""A branch at energy $E + \Delta$ that couples to the lowest level by $h$ gains $h^2 / \Delta$."""
+    with jax.enable_x64():
+        scale, zero = 1e-6, jnp.zeros(2)
+
+        def row(h):  # overlaps and matrix elements with the levels at -40 and -30, and with itself
+            return zero, scale * zero.at[0].set(h), jnp.asarray(scale**2), jnp.asarray(-20 * scale**2)
+
+        objective = negative_root_gain(row, jnp.eye(2), jnp.diag(jnp.array([-40.0, -30.0])), rtol=1e-10)
+        value, slope = jax.value_and_grad(objective)(1e-9)  # the gain 5e-20 is far below the rounding of the energy
+        assert_allclose([value, slope], [-1e-9 / np.sqrt(20), -1 / np.sqrt(20)], rtol=1e-6)
 
 
 def test_incremental_row_update_and_generalized_eigen():
