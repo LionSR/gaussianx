@@ -16,7 +16,7 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 
-from ..._state import gaussian_noise_like
+from ..._state import gaussian_noise_like, needs_complex
 from ...gaussian import bosons, overlap
 from ...geometry import TangentGeometry, project_flow
 from ...geometry.tangent import eigh, tikhonov_inverse, tikhonov_solve
@@ -414,17 +414,8 @@ class GaussianSum(PureState):
             phase = jnp.broadcast_to(jnp.asarray(br.phase, dtype=rdtype), (self.n_branches,))
             br = BosonKet(state=br.state, phase=phase)
         coeffs = self.coeffs
-        if real_time and not jnp.iscomplexobj(coeffs):
-            coeffs = coeffs.astype(jnp.result_type(coeffs, jnp.complex64))
-        elif (
-            not real_time
-            and not jnp.iscomplexobj(coeffs)
-            and (
-                getattr(H, "complex_frame", False)
-                or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
-            )
-        ):
-            coeffs = coeffs.astype(jnp.result_type(coeffs, jnp.complex64))
+        if needs_complex(H, real_time=real_time):
+            coeffs = coeffs.astype(jnp.result_type(coeffs, 1j), copy=False)
         return GaussianSum(coeffs=coeffs, branches=br)
 
     def retract(self) -> GaussianSum:

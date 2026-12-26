@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from copy import replace
+from .._state import needs_complex
 from ..geometry.manifolds import retract_orthonormal
 from ..results import SolveResult
 from ..vqs.gaussian import FermionGaussian
@@ -151,10 +152,7 @@ def minimize(
     else:
         if hasattr(x0, "evolution_state") and hasattr(problem_or_H, "energy"):
             # A descent from a real state stays real, which is not general enough for a complex Hamiltonian.
-            is_complex = getattr(problem_or_H, "complex_frame", False) or any(
-                np.iscomplexobj(leaf) for leaf in jax.tree.leaves(problem_or_H)
-            )
-            if is_complex or isinstance(solver_obj, ImaginaryTimeFlow):
+            if needs_complex(problem_or_H) or isinstance(solver_obj, ImaginaryTimeFlow):
                 x0 = x0.evolution_state(problem_or_H, real_time=False)
         problem = ManifoldProblem.from_state(problem_or_H, x0, T=T)
     solve = (

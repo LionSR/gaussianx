@@ -16,6 +16,15 @@ from .anderson import AndersonParityHamiltonian
 from .kondo import ParityKondoHamiltonian
 
 
+def _level_at_contact(level: np.ndarray, contact: np.ndarray) -> np.ndarray:
+    """Basis of a degenerate level in which only the first orbital has weight at the `contact`.
+
+    The other orbitals do not couple to an impurity there. An electron that should couple must not start in one of
+    them, because the gradient of the energy cannot move it from there.
+    """
+    return level @ np.linalg.svd((contact @ level)[None])[2].T
+
+
 def _singlet_spinor(orbital: np.ndarray, sign: float, theta: float = 0.25 * math.pi) -> np.ndarray:
     return np.kron([math.cos(theta), -sign * math.sin(theta)], orbital)
 
@@ -49,7 +58,7 @@ def two_lead_fermi_sea_seed(
     *,
     t_h: float = 1.0,
     folded: bool = False,
-) -> tuple[FermionGaussian, float]:
+) -> tuple[SlaterKet, float]:
     r"""Disconnected half-filled Fermi sea $|\mathrm{FS}\rangle_L |\mathrm{FS}\rangle_R$ for two-lead Kondo quench (`1802.03861` Eq. 62).
 
     Diagonalizes Left and Right leads separately so inter-lead coherence is identically zero
@@ -60,11 +69,9 @@ def two_lead_fermi_sea_seed(
         h_R = lattice.even_folded_chain_hopping(L_lead - 1, t=t_h)
     else:
         h_R = lattice.open_chain_hopping(L_lead, t=t_h)
-    C_L, C_R = (
-        FermionGaussian.fermi_sea(h, L_lead // 2).density_matrix for h in (h_R[::-1, ::-1], h_R)
-    )
+    left, right = (SlaterKet.fermi_sea(h, L_lead // 2).orbitals for h in (h_R[::-1, ::-1], h_R))
     # The leads hold 2 * (L_lead // 2) spin-up electrons, an even number, so sigma_x_imp = +1.
-    return FermionGaussian.from_density(jax.scipy.linalg.block_diag(C_L, C_R, C_L, C_R)), 1.0
+    return SlaterKet(jax.scipy.linalg.block_diag(left, right, left, right)), 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -76,25 +83,28 @@ def kondo_singlet_seed(
     h_bath: Array,
     *,
     theta: float = 0.25 * math.pi,
-) -> tuple[FermionGaussian, float]:
-    r"""Half-filled $\sigma_{\mathrm{tot}}^z = 0$ Slater seed for an odd-length 1D Kondo chain (`1802.03861`).
+) -> tuple[SlaterKet, float]:
+    r"""Half-filled $\sigma_{\mathrm{tot}}^z = 0$ Slater seed for a bath whose first orbital couples to the impurity.
 
-    For `h_bath` of odd size $N_s = L + 1$ (even $L$), occupies the lowest $n_{\mathrm{pair}} = L / 2$
-    levels with both spins and puts one electron in the zero-energy Fermi-level mode $k_F = n_{\mathrm{pair}}$
-    in spin state $\cos\theta\,|\downarrow\rangle - \sigma_{\mathrm{imp}}^x \sin\theta\,|\uparrow\rangle$,
-    which is the singlet at the default $\theta = \pi / 4$.
+    The bath has an odd number $N_s$ of orbitals, for example those of a folded chain (`1802.03861`). Both spins fill
+    the lowest $n_{\mathrm{pair}} = (N_s - 1) / 2$ levels. One more electron takes the next level, at the Fermi energy,
+    in the spin state $\cos\theta\,|\downarrow\rangle - \sigma_{\mathrm{imp}}^x \sin\theta\,|\uparrow\rangle$,
+    which is the singlet at the default $\theta = \pi / 4$. If this level is degenerate, as on a square lattice, the
+    electron takes the orbital that couples to the impurity, and pairs fill half of the others.
     Returns `(state, sigma_x_imp)` where $\sigma_{\mathrm{imp}}^x = (-1)^{n_{\mathrm{pair}}}$
     matches exact $\sigma_{\mathrm{tot}}^z = 0$.
     """
-    h_np = np.asarray(h_bath, dtype=np.float64)
-    _, U = np.linalg.eigh(0.5 * (h_np + h_np.T))
-    n_pair = h_np.shape[0] // 2
+    h = np.asarray(h_bath, dtype=np.float64)
+    energies, modes = np.linalg.eigh(0.5 * (h + h.T))
+    n_pair = len(h) // 2
+    level = np.flatnonzero(np.abs(energies - energies[n_pair]) <= 1e-9 * max(1.0, np.max(np.abs(energies))))
+    modes[:, level] = _level_at_contact(modes[:, level], np.eye(len(h))[0])
+    pairs = np.delete(modes, level[0], axis=1)[:, :n_pair]
     sigma_x = (-1.0) ** n_pair
-    ket = _paired_sea_spinor(U[:, :n_pair], U[:, n_pair], sigma_x, theta=theta)
-    return FermionGaussian(ket.Gamma_f), sigma_x
+    return _paired_sea_spinor(pairs, modes[:, level[0]], sigma_x, theta=theta), sigma_x
 
 
-def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[FermionGaussian, float]:
+def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[SlaterKet, float]:
     r"""Singlet seed of `two_lead_kondo_chain` with normal leads of odd length `L_lead`.
 
     Both spins fill the $(L_{\mathrm{lead}} - 1) / 2$ levels below zero energy in each lead. One more
@@ -109,21 +119,19 @@ def two_lead_singlet_seed(L_lead: int, *, t_h: float = 1.0) -> tuple[FermionGaus
     n_occ = L_lead // 2
     zero = U[:, n_occ]
     v = np.concatenate([np.copysign(1.0, zero[-1]) * zero, np.copysign(1.0, zero[0]) * zero])
-    ket = _paired_sea_spinor(np.kron(np.eye(2), U[:, :n_occ]), v / math.sqrt(2.0), 1.0)
-    return FermionGaussian(ket.Gamma_f), 1.0
+    return _paired_sea_spinor(np.kron(np.eye(2), U[:, :n_occ]), v / math.sqrt(2.0), 1.0), 1.0
 
 
-def kondo_fermi_sea_seed(h_bath: Array) -> tuple[FermionGaussian, float]:
+def kondo_fermi_sea_seed(h_bath: Array) -> tuple[SlaterKet, float]:
     r"""Half-filled unpolarized Fermi sea $|\mathrm{FS}\rangle$ for quench from $|\uparrow\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle$.
 
     Returns `(state, sigma_x_imp)` where $\sigma_{\mathrm{imp}}^x = (-1)^{n_{\mathrm{occ}}}$ guarantees
     $U_P |\sigma_x\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle = |\uparrow\rangle_{\mathrm{imp}} |\mathrm{FS}\rangle$
     with exact $\langle \sigma^z_{\mathrm{imp}}(0) \rangle = +1$.
     """
-    h = jnp.asarray(h_bath, dtype=jnp.float64)
-    n_occ = h.shape[0] // 2
-    C = FermionGaussian.fermi_sea(h, n_occ).density_matrix
-    return FermionGaussian.from_density(jnp.kron(jnp.eye(2), C)), (-1.0) ** n_occ
+    n_occ = h_bath.shape[0] // 2
+    sea = SlaterKet.fermi_sea(h_bath, n_occ).orbitals
+    return SlaterKet(jnp.kron(jnp.eye(2), sea)), (-1.0) ** n_occ
 
 
 def two_impurity_kondo_seed(
@@ -243,9 +251,7 @@ def anderson_seed(H: AndersonParityHamiltonian, charge: int = 1, *, mixing: floa
     contact /= np.linalg.norm(contact)
     pairs, f = modes[:, :m], np.eye(1 + 2 * L)[0]
     if charge < 2:
-        level = modes[:, np.abs(energies - energies[m]) <= tol]
-        orbital = level @ (level.T @ contact)
-        orbital = orbital / np.linalg.norm(orbital) if np.linalg.norm(orbital) > 1e-9 else level[:, 0]
+        orbital = _level_at_contact(modes[:, np.abs(energies - energies[m]) <= tol], contact)[:, 0]
         if charge == 0:
             pairs = np.column_stack([pairs, orbital])
     single = np.pad(_singlet_spinor(orbital, gamma), (1, 0)) if charge == 1 else f

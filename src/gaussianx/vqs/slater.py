@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._state import VariationalState, gaussian_noise_like
+from .._state import gaussian_noise_like, needs_complex
 from ..gaussian import canonical, fermions
 from ..geometry.manifolds import project_grassmann, retract_orthonormal, wirtinger_to_euc
 from ..geometry.tangent import qr_orthonormalize
@@ -58,9 +58,86 @@ def _rotate_frame_unitary(X: Array, key: Array, scale: float) -> Array:
     return qr_orthonormalize((Q @ X).astype(X.dtype)).astype(X.dtype)
 
 
+class _OrbitalFrames(PureState, ProjectedFlow):
+    r"""Geometry and flows of Slater determinants whose array leaves are frames of occupied orbitals.
+
+    The columns of a frame $X$ are orthonormal, and the energy depends on the projector $X X^\dagger$ only. The
+    velocity of every frame is orthogonal to its columns, $X^\dagger \dot X = 0$, so an evolution follows the
+    state without the global phase of the ket.
+    """
+
+    __slots__ = ()
+    sector = "fermion"
+    needs_retraction = True
+    _retract_ode_stages = False
+
+    def entropy(self):
+        """A Slater determinant is pure."""
+        return jnp.zeros((), jax.tree.leaves(self)[0].real.dtype)
+
+    def evolution_state(self, H, *, real_time):
+        """Make the frames complex if real ones cannot follow the evolution under `H`."""
+        if not needs_complex(H, real_time=real_time):
+            return self
+        return jax.tree.map(lambda X: X.astype(jnp.result_type(X, 1j), copy=False), self)
+
+    def retract(self):
+        r"""Replace every frame $X = Q R$ by $Q$, where $R$ is upper triangular with a positive diagonal.
+
+        Two Cholesky factorizations take a fraction of the time of a Householder decomposition. The second
+        removes the rounding errors that the first one leaves in a frame far from orthonormal. Columns that depend
+        linearly on each other up to rounding give NaN.
+        """
+        return jax.tree.map(lambda X: retract_orthonormal(retract_orthonormal(X)), self)
+
+    def tangent_chart(self, fixed_sites: Array | None = None):
+        r"""Horizontal Grassmann coordinates, optionally fixing local occupations.
+
+        At a site of definite occupation, the projector $M$ onto that site
+        commutes with $X X^\dagger$. Restrict the displacement to
+        $(I-M) V (I-X^\dagger M X)$ before horizontal projection. This fixes
+        both the empty and occupied subspaces independently of the orbital gauge.
+        """
+        def move(X, v):
+            if fixed_sites is not None:
+                mask = fixed_sites[:, None]
+                occupied = X.conj().mT @ jnp.where(mask, X, 0)
+                v = jnp.where(mask, 0, v) @ (jnp.eye(X.shape[-1], dtype=X.dtype) - occupied)
+            return retract_orthonormal(X + project_grassmann(X, v))
+
+        return lambda v: jax.tree.map(move, self, v)
+
+    def riemannian_grad(self, euc_grad):
+        r"""Horizontal gradient $G - X (X^\dagger G)$ of every frame."""
+        return jax.tree.map(
+            lambda X, g: project_grassmann(X, wirtinger_to_euc(X, g)).astype(X.dtype), self, euc_grad
+        )
+
+    def _project(self, grad, *, real_time: bool):
+        def velocity(X, g):
+            v = -0.5 * project_grassmann(X, wirtinger_to_euc(X, g))
+            return 1j * v if real_time else v.astype(X.dtype)
+
+        return jax.tree.map(velocity, self, grad)
+
+    def imaginary_time_rhs(self, H, T=None):
+        """Negative energy gradient orthogonal to the occupied columns."""
+        if T is not None:
+            raise TypeError(f"{type(self).__name__} is a pure state of fixed particle number (T=None only).")
+        return super().imaginary_time_rhs(H)
+
+    def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False):
+        """Add Gaussian noise to the frames, or rotate them by small random Cayley unitaries."""
+        if not unitary:
+            return super().perturb(key, scale)
+        frames, tree = jax.tree.flatten(self)
+        keys = (key,) if len(frames) == 1 else jax.random.split(key, len(frames))
+        return tree.unflatten([_rotate_frame_unitary(X, k, scale) for X, k in zip(frames, keys, strict=True)])
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SpinSlater(PureState, ProjectedFlow):
+class SpinSlater(_OrbitalFrames):
     r"""Two independent occupied orbital frames at fixed $(N_\downarrow, N_\uparrow)$ without pairing.
 
     Each real or complex matrix has shape `(n_sites, n_spin)` with orthonormal
@@ -72,9 +149,6 @@ class SpinSlater(PureState, ProjectedFlow):
 
     down: Array
     up: Array
-    sector = "fermion"
-    needs_retraction = True
-    _retract_ode_stages = False
 
     @classmethod
     def from_occupations(cls, occupations: Array, down: int, up: int, *, dtype=None) -> "SpinSlater":
@@ -101,89 +175,6 @@ class SpinSlater(PureState, ProjectedFlow):
         r"""Dense $\langle C C^\dagger \rangle$ in blocked down/up order, formed only on request."""
         X = fermions.spin_block_orbitals(self.down, self.up)
         return fermions.normal_covariance((X @ X.conj().mT).mT)
-
-    def entropy(self):
-        """A normalized Slater state is pure at every fixed particle count."""
-        return jnp.zeros((), self.down.real.dtype)
-
-    def evolution_state(self, H, *, real_time):
-        need_complex = real_time or getattr(H, "complex_frame", False)
-        dtype = jnp.result_type(
-            self.down, self.up, *jax.tree.leaves(H), 1j if need_complex else 1.0
-        )
-        return jax.tree.map(lambda x: x.astype(dtype, copy=False), self)
-
-    def retract(self) -> "SpinSlater":
-        """Orthonormalize the occupied frames after a full integration step."""
-        return jax.tree.map(lambda X: qr_orthonormalize(X).astype(X.dtype), self)
-
-    def retract_step(
-        self, tangent: "SpinSlater", step: float | Array
-    ) -> "SpinSlater":
-        r"""Advance both spin frames along `tangent` by `step` and QR-orthonormalize onto $X^\dagger X = I$."""
-        return jax.tree.map(
-            lambda X, dX: qr_orthonormalize(X + step * dX).astype(X.dtype),
-            self,
-            tangent,
-        )
-
-    def tangent_chart(self, fixed_sites: Array | None = None):
-        r"""Horizontal Grassmann coordinates, optionally fixing local occupations.
-
-        At a site of definite occupation, the projector $M$ onto that site
-        commutes with $X X^\dagger$. Restrict the displacement to
-        $(I-M) V (I-X^\dagger M X)$ before horizontal projection. This fixes
-        both the empty and occupied subspaces independently of the orbital gauge.
-        """
-        def move(X, v):
-            if fixed_sites is not None:
-                mask = fixed_sites[:, None]
-                occupied = X.conj().mT @ jnp.where(mask, X, 0)
-                v = jnp.where(mask, 0, v) @ (jnp.eye(X.shape[-1], dtype=X.dtype) - occupied)
-            return retract_orthonormal(X + project_grassmann(X, v))
-
-        return lambda v: jax.tree.map(move, self, v)
-
-    def riemannian_grad(self, euc_grad: "SpinSlater") -> "SpinSlater":
-        r"""Grassmann horizontal Riemannian gradient $G_\sigma - X_\sigma (X_\sigma^\dagger G_\sigma)$."""
-        return jax.tree.map(
-            lambda X, g: project_grassmann(X, wirtinger_to_euc(X, g)).astype(X.dtype),
-            self,
-            euc_grad,
-        )
-
-    def tangent_inner(self, u: "SpinSlater", v: "SpinSlater") -> Array:
-        r"""Real Frobenius Riemannian inner product $\mathrm{Re}\,\mathrm{tr}(u_\downarrow^\dagger v_\downarrow + u_\uparrow^\dagger v_\uparrow)$."""
-        return jnp.real(jnp.sum(u.down.conj() * v.down)) + jnp.real(
-            jnp.sum(u.up.conj() * v.up)
-        )
-
-    def _project(self, grad: "SpinSlater", *, real_time: bool) -> "SpinSlater":
-        def descend(X, g):
-            hX = 0.5 * wirtinger_to_euc(X, g)
-            v = -project_grassmann(X, hX)
-            return (1j * v) if real_time else v.astype(X.dtype)
-
-        return jax.tree.map(descend, self, grad)
-
-    def perturb(
-        self, key: Array, scale: float = 0.25, *, unitary: bool = False
-    ) -> "SpinSlater":
-        """Return a deterministic, manifold-retracted Gaussian or Cayley unitary perturbation."""
-        if unitary:
-            kd, ku = jax.random.split(key)
-            return SpinSlater(
-                down=_rotate_frame_unitary(self.down, kd, scale),
-                up=_rotate_frame_unitary(self.up, ku, scale),
-            )
-        return VariationalState.perturb(self, key, scale=scale)
-
-    def imaginary_time_rhs(self, H, T=None):
-        """Negative energy gradient orthogonal to the occupied columns."""
-        if T is not None:
-            raise TypeError("SpinSlater is a pure fixed-number manifold (T=None only).")
-        state = self.evolution_state(H, real_time=False)
-        return state._project(jax.grad(H.energy)(state), real_time=False)
 
 
 def _complete_unitary(X: Array) -> Array:
@@ -297,25 +288,11 @@ class CanonicalSpinSlater(EnergyState):
         return self.expect(H) - T * self.entropy()
 
     def evolution_state(self, H, *, real_time: bool) -> "CanonicalSpinSlater":
-        """Promote unitary orbital frames to complex dtype when `H` requires complex frames."""
-        need_complex = (
-            real_time
-            or getattr(H, "complex_frame", False)
-            or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
-        )
-        if not need_complex or (
-            jnp.iscomplexobj(self.V_dn) and jnp.iscomplexobj(self.V_up)
-        ):
+        """Make both unitary matrices complex if real ones cannot follow the evolution under `H`."""
+        if not needs_complex(H, real_time=real_time):
             return self
-        cdtype = jnp.result_type(self.V_dn, self.V_up, 1j)
-        return CanonicalSpinSlater(
-            V_dn=self.V_dn.astype(cdtype, copy=False),
-            V_up=self.V_up.astype(cdtype, copy=False),
-            x_dn=self.x_dn,
-            x_up=self.x_up,
-            n_dn=self.n_dn,
-            n_up=self.n_up,
-        )
+        dtype = jnp.result_type(self.V_dn, self.V_up, 1j)
+        return replace(self, V_dn=self.V_dn.astype(dtype, copy=False), V_up=self.V_up.astype(dtype, copy=False))
 
     def retract(self) -> "CanonicalSpinSlater":
         """QR-orthonormalize both orbital frames and zero-center both mode-cost vectors."""

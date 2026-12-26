@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._state import VariationalState
+from .._state import VariationalState, needs_complex
 from ..gaussian import boson_twist, bosons, fermion_twist, fermions, metaplectic, overlap
 from ..gaussian.position import PositionKernel
 from ..geometry import TangentGeometry
@@ -575,15 +575,10 @@ class FermionGaussian(ProjectedFlow):
         return w @ D @ w
 
     def evolution_state(self, H, *, real_time: bool):
-        # A real initial covariance stays real for real imaginary-time
-        # generators. Real time (or a complex generator / frame) needs complex AD.
-        if jnp.iscomplexobj(self.Gamma_f) or (
-            not real_time
-            and not getattr(H, "complex_frame", False)
-            and not any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
-        ):
+        """Make the covariance complex if a real one cannot follow the evolution under `H`."""
+        if not needs_complex(H, real_time=real_time):
             return self
-        return FermionGaussian(self.Gamma_f.astype(jnp.result_type(self.Gamma_f, 1j)))
+        return FermionGaussian(self.Gamma_f.astype(jnp.result_type(self.Gamma_f, 1j), copy=False))
 
     @jax.jit
     def is_pure(self):

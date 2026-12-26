@@ -9,25 +9,24 @@ from numpy.testing import assert_allclose
 from gaussianx import driver, minimizers, operator, vqs
 
 
+def random_matrix(rng, shape, complex_entries):
+    x = rng.normal(size=shape)
+    return jnp.array(x + 1j * rng.normal(size=shape) if complex_entries else x)
+
+
 @pytest.mark.parametrize("complex_orbitals", [False, True])
-def test_restricted_orbital_flow(complex_orbitals):
+@pytest.mark.parametrize("separate_spins", [False, True])
+def test_restricted_orbital_flow(complex_orbitals, separate_spins):
+    """Orbitals follow the flows of the covariance matrix, with one frame for each spin or one for both."""
+    def draw(*shape):
+        return random_matrix(rng, shape, complex_orbitals)
+
     rng = np.random.default_rng(451)
-
-    def draw(n):
-        x = rng.normal(size=(5, n))
-        if complex_orbitals:
-            x = x + 1j * rng.normal(size=x.shape)
-        return jnp.array(x)
-
-    y = vqs.SpinSlater(draw(2), draw(3)).retract()
-    t = draw(5)
-    H = operator.Hubbard((t + t.conj().T) / 3, draw(1)[:, 0].real)
+    y = (vqs.SpinSlater(draw(5, 2), draw(5, 3)) if separate_spins else vqs.SlaterKet(draw(10, 5))).retract()
+    t = draw(5, 5)
+    H = operator.Hubbard((t + t.conj().T) / 3, draw(5).real)
     full = vqs.FermionGaussian(y.Gamma_f)
     assert_allclose(y.expect(H), full.expect(H), atol=1.0e-12)
-    parts = H.variance_components(y)
-    _, slope = jax.jvp(H.energy, (y,), (y.imaginary_time_rhs(H),))
-    assert_allclose(slope, -2 * parts.singles, atol=1.0e-12)
-    assert parts.doubles > 0
     for method in ("imaginary_time_rhs", "real_time_rhs"):
         v = getattr(y, method)(H)
         if method == "real_time_rhs":
@@ -36,9 +35,32 @@ def test_restricted_orbital_flow(complex_orbitals):
         assert_allclose(rate, getattr(full, method)(H).Gamma_f, atol=1.0e-12)
     z = driver.RealTime(H, y, 0.005).run(40)
     assert_allclose(z.expect(H), y.expect(H), atol=1e-10)
-    for X in (z.down, z.up):
+    for X in jax.tree.leaves(z):
         assert_allclose(X.conj().T @ X, jnp.eye(X.shape[1]), atol=1.0e-12)
     assert driver.ImaginaryTime(H, y, 0.005).run(40).expect(H) < y.expect(H)
+
+
+def test_retraction_of_nearly_dependent_orbitals():
+    """The retraction keeps the span of the orbitals and orthonormalizes them to rounding."""
+    rng = np.random.default_rng(12)
+    q = np.linalg.qr(random_matrix(rng, (9, 4), True))[0]
+    x = vqs.SlaterKet(jnp.asarray(q * np.geomspace(1, 1e-6, 4) @ random_matrix(rng, (4, 4), True)))
+    y = x.retract().orbitals
+    assert_allclose(y.conj().T @ y, np.eye(4), atol=1e-14)
+    assert_allclose(y @ y.conj().T, q @ q.conj().T, atol=1e-9)
+
+
+@pytest.mark.parametrize("complex_orbitals", [False, True])
+def test_descent_removes_twice_the_single_excitations(complex_orbitals):
+    """The energy falls at twice the weight of the single excitations in the energy variance."""
+    rng = np.random.default_rng(451)
+    y = vqs.SpinSlater(*(random_matrix(rng, (5, n), complex_orbitals) for n in (2, 3))).retract()
+    t = random_matrix(rng, (5, 5), complex_orbitals)
+    H = operator.Hubbard((t + t.conj().T) / 3, jnp.asarray(rng.normal(size=5)))
+    parts = H.variance_components(y)
+    _, slope = jax.jvp(H.energy, (y,), (y.imaginary_time_rhs(H),))
+    assert_allclose(slope, -2 * parts.singles, atol=1.0e-12)
+    assert parts.doubles > 0
 
 
 def test_stationary_dimer_variance():

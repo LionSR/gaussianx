@@ -90,6 +90,22 @@ def box_spines(ax, *, color=INK, linewidth=0.75):
         ax.spines[side].set_linewidth(linewidth)
 
 
+def inset(ax, bounds, **settings):
+    """Add small framed axes on top of `ax`, with small labels.
+
+    `bounds` are the left and lower edge, the width and the height in units of the size of `ax`, and `settings`
+    those of `Axes.set`.
+    """
+    small = ax.inset_axes(bounds, facecolor="white")
+    box_spines(small)
+    small.tick_params(labelsize=6.5)
+    small.set(**settings)
+    for axis in (small.xaxis, small.yaxis):
+        axis.label.set_size(7.5)
+        axis.labelpad = 1.0
+    return small
+
+
 def _trim_whitespace(img, pad=12, tol=248):
     from PIL import Image, ImageChops
 
