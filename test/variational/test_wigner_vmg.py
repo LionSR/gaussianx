@@ -183,16 +183,13 @@ def test_measurement_based_gates():
 def test_magic_state_injection_applies_a_t_gate():
     """Teleporting a T state of 13 dB onto |+> gives the logical X, Y and Z outcomes of T|+>."""
     with jax.enable_x64():
-        delta, no_noise = math.sqrt(0.05), np.zeros((2, 2))
         plus, magic = (
-            wigner.gkp_lcg_params(delta, theta=0.5 * math.pi, phi=phi, weight_tol=1e-3) for phi in (0.0, -0.25 * math.pi)
+            WignerGaussianSum.from_gkp(math.sqrt(0.05), theta=0.5 * math.pi, phi=phi, weight_tol=1e-3)
+            for phi in (0.0, -0.25 * math.pi)
         )
-        fourier = wigner.rotation_symplectic(0.5 * math.pi)
-        c, mu, S = wigner.lcg_kron(*plus, magic[0], *wigner.gaussian_cptp_channel(*magic[1:], fourier, no_noise))
-        mu, S = wigner.gaussian_cptp_channel(mu, S, wigner.cz_symplectic(1.0), np.zeros((4, 4)))
-        kept = np.array([0, 1, 3])
-        c, mu, _ = wigner.lcg_compress(c, mu[:, kept], S[np.ix_(kept, kept)], tol=1e-12, relative=False)
-        readout = bosonic_codes.gkp_tgate_pauli_readout(c, mu, S, key=jax.random.PRNGKey(0), n_shots=100)
+        magic = magic.apply_cptp(wigner.rotation_symplectic(0.5 * math.pi), 0.0)
+        state = plus.kron(magic).apply_cptp(wigner.cz_symplectic(1.0), 0.0)
+        readout = bosonic_codes.gkp_tgate_pauli_readout(state, key=jax.random.PRNGKey(0), n_shots=100)
         aligned = math.cos(math.pi / 8.0) ** 2
         for name, ideal, tolerance in (
             ("X", aligned, 2e-3),
@@ -367,9 +364,7 @@ def test_wigner_lcg_kron_prune_compress():
             ],
             axis=0,
         )
-        st_dup = WignerGaussianSum(
-            c=c_dup, alpha=mu_dup.real, beta=mu_dup.imag, cov_params=S0, cov_kind="shared", even_parity=False
-        )
+        st_dup = WignerGaussianSum.from_terms(c_dup, mu_dup, S0)
         st_pruned = st_dup.prune(tol=1e-11)
         assert st_pruned.n_gaussians == st_dup.n_gaussians - 1
         st_comp = st_dup.compress(tol=1e-11, merge_tol=1e-9)
@@ -441,18 +436,23 @@ def test_wigner_homodyne_marginal_and_conditional():
         np.testing.assert_allclose(cond_d.observables()["trace"], 1.0, rtol=1e-12, atol=1e-12)
         assert float(prob_d) > 0.0
 
-        # Many outcomes at once: mapping over homodyne_conditional, and the affine form of homodyne_shots
-        terms = st_ent.c, st_ent.alpha + 1j * st_ent.beta, st_ent.cov_params
-        outs = jnp.array([-0.5, 0.0, 0.6], dtype=jnp.float64)
-        weights, means, covariances, probs = jax.jit(
-            jax.vmap(lambda r: wigner.homodyne_conditional(r, *terms, meas_indices=2))
-        )(outs)
-        np.testing.assert_allclose(probs, wigner.homodyne_marginal(outs, *terms, meas_indices=2), rtol=1e-13, atol=1e-13)
-        shots = wigner.homodyne_shots(outs, *terms, 2, keep_indices=[0, 1])
-        for got, expected in zip(
-            (shots[0], shots[1] + shots[2] * outs[:, None, None], shots[3]), (weights, means, covariances[0]), strict=True
-        ):
-            np.testing.assert_allclose(got, expected, atol=1e-13)
+        # Many outcomes at once: mapping over homodyne_conditional
+        terms, outcomes = st_ent.terms(), np.array([-0.5, 0.0, 0.6])
+        *_, probs = jax.jit(jax.vmap(lambda r: wigner.homodyne_conditional(r, *terms, meas_indices=2)))(outcomes)
+        np.testing.assert_allclose(
+            probs, wigner.homodyne_marginal(outcomes, *terms, meas_indices=2), rtol=1e-13, atol=1e-13
+        )
+
+        # GKP readout along a direction after noise and a displacement by 0.3 times the outcome
+        direction = np.array([math.cos(0.4), math.sin(0.4)])
+
+        def readout(r):
+            c, mu, S = st_ent.homodyne_conditional(r, modes=1, quadrature="q").terms()
+            moved = WignerGaussianSum.from_terms(c, mu + 0.3 * r * direction, S + 0.05 * np.eye(2))
+            return moved.gkp_bin_probability(angle=0.4)
+
+        got = st_ent.gkp_bin_probability_given(outcomes, [0, 0, 1, 0], [*direction, 0.3, 0], noise=0.05)
+        np.testing.assert_allclose(got, [readout(r) for r in outcomes], rtol=1e-12)
 
 
 def test_wigner_builders_cat_fock_gkp_and_readout():
@@ -463,8 +463,6 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
         ad = a.conj().T
         q_g = np.linspace(-3.0, 3.0, 17, dtype=np.float64)
         p_g = np.linspace(-3.0, 3.0, 15, dtype=np.float64)
-        Q, P = np.meshgrid(q_g, p_g, indexing="ij")
-        xi_grid = jnp.asarray(np.stack([Q.ravel(), P.ravel()], axis=1), dtype=jnp.float64)
 
         # 1. Exact cat states (parity +1 and -1, complex alpha, even_parity False/True)
         alpha_c = 0.85 - 0.45j
@@ -478,8 +476,7 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
             W_ed = _wigner_function(rho_cat, q_g, p_g)
             for ep in (False, True):
                 st_cat = WignerGaussianSum.from_cat(alpha_c, parity=parity, even_parity=ep)
-                W_lcg = np.asarray(st_cat.eval(xi_grid)).reshape(Q.shape)
-                np.testing.assert_allclose(W_lcg, W_ed.T, rtol=1e-11, atol=1e-11)
+                np.testing.assert_allclose(st_cat.eval_grid(q_g, p_g), W_ed, rtol=1e-11, atol=1e-11)
 
         # 2. Fock states |n><n| for n = 0, 1, 2, 3. The (n + 1)-term thermal sum is a forward
         # finite difference in x = r^2: truncation error O(r^2), cancelling weights O(r^{-2n}).
@@ -487,10 +484,8 @@ def test_wigner_builders_cat_fock_gkp_and_readout():
         def fock_error(n, r=None):
             rho_n = np.zeros((n_cut, n_cut), dtype=np.complex128)
             rho_n[n, n] = 1.0
-            W_ed = _wigner_function(rho_n, q_g, p_g).T
             st_fock = WignerGaussianSum.from_fock(n, r=r)
-            W_lcg = np.asarray(st_fock.eval(xi_grid)).reshape(Q.shape)
-            return st_fock, float(np.max(np.abs(W_lcg - W_ed)))
+            return st_fock, float(np.max(np.abs(st_fock.eval_grid(q_g, p_g) - _wigner_function(rho_n, q_g, p_g))))
 
         for n in (0, 1, 2, 3):
             st_fock, err = fock_error(n)
