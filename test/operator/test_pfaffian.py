@@ -1,5 +1,6 @@
 """Pivoted Pfaffian: signed values, inverses, and derivatives at rank deficiency."""
 
+import functools
 import math
 from types import SimpleNamespace
 
@@ -69,6 +70,7 @@ def test_signed_values(complex_):
 
     batch, expected = _with_pfaffian(rng, 30, complex_=complex_, batch=(2, 3))
     assert_allclose(jax.jit(pf)(batch), expected, rtol=1e-12)
+    assert_allclose(pf(batch, offdiag=True), expected, rtol=1e-12)  # their diagonal blocks do not vanish
     # Only the upper triangle is read.
     assert_allclose(pf(jnp.triu(batch)), pf(batch), rtol=1e-13)
     assert pf(batch[..., :5, :5]).shape == (2, 3) and not pf(batch[..., :5, :5]).any()
@@ -162,12 +164,17 @@ def test_fermix_kernels_need_ampere(monkeypatch, platform, capability, runs):
     assert inside == [False]
 
 
-@pytest.mark.parametrize("n", [4, 6, 34])
+@pytest.mark.parametrize("n", [4, 6, 34, 70])
 def test_inside_shard_map(n):
     """A scan rejects an initial value that is equal on all devices if the matrix is not."""
     A = jnp.array(_skew(np.random.default_rng(10), n, complex_=True, batch=(2,)))
     mesh = Mesh(np.array(jax.devices()[:1]), ("batch",))
-    for f in (pf, pf_and_adjugate, slogpf, det_smooth, jax.vmap(jax.grad(lambda A: abs(pf(A))))):
+
+    def slope(f):
+        return jax.vmap(jax.grad(lambda A: abs(f(A))))
+
+    slopes = slope(pf), slope(functools.partial(pf, offdiag=True))
+    for f in (pf, pf_and_adjugate, slogpf, det_smooth, *slopes):
         jax.tree.map(lambda x, y: assert_allclose(x, y, rtol=1e-11), _sharded(f, mesh)(A), f(A))
 
 
@@ -185,42 +192,53 @@ def test_gradient_without_inverse():
     assert_allclose(jax.grad(pf)(jnp.array(A)), 0, atol=1e-12)
 
 
-@pytest.mark.parametrize("skew", [False, True])
-def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
+@pytest.mark.parametrize("count", [2, 7, 48])
+@pytest.mark.parametrize("kind", ["general", "skew", "offdiag"])
+def test_third_derivatives_of_sums_of_minors_at_every_rank(kind, count):
     r"""A determinant times a minor of the inverse is the complementary minor, a polynomial in the matrix.
 
-    This is Jacobi's identity, which holds for Pfaffians up to a sign.
+    This is Jacobi's identity, which holds for Pfaffians up to a sign. The matrices have `count` singular
+    values, or pairs of them. The small ones are found by another method in large matrices.
     """
     rng = np.random.default_rng(11)
-    count, rows = (7, 2) if skew else (9, 1)  # singular values, and rows for each of them
+    skew, offdiag = kind != "general", kind == "offdiag"
+    rows = 2 if skew else 1  # for each singular value
     n = count * rows
     # Zero, one, ... singular values that vanish or are tiny, and singular values of every size.
-    regular = np.arange(count) >= np.arange(count + 1)[:, None]
-    s = [np.where(regular, np.linspace(0.3, 1, count), small) for small in (0.0, 1e-6)]
-    s = np.repeat(np.vstack([*s, 10.0 ** -np.arange(count)]), rows, axis=-1)
+    # The product of the others is about the same for any number of them.
+    regular = np.arange(count) >= np.arange(8)[:, None]
+    s = [np.where(regular, np.linspace(0.3, 1, count) ** min(1, 7 / count), small) for small in (0.0, 1e-6)]
+    s = np.vstack([*s, 10.0 ** -np.arange(count)])
     # Random singular vectors, and matrices with one entry in each row and column.
-    left, right, direction = rng.normal(size=(3, n, n)) + 1j * rng.normal(size=(3, n, n))
-    left = np.stack([np.linalg.qr(left)[0], np.diag(1j ** np.arange(n))])
-    right = np.stack([np.linalg.qr(right)[0], np.eye(n)])
+    vectors, direction = rng.normal(size=(2, n, n)) + 1j * rng.normal(size=(2, n, n))
+    pair = np.array([[0, 1], [-1, 0]])
+    if offdiag:  # the two vectors of a pair have no common rows
+        vectors = vectors * np.kron(np.eye(2), np.ones((count, count)))
+        s, middle = np.tile(s, 2), np.kron(pair, np.eye(count))
+    elif skew:
+        s, middle = np.repeat(s, 2, axis=-1), np.kron(np.eye(count), pair)
+    left = np.stack([np.linalg.qr(vectors)[0], np.diag(1j ** np.arange(n))])
     if skew:
-        right = np.kron(np.eye(count), [[0, 1], [-1, 0]]) @ left.mT
+        right = middle @ left.mT
         direction = direction - direction.T
+    else:
+        right = left[::-1].conj()
     M = ((left[:, None] * s[:, None]) @ right[:, None]).reshape(-1, n, n)
     direction = direction / np.sqrt(4 * n)
     degrees = (1, 2) if skew else (1, 2, 4)
 
     def sums(t):
         A = M + t * direction
-        factors = pfaffian.factorize(A, skew=skew)
+        factors = pfaffian.factorize(A, skew=skew, offdiag=offdiag, scale=1.0)
         minor = pf_small if skew else det_smooth
-        value, adjugate = (pf_and_adjugate if skew else det_and_adjugate)(A)
+        value, adjugate = pfaffian.adjugate(factors)
         return {
-            "value": (pf if skew else det_smooth)(A),
+            "value": pf(A, offdiag=offdiag) if skew else det_smooth(A),
             "value of the pair": value,
             "adjugate": adjugate,
         } | {
             f"minors of size {d}": pfaffian.minor_sum(
-                factors, lambda value, inverse: value * minor(inverse[..., : rows * d, : rows * d]), degree=d, skew=skew
+                factors, lambda value, inverse: value * minor(inverse[..., : rows * d, : rows * d]), degree=d
             )
             for d in degrees
         }
@@ -234,17 +252,20 @@ def test_third_derivatives_of_sums_of_minors_at_every_rank(skew):
             "adjugate": value(A)[:, None, None] * np.linalg.inv(A),
         } | {f"minors of size {d}": (-1) ** (d * skew) * value(A[:, rows * d :, rows * d :]) for d in degrees}
 
-    def slope(f):
-        return lambda t: jax.jvp(f, (t,), (1.0,))[1]
+    def with_slope(f):
+        return lambda t: jax.jvp(f, (t,), (1.0,))
 
-    orders = [sums]
-    for _ in range(3):
-        orders.append(slope(orders[-1]))
-    circle = 0.5 * np.exp(2j * np.pi * np.arange(12) / 12)
+    @jax.jit
+    def orders(t):
+        x = with_slope(with_slope(with_slope(sums)))(t)
+        return x[0][0][0], x[0][0][1], x[0][1][1], x[1][1][1]  # each index adds one derivative
+
+    points = count + 5  # more than the degree of the polynomials in t
+    circle = 0.5 * np.exp(2j * np.pi * np.arange(points) / points)
     values = [exact(t) for t in circle]
-    for order, derivative in enumerate(jax.jit(lambda t: [f(t) for f in orders])(0.0)):
+    for order, derivative in enumerate(orders(0.0)):
         for name, x in derivative.items():
-            taylor = sum(v[name] / t**order for v, t in zip(values, circle)) / 12
+            taylor = sum(v[name] / t**order for v, t in zip(values, circle)) / points
             assert_allclose(x, math.factorial(order) * taylor, rtol=0, atol=1e-12, err_msg=f"{name}, {order}")
 
 

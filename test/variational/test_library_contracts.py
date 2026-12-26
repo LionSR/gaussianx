@@ -433,7 +433,7 @@ def test_cayley_woodbury_matches_dense_and_preserves_unitarity():
 
 def test_repeated_eager_calls_do_not_compile(caplog):
     """Outside `jax.jit`, a conditional or a loop whose body is a closure is compiled again on every call."""
-    transition, twist = ng.gaussian.transition, ng.gaussian.fermion_twist
+    transition, twist, pfaffian = ng.gaussian.transition, ng.gaussian.fermion_twist, ng.gaussian.pfaffian
     with jax.enable_x64():
         rng = np.random.default_rng(1)
         Z = rng.normal(size=(3, 4, 4))
@@ -441,6 +441,8 @@ def test_repeated_eager_calls_do_not_compile(caplog):
         covariance = ng.vqs.HFBKet(U[0], V[0]).Gamma_f
         alpha, rows = jnp.asarray(rng.normal(size=4)), twist.mode_majorana_rows(4, (0, 1))
         calls = {
+            "Pfaffian": lambda: pfaffian.pf(covariance, offdiag=True),
+            "factors": lambda: pfaffian.factorize(covariance - covariance.T, skew=True, offdiag=True),
             "paired transition": lambda: transition.hfb_transition(U[0], V[0], U, V),
             "twist": lambda: twist.fermion_twisted_expect(covariance, alpha, is_majorana=False),
             "twist and operators": lambda: twist.fermion_twisted_expect(covariance, alpha, rows, is_majorana=False),
