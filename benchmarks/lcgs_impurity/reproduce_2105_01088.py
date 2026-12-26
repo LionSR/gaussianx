@@ -19,35 +19,21 @@ Run from the repository root::
 only draws the figures (`figures_2105.py`).
 """
 
-import json
-from argparse import ArgumentParser
 from collections.abc import Iterable
 from copy import replace
 from functools import partial
-from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 from typing import Any
 
-import figures_2105
-import jax
 import jax.numpy as jnp
 import numpy as np
 import xarray as xr
-from impurity import (
-    HERE,
-    RUNS,
-    Chain,
-    Stage,
-    channel_correlations,
-    compute,
-    load,
-    open_chain_entropy,
-    screening_cloud,
-)
+from figures_2105 import FIGURES
+from impurity import HERE, RUNS, Chain, Stage, channel_correlations, open_chain_entropy, results, screening_cloud
 
 from gaussianx import plotting, solvers, tn
-from gaussianx.experiment import Config, Run, finished, read_arrays, sweep_cli, write_arrays
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli, write_data
 from gaussianx.models import lcgs_impurity
 from gaussianx.observable.spectra import first_downward_zero, sorensen_filter
 from gaussianx.operator import contraction, fermion_density_density_word, fermion_quadratic_word
@@ -55,17 +41,6 @@ from gaussianx.vqs import GaussianSum, SlaterKet, SpinSlater
 
 DATA = HERE / "data_2105"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "boutin_bauer_2021_impurity"
-
-# Figures on the benchmark page, and the files of `data_2105/` that they show
-FIGURES = {
-    "fig1_2105_convergence": ["figs123_L500"],
-    "fig2_2105_benchmark": ["figs123_L500"],
-    "fig3_2105_spinspin": ["figs123_L500"],
-    "fig4_2105_k1_collapse": ["fig4_L60_W20_R10", "fig5_L40_R8"],
-    "fig5_2105_entropy": ["fig5_L40_R8"],
-    "fig6_2105_2ck_ku": ["figs67_2L32_R14"],
-    "fig7_2105_2ck_xi": ["figs67_2L32_R14"],
-}
 
 
 class Dmrg(Config):
@@ -79,7 +54,7 @@ class Dmrg(Config):
     bonds: tuple[int, ...]
     tol: float
 
-    def compute(self, root: Path) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         L = self.sites
         hopping, U = lcgs_impurity.siam_chain(L, 1.0, 5.0)
         repulsion = np.zeros((2 * L, 2 * L))
@@ -87,15 +62,14 @@ class Dmrg(Config):
         H = fermion_quadratic_word(jnp.asarray(np.kron(np.eye(2), hopping)))
         H += fermion_density_density_word(jnp.asarray(repulsion))
         mpo = tn.build_mpo(H, [tn.SpinlessFermionSite()] * (2 * L), site_order=[*range(L)[::-1], *range(L, 2 * L)])
-        psi, results = tn.random_mps([2] * (2 * L), bond_dim=8, seed=123), []
+        psi, rows = tn.random_mps([2] * (2 * L), bond_dim=8, seed=123), []
         for bond in self.bonds:
             begin = perf_counter()
             result = tn.solve_dmrg2(mpo, max_bond=bond, cutoffs=1e-14, tol=self.tol, p0=psi, max_sweeps=20)
             psi = result.value
             C = unfolded_correlations(psi)
-            results.append((result.objective, perf_counter() - begin, psi.max_bond(), result.converged, C))
-        arrays = dict(zip(("E", "wall", "max_bond", "converged", "C"), map(np.array, zip(*results))))
-        return {"seconds": arrays["wall"].sum()}, arrays
+            rows.append((result.objective, perf_counter() - begin, psi.max_bond(), result.converged, C))
+        return {}, dict(zip(("E", "wall", "max_bond", "converged", "C"), map(np.array, zip(*rows))))
 
 
 def unfolded_correlations(psi) -> np.ndarray:
@@ -138,11 +112,11 @@ def growth(coupling: float, rank: int, steps: int) -> tuple[Stage, ...]:
     return *(Stage(coupling, number, 70) for number in (1, *range(2, rank, 2))), Stage(coupling, rank, steps)
 
 
-def grid(published: bool, seed_shift: int = 0) -> dict[str, list[Config]]:
-    """Calculations for every file in `data_2105/`.
+def files(published: bool, seed_shift: int) -> dict[str, tuple]:
+    """For every file in `data_2105/` its calculations and the function that evaluates them.
 
     Those at several couplings consist of two chains. The first one goes to smaller couplings, the second one to larger
-    ones, and both start from the same state (parallel processes may both compute it).
+    ones, and both start from the same state.
     """
     L, budgets = (500, (50, 75, 100, 150, 200, 250)) if published else (40, (10, 20, 35, 50, 75, 100))
     dmrg = Dmrg(L, (32, 48, 64, 96, 128), 1e-9) if published else Dmrg(L, (8, 12, 16, 20, 24, 28, 32, 64), 1e-10)
@@ -151,38 +125,41 @@ def grid(published: bool, seed_shift: int = 0) -> dict[str, list[Config]]:
         stages = (Stage(5.0, 1, 200, variance=True), *(Stage(5.0, rank, steps, variance=True) for rank in range(2, 17)))
         # as in the paper, all determinants after the second one are rotated ones
         sums.append(Chain("anderson", L, stages, seed=100 + 37 * ((i + seed_shift) % 6), pairs=False))
+    figs123 = {"sums": sums, "dmrg": dmrg}, partial(convergence, published=published)
     if seed_shift:
-        return {f"figs123_L{L}_seed{seed_shift}": [*sums, dmrg]}
-    points = {f"figs123_L{L}": [*sums, dmrg]}
+        return {f"figs123_L{L}_seed{seed_shift}.nc": figs123}
+    out = {f"figs123_L{L}.nc": figs123}
 
     L, rank, steps = (1000, 14, 200) if published else (60, 10, 120)
     start = Chain("anderson", L + 20, growth(5.0, rank, 140), seed=42, wilson=20)
     smaller, larger = (4.0, 3.0, 2.0, 1.0), (5.0, 6.0, 7.0, 8.0, 9.0, 10.0)
-    points[f"fig4_L{L}_W20_R{rank}"] = [follow(start, smaller, steps), follow(start, larger, steps)]
+    out[f"fig4_L{L}_W20_R{rank}.nc"] = [follow(start, group, steps) for group in (smaller, larger)], screening
 
     L, rank, steps = (400, 8, 200) if published else (40, 8, 110)
     start = Chain("anderson", L, growth(6.0, rank, 120), seed=77)
     smaller, larger = (5.0, 4.0, 3.0, 2.0, 1.0), (6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0)
-    points[f"fig5_L{L}_R{rank}"] = [follow(start, group, steps, entropy=True) for group in (smaller, larger)]
+    chains = [follow(start, group, steps, entropy=True) for group in (smaller, larger)]
+    out[f"fig5_L{L}_R{rank}.nc"] = chains, partial(entropies, published=published)
 
     L, rank, first, steps = (200, 25, 350, 220) if published else (32, 14, 220, 140)
     start = Chain("kondo", L, (Stage(0.5, rank, first),), seed=7)
     smaller, larger = (0.45, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15), (0.55, 0.6, 0.65, 0.7, 0.75, 1.0, 1.5)
-    points[f"figs67_2L{L}_R{rank}"] = [follow(start, smaller, steps), follow(start, larger, steps)]
-    return points
+    chains = [follow(start, group, steps) for group in (smaller, larger)]
+    out[f"figs67_2L{L}_R{rank}.nc"] = chains, partial(two_channels, published=published)
+    return out
 
 
-def scan(chains: list[Chain], root: Path) -> list[SimpleNamespace]:
+def scan(runs: list[Run]) -> list[SimpleNamespace]:
     """Results at all couplings, in increasing order. At the coupling of the growth it is the last one of `larger`."""
-    parts = {part.stages[-1].coupling: part for chain in chains for part in chain.beginnings}
-    return [load(parts[coupling], root) for coupling in sorted(parts)]
+    states = {state.stage.coupling: state for run in runs for state in results(run)}
+    return [states[coupling] for coupling in sorted(states)]
 
 
-def minimizations(results: list[SimpleNamespace], axis: str) -> dict[str, Any]:
+def minimizations(states: list[SimpleNamespace], axis: str) -> dict[str, Any]:
     """Energies and the record of the minimizations at the couplings on the `axis`."""
     names = ("E", "steps", "residual", "converged")
-    record = {f"{name}_all": (axis, [getattr(state, name) for state in results]) for name in names}
-    return {axis: (axis, [state.stage.coupling for state in results])} | record
+    record = {f"{name}_all": (axis, [getattr(state, name) for state in states]) for name in names}
+    return {axis: (axis, [state.stage.coupling for state in states])} | record
 
 
 def collapse(distances, curves, degree: int, exponent: int) -> tuple[np.ndarray, float]:
@@ -203,17 +180,16 @@ def collapse(distances, curves, degree: int, exponent: int) -> tuple[np.ndarray,
     return np.exp(log_xi), norm**2 / curves.size
 
 
-def figs123(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
+def convergence(runs: dict[str, Any], published: bool) -> xr.Dataset:
     """Figs. 1–3. The state at rank 1 is the paramagnetic mean field as in the paper.
 
     The growth starts from the magnetic mean field, which has a lower energy.
     """
-    *sums, dmrg = points
-    grown = [[load(part, root) for part in chain.beginnings] for chain in sums]
+    grown = [results(run) for run in runs["sums"]]
     magnetic = grown[0][0]
     if not magnetic.converged:
         raise RuntimeError("the magnetic mean field has not converged")
-    hopping, H = sums[0].hamiltonian()
+    hopping, H = magnetic.chain.hamiltonian()
     mean_field = hopping.copy()
     mean_field[0, 0] = 0.0  # U / 2 from the other spin cancels the level -U / 2 of the impurity
     orbitals = SlaterKet.fermi_sea(mean_field, len(hopping) // 2).orbitals
@@ -229,12 +205,12 @@ def figs123(points: list[Config], root: Path, published: bool) -> dict[str, Any]
     fitted = variance < threshold
     (slope, E_star), covariance = np.polyfit(variance[fitted], energy[fitted], 1, cov=True)
 
-    states = Run.of(dmrg, root).load_arrays()
+    dmrg, states = runs["dmrg"].config, runs["dmrg"].load_arrays()
     ranks, bonds = (4, 8, 16), (64, 96, 128) if published else (16, 24, 32)  # in Fig. 3
-    return {
+    arrays = {
         "L": len(hopping),
         "R_vals": ("R_vals", np.arange(1, 17)),
-        "n_list": ("n_list", [chain.stages[-1].steps for chain in sums]),
+        "n_list": ("n_list", [row[-1].stage.steps for row in grown]),
         "E_grid": (axes, energy),
         "var_grid": (axes, variance),
         "sgs_wall": (axes, table("seconds", 0.0)),
@@ -259,21 +235,22 @@ def figs123(points: list[Config], root: Path, published: bool) -> dict[str, Any]
         **{f"C_sgs_R{rank}": ("site", grown[-1][rank - 1].C) for rank in ranks},
         **{f"C_dmrg_m{bond}": ("site", states["C"][dmrg.bonds.index(bond)]) for bond in bonds},
     }
+    return xr.Dataset(arrays)
 
 
-def fig4(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
-    """Correlations of the impurity spin, and two screening lengths."""
-    results = scan(points, root)
-    C = np.array([state.C for state in results])
+def screening(runs: list[Run]) -> xr.Dataset:
+    """Fig. 4: correlations of the impurity spin, and two screening lengths."""
+    states, chain = scan(runs), runs[0].config
+    C = np.array([state.C for state in states])
     Sigma = screening_cloud(C)
-    L, middle = points[0].sites - points[0].wilson, [state.stage.coupling for state in results].index(5.0)
+    L, middle = chain.sites - chain.wilson, [state.stage.coupling for state in states].index(5.0)
     r = np.arange(1, L - 4, 2)  # the weaker bonds behind these sites reflect the electrons
     lengths, misfit = collapse(r, np.log(-C[:, r]), degree=4, exponent=1)
     xi_01 = np.array([first_downward_zero(np.arange(Sigma.shape[1]), cloud, 0.1) for cloud in Sigma])
-    return minimizations(results, "ug_list") | {
+    arrays = {
         "L_uni": L,
-        "L_wilson": points[0].wilson,
-        "R": results[0].stage.rank,
+        "L_wilson": chain.wilson,
+        "R": states[0].stage.rank,
         "C_all": (("ug_list", "site"), C),
         "Sig_end": ("ug_list", Sigma[:, -1]),
         "r_odd": ("r_odd", r),
@@ -281,22 +258,23 @@ def fig4(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
         "xi_K": ("ug_list", lengths * xi_01[middle] / lengths[middle]),
         "collapse_mse": misfit,
     }
+    return xr.Dataset(minimizations(states, "ug_list") | arrays)
 
 
-def fig5(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
-    r"""Entropy of the first $l$ sites, impurity included, and its difference to an open chain of the same length."""
-    results = scan(points, root)
-    L, middle = points[0].sites, [state.stage.coupling for state in results].index(5.0)
+def entropies(runs: list[Run], published: bool) -> xr.Dataset:
+    r"""Fig. 5: entropy of the first $l$ sites with the impurity, minus the one of an open chain of the same length."""
+    states = scan(runs)
+    L, middle = runs[0].config.sites, [state.stage.coupling for state in states].index(5.0)
     l = np.arange(1, L)
     free = open_chain_entropy(L)
-    S2, free_uniform = np.array([state.S2 for state in results]), sorensen_filter(free, order=3)
+    S2, free_uniform = np.array([state.S2 for state in states]), sorensen_filter(free, order=3)
     uniform = np.array([sorensen_filter(row, order=3) for row in S2])
     impurity = (uniform - free_uniform) / np.log(2.0)
     near = np.arange(3, 26 if published else 12)
     lengths, misfit = collapse(near, impurity[:, near - 1], degree=4, exponent=0)
-    return minimizations(results, "ug_list") | {
+    arrays = {
         "L": L,
-        "R": results[0].stage.rank,
+        "R": states[0].stage.rank,
         "l_all": ("l_all", l),
         "S2_free": ("l_all", free),
         "S2_free_U": ("l_all", free_uniform),
@@ -307,27 +285,28 @@ def fig5(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
         "xi_KS_unit": ("ug_list", lengths / lengths[middle]),
         "collapse_mse": misfit,
     }
+    return xr.Dataset(minimizations(states, "ug_list") | arrays)
 
 
-def figs67(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
-    r"""Correlations $K(r) = -K_U(r) + (-1)^r K_{2k_F}(r)$ in the two-channel Kondo model (Eq. 34).
+def two_channels(runs: list[Run], published: bool) -> xr.Dataset:
+    r"""Figs. 6 and 7: correlations $K(r) = -K_U(r) + (-1)^r K_{2k_F}(r)$ in the two-channel Kondo model (Eq. 34).
 
     The paper has the other sign in front of the second part, but it shows positive values of $K_{2k_F}$. The
     interpolation for this part uses only the next sites, because it is needed close to the strong bond at $r = 1$.
     """
-    results = scan(points, root)
-    L = points[0].sites // 2
+    states = scan(runs)
+    L = runs[0].config.sites // 2
     r = np.arange(1, L)
-    C = np.array([state.C for state in results])
+    C = np.array([state.C for state in states])
     K = np.array([channel_correlations(row) for row in C])
     staggered = (-1.0) ** r * np.array([sorensen_filter(row, kind="staggered", order=1) for row in K])
-    weak = np.flatnonzero([state.stage.coupling <= 0.75 for state in results])
+    weak = np.flatnonzero([state.stage.coupling <= 0.75 for state in states])
     window = np.arange(6, L // 2 + 1) if published else np.arange(3, 10)
     lengths, misfit = collapse(window, np.log(staggered[weak][:, window - 1]), degree=2, exponent=1)
     axes = ("g_list", "r_vals")
-    return minimizations(results, "g_list") | {
+    arrays = {
         "L_ch": L,
-        "R": results[0].stage.rank,
+        "R": states[0].stage.rank,
         "r_vals": ("r_vals", r),
         "K_all": (axes, K),
         "K_U_all": (axes, -np.array([sorensen_filter(row, order=3) for row in K])),
@@ -338,33 +317,30 @@ def figs67(points: list[Config], root: Path, published: bool) -> dict[str, Any]:
         "xi_2ck": ("weak", lengths / lengths[-1]),
         "collapse_mse": misfit,
     }
-
-
-def collect(points: dict[str, list[Config]], published: bool, root: Path) -> None:
-    """Write the data files whose calculations are complete."""
-    for name, group in finished(points, root):
-        evaluate = {function.__name__: function for function in (figs123, fig4, fig5, figs67)}[name.partition("_")[0]]
-        with jax.enable_x64():
-            write_arrays(DATA / f"{name}.nc", xr.Dataset(evaluate(group, root, published)))
+    return xr.Dataset(minimizations(states, "g_list") | arrays)
 
 
 @plotting.style()
 def plot() -> None:
     summary = {}
-    for name, files in FIGURES.items():
+    for name, (draw, *sources) in FIGURES.items():
         number, _, subject = name.split("_", 2)
-        data = (SimpleNamespace(**read_arrays(DATA / f"{file}.nc", as_dict=True)) for file in files)
-        figure, summary[number] = getattr(figures_2105, number)(*data)
+        figure, summary[number] = draw(
+            *(SimpleNamespace(**read_data(DATA / source, as_dict=True)) for source in sources)
+        )
         webp = ASSETS / f"repro_2105_{number}_{subject}.webp"
         plotting.savefig(figure, HERE / f"{name}.pdf", webp=webp, dpi=200, max_width=1650, close=True)
-    text = json.dumps(summary, indent=2, default=lambda value: value.tolist())
-    (DATA / "summary_metrics.json").write_text(text, encoding="utf-8")
+    write_data(DATA / "summary_metrics.json", summary)
+
+
+class Options(SweepOptions):
+    cluster: bool = False  # the sizes of the paper
+    seed_shift: int = 0  # other random rotations for Figs. 1-3
+
+
+def main(options: Options) -> None:
+    make_files(files(options.cluster, options.seed_shift), DATA, options, root=RUNS, plot=plot)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    parser.add_argument("--seed-shift", type=int, default=0)
-    options, others = parser.parse_known_args()
-    points = grid(options.cluster, options.seed_shift)
-    sweep_cli(points, compute, partial(collect, points, options.cluster), RUNS, plot=plot, argv=others)
+    run_cli(Options, main)

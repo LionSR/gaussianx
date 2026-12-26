@@ -13,15 +13,14 @@ Writes `fig1_holstein.csv` and `fig1_validation_and_holstein.pdf`. Run from the 
 from copy import replace
 from itertools import product
 
-import jax
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
-from gaussianx.experiment import sweep_cli, write_rows
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 
-from hubbard_holstein import HERE, RUNS, Point, compute, table
+from hubbard_holstein import HERE, RUNS, Point, table
 
 TABLE = HERE / "fig1_holstein.csv"
 COLUMNS = [
@@ -67,24 +66,23 @@ def convergence(u: float) -> pd.DataFrame:
     })  # fmt: skip
 
 
-def collect(root) -> None:
-    exact, small, holstein, ten_sites = (table(points, root) for points in GRID.values())
+def validation(runs) -> pd.DataFrame:
+    exact, small, holstein, ten_sites = map(table, runs.values())
     small = small.assign(
         panel=small.lattice.map({"dimer_2": "a_ed_dimer", "square_2x2": "a_ed_2x2"}),
         **{"E_ed_per_site": exact.E_per_site, "N_pi_ed": exact.N_pi, "P_s_ed": exact.P_s, "P_d_ed": exact.P_d},
     )
     excess = small.E_per_site - small.E_ed_per_site
     print(f"variational minus exact energy per site: {excess.min():.1e} to {excess.max():.1e}")
-    with jax.enable_x64():
-        steps = [convergence(u) for u in (0.0, 5.0, 10.0)]
+    steps = [convergence(u) for u in (0.0, 5.0, 10.0)]
     holstein = holstein.assign(panel="cd_holstein_main", omega=holstein.omega.fillna(np.inf))
     rows = pd.concat([small, *steps, holstein, ten_sites.assign(panel="cd_holstein_10site")])
-    write_rows(TABLE, rows.reindex(columns=COLUMNS).astype({"iter": "Int64"}))
+    return rows.reindex(columns=COLUMNS).astype({"iter": "Int64"})
 
 
 @plotting.style()
 def plot() -> None:
-    panels = dict(list(pd.read_csv(TABLE).groupby("panel")))
+    panels = dict(list(read_data(TABLE).groupby("panel")))
     names = {
         0.2: r"$\omega = 0.2t$", 0.5: r"$\omega = 0.5t$", 1.0: r"$\omega = t$", 5.0: r"$\omega = 5t$",
         np.inf: r"$\omega = \infty$ (attr. Hubbard)",
@@ -133,5 +131,9 @@ def plot() -> None:
     plotting.savefig(fig, HERE / "fig1_validation_and_holstein.pdf", close=True)
 
 
+def main(options: SweepOptions) -> None:
+    make_files({TABLE.name: (GRID, validation)}, HERE, options, root=RUNS, plot=plot)
+
+
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, RUNS, plot=plot)
+    run_cli(SweepOptions, main)

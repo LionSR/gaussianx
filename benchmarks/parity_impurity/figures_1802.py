@@ -208,12 +208,12 @@ def current_voltage(table: pd.DataFrame) -> Figure:
 
 
 FIGURES = {
-    "2_corr": (correlations, "fig2_corr"),
-    "3_qpt": (phase_transition, "fig3_qpt"),
-    "4_quench": (relaxation, "fig4_quench"),
-    "5_bethe": (bethe_ansatz, "fig5_bethe"),
-    "7_trans1": (profiles, "fig7_trans1"),
-    "8_current_plateau": (plateaus, "fig8_plateaus"),
-    "9_conductance_hz": (split_peak, "fig9_G_hz", "fig9_mz_traces"),
-    "10_iv_gv": (current_voltage, "fig10_iv_gv"),
+    "2_corr": (correlations, "fig2_corr.nc"),
+    "3_qpt": (phase_transition, "fig3_qpt.csv"),
+    "4_quench": (relaxation, "fig4_quench.nc"),
+    "5_bethe": (bethe_ansatz, "fig5_bethe.csv"),
+    "7_trans1": (profiles, "fig7_trans1.nc"),
+    "8_current_plateau": (plateaus, "fig8_plateaus.nc"),
+    "9_conductance_hz": (split_peak, "fig9_G_hz.csv", "fig9_mz_traces.nc"),
+    "10_iv_gv": (current_voltage, "fig10_iv_gv.csv"),
 }

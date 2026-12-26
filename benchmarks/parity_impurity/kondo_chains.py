@@ -8,22 +8,19 @@ Energies are in units of the hopping. A coupling `j` stands for the exchange $J 
 $J$ and the density of states at the Fermi energy.
 """
 
-import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from time import perf_counter
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pandas as pd
 import xarray as xr
 
 from gaussianx import lattice, minimizers, plotting
 from gaussianx.driver import RealTime
-from gaussianx.experiment import Config, Run, finished, read_arrays, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, stacked
 from gaussianx.models import kondo_parity as kp
 
 HERE = Path(__file__).parent
@@ -139,26 +136,19 @@ class Junction(Config):
         return evolve(run, RealTime(H, sea, dt=self.step), self.time, observe)
 
 
-def compute(config: GroundState | Quench | Junction, run: Run) -> tuple[dict[str, Any], dict[str, Any]]:
-    begin = perf_counter()
-    with jax.enable_x64():
-        metrics, arrays = jax.device_get(config.compute(run))
-    return {"seconds": perf_counter() - begin} | metrics, arrays
-
-
 # --- Results ---
 
-
-def loaded(config: Config, root: Path) -> dict[str, Any]:
-    """Settings and results of one run."""
-    run = Run.of(config, root)
-    return run.raw_config | run.metrics | run.load_arrays()
+# Units of the stored arrays. All others have none.
+UNITS = {"t": "1/t_h", "energy": "t_h", "hz": "t_h", "V": "t_h/e", "current": "e t_h/h", "plateau": "e t_h/h"}
 
 
-def stacked(configs: Sequence[Config], root: Path) -> dict[str, np.ndarray]:
-    """The same for several runs, along the first axis."""
-    runs = [loaded(config, root) for config in configs]
-    return {name: np.stack([run[name] for run in runs]) for name in runs[0]}
+def dataset(data: Mapping[str, Any], coords: Mapping[str, Any] | None = None, **attrs: Any) -> xr.Dataset:
+    """Arrays with their units. A name can continue after an underscore, as in `t_II`."""
+    out = xr.Dataset(data, coords, attrs)
+    for name, variable in out.variables.items():
+        if unit := UNITS.get(name.split("_")[0]):
+            variable.attrs["units"] = unit
+    return out
 
 
 def field_scan(L: int, j: float, fields: Sequence[float] = ()) -> list[GroundState]:
@@ -166,20 +156,20 @@ def field_scan(L: int, j: float, fields: Sequence[float] = ()) -> list[GroundSta
     return [GroundState(L=L, j_par=j, j_perp=j, hz=hz) for hz in (0.0, 1e-3, *(T_K[j] * x for x in fields))]
 
 
-def magnetization(scan: Sequence[GroundState], root: Path) -> tuple[float, np.ndarray, np.ndarray]:
+def magnetization(scan: Sequence[Run]) -> tuple[float, np.ndarray, np.ndarray]:
     r"""Kondo temperature $1 / 4\chi_0$ from the weak field, the other fields in its units, and the impurity spins."""
-    out = stacked(scan, root)
+    out = stacked(scan)
     hz, m = out["hz"], abs(out["m"])
     temperature = (hz[1] - hz[0]) / (4.0 * abs(out["m"][1] - out["m"][0]))
     return temperature, np.delete(hz, 1) / temperature, np.delete(m, 1)
 
 
-def steady(configs: Sequence[Junction], root: Path, window: tuple[float, float]) -> tuple[np.ndarray, ...]:
+def steady(junctions: Sequence[Run], window: tuple[float, float]) -> tuple[np.ndarray, ...]:
     """Biases, average currents, and their errors if currents at times 0.64 apart are independent.
 
     The `window` of times is in units of `L`. At the time `L` the front of the current returns from the ends.
     """
-    out = stacked(configs, root)
+    out = stacked(junctions)
     t = out["t"][0]
     current = out["current"][:, (t / out["L"][0] >= window[0]) & (t / out["L"][0] <= window[1])]
     independent = current.shape[1] * (t[1] - t[0]) / 0.64
@@ -187,15 +177,15 @@ def steady(configs: Sequence[Junction], root: Path, window: tuple[float, float])
 
 
 def conductance(
-    high: Sequence[Junction], low: Sequence[Junction] | None, root: Path, window: tuple[float, float]
+    high: Sequence[Run], low: Sequence[Run] | None, window: tuple[float, float]
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""Difference quotients of the current in units of $e^2 / h$, and their errors.
 
     The current vanishes without a bias, so `low` can be `None`.
     """
-    V, current, error = steady(high, root, window)
+    V, current, error = steady(high, window)
     if low is not None:
-        V_low, current_low, error_low = steady(low, root, window)
+        V_low, current_low, error_low = steady(low, window)
         V, current, error = V - V_low, current - current_low, np.hypot(error, error_low)
     return current / V, error / V
 
@@ -209,46 +199,18 @@ def log_fit(x: Sequence[float], y: Sequence[float]) -> dict[str, float]:
 
 # --- Command line ---
 
-Collector = Callable[[Any, Path], pd.DataFrame | xr.Dataset | dict[str, Any]]
 
-# Units of the stored arrays. All others have none.
-UNITS = {"t": "1/t_h", "energy": "t_h", "hz": "t_h", "V": "t_h/e", "current": "e t_h/h", "plateau": "e t_h/h"}
+def make(paper: str, files: Mapping[str, tuple], figures: Mapping[str, tuple], options: SweepOptions) -> None:
+    """Make the `files` of `data_<paper>/` with `gaussianx.experiment.make_files`, and the figures.
 
-
-def command_line(
-    paper: str, files: Mapping[str, tuple[Any, Collector]], figures: Mapping[str, tuple], arguments: Sequence[str]
-) -> None:
-    """Compute the runs, write the files of `data_<paper>/`, or draw the figures (`gaussianx.experiment.sweep_cli`).
-
-    `files` holds the runs of every file, in lists and dictionaries, and the function that makes its content of them.
-    `figures` holds the function that draws a figure, and the files that it takes.
+    `figures` holds the function that draws a figure, and the names of the files that it takes.
     """
     data = HERE / f"data_{paper}"
-    grid = {name: jax.tree.leaves(runs) for name, (runs, _) in files.items()}
-
-    def collect(root: Path) -> None:
-        for name, _ in finished(grid, root):
-            runs, collector = files[name]
-            with jax.enable_x64():
-                content = collector(runs, root)
-            if isinstance(content, pd.DataFrame):
-                write_rows(data / f"{name}.csv", content)
-            elif isinstance(content, xr.Dataset):
-                for key, variable in content.variables.items():
-                    if unit := UNITS.get(key.split("_")[0]):
-                        variable.attrs["units"] = unit
-                write_arrays(data / f"{name}.nc", content)
-            else:
-                (data / f"{name}.json").write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
-
-    def read(name: str) -> pd.DataFrame | xr.Dataset:
-        table = data / f"{name}.csv"
-        return pd.read_csv(table) if table.exists() else read_arrays(data / f"{name}.nc")
 
     @plotting.style()
     def plot() -> None:
         for name, (draw, *sources) in figures.items():
             pdf, webp = HERE / f"fig_{paper}_{name}.pdf", ASSETS / f"repro_{paper}_fig{name}.webp"
-            plotting.savefig(draw(*map(read, sources)), pdf, webp=webp, close=True)
+            plotting.savefig(draw(*(read_data(data / source) for source in sources)), pdf, webp=webp, close=True)
 
-    sweep_cli(grid, compute, collect, HERE / "runs", plot=plot, argv=arguments)
+    make_files(files, data, options, root=HERE / "runs", plot=plot)

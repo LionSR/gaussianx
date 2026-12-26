@@ -22,11 +22,11 @@ from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 import numpy as np
 import pandas as pd
 
-from gaussianx.experiment import sweep_cli, write_rows
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 from gaussianx.models import holstein, ngsed
 from gaussianx.plotting import BLUE, GRAY, INK
 
-from hubbard_holstein import HERE, RUNS, Point, cluster, compute, save_figures, table
+from hubbard_holstein import HERE, RUNS, Point, cluster, save_figures, table
 
 DATA = HERE / "data_1910"
 LAMBDA, U = np.linspace(0.5, 5.0, 10).tolist(), np.linspace(0.0, 10.0, 11).tolist()
@@ -41,46 +41,22 @@ def tenths(first: int, last: int, step: int = 1, *, coarse: int = 10) -> list[fl
     return [u / 10 for u in sorted({*range(0, 101, coarse), *range(first, last + 1, step)})]
 
 
-GRID = {
-    "fig3_11_15": points((0.2, 0.5, 1.0, 5.0, None), LAMBDA, (0.0,)),
-    "cuts_w5": [
-        *points((5.0,), (1.0,), tenths(12, 24)),
-        *points((5.0,), (2.0,), tenths(30, 44)),
-        *points((5.0,), (3.0,), tenths(50, 62)),
-        *points((5.0,), (4.0,), tenths(68, 82, coarse=5)),
-    ],
-    "map_w5": points((5.0,), LAMBDA, U),
-    "fig7": [
-        point
-        for n_up, n_dn in ((4, 4), (4, 3), (3, 3))
-        for lam, u in ((2.0, tenths(28, 42, 2)), (4.0, tenths(66, 80, 2)))
-        for point in points((5.0,), (lam,), u, n_up=n_up, n_dn=n_dn)
-    ],
-    "fig9ab": points(
-        (1.0, 2.0, 4.0, 8.0, 16.0), (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 3.8, 4.0, 4.1, 4.2, 4.3, 4.5, 5.0), (8.0,)
-    ),
-    "map_w1": points((1.0,), LAMBDA, U),
-    "fig10": points(
-        (5.0,), (2.0, 4.0), (0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 9.0, 10.0), cluster="tilted_10"
-    ),
-    "fig13_14": [point for start in ("warm_up", "weak") for point in points((1.0,), (2.0, 4.0), U, start=start)],
-}
-
 # Tables
 
 
-def steps(u: float, last: int = 18):
+def convergence_table():
     r"""Observables after each of the alternating steps at $\lambda = 2$, $\omega = 5$. The electrons start in their
     ground state without phonons (step 0, one of several degenerate states at $u = 0$), and the phonons from 0.05
     times the Lang–Firsov displacements."""
-    point = Point(u=u, lam=2.0, omega=5.0)
-    step = partial(point.solve, max_iter=1, tol=0.0)
-    state = replace(point, lam=0.0).solve().checked().value
-    for k in range(last + 1):
-        if k > 0:
-            state = (step(init_lam_frac=0.05) if k == 1 else step(init_state=state)).value
-        observables = point.observables(state)
-        yield {"u": u, "iter": k} | {name: float(observables[name]) for name in ("E_per_site", "N_pi", "S_pi")}
+    for u in (10.0, 5.0, 0.0):
+        point = Point(u=u, lam=2.0, omega=5.0)
+        step = partial(point.solve, max_iter=1, tol=0.0)
+        state = replace(point, lam=0.0).solve().checked().value
+        for k in range(19):
+            if k > 0:
+                state = (step(init_lam_frac=0.05) if k == 1 else step(init_state=state)).value
+            observables = point.observables(state)
+            yield {"u": u, "iter": k} | {name: float(observables[name]) for name in ("E_per_site", "N_pi", "S_pi")}
 
 
 def gaussian_state(omega: float, lam: float, T: float = 0.0) -> dict[str, float]:
@@ -98,8 +74,9 @@ def mean_field(lams: np.ndarray, momenta: np.ndarray, beta: float) -> pd.DataFra
     return pd.DataFrame(solutions, columns=["Delta", "N_pi", "E_per_site"]).assign(**{"lambda": lams})
 
 
-def holstein_table(clusters: pd.DataFrame) -> pd.DataFrame:
+def holstein_table(runs) -> pd.DataFrame:
     """Fast phonons have the frequency -1, static ones 0."""
+    clusters = table(runs)
     gaussian = [
         {"omega": omega, "lambda": lam} | gaussian_state(omega, lam)
         for omega, lam in product((0.2, 0.5, 1.0, 5.0), LAMBDA)
@@ -113,7 +90,8 @@ def holstein_table(clusters: pd.DataFrame) -> pd.DataFrame:
     return rows[["method", "omega", "lambda", "E_per_site", "N_pi"]]
 
 
-def cuts_table(cuts: pd.DataFrame) -> pd.DataFrame:
+def cuts_table(runs) -> pd.DataFrame:
+    cuts = table(runs)
     cuts = cuts.assign(P_d=cuts.P_d / 2, P_sstar=cuts.P_sstar / 2)  # normalization of Eq. (E5)
     columns = ["lambda", "u", "E_per_site", "N_pi", "S_pi", "gap_per_site", "P_s", "P_d", "P_sstar"]
     spectra = {"lam": "u_q", "Ueff": "U_eff_q", "N": "N_q", "S": "S_q", "Ps": "P_s_q"}
@@ -121,15 +99,16 @@ def cuts_table(cuts: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([cuts[columns], pd.DataFrame(at_momenta)], axis=1)
 
 
-def binding_table(rows: pd.DataFrame) -> pd.DataFrame:
-    two_holes, one_hole, half_filled = (part.reset_index() for _, part in rows.groupby(["n_up", "n_dn"]))
+def binding_table(runs) -> pd.DataFrame:
+    half_filled, one_hole, two_holes = map(table, runs)
     half_filled["E_bd"] = half_filled.E + two_holes.E - 2.0 * one_hole.E
     return half_filled[["lambda", "u", "E_bd", "N_pi", "S_pi"]]
 
 
-def temperature_table(clusters: pd.DataFrame) -> pd.DataFrame:
+def temperature_table(runs) -> pd.DataFrame:
     r"""Gaussian states on the $4 \times 4$ lattice at $\lambda = 1$, beside the ground state on 8 sites, whose charge
     structure factor is doubled because it grows with the number of sites."""
+    clusters = table(runs)
     ground = clusters[clusters["lambda"] == 1.0].set_index("omega")
     return pd.DataFrame(
         {"omega": omega, "beta": beta} | gaussian_state(omega, 1.0, T=1.0 / beta)
@@ -145,33 +124,62 @@ def adiabatic_table() -> pd.DataFrame:
     return pd.DataFrame({"lambda": lams} | gaps)
 
 
-def warm_up_table(rows: pd.DataFrame) -> pd.DataFrame:
-    rows = rows.assign(E=rows.E_per_site)
-    warm, weak = (rows[rows.start == start].reset_index() for start in ("warm_up", "weak"))
+def warm_up_table(runs) -> pd.DataFrame:
+    warm, weak = (rows.assign(E=rows.E_per_site) for rows in map(table, runs))
     observables = {f"{name}_{label}": part[name]
                    for label, part in (("warm", warm), ("nowarm", weak)) for name in ("E", "N_pi", "S_pi")}  # fmt: skip
     interactions = {f"Ueff_q{k}": warm.U_eff_q.str[k] for k in range(8)}
     return warm[["lambda", "u"]].assign(**observables, **interactions)
 
 
-def collect(root) -> None:
-    rows = {name: table(points, root) for name, points in GRID.items()}
-    with jax.enable_x64():
-        tables = {
-            "fig2_conv": pd.DataFrame(step for u in (10.0, 5.0, 0.0) for step in steps(u)),
-            "fig3_15_holstein": holstein_table(rows["fig3_11_15"]),
-            "fig5_6_8_17_cuts_w5": cuts_table(rows["cuts_w5"]),
-            "fig5_8_map_w5": rows["map_w5"][["omega", "lambda", "u", "N_pi", "S_pi", "P_s"]],
-            "fig7_binding": binding_table(rows["fig7"]),
-            "fig9ab_freq_u8": rows["fig9ab"][["omega", "lambda", "N_pi", "S_pi"]],
-            "fig9cd_map_w1": rows["map_w1"][["omega", "lambda", "u", "N_pi", "S_pi"]],
-            "fig10_doped": rows["fig10"].assign(doping=0.2)[["lambda", "u", "N", "doping", "N_pi", "S_pi"]],
-            "fig11_T0_extrap": temperature_table(rows["fig3_11_15"]),
-            "fig12_adiabatic_gap": adiabatic_table(),
-            "fig13_14_w1": warm_up_table(rows["fig13_14"]),
-        }
-    for name, rows in tables.items():
-        write_rows(DATA / f"{name}.csv", rows)
+HOLSTEIN = points((0.2, 0.5, 1.0, 5.0, None), LAMBDA, (0.0,))
+FILES = {
+    "fig2_conv.csv": (None, convergence_table),
+    "fig3_15_holstein.csv": (HOLSTEIN, holstein_table),
+    "fig5_6_8_17_cuts_w5.csv": (
+        [
+            *points((5.0,), (1.0,), tenths(12, 24)),
+            *points((5.0,), (2.0,), tenths(30, 44)),
+            *points((5.0,), (3.0,), tenths(50, 62)),
+            *points((5.0,), (4.0,), tenths(68, 82, coarse=5)),
+        ],
+        cuts_table,
+    ),
+    "fig5_8_map_w5.csv": (
+        points((5.0,), LAMBDA, U),
+        lambda runs: table(runs)[["omega", "lambda", "u", "N_pi", "S_pi", "P_s"]],
+    ),
+    "fig7_binding.csv": (
+        [
+            [
+                *points((5.0,), (2.0,), tenths(28, 42, 2), n_up=n_up, n_dn=n_dn),
+                *points((5.0,), (4.0,), tenths(66, 80, 2), n_up=n_up, n_dn=n_dn),
+            ]
+            for n_up, n_dn in ((4, 4), (4, 3), (3, 3))
+        ],
+        binding_table,
+    ),
+    "fig9ab_freq_u8.csv": (
+        points(
+            (1.0, 2.0, 4.0, 8.0, 16.0), (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 3.8, 4.0, 4.1, 4.2, 4.3, 4.5, 5.0), (8.0,)
+        ),
+        lambda runs: table(runs)[["omega", "lambda", "N_pi", "S_pi"]],
+    ),
+    "fig9cd_map_w1.csv": (
+        points((1.0,), LAMBDA, U),
+        lambda runs: table(runs)[["omega", "lambda", "u", "N_pi", "S_pi"]],
+    ),
+    "fig10_doped.csv": (
+        points(
+            (5.0,), (2.0, 4.0), (0.0, 1.0, 2.0, 3.0, 3.5, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0, 9.0, 10.0),
+            cluster="tilted_10",
+        ),
+        lambda runs: table(runs).assign(doping=0.2)[["lambda", "u", "N", "doping", "N_pi", "S_pi"]],
+    ),
+    "fig11_T0_extrap.csv": (HOLSTEIN, temperature_table),
+    "fig12_adiabatic_gap.csv": (None, adiabatic_table),
+    "fig13_14_w1.csv": ([points((1.0,), (2.0, 4.0), U, start=start) for start in ("warm_up", "weak")], warm_up_table),
+}  # fmt: skip
 
 
 # Figures
@@ -186,7 +194,7 @@ N_PI, S_PI, U_EFF = r"$N(\pi,\pi)$", r"$S(\pi,\pi)$", r"$U_{\mathbf{q}}^{(\mathr
 
 def read(name: str, *keys: str):
     """A table, or a dictionary of its parts with equal values of `keys`."""
-    rows = pd.read_csv(DATA / f"{name}.csv")
+    rows = read_data(DATA / f"{name}.csv")
     return dict(list(rows.groupby(*keys))) if keys else rows
 
 
@@ -369,7 +377,7 @@ def fig7():
 
 
 def fig8():
-    ten_sites = pd.read_csv(HERE / "fig2_hh_phase_diagram.csv")
+    ten_sites = read_data(HERE / "fig2_hh_phase_diagram.csv")
     ten_sites = ten_sites[ten_sites.panel == "bc_cut_w5"]
     fig, ax = plt.subplot_mosaic(
         "ab;cd;ee", figsize=(6.8, 9.2), height_ratios=[1.0, 1.0, 1.55], gridspec_kw=dict(wspace=0.22, hspace=0.30)
@@ -574,5 +582,9 @@ def plot() -> None:
     })
 
 
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=RUNS, plot=plot)
+
+
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, RUNS, plot=plot)
+    run_cli(SweepOptions, main)

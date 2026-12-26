@@ -17,15 +17,16 @@ Run from the repository root::
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330.py --stage collect            # write data/2503_24330/
 """
 
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from time import perf_counter
 from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import xarray as xr
 
-from gaussianx.experiment import Config, Run, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, run_cli
 from gaussianx.gaussian import lindblad
 from gaussianx.geometry import eigh
 from gaussianx.models import gaussian_cooling as gc
@@ -59,6 +60,54 @@ class Point(Config):
     @property
     def slug(self) -> str:
         return f"cool-N{self.N}-R{self.R}-g{self.g:g}-t{self.t:g}-k{self.kappa:g}"
+
+    @property
+    def momenta(self) -> np.ndarray:
+        r"""Momenta $2\pi k/N$ with $k = 0, \dots, N/2$, or the pair of Fig. 10(b)."""
+        if self.modes == "pair":
+            return np.array([np.pi / 4, np.pi / 2])
+        return gc.half_momenta(self.N)[0]
+
+    @property
+    def frequencies(self) -> jax.Array:
+        return gc.dispersion(self.theta, jnp.pi * jnp.arange(1, self.R + 1) / (self.R + 1))
+
+    def cycle_times(self, seed: int) -> jax.Array:
+        """Times of one draw, shape `(L, R)`: random between 0 and `2 t`, or all equal to `t`."""
+        shape = (self.L, self.R)
+        return self.t * (2 * jax.random.uniform(jax.random.key(seed), shape) if self.random else jnp.ones(shape))
+
+    def solve(self, times: jax.Array, q: jax.Array) -> dict[str, jax.Array]:
+        """Steady state of the modes with the momenta `q`, its rate per cycle and the energy after the first pass."""
+        if self.script:
+            channel = script_channel(self.theta, self.g, self.frequencies, times.reshape(-1)[: self.L], q, self.kappa)
+        else:
+            channel = gc.cooling_channel(self.theta, self.g, self.frequencies, times, q, self.kappa)
+        Gamma, decay = channel.steady_state(), channel.decay_rate()
+        return {
+            "E": gc.energy(self.theta, q, Gamma),
+            "alpha": decay / (self.L if self.script else self.L * self.R),
+            "E_first_pass": gc.energy(self.theta, q, channel(gc.highest_state(self.theta, q))),
+            # The error of the steady state is about the change in one more pass divided by the decay per pass.
+            "residual": jnp.linalg.norm(channel(Gamma) - Gamma, axis=(-2, -1)) / -jnp.expm1(-decay),
+        }
+
+    def compute(self, run: Run):
+        q, size = self.momenta, max(1, BLOCKS // self.R)
+        blocks = [jnp.asarray(q[i : i + size]) for i in range(0, len(q), size)]
+        parts = [self.solve(times, k) for times in map(self.cycle_times, range(self.seeds)) for k in blocks]
+        draws = {name: np.concatenate([part[name] for part in parts]).reshape(self.seeds, -1) for name in parts[0]}
+        eps, residual = np.asarray(gc.dispersion(self.theta, jnp.asarray(q))), draws.pop("residual").max()
+        # The modes 0 and N/2 have no partner, so they count half.
+        weight = gc.half_momenta(self.N)[1] / 2 if self.modes == "all" else np.full(len(q), np.nan)
+        metrics = {
+            "e": ((weight * (draws["E"] + eps)).sum(1) / (weight * eps).sum()).tolist(),
+            # The rate is not resolved where one pass already contracts below the smallest double.
+            "alpha": [float(x) if np.isfinite(x) else None for x in draws["alpha"].min(1)],
+            "residual": float(residual),
+            "converged": bool(residual < 1e-6),
+        }
+        return metrics, {"q": q, "epsilon": eps, **draws}
 
 
 # Theta of Figs. 5 and 6: 53 points in steps of 0.03, read from the published abscissae.
@@ -110,17 +159,6 @@ def grid() -> dict[str, list[Point]]:
     }
 
 
-def momenta(point: Point) -> np.ndarray:
-    """Momenta $2\\pi k/N$ with $k = 0, \\dots, N/2$, or the pair of Fig. 10(b)."""
-    if point.modes == "pair":
-        return np.array([np.pi / 4, np.pi / 2])
-    return gc.half_momenta(point.N)[0]
-
-
-def frequencies(point: Point) -> jax.Array:
-    return gc.dispersion(point.theta, jnp.pi * jnp.arange(1, point.R + 1) / (point.R + 1))
-
-
 @jax.jit
 def script_channel(
     theta: float, g: float, Deltas: jax.Array, times: jax.Array, q: jax.Array, kappa: float
@@ -137,85 +175,67 @@ def script_channel(
     return lindblad.compose(cycle, (jnp.arange(len(times)) % len(Deltas), times))
 
 
-def compute(point: Point, _run: Run):
-    start = perf_counter()
-    with jax.enable_x64():
-        q, Deltas = momenta(point), frequencies(point)
-        size = max(1, BLOCKS // point.R)
-        shape = (point.L, point.R)
-        first_pass, steady, rate, residual = [], [], [], []
-        for seed in range(point.seeds):
-            uniform = 2 * jax.random.uniform(jax.random.key(seed), shape) if point.random else jnp.ones(shape)
-            for i in range(0, len(q), size):
-                k = jnp.asarray(q[i : i + size])
-                times = point.t * uniform
-                if point.script:
-                    channel = script_channel(point.theta, point.g, Deltas, times.reshape(-1)[: point.L], k, point.kappa)
-                else:
-                    channel = gc.cooling_channel(point.theta, point.g, Deltas, times, k, point.kappa)
-                Gamma, decay = channel.steady_state(), channel.decay_rate()
-                # The error of the steady state is about the residual divided by the decay per repetition.
-                change = jnp.linalg.norm(channel(Gamma) - Gamma, axis=(-2, -1)) / -jnp.expm1(-decay)
-                first_pass.append(gc.energy(point.theta, k, channel(gc.highest_state(point.theta, k))))
-                steady.append(gc.energy(point.theta, k, Gamma))
-                rate.append(decay / (point.L if point.script else point.L * point.R))
-                residual.append(change)
-        final, E, rate, residual = (
-            np.concatenate(x).reshape(point.seeds, -1) for x in (first_pass, steady, rate, residual)
-        )
-        eps = np.asarray(gc.dispersion(point.theta, jnp.asarray(q)))
-    # The modes 0 and N/2 have no partner, so they count half.
-    weight = gc.half_momenta(point.N)[1] / 2 if point.modes == "all" else np.full(len(q), np.nan)
-    e = (weight * (E + eps)).sum(1) / (weight * eps).sum()
-    slowest = rate.min(1)
-    metrics = {
-        "e": e.tolist(),
-        # The rate is not resolved where one pass already contracts below the smallest double.
-        "alpha": [float(x) if np.isfinite(x) else None for x in slowest],
-        "residual": float(residual.max()),
-        "converged": bool(residual.max() < 1e-6),
-        "seconds": perf_counter() - start,
+def totals(run: Run) -> Iterator[dict[str, str]]:
+    """Relative energy of the chain and slowest rate per cycle in every draw."""
+    for e, alpha in zip(run.metrics["e"], run.metrics["alpha"]):
+        yield {"e": f"{e:.6g}", "alpha": "" if alpha is None else f"{alpha:.6g}"}
+
+
+def pairs(run: Run) -> Iterator[dict[str, str]]:
+    """Relative energies of the modes N/8 and N/4 in every draw."""
+    a = run.load_arrays()
+    for e in a["E"] / a["epsilon"] + 1:
+        yield {"e_N8": f"{e[0]:.6g}", "e_N4": f"{e[1]:.6g}"}
+
+
+def table(columns: Callable[[Run], Iterator[dict[str, str]]]) -> Callable[[dict[str, list[Run]]], Iterator[dict]]:
+    """The function that writes `columns` of every draw beside the settings and the accuracy of its point."""
+
+    def rows(figures: dict[str, list[Run]]) -> Iterator[dict]:
+        for figure, runs in figures.items():
+            for index, run in enumerate(runs):
+                settings = {name: getattr(run.config, name) for name in ("theta", "N", "R", "g", "t", "kappa", "L")}
+                accuracy = {"residual": f"{run.metrics['residual']:.1e}", "converged": run.metrics["converged"]}
+                for seed, values in enumerate(columns(run)):
+                    yield {"figure": figure, "index": index, **settings, "seed": seed, **values, **accuracy}
+
+    return rows
+
+
+def modes(figures: dict[str, list[Run]]) -> xr.Dataset:
+    """Results for every mode of the chains of 200 sites. Points with fewer than 20 draws are filled up with NaN."""
+    results = {f"{figure}/{i}": run.load_arrays() for figure, runs in figures.items() for i, run in enumerate(runs)}
+
+    def draws(name, long_name):
+        values = np.full((len(results), 20, 101), np.nan, np.float32)
+        for row, arrays in zip(values, results.values()):
+            row[: len(arrays[name])] = arrays[name]
+        return ("run", "seed", "k"), values, {"long_name": long_name, "units": "1"}
+
+    return xr.Dataset(
+        {
+            "E": draws("E", "steady-state energy of the modes k and -k"),
+            "alpha": draws("alpha", "decay rate per elementary cycle"),
+            "E_first_pass": draws("E_first_pass", "energy after one pass of L R cycles from the highest state"),
+        },
+        {"k": np.arange(101), "seed": np.arange(20), "run": list(results)},
+    )
+
+
+def files() -> dict[str, tuple]:
+    """For every file of `data/2503_24330/` its runs and the function that evaluates them."""
+    points = grid()
+    chains_of_200 = ("3", "3-scripts", "4", "7", "8", "11", "11-scripts", "12", "12-scripts")
+    return {
+        "totals.csv": ({figure: points[figure] for figure in points if figure != "10b"}, table(totals)),
+        "modes.nc": ({figure: points[figure] for figure in chains_of_200}, modes),
+        "pairs.csv": ({"10b": points["10b"]}, table(pairs)),
     }
-    return metrics, {"q": q, "epsilon": eps, "E": E, "alpha": rate, "E_first_pass": final}
 
 
-def collect(root: Path) -> None:
-    """Write `totals.csv`, `modes.nc` (200 sites) and `pairs.csv` (Fig. 10b)."""
-    import xarray as xr
-
-    totals, pairs, sets = [], [], []
-    for figure, points in grid().items():
-        for index, point in enumerate(points):
-            run = Run.of(point, root)
-            m, a = run.metrics, run.load_arrays()
-            head = {"figure": figure, "index": index} | {
-                x: getattr(point, x) for x in ("theta", "N", "R", "g", "t", "kappa", "L")
-            }
-            state = {"residual": f"{m['residual']:.1e}", "converged": m["converged"]}
-            for seed in range(point.seeds):
-                if point.modes == "all":
-                    totals.append(head | {"seed": seed, "e": f"{m['e'][seed]:.6g}",
-                                          "alpha": "" if m["alpha"][seed] is None else f"{m['alpha'][seed]:.6g}"} | state)
-                else:
-                    e = a["E"][seed] / a["epsilon"] + 1
-                    pairs.append(head | {"seed": seed, "e_N8": f"{e[0]:.6g}", "e_N4": f"{e[1]:.6g}"} | state)
-            if figure in ("3", "3-scripts", "4", "7", "8", "11", "11-scripts", "12", "12-scripts"):
-                pad = np.full((20 - point.seeds, len(a["q"])), np.nan)
-                fields = {x: (("run", "seed", "k"), np.concatenate([a[x], pad])[None].astype(np.float32))
-                          for x in ("E", "alpha", "E_first_pass")}
-                sets.append(xr.Dataset(
-                    fields, coords={"k": np.arange(101), "seed": np.arange(20), "run": [f"{figure}/{index}"]},
-                ))
-    modes = xr.concat(sets, "run")
-    modes["E"].attrs = {"long_name": "steady-state energy of the modes k and -k", "units": "1"}
-    modes["alpha"].attrs = {"long_name": "decay rate per elementary cycle", "units": "1"}
-    modes["E_first_pass"].attrs = {"long_name": "energy after one pass of L R cycles from the highest state", "units": "1"}
-    write_rows(DATA / "totals.csv", totals)
-    write_rows(DATA / "pairs.csv", pairs)
-    write_arrays(DATA / "modes.nc", modes)
-    unconverged = [r for r in totals + pairs if not r["converged"]]
-    print(f"{len(totals)} totals, {len(pairs)} pairs, {len(unconverged)} rows above the residual tolerance")
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    sweep_cli(grid(), compute, collect, "runs/gaussian_cooling")
+    run_cli(SweepOptions, main)

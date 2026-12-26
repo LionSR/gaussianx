@@ -26,27 +26,24 @@ the stored tables and figures. `--figures` selects tables, `--shard I N` compute
 `--stage plot` only draws the figures (`figures_qsk.py`).
 """
 
-from argparse import ArgumentParser
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from copy import replace
 from functools import cache, partial
 from itertools import chain, groupby
 from pathlib import Path
-from time import perf_counter
 from typing import Any
 
 import figures_qsk
 import jax
 import jax.numpy as jnp
 import numpy as np
-import pandas as pd
 from scipy.optimize import minimize_scalar
 from scipy.sparse.linalg import LinearOperator
 from scipy.stats import sem
 
 from gaussianx import fock, plotting
 from gaussianx.ed import basis_occupations, quspin_ground_state, to_quspin_hamiltonian
-from gaussianx.experiment import Config, Run, finished, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
 from gaussianx.geometry import spin_cartan
 from gaussianx.minimizers import over_starts
 from gaussianx.models import qsk
@@ -227,7 +224,7 @@ class Sweep(Config, kw_only=True):
     mc_samples: int = 0
     exact: bool = False
 
-    def compute(self) -> dict[str, Any]:
+    def compute(self, run: Run) -> tuple[dict, dict[str, Any]]:
         J, h = self.samples.couplings()
         keys = jax.vmap(partial(jax.random.fold_in, data=1))(self.samples.keys())
         options = {"cs_starts": self.cs_starts, "two_starts": self.two_starts, "mc_samples": self.mc_samples}
@@ -237,7 +234,7 @@ class Sweep(Config, kw_only=True):
             out |= {name: np.array([[level[name] for level in row] for row in levels]) for name in levels[0][0]}
             for method in ("CS", "GCS"):
                 assert np.all(out[f"E_{method}"] >= out["E_ED"] - 1e-8), f"{method} below the exact ground state"
-        return out
+        return {}, out
 
 
 class GraphStates(Config):
@@ -247,7 +244,7 @@ class GraphStates(Config):
     variance: float
     mc_samples: int
 
-    def compute(self) -> dict[str, Any]:
+    def compute(self, run: Run) -> tuple[dict, dict[str, Any]]:
         phi = qsk.bloch_to_spinors(along_x(self.samples.N))
 
         @jax.jit
@@ -259,7 +256,7 @@ class GraphStates(Config):
 
             return over_starts(profile, keys)
 
-        return {"S2": profiles(self.samples.keys())}
+        return {}, {"S2": profiles(self.samples.keys())}
 
 
 # --- Thermal states ---
@@ -337,19 +334,12 @@ class Thermal(Config):
     g: float
     max_steps: int = 2_000
 
-    def compute(self) -> dict[str, Any]:
+    def compute(self, run: Run) -> tuple[dict, dict[str, Any]]:
         keys = jax.vmap(partial(jax.random.fold_in, data=2))(self.samples.keys())
         out = thermal_states(self.samples.couplings()[0], keys, self.g, max_steps=self.max_steps)
         assert jnp.all(out["F_ED"] <= out["F_GCS"] + 1e-8), "free energy below the exact one"
         assert jnp.all(out["F_GCS"] <= out["F_CS"] + 1e-8), "the pair phases raise the free energy"
-        return out
-
-
-def compute(config: Sweep | GraphStates | Thermal, run: Run) -> tuple[dict[str, float], dict[str, Any]]:
-    start = perf_counter()
-    with jax.enable_x64():
-        arrays = jax.device_get(config.compute())
-    return {"seconds": perf_counter() - start}, arrays
+        return {}, out
 
 
 # --- Tables ---
@@ -357,16 +347,20 @@ def compute(config: Sweep | GraphStates | Thermal, run: Run) -> tuple[dict[str, 
 METHODS = ("ED", "GCS", "CS")
 
 
-def joined(configs: list[Any], root: Path) -> Iterator[tuple[Any, dict[str, np.ndarray]]]:
+def joined(runs: Sequence[Run]) -> Iterator[tuple[Any, dict[str, np.ndarray]]]:
     """Every calculation with the arrays of all its realizations, which are divided into blocks of `samples`."""
-    for config, blocks in groupby(configs, lambda c: replace(c, samples=replace(c.samples, first=0, count=0))):
-        arrays = [Run.of(block, root).load_arrays() for block in blocks]
+
+    def calculation(run: Run) -> Config:
+        return replace(run.config, samples=replace(run.config.samples, first=0, count=0))
+
+    for config, blocks in groupby(runs, calculation):
+        arrays = [block.load_arrays() for block in blocks]
         yield config, {name: np.concatenate([a[name] for a in arrays]) for name in arrays[0]}
 
 
-def points(configs: list[Sweep], root: Path) -> Iterator[tuple[Sweep, dict[str, Any], dict[str, np.ndarray]]]:
+def points(runs: Sequence[Run]) -> Iterator[tuple[Sweep, dict[str, Any], dict[str, np.ndarray]]]:
     """Settings, common columns of the tables and results of all realizations for every field of the sweeps."""
-    for config, arrays in joined(configs, root):
+    for config, arrays in joined(runs):
         for i, g in enumerate(config.fields):
             at = {name: array[:, i] for name, array in arrays.items()}
             columns = {"N": config.samples.N, "g": g, "n_samples": len(at["E_GCS"])}
@@ -379,9 +373,9 @@ def average(**values: np.ndarray) -> dict[str, float]:
     return {f"{name}{tail}": f(x) for name, x in values.items() for tail, f in (("", np.mean), ("_se", sem))}
 
 
-def energies(configs: list[Sweep], root: Path) -> Iterator[dict[str, Any]]:
+def energies(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
     """Fig. 1: errors relative to the width of the spectrum, and the gain of the pair phases (inset)."""
-    for config, columns, at in points(configs, root):
+    for config, columns, at in points(runs):
         N, g = columns["N"], columns["g"]
         if config.exact:
             width = at["highest"] - at["E_ED"]
@@ -401,9 +395,9 @@ def energies(configs: list[Sweep], root: Path) -> Iterator[dict[str, Any]]:
             }
 
 
-def susceptibilities(configs: list[Sweep], root: Path) -> Iterator[dict[str, Any]]:
+def susceptibilities(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
     """Fig. 2: comparison with exact results, and larger systems near the transitions."""
-    for config, columns, at in points(configs, root):
+    for config, columns, at in points(runs):
         if config.exact or columns["g"] in ZOOM_FIELDS:
             panel, methods = ("left_ed_compare", METHODS) if config.exact else ("right_zoom", METHODS[1:])
             for method in methods:
@@ -438,10 +432,10 @@ def slope(S2: np.ndarray, N: int) -> dict[str, float]:
     return {"C_bits": fit.pop("C"), "C_se": np.sqrt(len(groups) - 1) * np.std(left_out), **fit}
 
 
-def profiles(configs: list[Sweep | GraphStates], root: Path) -> Iterator[dict[str, Any]]:
+def profiles(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
     """Fig. 3: entropies of $L$ spins at g = 1 and for graph states. $L$ and $N - L$ spins have the same entropy."""
     names = {0.5: "WGS_GOE_1over2N", 1.0: "WGS_text_1overN"}
-    for config, arrays in joined(configs, root):
+    for config, arrays in joined(runs):
         graph, N, S2 = isinstance(config, GraphStates), config.samples.N, arrays["S2"]
         S2 = S2 if graph else S2[:, config.fields.index(1.0)]
         fit = fit_profile(S2, N)
@@ -458,16 +452,16 @@ def profiles(configs: list[Sweep | GraphStates], root: Path) -> Iterator[dict[st
             }
 
 
-def slopes(configs: list[Sweep], root: Path) -> Iterator[dict[str, Any]]:
+def slopes(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
     """Fig. 4."""
-    for _, columns, at in points(configs, root):
+    for _, columns, at in points(runs):
         mean = at["S2"].mean(axis=0)
         yield columns | slope(at["S2"], columns["N"]) | {"S2_1": mean[0], "S2_half": mean[-1]}
 
 
-def longitudinal_fields(configs: list[Sweep], root: Path) -> Iterator[dict[str, Any]]:
+def longitudinal_fields(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
     """Figs. 5 and 6."""
-    for config, columns, at in points(configs, root):
+    for config, columns, at in points(runs):
         columns |= {"h": config.samples.h}
         if config.exact:
             for method in METHODS:
@@ -478,8 +472,8 @@ def longitudinal_fields(configs: list[Sweep], root: Path) -> Iterator[dict[str, 
             yield {"panel": "fig5_finite_h", "method": "GCS", **columns, **values, **slope(at["S2"], columns["N"])}
 
 
-def thermal(configs: list[Thermal], root: Path) -> Iterator[dict[str, Any]]:
-    for config, arrays in joined(configs, root):
+def thermal(runs: Sequence[Run]) -> Iterator[dict[str, Any]]:
+    for config, arrays in joined(runs):
         N = config.samples.N
         for name, method in {"ThermalED": "ED", "ThermalChartB": "GCS", "ThermalCS": "CS"}.items():
             for i, T in enumerate(TEMPERATURES):
@@ -491,16 +485,6 @@ def thermal(configs: list[Thermal], root: Path) -> Iterator[dict[str, Any]]:
                 }
 
 
-TABLES = {
-    "fig1_energy": energies,
-    "fig2_chi_sg": susceptibilities,
-    "fig3_entropy": profiles,
-    "fig4_C_vs_g": slopes,
-    "fig5_finite_h": longitudinal_fields,
-    "thermal_qsk": thermal,
-}
-
-
 # --- Command line ---
 
 
@@ -509,8 +493,12 @@ def blocks(N: int, count: int, size: int, h: float = 0.0) -> list[Samples]:
     return [Samples(N, first, min(size, count - first), h) for first in range(0, count, size)]
 
 
-def grid(large: bool) -> dict[str, list[Config]]:
-    """Calculations behind every table."""
+class Options(SweepOptions):
+    cluster: bool = False  # sizes and numbers of realizations of the stored tables
+
+
+def files(large: bool) -> dict[str, tuple]:
+    """Calculations behind every table, and the function that gives its rows."""
     realizations = {8: 64, 12: 64, 16: 32, 20: 32, 30: 24, 32: 24, 50: 16}
 
     def sweeps(sizes, fields, block=None, **options):
@@ -545,35 +533,32 @@ def grid(large: bool) -> dict[str, list[Config]]:
     ]
     every_entropy = list(chain.from_iterable(entropy.values()))
     return {
-        "fig1_energy": exact + gain + entropy[100 if large else 50],
-        "fig2_chi_sg": exact + zoom + [c for N, group in entropy.items() if N != 30 for c in group],
-        "fig3_entropy": every_entropy + graphs,
-        "fig4_C_vs_g": every_entropy,
-        "fig5_finite_h": exact + disordered,
-        "thermal_qsk": [Thermal(s, g) for g in (0.5, 1.2) for s in blocks(8, 64 if large else 24, 8)],
+        "fig1_energy.csv": (exact + gain + entropy[100 if large else 50], energies),
+        "fig2_chi_sg.csv": (
+            exact + zoom + [c for N, group in entropy.items() if N != 30 for c in group], susceptibilities
+        ),
+        "fig3_entropy.csv": (every_entropy + graphs, profiles),
+        "fig4_C_vs_g.csv": (every_entropy, slopes),
+        "fig5_finite_h.csv": (exact + disordered, longitudinal_fields),
+        "thermal_qsk.csv": (
+            [Thermal(s, g) for g in (0.5, 1.2) for s in blocks(8, 64 if large else 24, 8)], thermal
+        ),
     }
-
-
-def collect(calculations: dict[str, list[Config]], folder: Path, root: Path) -> None:
-    for name, configs in finished(calculations, root):
-        rows = list(TABLES[name](configs, root))
-        write_rows(folder / f"{name}.csv", rows, columns=list(dict.fromkeys(chain.from_iterable(rows))))
 
 
 @plotting.style()
 def plot(folder: Path, assets: Path) -> None:
-    tables = {name: pd.read_csv(path) for name in TABLES if (path := folder / f"{name}.csv").exists()}
+    tables = {path.stem: read_data(path) for path in folder.glob("*.csv")}
     for name, figure in figures_qsk.draw(figures_qsk.FILES | figures_qsk.PICTURES, tables):
         pdf = folder / f"{name}.pdf" if name in figures_qsk.FILES else None
         webp = assets / f"repro_{name}.webp" if name in figures_qsk.PICTURES else None
         plotting.savefig(figure, pdf, webp=webp, close=True)
 
 
-if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    options, others = parser.parse_known_args()
-    calculations = grid(options.cluster)
+def main(options: Options) -> None:
     folder, assets = (HERE, ASSETS) if options.cluster else (RUNS / "small", RUNS / "small")
-    collector, plotter = partial(collect, calculations, folder), partial(plot, folder, assets)
-    sweep_cli(calculations, compute, collector, RUNS, plot=plotter, argv=others)
+    make_files(files(options.cluster), folder, options, root=RUNS, plot=partial(plot, folder, assets))
+
+
+if __name__ == "__main__":
+    run_cli(Options, main)

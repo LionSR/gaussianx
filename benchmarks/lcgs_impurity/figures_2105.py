@@ -1,7 +1,7 @@
 r"""Figures 1–7 of `arXiv:2105.01088` in the layout of the paper, drawn from the arrays in `data_2105/`.
 
 The functions `fig1` to `fig7` take the arrays of a file as attributes of `d`. They return the figure and the numbers of
-this figure for `data_2105/summary_metrics.json`.
+this figure for `data_2105/summary_metrics.json`. `FIGURES` holds the function and the files for each figure.
 """
 
 import math
@@ -312,3 +312,14 @@ def fig7(d):
         "xi_2ck_min_max": [d.xi_2ck.min(), d.xi_2ck.max()],
         "collapse_mse": d.collapse_mse,
     }
+
+
+FIGURES = {
+    "fig1_2105_convergence": (fig1, "figs123_L500.nc"),
+    "fig2_2105_benchmark": (fig2, "figs123_L500.nc"),
+    "fig3_2105_spinspin": (fig3, "figs123_L500.nc"),
+    "fig4_2105_k1_collapse": (fig4, "fig4_L60_W20_R10.nc", "fig5_L40_R8.nc"),
+    "fig5_2105_entropy": (fig5, "fig5_L40_R8.nc"),
+    "fig6_2105_2ck_ku": (fig6, "figs67_2L32_R14.nc"),
+    "fig7_2105_2ck_xi": (fig7, "figs67_2L32_R14.nc"),
+}

@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import gzip
 import io
+import json
 import os
 import platform
 import tempfile
@@ -109,7 +110,8 @@ def write_rows(
         Data frames are written without the index, with empty fields for
         missing values.
     columns : sequence of str, optional
-        Header and column order. Defaults to the keys of the first mapping row.
+        Header and column order. Defaults to the keys of all mapping rows in
+        the order of their first appearance, for which the rows are collected.
     extras : {"raise", "ignore"}, optional
         Whether a mapping key outside ``columns`` raises ``ValueError`` or is
         dropped.
@@ -135,15 +137,16 @@ def write_rows(
         return path
     if float_format is not None:
         raise TypeError("float_format requires a data frame.")
+    if columns is None:
+        rows = list(rows)
+        if not rows:
+            return None
+        if not isinstance(rows[0], Mapping):
+            raise ValueError("Sequence rows need explicit columns.")
+        columns = list(dict.fromkeys(name for row in rows for name in row))
     iterator = iter(rows)
     empty = object()
     first = next(iterator, empty)
-    if columns is None:
-        if first is empty:
-            return None
-        if not isinstance(first, Mapping):
-            raise ValueError("Sequence rows need explicit columns.")
-        columns = list(first)
     with _csv_stream(path) as out:
         if isinstance(first, Mapping):
             table = csv.DictWriter(
@@ -296,6 +299,54 @@ def read_arrays(path: str | Path, *, as_dict: bool = False) -> Any:
     if as_dict:
         return {name: variable.values for name, variable in dataset.variables.items()}
     return dataset
+
+
+def write_data(path: str | Path, content: Any) -> Path | None:
+    r"""Write a data file in the format of its suffix.
+
+    Parameters
+    ----------
+    path : str or Path
+        A `.csv` table takes a data frame or rows (:func:`write_rows`), a `.nc` file an `xarray.Dataset`
+        (:func:`write_arrays`), and a `.json` file nested dictionaries and lists, whose arrays become lists.
+    content : Any
+        What to write.
+
+    Returns
+    -------
+    Path or None
+        The written path, or `None` for a table without rows, which is not written.
+    """
+    path = Path(path)
+    match path.suffix:
+        case ".csv":
+            return write_rows(path, content)
+        case ".nc":
+            return write_arrays(path, content)
+        case ".json":
+            text = json.dumps(content, indent=2, ensure_ascii=False, default=lambda value: value.tolist())
+            with _atomic_open(path) as handle:
+                handle.write(f"{text}\n".encode())
+            return path
+    raise ValueError(f"Expected the suffix .csv, .nc or .json, got {path.name!r}.")
+
+
+def read_data(path: str | Path, *, as_dict: bool = False) -> Any:
+    r"""Read a file of :func:`write_data`: a table as a `pandas.DataFrame`, arrays as an `xarray.Dataset`.
+
+    With `as_dict` the arrays are those of NumPy in a dictionary, as in :func:`read_arrays`.
+    """
+    path = Path(path)
+    match path.suffix:
+        case ".csv":
+            import pandas as pd
+
+            return pd.read_csv(path)
+        case ".nc":
+            return read_arrays(path, as_dict=as_dict)
+        case ".json":
+            return json.loads(path.read_text(encoding="utf-8"))
+    raise ValueError(f"Expected the suffix .csv, .nc or .json, got {path.name!r}.")
 
 
 def parse_floats(raw: Iterable[str] | None, default: Iterable[float]) -> list[float]:

@@ -12,10 +12,10 @@ Run from the repository root::
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2503_24330_variational.py --stage collect
 """
 
-from functools import partial
+from collections.abc import Iterator
+from functools import cache, partial
 from pathlib import Path
-from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -23,7 +23,7 @@ import numpy as np
 import xarray as xr
 
 from gaussianx.dynamics import record_steps
-from gaussianx.experiment import Config, Run, replace, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, replace, run_cli
 from gaussianx.minimizers import lbfgs, over_starts
 from gaussianx.models import gaussian_cooling as gc
 
@@ -36,8 +36,8 @@ ENVIRONMENT_GAP = 1e-5  # Delta_E / Delta of Figs. 21 and 22
 NOISE_FACTOR = 4.0
 # lambda_0, mu_0, Delta and t that give the curves of Fig. 13 (fitted, residual 1e-4); the paper does not state them.
 PUBLISHED_13 = (1.0, 0.0, 0.9908, 3.27)
-# Where a mode is neither cooled nor heated, its energy at weak coupling is 0/0 and can take any value. `collect`
-# skips minima in which the two rates of some mode of nonzero energy add up to less than this multiple of g^2 per cycle.
+# Where a mode is neither cooled nor heated, its energy at weak coupling is 0/0 and can take any value. `minima`
+# skips those in which the two rates of some mode of nonzero energy add up to less than this multiple of g^2 per cycle.
 SLOWEST = 1e-3
 # Table I, (nn, phase): Delta, t, lambda_j, mu_j for j in increasing order.
 TABLE = {
@@ -67,20 +67,50 @@ class Optimum(Config):
         where = f"theta{self.theta:.3f}" if self.phase == 0 else f"phase{self.phase}"
         return f"{self.protocol}-nn{self.nn:g}-{where}-k{self.kappa:g}-e{self.environment:g}-{self.start}"
 
+    @property
+    def angles(self) -> np.ndarray:
+        """`theta`, or the angles of the phase."""
+        return np.array([self.theta]) if self.phase == 0 else QUARTER * (self.phase - 1 + np.linspace(0, 1, ANGLES))
+
+    def compute(self, run: Run):
+        # The loss reads the angles from `thetas`. Without `theta` in the static argument, all angles share one program.
+        result = minimize(replace(self, theta=0.0), jnp.asarray(starting_points(self)), self.angles)
+        values = np.asarray(jax.vmap(lambda x: curve(x, self, self.angles).mean())(result.value))
+        order = np.argsort(np.where(np.isfinite(values), values, np.inf))
+        x = np.asarray(result.value)[order]
+        return {"e": float(values[order[0]])}, {
+            "x": x, "value": values[order], "converged": np.asarray(result.converged)[order], "theta": self.angles,
+            "e": np.asarray(curve(x[0], self, self.angles)),
+        }
+
 
 def grid() -> dict[str, list[Optimum]]:
-    third, levels = float(np.pi / 3), (0.01, 0.04, 0.10)
-    specific = [float(x) for x in np.linspace(0, np.pi / 2, 41)]
-    averaged = (0.0, 0.5, 1.0, 1.5, 2.0)
-    out = {"13": [Optimum(protocol="cooling", nn=0, theta=third, N=200)],
-           "18": [Optimum(protocol="cooling", nn=0, theta=third, N=200, kappa=NOISE_FACTOR * k) for k in (0.01, 0.03, 0.1, 0.3)],
-           "table": [Optimum(protocol="cooling", nn=nn, phase=p, start="table", starts=1) for nn, p in TABLE]}
-    for specific_figure, averaged_figure, contour, noisy, protocol in (("14", "16", "19", "22", "cooling"), ("15", "17", "20", "21", "dsp")):
-        out[specific_figure] = [Optimum(protocol=protocol, nn=nn, theta=x) for nn in (0, 1, 2) for x in specific]
-        out[averaged_figure] = [Optimum(protocol=protocol, nn=nn, phase=p) for nn in averaged for p in (1, 2)]
-        out[contour] = [Optimum(protocol=protocol, nn=2, theta=1.0)]
-        out[noisy] = [Optimum(protocol=protocol, nn=1, phase=p, environment=e) for e in levels for p in (1, 2)]
-    return out
+    """Optimizations of each figure and of Table I."""
+    cooling, dsp = (partial(Optimum, protocol=protocol) for protocol in ("cooling", "dsp"))
+    chain = partial(cooling, nn=0, theta=float(np.pi / 3), N=200)
+
+    def at_single_angles(protocol):
+        return [protocol(nn=nn, theta=float(x)) for nn in (0, 1, 2) for x in np.linspace(0, np.pi / 2, 41)]
+
+    def averaged(protocol):
+        return [protocol(nn=nn, phase=phase) for nn in (0.0, 0.5, 1.0, 1.5, 2.0) for phase in (1, 2)]
+
+    def with_environment(protocol):
+        return [protocol(nn=1, phase=phase, environment=x) for x in (0.01, 0.04, 0.10) for phase in (1, 2)]
+
+    return {
+        "13": [chain()],
+        "14": at_single_angles(cooling),
+        "15": at_single_angles(dsp),
+        "16": averaged(cooling),
+        "17": averaged(dsp),
+        "table": [cooling(nn=nn, phase=phase, start="table", starts=1) for nn, phase in TABLE],
+        "18": [chain(kappa=NOISE_FACTOR * x) for x in (0.01, 0.03, 0.1, 0.3)],
+        "19": [cooling(nn=2, theta=1.0)],
+        "20": [dsp(nn=2, theta=1.0)],
+        "21": with_environment(dsp),
+        "22": with_environment(cooling),
+    }
 
 
 def split(x):
@@ -118,13 +148,9 @@ def system_factor(c: Optimum) -> float:
     return 1.0 if c.protocol == "cooling" else 0.0
 
 
-def angles(c: Optimum):
-    return np.array([c.theta]) if c.phase == 0 else QUARTER * (c.phase - 1 + np.linspace(0, 1, ANGLES))
-
-
-def curve(x, c: Optimum, thetas, N=None):
+def curve(x, c: Optimum, thetas):
     noise = {"kappa": c.kappa, "environment": (c.environment, ENVIRONMENT_GAP, 1.0) if c.environment else None}
-    return jax.vmap(lambda th: energy(x, th, N or c.N, system_factor(c), **noise))(jnp.asarray(thetas))
+    return jax.vmap(lambda th: energy(x, th, c.N, system_factor(c), **noise))(jnp.asarray(thetas))
 
 
 def random_starts(rng, starts, couplings, longest=8.0):
@@ -152,20 +178,6 @@ def minimize(c: Optimum, starts, thetas):
     return over_starts(lambda x: lbfgs(loss, x, gtol=1e-8, max_steps=400), starts)
 
 
-def compute(c: Optimum, _run: Run):
-    start = perf_counter()
-    with jax.enable_x64():
-        thetas = angles(c)
-        # The loss reads the angles from `thetas`. Without `theta` in the static argument, all angles share one program.
-        result = minimize(replace(c, theta=0.0), jnp.asarray(starting_points(c)), thetas)
-        values = np.asarray(jax.vmap(lambda x: curve(x, c, thetas).mean())(result.value))
-        order = np.argsort(np.where(np.isfinite(values), values, np.inf))
-        x = np.asarray(result.value)[order]
-        arrays = {"x": x, "value": values[order], "converged": np.asarray(result.converged)[order], "theta": thetas,
-                  "e": np.asarray(curve(x[0], c, thetas))}
-    return {"seconds": perf_counter() - start, "e": float(values[order[0]])}, arrays
-
-
 @partial(jax.jit, static_argnums=1)
 def slowest_rates(xs, c: Optimum, thetas):
     r"""Smallest $(\gamma^c_k + \gamma^h_k)/g^2$ of all modes of nonzero energy and all angles, for every row of `xs`."""
@@ -179,107 +191,151 @@ def slowest_rates(xs, c: Optimum, thetas):
     return jax.vmap(lambda x: jax.vmap(lambda th: rates(x, th))(thetas).min())(xs)
 
 
-def collect(root: Path) -> None:
-    curves, optima, arrays = [], [], {}
-    configs = grid()
+@cache
+def minima(run: Run) -> tuple[jax.Array, np.ndarray, np.ndarray]:
+    """Parameters, energies and convergence flags of the minima that `SLOWEST` accepts, from the lowest on."""
+    c, a = run.config, run.load_arrays()
+    rates = slowest_rates(jnp.asarray(a["x"]), replace(c, theta=0.0), jnp.asarray(c.angles))
+    accepted = np.asarray(rates) > SLOWEST
+    return jnp.asarray(a["x"][accepted]), a["value"][accepted], a["converged"][accepted]
 
-    def load(c):
-        """Parameters of the lowest minimum, and the energies and convergence flags of all accepted starts."""
-        a = Run.of(c, root).load_arrays()
-        accepted = np.asarray(slowest_rates(jnp.asarray(a["x"]), replace(c, theta=0.0), jnp.asarray(angles(c)))) > SLOWEST
-        return jnp.asarray(a["x"][accepted][0]), a["value"][accepted], a["converged"][accepted]
 
-    def add(figure, name, x, y):
-        curves.extend({"figure": figure, "curve": name, "x": f"{a:.8g}", "y": f"{b:.6g}"} for a, b in zip(np.asarray(x), np.asarray(y)))
+def optima(figures: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """The lowest minimum of every optimization."""
+    for figure, runs in figures.items():
+        for run in runs:
+            c, (x, values, converged) = run.config, minima(run)
+            rungs, Delta, t = (np.asarray(v) for v in split(x[0]))
+            # The overall sign of the couplings, and that of Delta with the couplings to the pairs, are free. The
+            # largest lambda is made positive.
+            rungs = rungs * np.sign(rungs[0, np.abs(rungs[0]).argmax()])
+            yield {
+                "figure": figure, "protocol": c.protocol, "nn": c.nn, "phase": c.phase,
+                "theta": f"{c.theta:.6g}" if c.phase == 0 else "",
+                "kappa_over_g2": f"{c.kappa:g}", "environment_over_g": c.environment, "start": c.start,
+                "e": f"{values[0]:.6g}",
+                "starts_at_minimum": int((values < values[0] * 1.001 + 1e-13).sum()), "starts": c.starts,
+                "converged": bool(converged[0]), "Delta": f"{Delta:.12g}", "t": f"{t:.12g}",
+                "lambda": " ".join(f"{v:.12g}" for v in rungs[0]), "mu": " ".join(f"{v:.12g}" for v in rungs[1]),
+            }
 
-    def add_phase(figure, name, x, c, N=None):
-        add(figure, f"{name}:phase{c.phase}", angles(c) / np.pi, curve(x, c, angles(c), N))
 
-    def optimum(figure, c):
-        x, values, converged = load(c)
-        rungs, Delta, t = (np.asarray(v) for v in split(x))
-        # Overall signs of the couplings and of Delta with the couplings to the pairs are free; lambda is made positive.
-        rungs = rungs * np.sign(rungs[0, np.abs(rungs[0]).argmax()])
-        row = {"figure": figure, "protocol": c.protocol, "nn": c.nn, "phase": c.phase, "theta": f"{c.theta:.6g}" if c.phase == 0 else "",
-               "kappa_over_g2": f"{c.kappa:g}", "environment_over_g": c.environment, "start": c.start, "e": f"{values[0]:.6g}",
-               "starts_at_minimum": int((values < values[0] * 1.001 + 1e-13).sum()), "starts": c.starts if c.start == "random" else 1,
-               "converged": bool(converged[0]), "Delta": f"{Delta:.12g}", "t": f"{t:.12g}",
-               "lambda": " ".join(f"{v:.12g}" for v in rungs[0]), "mu": " ".join(f"{v:.12g}" for v in rungs[1])}
-        optima.append(row)
-        return x, values[0]
+# The functions of the figures yield the figure, the name, the abscissae and the ordinates of every curve.
+type Curve = tuple[str, str, Any, Any]
 
-    with jax.enable_x64():
-        # Fig. 2: product states, the best that DSP with local couplings can reach.
-        theta = np.linspace(0, np.pi / 2, 101)
-        fine = np.linspace(0, np.pi, 4001)
-        density = -np.trapezoid(np.sqrt(np.maximum(1 + np.sin(2 * theta)[:, None] * np.cos(fine), 0)), fine, axis=1) / (2 * np.pi)
-        add("2", "DSP", theta / np.pi, -np.sin(theta) / 2)
-        add("2", "GS", theta / np.pi, density)
-        add("2-inset", "DSP", theta / np.pi, 1 + np.sin(theta) / 2 / density)
 
-        # Fig. 13: g = 0.1, exact in g.
-        (c,) = configs["13"]
-        x, _ = optimum("13", c)
-        q = jnp.asarray(gc.half_momenta(c.N)[0])
-        add("13a", "initial", range(len(q)), gc.energy(c.theta, q, gc.highest_state(c.theta, q)))
-        for figure, x in (("13-optimum", x), ("13", jnp.asarray(PUBLISHED_13))):
-            channel, Gamma = exact_channel(x, c.theta, c.N, 0.1), gc.highest_state(c.theta, q)
-            cycles = np.array([5, 10, 40])
-            energies = record_steps(lambda Gamma, _: channel(Gamma), Gamma, None, partial(gc.energy, c.theta, q),
-                                    counts=np.diff(cycles, prepend=0))[1]
-            for n, e in zip(cycles, energies[1:]):  # the first sample is the initial state
-                add(f"{figure}a", f"n{n}", range(len(q)), e)
-            add(f"{figure}b", "steady", range(len(q)), gc.relative_energy(c.theta, q, channel.steady_state()))
+def product_states() -> Iterator[Curve]:
+    """Fig. 2: product states, the best that DSP with local couplings can reach, and the ground state."""
+    theta, k = np.linspace(0, np.pi / 2, 101), np.linspace(0, np.pi, 4001)
+    epsilon = np.sqrt(np.maximum(1 + np.sin(2 * theta)[:, None] * np.cos(k), 0))
+    ground, product = -np.trapezoid(epsilon, k, axis=1) / (2 * np.pi), -np.sin(theta) / 2
+    yield "2", "DSP", theta / np.pi, product
+    yield "2", "GS", theta / np.pi, ground
+    yield "2-inset", "DSP", theta / np.pi, 1 - product / ground
 
-        for figure in ("14", "15"):
-            for nn in (0, 1, 2):
-                group = [c for c in configs[figure] if c.nn == nn]
-                found = [optimum(figure, c)[1] for c in group]
-                add(figure, f"nn{nn}", [c.theta / np.pi for c in group], found)
-        for figure in ("16", "17", "table"):
-            for c in configs[figure]:
-                x, _ = optimum(figure, c)
-                name = "16-table" if figure == "table" else figure
-                add_phase(name, f"nn{c.nn:g}", x, c)
 
-        for c in configs["18"]:
-            x, _ = optimum("18", c)
-            q, count = (jnp.asarray(v) for v in gc.half_momenta(c.N))
-            name = f"k{c.kappa / NOISE_FACTOR:g}"
-            Gamma = exact_channel(x, c.theta, c.N, 0.1, c.kappa).steady_state()
-            add("18", name, range(len(q)), gc.energy(c.theta, q, Gamma))
-            total = gc.chain_energy(c.theta, q, count, gc.relative_energy(c.theta, q, Gamma))
-            add("18-total", name, [c.kappa / NOISE_FACTOR], [float(total)])
+def cycles(run: Run) -> Iterator[Curve]:
+    """Fig. 13: energies of the modes after some cycles and in the steady state, exact for g = 0.1."""
+    c, q = run.config, jnp.asarray(gc.half_momenta(run.config.N)[0])
+    highest, modes, counts = gc.highest_state(c.theta, q), range(len(q)), np.array([5, 10, 40])
+    yield "13a", "initial", modes, gc.energy(c.theta, q, highest)
+    for figure, x in (("13-optimum", minima(run)[0][0]), ("13", jnp.asarray(PUBLISHED_13))):
+        channel = exact_channel(x, c.theta, c.N, 0.1)
+        _, energies = record_steps(
+            lambda Gamma, _: channel(Gamma), highest, None, partial(gc.energy, c.theta, q),
+            counts=np.diff(counts, prepend=0),
+        )
+        for n, e in zip(counts, energies[1:]):  # the first sample is the initial state
+            yield f"{figure}a", f"n{n}", modes, e
+        yield f"{figure}b", "steady", modes, gc.relative_energy(c.theta, q, channel.steady_state())
 
-        gaps, p = np.linspace(0.02, 5.9, 148), np.linspace(-1, 1, 41)
-        for figure in ("19", "20"):
-            (c,) = configs[figure]
-            x, _ = optimum(figure, c)
-            cell = lambda gap, p: energy(x, c.theta, c.N, system_factor(c), environment=(0.04, gap, p))
-            arrays[c.protocol] = (("p", "gap"), np.asarray(jax.vmap(jax.vmap(cell, (0, None)), (None, 0))(jnp.asarray(gaps), jnp.asarray(p))))
 
-        noiseless = {(c.protocol, c.phase): c for f in ("16", "17") for c in configs[f] if c.nn == 1}
-        for figure in ("21", "22"):
-            for c in configs[figure]:
-                add_phase(figure, f"reoptimized:e{c.environment:g}", optimum(figure, c)[0], c)
-                add_phase(figure, f"noiseless:e{c.environment:g}", load(noiseless[c.protocol, c.phase])[0], c)
+def noisy_modes(run: Run) -> Iterator[Curve]:
+    """Fig. 18: energies of the modes and of the chain in the steady state with noise, exact for g = 0.1."""
+    c, (q, count) = run.config, (jnp.asarray(v) for v in gc.half_momenta(run.config.N))
+    kappa = c.kappa / NOISE_FACTOR
+    Gamma = exact_channel(minima(run)[0][0], c.theta, c.N, 0.1, c.kappa).steady_state()
+    total = gc.chain_energy(c.theta, q, count, gc.relative_energy(c.theta, q, Gamma))
+    yield "18", f"k{kappa:g}", range(len(q)), gc.energy(c.theta, q, Gamma)
+    yield "18-total", f"k{kappa:g}", [kappa], [total]
+
+
+def over_phase(figure: str, name: str, run: Run, **changes) -> Curve:
+    """Energy of the lowest minimum of `run` at all angles of its phase, also for a changed noise or size."""
+    c = replace(run.config, **changes)
+    return figure, f"{name}:phase{c.phase}", c.angles / np.pi, curve(minima(run)[0][0], c, c.angles)
+
+
+def all_curves(runs: dict[str, list[Run]]) -> Iterator[Curve]:
+    """The curves of `variational.csv`, in its order."""
+    yield from product_states()
+    yield from cycles(*runs["13"])
+    for figure in ("14", "15"):
+        for nn in (0, 1, 2):
+            group = [run for run in runs[figure] if run.config.nn == nn]
+            theta = [run.config.theta / np.pi for run in group]
+            yield figure, f"nn{nn}", theta, [minima(run)[1][0] for run in group]
+    for figure, name in (("16", "16"), ("17", "17"), ("table", "16-table")):
+        for run in runs[figure]:
+            yield over_phase(name, f"nn{run.config.nn:g}", run)
+    for run in runs["18"]:
+        yield from noisy_modes(run)
+
+    noiseless = {(run.config.protocol, run.config.phase): run for run in runs["16"] + runs["17"] if run.config.nn == 1}
+    for figure in ("21", "22"):
+        for run in runs[figure]:
+            c, e = run.config, run.config.environment
+            yield over_phase(figure, f"reoptimized:e{e:g}", run)
+            yield over_phase(figure, f"noiseless:e{e:g}", noiseless[c.protocol, c.phase], environment=e)
+    for phase in (1, 2):
         # In DSP every mode energy lies between those with the bath alone and with the environment alone.
-        for phase in (1, 2):
-            c = noiseless["dsp", phase]
-            add_phase("21", "environment-only", load(c)[0], replace(c, environment=1e8))
-
-        for phase in (1, 2):
+        yield over_phase("21", "environment-only", noiseless["dsp", phase], environment=1e8)
+    for phase in (1, 2):
+        for N in (20, 200, 2000):
             # The caption states nn = 2, but the published curve for N = 20 is that of nn = 1 in Fig. 16.
-            c = noiseless["cooling", phase]
-            x = load(c)[0]
-            for N in (20, 200, 2000):
-                add_phase("23", f"N{N}", x, c, N)
-    write_rows(DATA / "variational.csv", curves)
-    write_rows(DATA / "optima.csv", optima)
-    write_arrays(DATA / "environment.nc", xr.Dataset(arrays, {"gap": ("gap", gaps, {"units": "Delta"}), "p": ("p", p)},
-                                                     {"content": "relative energy e at theta = 1.0, N = 20, nn = 2, kappa'/g = 0.04"}))
-    print(f"{len(curves)} points, {len(optima)} optima")
+            yield over_phase("23", f"N{N}", noiseless["cooling", phase], N=N)
+
+
+def curves(runs: dict[str, list[Run]]) -> Iterator[dict[str, str]]:
+    for figure, name, xs, ys in all_curves(runs):
+        for x, y in zip(np.asarray(xs), np.asarray(ys)):
+            yield {"figure": figure, "curve": name, "x": f"{x:.8g}", "y": f"{y:.6g}"}
+
+
+def environment(runs: dict[str, list[Run]]) -> xr.Dataset:
+    """Figs. 19 and 20: energy against the gap and the polarization of the environment."""
+    gaps, p = np.linspace(0.02, 5.9, 148), np.linspace(-1, 1, 41)
+
+    def contour(run):
+        c, x = run.config, minima(run)[0][0]
+
+        def point(gap, p):
+            return energy(x, c.theta, c.N, system_factor(c), environment=(0.04, gap, p))
+
+        values = jax.vmap(jax.vmap(point, (0, None)), (None, 0))(jnp.asarray(gaps), jnp.asarray(p))
+        return ("p", "gap"), np.asarray(values)
+
+    return xr.Dataset(
+        {run.config.protocol: contour(run) for run in runs["19"] + runs["20"]},
+        {"gap": ("gap", gaps, {"units": "Delta"}), "p": ("p", p)},
+        {"content": "relative energy e at theta = 1.0, N = 20, nn = 2, kappa'/g = 0.04"},
+    )
+
+
+def files() -> dict[str, tuple]:
+    """For every file of `data/2503_24330/` its runs and the function that evaluates them."""
+    configs = grid()
+    contours = {figure: configs[figure] for figure in ("19", "20")}
+    return {
+        "variational.csv": ({figure: configs[figure] for figure in configs if figure not in contours}, curves),
+        "optima.csv": (configs, optima),
+        "environment.nc": (contours, environment),
+    }
+
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    sweep_cli(grid(), compute, collect, "runs/variational_cooling")
+    run_cli(SweepOptions, main)

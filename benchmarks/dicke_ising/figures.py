@@ -1,33 +1,26 @@
-r"""Draw Figs. 2 to 8 of arXiv:2607.17934v1 from the tables in `data/`, which `reproduce_2607_17934.py` writes.
+r"""Figs. 2 to 8 of arXiv:2607.17934v1 from the tables in `data/`, drawn by `reproduce_2607_17934.py`.
 
-Run from the repository root::
-
-    python benchmarks/dicke_ising/figures.py
-
-Every figure becomes a PDF next to this script and a WebP image for the website. As in the paper, the markers grow with
-the number of spins. Circles are the variational method (NGS) and squares the reference, except in Fig. 3.
+As in the paper, the markers grow with the number of spins. Circles are the variational method (NGS) and squares the
+reference, except in Fig. 3. `FIGURES` holds the function and the tables for each figure.
 """
 
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any
 
-import jax
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
 import numpy as np
-from reproduce_2607_17934 import DATA, FIG5_G, SIZES, product_state
+from scipy.interpolate import CubicSpline
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays
 from gaussianx.models import dicke_ising as di
 
-HERE = Path(__file__).resolve().parent
-ASSETS = HERE.parents[1] / "docs/assets/benchmarks/mendonca_2026_dicke_ising"
+SIZES = (10, 20, 30, 40, 60, 80, 100)  # numbers of spins
+FIG5_G = (0.7, 0.8, 0.9)
 
 MARKER_SIZES = np.linspace(3.0, 8.2, len(SIZES))
 GRAYS = [str(x) for x in np.linspace(0.72, 0.08, len(SIZES))]
@@ -37,6 +30,17 @@ ERROR = r"$|E_0 - E_0^{\mathrm{ref}}| / N$"
 ALL_SIZES = r"($N = 10\text{–}100$)"
 BOX = dict(frameon=True, framealpha=0.92)
 Tables = dict[str, np.ndarray]
+
+
+def product_state(h: np.ndarray, e: np.ndarray, order: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Photons per spin and order parameter against `g` in the best product state of spins and photons.
+
+    `e` and `order` are the energy per spin and the order parameter of the ring in the transverse fields `h`. The energy
+    is even in the field, so its spline runs over the square of the field.
+    """
+    fine = np.linspace(h[0], h[-1], 1601)
+    best, _, _, photons = di.gaussian_effective_energy_curve(fine, CubicSpline(h**2, e)(fine**2), g)
+    return np.asarray(photons), np.interp(fine, h, order)[np.asarray(best)]
 
 
 def compare(
@@ -318,24 +322,12 @@ def fig8(d: Tables) -> plt.Figure:
     return fig
 
 
-@plotting.style()
-def main():
-    names = ("fig2_dicke", "fig3a_phase_diagram", "cuts_multi_N", "fig5_conv_runtime", "fig6_truncation")
-    dicke, phases, scans, cost, truncation = (read_arrays(DATA / f"{name}.nc", as_dict=True) for name in names)
-    with jax.enable_x64():
-        figures = {
-            2: fig2(dicke),
-            3: fig3(phases, scans),
-            4: fig4(scans),
-            5: fig5(scans, cost),
-            6: fig6(truncation),
-            7: fig7(scans),
-            8: fig8(scans),
-        }
-    for number, fig in figures.items():
-        name = f"repro_2607_fig{number}"
-        plotting.savefig(fig, HERE / f"{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
-
-
-if __name__ == "__main__":
-    main()
+FIGURES = {
+    2: (fig2, "fig2_dicke.nc"),
+    3: (fig3, "fig3a_phase_diagram.nc", "cuts_multi_N.nc"),
+    4: (fig4, "cuts_multi_N.nc"),
+    5: (fig5, "cuts_multi_N.nc", "fig5_conv_runtime.nc"),
+    6: (fig6, "fig6_truncation.nc"),
+    7: (fig7, "cuts_multi_N.nc"),
+    8: (fig8, "cuts_multi_N.nc"),
+}

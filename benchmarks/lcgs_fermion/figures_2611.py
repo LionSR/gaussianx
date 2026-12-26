@@ -3,8 +3,10 @@ r"""Figures 1–14 of `arXiv:2611.19313` in the layout of the paper, drawn from 
 The functions take the arrays of these files as dictionaries: `exact` from `ed_4x4_V1.nc`, `minvar` from
 `minvar_figs1_2.nc`, `krylov` from `krylov_figs3_4_8_9_10.nc`, `thermal` from `canonical_figs5_6_7_11_12_13_14.nc`,
 `crossings` from `crossings.json`, and `published` with the rows of `published_tc.csv`. They return the figure.
+`FIGURES` holds the function and the files for each of them.
 """
 
+from functools import partial
 from itertools import pairwise
 
 import matplotlib.pyplot as plt
@@ -145,15 +147,21 @@ def mean_field_transition(crossings) -> tuple[float, str]:
     return T, rf"mean field ($L=16,18$): $T_c/J={T:.3f}$"
 
 
-def sampled_transition(crossings, published) -> tuple[float, str]:
+def printed(published, V, method, observable) -> list[float]:
+    """Transition temperatures in the paper."""
+    rows = published[published.V_over_J == int(V.removeprefix("V"))]
+    return rows.Tc_over_J[(rows.method == method) & (rows.observable == observable)].tolist()
+
+
+def sampled_transition(V, crossings, published) -> tuple[float, str]:
     r"""Our critical temperature if the chains are in equilibrium and both quantities agree, else that of the paper."""
-    ours = crossings["sampling"]
+    ours = crossings[V]["sampling"]
     first, second = ours["scaled_M2"], ours["U4"]
     if ours["converged"] and first and second:
         if abs(first["Tc"] - second["Tc"]) < 2 * np.hypot(first["err"], second["err"]):
             T = (first["Tc"] + second["Tc"]) / 2
             return T, rf"ours ($L={ours['L'][0]},{ours['L'][1]}$): $T_c/J={T:.3f}$"
-    (T,) = published["sampling", "combined"]
+    (T,) = printed(published, V, "sampling", "combined")
     return T, rf"paper: $T_c/J \approx {T:.2f}$"
 
 
@@ -170,9 +178,9 @@ def order_parameter(V, thermal, crossings, published):
         style = {"fmt": "-o", "ms": 3.2, "lw": 1.2, "capsize": 2, "color": THERMAL_SIDES[L]}
         ax_b.errorbar(thermal[f"T_mc_wide_{V}"], curve, yerr=error, **style)
     T_mean_field, _ = mean_field_transition(crossings[V])
-    T_sampled, label = sampled_transition(crossings[V], published[V])
+    T_sampled, label = sampled_transition(V, crossings, published)
     for ax, T in ((ax_a, T_mean_field), (ax_b, T_sampled)):
-        for reference in published[V]["qmc", "reference"]:
+        for reference in printed(published, V, "qmc", "reference"):
             ax.axvline(reference, ls="--", color="0.2", lw=1.0)
         ax.axvline(T, ls=":", color="k", lw=1.2)
         ax.set(xlabel=r"$T/J$", xlim=xlim, ylim=ylim)
@@ -193,7 +201,7 @@ def collapse(V, method, thermal, crossings, published):
     mean-field theory ($\beta = \nu = 1/2$).
     """
     sampled, T = method == "mc", thermal[f"T_{method}_crit_{V}"]
-    T_c, label = sampled_transition(crossings[V], published[V]) if sampled else mean_field_transition(crossings[V])
+    T_c, label = sampled_transition(V, crossings, published) if sampled else mean_field_transition(crossings[V])
     sides, power, inverse_nu = (thermal["L_mc_list"], 0.25, 1) if sampled else (range(8, 20, 2), 2.0, 2)
     size = {"ms": 3, "capsize": 2} if sampled else {"ms": 2.5}
     fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(9.8, 3.8), layout="tight")
@@ -282,3 +290,24 @@ def fig10(krylov):
     for ax, letter in zip(axes.flat, "abcd"):
         tag(ax, letter, -0.15)
     return fig
+
+
+EXACT, MINVAR, KRYLOV = "ed_4x4_V1.nc", "minvar_figs1_2.nc", "krylov_figs3_4_8_9_10.nc"
+THERMAL = "canonical_figs5_6_7_11_12_13_14.nc"
+TRANSITIONS = "crossings.json", "published_tc.csv"
+FIGURES = {
+    "1_minvar": (fig1, MINVAR, EXACT),
+    "2_obs_entropy": (fig2, MINVAR, EXACT),
+    "3_ldos": (fig3, KRYLOV, EXACT),
+    "4_krylov": (fig4, KRYLOV, EXACT),
+    "5_igasampling_v1": (partial(order_parameter, "V1"), THERMAL, *TRANSITIONS),
+    "6_collapse_v1": (partial(collapse, "V1", "mc"), THERMAL, *TRANSITIONS),
+    "7_methods_ed": (fig7, THERMAL),
+    "8_shorttime": (fig8, KRYLOV),
+    "9_l4_vardim": (fig9, KRYLOV),
+    "10_l6l8_vardim": (fig10, KRYLOV),
+    "11_mf_collapse_v1": (partial(collapse, "V1", "mf"), THERMAL, *TRANSITIONS),
+    "12_igasampling_v2": (partial(order_parameter, "V2"), THERMAL, *TRANSITIONS),
+    "13_mf_collapse_v2": (partial(collapse, "V2", "mf"), THERMAL, *TRANSITIONS),
+    "14_collapse_v2": (partial(collapse, "V2", "mc"), THERMAL, *TRANSITIONS),
+}

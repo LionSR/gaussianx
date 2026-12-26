@@ -22,23 +22,21 @@ there, `--cluster --stage collect` writes `published_basis.csv`. Every determina
 repeated command continues an interrupted calculation.
 """
 
-import json
-from argparse import ArgumentParser
+from collections.abc import Iterator
 from copy import replace
 from functools import partial
+from itertools import chain
 from pathlib import Path
-from time import perf_counter
 from typing import Any, Literal
 
-import figures_1408
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import xarray as xr
+from figures_1408 import FIGURES, tables
 
 from gaussianx import plotting
-from gaussianx.experiment import Config, Run, cache_or_run, finished, read_arrays, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, cache_or_run, make_files, read_data, run_cli
 from gaussianx.minimizers import solve_generalized_eigen
 from gaussianx.models.hubbard_fed import (
     FEDResult,
@@ -49,7 +47,7 @@ from gaussianx.models.hubbard_fed import (
 )
 
 HERE = Path(__file__).resolve().parent
-DATA, RUNS = HERE / "data_1408", HERE / "runs"
+DATA = HERE / "data_1408"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "rodriguez_guzman_2014_fed"
 
 # Energies as printed, per site in Table I and total in Table II. The number of digits gives the rounding.
@@ -80,6 +78,11 @@ class Basis(Config, kw_only=True):
     @property
     def spec(self) -> HubbardFEDSpec:
         return HubbardFEDSpec(self.Lx, self.Ly, self.n_electrons, U=self.U)
+
+    @property
+    def columns(self) -> dict[str, Any]:
+        """First columns of the tables of printed energies."""
+        return {"ansatz": self.ansatz, "U": self.U, "Ne": self.n_electrons, "irrep": self.irrep}
 
     def grow(self, fixed=(), on_step=None) -> FEDResult:
         """Add determinants to the `fixed` ones. If these are all, only the coefficients are computed again."""
@@ -117,10 +120,9 @@ class Basis(Config, kw_only=True):
 
         return {"E": self.grow(done["orbitals"], save).energies[-1]}, None
 
-
-def load(task: Config, root: Path) -> dict[str, np.ndarray]:
-    """Stored results of a calculation, which is done first if they are missing."""
-    return cache_or_run(task, partial(compute, task), root=root).load_arrays()
+    def orbitals(self, root: Path) -> np.ndarray:
+        """The determinants, which are computed first if they are missing."""
+        return cache_or_run(self, self.compute, root=root).load_arrays()["orbitals"]
 
 
 class Replay(Config):
@@ -130,7 +132,7 @@ class Replay(Config):
     max_iter: int
 
     def compute(self, run: Run) -> tuple[dict, dict]:
-        earlier = load(self.basis, run.path.parent)["orbitals"][:-1]
+        earlier = self.basis.orbitals(run.path.parent)[:-1]
         result = replace(self.basis, max_iter=self.max_iter).grow(earlier)
         names = ("energies", "overlap_cut", "iterations", "converged")
         return {}, {name: getattr(result, name)[-1:] for name in names}
@@ -142,15 +144,107 @@ class Correlations(Config):
     basis: Basis
 
     def compute(self, run: Run) -> tuple[dict, dict]:
-        result = self.basis.grow(load(self.basis, run.path.parent)["orbitals"])
+        result = self.basis.grow(self.basis.orbitals(run.path.parent))
         return {}, fed_projected_observables(self.basis.spec, result.state, result.projector)
 
 
-def compute(task: Config, run: Run) -> tuple[dict, dict | None]:
-    start = perf_counter()
-    with jax.enable_x64():
-        metrics, arrays = task.compute(run)
-    return metrics | {"seconds": perf_counter() - start}, arrays
+# --- Tables and data files ---
+
+
+def energy_table(runs: list[Run]) -> list[dict[str, Any]]:
+    """Energies with one and with all determinants."""
+    table = PRINTED[PRINTED.table == "I"]
+    exact = dict(zip(zip(table.U, table.Ne), table.E_ED)) | {(U, 16): energy for U, energy in EXACT.items()}
+    rows = []
+    for run in runs:
+        basis, energies = run.config, run.load_arrays()["energies"] / 16
+        rows.append(
+            {
+                "U": basis.U,
+                "Ne": basis.n_electrons,
+                "irrep": basis.irrep,
+                "E_SR_per_site": energies[0],
+                "E_FED_per_site": energies[-1],
+                "n_det": basis.n_det,
+                "E_ED_per_site": exact[basis.U, basis.n_electrons],
+            }
+        )
+    return rows
+
+
+def correlation_energies(runs: list[Run]) -> xr.Dataset:
+    r"""Energies and $\kappa$ (Eq. 7), the part of the correlation energy that they contain, in %."""
+    out = {}
+    for run in runs:
+        L, spec, energies = run.config.Lx, run.config.spec, run.load_arrays()["energies"]
+        levels = np.linalg.eigvalsh(spec.hopping_matrix())
+        restricted = 2 * levels[: spec.n_electrons // 2].sum() + spec.U * spec.n_electrons**2 / (4 * spec.n_sites)
+        kappa = 100 * (restricted - energies) / (restricted - QUANTUM_MONTE_CARLO[L])
+        out |= {f"E_L{L}": (f"n_det_L{L}", energies), f"kappa_L{L}": (f"n_det_L{L}", kappa), f"e_rhf_L{L}": restricted}
+    return xr.Dataset(out)
+
+
+def correlation_arrays(runs: dict[str, list[Run]]) -> xr.Dataset:
+    """For every `U` the energies `E`, spin and charge densities `sd` and `cd`, and the correlations.
+
+    The densities are those of the first three determinants. The correlations have the names of
+    `fed_projected_observables`.
+    """
+    out = {}
+    for run, correlations in zip(runs["bases"], runs["correlations"]):
+        basis, results = run.config, run.load_arrays()
+        shape = (-1, basis.Lx, basis.Ly)
+        spin, charge = zip(*map(fed_intrinsic_densities, results["orbitals"][:3]))
+        arrays = {
+            "E": ("n_det", results["energies"]),
+            "sd": (("determinant", "x", "y"), np.reshape(spin, shape)),
+            "cd": (("determinant", "x", "y"), np.reshape(charge, shape)),
+            **{name: (("qx", "qy"), values) for name, values in correlations.load_arrays().items()},
+        }
+        out |= {f"{name}_U{basis.U}": array for name, array in arrays.items()}
+    return xr.Dataset(out)
+
+
+def printed_rows(runs: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """Energies after every determinant."""
+    # Table I has energies per site and Table II total energies. The noncollinear rows of Table II are also in Table I,
+    # which comes first.
+    printed = {}
+    for row in PRINTED.itertuples():
+        printed.setdefault((row.ansatz, row.U, row.Ne), (float(row.E), row.E_ED, 1 if row.table == "I" else 16))
+    for run in chain.from_iterable(runs.values()):
+        task, arrays = run.config, run.load_arrays()
+        basis = task.basis if isinstance(task, Replay) else task
+        kind = "replay" if isinstance(task, Replay) else "grow" if task.max_iter == 200 else "check"
+        E, E_ED, size = printed[basis.ansatz, basis.U, basis.n_electrons]
+        steps = zip(*(arrays[key] for key in ("energies", "iterations", "converged", "overlap_cut")))
+        first = basis.n_det - len(arrays["energies"]) + 1
+        for n, (energy, iterations, converged, cut) in enumerate(steps, first):
+            yield (
+                basis.columns
+                | {"run": kind, "seed": basis.seed, "max_iter": task.max_iter, "n_published": basis.n_det, "n": n}
+                | {"E_per_site": energy / 16, "iterations": iterations, "converged": bool(converged)}
+                | {"overlap_cut": cut, "E_published": E / size, "E_ED": E_ED / size}
+            )
+
+
+def smaller_cuts(runs: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """Final energies with smaller cuts of the overlap eigenvalues."""
+    for grown, *_ in runs.values():
+        arrays = grown.load_arrays()
+        H, S = jnp.asarray(arrays["hamiltonian"]), jnp.asarray(arrays["overlap"])
+        yield grown.config.columns | {"n": grown.config.n_det} | {
+            f"E_per_site_cut_{cut:g}": float(solve_generalized_eigen(H, S, rtol=cut)[0]) / 16
+            for cut in (1e-9, 1e-11, 1e-13)
+        }
+
+
+def largest_numbers() -> dict[str, str]:
+    most = PRINTED.groupby("ansatz").n.max()
+    return {"determinants": f"GHF ≤{most.ghf}, UHF ≤{most.uhf}"}
+
+
+# --- Calculations ---
 
 
 def printed_basis(index: int) -> list[Config]:
@@ -166,8 +260,8 @@ def printed_basis(index: int) -> list[Config]:
     return [basis, *other_start, Replay(basis, 1000)]
 
 
-def grid(large: bool) -> dict[str, list[Config]]:
-    """Calculations for every file in `data_1408/`."""
+def files(large: bool) -> dict[str, tuple]:
+    """For every file in `data_1408/` its calculations and the function that evaluates them."""
     small = []
     for row in PRINTED[PRINTED.table == "I"].itertuples():
         n_det = 1 if row.Ne == 4 else (10 if large else 6) if row.Ne == 16 else (12 if large else 4)
@@ -184,154 +278,46 @@ def grid(large: bool) -> dict[str, list[Config]]:
     ]
     options = {"n_electrons": 56, "n_beta": 8, "n_det": 12 if large else 3, "max_iter": 80 if large else 35}
     long = [Basis(Lx=16, Ly=4, U=U, seed=1600 + U, **options) for U in (2, 4, 8, 12)]
-    points = {
-        "table1_4x4": energies,
-        "hubbard_4x4_figs67": [Correlations(basis) for basis in energies if basis.n_electrons == 14],
-        "fig3_kappa_6x6_8x8": squares,
-        "hubbard_16x4_figs4589": [Correlations(basis) for basis in long],
+
+    def with_correlations(bases: list[Basis]) -> dict[str, list[Config]]:
+        return {"bases": bases, "correlations": [Correlations(basis) for basis in bases]}
+
+    out = {
+        "table1_4x4.csv": (energies, energy_table),
+        "hubbard_4x4_figs67.nc": (
+            with_correlations([basis for basis in energies if basis.n_electrons == 14]), correlation_arrays
+        ),
+        "fig3_kappa_6x6_8x8.nc": (squares, correlation_energies),
+        "hubbard_16x4_figs4589.nc": (with_correlations(long), correlation_arrays),
     }
     if large:
-        points["published_basis"] = [task for index in range(22) for task in printed_basis(index)]
-    return points
-
-
-# --- Tables and data files ---
-
-
-def energy_table(bases: list[Basis], root: Path) -> list[dict[str, Any]]:
-    """Energies with one and with all determinants."""
-    table = PRINTED[PRINTED.table == "I"]
-    exact = dict(zip(zip(table.U, table.Ne), table.E_ED)) | {(U, 16): energy for U, energy in EXACT.items()}
-    rows = []
-    for basis in bases:
-        energies = load(basis, root)["energies"] / 16
-        rows.append(
-            {
-                "U": basis.U,
-                "Ne": basis.n_electrons,
-                "irrep": basis.irrep,
-                "E_SR_per_site": energies[0],
-                "E_FED_per_site": energies[-1],
-                "n_det": basis.n_det,
-                "E_ED_per_site": exact[basis.U, basis.n_electrons],
-            }
-        )
-    return rows
-
-
-def correlation_energies(bases: list[Basis], root: Path) -> dict[str, Any]:
-    r"""Energies and $\kappa$ (Eq. 7), the part of the correlation energy that they contain, in %."""
-    out = {}
-    for basis in bases:
-        L, spec, energies = basis.Lx, basis.spec, load(basis, root)["energies"]
-        levels = np.linalg.eigvalsh(spec.hopping_matrix())
-        restricted = 2 * levels[: spec.n_electrons // 2].sum() + spec.U * spec.n_electrons**2 / (4 * spec.n_sites)
-        kappa = 100 * (restricted - energies) / (restricted - QUANTUM_MONTE_CARLO[L])
-        out |= {f"E_L{L}": (f"n_det_L{L}", energies), f"kappa_L{L}": (f"n_det_L{L}", kappa), f"e_rhf_L{L}": restricted}
-    return out
-
-
-def correlation_arrays(tasks: list[Correlations], root: Path) -> dict[str, Any]:
-    """For every `U` the energies `E`, spin and charge densities `sd` and `cd`, and the correlations.
-
-    The densities are those of the first three determinants. The correlations have the names of
-    `fed_projected_observables`.
-    """
-    out = {}
-    for task in tasks:
-        basis = load(task.basis, root)
-        shape = (-1, task.basis.Lx, task.basis.Ly)
-        spin, charge = zip(*map(fed_intrinsic_densities, basis["orbitals"][:3]))
-        arrays = {
-            "E": ("n_det", basis["energies"]),
-            "sd": (("determinant", "x", "y"), np.reshape(spin, shape)),
-            "cd": (("determinant", "x", "y"), np.reshape(charge, shape)),
-            **{name: (("qx", "qy"), values) for name, values in load(task, root).items()},
+        rows = {f"row_{index}": printed_basis(index) for index in range(22)}
+        out |= {
+            "published_basis.csv": (rows, printed_rows),
+            "published_basis_cuts.csv": (rows, smaller_cuts),
+            "published_basis.json": (None, largest_numbers),
         }
-        out |= {f"{name}_U{task.basis.U}": array for name, array in arrays.items()}
     return out
-
-
-def printed_basis_tables(tasks: list[Config], root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Energies after every determinant, and final energies with smaller cuts of the overlap eigenvalues."""
-    # Table I has energies per site and Table II total energies. The noncollinear rows of Table II are also in Table I,
-    # which comes first.
-    printed = {}
-    for row in PRINTED.itertuples():
-        printed.setdefault((row.ansatz, row.U, row.Ne), (float(row.E), row.E_ED, 1 if row.table == "I" else 16))
-    rows, cuts = [], []
-    for task in tasks:
-        basis = task.basis if isinstance(task, Replay) else task
-        name = {"ansatz": basis.ansatz, "U": basis.U, "Ne": basis.n_electrons, "irrep": basis.irrep}
-        E, E_ED, size = printed[basis.ansatz, basis.U, basis.n_electrons]
-        kind = "replay" if isinstance(task, Replay) else "grow" if task.max_iter == 200 else "check"
-        arrays = load(task, root)
-        steps = zip(*(arrays[key] for key in ("energies", "iterations", "converged", "overlap_cut")))
-        first = basis.n_det - len(arrays["energies"]) + 1
-        for n, (energy, iterations, converged, cut) in enumerate(steps, first):
-            rows.append(
-                name
-                | {"run": kind, "seed": basis.seed, "max_iter": task.max_iter, "n_published": basis.n_det, "n": n}
-                | {"E_per_site": energy / 16, "iterations": iterations, "converged": bool(converged)}
-                | {"overlap_cut": cut, "E_published": E / size, "E_ED": E_ED / size}
-            )
-        if kind == "grow":
-            H, S = jnp.asarray(arrays["hamiltonian"]), jnp.asarray(arrays["overlap"])
-            final = {
-                f"E_per_site_cut_{cut:g}": float(solve_generalized_eigen(H, S, rtol=cut)[0]) / 16
-                for cut in (1e-9, 1e-11, 1e-13)
-            }
-            cuts.append(name | {"n": basis.n_det} | final)
-    return rows, cuts
-
-
-def collect(points: dict[str, list[Config]], root: Path) -> None:
-    """Write the files whose calculations are complete."""
-    arrays = {"fig3_kappa_6x6_8x8": correlation_energies}
-    arrays |= dict.fromkeys(("hubbard_4x4_figs67", "hubbard_16x4_figs4589"), correlation_arrays)
-    with jax.enable_x64():
-        for name, tasks in finished(points, root):
-            if name in arrays:
-                write_arrays(DATA / f"{name}.nc", xr.Dataset(arrays[name](tasks, root)))
-            elif name == "table1_4x4":
-                write_rows(DATA / f"{name}.csv", energy_table(tasks, root))
-            else:
-                rows, cuts = printed_basis_tables(tasks, root)
-                write_rows(DATA / f"{name}.csv", rows)
-                write_rows(DATA / f"{name}_cuts.csv", cuts)
-                most = PRINTED.groupby("ansatz").n.max()
-                summary = {"determinants": f"GHF ≤{most.ghf}, UHF ≤{most.uhf}"}
-                text = json.dumps(summary, ensure_ascii=False, indent=1) + "\n"
-                (DATA / f"{name}.json").write_text(text, encoding="utf-8")
 
 
 @plotting.style()
 def plot() -> None:
-    small, squares, long = (
-        read_arrays(DATA / f"{name}.nc", as_dict=True)
-        for name in ("hubbard_4x4_figs67", "fig3_kappa_6x6_8x8", "hubbard_16x4_figs4589")
-    )
-    figures = {
-        "fig2_4x4_err": figures_1408.fig2(pd.read_csv(DATA / "table1_4x4.csv")),
-        "fig3_kappa": figures_1408.fig3(squares),
-        "fig4_stripes_u8": figures_1408.stripes(long, 8),
-        "fig5_stripes_u2": figures_1408.stripes(long, 2),
-        "fig6_nk_4x4": figures_1408.fig6(small),
-        "fig7_sq_4x4": figures_1408.fig7(small),
-        "fig8_16x4_corr": figures_1408.fig8(long),
-        "fig9_16x4_pair": figures_1408.fig9(long),
-        "tables_basis": figures_1408.tables(pd.read_csv(DATA / "published_basis.csv"), PRINTED),
-    }
-    for name, figure in figures.items():
-        pdf = HERE / f"fig_1408_{name.removeprefix('fig')}.pdf"
-        plotting.savefig(figure, pdf, webp=ASSETS / f"repro_1408_{name}.webp", close=True)
+    printed = {"tables_basis": (partial(tables, printed=PRINTED), "published_basis.csv")}
+    for name, (draw, source) in (FIGURES | printed).items():
+        pdf, webp = HERE / f"fig_1408_{name.removeprefix('fig')}.pdf", ASSETS / f"repro_1408_{name}.webp"
+        plotting.savefig(draw(read_data(DATA / source, as_dict=True)), pdf, webp=webp, close=True)
+
+
+class Options(SweepOptions):
+    cluster: bool = False  # up to 20 determinants for the figures, and the bases of the tables
+    basis_row: int | None = None  # compute only this basis of the tables (0 to 21)
+
+
+def main(options: Options) -> None:
+    if options.basis_row is not None:
+        options = replace(options, cluster=True, figures=(f"row_{options.basis_row}",))
+    make_files(files(options.cluster), DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    parser.add_argument("--basis-row", type=int)
-    options, others = parser.parse_known_args()
-    points = grid(options.cluster)
-    selected = points if options.basis_row is None else {"published_basis": printed_basis(options.basis_row)}
-    sweep_cli(selected, compute, partial(collect, points), RUNS, plot=plot, argv=others)
+    run_cli(Options, main)

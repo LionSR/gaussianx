@@ -15,11 +15,8 @@ Run from the repository root::
 """
 
 import copy
-from argparse import ArgumentParser
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
-from pathlib import Path
 from typing import Any
 
 import jax
@@ -27,10 +24,10 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from reproduce_1904_00932 import ASSETS, HERE, Evolution, GroundState, compute, loaded
+from reproduce_1904_00932 import ASSETS, HERE, Evolution, GroundState, Options, plain
 
 from gaussianx import fock, plotting
-from gaussianx.experiment import Config, Run, replace, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, make_files, read_data, replace, run_cli
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.plotting import BLUE, GRAY, INK, RUST, TEAL
 from gaussianx.transformations import AndersonPolaron
@@ -99,9 +96,9 @@ class FixedPolaron(Evolution):
 # --- Table and figure ---
 
 
-def responses(panel: str, method: str, config: GroundState | Evolution, root: Path) -> pd.DataFrame:
+def responses(panel: str, method: str, run: Run) -> pd.DataFrame:
     """One run in the columns of the table. A current or charge is positive for electrons that move to the right."""
-    out = loaded(config, root)
+    out = plain(run.results())
     left, right = np.atleast_2d(out["lead_numbers"]).T
     into_left, into_right = np.atleast_2d(out["currents"]).T
     Q_L, Q_R = left[0] - left, right - right[0]
@@ -115,7 +112,7 @@ def responses(panel: str, method: str, config: GroundState | Evolution, root: Pa
     return pd.DataFrame(table)
 
 
-def files(full: bool) -> dict[str, list[Config]]:
+def grid(full: bool) -> dict[str, list[Config]]:
     """Runs of every part of the table."""
     L, time = (80, 40.0) if full else (24, 20.0)
     ground = GroundState(sites=L, U=0.05, Gamma=0.04, folded=False)
@@ -132,18 +129,17 @@ def files(full: bool) -> dict[str, list[Config]]:
     }
 
 
-def collect(grid: Mapping[str, list[Config]], root: Path) -> None:
-    static, gaussian = grid["frame_compare"]
-    parts = [responses("eq_junction", "moving_ngs", run, root) for run in grid["eq_junction"]]
-    parts += [responses("pulse_g_sweep", "moving_ngs", run, root) for run in grid["pulse_g_sweep"]]
-    parts.append(responses("frame_compare", "static_frame", static, root))
-    parts.append(responses("frame_compare", "pure_gaussian", gaussian, root))
-    for run in grid["ed_val"]:
+def tabulate(runs: Mapping[str, Sequence[Run]]) -> pd.DataFrame:
+    static, gaussian = runs["frame_compare"]
+    parts = [responses(panel, "moving_ngs", run) for panel in ("eq_junction", "pulse_g_sweep") for run in runs[panel]]
+    parts.append(responses("frame_compare", "static_frame", static))
+    parts.append(responses("frame_compare", "pure_gaussian", gaussian))
+    for run in runs["ed_val"]:
         methods = ["ed_exact", "ed_ngs", "ed_gaussian"]
-        energies = [Run.of(run, root).metrics[method] for method in methods]
-        rows = {"panel": "ed_val", "method": methods, "L_lead": 1, "g_over_w": run.g, "energy": energies}
+        energies = [run.metrics[method] for method in methods]
+        rows = {"panel": "ed_val", "method": methods, "L_lead": 1, "g_over_w": run.config.g, "energy": energies}
         parts.append(pd.DataFrame(rows))
-    write_rows(HERE / f"{NAME}.csv", pd.concat(parts))
+    return pd.concat(parts)
 
 
 def draw(table: pd.DataFrame) -> plt.Figure:
@@ -215,13 +211,14 @@ def draw(table: pd.DataFrame) -> plt.Figure:
 
 @plotting.style()
 def plot() -> None:
-    figure = draw(pd.read_csv(HERE / f"{NAME}.csv"))
+    figure = draw(read_data(HERE / f"{NAME}.csv"))
     plotting.savefig(figure, HERE / f"{NAME}.pdf", webp=ASSETS / f"repro_{NAME}.webp", close=True)
 
 
+def main(options: Options) -> None:
+    files = {f"{NAME}.csv": (grid(options.profile == "full"), tabulate)}
+    make_files(files, HERE, options, root=HERE / "runs", plot=plot)
+
+
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--profile", choices=("local", "full"), default="local")
-    options, others = parser.parse_known_args()
-    grid = files(options.profile == "full")
-    sweep_cli(grid, compute, partial(collect, grid), HERE / "runs", plot=plot, argv=others)
+    run_cli(Options, main)

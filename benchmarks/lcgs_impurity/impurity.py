@@ -98,14 +98,13 @@ class Chain(Config):
             state = GaussianSum.from_branches(jnp.ones(number + 1), [*map(state.branch, range(number)), new])
         return state
 
-    def compute(self, root: Path) -> tuple[dict, dict]:
-        """Results of the last stage. The earlier ones are read from `root`, or computed if they are missing."""
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        """Results of the last stage. The earlier ones are computed first if they are missing."""
         stage = self.stages[-1]
         hopping, H = self.hamiltonian()
         if len(self.stages) > 1:
             earlier = self.beginnings[-2]
-            cache_or_run(earlier, partial(compute, earlier), root=root)
-            start = self.grow(load(earlier, root).state)
+            start = self.grow(result(cache_or_run(earlier, earlier.compute, root=run.path.parent)).state)
         elif self.model == "kondo":
             start = lcgs_impurity.two_channel_kondo_seed(hopping, stage.rank, self.seed)
         else:
@@ -113,10 +112,10 @@ class Chain(Config):
         # At 500 sites the variance needs about 0.5 GB for each pair of determinants.
         chunk = 16 if self.sites < 400 else 4
         begin = perf_counter()
-        metrics, arrays = jax.device_get(
+        metrics, arrays = jax.block_until_ready(
             minimize(H, start, stage.steps, self.strategy, chunk, variance=stage.variance, entropy=stage.entropy)
         )
-        return metrics | {"seconds": perf_counter() - begin}, arrays
+        return metrics | {"seconds": perf_counter() - begin}, arrays  # without the earlier stages
 
 
 @partial(jax.jit, static_argnames=("strategy", "chunk", "variance", "entropy"))
@@ -145,21 +144,20 @@ def minimize(H, start: GaussianSum, steps: int, strategy: str, chunk: int, *, va
     return metrics, arrays
 
 
-def compute(task, run: Run):
-    with jax.enable_x64():
-        return task.compute(run.path.parent)
-
-
-def load(chain: Chain, root: Path = RUNS) -> SimpleNamespace:
+def result(run: Run) -> SimpleNamespace:
     r"""Stored results of the last stage: the `state`, its energy `E`, the correlations `C` of the impurity spin, ...
 
     $C(r) = \langle \mathbf{S}_0 \cdot \mathbf{S}_r \rangle$ (Eq. 22) is stored for all sites $r$.
     """
-    run = Run.of(chain, root)
-    arrays = run.load_arrays()
+    chain, arrays = run.config, run.load_arrays()
     coeffs, down, up = (jnp.asarray(arrays.pop(name)) for name in ("coeffs", "down", "up"))
     state = GaussianSum(coeffs, SpinSlater(down=down, up=up))
     return SimpleNamespace(chain=chain, stage=chain.stages[-1], state=state, **run.metrics, **arrays)
+
+
+def results(run: Run) -> list[SimpleNamespace]:
+    """The `result` of every stage of a chain."""
+    return [result(Run.of(part, run.path.parent)) for part in run.config.beginnings]
 
 
 def screening_cloud(C: np.ndarray) -> np.ndarray:

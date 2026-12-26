@@ -22,25 +22,23 @@ every chain. These results are only collected if all chains are in equilibrium. 
 compares the chains with different starts for every point that has been computed.
 """
 
-import json
 import math
 import sys
 import zlib
-from argparse import ArgumentParser
+from collections.abc import Iterable
 from functools import cache, partial
 from pathlib import Path
-from time import perf_counter
 from typing import Any
 
-import figures_2611
 import jax
 import jax.numpy as jnp
 import numpy as np
 import xarray as xr
+from figures_2611 import FIGURES
 
 from gaussianx import fock, plotting, solvers
 from gaussianx.ed import to_quspin_hamiltonian
-from gaussianx.experiment import Config, Run, finished, read_arrays, read_rows, sweep_cli, write_arrays
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli, stacked, write_data
 from gaussianx.gaussian import fermions
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
@@ -67,7 +65,7 @@ from gaussianx.observable.thermal import Trace, level_trace, replicate_trace
 from gaussianx.vqs import SlaterKet
 
 HERE = Path(__file__).resolve().parent
-DATA, RUNS = HERE / "data_2611", HERE / "runs"
+DATA = HERE / "data_2611"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "cruz_2026_beyond_mf"
 
 SMALL = TVLatticeSpec(4, 4)
@@ -142,7 +140,7 @@ def density_of_states(states: np.ndarray, width: float = 0.4) -> np.ndarray:
 class ExactSpectrum(Config):
     r"""Energies, $M_2$ and entropies of the `plaquette` for all eigenstates with $L = 4$."""
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         energies = np.concatenate([levels for _, levels, _ in momentum_sectors()])
         values = [order_and_entropy((embedding @ vectors).T) for embedding, _, vectors in momentum_sectors()]
         order = np.argsort(energies)
@@ -166,7 +164,7 @@ class MinimumVariance(Config):
     noise: int
     max_steps: int = 20_000
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         spec = TVLatticeSpec(self.L, self.L)
         start = cooled_determinant(spec, self.seed, self.tau)
         noise = np.random.default_rng(self.noise).normal(size=start.shape) * 1e-6
@@ -215,7 +213,7 @@ class Krylov(Config, kw_only=True):
         q = (energies - energies[-1]) / (energies[0] - energies[-1])
         return states[np.argmin(np.abs(q - self.q))]
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         spec = TVLatticeSpec(self.L, self.L)
         steps = np.array([round(t / self.dt) for t in self.times])
         start = self.start(spec)
@@ -246,7 +244,7 @@ class MeanField(Config):
     L: int
     temperatures: tuple[float, ...]
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         spec = TVLatticeSpec(self.L, self.L, V=self.V)
         results = [thermal_mf_tv(spec, 1.0 / T).checked() for T in self.temperatures]
         moments = np.array([result.aux["moments"] for result in results])
@@ -270,7 +268,7 @@ class Chains(Config, kw_only=True):
     block: int
     shard: int = 0
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         name = f"2611-V{self.V:g}-L{self.L}-T{self.T:.3f}-s{self.shard}"
         moments, accepted = igasampling_tv(
             TVLatticeSpec(self.L, self.L, V=self.V),
@@ -290,17 +288,10 @@ class Subspaces(Config):
     times: tuple[float, ...]
     samples: int
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         betas = 1.0 / np.array(self.temperatures)
         options = {"t_max_list": self.times, "n_fock_samples": self.samples, "seed": 42}
         return {}, {"M2": rgasampling_tv_exact_or_mcmc(SMALL, betas, **options)}
-
-
-def compute(task: Config, run: Run) -> tuple[dict, dict]:
-    begin = perf_counter()
-    with jax.enable_x64():
-        metrics, arrays = jax.device_get(task.compute())
-    return metrics | {"seconds": perf_counter() - begin}, {name: np.array(array) for name, array in arrays.items()}
 
 
 # --- Parameters of the figures ---
@@ -379,10 +370,6 @@ def trajectories() -> dict[str, list[Krylov]]:
     return groups
 
 
-def sampled_sides(cluster: bool) -> range:
-    return range(4, 20 if cluster else 12, 2)
-
-
 def shards(V: float, L: int, T: float, window: str, cluster: bool) -> list[Chains]:
     """All chains for a point of Figs. 5, 6, 12 or 14."""
     point = {"V": V, "L": L, "T": T}
@@ -394,61 +381,39 @@ def shards(V: float, L: int, T: float, window: str, cluster: bool) -> list[Chain
     return [Chains(**point, chains=chains, steps=20_000, burn=10_000, block=100, shard=k) for k in range(number)]
 
 
-def grid(cluster: bool) -> dict[str, list[Config]]:
-    """Calculations for each file of `data_2611/`."""
-    windows = [(V, window) for V in (1.0, 2.0) for window in ("wide", "crit")]
-    sampling = [
-        shard
-        for V, window in windows
-        for L in sampled_sides(cluster)
-        for T in SAMPLING[V][window]
-        for shard in shards(V, L, T, window, cluster)
-    ]
-    points = {
-        "ed_4x4_V1": [ExactSpectrum()],
-        "minvar_figs1_2": [start for L in (4, 6, 8, 10) for start in minimizations(L)],
-        "krylov_figs3_4_8_9_10": [run for group in trajectories().values() for run in group],
-        "mf_crossing_grid": [MeanField(V, L, MEAN_FIELD[V]["fine"]) for V in (1.0, 2.0) for L in CROSSING_SIDES],
-        "canonical_figs5_6_7_11_12_13_14": [
-            ExactSpectrum(),
-            MeanField(1.0, 4, FIG7_TEMPERATURES),
-            FIG7_SUBSPACES,
-            *FIG7_CHAINS,
-            *[MeanField(V, L, MEAN_FIELD[V][window]) for V, window in windows for L in MEAN_FIELD_SIDES],
-            *sampling,
-        ],
+def sampling(cluster: bool) -> dict[str, dict[str, list[list[Chains]]]]:
+    """Chains for Figs. 5, 6, 12 and 14: for every window and side a list for each temperature."""
+    return {
+        f"{window}_V{V:g}": {
+            f"L{L}": [shards(V, L, T, window, cluster) for T in temperatures]
+            for L in range(4, 20 if cluster else 12, 2)
+        }
+        for V, windows in SAMPLING.items()
+        for window, temperatures in windows.items()
     }
-    if cluster:
-        points["igasampling_equilibration"] = sampling
-    return points
 
 
 # --- Files of `data_2611/` ---
 
 
-def stacked(configs: list[Config], root: Path) -> dict[str, np.ndarray]:
-    """Arrays of several runs, stacked on the first axis."""
-    results = [Run.of(config, root).load_arrays() for config in configs]
-    return {name: np.array([result[name] for result in results]) for name in results[0]}
+def exact_arrays(run: Run) -> xr.Dataset:
+    return xr.Dataset({name: ("eigenstate", values) for name, values in run.load_arrays().items()})
 
 
-def exact_arrays(root: Path, cluster: bool) -> dict[str, Any]:
-    return {name: ("eigenstate", values) for name, values in Run.of(ExactSpectrum(), root).load_arrays().items()}
-
-
-def minvar_arrays(root: Path, cluster: bool) -> dict[str, Any]:
+def minvar_arrays(runs: dict[str, list[Run]]) -> xr.Dataset:
     r"""States of small variance, and for $L = 4$ the weights in Fock space of one with $E \approx -0.5$ and of the
     eigenstate that is closest in energy."""
     out = {}
-    for L in (4, 6, 8, 10):
+    for group in runs.values():
+        L = group[0].config.L
         spec, state = TVLatticeSpec(L, L), f"state_L{L}"
-        runs = [Run.of(start, root) for start in minimizations(L)]
         names = {"E_init": f"E{L}_init", "V_init": f"V{L}_init", "E": f"E{L}_opt", "V": f"V{L}_opt"}
         names |= {"converged": f"converged{L}", "M2": f"M2_{L}", "S_A": f"SA_{L}"}
-        out |= {new: (state, [run.metrics[name] for run in runs]) for name, new in names.items()}
-        out[f"starts{L}"] = (state, "start", "start_field"), [run.load_arrays()["starts"] for run in runs]
+        results = stacked(group, *names, "starts")
+        out |= {new: (state, results[name]) for name, new in names.items()}
+        out[f"starts{L}"] = (state, "start", "start_field"), results["starts"]
         out[f"EG0_{L}"] = tv_energy_and_mf(lowest_determinant(spec), spec)[0]
-    run = min((Run.of(start, root) for start in minimizations(4)), key=lambda run: abs(run.metrics["E"] + 0.5))
+    run = min(runs["L4"], key=lambda run: abs(run.metrics["E"] + 0.5))
     E, P = run.metrics["E"], run.load_arrays()["P"]
     determinant = fock.state_vector(SlaterKet(orbitals_from_1rdm(P, SMALL.n_occ)), SPACE)
     embedding, levels, vectors = min(momentum_sectors(), key=lambda sector: np.abs(sector[1] - E).min())
@@ -456,18 +421,17 @@ def minvar_arrays(root: Path, cluster: bool) -> dict[str, Any]:
     for name, vector in (("g", determinant), ("ed", eigenstate)):
         weights = np.abs(vector) ** 2
         out |= {f"{name}_fock_probs": ("fock", weights), f"{name}_ipr": np.sum(weights**2)}
-    return out
+    return xr.Dataset(out)
 
 
-def krylov_arrays(root: Path, cluster: bool) -> dict[str, Any]:
+def krylov_arrays(runs: dict[str, list[Run]]) -> xr.Dataset:
     r"""States $|\mu_\Psi\rangle$ from all trajectories."""
-    groups = trajectories()
-    runs = {name: stacked(group, root) for name, group in groups.items()}
+    results = {name: stacked(group) for name, group in runs.items()}
 
     def at(name, times):
-        return [groups[name][0].times.index(t) for t in times]
+        return [runs[name][0].config.times.index(t) for t in times]
 
-    long, many = runs["long"], runs["many"]
+    long, many = results["long"], results["many"]
     out = {
         "e_grid": ("e_grid", ENERGIES),
         "t_max_ldos": ("t_max_ldos", list(FIG3_TIMES)),
@@ -484,7 +448,7 @@ def krylov_arrays(root: Path, cluster: bool) -> dict[str, Any]:
     names = {"f4_E": "E", "f4_Var": "variance", "f4_M2": "M2", "f4_SA": "S_A"}
     out |= {new: (("t_f4_list", "state_fig4"), many[name].T) for new, name in names.items()}
     for L in CAPS:
-        spec, group = TVLatticeSpec(L, L), runs[f"L{L}"]
+        spec, group = TVLatticeSpec(L, L), results[f"L{L}"]
         lowest = tv_energy_and_mf(lowest_determinant(spec), spec)[0]
         out[f"var8_L{L}"] = ("q_fig8", "t_fig8"), group["variance"][:, at(f"L{L}", FIG8_TIMES)] / L**2
         if L == 4:
@@ -494,25 +458,31 @@ def krylov_arrays(root: Path, cluster: bool) -> dict[str, Any]:
         out[axis] = axis, list(FIG10_TIMES[L])
         out[f"var10_L{L}"] = ("q_fig10", axis), group["variance"][:3, chosen]
         out[f"dim10_L{L}"] = ("q_fig10", axis), group["dimension"][:3, chosen]
-        out[f"f4_edens_L{L}"] = "q_fig4a", (runs[f"L{L}_t4"]["E"][:, 0] - lowest) / L**2
-        out[f"f4_vdens_L{L}"] = "q_fig4a", runs[f"L{L}_t4"]["variance"][:, 0] / L**2
-    return out
+        out[f"f4_edens_L{L}"] = "q_fig4a", (results[f"L{L}_t4"]["E"][:, 0] - lowest) / L**2
+        out[f"f4_vdens_L{L}"] = "q_fig4a", results[f"L{L}_t4"]["variance"][:, 0] / L**2
+    return xr.Dataset(out)
 
 
-def mean_field_arrays(root: Path, cluster: bool) -> dict[str, Any]:
+def krylov_settings(runs: dict[str, list[Run]]) -> dict[str, Any]:
+    """Settings of the trajectories, for the text of the benchmark page."""
+    caps = {name: runs[name][0].config.cap for name in ("L4", "L6", "L8")}
+    settings = {"caps": ", ".join(map(str, caps.values())), "caps_L6_L8": f"{caps['L6']}, {caps['L8']}"}
+    return settings | {"cap_L4": caps["L4"], "t_max_L4": round(max(runs["long"][0].config.times))}
+
+
+def mean_field_arrays(runs: dict[str, list[Run]]) -> xr.Dataset:
     """Mean-field results on the fine temperature grid."""
     out = {"L": ("L", list(CROSSING_SIDES))}
-    for V, windows in MEAN_FIELD.items():
-        T = windows["fine"]
-        results = stacked([MeanField(V, L, T) for L in CROSSING_SIDES], root)
-        out[f"T_V{V:g}"] = f"T_V{V:g}", list(T)
-        out |= {f"{name}_V{V:g}": (("L", f"T_V{V:g}"), values) for name, values in results.items()}
-    return out
+    for V, group in runs.items():
+        out[f"T_{V}"] = f"T_{V}", list(group[0].config.temperatures)
+        results = stacked(group, "M2", "U4", "n_iter", "residual")
+        out |= {f"{name}_{V}": (("L", f"T_{V}"), values) for name, values in results.items()}
+    return xr.Dataset(out)
 
 
-def blocks(chains: list[Chains], root: Path) -> np.ndarray:
+def blocks(chains: list[Run]) -> np.ndarray:
     r"""Averages of $m^2$ and $m^4$ after the burn-in with the shape (chains, blocks, 2)."""
-    return np.concatenate([Run.of(c, root).load_arrays()["moments"][:, c.burn // c.block :] for c in chains])
+    return np.concatenate([run.load_arrays()["moments"][:, run.config.burn // run.config.block :] for run in chains])
 
 
 def order_and_binder(moments: jax.Array) -> jax.Array:
@@ -525,55 +495,55 @@ def split_rhat(m2: np.ndarray) -> float:
     return float(mcmc.split_rhat(halves.mean(axis=2), halves.var(axis=2, ddof=1), halves.shape[2])[0])
 
 
-def average(chains: list[Chains], root: Path) -> dict[str, float]:
+def average(chains: list[Run]) -> dict[str, float]:
     r"""$M_2$ and $U_4$ with their standard errors from the scatter of the chains, and the split $\hat R$ of $m^2$."""
-    moments = blocks(chains, root)
+    moments = blocks(chains)
     pooled = replicate_trace(Trace(jnp.zeros(len(moments)), moments.mean(axis=1)), statistic=order_and_binder)
     (M2, U4), (M2_error, U4_error) = pooled.trace.moments, pooled.se
     return {"M2": M2, "M2e": M2_error, "U4": U4, "U4e": U4_error, "rhat": split_rhat(moments[..., 0])}
 
 
-def thermal_arrays(root: Path, cluster: bool) -> dict[str, Any]:
-    """Thermal averages from all methods."""
-    out = {"L_mc_list": ("L_mc", list(sampled_sides(cluster)))}
-    for V in MEAN_FIELD:
-        for window in ("wide", "crit"):
-            name, T = f"{window}_V{V:g}", MEAN_FIELD[V][window]
-            axis = f"T_mf_{name}"
-            out[axis] = axis, list(T)
-            for L in MEAN_FIELD_SIDES:
-                results = Run.of(MeanField(V, L, T), root).load_arrays()
-                out |= {f"mf_{quantity}_{name}_L{L}": (axis, results[quantity]) for quantity in ("M2", "U4")}
-            axis, T = f"T_mc_{name}", SAMPLING[V][window]
-            out[axis] = axis, list(T)
-            for L in sampled_sides(cluster):
-                results = [average(shards(V, L, t, window, cluster), root) for t in T]
-                if cluster and max(result["rhat"] for result in results) > LARGEST_RHAT:
-                    raise ValueError(f"The chains for V = {V:g}, L = {L} are not in equilibrium at every temperature.")
-                out |= {f"mc_{key}_{name}_L{L}": (axis, [result[key] for result in results]) for key in results[0]}
-    axis, betas = "T_fig7", 1.0 / np.array(FIG7_TEMPERATURES)
-    levels = Run.of(ExactSpectrum(), root).load_arrays()
+def thermal_arrays(runs: dict[str, Any], largest_rhat: float) -> xr.Dataset:
+    r"""Thermal averages from all methods. No split $\hat R$ of the chains may be larger than `largest_rhat`."""
+    out = {"L_mc_list": ("L_mc", [points[0][0].config.L for points in runs["sampling"]["wide_V1"].values()])}
+    for name, curves in runs["mean_field"].items():
+        axis = f"T_mf_{name}"
+        out[axis] = axis, list(curves[0].config.temperatures)
+        for run in curves:
+            results = run.load_arrays()
+            out |= {f"mf_{quantity}_{name}_L{run.config.L}": (axis, results[quantity]) for quantity in ("M2", "U4")}
+        axis, sides = f"T_mc_{name}", runs["sampling"][name]
+        out[axis] = axis, [chains[0].config.T for chains in sides["L4"]]
+        for L, points in sides.items():
+            results = [average(chains) for chains in points]
+            if max(result["rhat"] for result in results) > largest_rhat:
+                raise ValueError(f"The chains of {name} with {L} are not in equilibrium at every temperature.")
+            out |= {f"mc_{key}_{name}_{L}": (axis, [result[key] for result in results]) for key in results[0]}
+    axis = "T_fig7"
+    fig7, levels = runs["fig7"], runs["exact"].load_arrays()
+    temperatures, times = fig7["mean_field"].config.temperatures, fig7["subspaces"].config.times
+    exact = level_trace(levels["evals"], levels["m2"][:, None], 1.0 / np.array(temperatures))
     out |= {
-        axis: (axis, list(FIG7_TEMPERATURES)),
-        "fig7_ed": (axis, level_trace(levels["evals"], levels["m2"][:, None], betas).moments[:, 0]),
-        "fig7_mf": (axis, Run.of(MeanField(1.0, 4, FIG7_TEMPERATURES), root).load_arrays()["M2"]),
-        "fig7_iga": (axis, [average([chains], root)["M2"] for chains in FIG7_CHAINS]),
-        "t_rga_list": ("t_rga", list(FIG7_SUBSPACES.times)),
+        axis: (axis, list(temperatures)),
+        "fig7_ed": (axis, exact.moments[:, 0]),
+        "fig7_mf": (axis, fig7["mean_field"].load_arrays()["M2"]),
+        "fig7_iga": (axis, [average([run])["M2"] for run in fig7["chains"]]),
+        "t_rga_list": ("t_rga", list(times)),
     }
-    M2 = Run.of(FIG7_SUBSPACES, root).load_arrays()["M2"]
-    return out | {f"fig7_rga_{t}": (axis, curve) for t, curve in zip(FIG7_SUBSPACES.times, M2)}
+    M2 = fig7["subspaces"].load_arrays()["M2"]
+    return xr.Dataset(out | {f"fig7_rga_{t}": (axis, curve) for t, curve in zip(times, M2)})
 
 
-def equilibration(chains: list[Chains], root: Path) -> dict[str, dict[str, Any]]:
+def equilibration(runs: Iterable[Run]) -> dict[str, dict[str, Any]]:
     """Compare the chains that start from a checkerboard with those from random states, for all points with results."""
     points = {}
-    for shard in dict.fromkeys(chains):
-        if Run.of(shard, root).complete:
-            points.setdefault((shard.V, shard.L, shard.T), []).append(shard)
+    for run in runs:
+        if run.complete:
+            points.setdefault((run.config.V, run.config.L, run.config.T), []).append(run)
     out = {}
     for (V, L, T), group in sorted(points.items()):
-        m2 = blocks(group, root)[..., 0]
-        first = group[0]
+        m2 = blocks(group)[..., 0]
+        first = group[0].config
         ordered = np.tile(np.arange(first.chains) < first.chains // 2, len(group))
         texts = (
             f"{means.mean():.4f} ± {means.std(ddof=1) / math.sqrt(means.size):.4f}"
@@ -607,11 +577,14 @@ def crossing(T: np.ndarray, smaller: np.ndarray, larger: np.ndarray, *errors: np
     return result
 
 
-def crossing_points(mean_field: dict[str, np.ndarray], thermal: dict[str, np.ndarray]) -> dict[str, Any]:
+def crossing_points() -> dict[str, Any]:
     r"""Crossing points of $L^{2 \beta / \nu} M_2$ and $U_4$ for the two largest lattices (Figs. 6, 11, 13 and 14).
 
-    $\beta / \nu$ is 1 in mean-field theory and 1/8 for the Ising model in two dimensions.
+    $\beta / \nu$ is 1 in mean-field theory and 1/8 for the Ising model in two dimensions. The curves are those of the
+    present files.
     """
+    names = "mf_crossing_grid.nc", "canonical_figs5_6_7_11_12_13_14.nc"
+    mean_field, thermal = (read_data(DATA / name, as_dict=True) for name in names)
     out = {}
     for V in ("V1", "V2"):
         T = mean_field[f"T_{V}"]
@@ -630,61 +603,50 @@ def crossing_points(mean_field: dict[str, np.ndarray], thermal: dict[str, np.nda
     return out
 
 
-FILES = {
-    "ed_4x4_V1": exact_arrays,
-    "minvar_figs1_2": minvar_arrays,
-    "krylov_figs3_4_8_9_10": krylov_arrays,
-    "mf_crossing_grid": mean_field_arrays,
-    "canonical_figs5_6_7_11_12_13_14": thermal_arrays,
-}
-
-
-def read(name: str) -> dict[str, np.ndarray]:
-    return read_arrays(DATA / f"{name}.nc", as_dict=True)
-
-
-def write_json(name: str, content: dict[str, Any]) -> None:
-    (DATA / f"{name}.json").write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def collect(points: dict[str, list[Config]], cluster: bool, root: Path) -> None:
-    """Write the files whose calculations are complete, and the crossing points from the present files."""
-    if checks := equilibration(points.get("igasampling_equilibration", []), root):
-        write_json("igasampling_equilibration", checks)
-    with jax.enable_x64():
-        for name, _ in finished({name: points[name] for name in FILES}, root):
-            write_arrays(DATA / f"{name}.nc", xr.Dataset(FILES[name](root, cluster)))
-    settings = {"caps": ", ".join(map(str, CAPS.values())), "caps_L6_L8": f"{CAPS[6]}, {CAPS[8]}"}
-    write_json("krylov_settings", settings | {"cap_L4": CAPS[4], "t_max_L4": round(FIG9_TIMES[-1])})
-    write_json("crossings", crossing_points(read("mf_crossing_grid"), read("canonical_figs5_6_7_11_12_13_14")))
+def files(cluster: bool) -> dict[str, tuple]:
+    """For each file of `data_2611/` its calculations and the function that evaluates them."""
+    groups = trajectories()
+    fine = {f"V{V:g}": [MeanField(V, L, windows["fine"]) for L in CROSSING_SIDES] for V, windows in MEAN_FIELD.items()}
+    curves = {
+        f"{window}_V{V:g}": [MeanField(V, L, windows[window]) for L in MEAN_FIELD_SIDES]
+        for V, windows in MEAN_FIELD.items()
+        for window in ("wide", "crit")
+    }
+    fig7 = {"mean_field": MeanField(1.0, 4, FIG7_TEMPERATURES), "chains": FIG7_CHAINS, "subspaces": FIG7_SUBSPACES}
+    thermal = {"exact": ExactSpectrum(), "mean_field": curves, "sampling": sampling(cluster), "fig7": fig7}
+    return {
+        "ed_4x4_V1.nc": (ExactSpectrum(), exact_arrays),
+        "minvar_figs1_2.nc": ({f"L{L}": minimizations(L) for L in (4, 6, 8, 10)}, minvar_arrays),
+        "krylov_figs3_4_8_9_10.nc": (groups, krylov_arrays),
+        "krylov_settings.json": (groups, krylov_settings),
+        "mf_crossing_grid.nc": (fine, mean_field_arrays),
+        "canonical_figs5_6_7_11_12_13_14.nc": (
+            thermal, partial(thermal_arrays, largest_rhat=LARGEST_RHAT if cluster else math.inf)
+        ),
+        "crossings.json": (None, crossing_points),
+    }
 
 
 @plotting.style()
 def plot() -> None:
-    exact, minvar, krylov, _, thermal = map(read, FILES)
-    crossings = json.loads((DATA / "crossings.json").read_text())
-    published = {"V1": {}, "V2": {}}
-    for row in read_rows(DATA / "published_tc.csv", types={"Tc_over_J": float}):
-        published[f"V{row['V_over_J']}"].setdefault((row["method"], row["observable"]), []).append(row["Tc_over_J"])
-    figures = {
-        "1_minvar": figures_2611.fig1(minvar, exact),
-        "2_obs_entropy": figures_2611.fig2(minvar, exact),
-        "3_ldos": figures_2611.fig3(krylov, exact),
-        "4_krylov": figures_2611.fig4(krylov, exact),
-        "5_igasampling_v1": figures_2611.order_parameter("V1", thermal, crossings, published),
-        "6_collapse_v1": figures_2611.collapse("V1", "mc", thermal, crossings, published),
-        "7_methods_ed": figures_2611.fig7(thermal),
-        "8_shorttime": figures_2611.fig8(krylov),
-        "9_l4_vardim": figures_2611.fig9(krylov),
-        "10_l6l8_vardim": figures_2611.fig10(krylov),
-        "11_mf_collapse_v1": figures_2611.collapse("V1", "mf", thermal, crossings, published),
-        "12_igasampling_v2": figures_2611.order_parameter("V2", thermal, crossings, published),
-        "13_mf_collapse_v2": figures_2611.collapse("V2", "mf", thermal, crossings, published),
-        "14_collapse_v2": figures_2611.collapse("V2", "mc", thermal, crossings, published),
-    }
-    for name, figure in figures.items():
-        webp = ASSETS / f"repro_2611_fig{name}.webp"
-        plotting.savefig(figure, HERE / f"fig_2611_{name}.pdf", webp=webp, close=True)
+    for name, (draw, *sources) in FIGURES.items():
+        pdf, webp = HERE / f"fig_2611_{name}.pdf", ASSETS / f"repro_2611_fig{name}.webp"
+        plotting.savefig(
+            draw(*(read_data(DATA / source, as_dict=True) for source in sources)), pdf, webp=webp, close=True
+        )
+
+
+class Options(SweepOptions):
+    cluster: bool = False  # sampling up to L = 18 with long chains
+
+
+def main(options: Options) -> None:
+    root = options.root or HERE / "runs"
+    if options.cluster and options.stage == "collect":
+        chains = dict.fromkeys(jax.tree.leaves(sampling(options.cluster)))  # each once
+        if checks := equilibration(Run.of(chain, root) for chain in chains):
+            write_data(DATA / "igasampling_equilibration.json", checks)
+    make_files(files(options.cluster), DATA, options, root=root, plot=plot)
 
 
 # Options that the benchmark page names
@@ -692,13 +654,9 @@ SHORT_FORMS = {
     "--minvar-shard": ["--figures", "minvar_figs1_2", "--shard"],
     "--minvar-collect": ["--stage", "collect"],
     "--krylov-only": ["--figures", "krylov_figs3_4_8_9_10"],
-    "--iga-shard": ["--cluster", "--figures", "igasampling_equilibration", "--shard"],
+    "--iga-shard": ["--cluster", "--figures", "sampling", "--shard"],
     "--iga-summary": ["--cluster", "--stage", "collect"],
 }
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    options, others = parser.parse_known_args([part for word in sys.argv[1:] for part in SHORT_FORMS.get(word, [word])])
-    points = grid(options.cluster)
-    sweep_cli(points, compute, partial(collect, points, options.cluster), RUNS, plot=plot, argv=others)
+    run_cli(Options, main, argv=[part for word in sys.argv[1:] for part in SHORT_FORMS.get(word, [word])])

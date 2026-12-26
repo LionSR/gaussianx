@@ -4,7 +4,7 @@ Every function in `FIGURES` draws one figure from the arrays of its file.
 """
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -13,7 +13,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
-from gaussianx.experiment import read_arrays, read_rows
+from gaussianx.experiment import read_rows
 from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST
 
 Data = Mapping[str, np.ndarray]
@@ -260,21 +260,15 @@ def resonant_levels(data: Data) -> Figure:
     return fig
 
 
-FIGURES: dict[str, tuple[str, Callable[[Data], Figure]]] = {
-    "fig_1904_3_corr_g0": ("fig3", correlations),
-    "fig_1904_4_sf_g0": ("fig4", spectra),
-    "fig_1904_5_eq_phonon": ("fig5", equilibrium),
-    "fig_1904_6_sf_phonon": ("fig6", spectra_with_phonon),
-    "fig_1904_7_dc_g0": ("fig7", conductance),
-    "fig_1904_8_pulse_g0": ("fig8", pulse_responses),
-    "fig_1904_9_ntr_g0": ("fig9", transferred_charge),
-    "fig_1904_10_pulse_phonon": ("fig10", pulse_responses_with_phonon),
-    "fig_1904_11_ntr_phonon": ("fig11", averaged_charge),
-    "fig_1904_12_rlm_tb": ("fig12", resonant_levels),
+FIGURES = {
+    "3_corr_g0": (correlations, "fig3.nc"),
+    "4_sf_g0": (spectra, "fig4.nc"),
+    "5_eq_phonon": (equilibrium, "fig5.nc"),
+    "6_sf_phonon": (spectra_with_phonon, "fig6.nc"),
+    "7_dc_g0": (conductance, "fig7.nc"),
+    "8_pulse_g0": (pulse_responses, "fig8.nc"),
+    "9_ntr_g0": (transferred_charge, "fig9.nc"),
+    "10_pulse_phonon": (pulse_responses_with_phonon, "fig10.nc"),
+    "11_ntr_phonon": (averaged_charge, "fig11.nc"),
+    "12_rlm_tb": (resonant_levels, "fig12.nc"),
 }
-
-
-def draw(folder: Path) -> Iterator[tuple[str, Figure]]:
-    """Name and picture of every figure."""
-    for name, (file, figure) in FIGURES.items():
-        yield name, figure(read_arrays(folder / f"{file}.nc", as_dict=True))

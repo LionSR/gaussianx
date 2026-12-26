@@ -15,18 +15,18 @@ Run from the repository root::
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551_circuits.py --stage collect
 """
 
+from collections.abc import Iterator
 from copy import replace
 from functools import partial
 from pathlib import Path
-from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import xarray as xr
 
-from gaussianx.experiment import Config, Run, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, run_cli, stacked
 from gaussianx.gaussian import lindblad
 from gaussianx.minimizers import lbfgs, over_starts
 from gaussianx.models import gaussian_cooling as gc
@@ -55,6 +55,11 @@ class Ramp(Config):
     def slug(self) -> str:
         return f"ramp-{self.times}-N{self.N}-theta{self.theta:.3f}"
 
+    def compute(self, run: Run):
+        times = np.arange(1.0, 101.0) if self.times == "integer" else np.geomspace(1, 2e4, 120)
+        steps = [2 ** max(6, int(np.ceil(np.log2(T / STEP)))) for T in times]
+        return {}, {"T": times, "e": np.array([ramp(self.theta, self.N, n, T) for n, T in zip(steps, times)])}
+
 
 class Variational(Config):
     """Best energy of one protocol with `parameters` free parameters, and its mean under random deviations."""
@@ -71,6 +76,24 @@ class Variational(Config):
     def slug(self) -> str:
         return f"{self.protocol}{self.parameters}-theta{self.theta:.3f}-k{self.kappa:.2g}"
 
+    @property
+    def energy(self) -> str:
+        """Name in `ENERGIES` of the function that is minimized."""
+        return self.protocol
+
+    def compute(self, run: Run):
+        bound = self.bound if isinstance(self, ExactCooling) else None
+        result = minimize(self.energy, self.N, self.theta, self.kappa, bound, jnp.asarray(starting_points(self)))
+        values = np.where(np.isfinite(result.objective), np.exp(result.objective), np.inf)
+        order = np.argsort(values)
+        x = np.asarray(result.value)[order]
+        shifts = np.random.default_rng(self.parameters).uniform(-1, 1, (self.realizations, self.parameters))
+        return {}, {
+            "x": x, "value": values[order], "steps": np.asarray(result.steps)[order],
+            "converged": np.asarray(result.converged)[order],
+            "mean": perturbed(jnp.asarray(x[0]), self.energy, self.N, self.theta, self.kappa, jnp.asarray(shifts)),
+        }
+
 
 class ExactCooling(Variational):
     """The same for the exact steady state of cooling, with all couplings between `-bound` and `bound`."""
@@ -81,21 +104,9 @@ class ExactCooling(Variational):
     def slug(self) -> str:
         return f"{super().slug}-g{self.bound:g}"
 
-
-def grid() -> dict[str, list]:
-    out = {
-        "4": [Ramp(theta=float(np.pi / n), N=100) for n in (3, 6, 8, 10)],
-        "5": [Ramp(theta=float(np.pi / 10), N=N) for N in (20, 50, 100, 1000)],
-        "11": [Ramp(theta=float(np.pi / n), N=20, times="integer") for n in (8, 3)],
-    }
-    for figure, parameters in (("2-12", 12), ("2-20", 20)):  # Fig. 6 shows the data of Fig. 2(d)
-        out[figure] = [Variational(protocol=p, parameters=parameters, theta=th, kappa=k)
-                       for p in ("cooling", "qaoa") for th in THETAS for k in KAPPAS]
-        out[f"exact-{parameters}"] = [ExactCooling(protocol="cooling", parameters=parameters, theta=th, kappa=k)
-                                      for th in (*THETAS, PRODUCT) for k in KAPPAS]
-    out["bounds"] = [ExactCooling(protocol="cooling", parameters=n, theta=th, kappa=KAPPAS[-1], bound=b)
-                     for n in (12, 20) for th in THETAS[2::5] for b in (0.1, 0.2, 0.3, 0.4, 1.0)]
-    return out
+    @property
+    def energy(self) -> str:
+        return "exact"
 
 
 def relative_energy(theta, N, Gamma):
@@ -113,12 +124,6 @@ def ramp(theta, N, steps, T):
     return relative_energy(theta, N, channel(gc.bath_covariance(0.0)))
 
 
-def ramp_energies(c: Ramp):
-    times = np.arange(1.0, 101.0) if c.times == "integer" else np.geomspace(1, 2e4, 120)
-    steps = [2 ** max(6, int(np.ceil(np.log2(T / STEP)))) for T in times]
-    return {"T": times, "e": np.array([ramp(c.theta, c.N, n, T) for n, T in zip(steps, times)])}
-
-
 def qaoa_energy(x, theta, N):
     r"""Relative energy without noise, and the total time $\sum_l |\beta_l| + |\gamma_l|$."""
     q = jnp.asarray(gc.half_momenta(N)[0])
@@ -131,7 +136,7 @@ def qaoa_energy(x, theta, N):
 
 
 def noisy_qaoa_energy(x, theta, kappa, N):
-    """The initial state is mixed: `collect` multiplies 1 - e of the circuit by 1 - e of that state."""
+    """The initial state is mixed: `variational` multiplies 1 - e of the circuit by 1 - e of that state."""
     e, time = qaoa_energy(x, theta, N)
     return 1 - jnp.exp(-2 * kappa * time) * (1 - e)
 
@@ -208,71 +213,115 @@ def perturbed(x, energy, N, theta, kappa, shifts):
     return jnp.stack([jax.vmap(lambda u: one(x * (1 + d * u)))(shifts).mean() for d in DEVIATIONS])
 
 
-def optimize(c: Variational):
-    energy, bound = ("exact", c.bound) if isinstance(c, ExactCooling) else (c.protocol, None)
-    result = minimize(energy, c.N, c.theta, c.kappa, bound, jnp.asarray(starting_points(c)))
-    values = np.where(np.isfinite(result.objective), np.exp(result.objective), np.inf)
-    order = np.argsort(values)
-    x = np.asarray(result.value)[order]
-    shifts = np.random.default_rng(c.parameters).uniform(-1, 1, (c.realizations, c.parameters))
-    mean = perturbed(jnp.asarray(x[0]), energy, c.N, c.theta, c.kappa, jnp.asarray(shifts))
-    return {"x": x, "value": values[order], "steps": np.asarray(result.steps)[order], "converged": np.asarray(result.converged)[order],
-            "mean": np.asarray(mean)}
+def ramps(figures: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """Energy without noise after every ramp."""
+    for figure, runs in figures.items():
+        for run in runs:
+            c, a = run.config, run.load_arrays()
+            for T, e in zip(a["T"], a["e"]):
+                yield {"figure": figure, "theta": c.theta, "N": c.N, "T": f"{T:.8g}", "e": f"{e:.8g}"}
 
 
-def compute(c, _run: Run):
-    start = perf_counter()
-    with jax.enable_x64():
-        arrays = ramp_energies(c) if isinstance(c, Ramp) else optimize(c)
-    return {"seconds": perf_counter() - start}, arrays
-
-
-@jax.enable_x64()
-def collect(root: Path) -> None:
-    configs = grid()
-    rows = []
-    for figure in ("4", "5", "11"):
-        for c in configs[figure]:
-            a = Run.of(c, root).load_arrays()
-            rows += [{"figure": figure, "theta": c.theta, "N": c.N, "T": f"{T:.8g}", "e": f"{e:.8g}"} for T, e in zip(a["T"], a["e"])]
-    write_rows(DATA / "ramps.csv", rows)
+def variational(runs: dict[str, list]) -> xr.Dataset:
+    """Figs. 2 and 6: energies, parameters and convergence flags for all angles and noise rates."""
     axes, protocols = ("parameters", "theta", "kappa"), ("cooling", "qaoa", "exact")
-    shape = (2, len(THETAS), len(KAPPAS))
-    e = {name: np.zeros((*shape, len(DEVIATIONS))) for name in protocols}
-    agreeing, converged = np.zeros((3, *shape), int), np.zeros((3, *shape), int)
-    x, channel, exact_initial = np.full((3, *shape, 20), np.nan), np.zeros(shape), np.zeros((2, len(KAPPAS)))
-    for i, parameters in enumerate(("12", "20")):
-        for c in configs[f"2-{parameters}"] + configs[f"exact-{parameters}"]:
-            a, name = Run.of(c, root).load_arrays(), "exact" if isinstance(c, ExactCooling) else c.protocol
-            if c.theta == PRODUCT:
-                exact_initial[i, KAPPAS.index(c.kappa)] = a["value"][0]
-                continue
-            at, n = (i, THETAS.index(c.theta), KAPPAS.index(c.kappa)), protocols.index(name)
-            e[name][at], best = a["mean"], jnp.asarray(a["x"][0])
-            if name == "cooling":
-                best = at_coupling_g(best)
-                channel[at] = exact_cooling_energy(best, c.theta, c.kappa, c.N)
-            agreeing[n][at], converged[n][at] = (a["value"] < 1.05 * a["value"][0]).sum(), a["converged"][0]
-            x[n][at][: c.parameters] = best
+    found = {name: stacked(runs[name], "mean", "value", "converged") for name in protocols}
+    e = {name: found[name]["mean"] for name in protocols}
     # QAOA starts from the state cooled near pi/2. At pi/2 all modes have the same energy, so at weak coupling the best
     # cycle time is infinite and the energy zero. The last angle of the grid replaces it.
     initial = e["cooling"][:, -1:, :, :1]
-    write_arrays(DATA / "variational.nc", xr.Dataset(
-        {"e_cooling": ((*axes, "delta"), e["cooling"]), "e_circuit": ((*axes, "delta"), e["qaoa"]),
-         "e_qaoa": ((*axes, "delta"), 1 - (1 - initial) * (1 - e["qaoa"])),
-         "e_cooling_channel": (axes, channel), "e_exact": ((*axes, "delta"), e["exact"]), "e_exact_initial": (("parameters", "kappa"), exact_initial),
-         "starts_near_best": (("protocol", *axes), agreeing), "converged": (("protocol", *axes), converged),
-         "x": (("protocol", *axes, "index"), x)},
-        {"parameters": [12, 20], "theta": THETAS, "kappa": KAPPAS, "delta": list(DEVIATIONS), "protocol": list(protocols)},
-        {"content": "mean relative energy over 100 random relative deviations up to delta, N = 20; e_cooling at weak coupling with g = 0.1, "
-                    "e_cooling_channel the exact energy for the same parameters, e_exact the minimum of the exact energy with couplings up to 0.3; "
-                    "x holds the best parameters, for cooling g lambda_j, g mu_j, Delta and t of each cycle, for QAOA beta_l and gamma_l in turn"}))
-    bounds = [(c, Run.of(c, root).load_arrays()) for c in configs["bounds"]]
-    write_rows(DATA / "coupling_bounds.csv", [
-        {"parameters": c.parameters, "theta": f"{c.theta:.6g}", "kappa": f"{c.kappa:g}", "bound": c.bound,
-         "e": f"{a['value'][0]:.6g}", "converged": bool(a["converged"][0])} for c, a in bounds])
-    print(f"{len(rows)} ramps")
+
+    def best(run):
+        """Best parameters. Those at weak coupling are scaled so that the largest coupling of each cycle is `G`."""
+        x = jnp.asarray(run.load_arrays()["x"][0])
+        return at_coupling_g(x) if run.config.energy == "cooling" else x
+
+    def exact_energy(run):
+        return exact_cooling_energy(best(run), run.config.theta, run.config.kappa, run.config.N)
+
+    def filled(run):
+        x = best(run)
+        return np.pad(x, (0, 20 - len(x)), constant_values=np.nan)
+
+    return xr.Dataset(
+        {
+            "e_cooling": ((*axes, "delta"), e["cooling"]),
+            "e_circuit": ((*axes, "delta"), e["qaoa"]),
+            "e_qaoa": ((*axes, "delta"), 1 - (1 - initial) * (1 - e["qaoa"])),
+            "e_cooling_channel": (axes, np.array(jax.tree.map(exact_energy, runs["cooling"]))),
+            "e_exact": ((*axes, "delta"), e["exact"]),
+            "e_exact_initial": (("parameters", "kappa"), stacked(runs["initial"], "value")["value"][..., 0]),
+            "starts_near_best": (
+                ("protocol", *axes),
+                np.array([(a["value"] < 1.05 * a["value"][..., :1]).sum(-1) for a in found.values()]),
+            ),
+            "converged": (("protocol", *axes), np.array([a["converged"][..., 0] for a in found.values()], int)),
+            "x": (("protocol", *axes, "index"), np.array([jax.tree.map(filled, runs[name]) for name in protocols])),
+        },
+        {
+            "parameters": [12, 20], "theta": THETAS, "kappa": KAPPAS, "delta": list(DEVIATIONS),
+            "protocol": list(protocols),
+        },
+        {
+            "content": "mean relative energy over 100 random relative deviations up to delta, N = 20; e_cooling at "
+            "weak coupling with g = 0.1, e_cooling_channel the exact energy for the same parameters, e_exact the "
+            "minimum of the exact energy with couplings up to 0.3; x holds the best parameters, for cooling "
+            "g lambda_j, g mu_j, Delta and t of each cycle, for QAOA beta_l and gamma_l in turn"
+        },
+    )
+
+
+def coupling_bounds(runs: list[Run]) -> Iterator[dict[str, Any]]:
+    """Minimum of the exact cooling energy for different bounds on the couplings."""
+    for run in runs:
+        c, a = run.config, run.load_arrays()
+        yield {
+            "parameters": c.parameters, "theta": f"{c.theta:.6g}", "kappa": f"{c.kappa:g}", "bound": c.bound,
+            "e": f"{a['value'][0]:.6g}", "converged": bool(a["converged"][0]),
+        }
+
+
+def files() -> dict[str, tuple]:
+    """For every file of `data/2606_20551/` its runs and the function that evaluates them."""
+
+    def optimized(kind, protocol, thetas=THETAS):
+        """One protocol for both numbers of parameters, all angles and all noise rates, as nested lists."""
+        return [
+            [[kind(protocol=protocol, parameters=n, theta=theta, kappa=kappa) for kappa in KAPPAS] for theta in thetas]
+            for n in (12, 20)
+        ]
+
+    return {
+        "ramps.csv": (
+            {
+                "4": [Ramp(theta=float(np.pi / n), N=100) for n in (3, 6, 8, 10)],
+                "5": [Ramp(theta=float(np.pi / 10), N=N) for N in (20, 50, 100, 1000)],
+                "11": [Ramp(theta=float(np.pi / n), N=20, times="integer") for n in (8, 3)],
+            },
+            ramps,
+        ),
+        "variational.nc": (
+            {
+                "cooling": optimized(Variational, "cooling"),
+                "qaoa": optimized(Variational, "qaoa"),
+                "exact": optimized(ExactCooling, "cooling"),
+                "initial": [group for (group,) in optimized(ExactCooling, "cooling", [PRODUCT])],
+            },
+            variational,
+        ),
+        "coupling_bounds.csv": (
+            [
+                ExactCooling(protocol="cooling", parameters=n, theta=theta, kappa=KAPPAS[-1], bound=bound)
+                for n in (12, 20) for theta in THETAS[2::5] for bound in (0.1, 0.2, 0.3, 0.4, 1.0)
+            ],
+            coupling_bounds,
+        ),
+    }
+
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    sweep_cli(grid(), compute, collect, "runs/noisy_circuits")
+    run_cli(SweepOptions, main)

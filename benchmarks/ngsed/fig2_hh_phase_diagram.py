@@ -19,10 +19,10 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
-from gaussianx.experiment import sweep_cli, write_rows
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 from gaussianx.observable.spectra import first_downward_zero
 
-from hubbard_holstein import HERE, RUNS, Point, cluster, compute, table
+from hubbard_holstein import HERE, RUNS, Point, cluster, table
 
 TABLE = HERE / "fig2_hh_phase_diagram.csv"
 MOMENTA = {
@@ -54,16 +54,16 @@ GRID = {
 }
 
 
-def collect(root) -> None:
-    rows = pd.concat([table(points, root).assign(panel=panel) for panel, points in GRID.items()])
+def phase_diagram(runs) -> pd.DataFrame:
+    rows = pd.concat([table(points).assign(panel=panel) for panel, points in runs.items()])
     rows["P_s_nonlocal"] = rows.P_s - rows.n_d
     for name, (q, _) in MOMENTA.items():
         k = cluster("tilted_10").momentum_index(q)
         rows[f"lam_{name}"], rows[f"Ueff_{name}"] = rows.u_q.str[k], rows.U_eff_q.str[k]
-    write_rows(TABLE, rows, COLUMNS, extras="ignore")
     for (omega, lam), cut in rows[rows.panel.str.startswith("bc_cut")].groupby(["omega", "lambda"]):
         u = first_downward_zero(cut.u, cut.N_pi - cut.S_pi)
         print(f"omega = {omega:g}, lambda = {lam:g}: N(pi, pi) = S(pi, pi) at u = {u:.3f}")
+    return rows[COLUMNS]
 
 
 def right_axis(ax, label: str, **options):
@@ -79,8 +79,7 @@ def right_axis(ax, label: str, **options):
 
 @plotting.style()
 def plot() -> None:
-    rows = pd.read_csv(TABLE)
-    panels = dict(list(rows.groupby("panel")))
+    panels = dict(list(read_data(TABLE).groupby("panel")))
     green, violet = "#047857", "#7C3AED"
     fig, ((ax_a, ax_b), (ax_c, ax_d)) = plt.subplots(2, 2, figsize=(8.6, 6.5))
 
@@ -153,5 +152,9 @@ def plot() -> None:
     plotting.savefig(fig, HERE / "fig2_hh_phase_diagram.pdf", close=True)
 
 
+def main(options: SweepOptions) -> None:
+    make_files({TABLE.name: (GRID, phase_diagram)}, HERE, options, root=RUNS, plot=plot)
+
+
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, RUNS, plot=plot)
+    run_cli(SweepOptions, main)

@@ -15,7 +15,6 @@ the repository root::
 
 from copy import replace
 from itertools import product
-import sys
 
 import jax
 import jax.numpy as jnp
@@ -28,16 +27,12 @@ import numpy as np
 import xarray as xr
 
 from gaussianx import plotting
-from gaussianx.experiment import Run, read_arrays, sweep_cli, write_arrays
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli, stacked
 from gaussianx.observable.spectra import hann_amplitude
 
-from hubbard_holstein import HERE, RUNS, Point, Pulse, cluster, compute, save_figures, table
+from hubbard_holstein import HERE, RUNS, Point, Pulse, cluster, save_figures
 
 DATA = HERE / "data_2101"
-FILES = {  # of the pulses with several amplitudes and frequencies, by the start of the ground state
-    "cdw": ("pump_sweep_tilted_8", "fig4_freq_tilted_8"),
-    "search": ("pump_lowest_tilted_8", "fig4_freq_lowest_tilted_8"),
-}
 U, LAMBDA = np.linspace(0.0, 10.0, 11).tolist(), np.linspace(0.0, 5.0, 11).tolist()
 CUT = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.5, 6.0, 6.2, 6.4, 6.6, 6.8, 6.9, 7.0, 7.1, 7.2, 7.4, 7.6, 8.0, 8.5, 9.0, 10.0]
 PUMPED = (6.6, 7.0)
@@ -54,8 +49,8 @@ def pulse(u: float, start: str, A0: float, Omega: float, end: float) -> Pulse:
     return Pulse(initial=doped(u, start=start), A0=A0, Omega=Omega, **grid)
 
 
-def amplitudes(start: str) -> list[Pulse]:
-    return [pulse(u, start, A0, 4.0, end=50.0) for u, A0 in product(PUMPED, AMPLITUDES)]
+def amplitudes(start: str) -> list[list[Pulse]]:
+    return [[pulse(u, start, A0, 4.0, end=50.0) for A0 in AMPLITUDES] for u in PUMPED]
 
 
 def frequencies(start: str) -> list[Pulse]:
@@ -70,35 +65,24 @@ four_sites = Pulse(
 )  # fmt: skip
 exact_phonons = replace(four_sites, initial=replace(four_sites.initial, max_phonons=5))
 jump = Pulse(initial=replace(half_filled, u=6.0), u=8.0, begin=0.0, dt=0.01, steps=200, stride=5)
-GRID = {
-    "fig2a": [doped(u, lam) for lam, u in product(LAMBDA, U)],
-    "fig2b": [doped(u, start=start) for start in FILES for u in CUT],
-    "amplitudes": [run for start in FILES for run in amplitudes(start)],
-    "frequencies": [run for start in FILES for run in frequencies(start)],
-    "fig5": [eight_sites, four_sites, exact_phonons, jump],
-}
 
 # Arrays. The paper does not normalize the pairs of `P_d` as singlets, which halves their correlations.
 
 
-def equilibrium_arrays(root) -> xr.Dataset:
-    columns = {"m_z2": "mz2", "n_d": "nd", "E_per_site": "e"}
-    plane = table(GRID["fig2a"], root).pivot(index="lambda", columns="u", values=[*columns])
-    cuts = table(GRID["fig2b"], root).pivot(index="start", columns="u", values=[*columns])
+def equilibrium_arrays(runs) -> xr.Dataset:
+    names = {"m_z2": "mz2", "n_d": "nd", "E_per_site": "e"}
+    plane, cdw, lowest = (stacked(part, *names) for part in runs.values())
     arrays = {"us_map": ("u", U), "lams_map": ("lam", LAMBDA), "us_cut": ("u_cut", CUT)}
-    for column, name in columns.items():
-        arrays[f"{name}_map"] = (("lam", "u"), plane[column].to_numpy())
-        arrays[f"{name}_cut_cdw"] = ("u_cut", cuts[column].loc["cdw"].to_numpy())
-        arrays[f"{name}_cut_gl"] = ("u_cut", cuts[column].loc["search"].to_numpy())
+    for observable, name in names.items():
+        arrays[f"{name}_map"] = (("lam", "u"), plane[observable])
+        arrays[f"{name}_cut_cdw"] = ("u_cut", cdw[observable])
+        arrays[f"{name}_cut_gl"] = ("u_cut", lowest[observable])
     return xr.Dataset(arrays)
 
 
-def amplitude_arrays(start: str, root) -> xr.Dataset:
+def amplitude_arrays(runs) -> xr.Dataset:
     lattice = cluster("tilted_8")
-    runs = [Run.of(pulse, root).load_arrays() for pulse in amplitudes(start)]
-
-    def stack(name: str) -> np.ndarray:
-        return np.stack([run[name] for run in runs]).reshape(len(PUMPED), len(AMPLITUDES), *runs[0][name].shape)
+    data = stacked(runs, "t", "E_per_site", "N_q", "S_q", "P_d", "xi_d", "P_d_k")
 
     def charge_length(N_q):
         return lattice.correlation_length(N_q, lattice.q_idx_pi)
@@ -106,8 +90,8 @@ def amplitude_arrays(start: str, root) -> xr.Dataset:
     def at_distance(P_q):
         return lattice.momentum_to_real_matrix(P_q)[:, 0].real
 
-    times, shown, moments = runs[0]["t"], (0.5, 1.0), (-10.0, -3.0, 0.0, 3.0)
-    pairs = stack("P_d_k")[:, [AMPLITUDES.index(A0) for A0 in shown]] / 2
+    times, shown, moments = data["t"][0, 0], (0.5, 1.0), (-10.0, -3.0, 0.0, 3.0)
+    pairs = data["P_d_k"][:, [AMPLITUDES.index(A0) for A0 in shown]] / 2
     pairs = pairs[:, :, [np.abs(times - t).argmin() for t in moments]]
     at_time, at_momentum = ("u", "A0", "t"), ("u", "A0", "t", "q")
     return xr.Dataset({
@@ -115,27 +99,27 @@ def amplitude_arrays(start: str, root) -> xr.Dataset:
         "A0_list": ("A0", AMPLITUDES),
         "times": ("t", times),
         "q_grid": (("q", "xy"), lattice.q_grid),
-        "e0": ("u", stack("E_per_site")[:, 0, 0]),
-        "N_q": (at_momentum, stack("N_q")),
-        "S_q": (at_momentum, stack("S_q")),
-        "P_d": (at_time, stack("P_d") / 2),
-        "xi_d": (at_time, stack("xi_d")),
-        "xi_c": (at_time, jnp.vectorize(charge_length, signature="(q)->()")(stack("N_q"))),
+        "e0": ("u", data["E_per_site"][:, 0, 0]),
+        "N_q": (at_momentum, data["N_q"]),
+        "S_q": (at_momentum, data["S_q"]),
+        "P_d": (at_time, data["P_d"] / 2),
+        "xi_d": (at_time, data["xi_d"]),
+        "xi_c": (at_time, jnp.vectorize(charge_length, signature="(q)->()")(data["N_q"])),
         "snap_A0s": ("snap_A0", [*shown]),
         "snap_times": ("snap_t", [*moments]),
         "real_snaps": (("u", "snap_A0", "snap_t", "site"), jnp.vectorize(at_distance, signature="(q)->(r)")(pairs)),
     })
 
 
-def frequency_arrays(start: str, root) -> xr.Dataset:
-    runs = [Run.of(pulse, root).load_arrays() for pulse in frequencies(start)]
+def frequency_arrays(runs) -> xr.Dataset:
     scales = {"N_pi": 1.0, "P_d": 0.5, "xi_d": 1.0}
-    arrays = {name: (("Omega", "t"), scale * np.stack([run[name] for run in runs])) for name, scale in scales.items()}
-    return xr.Dataset(arrays | {"Omegas": ("Omega", FREQUENCIES), "times": ("t", runs[0]["t"])})
+    data = stacked(runs, "t", *scales)
+    arrays = {name: (("Omega", "t"), scale * data[name]) for name, scale in scales.items()}
+    return xr.Dataset(arrays | {"Omegas": ("Omega", FREQUENCIES), "times": ("t", data["t"][0])})
 
 
-def check_arrays(root) -> xr.Dataset:
-    eight, four, exact, quench = (Run.of(run, root).load_arrays() for run in GRID["fig5"])
+def check_arrays(runs) -> xr.Dataset:
+    eight, four, exact, quench = (run.load_arrays() for run in runs)
     energies = quench["E_per_site"]
     arrays = {"ts8": ("t8", eight["t"]), "ts4": ("t4", four["t"]), "E8": ("t8", eight["E_per_site"])}
     for label, axis, run in (("8", "t8", eight), ("4_ng", "t4", four), ("4_ed", "t4", exact)):
@@ -144,20 +128,27 @@ def check_arrays(root) -> xr.Dataset:
     return xr.Dataset(arrays | {"max_dE_undriven": np.abs(energies - energies[0]).max()})
 
 
-def collect(root) -> None:
-    with jax.enable_x64():
-        files = {"fig2_eq_tilted_8": equilibrium_arrays(root), "fig5_ed_benchmark": check_arrays(root)}
-        for start, (by_amplitude, by_frequency) in FILES.items():
-            files[by_amplitude], files[by_frequency] = amplitude_arrays(start, root), frequency_arrays(start, root)
-    for name, arrays in files.items():
-        write_arrays(DATA / f"{name}.nc", arrays)
+EQUILIBRIUM = {
+    "map": [[doped(u, lam) for u in U] for lam in LAMBDA],
+    "cut_cdw": [doped(u, start="cdw") for u in CUT],
+    "cut_lowest": [doped(u) for u in CUT],
+}
+FILES = {
+    "fig2_eq_tilted_8.nc": (EQUILIBRIUM, equilibrium_arrays),
+    "pump_sweep_tilted_8.nc": (amplitudes("cdw"), amplitude_arrays),
+    "pump_lowest_tilted_8.nc": (amplitudes("search"), amplitude_arrays),
+    "fig4_freq_tilted_8.nc": (frequencies("cdw"), frequency_arrays),
+    "fig4_freq_lowest_tilted_8.nc": (frequencies("search"), frequency_arrays),
+    "fig5_ed_benchmark.nc": ([eight_sites, four_sites, exact_phonons, jump], check_arrays),
+}
 
 
+@jax.enable_x64()
 def check_fig5_widths() -> None:
     """Extrema and late-time pair correlations of the pulse of Fig. 5 for three widths and two time steps."""
     print("sigma  dt    max N    min S    max Pd   max Ps   Ps span [8, 15.5]")
     for sigma, dt in ((2.0, 0.02), (2.5, 0.02), (3.0, 0.02), (3.0, 0.01)):
-        _, run = compute(replace(eight_sites, sigma=sigma, dt=dt, steps=round(30.0 / dt)), None)
+        _, run = replace(eight_sites, sigma=sigma, dt=dt, steps=round(30.0 / dt)).compute(None)
         late = run["P_s"][(run["t"] >= 8.0) & (run["t"] <= 15.5)]
         values = (run["N_pi"].max(), run["S_pi"].min(), run["P_d"].max() / 2, run["P_s"].max(), np.ptp(late))
         print(f"{sigma:.1f}    {dt:.2f}  " + "  ".join(f"{value:.5f}" for value in values), flush=True)
@@ -171,7 +162,7 @@ SLATE = "#334155"
 
 
 def read(name: str) -> dict[str, np.ndarray]:
-    return read_arrays(DATA / f"{name}.nc", as_dict=True)
+    return read_data(DATA / f"{name}.nc", as_dict=True)
 
 
 def waveform(ax, start: float, end: float, center: float, height: float, Omega: float = 4.0) -> None:
@@ -505,7 +496,7 @@ def fig8():
 @plotting.style()
 def plot_starts() -> None:
     """Pulses on the solution with charge order (dashed) and on the lowest state of Fig. 2(b)."""
-    cdw, lowest = (read(by_amplitude) for by_amplitude, _ in FILES.values())
+    cdw, lowest = read("pump_sweep_tilted_8"), read("pump_lowest_tilted_8")
     pi = cluster("tilted_8").q_idx_pi
     fig, axes = plt.subplots(2, 3, figsize=(10.0, 5.6), sharex=True, layout="tight")
     for set_, (row, u, energy) in enumerate(zip(axes, PUMPED, lowest["e0"])):
@@ -537,8 +528,16 @@ def plot() -> None:
     plot_starts()
 
 
-if __name__ == "__main__":
-    if sys.argv[1:] == ["--check-fig5-widths"]:
+class Options(SweepOptions):
+    check_fig5_widths: bool = False  # only print the extrema of the pulse of Fig. 5 for three widths
+
+
+def main(options: Options) -> None:
+    if options.check_fig5_widths:
         check_fig5_widths()
     else:
-        sweep_cli(GRID, compute, collect, RUNS, plot=plot)
+        make_files(FILES, DATA, options, root=RUNS, plot=plot)
+
+
+if __name__ == "__main__":
+    run_cli(Options, main)
