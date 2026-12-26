@@ -143,9 +143,21 @@ class WignerGaussianSum(VariationalState):
         components = self.c, self.alpha, self.beta, self.covariances()
         return wigner.wigner_observables(*components, block_diag=self.is_block_diag, even_parity=self.even_parity)
 
-    def _dense_terms(self) -> tuple[Array, Array, Array]:
-        """Weights, complex means, and dense covariances with both images of each `even_parity` component."""
-        c, mu, Sigma = self.c, self.alpha + 1j * self.beta, self.covariances()
+    def eval_grid(self, q: Array, p: Array, *, chunk_size: int = 2048) -> Array:
+        r"""Wigner function $W(q, p)$ of one mode on the mesh `(len(p), len(q))`, `chunk_size` points at a time."""
+        return wigner.wigner_grid_eval(q, p, *self.terms(), chunk_size=chunk_size)
+
+    def terms(self) -> tuple[Array, Array, Array]:
+        r"""Weights `(N_G,)`, means `(N_G, 2M)` and covariances `(N_G, 2M, 2M)`, or one shared `(2M, 2M)`.
+
+        The functions of `gaussianx.gaussian.wigner` take them in this form. With `even_parity` both images
+        $\pm\boldsymbol{\mu}_i$ of each component are listed, so there are twice as many terms. The means are complex,
+        except outside of `jax.jit` for a state with $\boldsymbol{\beta}_i = 0$, such as a GKP state, for which real
+        arithmetic is several times faster.
+        """
+        c, mu, Sigma = self.c, self.alpha, self.covariances()
+        if isinstance(self.beta, jax.core.Tracer) or np.any(self.beta):
+            mu = mu + 1j * self.beta
         if self.is_block_diag:
             Sigma = wigner.blocks_to_dense(Sigma)
         if self.even_parity:
@@ -154,7 +166,8 @@ class WignerGaussianSum(VariationalState):
         return c, mu, Sigma
 
     @classmethod
-    def _from_dense_terms(cls, c: Array, mu: Array, Sigma: Array, *, even_parity: bool = False) -> WignerGaussianSum:
+    def from_terms(cls, c: Array, mu: Array, Sigma: Array, *, even_parity: bool = False) -> WignerGaussianSum:
+        r"""Build a state from weights `(N_G,)`, means `(N_G, 2M)` and one covariance per component or one for all."""
         return cls(
             c=c,
             alpha=jnp.real(mu).astype(jnp.float64),
@@ -171,27 +184,27 @@ class WignerGaussianSum(VariationalState):
         Preserves `cov_kind="shared"` when both inputs use shared covariances, and
         otherwise returns a `cov_kind="dense"` state with block-diagonal covariances.
         """
-        return self._from_dense_terms(*wigner.lcg_kron(*self._dense_terms(), *other._dense_terms()))
+        return self.from_terms(*wigner.lcg_kron(*self.terms(), *other.terms()))
 
     def prune(self, tol: float = 1e-10, *, relative: bool = True) -> WignerGaussianSum:
         r"""Drop negligible-weight components with $|c_i| \le \mathrm{tol}$ (or $\mathrm{tol}\max_j|c_j|$)."""
-        return self._from_dense_terms(*wigner.lcg_prune(*self._dense_terms(), tol=tol, relative=relative))
+        return self.from_terms(*wigner.lcg_prune(*self.terms(), tol=tol, relative=relative))
 
     def compress(
         self, tol: float = 1e-10, *, merge_tol: float = 1e-8, relative: bool = True
     ) -> WignerGaussianSum:
         r"""Merge identical-mean/covariance duplicates within `merge_tol` and prune weights below `tol`."""
-        merged = wigner.lcg_compress(*self._dense_terms(), tol=tol, merge_tol=merge_tol, relative=relative)
-        return self._from_dense_terms(*merged)
+        merged = wigner.lcg_compress(*self.terms(), tol=tol, merge_tol=merge_tol, relative=relative)
+        return self.from_terms(*merged)
 
     def apply_cptp(self, X: Array, Y: Array) -> WignerGaussianSum:
         r"""Apply a Gaussian CPTP channel $(\boldsymbol{\mu}, \Sigma) \mapsto (X\boldsymbol{\mu}, X\Sigma X^{\mathsf{T}} + Y)$."""
-        c, mu, Sigma = self._dense_terms()
-        return self._from_dense_terms(c, *wigner.gaussian_cptp_channel(mu, Sigma, X, Y))
+        c, mu, Sigma = self.terms()
+        return self.from_terms(c, *wigner.gaussian_cptp_channel(mu, Sigma, X, Y))
 
     def _rotated_terms(self, modes: Sequence[int], angles: Sequence[float]) -> tuple[Array, Array, Array]:
-        """`_dense_terms` in the frame where the position of each of the `modes` is its quadrature at the angle."""
-        c, mu, Sigma = self._dense_terms()
+        """`terms` in the frame where the position of each of the `modes` is its quadrature at the angle."""
+        c, mu, Sigma = self.terms()
         if any(angles):
             frame = np.eye(2 * self.n_modes)
             for m, angle in zip(modes, angles, strict=True):
@@ -199,6 +212,32 @@ class WignerGaussianSum(VariationalState):
                 frame[s, s] = [[math.cos(angle), math.sin(angle)], [-math.sin(angle), math.cos(angle)]]
             mu, Sigma = wigner.gaussian_cptp_channel(mu, Sigma, frame, np.zeros_like(frame))
         return c, mu, Sigma
+
+    def sample_homodyne(
+        self,
+        key: Array,
+        n_samples: int,
+        mode: int = 0,
+        *,
+        angle: float | None = None,
+        quadrature: str = "q",
+    ) -> Array:
+        r"""Draw `n_samples` independent homodyne outcomes on `mode` with Algorithm 1 of `2103.05530`.
+
+        Components with the same center along the measured quadrature are merged first, which makes the proposals
+        cheaper and fewer of them fail. The number of merged components depends on the data, so this method cannot be
+        called inside `jax.jit`. It raises `RuntimeError` if fewer than `n_samples` outcomes are accepted.
+        """
+        modes, angles = _measured_quadratures(self.n_modes, mode, angle, quadrature)
+        c, mu, Sigma = self._rotated_terms(modes, angles)
+        q = slice(2 * modes[0], 2 * modes[0] + 1)
+        c, mu, variance = wigner.lcg_compress(c, mu[:, q], Sigma[..., q, q], tol=0.0)
+        samples, accepted = wigner.sample_homodyne_1d(
+            key, c, mu[:, 0], variance[..., 0, 0], n_samples=n_samples, return_count=True
+        )
+        if accepted < n_samples:
+            raise RuntimeError(f"Only {accepted} of {n_samples} homodyne samples were accepted.")
+        return samples
 
     def homodyne_marginal(
         self,
@@ -230,7 +269,7 @@ class WignerGaussianSum(VariationalState):
             raise ValueError("homodyne_conditional requires at least one unmeasured mode to remain.")
         terms = self._rotated_terms(modes, angles)
         *terms, prob = wigner.homodyne_conditional(outcomes, *terms, [2 * m for m in modes], meas_cov=meas_cov)
-        state = self._from_dense_terms(*terms)
+        state = self.from_terms(*terms)
         return (state, prob) if return_prob else state
 
     def gkp_bin_probability(
@@ -251,6 +290,28 @@ class WignerGaussianSum(VariationalState):
         c, mu, Sigma = self._rotated_terms(modes, angles)
         q = 2 * modes[0]
         return wigner.gkp_bin_probability(c, mu[:, q], Sigma[..., q, q], spacing=spacing, n_terms=n_terms)
+
+    def gkp_bin_probability_given(
+        self,
+        outcomes: Array,
+        measured: Sequence[float],
+        readout: Sequence[float],
+        *,
+        noise: float = 0.0,
+        spacing: float = math.sqrt(math.pi),
+        n_terms: int | None = None,
+    ) -> np.ndarray:
+        r"""GKP even-bin probability of one quadrature for each of the `outcomes` `(S,)` of another one.
+
+        `measured` and `readout` are vectors $\mathbf{v}$ `(2M,)` that stand for the quadratures
+        $\mathbf{v} \cdot \boldsymbol{\xi}$, which have to commute. Gates after the measurement and a displacement
+        by a multiple of the outcome change `readout`, and `noise` is the variance that they add to it. The components
+        must share one covariance.
+        """
+        if not self.is_shared_cov:
+            raise ValueError("gkp_bin_probability_given needs one covariance for all components.")
+        pair = self.apply_cptp(np.array([readout, measured]), np.diag([noise, 0.0]))
+        return wigner.gkp_bin_probability_given(outcomes, *pair.terms(), spacing=spacing, n_terms=n_terms)
 
     def pack_per_component(self) -> Array:
         """Pack per-component real parameters into array of shape `(N_G, p_comp)`."""
@@ -280,7 +341,7 @@ class WignerGaussianSum(VariationalState):
         c, mu, Sigma = wigner.cat_lcg_params(alpha, parity=parity)
         # Components 0, 1 have the means +-mu_0 and components 2, 3 have +-mu_2.
         kept = slice(None, None, 2 if even_parity else 1)
-        return cls._from_dense_terms(c[kept], mu[kept], Sigma, even_parity=even_parity)
+        return cls.from_terms(c[kept], mu[kept], Sigma, even_parity=even_parity)
 
     @classmethod
     def from_fock(
@@ -290,7 +351,7 @@ class WignerGaussianSum(VariationalState):
         r: float | None = None,
     ) -> WignerGaussianSum:
         r"""Build 1-mode Fock state $|n\rangle\langle n|$ as an $(n+1)$-term thermal Gaussian sum (`2103.05530` Eq. 64)."""
-        return cls._from_dense_terms(*wigner.fock_lcg_params(n, r=r))
+        return cls.from_terms(*wigner.fock_lcg_params(n, r=r))
 
     @classmethod
     def from_gkp(
@@ -309,7 +370,7 @@ class WignerGaussianSum(VariationalState):
         ($|\psi\rangle = \cos(\theta/2)|0\rangle + e^{-i\phi}\sin(\theta/2)|1\rangle$).
         """
         terms = wigner.gkp_lcg_params(delta, n_peaks=n_peaks, theta=theta, phi=phi, weight_tol=weight_tol)
-        return cls._from_dense_terms(*terms)
+        return cls.from_terms(*terms)
 
     @classmethod
     def from_vacuum_spectators(

@@ -28,7 +28,7 @@ The dashed blue contours mark negative regions of the Wigner function. A single 
   <img src="docs/assets/overview/kerr_revival.svg" alt="Mean position in a Kerr oscillator. Six coherent states track the Fock-space reference through collapse and revival. One coherent state keeps oscillating at full amplitude.">
 </picture>
 
-A single coherent state continues oscillating at full amplitude while the exact mean position collapses and revives; see the [six-packet comparison](docs/user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator) and the [fidelity benchmark](benchmarks/lcgs_boson/README.md#1-kerr-oscillator-cat-state-collapse-and-revival) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
+A single coherent state continues oscillating at full amplitude while the exact mean position collapses and revives; see the [six-packet comparison](docs/user_guide/lcgs.ipynb#collapse-and-revival-in-a-kerr-oscillator) and the [fidelity benchmark](benchmarks/lcgs_boson/README.md#collapse-and-revival-of-a-kerr-oscillator) against the [Fock-space reference](benchmarks/lcgs_boson/kerr_trajectories.csv).
 
 </details>
 

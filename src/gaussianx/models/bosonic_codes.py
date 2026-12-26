@@ -17,11 +17,11 @@ from __future__ import annotations
 import math
 
 import jax
-import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
 from ..gaussian import wigner
+from ..vqs import WignerGaussianSum
 
 
 def mbsq_avg_cptp(
@@ -143,9 +143,7 @@ def realistic_cz_cptp(
 
 
 def gkp_tgate_pauli_readout(
-    c_comp: Array | np.ndarray,
-    mu_comp: Array | np.ndarray,
-    cov2: Array | np.ndarray,
+    state: WignerGaussianSum,
     *,
     key: Array,
     n_shots: int = 500,
@@ -154,22 +152,18 @@ def gkp_tgate_pauli_readout(
 ) -> dict[str, float]:
     r"""Sample homodyne magic-state injection outcomes and evaluate logical GKP Pauli readouts (`2103.05530` Figs. 16–17).
 
-    Draws `n_shots` exact samples of the ancilla momentum quadrature $p_1$ via
-    `wigner.sample_homodyne_1d`, conditions the data mode $(q_0, p_0)$ on each outcome,
+    Draws `n_shots` samples of the ancilla momentum quadrature $p_1$ with
+    `state.sample_homodyne`, conditions the data mode $(q_0, p_0)$ on each outcome,
     applies the parity-dependent feedforward CPTP channel (`even_cptp` when
     $\mathrm{round}(p_1 / \sqrt{\pi})$ is even, `odd_cptp` when odd), and computes
-    logical Pauli bin probabilities via `wigner.batch_gkp_bin_probability`.
+    logical Pauli bin probabilities via `state.gkp_bin_probability_given`.
 
     Parameters
     ----------
-    c_comp : Array or np.ndarray
-        Compressed component weights of shape `(N_G,)`.
-    mu_comp : Array or np.ndarray
-        Compressed component means of shape `(N_G, 3)` ordered `(q0, p0, p1)`.
-    cov2 : Array or np.ndarray
-        Shared `(4, 4)` two-mode covariance over `(q0, p0, q1, p1)`.
+    state : WignerGaussianSum
+        Data mode and ancilla after the $\mathrm{CZ}$ gate, with one covariance shared by all components.
     key : Array
-        JAX PRNG key for `wigner.sample_homodyne_1d`.
+        JAX PRNG key of the samples.
     n_shots : int, optional
         Number of homodyne shots to sample (default `500`).
     even_cptp : tuple of two (2, 2) arrays, optional
@@ -188,36 +182,21 @@ def gkp_tgate_pauli_readout(
     if n_shots < 1:
         raise ValueError(f"n_shots must be >= 1, got {n_shots}.")
 
+    even = (np.eye(2), np.zeros((2, 2))) if even_cptp is None else even_cptp
+    odd = (wigner.phase_gate_symplectic(1.0), np.zeros((2, 2))) if odd_cptp is None else odd_cptp
     with jax.enable_x64():
-        mu, S = jnp.asarray(mu_comp), jnp.asarray(cov2, jnp.float64)
-        kept = np.array([0, 1, 3])
-        shots, accepted = wigner.sample_homodyne_1d(
-            key, c_comp, mu[:, 2], S[3, 3], n_samples=n_shots, return_count=True
-        )
-        if accepted < n_shots:
-            raise RuntimeError(
-                f"wigner.sample_homodyne_1d exhausted max_rounds after {accepted}/{n_shots} accepted shots."
-            )
-        weights, offsets, gain, covariance = wigner.homodyne_shots(
-            shots, c_comp, mu, S[kept[:, None], kept], meas_index=2, keep_indices=[0, 1]
-        )
-        even = (np.eye(2), np.zeros((2, 2))) if even_cptp is None else even_cptp
-        odd = (wigner.phase_gate_symplectic(1.0), np.zeros((2, 2))) if odd_cptp is None else odd_cptp
-        is_odd = np.round(np.asarray(shots) / math.sqrt(math.pi)) % 2 == 1
+        outcomes = state.sample_homodyne(key, n_shots, mode=1, quadrature="p")
+        is_odd = np.round(np.asarray(outcomes) / math.sqrt(math.pi)) % 2 == 1
+
+        def even_bins(channel, v: np.ndarray) -> np.ndarray:
+            """Probability of an even bin along `v` after the `channel` for every outcome."""
+            X, Y = map(np.asarray, channel)
+            return state.gkp_bin_probability_given(outcomes, [0, 0, 0, 1], [*(v @ X), 0, 0], noise=v @ Y @ v)
 
         # Logical X, Z and the two readouts of Y are the parities of the bins of these combinations of (q, p).
-        directions = {"X": [0.0, 1.0], "Z": [1.0, 0.0], "Ym": [1.0, -1.0], "Yp": [1.0, 1.0]}
-
-        def readout(channel, v: Array) -> Array:
-            """Probability of an even bin along `v` for every shot after the `channel`."""
-            X, Y = (jnp.asarray(x, jnp.float64) for x in channel)
-            means, noise = wigner.gaussian_cptp_channel(offsets, covariance, X, Y)
-            return wigner.batch_gkp_bin_probability(weights, means @ v, v @ noise @ v, shots, alpha=v @ X @ gain)
-
-        # Both channels act on all shots: the number of odd shots changes with `key`, and with it the compiled shapes.
+        directions = {"X": np.array([0, 1]), "Z": np.array([1, 0]), "Ym": np.array([1, -1]), "Yp": np.array([1, 1])}
         probabilities = {
-            name: np.where(is_odd, readout(odd, jnp.asarray(v)), readout(even, jnp.asarray(v)))
-            for name, v in directions.items()
+            name: np.where(is_odd, even_bins(odd, v), even_bins(even, v)) for name, v in directions.items()
         }
     probabilities["Ym"] = 1.0 - probabilities["Ym"]
     return {

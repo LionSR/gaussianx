@@ -1,577 +1,215 @@
-"""Reproducible Bosonic Multi-Gaussian AD-TDVP benchmark using `gaussianx.experiment`.
+r"""Time evolution of a Kerr oscillator and a Bose-Hubbard dimer with superpositions of Gaussian states.
 
-Sweeps branch count M across:
-  1. Kerr oscillator cat-state collapse & full revival (`Bourassa 2103.05530`, `Tosca-Ciuti 2507.14076`)
-     against exact 1-mode Fock ED (`n_max = 30`).
-  2. Bose-Hubbard dimer double-well tunneling (`Tosca-Ciuti 2507.14076`)
-     against exact 2-mode Fock ED (`n_max = 12` per site), comparing coherent and squeezed branches.
+The time-dependent variational principle (`driver.RealTime`) evolves a `GaussianSum` with $M$ coherent or squeezed
+branches. Every run is compared with the exact evolution in a truncated Fock space, and gives a row of `summary.csv`
+and three columns of `kerr_trajectories.csv` or `bose_hubbard_trajectories.csv`. The last two tables are drawn in
+`fig1_boson_multi_gaussian_tdvp.pdf`.
 
-Uses `gaussianx.experiment` (`Config`, `Choice`, `Resources`, `Run`, `cache_or_run`,
-`records`, `run_cli`) for content-addressed hash caching and typed CLI dispatch
-with zero `argparse`.
+Run from the repository root (needs `gaussianx[benchmarks]`)::
 
-Usage
------
-    .venv/bin/python benchmarks/lcgs_boson/run_boson_tdvp.py
-    .venv/bin/python benchmarks/lcgs_boson/run_boson_tdvp.py --force
-    .venv/bin/python -m gaussianx.experiment table --root benchmarks/lcgs_boson/runs
+    python benchmarks/lcgs_boson/run_boson_tdvp.py --workers 4      # about two minutes
+    python benchmarks/lcgs_boson/run_boson_tdvp.py --stage collect  # the tables and the figure
 """
 
-from __future__ import annotations
-
 import math
+from functools import partial
 from pathlib import Path
-import time
+from time import perf_counter
 
 import jax
 import jax.numpy as jnp
+import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
-import gaussianx as ng
-from gaussianx import fock
-from gaussianx.experiment import (
-    Choice,
-    Config,
-    Resources,
-    Run,
-    cache_or_run,
-    records,
-    run_cli,
-    write_rows,
-)
+from gaussianx import driver, fock, plotting
+from gaussianx.experiment import Config, Run, finished, sweep_cli, write_rows
+from gaussianx.gaussian.bosons import purity_defect
 from gaussianx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
 from gaussianx.vqs import BosonGaussian, Coherent, GaussianSum
 
 HERE = Path(__file__).resolve().parent
 
 
-# ---------------------------------------------------------------------------
-# Declarative experiment configurations (`gaussianx.experiment`)
-# ---------------------------------------------------------------------------
+class Evolution(Config, kw_only=True):
+    r"""Bosons on the sites of `hopping` with the interaction $\frac{U}{2} \sum_i n_i (n_i - 1)$.
 
+    The start is the coherent state with the amplitudes `alpha`. The trial state is the closest superposition of
+    `branches` coherent states on circles around `alpha`: on site $j = 0, 1$, branch $m$ has the amplitude
+    $\alpha_j + r_j\,\exp(i [(j + 1)\,2\pi m / M + j\,\varphi])$ with the `radii` $r_j$ and the `phase` $\varphi$.
+    """
 
-class BenchmarkModel(Choice):
-    """Tagged union base for bosonic multi-Gaussian TDVP benchmark models."""
-
-
-class KerrRevival(BenchmarkModel):
-    r"""Single-mode Kerr oscillator $H = \omega \hat{n} + \frac{K}{2} \hat{n}(\hat{n}-1)$."""
-
-    omega: float = 1.0
-    K: float = 0.5
-    alpha0: float = 1.2
-    t_final: float = 4.0 * math.pi
-    n_max: int = 30
-    ring_radius: float = 0.50
-
-
-class BoseHubbardDimer(BenchmarkModel):
-    r"""Two-mode Bose–Hubbard dimer $H = -J(b_0^\dagger b_1 + \mathrm{h.c.}) + \frac{U}{2}\sum_i \hat{n}_i(\hat{n}_i-1)$."""
-
-    J: float = 1.0
-    U: float = 0.8
-    alpha0: float = 1.2
-    t_final: float = 10.0
-    n_max: int = 12
-    r0: float = 0.42
-    r1: float = 0.34
-    phase_offset: float = 0.35
-
-
-type AnyModel = KerrRevival | BoseHubbardDimer
-
-
-class SingleRunConfig(Config):
-    """Content-addressed specification for one bosonic multi-Gaussian AD-TDVP trajectory."""
-
-    model: AnyModel
-    n_branches: int
+    hopping: tuple[tuple[float, ...], ...]
+    U: float
+    alpha: tuple[float, ...]
+    cutoff: int
+    dt: float
+    stride: int
+    intervals: int
+    branches: int
+    radii: tuple[float, ...]
+    phase: float = 0.0
     squeezed: bool = False
-    dt: float = 0.002
-    stride: int = 25
-    reg: float = 1.0e-6
-    integrator: str = "gl4"
-    resources: Resources = Resources()
 
     @property
-    def slug(self) -> str:
-        kind = "sq" if self.squeezed else "coh"
-        return f"{type(self.model).__name__}-M{self.n_branches}-{kind}"
+    def label(self) -> str:
+        return f"M{self.branches}_{'sq' if self.squeezed else 'coh'}"
+
+    def start(self) -> GaussianSum:
+        def coherent(alpha):
+            return Coherent(2.0 * jnp.concatenate([alpha.real, alpha.imag], axis=-1))
+
+        alpha = jnp.array(self.alpha)
+        site = jnp.arange(len(alpha))
+        angle = 2.0 * jnp.pi * jnp.arange(self.branches)[:, None] / self.branches
+        circles = coherent(alpha + jnp.array(self.radii) * jnp.exp(1j * ((site + 1) * angle + site * self.phase)))
+
+        superposition = GaussianSum(jnp.ones(self.branches, complex), circles)
+        overlaps = superposition.gram_matrix() + 1e-10 * jnp.eye(self.branches)
+        coeffs = jnp.linalg.solve(overlaps, superposition.row_overlap(coherent(alpha)))
+        if self.squeezed:
+            vacuum = jnp.broadcast_to(jnp.eye(2 * len(alpha)), (self.branches, 2 * len(alpha), 2 * len(alpha)))
+            circles = BosonGaussian(circles.Delta_R, vacuum)
+        return GaussianSum(coeffs, circles).normalize()
+
+    def compute(self) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+        sites = len(self.alpha)
+        H = BoseHubbard(jnp.array(self.hopping), jnp.full(sites, self.U))
+        x = [boson_linear_word(row) for row in jnp.eye(2 * sites)[:sites]]
+        n = [boson_quadratic_word(jnp.diag(row)) for row in jnp.eye(sites)]
+
+        def observe(state, H, _):
+            covariances = state.branches.Gamma_b if self.squeezed else jnp.eye(2 * sites)
+            return {
+                "energy": state.expect(H),
+                "x": jnp.array([state.expect(word) for word in x]),
+                "n": jnp.array([state.expect(word) for word in n]),
+                "norm": state.norm_squared(),
+                "purity_defect": jnp.max(purity_defect(covariances)),
+            }, state
+
+        evolution = driver.RealTime(H, self.start(), dt=self.dt, integrator="gl4")
+        begin = perf_counter()
+        steps = self.intervals * self.stride
+        out, states = jax.block_until_ready(evolution.trajectory(steps, observe, stride=self.stride)[1])
+        seconds = perf_counter() - begin
+
+        space = fock.BosonFock(sites, self.cutoff)
+        operators = [fock.compile_operator(word, space) for word in x + n]
+        times = self.dt * self.stride * np.arange(self.intervals + 1)
+        ket = fock.state_vector(Coherent(2.0 * jnp.array([*self.alpha, *[0.0] * sites])), space)
+        exact = fock.evolve(fock.compile_operator(H, space), ket, times)
+        values = jax.vmap(lambda ket: jnp.array([jnp.vdot(ket, op(ket)).real for op in operators]))(exact)
+        kets = jax.jit(jax.vmap(partial(fock.state_vector, space=space, normalize=True)))(states)
+
+        out = jax.device_get(out) | {"t": times, "x_exact": values[:, :sites], "n_exact": values[:, sites:]}
+        return {"seconds": seconds}, out | {"fidelity": jnp.abs(jnp.sum(exact.conj() * kets, axis=1)) ** 2}
 
 
-class SweepConfig(Config):
-    """Top-level sweep configuration parsed via `gaussianx.experiment.run_cli`."""
-
-    kerr_branches: tuple[int, ...] = (1, 4, 6, 8)
-    bh_branches: tuple[int, ...] = (1, 4, 8)
-    include_squeezed_bh: bool = True
-    kerr_dt: float = 0.0008
-    bh_dt: float = 0.005
-    reg: float = 1.0e-6
-    integrator: str = "gl4"
-    force: bool = False
-    plot: bool = True
-    runs_dir: str = str(HERE / "runs")
-    resources: Resources = Resources()
-
-
-# ---------------------------------------------------------------------------
-# Exact Fock-space references & state conversion
-# ---------------------------------------------------------------------------
-
-
-def _exact_path(H, space: fock.BosonFock, alpha: np.ndarray, times: np.ndarray, operators):
-    """Exact kets from the coherent state `alpha`, and the mean of every operator along the path."""
-    psi0 = fock.state_vector(Coherent(jnp.asarray(np.concatenate((2.0 * alpha.real, 2.0 * alpha.imag)))), space)
-    measured = [fock.compile_operator(op, space) for op in operators]
-    path = fock.evolve(
-        fock.compile_operator(H, space),
-        psi0,
-        times,
-        lambda psi: (psi, *(jnp.vdot(psi, op(psi)).real for op in measured)),
-    )
-    return tuple(np.asarray(a) for a in path)
-
-
-# ---------------------------------------------------------------------------
-# Initial multi-Gaussian state builders
-# ---------------------------------------------------------------------------
-
-
-def _seed_kerr(model: KerrRevival, M: int) -> GaussianSum:
-    alpha0 = complex(model.alpha0)
-    if M == 1:
-        alphas = np.array([alpha0], dtype=np.complex128)
-        coeffs = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        angles = np.linspace(0.0, 2.0 * np.pi, M, endpoint=False)
-        da = model.ring_radius * np.exp(1j * angles)
-        alphas = alpha0 + da
-        coeffs = np.exp(-1j * np.imag(np.conj(alpha0) * da)) / M
-    dR = jnp.asarray(np.stack((2.0 * alphas.real, 2.0 * alphas.imag), axis=-1))
-    return GaussianSum(jnp.asarray(coeffs, dtype=jnp.complex128), Coherent(dR)).normalize()
-
-
-def _seed_bh_dimer(model: BoseHubbardDimer, M: int, *, squeezed: bool) -> GaussianSum:
-    al0 = np.array([complex(model.alpha0), 0.0j], dtype=np.complex128)
-    if M == 1:
-        alphas = al0[None, :]
-        coeffs = np.array([1.0 + 0.0j], dtype=np.complex128)
-    else:
-        angles = np.linspace(0.0, 2.0 * np.pi, M, endpoint=False)
-        da0 = model.r0 * np.exp(1j * angles)
-        da1 = model.r1 * np.exp(1j * (2.0 * angles + model.phase_offset))
-        alphas = np.stack((al0[0] + da0, al0[1] + da1), axis=-1)
-        dR_tmp = np.concatenate((2.0 * alphas.real, 2.0 * alphas.imag), axis=-1)
-        tmp = GaussianSum(jnp.ones((M,), dtype=jnp.complex128), Coherent(jnp.asarray(dR_tmp)))
-        S = np.asarray(tmp.gram_matrix())
-        target = Coherent(jnp.array([2.0 * al0[0].real, 0.0, 0.0, 0.0]))
-        b = np.asarray(tmp.row_overlap(target))
-        coeffs = np.linalg.solve(S + 1.0e-10 * np.eye(M), b)
-    dR = jnp.asarray(np.concatenate((2.0 * alphas.real, 2.0 * alphas.imag), axis=-1))
-    if squeezed:
-        G0 = jnp.broadcast_to(jnp.eye(4, dtype=dR.dtype), (M, 4, 4))
-        return GaussianSum(jnp.asarray(coeffs, dtype=jnp.complex128), BosonGaussian(dR, G0)).normalize()
-    return GaussianSum(jnp.asarray(coeffs, dtype=jnp.complex128), Coherent(dR)).normalize()
-
-
-# ---------------------------------------------------------------------------
-# Single-run cached computation
-# ---------------------------------------------------------------------------
-
-
-def _run_single(cfg: SingleRunConfig, run_dir: Run):
+def compute(config: Evolution, run: Run):
     with jax.enable_x64():
-        model = cfg.model
-        n_intervals = int(round(model.t_final / (cfg.dt * cfg.stride)))
-        n_steps = n_intervals * cfg.stride
-        times = np.arange(n_intervals + 1, dtype=np.float64) * (cfg.dt * cfg.stride)
-
-        if isinstance(model, KerrRevival):
-            H = BoseHubbard(jnp.array([[model.omega]]), jnp.array([model.K]))
-            X_op = boson_linear_word(jnp.array([1.0, 0.0]), kind="boson_quadrature_linear")
-            N_op = boson_quadratic_word(jnp.array([[1.0]]), kind="boson_hopping")
-            init = _seed_kerr(model, cfg.n_branches)
-
-            def obs(s, H_arg, _):
-                return (s.expect(H_arg), s.expect(X_op), s.expect(N_op), s.norm_squared(), s)
-
-            t0 = time.perf_counter()
-            final_state, (Es, obs_tdvp, n_tdvp, n2s, states) = ng.driver.RealTime(
-                H, init, dt=cfg.dt, integrator=cfg.integrator
-            ).trajectory(n_steps, obs, stride=cfg.stride)
-            Es.block_until_ready()
-            wall = time.perf_counter() - t0
-
-            space = fock.BosonFock(1, model.n_max)
-            alpha = np.array([complex(model.alpha0)])
-            psi_ed, obs_ed, n_ed = _exact_path(H, space, alpha, times, (X_op, N_op))
-            pur_arr = np.zeros_like(times)
-        else:
-            t_mat = jnp.array([[0.0, -model.J], [-model.J, 0.0]])
-            H = BoseHubbard(t_mat, jnp.array([model.U, model.U]))
-            Z_op = boson_quadratic_word(jnp.diag(jnp.array([1.0, -1.0])), kind="boson_hopping")
-            N_op = boson_quadratic_word(jnp.eye(2), kind="boson_hopping")
-            init = _seed_bh_dimer(model, cfg.n_branches, squeezed=cfg.squeezed)
-
-            def obs(s, H_arg, _):
-                pur = (
-                    jnp.max(ng.bosons.purity_defect(s.branches.Gamma_b))
-                    if cfg.squeezed
-                    else jnp.asarray(0.0, dtype=jnp.float64)
-                )
-                return (
-                    s.expect(H_arg),
-                    s.expect(Z_op),
-                    s.expect(N_op),
-                    s.norm_squared(),
-                    pur,
-                    s,
-                )
-
-            t0 = time.perf_counter()
-            final_state, (Es, obs_tdvp, n_tdvp, n2s, purs, states) = ng.driver.RealTime(
-                H, init, dt=cfg.dt, integrator=cfg.integrator
-            ).trajectory(n_steps, obs, stride=cfg.stride)
-            Es.block_until_ready()
-            wall = time.perf_counter() - t0
-
-            space = fock.BosonFock(2, model.n_max)
-            alpha = np.array([complex(model.alpha0), 0.0j])
-            psi_ed, obs_ed, n_ed = _exact_path(H, space, alpha, times, (Z_op, N_op))
-            pur_arr = np.asarray(purs, dtype=np.float64)
-
-        lift = jax.jit(jax.vmap(lambda s: fock.state_vector(s, space, normalize=True)))
-        kets = np.asarray(lift(states))
-        fids = np.abs(np.sum(psi_ed.conj() * kets, axis=1)) ** 2
-
-        Es_np = np.asarray(Es, dtype=np.float64)
-        obs_np = np.asarray(obs_tdvp, dtype=np.float64)
-        n_np = np.asarray(n_tdvp, dtype=np.float64)
-        n2_np = np.asarray(n2s, dtype=np.float64)
-        e_err = np.abs(Es_np - Es_np[0])
-        n2_err = np.abs(n2_np - 1.0)
-
-        metrics = {
-            "model_name": type(model).__name__,
-            "ansatz": "squeezed" if cfg.squeezed else "coherent",
-            "energy_0": float(Es_np[0]),
-            "energy_drift": float(np.max(e_err)),
-            "norm_drift": float(np.max(n2_err)),
-            "max_purity_defect": float(np.max(pur_arr)),
-            "max_obs_error": float(np.max(np.abs(obs_np - obs_ed))),
-            "max_n_error": float(np.max(np.abs(n_np - n_ed))),
-            "init_fidelity": float(fids[0]),
-            "min_fidelity": float(np.min(fids)),
-            "mean_fidelity": float(np.mean(fids)),
-            "final_fidelity": float(fids[-1]),
-            "n_steps": int(n_steps),
-            "wall_seconds": float(wall),
-        }
-        arrays = {
-            "times": times,
-            "obs_tdvp": obs_np,
-            "obs_ed": obs_ed,
-            "n_tdvp": n_np,
-            "n_ed": n_ed,
-            "fidelity": fids,
-            "energy_err": e_err,
-            "norm_err": n2_err,
-            "purity_defect": pur_arr,
-        }
-        return metrics, arrays, final_state
+        return jax.device_get(config.compute())
 
 
-# ---------------------------------------------------------------------------
-# CSV export & publication figure
-# ---------------------------------------------------------------------------
-
-
-def _export_csvs(kerr_runs: list[tuple[SingleRunConfig, Run]], bh_runs: list[tuple[SingleRunConfig, Run]]):
-    all_runs = [r for _, r in kerr_runs] + [r for _, r in bh_runs]
-    rows = records(all_runs)
-    summary_cols = [
-        "run",
-        "model_name",
-        "n_branches",
-        "ansatz",
-        "integrator",
-        "dt",
-        "reg",
-        "energy_0",
-        "energy_drift",
-        "norm_drift",
-        "max_purity_defect",
-        "max_obs_error",
-        "max_n_error",
-        "init_fidelity",
-        "min_fidelity",
-        "final_fidelity",
-        "wall_seconds",
-    ]
-    write_rows(HERE / "summary.csv", rows, summary_cols, extras="ignore")
-
-    def _write_traj(path: Path, run_list: list[tuple[SingleRunConfig, Run]], obs_label: str):
-        first_arr = run_list[0][1].load_arrays()
-        times = first_arr["times"]
-        cols = ["t", f"{obs_label}_ed"]
-        data: dict[str, np.ndarray] = {"t": times, f"{obs_label}_ed": first_arr["obs_ed"]}
-        for cfg_i, r_i in run_list:
-            arr = r_i.load_arrays()
-            tag = f"M{cfg_i.n_branches}_{'sq' if cfg_i.squeezed else 'coh'}"
-            cols.extend([f"{obs_label}_{tag}", f"fid_{tag}", f"dE_{tag}"])
-            data[f"{obs_label}_{tag}"] = arr["obs_tdvp"]
-            data[f"fid_{tag}"] = arr["fidelity"]
-            data[f"dE_{tag}"] = arr["energy_err"]
-        write_rows(path, ([f"{float(data[c][i]):.10g}" for c in cols] for i in range(len(times))), cols)
-
-    _write_traj(HERE / "kerr_trajectories.csv", kerr_runs, "x")
-    _write_traj(HERE / "bose_hubbard_trajectories.csv", bh_runs, "imbalance")
-
-
-def _plot_figure(
-    kerr_runs: list[tuple[SingleRunConfig, Run]],
-    bh_runs: list[tuple[SingleRunConfig, Run]],
-    out_pdf: Path,
-):
-    import matplotlib.pyplot as plt
-    from gaussianx import plotting
-
-    color_map = {
-        (1, False): plotting.GRAY,
-        (4, False): plotting.GOLD,
-        (6, False): plotting.RUST,
-        (8, False): plotting.BLUE,
-        (4, True): plotting.TEAL,
-    }
-    ls_map = {
-        (1, False): "--",
-        (4, False): "-",
-        (6, False): "-",
-        (8, False): "-",
-        (4, True): "-.",
+def grid() -> dict[str, list[Evolution]]:
+    # The circles were chosen by hand; other radii and phases were not tried systematically.
+    options = {"cutoff": 30, "dt": 0.0008, "stride": 62, "intervals": 253}
+    kerr = partial(Evolution, hopping=((1.0,),), U=0.5, alpha=(1.2,), **options)
+    options = {"cutoff": 12, "dt": 0.005, "stride": 10, "intervals": 200}
+    dimer = partial(Evolution, hopping=((0.0, -1.0), (-1.0, 0.0)), U=0.8, alpha=(1.2, 0.0), **options)
+    narrow = {"radii": (0.42, 0.34), "phase": 0.35}
+    return {
+        "kerr": [kerr(branches=M, radii=(radius,)) for M, radius in ((1, 0.0), (4, 0.5), (6, 0.5), (8, 0.72))],
+        "bose_hubbard": [
+            dimer(branches=1, radii=(0.0, 0.0)),
+            dimer(branches=4, **narrow),
+            dimer(branches=8, radii=(0.5, 0.45), phase=0.7),
+            dimer(branches=4, squeezed=True, **narrow),
+        ],
     }
 
-    with plotting.style():
-        fig, axes = plt.subplots(2, 2, figsize=(8.4, 5.5))
-        fig.get_layout_engine().set(w_pad=0.12, h_pad=0.10, wspace=0.06, hspace=0.08)
-        ax_kx, ax_kf, ax_bz, ax_bf = axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]
 
-        # --- Panel (a): Kerr <x(t)> collapse & revival ---
-        k0 = kerr_runs[0][1].load_arrays()
-        t_k = k0["times"]
-        T_rev = 4.0 * math.pi
-        tau_k = t_k / T_rev
-        ax_kx.axvline(0.5, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.65)
-        ax_kx.axvline(1.0, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.65)
-        ax_kx.plot(tau_k, k0["obs_ed"], color=plotting.INK, lw=1.65, label="Fock ED", zorder=5)
-        for cfg_i, r_i in kerr_runs:
-            arr = r_i.load_arrays()
-            key = (cfg_i.n_branches, cfg_i.squeezed)
-            ax_kx.plot(
-                tau_k,
-                arr["obs_tdvp"],
-                color=color_map.get(key, plotting.PLUM),
-                ls=ls_map.get(key, "-"),
-                lw=1.0 if cfg_i.n_branches == 1 else 1.25,
-                alpha=0.80 if cfg_i.n_branches == 1 else 0.95,
-                label=f"$M={cfg_i.n_branches}$",
-                zorder=4 if cfg_i.n_branches >= 6 else 3,
+# --- Tables ---
+
+
+def position(x: np.ndarray, n: np.ndarray) -> np.ndarray:
+    return x[:, 0]
+
+
+def imbalance(x: np.ndarray, n: np.ndarray) -> np.ndarray:
+    return n[:, 0] - n[:, 1]
+
+
+OBSERVABLES = {"kerr": ("x", position), "bose_hubbard": ("imbalance", imbalance)}
+
+
+def collect(root: Path) -> None:
+    summary = []
+    for model, configs in finished(grid(), root):
+        name, observable = OBSERVABLES[model]
+        table = {}
+        for config in configs:
+            run = Run.of(config, root)
+            data = run.load_arrays()
+            values, exact = observable(data["x"], data["n"]), observable(data["x_exact"], data["n_exact"])
+            number_error = (data["n"] - data["n_exact"]).sum(axis=1)
+            drift, fidelity = np.abs(data["energy"] - data["energy"][0]), data["fidelity"]
+            table |= {"t": data["t"], f"{name}_ed": exact}
+            table |= {f"{name}_{config.label}": values, f"fid_{config.label}": fidelity, f"dE_{config.label}": drift}
+            summary.append(
+                {
+                    "model": model,
+                    "branches": config.branches,
+                    "squeezed": config.squeezed,
+                    "energy": data["energy"][0],
+                    "energy_drift": drift.max(),
+                    "norm_drift": np.abs(data["norm"] - 1.0).max(),
+                    "purity_defect": data["purity_defect"].max(),
+                    "observable_error": np.abs(values - exact).max(),
+                    "number_error": np.abs(number_error).max(),
+                    "initial_fidelity": fidelity[0],
+                    "min_fidelity": fidelity.min(),
+                    "final_fidelity": fidelity[-1],
+                    **run.metrics,
+                }
             )
-        ax_kx.text(0.515, 2.74, "2-cat", fontsize=7.5, color=plotting.GRAY, va="center")
-        ax_kx.text(0.985, 2.74, "revival", fontsize=7.5, color=plotting.GRAY, ha="right", va="center")
-        ax_kx.set_xlim(0.0, 1.03)
-        ax_kx.set_ylim(-3.25, 3.05)
-        ax_kx.set_xlabel(r"$t / T_{\mathrm{rev}}$  ($T_{\mathrm{rev}} = 2\pi / K$)")
-        ax_kx.set_ylabel(r"$\langle \hat{x}(t) \rangle$")
-        ax_kx.set_title(r"(a) Kerr collapse & revival ($\alpha_0=1.2,\,K=0.5$)")
-        ax_kx.legend(
-            loc="lower center",
-            ncol=5,
-            fontsize=7.3,
-            columnspacing=0.75,
-            handlelength=1.25,
-            handletextpad=0.35,
-        )
-
-        # --- Panel (b): Kerr infidelity 1 - F(t) & GL4 energy drift ---
-        for cfg_i, r_i in kerr_runs:
-            arr = r_i.load_arrays()
-            m = r_i.metrics
-            key = (cfg_i.n_branches, cfg_i.squeezed)
-            infid = np.maximum(1.0 - arr["fidelity"], 1.0e-15)
-            dE_max = m["energy_drift"]
-            exp_e = int(math.floor(math.log10(max(dE_max, 1e-16))))
-            mant_e = dE_max / (10.0**exp_e)
-            lbl = rf"$M={cfg_i.n_branches}$ ($|\Delta E|\!\leq\!{mant_e:.1f}\!\times\!10^{{{exp_e}}}$)"
-            ax_kf.semilogy(
-                tau_k,
-                infid,
-                color=color_map.get(key, plotting.PLUM),
-                ls=ls_map.get(key, "-"),
-                lw=1.25,
-                label=lbl,
-            )
-        ax_kf.axvline(0.5, color=plotting.GRAY, ls=":", lw=0.7, alpha=0.65)
-        ax_kf.set_xlim(0.0, 1.03)
-        ax_kf.set_ylim(2.0e-7, 3.0)
-        ax_kf.set_xlabel(r"$t / T_{\mathrm{rev}}$")
-        ax_kf.set_ylabel(r"Infidelity  $1 - |\langle \Psi_{\mathrm{ED}} | \Psi \rangle|^2$")
-        ax_kf.set_title(r"(b) Kerr state infidelity & GL4 energy bound")
-        ax_kf.legend(loc="lower right", fontsize=7.3, handlelength=1.45)
-
-        # --- Panel (c): Bose-Hubbard dimer imbalance <n0 - n1> ---
-        b0 = bh_runs[0][1].load_arrays()
-        t_b = b0["times"]
-        ax_bz.axhline(0.0, color=plotting.GRAY, ls=":", lw=0.6, alpha=0.6)
-        ax_bz.plot(t_b, b0["obs_ed"], color=plotting.INK, lw=1.65, label="Fock ED", zorder=5)
-        for cfg_i, r_i in bh_runs:
-            arr = r_i.load_arrays()
-            key = (cfg_i.n_branches, cfg_i.squeezed)
-            tag = f"$M={cfg_i.n_branches}$ sq." if cfg_i.squeezed else f"$M={cfg_i.n_branches}$"
-            ax_bz.plot(
-                t_b,
-                arr["obs_tdvp"],
-                color=color_map.get(key, plotting.PLUM),
-                ls=ls_map.get(key, "-"),
-                lw=1.0 if cfg_i.n_branches == 1 else 1.25,
-                alpha=0.80 if cfg_i.n_branches == 1 else 0.95,
-                label=tag,
-                zorder=4 if (cfg_i.n_branches >= 8 or cfg_i.squeezed) else 3,
-            )
-        ax_bz.set_xlim(0.0, float(t_b[-1]))
-        ax_bz.set_ylim(-2.10, 1.72)
-        ax_bz.set_xlabel(r"Time $J t$")
-        ax_bz.set_ylabel(r"Imbalance $\langle \hat{n}_0 - \hat{n}_1 \rangle$")
-        ax_bz.set_title(r"(c) Bose–Hubbard dimer ($J=1,\,U=0.8$)")
-        ax_bz.legend(
-            loc="lower center",
-            ncol=5,
-            fontsize=7.2,
-            columnspacing=0.65,
-            handlelength=1.25,
-            handletextpad=0.32,
-        )
-
-        # --- Panel (d): Bose-Hubbard dimer fidelity F(t) ---
-        for cfg_i, r_i in bh_runs:
-            arr = r_i.load_arrays()
-            m = r_i.metrics
-            key = (cfg_i.n_branches, cfg_i.squeezed)
-            tag = f"$M={cfg_i.n_branches}$ sq." if cfg_i.squeezed else f"$M={cfg_i.n_branches}$"
-            dE_max = m["energy_drift"]
-            exp_e = int(math.floor(math.log10(max(dE_max, 1e-16))))
-            mant_e = dE_max / (10.0**exp_e)
-            lbl = rf"{tag} ($|\Delta E|\!\leq\!{mant_e:.1f}\!\times\!10^{{{exp_e}}}$)"
-            ax_bf.plot(
-                t_b,
-                arr["fidelity"],
-                color=color_map.get(key, plotting.PLUM),
-                ls=ls_map.get(key, "-"),
-                lw=1.25,
-                label=lbl,
-            )
-        ax_bf.set_xlim(0.0, float(t_b[-1]))
-        ax_bf.set_ylim(0.0, 1.06)
-        ax_bf.set_xlabel(r"Time $J t$")
-        ax_bf.set_ylabel(r"Fidelity $|\langle \Psi_{\mathrm{ED}}(t) | \Psi(t) \rangle|^2$")
-        ax_bf.set_title(r"(d) Bose–Hubbard fidelity vs Fock ED ($n_{\max}=12$)")
-        ax_bf.legend(
-            loc="center right",
-            bbox_to_anchor=(0.92, 0.42),
-            fontsize=7.2,
-            handlelength=1.45,
-        )
-
-        plotting.savefig(fig, out_pdf)
-        plt.close(fig)
+        write_rows(HERE / f"{model}_trajectories.csv", pd.DataFrame(table), float_format="%.10g")
+    write_rows(HERE / "summary.csv", summary)
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
+# --- Figure ---
+
+STYLES = {
+    "M1_coh": ("$M = 1$", plotting.GRAY, "--"),
+    "M4_coh": ("$M = 4$", plotting.GOLD, "-"),
+    "M6_coh": ("$M = 6$", plotting.RUST, "-"),
+    "M8_coh": ("$M = 8$", plotting.BLUE, "-"),
+    "M4_sq": ("$M = 4$, squeezed", plotting.TEAL, "-."),
+}
 
 
-def main(cfg: SweepConfig) -> None:
-    runs_root = Path(cfg.runs_dir)
-    bh_model = BoseHubbardDimer()
-
-    kerr_stride = max(1, int(round(0.05 / cfg.kerr_dt)))
-    bh_stride = max(1, int(round(0.05 / cfg.bh_dt)))
-
-    kerr_runs: list[tuple[SingleRunConfig, Run]] = []
-    for M in cfg.kerr_branches:
-        # Per-M seed override, set by hand (not scanned); disclosed in README with the initial fidelities.
-        k_model = KerrRevival(ring_radius=0.72 if M >= 8 else 0.50)
-        rcfg = SingleRunConfig(
-            model=k_model,
-            n_branches=M,
-            squeezed=False,
-            dt=cfg.kerr_dt,
-            stride=kerr_stride,
-            reg=cfg.reg,
-            integrator=cfg.integrator,
-            resources=cfg.resources,
-        )
-        r = cache_or_run(
-            rcfg,
-            lambda run_h, c=rcfg: _run_single(c, run_h),
-            root=runs_root,
-            force=cfg.force,
-        )
-        m = r.metrics
-        print(
-            f"[Kerr M={M:2d} coh | {r.id}] "
-            f"dE={m['energy_drift']:.2e}  dn2={m['norm_drift']:.2e}  "
-            f"max|dx|={m['max_obs_error']:.3e}  minF={m['min_fidelity']:.6f}  "
-            f"finF={m['final_fidelity']:.6f}  ({m['wall_seconds']:.1f}s)"
-        )
-        kerr_runs.append((rcfg, r))
-
-    bh_specs = [(M, False) for M in cfg.bh_branches]
-    if cfg.include_squeezed_bh:
-        bh_specs.append((4, True))
-
-    bh_runs: list[tuple[SingleRunConfig, Run]] = []
-    for M, sq in bh_specs:
-        # Per-run seed override for M >= 8 coherent, set by hand (not scanned); disclosed in README.
-        b_model = (
-            BoseHubbardDimer(r0=0.50, r1=0.45, phase_offset=0.70)
-            if (M >= 8 and not sq)
-            else bh_model
-        )
-        rcfg = SingleRunConfig(
-            model=b_model,
-            n_branches=M,
-            squeezed=sq,
-            dt=cfg.bh_dt,
-            stride=bh_stride,
-            reg=cfg.reg,
-            integrator=cfg.integrator,
-            resources=cfg.resources,
-        )
-        r = cache_or_run(
-            rcfg,
-            lambda run_h, c=rcfg: _run_single(c, run_h),
-            root=runs_root,
-            force=cfg.force,
-        )
-        m = r.metrics
-        tag = "sq " if sq else "coh"
-        print(
-            f"[BH   M={M:2d} {tag} | {r.id}] "
-            f"dE={m['energy_drift']:.2e}  dn2={m['norm_drift']:.2e}  "
-            f"pur={m['max_purity_defect']:.2e}  max|dz|={m['max_obs_error']:.3e}  "
-            f"minF={m['min_fidelity']:.6f}  finF={m['final_fidelity']:.6f}  ({m['wall_seconds']:.1f}s)"
-        )
-        bh_runs.append((rcfg, r))
-
-    _export_csvs(kerr_runs, bh_runs)
-    if cfg.plot:
-        out_pdf = HERE / "fig1_boson_multi_gaussian_tdvp.pdf"
-        _plot_figure(kerr_runs, bh_runs, out_pdf)
-        print(f"Saved figure -> {out_pdf}")
+@plotting.style()
+def plot() -> None:
+    figure, axes = plt.subplots(2, 2, figsize=(8.8, 6.0), layout="constrained")
+    lines = {}
+    for (left, right), (model, (name, _)) in zip(axes, OBSERVABLES.items()):
+        table = pd.read_csv(HERE / f"{model}_trajectories.csv")
+        t = table.t / (4.0 * math.pi) if model == "kerr" else table.t
+        lines["Exact"] = left.plot(t, table[f"{name}_ed"], color=plotting.INK, lw=1.7)[0]
+        for key, (label, color, line) in STYLES.items():
+            if f"fid_{key}" in table:
+                lines[label] = left.plot(t, table[f"{name}_{key}"], color=color, ls=line, lw=1.2)[0]
+                right.semilogy(t, 1.0 - table[f"fid_{key}"], color=color, ls=line, lw=1.2)
+        right.set_ylabel(r"Infidelity $1 - |\langle\Psi_\mathrm{exact}|\Psi\rangle|^2$")
+    (a, b), (c, d) = axes
+    time = r"Time $t / T_\mathrm{rev}$, with the revival time $T_\mathrm{rev} = 2\pi / U$"
+    a.set(title="(a) Kerr oscillator, position", xlabel=time, ylabel=r"$\langle x \rangle$")
+    b.set(title="(b) Kerr oscillator, error of the state", xlabel=time)
+    c.set(title="(c) Bose-Hubbard dimer, imbalance", xlabel="Time $J t$", ylabel=r"$\langle n_0 - n_1 \rangle$")
+    d.set(title="(d) Bose-Hubbard dimer, error of the state", xlabel="Time $J t$")
+    figure.legend(lines.values(), lines, loc="outside lower center", ncols=len(lines))
+    plotting.savefig(figure, HERE / "fig1_boson_multi_gaussian_tdvp.pdf", close=True)
 
 
 if __name__ == "__main__":
-    run_cli(SweepConfig, main)
+    sweep_cli(grid(), compute, collect, HERE / "runs", plot=plot)

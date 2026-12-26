@@ -737,35 +737,6 @@ def homodyne_conditional(
     return c_cond, mu_cond, S_cond, prob
 
 
-def homodyne_shots(
-    outcomes: Array,
-    c: Array,
-    mu: Array,
-    Sigma: Array,
-    meas_index: int,
-    keep_indices: Sequence[int],
-) -> tuple[Array, Array, Array, Array]:
-    r"""Condition an LCG state with one shared covariance `(2M, 2M)` on many outcomes of the quadrature `meas_index`.
-
-    After outcome $r_s$, component $i$ of the state of the quadratures $A =$ `keep_indices` has the weight
-    `weights[s, i]`, the mean `offsets[i] + gain * r_s` and the covariance `covariance`, as in
-    `homodyne_conditional`. No shot stores its own means, and `batch_gkp_bin_probability` accepts this form.
-
-    Returns
-    -------
-    tuple[Array, Array, Array, Array]
-        `(weights, offsets, gain, covariance)` of shapes `(n_shots, N_G)`, `(N_G, |A|)`, `(|A|,)` and `(|A|, |A|)`.
-    """
-    mu, S = jnp.asarray(mu), jnp.asarray(Sigma, jnp.float64)
-    a = np.asarray(keep_indices)
-    gain = S[a, meas_index] / S[meas_index, meas_index]
-    distance = jnp.asarray(outcomes, jnp.float64)[:, None] - mu[:, meas_index]
-    log_g = -0.5 * distance * distance / S[meas_index, meas_index]
-    weights, _ = jax.vmap(_posterior_weights, in_axes=(None, 0))(_double(c), log_g)
-    offsets = mu[:, a] - mu[:, meas_index, None] * gain
-    return weights, offsets, gain, S[a[:, None], a] - jnp.outer(gain, S[meas_index, a])
-
-
 @partial(jax.jit, static_argnames=("chunk_size", "even_parity"))
 def wigner_grid_eval(
     xs: Array,
@@ -853,36 +824,16 @@ def sample_homodyne_1d(
     return (samples, count) if return_count else samples
 
 
-def batch_gkp_bin_probability(
-    c: Array,
-    mu_1d: Array,
-    var_1d: Array | float,
-    shifts: Array,
-    *,
-    alpha: float | Array = 1.0,
-    spacing: float = math.sqrt(math.pi),
-    n_terms: int | None = None,
-) -> Array:
-    r"""Batched Fourier GKP even-bin readout across shifted shots in one BLAS pass (`2103.05530`).
-
-    Evaluates `gkp_bin_probability` for shot-dependent centers
-    $\mu_{s, i} = \mu_i + \alpha \cdot \mathrm{shifts}_s$ across all
-    shots $s = 0, \dots, S - 1$ using trigonometric addition
-    $\cos\bigl(k(\mu_i + \alpha\,\mathrm{shifts}_s)\bigr)$ in a single matrix product.
-    `c` may be `(N_G,)` (shared weights) or `(S, N_G)` (per-shot conditional weights).
-    """
-    c, mu, var = _double(c), _double(mu_1d), jnp.asarray(var_1d, jnp.float64)
-    w0 = math.pi / spacing
+def _square_wave(var: Array, spacing: float, n_terms: int | None) -> tuple[Array, Array]:
+    r"""Frequencies `(K,)` of the even bins as a function of the position, and their amplitudes for variances `var`."""
+    var = jnp.asarray(var, jnp.float64)
     if n_terms is None:
         narrowest = max(float(np.min(np.asarray(var))), 1e-6)
-        n_terms = max(14, math.ceil(math.sqrt(74.0 / narrowest) / (2.0 * w0)))
+        n_terms = max(14, math.ceil(math.sqrt(74.0 / narrowest) * spacing / (2.0 * math.pi)))
     odd = 2.0 * jnp.arange(n_terms) + 1.0
-    k = odd * w0
-    coefficients = (2.0 / math.pi) * (-1.0) ** jnp.arange(n_terms) / odd * jnp.exp(-0.5 * var[..., None] * k * k)
-    angles = mu[:, None] * k
-    phase = (alpha * jnp.asarray(shifts, jnp.float64))[:, None] * k
-    waves = (c @ (coefficients * jnp.cos(angles))) * jnp.cos(phase) - (c @ (coefficients * jnp.sin(angles))) * jnp.sin(phase)
-    return (0.5 * jnp.sum(c, axis=-1) + jnp.sum(waves, axis=-1)).real
+    omega = odd * math.pi / spacing
+    signs = (-1.0) ** jnp.arange(n_terms)
+    return omega, (2.0 / math.pi) * signs / odd * jnp.exp(-0.5 * var[..., None] * omega * omega)
 
 
 def gkp_bin_probability(
@@ -910,7 +861,42 @@ def gkp_bin_probability(
 
     The corresponding logical Pauli expectation is $\langle \bar{Z} \rangle = 2 P_{\mathrm{even}} - 1$.
     """
-    return batch_gkp_bin_probability(c, mu_1d, var_1d, jnp.zeros(1), spacing=spacing, n_terms=n_terms)[0]
+    c = _double(c)
+    omega, amplitudes = _square_wave(var_1d, spacing, n_terms)
+    waves = amplitudes * jnp.cos(_double(mu_1d)[:, None] * omega)
+    return (0.5 * jnp.sum(c) + jnp.sum(c @ waves)).real
+
+
+def gkp_bin_probability_given(
+    outcomes: Array,
+    c: Array,
+    mu: Array,
+    Sigma: Array,
+    *,
+    spacing: float = math.sqrt(math.pi),
+    n_terms: int | None = None,
+) -> np.ndarray:
+    r"""`gkp_bin_probability` of one quadrature for each of the `outcomes` `(S,)` of another one that commutes with it.
+
+    `mu` `(N_G, 2)` holds the centers along the first and the measured quadrature, and all components share the
+    covariance `Sigma` `(2, 2)`. After the outcome $r$, component $i$ has the weight
+    $\propto c_i \mathcal{N}(r; \mu_{i2}, \Sigma_{22})$, the mean $\mu_{i1} + \gamma (r - \mu_{i2})$ with
+    $\gamma = \Sigma_{12} / \Sigma_{22}$ and the variance $\Sigma_{11} - \gamma \Sigma_{12}$. The components are first
+    summed over equal $\mu_{i2}$, of which there are often few, so that no array has the shape `(S, N_G)`. This runs in
+    NumPy, because the number of different $\mu_{i2}$ sets the shapes.
+    """
+    r, c, mu, S = np.asarray(outcomes, np.float64)[:, None], np.asarray(c), np.asarray(mu), np.asarray(Sigma)
+    _, group, counts = np.unique(np.round(mu[:, 1], 8), return_inverse=True, return_counts=True)
+    order, first = np.argsort(group, kind="stable"), np.cumsum(counts) - counts
+    c, mu = c[order], mu[order]
+    gain = S[0, 1] / S[1, 1]
+    omega, amplitudes = map(np.asarray, _square_wave(S[0, 0] - gain * S[0, 1], spacing, n_terms))
+    angles = (mu[:, 0] - gain * mu[:, 1])[:, None] * omega
+    cosines, sines = (np.add.reduceat(c[:, None] * wave(angles), first) for wave in (np.cos, np.sin))
+    log_g = -0.5 * (r - mu[first, 1]) ** 2 / S[1, 1]
+    g = np.exp(log_g - log_g.real.max(axis=1, keepdims=True))
+    waves = (g @ cosines) * np.cos(gain * r * omega) - (g @ sines) * np.sin(gain * r * omega)
+    return 0.5 + (waves @ amplitudes).real / (g @ np.add.reduceat(c, first)).real
 
 
 def cat_lcg_params(
@@ -1032,7 +1018,6 @@ def gkp_lcg_params(
 
 
 __all__ = [
-    "batch_gkp_bin_probability",
     "beamsplitter_symplectic",
     "blocks_to_dense",
     "cat_lcg_params",
@@ -1041,10 +1026,10 @@ __all__ = [
     "fock_lcg_params",
     "gaussian_cptp_channel",
     "gkp_bin_probability",
+    "gkp_bin_probability_given",
     "gkp_lcg_params",
     "homodyne_conditional",
     "homodyne_marginal",
-    "homodyne_shots",
     "lcg_compress",
     "lcg_kron",
     "lcg_prune",
