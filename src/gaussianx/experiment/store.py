@@ -20,12 +20,13 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
-from multiprocessing import get_context
+from multiprocessing import get_context, parent_process
 from pathlib import Path
 from typing import Any
 
@@ -645,9 +646,10 @@ def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int 
     r"""Yield ``fn(*args)`` in order, like :func:`map`, from ``workers`` spawned processes.
 
     Each process has one BLAS thread and an XLA pool of ``PJRT_NPROC`` threads,
-    2 by default, as suits a set of small problems on one node. With
-    ``workers=1`` the calls run in this process. For a scan of configurations
-    use :func:`sweep`, which also stores each point.
+    2 by default, as suits a set of small problems on one node. The processes
+    end with this one, also if it is killed. With ``workers=1`` the calls run in
+    this process. For a scan of configurations use :func:`sweep`, which also
+    stores each point.
 
     Parameters
     ----------
@@ -666,7 +668,7 @@ def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int 
         yield from map(fn, *iterables)
         return
     results = []
-    with ProcessPoolExecutor(workers, get_context("spawn")) as pool:
+    with ProcessPoolExecutor(workers, get_context("spawn"), _end_with_parent) as pool:
         try:
             for args in zip(*iterables):
                 with _one_thread():  # `submit` starts the process
@@ -676,6 +678,16 @@ def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int 
         finally:
             for result in results:
                 result.cancel()
+
+
+def _end_with_parent() -> None:
+    """Let this process end when the process that started it has ended. A pool does not do so if that one was killed."""
+
+    def wait() -> None:
+        parent_process().join()
+        os._exit(1)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 @contextmanager
