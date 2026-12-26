@@ -69,7 +69,7 @@ Physical systems:
       xlabel: 1 / (Fermi momentum × scattering length)
       ylabel: Shifted energy / Fermi energy
       xticks: [0, 1, 2, 3, 4]
-      yticks: [-0.8, -0.4, 0, 0.4]
+      yticks: [-0.8, -0.4, 0, 0.4, 0.8]
       labels: [Polaron, Molecule]
       kind: points
     drawing: [[Fermi sea, 39, 38], [Bound pair, 108, 27]]
