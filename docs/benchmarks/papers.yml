@@ -131,18 +131,12 @@
 "2108.13730":
   title: "Spin-Holstein models in trapped-ion systems"
   journal: "Phys. Rev. Lett. 128, 120404 (2022)"
-"2110.03227":
-  title: "Experimental Realization of the Rabi-Hubbard Model with Trapped Ions"
-  journal: "Phys. Rev. Lett. 128, 160504 (2022)"
 "2204.02923":
   title: "A Variational Ansatz for the Ground State of the Quantum Sherrington-Kirkpatrick Model"
   journal: "Phys. Rev. Lett. 129, 220401 (2022)"
 "2209.10998":
   title: "Efficient variational approach to the Fermi polaron problem in two dimensions, both in and out of equilibrium"
   journal: "Phys. Rev. Research 8, 023071 (2026)"
-"2212.13983":
-  title: "Frustration- and doping-induced magnetism in a Fermi-Hubbard simulator"
-  journal: "Nature 620, 971 (2023)"
 "2303.08053":
   title: "Scalable spin squeezing in a dipolar Rydberg atom array"
   journal: "Nature 621, 728 (2023)"
@@ -158,14 +152,8 @@
 "2409.11628":
   title: "Representation theory of Gaussian unitary transformations for bosonic and fermionic systems"
   journal: "Ann. Phys. 495, 170757 (2026)"
-"2412.17801":
-  title: "Observation of emergent scaling of spin-charge correlations at the onset of the pseudogap"
-  journal: "PNAS 123, e2525539123 (2026)"
 "2501.05562":
   title: "Kondo impurity in an attractive Fermi-Hubbard bath: Equilibrium and dynamics"
-"2502.00095":
-  title: "A neutral-atom Hubbard quantum simulator in the cryogenic regime"
-  journal: "Nature 642, 909 (2025)"
 "2503.24330":
   title: "Quantum algorithms for cooling: a simple case study"
   journal: "Phys. Rev. Research 7, 033162 (2025)"

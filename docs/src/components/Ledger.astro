@@ -27,12 +27,7 @@ const title =
 const linked = linkedWork(page, tasks);
 const values = page.tables.map((table) => ({ table, rows: page.matches(targets(table)) }));
 const seenNotes = new Set<string>();
-const seenTasks = new Set<string>([
-  ...page.notes.flatMap((n) => (n.question ? [n.question.id] : [])),
-  ...Array.from(page.experiments.values())
-    .filter((t) => t.evidence === "measurements")
-    .map((t) => t.id),
-]);
+const seenTasks = new Set<string>(page.notes.flatMap((n) => (n.question ? [n.question.id] : [])));
 const seenTables = new Set<string>();
 const rows = ledger.rows.map((row) => {
   const id = rowId(row);

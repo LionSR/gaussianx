@@ -4,6 +4,11 @@ The CSV files hold values read from the vector figures of the cited papers:
 etrych_width.csv (arXiv:2508.06493v2, Fig. 2), yan_width.csv and yan_resolution.csv
 (arXiv:1904.02685v3, Fig. 3B), dodge_conductivity.csv (arXiv:2210.01114v4, Fig. 4), and zhang_tc.csv
 (arXiv:2203.07380v5, Fig. 1).
+
+The website draws two more tables itself (docs/gallery.yml): bornet_squeezing.csv, read from Fig. A2 of
+arXiv:2303.08053, and guo_total_spin.csv. The column `measured` of the latter is the released data of
+arXiv:2603.27627, Fig. 1g; `model` is the calculation in https://github.com/LionSR/physics
+(reproductions/guo-2026-dicke).
 """
 
 from pathlib import Path

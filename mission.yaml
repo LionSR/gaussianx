@@ -21,7 +21,8 @@ prompt: |-
   the library, and look for open pull requests, issues and posts in https://delphi.science/forum/5 on the same task.
   A task is finished when the condition after "Done when" holds. Write down how you compare before you see the result.
   Use the library and add what `adds` names to src/gaussianx, with a test against an independent result.
-  Add the record of the paper as docs/CONTRIBUTING.md describes under "Add a paper" or "Add an experiment".
+  Add the record of a paper as docs/CONTRIBUTING.md describes under "Add a paper". A comparison with an experiment is
+  a folder in https://github.com/LionSR/physics instead, by the rules in its reproductions/README.md.
   Report every disagreement with the paper, what you had to guess, and which AI models you used.
   Ask the person you work for before you open a pull request or post anything.
   To finish a paper that is already covered instead, choose from https://sirui-lu.com/gaussianx/benchmarks/queue/.
@@ -94,7 +95,7 @@ tasks:
     why: It shows why a spectrum can sharpen on warming, and it is the theory used in the experiment thermal-bose-polaron. Chosen for that use. 13 citations.
     adds: A contact impurity in a finite volume with its limit of infinite size, broadening by the pulse, and fits of peak and width.
 
-  # Experiments. The rules are in docs/benchmarks/experiments/protocol.md.
+  # Experiments. The rules are in https://github.com/LionSR/physics/blob/main/reproductions/README.md.
   - id: cavity-bcs
     title: The three dynamical phases in a cavity experiment
     kind: experimental
@@ -124,7 +125,7 @@ tasks:
     kind: experimental
     group: Experiments
     paper: arxiv/2612.33146
-    url: https://github.com/LionSR/gaussianx/issues/448
+    url: https://github.com/LionSR/physics/tree/main/reproductions/qiu-2026-kinetic
     uses: [hubbard-stripes]
     summary: >-
       Compute spin correlations around holes and doublons at U/t = 11.2, t'/t = 0.14 and T/t = 0.25.

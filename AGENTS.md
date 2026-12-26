@@ -20,7 +20,7 @@ Packages form a five-layer directed acyclic graph verified by AST inspection in 
 Directory roles:
 
 - **`src/gaussianx/`:** Reusable library code. When a physics kernel, solver, observable, or analysis helper written for a benchmark applies across models or papers, move it into `src/gaussianx/` and import it from the benchmark to avoid duplication.
-- **`benchmarks/`:** Paper reproductions, sweep scripts, CSV datasets, and figures. Benchmarks are internal reproduction code; neither `src/gaussianx/` nor `test/` may import from `benchmarks/`.
+- **`benchmarks/`:** Reproductions of published calculations that test the library, sweep scripts, CSV datasets, and figures. Benchmarks are internal reproduction code; neither `src/gaussianx/` nor `test/` may import from `benchmarks/`. Comparisons with experiments, which depend on many theories and assumptions, go to [LionSR/physics](https://github.com/LionSR/physics) (`reproductions/`), with general code moved into `src/gaussianx/`.
 - **`examples/`:** Short teaching scripts that finish in seconds on CPU.
 - **`test/`:** Deterministic unit and contract tests with no network downloads and no benchmark imports.
 

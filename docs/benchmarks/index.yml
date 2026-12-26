@@ -21,8 +21,6 @@ coverage: |-
 # One entry per topic directory, in the order of the sidebar and the paper index.
 # The records in each directory choose their own position with `order`.
 groups:
-  experiments:
-    title: Experiments
   electron_phonon:
     title: Electron–phonon and superconductivity
     nav_title: Electrons, spins and phonons

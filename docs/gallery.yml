@@ -185,58 +185,6 @@ Physical systems:
     note: On the 48-ion branch, the root-mean-square width (the square root of the second moment in Eq. S46) falls from
       about 18 sites to less than one; the weakest force shown samples a metastable domain wall.
 
-  rabi:
-    topic: Rabi–Hubbard model
-    question: Spin polarization reversal
-    answer: Only the stronger coupling reverses the spin polarization.
-    setup: Two ions · exact dynamics
-    source: rabi_hubbard/exact_dynamics_n2.csv
-    plot:
-      columns: [t_us, sz_edge]
-      where:
-        g_khz: 2
-      compare:
-        g_khz: 7
-      xlabel: Time (microseconds)
-      ylabel: Edge spin polarization
-      xticks: [0, 100, 200, 300, 400]
-      yticks: [-1, 0, 1]
-      labels: [2 kHz, 7 kHz]
-    drawing: [[Spin, 12, 16], [Vibration, 115, 59]]
-    motivation: The motion of the ions can transfer population between spin states.
-    result:
-      label: Fig. 3a
-      anchor: rabi-dynamics
-      refs: [fig3]
-    paper: '2110.03227'
-    note: The two frequencies, 2 and 7 kHz, label the coupling between a spin and its ion’s motion. Both ions start with
-      polarization +1 and no phonons. The calculation uses a finite phonon cutoff.
-
-  nonuniform-dicke:
-    topic: Nonuniform Dicke model
-    question: Total spin under unequal couplings
-    answer: Unequal couplings reduce the total spin.
-    setup: 60 ions · two clusters
-    source: nonuniform_dicke/echo.csv
-    plot:
-      columns: [time_ms, s2]
-      where:
-        initial: x
-        clusters: 2
-      xlabel: Time (ms)
-      ylabel: Normalized total spin ⟨S²⟩
-      xticks: [0, 1, 2, 3, 4]
-      yticks: [0, 0.25, 0.5, 0.75, 1]
-    drawing: [[Spins, 26, 15], [Shared mode, 116, 71]]
-    motivation: All 60 spins start aligned along −x.
-    result:
-      label: Fig. 1g
-      anchor: guo-fig1
-    paper: '2603.27627'
-    note: The model groups the ions into two clusters with different couplings. We divide ⟨S²⟩ by its maximum, 30 × 31.
-      Values below one show that part of the state has left the fully symmetric spin sector. This curve shows the model
-      prediction for one of the two initial states in Fig. 1g.
-
   dicke:
     topic: Dicke model
     question: Ground-state photon number
@@ -1349,12 +1297,9 @@ Open problems:
     question: Why does the model lose more total spin than the ions do?
     answer: At late times the measured total spin stays well above the prediction.
     setup: 60 ions · two-group model
-    source: nonuniform_dicke/guo-fig1g.csv
+    source: open_problems/guo_total_spin.csv
     plot:
-      columns: [time_ms, prediction, value]
-      where:
-        theory: m2
-        observable: Normalized S² from −y
+      columns: [time_ms, model, measured]
       xlabel: Time (ms)
       ylabel: Normalized total spin
       xticks: [0, 1, 2, 3, 4]

@@ -1,7 +1,7 @@
 title: Reproduction protocol
 
 intro: |-
-  Rules for repeating a published calculation and for checking the record of it. To compare theory with a measurement, use the [protocol for experiments](experiments/protocol.md). To take part, see [Contribute](https://sirui-lu.com/gaussianx/contribute/).
+  Rules for repeating a published calculation and for checking the record of it. Comparisons of theory with a measurement follow [other rules](https://sirui-lu.com/physics/reproductions/) and are kept in another repository. To take part, see [Contribute](https://sirui-lu.com/gaussianx/contribute/).
 
 philosophy:
   title: Principles

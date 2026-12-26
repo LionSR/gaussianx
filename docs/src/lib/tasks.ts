@@ -4,7 +4,6 @@ import {
   baseRef,
   label,
   overlaps,
-  panelRefs,
   registry,
   scores,
   tags,
@@ -39,10 +38,6 @@ type Request = Queue["checks"][string] & {
   title?: string;
   severity?: number;
   confidence?: number;
-  evidence?: string;
-  data?: string;
-  theories?: string[];
-  implementations?: Record<string, string>;
 };
 type Value = number | string;
 type Attachment = Submission & { file: string };
@@ -63,29 +58,6 @@ function* requests(pages: Pages): Generator<[string, Request]> {
   for (const [id, t] of Object.entries(spec.runs)) yield [id, { kind: "run", ...t }];
   for (const p of Object.values(pages).sort((a, b) => (a.label < b.label ? -1 : 1))) {
     const page = p.illustration;
-    for (const { figure } of p.content) {
-      if (!figure?.task) continue;
-      const t = p.experiments.get(figure.task.id)!;
-      yield [
-        t.id,
-        {
-          kind: "check",
-          page,
-          anchor: t.anchor,
-          refs: panelRefs(figure.paper!),
-          needs: t.needs ?? "compute",
-          target: t.target,
-          compare: t.compare,
-          observables: t.observables,
-          evidence: t.evidence,
-          ...("data" in t ? { data: t.data } : {}),
-          theories: Object.keys(t.theories),
-          implementations: Object.fromEntries(
-            Object.entries(t.theories).map(([k, t]) => [k, t.implementation]),
-          ),
-        },
-      ];
-    }
     for (const note of p.notes) {
       if (!note.question) continue;
       const { id, ...question } = note.question;

@@ -4,20 +4,15 @@ import Papers from "../../components/Papers.astro";
 import { overview, tags, views } from "../../lib/catalog.ts";
 import { pages, topics } from "../../lib/site.ts";
 import { markup, slug } from "../../lib/markup.ts";
-// Experiments have their own list.
-const all = Object.values(pages).filter((p) => !p.experiment_group);
-const papers = all.flatMap((p) => p.papers);
+const papers = Object.values(pages).flatMap((p) => p.papers);
 const scopes = views.papers.map((id) => ({
   id,
   label: tags[id].label,
   count: papers.filter((p) => p.tags.includes(id)).length,
 }));
 const md = (s: string, inline = false) => markup(s, "docs/benchmarks/index.md", inline);
-const sections = topics
-  .map((topic) => ({ ...topic, items: topic.systems.filter((page) => !page.experiment_group) }))
-  .filter((t) => t.items.length);
 const headings = [
-  ...sections.map((t) => ({ text: t.title, slug: slug(t.title), depth: 2 })),
+  ...topics.map((t) => ({ text: t.title, slug: slug(t.title), depth: 2 })),
   { text: "Running benchmarks locally", slug: "running-benchmarks-locally", depth: 2 },
 ];
 ---
@@ -41,11 +36,11 @@ const headings = [
     <summary>What the labels mean</summary>
     <Fragment set:html={md(overview.coverage)} />
   </details>
-  {sections.map((topic) => (
+  {topics.map((topic) => (
     <section class="paper-topic">
       <h2 id={slug(topic.title)}>{topic.title}</h2>
       {topic.intro && <Fragment set:html={md(topic.intro)} />}
-      <Papers pages={topic.items} />
+      <Papers pages={topic.systems} />
     </section>
   ))}
   <h2 id="running-benchmarks-locally">Running benchmarks locally</h2>

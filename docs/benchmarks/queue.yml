@@ -60,34 +60,6 @@ runs:
       finding: All 96 Gaussian and 72 quartet minimizations converged. At the printed population and $U=5$, the quartet energy agrees to four decimals. Explicit states lower the published quartet energies by at least $0.09052t$ at $U=3$ and $0.55907t$ at $U=6$.
       limits: At $U=6$, $N=98$ the primary search gives $-209.92783t$. A separate search at fixed spin populations gives $-209.92822t$. Neither state accounts for the complete spin profiles in Fig. 2.
 
-  guo-dicke-echo:
-    page: nonuniform-dicke
-    anchor: guo-fig1
-    refs: [fig1(g)]
-    needs: compute
-    target:
-      ions: 60
-      clusters: 2
-      times_ms: 0 to 4 in steps of 0.25
-      field_hz: 90
-      method: phonon-cutoff-converged unitary evolution
-    baseline:
-      method: conditional Gaussian and cluster MPS
-    observables: [normalized total spin]
-    compare: Extend the explicit oscillator check from the negative y endpoint (0.280481 vs 0.596 measured at 4 ms) to both preparations and all 17 times, and identify where the variational trace departs from the two-cluster reference.
-
-  mei-uniform-chain:
-    page: rabi
-    anchor: rabi-scaling
-    refs: [figs5]
-    needs: compute
-    target:
-      max_ions: 30
-    baseline:
-      max_ions: 30
-    observables: [finite-size scaling collapse]
-    compare: Check whether the longer chains follow the same scaling curve near the transition.
-
   wang-equilibrium:
     page: charge-order
     anchor: arxiv191001792-fig-5-structure-factors-phase-maps-and-excitation-gap-omega-5t

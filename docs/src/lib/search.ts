@@ -87,7 +87,6 @@ function records(page: Page, work: Tasks) {
       limits: [],
       tasks: [key],
       detail: t.compare,
-      theories: t.theories,
     }));
   return [...rows, ...notes, ...tasks];
 }
@@ -102,15 +101,6 @@ export function buildIndex(pages: Pages, tasks: Tasks) {
       }),
     );
   }
-  const theory_tasks = Object.fromEntries(
-    all.flatMap((p) =>
-      p.content.flatMap(({ figure }) => {
-        if (!figure?.task) return [];
-        const { points, ...task } = p.experiments.get(figure.task.id)!;
-        return [[task.id, { ...task, system: p.illustration, published: figure.paper }] as const];
-      }),
-    ),
-  );
   const papers = Object.fromEntries(
     all.flatMap((p) =>
       p.papers.map(
@@ -125,13 +115,7 @@ export function buildIndex(pages: Pages, tasks: Tasks) {
   return {
     version: 1,
     systems: byPage((p) => p.label),
-    theories: byPage((p) => p.theories),
-    theory_tasks,
-    experiment_groups: byPage((p) => p.experiment_group),
-    implementations: byPage((p) => p.implementations),
     hamiltonian: byPage((p) => p.hamiltonian),
-    conventions: byPage((p) => p.conventions),
-    source_data: byPage((p) => p.source_data),
     papers,
     sources: byPage((p) => p.urls),
     audits: byPage((p) => p.audit),

@@ -126,81 +126,27 @@ const paper = z.strictObject({
   panels: z.record(text, words).optional(),
   app: appRef.optional(),
 });
-const implementation = z
-  .strictObject({ method: text, modules: words, compute: text, code: strings })
-  .partial();
-const theory = z.strictObject({
-  label: text,
-  model: text,
-  method: text,
-  origin: z.enum(["gaussianx", "authors", "independent"]),
+const figure = z.strictObject({
+  paper: z
+    .strictObject({
+      image: text,
+      alt: text,
+      ref: text,
+      source: text,
+      caption: text,
+      panels: words.optional(),
+    })
+    .optional(),
+  calculation: z
+    .strictObject({
+      image: text,
+      alt: text,
+      label: text.optional(),
+    })
+    .optional(),
+  result: text.optional(),
+  details: z.array(z.strictObject({ title: text, body: text })).optional(),
 });
-const prediction = z.strictObject({
-  implementation: key,
-  image: text,
-  alt: text,
-  result: text,
-  coverage: z.enum(["compared", "partial", "reference", "theory"]),
-});
-const plot = z.strictObject({
-  axes: words.min(1).max(2),
-  by: words.optional(),
-  mark: z.enum(["point", "cell"]).optional(),
-  cell_size: z.tuple([z.number().positive(), z.number().positive()]).optional(),
-  color_domain: z.enum(["signed", "nonnegative"]).optional(),
-  symlog: z.number().positive().optional(),
-  reverse_y: z.boolean().optional(),
-  inversion: z.boolean().optional(),
-  observables: words.optional(),
-});
-const experiment = {
-  id: key,
-  observation: text,
-  compare: text,
-  target: z.record(text, numberOrText),
-  theories: z.record(key, prediction),
-  resources: strings.optional(),
-  needs: request.needs.optional(),
-};
-// The two evidence types have different inputs. Keep the distinction in JSON Schema too.
-const task = z.union([
-  z.strictObject({ ...experiment, evidence: z.literal("visual"), observables: words.min(1) }),
-  z.strictObject({
-    ...experiment,
-    evidence: z.literal("measurements").optional(),
-    data: text,
-    coordinates: strings.optional(),
-    plots: z.array(plot).optional(),
-    diagnostics: z
-      .record(text, z.strictObject({ label: text, source: z.enum(["experiment", "prediction"]) }))
-      .optional(),
-  }),
-]);
-const figure = z
-  .strictObject({
-    paper: z
-      .strictObject({
-        image: text,
-        alt: text,
-        ref: text,
-        source: text,
-        caption: text.optional(),
-        panels: words.optional(),
-      })
-      .optional(),
-    calculation: z
-      .strictObject({
-        image: text,
-        alt: text,
-        label: text.optional(),
-        implementation: key.optional(),
-      })
-      .optional(),
-    task: task.optional(),
-    result: text.optional(),
-    details: z.array(z.strictObject({ title: text, body: text })).optional(),
-  })
-  .refine((f) => !f.paper || f.task || f.paper.caption, "Missing paper caption");
 const table = z.strictObject({
   id: text,
   guide: text,
@@ -282,13 +228,6 @@ export const subject = z.strictObject({
   results: z.array(block),
   methods: z.array(z.union([setup, block])),
   nav_title: text.optional(),
-  experiment_group: text.optional(),
-  conventions: text.optional(),
-  implementations: z.record(key, implementation).optional(),
-  source_data: strings.optional(),
-  /** A file under benchmarks/ with the settings, limits and numbers left out of the page. */
-  details: text.optional(),
-  theories: z.record(key, theory).optional(),
   nav_order: z.number().optional(),
   order: z.number().optional(),
   hamiltonian: text.optional(),
@@ -308,7 +247,5 @@ export type Finding = z.infer<typeof finding>;
 export type Row = z.infer<typeof ledger>["rows"][number];
 export type Saved = z.infer<typeof saved>;
 export type Figure = z.infer<typeof figure>;
-export type TheoryTask = z.infer<typeof task>;
-export type Plot = z.infer<typeof plot>;
 export type Submission = z.infer<typeof contribution>;
 export type Queue = z.infer<typeof queue>;

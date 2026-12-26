@@ -24,17 +24,36 @@ const topics = Object.entries(groups).flatMap(([group, meta]) => {
   const items = records
     .filter((r) => r.file.startsWith(`benchmarks/${group}/`))
     .map((r) => ({
-      label: [r.experiment_group, r.nav_title ?? r.label].filter(Boolean).join(" · "),
+      label: r.nav_title ?? r.label,
       link: "/" + r.file.replace(/\.yml$/, "/"),
     }));
   return items.length ? [{ label: meta.nav_title ?? meta.title, items, collapsed: true }] : [];
 });
-const experiments = topics.find((t) => t.items[0].link.startsWith("/benchmarks/experiments/"));
+// Comparisons with experiments, by the addresses that their pages had on this site.
+const comparisons = "https://sirui-lu.com/physics/";
+const moved = {
+  "experiments/hubbard_microscope": "chalopin-2026-pseudogap",
+  "experiments/xu_2023_frustration": "xu-2023-frustration",
+  "experiments/xu_2025_cooling": "xu-2025-cooling",
+  "experiments/mei_2022_rabi_hubbard": "mei-2022-rabi-hubbard",
+  "electron_phonon/mei_2022_rabi_hubbard": "mei-2022-rabi-hubbard",
+  "experiments/guo_2026_dicke": "guo-2026-dicke",
+};
 
 export default defineConfig({
   site: site.origin,
   base: site.pathname,
   trailingSlash: "always",
+  redirects: {
+    "/benchmarks/experiments": comparisons,
+    "/benchmarks/experiments/protocol": comparisons + "reproductions/",
+    ...Object.fromEntries(
+      Object.entries(moved).map(([page, folder]) => [
+        "/benchmarks/" + page,
+        comparisons + "reproductions/" + folder + "/",
+      ]),
+    ),
+  },
   markdown: {
     processor: satteri({
       features: { math: true, smartPunctuation: false },
@@ -118,17 +137,10 @@ export default defineConfig({
           items: [
             { label: "All papers", link: "/benchmarks/" },
             { label: "Find a result", link: "/benchmarks/explore/" },
-            ...topics.filter((t) => t !== experiments),
+            ...topics,
           ],
         },
-        {
-          label: "Experiments",
-          collapsed: true,
-          items: [
-            { label: "All experiments", link: "/benchmarks/experiments/" },
-            ...(experiments?.items ?? []),
-          ],
-        },
+        { label: "Experiments", link: comparisons },
         {
           label: "Open problems",
           collapsed: true,
@@ -156,7 +168,6 @@ export default defineConfig({
             { label: "Overview", link: "/contribute/" },
             { label: "Open tasks", link: "/benchmarks/queue/" },
             { label: "Reproduction protocol", link: "/benchmarks/protocol/" },
-            { label: "Protocol for experiments", link: "/benchmarks/experiments/protocol/" },
           ],
         },
         pydocsSidebarGroup,
