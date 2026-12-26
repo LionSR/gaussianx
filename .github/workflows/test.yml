@@ -22,7 +22,7 @@ concurrency:
 jobs:
   cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # a run without compiled programs takes up to 45 minutes
+    timeout-minutes: 90  # a run without compiled programs takes up to an hour
     env: &env
       JAX_PLATFORMS: cpu
       JAX_COMPILATION_CACHE_DIR: /tmp/jax_cache
@@ -48,20 +48,22 @@ jobs:
       - &uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # JAX keys compiled programs by processor model, and the runners have several models, so
-      # each model has its own cache.
+      # each model has its own cache. The version of Python is part of the key because it decides
+      # how JAX compresses a program, and JAX never replaces a program that it cannot read.
       - id: cpu
         run: |
           model=$(awk -F': ' '/^model name/ {gsub(/[^A-Za-z0-9]+/, "-", $2); print $2; exit}' /proc/cpuinfo)
           echo "model=$model" >> "$GITHUB_OUTPUT"
       # Main saves the compiled programs and pull requests only read them, so the branches
-      # do not push each other's caches out of the 10 GB limit. The nightly run starts afresh.
+      # do not push each other's caches out of the 10 GB limit. The nightly run starts afresh
+      # and saves nothing.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule'
         with:
           path: /tmp/jax_cache
-          key: &cache_key jax-cpu-${{ runner.os }}-${{ steps.cpu.outputs.model }}-${{ github.run_id }}
+          key: &cache_key jax-cpu-${{ runner.os }}-py3.14-${{ steps.cpu.outputs.model }}-${{ github.run_id }}
           restore-keys: |
-            jax-cpu-${{ runner.os }}-${{ steps.cpu.outputs.model }}-
+            jax-cpu-${{ runner.os }}-py3.14-${{ steps.cpu.outputs.model }}-
       # Programs of older code pile up, and a cache of 1.1 GB failed to save.
       - run: |
           if [ -d "$JAX_COMPILATION_CACHE_DIR" ] && [ "$(du -sm "$JAX_COMPILATION_CACHE_DIR" | cut -f1)" -gt 800 ]; then
@@ -82,7 +84,7 @@ jobs:
       # Pull requests run the fast tier; main, the nightly run and manual runs include tests marked slow.
       - run: .venv/bin/python -m pytest -n auto -q --tb=short --durations=15 --ignore=test/tn ${{ github.event_name == 'pull_request' && '-m "not slow"' || '' }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main' && !cancelled()
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !cancelled()
         with:
           path: /tmp/jax_cache
           key: *cache_key
