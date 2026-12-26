@@ -22,7 +22,7 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import minimizers, plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.models.kondo_parity import extract_kondo_length, yosida_anisotropic_energy_and_m
 from gaussianx.experiment import read_rows, write_rows
@@ -64,8 +64,6 @@ def run_calculations(
     for j_par in j_par_grid:
         J_par = 2.0 * math.pi * float(j_par)
         H = kp.folded_kondo_chain(L_qpt, J_perp, J_par, sigma_x_imp=sx)
-        # Adaptive safe RK4 step for large |J|:
-        dt_step = 0.04 if max(abs(J_perp), abs(J_par)) > 4.0 else 0.06
         candidates = []
         if prev_state is not None:
             candidates.append(prev_state)
@@ -77,9 +75,7 @@ def run_calculations(
         best_res = None
         best_E = math.inf
         for cand in candidates:
-            res = kp.solve_parity_ground(
-                H, cand, dt=dt_step, tol=1e-7, max_steps=800
-            )
+            res = minimizers.minimize(H, cand, tol=1e-7, max_steps=800)
             e_val = float(H.energy(res.value))
             if e_val < best_E:
                 best_E = e_val
@@ -127,9 +123,7 @@ def run_calculations(
     for j_val in reversed(j_cloud_list):
         J_val = 2.0 * math.pi * j_val
         H = kp.folded_kondo_chain(L_cloud, J_val, J_val, sigma_x_imp=sx_c)
-        res = kp.solve_parity_ground(
-            H, prev_c, dt=0.06, tol=1e-7, max_steps=1200
-        )
+        res = minimizers.minimize(H, prev_c, tol=1e-7, max_steps=1200)
         prev_c = res.value
         sc = H.spin_correlations(res.value)
         chi_folded = np.asarray(sc.chi)
@@ -177,15 +171,11 @@ def run_calculations(
         J_val = 2.0 * math.pi * j_val
         # 1. Zero-field ground state:
         H0 = kp.folded_kondo_chain(L_ba, J_val, J_val, hz=0.0, sigma_x_imp=sx_ba)
-        res0 = kp.solve_parity_ground(
-            H0, seed_ba, dt=0.06, tol=1e-8, max_steps=1000
-        )
+        res0 = minimizers.minimize(H0, seed_ba, tol=1e-8, max_steps=1000)
         # 2. Extract T_K from zero-field susceptibility chi = dm/dh_z|_{0} = 1/(4 T_K):
         dh = 0.005
         H_dh = kp.folded_kondo_chain(L_ba, J_val, J_val, hz=dh, sigma_x_imp=sx_ba)
-        res_dh = kp.solve_parity_ground(
-            H_dh, res0.value, dt=0.06, tol=1e-8, max_steps=600
-        )
+        res_dh = minimizers.minimize(H_dh, res0.value, tol=1e-8, max_steps=600)
         m_dh = float(H_dh.impurity_sz(res_dh.value))
         m_0 = float(H0.impurity_sz(res0.value))
         chi_0 = (m_dh - m_0) / dh
@@ -200,9 +190,7 @@ def run_calculations(
                 m_h = m_0
             else:
                 H_h = kp.folded_kondo_chain(L_ba, J_val, J_val, hz=hz, sigma_x_imp=sx_ba)
-                res_h = kp.solve_parity_ground(
-                    H_h, prev_h, dt=0.05, tol=1e-8, max_steps=600
-                )
+                res_h = minimizers.minimize(H_h, prev_h, tol=1e-8, max_steps=600)
                 prev_h = res_h.value
                 m_h = float(H_h.impurity_sz(res_h.value))
             m_ba = float(kp.bethe_ansatz_magnetization(x))

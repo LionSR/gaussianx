@@ -12,6 +12,7 @@ from ...gaussian import fermion_twist, fermions
 from ...geometry.manifolds import cayley_unitary
 from ...observable.mean_field import bdg_gap_step, thermal_gap
 from ...vqs import FermionGaussian, SlaterKet
+from .kondo import ParityKondoHamiltonian
 
 
 def _paired_sea_spinor(
@@ -178,179 +179,69 @@ def two_impurity_kondo_seed(
     return FermionGaussian(Gamma_f)
 
 
-def _self_consistent_bcs_gap(
-    h_bath: Array | np.ndarray, U: float, n_iter: int = 80
-) -> Array:
-    r"""Fast pure-JAX $2N \times 2N$ spin-decoupled self-consistent BdG gap solver for BCS seeds."""
-    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
-    N = h_j.shape[0]
-    h_eff = h_j - 0.5 * U * jnp.eye(N, dtype=h_j.dtype)
-    h_eff = 0.5 * (h_eff + h_eff.T)
-    U_arr = jnp.asarray(U, dtype=h_j.dtype)
-
-    # Start from the uniform gap of the same spectrum.
-    d0 = thermal_gap(jnp.linalg.eigvalsh(h_eff), 0.5 * U_arr)
-
-    max_it = min(n_iter, 20 if N > 256 else n_iter)
-    tol = 1e-6 if N > 256 else 1e-10
-    delta0 = jnp.full((N,), jnp.maximum(d0, jnp.asarray(1e-3, dtype=h_j.dtype)), dtype=h_j.dtype)
-    delta = solvers.fixed_point(
-        lambda d, he, u: bdg_gap_step(he, d, u), delta0, h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_it
-    ).value
-    return jnp.maximum(delta, 1e-3)
+@jax.jit
+def _gap_profile(h: Array, U: Array) -> Array:
+    r"""Pairing $\Delta_j$ of a bath with the hopping `h` from the gap equation, accurate enough for a start."""
+    N = h.shape[0]
+    tol, max_steps = (1e-6, 20) if N > 256 else (1e-10, 80)
+    uniform = jnp.maximum(thermal_gap(jnp.linalg.eigvalsh(h), 0.5 * U), 1e-3)
+    profile = solvers.fixed_point(
+        lambda delta: bdg_gap_step(h, delta, U), jnp.full(N, uniform), mixing=0.5, tol=tol, max_steps=max_steps
+    )
+    return jnp.maximum(profile.value, 1e-3)
 
 
-def bcs_gap_profile(
-    h_bath: Array | np.ndarray, U: float, *, tol: float = 1e-10, max_steps: int = 1000
-) -> Array:
-    r"""Self-consistent site-resolved BCS gap $\Delta_j$ of an attractive-Hubbard bath without impurity.
+def _bcs_even_and_singlet_states(h: Array, delta: Array, contact: Array) -> tuple[Array, Array]:
+    r"""Covariances of the BCS states of even and odd fermion parity for the hopping `h` and the pairing `delta`.
 
-    Iterates the $2N \times 2N$ spin-decoupled BdG gap equation
-    $\Delta_j = U \sum_{E_k > 0} u_{jk} v_{jk}$ with Hartree-shifted hopping
-    $h_{\mathrm{eff}} = h_{\mathrm{bath}} - \tfrac{U}{2} I$ until the largest change is below
-    `tol`, starting from the (possibly unconverged) BCS seed gap.
-
-    Parameters
-    ----------
-    h_bath : Array
-        $N \times N$ bath hopping including $-\mu I$ ($-\mu = U/2$ at half filling).
-    U : float
-        Attractive Hubbard interaction strength.
-    tol : float, optional
-        Convergence tolerance on $\max_j |\Delta_j^{(n+1)} - \Delta_j^{(n)}|$.
-    max_steps : int, optional
-        Maximum number of gap-equation iterations.
-
-    Returns
-    -------
-    Array
-        Gap profile of shape `(N,)`.
-
-    Raises
-    ------
-    RuntimeError
-        If the iteration does not reach `tol` within `max_steps`.
+    One $2N \times 2N$ matrix in the basis $(c_\downarrow, c^\dagger_\uparrow)$ gives the quasi-particles of both
+    spins, $(u_k, 0, 0, v_k)$ and $(0, u_k, -v_k, 0)$ in the basis $(c_\downarrow, c_\uparrow, c^\dagger_\downarrow,
+    c^\dagger_\uparrow)$. The odd state has one of them in addition, in the superposition of both spins that forms a
+    singlet with the impurity. Its orbital is that of lowest energy in the field of a classical spin at the orbital
+    `contact`, a quarter of the largest quasi-particle energy. Without this field the lowest level of two leads is
+    degenerate, and a general state of the level is not invariant under the particle-hole transformation that keeps
+    every site half filled.
     """
-    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
-    h_eff = h_j - 0.5 * U * jnp.eye(h_j.shape[0], dtype=h_j.dtype)
-    h_eff = 0.5 * (h_eff + h_eff.T)
-    U_arr = jnp.asarray(U, dtype=h_j.dtype)
-    return solvers.fixed_point(
-        lambda d, he, u: bdg_gap_step(he, d, u),
-        _self_consistent_bcs_gap(h_j, U),
-        h_eff, U_arr, mixing=0.5, tol=tol, max_steps=max_steps,
-    ).checked().value
-
-
-def _bcs_even_and_singlet_states(
-    h_eff: Array | np.ndarray, delta_profile: Array | np.ndarray
-) -> tuple[Array, Array]:
-    r"""Construct exact spin-symmetric even ($\langle \mathbf{S}^2 \rangle = \tfrac{3}{4}$) and odd singlet ($\langle \mathbf{S}^2 \rangle = 0$) BCS projectors.
-
-    Uses the exact $2N \times 2N$ spin-decoupled BdG matrix in the $(c_\downarrow, c_\uparrow^\dagger)$
-    basis in pure JAX (GPU-accelerated for large 2D lattices), guaranteeing
-    $\langle \mathbf{S}^2 \rangle = \frac{3}{4}$ (even) and $\langle \mathbf{S}^2 \rangle = 0$ (odd)
-    to machine precision ($< 10^{-14}$).
-    """
-    h_e = jnp.asarray(h_eff, dtype=jnp.float64)
-    d_vec = jnp.asarray(delta_profile, dtype=jnp.float64)
-    N = h_e.shape[0]
-    D_diag = jnp.diag(d_vec)
-    # In (c_dn, c_up†): H_sub = [[h_eff, +D], [+D, -h_eff^T]] gives -sum Delta_j (c†_up c†_dn + h.c.)
-    H_sub = jnp.block([[h_e, D_diag], [D_diag, -h_e.T]])
-    _, evecs = jnp.linalg.eigh(0.5 * (H_sub + H_sub.T))
-    # Positive eigenvalues E_0 <= ... <= E_{N-1} occupy columns N .. 2N-1:
-    pos = evecs[:, N:]  # (2N, N)
-    u = pos[:N, :]  # (N, N)
-    v = pos[N:, :]  # (N, N)
-
-    # Embed into 4N Nambu basis C = (c_dn, c_up, c_dn†, c_up†)^T:
-    #   w_{k,dn} = (u_k, 0, 0, v_k)^T
-    #   w_{k,up} = (0, u_k, -v_k, 0)^T
-    z_nn = jnp.zeros((N, N), dtype=jnp.float64)
-    W_dn = jnp.concatenate([u, z_nn, z_nn, v], axis=0)
-    W_up = jnp.concatenate([z_nn, u, -v, z_nn], axis=0)
-
-    U_even = jnp.concatenate([W_dn, W_up], axis=1)
-    G_even = U_even @ U_even.T
-
-    # The combination of the lowest Kramers doublet that forms a singlet with the impurity.
-    G_odd = _excite(G_even, (W_dn[:, 0] - W_up[:, 0]) / math.sqrt(2.0))
-    # Symmetrize numerically:
-    G_even = 0.5 * (G_even + G_even.T)
-    G_odd = 0.5 * (G_odd + G_odd.T)
-    return G_even, G_odd
+    N = h.shape[0]
+    D = jnp.diag(delta)
+    energies, modes = jnp.linalg.eigh(jnp.block([[h, D], [D, -h]]))
+    u, v = modes[:N, N:], modes[N:, N:]
+    zero = jnp.zeros_like(u)
+    down, up = jnp.concatenate([u, zero, zero, v]), jnp.concatenate([zero, u, -v, zero])
+    even = down @ down.T + up @ up.T
+    at_contact = jnp.stack([contact @ u, contact @ v])
+    _, orbitals = jnp.linalg.eigh(jnp.diag(energies[N:]) - 0.25 * energies[-1] * at_contact.T @ at_contact)
+    return even, _excite(even, (down - up) @ orbitals[:, 0] / math.sqrt(2.0))
 
 
 def bcs_parity_seeds(
-    h_bath: Array,
-    U: float,
-    imp_site: int | tuple[int, ...],
-    *,
-    pi_shift_even: bool = False,
-    pi_shift_odd: bool = True,
-    split_index: int | None = None,
-    local_flip_odd: bool = False,
+    H: ParityKondoHamiltonian, *, kink: bool = False
 ) -> tuple[FermionGaussian, FermionGaussian]:
-    r"""Build pure even-parity (doublet, $\langle \mathbf{S}^2 \rangle = \tfrac{3}{4}$) and odd-parity (singlet, $\langle \mathbf{S}^2 \rangle = 0$) BCS seeds.
+    r"""BCS states of a half-filled bath with even and odd fermion parity, to start the minimization of the energy.
+
+    Together with the impurity the even state is a doublet ($\langle \mathbf{S}^2 \rangle = \tfrac{3}{4}$), and the odd
+    one, which has one quasi-particle, a singlet ($\langle \mathbf{S}^2 \rangle = 0$).
 
     Parameters
     ----------
-    h_bath : Array
-        $N \times N$ bath hopping matrix (including $-\mu I$ at half-filling).
-    U : float
-        Attractive Hubbard interaction strength $U$.
-    imp_site : int or tuple[int, ...]
-        Impurity contact site index (single int for 1D/2D bath, or `(j_L, j_R)` for two leads).
-    pi_shift_even : bool, optional
-        If True, apply a $\pi$ phase shift across `split_index` in the even (doublet) seed
-        (e.g. `True` for a two-lead doublet $\pi$-junction).
-    pi_shift_odd : bool, optional
-        If True, apply a $\pi$ phase shift across `split_index` in the odd (singlet) seed
-        (e.g. `True` for a single-chain 1D singlet $\pi$-kink, `False` for 2D or two-lead
-        singlet $0$-junction).
-    split_index : int or None, optional
-        Site index of the pairing sign flip (defaults to `imp_site` if int, else `imp_site[1]`).
-    local_flip_odd : bool, optional
-        If True (and `pi_shift_odd=False`), locally invert $\Delta_{\mathrm{split}}$ in the
-        odd seed to localize the lowest YSR mode on a 2D impurity site (`2501.05562` Fig. 2b).
-
-    Returns
-    -------
-    tuple[FermionGaussian, FermionGaussian]
-        `(doublet_seed, singlet_seed)` with exact fermion parities $(+1, -1)$ and
-        $\langle \mathbf{S}^2 \rangle = (\tfrac{3}{4}, 0)$.
+    H : ParityKondoHamiltonian
+        Impurity at one site of an attractive bath, or between two leads without a bias.
+    kink : bool, optional
+        Give the pairing opposite signs on the two sides of the impurity. The lowest singlet of a chain and the
+        lowest doublet of two leads have this phase of $\pi$ (`2501.05562` Figs. 2(a) and 5(b)).
     """
-    h_j = jnp.asarray(h_bath, dtype=jnp.float64)
-    N = h_j.shape[0]
-    h_eff = h_j - 0.5 * U * jnp.eye(N, dtype=jnp.float64)
-    delta_mag = _self_consistent_bcs_gap(h_j, U)
-
-    if split_index is None:
-        split_idx = imp_site if isinstance(imp_site, int) else imp_site[1]
-    else:
-        split_idx = split_index
-
-    def _signed_delta(do_pi: bool, do_local: bool) -> Array:
-        if do_pi:
-            if isinstance(imp_site, int):
-                # Tiny nonzero gap at split_idx lifts exact Jackiw-Rebbi zero-mode degeneracy in eigh.
-                d = delta_mag.at[split_idx].set(0.02 * delta_mag[split_idx])
-                return d.at[split_idx + 1 :].multiply(-1.0)
-            return delta_mag.at[split_idx:].multiply(-1.0)
-        if do_local:
-            return delta_mag.at[split_idx].multiply(-0.3)
-        return delta_mag
-
-    d_even = _signed_delta(pi_shift_even, False)
-    d_odd = _signed_delta(pi_shift_odd, local_flip_odd)
-    if pi_shift_even == pi_shift_odd and not local_flip_odd:
-        G_even, G_odd = _bcs_even_and_singlet_states(h_eff, d_even)
-    else:
-        G_even, _ = _bcs_even_and_singlet_states(h_eff, d_even)
-        _, G_odd = _bcs_even_and_singlet_states(h_eff, d_odd)
-
-    return FermionGaussian(G_even), FermionGaussian(G_odd)
+    # The Hartree shift of the attraction cancels the chemical potential of half filling.
+    shift = 0.0 if H.bcs_only else 0.5 * H.U_attr
+    h = H.h_bath - shift * jnp.eye(H.n_sites, dtype=H.h_bath.dtype)
+    delta = _gap_profile(h, H.U_attr)
+    if kink:
+        contacts = np.flatnonzero(np.any(np.asarray(H.contacts), axis=0))
+        delta = jnp.where(jnp.arange(H.n_sites) > contacts.mean(), -delta, delta)
+        if contacts.size == 1:
+            # A small pairing at the impurity splits the zero modes that a kink has at one site.
+            delta = delta.at[contacts].multiply(0.02)
+    even, odd = _bcs_even_and_singlet_states(h, delta, jnp.sum(H.contacts, axis=0))
+    return FermionGaussian(even), FermionGaussian(odd)
 
 
 def anderson_seed(

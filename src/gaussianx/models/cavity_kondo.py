@@ -133,7 +133,6 @@ class CavityKondoHamiltonian:
     k_vec: Array
     gamma_cav: Array
     sector = "fermion"
-    complex_frame = True
 
     @classmethod
     def from_ring(

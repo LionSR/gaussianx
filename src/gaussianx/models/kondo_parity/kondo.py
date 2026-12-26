@@ -52,16 +52,8 @@ class ParityKondoHamiltonian:
     Delta_bcs: Array
     sigma_x_imp: Array
     mode: str = field(default="spin_up", metadata={"static": True})
-    fixed_parity: int | None = field(default=None, metadata={"static": True})
     bcs_only: bool = field(default=False, metadata={"static": True})
     sector = "fermion"
-    complex_frame = True
-
-    def __post_init__(self):
-        if self.fixed_parity not in (None, 1, -1):
-            raise ValueError(
-                f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
-            )
 
     @classmethod
     def create(
@@ -77,7 +69,6 @@ class ParityKondoHamiltonian:
         Delta_bcs: float | Array = 0.0,
         sigma_x_imp: float | Array = 1.0,
         mode: str = "spin_up",
-        fixed_parity: int | None = None,
         bcs_only: bool = False,
     ) -> "ParityKondoHamiltonian":
         r"""Build from the $L \times L$ matrix `h_bath` of the bath.
@@ -88,7 +79,7 @@ class ParityKondoHamiltonian:
             Couplings $J^\gamma_{\alpha \beta}$ between the contacts. A number couples each contact to itself.
         contacts : tuple of int, or Array
             Sites that the impurity couples to, or the orbitals $W$ of shape `(r, L)`.
-        mode, fixed_parity
+        mode : str
             Bath parity of the decoupling, see `SpinParityDecoupling`.
         bcs_only : bool
             Keep only the pairing term of the interaction energy.
@@ -109,7 +100,6 @@ class ParityKondoHamiltonian:
             Delta_bcs=jnp.asarray(Delta_bcs, dtype=dtype),
             sigma_x_imp=jnp.asarray(sigma_x_imp, dtype=rdtype),
             mode=mode,
-            fixed_parity=fixed_parity,
             bcs_only=bcs_only,
         )
 
@@ -119,9 +109,7 @@ class ParityKondoHamiltonian:
 
     @property
     def unitary(self) -> SpinParityDecoupling:
-        return SpinParityDecoupling(
-            sector_sign=self.sigma_x_imp, mode=self.mode, fixed_parity=self.fixed_parity
-        )
+        return SpinParityDecoupling(sector_sign=self.sigma_x_imp, mode=self.mode)
 
     def exchange_correlations(
         self, state: FermionGaussian | SlaterKet, orbitals: Array
@@ -277,7 +265,6 @@ class TwoImpurityKondoHamiltonian:
     U_attr: float | Array = 0.0
     decoupling: TwoSpinParityDecoupling = field(default_factory=TwoSpinParityDecoupling)
     sector = "fermion"
-    complex_frame = False
 
     def _impurities(
         self, state: FermionGaussian
@@ -290,7 +277,7 @@ class TwoImpurityKondoHamiltonian:
             (
                 ParityKondoHamiltonian.create(
                     self.h_bath, Jx=self.J, Jy=self.J, Jz=self.J, contacts=(site,), U_attr=self.U_attr,
-                    sigma_x_imp=sign, mode="global_sc", fixed_parity=1,
+                    sigma_x_imp=sign, mode="global_sc",
                 ),
                 _in_spin_frame(state, frame),
             )
@@ -305,7 +292,7 @@ class TwoImpurityKondoHamiltonian:
     def impurity_correlation(self, state: FermionGaussian) -> Array:
         r"""$\langle \mathbf{S}_1 \cdot \mathbf{S}_2 \rangle = \frac{1}{4} (-s_1 s_2 \langle R_x \rangle + s_2 \langle R_y \rangle + s_1 \langle R_z \rangle)$."""
         s1, s2 = self.decoupling.s1_x, self.decoupling.s2_z
-        rotation = SpinParityDecoupling(mode="global_sc", fixed_parity=1)
+        rotation = SpinParityDecoupling(mode="global_sc")
         r_x, r_y, r_z = (
             rotation.parity_expect(_in_spin_frame(state, frame).Gamma_f)
             for frame in (_X_FRAME, _Y_FRAME, np.eye(2))
@@ -328,7 +315,7 @@ class TwoImpurityKondoHamiltonian:
 # ---------------------------------------------------------------------------
 # Lattice builders for 1801.05825, 1802.03861, and 2501.05562
 #
-# Their `options`, such as `hz`, `sigma_x_imp` and `fixed_parity`, are those of
+# Their `options`, such as `hz` and `sigma_x_imp`, are those of
 # `ParityKondoHamiltonian.create`.
 # ---------------------------------------------------------------------------
 
@@ -420,17 +407,6 @@ def sc_kondo_square_2d(
         bonds=[(0, 0, (1, 0)), (0, 0, (0, 1))],
     )
     return sc_kondo_lattice(bath, U, J, impurity=bath.site_index((Lx // 2, Ly // 2)), **options)
-
-
-def sc_kondo_two_leads(
-    L_lead: int, U: float, J: float, *, V: float = 0.0, **options
-) -> ParityKondoHamiltonian:
-    r"""Two 1D OBC attractive SC leads of length `L_lead` coupled via a Kondo impurity (`2501.05562` Eq. 4).
-
-    The left lead has the bias $V_- = -V/2$ and the right lead $V_+ = +V/2$, so $V > 0$ drives particles
-    from right to left. `options` are those of `two_lead_kondo_chain`.
-    """
-    return two_lead_kondo_chain(L_lead, J, J, V_bias=-V, U_attr=U, mode="global_sc", **options)
 
 
 def two_lead_kondo_chain(

@@ -29,7 +29,7 @@ from matplotlib.gridspec import GridSpec
 import numpy as np
 import pandas as pd
 
-from gaussianx import driver, plotting
+from gaussianx import driver, minimizers, plotting
 from gaussianx.experiment import process_map
 from gaussianx.models import kondo_parity as kp
 
@@ -165,7 +165,7 @@ def run_fig2(L: int = 100) -> None:
         H = kp.folded_kondo_chain(L, J_perp, J_par, sigma_x_imp=sx)
         best_res, best_E = None, math.inf
         for cand in (seed_fm, seed_afm):
-            res = kp.solve_parity_ground(H, cand, dt=0.05, tol=1e-8, max_steps=1500).checked()
+            res = minimizers.minimize(H, cand, tol=1e-8, max_steps=1500).checked()
             ev = float(H.energy(res.value))
             if ev < best_E:
                 best_E, best_res = ev, res
@@ -302,7 +302,7 @@ def run_fig3(L: int = 200) -> None:
                 cands.append(seed_afm)
             best_res, best_E = None, math.inf
             for cand in cands:
-                res = kp.solve_parity_ground(H, cand, dt=0.04, tol=1e-7, max_steps=1000).checked()
+                res = minimizers.minimize(H, cand, tol=1e-7, max_steps=1000).checked()
                 ev = float(H.energy(res.value))
                 if ev < best_E:
                     best_E, best_res = ev, res
@@ -482,10 +482,10 @@ def run_fig5(L: int = 200) -> None:
         for j_val in need_j:
             J_val = 2.0 * math.pi * j_val
             H0 = kp.folded_kondo_chain(L_run, J_val, J_val, hz=0.0, sigma_x_imp=sx_ba)
-            res0 = kp.solve_parity_ground(H0, seed_ba, dt=0.05, tol=1e-8, max_steps=1200).checked()
+            res0 = minimizers.minimize(H0, seed_ba, tol=1e-8, max_steps=1200).checked()
             dh = 0.005
             H_dh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=dh, sigma_x_imp=sx_ba)
-            res_dh = kp.solve_parity_ground(H_dh, res0.value, dt=0.05, tol=1e-8, max_steps=800).checked()
+            res_dh = minimizers.minimize(H_dh, res0.value, tol=1e-8, max_steps=800).checked()
             m0 = float(H0.impurity_sz(res0.value))
             chi0 = (float(H_dh.impurity_sz(res_dh.value)) - m0) / dh
             T_K = 1.0 / (4.0 * chi0)
@@ -496,7 +496,7 @@ def run_fig5(L: int = 200) -> None:
                     m_h = m0
                 else:
                     Hh = kp.folded_kondo_chain(L_run, J_val, J_val, hz=float(x * T_K), sigma_x_imp=sx_ba)
-                    rh = kp.solve_parity_ground(Hh, prev, dt=0.05, tol=1e-8, max_steps=800).checked()
+                    rh = minimizers.minimize(Hh, prev, tol=1e-8, max_steps=800).checked()
                     prev = rh.value
                     m_h = float(Hh.impurity_sz(rh.value))
                 rows.append(

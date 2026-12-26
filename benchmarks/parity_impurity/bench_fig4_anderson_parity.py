@@ -32,7 +32,7 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-from gaussianx import plotting
+from gaussianx import minimizers, plotting
 from gaussianx.models import kondo_parity as kp
 from gaussianx.experiment import read_rows, write_rows
 
@@ -75,13 +75,11 @@ def run_calculations(N_bath: int = 61) -> list[dict[str, object]]:
                 H_mid = kp.anderson_chain(
                     N_bath, eps_d=eps_d, U=U, V=math.sqrt(gamma_mid), t_0=1.0, gamma=gamma, two_leads=True
                 )
-                cur_state = kp.solve_parity_ground(
-                    H_mid, cur_state, dt=0.05, tol=1e-8, max_steps=600
-                ).value
-            res = kp.solve_parity_ground(H, cur_state, dt=0.05, tol=1e-8, max_steps=600)
+                cur_state = minimizers.minimize(H_mid, cur_state, tol=1e-8, max_steps=600).value
+            res = minimizers.minimize(H, cur_state, tol=1e-8, max_steps=600)
         else:
             seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=gamma, mix_eps=0.03)
-            res = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-8, max_steps=800)
+            res = minimizers.minimize(H, seed, tol=1e-8, max_steps=800)
             if key == "kondo_a":
                 singlet_state_a = res.value
         nd = float(H.impurity_occupancy(res.value))

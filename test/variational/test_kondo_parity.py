@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import fock, lattice
+from gaussianx import fock, lattice, minimizers
 from gaussianx.gaussian.fermions import nambu_hamiltonian
 from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
@@ -223,9 +223,10 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors():
     N, U = 3, 2.0
     H = kp.sc_kondo_chain(N, U, J=3.0)
     energies = []
-    seeds = kp.bcs_parity_seeds(H.h_bath, U, N // 2, pi_shift_even=False, pi_shift_odd=True)
+    seeds = kp.bcs_parity_seeds(H)[0], kp.bcs_parity_seeds(H, kink=True)[1]
     for seed, parity, spin_squared in zip(seeds, (1.0, -1.0), (0.75, 0.0), strict=True):
-        res = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-8, max_steps=2000)
+        res = minimizers.minimize(H, seed, tol=1e-8, max_steps=2000)
+        assert not jnp.iscomplexobj(res.value.Gamma_f)
         # The relaxed doublet admits a small S=3/2 admixture (`2501.05562` App. B.2).
         for state, atol in ((seed, 1e-10), (res.value, 5e-3)):
             obs = _kondo_observables(H, state)
@@ -235,6 +236,11 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors():
         energies.append(float(obs["energy"]))
     np.testing.assert_allclose(obs["sum_chi"], -0.75, atol=2e-3)
     assert energies[1] < energies[0]
+
+    # The lowest level of two leads is degenerate, but the seeds still have one electron at every site.
+    H = kp.two_lead_kondo_chain(4, 1.0, 1.0, U_attr=U, mode="global_sc")
+    for seed in kp.bcs_parity_seeds(H):
+        np.testing.assert_allclose(sum(H.local_densities(seed)), 1.0, atol=1e-12)
 
 
 @jax.jit
@@ -309,7 +315,8 @@ def test_anderson_ground_state_is_a_kondo_singlet():
     """At the symmetric point the relaxed impurity is singly occupied, unpolarized, and spin-isotropic."""
     H = kp.anderson_chain(N_bath=5, eps_d=-0.5, U=1.0, V=0.4, gamma=1.0)
     seed = kp.anderson_seed(H.h_bath, f_occ=0.0, gamma=1.0)
-    res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=2000)
+    res = minimizers.minimize(H, seed, tol=1e-9, max_steps=2000)
+    assert not jnp.iscomplexobj(res.value.Gamma_f)
     _, n_d, m_z, chi = _anderson_observables(H, res.value)
     np.testing.assert_allclose(n_d, 1.0, atol=1e-6)
     np.testing.assert_allclose(m_z, 0.0, atol=1e-7)
@@ -352,7 +359,7 @@ def test_anderson_parity_spin_symmetric_singlet_projection():
 
         H = kp.anderson_chain(L_bath, eps_d=eps_d, U=U, V=V, gamma=1.0, spin_symmetric=True)
         seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=1.0)
-        res = kp.solve_parity_ground(H, seed, dt=0.1, tol=1e-9, max_steps=600)
+        res = minimizers.minimize(H, seed, tol=1e-9)
         energy, occupation, m_z, _ = _anderson_observables(H, res.value)
         assert abs(float(m_z)) < 1e-12
         assert -1e-9 < float(energy - E_ed) < 1e-2
@@ -378,18 +385,6 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     H = kp.anderson_chain(N_bath=M, eps_d=-4.0, U=8.0, V=1.2, gamma=parity)
     seed = kp.anderson_seed(H.h_bath, gamma=parity, mix_eps=0.0)
     np.testing.assert_allclose(H.spin_correlations(seed).sum_chi, -0.75, atol=1e-12)
-
-
-def test_lbfgs_matches_rk4():
-    """Verify L-BFGS matches the RK4 imaginary-time flow to <1e-10 on folded Kondo L=4."""
-    H = kp.folded_kondo_chain(4, 2.0, 2.0)
-    seed, sx = kp.kondo_singlet_seed(H.h_bath, theta=0.2 * math.pi)
-    H = kp.folded_kondo_chain(4, 2.0, 2.0, sigma_x_imp=sx)
-    r_opt = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=400, method="lbfgs")
-    r_rk = kp.solve_parity_ground(H, seed, dt=0.05, tol=1e-9, max_steps=1200, method="rk4")
-    obs_opt, obs_rk = _kondo_observables(H, r_opt.value), _kondo_observables(H, r_rk.value)
-    np.testing.assert_allclose(obs_opt["energy"], obs_rk["energy"], atol=1e-10)
-    np.testing.assert_allclose(obs_opt["mz"], obs_rk["mz"], atol=1e-6)
 
 
 @functools.cache
@@ -453,7 +448,7 @@ def test_d4_ground_state_is_stationary_on_the_full_lattice():
     """The reduced solver converges to a stationary point of the unreduced Hamiltonian."""
     H_d4, H_full = _d4_and_full_lattice()
     seed, _ = kp.d4_bcs_parity_seeds(H_d4)
-    res = kp.solve_parity_ground(H_d4, seed, dt=0.05, tol=1e-8, max_steps=600)
+    res = minimizers.minimize(H_d4, seed)
     flow, _ = _imaginary_and_real_time_flows(H_full, H_d4.geometry.expand_state(res.value))
     np.testing.assert_allclose(flow.Gamma_f, 0.0, atol=1e-6)
 
@@ -491,57 +486,13 @@ def test_d4_sc_bulk_gap_solves_unreduced_bdg_gap_equation():
             kp.d4_sc_bulk_gap(geom, U, n_iter=2).checked()
 
 
-@pytest.mark.parametrize("L", [5, 17])
-def test_bcs_gap_profile_matches_d4_reduced_gap_on_full_lattice(L):
-    """The unreduced gap profile (289 sites at L = 17) equals the D4 orbit gap lifted to the grid."""
-    from gaussianx import lattice
-
-    with jax.enable_x64():
-        U = 2.0
-        h1 = lattice.open_chain_hopping(L)
-        eye = jnp.eye(L)
-        h_full = jnp.kron(h1, eye) + jnp.kron(eye, h1)
-        d_full = kp.bcs_gap_profile(h_full + 0.5 * U * jnp.eye(L * L), U)
-        geom = kp.build_d4_square_geometry(L)
-        d_d4 = geom.orbit_to_grid(jnp.asarray(kp.d4_sc_bulk_gap(geom, U).value))
-        np.testing.assert_allclose(np.asarray(d_full), np.asarray(d_d4).reshape(-1), atol=1e-8)
-        assert float(jnp.min(d_full)) > 0.1
-        with pytest.raises(RuntimeError, match="residual"):
-            kp.bcs_gap_profile(h_full + 0.5 * U * jnp.eye(L * L), U, tol=0.0, max_steps=2)
-
-
-def test_fixed_parity_matches_both_twists_on_a_parity_sector():
-    """In a fixed bath-parity sector one twist reproduces the observables and the flow of both twists."""
-    N = 5
-    H_both = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25)
-    seeds = kp.bcs_parity_seeds(H_both.h_bath, 2.0, N // 2)
-
-    # A number-conserving rotation makes the states complex and keeps their parity.
-    rng = np.random.default_rng(202605)
-    K = rng.normal(scale=0.12, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.12, size=(2 * N, 2 * N))
-    K = 0.5 * (K + K.conj().T)
-    generator = np.kron(np.diag([1.0, 0.0]), K) - np.kron(np.diag([0.0, 1.0]), K.T)
-    rotation = jax.scipy.linalg.expm(jnp.asarray(-1j * generator))
-
-    @jax.jit
-    def measure(H, state):
-        sc = H.spin_correlations(state)
-        return H.energy(state), H.impurity_mz(state), sc.chi_x, sc.chi_y, sc.chi_z, state.real_time_rhs(H).Gamma_f
-
-    for parity, seed in zip((1, -1), seeds, strict=True):
-        state = FermionGaussian(rotation @ seed.Gamma_f @ rotation.conj().T)
-        H_fixed = kp.sc_kondo_chain(N, U=2.0, J=3.0, hz=0.25, fixed_parity=parity)
-        for got, want in zip(measure(H_fixed, state), measure(H_both, state), strict=True):
-            np.testing.assert_allclose(got, want, atol=1e-11)
-
-
 def test_bcs_only_drops_hartree_fock_terms():
     """`bcs_only=True` removes the Hartree-Fock contraction and the -U/2 chemical potential."""
     N, U = 5, 2.0
     H, H_mu0, H_bcs = (
         kp.sc_kondo_chain(N, U=U, J=3.0, hz=0.25, **options) for options in ({}, dict(mu=0.0), dict(bcs_only=True))
     )
-    state, _ = kp.bcs_parity_seeds(H.h_bath, U, N // 2)
+    state, _ = kp.bcs_parity_seeds(H)
     density = state.Gamma_f[2 * N :, 2 * N :]
     rho_dn, rho_up, rho_du = jnp.diag(density[:N, :N]), jnp.diag(density[N:, N:]), jnp.diag(density[:N, N:])
     hartree_fock = -U * jnp.sum(rho_dn * rho_up - jnp.abs(rho_du) ** 2)

@@ -47,27 +47,16 @@ class SpinParityDecoupling(Unitary):
 
     sector_sign: float = 1.0
     mode: str = field(default="spin_up", metadata={"static": True})
-    fixed_parity: int | None = field(default=None, metadata={"static": True})
     reference_sector: str = field(default="fermion", metadata={"static": True})
     complex_frame = True
 
     def __post_init__(self):
         if self.mode not in ("spin_up", "global_sc"):
             raise ValueError(f"Unknown SpinParityDecoupling mode {self.mode!r}.")
-        if self.fixed_parity not in (None, 1, -1):
-            raise ValueError(
-                f"fixed_parity must be None, +1, or -1, got {self.fixed_parity!r}."
-            )
 
     def global_parity(self, plus: Array, minus: Array) -> Array:
-        r"""Combine values under the twists $e^{\pm i\pi S^z}$ into the value under $P_{\mathrm{bath}}^{\mathrm{glob}}$.
-
-        In a sector of `fixed_parity` one twist is enough: $P_{\mathrm{bath}}^{\mathrm{glob}}$ is $e^{i\pi S^z}$
-        for even and $i e^{i\pi S^z}$ for odd fermion number.
-        """
-        if self.fixed_parity is None:
-            return 0.5 * (1.0 + 1j) * plus + 0.5 * (1.0 - 1j) * minus
-        return plus if self.fixed_parity > 0 else 1j * plus
+        r"""Value under $P_{\mathrm{bath}}^{\mathrm{glob}}$ from those under the twists $e^{\pm i\pi S^z}$."""
+        return 0.5 * (1.0 + 1j) * plus + 0.5 * (1.0 - 1j) * minus
 
     def parity_expect(self, Gamma_f: Array) -> Array:
         r"""Return $\langle P_{\mathrm{bath}} \rangle_G$ directly without constructing dummy 2-point rows."""

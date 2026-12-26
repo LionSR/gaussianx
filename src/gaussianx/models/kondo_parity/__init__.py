@@ -1,8 +1,8 @@
-r"""Parity-decoupled quantum impurity models: Kondo, two-impurity Kondo, SC-Kondo, and Anderson.
+r"""Quantum impurities decoupled from their bath by a parity: Kondo, two-impurity Kondo and Anderson models.
 
-Reusable JAX-native Hamiltonians, lattice builders, exact observables, BCS/Fermi-sea
-parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-free
-`SpinParityDecoupling`, `TwoSpinParityDecoupling`, and `AndersonParity` transformations:
+The Hamiltonians below have passed through `SpinParityDecoupling`, `TwoSpinParityDecoupling` or
+`AndersonParity` and give the energy and the observables of a Gaussian state of the electrons.
+`minimizers.minimize` relaxes such a state to a ground state, and `driver.RealTime` evolves it:
 
 - `ParityKondoHamiltonian`: `mode="spin_up"` (`1801.05825` / `1802.03861`) and
   `mode="global_sc"` (`2501.05562` Kondo impurity in an attractive Hubbard SC bath).
@@ -10,14 +10,14 @@ parity seeds, and TDVP ground-state / quench drivers built on gaussianx's root-f
   attractive-Hubbard SC bath decoupled via global $\mathrm{SU}(2)$ $\pi$-rotations.
 - `AndersonParityHamiltonian`: pure Anderson impurity model (`1904.00932`) with
   exact $\mathrm{SU}(2)$-symmetric spin correlations and Appendix C spectral function.
-- **Lattice builders:** `folded_kondo_chain`, `sc_kondo_lattice`, `sc_kondo_chain`, `sc_kondo_two_leads`,
-  `sc_kondo_square_2d`, `two_lead_kondo_chain`, and `anderson_chain`.
-- **Solvers, seeds & analysis:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`,
-  `two_lead_fermi_sea_seed`, `two_lead_singlet_seed`, `two_impurity_kondo_seed`, `bcs_gap_profile`,
-  `bcs_parity_seeds`, `anderson_seed`,
-  `solve_parity_ground`, `bethe_ansatz_magnetization`
-  (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`, `yosida_spin_correlation_z`,
-  `extract_kondo_length`, `kondo_cloud_radius`, `harmonic_dc_ac`, and `differential_conductance`.
+- **Lattice builders:** `folded_kondo_chain`, `sc_kondo_lattice`, `sc_kondo_chain`, `sc_kondo_square_2d`,
+  `sc_kondo_square_2d_d4`, `two_lead_kondo_chain`, and `anderson_chain`.
+- **Initial states:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`, `two_lead_fermi_sea_seed`,
+  `two_lead_singlet_seed`, `two_impurity_kondo_seed`, `bcs_parity_seeds`, `d4_bcs_parity_seeds`,
+  and `anderson_seed`.
+- **Analysis:** `bethe_ansatz_magnetization` (`1802.03861` Eq. 48), `yosida_anisotropic_energy_and_m`,
+  `yosida_spin_correlation_z`, `extract_kondo_length`, `kondo_cloud_radius`, `harmonic_dc_ac`, and
+  `differential_conductance`.
 
 **Mode-ordering conventions** (matching gaussianx `SpinParityDecoupling`):
 
@@ -47,7 +47,6 @@ from .d4 import (
     d4_bcs_parity_seeds,
     d4_sc_bulk_gap,
     sc_kondo_square_2d_d4,
-    solve_d4_ground,
 )
 from .kondo import (
     ParityKondoHamiltonian,
@@ -56,13 +55,11 @@ from .kondo import (
     sc_kondo_chain,
     sc_kondo_lattice,
     sc_kondo_square_2d,
-    sc_kondo_two_leads,
     two_lead_kondo_chain,
     unfold_spin_correlations,
 )
 from .seeds import (
     anderson_seed,
-    bcs_gap_profile,
     bcs_parity_seeds,
     kondo_fermi_sea_seed,
     kondo_singlet_seed,
@@ -70,7 +67,6 @@ from .seeds import (
     two_lead_fermi_sea_seed,
     two_lead_singlet_seed,
 )
-from .solvers import project_pure_fermion, solve_parity_ground
 
 __all__ = [
     "AndersonParityHamiltonian",
@@ -82,7 +78,6 @@ __all__ = [
     "TwoImpurityKondoHamiltonian",
     "anderson_chain",
     "anderson_seed",
-    "bcs_gap_profile",
     "bcs_parity_seeds",
     "bethe_ansatz_magnetization",
     "build_d4_square_geometry",
@@ -95,14 +90,10 @@ __all__ = [
     "kondo_cloud_radius",
     "kondo_fermi_sea_seed",
     "kondo_singlet_seed",
-    "project_pure_fermion",
     "sc_kondo_chain",
     "sc_kondo_lattice",
     "sc_kondo_square_2d",
     "sc_kondo_square_2d_d4",
-    "sc_kondo_two_leads",
-    "solve_d4_ground",
-    "solve_parity_ground",
     "two_impurity_kondo_seed",
     "two_lead_fermi_sea_seed",
     "two_lead_kondo_chain",

@@ -32,7 +32,7 @@ from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from scipy.optimize import curve_fit
 
-from gaussianx import driver, plotting, solvers
+from gaussianx import driver, minimizers, plotting, solvers
 from gaussianx.experiment import Config, Run, cache_or_run, read_arrays, read_rows, run_cli, write_arrays, write_rows
 from gaussianx.models import kondo_parity as kp
 
@@ -239,7 +239,7 @@ def ground(_run: Run, p: Ground):
         """Converged ground state from one seed angle; its chain (the seed fixes sigma_x) rides along in `aux`."""
         seed, sx = kp.kondo_singlet_seed(h_bath, theta=theta * math.pi)
         H = chain(p.L, p.j_par, p.j_perp, p.hz, sx)
-        res = kp.solve_parity_ground(H, seed, tol=p.tol, max_steps=p.max_steps).checked()
+        res = minimizers.minimize(H, seed, tol=p.tol, max_steps=p.max_steps).checked()
         return copy.replace(res, objective=float(H.energy(res.value)), aux=H)
 
     best = solvers.lowest(solve(theta) for theta in p.thetas)
@@ -290,7 +290,7 @@ def friedel(_run: Run, p: Friedel):
 
     def magnetization(hz, state):
         H = chain(p.L, p.j, p.j, hz, sx)
-        res = kp.solve_parity_ground(H, state, tol=p.tol, max_steps=p.max_steps).checked()
+        res = minimizers.minimize(H, state, tol=p.tol, max_steps=p.max_steps).checked()
         solves.append(res)
         return abs(float(H.impurity_sz(res.value))), res.value
 
