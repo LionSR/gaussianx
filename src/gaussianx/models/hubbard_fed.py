@@ -28,7 +28,7 @@ from jax.tree_util import Partial
 import numpy as np
 
 from ..gaussian import transition
-from ..lattice import PeriodicLattice, space_group_irrep
+from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
 from ..minimizers.lcgs import border_hermitian, negative_root_gain, solve_generalized_eigen
 from ..operator import Hubbard
 from ..operator.contraction import projected_expectation, projected_row_matrix_elements
@@ -55,8 +55,11 @@ class HubbardFEDSpec:
         return PeriodicLattice.hypercube((self.Lx, self.Ly))
 
     def hopping_matrix(self) -> Array:
-        """`(N, N)` hopping matrix of one spin, $-t$ for each bond; both bonds of an axis of length two count."""
-        return self.lattice.hopping_matrix(self.t)
+        """`(N, N)` hopping matrix of one spin, $-t$ for each bond.
+
+        Both bonds of an axis of length two count, and an axis of length one has none.
+        """
+        return rectangular_hopping((self.Lx, self.Ly), self.t, pbc=True, double_bonds=True, dtype=None)
 
     def hamiltonian(self) -> Hubbard:
         r"""Hopping with `hopping_matrix()` and the repulsion $U \sum_i n_{i\downarrow} n_{i\uparrow}$."""

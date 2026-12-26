@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose
 import pytest
 
 from gaussianx import fock
-from gaussianx.lattice import space_group_irrep
+from gaussianx.lattice import PeriodicLattice, space_group_irrep
 from gaussianx.models import hubbard_fed
 from gaussianx.models.hubbard_fed import (
     HubbardFEDSpec,
@@ -151,6 +151,12 @@ def test_intrinsic_densities_of_a_spinor_determinant():
     spin, charge = fed_intrinsic_densities(U)
     assert_allclose(spin, [0.25, 0.0, 0.0], atol=1e-15)
     assert_allclose(charge, [0.0, 0.0, 1.0], atol=1e-15)
+
+
+def test_lattice_of_width_one_is_a_ring():
+    with jax.enable_x64():
+        ring = PeriodicLattice.chain(4).hopping_matrix()
+        assert_allclose(HubbardFEDSpec(Lx=4, Ly=1, n_electrons=2).hopping_matrix(), ring, atol=0)
 
 
 @pytest.mark.parametrize("ansatz", ["uhf", "ghf"])
