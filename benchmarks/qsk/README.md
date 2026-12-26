@@ -1,85 +1,77 @@
-# Quantum Sherrington–Kirkpatrick model (QSK) — Chart B GCS & Thermal Chart B
+# Quantum Sherrington–Kirkpatrick model
 
-[Schindler, Guaita, Shi, Demler & Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model* (`arXiv:2204.02923`)](https://arxiv.org/abs/2204.02923v2) · [Guaita, Hackl, Shi, Demler & Cirac, *Generalization of group-theoretic coherent states for variational calculations* (`arXiv:2012.12162`)](https://arxiv.org/abs/2012.12162)
+- **Paper:** P. M. Schindler, T. Guaita, T. Shi, E. Demler and J. I. Cirac, *A Variational Ansatz for the Ground State of the Quantum Sherrington–Kirkpatrick Model*, [`arXiv:2204.02923v2`](https://arxiv.org/abs/2204.02923v2). The states come from T. Guaita, L. Hackl, T. Shi, E. Demler and J. I. Cirac, [`arXiv:2012.12162`](https://arxiv.org/abs/2012.12162).
+- **Results:** the [benchmark page](../../docs/benchmarks/spin_glasses/schindler_2022_qsk.yml) compares Figs. 1–6 with the tables in this folder.
+- **Library:** [models/qsk.py](../../src/gaussianx/models/qsk.py) (states and solvers), [geometry/spin_cartan.py](../../src/gaussianx/geometry/spin_cartan.py) (moments and metric), `observable.entanglement.renyi2_purity_mc` (entropies).
 
-[Reproduction script](reproduce_qsk.py) · [Spin-1 MC Rényi-2 estimator](entanglement_mc.py) · [GPU Slurm template](submit_slurm.sh) · [Library model](../../src/gaussianx/models/qsk.py) · [Chart B geometry](../../src/gaussianx/geometry/spin_cartan.py)
+[reproduce_qsk.py](reproduce_qsk.py) contains all calculations and tables, and [figures_qsk.py](figures_qsk.py) draws the figures. Both need `gaussianx[benchmarks]`, and the exact comparisons also `gaussianx[quspin]`.
 
-- **Target:** Ground-state energy error $\epsilon$, spin-glass susceptibility $\chi_{\mathrm{sg}}$, subsystem Rényi-2 entropy $S_2(L; N)$, longitudinal-field crossover and transverse magnetization in Figs. 1–6 of `arXiv:2204.02923v2`. The thermal Chart B free energy is an independent check.
-- **Results:** see the [benchmark record](../../docs/benchmarks/spin_glasses/schindler_2022_qsk.yml), which quotes every number from the CSVs here.
-- **Discrepancies documented:** Random weighted graph state (WGS) peaks in Fig. 3 bottom follow GOE off-diagonal variance $\sigma^2 = 1/(2N)$ ($C = 0.0874$ bits/spin) while [Eq. (21)](https://arxiv.org/html/2204.02923v2#S0.E21) quotes $\sigma^2 = 1/N$ ($C = 0.1691$ bits/spin); Supplemental Material pair sums differ by a factor of $2$ between unrestricted and ordered pair indexing.
+```sh
+# Small version with fewer realizations and smaller systems (about half an hour), then its tables and figures
+.venv/bin/python benchmarks/qsk/reproduce_qsk.py --workers 4
+.venv/bin/python benchmarks/qsk/reproduce_qsk.py --stage collect
 
-From the repository root with `.[benchmarks]` installed (the exact comparisons of Figs. 1, 2 and 6 also need the `quspin` extra):
+# Sizes and realizations of the stored tables, as part 0 of 100 of a job array
+.venv/bin/python benchmarks/qsk/reproduce_qsk.py --cluster --shard 0 100
+```
 
-~~~sh
-# 1. Validate spin-1 Monte Carlo purity against exact partial trace (N = 10, 12; |Δq|, |ΔS2| < 1e-3)
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/entanglement_mc.py
+Finished calculations are kept in `runs/`, so a repeated command only computes what is missing. The small version writes its tables and figures to `runs/small/`. [submit_slurm.sh](submit_slurm.sh) submits the job array, and `--cluster --stage collect` then replaces the stored tables. `--cluster --stage plot` draws the figures from the stored tables.
 
-# 2. Regenerate all 6 CSV datasets and 4 PDF figures (~5.8 min on 8-way Apple Silicon CPU)
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py
-
-# 3. Run one sharded N = 150 Fig. 5 finite-h job (100 realizations, 11 h values, 31 g values) and merge all 100 shards
-JAX_PLATFORMS=cuda .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --finite-h-size 150 --samples 100 --finite-h-shards 100 --finite-h-shard 0 --mc-samples 16384
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --finite-h-size 150 --finite-h-shards 100
-
-# 4. Re-render figures only from saved CSVs (~2 s)
-JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/qsk/reproduce_qsk.py --plot-only
-~~~
-
-This benchmark was verified with JAX 0.12.1 (CPU, 8 host devices, scoped `jax.enable_x64()`), NumPy, SciPy, pandas, and Matplotlib. For full-scale $N = 200$, $n_{\mathrm{samples}} = 1000$ GPU production sweeps on Slurm GPU nodes, adapt and submit [submit_slurm.sh](submit_slurm.sh).
-
-## Outputs
-
-| Figure | Data CSV(s) | Paper target & scope |
+| Figure | Tables | Content |
 |---|---|---|
-| [fig1_energy.pdf](fig1_energy.pdf) | [fig1_energy.csv](fig1_energy.csv) | Fig. 1 main ($\epsilon$ vs $g/J$ for CS, GCS, ED at $N=8,12,16,22$, `1000` samples) + inset ($(E_{\mathrm{CS}}-E_{\mathrm{GCS}})/N$ vs $N \in \{8,12,16,22,32,64,100\}$ + PT2 asymptote) |
-| [fig2_chi_sg.pdf](fig2_chi_sg.pdf) | [fig2_chi_sg.csv](fig2_chi_sg.csv) | Fig. 2 left ($\chi_{\mathrm{sg}}$ ED vs GCS, CS at $N=8,12,16,22$, `1000` samples) + right zoom ($\chi_{\mathrm{sg}}/N$ on $g/J \in [1.0,2.3]$ for $N=20,50,100,200$, `1000` samples each: GCS kink near $1.5J$ vs CS kink at $2.0J$) |
-| [fig3_4_entropy.pdf](fig3_4_entropy.pdf) | [fig3_entropy.csv](fig3_entropy.csv), [fig4_C_vs_g.csv](fig4_C_vs_g.csv) | Fig. 3 top (QSK GCS $S_2(L;N)$ at $g=J, h=0$ for $N=30,50,100,200$, `1000` samples + Eq. (6) fit), Fig. 3 bottom (Random WGS at $N=50,100,150,200$ for both $\mathrm{Var}=1/(2N)$ and $1/N$), Fig. 4 ($C(N)$ vs $g/J$ sharpening at $g_c^{\mathrm{GCS}}\approx 1.5J$ up to $N=200$) |
-| [fig5_finite_h_and_thermal.pdf](fig5_finite_h_and_thermal.pdf), [fig5_finite_h.pdf](fig5_finite_h.pdf) | [fig5_finite_h.csv](fig5_finite_h.csv), [thermal_qsk.csv](thermal_qsk.csv) | (a) [Fig. 5](https://arxiv.org/html/2204.02923v2#S0.F5) dual-axis $\chi_{\mathrm{sg}}/N$ & $C(N)$ for $h/J = 0, 0.1, \dots, 1$ at $N=150$ (`100` realizations, `16,384` MC samples); (b) [Fig. 6](https://arxiv.org/html/2204.02923v2#S0.F6) total $M_x$ (ED vs GCS, CS at $N=8,12,16,22$); (c–d) Independent check of fixed-ancilla thermal Chart B vs Thermal CS vs exact thermal ED at $N=8$ |
+| [fig1_energy.pdf](fig1_energy.pdf) | [fig1_energy.csv](fig1_energy.csv) | Fig. 1: errors of the energy for $N = 8, 12, 16, 22$ spins, and the energy gained by the pair phases up to $N = 100$ |
+| [fig2_chi_sg.pdf](fig2_chi_sg.pdf) | [fig2_chi_sg.csv](fig2_chi_sg.csv), [published_fig2_left.csv](published_fig2_left.csv) | Fig. 2: spin-glass susceptibility against exact and published values, and for $N = 20$ to $200$ |
+| [fig3_4_entropy.pdf](fig3_4_entropy.pdf) | [fig3_entropy.csv](fig3_entropy.csv), [fig4_C_vs_g.csv](fig4_C_vs_g.csv) | Fig. 3: entropy of $L$ spins at $g = J$ and for random graph states. Fig. 4: its slope at small $L$ |
+| [fig5_finite_h_and_thermal.pdf](fig5_finite_h_and_thermal.pdf) | [fig5_finite_h.csv](fig5_finite_h.csv), [thermal_qsk.csv](thermal_qsk.csv) | Fig. 5: longitudinal fields for $N = 150$. Fig. 6: magnetization. Not in the paper: eight spins at finite temperature |
 
-## Conventions, observables, and literature discrepancies
+[digitize.py](digitize.py) read `published_fig2_left.csv` from the picture in the TeX source of the paper. The tables [gcs_cap_check.csv](gcs_cap_check.csv) and [thermal_qsk_lower_caps.csv](thermal_qsk_lower_caps.csv) compare step limits of an earlier version of the script.
 
-### 1. Hamiltonian and variational manifold
+## Model and states
 
-Following Eq. (1) of `2204.02923` with full Pauli operators (`pauli=True` in `SpinHamiltonian.transverse_ising`):
+$N$ spins in a transverse field $g$ are all coupled along $z$ (Eq. 1 of the paper):
 
 $$
-H = -\frac{1}{2} \sum_{n \neq m} J_{nm} \sigma_n^z \sigma_m^z - g \sum_{n=1}^N \sigma_n^x - \sum_{n=1}^N h_n \sigma_n^z,
+H = -\frac12 \sum_{n \neq m} J_{nm}\, \sigma^z_n \sigma^z_m - g \sum_n \sigma^x_n - \sum_n h_n \sigma^z_n,
 $$
 
-with symmetric zero-diagonal couplings $J_{nm} \sim \mathcal{N}(0, J^2/N)$ for $n < m$ ($J = 1$) and longitudinal disorder $h_n \sim \mathcal{N}(0, h^2)$.
+with random numbers $J_{nm} = J_{mn}$ of variance $J^2/N$ and $h_n$ of variance $h^2$. The unit of energy is $J = 1$. $h$ is zero except in Fig. 5.
 
-- **Product Coherent States (CS):** $|\Phi\rangle = \bigotimes_n |\phi_n\rangle$, optimized via $O(N^2)$-per-step Riemannian geodesic descent on $(S^2)^N$ (`qsk.optimize_product_spin`). Its paramagnetic instability occurs at the Wigner semicircle edge $g_c^{\mathrm{CS}} = \lim_{N\to\infty}\lambda_{\max}(J) = 2J$.
-- **Generalized Coherent States (GCS, pole-free Chart B):**
-  $$|\Psi\rangle = U(w) V(M) \bigotimes_{n=1}^N |\phi_n\rangle, \qquad V(M) = \exp\!\left(-\frac{i}{4}\sum_{p<q} M_{pq} \sigma_p^z \sigma_q^z\right) = \exp\!\left(-\frac{i}{8}\sum_{p,q} M_{pq} \sigma_p^z \sigma_q^z\right),$$
-  optimized via the $O(N^3)$-time, $O(N^2)$-memory division-free Schur natural-gradient solver (`qsk.optimize_chart_b` calling `spin_cartan.solve_metric_schur` and `ChartBState.retract_step`).
-- **Saddle-point initialization:** At $w = I$ and $M = 0$, $V(M)$ commutes with $\sigma_n^z$, creating a stationary saddle in $M$. Initializing the outer frame at $w_n = \exp(-i\frac{\pi}{8}\sigma_n^x)$ rotates body $(y, z)$ by $\pi/4$ so $\langle \sigma_n^z \sigma_m^z \rangle$ couples linearly to $M_{nm}$ through $C^{yz} + C^{zy}$, recovering the exact large-$g$ second-order perturbation theory energy gain
-  $$\frac{\overline{E_{\mathrm{CS}} - E_{\mathrm{GCS}}}}{N} = \frac{N-1}{N}\frac{J^2}{8g} \xrightarrow{N\to\infty} \frac{J^2}{8g}$$
-  at $M_{nm}^* = J_{nm}/g$ in $\sim 12$ steps.
-- **Observables:**
-  - **Normalized energy error:** $\epsilon(g) = \overline{E_{\mathrm{var}} - E_{\min,\mathrm{ED}}} / \overline{E_{\max,\mathrm{ED}} - E_{\min,\mathrm{ED}}}$.
-  - **Spin-glass susceptibility** (Eq. (5), including the diagonal $n = m$ term where $\langle (\sigma_n^z)^2 \rangle = 1$):
-    $$\chi_{\mathrm{sg}} = \frac{1}{N} \sum_{n,m=1}^N \overline{\langle \sigma_n^z \sigma_m^z \rangle^2}, \qquad \chi_{\mathrm{sg}}(0) = N,\quad \chi_{\mathrm{sg}}(\infty) = 1,\quad \frac{\chi_{\mathrm{sg}}}{N} \in \left[\frac{1}{N}, 1\right].$$
-  - **Total transverse magnetization (Fig. 6):** $M_x = \sum_{n=1}^N \overline{\langle \sigma_n^x \rangle} \in [0, N]$.
-  - **Subsystem Rényi-2 entropy** in **bits** (base-2) for $A = \{0, \dots, L-1\}$: $S_2(L; N) = -\log_2 \mathrm{Tr}(\rho_A^2)$, fitted by Eq. (6) using the natural logarithm:
-    $$S_2(L; N) = A(N) \ln\!\left[1 + \frac{B(N)}{\pi} \sin\!\left(\frac{\pi L}{N}\right)\right] = \frac{C(N) N}{B(N)} \ln\!\left[1 + \frac{B(N)}{\pi} \sin\!\left(\frac{\pi L}{N}\right)\right], \qquad C(N) = \frac{A(N) B(N)}{N}.$$
-    Reparameterizing in $(C, B)$ removes the $B \to 0^+$ collinearity; when $B \le 10^{-10}$ (pure sine arch at $g = 0.1$), `A_fit` is left blank (`NaN`) while $C(N)$ remains finite and well-conditioned.
-  - **Thermal Chart B entropy:** $S(\rho) = -\mathrm{Tr}(\rho \ln \rho)$ is reported in **nats** per [`NOTATION.md`](../../NOTATION.md) ($\max S/N = \ln 2 \approx 0.6931$ nats).
+- **Coherent states (CS)** are product states $\bigotimes_n |\phi_n\rangle$. For large $N$ the state with all spins along $x$ becomes unstable at $g = 2$, the largest eigenvalue of the couplings.
+- **Generalized coherent states (GCS)** add a phase for every pair of spins and a rotation $w_n$ of every spin:
 
-### 2. Documented discrepancies in `2204.02923`
+$$
+|\Psi\rangle = \bigotimes_n w_n\; V(M) \bigotimes_n |\phi_n\rangle, \qquad V(M) = \exp\Big(-\frac{i}{4} \sum_{p<q} M_{pq}\, \sigma^z_p \sigma^z_q\Big).
+$$
 
-1. **Random Weighted Graph State (WGS) off-diagonal variance: $1/N$ (text) vs. $1/(2N)$ (GOE / Fig. 3 bottom plot).**
-   For a random WGS $|\Psi\rangle = V(M)|+\cdots+\rangle$ with symmetric zero-diagonal Gaussian phases $M_{pq} \sim \mathcal{N}(0, \sigma^2)$ ($p < q$), the exact single-spin purity is
-   $$q_1 = \frac{1}{2} + \frac{1}{2}\prod_{k=2}^N \cos^2\!\left(\frac{M_{1k}}{2}\right), \qquad \mathbb{E}\!\left[\cos^2\!\left(\frac{M_{1k}}{2}\right)\right] = \frac{1 + e^{-\sigma^2/2}}{2}.$$
-   - With the **[Eq. (21)](https://arxiv.org/html/2204.02923v2#S0.E21) off-diagonal variance** $\sigma^2 = 1/N$, the $N \to \infty$ volume-law slope is $C = -\log_2\big((1 + e^{-1/4})/2\big) = 0.1691\text{ bits/spin}$ and half-system peaks reach $2.12, 4.25, 6.37, 8.50$ bits at $N = 50, 100, 150, 200$ ([fig3_entropy.csv](fig3_entropy.csv)).
-   - With the **standard GOE off-diagonal variance** $\sigma^2 = 1/(2N)$ (for example, from symmetrizing $M = (G + G^T)/2$ with $G_{pq} \sim \mathcal{N}(0, 1/N)$), the $N \to \infty$ slope is $C = -\log_2\big((1 + e^{-1/8})/2\big) = 0.0874\text{ bits/spin}$ and half-system peaks reach $1.10, 2.19, 3.28, 4.37$ bits ([fig3_entropy.csv](fig3_entropy.csv)). These lie $2.5\%, 1.7\%, 1.6\%, 1.7\%$ above the peaks read off the plotted Fig. 3 bottom panel ($1.07, 2.15, 3.23, 4.30$ bits). The Monte Carlo standard error of each computed peak is $0.002$ bits, so the offset of $0.03\text{–}0.07$ bits is systematic (plot read-off or a remaining ensemble difference), not sampling spread; the $1/(2N)$ assignment is inferred, since the $1/N$ peaks are about twice the plotted ones. Both ensembles are retained in [fig3_entropy.csv](fig3_entropy.csv) and plotted side by side in [fig3_4_entropy.pdf](fig3_4_entropy.pdf)(b).
-2. **Supplemental Material factor-of-2 notation in $V(M)$ pair sums.**
-   Because $\sum_{p,q} M_{pq} \sigma_p^z \sigma_q^z = 2 \sum_{p<q} M_{pq} \sigma_p^z \sigma_q^z$, switching between an unrestricted pair sum $\sum_{p,q}$ and an ordered pair sum $\sum_{p<q}$ introduces a factor of $2$ in $V(M) = \exp(-i\frac{1}{4}\sum_{p<q} M_{pq}\sigma_p^z \sigma_q^z) = \exp(-i\frac{1}{8}\sum_{p,q} M_{pq}\sigma_p^z \sigma_q^z)$. Both `spin_cartan.body_moments` and `entanglement_mc.py` use the exact ordered-pair convention, validated to $10^{-13}$ against dense $2^N$ ED in [`test_group_qsk.py`](../../test/variational/test_group_qsk.py) and to $< 6.3 \times 10^{-4}$ against `renyi2_purity_exact` in [entanglement_mc.py](entanglement_mc.py).
+- **Ground states**, `optimize_product_spin` and `optimize_chart_b`: the GCS follow the natural gradient, with $O(N^3)$ operations and $O(N^2)$ memory per step. With $w_n = 1$ and $M = 0$ the energy of a product state in the $xz$ plane is stationary in $M$, so the minimization would not leave the product states. The starts therefore have $w_n = \exp(-i\pi\sigma^x_n/8)$ and $M \propto J$. For large $g$ the lowest state has $M = J/g$ in this frame, and the average energy per spin is lower than that of the CS by $\frac{N-1}{N}\frac{J^2}{8g}$, the result of second-order perturbation theory.
+- **Thermal states**, `optimize_thermal_chart_b`: every $|\phi_n\rangle$ is replaced by a mixed state of the spin. There are many local minima, and the script keeps the lowest of eleven solutions at every temperature.
+- **Exact results** come from `gaussianx.ed` for the ground states and from the full spectrum of eight spins for the thermal states.
 
-## Scaling notes
+## Quantities
 
-- **Algorithmic complexity:** Product CS optimization costs $O(N^2)$ per step. Pure and thermal Chart B natural-gradient steps cost $O(N^3)$ time and $O(N^2)$ RAM via the spatially tiled `_q_products` `custom_vjp`, zero-scatter `_interleave_2x2` Gram assembly, and division-free Schur complement in [`spin_cartan.py`](../../src/gaussianx/geometry/spin_cartan.py). Spin-1 Monte Carlo purity estimation costs one batched GEMM `(batch_size, nA) @ (nA, nB)` per chunk.
-- **Full-scale GPU/APU production timing:** On a single AMD Instinct MI300A APU (`GAUSSIANX_GPU_BATCH=256`, `1000` realizations up to `N = 200`, `16,384` MC samples), the entire 6-stage paper reproduction completed in **`6,426.9 s` (`1 h 47 m`)**:
-  - Large-$N$ sweeps `N=20..200 × 1000` samples: `40.9 s / 79.5 s / 231.0 s / 724.8 s / 4637.0 s`.
-  - Random WGS `N=50..200`: `7.9 s`; Thermal Chart B `N=8 × 64`: `29.2 s`.
-  - Sharded Fig. 5 production `N=150 × 100` realizations × `11` fields $h/J = 0, 0.1, \dots, 1$ × `31` fields $g/J = 0, 0.1, \dots, 3$ (`16,384` MC samples): `1,058` of `1,100` `(shard, h)` files in `3,759.2` Intel Xeon CPU core-hours (1 core per shard) plus the remaining `42` files in `0.45` NVIDIA V100 GPU-hours (`3:26–4:12` per 6-field shard on 1× V100).
-  - Replacing strided 2D scatter operations in `build_local_gram_blocks` with contiguous `stack + reshape` produced a `69.4×` kernel speedup and an `18.0×` end-to-end MI300A speedup.
+- **Error of the energy:** $\varepsilon = \overline{E - E_\mathrm{min}} \,/\, \overline{E_\mathrm{max} - E_\mathrm{min}}$ with the exact lowest and highest energies. The bar is the average over the realizations.
+- **Spin-glass susceptibility** (Eq. 5): $\chi_\mathrm{sg} = \frac1N \sum_{n,m} \overline{\langle\sigma^z_n\sigma^z_m\rangle^2}$, including $n = m$. It is $N$ at $g = h = 0$ and approaches $1$ for large $g$.
+- **Magnetization** (Fig. 6): $M_x = \sum_n \overline{\langle\sigma^x_n\rangle}$.
+- **Entropy of $L$ spins** (Figs. 3 and 4): the Rényi-2 entropy $S_2(L)$ in bits. Its fit with Eq. 6, written with the slope $C$ at small $L$, is
+
+$$
+S_2(L) = \frac{C N}{B} \ln\Big[1 + \frac{B}{\pi} \sin\frac{\pi L}{N}\Big].
+$$
+
+- **Entropy of thermal states:** the von Neumann entropy in nats.
+
+## Differences from the text of the paper
+
+- **Random graph states, Fig. 3 (bottom).** All spins point along $x$, and the phases $M_{pq}$ are random. Eq. 21 gives them the variance $1/N$. For large $N$ one spin then has the entropy $-\log_2[(1 + e^{-1/4})/2] = 0.169$ bits, and half of $N = 50, 100, 150, 200$ spins have $2.12$, $4.25$, $6.37$ and $8.50$ bits. The published curves reach only about $1.07$, $2.15$, $3.23$ and $4.30$ bits. The variance $1/(2N)$ gives $1.10$, $2.19$, $3.28$ and $4.37$ bits, so the figure was probably made with it. The remaining difference of 2% is larger than the statistical error of $0.002$ bits. The table contains both ensembles.
+- **Pair phases in the Supplemental Material.** The sum over all $p, q$ is twice the sum over $p < q$, and the text changes between them without adapting the prefactor of $V(M)$.
+
+## Stored results and present code
+
+The stored tables come from an earlier version of the script and are kept because the benchmark page describes them. The present code gives, on the same couplings unless stated otherwise:
+
+- **Ground states of 8, 12 and 16 spins** (1,000 realizations each). The exact results are the same. For $g \geq 0.75$ the energies of the GCS agree within $10^{-8}$ per spin, and for $g \geq 1.15$ also those of the CS. At smaller fields the new energies are lower, most of all at $g = 0$. There the stored calculation took the lowest of eight product states from random starts and missed the classical ground state in 3, 6 and 11% of the realizations, now 0.7, 1.3 and 2.4%. The errors $\varepsilon$ of the CS at $g = 0$ fall from $2.7\times 10^{-4}$, $6.4\times 10^{-4}$ and $1.3\times 10^{-3}$ to less than $3\times 10^{-5}$. The energy gained by the pair phases at $N = 16$ and $g = 0.1$ is $2.6\times 10^{-4}$ per spin instead of $1.1\times 10^{-3}$. One average is higher than the stored one: the GCS at $N = 16$, $g = 0.1$ by $3\times 10^{-5}$ per spin, because five realizations end in another local minimum.
+- **Thermal states** (the 64 realizations of the stored table; the script draws others). In the stored calculation up to 13 of the 64 minimizations at $g = 0.5$ stopped at the limit of 80,000 steps, because a spin that is nearly unpolarized moves very slowly in the metric of its purification. Now all converge in fewer than 1,000 steps, and more starts find lower minima. At $g = 0.5$ the distance to the exact free energy becomes 6 to 21% smaller, most of all at $T = 0.4$ and $0.6$, where it is $0.026$ and $0.036$ per spin instead of $0.033$ and $0.046$. At $g = 1.2$ the change is below $10^{-4}$ per spin.
+- **Errors of the slope $C$.** The stored `C_se` is the error of the fit in Fig. 4 and a jackknife over the realizations in Fig. 5. The script now uses a jackknife for both.
+- **Larger systems.** For $N = 20$, $30$, $50$ and $150$ the averages agree within their statistical errors at $g \geq 1$. At small fields the stored calculation again ended in states that are too high, because every field started from the best of six random product states. The script now also continues from the next larger field. For 1,000 realizations with $N = 50$ at $g = 0.1$, the earlier script gives energies that are $8\times 10^{-3}$ per spin higher on average, an entropy of half the spins of $0.049(3)$ instead of $0.033(2)$ bits and a slope $C$ of $0.0030(2)$ instead of $0.0021(2)$. The table has $0.0049$ for other couplings. The limits of 100 to 140 steps in the stored calculation are not the reason: with 130 instead of 1,000 steps the new script gives the same slope.
+
+Most of the time of `--cluster` goes to the largest systems. One realization with all its fields takes about 1 minute on one core for $N = 50$ and 17 minutes for $N = 150$ with entropies, and 9 minutes for the exact comparison with $N = 22$.
