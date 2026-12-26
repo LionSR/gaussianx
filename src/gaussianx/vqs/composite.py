@@ -212,14 +212,7 @@ class ProductGaussian(ProjectedFlow):
         )
 
     def evolution_state(self, H, *, real_time):
-        if jnp.iscomplexobj(self.fermions.Gamma_f):
-            return self
-        return replace(
-            self,
-            fermions=self.fermions.evolution_state(
-                H, real_time=real_time or getattr(H, "complex_frame", False)
-            ),
-        )
+        return replace(self, fermions=self.fermions.evolution_state(H, real_time=real_time))
 
     def _project(self, grad, *, real_time):
         d, h_b = boson_fields(grad.bosons)
@@ -504,14 +497,9 @@ class TransformedState[R, U: Transformation](EnergyState):
         return type(self)(ref, U)
 
     def evolution_state(self, H, *, real_time):
-        need_complex = (
-            real_time
-            or getattr(self.transformation, "complex_frame", False)
-            or getattr(H, "complex_frame", False)
-        )
         ref = self.reference
         if hasattr(ref, "evolution_state"):
-            ref = ref.evolution_state(H, real_time=need_complex)
+            ref = ref.evolution_state(H, real_time=real_time or getattr(self.transformation, "complex_frame", False))
         return type(self)(ref, self.transformation)
 
     @property

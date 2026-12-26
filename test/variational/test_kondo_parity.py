@@ -275,6 +275,14 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     np.testing.assert_allclose(junction.bath_number(leads), 2 * M - 1, atol=1e-12)
 
 
+def test_singlet_seed_takes_the_orbital_at_the_impurity():
+    """Orbitals without a bond, at the same energy as the middle level, do not change the electron of the singlet."""
+    chain = lattice.open_chain_hopping(5, t=1.0)
+    bath = jax.scipy.linalg.block_diag(chain, 1e-13 * jnp.eye(2))
+    (alone, _), (state, _) = kp.kondo_singlet_seed(chain), kp.kondo_singlet_seed(bath)
+    np.testing.assert_allclose(abs(state.orbitals[0, -1]), abs(alone.orbitals[0, -1]), atol=1e-12)
+
+
 @functools.cache
 def _d4_and_full_lattice():
     params = dict(U=2.0, J=3.0, hz=0.4)

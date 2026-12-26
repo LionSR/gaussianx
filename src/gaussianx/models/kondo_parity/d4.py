@@ -31,6 +31,7 @@ from jax import Array
 import numpy as np
 
 from ... import lattice, solvers
+from ..._state import needs_complex
 from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult
@@ -305,10 +306,10 @@ class D4BlockFermionState(EnergyState):
     def evolution_state(
         self, H: object, *, real_time: bool
     ) -> D4BlockFermionState:
-        """Make the blocks complex for real time. In imaginary time real blocks stay real."""
-        if not real_time or all(jnp.iscomplexobj(G) for G in self.blocks):
+        """Make the blocks complex if real ones cannot follow the evolution under `H`."""
+        if not needs_complex(H, real_time=real_time):
             return self
-        return replace(self, blocks=tuple(G.astype(jnp.result_type(G, 1j)) for G in self.blocks))
+        return replace(self, blocks=tuple(G.astype(jnp.result_type(G, 1j), copy=False) for G in self.blocks))
 
     def _mean_fields(self, H: object) -> tuple[Array, ...]:
         grads = jax.grad(H.energy)(self).blocks

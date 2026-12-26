@@ -35,17 +35,6 @@ def shades(name: str, count: int) -> np.ndarray:
     return colormaps[name](np.linspace(0.4, 0.95, count))
 
 
-def inset(ax: Axes, bounds: tuple[float, float, float, float], **settings) -> Axes:
-    small = ax.inset_axes(bounds, facecolor="white")
-    plotting.box_spines(small)
-    small.tick_params(labelsize=6.5)
-    small.set(**settings)
-    for axis in (small.xaxis, small.yaxis):
-        axis.label.set_size(7.5)
-        axis.labelpad = 1.0
-    return small
-
-
 def two_scales(ax: Axes, x, left, right, labels: tuple[str, str], fmt: str = "--o") -> Axes:
     """Two quantities against `x`, each with a vertical axis of its own. Returns the axes of the second one."""
     twin = ax.twinx()
@@ -90,7 +79,7 @@ def level_crossing(ax: Axes, curves: pd.DataFrame, crossings: pd.DataFrame, titl
     ax.set(ylim=(-1.02, 1.02), xlabel="$J$", ylabel=r"$(E_s - E_d) / \Delta$", title=title)
     ax.set_xlim(left=0.0)
     ax.legend(loc="lower left")
-    small = inset(ax, (0.61, 0.61, 0.37, 0.36), xlabel="$U$", ylabel="$J_c$")
+    small = plotting.inset(ax, (0.61, 0.61, 0.37, 0.36), xlabel="$U$", ylabel="$J_c$")
     small.plot(*crossings.sort_values("U")[["U", "J_c"]].to_numpy().T, "-o", color=BLUE, ms=3.0, lw=1.1)
 
 
@@ -103,7 +92,7 @@ def order_parameters(ax: Axes, table: pd.DataFrame, x: str, bounds: tuple[float,
     for axes in (ax, twin):
         axes.margins(y=0.13)  # leaves a line for the names of the states above the curves
     ax.set(yticks=(-0.75, -0.5, -0.25, 0.0), xlabel=f"${x}$", title=title)
-    small = inset(ax, bounds, xlabel=f"${x}$", ylabel=r"$\Delta_0$")
+    small = plotting.inset(ax, bounds, xlabel=f"${x}$", ylabel=r"$\Delta_0$")
     small.plot(table[x], table["Delta_0"], "--o", color=GOLD, ms=2.5, lw=0.9)
     for axes in (ax, small):
         axes.axvline(crossing, **GUIDE)
@@ -117,7 +106,7 @@ def near_impurity(ax: Axes, table: pd.DataFrame, width: int, bounds: tuple[float
     """Pairing at the sites around the impurity, and the correlations on one side of it as an inset."""
     ax.axvline(0.0, **GUIDE)
     ax.axhline(0.0, **GUIDE)
-    small = inset(ax, bounds, xlabel="$|j|$", ylabel=r"$\chi_j$")
+    small = plotting.inset(ax, bounds, xlabel="$|j|$", ylabel=r"$\chi_j$")
     for (sector, rows), color, marker, face in zip(table.groupby("sector"), (BLUE, RUST), "ox", ("white", RUST)):
         style = {"color": color, "marker": marker, "mfc": face}
         rows = rows[rows["site"].abs() <= width]
@@ -231,7 +220,7 @@ def square_quench(load: Load) -> Figure:
     axes[1].set(xlabel="$j_x$", ylabel="$j_y$", title=f"(b) $U = 1.6$, $J = 4$, $t = {t[k]:.1f}$")
     diagonal_map(axes[2], t, magnetization[:, data["diagonal"]], (-0.03, 0.03), r"$m_\mathbf{j}$", "seismic")
     axes[2].set_title("(c) $U = 1.6$, $J = 4$")
-    small = inset(axes[2], (0.16, 0.65, 0.4, 0.32), xlabel="$U$", ylabel=r"$\gamma$")
+    small = plotting.inset(axes[2], (0.16, 0.65, 0.4, 0.32), xlabel="$U$", ylabel=r"$\gamma$")
     small.plot(decay["U"], decay["gamma"], "--o", color=BLUE, ms=3.0, lw=1.0, label="separate windows")
     small.plot(decay["U"], decay["gamma_common"], ":s", color=RUST, mfc="white", ms=2.8, lw=1.0, label=r"$t \leq 5$")
     small.set_ylim(0.0, 3.4)
@@ -391,7 +380,8 @@ def dc_transport(load: Load) -> Figure:
     axes[0].set(xlabel="Time $t$", ylabel="Current $I$", title="(a) $J = 2$", ylim=(0.0, 0.6))
     axes[0].legend(loc="upper right", ncols=2)
 
-    deviation = inset(axes[1], (0.2, 0.13, 0.4, 0.38), xlabel="$V$", ylabel="$2 - G$", xscale="log", yscale="log")
+    logarithmic = {"xscale": "log", "yscale": "log"}
+    deviation = plotting.inset(axes[1], (0.2, 0.13, 0.4, 0.38), xlabel="$V$", ylabel="$2 - G$", **logarithmic)
     for (U, J), rows in conductance.groupby(["U", "J"]):
         style = {"color": BLUE if U == 0 else RUST, **({"ls": "--", "marker": "s"} if J == 2 else {"marker": "o"})}
         axes[1].plot(rows["V"], rows["G"], mfc="white", ms=3.6, label=f"$U = {U:g}$, $J = {J:g}$", **style)
@@ -485,7 +475,7 @@ def preparations(load: Load) -> Figure:
     axes["e"].axvline(load("fig6_d_Vth").set_index("U").loc[2.0, "two_Delta"], **GUIDE)
 
     ax, t = axes["f"], data["t"]
-    small = inset(ax, (0.62, 0.62, 0.36, 0.34), xlabel=r"$\omega / 2V$", ylabel="Spectrum")
+    small = plotting.inset(ax, (0.62, 0.62, 0.36, 0.34), xlabel=r"$\omega / 2V$", ylabel="Spectrum")
     for U, J_initial, J, V, current in zip(*(data[name] for name in ("U", "J_initial", "J", "V", "current"))):
         if V != 0.6 or (U == 0.0 and J_initial == 0.0):
             continue

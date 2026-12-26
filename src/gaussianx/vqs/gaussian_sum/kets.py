@@ -15,22 +15,16 @@ import jax.numpy as jnp
 
 from ..._state import VariationalState
 from ...gaussian import fermions, overlap, transition
-from ...geometry.manifolds import (
-    project_grassmann,
-    project_hfb_uv,
-    retract_hfb_uv,
-    wirtinger_to_euc,
-)
-from ...geometry.tangent import qr_orthonormalize as _qr_orthonormalize
+from ...geometry.manifolds import project_hfb_uv, retract_hfb_uv, wirtinger_to_euc
 from .._base import PureState
 from ..gaussian import BosonGaussian, BosonKet, Coherent
-from ..slater import SpinSlater
+from ..slater import SpinSlater, _OrbitalFrames
 from .branches import coherent_eye_like, boson_moments
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class SlaterKet(PureState):
+class SlaterKet(_OrbitalFrames):
     r"""Oriented fixed-particle-number spinless Slater determinant ket.
 
     Encodes the normalized ket
@@ -42,12 +36,10 @@ class SlaterKet(PureState):
     from orthonormal orbital columns `orbitals` ($U^\dagger U = I_{N_{\mathrm{occ}}}$)
     of shape `(..., N, N_occ)`. The global ket phase is carried directly by column
     orientations (right-multiplying by a unitary $R$ scales $|U\rangle$ by $\det R$).
+    The flows keep $U^\dagger \dot U = 0$, so a time evolution omits this phase.
     """
 
     orbitals: Array
-    sector = "fermion"
-    needs_retraction = True
-    _retract_ode_stages = False
     _uses_transition_contraction = True
 
     @property
@@ -75,42 +67,9 @@ class SlaterKet(PureState):
         _, U = jnp.linalg.eigh(h_herm)
         return cls(orbitals=U[..., :, : int(n_occ)])
 
-    def orthonormalize(self) -> SlaterKet:
-        r"""Return a phase-stabilized QR-orthonormalized `SlaterKet` satisfying $U^\dagger U = I$."""
-        return SlaterKet(orbitals=_qr_orthonormalize(self.orbitals))
-
-    def retract(self) -> SlaterKet:
-        r"""Manifold retraction onto isometric orbital frames $U^\dagger U = I$."""
-        return self.orthonormalize()
-
-    def retract_step(self, tangent: SlaterKet, step: float | Array) -> SlaterKet:
-        r"""QR retraction along tangent $U + \alpha\,\delta U$ onto isometric frames $U^\dagger U = I$."""
-        return SlaterKet(
-            orbitals=_qr_orthonormalize(self.orbitals + step * tangent.orbitals).astype(
-                self.orbitals.dtype
-            )
-        )
-
-    def riemannian_grad(self, euc_grad: SlaterKet) -> SlaterKet:
-        r"""Grassmann horizontal Riemannian gradient $G - U (U^\dagger G)$."""
-        U = self.orbitals
-        g_euc = wirtinger_to_euc(U, euc_grad.orbitals)
-        return SlaterKet(orbitals=project_grassmann(U, g_euc).astype(U.dtype))
-
-    def perturb(self, key: Array, scale: float = 0.25, *, unitary: bool = False) -> SlaterKet:
-        r"""Manifold-retracted Gaussian or small Cayley unitary orbital perturbation."""
-        U = self.orbitals
-        if unitary:
-            Q = fermions.small_unitary_rotation(U.shape[-2], key, U.dtype, scale)
-            return SlaterKet(orbitals=_qr_orthonormalize((Q @ U).astype(U.dtype)))
-        return VariationalState.perturb(self, key, scale=scale)
-
     def overlap(self, other: SlaterKet) -> Array:
         r"""Exact signed overlap $\langle \mathrm{self} | \mathrm{other} \rangle = \det(U_a^\dagger U_b)$."""
         return transition.slater_transition(self.orbitals, other.orbitals).overlap
-
-    def entropy(self) -> Array:
-        return jnp.zeros((), dtype=self.orbitals.real.dtype)
 
 
 @jax.tree_util.register_dataclass

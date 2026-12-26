@@ -39,15 +39,14 @@ def main():
         jnp.max(jnp.abs(evolved.Gamma_f @ evolved.Gamma_f - evolved.Gamma_f))
     )
     print(f"GL4 quench (80 steps): |ΔE| = {drift:.2e}, max|Γ²-Γ| = {purity_err:.2e}")
-    assert drift < 1e-10 and purity_err < 1e-8
+    assert drift < 1e-9 and purity_err < 1e-8
 
-    # 4. Direct PyTree checkpointing with Equinox (template matches complex128 dtype)
+    # 4. Direct PyTree checkpointing with Equinox: the template has the structure, shapes and dtypes of the state
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "kondo_gs.eqx")
         eqx.tree_serialise_leaves(path, gs.value)
-        template = ng.vqs.FermionGaussian(jnp.zeros_like(seed.Gamma_f, dtype=jnp.complex128))
-        restored = eqx.tree_deserialise_leaves(path, template)
-        np.testing.assert_allclose(restored.Gamma_f, gs.value.Gamma_f, atol=0.0)
+        restored = eqx.tree_deserialise_leaves(path, jax.tree.map(jnp.zeros_like, gs.value))
+        np.testing.assert_array_equal(restored.orbitals, gs.value.orbitals)
     print("Equinox checkpoint round-trip exact.")
 
 

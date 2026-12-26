@@ -118,4 +118,4 @@ The files in `data_1408/` and the figures come from earlier versions of the code
 
   The spin correlations change with the states. $S(\pi, \pi)$ is $8.6$, $14.3$ and $15.6$ for $U = 4$, $8$ and $12$ in the stored data, and $2.5$, $10.8$ and $6.3$ with the present code. In the paper this peak is weak at $U = 4$, and for larger $U$ there is one at $(7\pi/8, \pi)$ instead, which three determinants do not reproduce.
 
-- **Tables I and II.** The stored bases were computed before this change. 21 of the 22 were computed again and end between $2.2 \times 10^{-5}$ per site below and $1.2 \times 10^{-5}$ above the stored energies.
+- **Tables I and II.** The stored bases were computed before this change. All 22 were computed again and end between $2.2 \times 10^{-5}$ per site below and $1.2 \times 10^{-5}$ above the stored energies.

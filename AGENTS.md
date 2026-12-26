@@ -116,7 +116,7 @@ Use plain titles and direct technical prose in the README, guides, tutorials, an
 
 ## 5. Verification commands
 
-Run the checks that match what you changed. While working, run the test files that cover the change (`.venv/bin/python -m pytest -q test/<dir>/test_<name>.py`), once per change to the code. CI runs lint and the fast tier on pull requests that touch code, the full suite on `main` and nightly, and the documentation checks on every pull request, so a local run of a whole tier is optional; if you run one, run it once, at the end.
+Run the checks that match what you changed. While working, run the test files that cover the change (`.venv/bin/python -m pytest -q test/<dir>/test_<name>.py`), once per change to the code. CI runs lint, the fast tier and the scripts in `examples/` on pull requests that touch code, the full suite on `main` and nightly, and the documentation checks on every pull request, so a local run of a whole tier is optional; if you run one, run it once, at the end.
 
 ```sh
 # 1. Zero invalid escape sequences or SyntaxWarnings

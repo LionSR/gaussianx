@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
+from .._state import needs_complex
 from ..gaussian import fermions
 from ..geometry.projection import generalized_eigh
 from ..operator.contraction import (
@@ -92,11 +93,7 @@ def border_hermitian(M_prev: Array, col: Array, diag: Array) -> Array:
 
 def _prepare_lcgs_branches(H: Any, coeffs: Array, branches: Any) -> Any:
     r"""Promote branch dtypes for `while_loop` invariance and project initial branches onto their manifold."""
-    need_complex = (
-        jnp.iscomplexobj(coeffs)
-        or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(H))
-        or any(jnp.iscomplexobj(x) for x in jax.tree.leaves(branches))
-    )
+    need_complex = needs_complex(H) or any(map(jnp.iscomplexobj, jax.tree.leaves((coeffs, branches))))
     if getattr(branches, "sector", None) == "fermion" and need_complex:
         branches = jax.tree.map(
             lambda x: x.astype(jnp.result_type(x, 1j), copy=False), branches

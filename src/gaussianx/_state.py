@@ -4,6 +4,7 @@ from dataclasses import fields
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array
 
 from .geometry.manifolds import tree_frob_inner, wirtinger_to_euc
@@ -20,6 +21,11 @@ def gaussian_noise_like(arr: Array, key: Array, scale: float) -> Array:
         ) * (scale / jnp.sqrt(2.0))
         return noise.astype(arr.dtype)
     return (jax.random.normal(key, arr.shape, dtype=rdtype) * scale).astype(arr.dtype)
+
+
+def needs_complex(H, *, real_time: bool = False) -> bool:
+    """Whether a real state becomes complex when it evolves under `H` in real or in imaginary time."""
+    return real_time or getattr(H, "complex_frame", False) or any(map(np.iscomplexobj, jax.tree.leaves(H)))
 
 
 class VariationalState:
