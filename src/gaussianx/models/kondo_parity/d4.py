@@ -35,8 +35,7 @@ from ...gaussian import fermion_twist, fermions
 from ...observable.mean_field import bdg_gap_step
 from ...results import SolveResult
 from ...transformations.parity import SpinParityDecoupling
-from ...vqs import FermionGaussian
-from ...vqs._base import EnergyState, fermion_field
+from ...vqs import EnergyState, FermionGaussian
 from ._common import SpinCorrelations, _double_occupancy, _exchange_correlations, _site_moments
 from .seeds import _bcs_even_and_singlet_states
 
@@ -288,7 +287,7 @@ class D4BlockFermionState(EnergyState):
     def riemannian_grad(self, grad: D4BlockFermionState) -> D4BlockFermionState:
         r"""Projected energy gradient for the multiplicity-weighted block metric."""
         def project(G, g, mult):
-            field = fermion_field(FermionGaussian(g / mult))
+            field = fermions.mean_field_hamiltonian(g / mult)
             return -fermions.imaginary_time_rhs(G, field).astype(G.dtype)
 
         blocks = jax.tree.map(project, self.blocks, grad.blocks, self.multiplicities)
@@ -314,7 +313,7 @@ class D4BlockFermionState(EnergyState):
     def _mean_fields(self, H: object) -> tuple[Array, ...]:
         grads = jax.grad(H.energy)(self).blocks
         return tuple(
-            fermion_field(FermionGaussian(g / mult))
+            fermions.mean_field_hamiltonian(g / mult)
             for g, mult in zip(grads, self.multiplicities, strict=True)
         )
 

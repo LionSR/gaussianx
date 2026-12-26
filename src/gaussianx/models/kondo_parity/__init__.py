@@ -8,10 +8,11 @@ The Hamiltonians below have passed through `SpinParityDecoupling`, `TwoSpinParit
   `mode="global_sc"` (`2501.05562` Kondo impurity in an attractive Hubbard SC bath).
 - `TwoImpurityKondoHamiltonian`: two spin-$1/2$ Kondo impurities in a normal or
   attractive-Hubbard SC bath decoupled via global $\mathrm{SU}(2)$ $\pi$-rotations.
-- `AndersonParityHamiltonian`: pure Anderson impurity model (`1904.00932`) with
-  exact $\mathrm{SU}(2)$-symmetric spin correlations and Appendix C spectral function.
+- `AndersonParityHamiltonian`: Anderson impurity with one or several leads (`1904.00932`), with the
+  currents, spin correlations and spectral function. `SpinNumberPenalty` holds the electron numbers of
+  both spins during a time evolution.
 - **Lattice builders:** `folded_kondo_chain`, `sc_kondo_lattice`, `sc_kondo_chain`, `sc_kondo_square_2d`,
-  `sc_kondo_square_2d_d4`, `two_lead_kondo_chain`, and `anderson_chain`.
+  `sc_kondo_square_2d_d4`, `two_lead_kondo_chain`, `anderson_chain`, and `anderson_two_leads`.
 - **Initial states:** `kondo_singlet_seed`, `kondo_fermi_sea_seed`, `two_lead_fermi_sea_seed`,
   `two_lead_singlet_seed`, `two_impurity_kondo_seed`, `bcs_parity_seeds`, `d4_bcs_parity_seeds`,
   and `anderson_seed`.
@@ -38,7 +39,13 @@ from .analytics import (
     yosida_anisotropic_energy_and_m,
     yosida_spin_correlation_z,
 )
-from .anderson import AndersonParityHamiltonian, anderson_chain
+from .anderson import (
+    AndersonObservables,
+    AndersonParityHamiltonian,
+    SpinNumberPenalty,
+    anderson_chain,
+    anderson_two_leads,
+)
 from .d4 import (
     D4BlockFermionState,
     D4SCKondoHamiltonian,
@@ -69,15 +76,18 @@ from .seeds import (
 )
 
 __all__ = [
+    "AndersonObservables",
     "AndersonParityHamiltonian",
     "D4BlockFermionState",
     "D4SCKondoHamiltonian",
     "D4SquareGeometry",
     "ParityKondoHamiltonian",
     "SpinCorrelations",
+    "SpinNumberPenalty",
     "TwoImpurityKondoHamiltonian",
     "anderson_chain",
     "anderson_seed",
+    "anderson_two_leads",
     "bcs_parity_seeds",
     "bethe_ansatz_magnetization",
     "build_d4_square_geometry",

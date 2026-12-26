@@ -1348,7 +1348,6 @@ def two_lead_hopping(
     mu_L: float | Array = 0.0,
     mu_R: float | Array = 0.0,
     folded: bool = False,
-    t_direct: float | Array = 0.0,
     dtype=jnp.float64,
 ) -> Array:
     r"""Build the `(2 * L_lead, 2 * L_lead)` two-lead open-chain hopping matrix.
@@ -1356,9 +1355,7 @@ def two_lead_hopping(
     Left lead occupies sites `0 .. L_lead - 1` (onsite shift $-\mu_L$, contact at
     `L_lead - 1`); right lead occupies `L_lead .. 2 * L_lead - 1` (onsite shift
     $-\mu_R$, contact at `L_lead`). When `folded=True` and `L_lead >= 2`, uses
-    `even_folded_chain_hopping` mirrored onto the contact sites. Optional
-    `t_direct` adds a direct bridge $-t_{\mathrm{direct}}$ between `L_lead - 1`
-    and `L_lead`.
+    `even_folded_chain_hopping` mirrored onto the contact sites.
     """
     if L_lead < 1:
         raise ValueError(f"Require L_lead >= 1, got {L_lead}.")
@@ -1371,17 +1368,12 @@ def two_lead_hopping(
         h_R = h_single
     eye_L = jnp.eye(L_lead, dtype=dtype)
     zeros_L = jnp.zeros((L_lead, L_lead), dtype=dtype)
-    h = jnp.block(
+    return jnp.block(
         [
             [h_L - jnp.asarray(mu_L, dtype=dtype) * eye_L, zeros_L],
             [zeros_L, h_R - jnp.asarray(mu_R, dtype=dtype) * eye_L],
         ]
     )
-    if not isinstance(t_direct, (int, float)) or t_direct != 0.0:
-        j_L, j_R = L_lead - 1, L_lead
-        td = jnp.asarray(t_direct, dtype=dtype)
-        h = h.at[j_L, j_R].set(-td).at[j_R, j_L].set(-td)
-    return h
 
 
 def square_disk_cover(radius: float, *, subdivisions: int = 32) -> Iterator[np.ndarray]:

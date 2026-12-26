@@ -1,12 +1,11 @@
-"""Shared types and fermion-parity helpers for `gaussianx.models.kondo_parity`."""
+"""Shared types and moments of the bath for `gaussianx.models.kondo_parity`."""
 
 from typing import NamedTuple
 
-import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ...gaussian import fermion_twist, fermions
+from ...gaussian import fermions
 from ...vqs import FermionGaussian, SlaterKet
 
 
@@ -81,46 +80,3 @@ def _double_occupancy(
     if pairing_only:
         return pairing
     return n_up * n_dn - (exchange.real**2 + exchange.imag**2) + pairing
-
-
-def _symmetrize_anderson_spin(Gamma_f: Array, gamma: Array) -> Array:
-    r"""Matrix-free $O(n^2)$ projection $\frac{1}{2}(\Gamma_f + \tilde{W}\Gamma_f\tilde{W}^{\mathsf{T}})$ onto the spin-singlet submanifold.
-
-    Here $\tilde{W} = \mathrm{diag}((+1, -\gamma S_{\downarrow\leftrightarrow\uparrow}),\; (-1, +\gamma S_{\downarrow\leftrightarrow\uparrow}))$
-    in Nambu order $(f, c_\downarrow, c_\uparrow, f^\dagger, c_\downarrow^\dagger, c_\uparrow^\dagger)$ ($n = 1 + 2L$).
-    """
-    n = Gamma_f.shape[-1] // 2
-    L = (n - 1) // 2
-
-    def _apply_rows(X: Array) -> Array:
-        return jnp.concatenate(
-            [
-                X[..., :1, :],
-                -gamma * X[..., 1 + L : n, :],
-                -gamma * X[..., 1 : 1 + L, :],
-                -X[..., n : n + 1, :],
-                gamma * X[..., n + 1 + L :, :],
-                gamma * X[..., n + 1 : n + 1 + L, :],
-            ],
-            axis=-2,
-        )
-
-    WGWt = _apply_rows(_apply_rows(Gamma_f).mT).mT
-    return 0.5 * (Gamma_f + WGWt)
-
-
-@jax.jit
-def _mode_evolution_expect(Gamma_m: Array, energies: Array, times: Array) -> Array:
-    r"""$\langle \exp(-i t \sum_k \varepsilon_k n_k) \rangle_G$ at every time, from Pfaffians."""
-    return jax.vmap(lambda t: fermion_twist.fermion_twisted_expect(Gamma_m, -t * energies))(times)
-
-
-@jax.jit
-def _mode_evolution_expect_block(M: Array, energies: Array, times: Array) -> Array:
-    r"""`_mode_evolution_expect` from determinants, if the Majorana covariance is $(0, M; -M^{\mathsf{T}}, 0)$."""
-
-    def expect(t: Array) -> Array:
-        phase = jnp.exp(-1j * t * energies)
-        return jnp.linalg.det(0.5 * (jnp.diag(1.0 + phase) - (1.0 - phase)[:, None] * M))
-
-    return jax.vmap(expect)(times)

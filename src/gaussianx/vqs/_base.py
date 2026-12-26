@@ -1,10 +1,10 @@
 """Energy expectations, gradients, and Gaussian field projections."""
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 
 from .._state import VariationalState
+from ..gaussian import fermions
 
 
 class EnergyState(VariationalState):
@@ -76,8 +76,4 @@ def boson_fields(grad):
 
 def fermion_field(grad):
     """Hermitian particle–hole odd Nambu field $h_f$ from an energy gradient."""
-    # JAX uses Re(sum(g δΓ)). Project to Hermitian particle–hole odd fields.
-    g = grad.Gamma_f.conj()
-    g = (g + g.conj().mT) / 2
-    n = g.shape[-1] // 2
-    return jnp.roll(g.mT, (n, n), axis=(-2, -1)) - g
+    return fermions.mean_field_hamiltonian(grad.Gamma_f)

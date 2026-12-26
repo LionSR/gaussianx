@@ -11,7 +11,7 @@ from .asymptotic_decoupling import (
 from .base import Filter, Transformation, Unitary
 from .cartan import CartanPhase, LocalRotation, NumberTwist, ParityFilter
 from .composition import ComposedTransformation
-from .conditional_weyl import ConditionalWeyl
+from .conditional_weyl import AndersonPolaron, ConditionalWeyl, ControlledWeyl
 from .coordinates import (
     Asinh,
     Chain,
@@ -38,12 +38,14 @@ from .parity import (
 __all__ = [
     "ADFrameParams",
     "AndersonParity",
+    "AndersonPolaron",
     "Asinh",
     "BosonParityDecoupling",
     "CartanPhase",
     "Chain",
     "ComposedTransformation",
     "ConditionalWeyl",
+    "ControlledWeyl",
     "Coupling",
     "Filter",
     "JointFockSample",

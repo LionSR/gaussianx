@@ -417,10 +417,8 @@ def two_lead_kondo_chain(
     t_h: float = 1.0,
     V_bias: float = 0.0,
     U_attr: float = 0.0,
-    t_link: float = 1.0,
     mu: float | None = None,
     folded: bool = False,
-    t_direct: float = 0.0,
     bcs_only: bool = False,
     **options,
 ) -> ParityKondoHamiltonian:
@@ -428,8 +426,7 @@ def two_lead_kondo_chain(
 
     Applies chemical-potential bias $+V_{\mathrm{bias}} / 2$ on Left and $-V_{\mathrm{bias}} / 2$ on Right
     (so $V_{\mathrm{bias}} > 0$ drives particles Left $\to$ Right, $I = -d\langle N_L \rangle / dt > 0$) and couples
-    the impurity symmetrically at contact sites `(L_lead - 1, L_lead)` with inter-lead
-    exchange weight $t_{\mathrm{link}}$ ($W = \begin{pmatrix} 1 & t_{\mathrm{link}} \\ t_{\mathrm{link}} & 1 \end{pmatrix}$).
+    the impurity to the sum of the orbitals at the contact sites `L_lead - 1` and `L_lead`.
 
     Handles both normal leads ($U_{\mathrm{attr}} = 0$, `1802.03861` Eqs. 58–61; set `folded=True`
     for center-coupled leads with $-\sqrt{2}\,t_{\mathrm{h}}$ contact bonds) and attractive SC leads
@@ -437,15 +434,13 @@ def two_lead_kondo_chain(
     """
     if mu is None:
         mu = 0.0 if bcs_only else -0.5 * U_attr
-    h = lattice.two_lead_hopping(
-        L_lead, t=t_h, mu_L=mu - 0.5 * V_bias, mu_R=mu + 0.5 * V_bias, folded=folded, t_direct=t_direct
-    )
-    W = jnp.array([[1.0, t_link], [t_link, 1.0]])
+    h = lattice.two_lead_hopping(L_lead, t=t_h, mu_L=mu - 0.5 * V_bias, mu_R=mu + 0.5 * V_bias, folded=folded)
+    both = jnp.ones((2, 2))
     return ParityKondoHamiltonian.create(
         h,
-        Jx=J_perp * W,
-        Jy=J_perp * W,
-        Jz=J_par * W,
+        Jx=J_perp * both,
+        Jy=J_perp * both,
+        Jz=J_par * both,
         contacts=(L_lead - 1, L_lead),
         U_attr=U_attr,
         bcs_only=bcs_only,

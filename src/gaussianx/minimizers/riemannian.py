@@ -15,7 +15,6 @@ from .. import dynamics
 from ..gaussian import fermions
 from ..geometry.tangent import real_chart
 from ..results import SolveResult
-from ..vqs._base import fermion_field
 from ..vqs.gaussian import FermionGaussian
 from ._base import ManifoldProblem, _tree_all_finite
 
@@ -188,7 +187,7 @@ def fermion_gibbs_fixed_point(
     grad_E = jax.grad(lambda G: jnp.real(H.energy(FermionGaussian(G))))
 
     def gibbs(G):
-        h_f = fermion_field(FermionGaussian(grad_E(G)))
+        h_f = fermions.mean_field_hamiltonian(grad_E(G))
         target = fermions.thermal_covariance(beta * h_f)
         return 0.5 * (target + target.conj().mT)
 

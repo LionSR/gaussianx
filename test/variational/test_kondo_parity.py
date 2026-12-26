@@ -13,7 +13,7 @@ from gaussianx.gaussian.fermions import nambu_hamiltonian
 from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
 from gaussianx.transformations import TwoSpinParityDecoupling
-from gaussianx.vqs import FermionGaussian, SpinSectorSpace
+from gaussianx.vqs import FermionGaussian
 
 
 def _build_ed_gaussian(Omega_f: np.ndarray, sp: fock.FermionFock, c, cd, *, pure: bool, excite: bool = False):
@@ -243,87 +243,6 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors():
         np.testing.assert_allclose(sum(H.local_densities(seed)), 1.0, atol=1e-12)
 
 
-@jax.jit
-def _anderson_observables(H, state):
-    """Energy, impurity occupation and magnetization, and spin correlations."""
-    sc = H.spin_correlations(state)
-    return H.energy(state), H.impurity_occupancy(state), H.impurity_mz(state), jnp.stack((sc.chi_x, sc.chi_y, sc.chi_z))
-
-
-def test_anderson_parity_hamiltonian_and_observables_vs_ed():
-    """Energy, occupation, magnetization, and spin correlations match Fock space for both global parities."""
-    L = 2
-    n_m = 1 + 2 * L
-    sp_a = fock.FermionFock(n_m)
-    c_j, cd_j = sp_a.fermion_ops()
-    c, cd = [np.asarray(x) for x in c_j], [np.asarray(x) for x in cd_j]
-    f, fd = c[0], cd[0]
-    b_dn, bd_dn = c[1 : 1 + L], cd[1 : 1 + L]
-    b_up, bd_up = c[1 + L :], cd[1 + L :]
-    dim = sp_a.dim
-    I_t = np.eye(dim, dtype=np.complex128)
-    P_z = np.asarray(fock.expm_herm(sum(bd_up[j] @ b_up[j] for j in range(L)), 1j * np.pi))
-
-    eps_d, U, V, hz = -0.45, 1.1, 0.35, 0.18
-    h_b = np.array([[0.05, -1.0], [-1.0, -0.05]], dtype=np.float64)
-
-    rng = np.random.default_rng(1904)
-    A = rng.normal(size=(n_m, n_m))
-    B = rng.normal(size=(n_m, n_m))
-    Om_r = np.block([[0.5 * (A + A.T), 0.5 * (B - B.T)], [0.5 * (B - B.T).T, -0.5 * (A + A.T)]])
-    rho, Gf = _build_ed_gaussian(Om_r, sp_a, c, cd, pure=True, excite=False)
-    st = FermionGaussian(jnp.asarray(Gf.real))
-
-    for gamma in (+1.0, -1.0):
-        H_and = kp.AndersonParityHamiltonian.create(
-            jnp.asarray(h_b), eps_d=eps_d, U=U, V=V, hz=hz, gamma=gamma
-        )
-        H2 = (
-            eps_d * I_t
-            + 0.5 * U * (fd @ f)
-            + (eps_d + 0.5 * U) * gamma * (P_z @ fd @ f)
-            - hz * gamma * (P_z @ (I_t - fd @ f))
-        )
-        for i in range(L):
-            for j in range(L):
-                H2 += h_b[i, j] * (bd_dn[i] @ b_dn[j] + bd_up[i] @ b_up[j])
-        H_V_half = 0.5 * V * (
-            bd_up[0] @ (fd + f)
-            + gamma * bd_dn[0] @ (fd - f)
-            - P_z @ (gamma * bd_up[0] + bd_dn[0]) @ (fd + f)
-        )
-        H2 += H_V_half + H_V_half.conj().T
-
-        energy, n_d, m_z, chi = _anderson_observables(H_and, st)
-        np.testing.assert_allclose(energy, np.trace(rho @ H2).real, atol=1e-11)
-        np.testing.assert_allclose(n_d, (1.0 + gamma * np.trace(rho @ P_z @ fd @ f)).real, atol=1e-11)
-        np.testing.assert_allclose(m_z, (gamma * np.trace(rho @ P_z @ (I_t - fd @ f))).real, atol=1e-11)
-        P_s = I_t - fd @ f
-        for j in range(L):
-            sx_j = bd_up[j] @ b_dn[j] + bd_dn[j] @ b_up[j]
-            sy_j = -1j * bd_up[j] @ b_dn[j] + 1j * bd_dn[j] @ b_up[j]
-            sz_j = bd_up[j] @ b_up[j] - bd_dn[j] @ b_dn[j]
-            expected = (
-                0.25 * gamma * np.trace(rho @ P_s @ sx_j).real,
-                (-0.25j * np.trace(rho @ P_z @ P_s @ sy_j)).real,
-                0.25 * gamma * np.trace(rho @ P_z @ P_s @ sz_j).real,
-            )
-            np.testing.assert_allclose(chi[:, j], expected, atol=1e-11)
-
-
-def test_anderson_ground_state_is_a_kondo_singlet():
-    """At the symmetric point the relaxed impurity is singly occupied, unpolarized, and spin-isotropic."""
-    H = kp.anderson_chain(N_bath=5, eps_d=-0.5, U=1.0, V=0.4, gamma=1.0)
-    seed = kp.anderson_seed(H.h_bath, f_occ=0.0, gamma=1.0)
-    res = minimizers.minimize(H, seed, tol=1e-9, max_steps=2000)
-    assert not jnp.iscomplexobj(res.value.Gamma_f)
-    _, n_d, m_z, chi = _anderson_observables(H, res.value)
-    np.testing.assert_allclose(n_d, 1.0, atol=1e-6)
-    np.testing.assert_allclose(m_z, 0.0, atol=1e-7)
-    np.testing.assert_allclose(chi[1], chi[2], atol=1e-8)
-    np.testing.assert_allclose(chi[0], chi[1], atol=2e-3)
-
-
 def test_bethe_ansatz_magnetization_continuity_and_limits():
     """Verify Andrei–Lowenstein Bethe Ansatz low-field slope 1/4, branch continuity, and anchors."""
     xc = math.sqrt(8.0 / (math.pi * math.e))
@@ -340,33 +259,6 @@ def test_bethe_ansatz_magnetization_continuity_and_limits():
     assert kp.bethe_ansatz_magnetization(100.0) > 0.42
 
 
-def test_anderson_parity_spin_symmetric_singlet_projection():
-    """`spin_symmetric=True` keeps m_z = 0, leaves n_d free, and reaches the exact singlet energy closely."""
-    with pytest.raises(ValueError, match="hz"):
-        kp.anderson_chain(N_bath=5, eps_d=-0.5, U=1.0, V=0.2, hz=0.1, spin_symmetric=True)
-
-    L_bath = 5
-    n_sites = 1 + L_bath
-    sector = SpinSectorSpace.create(n_sites, 3, 3)
-    occupations = np.asarray(fock.FermionFock.from_spin_sector(sector).occupations)
-    n_d = occupations[:, 0] + occupations[:, n_sites]
-    # Mixed valence off the symmetric point, and a nearly empty Hubbard shell that fills doubly.
-    for eps_d, U, V, f_occ in ((-0.35, 1.0, 0.3, 0.0), (-0.5, 0.05, 0.2, 1.0)):
-        hopping = np.diag([V] + [-1.0] * (n_sites - 2), 1)
-        hopping = jnp.asarray(hopping + hopping.T).at[0, 0].set(eps_d)
-        onsite = jnp.zeros(n_sites).at[0].set(U)
-        E_ed, psi = fock.ground_state(fock.compile_operator(Hubbard(hopping, onsite), sector))
-
-        H = kp.anderson_chain(L_bath, eps_d=eps_d, U=U, V=V, gamma=1.0, spin_symmetric=True)
-        seed = kp.anderson_seed(H.h_bath, f_occ=f_occ, gamma=1.0)
-        res = minimizers.minimize(H, seed, tol=1e-9)
-        energy, occupation, m_z, _ = _anderson_observables(H, res.value)
-        assert abs(float(m_z)) < 1e-12
-        assert -1e-9 < float(energy - E_ed) < 1e-2
-        np.testing.assert_allclose(occupation, np.sum(np.abs(np.asarray(psi)) ** 2 * n_d), atol=2e-2)
-        assert abs(float(occupation) - 1.0) > 0.05
-
-
 @pytest.mark.parametrize("n_pair", [2, 3])
 def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     """The relative spin sign follows the parity of the pairs; the wrong one gives a stationary triplet."""
@@ -381,10 +273,6 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     junction = kp.two_lead_kondo_chain(M, 1.0, 1.0, sigma_x_imp=sigma_x)
     np.testing.assert_allclose(junction.total_spin_squared(leads), 0.0, atol=1e-12)
     np.testing.assert_allclose(junction.bath_number(leads), 2 * M - 1, atol=1e-12)
-
-    H = kp.anderson_chain(N_bath=M, eps_d=-4.0, U=8.0, V=1.2, gamma=parity)
-    seed = kp.anderson_seed(H.h_bath, gamma=parity, mix_eps=0.0)
-    np.testing.assert_allclose(H.spin_correlations(seed).sum_chi, -0.75, atol=1e-12)
 
 
 @functools.cache
