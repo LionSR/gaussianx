@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -507,6 +509,20 @@ def test_process_map_keeps_the_order_and_gives_each_process_one_blas_thread():
     assert {n for libraries in threads for n in libraries} <= {1}
     with pytest.raises(ValueError, match="workers"):
         next(process_map(_blas_threads, range(3), workers=0))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
+def test_processes_end_with_the_one_that_started_them():
+    """They inherit the pipe for the output, so `run` returns only when the last of them has ended."""
+    lines = (
+        "import os, signal, time",
+        "from gaussianx.experiment import process_map",
+        "calls = process_map(time.sleep, [0, 100, 100], workers=2)",
+        "next(calls)",
+        "os.kill(os.getpid(), signal.SIGKILL)",
+    )
+    killed = subprocess.run([sys.executable, "-c", "\n".join(lines)], capture_output=True, timeout=60)
+    assert killed.returncode == -9, killed.stderr.decode()
 
 
 def test_run_cli_subcommand_cli_and_module_inspector(
