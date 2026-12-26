@@ -7,8 +7,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.integrate import simpson
 
 from gaussianx import fock, lattice, minimizers
+from gaussianx.driver import RealTime
 from gaussianx.gaussian.fermions import nambu_hamiltonian
 from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
@@ -241,6 +243,28 @@ def test_sc_kondo_bcs_seeds_and_parity_sectors():
     H = kp.two_lead_kondo_chain(4, 1.0, 1.0, U_attr=U, mode="global_sc")
     for seed in kp.bcs_parity_seeds(H):
         np.testing.assert_allclose(sum(H.local_densities(seed)), 1.0, atol=1e-12)
+
+
+def test_biased_junction_in_the_fixed_and_in_the_rotating_frame():
+    """Both frames give the same dynamics, and the current is the loss of electrons on the left."""
+    L, options = 3, dict(U_attr=2.0, Delta_bcs=-0.3, mode="global_sc")
+    H, biased = (kp.two_lead_kondo_chain(L, 1.5, 1.5, V_bias=V, **options) for V in (0.0, 1.2))
+    potentials = jnp.diagonal(biased.h_bath - H.h_bath)
+
+    def observe(state, H, initial):
+        return sum(H.local_densities(state)), H.junction_current(state, L), H.energy(state), H.pairing_profile(state)
+
+    seed, dt, steps = kp.bcs_parity_seeds(H)[0], 0.02, 50
+    fixed, rotating = (
+        RealTime(h, seed, dt=dt).trajectory(steps, observe)[1] for h in (biased, H.in_rotating_frame(potentials))
+    )
+    density, current, energy, pairing = rotating
+    phases = jnp.exp(-2j * dt * jnp.arange(steps + 1)[:, None] * potentials)
+    for a, b in zip(fixed, (density, current, energy + density @ potentials, pairing * phases), strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-6)
+    left = density[:, :L].sum(axis=1)
+    np.testing.assert_allclose(simpson(current, dx=dt), left[0] - left[-1], atol=1e-6)
+    assert left[0] - left[-1] > 0.5
 
 
 def test_bethe_ansatz_magnetization_continuity_and_limits():
