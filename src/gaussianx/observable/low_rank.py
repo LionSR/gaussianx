@@ -840,7 +840,7 @@ def _krylov_eigh(K_op, h_op, v0: Array, max_iter: int) -> tuple[Array, Array, Ar
 
 
 def _krylov_time_coeffs(n0: Array, w: Array, Uv: Array, dts: Array) -> Array:
-    """Return real Krylov expansion coefficients $C(t) = n_0 \\mathrm{Re}[U e^{-i \\omega t} U_{0,:}^\\dagger]$."""
+    r"""Return real Krylov expansion coefficients $C(t) = n_0 \mathrm{Re}[U e^{-i \omega t} U_{0,:}^\dagger]$."""
     phases = jnp.exp(-1j * jnp.outer(w, dts)) * jnp.conj(Uv[0, :])[:, None]
     return n0 * (Uv @ phases).real
 

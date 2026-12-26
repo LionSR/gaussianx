@@ -1,228 +1,151 @@
-"""Ramsey overlap and absorption spectra of the 1D Fermi polaron (arXiv:2008.02416, Fig. 3(c-f)).
+r"""Fig. 3 of `arXiv:2008.02416v5`: the Fermi sea after the impurity is switched on, and the absorption spectra.
 
-Each `Point` (fermion number, total momentum, time step, momentum cutoff) is one cached
-trajectory under `runs/`. `--point i` computes point `i` of `POINTS`, so a job array covers
-the list without duplicated work; `--summarize` reads the cached runs and writes
+`reproduce_1d_figures.py` explains the units and draws the figure from the files that this script writes to
+`data_2008/`. An evolution takes 0.4 to 3.5 hours on one core. Run from the repository root::
 
-- `data_2008/fig3_ramsey.json`: residues, plasmon-magnon gap, spectral peaks and errors per point,
-- `data_2008/fig3_ramsey_traces.csv` and `data_2008/fig3_ramsey_spectra.csv`: the published-size
-  point ($N = 251$) exactly as plotted by `reproduce_1d_figures.py`.
+    python benchmarks/fermi_polaron/ramsey_1d.py --workers 19        # all runs
+    python benchmarks/fermi_polaron/ramsey_1d.py --stage collect     # the data files
+    python benchmarks/fermi_polaron/reproduce_1d_figures.py --stage plot
 """
 
-import json
-import time
-from copy import replace
-from dataclasses import dataclass
-from pathlib import Path
+from functools import partial
+from typing import Any
 
 import jax
-import jax.numpy as jnp
 import numpy as np
-from scipy.signal import find_peaks
+import pandas as pd
+from reproduce_1d_figures import DATA, HERE, SOLVER, GroundState, Quench, ring, times
 
-from gaussianx.experiment import Config, Run, cache_or_run, run_cli, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, run_cli
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import spectra
 from gaussianx.vqs import SlaterKet
 
-OUT_DIR = Path(__file__).resolve().parent
-DATA_DIR = OUT_DIR / "data_2008"
-RUNS_DIR = OUT_DIR / "runs"
-OMEGA = np.linspace(-0.5, 4.0, 1126)  # omega t_F, relative to the ground-state frequency
-SOLVER = {"tol": 1e-10, "max_steps": 4000}  # of every ground state of the 2008.02416 figures
-ETA = 0.008  # Lorentzian damping of A_omega in units of E_F; the paper does not state its window
+GAMMA = 5.0
+OMEGA = np.linspace(-0.5, 4.0, 1126)  # relative to the ground state
+ETA = 0.008  # damping of the spectra. The paper does not give its window.
+
+Point = dict[str, Run]  # the runs with the names of `point`
 
 
-class Point(Config):
-    """One Ramsey trajectory: gamma = 5, M = m (Fig. 1 parameters) and T = 140 t_F."""
+class Starts(Config):
+    """Ground state at Q = 1 from that at Q = 0, from the same state with noise, and from the Fermi sea."""
 
     N: int = 251
-    q_over_kF: float = 0.0
-    dt_tF: float = 0.05
-    lam_mult: float = 5.0
-    T_tF: float = 140.0
-    gamma: float = 5.0
-    M: float = 1.0
 
-    @property
-    def slug(self) -> str:
-        return f"ramsey-N{self.N}-Q{self.q_over_kF:g}-dt{self.dt_tF:g}-lam{self.lam_mult:g}"
-
-
-TARGET = Point()
-POINTS = [
-    *(Point(N=n, q_over_kF=q) for n in (151, 201, 251) for q in (0.0, 1.0)),
-    *(Point(dt_tF=0.025, q_over_kF=q) for q in (0.0, 1.0)),
-    *(Point(lam_mult=10.0, q_over_kF=q) for q in (0.0, 1.0)),
-]
-
-
-class Cli(Config):
-    """Compute one or all Ramsey points, or summarize the cached runs."""
-
-    point: int | None = None
-    """Index into POINTS to compute; omit to compute every point."""
-    summarize: bool = False
-    """Write the data_2008 tables from the cached runs instead of computing."""
-    sensitivity: bool = False
-    """Re-solve the published-size Q = k_F ground state from perturbed and cold starts."""
-    force: bool = False
-    """Recompute points that are already complete."""
-
-
-def compute(p: Point, force: bool = False) -> Run:
-    def body(run: Run):
-        start = time.perf_counter()
-        with jax.enable_x64():
-            H0 = fp.FermiPolaron1D.ring(N=p.N, gamma=p.gamma, M=p.M, lam_mult=p.lam_mult)
-            H = H0.with_Q(p.q_over_kF * H0.k_F)
-            at_rest = fp.ground_state(H0, **SOLVER).checked()
-            ground = at_rest
-            if p.q_over_kF != 0.0:
-                ground = fp.ground_state(H, at_rest.value, **SOLVER).checked()
-            sea = H0.fermi_sea()
-            n_steps = round(p.T_tF / p.dt_tF)
-            ram = fp.evolve_ramsey(H, sea, p.dt_tF * H0.t_F, n_steps, order=2)
-            E_ref = float(replace(H, g=0.0).energy(sea))
-            residue = float(fp.residue(ground.value, sea))
-        metrics = {
-            "residue": residue,
-            "residual": ground.residual,
-            "iters": ground.steps,
-            "w_gs": (ground.objective - E_ref) / H0.E_F,
-            "w_pm": 1.0 - (ground.objective - at_rest.objective) / H0.E_F,
-            "energy_drift": ram.energy_drift,
-            "unitarity_error": ram.unitarity_error,
-            "modes": H0.n_modes,
-            "seconds": time.perf_counter() - start,
-        }
-        return metrics, {"S": ram.S}
-
-    return cache_or_run(p, body, root=RUNS_DIR, force=force)
-
-
-def sensitivity() -> None:
-    """Residue and energy of the N = 251, Q = k_F ground state from three starts."""
-    with jax.enable_x64():
-        H0 = fp.FermiPolaron1D.ring(N=TARGET.N, gamma=TARGET.gamma, M=TARGET.M, lam_mult=TARGET.lam_mult)
-        H = H0.with_Q(H0.k_F)
-        sea = H0.fermi_sea()
-        X = fp.ground_state(H0, **SOLVER).checked().value.orbitals
-        noise = 1e-12 * jax.random.normal(jax.random.key(0), X.shape, dtype=X.dtype)
-        starts = {"warm": SlaterKet(X), "warm_perturbed": SlaterKet(X + noise), "fermi_sea": sea}
-        out = {}
-        for name, start in starts.items():
+    def compute(self, run: Run) -> dict[str, dict[str, float]]:
+        H = ring(self.N, GAMMA, Q=1.0)
+        sea, X = H.fermi_sea(), fp.ground_state(H.with_Q(0.0), **SOLVER).checked().value.orbitals
+        noise = 1e-12 * jax.random.normal(jax.random.key(0), X.shape, X.dtype)
+        rows = {}
+        for name, start in {"warm": SlaterKet(X), "warm_perturbed": SlaterKet(X + noise), "fermi_sea": sea}.items():
             ground = fp.ground_state(H, start, **SOLVER).checked()
-            out[name] = {
+            rows[name] = {
                 "residue": float(fp.residue(ground.value, sea)),
-                "energy_over_EF": ground.objective / H0.E_F,
+                "energy_over_EF": ground.objective / H.E_F,
                 "residual": ground.residual,
                 "iters": ground.steps,
             }
-    DATA_DIR.mkdir(exist_ok=True)
-    path = DATA_DIR / "fig3_sensitivity.json"
-    path.write_text(json.dumps(out, indent=1) + "\n")
-    print(json.dumps(out, indent=1), f"wrote {path}", sep="\n")
+        return rows
 
 
-def peaks(A: np.ndarray) -> list[tuple[float, float]]:
-    """Local maxima (omega t_F, height) of a spectrum on `OMEGA`, highest first."""
-    i, _ = find_peaks(A)
-    return sorted(zip(OMEGA[i].tolist(), A[i].tolist()), key=lambda x: -x[1])
+def point(N: int, Q: float, dt: float = 0.05, cutoff: float = 5.0) -> dict[str, Config]:
+    """Evolution of the Fermi sea with the total momentum `Q`, and the ground states at Q = 0 and at `Q`."""
+    ground = partial(GroundState, gamma=GAMMA, N=N, cutoff=cutoff)
+    evolution = Quench(gamma=GAMMA, Q=Q, T=140.0, N=N, cutoff=cutoff, dt=dt)
+    return {"rest": ground(Q=0.0), "ground": ground(Q=Q), "evolution": evolution}
 
 
-@dataclass
-class Trajectory:
-    point: Point
-    metrics: dict
-    S: np.ndarray
-
-    def spectrum(self, eta: float = ETA) -> np.ndarray:
-        with jax.enable_x64():
-            omega = jnp.asarray(OMEGA + self.metrics["w_gs"])
-            _, A = spectra.absorption(jnp.asarray(self.S), self.point.dt_tF, eta=eta, omega_grid=omega)
-        return np.asarray(A)
-
-    def peaks(self, eta: float = ETA) -> dict:
-        """Quasiparticle peak at Q = 0; threshold and broad collective peaks at Q = k_F."""
-        found = peaks(self.spectrum(eta))
-        if self.point.q_over_kF == 0.0:
-            named = {"peak": found[0]}
-        else:
-            named = {
-                "threshold_peak": next(x for x in found if x[0] < 0.35),
-                "collective_peak": next(x for x in found if 0.35 <= x[0] < 1.5),
-            }
-        return {k: dict(zip(("omega", "height"), v)) for k, v in named.items()}
+def frequency(runs: Point) -> float:
+    """Energy of the ground state relative to the initial state without interaction, which has the energy Q^2."""
+    return runs["ground"].metrics["energy"] - runs["ground"].config.Q ** 2
 
 
-def label(p: Point) -> str:
-    return p.slug.removeprefix("ramsey-")
+def spectrum(runs: Point, eta: float = ETA) -> np.ndarray:
+    evolution = runs["evolution"]
+    S = evolution.load_arrays()["S"]
+    return np.asarray(spectra.absorption(S, times(evolution), OMEGA + frequency(runs), eta=eta))
 
 
-def load(p: Point) -> Trajectory:
-    run = Run.of(p, root=RUNS_DIR)
-    return Trajectory(p, run.metrics, run.load_arrays()["S"])
+def peaks(runs: Point, eta: float = ETA) -> dict[str, dict[str, float]]:
+    """Highest points of the spectrum: at Q = 1 one at the threshold and one of the collective mode."""
+    A = spectrum(runs, eta)
+    ranges = {"peak": (-0.5, 4.0)}
+    if runs["ground"].config.Q:
+        ranges = {"threshold_peak": (-0.5, 0.35), "collective_peak": (0.35, 1.5)}
+    found = {}
+    for name, (low, high) in ranges.items():
+        i = np.argmax(np.where((OMEGA >= low) & (OMEGA < high), A, -np.inf))
+        found[name] = {"omega": float(OMEGA[i]), "height": float(A[i])}
+    return found
 
 
-def summarize() -> None:
-    rows, traces, spectra = {}, {}, {}
-    for p in POINTS:
-        if not Run.of(p, root=RUNS_DIR).complete:
-            print(f"{label(p)}: not computed yet, left out")
-            continue
-        tr = load(p)
-        traces[p], spectra[p] = tr.S, tr.spectrum()
-        row = {"N": p.N, "Q_over_kF": p.q_over_kF, "dt_tF": p.dt_tF, "lambda_over_kF": p.lam_mult}
-        row |= {k: tr.metrics[k] for k in ("residue", "residual", "w_gs", "energy_drift", "unitarity_error", "modes", "seconds")}
-        row["abs_S_end"] = float(abs(tr.S[-1]))
-        if p.q_over_kF != 0.0:
-            row["w_pm"] = tr.metrics["w_pm"]
-        rows[label(p)] = row | tr.peaks()
-    q0, qk = Point(q_over_kF=0.0), Point(q_over_kF=1.0)
-    summary = {
-        "target": {
-            "N": TARGET.N,
-            "T_tF": TARGET.T_tF,
-            "Q0": label(q0),
-            "QkF": label(qk),
-        },
-        "eta": ETA,
-        "points": rows,
-        # Peak heights of the published-size spectra for other Lorentzian dampings (E_F)
-        "window": {f"{eta:g}": {label(p): load(p).peaks(eta) for p in (q0, qk)} for eta in (0.0, 0.004, ETA)},
+def row(runs: Point) -> dict[str, Any]:
+    """Settings, ground state, errors and peaks of a point."""
+    ground, evolution = runs["ground"], runs["evolution"]
+    config = evolution.config
+    values = {
+        "N": config.N,
+        "Q_over_kF": config.Q,
+        "dt_tF": config.dt,
+        "lambda_over_kF": config.cutoff,
+        "residue": ground.metrics["residue"],
+        "residual": ground.metrics["residual"],
+        "w_gs": frequency(runs),
+        "energy_drift": evolution.metrics["energy_drift"],
+        "unitarity_error": evolution.metrics["unitarity_error"],
+        "modes": ground.config.model().n_modes,
+        "seconds": evolution.metrics["seconds"],
+        "abs_S_end": float(abs(evolution.load_arrays()["S"][-1])),
     }
-    DATA_DIR.mkdir(exist_ok=True)
-    (DATA_DIR / "fig3_ramsey.json").write_text(json.dumps(summary, indent=1) + "\n")
-    S0, Sk = traces[q0], traces[qk]
-    t = np.arange(len(S0)) * TARGET.dt_tF
-    write_rows(
-        DATA_DIR / "fig3_ramsey_traces.csv",
-        ([f"{x:.3f}", f"{a.real:.7f}", f"{a.imag:.7f}", f"{b.real:.7f}", f"{b.imag:.7f}"] for x, a, b in zip(t, S0, Sk)),
-        ["t_tF", "re_S_Q0", "im_S_Q0", "re_S_QkF", "im_S_QkF"],
-        lineterminator="\n",
-    )
-    A0, Ak = spectra[q0], spectra[qk]
-    write_rows(
-        DATA_DIR / "fig3_ramsey_spectra.csv",
-        ([f"{w:.4f}", f"{a:.6f}", f"{b:.6f}"] for w, a, b in zip(OMEGA, A0, Ak)),
-        ["omega_tF", "A_Q0", "A_QkF"],
-        lineterminator="\n",
-    )
-    print(json.dumps(rows, indent=1), f"wrote {DATA_DIR}/fig3_ramsey*.{{json,csv}}", sep="\n")
+    if config.Q:  # distance to the plasmon, which has the energy E_F at Q = 1
+        values["w_pm"] = 1.0 - (ground.metrics["energy"] - runs["rest"].metrics["energy"])
+    return values | peaks(runs)
 
 
-def main(cli: Cli) -> None:
-    if cli.summarize:
-        summarize()
-        return
-    if cli.sensitivity:
-        sensitivity()
-        return
-    for p in POINTS if cli.point is None else [POINTS[cli.point]]:
-        run = compute(p, force=cli.force)
-        print(p.slug, json.dumps(run.metrics), f"wrote {run.path}", sep="\n", flush=True)
+def summary(points: dict[str, Point]) -> dict[str, Any]:
+    shown = {"Q0": "N251-Q0-dt0.05-lam5", "QkF": "N251-Q1-dt0.05-lam5"}
+    return {
+        "target": {"N": 251, "T_tF": 140.0, **shown},
+        "eta": ETA,
+        "points": {label: row(runs) for label, runs in points.items()},
+        "window": {f"{eta:g}": {p: peaks(points[p], eta) for p in shown.values()} for eta in (0.0, 0.004, ETA)},
+    }
+
+
+def traces(shown: dict[str, Point]) -> pd.DataFrame:
+    columns = {"t_tF": times(shown["Q0"]["evolution"])}
+    for name, runs in shown.items():
+        S = runs["evolution"].load_arrays()["S"]
+        columns |= {f"re_S_{name}": S.real, f"im_S_{name}": S.imag}
+    return pd.DataFrame(columns).round(7)
+
+
+def absorption(shown: dict[str, Point]) -> pd.DataFrame:
+    return pd.DataFrame({"omega_tF": OMEGA} | {f"A_{name}": spectrum(runs) for name, runs in shown.items()}).round(6)
+
+
+def starts(run: Run) -> dict[str, Any]:
+    return {name: ground for name, ground in run.metrics.items() if name != "seconds"}
+
+
+def files() -> dict[str, tuple]:
+    """Runs of every data file, and the function that makes the file of them."""
+    settings = [{"N": N} for N in (151, 201, 251)] + [{"N": 251, "dt": 0.025}, {"N": 251, "cutoff": 10.0}]
+    points = [point(Q=Q, **setting) for setting in settings for Q in (0.0, 1.0)]
+    names = [f"N{p.N}-Q{p.Q:g}-dt{p.dt:g}-lam{p.cutoff:g}" for p in (runs["evolution"] for runs in points)]
+    shown = {"Q0": point(251, 0.0), "QkF": point(251, 1.0)}
+    return {
+        "fig3_ramsey.json": (dict(zip(names, points)), summary),
+        "fig3_ramsey_traces.csv": (shown, traces),
+        "fig3_ramsey_spectra.csv": (shown, absorption),
+        "fig3_sensitivity.json": (Starts(), starts),
+    }
+
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    run_cli(Cli, main, prog="ramsey_1d.py")
+    run_cli(SweepOptions, main)

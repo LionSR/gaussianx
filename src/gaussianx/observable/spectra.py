@@ -1,9 +1,8 @@
-"""Causal observables from uniformly sampled, phase-resolved correlations."""
+"""Spectra and filters from sampled time correlations."""
 
 from math import isfinite, pi, sqrt
 from typing import Literal
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
@@ -50,126 +49,6 @@ def retarded(
     return jnp.fft.fftshift(omega), -1j * dt * jnp.fft.fftshift(integral, axes=-1)
 
 
-def absorption(
-    correlation: Array,
-    t_or_dt: float | Array,
-    *,
-    eta: float = 0.0,
-    omega_grid: Array | None = None,
-    n_fft: int | None = None,
-    pi_norm: bool = True,
-) -> tuple[Array, Array]:
-    r"""Return angular frequencies and causal Ramsey absorption spectrum $A(\omega)$.
-
-    Evaluates the one-sided trapezoid integral of a phase-resolved return amplitude
-    $S(t)$ (of shape `(..., M)`) starting at $t = 0$:
-
-    $$
-    A(\omega) = c_\pi \mathrm{Re}\, \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, S(t),
-    $$
-
-    where $c_\pi = 1/\pi$ when `pi_norm=True` and $c_\pi = 1$ when `pi_norm=False`.
-
-    Parameters
-    ----------
-    correlation : Array
-        Complex or real return amplitude samples $S(t_0), \dots, S(t_{M-1})$ of
-        shape `(..., M)` with $M \ge 2$.
-    t_or_dt : float or Array
-        Either a uniform positive sample spacing $\Delta t$ (scalar) or a 1D array
-        of sample times $t_0, \dots, t_{M-1}$ (uniform or non-uniform).
-    eta : float, optional
-        Nonnegative Lorentzian broadening $\eta \ge 0$.
-    omega_grid : Array or None, optional
-        Optional 1D array of angular frequencies $\omega$. When `None`, delegates
-        to `retarded` via $A(\omega) = -c_\pi \mathrm{Im}\, G^R(\omega)$
-        (requiring a uniform grid starting at $t_0 = 0$).
-    n_fft : int or None, optional
-        FFT size forwarded to `retarded` when `omega_grid is None`.
-    pi_norm : bool, optional
-        If `True` (default), includes the $1/\pi$ spectral-function prefactor so
-        $\int \mathrm{d}\omega\, A(\omega) = \mathrm{Re}\, S(0)$. If `False`,
-        omits $1/\pi$.
-
-    Returns
-    -------
-    tuple[Array, Array]
-        `(omega, A)` where `omega` has shape `(N_omega,)` and `A` has shape
-        `(..., N_omega)`.
-    """
-    corr = jnp.asarray(correlation)
-    if corr.ndim < 1 or corr.shape[-1] < 2:
-        raise ValueError("Need at least two time samples, including t=0.")
-    if not isinstance(eta, jax.core.Tracer):
-        eta_f = float(eta)
-        if not isfinite(eta_f) or eta_f < 0.0:
-            raise ValueError("Require finite eta >= 0.")
-
-    is_scalar = isinstance(t_or_dt, (int, float)) or jnp.ndim(t_or_dt) == 0
-    if is_scalar:
-        if not isinstance(t_or_dt, jax.core.Tracer):
-            dt_f = float(t_or_dt)
-            if not isfinite(dt_f) or dt_f <= 0.0:
-                raise ValueError("Require finite dt > 0.")
-        if omega_grid is None:
-            omega, G_R = retarded(corr, float(t_or_dt), eta=eta, n_fft=n_fft)
-            A = (-G_R.imag / jnp.pi) if pi_norm else (-G_R.imag)
-            return omega, A
-        om = jnp.asarray(omega_grid)
-        if om.ndim != 1:
-            raise ValueError("omega_grid must be a 1D array of angular frequencies.")
-        rdtype = jnp.result_type(corr.real, om, t_or_dt, eta)
-        om = om.astype(rdtype)
-        dt_arr = jnp.asarray(t_or_dt, dtype=rdtype)
-        m = corr.shape[-1]
-        t_arr = dt_arr * jnp.arange(m, dtype=rdtype)
-        trap_w = jnp.full((m,), dt_arr, dtype=rdtype).at[0].multiply(0.5).at[-1].multiply(0.5)
-    else:
-        t_raw = jnp.asarray(t_or_dt)
-        if t_raw.ndim != 1 or t_raw.shape[0] != corr.shape[-1]:
-            raise ValueError(
-                "t_or_dt must be a positive scalar dt or a 1D time grid matching correlation."
-            )
-        if omega_grid is None:
-            if isinstance(t_raw, jax.core.Tracer):
-                raise ValueError("Pass scalar dt or an explicit omega_grid under jax.jit.")
-            t_np = np.asarray(t_raw, dtype=np.float64)
-            diffs = np.diff(t_np)
-            dt_f = float(diffs[0])
-            if (
-                not isfinite(dt_f)
-                or dt_f <= 0.0
-                or abs(float(t_np[0])) > 1.0e-12
-                or not np.allclose(diffs, dt_f, rtol=1.0e-9, atol=1.0e-12)
-            ):
-                raise ValueError(
-                    "Pass an explicit omega_grid for non-uniform or shifted time grids."
-                )
-            omega, G_R = retarded(corr, dt_f, eta=eta, n_fft=n_fft)
-            A = (-G_R.imag / jnp.pi) if pi_norm else (-G_R.imag)
-            return omega, A
-        om = jnp.asarray(omega_grid)
-        if om.ndim != 1:
-            raise ValueError("omega_grid must be a 1D array of angular frequencies.")
-        rdtype = jnp.result_type(corr.real, t_raw, om, eta)
-        t_arr = t_raw.astype(rdtype)
-        om = om.astype(rdtype)
-        dt_steps = t_arr[1:] - t_arr[:-1]
-        trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * dt_steps).at[1:].add(0.5 * dt_steps)
-
-    A = jnp.real(_trapezoid_transform(corr, t_arr, trap_w, om, eta))
-    if pi_norm:
-        A = A / jnp.pi
-    return om, A
-
-
-def _trapezoid_transform(signal, t, trap_w, omega, eta, window=None):
-    weights = jnp.exp(-jnp.asarray(eta, dtype=t.dtype) * t) * trap_w
-    if window is not None:
-        weights = weights * window
-    return (signal * weights) @ jnp.exp(1j * jnp.outer(t, omega))
-
-
 def transform(
     signal: Array, t: Array, omega: Array, *, eta: float = 0.0, window: Array | None = None
 ) -> Array:
@@ -181,23 +60,38 @@ def transform(
     F(\omega) = \int_{t_0}^{t_{M-1}} \mathrm{d}t\, e^{(i\omega - \eta) t}\, w(t)\, x(t),
     $$
 
-    evaluated with the trapezoid rule; `window` holds the $w_k$ (default 1). `absorption`
-    is the real part of this transform over a correlation starting at $t_0 = 0$.
+    evaluated with the trapezoid rule; `window` holds the $w_k$ (default 1).
 
     Returns
     -------
     Array
         Complex $F(\omega)$ of shape `(..., N_omega)`.
     """
-    t_arr = jnp.asarray(t)
-    om = jnp.asarray(omega)
-    if t_arr.ndim != 1 or om.ndim != 1:
-        raise ValueError("t and omega must be 1D arrays.")
-    dtype = jnp.result_type(jnp.asarray(signal).real, t_arr, om, eta)
-    t_arr, om = t_arr.astype(dtype), om.astype(dtype)
-    steps = t_arr[1:] - t_arr[:-1]
-    trap_w = jnp.zeros_like(t_arr).at[:-1].add(0.5 * steps).at[1:].add(0.5 * steps)
-    return _trapezoid_transform(jnp.asarray(signal), t_arr, trap_w, om, eta, window)
+    signal, t, omega = jnp.asarray(signal), jnp.asarray(t), jnp.asarray(omega)
+    if t.ndim != 1 or omega.ndim != 1 or signal.shape[-1:] != t.shape:
+        raise ValueError("t and omega must be 1D arrays, and the last axis of the signal that of t.")
+    dtype = jnp.result_type(signal.real, t, omega, eta)
+    t, omega = t.astype(dtype), omega.astype(dtype)
+    steps = t[1:] - t[:-1]
+    weights = jnp.exp(-eta * t) * jnp.zeros_like(t).at[:-1].add(0.5 * steps).at[1:].add(0.5 * steps)
+    if window is not None:
+        weights = weights * window
+    return (signal * weights) @ jnp.exp(1j * jnp.outer(t, omega))
+
+
+def absorption(overlap: Array, t: Array, omega: Array, *, eta: float = 0.0, sigma: float = 0.0) -> Array:
+    r"""Return the absorption spectrum of an overlap $S(t)$ that starts at $t = 0$.
+
+    $$
+    A(\omega) = \frac{1}{\pi}\, \mathrm{Re} \int_0^{t_{M-1}} \mathrm{d}t\,
+    e^{i\omega t - \eta t - \sigma^2 t^2 / 2}\, S(t)
+    $$
+
+    The Lorentzian width `eta` and the Gaussian width `sigma` hide the end of the time grid. The area of the
+    spectrum is $\mathrm{Re}\, S(0)$. `overlap` has the shape `(..., M)` and the spectrum `(..., N_omega)`.
+    """
+    window = jnp.exp(-0.5 * (sigma * jnp.asarray(t)) ** 2)
+    return jnp.real(transform(overlap, t, omega, eta=eta, window=window)) / jnp.pi
 
 
 def lag_matrix(correlation: Array) -> Array:

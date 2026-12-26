@@ -161,7 +161,7 @@ class SpinfulFermionSite:
         return _cast_jax(_SPINFUL_OPS[name], dtype=dtype)
 
     def parity(self, *, dtype: Any = None) -> Array:
-        """Return fermionic parity operator $F = (-1)^{n_\\uparrow + n_\\downarrow}$."""
+        r"""Return fermionic parity operator $F = (-1)^{n_\uparrow + n_\downarrow}$."""
         return self.op("F", dtype=dtype)
 
 

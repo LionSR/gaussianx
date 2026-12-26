@@ -11,7 +11,7 @@ import pytest
 from scipy.special import zeta
 
 from gaussianx.gaussian import boson_twist, bosons, metaplectic
-from gaussianx.observable import boson_fda, fermion_fda
+from gaussianx.observable import boson_fda, spectra
 
 
 def _fock_annihilation(dim: int) -> np.ndarray:
@@ -564,12 +564,12 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         )
         sigma = 0.08
         om_grid = jnp.linspace(-8.0, 8.0, 4001, dtype=jnp.float64)
-        a_inj = fermion_fda.fda_rf_spectrum(t_grid, s_grid, om_grid, gaussian_sigma=sigma)
+        a_inj = spectra.absorption(s_grid, t_grid, om_grid, sigma=sigma)
 
-        norm = float(jnp.trapezoid(a_inj, om_grid) / (2.0 * math.pi))
+        norm = float(jnp.trapezoid(a_inj, om_grid))
         np.testing.assert_allclose(norm, 1.0, atol=2e-3, rtol=0)
 
-        first_mom = float(jnp.trapezoid(om_grid * a_inj, om_grid) / (2.0 * math.pi))
+        first_mom = float(jnp.trapezoid(om_grid * a_inj, om_grid))
         expected_first = float(
             np.sum(occ_np * (np.diag(v_i.conj().T @ h_final @ v_i).real - e_i))
         )
@@ -580,7 +580,7 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         np.testing.assert_allclose(df_corrected, df_exact, atol=5e-3, rtol=0)
 
         a_ej = boson_fda.ejection_from_injection_detailed_balance(om_grid, a_inj, df_corrected, temp)
-        norm_ej = float(jnp.trapezoid(a_ej, om_grid) / (2.0 * math.pi))
+        norm_ej = float(jnp.trapezoid(a_ej, om_grid))
         np.testing.assert_allclose(norm_ej, 1.0, atol=5e-3, rtol=0)
 
         # 4. Low-T overflow safety in detailed_balance_free_energy (beta * max(|omega|) = 1200).
@@ -588,11 +588,9 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         t_cold = 0.005  # beta = 200 -> -beta * omega in [-1200, +1200]
         w0 = -1.25
         sig_cold = 0.05
-        a_gauss = (2.0 * math.pi / (math.sqrt(2.0 * math.pi) * sig_cold)) * jnp.exp(
-            -0.5 * ((om_cold - w0) / sig_cold) ** 2
-        )
+        a_gauss = jnp.exp(-0.5 * ((om_cold - w0) / sig_cold) ** 2) / (math.sqrt(2.0 * math.pi) * sig_cold)
         df_cold = float(boson_fda.detailed_balance_free_energy(om_cold, a_gauss, t_cold))
-        # Exact integral: int (dw/2pi) e^{-beta w} A(w) = exp(-beta w0 + 0.5 beta^2 sig^2)
+        # Exact integral: int dw e^{-beta w} A(w) = exp(-beta w0 + 0.5 beta^2 sig^2)
         # => DF = w0 - 0.5 * sig^2 / T.
         expected_df_cold = w0 - 0.5 * (sig_cold**2) / t_cold
         assert math.isfinite(df_cold)

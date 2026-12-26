@@ -130,6 +130,21 @@ def test_ground_state_does_not_depend_on_the_direction_of_the_momentum():
     assert 0.0 < fp.residue(x.value, sea) < 1.0
 
 
+def test_followed_ground_states_stay_on_their_branch():
+    """With attraction the branches from Q = 0 and Q = 2 k_F cross near k_F and go on as excited states."""
+    H = fp.FermiPolaron1D.ring(N=9, gamma=-5.0, lam_mult=3.0)
+    sea = H.fermi_sea()
+    shifted = SlaterKet(jnp.roll(sea.orbitals, 1, axis=0))
+
+    def energies(state, *momenta):
+        followed = fp.follow_ground_state([H.with_Q(q * H.k_F) for q in momenta], state)
+        return dict(zip(momenta, (result.objective / H.E_F for result in followed), strict=True))
+
+    up, down = energies(sea, 0.0, 0.4, 0.8, 1.2), energies(shifted, 2.0, 1.6, 1.2, 1.0, 0.8)
+    assert up[1.2] > down[1.2] + 0.1
+    assert_allclose(up[0.8], down[0.8], rtol=1e-9)  # here the upper branch has ended
+
+
 def test_collective_modes_match_the_linearized_flow():
     """Every frequency on the ring is one of the dense linearized equations of motion."""
     H = ring()

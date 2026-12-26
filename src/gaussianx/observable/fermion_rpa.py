@@ -76,7 +76,7 @@ def _band(shape: tuple[int, ...], t: float, eps_k: np.ndarray | Array | None) ->
 def _coherence_factors_np(
     xi: np.ndarray, gap: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Compute $(E_k, u_k, v_k)$ cleanly even when $\\Delta = 0$ and $\\xi_k = 0$."""
+    r"""Compute $(E_k, u_k, v_k)$ cleanly even when $\Delta = 0$ and $\xi_k = 0$."""
     E = np.sqrt(xi * xi + gap * gap)
     ratio = np.where(E > 1e-15, xi / np.maximum(E, 1e-15), np.where(xi >= 0.0, 1.0, -1.0))
     uk = np.sqrt(np.clip(0.5 * (1.0 + ratio), 0.0, 1.0))

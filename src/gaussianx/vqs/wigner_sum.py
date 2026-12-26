@@ -101,7 +101,7 @@ class WignerGaussianSum(VariationalState):
 
     @property
     def n_gaussians(self) -> int:
-        """Number of independent Gaussian components (or even-parity pairs) $N_{\\mathrm{G}}$."""
+        r"""Number of independent Gaussian components (or even-parity pairs) $N_{\mathrm{G}}$."""
         return int(self.c.shape[0])
 
     @property

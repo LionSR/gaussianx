@@ -235,7 +235,7 @@ class Linearization[S]:
         by_real: bool = False,
         real_only: bool = False,
     ) -> tuple[jax.Array, jax.Array]:
-        """Diagonalize $i V_c^\\dagger \\omega V_c$ inside each degenerate frequency cluster."""
+        r"""Diagonalize $i V_c^\dagger \omega V_c$ inside each degenerate frequency cluster."""
         omega = self.symplectic_form
         n_modes = v.shape[1]
         key_w = w.real if by_real else w

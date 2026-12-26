@@ -1,186 +1,181 @@
-"""Unit tests for Layer 3 fermion_fda and Layer 4 heavy_fda (arXiv:1702.08587)."""
-
-from __future__ import annotations
+"""Functional determinants of fermions, and the static impurity in a Fermi sea (arXiv:1702.08587v2)."""
 
 import math
 
 import jax
-import jax.numpy as jnp
 import numpy as np
+from numpy.testing import assert_allclose
+import pytest
+from scipy.integrate import quad
+from scipy.special import wofz
 
-from gaussianx.fock import FermionFock
-from gaussianx.models.fermi_polaron import heavy_fda as hfda
-from gaussianx.observable import fermion_fda as fda
-
-
-def _unitary_expm(h_mat: jax.Array, t: float) -> jax.Array:
-    """Exact unitary propagator exp(-i H t) via spectral decomposition."""
-    evals, evecs = jnp.linalg.eigh(h_mat)
-    return (evecs * jnp.exp(-1j * evals * t)[None, :]) @ jnp.conj(evecs).T
+from gaussianx import fock
+from gaussianx.models.fermi_polaron import heavy_fda as fp
+from gaussianx.observable import fermion_fda as fda, spectra
 
 
-def _many_body_quad(h_sp: jax.Array, c_list: list[jax.Array], cd_list: list[jax.Array]) -> jax.Array:
-    n = h_sp.shape[0]
-    dim = c_list[0].shape[0]
-    h_mb = jnp.zeros((dim, dim), dtype=jnp.complex128)
-    for a in range(n):
-        for b in range(n):
-            val = h_sp[a, b]
-            if abs(complex(val)) > 0.0:
-                h_mb = h_mb + val * (cd_list[a] @ c_list[b])
-    return h_mb
+def _many_body(h):
+    """Matrix of the one-body operator `h` in Fock space."""
+    c, c_dag = map(np.stack, fock.FermionFock(n_modes=len(h)).fermion_ops())
+    return np.einsum("ab,aij,bjk->ik", h, c_dag, c, optimize=True)
 
 
-def test_fda_matches_exact_fock_grand_canonical() -> None:
-    """Exact Levitov–Klich determinant matches full 2^N Fock grand-canonical trace to < 1e-13."""
-    jax.config.update("jax_enable_x64", True)
-    rng = np.random.default_rng(2026)
-    n_modes = 6
-    a1 = rng.normal(size=(n_modes, n_modes)) + 1j * rng.normal(size=(n_modes, n_modes))
-    a2 = rng.normal(size=(n_modes, n_modes)) + 1j * rng.normal(size=(n_modes, n_modes))
-    h_i = jnp.asarray(0.5 * (a1 + a1.conj().T), dtype=jnp.complex128)
-    h_f = jnp.asarray(0.5 * (a2 + a2.conj().T), dtype=jnp.complex128)
-
-    space = FermionFock(n_modes=n_modes)
-    c_list, cd_list = space.fermion_ops()
-    H_i = _many_body_quad(h_i, c_list, cd_list)
-    H_f = _many_body_quad(h_f, c_list, cd_list)
-    N_op = sum(cd_list[m] @ c_list[m] for m in range(n_modes))
-
-    mu = 0.25
-    temp = 0.7
-    beta = 1.0 / temp
-    # Exact grand-canonical density matrix in full 2^N Fock space
-    eig_H, vec_H = jnp.linalg.eigh(H_i - mu * N_op)
-    weights = jnp.exp(-beta * (eig_H - jnp.min(eig_H)))
-    weights = weights / jnp.sum(weights)
-    rho_i = (vec_H * weights[None, :]) @ jnp.conj(vec_H).T
-
-    times = np.array([0.0, 0.37, 1.25, 2.8])
-    (e_i, v_i), (e_f, v_f) = jnp.linalg.eigh(h_i), jnp.linalg.eigh(h_f)
-    quench = e_i, e_f, v_i.conj().T @ v_f, fda.fermi_dirac(e_i, mu, temp), times
-    s_ramsey, s_echo = np.asarray(fda.fda_ramsey_overlap(*quench)), np.asarray(fda.fda_spin_echo_overlap(*quench))
-
-    for idx, t in enumerate(times):
-        u_i_pos = _unitary_expm(H_i, -t)  # exp(+i H_i t)
-        u_f_neg = _unitary_expm(H_f, t)  # exp(-i H_f t)
-        ref_ramsey = complex(jnp.trace(rho_i @ u_i_pos @ u_f_neg))
-        assert abs(s_ramsey[idx] - ref_ramsey) < 1e-13
-
-        u_ih_pos = _unitary_expm(H_i, -0.5 * t)
-        u_fh_pos = _unitary_expm(H_f, -0.5 * t)
-        u_ih_neg = _unitary_expm(H_i, 0.5 * t)
-        u_fh_neg = _unitary_expm(H_f, 0.5 * t)
-        ref_echo = complex(jnp.trace(rho_i @ u_ih_pos @ u_fh_pos @ u_ih_neg @ u_fh_neg))
-        assert abs(s_echo[idx] - ref_echo) < 1e-13
+def _evolution(H, t):
+    return np.asarray(fock.expm_herm(H, -1j * t))
 
 
-def test_chemical_potential_free_fermi_limits() -> None:
-    """Verify exact 3D and 2D chemical potential mu(T) against Sommerfeld and exact limits."""
-    assert abs(fda.chemical_potential_free_fermi(0.0, dim=3) - 1.0) < 1e-14
-    t_low = 0.01
-    mu_sommerfeld = 1.0 - (math.pi**2 / 12.0) * (t_low**2)
-    mu_num = fda.chemical_potential_free_fermi(t_low, dim=3)
-    assert abs(mu_num - mu_sommerfeld) < 2e-8
-    # High-T classical Boltzmann limit: mu(T) < 0 at T = 1.0
-    assert fda.chemical_potential_free_fermi(1.0, dim=3) < 0.0
-    # 2D closed form: mu(T) = T ln(exp(1/T) - 1)
-    t_2d = 0.4
-    assert abs(fda.chemical_potential_free_fermi(t_2d, dim=2) - t_2d * math.log(math.expm1(1.0 / t_2d))) < 1e-14
+def _gibbs(H, number, temperature):
+    """Grand-canonical density matrix up to its trace, with the chemical potential of the free gas."""
+    mu = fda.chemical_potential_free_fermi(temperature)
+    return np.asarray(fock.expm_herm(H - mu * number, -1.0 / temperature))
 
 
-def test_anderson_fano_bound_state_fumi_and_tan_ope() -> None:
-    """Verify exact two-channel bound state, Fumi's theorem, and Braaten–Tan OPE tail."""
-    jax.config.update("jax_enable_x64", True)
-    grid = hfda.build_radial_box_grid(box_radius=180.0, k_dense=2.2, k_max=2500.0, n_uv=100)
-
-    # Repulsive bound state at inv_a=1.0, r*=0.71
-    h_rep, has_mol = hfda.build_anderson_fano_hamiltonian(grid, inv_a=1.0, r_star=0.71)
-    assert has_mol
-    e_rep = np.linalg.eigvalsh(h_rep)
-    eb_exact = hfda.bound_state_energy(1.0, r_star=0.71)
-    assert eb_exact is not None
-    assert abs(e_rep[0] - eb_exact) < 1e-4
-
-    # Fumi level-shift sum in attractive & mixed regimes converges O(1/R) to exact Fumi's theorem
-    grid_fine = hfda.build_radial_box_grid(box_radius=360.0, k_dense=1.5, k_max=2500.0, n_uv=100)
-    for inv_a in (-0.91, -0.10):
-        errs = []
-        for g in (grid, grid_fine):
-            e0 = g.k**2
-            n_f = int(np.sum(e0 <= 1.0))
-            ef_box = float(0.5 * (e0[n_f - 1] + e0[n_f]))
-            h_mat, _ = hfda.build_anderson_fano_hamiltonian(g, inv_a=inv_a, r_star=0.71)
-            ef = np.linalg.eigvalsh(h_mat)
-            box_shift = float(np.sum(ef[:n_f] - e0[:n_f]))
-            fumi_val = hfda.fumi_energy(inv_a, r_star=0.71, ef=ef_box)
-            errs.append(abs(box_shift - fumi_val))
-        assert errs[1] < 0.005
-        assert errs[1] < 0.65 * errs[0]
-
-    # Tan contact and OPE crossover scaling at inv_a_i = -0.5, inv_a_f = -4.0
-    c_val = hfda.tan_contact_heavy_impurity(-0.5)
-    assert abs(c_val - 3.571405) < 1e-4
-    a_10 = float(hfda.tan_ope_rf_tail(10.0, -0.5, -4.0))
-    a_100 = float(hfda.tan_ope_rf_tail(100.0, -0.5, -4.0))
-    assert abs(a_10 - 4.2344e-3) < 1e-5
-    assert abs(a_100 - 3.0013e-5) < 1e-7
+def test_determinants_are_traces_in_fock_space():
+    with jax.enable_x64():
+        rng = np.random.default_rng(2026)
+        a = rng.normal(size=(2, 5, 5)) + 1j * rng.normal(size=(2, 5, 5))
+        h_i, h_f = a + a.conj().swapaxes(1, 2)
+        H_i, H_f = _many_body(h_i), _many_body(h_f)
+        rho = _gibbs(H_i, _many_body(np.eye(5)), 0.7)
+        times = np.array([0.0, 0.37, 1.25])
+        ramsey, echo = [], []
+        for t in times:
+            ramsey.append(np.trace(rho @ _evolution(H_i, -t) @ _evolution(H_f, t)))
+            half_i, half_f = _evolution(H_i, t / 2), _evolution(H_f, t / 2)
+            echo.append(np.trace(rho @ half_i.conj().T @ half_f.conj().T @ half_i @ half_f))
+        (e_i, v_i), (e_f, v_f) = np.linalg.eigh(h_i), np.linalg.eigh(h_f)
+        occupation = fda.fermi_dirac(e_i, fda.chemical_potential_free_fermi(0.7), 0.7)
+        quench = e_i, e_f, v_i.conj().T @ v_f, occupation, times
+        assert_allclose(fda.fda_ramsey_overlap(*quench), np.array(ramsey) / np.trace(rho), atol=1e-13)
+        assert_allclose(fda.fda_spin_echo_overlap(*quench), np.array(echo) / np.trace(rho), atol=1e-13)
 
 
-def test_toeplitz_universal_scaling_and_cusp() -> None:
-    """Verify Toeplitz pi*T/4 maximum decoherence cusp and universal sqrt(gamma_L)+sqrt(gamma_SL) scaling."""
-    # Maximum decoherence cusp at delta_F = pi/2 <=> inv_a = -r_star (Fig. 9a & Fig. 13)
-    temp = 0.05
-    res_cusp = hfda.toeplitz_rates(inv_a=-0.8, r_star=0.8, temperature=temp)
-    assert abs(res_cusp.gamma_leading - (math.pi * temp / 4.0)) / (math.pi * temp / 4.0) < 0.03
+@pytest.mark.parametrize("r_star", [0.0, 0.8])
+def test_overlaps_with_a_molecule_are_traces_in_fock_space(r_star):
+    """The free Fermi sea has no molecule, and a pulse flips the atom but no molecule, so it projects that out."""
+    with jax.enable_x64():
+        grid = fp.build_radial_box_grid(box_radius=4.0, k_dense=2.0, k_max=20.0, n_uv=2)
+        temperature, t = 0.3, 1.7
+        h_i, h_f = (fp.build_anderson_fano_hamiltonian(grid, inv_a, r_star) for inv_a in (-0.5, 0.7))
+        n_molecule = len(h_f) - grid.n_points
+        assert n_molecule == (r_star > 0.0)
+        h_0 = np.diag(np.r_[np.zeros(n_molecule), grid.nodes**2])
+        molecule = np.diag(np.r_[np.ones(n_molecule), np.zeros(grid.n_points)])
+        H_0, H_i, H_f, number = map(_many_body, (h_0, h_i, h_f, np.eye(len(h_f))))
+        identity = np.eye(len(number))
+        no_molecule = identity - _many_body(molecule)
 
-    # Universal scaling sqrt(gamma_L) + sqrt(gamma_SL) = sqrt(pi * T) at low T across all 3 regimes (Fig. 14)
-    target = math.sqrt(math.pi * temp)
-    for inv_a in (-1.5, -0.5, 0.5):
-        res = hfda.toeplitz_rates(inv_a=inv_a, r_star=0.8, temperature=temp)
-        assert res.gamma_subleading > res.gamma_leading > 0.0
-        lhs = math.sqrt(res.gamma_leading) + math.sqrt(res.gamma_subleading)
-        assert abs(lhs - target) / target < 0.02
+        def traces(rho, H, projector):
+            half, half_f = _evolution(H, t / 2), _evolution(H_f, t / 2)
+            ramsey = rho @ _evolution(H, -t) @ _evolution(H_f, t)
+            echo = rho @ half.conj().T @ half_f.conj().T @ projector @ half @ half_f
+            return np.array([np.trace(ramsey), np.trace(echo)]) / np.trace(rho)
 
-    # Analytic continuation of Im ln sigma(E) into lower Riemann sheet in mixed regime (Fig. 12)
-    e_grid = np.linspace(0.0, 1.6, 800)
-    log_sig = hfda.toeplitz_log_symbol_unwrapped(e_grid, inv_a=-0.5, r_star=0.8, temperature=0.114)
-    assert abs(np.imag(log_sig[-1])) < 0.05
-    # Must dip below -pi at low energy in the mixed regime
-    assert np.imag(log_sig[1]) < -math.pi
+        def determinants(**initial):
+            overlaps = fp.heavy_polaron_ramsey, fp.heavy_polaron_spin_echo
+            return np.concatenate([overlap(grid, 0.7, r_star, temperature, [t], **initial) for overlap in overlaps])
+
+        rho_0, rho_i = _gibbs(H_0, number, temperature), _gibbs(H_i, number, temperature)
+        assert_allclose(determinants(), traces(no_molecule @ rho_0, H_0, no_molecule), atol=1e-12)
+        assert_allclose(determinants(inv_a_init=-0.5), traces(rho_i, H_i, identity), atol=1e-12)
+        switched_off = np.trace(rho_i @ _evolution(H_i, -t) @ no_molecule @ _evolution(H_0, t)) / np.trace(rho_i)
+        standard = fp.heavy_polaron_standard_ramsey(grid, -0.5, r_star, temperature, [t])
+        assert_allclose(standard, [switched_off], atol=1e-12)
 
 
-def test_ramsey_spin_echo_and_biexponential_crossover() -> None:
-    """Verify Decoherence5 Ramsey/spin-echo equality at long times and HigherContrast bi-exponential crossover."""
-    jax.config.update("jax_enable_x64", True)
-    grid = hfda.build_radial_box_grid(box_radius=260.0, k_dense=2.2, k_max=1500.0, n_uv=80)
+def test_chemical_potential_gives_the_density():
+    with jax.enable_x64():
+        for dim in (1, 2, 3):
+            mu = fda.chemical_potential_free_fermi(0.4, dim=dim)
+            density = quad(lambda k: 2.0 * k ** (dim - 1) * float(fda.fermi_dirac(k**2, mu, 0.4)), 0.0, 6.0)[0]
+            assert_allclose(density, 2.0 / dim, rtol=1e-9)
+        assert fda.chemical_potential_free_fermi(0.0) == 1.0
+        # Sommerfeld expansion
+        assert_allclose(fda.chemical_potential_free_fermi(0.01), 1.0 - math.pi**2 / 12.0 * 0.01**2, atol=2e-8)
 
-    # 1. Decoherence5: k_F a = -1.1 (inv_a = -1/1.1), k_F r* = 0.8, T = 0.05 (well inside R = 260)
-    inv_a = -1.0 / 1.1
-    ts = np.array([10.0, 20.0, 40.0, 80.0, 120.0])
-    s_ram = np.abs(np.asarray(hfda.heavy_polaron_ramsey(grid, inv_a, 0.8, 0.05, ts)))
-    s_se = np.abs(np.asarray(hfda.heavy_polaron_spin_echo(grid, inv_a, 0.8, 0.05, ts)))
-    # Spin-echo decays strictly faster in quantum regime (3x power-law exponent), so |S_SE| < |S_ram|
-    assert np.all(s_se < s_ram)
-    # Long-time exponential decay rates (t in [40, 120]) agree with each other and Toeplitz gamma_L
-    g_ram = -(math.log(s_ram[-1]) - math.log(s_ram[2])) / (ts[-1] - ts[2])
-    g_se = -(math.log(s_se[-1]) - math.log(s_se[2])) / (ts[-1] - ts[2])
-    g_toep = hfda.toeplitz_rates(inv_a, 0.8, 0.05).gamma_leading
-    assert abs(g_ram - g_se) / g_toep < 0.06
-    assert abs(g_ram - g_toep) / g_toep < 0.06
-    assert abs(g_se - g_toep) / g_toep < 0.06
 
-    # Contour-rotated bottom-of-band integral obeys exact t^{-3/2} scaling at large t
-    fb_pair = hfda.bosonization_fb_integral(np.array([50.0, 500.0]), -0.5, 0.8)
-    assert abs(abs(fb_pair[0] / fb_pair[1]) / (10.0**1.5) - 1.0) < 0.01
+def test_energies_in_a_box():
+    """A box of the radius n pi has n levels below the Fermi momentum, which lies midway to the next one."""
+    r_star, errors = 0.71, []
+    for n in (50, 100):
+        grid = fp.build_radial_box_grid(box_radius=n * math.pi, k_dense=2.0, k_max=2500.0, n_uv=80)
+        for inv_a in (-0.91, -0.1, 1.0):
+            energies = np.linalg.eigvalsh(fp.build_anderson_fano_hamiltonian(grid, inv_a, r_star))[:n]
+            shift = np.sum(energies) - np.sum(grid.nodes[:n] ** 2)
+            errors.append(abs(shift - fp.fumi_energy(inv_a, r_star, include_bound_state=True)))
+        assert_allclose(energies[0], fp.bound_state_energy(inv_a, r_star), rtol=2e-4)
+    assert max(errors[3:]) < 0.02
+    assert np.all(np.array(errors[3:]) < 0.55 * np.array(errors[:3]))  # they vanish as 1 / n
 
-    # 2. HigherContrast (Fig. 18): T = 0.2, inv_a = -0.61, r* = 1.1
-    # Leading branch B decays as t^{-3/2} exp(-gamma_L t), so effective slope on [t2, t3] is gamma_L + 1.5 / t_mid
-    t_cross = np.array([10.0, 25.0, 60.0, 95.0])
-    s_cross = np.abs(np.asarray(hfda.heavy_polaron_ramsey(grid, -0.61, 1.1, 0.2, t_cross)))
-    g_early = -(math.log(s_cross[1]) - math.log(s_cross[0])) / (t_cross[1] - t_cross[0])
-    g_late = -(math.log(s_cross[3]) - math.log(s_cross[2])) / (t_cross[3] - t_cross[2])
-    rates = hfda.toeplitz_rates(-0.61, 1.1, 0.2)
-    assert g_early > 1.5 * g_late
-    g_late_pred = rates.gamma_leading + 1.5 * (math.log(t_cross[3] / t_cross[2]) / (t_cross[3] - t_cross[2]))
-    assert abs(g_late - g_late_pred) / g_late_pred < 0.05
+
+def test_contact_from_the_momentum_distribution_and_the_spectrum():
+    """The contact of the adiabatic theorem is also the tail n(k) k^4, Eq. (42), and gives that of spectra, Eq. (44)."""
+    n = 160
+    grid = fp.build_radial_box_grid(box_radius=n * math.pi, k_dense=2.0, k_max=2000.0, n_uv=60)
+    for inv_a in (-0.5, 0.7):
+        modes = np.linalg.eigh(fp.build_anderson_fano_hamiltonian(grid, inv_a))[1][:, :n]
+        tail = 2.0 * math.pi**2 * np.sum(modes**2, axis=1) * grid.nodes**2 / grid.weights
+        assert_allclose(np.interp(30.0, grid.nodes, tail), fp.tan_contact_heavy_impurity(inv_a), rtol=0.005)
+    with jax.enable_x64():
+        grid = fp.build_radial_box_grid(box_radius=40 * math.pi, k_dense=8.0, k_max=2000.0, n_uv=60)
+        t, omega = 6.0 * np.linspace(0.0, 1.0, 1000) ** 2, np.array([30.0])
+        overlap = fp.heavy_polaron_ramsey(grid, -4.0, 0.0, 0.0, t, inv_a_init=-0.5)
+        spectrum = math.pi * spectra.absorption(overlap, t, omega, sigma=1.0)
+        assert_allclose(spectrum, fp.tan_ope_rf_tail(omega, -0.5, -4.0), rtol=0.03)
+
+
+def test_rates_of_the_toeplitz_determinant():
+    temperature = 0.05
+    # At unitarity delta = pi / 2 at all energies: the largest rate, Eq. (15)
+    assert_allclose(fp.toeplitz_rates(0.0, 0.0, temperature).gamma_leading, math.pi * temperature / 4.0, rtol=1e-7)
+    for inv_a in (-1.5, -0.5, 0.5):  # Eq. (39), in the attractive, the mixed and the repulsive regime
+        rates = fp.toeplitz_rates(inv_a, 0.8, temperature)
+        assert rates.gamma_subleading > rates.gamma_leading > 0.0
+        scaled = math.sqrt(rates.gamma_leading) + math.sqrt(rates.gamma_subleading)
+        assert_allclose(scaled, math.sqrt(math.pi * temperature), rtol=0.02)
+    # Without temperature nothing decays, and the frequency is the energy shift of Fumi's theorem.
+    cold = fp.toeplitz_rates(-1.5, 0.8, 0.0)
+    assert_allclose([cold.gamma_leading, cold.omega_leading], [0.0, fp.fumi_energy(-1.5, 0.8)], atol=1e-10)
+    # The phase of the symbol falls below -pi at low energies in the mixed regime (Fig. 14).
+    log_symbol = fp.toeplitz_log_symbol_unwrapped(np.linspace(0.0, 1.6, 800), -0.5, 0.8, 0.114)
+    assert abs(log_symbol[-1].imag) < 0.05 and log_symbol[1].imag < -math.pi
+
+
+def test_overlaps_at_long_times():
+    with jax.enable_x64():
+        grid = fp.build_radial_box_grid(box_radius=80 * math.pi, k_dense=2.2, k_max=1500.0, n_uv=80)
+
+        def rate(overlap, times):
+            early, late = np.abs(np.asarray(overlap))
+            return math.log(early / late) / (times[1] - times[0])
+
+        # Ramsey signal and spin echo decay with the same rate, that of the Toeplitz determinant.
+        times = [80.0, 120.0]
+        expected = fp.toeplitz_rates(-0.9, 0.8, 0.05).gamma_leading
+        assert_allclose(rate(fp.heavy_polaron_ramsey(grid, -0.9, 0.8, 0.05, times), times), expected, rtol=0.002)
+        assert_allclose(rate(fp.heavy_polaron_spin_echo(grid, -0.9, 0.8, 0.05, times), times), expected, rtol=0.02)
+
+        # At weak coupling the Fermi surface alone gives amplitude and phase, up to a constant factor.
+        times = np.array([10.0, 40.0])
+        phase_shift = float(fp.scattering_phase_shift(1.0, -2.0))
+        branch = fp.bosonization_fs_branch(times, phase_shift, fp.fumi_energy(-2.0), 0.05)
+        factor = np.asarray(fp.heavy_polaron_ramsey(grid, -2.0, 0.0, 0.05, times)) / branch
+        assert_allclose(factor[1], factor[0], rtol=0.005)
+
+        # In the mixed regime a fast decay turns into the slow one of the bottom of the band, with the factor t^(-3/2).
+        early, late = [10.0, 25.0], [60.0, 95.0]
+        fast, slow = (rate(fp.heavy_polaron_ramsey(grid, -0.61, 1.1, 0.2, t), t) for t in (early, late))
+        power_law = 1.5 * math.log(late[1] / late[0]) / (late[1] - late[0])
+        assert_allclose(slow, fp.toeplitz_rates(-0.61, 1.1, 0.2).gamma_leading + power_law, rtol=0.005)
+        assert fast > 2.0 * slow
+
+
+def test_integral_over_the_bottom_of_the_band():
+    """Partial fractions of sin^2(delta) in E = k^2 lead to Faddeeva functions."""
+    times = np.geomspace(0.01, 1000.0, 25)
+    s = np.sqrt(times) * np.exp(-0.25j * math.pi)
+    for inv_a, r_star in ((-0.5, 0.8), (0.7, 0.8), (-2.0, 0.3), (-5.0, 5.0)):
+        k = np.sqrt(np.roots([r_star**2, 2.0 * r_star * inv_a + 1.0, inv_a**2]).astype(complex))
+        first, second = (1j * math.pi * q * wofz(q * s) for q in np.where(k.imag < 0.0, -k, k))
+        exact = (first - second) / (r_star**2 * (k[0] ** 2 - k[1] ** 2))
+        assert_allclose(fp.bosonization_fb_integral(times, inv_a, r_star), exact, rtol=1e-8)

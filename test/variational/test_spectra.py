@@ -122,46 +122,19 @@ def test_lag_matrix_detects_returns_without_a_positive_measure():
 
 
 def test_absorption_spectrum():
-    """`spectra.absorption` on FFT, uniform and non-uniform grids."""
+    r"""The spectrum of $\sum_j p_j e^{-i E_j t}$ has a Lorentzian or Gaussian line of the area $p_j$ at each $E_j$."""
     with jax.enable_x64():
-        dt, eta = 0.08, 0.15
-        t_u = np.arange(33, dtype=np.float64) * dt
-        S_u = 0.6 * np.exp(-1j * 1.1 * t_u) + 0.4 * np.exp(1j * 0.7 * t_u)
-        S_j = jnp.asarray(S_u)
-        t_j = jnp.asarray(t_u)
-
-        # 1. Default FFT grid matches -Im(G^R) / pi and -Im(G^R)
-        om_fft, A_pi = spectra.absorption(S_j, dt, eta=eta, n_fft=64, pi_norm=True)
-        om_ret, G_ret = spectra.retarded(S_j, dt, eta=eta, n_fft=64)
-        assert_allclose(om_fft, om_ret, atol=1e-15)
-        assert_allclose(A_pi, -G_ret.imag / np.pi, atol=1e-14)
-        om_t, A_t = spectra.absorption(S_j, t_j, eta=eta, n_fft=64, pi_norm=False)
-        assert_allclose(om_t, om_ret, atol=1e-15)
-        assert_allclose(A_t, -G_ret.imag, atol=1e-14)
-
-        # 2. Custom omega_grid under jax.jit on both uniform and non-uniform time grids
-        om_custom = jnp.linspace(-2.5, 2.5, 41)
-        _, A_cust = jax.jit(lambda s, om: spectra.absorption(s, dt, eta=eta, omega_grid=om, pi_norm=True))(
-            S_j, om_custom
-        )
-        ref_u = np.real(
-            np.trapezoid(np.exp((1j * np.asarray(om_custom)[:, None] - eta) * t_u[None, :]) * S_u[None, :], t_u, axis=1)
-        ) / np.pi
-        assert_allclose(A_cust, ref_u, atol=1e-13)
-
-        t_nu = np.cumsum(np.concatenate(([0.0], np.linspace(0.05, 0.14, 24))))
-        S_nu = 0.7 * np.exp(-1j * 0.9 * t_nu) + 0.3 * np.exp(-1j * (-1.3) * t_nu)
-        _, A_nu = jax.jit(
-            lambda s, tg, om: spectra.absorption(s, tg, eta=eta, omega_grid=om, pi_norm=False)
-        )(jnp.asarray(S_nu), jnp.asarray(t_nu), om_custom)
-        ref_nu = np.real(
-            np.trapezoid(
-                np.exp((1j * np.asarray(om_custom)[:, None] - eta) * t_nu[None, :]) * S_nu[None, :],
-                t_nu,
-                axis=1,
-            )
-        )
-        assert_allclose(A_nu, ref_nu, atol=1e-13)
+        weights, energies = np.array([0.6, 0.4]), np.array([1.1, -0.7])
+        t = np.linspace(0.0, 13.0, 4001) ** 2 / 13.0  # not equidistant
+        overlap = np.exp(-1j * np.outer(t, energies)) @ weights
+        omega = np.linspace(-3.0, 3.0, 41)
+        distance = omega[:, None] - energies
+        width = 1.0
+        lorentzian = width / (np.pi * (distance**2 + width**2)) @ weights
+        gaussian = np.exp(-0.5 * (distance / width) ** 2) @ weights / (width * np.sqrt(2 * np.pi))
+        assert_allclose(spectra.absorption(overlap, t, omega, eta=width), lorentzian, atol=1e-5)
+        both = np.stack([overlap, 2 * overlap])
+        assert_allclose(spectra.absorption(both, t, omega, sigma=width), [gaussian, 2 * gaussian], atol=1e-5)
 
 
 def test_hann_amplitude_peak_and_first_downward_zero():

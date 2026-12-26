@@ -176,10 +176,10 @@ def site_operators() -> dict[str, np.ndarray]:
 
 @dataclass(frozen=True, eq=False)
 class Checkerboard:
-    """Two-sublattice orbits of momenta and displacements on a periodic square lattice.
+    r"""Two-sublattice orbits of momenta and displacements on a periodic square lattice.
 
     `orbit` maps a momentum to its symmetry class, `partner` marks the momenta shifted by
-    $(\\pi,\\pi)$, and `closed` marks the classes that contain their own shifted copies.
+    $(\pi,\pi)$, and `closed` marks the classes that contain their own shifted copies.
     `weight` counts pairs of momenta. `shells` lists `(displacement, multiplicity)`.
     """
 
@@ -792,9 +792,9 @@ def velocity(state, U, mu, t=1.0, *, reach=1, regularization=1e-5, gaussian=Fals
 
 
 class Cooling(NamedTuple):
-    """Samples along $\\beta$. `entropy` is per site, `residual` that of the last linear solve.
+    r"""Samples along $\beta$. `entropy` is per site, `residual` that of the last linear solve.
 
-    `steps` counts all steps from $\\beta=0$.
+    `steps` counts all steps from $\beta=0$.
     """
 
     beta: Array

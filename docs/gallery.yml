@@ -60,12 +60,12 @@ Physical systems:
     question: Polaron–molecule energy crossing
     answer: Past the crossing, a bound molecule has lower energy.
     setup: 2D gas · radial cut
-    source: fermi_polaron/fig3_2d_polaron_molecule.csv
+    source: fermi_polaron/data_2209/fig2_3_radial.csv
     plot:
-      columns: [x, y1, y2]
+      columns: [x, E_polaron, E_molecule]
       where:
-        section: radial_energy
-      range: [0.35, null]
+        cutoff: 20
+        modes_per_kF: 40
       xlabel: 1 / (Fermi momentum × scattering length)
       ylabel: Shifted energy / Fermi energy
       xticks: [0, 1, 2, 3, 4]
@@ -79,9 +79,8 @@ Physical systems:
       anchor: 2209-fig2
       refs: [2209-fig2]
     paper: '2209.10998'
-    note: This equal-mass radial cut covers only Fig. 2a, with the binding offset included in both energies; the export
-      labels it kF/20 regardless of grid, and all four spot checks agree with the kF/40 values within 10⁻⁷ in Fermi
-      energy units.
+    note: This equal-mass calculation covers only Fig. 2a. The binding energy of an isolated pair is added to both
+      energies. The momenta extend to 20 kF, in steps of kF/40.
 
   ramsey:
     topic: Heavy impurities

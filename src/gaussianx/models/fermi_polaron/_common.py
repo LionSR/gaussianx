@@ -14,7 +14,7 @@ The functions here serve every geometry. A model `H` has
 A state is a PyTree of orbital frames, and `mean_field(state)` and `multiplicity` have the same structure.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from copy import replace
 from dataclasses import dataclass
 from functools import partial
@@ -125,6 +125,21 @@ def ground_state(H, init=None, *, tol: float = 1e-9, max_steps: int = 1200) -> S
     """
     starts = H.starts() if init is None else (init,)
     return solvers.lowest([_minimize(H, start, tol, max_steps).to_host() for start in starts])
+
+
+def follow_ground_state(
+    models: Iterable, state, *, tol: float = 1e-9, max_steps: int = 1200
+) -> list[SolveResult]:
+    r"""Ground states of a sequence of models, each found from the one before it and the first from `state`.
+
+    If the models change in small steps, the states stay on one branch, also beyond the point where another
+    branch becomes lower. Raises `NotConverged` if a solve does not converge.
+    """
+    results = []
+    for H in models:
+        results.append(ground_state(H, state, tol=tol, max_steps=max_steps).checked())
+        state = results[-1].value
+    return results
 
 
 # ---------------------------------------------------------------------------

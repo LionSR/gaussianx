@@ -11,16 +11,26 @@ r"""Fermi polarons: a mobile impurity in the Lee–Low–Pines (LLP) frame, and 
 - **3D heavy-impurity Fermi polaron via exact FDA** (Schmidt et al.,
   [`arXiv:1702.08587`](https://arxiv.org/abs/1702.08587)): `heavy_fda` submodule
   providing the two-channel Anderson–Fano model, exact finite-$T$ Ramsey/spin-echo
-  overlaps, RF absorption spectra, Fumi's theorem, Toeplitz determinant rates,
-  bosonization branch functions, and Braaten–Tan OPE high-frequency tails.
+  overlaps, Fumi's theorem, Toeplitz determinant rates, bosonization branch functions,
+  and Braaten–Tan OPE high-frequency tails. `observable.spectra.absorption` gives the
+  RF spectra of the overlaps.
 
-`ground_state`, `collective_modes`, `evolve_ramsey` and `residue` serve all LLP models. Their states are
-Slater determinants of orthonormal orbital columns $X$ with $\langle c_k^\dagger c_{k'} \rangle = (X X^\dagger)_{k'k}$.
+`ground_state`, `follow_ground_state`, `collective_modes`, `evolve_ramsey` and `residue` serve all LLP models.
+Their states are Slater determinants of orthonormal orbital columns $X$ with
+$\langle c_k^\dagger c_{k'} \rangle = (X X^\dagger)_{k'k}$.
 The ring and the Cartesian box are cases of `ContactPolaron`, which takes any grid of momenta.
 """
 
 from . import heavy_fda
-from ._common import MeanField, Ramsey, collective_modes, evolve_ramsey, ground_state, residue
+from ._common import (
+    MeanField,
+    Ramsey,
+    collective_modes,
+    evolve_ramsey,
+    follow_ground_state,
+    ground_state,
+    residue,
+)
 from ._contact import ContactPolaron
 from .cartesian_2d import FermiPolaron2DCartesian
 from .polaron_1d import (
@@ -56,6 +66,7 @@ __all__ = [
     "density_profile_radial",
     "evolve_ramsey",
     "find_zero_velocity_momentum",
+    "follow_ground_state",
     "ground_state",
     "heavy_fda",
     "mcguire_1d_dispersion",
