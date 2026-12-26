@@ -35,25 +35,25 @@ Physical systems:
     question: Boson density near an impurity
     answer: Bosons form a dense cloud around the impurity.
     setup: Fixed impurity · 3D gas
-    source: bose_polaron/fig5_beyond_bogoliubov_profiles.csv
+    source: bose_polaron/data_2306/fig2_13_heavy.nc
     plot:
-      columns: [r_Lg, rho_n0_GS]
-      where:
-        profile: heavy_Minf
-      range: [null, 10]
-      xlabel: Distance / interaction range
+      columns: [Rkn, rho]
+      row: 6 # second scattering length, first of six states
+      scale_x: 11.908297285274754
+      log_x: true
+      xlabel: Distance / interaction range (powers of ten)
       ylabel: Density / bulk density
-      xticks: [0, 2, 4, 6, 8, 10]
+      xticks: [-1, 0, 1, 2, 3]
       yticks: [0, 100, 200, 300, 400]
       kind: area
     drawing: [[Impurity, 66, 39], [Bosons, 104, 57]]
     motivation: An attractive impurity pulls bosons out of the surrounding gas.
     result:
-      label: Finer grid in Fig. 2b
+      label: Fig. 2b
       anchor: arxiv230609075-fig-2-infinitely-heavy-impurity-hybrid-born-renormalization-benchmark
     paper: '2306.09075'
-    note: The density is measured relative to the bulk gas (background level 1) for a fixed impurity, and Fig. 2b uses
-      a finer grid.
+    note: The density is measured relative to the bulk gas (background level 1) for a fixed impurity with an infinite
+      scattering length.
 
   fermi-polaron:
     topic: Fermi polarons
@@ -1342,18 +1342,20 @@ Open problems:
     question: Is the strongly coupled impurity still a single particle?
     answer: Correlated bosons lower the energy sharply as the attraction grows.
     setup: Light impurity · zero temperature
-    source: bose_polaron/fig5_beyond_bogoliubov_curves.csv
+    source: bose_polaron/data_2306/spectra.csv
     plot:
-      columns: [inv_a_n13, E_CS_En, E_GS_En]
+      columns: [inv_a, E_CS, E_polaron]
       where:
-        regime: LiCs_aB2.7
-      range: [-15, -2.5]
+        a_B: 2.7
+        n0: 1.0e-05
+      range: [-0.32, -0.06]
+      scale_x: 46.41588833612778
+      scale_y: 283.61508846896413
       xlabel: Particle spacing / scattering length
       ylabel: Energy / density scale
       xticks: [-15, -12, -9, -6, -3, 0]
       yticks: [-12, -9, -6, -3, 0]
       labels: [Independent, Correlated]
-      kind: points
     drawing: [[Impurity, 66, 39], [Bosons, 104, 57]]
     motivation: An impurity in a Bose gas may carry a loose cloud of bosons or bind them into a cluster.
     link: open_problems/finite_t_bose_polaron/

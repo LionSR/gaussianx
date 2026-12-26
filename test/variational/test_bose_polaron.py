@@ -1,5 +1,7 @@
-"""Unit and physics verification tests for `gaussianx.models.bose_polaron` (2108.03175 & 2306.09075)."""
+"""Bose polarons, clusters and trimers of `gaussianx.models.bose_polaron` (2108.03175 and 2306.09075)."""
 
+from copy import replace
+from functools import partial
 import math
 
 import jax
@@ -11,6 +13,7 @@ from gaussianx import fock
 from gaussianx.gaussian import bosons, overlap
 from gaussianx.models import bose_polaron as bp
 from gaussianx.models.bose_polaron import gaussian_scattering_length
+from gaussianx.models.bose_polaron._gaussian_states import numbers
 from gaussianx.operator import BosePolaronRecoil
 from gaussianx.quadrature import QuadratureGrid
 from gaussianx.results import NotConverged
@@ -18,13 +21,13 @@ from gaussianx.vqs import BosonGaussian
 
 
 def test_spherical_polaron_at_finite_density():
-    """The contact energy is g times the density of the bath at the impurity, and mean field solves the coherent state."""
+    """The contact energy is g times the density at the impurity, and mean field solves the coherent state."""
     with jax.enable_x64():
         grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0, breakpoints=(0.0, 1e-3, 1e-2, 0.1, 0.5, 1.0), n_per_segment=4
+            breakpoints=(0.0, 1e-3, 1e-2, 0.1, 0.5, 1.0), n_per_segment=4
         )
         n0 = 1e-3
-        model = bp.SphericalBosePolaron.create(6.0 / 133.0, a=-2.3, n0=n0, a_B=0.05, grid=grid, l_max=1)
+        model = bp.SphericalBosePolaron(6.0 / 133.0, -2.3, n0, 0.05, grid, l_max=1)
         rng = np.random.default_rng(7)
         phi = rng.normal(scale=0.2, size=grid.size)
         G, F = (0.5 * (A + np.swapaxes(A, -1, -2)) for A in rng.normal(scale=0.05, size=(2, 2, grid.size, grid.size)))
@@ -36,17 +39,17 @@ def test_spherical_polaron_at_finite_density():
         up, down = np.outer(c * W, c * W), np.outer(c / W, c / W)
         density = (math.sqrt(n0) + (c * W) @ phi) ** 2 + np.sum((up + down) / 2 * G[0] + (up - down) / 2 * F[0])
         parts = model.energy_components(jnp.asarray(phi), jnp.asarray(G), jnp.asarray(F))
-        np.testing.assert_allclose(parts["E_0"] + parts["E_lin"] + parts["E_int"], model.g * density, rtol=1e-13)
+        np.testing.assert_allclose(parts["E_int"], model.g * density, rtol=1e-13)
 
-        mean_field = model.mean_field_benchmark()
-        none = jnp.zeros((2, grid.size, grid.size))
-        np.testing.assert_allclose(model.energy(mean_field["phi_MF"], none, none), mean_field["E_MF"], rtol=1e-13)
-        force = model.fields(mean_field["phi_MF"], none, none)[0]
-        np.testing.assert_allclose(force, 0.0, atol=1e-13 * np.max(np.abs(model.f_vec)))
+        mean_field, none = model.mean_field(), jnp.zeros((2, grid.size, grid.size))
+        energy, force = jax.value_and_grad(model.energy)(mean_field["phi"], none, none)
+        np.testing.assert_allclose(energy, mean_field["E"], rtol=1e-13)
+        attraction = jax.grad(model.energy)(0.0 * mean_field["phi"], none, none)
+        np.testing.assert_allclose(force, 0.0, atol=1e-13 * np.max(np.abs(attraction)))
 
 
 def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
-    """Exact 12-mode octahedral 3-design cross-check vs `BosePolaronRecoil` and `fock.BosonFock(..., total_cutoff=True)`."""
+    """Check with 12 modes on an octahedral 3-design against `BosePolaronRecoil` and `fock.BosonFock`."""
     with jax.enable_x64():
         # 2 radial shells x 6 octahedral unit vectors = 12 3D momentum modes (exact spherical 3-design for l = 0, 1)
         k_rad = np.array([0.35, 0.85], dtype=np.float64)
@@ -75,7 +78,7 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         M = M_over_m * m
         mu_r = m * M / (m + M)
         a = -2.5
-        model = bp.SphericalBosePolaron.create(M_over_m, a=a, n0=0.0, a_B=0.0, grid=grid, l_max=1, m=m)
+        model = bp.SphericalBosePolaron(M_over_m, a, grid=grid, l_max=1, m=m)
         g = float(model.g)
 
         k_vecs = np.array([kr * d for kr in k_rad for d in dirs], dtype=np.float64)  # (12, 3)
@@ -90,13 +93,12 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
             omega=jnp.asarray(omega_3d), V=jnp.asarray(V_3d), W=jnp.asarray(W_3d)
         )
 
-        # Construct a general pure spherical-wave Gaussian state (phi, xi^{(0)}, xi^{(1)}) and map to 12-mode BosonGaussian
+        # A pure Gaussian state (phi, eta^{(0)}, eta^{(1)}) in spherical waves, mapped to a `BosonGaussian` of 12 modes
         rng = np.random.default_rng(123)
         phi_s = rng.normal(scale=0.3, size=2)
-        A0 = rng.normal(scale=0.15, size=(2, 2)); xi0 = 0.5 * (A0 + A0.T)
-        A1 = rng.normal(scale=0.15, size=(2, 2)); xi1 = 0.5 * (A1 + A1.T)
-        xi = jnp.asarray(np.stack([xi0, xi1], axis=0))
-        G_s, F_s = bosons.pure_squeezing_gf(xi, chart="xi")
+        A = rng.normal(scale=0.15, size=(2, 2, 2))
+        eta = jnp.asarray(0.5 * (A + np.swapaxes(A, 1, 2)))
+        G_s, F_s = bosons.pure_squeezing_gf(eta)
 
         # Embed into 12-mode plane-wave (rho = <b^dag b>, kap = <b b>, alpha = <b>) via U_full = kron(I_2, U_ang):
         # For real (phi_s, G_s, F_s):
@@ -139,13 +141,15 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
         # Cross-check quasiparticle residue Z against gaussianx `gaussian.overlap.amplitude`
         vac_3d = BosonGaussian.vacuum(12)
         Z_overlap = float(jnp.abs(overlap.amplitude(vac_3d.Delta_R, vac_3d.Gamma_b, st_3d.Delta_R, st_3d.Gamma_b)) ** 2)
-        np.testing.assert_allclose(model.residue_from_xi(jnp.asarray(phi_s), xi), Z_overlap, rtol=1e-13, atol=1e-13)
+        N, Z = numbers(jnp.asarray(phi_s), eta)
+        np.testing.assert_allclose(Z, Z_overlap, rtol=1e-13)
+        np.testing.assert_allclose(N, alpha_pw @ alpha_pw + np.trace(G_pw), rtol=1e-13)
 
-        # Cross-check exact 2-boson bound-state energy on 12-mode BosonFock(12, 2, total_cutoff=True) vs `efimov_trimer_energy`
+        # Exact bound state of two bosons in `BosonFock(12, 2, total_cutoff=True)` against `efimov_trimer_energy`
         # Project H_012 onto the exact l <= 1 spherical-wave L=0 2-boson subspace (6-vertex octahedron also contains
         # two l=2 e_g modes, so restricting to l=0,1 isolates the exact l_max=1 truncation):
         a_strong = -12.0
-        model_s = bp.SphericalBosePolaron.create(M_over_m, a=a_strong, n0=0.0, a_B=0.0, grid=grid, l_max=1, m=m)
+        model_s = replace(model, a=a_strong)
         V_3d_s = (float(model_s.g) / (2.0 * np.pi**2)) * np.outer(u_3d, u_3d)
         sp_012 = fock.BosonFock(12, 2, total_cutoff=True)
         H_012 = np.asarray(
@@ -187,122 +191,155 @@ def test_cross_check_against_3d_bose_polaron_recoil_and_012_sector():
 
 
 def test_efimov_table_I_all_six_species():
-    """Verify exact 3-body Efimov thresholds a_-*Lambda against 2108.03175 Table I across all 6 species."""
+    """Thresholds of the trimer against `2108.03175` Table I."""
+    table = {168: -5.20, 133: -5.69, 87: -6.91, 41: -11.1, 23: -19.0, 7: -135.0}  # Li-6 in Er, Cs, Rb, K, Na and Li-7
+    with jax.enable_x64():
+        found = [bp.efimov_trimer_threshold(6.0 / mass) for mass in table]
+    np.testing.assert_allclose(found, list(table.values()), rtol=0.01)
+
+
+def test_vacuum_clusters_bind_cooperatively():
+    """More bosons bind each other more strongly and closer to the impurity, and E changes with the coupling as g B."""
     with jax.enable_x64():
         grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0,
-            breakpoints=(0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0),
-            n_per_segment=12,
+            breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
         )
-        table_I = [
-            ("168Er", 6.0 / 168.0, -5.20),
-            ("133Cs", 6.0 / 133.0, -5.69),
-            ("87Rb", 6.0 / 87.0, -6.91),
-            ("41K", 6.0 / 41.0, -11.1),
-            ("23Na", 6.0 / 23.0, -19.0),
-            ("7Li", 6.0 / 7.0, -135.0),
-        ]
-        for name, ratio, ref in table_I:
-            res = bp.efimov_trimer_threshold(ratio, grid, l_max=None)
-            rel_err = abs(res["a_minus_Lambda"] - ref) / abs(ref)
-            assert rel_err < 0.01, f"{name}: got {res['a_minus_Lambda']:.3f}, expected {ref} (err={rel_err:.4%})"
+        energies, radii = [], []
+        for N in (1.0, 4.0, 16.0):
+            found = bp.solve_vacuum_cluster(6.0 / 133.0, -6.0, N, grid)
+            np.testing.assert_allclose(numbers(jnp.zeros(grid.size), found.value)[0], N, rtol=1e-10)
+            parts = [found.aux[f"E_{part}"] for part in ("kin_bos", "kin_imp", "int")]
+            np.testing.assert_allclose(sum(parts), found.objective)
+            energies.append(found.objective / N)
+            radii.append(found.aux["R"])
+        assert energies[0] > energies[1] > energies[2]
+        assert radii[0] > radii[1] > radii[2]
 
-        # Fundamental lower bound for Li-Cs (2108.03175 Eq. (24)): -pi * 6 / (2 * 133) = -0.07086...
-        res_cs = bp.efimov_trimer_threshold(6.0 / 133.0, grid)
-        np.testing.assert_allclose(res_cs["a_c_lim"], -math.pi * 6.0 / (2.0 * 133.0), rtol=1e-14)
-
-
-def test_vacuum_cluster_cooperative_binding_and_purity():
-    """Verify fixed-<N> vacuum cluster solver satisfies purity, <N> conservation, and cooperative binding."""
-    with jax.enable_x64():
-        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0, breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
-        )
-        prev = None
-        e_per_n_list = []
-        r_list = []
-        for target_N in [1.0, 4.0, 16.0]:
-            res = bp.solve_vacuum_cluster(6.0 / 133.0, a=-6.0, target_N=target_N, grid=grid, l_max=6, init_xi=prev)
-            prev = res.value
-            assert res.aux["bound"]
-            assert abs(res.aux["N"] - target_N) < 1e-10 * target_N
-            # Energy decomposition sums exactly to total:
-            np.testing.assert_allclose(
-                res.aux["E_kin_bos"] + res.aux["E_kin_imp"] + res.aux["E_int"], res.objective, rtol=1e-13, atol=1e-13
-            )
-            # Exact purity: (I + 2G)^2 - 4 F^2 == I for every l:
-            G, F = res.aux["G"], res.aux["F"]
-            eye = np.eye(grid.size)
-            for l in range(G.shape[0]):
-                Gxx = eye + 2.0 * G[l] + 2.0 * F[l]
-                Gpp = eye + 2.0 * G[l] - 2.0 * F[l]
-                assert np.max(np.abs(Gxx @ Gpp - eye)) < 1e-11
-            e_per_n_list.append(res.aux["E_per_N_in_invM"])
-            r_list.append(res.aux["R"])
-
-        # Cooperative binding: E/<N> strictly decreases (more deeply bound) and R shrinks with <N>:
-        assert e_per_n_list[0] > e_per_n_list[1] > e_per_n_list[2]
-        assert r_list[0] > r_list[1] > r_list[2]
-
-
-def test_bose_polaron_weak_coupling_and_instability():
-    """Verify finite-n0 polaron matches mean-field at weak coupling and breaks down near a_- at low density."""
-    with jax.enable_x64():
-        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0, breakpoints=(0.0, 1e-5, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
-        )
-        # Weak coupling matches mean-field closely:
-        res_w = bp.solve_bose_polaron(6.0 / 133.0, a=-0.5, n0=50.0 ** (-3), a_B=0.1, grid=grid, l_max=6)
-        assert res_w.converged
-        assert abs(res_w.aux["rel_dE"]) < 1e-2
-        assert 0.9 < res_w.aux["Z"] < 1.0
-        # Verify E_p <= E_MF (variational improvement over coherent state):
-        assert res_w.objective <= res_w.aux["E_MF"] + 1e-12
-
-        # Low-density breakdown approaches a_- = -5.69:
-        a_star, last_stable = bp.refine_polaron_instability_a(
-            6.0 / 133.0, 300.0 ** (-3), 0.1, grid, hi=-5.0, lo=-6.0, l_max=8, refine_steps=8
-        )
-        assert last_stable.converged
-        assert -5.72 < a_star < -5.55
-
-
-def test_landau_bose_polaron_2306_09075():
-    """Verify 2306.09075 Sec. 6 Landau model: Fig. 9 U=0 landscape, Fig. 10 regimes, Fig. 11 critical point."""
-    with jax.enable_x64():
-        # 1. U = 0 landscape (Fig. 9):
-        mod0 = bp.LandauBosePolaron.create(6.0 / 133.0, aB_over_LU=0.0, L_U=2.0, sigma_g=1.0)
-        np.testing.assert_allclose(float(mod0.a_eff_minus_zero_U), -12.586023, rtol=1e-5)
-        n0_9 = 1.25e-5
-        xs = jnp.linspace(0.0, 0.7, 701)
-        E_m6 = np.asarray(mod0.energy_zero_repulsion(xs, -6.0, n0_9) * mod0.mu_r * (n0_9 ** (-2.0 / 3.0)))
-        idx_max = int(np.argmax(E_m6[150:600])) + 150
-        assert abs(float(xs[idx_max]) - 0.525) < 0.01
-        assert abs(float(E_m6[idx_max]) - 2.69) < 0.02
-
-        # 2. Fig. 10 regimes at LU = 4.5, n0 = 1.25e-5:
-        mod_07 = bp.LandauBosePolaron.create(6.0 / 133.0, aB_over_LU=0.7, L_U=4.5, sigma_g=1.0)
-        mod_11 = bp.LandauBosePolaron.create(6.0 / 133.0, aB_over_LU=1.1, L_U=4.5, sigma_g=1.0)
-        assert mod_07.analyze_landscape(-9.5, n0_9)["is_double_well"]
-        assert not mod_11.phase_boundaries(n0_9)["has_first_order"]
-
-        # 3. Fig. 11 critical point at LU = 2.0, n0 = 2.5e-5 (target: aB/LU ~ 0.85, inv_a ~ -0.10):
-        cp = bp.LandauBosePolaron.critical_point(6.0 / 133.0, n0=2.5e-5, L_U=2.0, sigma_g=1.0)
-        assert 0.83 < cp["aB_over_LU_crit"] < 0.89
-        assert -0.105 < cp["inv_a_crit"] < -0.095
+        lengths = (-6.03, -5.97)
+        stronger, weaker = (bp.solve_vacuum_cluster(6.0 / 133.0, a, 16.0, grid).objective for a in lengths)
+        couplings = [bp.SphericalBosePolaron(6.0 / 133.0, a, grid=grid).g for a in lengths]
+        density = found.aux["E_int"] / bp.SphericalBosePolaron(6.0 / 133.0, -6.0, grid=grid).g
+        np.testing.assert_allclose((stronger - weaker) / (couplings[0] - couplings[1]), density, rtol=1e-4)
+        with pytest.raises(ValueError, match="binds"):
+            bp.solve_vacuum_cluster(6.0 / 133.0, -1.0, 1.0, grid)
 
 
 def test_critical_cluster_coupling_tends_to_the_trimer_threshold():
     """As <N> -> 0 the squeezed cluster is one boson pair, so a_c tends to the exact three-body a_- linearly in <N>."""
     with jax.enable_x64():
         grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=1.0, breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
+            breakpoints=(0.0, 1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0), n_per_segment=5
         )
-        trimer = bp.efimov_trimer_threshold(6.0 / 133.0, grid, l_max=6)["a_minus_Lambda"]
-        a1, xi = bp.vacuum_cluster_critical_a(6.0 / 133.0, 0.02, grid)
-        a2, _ = bp.vacuum_cluster_critical_a(6.0 / 133.0, 0.01, grid, init_xi=xi)
+        trimer = bp.efimov_trimer_threshold(6.0 / 133.0, grid, l_max=6)
+        a1, a2 = (bp.vacuum_cluster_critical_a(6.0 / 133.0, N, grid)[0] for N in (0.02, 0.01))
         assert a1 > a2 > trimer
         np.testing.assert_allclose(2.0 * a2 - a1, trimer, rtol=0, atol=1e-3)
+
+
+def test_contact_polaron_from_weak_coupling_to_its_breakdown():
+    """Close to mean field at a weak attraction, and stable up to about the threshold of the trimer in a dilute gas."""
+    with jax.enable_x64():
+        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(n_per_segment=3)
+        weak = bp.solve_bose_polaron(6.0 / 133.0, -0.5, 50.0**-3, 0.1, grid, l_max=4)
+        mean_field = bp.SphericalBosePolaron(6.0 / 133.0, -0.5, 50.0**-3, 0.1, grid).mean_field()
+        assert weak.converged and 0.9 < weak.aux["Z"] < 1.0
+        assert 1.0 < weak.objective / mean_field["E"] < 1.01
+
+        dilute = 300.0**-3
+        curve = bp.SphericalBosePolaron(6.0 / 133.0, -1.0, dilute, 0.1, grid, l_max=4).stationary_states().checked()
+        polaron = bp.stable_branches(**curve.aux)[0]
+        breakdown = 1.0 / polaron.end["inv_a"]
+        assert 0.97 < breakdown / bp.efimov_trimer_threshold(6.0 / 133.0, grid, l_max=4) < 1.0
+        solve = partial(bp.solve_bose_polaron, 6.0 / 133.0, n0=dilute, a_B=0.1, grid=grid, l_max=4)
+        before, after = solve(0.99 * breakdown), solve(1.01 * breakdown)
+        np.testing.assert_allclose(before.objective, polaron(1.0 / (0.99 * breakdown))["E"], rtol=1e-5)
+        assert before.converged and not after.converged and math.isnan(after.objective)
+
+
+def test_branches_of_a_cubic_curve():
+    """x^3 - x turns at x = -+1/sqrt(3), and x^3 + x/10 rises everywhere, with the smallest slope at x = 0."""
+    x = np.linspace(-1.9, 2.0, 61)
+    turning = 1.0 / math.sqrt(3.0)
+    polaron, cluster = bp.stable_branches(np.exp(x), x**3 - x, position=x, E=-x)
+    np.testing.assert_allclose([polaron.end["position"], cluster.start["position"]], [-turning, turning], atol=1e-3)
+    extrema = [polaron.end["inv_a"], cluster.start["inv_a"]]
+    np.testing.assert_allclose(extrema, [2 * turning / 3, -2 * turning / 3], atol=1e-6)
+    root = polaron(np.array([-1.0, 0.0, 0.5]))
+    np.testing.assert_allclose(root["position"][:2], [np.roots([1, 0, -1, 1])[0].real, -1.0], atol=1e-6)
+    assert math.isnan(root["position"][2]) and math.isnan(root["E"][2])
+    np.testing.assert_allclose(bp.smallest_slope(np.exp(x), x**3 - x), (-1.0, 0.0), atol=1e-6)
+    # With the energies +-x of both branches, they cross where the polaron is as far from zero as the cluster.
+    polaron, cluster = bp.stable_branches(np.exp(x), x**3 - x, E=x**2)
+    np.testing.assert_allclose(bp.first_order_point(polaron, cluster), 0.0, atol=1e-6)
+
+    (smooth,) = bp.stable_branches(np.exp(x), x**3 + 0.1 * x)
+    np.testing.assert_allclose([smooth.start["inv_a"], smooth.end["inv_a"]], x[[0, -1]] ** 3 + 0.1 * x[[0, -1]])
+    np.testing.assert_allclose(bp.smallest_slope(np.exp(x), x**3 + 0.1 * x), (0.1, 0.0), atol=1e-6)
+
+
+def test_finite_range_polaron_and_cluster_are_minima_on_the_curve():
+    """Along the curve dE = B dg. A search at a fixed 1/a finds the polaron up to its end, and the cluster behind it."""
+    from scipy.interpolate import CubicSpline
+
+    with jax.enable_x64():
+        model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, 0.0, 1e-5, 1.5, n_grid=14, l_max=1)
+        curve = model.stationary_states(0.1).checked()
+        density, E = curve.aux["density"], curve.aux["E"]
+        polaron, cluster = bp.stable_branches(**curve.aux)
+        g = bp.gaussian_attraction_mug(curve.aux["inv_a"] * model.L_g) / model.mu_r
+        x = np.log(density)
+        slope_E, slope_g = (CubicSpline(x, y).derivative()(x) for y in (E, g))
+        smooth = slice(5, np.searchsorted(density, polaron.end["density"]))
+        np.testing.assert_allclose(slope_E[smooth], (density * slope_g)[smooth], rtol=1e-3, atol=1e-3 * E.std())
+
+        last = np.searchsorted(density, polaron.end["density"]) - 3
+        start = jax.tree.map(lambda states: states[last], curve.value)
+        for shift, branch in ((-1e-3, polaron), (1e-3, cluster)):
+            inv_a = polaron.end["inv_a"] + shift
+            found = model.with_params(inv_a_IB=inv_a).solve_gaussian(init=start)
+            on_curve = branch(inv_a)
+            np.testing.assert_allclose(found.objective, on_curve["E"], rtol=1e-2)
+            np.testing.assert_allclose(found.aux["N_ex"], on_curve["N_ex"], rtol=1e-2)
+
+        transition = bp.first_order_point(polaron, cluster)
+        assert cluster.start["inv_a"] < transition < polaron.end["inv_a"]
+        with pytest.raises(ValueError, match="condensate"):
+            model.with_params(n0=0.0).stationary_states(0.1)
+
+
+def _minima(model, a_eff, n0):
+    """Local minima of the Landau energy on a fine grid, without the curve of stationary states."""
+    phi = jnp.linspace(0.0, 8.0, 80_001)
+    E = np.asarray(model.energy(phi, a_eff, n0))
+    return E[1:-1][(E[1:-1] < E[:-2]) & (E[1:-1] < E[2:])]
+
+
+def test_landau_bose_polaron_2306_09075():
+    """Barrier of Fig. 9, and polaron and cluster of Figs. 10 and 11 against the minima of the energy itself."""
+    with jax.enable_x64():
+        free = bp.LandauBosePolaron(6.0 / 133.0)
+        np.testing.assert_allclose(free.a_eff_minus, -12.586023, rtol=1e-6)
+        phi, n0 = jnp.linspace(0.15, 0.7, 5501), 1.25e-5
+        E = np.asarray(free.energy_zero_repulsion(phi, -6.0, n0)) * free.mu_r * n0 ** (-2.0 / 3.0)
+        np.testing.assert_allclose([phi[E.argmax()], E.max()], [0.525, 2.69], atol=0.01)
+        assert math.isnan(bp.LandauBosePolaron(6.0 / 133.0, 1.1, 4.5).phase_boundaries(n0)["inv_a_instability"])
+
+        n0 = 2.5e-5
+        critical, inv_a = free.critical_point(n0)
+        np.testing.assert_allclose([critical, inv_a], [0.8687, -0.0990], atol=1e-4)
+        model = replace(free, aB_over_LU=0.95 * critical)
+        found = model.phase_boundaries(n0)
+        polaron, cluster = _minima(model, 1.0 / found["inv_a_first_order"], n0)
+        np.testing.assert_allclose(polaron, cluster, rtol=1e-6)
+        assert len(_minima(model, 1.0 / (found["inv_a_instability"] - 1e-5), n0)) == 2
+        assert len(_minima(model, 1.0 / (found["inv_a_instability"] + 1e-5), n0)) == 1
+        beyond = replace(free, aB_over_LU=1.02 * critical)
+        assert all(len(_minima(beyond, 1.0 / inv_a, n0)) == 1 for inv_a in np.linspace(-0.11, -0.09, 21))
+
+        # An immobile impurity mediates no attraction between the bosons, so there is no transition.
+        assert replace(free, M_over_m=math.inf).critical_point(n0)[0] == 0.0
+        with pytest.raises(ValueError, match="does not hold"):
+            replace(free, aB_over_LU=0.9).phase_boundaries(1e-7)
 
 
 def test_unfinished_beyond_bogoliubov_runs_raise():
@@ -311,10 +348,10 @@ def test_unfinished_beyond_bogoliubov_runs_raise():
         model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.2, 1e-5, 1.5, n_grid=12, l_max=1)
         finished = model.solve_gaussian()
         with pytest.raises(NotConverged) as error:
-            model.solve_gaussian(max_iter=5)
+            model.solve_gaussian(max_steps=5)
         assert error.value.result.objective > finished.objective
         with pytest.raises(NotConverged):
-            model.solve_double_excitation(max_iter=20)
+            model.solve_double_excitation(max_steps=20)
 
 
 def test_unified_numerov_scattering_length_consistency():
@@ -333,47 +370,33 @@ def test_unified_numerov_scattering_length_consistency():
     # Round-trip calibration for attractive `gaussian_attraction_mug` & repulsive `gaussian_repulsion_mU`:
     for inv_a in (-1.5, 0.0, 0.8):
         mug = bp.gaussian_attraction_mug(inv_a)
-        np.testing.assert_allclose(gaussian_scattering_length(np.array([mug]), xmax=7.0, nsteps=500, inverse=True)[0], inv_a, atol=1e-4)
+        found = gaussian_scattering_length(np.array([mug]), xmax=7.0, nsteps=500, inverse=True)
+        np.testing.assert_allclose(found, inv_a, atol=1e-4)
     for aB in (0.1, 0.5, 1.0):
         mU = bp.gaussian_repulsion_mU(aB)
-        np.testing.assert_allclose(gaussian_scattering_length(np.array([0.5 * mU]), xmax=6.5, nsteps=400)[0], aB, atol=1e-4)
+        found = gaussian_scattering_length(np.array([0.5 * mU]), xmax=6.5, nsteps=400)
+        np.testing.assert_allclose(found, aB, atol=1e-4)
+    # Outside of the tables there is no coupling.
+    for coupling, lengths in ((bp.gaussian_attraction_mug, 10.0), (bp.gaussian_repulsion_mU, np.array([0.1, -0.1]))):
+        with pytest.raises(ValueError, match="must lie between"):
+            coupling(lengths)
 
 
-def test_bose_polaron_with_params_and_ir_guard():
-    """Verify `with_params` reuses precomputed grids/matrices with exact equivalence + n0=0 IR guard."""
+def test_with_params_keeps_the_matrix_elements():
+    """A model with changed couplings equals a new one on the same grids, and other changes are refused."""
     with jax.enable_x64():
-        # SphericalBosePolaron
-        grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-            cutoff=2.0, breakpoints=(0.0, 1e-2, 0.2, 1.0, 2.0), n_per_segment=4
-        )
-        sp1 = bp.SphericalBosePolaron.create(0.1, a=-2.0, n0=1e-3, a_B=0.05, grid=grid, l_max=2)
-        sp2 = sp1.with_params(a=-1.2, n0=2e-3, a_B=0.08)
-        sp_ref = bp.SphericalBosePolaron.create(0.1, a=-1.2, n0=2e-3, a_B=0.08, grid=grid, l_max=2)
-        assert sp2.grid is sp1.grid
-        rng = np.random.default_rng(11)
-        phi = jnp.asarray(rng.normal(scale=0.1, size=grid.size))
-        G = jnp.zeros((3, grid.size, grid.size))
-        F = jnp.zeros((3, grid.size, grid.size))
-        np.testing.assert_allclose(sp2.energy(phi, G, F), sp_ref.energy(phi, G, F), rtol=1e-14, atol=1e-14)
-
-        # n0=0 IR guard on SphericalBosePolaron
-        sp0 = sp1.with_params(n0=0.0, a_B=0.0)
-        assert np.isfinite(float(sp0.energy(phi, G, F)))
-
-        # BeyondBogoliubovBosePolaron keeps the grid and the matrix elements on it.
-        grids = {"l_max": 1, "grid": grid, "r_grid": QuadratureGrid.gauss_legendre(60, 0.0, 40.0)}
-        bb1 = bp.BeyondBogoliubovBosePolaron.create(1.0, -1.0 / 3.0, 1e-4, 0.3, **grids)
-        bb2 = bb1.with_params(M_over_m=0.5, inv_a_IB=-0.2, a_B=0.4, n0=2e-4)
-        bb_ref = bp.BeyondBogoliubovBosePolaron.create(0.5, -0.2, 2e-4, 0.4, **grids)
-        assert bb2.grid is bb1.grid and bb2.kernels is bb1.kernels
-        assert (bb1.M_over_m, bb1.inv_a_IB, bb1.a_B, bb1.n0) == (1.0, -1.0 / 3.0, 0.3, 1e-4)
-        np.testing.assert_allclose(bb2.solve_coherent().objective, bb_ref.solve_coherent().objective, rtol=1e-13)
+        grids = {"l_max": 1, "n_grid": 12, "r_grid": QuadratureGrid.gauss_legendre(60, 0.0, 40.0)}
+        model = bp.BeyondBogoliubovBosePolaron.create(1.0, -1.0 / 3.0, 1e-4, 0.3, **grids)
+        changed = model.with_params(M_over_m=0.5, inv_a_IB=-0.2, a_B=0.4, n0=2e-4)
+        new = bp.BeyondBogoliubovBosePolaron.create(0.5, -0.2, 2e-4, 0.4, **grids)
+        assert changed.grid is model.grid and changed.kernels is model.kernels
+        np.testing.assert_allclose(changed.solve_coherent().objective, new.solve_coherent().objective, rtol=1e-13)
         with pytest.raises(TypeError):
-            bb1.with_params(l_max=2)
+            model.with_params(l_max=2)
 
 
 def test_beyond_bogoliubov_ideal_gas_with_an_immobile_impurity():
-    """Free bosons in a fixed potential: every one is scattered alone, E = 2 pi a n0 / mu_r, and a bound state is filled freely."""
+    """Free bosons in a fixed potential: E = 2 pi a n0 / mu_r, and a bound state is filled freely."""
     with jax.enable_x64():
         n0, inv_a = 1e-5, -1.5
         model = bp.BeyondBogoliubovBosePolaron.create(math.inf, inv_a, n0, 0.0, l_max=1)
@@ -418,62 +441,39 @@ def test_beyond_bogoliubov_extra_bosons_follow_from_the_energy():
 
 
 def test_beyond_bogoliubov_gaussian_states_are_variational():
-    """Squeezing lowers the energy of a coherent state, and the clusters are ordered by energy."""
+    """Squeezing lowers the energy of a coherent state, and a displacement that of a squeezed cluster in vacuum."""
     with jax.enable_x64():
         model = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, -0.2, 1e-5, 1.5, n_grid=14, l_max=1)
         for mode, coherent in (("GS", "CS2"), ("GSU", "CS3")):
             assert model.solve_gaussian(mode=mode).objective < model.solve_coherent(mode=coherent).objective
-        cluster = model.solve_gaussian(branch="cluster")
-        phi, xi = cluster.value
-        # The cluster out of phase with the condensate is a local minimum of higher energy.
-        np.testing.assert_allclose(model.solve_gaussian(init=(-phi, xi)).objective, cluster.objective, rtol=1e-9)
-        squeezed = model.solve_gaussian(branch="cluster", fix_phi_zero=True)
+        with pytest.raises(ValueError):
+            model.solve_gaussian(mode="CS1")
+
+        vacuum = bp.BeyondBogoliubovBosePolaron.create(6.0 / 133.0, 0.0, 0.0, 1.5, n_grid=16, l_max=1)
+        cluster = vacuum.solve_gaussian()
+        phi, eta = cluster.value
+        np.testing.assert_allclose(vacuum.solve_gaussian(init=(-phi, eta)).objective, cluster.objective, rtol=1e-9)
+        squeezed = vacuum.solve_gaussian(init=(0.0 * phi, eta))
         assert not np.any(squeezed.value[0]) and squeezed.aux["Z"] < 1.0
         assert cluster.objective < squeezed.objective < 0.0
-        for option in ({"mode": "CS1"}, {"branch": "dimer"}):
-            with pytest.raises(ValueError):
-                model.solve_gaussian(**option)
 
 
-def test_beyond_bogoliubov_density_has_no_ripples():
-    """psi(k) = k exp(-s k^2 / 2) is the transform of s^(-3/2) exp(-r^2 / 2s), also at distances a coarse grid cannot resolve."""
+def test_beyond_bogoliubov_density_converges_exponentially():
+    """exp(-s k^2 / 2) is the transform of s^(-3/2) exp(-r^2 / 2s), also beyond the inverse spacing of the grid."""
     with jax.enable_x64():
         s, n0 = 0.75, 0.01
         r = np.array([0.0, 0.3, 1.0, 2.5, 5.0, 9.0, 20.0, 40.0])
         errors = []
-        for nodes in (12, 24, 48):
-            grid = bp.SphericalMomentumGrid.piecewise_gauss_legendre(
-                cutoff=12.0, breakpoints=(0.0, 0.2, 1.0, 4.0, 12.0), n_per_segment=nodes
-            )
-            model = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, grid=grid)
-            mean = jnp.sqrt(grid.w) * grid.k * jnp.exp(-0.5 * s * grid.k**2)
-            empty = jnp.zeros((2, grid.size, grid.size))
+        for n_grid in (12, 24, 36):
+            model = bp.BeyondBogoliubovBosePolaron.create(1.0, -0.4, n0, 0.02, l_max=1, n_grid=n_grid)
+            k, w = model.grid.k, model.grid.w
+            mean = jnp.sqrt(w) * k * jnp.exp(-0.5 * s * k**2)
+            empty = jnp.zeros((2, n_grid, n_grid))
             density, dN_dR = model.radial_density(r, mean, empty)
             field = np.sqrt(density) - math.sqrt(n0)
             errors.append(np.abs(math.sqrt(4.0 * math.pi) * field - s**-1.5 * np.exp(-0.5 * r**2 / s)).max())
+        assert errors[0] < 0.05 and errors[1] < errors[0] / 100.0 and errors[2] < 1e-5
         np.testing.assert_allclose(dN_dR, 4.0 * math.pi * r**2 * (density - n0))
         # The same orbital without a fixed phase does not interfere with the condensate.
         incoherent, _ = model.radial_density(r, 0.0 * mean, empty.at[0].set(jnp.outer(mean, mean)))
         np.testing.assert_allclose(incoherent, n0 + field**2, rtol=1e-12)
-        # Cubic interpolation converges faster than the third power of the spacing.
-        assert errors[0] < 5e-3 and errors[1] < errors[0] / 8.0 and errors[2] < errors[1] / 8.0
-
-
-def test_landau_bose_polaron_landscape_on_arrays():
-    """`with_params` rebuilds the model, and `analyze_landscape` on an array equals its value at each point."""
-    with jax.enable_x64():
-        model = bp.LandauBosePolaron.create(1.0, 0.05)
-        shifted = model.with_params(aB_over_LU=0.08)
-        np.testing.assert_allclose(shifted.U, bp.LandauBosePolaron.create(1.0, 0.08).U, rtol=1e-14)
-        np.testing.assert_allclose(model.with_params(M_over_m=3.0).M, 3.0, rtol=1e-14)
-
-        a_eff = np.array([-0.5, 0.2, 0.5, 1.0, 1.8, 3.0, 6.0, 15.0, -4.0])
-        grid = model.analyze_landscape(a_eff, 1e-3, n_grid=250)
-        assert len(set(grid["ground_phase"])) >= 2
-        for i, a in enumerate(a_eff):
-            point = model.analyze_landscape(a, 1e-3, n_grid=250)
-            for key, values in grid.items():
-                if values.dtype.kind == "f":
-                    np.testing.assert_allclose(point[key], values[i], rtol=1e-12, atol=1e-12)
-                else:
-                    assert point[key] == values[i]

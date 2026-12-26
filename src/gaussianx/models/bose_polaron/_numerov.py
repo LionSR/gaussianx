@@ -1,4 +1,4 @@
-r"""Shared vectorized 4th-order Numerov solver for 1D $s$-wave Gaussian scattering lengths."""
+r"""Scattering lengths of Gaussian potentials from a 4th-order Numerov solver, and the couplings that give them."""
 
 import numpy as np
 
@@ -32,3 +32,12 @@ def gaussian_scattering_length(
     xmid = xmax - 0.5 * h
     umid = 0.5 * (u[:, -1] + u[:, -2])
     return up / (xmid * up - umid) if inverse else xmid - umid / up
+
+
+def interpolated_coupling(name: str, x: float | np.ndarray, table: tuple[np.ndarray, np.ndarray]) -> float | np.ndarray:
+    r"""Coupling at `x`, called `name` in the error for values outside of the `table` of $x$ and couplings."""
+    known, couplings = table
+    if not np.all((known[0] <= np.asarray(x)) & (np.asarray(x) <= known[-1])):
+        raise ValueError(f"{name} must lie between {known[0]:.3g} and {known[-1]:.3g}, got {x}.")
+    coupling = np.interp(x, known, couplings)
+    return float(coupling) if np.ndim(x) == 0 else coupling
