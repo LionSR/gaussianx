@@ -23,14 +23,14 @@ JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig1_kond
 # 2. Fig. 2 — Real-time Kondo quench dynamics and FM->AFM crossover
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig2_kondo_quench.py
 
-# 3. Fig. 3 — Attractive-Hubbard SC-Kondo YSR transition, pi-shift & two-lead dual junction
-JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig3_sc_kondo_ysr.py
-
-# 4. Fig. 4 — Pure Anderson parity spin correlations and 3-peak Kondo spectral function
+# 3. Fig. 4 — Pure Anderson parity spin correlations and 3-peak Kondo spectral function
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/bench_fig4_anderson_parity.py
 
-# arXiv:2501.05562 (all 13 figures; --figs selects; --cluster uses 401 chain sites and 41 x 41, and 100 sites per lead for the two-lead figures)
-JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_2501_05562.py --figs 1 2 11
+# arXiv:2501.05562, all figures and the comparison of initial states of a junction with normal and superconducting leads.
+# --figures takes names of files in data_2501/, --cluster the published sizes, --shard I N a part of the runs
+python benchmarks/parity_impurity/reproduce_2501_05562.py --workers 6
+python benchmarks/parity_impurity/reproduce_2501_05562.py --stage collect   # runs -> data_2501/ and figures
+python benchmarks/parity_impurity/reproduce_2501_05562.py --stage plot      # data_2501/ -> figures
 
 # arXiv:1904.00932 (Figs. 3-11)
 JAX_PLATFORMS=cpu .venv/bin/python -u benchmarks/parity_impurity/reproduce_1904_00932.py
@@ -51,13 +51,11 @@ python benchmarks/parity_impurity/reproduce_1801_05825.py --stage plot       # d
 # Re-render any figure from saved data
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig1_kondo_qpt.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig2_kondo_quench.py --plot-only
-JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig3_sc_kondo_ysr.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/bench_fig4_anderson_parity.py --plot-only
-JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/reproduce_2501_05562.py --plot-only
 JAX_PLATFORMS=cpu .venv/bin/python benchmarks/parity_impurity/reproduce_1904_00932.py --plot-only
 ~~~
 
-Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, seeds, and solvers reside in [`src/gaussianx/models/kondo_parity/`](../../src/gaussianx/models/kondo_parity/), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py) with no SciPy, Diffrax, or Fermix dependencies.
+Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, and Matplotlib 3.11. All reusable physics, operators, and seeds reside in [`src/gaussianx/models/kondo_parity/`](../../src/gaussianx/models/kondo_parity/), [`src/gaussianx/transformations/parity.py`](../../src/gaussianx/transformations/parity.py), and [`src/gaussianx/gaussian/fermion_twist.py`](../../src/gaussianx/gaussian/fermion_twist.py).
 
 ## Outputs
 
@@ -66,13 +64,15 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
 | [fig1_kondo_qpt_and_bethe.pdf](fig1_kondo_qpt_and_bethe.pdf) | [fig1_kondo_qpt.csv](fig1_kondo_qpt.csv) | `1802` Figs. 3 and 5, `1801` Fig. 2 |
 | [fig2_kondo_quench.pdf](fig2_kondo_quench.pdf) | [fig2_kondo_quench.csv](fig2_kondo_quench.csv) | `1802` Fig. 4, `1801` Fig. 1(b, c) |
 | [fig_1801_1_aniso.pdf](fig_1801_1_aniso.pdf), [fig_1801_2_cloud.pdf](fig_1801_2_cloud.pdf), [fig_1801_3_dy.pdf](fig_1801_3_dy.pdf), [fig_1801_4_trans.pdf](fig_1801_4_trans.pdf) | [data_1801/](data_1801/) (CSV tables, NetCDF arrays, `summary.json`) | `1801` Figs. 1–4 at the published sizes |
-| [fig3_sc_kondo_ysr.pdf](fig3_sc_kondo_ysr.pdf) | [fig3_sc_kondo_ysr.csv](fig3_sc_kondo_ysr.csv) | `2501` Figs. 1(d), 2(a), 5(b) |
 | [fig4_anderson_parity.pdf](fig4_anderson_parity.pdf) | [fig4_anderson_parity.csv](fig4_anderson_parity.csv) | `1904` Figs. 3 and 4 |
-| [fig5_2d_sc_kondo.pdf](fig5_2d_sc_kondo.pdf) | [fig5_2d_sc_kondo.csv](fig5_2d_sc_kondo.csv) | `2501` Figs. 1(e), 2(b, c) |
-| [fig6_two_lead_transport.pdf](fig6_two_lead_transport.pdf) | [fig6_two_lead_transport.csv](fig6_two_lead_transport.csv) | `1802` Figs. 7–10, `2501` Figs. 4(c), 6(a), 9 |
+| [fig6_two_lead_transport.pdf](fig6_two_lead_transport.pdf) | `data_2501/preparations*` | `1802` Figs. 7–10, `2501` Fig. 9 |
 | [fig7_anderson_holstein.pdf](fig7_anderson_holstein.pdf) | [fig7_anderson_holstein.csv](fig7_anderson_holstein.csv) | `1904` moving-polaron junction |
 | `fig_2501_*.pdf` | [data_2501/](data_2501/) | `2501` Figs. 1–10, A1–A3 |
 | `fig_1904_*.pdf` | [data_1904/](data_1904/) | `1904` Figs. 3–11 |
+
+The record of `2501.05562` also links [fig3_sc_kondo_ysr.pdf](fig3_sc_kondo_ysr.pdf) and [fig5_2d_sc_kondo.pdf](fig5_2d_sc_kondo.pdf). They and the tables of the same names, which also hold the total spin and the parity of the bath, come from earlier scripts.
+
+The stored tables of Figs. 1 and A1(b–d) of `2501.05562`, its Fig. 2(b–d), and the comparison of initial states (`preparations*`) have the sizes of `--cluster`: 401 sites, $41\times41$ sites, and 100 sites per lead. All other files have the default sizes. In that comparison the script now takes normal leads of 101 sites, because their singlet start needs an odd length.
 
 ## Conventions, algorithmic design, and literature audit notes
 
@@ -87,7 +87,7 @@ Tested on an Apple Silicon CPU with JAX 0.12.1 (`jax.enable_x64()`), NumPy 2, an
    - `fermion_parity_2pt` reduces `mode="spin_up"` and `AndersonParity` 2-point parity tables from $4L\times 4L$ complex skew Pfaffians to $2L\times 2L$ real skew matrices.
    - `fermion_twisted_2pt_pair` uses $B(-\alpha) = -D B(\alpha)^* D$ ($D=\mathrm{diag}(-I_n, I_n)$) to compute both $\pm\frac{\pi}{2}(N_\uparrow-N_\downarrow)$ twists of `mode="global_sc"` in one pass.
    - When the skew matrix is block-off-diagonal (all real ground states $\Gamma_f \in \mathbb{R}^{2n\times 2n}$), the Pfaffian and its adjugate follow from an $m\times m$ determinant and inverse (`fermion_twist._factorize`), which avoids eliminating the full $4L\times 4L$ matrix.
-   - `solve_parity_ground(..., method="lbfgs")` minimizes the energy in Cayley coordinates. The connected Bogoliubov rotations preserve $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$.
+   - `minimizers.minimize` relaxes a state in Cayley coordinates. The connected Bogoliubov rotations preserve $\Gamma_f^2 = \Gamma_f$ and fermion parity $(-1)^{\hat N}$, so the parity of the start selects the sector.
 4. **Parity sectors:**
    - At half filling $\mu = -U/2$ ($h_{jj} = +U/2$), even bath fermion parity maps to the doublet ($\langle S^2\rangle = 3/4$) and odd parity maps to the singlet ($\langle S^2\rangle = 0$). The two singlet branches of `2501` Fig. 1(d) are a note in the record.
    - On an odd Anderson bath of $N_{\mathrm{bath}}$ sites, the spin-singlet parity sector is $\gamma = (-1)^{(N_{\mathrm{bath}}-1)/2}$. At weak hybridization a cold start can relax into a magnetic minimum, so `1904` Fig. 3 continues $\Gamma$ adiabatically from $0.16$ to $0.04$.
