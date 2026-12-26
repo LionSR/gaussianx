@@ -3,7 +3,7 @@ r"""Subsystem entanglement entropy diagnostics for spin-$1/2$ Cartan states (`22
 Provides:
 
 - Exact $O(4^{|A|}|B|)$ partial-trace evaluation (`renyi2_purity_exact`, `renyi2_entropy`)
-  and a scalable unbiased spin-1 Monte Carlo estimator (`renyi2_mc`).
+  and an unbiased Monte Carlo estimator for larger subsystems (`renyi2_purity_mc`).
 - Division-free exact two-copy SWAP Rényi-2 purity and entropy for fermionic
   `GaussianSum` states (`gaussian_sum_renyi2_purity`, `gaussian_sum_renyi2_entropy`).
 - Model-agnostic bosonic symplectic Lyapunov diagnostics and overflow-safe
@@ -20,9 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-import warnings
 from collections.abc import Sequence
-from functools import partial
 from typing import Any, Literal
 
 import jax
@@ -58,7 +56,7 @@ def renyi2_purity_exact(
     $$
 
     Exact in $O(4^{|A|} |B|)$ time and $O(2^{|A|} |B|)$ memory (practical for $|A| \le 8$;
-    use `renyi2_mc` for larger subsystems).
+    use `renyi2_purity_mc` for larger subsystems).
     """
     N = phi.shape[0]
     A_idx = tuple(int(i) for i in subsystem_A)
@@ -106,145 +104,54 @@ def renyi2_entropy(
     return -scale * jnp.log(jnp.maximum(q_A, jnp.finfo(q_A.dtype).tiny))
 
 
-@partial(jax.jit, static_argnums=(4, 5))
-def _mc_purity_core(
-    key: Array,
-    v_A: Array,
-    v_B: Array,
-    M_mat: Array,
-    n_chunks: int,
-    batch_size: int,
+@jax.jit(static_argnames=("n_samples", "batch_size"))
+def renyi2_purity_mc(
+    key: Array, phi: Array, M: Array, subsystem: Array, *, n_samples: int = 16384, batch_size: int = 4096
 ) -> tuple[Array, Array]:
-    r"""Chunked spin-1 MC purity via one batched GEMM $\boldsymbol{\theta} = J M$ per chunk."""
-    rdtype = M_mat.dtype
-    n_sample = v_A.shape[0]
-    p_edge = 0.25 * v_A
+    r"""Monte Carlo estimate of the purity of `renyi2_purity_exact`, for subsystems of any size.
 
-    def chunk_step(carry, chunk_key):
-        sum_q, sum_q2 = carry
-        u = jax.random.uniform(chunk_key, (batch_size, n_sample), dtype=rdtype)
-        J = jnp.where(
-            u < p_edge[None, :],
-            -1.0,
-            jnp.where(u >= 1.0 - p_edge[None, :], 1.0, 0.0),
-        ).astype(rdtype)
-        theta = J @ M_mat
-        factors = jnp.maximum(0.0, 1.0 - v_B[None, :] * (jnp.sin(0.5 * theta) ** 2))
-        q_batch = jnp.prod(factors, axis=1)
-        return (sum_q + jnp.sum(q_batch), sum_q2 + jnp.sum(q_batch * q_batch)), None
-
-    chunk_keys = jax.random.split(key, n_chunks)
-    zero = jnp.zeros((), dtype=rdtype)
-    (sum_q, sum_q2), _ = jax.lax.scan(chunk_step, (zero, zero), chunk_keys)
-    n_tot = jnp.asarray(n_chunks * batch_size, dtype=rdtype)
-    q_mean = sum_q / n_tot
-    var_q = jnp.maximum(0.0, (sum_q2 - sum_q * q_mean) / jnp.maximum(n_tot - 1.0, 1.0))
-    se_q = jnp.sqrt(var_q / n_tot)
-    return q_mean, se_q
-
-
-@partial(jax.jit, static_argnums=(4, 5))
-def renyi2_purity_mc_masked(
-    key: Array,
-    v: Array,
-    M_sym: Array,
-    mask_A: Array,
-    n_chunks: int,
-    batch_size: int,
-) -> tuple[Array, Array]:
-    r"""Static-shape spin-1 MC purity (single JIT compile per $N$ for arbitrary boolean masks)."""
-    N = v.shape[0]
-    use_B = jnp.sum(mask_A.astype(jnp.int32)) > (N // 2)
-    sample_mask = jnp.where(use_B, ~mask_A, mask_A)
-    v_A = jnp.where(sample_mask, v, 0.0)
-    v_B = jnp.where(~sample_mask, v, 0.0)
-    return _mc_purity_core(key, v_A, v_B, M_sym, n_chunks, batch_size)
-
-
-@partial(jax.jit, static_argnums=(4, 5))
-def renyi2_purity_profile_mc_jit(
-    keys: Array,
-    v: Array,
-    M_sym: Array,
-    masks: Array,
-    n_chunks: int,
-    batch_size: int,
-) -> tuple[Array, Array]:
-    r"""Compiled `vmap` over boolean subsystem masks for a single $(v, M_{\mathrm{sym}})$ state."""
-    return jax.vmap(
-        lambda k, msk: renyi2_purity_mc_masked(k, v, M_sym, msk, n_chunks, batch_size)
-    )(keys, masks)
-
-
-def renyi2_mc(
-    key: Array,
-    phi: Array,
-    M: Array,
-    subsystem_A: Array | Sequence[int],
-    *,
-    n_samples: int = 16384,
-    batch_size: int = 4096,
-    units: Literal["nats", "bits"] = "nats",
-    warn_rel_se: float = 0.05,
-) -> tuple[float, float, float, float]:
-    r"""Estimate subsystem Rényi-2 entropy and purity via unbiased spin-1 Monte Carlo.
-
-    Evaluates
+    The exact sum over $z_A$ and $z'_A$ is the average
 
     $$
-    q_A = \mathbb{E}_{\mathbf{j} \sim P_A}\!\left[\prod_{k \in B} \left(1 - v_k \sin^2\!\left(\frac{1}{2} (\mathbf{j}^{\mathsf{T}} M_{AB})_k\right)\right)\right],
+    q_A = \mathbb{E}\left[\prod_{j \in B} \left(1 - v_j \sin^2\!\left(\frac{1}{2}\sum_{i \in A} m_i M_{ij}\right)\right)\right]
     $$
 
-    with independent spin-1 weights $P(j_n = \pm 1) = v_n / 4$ and $P(j_n = 0) = 1 - v_n / 2$,
-    automatically sampling on the smaller of $(A, B)$. Emits a `RuntimeWarning` when
-    $\mathrm{se}_q / q_{\mathrm{mean}} > \text{warn\_rel\_se}$ (finite-sample Jensen bias
-    regime for $-\log q_{\mathrm{mean}}$).
+    over independent $m_i = (z_i - z'_i)/2$, equal to $\pm 1$ with probability $v_i / 4$ each and to
+    $0$ otherwise. The samples are drawn on the smaller of $A$ and $B$, which have the same purity.
+
+    Parameters
+    ----------
+    key : Array
+        Random key.
+    phi, M : Array
+        Spinors `(N, 2)` and pair phases `(N, N)` of the state.
+    subsystem : Array
+        Boolean array `(N,)` that marks the sites of $A$. One compiled program serves all subsystems.
+    n_samples, batch_size : int
+        The samples are evaluated in batches; `n_samples` is rounded up to full batches.
 
     Returns
     -------
-    tuple[float, float, float, float]
-        `(S2, se_S2, q_mean, se_q)` as Python floats.
+    tuple[Array, Array]
+        The estimate and its standard error. The estimate is unbiased, but $-\ln q_A$ is too large
+        on average by half the square of the relative error of $q_A$.
     """
-    scale = fermions.entropy_unit_scale(units)
-    N = int(phi.shape[0])
-    A_idx = tuple(int(i) for i in subsystem_A)
-    A_set = set(A_idx)
-    B_idx = tuple(j for j in range(N) if j not in A_set)
-    if len(A_idx) == 0 or len(B_idx) == 0:
-        return 0.0, 0.0, 1.0, 0.0
+    v = spin_variance(phi).astype(M.dtype)
+    M = 0.5 * (M + M.T)
+    sampled = jnp.where(2 * jnp.sum(subsystem) > v.size, ~subsystem, subsystem)
+    flip = jnp.where(sampled, 0.25 * v, 0.0)
+    rest = jnp.where(sampled, 0.0, v)
+    batch = min(batch_size, n_samples)
+    batches = -(-n_samples // batch)
 
-    if len(A_idx) > len(B_idx):
-        A_idx, B_idx = B_idx, A_idx
+    def moments(key):
+        u = jax.random.uniform(key, (batch, v.size), dtype=M.dtype)
+        m = jnp.where(u < flip, -1.0, jnp.where(u >= 1.0 - flip, 1.0, 0.0))
+        q = jnp.prod(1.0 - rest * jnp.sin(0.5 * (m @ M)) ** 2, axis=1)
+        return jnp.mean(q), jnp.mean(q * q)
 
-    M_sym = 0.5 * (M + M.T)
-    M_sym = M_sym - jnp.diag(jnp.diag(M_sym))
-    v = spin_variance(phi).astype(M_sym.dtype)
-    A_arr = jnp.asarray(A_idx, dtype=jnp.int32)
-    B_arr = jnp.asarray(B_idx, dtype=jnp.int32)
-    M_AB = M_sym[A_arr][:, B_arr]
-
-    eff_batch = min(batch_size, max(n_samples, 1))
-    n_chunks = max(1, math.ceil(n_samples / eff_batch))
-    q_mean_j, se_q_j = _mc_purity_core(key, v[A_arr], v[B_arr], M_AB, n_chunks, eff_batch)
-    q_mean = float(q_mean_j)
-    se_q = float(se_q_j)
-
-    tiny = float(np.finfo(np.float64).tiny)
-    q_safe = max(q_mean, tiny)
-    S2 = -scale * math.log(q_safe)
-    rel_se = se_q / q_safe
-    se_S2 = scale * rel_se
-
-    if q_mean <= 0.0 or rel_se > warn_rel_se:
-        jensen_bias = 0.5 * scale * (rel_se ** 2)
-        warnings.warn(
-            f"Spin-1 MC Rényi-2 estimator has large relative purity error "
-            f"(se_q/q_mean={rel_se:.3g} > {warn_rel_se:g}, q_mean={q_mean:.3e}, "
-            f"est. Jensen bias ~ {jensen_bias:.3e} {units}). Increase n_samples.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-    return S2, se_S2, q_mean, se_q
+    first, second = jax.tree.map(jnp.mean, jax.lax.map(moments, jax.random.split(key, batches)))
+    return first, jnp.sqrt(jnp.maximum(second - first**2, 0.0) / (batches * batch - 1))
 
 
 # ---------------------------------------------------------------------------
@@ -1266,10 +1173,8 @@ __all__ = [
     "gaussian_sum_renyi2_profile",
     "gaussian_sum_renyi2_purity",
     "renyi2_entropy",
-    "renyi2_mc",
     "renyi2_purity_exact",
-    "renyi2_purity_mc_masked",
-    "renyi2_purity_profile_mc_jit",
+    "renyi2_purity_mc",
     "spin_variance",
     "subsystem_lyapunov_rate",
     "symplectic_lyapunov_spectrum",

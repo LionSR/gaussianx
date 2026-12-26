@@ -49,6 +49,7 @@ def riemannian_armijo(
     retract_fn,
     x0,
     *,
+    slope_fn=optax.tree.vdot,
     grad_norm_fn=dynamics.max_abs,
     tol: float = 1.0e-7,
     max_steps: int = 200,
@@ -63,10 +64,20 @@ def riemannian_armijo(
 ) -> SolveResult:
     r"""Apply Optimistix backtracking to a prescribed physical descent.
 
-    The model supplies $(v,\|v\|,f'(0))$ for the curve $f(t)=E(R_x(tv))$.
-    The initial trial satisfies $t\|v\|\leq 1$. For a constrained step with
-    no known slope, `c1=0` asks only for nonincrease. With `max_backtracks=0`
-    every trial counts towards the budget, including rejected trials.
+    The model supplies $(v,\|v\|)$ for the curve $f(t)=E(R_x(tv))$ and, with
+    `slope_fn(v, g)`, the derivative of the energy along $v$ where its gradient
+    is $g$. The initial trial satisfies $t\|v\|\leq 1$. With `c1=0` the energy
+    only must not increase, and $f'(0)=0$ stands for an unknown slope.
+
+    Close to a minimum rounding hides the decrease $-tf'(0)$. A step is then
+    accepted if the energy is the same to rounding and $f'(t)\leq(2c_1-1)f'(0)$,
+    which for a parabola is the usual condition on the decrease (W. W. Hager and
+    H. Zhang, SIAM J. Optim. **16**, 170 (2005)). $f'(t)$ is `slope_fn(v, g)`
+    with the gradient at the end, so $v$ and $g$ refer to a frame that moves
+    along the curve, or that changes little on such a short step.
+
+    With `max_backtracks=0` every trial counts towards the budget, including
+    rejected trials.
     """
     value, grad = obj_and_grad_fn(x0)
     initial = jnp.asarray(dt, value.dtype)
@@ -86,7 +97,8 @@ def riemannian_armijo(
 
     def trial(carry):
         x, val, g, h, factor, search_state, steps, retries = carry
-        v, size, slope = step_dir_fn(x, g)
+        v, size = step_dir_fn(x, g)
+        slope = slope_fn(v, g)
         cap = 1.0 / jnp.maximum(size, 1.0e-12)
         # With one trial per iteration, a rejection reduces the next
         # proposed step. Otherwise the search reduces the capped step.
@@ -97,11 +109,13 @@ def riemannian_armijo(
         )
         y = retract_fn(x, v, t)
         f, dy = obj_and_grad_fn(y)
-        # Below the resolution of the energy only require nonincrease.
-        resolved = (c1 > 0) & (-t * slope > 1.0e-12 * (1.0 + jnp.abs(val)))
-        info = optx.FunctionInfo.EvalGrad(val, jnp.where(resolved, slope, zero))
+        noise = 64.0 * jnp.finfo(val.dtype).eps * (1.0 + jnp.abs(val))
+        resolved = -t * slope > noise
+        info = optx.FunctionInfo.EvalGrad(val, jnp.where((c1 > 0) & resolved, slope, zero))
         finite = jnp.isfinite(f) & _tree_all_finite(dy) & _tree_all_finite(y)
-        candidate = optx.FunctionInfo.Eval(jnp.where(finite, f, jnp.inf))
+        level = (f <= val + noise) & (slope_fn(v, dy) <= (2.0 * c1 - 1.0) * slope)
+        reached = jnp.where(resolved | (slope >= 0), f, jnp.where(level, val, jnp.inf))
+        candidate = optx.FunctionInfo.Eval(jnp.where(finite, reached, jnp.inf))
         next_factor, ok, _, next_state = search.step(
             False, zero, t, info, candidate, search_state
         )
@@ -128,6 +142,24 @@ def riemannian_armijo(
     x, value, grad, _, _, _, steps, _ = jax.lax.while_loop(running, trial, start)
     norm = grad_norm_fn(grad)
     return SolveResult(x, norm, steps, (norm <= tol) & jnp.isfinite(value), value)
+
+
+def metric_bfgs_direction(inverse_metric, grad: Array, step: Array, change: Array, *, first: float = 0.25) -> Array:
+    r"""Quasi-Newton direction $-Hg$ from the inverse metric and the last step.
+
+    `inverse_metric` is a linear, symmetric and positive map from gradients to tangent vectors. $H$ is
+    the BFGS update of a multiple of it with a single pair, the last `step` $s$ and the `change` $y$ of
+    the gradient along it, so that $Hy = s$. If $s \cdot y$ is not clearly positive, as at the start
+    with $s = 0$, the direction is the one of the metric flow times `first`. The vectors refer to
+    coordinates that move with the point, such as rotations in a body frame.
+    """
+    curvature = step @ change
+    convex = curvature > 1.0e-8 * jnp.linalg.norm(step) * jnp.linalg.norm(change)
+    curvature = jnp.where(convex, curvature, 1.0)
+    along = jnp.where(convex, step @ grad / curvature, 0.0)
+    lifted, lifted_change = jax.vmap(inverse_metric)(jnp.stack([grad - along * change, change]))
+    lifted = lifted * jnp.where(convex, curvature / jnp.where(convex, change @ lifted_change, 1.0), first)
+    return -lifted - jnp.where(convex, along - change @ lifted / curvature, 0.0) * step
 
 
 @jax.jit(static_argnames=("max_steps",))

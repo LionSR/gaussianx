@@ -221,6 +221,51 @@ def test_normal_cayley_charts_preserve_rank_and_complex_phases():
         assert_allclose(results.value.pairing_matrix, 0, atol=1e-13)
 
 
+def test_metric_bfgs_direction_updates_the_inverse_metric():
+    """The map from gradient to direction is symmetric and positive, and takes the last change to the last step."""
+    A = jax.random.normal(jax.random.PRNGKey(0), (7, 5))
+    P, step, change = A[:5] @ A[:5].T + jnp.eye(5), A[5], A[6] * jnp.sign(A[5] @ A[6])
+
+    def direction(grad, change):
+        return minimizers.metric_bfgs_direction(lambda covector: P @ covector, grad, step, change)
+
+    H = -jax.vmap(direction, (0, None))(jnp.eye(5), change)
+    assert_allclose(H, H.T, atol=1e-13)
+    assert_allclose(H @ change, step, rtol=1e-12)
+    assert jnp.linalg.eigvalsh(H)[0] > 0
+    assert_allclose(direction(change, -change), -0.25 * P @ change, rtol=1e-14)
+
+
+@pytest.mark.parametrize("secant", [False, True])
+def test_riemannian_armijo_reaches_gradients_that_rounding_hides_in_the_energy(secant):
+    """Near its minimum the Rayleigh quotient changes by |g|², far below its rounding error at |g| = 1e-10."""
+    A = 100 * jnp.eye(8) + jnp.diag(jnp.arange(8.0)) + 0.3
+
+    def quotient(iterate):
+        x = iterate[0]
+        value = x @ A @ x
+        return value, 2 * (A @ x - value * x)
+
+    def direction(iterate, grad):
+        x, step, last_grad = iterate
+        v = -grad
+        if secant:
+            v = minimizers.metric_bfgs_direction(lambda g: g - (x @ g) * x, grad, step, grad - last_grad)
+        return (v, grad), jnp.max(jnp.abs(v))
+
+    def retract(iterate, tangent, t):
+        v, grad = tangent
+        x = iterate[0] + t * v
+        return x / jnp.linalg.norm(x), t * v, grad
+
+    start = jnp.ones(8) / jnp.sqrt(8), jnp.zeros(8), jnp.zeros(8)
+    options = {"slope_fn": lambda tangent, grad: grad @ tangent[0], "tol": 1e-10, "max_steps": 500}
+    result = minimizers.riemannian_armijo(quotient, direction, retract, start, **options).checked()
+    x = result.value[0]
+    assert_allclose(result.objective, jnp.linalg.eigvalsh(A)[0], rtol=1e-14)
+    assert_allclose(A @ x, result.objective * x, rtol=0, atol=1e-10)
+
+
 def test_saddle_checks_leave_excited_eigenspaces():
     """Every coordinate plane is stationary for a diagonal one-body energy, and only the lowest one is a minimum."""
     with jax.enable_x64():

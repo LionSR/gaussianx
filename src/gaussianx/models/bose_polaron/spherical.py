@@ -459,7 +459,7 @@ def _solve_vacuum_cluster_jit(
 
     def step_dir(_xi: Array, grads: tuple[Array, Array]):
         grad_xi, mu_N = grads
-        return (grad_xi, jnp.maximum(eps_sum - 2.0 * mu_N, shift_floor)), jnp.asarray(0.0), jnp.asarray(0.0)
+        return (grad_xi, jnp.maximum(eps_sum - 2.0 * mu_N, shift_floor)), 0.0
 
     def retract(xi: Array, tangent: tuple[Array, Array], dt_step: Array) -> Array:
         grad_xi, shift = tangent
@@ -471,6 +471,7 @@ def _solve_vacuum_cluster_jit(
         step_dir,
         retract,
         xi0,
+        slope_fn=lambda *_: 0.0,
         grad_norm_fn=lambda g: jnp.max(jnp.abs(g[0])),
         tol=tol,
         max_steps=max_iter,

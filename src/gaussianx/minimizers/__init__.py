@@ -33,6 +33,7 @@ from .lcgs import (
 from .riemannian import (
     projector_problem,
     fermion_gibbs_fixed_point,
+    metric_bfgs_direction,
     riemannian_armijo,
 )
 from .stability import lowest_curvature, minimize_past_saddles
@@ -231,6 +232,7 @@ __all__ = [
     "lbfgs",
     "lbfgs_screened",
     "lowest_curvature",
+    "metric_bfgs_direction",
     "minimize",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
