@@ -458,7 +458,7 @@ def _energy_and_process(cfg: SweepConfig, run: Run):
     return {"energy": -cfg.J * cfg.N, "pid": os.getpid()}
 
 
-def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
+def test_sweep_workers_compute_the_shard_in_other_processes(tmp_path: Path):
     grid = [SweepConfig(N=n, J=j) for n in (4, 6) for j in (0.5, 1.0, 1.5)]
     runs = sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path, workers=2)
     assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
@@ -471,6 +471,27 @@ def _wait_for(path: Path) -> None:
     while not path.exists():
         assert time.monotonic() < deadline, f"{path.name} did not appear"
         time.sleep(0.01)
+
+
+def _first_run_waits_for_the_others(cfg: SweepConfig, run: Run):
+    folder = run.path.parent.parent
+    if cfg.N == 0:
+        for n in range(1, 6):
+            _wait_for(folder / str(n))
+    (folder / str(cfg.N)).touch()
+    if cfg.N in (0, 3):
+        raise ValueError(f"no state of {cfg.N} sites")
+    return {"energy": 0.0}
+
+
+def test_sweep_gives_free_workers_the_next_point_and_raises_errors_at_the_end(tmp_path: Path):
+    grid = [SweepConfig(N=n) for n in range(6)]
+    with pytest.raises(ExceptionGroup, match="2 of 6 runs failed") as failed:
+        sweep(grid, _first_run_waits_for_the_others, root=tmp_path / "runs", workers=2)
+    for error, n in zip(failed.value.exceptions, (0, 3), strict=True):
+        assert str(error) == f"no state of {n} sites"
+        assert f"N={n}" in error.__notes__[0] and "_first_run_waits_for_the_others" in error.__notes__[0]
+    assert [Run.of(cfg, tmp_path / "runs").complete for cfg in grid] == [False, True, True, False, True, True]
 
 
 def _ask_for_the_same_run(folder: Path, process: int) -> dict[str, float]:
