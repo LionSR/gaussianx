@@ -1,6 +1,7 @@
 """Kondo models with one or two impurities in normal and superconducting baths."""
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import jax
@@ -193,6 +194,31 @@ class ParityKondoHamiltonian:
         _, twice_spin_squared = fermions.spin_moments(state.Gamma_f)
         return 0.75 + 2.0 * s_chi + 0.25 * jnp.trace(twice_spin_squared)
 
+    def _with_phases(self, phases: Array) -> "ParityKondoHamiltonian":
+        r"""The Hamiltonian in which every $c_{js}$ has the factor `phases[j]`, of modulus one."""
+        return copy.replace(
+            self,
+            h_bath=phases.conj()[:, None] * self.h_bath * phases,
+            contacts=self.contacts * phases,
+            Delta_bcs=self.Delta_bcs * phases.conj() ** 2,
+        )
+
+    def in_rotating_frame(self, potentials: Array) -> Callable[[Array], "ParityKondoHamiltonian"]:
+        r"""$H + \sum_{js} \mu_j n_{js}$ in the frame that rotates with the `potentials` $\mu_j$, as a function of time.
+
+        Give the function to `RealTime` in place of a Hamiltonian. The potentials, one for every site, are gone in
+        this frame, and every $c_{js}$ in $H$ has the factor $e^{-i \mu_j t}$ instead. Densities, currents and spin
+        correlations are the same in both frames, which coincide at $t = 0$. In the fixed frame the energy is
+        larger by $\sum_{js} \mu_j \langle n_{js} \rangle$, and the `pairing_profile` $\Delta_j$ has the additional
+        factor $e^{-2 i \mu_j t}$.
+
+        Use this frame for a bias between superconducting leads, which stay at rest in it. In the fixed frame
+        their pairing rotates. The states inside a Runge–Kutta step are then slightly mixed at every site, and
+        $\langle P_{\mathrm{bath}} \rangle$ multiplies these errors, so the error of the energy grows with the
+        square of the length of the leads.
+        """
+        return jax.tree_util.Partial(_rotating_frame, self, jnp.asarray(potentials))
+
     def junction_current(self, state: FermionGaussian | SlaterKet, L_lead: int) -> Array:
         r"""Particle current $I = -d\langle N_L \rangle / dt = -i\langle [H, N_L] \rangle$ out of the left lead, the sites `0 .. L_lead-1`.
 
@@ -204,16 +230,13 @@ class ParityKondoHamiltonian:
         left = jnp.arange(self.n_sites) < L_lead
 
         def energy(phase):
-            gauge = jnp.exp(-1j * phase * left)
-            H = copy.replace(
-                self,
-                h_bath=gauge.conj()[:, None] * self.h_bath * gauge,
-                contacts=self.contacts * gauge,
-                Delta_bcs=self.Delta_bcs * gauge.conj() ** 2,
-            )
-            return H.energy(state)
+            return self._with_phases(jnp.exp(-1j * phase * left)).energy(state)
 
         return jax.jvp(energy, (0.0,), (1.0,))[1]
+
+
+def _rotating_frame(H: ParityKondoHamiltonian, potentials: Array, t: Array) -> ParityKondoHamiltonian:
+    return H._with_phases(jnp.exp(-1j * potentials * t))
 
 
 # Unitaries of the modes (down, up) after which R_x and R_y are rotations about the new z axis.
@@ -426,7 +449,9 @@ def two_lead_kondo_chain(
 
     Applies chemical-potential bias $+V_{\mathrm{bias}} / 2$ on Left and $-V_{\mathrm{bias}} / 2$ on Right
     (so $V_{\mathrm{bias}} > 0$ drives particles Left $\to$ Right, $I = -d\langle N_L \rangle / dt > 0$) and couples
-    the impurity to the sum of the orbitals at the contact sites `L_lead - 1` and `L_lead`.
+    the impurity to the sum of the orbitals at the contact sites `L_lead - 1` and `L_lead`. For the dynamics
+    of superconducting leads leave `V_bias` at zero, and give the potentials $+V_{\mathrm{bias}} / 2$ on Left and
+    $-V_{\mathrm{bias}} / 2$ on Right to `ParityKondoHamiltonian.in_rotating_frame`.
 
     Handles both normal leads ($U_{\mathrm{attr}} = 0$, `1802.03861` Eqs. 58–61; set `folded=True`
     for center-coupled leads with $-\sqrt{2}\,t_{\mathrm{h}}$ contact bonds) and attractive SC leads

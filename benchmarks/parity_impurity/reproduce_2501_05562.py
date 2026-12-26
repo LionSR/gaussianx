@@ -128,15 +128,19 @@ class Square(Choice):
 
 
 class Junction(Choice):
-    """Two open chains of `L_lead` sites with the impurity between them. A bias `V` drives particles to the left."""
+    """Two open chains of `L_lead` sites with the impurity between them."""
 
     L_lead: int = 64
     observables = staticmethod(junction_observables)
 
-    def hamiltonian(self, U: float, J: float, V: float = 0.0, **options) -> kp.ParityKondoHamiltonian:
+    def hamiltonian(self, U: float, J: float, **options) -> kp.ParityKondoHamiltonian:
         # Normal leads conserve the electrons of each spin. The parity of one spin then decouples the impurity as well.
         mode = "global_sc" if U else "spin_up"
-        return kp.two_lead_kondo_chain(self.L_lead, J, J, V_bias=-V, U_attr=U, mode=mode, **options)
+        return kp.two_lead_kondo_chain(self.L_lead, J, J, U_attr=U, mode=mode, **options)
+
+    def potentials(self, V: float) -> np.ndarray:
+        """Potentials of the sites under a bias `V`, which drives particles to the left."""
+        return 0.5 * V * np.sign(self.positions())
 
     def start(self, H: kp.ParityKondoHamiltonian, parity: int, kink: bool | None):
         if not H.U_attr:
@@ -198,11 +202,16 @@ class Evolution(Config):
     def compute(self, run: Run) -> tuple[dict[str, Any], dict[str, Any]]:
         bath = self.start.bath
         _, state = self.start.solve()
-        bias = {"V": self.V} if self.V else {}
-        H = bath.hamiltonian(self.start.U, self.J, bcs_only=self.start.pairing_only, **bias)
+        H = bath.hamiltonian(self.start.U, self.J, bcs_only=self.start.pairing_only)
+        if self.V:
+            potentials = bath.potentials(self.V)
+            H = H.in_rotating_frame(potentials)
         steps = round(self.time / self.step) // self.stride * self.stride
         _, out = run.trajectory(RealTime(H, state, dt=self.step), steps, bath.observables, stride=self.stride)
         times = self.step * np.arange(0, steps + 1, self.stride)
+        if self.V:  # back to the fixed frame
+            out["energy"] = out["energy"] + out["density"] @ potentials
+            out["pairing"] = out["pairing"] * np.exp(-2j * np.outer(times, potentials))
         return {"energy_drift": abs(out["energy"] - out["energy"][0]).max()}, {"t": times} | out
 
 
