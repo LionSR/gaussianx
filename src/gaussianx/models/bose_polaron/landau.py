@@ -1,21 +1,21 @@
-r"""Beyond-Bogoliubov analytical Landau model for strong-coupling Bose polarons (`2306.09075` Sec. 6).
+r"""Landau model of the transition from a Bose polaron to a cluster (`arXiv:2306.09075` Sec. 6).
 
-Implements the exact two-body Numerov calibration for the finite-range Gaussian boson–boson
-repulsion $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$ (`gaussian_repulsion_mU`) and the
-single-Gaussian-per-partial-wave ($\ell = 0, 1$) analytical Landau free-energy functional
-(`LandauBosePolaron`) for mapping the first-order polaron–cluster transition, polaronic
-instability, and second-order critical endpoint of:
+One Gaussian orbital per partial wave is kept of the Gaussian states of `beyond_bogoliubov`: a displacement $\phi$ and a
+pair amplitude in the $s$ wave, and a pair amplitude in the $p$ wave. Both pair amplitudes follow from $\phi$ by
+minimizing the energy, which leaves an explicit function of $\phi$ with a minimum for the polaron and one for the
+cluster.
 
-- Christianen, Cirac & Schmidt, *Phase diagram for strong-coupling Bose polarons*,
-  *SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
+Reference: Christianen, Cirac and Schmidt, *Phase diagram for strong-coupling Bose polarons*,
+*SciPost Phys.* **16**, 067 (2024), [`arXiv:2306.09075`](https://arxiv.org/abs/2306.09075).
 
-Use `with jax.enable_x64():` for high-precision critical-point bisections.
+Use `with jax.enable_x64():`, since the terms of the energy cancel close to the transition.
 """
 
 from copy import replace
 from dataclasses import dataclass
 from functools import cache
 import math
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -23,431 +23,215 @@ import numpy as np
 from jax import Array
 
 from ... import solvers
-from ._numerov import gaussian_scattering_length
-
-
-# ---------------------------------------------------------------------------
-# Model B: Beyond-Bogoliubov Analytical Landau Model (2306.09075 Sec. 6)
-# ---------------------------------------------------------------------------
+from ._numerov import gaussian_scattering_length, interpolated_coupling
+from .branches import first_order_point, smallest_slope, stable_branches
 
 
 @cache
 def _repulsion_table() -> tuple[np.ndarray, np.ndarray]:
     r"""Scattering lengths $a_B / L_U$ in ascending order and the couplings $m U$ that give them."""
-    mU = np.concatenate([[0.0], np.geomspace(1e-5, 2500.0, 2500)])
-    return gaussian_scattering_length(0.5 * mU, xmax=6.5, nsteps=400), mU
+    mU = np.geomspace(1e-5, 2500.0, 2500)
+    return np.append(0.0, gaussian_scattering_length(0.5 * mU, xmax=6.5, nsteps=400)), np.append(0.0, mU)
 
 
 def gaussian_repulsion_mU(aB_over_LU: float | np.ndarray) -> float | np.ndarray:
-    r"""Exact bare coupling $m U$ reproducing $s$-wave scattering length $a_B$ for $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$."""
-    mU = np.interp(aB_over_LU, *_repulsion_table())
-    return float(mU) if np.ndim(aB_over_LU) == 0 else mU
+    r"""Coupling $m U$ for which $V_{BB}(r) = \frac{U}{2 L_U^2} e^{-r^2 / L_U^2}$ has a given $a_B / L_U$, up to 2.2."""
+    return interpolated_coupling("a_B / L_U", aB_over_LU, _repulsion_table())
 
 
-def _landau_constants(m: Array, M: Array, sg: Array, LU: Array, U: Array) -> dict[str, Array]:
-    """Evaluate Landau Gaussian-ansatz integrals (`2306.09075` App. C) in JAX."""
-    mu_r = (m * M) / (m + M)
-    s0, s1 = 5.0 * sg, 7.5 * sg
-    sqrt_pi = jnp.sqrt(jnp.pi)
-    S0 = sqrt_pi / (4.0 * (2.0 * s0) ** 1.5)
+class _Coefficients(NamedTuple):
+    """Integrals over the Gaussian orbitals (`2306.09075` App. C)."""
+
+    S0: float  # norms of the orbitals in both partial waves
+    S1: float
+    T0: float  # kinetic energies
+    V0: float  # field at the impurity
+    U00: float  # repulsion in the s wave
+    YL: float  # recoil of the impurity and repulsion, between s and p waves
+    Y1: float  # energy of a pair in the p wave
+    K1: float  # its interaction with the displaced bosons
+
+
+def _coefficients(mu_r: float, M: float, sg: float, LU: float, U: float) -> _Coefficients:
+    """The integrals for the exponents $5 \\sigma_g$ of the $s$ waves and $15 \\sigma_g / 2$ of the $p$ wave."""
+    s0, s1, sqrt_pi = 5.0 * sg, 7.5 * sg, math.sqrt(math.pi)
     S1 = 3.0 * sqrt_pi / (8.0 * (2.0 * s1) ** 2.5)
-    T0 = 3.0 * sqrt_pi / (16.0 * mu_r * (2.0 * s0) ** 2.5)
     T1 = 15.0 * sqrt_pi / (32.0 * mu_r * (2.0 * s1) ** 3.5)
-    V0 = 1.0 / (4.0 * jnp.sqrt(2.0 * jnp.pi * (sg + s0) ** 3))
-    TL = 3.0 * jnp.pi / (64.0 * M * (s0 + s1) ** 5)
-    U00 = (U * jnp.pi * LU / (256.0 * s0**3)) * (LU * LU + 4.0 * s0) ** (-1.5)
-    U10 = (3.0 * U * jnp.pi * LU * s0 * s0 / 16.0) * (
-        LU * LU * (s0 + s1) ** 2 + 8.0 * s0 * s1 * s1 + 8.0 * s1 * s0 * s0
-    ) ** (-2.5)
-    U10p = (
-        (3.0 * U * jnp.pi * LU / (1024.0 * (s0**1.5) * (s1**2.5)))
-        * (LU * LU + 2.0 * s0)
-        * (LU * LU + 2.0 * s0 + 2.0 * s1) ** (-2.5)
+    TL = 3.0 * math.pi / (64.0 * M * (s0 + s1) ** 5)
+    scale = U * math.pi * LU
+    # Both contractions of the repulsion between the displaced bosons and a pair in the p wave.
+    U10 = 3.0 / 16.0 * scale * s0**2 * (LU**2 * (s0 + s1) ** 2 + 8.0 * s0 * s1 * (s0 + s1)) ** -2.5
+    U10p = 3.0 / 1024.0 * scale * (LU**2 + 2.0 * s0) / (s0**1.5 * s1**2.5) * (LU**2 + 2.0 * (s0 + s1)) ** -2.5
+    U11 = 3.0 / 256.0 * scale / s1**5 * (LU**2 + 4.0 * s1) ** -3.5 * (s1**2 + (LU**2 + 2.0 * s1) ** 2 / 16.0)
+    return _Coefficients(
+        S0=sqrt_pi / (4.0 * (2.0 * s0) ** 1.5),
+        S1=S1,
+        T0=3.0 * sqrt_pi / (16.0 * mu_r * (2.0 * s0) ** 2.5),
+        V0=1.0 / (4.0 * math.sqrt(2.0 * math.pi * (sg + s0) ** 3)),
+        U00=scale / (256.0 * s0**3) * (LU**2 + 4.0 * s0) ** -1.5,
+        YL=TL - U10,
+        Y1=2.0 * S1 * T1 + 3.0 * U11,
+        K1=2.0 * S1 * (U10p + U10 + TL),
     )
-    U11 = (
-        (3.0 * U * jnp.pi * LU / (256.0 * s1**5))
-        * (LU * LU + 4.0 * s1) ** (-3.5)
-        * (s1 * s1 + (LU * LU + 2.0 * s1) ** 2 / 16.0)
-    )
-    Y1, YL = 2.0 * S1 * T1 + 3.0 * U11, TL - U10
-    denom_am = 3.0 * YL * YL - Y1 * U00
-    a_m = jnp.where(
-        denom_am > 0.0,
-        (T0 * mu_r / (2.0 * jnp.pi * V0 * V0)) * (1.0 - 2.0 * S0 * T0 * Y1 / jnp.where(denom_am > 0.0, denom_am, 1.0)),
-        jnp.inf,
-    )
-    return {
-        "mu_r": mu_r, "s0": s0, "s1": s1, "S0": S0, "S1": S1,
-        "T0": T0, "T1": T1, "V0": V0, "TL": TL,
-        "U00": U00, "U10": U10, "U10p": U10p, "U11": U11,
-        "Y1": Y1, "YL": YL, "a_m": a_m,
-    }
 
 
-def _landau_energy_and_denom(
-    c: dict[str, Array], phi_norm: Array, inv_a: Array, n0: Array, *, safe: bool = False
-) -> tuple[Array, Array]:
-    r"""Repulsion-stabilized Landau energy `(E, denom)` in JAX, supporting arbitrary broadcast shapes."""
-    phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
-    phi2 = phi * phi
-    B1 = c["Y1"] + 2.0 * c["S1"] * (c["U10p"] + c["U10"] + c["TL"]) * phi2
-    g = 1.0 / (c["mu_r"] * inv_a / (2.0 * jnp.pi) - c["V0"] * c["V0"] / c["T0"])
-    T_gV2 = c["T0"] + g * c["V0"] * c["V0"]
-    A0 = 2.0 * c["S0"] * T_gV2 + c["U00"] + 4.0 * c["S0"] * c["U00"] * phi2
-    YL2_3 = 3.0 * c["YL"] * c["YL"]
-    denom = A0 * B1 - YL2_3
-    xi0 = (YL2_3 - B1 * c["U00"]) * phi2 / (jnp.where(denom > 0.0, denom, 1.0) if safe else denom)
-    E = (
-        g * n0
-        + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi
-        + T_gV2 * phi2
-        - c["S0"] * (T_gV2 + 2.0 * c["U00"] * phi2) * xi0 * phi2
-    )
-    return E, denom
-
-
-def _refine_min_bracket(c: dict[str, Array], lo: Array, hi: Array, inv_a: Array, n0: Array) -> tuple[Array, Array]:
-    r"""Refine a bracketed local minimum of $E(\tilde{\phi})$ on any grid via `solvers.bracketed` on $\mathrm{d}E/\mathrm{d}\tilde{\phi}$."""
-
-    def e_fn(phi):
-        return _landau_energy_and_denom(c, phi, inv_a, n0, safe=True)[0]
-
-    x_root = solvers.bracketed(jax.grad(e_fn), lo, hi, xtol=1e-12, max_steps=64)[0]
-
-    def _fallback():
-        x_m = solvers.minimum(e_fn, lo, hi, xtol=1e-12, max_steps=64)[0]
-        return jnp.where(jnp.isfinite(x_m), x_m, 0.5 * (lo + hi))
-
-    x_star = jax.lax.cond(jnp.isfinite(x_root), lambda: x_root, _fallback)
-    return x_star, e_fn(x_star)
+def _energy(c: _Coefficients, phi_norm: Array, g: Array, n0: Array) -> Array:
+    r"""Energy at the coupling $g$, or NaN where the pair amplitudes have no minimum."""
+    phi = phi_norm / jnp.sqrt(c.S0)
+    one_boson = c.T0 + g * c.V0**2
+    B1 = c.Y1 + c.K1 * phi**2
+    A0 = 2.0 * c.S0 * one_boson + c.U00 + 4.0 * c.S0 * c.U00 * phi**2
+    curvature = A0 * B1 - 3.0 * c.YL**2
+    stable = curvature > 0.0
+    pair = (3.0 * c.YL**2 - B1 * c.U00) * phi**2 / jnp.where(stable, curvature, 1.0)
+    displaced = n0 * g + 2.0 * g * c.V0 * jnp.sqrt(n0) * phi + one_boson * phi**2
+    E = displaced - c.S0 * (one_boson + 2.0 * c.U00 * phi**2) * pair * phi**2
+    return jnp.where(stable, E, jnp.nan)
 
 
 @jax.jit
-def _analyze_landscape_jax(c: dict[str, Array], xs: Array, inv_a: Array, n0: Array):
-    a_m = c["a_m"]
-    a_m_bad = jnp.isfinite(a_m) & (a_m < 0.0) & (1.0 / inv_a <= a_m)
-    E, denom = _landau_energy_and_denom(c, xs, inv_a, n0, safe=True)
-    valid = (~a_m_bad) & jnp.all(denom > 0.0)
-    dE = jnp.diff(E)
-    is_min = (dE[:-1] < 0.0) & (dE[1:] > 0.0)
-    n_mins = jnp.sum(is_min)
-    idx_first = jnp.argmax(is_min) + 1
-    idx_last = (is_min.shape[0] - 1 - jnp.argmax(is_min[::-1])) + 1
+def _stationary(c: _Coefficients, phi_norm: Array, lower: Array, n0: Array) -> tuple[Array, Array, Array]:
+    r"""Coupling $g$ from `lower` to zero with $\partial E / \partial \phi = 0$, and $E$, $\partial E / \partial g$."""
 
-    def _refine_pair():
-        xp, Ep = _refine_min_bracket(c, xs[idx_first - 1], xs[idx_first + 1], inv_a, n0)
-        xc, Ec = jax.lax.cond(
-            n_mins >= 2,
-            lambda: _refine_min_bracket(c, xs[idx_last - 1], xs[idx_last + 1], inv_a, n0),
-            lambda: (xp, Ep),
-        )
-        return xp, Ep, xc, Ec
+    def solve(phi):
+        g = solvers.bracketed(lambda g: jax.grad(_energy, argnums=1)(c, phi, g, n0), lower, 0.0)[0]
+        return g, *jax.value_and_grad(_energy, argnums=2)(c, phi, g, n0)
 
-    nan = jnp.asarray(jnp.nan)
-    xp, Ep, xc, Ec = jax.lax.cond(valid & (n_mins >= 1), _refine_pair, lambda: (nan, nan, nan, nan))
-    return valid, n_mins, xp, Ep, xc, Ec, E[-1]
-
-
-_analyze_landscapes = jax.jit(jax.vmap(_analyze_landscape_jax, in_axes=(None, None, 0, 0)))
-
-
-@jax.jit
-def _scan_2d_landscape(c: dict[str, Array], xs: Array, grid_inva: Array, n0: Array):
-    E_2d, denom = _landau_energy_and_denom(c, xs[None, :], grid_inva[:, None], n0, safe=True)
-    dE = jnp.diff(E_2d, axis=1)
-    is_min = (dE[:, :-1] < 0.0) & (dE[:, 1:] > 0.0)
-    return E_2d, jnp.all(denom > 0.0, axis=1), is_min, jnp.sum(is_min, axis=1)
-
-
-def _instability_indicator(inv_a: Array, c: dict[str, Array], xs: Array, n0: Array) -> Array:
-    valid, n_mins, *_ = _analyze_landscape_jax(c, xs, inv_a, n0)
-    return jnp.where(valid & (n_mins >= 2), 1.0, -1.0)
-
-
-def _first_order_residual(inv_a: Array, c: dict[str, Array], xs: Array, n0: Array) -> Array:
-    valid, n_mins, _, Ep, _, Ec, _ = _analyze_landscape_jax(c, xs, inv_a, n0)
-    return jnp.where(valid & (n_mins >= 2), Ec - Ep, -1.0)
-
-
-@jax.jit
-def _refine_instability_jax(c: dict[str, Array], xs: Array, lo: Array, hi: Array, n0: Array, xtol: Array) -> Array:
-    root = solvers.bracketed(_instability_indicator, lo, hi, c, xs, n0, xtol=xtol, max_steps=64)[0]
-    return jnp.where((hi <= lo) | (_instability_indicator(hi, c, xs, n0) > 0.0), hi, root)
-
-
-@jax.jit
-def _refine_first_order_jax(c: dict[str, Array], xs: Array, lo: Array, hi: Array, n0: Array, xtol: Array) -> Array:
-    return solvers.bracketed(_first_order_residual, lo, hi, c, xs, n0, xtol=xtol, max_steps=64)[0]
-
-
-def _phi_grid(phi_norm_max: float, n_grid: int) -> Array:
-    phi_max = float(phi_norm_max)
-    xs_fine = jnp.linspace(0.0, min(4.0, phi_max), int(0.65 * n_grid) + 1)
-    if phi_max > 4.0:
-        xs_tail = jnp.geomspace(4.0, max(25.0, phi_max), int(0.35 * n_grid) + 1)[1:]
-        return jnp.concatenate([xs_fine, xs_tail])
-    return xs_fine
-
-
-def _no_first_order(inv_a_m: float) -> dict[str, float | bool]:
-    return {
-        "has_first_order": False,
-        "inv_a_first_order": float("nan"),
-        "inv_a_instability": float("nan"),
-        "inv_a_minus": inv_a_m,
-    }
+    return jax.vmap(solve)(phi_norm)
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class LandauBosePolaron:
-    r"""Beyond-Bogoliubov analytical Landau model for strong-coupling Bose polarons (`2306.09075` Sec. 6).
+    r"""Energy of an impurity in a Bose gas as a function of one order parameter (`2306.09075` Sec. 6).
 
-    Uses the single-Gaussian-per-angular-momentum ($\ell = 0, 1$) Ansatz with optimized exponents
-    $\sigma_0 = \sigma_\phi = 5\sigma_g$, $\sigma_1 = \tfrac{15}{2}\sigma_g$, and the dimensionally verified
-    coefficients from Eqs. (10)–(29) & Appendix C (correcting the three print typos in the arXiv TeX:
-    $T_L^2 \to T_L$ in $Y_L$ and $B_1$, $\sigma_0^2$ in the numerator of $U_{10}$, and the $S_0$ factor
-    in Eq. (29); also including both $G_1$ contractions $U'_{10} + U_{10}$ in $B_1$).
+    The orbitals have the exponents $\sigma_0 = \sigma_\phi = 5 \sigma_g$ and $\sigma_1 = 15 \sigma_g / 2$, with
+    $\sigma_g = L_g^2 / 4$ for the range $L_g$ of the attraction. Coefficients are those of Eqs. (10)–(29) and App. C,
+    after corrections of three misprints: $T_L$ instead of $T_L^2$ in $Y_L$ and $B_1$, $\sigma_0^2$ in the numerator of
+    $U_{10}$, and a factor $S_0$ in Eq. (29). $B_1$ contains both contractions $U'_{10} + U_{10}$ of the repulsion.
+
+    The order parameter `phi_norm` is $\phi \sqrt{S_0}$, whose square is the number of displaced bosons. `copy.replace`
+    changes a parameter.
     """
 
-    M: Array
-    m: Array
-    sigma_g: Array
-    L_U: Array
-    U: Array  # bare repulsive coupling strength in V_BB(r) = U / (2 L_U^2) exp(-r^2 / L_U^2)
-
-    @classmethod
-    def create(
-        cls,
-        M_over_m: float,
-        aB_over_LU: float = 0.0,
-        *,
-        L_U: float = 2.0,
-        sigma_g: float = 1.0,
-        m: float = 1.0,
-        U: float | None = None,
-    ) -> "LandauBosePolaron":
-        m_val = float(m)
-        if U is None:
-            U_val = float(gaussian_repulsion_mU(float(aB_over_LU))) / m_val if aB_over_LU > 0.0 else 0.0
-        else:
-            U_val = float(U)
-        return cls(
-            M=jnp.asarray(float(M_over_m) * m_val, dtype=jnp.float64),
-            m=jnp.asarray(m_val, dtype=jnp.float64),
-            sigma_g=jnp.asarray(float(sigma_g), dtype=jnp.float64),
-            L_U=jnp.asarray(float(L_U), dtype=jnp.float64),
-            U=jnp.asarray(U_val, dtype=jnp.float64),
-        )
-
-    def with_params(
-        self,
-        *,
-        M_over_m: float | Array | None = None,
-        aB_over_LU: float | None = None,
-        L_U: float | Array | None = None,
-        sigma_g: float | Array | None = None,
-        m: float | Array | None = None,
-        U: float | Array | None = None,
-    ) -> "LandauBosePolaron":
-        r"""Return a new `LandauBosePolaron` updating only the specified parameters."""
-        m_val = self.m if m is None else jnp.asarray(m, dtype=jnp.float64)
-        if M_over_m is not None:
-            M_val = jnp.asarray(M_over_m, dtype=jnp.float64) * m_val
-        elif m is not None:
-            M_val = (self.M / self.m) * m_val
-        else:
-            M_val = self.M
-        if U is not None:
-            U_val = jnp.asarray(U, dtype=jnp.float64)
-        elif aB_over_LU is not None:
-            m_f = float(m_val)
-            U_val = jnp.asarray(
-                float(gaussian_repulsion_mU(float(aB_over_LU))) / m_f if aB_over_LU > 0.0 else 0.0,
-                dtype=jnp.float64,
-            )
-        else:
-            U_val = self.U
-        return replace(
-            self,
-            M=M_val,
-            m=m_val,
-            sigma_g=self.sigma_g if sigma_g is None else jnp.asarray(sigma_g, dtype=jnp.float64),
-            L_U=self.L_U if L_U is None else jnp.asarray(L_U, dtype=jnp.float64),
-            U=U_val,
-        )
-
-    def _constants(self) -> dict[str, Array]:
-        return _landau_constants(self.m, self.M, self.sigma_g, self.L_U, self.U)
+    M_over_m: float
+    aB_over_LU: float = 0.0  # scattering length of two bosons over the range of their repulsion
+    L_U: float = 2.0
+    sigma_g: float = 1.0
+    m: float = 1.0
 
     @property
-    def mu_r(self) -> Array:
-        return (self.m * self.M) / (self.m + self.M)
+    def M(self) -> float:
+        """Mass of the impurity."""
+        return self.M_over_m * self.m
 
     @property
-    def S0(self) -> Array:
-        return self._constants()["S0"]
+    def mu_r(self) -> float:
+        """Reduced mass of the impurity and a boson."""
+        return self.m / (1.0 + 1.0 / self.M_over_m)
 
     @property
-    def a_eff_minus_zero_U(self) -> Array:
-        r"""Zero-repulsion analytical Efimov threshold $a_{\mathrm{eff},-}$ (`2306.09075` Eq. 19)."""
+    def U(self) -> float:
+        r"""Coupling of $V_{BB}$ that gives the scattering length $a_B$."""
+        return gaussian_repulsion_mU(self.aB_over_LU) / self.m
+
+    def _constants(self) -> _Coefficients:
+        return _coefficients(self.mu_r, self.M, self.sigma_g, self.L_U, self.U)
+
+    @property
+    def a_eff_minus(self) -> float:
+        r"""Threshold $a_{\mathrm{eff},-}$ of the trimer (`2306.09075` Eqs. 19 and 28), $-\infty$ if there is none.
+
+        The model holds for a weaker attraction, $a_{\mathrm{eff},-} < a_{\mathrm{eff}} < 0$.
+        """
         c = self._constants()
-        return (c["T0"] * c["mu_r"] / (2.0 * jnp.pi * c["V0"] ** 2)) * (
-            1.0 - 4.0 * c["S1"] * c["T1"] * c["S0"] * c["T0"] / (3.0 * c["TL"] ** 2)
-        )
-
-    @property
-    def a_eff_minus(self) -> Array:
-        r"""Repulsion-shifted Efimov breakdown threshold $a_{\mathrm{eff},-}(U)$ (`2306.09075` Eq. 28)."""
-        return self._constants()["a_m"]
+        excess = 3.0 * c.YL**2 - c.Y1 * c.U00
+        if excess <= 0.0:
+            return -math.inf
+        resonance = c.T0 * self.mu_r / (2.0 * math.pi * c.V0**2)
+        return min(resonance * (1.0 - 2.0 * c.S0 * c.T0 * c.Y1 / excess), 0.0)
 
     def coupling_g(self, a_eff: float | Array) -> Array:
-        r"""Effective separable coupling $g(a_{\mathrm{eff}})$ from Eq. (16)."""
+        r"""Effective separable coupling $g(a_{\mathrm{eff}})$ (`2306.09075` Eq. 16)."""
         c = self._constants()
-        return 1.0 / (c["mu_r"] / (2.0 * jnp.pi * a_eff) - c["V0"] ** 2 / c["T0"])
+        return 1.0 / (self.mu_r / (2.0 * math.pi * a_eff) - c.V0**2 / c.T0)
 
     def energy_coherent(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        r"""Coherent-state quadratic energy functional $E_{\mathrm{coh}}(\tilde{\phi})$ (`2306.09075` Fig. 9 dashed)."""
-        c = self._constants()
-        phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
-        g = self.coupling_g(a_eff)
-        return g * n0 + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi + (c["T0"] + g * c["V0"] ** 2) * phi * phi
+        r"""Energy without pair amplitudes and without repulsion (`2306.09075` Fig. 9, dashed)."""
+        c, g = self._constants(), self.coupling_g(a_eff)
+        phi = phi_norm / math.sqrt(c.S0)
+        return g * n0 + 2.0 * g * c.V0 * jnp.sqrt(n0) * phi + (c.T0 + g * c.V0**2) * phi**2
 
     def energy_zero_repulsion(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        r"""Quartic Landau energy functional for $U = 0$ (`2306.09075` Eq. 20, Fig. 9 solid)."""
-        c = self._constants()
-        phi = jnp.asarray(phi_norm, dtype=jnp.float64) / jnp.sqrt(c["S0"])
-        g = self.coupling_g(a_eff)
-        a_m = self.a_eff_minus_zero_U
-        quad = g * n0 + 2.0 * g * c["V0"] * jnp.sqrt(n0) * phi + (c["T0"] + g * c["V0"] ** 2) * phi * phi
-        quart = -(c["mu_r"] * c["S0"] * c["T0"] ** 2 * phi**4) / (2.0 * jnp.pi * c["V0"] ** 2 * (a_eff - a_m))
-        return quad + quart
+        r"""Energy without repulsion up to the order $\phi^4$ (`2306.09075` Eq. 20, Fig. 9 solid)."""
+        c, threshold = self._constants(), replace(self, aB_over_LU=0.0).a_eff_minus
+        quartic = self.mu_r * c.T0**2 * phi_norm**4 / (2.0 * math.pi * c.V0**2 * c.S0 * (a_eff - threshold))
+        return self.energy_coherent(phi_norm, a_eff, n0) - quartic
 
     def energy(self, phi_norm: Array, a_eff: float | Array, n0: float | Array) -> Array:
-        r"""Repulsion-stabilized Landau energy functional $E(\tilde{\phi})$ (`2306.09075` Eqs. 23–29, Figs. 10–12).
+        r"""Energy as a function of the order parameter (`2306.09075` Eqs. 23–29, Figs. 10–12)."""
+        return _energy(self._constants(), phi_norm, self.coupling_g(a_eff), n0)
 
-        Here $\tilde{\phi} = \phi \sqrt{S_0}$ (`phi_norm`) is the dimensionless normalized order parameter.
+    def stationary_states(self, n0: float) -> dict[str, np.ndarray]:
+        r"""Extrema of the energy for rising `phi_norm`, up to a cluster at the threshold of the trimer.
+
+        For every `"phi_norm"` there is at most one scattering length at which it is an extremum. Returned are the
+        arrays `"inv_a"` of $1 / a_{\mathrm{eff}}$, the energy `"E"` and the density `"density"` of the bosons at the
+        impurity, $\partial E / \partial g$, which rises with `"phi_norm"`. `stable_branches` separates the minima from
+        the maxima.
+
+        At a low density and a repulsion close to the critical one, some states before the last one can lie beyond the
+        threshold, where the model does not hold. This raises `ValueError`.
         """
-        return _landau_energy_and_denom(self._constants(), phi_norm, 1.0 / jnp.asarray(a_eff, dtype=jnp.float64), n0)[0]
+        c = self._constants()
+        lower = (1.0 - 1e-9) * float(self.coupling_g(self.a_eff_minus))
 
-    def analyze_landscape(
-        self, a_eff: float | Array, n0: float | Array, *, phi_norm_max: float = 8.0, n_grid: int = 1600
-    ) -> dict[str, np.ndarray]:
-        r"""Classify the minima of $E(\tilde{\phi})$ at $(a_{\mathrm{eff}}, n_0)$ into polaron, double well, and cluster.
+        def states(phi_norm):
+            g, E, density = (np.asarray(x) for x in _stationary(c, jnp.asarray(phi_norm), lower, n0))
+            inv_a = 2.0 * math.pi / self.mu_r * (1.0 / g + c.V0**2 / c.T0)
+            found = np.isfinite(g)
+            if not found[: max(np.sum(found), 1)].all():
+                raise ValueError(f"The model does not hold for n0 = {n0}: a state lies beyond the threshold of the trimer.")
+            return np.stack([phi_norm, density, inv_a, E])[:, found]
 
-        `a_eff` and `n0` are scalars or broadcastable arrays, and every entry of the result has their common shape.
+        curve = states(np.geomspace(1e-3, 100.0, 500))
+        # In the last of these steps, of 2.3%, 1/a changes by up to 5%, so 500 smaller ones find the end of the curve.
+        curve[:, -1] = states(curve[0, -1] * np.linspace(1.0, 1.024, 500))[:, -1]
+        return dict(zip(("phi_norm", "density", "inv_a", "E"), curve))
+
+    def phase_boundaries(self, n0: float) -> dict[str, float]:
+        r"""The $1 / a_{\mathrm{eff}}$ of the first-order transition and of the instability of the polaron.
+
+        `"inv_a_first_order"` and `"inv_a_instability"` are NaN where the polaron turns into the cluster smoothly.
+        `"inv_a_minus"` is the threshold $1 / a_{\mathrm{eff},-}$ of the trimer.
         """
-        with jax.enable_x64():
-            inv_a, n0 = np.broadcast_arrays(1.0 / np.asarray(a_eff, dtype=np.float64), np.asarray(n0, dtype=np.float64))
-            minima = _analyze_landscapes(self._constants(), _phi_grid(phi_norm_max, n_grid), inv_a.ravel(), n0.ravel())
-        valid, n_mins, xp, Ep, xc, Ec, E_end = (np.asarray(x).reshape(inv_a.shape) for x in minima)
-        is_polaron = np.where(n_mins >= 2, Ep <= Ec, xp < 0.5)
+        transition = instability = math.nan
+        branches = stable_branches(**self.stationary_states(n0))
+        if len(branches) == 2:
+            transition, instability = first_order_point(*branches), float(branches[0].end["inv_a"])
         return {
-            "valid": valid,
-            "is_double_well": valid & (n_mins >= 2),
-            "ground_phase": np.select([~valid, n_mins == 0, is_polaron], ["invalid", "unstable", "polaron"], "cluster"),
-            "phi_polaron": xp,
-            "E_polaron": Ep,
-            "phi_cluster": xc,
-            "E_cluster": Ec,
-            "E_ground": np.where(valid & (n_mins == 0), E_end, np.minimum(Ep, Ec)),
+            "inv_a_first_order": transition,
+            "inv_a_instability": instability,
+            "inv_a_minus": 1.0 / self.a_eff_minus,
         }
 
-    def phase_boundaries(
-        self,
-        n0: float,
-        *,
-        inv_a_min: float = -0.25,
-        inv_a_max: float = -0.02,
-        n_scan: int = 120,
-        phi_norm_max: float = 8.0,
-    ) -> dict[str, float | bool]:
-        r"""Locate the first-order transition and polaronic instability $1 / a_{\mathrm{eff}}$ at fixed $(U, n_0)$."""
-        with jax.enable_x64():
-            c = self._constants()
-            a_m = float(c["a_m"])
-            inv_a_m = (1.0 / a_m) if (math.isfinite(a_m) and a_m < 0.0) else float("nan")
-            hi_lim = min(inv_a_max, inv_a_m - 1e-4) if math.isfinite(inv_a_m) else inv_a_max
-            if hi_lim <= inv_a_min:
-                return _no_first_order(inv_a_m)
+    def critical_point(self, n0: float) -> tuple[float, float]:
+        r"""End point $(a_B / L_U, 1 / a_{\mathrm{eff}})$ of the first-order line (`2306.09075` Figs. 11, 12).
 
-            # Vectorized 2D scan over (inv_a, phi_norm) with dense core [0, 4] + geometric tail [4, 30] for small U
-            grid_inva = jnp.linspace(inv_a_min, hi_lim, int(n_scan))
-            xs_scan = jnp.concatenate([jnp.linspace(0.0, 4.0, 481), jnp.geomspace(4.0, max(30.0, float(phi_norm_max)), 241)[1:]])
-            n0_j = jnp.asarray(float(n0))
-            E_2d_j, valid_row_j, is_min_j, n_mins_j = _scan_2d_landscape(c, xs_scan, grid_inva, n0_j)
-            dw_idx = np.where(np.asarray(valid_row_j) & (np.asarray(n_mins_j) >= 2))[0]
-            if dw_idx.size == 0:
-                return _no_first_order(inv_a_m)
+        The other parameters are those of the model. If there is no transition even at a weak repulsion, returns zero
+        and NaN.
+        """
+        from scipy.optimize import brentq
 
-            xs_ref = _phi_grid(phi_norm_max, 1200)
-            grid_inva_np = np.asarray(grid_inva)
-            inva_inst_lo = float(grid_inva_np[int(dw_idx[-1])])
-            step = float(grid_inva_np[1] - grid_inva_np[0])
-            inv_a_instab = float(
-                _refine_instability_jax(
-                    c, xs_ref, jnp.asarray(inva_inst_lo), jnp.asarray(min(hi_lim, inva_inst_lo + step)), n0_j, jnp.asarray(step * 2.0**-14)
-                )
-            )
+        def slope(aB_over_LU):
+            curve = replace(self, aB_over_LU=aB_over_LU).stationary_states(n0)
+            return smallest_slope(curve["density"], curve["inv_a"])
 
-            # First-order transition = where E_cluster - E_polaron crosses 0 inside dw_idx
-            E_2d, is_min = np.asarray(E_2d_j), np.asarray(is_min_j)
-            diffs = [float(E_2d[i, m[-1]] - E_2d[i, m[0]]) for i in dw_idx for m in [np.where(is_min[i])[0] + 1]]
-            inv_a_1st = float("nan")
-            for k_i in range(len(dw_idx) - 1):
-                if diffs[k_i] >= 0.0 and diffs[k_i + 1] <= 0.0:
-                    inv_a_1st = float(
-                        _refine_first_order_jax(
-                            c,
-                            xs_ref,
-                            jnp.asarray(float(grid_inva_np[dw_idx[k_i]])),
-                            jnp.asarray(float(grid_inva_np[dw_idx[k_i + 1]])),
-                            n0_j,
-                            jnp.asarray(1e-10),
-                        )
-                    )
-                    break
-            if math.isnan(inv_a_1st) and diffs[0] <= 0.0:
-                inv_a_1st = float(grid_inva_np[dw_idx[0]])
-
-            return {
-                "has_first_order": True,
-                "inv_a_first_order": inv_a_1st,
-                "inv_a_instability": inv_a_instab,
-                "inv_a_minus": inv_a_m,
-            }
-
-    @classmethod
-    def critical_point(
-        cls,
-        M_over_m: float,
-        n0: float,
-        *,
-        L_U: float = 2.0,
-        sigma_g: float = 1.0,
-        m: float = 1.0,
-        aB_lo: float = 0.01,
-        aB_hi: float = 1.5,
-        tol: float = 2e-3,
-    ) -> dict[str, float]:
-        r"""Locate the second-order critical endpoint $(a_B / L_U,\, \sqrt{\sigma_g} / a_{\mathrm{eff}})$ (`2306.09075` Figs. 11–12)."""
-        lo, hi = float(aB_lo), float(aB_hi)
-        if not cls.create(M_over_m, lo, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0)["has_first_order"]:
-            return {"aB_over_LU_crit": 0.0, "inv_a_crit": float("nan")}
-        b_hi = cls.create(M_over_m, hi, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0, n_scan=100)
-        if b_hi["has_first_order"]:
-            return {"aB_over_LU_crit": hi, "inv_a_crit": float(b_hi["inv_a_instability"]) * math.sqrt(float(sigma_g))}
-
-        def _crit_indicator(aB_val: float) -> tuple[float, float]:
-            b = cls.create(M_over_m, aB_val, L_U=L_U, sigma_g=sigma_g, m=m).phase_boundaries(n0, n_scan=100)
-            # +1 vs -2 ensures `solvers.zero` always selects the `has_first_order` endpoint.
-            return (1.0, float(b["inv_a_instability"])) if b["has_first_order"] else (-2.0, float("nan"))
-
-        with jax.enable_x64():
-            aB_crit, _, _, last_inva = solvers.zero(
-                solvers.host(_crit_indicator, like=(0.0, 0.0)), lo, hi, xtol=tol, max_steps=30, has_aux=True
-            )
-        return {"aB_over_LU_crit": float(aB_crit), "inv_a_crit": float(last_inva) * math.sqrt(float(sigma_g))}
+        weak, strong = 0.01, 2.0
+        if not slope(weak)[0] < 0.0:
+            return 0.0, math.nan
+        critical = brentq(lambda x: slope(x)[0], weak, strong, xtol=1e-6)
+        return critical, slope(critical)[1]
 
 
 __all__ = [

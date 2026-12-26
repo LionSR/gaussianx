@@ -1,319 +1,306 @@
-"""Compare with Shchadilova, Schmidt, Grusdt & Demler, PRL 117, 113002 (2016), arXiv:1604.06469v1.
+r"""Figures of Shchadilova, Schmidt, Grusdt and Demler, `arXiv:1604.06469v1`: quench of an impurity in a condensate.
 
-    python benchmarks/bose_polaron/reproduce_1604_06469.py                  # both stages
-    python benchmarks/bose_polaron/reproduce_1604_06469.py --stage quench   # about 5 core-minutes
-    python benchmarks/bose_polaron/reproduce_1604_06469.py --stage tmatrix  # Fig. 4(b)
-    python benchmarks/bose_polaron/reproduce_1604_06469.py --plot-only      # seconds
+At $t = 0$ an impurity starts to attract the bosons. `gaussianx.models.bose_polaron.quench_dynamics` evolves a coherent
+state of phonons, and gives the spectra of states with at most one phonon and of two T-matrices. Lengths are in units of
+$n^{-1/3}$ and energies in units of $\hbar^2 n^{2/3} / m$. Run from the repository root::
 
-Figs. 1 and 2 are absorption spectra of the coherent state at a_BB n^(1/3) = 0.05 and cutoff 20,
-Fig. 3 the phonon number against the single-excitation expansion, and Fig. 4 (supplement) the
-spectra at a_BB = 0. Fig. 4(b) is the first iteration of the self-consistent T-matrix, the scheme
-Rath & Schmidt (arXiv:1308.3457, Sec. IV) use for spectra, on radial grids refined until the map
-converges.
+    python benchmarks/bose_polaron/reproduce_1604_06469.py                    # nine runs, about nine minutes
+    python benchmarks/bose_polaron/reproduce_1604_06469.py --stage collect    # the data files and the figures
 
-The paper does not state its broadening. ETA reproduces the peak heights of Fig. 2(d). The
-published curves of Figs. 2 and 3 (`digitize_1604_06469.py`) are compared at the stated
-scattering lengths and after a common shift of 1/a fitted to each figure.
+`--stage plot` only draws the figures (`figures_1604.py`). The tables compare with the published curves, which
+`digitize_1604_06469.py` has read from the figures of the paper: at the stated scattering lengths, and with $1 / a$
+raised by an amount that all panels of a figure share. The paper does not state the broadening of its spectra, and
+`ETA` reproduces the heights of the peaks in Fig. 2(d).
 """
 
-from __future__ import annotations
-
-import argparse
+from collections.abc import Callable, Mapping, Sequence
+import math
 from pathlib import Path
+from typing import Literal
 
+from figures_1604 import FIGURES
 import jax
+from jax import Array
 import jax.numpy as jnp
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from scipy.signal import find_peaks
+import xarray as xr
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
 from gaussianx.models.bose_polaron import quench_dynamics as qd
 from gaussianx.observable import spectra
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "docs/assets/benchmarks/shchadilova_2016_bose_polaron_dynamics"
-DATA = HERE / "data_1604_06469.nc"
-TMATRIX = HERE / "data_1604_06469_tmatrix.nc"
-# Dimension names of the stored arrays. "line" runs over the polaron energy, the bound-state
-# spacing and the dimer energy; "radial_coarse" over the radial grids below the finest.
-_MAP, _NUMBER = ("inv_a", "omega_map"), ("shift", "quench", "time")
-DIMS = {
-    "inv_a": ("inv_a",),
-    "omega_map": ("omega_map",),
-    "omega_cut": ("omega_cut",),
-    "times": ("time",),
-    "shifts": ("shift",),
-    "map_bec": _MAP,
-    "map_ideal": _MAP,
-    "map_ideal_single": _MAP,
-    "lines_bec": ("line", "inv_a"),
-    "lines_ideal": ("line", "inv_a"),
-    "cuts": ("shift", "cut", "omega_cut"),
-    "coherent": _NUMBER,
-    "single": _NUMBER,
-}
-TMATRIX_DIMS = {
-    "inv_a": ("inv_a",),
-    "omega": ("omega",),
-    "radial": ("radial",),
-    "sct": ("inv_a", "omega"),
-    "sct_change": ("radial_coarse",),
-    "nsct": ("inv_a", "omega"),
-}
 
+A_BB = 0.05  # scattering length of the bosons in Figs. 1 to 3
 ETA = 0.25
-T_MAX, DT = 40.0, 0.005  # exp(-ETA T_MAX) = 5e-5; the Nyquist frequency exceeds the largest mode frequency
-QUENCH_T, QUENCH_STEPS = 5.0, 2000  # window of Fig. 3
-CUTS = (-2.0, 0.0, 2.5, 4.5)
-QUENCHES = (-2.0, -1.0, 4.0)
-SHIFTS = np.round(np.arange(0.0, 0.0501, 0.005), 3)
-RADIAL = (480, 960, 1920, 3840)  # radial nodes of the T-matrix maps; the finest is plotted
+INV_A, OMEGA = np.linspace(-4.0, 6.0, 201), np.linspace(-20.0, 20.0, 401)  # axes of the maps
+OMEGA_CUT, TIMES = np.linspace(-30.0, 20.0, 2001), np.linspace(0.0, 5.0, 2001)  # abscissae of Figs. 2 and 3
+CUTS, QUENCHES = (-2.0, 0.0, 2.5, 4.5), (-2.0, -1.0, 4.0)  # 1/a in the panels of Figs. 2 and 3
+SHIFTS = np.linspace(0.0, 0.05, 11).round(3)  # of 1/a
 
 
-def _spectra(model, inv_a, omega, *, batch_size: int = 25):
-    """Coherent-state absorption spectra for a batch of couplings, compiled once."""
+def quench_model(a_BB: float, n_k: int = 240) -> qd.BosePolaronQuenchModel:
+    return qd.BosePolaronQuenchModel.build(a_bb=a_BB, cutoff=20.0, n_k=n_k)
 
-    def one(x):
-        quench = qd.coherent_quench(model, x, t_max=T_MAX, n_steps=round(T_MAX / DT))
+
+def batched(function: Callable[[Array], Array], inv_a: np.ndarray) -> np.ndarray:
+    """Values of `function` for all scattering lengths."""
+    return np.asarray(jax.lax.map(function, jnp.asarray(inv_a), batch_size=25))
+
+
+def coherent_spectra(model: qd.BosePolaronQuenchModel, inv_a: np.ndarray, omega: np.ndarray) -> np.ndarray:
+    """Absorption spectra of the coherent state. The overlap has decayed to 5e-5 at the last time."""
+
+    def spectrum(x):
+        quench = qd.coherent_quench(model, x, t_max=40.0, n_steps=8000)
         return spectra.absorption(quench.overlap, quench.times, omega, eta=ETA)
 
-    return np.asarray(jax.lax.map(one, jnp.asarray(inv_a), batch_size=batch_size))
+    return batched(spectrum, inv_a)
 
 
-def _single_excitation_spectra(model, inv_a, omega):
-    def one(x):
-        energies, weights = qd.chevy_levels(model, x)
-        return (ETA / np.pi / ((omega[:, None] - energies) ** 2 + ETA**2)) @ weights
-
-    return np.asarray(jax.lax.map(one, jnp.asarray(inv_a), batch_size=25))
+# --- Runs ---
 
 
-def _lines(model, inv_a):
+class SpectralMap(Config):
+    """Absorption spectra for all scattering lengths of Figs. 1 and 4.
+
+    The method `single` allows one phonon at most, `bare_tmatrix` is the T-matrix of a free impurity, and
+    `sct_first_iteration` that of an impurity dressed by the former, the first iteration of the self-consistent one.
+    """
+
+    method: Literal["coherent", "single", "bare_tmatrix", "sct_first_iteration"]
+    a_BB: float = 0.0
+    n_k: int = 240
+
+    def compute(self, run: Run) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+        model = quench_model(self.a_BB, self.n_k)
+
+        def single(x):
+            energies, weights = qd.chevy_levels(model, x)
+            return (ETA / math.pi / ((OMEGA[:, None] - energies) ** 2 + ETA**2)) @ weights
+
+        if self.method == "coherent":
+            A = coherent_spectra(model, INV_A, OMEGA)
+        elif self.method == "single":
+            A = batched(single, INV_A)
+        else:
+            dressed = self.method == "sct_first_iteration"
+            A = qd.tmatrix_spectra(model, INV_A, OMEGA, eta=ETA, self_consistent=dressed, batch_size=8)
+        return {}, {"A": np.asarray(A)}
+
+
+class ShiftedCurves(Config):
+    """Spectra of Fig. 2 and phonon numbers of Fig. 3, with 1/a raised by every number in `SHIFTS`."""
+
+    def compute(self, run: Run) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+        model = quench_model(A_BB)
+        cuts, quenches = np.add.outer(SHIFTS, CUTS), np.add.outer(SHIFTS, QUENCHES)
+
+        def phonon_numbers(x):
+            coherent = qd.coherent_quench(model, x, t_max=TIMES[-1], n_steps=len(TIMES) - 1)
+            return jnp.stack([coherent.phonon_number, qd.chevy_quench(model, x, TIMES).phonon_number])
+
+        numbers = batched(phonon_numbers, quenches.ravel()).reshape(*quenches.shape, 2, -1)
+        return {}, {
+            "cuts": coherent_spectra(model, cuts.ravel(), OMEGA_CUT).reshape(*cuts.shape, -1),
+            "coherent": numbers[:, :, 0],
+            "single": numbers[:, :, 1],
+        }
+
+
+# --- Files ---
+
+
+def lines(model: qd.BosePolaronQuenchModel, inv_a: np.ndarray) -> np.ndarray:
+    """Energies of the polaron (Eq. 4), of a phonon bound to it (Eq. 7), and of the dimer."""
     x = jnp.asarray(inv_a)
     return np.stack([model.polaron_energy(x), jax.vmap(model.bound_state_energy)(x), jax.vmap(model.dimer_energy)(x)])
 
 
-def compute() -> None:
-    model = qd.BosePolaronQuenchModel.build(a_bb=0.05, cutoff=20.0, n_k=240)
-    ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=240)
-    inv_a = np.linspace(-4.0, 6.0, 201)
-    omega_map = jnp.linspace(-20.0, 20.0, 401)
-    omega_cut = jnp.linspace(-30.0, 20.0, 2001)
-    times = jnp.linspace(0.0, QUENCH_T, QUENCH_STEPS + 1)
-    shifted = np.add.outer(SHIFTS, np.asarray(CUTS)).ravel()
-    quenched = jnp.asarray(np.add.outer(SHIFTS, np.asarray(QUENCHES)).ravel())
-    coherent = jax.vmap(lambda x: qd.coherent_quench(model, x, t_max=QUENCH_T, n_steps=QUENCH_STEPS).phonon_number)
-    single = jax.vmap(lambda x: qd.chevy_quench(model, x, times).phonon_number)
-    write_arrays(
-        DATA,
-        dict(
-            inv_a=inv_a,
-            omega_map=omega_map,
-            omega_cut=omega_cut,
-            times=times,
-            shifts=SHIFTS,
-            a0_inv=model.a0_inv(),
-            map_bec=_spectra(model, inv_a, omega_map).astype(np.float32),
-            map_ideal=_spectra(ideal, inv_a, omega_map).astype(np.float32),
-            map_ideal_single=_single_excitation_spectra(ideal, inv_a, omega_map).astype(np.float32),
-            lines_bec=_lines(model, inv_a),
-            lines_ideal=_lines(ideal, inv_a),
-            cuts=_spectra(model, shifted, omega_cut).reshape(len(SHIFTS), len(CUTS), -1),
-            coherent=np.asarray(coherent(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
-            single=np.asarray(single(quenched)).reshape(len(SHIFTS), len(QUENCHES), -1),
-        ),
-        DIMS,
+def quench_data(runs: Mapping[str, Run]) -> xr.Dataset:
+    """Figs. 1 to 3, and Fig. 4(a, c). The dimension `line` counts the energies of `lines`."""
+    model, curves = quench_model(A_BB), runs["curves"].load_arrays()
+    maps = {name: run.load_arrays()["A"].astype(np.float32) for name, run in runs.items() if name != "curves"}
+    return xr.Dataset(
+        {
+            "times": ("time", TIMES),
+            "shifts": ("shift", SHIFTS),
+            "a0_inv": float(model.a0_inv()),
+            **{name: (("inv_a", "omega_map"), A) for name, A in maps.items()},
+            "lines_bec": (("line", "inv_a"), lines(model, INV_A)),
+            "lines_ideal": (("line", "inv_a"), lines(quench_model(0.0), INV_A)),
+            "cuts": (("shift", "cut", "omega_cut"), curves["cuts"]),
+            "coherent": (("shift", "quench", "time"), curves["coherent"]),
+            "single": (("shift", "quench", "time"), curves["single"]),
+        },
+        {"inv_a": INV_A, "omega_map": OMEGA, "omega_cut": OMEGA_CUT},
     )
 
 
-def compute_tmatrix() -> None:
-    """Fig. 4(b) on refined radial grids, and the bare T-matrix on the finest one."""
-    inv_a = np.linspace(-4.0, 6.0, 201)
-    omega = jnp.linspace(-20.0, 20.0, 401)
-    maps = []
-    for n_k in RADIAL:
-        ideal = qd.BosePolaronQuenchModel.build(a_bb=0.0, cutoff=20.0, n_k=n_k)
-        maps.append(np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA, self_consistent=True, batch_size=8)))
-    write_arrays(
-        TMATRIX,
-        dict(
-            inv_a=inv_a,
-            omega=omega,
-            radial=np.array(RADIAL),
-            sct=maps[-1].astype(np.float32),
-            sct_change=np.array([np.abs(m - maps[-1]).max() for m in maps[:-1]]),
-            nsct=np.asarray(qd.tmatrix_spectra(ideal, inv_a, omega, eta=ETA)).astype(np.float32),
-        ),
-        TMATRIX_DIMS,
+def tmatrix_data(runs: Mapping[str, Run | Sequence[Run]]) -> xr.Dataset:
+    """Fig. 4(b) with the finest momentum grid, and the largest change from every coarser one."""
+    *coarse, finest = (run.load_arrays()["A"] for run in runs["grids"])
+    A = ("inv_a", "omega")
+    return xr.Dataset(
+        {
+            "sct": (A, finest.astype(np.float32)),
+            "sct_change": ("radial_coarse", [np.abs(other - finest).max() for other in coarse]),
+            "nsct": (A, runs["bare"].load_arrays()["A"].astype(np.float32)),
+        },
+        {"inv_a": INV_A, "omega": OMEGA, "radial": [run.config.n_k for run in runs["grids"]]},
     )
 
 
-def _rms(x, y, published) -> float:
-    return float(np.sqrt(np.mean((np.interp(published[:, 0], x, y) - published[:, 1]) ** 2)))
+def published() -> dict[str, np.ndarray]:
+    return read_data(HERE / "published_1604_06469.nc", as_dict=True)
 
 
-def _peaks(x, y, floor: float) -> list[tuple[float, float]]:
-    """Local maxima above `floor * max(y)`, refined with a parabola through three samples."""
-    order = np.argsort(x)
-    x, y = x[order], y[order]
-    found = []
-    for i in find_peaks(y, height=floor * y.max())[0]:
-        left, mid, right = y[i - 1 : i + 2]
-        offset = 0.5 * (left - right) / (left - 2.0 * mid + right)
-        found.append((float(x[i] + offset * (x[i + 1] - x[i])), float(mid - 0.25 * (left - right) * offset)))
-    return found
+def compare_lines() -> pd.DataFrame:
+    """Fig. 1: largest distance between the published lines and the formulas, for energies between -19 and 19."""
+    model, rows = quench_model(A_BB), []
+    for name in ("polaron0", "polaron1", "dimer0", "bound0", "bound1", "bound2"):
+        curve = published()[f"fig1_{name}"]
+        x, energy = curve[np.abs(curve[:, 1]) < 19.0].T
+        polaron, phonon, dimer = lines(model, x)
+        ours = {"p": polaron, "d": dimer, "b": polaron + (int(name[-1]) + 1) * phonon}[name[0]]
+        rows.append((f"fig1_{name}", np.isfinite(ours).sum(), np.nanmax(np.abs(ours - energy)).round(4)))
+    return pd.DataFrame(rows, columns=["published_line", "points", "max_abs_difference"])
 
 
-def _write(name: str, header: list[str], rows: list[list]) -> None:
-    write_rows(HERE / name, rows, header)
+def compare_shifts(run: Run) -> pd.DataFrame:
+    """Root-mean-square distances from the published curves of Figs. 2 and 3 for every shift of 1/a.
+
+    Those of the spectra are in units of the published maximum.
+    """
+    curves, paper, table = run.load_arrays(), published(), {"shift": SHIFTS}
+
+    def distances(x, ours, name):
+        curve = paper[name]
+        return np.sqrt([np.mean((np.interp(curve[:, 0], x, y) - curve[:, 1]) ** 2) for y in ours])
+
+    for p, panel in enumerate("abcd"):
+        name = f"fig2{panel}"
+        table[f"{name}_rms_over_max"] = distances(OMEGA_CUT, curves["cuts"][:, p], name) / paper[name][:, 1].max()
+    for method in ("coherent", "single"):
+        for p, panel in enumerate("abc"):
+            table[f"fig3{panel}_{method}_rms"] = distances(TIMES, curves[method][:, p], f"fig3{panel}_{method}")
+    return pd.DataFrame(table).round(4)
 
 
-def _save(fig, stem: str) -> None:
-    plotting.savefig(fig, HERE / f"{stem}.pdf", webp=ASSETS / f"{stem}.webp", dpi=200, close=True)
+def stated_and_shifted(run: Run, figure: str) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Distances of `compare_shifts`, and the rows without a shift and with the one that fits a figure best."""
+    table = compare_shifts(run)
+    return table, {"stated": 0, "shifted": int(table.filter(like=figure).sum(axis=1).idxmin())}
 
 
-def _map(ax, data, inv_a, omega, lines, *, bound: bool, published=None):
-    polaron, shift, dimer = lines
-    ax.imshow(
-        data.T,
-        origin="lower",
-        aspect="auto",
-        extent=[inv_a[0], inv_a[-1], omega[0], omega[-1]],
-        cmap=mpl.colors.LinearSegmentedColormap.from_list(
-            "absorption", ["#ffffff", "#fff3cc", "#fbd063", "#ef8a2e", "#b52b1e", "#4b134f", "#14082b"]
-        ),
-        norm=mpl.colors.PowerNorm(0.65, vmin=0.0, vmax=0.6),
-        interpolation="bilinear",
-    )
-    pole = np.argmax(polaron)  # first coupling above 1/a_0, where the repulsive branch starts
-    branch = np.where(np.arange(len(inv_a)) == pole, np.nan, polaron)
-    ax.plot(inv_a, branch, color="#1b8a2f", lw=1.4, label=r"$E_{\mathrm{pol}}$, Eq. (4)")
-    ax.plot(inv_a, dimer, color="#7a7a7a", ls="-.", lw=1.0, label="Dimer at the cutoff")
-    if bound:
-        for count in (1, 2, 3):
-            ax.plot(inv_a[pole + 1 :], (polaron + count * shift)[pole + 1 :], color="#d32f2f", ls="--", lw=1.0, label="Bound states, Eq. (7)" if count == 1 else None)
-    for index, line in enumerate(published or []):
-        ax.plot(*line.T, color="k", ls=":", lw=0.9, label="Published lines" if index == 0 else None)
-    ax.set(xlim=(-4.0, 6.0), ylim=(-20.0, 20.0), xlabel=r"$1/(a_{\mathrm{IB}}\,n^{1/3})$")
+def peaks(omega: np.ndarray, A: np.ndarray, lowest: float) -> list[tuple[float, float]]:
+    """Positions and heights of the maxima above `lowest` times the highest, from parabolas through three points."""
+    order = np.argsort(omega)
+    omega, A = omega[order], A[order]
+    i = find_peaks(A, height=lowest * A.max())[0]
+    left, mid, right = A[i - 1], A[i], A[i + 1]
+    offset = 0.5 * (left - right) / (left - 2.0 * mid + right)
+    return list(zip(omega[i] + offset * (omega[i + 1] - omega[i]), mid - 0.25 * (left - right) * offset))
 
 
-def plot() -> None:
-    data = read_arrays(DATA, as_dict=True)
-    published = read_arrays(HERE / "published_1604_06469.nc", as_dict=True)
-    inv_a, omega_map, omega_cut, times, shifts = (data[k] for k in ("inv_a", "omega_map", "omega_cut", "times", "shifts"))
-    polaron, shift, dimer = data["lines_bec"]
-
-    # Lines of Fig. 1 against the published vector paths, inside the frame.
-    rows = []
-    for name, ours in (("polaron", polaron), ("dimer", dimer), *((f"bound{m}", polaron + (m + 1) * shift) for m in range(3))):
-        for key in sorted(k for k in published if k.startswith(f"fig1_{name}")):
-            line = published[key][np.abs(published[key][:, 1]) < 19.0]
-            inside = np.isfinite(np.interp(line[:, 0], inv_a, ours)) & (np.abs(line[:, 0] - data["a0_inv"]) > 0.05)
-            rows.append([key, int(inside.sum()), f"{np.abs(np.interp(line[inside, 0], inv_a, ours) - line[inside, 1]).max():.4f}"])
-    rows.append(["a0_inv", "", f"{float(data['a0_inv']):.5f}"])
-    _write("fig1_1604_lines.csv", ["published_line", "points", "max_abs_difference"], rows)
-
-    with plotting.style():
-        fig, ax = plt.subplots(figsize=(6.8, 4.6), layout="constrained")
-        _map(ax, data["map_bec"], inv_a, omega_map, data["lines_bec"], bound=True, published=[published[k] for k in published if k.startswith("fig1_")])
-        ax.set_ylabel(r"$\omega\,n^{-2/3}$")
-        ax.legend(loc="lower left", fontsize=8, framealpha=0.85)
-        _save(fig, "repro_1604_fig1_spectrum_map")
-
-        # Fig. 2: stated couplings, with the published curves on top.
-        cut_rms = np.array([[_rms(omega_cut, data["cuts"][s, p], published[f"fig2{c}"]) / published[f"fig2{c}"][:, 1].max() for p, c in enumerate("abcd")] for s in range(len(shifts))])
-        best = int(np.argmin(cut_rms.sum(axis=1)))
-        fig, axes = plt.subplots(4, 1, figsize=(6.2, 6.8), sharex=True, layout="constrained")
-        rows = []
-        for p, (ax, c, x, top) in enumerate(zip(axes, "abcd", CUTS, (0.8, 0.1, 0.2, 0.8), strict=True)):
-            ours, paper = data["cuts"][0, p], published[f"fig2{c}"]
-            ax.fill_between(omega_cut, 0.0, ours, color="#f2dc79", alpha=0.7)
-            ax.plot(omega_cut, ours, color="#7a3e00", lw=1.2, label="gaussianx")
-            ax.plot(*paper.T, color="k", ls=":", lw=1.0, label="Published")
-            ax.set(xlim=(-30.0, 20.0), ylim=(0.0, top), ylabel=r"$A(\omega)$")
-            ax.text(0.02, 0.8, f"({c})", transform=ax.transAxes, fontweight="bold")
-            ax.text(0.98, 0.8, rf"$1/(a_{{\mathrm{{IB}}}}n^{{1/3}}) = {x:g}$", transform=ax.transAxes, ha="right")
-            for s, label in ((0, "stated"), (best, "shifted")):
-                for (w, h), (wp, hp) in zip(_peaks(omega_cut, data["cuts"][s, p], 0.12), _peaks(*paper.T, 0.12)):
-                    rows.append([c, x, label, shifts[s], f"{w:.3f}", f"{wp:.3f}", f"{h:.4f}", f"{hp:.4f}", f"{cut_rms[s, p]:.4f}"])
-        axes[0].legend(loc="center left", fontsize=8)
-        axes[-1].set_xlabel(r"$\omega\,n^{-2/3}$")
-        _save(fig, "repro_1604_fig2_spectral_cuts")
-        _write("fig2_1604_cuts_summary.csv", ["panel", "inv_a_ib", "setting", "shift", "peak_omega", "published_peak_omega", "peak_A", "published_peak_A", "rms_over_published_max"], rows)
-
-        # Fig. 3: phonon numbers.
-        number_rms = np.array([[[_rms(times, data[kind][s, p], published[f"fig3{c}_{name}"]) for p, c in enumerate("abc")] for kind, name in (("coherent", "coherent"), ("single", "single"))] for s in range(len(shifts))])
-        best3 = int(np.argmin(number_rms.sum(axis=(1, 2))))
-        fig, axes = plt.subplots(3, 1, figsize=(6.5, 5.4), sharex=True, layout="constrained")
-        rows = []
-        for p, (ax, c, x) in enumerate(zip(axes, "abc", QUENCHES, strict=True)):
-            ax.plot(times, data["coherent"][0, p], color="#d4a017", lw=1.7, label="Coherent state, Eq. (3)")
-            ax.plot(times, data["single"][0, p], color="#d32f2f", ls="--", lw=1.4, label="Single excitation, Eq. (8)")
-            for name in ("coherent", "single"):
-                ax.plot(*published[f"fig3{c}_{name}"].T, color="k", ls=":", lw=0.9, label="Published" if name == "single" else None)
-            ax.set(xlim=(0.0, 5.0), ylim=(0.0, None))
-            ax.text(0.02, 0.8, f"({c})", transform=ax.transAxes, fontweight="bold")
-            ax.text(0.98, 0.8, rf"$1/(a_{{\mathrm{{IB}}}}n^{{1/3}}) = {x:g}$", transform=ax.transAxes, ha="right", bbox={"fc": "white", "ec": "none", "alpha": 0.8})
-            for s, label in ((0, "stated"), (best3, "shifted")):
-                rows.append([c, x, label, shifts[s], f"{data['coherent'][s, p, -1]:.4f}", f"{published[f'fig3{c}_coherent'][-1, 1]:.4f}", f"{number_rms[s, 0, p]:.4f}", f"{data['single'][s, p, -1]:.4f}", f"{published[f'fig3{c}_single'][-1, 1]:.4f}", f"{number_rms[s, 1, p]:.4f}"])
-        axes[0].legend(loc="center right", fontsize=8)
-        axes[1].set_ylabel(r"Phonon number $N_{\mathrm{ph}}$")
-        axes[-1].set_xlabel(r"$t\,n^{2/3}$")
-        _save(fig, "repro_1604_fig3_phonon_number")
-        _write("fig3_1604_phonon_number.csv", ["panel", "inv_a_ib", "setting", "shift", "coherent_t5", "published_coherent_t5", "coherent_rms", "single_t5", "published_single_t5", "single_rms"], rows)
-        _write("shift_1604_scan.csv", ["shift", *(f"fig2{c}_rms_over_max" for c in "abcd"), *(f"fig3{c}_{k}_rms" for k in ("coherent", "single") for c in "abc")], [[s, *(f"{v:.4f}" for v in cut_rms[i]), *(f"{v:.4f}" for v in number_rms[i].ravel())] for i, s in enumerate(shifts)])
-
-        # Fig. 4 (supplement): three approximations at a_BB = 0.
-        tmatrix = read_arrays(TMATRIX, as_dict=True)
-        maps = {"single": data["map_ideal_single"], "bare_tmatrix": tmatrix["nsct"], "sct_first_iteration": tmatrix["sct"], "coherent": data["map_ideal"]}
-        fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.8), sharey=True, layout="constrained")
-        for ax, title, key in zip(axes, ("(a) Single excitation", "(b) Self-consistent T-matrix, first iteration", "(c) Coherent state"), ("single", "sct_first_iteration", "coherent"), strict=True):
-            _map(ax, maps[key], inv_a, omega_map, data["lines_ideal"], bound=key == "coherent")
-            ax.set_title(title, fontsize=10)
-        axes[0].set_ylabel(r"$\omega\,n^{-2/3}$")
-        _save(fig, "repro_1604_fig4_method_comparison")
-        _write("fig4_1604_tmatrix.csv", ["quantity", "inv_a_ib", *maps], _fig4_features(inv_a, np.asarray(omega_map), maps))
-        _write("fig4_1604_tmatrix_convergence.csv", ["radial_nodes", "max_abs_change_to_finest"], [[n, f"{c:.2e}"] for n, c in zip(tmatrix["radial"], tmatrix["sct_change"])])
+def compare_cuts(run: Run) -> pd.DataFrame:
+    """Peaks of Fig. 2 next to the published ones."""
+    (table, chosen), cuts, paper, rows = stated_and_shifted(run, "fig2"), run.load_arrays()["cuts"], published(), []
+    for p, (panel, x) in enumerate(zip("abcd", CUTS)):
+        for setting, s in chosen.items():
+            distance = table[f"fig2{panel}_rms_over_max"][s]
+            pairs = zip(peaks(OMEGA_CUT, cuts[s, p], 0.12), peaks(*paper[f"fig2{panel}"].T, 0.12))
+            for (omega, A), (paper_omega, paper_A) in pairs:
+                peak = round(omega, 3), round(paper_omega, 3), round(A, 4), round(paper_A, 4)
+                rows.append((panel, x, setting, SHIFTS[s], *peak, distance))
+    names = ["peak_omega", "published_peak_omega", "peak_A", "published_peak_A", "rms_over_published_max"]
+    return pd.DataFrame(rows, columns=["panel", "inv_a_ib", "setting", "shift", *names])
 
 
-def _attractive(omega, column) -> float:
-    """Position of the highest peak below zero frequency."""
-    below = [(h, w) for w, h in _peaks(omega, column, 0.05) if w < 0.0]
-    return max(below)[1] if below else np.nan
+def compare_phonon_numbers(run: Run) -> pd.DataFrame:
+    """Phonon numbers of Fig. 3 at the last time next to the published ones."""
+    (table, chosen), curves, paper, rows = stated_and_shifted(run, "fig3"), run.load_arrays(), published(), []
+    for p, (panel, x) in enumerate(zip("abc", QUENCHES)):
+        for setting, s in chosen.items():
+            row = {"panel": panel, "inv_a_ib": x, "setting": setting, "shift": SHIFTS[s]}
+            for method in ("coherent", "single"):
+                row[f"{method}_t5"] = curves[method][s, p, -1]
+                row[f"published_{method}_t5"] = paper[f"fig3{panel}_{method}"][-1, 1]
+                row[f"{method}_rms"] = table[f"fig3{panel}_{method}_rms"][s]
+            rows.append(row)
+    return pd.DataFrame(rows).round(4)
 
 
-def _fig4_features(inv_a, omega, maps) -> list[list]:
-    """Attractive branch, weight in the gap above it, where it leaves the frame and the repulsive peak height."""
-    rows = []
+def compare_methods(runs: Mapping[str, Run]) -> pd.DataFrame:
+    """Fig. 4: attractive branch, weight between it and zero frequency, and height of the repulsive peak."""
+    maps, rows = {name: run.load_arrays()["A"] for name, run in runs.items()}, []
+
+    def branch(A):
+        """Position of the highest peak at negative frequencies."""
+        below = [(height, omega) for omega, height in peaks(OMEGA, A, 0.05) if omega < 0.0]
+        return max(below)[1] if below else math.nan
+
+    def weight_above(A):
+        gap = (OMEGA > branch(A) + 1.5) & (OMEGA < 0.0)
+        return np.trapezoid(np.where(gap, A, 0.0), OMEGA)
+
+    def leaves_frame(A):
+        positions = np.array([branch(spectrum) for spectrum in A])
+        return INV_A[np.argmax((INV_A > 0.0) & ~(positions > -19.5))]
+
     for x in (-2.0, 0.0, 2.0):
-        i = int(np.argmin(np.abs(inv_a - x)))
-        branch = {k: _attractive(omega, m[i]) for k, m in maps.items()}
-        rows.append(["attractive_peak", x, *(f"{b:.3f}" for b in branch.values())])
-        gap = [np.trapezoid(np.where((omega > b + 1.5) & (omega < 0.0), m[i], 0.0), omega) for b, m in zip(branch.values(), maps.values())]
-        rows.append(["weight_between_branch_plus_1.5_and_zero", x, *(f"{g:.4f}" for g in gap)])
-    exits = []
-    for key, m in maps.items():
-        branch = np.array([_attractive(omega, column) for column in m])
-        gone = (inv_a > 0.0) & ~(branch > -19.5)  # below -19.5 or no peak left below zero
-        exits.append("" if key == "coherent" else f"{inv_a[np.argmax(gone)]:.2f}")
-    rows.append(["branch_leaves_frame", "", *exits])
-    i = int(np.argmin(np.abs(inv_a - 5.0)))
-    rows.append(["repulsive_peak_height", 5.0, *(f"{m[i][omega > 0.0].max():.4f}" for m in maps.values())])
-    return rows
+        at_x = {name: A[np.argmin(np.abs(INV_A - x))] for name, A in maps.items()}
+        for quantity, value in (("attractive_peak", branch), ("weight_between_branch_plus_1.5_and_zero", weight_above)):
+            rows.append({"quantity": quantity, "inv_a_ib": x} | {name: value(A) for name, A in at_x.items()})
+    rows.append({"quantity": "branch_leaves_frame"} | {n: leaves_frame(A) for n, A in maps.items() if n != "coherent"})
+    heights = {name: A[np.argmin(np.abs(INV_A - 5.0)), OMEGA > 0.0].max() for name, A in maps.items()}
+    return pd.DataFrame([*rows, {"quantity": "repulsive_peak_height", "inv_a_ib": 5.0} | heights]).round(4)
+
+
+def compare_grids(runs: Sequence[Run]) -> pd.DataFrame:
+    """Largest change of Fig. 4(b) from every momentum grid to the finest one."""
+    *coarse, finest = (run.load_arrays()["A"] for run in runs)
+    change = [float(f"{np.abs(A - finest).max():.2e}") for A in coarse]
+    return pd.DataFrame({"radial_nodes": [run.config.n_k for run in runs[:-1]], "max_abs_change_to_finest": change})
+
+
+def files() -> dict[str, tuple]:
+    """Runs of every data file, and the function that makes the file of them."""
+    single, coherent = SpectralMap(method="single"), SpectralMap(method="coherent")
+    bare = SpectralMap(method="bare_tmatrix", n_k=3840)
+    grids = [SpectralMap(method="sct_first_iteration", n_k=n) for n in (480, 960, 1920, 3840)]
+    condensate = SpectralMap(method="coherent", a_BB=A_BB)
+    maps = {"map_bec": condensate, "map_ideal": coherent, "map_ideal_single": single}
+    methods = {"single": single, "bare_tmatrix": bare, "sct_first_iteration": grids[-1], "coherent": coherent}
+    return {
+        "data_1604_06469.nc": (maps | {"curves": ShiftedCurves()}, quench_data),
+        "data_1604_06469_tmatrix.nc": ({"grids": grids, "bare": bare}, tmatrix_data),
+        "fig1_1604_lines.csv": (None, compare_lines),
+        "shift_1604_scan.csv": (ShiftedCurves(), compare_shifts),
+        "fig2_1604_cuts_summary.csv": (ShiftedCurves(), compare_cuts),
+        "fig3_1604_phonon_number.csv": (ShiftedCurves(), compare_phonon_numbers),
+        "fig4_1604_tmatrix.csv": (methods, compare_methods),
+        "fig4_1604_tmatrix_convergence.csv": (grids, compare_grids),
+    }
+
+
+@plotting.style()
+def plot() -> None:
+    for name, (draw, *sources) in FIGURES.items():
+        figure = draw(*(read_data(HERE / source) for source in sources))
+        for ax in figure.axes:
+            plotting.box_spines(ax)
+        pdf, webp = HERE / f"repro_1604_{name}.pdf", ASSETS / f"repro_1604_{name}.webp"
+        plotting.savefig(figure, pdf, webp=webp, close=True)
+
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), HERE, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--plot-only", action="store_true", help="Draw the figures from the saved data.")
-    parser.add_argument("--stage", choices=("all", "quench", "tmatrix"), default="all", help="Which saved data to recompute.")
-    args = parser.parse_args()
-    if not args.plot_only:
-        with jax.enable_x64():
-            if args.stage in ("all", "quench"):
-                compute()
-            if args.stage in ("all", "tmatrix"):
-                compute_tmatrix()
-    plot()
+    run_cli(SweepOptions, main)
