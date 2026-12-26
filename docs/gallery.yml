@@ -1050,10 +1050,10 @@ Questions:
     setup: Ten sites · half filled
     source: lcgs_fermion/tv_ground_state.csv
     plot:
-      columns: [task.M, err_per_site]
+      columns: [M, err_per_site]
       where:
-        task.L: 10
-        task.V: 2.5
+        L: 10
+        V: 2.5
       xlabel: Number of Slater determinants
       ylabel: Energy error per site / hopping
       xticks: [1, 2, 4, 8]
@@ -1076,13 +1076,13 @@ Questions:
     setup: Eight sites · four particles
     source: lcgs_fermion/tv_thermal.csv
     plot:
-      columns: [task.T, S_vn]
+      columns: [T, S_vn]
       where:
-        task.M: 2
-        task.objective: vn
+        M: 2
+        objective: vn
       compare:
-        task.M: 8
-        task.objective: vn
+        M: 8
+        objective: vn
       scale_y: 1.4426950408889634
       xlabel: Temperature / hopping energy
       ylabel: Entropy (bits)
