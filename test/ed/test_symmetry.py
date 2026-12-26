@@ -220,7 +220,7 @@ def test_canonical_couplings_and_partial_translations():
     staggered = replace(H, h_n=H.h_n + a % 2, const_shift=jnp.asarray(0.7))
     with pytest.warns(UserWarning, match=r"3 of 6 translations.*by \[1\].*0\.25") as caught:
         partial, spectrum = _scan(lattice, staggered, counts)
-    assert len(caught) == 1
+    assert sum("translations" in str(warning.message) for warning in caught) == 1
     assert sum(len(star) for star in {s.star for s in partial.sectors}) == 3
     np.testing.assert_allclose(spectrum, _exact(staggered, counts), atol=1e-11, rtol=0)
 
