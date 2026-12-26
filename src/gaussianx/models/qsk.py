@@ -1,19 +1,11 @@
-r"""Quantum Sherrington–Kirkpatrick (QSK) Chart B variational states (`2204.02923`).
+r"""Generalized coherent states for the quantum Sherrington–Kirkpatrick model (`2204.02923`).
 
-Provides:
-
-- `ChartBState(phi, w, M)`: pole-free pure spin-$1/2$ generalized coherent state with
-  $O(N^3)/O(N^2)$ natural gradient (`imaginary_time_rhs`) and metric-weighted projected
-  Lagrangian TDVP (`real_time_rhs`), using full automatic `jax.value_and_grad` over
-  `_q_products` `custom_vjp`.
-- `ThermalChartBState(u, lam, w, M)`: complete Fixed-Ancilla Thermal Chart B with
-  $O(N^3)/O(N^2)$ $2N\times 2N$ Schur free-energy descent and exact Cartan–Gibbs entropy.
-- `sample_qsk_couplings`, `spin_glass_susceptibility`, `product_spin_moments`: reusable
-  QSK disorder sampling and observable helpers matching `2204.02923`.
-- `optimize_thermal_product_spin`: Weiss mean field at finite temperature.
-- `optimize_product_spin`, `optimize_chart_b`, `optimize_thermal_chart_b`: `jit`/`vmap`-compatible
-  Riemannian / Schur natural-gradient ground-state and finite-temperature solvers with
-  monotone energy/free-energy step acceptance.
+`ChartBState` is a product state of spins dressed by phases on every pair, in a chart without
+poles, and `ThermalChartBState` its extension to finite temperature with a fixed ancilla. A
+natural-gradient step takes $O(N^3)$ time and $O(N^2)$ memory. The solvers minimize the energy or
+the free energy of these states and of plain product states, and work under `jax.jit` and
+`jax.vmap`. The other functions draw the random couplings and evaluate the spin-glass
+susceptibility.
 """
 
 from copy import replace
@@ -22,6 +14,7 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.flatten_util import ravel_pytree
 from jax.scipy.special import entr
 
 from .. import dynamics, minimizers, solvers
@@ -29,7 +22,7 @@ from ..geometry import spin_cartan
 from ..geometry.manifolds import retract_bloch, retract_su2
 from ..group import su2
 from ..results import SolveResult
-from ..vqs import EnergyState
+from ..vqs import EnergyState, PureState
 
 
 def _pair_matrix(M: Array) -> Array:
@@ -45,17 +38,24 @@ def _rotate_cartan_moments(c: Array, s_plus: Array, M: Array, w: Array) -> tuple
     return m_lab, C_lab
 
 
-def _spin_energy(state, H) -> Array:
-    m_lab, C_lab = state.moments()
-    scale = 1.0 if H.pauli else 0.5
-    E1 = -scale * jnp.sum(H.h * m_lab)
-    E2 = -0.5 * (scale * scale) * jnp.einsum("ijab,ijab->", H.J, C_lab)
-    return (E1 + E2).real
+class _SpinState(EnergyState):
+    """Energy of a spin state from its one- and two-body moments."""
+
+    __slots__ = ()
+    sector = "spin"
+    needs_retraction = True
+
+    def _spin_energy(self, H) -> Array:
+        m_lab, C_lab = self.moments()
+        scale = 1.0 if H.pauli else 0.5
+        E1 = -scale * jnp.sum(H.h * m_lab)
+        E2 = -0.5 * (scale * scale) * jnp.einsum("ijab,ijab->", H.J, C_lab)
+        return (E1 + E2).real
 
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ChartBState(EnergyState):
+class ChartBState(_SpinState, PureState):
     r"""Pole-free Chart B pure spin-$1/2$ Cartan state $|\Psi\rangle = U(w)\, V(M)\, \bigotimes_n |\phi_n\rangle$.
 
     Parameters
@@ -74,11 +74,18 @@ class ChartBState(EnergyState):
     M: Array
     eps_v: float = field(default=0.0, metadata={"static": True})
     lam_local: float = field(default=0.0, metadata={"static": True})
-    sector = "spin"
-    needs_retraction = True
 
-    def is_pure(self):
-        return jnp.asarray(True)
+    @classmethod
+    def from_product(cls, phi: Array, M: Array) -> "ChartBState":
+        r"""Product state of the lab-frame spinors `phi`, dressed by pair phases along $(\hat z - \hat y)/\sqrt 2$.
+
+        For spins in the $xz$ plane the energy of an Ising model in a transverse field is
+        stationary at $M = 0$ in phases along $z$, so a minimization that starts there stays on
+        product states. The turned axis avoids this saddle. With spins along $x$, $M = J / g$ is
+        first-order perturbation theory in the couplings $J$ at the transverse field $g$.
+        """
+        w = jnp.broadcast_to(spin_cartan.exp_su2(jnp.array([0.25 * jnp.pi, 0.0, 0.0])), (*phi.shape, 2))
+        return cls(jnp.einsum("nji,nj->ni", w.conj(), phi), w, M)
 
     def entropy(self):
         return jnp.zeros((), dtype=self.M.dtype)
@@ -89,9 +96,6 @@ class ChartBState(EnergyState):
         c = (alpha.real**2 + alpha.imag**2) - (beta.real**2 + beta.imag**2)
         s_plus = alpha.conj() * beta
         return _rotate_cartan_moments(c, s_plus, self.M, self.w)
-
-    def _spin_energy(self, H) -> Array:
-        return _spin_energy(self, H)
 
     def energy_and_chart_b_grad(self, H) -> tuple[Array, Array, Array, Array]:
         r"""Automatic `jax.value_and_grad` in Chart B intrinsic tangent coordinates $(\mathrm{d}u, \mathrm{d}\omega, \mathrm{d}M)$.
@@ -132,16 +136,10 @@ class ChartBState(EnergyState):
 
     def imaginary_time_rhs(self, H, T=None) -> "ChartBState":
         _, g_u, g_omega, g_M = self.energy_and_chart_b_grad(H)
-        du, domega, dM = spin_cartan.solve_metric_schur(
-            self.phi,
-            self.M,
-            -g_u,
-            -g_omega,
-            -g_M,
-            eps_v=self.eps_v,
-            lam_local=self.lam_local,
+        velocity = spin_cartan.solve_metric_schur(
+            self.phi, self.M, -g_u, -g_omega, -g_M, eps_v=self.eps_v, lam_local=self.lam_local
         )
-        return self._chart_b_tangent_to_state(du, domega, dM)
+        return self._chart_b_tangent_to_state(*velocity)
 
     def real_time_rhs(self, H) -> "ChartBState":
         _, g_u, g_omega, g_M = self.energy_and_chart_b_grad(H)
@@ -169,7 +167,7 @@ class ChartBState(EnergyState):
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ThermalChartBState(EnergyState):
+class ThermalChartBState(_SpinState):
     r"""Complete Fixed-Ancilla Thermal Chart B state $\rho = U(w)\, V(M)\, U(u)\, \rho_0(\boldsymbol{\lambda})\, U^\dagger$."""
 
     u: Array  # (N, 2, 2) inner SU(2)
@@ -178,8 +176,16 @@ class ThermalChartBState(EnergyState):
     M: Array  # (N, N) real symmetric zero-diagonal pair phases
     eps_v: float = field(default=0.0, metadata={"static": True})
     lam_local: float = field(default=0.0, metadata={"static": True})
-    sector = "spin"
-    needs_retraction = True
+
+    @classmethod
+    def from_product(cls, r: Array, M: Array) -> "ThermalChartBState":
+        """Mixed product state of the lab-frame Bloch vectors `r` `(N, 3)`, dressed as in `ChartBState.from_product`."""
+        length = jnp.linalg.norm(r, axis=-1, keepdims=True)
+        direction = jnp.where(length > 0, r / jnp.where(length > 0, length, 1.0), jnp.array([0.0, 0.0, 1.0]))
+        pure = ChartBState.from_product(bloch_to_spinors(direction), M)
+        u = jnp.stack([pure.phi, spin_cartan.orthogonal_spinors(pure.phi)], axis=-1)
+        lam = 2.0 * jnp.arctanh(jnp.minimum(length[:, 0], 1.0))
+        return cls(u, jnp.minimum(lam, 30.0), pure.w, M)
 
     def is_pure(self):
         return jnp.asarray(False)
@@ -197,9 +203,6 @@ class ThermalChartBState(EnergyState):
         c = r_vec[:, 2]
         s_plus = 0.5 * (r_vec[:, 0] + 1j * r_vec[:, 1])
         return _rotate_cartan_moments(c, s_plus, self.M, self.w)
-
-    def _spin_energy(self, H) -> Array:
-        return _spin_energy(self, H)
 
     def free_energy_and_grad(self, H, T: float | Array = 0.0):
         """Automatic `jax.value_and_grad` of $F = E - T S$ in Thermal Chart B tangent coordinates."""
@@ -224,33 +227,18 @@ class ThermalChartBState(EnergyState):
         )(z_lam, z_Xt, z_Y, z_M)
         return F_val, g_lam, g_Xt, g_Y, 2.0 * _pair_matrix(g_M_raw)
 
-    def _thermal_tangent_to_state(
-        self, dlam: Array, dXt: Array, dXs: Array, dY: Array, dM: Array
-    ) -> "ThermalChartBState":
-        omega_u = jnp.concatenate([dXt, dXs[:, None]], axis=-1)
+    def imaginary_time_rhs(self, H, T=None) -> "ThermalChartBState":
+        _, *grads = self.free_energy_and_grad(H, 0.0 if T is None else T)
+        dlam, dXt, dXs, dY, dM = spin_cartan.solve_thermal_metric_schur(
+            self.u, self.lam, self.M, *grads, eps_v=self.eps_v, lam_local=self.lam_local
+        )
         return replace(
             self,
-            u=su2.su2_tangent(self.u, omega_u),
+            u=su2.su2_tangent(self.u, jnp.concatenate([dXt, dXs[:, None]], axis=-1)),
             lam=dlam,
             w=su2.su2_tangent(self.w, dY),
             M=dM,
         )
-
-    def imaginary_time_rhs(self, H, T=None) -> "ThermalChartBState":
-        T_val = 0.0 if T is None else T
-        _, g_lam, g_Xt, g_Y, g_M = self.free_energy_and_grad(H, T_val)
-        dlam, dXt, dXs, dY, dM = spin_cartan.solve_thermal_metric_schur(
-            self.u,
-            self.lam,
-            self.M,
-            g_lam,
-            g_Xt,
-            g_Y,
-            g_M,
-            eps_v=self.eps_v,
-            lam_local=self.lam_local,
-        )
-        return self._thermal_tangent_to_state(dlam, dXt, dXs, dY, dM)
 
     def retract(self) -> "ThermalChartBState":
         return replace(
@@ -293,23 +281,15 @@ def sample_qsk_couplings(
     return J_mat, h_z
 
 
-def spin_glass_susceptibility(C_lab: Array, *, include_diagonal: bool = True) -> Array:
+def spin_glass_susceptibility(C_lab: Array) -> Array:
     r"""Spin-glass susceptibility $\chi_{\mathrm{sg}} = \frac{1}{N} \sum_{n,m} \langle\sigma_n^z \sigma_m^z\rangle^2$ (`2204.02923` Eq. 5).
 
-    Accepts either lab-frame 2-body Pauli correlator `C_lab` of shape `(..., N, N, 3, 3)`
-    (extracting the $zz$ component `[..., :, :, 2, 2]`) or a $zz$ matrix of shape `(..., N, N)`.
-    When `include_diagonal=True` (default), includes $n = m$ where $\langle(\sigma_n^z)^2\rangle = 1$,
-    so $\chi_{\mathrm{sg}}(g=0) = N$ and $\chi_{\mathrm{sg}}(g\to\infty) = 1$.
+    `C_lab` holds the correlations of all Pauli matrices, of shape `(..., N, N, 3, 3)`, or only the
+    $zz$ matrix `(..., N, N)`. The terms with $n = m$ equal one, so $\chi_{\mathrm{sg}}$ is $N$
+    without a transverse field and tends to 1 in a strong one.
     """
-    if C_lab.ndim >= 4 and C_lab.shape[-2:] == (3, 3):
-        C_zz = C_lab[..., :, :, 2, 2]
-    else:
-        C_zz = C_lab
-    N = C_zz.shape[-1]
-    if not include_diagonal:
-        eye = jnp.eye(N, dtype=bool)
-        C_zz = jnp.where(eye, 0.0, C_zz)
-    return jnp.sum(C_zz * C_zz, axis=(-2, -1)) / N
+    C_zz = C_lab[..., 2, 2] if C_lab.ndim >= 4 and C_lab.shape[-2:] == (3, 3) else C_lab
+    return jnp.sum(C_zz * C_zz, axis=(-2, -1)) / C_zz.shape[-1]
 
 
 def spinors_to_bloch(phi: Array) -> Array:
@@ -371,7 +351,6 @@ def optimize_product_spin(
     h_eff = scale * H.h
     J_eff = (scale * scale) * H.J
     rdtype = h_eff.dtype
-    zero_r = jnp.asarray(0.0, dtype=rdtype)
 
     m0 = spinors_to_bloch(phi0).astype(rdtype)
     m0 = m0 / jnp.linalg.norm(m0, axis=-1, keepdims=True)
@@ -380,21 +359,17 @@ def optimize_product_spin(
         jm = jnp.einsum("ijab,jb->ia", J_eff, m)
         b = h_eff + jm
         E = -0.5 * jnp.sum((h_eff + b) * m)
-        g_tan = b - jnp.sum(b * m, axis=-1, keepdims=True) * m
-        return E, g_tan
+        return E, jnp.sum(b * m, axis=-1, keepdims=True) * m - b
 
-    def grad_norm_of(g_tan):
-        return jnp.max(jnp.linalg.norm(g_tan, axis=-1))
-
-    def step_dir(_m, g_tan):
-        return g_tan, grad_norm_of(g_tan), zero_r
+    def largest(grad):
+        return jnp.max(jnp.linalg.norm(grad, axis=-1))
 
     sol = minimizers.riemannian_armijo(
         obj_and_grad,
-        step_dir,
+        lambda _, grad: (-grad, largest(grad)),
         retract_bloch,
         m0,
-        grad_norm_fn=grad_norm_of,
+        grad_norm_fn=largest,
         tol=tol,
         max_steps=max_steps,
         dt=lr,
@@ -402,7 +377,6 @@ def optimize_product_spin(
         dt_min=1e-13,
         dt_grow=1.2,
         dt_shrink=0.5,
-        c1=0.0,
         max_backtracks=0,
         adaptive=True,
     )
@@ -455,39 +429,38 @@ def optimize_chart_b(
     lam_local: float = 1e-4,
     adaptive: bool = True,
 ) -> SolveResult:
-    """Compiled Schur natural-gradient solver for pure Chart B (GCS) states.
+    r"""Minimize the energy of a pure Chart B state along its natural gradient.
 
-    Uses `spin_cartan.solve_metric_schur` and `ChartBState.retract_step` inside a
-    JIT/vmap-compatible loop with backtracking / energy-monotone step acceptance.
-    Returns a `SolveResult` with the `ChartBState` in `value` and the energy in `objective`.
+    `eps_v` and `lam_local` regularize the metric as in `spin_cartan.solve_metric_schur`. The solve
+    has converged when no component of the gradient exceeds `tol`. Returns a `SolveResult` with the
+    `ChartBState` in `value` and the energy in `objective`.
     """
-    st0 = replace(state0, eps_v=eps_v, lam_local=lam_local)
 
-    def obj_and_grad(st):
-        E, gu, gw, gM = st.energy_and_chart_b_grad(H)
-        return E, (gu, gw, gM)
+    def energy_and_grads(state):
+        energy, *grads = state.energy_and_chart_b_grad(H)
+        return energy, grads
 
-    def step_dir(st, grads):
-        gu, gw, gM = grads
-        du, dw, dM = spin_cartan.solve_metric_schur(
-            st.phi,
-            st.M,
-            -gu,
-            -gw,
-            -gM,
-            eps_v=eps_v,
-            lam_local=lam_local,
+    def direction(state, grads):
+        g_u, g_omega, g_M = grads
+        velocity = spin_cartan.solve_metric_schur(
+            state.phi, state.M, -g_u, -g_omega, -g_M, eps_v=eps_v, lam_local=lam_local
         )
-        tangent = st._chart_b_tangent_to_state(du, dw, dM)
-        max_dir = dynamics.max_abs((du, dw, dM))
-        slope = jnp.sum(gu * du) + jnp.sum(gw * dw) + 0.5 * jnp.sum(gM * dM)
-        return tangent, max_dir, slope
+        return velocity, dynamics.max_abs(velocity)
+
+    def slope(velocity, grads):
+        u, omega, M = map(jnp.vdot, velocity, grads)
+        return u + omega + 0.5 * M  # both triangles of M hold every pair
+
+    def move(state, velocity, t):
+        phi, w, M = spin_cartan.retract_chart_b(state.phi, state.w, state.M, *velocity, t)
+        return replace(state, phi=phi, w=w, M=M)
 
     return minimizers.riemannian_armijo(
-        obj_and_grad,
-        step_dir,
-        lambda st, tangent, step: st.retract_step(tangent, step),
-        st0,
+        energy_and_grads,
+        direction,
+        move,
+        state0,
+        slope_fn=slope,
         max_steps=max_steps,
         tol=tol,
         dt=dt,
@@ -495,62 +468,83 @@ def optimize_chart_b(
     )
 
 
-@jax.jit(static_argnames=("adaptive", "eps_v", "lam_local"))
+@jax.jit(static_argnames=("eps_v", "lam_local"))
 def optimize_thermal_chart_b(
     H,
     state0: ThermalChartBState,
     T: float | Array,
     *,
-    max_steps: int = 200,
-    tol: float = 1e-7,
-    dt: float = 0.25,
+    max_steps: int = 2000,
+    tol: float = 1e-6,
     eps_v: float = 1e-4,
     lam_local: float = 1e-4,
-    adaptive: bool = True,
 ) -> SolveResult:
-    """Compiled Schur natural-gradient free-energy solver for Fixed-Ancilla Thermal Chart B.
+    r"""Minimize the free energy $F = E - T S$ of a thermal Chart B state.
 
-    Minimizes $F(T) = E - T S$ via `spin_cartan.solve_thermal_metric_schur` and
-    `ThermalChartBState.retract_step` with backtracking / free-energy-monotone acceptance.
-    Returns a `SolveResult` with the `ThermalChartBState` in `value` and $F$ in `objective`.
+    The steps follow `minimizers.metric_bfgs_direction` with the metric of the purified state, which
+    `eps_v` and `lam_local` regularize. In this metric a spin without polarization is as hard to turn
+    as any other, although the turn does not change its density matrix, so the natural gradient alone
+    stalls where a $\lambda_n$ vanishes. The variables of the inner spins are therefore the vectors
+    $\lambda_n \hat n$, which are regular there, and a further term of the inverse metric lowers the
+    weight of a turn, for a single spin from $1/2$ to $r_n^2 / 2$ with $r_n = \tanh(\lambda_n / 2)$, as
+    for density matrices.
+
+    The solve has converged when no derivative with respect to these vectors, the outer rotations and
+    the entries of $M$ exceeds `tol`. Returns a `SolveResult` with the `ThermalChartBState` in `value`
+    and $F$ in `objective`.
     """
-    st0 = replace(state0, eps_v=eps_v, lam_local=lam_local)
-    T_arr = jnp.asarray(T, dtype=st0.M.dtype)
+    angles = jnp.zeros((*state0.lam.shape, 2), state0.lam.dtype)
+    zero, unravel = ravel_pytree((angles, jnp.zeros_like(state0.lam), angles, jnp.zeros_like(state0.M)))
 
-    def obj_and_grad(st):
-        F, gl, gx, gy, gM = st.free_energy_and_grad(H, T_arr)
-        return F, (gl, gx, gy, gM)
+    def free_energy_and_grad(iterate):
+        state = iterate[0]
+        F, g_lam, g_Xt, g_Y, g_M = state.free_energy_and_grad(H, T)
+        return F, ravel_pytree((g_Xt / state.lam[:, None], g_lam, g_Y, 0.5 * g_M))[0]
 
-    def step_dir(st, grads):
-        gl, gx, gy, gM = grads
-        dlam, dXt, dXs, dY, dM = spin_cartan.solve_thermal_metric_schur(
-            st.u,
-            st.lam,
-            st.M,
-            gl,
-            gx,
-            gy,
-            gM,
-            eps_v=eps_v,
-            lam_local=lam_local,
+    def direction(iterate, grad):
+        state, step, last_grad = iterate
+        lam = state.lam[:, None]
+
+        def inverse_metric(covector):
+            g_turn, g_lam, g_Y, g_M = unravel(covector)
+            dlam, dXt, _, dY, dM = spin_cartan.solve_thermal_metric_schur(
+                state.u, state.lam, state.M, -g_lam, -lam * g_turn, -g_Y, -2.0 * g_M, eps_v=eps_v, lam_local=lam_local
+            )
+            turn = lam * dXt + 2.0 * (lam / jnp.sinh(0.5 * lam)) ** 2 * g_turn
+            return ravel_pytree((turn, dlam, dY, dM))[0]
+
+        v = minimizers.metric_bfgs_direction(inverse_metric, grad, step, grad - last_grad)
+        turn, _, dY, dM = unravel(v)
+        # The first trial step is limited by the turns of the Bloch vectors, of length tanh(lam / 2), and by the angles.
+        return (v, grad), dynamics.max_abs((jnp.tanh(0.5 * lam) / lam * turn, dY, dM))
+
+    def move(iterate, tangent, t):
+        state, (v, grad) = iterate[0], tangent
+        turn, dlam, dY, dM = unravel(t * v)
+        # The changed vector has the component `along` in the old direction and the length of `turn` across it.
+        along, across = state.lam + dlam, jnp.hypot(turn[:, 0], turn[:, 1])
+        axis = jnp.where(across[:, None] > 0, turn / jnp.where(across > 0, across, 1.0)[:, None], jnp.array([1.0, 0.0]))
+        moved = replace(
+            state,
+            u=state.u @ spin_cartan.exp_su2(jnp.arctan2(across, along)[:, None] * axis),
+            lam=jnp.clip(jnp.hypot(across, along), 1.0e-12, 30.0),
+            w=state.w @ spin_cartan.exp_su2(dY),
+            M=state.M + dM,
         )
-        tangent = st._thermal_tangent_to_state(dlam, dXt, dXs, dY, dM)
-        max_dir = dynamics.max_abs((dlam, dXt, dXs, dY, dM))
-        slope = (
-            jnp.sum(gl * dlam)
-            + jnp.sum(gx * dXt)
-            + jnp.sum(gy * dY)
-            + 0.5 * jnp.sum(gM * dM)
-        )
-        return tangent, max_dir, slope
+        return moved, t * v, grad
 
-    return minimizers.riemannian_armijo(
-        obj_and_grad,
-        step_dir,
-        lambda st, tangent, step: st.retract_step(tangent, step),
-        st0,
+    # A move by zero makes every length positive, also that of a spin without polarization.
+    start = move((state0, zero, zero), (zero, zero), 1.0)
+    sol = minimizers.riemannian_armijo(
+        free_energy_and_grad,
+        direction,
+        move,
+        start,
+        slope_fn=lambda tangent, grad: grad @ tangent[0],
         max_steps=max_steps,
         tol=tol,
-        dt=dt,
-        adaptive=adaptive,
+        dt=1.0,
+        adaptive=False,
+        max_backtracks=20,
     )
+    return replace(sol, value=sol.value[0])

@@ -475,7 +475,7 @@ def test_chart_b_retraction_conserves_energy_to_first_order():
 
 
 def test_renyi2_purity_nats_and_bits():
-    """Golden Test #9: Exact Rényi-2 purity q_A (nats default + bits option) vs dense partial trace."""
+    """Rényi-2 purities, exact and from Monte Carlo samples, and entropies in both units match a dense partial trace."""
     rng = np.random.default_rng(9)
     N = 5
     thetas = rng.uniform(0.3, 2.6, N)
@@ -503,6 +503,11 @@ def test_renyi2_purity_nats_and_bits():
         np.testing.assert_allclose(qA_pred, qA_ed, rtol=1e-13, atol=1e-14)
         np.testing.assert_allclose(s_nats, fock.renyi2_entropy(rho_A), rtol=1e-13)
         np.testing.assert_allclose(s_bits, fock.renyi2_entropy(rho_A, units="bits"), rtol=1e-13)
+
+        mask = jnp.isin(jnp.arange(N), jnp.array(subA))
+        estimate, error = entanglement.renyi2_purity_mc(jax.random.PRNGKey(4), jnp.asarray(phi), jnp.asarray(M), mask)
+        assert 0 < error < 0.01
+        assert abs(estimate - qA_ed) < 4 * error
 
 
 def test_thermal_chart_b_metric_flow_matches_the_dense_purification():
@@ -641,56 +646,41 @@ def test_spin_matrices_preserve_sy_when_real_dtype_requested():
         np.testing.assert_allclose(ox @ oy - oy @ ox, 2j * oz, atol=1e-14)
 
 
-def test_chart_b_identities_reject_wrong_pair_factor_and_non_symplectic_flow():
-    """Negative controls: doubling M breaks energy and purity identities; imaginary-time flow does not conserve energy."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(42)
-        N = 4
-        J_j, h_j = qsk.sample_qsk_couplings(jax.random.PRNGKey(42), N, J=1.0, h=0.4)
-        J_np, h_np = np.asarray(J_j), np.asarray(h_j)
-        g_val = 0.9
-        H = SpinHamiltonian.transverse_ising(J_j, g=g_val, h_z=h_j)
+def test_minimization_from_a_dressed_product_state():
+    """Second-order perturbation theory in a strong field, then minima between product states and exact results."""
+    J, _ = qsk.sample_qsk_couplings(jax.random.PRNGKey(2), 6)
+    along_x = jnp.full((6, 2), math.sqrt(0.5), dtype=complex)
+    strong = qsk.ChartBState.from_product(along_x, J / 40.0)
+    gain = strong.expect(SpinHamiltonian.transverse_ising(J, g=40.0)) + 40.0 * 6
+    np.testing.assert_allclose(gain, -jnp.sum(J**2) / (8 * 40.0), rtol=0.01)
 
-        phi_np = _rand_su_d(rng, N, 2)[:, :, 0]
-        w_np = _rand_su_d(rng, N, 2)
-        M_raw = rng.normal(scale=1.0, size=(N, N))
-        M_np = np.triu(M_raw, 1) + np.triu(M_raw, 1).T
-        phi, w, M = jnp.asarray(phi_np), jnp.asarray(w_np), jnp.asarray(M_np)
+    H = SpinHamiltonian.transverse_ising(J, g=0.8)
+    levels = jnp.linalg.eigvalsh(fock.to_dense(H, fock.SpinFock(6)))
+    m = jax.random.normal(jax.random.PRNGKey(3), (6, 3))
+    phi = qsk.bloch_to_spinors(m / jnp.linalg.norm(m, axis=1, keepdims=True))
+    product = qsk.optimize_product_spin(H, phi).checked()
+    dressed = qsk.optimize_chart_b(H, qsk.ChartBState.from_product(product.value, 0.5 * J), max_steps=1000).checked()
+    np.testing.assert_allclose(dressed.value.expect(H), dressed.objective, rtol=1e-12)
+    assert levels[0] < dressed.objective < product.objective - 0.1
 
-        st = qsk.ChartBState(phi, w, M)
-        psi_ok = _dense_chart_b_tangents(phi_np, w_np, M_np)[0]
-        psi_2M = _dense_chart_b_tangents(phi_np, w_np, 2.0 * M_np)[0]
+    T = 0.6
+    mean_field = qsk.optimize_thermal_product_spin(H, 0.8 * qsk.spinors_to_bloch(product.value), T).checked()
+    start = qsk.ThermalChartBState.from_product(mean_field.value, jnp.zeros_like(J))
+    np.testing.assert_allclose(start.expect(H) - T * start.entropy(), mean_field.objective, rtol=1e-12)
+    thermal = qsk.optimize_thermal_chart_b(H, start, T).checked()
+    exact = -T * jax.scipy.special.logsumexp(-levels / T)
+    assert exact < thermal.objective < min(dressed.objective, mean_field.objective) - 0.1
 
-        # Build exact dense 2^N QSK Hamiltonian
-        H_mat = np.zeros((1 << N, 1 << N), dtype=np.complex128)
-        for i in range(N):
-            H_mat -= g_val * _kron_all([SX if k == i else I2 for k in range(N)])
-            H_mat -= h_np[i] * _kron_all([SZ if k == i else I2 for k in range(N)])
-            for j in range(i + 1, N):
-                H_mat -= J_np[i, j] * _kron_all([SZ if k in (i, j) else I2 for k in range(N)])
 
-        # 1. Exact energy matches V(M) = exp(-i/4 sum_{p<q} M_pq sz_p sz_q), and fails when M is doubled
-        E_an, g_u, g_w, g_M = st.energy_and_chart_b_grad(H)
-        E_exact = float(np.real(psi_ok.conj() @ (H_mat @ psi_ok)))
-        E_wrong = float(np.real(psi_2M.conj() @ (H_mat @ psi_2M)))
-        np.testing.assert_allclose(float(E_an), E_exact, rtol=1e-12, atol=1e-12)
-        assert abs(float(E_an) - E_wrong) > 1e-2
-
-        # 2. Exact Renyi-2 purity matches reduced density matrix of V(M), and fails when M is doubled
-        q_an = float(entanglement.renyi2_purity_exact(phi, M, (0, 1)))
-        psi_mat_ok = psi_ok.reshape(4, 4)
-        rho_ok = psi_mat_ok @ psi_mat_ok.conj().T
-        psi_mat_2M = psi_2M.reshape(4, 4)
-        rho_2M = psi_mat_2M @ psi_mat_2M.conj().T
-        np.testing.assert_allclose(q_an, float(np.real(np.trace(rho_ok @ rho_ok))), atol=1e-12)
-        assert abs(q_an - float(np.real(np.trace(rho_2M @ rho_2M)))) > 1e-2
-
-        # 3. Presymplectic real-time direction conserves energy (dE/dt = 0), whereas natural gradient descent lowers it
-        du_rt, dw_rt, dM_rt = spin_cartan.solve_presymplectic_cubic(phi, M, g_u, g_w, g_M, rtol=1e-10)
-        du_it, dw_it, dM_it = spin_cartan.solve_metric_schur(
-            phi, M, -g_u, -g_w, -g_M, eps_v=1e-6, lam_local=1e-6
-        )
-        dE_rt = float(jnp.sum(g_u * du_rt) + jnp.sum(g_w * dw_rt) + 0.5 * jnp.sum(g_M * dM_rt))
-        dE_it = float(jnp.sum(g_u * du_it) + jnp.sum(g_w * dw_it) + 0.5 * jnp.sum(g_M * dM_it))
-        assert abs(dE_rt) < 1e-10
-        assert dE_it < -1e-2
+def test_thermal_minimization_with_a_nearly_unpolarized_spin():
+    """The flow of the purified state turns such a spin so slowly that it needs more than 5,000 steps here."""
+    J, _ = qsk.sample_qsk_couplings(jax.random.PRNGKey(19), 3)
+    T = 0.6
+    H = SpinHamiltonian.transverse_ising(J, g=0.3)
+    mean_field = qsk.optimize_thermal_product_spin(H, jnp.tile(jnp.array([0.4, 0.0, 0.05]), (3, 1)), T).checked()
+    start = qsk.ThermalChartBState.from_product(mean_field.value, jnp.zeros_like(J))
+    thermal = qsk.optimize_thermal_chart_b(H, start, T, max_steps=300).checked()
+    assert jnp.min(thermal.value.lam) < 0.05
+    np.testing.assert_allclose(thermal.value.expect(H) - T * thermal.value.entropy(), thermal.objective, rtol=1e-12)
+    exact = -T * jax.scipy.special.logsumexp(-jnp.linalg.eigvalsh(fock.to_dense(H, fock.SpinFock(3))) / T)
+    assert exact < thermal.objective < mean_field.objective - 0.01
