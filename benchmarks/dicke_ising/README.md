@@ -6,24 +6,24 @@ Reproduction of the 7 numerical figures (Figs. 2–8; Fig. 1 is a schematic) in:
 
 ## Running the reproduction
 
-`reproduce_2607_17934.py` computes the runs and collects them into the tables `data/*.nc` and `data/summary.json`. `figures.py` draws Figs. 2–8 from the tables in about 15 s.
+`reproduce_2607_17934.py` computes the runs, collects them into the tables `data/*.nc` and `data/summary.json`, and draws Figs. 2–8 from the tables with the functions in `figures.py`.
 
 ```sh
-python benchmarks/dicke_ising/reproduce_2607_17934.py --figures fig2 fig3a rings fig5b fig6 --workers 8
-python benchmarks/dicke_ising/reproduce_2607_17934.py --stage collect
-python benchmarks/dicke_ising/figures.py
+python benchmarks/dicke_ising/reproduce_2607_17934.py --workers 8 \
+    --figures fig2_dicke fig3a_phase_diagram cuts_multi_N fig5b fig6_truncation
+python benchmarks/dicke_ising/reproduce_2607_17934.py --stage collect  # writes the tables and draws the figures
+python benchmarks/dicke_ising/reproduce_2607_17934.py --stage plot     # only draws the figures, in about 15 s
 ```
 
-| `--figures` | Runs | Table |
-|---|---|---|
-| `fig2` | Dicke model ($J = 0$) for each $N$, with one point repeated by DMRG of all spins | `fig2_dicke.nc` |
-| `fig3a` | Ising ring in a transverse field: phase boundaries for $N = 60$, curves of Figs. 3(b–e) for $N = 100$ | `fig3a_phase_diagram.nc` |
-| `rings` | Variational method and reference DMRG against $g$ for four values of $J$ and each $N$: Figs. 3(b–e), 4, 5(a), 7, 8 | `cuts_multi_N.nc` |
-| `fig5b` | Convergence of the variational method from poor starts | `fig5_conv_runtime.nc` |
-| `fig5c` | Timed runs, about 135 core-hours with two threads each | `fig5_conv_runtime.nc` |
-| `fig6` | Reference DMRG for six photon cutoffs | `fig6_truncation.nc` |
+| `--figures` | Runs |
+|---|---|
+| `fig2_dicke` | Dicke model ($J = 0$) for each $N$, with one point repeated by DMRG of all spins |
+| `fig3a_phase_diagram` | Ising ring in a transverse field: phase boundaries for $N = 60$, curves of Figs. 3(b–e) for $N = 100$ |
+| `cuts_multi_N` | Variational method and reference DMRG against $g$ for four values of $J$ and each $N$: Figs. 3(b–e), 4, 5(a), 7, 8 |
+| `fig5_conv_runtime` | `fig5b`, the convergence of the variational method from poor starts, and `fig5c`, the timed runs, which take about 135 core-hours with two threads each |
+| `fig6_truncation` | Reference DMRG for six photon cutoffs |
 
-Finished runs are kept in `runs/dicke_ising` and are not computed again. `--shard i n` computes part $i$ of $n$, for example as one task of a job array. `--stage collect` leaves a table as it is while some of its runs are missing.
+Without `--figures` all of them are computed. Finished runs are kept in `runs/` and are not computed again. `--shard i n` computes part $i$ of $n$, for example as one task of a job array. `--stage collect` leaves a table as it is while some of its runs are missing.
 
 ## Library modules
 

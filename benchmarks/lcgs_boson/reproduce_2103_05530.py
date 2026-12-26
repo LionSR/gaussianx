@@ -13,24 +13,21 @@ Run from the repository root::
 `--stage collect`. `--stage plot` only draws the figures (`figures_2103.py`).
 """
 
-import json
 import math
-from argparse import ArgumentParser
 from functools import partial
 from pathlib import Path
-from time import perf_counter
 
-import figures_2103
 import jax
 import jax.numpy as jnp
 import numpy as np
 import qutip
 import xarray as xr
+from figures_2103 import FIGURES
 from scipy.linalg import expm
 from scipy.special import eval_hermite, factorial
 
 from gaussianx import plotting
-from gaussianx.experiment import Config, Run, finished, read_arrays, sweep_cli, write_arrays
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_arrays, read_data, run_cli
 from gaussianx.gaussian import wigner
 from gaussianx.models import bosonic_codes
 from gaussianx.vqs import WignerGaussianSum
@@ -427,34 +424,17 @@ class TGate(Config):
 # --- Runs, files and figures ---
 
 
-def grid(large: bool) -> dict[str, list[Config]]:
-    """One calculation for each file of `data_2103/`."""
-    shots = 1500 if large else 500
-    calculations = {
-        "fig5_fock_infidelity": NumberStates(),
-        "fig7_cat_bs_fock50": CatInterference(),
-        "fig8_gkp_teleport_fock50": Teleportation(),
-        "fig9_wigner_states": ExampleStates(),
-        "fig10_homodyne_sampling": HomodyneSamples(),
-        "fig11_mb_squeezing": InlineSqueezing(),
-        "fig12_fig13_table1_pgate": PhaseGate(),
-        "fig14_gkp_teleport_contours": ClusterTeleportation(points=21 if large else 15, shots=shots),
-        "fig15_tgate_wigner": MagicStates(),
-        "fig16_tgate_magic_sweep": TGate(shots=shots, seed=202116, magic_db=tuple(map(float, range(4, 14)))),
-        "fig17_tgate_loss": TGate(shots=shots, seed=202117, losses=(0.0, 0.005, 0.01, 0.02, 0.05, 0.1)),
-    }
-    return {name: [config] for name, config in calculations.items()}
+def compute(config: Config, run: Run) -> tuple[dict, xr.Dataset]:
+    return {}, xr.Dataset(jax.device_get(config.compute()))
 
 
-def compute(config: Config, run: Run) -> dict[str, float]:
-    begin = perf_counter()
-    with jax.enable_x64():
-        write_arrays(run.arrays_path, xr.Dataset(jax.device_get(config.compute())))
-    return {"seconds": perf_counter() - begin}
+def arrays(run: Run) -> xr.Dataset:
+    return read_arrays(run.arrays_path)
 
 
-def table_1(data: dict) -> dict:
+def table_1(run: Run) -> dict:
     """Probability of the outcome +1 of Y from q - p and from q + p, and the values printed in the paper."""
+    data = run.load_arrays()
     rows = (
         ("a", "|+i^eps>_gkp, eps=0.1", 0.995, 0.995),
         ("b", "r_anc=14 dB, eta=1.00", 0.999, 0.922),
@@ -469,29 +449,45 @@ def table_1(data: dict) -> dict:
             {"key": panel, "label": label, **ours(panel), "pub_qm": minus, "pub_qp": plus}
             for panel, label, minus, plus in rows
         ],
-        "literal_sqrt_eta_095": {"eta": PhaseGate().efficiency_as_printed, **ours("literal")},
+        "literal_sqrt_eta_095": {"eta": run.config.efficiency_as_printed, **ours("literal")},
     }
 
 
-def collect(calculations: dict[str, list[Config]], root: Path) -> None:
-    for name, [config] in finished(calculations, root):
-        path = Run.of(config, root).arrays_path
-        write_arrays(DATA / f"{name}.nc", read_arrays(path))
-        if isinstance(config, PhaseGate):
-            table = table_1(read_arrays(path, as_dict=True))
-            (DATA / "table1_pgate_readout.json").write_text(json.dumps(table, indent=2))
+class Options(SweepOptions):
+    cluster: bool = False  # more samples for Figs. 14, 16 and 17, and a finer grid for Fig. 14
+
+
+def files(large: bool) -> dict[str, tuple]:
+    """The calculation for every file of `data_2103/`, and the function that makes the file of its run."""
+    shots = 1500 if large else 500
+    calculations = {
+        "fig5_fock_infidelity": NumberStates(),
+        "fig7_cat_bs_fock50": CatInterference(),
+        "fig8_gkp_teleport_fock50": Teleportation(),
+        "fig9_wigner_states": ExampleStates(),
+        "fig10_homodyne_sampling": HomodyneSamples(),
+        "fig11_mb_squeezing": InlineSqueezing(),
+        "fig12_fig13_table1_pgate": PhaseGate(),
+        "fig14_gkp_teleport_contours": ClusterTeleportation(points=21 if large else 15, shots=shots),
+        "fig15_tgate_wigner": MagicStates(),
+        "fig16_tgate_magic_sweep": TGate(shots=shots, seed=202116, magic_db=tuple(map(float, range(4, 14)))),
+        "fig17_tgate_loss": TGate(shots=shots, seed=202117, losses=(0.0, 0.005, 0.01, 0.02, 0.05, 0.1)),
+    }
+    table = {"table1_pgate_readout.json": (calculations["fig12_fig13_table1_pgate"], table_1)}
+    return {f"{name}.nc": (config, arrays) for name, config in calculations.items()} | table
 
 
 @plotting.style()
 def plot() -> None:
-    for name, figure in figures_2103.draw(DATA):
-        asset = ASSETS / f"repro_2103_{name.split('_')[0]}.webp"
-        plotting.savefig(figure, HERE / f"{name.replace('_', '_2103_', 1)}.pdf", webp=asset, close=True)
+    for name, (draw, source) in FIGURES.items():
+        number, title = name.split("_", 1)
+        pdf, webp = HERE / f"{number}_2103_{title}.pdf", ASSETS / f"repro_2103_{number}.webp"
+        plotting.savefig(draw(read_data(DATA / source, as_dict=True)), pdf, webp=webp, close=True)
+
+
+def main(options: Options) -> None:
+    make_files(files(options.cluster), DATA, options, root=HERE / "runs", compute=compute, plot=plot)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    options, others = parser.parse_known_args()
-    calculations = grid(options.cluster)
-    sweep_cli(calculations, compute, partial(collect, calculations), HERE / "runs", plot=plot, argv=others)
+    run_cli(Options, main)

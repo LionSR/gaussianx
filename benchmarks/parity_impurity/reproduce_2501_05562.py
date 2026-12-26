@@ -19,22 +19,30 @@ figures (`figures_2501.py`).
 """
 
 import math
-from argparse import ArgumentParser
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from time import perf_counter
 from typing import Any, Literal, NamedTuple
 
-import figures_2501
 import jax
 import numpy as np
 import pandas as pd
 import xarray as xr
+from figures_2501 import FIGURES
 
 from gaussianx import lattice, minimizers, plotting
 from gaussianx.driver import RealTime
-from gaussianx.experiment import Choice, Config, Run, finished, records, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import (
+    Choice,
+    Config,
+    Run,
+    SweepOptions,
+    make_files,
+    read_data,
+    records,
+    run_cli,
+    stacked,
+)
 from gaussianx.models import kondo_parity as kp
 from gaussianx.observable import spectra
 
@@ -162,7 +170,7 @@ class GroundState(Config):
         start = self.bath.start(H, self.parity, self.kink)
         return H, minimizers.minimize(H, start, tol=1e-6, max_steps=4000).checked().value
 
-    def compute(self) -> tuple[dict[str, Any], dict[str, Any]]:
+    def compute(self, run: Run) -> tuple[dict[str, Any], dict[str, Any]]:
         H, state = self.solve()
         out = jax.device_get(jax.jit(self.bath.observables)(state, H))
         r_squared, count, bulk = self.bath.sites()
@@ -187,14 +195,13 @@ class Evolution(Config):
     step: float = 0.1
     stride: int = 2  # steps between two stored times
 
-    def compute(self) -> tuple[dict[str, Any], dict[str, Any]]:
+    def compute(self, run: Run) -> tuple[dict[str, Any], dict[str, Any]]:
         bath = self.start.bath
         _, state = self.start.solve()
         bias = {"V": self.V} if self.V else {}
         H = bath.hamiltonian(self.start.U, self.J, bcs_only=self.start.pairing_only, **bias)
         steps = round(self.time / self.step) // self.stride * self.stride
-        _, out = RealTime(H, state, dt=self.step).trajectory(steps, bath.observables, stride=self.stride)
-        out = jax.device_get(out)
+        _, out = run.trajectory(RealTime(H, state, dt=self.step), steps, bath.observables, stride=self.stride)
         times = self.step * np.arange(0, steps + 1, self.stride)
         return {"energy_drift": abs(out["energy"] - out["energy"][0]).max()}, {"t": times} | out
 
@@ -210,7 +217,7 @@ class KondoTemperature(Config):
     J_K: float
     field: float = 2e-3
 
-    def compute(self) -> tuple[dict[str, Any], None]:
+    def compute(self, run: Run) -> tuple[dict[str, Any], None]:
         if self.geom == "1D":
             hopping = lattice.even_folded_chain_hopping(80)
         elif self.geom == "2leads":
@@ -226,29 +233,17 @@ class KondoTemperature(Config):
         return {"T_K": T_K, "sum_chi": H.spin_correlations(state).sum_chi}, None
 
 
-def compute(config: GroundState | Evolution | KondoTemperature, run: Run) -> tuple[dict[str, Any], Any]:
-    begin = perf_counter()
-    with jax.enable_x64():
-        metrics, arrays = config.compute()
-    return {"seconds": perf_counter() - begin} | metrics, arrays
-
-
 # --- Tables of ground states ---
 
 
-def arrays(config: Config, root: Path) -> dict[str, np.ndarray]:
-    return Run.of(config, root).load_arrays()
+def summary(runs: Iterable[Run]) -> pd.DataFrame:
+    """Settings and scalar results, one row for each run."""
+    return pd.DataFrame(records(runs)).rename(columns=lambda name: name.removeprefix("bath."))
 
 
-def summary(configs: Iterable[Config], root: Path) -> pd.DataFrame:
-    """Settings and scalar results of the runs, one row for each."""
-    rows = pd.DataFrame(records([Run.of(config, root) for config in configs]))
-    return rows.rename(columns=lambda name: name.removeprefix("bath."))
-
-
-def levels(configs: Iterable[GroundState], root: Path) -> pd.DataFrame:
+def levels(runs: Iterable[Run]) -> pd.DataFrame:
     """The lower of doublet and singlet for every U and J with both energies, and the pairing of the bath alone."""
-    rows = summary(configs, root)
+    rows = summary(runs)
     Delta = rows[rows["J"] == 0].set_index("U")["Delta_bulk"]
     rows = rows[rows["J"] > 0].sort_values("energy")
     energies = rows.pivot(index=["U", "J"], columns="parity", values="energy")
@@ -262,25 +257,25 @@ def with_size(rows: pd.DataFrame, *columns: str) -> pd.DataFrame:
     return rows[[name for name in ("N", "size", "L_lead", *columns) if name in rows]].dropna(axis=1, how="all")
 
 
-def level_curves(configs, root) -> pd.DataFrame:
+def level_curves(runs: Iterable[Run]) -> pd.DataFrame:
     """Fig. 1(d, e): energy of the singlet above the doublet in units of the pairing of the bath."""
-    rows = levels(configs, root)
+    rows = levels(runs)
     return with_size(rows.assign(dE_over_Delta=rows["gap"] / rows["Delta"]), "U", "J", "dE_over_Delta", "Delta")
 
 
-def crossings(configs, root) -> pd.DataFrame:
+def crossings(runs: Iterable[Run]) -> pd.DataFrame:
     """Insets of Fig. 1(d, e), and Fig. 5(a): exchange J_c above which the singlet is the ground state."""
-    rows = levels(configs, root)
+    rows = levels(runs)
     J_c = {U: spectra.first_downward_zero(part["J"], part["gap"]) for U, part in rows.groupby("U")}
     return with_size(rows.drop_duplicates("U").assign(J_c=lambda part: part["U"].map(J_c)), "U", "J_c", "Delta")
 
 
-def order_parameters(configs, root) -> pd.DataFrame:
+def order_parameters(runs: Iterable[Run]) -> pd.DataFrame:
     """Figs. 2(c, d) and A1(c, d): sum and radius of the correlations, and pairing at the impurity."""
-    return with_size(levels(configs, root), "U", "J", "sector", "E_d", "E_s", "sum_chi", "xi", "Delta_0")
+    return with_size(levels(runs), "U", "J", "sector", "E_d", "E_s", "sum_chi", "xi", "Delta_0")
 
 
-def profiles(configs: Sequence[GroundState], root: Path, *, width: int) -> pd.DataFrame:
+def profiles(runs: Sequence[Run], *, width: int) -> pd.DataFrame:
     """Figs. 2(a) and 5(b): pairing and correlations at the sites up to `width` from the impurity.
 
     Of two runs that start without and with a kink the table holds the state of lower energy, and both energies as
@@ -288,10 +283,12 @@ def profiles(configs: Sequence[GroundState], root: Path, *, width: int) -> pd.Da
     """
     parts = []
     for parity, sector in SECTORS.items():
-        energies = {c: Run.of(c, root).metrics["energy"] for c in configs if c.parity == parity}
+        states = {run.config: run for run in runs if run.config.parity == parity}
+        energies = {state: run.metrics["energy"] for state, run in states.items()}
         # Of equal energies the first one: a start with a kink can end in the same state with other phases.
-        state = min(energies, key=lambda config: round(energies[config], 6))
-        out, site = arrays(state, root), state.bath.positions()
+        state = min(energies, key=lambda state: round(energies[state], 6))
+        out = states[state].load_arrays()
+        site = state.bath.positions()
         columns = {"site": site, "Delta_j": out["pairing"], "chi_j": out["chi"]}
         both = {"E_pi" if c.kink else "E_0": energy for c, energy in energies.items() if c.kink is not None}
         settings = {"N": site.size, "U": state.U, "J": state.J, "sector": sector}
@@ -299,70 +296,57 @@ def profiles(configs: Sequence[GroundState], root: Path, *, width: int) -> pd.Da
     return pd.concat(parts)
 
 
-def maps(configs: Sequence[GroundState], root: Path) -> xr.Dataset:
+def maps(runs: Sequence[Run]) -> xr.Dataset:
     """Fig. 2(b): pairing and correlations of a doublet (even parity) and a singlet (odd) on the square lattice."""
-    size = configs[0].bath.size
+    out, size = stacked(runs), runs[0].config.bath.size
     orbit = kp.build_d4_square_geometry(size).grid_oid
     axis = np.arange(size) - size // 2
-    runs = [arrays(config, root) for config in configs]
     return xr.Dataset(
-        {name: (("parity", "x", "y"), np.stack([out[name][orbit] for out in runs])) for name in ("pairing", "chi")},
-        coords={
-            "parity": [config.parity for config in configs],
-            "J": ("parity", [config.J for config in configs]),
-            "U": configs[0].U,
-            "x": axis,
-            "y": axis,
-        },
+        {name: (("parity", "x", "y"), out[name][:, orbit]) for name in ("pairing", "chi")},
+        coords={"parity": out["parity"], "J": ("parity", out["J"]), "U": out["U"][0], "x": axis, "y": axis},
     )
 
 
-def bath_pairings(configs, root) -> pd.DataFrame:
+def bath_pairings(runs: Iterable[Run]) -> pd.DataFrame:
     """Fig. A1(b): pairing at the center of a bath without the impurity."""
-    rows = summary(configs, root)
+    rows = summary(runs)
     geom = rows["type"].map({"Chain": "1D", "Square": "2D"})
     return rows.assign(geom=geom, Delta=rows["Delta_0"])[["geom", "U", "Delta"]]
 
 
-def kondo_temperatures(configs, root) -> pd.DataFrame:
+def kondo_temperatures(runs: Iterable[Run]) -> pd.DataFrame:
     """Fig. A1(a)."""
-    return summary(configs, root)[["geom", "J_K", "T_K", "sum_chi"]]
+    return summary(runs)[["geom", "J_K", "T_K", "sum_chi"]]
 
 
 # --- Tables and arrays of the dynamics ---
 
 
-def square_quenches(configs: Sequence[Evolution], root: Path) -> xr.Dataset:
+def square_quenches(runs: Sequence[Run]) -> xr.Dataset:
     """Figs. 3 and A2: correlations against time, and magnetization and pairing of every class of equivalent sites."""
-    orbits = kp.build_d4_square_geometry(configs[0].start.bath.size)
+    orbits = kp.build_d4_square_geometry(runs[0].config.start.bath.size)
     axis = np.arange(orbits.L) - orbits.L // 2
-    runs = [arrays(config, root) for config in configs]
+    out = stacked(runs)
     data = {
-        name: (("run", "t", "orbit")[: runs[0][name].ndim + 1], np.stack([out[name].real for out in runs]))
+        name: (("run", "t", "orbit")[: out[name].ndim], out[name].real)
         for name in ("sum_chi", "magnetization", "pairing")
     }
     return xr.Dataset(
         data | {"orbit_of_site": (("x", "y"), orbits.grid_oid), "diagonal": ("distance", orbits.diag_oids)},
-        coords={
-            "U": ("run", [config.start.U for config in configs]),
-            "J": ("run", [config.J for config in configs]),
-            "t": runs[0]["t"],
-            "x": axis,
-            "y": axis,
-        },
+        coords={"U": ("run", out["start.U"]), "J": ("run", out["J"]), "t": out["t"][0], "x": axis, "y": axis},
     )
 
 
-def decay_rates(configs: Iterable[Evolution], root: Path) -> pd.DataFrame:
+def decay_rates(runs: Iterable[Run]) -> pd.DataFrame:
     r"""Inset of Fig. 3(c), and Fig. A2(a): fits $m = m_0 e^{-\gamma t}$ of the largest magnetization on the diagonal.
 
     A fit starts at the maximum, but not before `t = 0.8`, and leaves out small values. `gamma_common` is the rate if
     all fits end at `t = 5`.
     """
     rows = []
-    for config in configs:
-        U, out = config.start.U, arrays(config, root)
-        diagonal = kp.build_d4_square_geometry(config.start.bath.size).diag_oids
+    for run in runs:
+        U, out = run.config.start.U, run.results()
+        diagonal = kp.build_d4_square_geometry(run.config.start.bath.size).diag_oids
         t, peak = out["t"], out["magnetization"][:, diagonal[1:]].max(axis=1)
 
         def fit(stop):
@@ -373,7 +357,7 @@ def decay_rates(configs: Iterable[Evolution], root: Path) -> pd.DataFrame:
             slope, offset = np.polyfit(t[chosen], np.log(peak[chosen]), 1)
             return {"t_min": t[chosen][0], "t_max": t[chosen][-1], "gamma": -slope, "m_0": math.exp(offset)}
 
-        rows.append({"U": U, "J": config.J} | fit(PSP_FIT_T_HI[U]) | {"gamma_common": fit(5.0)["gamma"]})
+        rows.append({"U": U, "J": out["J"]} | fit(PSP_FIT_T_HI[U]) | {"gamma_common": fit(5.0)["gamma"]})
     return pd.DataFrame(rows).sort_values("U")
 
 
@@ -383,25 +367,22 @@ def settings(config: Evolution) -> dict[str, float]:
     return {"U": start.U, "J_initial": start.J, "J": config.J, "V": config.V, "L_lead": start.bath.L_lead}
 
 
-def traces(configs: Sequence[Evolution], root: Path) -> xr.Dataset:
+def traces(runs: Sequence[Run]) -> xr.Dataset:
     """Current of several junctions against time."""
-    runs = [arrays(config, root) for config in configs]
-    columns = pd.DataFrame(map(settings, configs))
-    return xr.Dataset(
-        {"current": (("run", "t"), np.stack([out["current"] for out in runs]))},
-        coords={name: ("run", column) for name, column in columns.items()} | {"t": runs[0]["t"]},
-    )
+    out = stacked(runs, "t", "current")
+    columns = pd.DataFrame(settings(run.config) for run in runs)
+    coords = {name: ("run", column) for name, column in columns.items()} | {"t": out["t"][0]}
+    return xr.Dataset({"current": (("run", "t"), out["current"])}, coords)
 
 
-def evolution(configs: Sequence[Evolution], root: Path, names: Sequence[str]) -> xr.Dataset:
+def evolution(run: Run, names: Sequence[str]) -> xr.Dataset:
     """Current and other observables of one junction against time."""
-    [config] = configs
-    out = arrays(config, root)
+    out, config = run.load_arrays(), run.config
     data = {name: (("t", "site")[: out[name].ndim], out[name]) for name in ("current", *names)}
     return xr.Dataset(data, coords=settings(config) | {"t": out["t"], "site": config.start.bath.positions()})
 
 
-def steady(configs: Iterable[Evolution], root: Path, start: float, stop: float, columns: Sequence[str]) -> pd.DataFrame:
+def steady(runs: Iterable[Run], start: float, stop: float, columns: Sequence[str]) -> pd.DataFrame:
     r"""Current of junctions between the times `start` and `stop`.
 
     `I_DC` and `I_AC` are the constant and the amplitude of a fit with the Josephson frequency $2V$. Without attraction,
@@ -410,8 +391,9 @@ def steady(configs: Iterable[Evolution], root: Path, start: float, stop: float, 
     the left contact minus that at the right one.
     """
     rows = []
-    for config in configs:
-        out, U, V, L = arrays(config, root), config.start.U, config.V, config.start.bath.L_lead
+    for run in runs:
+        out, config = run.load_arrays(), run.config
+        U, V, L = config.start.U, config.V, config.start.bath.L_lead
         window = (out["t"] >= start) & (out["t"] <= stop)
         t, current, density = out["t"][window], out["current"][window], out["density"][window]
         I_DC, I_AC = current.mean(), math.nan
@@ -428,36 +410,32 @@ def steady(configs: Iterable[Evolution], root: Path, start: float, stop: float, 
     return pd.DataFrame(rows)[list(columns)]
 
 
-def thresholds(configs, root, start: float, stop: float) -> pd.DataFrame:
+def thresholds(runs: Mapping[str, Sequence[Run]], start: float, stop: float) -> pd.DataFrame:
     """Fig. 6(d): bias at which the constant current reaches a fifth of its maximum, and twice the bulk pairing."""
-    junctions = [config for config in configs if isinstance(config, Evolution)]
-    rows = steady(junctions, root, start, stop, ("U", "V", "I_DC"))
+    rows = steady(runs["junctions"], start, stop, ("U", "V", "I_DC"))
     V_th = {
         U: spectra.first_downward_zero(part["V"], -part["I_DC"], level=-0.2 * part["I_DC"].max())
         for U, part in rows.groupby("U")
     }
-    baths = summary([config for config in configs if isinstance(config, GroundState)], root)
+    baths = summary(runs["baths"])
     return pd.DataFrame({"U": baths["U"], "V_th": baths["U"].map(V_th), "two_Delta": 2.0 * baths["Delta_bulk"]})
 
 
-def small_bias(configs, root, start: float, stop: float) -> pd.DataFrame:
+def small_bias(runs: Mapping[str, Sequence[Run]], start: float, stop: float) -> pd.DataFrame:
     r"""Fig. 9(c): conductance with the whole interaction and with its pairing term alone.
 
     `G_corrected` has the bias $V + U \delta n$, to which the Hartree terms of the two contacts add.
     """
     columns = ("U", "V", "I_DC", "G", "dn_s")
-    full, pairing = (
-        steady([c for c in configs if c.start.pairing_only == alone], root, start, stop, columns).set_index("U")
-        for alone in (False, True)
-    )
+    full, pairing = (steady(runs[name], start, stop, columns).set_index("U") for name in ("full", "pairing"))
     corrected = 2.0 * math.pi * full["I_DC"] / (full["V"] + full.index * full["dn_s"])
     table = {"G_hubbard": full["G"], "G_bcs": pairing["G"], "G_corrected": corrected, "dn_s": full["dn_s"]}
     return pd.DataFrame(table).reset_index()
 
 
-def preparations(configs, root, start: float, stop: float) -> pd.DataFrame:
+def preparations(runs: Iterable[Run], start: float, stop: float) -> pd.DataFrame:
     """Currents and conductances of junctions that start in equilibrium or as disconnected leads (`J_initial` 0)."""
-    rows = steady(configs, root, start, stop, ("U", "J_initial", "J", "V", "I_DC", "I_AC", "G"))
+    rows = steady(runs, start, stop, ("U", "J_initial", "J", "V", "I_DC", "I_AC", "G"))
     for _, part in rows.groupby(["U", "J_initial", "J"]):
         if len(part) > 1:
             rows.loc[part.index, "dI_dV"] = kp.differential_conductance(part["V"], part["I_DC"])[1]
@@ -486,10 +464,7 @@ def around(center: float, width: float, count: int, lowest: float = 0.0) -> np.n
     return np.linspace(max(lowest, center - width), center + width, count)
 
 
-Collector = Callable[[Sequence[Config], Path], pd.DataFrame | xr.Dataset]
-
-
-def files(large: bool) -> dict[str, tuple[list[Config], Collector]]:
+def files(large: bool) -> dict[str, tuple]:
     """For every file of `data_2501/` its runs and the function that evaluates them."""
 
     def size(published: int, small: int) -> int:
@@ -579,22 +554,22 @@ def files(large: bool) -> dict[str, tuple[list[Config], Collector]]:
         for J_K in (2.0, 2.8, 3.6, 4.4, 5.2, 6.0, 6.8, 7.6, 8.0)
     ]
     return {
-        "fig1_1d_ysr": (alone(chain, chain_curves) + both(chain, chain_curves), level_curves),
-        "fig1_1d_jc": (alone(chain, chain_scans) + both(chain, chain_scans), crossings),
-        "fig1_2d_ysr": (alone(square, square_curves) + both(square, square_curves), level_curves),
-        "fig1_2d_jc": (alone(square, square_scans) + both(square, square_scans), crossings),
-        "fig2_a_profile": (doublet_and_singlet(chain), partial(profiles, width=12)),
-        "fig2_b_maps": (doublet_and_singlet(square), maps),
-        "fig2_2d_Jscan": (both(square, weak), order_parameters),
-        "fig2_2d_Uscan": (
+        "fig1_1d_ysr.csv": (alone(chain, chain_curves) + both(chain, chain_curves), level_curves),
+        "fig1_1d_jc.csv": (alone(chain, chain_scans) + both(chain, chain_scans), crossings),
+        "fig1_2d_ysr.csv": (alone(square, square_curves) + both(square, square_curves), level_curves),
+        "fig1_2d_jc.csv": (alone(square, square_scans) + both(square, square_scans), crossings),
+        "fig2_a_profile.csv": (doublet_and_singlet(chain), partial(profiles, width=12)),
+        "fig2_b_maps.nc": (doublet_and_singlet(square), maps),
+        "fig2_2d_Jscan.csv": (both(square, weak), order_parameters),
+        "fig2_2d_Uscan.csv": (
             both(square, dict.fromkeys((1.6, 1.8, 2.0, 2.4, 2.8, 3.2, 3.5, 3.8, 4.2, 4.6, 5.0, 5.6, 6.2), (3.0,))),
             order_parameters,
         ),
-        "fig3_12_2d_quench": (quenches, square_quenches),
-        "fig3_c_decay": ([run for run in quenches if run.J == 4.0 and run.start.U in PSP_FIT_T_HI], decay_rates),
-        "fig4c_regimes": (regimes, traces),
-        "fig5_2l_jc": (both(Junction(L_lead=size(200, 32)), junction_scans), crossings),
-        "fig5_b_profile": (
+        "fig3_12_2d_quench.nc": (quenches, square_quenches),
+        "fig3_c_decay.csv": ([run for run in quenches if run.J == 4.0 and run.start.U in PSP_FIT_T_HI], decay_rates),
+        "fig4c_regimes.nc": (regimes, traces),
+        "fig5_2l_jc.csv": (both(Junction(L_lead=size(200, 32)), junction_scans), crossings),
+        "fig5_b_profile.csv": (
             [
                 GroundState(bath=Junction(L_lead=size(200, 60)), U=2.0, J=J, parity=parity, kink=kink)
                 for J, parity in ((0.6, 1), (1.2, -1))
@@ -602,68 +577,64 @@ def files(large: bool) -> dict[str, tuple[list[Config], Collector]]:
             ],
             partial(profiles, width=10),
         ),
-        "fig6_a_traces": (josephson, traces),
-        "fig6_e_density": (josephson[:1], partial(evolution, names=("density",))),
-        "fig6_b_Vscan": (bias_scan, partial(steady, **ac_window, columns=("V", "omega", "I_DC", "I_AC"))),
-        "fig6_c_Jscan": (
+        "fig6_a_traces.nc": (josephson, traces),
+        "fig6_e_density.nc": (josephson[0], partial(evolution, names=("density",))),
+        "fig6_b_Vscan.csv": (bias_scan, partial(steady, **ac_window, columns=("V", "omega", "I_DC", "I_AC"))),
+        "fig6_c_Jscan.csv": (
             [ac(2.0, J, 0.2) for J in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)],
             partial(steady, **ac_window, columns=("J", "I_DC", "I_AC")),
         ),
-        "fig6_d_Vth": (
-            alone(Chain(N=2 * tunnel + 1), (1.4, 1.8, 2.0, 2.4, 2.8)) + onset, partial(thresholds, **ac_window)
+        "fig6_d_Vth.csv": (
+            {"baths": alone(Chain(N=2 * tunnel + 1), (1.4, 1.8, 2.0, 2.4, 2.8)), "junctions": onset},
+            partial(thresholds, **ac_window),
         ),
-        "fig7_reg2": ([regime_2], maps_in_time),
-        "fig8_reg3": ([regime_3], maps_in_time),
-        "fig9_a_traces": ([run for run in conductances if run.J == 2.0 and run.V in (0.1, 0.4, 0.8)], traces),
-        "fig9_b_GV": (conductances, partial(steady, **dc_window, columns=("U", "J", "V", "I_DC", "G"))),
-        "fig9_c_GU": (
-            [
-                dc(short, U, 2.5, 0.01, pairing_only=pairing_only)
-                for U in (1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0)
-                for pairing_only in (False, True)
-            ],
+        "fig7_reg2.nc": (regime_2, maps_in_time),
+        "fig8_reg3.nc": (regime_3, maps_in_time),
+        "fig9_a_traces.nc": ([run for run in conductances if run.J == 2.0 and run.V in (0.1, 0.4, 0.8)], traces),
+        "fig9_b_GV.csv": (conductances, partial(steady, **dc_window, columns=("U", "J", "V", "I_DC", "G"))),
+        "fig9_c_GU.csv": (
+            {
+                name: [dc(short, U, 2.5, 0.01, pairing_only=only) for U in (1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0)]
+                for name, only in (("full", False), ("pairing", True))
+            },
             partial(small_bias, **dc_window),
         ),
-        "fig10_ab": ([phase], partial(evolution, names=("pairing",))),
-        "fig10_c_Jscan": (exchange_scan, partial(steady, start=10.0, stop=math.inf, columns=("J", "I_DC", "I_AC"))),
-        "fig11_a_TK": (temperatures, kondo_temperatures),
-        "fig11_b_gap": (
+        "fig10_ab.nc": (phase, partial(evolution, names=("pairing",))),
+        "fig10_c_Jscan.csv": (exchange_scan, partial(steady, start=10.0, stop=math.inf, columns=("J", "I_DC", "I_AC"))),
+        "fig11_a_TK.csv": (temperatures, kondo_temperatures),
+        "fig11_b_gap.csv": (
             alone(chain, np.linspace(1.0, 4.0, 13)) + alone(square, np.linspace(0.8, 6.2, 16)), bath_pairings
         ),
-        "fig11_c_1dJ": (both(chain, {2.4: J_1d}), order_parameters),
-        "fig11_d_1dU": (
+        "fig11_c_1dJ.csv": (both(chain, {2.4: J_1d}), order_parameters),
+        "fig11_d_1dU.csv": (
             both(chain, dict.fromkeys((1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.6, 4.0), (2.2,))),
             order_parameters,
         ),
-        "fig13_bias_scan": ([biased(long, 2.0, 0.6, V, **slow) for V in (0.2, 0.4, 0.6)], traces),
-        "preparations": (compared, partial(preparations, start=0.34 * L, stop=0.84 * L)),
-        "preparations_currents": (compared, traces),
-        "preparations_front": ([front], partial(evolution, names=("impurity_mz", "density", "chi_z"))),
+        "fig13_bias_scan.nc": ([biased(long, 2.0, 0.6, V, **slow) for V in (0.2, 0.4, 0.6)], traces),
+        "preparations.csv": (compared, partial(preparations, start=0.34 * L, stop=0.84 * L)),
+        "preparations_currents.nc": (compared, traces),
+        "preparations_front.nc": (front, partial(evolution, names=("impurity_mz", "density", "chi_z"))),
     }
-
-
-def collect(entries: Mapping[str, tuple[list[Config], Collector]], root: Path) -> None:
-    grid = {name: configs for name, (configs, _) in entries.items()}
-    with jax.enable_x64():
-        for name, configs in finished(grid, root):
-            data = entries[name][1](configs, root)
-            if isinstance(data, pd.DataFrame):
-                write_rows(DATA / f"{name}.csv", data)
-            else:
-                write_arrays(DATA / f"{name}.nc", data)
 
 
 @plotting.style()
 def plot() -> None:
-    for name, figure in figures_2501.draw(DATA):
-        asset = ASSETS / f"{name.replace('fig_2501_', 'repro_2501_fig')}.webp" if name.startswith("fig_2501_") else None
-        plotting.savefig(figure, HERE / f"{name}.pdf", webp=asset, close=True)
+    for name, (draw, *sources) in FIGURES.items():
+        pdf, webp = HERE / f"fig_2501_{name}.pdf", ASSETS / f"repro_2501_fig{name}.webp"
+        if name == "preparations":  # is no figure of the paper
+            pdf, webp = HERE / "fig6_two_lead_transport.pdf", None
+        plotting.savefig(
+            draw(*(read_data(DATA / source, as_dict=True) for source in sources)), pdf, webp=webp, close=True
+        )
+
+
+class Options(SweepOptions):
+    cluster: bool = False  # the sizes of the paper
+
+
+def main(options: Options) -> None:
+    make_files(files(options.cluster), DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--cluster", action="store_true")
-    options, others = parser.parse_known_args()
-    entries = files(options.cluster)
-    grid = {name: configs for name, (configs, _) in entries.items()}
-    sweep_cli(grid, compute, partial(collect, entries), HERE / "runs", plot=plot, argv=others)
+    run_cli(Options, main)

@@ -1,8 +1,10 @@
 r"""Figures 2–9 of `arXiv:1408.2567` in the layout of the paper, and the energies of its Tables I and II.
 
 The functions take the tables in `data_1408/` as data frames and the arrays of its NetCDF files as dictionaries. They
-return the figure.
+return the figure. `FIGURES` holds the function and the file for each figure of the paper.
 """
+
+from functools import partial
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -153,3 +155,15 @@ def tables(bases, printed):
     ax_2.set_ylabel(r"$E - E_{\mathrm{ED}}$ (in units of $t$), stars: Table II")
     ax_2.legend(fontsize=7)
     return fig
+
+
+FIGURES = {
+    "fig2_4x4_err": (fig2, "table1_4x4.csv"),
+    "fig3_kappa": (fig3, "fig3_kappa_6x6_8x8.nc"),
+    "fig4_stripes_u8": (partial(stripes, U=8), "hubbard_16x4_figs4589.nc"),
+    "fig5_stripes_u2": (partial(stripes, U=2), "hubbard_16x4_figs4589.nc"),
+    "fig6_nk_4x4": (fig6, "hubbard_4x4_figs67.nc"),
+    "fig7_sq_4x4": (fig7, "hubbard_4x4_figs67.nc"),
+    "fig8_16x4_corr": (fig8, "hubbard_16x4_figs4589.nc"),
+    "fig9_16x4_pair": (fig9, "hubbard_16x4_figs4589.nc"),
+}

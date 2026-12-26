@@ -2,8 +2,8 @@ r"""Ground states and light pulses in the Hubbard–Holstein model on small peri
 
 A `Point` is one ground state with its observables and a `Pulse` one evolution in time. Energies are in units of the
 hopping, times in units of its inverse, and $\lambda = g^2 / \omega$ is the coupling to phonons of frequency $\omega$.
-Each script lists the configurations of its figures, computes them with `gaussianx.experiment.sweep_cli`, which skips
-those that are stored in `runs/`, and writes its tables from the stored results.
+Each script lists the runs behind its files for `gaussianx.experiment.make_files`, which computes those that are not
+stored in `runs/` yet and writes the files from the stored results.
 
 Needs `gaussianx[benchmarks,quspin]`.
 """
@@ -129,7 +129,7 @@ class Point(Config, kw_only=True):
         gap = ngsed.ngsed_excitation_gap(self.lattice, state, backend=self.backend, **self.model)
         return gap / self.lattice.n_sites
 
-    def compute(self) -> dict:
+    def compute(self, run: Run) -> dict:
         """Observables of `ngsed_observables`, the displacements `u_q`, `gap_per_site` and the number of `steps`, or
         the observables of `exact_hubbard_holstein_ed` for exact phonons."""
         if self.max_phonons is not None:
@@ -181,7 +181,7 @@ class Pulse(Config, kw_only=True):
         """Vector potential at time `t`."""
         return ngsed.gaussian_peierls_pulse(self.A0, self.Omega, self.sigma, t0=self.center)(t)
 
-    def compute(self) -> tuple[dict, dict]:
+    def compute(self, run: Run) -> tuple[dict, dict]:
         """Times `t` and the observables at these times."""
         point, model = self.initial, self.model
         lattice, grid = point.lattice, dict(dt=self.dt, n_steps=self.steps, stride=self.stride)
@@ -202,16 +202,10 @@ class Pulse(Config, kw_only=True):
         return {}, {"t": times} | samples
 
 
-def compute(task: Point | Pulse, _run: Run):
-    with jax.enable_x64():
-        return jax.device_get(task.compute())
-
-
-def table(points: Sequence[Point], root: Path = RUNS) -> pd.DataFrame:
+def table(runs: Sequence[Run]) -> pd.DataFrame:
     """One row per point with its observables, the `lattice`, the coupling `lambda` and the number `N` of sites."""
-    rows = pd.DataFrame(records(Run.of(point, root) for point in points))
-    rows = rows.rename(columns={"cluster": "lattice", "lam": "lambda"})
-    return rows.assign(N=[point.lattice.n_sites for point in points])
+    rows = pd.DataFrame(records(runs)).rename(columns={"cluster": "lattice", "lam": "lambda"})
+    return rows.assign(N=[run.config.lattice.n_sites for run in runs])
 
 
 @plotting.style()

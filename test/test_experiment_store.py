@@ -19,21 +19,24 @@ from gaussianx.experiment import (
     Config,
     Resources,
     Run,
+    SweepOptions,
     cache_or_run,
     data_root,
     digest,
     dump,
-    finished,
     identity,
     load,
+    make_files,
     process_map,
+    read_data,
     records,
     replace,
     run_cli,
     runs,
+    stacked,
     subcommand_cli,
     sweep,
-    sweep_cli,
+    write_data,
 )
 from gaussianx.experiment.__main__ import main as cli_main
 
@@ -701,32 +704,102 @@ def test_sweep_keeps_distinct_experiments_at_identical_parameters(tmp_path: Path
     assert [r.metrics["fixed"] for r in results] == [False, True]
 
 
+class _Shift(Config):
+    by: float = 0.5
+
+
 class _Square(Config):
     x: int
+    shift: _Shift = _Shift()
+
+    def compute(self, run: Run):
+        assert run.config == self and jnp.zeros(1).dtype == jnp.float64
+        return {"y": self.x**2}, {"powers": jnp.arange(3) + self.x}
 
 
-def _square(config, _run):
-    return {"seconds": 0.0, "y": config.x**2}
+def test_results_of_one_run_and_of_several(tmp_path: Path):
+    with jax.enable_x64():
+        done = sweep([_Square(x=1), _Square(x=2)], lambda config, run: config.compute(run), root=tmp_path)
+    result = done[1].results()
+    powers = result.pop("powers")
+    assert result == {"x": 2, "shift.by": 0.5, "y": 4} and powers.tolist() == [2, 3, 4]
+    both = stacked(done)
+    assert both["y"].tolist() == [1, 4] and both["powers"].tolist() == [[1, 2, 3], [2, 3, 4]]
+    nested = stacked([done, done[::-1]], "y")
+    assert list(nested) == ["y"] and nested["y"].tolist() == [[1, 4], [4, 1]]
+    with pytest.raises(FileNotFoundError):
+        Run.of(_Square(x=3), tmp_path).results()
 
 
-def test_sweep_cli_runs_the_chosen_figures_and_collects(tmp_path):
+def test_data_files_have_the_format_of_their_suffix(tmp_path: Path):
+    xr = pytest.importorskip("xarray")
+    write_data(tmp_path / "a.csv", [{"x": 1, "y": 0.5}, {"x": 2, "y": None}])
+    table = read_data(tmp_path / "a.csv")
+    assert table.x.tolist() == [1, 2] and np.isnan(table.y[1])
+    data = xr.Dataset({"z": ("t", np.array([1.0, 2.0j]))}, {"t": [0.0, 0.1]})
+    write_data(tmp_path / "b.nc", data)
+    np.testing.assert_array_equal(read_data(tmp_path / "b.nc").z, data.z)
+    run = Run(tmp_path / "run")
+    run.save_arrays(data)
+    for arrays in (read_data(tmp_path / "b.nc", as_dict=True), run.load_arrays()):
+        assert type(arrays) is dict and arrays["z"].tolist() == [1.0, 2.0j] and arrays["t"].tolist() == [0.0, 0.1]
+    write_data(tmp_path / "c.json", {"fit": np.arange(2.0), "n": np.int64(3), "unit": "ħ"})
+    assert read_data(tmp_path / "c.json") == {"fit": [0.0, 1.0], "n": 3, "unit": "ħ"}
+    for function in (partial(write_data, content=[]), read_data):
+        with pytest.raises(ValueError, match="suffix"):
+            function(tmp_path / "d.npz")
+
+
+def test_make_files_computes_the_chosen_runs_and_writes_complete_files(tmp_path: Path):
     pytest.importorskip("tyro")
-    grid = {"1": [_Square(x=1), _Square(x=2)], "2": [_Square(x=3)]}
-    calls = []
+    data, plots = tmp_path / "data", []
 
-    def command(*argv, plot=lambda: calls.append("plot")):
-        sweep_cli(grid, _square, calls.append, "unused", plot=plot, argv=[*argv, "--root", str(tmp_path)])
+    class Options(SweepOptions):
+        largest: int = 3
 
-    command("--figures", "1")
-    assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4]
-    assert dict(finished(grid, tmp_path)) == {"1": grid["1"]}
-    command("--stage", "collect")
+    def sums(groups):
+        assert list(groups) == ["b", "a", "none"] and groups["none"] is None  # the declared order
+        return [{"group": name, "sum": stacked(groups[name])["y"].sum()} for name in "ba"]
+
+    def main(options: Options) -> None:
+        small = [_Square(x=1), _Square(x=2)]
+        files = {
+            "sums.csv": ({"b": small, "a": (_Square(x=options.largest),), "none": None}, sums),
+            "squares.json": (small, lambda runs: [run.config.x**2 for run in runs]),
+            "last_square.json": (None, lambda: read_data(data / "squares.json")[-1]),
+            "checks.json": ({"squares": small}, lambda groups: {name: len(group) for name, group in groups.items()}),
+        }
+        make_files(files, data, options, root=tmp_path / "runs", plot=lambda: plots.append(options.stage))
+
+    def command(*argv: str) -> list[str]:
+        run_cli(Options, main, argv=argv)
+        return sorted(path.name for path in data.glob("*"))
+
+    command("--figures", "b")
+    metrics = [run.metrics for run in runs(tmp_path / "runs")]
+    assert sorted(m["y"] for m in metrics) == [1, 4] and all(0.0 <= m["seconds"] < 60.0 for m in metrics)
+    # The name of a file does not select a group with the same name in another file.
+    assert command("--stage", "collect", "--figures", "squares") == ["squares.json"]
+    without_sums = ["checks.json", "last_square.json", "squares.json"]
+    assert command("--stage", "collect") == without_sums and plots == ["collect", "collect"]
+    command("--largest", "4")
+    assert command("--stage", "collect", "--figures", "sums", "--largest", "4") == [*without_sums, "sums.csv"]
+    assert read_data(data / "sums.csv")["sum"].tolist() == [5, 16] and read_data(data / "last_square.json") == 4
     command("--stage", "plot")
-    assert calls == [tmp_path, "plot", "plot"]
-    command()
-    assert sorted(r.metrics["y"] for r in runs(tmp_path)) == [1, 4, 9]
-    assert dict(finished(grid, tmp_path)) == grid
+    assert plots == ["collect", "collect", "collect", "plot"]
     with pytest.raises(ValueError, match="unknown figures"):
-        command("--figures", "7")
+        command("--figures", "c")
     with pytest.raises(ValueError, match="no figures"):
-        command("--stage", "plot", plot=None)
+        make_files({}, data, SweepOptions(stage="plot"))
+
+
+def test_make_files_with_a_function_that_saves_the_results_of_one_run(tmp_path: Path):
+    def compute(config: _Square, run: Run) -> None:
+        run.save_arrays({"numbers": np.arange(config.x)})
+        run.save_metrics({"largest": config.x - 1})
+
+    files = {"numbers.json": (_Square(x=4), Run.results)}
+    for stage in ("run", "collect"):
+        make_files(files, tmp_path, SweepOptions(stage=stage), root=tmp_path / "runs", compute=compute)
+    results = {"x": 4, "shift.by": 0.5, "largest": 3, "numbers": [0, 1, 2, 3]}
+    assert read_data(tmp_path / "numbers.json") == results

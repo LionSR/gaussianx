@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
@@ -131,9 +131,13 @@ class Run:
     ----------
     path : Path
         Filesystem path of the run directory ``<root>/<slug>-<hash>``.
+    config : Any, optional
+        The configuration that :meth:`Run.of` made the handle from. A run that was found
+        on disk has none, see :attr:`raw_config` and :meth:`load_config`.
     """
 
     path: Path
+    config: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", Path(self.path))
@@ -165,7 +169,7 @@ class Run:
         """
         prefix = _derive_slug(config, slug)
         tag = digest(identity(config))
-        return cls(Path(root).absolute() / f"{prefix}-{tag}")
+        return cls(Path(root).absolute() / f"{prefix}-{tag}", config)
 
     @classmethod
     def find(cls, ref: str | Path, root: str | Path = ROOT) -> Run:
@@ -309,24 +313,34 @@ class Run:
     def save_arrays(
         self, arrays: Mapping[str, Any], *, dims: Mapping[str, Sequence[str]] | None = None
     ) -> None:
-        r"""Atomically save a mapping of arrays to ``arrays.nc`` with :func:`write_arrays`.
+        r"""Atomically save arrays to ``arrays.nc`` with :func:`write_arrays`.
 
         Parameters
         ----------
-        arrays : Mapping[str, Any]
-            Array mapping; JAX or NumPy arrays are converted via ``np.asarray``.
+        arrays : xarray.Dataset or Mapping[str, Any]
+            Arrays with named dimensions, or a mapping; JAX or NumPy arrays are
+            converted via ``np.asarray``.
         dims : Mapping[str, Sequence[str]] or None, optional
-            Dimension names per array. Arrays without an entry get
+            For a mapping: dimension names per array. Arrays without an entry get
             ``<name>_0, <name>_1, ...``.
         """
-        defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
-        write_arrays(self.arrays_path, arrays, {**defaults, **(dims or {})})
+        if not hasattr(arrays, "data_vars"):
+            defaults = {key: [f"{key}_{axis}" for axis in range(np.ndim(value))] for key, value in arrays.items()}
+            dims = {**defaults, **(dims or {})}
+        write_arrays(self.arrays_path, arrays, dims)
 
     def load_arrays(self) -> dict[str, np.ndarray]:
         r"""Load all arrays stored in ``arrays.nc`` into a plain dictionary."""
         if not self.arrays_path.is_file():
             raise FileNotFoundError(f"{self.arrays_path} does not exist.")
         return read_arrays(self.arrays_path, as_dict=True)
+
+    def results(self) -> dict[str, Any]:
+        r"""Settings, metrics and arrays of a complete run in one dictionary, with the names of :func:`records`."""
+        if not self.complete:
+            raise FileNotFoundError(f"{self.path} holds no complete run.")
+        arrays = self.load_arrays() if self.arrays_path.is_file() else {}
+        return _flatten(self.raw_config) | _flatten(self.metrics) | arrays
 
     def save_state(self, pytree: Any, name: str = "state.eqx") -> None:
         r"""Atomically serialize a JAX/Equinox PyTree to ``<run>/<name>``.
@@ -627,18 +641,6 @@ def _sweep_shard(configs, compute_fn, root, force, shard) -> list[Run]:
     return sweep(configs, compute_fn, shard=shard, root=root, force=force)
 
 
-def finished[T](grid: Mapping[str, Collection[T]], root: str | Path = ROOT) -> Iterator[tuple[str, Collection[T]]]:
-    r"""Yield the entries of a grid whose runs are all complete, and print how many are missing in the others.
-
-    With it, a script writes the tables of some figures before the runs of all others are done.
-    """
-    for name, configs in grid.items():
-        if missing := sum(not Run.of(config, root).complete for config in configs):
-            print(f"{name}: {missing} of {len(configs)} runs are missing")
-        else:
-            yield name, configs
-
-
 def process_map(fn: Callable[..., Any], *iterables: Iterable[Any], workers: int = 1) -> Iterator[Any]:
     r"""Yield ``fn(*args)`` in order, like :func:`map`, from ``workers`` spawned processes.
 
@@ -738,14 +740,30 @@ def records(
     return rows
 
 
+def stacked(selection: Iterable[Any], *names: str) -> dict[str, np.ndarray]:
+    r"""Return the :meth:`Run.results` of several runs, each along a new first axis.
+
+    Parameters
+    ----------
+    selection : Iterable[Run or Iterable]
+        Complete runs, also in nested lists of equal lengths, for which every level adds an axis.
+    *names : str
+        Settings, metrics and arrays to stack, by default all that the runs have in common.
+        An array needs the same shape in all runs.
+    """
+    rows = [part.results() if isinstance(part, Run) else stacked(part, *names) for part in selection]
+    chosen = names or [name for name in rows[0] if all(name in row for row in rows)]
+    return {name: np.stack([row[name] for row in rows]) for name in chosen}
+
+
 __all__ = [
     "ROOT",
     "Run",
     "cache_or_run",
     "data_root",
-    "finished",
     "process_map",
     "records",
     "runs",
+    "stacked",
     "sweep",
 ]

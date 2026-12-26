@@ -13,15 +13,15 @@ Run from the repository root::
     python benchmarks/gaussian_cooling/code/figure-reproduction/reproduce_2606_20551.py --stage collect
 """
 
+from collections.abc import Iterator
 from pathlib import Path
-from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import Config, Run, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, run_cli
 from gaussianx.gaussian.lindblad import MeanChannel, compose
 from gaussianx.models import gaussian_cooling as gc
 
@@ -49,6 +49,13 @@ class Curve(Config):
     @property
     def slug(self) -> str:
         return f"{self.kind.replace(' ', '')}-N{self.N}-theta{self.theta:.3f}-t{self.t:g}-g{self.g:.2g}"
+
+    def compute(self, run: Run):
+        solve = {
+            "noise": noise_curve, "spacing": spacing_curve, "optimum": optimum_curve,
+            "energy": energy_at_size, "pair": energy_at_size, "time": total_time,
+        }[self.kind]
+        return {}, solve(self)
 
 
 def window_function(theta: float) -> float:
@@ -268,45 +275,53 @@ def total_time(c: Curve, infidelity=0.1):
             "mean": np.array([high * cycles * t]), "steady": np.array([excitations(steady)])}
 
 
-COMPUTE = {"noise": noise_curve, "spacing": spacing_curve, "optimum": optimum_curve, "energy": energy_at_size,
-           "pair": energy_at_size, "time": total_time}
+def settings(figure: str, c: Curve) -> dict[str, Any]:
+    return {"figure": figure, "theta": c.theta, "N": c.N, "t": c.t, "g": c.g, "window": c.window}
 
 
-def compute(curve: Curve, _run: Run):
-    start = perf_counter()
-    with jax.enable_x64():
-        arrays = {k: np.asarray(v) for k, v in COMPUTE[curve.kind](curve).items()}
-    return {"seconds": perf_counter() - start}, arrays
+def curves(figures: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """Every point of the curves: energy of the mean channel, of the rates, and the range of the draws."""
+    names = ("x", "mean", "rates", "t_opt", "R", "draw_min", "draw_median", "draw_max")
+    for figure, runs in figures.items():
+        for run in runs:
+            a = run.load_arrays()
+            if "draws" in a:
+                a |= {f"draw_{fn.__name__}": fn(a["draws"], axis=1) for fn in (np.min, np.median, np.max)}
+            for i in range(len(a["x"])):
+                values = {name: f"{a[name][i]:.6g}" if name in a else "" for name in names}
+                yield settings(figure, run.config) | values | {"draws": run.config.seeds}
 
 
-def collect(root: Path) -> None:
-    curves, sizes = [], []
-    for figure, configs in grid().items():
-        for c in configs:
-            a = Run.of(c, root).load_arrays()
-            head = {"figure": figure, "theta": c.theta, "N": c.N, "t": c.t, "g": c.g, "window": c.window}
-            if c.kind in ("energy", "pair"):
-                names = ("e_N8", "e_N4") if c.kind == "pair" else ("e",)
-                sizes += [head | {"R": c.N // 5, "protocol": c.protocol, "quantity": n, "value": f"{v:.6g}", "cycles": ""}
-                          for n, v in zip(names, a["mean"])]
-            elif c.kind == "time":
-                sizes.append(head | {"t": f"{a['t'][0]:.6g}", "R": int(a["R"][0]), "protocol": c.protocol,
-                                     "g": f"{ETA / a['t'][0] / (a['R'][0] if c.protocol == 'in turn' else 1):.6g}",
-                                     "quantity": "total time", "value": f"{a['mean'][0]:.6g}", "cycles": int(a["cycles"][0])})
+def sizes(figures: dict[str, list[Run]]) -> Iterator[dict[str, Any]]:
+    """Energies of chains with `R = N/5` frequencies, and the time until few excitations are left."""
+    for figure, runs in figures.items():
+        for run in runs:
+            c, a = run.config, run.load_arrays()
+            row = settings(figure, c)
+            if c.kind == "time":
+                t, R = a["t"][0], int(a["R"][0])
+                row |= {"t": f"{t:.6g}", "g": f"{ETA / t / (R if c.protocol == 'in turn' else 1):.6g}"}
+                quantities, cycles = ("total time",), int(a["cycles"][0])
             else:
-                for i, x in enumerate(a["x"]):
-                    row = head | {"x": f"{x:.6g}", "mean": f"{a['mean'][i]:.6g}"}
-                    row["rates"] = f"{a['rates'][i]:.6g}" if "rates" in a else ""
-                    row["t_opt"] = f"{a['t_opt'][i]:.6g}" if "t_opt" in a else ""
-                    row["R"] = int(a["R"][i]) if "R" in a else ""
-                    d = a["draws"][i] if "draws" in a else None
-                    for name, f in (("draw_min", np.min), ("draw_median", np.median), ("draw_max", np.max)):
-                        row[name] = "" if d is None else f"{f(d):.6g}"
-                    curves.append(row | {"draws": c.seeds})
-    write_rows(DATA / "curves.csv", curves)
-    write_rows(DATA / "sizes.csv", sizes)
-    print(f"{len(curves)} points, {len(sizes)} sizes")
+                quantities = ("e_N8", "e_N4") if c.kind == "pair" else ("e",)
+                R, cycles = c.N // 5, ""
+            for quantity, value in zip(quantities, a["mean"], strict=True):
+                result = {"quantity": quantity, "value": f"{value:.6g}", "cycles": cycles}
+                yield row | {"R": R, "protocol": c.protocol} | result
+
+
+def files() -> dict[str, tuple]:
+    """For every file of `data/2606_20551/` its runs and the function that evaluates them."""
+    configs = grid()
+    return {
+        "curves.csv": ({figure: configs[figure] for figure in ("1", "4", "8", "9", "10")}, curves),
+        "sizes.csv": ({figure: configs[figure] for figure in ("N-total", "N-pair", "N-time")}, sizes),
+    }
+
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    sweep_cli(grid(), compute, collect, "runs/randomized_cooling")
+    run_cli(SweepOptions, main)

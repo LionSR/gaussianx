@@ -19,9 +19,9 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import plotting
-from gaussianx.experiment import Run, sweep_cli, write_rows
+from gaussianx.experiment import Run, SweepOptions, make_files, read_data, run_cli
 
-from hubbard_holstein import HERE, RUNS, Point, Pulse, compute
+from hubbard_holstein import HERE, RUNS, Point, Pulse
 
 TABLE = HERE / "fig3_td_ngsed_pump.csv"
 COLUMNS = [
@@ -49,10 +49,11 @@ GRID = {
 }
 
 
-def rows(panel: str, pulse: Pulse, root) -> pd.DataFrame:
+def rows(panel: str, run: Run) -> pd.DataFrame:
     """Observables against time. `A_t` is the vector potential along the diagonal of the lattice, and `P_d_dq` the
     correlation of $d$-wave pairs at the smallest nonzero momenta."""
-    point, data = pulse.initial, Run.of(pulse, root).load_arrays()
+    pulse, data = run.config, run.load_arrays()
+    point = pulse.initial
     data["A_t"] = np.sqrt(2.0) * jax.vmap(pulse.field)(data["t"])[:, 0]
     if "P_d_k" in data:
         data["P_d_dq"] = data["P_d_k"][:, list(point.lattice.smallest_q_indices)].mean(axis=1)
@@ -61,9 +62,8 @@ def rows(panel: str, pulse: Pulse, root) -> pd.DataFrame:
     return pd.DataFrame({name: data.get(name) for name in COLUMNS})
 
 
-def collect(root) -> None:
-    with jax.enable_x64():
-        write_rows(TABLE, pd.concat([rows(panel, pulse, root) for panel, pulses in GRID.items() for pulse in pulses]))
+def pumps(runs) -> pd.DataFrame:
+    return pd.concat([rows(panel, run) for panel, pulses in runs.items() for run in pulses])
 
 
 def frame(ax, t, values, below: float, above: float) -> None:
@@ -77,7 +77,7 @@ def frame(ax, t, values, below: float, above: float) -> None:
 
 @plotting.style()
 def plot() -> None:
-    panels = dict(list(pd.read_csv(TABLE).groupby("panel")))
+    panels = dict(list(read_data(TABLE).groupby("panel")))
     green, box = "#047857", dict(frameon=True, facecolor="white", edgecolor="none")
     fig, ((ax_a, ax_b), (ax_c, ax_d)) = plt.subplots(2, 2, figsize=(8.6, 6.4))
 
@@ -141,5 +141,9 @@ def plot() -> None:
     plotting.savefig(fig, HERE / "fig3_td_ngsed_pump.pdf", close=True)
 
 
+def main(options: SweepOptions) -> None:
+    make_files({TABLE.name: (GRID, pumps)}, HERE, options, root=RUNS, plot=plot)
+
+
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, RUNS, plot=plot)
+    run_cli(SweepOptions, main)

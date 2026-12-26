@@ -1,27 +1,25 @@
 r"""Figures of `arXiv:2501.05562`, drawn from the files of `data_2501/`.
 
-Every function draws one figure. Its argument `load` reads a file by its name, a table as a data frame and arrays as a
-dictionary.
+Every function in `FIGURES` draws one figure from the content of the files named there, which are tables or dictionaries
+of arrays.
 """
 
 import math
-from collections.abc import Callable, Iterator
-from pathlib import Path
+from collections.abc import Mapping
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 from matplotlib import colormaps
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import NullFormatter
+from pandas import DataFrame
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays
 from gaussianx.observable import spectra
 from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST
 
-Load = Callable[[str], pd.DataFrame | dict[str, np.ndarray]]
+Data = Mapping[str, np.ndarray]
 
 GUIDE = {"color": GRAY, "lw": 0.8, "ls": "--"}
 OPEN = {"mfc": "white", "ms": 4.2, "lw": 1.25}
@@ -72,7 +70,7 @@ def diagonal_map(ax: Axes, t, orbits, limits, label: str, cmap: str) -> None:
     ax.set(xlabel="Time $t$", ylabel="Site $j_x = j_y$")
 
 
-def level_crossing(ax: Axes, curves: pd.DataFrame, crossings: pd.DataFrame, title: str) -> None:
+def level_crossing(ax: Axes, curves: DataFrame, crossings: DataFrame, title: str) -> None:
     ax.axhline(0.0, **GUIDE)
     for (U, curve), color in zip(curves.groupby("U"), shades("Blues", curves["U"].nunique())):
         ax.plot(curve["J"], curve["dE_over_Delta"], "-o", color=color, label=f"$U = {U:g}$", **OPEN)
@@ -83,7 +81,7 @@ def level_crossing(ax: Axes, curves: pd.DataFrame, crossings: pd.DataFrame, titl
     small.plot(*crossings.sort_values("U")[["U", "J_c"]].to_numpy().T, "-o", color=BLUE, ms=3.0, lw=1.1)
 
 
-def order_parameters(ax: Axes, table: pd.DataFrame, x: str, bounds: tuple[float, ...], title: str) -> None:
+def order_parameters(ax: Axes, table: DataFrame, x: str, bounds: tuple[float, ...], title: str) -> None:
     """Correlations and their radius against J or U, and the pairing at the impurity as an inset."""
     table = table.sort_values(x)
     gap = table["E_s"] - table["E_d"]
@@ -102,7 +100,7 @@ def order_parameters(ax: Axes, table: pd.DataFrame, x: str, bounds: tuple[float,
         ax.annotate(name, (crossing, 1.0), xycoords=ax.get_xaxis_transform(), fontsize=8, **place)
 
 
-def near_impurity(ax: Axes, table: pd.DataFrame, width: int, bounds: tuple[float, ...]) -> None:
+def near_impurity(ax: Axes, table: DataFrame, width: int, bounds: tuple[float, ...]) -> None:
     """Pairing at the sites around the impurity, and the correlations on one side of it as an inset."""
     ax.axvline(0.0, **GUIDE)
     ax.axhline(0.0, **GUIDE)
@@ -121,21 +119,19 @@ def near_impurity(ax: Axes, table: pd.DataFrame, width: int, bounds: tuple[float
 # --- Ground states ---
 
 
-def level_crossings(load: Load) -> Figure:
+def level_crossings(chain: DataFrame, J_c_chain: DataFrame, square: DataFrame, J_c_square: DataFrame) -> Figure:
     """Fig. 1(d, e)."""
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.9), layout="constrained")
-    chain, square = load("fig1_1d_ysr"), load("fig1_2d_ysr")
-    level_crossing(axes[0], chain, load("fig1_1d_jc"), f"(d) Chain, $N = {chain['N'].iloc[0]}$")
+    level_crossing(axes[0], chain, J_c_chain, f"(d) Chain, $N = {chain['N'].iloc[0]}$")
     size = square["size"].iloc[0]
-    level_crossing(axes[1], square, load("fig1_2d_jc"), rf"(e) Square lattice, ${size} \times {size}$")
+    level_crossing(axes[1], square, J_c_square, rf"(e) Square lattice, ${size} \times {size}$")
     return fig
 
 
-def ground_states(load: Load) -> Figure:
+def ground_states(profile: DataFrame, maps: Data, against_J: DataFrame, against_U: DataFrame) -> Figure:
     """Fig. 2."""
     layout = [["a", [["b1", "b2"], ["b3", "b4"]]], ["c", "d"]]
     fig, axes = plt.subplot_mosaic(layout, figsize=(10.5, 7.6), layout="constrained")
-    profile, maps, against_J, against_U = map(load, ("fig2_a_profile", "fig2_b_maps", "fig2_2d_Jscan", "fig2_2d_Uscan"))
     near_impurity(axes["a"], profile, 9, (0.14, 0.13, 0.34, 0.34))
     axes["a"].set(title=f"(a) Chain, $N = {profile['N'].iloc[0]}$, $U = 2$", ylim=(-0.5, 0.5))
     near = abs(maps["x"]) <= 3
@@ -156,10 +152,10 @@ def ground_states(load: Load) -> Figure:
     return fig
 
 
-def junction_ground_states(load: Load) -> Figure:
+def junction_ground_states(crossings: DataFrame, profile: DataFrame) -> Figure:
     """Fig. 5."""
     fig, axes = plt.subplots(2, 1, figsize=(4.9, 6.2), layout="constrained", height_ratios=(0.8, 1.2))
-    crossings, profile = load("fig5_2l_jc").sort_values("U"), load("fig5_b_profile")
+    crossings = crossings.sort_values("U")
     axes[0].plot(crossings["U"], crossings["J_c"], "-o", color=BLUE, ms=3.8)
     title = rf"(a) Phase boundary, $N = 2 \times {crossings['L_lead'].iloc[0]}$"
     axes[0].set(xlabel="$U$", ylabel="$J_c$", title=title)
@@ -169,10 +165,9 @@ def junction_ground_states(load: Load) -> Figure:
     return fig
 
 
-def scales(load: Load) -> Figure:
+def scales(temperatures: DataFrame, gaps: DataFrame, against_J: DataFrame, against_U: DataFrame) -> Figure:
     """Fig. A1."""
     fig, axes = plt.subplot_mosaic("acd\nbcd", figsize=(11.4, 3.85), layout="constrained", width_ratios=(3, 4, 4))
-    temperatures, gaps = load("fig11_a_TK"), load("fig11_b_gap")
     for geom, color in (("1D", BLUE), ("2D", RUST), ("2leads", GOLD)):
         rows = temperatures[temperatures["geom"] == geom]
         axes["a"].plot(rows["J_K"], rows["T_K"], "-o", color=color, ms=3.0, label=geom.replace("2leads", "Two leads"))
@@ -181,7 +176,6 @@ def scales(load: Load) -> Figure:
     axes["a"].set(xlabel="$J_K$", ylabel="$T_K$", title="(a) Kondo temperature")
     axes["a"].legend(loc="upper left")
     axes["b"].set(xlabel="$U$", ylabel=r"$\Delta$", title="(b) Pairing of the bath")
-    against_J, against_U = load("fig11_c_1dJ"), load("fig11_d_1dU")
     N = against_J["N"].iloc[0]
     order_parameters(axes["c"], against_J, "J", (0.17, 0.2, 0.36, 0.4), f"(c) Chain, $N = {N}$, $U = 2.4$")
     order_parameters(axes["d"], against_U, "U", (0.57, 0.3, 0.4, 0.4), f"(d) Chain, $N = {N}$, $J = 2.2$")
@@ -191,16 +185,15 @@ def scales(load: Load) -> Figure:
 # --- Quenches of the square lattice ---
 
 
-def quench(data: dict[str, np.ndarray], U: float, J: float) -> dict[str, np.ndarray]:
+def quench(data: Data, U: float, J: float) -> Data:
     """Observables of one quench at the times at which they are known: some of the stored quenches end earlier."""
     run = np.flatnonzero((data["U"] == U) & (data["J"] == J))[0]
     known = np.isfinite(data["sum_chi"][run])
     return {"t": data["t"][known]} | {name: data[name][run, known] for name in ("sum_chi", "magnetization", "pairing")}
 
 
-def square_quench(load: Load) -> Figure:
+def square_quench(data: Data, decay: DataFrame) -> Figure:
     """Fig. 3."""
-    data, decay = load("fig3_12_2d_quench"), load("fig3_c_decay")
     fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.6), layout="constrained")
     size = data["x"].size
     for J, color in zip((1, 2, 3, 4), shades("Blues", 4)):
@@ -228,9 +221,9 @@ def square_quench(load: Load) -> Figure:
     return fig
 
 
-def square_quench_details(load: Load) -> Figure:
+def square_quench_details(data: Data, decay: DataFrame) -> Figure:
     """Fig. A2."""
-    data, decay = load("fig3_12_2d_quench"), load("fig3_c_decay").set_index("U")
+    decay = decay.set_index("U")
     fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.5), layout="constrained")
     diagonal, size = data["diagonal"], data["x"].size
     for U, color in zip((1.6, 2.4, 3.2), shades("Blues", 3)):
@@ -262,9 +255,8 @@ def charge_peak(t: np.ndarray, current: np.ndarray, leads: int) -> int:
     return np.argmax(np.where((t >= 35.0) & before_reflection(t, leads), current, -math.inf))
 
 
-def regimes(load: Load) -> Figure:
+def regimes(data: Data) -> Figure:
     """Fig. 4(c)."""
-    data = load("fig4c_regimes")
     t, last = data["t"], 88.0
     fig, ax = plt.subplots(figsize=(5.8, 4.1), layout="constrained")
     runs = zip(("I", "II", "III", "IV"), data["J"], data["L_lead"], data["current"], (BLUE, RUST, GOLD, PLUM))
@@ -288,11 +280,9 @@ def regimes(load: Load) -> Figure:
     return fig
 
 
-def ac_josephson(load: Load) -> Figure:
+def ac_josephson(data: Data, against_V: DataFrame, against_J: DataFrame, onset: DataFrame, density: Data) -> Figure:
     """Fig. 6."""
     fig, axes = plt.subplot_mosaic("aaabbb\nccddee", figsize=(10.4, 6.9), layout="constrained")
-    data, density = load("fig6_a_traces"), load("fig6_e_density")
-    against_V, against_J, onset = map(load, ("fig6_b_Vscan", "fig6_c_Jscan", "fig6_d_Vth"))
     for J, V, current, color in zip(data["J"], data["V"], data["current"], (BLUE, RUST, GOLD)):
         axes["a"].plot(data["t"], 1e3 * current, color=color, label=f"$J = {J:g}$, $V = {V:g}$")
     title = rf"(a) $U = 2$, $N = 2 \times {data['L_lead'][0]}$"
@@ -320,11 +310,11 @@ def ac_josephson(load: Load) -> Figure:
     return fig
 
 
-def couplings(data: dict[str, np.ndarray]) -> str:
+def couplings(data: Data) -> str:
     return rf"$U = {data['U']:g}$, $J = {data['J']:g}$, $V = {data['V']:g}$, $N = 2 \times {data['L_lead']}$"
 
 
-def junction_maps(axes: dict[str, Axes], letters: str, data: dict, charge: float, correlation: float) -> None:
+def junction_maps(axes: dict[str, Axes], letters: str, data: Data, charge: float, correlation: float) -> None:
     """Density, pairing, correlations and magnetization against time in the panels with these letters."""
     t = data["t"]
     density, pairing, chi, magnetization = (axes[letter] for letter in letters)
@@ -337,9 +327,8 @@ def junction_maps(axes: dict[str, Axes], letters: str, data: dict, charge: float
         axes[letter].set(xlim=(0.0, min(88.0, t[-1])), title=f"({letter})")
 
 
-def charge_order(load: Load) -> Figure:
+def charge_order(data: Data) -> Figure:
     """Fig. 7."""
-    data = load("fig7_reg2")
     fig, axes = plt.subplot_mosaic("ab\nab\ncd\nce", figsize=(10.6, 7.4), layout="constrained")
     junction_maps(axes, "bcde", data, 0.5, -0.15)
     t, right = data["t"], np.flatnonzero(data["site"] == 1)[0]
@@ -359,18 +348,16 @@ def charge_order(load: Load) -> Figure:
     return fig
 
 
-def oscillations(load: Load) -> Figure:
+def oscillations(data: Data) -> Figure:
     """Fig. 8."""
-    data = load("fig8_reg3")
     fig, axes = plt.subplot_mosaic("abc\nabd", figsize=(12.0, 3.8), layout="constrained")
     junction_maps(axes, "abcd", data, 0.4, -0.2)
     axes["a"].set_title(f"(a) {couplings(data)}")
     return fig
 
 
-def dc_transport(load: Load) -> Figure:
+def dc_transport(data: Data, conductance: DataFrame, small_bias: DataFrame) -> Figure:
     """Fig. 9."""
-    data, conductance, small_bias = map(load, ("fig9_a_traces", "fig9_b_GV", "fig9_c_GU"))
     fig, axes = plt.subplots(1, 3, figsize=(11.6, 3.8), layout="constrained")
     for U, name in ((0.0, "Blues"), (2.0, "Reds")):
         runs = np.flatnonzero(data["U"] == U)
@@ -406,9 +393,8 @@ def dc_transport(load: Load) -> Figure:
     return fig
 
 
-def phases(load: Load) -> Figure:
+def phases(data: Data, scan: DataFrame, crossings: DataFrame) -> Figure:
     """Fig. 10."""
-    data, scan = load("fig10_ab"), load("fig10_c_Jscan")
     fig, axes = plt.subplots(3, 1, figsize=(5.1, 7.2), layout="constrained", height_ratios=(1.0, 1.0, 1.3))
     t, near = data["t"], abs(data["site"]) <= 20
     contacts = abs(data["site"][near]) == 1
@@ -424,17 +410,15 @@ def phases(load: Load) -> Figure:
     axes[1].set(xlabel="Site $j$", ylabel=r"$|\Delta_j|$", ylim=(0.0, 0.45), title="(b)")
     axes[0].legend(loc="upper right", ncols=3)
     two_scales(axes[2], scan["J"], scan["I_AC"], scan["I_DC"], (r"$I_\mathrm{AC}$", r"$I_\mathrm{DC}$"), "-o")
-    crossing = load("fig5_2l_jc").set_index("U").loc[2.0, "J_c"]
-    axes[2].axvline(crossing, **GUIDE)
+    axes[2].axvline(crossings.set_index("U").loc[2.0, "J_c"], **GUIDE)
     for name, J in (("Doublet", 0.4), ("Singlet", 1.2)):
         axes[2].text(J, 0.8, name, transform=axes[2].get_xaxis_transform(), ha="center", fontsize=8)
     axes[2].set(xlabel="$J$", title="(c) $U = 2$, $V = 0.2$")
     return fig
 
 
-def bias_scan(load: Load) -> Figure:
+def bias_scan(data: Data) -> Figure:
     """Fig. A3."""
-    data = load("fig13_bias_scan")
     fig, ax = plt.subplots(figsize=(5.5, 4.2), layout="constrained")
     ax.axhline(0.0, **GUIDE)
     for regime, V, current, color in zip(("I", "II", "III"), data["V"], data["current"], (BLUE, RUST, GOLD)):
@@ -446,9 +430,8 @@ def bias_scan(load: Load) -> Figure:
     return fig
 
 
-def preparations(load: Load) -> Figure:
+def preparations(table: DataFrame, data: Data, front: Data, onset: DataFrame) -> Figure:
     """Junctions that start as disconnected leads (`arXiv:1802.03861`) or in equilibrium (`arXiv:2501.05562`)."""
-    table, data, front = map(load, ("preparations", "preparations_currents", "preparations_front"))
     fig, axes = plt.subplot_mosaic("aabc\ndeff", figsize=(12.4, 7.0), layout="constrained")
     t, labels = front["t"], (r"$2 \pi I$", r"$\langle \sigma^z_\mathrm{imp} \rangle$")
     twin = two_scales(axes["a"], t, 2.0 * math.pi * front["current"], front["impurity_mz"], labels, "-")
@@ -472,7 +455,7 @@ def preparations(load: Load) -> Figure:
         axes[letter].set(xlabel="Bias $V$", ylabel="Conductance ($e^2 / h$)", ylim=(0.0, 3.6))
         axes[letter].set_title(f"({letter}) $U = {U:g}$, $J = 2$")
         axes[letter].legend(loc="upper right")
-    axes["e"].axvline(load("fig6_d_Vth").set_index("U").loc[2.0, "two_Delta"], **GUIDE)
+    axes["e"].axvline(onset.set_index("U").loc[2.0, "two_Delta"], **GUIDE)
 
     ax, t = axes["f"], data["t"]
     small = plotting.inset(ax, (0.62, 0.62, 0.36, 0.34), xlabel=r"$\omega / 2V$", ylabel="Spectrum")
@@ -494,29 +477,27 @@ def preparations(load: Load) -> Figure:
 
 
 FIGURES = {
-    "fig_2501_1_ysr": level_crossings,
-    "fig_2501_2_order": ground_states,
-    "fig_2501_3_2d_quench": square_quench,
-    "fig_2501_4_regimes": regimes,
-    "fig_2501_5_twolead": junction_ground_states,
-    "fig_2501_6_ac_josephson": ac_josephson,
-    "fig_2501_7_reg2_cdw": charge_order,
-    "fig_2501_8_reg3_osc": oscillations,
-    "fig_2501_9_reg4_dc": dc_transport,
-    "fig_2501_10_reg4_ac": phases,
-    "fig_2501_11_app_scales": scales,
-    "fig_2501_12_app_2d_quench": square_quench_details,
-    "fig_2501_13_app_bias_scan": bias_scan,
-    "fig6_two_lead_transport": preparations,
+    "1_ysr": (level_crossings, "fig1_1d_ysr.csv", "fig1_1d_jc.csv", "fig1_2d_ysr.csv", "fig1_2d_jc.csv"),
+    "2_order": (ground_states, "fig2_a_profile.csv", "fig2_b_maps.nc", "fig2_2d_Jscan.csv", "fig2_2d_Uscan.csv"),
+    "3_2d_quench": (square_quench, "fig3_12_2d_quench.nc", "fig3_c_decay.csv"),
+    "4_regimes": (regimes, "fig4c_regimes.nc"),
+    "5_twolead": (junction_ground_states, "fig5_2l_jc.csv", "fig5_b_profile.csv"),
+    "6_ac_josephson": (
+        ac_josephson,
+        "fig6_a_traces.nc",
+        "fig6_b_Vscan.csv",
+        "fig6_c_Jscan.csv",
+        "fig6_d_Vth.csv",
+        "fig6_e_density.nc",
+    ),
+    "7_reg2_cdw": (charge_order, "fig7_reg2.nc"),
+    "8_reg3_osc": (oscillations, "fig8_reg3.nc"),
+    "9_reg4_dc": (dc_transport, "fig9_a_traces.nc", "fig9_b_GV.csv", "fig9_c_GU.csv"),
+    "10_reg4_ac": (phases, "fig10_ab.nc", "fig10_c_Jscan.csv", "fig5_2l_jc.csv"),
+    "11_app_scales": (scales, "fig11_a_TK.csv", "fig11_b_gap.csv", "fig11_c_1dJ.csv", "fig11_d_1dU.csv"),
+    "12_app_2d_quench": (square_quench_details, "fig3_12_2d_quench.nc", "fig3_c_decay.csv"),
+    "13_app_bias_scan": (bias_scan, "fig13_bias_scan.nc"),
+    "preparations": (
+        preparations, "preparations.csv", "preparations_currents.nc", "preparations_front.nc", "fig6_d_Vth.csv"
+    ),
 }
-
-
-def draw(folder: Path) -> Iterator[tuple[str, Figure]]:
-    """Name and picture of every figure."""
-
-    def load(name: str) -> pd.DataFrame | dict[str, np.ndarray]:
-        table = folder / f"{name}.csv"
-        return pd.read_csv(table) if table.exists() else read_arrays(folder / f"{name}.nc", as_dict=True)
-
-    for name, figure in FIGURES.items():
-        yield name, figure(load)

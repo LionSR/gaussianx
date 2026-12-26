@@ -8,12 +8,18 @@ r"""Lazy ``tyro`` command-line wrappers for typed experiment configurations.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from functools import partial
+from itertools import chain
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Literal
 
+import jax
+
 from .config import Config, load
-from .store import sweep
+from .harness import write_data
+from .store import ROOT, Run, sweep
 
 
 def _import_tyro() -> Any:
@@ -119,67 +125,145 @@ def subcommand_cli(
 
 
 class SweepOptions(Config):
-    """Command line of :func:`sweep_cli`."""
+    r"""Options of :func:`make_files`. A script adds its own in a subclass, for example the sizes of its lattices."""
 
     stage: Literal["run", "collect", "plot"] = "run"
+    """Compute the runs, write the files and draw the figures, or only draw the figures."""
     figures: tuple[str, ...] = ()
-    root: Path = Path("runs")
+    """Only these files, or groups of their runs."""
+    root: Path | None = None
+    """Folder of the runs."""
     shard: tuple[int, int] | None = None
+    """Only the runs whose digest is the first number modulo the second one."""
     workers: int = 1
+    """Number of processes."""
 
 
-def sweep_cli(
-    grid: Mapping[str, Sequence[Config]],
-    compute: Callable[..., Any],
-    collect: Callable[[Path], None],
-    root: str | Path,
+def make_files(
+    files: Mapping[str, tuple[Any, Callable[[Any], Any]]],
+    data: str | Path,
+    options: SweepOptions,
     *,
+    root: str | Path = ROOT,
+    compute: Callable[[Any, Run], Any] | None = None,
     plot: Callable[[], None] | None = None,
-    argv: Sequence[str] | None = None,
 ) -> None:
-    r"""Command line of a script that computes the configurations of several figures and then writes its tables.
+    r"""Compute the runs of a paper, write the files that are made of them, or draw its figures.
 
-    ``--stage run`` sweeps the grid, optionally only the names in ``--figures`` and with
-    ``--shard i n`` or ``--workers k`` as in :func:`gaussianx.experiment.sweep`.
-    ``--stage collect`` calls ``collect(root)`` and then ``plot()``, and ``--stage plot`` only
-    ``plot()``, which draws the figures again from the written tables.
+    The stage ``run`` only computes, so that the tasks of a job array can share the runs. ``collect``
+    writes the files whose runs are complete and then calls ``plot``. Runs and files are computed in
+    double precision.
 
     Parameters
     ----------
-    grid : Mapping[str, Sequence[Config]]
-        Configurations of each figure.
-    compute : Callable
-        Computes one configuration, as in :func:`gaussianx.experiment.sweep`.
-    collect : Callable[[Path], None]
-        Reads the finished runs below a root and writes the tables. :func:`gaussianx.experiment.finished`
-        selects the figures whose runs are all there.
-    root : str or Path
-        Default root of the runs.
-    plot : Callable[[], None] or None, optional
-        Draws the figures from the tables.
-    argv : Sequence[str] or None, optional
-        Explicit argument vector. Defaults to ``sys.argv[1:]``.
+    files : Mapping[str, tuple[Any, Callable]]
+        For the name of every file its runs and a function. The runs are given as one configuration, or as
+        configurations in nested lists, tuples and dictionaries. The function takes the same structure with
+        the finished :class:`Run` of every configuration, and returns the content of the file for
+        :func:`write_data`. For a file that needs no runs, `None` stands in their place, and the function
+        takes no argument. Files are written in this order, so a file that is made of others follows them.
+    data : str or Path
+        Folder of the files.
+    options : SweepOptions
+        Usually from the command line, as in the example. ``options.figures`` holds names of files, with or
+        without their suffix, or keys of the dictionaries that contain their runs. A name that is both
+        stands for the file.
+    root : str or Path, optional
+        Folder of the runs if ``options.root`` is `None`.
+    compute : Callable or None, optional
+        Computes a configuration as in :func:`sweep`. The default is its method ``compute(run)``. The wall time
+        is added to the metrics as ``seconds``, unless they have an entry with this name.
+    plot : Callable or None, optional
+        Draws the figures from the files.
+
+    Examples
+    --------
+    ::
+
+        class Options(SweepOptions):
+            L: int = 32  # sites of the chain
+
+        def main(options: Options) -> None:
+            chains = [Chain(L=options.L, V=V) for V in (0.5, 1.0, 1.5)]
+            make_files({"energy.csv": (chains, energies)}, "data", options)
+
+        run_cli(Options, main)
     """
-    options = _import_tyro().cli(SweepOptions, default=SweepOptions(root=Path(root)), args=argv)
     if options.stage == "plot" and plot is None:
-        raise ValueError("this script draws no figures from its tables")
-    if options.stage != "run":
-        if options.stage == "collect":
-            collect(options.root)
-        if plot is not None:
-            plot()
+        raise ValueError("this script draws no figures from its files")
+    root = options.root or root
+    chosen = _choose(files, set(options.figures))
+    if options.stage == "run":
+        configs = chain.from_iterable(chosen.values())
+        done = sweep(configs, partial(_compute, compute), root=root, shard=options.shard, workers=options.workers)
+        print(f"{len(done)} runs, {sum(run.metrics.get('seconds', 0.0) for run in done):.0f} s of computation")
         return
-    if unknown := set(options.figures) - set(grid):
-        raise ValueError(f"unknown figures {sorted(unknown)}; choose from {list(grid)}")
-    configs = [c for name, group in grid.items() if not options.figures or name in options.figures for c in group]
-    done = sweep(configs, compute, root=options.root, shard=options.shard, workers=options.workers)
-    seconds = sum(run.metrics.get("seconds", 0.0) for run in done)
-    print(f"{len(done)} runs" + (f", {seconds:.0f} s of computation" if seconds else ""))
+    if options.stage == "collect":
+        for name in chosen:
+            configs, content = files[name]
+            runs = _map(partial(Run.of, root=root), configs)
+            complete = [run.complete for _, run in _leaves(runs)]
+            if not all(complete):
+                print(f"{name}: {complete.count(False)} of {len(complete)} runs are missing")
+                continue
+            with jax.enable_x64():
+                write_data(Path(data) / name, content() if runs is None else content(runs))
+    if plot is not None:
+        plot()
+
+
+def _choose(files: Mapping[str, tuple[Any, Callable]], wanted: set[str]) -> dict[str, list[Any]]:
+    """Configurations of the wanted files, or of the wanted groups in them, or of all files if none are named."""
+    titles = {name: {name, Path(name).stem} for name in files}
+    known = every_title = set().union(*titles.values())
+    chosen = {}
+    for name, (configs, _) in files.items():
+        leaves = [(titles[name] | (keys - every_title), config) for keys, config in _leaves(configs)]
+        known = known.union(*(keys for keys, _ in leaves))
+        selected = [config for keys, config in leaves if not wanted or wanted & keys]
+        if selected or not wanted or wanted & titles[name]:
+            chosen[name] = selected
+    if unknown := wanted - known:
+        raise ValueError(f"unknown figures {sorted(unknown)}; choose from {[Path(name).stem for name in files]}")
+    return chosen
+
+
+def _compute(compute: Callable[[Any, Run], Any] | None, config: Any, run: Run) -> Any:
+    """Compute a configuration in double precision, and add the wall time to the metrics that it returns."""
+    start = perf_counter()
+    with jax.enable_x64():
+        result = jax.block_until_ready(config.compute(run) if compute is None else compute(config, run))
+    if result is None:  # the results are already in the folder of the run
+        return None
+    metrics, *others = result if isinstance(result, tuple) else (result,)
+    timed = {"seconds": perf_counter() - start, **metrics}
+    return (timed, *others) if others else timed
+
+
+def _leaves(tree: Any, keys: frozenset[str] = frozenset()) -> Iterator[tuple[frozenset[str], Any]]:
+    """The objects in nested lists, tuples and dictionaries, with the keys that lead to each. `None` is no object."""
+    if isinstance(tree, Mapping):
+        for key, part in tree.items():
+            yield from _leaves(part, keys | {str(key)})
+    elif isinstance(tree, list | tuple):
+        for part in tree:
+            yield from _leaves(part, keys)
+    elif tree is not None:
+        yield keys, tree
+
+
+def _map(fn: Callable[[Any], Any], tree: Any) -> Any:
+    """Apply `fn` to the objects of :func:`_leaves`. Unlike `jax.tree.map` it keeps the order of the dictionaries."""
+    if isinstance(tree, Mapping):
+        return {key: _map(fn, part) for key, part in tree.items()}
+    if isinstance(tree, list | tuple):
+        return type(tree)(_map(fn, part) for part in tree)
+    return None if tree is None else fn(tree)
 
 
 __all__ = [
     "SweepOptions",
+    "make_files",
     "run_cli",
     "subcommand_cli",
-    "sweep_cli",
 ]

@@ -11,10 +11,11 @@ Run from the repository root::
     python benchmarks/ngsmps/reproduce_2607_08176_gallery.py --stage run --workers 8
     python benchmarks/ngsmps/reproduce_2607_08176_gallery.py --stage collect  # `data_2607/` and the figures
 
-`--stage plot` only draws the figures (`gallery_figures.py`) from `data_2607/`.
+The names after `--figures` are those of the files in `data_2607/`. `--stage plot` only draws the figures
+(`gallery_figures.py`).
 """
 
-import sys
+from collections.abc import Callable
 from functools import lru_cache, partial
 from math import prod, sqrt
 from operator import attrgetter
@@ -22,15 +23,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
 
-import gallery_figures
+from gallery_figures import FIGURES
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
 import xarray as xr
 
 from gaussianx import plotting
 from gaussianx.ed import QuSpinEDBackend, plan
-from gaussianx.experiment import Config, Run, read_arrays, sweep_cli, write_arrays, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
 from gaussianx.lattice import Lattice, PeriodicLattice
 from gaussianx.models.ngsed import peierls_test_field, solve_ngsed_ground, solve_ngsmps_realspace_ground
 from gaussianx.observable import microscope
@@ -38,7 +40,7 @@ from gaussianx.observable.pairing import cooper_channel_correlations, dressed_pa
 from gaussianx.vqs import EffectiveHubbardHamiltonian, PairCorrelations
 
 HERE = Path(__file__).resolve().parent
-DATA, RUNS = HERE / "data_2607", HERE / "runs"
+DATA = HERE / "data_2607"
 ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "jiang_2026_ngsmps"
 
 # Published exponents (K_rho, K_sigma, K_d) and hopping amplitudes along x and y at (u, lambda)
@@ -149,7 +151,7 @@ class Point(Config, kw_only=True):
         solution = solve_ngsmps_realspace_ground(hopping, self.U, coupling, self.omega, backend, **start)
         return solution.checked(), backend, solution.value.moments
 
-    def compute(self) -> tuple[dict[str, Any], dict[str, Any]]:
+    def compute(self, run: Run) -> tuple[dict[str, Any], dict[str, Any]]:
         r"""Energy and record of the solver, and the arrays from which the figures follow.
 
         `W_x` are the displacements that follow the electrons, and `dressing` is the reduction of the hopping by the
@@ -178,12 +180,7 @@ class Point(Config, kw_only=True):
         return {"energy": solution.objective, **record}, arrays
 
 
-def compute(point: Point, _run: Run):
-    with jax.enable_x64():
-        return jax.device_get(point.compute())
-
-
-def grid(published: bool = False) -> dict[str, Any]:
+def points(published: bool) -> dict[str, Any]:
     r"""Points of the figures and tables, in nested lists that follow the axes of the arrays in `data_2607/`.
 
     With `published` they have the sizes of the paper. The small lattices have the fillings closest to those.
@@ -235,10 +232,10 @@ def grid(published: bool = False) -> dict[str, Any]:
             "without_repulsion": undoped(U=0.0, lam=0.4),
             "cut": [undoped(U=u, lam=1.0) for u in (1.6, 1.8, 2.0, 2.4, 2.8)],
         },
-        "tables": {
-            "exponents_at": [undoped(U=u, lam=lam) for u, lam in TABLE_1],
-            "hopping_at": [undoped(U=u, lam=lam) for u, lam in TABLE_2],
-            "torus": [
+        "table1": {"cylinders": [undoped(U=u, lam=lam) for u, lam in TABLE_1]},
+        "table2": {
+            "cylinders": [undoped(U=u, lam=lam) for u, lam in TABLE_2],
+            "tori": [
                 Point(geometry="tilted", shape=(8,), U=u, lam=lam, omega=5.0, ansatz="momentum") for u, lam in TABLE_2
             ],
         },
@@ -268,10 +265,13 @@ def grid(published: bool = False) -> dict[str, Any]:
     }
 
 
-def load(point: Point, root: Path) -> SimpleNamespace:
-    """Energy, record of the solver and arrays of a finished point."""
-    run = Run.of(point, root)
-    return SimpleNamespace(point=point, **run.metrics, **run.load_arrays())
+def of_solutions(content: Callable[..., Any]) -> Callable[[dict[str, Any]], Any]:
+    """Pass the finished points to `content` by name, each with its energy, record of the solver and arrays."""
+
+    def solution(run: Run) -> SimpleNamespace:
+        return SimpleNamespace(point=run.config, **run.metrics, **run.load_arrays())
+
+    return lambda runs: content(**jax.tree.map(solution, runs))
 
 
 def each(quantity, solutions) -> np.ndarray:
@@ -349,7 +349,7 @@ def localized_polaron_V(s) -> np.ndarray:
     return 2.0 * s.point.omega * W.T @ W - 2.0 * (g.T @ W + W.T @ g)
 
 
-def fig1(ring, chain) -> dict[str, Any]:
+def fig1(ring, chain) -> xr.Dataset:
     """Attraction between neighbors, and the spread of the density over the sites of a ring or inside a chain."""
 
     def around_ring(s):
@@ -361,7 +361,7 @@ def fig1(ring, chain) -> dict[str, Any]:
         return abs(np.diagonal(localized_polaron_V(s), 1)[center - 2 : center + 2].mean())
 
     dims = ("doping", "r_g", "lambda")
-    return {
+    return xr.Dataset({
         "L_pbc": ring[0][0][0].point.n_sites,
         "L_obc": chain[0][0][0].point.n_sites,
         "rgs": ("r_g", each(lambda s: len(s.point.tail), [row[0] for row in ring[0]])),
@@ -372,10 +372,10 @@ def fig1(ring, chain) -> dict[str, Any]:
         "nstd_obc": (dims, each(lambda s: s.density[1:-1].std(), chain)),
         **solver_record("pbc", dims, ring),
         **solver_record("obc", dims, chain),
-    }
+    })
 
 
-def fig2(separated, uniform) -> dict[str, Any]:
+def fig2(separated, uniform) -> xr.Dataset:
     """Density of a chain with few holes, and decay of the correlations from three sites of one with more holes."""
     s, L = uniform, uniform.point.n_sites
 
@@ -383,7 +383,7 @@ def fig2(separated, uniform) -> dict[str, Any]:
         sites = range(L // 4 - 1, L // 4 + 2)
         return "r", np.mean([np.abs(correlations[i, i + 1 : i + 1 + L // 2]) for i in sites], axis=0)
 
-    return {
+    return xr.Dataset({
         "L": L,
         "E_ps": separated.energy / L,
         "n_prof": ("site", separated.density),
@@ -392,14 +392,14 @@ def fig2(separated, uniform) -> dict[str, Any]:
         "Frho": decay(connected(s)),
         "Fsig": decay(spins(s)),
         "Fsstar": decay(s.bond_pairs),
-    }
+    })
 
 
-def fig3(points) -> dict[str, Any]:
+def fig3(points) -> xr.Dataset:
     """Staggered structure factors of density and spin, and the double occupancy."""
     dims = ("lambda", "u")
     Lx, Ly = points[0][0].point.shape
-    return {
+    return xr.Dataset({
         "Lx": Lx,
         "Ly": Ly,
         "us": ("u", each(lambda s: s.point.U, points[0])),
@@ -408,7 +408,7 @@ def fig3(points) -> dict[str, Any]:
         "S_pi": (dims, each(lambda s: structure_factor(s, spins(s)), points)),
         "n_d": (dims, each(lambda s: s.doublons.mean(), points)),
         **solver_record("solve", dims, points),
-    }
+    })
 
 
 def exponents(s) -> np.ndarray:
@@ -418,11 +418,11 @@ def exponents(s) -> np.ndarray:
     return -np.polyfit(np.log(np.arange(1, Lx)), np.log(decays).T, 1)[0]
 
 
-def fig4_tables(without_repulsion, cut) -> dict[str, Any]:
+def fig4_tables(without_repulsion, cut) -> xr.Dataset:
     r"""Correlations along a cylinder at $u = 0$, and the exponents of three of them at $\lambda = 1$."""
     s, (Lx, Ly) = without_repulsion, without_repulsion.point.shape
     K_rho, K_sigma, K_d = each(exponents, cut).T
-    return {
+    return xr.Dataset({
         "Lx": Lx,
         "Ly": Ly,
         "rs": ("r", np.arange(1, Lx)),
@@ -435,40 +435,33 @@ def fig4_tables(without_repulsion, cut) -> dict[str, Any]:
         "K_rho_e": ("u", K_rho),
         "K_sig_e": ("u", K_sigma),
         "K_d_e": ("u", K_d),
-    }
+    })
 
 
-def write_tables(exponents_at, hopping_at, torus) -> None:
-    """Tables I and II next to the published values."""
-
-    def rounded(values):
-        return [f"{value:.4f}" for value in values]
-
-    names = ("K_rho", "K_sigma", "K_d")
-    write_rows(
-        DATA / "table1_luttinger.csv",
-        [[*at, *rounded(exponents(s)), *paper] for (at, paper), s in zip(TABLE_1.items(), exponents_at)],
-        ["u", "lambda", *(f"{name}_repro" for name in names), *(f"{name}_pub" for name in names)],
-    )
-
-    def amplitudes(s):
-        """Hopping from a site in the middle of the cylinder to its neighbors along `x` and `y`."""
-        Lx, Ly = s.point.shape
-        site = Lx // 2 * Ly
-        return s.dressing[site, [site + Ly, site + 1]]
-
-    neighbor = torus[0].point.lattice.pos_neighbors[0, 0]
-    write_rows(
-        DATA / "table2_teff.csv",
-        [
-            [*at, *rounded([*amplitudes(s), t.dressing[0, neighbor]]), *paper]
-            for (at, paper), s, t in zip(TABLE_2.items(), hopping_at, torus)
-        ],
-        ["u", "lambda", "t_eff_x_cyl", "t_eff_y_cyl", "t_eff_torus8", "t_eff_x_pub", "t_eff_y_pub"],
-    )
+def beside_published(published: dict, names: tuple[str, ...], rows) -> pd.DataFrame:
+    """Table of `(u, lambda)`, of the computed `rows` with four decimals and of the `published` values."""
+    table = [
+        [*at, *(f"{value:.4f}" for value in row), *paper]
+        for (at, paper), row in zip(published.items(), rows, strict=True)
+    ]
+    return pd.DataFrame(table, columns=["u", "lambda", *names])
 
 
-def fig5_7(models) -> dict[str, Any]:
+def table1(cylinders) -> pd.DataFrame:
+    names = "K_rho_repro", "K_sigma_repro", "K_d_repro", "K_rho_pub", "K_sigma_pub", "K_d_pub"
+    return beside_published(TABLE_1, names, map(exponents, cylinders))
+
+
+def table2(cylinders, tori) -> pd.DataFrame:
+    """Hopping from a site in the middle of a cylinder to its neighbors along `x` and `y`, and on a torus."""
+    (Lx, Ly), neighbor = cylinders[0].point.shape, tori[0].point.lattice.pos_neighbors[0, 0]
+    site = Lx // 2 * Ly
+    names = "t_eff_x_cyl", "t_eff_y_cyl", "t_eff_torus8", "t_eff_x_pub", "t_eff_y_pub"
+    rows = [[*s.dressing[site, [site + Ly, site + 1]], t.dressing[0, neighbor]] for s, t in zip(cylinders, tori)]
+    return beside_published(TABLE_2, names, rows)
+
+
+def fig5_7(models) -> xr.Dataset:
     r"""Profiles along a doped cylinder without and with phonons, and an estimate of the double occupancy.
 
     The estimate is $\sum_j 2 (\tilde t_{ij} / \Delta E_{ij})^2 \langle P_{ij} \rangle$ over the neighbors $j$ of
@@ -498,26 +491,26 @@ def fig5_7(models) -> dict[str, Any]:
 
     rows = [profiles(s) for s in models]
     arrays = {name: (("case", dim), np.stack([row[name][1] for row in rows])) for name, (dim, _) in rows[0].items()}
-    return {"Lx": Lx, "Ly": Ly, "rs": ("r", np.arange(1, Lx)), "kx_grid": ("kx", kx), **arrays}
+    return xr.Dataset({"Lx": Lx, "Ly": Ly, "rs": ("r", np.arange(1, Lx)), "kx_grid": ("kx", kx), **arrays})
 
 
-def fig6(cylinder) -> dict[str, Any]:
+def fig6(cylinder) -> xr.Dataset:
     """Density of a doped cylinder and the interaction of one site in the middle with the others."""
     Lx, Ly = cylinder.point.shape
     x, y = Lx // 2, Ly // 2
     V = localized_polaron_V(cylinder)[x * Ly + y].reshape(Lx, Ly)
     V[x, y] = 0.0
-    return {
+    return xr.Dataset({
         "Lx": Lx,
         "Ly": Ly,
         "ic_x": x,
         "ic_y": y,
         "n_map": (("x", "y"), cylinder.density.reshape(Lx, Ly)),
         "V_map": (("x", "y"), V),
-    }
+    })
 
 
-def fig8(extended, onsite) -> dict[str, Any]:
+def fig8(extended, onsite) -> xr.Dataset:
     """Energy per hole on rings. The first point of every list has no holes."""
     arrays = {}
     for name, rings in (("ext", extended), ("loc", [onsite])):
@@ -528,10 +521,10 @@ def fig8(extended, onsite) -> dict[str, Any]:
         ]
         dopings, energies = np.array(sorted(rows)).T
         arrays |= {f"deltas_{name}": (f"delta_{name}", dopings), f"ehole_{name}": (f"delta_{name}", energies)}
-    return arrays
+    return xr.Dataset(arrays)
 
 
-def fig9(a, b, c) -> dict[str, Any]:
+def fig9(a, b, c) -> xr.Dataset:
     """Orders and pairs on a torus for both kinds of phonon parameters, and with holes also the uniform state."""
     arrays = {"N": c["mps"][0].point.n_sites}
     quantities = {
@@ -552,7 +545,7 @@ def fig9(a, b, c) -> dict[str, Any]:
     energies = {name: each(attrgetter("energy"), solutions) for name, solutions in c.items()}
     moments = {name: each(lambda s: np.mean(s.density - 2.0 * s.doublons), solutions) for name, solutions in c.items()}
     uniform = each(lambda s: s.density.std() < 1e-3, c["uniform"])  # see `Point`
-    return arrays | {
+    return xr.Dataset(arrays | {
         "us_c": ("u_c", each(lambda s: s.point.U, c["mps"])),
         "E_c_ed": ("u_c", energies["ed"]),
         "mz2_c_ed": ("u_c", moments["ed"]),
@@ -561,28 +554,28 @@ def fig9(a, b, c) -> dict[str, Any]:
         "E_c_low": ("u_c", energies["mps"]),
         "mz2_c_low": ("u_c", moments["mps"]),
         "nstd_c_low": ("u_c", each(lambda s: s.density.std(), c["mps"])),
-    }
+    })
 
 
-def fig10(cylinder, ladder) -> dict[str, Any]:
+def fig10(cylinder, ladder) -> xr.Dataset:
     """Correlations between singlets along a cylinder, and the density of an open ladder with charge order."""
     F_xx, F_xy = pairs_along_x(cylinder)
-    return {
+    return xr.Dataset({
         "rs_bond": ("r_bond", np.arange(1, len(F_xx) + 1)),
         "Fxx": ("r_bond", np.abs(F_xx)),
         "Fxy": ("r_bond", np.abs(F_xy)),
         "n_lad": (("x", "y"), ladder.density.reshape(ladder.point.shape)),
         "Npi_lad": structure_factor(ladder, ladder.density_density),
-    }
+    })
 
 
-def fig11(odd, even, three_legs) -> dict[str, Any]:
+def fig11(odd, even, three_legs) -> xr.Dataset:
     """Double occupancy of cylinders with an odd and an even number of legs, and correlations with three legs."""
     s, (Lx, Ly) = three_legs, three_legs.point.shape
     Qx, Qy = np.linspace(0.0, 2.0 * np.pi, 37), 2.0 * np.pi * np.arange(1, 4) / 3
     momenta = np.stack(np.broadcast_arrays(Qx, Qy[:, None]), axis=-1)
     F_xx, F_xy = pairs_along_x(s)
-    return {
+    return xr.Dataset({
         "Lx3": Lx,
         "Ly3": Ly,
         "lams_scan": ("lambda", each(lambda s: s.point.lam, odd)),
@@ -600,56 +593,36 @@ def fig11(odd, even, three_legs) -> dict[str, Any]:
         **solver_record("scan3", "lambda", odd),
         **solver_record("scan4", "lambda", even),
         **solver_record("cyl3", (), s),
+    })
+
+
+def files(published: bool) -> dict[str, tuple]:
+    """For every file of `data_2607/` its points and the function that evaluates them."""
+    runs, size = points(published), "cluster" if published else "local"
+    arrays = (fig1, fig2, fig3, fig4_tables, fig5_7, fig6, fig8, fig9, fig10, fig11)
+    return {
+        **{f"{fn.__name__}_{size}.nc": (runs[fn.__name__], of_solutions(fn)) for fn in arrays},
+        "table1_luttinger.csv": (runs["table1"], of_solutions(table1)),
+        "table2_teff.csv": (runs["table2"], of_solutions(table2)),
     }
 
 
-# File name of every figure, and the function above that computes its arrays. The function has the name of the points in
-# `grid` and of the data file.
-FIGURES = {
-    "fig1_2607_1d_vnn": fig1,
-    "fig2_2607_1d_ps_corrs": fig2,
-    "fig3_2607_2d_phase_diagram": fig3,
-    "fig4_2607_2d_corrs_ks": fig4_tables,
-    "fig5_2607_doped_afm_stripe": fig5_7,
-    "fig6_2607_bipolaronic_stripe": fig6,
-    "fig7_2607_effective_theory": fig5_7,
-    "fig8_2607_maxwell": fig8,
-    "fig9_2607_torus_benchmark": fig9,
-    "fig10_2607_supplemental_4leg": fig10,
-    "fig11_2607_ny3_frustration": fig11,
-}
-
-
-def data_file(arrays, published: bool) -> Path:
-    return DATA / f"{arrays.__name__}_{'cluster' if published else 'local'}.nc"
-
-
-def collect(published: bool, root: Path) -> None:
-    DATA.mkdir(exist_ok=True)
-    with jax.enable_x64():
-        solutions = jax.tree.map(partial(load, root=root), grid(published))
-        for arrays in dict.fromkeys(FIGURES.values()):
-            write_arrays(data_file(arrays, published), xr.Dataset(arrays(**solutions[arrays.__name__])))
-        write_tables(**solutions["tables"])
+class Options(SweepOptions):
+    cluster: bool = False  # the lattices of the paper
 
 
 @plotting.style()
-def plot(published: bool) -> None:
-    for name, arrays in FIGURES.items():
-        number = name.split("_")[0]
-        data = read_arrays(data_file(arrays, published), as_dict=True)
-        figure = getattr(gallery_figures, number)(SimpleNamespace(**data))
-        webp = ASSETS / f"repro_2607_{number}.webp"
+def plot(size: str) -> None:
+    for name, (draw, source) in FIGURES.items():
+        figure = draw(SimpleNamespace(**read_data(DATA / f"{source}_{size}.nc", as_dict=True)))
+        webp = ASSETS / f"repro_2607_{draw.__name__}.webp"
         plotting.savefig(figure, HERE / f"{name}.pdf", webp=webp, dpi=200, max_width=1650, close=True)
 
 
+def main(options: Options) -> None:
+    size = "cluster" if options.cluster else "local"
+    make_files(files(options.cluster), DATA, options, root=HERE / "runs", plot=partial(plot, size))
+
+
 if __name__ == "__main__":
-    published = "--cluster" in sys.argv
-    sweep_cli(
-        {name: jax.tree.leaves(points) for name, points in grid(published).items()},
-        compute,
-        partial(collect, published),
-        RUNS,
-        plot=partial(plot, published),
-        argv=[argument for argument in sys.argv[1:] if argument != "--cluster"],
-    )
+    run_cli(Options, main)

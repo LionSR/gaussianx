@@ -12,6 +12,7 @@ Run from the repository root (needs `gaussianx[benchmarks]`)::
 """
 
 import math
+from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from time import perf_counter
@@ -23,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from gaussianx import driver, fock, plotting
-from gaussianx.experiment import Config, Run, finished, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
 from gaussianx.gaussian.bosons import purity_defect
 from gaussianx.operator import BoseHubbard, boson_linear_word, boson_quadratic_word
 from gaussianx.vqs import BosonGaussian, Coherent, GaussianSum
@@ -72,7 +73,7 @@ class Evolution(Config, kw_only=True):
             circles = BosonGaussian(circles.Delta_R, vacuum)
         return GaussianSum(coeffs, circles).normalize()
 
-    def compute(self) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+    def compute(self, run: Run) -> tuple[dict[str, float], dict[str, np.ndarray]]:
         sites = len(self.alpha)
         H = BoseHubbard(jnp.array(self.hopping), jnp.full(sites, self.U))
         x = [boson_linear_word(row) for row in jnp.eye(2 * sites)[:sites]]
@@ -104,11 +105,6 @@ class Evolution(Config, kw_only=True):
 
         out = jax.device_get(out) | {"t": times, "x_exact": values[:, :sites], "n_exact": values[:, sites:]}
         return {"seconds": seconds}, out | {"fidelity": jnp.abs(jnp.sum(exact.conj() * kets, axis=1)) ** 2}
-
-
-def compute(config: Evolution, run: Run):
-    with jax.enable_x64():
-        return jax.device_get(config.compute())
 
 
 def grid() -> dict[str, list[Evolution]]:
@@ -143,38 +139,46 @@ def imbalance(x: np.ndarray, n: np.ndarray) -> np.ndarray:
 OBSERVABLES = {"kerr": ("x", position), "bose_hubbard": ("imbalance", imbalance)}
 
 
-def collect(root: Path) -> None:
-    summary = []
-    for model, configs in finished(grid(), root):
-        name, observable = OBSERVABLES[model]
-        table = {}
-        for config in configs:
-            run = Run.of(config, root)
-            data = run.load_arrays()
-            values, exact = observable(data["x"], data["n"]), observable(data["x_exact"], data["n_exact"])
-            number_error = (data["n"] - data["n_exact"]).sum(axis=1)
-            drift, fidelity = np.abs(data["energy"] - data["energy"][0]), data["fidelity"]
-            table |= {"t": data["t"], f"{name}_ed": exact}
-            table |= {f"{name}_{config.label}": values, f"fid_{config.label}": fidelity, f"dE_{config.label}": drift}
-            summary.append(
-                {
-                    "model": model,
-                    "branches": config.branches,
-                    "squeezed": config.squeezed,
-                    "energy": data["energy"][0],
-                    "energy_drift": drift.max(),
-                    "norm_drift": np.abs(data["norm"] - 1.0).max(),
-                    "purity_defect": data["purity_defect"].max(),
-                    "observable_error": np.abs(values - exact).max(),
-                    "number_error": np.abs(number_error).max(),
-                    "initial_fidelity": fidelity[0],
-                    "min_fidelity": fidelity.min(),
-                    "final_fidelity": fidelity[-1],
-                    **run.metrics,
-                }
-            )
-        write_rows(HERE / f"{model}_trajectories.csv", pd.DataFrame(table), float_format="%.10g")
-    write_rows(HERE / "summary.csv", summary)
+def series(model: str, run: Run) -> dict[str, np.ndarray]:
+    """The observable of the model from the superposition and from the exact state, and the errors of the state."""
+    observable, data = OBSERVABLES[model][1], run.load_arrays()
+    return data | {
+        "values": observable(data["x"], data["n"]),
+        "exact": observable(data["x_exact"], data["n_exact"]),
+        "drift": abs(data["energy"] - data["energy"][0]),
+    }
+
+
+def trajectories(model: str, runs: Sequence[Run]) -> pd.DataFrame:
+    name, table = OBSERVABLES[model][0], {}
+    for run in runs:
+        out, label = series(model, run), run.config.label
+        table |= {"t": out["t"], f"{name}_ed": out["exact"]}
+        table |= {f"{name}_{label}": out["values"], f"fid_{label}": out["fidelity"], f"dE_{label}": out["drift"]}
+    return pd.DataFrame(table).map("{:.10g}".format)
+
+
+def summary(runs: Mapping[str, Sequence[Run]]) -> list[dict]:
+    rows = []
+    for model, group in runs.items():
+        for run in group:
+            out = series(model, run)
+            rows.append({
+                "model": model,
+                "branches": run.config.branches,
+                "squeezed": run.config.squeezed,
+                "energy": out["energy"][0],
+                "energy_drift": out["drift"].max(),
+                "norm_drift": abs(out["norm"] - 1.0).max(),
+                "purity_defect": out["purity_defect"].max(),
+                "observable_error": abs(out["values"] - out["exact"]).max(),
+                "number_error": abs((out["n"] - out["n_exact"]).sum(axis=1)).max(),
+                "initial_fidelity": out["fidelity"][0],
+                "min_fidelity": out["fidelity"].min(),
+                "final_fidelity": out["fidelity"][-1],
+                "seconds": run.metrics["seconds"],
+            })
+    return rows
 
 
 # --- Figure ---
@@ -193,7 +197,7 @@ def plot() -> None:
     figure, axes = plt.subplots(2, 2, figsize=(8.8, 6.0), layout="constrained")
     lines = {}
     for (left, right), (model, (name, _)) in zip(axes, OBSERVABLES.items()):
-        table = pd.read_csv(HERE / f"{model}_trajectories.csv")
+        table = read_data(HERE / f"{model}_trajectories.csv")
         t = table.t / (4.0 * math.pi) if model == "kerr" else table.t
         lines["Exact"] = left.plot(t, table[f"{name}_ed"], color=plotting.INK, lw=1.7)[0]
         for key, (label, color, line) in STYLES.items():
@@ -211,5 +215,11 @@ def plot() -> None:
     plotting.savefig(figure, HERE / "fig1_boson_multi_gaussian_tdvp.pdf", close=True)
 
 
+def main(options: SweepOptions) -> None:
+    runs = grid()
+    files = {f"{model}_trajectories.csv": (group, partial(trajectories, model)) for model, group in runs.items()}
+    make_files(files | {"summary.csv": (runs, summary)}, HERE, options, root=HERE / "runs", plot=plot)
+
+
 if __name__ == "__main__":
-    sweep_cli(grid(), compute, collect, HERE / "runs", plot=plot)
+    run_cli(SweepOptions, main)

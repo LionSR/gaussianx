@@ -19,22 +19,20 @@ Fig. 12 always have the size of the paper. `--stage plot` only draws the figures
 """
 
 import math
-from argparse import ArgumentParser
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import cache, partial
 from pathlib import Path
-from time import perf_counter
-from typing import Any
+from typing import Any, Literal
 
-import figures_1904
 import jax
 import jax.numpy as jnp
 import numpy as np
 import xarray as xr
+from figures_1904 import FIGURES
 
 from gaussianx import dynamics, lattice, minimizers, plotting
 from gaussianx.driver import RealTime
-from gaussianx.experiment import Config, Run, finished, records, replace, sweep_cli, write_arrays
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, replace, run_cli, stacked
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 from gaussianx.vqs import NonGaussian
@@ -203,36 +201,21 @@ class ResonantLevel(Config):
         return {"N_tran": -charge[-1]}, {"t": 0.2 * np.arange(current.size), "current": current}
 
 
-def compute(config: GroundState | Spectrum | Evolution | ResonantLevel, run: Run) -> tuple[dict[str, Any], Any]:
-    begin = perf_counter()
-    with jax.enable_x64():
-        metrics, arrays = jax.device_get(config.compute(run))
-    return {"seconds": perf_counter() - begin} | metrics, arrays
-
-
 # --- Data of the figures ---
 
-Groups = Mapping[str, list[Config]]
+Groups = Mapping[str, Sequence[Run]]
 
 
-def loaded(config: Config, root: Path) -> dict[str, Any]:
-    """Settings, convergence and results of one run."""
-    run = Run.of(config, root)
-    [row] = records([run])
-    return {name.removeprefix("start."): value for name, value in row.items()} | run.load_arrays()
+def plain(results: Mapping[str, Any]) -> dict[str, Any]:
+    """Results of one or of several runs, in which a setting `start.U` of the ground state is called `U`."""
+    return {name.removeprefix("start."): value for name, value in results.items()}
 
 
-def stacked(configs: list[Config], root: Path) -> dict[str, np.ndarray]:
-    """The same for several runs, along the first axis."""
-    runs = [loaded(config, root) for config in configs]
-    return {name: np.stack([run[name] for run in runs]) for name in runs[0]}
-
-
-def correlations(groups: Groups, root: Path) -> xr.Dataset:
+def correlations(runs: Mapping[str, Run]) -> xr.Dataset:
     """Fig. 3: spin correlations of the molecule with one lead, and a control in a field, where C_y and C_z differ."""
     data = {}
-    for key, [config] in groups.items():
-        out = loaded(config, root)
+    for key, run in runs.items():
+        out = run.results()
         data |= {f"{key}_c{axis}": ("site", out[f"C_{axis}"]) for axis in "xyz"}
         data |= {f"{key}_{name}": out[name] for name in ("residual", "steps")}
         data[f"{key}_meta"] = ("meta", [out[name] for name in ("U", "Gamma", "n_d", "m_z")])
@@ -241,37 +224,37 @@ def correlations(groups: Groups, root: Path) -> xr.Dataset:
     return xr.Dataset(data, attrs={"meta": "U, Gamma, n_d, m_z"})
 
 
-def spectra(groups: Groups, root: Path, *, meta: tuple[str, ...]) -> xr.Dataset:
+def spectra(runs: Mapping[str, Run], *, meta: tuple[str, ...]) -> xr.Dataset:
     """Figs. 4 and 6."""
     data = {"omega": ("omega", OMEGA)}
-    for key, [config] in groups.items():
-        out = loaded(config, root)
+    for key, run in runs.items():
+        out = plain(run.results())
         data |= {f"{key}_Aw": ("omega", out["A"]), f"{key}_meta": ("meta", [out[name] for name in meta])}
         data |= {f"{key}_{name}": out[name] for name in ("residual", "steps", "norm_n0") if name in out}
     attrs = {"meta": ", ".join(meta), "norm": "integral of A over omega", "norm_n0": "the same without phonons"}
     return xr.Dataset(data | {"N_bath": out["sites"]}, attrs=attrs)
 
 
-def equilibrium(groups: Groups, root: Path) -> xr.Dataset:
+def equilibrium(groups: Groups) -> xr.Dataset:
     """Fig. 5: charge of the molecule and position of the phonon against g, and correlations for three couplings."""
     data = {"sites": ("site", np.arange(1, 101))}
     for key in ("kondo", "do"):
-        out = stacked(groups[key], root)
+        out = stacked(groups[key])
         names = {"g": "g", "nd": "n_d", "x": "x", "mz": "m_z", "residual": "residual", "steps": "steps"}
         data |= {f"{name}_{key}": (f"g_{key}", out[source]) for name, source in names.items()}
     for key in ("k", "d"):
-        out = stacked(groups[key], root)
+        out = stacked(groups[key])
         data |= {f"{key}_c_{round(10 * g):02d}": ("site", C[:100]) for g, C in zip(out["g"], out["C_x"])}
         names = {"mz": "m_z", "residual": "residual", "steps": "steps"}
         data |= {f"{key}_corr_{name}": ("g_corr", out[source]) for name, source in names.items()}
     return xr.Dataset(data | {"g_corr": ("g_corr", out["g"])})
 
 
-def conductance(groups: Groups, root: Path) -> xr.Dataset:
+def conductance(groups: Groups) -> xr.Dataset:
     """Fig. 7: averages before the front of the current returns from the ends of the leads."""
     data = {}
-    for key, configs in groups.items():
-        out = stacked(configs, root)
+    for key, runs in groups.items():
+        out = plain(stacked(runs))
         t, L, V = out["t"][0], out["sites"][0], out["V"]
         window = (t >= 0.42 * L) & (t <= 0.82 * L)
         current = 0.5 * (out["currents"][:, window, 1] - out["currents"][:, window, 0]).mean(axis=1)
@@ -282,11 +265,11 @@ def conductance(groups: Groups, root: Path) -> xr.Dataset:
     return xr.Dataset(data | {"L_lead": L}, attrs={"units": units})
 
 
-def traces(groups: Groups, root: Path) -> xr.Dataset:
+def traces(groups: Groups) -> xr.Dataset:
     """Figs. 8 and 10: charge, phonon and current for four amplitudes, and tests of all runs."""
     data = {"V0_traces": ("trace", list(TRACES))}
-    for key, configs in groups.items():
-        out = stacked(configs, root)
+    for key, runs in groups.items():
+        out = plain(stacked(runs))
         t, shown = out["t"][0], np.isin(out["V"], TRACES)
         current, number = out["currents"][:, :, 0], out["n_d"] + out["lead_numbers"].sum(axis=2)
         curves = {"I": current, "nd": out["n_d"]} | ({"x": out["x"], "p": out["p"]} if out["g"][0] else {})
@@ -315,21 +298,21 @@ def against_amplitude(values: np.ndarray) -> tuple[str, np.ndarray]:
     return "V0_all", np.r_[0.0, values]
 
 
-def transferred_charge(groups: Groups, root: Path) -> xr.Dataset:
+def transferred_charge(groups: Groups) -> xr.Dataset:
     """Fig. 9: electrons that a pulse has moved from the left lead until the time 42."""
     data = {}
-    for key, configs in groups.items():
-        out = stacked(configs, root)
+    for key, runs in groups.items():
+        out = plain(stacked(runs))
         end = np.flatnonzero(out["t"][0] <= 42.0 + 1e-6)[-1]
         data |= {f"Ntr_{key}": against_amplitude(transferred(out)[:, end]), "V0": against_amplitude(out["V"])}
     return xr.Dataset(data | {"L_lead": out["sites"][0]})
 
 
-def averaged_charge(groups: Groups, root: Path) -> xr.Dataset:
+def averaged_charge(groups: Groups) -> xr.Dataset:
     """Fig. 11: the same against time, and its average over three periods of the phonon."""
     data = {"V0_traces": ("trace", list(TRACES))}
-    for key, configs in groups.items():
-        out = stacked(configs, root)
+    for key, runs in groups.items():
+        out = plain(stacked(runs))
         t, charge = out["t"][0], transferred(out)
 
         def average(end: float) -> tuple[str, np.ndarray]:
@@ -347,11 +330,11 @@ def averaged_charge(groups: Groups, root: Path) -> xr.Dataset:
     return xr.Dataset(data | {"L_lead": out["sites"][0]}, attrs=attrs)
 
 
-def resonant_levels(groups: Groups, root: Path) -> xr.Dataset:
+def resonant_levels(groups: Groups) -> xr.Dataset:
     """Fig. 12."""
     data = {"L_lead": 100, "V0_traces": ("trace", list(TRACES))}
-    for key, configs in groups.items():
-        out = stacked(configs, root)
+    for key, runs in groups.items():
+        out = stacked(runs)
         data |= {f"Ntr_{key}": ("V0", out["N_tran"]), "V0_sweep": ("V0", out["V"]), "t": ("t", out["t"][0])}
         if key != "0_empty":
             data[f"I_{key}"] = (("trace", "t"), out["current"][np.isin(out["V"], TRACES)])
@@ -359,11 +342,18 @@ def resonant_levels(groups: Groups, root: Path) -> xr.Dataset:
     return xr.Dataset(data, attrs={"zero_mode": zero_mode})
 
 
-Collector = Callable[[Groups, Path], xr.Dataset]
+class Options(SweepOptions):
+    profile: Literal["local", "full"] = "local"  # leads and times of Figs. 7 to 11, see the text above
 
 
-def files(full: bool) -> dict[str, tuple[Groups, Collector]]:
-    """Runs of every file in `data_1904/`, grouped by the names of its variables, and the function that writes it."""
+def with_source(number: int, function: Callable[[Any], xr.Dataset]) -> Callable[[Any], xr.Dataset]:
+    """The `function` that makes the file of one figure, which then also names the figure and this script."""
+    source = f"arXiv:1904.00932 Fig. {number}, reproduce_1904_00932.py"
+    return lambda runs: function(runs).assign_attrs(source=source)
+
+
+def files(full: bool) -> dict[str, tuple]:
+    """Runs of every file in `data_1904/`, grouped by the names of its variables, and the function that makes it."""
     screened = GroundState(sites=101, U=1.0, Gamma=0.16)
     kondo = GroundState(sites=101, U=1.0, Gamma=0.04)
     mixed = GroundState(sites=101, U=0.25, Gamma=0.04)
@@ -384,7 +374,7 @@ def files(full: bool) -> dict[str, tuple[Groups, Collector]]:
         start = replace(state, sites=L, folded=False, g=g)
         return [Evolution(start=start, V=0.25 * k, time=time, **options) for k in range(1, 9)]
 
-    def both(g: float) -> Groups:
+    def both(g: float) -> dict[str, list[Evolution]]:
         """Pulses on a doubly occupied molecule and on a singlet with the leads, whose electron numbers would drift."""
         held = replace(kondo, penalty=3.5)
         return {"do": pulses(double, g, step=0.1, stride=2), "k": pulses(held, g, step=0.06, stride=4)}
@@ -393,15 +383,13 @@ def files(full: bool) -> dict[str, tuple[Groups, Collector]]:
         return [ResonantLevel(eps_d=eps_d, V=0.1 * k, zero_mode=zero_mode) for k in range(21)]
 
     in_field = replace(screened, hz=0.05)
-    spectrum = {key: [Spectrum(start=state)] for key, state in {"a": kondo, "b": double}.items()}
+    spectrum = {key: Spectrum(start=state) for key, state in {"a": kondo, "b": double}.items()}
     with_phonon = {"a": (kondo, 0.3), "b": (double, 0.3), "c": (kondo, 0.8), "d": (double, 0.8)}
-    dressed = {key: [Spectrum(start=replace(state, g=g))] for key, (state, g) in with_phonon.items()}
-    return {
-        "fig3": (
-            {"a": [screened], "b": [kondo], "c": [mixed], "d": [double], "control": [in_field]}, correlations
-        ),
-        "fig4": (spectrum, partial(spectra, meta=("U", "Gamma", "n_d", "norm"))),
-        "fig5": (
+    dressed = {key: Spectrum(start=replace(state, g=g)) for key, (state, g) in with_phonon.items()}
+    figures = {
+        3: ({"a": screened, "b": kondo, "c": mixed, "d": double, "control": in_field}, correlations),
+        4: (spectrum, partial(spectra, meta=("U", "Gamma", "n_d", "norm"))),
+        5: (
             {
                 "kondo": coupled(screened, np.linspace(0.0, 1.0, 31)),
                 "do": coupled(even, sweep),
@@ -410,40 +398,33 @@ def files(full: bool) -> dict[str, tuple[Groups, Collector]]:
             },
             equilibrium,
         ),
-        "fig6": (dressed, partial(spectra, meta=("U", "g", "n_d", "m_z", "x", "omega_re", "alpha", "norm"))),
-        "fig7": (
+        6: (dressed, partial(spectra, meta=("U", "g", "n_d", "m_z", "x", "omega_re", "alpha", "norm"))),
+        7: (
             {
                 "a": dc(screened, (-0.5, -0.4, -0.3, -0.2, -0.1, -0.04, 0.0, 0.04, 0.1, 0.2, 0.3, 0.4, 0.5)),
                 "b": dc(double, (-0.2, -0.05, 0.1, 0.22, 0.3, 0.36, 0.4, 0.44, 0.48, 0.52, 0.58, 0.68, 0.8)),
             },
             conductance,
         ),
-        "fig8": (both(0.0), traces),
-        "fig9": (both(0.0), transferred_charge),
-        "fig10": (both(0.2), traces),
-        "fig11": (both(0.2), averaged_charge),
-        "fig12": ({"m05": level(-0.5), "0": level(0.0), "0_empty": level(0.0, zero_mode=False)}, resonant_levels),
+        8: (both(0.0), traces),
+        9: (both(0.0), transferred_charge),
+        10: (both(0.2), traces),
+        11: (both(0.2), averaged_charge),
+        12: ({"m05": level(-0.5), "0": level(0.0), "0_empty": level(0.0, zero_mode=False)}, resonant_levels),
     }
-
-
-def collect(entries: Mapping[str, tuple[Groups, Collector]], grid: Mapping[str, list[Config]], root: Path) -> None:
-    for name, _ in finished(grid, root):
-        groups, collector = entries[name]
-        source = f"arXiv:1904.00932 Fig. {name.removeprefix('fig')}, reproduce_1904_00932.py"
-        write_arrays(DATA / f"{name}.nc", collector(groups, root).assign_attrs(source=source))
+    return {f"fig{number}.nc": (runs, with_source(number, make)) for number, (runs, make) in figures.items()}
 
 
 @plotting.style()
 def plot() -> None:
-    for name, figure in figures_1904.draw(DATA):
-        asset = ASSETS / f"{name.replace('fig_1904_', 'repro_1904_fig')}.webp"
-        plotting.savefig(figure, HERE / f"{name}.pdf", webp=asset, close=True)
+    for name, (draw, source) in FIGURES.items():
+        pdf, webp = HERE / f"fig_1904_{name}.pdf", ASSETS / f"repro_1904_fig{name}.webp"
+        plotting.savefig(draw(read_data(DATA / source, as_dict=True)), pdf, webp=webp, close=True)
+
+
+def main(options: Options) -> None:
+    make_files(files(options.profile == "full"), DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--profile", choices=("local", "full"), default="local")
-    options, others = parser.parse_known_args()
-    entries = files(options.profile == "full")
-    grid = {name: [config for group in groups.values() for config in group] for name, (groups, _) in entries.items()}
-    sweep_cli(grid, compute, partial(collect, entries, grid), HERE / "runs", plot=plot, argv=others)
+    run_cli(Options, main)

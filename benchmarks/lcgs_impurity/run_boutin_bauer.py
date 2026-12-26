@@ -16,31 +16,27 @@ Run from the repository root::
 for `hpc_summary.csv` with 60 and 100 sites.
 """
 
-import sys
-from functools import partial
-from pathlib import Path
+from itertools import chain
 from typing import ClassVar
 
-import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 from impurity import (
     HERE,
     RUNS,
     Chain,
     Stage,
     channel_correlations,
-    compute,
-    load,
     open_chain_entropy,
+    result,
+    results,
     screening_cloud,
 )
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from gaussianx import fock, plotting
-from gaussianx.experiment import finished, sweep_cli, write_rows
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 from gaussianx.minimizers import minimize_gaussian_sum
 from gaussianx.observable.spectra import sorensen_filter
 from gaussianx.operator import fermion_spin_exchange_word
@@ -80,23 +76,6 @@ def kondo(sites: int, coupling: float, rank: int, steps: int) -> Chain:
     return Chain("kondo", sites, (Stage(coupling, rank, steps),), seed=7)
 
 
-def grid(large: bool) -> dict[str, list[Chain]]:
-    """Calculations for every table."""
-    if large:
-        sums = [anderson(Chain, L, coupling, (1, 2, 4, 8, 16), 300) for L in (60, 100) for coupling in (5.0, 10.0)]
-        return {"hpc_summary": [*sums, *(kondo(L, g, 24, 350) for L in (60, 100) for g in KONDO)]}
-    ranks = (1, 2, 4, 8)
-    sums = [anderson(Chain, 16, coupling, ranks, 200) for coupling in (5.0, 10.0, 20.0)]
-    small = [anderson(Chain, 6, 2.0 / 0.36, (1, 2, 4, 8, 12), 260, U=2.0)]  # t' = 0.6
-    return {
-        "siam_convergence": [sums[0], anderson(GreedyChain, 16, 5.0, ranks, 200)],
-        "siam_screening": sums[:1],
-        "siam_entropy": sums,
-        "two_channel_kondo": [kondo(16, g, 12, 260) for g in KONDO],
-        "ed_verification": small + [kondo(6, 0.5, rank, 450) for rank in (2, 4, 8, 12, 16)],
-    }
-
-
 def exact(H) -> tuple[float, np.ndarray]:
     """Lowest energy with three electrons of each spin on 6 sites, and the correlations of the impurity spin."""
     space = fock.FermionFock(12, (3, 3))
@@ -125,10 +104,10 @@ def uniform_correlations(C: np.ndarray) -> np.ndarray:
     return -sorensen_filter(channel_correlations(C), order=1)
 
 
-# One function for each table, which has the results of all stages of all chains
+# --- Tables ---
 
 
-def siam_convergence(chains):
+def siam_convergence(runs):
     return [
         {
             "method": method,
@@ -139,20 +118,20 @@ def siam_convergence(chains):
             "steps": state.steps,
             "residual": state.residual,
         }
-        for method, results in zip(("boutin_bauer", "greedy_fed + varpro"), chains)
-        for state in results
+        for method, run in zip(("boutin_bauer", "greedy_fed + varpro"), runs)
+        for state in results(run)
     ]
 
 
-def siam_screening(chains):
+def siam_screening(run):
     return [
         {"M": state.stage.rank, "x": x, "C": C, "Sigma": Sigma}
-        for state in chains[0]
+        for state in results(run)
         for x, (C, Sigma) in enumerate(zip(state.C, screening_cloud(state.C)))
     ]
 
 
-def siam_entropy(chains):
+def siam_entropy(runs):
     return [
         {
             "u_over_gamma": state.stage.coupling,
@@ -163,12 +142,12 @@ def siam_entropy(chains):
             "S_imp": impurity,
             "residual": state.residual,
         }
-        for *_, state in chains
+        for state in map(result, runs)
         for l, (S2, free, impurity) in enumerate(zip(state.S2, *impurity_entropy(state.S2)))
     ]
 
 
-def two_channel_kondo(chains):
+def two_channel_kondo(runs):
     return [
         {
             "g": state.stage.coupling,
@@ -180,24 +159,24 @@ def two_channel_kondo(chains):
             "charge": 1.0 - 4.0 / 3.0 * state.C[0],  # <(n_0 - 1)^2>
             "residual": state.residual,
         }
-        for (state,) in chains
+        for state in map(result, runs)
         for r, (K, K_U) in enumerate(zip(channel_correlations(state.C), uniform_correlations(state.C)), start=1)
     ]
 
 
-def ed_verification(chains):
+def ed_verification(runs):
     rows = []
-    for model, results in (("siam", chains[0]), ("2ck", [state for (state,) in chains[1:]])):
-        E, C = exact(results[0].chain.hamiltonian()[1])
-        for state in results:
+    for model, states in (("siam", results(runs["anderson"])), ("2ck", list(map(result, runs["kondo"])))):
+        E, C = exact(states[0].chain.hamiltonian()[1])
+        for state in states:
             errors = {"error": state.E - E, "max_C_error": np.abs(state.C - C).max()}
             rows.append({"model": model, "M": state.stage.rank, "E_total": state.E, "E_ed": E} | errors)
     return rows
 
 
-def hpc_summary(chains):
+def hpc_summary(runs):
     rows = []
-    for state in (state for results in chains for state in results):
+    for state in chain.from_iterable(map(results, runs)):
         coupling, siam = state.stage.coupling, state.chain.model == "anderson"
         rows.append(
             {
@@ -217,24 +196,30 @@ def hpc_summary(chains):
     return rows
 
 
-TABLES = {
-    function.__name__: function
-    for function in (siam_convergence, siam_screening, siam_entropy, two_channel_kondo, ed_verification, hpc_summary)
-}
-
-
-def collect(points: dict[str, list[Chain]], root: Path) -> None:
-    """Write the tables whose calculations are complete."""
-    for name, chains in finished(points, root):
-        with jax.enable_x64():
-            rows = TABLES[name]([[load(part, root) for part in chain.beginnings] for chain in chains])
-        write_rows(HERE / f"{name}.csv", rows)
+def files(large: bool) -> dict[str, tuple]:
+    """For every table its calculations and the function that evaluates them."""
+    if large:
+        sums = [anderson(Chain, L, coupling, (1, 2, 4, 8, 16), 300) for L in (60, 100) for coupling in (5.0, 10.0)]
+        return {"hpc_summary.csv": ([*sums, *(kondo(L, g, 24, 350) for L in (60, 100) for g in KONDO)], hpc_summary)}
+    ranks = (1, 2, 4, 8)
+    sums = [anderson(Chain, 16, coupling, ranks, 200) for coupling in (5.0, 10.0, 20.0)]
+    small = {
+        "anderson": anderson(Chain, 6, 2.0 / 0.36, (1, 2, 4, 8, 12), 260, U=2.0),  # t' = 0.6
+        "kondo": [kondo(6, 0.5, rank, 450) for rank in (2, 4, 8, 12, 16)],
+    }
+    return {
+        "siam_convergence.csv": ([sums[0], anderson(GreedyChain, 16, 5.0, ranks, 200)], siam_convergence),
+        "siam_screening.csv": (sums[0], siam_screening),
+        "siam_entropy.csv": (sums, siam_entropy),
+        "two_channel_kondo.csv": ([kondo(16, g, 12, 260) for g in KONDO], two_channel_kondo),
+        "ed_verification.csv": (small, ed_verification),
+    }
 
 
 @plotting.style()
 def plot() -> None:
     names = ("siam_convergence", "siam_screening", "siam_entropy", "two_channel_kondo", "ed_verification")
-    convergence, screening, entropy, correlations, errors = (pd.read_csv(HERE / f"{name}.csv") for name in names)
+    convergence, screening, entropy, correlations, errors = (read_data(HERE / f"{name}.csv") for name in names)
     figure, ((ax_a, ax_b), (ax_c, ax_d)) = plt.subplots(2, 2, figsize=(10.4, 7.7))
 
     lowest = convergence.E_total.min()
@@ -317,9 +302,13 @@ def plot() -> None:
     plotting.savefig(figure, HERE / "fig1_boutin_bauer_impurity.pdf", webp=webp, dpi=200, max_width=1650, close=True)
 
 
+class Options(SweepOptions):
+    cluster: bool = False  # 60 and 100 sites, for `hpc_summary.csv`
+
+
+def main(options: Options) -> None:
+    make_files(files(options.cluster), HERE, options, root=RUNS, plot=plot)
+
+
 if __name__ == "__main__":
-    arguments = sys.argv[1:]
-    if large := "--cluster" in arguments:
-        arguments.remove("--cluster")
-    points = grid(large)
-    sweep_cli(points, compute, partial(collect, points), RUNS, plot=plot, argv=arguments)
+    run_cli(Options, main)

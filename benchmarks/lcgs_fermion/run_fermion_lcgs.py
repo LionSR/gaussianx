@@ -28,11 +28,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
-from reproduce_1408_2567 import EXACT, Basis, compute, load
+from reproduce_1408_2567 import EXACT, Basis
 from scipy.special import logsumexp
 
 from gaussianx import ed, plotting
-from gaussianx.experiment import Config, Run, finished, sweep_cli, write_rows
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
 from gaussianx.lattice import space_group_irrep
 from gaussianx.minimizers import (
     minimize_gaussian_mixture,
@@ -45,7 +45,6 @@ from gaussianx.reference import Hubbard, Lattice, Problem, Sector, SpinlessTV
 from gaussianx.vqs import GaussianMixture, GaussianSum, SlaterKet, SpinSlater
 
 HERE = Path(__file__).resolve().parent
-RUNS = HERE / "runs"
 ASSET = HERE.parents[1] / "docs/assets/benchmarks/lcgs/repro_fig1_fermion_lcgs.webp"
 SIZES = (1, 2, 4, 8)
 TEMPERATURES = (0.2, 0.4, 0.7, 1.0, 1.5, 2.0)
@@ -173,44 +172,37 @@ class Mixtures(Config):
         return {}, over_starts(solve, jnp.asarray(TEMPERATURES))
 
 
-def grid() -> dict[str, list[Config]]:
-    """Calculations for every table."""
-    clusters = [torus(*shape, U) for shape in ((2, 4), (4, 4)) for U in (4.0, 8.0)]
-    options = {"n_electrons": 16, "n_det": 16, "n_beta": 6, "max_iter": 20_000}
-    return {
-        "tv_ground_state": [GroundStates(ring(L, V)) for L in (8, 10) for V in (1.5, 2.5)],
-        "tv_thermal": [Mixtures(ring(8, 1.5), objective, M) for objective in ("renyi2", "vn") for M in SIZES],
-        "hubbard_2d": [GroundStates(problem, projected) for problem in clusters for projected in (False, True)],
-        "hubbard4x4_fed": [Basis(U=U, seed=seed, **options) for U in (4, 8) for seed in range(3)],
-    }
-
-
 # --- Tables ---
 
+STARTS = ["residual", "converged", "n_starts", "n_converged", "start_spread"]
 
-def per_site(task: Config, root: Path) -> pd.DataFrame:
+
+def per_site(run: Run) -> pd.DataFrame:
     """Results of one calculation, with energies and variances per site."""
-    table, n_sites = pd.DataFrame(load(task, root)), task.problem.lattice.n_sites
+    table, n_sites = pd.DataFrame(run.load_arrays()), run.config.problem.lattice.n_sites
     names = {"E": "E_per_site", "variance": "var_per_site"}
     return table.assign(**{name: table[name] / n_sites for name in (*names, "start_spread")}).rename(columns=names)
 
 
-def ring_table(tasks: list[GroundStates], root: Path) -> pd.DataFrame:
+def ring_table(runs: list[Run]) -> pd.DataFrame:
     tables = []
-    for task in tasks:
-        L, exact = task.problem.lattice.n_sites, ed.exact(task.problem).energy
-        table = per_site(task, root).assign(L=L, V=task.problem.model.V, E_ED_per_site=exact / L)
+    for run in runs:
+        problem = run.config.problem
+        L, exact = problem.lattice.n_sites, ed.exact(problem).energy
+        table = per_site(run).assign(L=L, V=problem.model.V, E_ED_per_site=exact / L)
         tables.append(table.assign(err_per_site=table.E_per_site - table.E_ED_per_site))
-    return pd.concat(tables)
+    energies = ["E_per_site", "E_ED_per_site", "err_per_site", "var_per_site"]
+    return pd.concat(tables)[["L", "V", "M", *energies, *STARTS]]
 
 
-def mixture_table(tasks: list[Mixtures], root: Path) -> pd.DataFrame:
+def mixture_table(runs: list[Run]) -> pd.DataFrame:
     """Free energies of the mixtures, of the Gibbs state and of the state with the lowest Rényi-2 free energy.
 
     `F_rank_M_ED` is the lowest von Neumann free energy of any state of rank `M`.
     """
     tables = []
-    for task in tasks:
+    for run in runs:
+        task = run.config
         L, exact = task.problem.lattice.n_sites, ed.exact(task.problem)
         levels = np.sort(np.repeat(exact.arrays["energy"], exact.arrays["multiplicity"]))
         references = []
@@ -219,11 +211,13 @@ def mixture_table(tasks: list[Mixtures], root: Path) -> pd.DataFrame:
             free = {"F_ED": gibbs["free_energy"], "F_rank_M_ED": -T * logsumexp(-levels[: task.M] / T)}
             free |= {"F_2_opt_ED": optimum["free_energy"], "F_2_Gibbs": gibbs["energy"] - T * gibbs["renyi2"]}
             references.append({f"{name}_per_site": value / L for name, value in free.items()})
-        table = per_site(task, root).assign(L=L, V=task.problem.model.V, M=task.M, objective=task.objective)
+        table = per_site(run).assign(L=L, V=task.problem.model.V, M=task.M, objective=task.objective)
         table["F_vn_per_site"] = table.E_per_site - table["T"] * table.S_vn / L
         table["F_2_per_site"] = table.E_per_site - table["T"] * table.S_2 / L
         tables.append(pd.concat([table, pd.DataFrame(references)], axis=1))
-    return pd.concat(tables)
+    results = ["F_vn_per_site", "F_2_per_site", "E_per_site", "S_vn", "S_2", "var_per_site"]
+    references = [f"{name}_per_site" for name in ("F_ED", "F_rank_M_ED", "F_2_opt_ED", "F_2_Gibbs")]
+    return pd.concat(tables)[["L", "V", "objective", "M", "T", *results, *references, *STARTS]]
 
 
 def recovery(table: pd.DataFrame) -> pd.Series:
@@ -231,24 +225,27 @@ def recovery(table: pd.DataFrame) -> pd.Series:
     return 100 * (table.E_UHF_per_site - table.E_per_site) / (table.E_UHF_per_site - table.E_ED_per_site)
 
 
-def hubbard_table(tasks: list[GroundStates], root: Path) -> pd.DataFrame:
+def hubbard_table(runs: dict[str, list[Run]]) -> pd.DataFrame:
     tables = []
-    for task in tasks:
-        (Lx, Ly), U = task.problem.lattice.shape, task.problem.model.U
-        exact = EXACT[U] if Lx == 4 else ed.exact(task.problem).energy / 8
-        single = load(GroundStates(task.problem), root)["E"][0] / (Lx * Ly)
-        table = per_site(task, root).assign(Lx=Lx, Ly=Ly, U=U, projected=task.projected)
-        table = table.assign(E_ED_per_site=exact, E_UHF_per_site=single)
-        tables.append(table.assign(err_per_site=table.E_per_site - exact, corr_recovery_pct=recovery(table)))
-    return pd.concat(tables)
+    for sums, projected_sums in zip(runs["sums"], runs["projected"]):
+        problem = sums.config.problem
+        (Lx, Ly), U = problem.lattice.shape, problem.model.U
+        exact = EXACT[U] if Lx == 4 else ed.exact(problem).energy / 8
+        single = per_site(sums).E_per_site[0]
+        for run in (sums, projected_sums):
+            table = per_site(run).assign(Lx=Lx, Ly=Ly, U=U, projected=run.config.projected)
+            table = table.assign(E_ED_per_site=exact, E_UHF_per_site=single)
+            tables.append(table.assign(err_per_site=table.E_per_site - exact, corr_recovery_pct=recovery(table)))
+    energies = ["E_per_site", "E_ED_per_site", "err_per_site", "corr_recovery_pct", "var_per_site"]
+    return pd.concat(tables)[["Lx", "Ly", "U", "projected", "M", *energies, *STARTS]]
 
 
-def symmetric_table(tasks: list[Basis], root: Path) -> pd.DataFrame:
+def symmetric_table(runs: dict[str, list[Run]]) -> pd.DataFrame:
     """Lowest energy of the three starts with `M` determinants."""
     rows = []
-    for U in (4, 8):
-        bases = {task.seed: load(task, root) for task in tasks if task.U == U}
-        single = load(GroundStates(torus(4, 4, U)), root)["E"][0] / 16
+    for sums in runs["sums"]:
+        U, single = int(sums.config.problem.model.U), per_site(sums).E_per_site[0]
+        bases = {run.config.seed: run.load_arrays() for run in runs["bases"] if run.config.U == U}
         for M in (1, 2, 4, 8, 12, 16):
             energies = {seed: basis["energies"][M - 1] / 16 for seed, basis in bases.items()}
             seed = min(energies, key=energies.get)
@@ -256,35 +253,25 @@ def symmetric_table(tasks: list[Basis], root: Path) -> pd.DataFrame:
             row |= {"E_ED_per_site": EXACT[U], "E_UHF_per_site": single, "seed": seed, "n_starts": len(bases)}
             rows.append(row | {"start_spread": max(energies.values()) - energies[seed]})
     table = pd.DataFrame(rows)
-    return table.assign(corr_recovery_pct=recovery(table))
+    table = table.assign(corr_recovery_pct=recovery(table))
+    energies = ["E_per_site", "E_ED_per_site", "corr_recovery_pct"]
+    return table[["U", "M", *energies, "converged", "seed", "n_starts", "start_spread"]]
 
 
-_STARTS = ["residual", "converged", "n_starts", "n_converged", "start_spread"]
-_FREE = ["F_vn", "F_2", "E", "S_vn", "S_2", "var", "F_ED", "F_rank_M_ED", "F_2_opt_ED", "F_2_Gibbs"]
-_ENERGIES = ["E_per_site", "E_ED_per_site"]
-TABLES = {
-    "tv_ground_state": (ring_table, ["L", "V", "M", *_ENERGIES, "err_per_site", "var_per_site", *_STARTS]),
-    "tv_thermal": (
-        mixture_table,
-        ["L", "V", "objective", "M", "T", *(q if q in ("S_vn", "S_2") else f"{q}_per_site" for q in _FREE), *_STARTS],
-    ),
-    "hubbard_2d": (
-        hubbard_table,
-        ["Lx", "Ly", "U", "projected", "M", *_ENERGIES, "err_per_site", "corr_recovery_pct", "var_per_site", *_STARTS],
-    ),
-    "hubbard4x4_fed": (
-        symmetric_table,
-        ["U", "M", *_ENERGIES, "corr_recovery_pct", "converged", "seed", "n_starts", "start_spread"],
-    ),
-}
-
-
-def collect(points: dict[str, list[Config]], root: Path) -> None:
-    """Write the tables whose calculations are complete."""
-    with jax.enable_x64():
-        for name, tasks in finished(points, root):
-            table, columns = TABLES[name]
-            write_rows(HERE / f"{name}.csv", table(tasks, root)[columns].to_dict("records"))
+def files() -> dict[str, tuple]:
+    """For every table its calculations and the function that evaluates them."""
+    clusters = [torus(*shape, U) for shape in ((2, 4), (4, 4)) for U in (4.0, 8.0)]
+    sums = [GroundStates(problem) for problem in clusters]
+    projected = [GroundStates(problem, projected=True) for problem in clusters]
+    options = {"n_electrons": 16, "n_det": 16, "n_beta": 6, "max_iter": 20_000}
+    bases = [Basis(U=U, seed=seed, **options) for U in (4, 8) for seed in range(3)]
+    mixtures = [Mixtures(ring(8, 1.5), objective, M) for objective in ("renyi2", "vn") for M in SIZES]
+    return {
+        "tv_ground_state.csv": ([GroundStates(ring(L, V)) for L in (8, 10) for V in (1.5, 2.5)], ring_table),
+        "tv_thermal.csv": (mixtures, mixture_table),
+        "hubbard_2d.csv": ({"sums": sums, "projected": projected}, hubbard_table),
+        "hubbard4x4_fed.csv": ({"bases": bases, "sums": sums[2:]}, symmetric_table),
+    }
 
 
 # --- Figure ---
@@ -309,7 +296,7 @@ def legends(ax, colors: str, lines: str, solid: str, dashed: str) -> None:
 @plotting.style()
 def plot() -> None:
     names = ("tv_ground_state", "tv_thermal", "hubbard_2d")
-    rings, mixtures, hubbard = (pd.read_csv(HERE / f"{name}.csv") for name in names)
+    rings, mixtures, hubbard = (read_data(HERE / f"{name}.csv") for name in names)
     figure, ((a, b), (c, d)) = plt.subplots(2, 2, figsize=(9.6, 7.2))
     open_line = {"ls": "--", "mfc": "white", "lw": 1.0}
 
@@ -348,6 +335,9 @@ def plot() -> None:
     plotting.savefig(figure, HERE / "fig1_fermion_lcgs.pdf", webp=ASSET, close=True)
 
 
+def main(options: SweepOptions) -> None:
+    make_files(files(), HERE, options, root=HERE / "runs", plot=plot)
+
+
 if __name__ == "__main__":
-    points = grid()
-    sweep_cli(points, compute, partial(collect, points), RUNS, plot=plot)
+    run_cli(SweepOptions, main)

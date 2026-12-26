@@ -26,7 +26,7 @@ python benchmarks/ngsed/reproduce_2101_03495.py --stage collect  # writes the da
 python benchmarks/ngsed/reproduce_2101_03495.py --stage plot     # draws the figures again from the data
 ```
 
-The first five scripts have these options. A job array can share the states with `--shard i n`, and `--figures` computes only the named groups of the `GRID` in a script. The PDF files are for reading here, and the two `reproduce` scripts also write the pictures of the documentation.
+The first five scripts have these options. A job array can share the states with `--shard i n`, and `--figures` computes only the states for the named files, for example `--figures fig7_binding`. The PDF files are for reading here, and the two `reproduce` scripts also write the pictures of the documentation.
 
 ## Clusters
 

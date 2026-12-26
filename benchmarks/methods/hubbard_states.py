@@ -142,12 +142,7 @@ def main(opts: Options):
     ]
     with jax.enable_x64():
         rows = records(sweep(grid, compute, root=opts.root))
-    write_rows(
-        Path(__file__).with_suffix(".csv"),
-        rows,
-        columns=list(dict.fromkeys(k for row in rows for k in row)),
-        lineterminator="\n",
-    )
+    write_rows(Path(__file__).with_suffix(".csv"), rows)
 
 
 if __name__ == "__main__":

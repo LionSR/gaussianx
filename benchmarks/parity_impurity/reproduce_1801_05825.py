@@ -13,9 +13,7 @@ the figures (`figures_1801.py`).
 
 import json
 import math
-from argparse import ArgumentParser
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 import jax
@@ -25,21 +23,19 @@ import xarray as xr
 from figures_1801 import FIGURES
 from kondo_chains import (
     T_K,
-    Collector,
     GroundState,
     Junction,
     Quench,
-    command_line,
     conductance,
+    dataset,
     field_scan,
-    loaded,
     log_fit,
     magnetization,
-    stacked,
+    make,
 )
 from scipy.optimize import curve_fit
 
-from gaussianx.experiment import Run
+from gaussianx.experiment import Run, SweepOptions, run_cli, stacked
 from gaussianx.models import kondo_parity as kp
 
 CASES = {"I": (-0.5, 0.2, 0.05), "II": (0.5, 0.2, 0.05), "III": (-1.85, 2.0, 0.025)}  # j_par, j_perp and time step
@@ -58,11 +54,11 @@ STEP = 0.04  # of the junctions. The error grows with the time, and with the cou
 # --- Chains ---
 
 
-def anisotropic(runs: Mapping[str, Mapping[str, Any]], root: Path) -> xr.Dataset:
+def anisotropic(runs: Mapping[str, Mapping[str, Run]]) -> xr.Dataset:
     """Fig. 1: correlations in the ground states and after quenches, on the sites 0 to 100 of the chain."""
     data = {}
     for name in CASES:
-        state, quench = loaded(runs["states"][name], root), loaded(runs["quenches"][name], root)
+        state, quench = runs["states"][name].results(), runs["quenches"][name].results()
         chi_z = np.asarray(kp.unfold_spin_correlations(state["chi_z"]))
         data |= {
             f"gs_{name}": ("site", chi_z[: quench["chi_z"].shape[1]]),
@@ -71,22 +67,22 @@ def anisotropic(runs: Mapping[str, Mapping[str, Any]], root: Path) -> xr.Dataset
             f"map_{name}": ((f"t_{name}", "site"), quench["chi_z"]),
         }
     data["site"] = np.arange(data["gs_I"][1].size)
-    return xr.Dataset(data, attrs={"L": runs["states"]["I"].L, "cases": json.dumps(CASES)})
+    return dataset(data, L=state["L"], cases=json.dumps(CASES))
 
 
-def cloud_lengths(states: Sequence[GroundState], root: Path) -> pd.DataFrame:
+def cloud_lengths(states: Sequence[Run]) -> pd.DataFrame:
     """Fig. 2(a)."""
-    out = stacked(states, root)
+    out = stacked(states)
     lengths = {f"xi_{f:g}": [kp.extract_kondo_length(chi, f=f) for chi in out["chi"]] for f in FRACTIONS}
     columns = {"L": out["L"], "j": out["j_par"], "sum_chi": out["sum_chi"], "residual": out["residual"]}
     return pd.DataFrame(columns | lengths)
 
 
-def clouds(states: Sequence[GroundState], root: Path) -> xr.Dataset:
+def clouds(states: Sequence[Run]) -> xr.Dataset:
     """Fig. 2(b): sums of the correlations at the distances `site` on both sides of the impurity."""
-    out = stacked(states, root)
+    out = stacked(states)
     coords = {"j": out["j_par"], "site": np.arange(out["chi"].shape[1])}
-    return xr.Dataset({"chi": (("j", "site"), out["chi"])}, coords, attrs={"L": states[0].L})
+    return dataset({"chi": (("j", "site"), out["chi"])}, coords, L=out["L"][0])
 
 
 def relaxation_fit(kind: str, t: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -102,12 +98,12 @@ def relaxation_fit(kind: str, t: np.ndarray, y: np.ndarray) -> np.ndarray:
     return fit
 
 
-def relaxation_times(quenches: Sequence[Quench], root: Path) -> pd.DataFrame:
+def relaxation_times(quenches: Sequence[Run]) -> pd.DataFrame:
     """Fig. 3: fits to the correlations at even distances and to the spin of the impurity."""
     rows = []
-    for quench in quenches:
-        out, j = loaded(quench, root), quench.j_par
-        row = {"L": quench.L, "j": j, "inv_j": 1.0 / j, "max_energy_drift": out["max_energy_drift"]}
+    for out in map(Run.results, quenches):
+        row = {"L": out["L"], "j": out["j_par"], "inv_j": 1.0 / out["j_par"]}
+        row["max_energy_drift"] = out["max_energy_drift"]
         for window, (start, end) in FITS.items():
             inside = (out["t"] >= start) & (out["t"] <= end)
             for kind, name in (("corr", "sigma_af"), ("mag", "mz")):
@@ -117,43 +113,44 @@ def relaxation_times(quenches: Sequence[Quench], root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def relaxation(quenches: Sequence[Quench], root: Path) -> xr.Dataset:
+def relaxation(quenches: Sequence[Run]) -> xr.Dataset:
     """Fig. 3: spin of the impurity and sum of the correlations at even distances."""
-    out = stacked(quenches, root)
+    out = stacked(quenches)
     data = {name: (("j", "t"), out[name]) for name in ("mz", "sigma_af")}
-    return xr.Dataset(data, {"j": out["j_par"], "t": out["t"][0]}, attrs={"L": quenches[0].L})
+    return dataset(data, {"j": out["j_par"], "t": out["t"][0]}, L=out["L"][0])
 
 
 # --- Junctions ---
 
 
-def transport(runs: Mapping[str, Any], root: Path) -> pd.DataFrame:
+def transport(runs: Mapping[str, Any]) -> pd.DataFrame:
     """Fig. 4: conductances against the field (a), the coupling (b) and the bias (c)."""
-    (T_a, x, m), (T_c, _, _) = magnetization(runs["fields"], root), magnetization(runs["weak_field"], root)
+    (T_a, x, m), (T_c, _, _) = magnetization(runs["fields"]), magnetization(runs["weak_field"])
     sum_rule = 2.0 * np.cos(math.pi * m) ** 2
-    parts = [{"panel": "a_friedel", "L": runs["fields"][0].L, "x": x, "G": sum_rule, "G_err": 0.0, "T_K": T_a}]
+    L = runs["fields"][0].config.L
+    parts = [{"panel": "a_friedel", "L": L, "x": x, "G": sum_rule, "G_err": 0.0, "T_K": T_a}]
 
-    def add(panel: str, high: Sequence[Junction], low: Sequence[Junction] | None, x, temperature: float) -> None:
-        G, error = conductance(high, low, root, WINDOW)
-        parts.append({"panel": panel, "L": high[0].L, "x": x, "G": G, "G_err": error, "T_K": temperature})
+    def add(panel: str, high: Sequence[Run], low: Sequence[Run] | None, x, temperature: float) -> None:
+        G, error = conductance(high, low, WINDOW)
+        parts.append({"panel": panel, "L": high[0].config.L, "x": x, "G": G, "G_err": error, "T_K": temperature})
 
-    add("a_hz", runs["a_hz"], None, [run.hz / T_a for run in runs["a_hz"]], T_a)
+    add("a_hz", runs["a_hz"], None, [run.config.hz / T_a for run in runs["a_hz"]], T_a)
     for high, low in runs["b_j"]:
         add("b_j", high, low, JUNCTIONS, math.nan)
     high, low = runs["c_V"]
     # The curve of the paper needs biases in units of twice this Kondo temperature, see the record.
-    add("c_V", high, low, [(a.V + b.V) / (4.0 * T_c) for a, b in zip(high, low)], T_c)
+    add("c_V", high, low, [(a.config.V + b.config.V) / (4.0 * T_c) for a, b in zip(high, low)], T_c)
     return pd.concat(map(pd.DataFrame, parts))
 
 
 # --- Checks ---
 
 
-def summary(runs: Mapping[str, Any], root: Path) -> dict[str, Any]:
+def summary(runs: Mapping[str, Any]) -> dict[str, Any]:
     """Numbers quoted in the record: extrema, fits, and changes with the length and with the time step."""
     anisotropic = {}
     for name in CASES:
-        state, quench = (loaded(runs["fig1_aniso"][kind][name], root) for kind in ("states", "quenches"))
+        state, quench = (runs["fig1_aniso"][kind][name].results() for kind in ("states", "quenches"))
         lowest = quench["mz"].argmin()
         anisotropic[name] = {
             "chi0": state["chi_z"][0],
@@ -164,17 +161,17 @@ def summary(runs: Mapping[str, Any], root: Path) -> dict[str, Any]:
             "max_energy_drift": quench["max_energy_drift"],
         }
 
-    lengths = cloud_lengths(runs["fig2_cloud"], root)
+    lengths = cloud_lengths(runs["fig2_cloud"])
     cloud = {f"xi_{f:g}": log_fit(1.0 / lengths["j"], lengths[f"xi_{f:g}"]) for f in FRACTIONS}
     cloud |= {"sum_chi_min": lengths["sum_chi"].min(), "sum_chi_max": lengths["sum_chi"].max()}
 
-    def fits(quenches: Sequence[Quench]) -> dict[str, dict[str, float]]:
-        times = relaxation_times(quenches, root)
+    def fits(quenches: Sequence[Run]) -> dict[str, dict[str, float]]:
+        times = relaxation_times(quenches)
         names = [f"{kind}_{window}" for kind in ("corr", "mag") for window in FITS]
         return {name: log_fit(times["inv_j"], times[f"tau_{name}"]) for name in names}
 
-    long, short = (stacked(runs[name], root) for name in ("fig3_relaxation", "fig3_relaxation_half_length"))
-    coarse, fine = (loaded(quench, root) for quench in runs["time_steps"])
+    long, short = (stacked(runs[name]) for name in ("fig3_relaxation", "fig3_relaxation_half_length"))
+    coarse, fine = map(Run.results, runs["time_steps"])
     # A front with the velocity 2 comes back from the end of the shorter chain after twice this time.
     before = short["t"][0] < 0.25 * long["L"][0]
     relaxation = {
@@ -185,11 +182,11 @@ def summary(runs: Mapping[str, Any], root: Path) -> dict[str, Any]:
         "size_mz_before_reflection": abs(long["mz"] - short["mz"])[:, before].max(),
     }
 
-    junctions = {f"T_K_j0{100 * j:.0f}": magnetization(scan, root)[0] for j, scan in runs["fields"].items()}
+    junctions = {f"T_K_j0{100 * j:.0f}": magnetization(scan)[0] for j, scan in runs["fields"].items()}
     junctions["dt_halving_G_j085"] = {
-        f"dt{high[0].step:g}": conductance(high, low, root, WINDOW)[0][0] for high, low in runs["junction_time_steps"]
+        f"dt{high[0].config.step:g}": conductance(high, low, WINDOW)[0][0] for high, low in runs["junction_time_steps"]
     }
-    states = pd.DataFrame(Run.of(run, root).metrics for run in jax.tree.leaves(runs) if isinstance(run, GroundState))
+    states = pd.DataFrame(run.metrics for run in jax.tree.leaves(runs) if isinstance(run.config, GroundState))
     return {
         "fig1": anisotropic,
         "fig2": cloud,
@@ -202,8 +199,13 @@ def summary(runs: Mapping[str, Any], root: Path) -> dict[str, Any]:
 # --- Runs ---
 
 
-def files(L: int, L_lead: int) -> dict[str, tuple[Any, Collector]]:
-    """Runs of every file in `data_1801/`, and the function that collects them."""
+class Options(SweepOptions):
+    L: int = 400  # sites of a chain
+    L_lead: int = 200  # sites of a lead
+
+
+def files(L: int, L_lead: int) -> dict[str, tuple]:
+    """Runs of every file in `data_1801/`, and the function that makes the file of them."""
 
     def junction(j: float, V: float, L: int = L_lead, hz: float = 0.0, step: float = STEP) -> Junction:
         return Junction(L=L, j=j, V=round(V, 10), time=0.85 * L, hz=hz, step=step)
@@ -237,20 +239,20 @@ def files(L: int, L_lead: int) -> dict[str, tuple[Any, Collector]]:
         "fields": {0.35: transport_runs["fields"], 0.4: transport_runs["weak_field"]},
     }
     return {
-        "fig1_aniso": (anisotropic_runs, anisotropic),
-        "fig2_cloud": (states, cloud_lengths),
-        "fig2_chi": (states, clouds),
-        "fig3_relaxation": (long, relaxation_times),
-        "fig3_relaxation_half_length": (short, relaxation_times),
-        "fig3_traces": (long, relaxation),
-        "fig4_transport": (transport_runs, transport),
-        "summary": (checks, summary),
+        "fig1_aniso.nc": (anisotropic_runs, anisotropic),
+        "fig2_cloud.csv": (states, cloud_lengths),
+        "fig2_chi.nc": (states, clouds),
+        "fig3_relaxation.csv": (long, relaxation_times),
+        "fig3_relaxation_half_length.csv": (short, relaxation_times),
+        "fig3_traces.nc": (long, relaxation),
+        "fig4_transport.csv": (transport_runs, transport),
+        "summary.json": (checks, summary),
     }
 
 
+def main(options: Options) -> None:
+    make("1801", files(options.L, options.L_lead), FIGURES, options)
+
+
 if __name__ == "__main__":
-    parser = ArgumentParser(add_help=False)
-    parser.add_argument("--L", type=int, default=400)
-    parser.add_argument("--L-lead", type=int, default=200)
-    options, others = parser.parse_known_args()
-    command_line("1801", files(options.L, options.L_lead), FIGURES, others)
+    run_cli(Options, main)

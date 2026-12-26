@@ -6,12 +6,12 @@ Energies and photon numbers are per spin, except for the total energies of Figs.
 
 Run from the repository root::
 
-    python benchmarks/dicke_ising/reproduce_2607_17934.py --figures fig2 fig3a rings fig5b fig6 --workers 8
-    python benchmarks/dicke_ising/reproduce_2607_17934.py --stage collect
-    python benchmarks/dicke_ising/figures.py
+    python benchmarks/dicke_ising/reproduce_2607_17934.py --workers 8 \
+        --figures fig2_dicke fig3a_phase_diagram cuts_multi_N fig5b fig6_truncation
+    python benchmarks/dicke_ising/reproduce_2607_17934.py --stage collect  # tables and figures
 
-`rings` are the scans over $g$ behind Figs. 3(b-e), 4, 5(a), 7 and 8. The timed runs of Fig. 5(c), `fig5c`, take about
-135 core-hours on two threads each. Run them on idle cores, for example as task `i` of a job array::
+`cuts_multi_N` are the scans over $g$ behind Figs. 3(b-e), 4, 5(a), 7 and 8. The timed runs of Fig. 5(c), `fig5c`, take
+about 135 core-hours on two threads each. Run them on idle cores, for example as task `i` of a job array::
 
     OMP_NUM_THREADS=2 python benchmarks/dicke_ising/reproduce_2607_17934.py --figures fig5c --shard i 100
 """
@@ -19,26 +19,27 @@ Run from the repository root::
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from functools import cache
+import functools
 import itertools
-import json
 import math
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from figures import FIG5_G, FIGURES, SIZES, product_state
 import jax
 import numpy as np
-from scipy.interpolate import CubicSpline
 import xarray as xr
 
-from gaussianx.experiment import Choice, Run, finished, read_arrays, sweep_cli, write_arrays
+from gaussianx import plotting
+from gaussianx.experiment import Choice, Run, SweepOptions, make_files, read_data, run_cli, stacked
 from gaussianx.models import dicke_ising as di
 from gaussianx.results import SolveResult
 from gaussianx.tn import dicke_ising as dmrg
 
-DATA = Path(__file__).resolve().parent / "data"
-SIZES = (10, 20, 30, 40, 60, 80, 100)
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
+ASSETS = HERE.parents[1] / "docs/assets/benchmarks/mendonca_2026_dicke_ising"
 
 
 # ---------------------------------------------------------------------------
@@ -277,11 +278,8 @@ class TimedReference(Choice):
         return columns([timed(solve, self.N, seed) for seed in self.seeds])
 
 
-def compute(config: Any, _: Run) -> tuple[dict[str, float], dict[str, np.ndarray]]:
-    start = perf_counter()
-    with jax.enable_x64():
-        arrays = config.arrays()
-    return {"seconds": perf_counter() - start}, arrays
+def compute(config: Any, run: Run) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+    return {}, config.arrays()
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +356,6 @@ RINGS = {
     "Jm0p8": scan(-0.8, (0.7, 0.9), (0.76, 0.83), "afm", (30, 60, 80, 120, 140, 160, 180), (64, 160)),
 }
 
-FIG5_G = (0.7, 0.8, 0.9)
 TRACES = [
     Trace(g=0.7, lam=0.6, Sx=0.05, spins="afm"),
     Trace(g=0.8, lam=0.55, Sx=0.35, spins="sx_plus"),
@@ -404,14 +401,6 @@ TRUNCATION = [
     Truncation(J=0.8, N=40, g=linspaces((0.8, 1.2, 33)), window=(0.98, 1.06), n_max=n)
     for n in (40, 60, 80, 100, 120, 160)
 ]
-GRID = {
-    "fig2": [*DICKE, DICKE_DMRG],
-    "fig3a": [*itertools.chain(*BOUNDARIES.values()), *CUTS.values()],
-    "rings": [*itertools.chain(*RINGS.values())],
-    "fig5b": TRACES,
-    "fig5c": [task for bars in TIMINGS.values() for tasks in bars for task in tasks],
-    "fig6": TRUNCATION,
-}
 
 
 # ---------------------------------------------------------------------------
@@ -419,107 +408,103 @@ GRID = {
 # ---------------------------------------------------------------------------
 
 
-Load = Callable[[Choice], dict[str, np.ndarray]]
+def with_wall_time(table: Callable[[Any], xr.Dataset]) -> Callable[[Any], xr.Dataset]:
+    """Add the wall time of all runs to the `table`, and print how many solves stopped at a cap."""
+
+    @functools.wraps(table)
+    def content(runs: Any) -> xr.Dataset:
+        different = {run.path: run for run in jax.tree.leaves(runs)}.values()  # some bars of Fig. 5(c) share runs
+        flags = [x for run in different for name, x in run.load_arrays().items() if name.startswith("converged")]
+        capped, solves = sum(np.sum(~x) for x in flags), sum(x.size for x in flags)
+        seconds = sum(run.metrics["seconds"] for run in different)
+        print(f"{table.__name__}: {len(different)} runs, {seconds:.0f} s, {capped} of {solves} solves stopped at a cap")
+        return table(runs).assign(wall_time=seconds)
+
+    return content
 
 
-def by_size(load: Load, configs: Iterable[Choice], names: str, axis: str, prefix: str = "") -> dict[str, Any]:
+def by_size(runs: Iterable[Run], names: str, axis: str, prefix: str = "") -> dict[str, Any]:
     """Arrays of the runs for all sizes, with the couplings `axis` as their second dimension."""
-    runs = [load(config) for config in configs]
-    return {prefix + name: (("sizes", axis), np.stack([run[name] for run in runs])) for name in names.split()}
+    return {prefix + name: (("sizes", axis), values) for name, values in stacked(runs, *names.split()).items()}
 
 
-def product_state(h: np.ndarray, e: np.ndarray, order: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Photons per spin and order parameter against `g` in the best product state of spins and photons.
-
-    `e` and `order` are the energy per spin and the order parameter of the ring in the transverse fields `h`. The energy
-    is even in the field, so its spline runs over the square of the field.
-    """
-    fine = np.linspace(h[0], h[-1], 1601)
-    best, _, _, photons = di.gaussian_effective_energy_curve(fine, CubicSpline(h**2, e)(fine**2), g)
-    return np.asarray(photons), np.interp(fine, h, order)[np.asarray(best)]
-
-
-def fig2(load: Load) -> xr.Dataset:
-    table = by_size(load, DICKE, "e_ngs n_ngs mz_ngs lam_ngs xi_ngs e_ref n_ref mz_ref tail_ref", "g_grid")
+@with_wall_time
+def fig2(runs: dict[str, Any]) -> xr.Dataset:
+    table = by_size(runs["sizes"], "e_ngs n_ngs mz_ngs lam_ngs xi_ngs e_ref n_ref mz_ref tail_ref", "g_grid")
     limit = di.dicke_mft_observables(np.array(DICKE_G))
     table |= {name: ("g_grid", np.asarray(x)) for name, x in zip(("e_gs", "n_gs", "mz_gs"), limit, strict=True)}
-    one_spin, all_spins, k = load(DICKE[0]), load(DICKE_DMRG), DICKE_G.index(DICKE_DMRG.g)
+    one_spin, all_spins, k = runs["sizes"][0].load_arrays(), runs["dmrg"].load_arrays(), DICKE_G.index(DICKE_DMRG.g)
     table |= {f"dmrg_check_{m}_diff": abs(all_spins[f"e_{m}"][0] - one_spin[f"e_{m}"][k]) for m in ("ngs", "ref")}
     return xr.Dataset(table, {"sizes": list(SIZES), "g_grid": list(DICKE_G)})
 
 
-def fig3a(load: Load) -> xr.Dataset:
-    g = np.linspace(0.005, 1.25, 2500)
+@with_wall_time
+def fig3a(runs: dict[str, Any]) -> xr.Dataset:
+    boundaries, g = runs["boundaries"], np.linspace(0.005, 1.25, 2500)
 
     def onset(axis: str, beyond: Callable[[np.ndarray, np.ndarray], np.ndarray]) -> np.ndarray:
         """For every ring of a boundary, the first coupling where `beyond(photons, staggered order)` holds."""
         points = []
-        for ring in BOUNDARIES[axis]:
-            run = load(ring)
-            where = beyond(*product_state(np.array(ring.h), run["e"], run["ms2"], g))
+        for run in boundaries[axis]:
+            arrays = run.load_arrays()
+            where = beyond(*product_state(np.array(run.config.h), arrays["e"], arrays["ms2"], g))
             points.append(g[np.argmax(where)] if where.any() else math.nan)
         return np.array(points)
 
-    axes: dict[str, Any] = {axis: [ring.J for ring in group] for axis, group in BOUNDARIES.items()}
+    axes: dict[str, Any] = {axis: [run.config.J for run in group] for axis, group in boundaries.items()}
     disordered = onset("J_inset", lambda photons, ms2: ms2 < 0.30)
     table = {
-        "N_pd": BOUNDARIES["J_inset"][0].N,
+        "N_pd": boundaries["J_inset"][0].config.N,
         "gc_fm_fo": ("J_fm_fo", onset("J_fm_fo", lambda photons, ms2: photons > 1e-4)),
         "gc_afm_coarse": ("J_afm_coarse", onset("J_afm_coarse", lambda photons, ms2: photons > 1e-4)),
         "inset_g_low": ("J_inset", np.fmin(di.dicke_ising_afm_spinodal_g(np.array(axes["J_inset"])), disordered)),
         "inset_g_high": ("J_inset", disordered),
     }
-    for name, ring in CUTS.items():
-        axes[f"{name}_hx"], run = list(ring.h), load(ring)
-        table |= {f"{name}_{column}": (f"{name}_hx", run[column]) for column in ("e", "mz", "ms2")}
+    for name, run in runs["cuts"].items():
+        axes[f"{name}_hx"], arrays = list(run.config.h), run.load_arrays()
+        table |= {f"{name}_{column}": (f"{name}_hx", arrays[column]) for column in ("e", "mz", "ms2")}
     return xr.Dataset(table, axes)
 
 
-def multi_N(load: Load) -> xr.Dataset:
+@with_wall_time
+def multi_N(runs: dict[str, list[Run]]) -> xr.Dataset:
     ngs, reference = "e_ngs n_ngs mz_ngs ms2_ngs chi_ngs lam_ngs xi_ngs", "e_ref n_ref mz_ref ms2_ref chi_ref tail_ref"
     table, axes = {}, {"sizes": list(SIZES)}
-    for regime, group in RINGS.items():
-        table |= by_size(load, group, f"{ngs} {reference}", f"{regime}_g", f"{regime}_")
-        axes[f"{regime}_g"] = list(group[0].g)
+    for regime, group in runs.items():
+        table |= by_size(group, f"{ngs} {reference}", f"{regime}_g", f"{regime}_")
+        axes[f"{regime}_g"] = list(group[0].config.g)
     return xr.Dataset(table, axes)
 
 
-def fig5(load: Load) -> xr.Dataset:
+@with_wall_time
+def fig5(runs: dict[str, Any]) -> xr.Dataset:
     names = {
         "ngs": dict(t_ngs="seconds", e_ngs="e", chi_ngs="chi", ngs_iters="steps")
         | dict(ngs_converged="converged", ngs_spin_converged="spins_converged"),
         "ref": dict(t_ref="seconds", e_ref="e", chi_ref="chi", ref_converged="converged"),
     }
     table: dict[str, Any] = {"min_half_sweeps": MIN_SWEEPS}
-    for (prefix, method), bars in TIMINGS.items():
-        runs = [[load(task) for task in tasks] for tasks in bars]
+    for (prefix, method), bars in runs["fig5c"].items():
+        rows = [[run.load_arrays() for run in tasks] for tasks in bars]
         for name, column in names[method].items():
-            values = np.array([np.concatenate([run[column] for run in tasks]) for tasks in runs], dtype=float)
+            values = np.array([np.concatenate([row[column] for row in tasks]) for tasks in rows], dtype=float)
             table[prefix + name] = (("gs", f"{prefix}trial"), values)
-    for trace in TRACES:
-        name = f"trace_g{trace.g}".replace(".", "p")
-        table[name] = (f"{name}_iteration", np.abs(np.diff(load(trace)["energies"])))
+    for run in runs["fig5b"]:
+        name = f"trace_g{run.config.g}".replace(".", "p")
+        table[name] = (f"{name}_iteration", np.abs(np.diff(run.load_arrays()["energies"])))
     return xr.Dataset(table, {"gs": list(FIG5_G)})
 
 
-def fig6(load: Load) -> xr.Dataset:
-    energies = np.stack([load(config)["e"] for config in TRUNCATION])
-    axes = {"nmax_list": [config.n_max for config in TRUNCATION], "g_grid": list(TRUNCATION[0].g)}
-    return xr.Dataset({"energies": (("nmax_list", "g_grid"), energies)}, axes)
-
-
-TABLES = {
-    "fig2_dicke.nc": (("fig2",), fig2),
-    "fig3a_phase_diagram.nc": (("fig3a",), fig3a),
-    "cuts_multi_N.nc": (("rings",), multi_N),
-    "fig5_conv_runtime.nc": (("fig5b", "fig5c"), fig5),
-    "fig6_truncation.nc": (("fig6",), fig6),
-}
+@with_wall_time
+def fig6(runs: list[Run]) -> xr.Dataset:
+    axes = {"nmax_list": [run.config.n_max for run in runs], "g_grid": list(runs[0].config.g)}
+    return xr.Dataset({"energies": (("nmax_list", "g_grid"), stacked(runs, "e")["e"])}, axes)
 
 
 def summary() -> dict[str, Any]:
     """Numbers of the tables that the README and the record quote."""
-    dicke, phases, cuts, cost, cutoffs = (read_arrays(DATA / name, as_dict=True) for name in TABLES)
+    names = ("fig2_dicke", "fig3a_phase_diagram", "cuts_multi_N", "fig5_conv_runtime", "fig6_truncation")
+    dicke, phases, cuts, cost, cutoffs = (read_data(DATA / f"{name}.nc", as_dict=True) for name in names)
     errors = {}
     for regime in RINGS:
         error = np.abs(cuts[f"{regime}_e_ngs"] - cuts[f"{regime}_e_ref"])
@@ -566,28 +551,28 @@ def summary() -> dict[str, Any]:
     }
 
 
-def collect(root: Path) -> None:
-    """Write every table whose runs are all done, and then the summary."""
+FILES = {
+    "fig2_dicke.nc": ({"sizes": DICKE, "dmrg": DICKE_DMRG}, fig2),
+    "fig3a_phase_diagram.nc": ({"boundaries": BOUNDARIES, "cuts": CUTS}, fig3a),
+    "cuts_multi_N.nc": (RINGS, multi_N),
+    "fig5_conv_runtime.nc": ({"fig5b": TRACES, "fig5c": TIMINGS}, fig5),
+    "fig6_truncation.nc": (TRUNCATION, fig6),
+    "summary.json": (None, summary),
+}
 
-    @cache
-    def load(config: Choice) -> dict[str, np.ndarray]:
-        return Run.of(config, root).load_arrays()
 
-    points = {
-        name: dict.fromkeys(config for figure in figures for config in GRID[figure])  # each once
-        for name, (figures, _) in TABLES.items()
-    }
-    for name, configs in finished(points, root):
-        _, table = TABLES[name]
-        seconds = sum(Run.of(config, root).metrics["seconds"] for config in configs)
-        with jax.enable_x64():
-            write_arrays(DATA / name, table(load).assign(wall_time=seconds))
-        flags = [x for config in configs for column, x in load(config).items() if column.startswith("converged")]
-        capped, solves = sum(np.sum(~x) for x in flags), sum(x.size for x in flags)
-        print(f"{name}: {len(configs)} runs, {seconds:.0f} s, {capped} of {solves} solves stopped at a cap")
-    text = json.dumps(summary(), indent=2, default=lambda x: x.tolist())
-    (DATA / "summary.json").write_text(text + "\n", encoding="utf-8")
+@plotting.style()
+@jax.enable_x64()
+def plot() -> None:
+    for number, (draw, *sources) in FIGURES.items():
+        name = f"repro_2607_fig{number}"
+        figure = draw(*(read_data(DATA / source, as_dict=True) for source in sources))
+        plotting.savefig(figure, HERE / f"{name}.pdf", webp=ASSETS / f"{name}.webp", close=True)
+
+
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=HERE / "runs", compute=compute, plot=plot)
 
 
 if __name__ == "__main__":
-    sweep_cli(GRID, compute, collect, "runs/dicke_ising")
+    run_cli(SweepOptions, main)

@@ -175,8 +175,8 @@ def transport(table: pd.DataFrame) -> Figure:
 
 
 FIGURES = {
-    "1_aniso": (anisotropic, "fig1_aniso"),
-    "2_cloud": (clouds, "fig2_cloud", "fig2_chi"),
-    "3_dy": (relaxation, "fig3_relaxation", "fig3_traces"),
-    "4_trans": (transport, "fig4_transport"),
+    "1_aniso": (anisotropic, "fig1_aniso.nc"),
+    "2_cloud": (clouds, "fig2_cloud.csv", "fig2_chi.nc"),
+    "3_dy": (relaxation, "fig3_relaxation.csv", "fig3_traces.nc"),
+    "4_trans": (transport, "fig4_transport.csv"),
 }

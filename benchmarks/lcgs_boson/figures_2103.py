@@ -1,8 +1,6 @@
 """Figures of `reproduce_2103_05530.py`, drawn from the files of `data_2103/`."""
 
 import math
-from collections.abc import Iterator
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -10,7 +8,6 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 
 from gaussianx import plotting
-from gaussianx.experiment import read_arrays
 from gaussianx.plotting import BLUE, GOLD, RUST, TEAL
 
 HBAR, HBAR_PI = r"units of $\sqrt{\hbar}$", r"units of $\sqrt{\hbar\pi}$"
@@ -202,22 +199,16 @@ def t_gate(data: dict) -> Figure:
 
 
 FIGURES = {
-    "fig5_fock_infidelity": (number_states, "fig5_fock_infidelity"),
-    "fig7_cat_bs_fock50": (cat_interference, "fig7_cat_bs_fock50"),
-    "fig8_gkp_teleport_fock50": (teleportation, "fig8_gkp_teleport_fock50"),
-    "fig9_wigner_states": (example_states, "fig9_wigner_states"),
-    "fig10_homodyne_sampling": (homodyne_samples, "fig10_homodyne_sampling"),
-    "fig11_mb_squeezing": (inline_squeezing, "fig11_mb_squeezing"),
-    "fig12_pgate_wigner": (phase_gate, "fig12_fig13_table1_pgate"),
-    "fig13_pgate_marginals": (phase_gate_marginals, "fig12_fig13_table1_pgate"),
-    "fig14_gkp_teleport_contours": (cluster_teleportation, "fig14_gkp_teleport_contours"),
-    "fig15_tgate_wigner": (magic_states, "fig15_tgate_wigner"),
-    "fig16_tgate_magic_sweep": (t_gate, "fig16_tgate_magic_sweep"),
-    "fig17_tgate_loss": (t_gate, "fig17_tgate_loss"),
+    "fig5_fock_infidelity": (number_states, "fig5_fock_infidelity.nc"),
+    "fig7_cat_bs_fock50": (cat_interference, "fig7_cat_bs_fock50.nc"),
+    "fig8_gkp_teleport_fock50": (teleportation, "fig8_gkp_teleport_fock50.nc"),
+    "fig9_wigner_states": (example_states, "fig9_wigner_states.nc"),
+    "fig10_homodyne_sampling": (homodyne_samples, "fig10_homodyne_sampling.nc"),
+    "fig11_mb_squeezing": (inline_squeezing, "fig11_mb_squeezing.nc"),
+    "fig12_pgate_wigner": (phase_gate, "fig12_fig13_table1_pgate.nc"),
+    "fig13_pgate_marginals": (phase_gate_marginals, "fig12_fig13_table1_pgate.nc"),
+    "fig14_gkp_teleport_contours": (cluster_teleportation, "fig14_gkp_teleport_contours.nc"),
+    "fig15_tgate_wigner": (magic_states, "fig15_tgate_wigner.nc"),
+    "fig16_tgate_magic_sweep": (t_gate, "fig16_tgate_magic_sweep.nc"),
+    "fig17_tgate_loss": (t_gate, "fig17_tgate_loss.nc"),
 }
-
-
-def draw(folder: Path) -> Iterator[tuple[str, Figure]]:
-    """Name and picture of every figure."""
-    for name, (figure, file) in FIGURES.items():
-        yield name, figure(read_arrays(folder / f"{file}.nc", as_dict=True))

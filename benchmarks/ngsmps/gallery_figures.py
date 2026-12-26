@@ -458,3 +458,19 @@ def fig11(d):
         if i == 0:
             tag(ax, 0.62, 0.80, r"$F_\beta(r_x)\sim r_x^{-K_\beta}$", 7.5, "normal")
     return fig
+
+
+# File name of every figure, the function that draws it and the name of its data
+FIGURES = {
+    "fig1_2607_1d_vnn": (fig1, "fig1"),
+    "fig2_2607_1d_ps_corrs": (fig2, "fig2"),
+    "fig3_2607_2d_phase_diagram": (fig3, "fig3"),
+    "fig4_2607_2d_corrs_ks": (fig4, "fig4_tables"),
+    "fig5_2607_doped_afm_stripe": (fig5, "fig5_7"),
+    "fig6_2607_bipolaronic_stripe": (fig6, "fig6"),
+    "fig7_2607_effective_theory": (fig7, "fig5_7"),
+    "fig8_2607_maxwell": (fig8, "fig8"),
+    "fig9_2607_torus_benchmark": (fig9, "fig9"),
+    "fig10_2607_supplemental_4leg": (fig10, "fig10"),
+    "fig11_2607_ny3_frustration": (fig11, "fig11"),
+}

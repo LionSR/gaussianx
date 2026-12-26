@@ -45,8 +45,8 @@ def test_csv_round_trip(tmp_path, filename):
     typed = experiment.read_rows(path, types={"N": int, "E": float})
     assert typed[1]["N"] == 8 and typed[1]["E"] == 1e-12 and typed[1]["panel"] == "b"
 
-    experiment.write_rows(path, ROWS[:1])
-    assert list(experiment.read_rows(path)[0]) == list(ROWS[0])
+    experiment.write_rows(path, reversed(ROWS))  # a later row has the additional column
+    assert list(experiment.read_rows(path)[0]) == [*ROWS[1], "note"]
     experiment.write_rows(path, [[1, "a"], [2, "b"]], ["i", "s"])
     assert experiment.read_rows(path, types={"i": int}) == [{"i": 1, "s": "a"}, {"i": 2, "s": "b"}]
 
