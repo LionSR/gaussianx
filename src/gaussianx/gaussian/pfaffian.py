@@ -2,17 +2,18 @@ r"""Determinants, Pfaffians and inverses, and sums of minors at every rank.
 
 Two factorizations supply values and inverses:
 
-- **`fermix`:** all determinants, and Pfaffians on CUDA GPUs of compute capability 8.0
-  (Ampere) or higher, where its Pallas/Triton kernels run. On an A100 they are up to three
-  times faster than the elimination below, but compile for 2 to 20 s up to 512 rows, so a
-  persistent JAX compilation cache pays off. Older GPUs and CPUs use the generic JAX path
-  of `fermix`, with `FermixFallbackWarning` suppressed, and so does any device inside
-  `jax.shard_map`.
-- **Skew Gauss–Jordan elimination:** Pfaffians in every other case, for even sizes above
-  four; `fermix` keeps the others. One elimination gives the phase and logarithm of the
-  Pfaffian and the inverse, and compiles for a GPU in less than a second. On a CPU the
-  value alone drops the rows it has eliminated, which offdiag the run time at 128 rows and
-  cuts it to a third or less from 512 rows on.
+- **`fermix`:** all determinants, and Pfaffians with up to four rows or an odd number of
+  rows, which have a closed form. On CUDA GPUs of compute capability 8.0 (Ampere) or higher
+  the determinants use its Triton kernels, which can compile for more than a minute, so a
+  persistent JAX compilation cache pays off. Older GPUs and CPUs use its generic JAX path,
+  with `FermixFallbackWarning` suppressed, and so does any device inside `jax.shard_map`.
+- **Skew Gauss–Jordan elimination:** all other Pfaffians. One elimination gives the phase
+  and logarithm of the Pfaffian and the inverse, and compiles for a GPU in about a second.
+  On a CPU the value alone drops the rows it has eliminated, which halves the run time at
+  128 rows and cuts it to a third or less from 512 rows on. The kernels of `fermix` for
+  Pfaffians are up to four times faster on an A100. They are not used here, because their
+  choice of pivots can fail: for a well-conditioned boundary value problem with 804 rows
+  they return zero.
 
 Matrix elements between Gaussian states have the form $\det(M)\,p(M^{-1})$, or
 $\mathrm{Pf}(M)\,p(M^{-1})$ for paired fermions, with a polynomial $p$. They are sums of
@@ -40,7 +41,7 @@ from ._batch import keep, replace_flagged
 
 
 # ---------------------------------------------------------------------------
-# fermix: every determinant, and Pfaffians where its kernels run
+# fermix: every determinant, and Pfaffians with a closed form
 # ---------------------------------------------------------------------------
 
 
@@ -56,9 +57,9 @@ def _has_fermix_kernels() -> bool:
     return device.platform == "gpu" and major.isdigit() and int(major) >= 8 and not sharded
 
 
-def _uses_fermix(n: int) -> bool:
-    """True if `fermix` evaluates the Pfaffian of `n` rows. It has closed forms up to four rows."""
-    return n <= 4 or n % 2 == 1 or _has_fermix_kernels()
+def _has_closed_form(n: int) -> bool:
+    """True if `fermix` has a closed form for the Pfaffian of `n` rows. It is zero for an odd number."""
+    return n <= 4 or n % 2 == 1
 
 
 @contextlib.contextmanager
@@ -90,7 +91,7 @@ def _fermix_det(a: Array, *, return_inv: bool = False):
 
 
 # ---------------------------------------------------------------------------
-# Skew Gauss-Jordan elimination: every other Pfaffian
+# Skew Gauss-Jordan elimination: all other Pfaffians
 # ---------------------------------------------------------------------------
 
 
@@ -110,27 +111,41 @@ def permutation_parity(occ: Array) -> Array:
     return jnp.where((inversions & 1) == 0, 1.0, -1.0)
 
 
-def _sweep_pairs(M: Array, order: Array, pivots: Array, first: int | Array, half: int, *, inverse: bool = True):
-    r"""Sweep the next `half` pairs of rows of a skew matrix, and return $(U, V)$, `order`, and `pivots`.
+def _size(x: Array) -> Array:
+    """Size of the entries of `x` for the choice of pivots, as in LAPACK."""
+    return jnp.abs(x.real) + jnp.abs(x.imag)
 
-    A step pairs the first free row $i$ with the position $q$ of its largest free entry $t = M_{iq}$.
+
+def _sweep_pairs(M: Array, rows: tuple[Array, Array, Array], first: int | Array, half: int, *, inverse: bool = True):
+    r"""Sweep the next `half` pairs of rows of a skew matrix, and return $(U, V)$ and the new `rows`.
+
+    A step pairs a free row $i$ with the position $q$ of its largest free entry $t = M_{iq}$.
     With $u = M_i / t$ and $v = M_q$, the update $M' = M + v u^{\mathsf{T}} - u v^{\mathsf{T}}$ gives
     $\mathrm{Pf}(M) = \pm t\, \mathrm{Pf}(M')$ on the rows that stay free (Parlett–Reid elimination,
     arXiv:1102.3440). If rows and columns $i$, $q$ of $M$ are cleared first and
     $(u_i, u_q) = (-1/t, 0)$, $(v_i, v_q) = (0, -1)$, the same update gives the principal pivot
     transform of $M$ (arXiv:math/9807132), which is $A^{-1}$ after the last pair.
 
-    `order` numbers the swept rows, two per pair, and is $-1$ on free rows; `first` is the number of
-    rows swept before the call. `pivots` holds $t$ at $q$ and starts from ones. $M$ itself is not
-    updated: the caller clears, or drops, the rows and columns that were swept here and adds
-    $V^{\mathsf{T}} U - U^{\mathsf{T}} V$ in one matrix product. With `inverse=False`, $(U, V)$ hold for
-    the free rows only.
+    `rows` holds three numbers for every row, as `_free_rows` starts them. `order` numbers the swept rows,
+    two per pair, and is $-1$ on free rows. `pivots` holds $t$ at $q$, and one elsewhere. `seen` is the
+    largest entry of each row among those computed so far: all of $A$, then the entries that the row
+    shares with the rows $i$ and $q$ of each step.
+
+    Row $i$ is the free row where `seen` is largest. An entry $M_{rk}$ between free rows changes by at most
+    $|M_{qr}| + |M_{qk}|$, times $\sqrt{2}$ for complex entries, and `seen` records the first term for
+    row $r$ and the second for row $k$. So if an entry grows, row $r$ or row $k$ is soon swept. With the
+    first free row instead, entries can grow exponentially with the number of rows, as in boundary value
+    problems (doi:10.1137/0914013) and along a chain with an energy gap.
+
+    `first` is the number of rows swept before the call. $M$ itself is not updated: the caller clears, or
+    drops, the rows and columns that were swept here and adds $V^{\mathsf{T}} U - U^{\mathsf{T}} V$ in one
+    matrix product. With `inverse=False`, $(U, V)$ hold for the free rows only.
     """
     n = M.shape[-1]
     index, last = jnp.arange(n), first + 2 * jnp.arange(1, half + 1)[:, None]
 
     def step(carry, j):
-        U, V, order, pivots = carry
+        U, V, (order, pivots, seen) = carry
 
         def row(r):
             if not inverse:
@@ -143,10 +158,12 @@ def _sweep_pairs(M: Array, order: Array, pivots: Array, first: int | Array, half
         k = first + 2 * j
         active = k < n  # an incomplete last panel ends with idle steps
         free = order < 0
-        i = jnp.argmax(free)
+        i = jnp.argmax(jnp.where(free, seen, -1))
         u = row(i)
-        q = jnp.argmax(jnp.where(free & (index != i), jnp.abs(u.real) + jnp.abs(u.imag), -1))
-        v, t = row(q), u[q]
+        q = jnp.argmax(jnp.where(free & (index != i), _size(u), -1))
+        u, v = lax.optimization_barrier((u, row(q)))  # or XLA computes the rows again for each of their uses
+        t = u[q]
+        seen = jnp.maximum(seen, jnp.maximum(_size(u), _size(v)))
         at_i, at_q = active & (index == i), active & (index == q)
         scale = jnp.where(t == 0, 1, t)
         u = jnp.where(at_i, -1 / scale, jnp.where(at_q, 0, u / scale))
@@ -154,20 +171,21 @@ def _sweep_pairs(M: Array, order: Array, pivots: Array, first: int | Array, half
         carry = (
             U.at[j].set(jnp.where(active, u, 0)),
             V.at[j].set(jnp.where(active, v, 0)),
-            jnp.where(at_i, k, jnp.where(at_q, k + 1, order)),
-            jnp.where(at_q, t, pivots),
+            (jnp.where(at_i, k, jnp.where(at_q, k + 1, order)), jnp.where(at_q, t, pivots), seen),
         )
         return carry, None
 
     zeros = jnp.zeros_like(M, shape=(half, n))
-    (U, V, order, pivots), _ = lax.scan(step, (zeros, zeros, order, pivots), jnp.arange(half))
-    return jnp.where(order < last, U, 0), jnp.where(order < last, V, 0), order, pivots
+    (U, V, rows), _ = lax.scan(step, (zeros, zeros, rows), jnp.arange(half))
+    swept = rows[0] < last
+    return jnp.where(swept, U, 0), jnp.where(swept, V, 0), rows
 
 
-def _free_rows(A: Array) -> tuple[Array, Array]:
-    """Initial `order` and `pivots`. As `*_like` arrays they vary over the same devices as `A` in `jax.shard_map`."""
+def _free_rows(A: Array) -> tuple[Array, Array, Array]:
+    """`order`, `pivots` and `seen` of `_sweep_pairs` at the start."""
     n = A.shape[-1]
-    return jnp.full_like(A, -1, int, n), jnp.ones_like(A, shape=n)
+    # As `*_like` arrays they vary over the same devices as `A` in `jax.shard_map`.
+    return jnp.full_like(A, -1, int, n), jnp.ones_like(A, shape=n), jnp.max(_size(A), axis=-1)
 
 
 def _phase_and_log(sign: Array, pivots: Array) -> tuple[Array, Array]:
@@ -184,13 +202,13 @@ def _sweep(A: Array) -> tuple[Array, Array, Array]:
     half = math.ceil(n / (2 * panels))
 
     def panel(carry, first):
-        M, order, pivots = carry
-        U, V, order, pivots = _sweep_pairs(M, order, pivots, first, half)
-        kept, update = order < first, V.T @ U
+        M, rows = carry
+        U, V, rows = _sweep_pairs(M, rows, first, half)
+        kept, update = rows[0] < first, V.T @ U
         M = jnp.where(kept & kept[:, None], M, 0) + (update - update.T)
-        return (M, order, pivots), None
+        return (M, rows), None
 
-    (inv, order, pivots), _ = lax.scan(panel, (A, *_free_rows(A)), 2 * half * jnp.arange(panels))
+    (inv, (order, pivots, _)), _ = lax.scan(panel, (A, _free_rows(A)), 2 * half * jnp.arange(panels))
     return *_phase_and_log(permutation_parity(order), pivots), jnp.where(jnp.all(pivots != 0), inv, 0)
 
 
@@ -201,7 +219,7 @@ def _shrinking_sweep(A: Array) -> tuple[Array, Array]:
     half = max(16, math.ceil(A.shape[-1] / 16))
     sign, pivots = jnp.ones(()), []
     while n := A.shape[-1]:
-        U, V, order, t = _sweep_pairs(A, *_free_rows(A), 0, min(half, n // 2), inverse=False)
+        U, V, (order, t, _) = _sweep_pairs(A, _free_rows(A), 0, min(half, n // 2), inverse=False)
         free = order < 0
         # The free rows follow the swept ones in their old order: equal entries count no inversion.
         sign = sign * permutation_parity(jnp.where(free, n, order))
@@ -245,12 +263,8 @@ def _raw_pf(A: Array, *, return_inv: bool = False):
     up to rounding has a huge one. Derivatives use the inverse. `pf` and `pf_and_adjugate` add the check
     and derivatives that hold at every rank.
     """
-    if _uses_fermix(A.shape[-1]):
-        out = _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
-        if not return_inv:
-            return out
-        value, inv = out
-        return value, (inv - inv.mT) / 2  # the kernels leave rounding errors on the diagonal
+    if _has_closed_form(A.shape[-1]):
+        return _fermix_call("pf", A, skew_symmetrize=False, return_inv=return_inv)
     phase, logabs, *inv = _slogpf_and_inverse(A) if return_inv else _slogpf(A)
     value = phase * jnp.exp(logabs)  # overflows only if the Pfaffian does
     return (value, *inv) if return_inv else value
@@ -265,7 +279,7 @@ def slogpf(A: Array) -> tuple[Array, Array]:
     n = A.shape[-1]
     upper = jnp.triu(A, 1)
     A = upper - upper.mT
-    if not _uses_fermix(n):
+    if not _has_closed_form(n):
         return _slogpf(A)
     # fermix squares complex entries, and for four rows it forms Pf before its logarithm. For a
     # diagonal D, Pf(DAD) = det(D) Pf(A), so rows and columns are first scaled to entries of at most two.

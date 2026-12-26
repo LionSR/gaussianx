@@ -6,9 +6,9 @@ $\theta_1, \theta_2$, multiply the result by $\exp\!\big(i(\theta_2 - \theta_1)\
 Leading batch axes broadcast.
 
 Raw signed overlaps (`slater_overlap`, `slater_gram`, `bipartite_thouless_overlap`, `thouless_overlap`)
-route through `pfaffian.det_smooth` and `pfaffian.pf` (`fermix` on well-conditioned
-matrices with exact division-free fallbacks at singular cross matrices), keeping
-0th, 1st, and 2nd derivatives smooth and exact through exact nodal zeros.
+route through `pfaffian.det_smooth` and `pfaffian.pf`, which do not divide by a
+vanishing overlap, so 0th, 1st, and 2nd derivatives stay smooth and exact through
+exact nodal zeros.
 `thouless_slog_overlap` targets extreme scales via `pfaffian.slogpf` and does not
 support derivatives at exact zero where $\ln|\langle F | G \rangle|$ diverges.
 """
