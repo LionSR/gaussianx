@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import time
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -457,6 +459,36 @@ def test_sweep_workers_split_the_shard_over_processes(tmp_path: Path):
     assert [r.id for r in runs] == [r.id for r in sweep(grid, _energy_and_process, shard=(1, 2), root=tmp_path)]
     assert runs and all(r.metrics["energy"] == -c.J * c.N for r, c in zip(runs, [r.load_config(SweepConfig) for r in runs]))
     assert os.getpid() not in {r.metrics["pid"] for r in runs}
+
+
+def _wait_for(path: Path) -> None:
+    deadline = time.monotonic() + 60.0
+    while not path.exists():
+        assert time.monotonic() < deadline, f"{path.name} did not appear"
+        time.sleep(0.01)
+
+
+def _ask_for_the_same_run(folder: Path, process: int) -> dict[str, float]:
+    """Process 1 asks for the run while process 0 computes it."""
+
+    def compute(_run: Run):
+        (folder / f"computed_by_{process}").touch()
+        _wait_for(folder / "second_call")
+        time.sleep(0.3)
+        return {"energy": -1.0}
+
+    if process == 1:
+        _wait_for(folder / "computed_by_0")
+        (folder / "second_call").touch()
+    return cache_or_run(SweepConfig(), compute, root=folder / "runs").metrics
+
+
+def test_a_run_is_computed_by_one_process_at_a_time(tmp_path: Path):
+    pytest.importorskip("fcntl")
+    metrics = list(process_map(partial(_ask_for_the_same_run, tmp_path), range(2), workers=2))
+    assert metrics == [{"energy": -1.0}] * 2
+    assert not (tmp_path / "computed_by_1").exists()
+    assert {path.name for path in (tmp_path / "runs").glob("*/*")} == {"config.json", "lock", "metrics.json"}
 
 
 def _blas_threads(task: int) -> tuple[int, list[int]]:
