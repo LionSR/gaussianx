@@ -1,26 +1,17 @@
-r"""Continuous $\mathrm{SU}(2)$ spin- and space-group-projected Few-Determinant (FED) solver for 1D/2D Hubbard models (`arXiv:1408.2567`).
+r"""Few-determinant (FED) ground states of the Hubbard model with exact spin and space-group symmetry.
 
-Implements the multireference symmetry-projected variational-after-projection (VAP)
-Few-Determinant (`UHF-FED` and `GHF-FED`) methodology of Rodríguez-Guzmán,
-Jiménez-Hoyos & Scuseria ([Phys. Rev. B **90**, 195110 (2014)](https://arxiv.org/abs/1408.2567)):
+The ansatz of Rodríguez-Guzmán, Jiménez-Hoyos and Scuseria
+([Phys. Rev. B **90**, 195110 (2014)](https://arxiv.org/abs/1408.2567)) is
 
 $$
-|\phi^{\Theta}_K\rangle = \sum_{i=1}^{n} \sum_{K'} f_{i K'}^{\Theta}\,
-\hat{P}^{\Theta}_{K K'} |{\cal D}^i\rangle,
-\qquad
-\hat{P}^{\Theta}_{K K'} = \hat{P}^S_{M K'}\, \hat{P}_{\mathbf{k}, \Gamma},
+|\Psi\rangle = \hat{P} \sum_{i=1}^{n} f_i\, |\mathcal{D}^i\rangle,
 $$
 
-using continuous Gauss–Legendre / midpoint $\mathrm{SU}(2)$ spin projection
-(`gaussianx.vqs.SymmetryProjector.su2`), space-group irreps (`gaussianx.lattice.space_group_irrep`),
-greedy Thouless-parametrized VAP expansion (`greedy_fed_hubbard`), and exact
-symmetry-projected observables:
-
-- Momentum distribution $n^{\Theta}(\mathbf{q}) = \sum_\sigma \langle \hat{n}_{\mathbf{q}\sigma} \rangle$,
-- Spin-spin correlation $S_m^{\Theta}(\mathbf{i}) = \tfrac{4}{3}\langle \hat{\mathbf{S}}(\mathbf{i})\cdot\hat{\mathbf{S}}(\mathbf{1}) \rangle$ and $S(\mathbf{q})$,
-- Charge-charge correlation $D_m^{\Theta}(\mathbf{i}) = \langle \hat{n}_{\mathbf{i}}\hat{n}_{\mathbf{1}} \rangle$ and $D(\mathbf{q})$,
-- Extended $s$-wave ($2s$) and $d_{x^2-y^2}$ ($2d$) pair-pair correlations with and without vertex corrections (`v.c.` vs `non v.c.`),
-- Intrinsic determinant spin density $\xi^r(\mathbf{i})$ and charge density $\xi_{\mathrm{ch}}^r(\mathbf{i})$.
+where $\hat{P}$ projects onto a total spin $S$ and a one-dimensional representation of the space group
+(`SymmetryProjector.su2` with `lattice.space_group_irrep`). `greedy_fed_hubbard` optimizes one Slater determinant
+$|\mathcal{D}^i\rangle$ after the other. `fed_projected_observables` evaluates the momentum distribution and the spin,
+charge and pair correlations of the projected state, and `fed_intrinsic_densities` the spin and charge densities of
+one determinant.
 """
 
 from __future__ import annotations
@@ -28,31 +19,26 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-import math
-from typing import Any
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
+from jax.tree_util import Partial
 import numpy as np
 
 from ..gaussian import transition
 from ..lattice import PeriodicLattice, rectangular_hopping, space_group_irrep
-from ..minimizers.lcgs import border_hermitian, rayleigh_ritz_energy, solve_generalized_eigen
+from ..minimizers.lcgs import border_hermitian, negative_root_gain, solve_generalized_eigen
 from ..operator import Hubbard
-from ..operator.contraction import projected_row_matrix_elements
+from ..operator.contraction import projected_expectation, projected_row_matrix_elements
 from ..quadrature import exact_su2_grid
 from ..vqs.gaussian_sum import GaussianSum, SlaterKet, SymmetryProjector
 
 
-# ---------------------------------------------------------------------------
-# Hubbard model specification & spin-orbital operators
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class HubbardFEDSpec:
-    r"""Periodic 1D or 2D repulsive Hubbard lattice specification for FED calculations."""
+    r"""Hubbard model with $N_e$ electrons on a periodic $L_x \times L_y$ lattice, with site index $x L_y + y$."""
 
     Lx: int
     Ly: int
@@ -64,77 +50,118 @@ class HubbardFEDSpec:
     def n_sites(self) -> int:
         return self.Lx * self.Ly
 
+    @property
+    def lattice(self) -> PeriodicLattice:
+        return PeriodicLattice.hypercube((self.Lx, self.Ly))
+
     def hopping_matrix(self) -> Array:
-        """Single-spin `(N, N)` matrix $-t$ per nearest-neighbor bond; the two bonds of a length-two axis both count."""
-        return rectangular_hopping((self.Lx, self.Ly), float(self.t), pbc=True, double_bonds=True)
+        """`(N, N)` hopping matrix of one spin, $-t$ for each bond.
+
+        Both bonds of an axis of length two count, and an axis of length one has none.
+        """
+        return rectangular_hopping((self.Lx, self.Ly), self.t, pbc=True, double_bonds=True, dtype=None)
 
     def hamiltonian(self) -> Hubbard:
-        r"""Hubbard operator $\sum_\sigma c_\sigma^\dagger h c_\sigma + U \sum_i n_{i\downarrow} n_{i\uparrow}$ for the contractions."""
+        r"""Hopping with `hopping_matrix()` and the repulsion $U \sum_i n_{i\downarrow} n_{i\uparrow}$."""
         return Hubbard(hopping=self.hopping_matrix(), U=float(self.U))
 
 
-def _uhf_param_to_orbitals(Z_dn: Array, Z_up: Array, U0_dn: Array, U0_up: Array) -> Array:
-    """Map real/complex Thouless perturbations `(Z_dn, Z_up)` to orthonormal $2N$-mode UHF orbitals via smooth QR."""
-    N = U0_dn.shape[0]
-    k_dn, k_up = U0_dn.shape[1], U0_up.shape[1]
-    # Reduced QR is globally smooth under jax.grad even at Z = 0 (where M^dag M = I has degenerate eigenvalues).
-    U_dn, _ = jnp.linalg.qr(U0_dn + Z_dn, mode="reduced")
-    U_up, _ = jnp.linalg.qr(U0_up + Z_up, mode="reduced")
-    dtype = jnp.result_type(U_dn, U_up, jnp.complex128)
-    z_du = jnp.zeros((N, k_up), dtype=dtype)
-    z_ud = jnp.zeros((N, k_dn), dtype=dtype)
-    return jnp.concatenate(
-        [jnp.concatenate([U_dn.astype(dtype), z_du], axis=-1), jnp.concatenate([z_ud, U_up.astype(dtype)], axis=-1)],
-        axis=-2,
-    )
+class FEDResult(NamedTuple):
+    r"""Projected sum of `n` determinants from `greedy_fed_hubbard`. The last five fields have one entry for each."""
+
+    state: GaussianSum
+    r"""Determinants with `(n, 2N, N_e)` orbitals, and coefficients $f_i$ with $\langle\Psi|\Psi\rangle = 1$."""
+    projector: SymmetryProjector
+    overlap: Array
+    """Projected `(n, n)` overlap matrix."""
+    hamiltonian: Array
+    """Projected `(n, n)` matrix of the Hamiltonian."""
+    energies: np.ndarray
+    """Total energy of the first `1, 2, ..., n` determinants."""
+    iterations: np.ndarray
+    """L-BFGS iterations, `-1` for a determinant from `fixed`."""
+    converged: np.ndarray
+    """Whether the minimization converged before the iteration cap, `False` for a determinant from `fixed`."""
+    overlap_cut: np.ndarray
+    """Relative cut of the overlap eigenvalues with which the energy was solved."""
+    monotone: np.ndarray
+    """Whether the energy stayed at or below the previous one."""
 
 
-def _ghf_param_to_orbitals(Z: Array, U0: Array) -> Array:
-    r"""Map general $2N \times N_e$ perturbation `Z` around `U0` to orthonormal GHF spinor orbitals via smooth QR."""
-    U, _ = jnp.linalg.qr(U0 + Z, mode="reduced")
-    return U.astype(jnp.complex128)
+# Relative cut of the overlap eigenvalues in the projected eigenproblem, and the tighter cuts tried when a new
+# determinant raises the energy.
+_CUT, _TIGHTER_CUTS = 1.0e-9, (1.0e-11, 1.0e-13)
 
 
-# Relative overlap-eigenvalue cut of the projected generalized eigenproblem (`solve_generalized_eigen(rtol=)`),
-# and the tighter cuts tried when a step raises the energy.
-_GEP_RTOL = 1.0e-9
-_GEP_RTOL_TIGHTER = (1.0e-11, 1.0e-13)
+def _mean_field_orbitals(spec: HubbardFEDSpec, ansatz: str, n_dn: int, seed: int) -> tuple[np.ndarray, ...]:
+    r"""Start of the first determinant: the lowest levels of the hopping with a staggered field and random noise.
 
-
-def _step_orbitals(x: Array, seeds: tuple[Array, ...], complex_orbitals: bool) -> Array:
-    """Orbitals of a new determinant from the real vector `x` around its seed orbitals.
-
-    `seeds` is `(U_dn, U_up)` for UHF and `(U,)` for GHF. With `complex_orbitals`, the real
-    parts of each block of `x` come before its imaginary parts.
+    Returns the blocks of its orbitals, real `(U_dn, U_up)` for `"uhf"` and one complex `(U,)` with a random transverse
+    field for `"ghf"`.
     """
-    blocks, start, parts = [], 0, 2 if complex_orbitals else 1
-    for U0 in seeds:
-        z = x[start : start + parts * U0.size].reshape(parts, *U0.shape)
-        blocks.append(z[0] + 1j * z[1] if complex_orbitals else z[0])
-        start += parts * U0.size
-    from_blocks = _ghf_param_to_orbitals if len(seeds) == 1 else _uhf_param_to_orbitals
-    return from_blocks(*blocks, *seeds)
+    rng = np.random.default_rng(seed)
+    N, n_electrons = spec.n_sites, spec.n_electrons
+    h, staggered = np.asarray(spec.hopping_matrix()), np.diag(spec.lattice.sublattice_signs())
+    if ansatz == "uhf":
+        blocks = []
+        for field, count in ((0.42 * spec.U, n_dn), (-0.42 * spec.U, n_electrons - n_dn)):
+            noise = rng.normal(0.0, 0.15, size=(N, N))
+            blocks.append(np.linalg.eigh(h + field * staggered + 0.5 * (noise + noise.T))[1][:, :count])
+        return tuple(blocks)
+    field = 0.35 * spec.U * staggered
+    transverse = np.diag(rng.normal(0.0, 0.3 * max(spec.U, 1.0), size=N))
+    noise = rng.normal(0.0, 0.25, size=(2 * N, 2 * N)) + 1j * rng.normal(0.0, 0.15, size=(2 * N, 2 * N))
+    mean_field = np.block([[h + field, transverse], [transverse, h - field]])
+    return (np.linalg.eigh(mean_field + 0.5 * (noise + noise.conj().T))[1][:, :n_electrons],)
+
+
+def _rotated(orbitals: Array, ansatz: str, n_dn: int, key: Array) -> tuple[Array, ...]:
+    """Start of a further determinant: the blocks of the previous one after a small random rotation."""
+    N = orbitals.shape[0] // 2
+    blocks = (orbitals[:N, :n_dn].real, orbitals[N:, n_dn:].real) if ansatz == "uhf" else (orbitals,)
+    keys = jax.random.split(key, len(blocks))
+    return tuple(SlaterKet(U).perturb(k, unitary=True).orbitals for U, k in zip(blocks, keys))
+
+
+def _displaced(x: Array, start: tuple[Array, ...]) -> Array:
+    """Orthonormal `(2N, N_e)` orbitals from the blocks `start` plus the real vector `x`.
+
+    The real parts of a complex block come before its imaginary parts. Each block is orthonormalized by a QR
+    factorization, because the derivative of the polar decomposition is singular at `x = 0`.
+    """
+    blocks = []
+    for U in start:
+        parts = 2 if jnp.iscomplexobj(U) else 1
+        z, x = x[: parts * U.size].reshape(parts, *U.shape), x[parts * U.size :]
+        blocks.append(jnp.linalg.qr(U + (z[0] + 1j * z[1] if parts == 2 else z[0]))[0])
+    return jax.scipy.linalg.block_diag(*blocks).astype(jnp.complex128)
+
+
+def _row(H: Hubbard, projector: SymmetryProjector, previous: Array, chunk_size: int | None, orbitals: Array):
+    """Projected overlaps and Hamiltonian elements of a new determinant with the `previous` ones and with itself."""
+    state = GaussianSum(coeffs=jnp.ones(previous.shape[0], dtype=previous.dtype), branches=SlaterKet(orbitals=previous))
+    return projected_row_matrix_elements(H, state, SlaterKet(orbitals=orbitals), projector, chunk_size=chunk_size)
 
 
 @partial(jax.jit, static_argnames="chunk_size")
-def _step_rows(U_new: Array, H: Hubbard, projector: SymmetryProjector, U_prev: Array, chunk_size: int | None):
-    """Projected `(s_row, h_row, s_nn, h_nn)` of a new determinant with the previous ones."""
-    coeffs = jnp.ones((U_prev.shape[0],), dtype=U_prev.dtype)
-    previous = GaussianSum(coeffs=coeffs, branches=SlaterKet(orbitals=U_prev))
-    return projected_row_matrix_elements(H, previous, SlaterKet(orbitals=U_new), projector, chunk_size=chunk_size)
+def _bordered(orbitals: Array, H: Hubbard, projector: SymmetryProjector, previous: Array, S, E, chunk_size):
+    """Projected overlap and Hamiltonian matrices `S`, `E` of the `previous` determinants with a new one added."""
+    s_row, h_row, s_new, h_new = _row(H, projector, previous, chunk_size, orbitals)
+    return border_hermitian(S, s_row, s_new), border_hermitian(E, h_row, h_new)
 
 
-@partial(jax.jit, static_argnames=("complex_orbitals", "chunk_size"))
-def _step_energy_and_gradient(x, seeds, H, projector, U_prev, S_prev, H_prev, complex_orbitals, chunk_size):
-    """Rayleigh–Ritz energy of the previous determinants and the new one, and its gradient in `x`."""
+@partial(jax.jit, static_argnames="chunk_size")
+def _objective_and_gradient(x, start, H, projector, previous, S, E, chunk_size):
+    r"""Energy of the first determinant, or $-\sqrt{\Delta E}$ for the gain $\Delta E$ from another one, and gradient."""
+    row = partial(_row, H, projector, previous, chunk_size)
+    if previous.shape[0]:
+        objective = negative_root_gain(row, S, E, rtol=_CUT)
+    else:
+        def objective(orbitals: Array) -> Array:
+            _, _, norm, energy = row(orbitals)
+            return jnp.where(norm.real > 1e-12, energy.real / norm.real, jnp.nan)  # a vanishing projection is noise
 
-    def energy(x: Array) -> Array:
-        U_new = _step_orbitals(x, seeds, complex_orbitals)
-        s_row, h_row, s_nn, h_nn = _step_rows(U_new, H, projector, U_prev, chunk_size)
-        S, h = border_hermitian(S_prev, s_row, s_nn), border_hermitian(H_prev, h_row, h_nn)
-        return rayleigh_ritz_energy(h, S, rtol=_GEP_RTOL)
-
-    return jax.value_and_grad(energy)(x)
+    return jax.value_and_grad(lambda x: objective(_displaced(x, start)))(x)
 
 
 def greedy_fed_hubbard(
@@ -145,390 +172,196 @@ def greedy_fed_hubbard(
     S: float = 0.0,
     M: float = 0.0,
     irrep: str = "A1",
-    kx: int = 0,
-    ky: int = 0,
-    use_space_group: bool = True,
     n_beta: int | None = None,
     n_alpha: int | None = None,
     n_gamma: int | None = None,
     max_opt_iter: int = 80,
-    complex_orbitals: bool = False,
     chunk_size: int | None = 64,
     seed: int = 0,
-    max_redraws: int = 4,
     fixed: Array | None = None,
-    on_step: Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], None] | None = None,
-) -> dict[str, Any]:
-    r"""Construct a symmetry-projected `UHF-FED` or `GHF-FED` ground state greedily (`1408.2567` Sec. II).
+    on_step: Callable[[FEDResult], None] | None = None,
+) -> FEDResult:
+    r"""Ground state with total spin $S$ from `n_det` projected determinants, added one after the other.
 
-    At each step $k = 1, \dots, n_{\mathrm{det}}$, adds one new intrinsic Slater
-    determinant $|{\cal D}^k\rangle$, holds $|{\cal D}^1\rangle, \dots, |{\cal D}^{k-1}\rangle$
-    fixed, and minimizes the projected Rayleigh–Ritz ground-state energy $E^{(k)}$
-    via SciPy L-BFGS-B with gradients from `jax.value_and_grad`.
+    Each step adds a Slater determinant, keeps the earlier ones, and minimizes the lowest energy in the span of the
+    projected determinants with SciPy's L-BFGS-B. The determinants are real and collinear (`ansatz="uhf"`, with
+    $S_z = M$) or complex and noncollinear (`"ghf"`). Quadrature sizes left as `None` take the exact values of
+    `quadrature.exact_su2_grid`; collinear determinants need only the angle $\beta$.
 
-    Quadrature sizes left as `None` take the exact values of :func:`gaussianx.quadrature.exact_su2_grid`.
+    The first determinant starts from a mean-field state in a staggered field with random noise, and a further one
+    from a small random rotation of the one before. The objective of a further one is
+    `minimizers.lcgs.negative_root_gain`: on large lattices, where random determinants hardly overlap, the energy
+    itself is so flat that the minimization would stop at once.
 
-    A start whose projected state lies within the span of the earlier determinants, below the
-    overlap cut of the projected eigenproblem, has zero gradient, and L-BFGS-B stops there at
-    once. Such a step is redrawn from a new random start up to `max_redraws` times. A step that
-    still takes no iteration reports `0` iterations: either the earlier determinants already span
-    the projected ground state, or every start fell within their span.
-
-    `fixed` `(k, 2N, Ne)` resumes an earlier call with the same arguments: its determinants
-    replace the first `k` optimizations and the random seeds stay in step. `on_step(orbitals,
-    energies, iterations, converged)` receives the determinants, energies, L-BFGS iteration counts
-    and convergence flags after every step, e.g. to checkpoint. A step that stops at `max_opt_iter`
-    is unconverged; steps taken from `fixed` report `-1` iterations and `False`.
-
-    Returns
-    -------
-    dict[str, Any]
-        Dictionary with `orbitals` `(n_det, 2N, Ne)`, `coeffs` `(n_det,)`,
-        `energies` `(n_det,)` history, `iterations` and `converged` `(n_det,)` of each L-BFGS step,
-        `overlap_cut` `(n_det,)`, the relative overlap cut each energy was solved with,
-        `monotone` `(n_det,)`, whether each step stayed at or below the previous energy (false
-        when no tighter overlap cut restored monotonicity),
-        projected matrices `S_proj`, `H_proj`, and the `SymmetryProjector` `projector`.
+    `fixed` `(k, 2N, N_e)` continues an earlier call with the same arguments: its determinants take the place of the
+    first `k` minimizations, and the later random rotations are the same. `on_step` receives the result after every
+    step, for example to save it.
     """
     from scipy.optimize import minimize
 
-    N = spec.n_sites
-    Ne = spec.n_electrons
     if ansatz not in ("uhf", "ghf"):
         raise ValueError(f"ansatz must be 'uhf' or 'ghf', got {ansatz!r}.")
-
-    n_alpha_exact, n_beta_exact = exact_su2_grid(N, Ne, S=S, M=M)
-    nb = n_beta_exact if n_beta is None else int(n_beta)
-    na = 1 if ansatz == "uhf" else (n_alpha_exact if n_alpha is None else int(n_alpha))
-    ng = 1 if ansatz == "uhf" else (n_alpha_exact if n_gamma is None else int(n_gamma))
-    if use_space_group:
-        perms, perm_w = space_group_irrep(spec.Lx, spec.Ly, irrep=irrep, kx=kx, ky=ky, point_group=True)
-    else:
-        perms, perm_w = None, None
-
+    N, Ne = spec.n_sites, spec.n_electrons
+    n_dn = Ne - round(0.5 * (Ne + 2 * M))
+    exact_alpha, exact_beta = exact_su2_grid(N, Ne, S=S, M=M)
+    if ansatz == "uhf":
+        n_alpha = n_gamma = 1
+    perms, characters = space_group_irrep(spec.Lx, spec.Ly, irrep=irrep)
     projector = SymmetryProjector.su2(
-        N, S=S, M=M, K=M, n_beta=nb, n_alpha=na, n_gamma=ng, perms=perms, perm_weights=perm_w
+        N, S=S, M=M, n_beta=n_beta or exact_beta, n_alpha=n_alpha or exact_alpha, n_gamma=n_gamma or exact_alpha,
+        perms=perms, perm_weights=characters,
     )
     H = spec.hamiltonian()
-    h1 = np.asarray(H.hopping)
-    eta = PeriodicLattice.hypercube((spec.Lx, spec.Ly)).sublattice_signs()
-    rng = np.random.default_rng(seed)
-    k_up = int(round(0.5 * (Ne + 2 * M)))
-    k_dn = Ne - k_up
 
-    def _random_seed_orbitals(step_idx: int, rng: np.random.Generator = rng) -> tuple[np.ndarray, ...]:
-        if ansatz == "uhf":
-            stag = spec.U * (0.42 if step_idx == 0 else rng.uniform(0.20, 0.55))
-            noise_dn = rng.normal(0.0, 0.15 * (1.0 + 0.5 * (step_idx > 0)), size=(N, N))
-            noise_up = rng.normal(0.0, 0.15 * (1.0 + 0.5 * (step_idx > 0)), size=(N, N))
-            hd = h1 + np.diag(stag * eta) + 0.5 * (noise_dn + noise_dn.T)
-            hu = h1 - np.diag(stag * eta) + 0.5 * (noise_up + noise_up.T)
-            _, vd = np.linalg.eigh(hd)
-            _, vu = np.linalg.eigh(hu)
-            return vd[:, :k_dn], vu[:, :k_up]
-        # GHF seed: spin-canted + spiral + random perturbation
-        h2 = np.zeros((2 * N, 2 * N), dtype=np.complex128 if complex_orbitals else np.float64)
-        h2[:N, :N] = h1 + np.diag(0.35 * spec.U * eta)
-        h2[N:, N:] = h1 - np.diag(0.35 * spec.U * eta)
-        bx = rng.normal(0.0, 0.3 * max(spec.U, 1.0), size=N)
-        h2[:N, N:] = np.diag(bx)
-        h2[N:, :N] = np.diag(bx)
-        rmat = rng.normal(0.0, 0.25, size=(2 * N, 2 * N))
-        if complex_orbitals:
-            imat = rng.normal(0.0, 0.15, size=(2 * N, 2 * N))
-            h2 = h2 + 0.5 * (rmat + rmat.T) + 0.5j * (imat - imat.T)
-        else:
-            h2 = h2 + 0.5 * (rmat + rmat.T)
-        _, v2 = np.linalg.eigh(h2)
-        return (v2[:, :Ne],)
+    def objective(x: np.ndarray, *args) -> tuple[float, np.ndarray]:
+        value, gradient = _objective_and_gradient(jnp.asarray(x), *args, chunk_size)
+        if not (np.isfinite(value) and np.isfinite(gradient).all()):
+            raise FloatingPointError("The energy of a determinant is not finite. Its projection may vanish.")
+        return float(value), np.asarray(gradient)
 
-    fixed = () if fixed is None else np.asarray(fixed, dtype=np.complex128)
-    U_list: list[np.ndarray] = []
-    S_prev = jnp.zeros((0, 0), dtype=jnp.complex128)
-    H_prev = jnp.zeros((0, 0), dtype=jnp.complex128)
-    energies: list[float] = []
-    iterations: list[int] = []
-    cuts: list[float] = []
-    monotone: list[bool] = []
-    converged: list[bool] = []
-    coeffs_cur = np.ones((1,), dtype=np.complex128)
-    seed_dtype = jnp.complex128 if complex_orbitals else jnp.float64
-    n_vars = (2 if complex_orbitals else 1) * (N * Ne if ansatz == "uhf" else 2 * N * Ne)
-
+    fixed = () if fixed is None else np.asarray(fixed)
+    orbitals = jnp.zeros((0, 2 * N, Ne), dtype=jnp.complex128)
+    overlap = hamiltonian = jnp.zeros((0, 0), dtype=jnp.complex128)
+    history: list[tuple] = []
     for step in range(n_det):
-        seeds = _random_seed_orbitals(step)
-        m_prev = len(U_list)
-        U_prev = jnp.asarray(np.stack(U_list, axis=0) if m_prev else np.zeros((0, 2 * N, Ne)), dtype=jnp.complex128)
-
-        def _scipy_fg(x_np: np.ndarray) -> tuple[float, np.ndarray]:
-            x = jnp.asarray(x_np, dtype=jnp.float64)
-            v, g = _step_energy_and_gradient(
-                x, start, H, projector, U_prev, S_prev, H_prev, bool(complex_orbitals), chunk_size
-            )
-            v_f = float(v)
-            g_np = np.asarray(g, dtype=np.float64)
-            if not np.isfinite(v_f) or not np.all(np.isfinite(g_np)):
-                # A zero gradient here would end L-BFGS-B at once and report it as converged.
-                raise FloatingPointError(f"Determinant {step + 1}: energy {v_f} or its gradient is not finite.")
-            return v_f, g_np
-
         if step < len(fixed):
-            U_opt = jnp.asarray(fixed[step], dtype=jnp.complex128)
-            iterations.append(-1)
-            converged.append(False)
+            new, iterations, converged = jnp.asarray(fixed[step], dtype=jnp.complex128), -1, False
         else:
-            for attempt in range(1 + max_redraws):
-                if attempt > 0:  # a separate stream, so that `fixed` keeps the main seeds in step
-                    seeds = _random_seed_orbitals(step, np.random.default_rng((seed, step, attempt)))
-                start = tuple(jnp.asarray(U0, dtype=seed_dtype) for U0 in seeds)
-                # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in
-                # 1.1-1.5x the wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
-                res = minimize(
-                    _scipy_fg,
-                    np.zeros(n_vars, dtype=np.float64),
-                    method="L-BFGS-B",
-                    jac=True,
-                    options={"maxiter": int(max_opt_iter), "ftol": 1e-11, "gtol": 1e-7},
-                )
-                if res.nit > 0:
-                    break
-            U_opt = _step_orbitals(jnp.asarray(res.x, dtype=jnp.float64), start, complex_orbitals)
-            iterations.append(int(res.nit))
-            converged.append(bool(res.success))
-        s_row, h_row, s_nn, h_nn = _step_rows(U_opt, H, projector, U_prev, chunk_size)
-        S_prev = border_hermitian(S_prev, s_row, s_nn)
-        H_prev = border_hermitian(H_prev, h_row, h_nn)
-        cut = _GEP_RTOL
-        if m_prev == 0:
-            e_step = float(np.real(h_nn / s_nn))
-            coeffs_cur = np.array([1.0 / math.sqrt(max(float(np.real(s_nn)), 1e-30))], dtype=np.complex128)
-            is_monotone = True
-        else:
-            # Adding a determinant cannot raise the energy of the span. If the cut raises it, by dropping a
-            # direction the previous span kept, solve again with a tighter cut.
-            is_monotone = False
-            for cut in (_GEP_RTOL, *_GEP_RTOL_TIGHTER):
-                e_j, c_j = solve_generalized_eigen(H_prev, S_prev, rtol=cut)
-                is_monotone = float(e_j) <= energies[-1] + 1e-12 * abs(energies[-1])
-                if is_monotone:
-                    break
-            e_step = float(e_j)
-            coeffs_cur = np.asarray(c_j, dtype=np.complex128)
-
-        U_list.append(np.asarray(U_opt, dtype=np.complex128))
-        cuts.append(cut)
-        monotone.append(is_monotone)
-        energies.append(e_step)
-        if on_step is not None:
-            on_step(
-                np.stack(U_list, axis=0), np.asarray(energies, dtype=np.float64), np.asarray(iterations),
-                np.asarray(converged),
+            if step == 0:
+                start = tuple(map(jnp.asarray, _mean_field_orbitals(spec, ansatz, n_dn, seed)))
+            else:
+                start = _rotated(orbitals[-1], ansatz, n_dn, jax.random.fold_in(jax.random.key(seed), step))
+            size = sum(U.size * (2 if jnp.iscomplexobj(U) else 1) for U in start)
+            # Kept on SciPy: `minimizers.lbfgs` reaches comparable energies, neither consistently lower, in
+            # 1.1-1.5x the wall time (4x4, Ne = 14 and 16, one determinant, four seeds each, CPU).
+            found = minimize(
+                objective, np.zeros(size), args=(start, H, projector, orbitals, overlap, hamiltonian),
+                method="L-BFGS-B", jac=True, options={"maxiter": max_opt_iter, "ftol": 1e-11, "gtol": 1e-7},
             )
-
-    return {
-        "orbitals": jnp.asarray(np.stack(U_list, axis=0), dtype=jnp.complex128),
-        "coeffs": jnp.asarray(coeffs_cur, dtype=jnp.complex128),
-        "energies": np.asarray(energies, dtype=np.float64),
-        "iterations": np.asarray(iterations),
-        "overlap_cut": np.asarray(cuts),
-        "monotone": np.asarray(monotone, dtype=bool),
-        "converged": np.asarray(converged),
-        "S_proj": np.asarray(S_prev),
-        "H_proj": np.asarray(H_prev),
-        "projector": projector,
-    }
-
-
-# ---------------------------------------------------------------------------
-# Projected observables (1408.2567 Eqs. 23-28): n(k), S(q), D(q), 2s/2d PCF
-# ---------------------------------------------------------------------------
-
-
-def fed_intrinsic_densities(U: Array) -> tuple[np.ndarray, np.ndarray]:
-    r"""Compute intrinsic determinant spin density $\xi(\mathbf{i})$ (Eq. 23) and charge density $\xi_{\mathrm{ch}}(\mathbf{i})$ (Eq. 24)."""
-    U_np = np.asarray(U, dtype=np.complex128)
-    N = U_np.shape[0] // 2
-    P = U_np @ U_np.conj().T  # P_{pq} = <c_q^dag c_p>
-    n_dn = np.real(np.diag(P[:N, :N]))
-    n_up = np.real(np.diag(P[N:, N:]))
-    sx = 0.5 * np.real(np.diag(P[N:, :N]) + np.diag(P[:N, N:]))
-    sy = 0.5 * np.real(-1j * np.diag(P[N:, :N]) + 1j * np.diag(P[:N, N:]))
-    sz = 0.5 * (n_up - n_dn)
-    S_vec = np.stack([sx, sy, sz], axis=-1)  # (N, 3)
-    xi_spin = S_vec @ S_vec[0]
-    xi_ch = 1.0 - (n_dn + n_up)
-    return xi_spin, xi_ch
+            new, iterations, converged = _displaced(jnp.asarray(found.x), start), found.nit, found.success
+        overlap, hamiltonian = _bordered(new, H, projector, orbitals, overlap, hamiltonian, chunk_size)
+        orbitals = jnp.concatenate([orbitals, new[None]])
+        # Another determinant cannot raise the energy of the span. If it does, the cut dropped a direction that the
+        # previous span kept.
+        limit = history[-1][0] if history else np.inf
+        for cut in (_CUT, *_TIGHTER_CUTS):
+            energy, coeffs = solve_generalized_eigen(hamiltonian, overlap, rtol=cut)
+            monotone = float(energy) <= limit + 1e-12 * abs(limit)
+            if monotone:
+                break
+        history.append((float(energy), iterations, bool(converged), cut, monotone))
+        result = FEDResult(
+            GaussianSum(coeffs, SlaterKet(orbitals)), projector, overlap, hamiltonian,
+            *map(np.array, zip(*history, strict=True)),
+        )
+        if on_step is not None:
+            on_step(result)
+    return result
 
 
-def _wick(G: Array, bonds: tuple[Array, ...]) -> tuple[Array, ...]:
-    r"""Observables `(rho1_tot, S_ij, D_ij[, M2s_ij, M2d_ij])` of one normalized density $G_{pq} = \langle c_q^\dagger c_p \rangle$."""
-    N = G.shape[-1] // 2
-    rho = G.T  # rho[p, q] = <c_p^dag c_q>
-    rho_dd, rho_uu, rho_du, rho_ud = rho[:N, :N], rho[N:, N:], rho[:N, N:], rho[N:, :N]
-    n_tot = jnp.diag(rho_dd) + jnp.diag(rho_uu)
-    m_z = jnp.diag(rho_uu) - jnp.diag(rho_dd)
-    diag_n = jnp.diag(n_tot)
+def fed_intrinsic_densities(orbitals: Array) -> tuple[np.ndarray, np.ndarray]:
+    r"""Spin density $\langle \mathbf{S}_i \rangle \cdot \langle \mathbf{S}_1 \rangle$ and charge density
+    $1 - \langle n_i \rangle$ of one determinant (`1408.2567`, Eqs. (8) and (9))."""
+    U = np.asarray(orbitals).reshape(2, -1, np.shape(orbitals)[-1])
+    local = np.einsum("sio,tio->ist", U.conj(), U)  # <c_{is}^dag c_{it}> with the spins down, up
+    pauli = np.array([[[0, 1], [1, 0]], [[0, 1j], [-1j, 0]], [[-1, 0], [0, 1]]])
+    spin = 0.5 * np.einsum("ist,ast->ia", local, pauli).real
+    return spin @ spin[0], 1.0 - np.einsum("iss->i", local).real
 
-    # <c_is^dag c_is c_jt^dag c_jt> = n_is n_jt + delta_ij delta_st n_is - rho_st[i, j] rho_ts[j, i]
-    ex_same = rho_uu * rho_uu.T + rho_dd * rho_dd.T
-    ex_flip = rho_ud * rho_du.T + rho_du * rho_ud.T
-    D_ij = jnp.outer(n_tot, n_tot) + diag_n - (ex_same + ex_flip)
-    # S[i, j] = (4/3) <S_i . S_j>
-    sz_sz = 0.25 * (jnp.outer(m_z, m_z) + diag_n - (ex_same - ex_flip))
-    s_plus, s_minus = jnp.diag(rho_ud), jnp.diag(rho_du)  # <c_iu^dag c_id>, <c_id^dag c_iu>
-    sxy = 0.5 * (
-        jnp.outer(s_plus, s_minus) + jnp.outer(s_minus, s_plus) + diag_n - (rho_uu * rho_dd.T + rho_dd * rho_uu.T)
-    )
-    out = (rho_dd + rho_uu, (4.0 / 3.0) * (sz_sz + sxy), D_ij)
-    if not bonds:
-        return out
 
-    # M[i, j] = <Delta_j Delta_i^dag>, Delta_j = sum_{k in nn(j)} f(k) (c_{j,u} c_{r_jk,d} - c_{j,d} c_{r_jk,u}),
-    # with hole propagator Hb[a, d] = <c_a c_d^dag> = (I - G)[a, d].
-    Hb = jnp.eye(2 * N, dtype=G.dtype) - G
-    Hb_dd, Hb_uu, Hb_du, Hb_ud = Hb[:N, :N], Hb[N:, N:], Hb[:N, N:], Hb[N:, :N]
+class _Correlations(NamedTuple):
+    """Correlations between sites `i, j` of one state, or of one pair of determinants."""
 
-    def _pair_mat(A: Array) -> Array:
-        At = A.T
-        t1 = Hb_uu * (A @ Hb_dd @ At) - (Hb_ud @ At) * (A @ Hb_du)
-        t2 = -(Hb_ud * (A @ Hb_du @ At) - (Hb_uu @ At) * (A @ Hb_dd))
-        t3 = -(Hb_du * (A @ Hb_ud @ At) - (Hb_dd @ At) * (A @ Hb_uu))
-        t4 = Hb_dd * (A @ Hb_uu @ At) - (Hb_du @ At) * (A @ Hb_ud)
-        return (t1 + t2 + t3 + t4).T  # output[i, j] = <Delta_j Delta_i^dag>
+    one_body: Array  # sum_s <c_{is}^dag c_{js}>
+    density: Array  # <n_i n_j>
+    pairs: tuple[Array, ...]  # <Delta_i Delta_j^dag> for each of the `pair_fields`
 
-    return (*out, *(_pair_mat(A) for A in bonds))
+
+def _correlations(pair_fields: tuple[Array, ...], G: Array) -> _Correlations:
+    r"""Wick's theorem for $G_{pq} = \langle c_q^\dagger c_p \rangle$ on $2N$ spin-orbitals.
+
+    Each matrix $A$ in `pair_fields` stands for the pairs
+    $\Delta_i = \sum_r A_{ir} (c_{i\uparrow} c_{r\downarrow} - c_{i\downarrow} c_{r\uparrow})$.
+    """
+    n_sites = G.shape[-1] // 2
+    electron, hole = G.T, jnp.eye(2 * n_sites) - G  # <c_p^dag c_q> and <c_p c_q^dag>
+
+    def all_spins(X: Array) -> Array:
+        return X.reshape(2, n_sites, 2, n_sites).sum(axis=(0, 2))
+
+    one_body = jnp.einsum("sisj->ij", electron.reshape(2, n_sites, 2, n_sites))
+    n = jnp.diagonal(one_body)
+    density = jnp.outer(n, n) + all_spins(electron * hole)
+
+    def pair(A: Array) -> Array:
+        B = jnp.kron(jnp.array([[0, -1], [1, 0]]), A)  # Delta_i = sum_{str} B[is, rt] c_{is} c_{rt}
+        return all_spins(hole * (B @ hole @ B.T) - (hole @ B.T) * (B @ hole))
+
+    return _Correlations(one_body, density, tuple(map(pair, pair_fields)))
 
 
 @partial(jax.jit, static_argnames="chunk_size")
-def _observable_block(Ua: Array, Ub_imgs: Array, weights: Array, bonds: tuple[Array, ...], chunk_size: int | None):
-    """Weighted sums over the images of one ket against one bra; the pairing matrices need the two `bonds`."""
-    q_n = Ub_imgs.shape[0]
-    cs = q_n if chunk_size is None else min(int(chunk_size), q_n)
-    n_chunks = -(-q_n // cs)
-    pad = n_chunks * cs - q_n  # copies of the first image at zero weight
-    imgs = jnp.concatenate([Ub_imgs, jnp.broadcast_to(Ub_imgs[:1], (pad, *Ub_imgs.shape[1:]))])
-    w = jnp.pad(weights, (0, pad))
+def _projected_correlations(state: GaussianSum, projector: SymmetryProjector, pair_fields, chunk_size):
+    r"""`_Correlations` of the projected sum, and its matrix $\langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$."""
 
-    def _chunk(x):
-        imgs_c, w_c = x
-        tr = transition.slater_transition(Ua, imgs_c)
-        vals = transition.slater_wick(tr, lambda G: _wick(G, bonds), degree=2)
-        return (w_c @ tr.overlap, *(jnp.tensordot(w_c, v, axes=1) for v in vals))
+    def measure(bra: SlaterKet, kets: SlaterKet):
+        tr = transition.slater_transition(bra.orbitals, kets.orbitals)
+        correlations = transition.slater_wick(tr, Partial(_correlations, pair_fields), degree=2)
+        return tr.overlap, (correlations, transition.slater_spin_exchange_matrix(tr))
 
-    outs = jax.lax.map(_chunk, (imgs.reshape((n_chunks, cs, *imgs.shape[1:])), w.reshape((n_chunks, cs))))
-    return tuple(jnp.sum(o, axis=0) for o in outs)
+    return projected_expectation(measure, state, projector, chunk_size=chunk_size)
 
 
 def fed_projected_observables(
-    orbitals: Array,
-    coeffs: Array,
+    spec: HubbardFEDSpec,
+    state: GaussianSum,
     projector: SymmetryProjector,
-    Lx: int,
-    Ly: int,
     *,
-    compute_pairing: bool = True,
     chunk_size: int | None = 64,
 ) -> dict[str, np.ndarray]:
-    r"""Compute exact symmetry-projected 1-RDM, $n(\mathbf{q})$, $S(\mathbf{q})$, $D(\mathbf{q})$, and $2s/2d$ pairing correlations (`1408.2567` Eqs. 25–28).
+    r"""Momentum distribution and correlations of the projected state $\hat P|\Psi\rangle$ (`1408.2567`, Sec. III B).
 
-    Sums the transition elements $\langle D^a | \hat{O} \hat{R}_q | D^b \rangle$ over determinant pairs
-    $(a, b)$ and the images $q$ of `projector` (from `greedy_fed_hubbard`), and divides by the projected
-    norm once. Images with vanishing overlap contribute their matrix elements too
-    (`transition.slater_wick`). `chunk_size` images are contracted at once.
+    They are given on the `(Lx, Ly)` grid of momenta. The transform of a matrix $C_{ij}$ is
+    $N^{-1} \sum_{ij} e^{i \mathbf{q} \cdot (\mathbf{r}_i - \mathbf{r}_j)} C_{ij}$.
+
+    - `nk`: $n(\mathbf{q}) = \sum_\sigma \langle n_{\mathbf{q}\sigma} \rangle$, Eq. (10).
+    - `S_q`: transform of $\frac43 \langle \mathbf{S}_i \cdot \mathbf{S}_j \rangle$, Eq. (11).
+    - `D_q`: transform of $\langle n_i n_j \rangle - N_e^2 / N^2$, Eq. (12).
+    - `M2s_q`, `M2d_q`: transform of $\langle \Delta_i \Delta_j^\dagger \rangle$ for extended $s$-wave and
+      $d_{x^2-y^2}$ pairs on the bonds, Eqs. (13)–(15).
+    - `M2s_vc_q`, `M2d_vc_q`: the same with vertex corrections, that is without the value which Wick's theorem gives
+      for the one-body density matrix of the state. This holds for $S = 0$.
+
+    `state` and `projector` are those of a `FEDResult`. The projector acts on one side only. This gives the expectation
+    value of an operator that commutes with it. All operators here commute with spin rotations, but the correlation of
+    two sites does not commute with the space group. It is therefore averaged over the site permutations.
     """
-    U_arr = jnp.asarray(orbitals, dtype=jnp.complex128)
-    c_np = np.asarray(coeffs, dtype=np.complex128)
-    n_det = int(U_arr.shape[0])
-    N = Lx * Ly
+    lattice = spec.lattice
+    along_x, along_y = (lattice.hopping_matrix(-jnp.array(bonds)) for bonds in ([1.0, 1, 0, 0], [0.0, 0, 1, 1]))
+    fields = along_x + along_y, along_x - along_y
+    values, spin = jax.tree.map(np.asarray, _projected_correlations(state, projector, fields, chunk_size))
+    perms = np.unique(np.asarray(projector.perms), axis=0)
 
-    # Bond matrices A[j, r] = f_k for r the k-th nearest neighbour of j: extended s (2s) and d_{x^2-y^2} (2d).
-    lattice = PeriodicLattice.hypercube((Lx, Ly))  # neighbour columns (+x, -x, +y, -y), -t per bond
-    A2s = np.asarray(lattice.hopping_matrix(-1.0))
-    A2d = np.asarray(lattice.hopping_matrix(jnp.asarray([-1.0, -1.0, 1.0, 1.0])))
-    bonds = tuple(jnp.asarray(A, dtype=jnp.complex128) for A in (A2s, A2d)) if compute_pairing else ()
+    def average(C: np.ndarray) -> np.ndarray:
+        return C[perms[:, :, None], perms[:, None, :]].mean(axis=0)
 
-    acc = None
-    for b in range(n_det):
-        imgs_b = projector.images(SlaterKet(orbitals=U_arr[b])).orbitals
-        for a in range(n_det):
-            w_ab = np.conj(c_np[a]) * c_np[b]
-            if abs(w_ab) < 1e-16:
-                continue
-            block = _observable_block(U_arr[a], imgs_b, projector.weights, bonds, chunk_size)
-            block = [w_ab * np.asarray(x) for x in block]
-            acc = block if acc is None else [x + y for x, y in zip(acc, block)]
-    norm_acc, rho1_acc, S_acc, D_acc, *pairing = acc
-    if not compute_pairing:
-        pairing = [np.zeros((N, N), dtype=np.complex128)] * 2
-    M2s_acc, M2d_acc = pairing
+    def transform(C) -> np.ndarray:
+        return np.asarray(lattice.real_to_momentum_corr(average(np.asarray(C)))).reshape(spec.Lx, spec.Ly)
 
-    rho1 = rho1_acc / norm_acc
-    S_mat = np.real(S_acc / norm_acc)
-    D_mat = np.real(D_acc / norm_acc)
-    M2s_mat = np.real(M2s_acc / norm_acc)
-    M2d_mat = np.real(M2d_acc / norm_acc)
-
-    # Translation-averaged real-space correlators C_r[dr] = (1/N) sum_j C[j + dr, j]
-    coords_x = np.repeat(np.arange(Lx), Ly)
-    coords_y = np.tile(np.arange(Ly), Lx)
-
-    def _avg_disp(mat_ij: np.ndarray) -> np.ndarray:
-        out_r = np.zeros(N, dtype=np.float64)
-        for j in range(N):
-            xj, yj = coords_x[j], coords_y[j]
-            dx = (coords_x - xj) % Lx
-            dy = (coords_y - yj) % Ly
-            dr = dx * Ly + dy
-            out_r[dr] += mat_ij[:, j]
-        return out_r / float(N)
-
-    S_r = _avg_disp(S_mat)
-    D_r = _avg_disp(D_mat)
-    M2s_r = _avg_disp(M2s_mat)
-    M2d_r = _avg_disp(M2d_mat)
-
-    # Exact disconnected pairing M_disc[i, j] = 2 * Hb_s[j, i] * (A Hb_s A^T)[j, i]
-    Hb_s = np.eye(N, dtype=np.complex128) - 0.5 * rho1.T
-    M2s_disc = np.zeros(N, dtype=np.float64)
-    M2d_disc = np.zeros(N, dtype=np.float64)
-    if compute_pairing:
-        M2s_disc = _avg_disp(np.real(2.0 * (Hb_s * (A2s @ Hb_s @ A2s.T)).T))
-        M2d_disc = _avg_disp(np.real(2.0 * (Hb_s * (A2d @ Hb_s @ A2d.T)).T))
-
-    def _ft_1d_to_2d(val_r: np.ndarray) -> np.ndarray:
-        out = np.zeros((Lx, Ly), dtype=np.float64)
-        for kx in range(Lx):
-            for ky in range(Ly):
-                phase = np.exp(-2j * np.pi * (kx * coords_x / Lx + ky * coords_y / Ly))
-                out[kx, ky] = float(np.real(np.sum(phase * val_r)))
-        return out
-
-    # Momentum distribution n(q) = (1/N) sum_{i,j} e^{-i q.(r_i - r_j)} rho1[i, j]
-    nk = np.zeros((Lx, Ly), dtype=np.float64)
-    for kx in range(Lx):
-        for ky in range(Ly):
-            v = np.exp(2j * np.pi * (kx * coords_x / Lx + ky * coords_y / Ly)) / math.sqrt(N)
-            nk[kx, ky] = float(np.real(np.vdot(v, rho1 @ v)))
-
-    n_fill = float(np.real(np.trace(rho1))) / float(N)
-    D_sub = D_r - n_fill * n_fill
-    return {
-        "rho1": rho1,
-        "nk": nk,
-        "S_r": S_r,
-        "S_q": _ft_1d_to_2d(S_r),
-        "D_r": D_r,
-        "D_q": _ft_1d_to_2d(D_sub),
-        "M2s_r": M2s_r,
-        "M2d_r": M2d_r,
-        "M2s_q": _ft_1d_to_2d(M2s_r),
-        "M2d_q": _ft_1d_to_2d(M2d_r),
-        "M2s_vc_q": _ft_1d_to_2d(M2s_r - M2s_disc),
-        "M2d_vc_q": _ft_1d_to_2d(M2d_r - M2d_disc),
+    observables = {
+        "nk": transform(values.one_body),
+        "S_q": transform(4 / 3 * spin),
+        "D_q": transform(values.density - (spec.n_electrons / spec.n_sites) ** 2),
     }
+    # Wick's theorem for the one-body density matrix of the singlet, of which each spin has half.
+    uncorrelated = _correlations(fields, np.kron(np.eye(2), average(values.one_body).T / 2)).pairs
+    for name, pairs, disconnected in zip(("M2s", "M2d"), values.pairs, uncorrelated):
+        observables |= {f"{name}_q": transform(pairs), f"{name}_vc_q": transform(pairs - np.asarray(disconnected))}
+    return observables
 
 
 __all__ = [
+    "FEDResult",
     "HubbardFEDSpec",
     "fed_intrinsic_densities",
     "fed_projected_observables",

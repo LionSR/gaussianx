@@ -10,6 +10,7 @@ For spin scalars the same rotation grid serves several total-spin sectors
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
@@ -288,6 +289,55 @@ def _pad_blocks(x: Array, n_blocks: int, size: int) -> Array:
     return x.reshape((n_blocks, size, *x.shape[1:]))
 
 
+def _projected_rows(
+    measure: Callable[[Any, Any], Any],
+    bras: Any,
+    ket: Any,
+    symmetry: Array | SymmetryProjector,
+    *,
+    weights: Array | None = None,
+    spin_flip: bool = False,
+    chunk_size: int | None = None,
+    step_pairs: int = 1,
+) -> Any:
+    r"""Sum `measure(bras, images)` over the images of `ket` with the projector weights, for each of the `M` bras.
+
+    `measure` returns arrays whose first two axes are those of its two batches. The pairs are contracted in steps
+    of a rematerialized scan, each with `min(chunk_size, Q)` images and as many bras as fit in
+    `max(chunk_size, step_pairs)` pairs, so that reverse-mode memory does not grow with the number of bras
+    (`None`: all pairs at once).
+    """
+    ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(bras)))
+    images, w_q = _symmetry_images(symmetry, weights, spin_flip, ref_dtype)
+    m, q = jax.tree.leaves(bras)[0].shape[0], w_q.shape[0]
+    if chunk_size is None:
+        ci, bb = q, m
+    else:
+        if int(chunk_size) < 1:
+            raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
+        ci = min(int(chunk_size), q)
+        bb = min(m, max(1, max(int(chunk_size), step_pairs) // ci))
+    # Blocks of bras (padded with copies of the first) by chunks of images (padded at zero weight).
+    n_blocks, n_chunks = -(-m // bb), -(-q // ci)
+    bb = -(-m // n_blocks)
+    blocks = jax.tree.map(lambda x: _pad_blocks(x, n_blocks, bb)[:, :, None], bras)
+    chunks = jax.tree.map(lambda x: _pad_blocks(x, n_chunks, ci)[:, None], images(ket))
+    w_chunks = jnp.pad(w_q, (0, n_chunks * ci - q)).reshape((n_chunks, ci))
+
+    def step(i, j):
+        block, chunk = jax.tree.map(lambda x: x[i], blocks), jax.tree.map(lambda x: x[j], chunks)
+        return jax.tree.map(lambda x: jnp.einsum("bq...,q->b...", x, w_chunks[j]), measure(block, chunk))
+
+    if n_blocks * n_chunks == 1:
+        return step(0, 0)
+
+    def rows(i):
+        parts = lax.map(lambda j: jax.checkpoint(step)(i, j), jnp.arange(n_chunks))
+        return jax.tree.map(lambda x: x.sum(axis=0), parts)
+
+    return jax.tree.map(lambda x: x.reshape((-1, *x.shape[2:]))[:m], lax.map(rows, jnp.arange(n_blocks)))
+
+
 def projected_row_matrix_elements(
     operator: Any,
     state: GaussianSum,
@@ -302,45 +352,18 @@ def projected_row_matrix_elements(
 
     `s_vec[a]` $= \sum_q \tilde{w}_q \langle a | \hat{U}(g_q) | \mathrm{new} \rangle$ and `s_diag` the same for
     the new branch itself, which has the type of the others; `h_vec`, `h_diag` insert the operator.
-    `perms` is as in `projected_hamiltonian_matrix`. The (branch, image) pairs are contracted in steps of a
-    rematerialized scan, each with `min(chunk_size, Q)` images and as many branches as fit in
-    `max(chunk_size, P)` pairs ($P = 1024$ on CPU, $65536$ on GPU), so that reverse-mode memory is set
-    by `chunk_size` and not by the number of branches (`None`: all pairs at once).
+    `perms` is as in `projected_hamiltonian_matrix`. `chunk_size` images are contracted at once (`None`: all of
+    them), each with as many branches as fit in `max(chunk_size, P)` pairs ($P = 1024$ on a CPU, $65536$ on a GPU).
     """
     nb = normalize_boson_ket(new_branch) if isinstance(new_branch, BosonKet) else new_branch
-    ref_dtype = jnp.result_type(*(leaf.dtype for leaf in jax.tree.leaves(state.branches)))
-    images, w_q = _symmetry_images(perms, weights, spin_flip, ref_dtype)
-    nb_imgs = images(nb)
-
-    m = state.n_branches
-    q_n = int(w_q.shape[0])
-    bras = jax.tree.map(lambda x, y: jnp.concatenate([x, y[None]], axis=0), state.branches, nb)
-    if chunk_size is None:
-        ci, bb = q_n, m + 1
-    else:
-        if int(chunk_size) < 1:
-            raise ValueError(f"chunk_size must be >= 1, got {chunk_size}.")
-        ci = min(int(chunk_size), q_n)
-        bb = min(m + 1, max(1, max(int(chunk_size), _min_step_pairs()) // ci))
-    # Blocks of bras (padded with copies of the first) by chunks of images (padded at zero weight).
-    n_blocks = -(-(m + 1) // bb)
-    bb = -(-(m + 1) // n_blocks)
-    n_chunks = -(-q_n // ci)
-    blocks = jax.tree.map(lambda x: _pad_blocks(x, n_blocks, bb)[:, :, None], bras)
-    chunks = jax.tree.map(lambda x: _pad_blocks(x, n_chunks, ci)[:, None], nb_imgs)
-    w_chunks = jnp.pad(w_q, (0, n_chunks * ci - q_n)).reshape((n_chunks, ci))
-
-    def _step(ij):
-        i, j = ij
-        block = jax.tree.map(lambda x: x[i], blocks)
-        chunk = jax.tree.map(lambda x: x[j], chunks)
-        sq, hq = overlap_and_matrix_element(operator, block, chunk)
-        return sq @ w_chunks[j], hq @ w_chunks[j]
-
-    if n_blocks * n_chunks == 1:
-        s_all, h_all = _step((0, 0))
-    else:
-        ij = jnp.divmod(jnp.arange(n_blocks * n_chunks), n_chunks)
-        s_st, h_st = jax.lax.map(jax.checkpoint(_step), ij)
-        s_all, h_all = (x.reshape((n_blocks, n_chunks, bb)).sum(axis=1).reshape(-1) for x in (s_st, h_st))
-    return s_all[:m], h_all[:m], s_all[m], h_all[m]
+    s_all, h_all = _projected_rows(
+        partial(overlap_and_matrix_element, operator),
+        jax.tree.map(lambda x, y: jnp.concatenate([x, y[None]]), state.branches, nb),
+        nb,
+        perms,
+        weights=weights,
+        spin_flip=spin_flip,
+        chunk_size=chunk_size,
+        step_pairs=_min_step_pairs(),
+    )
+    return s_all[:-1], h_all[:-1], s_all[-1], h_all[-1]

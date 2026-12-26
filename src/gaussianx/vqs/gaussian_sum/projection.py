@@ -40,7 +40,9 @@ class SymmetryProjectedState(PureState):
            {\sum_{q=1}^Q \tilde{w}_q \langle \psi | \hat{U}_q | \psi \rangle},
     $$
 
-    where $\tilde{w}_q = w_q \chi_q^*$ are stored in `weights`.
+    where $\tilde{w}_q = w_q \chi_q^*$ are stored in `weights`. The formula, and with it `expect`, holds for
+    every operator that commutes with $\hat{P}_G$. For a one-dimensional representation, average any other
+    operator over the group first.
     """
 
     reference: Any

@@ -9,6 +9,7 @@ runs/<slug>-<hash>/
     metrics.json     # scalar observables, diagnostics, runtime metadata
     state.eqx        # optional Equinox PyTree checkpoint
     arrays.nc        # optional arrays, NetCDF4 (see `write_arrays`)
+    lock             # empty, locked by the process that computes the run
 ```
 
 All file writes use a temporary sibling file followed by ``os.replace``, so
@@ -21,7 +22,7 @@ import os
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from multiprocessing import get_context
@@ -34,6 +35,11 @@ import numpy as np
 
 from .config import _atomic_open, digest, dump, identity, load
 from .harness import read_arrays, write_arrays
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 ROOT = Path("runs")
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -386,6 +392,18 @@ class Run:
         return state
 
 
+@contextmanager
+def _exclusive(run: Run) -> Iterator[None]:
+    """Wait until no other process computes `run`, and keep the others waiting. The lock ends with the process."""
+    run.path.mkdir(parents=True, exist_ok=True)
+    # The file stays in the directory: whoever waits for a deleted file would not exclude those who create it again.
+    with (run.path / "lock").open("w") as handle:
+        if fcntl is not None:
+            with suppress(OSError):  # some network file systems have no locks
+                fcntl.lockf(handle, fcntl.LOCK_EX)
+        yield
+
+
 def cache_or_run(
     config: Any,
     compute_fn: Callable[[Run], Any],
@@ -402,6 +420,12 @@ def cache_or_run(
     :class:`Run` is returned. Otherwise ``config`` is recorded, ``compute_fn(run)``
     is called, and any returned payload is saved in crash-safe order (checkpoint
     and arrays before ``metrics.json``).
+
+    If another process is computing the same run, the call waits for it and returns
+    its result, or computes the run itself if the other process fails. ``compute_fn``
+    can therefore call :func:`cache_or_run` for a run that it depends on, also when the
+    other points of the scan are computed at the same time. On Windows and on file
+    systems without locks no call waits.
 
     Parameters
     ----------
@@ -430,48 +454,51 @@ def cache_or_run(
         Completed run handle.
     """
     run = Run.of(config, root=root, slug=slug)
-    if run.complete and not force:
-        if state_like is None:
-            return run
-        if run.state_path().is_file():
+
+    def cached() -> bool:
+        if force or not run.complete:
+            return False
+        if state_like is not None:
+            if not run.state_path().is_file():
+                return False
             run.load_state(state_like)
-            return run
+        return True
 
-    if force:
-        run.metrics_path.unlink(missing_ok=True)
-    run.record(config)
-    result = compute_fn(run)
+    if cached():
+        return run
+    with _exclusive(run):
+        if not cached():
+            if force:
+                run.metrics_path.unlink(missing_ok=True)
+            run.record(config)
+            _save(run, compute_fn(run))
+    return run
 
+
+def _save(run: Run, result: Any) -> None:
+    """Store what a function passed to `cache_or_run` returned, the metrics last."""
     if result is None:
-        return run
-    if isinstance(result, Mapping):
-        run.save_metrics(result)
-        return run
+        return
     if isinstance(result, tuple):
-        if len(result) == 2:
-            metrics_out, arrays_out = result
-            if arrays_out is not None:
-                run.save_arrays(arrays_out)
-            if metrics_out is not None:
-                run.save_metrics(metrics_out)
-            return run
-        if len(result) == 3:
-            metrics_out, arrays_out, state_out = result
-            if state_out is not None:
-                run.save_state(state_out)
-            if arrays_out is not None:
-                run.save_arrays(arrays_out)
-            if metrics_out is not None:
-                run.save_metrics(metrics_out)
-            return run
+        if len(result) not in (2, 3):
+            raise TypeError(
+                "compute_fn tuple return must have length 2 (metrics, arrays) or "
+                f"3 (metrics, arrays, state), got length {len(result)}."
+            )
+        metrics, arrays, state = (*result, None)[:3]
+    elif isinstance(result, Mapping):
+        metrics, arrays, state = result, None, None
+    else:
         raise TypeError(
-            "compute_fn tuple return must have length 2 (metrics, arrays) or "
-            f"3 (metrics, arrays, state), got length {len(result)}."
+            "compute_fn must return None, a metrics Mapping, (metrics, arrays), or "
+            f"(metrics, arrays, state); got {type(result).__name__}."
         )
-    raise TypeError(
-        "compute_fn must return None, a metrics Mapping, (metrics, arrays), or "
-        f"(metrics, arrays, state); got {type(result).__name__}."
-    )
+    if state is not None:
+        run.save_state(state)
+    if arrays is not None:
+        run.save_arrays(arrays)
+    if metrics is not None:
+        run.save_metrics(metrics)
 
 
 def sweep[T](
