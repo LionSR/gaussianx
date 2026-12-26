@@ -842,8 +842,8 @@ def hfb_transition(U_a: Array, V_a: Array, U_b: Array, V_b: Array) -> HFBTransit
         *_hfb_orthonormalize(Ua, Va), *_hfb_orthonormalize(Ub, Vb)
     )
     upper = jnp.triu(M_ab, 1)
-    factors = pfaffian.factorize(upper - upper.mT, skew=True, scale=jnp.ones(batch))
-    pf_val, G = pfaffian.adjugate(factors, skew=True)
+    factors = pfaffian.factorize(upper - upper.mT, skew=True, scale=1.0)
+    pf_val, G = pfaffian.adjugate(factors)
     CC = pf_val[..., None, None] * E - K.mT @ G @ K
     return HFBTransition(
         overlap=scale * pf_val,
@@ -873,7 +873,7 @@ def _hfb_wick(tr: HFBTransition, wick, degree: int, batch_size: int | None) -> A
         return _weighted(scale * value, _for_each(wick, R, batch_size))
 
     args = (tr.scale, tr.K_ab, tr.E_ab)
-    return pfaffian.minor_sum(tr.factors, contract, *args, ndims=(0, 2, 2), degree=degree, skew=True)
+    return pfaffian.minor_sum(tr.factors, contract, *args, ndims=(0, 2, 2), degree=degree)
 
 
 _compiled_hfb_wick = jax.jit(_hfb_wick, static_argnums=(2, 3))
@@ -911,7 +911,7 @@ def hfb_2body_density(tr: HFBTransition, V: Array) -> Array:
         return 0.5 * scale * value * jnp.sum(V * pairs, axis=(-2, -1))
 
     args = (tr.scale, tr.K_ab, tr.E_ab, jnp.asarray(V))
-    return pfaffian.minor_sum(tr.factors, contract, *args, ndims=(0, 2, 2, 2), degree=2, skew=True)
+    return pfaffian.minor_sum(tr.factors, contract, *args, ndims=(0, 2, 2, 2), degree=2)
 
 
 __all__ = [

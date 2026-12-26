@@ -17,16 +17,12 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from .._jit import every_entry
 from .bosons import blocked_indices
 from .fermions import majorana_covariance
 from .pfaffian import (
     Factors,
-    _fermix_det,
-    _invert,
-    _raw_pf,
+    _offdiag_sign,
     adjugate,
-    det_and_adjugate,
     factorize,
     minor_sum,
     pf,
@@ -34,53 +30,10 @@ from .pfaffian import (
 )
 
 
-def _half_sign(m: int) -> float:
-    r"""$\mathrm{Pf}\begin{pmatrix} 0 & K \\ -K^{\mathsf{T}} & 0 \end{pmatrix} / \det K$ for $K$ of $m$ rows."""
-    return -1.0 if (m * (m - 1) // 2) % 2 else 1.0
-
-
-def _is_block_offdiag(A: Array) -> Array:
-    """True if the diagonal blocks of all matrices `(..., 2m, 2m)` vanish."""
-    m = A.shape[-1] // 2
-
-    def largest(x, initial):  # also of an empty batch
-        return jnp.max(jnp.abs(x), initial=initial)
-
-    diagonal = jnp.maximum(largest(A[..., :m, :m], 0), largest(A[..., m:, m:], 0))
-    return every_entry(diagonal <= 1.0e-14 * largest(A[..., :m, m:], 1))
-
-
 def _factorize(A: Array) -> Factors:
-    """`pfaffian.factorize` of skew matrices, from determinants of half the size if the diagonal blocks vanish."""
+    """`pfaffian.factorize` of a twisted covariance: of order one, with vanishing diagonal blocks for real states."""
     upper = jnp.triu(A, 1)
-    A = upper - upper.mT
-    m = A.shape[-1] // 2
-    if m == 0:
-        return factorize(A, skew=True)
-
-    def halves(A):
-        det, inv = _invert(A[..., :m, m:], skew=False)
-        zero = jnp.zeros_like(inv)
-        return _half_sign(m) * det, jnp.block([[zero, -inv.mT], [inv, zero]])
-
-    inverted = jax.lax.cond(_is_block_offdiag(A), halves, lambda A: _invert(A, skew=True), A)
-    return factorize(A, skew=True, inverted=inverted)
-
-
-@jax.custom_jvp
-def _pf(A: Array) -> Array:
-    """`pfaffian.pf` of a skew matrix, from a determinant of half the size if the diagonal blocks vanish."""
-    m = A.shape[-1] // 2
-    return jax.lax.cond(
-        _is_block_offdiag(A), lambda A: _half_sign(m) * _fermix_det(A[..., :m, m:]), _raw_pf, A
-    )
-
-
-@_pf.defjvp
-def _pf_jvp(primals, tangents):
-    (A,), (dA,) = primals, tangents
-    value, G = adjugate(_factorize(A), skew=True)
-    return value, 0.5 * jnp.sum(G.mT * dA, axis=(-2, -1))
+    return factorize(upper - upper.mT, skew=True, offdiag=True, scale=1.0)
 
 
 def majorana_row_c(N: int, j: int, *, dagger: bool = False, dtype=jnp.complex128) -> Array:
@@ -173,7 +126,7 @@ def twist_matrix(Gamma_m: Array, alpha: Array) -> tuple[Array, Array, float]:
     U_block = jnp.block([[zeros, du], [-du, zeros]])
     Gm_c = jnp.asarray(Gamma_m, dtype=cdtype)
     B = (s_vec[..., :, None] * (-1j * Gm_c) * s_vec[..., None, :]) + U_block
-    return B, s_vec, _half_sign(N)
+    return B, s_vec, _offdiag_sign(N)
 
 
 def _twisted_norm(Gamma_m: Array, alpha: Array) -> Array:
@@ -181,8 +134,7 @@ def _twisted_norm(Gamma_m: Array, alpha: Array) -> Array:
     if Gamma_m.shape[-1] == 0:
         return jnp.ones(Gamma_m.shape[:-2], dtype=jnp.result_type(Gamma_m, alpha, 1j))
     B, _, perm_sign = twist_matrix(Gamma_m, alpha)
-    upper = jnp.triu(B, 1)
-    return perm_sign * _pf(upper - upper.mT)
+    return perm_sign * pf(B, offdiag=True)
 
 
 @functools.partial(jax.jit, static_argnames="is_majorana")
@@ -226,7 +178,7 @@ def fermion_twisted_expect(
         S = W + P.mT @ inverse @ P
         return value * (pf_small(S) if k <= 8 else pf(S))
 
-    return perm_sign * minor_sum(_factorize(B), border, P, W, ndims=(2, 2), degree=k // 2, skew=True)
+    return perm_sign * minor_sum(_factorize(B), border, P, W, ndims=(2, 2), degree=k // 2)
 
 
 def _row_contractions(
@@ -261,7 +213,7 @@ def fermion_twisted_2pt(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
-    pf_B, G_B = adjugate(_factorize(B), skew=True)
+    pf_B, G_B = adjugate(_factorize(B))
     KL, KR, LKR = _row_contractions(Gamma_m, rows_left, rows_right, B.dtype)
     table = perm_sign * (LKR * pf_B + (s_vec[:, None] * KL).T @ G_B @ (s_vec[:, None] * KR))
     return _entry_if_single(table, rows_left, rows_right)
@@ -298,7 +250,7 @@ def fermion_parity_2pt(
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     modes = jnp.asarray(subset, dtype=jnp.int32)
     majoranas = blocked_indices(Gamma_m.shape[-1] // 2, modes)
-    pf_S, G_S = adjugate(_factorize(Gamma_m[majoranas][:, majoranas]), skew=True)
+    pf_S, G_S = adjugate(_factorize(Gamma_m[majoranas][:, majoranas]))
     sign_S = _parity_sign(modes.shape[0])
 
     cdtype = jnp.result_type(Gamma_m, rows_left, rows_right, 1j)
@@ -328,7 +280,7 @@ def fermion_twisted_2pt_pair(
     """
     Gamma_m = _to_majorana(Gamma, is_majorana=is_majorana)
     B, s_vec, perm_sign = twist_matrix(Gamma_m, alpha)
-    pf_B, G_B = adjugate(_factorize(B), skew=True)
+    pf_B, G_B = adjugate(_factorize(B))
     KL, KR, LKR = _row_contractions(Gamma_m, rows_left, rows_right, B.dtype)
 
     # With s(-alpha) = D s(alpha)^*, both signs D of G(B(-alpha)) cancel.
@@ -359,7 +311,7 @@ def fermion_parity_expect(
     if s == 0:
         return jnp.ones((), dtype=Gamma_m.dtype)
     majoranas = blocked_indices(N, modes)
-    return _parity_sign(s) * _pf(Gamma_m[majoranas][:, majoranas])
+    return _parity_sign(s) * pf(Gamma_m[majoranas][:, majoranas], offdiag=True)
 
 
 @jax.jit
@@ -384,7 +336,7 @@ def normal_parity_2pt(
     modes = jnp.asarray(subset, dtype=jnp.int32)
     left, right = jnp.asarray(left), jnp.asarray(right)
     A = jnp.eye(modes.shape[0], dtype=rho.dtype) - 2.0 * rho[modes][:, modes]
-    parity, adjugate_A = det_and_adjugate(A)
+    parity, adjugate_A = adjugate(factorize(A, scale=1.0))
     signs = jnp.ones(rho.shape[-1], dtype=A.real.dtype).at[modes].set(-1.0)
     left_rho, rho_right = (left * signs) @ rho, rho @ right.T
     table = parity * (left_rho @ right.T) + 2.0 * left_rho[:, modes] @ adjugate_A @ rho_right[modes]
@@ -452,5 +404,5 @@ def twisted_pair_products(
         return value[..., None, None] * (pf_small(S) if 2 * K <= 8 else pf(S))
 
     return sign * minor_sum(
-        _factorize(B), products, scale[:, None, :, None] * P, W, ndims=(3, 3), degree=K, skew=True
+        _factorize(B), products, scale[:, None, :, None] * P, W, ndims=(3, 3), degree=K
     )
