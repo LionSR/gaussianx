@@ -78,7 +78,7 @@ JAX computes in single precision unless 64-bit types are enabled. The examples a
 
 On NVIDIA GPUs of the Ampere generation and later, JAX also multiplies single-precision matrices with a relative error of about $3\times10^{-4}$. Set the environment variable `JAX_DEFAULT_MATMUL_PRECISION=highest` to reduce it to about $10^{-7}$. Double precision is not affected.
 
-The first call of a function compiles it, which can take 20 s for a large Pfaffian on these GPUs. A program that uses double precision throughout should set `JAX_ENABLE_X64=1`, which about halves this time: `with jax.enable_x64():` does not reach the threads that compile the Pfaffian kernels. Set `JAX_COMPILATION_CACHE_DIR` to a directory to reuse compiled programs in later runs.
+The first call of a function compiles it, which can take more than a minute for a large determinant on these GPUs. A program that uses double precision throughout should set `JAX_ENABLE_X64=1`, which shortens this time: `with jax.enable_x64():` does not reach the threads that compile the kernels for determinants. Set `JAX_COMPILATION_CACHE_DIR` to a directory to reuse compiled programs in later runs.
 
 ## Sampled states
 

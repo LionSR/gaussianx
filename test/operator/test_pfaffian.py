@@ -96,6 +96,18 @@ def test_elimination_in_panels(complex_):
     assert_allclose(slope, difference, rtol=1e-4)
 
 
+def test_pivots_where_a_row_grows():
+    """Value and inverse stay exact where pivots from the first free row would let the entries grow as 1.9^n."""
+    n = 60
+    K = np.eye(n) - 0.9 * np.triu(np.ones((n, n)), 1)
+    K[-1] = 1
+    A = jnp.array(np.block([[np.zeros((n, n)), K], [-K.T, np.zeros((n, n))]]))
+    expected = (-1) ** (n * (n - 1) // 2) * 1.9 ** (n - 1)
+    value, adjugate = pf_and_adjugate(A)
+    assert_allclose([value, pf(A)], expected, rtol=1e-12)
+    assert_allclose(adjugate @ A / expected, np.eye(2 * n), atol=1e-12)
+
+
 @pytest.mark.parametrize("complex_", [False, True])
 @pytest.mark.parametrize("n", [4, 34])
 def test_logarithm(n, complex_):
