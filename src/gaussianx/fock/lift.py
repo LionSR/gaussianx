@@ -11,6 +11,7 @@ transformation directly on Fock kets or density matrices.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache, partial
 from itertools import combinations
 import math
@@ -1296,6 +1297,15 @@ def _lift_decoupled_reference(
 # ---------------------------------------------------------------------------
 
 
+def _lift_parts(lift: Callable, state: ProductGaussian | ProductState, space: FockSpace, n_quad: int | None) -> Array:
+    """Kronecker product of `lift(part, factor)` over the parts of a product state and the factors of its space."""
+    parts = state.parts
+    if not isinstance(space, ProductSpace) or len(space.factors) != len(parts):
+        raise TypeError(f"{type(state).__name__} requires a ProductSpace with {len(parts)} factors, got {space!r}.")
+    pairs = zip(parts, space.factors, strict=True)
+    return _kron_list([lift(part, factor, normalize=False, n_quad=n_quad) for part, factor in pairs])
+
+
 def state_vector(
     state: Any,
     space: FockSpace | SpinSectorSpace,
@@ -1449,24 +1459,8 @@ def state_vector(
             psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].add(
                 state.psi.reshape(-1)
             )
-    elif isinstance(state, ProductGaussian):
-        if not isinstance(fspace, ProductSpace) or len(fspace.factors) != 2:
-            raise TypeError(
-                f"ProductGaussian requires 2-factor ProductSpace((BosonFock, FermionFock)), got {space!r}."
-            )
-        psi_b = state_vector(state.bosons, fspace.factors[0], normalize=False, n_quad=n_quad)
-        psi_f = state_vector(state.fermions, fspace.factors[1], normalize=False, n_quad=n_quad)
-        psi = jnp.kron(psi_b, psi_f)
-    elif isinstance(state, ProductState):
-        if not isinstance(fspace, ProductSpace) or len(fspace.factors) != len(state.factors):
-            raise TypeError(
-                f"ProductState with {len(state.factors)} factors requires matching ProductSpace."
-            )
-        vecs = [
-            state_vector(st, sp, normalize=False, n_quad=n_quad)
-            for st, sp in zip(state.factors, fspace.factors, strict=True)
-        ]
-        psi = _kron_list(vecs)
+    elif isinstance(state, (ProductGaussian, ProductState)):
+        psi = _lift_parts(state_vector, state, fspace, n_quad)
     elif isinstance(state, TransformedState):
         ref_vec = _lift_decoupled_reference(
             state.reference, state.transformation, fspace, as_rho=False, n_quad=n_quad
@@ -1539,20 +1533,8 @@ def density_matrix(
             raise TypeError(f"SUnCoherent requires SpinFock, got {type(fspace).__name__}.")
         weights = jax.nn.softmax(state.lam, axis=-1)
         rho = _product_mixed_spin_rho(state.u, weights, fspace.n_sites)
-    elif isinstance(state, ProductGaussian):
-        if not isinstance(fspace, ProductSpace) or len(fspace.factors) != 2:
-            raise TypeError("ProductGaussian requires 2-factor ProductSpace((BosonFock, FermionFock)).")
-        rho_b = density_matrix(state.bosons, fspace.factors[0], normalize=False, n_quad=n_quad)
-        rho_f = density_matrix(state.fermions, fspace.factors[1], normalize=False, n_quad=n_quad)
-        rho = jnp.kron(rho_b, rho_f)
-    elif isinstance(state, ProductState):
-        if not isinstance(fspace, ProductSpace) or len(fspace.factors) != len(state.factors):
-            raise TypeError(f"ProductState with {len(state.factors)} factors requires matching ProductSpace.")
-        rhos = [
-            density_matrix(st, sp, normalize=False, n_quad=n_quad)
-            for st, sp in zip(state.factors, fspace.factors, strict=True)
-        ]
-        rho = _kron_list(rhos)
+    elif isinstance(state, (ProductGaussian, ProductState)):
+        rho = _lift_parts(density_matrix, state, fspace, n_quad)
     elif isinstance(state, TransformedState):
         ref_rho = _lift_decoupled_reference(
             state.reference, state.transformation, fspace, as_rho=True, n_quad=n_quad
@@ -1602,10 +1584,8 @@ def _is_definitely_mixed(state: Any) -> bool:
     if isinstance(state, FermionGaussian):
         G = jnp.asarray(state.Gamma_f, dtype=jnp.complex128)
         return float(jnp.max(jnp.abs(G @ G - G))) > 1e-4
-    if isinstance(state, ProductGaussian):
-        return _is_definitely_mixed(state.bosons) or _is_definitely_mixed(state.fermions)
-    if isinstance(state, ProductState):
-        return any(_is_definitely_mixed(f) for f in state.factors)
+    if isinstance(state, (ProductGaussian, ProductState)):
+        return any(map(_is_definitely_mixed, state.parts))
     if isinstance(state, TransformedState):
         return _is_definitely_mixed(state.reference)
     return False

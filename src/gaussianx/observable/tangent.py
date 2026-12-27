@@ -341,8 +341,7 @@ def linearize[S](H, state: S, *, rtol: float = 1e-10) -> Linearization[S]:
     orbit. The pure-state mobility is not tangent to it, so the metric and
     `projected_modes` do not apply; `kahler_defect` is of order one.
     """
-    if hasattr(state, "evolution_state"):
-        state = state.evolution_state(H, real_time=True)
+    state = state.evolution_state(H, real_time=True)
     x0, restore = real_chart(state)
 
     def velocity(x):

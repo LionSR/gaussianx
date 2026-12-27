@@ -1,18 +1,20 @@
 """Composite product states and transformed non-Gaussian variational states."""
 
+from copy import replace
 from dataclasses import dataclass
+from functools import reduce
+from operator import and_
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 
-from copy import replace
+from .._state import Composite
 from .._words import as_operator_sum, contract_words, evaluate_pulled, unwrap_transformations
-from ..gaussian import bosons, fermions
-from ..geometry.manifolds import tree_frob_inner, wirtinger_to_euc
+from ..gaussian import fermions
 from ..transformations import Transformation, Unitary
-from ._base import EnergyState, state_gradient, ProjectedFlow, boson_fields, fermion_field
+from ._base import ProjectedFlow
 from .gaussian import BosonGaussian, FermionGaussian
 
 
@@ -148,9 +150,33 @@ class DensityMoments(NamedTuple):
     xn: Array  # <x_a n_i>
 
 
+class _Product(Composite, ProjectedFlow):
+    """Tensor product of independent states."""
+
+    __slots__ = ()
+
+    def entropy(self):
+        return sum(part.entropy() for part in self.parts)
+
+    def is_pure(self):
+        return reduce(and_, (part.is_pure() for part in self.parts), True)
+
+    def is_mixed_interior(self):
+        return reduce(and_, (part.is_mixed_interior() for part in self.parts), True)
+
+    def evolution_state(self, H, *, real_time):
+        return self._map(lambda part: part.evolution_state(H, real_time=real_time))
+
+    def _project(self, grad, *, real_time):
+        return self._map(lambda part, g: part.project_tangent(g, real_time=real_time), grad)
+
+    def contract_terms(self, word):
+        return _contract_product_word(self.parts, word)
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductGaussian(ProjectedFlow):
+class ProductGaussian(_Product):
     """Independent oscillator and Nambu Gaussian factors, jointly optimized."""
 
     sector = "bose_fermi"
@@ -171,70 +197,10 @@ class ProductGaussian(ProjectedFlow):
             jnp.outer(x, n),
         )
 
-    def entropy(self):
-        return self.bosons.entropy() + self.fermions.entropy()
-
-    def is_pure(self):
-        return self.bosons.is_pure() & self.fermions.is_pure()
-
-    def is_mixed_interior(self):
-        return self.bosons.is_mixed_interior() & self.fermions.is_mixed_interior()
-
-    @property
-    def needs_retraction(self) -> bool:
-        return bool(self.bosons.needs_retraction or self.fermions.needs_retraction)
-
-    def retract(self):
-        return ProductGaussian(self.bosons.retract(), self.fermions.retract())
-
-    def retract_step(self, tangent, step):
-        return ProductGaussian(
-            self.bosons.retract_step(tangent.bosons, step),
-            self.fermions.retract_step(tangent.fermions, step),
-        )
-
-    def riemannian_grad(self, euc_grad):
-        return ProductGaussian(
-            self.bosons.riemannian_grad(euc_grad.bosons),
-            self.fermions.riemannian_grad(euc_grad.fermions),
-        )
-
-    def tangent_inner(self, u, v) -> Array:
-        return self.bosons.tangent_inner(u.bosons, v.bosons) + self.fermions.tangent_inner(
-            u.fermions, v.fermions
-        )
-
-    def perturb(self, key, scale: float = 0.25):
-        kb, kf = jax.random.split(key)
-        return ProductGaussian(
-            self.bosons.perturb(kb, scale=scale),
-            self.fermions.perturb(kf, scale=scale),
-        )
-
-    def evolution_state(self, H, *, real_time):
-        return replace(self, fermions=self.fermions.evolution_state(H, real_time=real_time))
-
-    def _project(self, grad, *, real_time):
-        d, h_b = boson_fields(grad.bosons)
-        h_f = fermion_field(grad.fermions)
-        b, f = self.bosons, self.fermions
-        if real_time:
-            d = bosons.apply_sigma(d, axis=0)
-            db = bosons.real_time_rhs(b.Gamma_b, h_b)
-            df = fermions.real_time_rhs(f.Gamma_f, h_f)
-        else:
-            d = -b.Gamma_b @ d
-            db = bosons.imaginary_time_rhs(b.Gamma_b, h_b)
-            df = fermions.imaginary_time_rhs(f.Gamma_f, h_f)
-        return ProductGaussian(BosonGaussian(d, db), FermionGaussian(df))
-
-    def contract_terms(self, word):
-        return _contract_product_word((self.bosons, self.fermions), word)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class ProductState(ProjectedFlow):
+class ProductState(_Product):
     """Generic tensor product of arbitrary independent variational states."""
 
     factors: tuple
@@ -243,293 +209,54 @@ class ProductState(ProjectedFlow):
     def sector(self):
         return tuple(f.sector for f in self.factors)
 
-    @property
-    def needs_retraction(self) -> bool:
-        return any(
-            getattr(f, "needs_retraction", hasattr(f, "retract")) for f in self.factors
-        )
-
-    def entropy(self):
-        return sum(f.entropy() for f in self.factors)
-
-    def is_pure(self):
-        res = True
-        for f in self.factors:
-            res = res & f.is_pure()
-        return res
-
-    def is_mixed_interior(self):
-        res = True
-        for f in self.factors:
-            res = res & f.is_mixed_interior()
-        return res
-
-    @property
-    def _retract_ode_stages(self) -> bool:
-        return any(
-            getattr(f, "needs_retraction", False) and getattr(f, "_retract_ode_stages", True)
-            for f in self.factors
-        )
-
-    def retract(self):
-        return ProductState(
-            tuple(f.retract() if hasattr(f, "retract") else f for f in self.factors)
-        )
-
-    def retract_step(self, tangent, h):
-        return ProductState(
-            tuple(
-                f.retract_step(df, h)
-                if hasattr(f, "retract_step")
-                else jax.tree.map(lambda y, dy: y + h * dy, f, df)
-                for f, df in zip(self.factors, tangent.factors, strict=True)
-            )
-        )
-
-    def riemannian_grad(self, euc_grad):
-        return ProductState(
-            tuple(
-                f.riemannian_grad(g)
-                if hasattr(f, "riemannian_grad")
-                else jax.tree.map(wirtinger_to_euc, f, g)
-                for f, g in zip(self.factors, euc_grad.factors, strict=True)
-            )
-        )
-
-    def tangent_inner(self, u, v) -> Array:
-        return sum(
-            f.tangent_inner(uf, vf)
-            for f, uf, vf in zip(self.factors, u.factors, v.factors, strict=True)
-        )
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        return ProductState(
-            tuple(
-                f.project_tangent(g, real_time=real_time)
-                for f, g in zip(self.factors, euc_grad.factors, strict=True)
-            )
-        )
-
-    def perturb(self, key, scale: float = 0.25):
-        keys = jax.random.split(key, len(self.factors))
-        return ProductState(
-            tuple(
-                f.perturb(k, scale=scale)
-                for f, k in zip(self.factors, keys, strict=True)
-            )
-        )
-
-    def evolution_state(self, H, *, real_time):
-        return ProductState(
-            tuple(
-                f.evolution_state(H, real_time=real_time)
-                if hasattr(f, "evolution_state")
-                else f
-                for f in self.factors
-            )
-        )
-
-    def _project(self, grad, *, real_time):
-        return ProductState(
-            tuple(
-                f._project(g, real_time=real_time)
-                for f, g in zip(self.factors, grad.factors, strict=True)
-            )
-        )
-
-    def contract_terms(self, word):
-        return _contract_product_word(self.factors, word)
-
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class TransformedState[R, U: Transformation](EnergyState):
-    """Any variational reference dressed by a unitary or nonunitary transformation."""
+class TransformedState[R, U: Transformation](Composite, ProjectedFlow):
+    r"""Any variational reference dressed by a unitary or nonunitary transformation.
+
+    Its imaginary-time flow descends $E$ or $E - TS$ and includes the connection $U^\dagger \partial U$. In real time
+    the transformation and the reference evolve together. For a transformation that stays fixed, use `operator.InFrame`.
+    """
 
     reference: R
     transformation: U
 
     @property
     def sector(self):
-        return (
-            getattr(self.transformation, "physical_sector", None)
-            or self.reference.sector
-        )
-
-    @property
-    def needs_retraction(self) -> bool:
-        ref_r = getattr(
-            self.reference, "needs_retraction", hasattr(self.reference, "retract")
-        )
-        u_r = getattr(
-            self.transformation,
-            "needs_retraction",
-            hasattr(self.transformation, "retract"),
-        )
-        return bool(ref_r or u_r)
+        return self.reference.sector
 
     def density_moments(self) -> DensityMoments:
         return self.transformation.density_moments(self.reference)
 
     def entropy(self):
-        if not getattr(self.transformation, "is_unitary", True):
-            raise TypeError(
-                "A nonunitary filter does not preserve the reference spectrum/entropy."
-            )
+        if not self.transformation.is_unitary:
+            raise TypeError("A nonunitary filter does not preserve the reference spectrum/entropy.")
         return self.reference.entropy()
 
     def is_pure(self):
         return self.reference.is_pure()
 
     def is_mixed_interior(self):
-        if not getattr(self.transformation, "is_unitary", True):
-            return False
-        return self.reference.is_mixed_interior()
-
-    @property
-    def _retract_ode_stages(self) -> bool:
-        ref_s = getattr(self.reference, "needs_retraction", False) and getattr(
-            self.reference, "_retract_ode_stages", True
-        )
-        u_s = getattr(self.transformation, "needs_retraction", False) and getattr(
-            self.transformation, "_retract_ode_stages", True
-        )
-        return bool(ref_s or u_s)
-
-    def retract(self):
-        ref = (
-            self.reference.retract()
-            if hasattr(self.reference, "retract")
-            else self.reference
-        )
-        U = (
-            self.transformation.retract()
-            if hasattr(self.transformation, "retract")
-            else self.transformation
-        )
-        return type(self)(ref, U)
-
-    def retract_step(self, tangent, h):
-        ref = (
-            self.reference.retract_step(tangent.reference, h)
-            if hasattr(self.reference, "retract_step")
-            else jax.tree.map(lambda y, dy: y + h * dy, self.reference, tangent.reference)
-        )
-        U = (
-            self.transformation.retract_step(tangent.transformation, h)
-            if hasattr(self.transformation, "retract_step")
-            else jax.tree.map(
-                lambda y, dy: (y + h * dy).astype(y.dtype),
-                self.transformation,
-                tangent.transformation,
-            )
-        )
-        return type(self)(ref, U)
-
-    def riemannian_grad(self, euc_grad):
-        def _euc_default(obj, g):
-            return jax.tree.map(wirtinger_to_euc, obj, g)
-
-        ref_g = (
-            self.reference.riemannian_grad(euc_grad.reference)
-            if hasattr(self.reference, "riemannian_grad")
-            else _euc_default(self.reference, euc_grad.reference)
-        )
-        u_g = (
-            self.transformation.riemannian_grad(euc_grad.transformation)
-            if hasattr(self.transformation, "riemannian_grad")
-            else _euc_default(self.transformation, euc_grad.transformation)
-        )
-        return type(self)(ref_g, u_g)
-
-    def tangent_inner(self, u, v) -> Array:
-        ref_ip = (
-            self.reference.tangent_inner(u.reference, v.reference)
-            if hasattr(self.reference, "tangent_inner")
-            else tree_frob_inner(u.reference, v.reference)
-        )
-        if hasattr(self.transformation, "tangent_inner"):
-            u_ip = self.transformation.tangent_inner(u.transformation, v.transformation)
-        elif jax.tree.leaves(u.transformation):
-            u_ip = tree_frob_inner(u.transformation, v.transformation)
-        else:
-            u_ip = jnp.asarray(0.0, dtype=ref_ip.dtype)
-        return ref_ip + u_ip
-
-    def project_tangent(self, euc_grad, *, real_time: bool = False):
-        U = self.transformation
-        ref = self.reference
-        hook = U.real_time_tangent if real_time else getattr(U, "imaginary_time_tangent", None)
-        if real_time:
-            if not hasattr(U, "real_time_tangent") or not hasattr(ref, "_project"):
-                raise NotImplementedError(
-                    f"{type(self).__name__} does not implement real-time tangent projection."
-                )
-            v = ref._project(euc_grad.reference, real_time=True)
-            return type(self)(*U.real_time_tangent(ref, v, euc_grad.reference, euc_grad.transformation))
-        if hook is not None and hasattr(ref, "_project"):
-            v = ref._project(euc_grad.reference, real_time=False)
-            return type(self)(*hook(ref, v, euc_grad.reference, euc_grad.transformation))
-        return jax.tree.map(lambda g: -g, self.riemannian_grad(euc_grad))
-
-    def perturb(self, key, scale: float = 0.25):
-        k_ref, k_u = jax.random.split(key)
-        ref = (
-            self.reference.perturb(k_ref, scale=scale)
-            if hasattr(self.reference, "perturb")
-            else self.reference
-        )
-        if hasattr(self.transformation, "perturb"):
-            U = self.transformation.perturb(k_u, scale=scale)
-        else:
-            leaves, treedef = jax.tree.flatten(self.transformation)
-            if leaves:
-                keys = jax.random.split(k_u, len(leaves))
-                pert = [
-                    leaf + jax.random.normal(k, leaf.shape, dtype=leaf.real.dtype).astype(leaf.dtype) * scale
-                    for leaf, k in zip(leaves, keys, strict=True)
-                ]
-                U = jax.tree.unflatten(treedef, pert)
-                if hasattr(U, "retract"):
-                    U = U.retract()
-            else:
-                U = self.transformation
-        return type(self)(ref, U)
+        return self.transformation.is_unitary and self.reference.is_mixed_interior()
 
     def evolution_state(self, H, *, real_time):
-        ref = self.reference
-        if hasattr(ref, "evolution_state"):
-            ref = ref.evolution_state(H, real_time=real_time or getattr(self.transformation, "complex_frame", False))
-        return type(self)(ref, self.transformation)
+        real_time = real_time or self.transformation.complex_frame
+        return replace(self, reference=self.reference.evolution_state(H, real_time=real_time))
 
     @property
     def supports_real_time(self):
-        return hasattr(self.transformation, "real_time_tangent") or hasattr(
-            self, "tangent_geometry"
-        )
+        return hasattr(self.transformation, "real_time_tangent")
 
-    def _project(self, H, T, *, real_time):
-        state = self.evolution_state(H, real_time=real_time)
-        U = state.transformation
-        ref = state.reference
-        if hasattr(U, "full_tangent"):
-            return type(self)(*U.full_tangent(ref, H, T, real_time=real_time))
-        grad = state_gradient(state, H, T)
-        v = ref._project(grad.reference, real_time=real_time)
-        project = U.real_time_tangent if real_time else U.imaginary_time_tangent
-        return type(self)(*project(ref, v, grad.reference, grad.transformation))
-
-    def imaginary_time_rhs(self, H, T=None):
-        r"""Projected descent of $E$ or $E - TS$, including $U^\dagger \partial U$."""
-        return self._project(H, T, real_time=False)
-
-    def real_time_rhs(self, H):
-        """Symplectic evolution jointly updating both the transformation and the reference state (for fixed-frame dynamics, use `operator.InFrame`)."""
-        return self._project(H, None, real_time=True)
+    def _project(self, grad, *, real_time):
+        U, ref = self.transformation, self.reference
+        lift = U.real_time_tangent if real_time else U.imaginary_time_tangent
+        v = ref.project_tangent(grad.reference, real_time=real_time)
+        return type(self)(*lift(ref, v, grad.reference, grad.transformation))
 
     def _can_pull_back(self) -> bool:
         _, chain = unwrap_transformations(self)
-        if chain and not getattr(chain[-1], "is_unitary", True):
+        if chain and not chain[-1].is_unitary:
             return hasattr(chain[-1], "expect_filtered")
         return all(hasattr(U, "pull_terms") for U in chain)
 
@@ -564,11 +291,5 @@ class NonGaussian[U: Unitary](TransformedState):
     """
 
     def __post_init__(self):
-        if not (
-            isinstance(self.transformation, Unitary)
-            or (
-                isinstance(self.transformation, Transformation)
-                and getattr(self.transformation, "is_unitary", False)
-            )
-        ):
+        if not (isinstance(self.transformation, Transformation) and self.transformation.is_unitary):
             raise TypeError("This chart requires a unitary transformation.")
