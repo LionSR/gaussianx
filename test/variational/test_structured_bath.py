@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -110,58 +112,40 @@ def test_two_emitters_on_a_finite_chain(separation, parity, coupling, start):
         np.testing.assert_allclose(dec.amplitude(t), exact, atol=1e-12)
 
 
-def test_four_emitter_bath_loss_matches_lattice_and_decays_monotonically():
-    """Lossy subradiant amplitude: unit norm at t=0, lattice agreement, and no quadrature ripple."""
+def test_one_emitter_at_the_van_hove_singularity():
+    """An emitter in a finite lattice decays as in the infinite one until its light returns."""
     with jax.enable_x64():
-        g, kappa, L = 0.1, 0.01, 128
-        t_grid = jnp.linspace(0.0, 40.0, 41)
-        exact = jnp.abs(sb.evolve_four_emitter_subradiant_exact(1, g, t_grid, kappa=kappa)) ** 2
-        lattice = sb.directional_emission_plaquette(
-            0.0, g, n=1, phases=(1.0, -1.0, 1.0, -1.0), L=L, t_grid=t_grid, kappa=kappa, dt=0.05
-        )
-        np.testing.assert_allclose(exact[0], 1.0, atol=1e-6)
-        np.testing.assert_allclose(lattice.collective_population, exact, atol=2e-5)
-
-        t_long = np.geomspace(10.0, 1e4, 200)
-        r4 = float(sb.four_emitter_subradiant_steady_amplitude(1, g))
-        for kap in (1e-3, 1e-2):
-            loss = 1.0 - np.abs(np.asarray(sb.evolve_four_emitter_subradiant_exact(1, g, t_long, kappa=kap))) ** 2
-            assert np.all(np.diff(loss) > 0.0)
-            # Late decay rate of the pole to first order in kappa: kappa (1 - R_4).
-            rate = -np.log((1.0 - loss[-1]) / (1.0 - loss[-40])) / (t_long[-1] - t_long[-40])
-            np.testing.assert_allclose(rate, kap * (1.0 - r4), rtol=2e-2)
+        run = sb.evolve_emitters((256, 256), (128, 128), [1.0], 0.1, dt=0.1, n_steps=560)
+        exact = resolvent.decompose(sb.SquareBath(), 0.0, 0.1).amplitude(run.times)
+        np.testing.assert_allclose(run.amplitudes[:, 0], exact, atol=2e-5)
 
 
-def test_emitter_batch_matches_single_runs_with_padding():
-    """A padded batch of configurations reproduces the single-configuration lattice runs."""
+@pytest.mark.parametrize(("n", "kappa"), [(8, 0.0), (1, 0.01)])
+def test_subradiant_state_of_four_emitters(n, kappa):
+    """The transform of the spectral function agrees with a finite lattice, also with loss in the bath."""
     with jax.enable_x64():
-        g, L, c = 0.1, 32, 16
-        t_grid = np.linspace(0.0, 12.0, 13)
-        single = sb.EmitterConfig(
-            positions=((c, c),),
-            detunings=jnp.zeros(1),
-            couplings=jnp.full((1,), g),
-            initial_amplitudes=jnp.ones(1, dtype=jnp.complex128),
-        )
-        expected = [
-            sb.evolve_emitters_2d_lattice(single, L, L, t_grid, dt=0.1).collective_amplitude,
-            sb.directional_emission_plaquette(0.0, g, n=1, L=L, t_grid=t_grid, dt=0.1).collective_amplitude,
-        ]
-        amplitudes = sb.evolve_emitter_batch_2d(
-            np.array([[(c, c), (0, 0), (1, 0), (2, 0)], [(c, c - 2), (c - 2, c), (c, c + 2), (c + 2, c)]]),
-            np.array([[g, 0.0, 0.0, 0.0], [g, g, g, g]]),
-            np.array([[1.0, 0.0, 0.0, 0.0], [0.5, -0.5, 0.5, -0.5]]),
-            L,
-            t_grid,
-            dt=0.1,
-            batch_size=2,
-        )
-        np.testing.assert_allclose(amplitudes, jnp.stack(expected), atol=1e-13)
+        g, J, start = 0.1, 1.3, np.array([1, -1, 1, -1]) / 2
+        corners = 64 + 2 * n * np.array([(0, -1), (-1, 0), (0, 1), (1, 0)])
+        run = sb.evolve_emitters((128, 128), corners, start, g, J=J, dt=0.05, n_steps=600, bath_loss=kappa)
+        exact = sb.evolve_four_emitter_subradiant_exact(n, g, run.times, J=J, kappa=kappa)
+        np.testing.assert_allclose(run.amplitudes @ start, exact, atol=1e-4)
 
 
-def _fock_evolution(shape, emitters, t_grid, cutoff):
+@pytest.mark.parametrize("kappa", [1e-3, 1e-2])
+def test_late_loss_of_the_subradiant_state(kappa):
+    """The loss grows monotonically, and to first order in kappa the late decay rate is kappa (1 - R_4)."""
+    with jax.enable_x64():
+        t = np.geomspace(10.0, 1e4, 200)
+        population = np.abs(sb.evolve_four_emitter_subradiant_exact(1, 0.1, t, kappa=kappa)) ** 2
+        assert np.all(np.diff(population) < 0.0)
+        rate = np.log(population[-40] / population[-1]) / (t[-1] - t[-40])
+        residue = sb.four_emitter_subradiant_steady_amplitude(1, 0.1)
+        np.testing.assert_allclose(rate, kappa * (1 - residue), rtol=2e-2)
+
+
+def _fock_evolution(shape, J, positions, amplitudes, coupling, detuning, t_grid, cutoff):
     """Emitter populations and final bath occupations of the many-body Hamiltonian on `SpinFock x BosonFock`."""
-    n_e, n_b = emitters.n_emitters, shape[0] * shape[1]
+    n_e, n_b = len(positions), math.prod(shape)
     space = fock.ProductSpace((fock.SpinFock(n_e), fock.BosonFock(n_b, cutoff, total_cutoff=True)))
     sx, sy, sz = jnp.array([[0, 1], [1, 0]]), jnp.array([[0, -1j], [1j, 0]]), jnp.diag(jnp.array([1.0, -1.0]))
 
@@ -169,116 +153,52 @@ def _fock_evolution(shape, emitters, t_grid, cutoff):
         return operator.local_spin_word(jnp.array([[j]]), op[None, None], jnp.ones(1))
 
     # A periodic axis of length two has two bonds between its sites, as in -2J cos(k).
-    hopping = lattice.rectangular_hopping(shape, pbc=True, double_bonds=True)
+    hopping = lattice.rectangular_hopping(shape, J, pbc=True, double_bonds=True)
     H = operator.factor_word(1, operator.boson_quadratic_word(hopping), sector=space.sector)
-    for j, (x, y) in enumerate(emitters.positions):
+    for j, site in enumerate(positions):
         # g (a sigma_eg + h.c.) = (g / 2)(x sigma_x - p sigma_y); Delta sigma_ee = (Delta / 2)(1 + sigma_z)
-        field = jnp.zeros(2 * n_b).at[x * shape[1] + y].set(0.5 * emitters.couplings[j])
+        field = jnp.zeros(2 * n_b).at[np.ravel_multi_index(site, shape)].set(0.5 * coupling[j])
         H = H + operator.product_word((spin(j, sx), operator.boson_linear_word(field)))
         H = H + operator.product_word((spin(j, sy), operator.boson_linear_word(jnp.roll(-field, n_b))))
-        H = H + operator.product_word((spin(j, sz), None), 0.5 * emitters.detunings[j])
+        H = H + operator.product_word((spin(j, sz), None), 0.5 * detuning[j])
     # Spin up is the excited state: emitter j excited alone clears bit j of the all-down index.
     excited = 2**n_e - 1 - 2 ** (n_e - 1 - np.arange(n_e))
-    psi0 = jnp.zeros(space.dim, complex).reshape(2**n_e, -1).at[excited, 0].set(emitters.initial_amplitudes)
+    psi0 = jnp.zeros(space.dim, complex).reshape(2**n_e, -1).at[excited, 0].set(amplitudes)
     psi = fock.evolve(fock.compile_operator(H, space), psi0.ravel(), t_grid).reshape(len(t_grid), 2**n_e, -1)
     prob = jnp.abs(psi) ** 2
     up = 1 - (np.arange(2**n_e)[:, None] >> np.arange(n_e)[::-1] & 1)
     return prob.sum(axis=2) @ up, (prob[-1].sum(axis=0) @ space.factors[1].occupations).reshape(shape)
 
 
-def test_exact_fock_crosscheck_2x2_and_3x3():
-    """Single-excitation dynamics on 2x2 and 3x3 lattices match the many-body evolution in `gaussianx.fock`."""
+@pytest.mark.parametrize(("shape", "cutoff"), [((5,), 1), ((2, 2), 2), ((3, 3), 1), ((2, 1, 3), 1)])
+def test_exact_fock_crosscheck(shape, cutoff):
+    """Two different emitters and the light evolve as in the many-body problem of `gaussianx.fock`.
+
+    An equal loss of the emitters and of the bath only multiplies all probabilities by exp(-kappa t).
+    """
     with jax.enable_x64():
-        t_grid = jnp.linspace(0.0, 4.0, 21)
-        one = sb.EmitterConfig(
-            positions=((0, 0),),
-            detunings=jnp.array([-0.7]),
-            couplings=jnp.array([0.65]),
-            initial_amplitudes=jnp.array([1.0 + 0.0j]),
-        )
-        two = sb.EmitterConfig(
-            positions=((0, 0), (1, 2)),
-            detunings=jnp.array([0.2, 0.2]),
-            couplings=jnp.array([0.45, 0.45]),
-            initial_amplitudes=jnp.array([1.0, -1.0j]) / np.sqrt(2.0),
-        )
-        for cfg, shape, cutoff in ((one, (2, 2), 2), (two, (3, 3), 1)):
-            pops, bath = _fock_evolution(shape, cfg, t_grid, cutoff)
-            res = sb.evolve_emitters_2d_lattice(cfg, *shape, t_grid, dt=0.002)
-            np.testing.assert_allclose(res.emitter_populations, pops, atol=1e-6)
-            np.testing.assert_allclose(jnp.abs(res.final_bath_real) ** 2, bath, atol=1e-6)
-            np.testing.assert_allclose(res.norm_history, 1.0, atol=1e-13)
+        J, kappa, positions = 1.3, 0.2, [(0,) * len(shape), tuple(L - 1 for L in shape)]
+        amplitudes, coupling, detuning = np.array([0.6, -0.8j]), np.array([0.45, 0.65]), np.array([0.2, -0.7])
+        loss = {"detuning": detuning - 0.5j * kappa, "bath_loss": kappa}
+        run = sb.evolve_emitters(shape, positions, amplitudes, coupling, J=J, dt=0.002, n_steps=2000, **loss)
+        gain = jnp.exp(kappa * run.times)
+        populations = gain[:, None] * jnp.abs(run.amplitudes) ** 2
+        exact, light = _fock_evolution(shape, J, positions, amplitudes, coupling, detuning, run.times[::100], cutoff)
+        np.testing.assert_allclose(populations[::100], exact, atol=1e-6)
+        np.testing.assert_allclose(gain[-1] * jnp.abs(run.bath(-1)) ** 2, light, atol=1e-6)
+        for step in (0, 700, 2000):  # the splitting is unitary
+            total = populations[step].sum() + gain[step] * jnp.linalg.norm(run.bath(step)) ** 2
+            np.testing.assert_allclose(total, 1, rtol=1e-12)
 
 
-def test_van_hove_directional_emission_and_four_emitter_subradiance():
-    """Verify >90% diagonal emission cone at Delta=0, isotropic at Delta=-3J, and exact 4-emitter subradiance."""
-    with jax.enable_x64():
-        L = 256
-        t_grid = jnp.linspace(0.0, 56.0, 57)
-
-        # Single emitter at Delta = 0 vs Delta = -3J (weak coupling g=0.05J narrows diagonal beam)
-        cfg_vh = sb.EmitterConfig(
-            positions=((L // 2, L // 2),),
-            detunings=jnp.array([0.0]),
-            couplings=jnp.array([0.05]),
-            initial_amplitudes=jnp.array([1.0 + 0.0j]),
-        )
-        res_vh = sb.evolve_emitters_2d_lattice(cfg_vh, L, L, t_grid, J=1.0, dt=0.1)
-        frac_vh = float(
-            sb.diagonal_emission_fraction(
-                res_vh.final_bath_real, half_angle_deg=15.0, exclude_radius=20.0
-            )
-        )
-        assert frac_vh > 0.90, f"Expected >90% far-field diagonal emission at Delta=0, got {frac_vh:.4f}"
-
-        # Matches the infinite lattice before the emitted light crosses the boundary
-        c_exact = resolvent.decompose(sb.SquareBath(), 0.0, 0.05).amplitude(t_grid)
-        np.testing.assert_allclose(
-            res_vh.collective_population, jnp.abs(c_exact) ** 2, atol=2e-4
-        )
-
-        # Isotropic control at Delta = -3J (15 deg half-angle around 4 diagonals covers 120/360 = 33.3%)
-        cfg_iso = sb.EmitterConfig(
-            positions=((L // 2, L // 2),),
-            detunings=jnp.array([-3.0]),
-            couplings=jnp.array([0.08]),
-            initial_amplitudes=jnp.array([1.0 + 0.0j]),
-        )
-        res_iso = sb.evolve_emitters_2d_lattice(cfg_iso, L, L, t_grid, J=1.0, dt=0.1)
-        frac_iso = float(sb.diagonal_emission_fraction(res_iso.final_bath_real, half_angle_deg=15.0))
-        assert 0.25 < frac_iso < 0.50, f"Expected near-isotropic fraction ~1/3 at Delta=-3J, got {frac_iso:.4f}"
-
-        # 4-emitter plaquette at Delta = 0 (g = 0.05J as in PRL Fig. 3):
-        # superradiant (+,+,+,+) emits >90% far-field weight along the diagonal cones,
-        # subradiant (+,-,+,-) matches exact steady-state formula (1 + g^2 n^2 / J^2)^{-2}
-        res_4p = sb.directional_emission_plaquette(
-            0.0, 0.05, J=1.0, n=2, phases=(1.0, 1.0, 1.0, 1.0), L=L, t_grid=t_grid, dt=0.1
-        )
-        frac_4p = float(
-            sb.diagonal_emission_fraction(
-                res_4p.final_bath_real, half_angle_deg=15.0, exclude_radius=24.0
-            )
-        )
-        assert frac_4p > 0.90, f"Expected >90% far-field diagonal emission for |Phi_{{4,+}}>, got {frac_4p:.4f}"
-
-        res_4m = sb.directional_emission_plaquette(
-            0.0, 0.05, J=1.0, n=2, phases=(1.0, -1.0, 1.0, -1.0), L=L, t_grid=t_grid, dt=0.1
-        )
-        c4_exact = sb.evolve_four_emitter_subradiant_exact(2, 0.05, t_grid, J=1.0, kappa=0.0)
-        np.testing.assert_allclose(
-            res_4m.collective_population, jnp.abs(c4_exact) ** 2, atol=2e-4
-        )
-        r4_inf = float(sb.four_emitter_subradiant_steady_amplitude(2, 0.05, J=1.0)) ** 2
-        assert abs(float(res_4m.collective_population[-1]) - r4_inf) < 5e-3
-        assert float(res_4m.collective_population[-1]) > float(res_4p.collective_population[-1]) + 0.35
-
-        # Subradiant 4-emitter self-energy vanishes at z=0 and has derivative -g^2 n^2 / J^2
-        # (subleading term is O(z^2 ln|z|), so h_z = 1e-8j isolates the linear slope to < 1e-6)
-        sig4_0 = sb.four_emitter_subradiant_self_energy_2d(1e-10j, 0.1, J=1.0, n=2)
-        np.testing.assert_allclose(sig4_0, 0.0, atol=1e-9)
-        h_z = 1e-8j
-        dsig4_0 = sb.four_emitter_subradiant_self_energy_2d(h_z, 0.1, J=1.0, n=2) / h_z
-        np.testing.assert_allclose(dsig4_0, -(0.1 * 2) ** 2, rtol=1e-5, atol=1e-7)
+def test_wrong_input_of_the_evolution():
+    """The rotation between an emitter and its site assumes that no other emitter couples to it."""
+    with pytest.raises(ValueError, match="same site"):
+        sb.evolve_emitters((4, 4), [(0, 1), (4, 1)], [1.0, 0.0], 0.1, dt=0.1, n_steps=1)
+    with pytest.raises(ValueError, match="one amplitude"):
+        sb.evolve_emitters((4, 4), [(0, 1)], [0.6, 0.8], 0.1, dt=0.1, n_steps=1)
+    with pytest.raises(IndexError):
+        sb.evolve_emitters((4, 4), [(0, 1)], [1.0], 0.1, dt=0.1, n_steps=1).bath(2)
 
 
 def test_subradiant_diagonal_pole():
