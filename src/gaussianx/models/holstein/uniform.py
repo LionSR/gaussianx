@@ -203,9 +203,8 @@ def relax(
     state = initial_state(model, T, pairing)
     if tol is None:
         tol = 1e-9 if state.q.dtype == jnp.float64 else 1e-4
-    # An array temperature is traced: a sweep over T compiles once.
     point = minimizers.minimize(
-        model, state, "flow", T=jnp.asarray(T) if T else None, dt=dt, tol=tol, max_steps=max_steps
+        model, state, "flow", T=T or None, dt=dt, tol=tol, max_steps=max_steps
     ).to_host()
     if T > 0 and point.converged and not point.value.is_mixed_interior():
         raise RuntimeError("Invalid boson spectrum; reduce the integration step.")

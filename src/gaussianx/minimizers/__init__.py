@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from functools import partial
+from functools import partial, wraps
 from typing import Any
 
 import equinox as eqx
@@ -74,7 +74,24 @@ def _resolve_solver(
     )
 
 
-@eqx.filter_jit
+def _compiled(fn):
+    r"""Compile a solve whose data are the numbers in the Hamiltonian and the temperature `T`.
+
+    `equinox.filter_jit` alone holds Python numbers fixed, so a scan over them would compile again for every value.
+    """
+    solve = eqx.filter_jit(fn)
+
+    @wraps(fn)
+    def call(problem_or_H, *args, T=None, **settings):
+        problem_or_H, T = jax.tree.map(
+            lambda x: jnp.asarray(x) if isinstance(x, (float, complex)) else x, (problem_or_H, T)
+        )
+        return solve(problem_or_H, *args, T=T, **settings)
+
+    return call
+
+
+@_compiled
 def minimize(
     problem_or_H: Any,
     x0: Any,
@@ -88,6 +105,8 @@ def minimize(
     **solver_kwargs,
 ) -> SolveResult:
     r"""Relax a variational state to a minimum of its energy or free energy: the one entry point.
+
+    The numbers in the Hamiltonian and the temperature are data, so a scan over them compiles once.
 
     Parameters
     ----------
@@ -169,7 +188,7 @@ def minimize(
     return solve(problem, x0)
 
 
-@eqx.filter_jit
+@_compiled
 def minimize_multistart(
     problem_or_H: Any,
     starts: Any,

@@ -7,13 +7,10 @@ Physical systems:
     question: Lattice distortion around an electron
     answer: The distortion fades within a few lattice sites.
     setup: Holstein polaron
-    source: polaron/published/profiles_N50.csv
+    source: polaron/data/clouds.nc
     plot:
-      columns: [i, x]
-      where:
-        model: Holstein
-        k: 0
-        g: 1
+      columns: [site, mean]
+      row: 0 # Holstein model at zero momentum, positions
       range: [-6, 6]
       xlabel: Site relative to electron
       ylabel: Shift in vacuum widths

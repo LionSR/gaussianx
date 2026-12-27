@@ -606,6 +606,27 @@ def lowest_start(
     return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
 
 
+def lowest_from_neighbors(found: Mapping, neighbors: Callable, solve: Callable, *, gain: float = 1e-9) -> dict:
+    """Start each minimization also from the solutions at the neighboring points, until no objective falls.
+
+    Close to a first-order transition several local minima compete, and the starts at one point can miss the lowest
+    one even if those at another point find it. `found` maps every point of a parameter scan to its `SolveResult`,
+    `neighbors(point)` names the points next to it, and `solve(point, start)` minimizes at `point`. A result that is
+    lower by more than `gain` replaces the old one and becomes a start for its own neighbors.
+    """
+    found = dict(found)
+    waiting = deque(found)
+    while waiting:
+        point = waiting.popleft()
+        for other in neighbors(point):
+            old, new = found[other], solve(other, found[point].value)
+            if lowest((old, new)) is new and not new.objective > old.objective - gain:
+                found[other] = new
+                if other not in waiting:
+                    waiting.append(other)
+    return found
+
+
 def _displace(tree, scale: float, key):
     """Move every real or complex leaf by Gaussian noise of `scale` times its largest entry, at least 4 ulp."""
     leaves, treedef = jax.tree.flatten(tree)

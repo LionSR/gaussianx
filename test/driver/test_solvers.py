@@ -384,6 +384,24 @@ def test_lowest_start_drops_a_start_that_does_not_converge():
     assert solvers.lowest_start(unconv, prefer_converged=True).objective == 1.0
 
 
+def test_lowest_from_neighbors_passes_the_lower_minimum_along_a_line():
+    """x⁴ − 2x² + ax: only the last tilt has a single minimum, at x < 0, and the other points learn it from there."""
+    tilts = [0.1, 0.6, 1.2, 1.6]
+
+    def solve(i, x):
+        for _ in range(400):
+            x -= 0.05 * (4 * x**3 - 4 * x + tilts[i])
+        return SolveResult(x, 0.0, 400, True, x**4 - 2 * x**2 + tilts[i] * x)
+
+    found = {i: solve(i, 1.0) for i in range(4)}
+    assert [r.value > 0 for r in found.values()] == [True, True, True, False]
+    found[1] = SolveResult(math.nan, math.nan, 400, False, math.nan)  # a failed solve loses against any number
+    neighbors = lambda i: [j for j in (i - 1, i + 1) if j in found]
+    best = solvers.lowest_from_neighbors(found, neighbors, solve)
+    assert all(-1.3 < r.value < -0.9 for r in best.values())
+    assert found[0].value > 0  # the argument is not changed
+
+
 def test_start_sensitivity_exposes_degenerate_minima():
     """E = (m₀² − 1)² + m₁² has minima at m₀ = ±1: the start picks the sign, not the energy."""
 

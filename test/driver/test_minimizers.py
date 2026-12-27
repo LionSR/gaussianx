@@ -81,6 +81,26 @@ def test_unified_minimize_solvers_and_solve_result(solver):
         assert_allclose(jnp.linalg.norm(res_s.value.q, axis=-1), 1.0, atol=1e-12)
 
 
+def test_a_scan_over_numbers_compiles_once(caplog):
+    """The couplings in a Hamiltonian and the temperature are data, also when they are Python numbers."""
+    vacuum = vqs.BosonGaussian.vacuum(2)
+    oscillators = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.5, 1.8, 1.2])))
+    solves = {
+        "coupling": lambda g: minimizers.minimize(operator.Polaron(0.2, g), vacuum),
+        "several starts": lambda g: minimizers.minimize_multistart(
+            operator.Polaron(0.2, g), jax.tree.map(lambda x: x[None], vacuum)
+        ),
+        "temperature": lambda T: minimizers.minimize(oscillators, vacuum, T=T),
+    }
+    for name, solve in solves.items():
+        first = solve(0.3)
+        caplog.clear()
+        with jax.log_compiles():
+            second = solve(0.4)
+        assert not caplog.records, name
+        assert first.converged and second.converged and second.objective < first.objective
+
+
 def test_imaginary_time_flow_reaches_the_lbfgs_minimum():
     """The flow stops at the L-BFGS minimum of an interacting chain; `ftol` stops it early."""
     with jax.enable_x64():

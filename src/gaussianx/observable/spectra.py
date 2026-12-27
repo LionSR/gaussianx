@@ -9,46 +9,6 @@ from jax import Array
 from jax.scipy.linalg import toeplitz
 
 
-def retarded(
-    correlation: Array, dt: float, *, eta: float = 0.0, n_fft: int | None = None
-) -> tuple[Array, Array]:
-    r"""Return angular frequencies and the complex retarded Green function.
-
-    Input of shape `(..., M)` holds $C(0), C(\Delta t), \dots, C(T)$, *without*
-    the $-i$ step-function prefactor. Applies the trapezoid rule to
-
-    $$
-    G^R(\omega) = -i \int_0^T \mathrm{d}t\, \exp\bigl[(i\omega - \eta) t\bigr]\, C(t).
-    $$
-
-    Frequencies ascend over one Nyquist interval. For particle addition,
-    $A(\omega) = -\mathrm{Im}\, G^R(\omega) / \pi$; its periodic grid sum
-    times $\Delta\omega$ equals $\mathrm{Re}\, C(0)$. No normalization,
-    positivity correction, or extrapolation is applied.
-
-    Keep `dt` (sample spacing $\Delta t$), `eta` (broadening $\eta$), and
-    `n_fft` static under `jax.jit`. `n_fft` defaults to $M$. Padding samples
-    the same finite-time integral more densely; it does not improve the
-    physical resolution.
-    """
-    if not isfinite(dt) or dt <= 0 or not isfinite(eta) or eta < 0:
-        raise ValueError("Require finite dt > 0 and eta >= 0.")
-    if correlation.ndim < 1 or correlation.shape[-1] < 2:
-        raise ValueError("Need at least two time samples, including t=0.")
-    m = correlation.shape[-1]
-    if n_fft is None:
-        n_fft = m
-    if n_fft < m:
-        raise ValueError("n_fft cannot truncate the observation interval.")
-
-    t = dt * jnp.arange(m)
-    weights = jnp.exp(-eta * t).at[0].multiply(0.5).at[-1].multiply(0.5)
-    # Unscaled positive-exponent sum, padding *after* weighting both ends.
-    integral = jnp.fft.ifft(correlation * weights, n=n_fft, norm="forward")
-    omega = 2 * jnp.pi * jnp.fft.fftfreq(n_fft, d=dt)
-    return jnp.fft.fftshift(omega), -1j * dt * jnp.fft.fftshift(integral, axes=-1)
-
-
 def transform(
     signal: Array, t: Array, omega: Array, *, eta: float = 0.0, window: Array | None = None
 ) -> Array:
@@ -378,7 +338,6 @@ __all__ = [
     "hann_amplitude",
     "lag_matrix",
     "maxima",
-    "retarded",
     "sorensen_filter",
     "transform",
 ]

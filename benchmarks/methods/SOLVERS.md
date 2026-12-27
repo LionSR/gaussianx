@@ -43,7 +43,7 @@ sol = run.diffeqsolve(
 
 The returned Diffrax `Solution` exposes `ys`, `result`, and `stats`, saving only the observable evaluated by `fn`. The driver supplies `t0 = 0` and `dt0 = run.dt` (for adaptive controllers, `dt0` is the initial trial step size); `args` holds the Hamiltonian and initial state, followed by temperature for thermal flows. Diffrax raises on failure by default (check `result` explicitly when passing `throw=False`). Because `SaveAt` cannot execute an accepted-step QR retraction, use fixed-step RK4 for `SpinSlater`.
 
-**SSH benchmark** ([adaptive.py](adaptive.py)): $N = 8$, $k = 0.88$, $g = t_0 = 1$, $\omega_0 = 0.5$, squeezed-vacuum injection over $t \in [0, 10]$ with six scalar diagnostics at 501 times. Amplitude differences are measured against Dopri8 at `rtol = 1e-12` (measuring variational time-discretization error), with `atol = 0.01 * rtol` for adaptive runs. Timings are synchronized warm medians of three calls on a shared Apple M5 CPU (x64, JAX 0.12.1, Diffrax 0.7.2):
+**SSH benchmark** ([adaptive.py](adaptive.py)): $N = 8$, $k = 0.88$, $g = t_0 = 1$, $\omega_0 = 0.5$, squeezed-vacuum injection over $t \in [0, 10]$ with scalar diagnostics at 501 times. Amplitude differences are measured against Dopri8 at `rtol = 1e-12` (measuring variational time-discretization error), with `atol = 0.01 * rtol` for adaptive runs. Timings are synchronized warm medians of three calls on a shared Apple M5 CPU (x64, JAX 0.12.1, Diffrax 0.7.2):
 
 | Integrator | Accepted / rejected | Max amplitude difference | Max energy drift | ms |
 |---|---:|---:|---:|---:|
@@ -53,7 +53,7 @@ The returned Diffrax `Solution` exposes `ys`, `result`, and `stats`, saving only
 | Tsit5, 1e−10 | 2855 / 141 | 1.19e−9 | 2.64e−10 | 1540 |
 | Dopri8, 1e−10 | 382 / 30 | 4.90e−10 | 3.57e−9 | 429 |
 
-Adaptive controllers bound errors on the state vector itself, and dense-output interpolation adds its own error, so verify convergence directly on the target observable. Energy conservation and small time-step errors alone leave positivity of the [injection spectrum](../overlap/SPECTRUM.md) unguaranteed.
+Adaptive controllers bound errors on the state vector itself, and dense-output interpolation adds its own error, so verify convergence directly on the target observable. Energy conservation and small time-step errors alone leave positivity of the [injection spectrum](../overlap/GRAM.md) unguaranteed.
 
 ## Stationary branches
 
@@ -80,7 +80,7 @@ Evaluation counts on stored benchmarks (abscissa tolerances in brackets):
 | [BCS](../shi_bcs/bcs.py) $T_c$, lattice and bulk ($2\times 10^{-12}$) | 18, 18 | 10, 9 | |
 
 - **Timing and root multiplicity:** All roots agree within tolerance. On the common tangent, compiled search takes 5.1–6.7 s vs. 5.6–6.6 s for SciPy Brent around host solves (alternating runs on a loaded CPU) and 35 s for bisection, showing that evaluations dominate runtime; one-time compilation with two fixed points adds ~2 s. On a triple root, counts are 40 for `solvers.bracketed`, 94 for Brent, and 34 for bisection.
-- **Host callbacks:** Untraceable Python functions (raising exceptions, caching, or adapting steps) wrap in `solvers.host(fun)` (~0.1 s compile time per new closure), used by [boundary criteria](../coexistence/boundaries/criteria.py), [soft temperatures](../coexistence/boundaries/transitions.py), [window edges](../sublattice/scans/scan.py), [restricted tangent](../filling/cuts.py), and [polaron band minimum](../polaron/minimum.py). Host exceptions propagate as `RuntimeError` quoting the original message.
+- **Host callbacks:** Untraceable Python functions (raising exceptions, caching, or adapting steps) wrap in `solvers.host(fun)` (~0.1 s compile time per new closure), used by [boundary criteria](../coexistence/boundaries/criteria.py), [soft temperatures](../coexistence/boundaries/transitions.py), [window edges](../sublattice/scans/scan.py), and [restricted tangent](../filling/cuts.py). Host exceptions propagate as `RuntimeError` quoting the original message.
 - **Scalar minimization trade-off:** Golden-section search contracts by a fixed ratio: finding the [stiffness minimum](../response/charge.py) to $10^{-7}$ in $T$ requires 27 evaluations (26 s) vs. 10 evaluations (10 s) for SciPy's parabolic-step bounded Brent. Both return $K = 0.000858521109$, with temperatures differing by $3\times 10^{-8}$. Because Optimistix 0.1 places its first golden-section probe assuming a zero lower bound, `solvers.minimum` shifts the abscissa internally.
 
 ## Retained inner JAX loops

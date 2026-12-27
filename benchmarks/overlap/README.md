@@ -1,33 +1,18 @@
-# Phase-resolved pure boson overlaps
+# Overlap of two Gaussian states with their phases
 
-Phase-resolved overlaps and real-time scalar phase evolution for pure bosonic Gaussian states ([Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1), Sec. III B and App. G).
+The means and the covariance of a pure Gaussian state leave its phase open. The spectrum of an electron that is added to a system follows from the overlap $C(t) = \langle \psi(0) \vert \psi(t) \rangle$, which contains this phase. So the phase $\theta$ of the state is followed as one further real number. This page derives the overlap and the equation of motion of $\theta$, and compares them with Sec. III B of [Shi, Demler and Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1).
 
-**Main results (CPU, x64):**
-- **Analytic controls:** Squeezed harmonic oscillator, bare electron, and atomic Holstein return amplitudes match exact expressions within $2.5\times 10^{-9}$, $5.1\times 10^{-15}$, and $9.8\times 10^{-13}$.
-- **Interacting short trajectories ($N=8$):** Holstein ($k=0$) and SSH ($k=0.88$) vacuum injections achieve step convergence within $8.5\times 10^{-8}$, with energy drift and purity defect below $9.4\times 10^{-9}$.
-
-[Implementation](../../src/gaussianx/gaussian/overlap.py) · [Verification tests](../../test/variational/test_overlap.py) · [Short trajectories](injection.csv) · [Longer injection & spectra](SPECTRUM.md) · [Two-time Gram analysis](GRAM.md)
-
-**Quick start (from the `gaussianx` root):**
-
-```sh
-python -B -m pytest -q test/variational/test_overlap.py
-python -B benchmarks/overlap/injection.py          # checks only
-python -B benchmarks/overlap/injection.py --write  # regenerate injection.csv
-```
+The functions are in [`gaussianx.gaussian.overlap`](../../src/gaussianx/gaussian/overlap.py). A state with its phase is a `vqs.BosonKet`:
 
 ```python
-from gaussianx import overlap
+from gaussianx import driver, operator, vqs
 
-# a, b: pure BosonGaussian states; db: b's fixed-frame real-time tangent.
-# E: total expectation in b, including any energy offset.
-dtheta_b = overlap.phase_rhs(b.Delta_R, b.Gamma_b, db.Delta_R, db.Gamma_b, E)
-C = overlap.amplitude(a.Delta_R, a.Gamma_b, b.Delta_R, b.Gamma_b, theta_a, theta_b)
+H = operator.Polaron(k=0.0, g=0.5)
+start = vqs.BosonKet(vqs.BosonGaussian.vacuum(50))
+_, C = driver.RealTime(H, start, dt=0.005).trajectory(2000, lambda ket, H, initial: initial.overlap(ket), stride=10)
 ```
 
-Track the real scalar phase $\theta$ alongside the moment state and evaluate the phase rate at **each** integration stage (see [injection.py](injection.py) for an RK4 example). Both angles default to zero in `overlap.amplitude` because first and second moments specify a Gaussian state only up to a global phase. Call `log_amplitude` for the continuous complex logarithm (including unwrapped phases) or when exponentiating would underflow.
-
-See also the [longer injection and signed spectral comparison](SPECTRUM.md) and the [Gram-matrix analysis](GRAM.md), which tests whether the projected return amplitudes arise from a single unitary group alongside harmonic, atomic, and zero-coupling controls.
+Applications: [Fig. 5 of this paper](fig5/README.md), and [overlaps of the states at two times](GRAM.md), which show how far the Gaussian states move like exact ones.
 
 ## Wavefunction and overlap
 
@@ -52,7 +37,7 @@ The final transpose in $u^T M^{-1} u$ is the ordinary transpose (without complex
 
 Each factor $1+i\lambda_j$ stays in the right half-plane as $\mathrm{Im}\thinspace M$ turns on, fixing the square-root branch directly from one real symmetric eigendecomposition without trajectory history or a nonsymmetric eigensolver (and avoiding the sign flips of a principal square root of $\det M$). The JVP uses $\mathrm{tr}(M^{-1}\thinspace dM)$ and remains smooth at repeated eigenvalues.
 
-## Scalar equation and Sec. III B
+## Equation of motion of the phase, and Sec. III B
 
 Write $|\psi\rangle=e^{i\theta}|G\rangle$ and project Eq. (69) onto the ket itself (retaining the scalar tangent as in Eqs. (70)–(71)), giving $i\langle\psi|\dot\psi\rangle=E$. Differentiating the normalized wavefunction, terms odd in $x-q$ average to zero and the second moment is $X$, which yields
 
@@ -68,18 +53,6 @@ Substitute $\dot\Delta_R=\sigma h_\Delta$ and $\dot\Gamma_b=\sigma h_b\Gamma_b-\
 
 Equation (75) then reads $C=\langle0|\psi\rangle=e^{i\theta_0}\exp[-\alpha^\dagger\alpha/2+\alpha^\dagger\Lambda_1\alpha^*]$. Working in the normalized gauge evolves only $(\Delta_R,\Gamma_b,\theta)$ and omits the auxiliary squeezing matrix of Eq. (73).
 
-## Measured checks (CPU, x64)
+## Checks
 
-- **Free squeezed oscillator ($H=b^\dagger b+1/2$, initial $X=e^{-2r}$, $r=0.55$):** The even-number generating function gives $C(t)=e^{-it/2}/\sqrt{\cosh^2 r-e^{-2it}\sinh^2 r}$ (whose denominator has positive real part). Over $0\le t\le2\pi$ with 640 RK4 steps, the maximum sampled complex error is $2.5\times10^{-9}$; the moments return at $t=2\pi$ while $C(2\pi)=-1$.
-- **Bare electron & atomic Holstein:** Bare injection ($g=0,k=0,t_0=1$) follows $C=e^{2it}$ with maximum error $5.1\times10^{-15}$. Atomic Holstein ($t_0=0, g=1, \omega=0.5$) follows $C=\exp[(g/\omega)^2(e^{-i\omega t}-1+i\omega t)]$ with maximum error $9.8\times10^{-13}$.
-
-For the interacting vacuum-injection checks below, we evolve the [LLP fields](../polaron/README.md) (Eqs. 54, 56, 58–59) on $N=8$ sites with $\omega=0.5$, $t_0=g=1$, and zero-point energy subtracted; $k=0.88$ is evaluated as a continuous LLP momentum parameter (off the $N=8$ periodic grid). The CSV records $\theta$ and $C(t)$ separately, and the retarded Green's function uses the complex amplitude directly: $G^R_k(t)=-i\Theta(t)C(t)$ (Eqs. 67–68).
-
-| model | $k$ | $C(1)$ | max step difference | max energy drift | max purity defect |
-|---|---:|---:|---:|---:|---:|
-| Holstein | 0 | $-0.45580716+0.60842136i$ | 9.9e-9 | 2.5e-10 | 3.4e-10 |
-| SSH | 0.88 | $-0.16411121+0.59744839i$ | 8.5e-8 | 9.4e-9 | 6.6e-9 |
-
-**Scope and assumptions.** Maxima use 11 equally spaced samples per run; step difference compares complex amplitudes at 80 and 160 RK4 steps (320 and 640 for the harmonic oscillator), while energy drift and max-entry $|\Gamma_b\sigma\Gamma_b-\sigma|$ use the finer run.
-
-These checks verify RK4 integration convergence of the fixed-frame pure-state Gaussian equations (see [SPECTRUM.md](SPECTRUM.md) and [fig5/README.md](fig5/README.md) for Fig. 5 spectral comparisons). RK4 maintains purity only to integration error, and `overlap.amplitude` assumes pure physical inputs—reading $X$ and $Y$ directly while ignoring the redundant $\Gamma_{pp}$ block—so ill-conditioned $X$ can lose precision.
+[`test_overlap.py`](../../test/variational/test_overlap.py) compares the overlap with a numerical integral over the positions and with the overlap of coherent states, and follows the phase of a determinant beyond $\pi$. The equation of motion is tested with a squeezed oscillator, whose overlap $C(t) = e^{-it/2} / \sqrt{\cosh^2 r - e^{-2it} \sinh^2 r}$ for $H = b^\dagger b + 1/2$ is $-1$ after one period, and with a general quadratic Hamiltonian, which must not change the overlap of two states. [`test_polaron.py`](../../test/variational/test_polaron.py) compares a whole evolution with the exact $C(t)$ of the Holstein model without hopping.
