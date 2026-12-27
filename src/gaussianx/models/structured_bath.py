@@ -25,14 +25,11 @@ square lattice, with a logarithmic Van Hove singularity at the band centre.
   bound states, unstable poles, branch cuts and exact decay of one emitter or of a symmetric or antisymmetric pair.
 - The subradiant states at the Van Hove singularity, of two emitters on a diagonal and of four on a tilted square,
   have their own pole equations and closed forms.
-- `evolve_emitters_1d_lattice`, `evolve_emitters_2d_lattice` and `evolve_emitter_batch_2d` propagate one excitation
-  on a finite periodic lattice with FFTs.
+- `evolve_emitters` propagates one excitation of any number of emitters on a finite periodic lattice.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from copy import replace
 from dataclasses import dataclass, field
 from functools import partial
 import math
@@ -219,22 +216,28 @@ def four_emitter_subradiant_self_energy_2d(
     $$
     \Sigma_{4,-}(z)
     = \frac{4 g^2}{\pi^2}\iint_{[0, \pi]^2} dq_x\,dq_y\,
-      \frac{\sin^2(2 n q_x)\,\sin^2(2 n q_y)}{z + 4J\cos q_x \cos q_y},
-    \qquad \mathrm{Im}\,z > 0 .
+      \frac{\sin^2(2 n q_x)\,\sin^2(2 n q_y)}{z + 4J\cos q_x \cos q_y} .
     $$
 
     The integral over $q_y$ is $\frac{\pi}{2 s}(1 - y^{4n})$ with the root $s$ and the ratio $y$ of a chain of hopping
-    $2J\cos q_x$. The other one uses Gauss–Legendre quadrature. A bath loss $\kappa$ enters as $z + i\kappa/2$.
+    $2J\cos q_x$. The other one uses Gauss–Legendre quadrature. A real $z$ stands for $z + i0^+$, and a bath loss
+    $\kappa$ enters as $z + i\kappa/2$.
     """
-    half_pi = 0.5 * math.pi
-    breakpoints = np.array([0.0, 0.4, 0.8, 1.2, half_pi - 0.1, half_pi - 0.02, half_pi - 3e-3, half_pi - 3e-4, half_pi])
-    grid = quadrature.QuadratureGrid.composite_gauss_legendre(breakpoints, 32)
     z = jnp.asarray(z)[..., None] + 0j
-    hopping = 2 * J * jnp.cos(grid.nodes)
-    root = lattice.chain_branch_sqrt(z, hopping)
-    ratio = lattice.chain_decay_ratio(z, root, hopping)
-    integrand = jnp.sin(2 * n * grid.nodes) ** 2 * (1 - ratio ** (4 * n)) / root
-    return 4 * g**2 / jnp.pi * jnp.sum(integrand * grid.weights, axis=-1)
+    grid = quadrature.QuadratureGrid.gauss_legendre(64 + 20 * n)
+    # The root vanishes at 4J cos(q_x) = |z|. The substitution q_x = edge + (end - edge) u^2 removes the singularity.
+    edge = jnp.arccos(jnp.minimum(jnp.abs(z.real) / (4 * J), 1.0))
+    total = 0.0
+    for end in (0.0, 0.5 * math.pi):
+        q = edge + (end - edge) * grid.nodes**2
+        hopping = 2 * J * jnp.cos(q)
+        root = lattice.chain_branch_sqrt(z, hopping)
+        ratio = lattice.chain_decay_ratio(z, root, hopping)
+        # The root rounds to zero only where the weight 2u is negligible.
+        inner = jnp.where(root == 0, 0, (1 - ratio ** (4 * n)) / jnp.where(root == 0, 1, root))
+        integral = (jnp.sin(2 * n * q) ** 2 * inner) @ (2 * grid.nodes * grid.weights)
+        total = total + jnp.abs(end - edge)[..., 0] * integral
+    return 4 * g**2 / jnp.pi * total
 
 
 def four_emitter_subradiant_steady_amplitude(n: Array | int, g: Array | float, J: Array | float = 1.0) -> Array:
@@ -243,48 +246,35 @@ def four_emitter_subradiant_steady_amplitude(n: Array | int, g: Array | float, J
 
 
 def evolve_four_emitter_subradiant_exact(
-    n: int, g: float, t_grid: Array, *, J: float = 1.0, kappa: float = 0.0
+    n: int, g: Array | float, t_grid: Array, *, J: Array | float = 1.0, kappa: Array | float = 0.0
 ) -> Array:
-    r"""Exact amplitude $C_{4,-}(t)$ of the subradiant state of four emitters, with a bath loss $\kappa$.
+    r"""Amplitude $C_{4,-}(t)$ of the subradiant state of four emitters on the infinite lattice with bath loss $\kappa$.
 
-    With $G_4(z) = 1/(z - \Sigma_{4,-}(z + i\kappa/2))$ analytic in the upper half plane and
-    $\mathrm{Im}\,G_4$ even in $E$ (`1705.06677`, Figs. 13 and 15),
+    With $G_4(z) = [z - \Sigma_{4,-}(z + i\kappa/2)]^{-1}$, whose imaginary part is even in the energy
+    (`1705.06677v3`, Figs. 13 and 15),
 
     $$
-    C_{4,-}(t) = R_4\,\delta_{\kappa,0} - \frac{2}{\pi}\int_0^\infty dE\,
-    \mathrm{Im}\,G_4(E + i0^+)\cos(Et),
+    C_{4,-}(t) = R_4\,e^{-\Gamma t/2} - \frac{2}{\pi}\int_0^\infty dE\,\cos(Et)\,
+    \mathrm{Im}\Bigl[G_4(E + i0^+) - \frac{R_4}{E + i\Gamma/2}\Bigr],
+    \qquad \Gamma = \kappa\,(1 - R_4),
     $$
 
-    evaluated with `gaussianx.quadrature.filon_cosine`, so there are no finite-size
-    reflections and no aliasing at long times. The residue $R_4$ of Eq. (62) enters
-    analytically for $\kappa = 0$; $C_{4,-}(0) = 1$ holds to about $10^{-6}$ for $gn \ll J$
-    and $10^{-4}$ at $gn = 0.4J$.
+    where $R_4$ is the amplitude of Eq. (62) that never decays without loss, and $\Gamma$ its decay rate to first
+    order in $\kappa$. The equation holds for every $\Gamma$, and this choice leaves a smooth integrand. It is
+    interpolated linearly between its nodes. In double precision the error is largest at $t = 0$ and grows with $n$
+    and $\kappa$: it is $2\times10^{-5}$ for $n = 8$, $g = 0.05J$, $\kappa = 0$, and $2\times10^{-3}$ for $n = 1$,
+    $g = J$, $\kappa = 10J$. States outside of the band, which need $g > 2J$, are not included.
     """
     r4 = four_emitter_subradiant_steady_amplitude(n, g, J)
-    # To first order in kappa the pole sits at -i*width with residue R_4. Its Lorentzian
-    # is subtracted from the spectral function and added back as R_4 exp(-width t), which
-    # is exact for any choice of width and leaves a remainder that the grid resolves.
-    width = 0.5 * kappa * (1.0 - r4)
-    # The energy nodes are static quadrature data and are laid out on the host.
-    if kappa == 0.0:
-        edges = np.geomspace(1e-5, 0.05, 80)
-        nodes = J * np.concatenate([edges, np.linspace(0.05, 3.95, 700), 4.0 - edges])
-        offset = 1e-12j * J
-    else:
-        step = min(0.125 * kappa, 2e-3 * J)
-        nodes = np.concatenate([
-            [0.0],
-            np.geomspace(1e-3 * float(width), 4.0 * J, 4000),
-            np.arange(step, 4.2 * J, step),
-            np.geomspace(4.2 * J, 400.0 * J, 400),
-        ])
-        offset = 0.5j * kappa
-    energies = jnp.asarray(np.unique(nodes))
-    sigma = four_emitter_subradiant_self_energy_2d(energies + offset, g, J, n=n)
-    lorentzian = r4 / (energies + 1j * width + (offset if kappa == 0.0 else 0.0))
-    rho = -(2.0 / jnp.pi) * jnp.imag(1.0 / (energies - sigma) - lorentzian)
+    rate = kappa * (1 - r4)
+    graded = np.geomspace(1e-7, 0.05, 400)  # towards the singularities in the middle and at the edge of the band
+    band = [graded, np.linspace(0.05, 3.95, 2000), 4 - graded]
+    energies = J * jnp.asarray(np.unique(np.concatenate([*band, 4 + graded, np.geomspace(4.05, 400, 400)])))
+    sigma = four_emitter_subradiant_self_energy_2d(energies + 0.5j * kappa, g, J, n=n)
+    spectrum = -2 / jnp.pi * jnp.imag(1 / (energies - sigma) - r4 / (energies + 0.5j * rate))
     t = jnp.asarray(t_grid)
-    return r4 * jnp.exp(-width * t) + quadrature.filon_cosine(energies, rho, t) + 0j
+    # The first node stands for zero energy, where the spectrum without loss is singular but integrable.
+    return r4 * jnp.exp(-0.5 * rate * t) + quadrature.filon_cosine(energies.at[0].set(0.0), spectrum, t) + 0j
 
 
 # ---------------------------------------------------------------------------
@@ -294,336 +284,148 @@ def evolve_four_emitter_subradiant_exact(
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
-class EmitterConfig:
-    r"""Configuration of $N_e$ two-level quantum emitters coupled locally to a bath.
-
-    Parameters
-    ----------
-    positions : tuple[tuple[int, ...], ...]
-        Discrete lattice coordinates $\mathbf{n}_j$ of each emitter (static).
-    detunings : Array
-        Emitter detunings $\Delta_j = \omega_{e,j} - \omega_a$ of shape `(N_e,)`.
-    couplings : Array
-        Local emitter–bath couplings $g_j$ of shape `(N_e,)`.
-    initial_amplitudes : Array
-        Initial single-excitation emitter amplitudes $C_j(0)$ of shape `(N_e,)`.
-    bath_loss : Array
-        Homogeneous bath mode loss rate $\kappa \ge 0$ (non-Hermitian $-i\kappa/2$).
-    emitter_loss : Array
-        Homogeneous emitter Markovian loss rate $\Gamma^* \ge 0$ (non-Hermitian $-i\Gamma^*/2$).
-    """
-
-    positions: tuple[tuple[int, ...], ...] = field(metadata={"static": True})
-    detunings: Array
-    couplings: Array
-    initial_amplitudes: Array
-    bath_loss: Array = field(default_factory=lambda: jnp.asarray(0.0))
-    emitter_loss: Array = field(default_factory=lambda: jnp.asarray(0.0))
-
-    @property
-    def n_emitters(self) -> int:
-        return len(self.positions)
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class EmitterDynamicsResult:
-    r"""Real-time single-excitation dynamics of emitters and bath field.
+class EmitterTrajectory:
+    r"""One excitation shared by emitters and a periodic lattice, after every step of `evolve_emitters`.
 
     Attributes
     ----------
-    t_grid : Array
-        Sampled time points of shape `(n_times,)`.
-    emitter_amplitudes : Array
-        Complex emitter probability amplitudes $C_j(t)$ of shape `(n_times, N_e)`.
-    emitter_populations : Array
-        Total excited emitter probabilities $|C_j(t)|^2$ of shape `(n_times, N_e)`.
-    collective_amplitude : Array
-        Projection $\sum_j C_j^*(0)\, C_j(t)$ onto the initial emitter state, shape `(n_times,)`.
-    collective_population : Array
-        Survival probability $|\langle \Phi_0 | \Psi(t) \rangle|^2$, shape `(n_times,)`.
-    final_bath_real : Array
-        Final real-space bath field $C_{\mathbf{n}}(t_{\mathrm{final}})$.
-    final_bath_k : Array
-        Final momentum-space bath field $C_{\mathbf{k}}(t_{\mathrm{final}})$ (FFT order).
-    norm_history : Array
-        Total state norm squared $\sum_j |C_j(t)|^2 + \sum_{\mathbf{n}} |C_{\mathbf{n}}(t)|^2$
-        at each time step, shape `(n_times,)`.
-    """
-
-    t_grid: Array
-    emitter_amplitudes: Array
-    emitter_populations: Array
-    collective_amplitude: Array
-    collective_population: Array
-    final_bath_real: Array
-    final_bath_k: Array
-    norm_history: Array
-
-
-def _square_band(Lx: int, Ly: int, J: Array | float) -> Array:
-    """The band of an `Lx` by `Ly` periodic lattice in FFT order."""
-    return J * lattice.dispersion_cubic((Lx, Ly)).reshape(Lx, Ly)
-
-
-def _substeps(t: np.ndarray, dt: float) -> tuple[int, Array]:
-    """Steps per output interval, equal for all intervals, and their sizes, so that no step exceeds `dt`."""
-    _, counts = dynamics.substeps(t, dt)
-    n_sub = max(1, int(counts.max(initial=1)))
-    return n_sub, jnp.asarray(np.diff(t) / n_sub)
-
-
-@partial(jax.jit, static_argnames=("n_sub", "record_bath"))
-def _strang_trajectory(
-    band: Array,
-    sites: tuple[Array, Array],
-    detunings: Array,
-    couplings: Array,
-    c0: Array,
-    hs: Array,
-    *,
-    n_sub: int,
-    record_bath: bool = False,
-) -> tuple[Array, tuple[Array, Array, Array | None]]:
-    r"""Strang split-step trajectory of emitters on a periodic lattice (`1705.06677v3` Eq. 4).
-
-    Each output interval takes `n_sub` steps of size `hs[i]`: half a step of the bath and
-    emitter phases, the exact $2\times 2$ rotation between each emitter and its site, and
-    the second half step. Returns the final bath in momentum space (unnormalized FFT) and,
-    at every output time, the emitter amplitudes, the norm and, with `record_bath`, the
-    bath in real space. An emitter with zero coupling and amplitude is inert, which pads a
-    batch to a common emitter number.
-    """
-
-    def advance(state, h):
-        half_bath = jnp.exp(-0.5j * band * h)
-        half_emitters = jnp.exp(-0.5j * detunings * h)
-        c_rot = jnp.cos(couplings * h)
-        s_rot = -1j * jnp.sin(couplings * h)
-
-        def step(_, state):
-            c_e, psi_k = state
-            c_e = half_emitters * c_e
-            psi_r = jnp.fft.ifft2(half_bath * psi_k)
-            local = psi_r[sites]
-            psi_r = psi_r.at[sites].add(s_rot * c_e + (c_rot - 1) * local)
-            c_e = half_emitters * (c_rot * c_e + s_rot * local)
-            return c_e, half_bath * jnp.fft.fft2(psi_r)
-
-        return jax.lax.fori_loop(0, n_sub, step, state)
-
-    def observe(state):
-        c_e, psi_k = state
-        norm = jnp.sum(jnp.abs(c_e) ** 2) + jnp.sum(jnp.abs(psi_k) ** 2) / band.size
-        return c_e, norm, jnp.fft.ifft2(psi_k) if record_bath else None
-
-    psi_k0 = jnp.zeros(band.shape, dtype=c0.dtype)
-    (_, psi_k), samples = dynamics.record_path(advance, (c0, psi_k0), hs, observe)
-    return psi_k, samples
-
-
-def evolve_emitter_batch_2d(
-    positions: Array,
-    couplings: Array,
-    initial_amplitudes: Array,
-    L: int,
-    t_grid: Array,
-    *,
-    detunings: Array | None = None,
-    J: float | Array = 1.0,
-    dt: float = 0.2,
-    batch_size: int | None = None,
-) -> Array:
-    r"""Collective amplitudes $\langle\Phi_0|\Phi(t)\rangle$ for a batch of emitter configurations.
-
-    The configurations share one $L \times L$ periodic lattice and one time grid and
-    run through `jax.lax.map`, `batch_size` at a time, on whichever device holds the
-    arrays. Pad a configuration with fewer emitters by zero couplings and amplitudes at
-    unused, distinct sites.
-
-    Parameters
-    ----------
+    shape : tuple of int
+        Number of sites along every axis of the lattice (static).
     positions : Array
-        Integer sites of shape `(B, N_e, 2)`, distinct within a configuration.
-    couplings, initial_amplitudes : Array
-        Shape `(B, N_e)`.
-    t_grid : Array
-        Increasing sample times starting at zero.
-    detunings : Array, optional
-        Shape `(B, N_e)`. Defaults to the band center.
-
-    Returns
-    -------
-    Array
-        Complex amplitudes of shape `(B, len(t_grid))`.
+        Sites of the emitters, shape `(N_e, len(shape))`.
+    dt, J, bath_loss : Array
+        Time step, hopping and loss rate of the bath.
+    amplitudes : Array
+        Amplitudes $C_j$ of the excited emitters at the times $0, dt, 2\,dt, \dots$, shape `(n_steps + 1, N_e)`.
+    emitted : Array
+        What every step adds to the bath on the site of each emitter, shape `(n_steps, N_e)`.
     """
-    n_sub, hs = _substeps(np.asarray(t_grid, dtype=np.float64), dt)
-    band = _square_band(L, L, J)
-    couplings = jnp.asarray(couplings)
-    detunings = jnp.zeros(couplings.shape) if detunings is None else jnp.asarray(detunings)
 
-    def one(args):
-        sites, delta, g, c0 = args
-        _, (amplitudes, _, _) = _strang_trajectory(band, (sites[:, 0], sites[:, 1]), delta, g, c0, hs, n_sub=n_sub)
-        return amplitudes @ c0.conj()
+    shape: tuple[int, ...] = field(metadata={"static": True})
+    positions: Array
+    dt: Array
+    J: Array
+    bath_loss: Array
+    amplitudes: Array
+    emitted: Array
 
-    batch = (jnp.asarray(positions) % L, detunings, couplings, jnp.asarray(initial_amplitudes) + 0j)
-    return jax.lax.map(one, batch, batch_size=batch_size)
+    @property
+    def times(self) -> Array:
+        r"""The times $0, dt, 2\,dt, \dots$ of the amplitudes."""
+        return self.dt * jnp.arange(len(self.amplitudes))
 
+    def bath(self, step: int) -> Array:
+        r"""Amplitudes $\psi_{\mathbf{n}}$ of all lattice sites after `step` steps, in an array of the given `shape`.
 
-def _evolve_emitters(
-    emitters: EmitterConfig, band: Array, t_grid: Array, dt: float, *, record_bath: bool = False
-) -> tuple[EmitterDynamicsResult, Array | None]:
-    """Evolve on the lattice of the `(Lx, Ly)` dispersion `band`."""
-    t = np.asarray(t_grid, dtype=np.float64)
-    n_sub, hs = _substeps(t, dt)
-    if abs(t[0]) > 1e-14:
-        raise ValueError(f"t_grid must start at t=0, got t_grid[0]={t[0]}.")
-    sites = [(int(x) % band.shape[0], int(y) % band.shape[1]) for x, y in emitters.positions]
-    if len(set(sites)) != len(sites):
-        raise ValueError("The split-step evolution requires distinct emitter sites.")
-    c0 = jnp.asarray(emitters.initial_amplitudes) + 0j
-    psi_k, (amplitudes, norm, bath) = _strang_trajectory(
-        band - 0.5j * emitters.bath_loss,
-        tuple(jnp.asarray(sites).T),
-        emitters.detunings - 0.5j * emitters.emitter_loss,
-        jnp.asarray(emitters.couplings),
-        c0,
-        hs,
-        n_sub=n_sub,
-        record_bath=record_bath,
-    )
-    collective = amplitudes @ c0.conj()
-    result = EmitterDynamicsResult(
-        t_grid=jnp.asarray(t),
-        emitter_amplitudes=amplitudes,
-        emitter_populations=jnp.abs(amplitudes) ** 2,
-        collective_amplitude=collective,
-        collective_population=jnp.abs(collective) ** 2,
-        final_bath_real=jnp.fft.ifft2(psi_k),
-        # Orthonormal C_k = (1/sqrt(N)) sum_n e^{-i k.n} C_n from the unnormalized FFT.
-        final_bath_k=psi_k / math.sqrt(band.size),
-        norm_history=norm,
-    )
-    return result, bath
+        A negative `step` counts from the end, as for `amplitudes[step]`.
+        """
+        return _bath(self, range(len(self.amplitudes))[step])
 
 
-def evolve_emitters_2d_lattice(
-    emitters: EmitterConfig, Lx: int, Ly: int, t_grid: Array, *, J: float | Array = 1.0, dt: float = 0.2
-) -> EmitterDynamicsResult:
-    r"""Evolution of one excitation on an $L_x \times L_y$ periodic square lattice.
+@jax.jit
+def _bath(run, step):
+    """The light emitted in the middle of every earlier step has propagated freely since then."""
+    ages = step - 0.5 - jnp.arange(len(run.emitted))
+    weights = jnp.where(ages[:, None] > 0, run.emitted, 0.0)
+    waves = _ring_propagators(run.shape, run.dt * jnp.maximum(ages, 0.0), run.J, run.bath_loss)
+    distances = [(jnp.arange(L) - run.positions[:, axis, None]) % L for axis, L in enumerate(run.shape)]
+    axes = "xyz"[: len(run.shape)]
+    terms = ",".join(f"lj{axis}" for axis in axes)
+    return jnp.einsum(f"lj,{terms}->{axes}", weights, *(wave[:, r] for wave, r in zip(waves, distances, strict=True)))
 
-    The second-order Strang splitting (`1705.06677v3` Sec. III A, Eq. 4) combines the exact diagonal evolution in
-    $\mathbf{k}$ space with exact $2\times 2$ rotations between each emitter and its site. A step costs
-    $O(L_x L_y \log(L_x L_y))$, and without losses it preserves the norm.
+
+@partial(jax.jit, static_argnames="shape")
+def _ring_propagators(shape, t, J, loss):
+    r"""$\frac1L \sum_k e^{ikr + 2iJt\cos k}$ for every axis, of shape `(len(t), L)`; the first includes the loss."""
+    bands = [lattice.dispersion_cubic((L,), double_bonds=L > 1, dtype=float) for L in shape]
+    waves = [jnp.fft.ifft(jnp.exp(-1j * J * t[:, None] * band), axis=1) for band in bands]
+    return [jnp.exp(-0.5 * loss * t)[:, None] * waves[0], *waves[1:]]
+
+
+@jax.jit
+def _evolve_emitters(kernel, amplitudes, coupling, detuning, dt):
+    """Amplitudes and emissions of all steps. `kernel[i, l, j]` leads from emitter `j` to `i` in `l + 1` steps."""
+    n_steps = kernel.shape[1]
+    half = jnp.exp(-0.5j * dt * detuning)
+    cos, sin = jnp.cos(coupling * dt), jnp.sin(coupling * dt)
+
+    def step(state, _):
+        C, recent = state  # recent[l] was emitted l + 1 steps ago
+        site = jnp.einsum("ilj,lj->i", kernel, recent)
+        C = half * C
+        emitted = (cos - 1) * site - 1j * sin * C
+        C = half * (cos * C - 1j * sin * site)
+        return C, jnp.concatenate([emitted[None], recent])[:n_steps]
+
+    start = amplitudes.astype(kernel.dtype), jnp.zeros((n_steps, len(amplitudes)), kernel.dtype)
+    (_, recent), amplitudes = dynamics.record_steps(step, start, dynamics.strided(n_steps)[0], lambda state: state[0])
+    return amplitudes, recent[::-1]
+
+
+def evolve_emitters(
+    shape: tuple[int, ...],
+    positions: Array,
+    amplitudes: Array,
+    coupling: Array | float,
+    *,
+    dt: Array | float,
+    n_steps: int,
+    detuning: Array | float = 0.0,
+    J: Array | float = 1.0,
+    bath_loss: Array | float = 0.0,
+) -> EmitterTrajectory:
+    r"""Evolution of one excitation, initially in the emitters, on a periodic chain, square or cubic lattice.
+
+    Every step of the second-order splitting (`1705.06677v3`, Eq. 4) applies half a step of the bath and of the
+    detunings, the exact rotation by the angle $\theta_j = g_j\,dt$ between each emitter and its site, and the other
+    half step. The rotation adds $e_j = (\cos\theta_j - 1)\,\phi_j - i\sin\theta_j\,C_j$ to the bath amplitude
+    $\phi_j$ of the site, which is what all earlier steps have sent there,
+
+    $$
+    \phi_i^{(m)} = \sum_{l < m}\sum_j U_{\mathbf{n}_i - \mathbf{n}_j}\bigl((m - l)\,dt\bigr)\, e_j^{(l)}, \qquad
+    U_{\mathbf{r}}(t) = e^{-\kappa t/2} \prod_\alpha \frac{1}{L_\alpha} \sum_k e^{i k r_\alpha + 2 i J t \cos k} .
+    $$
+
+    So the other sites need not be followed: the cost $O(n_\mathrm{steps}^2 N_e^2)$ hardly depends on the lattice.
 
     Parameters
     ----------
-    emitters : EmitterConfig
-        Emitter positions (distinct sites), detunings, couplings, initial amplitudes, and optional losses.
-    Lx, Ly : int
-        Lattice dimensions.
-    t_grid : Array
-        Increasing sample times starting at zero.
-    J : float or Array, optional
-        Nearest-neighbor bath hopping amplitude.
-    dt : float, optional
-        Largest time step.
+    shape : tuple of int
+        Number of sites along every axis. An axis with two sites has two bonds between them, one with one site none.
+    positions : Array
+        Integer sites of the emitters, shape `(N_e, len(shape))`, all different.
+    amplitudes : Array
+        Initial amplitudes $C_j(0)$, shape `(N_e,)`.
+    coupling, detuning : Array or float
+        $g_j$ and $\Delta_j$, equal for all emitters or of shape `(N_e,)`. A loss rate $\gamma$ of an emitter is the
+        detuning $-i\gamma/2$.
+    dt : float
+        Time step.
+    n_steps : int
+        Number of steps.
+    J, bath_loss : float
+        Hopping and loss rate $\kappa$ of the bath.
     """
-    return _evolve_emitters(emitters, _square_band(Lx, Ly, J), t_grid, dt)[0]
-
-
-def evolve_emitters_1d_lattice(
-    emitters: EmitterConfig,
-    L: int,
-    t_grid: Array,
-    *,
-    J: float | Array = 1.0,
-    dt: float = 0.05,
-    record_bath: bool = False,
-) -> tuple[EmitterDynamicsResult, Array | None]:
-    r"""Evolution of one excitation on a periodic chain of `L` sites (`1705.06677v3` Sec. IV).
-
-    With `record_bath=True` the second result is the bath amplitude at all times, of shape
-    `(n_times, L)` (used for `1705.06677` Fig. 5b), otherwise `None`.
-    """
-    # The chain is a lattice with one transverse site, whose constant energy -2J the dispersion leaves out.
-    band = J * lattice.dispersion_cubic((L,))[:, None]
-    chain = replace(emitters, positions=tuple((p[0], 0) for p in emitters.positions))
-    res, bath = _evolve_emitters(chain, band, t_grid, dt, record_bath=record_bath)
-    res = replace(res, final_bath_real=res.final_bath_real[:, 0], final_bath_k=res.final_bath_k[:, 0])
-    return res, None if bath is None else bath[..., 0]
-
-
-def directional_emission_plaquette(
-    Delta: float | Array,
-    g: float | Array,
-    *,
-    J: float | Array = 1.0,
-    n: int = 3,
-    phases: Sequence[complex] = (1.0, -1.0, 1.0, -1.0),
-    L: int = 256,
-    t_grid: Array,
-    kappa: float | Array = 0.0,
-    dt: float = 0.2,
-) -> EmitterDynamicsResult:
-    r"""Evolution of four emitters at $(2n, 0), (0, 2n), (2n, 4n), (4n, 2n)$.
-
-    It is shown in Fig. 3 of `1705.06673` and Fig. 13 of `1705.06677`. The center of the plaquette is shifted to
-    $(L/2, L/2)$ on an $L \times L$ periodic lattice.
-    `phases=(1, -1, 1, -1)` prepares the perfectly subradiant bound state in the continuum
-    $|\Phi_{4,-}\rangle$ that traps photons inside the diamond; `phases=(1, 1, 1, 1)`
-    prepares the superradiant state $|\Phi_{4,+}\rangle$ radiating into eight quasi-1D
-    diagonal beams.
-    """
-    c = L // 2
-    amplitudes = jnp.asarray(phases, dtype=complex)
-    emitters = EmitterConfig(
-        positions=tuple((c + dx, c + dy) for dx, dy in ((0, -2 * n), (-2 * n, 0), (0, 2 * n), (2 * n, 0))),
-        detunings=jnp.full(4, Delta),
-        couplings=jnp.full(4, g),
-        initial_amplitudes=amplitudes / jnp.linalg.norm(amplitudes),
-        bath_loss=jnp.asarray(kappa),
-    )
-    return evolve_emitters_2d_lattice(emitters, L, L, t_grid, J=J, dt=dt)
-
-
-def diagonal_emission_fraction(
-    bath_field: Array,
-    center: tuple[int, int] | None = None,
-    *,
-    half_angle_deg: float = 15.0,
-    exclude_radius: float = 3.0,
-) -> Array:
-    r"""Fraction of emitted bath photon weight $|\psi_{\mathbf{n}}|^2$ within $\pm\theta$ of the $\pm\hat{x}\pm\hat{y}$ diagonals."""
-    field = jnp.asarray(bath_field)
-    Lx, Ly = field.shape
-    cx, cy = (Lx // 2, Ly // 2) if center is None else center
-    # Signed periodic displacements in [-L/2, L/2)
-    dx = ((jnp.arange(Lx) - cx + Lx // 2) % Lx) - Lx // 2
-    dy = ((jnp.arange(Ly) - cy + Ly // 2) % Ly) - Ly // 2
-    DX, DY = jnp.meshgrid(dx, dy, indexing="ij")
-    r2 = DX * DX + DY * DY
-    outside = r2 >= exclude_radius * exclude_radius
-    # Angle from nearest diagonal (45, 135, -135, -45 deg): |abs(DX) - abs(DY)| / (abs(DX) + abs(DY)) = tan(|phi - pi/4|)
-    adx, ady = jnp.abs(DX).astype(jnp.float64), jnp.abs(DY).astype(jnp.float64)
-    tan_dev = jnp.abs(adx - ady) / jnp.maximum(adx + ady, 1e-12)
-    in_cone = outside & (tan_dev <= math.tan(math.radians(half_angle_deg)))
-    prob = jnp.abs(field) ** 2
-    tot = jnp.sum(jnp.where(outside, prob, 0.0))
-    return jnp.sum(jnp.where(in_cone, prob, 0.0)) / jnp.maximum(tot, 1e-30)
+    shape = tuple(shape)
+    positions = np.reshape(positions, (-1, len(shape))) % np.array(shape)
+    if len(np.unique(positions, axis=0)) < len(positions):
+        raise ValueError("Two emitters sit on the same site.")
+    amplitudes, dt, J, bath_loss = map(jnp.asarray, (amplitudes, dt, J, bath_loss))
+    if amplitudes.shape != (len(positions),):
+        raise ValueError(f"Expected one amplitude for each of the {len(positions)} emitters.")
+    # The compiled loop gets only the propagators between the emitters, so the same program serves every lattice.
+    waves = _ring_propagators(shape, dt * jnp.arange(1, n_steps + 1), J, bath_loss)
+    distances = (positions[:, None] - positions) % np.array(shape)
+    kernel = math.prod(wave[:, distances[..., axis]] for axis, wave in enumerate(waves))
+    evolved = _evolve_emitters(jnp.moveaxis(kernel, 0, 1), amplitudes, coupling, detuning, dt)
+    return EmitterTrajectory(shape, jnp.asarray(positions), dt, J, bath_loss, *evolved)
 
 
 __all__ = [
     "ChainBath",
-    "EmitterConfig",
-    "EmitterDynamicsResult",
+    "EmitterTrajectory",
     "SquareBath",
-    "diagonal_emission_fraction",
-    "directional_emission_plaquette",
-    "evolve_emitter_batch_2d",
-    "evolve_emitters_1d_lattice",
-    "evolve_emitters_2d_lattice",
+    "evolve_emitters",
     "evolve_four_emitter_subradiant_exact",
     "four_emitter_subradiant_self_energy_2d",
     "four_emitter_subradiant_steady_amplitude",
