@@ -73,6 +73,11 @@ def test_energy_with_relaxed_oscillators():
         assert_allclose(jax.grad(H.energy)(relaxed).reference.bosons.Delta_R[:N], 0, atol=1e-13)
 
 
+def test_stiffness_of_several_traps():
+    beta, omega_z = jnp.array([0.1, 0.3, 0.5]), jnp.array([1.0, 2.0, 3.0])
+    assert_allclose(ions.stiffness(3, beta, omega_z), [ions.stiffness(3, *trap) for trap in zip(beta, omega_z)])
+
+
 def test_exchange_of_a_stiff_chain():
     # Weakly coupled ions mediate the dipolar exchange -β F² / (m r³).
     beta = 1e-6

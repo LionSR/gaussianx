@@ -29,11 +29,12 @@ def stiffness(N: int, beta_trap: Array, omega_z=1.0, *, coefficient=2.0) -> Arra
     r"""Stiffness $K = \omega_z^2 (1 + c\,\beta L)$ of $N$ ions, with the Laplacian $L$ of the couplings $1/r^3$.
 
     The displacements along the chain have $c = 2$ (S13), the transverse ones `coefficient=1.0` (S4).
-    Leading axes of `beta_trap` are batch axes.
+    The axes of `beta_trap` and `omega_z` are batch axes.
     """
     A = power_law_coupling(jnp.arange(N), 3.0)
     L = jnp.diag(A.sum(axis=1)) - A
-    return omega_z**2 * (jnp.eye(N) + coefficient * jnp.asarray(beta_trap)[..., None, None] * L)
+    beta_trap, omega_z = (jnp.asarray(x)[..., None, None] for x in (beta_trap, omega_z))
+    return omega_z**2 * (jnp.eye(N) + coefficient * beta_trap * L)
 
 
 def exchange(K: Array, force=1.0, mass=1.0) -> Array:
