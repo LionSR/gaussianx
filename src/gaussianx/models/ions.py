@@ -168,11 +168,11 @@ def textures(Gamma_f, lam, Delta_x):
     )
 
 
-def pair_order(Gamma_f, lam, Gamma_b, *, fixed_number: bool = False):
+def pair_order(Gamma_f, lam, Gamma_b):
     r"""S39: $\langle\sigma_m^- \sigma_n^-\rangle$ with its string and dressing, at zero mean momentum."""
     N = lam.shape[-1]
     dressing = _dressing(lam, Gamma_b[..., N:, N:], relative=False)
-    return dressing * strings.pairing(Gamma_f, fixed_number=fixed_number)
+    return dressing * strings.pairing(Gamma_f)
 
 
 def pair_correlations(Gamma_f, lam, Gamma_b):

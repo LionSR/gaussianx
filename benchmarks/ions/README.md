@@ -30,22 +30,22 @@ Use the main Eq. 1 **ordered** Pauli sum: pass positive hopping $4J_{dd}$ times 
 
 [strings.py](../../src/gaussianx/gaussian/strings.py) · [pfaffian.py](../../src/gaussianx/gaussian/pfaffian.py) · [tests](../../test/operator/test_strings.py) · [profile](profile.csv)
 
-With S14, $\sigma_i^+\sigma_j^-=c_i^\dagger P_{ij}c_j$ for either order of $i\ne j$ and $\sigma_i^-\sigma_j^-=P_{ij}c_jc_i$ for $i<j$, where $P_{ij}$ is the parity of the sites strictly between. The second identity is S39 with its factor $\operatorname{sgn}(m-n)$. Each interior factor is $1-2n_l=(c_l^\dagger+c_l)(c_l^\dagger-c_l)$, so a string of length $d$ is one ordered product of $2d$ linear forms and its Gaussian average is **one Pfaffian** of the $2d\times2d$ table of ordered contractions. Nothing is divided by $\langle P_{ij}\rangle$, unlike S29–S33.
+With S14, $\sigma_i^+\sigma_j^-=c_i^\dagger P_{ij}c_j$ for either order of $i\ne j$ and $\sigma_i^-\sigma_j^-=P_{ij}c_jc_i$ for $i<j$, where $P_{ij}$ is the parity of the sites strictly between. The second identity is S39 with its factor $\operatorname{sgn}(m-n)$. In the Majorana basis the averages of $P_{ij}$, $c_i^\dagger P_{ij}c_j$ and $P_{ij}c_jc_i$ all follow from **one factorization** of the contractions among the sites in between. It gives a Pfaffian or, for a real $\Gamma_f$, a determinant of half the size. Unlike S29–S33, the result holds also where $\langle P_{ij}\rangle$ vanishes.
 
-The derivative of a Pfaffian is its adjugate, whose entries are signed minors, so it stays exact where the Pfaffian itself vanishes. This matters at the atomic limit: in a Fock state every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ is zero and every bordered matrix has two zero rows, yet the slope decides whether hopping develops. The earlier bordered determinant used `jax.numpy.linalg.det`, whose derivative is the determinant times an inverse.
+The contractions among the sites in between often have no inverse, for example for every string of odd length in a half-filled chain with hopping between neighbors. A border of fixed random numbers makes such a matrix regular, and the few that stay singular are evaluated through their minors, so values and derivatives hold for every rank. This matters at the atomic limit: in a Fock state every transfer $\langle\sigma_i^+\sigma_j^-\rangle$ is zero, yet its slope decides whether hopping develops.
 
 | Check | Reference | Largest deviation |
 |---|---|---:|
-| $\langle\sigma^+_i\sigma^-_j\rangle$, $\langle\sigma^-_i\sigma^-_j\rangle$, $\langle P_{ij}\rangle$, all pairs of six sites, complex paired pure and thermal states | Traces of $64\times64$ tensor products of Pauli matrices | $1.2\times10^{-16}$ |
+| $\langle\sigma^+_i\sigma^-_j\rangle$, $\langle\sigma^-_i\sigma^-_j\rangle$, $\langle P_{ij}\rangle$, all pairs of six sites, real and complex paired pure and thermal states | Traces of $64\times64$ tensor products of Pauli matrices | $10^{-14}$ |
 | One interior site at $\langle P\rangle=0$ with a finite anomalous transfer: value and slope | The three contractions of $\langle c_i^\dagger c_l^\dagger c_lc_j\rangle$ written out | relative $10^{-12}$ |
-| Slopes of all three tables in a Fock state, where all transfers vanish | $i\langle[Q,O]\rangle$ with spin matrices | $10^{-13}$ |
-| Number-conserving mixed state, seven sites | Bordered determinant with rows $[i,I]$, columns $[j,I]$ | $10^{-14}$ |
+| Slopes of all three tables in a Fock state, where all transfers vanish, and in a thermal state of separate bonds, where a matrix is zero | $i\langle[Q,O]\rangle$ with spin matrices | $10^{-13}$ |
+| Number-conserving mixed states of six and twenty sites | Determinants with rows $[i,I]$, columns $[j,I]$ | relative $10^{-11}$ |
 | Pfaffian value, sign and phase, real and complex, order 30 | Fermix 0.2.0; Laplace expansion at order 8 | relative $10^{-11}$ |
 | Pfaffian gradient at rank $n-2$ and $n-4$, and at a zero pivot | Signed Pfaffian minors; the [sparse case in which Fermix returns 0](../pfaffian/README.md#exact-zero-known-failure) | $10^{-12}$ |
 
 The tolerances are those asserted in the tests. [The tests of the Pfaffian](../../test/operator/test_pfaffian.py) compare derivatives up to the third with exact values at every rank.
 
-**Cost.** The contractions are taken in the Majorana basis, where the covariance is real for every state: an end form $c$ or $c^\dagger$ is a complex pair of Majorana operators, so one insertion is a fixed combination of four real Pfaffians of order $2d$ (two for a real $\Gamma_f$). All intervals of one length are one batch, and the total work is $\sum_d 4(N-d)(2d)^3\approx1.6N^5$. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient (Apple M5, shared CPU, x64, best of three after compilation). These times were taken with a LAPACK reduction of each real matrix, which the elimination in `pfaffian.py` has since replaced:
+**Cost.** The matrix of two sites at distance $d$ has the order $2d$, or $d$ for a real $\Gamma_f$, and is real for every state. The cubes of the orders add up to $0.4N^5$ and $0.05N^5$. `python -B -m benchmarks.ions.profile` times the dipolar sum $\sum_{i\ne j}|i-j|^{-3}\langle\sigma_i^+\sigma_j^-\rangle$ of a random pure paired state and its gradient. The table (Apple M5, shared CPU, x64, best of three after compilation) belongs to an earlier version, which took four Pfaffians of order $2d$ for each pair of sites and a LAPACK reduction for each Pfaffian:
 
 | $N$ | Value (s) | Value and gradient (s) | Compilation of the gradient (s) | Largest batch (MiB) | Peak resident memory (GiB) |
 |---:|---:|---:|---:|---:|---:|
@@ -56,7 +56,7 @@ The tolerances are those asserted in the tests. [The tests of the Pfaffian](../.
 | 64 | 0.13 | 0.12 | 12 | 4.7 | 2.4 |
 | 96 | 1.0 | 0.96 | 16 | 16 | 5.7 |
 
-The earlier version took one complex Pfaffian per interval by column elimination in a `scan`; its gradient cost 0.51 s at 48 sites and 3.0 s at 64, so the reduction is a factor of 11 and 25 on this machine. The energies agree to twelve digits. Resident memory is dominated by the $N-1$ compiled batches, one per distance, and is cumulative over the sizes run in one process. Extrapolating with $N^5$ from 96 sites gives 20 minutes per gradient at 400; a scan to 400 sites still needs a nested update of the interior instead of independent Pfaffians, which is not implemented. **The optimization times and iteration counts quoted below were measured with the earlier version.**
+On one thread of an Apple M1 Ultra, value and gradient now take 0.044 s at 48 sites and 0.70 s at 96 sites, where four Pfaffians for each pair took 0.16 s and 2.7 s. For a Slater determinant with real orbitals at 48 sites the time falls from 0.070 s to 0.008 s in the dipolar chain and to 0.017 s in the half-filled chain with hopping between neighbors. An update of the inverse from one distance to the next would need only $O(N^4)$, but it fails where a shorter string has no inverse, and it is not implemented. **The optimization times and iteration counts quoted below were measured with earlier versions.**
 
 ## Ground states
 

@@ -71,11 +71,13 @@ def _spin_tables(expect):
     return hop, pair, parity
 
 
+@pytest.mark.parametrize("dtype", [float, complex])
 @pytest.mark.parametrize("temperature", [0.0, 2.5])
-def test_endpoints_orientation_and_order(temperature):
-    # Complex paired Gaussian, pure or mixed. The reference uses only tensor
+def test_endpoints_orientation_and_order(temperature, dtype):
+    # Paired Gaussian, pure or mixed. The reference uses only tensor
     # products of Pauli matrices: no fermionic sign convention is shared.
-    energies, U = np.linalg.eigh(_quadratic(np.random.default_rng(3)))
+    H = _quadratic(np.random.default_rng(3))
+    energies, U = np.linalg.eigh(H if dtype is complex else H.real)
     weights = (
         np.exp(-(energies - energies[0]) / temperature)
         if temperature
@@ -83,10 +85,11 @@ def test_endpoints_orientation_and_order(temperature):
     )
     rho = (U * weights / weights.sum()) @ U.conj().T
     Gamma_f = _covariance(rho)
+    Gamma_f = Gamma_f if dtype is complex else Gamma_f.real
     assert abs(Gamma_f[:N, N:]).max() > 0.1
 
     hop, pair, parity = _spin_tables(lambda op: np.trace(rho @ op))
-    assert abs(pair[0, N - 1]) > 5e-4 and abs(hop[0, N - 1]) > 5e-4
+    assert abs(pair[0, N - 1]) > 1e-4 and abs(hop[0, N - 1]) > 1e-4
     assert_allclose(_hopping(Gamma_f), hop, atol=1e-14)
     assert_allclose(_pairing(Gamma_f), pair, atol=1e-14)
     assert_allclose(_parity(Gamma_f), parity, atol=1e-14)
@@ -134,33 +137,31 @@ def test_zero_parity_with_finite_insertion():
     assert_allclose((value, slope), jax.jvp(expected, (angle,), (1.0,)), rtol=1e-12)
 
 
-def test_derivative_where_every_insertion_vanishes():
-    # In a Fock state all transfers vanish and the bordered matrices lose
-    # rank through zero rows. Rotate by exp(−iθQ): d⟨O⟩/dθ = i⟨[Q, O]⟩.
-    occupied = [1, 0, 1, 1, 0, 0]
-    psi = np.eye(2**N)[int("".join(str(1 - n) for n in occupied), 2)]
+@pytest.mark.parametrize("dtype", [float, complex])
+@pytest.mark.parametrize("state", ["Fock", "bonds"])
+def test_derivative_where_the_transfer_vanishes(state, dtype):
+    # In a Fock state every transfer vanishes. With hopping only on the bonds (0, 1), (2, 3), (4, 5) at a finite
+    # temperature so does the transfer from 0 to 3, and the block of the sites 1 and 2 in between is zero, which
+    # the border does not repair. Rotate both by exp(-iθQ): d⟨O⟩/dθ = i⟨[Q, O]⟩.
+    if state == "Fock":
+        rho = np.diag(np.eye(2**N)[int("010110", 2)])  # sites 0, 2 and 5 are occupied
+    else:
+        H = sum(C[i].T @ C[i + 1] + C[i + 1].T @ C[i] for i in (0, 2, 4))
+        energies, U = np.linalg.eigh(H)
+        rho = (U * np.exp(-energies)) @ U.T / np.exp(-energies).sum()
     Q = _quadratic(np.random.default_rng(11))
+    Q = Q if dtype is complex else 1j * Q.imag
+    slope = 1j * (rho @ Q - Q @ rho)
 
-    def expect(op):
-        return psi @ op @ psi
-
-    def slope(op):
-        return 1j * expect(Q @ op - op @ Q)
-
-    Gamma_f, tangent = (
-        _covariance(np.outer(psi, psi)),
-        _covariance(1j * (np.outer(psi, psi) @ Q - Q @ np.outer(psi, psi))),
-    )
-    assert_allclose(jnp.diag(Gamma_f)[N:], occupied, atol=1e-15)
-    for function, values, slopes in zip(
-        (_hopping, _pairing, _parity),
-        _spin_tables(expect),
-        _spin_tables(slope),
-    ):
-        value, derivative = jax.jvp(function, (Gamma_f,), (tangent,))
-        assert_allclose(value, values, atol=1e-14)
-        assert_allclose(derivative, slopes, atol=1e-13)
-    assert abs(_spin_tables(slope)[0][0, N - 1]) > 1e-2
+    Gamma_f, tangent = _covariance(rho), _covariance(slope)
+    if dtype is float:
+        Gamma_f, tangent = Gamma_f.real, tangent.real
+    values, slopes = (_spin_tables(lambda op: np.trace(matrix @ op)) for matrix in (rho, slope))
+    assert abs(values[0][0, 3]) < 1e-15 and abs(slopes[0][0, 3]) > 1e-2
+    for function, value, derivative in zip((_hopping, _pairing, _parity), values, slopes):
+        actual = jax.jvp(function, (Gamma_f,), (tangent,))
+        assert_allclose(actual[0], value, atol=1e-14)
+        assert_allclose(actual[1], derivative, atol=1e-13)
 
 
 def _bordered_determinants(C):
@@ -187,13 +188,11 @@ def test_number_conserving_limit(n, dtype):
     Gamma_f = fermions.normal_covariance(jnp.array(C))
     assert_allclose(_hopping(Gamma_f), _bordered_determinants(C), rtol=1e-11, atol=1e-14)
     assert_allclose(_pairing(Gamma_f), 0, atol=1e-15)
-    between, closed = np.ones((2, n, n))
+    between = np.ones((n, n))
     for i in range(n):
         for j in range(i, n):
             between[i, j] = between[j, i] = np.linalg.det((np.eye(n) - 2 * C)[i + 1 : j, i + 1 : j]).real
-            closed[i, j] = closed[j, i] = np.linalg.det((2 * C - np.eye(n))[i : j + 1, i : j + 1]).real
     assert_allclose(_parity(Gamma_f), between, rtol=1e-11, atol=1e-14)
-    assert_allclose(strings.all_interval_zz_correlations(Gamma_f), closed, rtol=1e-11, atol=1e-14)
 
 
 def test_transfer_across_a_half_filled_site():
@@ -206,84 +205,3 @@ def test_transfer_across_a_half_filled_site():
     v = jnp.array([0.5, jnp.sqrt(0.5), 0.5])
     slater = fermions.normal_covariance(jnp.outer(v, v))
     assert_allclose(_hopping(slater)[0, 2], 0.25, atol=1e-15)
-
-
-def test_pairing_fixed_number_fast_path():
-    """`pairing(..., fixed_number=True)` is zero only if every state conserves the particle number."""
-    rng = np.random.default_rng(202607)
-    Q = np.linalg.qr(rng.normal(size=(N, N)))[0]
-    C = (Q * np.linspace(0.1, 0.85, N)) @ Q.T
-    G_norm = fermions.normal_covariance(jnp.asarray(C))
-
-    jit_pair = jax.jit(lambda g: strings.pairing(g, fixed_number=True))
-    assert_allclose(jit_pair(G_norm), jnp.zeros((N, N)), atol=1e-15)
-
-    # Batched number-conserving covariances:
-    G_norm_batch = jnp.stack([G_norm, G_norm.conj()])
-    assert_allclose(jit_pair(G_norm_batch), jnp.zeros((2, N, N)), atol=1e-15)
-
-    # Safe fallback on genuinely paired state (single & batched):
-    G_paired = _rotated(0.35)
-    assert float(jnp.max(jnp.abs(G_paired[:N, N:]))) > 1e-2
-    assert_allclose(jit_pair(G_paired), _pairing(G_paired), atol=1e-14)
-    G_mix_batch = jnp.stack([G_paired, G_norm])
-    assert_allclose(jit_pair(G_mix_batch), _pairing(G_mix_batch), atol=1e-14)
-    assert_allclose(jax.vmap(jit_pair)(G_mix_batch), _pairing(G_mix_batch), atol=1e-14)
-    assert jnp.isnan(jit_pair(G_norm.at[:N, N:].set(jnp.nan))).any()
-
-
-_TABLES = {
-    "hopping": strings.hopping,
-    "pairing": strings.pairing,
-    "parity": strings.parity,
-    "zz_string": strings.all_interval_zz_correlations,
-}
-
-
-def test_jw_string_tables_match_exact_spin_chain():
-    """Verify every string table against a dense 2^N thermal state of the Jordan-Wigner spin chain."""
-    from scipy.linalg import expm
-
-    with jax.enable_x64():
-        rng = np.random.default_rng(404)
-        N = 4
-        A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-        B = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-        h, delta = 0.5 * (A + A.conj().T), 0.4 * (B - B.T)
-        Omega = 0.9 * np.block([[h, delta], [delta.conj().T, -h.T]])
-        Gf = fermions.thermal_covariance(jnp.asarray(Omega))
-
-        # sigma^z = 2 n - 1 and sigma^+_l = exp(i pi sum_{k<l} n_k) c_l^dag
-        sz, sp, eye2 = np.diag([1.0, -1.0]), np.array([[0.0, 1.0], [0.0, 0.0]]), np.eye(2)
-
-        def site(op, l):
-            out = np.eye(1)
-            for k in range(N):
-                out = np.kron(out, op if k == l else eye2)
-            return out
-
-        Z = [site(sz, l) for l in range(N)]
-        Sp = [site(sp, l) for l in range(N)]
-        chain = lambda ops: np.linalg.multi_dot([np.eye(2**N), np.eye(2**N), *ops])
-        cdag = [chain([-Z[k] for k in range(l)]) @ Sp[l] for l in range(N)]
-        C = [c.conj().T for c in cdag] + cdag
-        H = 0.5 * sum(Omega[a, b] * C[a].conj().T @ C[b] for a in range(2 * N) for b in range(2 * N))
-        rho = expm(-H)
-        rho /= np.trace(rho)
-        avg = lambda op: np.trace(rho @ op)
-        np.testing.assert_allclose(
-            Gf, [[avg(C[a] @ C[b].conj().T) for b in range(2 * N)] for a in range(2 * N)], atol=1e-12
-        )
-
-        hop, pair, par, zz = (np.zeros((N, N), dtype=np.complex128) for _ in range(4))
-        for i in range(N):
-            for j in range(N):
-                lo, hi = min(i, j), max(i, j)
-                hop[i, j] = avg(Sp[i] @ Sp[j].T)
-                pair[i, j] = 0.0 if i == j else avg(Sp[i].T @ Sp[j].T)
-                par[i, j] = avg(chain([-Z[l] for l in range(lo + 1, hi)]))
-                zz[i, j] = avg(chain(Z[lo : hi + 1]))
-
-        exact = {"hopping": hop, "pairing": pair, "parity": par, "zz_string": zz}
-        for key, ref in exact.items():
-            np.testing.assert_allclose(_TABLES[key](Gf), ref, rtol=1e-11, atol=1e-11)

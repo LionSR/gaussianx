@@ -13,8 +13,6 @@ from gaussianx.experiment import peak_rss_bytes
 from gaussianx.gaussian import fermions, strings
 from gaussianx.models import ions
 
-HERE = Path(__file__).parent
-
 
 def paired_state(N: int, seed: int = 0):
     """Random pure paired Gaussian: a real rotation of the Majorana vacuum."""
@@ -41,17 +39,11 @@ def measure(N: int, repeats: int):
     def kinetic(Gamma_f):
         return jnp.sum(weights * strings.hopping(Gamma_f)).real
 
-    d = np.arange(1, N)
-    # Four real Pfaffians of order 2d for each of the N − d intervals of length d.
-    entries = 4 * (N - d) * (2 * d) ** 2
     first, value = timed(jax.jit(kinetic), Gamma_f, repeats)
     first_grad, grad = timed(jax.jit(jax.value_and_grad(kinetic)), Gamma_f, repeats)
     peak = peak_rss_bytes() / 2**30
     return {
         "N": N,
-        "pfaffian_work": int((4 * (N - d) * (2 * d) ** 3).sum()),
-        "largest_batch_MiB": 8 * entries.max() / 2**20,
-        "largest_batch_distance": int(d[entries.argmax()]),
         "compile_value_s": first - value,
         "value_s": value,
         "compile_gradient_s": first_grad - grad,
@@ -60,19 +52,19 @@ def measure(N: int, repeats: int):
     }
 
 
-def main(sizes: tuple[int, ...] = (16, 24, 32, 48, 64, 96), repeats: int = 3):
+def main(sizes: tuple[int, ...] = (16, 24, 32, 48, 64, 96), repeats: int = 3, output: Path | None = None):
     """Profile ⟨σ⁺_i σ⁻_j⟩ for all pairs and its gradient on one process.
 
     Args:
         sizes: chain lengths, in ascending order so that the peak resident
             memory of each row is attained at that size.
         repeats: timed calls after the compiling one; the minimum is kept.
+        output: CSV file for the table. The times in `profile.csv` belong to an earlier version of the strings.
     """
     with jax.enable_x64():
         frame = pd.DataFrame([measure(N, repeats) for N in sorted(sizes)])
-    frame.to_csv(
-        HERE / "profile.csv", index=False, lineterminator="\n", float_format="%.4g"
-    )
+    if output is not None:
+        frame.to_csv(output, index=False, lineterminator="\n", float_format="%.4g")
     print(frame.to_string(index=False))
 
 
