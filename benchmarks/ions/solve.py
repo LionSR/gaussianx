@@ -252,6 +252,6 @@ def observables(H, state):
         "q": q,
         "structure": ions.structure_factor(Gamma_f, q),
         "pairs": ions.pair_correlations(Gamma_f, lam, b.Gamma_b),
-        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b, fixed_number=True),
+        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b),
         "zero_point": omega.sum() / 2,
     }
