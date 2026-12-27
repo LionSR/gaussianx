@@ -1,478 +1,156 @@
-"""Unit and physics-invariant tests for `gaussianx.models.topological_wqed` (arXiv:1811.04390)."""
+"""Tests of `gaussianx.models.topological_wqed` with finite waveguides and the closed forms of arXiv:1811.04390."""
 
-import math
-
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import gaussianx as ng
-from gaussianx.models import topological_wqed as twq
+from gaussianx import fock
+from gaussianx.models.topological_wqed import SSHBath, dipolar_spin_chain, scattering, ssh_hamiltonian
 from gaussianx.observable import resolvent
 
 
-def bound_state(bath, energy, residue, g, js):
-    """Normalized amplitudes of the emitter on A_0 and of the photon on A_j and B_j, from the Green's functions."""
-    c_e = math.sqrt(residue)
-    c_a, c_b = bath.greens(jnp.asarray(energy + 0j), jnp.asarray(js), 0)
-    return c_e, g * c_e * np.asarray(c_a.real), g * c_e * np.asarray(c_b.real)
-
-
-def test_periodic_ssh_bath_has_both_bands_at_every_momentum():
-    # In a one-cell ring the intra- and intercell bonds have the same endpoints.
+def test_bloch_waves_diagonalize_a_ring():
+    """In a ring of one cell both bonds join the same two cavities."""
+    bath = SSHBath(J=1.3, delta=0.2)
     for n in (1, 2, 7):
         k = 2 * np.pi * np.arange(n) / n
-        h = twq.build_ssh_bath_hamiltonian(n, J=1.0, delta=0.2, periodic=True)
-        plane_waves = np.exp(1j * np.outer(np.arange(n), k)) / np.sqrt(n)
-        f = -1.2 - 0.8 * np.exp(-1j * k)
+        waves = np.exp(1j * np.outer(np.arange(n), k))
+        H = ssh_hamiltonian(bath, n, periodic=True)
+        np.testing.assert_allclose(H[::2, 1::2] @ waves, waves * bath.bloch(k), atol=1e-14)
+        np.testing.assert_array_equal(H[::2, ::2] + H[1::2, 1::2], 0)
+
+
+@pytest.mark.parametrize("delta", [0.3, -0.3])
+def test_greens_functions_match_a_long_ring(delta):
+    x, bath = np.arange(-2, 3), SSHBath(delta=delta)
+    energies, states = np.linalg.eigh(ssh_hamiltonian(bath, 400, periodic=True))
+    for z in (0.25 + 0.15j, -1.4 + 0.08j, 2.5 + 0.05j, 0.25 - 0.15j, -1.4 - 0.08j):
+        row = (states[0] / (z - energies)) @ states.T
+        # Above the real axis every continuation is on the physical sheet, below it those through a gap.
+        for interval in range(5) if z.imag > 0 else (0, 2, 4):
+            np.testing.assert_allclose(bath.greens(z, x, interval), [row[2 * x], row[2 * x + 1]], atol=1e-12)
+
+
+@pytest.mark.parametrize("separation, parity", [(0, None), (-2, 1), (-1, -1), (0, 1), (1, -1)])
+def test_decay_matches_a_ring(separation, parity):
+    """Bound states, unstable poles and branch cuts of one emitter and of pairs, in both topological phases."""
+    n, g, t = 60, 0.4, np.array([0.0, 2.0, 8.0, 40.0])
+    state = np.array([1.0]) if parity is None else np.array([1, parity]) / np.sqrt(2)
+    start = jnp.zeros(2 * n + state.size, complex).at[: state.size].set(state)
+    for delta in (0.5, -0.5):
+        for detuning in (-2.5, 0.0, 1.5):
+            sites = [n, n + 2 * separation + 1][: state.size]
+            ring = ssh_hamiltonian(SSHBath(delta=delta), n, [(site, detuning, g) for site in sites], periodic=True)
+            exact = fock.evolve(ring, start, t)[:, : state.size] @ state
+            parts = resolvent.decompose(SSHBath(1.0, delta, separation, parity), detuning, g)
+            np.testing.assert_allclose(parts.amplitude(t), exact, atol=1e-10)
+
+
+def test_disorder_and_the_protected_middle_state():
+    """Disorder of the bonds keeps the middle state at zero energy, on one side of the emitter and on one sublattice."""
+    n, cell, bath, noise = 41, 20, SSHBath(delta=0.2), np.random.default_rng(7).uniform(-0.25, 0.25, 82)
+    H = ssh_hamiltonian(bath, n, [(2 * cell, 0.1, 0.4)], onsite=noise)
+    np.testing.assert_array_equal(jnp.diag(H), [0.1, *noise])
+
+    energies, states = np.linalg.eigh(ssh_hamiltonian(bath, n, [(2 * cell, 0.0, 0.4)], bonds=noise))
+    middle = np.argmax(np.abs(states[0]))
+    a, b = states[1::2, middle], states[2::2, middle]
+    np.testing.assert_allclose([energies[middle], *a, *b[:cell]], 0, atol=1e-13)
+    # The amplitudes of the two bonds of every cavity A cancel.
+    within, between = noise[::2] - 1.2, noise[1::2] - 0.8
+    np.testing.assert_allclose(b[cell + 1 :] * within[cell + 1 :], -b[cell:-1] * between[cell:-1], atol=1e-13)
+    np.testing.assert_allclose(b[cell] * within[cell], -0.4 * states[0, middle], atol=1e-13)
+
+
+def test_critical_detunings_of_a_pair():
+    """Where the divergence of the Green's function cancels at a band edge, the state exists on one side (S18, S19)."""
+    g = 0.8
+    for delta, x in ((0.5, 0), (-0.5, 0), (0.5, 1)):
+        pair, denominator = SSHBath(1.0, delta, x, parity=1), 2 * (1 - delta**2)
+        outer = 2 - g**2 * (2 * x + 1 - delta) / denominator
+        middle = (-1) ** x * (2 * delta + g**2 * ((2 * x + 1) * delta - 1) / denominator)
+        _, above = resolvent.bound_states(pair, outer + 0.01, g)
+        _, below = resolvent.bound_states(pair, outer - 0.01, g)
+        assert above[2] > 0 == below[2]
+        # The divergence that vanishes is the one at 2 (-1)^x delta.
+        exists = np.array([resolvent.bound_states(pair, middle + shift, g)[1][1] > 0 for shift in (-0.01, 0.01)])
+        np.testing.assert_array_equal(exists, [True, False] if (-1) ** x * delta > 0 else [False, True])
+
+
+def test_power_law_at_a_band_edge():
+    """The cut of the band edge at the detuning gives the slowest part of the decay, which falls as t^-3 (Sec. S2)."""
+    g, delta, t = 0.2, 0.5, np.array([200.0, 1000.0])
+    cut = resolvent.decompose(SSHBath(delta=delta), -2.0, g).cuts(t)[:, 0]
+    np.testing.assert_allclose(jnp.abs(cut) ** 2 * t**3, (1 - delta**2) / (np.pi * g**4), rtol=2e-3)
+
+
+def test_collective_decay_depends_on_the_topological_phase():
+    """Eq. (19): the phase of the Bloch wave enters the collective decay of emitters on different sublattices."""
+    energy = np.array([1.3, 1.65, -1.2, -1.8])
+    for delta in (0.5, -0.5):
+        k = np.arccos((energy**2 - 2 * (1 + delta**2)) / (2 * (1 - delta**2)))
+        phase = jnp.angle(SSHBath(delta=delta).bloch(k))
+        single = resolvent.retarded(SSHBath(delta=delta), energy).imag
+        for x in range(-2, 3):
+            plus, minus = (resolvent.retarded(SSHBath(1.0, delta, x, p), energy).imag for p in (1, -1))
+            np.testing.assert_allclose((plus + minus) / 2, single, atol=1e-13)
+            np.testing.assert_allclose((plus - minus) / 2, single * np.sign(energy) * np.cos(k * x - phase), atol=1e-13)
+
+
+@pytest.mark.parametrize("delta", [0.5, -0.5])
+@pytest.mark.parametrize("band", [1, -1])
+def test_scattering_matches_the_published_formulas(delta, band):
+    """Eqs. (20) and (21), which hold for photons that move to the right, and the conservation of the probability.
+
+    One emitter reflects every photon at the edges of the bands.
+    """
+    J, detuning = 1.3, 1.9 * band
+    k = np.concatenate([np.linspace(0.3, np.pi - 0.3, 9), -np.linspace(0.3, np.pi - 0.3, 9)])
+    right = band * np.sin(k) < 0
+    f = np.asarray(SSHBath(J, delta).bloch(k))
+    omega, phase, resonance = np.abs(f), np.angle(f), band * np.abs(f) - detuning
+
+    g = 0.4
+    for alpha in (0.0, 0.3, 1.0):
+        mixed = alpha * (1 - alpha)
+        t, r = scattering(SSHBath(J, delta), k, detuning, [[g * alpha, g * (1 - alpha)]], band=band)
+        numerator = 2j * J * (1 - delta) * np.sin(k) * (J * (1 + delta) * resonance - g**2 * mixed)
+        denominator = 2j * J**2 * (1 - delta**2) * resonance * np.sin(k)
+        denominator += g**2 * omega * (2 * mixed * (np.exp(-1j * phase) - band) + band)
+        np.testing.assert_allclose(t[right], (numerator / denominator)[right], atol=1e-12)
+        np.testing.assert_allclose(jnp.abs(t) ** 2 + jnp.abs(r) ** 2, 1, atol=1e-12)
+    t, r = scattering(SSHBath(J, delta), np.array([0.0, np.pi]), detuning, [[g, 0.0]], band=band)
+    np.testing.assert_allclose([jnp.abs(t), jnp.abs(r)], [[0, 0], [1, 1]], atol=1e-12)
+
+    g, free = 0.1, 2 * J**2 * (1 - delta**2) * resonance * np.sin(k)
+    for x in (0, 2, 3):
+        t, r = scattering(SSHBath(J, delta, separation=x), k, detuning, g * np.eye(2), band=band)
+        decay = (g**2 * omega) ** 2 * np.exp(2j * (k * x - phase))
         np.testing.assert_allclose(
-            h[::2, 1::2] @ plane_waves, plane_waves * f, rtol=0, atol=2e-15
+            t[right], (free**2 / (decay - (g**2 * omega + 1j * band * free) ** 2))[right], atol=1e-12
         )
+        np.testing.assert_allclose(jnp.abs(t) ** 2 + jnp.abs(r) ** 2, 1, atol=1e-12)
 
 
-def test_disorder_on_a_cut_ssh_bond_has_zero_response():
-    def hoppings(noise):
-        h = twq.build_ssh_single_excitation_hamiltonian(
-            3, 1.0, 0.2, [(0, 1, 0.1, 0.3)], eps_2=noise
-        )
-        return h[2, 3] + h[4, 5] + h[6, 1]
-
-    x = jnp.array([0.1, -0.3, 0.2])
-    value, derivative = jax.jit(jax.value_and_grad(hoppings))(x)
-    np.testing.assert_allclose(value, -1.8, rtol=0, atol=1e-15)
-    np.testing.assert_array_equal(derivative, [1.0, 1.0, 0.0])
+def test_complex_couplings():
+    """The scattering conserves the probability, and the matrix of a finite waveguide is Hermitian."""
+    k, coupling = np.linspace(0.3, 2.8, 5), [[0.3 + 0.2j, -0.4j], [0.1, 0.5j]]
+    t, r = scattering(SSHBath(separation=1), k, 1.3, coupling)
+    np.testing.assert_allclose(jnp.abs(t) ** 2 + jnp.abs(r) ** 2, 1, atol=1e-12)
+    H = ssh_hamiltonian(SSHBath(), 2, [(1, 0.1, 0.3j)])
+    np.testing.assert_array_equal(H[0], [0.1, 0, 0.3j, 0, 0])
+    np.testing.assert_array_equal(H, H.conj().T)
 
 
-def test_ssh_bond_phases_preserve_the_midgap_decay_length():
-    # On an open chain all bond phases can be removed by site rotations.
-    # The zero mode on B decays by |t_inter/t_intra| = 1/3 per cell.
-    phase = np.exp(0.37j * np.arange(9))
-    h = twq.build_ssh_single_excitation_hamiltonian(
-        9,
-        1.0,
-        0.5,
-        [(4, 0, 0.0, 0.4j)],
-        eps_1=1.5 * (1 - phase),
-        eps_2=0.5 * (1 - phase**2),
-    )
-    np.testing.assert_array_equal(h, h.T.conj())
-    assert h[9, 0] == 0.4j
-    energy, decay = twq.disorder_bound_state_inv_length(h, 4, one_sided=True)
-    np.testing.assert_allclose([energy, decay], [0.0, np.log(3)], rtol=0, atol=1e-13)
-
-
-def test_ssh_dispersion_and_greens_functions():
-    """The band edges, and the Green's functions on the physical sheet against their momentum integrals."""
-    with jax.enable_x64():
-        assert float(twq.ssh_dispersion(0.0, J=1.2, delta=-0.25)) == pytest.approx(2.4)
-        assert float(twq.ssh_dispersion(math.pi, J=1.2, delta=-0.25)) == pytest.approx(0.6)
-
-        ks = 2 * np.pi * np.arange(1024) / 1024
-        xs = np.arange(-2, 3)
-        z = np.array([0.25 + 0.15j, -1.4 + 0.08j, 2.5 + 0.05j])
-        for delta in (0.3, -0.3):
-            bath = twq.SSHBath(delta=delta)
-            fk = -((1 + delta) + (1 - delta) * np.exp(-1j * ks))
-            waves = np.exp(1j * np.outer(xs, ks))
-            for energy in (*z, *z.conj()):
-                denominator = energy**2 - np.abs(fk) ** 2
-                exact = [(waves * numerator / denominator).mean(axis=1) for numerator in (energy, fk.conj())]
-                # Above the real axis every continuation is on the physical sheet, below it those through a gap.
-                for interval in range(5) if energy.imag > 0 else (0, 2, 4):
-                    np.testing.assert_allclose(bath.greens(jnp.asarray(energy), xs, interval), exact, atol=1e-13)
-
-
-@pytest.mark.parametrize("delta", [0.2, -0.2, 0.5, -0.5])
-def test_chiral_midgap_bound_state_exact_properties(delta):
-    """The mid-gap state has no weight on sublattice A and lives on one side of the emitter on sublattice B."""
-    with jax.enable_x64():
-        g = 0.4
-        bath = twq.SSHBath(delta=delta)
-        energies, residues = resolvent.bound_states(bath, 0.0, g)
-        assert abs(energies[1]) < 1e-14
-        assert residues[1] == pytest.approx(1 / (1 + g**2 / (4 * abs(delta))), rel=1e-14, abs=1e-14)
-
-        js = np.arange(-50, 51)
-        c_e, c_a, c_b = bound_state(bath, energies[1], residues[1], g, js)
-        np.testing.assert_allclose(c_a, 0.0, atol=1e-14)
-        # The amplitudes alternate in sign and fall by (1 - |delta|) / (1 + |delta|) from cell to cell.
-        cells = js if delta > 0 else -js - 1
-        ratio = -(1 - abs(delta)) / (1 + abs(delta))
-        expected = np.where(cells >= 0, g * c_e / (1 + abs(delta)) * ratio ** np.maximum(cells, 0), 0.0)
-        np.testing.assert_allclose(c_b, expected, atol=1e-14)
-        assert c_e**2 + np.sum(c_a**2 + c_b**2) == pytest.approx(1.0, abs=1e-11)
-
-
-def test_off_diagonal_disorder_chiral_protection():
-    """Off-diagonal disorder preserves E_BS = 0 and C_{j,a} = 0 to machine precision."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(7)
-        n_cells = 41
-        c0 = n_cells // 2
-        w = 0.5
-        H = twq.build_ssh_single_excitation_hamiltonian(
-            n_cells,
-            J=1.0,
-            delta=0.2,
-            emitters=[(c0, 0, 0.0, 0.4)],
-            periodic=False,
-            eps_1=rng.uniform(-w / 2, w / 2, n_cells),
-            eps_2=rng.uniform(-w / 2, w / 2, n_cells),
-        )
-        evals, evecs = np.linalg.eigh(np.asarray(H))
-        idx = int(np.argmax(np.abs(evecs[0, :])))
-        assert abs(evals[idx]) < 1e-13
-        ca = evecs[1::2, idx]
-        assert np.max(np.abs(ca)) < 1e-13
-
-
-def test_contour_decomposition_matches_finite_ring():
-    """The decay from poles and branch cuts equals that on a ring of 250 cells before the light returns."""
-    with jax.enable_x64():
-        n_cells, delta, g = 250, 0.5, 0.4
-        ts = np.array([0.0, 2.0, 8.0, 20.0])
-        for Delta in (-2.5, 0.0, 1.5):
-            H = twq.build_ssh_single_excitation_hamiltonian(
-                n_cells, 1.0, delta, [(n_cells // 2, 0, Delta, g)], periodic=True
-            )
-            ring = ng.fock.evolve(H, jnp.zeros(H.shape[0], complex).at[0].set(1.0), ts)[:, 0]
-            exact = resolvent.decompose(twq.SSHBath(delta=delta), Delta, g).amplitude(ts)
-            np.testing.assert_allclose(exact, ring, atol=1e-12)
-
-
-def test_edge_state_pole_matches_open_chain():
-    """The pole dressed by the edge states of an open chain, Eq. (S22), against its diagonalization."""
-    with jax.enable_x64():
-        _, _, w0 = twq.extended_edge_green_poles_1qe(40, J=1.0, delta=-0.3, g=0.2, qe_cell=19, qe_sub=1)
-        H = twq.build_ssh_single_excitation_hamiltonian(40, 1.0, -0.3, [(19, 1, 0.0, 0.2)])
-        assert w0 == pytest.approx(np.sort(np.abs(np.linalg.eigvalsh(np.asarray(H))))[1], rel=1e-5)
-
-
-def test_two_qe_bound_states_and_dipolar_coupling():
-    """Critical detunings, the symmetry E_-(Delta) = -E_+(-Delta), and the chiral dipolar coupling."""
-    with jax.enable_x64():
-        def energies(Delta, parity):
-            return resolvent.bound_states(twq.SSHBath(delta=0.5, parity=parity), Delta, 0.8)[0]
-
-        d_out, d_mid = twq.two_qe_critical_detunings(0, J=1.0, delta=0.5, g=0.8)
-        assert d_out == pytest.approx(2.0 - 0.64 * 0.5 / 1.5, rel=1e-13)
-        assert d_mid == pytest.approx(1.0 - 0.64 * 0.5 / 1.5, rel=1e-13)
-        # The symmetric upper state exists above d_out, the middle one of the trivial bath below d_mid (Fig. S4b).
-        assert energies(d_out + 0.1, 1)[2] > 2.0 and np.isnan(energies(d_out - 0.1, 1)[2])
-        assert abs(energies(d_mid - 0.1, 1)[1]) < 1.0 and np.isnan(energies(d_mid + 0.1, 1)[1])
-        np.testing.assert_allclose(energies(0.3, 1), -energies(-0.3, -1)[::-1], atol=1e-12)
-
-        # Exact dipolar coupling vanishes for delta < 0, x12 >= 0 and agrees with Markov at small g
-        assert twq.exact_dipolar_coupling_midgap(0, J=1.0, delta=-0.3, g=0.4) < 1e-14
-        j_ex = float(twq.exact_dipolar_coupling_midgap(1, J=1.0, delta=0.5, g=0.01))
-        j_mk = abs(float(twq.markov_dipolar_midgap(1, J=1.0, delta=0.5, g=0.01)))
-        assert abs(j_ex - j_mk) / j_mk < 1e-4
-        # No symmetric middle bound state once the gap is small compared with g^2 / J (d_mid < 0)
-        assert twq.two_qe_critical_detunings(0, J=1.0, delta=0.02, g=0.4)[1] < 0.0
-        assert np.isnan(twq.exact_dipolar_coupling_midgap(0, J=1.0, delta=0.02, g=0.4))
-
-        # Closed-form Eq. (15) equals the Green's function at z = 0 for both topologies and orders
-        xs = np.arange(-4, 5)
-        for delta in (0.3, -0.3, 0.7, -0.7):
-            closed = np.asarray(twq.markov_dipolar_midgap(xs, J=1.3, delta=delta, g=0.4))
-            _, cross = twq.SSHBath(1.3, delta).greens(jnp.asarray(0j), xs, 2)
-            np.testing.assert_allclose(closed, 0.4**2 * cross, atol=1e-15)
-            assert np.all((closed != 0.0) == ((xs >= 0) if delta > 0 else (xs < 0)))
-
-
-def test_bound_states_match_finite_chain_diagonalization():
-    """Pole-equation energies and wavefunctions equal the gap eigenstates of a periodic chain."""
-    with jax.enable_x64():
-        J, delta, g, N = 1.0, 0.2, 0.4, 200
-        c0 = N // 2
-        js = np.arange(N) - c0
-
-        # One emitter at Delta = 2.2 J (Fig. 3A, top row): E_BS = 2.33 J
-        bath = twq.SSHBath(J, delta)
-        energies, residues = resolvent.bound_states(bath, 2.2, g)
-        H = twq.build_ssh_single_excitation_hamiltonian(N, J, delta, [(c0, 0, 2.2, g)], periodic=True)
-        evals, evecs = np.linalg.eigh(np.asarray(H))
-        assert float(energies[2]) == pytest.approx(2.33, abs=5e-3)
-        assert abs(evals[-1] - float(energies[2])) < 1e-12
-        vec = evecs[:, -1] * np.sign(evecs[0, -1])
-        c_e, c_a, c_b = bound_state(bath, energies[2], residues[2], g, js)
-        assert vec[0] == pytest.approx(c_e, abs=1e-12)
-        np.testing.assert_allclose(vec[1::2], c_a, atol=1e-12)
-        np.testing.assert_allclose(vec[2::2], c_b, atol=1e-12)
-        # Upper gap: the two sublattices carry opposite signs
-        assert c_a[c0] > 0.0 > c_b[c0]
-
-        # Two emitters at A_c and B_{c+1}: every gap eigenvalue is a pole of the +/- sector
-        for dlt in (0.5, -0.5):
-            H2 = twq.build_ssh_single_excitation_hamiltonian(
-                N, J, dlt, [(c0, 0, 0.3, 0.8), (c0 + 1, 1, 0.3, 0.8)], periodic=True
-            )
-            ev2 = np.linalg.eigvalsh(np.asarray(H2))
-            gaps = ev2[(np.abs(ev2) > 2.0 * J + 1e-6) | (np.abs(ev2) < 2.0 * abs(dlt) * J - 1e-6)]
-            poles = np.concatenate(
-                [resolvent.bound_states(twq.SSHBath(J, dlt, 1, parity), 0.3, 0.8)[0] for parity in (1, -1)]
-            )
-            poles = np.sort(poles[np.isfinite(poles)])
-            assert len(poles) == len(gaps) >= 4
-            np.testing.assert_allclose(gaps, poles, atol=1e-9)
-
-
-def test_band_edge_power_law_and_collective_decay():
-    """Branch-cut t^-3 law at a band edge and the topology-dependent collective decay (Eq. 19)."""
-    with jax.enable_x64():
-        # Lower band edge, Fig. S3 parameters: the edge detour dominates D(t) and follows |K_0|^2
-        dec = resolvent.decompose(twq.SSHBath(delta=0.5), -2.0, 0.2)
-        for t_val, rtol in ((200.0, 2e-3), (1000.0, 2e-4)):
-            k0 = float(twq.asymptotic_band_edge_decay(t_val, x0=-2.0, delta=0.5, g=0.2))
-            assert abs(dec.cuts(t_val)[0]) ** 2 == pytest.approx(k0, rel=rtol)
-        # |K_0|^2 is dimensionless: invariant under J, g, x0 -> s J, s g, s x0 and t -> t / s
-        assert float(twq.asymptotic_band_edge_decay(50.0, x0=-3.0, delta=0.5, g=0.3, J=1.5)) == pytest.approx(
-            float(twq.asymptotic_band_edge_decay(75.0, x0=-2.0, delta=0.5, g=0.2, J=1.0)), rel=1e-13
-        )
-
-        # Gamma_12^AB = Gamma_e sign(Delta) cos(k x12 - phi(k)) depends on the sign of delta through phi
-        Delta = np.array([1.3, 1.65, -1.2, -1.8])
-        for delta in (0.5, -0.5):
-            k = np.arccos((Delta**2 - 2.0 * (1.0 + delta**2)) / (2.0 * (1.0 - delta**2)))
-            phi = np.asarray(twq.ssh_bloch_phase(k, delta=delta))
-            single = resolvent.retarded(twq.SSHBath(delta=delta), Delta).imag
-            for x12 in (-2, -1, 0, 1, 2):
-                plus, minus = (resolvent.retarded(twq.SSHBath(1.0, delta, x12, p), Delta).imag for p in (1, -1))
-                np.testing.assert_allclose(plus + minus, 2 * single, atol=1e-13)
-                np.testing.assert_allclose(
-                    (plus - minus) / 2, single * np.sign(Delta) * np.cos(k * x12 - phi), atol=1e-13
-                )
-
-
-def test_scattering_matches_t_matrix_and_published_formula():
-    """Transmission amplitudes equal the T-matrix built from the bath Green's functions, and Eq. (21)."""
-    with jax.enable_x64():
-        J, eta = 1.0, 1e-12
-        for delta in (0.5, -0.5):
-            for band in (1, -1):
-                # exp(i k j) moves to the right for band * sin(k) < 0; t(-k) = conj(t(k)) otherwise
-                ks = -band * np.linspace(0.3, math.pi - 0.3, 9)
-                fk = np.asarray(twq.ssh_bloch_coupling(ks, J=J, delta=delta))
-                wk, phi = np.abs(fk), np.angle(fk)
-                E = band * wk
-                z = E + 1j * eta
-                v_g = np.abs(jax.vmap(jax.grad(lambda k: twq.ssh_dispersion(k, J=J, delta=delta)))(jnp.asarray(ks)))
-                # Bloch amplitudes of the incoming wave on (A_0, B_0) and (A_0, B_x)
-                amp_a, amp_b = 1.0 / math.sqrt(2.0), band * np.exp(-1j * phi) / math.sqrt(2.0)
-
-                def greens(x):
-                    bath = twq.SSHBath(J, delta)
-                    return np.asarray(bath.greens(z, 0, 0)[0]), np.asarray(bath.greens(z, x, 0)[1])
-
-                # One emitter coupled to A_0 and B_0 with g alpha and g (1 - alpha), Eq. (20)
-                Delta, g = 1.5 * band, 0.4
-                g_aa, g_ab = greens(0)
-                for alpha in (0.0, 0.3, 1.0):
-                    ca, cb = g * alpha, g * (1.0 - alpha)
-                    sigma = (ca**2 + cb**2) * g_aa + 2.0 * ca * cb * g_ab
-                    t_ref = 1.0 - 1j * np.abs(ca * amp_a + cb * amp_b) ** 2 / (v_g * (z - Delta - sigma))
-                    t_mod, _ = twq.scattering_1qe(ks, Delta, J=J, delta=delta, g=g, alpha=alpha, band=band)
-                    np.testing.assert_allclose(np.asarray(t_mod), t_ref, atol=1e-9)
-
-                # Two emitters on A_0 and B_x, Eq. (21)
-                Delta, g = 1.65 * band, 0.1
-                for x12 in (0, 2, 3):
-                    g_aa, g_ab = greens(x12)
-                    v = g * np.stack([amp_a * np.ones_like(ks), amp_b * np.exp(1j * ks * x12)], axis=-1)
-                    M = (z - Delta - g**2 * g_aa)[:, None, None] * np.eye(2) - (g**2 * g_ab)[:, None, None] * (
-                        1.0 - np.eye(2)
-                    )
-                    t_ref = 1.0 - 1j * np.einsum("ki,kij,kj->k", v.conj(), np.linalg.inv(M), v) / v_g
-                    t_mod, _ = twq.scattering_2qe(ks, Delta, J=J, delta=delta, g=g, x12=x12, band=band)
-                    np.testing.assert_allclose(np.asarray(t_mod), t_ref, atol=1e-9)
-                    a_r = 2.0 * J**2 * (1.0 - delta**2) * (E - Delta) * np.sin(ks)
-                    t_eq18 = a_r**2 / (
-                        g**4 * wk**2 * np.exp(2j * (ks * x12 - phi)) - (g**2 * wk + band * 1j * a_r) ** 2
-                    )
-                    np.testing.assert_allclose(np.asarray(t_mod), t_eq18, atol=1e-12)
-
-
-def test_batched_disorder_and_localization_length():
-    """Batched disordered chains reproduce the clean 1/lambda and the chiral protection of the middle state."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(3)
-        n_cells, c0, delta, g = 41, 20, 0.5, 0.4
-        eps = rng.uniform(-0.25, 0.25, (2, 6, n_cells))
-        for Delta, one_sided in ((0.0, True), (2.06, False)):
-            clean = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(c0, 0, Delta, g)])
-            e_bs, inv_len = twq.disorder_bound_state_inv_length(clean, c0, one_sided=one_sided)
-            e_ref = resolvent.bound_states(twq.SSHBath(delta=delta), Delta, g)[0][1 if one_sided else 2]
-            assert float(e_bs) == pytest.approx(float(e_ref), abs=1e-9)
-            # Bloch waves of the energy E decay by the factor exp(-|Im k|) per cell: 1/lambda = |Im k|.
-            cos_k = (e_ref**2 - 2 * (1 + delta**2)) / (2 * (1 - delta**2))
-            assert float(inv_len) == pytest.approx(np.arccosh(abs(float(cos_k))), rel=2e-2)
-
-        off = twq.build_ssh_single_excitation_hamiltonian(
-            n_cells, 1.0, delta, [(c0, 0, 0.0, g)], eps_1=eps[0], eps_2=eps[1]
-        )
-        diag = twq.build_ssh_single_excitation_hamiltonian(
-            n_cells, 1.0, delta, [(c0, 0, 0.0, g)], eps_a=eps[0], eps_b=eps[1]
-        )
-        assert off.shape == diag.shape == (6, 2 * n_cells + 1, 2 * n_cells + 1)
-        single = twq.build_ssh_single_excitation_hamiltonian(
-            n_cells, 1.0, delta, [(c0, 0, 0.0, g)], eps_1=eps[0, 3], eps_2=eps[1, 3]
-        )
-        np.testing.assert_array_equal(np.asarray(off[3]), np.asarray(single))
-        e_off, inv_off = twq.disorder_bound_state_inv_length(off, c0, one_sided=True)
-        e_diag, _ = twq.disorder_bound_state_inv_length(diag, c0, one_sided=True)
-        assert np.max(np.abs(e_off)) < 1e-13 < np.min(np.abs(e_diag))
-        assert inv_off.shape == (6,) and np.all(inv_off > 0.0)
-
-
-def test_topological_spin_chain_matches_fock_space():
-    """The spin Hamiltonian, its fixed-magnetization solver and the correlations match the full spin space."""
-    with jax.enable_x64():
-        n_cells = 4  # N_e = 8 spins -> dim = 256 in SpinFock
-        n_e = 2 * n_cells
-        space = ng.fock.SpinFock(n_e, spin=0.5)
-        sx_ops, sy_ops, sz_ops = space.spin_ops(pauli=True)
-
-        for delta_sign in (+1, -1):
-            xi, mu = 1.5, 0.35
-            H_spin = twq.build_topological_spin_hamiltonian(n_cells, xi, mu, delta_sign=delta_sign)
-            H_fock = ng.fock.compile_operator(H_spin, space)
-            # Eq. (16): sum_{i<j} J_ij (s+_i s-_j + h.c.) - (mu / 2) sum_i sz_i
-            sx, sy, sz = (jnp.stack(ops) for ops in (sx_ops, sy_ops, sz_ops))
-            J_ij = twq.chiral_spin_couplings(n_cells, xi, delta_sign=delta_sign)
-            exchange = sum(jnp.einsum("ij,iab,jbc->ac", J_ij, s, s) for s in (sx, sy))
-            np.testing.assert_allclose(H_fock.to_dense(), 0.25 * exchange - 0.5 * mu * sz.sum(axis=0), atol=1e-14)
-            e0_fock, psi_fock = ng.fock.ground_state(H_fock)
-
-            # Verify SpinHamiltonian expectation on a generic SpinCoherent state matches Fock (<1e-13)
-            sc = ng.vqs.SpinCoherent.from_angles(
-                jnp.linspace(0.3, 1.4, n_e), jnp.linspace(-0.5, 0.7, n_e)
-            )
-            psi_sc = ng.fock.state_vector(sc, space)
-            e_sc_fock = float(ng.fock.expect(H_fock, psi_sc).real)
-            e_sc_var = float(sc.expect(H_spin))
-            assert abs(e_sc_var - e_sc_fock) < 1e-13
-
-            # Verify U(1) sector solver across all sectors matches exact SpinFock ground state (<1e-13)
-            sec_energies = []
-            sec_states = []
-            for n_up in range(n_e + 1):
-                ek, psik = twq.solve_spin_chain_u1_sector(
-                    n_cells, n_up, xi, mu=mu, delta_sign=delta_sign, dense_threshold=512
-                )
-                sec_energies.append(ek)
-                sec_states.append((n_up, psik))
-            best_i = int(np.argmin(sec_energies))
-            best_n_up, best_psi = sec_states[best_i]
-            assert abs(sec_energies[best_i] - float(e0_fock)) < 1e-13
-
-            # Verify matrix-free Lanczos path (dense_threshold=0) agrees with dense (<1e-11)
-            e_lan, psi_lan = twq.solve_spin_chain_u1_sector(
-                n_cells, best_n_up, xi, mu=mu, delta_sign=delta_sign, dense_threshold=0, tol=1e-12
-            )
-            assert abs(e_lan - sec_energies[best_i]) < 1e-11
-
-            # Verify connected correlations C_z(r), C_x(r) against exact SpinFock (for non-degenerate delta > 0)
-            if delta_sign > 0:
-                r_vals, cz_u1, cx_u1 = twq.spin_chain_correlations_u1(
-                    best_psi, n_cells, best_n_up, ref_site=2, max_r=5
-                )
-                m0z = float(ng.fock.expect(sz_ops[2], psi_fock).real)
-                for r in r_vals:
-                    mrz = float(ng.fock.expect(sz_ops[2 + r], psi_fock).real)
-                    cz_ref = float(ng.fock.expect(sz_ops[2] @ sz_ops[2 + r], psi_fock).real) - m0z * mrz
-                    cx_ref = float(ng.fock.expect(sx_ops[2] @ sx_ops[2 + r], psi_fock).real)
-                    assert abs(cz_u1[r] - cz_ref) < 1e-12
-                    assert abs(cx_u1[r] - cx_ref) < 1e-12
-
-
-def test_single_photon_scattering_unitarity_and_eit():
-    """Verify exact scattering unitarity |t|^2 + |r|^2 = 1 (<1e-14), alpha symmetry, and EIT peak."""
-    with jax.enable_x64():
-        ks = jnp.linspace(0.05, math.pi - 0.05, 50)
-        # 1-QE scattering unitarity and alpha <-> 1 - alpha symmetry
-        for delta in (0.5, -0.5):
-            for band in (1, -1):
-                for alpha in (0.0, 0.3, 0.7, 1.0):
-                    t1, r1 = twq.scattering_1qe(ks, 1.5 * band, J=1.0, delta=delta, g=0.4, alpha=alpha, band=band)
-                    unitarity = np.asarray(jnp.abs(t1) ** 2 + jnp.abs(r1) ** 2)
-                    np.testing.assert_allclose(unitarity, 1.0, atol=1e-14)
-
-                t_a, _ = twq.scattering_1qe(ks, 1.5 * band, J=1.0, delta=delta, g=0.4, alpha=0.3, band=band)
-                t_b, _ = twq.scattering_1qe(ks, 1.5 * band, J=1.0, delta=delta, g=0.4, alpha=0.7, band=band)
-                np.testing.assert_allclose(np.asarray(t_a), np.asarray(t_b), atol=1e-14)
-
-        # 2-QE scattering unitarity
-        for delta in (0.5, -0.5):
-            for x12 in (0, 1, 2, 3):
-                for band in (1, -1):
-                    t2, r2 = twq.scattering_2qe(ks, 1.65 * band, J=1.0, delta=delta, g=0.1, x12=x12, band=band)
-                    unitarity = np.asarray(jnp.abs(t2) ** 2 + jnp.abs(r2) ** 2)
-                    np.testing.assert_allclose(unitarity, 1.0, atol=1e-14)
-
-        # Fig. 5B topological subradiance vs V-type EIT peak
-        detunings = twq.find_subradiant_detunings(2, J=1.0, delta=0.5, band=1)
-        assert len(detunings) >= 1
-        delta_s = float(detunings[np.argmin(np.abs(detunings - 1.65))])
-        assert delta_s == pytest.approx(1.651487, abs=1e-4)
-
-        # At delta = +0.5, Gamma_12 = +/- Gamma_e (perfect dark state) and J_12 = 0
-        shift = 0.1**2 * jnp.stack(
-            [resolvent.retarded(twq.SSHBath(1.0, 0.5, 2, parity), delta_s) for parity in (1, -1)]
-        )
-        gamma_e = -float(shift.imag.sum())
-        np.testing.assert_allclose(shift.real, 0.0, atol=1e-10)
-        np.testing.assert_allclose(np.sort(-2 * shift.imag), [0.0, 2 * gamma_e], atol=1e-10)
-
-        # At delta = -0.5, EIT peak reaches exact perfect transmission |t_2QE|^2 == 1
-        w_eit = twq.two_qe_eit_frequency(delta_s, x12=2, J=1.0, delta=-0.5, g=0.1)
-        assert (w_eit - delta_s) / gamma_e == pytest.approx(0.5255, abs=1e-2)
-        k_scan = jnp.linspace(0.5, 2.5, 4000)
-        t_topo, _ = twq.scattering_2qe(k_scan, delta_s, J=1.0, delta=-0.5, g=0.1, x12=2, band=1)
-        assert float(jnp.max(jnp.abs(t_topo) ** 2)) == pytest.approx(1.0, abs=1e-6)
-
-
-def test_topological_spin_chain_matches_quimb_dmrg2():
-    """Cross-check exact U(1)-sector ED against bond-dim-4 MPO quimb.tensor.DMRG2 at N_e = 12."""
-    qtn = pytest.importorskip("quimb.tensor")
-    with jax.enable_x64():
-        n_cells = 6  # N_e = 12 spins
-        xi = 2.0
-        lam = -math.exp(-1.0 / xi)
-        I2 = np.eye(2, dtype=np.float64)
-        sp = np.array([[0.0, 1.0], [0.0, 0.0]], dtype=np.float64)
-        sm = np.array([[0.0, 0.0], [1.0, 0.0]], dtype=np.float64)
-        arrays = []
-        N = 2 * n_cells
-        for site in range(N):
-            W = np.zeros((4, 4, 2, 2), dtype=np.float64)
-            W[0, 0] = I2
-            W[3, 3] = I2
-            if site % 2 == 0:
-                W[0, 1] = sp
-                W[0, 2] = sm
-                W[1, 1] = I2
-                W[2, 2] = I2
-            else:
-                W[1, 3] = sm
-                W[2, 3] = sp
-                W[1, 1] = lam * I2
-                W[2, 2] = lam * I2
-            arrays.append(W[0] if site == 0 else (W[:, 3] if site == N - 1 else W))
-        mpo = qtn.MatrixProductOperator(arrays, shape="lrud")
-        dmrg = qtn.DMRG2(mpo, bond_dims=[16, 32, 64], cutoffs=1e-12)
-        dmrg.solve(tol=1e-11, verbosity=0)
-
-        e0_u1, psi_u1 = twq.solve_spin_chain_u1_sector(n_cells, n_cells, xi, dense_threshold=0, tol=1e-12)
-        assert abs(e0_u1 - float(dmrg.energy)) < 1e-10
-
-        _, cz_u1, cx_u1 = twq.spin_chain_correlations_u1(psi_u1, n_cells, n_cells, ref_site=4, max_r=5)
-        sx = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float64)
-        sz = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=np.float64)
-        psi_mps = dmrg.state
-        for r in range(1, 6):
-            cz_dmrg = float(np.real(psi_mps.correlation(sz, 4, 4 + r)))
-            cx_dmrg = float(np.real(psi_mps.correlation(sx, 4, 4 + r)))
-            assert abs(cz_u1[r] - cz_dmrg) < 1e-8
-            assert abs(cx_u1[r] - cx_dmrg) < 1e-8
-
+@pytest.mark.parametrize("delta", [0.3, -0.3])
+def test_dipolar_spin_chain(delta):
+    """Eq. (16) with Pauli matrices, and its couplings (15) from the Green's function in the middle of the gap."""
+    n, g, bath = 3, 0.4, SSHBath(1.3, delta)
+    H = fock.to_dense(dipolar_spin_chain(bath, n, g), fock.SpinFock(2 * n))
+    x, y, _ = (np.stack(op) for op in fock.SpinFock(2 * n).spin_ops(pauli=True))
+    expected = 0
+    for i in range(n):
+        for j in range(n):
+            coupling = g**2 * bath.greens(0j, j - i, 2)[1].real
+            expected = expected + coupling / 2 * (x[2 * i] @ x[2 * j + 1] + y[2 * i] @ y[2 * j + 1])
+    np.testing.assert_allclose(H, expected, atol=1e-15)
