@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from gaussianx.plotting import BLUE, INK, RUST, TEAL, box_spines
+from gaussianx.plotting import BLUE, INK, RUST, TEAL, box_axes, box_spines
 
 LEGEND = {"frameon": True, "fancybox": False, "fontsize": 8}
 MOMENTUM = {"xlabel": "$k$", "xlim": (0, np.pi), "xticks": [0, 1, 2, 3]}
@@ -25,12 +25,6 @@ COUPLINGS = {
     1.5: {"color": INK, "marker": "o"},
     2.0: {"color": TEAL, "marker": "s"},
 }
-
-
-def frame(axes: Iterable[Axes]) -> None:
-    for ax in axes:
-        box_spines(ax)
-        ax.tick_params(direction="in", top=True, right=True)
 
 
 def letter(ax: Axes, text: str, x: float = 0.04, y: float = 0.9) -> None:
@@ -71,7 +65,7 @@ def holstein_bands(bands: pd.DataFrame, crossover: pd.DataFrame) -> Figure:
     axes[1, 1].set(ylabel="$Z_0$", ylim=(0, 1), yticks=[0, 0.5, 1])
     for ax, text in zip(axes.flat, "abcd", strict=True):
         letter(ax, text, y=0.06)
-    frame(axes.flat)
+    box_axes(axes)
     return fig
 
 
@@ -84,7 +78,7 @@ def ssh_bands(bands: pd.DataFrame) -> Figure:
     axes[1].legend(loc="upper right", **LEGEND)
     for ax, text in zip(axes, "ab", strict=True):
         letter(ax, text)
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -102,7 +96,7 @@ def clouds(data: xr.Dataset, *, panels: tuple[str, str], ylims, zlims) -> Figure
         ax.set(xlabel="lattice site", xlim=(-25, 24), ylim=ylims[i][:2], yticks=ylims[i][2])
         ax.legend(loc="center right" if panels[0][0] == "2" else "upper right", **LEGEND)
         letter(ax, "ab"[i])
-        frame([ax])
+        box_axes(ax)
         with plt.rc_context({"grid.linestyle": ":", "grid.linewidth": 0.5}):
             surface = fig.add_subplot(2, 2, i + 3, projection="3d")
         z = cloud["covariance"].sel(quadrature="x").to_numpy()
@@ -133,7 +127,7 @@ def spectra(lines: pd.DataFrame) -> Figure:
         ax.legend(loc="upper right", **LEGEND)
     for ax, text in zip(axes, "ab", strict=True):
         letter(ax, text)
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -171,7 +165,7 @@ def two_times(data: xr.Dataset, lines: pd.DataFrame) -> Figure:
         axes[1, column].set(xlabel=r"$\omega$", xlim=(-4.2, 0), xticks=[-4, -2, 0])
     axes[0, 0].set_ylabel(r"$A$ from $C(t)$")
     axes[1, 0].set_ylabel("$A$ from two times")
-    frame(axes.flat)
+    box_axes(axes)
     return fig
 
 

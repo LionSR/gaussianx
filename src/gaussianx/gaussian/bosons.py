@@ -130,6 +130,15 @@ def symplectic_matrix(n: int, dtype=jnp.float64) -> Array:
     return apply_sigma(jnp.eye(2 * n, dtype=dtype))
 
 
+def parity_exponent(Delta_R: Array, Gamma_b: Array) -> Array:
+    r"""Return $s = \Delta_R^{\mathsf{T}} \Gamma_b^{-1} \Delta_R$ of a pure state, whose mean parity is $e^{-s/2}$.
+
+    A pure state has $\Gamma_b^{-1} = \sigma^{\mathsf{T}} \Gamma_b \sigma$, so nothing is inverted.
+    """
+    u = apply_sigma(Delta_R, axis=-1)
+    return u @ Gamma_b @ u
+
+
 def _symplectic_problem(matrix: Array) -> tuple[Array, Array]:
     r"""For $M = L L^{\mathsf{T}}$, return $\sigma L$ and Hermitian $i L^{\mathsf{T}} \sigma L$, similar to $i \sigma M$."""
     L = jnp.linalg.cholesky(matrix)

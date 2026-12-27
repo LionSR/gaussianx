@@ -105,8 +105,12 @@ def misfit(axis: Polynomial, positions, values) -> float:
     return float(abs(axis(np.asarray(positions, float)) - values).max() / abs(axis.coef[1]))
 
 
-def polyline_distance(points: np.ndarray, corners: np.ndarray) -> np.ndarray:
-    """Distance of every point from the nearest segment of a polyline, both given as rows of coordinates in pixels."""
+def polyline_distance(points: np.ndarray, corners: np.ndarray, pixel=(1.0, 1.0)) -> np.ndarray:
+    """Distance in pixels between every point and the nearest segment of a polyline.
+
+    Points and corners are rows of two coordinates, and `pixel` is the size of a pixel in units of these coordinates.
+    """
+    points, corners = points / np.asarray(pixel), corners / np.asarray(pixel)
     start, along = corners[:-1], np.diff(corners, axis=0)
     offset = points[:, None] - start
     position = np.clip((offset * along).sum(-1) / (along**2).sum(-1), 0, 1)

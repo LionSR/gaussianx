@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from gaussianx.plotting import INK, box_spines, inset
+from gaussianx.plotting import INK, box_axes, inset
 
 PURPLE, BLUE, GREEN, YELLOW, ORANGE = "#7e2f8e", "#0072bd", "#77ac30", "#edb120", "#d95319"
 SKY, SEA, WINE, NAVY = "#4dbfed", "#009e73", "#a3142e", "#362987"
@@ -24,12 +24,6 @@ LIGHT = LinearSegmentedColormap.from_list(
     ["#352a87", "#0363e1", "#1485d4", "#06a7c6", "#38b99e", "#92bf73", "#d9ba56", "#fcce2e", "#f9fb0e"],
 )
 DISORDER = {"none": "no disorder", "bonds": "off-diagonal", "onsite": "diagonal"}
-
-
-def frame(axes: Iterable[Axes]) -> None:
-    for ax in axes:
-        box_spines(ax)
-        ax.tick_params(direction="in", top=True, right=True)
 
 
 def panel(ax: Axes, letter: str, x: float = -0.2) -> None:
@@ -45,7 +39,7 @@ def excitation(table: pd.DataFrame) -> Figure:
         ax.axhline((1 + 0.4**2 / (4 * delta)) ** -2, color=color, ls=":")
         ax.text(x, y, rf"$|\delta| = {delta}$" if delta == 0.7 else f"{delta}", color=color)
     ax.set(xlabel="time $[J^{-1}]$", ylabel="$|C_e(t)|^2$", xlim=(0, 100), ylim=(0, 1.1))
-    frame([ax])
+    box_axes(ax)
     return fig
 
 
@@ -116,7 +110,7 @@ def bound_states(light: pd.DataFrame, lengths: pd.DataFrame, coupling: pd.DataFr
     two_emitters(inset(ax, (0.02, 0.8, 0.45, 0.17)), (-1, 1))
     two_emitters(inset(ax, (0.53, 0.8, 0.45, 0.17)), (1, -1))
     panel(ax, "C", -0.2)
-    frame([*axes.flat, *pair, ax])
+    box_axes([*axes.flat, *pair, ax])
     return fig
 
 
@@ -194,7 +188,7 @@ def spin_chain(sectors: pd.DataFrame, correlations: pd.DataFrame) -> Figure:
     for ax in axes[1]:
         ax.set_xlabel("$r$")
     panel(axes[0, 0], "B", -0.35)
-    frame([phases, *axes.flat])
+    box_axes([phases, *axes.flat])
     return fig
 
 
@@ -216,7 +210,7 @@ def transmission(data: xr.Dataset) -> Figure:
     left.set(ylabel="$|t|^2$", ylim=(0, 1))
     left.set(xlabel=r"$(\omega_k - \Delta)/J$", xlim=(-0.55, 0.55), xticks=(-0.5, 0, 0.5))
     right.set(xlabel=r"$(\omega_k - \Delta)/\Gamma_e$", xlim=(-2, 2))
-    frame([left, right])
+    box_axes([left, right])
     return fig
 
 
@@ -246,7 +240,7 @@ def contour_parts(table: pd.DataFrame) -> Figure:
     rates.set(ylabel=r"$\Gamma_e$", xlabel=r"$\Delta/J$", ylim=(0, 0.6), yticks=(0, 0.2, 0.4))
     for ax, letter in ((weights, "(a)"), (rates, "(b)")):
         ax.text(0.96, 0.72, letter, ha="right", transform=ax.transAxes)
-    frame([weights, rates])
+    box_axes([weights, rates])
     return fig
 
 
@@ -258,7 +252,7 @@ def band_edge(table: pd.DataFrame) -> Figure:
     ax.loglog(late, (1 - 0.5**2) / (pi * 0.2**4) * late**-3, color="red")
     ax.text(100, 1e-6, r"$\propto t^{-3}$", color="red")
     ax.set(xlabel="time $[J^{-1}]$", ylabel="$|D(t)|^2$", xlim=(10, 1000), ylim=(1e-8, 0.2))
-    frame([ax])
+    box_axes(ax)
     return fig
 
 
@@ -279,7 +273,7 @@ def pair_states(data: xr.Dataset) -> Figure:
         ax.text(0.04, 0.88, rf"({letter}) $\delta = {delta}$", va="center", transform=ax.transAxes)
         ax.set(ylabel=r"$E_\mathrm{BS}$ $[J]$", ylim=(-4, 4), xlim=(-4, 4), yticks=(-3, 0, 3))
     axes[1].set_xlabel(r"$\Delta$ $[J]$")
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -319,7 +313,7 @@ def edge_states(data: xr.Dataset) -> Figure:
     slow, fast = data["pair_frequencies"][0]
     pair[1].plot(t, np.cos((fast - slow) * data["t_pair"] / 2) ** 2, color=INK, ls="--")
     pair[1].set_xlabel(r"time $[10^3 J^{-1}]$")
-    frame([*axes.values(), *pair])
+    box_axes([*axes.values(), *pair])
     return fig
 
 

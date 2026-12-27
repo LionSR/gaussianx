@@ -9,6 +9,8 @@ import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
+import numpy as np
+
 INK = "#202C35"
 BLUE = "#176597"
 RUST = "#B54D22"
@@ -88,6 +90,13 @@ def box_spines(ax, *, color=INK, linewidth=0.75):
         ax.spines[side].set_visible(True)
         ax.spines[side].set_color(color)
         ax.spines[side].set_linewidth(linewidth)
+
+
+def box_axes(axes):
+    """Close the frames of one or several axes and draw their ticks inside on all four sides, as journals do."""
+    for ax in np.atleast_1d(axes).flat:
+        box_spines(ax)
+        ax.tick_params(which="both", direction="in", top=True, right=True)
 
 
 def inset(ax, bounds, **settings):

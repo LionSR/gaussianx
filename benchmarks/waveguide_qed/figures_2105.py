@@ -3,7 +3,7 @@ r"""Figures of `arXiv:2105.08833` with their panels and colors.
 `FIGURES` names the function that draws a figure and the files of `data/` that this function takes.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 
 from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap, LogNorm
@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from gaussianx.plotting import BLUE, INK, PLUM, RUST, TEAL, box_spines
+from gaussianx.plotting import BLUE, INK, PLUM, RUST, TEAL, box_axes
 
 NAVY, RED, GREEN, BAND = "#1a2faa", "#dc0f50", "#0f7d12", "#ebf2fe"
 PHOTONS = LinearSegmentedColormap.from_list(
@@ -69,12 +69,6 @@ QUENCH_PANELS = (
 )
 
 
-def frame(axes: Iterable[Axes]) -> None:
-    for ax in axes:
-        box_spines(ax)
-        ax.tick_params(which="both", direction="in", top=True, right=True)
-
-
 def plain(ax: Axes, x: Sequence[float] = (), y: Sequence[float] = ()) -> None:
     """Label these ticks of the logarithmic axes with plain numbers, and no others."""
     if x:
@@ -123,7 +117,7 @@ def dressed_modes(modes: xr.Dataset, photons: pd.DataFrame) -> Figure:
         axes[0].text(x, 1.04, regime, transform=axes[0].transAxes)
     plain(axes[0], (0.1, 0.5, 1, 5, 10), (1, 5, 10, 50))
     fig.align_ylabels()
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -163,7 +157,7 @@ def spectrum(data: xr.Dataset) -> Figure:
             {"arrowstyle": "-[,widthB=0,lengthB=0.3", "lw": 0.6}, annotation_clip=False,
         )
         ax.text(1.035, np.sqrt(low * high), text, transform=ax.get_yaxis_transform(), va="center", fontsize=7)
-    frame([ax, *close])
+    box_axes([ax, *close])
     return fig
 
 
@@ -192,7 +186,7 @@ def barrier(heights: pd.DataFrame, wells: pd.DataFrame) -> Figure:
     axes[0].set_yticks(np.arange(6) / 10)
     axes[1].set_xlabel(COUPLING)
     fig.align_ylabels()
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -216,7 +210,7 @@ def two_level_models(table: pd.DataFrame) -> Figure:
         ax.text(-0.17, 0.95, f"({letter})", transform=ax.transAxes)
     plain(axes[0], (0.1, 0.2, 0.5, 1, 2, 5), (0.01, 0.05, 0.1, 0.5, 1))
     plain(axes[1], (0.1, 0.5, 1, 5, 10))
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -239,7 +233,7 @@ def quenches(*columns: xr.Dataset) -> Figure:
     for ax, letter in zip(axes.flat, "abcdefghi", strict=True):
         ax.tick_params(labelsize=6.5)
         ax.text(-0.42, 1.0, f"({letter})", transform=ax.transAxes)
-    frame(axes.flat)
+    box_axes(axes)
     return fig
 
 
@@ -283,7 +277,7 @@ def two_emitters(table: pd.DataFrame) -> Figure:
     axes[0].text(0.02, 0.88, "(a)", transform=axes[0].transAxes)
     axes[1].text(0.02, 0.88, "(b)", transform=axes[1].transAxes)
     fig.align_ylabels()
-    frame(axes)
+    box_axes(axes)
     return fig
 
 
@@ -303,7 +297,7 @@ def phase_boundary(table: pd.DataFrame) -> Figure:
     ax.text(0.03, 110, "delocalized", color="red")
     ax.text(0.76, 12, "localized", color="blue", fontsize=7)
     ax.legend(loc="center right", fontsize=7)
-    frame([ax])
+    box_axes(ax)
     return fig
 
 
@@ -325,7 +319,7 @@ def photon_cutoffs(table: pd.DataFrame) -> Figure:
     for ax in axes[:, 0]:
         ax.set_ylabel(EXCITATION)
     fig.align_ylabels()
-    frame(axes.flat)
+    box_axes(axes)
     return fig
 
 
@@ -349,7 +343,7 @@ def quench_cutoffs(data: xr.Dataset) -> Figure:
     legend = fig.legend(*axes[1, 0].get_legend_handles_labels(), loc="outside lower center", ncols=5)
     for line in legend.get_lines():
         line.set_linewidth(1.5)
-    frame(axes.flat)
+    box_axes(axes)
     return fig
 
 
@@ -379,7 +373,7 @@ def scattering_and_continuum(scattering: xr.Dataset, continuum: pd.DataFrame) ->
         ax.set_title(f"({letter})")
         if letter != "d":
             ax.legend(fontsize=7)
-    frame((spectra, width, dressing, light))
+    box_axes((spectra, width, dressing, light))
     return fig
 
 

@@ -103,8 +103,8 @@ def test_savefig(tmp_path):
     with plotting.style():
         fig, ax = plt.subplots(figsize=(3, 2))
         ax.plot([0, 1], [0, 1])
-        plotting.box_spines(ax)
-        assert ax.spines["top"].get_visible()
+        plotting.box_axes(ax)
+        assert ax.spines["top"].get_visible() and ax.xaxis.get_tick_params()["top"]
         assert plotting.inset(ax, (0.5, 0.1, 0.4, 0.3), xlim=(0, 2)).get_xlim() == (0, 2)
         pdf = plotting.savefig(fig, tmp_path / "fig.pdf")
         assert b"CreationDate" not in pdf.read_bytes()
