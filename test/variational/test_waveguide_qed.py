@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy import integrate, optimize
+from scipy import integrate
 
 from gaussianx import fock, quadrature
 from gaussianx.models import waveguide_qed as wq
@@ -95,6 +95,40 @@ def test_parity_sectors_split_the_spectrum():
         np.testing.assert_allclose(full.mode_occupations, even.mode_occupations, atol=1e-12)
 
 
+@pytest.mark.parametrize("cutoff", [0, 2])
+def test_truncated_displacement(cutoff):
+    r"""$V(\hat{Q} + \hat{\Xi})$ is evaluated in the eigenbasis of the truncated matrix of $\hat{\Xi}$."""
+    with jax.enable_x64():
+        params = wq.cavity_array(2, 1.0, 0.2, wq.double_well(0.5, 0.87))
+        frame = params.ad_frame()
+        photons = fock.BosonFock(2, cutoff, total_cutoff=True)
+        b = jnp.stack(photons.boson_ops(dtype=float)[0])
+        shifts, U = jnp.linalg.eigh(jnp.tensordot(frame.xi, b + b.mT, 1))
+        x, minus_d2, _ = quadrature.sinc_dvr(41, 3.0)
+        H = jnp.kron(0.5 * minus_d2 / frame.m_eff, jnp.eye(photons.dim))
+        H += jnp.kron(jnp.eye(x.size), jnp.diag(photons.occupations @ frame.omega_dressed))
+        for shift, u in zip(shifts, U.T):
+            H += jnp.kron(jnp.diag(0.5 * (1.0 - ((x + shift) / 0.87) ** 2) ** 2), jnp.outer(u, u))
+        settings = dict(n_photon_cutoff=cutoff, n_levels=x.size, n_grid=x.size, x_max=3.0)
+        state = wq.solve_waveguide_qed_ground(params, truncate="displacement", **settings)
+        np.testing.assert_allclose(state.energies[:8], jnp.linalg.eigvalsh(H)[:8], atol=1e-10)
+
+
+def test_both_truncations_have_the_same_limit():
+    with jax.enable_x64():
+        params = wq.cavity_array(1, 1.0, 0.0, wq.double_well(0.5, 0.87))
+        energies = [
+            [
+                wq.solve_waveguide_qed_ground(params, n_photon_cutoff=n, n_levels=16, truncate=truncate).energies[:3]
+                for truncate in ("hamiltonian", "displacement")
+            ]
+            for n in (2, 20)
+        ]
+        few, many = np.ptp(np.array(energies), axis=1)
+        assert few.max() > 1e-2
+        np.testing.assert_allclose(many, 0.0, atol=1e-6)
+
+
 def test_variational_polaron_lies_between_frame_and_exact_energy():
     with jax.enable_x64():
         params = wq.cavity_array(2, 0.8, 0.3, wq.double_well(0.5, 1.0))
@@ -153,7 +187,7 @@ def test_two_level_models():
             params = wq.cavity_array(6, g, 0.1, wq.double_well(0.5, 0.87))
             state = wq.solve_waveguide_qed_ground(params, n_photon_cutoff=2, n_levels=8, n_grid=101)
             excitation = state.energies[1] - state.energies[0]
-            models = wq.solve_waveguide_two_level_models(state, dressed_force=g < 1.0)
+            models = wq.solve_waveguide_two_level_models(state)
             np.testing.assert_allclose(models.rabi, excitation, rtol=tolerance)
             if g < 1.0:
                 np.testing.assert_allclose([models.jaynes_cummings, models.coulomb], excitation, rtol=tolerance)
@@ -175,10 +209,11 @@ def test_quench():
         states = jnp.exp(-1j * times[:, None] * E) * (U.T @ quench.psi0) @ U.T
         np.testing.assert_allclose(photons, jax.vmap(quench.occupations)(states), atol=1e-8)
 
+        settings |= dict(truncate="displacement")
         still = wq.waveguide_quench(params, params.potential, **settings)
         ground = wq.solve_waveguide_qed_ground(params, parity=0, **settings)
         np.testing.assert_allclose(still.initial_norm, 1.0, atol=1e-12)
-        np.testing.assert_allclose(jnp.abs(U[:, 0] @ still.psi0), 1.0, atol=1e-12)
+        np.testing.assert_allclose(still.psi0 @ still.hamiltonian(still.psi0), ground.energies[0], atol=1e-12)
         np.testing.assert_allclose(still.occupations(still.psi0).sum(), ground.mode_occupations.sum(), atol=1e-9)
 
         # Too few emitter levels lose a part of the initial state, which the norm reports.
@@ -200,26 +235,38 @@ def test_two_emitters_match_the_chain_green_function():
         np.testing.assert_allclose(m_eff, 1.0 / inverse[:, 0, 0], rtol=1e-12)
 
 
-def test_josephson_junction_boundary():
-    r"""The boundary matches adaptive quadrature and has its cusp at $\eta = 1$."""
+@pytest.mark.parametrize("eta", [0.3, 1.2])
+def test_josephson_junction_boundary(eta):
+    r"""Flows with 2% more and less than the critical barrier keep and lose the minima of the potential.
 
-    def inverse_barrier(eta, charging_energy, W=30.0):
-        def propagator(w):
-            return 2 * charging_energy / w**2 + 2 / eta / (w * (abs(1 / eta - 1) * w + np.hypot(w, W)))
+    Here the line is a sum over its modes, and $\kappa$ and $v$ follow from the derivatives of $\partial_l U =
+    -\frac{\Lambda}{2} \int \frac{\mathrm{d}\omega}{2\pi} (K + \Lambda + U' + 2\rho U'')^{-1}$ at the minimum of
+    $U = \frac{v}{2} (\rho - \kappa)^2$.
+    """
+    W, M = 30.0, 100_000
+    angle = np.arange(1, M) * np.pi / (2 * M)
+    log_w = np.linspace(-14.0, 11.0, 251)
+    w = np.exp(log_w)
+    weight = 1.0 / (M * eta * (1.0 + ((1.0 / eta - 1.0) * np.tan(angle)) ** 2))
+    screened = np.array([np.sum(weight / (1.0 + (x / (W * np.sin(angle))) ** 2)) for x in w])
+    K = w**2 / (2.0 * (1.0 - screened))
 
-        def objective(log_k):
-            k = np.exp(log_k)
-            weight = integrate.quad(lambda u: np.exp(u) / (1 / propagator(np.exp(u)) + k), -40, 25, limit=400)[0]
-            return -(1 - 3 * weight / np.pi) / k
+    @jax.jit
+    def velocity(l, flow):
+        kappa, v = flow
 
-        return -optimize.minimize_scalar(objective, bracket=(-2.0, 0.0), tol=1e-10).fun
+        def rate(rho):
+            mass = v * (rho - kappa) + 2.0 * rho * v
+            return -0.5 * jnp.exp(-l) * jnp.trapezoid(w / (K + jnp.exp(-l) + mass), log_w) / jnp.pi
 
+        return jnp.stack([-jax.grad(rate)(kappa) / v, jax.grad(jax.grad(rate))(kappa)])
+
+    def merged(l, flow):
+        return flow[0]
+
+    merged.terminal = True
     with jax.enable_x64():
-        eta = np.array([0.3, 0.7, 1.0, 1.2, 1.4])
-        result = wq.circuit_qed_reentrant_phase(eta, n_modes=4000)
-        np.testing.assert_allclose(result.charging_energy, [0.0, 0.0, 0.0, 0.2 / 0.7, 0.4 / 0.9], atol=1e-14)
-        np.testing.assert_allclose(result.charging_energy_finite, result.charging_energy, atol=3e-3)
-        for i in (1, 3):
-            expected = inverse_barrier(eta[i], float(result.charging_energy[i]))
-            np.testing.assert_allclose(result.inverse_barrier[i], expected, rtol=1e-6)
-        assert np.argmax(result.inverse_barrier) == 2
+        critical = 1.0 / float(wq.circuit_qed_phase_boundary(eta))
+        for factor, status in ((0.98, 1), (1.02, 0)):  # 1: stopped where the minima merge, 0: reached the end
+            flow = integrate.solve_ivp(velocity, (0.0, 14.0), (0.5, factor * critical), events=merged, rtol=1e-7)
+            assert flow.status == status

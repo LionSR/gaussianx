@@ -1,0 +1,50 @@
+figure,curve,points,relative,largest,rms
+2a,rank 0,95,True,0.02677,0.02055
+2a,rank 5,34,True,0.02536,0.02199
+2a,rank 10,34,True,0.02195,0.01993
+2a,rank 15,34,True,0.02283,0.02128
+2a,rank 20,34,True,0.02349,0.01956
+2a,rank 25,34,True,0.02444,0.01982
+2a,rank 30,34,True,0.02334,0.02055
+2b,rank 0,95,True,0.03389,0.01772
+2b,rank 5,20,True,0.02667,0.02138
+2b,rank 10,20,True,0.02772,0.02151
+2b,rank 15,20,True,0.0279,0.02127
+2b,rank 20,20,True,0.02989,0.02242
+2b,rank 25,20,True,0.02854,0.02212
+2b,rank 30,20,True,0.02797,0.02143
+2b,rank 35,20,True,0.0287,0.02023
+2b,rank 39,15,True,0.02511,0.01845
+2c,dressed_excited,47,True,0.03478,0.01168
+2c,dressed_ground,47,True,0.01777,0.00832
+2c,coulomb_excited,37,True,0.0172,0.00746
+2c,coulomb_ground,37,True,0.02434,0.0104
+3a,levels,176,True,0.00086,0.00062
+3b,levels,187,True,0.00189,0.00091
+4a,barrier,95,False,0.00068,0.00021
+4b,barrier,95,False,0.00061,0.00032
+5a,exact,86,True,0.00814,0.00289
+5a,rotating_wave,9,True,0.35656,0.14735
+5b,exact,60,True,0.21128,0.05779
+5b,rabi,18,True,0.11932,0.06192
+5a,coulomb,35,True,0.02876,0.00667
+"6, trace a",photons,471,False,0.01997,0.00778
+"6, weights a",weight,6,True,0.03082,0.01947
+"6, trace b",photons,467,False,0.03426,0.01185
+"6, weights b",weight,20,True,0.13917,0.04526
+"6, trace c",photons,395,False,0.00812,0.00431
+"6, weights c",weight,7,True,0.01441,0.01155
+7a,g0.5,95,False,0.00328,0.00165
+7a,g2,56,False,0.00374,0.00161
+7a,g5,59,False,0.00674,0.0016
+7b,g0.5,95,True,0.00653,0.00253
+7b,g2,61,True,0.02334,0.00898
+7b,g5,64,True,0.03694,0.01287
+9,eta up to 1,51,False,0.66277,0.13173
+9,eta above 1,29,False,105.40756,25.4727
+10,g = 1,26,False,0.01062,0.00248
+10,g = 0.1,24,False,0.00095,0.00061
+10,g = 0.5,24,False,0.00158,0.00087
+10,g = 5,32,False,0.0087,0.0026
+10,g = 10,21,False,0.00749,0.00335
+10,g = 50,20,False,0.00015,0.0001

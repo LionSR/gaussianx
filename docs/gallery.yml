@@ -483,9 +483,9 @@ Physical systems:
     question: Bare and dressed photons
     answer: The bare photon number increases as the dressed photon number approaches zero.
     setup: 19 cavities · up to two photons
-    source: waveguide_qed/fig_xi_photons.csv
+    source: waveguide_qed/data/photons.csv
     plot:
-      columns: [g, n_ad_gs, n_coul_gs]
+      columns: [g, dressed_ground, coulomb_ground]
       range: [0.1, 5]
       xlabel: Light–matter coupling / cavity frequency
       ylabel: Ground-state photons

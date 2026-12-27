@@ -25,8 +25,8 @@ and for strong coupling, so a few dressed photons describe the emitter at any co
   dynamics after a change of the potential (Fig. 6).
 - `solve_waveguide_polaron` optimizes the displacements of a state without photons, and
   `waveguide_single_photon_scattering` gives the transmission of one photon. Both go beyond the paper.
-- `two_emitter_waveguide_parameters` (Fig. 7) and `circuit_qed_reentrant_phase` (Fig. 9) evaluate the interaction of
-  two emitters and the localization boundary of a Josephson junction on a transmission line.
+- `two_emitter_waveguide_parameters` (Fig. 7) and `circuit_qed_phase_boundary` (Fig. 9) evaluate the interaction of
+  two emitters and the localization of a Josephson junction on a transmission line.
 
 Units are $\hbar = 1$, and by default $\omega_c = m = 1$.
 """
@@ -36,7 +36,6 @@ from __future__ import annotations
 from collections.abc import Callable
 import copy
 from dataclasses import dataclass
-from functools import partial
 import math
 from typing import Literal, NamedTuple
 
@@ -45,10 +44,12 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from .. import fock, minimizers, quadrature, solvers
+from .. import dynamics, fock, minimizers, quadrature, solvers
 from ..operator import SpinBosonSystem
 from ..results import SolveResult
 from ..transformations import MultimodeADParams, multimode_ad_params
+
+Truncation = Literal["hamiltonian", "displacement"]
 
 
 @jax.tree_util.register_dataclass
@@ -176,6 +177,7 @@ def _ad_hamiltonian(
     frame: MultimodeADParams,
     photons: fock.BosonFock,
     parity: int | None,
+    truncate: Truncation,
 ) -> fock.FockOperator:
     r"""$\hat{H}_U$ on emitter levels times photons, real symmetric with the phases $\hat{b}_n = -i \tilde{b}_n$.
 
@@ -189,11 +191,18 @@ def _ad_hamiltonian(
 
     which costs four collective lowerings and four raisings per application. Each lowering shrinks the support to
     states with one photon fewer, so only the first lowering and the last raising touch arrays of the full size.
+
+    With `truncate="displacement"` it is $V - V_{\mathrm{eff}} + \sum_l V^{(l)} X^l / l!$ instead, where $X$ is the
+    matrix of $B + B^\dagger$ between the retained photon states.
     """
+    if truncate not in ("hamiltonian", "displacement"):
+        raise ValueError(f"truncate must be 'hamiltonian' or 'displacement', got {truncate!r}.")
     dst, val = _lowering_tables(photons)
     coef = -frame.xi[:, None] * val
-    derivatives = _effective_potential(x, potential, jnp.sum(frame.xi**2))[1:]
-    V = [levels.T @ (dv[:, None] * levels) for dv in derivatives]
+    dressed = _effective_potential(x, potential, jnp.sum(frame.xi**2))
+    bare = _effective_potential(x, potential, 0.0)
+    expansion = (jnp.zeros_like(x), *dressed[1:]) if truncate == "hamiltonian" else (bare[0] - dressed[0], *bare[1:])
+    V = [levels.T @ (dv[:, None] * levels) for dv in expansion]  # `energies` contain V_eff itself
     photon_energies = photons.occupations @ frame.omega_dressed
     shape = (energies.size, photons.dim)
     # A state lowered j times, or one that will still be raised j times, lives on the first widths[j] basis states.
@@ -210,8 +219,7 @@ def _ad_hamiltonian(
         out = jnp.zeros((psi.shape[0], width), psi.dtype)
         return out.at[:, dst[:, :w_in].reshape(-1)].add(updates.reshape(psi.shape[0], -1))
 
-    def matvec(vector: Array) -> Array:
-        psi = vector.reshape(shape)
+    def normal_ordered(psi: Array) -> Array:
         lowered = [psi]
         for width in widths[1:]:
             lowered.append(lower(lowered[-1], width))
@@ -219,11 +227,25 @@ def _ad_hamiltonian(
         for k in range(4, -1, -1):
             width = widths[k]
             term = jnp.zeros((psi.shape[0], width), psi.dtype)
-            for j in range(1 if k == 0 else 0, 5 - k):  # k = j = 0 is V_eff itself, which `energies` contains
-                part = (V[k + j - 1] @ lowered[j][:, :width]) / (math.factorial(k) * math.factorial(j))
+            for j in range(1 if k == 0 else 0, 5 - k):
+                part = (V[k + j] @ lowered[j][:, :width]) / (math.factorial(k) * math.factorial(j))
                 term = term.at[:, : part.shape[1]].add(part)
             acc = term if acc is None else term + raise_(acc, width)
-        return (energies[:, None] * psi + psi * photon_energies + acc).ravel()
+        return acc
+
+    def power_series(psi: Array) -> Array:
+        acc, power = V[0] @ psi, psi
+        for order in range(1, 5):  # power = X^order psi
+            lowered = lower(power, widths[1])
+            power = raise_(power[:, : widths[1]], widths[0]).at[:, : widths[1]].add(lowered)
+            acc = acc + V[order] @ power / math.factorial(order)
+        return acc
+
+    interaction = normal_ordered if truncate == "hamiltonian" else power_series
+
+    def matvec(vector: Array) -> Array:
+        psi = vector.reshape(shape)
+        return (energies[:, None] * psi + psi * photon_energies + interaction(psi)).ravel()
 
     space = fock.ProductSpace((fock.SpinFock(1, local_dim=energies.size, sector="cluster"), photons))
     H = fock.FockOperator(space, matvec, dtype=jnp.float64)
@@ -329,10 +351,11 @@ def _solve(
     n_photon_cutoff: int,
     n_levels: int,
     parity: int | None,
+    truncate: Truncation = "hamiltonian",
 ) -> WaveguideQEDState:
     e, levels = _emitter_levels(grid, params.potential, jnp.sum(frame.xi**2), frame.m_eff, n_levels)
     photons = fock.BosonFock(params.omega_k.size, n_photon_cutoff, total_cutoff=True)
-    H = _ad_hamiltonian(e, levels, grid[0], params.potential, frame, photons, parity)
+    H = _ad_hamiltonian(e, levels, grid[0], params.potential, frame, photons, parity, truncate)
     energies, vectors = fock.eigh(H)
     psi = vectors[:, 0] if parity is None else H.space.embed(vectors[:, 0])
     photon_number_ad, occupations = _photon_numbers(
@@ -349,14 +372,21 @@ def solve_waveguide_qed_ground(
     n_grid: int = 121,
     x_max: float = 3.5,
     parity: Literal[0, 1] | None = None,
+    truncate: Truncation = "hamiltonian",
 ) -> WaveguideQEDState:
     r"""Diagonalize $\hat{H}_U$ with at most `n_photon_cutoff` dressed photons in all modes together (Eq. 31).
 
     The emitter is represented by its `n_levels` lowest dressed levels on `n_grid` points in $|Q| \le x_{\max}$.
     Level $\alpha$ has parity $(-1)^\alpha$, and $\hat{H}_U$ conserves $(-1)^{\alpha + N}$ for $N$ photons.
     `parity=0` selects the even sector, which contains the ground state, and `parity=1` the odd one.
+
+    By default the cutoff projects $\hat{H}_U$ itself, so the energies are upper bounds that fall as it grows. With
+    `truncate="displacement"` it projects $\hat{\Xi}$, and the resulting matrix is inserted into
+    $V(\hat{Q} + \hat{\Xi})$. This is how the published spectra are reproduced. It leaves out a part of the
+    fluctuations (without photons the emitter moves in the bare potential), gives no bounds, and has the same limit.
     """
-    return _solve(params, params.ad_frame(), quadrature.sinc_dvr(n_grid, x_max), n_photon_cutoff, n_levels, parity)
+    grid = quadrature.sinc_dvr(n_grid, x_max)
+    return _solve(params, params.ad_frame(), grid, n_photon_cutoff, n_levels, parity, truncate)
 
 
 def _with_displacements(frame: MultimodeADParams, mass: Array | float, xi: Array) -> MultimodeADParams:
@@ -405,9 +435,9 @@ def _bare_emitter(state: WaveguideQEDState) -> tuple[Array, Array]:
     return e[1] - e[0], jnp.abs(levels[:, 0] @ grid[2] @ levels[:, 1])
 
 
-def _force_element(state: WaveguideQEDState, xi_sq: Array | float) -> Array:
+def _force_element(state: WaveguideQEDState) -> Array:
     r"""$|\langle\psi_0|V_{\mathrm{eff}}'(\hat{Q})|\psi_1\rangle|$ between the two lowest dressed levels."""
-    force = _effective_potential(state.x_grid, state.params.potential, xi_sq)[1]
+    force = _effective_potential(state.x_grid, state.params.potential, jnp.sum(state.frame.xi**2))[1]
     return jnp.abs(state.matter_states[:, 0] @ (force * state.matter_states[:, 1]))
 
 
@@ -429,15 +459,12 @@ class TwoLevelEnergies(NamedTuple):
     coulomb: Array
 
 
-def solve_waveguide_two_level_models(
-    state: WaveguideQEDState, *, n_rabi_photons: int = 2, dressed_force: bool = True
-) -> TwoLevelEnergies:
+def solve_waveguide_two_level_models(state: WaveguideQEDState, *, n_rabi_photons: int = 2) -> TwoLevelEnergies:
     r"""Excitation energies with the emitter reduced to two levels.
 
-    In the AD frame, the splitting is $\Delta_g$ and mode $n$ has the coupling $\xi_n |\langle\psi_0|V'|\psi_1\rangle|$.
-    Here $V'$ is the derivative of $V_{\mathrm{eff}}$, or of the bare potential for `dressed_force=False`. The quantum
-    Rabi model keeps at most `n_rabi_photons` photons. The Coulomb-gauge model uses the levels of the emitter without
-    photons, and its energy can become negative.
+    In the AD frame, the splitting is $\Delta_g$ and mode $n$ has the coupling
+    $\xi_n |\langle\psi_0|V_{\mathrm{eff}}'|\psi_1\rangle|$. The quantum Rabi model keeps at most `n_rabi_photons`
+    photons. The Coulomb-gauge model uses the levels of the emitter without photons, and its energy can become negative.
     """
 
     def one_excitation(gap: Array, omega: Array, coupling: Array) -> Array:
@@ -446,7 +473,7 @@ def solve_waveguide_two_level_models(
         return jnp.linalg.eigvalsh(H.at[0, 1:].set(coupling).at[1:, 0].set(coupling))[0]
 
     params, omega = state.params, state.frame.omega_dressed
-    coupling = state.frame.xi * _force_element(state, jnp.sum(state.frame.xi**2) if dressed_force else 0.0)
+    coupling = state.frame.xi * _force_element(state)
     rabi = SpinBosonSystem(state.gap[None], jnp.diag(omega), coupling[:, None]).to_operator_sum()
     space = fock.ProductSpace((fock.SpinFock(1), fock.BosonFock(omega.size, n_rabi_photons, total_cutoff=True)))
     levels = fock.eigh(fock.to_dense(rabi, space))[0]
@@ -519,7 +546,7 @@ def waveguide_single_photon_scattering(
     params, frame = state.params, state.frame
     mass, omega_c, J = params.mass, params.omega_c, params.J
     g_sq = omega_c * jnp.sum(params.g_k**2 / params.omega_k)
-    force = _force_element(state, jnp.sum(frame.xi**2))
+    force = _force_element(state)
 
     def velocity(w: Array) -> Array:
         return jnp.sqrt(J**2 - (w - omega_c) ** 2)
@@ -586,11 +613,13 @@ def waveguide_quench(
     n_levels: int = 10,
     n_grid: int = 121,
     x_max: float = 4.5,
+    truncate: Truncation = "hamiltonian",
 ) -> WaveguideQuench:
     r"""Ground state in `initial_potential`, to be evolved with a cavity array `params` (Eqs. 61–63).
 
     The frame depends only on the modes and the mass, so the quench changes the emitter levels and the potential in
-    $\hat{H}_U$. This gives the photon numbers of all cavities at all times:
+    $\hat{H}_U$; `truncate` has the same meaning as in `solve_waveguide_qed_ground`. This gives the photon numbers of
+    all cavities at all times:
 
     >>> q = waveguide_quench(params, double_well(v, d_initial))  # doctest: +SKIP
     >>> n_xt = fock.evolve(q.hamiltonian, q.psi0, times, q.occupations)  # doctest: +SKIP
@@ -602,7 +631,7 @@ def waveguide_quench(
 
     def model(potential: Array) -> tuple[fock.FockOperator, Array]:
         e, levels = _emitter_levels(grid, potential, jnp.sum(frame.xi**2), frame.m_eff, n_levels)
-        return _ad_hamiltonian(e, levels, grid[0], potential, frame, photons, parity=0), levels
+        return _ad_hamiltonian(e, levels, grid[0], potential, frame, photons, 0, truncate), levels
 
     H_initial, initial_levels = model(initial_potential)
     H, levels = model(params.potential)
@@ -651,87 +680,83 @@ def two_emitter_waveguide_parameters(
     return -off_diagonal / determinant / mass, mass * determinant / diagonal
 
 
-class CircuitQEDBoundary(NamedTuple):
-    r"""Effective charging energy and localization boundary of a Josephson junction on a transmission line.
-
-    Attributes
-    ----------
-    charging_energy : Array
-        $E_C^{\mathrm{eff}}(\eta)$ of an infinite transmission line (Eq. 99).
-    charging_energy_finite : Array
-        The same for `n_modes` modes.
-    inverse_barrier : Array
-        Boundary $1 / v_c(\eta)$.
-    """
-
-    charging_energy: Array
-    charging_energy_finite: Array
-    inverse_barrier: Array
-
-
-@partial(jax.jit, static_argnames="n_modes")
-def circuit_qed_reentrant_phase(
+@jax.jit
+def circuit_qed_phase_boundary(
     eta: Array,
     *,
     e_c: float | Array = 1.0,
     W: float | Array = 30.0,
     phi0: float | Array = 1.0,
-    n_modes: int = 200,
-) -> CircuitQEDBoundary:
-    r"""Localization of a resistively shunted Josephson junction (Sec. VI, Eqs. 95–100).
+    cutoff: float | Array = 1.0,
+) -> Array:
+    r"""Inverse barrier $1/v_c$ at which a resistively shunted Josephson junction localizes (Sec. VI, Fig. 9).
 
-    The junction has the charging energy $E_C$ and couples to a transmission line of bandwidth $W$. The array `eta`
-    holds the couplings $\eta = \alpha E_C / (\pi W) > 0$. In the AD frame of an infinite line,
-    $E_C^{\mathrm{eff}} = E_C (\eta - 1)/(\eta - 1/2)$ for $\eta > 1$ and zero below. The phase plus $\hat{\Xi}$ has the
-    propagator
+    The junction has the charging energy $E_C$ and couples with the strength $\eta = \alpha E_C / (\pi W) > 0$ to an
+    infinite transmission line of bandwidth $W$ (Eq. 95). Without the line, the action of its phase is
+    $\frac{1}{2} \int \frac{\mathrm{d}\omega}{2\pi} K(\omega) |\varphi(\omega)|^2$ with
+    $K = \omega^2 / 2E_C$. The line changes it to
 
     $$
-    G_0(i\omega) = \frac{2 E_C^{\mathrm{eff}}}{\omega^2}
-      + \frac{2 E_C / \eta}{\omega \bigl(|1/\eta - 1|\,\omega + \sqrt{\omega^2 + W^2}\bigr)}.
+    \frac{1}{K(\omega)} = \frac{2 E_C^{\mathrm{eff}}}{\omega^2}
+      + \frac{2 E_C / \eta}{\omega \bigl(|1/\eta - 1|\,\omega + \sqrt{\omega^2 + W^2}\bigr)} ,
     $$
 
-    In the potential $\frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 96), a Gaussian state with the curvature $k$ of its
-    self-consistent harmonic potential has the variance $\sigma^2(k) = \int_0^\infty \frac{\mathrm{d}\omega}{\pi}
-    \frac{G_0}{1 + k G_0}$, and it localizes above the barrier $v_c$ with
-    $1/v_c = \max_{k > 0} [\varphi_0^2 - 3\sigma^2(k)]/k$. The published Fig. 9 is a functional renormalization group
-    result and agrees with this boundary only in the position of the cusp at $\eta = 1$.
+    where $E_C^{\mathrm{eff}} = E_C (\eta - 1)/(\eta - 1/2)$ for $\eta > 1$ and zero below (Eq. 99). The potential
+    $\frac{v}{8}(\varphi^2 - \varphi_0^2)^2$ (Eq. 96) follows the functional renormalization group in the local
+    potential approximation. With the constant regulator $\Lambda = \Lambda_0 e^{-l}$, $\kappa = \varphi_0^2/2$, and
+    $I_n = \Lambda \int \frac{\mathrm{d}\omega}{2\pi} [K(\omega) + 2\kappa v + \Lambda]^{-n}$, the flow is
+
+    $$
+    \frac{\mathrm{d}\kappa}{\mathrm{d}l} = -\frac{3}{2} I_2, \qquad
+    \frac{\mathrm{d}v}{\mathrm{d}l} = -9 v^2 I_3 .
+    $$
+
+    The junction is localized if $\kappa$ stays positive. `phi0` and `cutoff` are $\varphi_0$ and $\Lambda_0$ at the
+    start of the flow. For $\eta \le 1$ the published curve is that of `e_c=2.0`, which halves $K$. The result is NaN
+    where $v_c$ lies outside of $[e^{-20}, e^{10}]$.
     """
-    slope = jnp.abs(1.0 / eta - 1.0)
-    tangent = jnp.tan(np.arange(1, n_modes) * math.pi / (2 * n_modes))
-    occupied = jnp.sum(1.0 / (1.0 + (slope[:, None] * tangent) ** 2), axis=1) / n_modes
-    finite = jnp.maximum(e_c * (1.0 - occupied / eta), 0.0)
-    infinite = jnp.where(eta <= 1.0, 0.0, e_c * (eta - 1.0) / (eta - 0.5))
+    grid = quadrature.QuadratureGrid.log_gauss_legendre(160, 1e-16, 1e6)
+    w, weights = cutoff * grid.nodes, cutoff * grid.weights / math.pi
+    n_steps, dl = 300, 0.12  # at the end the scale is far below the critical barrier for any eta
 
-    # G_0 falls as 1/w^2 beyond W, so the grid has to reach far above it.
-    grid = quadrature.QuadratureGrid.log_gauss_legendre(128, 0.0, 1e7, shift=-1e-11)
-    w, weights = W * grid.nodes, W * grid.weights / math.pi
+    @jnp.vectorize
+    def log_critical_barrier(eta: Array) -> Array:
+        charging_energy = jnp.where(eta <= 1.0, 0.0, e_c * (eta - 1.0) / (eta - 0.5))
+        line = w * (jnp.abs(1.0 / eta - 1.0) * w + jnp.sqrt(w**2 + W**2))
+        K = 1.0 / (2.0 * charging_energy / w**2 + 2.0 * e_c / eta / line)
 
-    @jax.vmap
-    def inverse_barrier(eta: Array, slope: Array, charging_energy: Array) -> Array:
-        G0 = 2.0 * charging_energy / w**2 + 2.0 * e_c / eta / (w * (slope * w + jnp.sqrt(w**2 + W**2)))
+        def velocity(flow: tuple[Array, Array], l: Array) -> tuple[Array, Array]:
+            kappa, v = flow
+            scale = cutoff * jnp.exp(-l)
+            propagator = 1.0 / (K + 2.0 * jnp.maximum(kappa, 0.0) * v + scale)
+            active = scale * (kappa > 0.0)  # the flow stops when the minima have merged
+            return (
+                -1.5 * active * jnp.sum(weights * propagator**2),
+                -9.0 * active * v**2 * jnp.sum(weights * propagator**3),
+            )
 
-        def order(k: Array) -> Array:  # phi_0^2 - 3 sigma^2(k)
-            return phi0**2 - 3.0 * jnp.sum(weights * G0 / (1.0 + k * G0))
+        def localized(log_v: Array) -> Array:
+            (kappa, _), _ = dynamics.record_steps(
+                lambda flow, i: dynamics.rk4_step_t(velocity, flow, i * dl, dl),
+                (jnp.asarray(0.5 * phi0**2, float), jnp.exp(log_v)),
+                jnp.arange(n_steps)[None],
+                lambda flow: None,
+            )
+            return jnp.where(kappa > 0.0, 1.0, -1.0)
 
-        def stationarity(log_k: Array) -> Array:
-            k = jnp.exp(log_k)
-            return order(k) - 3.0 * k * jnp.sum(weights * (G0 / (1.0 + k * G0)) ** 2)
+        return solvers.bracketed(localized, -20.0, 10.0, xtol=1e-7)[0]
 
-        k = jnp.exp(solvers.bracketed(stationarity, -30.0, 16.0, xtol=1e-11)[0])
-        return jnp.maximum(order(k) / k, 0.0)
-
-    return CircuitQEDBoundary(infinite, finite, inverse_barrier(eta, slope, infinite))
+    return jnp.exp(-log_critical_barrier(jnp.asarray(eta, float)))
 
 
 __all__ = [
-    "CircuitQEDBoundary",
     "SinglePhotonScattering",
     "TwoLevelEnergies",
     "WaveguideQEDParams",
     "WaveguideQEDState",
     "WaveguideQuench",
     "cavity_array",
-    "circuit_qed_reentrant_phase",
+    "circuit_qed_phase_boundary",
     "double_well",
     "double_well_effective_barrier",
     "solve_waveguide_polaron",
