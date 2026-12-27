@@ -941,10 +941,9 @@ Physical systems:
     question: Residual excitation in a band gap
     answer: The atom keeps about 86% of its excitation with a wide gap and 31% with a narrow one.
     setup: One emitter · dimerized chain
-    source: topological_wqed/data/fig2.nc
+    source: topological_wqed/data/decay.csv
     plot:
-      columns: [t, pop]
-      rows: [1, 4]
+      columns: [tJ, pop_delta0.5, pop_delta0.05]
       stride: 5
       xlabel: Time (inverse hopping)
       ylabel: Excited-state probability
@@ -958,8 +957,8 @@ Physical systems:
       anchor: bello-2019-fig-2
     paper: '1811.04390'
     note: The emitter sits in the middle of the gap of a chain with alternating hopping J(1 ± δ) and couples to one site
-      with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 on a ring of 512 unit cells. The long-time probability
-      is (1 + g²/(4J²δ))⁻².
+      with strength 0.4 J. The curves are for δ = 0.5 and δ = 0.05 in an infinite chain. The long-time probability is
+      (1 + g²/(4J²δ))⁻².
 
   confinement:
     topic: Gauged tensor networks

@@ -1,691 +1,438 @@
-r"""Reproduction of Bello, Platero, Cirac & González-Tudela (arXiv:1811.04390, Sci. Adv. 5, eaaw0297).
+r"""Quantum emitters in a topological waveguide: Figs. 2-5 and S2-S5 of `arXiv:1811.04390`.
 
-*Unconventional quantum optics in topological waveguide QED*
+    python benchmarks/topological_wqed/reproduce_1811_04390.py --workers 8      # the runs of Figs. 3(B) and 4
+    python benchmarks/topological_wqed/reproduce_1811_04390.py --stage collect  # the data files and the figures
+    python benchmarks/topological_wqed/reproduce_1811_04390.py --stage plot     # only the figures
 
-Quantum emitters coupled to a photonic SSH waveguide, with all kernels from
-`gaussianx.models.topological_wqed` and `gaussianx.observable.resolvent`:
-
-  - Fig. 2: spontaneous emission $|C_e(t)|^2$ of one emitter in the middle of the gap.
-  - Fig. 3: bound-state wavefunctions with and without disorder (A), disorder-averaged
-    inverse localization length (B), and directional mid-gap dipolar coupling (C).
-  - Fig. 4: magnetization phase diagram (A) and correlations (B) of the chiral
-    dipolar XY chain with $N_e = 20$ spins by exact diagonalization.
-  - Fig. 5B: single-photon transmission through one and two emitters.
-  - Fig. S2: bound-state, unstable-pole, and branch-cut weights, and the decay rate.
-  - Fig. S3: sub-exponential decay at a band edge.
-  - Fig. S4: two-emitter bound-state energies and critical detunings.
-  - Fig. S5: finite open baths with and without topological edge states.
-
-Figs. 1, 5A and S1 are schematics and are not redrawn.
-
-Usage:
-  python benchmarks/topological_wqed/reproduce_1811_04390.py
-  python benchmarks/topological_wqed/reproduce_1811_04390.py --figures 2,3,S4
-  python benchmarks/topological_wqed/reproduce_1811_04390.py --plot-only
+`figures_1811.py` draws the figures from the files in `data/`, and a name after `--figures` is that of a data file.
+`digitize_1811_04390.py` reads the published values. Energies are in units of the hopping $J$ of the photons and times
+in units of $1/J$.
 """
 
-from __future__ import annotations
-
-import argparse
-import json
-import math
+from collections.abc import Sequence
+from functools import partial
+from math import sqrt
 from pathlib import Path
-import time
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+import xarray as xr
 
-import gaussianx as ng
-from gaussianx.experiment import read_arrays, write_arrays
-from gaussianx.models import topological_wqed as twq
+from figures_1811 import FIGURES
+from gaussianx import fock, plotting, solvers
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, records, run_cli, stacked
+from gaussianx.models.topological_wqed import SSHBath, dipolar_spin_chain, scattering, ssh_hamiltonian
 from gaussianx.observable import resolvent
-from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, RUST, TEAL
-
 
 HERE = Path(__file__).resolve().parent
-DATA_DIR = HERE / "data"
-ASSETS_DIR = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "bello_2019_topological_wqed"
+DATA = HERE / "data"
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "bello_2019_topological_wqed"
 
-FIG2_DELTAS = (0.7, 0.5, 0.3, 0.1, 0.05)
-FIG3_DETUNINGS = (2.2, 0.0, -2.2)
-FIG3_DISORDER_KINDS = ("off-diagonal", "diagonal")
-FIG3B_CASES = ((2.06, False), (0.0, True))  # (Delta, one-sided fit)
-FIG4_CELLS = 10
-FIG4_REF_SITE = 8  # site 9 in the 1-based labelling of the paper
-FIG4_XIS = (0.1, 1.5, 5.0)
-SERIES_COLORS = (PLUM, BLUE, TEAL, GOLD, RUST)
-
-# Dimension names of the arrays of each data/fig<name>.nc; an array left out is a scalar.
-# `delta` runs over FIG2_DELTAS, `a_detuning` over FIG3_DETUNINGS, `a_disorder` over
-# (none, *FIG3_DISORDER_KINDS), `b_case` over FIG3B_CASES, `b_stat` over (mean, standard deviation),
-# `xi_cut` over FIG4_XIS, `r` over the distance from FIG4_REF_SITE, `k` over the photon momentum,
-# `band` over (lower, upper), `bound_state` over (lower, middle, upper), `critical` over (outer, middle),
-# `emitter` over the two emitters, `one_estimate` over (Green-function pole, exact, two-level formula),
-# `two_method` over (analytic, exact) and `two_pole` over the two mid-gap poles.
-DIMS = {
-    "2": {"t": ("t",), "pop": ("delta", "t"), "t_check": ("t_check",), "contour": ("delta", "t_check")},
-    "3": {
-        "a_j": ("a_j",),
-        "a_energy": ("a_detuning", "a_disorder"),
-        "a_ca": ("a_detuning", "a_disorder", "a_j"),
-        "a_cb": ("a_detuning", "a_disorder", "a_j"),
-        **{f"b_w_{kind}": (f"b_w_{kind}",) for kind in FIG3_DISORDER_KINDS},
-        **{f"b_stats_{kind}": ("b_case", f"b_w_{kind}", "b_stat") for kind in FIG3_DISORDER_KINDS},
-        "c_delta": ("c_delta",),
-        "c_x12": ("c_x12",),
-        "c_exact": ("c_x12", "c_delta"),
-        "c_markov": ("c_x12", "c_delta"),
-    },
-    "4": {
-        "xi": ("xi",),
-        "mu": ("mu",),
-        "magnetization": ("mu", "xi"),
-        "sector_energies": ("xi", "n_up"),
-        "sector_residuals": ("xi", "n_up"),
-        "n_up": ("n_up",),
-        "cz_xi": ("xi_cut", "r"),
-        "cx_xi": ("xi_cut", "r"),
-        "residual_xi": ("xi_cut",),
-        "e_sector": ("n_up",),
-        "cz_sector": ("n_up", "r"),
-        "cx_sector": ("n_up", "r"),
-        "residual_sector": ("n_up",),
-    },
-    "5": {name: ("k",) for name in ("omega", "t1_single", "t1_trivial", "t1_topological", "t2_trivial", "t2_topological")},
-    "S2": {
-        "Delta": ("Delta",),
-        "bound": ("Delta", "bound_state"),
-        "unstable": ("Delta", "band"),
-        "cut": ("Delta", "branch_cut"),
-        "rate": ("Delta", "band"),
-        "sum_rule": ("Delta",),
-        "markov": ("Delta_markov",),
-    },
-    "S3": {
-        "t": ("t",),
-        "decay": ("t",),
-        "t_check": ("t_check",),
-        "contour": ("t_check",),
-        "edge_cut": ("t_check",),
-        "power_law": ("t",),
-    },
-    "S4": {
-        "Delta": ("Delta",),
-        **{f"{bath}_{sector}": ("Delta", "bound_state") for bath in ("topological", "trivial") for sector in ("sym", "anti")},
-        "topological_critical": ("critical",),
-        "trivial_critical": ("critical",),
-    },
-    "S5": {
-        "one_t": ("one_t",),
-        "one_topological_emitter": ("one_t",),
-        "one_topological_bath": ("one_t", "one_cell"),
-        "one_trivial_emitter": ("one_t",),
-        "one_trivial_bath": ("one_t", "one_cell"),
-        "one_frequencies": ("one_estimate",),
-        "two_t": ("two_t",),
-        "two_trivial": ("two_t", "emitter"),
-        "two_topological": ("two_t", "emitter"),
-        "two_coupling": ("two_method",),
-        "two_poles": ("two_method", "two_pole"),
-    },
+OUTER = 0.92 * sqrt(5)  # detuning whose upper bound state falls off as fast as the middle one at zero detuning
+WIDTHS = (0.7, 0.5, 0.3, 0.1, 0.05)  # values of |delta| in Fig. 2
+ONE_EMITTER = {  # values of alpha and delta of the curves for one emitter in Fig. 5(B)
+    "alpha = 0": (0.0, 0.5),
+    "alpha = 0.3, delta = 0.5": (0.3, 0.5),
+    "alpha = 0.3, delta = -0.5": (0.3, -0.5),
 }
 
 
-def _disorder_kwargs(kind: str, noise: np.ndarray) -> dict[str, np.ndarray]:
-    """Bath-Hamiltonian disorder arguments for the two channels `noise[0]`, `noise[1]` of one disorder kind."""
-    names = ("eps_1", "eps_2") if kind == "off-diagonal" else ("eps_a", "eps_b")
-    return dict(zip(names, noise, strict=True))
-
-
-def _excited(dim: int) -> jnp.ndarray:
-    return jnp.zeros((dim,), dtype=jnp.complex128).at[0].set(1.0)
-
-
 # ---------------------------------------------------------------------------
-# Compute stages (one cached .nc per figure)
+# Runs
 # ---------------------------------------------------------------------------
 
 
-def compute_fig2() -> dict[str, np.ndarray]:
-    """One emitter at Delta = 0, g = 0.4 J on a periodic ring, checked against the infinite-bath contour."""
-    n_cells, g = 512, 0.4
-    ts = np.linspace(0.0, 100.0, 1001)
-    t_check = np.array([5.0, 25.0, 100.0])
-    pop, contour = [], []
-    for delta in FIG2_DELTAS:
-        decay = resolvent.decompose(twq.SSHBath(delta=delta), 0.0, g)
-        H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, 0.0, g)], periodic=True)
-        pop.append(np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]) ** 2)
-        contour.append(np.abs(np.asarray(decay.amplitude(t_check))) ** 2)
-    return {"t": ts, "pop": np.array(pop), "t_check": t_check, "contour": np.array(contour), "g": np.array(g)}
+class Localization(Config):
+    r"""Inverse localization length of the bound state of one emitter in disordered waveguides (Fig. 3(B)).
+
+    It is the slope of a straight line through $-\ln\sqrt{|C_{j,a}|^2 + |C_{j,b}|^2}$ in the cells $j$ to the right of
+    the emitter, its own included, in which this amplitude is larger than `cutoff`.
+    """
+
+    disorder: Literal["bonds", "onsite"]
+    detuning: float
+    w: float
+    n_samples: int = 10_000
+    n_cells: int = 51
+    cutoff: float = 1e-10
+
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        bath, middle = SSHBath(delta=0.5), self.n_cells // 2
+
+        def inverse_length(key):
+            noise = self.w * jax.random.uniform(key, 2 * self.n_cells, minval=-0.5, maxval=0.5)
+            emitter = (2 * middle, self.detuning, 0.4)
+            states = jnp.linalg.eigh(ssh_hamiltonian(bath, self.n_cells, [emitter], **{self.disorder: noise}))[1]
+            bound = states[:, jnp.argmax(jnp.abs(states[0]))]
+            amplitude = jnp.linalg.norm(bound[1:].reshape(-1, 2)[middle:], axis=1)
+            used = amplitude > self.cutoff
+            distance = jnp.arange(amplitude.size, dtype=float)
+            slope, _ = jnp.polyfit(distance, jnp.log(jnp.where(used, amplitude, 1.0)), 1, w=used.astype(float))
+            return -slope, used.sum()
+
+        keys = jax.random.split(jax.random.key(0), self.n_samples)
+        lengths, cells = jax.lax.map(inverse_length, keys, batch_size=250)
+        return {"mean": float(lengths.mean()), "std": float(lengths.std()), "cells": float(cells.mean())}, {}
 
 
-def compute_fig3(*, n_instances: int = 10_000) -> dict[str, np.ndarray]:
-    """Bound-state profiles, disorder-averaged localization length, and mid-gap dipolar coupling."""
-    rng = np.random.default_rng(1811)
-    out: dict[str, np.ndarray] = {}
+class SpinChain(Config):
+    r"""Lowest state of twenty emitters for every magnetization, if photons of the gap couple them (Fig. 4).
 
-    # (A) delta = 0.2, g = 0.4 J; analytic clean profile and one disorder realization of strength w = 0.5 J
-    delta, g, n_cells, w = 0.2, 0.4, 81, 0.5
-    c0 = n_cells // 2
-    js = np.arange(-8, 9)
-    bath = twq.SSHBath(delta=delta)
-    noise = rng.uniform(-w / 2, w / 2, (2, n_cells))
-    energies = np.zeros((3, 3))
-    c_a, c_b = np.zeros((3, 3, js.size)), np.zeros((3, 3, js.size))
-    for row, Delta in enumerate(FIG3_DETUNINGS):
-        # Upper, middle and lower bound state. The photon amplitudes are C_e g G(E_BS), with |C_e|^2 the residue.
-        e_bs, weight = (float(x[2 - row]) for x in resolvent.bound_states(bath, Delta, g))
-        amplitudes = g * math.sqrt(weight) * np.asarray(jnp.stack(bath.greens(jnp.asarray(e_bs + 0j), js, 0)))
-        energies[row, 0], (c_a[row, 0], c_b[row, 0]) = e_bs, amplitudes.real
-        for col, kind in enumerate(FIG3_DISORDER_KINDS, start=1):
-            H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(c0, 0, Delta, g)], **_disorder_kwargs(kind, noise))
-            evals, evecs = np.linalg.eigh(np.asarray(H))
-            idx = np.argmax(np.abs(evecs[0]))
-            vec = evecs[:, idx] * np.sign(evecs[0, idx])
-            energies[row, col], c_a[row, col], c_b[row, col] = evals[idx], vec[1::2][c0 + js], vec[2::2][c0 + js]
-    out |= {"a_j": js, "a_energy": energies, "a_ca": c_a, "a_cb": c_b}
+    The coupling falls off over the length $\xi$, and that of neighbours is the unit of energy. Correlations are those
+    of the spin `site`, counted from zero, with itself and with the spins to its right: $C_z = \langle\sigma_z\sigma_z'
+    \rangle - \langle\sigma_z\rangle\langle\sigma_z'\rangle$ and $C_x = 2\langle\sigma_-\sigma_+'\rangle$.
+    """
 
-    # (B) delta = 0.5, g = 0.4 J; mean and standard deviation of 1 / lambda_BS over disorder
-    delta, n_cells, chunk = 0.5, 41, 2000
-    c0 = n_cells // 2
-    strengths = {"off-diagonal": np.linspace(0.0, 1.0, 10), "diagonal": np.linspace(0.0, 4.0, 10)}
-    for kind, ws in strengths.items():
-        stats = np.zeros((len(FIG3B_CASES), ws.size, 2))
-        for i_case, (Delta, one_sided) in enumerate(FIG3B_CASES):
-            for i_w, w in enumerate(ws):
-                inv_len = []
-                for start in range(0, n_instances, chunk):
-                    noise = w * rng.uniform(-0.5, 0.5, (2, min(chunk, n_instances - start), n_cells))
-                    H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(c0, 0, Delta, g)], **_disorder_kwargs(kind, noise))
-                    inv_len.append(twq.disorder_bound_state_inv_length(H, c0, one_sided=one_sided)[1])
-                inv_len = np.concatenate(inv_len)
-                stats[i_case, i_w] = inv_len.mean(), inv_len.std()
-        out |= {f"b_w_{kind}": ws, f"b_stats_{kind}": stats}
-    out["b_instances"] = np.array(n_instances)
+    xi: float
+    n_cells: int = 10
+    site: int = 8
 
-    # (C) Delta = 0, g = 0.4 J; Markov closed form and half the +/- bound-state splitting
-    deltas = np.linspace(-0.995, 0.995, 200)
-    x12 = np.arange(4)
-    exact = jax.jit(jax.vmap(jax.vmap(lambda x, d: twq.exact_dipolar_coupling_midgap(x, delta=d, g=g), (None, 0)), (0, None)))
-    markov = jax.vmap(lambda x: twq.markov_dipolar_midgap(x, delta=jnp.asarray(deltas), g=g))(jnp.asarray(x12))
-    out |= {
-        "c_delta": deltas,
-        "c_x12": x12,
-        "c_exact": np.asarray(exact(jnp.asarray(x12), jnp.asarray(deltas))) / g**2,
-        "c_markov": np.abs(np.asarray(markov)) / g**2,
-    }
-    return out
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        n, site, delta = self.n_cells, self.site, np.tanh(0.5 / self.xi)
+        H = dipolar_spin_chain(SSHBath(delta=delta), n, sqrt(1 + delta))
+        found = []
+        for n_up in range(n, 2 * n + 1):
+            space = fock.SpinFock(2 * n, n_up)
+            energy, state = fock.ground_state(fock.compile_operator(H, space), tol=1e-10)
+            weight, spins = np.asarray(state) ** 2, 1 - 2 * space.digits
+            mean = weight @ spins
+            along_z = (weight * spins[:, site]) @ spins[:, site:] - mean[site] * mean[site:]
+            full = np.zeros(4**n)
+            full[space.states] = state
+            full = full.reshape(2 * n * (2,))
+            # Turning two opposite spins exchanges them, and turning two equal ones leaves the sector.
+            exchange = [np.vdot(full, np.flip(full, (site, other))) for other in range(site + 1, 2 * n)]
+            found.append((energy, along_z, [1 - mean[site], *exchange]))
+        return {}, dict(zip(("energy", "C_z", "C_x"), map(np.stack, zip(*found, strict=True)), strict=True))
 
 
-def compute_fig4() -> dict[str, np.ndarray]:
-    """Exact diagonalization of the chiral XY chain (delta > 0 ordering) with N_e = 2 * FIG4_CELLS spins."""
-    lanczos = {"max_steps": 5000, "tol": 1e-9}
-    xi_grid = np.linspace(0.1, 3.0, 59)
-    mu_grid = np.linspace(0.0, 3.0, 301)
-    diagram = twq.spin_chain_phase_diagram(FIG4_CELLS, xi_grid, mu_grid, **lanczos)
-
-    def correlations(n_up: int, xi: float) -> tuple[float, np.ndarray, np.ndarray, float]:
-        e0, psi, residual = twq.solve_spin_chain_u1_sector(FIG4_CELLS, n_up, xi, return_residual=True, **lanczos)
-        _, cz, cx = twq.spin_chain_correlations_u1(psi, FIG4_CELLS, n_up, ref_site=FIG4_REF_SITE)
-        return e0, cz, cx, residual
-
-    at_mu0 = [correlations(FIG4_CELLS, xi) for xi in FIG4_XIS]
-    n_ups = np.arange(FIG4_CELLS, 2 * FIG4_CELLS + 1)
-    sectors = [correlations(int(k), FIG4_XIS[-1]) for k in n_ups]
-    return {
-        "xi": xi_grid,
-        "mu": mu_grid,
-        "magnetization": diagram.magnetization,
-        "sector_energies": diagram.sector_energies,
-        "sector_residuals": diagram.sector_residuals,
-        "n_up": n_ups,
-        "cz_xi": np.array([c[1] for c in at_mu0]),
-        "cx_xi": np.array([c[2] for c in at_mu0]),
-        "residual_xi": np.array([c[3] for c in at_mu0]),
-        "e_sector": np.array([c[0] for c in sectors]),
-        "cz_sector": np.array([c[1] for c in sectors]),
-        "cx_sector": np.array([c[2] for c in sectors]),
-        "residual_sector": np.array([c[3] for c in sectors]),
-    }
-
-
-def compute_fig5() -> dict[str, np.ndarray]:
-    """Transmission through one emitter (g = 0.4 J, Delta = 1.5 J) and two emitters (g = 0.1 J, x12 = 2)."""
-    ks = np.linspace(1e-4, math.pi - 1e-4, 6001)
-    omega = np.asarray(twq.ssh_dispersion(ks, delta=0.5))
-    one = {
-        f"t1_{name}": np.abs(np.asarray(twq.scattering_1qe(ks, 1.5, delta=delta, g=0.4, alpha=alpha)[0])) ** 2
-        for name, delta, alpha in (("single", 0.5, 0.0), ("trivial", 0.5, 0.3), ("topological", -0.5, 0.3))
-    }
-    subradiant = twq.find_subradiant_detunings(2, delta=0.5)
-    Delta = float(subradiant[np.argmin(np.abs(subradiant - 1.65))])
-    gamma_e = -2 * 0.1**2 * float(resolvent.retarded(twq.SSHBath(delta=0.5), Delta).imag)
-    two = {
-        f"t2_{name}": np.abs(np.asarray(twq.scattering_2qe(ks, Delta, delta=delta, g=0.1, x12=2)[0])) ** 2
-        for name, delta in (("trivial", 0.5), ("topological", -0.5))
-    }
-    eit = twq.two_qe_eit_frequency(Delta, 2, delta=-0.5, g=0.1)
-    return {"omega": omega, **one, **two, "Delta2": np.array(Delta), "gamma_e": np.array(gamma_e), "eit": np.array(eit)}
-
-
-def compute_figS2() -> dict[str, np.ndarray]:
-    """Weights of the contour decomposition at t = 0 for delta = 0.5, g = 0.4 J."""
-    detunings, g = np.linspace(-3.475, 3.475, 140), 0.4
-    bath = twq.SSHBath(delta=0.5)
-    dec = jax.vmap(resolvent.decompose, (None, 0, None))(bath, jnp.asarray(detunings), g)
-    poles, residues = np.asarray(dec.poles), np.asarray(dec.residues)
-    cuts = np.asarray(jax.vmap(lambda d: d.cuts(0.0))(dec))
-    # Poles alternate between the three gaps (bound states) and the two bands (unstable poles, NaN where absent).
-    bands = poles[:, 1::2]
-    grid = np.linspace(-3.5, 3.5, 2801)
-    return {
-        "Delta": detunings,
-        "bound": np.abs(residues[:, ::2]),
-        "unstable": np.where(np.isnan(bands), np.nan, np.abs(residues[:, 1::2])),
-        "cut": np.abs(cuts),
-        "rate": -2.0 * bands.imag,
-        "sum_rule": np.abs(residues.sum(axis=1) + cuts.sum(axis=1) - 1.0),
-        "markov": -2.0 * g**2 * np.asarray(resolvent.retarded(bath, grid)).imag,
-    }
-
-
-def compute_figS3() -> dict[str, np.ndarray]:
-    """Decaying part D(t) for Delta = -2 J (lower band edge), |delta| = 0.5, g = 0.2 J."""
-    Delta, delta, g, n_cells = -2.0, 0.5, 0.2, 1200
-    t_check = np.array([10.0, 30.0, 100.0, 300.0, 1000.0])
-    ts = np.union1d(np.logspace(1.0, 3.0, 1200), t_check)
-    H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(n_cells // 2, 0, Delta, g)], periodic=True)
-    c_e = np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))[:, 0]
-    dec = resolvent.decompose(twq.SSHBath(delta=delta), Delta, g)
-    energies, residues = (np.asarray(x)[::2] for x in (dec.poles, dec.residues))  # of the three gaps
-
-    def bound_part(t):
-        return np.exp(-1j * t[:, None] * energies) @ residues
-
-    return {
-        "t": ts,
-        "decay": np.abs(c_e - bound_part(ts)) ** 2,
-        "t_check": t_check,
-        "contour": np.abs(np.asarray(dec.amplitude(t_check)) - bound_part(t_check)) ** 2,
-        "edge_cut": np.abs(np.asarray(dec.cuts(t_check))[:, 0]) ** 2,
-        "power_law": np.asarray(twq.asymptotic_band_edge_decay(ts, x0=Delta, delta=delta, g=g)),
-    }
-
-
-def compute_figS4() -> dict[str, np.ndarray]:
-    """Two-emitter bound states for g = 0.8 J, x12 = 0 in the topological and trivial baths."""
-    detunings = np.linspace(-4.0, 4.0, 641)
-    out: dict[str, np.ndarray] = {"Delta": detunings}
-    for name, delta in (("topological", -0.5), ("trivial", 0.5)):
-        for parity, label in ((1, "sym"), (-1, "anti")):
-            bath = twq.SSHBath(delta=delta, parity=parity)
-            energies, _ = jax.vmap(resolvent.bound_states, (None, 0, None))(bath, jnp.asarray(detunings), 0.8)
-            out[f"{name}_{label}"] = np.asarray(energies)
-        out[f"{name}_critical"] = np.array(twq.two_qe_critical_detunings(0, delta=delta, g=0.8))
-    return out
-
-
-def compute_figS5() -> dict[str, np.ndarray]:
-    """Open baths: one emitter in N = 40 cells (g = 0.2 J) and two emitters in N = 10 cells (g = 0.1 J)."""
-    out: dict[str, np.ndarray] = {}
-    n_cells, g, cell, sub = 40, 0.2, 19, 1
-    ts = np.linspace(0.0, 2e7, 2001)
-    for name, delta in (("topological", -0.3), ("trivial", 0.3)):
-        H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(cell, sub, 0.0, g)])
-        prob = np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 1), ts, dense_threshold=H.shape[0]))) ** 2
-        out |= {f"one_{name}_emitter": prob[:, 0], f"one_{name}_bath": prob[:, 1::2] + prob[:, 2::2]}
-        if delta < 0:
-            eps, g_tilde, omega_green = twq.extended_edge_green_poles_1qe(n_cells, 1.0, delta, g, cell, sub)
-            omega_exact = np.sort(np.abs(np.linalg.eigvalsh(np.asarray(H))))[1]
-            out["one_frequencies"] = np.array([omega_green, omega_exact, math.hypot(eps, math.sqrt(2.0) * g_tilde)])
-    out["one_t"] = ts
-
-    n_cells, g, x1, x2 = 10, 0.1, 3, 6
-    ts = np.linspace(0.0, 5000.0, 5001)
-    for name, delta in (("trivial", 0.3), ("topological", -0.3)):
-        H = twq.build_ssh_single_excitation_hamiltonian(n_cells, 1.0, delta, [(x1, 0, 0.0, g), (x2, 1, 0.0, g)])
-        prob = np.abs(np.asarray(ng.fock.evolve(H, _excited(2 * n_cells + 2), ts, dense_threshold=H.shape[0]))) ** 2
-        out[f"two_{name}"] = prob[:, :2]
-        midgap = np.linalg.eigvalsh(np.asarray(H))
-        midgap = np.sort(np.abs(midgap[np.abs(midgap) < 0.3]))
-        if delta > 0:
-            out["two_coupling"] = np.array([abs(float(twq.markov_dipolar_midgap(x2 - x1, delta=delta, g=g))), midgap[-1]])
-        else:
-            _, _, z_minus, z_plus = twq.extended_edge_green_poles_2qe(n_cells, 1.0, delta, g, x1, x2)
-            out["two_poles"] = np.array([[abs(z_minus), abs(z_plus)], [midgap[0], midgap[-1]]])
-    out["two_t"] = ts
-    return out
+XIS = [round(0.05 * i, 2) for i in range(2, 61)]
+LOCALIZATION = [
+    Localization(disorder=disorder, detuning=detuning, w=round(largest * i / 9, 6), n_samples=10_000 if i else 1)
+    for disorder, largest in (("bonds", 1.0), ("onsite", 4.0))
+    for detuning in (OUTER, 0.0)
+    for i in range(10)
+]
 
 
 # ---------------------------------------------------------------------------
-# Plots (each returns the numbers quoted in the README)
+# Main text
 # ---------------------------------------------------------------------------
 
 
-def plot_fig2(d, plt):
-    fig, ax = plt.subplots(figsize=(4.2, 3.3))
-    g = float(d["g"])
-    for delta, pop, color in zip(FIG2_DELTAS, d["pop"], SERIES_COLORS, strict=True):
-        ax.plot(d["t"], pop, color=color, label=rf"$|\delta| = {delta}$")
-        ax.axhline((1.0 + g**2 / (4.0 * delta)) ** -2, color=color, ls=":", lw=0.9)
-    ax.set(xlabel=r"time $[J^{-1}]$", ylabel=r"$|C_e(t)|^2$", xlim=(0, 100), ylim=(0, 1.1))
-    ax.legend(ncols=3, loc="lower center", columnspacing=1.0)
-    k_check = np.searchsorted(d["t"], d["t_check"])
-    return fig, {
-        "max_abs_diff_ring_vs_contour": float(np.max(np.abs(d["pop"][:, k_check] - d["contour"]))),
-        "late_time_mean_t_60_100": dict(zip(map(str, FIG2_DELTAS), d["pop"][:, d["t"] >= 60].mean(axis=1).tolist())),
-        "bound_state_limit": {str(x): (1.0 + g**2 / (4.0 * x)) ** -2 for x in FIG2_DELTAS},
-    }
+def excitation(delta: float, t: np.ndarray) -> jax.Array:
+    """Probability that an emitter in the middle of the gap is excited, for g = 0.4."""
+    return jnp.abs(resolvent.decompose(SSHBath(delta=delta), 0.0, 0.4).amplitude(t)) ** 2
 
 
-def plot_fig3(d, plt):
-    fig = plt.figure(figsize=(10.5, 5.4))
-    left, right = fig.subfigures(1, 2, width_ratios=(1.25, 1.0))
-    axes = left.subplots(3, 3, sharex=True, sharey="row")
-    for row in range(3):
-        for col, title in enumerate(("no disorder", *FIG3_DISORDER_KINDS)):
-            ax = axes[row, col]
-            ax.bar(d["a_j"], d["a_ca"][row, col], width=0.4, color=BLUE, label=r"$C_{j,a}$")
-            ax.bar(d["a_j"] + 0.45, d["a_cb"][row, col], width=0.4, color=RUST, label=r"$C_{j,b}$")
-            ax.axhline(0.0, color=GRAY, lw=0.4)
-            ax.text(0.04, 0.06, rf"$E_{{\mathrm{{BS}}}} = {round(float(d['a_energy'][row, col]), 2) + 0.0:.2f}J$", transform=ax.transAxes, fontsize=8)
-            if row == 0:
-                ax.set_title(title)
-    axes[0, 0].legend(loc="upper left", handlelength=0.8)
-    axes[1, 0].set_ylabel(r"$C_{j,a}$, $C_{j,b}$")
-    axes[2, 1].set_xlabel(r"$j$")
-    left.suptitle(r"A   $\delta = 0.2$, $g = 0.4J$, $w = 0.5J$", x=0.02, ha="left")
+def decay() -> pd.DataFrame:
+    """One emitter in the middle of gaps of different width (Fig. 2)."""
+    t = np.linspace(0, 100, 1001)
+    table = {f"pop_delta{delta:g}": excitation(delta, t) for delta in WIDTHS}
+    return pd.DataFrame({"tJ": t} | table).round(9)
 
-    top, bottom = right.subfigures(2, 1, height_ratios=(1.0, 1.25))
-    ax_b = top.subplots(1, 2, sharey=True)
-    for ax, kind in zip(ax_b, FIG3_DISORDER_KINDS, strict=True):
-        ws, stats = d[f"b_w_{kind}"], d[f"b_stats_{kind}"]
-        shift = 0.012 * ws[-1]
-        for (Delta, _), s, color, marker, dx in zip(FIG3B_CASES, stats, (PLUM, BLUE), ("^", "o"), (0.0, shift), strict=True):
-            ax.errorbar(ws + dx, s[:, 0], yerr=s[:, 1], color=color, marker=marker, lw=1.0, label=rf"$\Delta = {Delta}J$")
-        ax.set(title=kind, xlabel=r"$w/J$")
-    ax_b[0].set_ylabel(r"$1/\lambda_{\mathrm{BS}}$", labelpad=8)
-    ax_b[0].legend(loc="upper left")
-    top.suptitle(rf"B   $\delta = 0.5$, {int(d['b_instances'])} realizations", x=0.02, ha="left")
 
-    ax = bottom.subplots()
-    for x, exact, markov, color in zip(d["c_x12"], d["c_exact"], d["c_markov"], SERIES_COLORS, strict=False):
-        ax.plot(d["c_delta"], markov, color=color, label=rf"$x_{{12}} = {x}$")
-        ax.plot(d["c_delta"], exact, "o", color=color, mfc="none", ms=3.0)
-    ax.set(xlabel=r"$\delta$", ylabel=r"$|J^{AB}_{12}|\,J/g^2$", xlim=(-1.05, 1.05))
-    ax.legend(loc="center left", title="Markov (lines), exact (circles)")
-    bottom.suptitle(r"C   $\Delta = 0$, $g = 0.4J$", x=0.02, ha="left")
+def bound_states() -> pd.DataFrame:
+    """Light around an emitter long after its excitation, without disorder and for one example of it (Fig. 3(A))."""
+    bath, g, n, j, rows = SSHBath(delta=0.2), 0.4, 81, np.arange(-8, 9), []
+    noise = np.random.default_rng(1811).uniform(-0.25, 0.25, (2, n)).T.ravel()
+    for gap, detuning in enumerate((-2.2, 0.0, 2.2)):
+        # The light is the photon in the bound state times the overlap of this state with the excited emitter.
+        energies, residues = resolvent.bound_states(bath, detuning, g)
+        photon = residues[gap] * g * np.stack(bath.greens(energies[gap] + 0j, j, 2 * gap)).real
+        rows.append((detuning, "none", energies[gap], photon))
+        for disorder in ("bonds", "onsite"):
+            H = ssh_hamiltonian(bath, n, [(n - 1, detuning, g)], **{disorder: noise})
+            energies, states = np.linalg.eigh(H)
+            bound = np.argmax(np.abs(states[0]))
+            photon = states[0, bound] * states[1:, bound].reshape(n, 2)[n // 2 + j].T
+            rows.append((detuning, disorder, energies[bound], photon))
+    tables = [
+        pd.DataFrame({"detuning": detuning, "disorder": disorder, "energy": energy, "j": j, "C_a": a, "C_b": b})
+        for detuning, disorder, energy, (a, b) in rows
+    ]
+    return pd.concat(tables).round(12)
 
-    exists = np.isfinite(d["c_exact"])
-    positive = d["c_delta"] > 0
-    i_half = np.argmin(np.abs(d["c_delta"] - 0.5))
-    summary = {
-        "a_bound_state_energies": d["a_energy"].round(4).tolist(),
-        "a_max_abs_ca_middle_state": np.abs(d["a_ca"][1]).max(axis=-1).tolist(),
-        "b_inverse_length_mean_std": {
-            f"{kind}, Delta={Delta}": d[f"b_stats_{kind}"][i][[0, -1]].round(3).tolist()
-            for kind in FIG3_DISORDER_KINDS
-            for i, (Delta, _) in enumerate(FIG3B_CASES)
+
+def localization(runs: Sequence[Run]) -> pd.DataFrame:
+    """Mean and standard deviation of the inverse length, and mean number of cells in the fit (Fig. 3(B))."""
+    return pd.DataFrame(records(runs))[["disorder", "detuning", "w", "mean", "std", "cells"]].round(6)
+
+
+def exact_coupling(x: int, delta: np.ndarray) -> jax.Array:
+    r"""Coupling $|J_{12}|J/g^2$ of two emitters in the middle of the gap, for $g = 0.4J$.
+
+    It is half the difference of the energies of their symmetric and antisymmetric bound state.
+    """
+
+    def energy(delta, parity):
+        return resolvent.bound_states(SSHBath(1.0, delta, x, parity), 0.0, 0.4)[0][1]
+
+    even, odd = (jax.vmap(energy, (0, None))(delta, parity) for parity in (1, -1))
+    return jnp.abs(even - odd) / (2 * 0.4**2)
+
+
+def critical_detunings(delta, x: int, g: float):
+    """Detunings at which the symmetric state of two emitters enters the middle gap and the upper one (S19 and S18)."""
+    width = 2 * (1 - delta**2)
+    middle = (-1) ** x * (2 * delta + g**2 * ((2 * x + 1) * delta - 1) / width)
+    return middle, 2 - g**2 * (2 * x + 1 - delta) / width
+
+
+def dipolar_coupling() -> pd.DataFrame:
+    """Exact coupling of two emitters (Fig. 3(C)). For delta > 0 it starts where the two states leave the bands."""
+    tables = []
+    for x in range(4):
+        first, _, _ = solvers.bracketed(lambda delta: critical_detunings(delta, x, 0.4)[0], 0.0, 0.1)
+        delta = np.r_[np.linspace(-0.99, -0.01, 50), np.linspace(first + 1e-6, 0.99, 49)]
+        tables.append(pd.DataFrame({"x12": x, "delta": delta, "coupling": exact_coupling(x, delta)}))
+    return pd.concat(tables).round(9)
+
+
+def spin_sectors(runs: Sequence[Run]) -> pd.DataFrame:
+    """Lowest energy of the twenty emitters for every length and number of excited emitters (Fig. 4(A))."""
+    energies = stacked(runs, "energy")["energy"]
+    xi, n_up = np.meshgrid(XIS, np.arange(10, 21), indexing="ij")
+    return pd.DataFrame({"xi": xi.ravel(), "n_up": n_up.ravel(), "energy": energies.ravel()}).round(9)
+
+
+def spin_correlations(runs: Sequence[Run]) -> pd.DataFrame:
+    """Correlations of the ninth emitter with itself and with those to its right (Fig. 4(B))."""
+    tables = []
+    for run in runs:
+        found = run.results()
+        n_up, r = np.meshgrid(np.arange(10, 21), np.arange(12), indexing="ij")
+        columns = {"n_up": n_up, "r": r, "C_z": found["C_z"], "C_x": found["C_x"]}
+        tables.append(pd.DataFrame({"xi": found["xi"]} | {name: x.ravel() for name, x in columns.items()}))
+    return pd.concat(tables).round(9)
+
+
+def transmitted(delta: float, energy: np.ndarray, detuning: float, coupling, x: int = 0) -> jax.Array:
+    """Probability that a photon with this energy in the upper band passes the emitters, for |delta| = 0.5."""
+    k = jnp.arccos((energy**2 - 2.5) / 1.5)
+    return jnp.abs(scattering(SSHBath(delta=delta, separation=x), k, detuning, coupling)[0]) ** 2
+
+
+def one_emitter(alpha: float, delta: float, energy: np.ndarray) -> jax.Array:
+    """Transmission at an emitter that is coupled to both cavities of a cell."""
+    return transmitted(delta, energy, 1.5, [[0.4 * alpha, 0.4 * (1 - alpha)]])
+
+
+def two_emitters(delta: float, energy: np.ndarray, detuning: float) -> jax.Array:
+    """Transmission at two emitters on different sublattices, two cells apart."""
+    return transmitted(delta, energy, detuning, 0.1 * jnp.eye(2), 2)
+
+
+def transmission() -> xr.Dataset:
+    """Transmission of a photon at one and at two emitters (Fig. 5(B)).
+
+    The detuning of the two emitters is the energy at which one of their two states does not decay for delta > 0.
+    """
+    bath = SSHBath(delta=0.5)
+    energy = jnp.abs(bath.bloch(np.linspace(0, np.pi, 1001)[1:-1]))
+    one = [one_emitter(*settings, energy) for settings in ONE_EMITTER.values()]
+
+    k, _, _ = solvers.bracketed(lambda k: jnp.sin(2 * k - jnp.angle(bath.bloch(k))), 1.2, 1.6)
+    detuning = jnp.abs(bath.bloch(k))
+    rate = -2 * 0.1**2 * resolvent.retarded(bath, detuning).imag
+    x = np.linspace(-2, 2, 801)
+    two = [two_emitters(delta, detuning + rate * x, detuning) for delta in (0.5, -0.5)]
+    # Shift and decay of the two states of the pair. Between their energies the two scattered waves cancel each other.
+    even, odd = (0.1**2 * resolvent.retarded(SSHBath(1.0, -0.5, 2, parity), detuning) for parity in (1, -1))
+    transparency = (even.real * odd.imag - odd.real * even.imag) / (odd.imag - even.imag) / rate
+    return xr.Dataset(
+        {
+            "one": (("curve", "energy"), jnp.stack(one)),
+            "two": (("delta", "x"), jnp.stack(two)),
+            "detuning": detuning,
+            "decay_rate": rate,
+            "transparency": transparency,
         },
-        "c_max_exact_for_negative_delta": float(np.nanmax(d["c_exact"][:, ~positive])),
-        "c_smallest_delta_with_bound_state": [float(d["c_delta"][positive & e].min()) for e in exists],
-        "c_exact_over_markov_at_delta_0p5": (d["c_exact"][:, i_half] / d["c_markov"][:, i_half]).tolist(),
-        "c_exact_maximum_and_delta": [[float(np.nanmax(e)), float(d["c_delta"][np.nanargmax(e)])] for e in d["c_exact"]],
-    }
-    return fig, summary
+        {
+            "curve": list(ONE_EMITTER),
+            "energy": energy,
+            "delta": [0.5, -0.5],
+            "x": x,
+        },
+        {"x": "energy of the photon minus the detuning of the two emitters, in units of decay_rate"},
+    )
 
 
-def plot_fig4(d, plt):
-    fig = plt.figure(figsize=(10.5, 3.9))
-    left, right = fig.subfigures(1, 2, width_ratios=(1.0, 1.25))
-    ax = left.subplots()
-    mesh = ax.pcolormesh(d["xi"], d["mu"], d["magnetization"], cmap="CMRmap", vmin=0.0, vmax=1.0, shading="nearest", rasterized=True)
-    left.colorbar(mesh, ax=ax, label=r"$\langle \sum_n (\sigma_z^{n,A} + \sigma_z^{n,B}) \rangle / N_e$")
-    ax.text(0.15, 0.45, "VBS", color="white")
-    ax.text(2.3, 1.2, "DN", color="white")
-    ax.set(xlabel=r"$\xi$", ylabel=r"$\mu / |J^{AB}_{nn}|$", title=rf"A   $N_e = {2 * FIG4_CELLS}$, $\delta > 0$")
+def agreement() -> pd.DataFrame:
+    """Differences from the published curves, bars and markers of `published.csv`."""
+    light, lengths = read_data(DATA / "bound_states.csv"), read_data(DATA / "localization.csv")
+    pair = read_data(DATA / "transmission.nc")
+    detuning, rate = float(pair["detuning"]), float(pair["decay_rate"])
 
-    axes = right.subplots(2, 2, sharex=True, sharey="row")
-    r = np.arange(d["cz_xi"].shape[1])
-    for xi, cz, cx, color, marker in zip(FIG4_XIS, d["cz_xi"], d["cx_xi"], (PLUM, BLUE, TEAL), ("o", "s", "D"), strict=True):
-        axes[0, 0].plot(r, cz, color=color, marker=marker, label=rf"$\xi = {xi}$")
-        axes[1, 0].plot(r, cx, color=color, marker=marker)
-    axes[1, 0].axhline(0.5, color=GOLD, ls="--", lw=0.9)
-    cmap = plt.get_cmap("inferno")
-    n_sec = len(d["n_up"])
-    for i in range(n_sec):
-        color = cmap(0.92 * i / (n_sec - 1))
-        axes[0, 1].plot(r, d["cz_sector"][i], color=color, marker="o", ms=2.5)
-        axes[1, 1].plot(r, d["cx_sector"][i], color=color, marker="o", ms=2.5)
-    sm = plt.cm.ScalarMappable(cmap=cmap.resampled(n_sec), norm=plt.Normalize(-0.05, 1.05))
-    right.colorbar(sm, ax=axes[:, 1], label="magnetization per spin", ticks=(0, 0.5, 1))
-    axes[0, 0].legend(loc="center right", bbox_to_anchor=(1.0, 0.3))
-    axes[0, 0].set(ylabel=r"$C_z(r)$", title=r"B   $\mu = 0$")
-    axes[0, 1].set_title(rf"$\xi = {FIG4_XIS[-1]}$, all magnetization plateaus")
-    axes[1, 0].set(ylabel=r"$C_x(r)$", xlabel=r"$r$", xticks=range(0, 12, 2))
-    axes[1, 1].set_xlabel(r"$r$")
+    def bar(column, detuning, x):
+        state = light[(light["disorder"] == "none") & (light["detuning"] == detuning)]
+        return np.interp(x, state["j"] + (0.5 if column == "C_b" else 0.0), state[column])
 
-    xi, mu, mag = d["xi"], d["mu"], d["magnetization"]
-    saturation = np.array([mu[np.argmax(col >= 1.0)] for col in mag.T])
-    vbs_edge = np.array([mu[np.argmax(col > 0.0)] for col in mag.T])
+    def length(column, disorder, outer, x):
+        case = lengths[(lengths["disorder"] == disorder) & ((lengths["detuning"] > 0) == outer)]
+        return np.interp(x, case["w"], case[column])
 
-    def quoted(boundary):
-        return {f"xi={x:.1f}": float(b) for x, b in zip(xi, boundary, strict=True) if round(x, 2) in (0.1, 1.0, 2.0, 3.0)}
+    curves = {("2", f"delta = {delta}"): partial(excitation, delta) for delta in WIDTHS}
+    for value in (2.2, 0.0, -2.2):
+        curves |= {("3A", f"{column}, Delta = {value}"): partial(bar, column, value) for column in ("C_a", "C_b")}
+    for column in ("mean", "std"):
+        for disorder in ("bonds", "onsite"):
+            for outer, state in ((True, "outer"), (False, "middle")):
+                curves[f"3B, {column}", f"{disorder}, {state}"] = partial(length, column, disorder, outer)
+    curves |= {("3C", f"x12 = {x}"): partial(exact_coupling, x) for x in range(4)}
+    for name, settings in ONE_EMITTER.items():
+        curves["5B, one emitter", name] = lambda x, s=settings: one_emitter(*s, np.clip(1.5 + x, 1 + 1e-9, 2 - 1e-9))
+    for delta in (0.5, -0.5):
+        curves["5B, two emitters", f"delta = {delta}"] = (
+            lambda x, d=delta: two_emitters(d, detuning + rate * x, detuning)
+        )
 
-    summary = {
-        "max_eigen_residual": float(max(d["sector_residuals"].max(), d["residual_xi"].max(), d["residual_sector"].max())),
-        "saturation_mu": quoted(saturation),
-        "vbs_upper_mu": quoted(vbs_edge),
-        "cz_r1": dict(zip(map(str, FIG4_XIS), d["cz_xi"][:, 1].round(4).tolist())),
-        "cx_r1_to_r4": {str(x): c[1:5].round(4).tolist() for x, c in zip(FIG4_XIS, d["cx_xi"], strict=True)},
-        "xi5_plateau_mu_steps": np.diff(d["e_sector"]).round(4).tolist(),
-    }
-    return fig, summary
+    rows = []
+    for (figure, curve), points in read_data(DATA / "published.csv").groupby(["figure", "curve"]):
+        difference = np.abs(curves[figure, curve](points["x"].to_numpy()) - points["y"].to_numpy())
+        rms = jnp.sqrt(jnp.mean(difference**2))
+        rows.append((figure, curve, len(points), float(difference.max()), float(rms)))
+    return pd.DataFrame(rows, columns=["figure", "curve", "points", "largest", "rms"]).round(5)
 
 
-def plot_fig5(d, plt):
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 3.1), sharey=True)
-    x1 = d["omega"] - 1.5
-    ax1.plot(x1, d["t1_single"], color=RUST, ls="--", label=r"$\alpha = 0$")
-    ax1.plot(x1, d["t1_trivial"], color=PLUM, label=r"$\alpha = 0.3$, $\delta > 0$")
-    ax1.plot(x1, d["t1_topological"], color=BLUE, label=r"$\alpha = 0.3$, $\delta < 0$")
-    ax1.set(xlabel=r"$(\omega_k - \Delta)/J$", ylabel=r"$|t|^2$", xlim=(-0.52, 0.52), ylim=(0, 1.0), title=r"one emitter, $g = 0.4J$")
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=3, fontsize=7, columnspacing=1.0)
-    x2 = (d["omega"] - d["Delta2"]) / d["gamma_e"]
-    ax2.plot(x2, d["t2_trivial"], color=PLUM, label=r"$\delta > 0$")
-    ax2.plot(x2, d["t2_topological"], color=BLUE, label=r"$\delta < 0$")
-    eit = float((d["eit"] - d["Delta2"]) / d["gamma_e"])
-    ax2.axvline(eit, color=INK, ls="--", lw=0.9)
-    ax2.set(xlabel=r"$(\omega_k - \Delta)/\Gamma_e$", xlim=(-2, 2), title=r"two emitters, $g = 0.1J$, $x_{12} = 2$")
-    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=2, fontsize=7)
-
-    def dip(key):
-        inside = np.abs(x1) < 0.4
-        return float(x1[inside][np.argmin(d[key][inside])])
-
-    window = np.abs(x2) < 2.0
-    half = x2[window][d["t2_trivial"][window] < 0.5]
-    return fig, {
-        "one_emitter_dip_shift": {k: dip(f"t1_{k}") for k in ("single", "trivial", "topological")},
-        "lamb_shift_g2_alpha_1_minus_alpha_over_J_1_plus_delta": {"trivial": 0.16 * 0.21 / 1.5, "topological": 0.16 * 0.21 / 0.5},
-        "two_emitter_Delta": float(d["Delta2"]),
-        "two_emitter_Gamma_e": float(d["gamma_e"]),
-        "trivial_dip_full_width_at_half_maximum_over_Gamma_e": float(half.max() - half.min()),
-        "eit_position_over_Gamma_e": eit,
-        "topological_max_transmission_near_eit": float(d["t2_topological"][window & (np.abs(x2 - eit) < 0.3)].max()),
-    }
+# ---------------------------------------------------------------------------
+# Supplementary material
+# ---------------------------------------------------------------------------
 
 
-def plot_figS2(d, plt):
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.4, 4.6), sharex=True)
-    for k, color in enumerate((BLUE, RUST, GOLD)):
-        ax1.plot(d["Delta"], d["bound"][:, k], "o", mfc="none", ms=3, color=color, label="bound state" if k == 0 else None)
-    for k, color in enumerate((PLUM, TEAL)):
-        ax1.plot(d["Delta"], d["unstable"][:, k], "s", mfc="none", ms=3, color=color, label="unstable pole" if k == 0 else None)
-        ax2.plot(d["Delta"], d["rate"][:, k], "D", mfc="none", ms=3, color=color, label=r"$-2\,\mathrm{Im}\,z_{\mathrm{UP}}$" if k == 0 else None)
-    for k, color in enumerate((INK, TEAL, RUST, BLUE)):
-        ax1.plot(d["Delta"], d["cut"][:, k], "x", ms=3, color=color, label="branch cut" if k == 0 else None)
-    ax1.set(ylabel=r"$|R(z_j)|$, $|C_{j,\mathrm{BC}}(0)|$", ylim=(-0.02, 1.1), title=r"(a)   $\delta = 0.5$, $g = 0.4J$")
-    ax1.legend(loc="center", fontsize=7, handletextpad=0.2)
-    ax2.plot(np.linspace(-3.5, 3.5, d["markov"].size), d["markov"], color=INK, lw=0.7, label="Markov")
-    ax2.set(xlabel=r"$\Delta/J$", ylabel=r"$\Gamma_e$", ylim=(0, 0.6), xlim=(-3.5, 3.5), title="(b)")
-    ax2.legend(loc="upper center")
-    rate = d["rate"][:, 1]
-    return fig, {
-        "max_sum_rule_violation": float(d["sum_rule"].max()),
-        "unstable_pole_detuning_range_upper_band": [float(d["Delta"][np.isfinite(rate)].min()), float(d["Delta"][np.isfinite(rate)].max())],
-        "exact_rate_range_upper_band": [float(np.nanmin(rate)), float(np.nanmax(rate))],
-        "markov_rate_minimum": float(d["markov"][d["markov"] > 0].min()),
-        "middle_bound_state_residue_at_Delta_0": float(d["bound"][np.argmin(np.abs(d["Delta"])), 1]),
-    }
+def contour_parts() -> pd.DataFrame:
+    """Weights of the poles and branch cuts at time zero and decay rates for one emitter (Fig. S2)."""
+    detuning = np.linspace(-3.475, 3.475, 140)  # none of them at a band edge, where the parts are not defined
+    parts = jax.vmap(resolvent.decompose, (None, 0, None))(SSHBath(delta=0.5), detuning, 0.4)
+    cuts = jax.vmap(lambda part: part.cuts(0.0))(parts)
+    names = ("lower_state", "lower_pole", "middle_state", "upper_pole", "upper_state")
+    table = {"detuning": detuning} | dict(zip(names, jnp.abs(parts.residues).T, strict=True))
+    table |= {f"cut_{edge + 1}": weight for edge, weight in enumerate(jnp.abs(cuts).T)}
+    table |= {"lower_rate": -2 * parts.poles[:, 1].imag, "upper_rate": -2 * parts.poles[:, 3].imag}
+    return pd.DataFrame(table).round(9)
 
 
-def plot_figS3(d, plt):
-    fig, ax = plt.subplots(figsize=(4.4, 3.1))
-    ax.loglog(d["t"], d["decay"], color=BLUE, label="ring of 1200 cells")
-    late = d["t"] >= 30
-    ax.loglog(d["t"][late], d["power_law"][late], color=RUST, label=r"$|K_0(t)|^2 \propto t^{-3}$")
-    ax.loglog(d["t_check"], d["contour"], "o", color=INK, mfc="none", label="contour integral")
-    ax.set(xlabel=r"time $[J^{-1}]$", ylabel=r"$|D(t)|^2$", xlim=(10, 1000), ylim=(1e-8, 2e-1))
-    ax.legend(loc="lower left")
-    window = (d["t"] >= 100) & (d["t"] <= 1000)
-    slope = np.polyfit(np.log(d["t"][window]), np.log(d["decay"][window]), 1)[0]
-    return fig, {
-        "fitted_exponent_t_100_1000": float(slope),
-        "mean_ratio_to_power_law_t_100_1000": float(np.mean(d["decay"][window] / d["power_law"][window])),
-        "edge_cut_over_power_law_at_check_times": (d["edge_cut"] / d["power_law"][np.searchsorted(d["t"], d["t_check"])]).tolist(),
-        "max_rel_diff_ring_vs_contour": float(np.max(np.abs(d["decay"][np.searchsorted(d["t"], d["t_check"])] / d["contour"] - 1.0))),
-    }
+def band_edge() -> pd.DataFrame:
+    """Decaying part of the excitation of an emitter at the lower band edge (Fig. S3)."""
+    t = np.geomspace(10, 1000, 1201)
+    parts = resolvent.decompose(SSHBath(delta=0.5), -2.0, 0.2)
+    bound = jnp.exp(-1j * t[:, None] * parts.poles[::2]) @ parts.residues[::2]
+    table = pd.DataFrame({"tJ": t, "decaying_part": jnp.abs(parts.amplitude(t) - bound) ** 2})
+    return table.map(lambda x: float(f"{x:.7g}"))
 
 
-def plot_figS4(d, plt):
-    fig, axes = plt.subplots(2, 1, figsize=(4.4, 5.0), sharex=True)
-    for ax, name, label in zip(axes, ("topological", "trivial"), (r"(a)   $\delta = -0.5$", r"(b)   $\delta = 0.5$"), strict=True):
-        for lo, hi in ((-2, -1), (1, 2)):
-            ax.axhspan(lo, hi, color=GRAY, alpha=0.25, lw=0)
-        for gap, color in enumerate((BLUE, TEAL, GOLD)):
-            ax.plot(d["Delta"], d[f"{name}_sym"][:, gap], color=color, label="symmetric" if gap == 0 else None)
-            ax.plot(d["Delta"], d[f"{name}_anti"][:, gap], color=color, ls=":", label="antisymmetric" if gap == 0 else None)
-        for crit, text in zip(d[f"{name}_critical"], (r"$\Delta_c^{\mathrm{out}}$", r"$\Delta_c^{\mathrm{mid}}$"), strict=True):
-            ax.axvline(crit, color=RUST, lw=0.9)
-            ax.text(crit + 0.08, -3.3, text, color=RUST, ha="left", va="center", fontsize=8)
-        ax.set(ylabel=r"$E_{\mathrm{BS}}$ $[J]$", ylim=(-4, 4), xlim=(-4, 4), title=label)
-    axes[0].legend(loc="upper left", fontsize=7)
-    axes[1].set_xlabel(r"$\Delta$ $[J]$")
+def pair_states() -> xr.Dataset:
+    """Energies of the bound states of two emitters in the same cell with the coupling 0.8 (Fig. S4)."""
+    deltas, detuning, g = np.array([-0.5, 0.5]), np.linspace(-4, 4, 641), 0.8
 
-    def onset(name, gap):
-        exists = np.isfinite(d[f"{name}_sym"][:, gap])
-        edges = d["Delta"][np.flatnonzero(np.diff(exists.astype(int)))]
-        return float(edges[0]) if edges.size else None
+    def energies(delta, parity):
+        return jax.vmap(resolvent.bound_states, (None, 0, None))(SSHBath(delta=delta, parity=parity), detuning, g)[0].T
 
-    return fig, {
-        name: {
-            "critical_out_mid_formula": d[f"{name}_critical"].tolist(),
-            "last_grid_point_before_upper_state_changes": onset(name, 2),
-            "last_grid_point_before_middle_state_changes": onset(name, 1),
-        }
-        for name in ("topological", "trivial")
-    }
+    energy = np.stack([[energies(delta, parity) for parity in (1, -1)] for delta in deltas])
+    return xr.Dataset(
+        {
+            "energy": (("delta", "parity", "gap", "detuning"), energy),
+            "critical": (("entered", "delta"), np.stack(critical_detunings(deltas, 0, g))),
+        },
+        {
+            "delta": deltas,
+            "parity": [1, -1],
+            "gap": ["lower", "middle", "upper"],
+            "detuning": detuning,
+            "entered": ["middle", "upper"],
+        },
+    )
 
 
-def plot_figS5(d, plt):
-    from matplotlib.colors import LogNorm
-
-    fig = plt.figure(figsize=(10.5, 4.6))
-    left, right = fig.subfigures(1, 2)
-    grid = left.add_gridspec(2, 2, height_ratios=(1.3, 1.0))
-    t7 = d["one_t"] / 1e7
-    for col, (name, label) in enumerate((("topological", r"(a) topological, $\delta = -0.3$"), ("trivial", r"(b) trivial, $\delta = 0.3$"))):
-        ax = left.add_subplot(grid[0, col])
-        bath = d[f"one_{name}_bath"]
-        ax.pcolormesh(np.arange(bath.shape[1]), t7, bath, norm=LogNorm(bath.max() * 1e-3, bath.max()), cmap="viridis", shading="nearest", rasterized=True)
-        ax.set(xlabel="unit cell", title=label)
-        if col == 0:
-            ax.set_ylabel(r"time $[10^7 J^{-1}]$")
-    ax = left.add_subplot(grid[1, :])
-    ax.plot(t7, d["one_trivial_emitter"], color=RUST, lw=0.6, label="trivial")
-    ax.plot(t7, d["one_topological_emitter"], color=BLUE, lw=0.6, label="topological")
-    omega_green, omega_exact, omega_three_level = d["one_frequencies"]
-    ax.plot(t7, np.cos(omega_green * d["one_t"]) ** 2, color=INK, ls="--", lw=0.9, label=r"$\cos^2(\tilde\omega_0 t)$")
-    ax.set(xlabel=r"time $[10^7 J^{-1}]$", ylabel=r"$|C_e(t)|^2$", xlim=(0, 2), ylim=(0, 1.05), title="(c)")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.32), ncols=3, fontsize=7)
-
-    axes = right.subplots(2, 1, sharex=True)
-    t3 = d["two_t"] / 1e3
-    for ax, name, label in zip(axes, ("trivial", "topological"), (r"(d) $\delta = 0.3$", r"(e) $\delta = -0.3$"), strict=True):
-        ax.plot(t3, d[f"two_{name}"][:, 0], color=BLUE, lw=0.8, label=r"$|C_1|^2$")
-        ax.plot(t3, d[f"two_{name}"][:, 1], color=RUST, lw=0.8, label=r"$|C_2|^2$")
-        ax.set(ylabel=r"$|C_{1,2}(t)|^2$", ylim=(0, 1.05), xlim=(0, 5), title=label)
-    z_green, z_exact = d["two_poles"]
-    axes[1].plot(t3, 0.5 * (1.0 + np.cos((z_green[1] - z_green[0]) * d["two_t"])), color=INK, ls="--", lw=0.9, label=r"$[1 + \cos(\omega_- t)]/2$")
-    axes[1].set_xlabel(r"time $[10^3 J^{-1}]$")
-    axes[1].legend(loc="upper center", bbox_to_anchor=(0.5, -0.3), ncols=3, fontsize=7)
-    return fig, {
-        "one_emitter_omega0_green_exact_three_level": [float(omega_green), float(omega_exact), float(omega_three_level)],
-        "one_emitter_population_period": float(math.pi / omega_exact),
-        "one_emitter_trivial_min_population": float(d["one_trivial_emitter"].min()),
-        "one_emitter_topological_min_population": float(d["one_topological_emitter"].min()),
-        "two_emitter_trivial_coupling_markov_exact": d["two_coupling"].tolist(),
-        "two_emitter_trivial_max_transfer": float(d["two_trivial"][:, 1].max()),
-        "two_emitter_topological_poles_green": z_green.tolist(),
-        "two_emitter_topological_poles_exact": z_exact.tolist(),
-        "two_emitter_topological_max_transfer": float(d["two_topological"][:, 1].max()),
-    }
+def populations(H: jax.Array, n_emitters: int, t: np.ndarray) -> tuple[jax.Array, jax.Array]:
+    """Probability to find the excitation in every emitter and in every cavity, if it starts in the first emitter."""
+    amplitudes = fock.evolve(H, jnp.zeros(len(H), complex).at[0].set(1.0), t)
+    return tuple(jnp.split(jnp.abs(amplitudes) ** 2, [n_emitters], axis=1))
 
 
-FIGURES = {
-    "2": (compute_fig2, plot_fig2),
-    "3": (compute_fig3, plot_fig3),
-    "4": (compute_fig4, plot_fig4),
-    "5": (compute_fig5, plot_fig5),
-    "S2": (compute_figS2, plot_figS2),
-    "S3": (compute_figS3, plot_figS3),
-    "S4": (compute_figS4, plot_figS4),
-    "S5": (compute_figS5, plot_figS5),
+def edge_states() -> xr.Dataset:
+    """One and two emitters in short open waveguides, which have edge states for negative delta (Fig. S5)."""
+    baths = [SSHBath(delta=delta) for delta in (-0.3, 0.3)]
+
+    def edge(n_cells, site, g):
+        """Energy of the upper edge state and its coupling to an emitter at this cavity."""
+        energies, states = np.linalg.eigh(ssh_hamiltonian(baths[0], n_cells))
+        return energies[n_cells], g * abs(states[site, n_cells])
+
+    t, g, site = np.linspace(0, 2e7, 2001), 0.2, 39
+    chains = [ssh_hamiltonian(bath, 40, [(site, 0.0, g)]) for bath in baths]
+    one, light = zip(*(populations(H, 1, t) for H in chains), strict=True)
+    # The emitter in its bound state exchanges the photon with the edge states. This is the pole of Eq. (S22), whose
+    # self-energy is linear at energies this far below those of the bands.
+    energy, coupling = edge(40, site, g)
+    residue = resolvent.bound_states(baths[0], 0.0, g)[1][1]
+    frequency = [jnp.sqrt(energy**2 + 2 * residue * coupling**2), jnp.linalg.eigvalsh(chains[0])[41]]
+
+    t_pair, g, sites = np.linspace(0, 5000, 5001), 0.1, (6, 13)
+    chains = [ssh_hamiltonian(bath, 10, [(site, 0.0, g) for site in sites]) for bath in baths]
+    two = [populations(H, 2, t_pair)[0] for H in chains]
+    energy, coupling = edge(10, sites[0], g)
+    even = SSHBath(delta=-0.3, separation=3, parity=1)
+
+    def denominator(z):
+        """Of the Green's function of the symmetric state (S26)."""
+        return (z - g**2 * even.green(z + 0j, 2).real) * (z + energy) - 2 * coupling**2
+
+    poles = [jnp.abs(solvers.bracketed(denominator, *interval)[0]) for interval in ((0.0, 0.1), (-0.1, 0.0))]
+    levels = jnp.linalg.eigvalsh(jnp.stack(chains))
+    return xr.Dataset(
+        {
+            "one": (("delta", "t"), jnp.stack(one)[..., 0]),
+            "light": (("delta", "t_light", "site"), jnp.stack(light)[:, 1:].reshape(2, 100, 20, 80).mean(axis=2)),
+            "two": (("delta", "t_pair", "emitter"), jnp.stack(two)),
+            "frequency": ("method", jnp.stack(frequency)),
+            "pair_frequencies": (("method", "pole"), jnp.stack([jnp.stack(poles), levels[0, 11:13]])),
+            "pair_coupling": levels[1, 11],
+        },
+        {
+            "delta": [-0.3, 0.3],
+            "t": t,
+            "t_light": t[1:].reshape(100, 20).mean(axis=1),
+            "t_pair": t_pair,
+            "method": ["Green's function", "exact"],
+        },
+        {
+            "light": "probability in every cavity, averaged over twenty of the times t",
+            "frequency": "of the amplitudes, for delta = -0.3",
+            "pair_coupling": "of the two emitters, for delta = 0.3",
+        },
+    ).astype("float32", keep_attrs=True)
+
+
+FILES = {
+    "decay.csv": (None, decay),
+    "bound_states.csv": (None, bound_states),
+    "localization.csv": (LOCALIZATION, localization),
+    "dipolar_coupling.csv": (None, dipolar_coupling),
+    "spin_sectors.csv": ([SpinChain(xi=xi) for xi in XIS], spin_sectors),
+    "spin_correlations.csv": ([SpinChain(xi=xi) for xi in (0.1, 1.5, 5.0)], spin_correlations),
+    "transmission.nc": (None, transmission),
+    "contour_parts.csv": (None, contour_parts),
+    "band_edge.csv": (None, band_edge),
+    "pair_states.nc": (None, pair_states),
+    "edge_states.nc": (None, edge_states),
+    "agreement.csv": (None, agreement),
 }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Reproduce arXiv:1811.04390 (Figs. 2-5, S2-S5).")
-    parser.add_argument("--figures", default=",".join(FIGURES), help="Comma-separated subset of " + ",".join(FIGURES))
-    parser.add_argument("--plot-only", action="store_true", help="Re-render figures from cached data/*.nc.")
-    parser.add_argument("--compute-only", action="store_true", help="Write data/*.nc without rendering (no pdftoppm needed).")
-    parser.add_argument("--force", action="store_true", help="Recompute even if cached data exists.")
-    args = parser.parse_args()
+@plotting.style()
+def plot() -> None:
+    for name, (draw, *sources) in FIGURES.items():
+        fig = draw(*(read_data(DATA / source) for source in sources))
+        plotting.savefig(fig, HERE / f"repro_1811_{name}.pdf", webp=ASSETS / f"repro_1811_{name}.webp", close=True)
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    summary_path = DATA_DIR / "summary.json"
-    summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
-    with jax.enable_x64():
-        for name in args.figures.split(","):
-            compute, plot = FIGURES[name]
-            data_path = DATA_DIR / f"fig{name}.nc"
-            if not args.plot_only and (args.force or not data_path.exists()):
-                t0 = time.perf_counter()
-                write_arrays(data_path, compute(), DIMS[name])
-                print(f"Fig. {name}: computed in {time.perf_counter() - t0:.1f} s", flush=True)
-            if args.compute_only:
-                continue
-            import matplotlib
 
-            matplotlib.use("Agg")
-            import matplotlib.pyplot as plt
-
-            with ng.plotting.style():
-                fig, summary[f"fig{name}"] = plot(read_arrays(data_path, as_dict=True), plt)
-                ng.plotting.savefig(
-                    fig,
-                    HERE / f"repro_1811_fig{name}.pdf",
-                    webp=ASSETS_DIR / f"repro_1811_fig{name}.webp",
-                    dpi=180,
-                    close=True,
-                )
-            print(f"Fig. {name}: {json.dumps(summary[f'fig{name}'])}", flush=True)
-    if not args.compute_only:
-        summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(SweepOptions, main)
