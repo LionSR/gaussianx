@@ -485,8 +485,8 @@ projector $(I-K/W)/2$ has the required diagonal by the gap equation.
 With outward rounding,
 
 $$
- 2.48220136876181<b<2.48220136876182,\qquad
- -209.269530022<E_*<-209.2695300 .
+ 2.48220136876181 < b < 2.48220136876182,\qquad
+ -209.269530022 < E_* < -209.2695300 .
 $$
 
 For $|x|\le b/2$, equality requires $\delta_i=0$ at every site.
@@ -833,7 +833,7 @@ With the shifts in $H_x$ its energy is at most
 
 $$
  -79.32675735982762-3(80)+150+2(80-100)
- <-209.32675<E_*-0.05722 .
+ < -209.32675 < E_*-0.05722 .
 $$
 
 The particle–hole transform gives the same conclusion at $x=2$.

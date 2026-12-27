@@ -9,8 +9,8 @@ import MarkdownIt from "markdown-it";
    have become italics, which GitHub undoes only for the underscores of a displayed formula. An inline
    formula is recognized outside of links and italics after a space or "(", if no letter, digit or
    second ")" follows. A formula with \begin has to be a displayed one in a paragraph of its own. In a
-   list or a folded section a displayed formula has to be on one line. The macros \operatorname and
-   \bm are not available. */
+   displayed formula "<" before a letter opens an HTML tag, and in a list or a folded section it has to
+   be on one line. The macros \operatorname and \bm are not available. */
 const shown = /\$\$[^$]+\$\$|(?<![^\s(])\$(?!\s)[^$\v]*[^\s$](?:\$(?![\w$)])|(?<!\))\$(?=\)))/g;
 const spaced = (text: string) => text.replace(/\\\\(?=\n)/g, "\\").replace(/\s+/g, " ");
 const md = new MarkdownIt({ html: true });
@@ -36,16 +36,14 @@ function broken(text: string) {
     const source = spaced(content);
     const rest = visible.join("").replace(shown, (match) => {
       const formula = match.replaceAll("\v", "");
-      const changed = !source.includes(spaced(formula));
-      const alone = match.startsWith("$$") && !nested && source === spaced(formula);
-      const misplaced = nested && match.startsWith("$$") && match.includes("\n");
-      if (
-        changed ||
-        misplaced ||
-        (!alone && match.includes("\\begin")) ||
-        /\\(operatorname|bm)\b/.test(match)
-      )
-        found.push(`${line}: ${formula}`);
+      const displayed = match.startsWith("$$");
+      const alone = displayed && !nested && source === spaced(formula);
+      const refused =
+        /\\(operatorname|bm)\b/.test(match) ||
+        (match.includes("\\begin") && !alone) ||
+        (displayed && /<[a-z]/i.test(match)) ||
+        (displayed && nested && match.includes("\n"));
+      if (refused || !source.includes(spaced(formula))) found.push(`${line}: ${formula}`);
       return "";
     });
     if (/[$\f]/.test(rest)) found.push(`${line}: ${rest.match(/.{0,40}[$\f].{0,40}/)![0]}`);
@@ -57,7 +55,7 @@ function broken(text: string) {
 
 test("GitHub shows the formulas of all Markdown files as they are written", () => {
   const good = [
-    "$a_{1}$, ($b$) and\n$$c$$",
+    "$a_{1}$, ($b<d$) and\n$$c < b$$",
     "$$\n\\begin{matrix}d \\\\\ne\\end{matrix}\n$$",
     "- $$f$$",
   ];
@@ -73,6 +71,7 @@ test("GitHub shows the formulas of all Markdown files as they are written", () =
     "$a_{\\operatorname{b}}$",
     "$\\hat{a}_{1}$ $\\hat{b}_{1}$",
     "$\\begin{matrix}a\\end{matrix}$",
+    "$$a<b$$",
     "$$\na\n+ b\n$$",
     "- $$\n  a\n  $$",
     "|$|a|$|\n|-|\n",

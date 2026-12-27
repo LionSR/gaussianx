@@ -40,7 +40,7 @@ with random numbers $J_{nm} = J_{mn}$ of variance $J^2/N$ and $h_n$ of variance 
 - **Generalized coherent states (GCS)** add a phase for every pair of spins and a rotation $w_n$ of every spin:
 
 $$
-|\Psi\rangle = \bigotimes_n w_n~ V(M) \bigotimes_n |\phi_n\rangle, \qquad V(M) = \exp\Big(-\frac{i}{4} \sum_{p<q} M_{pq}\thinspace \sigma^z_p \sigma^z_q\Big).
+|\Psi\rangle = \bigotimes_n w_n~ V(M) \bigotimes_n |\phi_n\rangle, \qquad V(M) = \exp\Big(-\frac{i}{4} \sum_{p < q} M_{pq}\thinspace \sigma^z_p \sigma^z_q\Big).
 $$
 
 - **Ground states**, `optimize_product_spin` and `optimize_chart_b`: the GCS follow the natural gradient, with $O(N^3)$ operations and $O(N^2)$ memory per step. With $w_n = 1$ and $M = 0$ the energy of a product state in the $xz$ plane is stationary in $M$, so the minimization would not leave the product states. The starts therefore have $w_n = \exp(-i\pi\sigma^x_n/8)$ and $M \propto J$. For large $g$ the lowest state has $M = J/g$ in this frame, and the average energy per spin is lower than that of the CS by $\frac{N-1}{N}\frac{J^2}{8g}$, the result of second-order perturbation theory.
