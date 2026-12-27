@@ -355,31 +355,9 @@ def two_site_full_fock_quench(
     return jax.vmap(entropies)(kets)
 
 
-def find_first_entropy_maximum(
-    times: np.ndarray, entropies: np.ndarray, *, min_rise: float = 0.2
-) -> tuple[float, float]:
-    r"""Return `(t_max, S_max)` at the first local maximum of $S_A(t)$ that exceeds $S_A(t_0)$ by `min_rise`.
-
-    The peak is refined with the parabola through the three surrounding samples.
-    Without such a maximum, the largest sample is returned.
-    """
-    t = np.asarray(times, dtype=np.float64)
-    s = np.asarray(entropies, dtype=np.float64)
-    mid = s[1:-1]
-    peaks = np.flatnonzero((mid >= s[:-2]) & (mid > s[2:]) & (mid > s[0] + min_rise)) + 1
-    if peaks.size == 0:
-        i = int(np.argmax(s))
-        return float(t[i]), float(s[i])
-    i = peaks[0]
-    a, b, c = np.polyfit(t[i - 1 : i + 2] - t[i], s[i - 1 : i + 2], 2)
-    shift = -b / (2.0 * a)
-    return float(t[i] + shift), float(c + 0.5 * b * shift)
-
-
 __all__ = [
     "PairSectorTrajectory",
     "evolve_pair_sector_trajectory",
-    "find_first_entropy_maximum",
     "pair_sector_gaussian_covariance",
     "random_pair_state",
     "two_site_bose_hubbard_operator",

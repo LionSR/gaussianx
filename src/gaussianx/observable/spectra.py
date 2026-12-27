@@ -1,6 +1,6 @@
 """Spectra and filters from sampled time correlations."""
 
-from math import isfinite, pi, sqrt
+from math import inf, isfinite, pi, sqrt
 from typing import Literal
 
 import jax.numpy as jnp
@@ -155,6 +155,34 @@ def hann_amplitude(signal: Array, dt: float, *, n_fft: int | None = None) -> tup
     centered = signal - jnp.mean(signal, axis=-1, keepdims=True)
     amplitude = jnp.abs(jnp.fft.rfft(centered * jnp.hanning(m), n=n_fft))
     return 2 * jnp.pi * jnp.fft.rfftfreq(n_fft, d=dt), amplitude
+
+
+def maxima(x, y, *, lowest: float = -inf, separation: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return positions and heights of the local maxima of sampled $y(x)$ in the order of increasing `x`.
+
+    Each is the vertex of the parabola through the highest sample of a peak and its two
+    neighbors. Equal samples at the top count as one maximum. Maxima at the ends of the samples
+    are left out. Runs on the host with SciPy.
+
+    Parameters
+    ----------
+    x, y : array_like
+        Increasing points and the values there.
+    lowest : float
+        Smallest sample that counts as a maximum.
+    separation : float
+        Distance in `x` within which no sample may be higher than a maximum.
+    """
+    from scipy.signal import find_peaks
+
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    i = find_peaks(y, height=lowest, plateau_size=1)[1]["right_edges"]
+    i = i[[y[k] >= np.max(y[np.abs(x - x[k]) <= separation]) for k in i]]
+    left, right = x[i - 1] - x[i], x[i + 1] - x[i]
+    slope_left, slope_right = (y[i - 1] - y[i]) / left, (y[i + 1] - y[i]) / right
+    curvature = (slope_right - slope_left) / (right - left)
+    slope = slope_left - curvature * left
+    return x[i] - 0.5 * slope / curvature, y[i] - 0.25 * slope**2 / curvature
 
 
 def first_downward_zero(x, y, level: float = 0.0) -> float:
@@ -349,6 +377,7 @@ __all__ = [
     "first_downward_zero",
     "hann_amplitude",
     "lag_matrix",
+    "maxima",
     "retarded",
     "sorensen_filter",
     "transform",

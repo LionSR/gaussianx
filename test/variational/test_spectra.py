@@ -150,6 +150,18 @@ def test_hann_amplitude_peak_and_first_downward_zero():
     assert np.isnan(spectra.first_downward_zero([0.0, 1.0], [-1.0, 1.0]))
 
 
+def test_maxima_are_the_vertices_of_parabolas():
+    x = np.array([0.0, 0.5, 0.9, 1.6, 2.0, 2.8, 3.1, 3.7, 4.0, 4.5])
+    y = np.maximum(2.0 - (x - 1.1) ** 2, 1.0 - 2.0 * (x - 3.2) ** 2)
+    y[-1] = 3.0  # not a maximum at the end of the samples
+    assert_allclose(spectra.maxima(x, y), [[1.1, 3.2], [2.0, 1.0]], atol=1e-12)
+    for limit in ({"lowest": 1.5}, {"separation": 1.2}):
+        assert_allclose(spectra.maxima(x, y, **limit), [[1.1], [2.0]], atol=1e-12)
+    # Two equal samples at the top are one maximum between them, and two on a slope are none.
+    assert_allclose(spectra.maxima(np.arange(7), [0, 1, 1, 0, -1, -1, -2]), [[1.5], [1.125]], atol=1e-12)
+    assert spectra.maxima(x, x)[0].size == 0
+
+
 @pytest.mark.parametrize(
     "order, degree, exact",
     [(1, 1, slice(1, -1)), (3, 1, slice(None)), (3, 2, slice(1, -1)), (3, 3, slice(3, -3))],

@@ -24,7 +24,6 @@ from jax import Array
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
-from scipy.signal import find_peaks
 import xarray as xr
 
 from gaussianx import plotting
@@ -198,13 +197,9 @@ def stated_and_shifted(run: Run, figure: str) -> tuple[pd.DataFrame, dict[str, i
 
 
 def peaks(omega: np.ndarray, A: np.ndarray, lowest: float) -> list[tuple[float, float]]:
-    """Positions and heights of the maxima above `lowest` times the highest, from parabolas through three points."""
+    """Positions and heights of the maxima above `lowest` times the highest."""
     order = np.argsort(omega)
-    omega, A = omega[order], A[order]
-    i = find_peaks(A, height=lowest * A.max())[0]
-    left, mid, right = A[i - 1], A[i], A[i + 1]
-    offset = 0.5 * (left - right) / (left - 2.0 * mid + right)
-    return list(zip(omega[i] + offset * (omega[i + 1] - omega[i]), mid - 0.25 * (left - right) * offset))
+    return list(zip(*spectra.maxima(omega[order], A[order], lowest=lowest * A.max())))
 
 
 def compare_cuts(run: Run) -> pd.DataFrame:

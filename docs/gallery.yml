@@ -385,12 +385,9 @@ Physical systems:
     question: Central spin precession
     answer: The spin precesses faster in a denser gas.
     setup: Anisotropic spin coupling
-    source: boson_kondo/fig3_scaling.csv
+    source: boson_kondo/data/xxz_densities.nc
     plot:
-      columns: [x, y]
-      where:
-        kind: freq_xxz
-      scale_x: 1.0e-12
+      columns: [density, precession]
       xlabel: Gas density (10¹² atoms per cm³)
       ylabel: Precession frequency (kHz)
       xticks: [0, 1, 2, 3]
@@ -403,7 +400,7 @@ Physical systems:
       anchor: 1905-fig5
       refs: [1905a-fig5]
     paper: '1905.08523'
-    note: As in Fig. 5a, the transverse spin coupling is √2 times the longitudinal coupling. The calculation uses 80
+    note: As in Fig. 5a, the transverse spin coupling is √2 times the longitudinal coupling. The calculation uses 160
       bath modes and zero magnetic field.
 
   kondo:
