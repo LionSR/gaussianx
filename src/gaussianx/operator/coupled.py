@@ -38,38 +38,8 @@ from .terms import (
 
 
 # ---------------------------------------------------------------------------
-# Pure Layer-2 energy and field kernels (shared downward with Layer-4 models)
+# Pure Layer-2 energy kernels (shared downward with Layer-4 models)
 # ---------------------------------------------------------------------------
-
-
-def _spin_boson_free(k: Array, g: Array) -> tuple[Array, Array]:
-    return jnp.tile(k, 2), jnp.concatenate((g, jnp.zeros_like(g)))
-
-
-def spin_boson_energy_terms(
-    d: Array, Gamma_b: Array | None, k: Array, g: Array, Delta: float | Array
-) -> tuple[Array, Array, Array]:
-    r"""Energy, $\langle\sigma_x\rangle$ and its exponent; `Gamma_b=None` denotes the coherent chart."""
-    w, force = _spin_boson_free(k, g)
-    if Gamma_b is None:
-        s, occupation = d @ d, d**2
-    else:
-        u = bosons.apply_sigma(d, axis=-1)
-        s, occupation = u @ Gamma_b @ u, d**2 + Gamma_b.diagonal() - 1
-    mx = jnp.exp(-s / 2)
-    E = w @ occupation / 4 - (force @ d + Delta * mx) / 2
-    return E, mx, s
-
-
-def spin_boson_fields(
-    state: tuple[Array, Array], k: Array, g: Array, Delta: float | Array
-) -> tuple[Array, Array]:
-    r"""$h_\Delta$ and $h_b$ of Eq. (100) for a pure state, where $\Gamma_b^{-1} = -\sigma \Gamma_b \sigma$."""
-    d, Gamma_b = state
-    w, force = _spin_boson_free(k, g)
-    v = -bosons.apply_sigma(Gamma_b @ bosons.apply_sigma(d, axis=-1), axis=-1)
-    D = Delta * jnp.exp(-(d @ v) / 2)
-    return w * d - force + D * v, jnp.diag(w) - D * jnp.outer(v, v)
 
 
 def _polaron_logdet(G: Array, D: Array) -> Array:
@@ -261,7 +231,15 @@ class SpinBosonSystem:
 
 
 class SpinBoson(NamedTuple):
-    """Ohmic or discrete bath in the even-parity Gaussian frame (1707.05902)."""
+    r"""Oscillators of the spin–boson model in the sector of even parity (`1707.05902`, Eqs. 87 and 99).
+
+    A transformation with the parity of the oscillators removes the spin from the model and leaves
+
+    $$
+    H = \sum_n k_n b_n^\dagger b_n - \frac{1}{2} \sum_n g_n (b_n + b_n^\dagger)
+      - \frac{\Delta}{2} (-1)^{\sum_n b_n^\dagger b_n} .
+    $$
+    """
 
     k: Array
     g: Array
@@ -271,8 +249,13 @@ class SpinBoson(NamedTuple):
     pure_only = True
 
     def energy(self, state):
-        G = None if isinstance(state, Coherent) else state.Gamma_b
-        return spin_boson_energy_terms(state.Delta_R, G, *self)[0]
+        d = state.Delta_R
+        if isinstance(state, Coherent):
+            variance, exponent = 0.0, d @ d
+        else:
+            variance, exponent = state.Gamma_b.diagonal() - 1, bosons.parity_exponent(d, state.Gamma_b)
+        oscillators = jnp.tile(self.k, 2) @ (d**2 + variance) / 4
+        return oscillators - (self.g @ d[: self.g.size] + self.Delta * jnp.exp(-exponent / 2)) / 2
 
 
 class Polaron(NamedTuple):

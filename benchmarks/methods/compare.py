@@ -43,7 +43,7 @@ def main():
         a.Delta_R, 0.4 * jnp.array([1 - jnp.cos(0.2), jnp.sin(0.2)]), atol=1e-10
     )
     bath = vqs.BosonGaussian.vacuum(4)
-    spin = operator.SpinBoson(*impurity.ohmic(4, 0.3), Delta=0.4)
+    spin = impurity.ohmic(4, 0.3, Delta=0.4)
     compare(spin, bath)
     compare(spin, vqs.Coherent(bath.Delta_R))
     spring = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0])))

@@ -56,7 +56,10 @@ def test_read_a_raster_panel():
 def test_distance_from_a_polyline():
     # Beside a segment, before the first corner, on the corner and nearer to the second segment.
     points = np.array([[2.0, 1.0], [-3.0, 4.0], [4.0, 0.0], [5.0, 2.0]])
-    np.testing.assert_allclose(polyline_distance(points, np.array([[0, 0], [4, 0], [4, 3]])), [1, 5, 0, 1])
+    corners = np.array([[0, 0], [4, 0], [4, 3]])
+    np.testing.assert_allclose(polyline_distance(points, corners), [1, 5, 0, 1])
+    pixel = np.array([0.1, 20])
+    np.testing.assert_allclose(polyline_distance(points * pixel, corners * pixel, pixel), [1, 5, 0, 1])
 
 
 def test_read_a_pdf(tmp_path):

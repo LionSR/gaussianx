@@ -158,3 +158,17 @@ def test_harmonic_modes_promotes_integer_blocks_and_preserves_float32():
         assert omega_f32.dtype == jnp.float32
         assert sx_f32.dtype == jnp.float32
         assert sp_f32.dtype == jnp.float32
+
+
+def test_scans_inside_a_compiled_loop():
+    k, vacuum = jnp.arange(1.0, 4.0), vqs.BosonGaussian.vacuum(3)
+    spring, mixed = operator.Harmonic(jnp.diag(jnp.array([2.0, 1.0]))), vqs.BosonGaussian.thermal(jnp.eye(2))
+
+    def over_couplings(g):
+        return driver.ImaginaryTime(operator.SpinBoson(k, g * k, 0.3), vacuum).run(20).Delta_R
+
+    def over_temperatures(T):
+        return driver.FreeEnergy(spring, mixed, dt=T / 10, T=T).run(20).Gamma_b
+
+    for scan, values in ((over_couplings, jnp.array([0.2, 0.7])), (over_temperatures, jnp.array([0.5, 0.8]))):
+        assert_allclose(jax.lax.map(scan, values), [scan(value) for value in values], rtol=1e-12, atol=1e-15)

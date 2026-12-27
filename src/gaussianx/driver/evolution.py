@@ -19,6 +19,7 @@ from ..geometry.phase import PhasedState, berry_phase_rhs, needs_retraction
 from ..geometry.projection import project_flow
 from ..geometry.tangent import real_chart
 from ..vqs.gaussian import FermionGaussian
+from ..vqs.matter_backend import is_traced
 
 
 def _path(
@@ -283,6 +284,11 @@ def _observe_accepts_time(observe: Callable) -> bool:
     return len(pos_params) == 4
 
 
+def _fails(test) -> bool:
+    """Return True if a test of the input fails. Values that `jit`, `vmap` or `lax.map` trace cannot be tested."""
+    return not is_traced(test) and not test
+
+
 def _sectors_compatible(state_sector: object, op_sector: object) -> bool:
     """Return True if a state in `state_sector` can evolve under an operator in `op_sector`."""
     if state_sector == op_sector:
@@ -318,7 +324,7 @@ class _Driver[S]:
     def __post_init__(self):
         state = self.variational_state
         raw_state = state.state if isinstance(state, PhasedState) else state
-        if self.dt <= 0:
+        if _fails(self.dt > 0):
             raise ValueError("Use a positive integration step.")
         if self._is_time_dependent:
             if not self._real_time:
@@ -348,9 +354,7 @@ class _Driver[S]:
                 )
         if self.track_phase and not self._real_time:
             raise ValueError("track_phase=True is only supported for RealTime drivers.")
-        if getattr(H, "pure_only", False) and (
-            isinstance(self, FreeEnergy) or not raw_state.is_pure()
-        ):
+        if getattr(H, "pure_only", False) and (isinstance(self, FreeEnergy) or _fails(raw_state.is_pure())):
             raise TypeError("This Hamiltonian reduction assumes a pure state.")
 
     def _split_conserve(self) -> tuple[tuple, tuple]:
@@ -591,9 +595,9 @@ class FreeEnergy[S](_Driver[S]):
 
     def __post_init__(self):
         _Driver.__post_init__(self)
-        if self.T <= 0:
+        if _fails(self.T > 0):
             raise ValueError("Use ImaginaryTime for a pure state at T=0.")
-        if not self.variational_state.is_mixed_interior():
+        if _fails(self.variational_state.is_mixed_interior()):
             raise ValueError(
                 "Free-energy descent requires a strictly mixed starting state."
             )
