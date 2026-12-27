@@ -45,6 +45,7 @@ except ImportError:  # Windows
     fcntl = None
 
 ROOT = Path("runs")
+_MAPS, _MAX_MAPS = Path("/proc/self/maps"), Path("/proc/sys/vm/max_map_count")  # on Linux
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -620,6 +621,11 @@ def sweep[T](
     list[Run]
         Runs of this shard in first-occurrence order, all complete when
         ``compute_fn`` returns metrics.
+
+    Notes
+    -----
+    On Linux, a process that holds more than half of its allowed memory maps calls
+    ``jax.clear_caches()`` before its next run and then recompiles what it needs.
     """
     index, count = shard or (0, 1)
     if not 0 <= index < count:
@@ -637,6 +643,11 @@ def sweep[T](
 
 
 def _point(compute_fn, root, force, config) -> Run:
+    # On a CPU each compiled program holds memory maps, often more than ten. By default Linux allows a process 65,530
+    # of them. A scan over many array shapes reaches this limit, and the next compilation fails for lack of memory.
+    with suppress(OSError):  # not Linux, or /proc is not readable
+        if 2 * _MAPS.read_bytes().count(b"\n") > int(_MAX_MAPS.read_text()):
+            jax.clear_caches()
     return cache_or_run(config, partial(compute_fn, config), root=root, force=force)
 
 
