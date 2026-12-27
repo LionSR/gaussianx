@@ -1,15 +1,29 @@
 """Fixed and adaptive evolution at the same physical observation times."""
 
 from functools import partial
+from typing import NamedTuple
 
 import diffrax as dfx
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from benchmarks.overlap.spectrum import measure
 from gaussianx import driver, operator, vqs
 from gaussianx.experiment import timed
+from gaussianx.gaussian import bosons
+
+
+class Samples(NamedTuple):
+    C: jax.Array
+    energy: jax.Array
+    purity: jax.Array
+    least_eigenvalue: jax.Array
+
+
+def measure(ket, H, initial):
+    covariance = ket.state.Gamma_b
+    least = jnp.linalg.eigvalsh(covariance)[0]
+    return Samples(initial.overlap(ket), ket.state.expect(H), bosons.purity_defect(covariance), least)
 
 
 def observe(t, ket, args):

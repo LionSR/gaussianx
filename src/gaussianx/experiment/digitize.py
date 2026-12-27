@@ -19,7 +19,17 @@ from pathlib import Path
 import numpy as np
 from numpy.polynomial import Polynomial
 
-__all__ = ["calibrate", "centres", "dominant", "embedded_images", "frame", "misfit", "render", "runs"]
+__all__ = [
+    "calibrate",
+    "centres",
+    "dominant",
+    "embedded_images",
+    "frame",
+    "misfit",
+    "polyline_distance",
+    "render",
+    "runs",
+]
 
 
 def _rgb(bitmap) -> np.ndarray:
@@ -93,3 +103,11 @@ def calibrate(positions, values) -> Polynomial:
 def misfit(axis: Polynomial, positions, values) -> float:
     """Largest distance of the calibration marks from the line, in pixels."""
     return float(abs(axis(np.asarray(positions, float)) - values).max() / abs(axis.coef[1]))
+
+
+def polyline_distance(points: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """Distance of every point from the nearest segment of a polyline, both given as rows of coordinates in pixels."""
+    start, along = corners[:-1], np.diff(corners, axis=0)
+    offset = points[:, None] - start
+    position = np.clip((offset * along).sum(-1) / (along**2).sum(-1), 0, 1)
+    return np.linalg.norm(offset - position[..., None] * along, axis=-1).min(axis=1)

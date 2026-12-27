@@ -10,7 +10,6 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
-from .._jit import every_entry
 from ..gaussian import bosons, fermions, overlap
 from ..group import su2
 from ..lattice import (
@@ -85,55 +84,25 @@ def _polaron_logdet(G: Array, D: Array) -> Array:
     return overlap.continuous_logdet(A + 1j * jnp.diag(b)) - jnp.log(1 + 1j * b).sum()
 
 
-def polaron_energy(
-    Delta_R: Array,
-    Gamma_b: Array | None,
-    k,
-    g,
-    ssh,
-    omega,
-    t0,
-    *,
-    real_chart: bool = False,
-) -> Array:
-    """`polaron_energy_sym` for a covariance that is already symmetric.
+def polaron_energy(Delta_R: Array, Gamma_b: Array | None, k, g, ssh, omega, t0) -> Array:
+    r"""Energy of one electron at the total momentum `k` over phonons in a Gaussian state (Eq. 56).
 
-    `real_chart=True` assumes a pure state without position–momentum correlations.
+    `Gamma_b=None` stands for a coherent state. With the momentum $Q_b = \sum_m q_m b_m^\dagger b_m$ of the phonons and
+    the diagonal matrix $D$ of the entries $(1 - e^{i q_m})/2$ for both quadratures, the translation
+    $\langle e^{i Q_b} \rangle$ follows from $M = I + (\Gamma_b - I) D$, and the mean of the bond displacement of the
+    SSH model from $y = M^{-1} \Delta_R$.
     """
     n = Delta_R.size // 2
     x, p = jnp.split(Delta_R, 2)
     f = jnp.exp(2j * jnp.pi * jnp.arange(n) / n)
     D = (1 - f) / 2
     number = Delta_R @ Delta_R / 4
-    if Gamma_b is not None:
-        number += (jnp.trace(Gamma_b) - 2 * n) / 4
     if Gamma_b is None:
-        # Coherent chart: M=I, so neither the covariance nor a solve is needed.
+        # M = I, so neither the covariance nor a solve is needed.
         logdet, quad, y_p = 0.0, D @ (x**2 + p**2), p
-    elif real_chart:
-        # Two independent blocks, only the displaced one needs a solve.
-        C, C_inv = Gamma_b[:n, :n], Gamma_b[n:, n:]
-        eye = jnp.eye(n)
-        M = eye + (C - eye) * D
-        P = eye + (C_inv - eye) * D
-
-        # For a pure block pair det(MP) = positive factor times
-        # det(I-(Af)^2), A=(C-I)/(C+I). The log series bounds its
-        # absolute phase by sum a²/(1-a²) = squeezed occupation.
-        def principal():
-            s, u = jnp.linalg.slogdet(M)
-            r, v = jnp.linalg.slogdet(P)
-            return u + v + 1j * jnp.angle(s * r)
-
-        logdet = jax.lax.cond(
-            every_entry(jnp.trace(Gamma_b) - 2 * n < 4 * jnp.pi),
-            principal,
-            lambda: _polaron_logdet(C, D) + _polaron_logdet(C_inv, D),
-        )
-        y = jnp.linalg.solve(M, (x + p).astype(M.dtype))
-        quad = y @ (D * (x + p))
-        y_p = y
     else:
+        Gamma_b = (Gamma_b + Gamma_b.T) / 2
+        number += (jnp.trace(Gamma_b) - 2 * n) / 4
         D2 = jnp.tile(D, 2)
         eye = jnp.eye(2 * n)
         M = eye + (Gamma_b - eye) * D2
@@ -145,15 +114,6 @@ def polaron_energy(
     # Combine l=±1 in Eq. (56): g_+ = g(f-1)/√N, g_-* = -g_+.
     coupling = jnp.where(ssh, 2 * (translation * (1j * (f - 1) @ y_p)).real, x.sum())
     return omega * number - 2 * t0 * translation.real + g * coupling / jnp.sqrt(n)
-
-
-def polaron_energy_sym(
-    Delta_R: Array, Gamma_b: Array | None, k, g, ssh=False, omega=0.5, t0=1.0
-) -> Array:
-    """Holstein (Eq. 56) or SSH (Eq. 51). `Gamma_b=None` denotes the coherent chart."""
-    if Gamma_b is not None:
-        Gamma_b = (Gamma_b + Gamma_b.T) / 2
-    return polaron_energy(Delta_R, Gamma_b, k, g, ssh, omega, t0)
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +276,19 @@ class SpinBoson(NamedTuple):
 
 
 class Polaron(NamedTuple):
-    """Single-electron LLP sector. `ssh=False` gives the Holstein vertex."""
+    r"""One electron coupled to phonons, at the total momentum `k` in the Lee–Low–Pines frame (`1707.05902`, Eq. 54).
+
+    Before the transformation to this frame, with $x_j = b_j + b_j^\dagger$ on the sites of a ring, the Hamiltonian is
+
+    $$
+    H = \omega \sum_j b_j^\dagger b_j - t_0 \sum_j (c_{j+1}^\dagger c_j + \mathrm{h.c.}) + H_g , \qquad
+    H_g = g \sum_j x_j\, c_j^\dagger c_j \quad \text{or} \quad
+    H_g = g \sum_j (x_{j+1} - x_j)(c_{j+1}^\dagger c_j + \mathrm{h.c.})
+    $$
+
+    in the Holstein model or the Su–Schrieffer–Heeger model (`ssh=True`). The phonon state is Gaussian in the modes
+    with the momenta $q_m = 2\pi m / N$, and the energy leaves out the zero-point energy of the phonons.
+    """
 
     k: float
     g: float
@@ -329,7 +301,7 @@ class Polaron(NamedTuple):
 
     def energy(self, state):
         G = None if isinstance(state, Coherent) else state.Gamma_b
-        return polaron_energy_sym(state.Delta_R, G, *self)
+        return polaron_energy(state.Delta_R, G, *self)
 
 
 class DensityPhonon(NamedTuple):

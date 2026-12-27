@@ -13,7 +13,7 @@ comparison: >-
   In Fig. 5(a), the first HB peak with a rectangular window is
   0.0022 t₀ below the printed position (reading error 0.012 t₀).
   The computed height is 26.21 and the printed height is 24.36 ± 0.16 in units of 1/t₀.
-limits: This checks one peak. The original window and damping remain unknown.
+limits: This checks one peak. The paper does not state how long the evolution lasted.
 ```
 
 Provide a single public HTTPS URL or repository file path for `evidence`, citing the exact line, panel, or trace. For a new calculation, include the commit hash, command, settings, and output location in the linked record, and state any reduced sizes or inferred inputs explicitly.

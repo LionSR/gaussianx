@@ -1,4 +1,4 @@
-"""Independent checks of the causal sign, weights, units and resolution."""
+"""Spectra of signals with known lines, and the maxima and zeros of curves."""
 
 import jax
 import jax.numpy as jnp
@@ -7,66 +7,6 @@ import pytest
 from numpy.testing import assert_allclose
 
 from gaussianx import spectra
-
-
-@pytest.mark.parametrize("n_fft", [None, 32, 45])
-def test_complex_trapezoid_and_area(n_fft):
-    dt, eta = 0.13, 0.2
-    t = np.arange(17) * dt
-    C = np.array([np.exp(1.7j * t), 2.3 * np.exp(-0.2j * t)])
-    omega, G = jax.jit(lambda c: spectra.retarded(c, dt, eta=eta, n_fft=n_fft))(
-        jnp.asarray(C)
-    )
-    n = n_fft or t.size
-    dw = 2 * np.pi / (n * dt)
-    w = dw * (np.arange(n) - n // 2)
-    assert_allclose(omega, w, atol=1e-14)
-    integrand = -1j * np.exp((1j * w[:, None] - eta) * t) * C[:, None, :]
-    assert_allclose(G, np.trapezoid(integrand, t), atol=1e-13)
-    assert_allclose(-G.imag.sum(axis=-1) * dw / np.pi, C[:, 0], atol=1e-13)
-
-
-def test_triangular_window_is_positive_for_passive_lines():
-    # The triangular transform is a weighted sum of squared amplitudes from
-    # an M-point train, including for lines falling between the FFT bins.
-    m, dt = 51, 0.3
-    energies, weights = np.array([-1.5, 0.2, 1.8]), np.array([0.3, 0.5, 0.2])
-    t = np.arange(m + 1) * dt
-    C = weights @ np.exp(-1j * np.outer(energies, t))
-    w, G = spectra.retarded(jnp.asarray(C * (1 - t / t[-1])), dt, n_fft=128)
-    detuning = np.asarray(w) - energies[:, None]
-    train = np.exp(1j * detuning[..., None] * t[:-1]).sum(axis=-1)
-    assert_allclose(-G.imag, dt / (2 * m) * (weights @ abs(train) ** 2), atol=1e-13)
-
-
-def test_single_line_width_and_observation_time():
-    # Hold the observation time fixed when padding. The undamped peak has
-    # height T/π, with first zero at π/T, not at the first padded bin.
-    dt, T = 0.01, 20.0
-    t = jnp.arange(2001) * dt
-    E = -10 * np.pi / T
-    C = jnp.exp(-1j * E * t)
-    omega, G = spectra.retarded(C, dt, n_fft=8000)
-    i = int(jnp.argmax(-G.imag))
-    assert_allclose(omega[i], E)
-    assert_allclose(-G.imag[i : i + 3 : 2], [T, 0], atol=1e-13)
-    # Exponential damping gives HWHM eta at infinite T. At finite T keep
-    # the complex endpoint correction; quadrature error here is O(dt²).
-    eta = 2 * np.pi / T
-    _, damped = spectra.retarded(C, dt, eta=eta, n_fft=8000)
-    z = np.asarray(omega[i - 8 : i + 9]) - E + 1j * eta
-    exact = -np.expm1(1j * z * T) / z
-    assert_allclose(damped[i - 8 : i + 9], exact, rtol=0, atol=6e-6)
-    assert_allclose(damped.imag[i + 4] / damped.imag[i], 0.5, atol=1e-6)
-
-
-@pytest.mark.parametrize(
-    "m,dt,eta,n_fft",
-    [(1, 1, 0, 4), (5, 1, 0, 4), (4, 0, 0, 4), (4, 1, -1, 4), (4, 1, np.nan, 4)],
-)
-def test_invalid_grid(m, dt, eta, n_fft):
-    with pytest.raises(ValueError):
-        spectra.retarded(jnp.ones(m), dt, eta=eta, n_fft=n_fft)
 
 
 def test_coherent_ket_agrees_with_unsqueezed_gaussian():

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import bosons, overlap, polaron
+from gaussianx import bosons, overlap, polaron, vqs
 
 
 def covariance(X, K):
@@ -68,7 +68,7 @@ def test_vacuum_projection_sec_iii():
     )
     actual = overlap.amplitude(*vacuum, d, G)
     assert_allclose(actual, expected, rtol=1e-13)
-    assert_allclose(abs(actual) ** 2, polaron.residue(d, G), rtol=1e-13)
+    assert_allclose(abs(actual) ** 2, polaron.residue(vqs.BosonGaussian(d, G)), rtol=1e-13)
 
 
 def test_continuous_determinant_phase_and_gradient():
