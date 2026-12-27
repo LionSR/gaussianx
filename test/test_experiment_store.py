@@ -36,6 +36,7 @@ from gaussianx.experiment import (
     run_cli,
     runs,
     stacked,
+    store,
     subcommand_cli,
     sweep,
     write_data,
@@ -507,6 +508,24 @@ def _ask_for_the_same_run(folder: Path, process: int) -> dict[str, float]:
         _wait_for(folder / "computed_by_0")
         (folder / "second_call").touch()
     return cache_or_run(SweepConfig(), compute, root=folder / "runs").metrics
+
+
+def test_sweep_drops_compiled_programs_near_the_limit_of_memory_maps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    maps, limit = tmp_path / "maps", tmp_path / "limit"
+    limit.write_text("10\n")
+    monkeypatch.setattr(store, "_MAPS", maps)
+    monkeypatch.setattr(store, "_MAX_MAPS", limit)
+    traced = []
+
+    @jax.jit
+    def square(x):
+        traced.append(x)
+        return x**2
+
+    for x, held in enumerate((0, 5, 6)):
+        maps.write_text("a map\n" * held)
+        sweep([_Square(x=x)], lambda config, run: {"y": float(square(config.x))}, root=tmp_path)
+    assert len(traced) == 2
 
 
 def test_a_run_is_computed_by_one_process_at_a_time(tmp_path: Path):
