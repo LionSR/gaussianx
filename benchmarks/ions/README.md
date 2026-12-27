@@ -14,7 +14,7 @@ python -m benchmarks.ions.profile                      # time and memory of the 
 python -m pytest test/variational/test_ions.py test/operator/test_strings.py
 ~~~
 
-All runs together take about 150 hours of single processes. The finished runs are kept in `runs/`, which is not part of the repository.
+All runs together take about 150 hours of single processes. A line of the phase diagram takes about half an hour and the longest one 4.4 hours. A line that is interrupted starts again. The finished runs are kept in `runs/`, which is not part of the repository.
 
 | File in `data/` | Content | Figures |
 |---|---|---|
