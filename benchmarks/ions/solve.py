@@ -1,257 +1,109 @@
-"""Variational minimization of the dressed Gaussian energy of the ion chain."""
+"""Model, start states, minimization and observables of the dressed ion chain."""
 
 from copy import replace
-from operator import itemgetter
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from gaussianx import minimizers
-from gaussianx.dynamics import max_abs
-from gaussianx.gaussian import fermions
+from gaussianx.gaussian import bosons
+from gaussianx.geometry import expm
+from gaussianx.geometry.tangent import symmetric_function
+from gaussianx.lattice import power_law_coupling
 from gaussianx.models import ions
-
-# Calibration of the published panels; see README.md.
-HOPPING, COEFFICIENT = 2.0, 1.0
-
-
-def model(N, xi, F_z, *, hopping=HOPPING, coefficient=COEFFICIENT, B=0.0):
-    """ω_z = 1, 2m = 1, β = 10^ξ and hopping/r³ on every directed pair."""
-    K = ions.stiffness(N, 10.0**xi, coefficient=coefficient)
-    return ions.SpinHolstein(K, hopping * ions.dipolar(N), F_z, B)
+from gaussianx.operator import DensityPhonon
+from gaussianx.transformations import LangFirsov
+from gaussianx.vqs import BosonGaussian, FermionGaussian, NonGaussian, SlaterKet
 
 
-def vacuum_root(H):
-    """Symmetric square root of the uncoupled Γ_pp = M Ω Mᵀ."""
-    omega, M, _ = ions.modes(H.K)
-    return (M * jnp.sqrt(omega)) @ M.T
+def model(N, xi, F_z) -> DensityPhonon:
+    """Eq. S15 for ω_z = 1, 2m = 1 and β = 10^ξ, with the hopping 2/r³ on every directed pair; see README.md."""
+    K = ions.stiffness(N, 10.0**xi, coefficient=1.0)
+    return ions.spin_holstein(K, 2 * power_law_coupling(jnp.arange(N), 3.0), F_z)
 
 
-def polaron(H, fraction=1.0):
-    """λ that removes this fraction of the linear coupling: G = (fraction − 1) 2F̄."""
-    return -2 * fraction * H.F_bar * jnp.linalg.inv(H.K)
+def start(H, N_e, spacing) -> NonGaussian:
+    """Slater determinant of N_e nearly localized spins, over oscillators in their ground state.
 
+    The spins stand at this distance from each other at the right end of the chain, from one block (1) to a wave over
+    the whole chain (N/N_e). Minimizations from all these spacings also find the extended states of soft chains.
 
-class Solution(NamedTuple):
-    state: object
-    chart: dict
-    energy: float
-    gradient: float  # largest component in the chart
-    velocity: float  # largest projected imaginary-time velocity
-    iterations: int
-    converged: bool
-
-
-def covariance(chart, reference=None):
-    """Slater orbitals, or a Majorana rotation of a reference covariance."""
-    if "orbitals" in chart:
-        return ions.slater(chart["orbitals"])
-    return ions.rotated(reference, chart["generator"])
-
-
-def state_of(H, chart, reference=None):
-    return ions.trial_state(
-        H, covariance(chart, reference), chart["lam"], chart["root"]
-    )
-
-
-def number(state):
-    """Mean particle number; no host conversion, so usable in compiled code."""
-    return fermions.density_correlations(state.reference.fermions.Gamma_f)[0].sum()
-
-
-def _objective(chart, H, reference, target, penalty):
-    """E + B⟨N⟩ plus a quadratic penalty on the mean number of a paired state."""
-    state = state_of(H, chart, reference)
-    return H.energy(state) + penalty * (number(state) - target) ** 2 / 2
-
-
-def minimum(
-    H, chart, reference, target, penalty, gtol, maxiter
-) -> minimizers.SolveResult:
-    """Pure L-BFGS minimum of `_objective`; 30 curvature pairs."""
-    return minimizers.lbfgs(
-        _objective,
-        chart,
-        H,
-        reference,
-        target,
-        penalty,
-        gtol=gtol,
-        max_steps=maxiter,
-        memory=30,
-    )
-
-
-_minimum = jax.jit(minimum)
-_minima = jax.jit(jax.vmap(minimum, in_axes=(None, 0, None, None, None, None, None)))
-
-
-@jax.jit
-def _velocity(H, state):
-    return max_abs(state.imaginary_time_rhs(H))
-
-
-def velocity(H, state):
-    """Largest projected imaginary-time velocity, S20–S23.
-
-    A Slater reference fixes the total number, which removes one column of
-    λ. The λ equation divides by the density covariance and is undefined
-    (reported as nan or inf) where that is singular, as in a Fock state.
+    λ starts at zero. A minimization that starts with λ = K⁻¹B, which removes the linear coupling, stops in a higher
+    state at strong coupling: every hop then moves the oscillators as well, and this suppresses the hopping.
     """
-    N = H.K.shape[-1]
-    fixed = bool(jnp.allclose(state.reference.fermions.Gamma_f[:N, N:], 0))
-    gate = replace(state.transformation, fixed_number=fixed)
-    return float(_velocity(H, replace(state, transformation=gate)))
+    N = H.K_x.shape[0]
+    sites = N - spacing * np.arange(N_e, 0, -1) + (spacing - 1) // 2
+    orbitals = jnp.linalg.qr(jnp.eye(N)[:, sites] + 0.05 * np.random.default_rng(0).normal(size=(N, N_e)))[0]
+    _, root = symmetric_function(jnp.sqrt, H.K_x)  # Γ_pp of the oscillators without coupling
+    vacuum = BosonGaussian(jnp.zeros(2 * N), bosons.pure_covariance_from_cholesky(jnp.linalg.cholesky(root)))
+    return NonGaussian(ions.SpinPhononState(vacuum, SlaterKet(orbitals)), LangFirsov(jnp.zeros((N, N))))
 
 
-def _solution(H, found, reference) -> Solution:
-    state = state_of(H, found.value, reference)
-    return Solution(
-        state,
-        found.value,
-        float(found.objective),
-        float(found.residual),
-        velocity(H, state),
-        int(found.steps),
-        bool(found.converged),
-    )
+def _lowest(objective, H, state, max_steps):
+    # The gradient grows with the highest frequency of the phonons, and so does the tolerance.
+    tol = 1e-6 * jnp.sqrt(jnp.linalg.eigvalsh(H.K_x)[-1])
+    return minimizers.minimize(objective, state, "lbfgs", tol=tol, max_steps=max_steps, memory=30)
 
 
-def solve(
-    H, chart, reference=None, *, target=0.0, penalty=0.0, gtol=1e-8, maxiter=20000
-) -> Solution:
-    """Compiled L-BFGS in an unconstrained chart; the result is a stationary point only.
+def minimize(H, state, *, max_steps=3000) -> minimizers.SolveResult:
+    """Stationary state reached from `state` with its particle number."""
+    found = _lowest(jax.tree_util.Partial(DensityPhonon.relaxed_energy, H), H, state, max_steps)
+    return replace(found, value=H.relax(found.value))
 
-    With penalty > 0 the objective is E + B⟨N⟩ + penalty (⟨N⟩ − target)²/2
-    and `energy` is that value; see `constrained`. `converged` means that the
-    largest gradient component is at most gtol.
+
+def paired(state) -> NonGaussian:
+    """The state with a weak p-wave pairing between neighboring spins, as a start for `minimize_paired`.
+
+    The attraction by the uniform phonon mode depends on the fluctuations of the particle number alone. It leaves the
+    relative signs of the pairs open, and each choice of the signs has a stationary state of nearly the same energy.
     """
-    found = _minimum(H, chart, reference, target, penalty, gtol, maxiter)
-    return _solution(H, found, reference)
+    Gamma_f = state.reference.fermions.Gamma_f
+    N = Gamma_f.shape[0] // 2
+    pairing, zero = 0.2 * (jnp.eye(N, k=1) - jnp.eye(N, k=-1)), jnp.zeros((N, N))
+    U = expm(jnp.block([[zero, pairing], [pairing, zero]]))
+    return replace(state, reference=replace(state.reference, fermions=FermionGaussian(U @ Gamma_f @ U.T)))
 
 
-def solve_checkpointed(run, H, chart, *, gtol=1e-8, maxiter=20000, chunk=500, each=None) -> tuple[Solution, bool]:
-    """`solve` for a Slater chart in pieces of `chunk` steps, checkpointed in the experiment `run`.
+def _excess(state, N_e):
+    return jnp.trace(state.reference.fermions.density_matrix).real - N_e
 
-    The L-BFGS state, curvature pairs included, is saved after every piece
-    (`Run.checkpointed`), so a stopped process continues the same iteration.
-    `each(result)` is called after every piece, for a trace. Returns the
-    solution and whether the last line search found no step.
+
+def _penalized(H, field, N_e, penalty, state):
+    excess = _excess(state, N_e)
+    return H.relaxed_energy(state) + field * excess + penalty * excess**2 / 2
+
+
+def minimize_paired(H, state, N_e, *, rounds=8, max_steps=3000) -> minimizers.SolveResult:
+    """Paired state of the mean number N_e that is reached from `state` (augmented Lagrangian).
+
+    The phonons attract, so the energy is a concave function of the particle number with curvature down to
+    −8 F̄²/ω_z². A chemical potential alone does not hold the filling, and the penalty has to exceed this curvature.
+    `objective` is the Lagrange function, so the small error of the number does not enter it in first order. If this
+    error exceeds 1e-4, the energy is infinite, so that the state is never taken for the lowest one.
     """
-    args = (H, None, 0.0, 0.0)
-
-    def piece(x0, total):
-        return minimizers.lbfgs(_objective, x0, *args, gtol=gtol, max_steps=total, memory=30, keep_state=True)
-
-    def advance(found):
-        found = piece(found.aux["state"], min(maxiter, int(found.steps) + chunk))
-        if each is not None:
-            each(found)
-        return found
-
-    found = run.checkpointed(
-        piece(chart, 0), advance, lambda r: r.converged | ~r.aux["state"].active | (r.steps >= maxiter)
-    )
-    return _solution(H, found, None), not bool(found.aux["state"].active)
+    penalty = 2 * H.B_x[0, 0] ** 2 + 8
+    field = jnp.zeros(())
+    for _ in range(rounds):
+        objective = jax.tree_util.Partial(_penalized, H, field, float(N_e), penalty)
+        found = _lowest(objective, H, state, max_steps)
+        state, excess = found.value, _excess(found.value, N_e)
+        if abs(excess) < 1e-5:
+            break
+        field = field + penalty * excess
+    held = abs(excess) < 1e-4
+    energy = found.objective if held else jnp.inf
+    return replace(found, value=H.relax(state), objective=energy, converged=found.converged & held)
 
 
-def solve_batch(H, charts, *, gtol=1e-8, maxiter=20000) -> list[Solution]:
-    """Slater starts of one shape as a single vmapped loop, for an accelerator.
-
-    The batch iterates until its slowest start stops. On a CPU that is slower
-    than `solve` on each start in turn; see README.md.
-    """
-    stacked = jax.tree.map(lambda *leaves: jnp.stack(leaves), *charts)
-    found = _minima(H, stacked, None, 0.0, 0.0, gtol, maxiter)
-    return [
-        _solution(H, jax.tree.map(itemgetter(i), found), None)
-        for i in range(len(charts))
-    ]
-
-
-def number_variance(state):
-    return float(state.reference.fermions.number_variance())
-
-
-@jax.jit
-def _constrained(
-    H, chart, reference, target, penalty, rounds, tol, gtol, maxiter
-) -> tuple[jax.Array, minimizers.SolveResult, jax.Array]:
-    def running(carry):
-        done, _, _, excess = carry
-        return (done < rounds) & ~(abs(excess) < tol)
-
-    def multiplier_round(carry):
-        done, B, found, _ = carry
-        found = minimum(
-            H._replace(B=B), found.value, reference, target, penalty, gtol, maxiter
-        )
-        found = replace(found, aux=None)  # the structure of `start`
-        excess = number(state_of(H, found.value, reference)) - target
-        B = jnp.where(abs(excess) < tol, B, B + penalty * excess)
-        return done + 1, B, found, excess
-
-    start = minimizers.SolveResult(chart, jnp.inf, 0, False, jnp.inf)
-    return jax.lax.while_loop(running, multiplier_round, (0, H.B, start, jnp.inf))[1:]
-
-
-def constrained(
-    H, chart, reference, target, *, rounds=8, tol=1e-6, gtol=1e-8, maxiter=20000
-):
-    """Paired minimum at fixed mean number by the augmented Lagrangian method.
-
-    The phonons attract: −4 F̄² nᵀK⁻¹n makes the energy concave in the particle
-    number with curvature down to −8 F̄²/ω_z², so a chemical potential alone
-    does not hold the filling. Each round minimizes
-    E + B⟨N⟩ + penalty (⟨N⟩ − target)²/2 with penalty = 8 F̄² + 8, which
-    exceeds that curvature, and then moves B by penalty (⟨N⟩ − target). The
-    rounds are one compiled loop. Returns the solution of the last round,
-    with `energy` replaced by the bare E at B = 0, and the final B and number
-    mismatch. It counts as converged only if the mismatch is below `tol` too.
-    """
-    B, found, excess = _constrained(
-        H, chart, reference, target, 8 * H.F_bar**2 + 8, rounds, tol, gtol, maxiter
-    )
-    solution = _solution(H, found, reference)
-    bare = float(H._replace(B=0.0).energy(solution.state))
-    converged = solution.converged and abs(float(excess)) < tol
-    return solution._replace(energy=bare, converged=converged), float(B), float(excess)
-
-
-def recenter(solution, generator):
-    """Reference covariance and paired chart: a Slater solution rotated by `generator`."""
-    chart = {
-        "generator": generator,
-        "lam": solution.chart["lam"],
-        "root": solution.chart["root"],
-    }
-    return solution.state.reference.fermions.Gamma_f, chart
-
-
-@jax.jit
-def observables(H, state):
-    """Density, textures, correlators and phonon numbers of one state."""
-    N = H.K.shape[-1]
-    b, Gamma_f = state.reference.bosons, state.reference.fermions.Gamma_f
-    lam = state.transformation.lam
-    omega, M, _ = ions.modes(H.K)
-    x, cdw, Pi = ions.textures(Gamma_f, lam, b.Delta_R[:N])
-    coherent, fluctuation = ions.phonons(
-        omega, M, Gamma_f, lam, b.Delta_R[:N], b.Gamma_b
-    )
-    q = jnp.linspace(0, 2 * jnp.pi, 2 * N + 1)
+def observables(H, state) -> dict:
+    """Densities ⟨n_i⟩ and ⟨n_i n_j⟩, the correlator Π (S41), and the phonon numbers per site (S42, S43)."""
+    moments = state.density_moments()
+    displaced, fluctuating = ions.phonons(H.K_x, moments)
     return {
-        "density": fermions.density_correlations(Gamma_f)[0],
-        "displacement": x,
-        "cdw": cdw,
-        "Pi": Pi,
-        "n_coherent": coherent,
-        "n_fluctuation": fluctuation,
-        "q": q,
-        "structure": ions.structure_factor(Gamma_f, q),
-        "pairs": ions.pair_correlations(Gamma_f, lam, b.Gamma_b),
-        "anomalous": ions.pair_order(Gamma_f, lam, b.Gamma_b),
-        "zero_point": omega.sum() / 2,
+        "density": jnp.diagonal(moments.rho).real,
+        "pairs": moments.nn,
+        "Pi": ions.correlator(moments),
+        "n_c": displaced,
+        "n_s": fluctuating + 0.5,  # with the vacuum of one mode per site, as in the paper
     }

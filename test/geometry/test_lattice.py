@@ -14,7 +14,6 @@ from gaussianx.lattice import (
     rectangular_hopping,
     translation_perms,
 )
-from gaussianx.models import ions
 from gaussianx.operator import Hubbard
 from gaussianx.vqs import SpinSlater
 
@@ -355,9 +354,6 @@ def test_power_law_coupling():
     ref = strength * ((dist + np.eye(9)) ** -3 - np.eye(9))
     assert_allclose(K, ref, rtol=1e-14, atol=1e-15)
     assert_allclose(np.diag(K), 0.0, atol=0.0)
-
-    # 1D open chain matches ions.dipolar
-    assert_allclose(power_law_coupling(jnp.arange(6), 3.0), ions.dipolar(6), rtol=0, atol=1e-15)
 
     # Cutoff retains only bonds with r <= cutoff
     K_cut = power_law_coupling(square, exponent=6.0, strength=1.5, cutoff=1.01)

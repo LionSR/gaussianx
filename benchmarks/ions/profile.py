@@ -11,7 +11,7 @@ import tyro
 
 from gaussianx.experiment import peak_rss_bytes
 from gaussianx.gaussian import fermions, strings
-from gaussianx.models import ions
+from gaussianx.lattice import power_law_coupling
 
 
 def paired_state(N: int, seed: int = 0):
@@ -34,7 +34,7 @@ def timed(function, argument, repeats):
 
 def measure(N: int, repeats: int):
     Gamma_f = paired_state(N)
-    weights = ions.dipolar(N)
+    weights = power_law_coupling(jnp.arange(N), 3.0)
 
     def kinetic(Gamma_f):
         return jnp.sum(weights * strings.hopping(Gamma_f)).real

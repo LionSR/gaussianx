@@ -710,14 +710,11 @@ class FermionGaussian(ProjectedFlow):
             G.shape[-1], key, G.dtype, scale, batch_shape=G.shape[:-2], particle_hole=True
         )
         G_rot = fermions.symmetrize_nambu_covariance((U @ G @ U.conj().mT).astype(G.dtype))
+        # One McWeeny step removes the rounding errors of a pure state.
+        square = G_rot @ G_rot
+        polished = fermions.symmetrize_nambu_covariance(3.0 * square - 2.0 * (square @ G_rot))
         is_pure = jnp.max(jnp.abs(G @ G - G)) < 1.0e-5
-
-        def _mcweeny_polish(M):
-            M2 = M @ M
-            return fermions.symmetrize_nambu_covariance(3.0 * M2 - 2.0 * (M2 @ M))
-
-        G_out = jax.lax.cond(is_pure, _mcweeny_polish, lambda x: x, G_rot)
-        return FermionGaussian(G_out.astype(G.dtype))
+        return FermionGaussian(jnp.where(is_pure, polished, G_rot).astype(G.dtype))
 
     def contract_terms(self, word):
         return _contract_fermion_word(self.Gamma_f, word)

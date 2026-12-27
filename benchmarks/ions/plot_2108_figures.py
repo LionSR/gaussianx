@@ -1,634 +1,210 @@
-"""Generate standalone 1-to-1 figures for Knörzer et al. (arXiv:2108.13730v2).
+r"""Figures of `arXiv:2108.13730v2` in the layout and the colors of the paper.
 
-Generates individual PDFs matching the published layouts of arXiv:2108.13730v2:
-
-- ``fig1_2108_modes.pdf``: Figs. 1(b) normal-mode spectrum (xi = 3, 0, -0.9, -3)
-  and 1(c) real-space coupling g_{in} at xi = 0 (x = site i, y = mode n).
-- ``figS1_2108_exchange.pdf``: Fig. S1 normalized transverse exchange decay from site 24.
-- ``figS2_2108_couplings.pdf``: Fig. S2 coupling matrices g_{in} at xi = 3.0 and xi = -3.0.
-- ``figS3_2108_energies.pdf``: Fig. S3 ground-state energies E/(2N) at nu = 1/4 vs digitized NGS/DMRG.
-- ``figS4_2108_textures.pdf``: Fig. S4 (and Fig. 3 NGS counterpart) polaron correlators Pi_{ji}
-  and site densities <c_i^dag c_i> for the four quarter-filling regimes.
-- ``figS5_2108_structure.pdf``: Fig. S5 density structure factors S(q)/4 for panels (a, b, c).
-- ``figS6_2108_domain_wall.pdf``: Fig. S6 phase-separated domain-wall profile (a) and
-  domain-wall width W_z vs F_z (b) across N <= 96 at nu = 1/2, xi = 3.
-- ``fig2_2108_phase_diagram.pdf``: Fig. 2 variational NGS phase diagram boundaries at nu = 1/2 and 1/4.
+`FIGURES` names the function that draws a figure and the files of `data/` that this function takes.
 """
 
-from __future__ import annotations
+from functools import partial
 
-import argparse
-from pathlib import Path
-
-import jax
+from matplotlib.axes import Axes
+from matplotlib.colors import TwoSlopeNorm
+from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import xarray as xr
 
-from gaussianx import plotting
-from gaussianx.experiment import read_arrays
-from gaussianx.models import ions
+from gaussianx.plotting import BLUE, GOLD, GRAY, INK, PLUM, TEAL, box_spines
 
-HERE = Path(__file__).resolve().parent
-ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "knoerzer_2021_ions"
-
-
-def plot_fig1() -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. 1(b, c) (panel (a) is schematic)."""
-    N = 48
-    xis = [3.0, 0.0, -0.9, -3.0]
-    styles = [
-        (plotting.RUST, "--", "o"),
-        (plotting.GOLD, "-.", "o"),
-        (plotting.BLUE, ":", "o"),
-        (plotting.INK, "-", "o"),
-    ]
-    modes_idx = np.arange(1, N + 1)
-
-    with plotting.style():
-        fig, (ax_b, ax_c) = plt.subplots(
-            1, 2, figsize=(9.4, 3.85), gridspec_kw={"width_ratios": [1.05, 1.08]}
-        )
-
-        # (b) Normal-mode spectrum: plot both eig(I + beta L) (matching published 4200 scale)
-        # and literal frequencies sqrt(eig(I + beta L))
-        for sp in ("top", "right"):
-            ax_b.spines[sp].set_visible(True)
-        for xi, (col, ls, mk) in zip(xis, styles):
-            K = ions.stiffness(N, 10.0**xi, coefficient=1.0)
-            w, _, _ = ions.modes(K, mass=0.5)
-            w_np = np.asarray(w)
-            eig_np = w_np**2
-            ax_b.semilogy(
-                modes_idx,
-                eig_np,
-                ls=ls,
-                color=col,
-                marker=mk,
-                ms=2.6,
-                markevery=1,
-                lw=1.1,
-                label=rf"$\xi={xi:g}$ ($\Omega_n^2/\omega_z^2$)",
-            )
-            if xi == 3.0:
-                ax_b.semilogy(
-                    modes_idx,
-                    w_np,
-                    ls="-",
-                    color=plotting.TEAL,
-                    lw=1.35,
-                    label=r"$\xi=3$ (literal $\Omega_n/\omega_z$)",
-                )
-        ax_b.set_xlim(1, 48)
-        ax_b.set_ylim(0.85, 5500)
-        ax_b.set_xticks([1, 10, 20, 30, 40])
-        ax_b.set_xlabel(r"Normal mode index $n$")
-        ax_b.set_ylabel(r"$\Omega_n^2/\omega_z^2$  (and literal $\Omega_n/\omega_z$)")
-        ax_b.set_title(r"(b) Normal-mode spectrum ($K = I + 10^\xi L$)", fontsize=9.5)
-        ax_b.legend(loc="center right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.92)
-
-        # (c) Coupling g_{in} at xi = 0 with x = Spin site i, y = Normal mode index n
-        K0 = ions.stiffness(N, 1.0, coefficient=1.0)
-        _, _, g0 = ions.modes(K0, mass=0.5)
-        g0_np = np.asarray(g0)  # shape (N_site, N_mode); transpose for y=mode, x=site
-        vmax = float(np.max(np.abs(g0_np)))
-        im = ax_c.imshow(
-            g0_np.T,
-            origin="lower",
-            extent=(0.5, N + 0.5, 0.5, N + 0.5),
-            cmap="coolwarm",
-            vmin=-vmax,
-            vmax=vmax,
-            aspect="equal",
-        )
-        cbar = fig.colorbar(im, ax=ax_c, fraction=0.046, pad=0.03)
-        cbar.set_ticks([-0.2, -0.1, 0.0, 0.1, 0.2])
-        ax_c.set_xticks([1, 10, 20, 30, 40])
-        ax_c.set_yticks([1, 10, 20, 30, 40])
-        ax_c.set_xlabel(r"Spin site $i$")
-        ax_c.set_ylabel(r"Normal mode index $n$")
-        ax_c.set_title(r"(c) Coupling $g_{in}$ ($\xi = 0$)", fontsize=9.5)
-
-        plotting.savefig(fig, HERE / "fig1_2108_modes.pdf", webp=ASSETS / "repro_2108_fig1.webp", close=True)
+SITES, TICKS = np.arange(1, 49), (10, 20, 30, 40)
+SPIN, MODE = "Spin site $i$", "Normal mode index $n$"
+FORCE, WIDTH = "Coupling $F_z$", r"$W_z$"
+HALVES = {np.pi / 2: r"$\pi/2$", np.pi: r"$\pi$", 3 * np.pi / 2: r"$3\pi/2$"}
+NEAR_PI = {np.pi - 0.4: r"$\pi - 0.4$", np.pi: r"$\pi$", np.pi + 0.4: r"$\pi + 0.4$"}
 
 
-def plot_figS1() -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S1 (exchange decay from site 24)."""
-    N = 48
-    betas = np.array([0.1, 0.01, 0.001])
-    # Printed S4 uses coefficient=1; published Fig. S1 upper green curve matches coefficient=2
-    J1 = np.asarray(ions.exchange(ions.stiffness(N, betas, coefficient=1.0)))[:, 23, 24:47]
-    r1 = J1 / J1[:, :1]
-    J2 = np.asarray(ions.exchange(ions.stiffness(N, betas, coefficient=2.0)))[:, 23, 24:47]
-    r2 = J2 / J2[:, :1]
-    j = np.arange(1, 24)
-
-    with plotting.style():
-        fig, ax = plt.subplots(figsize=(5.5, 4.0))
-        for sp in ("top", "right"):
-            ax.spines[sp].set_visible(True)
-        # Plot coefficient=2 (matching published curves) and coefficient=1 (printed S4)
-        ax.semilogy(j, r2[0], ":", color=plotting.TEAL, lw=1.5, label=r"$\log\beta_{x,y}=-1$ ($2\beta$)")
-        ax.semilogy(j, r1[0], ":", color=plotting.TEAL, lw=1.0, alpha=0.55, label=r"$\log\beta_{x,y}=-1$ ($\beta$, S4)")
-        ax.semilogy(j, r2[1], "--", color=plotting.INK, lw=1.4, label=r"$\log\beta_{x,y}=-2$")
-        ax.semilogy(j, r2[2], "-", color=plotting.BLUE, lw=1.4, label=r"$\log\beta_{x,y}=-3$")
-        ax.semilogy(j, j.astype(float) ** -3, "o", color=plotting.BLUE, ms=4.0, label=r"$1/j^3$")
-        ax.set_xlim(0, 24)
-        ax.set_ylim(5e-5, 1.5)
-        ax.set_xticks([0, 5, 10, 15, 20])
-        ax.set_xlabel(r"$j$")
-        ax.set_ylabel(r"$J_{i, i+j} / J_{i, i+1}$")
-        ax.set_title(r"Transverse exchange decay from site $i = 24$ ($N = 48$)", fontsize=9.5)
-        ax.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor="white", framealpha=0.92)
-        plotting.savefig(fig, HERE / "figS1_2108_exchange.pdf", webp=ASSETS / "repro_2108_figS1.webp", close=True)
+def panel(ax: Axes, letter: str, **settings) -> None:
+    box_spines(ax)
+    ax.text(0.04, 0.95, f"({letter})", va="top", transform=ax.transAxes, **settings)
 
 
-def plot_figS2() -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S2 (g_{in} at xi = 3.0 and -3.0)."""
-    N = 48
-    with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(8.8, 3.7))
-        for ax, xi in zip(axes, (3.0, -3.0)):
-            K = ions.stiffness(N, 10.0**xi, coefficient=1.0)
-            _, _, g = ions.modes(K, mass=0.5)
-            g_np = np.asarray(g)  # (site i, mode n)
-            vmax = float(np.max(np.abs(g_np)))
-            vmin = float(np.min(g_np))
-            # Match published Fig. S2: soft panel colorbar spans [min, max], stiff is symmetric
-            im = ax.imshow(
-                g_np.T,
-                origin="lower",
-                extent=(0.5, N + 0.5, 0.5, N + 0.5),
-                cmap="coolwarm",
-                vmin=vmin if xi > 0 else -vmax,
-                vmax=vmax,
-                aspect="equal",
-            )
-            fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
-            ax.set_xticks([1, 10, 20, 30, 40])
-            ax.set_yticks([1, 10, 20, 30, 40])
-            ax.set_xlabel(r"Spin site $i$")
-            ax.set_ylabel(r"Normal mode index $n$")
-            ax.set_title(rf"$\xi = {xi:.1f}$", loc="center", fontsize=10)
-        plotting.savefig(fig, HERE / "figS2_2108_couplings.pdf", webp=ASSETS / "repro_2108_figS2.webp", close=True)
+def couplings(fig: Figure, ax: Axes, g: xr.DataArray) -> None:
+    image = ax.imshow(g.transpose("mode", "site"), origin="lower", extent=(0.5, 48.5, 0.5, 48.5), cmap="coolwarm")
+    fig.colorbar(image, ax=ax)
+    box_spines(ax)
+    ax.set(xlabel=SPIN, ylabel=MODE, xticks=(1, *TICKS), yticks=(1, *TICKS))
 
 
-def plot_figS3() -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S3 (ground-state energies at nu = 1/4)."""
-    pub = pd.read_csv(HERE / "s3.csv")
-    eng = pd.read_csv(HERE / "energies.csv")
-    eng = eng[(eng["N"] == 48) & (eng["N_e"] == 12) & (eng["hopping"] == 2.0) & (eng["coefficient"] == 1.0)]
-
-    with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.1))
-        for ax, (panel, xi, ylim) in zip(
-            axes, (("a", -3.0, (-6.0, -1.0)), ("b", 3.0, (9.0, 10.5)))
-        ):
-            for sp in ("top", "right"):
-                ax.spines[sp].set_visible(True)
-            ref = pub[pub["panel"] == panel].sort_values("F_z")
-            ours = eng[eng["xi"] == xi].sort_values("F_z")
-
-            ax.plot(
-                ref["F_z"],
-                ref["E_NGS_published"],
-                "o",
-                color=plotting.RUST,
-                mfc="none",
-                ms=6.0,
-                mew=1.1,
-                label="Published NGS (digitized)",
-            )
-            ax.plot(
-                ref["F_z"],
-                ref["E_DMRG_published"],
-                "x",
-                color=plotting.INK,
-                ms=4.5,
-                mew=1.0,
-                label="Published DMRG (digitized)",
-            )
-            ax.plot(
-                ours["F_z"],
-                ours["slater"],
-                "-",
-                color=plotting.BLUE,
-                lw=1.5,
-                label="gaussianx Slater",
-            )
-            paired = ours.dropna(subset=["paired"])
-            if len(paired) > 0:
-                style_p = "--" if len(paired) > 3 else "D"
-                ax.plot(
-                    paired["F_z"],
-                    paired["paired"],
-                    style_p,
-                    color=plotting.TEAL,
-                    lw=1.5,
-                    ms=4.5,
-                    label=r"gaussianx Paired (fixed $\langle N\rangle$)",
-                )
-            ax.set_xlim(1.85, 3.55)
-            ax.set_ylim(*ylim)
-            ax.set_xlabel(r"Coupling $F_z$")
-            ax.set_title(rf"({panel}) $\xi = {xi:.1f}$ ($\nu = 1/4, N = 48$)", fontsize=9.5)
-            ax.legend(loc="upper right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.92)
-        axes[0].set_ylabel(r"Ground-state energy $E_{\mathrm{GS}} / (2N)$")
-        plotting.savefig(fig, HERE / "figS3_2108_energies.pdf", webp=ASSETS / "repro_2108_figS3.webp", close=True)
+def normal_modes(modes: xr.Dataset) -> Figure:
+    """Fig. 1(b, c): squared frequencies for four elasticities, and the couplings at ξ = 0."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(6.3, 2.8))
+    for xi, color, line in ((3.0, "red", "--"), (0.0, "olive", ":"), (-0.9, "blue", ":"), (-3.0, "black", "-")):
+        square = modes["omega"].sel(xi=xi) ** 2
+        left.semilogy(modes["mode"], square, ls=line, color=color, marker="o", ms=2.5, label=rf"$\xi = {xi:g}$")
+    panel(left, "b")
+    left.set(xlabel=MODE, ylabel=r"$\Omega_n^2 / \omega_z^2$", xlim=(1, 48), ylim=(0.9, 4500), xticks=TICKS)
+    left.legend(loc="center right", bbox_to_anchor=(1.0, 0.57))
+    couplings(fig, right, modes["g"].sel(xi=0.0))
+    right.set_title("(c) Coupling $g_{in}$", loc="left")
+    return fig
 
 
-def plot_figS4(npz_path: Path) -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S4 (and NGS counterpart of Fig. 3)."""
-    data = read_arrays(npz_path, as_dict=True)
-    specs = [
-        ("a", "e", 1.6, 2.1, "SC"),
-        ("b", "f", 0.6, -2.1, ""),
-        ("c", "g", 1.2, -2.1, "CDW"),
-        ("d", "h", 1.5, -2.1, "pCDW"),
-    ]
-    sites = np.arange(1, 49)
-    with plotting.style():
-        fig = plt.figure(figsize=(11.2, 5.8))
-        gs = fig.add_gridspec(3, 4, height_ratios=[0.08, 1.0, 1.0], hspace=0.22, wspace=0.14)
-        for col, (lbl_top, lbl_bot, Fz, xi, tag_txt) in enumerate(specs):
-            Pi = data[f"Pi_{lbl_top}"]
-            dens = data[f"dens_{lbl_top}"]
-            cax = fig.add_subplot(gs[0, col])
-            ax_top = fig.add_subplot(gs[1, col])
-            ax_bot = fig.add_subplot(gs[2, col])
-            for sp in ("top", "right"):
-                ax_top.spines[sp].set_visible(True)
-                ax_bot.spines[sp].set_visible(True)
-
-            if col == 0:
-                im = ax_top.imshow(
-                    Pi,
-                    origin="lower",
-                    extent=(0.5, 48.5, 0.5, 48.5),
-                    cmap="Reds",
-                    vmin=0.0,
-                    vmax=max(float(np.max(Pi)), 1e-4),
-                    aspect="equal",
-                )
-                cb = fig.colorbar(im, cax=cax, orientation="horizontal")
-            else:
-                vmax = 0.10 if col == 2 else max(float(np.max(np.abs(Pi))), 1e-4)
-                im = ax_top.imshow(
-                    Pi,
-                    origin="lower",
-                    extent=(0.5, 48.5, 0.5, 48.5),
-                    cmap="bwr",
-                    vmin=-vmax,
-                    vmax=vmax,
-                    aspect="equal",
-                )
-                cb = fig.colorbar(
-                    im,
-                    cax=cax,
-                    orientation="horizontal",
-                    extend="both" if col == 2 and float(np.max(np.abs(Pi))) > vmax else "neither",
-                )
-            cb.ax.xaxis.set_ticks_position("top")
-            cb.ax.tick_params(labelsize=7.5)
-            cb.locator = plt.MaxNLocator(nbins=3)
-            cb.update_ticks()
-
-            ax_top.set_xticks([10, 20, 30, 40])
-            ax_top.set_xticklabels([])
-            ax_top.set_yticks([10, 20, 30, 40])
-            if col > 0:
-                ax_top.set_yticklabels([])
-            else:
-                ax_top.set_ylabel(r"Phonon index $j$")
-            ax_top.text(
-                0.05,
-                0.93,
-                f"({lbl_top})",
-                transform=ax_top.transAxes,
-                va="top",
-                fontsize=9,
-                bbox={"facecolor": "white", "alpha": 0.78, "edgecolor": "none", "pad": 1.0},
-            )
-            if tag_txt:
-                ax_top.text(0.92, 0.08, tag_txt, transform=ax_top.transAxes, ha="right", va="bottom", fontsize=9)
-
-            ax_bot.plot(sites, dens, "x--", color=plotting.RUST, ms=3.5, lw=0.8, label="gaussianx Slater")
-            if f"dens_{lbl_top}_paired" in data:
-                ax_bot.plot(
-                    sites,
-                    data[f"dens_{lbl_top}_paired"],
-                    "-",
-                    color=plotting.BLUE,
-                    lw=1.0,
-                    alpha=0.8,
-                    label="gaussianx Paired",
-                )
-            ax_bot.set_xlim(1, 48)
-            ax_bot.set_ylim(-0.02, 1.02)
-            ax_bot.set_xticks([10, 20, 30, 40])
-            ax_bot.set_yticks([0.0, 0.25, 0.5, 0.75])
-            if col > 0:
-                ax_bot.set_yticklabels([])
-            else:
-                ax_bot.set_ylabel(r"$\langle c_i^\dagger c_i \rangle$")
-                ax_bot.legend(loc="upper right", fontsize=6.8)
-            ax_bot.set_xlabel(r"Spin index $i$")
-            ax_bot.text(
-                0.05,
-                0.93,
-                f"({lbl_bot})",
-                transform=ax_bot.transAxes,
-                va="top",
-                fontsize=9,
-                bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
-            )
-
-        plotting.savefig(fig, HERE / "figS4_2108_textures.pdf", webp=ASSETS / "repro_2108_figS4.webp", close=True)
+def soft_and_stiff(modes: xr.Dataset) -> Figure:
+    """Fig. S2: couplings of a soft and a stiff chain."""
+    fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.8))
+    for ax, xi in zip(axes, (3.0, -3.0)):
+        couplings(fig, ax, modes["g"].sel(xi=xi))
+        ax.set_title(rf"$\xi = {xi}$", loc="center")
+    return fig
 
 
-def plot_fig3(npz_path: Path) -> None:
-    """1-to-1 NGS comparison matching arXiv:2108.13730v2 Fig. 3 layout (published Fig. 3 is DMRG)."""
-    data = read_arrays(npz_path, as_dict=True)
-    specs = [
-        ("a", "e", 1.6, 2.1, "SC"),
-        ("b", "f", 0.6, -2.1, ""),
-        ("c", "g", 1.2, -2.1, "CDW"),
-        ("d", "h", 1.5, -2.1, "pCDW"),
-    ]
-    sites = np.arange(1, 49)
-    with plotting.style():
-        fig = plt.figure(figsize=(11.2, 5.8))
-        gs = fig.add_gridspec(3, 4, height_ratios=[0.08, 1.0, 1.0], hspace=0.22, wspace=0.14)
-        for col, (lbl_top, lbl_bot, Fz, xi, tag_txt) in enumerate(specs):
-            Pi = data[f"Pi_{lbl_top}"]
-            dens = data[f"dens_{lbl_top}"]
-            cax = fig.add_subplot(gs[0, col])
-            ax_top = fig.add_subplot(gs[1, col])
-            ax_bot = fig.add_subplot(gs[2, col])
-            for sp in ("top", "right"):
-                ax_top.spines[sp].set_visible(True)
-                ax_bot.spines[sp].set_visible(True)
-
-            vmax = 0.10 if col == 2 else max(float(np.max(np.abs(Pi))), 1e-4)
-            im = ax_top.imshow(
-                Pi,
-                origin="lower",
-                extent=(0.5, 48.5, 0.5, 48.5),
-                cmap="bwr",
-                vmin=-vmax,
-                vmax=vmax,
-                aspect="equal",
-            )
-            cb = fig.colorbar(
-                im,
-                cax=cax,
-                orientation="horizontal",
-                extend="both" if col == 2 and float(np.max(np.abs(Pi))) > vmax else "neither",
-            )
-            cb.ax.xaxis.set_ticks_position("top")
-            cb.ax.tick_params(labelsize=7.5)
-            cb.locator = plt.MaxNLocator(nbins=3)
-            cb.update_ticks()
-
-            ax_top.set_xticks([10, 20, 30, 40])
-            ax_top.set_xticklabels([])
-            ax_top.set_yticks([10, 20, 30, 40])
-            if col > 0:
-                ax_top.set_yticklabels([])
-            else:
-                ax_top.set_ylabel(r"Phonon index $j$")
-            ax_top.text(
-                0.05,
-                0.93,
-                f"({lbl_top})",
-                transform=ax_top.transAxes,
-                va="top",
-                fontsize=9,
-                bbox={"facecolor": "white", "alpha": 0.78, "edgecolor": "none", "pad": 1.0},
-            )
-            if tag_txt:
-                ax_top.text(0.92, 0.08, tag_txt, transform=ax_top.transAxes, ha="right", va="bottom", fontsize=9)
-
-            ax_bot.plot(sites, dens, "o-", color=plotting.INK, ms=3.0, lw=0.8, label="gaussianx NGS")
-            ax_bot.set_xlim(1, 48)
-            ax_bot.set_ylim(-0.02, 1.02)
-            ax_bot.set_xticks([10, 20, 30, 40])
-            ax_bot.set_yticks([0.0, 0.25, 0.5, 0.75])
-            if col > 0:
-                ax_bot.set_yticklabels([])
-            else:
-                ax_bot.set_ylabel(r"$\langle 1 + \sigma_i^z \rangle / 2$")
-                ax_bot.legend(loc="upper right", fontsize=6.8)
-            ax_bot.set_xlabel(r"Spin index $i$")
-            ax_bot.text(
-                0.05,
-                0.93,
-                f"({lbl_bot})",
-                transform=ax_bot.transAxes,
-                va="top",
-                fontsize=9,
-                bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
-            )
-
-        plotting.savefig(fig, HERE / "fig3_2108_textures.pdf", webp=ASSETS / "repro_2108_fig3.webp", close=True)
+def exchange_decay(table: pd.DataFrame) -> Figure:
+    """Fig. S1: transverse exchange for twice the printed stiffness, which matches the published curves."""
+    fig, ax = plt.subplots(figsize=(4.2, 3.0))
+    for power, color, line in ((-1, "green", ":"), (-2, "black", "--"), (-3, "blue", "-")):
+        curve = table[(table["coefficient"] == 2) & (table["beta"] == 10.0**power) & (table["distance"] < 24)]
+        ax.semilogy(curve["distance"], curve["ratio"], line, color=color, label=rf"$\log\beta_{{x,y}} = {power}$")
+    distance = np.arange(1.0, 24.0)
+    ax.semilogy(distance, distance**-3, "o", ms=4, label="$1/j^3$")
+    box_spines(ax)
+    ax.set(xlabel="$j$", ylabel="$J_{i,i+j} / J_{i,i+1}$", xticks=range(0, 24, 5))
+    ax.legend()
+    return fig
 
 
-def plot_figS5(npz_path: Path) -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S5 (structure factor S(q)/4)."""
-    data = read_arrays(npz_path, as_dict=True)
-    specs = [
-        ("a", r"$\nu=1/2, \xi=-2.4, F_z=2.1$", (np.pi - 0.4, np.pi + 0.4), [np.pi - 0.4, np.pi, np.pi + 0.4], [r"$\pi-0.4$", r"$\pi$", r"$\pi+0.4$"]),
-        ("b", r"$\nu=1/4, \xi=-2.1, F_z=0.6$", (0.5, 2 * np.pi - 0.5), [np.pi / 2, np.pi, 1.5 * np.pi], [r"$\pi/2$", r"$\pi$", r"$3\pi/2$"]),
-        ("c", r"$\nu=1/4, \xi=-2.1, F_z=1.2$", (0.5, 2 * np.pi - 0.5), [np.pi / 2, np.pi, 1.5 * np.pi], [r"$\pi/2$", r"$\pi$", r"$3\pi/2$"]),
-    ]
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.65))
-        for ax, (lbl, desc, xlim, xticks, xlbls) in zip(axes, specs):
-            for sp in ("top", "right"):
-                ax.spines[sp].set_visible(True)
-            q = data[f"q_{lbl}"]
-            S = data[f"S_{lbl}"] / 4.0
-            mask = (q >= xlim[0]) & (q <= xlim[1])
-            ax.plot(q[mask], S[mask], color=plotting.BLUE, lw=1.4)
-            ax.set_xlim(*xlim)
-            ax.set_ylim(bottom=0.0)
-            ax.set_xticks(xticks)
-            ax.set_xticklabels(xlbls)
-            ax.set_xlabel(r"Momentum $q$")
-            ax.set_title(f"({lbl}) {desc}", fontsize=8.8)
-        axes[0].set_ylabel(r"Structure factor $S(q)/4$")
-        plotting.savefig(fig, HERE / "figS5_2108_structure.pdf", webp=ASSETS / "repro_2108_figS5.webp", close=True)
+def ground_energies(table: pd.DataFrame) -> Figure:
+    """Fig. S3: energies of Slater and paired states with the published points."""
+    fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.9))
+    for ax, letter, xi, limits in zip(axes, "ab", (-3.0, 3.0), ((-6, -1), (9, 10.5))):
+        energies = table[table["xi"] == xi].set_index("F_z")
+        slater, paired = (energies[energies["paired"] == kind] for kind in (False, True))
+        ax.plot(slater["E_NGS_published"], "o", color="red", ms=5, mec="black", mew=0.4, label="published NGS")
+        ax.plot(slater["E_DMRG_published"], "x", color="black", ms=5, label="published DMRG")
+        ax.plot(slater["energy_per_2N"], color=BLUE, label="Slater states")
+        ax.plot(paired["energy_per_2N"], "--", color=TEAL, label="paired states")
+        panel(ax, letter)
+        ax.set(xlabel=FORCE, xlim=(1.85, 3.55), ylim=limits)
+        ax.legend(loc="upper right")
+    axes[0].set_ylabel(r"Ground-state energy $E_\mathrm{GS} / 2N$")
+    return fig
 
 
-def plot_figS6(csv_path: Path, profile_npz: Path) -> None:
-    """1-to-1 match to arXiv:2108.13730v2 Fig. S6 (domain-wall profile and width W_z)."""
-    df = pd.read_csv(csv_path)
-    prof = read_arrays(profile_npz, as_dict=True)
-    dens = prof["density_profile"]
-    N_prof = len(dens)
-    sites = np.arange(1, N_prof + 1)
-    # Orient so left is 0 and right is 1 (matching published Fig. S6(a))
-    if dens[: N_prof // 4].mean() > dens[-N_prof // 4 :].mean():
-        dens = dens[::-1]
-
-    with plotting.style():
-        fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(9.6, 4.1))
-        for sp in ("top", "right"):
-            ax_a.spines[sp].set_visible(True)
-            ax_b.spines[sp].set_visible(True)
-
-        # (a) Domain wall profile at N = 48 with shaded transition zone
-        in_wall = (dens > 0.03) & (dens < 0.97)
-        if np.any(in_wall):
-            i_lo = int(sites[in_wall].min()) - 0.5
-            i_hi = int(sites[in_wall].max()) + 0.5
-            ax_a.axvspan(i_lo, i_hi, color=plotting.GOLD, alpha=0.22, lw=0)
-            ax_a.annotate(
-                "",
-                xy=(i_lo, 0.5),
-                xytext=(i_hi, 0.5),
-                arrowprops={"arrowstyle": "<->", "color": plotting.INK, "lw": 1.3},
-            )
-            ax_a.text(0.5 * (i_lo + i_hi) + 3.2, 0.43, r"$W_z$", ha="center", va="top", fontsize=10)
-        ax_a.plot(sites, dens, "o-", color=plotting.GRAY, ms=3.5, lw=0.9)
-        ax_a.set_xlim(1, N_prof)
-        ax_a.set_ylim(-0.04, 1.04)
-        ax_a.set_xticks([1, 10, 20, 30, 40])
-        ax_a.set_yticks([0.0, 1.0])
-        ax_a.set_xlabel(r"Site $i$")
-        ax_a.set_ylabel(r"$\langle 1 + \sigma_i^z \rangle / 2$")
-        Fz_prof = float(prof["F_z_profile"])
-        ax_a.set_title(rf"(a) Domain wall ($N = {N_prof}, \nu = 1/2, \xi = 3, F_z = {Fz_prof:g}$)", fontsize=9.0)
-
-        # (b) Domain wall width W_z vs F_z across N in {32, 48, 64, 96}
-        colors = {32: plotting.PLUM, 48: plotting.BLUE, 64: plotting.TEAL, 96: plotting.RUST}
-        markers = {32: "D", 48: "o", 64: "s", 96: "^"}
-        for N_val, grp in df.groupby("N"):
-            grp = grp.sort_values("F_z")
-            col = colors.get(int(N_val), plotting.INK)
-            mk = markers.get(int(N_val), "o")
-            ax_b.plot(
-                grp["F_z"],
-                grp["W_z_rms"],
-                f"{mk}--",
-                color=col,
-                ms=4.3,
-                lw=1.3,
-                label=rf"$N = {int(N_val)}$ ($\sqrt{{W_{{z,\mathrm{{S46}}}}}}$)",
-            )
-        # Overlay unweighted transition count W_l1 at N = 48 for reference
-        g48 = df[df["N"] == 48].sort_values("F_z")
-        if len(g48) > 0:
-            ax_b.plot(
-                g48["F_z"],
-                g48["W_z_l1"],
-                ":",
-                color=plotting.GRAY,
-                lw=1.2,
-                label=r"$N = 48$ ($\sum(1 - |\langle\sigma_n^z\rangle|)$)",
-            )
-        ax_b.set_xlim(3.2, 10.2)
-        ax_b.set_ylim(0.0, 14.0)
-        ax_b.set_xlabel(r"Coupling $F_z$")
-        ax_b.set_ylabel(r"Domain-wall width $W_z$")
-        ax_b.set_title(r"(b) Width $W_z$ vs $F_z$ ($\xi = 3, \nu = 1/2$)", fontsize=9.0)
-        ax_b.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.92)
-
-        plotting.savefig(fig, HERE / "figS6_2108_domain_wall.pdf", webp=ASSETS / "repro_2108_figS6.webp", close=True)
+def textures(data: xr.Dataset, *, paired: bool) -> Figure:
+    """Fig. S4 with paired states, or Fig. 3, whose published states have a fixed number, with Slater states."""
+    data = data.sel(paired=int(paired))
+    fig, axes = plt.subplots(2, 4, figsize=(7.4, 4.3), sharex=True, sharey="row")
+    for column, tag in enumerate(("SC", "", "CDW", "pCDW")):
+        upper, lower = axes[:, column]
+        point = data.isel(panel=column)
+        Pi, (low, high) = point["Pi"], (point["Pi"].min().item(), point["Pi"].max().item())
+        colors = {"cmap": "bwr", "norm": TwoSlopeNorm(0.0, low, high)} if low < 0 else {"cmap": "Reds"}
+        image = upper.imshow(Pi, origin="lower", extent=(0.5, 48.5, 0.5, 48.5), aspect="auto", **colors)
+        bar = fig.colorbar(image, ax=upper, location="top", aspect=18)
+        bar.ax.set_xscale("linear")
+        bar.locator = plt.MaxNLocator(3)
+        upper.text(0.92, 0.08, tag, ha="right", transform=upper.transAxes)
+        style, color = ("x--", "firebrick") if paired else ("o-", "0.35")
+        lower.plot(SITES, point["density"], style, color=color, ms=3, lw=0.6)
+        lower.set(xlabel="Spin index $i$", xticks=TICKS, ylim=(0, 1))
+        panel(upper, "abcd"[column])
+        panel(lower, "efgh"[column], bbox={"fc": "white", "ec": "none", "pad": 1})
+    axes[0, 0].set(ylabel="Phonon index $j$", yticks=TICKS)
+    axes[1, 0].set_ylabel(r"$\langle c_i^\dagger c_i \rangle$" if paired else r"$\langle 1 + \sigma_i^z \rangle / 2$")
+    return fig
 
 
-FIG2_BRANCH = {
-    "uniform": (plotting.BLUE, "uniform (SC or CDW)"),
-    "pCDW": (plotting.GOLD, "pCDW"),
-    "PS": (plotting.RUST, "PS"),
+def structure_factors(data: xr.Dataset) -> Figure:
+    """Fig. S5: the scale is S(q)/4 of Eq. S44."""
+    fig, axes = plt.subplots(1, 3, figsize=(6.8, 2.4))
+    for ax, letter in zip(axes, "abc"):
+        curve = data["S"].sel(panel=letter)
+        window = 0.4 if letter == "a" else np.pi - 0.5
+        curve = curve.where(abs(curve["q"] - np.pi) <= window, drop=True)
+        ax.plot(curve["q"], curve, color="blue", lw=0.9)
+        panel(ax, letter)
+        ticks = NEAR_PI if letter == "a" else HALVES
+        ax.set(xlabel="Momentum $q$", xlim=(np.pi - window, np.pi + window), ylim=(0, None))
+        ax.set_xticks(list(ticks), list(ticks.values()))
+    axes[0].set_ylabel("Structure factor $S(q)$")
+    return fig
+
+
+def domain_wall(profiles: xr.Dataset, widths: pd.DataFrame, published: pd.DataFrame) -> Figure:
+    """Fig. S6: the domain wall in a chain of 48 sites, and the published widths with ours by two definitions."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(6.3, 2.9))
+    density = profiles["density"].sel(F_z=5.0).to_numpy()
+    first, last = SITES[(density > 0.03) & (density < 0.97)][[0, -1]] + (-0.5, 0.5)
+    left.axvspan(first, last, color="gold", alpha=0.3, lw=0)
+    left.plot(SITES, density, "o-", color="0.45", ms=3, lw=0.6)
+    left.annotate("", (first, 0.5), (last, 0.5), arrowprops={"arrowstyle": "<->"})
+    left.text(last - 1, 0.46, WIDTH, ha="right", va="top")
+    for site in (4, 7, 10, 13):
+        left.annotate("", (site, 0.04), (site, 0.17), arrowprops={"arrowstyle": "->"})
+        left.annotate("", (49 - site, 0.96), (49 - site, 0.83), arrowprops={"arrowstyle": "->"})
+    panel(left, "a")
+    left.set(xlabel="Site $i$", ylabel=r"$\langle 1 + \sigma_i^z \rangle / 2$", xlim=(1, 48), yticks=(0, 1))
+    right.plot(published["F_z"], published["W_z"], "o--", color="blue", ms=3, lw=0.8, label="published")
+    walls = widths[widths["imbalance"] > 0.25]
+    for N, color in zip((32, 48, 64, 96), (GOLD, INK, TEAL, PLUM)):
+        curve = walls[walls["N"] == N].set_index("F_z")
+        right.plot(curve["W_root"], color=color, lw=0.9, label=rf"$\sqrt{{W_z}}$, $N = {N}$")
+        if N == 48:
+            right.plot(curve["W_sum"], ":", color=color, label=r"$\sum_n (1 - |\langle\sigma_n^z\rangle|)$, $N = 48$")
+    panel(right, "b")
+    right.set(xlabel=FORCE, ylabel=WIDTH, xlim=(3, 10), ylim=(0, 14))
+    right.legend(loc="upper right", fontsize=7, labelspacing=0.15)
+    return fig
+
+
+def phase_diagram(points: pd.DataFrame, published: pd.DataFrame) -> Figure:
+    """Fig. 2: paired states where the chain is soft and Slater states elsewhere, with the published NGS points.
+
+    The dotted line in the CDW is not in the paper. It marks the onset of the density wave of period 3.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(6.6, 3.2), sharey=True)
+    fig.get_layout_engine().set(w_pad=0.0, wspace=0.0)
+    for ax, N_e, title, lowest in zip(axes, (24, 12), (r"$\nu = 1/2$", r"$\nu = 1/4$"), (1.0, 0.9)):
+        lines = points[(points["N_e"] == N_e) & (points["paired"] == (points["xi"] >= 1))]
+        xi = np.round(np.linspace(-3.0, 3.0, 61), 1)
+
+        def edge(phases):
+            """First F_z of every ξ in one of these phases, or 9, beyond the frame, if there is none."""
+            return lines[lines["phase"].isin(phases)].groupby("xi")["F_z"].min().reindex(xi, fill_value=9.0)
+
+        ordered, separated = edge(["CDW", "period 3"]), edge(["PS", "pCDW"])
+        last = lines[lines["phase"] != "PS"].groupby("xi")["F_z"].max()  # the last point of every ξ outside of PS
+        full = lines[lines["F_z"] > lines["xi"].map(last)].groupby("xi")["F_z"].min().reindex(xi, fill_value=9.0)
+        ax.set_facecolor("#DCDCFB")
+        ax.fill_betweenx(xi, np.minimum(ordered, separated), separated, color="#EEEEFE", lw=0)
+        ax.fill_betweenx(xi, separated, full, color="#FEF6F6", lw=0)
+        ax.fill_betweenx(xi, full, 9.0, color="#FFD5D5", lw=0)
+        reference = published[published["filling"] == N_e / 48]
+        ax.plot(reference["F_z"], reference["xi"], "o", mfc="none", color=GRAY, ms=5, mew=0.6, label="published NGS")
+        half = separated < full  # the pCDW, whose line ends on that of PS
+        for line, label in ((separated.where(half | half.shift(fill_value=False)), None), (full, "NGS")):
+            ax.plot(line, xi, "o--", color="blue", ms=2.5, lw=0.6, label=label)
+        third = edge(["period 3"])
+        ax.plot(third.where(third < separated), xi, ":", color="blue", lw=0.9)
+        box_spines(ax)
+        ax.set_title(title, loc="center")
+        ax.set(xlabel="Coupling strength $F_z$", xlim=(lowest, 4.0), ylim=(-3, 3), xticks=(1.0, 2.0, 3.0))
+        ax.text(1.4, 2.3, "SC", ha="center")
+        ax.text(2.5, 0.0, "PS", ha="center")
+    axes[0].text(1.4, -2.4, "CDW", ha="center")
+    axes[1].text(1.1, -2.8, "CDW", ha="center")
+    axes[1].text(2.25, -2.75, "pCDW", ha="center")
+    axes[0].set_ylabel(r"$\xi$")
+    axes[0].legend(loc="center right", bbox_to_anchor=(1.0, 0.3))
+    return fig
+
+
+FIGURES = {
+    "2108_fig1": (normal_modes, "modes.nc"),
+    "2108_fig2": (phase_diagram, "phase_diagram.csv", "fig2_published.csv"),
+    "2108_fig3": (partial(textures, paired=False), "textures.nc"),
+    "2108_figS1": (exchange_decay, "exchange.csv"),
+    "2108_figS2": (soft_and_stiff, "modes.nc"),
+    "2108_figS3": (ground_energies, "energies.csv"),
+    "2108_figS4": (partial(textures, paired=True), "textures.nc"),
+    "2108_figS5": (structure_factors, "structure.nc"),
+    "2108_figS6": (domain_wall, "wall_profiles.nc", "domain_walls.csv", "figS6_published.csv"),
 }
-
-
-def plot_fig2(points_path: Path, boundaries_path: Path) -> None:
-    """Fig. 2 of arXiv:2108.13730v2 at the scanned grid points: the label of the lowest start at every
-    complete point, the points still incomplete, and the located phase-separation boundary."""
-    points = pd.read_csv(points_path)
-    boundaries = pd.read_csv(boundaries_path)
-    (n_sites,) = points["N"].unique()
-    with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
-        for ax, nu, title in zip(axes, (0.5, 0.25), (r"$\nu = 1/2$", r"$\nu = 1/4$")):
-            for sp in ("top", "right"):
-                ax.spines[sp].set_visible(True)
-            sub = points[np.isclose(points["nu"], nu)]
-            done = sub[sub["complete"]]
-            for branch, (color, label) in FIG2_BRANCH.items():
-                at = done[done["branch"] == branch]
-                ax.plot(at["F_z"], at["xi"], "s", color=color, ms=5.0, mew=0, label=label, zorder=3)
-            open_ = done[done["stop"] != "converged"]
-            ax.plot(open_["F_z"], open_["xi"], "o", mfc="none", mec=plotting.INK, ms=8.0, mew=0.9,
-                    label="lowest start not converged", zorder=4)
-            missing = sub[~sub["complete"]]
-            ax.plot(missing["F_z"], missing["xi"], "x", color=plotting.GRAY, ms=4.0, mew=0.8,
-                    label="incomplete (fewer than 8 starts)", zorder=2)
-            ps = boundaries[np.isclose(boundaries["nu"], nu) & (boundaries["to"] == "PS") & boundaries["F_z_c"].notna()]
-            ps = ps.sort_values("xi")
-            ps_x, ps_y = [], []
-            for idx, row in enumerate(ps.itertuples(index=False)):
-                if idx > 0 and abs(row.xi - ps_y[-1]) > 0.35:
-                    ps_x.append(np.nan)
-                    ps_y.append(np.nan)
-                ps_x.append(row.F_z_c)
-                ps_y.append(row.xi)
-            ax.plot(ps_x, ps_y, "-", color=plotting.INK, lw=1.1, marker="|", ms=7,
-                    label="PS boundary (interpolated)", zorder=5)
-            ax.set_xscale("log")
-            ax.set_xticks([1.0, 2.0, 3.0, 4.0, 5.0], labels=["1", "2", "3", "4", "5"])
-            ax.set_xticks([], minor=True)
-            ax.set_xlim(0.75, 5.4)
-            ax.set_ylim(-3.2, 3.2)
-            ax.set_yticks([-3, -2, -1, 0, 1, 2, 3])
-            ax.set_xlabel(r"Coupling strength $F_z$")
-            ax.set_title(f"{title}, $N = {n_sites}$: {int(sub['complete'].sum())} of {len(sub)} points complete",
-                         loc="center", fontsize=10)
-        axes[0].set_ylabel(r"$\xi = \log_{10}\beta$")
-        axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.5, frameon=False)
-        plotting.savefig(fig, HERE / "fig2_2108_phase_diagram.pdf", webp=ASSETS / "repro_2108_fig2.webp", close=True)
-
-
-@jax.enable_x64()
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--free-only", action="store_true")
-    parser.add_argument("--all", action="store_true")
-    parser.add_argument("--only", nargs="+", choices=("fig1", "figS1", "figS2", "figS3", "fig3", "figS4", "figS5", "figS6", "fig2"))
-    args = parser.parse_args()
-    wanted = set(args.only) if args.only else None
-
-    def want(name: str) -> bool:
-        return wanted is None or name in wanted
-
-    if want("fig1"):
-        plot_fig1()
-    if want("figS1"):
-        plot_figS1()
-    if want("figS2"):
-        plot_figS2()
-    if want("figS3"):
-        plot_figS3()
-    if not args.free_only:
-        s4_nc = HERE / "s4_textures.nc"
-        s5_nc = HERE / "s5_structure.nc"
-        s6_csv = HERE / "s6_domain_wall.csv"
-        s6_nc = HERE / "s6_profile.nc"
-        f2_csv = HERE / "fig2_points.csv"
-        if s4_nc.exists():
-            if want("fig3"):
-                plot_fig3(s4_nc)
-            if want("figS4"):
-                plot_figS4(s4_nc)
-        if s5_nc.exists() and want("figS5"):
-            plot_figS5(s5_nc)
-        if s6_csv.exists() and s6_nc.exists() and want("figS6"):
-            plot_figS6(s6_csv, s6_nc)
-        if f2_csv.exists() and want("fig2"):
-            plot_fig2(f2_csv, HERE / "fig2_boundaries.csv")
-
-
-if __name__ == "__main__":
-    main()

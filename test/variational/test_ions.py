@@ -1,140 +1,81 @@
-"""Spin–Holstein energy of a dressed Gaussian against explicit matrices."""
-
-from functools import reduce
+"""Spin–Holstein chain of trapped ions: averages of a dressed state against its vector, and the model's matrices."""
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from jax.scipy.linalg import expm
 from numpy.testing import assert_allclose
 
-from gaussianx.gaussian import fermions
+from gaussianx import fock
+from gaussianx.gaussian import bosons
 from gaussianx.models import ions
-
-N, LEVELS = 3, 9
-
-
-def _kron(*factors):
-    return reduce(np.kron, factors)
+from gaussianx.transformations import LangFirsov
+from gaussianx.vqs import BosonGaussian, FermionGaussian, NonGaussian
 
 
-def _site(op, i, identity):
-    return _kron(*[op if k == i else identity for k in range(N)])
+def _random_state(n_oscillators, N):
+    """Squeezed moving oscillators and complex paired spins, dressed by random displacements."""
+    keys = jax.random.split(jax.random.key(0), 3)
+    spins = FermionGaussian.vacuum(N, dtype=complex).perturb(keys[0], 5.0)
+    oscillators = BosonGaussian.vacuum(n_oscillators).perturb(keys[1], 0.2)
+    U = LangFirsov(0.2 * jax.random.normal(keys[2], (n_oscillators, N)))
+    return NonGaussian(ions.SpinPhononState(oscillators, spins), U)
 
 
-def test_energy_of_dressed_paired_state():
-    # Three spins and three truncated oscillators. The reference is a product
-    # of quadratic ground states with complex pairing, squeezing and mean
-    # momentum; all its moments are measured from the vectors themselves.
-    rng = np.random.default_rng(7)
-    lower, z, I2 = np.array([[0, 0], [1, 0.0]]), np.diag([1.0, -1.0]), np.eye(2)
-    sm = [_site(lower, i, I2) for i in range(N)]
-    number = [s.T @ s for s in sm]
-    c = [
-        reduce(np.matmul, [_site(-z, l, I2) for l in range(i)], np.eye(8)) @ sm[i]
-        for i in range(N)
-    ]
-    nambu = c + [x.T for x in c]
-    h = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    pair = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
-    quadratic = sum(
-        h[i, j] * c[i].T @ c[j] + pair[i, j] * c[i] @ c[j]
-        for i in range(N)
-        for j in range(N)
-    )
-    fermion = np.linalg.eigh(quadratic + quadratic.conj().T)[1][:, 0]
-    Gamma_f = np.array(
-        [[fermion.conj() @ a @ b.conj().T @ fermion for b in nambu] for a in nambu]
-    )
+def _gram(left, right):
+    return np.array([[np.vdot(a, b) for b in right] for a in left])
 
-    a = np.diag(np.sqrt(np.arange(1, LEVELS)), 1)
-    I = np.eye(LEVELS)
-    x = [_site(a + a.T, i, I) for i in range(N)]
-    p = [_site(-1j * (a - a.T), i, I) for i in range(N)]
-    A, S = rng.normal(size=(2, N, N)) * 0.15
-    A, S = np.eye(N) + A + A.T, np.eye(N) + S + S.T
-    x0, p0 = rng.normal(size=(2, N)) * 0.3
-    dx, dp = (
-        [xi - v * np.eye(len(xi)) for xi, v in zip(x, x0)],
-        [pi - v * np.eye(len(pi)) for pi, v in zip(p, p0)],
-    )
-    well = sum(
-        A[i, j] * dp[i] @ dp[j] + S[i, j] * dx[i] @ dx[j]
-        for i in range(N)
-        for j in range(N)
-    )
-    boson = np.linalg.eigh(well)[1][:, 0]
-    moved = np.array([r @ boson for r in x + p])
-    Delta_R = (moved @ boson.conj()).real
-    Gamma_b = (moved.conj() @ moved.T).real - np.outer(Delta_R, Delta_R)
-    assert abs(Delta_R[N:]).max() > 0.1
 
-    lam = rng.normal(size=(N, N)) * 0.2
-    beta_trap, F_bar, B = 0.3, 0.45, 0.2
-    K = np.asarray(ions.stiffness(N, beta_trap))
-    hopping = 1.3 * np.asarray(ions.dipolar(N))
-
-    # U_S is block diagonal in the occupations and factorizes over oscillators.
-    momentum = -1j * (a - a.T)
-    states = np.outer(fermion, boson).astype(complex)
-    for config in range(8):
-        shift = lam @ np.array([number[n][config, config] for n in range(N)])
-        states[config] = (
-            _kron(*[expm(1j * v * momentum) for v in shift]) @ states[config]
-        )
-    assert_allclose(np.linalg.norm(states), 1, atol=1e-9)
-
-    def expect(spin, oscillator=None):
-        moved = states if oscillator is None else states @ oscillator.T
-        return np.einsum("ab,ak,bk->", spin, states.conj(), moved).real
-
-    energy = sum(
-        hopping[i, j] * expect(sm[i].T @ sm[j])
-        for i in range(N)
-        for j in range(N)
-        if i != j
-    )
-    springs = sum(K[i, j] * x[i] @ x[j] for i in range(N) for j in range(N))
-    energy += expect(np.eye(8), sum(q @ q for q in p) + springs) / 4
-    energy += sum(
-        B * expect(number[i]) - 2 * F_bar * expect(number[i], x[i]) for i in range(N)
-    )
-
+def test_averages_of_a_dressed_paired_state():
     with jax.enable_x64():
-        actual = ions.energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, Gamma_b, B=B)
-        H = ions.SpinHolstein(jnp.asarray(K), jnp.asarray(hopping), F_bar, B)
-        optimal = ions.trial_state(
-            H, jnp.asarray(Gamma_f), jnp.asarray(lam), jnp.eye(N)
-        )
-        shifted = optimal.reference.bosons.Delta_R.at[0].add(1e-3)
-    assert abs(Gamma_f[:N, N:]).max() > 0.05 and abs(energy) > 0.1
-    assert_allclose(actual, energy, atol=5e-6)  # oscillator truncation
+        state = _random_state(2, 4)
+        phonons, chain = fock.BosonFock(2, 10), fock.FermionFock(4)
+        psi = np.asarray(fock.state_vector(state, fock.ProductSpace((phonons, chain)))).reshape(-1, chain.dim)
+        # In the occupation basis the spin flips are the fermion operators without their signs.
+        lower = [abs(np.asarray(c)) for c in chain.fermion_ops()[0]]
+        flipped, occupied = [psi @ s.T for s in lower], [psi @ (s.T @ s) for s in lower]
+        x, p = ([np.asarray(op) @ psi for op in ops] for ops in phonons.quadrature_ops())
 
-    # The eliminated mean is the minimum of the quadratic form in Δ_x.
-    def at(Delta_R):
-        b = optimal.reference.bosons
-        return ions.energy(K, hopping, F_bar, Gamma_f, lam, Delta_R, b.Gamma_b, B=B)
+        moments, rho, xn = state.density_moments(), _gram(flipped, flipped), _gram(x, occupied)
+        assert_allclose(moments.rho, rho, atol=1e-6)
+        assert_allclose(moments.xx, _gram(x, x), atol=1e-6)
+        assert_allclose(moments.pp, _gram(p, p), atol=1e-6)
+        assert_allclose(moments.xn, xn, atol=1e-6)
+        assert_allclose(ions.correlator(moments), xn - _gram(x, [psi]) * np.diagonal(rho), atol=1e-6)
+        pairs = np.array([[np.vdot(psi, f @ s.T) for s in lower] for f in flipped])
+        assert_allclose(ions.pair_order(state), pairs, atol=1e-6)
+        bonds = [flipped[i] @ lower[i + 1].T for i in range(3)]
+        assert_allclose(ions.pair_correlations(state), _gram(bonds, bonds), atol=1e-6)
 
-    assert_allclose(at(shifted) - H.energy(optimal), K[0, 0] * 1e-6 / 4, rtol=1e-6)
-    assert_allclose(
-        fermions.density_correlations(jnp.asarray(Gamma_f))[0].sum(),
-        expect(sum(number)),
-        atol=1e-9,
-    )
+        # Annihilation operators of the normal modes of K. The displacement of the state has a momentum too.
+        K = jnp.array([[2.0, -0.7], [-0.7, 1.3]])
+        _, S_x, S_p = map(np.asarray, bosons.harmonic_modes(K, jnp.eye(2)))
+        lowered = [sum(S_p[l, k] * x[l] + 1j * S_x[l, k] * p[l] for l in range(2)) / 2 for k in range(2)]
+        displaced, fluctuating = ions.phonons(K, moments)
+        assert_allclose(displaced, np.mean(_gram([psi], lowered).real ** 2), atol=1e-7)
+        assert_allclose(displaced + fluctuating, np.trace(_gram(lowered, lowered)).real / 2, atol=1e-7)
 
 
-def test_ions_domain_wall_rms_option():
-    """Verify `ions.domain_wall(rms=True)` is the square root of the default and has a finite gradient at a sharp wall."""
+def test_energy_with_relaxed_oscillators():
+    N, F_bar = 4, 0.45
     with jax.enable_x64():
-        pos = jnp.array([-1.5, -0.5, 0.5, 1.5], dtype=jnp.float64)
-        n = jnp.array([0.9, 0.7, 0.2, 0.1], dtype=jnp.float64)
-        w_sq = ions.domain_wall(n, pos, 0.0)
-        w_rms = ions.domain_wall(n, pos, 0.0, rms=True)
-        np.testing.assert_allclose(w_rms, jnp.sqrt(w_sq), rtol=1e-14, atol=1e-14)
+        state = _random_state(N, N)
+        K = ions.stiffness(N, 0.3)
+        hopping = jnp.asarray(np.random.default_rng(0).normal(size=(N, N)))
+        hopping = hopping + hopping.T
+        H = ions.spin_holstein(K, hopping, F_bar)
+        m = state.density_moments()
+        oscillators = jnp.sum(K * m.xx) / 4 + jnp.trace(m.pp) / 4
+        assert_allclose(H.energy(state), jnp.sum(hopping * m.rho).real + oscillators - 2 * F_bar * jnp.trace(m.xn))
 
-        # Edge case: zero domain wall (exact step) returns finite value & finite gradient
-        n_step = jnp.array([1.0, 1.0, 0.0, 0.0], dtype=jnp.float64)
-        assert float(ions.domain_wall(n_step, pos, 0.0, rms=True)) == 0.0
-        for profile in (n, n_step):
-            g_rms = jax.grad(lambda nv: ions.domain_wall(nv, pos, 0.0, rms=True))(profile)
-            assert np.all(np.isfinite(np.asarray(g_rms)))
+        relaxed = H.relax(state)
+        assert_allclose(H.energy(relaxed), H.relaxed_energy(state))
+        assert H.energy(relaxed) < H.energy(state) - 0.1
+        assert_allclose(jax.grad(H.energy)(relaxed).reference.bosons.Delta_R[:N], 0, atol=1e-13)
+
+
+def test_exchange_of_a_stiff_chain():
+    # Weakly coupled ions mediate the dipolar exchange -β F² / (m r³).
+    beta = 1e-6
+    with jax.enable_x64():
+        J = ions.exchange(ions.stiffness(6, beta, coefficient=1.0), force=2.0, mass=3.0)
+    assert_allclose(J[0, 1:], -beta * 4 / 3 / np.arange(1, 6) ** 3, rtol=1e-4)

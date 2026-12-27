@@ -2,7 +2,7 @@ r"""Spin–boson, Holstein, and electron–phonon Hamiltonians and their transfo
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import jax
@@ -394,11 +394,42 @@ class DensityPhonon(NamedTuple):
         return cls(h, K_x, K_p, B, interaction)
 
     def energy(self, state):
-        m = state.density_moments()
+        return self._energy(state.density_moments())
+
+    def _energy(self, m):
         E = jnp.sum(self.hopping * m.rho).real + self.constant
         E += (jnp.sum(self.K_x * m.xx) + jnp.sum(self.K_p * m.pp)) / 4
         E += jnp.sum(self.B_x * m.xn)
         return E if self.V is None else E + jnp.sum(self.V * m.nn) / 2
+
+    def _force(self, m):
+        """Derivative of the energy with respect to the mean positions."""
+        return self.K_x @ m.x / 2 + self.B_x @ jnp.diagonal(m.rho).real
+
+    def relaxed_energy(self, state):
+        r"""Energy of `relax(state)`, for solves in which stiff oscillators follow the density at once.
+
+        Minimize `jax.tree_util.Partial(DensityPhonon.relaxed_energy, H)` and apply `relax` to the result.
+        """
+        m = state.density_moments()
+        force = self._force(m)
+        return self._energy(m) - force @ jnp.linalg.solve(self.K_x, force)
+
+    def relax(self, state):
+        r"""Move the oscillators to the mean positions of lowest energy.
+
+        These are $\langle x \rangle = -2 K_x^{-1} B_x \langle n \rangle$, for a positive $K_x$. The state is a product
+        of oscillators and matter, bare or transformed by `LangFirsov`.
+        """
+        dx = -2 * jnp.linalg.solve(self.K_x, self._force(state.density_moments()))
+
+        def moved(part):
+            if isinstance(part, TransformedState):
+                return replace(part, reference=moved(part.reference))
+            b = part.bosons
+            return replace(part, bosons=replace(b, Delta_R=b.Delta_R.at[: dx.size].add(dx)))
+
+        return moved(state)
 
     def to_operator_sum(
         self,

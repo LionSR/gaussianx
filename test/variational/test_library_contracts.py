@@ -451,6 +451,7 @@ def test_repeated_eager_calls_do_not_compile(caplog):
             "parity": lambda: twist.fermion_parity_expect(covariance, (0, 1), is_majorana=False),
             "parity table": lambda: twist.fermion_parity_2pt(covariance, (0, 1), rows, rows, is_majorana=False),
             "bath": lambda: resolvent.retarded(structured_bath.SquareBath(diagonal=2, parity=1), 0.3),
+            "random rotation": lambda: ng.vqs.FermionGaussian(covariance).perturb(jax.random.key(0)),
         }
         for name, call in calls.items():
             call()

@@ -1,252 +1,86 @@
-"""Collect the 48-site runs and compare them with the published panels."""
+"""Short chains: the energy of the Slater states against exact diagonalization."""
 
-from pathlib import Path
+from collections.abc import Sequence
 
-import numpy as np
+from compute_2108_figures import lowest
+import jax.numpy as jnp
 import pandas as pd
-import tyro
-from matplotlib.figure import Figure
+import solve
 
-from gaussianx import plotting
-
-from .ground import tag
-from .solve import COEFFICIENT, HOPPING
-
-HERE = Path(__file__).parent
-KEYS = ["N", "N_e", "xi", "F_z", "hopping", "coefficient"]
-# Main-text phonon numbers of the DMRG states of Fig. 3, zero point included in n_s.
-PANELS = pd.DataFrame(
-    {
-        "panel": ["a", "b", "c", "d"],
-        "N_e": 12,
-        "xi": [2.1, -2.1, -2.1, -2.1],
-        "F_z": [1.6, 0.6, 1.2, 1.5],
-        "n_c_DMRG": [0.64, 0.093, 0.65, 2.06],
-        "n_s_DMRG": [0.51, 0.52, 0.75, 0.5],
-    }
-)
-STRUCTURE = (("a", 24, -2.4, 2.1), ("b", 12, -2.1, 0.6), ("c", 12, -2.1, 1.2))
+from gaussianx import fock
+from gaussianx.experiment import Config, Run
+from gaussianx.gaussian import bosons
+from gaussianx.operator import OperatorSum, SpinHamiltonian, product_word
 
 
-def calibrated(table: pd.DataFrame) -> pd.DataFrame:
-    """Rows at the default hopping and stiffness coefficient."""
-    return table[(table["hopping"] == HOPPING) & (table["coefficient"] == COEFFICIENT)]
+def spin_sector(hopping, N_e):
+    """Σ t_ij σ⁺_i σ⁻_j with N_e spins up, and the occupations of its basis states."""
+    N = len(hopping)
+    space = fock.SpinFock(N, N_e)
+    occupation = 1.0 - space.digits
+    # The ordered pairs of σ⁺σ⁻ give (σˣσˣ + σʸσʸ)/4 each.
+    J = -0.5 * jnp.einsum("ij,ab->ijab", hopping, jnp.diag(jnp.array([1.0, 1.0, 0.0])))
+    H = SpinHamiltonian(J, jnp.zeros((N, 3)))
+    return fock.to_dense(H, space).real, jnp.asarray(occupation)
 
 
-def collect(results: Path) -> pd.DataFrame:
-    """Every start of every run, with the plotted energy per site E/(2N)."""
-    frames = [pd.read_csv(path) for path in sorted(results.glob("*/*.csv"))]
-    starts = pd.concat(frames, ignore_index=True).drop_duplicates(
-        KEYS + ["seed", "fraction"]
-    )
-    return starts.assign(plotted=starts["energy"] / (2 * starts["N"]))
+class Exact(Config):
+    """Upper bound on the lowest energy with `levels` states of every normal mode except the uniform one.
 
-
-def families(starts: pd.DataFrame) -> pd.DataFrame:
-    """Lowest Slater and paired energies of each parameter set."""
-    slater = starts[starts["seed"] != "paired"]
-    paired = starts[starts["seed"] == "paired"].set_index(KEYS)
-    best = slater.loc[slater.groupby(KEYS)["plotted"].idxmin()].set_index(KEYS)
-    grouped = slater.groupby(KEYS)["plotted"]
-    spread = grouped.max() - grouped.min()
-    count = grouped.agg(lambda e: e.round(5).nunique())
-    out = best[
-        ["seed", "fraction", "plotted", "gradient", "velocity", "cdw", "n_coherent"]
-    ]
-    out = out.rename(columns={"plotted": "slater"}).assign(
-        n_fluctuation=best["n_fluctuation"] + 0.5,
-        start_spread=spread,
-        distinct_minima=count,
-        paired=paired["plotted"],
-        paired_number_variance=paired["number_variance"],
-        paired_anomalous=paired["largest_anomalous"],
-        paired_n_fluctuation=paired["n_fluctuation"] + 0.5,
-        paired_gradient=paired["gradient"],
-    )
-    return out.reset_index()
-
-
-def energies(table: pd.DataFrame) -> pd.DataFrame:
-    """Supplementary Fig. 3 under each tested calibration."""
-    published = pd.read_csv(HERE / "s3.csv")
-    rows = table[(table["N"] == 48) & table["xi"].abs().eq(3)].copy()
-    # The half-filled alternative assumes m = 1: the coupling entered is F_z/√2.
-    half = rows["N_e"] == 24
-    rows["F_z"] = np.where(half, rows["F_z"] * np.sqrt(2), rows["F_z"]).round(3)
-    rows = rows.merge(published, on=["xi", "F_z"])
-    rows["slater_minus_NGS"] = rows["slater"] - rows["E_NGS_published"]
-    rows["paired_minus_NGS"] = rows["paired"] - rows["E_NGS_published"]
-    columns = [
-        *KEYS,
-        "panel",
-        "E_NGS_published",
-        "E_DMRG_published",
-        "slater",
-        "paired",
-        "slater_minus_NGS",
-        "paired_minus_NGS",
-        "paired_number_variance",
-        "per_pixel",
-    ]
-    return rows[columns].sort_values(["xi", "hopping", "coefficient", "N_e", "F_z"])
-
-
-def sizes(starts: pd.DataFrame) -> pd.DataFrame:
-    """Half filling at ξ = 3: energy per site and coherent phonons by seed.
-
-    A separated state has n_c near 4 F_z²/2 instead of 4 F_z²/4, so the
-    coherent number tells whether a start kept or lost its texture.
+    The oscillators are displaced by their exact mean for a uniform density, so that the cutoff has to hold only
+    the fluctuations of the density. The uniform mode then couples to N − N_e = 0 and stays in its vacuum.
     """
-    rows = starts[(starts["xi"] == 3) & (2 * starts["N_e"] == starts["N"])]
-    rows = calibrated(rows[rows["seed"] != "paired"])
-    best = rows.loc[rows.groupby(["N", "F_z", "seed"])["plotted"].idxmin()]
-    wide = best.pivot(
-        index=["N", "F_z"], columns="seed", values=["plotted", "n_coherent", "gradient"]
-    )
-    wide.columns = [f"{value}_{seed}" for value, seed in wide.columns]
-    return wide.assign(
-        ps_minus_free=wide["plotted_ps"] - wide["plotted_free"]
-    ).reset_index()
+
+    N: int
+    N_e: int
+    xi: float
+    F_z: float
+    levels: int
+
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        H = solve.model(self.N, self.xi, self.F_z)
+        omega, S_x, _ = bosons.harmonic_modes(H.K_x, H.K_p)
+        T, occupation = spin_sector(H.hopping, self.N_e)
+        excess = occupation - self.N_e / self.N
+        mean = -2 * jnp.linalg.solve(H.K_x, H.B_x @ jnp.full(self.N, self.N_e / self.N))
+        constant = mean @ H.K_x @ mean / 4 + occupation @ H.B_x.T @ mean + omega.sum() / 2
+        force = excess @ H.B_x.T @ S_x
+
+        mode = fock.BosonFock(1, self.levels)
+        b, bd, x, _ = mode.single_mode_ops(dtype=float)
+        spins = fock.SpinFock(1, local_dim=len(T), sector="cluster")
+        space = fock.ProductSpace((spins,) + (mode,) * (self.N - 1))
+
+        def word(spin, k=None, boson=None):
+            factors = [spin] + [None] * (self.N - 1)
+            if k is not None:
+                factors[k] = boson
+            return product_word(tuple(factors), sector=space.sector)
+
+        terms = [word(T + jnp.diag(constant))]
+        for k in range(1, self.N):
+            terms += [word(None, k, omega[k] * bd @ b), word(jnp.diag(force[:, k]), k, x)]
+        energy, _ = fock.ground_state(fock.compile_operator(OperatorSum(tuple(terms)), space))
+        return {"energy": float(energy)}, {}
 
 
-def state(results: Path, N_e, xi, F_z, suffix=""):
-    name = tag(48, N_e, xi, F_z, HOPPING, COEFFICIENT) + suffix
-    found = sorted(results.glob(f"*/{name}.npz"))
-    if not found:
-        return None
-    with np.load(found[-1]) as data:
-        return dict(data)
-
-
-def density_structure(data):
-    """(1/N) Σ ⟨n_i n_j⟩ cos q(i − j): the plotted curve is S44 divided by four."""
-    return data["q"], data["structure"] / 4
-
-
-@plotting.style()
-def figure(results: Path, table: pd.DataFrame):
-    fig = Figure(figsize=(11, 10.5))
-    grid = fig.add_gridspec(4, 4)
-    published = pd.read_csv(HERE / "s3.csv")
-    default = calibrated(table)
-    default = default[(default["N"] == 48) & (default["N_e"] == 12)]
-    for column, (panel, xi) in enumerate((("a", -3.0), ("b", 3.0))):
-        ax = fig.add_subplot(grid[0, 2 * column : 2 * column + 2])
-        reference = published[published["panel"] == panel]
-        ours = default[default["xi"] == xi].sort_values("F_z")
-        ax.plot(
-            reference["F_z"],
-            reference["E_NGS_published"],
-            "o",
-            color=plotting.GRAY,
-            ms=6,
-            mfc="none",
-            label="Published NGS, digitized",
+def exact_comparison(points: Sequence[tuple[Sequence[Run], Sequence[Run]]]) -> pd.DataFrame:
+    """Lowest Slater energy of every point against the exact energy with the larger of two cutoffs."""
+    rows = []
+    for slater, exact in points:
+        row, _ = lowest(slater)
+        coarse, fine = (run.metrics["energy"] for run in exact)
+        energy = 2 * row["N"] * row["energy_per_2N"]
+        rows.append(
+            {
+                **{key: row[key] for key in ("N", "N_e", "xi", "F_z")},
+                "levels": exact[1].config.levels,
+                "exact": fine,
+                "truncation": coarse - fine,
+                "slater": energy,
+                "excess": energy - fine,
+                "residual": row["residual"],
+                "converged": row["converged"],
+            }
         )
-        ax.plot(
-            reference["F_z"],
-            reference["E_DMRG_published"],
-            "x",
-            color=plotting.INK,
-            ms=4,
-            label="Published DMRG, digitized",
-        )
-        ax.plot(
-            ours["F_z"],
-            ours["slater"],
-            "-",
-            color=plotting.BLUE,
-            label="Slater reference",
-        )
-        paired = ours.dropna(subset="paired")
-        ax.plot(
-            paired["F_z"],
-            paired["paired"],
-            "--",
-            color=plotting.RUST,
-            label="Paired reference, fixed mean number",
-        )
-        ax.set(
-            xlabel="$F_z$",
-            ylabel="$E/2N$",
-            title=rf"S3({panel})   ·   $\xi={xi:g}$, $\nu=1/4$",
-        )
-        ax.legend()
-    for column, row in PANELS.iterrows():
-        data = state(results, row["N_e"], row["xi"], row["F_z"])
-        if data is None:
-            continue
-        ax = fig.add_subplot(grid[1, column])
-        image = ax.imshow(
-            data["Pi"],
-            origin="lower",
-            extent=(0.5, 48.5, 0.5, 48.5),
-            **plotting.signed_colors(),
-        )
-        fig.colorbar(image, ax=ax, shrink=0.8)
-        ax.set(
-            xlabel="Spin index $i$",
-            ylabel="Phonon index $j$",
-            title=rf"$\Pi_{{ji}}$ at $({row['F_z']},\,{row['xi']})$",
-        )
-        ax = fig.add_subplot(grid[2, column])
-        ax.plot(np.arange(1, 49), data["density"], "o-", ms=2.5, label="Slater")
-        other = state(results, row["N_e"], row["xi"], row["F_z"], "_paired")
-        if other is not None:
-            ax.plot(
-                np.arange(1, 49),
-                other["density"],
-                "--",
-                color=plotting.RUST,
-                label="Paired",
-            )
-        ax.set(
-            xlabel="Spin index $i$",
-            ylabel=r"$\langle c_i^\dagger c_i\rangle$",
-            ylim=(-0.02, 1.02),
-            title=f"S4({'efgh'[column]})",
-        )
-        if column == 0:
-            ax.legend(loc="upper right")
-    for column, (panel, N_e, xi, F_z) in enumerate(STRUCTURE):
-        data = state(results, N_e, xi, F_z)
-        if data is None:
-            continue
-        ax = fig.add_subplot(grid[3, column])
-        q, S = density_structure(data)
-        window = abs(q - np.pi) <= (0.4 if panel == "a" else 2.6)
-        ax.plot(q[window] / np.pi, S[window])
-        ax.set(
-            xlabel=r"$q/\pi$",
-            ylabel="$S(q)/4$",
-            title=rf"S5({panel})   ·   $F_z={F_z}$, $\xi={xi}$",
-        )
-    plotting.savefig(fig, HERE / "ground.pdf")
-
-
-def main(results: Path):
-    """Write starts.csv, families.csv, energies.csv, sizes.csv, panels.csv and ground.pdf.
-
-    Args:
-        results: directory whose subdirectories hold the outputs of
-            benchmarks.ions.ground.
-    """
-    starts = collect(results)
-    table = families(starts)
-    options = {"index": False, "lineterminator": "\n", "float_format": "%.8g"}
-    starts.drop(columns="seconds").to_csv(HERE / "starts.csv", **options)
-    table.to_csv(HERE / "families.csv", **options)
-    published = energies(table)
-    published.to_csv(HERE / "energies.csv", **options)
-    wide = sizes(starts)
-    wide.to_csv(HERE / "sizes.csv", **options)
-    print(wide.to_string(index=False))
-    panels = PANELS.merge(calibrated(table), on=["N_e", "xi", "F_z"])
-    panels.to_csv(HERE / "panels.csv", **options)
-    print(published.to_string(index=False))
-    print(panels.to_string(index=False))
-    figure(results, table)
-
-
-if __name__ == "__main__":
-    tyro.cli(main)
+    return pd.DataFrame(rows)
