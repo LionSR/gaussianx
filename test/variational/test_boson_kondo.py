@@ -205,7 +205,7 @@ def test_static_atoms_match_fock_space():
     np.testing.assert_allclose(mz, fock.evolve(H_lab, psi0, t, magnetization), atol=1e-10)
     assert float(mz.min()) < 0.0
     np.testing.assert_allclose(mean, fock.expect(H_lab, psi0), rtol=1e-12)
-    np.testing.assert_allclose(jnp.trapezoid(spectrum, omega), jnp.pi, rtol=1e-3)
+    np.testing.assert_allclose(jnp.trapezoid(spectrum, omega), 1.0, rtol=1e-3)
 
 
 def test_static_atoms_have_the_mean_field_detuning():

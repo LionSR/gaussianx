@@ -51,7 +51,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.scipy.linalg import eigh_tridiagonal
 
 from .. import fock, solvers
 from ..driver import RealTime
@@ -174,6 +173,8 @@ def build_rydberg_bath(
         Number of lowest bound states with their maximum inside $8000\,a_0$ to leave out. Their energies
         depend on the cutoff $r_0$ (App. B of `1905.09615`).
     """
+    from scipy.linalg import eigh_tridiagonal
+
     ds = 1.0 / (n_grid + 1)
     s = ds * np.arange(1, n_grid + 1)
     r = r0 + (R - r0) * (0.16 * s + 0.84 * s**3)
@@ -186,30 +187,28 @@ def build_rydberg_bath(
     hopping = -bond[1:-1] / np.sqrt(slope(s[:-1]) * slope(s[1:]))
     root_weight = np.sqrt(ds * slope(s))  # u(r) = w / root_weight, normalized in r
 
-    def solve(potential: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        with jax.enable_x64():
-            pair = eigh_tridiagonal(jnp.asarray(kinetic + potential), jnp.asarray(hopping), eigvals_only=False)
-            energies, w = map(np.asarray, pair)
+    def solve(potential: np.ndarray, **select) -> tuple[np.ndarray, np.ndarray]:
+        energies, w = eigh_tridiagonal(kinetic + potential, hopping, **select)
         maximum = r[np.argmax(np.abs(w) / root_weight[:, None], axis=0)]
         inner = np.flatnonzero((energies < 0.0) & (maximum < 8000.0))[:drop_inner]
         return np.delete(energies, inner), np.delete(w, inner, axis=1)
 
     V_T, V_S = potentials(r)
     V_0, V_mean, g_r = 0.25 * (3.0 * V_T + V_S), 0.5 * (V_T + V_S), V_T - V_S
-    eps, w = solve(V_0)
-    w = w[:, :n_modes]
-    energies, bound = solve(V_mean)
-    bound = bound[:, energies < 0.0] / root_weight[:, None]
+    eps, w = solve(V_0, select="i", select_range=(0, n_modes + drop_inner - 1))
+    eps, w = eps[:n_modes], w[:, :n_modes]
+    energies, bound = solve(V_mean, select="v", select_range=(-np.inf, 0.0))
+    bound /= root_weight[:, None]
     bound *= np.where(bound[10] < 0.0, -1.0, 1.0)  # positive near r0, as in App. Fig. 1
     fields = (
-        eps[:n_modes],
+        eps,
         w.T @ (g_r[:, None] * w),
         w.T @ (root_weight * np.sqrt(2.0 / R) * np.sin(np.pi * r / R)),
         r,
         V_0,
         V_mean,
         g_r,
-        energies[energies < 0.0],
+        energies,
         bound,
     )
     return RydbergBath(*map(jnp.asarray, fields), r0=r0, R=R)
@@ -447,7 +446,7 @@ def static_central_spin(
 
     The arrays hold $V_0$, $g^z$ and $g^x = g^y$ at the position of each atom, all zero for an empty slot. One spin flip
     moves from the impurity (state 0) to an atom, which gives the arrowhead matrix of Eqs. (33)-(34) of `1905.09615`.
-    The lines of the spectrum are Lorentzians of half width `gamma`.
+    The lines of the spectrum are Lorentzians of half width `gamma`, and its area is one.
     """
     shift = jnp.sum(v0) + 0.25 * jnp.sum(g_par)
     mean = shift - 0.5 * jnp.sum(g_par)
@@ -455,7 +454,7 @@ def static_central_spin(
     H = H.at[0, 1:].set(0.5 * g_perp).at[1:, 0].set(0.5 * g_perp)
     energies, weights = fock.spectral_weights(H, jnp.eye(H.shape[0])[0])
     amplitude = jnp.exp(-1j * jnp.outer(t, energies)) @ weights
-    spectrum = gamma / ((omega[:, None] - energies) ** 2 + gamma**2) @ weights
+    spectrum = gamma / math.pi / ((omega[:, None] - energies) ** 2 + gamma**2) @ weights
     return spectrum, 2.0 * (amplitude.real**2 + amplitude.imag**2) - 1.0, mean
 
 
@@ -482,8 +481,8 @@ def static_central_spin_mc(
 
     Each sample draws the number of atoms between the cutoff $r_0$ of the bath and `r_max` from a
     Poisson distribution, places them uniformly in the volume, and diagonalizes the sector with one
-    flipped spin, which is equivalent to the Bethe roots of Eqs. (38)-(43). Lines are broadened by the
-    Lorentzian $\gamma/[(\omega - E)^2 + \gamma^2]$, the transform of $e^{-\gamma t} S(t)$ over $t > 0$.
+    flipped spin, which is equivalent to the Bethe roots of Eqs. (38)-(43). The spectrum is that of
+    `gaussianx.observable.spectra.absorption` with `eta=gamma`.
     """
     shell = r_max**3 - bath.r0**3
     mean_atoms = 4.0 * math.pi / 3.0 * rho_cm3 * BOHR_CM**3 * shell

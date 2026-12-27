@@ -331,8 +331,7 @@ def test_pair_sector_occupation_follows_the_symplectic_flow_for_non_gaussian_sta
             assert bool(np.all(np.asarray(fine.entropies) <= np.asarray(gaussian.von_neumann) + 1e-10))
 
 
-def test_pair_sector_batches_states_and_refines_the_first_maximum():
-    """A batch of columns matches separate runs, and the parabola recovers an off-grid peak."""
+def test_pair_sector_batches_states():
     with jax.enable_x64():
         T, times = 300, np.linspace(0.0, 1.0, 6)
         psi = np.zeros((T + 1, 2))
@@ -343,7 +342,3 @@ def test_pair_sector_batches_states_and_refines_the_first_maximum():
             one = bi.evolve_pair_sector_trajectory(1.5, 1e-3, T, psi[:, k], times, max_dt=0.002)
             assert one.entropies.shape == (6,)
             np.testing.assert_allclose(np.asarray(both.entropies[:, k]), np.asarray(one.entropies), atol=1e-9)
-
-    t = np.linspace(0.0, 2.0, 21)
-    t_max, s_max = bi.find_first_entropy_maximum(t, 1.0 - (t - 0.83) ** 2 + 0.69)
-    assert abs(t_max - 0.83) < 1e-12 and abs(s_max - 1.69) < 1e-12

@@ -24,7 +24,7 @@ import numpy as np
 import gaussianx as ng
 from gaussianx.experiment import Choice, Config, Resources, Run, cache_or_run, run_cli, write_rows
 from gaussianx.models import bosonic_instability as bi
-from gaussianx.observable import entanglement as ent
+from gaussianx.observable import entanglement as ent, spectra
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "data"
@@ -369,13 +369,10 @@ def entropy_gap(a: Run, b: Run) -> float:
 
 
 def inset_peaks(panel: Panel, cfg: ReproConfig) -> np.ndarray:
-    """Rows `(t_max, S_max)` of the first entropy maximum for each inset trajectory."""
-    return np.array(
-        [
-            bi.find_first_entropy_maximum(*(trajectory(s, cfg).load_arrays()[k] for k in ("times", "entropies")))
-            for s in panel.inset
-        ]
-    )
+    """Rows `(t_max, S_max)` of the first entropy maximum for each inset trajectory, at least 0.2 above the start."""
+    runs = [trajectory(s, cfg).load_arrays() for s in panel.inset]
+    found = [spectra.maxima(run["times"], run["entropies"], lowest=run["entropies"][0] + 0.2) for run in runs]
+    return np.array([(t[0], S[0]) for t, S in found])
 
 
 def figure_numbers(number: int, panels, runs, cfg: ReproConfig) -> dict:
