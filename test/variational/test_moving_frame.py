@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import driver, operator, transformations, vqs
+from gaussianx import driver, fock, operator, transformations, vqs
 
 
 def _ket(params, grid):
@@ -143,6 +143,25 @@ def test_thermal_atomic_force():
     assert_allclose(y.entropy(), b.entropy() + f.entropy())
     assert_allclose(y.expect(H), y.reference.expect(operator.InFrame(H, U)))
     assert jnp.isfinite(v.reference.fermions.Gamma_f).all()
+
+
+def test_displacement_coordinates_measure_the_distance_of_states():
+    r"""A small step $W$ of $\lambda$ keeps $\langle x \rangle$ and moves the exact state by almost $\|W\| / 2$."""
+    phonons = vqs.BosonGaussian(jnp.array([0.3, -0.2, 0.0, 0.0]), jnp.diag(jnp.array([0.4, 1.25, 2.5, 0.8])))
+    # The eigenvalues of the density covariance lie between 0.20 and 0.31.
+    paired = vqs.FermionGaussian.from_density(jnp.diag(jnp.array([1.0, 0.0, 1.0]))).perturb(jax.random.key(17), 4.0)
+    lam = jnp.array([[0.2, -0.1, 0.0], [0.1, 0.3, -0.2]])
+    state = vqs.NonGaussian(vqs.ProductGaussian(phonons, paired), transformations.LangFirsov(lam))
+    W = 0.004 * jax.random.normal(jax.random.key(0), lam.shape)
+    step = replace(jax.tree.map(jnp.zeros_like, state), transformation=transformations.LangFirsov(W))
+
+    moved = state.tangent_chart()(step)
+    assert_allclose(moved.density_moments().x, state.density_moments().x, atol=1e-14)
+    space = fock.ProductSpace((fock.BosonFock(2, 20), fock.FermionFock(3)))
+    before, after = (fock.state_vector(s, space, normalize=True) for s in (state, moved))
+    distance = jnp.sqrt(1 - fock.fidelity(before, after))
+    # The shift 0.01 of the density covariance takes off about two percent.
+    assert 0.97 < distance / (jnp.linalg.norm(W) / 2) < 1
 
 
 def test_thermal_weyl_quench():

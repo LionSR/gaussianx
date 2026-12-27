@@ -248,6 +248,17 @@ class TransformedState[R, U: Transformation](Composite, ProjectedFlow):
     def supports_real_time(self):
         return hasattr(self.transformation, "real_time_tangent")
 
+    def _chart(self, chart):
+        """Coordinates of the whole from a chart of the reference."""
+        joint = self.transformation.joint_chart(self.reference, chart)
+        return lambda v: type(self)(*joint(v.reference, v.transformation))
+
+    def tangent_chart(self):
+        return self._chart(self.reference.tangent_chart())
+
+    def thermal_chart(self):
+        return self._chart(self.reference.thermal_chart())
+
     def _project(self, grad, *, real_time):
         U, ref = self.transformation, self.reference
         lift = U.real_time_tangent if real_time else U.imaginary_time_tangent
