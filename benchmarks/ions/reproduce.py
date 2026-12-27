@@ -1,149 +1,85 @@
-"""N=48 open ion chain. Run directly; see README.md for units."""
+r"""Figures of Knörzer et al., `arXiv:2108.13730v2`: spin–Holstein chains of trapped ions.
+
+`gaussianx.models.ions` explains the Hamiltonian and the variational states, and README.md the units.
+Run from the repository root::
+
+    python benchmarks/ions/reproduce.py --workers 8        # all runs
+    python benchmarks/ions/reproduce.py --stage collect    # the data files and the figures
+
+A name after `--figures` is that of a data file in `data/`. `--stage plot` only draws the figures.
+"""
 
 from pathlib import Path
 
-import jax
-import jax.numpy as jnp
-import numpy as np
-from jax.scipy.linalg import block_diag
-from numpy.testing import assert_allclose
+from compare import Exact, exact_comparison
+import compute_2108_figures as single
+import compute_figS6_and_fig2 as scans
+from plot_2108_figures import FIGURES
 
 from gaussianx import plotting
-from gaussianx.gaussian import fermions
-from gaussianx.models import ions
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
+
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
+ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "knoerzer_2021_ions"
+
+S3_COUPLINGS = tuple(round(1.9 + 0.1 * k, 1) for k in range(17))
+WALL_COUPLINGS = [round(3.5 + 0.5 * k, 1) for k in range(14)]
+LARGE_FORCES = (2.0, 2.6, 3.3, 4.2, 5.5, 7.5, 10.0, 13.0, 16.0)
 
 
-def check_states():
-    K = 1.6 * jnp.eye(4) + 0.25 * ions.stiffness(4, 0.5) - 0.25 * jnp.eye(4)
-    w, M, _ = ions.modes(K)
-    vacuum = block_diag((M / w) @ M.T, (M * w) @ M.T)
-    C = fermions.normal_covariance(jnp.diag(jnp.array([1.0, 0.0, 1.0, 0.0])))
-    lam = -0.84 * jnp.linalg.inv(K)
-    z = jnp.zeros(4)
-    E = ions.energy(K, ions.dipolar(4), 0.42, C, lam, jnp.zeros(8), vacuum)
-    E = E - w.sum() / 2
-    assert_allclose(E, -0.7439494523, atol=1e-10, rtol=0)
-    # Negative controls: removing the Lang-Firsov shift raises E; uniform state breaks S(pi) = 4.
-    E_wrong = ions.energy(K, ions.dipolar(4), 0.42, C, jnp.zeros_like(lam), jnp.zeros(8), vacuum) - w.sum() / 2
-    assert float(E_wrong - E) > 0.1
-    assert_allclose(ions.phonons(w, M, C, lam, z, vacuum)[1], 0, atol=1e-14)
-    assert_allclose(
-        ions.structure_factor(C, jnp.array([0.0, jnp.pi])), [0.0, 4.0], atol=1e-14
-    )
-    C_uniform = fermions.normal_covariance(jnp.full((4, 4), 0.0) + 0.5 * jnp.eye(4))
-    assert float(abs(ions.structure_factor(C_uniform, jnp.array([jnp.pi]))[0] - 4.0)) > 1.0
-    print("shift", float(E))
+def exact_points() -> list[tuple]:
+    points = [(4, 2, xi, F_z, (16, 24)) for xi in (-2.0, 0.0, 2.0) for F_z in (0.0, 0.4, 0.8, 1.2, 1.6)]
+    points += [(6, N_e, xi, 0.8, (10, 14)) for xi in (-2.0, 0.0, 2.0) for N_e in (2, 3)]
+    return [
+        (single.minima(N, N_e, xi, F_z), [Exact(N=N, N_e=N_e, xi=xi, F_z=F_z, levels=n) for n in levels])
+        for N, N_e, xi, F_z, levels in points
+    ]
 
 
-def reproduce():
-    N = 48
-    xi = np.array([-3, 0, 3])
-    K = ions.stiffness(N, 10.0**xi)
-    w, M, g = map(np.asarray, ions.modes(K, mass=0.5))
-    assert_allclose(w[:, 0], 1, atol=1e-11, rtol=0)
-    assert_allclose(w[-1, -1], 91.6687221314, atol=1e-10, rtol=0)
-    assert_allclose(
-        (g * w[:, None, :]) @ g.mT, np.broadcast_to(np.eye(N), K.shape), atol=1e-13
-    )
-    # Negative controls: rescaling g breaks completeness; wrong stiffness coefficient breaks K M = M w^2.
-    assert np.max(abs(((1.01 * g) * w[:, None, :]) @ (1.01 * g).mT - np.eye(N))) > 0.01
-    residual = np.max(abs(K @ M - M * w[:, None, :] ** 2))
-    assert residual < 1e-9
-    K_wrong = np.asarray(ions.stiffness(N, 10.0**xi, coefficient=1.0))
-    assert np.max(abs(K_wrong @ M - M * w[:, None, :] ** 2)) > 1.0
-    print(
-        "max mode residual",
-        float(residual),
-        "band edges",
-        w[:, -1],
-        "max |g|",
-        abs(g).max((1, 2)),
-    )
-    c, offset, h = ions.displaced_terms(w, g, 1.0)
-    assert_allclose(offset, -N, atol=1e-9, rtol=0)
-    assert_allclose(h, -2, atol=1e-10, rtol=0)
-    assert_allclose(c[:, 1:], 0, atol=1e-9)
-    _, offset_wrong, _ = ions.displaced_terms(w, 1.01 * g, 1.0)
-    assert np.min(abs(offset_wrong + N)) > 0.5
-    beta = np.array([0.1, 0.01, 0.001])
-    transverse = ions.stiffness(N, beta, coefficient=1.0)
-    J = np.asarray(ions.exchange(transverse))[:, 23, 24:]
-    assert (J < 0).all()
-    ratio = J / J[:, :1]
-    r = np.arange(1, 25)
-    assert np.max(abs(ratio[1] * r**3 - 1)) < 0.1
-    print("signed NN", J[:, 0], "r=2 ratios", ratio[:, 1])
+def lines() -> list[scans.Line]:
+    """Slater states for all elasticities, and paired states where the chain is soft and at two other points."""
+    xi = [round(-3.0 + 0.1 * k, 1) + 0.0 for k in range(61)]
+    slater = [scans.Line(N=48, N_e=N_e, xi=x) for N_e in (24, 12) for x in xi]
+    soft = [x for x in xi if x >= 1.0]
+    return slater + [scans.Line(N=48, N_e=N_e, xi=x, paired=True) for N_e in (24, 12) for x in (-2.1, 0.0, *soft)]
 
-    alt = np.asarray(ions.exchange(ions.stiffness(N, beta)))[:, 23, 24:]
-    alt = alt / alt[:, :1]
-    print("twice transverse coefficient, r=2", alt[:, 1])
-    plot(xi, w, g, r, beta, ratio, alt)
+
+def files() -> dict[str, tuple]:
+    """The runs of every data file, and the function that makes the file of them."""
+    s3 = [(xi, paired) for paired in (False, True) for xi in (-3.0, 3.0)]
+    energies = [scans.Line(N=48, N_e=12, xi=xi, couplings=S3_COUPLINGS, paired=paired) for xi, paired in s3]
+    panels = [single.minima(48, 12, xi, F_z, paired=p) for _, xi, F_z, *_ in single.PANELS for p in (False, True)]
+    structure = [single.minima(48, *point) for point in ((24, -2.4, 2.1), (12, -2.1, 0.6), (12, -2.1, 1.2))]
+    walls = {N: [single.minima(N, N // 2, 3.0, F_z) for F_z in WALL_COUPLINGS] for N in (32, 48, 64, 96)}
+    sizes = [scans.Line(N=N, N_e=N // 2, xi=3.0, couplings=LARGE_FORCES) for N in (24, 32, 48, 64)]
+    sizes += [scans.Line(N=96, N_e=48, xi=3.0, couplings=(2.0, 2.6, 3.3, 4.2))]
+    return {
+        "modes.nc": (None, single.modes),
+        "exchange.csv": (None, single.exchange),
+        "energies.csv": (energies, scans.energies),
+        "panels.csv": (panels, single.panels),
+        "textures.nc": (panels, single.textures),
+        "structure.nc": (structure, single.structure),
+        "phase_diagram.csv": (lines(), scans.phase_diagram),
+        "boundaries.csv": (lines(), scans.boundaries),
+        "sizes.csv": (sizes, scans.boundaries),
+        "domain_walls.csv": ([*walls[32], *walls[48], *walls[64], *walls[96]], scans.domain_walls),
+        "wall_profiles.nc": (walls[48], scans.wall_profiles),
+        "exact.csv": (exact_points(), exact_comparison),
+    }
 
 
 @plotting.style()
-def plot(xi, w, g, r, beta, ratio, alt):
-    from matplotlib.figure import Figure
+def plot() -> None:
+    for name, (draw, *sources) in FIGURES.items():
+        fig = draw(*(read_data(DATA / source) for source in sources))
+        plotting.savefig(fig, HERE / f"repro_{name}.pdf", webp=ASSETS / f"repro_{name}.webp", close=True)
 
-    fig = Figure(figsize=(10.5, 5.6))
-    axes = fig.subplots(2, 3)
-    dispersion, diagnostic, exchange = axes[0]
-    modes = np.arange(1, w.shape[1] + 1)
-    ticks = [1, 12, 24, 36, 48]
-    for ax, x, f, grid in zip(axes[1], xi, w, g):
-        # The second ordinate tests a plotting convention, not a frequency.
-        for panel, y in ((dispersion, f), (diagnostic, (f**2 + 1) / 2)):
-            (line,) = panel.semilogy(modes, y)
-            panel.text(
-                49,
-                y[-1],
-                rf"$\xi={x}$",
-                color=line.get_color(),
-                va="center",
-                fontsize=8,
-            )
-        im = ax.imshow(
-            grid,
-            origin="lower",
-            extent=(0.5, 48.5, 0.5, 48.5),
-            **plotting.signed_colors(),
-        )
-        fig.colorbar(im, ax=ax, shrink=0.8)
-        ax.set(
-            title=rf"$g_{{in}}$   ·   $\xi={x}$",
-            xlabel="Mode $n$",
-            ylabel="Site $i$",
-            xticks=ticks,
-            yticks=ticks,
-        )
-    for ax in (dispersion, diagnostic):
-        ax.set(xlabel="Mode $n$", xticks=ticks, xlim=(1, 59))
-    dispersion.set(title="Longitudinal modes   ·   S13", ylabel=r"$\Omega_n/\omega_z$")
-    diagnostic.set(title=r"Diagnostic   ·   $I+\beta L$", ylabel="Eigenvalue")
-    for b, y, other in zip(beta, ratio, alt):
-        (line,) = exchange.semilogy(r, y, "o-", ms=2.5, label=rf"$\beta_\perp={b}$")
-        exchange.semilogy(r, other, "--", color=line.get_color())
-    exchange.semilogy(
-        r, r.astype(float) ** -3, ":", color=plotting.GRAY, label=r"$r^{-3}$"
-    )
-    exchange.legend(loc="upper right")
-    exchange.text(
-        0.04,
-        0.05,
-        r"Dashed: $2\beta_\perp$",
-        color=plotting.GRAY,
-        transform=exchange.transAxes,
-        fontsize=8,
-    )
-    exchange.set(
-        xlabel="Distance $r$",
-        ylabel="$J(r)/J(1)$",
-        title="Exchange from site 24   ·   S1",
-        xticks=[1, 6, 12, 18, 24],
-    )
-    plotting.savefig(fig, Path(__file__).with_name("free.pdf"))
+
+def main(options: SweepOptions) -> None:
+    make_files(files(), DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    with jax.enable_x64():
-        reproduce()
-        check_states()
+    run_cli(SweepOptions, main)
