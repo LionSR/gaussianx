@@ -45,7 +45,7 @@ $D_b$ and $E_f$ are the dimensionless **normal-mode spectra** of $\Omega_b$ and 
 
 The pure energy fields $h_b, h_f$ and thermal fields $\Omega_{\mathrm{MF}}, \mathcal{F}_f$ are in **energy units**. The covariance derivatives assume a fixed frame; in a moving frame, include the connection $O = U_S^{-1}\partial U_S$.
 
-**Purity** is defined as $\mathcal{P} = \mathrm{tr}\,\rho^2$ and **Rényi-2 entropy** as $S_2 = -\ln\mathcal{P}$ in nats. Spin VMC `state.entropy()` estimates $S_2$ and $\mathcal{P}$, whereas Gaussian states compute the von Neumann entropy $S$ directly.
+**Purity** is defined as $\mathcal{P} = \mathrm{tr}\thinspace\rho^2$ and **Rényi-2 entropy** as $S_2 = -\ln\mathcal{P}$ in nats. Spin VMC `state.entropy()` estimates $S_2$ and $\mathcal{P}$, whereas Gaussian states compute the von Neumann entropy $S$ directly.
 
 Reserve $\tilde{\rho} = \Psi\Psi^\dagger$ for an unnormalized spin kernel, $R$ for bosonic quadratures, and $K$ for the Gaussian generator.
 
@@ -56,9 +56,9 @@ We set $\hbar = k_B = 1$. The integers $N_b$ and $N_f$ count physical modes (eac
 Doubled vectors use **blocked order**, placing all first components before all second components:
 
 $$
-B = \begin{pmatrix}b\\b^\dagger\end{pmatrix},\qquad
-C = \begin{pmatrix}c\\c^\dagger\end{pmatrix},\qquad
-W_\alpha = \begin{pmatrix}I&I\\-iI&iI\end{pmatrix},\quad \alpha \in \{b, m\},
+B = \begin{pmatrix}b\cr b^\dagger\end{pmatrix},\qquad
+C = \begin{pmatrix}c\cr c^\dagger\end{pmatrix},\qquad
+W_\alpha = \begin{pmatrix}I&I\cr -iI&iI\end{pmatrix},\quad \alpha \in \lbrace b, m\rbrace,
 $$
 
 where each identity block $I$ has size $N_b$ or $N_f$. Both $W_b$ and $W_m$ omit the factor $1/\sqrt{2}$, so $W_m^\dagger W_m = 2I$. Shi, Demler & Cirac (2020) use $W$ for $W_m$.
@@ -68,12 +68,12 @@ For **spinful fermions**, place all $\downarrow$ orbitals before all $\uparrow$ 
 The quadratures, Majorana operators and symplectic form use the same order.
 
 $$
-R = W_b B = \begin{pmatrix}x\\p\end{pmatrix},\qquad
-A = W_m C = \begin{pmatrix}a_1\\a_2\end{pmatrix},\qquad
-\sigma = \begin{pmatrix}0&I\\-I&0\end{pmatrix}.
+R = W_b B = \begin{pmatrix}x\cr p\end{pmatrix},\qquad
+A = W_m C = \begin{pmatrix}a_1\cr a_2\end{pmatrix},\qquad
+\sigma = \begin{pmatrix}0&I\cr -I&0\end{pmatrix}.
 $$
 
-The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R_i, R_j] = 2i\sigma_{ij}$. The **Majorana operators** are $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$, with $\{A_i, A_j\} = 2\delta_{ij}$.
+The **quadratures** are $x = b + b^\dagger$ and $p = i(b^\dagger - b)$, with $[R_i, R_j] = 2i\sigma_{ij}$. The **Majorana operators** are $a_1 = c + c^\dagger$ and $a_2 = i(c^\dagger - c)$, with $\lbrace A_i, A_j\rbrace = 2\delta_{ij}$.
 
 In blocked order, $\Sigma^y = -i\sigma = \sigma^y \otimes I$, whereas interleaved conventions use $I \otimes \sigma^y$. Always **permute both axes** when importing interleaved matrices, because a single-mode test cannot detect this ordering mismatch.
 
@@ -95,14 +95,14 @@ With vector potential $A_{\mathrm{ext}}$, a path of weight $w$ contributes $-wt\
 A periodic supercell with integer period matrix $S$ contains $N_c=|\det S|$ cells. The phases $q$ in `q_grid` satisfy $S q^T\in 2\pi\mathbb{Z}^d$ and $q_\alpha=a_\alpha\cdot k$ for Cartesian momentum $k$. The Fourier matrix `F_qr` acts separately on each sublattice. With $F_{k,r}=e^{-ik\cdot r}/\sqrt{N_c}$, the path contributes to the Bloch block of $F H F^\dagger$ as
 
 $$
-\Delta H_{b'b}(k)=-w t\exp\!\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
+\Delta H_{b'b}(k)=-w t\exp\left[i(A_{\mathrm{ext}}-k)\cdot d\right].
 $$
 
 ### Site fields and pair couplings
 
 Scalar site parameters are uniform. A vector with one entry per basis site repeats in each cell. A vector of length `n_sites` follows site order. The chemical potential contributes $-\mu_i n_i$.
 
-`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i<j$ contributes once.
+`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i\lt j$ contributes once.
 
 | Model | Pair contribution |
 |---|---|
@@ -118,7 +118,7 @@ At momentum $k$, `QuadraticFermion.bloch_matrices` orders the block as $(c_k, c_
 
 ### Fermionic Gaussian channels
 
-`gaussian.lindblad.GaussianChannel` acts on $\Gamma_f=\langle CC^\dagger\rangle$ as $\Gamma_f\mapsto X\Gamma_f X^\dagger+Y$. The jump operators are $L_\mu=\sum_j(\ell_{\mu j}c_j+\ell'_{\mu j}c_j^\dagger)$ with the dissipator $L\rho L^\dagger-\tfrac12\{L^\dagger L,\rho\}$. Loss and gain at the same rate $\kappa$ on every mode give $X=e^{-\kappa t}$ and $Y=\tfrac12(1-e^{-2\kappa t})$, so $\Gamma_f-\tfrac12$ decays as $e^{-2\kappa t}$. `decay_rate` returns the rate of $\Gamma_f$ per application, $-2\ln\rho(X)$. Operators of odd fermion parity decay at half this rate.
+`gaussian.lindblad.GaussianChannel` acts on $\Gamma_f=\langle CC^\dagger\rangle$ as $\Gamma_f\mapsto X\Gamma_f X^\dagger+Y$. The jump operators are $L_\mu=\sum_j(\ell_{\mu j}c_j+\ell'_{\mu j}c_j^\dagger)$ with the dissipator $L\rho L^\dagger-\tfrac12\lbrace L^\dagger L,\rho\rbrace$. Loss and gain at the same rate $\kappa$ on every mode give $X=e^{-\kappa t}$ and $Y=\tfrac12(1-e^{-2\kappa t})$, so $\Gamma_f-\tfrac12$ decays as $e^{-2\kappa t}$. `decay_rate` returns the rate of $\Gamma_f$ per application, $-2\ln\rho(X)$. Operators of odd fermion parity decay at half this rate.
 
 ## Gaussian reference
 
@@ -127,7 +127,7 @@ Take $\langle\cdot\rangle_G$ in the Gaussian reference before any non-Gaussian t
 | Quantity | Code | Definition | Trailing shape |
 |---|---|---|---|
 | $\Delta_R$ | `Delta_R` | $\langle R\rangle_G$ | $(2N_b,)$ |
-| $\Gamma_b$ | `Gamma_b` | $\langle\{\tilde{R}, \tilde{R}^T\}\rangle_G / 2$ | $(2N_b, 2N_b)$ |
+| $\Gamma_b$ | `Gamma_b` | $\langle\lbrace\tilde{R}, \tilde{R}^T\rbrace\rangle_G / 2$ | $(2N_b, 2N_b)$ |
 | $\Gamma_m$ | `Gamma_m` | $i\langle[A, A^T]\rangle_G / 2$ | $(2N_f, 2N_f)$ |
 | $\Gamma_f$ | `Gamma_f` | $\langle C C^\dagger\rangle_G$ | $(2N_f, 2N_f)$ |
 
@@ -145,7 +145,7 @@ The **vacuum** has $\Delta_R = 0$, $\Gamma_b = I$, $\Gamma_m = -\sigma$, and $\G
 
 **Pure Gaussian states** satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never enforce purity on a thermal physical block, and convert external sign or ordering conventions only at the import boundary.
 
-For fermions write $F_{ij}=\langle c_i c_j\rangle$ and include both orders of the indices in $\|F\|_F^2$. The measure `gaussian_pairing` in [Kraus and Cirac, Eq. (28)](https://arxiv.org/abs/1005.5284v2) is $2\|F\|_F^2/N_f$, where $N_f$ counts physical modes. The function `gaussian_pairing_per_particle` gives $2\|F\|_F^2/\langle N\rangle$ for $\langle N\rangle\geq10^{-12}$ and uses a denominator of $10^{-12}$ below this threshold. For the trap plots the benchmark divides this last value by two. This yields the normalization of Eq. (28) at one particle per site on a spinful lattice.
+For fermions write $F_{ij}=\langle c_i c_j\rangle$ and include both orders of the indices in $\Vert F\Vert_F^2$. The measure `gaussian_pairing` in [Kraus and Cirac, Eq. (28)](https://arxiv.org/abs/1005.5284v2) is $2\Vert F\Vert_F^2/N_f$, where $N_f$ counts physical modes. The function `gaussian_pairing_per_particle` gives $2\Vert F\Vert_F^2/\langle N\rangle$ for $\langle N\rangle\geq10^{-12}$ and uses a denominator of $10^{-12}$ below this threshold. For the trap plots the benchmark divides this last value by two. This yields the normalization of Eq. (28) at one particle per site on a spinful lattice.
 
 ## Pure, thermal, and transformed states
 
@@ -167,20 +167,20 @@ The Hubbard lattice solvers and `attractive_gaussian_bounds` count one bond on a
 
 In the Hubbard singlet block the Gibbs limit assigns weight $1/2$ to each zero mode. At zero temperature the derivative of the spectral projector requires a gap about zero. For the free uniform gas the numerical tolerance at the Fermi level is $32\epsilon_{\mathrm{mach}}\max_k|\varepsilon_k|$. Comparing two computed levels in a partially occupied shell uses twice this tolerance.
 
-At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0<N<N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.
+At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0\lt N\lt N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.
 
-For **one harmonic oscillator** of frequency $\omega$, $\Omega_b = \beta\omega I$ gives $\Gamma_b = \coth(\beta\omega / 2)\,I$.
+For **one harmonic oscillator** of frequency $\omega$, $\Omega_b = \beta\omega I$ gives $\Gamma_b = \coth(\beta\omega / 2)\thinspace I$.
 
 Transformed thermal states and their purifications are
 
 $$
-\rho_v(\xi) = U(\xi_u)\,\rho_G(\xi_g)\,U(\xi_u)^\dagger,\qquad
-|\Psi_v(\xi)\rangle = [U(\xi_u) \otimes I]\,|\Psi_G(\xi_g)\rangle,
+\rho_v(\xi) = U(\xi_u)\thinspace\rho_G(\xi_g)\thinspace U(\xi_u)^\dagger,\qquad
+|\Psi_v(\xi)\rangle = [U(\xi_u) \otimes I]\thinspace|\Psi_G(\xi_g)\rangle,
 $$
 
 where $|\Psi_G\rangle$ purifies $\rho_G$. A unitary transformation $U(\xi_u)$ preserves von Neumann entropy ($S(\rho_v) = S(\rho_G)$), whereas **nonunitary parity filters** do not.
 
-For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f \ln\Gamma_f)$ and $\ln\mathrm{tr}\,\rho_G^2 = \tfrac{1}{2}\mathrm{tr}\,\ln[\Gamma_f^2 + (I - \Gamma_f)^2]$. One maximally mixed fermion mode has $S = \ln 2$ and purity $\mathcal{P} = 1/2$.
+For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f \ln\Gamma_f)$ and $\ln\mathrm{tr}\thinspace\rho_G^2 = \tfrac{1}{2}\mathrm{tr}\thinspace\ln[\Gamma_f^2 + (I - \Gamma_f)^2]$. One maximally mixed fermion mode has $S = \ln 2$ and purity $\mathcal{P} = 1/2$.
 
 ## Fields, energy, and time
 
@@ -190,11 +190,11 @@ For the unperturbed **Gaussian PEPS parent** in [Wahl et al., Fig. 3](https://ar
 
 The **pure-state energy fields** $h_\Delta, h_b, h_m, h_f$ follow Shi, Demler & Cirac (2018). The gauge connection $O = U_S^{-1}\partial U_S$ adds moving-frame terms.
 
-The **free-energy operator** is $F(\rho) = H + T\ln\rho$, the **scalar free energy** is $f(\rho) = \mathrm{tr}(\rho F) = E - TS$, and unprojected imaginary-time flow obeys $\partial_\tau \rho = -\{F - f, \rho\}$.
+The **free-energy operator** is $F(\rho) = H + T\ln\rho$, the **scalar free energy** is $f(\rho) = \mathrm{tr}(\rho F) = E - TS$, and unprojected imaginary-time flow obeys $\partial_\tau \rho = -\lbrace F - f, \rho\rbrace$.
 
 The **projected thermal fields** $\Omega_{\mathrm{MF}} = \Omega_0 - T\Omega_b$ and $\mathcal{F}_f = \mathcal{H}_f - T\Omega_f$ follow SM37–45 of Shi, Demler & Cirac (2020). In code, `Omega_MF` is the bosonic field, while `H_f` and `F_f` are the $(2N_f, 2N_f)$ Nambu matrices $\mathcal{H}_f$ and $\mathcal{F}_f$; the [BCS benchmark](benchmarks/shi_bcs/README.md) defines its reduced Pauli coordinates locally.
 
-The homogeneous Hubbard response uses the quasiparticle energies `HubbardBCSState.E_k` measured from the selected reference state. A paired BCS ground state has $E_k=\sqrt{\xi_k^2+\Delta^2}$. In a normal determinant with occupations $n_k\in\{0,1\}$, $E_k=(1-2n_k)\xi_k$ is the energy of a particle on an empty level or a hole on an occupied one. This equals $|\xi_k|$ when the levels are filled by the sign of $\xi_k$. Minimizing over discrete spin-balanced fillings can give a different occupation at the last shell.
+The homogeneous Hubbard response uses the quasiparticle energies `HubbardBCSState.E_k` measured from the selected reference state. A paired BCS ground state has $E_k=\sqrt{\xi_k^2+\Delta^2}$. In a normal determinant with occupations $n_k\in\lbrace0,1\rbrace$, $E_k=(1-2n_k)\xi_k$ is the energy of a particle on an empty level or a hole on an occupied one. This equals $|\xi_k|$ when the levels are filled by the sign of $\xi_k$. Minimizing over discrete spin-balanced fillings can give a different occupation at the last shell.
 
 The **electron–phonon coupling** $\lambda_{ln}$ is named `lam` in Python because `lambda` is a reserved keyword. Hopping renormalization uses the difference $w_{l,nm} = \lambda_{ln} - \lambda_{lm}$, whereas pairing uses the sum; the [Holstein displacement benchmark](benchmarks/holstein/README.md) fixes the sign of $G$ across models.
 
@@ -203,8 +203,8 @@ Keep the bosonic displacement $\Delta_R$ distinct from the superconducting gap $
 For a **quartet** the interleaved Majoranas in `QuartetGaussian` are $c_{2j}=a_j^\dagger+a_j$ and $c_{2j+1}=-i(a_j^\dagger-a_j)$, with indices starting at zero. In the dimer basis the bonding orbitals precede the antibonding orbitals and the down spin precedes the up spin within each pair. A particle–hole transformation of both bonding orbitals maps the reference quartet to
 
 $$
-\left(\cos\beta\, b_\downarrow^\dagger b_\uparrow^\dagger
--\sin\beta\, d_\downarrow^\dagger d_\uparrow^\dagger\right)|0\rangle .
+\left(\cos\beta\thinspace b_\downarrow^\dagger b_\uparrow^\dagger
+-\sin\beta\thinspace d_\downarrow^\dagger d_\uparrow^\dagger\right)|0\rangle .
 $$
 
 Indeed $b_\downarrow b_\uparrow b_\downarrow^\dagger b_\uparrow^\dagger|0\rangle=-|0\rangle$. An occupied dimer has total double occupancy $(1-\sin(2\beta))/2$. This fixes the sign in the description of `dimer_tiling` and leaves the stored states unchanged.

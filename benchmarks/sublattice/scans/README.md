@@ -2,9 +2,9 @@
 
 [Figure](fig12_13.pdf) · [scan](scan.csv) · [edges](edges.csv) · [Fig. 12 compared](fig12_compare.csv) · [sample spacing](spacing.csv) · [Fig. 13 compared](fig13_compare.csv) · [size control](size_compare.csv) · [seed outcomes](windows.csv) · [saddles](saddles.csv)
 
-- **Target:** Zero-temperature grand-canonical phase diagram and momentum/real-space maps of the 2D Holstein model on a periodic $10\times 10$ lattice ($t_0 = 1$, $\omega_0 = 10$, $T = 0$, $g \in \{4, 5, 6, 7\}$) using real, inversion-even, spin-balanced two-sublattice fields, reproducing Figs. 12–13 of [Shi, Demler & Cirac (`arXiv:1707.05902`)](https://arxiv.org/abs/1707.05902). Energies are per site in units of $t_0$, $n_\sigma$ is the filling per spin, $\Omega = f - 2\mu n_\sigma$, and particle–hole symmetry sits at $\mu = -2g^2/\omega_0$.
+- **Target:** Zero-temperature grand-canonical phase diagram and momentum/real-space maps of the 2D Holstein model on a periodic $10\times 10$ lattice ($t_0 = 1$, $\omega_0 = 10$, $T = 0$, $g \in \lbrace4, 5, 6, 7\rbrace$) using real, inversion-even, spin-balanced two-sublattice fields, reproducing Figs. 12–13 of [Shi, Demler & Cirac (`arXiv:1707.05902`)](https://arxiv.org/abs/1707.05902). Energies are per site in units of $t_0$, $n_\sigma$ is the filling per spin, $\Omega = f - 2\mu n_\sigma$, and particle–hole symmetry sits at $\mu = -2g^2/\omega_0$.
 - **Main results:**
-  - **Fig. 12 tracks the lowest-$\Omega$ stationary branch** sampled every $0.1$ in $\mu$ for $g = 4, 5$ and every $0.05$ for $g = 6, 7$, joined by straight segments. All $962$ traced pixel columns of $\Delta$ and all $600$ of $n_\sigma$ lie within $2.9$ pixels of the polyline through our values (stroke width $4$–$6$ pixels).
+  - **Fig. 12 tracks the stationary branch of lowest $\Omega$** sampled every $0.1$ in $\mu$ for $g = 4, 5$ and every $0.05$ for $g = 6, 7$, joined by straight segments. All $962$ traced pixel columns of $\Delta$ and all $600$ of $n_\sigma$ lie within $2.9$ pixels of the polyline through our values (stroke width $4$ to $6$ pixels).
   - **The SC–CDW transition is first order.** Sloping flanks around the checkerboard plateau and the apparent "maximum gap" reflect the discrete $\mu$-grid spacing: the largest plotted $\Delta$ is the last sample before the discontinuous jump.
   - **Fig. 13 color-bar bottoms match within reading error** across all four panels, while the bar tops sit on round contour levels slightly below our computed maxima.
 - **Run** from the `gaussianx` root with the `benchmarks` extra:
@@ -46,13 +46,13 @@ Three observations confirm a first-order transition within this variational fami
 
 - **Both branches extend across the transition edge.** The paired seed yields a superconductor at every $\mu$ inside the checkerboard window, with $\Delta$ rising to $0.998$, $2.053$, $3.315$, and $4.732$ at the symmetric point, while the checkerboard branch persists well outside the window ([windows.csv](windows.csv)).
 - **Both phases remain locally attracting under damped updates past the edge.** After a $10^{-3}$ kick, the superconductor switches to the checkerboard only on $-3.37 \le \mu \le -3.03$, $-5.16 \le \mu \le -4.84$, $-7.30 \le \mu \le -7.10$, and $-9.85 \le \mu \le -9.75$ (strictly inside the window). The kicked checkerboard survives on $[-3.59, -2.81]$ ($g = 4$), $[-5.87, -4.13]$ ($g = 5$), and over the full frame for $g = 6, 7$. Each kick tests one perturbation direction under one damped update rule as a numerical hysteresis probe.
-- **A mixed-order saddle lies above both phases** at the equal-$\Omega$ edge ([saddle.py](saddle.py)). A Newton–Krylov solve initialized from a mixture of both solutions converges to $n_\sigma = 0.460$, $0.440$, $0.436$, and $0.452$ with the positive excess grand potentials listed above, acting as the free-energy barrier between the two phases.
+- **A mixed-order saddle lies above both phases** at the edge of equal $\Omega$ ([saddle.py](saddle.py)). A Newton–Krylov solve initialized from a mixture of both solutions converges to $n_\sigma = 0.460$, $0.440$, $0.436$, and $0.452$ with the positive excess grand potentials listed above, acting as the free-energy barrier between the two phases.
 
 Consequently, $n_\sigma$, $\Delta$, and $\rho_s$ jump discontinuously at the edge $\mu$, so any fixed filling inside the density gap phase-separates within this family, consistent with the [finite-temperature analysis](../../coexistence/boundaries/README.md).
 
 ## Fig. 12 against the published strokes
 
-The published curves are polylines connecting discrete $\mu$ samples. Among candidate spacings $0.2$, $0.1$, $0.05$, $0.04$, $0.03$, $0.025$, and $0.02$ anchored at the symmetric point, **exactly one spacing per panel keeps every $\Delta$ column within $4$ pixels** of the polyline through our lowest branch ([spacing.csv](spacing.csv)). Every other spacing leaves between $3\%$ of columns ($g = 4$, up to $6.6$ pixels away) and $100\%$ of columns ($g = 7$, up to $357$ pixels away) beyond $4$ pixels, primarily along the straight segment spanning the jump. This spacing is the sole parameter inferred from the published figure and enters only the plotting comparison.
+The published curves are polylines connecting discrete $\mu$ samples. Among candidate spacings $0.2$, $0.1$, $0.05$, $0.04$, $0.03$, $0.025$, and $0.02$ anchored at the symmetric point, **exactly one spacing per panel keeps every $\Delta$ column within $4$ pixels** of the polyline through our lowest branch ([spacing.csv](spacing.csv)). Every other spacing leaves between $3$% of columns ($g = 4$, up to $6.6$ pixels away) and $100$% of columns ($g = 7$, up to $357$ pixels away) beyond $4$ pixels, primarily along the straight segment spanning the jump. This spacing is the sole parameter inferred from the published figure and enters only the plotting comparison.
 
 | $g$ | Spacing | $\Delta$: columns, max distance | $n_\sigma$: columns, max distance | Largest plotted $\Delta$: published, ours, at $\mu$ | $\rho_s$ plateau: published, ours |
 |---:|---:|---:|---:|---:|---:|
@@ -72,9 +72,9 @@ Distances measure from both ends of each traced pixel column to the polyline in 
 | 6 | $-7.475$ | $-7.475$ | $-6.925$ | $-6.925$ | 0.006 | 0.0109 |
 | 7 | $-10.024$ | $-10.025$ | $-9.575$ | $-9.575$ | 0.006 | 0.0087 |
 
-- **Exact edges inside published cells:** All eight equal-$\Omega$ points fall inside their corresponding inferred sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
-- **Minimum-$\Omega$ branch selection:** The published curves track the lowest-$\Omega$ branch across every sample. Starting from the combined `"both"` seed reaches the checkerboard only on $[-7.43, -6.97]$ for $g = 6$ and $[-9.995, -9.605]$ for $g = 7$, staying superconducting at $\mu = -7.45, -6.95, -10.0, -9.6$ where both the published curve and the lowest-$\Omega$ branch are checkerboard.
-- **Image-resolution agreement:** All traced strokes of Fig. 12 match our minimum-$\Omega$ branch at image resolution. Three underlying properties lie below the discrete sampling of the plot: the discontinuous jump, the metastable superconducting branch continuing inside the window, and the exact gap maxima at the transition edges ($0.937, 1.873, 2.761, 3.075$, exceeding the largest plotted samples by up to $0.15$ at $g = 7$).
+- **Exact edges inside published cells:** All eight points of equal $\Omega$ fall inside their corresponding inferred sample cells (image resolution resolves the edge only to within one sample cell). At $g = 5$, the sample $\mu = -5.3$ (the superconducting point of Fig. 13) sits $0.0010$ below the edge, where the superconductor is lower in $\Omega$ by $3.8\times 10^{-4}$.
+- **Selection of the branch of lowest $\Omega$:** The published curves track the branch of lowest $\Omega$ across every sample. Starting from the combined `"both"` seed reaches the checkerboard only on $[-7.43, -6.97]$ for $g = 6$ and $[-9.995, -9.605]$ for $g = 7$, staying superconducting at $\mu = -7.45, -6.95, -10.0, -9.6$ where both the published curve and the branch of lowest $\Omega$ are checkerboard.
+- **Image-resolution agreement:** All traced strokes of Fig. 12 match our branch of lowest $\Omega$ at image resolution. Three underlying properties lie below the discrete sampling of the plot: the discontinuous jump, the metastable superconducting branch continuing inside the window, and the exact gap maxima at the transition edges ($0.937, 1.873, 2.761, 3.075$, exceeding the largest plotted samples by up to $0.15$ at $g = 7$).
 
 ## Which $\Delta$ is plotted
 
@@ -87,7 +87,7 @@ At $g = 5$, $\mu = -5.3$ ([gaps.csv](gaps.csv)):
 | Anomalous density $F_{jj}$ of the Gaussian factor | 0.378035 |
 | Pair amplitude $\langle c_{j\downarrow}c_{j\uparrow}\rangle$ with the polaron factor | 0.253059 |
 
-**The plotted quantity is the pairing gap field** $\Delta_k = \sum_r V_r F_r e^{-ik\cdot r}$ of the mean-field Hamiltonian with $V = 2[\omega_0 \lambda^T \lambda - g(\lambda + \lambda^T)]$, and Fig. 12 plots its Brillouin-zone average as stated in the paper. Its computed range $[1.869288,\, 1.874108]$ matches the color bar of Fig. 13(a) directly from the variational equations, whereas the smallest quasiparticle energy lies above that bar and the two pair expectation values are smaller by factors of $5$ and $7$.
+**The plotted quantity is the pairing gap field** $\Delta_k = \sum_r V_r F_r e^{-ik\cdot r}$ of the mean-field Hamiltonian with $V = 2[\omega_0 \lambda^T \lambda - g(\lambda + \lambda^T)]$, and Fig. 12 plots its Brillouin-zone average as stated in the paper. Its computed range $[1.869288,\thinspace 1.874108]$ matches the color bar of Fig. 13(a) directly from the variational equations, whereas the smallest quasiparticle energy lies above that bar and the two pair expectation values are smaller by factors of $5$ and $7$.
 
 ## Fig. 13
 
@@ -102,7 +102,7 @@ At $g = 5$, $\mu = -5.3$ ([gaps.csv](gaps.csv)):
 
 - **Bar bottoms agree** within the reading error in (a), (c), and (d), and within $1.07\times$ the reading error in (b).
 - **Bar tops align with round contour levels below our maxima.** All four bar tops sit on round numbers within reading error ($1.8740$, $-0.2$, $1.05$, $1.03$). Because the panels are filled contour plots, interpreting each bar top as the highest plotted contour level implies that each true maximum lies above the bar top by less than one contour spacing; our computed maxima exceed the bar tops by $0.00011$, $0.040$, $0.0048$, and $0.0034$. Since the contour spacings and plotting code are unavailable, this confirms consistency with the published contours while leaving the upper extrema unconfirmed by the figure.
-- **Momentum profile:** $\Delta_k$ peaks at $k = 0$ and reaches its minimum at $(\pi, \pi)$ (a $0.0048$ or $0.26\%$ variation). The phonon variance equals $1$ at $q = 0$ and peaks at $(\pi, \pi)$ in both phases.
+- **Momentum profile:** $\Delta_k$ peaks at $k = 0$ and reaches its minimum at $(\pi, \pi)$ (a $0.0048$ or $0.26$% variation). The phonon variance equals $1$ at $q = 0$ and peaks at $(\pi, \pi)$ in both phases.
 - **Real-space displacement:** $d_j = -2g\langle n_j\rangle / \omega_0$ takes the two values $-1.8401$ and $-0.1599$ (that is, $-1 \pm 0.8401$ with $\rho_s = 0.42004$).
 - **Translation symmetry:** In the checkerboard phase, the $(q, q + Q)$ elements of $\lambda$ and of the phonon variance vanish to $10^{-15}$, matching the paper: only the electronic fields carry staggered order.
 

@@ -14,7 +14,7 @@ At fixed $T$, we continue four stationary roots from $g=5$ down to $3.6$ in step
 
 | Criterion | Definition | Meaning |
 |---|---|---|
-| Increment | $\mu(0.60)-\mu(0.59)=0$ between the lower-$f$ tracked roots | Sign of a finite difference across two fillings, which can follow different families |
+| Increment | $\mu(0.60)-\mu(0.59)=0$ between the tracked roots of lower $f$ | Sign of a finite difference across two fillings, which can follow different families |
 | Checkerboard soft | $(\partial b/\partial r)_\nu=0$ on the uniform root at $0.60$ | Local instability of the uniform state to staggered density |
 | Tangent end | $\Omega_{\mathrm{uniform}}(\nu=0.60)=\Omega_{\mathrm{CDW}}$ at the same $\mu$, CDW filling free | The coexistence interval of the two reoptimized phases reaches $0.60$ |
 
@@ -47,7 +47,7 @@ The tangent end starts at $g=3.8127$ at $T=0$, passes through a shallow minimum 
 
 At every tangent end, reoptimizing both phases at $\mu\pm2\times10^{-5}$ reverses their grand-potential ordering, satisfies $\partial_\mu\Omega=-2\nu$ within $10^{-6}$, and maintains $\partial_\mu\nu\ge0$; the uniform endpoint has $(\partial b/\partial r)_\nu\ge 0.0150$, and a seeded onsite pair field on the CDW endpoint decays to at most 4% after 300 damped updates (a single-direction stability check). Across all cuts, the largest $|\Delta\Omega|$ is $6.1\times10^{-14}$ and the largest raw residual is $1.8\times10^{-11}$.
 
-Earlier fixed-$g$ roots are reproduced along this path: $g=4.075080$ at $T=0.5$ and $3.814940$ at $T=0.2$ for the tangent end, and $g=4.321774$ at $T=0.5$ for the soft point.
+Earlier roots at fixed $g$ are reproduced along this path: $g=4.075080$ at $T=0.5$ and $3.814940$ at $T=0.2$ for the tangent end, and $g=4.321774$ at $T=0.5$ for the soft point.
 
 ## The red stroke
 
@@ -103,6 +103,6 @@ Rerunning the cuts at $T=0.5$ and $0.863$ with the committed code reproduced eve
 ## Limits
 
 - **Variational family:** Restricted to real, inversion-even, spin-balanced two-sublattice fields, excluding unrestricted real-space domains, incommensurate order, and interface energy (see the [open real-space task](https://github.com/LionSR/gaussianx/issues/23)).
-- **Branch selection:** The "lower-$f$ tracked root" compares two continued families at each filling; additional disconnected stationary families remain possible.
+- **Branch selection:** The "tracked root of lower $f$" compares two continued families at each filling; additional disconnected stationary families remain possible.
 - **Tangent endpoints:** Common tangents are searched between a pure CDW state and a uniform phase; tangents ending on a mixed-order state lie outside this search.
 - **Parameter range:** Temperature cuts stop at $g=5$ and $T=1.02$; beyond that range, only the uniform root was continued.

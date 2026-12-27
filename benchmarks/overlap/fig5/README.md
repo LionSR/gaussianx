@@ -32,7 +32,7 @@ Frequencies and widths are in $t_0$, heights in $1/t_0$, with $t_0=1$ and $\omeg
 We run the [squeezed LLP injection driver](../spectrum.py), starting from the phonon vacuum with one electron added at momentum $k$. From its complex return amplitude $C(t)$, Eqs. (66)–(68) define the finite-window estimate
 
 $$
-A(\omega)=\frac{1}{\pi}\mathrm{Re}\,\int_0^T e^{(i\omega-\eta)t} C(t)\,dt .
+A(\omega)=\frac{1}{\pi}\mathrm{Re}\thinspace\int_0^T e^{(i\omega-\eta)t} C(t)\thinspace dt .
 $$
 
 Because Fig. 5 omits the damping, time cutoff, sampling interval, window, and any extra plot normalization, we fix baseline parameters $T=40$, $\eta=0.15$, sample spacing .02, and 32768 FFT bins. Zero-padding interpolates onto spacing .00959 (finer than the physical resolution set by $T$ and $\eta$), placing SB just inside and SR just outside its reading allowance by less than one bin. Halving the RK4 step from .005 to .0025 changes $A$ by at most $1.08\times10^{-6}$ on $|\omega|\le8$, confirming time-integration convergence of the projected trajectories.
@@ -45,7 +45,7 @@ Because Fig. 5 omits the damping, time cutoff, sampling interval, window, and an
 
 [Feature by feature](windows.csv) · [Script](windows.py) · [Spectra and Gram-matrix analysis](../GRAM.md)
 
-**Width scale at $T=100$.** The three narrow printed peaks have FWHM $0.059$–$0.075$, matching the resolution scale of an undamped $T\approx100/t_0$ window (where a single line under a triangular window has FWHM $0.056$ and $2\pi/T=0.063$). Extending the $N=50$ trajectories to $T=100$ with zero damping gives, for every one of the 14 printed features, a computed local maximum inside its frequency reading allowance under both rectangular and triangular windows. The window length and zero damping are therefore inferred from the printed widths and are not stated in the paper. Each printed feature is matched to the nearest computed local maximum (`windows.py`). For the rectangular window this test is weak: `peaks_N50.csv` lists 32–55 local maxima in $[-4,0]$ per panel, spaced by $2\pi/T = 0.063$, so the 7 of 14 features whose reading allowance is at least $0.032$ lie within their allowance of some maximum automatically. The triangular window has 6–25 maxima in $[-4,0]$ per panel (median spacing $0.083$–$0.12$) and is the more informative test.
+**Width scale at $T=100$.** The three narrow printed peaks have FWHM $0.059$ to $0.075$, matching the resolution scale of an undamped $T\approx100/t_0$ window (where a single line under a triangular window has FWHM $0.056$ and $2\pi/T=0.063$). Extending the $N=50$ trajectories to $T=100$ with zero damping gives, for every one of the 14 printed features, a computed local maximum inside its frequency reading allowance under both rectangular and triangular windows. The window length and zero damping are therefore inferred from the printed widths and are not stated in the paper. Each printed feature is matched to the nearest computed local maximum (`windows.py`). For the rectangular window this test is weak: `peaks_N50.csv` lists 32–55 local maxima in $[-4,0]$ per panel, spaced by $2\pi/T = 0.063$, so the 7 of 14 features whose reading allowance is at least $0.032$ lie within their allowance of some maximum automatically. The triangular window has 6–25 maxima in $[-4,0]$ per panel (median spacing $0.083$ to $0.12$) and is the more informative test.
 
 | Feature | Printed $\omega$ | Computed, triangular | Printed height | Rectangular | Triangular | Printed FWHM | Rectangular | Triangular |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -59,7 +59,7 @@ Because Fig. 5 omits the damping, time cutoff, sampling interval, window, and an
 | SR 4 | $-1.522$ | $-1.536$ | 0.70 | 0.83 | 0.66 | 0.25 | | |
 | SR 5 | $-0.844$ | $-0.869$ | 0.32 | 0.42 | 0.38 | | | |
 
-**Unresolved line shapes (no window fitted).** The three tall peaks have the heights of a rectangular window (ratios 1.08, 1.09, and 1.23 at $T=100$; $T\approx 93$ matches the HR height) alongside the widths of a triangular window. Meanwhile, the printed SR features are three times broader than either window produces, and its lowest feature is half as high, leaving the published window, damping, and normalization unidentified. The two-time Gram spectrum (a distinct observable) places 11 of 14 features and misses three SR positions by $0.08$–$0.10$.
+**Unresolved line shapes (no window fitted).** The three tall peaks have the heights of a rectangular window (ratios 1.08, 1.09, and 1.23 at $T=100$; $T\approx 93$ matches the HR height) alongside the widths of a triangular window. Meanwhile, the printed SR features are three times broader than either window produces, and its lowest feature is half as high, leaving the published window, damping, and normalization unidentified. The two-time Gram spectrum (a distinct observable) places 11 of 14 features and misses three SR positions by $0.08$ to $0.10$.
 
 ## Reproduce
 

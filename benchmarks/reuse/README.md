@@ -4,9 +4,9 @@
 
 - **Scope:** Cross-model benchmark suite exercising unified `gaussianx` interfaces—implicit linear response (`branch_derivative`, `flow_susceptibility`), tangent linearization (`tangent.linearize`), spin and cluster transformations (`SpinHamiltonian`, `CartanPhase`, `LocalRotation`), coupled electron–phonon frames (`LangFirsov`, `WeylLangFirsov`, `InFrame`), and mapped bosonic coordinates (`pullback_log_kernel`)—without model-specific re-derivations or duplicated library math.
 - **Main results:**
-  - **Study A (Holstein):** Single-tangent implicit differentiation matches Richardson finite differences to $1.12\times 10^{-10}$ on $50\times 50$ ($7\times$–$13\times$ faster); embedding across four model representations agrees to machine precision; fixed-frame quench work matches $(g_+ - g_-)\sum_i \langle X_i n_i\rangle_-$ to $10^{-13}$.
-  - **Study B (Spins & cross-statistics):** One `CartanPhase` code path recovers $56.6\%$ (TFIM) and $92.0\%$ (QSK) of correlation energy, matches exact analytic cluster observables and derivatives to $< 10^{-13}$, and evaluates one conjugation rule across spin, fermion, and boson baths through $\varphi = \pi$ to $< 10^{-15}$.
-  - **Cross-system comparisons:** Verifies thermal $(M_i, w_j)$ cross-tables, diamagnetic cancellation ($d\langle I\rangle/d\phi = 0$), moving-phonon closed-orbit phases ($\max_t \|C_{\mathrm{Weyl}} - C_{\mathrm{ED}}\|_\infty = 6.88\times 10^{-11}$), forced-oscillator integrators, and 4-mode Bose-polaron vacuum spectra (all 14 modes to $3.55\times 10^{-15}$).
+  - **Study A (Holstein):** Single-tangent implicit differentiation matches Richardson finite differences to $1.12\times 10^{-10}$ on $50\times 50$ ($7\times$ to $13\times$ faster); embedding across four model representations agrees to machine precision; fixed-frame quench work matches $(g_+ - g_-)\sum_i \langle X_i n_i\rangle_-$ to $10^{-13}$.
+  - **Study B (Spins & cross-statistics):** One `CartanPhase` code path recovers $56.6$% (TFIM) and $92.0$% (QSK) of correlation energy, matches exact analytic cluster observables and derivatives to $< 10^{-13}$, and evaluates one conjugation rule across spin, fermion, and boson baths through $\varphi = \pi$ to $< 10^{-15}$.
+  - **Cross-system comparisons:** Verifies thermal $(M_i, w_j)$ cross-tables, diamagnetic cancellation ($d\langle I\rangle/d\phi = 0$), moving-phonon closed-orbit phases ($\max_t \Vert C_{\mathrm{Weyl}} - C_{\mathrm{ED}}\Vert_\infty = 6.88\times 10^{-11}$), forced-oscillator integrators, and 4-mode Bose-polaron vacuum spectra (all 14 modes to $3.55\times 10^{-15}$).
 - **Run** in double precision (`jax.enable_x64()`) on CPU from the `gaussianx` repository root:
 
 ~~~sh
@@ -72,7 +72,7 @@ All four combinations evaluate through the same `SpinHamiltonian.energy` + `Spin
 
 ### 2. External pair-product `ClusterState` + cross-pair exchange
 
-On the 4-site ring $H_0 = -\sum_{\langle ij\rangle} Z_i Z_j - \frac{1}{4}\sum_i X_i$ with cross-pair exchange $B = \frac{1}{2}(X_2 X_3 + Y_2 Y_3)$ and curve $\psi(u) = W_1 W_2 W_4 e^{-i\pi Z_2 Z_3/6}[d(u)_{12} \otimes W_3 d(\pi/6)_{34}]$:
+On the 4-site ring $H_0 = -\sum_{\langle ij\rangle} Z_i Z_j - \frac{1}{4}\sum_i X_i$ with cross-pair exchange $B = \frac{1}{2}(X_2 X_3 + Y_2 Y_3)$ and curve $\psi(u) = W_1 W_2 W_4 e^{-i\pi Z_2 Z_3/6}[d(u)_ {12} \otimes W_3 d(\pi/6)_ {34}]$:
 
 | Quantity | Computed (`ClusterState` + `CartanPhase` + `branch_derivative`) | Exact analytic value | Absolute error |
 |:--|--:|--:|--:|
@@ -132,13 +132,13 @@ Evaluated via `transformations.pullback_log_kernel` on `BosonGaussian.position_k
 
 ### 2. Matter representation & moving-phonon closed-orbit bond phase
 
-- **Dressed bond ($j=1, U=2, \omega=2, g=1$, $\alpha=1/2$, $U_* = 1.5$, $j_* = e^{-1/8}$, $a = e^{-1/2}$):**
-  - On the common bonding determinant, `SpinSlater` (`DensityPhonon` + `LangFirsov`) and `ExactKet` (`EffectiveHubbardHamiltonian.from_weyl`) agree to $10^{-13}$ on energy $E = U_*/2 - 2j_* = -1.01499381$, which tests the dressed hopping and interaction. Both also give the dressed pair transfer $a/2 = 0.30326533$, but the factor $a = e^{-2\alpha^2}$ is inserted analytically on both sides, so that agreement checks only the electronic factor $1/2$ and is not a test of the phonon dressing.
+- **Dressed bond ($j=1, U=2, \omega=2, g=1$, $\alpha=1/2$, $U_\ast = 1.5$, $j_\ast = e^{-1/8}$, $a = e^{-1/2}$):**
+  - On the common bonding determinant, `SpinSlater` (`DensityPhonon` + `LangFirsov`) and `ExactKet` (`EffectiveHubbardHamiltonian.from_weyl`) agree to $10^{-13}$ on energy $E = U_\ast/2 - 2j_\ast = -1.01499381$, which tests the dressed hopping and interaction. Both also give the dressed pair transfer $a/2 = 0.30326533$, but the factor $a = e^{-2\alpha^2}$ is inserted analytically on both sides, so that agreement checks only the electronic factor $1/2$ and is not a test of the phonon dressing.
   - Symmetric doublon, antisymmetric doublon, and equal mixture share identical one-body density matrices ($\rho_\downarrow = \rho_\uparrow = \frac{1}{2}I_2$) while giving pair transfers $+a = +0.606531$, $-a = -0.606531$, and $0$ (again with $a$ inserted analytically).
   - On the antisymmetric doublon, reduced variance in $H_{\mathrm{eff}}$ vanishes to rounding, whereas full coupled electron–phonon variance is $2j^2(1-a) = 0.78693868$ (verified by $4\times 24$ Fock ED), detecting omitted phonon excitations directly from the effective variance formula.
 - **Moving-phonon closed orbit ($j=U=\delta=0, \omega=2, g=1, \alpha=1/2$, $t \in [0, 2\pi/\omega]$):**
-  - Evolving the electrons with moving `WeylLangFirsov` (gauge connection of `EffectiveHubbardHamiltonian.from_weyl`, one exponential at each of the two Gauss–Legendre nodes of a step) matches exact coupled electron–phonon Fock ED across the entire orbit, including the global phase ($\max_t \|C_{\mathrm{Weyl}}(t) - C_{\mathrm{ED}}(t)\|_\infty = 6.88\times 10^{-11}$).
-  - At $t = 2\pi/\omega$, the phonon returns to vacuum ($|z| = 1.68\times 10^{-16}$, vacuum fidelity $1.0000000000$), while the electronic state acquires $e^{2\pi i\alpha^2 D^2}$: $C = \frac{1}{2}\begin{pmatrix}i & 1\\ 1 & i\end{pmatrix}$, $CC^\dagger = I/2$, and one-spin purity $\mathrm{Tr}((CC^\dagger)^2)$ drops from $1$ (rank-1 `SpinSlater`) to $1/2$ (rank-2 entangled electronic sector).
+  - Evolving the electrons with moving `WeylLangFirsov` (gauge connection of `EffectiveHubbardHamiltonian.from_weyl`, one exponential at each of the two Gauss–Legendre nodes of a step) matches exact coupled electron–phonon Fock ED across the entire orbit, including the global phase ($\max_t \Vert C_{\mathrm{Weyl}}(t) - C_{\mathrm{ED}}(t)\Vert_\infty = 6.88\times 10^{-11}$).
+  - At $t = 2\pi/\omega$, the phonon returns to vacuum ($|z| = 1.68\times 10^{-16}$, vacuum fidelity $1.0000000000$), while the electronic state acquires $e^{2\pi i\alpha^2 D^2}$: $C = \frac{1}{2}\pmatrix{i & 1 \cr 1 & i}$, $CC^\dagger = I/2$, and one-spin purity $\mathrm{Tr}((CC^\dagger)^2)$ drops from $1$ (rank-1 `SpinSlater`) to $1/2$ (rank-2 entangled electronic sector).
 
 ### 3. Forced harmonic oscillator integrators & linear response
 

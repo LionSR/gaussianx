@@ -8,8 +8,8 @@ A mobile impurity of mass $M$ interacts with bosons of mass $m$ and density $n$ 
 
 $$
 \begin{aligned}
-H ={}& \sum_{\mathbf{k}} \frac{k^2}{2m}\, a_{\mathbf{k}}^\dagger a_{\mathbf{k}} + \frac{\hat{\mathbf{P}}^2}{2M} + \int d\mathbf{r}\, V_{IB}(\mathbf{r}-\hat{\mathbf{R}})\, a_{\mathbf{r}}^\dagger a_{\mathbf{r}} \\
-&+ \frac{1}{2}\int\!\!\int d\mathbf{r}\, d\mathbf{r}'\, V_{BB}(\mathbf{r}-\mathbf{r}')\, a_{\mathbf{r}}^\dagger a_{\mathbf{r}'}^\dagger a_{\mathbf{r}'} a_{\mathbf{r}} .
+H ={}& \sum_{\mathbf{k}} \frac{k^2}{2m}\thinspace a_{\mathbf{k}}^\dagger a_{\mathbf{k}} + \frac{\hat{\mathbf{P}}^2}{2M} + \int d\mathbf{r}\thinspace V_{IB}(\mathbf{r}-\hat{\mathbf{R}})\thinspace a_{\mathbf{r}}^\dagger a_{\mathbf{r}} \\
+&+ \frac{1}{2}\iint d\mathbf{r}\thinspace d\mathbf{r}'\thinspace V_{BB}(\mathbf{r}-\mathbf{r}')\thinspace a_{\mathbf{r}}^\dagger a_{\mathbf{r}'}^\dagger a_{\mathbf{r}'} a_{\mathbf{r}} .
 \end{aligned}
 $$
 
@@ -38,7 +38,7 @@ The observables are the injection and ejection spectra $A_{\mathrm{inj}}(\omega)
 
 <figcaption>
 
-**Two experiments on the width.** Left: ejection from a trapped gas. The local $T/T_c$ rises where the density falls, which also lowers $E_n$ and weakens the coupling from its peak value. The width relative to $E_n$ grows below $T_c$; above about $1.3\,T_c$ it is close to the resolution. Right: injection into a uniform gas. Near unitarity the spectra are narrowest at $4\,T_c$; at weak coupling they are narrowest in the condensate. The vertical scales differ, and the dotted line on the right marks the peak coupling of the left panel. Redrawn from Fig. 3B of [Yan _et al._](https://arxiv.org/abs/1904.02685) and Fig. 2 of [Etrych _et al._](https://arxiv.org/abs/2508.06493)
+**Two experiments on the width.** Left: ejection from a trapped gas. The local $T/T_c$ rises where the density falls, which also lowers $E_n$ and weakens the coupling from its peak value. The width relative to $E_n$ grows below $T_c$; above about $1.3\thinspace T_c$ it is close to the resolution. Right: injection into a uniform gas. Near unitarity the spectra are narrowest at $4\thinspace T_c$; at weak coupling they are narrowest in the condensate. The vertical scales differ, and the dotted line on the right marks the peak coupling of the left panel. Redrawn from Fig. 3B of [Yan _et al._](https://arxiv.org/abs/1904.02685) and Fig. 2 of [Etrych _et al._](https://arxiv.org/abs/2508.06493)
 
 </figcaption>
 </figure>

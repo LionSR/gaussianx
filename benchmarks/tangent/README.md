@@ -1,9 +1,9 @@
 # Tangent-space excitations of a stationary variational state
 
-[Library module](../../src/gaussianx/observable/tangent.py) · [Tests](../../test/variational/test_tangent.py) · [Dressed bond against exact levels](bond.py) · [Figure, $t=0.6$](hop0.6/bond.pdf) · [table](hop0.6/bond.csv) · [Figure, $t=0.2$](hop0.2/bond.pdf) · [table](hop0.2/bond.csv)
+[Library module](../../src/gaussianx/observable/tangent.py) · [Tests](../../test/variational/test_tangent.py) · [Dressed bond against exact levels](bond.py) · [Figure](hop0.6/bond.pdf) for $t=0.6$ · [table](hop0.6/bond.csv) · [Figure](hop0.2/bond.pdf) for $t=0.2$ · [table](hop0.2/bond.csv)
 
 - **Target:** Tangent-space excitation spectra—both linearized real-time flow (`modes()`) and projected Hamiltonian (`projected_modes()`)—for any stationary `gaussianx` state with real- and imaginary-time flows, implementing [Shi, Demler & Cirac, `arXiv:1707.05902v1`](https://arxiv.org/abs/1707.05902v1), Sec. II A 3 and App. A (their Fig. 14 is a conceptual schematic of the tangent plane).
-- **Main results:** Across $21$ couplings ($g \le 2$) on the interacting one-electron, one-oscillator bond ($t = 0.6$ and $t = 0.2$, moving `ConditionalWeyl` gate), the probe-constructed Gram matrix and projected levels match direct Fock-space central differences to $1.9\times 10^{-8}$ and $6.4\times 10^{-10}$ with zero Ritz-bound violations. Linearized flow tracks the exact lowest excitation within $0.0038$ ($0.42\%$) at $t = 0.6$ and $0.016$ ($1.8\%$) at $t = 0.2$, versus errors up to $0.090$ for a frozen gate and $0.27$ for mean-field quasiparticle energies.
+- **Main results:** Across $21$ couplings ($g \le 2$) on the interacting one-electron, one-oscillator bond ($t = 0.6$ and $t = 0.2$, moving `ConditionalWeyl` gate), the probe-constructed Gram matrix and projected levels match direct Fock-space central differences to $1.9\times 10^{-8}$ and $6.4\times 10^{-10}$ with zero Ritz-bound violations. Linearized flow tracks the exact lowest excitation within $0.0038$ ($0.42$%) at $t = 0.6$ and $0.016$ ($1.8$%) at $t = 0.2$, versus errors up to $0.090$ for a frozen gate and $0.27$ for mean-field quasiparticle energies.
 - **Run** from the repository root:
 
 ~~~sh
@@ -20,31 +20,31 @@ JAX_PLATFORMS=cpu python -B -m benchmarks.tangent.bond --hop 0.6 --output benchm
 
 | Object | Definition | Role and properties |
 |---|---|---|
-| Linearized flow, `modes()` | Small oscillations of the projected real-time equations, $\dot{\delta x}=K\,\delta x$ | Collective frequencies. Respects conservation laws: a broken continuous symmetry yields an exact zero mode. Unconstrained by a variational upper bound. |
+| Linearized flow, `modes()` | Small oscillations of the projected real-time equations, $\dot{\delta x}=K\thinspace\delta x$ | Collective frequencies. Respects conservation laws: a broken continuous symmetry yields an exact zero mode. Unconstrained by a variational upper bound. |
 | Projected Hamiltonian, `projected_modes()` | Eigenvalues $\mu$ of $H-E$ restricted to the tangent plane; the paper's $\mathbf L$, Eqs. (15)–(17) | Ritz upper bounds: $E+\mu_k\ge E_k^{\mathrm{exact}}$ in ascending order. Carries spectral weights $Z_k(\omega)$. Broken continuous symmetries remain gapped. |
 | Quasiparticle energies, `quasiparticle_energies` | Normal modes of the quadratic mean-field Hamiltonian $h_b$, $h_f$ at frozen fields | One-particle energies in the Gaussian frame. Sums match tangent frequencies in the limit of zero residual interaction. |
 | Finite-time return amplitude | $\langle\Psi(0)\vert \Psi(t)\rangle$ along a nonlinear trajectory, [overlap benchmarks](../overlap/README.md) | Depends on the initial state and total phase; contains harmonics and beats. |
 
 ## Geometry from the equations of motion
 
-Let $x^\mu$ be real parameters, $|V_\mu\rangle = (1 - |\Psi\rangle\langle\Psi|)\,\partial_\mu|\Psi\rangle$ the centered tangent vectors, and
+Let $x^\mu$ be real parameters, $|V_\mu\rangle = (1 - |\Psi\rangle\langle\Psi|)\thinspace\partial_\mu|\Psi\rangle$ the centered tangent vectors, and
 
 $$
-\langle V_\mu|V_\nu\rangle=\tfrac12\left(g_{\mu\nu}+i\,\omega_{\mu\nu}\right),
+\langle V_\mu|V_\nu\rangle=\tfrac12\left(g_{\mu\nu}+i\thinspace\omega_{\mu\nu}\right),
 $$
 
-with real symmetric metric $g$ and real antisymmetric symplectic form $\omega$. Projecting $-(H - E)|\Psi\rangle$ and $-iH|\Psi\rangle$ onto the tangent plane and using $\partial_\mu E = 2\,\mathrm{Re}\langle V_\mu|H|\Psi\rangle$ yields
+with real symmetric metric $g$ and real antisymmetric symplectic form $\omega$. Projecting $-(H - E)|\Psi\rangle$ and $-iH|\Psi\rangle$ onto the tangent plane and using $\partial_\mu E = 2\thinspace\mathrm{Re}\langle V_\mu|H|\Psi\rangle$ yields
 
 $$
-g\,\partial_\tau x=-\partial E,\qquad \omega\,\partial_t x=-\partial E .
+g\thinspace\partial_\tau x=-\partial E,\qquad \omega\thinspace\partial_t x=-\partial E .
 $$
 
 The two projections of the paper's Eq. (11) merge into one complex equation if and only if the tangent plane is closed under multiplication by $i$: in real coordinates, $J = -\omega^{-1} g$ satisfies $J^2 = -1$ (a Kähler manifold), so real time is $J$ applied to imaginary time.
 
-Every state class implements both flows linearly in the energy differential: $\partial_t x = P\,dE$ and $\partial_\tau x = -N\,dE$. Differentiating the velocity of a linear probe energy $E_c(x) = c\cdot x$ with respect to $c$ recovers $P$ and $N$ directly for any state with no model-specific code, giving
+Every state class implements both flows linearly in the energy differential: $\partial_t x = P\thinspace dE$ and $\partial_\tau x = -N\thinspace dE$. Differentiating the velocity of a linear probe energy $E_c(x) = c\cdot x$ with respect to $c$ recovers $P$ and $N$ directly for any state with no model-specific code, giving
 
 $$
-\omega=-P^{-1},\qquad g=N^{-1},\qquad J=P\,g .
+\omega=-P^{-1},\qquad g=N^{-1},\qquad J=P\thinspace g .
 $$
 
 `kahler_defect` reports $\max|J^2 + 1|$, which stays below $10^{-11}$ for every pure state tested here, including the moving conditional displacement.
@@ -54,62 +54,62 @@ $$
 At a stationary point, the Jacobian $K = \partial(\partial_t x)/\partial x$ (computed by forward-mode differentiation of `real_time_rhs`) preserves the tangent plane and satisfies
 
 $$
-K=P\,h,\qquad h=-\omega K ,
+K=P\thinspace h,\qquad h=-\omega K ,
 $$
 
-where $h$ is the intrinsic energy Hessian on the manifold (symmetry is verified via `hessian_asymmetry`). A normal mode $\delta x = \mathrm{Re}\,[v\,e^{-iwt}]$ solves
+where $h$ is the intrinsic energy Hessian on the manifold (symmetry is verified via `hessian_asymmetry`). A normal mode $\delta x = \mathrm{Re}\thinspace[v\thinspace e^{-iwt}]$ solves
 
 $$
-(iP)\,h\,v=w\,v .
+(iP)\thinspace h\thinspace v=w\thinspace v .
 $$
 
-At a strict minimum, $h$ is positive definite, making this a Hermitian-definite pencil. `tangent.definite_pencil` factors $h = LL^T$ and solves the Hermitian eigenproblem $L^T(iP)L\,y = w\,y$ with $v = L^{-T}y$ normalized to $v^\dagger h v = 1$, returning one positive frequency from each real pair $\pm w$. When Cholesky factorization fails ($h$ indefinite or semidefinite), the solver falls back to `jax.numpy.linalg.eig` (CPU only), permitting complex frequencies and returning the null space of $K$ as `zero_modes`.
+At a strict minimum, $h$ is positive definite, making this a Hermitian-definite pencil. `tangent.definite_pencil` factors $h = LL^T$ and solves the Hermitian eigenproblem $L^T(iP)L\thinspace y = w\thinspace y$ with $v = L^{-T}y$ normalized to $v^\dagger h v = 1$, returning one positive frequency from each real pair $\pm w$. When Cholesky factorization fails ($h$ indefinite or semidefinite), the solver falls back to `jax.numpy.linalg.eig` (CPU only), permitting complex frequencies and returning the null space of $K$ as `zero_modes`.
 
 ## Projected Hamiltonian
 
 Expanding the energy along a tangent vector $|\delta\rangle = \delta^\mu |V_\mu\rangle$ gives
 
 $$
-\tfrac12\,h(\delta,\delta)=\langle\delta|(H-E)|\delta\rangle+\mathrm{Re}\,\langle\Psi|(H-E)\,|\mathrm{I\!I}(\delta,\delta)\rangle ,
+\tfrac12\thinspace h(\delta,\delta)=\langle\delta|(H-E)|\delta\rangle+\mathrm{Re}\thinspace\langle\Psi|(H-E)\thinspace|\mathrm{II}(\delta,\delta)\rangle ,
 $$
 
-where $\mathrm{I\!I}$ is the normal component of the second derivative of the state. On a Kähler manifold, $\mathrm{I\!I}(J\delta, J\delta) = -\mathrm{I\!I}(\delta, \delta)$ while the first term is invariant under $\delta \to J\delta$. Taking the $J$-invariant part isolates the projected Hamiltonian:
+where $\mathrm{II}$ is the normal component of the second derivative of the state. On a Kähler manifold, $\mathrm{II}(J\delta, J\delta) = -\mathrm{II}(\delta, \delta)$ while the first term is invariant under $\delta \to J\delta$. Taking the $J$-invariant part isolates the projected Hamiltonian:
 
 $$
-h_+=\tfrac12\left(h+J^{T}hJ\right),\qquad h_+(\delta,\delta)=2\,\langle\delta|(H-E)|\delta\rangle .
+h_+=\tfrac12\left(h+J^{T}hJ\right),\qquad h_+(\delta,\delta)=2\thinspace\langle\delta|(H-E)|\delta\rangle .
 $$
 
 `projected_modes()` solves the same pencil with $h_+$, while the remainder $h_-$ couples $(H - E)|\Psi\rangle$ to doubly displaced states. In complex coordinates, $h_+$ and $h_-$ correspond to the $A$ and $B$ blocks of a generalized random-phase approximation.
 
-**The paper's Eq. (14), $\mathbf{G}\,d_t\epsilon = -i\mathbf{M}\epsilon$, gives the projected Hamiltonian spectrum ($h_+$).** Because its App. A derivation holds the tangent projector fixed at the stationary point, it drops $h_-$; the projected spectrum and the linearized flow agree when $h_- = 0$, in particular at an exact eigenstate. [Hackl et al., `arXiv:2004.01015`](https://arxiv.org/abs/2004.01015), Sec. 4 treats both spectra separately.
+**The paper's Eq. (14), $\mathbf{G}\thinspace d_t\epsilon = -i\mathbf{M}\epsilon$, gives the projected Hamiltonian spectrum ($h_+$).** Because its App. A derivation holds the tangent projector fixed at the stationary point, it drops $h_-$; the projected spectrum and the linearized flow agree when $h_- = 0$, in particular at an exact eigenstate. [Hackl et al., `arXiv:2004.01015`](https://arxiv.org/abs/2004.01015), Sec. 4 treats both spectra separately.
 
-At a stationary point $\langle V_\mu|H|\Psi\rangle = 0$, so $H$ restricted to $\mathrm{span}\{\Psi\} \oplus T\mathcal{M}$ is block diagonal with eigenvalues $E$ and $E + \mu_k$. Whenever all $\mu_k > 0$, the min–max theorem guarantees $E + \mu_k \ge E_k^{\mathrm{exact}}$ for the $k$-th excited level. The weight of a tangent direction on each projected mode, `weights(modes, direction)`, computes the paper's $Z_k(\omega)$ (Eq. 17).
+At a stationary point $\langle V_\mu|H|\Psi\rangle = 0$, so $H$ restricted to $\mathrm{span}\lbrace\Psi\rbrace \oplus T\mathcal{M}$ is block diagonal with eigenvalues $E$ and $E + \mu_k$. Whenever all $\mu_k > 0$, the min–max theorem guarantees $E + \mu_k \ge E_k^{\mathrm{exact}}$ for the $k$-th excited level. The weight of a tangent direction on each projected mode, `weights(modes, direction)`, computes the paper's $Z_k(\omega)$ (Eq. 17).
 
 ## Null directions
 
 | Kind | Example | Treatment |
 |---|---|---|
 | Constraint | A stored covariance has $2N\times 2N$ entries; symmetry and purity leave fewer | The tangent plane is the range of $P$ (`tangent.column_space`, singular values above `rtol` times the largest). The complement is discarded before any eigenproblem. `leakage` verifies that $K$ leaves the plane invariant, and mode residuals are evaluated in the full stored coordinates. |
-| Pure gauge | A parameter that leaves the state unchanged, such as a gate control with $\langle n_j\rangle\in\{0,1\}$ | Unregularized by the solver: the gate projection divides by $\nu_j(1-\nu_j)$, so gauge-degenerate charts must be reduced before linearization. |
+| Pure gauge | A parameter that leaves the state unchanged, such as a gate control with $\langle n_j\rangle\in\lbrace0,1\rbrace$ | Unregularized by the solver: the gate projection divides by $\nu_j(1-\nu_j)$, so gauge-degenerate charts must be reduced before linearization. |
 | Physical zero mode | Broken continuous symmetry, or a degenerate family of minima | $h$ is semidefinite. A symmetry generator $Q$ with $[H,Q]=0$ yields the null vector $\partial_\theta x$ and one nilpotent block of $K$, reported explicitly in `zero_modes` and retained in the spectrum. |
 
 ## Moving frame
 
-For $|\Psi\rangle = U(w)\,|\mathrm{GS}\rangle$, tangent vectors take the form $U(O + \partial_{\mathrm{GS}})|\mathrm{GS}\rangle$ with $O = U^\dagger dU$. For the [conditional displacement](../moving_frame/README.md#two-quadratures-one-control) $U = \exp(i R^T w\,n_j)$,
+For $|\Psi\rangle = U(w)\thinspace|\mathrm{GS}\rangle$, tangent vectors take the form $U(O + \partial_{\mathrm{GS}})|\mathrm{GS}\rangle$ with $O = U^\dagger dU$. For the [conditional displacement](../moving_frame/README.md#two-quadratures-one-control) $U = \exp(i R^T w\thinspace n_j)$,
 
 $$
-O=i\,(R-\sigma w)^Tdw\;n_j
- =\underbrace{i\left[(\Delta_R-\sigma w)^Tdw\;n_j+\nu_j\,\delta R^Tdw\right]}_{\text{Gaussian}}
- +\,i\,\delta R^Tdw\,\delta n_j ,
+O=i\thinspace(R-\sigma w)^Tdw~n_j
+ =\underbrace{i\left[(\Delta_R-\sigma w)^Tdw~n_j+\nu_j\thinspace\delta R^Tdw\right]}_{\text{Gaussian}}
+ +\thinspace i\thinspace\delta R^Tdw\thinspace\delta n_j ,
 $$
 
-with $\nu_j = \langle n_j\rangle$. The bracketed terms are an orbital phase and a displacement, both already tangent to the Gaussian reference. Along the horizontal direction $(C(dw), dw)$ where the reference tracks the compensating connection $C$, the tangent vector reduces purely to $U\,i\,\delta R^T dw\,\delta n_j|\mathrm{GS}\rangle$, orthogonal to every Gaussian tangent vector, so the Gram matrix splits:
+with $\nu_j = \langle n_j\rangle$. The bracketed terms are an orbital phase and a displacement, both already tangent to the Gaussian reference. Along the horizontal direction $(C(dw), dw)$ where the reference tracks the compensating connection $C$, the tangent vector reduces purely to $U\thinspace i\thinspace\delta R^T dw\thinspace\delta n_j|\mathrm{GS}\rangle$, orthogonal to every Gaussian tangent vector, so the Gram matrix splits:
 
 $$
-\tfrac12(g+i\omega)=\tfrac12(g+i\omega)_{\mathrm{Gaussian}}\;\oplus\;\nu_j(1-\nu_j)\,(\Gamma_b+i\sigma).
+\tfrac12(g+i\omega)=\tfrac12(g+i\omega)_{\mathrm{Gaussian}}~\oplus~\nu_j(1-\nu_j)\thinspace(\Gamma_b+i\sigma).
 $$
 
-A moving gate enters the excitation spectrum in three places: two additional real tangent directions per oscillator ($U\,\delta R\,\delta n_j|\mathrm{GS}\rangle$), the connection inside $K$ from differentiating the full flow, and off-diagonal blocks of $h$ coupling gate and reference. `test_moving_frame_block_of_the_gram_matrix` recovers this block and its orthogonality to the Gaussian block in both $g$ and $\omega$ from the probe construction at an interacting stationary point, while a frozen gate (`operator.InFrame`) retains only the Gaussian block.
+A moving gate enters the excitation spectrum in three places: two additional real tangent directions per oscillator ($U\thinspace\delta R\thinspace\delta n_j|\mathrm{GS}\rangle$), the connection inside $K$ from differentiating the full flow, and off-diagonal blocks of $h$ coupling gate and reference. `test_moving_frame_block_of_the_gram_matrix` recovers this block and its orthogonality to the Gaussian block in both $g$ and $\omega$ from the probe construction at an interacting stationary point, while a frozen gate (`operator.InFrame`) retains only the Gaussian block.
 
 ## Checks in the test suite
 
@@ -120,7 +120,7 @@ A moving gate enters the excitation spectrum in three places: two additional rea
 | $H=(k_xx^2+k_pp^2)/4$ on coherent states | Flow gives the exact $\sqrt{k_xk_p}$; projection gives $(k_x+k_p)/2$, the energy of $b^\dagger\vert 0\rangle$ |
 | Same $H$, squeezed vacuum; two coupled oscillators | Both spectra give $\Omega_i$, $2\Omega_i$, $\Omega_1+\Omega_2$ within $10^{-8}$ |
 | Random BdG Hamiltonian, three modes | Both spectra give the pair energies $\epsilon_i+\epsilon_j$ within $10^{-13}$; rank 6 of 72 stored numbers |
-| Metric | $1-\vert \langle\Psi(x)\vert \Psi(x+d)\rangle\vert^2=d^Tg\,d/2$ from the independent overlap code, relative $10^{-5}$ |
+| Metric | $1-\vert \langle\Psi(x)\vert \Psi(x+d)\rangle\vert^2=d^Tg\thinspace d/2$ from the independent overlap code, relative $10^{-5}$ |
 | Return probability | $1-\vert \langle\Psi(0)\vert \Psi(t)\rangle\vert^2=\Delta^Tg\Delta/2$, $\Delta=\delta x(t)-\delta x(0)$: beats at sums and differences of mode frequencies |
 | Two-site attractive Hubbard pair state, $U=-3$, $\mu=0.2$ from half filling | One null vector equal to the phase rotation $i[N,\Gamma_f]$; exact $\eta$-pair frequency $2\mu$; all six projected levels gapped; same spectra at a rotated pair phase |
 | Atomic limit with a moving gate, $\epsilon=g^2/\omega$ | Frequencies $\omega,\omega,2\omega$ within $10^{-12}$ and a flat pair that moves only the orbital |
@@ -132,7 +132,7 @@ Mode residuals $\lVert Kv + iwv\rVert / \lVert v\rVert$ in stored coordinates re
 ## One electron on a bond with one oscillator
 
 $$
-H=-t\,(c_0^\dagger c_1+\text{h.c.})+\omega_b\,b^\dagger b+g\,x\,n_0,\qquad x=b+b^\dagger,\quad \omega_b=1 .
+H=-t\thinspace(c_0^\dagger c_1+\text{h.c.})+\omega_b\thinspace b^\dagger b+g\thinspace x\thinspace n_0,\qquad x=b+b^\dagger,\quad \omega_b=1 .
 $$
 
 The variational state is a product Gaussian dressed by a moving `ConditionalWeyl` gate on orbital $0$, giving eight real tangent directions (four complex modes): $U b^\dagger|\mathrm{GS}\rangle$, $U b^\dagger b^\dagger|\mathrm{GS}\rangle$, the orbital flip, and the orbital flip combined with one oscillator quantum.
@@ -152,7 +152,7 @@ The stored CSV tables predate the migration of the library and script from SciPy
 
 The first two rows independently confirm the metric, the symplectic form, and the identification of $h_+$ with the projected Hamiltonian in the moving frame.
 
-Lowest two excitations at $t = 0.6$ (`Frozen` holds the gate fixed at its optimum, leaving three modes; `Quasiparticle` lists the sorted set $\{\tilde\omega_b, 2\tilde\omega_b, \epsilon_1 + \epsilon_2\}$ from the mean-field matrices in that frame; `Weight` is the norm of the exact eigenstate inside $\mathrm{span}\{\Psi\} \oplus T\mathcal{M}$):
+Lowest two excitations at $t = 0.6$ (`Frozen` holds the gate fixed at its optimum, leaving three modes; `Quasiparticle` lists the sorted set $\lbrace\tilde\omega_b, 2\tilde\omega_b, \epsilon_1 + \epsilon_2\rbrace$ from the mean-field matrices in that frame; `Weight` is the norm of the exact eigenstate inside $\mathrm{span}\lbrace\Psi\rbrace \oplus T\mathcal{M}$):
 
 | $g$ | Exact 1 | Flow | Projected | Frozen | Quasiparticle | Weight 1 | Exact 2 | Flow | Projected | Weight 2 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -163,7 +163,7 @@ Lowest two excitations at $t = 0.6$ (`Frozen` holds the gate fixed at its optimu
 | 1.524 | 0.9677 | 0.9693 | 0.9701 | 0.9727 | 1.0166 | 0.9987 | 1.8629 | 1.9151 | 1.9162 | 0.9437 |
 | 2.000 | 0.9916 | 0.9919 | 0.9920 | 0.9924 | 1.0058 | 0.9999 | 1.9769 | 1.9812 | 1.9813 | 0.9981 |
 
-- **Lowest excitation:** Linearized flow stays within $0.0038$ of the exact gap at $t = 0.6$ ($0.42\%$) and within $0.016$ at $t = 0.2$ ($1.8\%$, at $g = 0.95$). It dips below the exact gap at two couplings for $t = 0.6$ and one for $t = 0.2$, confirming that linearized flow frequencies carry no Ritz upper bound. By comparison, the frozen gate errs by up to $0.023$ ($t = 0.6$) and $0.090$ ($t = 0.2$), and quasiparticle energies err by up to $0.27$ and $0.23$ because they omit level repulsion between the oscillator and the orbital flip.
+- **Lowest excitation:** Linearized flow stays within $0.0038$ of the exact gap at $t = 0.6$ ($0.42$%) and within $0.016$ at $t = 0.2$ ($1.8$%, at $g = 0.95$). It dips below the exact gap at two couplings for $t = 0.6$ and one for $t = 0.2$, confirming that linearized flow frequencies carry no Ritz upper bound. By comparison, the frozen gate errs by up to $0.023$ ($t = 0.6$) and $0.090$ ($t = 0.2$), and quasiparticle energies err by up to $0.27$ and $0.23$ because they omit level repulsion between the oscillator and the orbital flip.
 - **Second excitation:** Agreement stays within $6\times 10^{-4}$ for $g \le 0.57$ at $t = 0.6$, reaching errors up to $0.11$ ($t = 0.6$) and $0.21$ ($t = 0.2$) near $g = 1.24$, where the exact eigenstate retains $0.90$ and $0.84$ of its norm inside the tangent plane.
 - **Flow vs. projection:** Projected levels exceed flow frequencies by at most $0.009$ ($t = 0.6$) and $0.011$ ($t = 0.2$). The gap comes from $h_-$, driven by the ground-state energy variance (at most $2.2\times 10^{-3}$).
 - **Third and fourth modes:** For $g \gtrsim 0.5$, these branches follow the dressed orbital flip—growing as $g^2/\omega_b$ and reaching $5.84$ and $9.44$ at $g = 2$, $t = 0.6$—and rise past the third and fourth exact levels ($2.94$ and $3.78$, which carry weights $0.011$ and $0.044$ in the tangent plane). Because exact levels above the sixth were omitted from the table, exact partners of these modes at large $g$ remain unassigned.

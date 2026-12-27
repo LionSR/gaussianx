@@ -70,8 +70,8 @@ A unitary $U(\xi_u)$ dresses a pure or mixed Gaussian reference with parameters 
 
 $$
 \begin{aligned}
-|\Psi(\xi)\rangle &= U(\xi_u)\,|\Psi_G(\xi_g)\rangle,\\
-\rho(\xi) &= U(\xi_u)\,\rho_G(\xi_g)\,U(\xi_u)^\dagger.
+|\Psi(\xi)\rangle &= U(\xi_u)\thinspace|\Psi_G(\xi_g)\rangle,\\
+\rho(\xi) &= U(\xi_u)\thinspace\rho_G(\xi_g)\thinspace U(\xi_u)^\dagger.
 \end{aligned}
 $$
 
@@ -102,8 +102,8 @@ For $M$ states $|\phi_a\rangle$, the superposition uses complex amplitudes $c_a$
 
 $$
 \begin{aligned}
-|\Psi\rangle &= \sum_{a=1}^{M} c_a\,|\phi_a\rangle,\\
-\rho &= \sum_{a=1}^{M} p_a\,|\phi_a\rangle\langle\phi_a|.
+|\Psi\rangle &= \sum_{a=1}^{M} c_a\thinspace|\phi_a\rangle,\\
+\rho &= \sum_{a=1}^{M} p_a\thinspace|\phi_a\rangle\langle\phi_a|.
 \end{aligned}
 $$
 
@@ -122,8 +122,8 @@ $$
 Let $\sum_x \nu_x |x\rangle\langle x|=I$ with $\nu_x>0$. Occupation states with unit weights give one example. Choose a nonnegative function $f$ of the energy. For a Gibbs state take $f(E)=e^{-\beta E}$. For an energy window take a narrow peak around the desired energy. Set
 
 $$
-v_x=\sqrt{f(H)}\,|x\rangle,\qquad
-w_x=\|v_x\|^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
+v_x=\sqrt{f(H)}\thinspace|x\rangle,\qquad
+w_x=\Vert v_x\Vert^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
 $$
 
 Then $\mathrm{tr}(A f(H))/\mathrm{tr}(f(H))$ is the mean of $a_x$ with weights $\nu_x w_x$. Seeds with zero weight drop out. This identity holds for any Hamiltonian. For interacting fermions, replacing each $v_x$ by a single Slater determinant makes the result approximate.
@@ -141,7 +141,7 @@ For a nonuniform measure pass $\log \nu_x$ as `log_measure` to `sum_trace`. If a
 
 One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
 
-For a spin-invariant Hubbard Hamiltonian, each spin-$S$ multiplet contributes $2S+1$ states to the canonical trace. One can work in the sector $S_z=0$ for an even particle number or $S_z=1/2$ for an odd one and restore this multiplicity with `SpinMixture.gibbs`. The [optional QuSpin check](https://github.com/LionSR/gaussianx/blob/main/test/ed/test_quspin_thermal.py) sums over all spin populations on two small tori. For a second check, `QuSpinEDBackend.sector_embedding` gives a sparse isometry $P$ in the same occupation basis. When $\rho$ has all the symmetries used by `ed.plan`, count the eigenvalues of $P^\dagger\rho P$ with weight `sector.multiplicity`. Translation phases can make these blocks complex even for real hopping.
+For a spin-invariant Hubbard Hamiltonian, each multiplet of spin $S$ contributes $2S+1$ states to the canonical trace. One can work in the sector $S_z=0$ for an even particle number or $S_z=1/2$ for an odd one and restore this multiplicity with `SpinMixture.gibbs`. The [optional QuSpin check](https://github.com/LionSR/gaussianx/blob/main/test/ed/test_quspin_thermal.py) sums over all spin populations on two small tori. For a second check, `QuSpinEDBackend.sector_embedding` gives a sparse isometry $P$ in the same occupation basis. When $\rho$ has all the symmetries used by `ed.plan`, count the eigenvalues of $P^\dagger\rho P$ with weight `sector.multiplicity`. Translation phases can make these blocks complex even for real hopping.
 
 For a long sum, `thermal.stream_trace` processes batches on the device and `thermal.host_trace` transfers one batch at a time. When each batch sums several contributions, return `thermal.ScaledTrace.from_seeds(evaluate, seeds, multiplicities)`. Supply the multiplicities themselves, including zeros for padding. Its numerator and mass share one scale until the last division. This preserves relative multiplicities when a large common energy shift would round the logarithms of two different masses to the same value.
 

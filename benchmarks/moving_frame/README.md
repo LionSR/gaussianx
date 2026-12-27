@@ -34,8 +34,8 @@ For $U = \exp(i p^T\lambda n)$ with real $\lambda$, $P = \Gamma_{b,pp}$, and $w 
 $$
 U^\dagger x U = x - 2\lambda n,\qquad
 \rho^v_{ij} = e^{-i\bar p^T w - w^T P w/2}\rho^G_{ij},\qquad
-\langle\delta x\,\delta n^T\rangle_v = -2\lambda D,
-\quad D = \langle\delta n\,\delta n^T\rangle_G.
+\langle\delta x\thinspace\delta n^T\rangle_v = -2\lambda D,
+\quad D = \langle\delta n\thinspace\delta n^T\rangle_G.
 $$
 
 The phase factor $e^{-i\bar p^T w}$ enters whenever orbitals are complex; apply Wick's theorem strictly to the Gaussian reference covariance before dressing with $U$.
@@ -49,7 +49,7 @@ Set $L = \dot\lambda$ and $\bar n = \langle n\rangle_G$. Because the generators 
 $$
 \delta\Delta_x = 2L\bar n,\qquad
 \delta\Gamma_f = [\Gamma_f, O_f],\qquad
-O_f = i\,\mathrm{diag}(L^T\bar p, -L^T\bar p).
+O_f = i\thinspace\mathrm{diag}(L^T\bar p, -L^T\bar p).
 $$
 
 For $f = E - T S_G$ (or $E$ at $T = 0$), the moving-frame gate velocity solves
@@ -81,7 +81,7 @@ U^\dagger R U = R - 2\sigma w n_j,\qquad
 U^\dagger dU = i(R^T dw + w^T\sigma dw)n_j.
 $$
 
-Because $n_j$ acts on one mode, $w^T\sigma dw\,n_j$ generates a physical single-orbital rotation. After the horizontal lift, the centered tangent has Gram matrix $\nu_j(1 - \nu_j)(\Gamma_b + i\sigma)$ with $\nu_j = \langle n_j\rangle$. For the lifted horizontal differential $g^h$,
+Because $n_j$ acts on one mode, $w^T\sigma dw\thinspace n_j$ generates a physical single-orbital rotation. After the horizontal lift, the centered tangent has Gram matrix $\nu_j(1 - \nu_j)(\Gamma_b + i\sigma)$ with $\nu_j = \langle n_j\rangle$. For the lifted horizontal differential $g^h$,
 
 $$
 \Gamma_b\dot w_\tau = -\frac{g^h_f}{2\nu_j(1 - \nu_j)},\qquad
@@ -89,5 +89,5 @@ $$
 $$
 
 - **Validity and limitations:** The real-time equation is an action-based Hamiltonian projection (distinct in general from mixed-purification least-squares projection). Both equations require a fluctuating occupation ($\nu_j(1 - \nu_j) > 0$). Extending to multiple occupied controls introduces $n_i n_j$ connection terms and spectator-dependent hopping phases, so the single-control equations cannot be broadcast over multiple controls. Unitary dressing preserves reference entropy exactly along any variational trajectory.
-- **Atomic quench check:** Starting from one bonding electron and a vacuum oscillator with $g = 0.7$ coupled to orbital 0 ($\omega_b = 1$), zero hopping gives exact analytical coherence $2|\rho_{01}| = \exp[-g^2(1 - \cos t)]$ and correlation $\langle\delta x\,\delta n_0\rangle = -g(1 - \cos t)/2$, matching all 161 samples within $4\times 10^{-9}$ with full oscillator revival at $2\pi$ (whereas a frozen product state yields zero connected correlation).
+- **Atomic quench check:** Starting from one bonding electron and a vacuum oscillator with $g = 0.7$ coupled to orbital 0 ($\omega_b = 1$), zero hopping gives exact analytical coherence $2|\rho_{01}| = \exp[-g^2(1 - \cos t)]$ and correlation $\langle\delta x\thinspace\delta n_0\rangle = -g(1 - \cos t)/2$, matching all 161 samples within $4\times 10^{-9}$ with full oscillator revival at $2\pi$ (whereas a frozen product state yields zero connected correlation).
 - **Finite hopping and mixed atomic checks:** At hopping `0.6` over $4\pi$, evolution is variational and halving the step lowers maximum energy drift from $9.7\times 10^{-9}$ to $6\times 10^{-10}$. A separate mixed atomic test confirms thermal entropy conservation under real-time evolution and free-energy decrease under imaginary-time descent.

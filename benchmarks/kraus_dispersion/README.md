@@ -24,7 +24,7 @@ in Tables I and III specifies one run. Its record includes the side and
 the threshold used to split the last shell. The full command also
 evaluates eighteen controls, two small lattices, nine spin-wave tests
 and seven paths in momentum space. Run either command with
-`--shard i n` for $0\le i<n$ to divide the grid over $n$ processes
+`--shard i n` for $0\le i\lt n$ to divide the grid over $n$ processes
 sharing the same directory. Shards write only their own runs. Omit
 `--shard` to finish any missing runs and collect the tables. The
 published coordinates enter the comparison only at this last step.
@@ -96,7 +96,7 @@ given absolute frequency, the projector is $V(V^\dagger V)^+V^\dagger$.
 Each member of a multiplet has the same reported strength. This avoids
 assigning a physical significance to a specific basis in the multiplet.
 The last test is individual. For a normalized variation $X$, the column
-`tangent_defect` gives $\|\Gamma X+X\Gamma\|_F$. The flat sector
+`tangent_defect` gives $\Vert\Gamma X+X\Gamma\Vert_F$. The flat sector
 has value two on both spin-split cuts. These directions leave the
 pure-state manifold at first order.
 

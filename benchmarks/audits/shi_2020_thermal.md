@@ -35,10 +35,10 @@ The changes since `2f7f3649` preserve the numerical claims and the **Unconfirmed
 2. **External references — Yes.** The tables and legends distinguish the authors’ curves from the calculations. Re-extraction from the original figures recovered all 1,972 Fig. 2 coordinates and all 101 filling rows, including their reading tolerances.
 3. **Independence — Yes.** The covariance flow and scalar gap equation are distinct calculations. The three identities in `temperature/compare.py` are consistency checks. Particle–hole reflection supplies no extra independent solutions.
 4. **Source accuracy — Yes.** Independent tick calibration reproduced all 778 Fig. 3(a,b) ordinates within $5.0\times10^{-9}$ for vertices and $1.3\times10^{-5}$ for marker centers. The conditional Fig. 1(b) estimate at 600 dpi was $0.42232$, within $0.4225\pm0.0011$.
-5. **Precision — Yes.** The maximum blue-boundary difference was $0.004689$ in $g/t$. At $g/t=5$ the uniform gap differed by at most $0.00016415\,t$ through $T/t=0.99$ and by $0.024418\,t$ at $1.03$. All 295 response signs agree with the increment. All 34 mixed states lie above the tangent, and ten coincide with the upper mixed-branch filling grid.
+5. **Precision — Yes.** The maximum blue-boundary difference was $0.004689$ in $g/t$. At $g/t=5$ the uniform gap differed by at most $0.00016415\thinspace t$ through $T/t=0.99$ and by $0.024418\thinspace t$ at $1.03$. All 295 response signs agree with the increment. All 34 mixed states lie above the tangent, and ten coincide with the upper mixed-branch filling grid.
 6. **Selection — Yes.** The eight fitted circles select $q(0)=(0.2125,0)$ and $\tau=200$ among 630 choices. The fit, checkerboard origin, shift $f_s=f+10\nu$ and finite increment are disclosed. Minimizing over all 64 domain states recovers all 11 reported minima.
 7. **Convergence — Yes.** All twelve tangent endpoints converged with residuals below $10^{-11}$. The record and linked notes identify 35 stalls on 23 cuts, two capped probes and 28 of 61 finite-time lattice flows still above the stationary tolerance.
-8. **Failure controls — Yes.** `temperature/compare.py` accepted the saved data and rejected three separate in-memory changes. Omitting the spin factor shifted $\mu$ by $4.793\,t$, mixing branches gave $\chi\kappa=-4.35154$, and keeping the staggered sign gave an error of $0.23991\,t$.
+8. **Failure controls — Yes.** `temperature/compare.py` accepted the saved data and rejected three separate in-memory changes. Omitting the spin factor shifted $\mu$ by $4.793\thinspace t$, mixing branches gave $\chi\kappa=-4.35154$, and keeping the staggered sign gave an error of $0.23991\thinspace t$.
 9. **Fresh calculation — Yes.** At $T/t=0.205$ on the periodic $50\times50$ lattice, a direct sum over 2,500 momenta with `scipy.optimize.brentq` gave $\Delta/t=0.0349641879080332$ and $f/t=-2.154864680204305$ per site. The CPU double-precision flow `shi_bcs.bcs.relax` reached $0.0349641881$ at $\tau=7910.2$. The fitted flow gave $0.0539500835$ at $\tau=200$ (`shi_bcs/fig2.csv`, lines 43, 104 and 1308).
 
 ## Earlier review under the twelve questions
@@ -80,7 +80,7 @@ estimated by linear interpolation of the published coordinates are $0.313783$ an
 - Re-extracting Fig. 2 and Figs. 1(a) and 3(c,d) reproduced the 1,972 coordinates in `shi_bcs/published_fig2.csv` and all 101 rows in `coexistence/published_filling.csv`, including the coordinate tolerances. The staggered curve has 30 actual vertices on the filling grid. The other 71 readings lie on flat segments.
 - Independent axis calibration gave differences below $2.5\times10^{-7}$ for the Fig. 1(a) coordinates. For the 778 Fig. 3(a,b) samples the ordinate differences were below $5.0\times10^{-9}$ for line vertices and $1.3\times10^{-5}$ for marker centres. Six clipped off-grid endpoints are documented in `temperature/README.md`, lines 22–24.
 - For Fig. 1(b), equal contour spacing and a common right-panel colour scale give a pairing maximum of $0.42232$ at 600 dpi, within the recorded $0.4225\pm0.0011$. This conditional estimate leaves the normalization open (record 55–57).
-- The two readings of $\mu$ in Figs. 1(a) and 3(d) differ by at most $9.97\times10^{-5}$. The isolated point at $-4.1125$ is distinct from the horizontal segment containing $-5$ at half filling. Record 222–224 distinguishes the paper's approximate $0.35$–$0.65$ interval from the endpoints inferred from the curves.
+- The two readings of $\mu$ in Figs. 1(a) and 3(d) differ by at most $9.97\times10^{-5}$. The isolated point at $-4.1125$ is distinct from the horizontal segment containing $-5$ at half filling. Record 222–224 distinguishes the paper's approximate interval $[0.35, 0.65]$ from the endpoints inferred from the curves.
 
 ## 6. Do the saved observations support the quoted precision?
 
@@ -88,7 +88,7 @@ estimated by linear interpolation of the published coordinates are $0.313783$ an
 
 - The 22 blue rows contain 21 distinct vertices. The maximum and median distances from the increment zero in $g/t$ are $0.004689$ and $0.000932$. The 29 red vertices lie $0.007833$ to $0.022784$ above the calculated pairing onset in $T/t$ (`coexistence/boundaries/`).
 - Of the Fig. 2 gap readings, 53 of 61 lattice circles and 35 of 42 bulk vertices fall within the equilibrium coordinate tolerances. All 114 main-panel free energies and all 1,755 inset readings pass. These counts describe the drawing, where a symbol centre and a line vertex can coincide (`shi_bcs/comparison.csv`).
-- All 295 matched response signs agree with $D=\mu(0.60)-\mu(0.59)$. The sign of $0.01\,\partial_\nu\mu$ differs at 36, 1 and 1 temperatures for $g/t=4.3,4.7,5$ respectively (`temperature/cuts.csv` and `temperature/fig3_samples.csv`).
+- All 295 matched response signs agree with $D=\mu(0.60)-\mu(0.59)$. The sign of $0.01\thinspace\partial_\nu\mu$ differs at 36, 1 and 1 temperatures for $g/t=4.3,4.7,5$ respectively (`temperature/cuts.csv` and `temperature/fig3_samples.csv`).
 
 ## 7. Are choices informed by the target disclosed?
 
@@ -104,7 +104,7 @@ The temperature data retain the $0.59$ and uniform control paths. The filling ta
 
 ## 9. Are convergence and exceptions documented?
 
-**Yes.** I checked the six distinct pairs $(g/t,T/t)$ with $g/t\in\{4.3,4.7,5\}$ and $T/t\in\{0.2,0.5\}$. The code reoptimizes the two phases at the same $\mu$, compares $\Omega=f-2\mu\nu$ and records the two checked endpoint solves (`coexistence/cuts.py`, lines 19–56, `coexistence/tangent.py`, lines 15–49). The diagnostics in `coexistence/cuts.csv`, lines 1–7, support record 240–243.
+**Yes.** I checked the six distinct pairs $(g/t,T/t)$ with $g/t\in\lbrace4.3,4.7,5\rbrace$ and $T/t\in\lbrace0.2,0.5\rbrace$. The code reoptimizes the two phases at the same $\mu$, compares $\Omega=f-2\mu\nu$ and records the two checked endpoint solves (`coexistence/cuts.py`, lines 19–56, `coexistence/tangent.py`, lines 15–49). The diagnostics in `coexistence/cuts.csv`, lines 1–7, support record 240–243.
 
 | Quantity | Result over the six crossings |
 | --- | ---: |
@@ -112,7 +112,7 @@ The temperature data retain the $0.59$ and uniform control paths. The filling ta
 | Converged superconducting endpoints | 6 of 6 |
 | Largest charge-ordered residual | $9.8031\times10^{-12}$ |
 | Largest superconducting residual | $9.9463\times10^{-12}$ |
-| Largest absolute grand-potential difference per site | $3.5528\times10^{-15}\,t$ |
+| Largest absolute grand-potential difference per site | $3.5528\times10^{-15}\thinspace t$ |
 
 All endpoint susceptibilities are positive. Each lever rule gives $\nu=0.60$. The branch energies agree with the six matching rows of `temperature/cuts.csv`. At point $P$, $f_{\rm mix}-1.2\mu=-0.8177657078244573$ agrees with the two grand potentials in `coexistence/stationary.csv`, lines 2–3, to within $5\times10^{-16}$. I inspected the stored diagnostics and the code without launching another common-tangent sweep.
 

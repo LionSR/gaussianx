@@ -7,10 +7,10 @@ It is disputed whether the vacuum field of a cavity can induce [[1](https://arxi
 We propose the two-dimensional Holstein model, in which superconductivity competes with charge order [[9](https://arxiv.org/abs/1912.11907), [10](https://arxiv.org/abs/2011.11703)], coupled to cavity modes through the Peierls phase [[11](https://arxiv.org/abs/2405.08642)]:
 
 $$
-H = -t\sum_{\langle ij\rangle\sigma} e^{i\hat{\theta}_{ij}} c_{i\sigma}^\dagger c_{j\sigma} + \omega_b\sum_i b_i^\dagger b_i + g\sum_{i\sigma} (b_i + b_i^\dagger)\, n_{i\sigma} + \sum_{\mathbf{q}} \omega_{\mathbf{q}}\, a_{\mathbf{q}}^\dagger a_{\mathbf{q}} .
+H = -t\sum_{\langle ij\rangle\sigma} e^{i\hat{\theta}_{ij}} c_{i\sigma}^\dagger c_{j\sigma} + \omega_b\sum_i b_i^\dagger b_i + g\sum_{i\sigma} (b_i + b_i^\dagger)\thinspace n_{i\sigma} + \sum_{\mathbf{q}} \omega_{\mathbf{q}}\thinspace a_{\mathbf{q}}^\dagger a_{\mathbf{q}} .
 $$
 
-Here $\hat{\theta}_{ij}$ is the line integral of the quantized vector potential along the bond. The sum over bonds runs over both directions, with $\hat{\theta}_{ji} = -\hat{\theta}_{ij}$. A uniform mode whose volume grows with the sample changes the free energy per site only as $1/N$ [[6](https://arxiv.org/abs/2606.03733)], so a bulk effect requires a continuum of modes, which reverses the single-mode prediction for a quantum paraelectric [[12](https://arxiv.org/abs/2301.01884)].
+Here $\hat\theta_{ij}$ is the line integral of the quantized vector potential along the bond. The sum over bonds runs over both directions, with $\hat\theta_{ji} = -\hat\theta_{ij}$. A uniform mode whose volume grows with the sample changes the free energy per site only as $1/N$ [[6](https://arxiv.org/abs/2606.03733)], so a bulk effect requires a continuum of modes, which reverses the single-mode prediction for a quantum paraelectric [[12](https://arxiv.org/abs/2301.01884)].
 
 ## Open questions
 

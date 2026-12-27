@@ -12,7 +12,7 @@ python -B -m benchmarks.coordinates.quartic          # print both tables
 python -B -m benchmarks.coordinates.quartic --write  # regenerate quartic.csv
 ~~~
 
-For one oscillator with $\hbar=m=\omega=1$, $H=p^2/2+x^2/2+\lambda x^4$ ($\lambda=0.1$) takes the SDC quadrature form ($X=\sqrt{2}\,x$, $P=\sqrt{2}\,p$):
+For one oscillator with $\hbar=m=\omega=1$, $H=p^2/2+x^2/2+\lambda x^4$ ($\lambda=0.1$) takes the SDC quadrature form ($X=\sqrt{2}\thinspace x$, $P=\sqrt{2}\thinspace p$):
 
 $$
 H=(P^2+X^2+\lambda X^4)/4 .
@@ -20,7 +20,7 @@ $$
 
 ## Trial state and objective
 
-The reference state is a centered Gaussian with covariance $\Gamma_b=\nu\,\mathrm{diag}(e^{2r},e^{-2r})$. The unitary [`Asinh`](../../src/gaussianx/transformations/coordinates.py) map $X=\mathrm{asinh}(aZ)/a$ acts on its position kernel: it is odd and bijective, compresses the tails, and reduces to the identity at $a=0$. The optimization chart is $(\log n, r, a)$ with $\nu=1+2n$, omitting a redundant linear map scale already absorbed by the squeezing $r$.
+The reference state is a centered Gaussian with covariance $\Gamma_b=\nu\thinspace\mathrm{diag}(e^{2r},e^{-2r})$. The unitary [`Asinh`](../../src/gaussianx/transformations/coordinates.py) map $X=\mathrm{asinh}(aZ)/a$ acts on its position kernel: it is odd and bijective, compresses the tails, and reduces to the identity at $a=0$. The optimization chart is $(\log n, r, a)$ with $\nu=1+2n$, omitting a redundant linear map scale already absorbed by the squeezing $r$.
 
 One function `free_energy(free, fixed, T, lam, rule)` evaluates every row, optimizing parameters in `free` while holding parameters in `fixed` constant:
 
@@ -88,7 +88,7 @@ Every CSV row cross-checks the kinetic energy via three independent routes:
 
 1. **Objective:** Gauss–Hermite over $Z$ with log-kernel derivatives from `local_kinetic`.
 2. **Closed-form slope (`kinetic_closed`):** The same nodes using the analytic slope $s=-ZJ/(2\sigma^2)+a^2Z/(2J)$, where $J=dZ/dX=\sqrt{1+a^2Z^2}$ and $\sigma^2=\nu e^{2r}$, integrating $s^2+e^{-2r}(\nu-1/\nu)J^2/4$ (the second term vanishes for a pure reference).
-3. **Physical-space grid (`kinetic_grid`):** Gauss–Legendre over physical $X$ on a box spanning the image of ten reference standard deviations, differentiating the density kernel $\rho_f(X,Y)$ directly via $\partial_X\partial_Y$. The same grid evaluates the trace and $\int dX\,dY\,\rho_f(X,Y)^2=1/\nu$.
+3. **Physical-space grid (`kinetic_grid`):** Gauss–Legendre over physical $X$ on a box spanning the image of ten reference standard deviations, differentiating the density kernel $\rho_f(X,Y)$ directly via $\partial_X\partial_Y$. The same grid evaluates the trace and $\int dX\thinspace dY\thinspace\rho_f(X,Y)^2=1/\nu$.
 
 Largest absolute deviation across all 18 variational rows:
 
@@ -126,4 +126,4 @@ The complete table runs in 0.2–0.3 s after JIT compilation (~20 s including co
 - **Single-mode one-parameter scope:** Evaluates one bosonic mode under a one-parameter analytic map ($a$).
 - **Finite-temperature residual:** The residual gap to $f_{\mathrm{exact}}$ at $T>0$ reflects the expressivity of the one-parameter trial; all three starts reach the same stationary minimum to gradient $<10^{-10}$.
 - **Reference symmetry:** The reference Gaussian is restricted to centered, unsheared states, matching the parity and time-reversal symmetries of $H$.
-- **Analyticity strip:** Gauss–Hermite quadrature requires a smooth integrand in $Z$; since $\mathrm{asinh}(aZ)$ is analytic for $|\mathrm{Im}\,Z|<1/|a|$, verify the refinement columns whenever $a\sigma\gtrsim1$.
+- **Analyticity strip:** Gauss–Hermite quadrature requires a smooth integrand in $Z$; since $\mathrm{asinh}(aZ)$ is analytic for $|\mathrm{Im}\thinspace Z|<1/|a|$, verify the refinement columns whenever $a\sigma\gtrsim1$.

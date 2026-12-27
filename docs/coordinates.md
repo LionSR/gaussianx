@@ -12,12 +12,12 @@ $$
 |\psi(x)|^2 = \mathcal{N}(x; \mu, \Sigma).
 $$
 
-With $\hbar = 1$ and unit reference length, the SDC quadrature vector $R = (X, P)^T$ in blocked order is defined by $X = b + b^\dagger = \sqrt{2}\,x$ and $P = i(b^\dagger - b) = \sqrt{2}\,p$. These rescalings give the canonical commutator $[X_j, P_k] = 2i\delta_{jk}$. For the real positive wavefunction above, the mean vector $\Delta_R$ and covariance matrix $\Gamma_b$ take the form
+With $\hbar = 1$ and unit reference length, the SDC quadrature vector $R = (X, P)^T$ in blocked order is defined by $X = b + b^\dagger = \sqrt{2}\thinspace x$ and $P = i(b^\dagger - b) = \sqrt{2}\thinspace p$. These rescalings give the canonical commutator $[X_j, P_k] = 2i\delta_{jk}$. For the real positive wavefunction above, the mean vector $\Delta_R$ and covariance matrix $\Gamma_b$ take the form
 
 $$
-\Delta_R = (\sqrt{2}\,\mu, 0)^T,
+\Delta_R = (\sqrt{2}\thinspace\mu, 0)^T,
 \qquad
-\Gamma_b = \begin{pmatrix} 2\Sigma & 0 \\ 0 & (2\Sigma)^{-1} \end{pmatrix}.
+\Gamma_b = \begin{pmatrix} 2\Sigma & 0 \cr 0 & (2\Sigma)^{-1} \end{pmatrix}.
 $$
 
 For an arbitrary bosonic Gaussian state, the marginal position density retains mean $\mu = \Delta_X / \sqrt{2}$ and covariance $\Sigma = \Gamma_{XX} / 2$, while phase information and mixedness reside in the remaining blocks of $(\Delta_R, \Gamma_b)$.
@@ -25,7 +25,7 @@ For an arbitrary bosonic Gaussian state, the marginal position density retains m
 The script [examples/oscillator.py](../examples/oscillator.py) tests a single harmonic oscillator mode with Hamiltonian $H = p^2 / (2m) + m\omega^2 x^2 / 2 = R^T h_b R / 4$, where the energy matrix is $h_b = \mathrm{diag}(m\omega^2, 1/m)$. The exact ground state gives
 
 $$
-|\psi_0(x)|^2 = \sqrt{m\omega / \pi}\,e^{-m\omega x^2},
+|\psi_0(x)|^2 = \sqrt{m\omega / \pi}\thinspace e^{-m\omega x^2},
 \qquad
 \langle x^2 \rangle = \frac{\Gamma_{XX} + \Delta_X^2}{2} = \frac{1}{2m\omega}.
 $$
@@ -43,7 +43,7 @@ Let $q, p \in \mathbb{R}^n$ denote the position and momentum quadrature means in
 $$
 \Gamma_b = L L^T,
 \qquad
-L = \begin{pmatrix} A & 0 \\ B & D \end{pmatrix},
+L = \begin{pmatrix} A & 0 \cr B & D \end{pmatrix},
 \qquad
 z = A^{-1}[(X + Y)/2 - q],
 \qquad

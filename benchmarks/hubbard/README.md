@@ -1,6 +1,6 @@
 # Repulsive Hubbard: external variational benchmarks
 
-- **Target:** Six published projected variational benchmarks for the $1/8$-hole-doped repulsive Hubbard model ($U/t = 8$, $t' \in \{0, -0.2\}$) from Chen et al. ([arXiv:2610.30321v3](https://arxiv.org/pdf/2610.30321v3#page=29), Table S4), alongside a local fixed-particle `SpinSlater` baseline and an independent NetKet determinant cross-check.
+- **Target:** Six published projected variational benchmarks for the $1/8$-hole-doped repulsive Hubbard model ($U/t = 8$, $t' \in \lbrace0, -0.2\rbrace$) from Chen et al. ([arXiv:2610.30321v3](https://arxiv.org/pdf/2610.30321v3#page=29), Table S4), alongside a local fixed-particle `SpinSlater` baseline and an independent NetKet determinant cross-check.
 - **Key result:** Replay reproduces all 24 published table entries to printed precision, and the 16×4 Slater determinant agrees with NetKet to $10^{-13}$ in total energy.
 - **Run the local baseline** from the repository root:
 
@@ -15,7 +15,7 @@ python -B benchmarks/hubbard/slater.py --large  # include both 16 × 16 cases
 
 ### Hamiltonian and symmetry conventions
 
-The model is defined on an untwisted torus in both directions (including 16×4) with $N = L_x L_y$, $t = 1$, $U = 8$, $t' \in \{0, -0.2\}$, zero chemical potential, and unshifted interaction:
+The model is defined on an untwisted torus in both directions (including 16×4) with $N = L_x L_y$, $t = 1$, $U = 8$, $t' \in \lbrace0, -0.2\rbrace$, zero chemical potential, and unshifted interaction:
 
 $$H = -\sum_{ij,\sigma} (t A^{\mathrm{NN}}_{ij} + t' A^{\mathrm{diag}}_{ij}) c^\dagger_{i\sigma} c_{j\sigma} + U\sum_i n_{i\uparrow} n_{i\downarrow}.$$
 
@@ -27,7 +27,7 @@ $$H = -\sum_{ij,\sigma} (t A^{\mathrm{NN}}_{ij} + t' A^{\mathrm{diag}}_{ij}) c^\
 
 Energy is reported as $E/N$ in units of $t$, and variance is the extensive energy variance per site $(\langle H^2\rangle - E^2)/N$ in units of $t^2$. Parentheses denote one standard error in the last digits, expanded into absolute SE columns in `reference.csv`. Per [data conventions](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/data/README.md#conventions), each sweep runs 8192 chains, and the reported error is the maximum block-jackknife SE over block sizes of 1, 2, 4, and 8 consecutive sweeps leaving at least eight blocks; these statistical errors exclude variational bias.
 
-- **Arithmetic checks from printed values:** The 16×4 state has total energy $E = -49.05312$ and $\mathrm{Var}(H) = 0.3552$. At 16×16, NN-fPEPS lies $+0.00027$ per site above BCS backflow at $t' = 0$ and $+0.00066$ per site (0.66 milli-$t$) above Pfaffian at $t' = -0.2$; these small energy differences leave phase assignment open.
+- **Arithmetic checks from printed values:** The 16×4 state has total energy $E = -49.05312$ and $\mathrm{Var}(H) = 0.3552$. At 16×16, NN-fPEPS lies $+0.00027$ per site above BCS backflow at $t' = 0$ and $+0.00066$ per site ($0.66\times10^{-3}t$) above Pfaffian at $t' = -0.2$; these small energy differences leave phase assignment open.
 - **Sweep-summary replay:** Following [data_projected](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/data/supplement/tableS4_energy_benchmarks/README.md) (e.g., the [16×4 series](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/data/supplement/tableS4_energy_benchmarks/energy_series/tp0_16x4_nnfpeps.npz)), [sweeps.py](sweeps.py) averages `E_mean` and `E_sqr` into $m, q$, computes $m/N$ and $(q - m^2)/N$, and applies leave-one-block-out jackknife per [assemble.py](https://github.com/ChenAo-Phys/NeuralHubbard/blob/f9f5918aa3d8dc020b1c73bb06a6fd82951e9cef/code/measure/assemble.py#L52-L100).
 - **Replay accuracy:** Reading only the released `.npz` summaries (requiring zero model weights or new Markov chains) matches all 24 printed values (six states × two observables × value and SE) at table precision. For the 16×4 projected NN-fPEPS over 64 sweeps, replay gives $E/N = -0.766454674 \pm 0.00001427$ and $\mathrm{Var}(H)/N = 0.005548062 \pm 0.00009134$.
 
@@ -67,14 +67,14 @@ Storing $X_\sigma$ uses $N(N_\downarrow + N_\uparrow)$ entries (compared with $1
 For a collinear determinant, normal ordering splits $H|\Psi\rangle$ into orthogonal single and double excitations. Defining $D_{ij,\sigma} = \delta_{ij} n_{i\sigma} - |(P_\sigma)_{ij}|^2$, the exact energy variance (in units of energy squared) is
 
 $$
-\mathrm{Var}(H) = \sum_\sigma \|\dot X_\sigma\|_F^2 + \sum_{ij} U_i U_j D_{ij,\downarrow} D_{ij,\uparrow}.
+\mathrm{Var}(H) = \sum_\sigma \Vert\dot X_\sigma\Vert_F^2 + \sum_{ij} U_i U_j D_{ij,\downarrow} D_{ij,\uparrow}.
 $$
 
 At a stationary determinant, the single-excitation term vanishes while the double-excitation term stays finite. As analytic checks, the noninteracting bonding dimer has zero variance, whereas its spin-balanced product at nonzero $U$ has variance $U^2/4$. The dense Nambu test verifies complex hopping and unequal spin populations directly without Hilbert-space enumeration.
 
 ### Stationarity and physical variance
 
-`H.variance_components(state)` returns `singles`, `doubles`, and their sum `total`, computing the projected derivative once on device and returning the two scalar reductions. Imaginary-time descent obeys $dE/d\tau = -2\,\mathrm{singles}$. At the 16×4 seed-42 stationary point, the singles weight per site drops to $3.1\times 10^{-30}$, while doubles remain at `0.40204`, confirming a stationary determinant with nonzero residual variance.
+`H.variance_components(state)` returns `singles`, `doubles`, and their sum `total`, computing the projected derivative once on device and returning the two scalar reductions. Imaginary-time descent obeys $dE/d\tau = -2\thinspace\mathrm{singles}$. At the 16×4 seed-42 stationary point, the singles weight per site drops to $3.1\times 10^{-30}$, while doubles remain at `0.40204`, confirming a stationary determinant with nonzero residual variance.
 
 ## Independent determinant expectation
 

@@ -60,7 +60,7 @@ The dressed on-site pair expectation is $-\overline{x_k}\exp[-2\overline{P\lambd
 $$
 \dot s = \tfrac12(\nu + \nu^{-1})(h_p - h_x),\qquad
 \dot D_b = h_x + h_p - 2T D_b,\qquad
-2 P D\,\dot\lambda = -\partial_\lambda E.
+2 P D\thinspace\dot\lambda = -\partial_\lambda E.
 $$
 
 The third equation is solved diagonally on the support of $D$. Fermions evolve by SM45 in logit coordinates at $T > 0$ and by $\dot r = 2[h - r(h\cdot r)]$ at $T = 0$. Each right-hand side costs $O(N\log N)$ time and $O(N)$ memory via FFTs inside a single JAX-compiled loop.

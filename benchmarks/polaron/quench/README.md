@@ -2,10 +2,10 @@
 
 [Maps side by side](maps.pdf) · [color-bar limits](ranges.csv) · [map statistics](comparison.csv) · [central sites](center.csv) · [evolution](maps.py) · [reading and comparison](compare.py)
 
-- **Target:** Real-time phonon-cloud evolution after injecting one bare electron into 50-site 1D Holstein ($k = 0, \pi/2$) and Su–Schrieffer–Heeger (SSH, $k = 0, 0.88$) chains over $0 \le t\,t_0 \le 100$ at $t_0 = g = 1$, $\omega_0 = 0.5$, reproducing [Shi, Demler & Cirac, `arXiv:1707.05902v1`](https://arxiv.org/abs/1707.05902v1), Sec. III B, Figs. 6–7. (The published captions omit the system size; the figure axes span sites $-25$ to $25$.)
-- **Main result:** The peak variance $\langle\delta x_i^2\rangle$ in all four variance panels matches the printed color-bar limit within the pixel-reading allowance (ratios $0.9975$–$1.0026$).
+- **Target:** Real-time phonon-cloud evolution after injecting one bare electron into 50-site 1D Holstein ($k = 0, \pi/2$) and Su–Schrieffer–Heeger (SSH, $k = 0, 0.88$) chains over $0 \le t\thinspace t_0 \le 100$ at $t_0 = g = 1$, $\omega_0 = 0.5$, reproducing [Shi, Demler & Cirac, `arXiv:1707.05902v1`](https://arxiv.org/abs/1707.05902v1), Sec. III B, Figs. 6–7. (The published captions omit the system size; the figure axes span sites $-25$ to $25$.)
+- **Main result:** The peak variance $\langle\delta x_i^2\rangle$ in all four variance panels matches the printed color-bar limit within the pixel-reading allowance (ratios $0.9975$ to $1.0026$).
 - **Two unstated properties of the published figures:**
-  - **Mean panels plot half of $\langle x_i\rangle$ and $\langle p_i\rangle$**, using $x = b + b^\dagger$ as in Figs. 2 and 4 and the variance panels. All eight printed limits of Fig. 6 are $1.85$–$2.08$ times smaller than our calculated values; the seven limits exceeding $0.5$ in magnitude give ratios $1.98$–$2.08$.
+  - **Mean panels plot half of $\langle x_i\rangle$ and $\langle p_i\rangle$**, using $x = b + b^\dagger$ as in Figs. 2 and 4 and the variance panels. All eight printed limits of Fig. 6 are $1.85$ to $2.08$ times smaller than our calculated values; the seven limits exceeding $0.5$ in magnitude give ratios $1.98$ to $2.08$.
   - **Fig. 7(a), labeled $k = 0$, plots the $k = 0.88$ data from Fig. 7(d).** The two printed panels correlate at $0.989$ and share the same color limits. At $k = 0$, reflection oddness of the SSH displacement forces $\langle x_0\rangle = 0$ at all times and symmetric limits ($\pm 2.245$ here); the printed panel reaches $|\langle x_0\rangle|/2 \le 0.12$ with limits $[-0.98, 1.07]$, half of our $k = 0.88$ limits $[-1.98, 2.12]$. Panels 7(b) and 7(c) correspond to $k = 0$.
 - **Run:** Extract the [arXiv source](https://arxiv.org/e-print/1707.05902v1) into `"$src"`, then run from the repository root (reading the panels needs the `digitize` extra):
 
@@ -33,7 +33,7 @@ Each trajectory is sampled every $0.05/t_0$ ($2001$ snapshots per run) and integ
 | SSH $k=0$ | $7.1\times10^{-9}$ | $2.9\times10^{-9}$ | 0.063 | $3.1\times10^{-7}$ |
 | SSH $k=0.88$ | $4.5\times10^{-8}$ | $8.0\times10^{-9}$ | 0.055 | $4.2\times10^{-6}$ |
 
-Energy drift and the entrywise purity defect $|\Gamma_b\sigma\Gamma_b - \sigma|$ are maxima over the run at the finer step. **Fine sampling is required to resolve peak extrema.** Each variance peak lasts about one time unit; sampling every $0.25$ yields $12.31$ for the SSH $k = 0$ maximum compared to the resolved value $12.83$, creating an artificial $4\%$ discrepancy relative to the paper.
+Energy drift and the entrywise purity defect $|\Gamma_b\sigma\Gamma_b - \sigma|$ are maxima over the run at the finer step. **Fine sampling is required to resolve peak extrema.** Each variance peak lasts about one time unit; sampling every $0.25$ yields $12.31$ for the SSH $k = 0$ maximum compared to the resolved value $12.83$, creating an artificial $4$% discrepancy relative to the paper.
 
 The first variance maximum depends on ring size even at $t \approx 5$: for SSH $k = 0$, it equals $12.71$, $13.82$, $12.85$, and $12.81$ on $12$, $16$, $24$, and $32$ sites (sampled every $0.125$) and $12.83$ on $50$ sites. Because the translation factor $\langle e^{iQ_b}\rangle$ couples all phonon momenta, the LLP frame has no strict light cone.
 
@@ -56,7 +56,7 @@ MATLAB maps colors linearly to the minimum and maximum plotted values, so the tw
 | 7(e) | $p$, $k=0.88$ | $-0.562$, $0.609$ | 0.007 | $-1.145$, $1.213$ | 2.04, 1.992 |
 | 7(f) | $\delta x^2$, $k=0.88$ | $0.714$, $13.29$ | 0.078 | $0.611$, $13.32$ | 0.855, 1.003 |
 
-The printed variance minima exceed our calculated minima by $0.03$–$0.10$, beyond the pixel-reading allowance. Because these minima are narrow in time and the paper's sampling interval is unspecified, a coarser temporal grid would raise the smallest plotted value, though that cause remains unverified.
+The printed variance minima exceed our calculated minima by $0.03$ to $0.10$, beyond the pixel-reading allowance. Because these minima are narrow in time and the paper's sampling interval is unspecified, a coarser temporal grid would raise the smallest plotted value, though that cause remains unverified.
 
 ## Whole maps
 
@@ -79,7 +79,7 @@ Every map pixel is assigned the value of the nearest color on its own color bar.
 
 The `Scale` column gives the least-squares slope of the printed map regressed on our map after subtracting both means. JPEG compression, resampling, and minor misregistration smooth narrow features and attenuate linear slopes below $1$ (and below $0.5$ for the mean panels), whereas color-bar extrema remain unaffected.
 
-**Accordingly, the pixel maps compare spatial–temporal patterns, while the factor of $1/2$ rests directly on the color-bar limits.** Central-site oscillation timing matches as well: after the broad double-peaked first maximum in Fig. 6(c), subsequent site-$0$ maxima fall in the unit bins centered at $t = 17.5, 28.5, 39.5, 51.5, 62.5$ in the printed map and at $t = 17.5, 27.5, 39.5, 51.5, 62.5$ in our simulation.
+**Accordingly, the pixel maps compare spatial–temporal patterns, while the factor of $1/2$ rests directly on the color-bar limits.** Central-site oscillation timing matches as well: after the broad double-peaked first maximum in Fig. 6(c), subsequent maxima at site $0$ fall in the unit bins centered at $t = 17.5, 28.5, 39.5, 51.5, 62.5$ in the printed map and at $t = 17.5, 27.5, 39.5, 51.5, 62.5$ in our simulation.
 
 ## Scope and reproduction notes
 

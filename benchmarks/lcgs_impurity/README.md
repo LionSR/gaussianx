@@ -90,7 +90,7 @@ $$
 
 The occupation $n_0 = 1$ of the impurity is conserved. Every determinant starts with it, and the stored states have $\langle (n_0 - 1)^2 \rangle < 10^{-15}$.
 
-The impurity spin has the correlations $K(r) = \langle \mathbf{S}_0 \cdot (\mathbf{S}_{1,r} + \mathbf{S}_{2,r})\rangle$ with both channels (Eq. 34). They consist of the uniform part $-K_U(r)$ and a part that alternates in sign. $K_U$ changes sign between $g = 0.50$ and $0.70$. The grid has no point in between, so it does not locate the change more precisely ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)):
+The impurity spin has the correlations $K(r) = \langle \mathbf S_0 \cdot (\mathbf S_{1,r} + \mathbf S_{2,r})\rangle$ with both channels (Eq. 34). They consist of the uniform part $-K_U(r)$ and a part that alternates in sign. $K_U$ changes sign between $g = 0.50$ and $0.70$. The grid has no point in between, so it does not locate the change more precisely ($2L = 16$, $M = 12$, [two_channel_kondo.csv](two_channel_kondo.csv)):
 
 | $g = J/(4t)$ | $J$ | $E_{\mathrm{total}}$ | $K_U(r=3)$ | $K_U(r=5)$ | $K_U(r=7)$ |
 |---:|---:|---:|---:|---:|---:|

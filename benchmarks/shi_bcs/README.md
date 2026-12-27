@@ -58,7 +58,7 @@ where $H_2$ is the binary entropy in nats. Replacing $U n_\uparrow n_\downarrow$
 - **FEFVM logit flow:** SM9 gives $\Omega_f = \log[\Gamma_f(I - \Gamma_f)^{-1}] = 2q\cdot\boldsymbol{\sigma}$ with $q = su$, $r = bu$, $b = \tanh s$, and $|u| = 1$. Setting $a = h - 2Tq$ and $\mathcal{F}_f = \mathcal{H}_f - T\Omega_f = a\cdot\boldsymbol{\sigma}$, SM45 without polarons reduces by Pauli multiplication to
 
 $$
-\dot\Gamma_f=\{\Gamma_f,\mathcal F_f\}-2\Gamma_f\mathcal F_f\Gamma_f,\qquad
+\dot\Gamma_f=\lbrace\Gamma_f,\mathcal F_f\rbrace-2\Gamma_f\mathcal F_f\Gamma_f,\qquad
 \dot r=(1+b^2)a-2(r\cdot a)r .
 $$
 

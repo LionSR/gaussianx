@@ -1,6 +1,6 @@
 # Vacuum injection to $Tt_0=40$
 
-Long-time ($Tt_0=40$) vacuum-injection spectral functions $A(\omega)=-\mathrm{Im}\,G^R_{T,\eta}(\omega)/\pi$ comparing coherent and squeezed LLP Gaussian trajectories at strong coupling ($t_0=g=1, \omega_0=0.5$, $N=8$ with $N=12$ checks), based on [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1) (Sec. III B, Eqs. 66–75, Fig. 5).
+Long-time ($Tt_0=40$) vacuum-injection spectral functions $A(\omega)=-\mathrm{Im}\thinspace G^R_{T,\eta}(\omega)/\pi$ comparing coherent and squeezed LLP Gaussian trajectories at strong coupling ($t_0=g=1, \omega_0=0.5$, $N=8$ with $N=12$ checks), based on [Shi, Demler & Cirac, arXiv:1707.05902v1](https://arxiv.org/abs/1707.05902v1) (Sec. III B, Eqs. 66–75, Fig. 5).
 
 **Main results:**
 - **Numerical convergence & controls:** Halving the RK4 step ($h=0.005\to 0.0025$) converges $A(\omega)$ within $5.62\times 10^{-7}$, and analytic bare, atomic, and passive-mixer controls match closed-form return amplitudes to $\le 3.1\times 10^{-10}$.
@@ -8,7 +8,7 @@ Long-time ($Tt_0=40$) vacuum-injection spectral functions $A(\omega)=-\mathrm{Im
 
 **Quick start:** `python -B benchmarks/overlap/spectrum.py --write` (see [Reproduce](#reproduce) for environment flags).
 
-[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py) · [$N=50$ Fig. 5 comparison](fig5/README.md) ([aligned plots](fig5/comparison.pdf))
+[Figure](spectrum.pdf) · [Six run summaries](spectrum.csv) · [Benchmark](spectrum.py) · [Causal transform](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py) · [Comparison with Fig. 5](fig5/README.md) for $N=50$ ([aligned plots](fig5/comparison.pdf))
 
 ## Injected state
 
@@ -18,15 +18,15 @@ Parameters are $\hbar=1$, $t_0=g=1$, and $\omega_0=0.5$: Holstein at $k=0$ (init
 
 Both evolutions run `driver.RealTime.trajectory` with `vqs.BosonKet`, propagating the [normalized wavefunction phase](README.md) at every RK4 stage from the undisplaced, unsqueezed phonon vacuum:
 - **Coherent (`BosonKet(Coherent(Delta_R))`):** Represents $\Gamma_b=I$ implicitly, storing only displacement and phase; one `value_and_grad` supplies energy and velocity, and overlaps cost $O(N)$ without matrix factorization.
-- **Squeezed:** Evolves the full pure covariance matrix; the fluctuation occupation $(\mathrm{tr}\,\Gamma_b-2N)/4$ reaches maxima of 1.20 (Holstein) and 6.91 (SSH) at $N=8$.
+- **Squeezed:** Evolves the full pure covariance matrix; the fluctuation occupation $(\mathrm{tr}\thinspace\Gamma_b-2N)/4$ reaches maxima of 1.20 (Holstein) and 6.91 (SSH) at $N=8$.
 
 ## Sign, resolution and checks
 
 The transform operates on the complex return amplitude $C(t)=\langle 0|\psi(t)\rangle$ directly in the retarded convention $G^R(t)=-i\Theta(t)C(t)$ with positive Fourier exponent:
 
 $$
-G^R_{T,\eta}(\omega)=-i\int_0^T e^{(i\omega-\eta)t} C(t)\,dt,
-\qquad A(\omega)=-\mathrm{Im}\,G^R_{T,\eta}(\omega)/\pi .
+G^R_{T,\eta}(\omega)=-i\int_0^T e^{(i\omega-\eta)t} C(t)\thinspace dt,
+\qquad A(\omega)=-\mathrm{Im}\thinspace G^R_{T,\eta}(\omega)/\pi .
 $$
 
 ~~~python
@@ -46,7 +46,7 @@ An undamped single line gives a sinc with first zeros at $\pm\pi/T$ (full centra
   Max complex $C$ errors are $4.2\times10^{-12}$ and $2.5\times10^{-11}$; on $|\omega|\le 8$, max complex $G$ errors against finite-window sums are 0.000334 and 0.000267, and max $A$ discrepancies from infinite-time broadening are 0.00518 and 0.00052.
 - **Independent passive mixer:** Two unit-frequency modes with number-conserving hopping $+0.4$ (including zero-point energy **1** in `Harmonic`) start with only mode 1 excited, giving single-particle return $u=e^{-it}\cos(0.4t)$ and $n$-quantum return $u^n$ times the common phase.
   Coherent $\alpha=0.6+0.4i$ gives $C=e^{-it}\exp[|\alpha|^2(u-1)]$ (energy 1.52) and squeezed vacuum $r=0.55$ gives $C=e^{-it}/\sqrt{\cosh^2 r-u^2\sinh^2 r}$ (energy $1+\sinh^2 r=1.33425928$); max complex errors are $1.6\times10^{-11}$ and $3.1\times10^{-10}$, validating nonvacuum survival amplitudes independently of Eq. (68).
-- **Spectral moments:** Discrete orthogonality guarantees $\Delta\omega\sum A=\mathrm{Re}\,C(0)=1$ (checked to $2\times10^{-13}$), while the signed area on $|\omega|\le8$ is 0.969–0.988. To test the dynamics directly before broadening, we check $iC'(0)=E_{\mathrm{initial}}$ and $-C''(0)=E_{\mathrm{initial}}^2+V$, where the one-phonon norm squared is $V=g^2$ (Holstein) and $4g^2\langle[\sin(k-q)-\sin k]^2\rangle_q=g^2(2+4\sin^2 k)$ (SSH); sixth-order centered differences with $C(-t)=C(t)^*$ match within $5\times10^{-7}$ and $1.8\times10^{-5}$.
+- **Spectral moments:** Discrete orthogonality guarantees $\Delta\omega\sum A=\mathrm{Re}\thinspace C(0)=1$ (checked to $2\times10^{-13}$), while the signed area on $|\omega|\le8$ is 0.969–0.988. To test the dynamics directly before broadening, we check $iC'(0)=E_{\mathrm{initial}}$ and $-C''(0)=E_{\mathrm{initial}}^2+V$, where the one-phonon norm squared is $V=g^2$ (Holstein) and $4g^2\langle[\sin(k-q)-\sin k]^2\rangle_q=g^2(2+4\sin^2 k)$ (SSH); sixth-order centered differences with $C(-t)=C(t)^*$ match within $5\times10^{-7}$ and $1.8\times10^{-5}$.
 
 ## Convergence and the positivity failure
 

@@ -3,7 +3,7 @@
 Compares Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a finite-temperature extension, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
 
 - **Ground state and spectra (Figs. 1–3, 5, 7–8).** For $\mu>-2$ the sampled energies satisfy $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At $\mu=-2$ they coincide. Saved dispersions include a $41^3=68{,}921$-site lattice. The 1D data compare the continuum edge with the bare Bogoliubov dispersion and follow six real-time trajectories.
-- **Higgs gap and density response (Figs. 4, 6).** At $N=101$ and $1/U=5000$ the calculated gap is $0.669319\,U$. The published curve appears to approach $0.78\,U$. The zero-momentum density response is below $4.3\times10^{-13}$ in the saved results.
+- **Higgs gap and density response (Figs. 4, 6).** At $N=101$ and $1/U=5000$ the calculated gap is $0.669319\thinspace U$. The published curve appears to approach $0.78\thinspace U$. The zero-momentum density response is below $4.3\times10^{-13}$ in the saved results.
 - **Thermal extension.** The sampled free energies cross near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The scan leaves the spinodal unresolved.
 
 [Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/gaussianx/models/bose_hubbard.py) · [O(N) Woodbury & Krylov](../../src/gaussianx/observable/low_rank.py)
@@ -73,7 +73,7 @@ Data: [`fig4_higgs.csv`](fig4_higgs.csv) · Figure: [`fig4_higgs_gap.pdf`](fig4_
 
 Evaluated at fixed filling $n = 1$ across $1/U \in [1.2, 5000]$ (all 8 system sizes completed in `5.5 s` total):
 
-| Lattice | $N$ | $2E_0/U$ at $1/U=5000$ | Calculated $\omega_1(0)/U$ at $1/U=5000$ | Eq. (15) asymptote $2\sqrt[3]{2}\,N^{-1/3}$ |
+| Lattice | $N$ | $2E_0/U$ at $1/U=5000$ | Calculated $\omega_1(0)/U$ at $1/U=5000$ | Eq. (15) asymptote $2\sqrt[3]{2}\thinspace N^{-1/3}$ |
 |:--|--:|--:|--:|--:|
 | 1D $N=101$ | `101` | `0.540627` | `0.669319` | `0.541086` |
 | 1D $N=201$ | `201` | `0.444017` | `0.538841` | `0.430171` |
@@ -84,7 +84,7 @@ Evaluated at fixed filling $n = 1$ across $1/U \in [1.2, 5000]$ (all 8 system si
 | 2D $N=51^2$ | `2,601` | `0.184817` | `0.225635` | `0.183229` |
 | 2D $N=101^2$ | `10,201` | `0.119647` | `0.144526` | `0.116187` |
 
-At $N=101$ in 1D and $1/U=5000$, the normalized calculation gives $\omega_1(0)/U=0.669319$. The bare pair-continuum edge is $2E_0/U=0.540627$. Eq. (15) gives the asymptote $2\sqrt[3]{2}\,N^{-1/3}\approx0.5411$.
+At $N=101$ in 1D and $1/U=5000$, the normalized calculation gives $\omega_1(0)/U=0.669319$. The bare pair-continuum edge is $2E_0/U=0.540627$. Eq. (15) gives the asymptote $2\sqrt[3]{2}\thinspace N^{-1/3}\approx0.5411$.
 
 The 1D $N=101$ curve in Fig. 4 of the paper appears to approach $0.78$. One possible explanation is the treatment of the self-paired tangent vector $(\delta B_0^\dagger)^2|\psi_g\rangle/\sqrt{2}$ in Appendix E. Testing this hypothesis requires a comparison in which only that normalization changes. Our plot shows the normalized mode (solid) and bare continuum edge (dashed) alongside Eq. (15).
 
@@ -94,7 +94,7 @@ The 1D $N=101$ curve in Fig. 4 of the paper appears to approach $0.78$. One poss
 
 Data: [`fig5_slices.csv`](fig5_slices.csv), [`fig6_k0_ward.csv`](fig6_k0_ward.csv) · Figure: [`fig5_6_spectra.pdf`](fig5_6_spectra.pdf).
 
-All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat{b}_r^\dagger\hat{b}_r$ and $\hat{T}_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat{b}_{p-k}^\dagger\hat{b}_p$. Removing $N^{-1/2}$ from a fixed probe multiplies its spectral weight by $N$. The paper’s Eqs. (20)–(21) also use cosine probes where the calculation uses complex Fourier modes. The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
+All probes use `gaussianx`'s intensive normalization $\hat n_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat b_r^\dagger\hat b_r$ and $\hat T_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat b_{p-k}^\dagger\hat b_p$. Removing $N^{-1/2}$ from a fixed probe multiplies its spectral weight by $N$. The paper’s Eqs. (20)–(21) also use cosine probes where the calculation uses complex Fourier modes. The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
 
 | Dimension | Lattice | $N$ | Ward ID $\max_\omega \vert \chi_{nn}(k=0, \omega+i\eta)\vert $ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -102,7 +102,7 @@ All probes use `gaussianx`'s intensive normalization $\hat{n}_k = N^{-1/2}\sum_r
 | 2D | `101 × 101` | `10,201` | `4.25e-13` | `0.2790` | `0.7656` | `12.8 s` |
 | 3D | `41 × 41 × 41` | `68,921` | `4.00e-13` | `0.4250` | `2.1668` | `43.1 s` |
 
-**Fig. 6 $k = 0$ Ward identity:** Because $\hat{n}_{k=0} = N^{-1/2}\hat{N}$ generates the exact global $\mathrm{U}(1)$ symmetry commuting with $\hat{H}$, the retarded density susceptibility vanishes identically at $k = 0$: $\chi_{nn}(k=0, z) \equiv 0$ for all frequencies $z$. Our 3-moment Woodbury resolvent preserves this identity to $\le 4.3\times 10^{-13}$ even at 3D $41^3$.
+**Fig. 6 $k = 0$ Ward identity:** Because $\hat n_{k=0} = N^{-1/2}\hat{N}$ generates the exact global $\mathrm{U}(1)$ symmetry commuting with $\hat{H}$, the retarded density susceptibility vanishes identically at $k = 0$: $\chi_{nn}(k=0, z) \equiv 0$ for all frequencies $z$. Our 3-moment Woodbury resolvent preserves this identity to $\le 4.3\times 10^{-13}$ even at 3D $41^3$.
 
 Our Fig. 6 shows the $k=0$ kinetic response $Z_0^{\mathrm{kinetic}}(\omega)$ and the lowest nonzero momentum density response $Z_{k_1}^{\mathrm{density}}(\omega)$, where $k_1=(2\pi/L,0,\dots)$. The origin of the paper’s small finite density response at nominal $k=0$ remains unresolved. In 2D the largest sampled kinetic weight is at $\omega\approx14.043$, well above the continuum edge at $1.522$.
 

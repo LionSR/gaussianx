@@ -30,10 +30,10 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 1. **Units and basis ordering:**
    - Set $\hbar = k_B = 1$. Mode counts $N_b$ and $N_f$ count physical modes; doubled vectors have trailing length $2N_b$ and $2N_f$.
-   - Use blocked doubled vectors: $R = (x, p)^T$ with $[R_i, R_j] = 2i\sigma_{ij}$, $C = (c, c^\dagger)^T$, and $A = (a_1, a_2)^T$ with $\{A_i, A_j\} = 2\delta_{ij}$.
+   - Use blocked doubled vectors: $R = (x, p)^T$ with $[R_i, R_j] = 2i\sigma_{ij}$, $C = (c, c^\dagger)^T$, and $A = (a_1, a_2)^T$ with $\lbrace A_i, A_j\rbrace = 2\delta_{ij}$.
    - For spinful fermions, order all $\downarrow$ orbitals before all $\uparrow$ orbitals before Nambu doubling.
    - Batch axes precede trailing mode axes.
-   - Entropy defaults to nats ($\mathcal{P} = \mathrm{tr}\,\rho^2$, $S_2 = -\ln\mathcal{P}$); support `units="bits"` when comparing with base-2 literature.
+   - Entropy defaults to nats ($\mathcal{P} = \mathrm{tr}\thinspace\rho^2$, $S_2 = -\ln\mathcal{P}$); support `units="bits"` when comparing with base-2 literature.
 2. **Expectation values and sectors:**
    - `state.expect(H)` returns the total energy of the system. State explicitly in benchmark logs and tables whether reported values are total, per site, or shifted.
    - Pure Gaussian states satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never impose purity on a thermal physical block. Pass pure inputs to ground-state flows and strictly mixed inputs to finite-temperature free-energy flows (`FreeEnergy`).
@@ -80,6 +80,8 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 ## 4. Documentation, docstrings, and figures
 
 Use plain titles and direct technical prose in the README, guides, tutorials, and figures. Name the subject directly and avoid rhetorical questions, conversational prompts, mannered phrasing, and repeated explanations.
+
+GitHub looks for formulas in a Markdown file after Markdown has removed every backslash before punctuation. Write `\thinspace`, `\lbrace`, `\Vert`, `\lt`, and `\cr` instead of `\,`, `\{`, `\|`, `<` before a letter, and `\\` inside a line, put a percent sign outside of the formula, and begin a formula after a space or `(`. `docs/src/formulas.test.ts` checks every file.
 
 ### API docstrings (`Griffe` and KaTeX)
 

@@ -32,7 +32,7 @@ Per-seed uncertainties are standard errors across independent validation-chain m
 
 ## Reproduction
 
-- **Deterministic (`gaussianx`):** Run [gaussian.py](gaussian.py) in the `gaussianx` environment (the ground state is the final row of each table). With Majorana operators $a_{1,j} = (\prod_{l<j} X_l) Z_j$ and $a_{2,j} = -(\prod_{l<j} X_l) Y_j$, the Hamiltonian takes the form $H = i a_1^T M a_2$ where $M$ has diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ equals the negative orthogonal polar factor of $M$, matching the exact critical-chain ground energy $E_0 = 1 - \csc[\pi/(4L + 2)]$.
+- **Deterministic (`gaussianx`):** Run [gaussian.py](gaussian.py) in the `gaussianx` environment (the ground state is the final row of each table). With Majorana operators $a_{1,j} = (\prod_{l\lt j} X_l) Z_j$ and $a_{2,j} = -(\prod_{l\lt j} X_l) Y_j$, the Hamiltonian takes the form $H = i a_1^T M a_2$ where $M$ has diagonal $h$ and subdiagonal $-J$. The upper-right block of $\Gamma_m$ equals the negative orthogonal polar factor of $M$, matching the exact critical-chain ground energy $E_0 = 1 - \csc[\pi/(4L + 2)]$.
 - **VMC (`netketx`):** Run [spin.py](spin.py) separately with [the spin model at revision `8a837320`](https://github.com/LionSR/FeedforwardTNS/tree/8a837320b1796069699335023ab1edc1dffe8462) installed (it imports `netketx` independently of `gaussianx`, and is unneeded for deterministic runs). Recorded runs used Python 3.14, JAX 0.12.1, [NetKet development (`d9ade7da`)](https://github.com/netket/netket/tree/d9ade7da1a38e628ecd6ad3f8f0d40683030cf3e), and one CPU device.
 - **VMC architecture and budget:** One open string of bond dimension 2 with graph features (144 real parameters), trained using NetKet's parameter-space SR for 120 steps (256 draws/step, 32 chains, learning rate `0.02`, diagonal shift `0.05`). Evaluation freezes parameters on fresh chains (seed offset `100000`), discards 64 sweeps per chain, and retains 8192 total draws; energy $\hat R$ stayed in `1.002–1.004` across all three seeds.
 
@@ -46,7 +46,7 @@ Running `python -B -m benchmarks.ising.gaussian --write` writes [gibbs.csv](gibb
 
 ### Gibbs state
 
-For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann $S/L$), `free_energy` ($e - s/\beta$), and `renyi2` ($-\ln\mathrm{tr}\,\rho^2 / L$, matching a sampled purity estimator on the Gibbs state):
+For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann $S/L$), `free_energy` ($e - s/\beta$), and `renyi2` ($-\ln\mathrm{tr}\thinspace\rho^2 / L$, matching a sampled purity estimator on the Gibbs state):
 
 | $\beta$ | $E/L$ | $m_x$ | $C_{zz}$ | $S/L$ | $F/L$ | $S_2/L$ |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -60,7 +60,7 @@ For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx
 
 ### Rényi-2 ensemble
 
-In the spin package ([46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`), the objective minimizes $\beta_R\,\mathrm{tr}(\rho H) - S_2(\rho)$ over normalized density matrices, where $S_2 = -\ln\mathrm{tr}\,\rho^2$. Stationarity yields the truncated linear spectrum
+In the spin package ([46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`), the objective minimizes $\beta_R\thinspace\mathrm{tr}(\rho H) - S_2(\rho)$ over normalized density matrices, where $S_2 = -\ln\mathrm{tr}\thinspace\rho^2$. Stationarity yields the truncated linear spectrum
 
 $$
 \rho = \frac{(E_c - H)_+}{\mathrm{tr}(E_c - H)_+},\qquad E_c - \mathrm{tr}(\rho H) = \frac{2}{\beta_R},
@@ -82,7 +82,7 @@ distinct from both the Gibbs state at $\beta_R$ and the state $\rho^2 \propto e^
 
 Three features govern comparisons with sampled VMC data:
 
-- **Finite-$\beta_R$ collapse to the ground state:** Once $2/\beta_R$ drops below the spectral gap $2s_{\min} = 0.369073$ ($\beta_R \ge 5.418976$), the Rényi-2 minimizer becomes the pure ground state, so larger $\beta_R$ values probe only $T = 0$.
+- **Collapse to the ground state at finite $\beta_R$:** Once $2/\beta_R$ drops below the spectral gap $2s_{\min} = 0.369073$ ($\beta_R \ge 5.418976$), the Rényi-2 minimizer becomes the pure ground state, so larger $\beta_R$ values probe only $T = 0$.
 - **Size of ensemble differences:** At matched energy density, the Rényi-2 ensemble differs from the Gibbs state by at most $-0.0206$ in $m_x$ and $+0.0235$ in $C_{zz}$ (both at $\beta_R = 2.2$, $E/L = -1.211570$), with $S_2/L$ higher by up to `0.0440`. Sampled estimators must resolve these margins to separate the two ensembles.
 - **Piecewise smoothness:** At $L = 8$, the support contracts quickly (9 levels at $\beta_R = 1$), introducing kinks wherever an eigenstate leaves the support; on this grid, both energy and support decrease monotonically with $\beta_R$.
 

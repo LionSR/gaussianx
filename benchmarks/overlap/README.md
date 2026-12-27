@@ -38,7 +38,7 @@ $$
 \exp\left[-\tfrac14(x-q)^T A(x-q)+\tfrac i2 p^T(x-q/2)\right].
 $$
 
-Setting $X=I$, $Y=0$, and $\theta=0$ recovers the canonical coherent ket with $\alpha=(q+ip)/2$. For $\langle a|b\rangle$, let $d=q_b-q_a$, $M=(A_a^*+A_b)/2$, and $u=(A_b-A_a^*)d/4+i(p_b-p_a)/2$. Integrating the product around $(q_a+q_b)/2$ gives
+Setting $X=I$, $Y=0$, and $\theta=0$ recovers the canonical coherent ket with $\alpha=(q+ip)/2$. For $\langle a|b\rangle$, let $d=q_b-q_a$, $M=(A_a^\ast+A_b)/2$, and $u=(A_b-A_a^\ast)d/4+i(p_b-p_a)/2$. Integrating the product around $(q_a+q_b)/2$ gives
 
 $$
 \begin{aligned}
@@ -48,9 +48,9 @@ $$
 \end{aligned}
 $$
 
-The final transpose in $u^T M^{-1} u$ is the ordinary transpose (without complex conjugation). Writing the Cholesky factorization $\mathrm{Re}\,M=LL^T>0$ and diagonalizing the real symmetric matrix $L^{-1}(\mathrm{Im}\,M)L^{-T}$ with eigenvalues $\lambda_j$ gives $\mathcal L=2\sum_j\log L_{jj}+\sum_j\log(1+i\lambda_j)$.
+The final transpose in $u^T M^{-1} u$ is the ordinary transpose (without complex conjugation). Writing the Cholesky factorization $\mathrm{Re}\thinspace M=LL^T>0$ and diagonalizing the real symmetric matrix $L^{-1}(\mathrm{Im}\thinspace M)L^{-T}$ with eigenvalues $\lambda_j$ gives $\mathcal L=2\sum_j\log L_{jj}+\sum_j\log(1+i\lambda_j)$.
 
-Each factor $1+i\lambda_j$ stays in the right half-plane as $\mathrm{Im}\,M$ turns on, fixing the square-root branch directly from one real symmetric eigendecomposition without trajectory history or a nonsymmetric eigensolver (and avoiding the sign flips of a principal square root of $\det M$). The JVP uses $\mathrm{tr}(M^{-1}\,dM)$ and remains smooth at repeated eigenvalues.
+Each factor $1+i\lambda_j$ stays in the right half-plane as $\mathrm{Im}\thinspace M$ turns on, fixing the square-root branch directly from one real symmetric eigendecomposition without trajectory history or a nonsymmetric eigensolver (and avoiding the sign flips of a principal square root of $\det M$). The JVP uses $\mathrm{tr}(M^{-1}\thinspace dM)$ and remains smooth at repeated eigenvalues.
 
 ## Scalar equation and Sec. III B
 

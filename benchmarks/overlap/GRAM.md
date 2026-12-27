@@ -8,13 +8,13 @@ Gram-matrix analysis of the projected Gaussian LLP vacuum-injection trajectories
 
 **Quick start:** `python -B -m benchmarks.overlap.gram` (controls and $N=8, T=40$; see [Reproduce](#reproduce) for $N=50$).
 
-[Figure at $N=50$, $Tt_0=100$](gram_N50.pdf) · [Refinement table](gram_N50.csv) · [Lines and weights](peaks_N50.csv) · [Benchmark](gram.py) · [Transforms](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py)
+[Figure](gram_N50.pdf) at $N=50$, $Tt_0=100$ · [Refinement table](gram_N50.csv) · [Lines and weights](peaks_N50.csv) · [Benchmark](gram.py) · [Transforms](../../src/gaussianx/observable/spectra.py) · [Tests](../../test/variational/test_spectra.py)
 
 ## Two matrices, two spectra
 
 One electron is added to the phonon vacuum and the LLP-frame Gaussian state $|\psi(t)\rangle$, together with its [scalar phase](README.md), is stored at intervals $d=0.2/t_0$.
 
-- **Published definition ($L$):** $C(t)=\langle\psi(0)|\psi(t)\rangle$ and $A(\omega)=\pi^{-1}\mathrm{Re}\int_0^Te^{i\omega t}C(t)\,dt$, which correspond to the Hermitian Toeplitz lag matrix $L_{ij}=C(t_j-t_i)$ (`spectra.lag_matrix`).
+- **Published definition ($L$):** $C(t)=\langle\psi(0)|\psi(t)\rangle$ and $A(\omega)=\pi^{-1}\mathrm{Re}\int_0^Te^{i\omega t}C(t)\thinspace dt$, which correspond to the Hermitian Toeplitz lag matrix $L_{ij}=C(t_j-t_i)$ (`spectra.lag_matrix`).
 - **Two-time Gram matrix ($G$):** $G_{ij}=\langle\psi(t_i)|\psi(t_j)\rangle$ built directly from the stored kets, which is positive semidefinite for any trajectory.
 
 Under unitary evolution by a single time-independent Hamiltonian, $G=L$. For either matrix $M$, `spectra.fejer` evaluates
@@ -23,7 +23,7 @@ $$
 A_M(\omega)=\frac{d}{2\pi m}\sum_{ij}e^{i\omega(t_j-t_i)}M_{ij}.
 $$
 
-For $M=L$, this is the published transform with the undamped triangular window $1-|t|/T$; for $M=G$, it equals $\frac{d}{2\pi m}\|\sum_je^{i\omega t_j}|\psi(t_j)\rangle\|^2\ge0$. The Gram spectrum $A_G(\omega)$ is a distinct observable—the power spectrum of the variational trajectory—and is tabulated in separate rows and columns throughout.
+For $M=L$, this is the published transform with the undamped triangular window $1-|t|/T$; for $M=G$, it equals $\frac{d}{2\pi m}\Vert\sum_je^{i\omega t_j}|\psi(t_j)\rangle\Vert^2\ge0$. The Gram spectrum $A_G(\omega)$ is a distinct observable—the power spectrum of the variational trajectory—and is tabulated in separate rows and columns throughout.
 
 By Bochner's theorem, a negative eigenvalue of $L$ proves independently of any Fourier window that the sequence $C(t_j)$ admits no positive spectral measure. Eigenvalues below are divided by the sample count $m$, so they sum to $C(0)=1$.
 
