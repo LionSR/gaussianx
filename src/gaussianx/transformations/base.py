@@ -15,6 +15,15 @@ class Transformation(ManifoldPoint):
     is_unitary: ClassVar[bool] = True
     complex_frame: ClassVar[bool] = False
 
+    def joint_chart(self, reference, chart):
+        """Coordinates around `reference` and `self` together, where `chart` is a chart of the reference alone.
+
+        The result maps a tangent of the reference and one of the transformation to the moved pair. By default the
+        two move independently.
+        """
+        own = self.tangent_chart()
+        return lambda v, w: (chart(v), own(w))
+
 
 class Unitary(Transformation):
     """Explicit promise that the frame preserves the reference spectrum."""
@@ -36,11 +45,13 @@ def _rotate(Gamma_f, phase):
     return Gamma_f * (O[None, :] - O[:, None])
 
 
+def _shift(state, dR):
+    """Add `dR` to the mean of the oscillators of a state or of its tangent."""
+    b = state.bosons
+    return replace(state, bosons=replace(b, Delta_R=b.Delta_R + dR))
+
+
 def _lift(tangent, dR, dG):
     """Add the horizontal compensation to the projected reference velocities."""
-    b, f = tangent.bosons, tangent.fermions
-    return replace(
-        tangent,
-        bosons=replace(b, Delta_R=b.Delta_R + dR),
-        fermions=replace(f, Gamma_f=f.Gamma_f + dG),
-    )
+    f = tangent.fermions
+    return replace(_shift(tangent, dR), fermions=replace(f, Gamma_f=f.Gamma_f + dG))

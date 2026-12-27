@@ -104,7 +104,7 @@ class ManifoldPoint:
 class Composite(ManifoldPoint):
     """A point whose fields are manifold points, or tuples of them, that move independently.
 
-    Every operation acts on each of these parts by the method of the part.
+    Every operation acts on each of these parts by the method of the part, unless a subclass couples them.
     """
 
     __slots__ = ()

@@ -8,7 +8,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian import fermions
-from .base import Unitary, _lift, _rotate
+from ..geometry.tangent import symmetric_function
+from .base import Unitary, _lift, _rotate, _shift
 
 
 def lang_firsov(K_x: Array, B_x: Array, lam: Array) -> tuple[Array, Array]:
@@ -59,6 +60,28 @@ class LangFirsov(Unitary):
         return moments._replace(
             rho=dressing * moments.rho, x=x - mean, xx=xx, xn=moments.xn - shift
         )
+
+    def joint_chart(self, reference, chart):
+        r"""Coordinates $W$ of $\lambda$ with $2\,\delta\lambda = \Gamma_{pp}^{-1/2} W (D + \epsilon)^{-1/2}$.
+
+        Here $D$ is the covariance of the densities. The mean position of the reference moves by
+        $2\,\delta\lambda \langle n \rangle$, so that a change of $\lambda$ alone keeps the physical mean. If it is
+        small, it moves a pure state without a mean momentum by the distance
+        $\mathrm{tr}(\Gamma_{pp}\, \delta\lambda\, D\, \delta\lambda^T)^{1/2} \le \|W\| / 2$. The shift
+        $\epsilon = 0.01$ bounds $\delta\lambda$ where the densities hardly fluctuate.
+        """
+        N_b = self.lam.shape[0]
+        n, D = fermions.density_correlations(reference.fermions.Gamma_f)
+        _, P_isqrt = symmetric_function(jax.lax.rsqrt, reference.bosons.Gamma_b[N_b:, N_b:])
+        _, D_isqrt = symmetric_function(jax.lax.rsqrt, D + 0.01 * jnp.eye(n.size, dtype=D.dtype))
+
+        def point(v, w):
+            dlam = P_isqrt @ w.lam @ D_isqrt / 2
+            dx = 2 * dlam @ n
+            moved = _shift(chart(v), jnp.concatenate((dx, jnp.zeros_like(dx))))
+            return moved, replace(self, lam=self.lam + dlam)
+
+        return point
 
     def imaginary_time_tangent(self, reference, tangent, grad, covector):
         r"""Eliminate Gaussian directions before solving for the moving frame.
