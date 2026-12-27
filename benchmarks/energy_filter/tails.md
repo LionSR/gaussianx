@@ -34,7 +34,7 @@ additional data from the paper.
 ## Method
 
 Use Eq. (7) literally: $P=\cos^M((H-E)/N)$ with
-$M=2\,\mathrm{round}((N/\delta)^2/2)$. The `observable.spectra.cosine_power` helper
+$M=2\thinspace\mathrm{round}((N/\delta)^2/2)$. The `observable.spectra.cosine_power` helper
 rounds to the nearest even power, breaking ties upward. At δ=4, this gives
 26 for N=20 and 626 for N=100.
 

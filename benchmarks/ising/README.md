@@ -46,7 +46,7 @@ Running `python -B -m benchmarks.ising.gaussian --write` writes [gibbs.csv](gibb
 
 ### Gibbs state
 
-For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann $S/L$), `free_energy` ($e - s/\beta$), and `renyi2` ($-\ln\mathrm{tr}\,\rho^2 / L$, matching a sampled purity estimator on the Gibbs state):
+For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx`, `zz`, `entropy` (von Neumann $S/L$), `free_energy` ($e - s/\beta$), and `renyi2` ($-\ln\mathrm{tr}\thinspace\rho^2 / L$, matching a sampled purity estimator on the Gibbs state):
 
 | $\beta$ | $E/L$ | $m_x$ | $C_{zz}$ | $S/L$ | $F/L$ | $S_2/L$ |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -60,7 +60,7 @@ For $\rho = e^{-\beta H}/Z$, [gibbs.csv](gibbs.csv) stores `beta`, `energy`, `mx
 
 ### Rényi-2 ensemble
 
-In the spin package ([46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`), the objective minimizes $\beta_R\,\mathrm{tr}(\rho H) - S_2(\rho)$ over normalized density matrices, where $S_2 = -\ln\mathrm{tr}\,\rho^2$. Stationarity yields the truncated linear spectrum
+In the spin package ([46a208a4](https://github.com/LionSR/FeedforwardTNS/tree/46a208a4), `netketx.experiment.Renyi(beta)` and `examples/spin_sbs --beta-r`), the objective minimizes $\beta_R\thinspace\mathrm{tr}(\rho H) - S_2(\rho)$ over normalized density matrices, where $S_2 = -\ln\mathrm{tr}\thinspace\rho^2$. Stationarity yields the truncated linear spectrum
 
 $$
 \rho = \frac{(E_c - H)_+}{\mathrm{tr}(E_c - H)_+},\qquad E_c - \mathrm{tr}(\rho H) = \frac{2}{\beta_R},
@@ -82,7 +82,7 @@ distinct from both the Gibbs state at $\beta_R$ and the state $\rho^2 \propto e^
 
 Three features govern comparisons with sampled VMC data:
 
-- **Finite-$\beta_R$ collapse to the ground state:** Once $2/\beta_R$ drops below the spectral gap $2s_{\min} = 0.369073$ ($\beta_R \ge 5.418976$), the Rényi-2 minimizer becomes the pure ground state, so larger $\beta_R$ values probe only $T = 0$.
+- **Collapse to the ground state at finite $\beta_R$:** Once $2/\beta_R$ drops below the spectral gap $2s_{\min} = 0.369073$ ($\beta_R \ge 5.418976$), the Rényi-2 minimizer becomes the pure ground state, so larger $\beta_R$ values probe only $T = 0$.
 - **Size of ensemble differences:** At matched energy density, the Rényi-2 ensemble differs from the Gibbs state by at most $-0.0206$ in $m_x$ and $+0.0235$ in $C_{zz}$ (both at $\beta_R = 2.2$, $E/L = -1.211570$), with $S_2/L$ higher by up to `0.0440`. Sampled estimators must resolve these margins to separate the two ensembles.
 - **Piecewise smoothness:** At $L = 8$, the support contracts quickly (9 levels at $\beta_R = 1$), introducing kinks wherever an eigenstate leaves the support; on this grid, both energy and support decrease monotonically with $\beta_R$.
 

@@ -2,7 +2,7 @@
 
 [Figure](charge.pdf) · [Response equations](../../src/gaussianx/models/holstein/two_sublattice.py) · [Constrained roots](charge.csv) · [Temperature scan](softening.csv) · [Common tangents](../coexistence/cuts.csv)
 
-- **Takeaway:** Local stability and thermodynamic coexistence are distinct criteria. At $g = 4.3$, $T = 0.50$, $\nu = 0.60$, the uniform superconductor has small positive checkerboard stiffness ($K_{22} = 0.0019394734$, susceptibility $dr/db = 515.604$), yet a two-phase mixture of CDW and SC lowers the free energy by $0.001046\,t$ per site at the same mean filling.
+- **Takeaway:** Local stability and thermodynamic coexistence are distinct criteria. At $g = 4.3$, $T = 0.50$, $\nu = 0.60$, the uniform superconductor has small positive checkerboard stiffness ($K_{22} = 0.0019394734$, susceptibility $dr/db = 515.604$), yet a two-phase mixture of CDW and SC lowers the free energy by $0.001046\thinspace t$ per site at the same mean filling.
 - **Model:** Real, inversion-even, spin-balanced two-sublattice family of [Shi, Demler & Cirac (`arXiv:1912.11907`)](https://arxiv.org/abs/1912.11907) on a periodic $50\times 50$ lattice with $t = 1$ and $\omega_b = 10$; all energies are in units of $t$.
 - **Run** from the checkout root with the `benchmarks` extra (using the tabulated [digitization](../temperature/fig3_samples.csv) and [temperature roots](../temperature/cuts.csv); no fit to plotted data enters the crossings or the stiffness scan):
 
@@ -17,7 +17,7 @@ python -B benchmarks/response/figure.py
 Write $n_A, n_B$ for the **spin-summed** sublattice densities. Their per-spin values are $\nu \pm r$, where $\nu = (n_A + n_B)/4$ and $r = \rho_s = (n_A - n_B)/4$. Local chemical potentials $\mu_A = \mu + b$ and $\mu_B = \mu - b$ add $-2\mu\nu - 2br$ to the potential per site, where $b$ enters the Hamiltonian as a physical external field (distinct from the temporary staggered seed passed to `initial_state`). At constrained stationarity, after relaxing all remaining fields,
 
 $$
-df = 2\mu\,d\nu + 2b\,dr,\qquad
+df = 2\mu\thinspace d\nu + 2b\thinspace dr,\qquad
 K=\frac{\partial(\mu,b)}{\partial(\nu,r)}=\tfrac12\nabla^2 f.
 $$
 
@@ -30,7 +30,7 @@ $$
 At $g = 4.3$, $T = 0.50$, the **mixed-order stationary state** at $\nu = 0.59$ ($r = 0.126951$) has stiffness matrix
 
 $$
-K\simeq\begin{pmatrix}2.345421&0.604322\\0.604322&0.099567\end{pmatrix}.
+K\simeq\begin{pmatrix}2.345421&0.604322\cr 0.604322&0.099567\end{pmatrix}.
 $$
 
 Clamping $r$ yields $\partial_\nu\mu = +2.345421$. Holding the staggered field fixed at zero ($db = 0$) allows $r$ to relax, giving
@@ -66,6 +66,6 @@ Each crossing is verified by checking the sign reversal of $\Omega_{\mathrm{CDW}
 |5.0|.20|.500005|.686336|.5367|.012378|
 |5.0|.50|.503473|.683685|.5356|.010800|
 
-At $g = 4.3$, $T = 0.20$, the finite increment $\mu(0.60) - \mu(0.59)$ is positive, yet the two-phase mixture still lowers the free energy by $0.002419\,t$ per site. These six bulk Maxwell constructions omit interface energies and remain confined to the two-sublattice variational family.
+At $g = 4.3$, $T = 0.20$, the finite increment $\mu(0.60) - \mu(0.59)$ is positive, yet the two-phase mixture still lowers the free energy by $0.002419\thinspace t$ per site. These six bulk Maxwell constructions omit interface energies and remain confined to the two-sublattice variational family.
 
 [Three criteria on 68 temperature cuts](../coexistence/boundaries/README.md) follow the crossing where the denser endpoint reaches $\nu = 0.60$ across the full diagram (the uniform endpoint can be either superconducting or normal). At $T = 0.20$, this boundary crosses near $g = 3.815$, whereas the digitized blue stroke of Fig. 1(a) crosses near $g = 4.323$, coinciding with the sign change of $\mu(0.60) - \mu(0.59)$ at $g = 4.330$ on that cut.

@@ -47,10 +47,10 @@ The exact evolution starts from a coherent state. The $M$ states of the superpos
 ### Collapse and revival of a Kerr oscillator
 
 $$
-H = \omega\, n + \frac{U}{2}\, n (n - 1), \qquad \omega = 1, \quad U = 0.5, \quad \alpha = 1.2.
+H = \omega\thinspace n + \frac{U}{2}\thinspace n (n - 1), \qquad \omega = 1, \quad U = 0.5, \quad \alpha = 1.2.
 $$
 
-The interaction spreads the phase of the coherent state, so $\langle x \rangle$ collapses. At half the revival time $T_\mathrm{rev} = 2\pi/U$ the state is a cat state, and at $T_\mathrm{rev}$ the coherent state returns. A single Gaussian state misses all of this and keeps oscillating. The evolution takes steps of $0.0008$ up to $0.9986\, T_\mathrm{rev}$, and the exact reference has at most 29 photons.
+The interaction spreads the phase of the coherent state, so $\langle x \rangle$ collapses. At half the revival time $T_\mathrm{rev} = 2\pi/U$ the state is a cat state, and at $T_\mathrm{rev}$ the coherent state returns. A single Gaussian state misses all of this and keeps oscillating. The evolution takes steps of $0.0008$ up to $0.9986\thinspace T_\mathrm{rev}$, and the exact reference has at most 29 photons.
 
 | $M$ | Fidelity at the start | Lowest fidelity | Fidelity at the end | Largest change of the energy |
 |---:|---:|---:|---:|---:|
@@ -62,7 +62,7 @@ The interaction spreads the phase of the coherent state, so $\langle x \rangle$ 
 ### Tunneling between two sites
 
 $$
-H = -J\, (b_0^\dagger b_1 + b_1^\dagger b_0) + \frac{U}{2} \sum_i n_i (n_i - 1), \qquad J = 1, \quad U = 0.8.
+H = -J\thinspace (b_0^\dagger b_1 + b_1^\dagger b_0) + \frac{U}{2} \sum_i n_i (n_i - 1), \qquad J = 1, \quad U = 0.8.
 $$
 
 At the start site 0 is in the coherent state with $\alpha = 1.2$ and site 1 is empty. The bosons tunnel back and forth, and the interaction damps the oscillation. The evolution takes steps of $0.005$, and the exact reference has at most 11 bosons per site.

@@ -68,18 +68,13 @@ An occupied site shifts the equilibrium position of the local oscillator; in the
 
 A unitary $U(\xi_u)$ dresses a pure or mixed Gaussian reference with parameters $\xi_g$.
 
-$$
-\begin{aligned}
-|\Psi(\xi)\rangle &= U(\xi_u)\,|\Psi_G(\xi_g)\rangle,\\
-\rho(\xi) &= U(\xi_u)\,\rho_G(\xi_g)\,U(\xi_u)^\dagger.
-\end{aligned}
-$$
+$$|\Psi(\xi)\rangle = U(\xi_u)\thinspace|\Psi_G(\xi_g)\rangle,$$
+
+$$\rho(\xi) = U(\xi_u)\thinspace\rho_G(\xi_g)\thinspace U(\xi_u)^\dagger.$$
 
 The **symbolic pullback** moves $U$ onto the Hamiltonian without building its full matrix.
 
-$$
-\tilde{H}(\xi_u) = U(\xi_u)^\dagger H U(\xi_u).
-$$
+$$\tilde{H}(\xi_u) = U(\xi_u)^\dagger H U(\xi_u).$$
 
 Evaluating $\tilde{H}$ in the Gaussian reference avoids constructing the full Hilbert space, and unitarity preserves the von Neumann entropy, $S(\rho) = S(\rho_G)$.
 
@@ -100,20 +95,15 @@ Evaluating $\tilde{H}$ in the Gaussian reference avoids constructing the full Hi
 
 For $M$ states $|\phi_a\rangle$, the superposition uses complex amplitudes $c_a$ and the mixture uses probabilities $p_a$.
 
-$$
-\begin{aligned}
-|\Psi\rangle &= \sum_{a=1}^{M} c_a\,|\phi_a\rangle,\\
-\rho &= \sum_{a=1}^{M} p_a\,|\phi_a\rangle\langle\phi_a|.
-\end{aligned}
-$$
+$$|\Psi\rangle = \sum_{a=1}^{M} c_a\thinspace|\phi_a\rangle,$$
+
+$$\rho = \sum_{a=1}^{M} p_a\thinspace|\phi_a\rangle\langle\phi_a|.$$
 
 `gaussian.transition` evaluates matrix elements between overlapping states. `SymmetryProjectedState` restores a symmetry by superposing symmetry-related copies.
 
 For a mixture of pure states, compute the entropy from the eigenvalues of the $M \times M$ weighted overlap matrix
 
-$$
-G_{ab} = \sqrt{p_a p_b}\langle \phi_a | \phi_b \rangle.
-$$
+$$G_{ab} = \sqrt{p_a p_b}\langle \phi_a | \phi_b \rangle.$$
 
 </details>
 
@@ -122,8 +112,8 @@ $$
 Let $\sum_x \nu_x |x\rangle\langle x|=I$ with $\nu_x>0$. Occupation states with unit weights give one example. Choose a nonnegative function $f$ of the energy. For a Gibbs state take $f(E)=e^{-\beta E}$. For an energy window take a narrow peak around the desired energy. Set
 
 $$
-v_x=\sqrt{f(H)}\,|x\rangle,\qquad
-w_x=\|v_x\|^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
+v_x=\sqrt{f(H)}\thinspace|x\rangle,\qquad
+w_x=\Vert v_x\Vert^2,\qquad a_x=\frac{\langle v_x|A|v_x\rangle}{w_x}.
 $$
 
 Then $\mathrm{tr}(A f(H))/\mathrm{tr}(f(H))$ is the mean of $a_x$ with weights $\nu_x w_x$. Seeds with zero weight drop out. This identity holds for any Hamiltonian. For interacting fermions, replacing each $v_x$ by a single Slater determinant makes the result approximate.
@@ -141,7 +131,7 @@ For a nonuniform measure pass $\log \nu_x$ as `log_measure` to `sum_trace`. If a
 
 One can enlarge the variational space for each $x$ with `trajectory_basis` and diagonalize with `ProjectedSpectrum.from_branches`. Use `term` to evaluate one seed in its own space. Use `trace` to count each orthogonal state in a **common** space once. Adding traces over overlapping spaces would count some directions more than once.
 
-For a spin-invariant Hubbard Hamiltonian, each spin-$S$ multiplet contributes $2S+1$ states to the canonical trace. One can work in the sector $S_z=0$ for an even particle number or $S_z=1/2$ for an odd one and restore this multiplicity with `SpinMixture.gibbs`. The [optional QuSpin check](https://github.com/LionSR/gaussianx/blob/main/test/ed/test_quspin_thermal.py) sums over all spin populations on two small tori. For a second check, `QuSpinEDBackend.sector_embedding` gives a sparse isometry $P$ in the same occupation basis. When $\rho$ has all the symmetries used by `ed.plan`, count the eigenvalues of $P^\dagger\rho P$ with weight `sector.multiplicity`. Translation phases can make these blocks complex even for real hopping.
+For a spin-invariant Hubbard Hamiltonian, each multiplet of spin $S$ contributes $2S+1$ states to the canonical trace. One can work in the sector $S_z=0$ for an even particle number or $S_z=1/2$ for an odd one and restore this multiplicity with `SpinMixture.gibbs`. The [optional QuSpin check](https://github.com/LionSR/gaussianx/blob/main/test/ed/test_quspin_thermal.py) sums over all spin populations on two small tori. For a second check, `QuSpinEDBackend.sector_embedding` gives a sparse isometry $P$ in the same occupation basis. When $\rho$ has all the symmetries used by `ed.plan`, count the eigenvalues of $P^\dagger\rho P$ with weight `sector.multiplicity`. Translation phases can make these blocks complex even for real hopping.
 
 For a long sum, `thermal.stream_trace` processes batches on the device and `thermal.host_trace` transfers one batch at a time. When each batch sums several contributions, return `thermal.ScaledTrace.from_seeds(evaluate, seeds, multiplicities)`. Supply the multiplicities themselves, including zeros for padding. Its numerator and mass share one scale until the last division. This preserves relative multiplicities when a large common energy shift would round the logarithms of two different masses to the same value.
 
@@ -188,9 +178,7 @@ In hybrid solvers, the phonons remain Gaussian while a matrix product state (MPS
 
 The Lang–Firsov transformation dresses a correlated electron state $|\psi_e\rangle$ and Gaussian phonons $|\phi_{\mathrm{ph}}\rangle$.
 
-$$
-|\Psi\rangle = U_{\mathrm{LF}}(\lambda)\bigl(|\psi_e\rangle \otimes |\phi_{\mathrm{ph}}\rangle\bigr).
-$$
+$$|\Psi\rangle = U_{\mathrm{LF}}(\lambda)\bigl(|\psi_e\rangle \otimes |\phi_{\mathrm{ph}}\rangle\bigr).$$
 
 Averaging over the phonons yields an effective electronic Hamiltonian, and the resulting electronic correlations update the phonon frame.
 
@@ -221,9 +209,7 @@ coordinates agrees with that in the full frame from the same collinear start.
 
 The time-dependent variational principle (TDVP) uses the geometry of the trial states. For a normalized pure state, remove the component parallel to the state from each parameter derivative to obtain $|V_\mu\rangle$. These tangent vectors determine the metric $g$ and symplectic form $\omega$.
 
-$$
-2\langle V_\mu | V_\nu \rangle = g_{\mu\nu} + i\omega_{\mu\nu}.
-$$
+$$2\langle V_\mu | V_\nu \rangle = g_{\mu\nu} + i\omega_{\mu\nu}.$$
 
 Lagrangian and McLachlan projections agree on Kähler manifolds, but they can produce different trajectories on non-Kähler manifolds. See [Writing a new model](new_model.ipynb) for `tangent_geometry()`.
 

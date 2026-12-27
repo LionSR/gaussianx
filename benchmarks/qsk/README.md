@@ -31,7 +31,7 @@ Finished calculations are kept in `runs/`, so a repeated command only computes w
 $N$ spins in a transverse field $g$ are all coupled along $z$ (Eq. 1 of the paper):
 
 $$
-H = -\frac12 \sum_{n \neq m} J_{nm}\, \sigma^z_n \sigma^z_m - g \sum_n \sigma^x_n - \sum_n h_n \sigma^z_n,
+H = -\frac12 \sum_{n \neq m} J_{nm}\thinspace \sigma^z_n \sigma^z_m - g \sum_n \sigma^x_n - \sum_n h_n \sigma^z_n,
 $$
 
 with random numbers $J_{nm} = J_{mn}$ of variance $J^2/N$ and $h_n$ of variance $h^2$. The unit of energy is $J = 1$. $h$ is zero except in Fig. 5.
@@ -40,7 +40,7 @@ with random numbers $J_{nm} = J_{mn}$ of variance $J^2/N$ and $h_n$ of variance 
 - **Generalized coherent states (GCS)** add a phase for every pair of spins and a rotation $w_n$ of every spin:
 
 $$
-|\Psi\rangle = \bigotimes_n w_n\; V(M) \bigotimes_n |\phi_n\rangle, \qquad V(M) = \exp\Big(-\frac{i}{4} \sum_{p<q} M_{pq}\, \sigma^z_p \sigma^z_q\Big).
+|\Psi\rangle = \bigotimes_n w_n~ V(M) \bigotimes_n |\phi_n\rangle, \qquad V(M) = \exp\Big(-\frac{i}{4} \sum_{p < q} M_{pq}\thinspace \sigma^z_p \sigma^z_q\Big).
 $$
 
 - **Ground states**, `optimize_product_spin` and `optimize_chart_b`: the GCS follow the natural gradient, with $O(N^3)$ operations and $O(N^2)$ memory per step. With $w_n = 1$ and $M = 0$ the energy of a product state in the $xz$ plane is stationary in $M$, so the minimization would not leave the product states. The starts therefore have $w_n = \exp(-i\pi\sigma^x_n/8)$ and $M \propto J$. For large $g$ the lowest state has $M = J/g$ in this frame, and the average energy per spin is lower than that of the CS by $\frac{N-1}{N}\frac{J^2}{8g}$, the result of second-order perturbation theory.
@@ -49,7 +49,7 @@ $$
 
 ## Quantities
 
-- **Error of the energy:** $\varepsilon = \overline{E - E_\mathrm{min}} \,/\, \overline{E_\mathrm{max} - E_\mathrm{min}}$ with the exact lowest and highest energies. The bar is the average over the realizations.
+- **Error of the energy:** $\varepsilon = \overline{E - E_\mathrm{min}} \thinspace/\thinspace \overline{E_\mathrm{max} - E_\mathrm{min}}$ with the exact lowest and highest energies. The bar is the average over the realizations.
 - **Spin-glass susceptibility** (Eq. 5): $\chi_\mathrm{sg} = \frac1N \sum_{n,m} \overline{\langle\sigma^z_n\sigma^z_m\rangle^2}$, including $n = m$. It is $N$ at $g = h = 0$ and approaches $1$ for large $g$.
 - **Magnetization** (Fig. 6): $M_x = \sum_n \overline{\langle\sigma^x_n\rangle}$.
 - **Entropy of $L$ spins** (Figs. 3 and 4): the Rényi-2 entropy $S_2(L)$ in bits. Its fit with Eq. 6, written with the slope $C$ at small $L$, is

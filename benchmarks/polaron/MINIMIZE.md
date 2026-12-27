@@ -4,7 +4,7 @@ Compiled Optax L-BFGS (`minimizers.lbfgs`, Hager–Zhang zoom line search inside
 
 **Main results:**
 - **Convergence across 100 scan starts (52 sectors):** Optax reaches gradient $10^{-8}$ on all 100 starts (vs. 49 for Optimistix and 19 for SciPy), cutting pre-polish E28 residual from $7.1\times 10^{-6}$ to $4.3\times 10^{-8}$.
-- **Probe accuracy & runtime:** On six vacuum probes, Optax matches SciPy idle runtime (`14`–`374 ms` vs. `16`–`330 ms`) while delivering $4\times$–$440\times$ smaller gradients; after Newton polish, all E28 residuals fall below $5\times 10^{-13}$ and re-run sectors match [bands.csv](bands.csv) to all 12 stored digits ($\le 4.5\times 10^{-12}$ in $E$).
+- **Probe accuracy & runtime:** On six vacuum probes, Optax matches SciPy idle runtime (`14`–`374 ms` vs. `16`–`330 ms`) while delivering $4\times$ to $440\times$ smaller gradients; after Newton polish, all E28 residuals fall below $5\times 10^{-13}$ and re-run sectors match [bands.csv](bands.csv) to all 12 stored digits ($\le 4.5\times 10^{-12}$ in $E$).
 
 **Quick start:** `.venv/bin/python -B -m benchmarks.polaron.minimize` (see [Reproduce the six vacuum probes](#reproduce-the-six-vacuum-probes)).
 
@@ -12,7 +12,7 @@ Compiled Optax L-BFGS (`minimizers.lbfgs`, Hager–Zhang zoom line search inside
 
 ## Why this method
 
-Near the minimum, a gradient $g$ changes the energy by roughly $g^2/\lambda$ with lowest Hessian eigenvalue $\lambda\approx0.2$–$0.25$. At $|g|\sim10^{-7}$, this shift is $10^{-13}$–$10^{-14}$—right at float64 rounding for energies of order 3–9—so energy-based line searches hit their rounding plateau early. The previous SciPy L-BFGS-B solver stopped on `ftol` in 81 of 100 scan starts with gradients up to $4\times10^{-6}$.
+Near the minimum, a gradient $g$ changes the energy by roughly $g^2/\lambda$ with lowest Hessian eigenvalue $\lambda\approx0.2$ to $0.25$. At $|g|\sim10^{-7}$, this shift is $10^{-13}$ to $10^{-14}$, right at float64 rounding for energies of order 3 to 9, so energy-based line searches hit their rounding plateau early. The previous SciPy L-BFGS-B solver stopped on `ftol` in 81 of 100 scan starts with gradients up to $4\times10^{-6}$.
 
 Optax's zoom line search switches to the Hager–Zhang slope test once trial energies agree to relative $10^{-6}$. Because slopes remain resolved to float64 rounding where energy differences saturate, Optax keeps contracting the gradient below the energy plateau (reaching $10^{-8}$ on five of the six probes below and $1.6\times10^{-8}$ on the sixth).
 
@@ -61,7 +61,7 @@ export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 JAX_PLATFORMS=cpu MPLBACKEND=A
 
 Listed gradients and residuals describe the L-BFGS end point prior to polishing; after Newton polish, every E28 residual is below $5\times10^{-13}$. The rightmost two columns report the removed SciPy path (`ftol=1e-14`, `gtol=1e-8`, 1000 iterations) run back to back from the parent commit, whose end points required Newton shifts of $9\times10^{-8}$ to $1.3\times10^{-6}$.
 
-**Timing note:** Because the host was shared under heavy load, each table entry is the minimum of four runs and only ratios are reliable (one line search takes 0.8–1.3 ms; Newton polish takes 1.9–2.4 s in either solver, dominated by the dense Hessian). On an idle machine, the earlier comparison measured 14–374 ms for Optax versus 16–330 ms for SciPy across the same six probes—comparable speed for gradients $4\times$–$440\times$ smaller, with SciPy's host callbacks losing more under contention.
+**Timing note:** Because the host was shared under heavy load, each table entry is the minimum of four runs and only ratios are reliable (one line search takes 0.8–1.3 ms; Newton polish takes 1.9–2.4 s in either solver, dominated by the dense Hessian). On an idle machine, the earlier comparison measured 14–374 ms for Optax versus 16–330 ms for SciPy across the same six probes—comparable speed for gradients $4\times$ to $440\times$ smaller, with SciPy's host callbacks losing more under contention.
 
 **Local vs. global minima (last row):** From vacuum at SSH $g=1, k=3\pi/4$, the minimizer reaches $E=-1.7957627461$; continued from the preceding sector, it reaches $-2.7278454320$ (matching SciPy). Both are certified chart minima with positive-definite Hessians, so global branch selection requires multi-start continuation.
 

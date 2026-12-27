@@ -5,7 +5,7 @@
 [Replay](matched.py) · [Implicit JVP](../../src/gaussianx/observable/response.py) · [Bloch equations](../../src/gaussianx/models/holstein/two_sublattice.py)
 
 - **Target:** Implicit differentiation of the local chemical-potential slope $d\mu/d\nu$ along stationary two-sublattice Holstein branches at the first [temperature anchor](../temperature/cuts.py) ($50\times 50$ periodic lattice, $t = 1$, $g = 5$, $\omega_b = 10$, $T = 0.2$, filling $\nu = 0.60$ per spin).
-- **Main result:** Matrix-free GMRES implicit differentiation yields $d\mu/d\nu = -6.93222601695$ (mixed branch) and $1.59305492879$ (uniform SC branch) with relative linear residuals below $10^{-11}$, matching Richardson-extrapolated finite differences to $10^{-9}$ while running $7.8\times$–$11.2\times$ faster than a single finite-difference pair.
+- **Main result:** Matrix-free GMRES implicit differentiation yields $d\mu/d\nu = -6.93222601695$ (mixed branch) and $1.59305492879$ (uniform SC branch) with relative linear residuals below $10^{-11}$, matching Richardson-extrapolated finite differences to $10^{-9}$ while running $7.8\times$ to $11.2\times$ faster than a single finite-difference pair.
 - **Run** from the `gaussianx` root:
 
 ~~~sh

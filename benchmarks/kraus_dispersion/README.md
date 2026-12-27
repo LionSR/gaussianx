@@ -96,7 +96,7 @@ given absolute frequency, the projector is $V(V^\dagger V)^+V^\dagger$.
 Each member of a multiplet has the same reported strength. This avoids
 assigning a physical significance to a specific basis in the multiplet.
 The last test is individual. For a normalized variation $X$, the column
-`tangent_defect` gives $\|\Gamma X+X\Gamma\|_F$. The flat sector
+`tangent_defect` gives $\Vert\Gamma X+X\Gamma\Vert_F$. The flat sector
 has value two on both spin-split cuts. These directions leave the
 pure-state manifold at first order.
 

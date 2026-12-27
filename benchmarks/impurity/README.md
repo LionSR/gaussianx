@@ -1,7 +1,7 @@
 # Ohmic impurity in the parity frame: Figs. 8–11
 
 - **Target:** Figs. 8–11 of [Sec. IV of Shi, Demler & Cirac](https://arxiv.org/abs/1707.05902v1) (Eqs. (77)–(117)) for the Ohmic spin–boson model ($\omega_c = 1$, $k = n/N_b$, $g_k = \sqrt{2\alpha k/N_b}$) and mapped anisotropic Kondo model ($\alpha = (1 - J_\parallel/4\pi)^2$), using one Gaussian reference $(\Delta_R, \Gamma_b)$ in the even parity sector ($\sigma_x = -1$).
-- **Key result:** Fixed-point and imaginary-time flows agree to $10^{-12}$ in $m_x$; bitmap checks identify a finite stopping time ($\tau \approx 450$–$500$) in Fig. 8(c), a caption typo and $100\times$ rescaling in Fig. 11(a)–(c), and linear-$N_b$ scaling of the Fig. 11(f) crossover time.
+- **Key result:** Fixed-point and imaginary-time flows agree to $10^{-12}$ in $m_x$; bitmap checks identify a finite stopping time ($\tau \approx 450$ to $500$) in Fig. 8(c), a caption typo and $100\times$ rescaling in Fig. 11(a)–(c), and linear scaling of the Fig. 11(f) crossover time with $N_b$.
 - **Quick equilibrium reproduction** (35 s on CPU with x64):
 
 ```sh
@@ -14,10 +14,10 @@ All published reference numbers below are digitized from the arXiv source bitmap
 
 ## Key findings against the published figures
 
-1. **Fig. 8(d) $\mathcal N_\perp$ is an ansatz-projection error, separate from solver convergence.** Eq. (115) evaluates $\mathcal N_\perp = (\Delta^2/4)\,P(n\ge 3)$ for a Poisson variable of mean $s = 4y = \Delta_R^T\Gamma_b^{-1}\Delta_R$, measuring the squared norm of $H|\Psi\rangle$ outside the Gaussian tangent space (verified independently in Fock space). It is bounded by $\Delta^2/4$ and stays insensitive to numerical convergence of the stationary state.
-2. **Fig. 8(c) matches vacuum imaginary-time evolution stopped near $\tau \approx 450$–$500$.** Converged flow and fixed-point results agree to $10^{-12}$ in $m_x$, whereas drawn $m_x$ curves at $\Delta = 0.01, 0.1$ lie up to 19% higher (rms 0.028 decades across the three cuts, three pixels); sampling at $\tau = 500$ matches all three cuts to 0.008 decades (under one pixel), implying an unstated stopping time. At $\alpha = 1, \Delta = 0.35$, both the fixed point and $\tau = 500$ give $\mathcal N_\perp = 0.01526$, exceeding $1.5\times 10^{-2}$ by 1.8% (below the $0.002$ color-band width).
+1. **Fig. 8(d) $\mathcal N_\perp$ is an ansatz-projection error, separate from solver convergence.** Eq. (115) evaluates $\mathcal N_\perp = (\Delta^2/4)\thinspace P(n\ge 3)$ for a Poisson variable of mean $s = 4y = \Delta_R^T\Gamma_b^{-1}\Delta_R$, measuring the squared norm of $H|\Psi\rangle$ outside the Gaussian tangent space (verified independently in Fock space). It is bounded by $\Delta^2/4$ and stays insensitive to numerical convergence of the stationary state.
+2. **Fig. 8(c) matches vacuum imaginary-time evolution stopped near $\tau \approx 450$ to $500$.** Converged flow and fixed-point results agree to $10^{-12}$ in $m_x$, whereas drawn $m_x$ curves at $\Delta = 0.01, 0.1$ lie up to 19% higher (rms 0.028 decades across the three cuts, three pixels); sampling at $\tau = 500$ matches all three cuts to 0.008 decades (under one pixel), implying an unstated stopping time. At $\alpha = 1, \Delta = 0.35$, both the fixed point and $\tau = 500$ give $\mathcal N_\perp = 0.01526$, exceeding $1.5\times 10^{-2}$ by 1.8% (below the $0.002$ color-band width).
 3. **Fig. 11(c) plots $\alpha = 1$ (text) at $\Delta = 0.01$, while the caption lists $\alpha = 1.2$.** Across panels (a)–(c), the plotted $\mathcal N_\perp$ equals $100\times$ Eq. (115), matching Eq. (115) divided by $\Delta$.
-4. **Fig. 11(d)–(f) match at $N_b = 200$, with finite-$N_b$ and $J_\perp = 0$ effects.** Panels (d) and (e) agree with the exactly solvable $J_\perp = 0$ response within 1.9%. In panel (f), the sign-change time grows roughly linearly with bath size, from $t = 13.5$ at $N_b = 50$ to $t = 1090$ at $N_b = 1600$.
+4. **Fig. 11(d)–(f) match at $N_b = 200$, with effects of finite $N_b$ and of $J_\perp = 0$.** Panels (d) and (e) agree with the exactly solvable $J_\perp = 0$ response within 1.9%. In panel (f), the sign-change time grows roughly linearly with bath size, from $t = 13.5$ at $N_b = 50$ to $t = 1090$ at $N_b = 1600$.
 
 ## Reproduction
 
@@ -114,7 +114,7 @@ Integrating the three Fig. 8(c) cuts and the $\alpha = 1$ line from both seeds t
 
 The caption lists $\alpha = 0.1, 0.5, 1.2$, whereas the text lists $\alpha = 0.1, 0.5, 1$, both with $\Delta = 0.01$ and the vacuum initial state. Although Eq. (115) is bounded by $\Delta^2/4 = 2.5\times 10^{-5}$ at $\Delta = 0.01$, the drawn $\mathcal N_\perp$ saturates near $2.5\times 10^{-3}$ (the bound for $\Delta = 0.1$). Running all eight $(\alpha, \Delta)$ combinations ([traces.csv](quench/traces.csv)) gives the mean and maximum $\log_{10}(\text{published}/\text{computed})$ in decades across stroke vertices ($t \ge 3$, omitting near-vertical strokes at $t < 3$):
 
-| Panel | Candidate | $m_x$: mean (max) | $\mathcal N_\perp$ as Eq. (115): mean | Eq. (115)$/\Delta$: mean (max) |
+| Panel | Candidate | $m_x$: mean (max) | $\mathcal N_\perp$ as Eq. (115): mean | Eq. (115) $/\Delta$: mean (max) |
 |---|---|---:|---:|---:|
 | (a) | $\alpha=0.1$, $\Delta=0.01$ | $+0.022$ (0.045) | $+2.020$ | $+0.020$ (0.050) |
 | | $\alpha=0.1$, $\Delta=0.1$ | $-0.110$ (0.190) | $+0.713$ | $-0.287$ (0.713) |
@@ -133,7 +133,7 @@ The source leaves open whether the $100\times$ factor comes from dividing by $\D
 
 ## Fig. 10 and Fig. 11(d)–(f): Kondo clouds
 
-Both caption and text specify $(J_\perp, J_\parallel) = (0.1, 0.2)$, $(0.1, -0.2)$, and $(1, -0.2)$. Using the sharp-cutoff calibration of Eqs. (83)–(84) and (113), the model sets $l_c = -N_b\log(1 - e^{-H_{N_b}})$, $\Delta = J_\perp/(2\pi l_c)$, and couplings $(1 - J_\parallel/4\pi)\,g_k^{\alpha=1}$. The initial state $U_1^\dagger|-\rangle|\mathrm{FS}\rangle$ has displacement $x_n = \sqrt{2/n}$ and vacuum covariance; $\rho^+_{\mathrm{spin}} = -\rho^-_{\mathrm{spin}}$ of Eq. (117) is the spin density conditioned on the impurity spin (with zero net polarization).
+Both caption and text specify $(J_\perp, J_\parallel) = (0.1, 0.2)$, $(0.1, -0.2)$, and $(1, -0.2)$. Using the sharp-cutoff calibration of Eqs. (83)–(84) and (113), the model sets $l_c = -N_b\log(1 - e^{-H_{N_b}})$, $\Delta = J_\perp/(2\pi l_c)$, and couplings $(1 - J_\parallel/4\pi)\thinspace g_k^{\alpha=1}$. The initial state $U_1^\dagger|-\rangle|\mathrm{FS}\rangle$ has displacement $x_n = \sqrt{2/n}$ and vacuum covariance; $\rho_{\mathrm{spin}}^+ = -\rho_{\mathrm{spin}}^-$ of Eq. (117) is the spin density conditioned on the impurity spin (with zero net polarization).
 
 | Panel | Published minus computed: mean | rms | rms about the mean | One pixel | Correlation |
 |---|---:|---:|---:|---:|---:|
@@ -150,7 +150,7 @@ Both caption and text specify $(J_\perp, J_\parallel) = (0.1, 0.2)$, $(0.1, -0.2
 
 $$\rho^+_{\mathrm{spin}}(r,t) = -\frac{c}{\pi N_b}\sum_{n=1}^{N_b}\bigl[\cos kr - \cos k(r - t)\bigr],$$
 
-producing a static cloud $-(c/\pi)\sin(r)/r$ and an opposite-sign wavepacket moving at unit velocity (verified by a unit test). Setting $J_\perp = 0$ changes panels (d) and (e) by at most $1.2\times 10^{-4}$ out of $6.2\times 10^{-3}$. Thus the cloud sign for $t \le 30$ is set by the sign of $J_\parallel$ alone, and the same term produces the period-$2\pi/\omega_c$ ripples in Fig. 10(b)–(c).
+producing a static cloud $-(c/\pi)\sin(r)/r$ and an opposite-sign wavepacket moving at unit velocity (verified by a unit test). Setting $J_\perp = 0$ changes panels (d) and (e) by at most $1.2\times 10^{-4}$ out of $6.2\times 10^{-3}$. Thus the cloud sign for $t \le 30$ is set by the sign of $J_\parallel$ alone, and the same term produces the ripples of period $2\pi/\omega_c$ in Fig. 10(b)–(c).
 
 - **Bath-size scaling of the Fig. 11(f) crossover:** At $N_b = 200$, $\rho^+_{\mathrm{spin}}(0)$ stays positive until $t = 96$ and then settles near $-0.024$, matching the published sign change between $t = 70$ and $150$ at resolution 10. Running [crossover.csv](quench/crossover.csv) over $0.15\cdot 2\pi N_b$ (sampled every 1.5) gives:
 
@@ -190,7 +190,7 @@ Each doubling of $N_b$ multiplies the crossover time by 2.2–2.8 (2.15 on the l
 
 The spin–boson traces and maps (d)–(e) converge as $1/N_b$. In the last row, the $N_b = 800$ run has yet to flip sign by $t = 300$ (staying $\le 6.0\times 10^{-3}$), so every smaller bath differs from it by the full cloud amplitude. In the Kondo runs, $m_x$ is the spin–boson frame overlap, which vanishes as $1/N_b$ and carries no direct Kondo interpretation.
 
-**Recurrence.** With $k = n/N_b$, all free phases revive at $T = 2\pi N_b$ ($1257$ at $N_b = 200$), and the image of an outgoing packet reaches radius $r$ at $T - r$. The published windows ($r \le 100$, $t \le 300$) stay free of finite-bath images for $N_b \ge 64$. Runs of duration $1.5\,T$ sampled every 0.5 (1.5 for the last case; [recurrence.csv](quench/recurrence.csv)) give:
+**Recurrence.** With $k = n/N_b$, all free phases revive at $T = 2\pi N_b$ ($1257$ at $N_b = 200$), and the image of an outgoing packet reaches radius $r$ at $T - r$. The published windows ($r \le 100$, $t \le 300$) stay free of finite-bath images for $N_b \ge 64$. Runs of duration $1.5\thinspace T$ sampled every 0.5 (1.5 for the last case; [recurrence.csv](quench/recurrence.csv)) give:
 
 | Case | $N_b$ | $2\pi N_b$ | Revival at | Value there | Before |
 |---|---:|---:|---:|---:|---:|
@@ -205,7 +205,7 @@ Weakly tunneling cases return to the initial state within the sampling interval 
 
 - **Per-step and panel times:** 0.3 ms ($N_b = 50$), 3.1 ms ($N_b = 200$), 15 ms ($N_b = 400$), and 53 ms ($N_b = 800$), with 1–2 s compilation overhead. A 240-step panel of (a)–(e) takes 0.8 s at $N_b = 200$ and 13 s at $N_b = 800$; the 2400-step panel (f) takes 7.6 s and 126 s.
 - **Full sweeps:** The 33 step-study runs took 54 s, the 55 bath-size runs took 6 minutes ([sizes.csv](quench/sizes.csv)), and the $N_b = 1600$ crossover run (12060 steps) took 42 minutes (0.21 s/step).
-- **Imaginary-time flow vs. fixed point:** One dense RK4 step of Eq. (30) takes 0.06 s on one core at $N_b = 200$, requiring $\tau = 1350$–$3650$ for a flow field below $10^{-10}$; the 20 histories to $\tau = 8000$ took 4.6 core-hours and the 156 histories to $\tau = 1500$ took 16.1 core-hours. The direct fixed-point solver computes the 550-point equilibrium grid in 35 s.
+- **Imaginary-time flow vs. fixed point:** One dense RK4 step of Eq. (30) takes 0.06 s on one core at $N_b = 200$, requiring $\tau = 1350$ to $3650$ for a flow field below $10^{-10}$; the 20 histories to $\tau = 8000$ took 4.6 core-hours and the 156 histories to $\tau = 1500$ took 16.1 core-hours. The direct fixed-point solver computes the 550-point equilibrium grid in 35 s.
 
 ## Out of scope
 

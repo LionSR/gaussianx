@@ -28,7 +28,7 @@ Model energies are per site, exclude the oscillator zero point, and include the 
 At $g=5$, $T=0.2$, holding the separately converged half-filled folded checkerboard fixed at $f_{\mathrm{CDW}}(1/2)=-5.51878511466$, we solve
 
 $$
-f_{\mathrm{SC}}(\nu_*) - f_{\mathrm{CDW}}(1/2) = (2\nu_*-1)\mu_{\mathrm{SC}}(\nu_*).
+f_{\mathrm{SC}}(\nu_\ast) - f_{\mathrm{CDW}}(1/2) = (2\nu_\ast-1)\mu_{\mathrm{SC}}(\nu_\ast).
 $$
 
 The tangent equation closes to $4\times10^{-15}$, giving SC endpoint **0.6863342** ($\mu=-4.7010238$) and particle–hole reflected endpoint `0.3136658`. At $\nu=0.60$, the tangent free energy is `-6.45898988` (below the uniform `-6.44634834`) with SC fraction `0.53667`.

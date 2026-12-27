@@ -2,7 +2,7 @@
 
 Direct CPU x64 accuracy and latency comparison between installed `fermix` (generic XLA CPU path) and `PFAPACK` (Python and native `ctypes` Parlett–Reid bindings, used here solely as an external reference oracle) via [compare.py](compare.py).
 
-**Main results (batch of 8, float64 and complex128, $n \in \{8, 32, 64, 128\}$):**
+**Main results (batch of 8, float64 and complex128, $n \in \lbrace8, 32, 64, 128\rbrace$):**
 - **Dense accuracy:** Raw Pfaffians, signs, complex phases, and first derivatives agree to $\le 1.62\times 10^{-13}$ (all below the $10^{-10}$ check threshold).
 - **Exact nodal zero bug:** On a rank-6 $8\times 8$ skew matrix with $p(x)=+x$, `jax.grad(fermix.pf)` on CPU returns `0` at $x=0$ where the exact derivative is `1`.
 - **CPU latency:** Native `PFAPACK` (`lib`) is faster than CPU-XLA `fermix` for $n \ge 32$ (e.g., `1.274` vs. `33.297 ms` at float64 $n=128$).
@@ -11,7 +11,7 @@ Direct CPU x64 accuracy and latency comparison between installed `fermix` (gener
 
 ## Using the library
 
-Install the PFAPACK reference with `uv pip install -e . pfapack==1.1.1` (`fermix` is a core dependency). [Full even Thouless overlaps](../../src/gaussianx/gaussian/fermion_overlap.py) combine one `slogpf` for the complex cross amplitude with two JAX QR factorizations for the positive norms: for $[F;I]=QR$, $\log\|F\|_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$, avoiding the branch ambiguity of taking a square root of the overlap determinant.
+Install the PFAPACK reference with `uv pip install -e . pfapack==1.1.1` (`fermix` is a core dependency). [Full even Thouless overlaps](../../src/gaussianx/gaussian/fermion_overlap.py) combine one `slogpf` for the complex cross amplitude with two JAX QR factorizations for the positive norms: for $[F;I]=QR$, $\log\Vert F\Vert_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$, avoiding the branch ambiguity of taking a square root of the overlap determinant.
 
 In a separate interleaved CPU x64 comparison of four complex pairs of order 64, median runtime was 14.1 ms versus 38.2 ms for three Pfaffians, with compiler temporary estimates of 3.15 versus 4.20 MB; signed phase and log-magnitude differences across orders 16, 32, and 64 stayed below $8\times10^{-15}$. For single-orbital updates in a fixed pairing table, see the microbenchmark [UPDATES.md](UPDATES.md) and the full end-to-end VMC chain, control-changing, backflow, and rank-crossover benchmark [CHAIN.md](CHAIN.md) (normalized full overlaps recompute cross and norm factors because global state changes are generally full rank).
 
@@ -61,7 +61,7 @@ For each even $n$, four seeded Gaussian skew matrices $A^T=-A$ with off-diagonal
 For nonsingular $A=U-U^T$, setting $U=A/2$ and varying $U_{ij}$ independently yields
 
 $$
-dp=\tfrac12 p\,\mathrm{tr}(A^{-1}dA),\qquad
+dp=\tfrac12 p\thinspace\mathrm{tr}(A^{-1}dA),\qquad
 \frac{\partial p}{\partial U_{ij}}=p(A^{-1})_{ji},
 $$
 

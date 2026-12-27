@@ -109,8 +109,8 @@ squares in the reproduction of Fig. 2(d) use this second denominator
 with the computed energy. This is a consistency check made after
 comparing the panels. The actual choice of reference is unknown.
 The quarter-filled ring has different spin populations in the two
-figures. At $U=-10$ the Fig. 2(a) energies give $0.904\%$, while the
-Fig. 2(c) curve gives $1.088\%$. No alternative MPS denominator is
+figures. At $U=-10$ the Fig. 2(a) energies give $0.904$%, while the
+Fig. 2(c) curve gives $1.088$%. No alternative MPS denominator is
 available there.
 
 ### The balanced problem
@@ -324,7 +324,7 @@ $$
  \qquad \epsilon_k=-2\cos k .
 $$
 
-Since $\mathrm{Tr}\,F=0$, the first term in $e$ is at least
+Since $\mathrm{Tr}\thinspace F=0$, the first term in $e$ is at least
 $-\mathrm{Tr}\lvert F\rvert/(2L)$. In fact,
 
 $$
@@ -397,8 +397,8 @@ energy per site under this condition is
 $$
  e_{\rm unif}(n,g)=
  \min_{j=0,\ldots,n}
- \left\{\frac{B(n+j)+B(n-j)}{V}
-    -g\frac{n(V-n)+j^2}{V^2}\right\}.
+ \left\lbrace\frac{B(n+j)+B(n-j)}{V}
+    -g\frac{n(V-n)+j^2}{V^2}\right\rbrace.
 $$
 
 Indeed, the two repulsive populations have sum $2n$. Resolve the spin
@@ -421,7 +421,7 @@ only have the stated mean. Omitting the rotation for $j>0$ fails the
 population test.
 
 The [calculation](uniform_spin.py) evaluates the kinetic sums using
-$2\epsilon_k\in\mathbb Z+\sqrt5\,\mathbb Z$ and integer bounds on
+$2\epsilon_k\in\mathbb Z+\sqrt5\thinspace\mathbb Z$ and integer bounds on
 $\sqrt5$. For all [52 points](2308_06700_uniform_spin.csv) it then
 constructs the states in real space. The shift of energy and the
 imaginary-time derivative agree with the formulas to $10^{-13}$.
@@ -474,7 +474,7 @@ Consequently the **total** attractive energy $E$ satisfies, for each
 such $I$,
 
 $$
- E=K_I-\frac{g}{V}\{13(100-13)+k^2\}+\frac{g}{V}(j-k)^2.
+ E=K_I-\frac{g}{V}\lbrace13(100-13)+k^2\rbrace+\frac{g}{V}(j-k)^2.
 $$
 
 This identity also applies to a partially occupied degenerate level
@@ -624,7 +624,7 @@ $\pm\omega_+,\pm\omega_-$, each twice. Indeed the kinetic term is
 $-a\tau_z-b\nu_z$ and the two staggered signs act by $\tau_x,\nu_x$
 on the two folding indices. Squaring $K$ leaves a scalar and three
 pairwise anticommuting Pauli products. Their coefficients are $2ab$,
-$-\sqrt2\,ha$ and $-\sqrt2\,hb$. The operator $\tau_x\nu_x\sigma_y$
+$-\sqrt2\thinspace ha$ and $-\sqrt2\thinspace hb$. The operator $\tau_x\nu_x\sigma_y$
 anticommutes with $K$.
 
 Occupy both states at $-\omega_+$ for each folded momentum. The band
@@ -1085,7 +1085,7 @@ eigenvalue still relies on the eigensolver.
 
 The [diagonalizations](2308_06700_exact_curve.csv) use the symmetric
 sector at both fillings for $g=-U/t=1,\ldots,12$. The largest residual
-$\|Hv-Ev\|$ is below $6.6\times10^{-12}t$. Write $e<0$ for the
+$\Vert Hv-Ev\Vert$ is below $6.6\times10^{-12}t$. Write $e<0$ for the
 resulting energy per site at fixed **integer** populations and
 $[G_-,G_+]$ for the Gaussian minimum at the same **mean** populations,
 in units of $t$. At all 24 points $e<G_-$. Compare

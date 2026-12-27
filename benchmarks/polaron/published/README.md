@@ -81,7 +81,7 @@ Selected values:
 
 Printed entries linearly interpolate the neighboring midpoint readings (allowance $0.043$ in $E$, $0.004$ in $Z$); $E_B$ below the crossing is the second-lowest end point among the seven starts (its residue was omitted from storage). The printed band kinks at $k \approx 1.45$, where the residue begins dropping.
 
-For $1.45<k<1.95$, the printed curve follows the higher-energy stationary branch B—lying $0.06$–$0.09$ (1.5–2 allowances) above branch A—and beyond the crossing agrees with branch B as the ground state (8 residue points, pulls $0.7$–$1.3$). Separately, for $k<1.4$, printed residues exceed ours by $0.011$–$0.015$ (3 allowances) while energies match; this small-$k$ offset remains unexplained.
+For $1.45<k<1.95$, the printed curve follows the higher-energy stationary branch B—lying $0.06$ to $0.09$ (1.5–2 allowances) above branch A—and beyond the crossing agrees with branch B as the ground state (8 residue points, pulls $0.7$ to $1.3$). Separately, for $k<1.4$, printed residues exceed ours by $0.011$ to $0.015$ (3 allowances) while energies match; this offset at small $k$ remains unexplained.
 
 **Holstein residue inside the crossover, Fig. 1(d).** At $g=1.375$, two stationary states sit $0.0057$ apart in energy across 25, 50, and 100 sites: the lower has $Z_0=0.0508$ ($E=-3.78814$) and the upper has $Z_0=0.0006$ ($E=-3.78241$).
 

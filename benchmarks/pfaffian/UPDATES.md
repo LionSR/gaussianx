@@ -31,7 +31,7 @@ For even $n$, place $n$ spinless particles in $2n$ modes, one per adjacent pair,
 Both minors are gathered independently from the same seeded Gaussian table. Let $d^T$ be new row $i$ minus old row $i$, let $e=e_i$, and let every transpose below be the **ordinary** transpose (for complex data as well); the integer `i` indexes the updated column in the minor (one-hot vector $e_i$).
 
 - [`det_lru(inv, d, i)`](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/det_lru.py#L159-L186) applies the rank-1 update $A'=A+vu^T=A+ed^T$.
-- [`pf_lru(inv, (d, i))`](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/pf_lru.py#L63-L111) applies the rank-2 update $A'=A-UJU^T=A+ed^T-de^T$ with $U=[d,e]$ and $J=\left(\begin{smallmatrix}0&1\\-1&0\end{smallmatrix}\right)$. The **minus** sign is mathematically required despite the plus printed in the upstream inverse docstring at line 109; the [implementation](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/pf_lru.py#L199-L233) evaluates $\mathrm{Pf}(J+U^T A^{-1}U)/\mathrm{Pf}(J)$.
+- [`pf_lru(inv, (d, i))`](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/pf_lru.py#L63-L111) applies the rank-2 update $A'=A-UJU^T=A+ed^T-de^T$ with $U=[d,e]$ and $J=\pmatrix{0&1 \cr -1&0}$. The **minus** sign is mathematically required despite the plus printed in the upstream inverse docstring at line 109; the [implementation](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/pf_lru.py#L199-L233) evaluates $\mathrm{Pf}(J+U^T A^{-1}U)/\mathrm{Pf}(J)$.
 
 Both routines return $f(A')/f(A)$, or both the ratio and $A'^{-1}$ when `return_update=True`, mapped over batches with `jax.vmap` inside `jax.jit` (keeping `return_update` static). `updates.py` verifies ratios (including sign/phase), setup values, and old/new inverse residuals against jitted batched Fermix calls.
 
@@ -69,7 +69,7 @@ The table lists selected orders (`updates.py` also verifies $n=16$). Because the
 
 ## Where the savings apply
 
-Full dense factorization costs $O(n^3)$, while caching an inverse takes $O(n^2)$ storage per walker and dense rank-$k$ updates scale as $O(n^2 k+n k^2+k^3)$.
+Full dense factorization costs $O(n^3)$, while caching an inverse takes $O(n^2)$ storage per walker and dense updates of rank $k$ scale as $O(n^2 k+n k^2+k^3)$.
 
 For single-particle hops, both ratios simplify to $1+d^T A^{-1}e$: the [determinant path](https://github.com/ChenAo-Phys/lrux/blob/e187f059256552b3a763afef1c300529864e28a3/lrux/det_lru.py#L78-L129) gathers one column and dots in $O(n)$, whereas the pinned Pfaffian code forms $d^T A^{-1}$ before indexing ($O(n^2)$ absent compiler fusion). Writing either updated inverse costs $O(n^2)$, and long chains require residual monitoring and periodic refactorization.
 

@@ -267,7 +267,7 @@ this point. This cutoff is an inference from the drawing.
 Let $g_L$ denote the calculated Gaussian energy per site at side length
 $L$ and $r_L$ the published absolute relative error. If the three sizes
 use a common reference energy $q$, then $g_L/q=1+\sigma_L r_L$ with
-$\sigma_L\in\{-1,1\}$. In particular,
+$\sigma_L\in\lbrace-1,1\rbrace$. In particular,
 
 $$
  \frac{g_i}{g_j}=\frac{1+\sigma_i r_i}{1+\sigma_j r_j}.
@@ -315,7 +315,7 @@ $$
 Apply Wick's rule to the two spin densities at the origin and at
 $r$. For $\mathbf n$ along the Néel vector the $0,r$ block of the
 one-body projector is
-$[(\delta_{0r}-a_r)I+b f_r\,\mathbf n\cdot\boldsymbol\sigma]/2$.
+$[(\delta_{0r}-a_r)I+b f_r\thinspace\mathbf n\cdot\boldsymbol\sigma]/2$.
 The two Pauli matrices in the exchange term give the factor $2s-1$.
 Including the contraction at coincident sites gives
 
@@ -423,11 +423,11 @@ its one-particle matrix. Write $\gamma$ for the one-particle density
 matrix, $1+\delta_i$ for its trace at site $i$ and $\mathbf m_i$ for
 its three Pauli expectations there. Let $M_i=3\mathbf m_i\cdot
 \boldsymbol\sigma$, $M=\bigoplus_i M_i$, $K=T-M$ and
-$d=|\mathrm{Tr}\,\gamma-V|$. Wick's formula gives
+$d=|\mathrm{Tr}\thinspace\gamma-V|$. Wick's formula gives
 
 $$
  \langle H_x\rangle \ge
- \mathrm{Tr}\,K\gamma+\frac16\sum_i |3\mathbf m_i|^2
+ \mathrm{Tr}\thinspace K\gamma+\frac16\sum_i |3\mathbf m_i|^2
        +\frac32\sum_i\delta_i^2-|x|d .
  \tag{1}
 $$
@@ -456,7 +456,7 @@ first summand. Summing over the eigenvectors and allowing for the
 $d$ omitted pairs gives
 
 $$
- \mathrm{Tr}\,K\gamma\ge
+ \mathrm{Tr}\thinspace K\gamma\ge
  -\tfrac14\mathrm{Tr}(W+KW^{-1}K)+cd .
 $$
 
@@ -485,8 +485,8 @@ projector $(I-K/W)/2$ has the required diagonal by the gap equation.
 With outward rounding,
 
 $$
- 2.48220136876181<b<2.48220136876182,\qquad
- -209.269530022<E_*<-209.2695300 .
+ 2.48220136876181 < b < 2.48220136876182,\qquad
+ -209.269530022 < E_* < -209.2695300 .
 $$
 
 For $|x|\le b/2$, equality requires $\delta_i=0$ at every site.
@@ -513,13 +513,13 @@ $$
 $$
 
 To see this, for an arbitrary unit vector $v$ put $u=Mv$. Then
-$\|u\|^2=r^2$ and, in the momentum basis,
+$\Vert u\Vert^2=r^2$ and, in the momentum basis,
 
 $$
  \langle v,(W-r+KW^{-1}K)v\rangle
- =\sum_k \left(\frac{\|\epsilon_k v_k\|^2}{w_k(r)+r}
-       +\frac{\|\epsilon_k v_k-u_k\|^2}{w_k(r)}\right)
- \ge \sum_k\frac{\|u_k\|^2}{2w_k(r)+r}\ge\frac{r^2}{D(r)} .
+ =\sum_k \left(\frac{\Vert\epsilon_k v_k\Vert^2}{w_k(r)+r}
+       +\frac{\Vert\epsilon_k v_k-u_k\Vert^2}{w_k(r)}\right)
+ \ge \sum_k\frac{\Vert u_k\Vert^2}{2w_k(r)+r}\ge\frac{r^2}{D(r)} .
 $$
 
 For $r=0$ take the limit or use the free spectrum directly. Taking
@@ -564,7 +564,7 @@ In fact, for every even quasifree state,
 
 $$
  \langle H_x\rangle-E_* \ge
- (1.500037-|x|)\,d + 0.45\sum_i\delta_i^2 .
+ (1.500037-|x|)\thinspace d + 0.45\sum_i\delta_i^2 .
  \tag{3a}
 $$
 
@@ -582,7 +582,7 @@ term in the sharper linear form $-x(N-V)$ until after averaging.
 Both $|N-V|$ and the sum of squared density deviations are convex.
 
 In this proof write $\tau=\mathrm{Tr}/2$ for half the trace on the combined
-site and spin space and $[A]_i=\mathrm{Tr}(A_{ii})/2$ for the local
+site and spin space and $[A]_ i=\mathrm{Tr}(A_{ii})/2$ for the local
 spin average. Conjugation by spin time reversal times the sublattice
 sign is denoted by $\mathcal J$. Decompose the involution $X=2\gamma-I$
 as
@@ -605,7 +605,7 @@ $$
 
 Indeed $\tau(KR)=0$ since $\mathcal J K=-K$ and the trace of
 the product of two Hermitian matrices is real. The cross term is
-thus $\tau(KY)=\mathrm{Tr}\,K\gamma$. Finally $\tau(MW^{-1}M)=\tau(M^2)/3$ cancels the spin term after
+thus $\tau(KY)=\mathrm{Tr}\thinspace K\gamma$. Finally $\tau(MW^{-1}M)=\tau(M^2)/3$ cancels the spin term after
 completing the square.
 
 Choose $s=\pm1$ so $s\tau(R)=d$, and let $P$ project onto the eigenvalue
@@ -621,7 +621,7 @@ $$
 Cauchy–Schwarz on the complement of $P$ gives
 $(s\delta_i-p_i)^2\le(1-p_i)t_i$.
 Apply the estimate preceding (3) with $r=b$ to unit vectors in the
-range of $P$. The lower bound retains $\|Mv\|^2$
+range of $P$. The lower bound retains $\Vert Mv\Vert^2$
 in place of $b^2$ since $M$ is now arbitrary. With $D=D(b)$ and
 $B_i=b^2-|3\mathbf m_i|^2$, the right hand side of (3b) is at least
 
@@ -650,12 +650,12 @@ $$
 $$
 
 The nonnegative matrix taking $p$ to $q$ has constant row and column
-sums $c$. Hence $\|q\|_2\le c\|p\|_2$ and $\|q\|_\infty\le c$.
+sums $c$. Hence $\Vert q\Vert_2\le c\Vert p\Vert_2$ and $\Vert q\Vert_\infty\le c$.
 Trace (3d) against $F_0$, dropping the two nonpositive terms, to get
 
 $$
  \sum_i (p_i+q_i) B_i
- \le 9\sum_i p_i(p_i+t_i) + 2\sqrt{27}\,\|p\|_2\ell .
+ \le 9\sum_i p_i(p_i+t_i) + 2\sqrt{27}\thinspace\Vert p\Vert_2\ell .
 $$
 
 For the cross term use Cauchy–Schwarz with $W^{-1/2}Z$ and
@@ -668,31 +668,31 @@ This gives
 
 $$
  -\sum_i q_i B_i \le
- 49 c\|p\|_2^2 + cw\ell^2+2cw^{3/2}\|p\|_2\ell .
+ 49 c\Vert p\Vert_2^2 + cw\ell^2+2cw^{3/2}\Vert p\Vert_2\ell .
 $$
 
 For the first term use
-$[KPK]_i^{1/2}\le3\sqrt{p_i}+\sum_{j\sim i}\sqrt{p_j}$
+$[KPK]_ i^{1/2}\le3\sqrt{p_i}+\sum_{j\sim i}\sqrt{p_j}$
 by the triangle inequality for the two columns at $i$ of $PK$.
 Here $|\mathbf m_i|\le1$ because the two eigenvalues of
 $\gamma_{ii}$ lie in $[0,1]$. Taking the spatial $\ell^4$ norm and using the four translations gives
-$\|([KPK]_i)_i\|_2\le49\|p\|_2$. The remaining terms use
-$\|W\|\le w$, $\|Y\|\le1$ and Cauchy–Schwarz as above.
+$\Vert([KPK]_i)_i\Vert_2\le49\Vert p\Vert_2$. The remaining terms use
+$\Vert W\Vert\le w$, $\Vert Y\Vert\le1$ and Cauchy–Schwarz as above.
 
 Adding the two estimates and dividing by $2D$ bounds the subtraction
 in (3c) by
 
 $$
- 0.452\|p\|_2^2+0.38\sum_i p_it_i+
- 0.47\|p\|_2\ell+0.007\ell^2 .
+ 0.452\Vert p\Vert_2^2+0.38\sum_i p_it_i+
+ 0.47\Vert p\Vert_2\ell+0.007\ell^2 .
 $$
 
 Since $b/2-0.38p_i\ge1.24(1-p_i)$, the terms with $t_i$ pay for
-$1.24\|s\delta-p\|_2^2$. The loss after minimizing over
-$\ell$ is at most $(0.452+0.47^2/(4\cdot0.49))\|p\|_2^2$.
+$1.24\Vert s\delta-p\Vert_2^2$. The loss after minimizing over
+$\ell$ is at most $(0.452+0.47^2/(4\cdot0.49))\Vert p\Vert_2^2$.
 This coefficient is less than $1.24\cdot1.05/(1.24+1.05)$, so
-$1.24\|s\delta-p\|_2^2+1.05\|\delta\|_2^2$ covers it by completing
-the square. The remaining $0.45\|\delta\|_2^2$ gives (3a).
+$1.24\Vert s\delta-p\Vert_2^2+1.05\Vert\delta\Vert_2^2$ covers it by completing
+the square. The remaining $0.45\Vert\delta\Vert_2^2$ gives (3a).
 
 The [calculation](density_bounds.py) checks these constants with
 outward rounding. At the nominal $x=-1.5,1.5$, respectively, a **single**
@@ -786,7 +786,7 @@ eigenvalues of $K$, with the last occupancy fractional if necessary.
 In either case bound (1) at $|x|=2$ by
 
 $$
- B_d+\frac{100}6\|p\|^2+\frac{3d^2}{200}-2d
+ B_d+\frac{100}6\Vert p\Vert^2+\frac{3d^2}{200}-2d
  +\frac32\sum_i(\delta_i-\bar\delta)^2,
  \tag{4}
 $$
@@ -833,7 +833,7 @@ With the shifts in $H_x$ its energy is at most
 
 $$
  -79.32675735982762-3(80)+150+2(80-100)
- <-209.32675<E_*-0.05722 .
+ < -209.32675 < E_*-0.05722 .
 $$
 
 The particle–hole transform gives the same conclusion at $x=2$.
@@ -843,9 +843,9 @@ the diagonal wall as the unrestricted minimizer.
 
 The comparison persists over an interval of potentials. Inequality
 (5) holds also for $|x|>2$ by merely changing the linear term in $d$.
-Thus the minimum within the rotation class equals $E_*$ for
+Thus the minimum within the rotation class equals $E_\ast$ for
 $|x|\le 2.05$. The wall gains $20$ units of energy for a unit increase
-of $|x|$. It beats $E_*$ as soon as $|x|\ge1.997139$. Throughout
+of $|x|$. It beats $E_\ast$ as soon as $|x|\ge1.997139$. Throughout
 $1.997139\le |x|\le2.05$ every unrestricted minimizer therefore
 breaks the combined translation and spin symmetry.
 
@@ -853,8 +853,8 @@ There is also a quantitative statement. Replace $\mathbf m_i$ in
 the field and quadratic term of (1) by an arbitrary trial pattern
 $\mathbf v_i$. Completing the square subtracts precisely
 $\tfrac32\sum_i|\mathbf m_i-\mathbf v_i|^2$ from the right hand side.
-Thus a lower bound $E_*+B$ in a class of trial patterns and a state
-of energy at most $E_*-A$ give
+Thus a lower bound $E_\ast+B$ in a class of trial patterns and a state
+of energy at most $E_\ast-A$ give
 
 $$
  \inf_{\mathbf v}
@@ -1517,7 +1517,7 @@ roots are real.
 
 The phase variation in the notebook supplies a spin direction $b$
 in which every site orbital in a first triangle has the same occupation
-$p\in\{0,1\}$. If that triangle is smaller than $A_r$, the induction
+$p\in\lbrace0,1\rbrace$. If that triangle is smaller than $A_r$, the induction
 there extends it to $A_r$ using just the preceding invertibility tests.
 This holds starting at **each** corner. The direction may initially
 depend on the corner. Also $N>0$, since opposite spins on two distinct
@@ -1559,7 +1559,7 @@ $$
  \le\sum_x\frac{k_x}{4d_x}<30.190.
 $$
 
-This bounds the lowering from $\mathrm{Tr}\,h$ for a fully polarized
+This bounds the lowering from $\mathrm{Tr}\thinspace h$ for a fully polarized
 state. For a better trial take the two sublattices, one for each
 spin, and act on their site orbitals by $I-\eta T$, $\eta=1/10$.
 Use the orthogonal projectors onto the resulting spans. The two
@@ -1572,7 +1572,7 @@ $\eta^2\mathrm{Tr}[T^2(I+\eta^2 T^2)^{-1}]$. Thus the lowering is
 at least
 
 $$
- (2\eta-u\eta^2)(\mathrm{Tr}\,T^2-\eta^2\mathrm{Tr}\,T^4)
+ (2\eta-u\eta^2)(\mathrm{Tr}\thinspace T^2-\eta^2\mathrm{Tr}\thinspace T^4)
  =0.1(360-29.44)=33.056.
 $$
 
@@ -1586,7 +1586,7 @@ corresponding row of $h$ on spin $z$. Since $K\gamma\le0$, the block
 $Y_{EE}$ is symmetric and for each $i\in S$,
 
 $$
- \begin{pmatrix}Y_{EE}&Y_{Ei}\\Y_{Ei}^{T}&Y_{ii}\end{pmatrix}\le0.
+ \begin{pmatrix}Y_{EE}&Y_{Ei}\cr Y_{Ei}^{T}&Y_{ii}\end{pmatrix}\le0.
 $$
 
 Indeed the diagonal entry of $K\gamma$ on spin $z$ at $i$ is
@@ -1595,7 +1595,7 @@ preserves the inequality. Every edge used in these rows lies in the
 restriction. Consequently $\mathrm{Tr}(J^T Y)\le0$ for any real matrix
 
 $$
- J=\begin{pmatrix}A&2C\\0&D\end{pmatrix},
+ J=\begin{pmatrix}A&2C\cr 0&D\end{pmatrix},
  \qquad (J+J^T)/2\ge0,
 $$
 
@@ -1621,24 +1621,24 @@ $K_+$ on $f+g$ and use the chord bound only on $g$. Subtracting the
 nonpositive $\mathrm{Tr}(J^TY)$ yields
 
 $$
- 0\le a+\mathrm{Tr}(MX)\le a+\mathrm{Tr}\,M_+ ,
+ 0\le a+\mathrm{Tr}(MX)\le a+\mathrm{Tr}\thinspace M_+ ,
 $$
 
 where
 
 $$
  a=f^T h(f+2g)+\tfrac{86}{147}g^T(h+10.1 I)g,\qquad
- M=4\,\mathrm{diag}(f_x(f_x+2g_x))-\tfrac12(J^T h+hJ).
+ M=4\thinspace\mathrm{diag}(f_x(f_x+2g_x))-\tfrac12(J^T h+hJ).
 $$
 
 A small semidefinite optimization supplied $f,g,J$, recorded as
 integers in thousandths in [the calculation](open_square.py).
 Only the displayed inequalities are needed to verify them. For the
-same coefficients at the two endpoints, $a+\mathrm{Tr}\,M_+$ is
+same coefficients at the two endpoints, $a+\mathrm{Tr}\thinspace M_+$ is
 less than $-0.0193$ and $-0.0181$, respectively. To check the trace
 bound, round the numerical positive part of the scaled integer matrix
 and add $15I$. Exact arithmetic checks that the result dominates
-both zero and the scaled matrix. Finally $a+\mathrm{Tr}\,M_+$ is
+both zero and the scaled matrix. Finally $a+\mathrm{Tr}\thinspace M_+$ is
 convex in $\mu$ as a maximum of affine functions over $0\le X\le I$.
 This gives the contradiction throughout the interval.
 
@@ -1665,7 +1665,7 @@ multiplicity. Write $Q$ for the orthogonal projection onto its kernel,
 $P_-$ for the projection onto its negative spectrum, and $r=18/V$.
 By translation invariance $Q_{xx}=r$. Write $\gamma$ for the normal
 density matrix and $F$ for the anomalous matrix. At half filling
-Eq. (28) gives $P=\|F\|_F^2/V$, where the norm includes both spins.
+Eq. (28) gives $P=\Vert F\Vert_F^2/V$, where the norm includes both spins.
 Let $\overline C$ be the spatial mean of
 $\langle(n_{x\uparrow}-n_{x\downarrow})^2\rangle$.
 
@@ -1679,17 +1679,17 @@ $$
 Indeed, write $\gamma=I_2\otimes(P_-+Q/2)+X$. The negative levels are
 filled and the positive levels empty. Hence $X$ and $F$ are supported
 on the zero modes. Since the Nambu covariance lies between zero and one,
-$\|F\|_F^2\le\mathrm{tr}(\gamma-\gamma^2)=rV/2-\|X\|_F^2$.
+$\Vert F\Vert_F^2\le\mathrm{tr}(\gamma-\gamma^2)=rV/2-\Vert X\Vert_F^2$.
 The on-site block of $I_2\otimes(P_-+Q/2)$ is $I_2/2$. Wick's formula
 therefore gives
 
 $$
  C_x(0)-\tfrac12=-2\det X_{xx}-2|F_{x\downarrow,x\uparrow}|^2
- \le \|X_{xx}\|_F^2 .
+ \le \Vert X_{xx}\Vert_F^2 .
 $$
 
 Cauchy–Schwarz applied to $X=(I_2\otimes Q)X$ gives
-$\sum_x\|X_{xx}\|_F^2\le r\|X\|_F^2$. This proves both inequalities.
+$\sum_x\Vert X_{xx}\Vert_F^2\le r\Vert X\Vert_F^2$. This proves both inequalities.
 
 One can attain the upper bound. Let $D$ multiply the two sublattices by
 opposite signs. Let $R$ be reflection in the line between the two middle
@@ -1698,7 +1698,7 @@ For $a^2+b^2=1/4$ take
 
 $$
  X_{\downarrow\downarrow}=-X_{\uparrow\uparrow}
- =a(\cos\phi\,D+\sin\phi\,R)Q,\qquad
+ =a(\cos\phi\thinspace D+\sin\phi\thinspace R)Q,\qquad
  F_{\downarrow\uparrow}=bDRQ .
 $$
 
@@ -1767,8 +1767,8 @@ allows $n$ to vary. In this search each trial is a product of pairs
 in mutually orthogonal four-dimensional spaces. One factor is
 
 $$
- \cos\beta\,v^\dagger_\downarrow v^\dagger_\uparrow
- -\sin\beta\,w^\dagger_\downarrow w^\dagger_\uparrow .
+ \cos\beta\thinspace v^\dagger_\downarrow v^\dagger_\uparrow
+ -\sin\beta\thinspace w^\dagger_\downarrow w^\dagger_\uparrow .
 $$
 
 Here $v$ and $w$ are real orthonormal orbitals for each spin. Setting
@@ -1782,8 +1782,8 @@ after lifting the orbitals to the Majorana basis. All
 [243 descents](1305_4577_populations.csv) give maximum gradient component
 below $10^{-8}$. The 81 retained frames give one trial for each $(U,n)$.
 They are grouped by interaction in the files for
-[$U=3$](1305_4577_populations_U3.nc), [$U=5$](1305_4577_populations_U5.nc)
-and [$U=6$](1305_4577_populations_U6.nc). Also include the two
+[U = 3](1305_4577_populations_U3.nc), [U = 5](1305_4577_populations_U5.nc)
+and [U = 6](1305_4577_populations_U6.nc). Also include the two
 [primary solutions](1305_4577_collinear.csv) already in real spin frames.
 The primary state at $U=5$ mixes spins. The separate search gives the
 same energy there to the precision of Table I.
@@ -2000,7 +2000,7 @@ density one, Wick's rule gives $d=q(1-q)$. If initially $q=1/2$ then
 
 $$
  q(t)=\frac{1}{2+\kappa t},\qquad
- C(t)=C_\infty+2q(t)\,[C(0)-C_\infty].
+ C(t)=C_\infty+2q(t)\thinspace[C(0)-C_\infty].
 $$
 
 Here $C$ is the one-body density matrix and $C_\infty$ is the projector
@@ -2107,11 +2107,11 @@ square about its centre. With the Frobenius norm put
 
 $$
 P_{A_1}Z=\frac18\sum_{g\in D_4} R_g Z R_g^T,\qquad
-\eta=\frac{\|Z-P_{A_1}Z\|}{\|Z\|}.
+\eta=\frac{\Vert Z-P_{A_1}Z\Vert}{\Vert Z\Vert}.
 $$
 
 In [the seven states](1005_5284_fig20_symmetry.csv),
-$\eta<3.1\times10^{-15}$ and $\|Z-Z^T\|/(2\|Z\|)<2.2\times10^{-15}$.
+$\eta<3.1\times10^{-15}$ and $\Vert Z-Z^T\Vert/(2\Vert Z\Vert)<2.2\times10^{-15}$.
 The symmetry already follows for the computed branch from the initial
 singlet fields and the equivariance of the self-consistency map. The
 calculation checks these symmetries after conversion to the pair matrix.
@@ -2127,7 +2127,7 @@ give $\eta=1$, and their odd fractions are zero and one.
 
 In the uniform system $Z(k,k')$ vanishes unless $k'=-k$. In a trap
 there is no such selection rule. At fixed potential the fractions
-$\sum_k |Z(k,-k)|^2/\|Z\|^2$ for the four panels in order are
+$\sum_k |Z(k,-k)|^2/\Vert Z\Vert^2$ for the four panels in order are
 $1.000,0.607,0.344,0.138$. The [shape comparison](1005_5284_fig20_comparison.csv)
 uses a separate interval for the unknown height of each contour. For
 each vertex it finds the range of the bilinear interpolant over its
@@ -2163,7 +2163,7 @@ $$
 This is also the unique minimizer of
 $\mathrm{Tr}[(Z-D)^\dagger H(Z-D)]$ over matrices supported on $q=-k$.
 Indeed, for each column the normal equation is
-$[H(Z-D)]_{k,-k}=0$, which gives the formula above. The
+$[H(Z-D)]_ {k,-k}=0$, which gives the formula above. The
 [residuals](1005_5284_fig20_projection.csv) in $HZ+F$ and in the
 normal equations are below $2\times10^{-15}$. The projection changes
 the observable. In particular $D_{k,-k}$ need not equal $Z_{k,-k}$.

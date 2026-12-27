@@ -16,13 +16,13 @@ Finished calculations are kept in `runs/`, so a repeated command only computes w
 .venv/bin/python benchmarks/lcgs_fermion/run_fermion_lcgs.py --stage collect
 ```
 
-The models are the $t$–$V$ ring with $L = 8$ and $10$ sites and the Hubbard model on $2 \times 4$ and $4 \times 4$ sites, both with periodic boundaries at half filling and with $t = 1$:
+The models are the t–V ring with $L = 8$ and $10$ sites and the Hubbard model on $2 \times 4$ and $4 \times 4$ sites, both with periodic boundaries at half filling and with $t = 1$:
 
 $$
 H_{tV} = -t \sum_i \left(c_i^\dagger c_{i+1} + c_{i+1}^\dagger c_i\right) + V \sum_i n_i n_{i+1},
 \qquad
-H_U = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right)
-+ U \sum_i n_{i\downarrow} n_{i\uparrow}.
+H_U = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right) +
+U \sum_i n_{i\downarrow} n_{i\uparrow}.
 $$
 
 The interactions $V/t = 1.5$ and $2.5$ lie on the two sides of the transition of the infinite chain at $V/t = 2$, between a Luttinger liquid and a charge density wave. On $2 \times 4$ sites the two neighbors along the short axis are the same site, and their bond counts once.
@@ -102,7 +102,7 @@ The paper approximates ground states of the Hubbard model by $\hat P \sum_i f_i 
 
 The files in `data_1408/` and the figures come from earlier versions of the code and are kept because the benchmark page describes them. The following is wrong or outdated:
 
-- **Fig. 2, exact energies.** The stored picture was drawn with the exact energies $-1.1684$ and $-0.2877$ per site for $U = 2$ and $16$. Exact diagonalization gives $-1.126098$ and $-0.288241$. The errors with one and six determinants are therefore $0.087\%$ and $0.019\%$ for $U = 2$ instead of $3.70\%$ and $3.64\%$, and $4.48\%$ and $0.57\%$ for $U = 16$ instead of $4.30\%$ and $0.39\%$. [table1_4x4.csv](data_1408/table1_4x4.csv) has the right values.
+- **Fig. 2, exact energies.** The stored picture was drawn with the exact energies $-1.1684$ and $-0.2877$ per site for $U = 2$ and $16$. Exact diagonalization gives $-1.126098$ and $-0.288241$. The errors with one and six determinants are therefore $0.087$% and $0.019$% for $U = 2$ instead of $3.70$% and $3.64$%, and $4.48$% and $0.57$% for $U = 16$ instead of $4.30$% and $0.39$%. [table1_4x4.csv](data_1408/table1_4x4.csv) has the right values.
 - **Figs. 6–9, point group.** The stored correlations are averaged over translations only, and therefore differ between equivalent momenta. The right values are the averages over the equivalent momenta. They differ from the stored ones by up to $0.05$ in $n(\mathbf q)$, $0.07$ in $S(\mathbf q)$, $0.009$ in $D(\mathbf q)$ and $0.02$ in the pair correlations.
 - **Fig. 9, vertex corrections.** The stored `M2s_vc_q_U12` and `M2d_vc_q_U12` lack one of the two contractions that have to be subtracted. With both, the values at $\mathbf q = 0$ are $3.10$ and $2.85$ instead of $5.67$ and $5.72$, and none is negative.
 - **Figs. 3–5, 8 and 9, large lattices.** The stored states are far from converged. On $8 \times 8$ sites they contain 80% of the correlation energy, hardly more than the 77% that the paper quotes for one determinant without a projection. The present code reaches 94%. The minimization has improved since, and the growth has been repaired: a further determinant often gained nothing, because random determinants hardly overlap with the earlier ones, so the energy is flat there and the minimization stopped at once. Now a determinant starts from a rotated copy of the previous one, and the square root of the energy gain is minimized (`minimizers.lcgs.negative_root_gain`). The total energies are:

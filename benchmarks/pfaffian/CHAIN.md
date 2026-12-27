@@ -1,13 +1,13 @@
-# End-to-End VMC Chains & Rank-$k$ Crossover: `lrux` vs Full `fermix`
+# End-to-End VMC Chains & Rank-k Crossover: `lrux` vs Full `fermix`
 
 End-to-end Metropolis--Hastings VMC chain benchmark (`chain_benchmark.py`) coordinating [issue #30](https://github.com/LionSR/gaussianx/issues/30) and [issue #86](https://github.com/LionSR/gaussianx/issues/86). All Sherman--Morrison--Woodbury algebra is delegated to the optional `lrux` package (`gaussianx[vmc]`, deferred import via `gaussianx.gaussian.low_rank`); all initial and refresh factorizations use `fermix`.
 
 **Main results (CPU x64, Apple M5, `lrux==0.2.2`, `fermix==0.2.0`, `jax==0.12.1`, 16 walkers $\times$ 512 steps = 8,192 proposals per chain, refresh every 128 steps):**
 
-- **Fixed-table Slater chains (`det_lru`):** `2.19x`--`7.18x` end-to-end wall-time and effective-samples/s (ESS/s) speedup across $n \in \{8, 16, 32, 64\}$ (`float64` & `complex128`), with signed complex accepted-ratio errors $\le 5.71\times 10^{-14}$, amplitude drift $\le 9.35\times 10^{-15}$, and pre-refresh inverse residual $\|A A^{-1} - I\|_\infty \le 7.27\times 10^{-14}$.
+- **Fixed-table Slater chains (`det_lru`):** `2.19x`--`7.18x` end-to-end wall-time and effective-samples/s (ESS/s) speedup across $n \in \lbrace8, 16, 32, 64\rbrace$ (`float64` & `complex128`), with signed complex accepted-ratio errors $\le 5.71\times 10^{-14}$, amplitude drift $\le 9.35\times 10^{-15}$, and pre-refresh inverse residual $\Vert A A^{-1} - I\Vert_\infty \le 7.27\times 10^{-14}$.
 - **Fixed-table Pfaffian chains (`pf_lru`):** `1.64x`--`30.02x` end-to-end speedup (`30.02x` `float64` and `17.49x` `complex128` at $n = 64$), with signed complex accepted-ratio errors $\le 1.86\times 10^{-13}$ and pre-refresh residual $\le 2.20\times 10^{-13}$.
 - **Control-preserving vs. control-changing Hubbard chain (`SpinControlledRotation`):** Alternating up-spin (rank-1 `lrux`) and down-spin (rank-1 `lrux` on $W_\downarrow$ + full $R_\uparrow(d')W_\uparrow$ refresh + phase) delivers `1.86x` (`2x4`) and `1.85x` (`4x4`) speedup (near the `2.0x` Amdahl ceiling for 50/50 moves) with ratio error $\le 1.68\times 10^{-13}$, while the `stale_control=True` negative control biases local energies by $|{\Delta E_{\mathrm{loc}}}| = 2.66\text{--}5.74$.
-- **Global-backflow negative control:** Configuration-dependent global backflow invalidates cached rank-1 `lrux` (relative ratio error `1.67`--`10.85`), and exact rank-$n$ `lrux` is `1.34x` slower than direct `fermix.det` at $n = 32$.
+- **Global-backflow negative control:** Configuration-dependent global backflow invalidates cached rank-1 `lrux` (relative ratio error `1.67`--`10.85`), and exact `lrux` of rank $n$ is `1.34x` slower than direct `fermix.det` at $n = 32$.
 - **Crossover rank fraction $(k / K)^*$:** For full ratio + inverse update on CPU, `det_lru` beats full `fermix.det` up to $k / K \approx 0.19\text{--}0.25$ (ratio-only up to $\sim 0.50$); `pf_lru` beats full `fermix.pf` up to $k / K \approx 0.25\text{--}0.38$.
 - **Hardware scope:** Results below are measured on CPU (`JAX_PLATFORMS=cpu`, Fermix on its generic XLA fallback). Run the identical script with `JAX_PLATFORMS=cuda` on a CUDA node to complete Criterion 3 of `#30`.
 
@@ -45,13 +45,13 @@ Walkers evolve inside a single JIT-compiled `jax.lax.scan` under `jax.transfer_g
 
 **Notes:**
 - Each chain evaluates 8,192 proposals (`accepted + rejected = 8192`) and 64 total walker refreshes (4 per walker).
-- Starting from un-equilibrated random real-space configurations on a Fermi sea produces exponentially suppressed determinants ($\kappa(A_0) \sim 10^{10}$); walkers are initialized from alternating half-filled configurations and burned in for 64 steps before timing, keeping $\|A A^{-1} - I\|_\infty \sim 10^{-14}$--$10^{-13}$ over 128-step intervals.
+- Starting from un-equilibrated random real-space configurations on a Fermi sea produces exponentially suppressed determinants ($\kappa(A_0) \sim 10^{10}$); walkers are initialized from alternating half-filled configurations and burned in for 64 steps before timing, keeping $\Vert A A^{-1} - I\Vert_\infty \sim 10^{-14}$ to $10^{-13}$ over 128-step intervals.
 
 ## Part 2: Control-preserving vs. control-changing Hubbard chain
 
 Benchmarked on `NonGaussian(SpinSlater, SpinControlledRotation)` (`complex128` $B_0, B_k$, control phase $\chi_1$) alternating control-preserving up-spin hops and control-changing down-spin hops over 16 walkers $\times$ 512 steps. Full CSV: [control_changing_results.csv](control_changing_results.csv).
 
-| lattice | $L$ | $(n_\downarrow, n_\uparrow)$ | full wall (ms) | hybrid `lrux` wall (ms) | speedup | up ratio err | down ratio err | `stale_control` $\max|\Delta E_{\mathrm{loc}}|$ |
+| lattice | $L$ | $(n_\downarrow, n_\uparrow)$ | full wall (ms) | hybrid `lrux` wall (ms) | speedup | up ratio err | down ratio err | `stale_control` $\max\vert\Delta E_{\mathrm{loc}}\vert$ |
 |:---|---:|:---|---:|---:|---:|---:|---:|---:|
 | 2x4 | 8 | (4, 4) | 140.88 | 75.88 | 1.86x | 1.64e-14 | 2.73e-14 | 2.6633 |
 | 4x4 | 16 | (8, 8) | 465.29 | 251.72 | 1.85x | 3.45e-14 | 1.68e-13 | 5.7397 |
@@ -60,9 +60,9 @@ Because every down-spin move changes the control bitstring $d \to d'$, $R_\uparr
 
 ## Part 3: Global-backflow negative control
 
-Adds dense configuration-dependent shifts $W_{\mathrm{bf}}(I) = W + 0.2\,\tanh(M \cdot \mathrm{bits}(I))$ (`complex128`, batch 16). Full CSV: [backflow_negative_control.csv](backflow_negative_control.csv).
+Adds dense configuration-dependent shifts $W_{\mathrm{bf}}(I) = W + 0.2\thinspace\tanh(M \cdot \mathrm{bits}(I))$ (`complex128`, batch 16). Full CSV: [backflow_negative_control.csv](backflow_negative_control.csv).
 
-| $n$ | naive rank-1 `lrux` rel. err | exact rank-$n$ `lrux` rel. err | direct `fermix.det` (ms) | full-rank `lrux` (ms) | ratio (`lrux` / direct) |
+| $n$ | naive rank-1 `lrux` rel. err | exact `lrux` of rank $n$, rel. err | direct `fermix.det` (ms) | full-rank `lrux` (ms) | ratio (`lrux` / direct) |
 |---:|---:|---:|---:|---:|---:|
 | 16 | 10.85 (invalid) | 4.05e-14 | 0.1691 | 0.1517 | 0.90x |
 | 32 | 1.67 (invalid) | 1.71e-14 | 0.3254 | 0.4362 | 1.34x (slower) |

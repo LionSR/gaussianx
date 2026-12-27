@@ -33,7 +33,7 @@ The lattice stages run best on a GPU, where `--workers 1` (the default) makes ea
 
 `gaussianx.models.vmg_trajectories` (pure JAX):
 
-- `MultiGaussianWavefunction`: superposition of $N_c$ Gaussian wave packets with full or rank-$K$ width matrices.
+- `MultiGaussianWavefunction`: superposition of $N_c$ Gaussian wave packets with width matrices of full rank or of rank $K$.
 - `DrivenBoseHubbardSpec`: dimer, periodic chain and periodic square lattice with one-body loss.
 - `evolve_trajectory`, `evolve_parameter_batch`: Stratonovich Euler–Heun integration of the projected stochastic Schrödinger equation under heterodyne detection, vmapped over noise keys, drive and interaction.
 - `twa_dimer_steady`, `mean_field_dimer_curve`: truncated-Wigner and mean-field references for the dimer. The truncated-Wigner reference accepts a traced drive, so a drive sweep is one vmapped call.

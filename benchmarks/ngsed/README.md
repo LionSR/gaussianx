@@ -3,7 +3,7 @@
 Ground states (NGSED) and light pulses (TD-NGSED) of the two-dimensional Hubbard–Holstein model, compared with
 
 - **Y. Wang, I. Esterlis, T. Shi, J. I. Cirac & E. Demler**, *Zero-temperature phases of the two-dimensional Hubbard–Holstein model: A non-Gaussian exact diagonalization study*, [arXiv:1910.01792](https://arxiv.org/abs/1910.01792) (*Phys. Rev. Research* **2**, 043258, 2020);
-- **Y. Wang, T. Shi & C.-C. Chen**, *Fluctuating nature of light-enhanced $d$-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, [arXiv:2101.03495](https://arxiv.org/abs/2101.03495) (*Phys. Rev. X* **11**, 041028, 2021).
+- **Y. Wang, T. Shi & C.-C. Chen**, *Fluctuating nature of light-enhanced d-wave superconductivity: A time-dependent variational non-Gaussian exact diagonalization study*, [arXiv:2101.03495](https://arxiv.org/abs/2101.03495) (*Phys. Rev. X* **11**, 041028, 2021).
 
 The results, the comparison with each published figure and the limits are in the [benchmark record](../../docs/benchmarks/electron_phonon/wang_2020_ngsed.yml), which is the single source for them.
 
