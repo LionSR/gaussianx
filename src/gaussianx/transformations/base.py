@@ -5,14 +5,15 @@ from typing import ClassVar
 
 import jax.numpy as jnp
 
+from .._state import ManifoldPoint
 
-class Transformation:
+
+class Transformation(ManifoldPoint):
     """Base contract for frame transformations (unitary or nonunitary filter)."""
 
     __slots__ = ()
     is_unitary: ClassVar[bool] = True
     complex_frame: ClassVar[bool] = False
-    needs_retraction: bool = False
 
 
 class Unitary(Transformation):

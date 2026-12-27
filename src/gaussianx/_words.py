@@ -298,7 +298,7 @@ def evaluate_pulled(operator: OperatorSum | OperatorWord, state):
     """Pull back through unitary transformations and sum raw (possibly complex) contractions."""
     ref, chain = unwrap_transformations(state)
     # Handle nonunitary filters (F† A F / F† F) explicitly at the outermost filter.
-    if chain and not getattr(chain[-1], "is_unitary", True):
+    if chain and not chain[-1].is_unitary:
         outer = chain[-1]
         inner_state = state.reference
         if hasattr(outer, "expect_filtered"):

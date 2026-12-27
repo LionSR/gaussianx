@@ -14,6 +14,7 @@ import numpy as np
 from jax import Array
 
 from .. import dynamics
+from .._state import ManifoldPoint
 from ..geometry.manifolds import EuclideanManifold
 from ..results import SolveResult
 
@@ -60,12 +61,6 @@ def over_starts(
     return jax.tree.map(lambda a: a[:n], out)
 
 
-def _state_gradient(state, grad):
-    if hasattr(state, "riemannian_grad"):
-        return state.riemannian_grad(grad)
-    return EuclideanManifold().riemannian_grad(state, grad)
-
-
 @dataclass(frozen=True, slots=True)
 class ManifoldProblem:
     r"""A real objective in local coordinates on a manifold.
@@ -99,7 +94,10 @@ class ManifoldProblem:
     def from_state(
         cls, H: Any, state0: Any, T: float | Array | None = None
     ) -> ManifoldProblem:
-        r"""Use the state's retraction, metric and imaginary-time flow for $E$ or $E-TS$."""
+        r"""Use the coordinates, metric and imaginary-time flow of a state for $E$ or $E-TS$.
+
+        A start `state0` that is a plain PyTree of arrays moves in flat space.
+        """
         function = callable(H) and not hasattr(H, "energy")
         if function:
             objective = H
@@ -114,32 +112,19 @@ class ManifoldProblem:
             value = objective(x)
             return jnp.real(value if T is None else value - T * x.entropy())
 
+        if not isinstance(state0, ManifoldPoint):
+            return cls.from_manifold(EuclideanManifold(), energy)
+
         def chart(x):
-            if T is not None and hasattr(state0, "thermal_chart"):
-                return x.thermal_chart()
-            if hasattr(state0, "tangent_chart"):
-                return x.tangent_chart()
-            if hasattr(state0, "retract_step"):
-                return lambda v: x.retract_step(v, 1.0)
-            return lambda v: jax.tree.map(jnp.add, x, v)
+            return x.tangent_chart() if T is None else x.thermal_chart()
 
         def norm(x, grad):
-            if T is not None and hasattr(x, "thermal_residual"):
-                # Recover the energy derivative from dF without evaluating H twice.
-                dS = jax.grad(type(x).entropy)(x)
-                dE = jax.tree.map(lambda g, ds: g + T * ds, grad, dS)
-                return dynamics.max_abs(x.thermal_residual(dE, T))
-            return dynamics.max_abs(_state_gradient(x, grad))
+            return dynamics.max_abs(x.riemannian_grad(grad) if T is None else x.thermal_residual(grad, T))
 
         def prepare(x):
-            if T is None and hasattr(x, "thermal_chart"):
-                return eqx.error_if(
-                    x, ~x.is_pure(),
-                    "A Gaussian energy minimum requires a pure start. "
-                    "For a mixed state supply T > 0 to minimize the free energy.",
-                )
-            if T is not None:
-                x = eqx.error_if(x, ~(jnp.asarray(T) > 0), "Use T > 0 or T=None for a pure minimum.")
+            if T is None:
+                return x.energy_start()
+            x = eqx.error_if(x, ~(jnp.asarray(T) > 0), "Use T > 0 or T=None for a pure minimum.")
             return x.interior_start()
 
         def flow(x):
@@ -149,7 +134,7 @@ class ManifoldProblem:
             energy,
             chart,
             norm,
-            prepare if hasattr(state0, "interior_start") else None,
+            prepare,
             None if function or not hasattr(state0, "imaginary_time_rhs") else flow,
         )
 

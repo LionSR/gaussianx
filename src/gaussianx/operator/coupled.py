@@ -450,17 +450,11 @@ class InFrame(NamedTuple):
 
     @property
     def complex_frame(self) -> bool:
-        return bool(
-            getattr(self.transformation, "complex_frame", False)
-            or getattr(self.hamiltonian, "complex_frame", False)
-        )
+        return self.transformation.complex_frame or getattr(self.hamiltonian, "complex_frame", False)
 
     @property
     def pure_only(self) -> bool:
-        return bool(
-            getattr(self.hamiltonian, "pure_only", False)
-            or not getattr(self.transformation, "is_unitary", True)
-        )
+        return getattr(self.hamiltonian, "pure_only", False) or not self.transformation.is_unitary
 
     def energy(self, state):
         return self.hamiltonian.energy(TransformedState(state, self.transformation))

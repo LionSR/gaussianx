@@ -31,10 +31,7 @@ class PureState(EnergyState):
 
 
 class ProjectedFlow(EnergyState):
-    """Flows of a state whose `_project(grad, real_time=...)` maps an energy gradient to its tangent.
-
-    The gradient is taken at `evolution_state(H, real_time=...)` when the state defines that hook.
-    """
+    """Flows of a state whose `_project(grad, real_time=...)` maps an energy gradient to its tangent."""
 
     __slots__ = ()
 
@@ -43,8 +40,7 @@ class ProjectedFlow(EnergyState):
         return self._project(euc_grad, real_time=real_time)
 
     def _flow(self, H, T, *, real_time):
-        prepare = getattr(self, "evolution_state", None)
-        state = self if prepare is None else prepare(H, real_time=real_time)
+        state = self.evolution_state(H, real_time=real_time)
         return state._project(state_gradient(state, H, T), real_time=real_time)
 
     def _energy_and_velocity(self, H):

@@ -104,10 +104,11 @@ def minimize(
         the frame of the state requires it.
     T : float, Array, or None, optional
         Positive temperature for free-energy minimization $F = E - T S$.
-        For `BosonGaussian` and `FermionGaussian`, a boundary start is moved
-        inside before evaluating the entropy. The residual tests the Gibbs
-        covariance of the current energy field and, for bosons, stationarity
-        of the mean. With `T=None` these two state types require pure input.
+        `BosonGaussian` and `FermionGaussian`, alone or as parts of a composite
+        state, first move off the boundary of the mixed states, where the entropy
+        has no finite derivative. Their residual tests the Gibbs covariance of the
+        current energy field and, for bosons, stationarity of the mean. With
+        `T=None` they must be pure.
     normal_only : bool, optional
         For a pure number-conserving `FermionGaussian`, rotate only the
         one-body density. Its rank is fixed and pairing stays zero.

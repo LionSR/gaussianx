@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
@@ -17,6 +18,15 @@ from ._base import ProjectedFlow, PureState, boson_fields, fermion_field
 def _interior_margin(G):
     """Allow for roundoff in the eigenvalues near a pure mode."""
     return 4 * G.shape[-1] * jnp.finfo(G.real.dtype).eps
+
+
+def _require_pure(state):
+    return eqx.error_if(
+        state,
+        ~state.is_pure(),
+        "A Gaussian energy minimum requires a pure start. "
+        "For a mixed state supply T > 0 to minimize the free energy.",
+    )
 
 
 def _contract_boson_word(Delta_R: Array, Gamma_b: Array | None, word) -> Array:
@@ -342,16 +352,22 @@ class BosonGaussian(ProjectedFlow):
 
         return point
 
+    def energy_start(self):
+        """Require a pure state, since `tangent_chart` keeps the symplectic spectrum."""
+        return _require_pure(self)
+
     def interior_start(self):
         r"""Increase the variance by five percent if any mode is on the purity boundary."""
         G = self.Gamma_b
         boundary = jnp.min(bosons.symplectic_eigenvalues(G)) <= 1 + _interior_margin(G)
         return BosonGaussian(self.Delta_R, jnp.where(boundary, 1.05 * G, G))
 
-    def thermal_residual(self, dE, T):
+    def thermal_residual(self, grad, T):
         r"""Test the displacement equation and the Gibbs covariance of the current energy field."""
-        h, H = boson_fields(dE)
-        target = bosons.thermal_covariance(H / T)
+        h, H = boson_fields(grad)
+        # The field of E is that of E - TS plus T times that of S.
+        _, H_entropy = boson_fields(jax.grad(BosonGaussian.entropy)(self))
+        target = bosons.thermal_covariance(H / T + H_entropy)
         # An indefinite instantaneous field admits no Gibbs state. Keep descending.
         error = jnp.where(jnp.isfinite(target), self.Gamma_b - target, jnp.finfo(H.dtype).max)
         return BosonGaussian(h, error)
@@ -622,6 +638,10 @@ class FermionGaussian(ProjectedFlow):
 
         return point
 
+    def energy_start(self):
+        """Require a pure state, since `tangent_chart` keeps the occupations."""
+        return _require_pure(self)
+
     def interior_start(self):
         r"""Mix a state on the boundary with five percent of the infinite-temperature state."""
         G = self.Gamma_f
@@ -629,9 +649,10 @@ class FermionGaussian(ProjectedFlow):
         mixed = 0.95 * G + 0.025 * jnp.eye(G.shape[-1], dtype=G.dtype)
         return FermionGaussian(jnp.where(boundary, mixed, G))
 
-    def thermal_residual(self, dE, T):
+    def thermal_residual(self, grad, T):
         r"""Test the self-consistent Gibbs equation even at near-zero occupation."""
-        return self.Gamma_f - fermions.thermal_covariance(fermion_field(dE) / T)
+        h_entropy = fermion_field(jax.grad(FermionGaussian.entropy)(self))
+        return FermionGaussian(self.Gamma_f - fermions.thermal_covariance(fermion_field(grad) / T + h_entropy))
 
     def thermal_chart(self):
         r"""Use a particle–hole odd Hermitian angle with $p=(1+\sin\theta)/2$.

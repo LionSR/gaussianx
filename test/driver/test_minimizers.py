@@ -139,6 +139,24 @@ def test_thermal_minima_are_the_quadratic_gibbs_states():
         assert_allclose(rf.value.Gamma_f, Gf, atol=1e-8, rtol=0)
 
 
+@pytest.mark.parametrize("options", [{"solver": "lbfgs"}, {"solver": "flow", "dt": 0.05, "max_steps": 5000}])
+def test_a_transformed_product_reaches_the_gibbs_state_from_a_pure_start(options):
+    r"""Without hopping, $\lambda = g / \omega$ removes the coupling, and the state is the exact Gibbs state."""
+    level, omega, g, T = jnp.array([-0.3, 0.2]), jnp.array([1.0, 3.0]), jnp.array([0.6, 0.9]), 0.4
+    H = operator.DensityPhonon(jnp.diag(level), jnp.diag(omega), jnp.diag(omega), jnp.diag(g))
+    electron = vqs.FermionGaussian.from_density(jnp.diag(jnp.array([1.0, 0.0])))
+    pure = vqs.ProductGaussian(vqs.BosonGaussian.vacuum(2), electron)
+    start = vqs.NonGaussian(pure, ng.transformations.LangFirsov(0.1 * jnp.eye(2)))
+    phonons = omega / 2 + T * jnp.log1p(-jnp.exp(-omega / T))
+    electrons = -T * jnp.log1p(jnp.exp((g**2 / omega - level) / T))
+
+    found = minimizers.minimize(H, start, T=T, **options).checked()
+    assert_allclose(found.objective, jnp.sum(phonons + electrons), atol=1e-12)
+    assert_allclose(found.value.transformation.lam, jnp.diag(g / omega), atol=1e-7)
+    with pytest.raises(RuntimeError, match="requires a pure start"):
+        minimizers.minimize(H, found.value, **options)
+
+
 def test_program_holds_few_copies_of_the_objective():
     """Every traced call is compiled separately, so their number sets the cost of compiling a search."""
     calls = []
