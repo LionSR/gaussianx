@@ -21,8 +21,8 @@ The models are the t–V ring with $L = 8$ and $10$ sites and the Hubbard model 
 $$
 H_{tV} = -t \sum_i \left(c_i^\dagger c_{i+1} + c_{i+1}^\dagger c_i\right) + V \sum_i n_i n_{i+1},
 \qquad
-H_U = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right)
-+ U \sum_i n_{i\downarrow} n_{i\uparrow}.
+H_U = -t \sum_{\langle i, j\rangle, \sigma} \left(c_{i\sigma}^\dagger c_{j\sigma} + c_{j\sigma}^\dagger c_{i\sigma}\right) +
+U \sum_i n_{i\downarrow} n_{i\uparrow}.
 $$
 
 The interactions $V/t = 1.5$ and $2.5$ lie on the two sides of the transition of the infinite chain at $V/t = 2$, between a Luttinger liquid and a charge density wave. On $2 \times 4$ sites the two neighbors along the short axis are the same site, and their bond counts once.

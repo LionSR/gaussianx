@@ -7,9 +7,9 @@ A variational calculation and its reference usually answer different questions. 
 A pure number-conserving fermionic Gaussian state of rank $N$ is a Slater determinant. Write $P=XX^\dagger$, with $X^\dagger X=I_N$. For a spin-independent hopping matrix $h$ the Hartree–Fock functional on this manifold is
 
 $$
-E(P)=\mathrm{tr}[(I_2\otimes h)P]
-+ U\sum_i\left(P_{i\downarrow,i\downarrow}P_{i\uparrow,i\uparrow}
-- |P_{i\downarrow,i\uparrow}|^2\right).
+E(P)=\mathrm{tr}[(I_2\otimes h)P] +
+U\sum_i\left(P_{i\downarrow,i\downarrow}P_{i\uparrow,i\uparrow} -
+|P_{i\downarrow,i\uparrow}|^2\right).
 $$
 
 The exchange term matters when the spin axis varies from site to site. The following three variational problems can all be solved with `gaussianx.minimizers.minimize`.

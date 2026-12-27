@@ -44,7 +44,7 @@ Measured on an Apple M5 CPU (Python 3.14.10, JAX 0.12.1, NumPy 2.5.5, Fermix 0.2
 - **S:** full Fermix `pf` or `det` with `return_inv=True` on the old batch.
 - **F:** full Fermix on the proposed batch divided by cached old values.
 - **R**, **U:** `lrux` ratio only, or ratio **including** the inverse update.
-- **min:** smallest positive integer $m$ satisfying $S+mR\lt mF$ (dash when $R\ge F$). This models repeated proposals per walker from one cached inverse; for unconditional inverse updates replace $R$ by $U$. A second call after scoring adds extra cost, and masked batches may still compute rejected moves.
+- **min:** smallest positive integer $m$ satisfying $S+mR<mF$ (dash when $R\ge F$). This models repeated proposals per walker from one cached inverse; for unconditional inverse updates replace $R$ by $U$. A second call after scoring adds extra cost, and masked batches may still compute rejected moves.
 
 | op | dtype | n | S | F | R | U | min |
 |:---|:---|---:|---:|---:|---:|---:|---:|

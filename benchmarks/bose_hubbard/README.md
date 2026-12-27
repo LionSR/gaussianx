@@ -96,7 +96,7 @@ Data: [`fig5_slices.csv`](fig5_slices.csv), [`fig6_k0_ward.csv`](fig6_k0_ward.cs
 
 All probes use `gaussianx`'s intensive normalization $\hat n_k = N^{-1/2}\sum_r e^{i k\cdot r}\hat b_r^\dagger\hat b_r$ and $\hat T_k = N^{-1/2}\sum_p \frac{1}{2}(\varepsilon_0(p)+\varepsilon_0(k-p))\hat b_{p-k}^\dagger\hat b_p$. Removing $N^{-1/2}$ from a fixed probe multiplies its spectral weight by $N$. The paper’s Eqs. (20)–(21) also use cosine probes where the calculation uses complex Fourier modes. The saved Fig. 5 slices cover $U=0.1$ only. The maps use broadening $0.08$, $0.12$ and $0.18$ in one, two and three dimensions, respectively.
 
-| Dimension | Lattice | $N$ | Ward ID $\max_\omega \vert \chi_{nn}(k=0, \omega+i\eta)\vert $ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
+| Dimension | Lattice | $N$ | Ward ID $\max_\omega \vert \chi_{nn}(k=0, \omega+i\eta)\vert$ | $\max Z_0^{\mathrm{kinetic}}$ | $\max Z_{k_1}^{\mathrm{density}}$ ($k_1 = 2\pi/L$) | Wall time (heatmaps + slices + Fig. 6) |
 |:--|--:|--:|--:|--:|--:|--:|
 | 1D | `501` | `501` | `6.66e-14` | `0.2325` | `0.0565` | `8.3 s` |
 | 2D | `101 × 101` | `10,201` | `4.25e-13` | `0.2790` | `0.7656` | `12.8 s` |
@@ -142,7 +142,7 @@ Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_sele
 1. **Free-energy crossing (panel a, 1D $N=101$, $U=1$, $\mu=0$).** Interpolating the two stationary branches from `solve_bloch_branches` gives a crossing near $T=2.2243$. At $T=2.56$ the superfluid branch has higher free energy than the normal branch. Its next sample, at $T=2.58$, is missing. Locating the spinodal would require a finer scan with convergence and stability checks.
 2. **Thermal Landau scattering continuum (panels b–c, 1D $N = 201, k = 30$ and 2D $51^2, \mathbf{k} = (8, 0)$ at $U = 1, \mu = 0$):** At $T > 0$, the Woodbury covariance kernel activates thermal scattering poles $\pm(E_p - E_{k-p})$ weighted by $\nu_{k-p} - \nu_p$ (vanishing identically at $T = 0$), opening a broad **Landau continuum** $[0, \max_p |E_p - E_{k-p}|]$ below the 2-particle pair-creation continuum $[\min_p(E_p + E_{k-p}), \max_p(E_p + E_{k-p})]$:
    - In 1D ($k = 30$), the Landau band $[0, 2.0]$ overlaps and Landau-damps the Goldstone peak as $T$ increases ($T = 0.5, 1.5$), and persists as the sole low-frequency spectral feature in the normal phase at $T = 4.0$.
-   - In 2D ($\mathbf{k} = (8, 0)$), the Goldstone mode ($\omega_G \approx 2.9$) remains separated between the Landau band $[0, 2.4]$ and the pair continuum $[5.3, 23.1]$, and the temperature-activated Landau hump grows by $\sim 30\times$ between $T = 0$ and $T = 4.0$.
+   - In 2D at $\mathbf{k} = (8, 0)$ the Goldstone mode ($\omega_G \approx 2.9$) remains separated between the Landau band $[0, 2.4]$ and the pair continuum $[5.3, 23.1]$, and the temperature-activated Landau hump grows by $\sim 30\times$ between $T = 0$ and $T = 4.0$.
 
 ---
 

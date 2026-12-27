@@ -78,7 +78,7 @@ At $k=0.6283$, the smallest energy denominator is $0.118$ (near the one-phonon t
 
 Beyond this threshold, the exact ground state at momentum $k$ is the polaron at the band minimum plus one free phonon at $E_{\min}+\omega_0$. Like the published curves, the Gaussian band continues along an excited stationary branch above that continuum (e.g., $-2.149$ at $k=\pi$ for $g=1$ SSH against $E_{\min}+\omega_0=-3.19$).
 
-**Atomic limit: first order in $t_0$.** At $t_0=0$, the displaced on-site cloud is exact (`check.py`). To first order in $t_0$, it gives the Lang–Firsov band $E^{(1)}=-g^2/\omega_0-2t_0e^{-S}\cos k$ with $S=(g/\omega_0)^2$. The exact second-order term $-(2t_0^2/\omega_0)e^{-2S}[F(2S)+F(S)\cos2k]$ ($F(x)=\sum_{m\ge1}x^m/(m\thinspace m!)$) arises from virtual hops that leave the phonon cloud behind and approaches $-t_0^2\omega_0/g^2$.
+**Atomic limit: first order in $t_0$.** At $t_0=0$, the displaced on-site cloud is exact (`check.py`). To first order in $t_0$, it gives the Lang–Firsov band $E^{(1)}=-g^2/\omega_0-2t_0e^{-S}\cos k$ with $S=(g/\omega_0)^2$. The exact second-order term $-(2t_0^2/\omega_0)e^{-2S}[F(2S)+F(S)\cos2k]$ with $F(x)=\sum_{m\ge1}x^m/(m\thinspace m!)$ arises from virtual hops that leave the phonon cloud behind and approaches $-t_0^2\omega_0/g^2$.
 
 | $g$ | $t_0$ | $k$ | $E$ | $E^{(1)}$ | $E^{(2)}$ | Captured |
 |---:|---:|---:|---:|---:|---:|---:|

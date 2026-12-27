@@ -24,7 +24,7 @@ in Tables I and III specifies one run. Its record includes the side and
 the threshold used to split the last shell. The full command also
 evaluates eighteen controls, two small lattices, nine spin-wave tests
 and seven paths in momentum space. Run either command with
-`--shard i n` for $0\le i\lt n$ to divide the grid over $n$ processes
+`--shard i n` for $0\le i<n$ to divide the grid over $n$ processes
 sharing the same directory. Shards write only their own runs. Omit
 `--shard` to finish any missing runs and collect the tables. The
 published coordinates enter the comparison only at this last step.

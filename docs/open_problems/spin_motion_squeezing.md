@@ -7,7 +7,7 @@ Quantum simulators with 60 to 100 spins are beyond exact diagonalization [[1](ht
 **Rydberg array.** Spins on an open square lattice evolve from a state polarized in the plane under the dipolar XY Hamiltonian [[1](https://arxiv.org/abs/2303.08053), [7](https://arxiv.org/abs/2207.12930)]
 
 $$
-H = -\frac{1}{2}\sum_{i\lt j} K_{ij}\left(\sigma_i^x\sigma_j^x + \sigma_i^y\sigma_j^y\right), \qquad K_{ij} \propto r_{ij}^{-3}.
+H = -\frac{1}{2}\sum_{i<j} K_{ij}\left(\sigma_i^x\sigma_j^x + \sigma_i^y\sigma_j^y\right), \qquad K_{ij} \propto r_{ij}^{-3}.
 $$
 
 The observable is the squeezing parameter $\xi_R^2 = V/M^2$ [[8](https://doi.org/10.1103/PhysRevA.50.67)], where $V$ is the smallest transverse variance relative to that of uncorrelated spins and $M$ is the contrast.

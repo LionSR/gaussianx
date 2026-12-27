@@ -76,9 +76,9 @@ On the 4-site ring $H_0 = -\sum_{\langle ij\rangle} Z_i Z_j - \frac{1}{4}\sum_i 
 
 | Quantity | Computed (`ClusterState` + `CartanPhase` + `branch_derivative`) | Exact analytic value | Absolute error |
 |:--|--:|--:|--:|
-| $\max_u \vert \langle H_0 - hB\rangle - \text{exact}\vert $ | — | — | $< 10^{-13}$ |
-| $\max_u \vert \langle B\rangle - \frac{1}{8}\cos 2u\vert $ | — | — | $< 10^{-13}$ |
-| $\max_u \vert \langle Y_3\rangle - \frac{\sqrt3}{4}\cos 2u\vert $ (flips under $-\pi/6$) | — | — | $< 10^{-13}$ |
+| $\max_u \vert \langle H_0 - hB\rangle - \text{exact}\vert$ | — | — | $< 10^{-13}$ |
+| $\max_u \vert \langle B\rangle - \frac{1}{8}\cos 2u\vert$ | — | — | $< 10^{-13}$ |
+| $\max_u \vert \langle Y_3\rangle - \frac{\sqrt3}{4}\cos 2u\vert$ (flips under $-\pi/6$) | — | — | $< 10^{-13}$ |
 | Curvature $\partial_u^2\langle H_0\rangle\vert_{u_*=\pi/8}$ | 2.828427124746 | $2\sqrt{2} = 2.828427124746$ | $1.8\times 10^{-15}$ |
 | $du_*/dh$ (field coupling $\Phi = \langle H_0\rangle - h\langle B\rangle$) | −0.062500000000 | $-1/16 = -0.0625$ | $1.4\times 10^{-17}$ |
 | $d\langle B\rangle_*/dh$ (field coupling) | +0.011048543456 | $\sqrt{2}/128 = 0.011048543456$ | $1.7\times 10^{-18}$ |

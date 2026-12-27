@@ -81,7 +81,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 
 Use plain titles and direct technical prose in the README, guides, tutorials, and figures. Name the subject directly and avoid rhetorical questions, conversational prompts, mannered phrasing, and repeated explanations.
 
-GitHub looks for formulas in a Markdown file after Markdown has removed every backslash before punctuation. Write `\thinspace`, `\lbrace`, `\Vert`, `\lt`, and `\cr` instead of `\,`, `\{`, `\|`, `<` before a letter, and `\\` inside a line, put a percent sign outside of the formula, and begin a formula after a space or `(`. `docs/src/formulas.test.ts` checks every file.
+GitHub looks for formulas in a Markdown file after Markdown has removed every backslash before punctuation. Write `\thinspace`, `\lbrace`, and `\Vert` instead of `\,`, `\{`, and `\|`, put a percent sign outside of the formula, and begin a formula after a space or `(`. `docs/src/formulas.test.ts` states the other rules and checks every file.
 
 ### API docstrings (`Griffe` and KaTeX)
 

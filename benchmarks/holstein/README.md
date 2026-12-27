@@ -49,8 +49,8 @@ $$
 Here $D_q$ is the connected total-density structure factor, including anomalous contractions and the contact term. With an overline denoting a momentum average, the energy per site is
 
 $$
-E/N = -\sum_r t_r Z_r z_r + \tfrac{\omega_b}4\overline{X + P - 2}
-- g^2/\omega_b + \overline{(\omega_b\lambda^2 - 2g\lambda)D}.
+E/N = -\sum_r t_r Z_r z_r + \tfrac{\omega_b}4\overline{X + P - 2} -
+g^2/\omega_b + \overline{(\omega_b\lambda^2 - 2g\lambda)D}.
 $$
 
 The dressed on-site pair expectation is $-\overline{x_k}\exp[-2\overline{P\lambda^2}]/2$, the doublon density is $\overline{D}/2$, and the entropy counts two independent fermionic modes and one oscillator per momentum.

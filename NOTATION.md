@@ -102,7 +102,7 @@ $$
 
 Scalar site parameters are uniform. A vector with one entry per basis site repeats in each cell. A vector of length `n_sites` follows site order. The chemical potential contributes $-\mu_i n_i$.
 
-`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i\lt j$ contributes once.
+`coupling_matrix` adds $+wJ$ for each path between distinct sites and sets the diagonal to zero. For such a symmetric matrix $K$, `laplacian` returns $L=\mathrm{diag}(K\mathbf{1})-K$. Each pair $i<j$ contributes once.
 
 | Model | Pair contribution |
 |---|---|
@@ -167,7 +167,7 @@ The Hubbard lattice solvers and `attractive_gaussian_bounds` count one bond on a
 
 In the Hubbard singlet block the Gibbs limit assigns weight $1/2$ to each zero mode. At zero temperature the derivative of the spectral projector requires a gap about zero. For the free uniform gas the numerical tolerance at the Fermi level is $32\epsilon_{\mathrm{mach}}\max_k|\varepsilon_k|$. Comparing two computed levels in a partially occupied shell uses twice this tolerance.
 
-At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0\lt N\lt N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.
+At fixed integer particle number, `FermionGaussian.fermi_sea` fills the lowest $N$ orbitals. For $0<N<N_f$ its occupied projector is differentiable when $\varepsilon_N<\varepsilon_{N+1}$ in increasing order with indices starting at one. Degeneracies within either subspace are allowed. A degeneracy across the cut leaves the occupied subspace nonunique.
 
 For **one harmonic oscillator** of frequency $\omega$, $\Omega_b = \beta\omega I$ gives $\Gamma_b = \coth(\beta\omega / 2)\thinspace I$.
 
@@ -178,7 +178,7 @@ $$
 |\Psi_v(\xi)\rangle = [U(\xi_u) \otimes I]\thinspace|\Psi_G(\xi_g)\rangle,
 $$
 
-where $|\Psi_G\rangle$ purifies $\rho_G$. A unitary transformation $U(\xi_u)$ preserves von Neumann entropy ($S(\rho_v) = S(\rho_G)$), whereas **nonunitary parity filters** do not.
+where $|\Psi_G\rangle$ purifies $\rho_G$. A unitary transformation $U(\xi_u)$ preserves von Neumann entropy, $S(\rho_v) = S(\rho_G)$, whereas **nonunitary parity filters** do not.
 
 For fermions alone, use the **full Nambu trace** for $S = -\mathrm{tr}(\Gamma_f \ln\Gamma_f)$ and $\ln\mathrm{tr}\thinspace\rho_G^2 = \tfrac{1}{2}\mathrm{tr}\thinspace\ln[\Gamma_f^2 + (I - \Gamma_f)^2]$. One maximally mixed fermion mode has $S = \ln 2$ and purity $\mathcal{P} = 1/2$.
 

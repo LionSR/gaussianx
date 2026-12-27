@@ -51,7 +51,7 @@ Walkers evolve inside a single JIT-compiled `jax.lax.scan` under `jax.transfer_g
 
 Benchmarked on `NonGaussian(SpinSlater, SpinControlledRotation)` (`complex128` $B_0, B_k$, control phase $\chi_1$) alternating control-preserving up-spin hops and control-changing down-spin hops over 16 walkers $\times$ 512 steps. Full CSV: [control_changing_results.csv](control_changing_results.csv).
 
-| lattice | $L$ | $(n_\downarrow, n_\uparrow)$ | full wall (ms) | hybrid `lrux` wall (ms) | speedup | up ratio err | down ratio err | `stale_control` $\max|\Delta E_{\mathrm{loc}}|$ |
+| lattice | $L$ | $(n_\downarrow, n_\uparrow)$ | full wall (ms) | hybrid `lrux` wall (ms) | speedup | up ratio err | down ratio err | `stale_control` $\max\vert\Delta E_{\mathrm{loc}}\vert$ |
 |:---|---:|:---|---:|---:|---:|---:|---:|---:|
 | 2x4 | 8 | (4, 4) | 140.88 | 75.88 | 1.86x | 1.64e-14 | 2.73e-14 | 2.6633 |
 | 4x4 | 16 | (8, 8) | 465.29 | 251.72 | 1.85x | 3.45e-14 | 1.68e-13 | 5.7397 |

@@ -485,8 +485,8 @@ projector $(I-K/W)/2$ has the required diagonal by the gap equation.
 With outward rounding,
 
 $$
- 2.48220136876181\lt b<2.48220136876182,\qquad
- -209.269530022\lt E_*<-209.2695300 .
+ 2.48220136876181<b<2.48220136876182,\qquad
+ -209.269530022<E_*<-209.2695300 .
 $$
 
 For $|x|\le b/2$, equality requires $\delta_i=0$ at every site.
@@ -833,7 +833,7 @@ With the shifts in $H_x$ its energy is at most
 
 $$
  -79.32675735982762-3(80)+150+2(80-100)
- <-209.32675\lt E_*-0.05722 .
+ <-209.32675<E_*-0.05722 .
 $$
 
 The particle–hole transform gives the same conclusion at $x=2$.
@@ -910,7 +910,7 @@ site index, $d=1$ gives $A(0)$ and $d=2,4,6,8,10$ give the odd
 separations. At each inverse temperature the local reading then
 bounds $m$, and the other five bound $mz$. With one direction for
 the whole surface these constraints give
-$0.96668\lt z<0.97007$. This is independent of the direction from the
+$0.96668<z<0.97007$. This is independent of the direction from the
 ground state and of the number of updates.
 
 ### A bound from two consecutive temperatures
@@ -926,7 +926,7 @@ $$
 It is increasing, since both $b/w_k$ and $\tanh(\beta w_k/2)$
 increase with $b$. The ratio $F_\beta(m)/m$ decreases for $m>0$,
 since $\tanh(x)/x$ decreases. In particular, if a reading gives
-$m\in[a,b']$ with $F_\beta(a)\lt a$, no positive fixed point lies in
+$m\in[a,b']$ with $F_\beta(a)<a$, no positive fixed point lies in
 that interval.
 
 For example, at $u=10$ the local readings alone give
@@ -1055,7 +1055,7 @@ vertices and the allowed projections in the first table, bound the
 moment at each measured temperature. Write $[c,d]$ for its interval
 at the preceding temperature and $[a,b]$ at the current one. Let
 $F=F_\beta$ be the [Gibbs update](#a-bound-from-two-consecutive-temperatures).
-If $c>b$ then $F(c)\lt c$ is necessary. Since $F$ increases and $F(m)/m$
+If $c>b$ then $F(c)<c$ is necessary. Since $F$ increases and $F(m)/m$
 decreases,
 
 $$
@@ -1063,7 +1063,7 @@ $$
 $$
 
 The first inequality follows by bounding each ratio of successive
-iterates from below by the first one. Similarly if $0\lt F(a)\lt a$,
+iterates from below by the first one. Similarly if $0<F(a)<a$,
 a necessary condition is $a\le d(F(a)/a)^k$.
 The [consecutive readings](1005_5284_fig14_updates.csv) give
 
@@ -1076,7 +1076,7 @@ The [consecutive readings](1005_5284_fig14_updates.csv) give
 
 On the warmer side, $\tanh(x)\le x$ implies
 $F_\beta(m)\le(u\beta/4)m$. Put $\beta_j=j/1000$. Between indices
-$j$ and $i\lt j$, if $u\beta_{j-1}<4$ and each mesh point receives
+$j$ and $i<j$, if $u\beta_{j-1}<4$ and each mesh point receives
 at least two updates, then
 
 $$
@@ -1240,7 +1240,7 @@ states.
 
 Two of the discrepancies admit a direct test at $u=0$. On the first
 vertical edge above the frame, let the two outermost crossings have
-heights $a>b$ at distances $s\lt t$ from the frame. The intercept is
+heights $a>b$ at distances $s<t$ from the frame. The intercept is
 $a+(a-b)s/(t-s)$. Taking the smallest $s$ and the largest $t$ allowed
 by the coordinate intervals gives the following lower bounds $p$.
 The [calculation](1005_5284_fig17_free.csv) uses the exchanged axes.
@@ -1507,7 +1507,7 @@ we need only the beginning of that argument.
 
 Suppose $F\ne0$. Let $\gamma$ be the normal density matrix, $K$ the
 first variation of the normal energy and $S_j$ the sites at distance
-$j$ from a corner. Put $A_j=\bigcup_{k\lt j} S_k$. For $1\le j\lt r$ and
+$j$ from a corner. Put $A_j=\bigcup_{k<j} S_k$. For $1\le j<r$ and
 $p=0,1$ let $H$ be the restriction of $h+upI$ to $A_j$ at $\mu=-u/2$.
 The [integer calculation](open_square.py) verifies
 $(40H)^2-16I>0$, so none of these restrictions has a zero mode in the
@@ -1810,7 +1810,7 @@ polar factor of the stored matrix. Evaluating the energy with real
 balls gives an interval containing its expectation. No lower bound on
 the energy of other states follows from this step.
 
-Let $B_j$ and $B_k$ denote the upper endpoints at $j\lt n\lt k$. For any
+Let $B_j$ and $B_k$ denote the upper endpoints at $j<n<k$. For any
 coefficient $\lambda$ of $N$,
 
 $$
@@ -2035,7 +2035,7 @@ python benchmarks/kraus_hubbard/reproduce_1206_3102.py
 ```
 
 For parallel runs use a common compilation cache and run directory.
-For example, the quartet search accepts `--shard i n` for $0\le i\lt n$.
+For example, the quartet search accepts `--shard i n` for $0\le i<n$.
 After all shards finish, run the same program without `--shard` to
 read the saved runs and write the tables. The trap calculation also
 accepts `--part`, with the fixed-sector searches preceding their

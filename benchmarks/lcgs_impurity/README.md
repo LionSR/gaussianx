@@ -46,9 +46,9 @@ The entropies and correlations in the tables change by at most $2.5\times 10^{-3
 An open chain of $L$ sites at half filling, $N_\downarrow = N_\uparrow = L/2$, with the impurity on site 0 (Eqs. 19 and 20 of the paper, at the particle–hole symmetric point):
 
 $$
-H_{\mathrm{SIAM}} = -t' \sum_\sigma \left(c_{0\sigma}^\dagger c_{1\sigma} + \mathrm{H.c.}\right)
-- t \sum_{x=1}^{L-2} \sum_\sigma \left(c_{x\sigma}^\dagger c_{x+1,\sigma} + \mathrm{H.c.}\right)
-- \frac{U}{2}\, n_0 + U n_{0\uparrow} n_{0\downarrow},
+H_{\mathrm{SIAM}} = -t' \sum_\sigma \left(c_{0\sigma}^\dagger c_{1\sigma} + \mathrm{H.c.}\right) -
+t \sum_{x=1}^{L-2} \sum_\sigma \left(c_{x\sigma}^\dagger c_{x+1,\sigma} + \mathrm{H.c.}\right) -
+\frac{U}{2}\thinspace n_0 + U n_{0\uparrow} n_{0\downarrow},
 \qquad \Gamma = \frac{t'^2}{t}.
 $$
 
@@ -84,8 +84,8 @@ The subsystem contains the impurity and the next $l$ sites. $S_{\mathrm{imp}}(l)
 A ring of $2L$ sites (Eqs. 31–33 of the paper): the impurity spin on site 0 couples to the first site of two channels with $L - 1$ sites each, and both channels end at the same additional site. The hopping is $t = 0.5$ and the exchange is $J = 4 t g$ (`operator.fermion_spin_exchange_word`):
 
 $$
-H_{\mathrm{2CK}} = -t \sum_{\alpha=1,2}\sum_{x=1}^{L-1}\sum_\sigma \left(c_{\alpha,x,\sigma}^\dagger c_{\alpha,x+1,\sigma} + \mathrm{H.c.}\right)
-+ J\,\mathbf{S}_0 \cdot \left(\mathbf{S}_{1,1} + \mathbf{S}_{2,1}\right).
+H_{\mathrm{2CK}} = -t \sum_{\alpha=1,2}\sum_{x=1}^{L-1}\sum_\sigma \left(c_{\alpha,x,\sigma}^\dagger c_{\alpha,x+1,\sigma} + \mathrm{H.c.}\right) +
+J\thinspace\mathbf{S}_0 \cdot \left(\mathbf{S}_{1,1} + \mathbf{S}_{2,1}\right).
 $$
 
 The occupation $n_0 = 1$ of the impurity is conserved. Every determinant starts with it, and the stored states have $\langle (n_0 - 1)^2 \rangle < 10^{-15}$.
@@ -104,7 +104,7 @@ The impurity spin has the correlations $K(r) = \langle \mathbf S_0 \cdot (\mathb
 
 Both models are compared with exact diagonalization for three electrons of each spin ($\binom{6}{3}^2 = 400$ states): the SIAM with $U = 2$, $t' = 0.6$ ($E_{\mathrm{ED}} = -6.95071934$) and the 2CK with $t = 0.5$, $J = 1.0$ ($E_{\mathrm{ED}} = -3.40273842$).
 
-| Model | $M$ | $E_M$ | $E_M - E_{\mathrm{ED}}$ | $\max_r \vert C_M(r) - C_{\mathrm{ED}}(r)\vert $ |
+| Model | $M$ | $E_M$ | $E_M - E_{\mathrm{ED}}$ | $\max_r \vert C_M(r) - C_{\mathrm{ED}}(r)\vert$ |
 |---|---:|---:|---:|---:|
 | SIAM ($L=6$) | 1 | $-6.83571487$ | $1.15\times 10^{-1}$ | $1.23\times 10^{-1}$ |
 | SIAM ($L=6$) | 2 | $-6.95055668$ | $1.63\times 10^{-4}$ | $2.41\times 10^{-3}$ |

@@ -182,7 +182,7 @@ $$
  E_g=E_h+(h-g)VD\ \ge\ B_h+(h-g)VD.
 $$
 
-For an interval $D_-\le D\le D_+$ use $D_+$ when $h\lt g$ and $D_-$ when
+For an interval $D_-\le D\le D_+$ use $D_+$ when $h<g$ and $D_-$ when
 $h>g$. Take the best bound over available $h$ at the same lattice size
 and filling. The [two additional couplings](2308_06700_auxiliary_bounds.csv),
 $h=11.6$ at $\rho=0.25$ and $h=1.5$ at $\rho=0.10$, were chosen after
@@ -346,7 +346,7 @@ The [interval checks](ring_spirals.py) cover $g=4,\ldots,12$.
 For each such coupling $\Phi$ decreases up to $16/9$, where it is
 more than $0.005$ above the upper end of the reading interval.
 The latter exceeds $\min\Phi$ by less than $0.0015$. Hence a match
-requires $4/3\lt x\le6$. On this interval $x^2/(2+x)^3\ge0.048$.
+requires $4/3<x\le6$. On this interval $x^2/(2+x)^3\ge0.048$.
 For $m\ge4$ the excess is therefore at least
 $0.048\sin^2(\pi/15)>0.00207$. This leaves $m=0,1,2,3$.
 
@@ -1088,7 +1088,7 @@ sector at both fillings for $g=-U/t=1,\ldots,12$. The largest residual
 $\Vert Hv-Ev\Vert$ is below $6.6\times10^{-12}t$. Write $e<0$ for the
 resulting energy per site at fixed **integer** populations and
 $[G_-,G_+]$ for the Gaussian minimum at the same **mean** populations,
-in units of $t$. At all 24 points $e\lt G_-$. Compare
+in units of $t$. At all 24 points $e<G_-$. Compare
 $r_{\rm ED}=|1-G/e|$ with Fig. 4(c,d) and $d_{\rm ED}$ with Fig. 5(a,b).
 
 | Particles per spin | Reported ratio above | Overlap | Below | Occupancy overlaps |
