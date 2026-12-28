@@ -290,6 +290,46 @@ def _resolve_spin_local_twist(
     raise ValueError(f"Incompatible spin twist shape {tw.shape} for N={n}, d={d}.")
 
 
+def _local_state(states: Array, shift: Array) -> Array:
+    r"""Local state of the sites at the bits `shift` in every basis state, the first site being the most significant."""
+    return sum(((states >> s) & 1) << r for r, s in enumerate(shift[::-1]))
+
+
+@jax.jit
+def _sector_diagonal(states: Array, shifts: Array, values: Array) -> Array:
+    r"""Sum over the terms $b$ of `values[b]` at the local state of the sites at the bits `shifts[b]`."""
+
+    def add(diag: Array, term: tuple[Array, Array]) -> tuple[Array, None]:
+        shift, value = term
+        return diag + value[_local_state(states, shift)], None
+
+    return jax.lax.scan(add, jnp.zeros(states.shape, values.dtype), (shifts, values))[0]
+
+
+@jax.jit
+def _add_sector_flips(
+    out: Array, psi: Array, tables: tuple[Array, Array, Array, int], terms: tuple[Array, Array, Array]
+) -> Array:
+    r"""Add the elements of the terms between different local states.
+
+    `tables` comes from `_spin_sector_tables`. Every term consists of the bits of its sites, an amplitude for every
+    flip and local state, and the bits that each flip changes.
+    """
+    states, offset, rank_lo, n_lo = tables
+
+    def add(out: Array, term: tuple[Array, Array, Array]) -> tuple[Array, None]:
+        shift, amps, masks = term
+        here = _local_state(states, shift)
+        for amp, mask in zip(amps, masks):
+            target = states ^ mask
+            source = offset[target >> n_lo] + rank_lo[target & ((1 << n_lo) - 1)]
+            # `source` is meaningless where the flip leaves the sector; `amp` vanishes there.
+            out = out + amp[here] * psi[source]
+        return out, None
+
+    return jax.lax.scan(add, out, terms)[0]
+
+
 def _spin_sector_matvec(sites: np.ndarray, mats: Array, space: SpinFock) -> Callable[[Array], Array]:
     r"""Apply $\sum_b T_b$ on a fixed-`n_up` sector, with `mats[b]` a $2^k \times 2^k$ matrix on `sites[b]`.
 
@@ -302,44 +342,22 @@ def _spin_sector_matvec(sites: np.ndarray, mats: Array, space: SpinFock) -> Call
     down = np.bitwise_count(c)
     if not is_traced(mats) and np.abs(np.asarray(mats)[:, down[:, None] != down[None, :]]).max(initial=0.0) > 1e-12:
         raise ValueError("The operator changes the number of up spins; use the full SpinFock(n_sites).")
-    states_np, offset_np, rank_lo_np, n_lo = _spin_sector_tables(space.n_sites, int(space.n_up))
-    itype = states_np.dtype
-    states, offset, rank_lo = (jnp.asarray(t) for t in (states_np, offset_np, rank_lo_np))
-    shifts = (space.n_sites - 1 - sites).astype(itype)  # bit position of each site
-    place = np.arange(k - 1, -1, -1)
-
-    def local_state(shift: Array) -> Array:
-        return sum(((states >> shift[r]) & 1) << int(place[r]) for r in range(k))
-
-    def add_diagonal(diag: Array, term: tuple[Array, Array]) -> tuple[Array, None]:
-        shift, values = term
-        return diag + values[local_state(shift)], None
-
-    diag, _ = jax.lax.scan(
-        add_diagonal, jnp.zeros(states.shape, mats.dtype), (jnp.asarray(shifts), mats[:, c, c])
-    )
+    states, offset, rank_lo, n_lo = _spin_sector_tables(space.n_sites, int(space.n_up))
+    tables = (jnp.asarray(states), jnp.asarray(offset), jnp.asarray(rank_lo), n_lo)
+    shifts = (space.n_sites - 1 - sites).astype(states.dtype)  # bit position of each site
+    diag = _sector_diagonal(tables[0], jnp.asarray(shifts), mats[:, c, c])
 
     flips = np.array([x for x in c[1:] if down[x] % 2 == 0], dtype=int)
     allowed = down[None, :] == down[flips[:, None] ^ c[None, :]]
     amps = mats[:, c[None, :], flips[:, None] ^ c[None, :]] * allowed  # (rows, flips, 2**k)
-    bits = (flips[:, None] >> place) & 1
-    masks = (bits[None] << shifts[:, None, :]).sum(axis=-1).astype(itype)
+    bits = (flips[:, None] >> np.arange(k - 1, -1, -1)) & 1
+    masks = (bits[None] << shifts[:, None, :]).sum(axis=-1).astype(states.dtype)
     used = np.flatnonzero(_nonzero(amps).any(axis=(1, 2))) if flips.size else np.arange(0)
     terms = (jnp.asarray(shifts[used]), amps[used], jnp.asarray(masks[used]))
 
     def matvec(psi: Array) -> Array:
-        def add_flips(out: Array, term: tuple[Array, Array, Array]) -> tuple[Array, None]:
-            shift, amp, mask = term
-            here = local_state(shift)
-            for x in range(flips.size):
-                target = states ^ mask[x]
-                source = offset[target >> n_lo] + rank_lo[target & ((1 << n_lo) - 1)]
-                # `source` is meaningless where the flip leaves the sector; `amp` vanishes there.
-                out = out + amp[x][here] * psi[source]
-            return out, None
-
         out = (diag * psi).astype(jnp.result_type(psi, mats))
-        return jax.lax.scan(add_flips, out, terms)[0] if used.size else out
+        return _add_sector_flips(out, psi, tables, terms) if used.size else out
 
     return matvec
 

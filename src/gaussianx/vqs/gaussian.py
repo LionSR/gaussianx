@@ -434,6 +434,7 @@ class BosonGaussian(ProjectedFlow):
             jnp.real(g_Gamma).astype(self.Gamma_b.dtype),
         )
 
+    @jax.jit
     def perturb(self, key, scale: float = 0.25):
         kr, kg = jax.random.split(key)
         dR = jax.random.normal(kr, self.Delta_R.shape, dtype=self.Delta_R.dtype) * scale

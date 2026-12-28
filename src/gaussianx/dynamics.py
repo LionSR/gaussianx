@@ -500,6 +500,16 @@ def pade_poles(order: int) -> Array:
     return jnp.asarray(-1.0 / np.roots(numerator))
 
 
+def _pade_step(_, carry):
+    """One step of `tridiagonal_pade_evolve`: one tridiagonal solve for each pole."""
+    psi, lower, diag, upper, poles = carry
+    for c in poles:
+        ratio = jnp.conj(c) / c
+        solved = jax.lax.linalg.tridiagonal_solve(c * lower, 1 + c * diag, c * upper, psi)
+        psi = (1 + ratio) * solved - ratio * psi
+    return psi, lower, diag, upper, poles
+
+
 def tridiagonal_pade_evolve(
     diag: Array, offdiag: Array, psi: Array, dt: Array, n_steps: Array, poles: Array
 ) -> Array:
@@ -511,21 +521,11 @@ def tridiagonal_pade_evolve(
     so that one tridiagonal solve per pole suffices. The norm is conserved for
     any step. Accuracy requires $\lvert E - E_0\rvert\,\mathrm{d}t \lesssim 1$
     over the energies $E$ carried by the state, so subtract a typical energy
-    $E_0$ from `diag` first. `dt` and `n_steps` may be traced.
+    $E_0$ from `diag` first. `n_steps` may be traced; reverse-mode derivatives need an integer.
     """
     lower, upper = jnp.pad(offdiag, (1, 0)), jnp.pad(offdiag, (0, 1))
-
-    def step(_, state):
-        for c in poles:
-            a = 1j * c * dt
-            ratio = jnp.conj(c) / c
-            solved = jax.lax.linalg.tridiagonal_solve(
-                a * lower, 1 + a * diag, a * upper, state
-            )
-            state = (1 + ratio) * solved - ratio * state
-        return state
-
-    return jax.lax.fori_loop(0, n_steps, step, psi)
+    bands = [1j * dt * band for band in (lower, diag, upper)]
+    return jax.lax.fori_loop(0, n_steps, _pade_step, (psi, *bands, poles))[0]
 
 
 def evolve_until_stationary(

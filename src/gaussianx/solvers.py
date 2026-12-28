@@ -390,15 +390,23 @@ def expand_bracket(
     return lo_f, hi_f, found
 
 
-def scan_roots(fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int = 100) -> Array:
+def scan_roots(
+    fun, grid, *args, max_roots: int, xtol: float = 0.0, max_steps: int = 100, batch_size: int | None = None
+) -> Array:
     """Roots of a scalar `fun(x, *args)` at the sign changes between neighboring points of the 1D `grid`.
 
     Returns the first `max_roots` roots in grid order, each refined by `bracketed`, with `NaN`
     in unused entries. Two roots between neighboring points are missed, and a pole with a
-    sign change is returned like a root. Pure JAX; `max_roots` is static.
+    sign change is returned like a root. `fun` is evaluated on the whole grid at once, or on
+    `batch_size` points at a time. Pure JAX; `max_roots` and `batch_size` are static.
     """
+
+    def evaluate(x):
+        return fun(x, *args)
+
+    values = jax.vmap(evaluate)(grid) if batch_size is None else jax.lax.map(evaluate, grid, batch_size=batch_size)
     # As in `bracketed`: the sign changes and the endpoint values must come from one evaluation.
-    values = jax.lax.optimization_barrier(jax.vmap(lambda x: fun(x, *args))(grid))
+    values = jax.lax.optimization_barrier(values)
     sign = jnp.sign(values)
     change = (sign[:-1] == 0) | (sign[:-1] * sign[1:] < 0)
     change = change.at[-1].set(change[-1] | (sign[-1] == 0))

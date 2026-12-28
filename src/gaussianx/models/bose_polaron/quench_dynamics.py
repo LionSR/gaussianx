@@ -39,6 +39,7 @@ from ...geometry import expm
 from ...quadrature import QuadratureGrid
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class BosePolaronQuenchModel:
     r"""Radial discretization of the Bogoliubov impurity Hamiltonian, Eq. (1).
@@ -111,6 +112,7 @@ class BosePolaronQuenchModel:
         r"""Saddle-point polaron energy $E_{\mathrm{pol}}$ at $\mathbf{P} = 0$, Eq. (4)."""
         return 2.0 * math.pi / self.mu_red * self.n0 / (jnp.asarray(inv_a_ib) - self.a0_inv())
 
+    @jax.jit
     def _bound_root(self, inv_a_ib: Array | float, vertex: Array, Omega: Array) -> Array:
         """Negative root of the regularized pole condition, or NaN when no state lies below threshold."""
         lhs = self.mu_red / (2.0 * math.pi) * jnp.asarray(inv_a_ib, dtype=self.k.dtype)
@@ -141,7 +143,7 @@ class BosePolaronQuenchModel:
         g = self.g_bare(inv_a_ib)
         w, u = self.vertices
         diag = jnp.diag(self.Omega)
-        return diag + g * jnp.outer(w, w), diag + g * jnp.outer(u, u), math.sqrt(2.0 * self.n0) * g * w, g
+        return diag + g * jnp.outer(w, w), diag + g * jnp.outer(u, u), jnp.sqrt(2.0 * self.n0) * g * w, g
 
 
 class QuenchTrajectory(NamedTuple):
@@ -207,7 +209,7 @@ def chevy_hamiltonian(model: BosePolaronQuenchModel, inv_a_ib: Array | float) ->
     g = model.g_bare(inv_a_ib)
     w, u = model.vertices
     one = jnp.diag(model.Omega) + 0.5 * g * (jnp.outer(w, w) + jnp.outer(u, u))
-    coupling = g * math.sqrt(model.n0) * w
+    coupling = g * jnp.sqrt(model.n0) * w
     return g * model.n0 * jnp.eye(w.shape[0] + 1, dtype=w.dtype) + jnp.block(
         [[jnp.zeros((1, 1), w.dtype), coupling[None, :]], [coupling[:, None], one]]
     )
@@ -288,7 +290,12 @@ def tmatrix_spectra(
     """
     if not bool(jnp.all(model.W == 1.0)):
         raise ValueError("T-matrix spectra assume an ideal condensate; build the model with a_bb = 0")
-    z = jnp.asarray(omega) + 1j * eta
+    return _tmatrix_spectra(model, jnp.asarray(inv_a_ib), jnp.asarray(omega) + 1j * eta, self_consistent, batch_size)
+
+
+@partial(jax.jit, static_argnames=("self_consistent", "batch_size"))
+def _tmatrix_spectra(model, inv_a_ib, z, self_consistent, batch_size):
+    """`tmatrix_spectra` at the complex frequencies `z`."""
     scale = model.mu_red / (2.0 * math.pi)
     if self_consistent:
         boson = model.k**2 / (2.0 * model.m_b)
@@ -307,7 +314,7 @@ def tmatrix_spectra(
     def spectrum(inv_a):
         return -jnp.imag(1.0 / (z - model.n0 / (scale * inv_a - loop(inv_a)))) / math.pi
 
-    return jax.lax.map(spectrum, jnp.asarray(inv_a_ib), batch_size=batch_size)
+    return jax.lax.map(spectrum, inv_a_ib, batch_size=batch_size)
 
 
 __all__ = [

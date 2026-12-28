@@ -101,6 +101,7 @@ def _q_products(cos_h: Array, sin_h: Array, c: Array) -> tuple[Array, Array]:
     return Q_plus, Q_minus
 
 
+@jax.jit
 def _q_products_forward_core(cos_h: Array, sin_h: Array, c: Array):
     N = c.shape[0]
     cdtype = jnp.result_type(cos_h, 1j)

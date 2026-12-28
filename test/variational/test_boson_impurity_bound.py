@@ -1,6 +1,5 @@
 """Cross-checks of the independent solvers in `gaussianx.models.boson_impurity_bound` (arXiv:1512.07238)."""
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -12,22 +11,9 @@ PATHS = [(-0.2, 0.3), (0.0, 0.5), (0.2, 0.3)]
 HALF_WIDTH = 12
 
 
-@pytest.fixture(scope="module")
-def chain_ansatz():
-    """One compiled variational solve on the infinite chain, reused across parameters."""
-    with jax.enable_x64():
-        yield jax.jit(lambda Delta, Omega, N: bi.variational_bound_state(bi.BosonImpurityModel(Delta, Omega), N))
-
-
-@pytest.fixture(scope="module")
-def folded_ansatz():
-    """One compiled variational solve on the 25-site folded chain."""
-    with jax.enable_x64():
-        yield jax.jit(
-            lambda Delta, Omega, N: bi.variational_bound_state(
-                bi.BosonImpurityModel.folded_chain(Delta, Omega, HALF_WIDTH), N
-            )
-        )
+def chain_ansatz(Delta, Omega, N):
+    """Variational bound state of `N` excitations on the infinite chain."""
+    return bi.variational_bound_state(bi.BosonImpurityModel(Delta, Omega), N)
 
 
 def test_folding_keeps_the_spectrum():
@@ -99,7 +85,7 @@ def test_lanczos_and_dense_fock_diagonalization_agree():
     assert dense.residual < 1e-12 and krylov.residual < 1e-9
 
 
-def test_variational_ansatz_is_exact_for_one_excitation(chain_ansatz):
+def test_variational_ansatz_is_exact_for_one_excitation():
     for Delta, Omega in PATHS:
         exact = bi.single_excitation_bound_state(bi.BosonImpurityModel(Delta, Omega))
         ansatz = chain_ansatz(Delta, Omega, 1.0)
@@ -110,11 +96,11 @@ def test_variational_ansatz_is_exact_for_one_excitation(chain_ansatz):
 
 
 @pytest.mark.parametrize(("Delta", "Omega"), PATHS)
-def test_variational_energy_bounds_and_approaches_the_exact_one(folded_ansatz, Delta, Omega):
+def test_variational_energy_bounds_and_approaches_the_exact_one(Delta, Omega):
     model = bi.BosonImpurityModel.folded_chain(Delta, Omega, HALF_WIDTH)
     for N in (2, 3):
         exact = bi.exact_fock_bound_state(model, N)
-        ansatz = folded_ansatz(Delta, Omega, float(N))
+        ansatz = bi.variational_bound_state(model, float(N))
         assert ansatz.converged
         excess = float(ansatz.objective - exact.energy)
         assert 0.0 < excess < 3e-4
@@ -128,7 +114,7 @@ def test_variational_energy_bounds_and_approaches_the_exact_one(folded_ansatz, D
         assert 0.0 < N - float(jnp.sum(exact.correlation_eigenvalues[:2])) < 2e-3
 
 
-def test_infinite_chain_ansatz_against_the_two_excitation_t_matrix(chain_ansatz):
+def test_infinite_chain_ansatz_against_the_two_excitation_t_matrix():
     """A 401-site chain holds the Delta = 0, Omega = 0.5 bound state (xi = 3) to rounding."""
     exact = bi.exact_two_excitation_bound_state(bi.BosonImpurityModel.folded_chain(0.0, 0.5, 200))
     ansatz = chain_ansatz(0.0, 0.5, 2.0)
@@ -140,7 +126,7 @@ def test_infinite_chain_ansatz_against_the_two_excitation_t_matrix(chain_ansatz)
     np.testing.assert_allclose(ansatz.aux["xi_e"], exact.xi_e, rtol=0.01)
 
 
-def test_ansatz_correlation_spectrum_is_the_closed_form_of_the_paper(chain_ansatz):
+def test_ansatz_correlation_spectrum_is_the_closed_form_of_the_paper():
     for N in (2.0, 5.0):
         ansatz = chain_ansatz(0.0, 0.5, N)
         beta = ansatz.aux["amplitudes"][1]
@@ -151,7 +137,7 @@ def test_ansatz_correlation_spectrum_is_the_closed_form_of_the_paper(chain_ansat
         np.testing.assert_allclose(jnp.sum(ansatz.aux["amplitudes"]**2), 1.0, atol=1e-12)
 
 
-def test_weak_coupling_scaling_exponents(chain_ansatz):
+def test_weak_coupling_scaling_exponents():
     """Table I for N = 3: binding energy ~ Omega^2 (PG), Omega^(4/3) (NP_I), N Omega^4 (NP_II); xi ~ Omega^(-2/3)."""
     low, high = 0.02, 0.03
 
@@ -173,7 +159,7 @@ def test_weak_coupling_scaling_exponents(chain_ansatz):
     )
 
 
-def test_jaynes_cummings_limit(chain_ansatz):
+def test_jaynes_cummings_limit():
     # A bath of zero bandwidth is the Jaynes-Cummings model.
     one_mode = bi.BosonImpurityModel(0.5, 0.7, hopping=jnp.zeros((1, 1)), coupling=jnp.ones(1), r2=jnp.zeros(1))
     for N in (1, 2, 3):
@@ -187,7 +173,7 @@ def test_jaynes_cummings_limit(chain_ansatz):
         assert 0.0 < float(energy - limit) < 0.04 * abs(float(limit))
 
 
-def test_frohlich_perturbation_theory_in_its_range(chain_ansatz):
+def test_frohlich_perturbation_theory_in_its_range():
     for Delta, Omega, tolerance in [(-1.0, 0.1, 0.03), (6.0, 0.3, 0.02)]:
         model = bi.BosonImpurityModel(Delta, Omega)
         single = bi.single_excitation_bound_state(model).energy

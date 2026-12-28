@@ -34,7 +34,6 @@ from ..geometry.tangent import real_chart
 from ..vqs.bloch_boson import BlochBosonGaussian
 from .low_rank import (
     MomentumSector,
-    bh_bdg_lanczos,
     bh_goldstone_jordan_chain,
     bh_momentum_matvec,
     bh_secular_matrix,
@@ -142,14 +141,6 @@ class MomentumLinearization:
         r"""Exact $k = 0$ $\mathrm{U}(1)$ Goldstone null mode and $K_0 v_G = 0$ residual."""
         return bh_goldstone_jordan_chain(self.state, self.U)
 
-    def lanczos_spectrum(
-        self, *, probe: str | tuple[Array, Array] = "density", steps: int = 32
-    ) -> dict[str, Array]:
-        r"""Matrix-free $\mathcal{O}(N)$ $g$-skew BdG Lanczos frequencies and response weights."""
-        return bh_bdg_lanczos(
-            self.state, self.U, self.sector, probe=probe, J=self.J, steps=steps
-        )
-
 
 def linearize(
     H,
@@ -162,7 +153,7 @@ def linearize(
     r"""Linearize a stationary state's flow, dispatching structured tangent sectors when given.
 
     - `tangent=MomentumSector(k)` on `BlochBosonGaussian`: $\mathcal{O}(N)$ `MomentumLinearization`
-      (3-moment pure and thermal Woodbury resolvent plus BdG Lanczos).
+      (3-moment pure and thermal Woodbury resolvent).
     - `tangent=None`: dense `observable.tangent.linearize(H, state, rtol=rtol)`.
     """
     if isinstance(tangent, MomentumSector):

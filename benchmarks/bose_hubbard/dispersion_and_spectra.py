@@ -557,7 +557,7 @@ def run_fig7_8():
     t1 = time.perf_counter()
     for k in ks8:
         tk0 = time.perf_counter()
-        W = np.asarray(lr.bh_beliaev_survival(st, U, k, jnp.asarray(t_grid), steps=160))
+        W = np.asarray(lr.bh_beliaev_survival(st, U, k, t_grid))
         data8[k] = W
         imin = int(np.argmin(W))
         print(

@@ -59,6 +59,18 @@ def boson_raising_tables(n_modes: int, n_bosons: int) -> BosonRaisingTables:
     return BosonRaisingTables(target, occupations, dimension)
 
 
+@jax.jit
+def _lower_mix_raise(v: Array, target: Array, occupations: Array, neighbours: Array, weights: Array) -> Array:
+    r"""Apply $\sum_{ab} H_{ab} b_a^\dagger b_b$ with $H_{ab} =$ `weights[a, i]` for $b =$ `neighbours[a, i]`."""
+
+    def raise_mode(out, row):
+        mode, columns, weight = row
+        lowered = jnp.sqrt(1.0 + occupations[columns]) * v[target[columns]]  # b_c v for the neighbours c
+        return out.at[target[mode]].add(jnp.sqrt(1.0 + occupations[mode]) * (weight @ lowered)), None
+
+    return jax.lax.scan(raise_mode, jnp.zeros_like(v), (jnp.arange(len(weights)), neighbours, weights))[0]
+
+
 def boson_sector_matvec(matrix: Array, tables: BosonRaisingTables, *, max_occupation: np.ndarray | None = None):
     r"""Matrix-free product `v -> H v` with $H = \sum_{ab} H_{ab} b_a^\dagger b_b$ in one boson-number sector.
 
@@ -77,7 +89,7 @@ def boson_sector_matvec(matrix: Array, tables: BosonRaisingTables, *, max_occupa
     inside = (neighbours >= 0) & (neighbours < modes.size)
     neighbours = np.clip(neighbours, 0, modes.size - 1)
     weights = jnp.where(inside, matrix[modes[:, None], neighbours], 0.0)
-    target, occupations = jnp.asarray(tables.target), jnp.asarray(tables.lower_occupations)
+    target, occupations, neighbours = map(jnp.asarray, (tables.target, tables.lower_occupations, neighbours))
     kept = None
     if max_occupation is not None:
         room = np.asarray(max_occupation, dtype=np.int16)[:, None] - tables.lower_occupations
@@ -90,13 +102,7 @@ def boson_sector_matvec(matrix: Array, tables: BosonRaisingTables, *, max_occupa
     def matvec(v):
         if kept is not None:
             v = jnp.where(kept, v, 0.0)
-
-        def raise_mode(out, row):
-            mode, columns, weight = row
-            lowered = jnp.sqrt(1.0 + occupations[columns]) * v[target[columns]]  # b_c v for the neighbours c
-            return out.at[target[mode]].add(jnp.sqrt(1.0 + occupations[mode]) * (weight @ lowered)), None
-
-        out, _ = jax.lax.scan(raise_mode, jnp.zeros_like(v), (jnp.asarray(modes), jnp.asarray(neighbours), weights))
+        out = _lower_mix_raise(v, target, occupations, neighbours, weights)
         return out if kept is None else jnp.where(kept, out, 0.0)
 
     return matvec
