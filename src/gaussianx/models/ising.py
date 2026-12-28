@@ -24,10 +24,10 @@ from dataclasses import dataclass, field
 import jax
 import jax.numpy as jnp
 from jax import Array, nn
-from jax.scipy.special import entr
 
 from .. import solvers
 from ..fock import renyi2_weights
+from ..gaussian import fermions
 
 
 @jax.tree_util.register_dataclass
@@ -70,9 +70,11 @@ def gibbs_observables(chain: OpenIsingChain, beta: Array | float) -> dict[str, A
     """
     beta = jnp.asarray(beta, float)
     u, s, vh = jnp.linalg.svd(chain.coupling_matrix())
-    excited = nn.sigmoid(-2.0 * jnp.where(s == 0, 0.0, beta[..., None] * s))  # probability of sigma_k = -1
+    finite = jnp.minimum(beta, jnp.sqrt(jnp.finfo(beta.dtype).max))  # at beta = inf a mode with s = 0 stays free
+    gap = 2.0 * finite[..., None] * s
+    excited = nn.sigmoid(-gap)  # probability of sigma_k = -1
     out = _averages(u, s, vh, 1.0 - 2.0 * excited)
-    entropy = (entr(excited) + entr(1.0 - excited)).mean(-1)
+    entropy = fermions.mode_entropy(gap).mean(-1)
     renyi2 = -jnp.log1p(-2.0 * excited * (1.0 - excited)).mean(-1)
     return {"beta": beta, **out, "entropy": entropy, "renyi2": renyi2, "free_energy": out["energy"] - entropy / beta}
 

@@ -73,15 +73,15 @@ def test_without_a_field_both_ground_states_have_the_same_weight():
 
 
 def test_derivatives_of_the_free_energy():
-    chain, betas = OpenIsingChain(64, 1.1, 0.85), jnp.array([0.2, 0.7, 1.5, 4.0, 12.0])
+    chain, betas = OpenIsingChain(64, 1.1, 0.85), jnp.array([0.2, 0.7, 1.5, 4.0, 12.0, 2000.0, jnp.inf])
     state = gibbs_observables(chain, betas)
 
     def free_energy(chain, beta):
         return gibbs_observables(chain, beta)["free_energy"]
 
-    by_beta = jax.vmap(jax.grad(lambda b: b * free_energy(chain, b)))(betas)
+    by_beta = jax.vmap(jax.grad(lambda b: b * free_energy(chain, b)))(betas[:-1])
     by_coupling = jax.vmap(jax.grad(free_energy), (None, 0))(chain, betas)
-    np.testing.assert_allclose(by_beta, state["energy"], atol=1e-13)
+    np.testing.assert_allclose(by_beta, state["energy"][:-1], atol=1e-13)
     np.testing.assert_allclose(by_coupling.h, -state["mx"], atol=1e-13)
     np.testing.assert_allclose(by_coupling.J, -state["zz"] * 63 / 64, atol=1e-13)
 
