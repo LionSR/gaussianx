@@ -177,7 +177,11 @@ def maps(run: Run) -> xr.Dataset:
     momenta = 2 * np.pi * np.arange(1 - size // 2, size // 2 + 1) / size
     coords = {"k_x": momenta, "k_y": momenta, "x": np.arange(1, size + 1), "y": np.arange(1, size + 1)}
     dims = {name: ("x", "y") if name == "displacement" else ("k_x", "k_y") for name in data}
-    return xr.Dataset({name: (dims[name], values) for name, values in data.items()}, coords)
+    attrs = {
+        "units": "Delta_k in units of the hopping amplitude, momenta in radians, positions in lattice constants",
+        "quadratures": "x = b + b^dagger; displacement is <x>, and the variances X_SC and X_CDW are 1 in the vacuum",
+    }
+    return xr.Dataset({name: (dims[name], values) for name, values in data.items()}, coords, attrs)
 
 
 def ranges(runs: Sequence[Run]) -> pd.DataFrame:
