@@ -1,12 +1,12 @@
 # Gaussian TDVP for the Bose–Hubbard Model & Thermal Landau Extension
 
-Compares Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a finite-temperature extension, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and $h$-skew Krylov propagator.
+Compares Figs. 1–8 of **Guaita, Hackl, Shi, Hubig, Demler & Cirac**, *Gaussian time-dependent variational principle for the Bose–Hubbard model*, [arXiv:1907.04837](https://arxiv.org/abs/1907.04837), plus a finite-temperature extension, using `gaussianx`'s matrix-free $O(N)$ Bloch solver, $5 \times 5$ augmented secular matrix, 3-moment pure + thermal Woodbury resolvent, and Chebyshev expansion of the time evolution.
 
 - **Ground state and spectra (Figs. 1–3, 5, 7–8).** For $\mu>-2$ the sampled energies satisfy $E_{\mathrm{coh}} > E_g > E_{\mathrm{Bog}}$. At $\mu=-2$ they coincide. Saved dispersions include a $41^3=68{,}921$-site lattice. The 1D data compare the continuum edge with the bare Bogoliubov dispersion and follow six real-time trajectories.
 - **Higgs gap and density response (Figs. 4, 6).** At $N=101$ and $1/U=5000$ the calculated gap is $0.669319\thinspace U$. The published curve appears to approach $0.78\thinspace U$. The zero-momentum density response is below $4.3\times10^{-13}$ in the saved results.
 - **Thermal extension.** The sampled free energies cross near $T=2.2243$. The superfluid branch has its last finite sample at $T=2.56$. The scan leaves the spinodal unresolved.
 
-[Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/gaussianx/models/bose_hubbard.py) · [O(N) Woodbury & Krylov](../../src/gaussianx/observable/low_rank.py)
+[Ground & Higgs gap script](ground_and_gap.py) · [Dispersion, spectra & thermal script](dispersion_and_spectra.py) · [Bloch solver](../../src/gaussianx/models/bose_hubbard.py) · [O(N) linear response](../../src/gaussianx/observable/low_rank.py)
 
 Figures: [Fig. 1](fig1_ground_energy.pdf) · [Figs. 2–3](fig2_3_dispersion.pdf) · [Fig. 4](fig4_higgs_gap.pdf) · [Figs. 5–6](fig5_6_spectra.pdf) · [Figs. 7–8](fig7_8_merge_beliaev.pdf) · [Thermal extension](fig_thermal_extension.pdf)
 
@@ -29,8 +29,8 @@ All benchmark calculations call reusable $O(N)$ primitives in `gaussianx`:
 
 - `gaussianx.models.bose_hubbard.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)` — solves the canonical fixed-density equations directly in $(a, b)$ (evaluating both superfluid and normal branches at $T > 0$ and selecting the lower Helmholtz free energy $F_H = E(\mu=0) - T S$), returning `(state, mu)`. The archive lacks per-point residuals.
 - `gaussianx.models.bose_hubbard.bogoliubov_ground_state(eps_k, U)` — coherent variational energy $E_{\mathrm{coh}}/N = -\varepsilon_0^2/(2U)$, gapless Bogoliubov dispersion $E_k^c = \sqrt{(\varepsilon_k - 2\varepsilon_0)^2 - \varepsilon_0^2}$, and non-variational Bogoliubov energy $E_{\mathrm{Bog}}/N = E_{\mathrm{coh}}/N - \frac{1}{2}\langle (\varepsilon_k - 2\varepsilon_0) - E_k^c \rangle_k$.
-- `gaussianx.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive`. A nonfinite root can trigger a bracket-midpoint fallback. The output files omit the fallback status.
-- `gaussianx.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid, *, steps=160)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$ via `geometry.krylov.g_skew_tridiagonal`, using automatic Krylov substepping for long times ($t \in [0, 500]$). The archive has no dense time series for a pointwise precision check.
+- `gaussianx.observable.low_rank.bh_isolated_modes(state, U, k, *, is_pure=True)` — bracketed root finder on the exact $5\times 5$ augmented secular matrix `bh_secular_matrix` ($\det M_k(\omega) = 0$, free of bare condensate poles at $\pm E_k$) returning `omega_G`, `omega_D`, `continuum_min`, `continuum_max`, and `omega_lowest_positive`. A mode that does not exist is NaN.
+- `gaussianx.observable.low_rank.bh_beliaev_survival(state, U, k, t_grid)` — matrix-free $O(N)$ real-time 1-quasiparticle survival probability $W_k(t) = |\langle \psi_k(0) | e^{K_k t} | \psi_k(0) \rangle_h / \langle \psi_k(0) | \psi_k(0) \rangle_h|^2$ for $|\psi_k(0)\rangle = \delta B_k^{g\dagger}|\psi_g\rangle$ ($u_{1\mathrm{p}} = (s_k, -i/s_k)$, $V_p = 0$) in the $K_k$-invariant Hessian metric $h = -\omega K_k$, from Chebyshev moments: a time $t$ needs about $\Omega t + 10\thinspace(\Omega t)^{1/3}$ applications of $K_k$, where $\Omega$ is the highest frequency. A test compares it with the dense matrix exponential on 41 sites.
 
 ---
 
@@ -149,4 +149,4 @@ Data: [`fig_thermal_branches.csv`](fig_thermal_branches.csv), [`fig_thermal_sele
 ## Performance summary (Apple Silicon CPU, JAX x64)
 
 - `ground_and_gap.py` (Fig. 1 + all 8 lattice sizes of Fig. 4 up to 2D $101^2$): **`5.5 s`**
-- `dispersion_and_spectra.py` (Figs. 2–3 including 3D $41^3$, Figs. 5–6 including 3D $41^3$ heatmaps/slices/Ward ID, Fig. 7, Fig. 8 with 6 $t \in [0, 500]$ Krylov trajectories, and 1D/2D thermal extension): **`172.5 s`** total. With fixed batch and Krylov sizes the algorithm uses $O(N)$ working memory. Peak allocation was not measured.
+- `dispersion_and_spectra.py` (Figs. 2–3 including 3D $41^3$, Figs. 5–6 including 3D $41^3$ heatmaps/slices/Ward ID, Fig. 7, Fig. 8 with six curves for $t \in [0, 500]$, and 1D/2D thermal extension): **`144 s`** total with two threads. With fixed batch sizes and times the algorithm uses $O(N)$ working memory. Peak allocation was not measured.

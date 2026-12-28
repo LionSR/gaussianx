@@ -398,6 +398,7 @@ class ADGaussianResult(NamedTuple):
     ad: ADFrameParams
 
 
+@jax.jit(static_argnames=("m_cut", "n_iters"))
 def ad_gaussian_photon_periodic(
     g: Array | float,
     *,

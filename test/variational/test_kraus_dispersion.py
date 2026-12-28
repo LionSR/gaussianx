@@ -24,10 +24,10 @@ from gaussianx.observable.fermion_rpa import (
     afm_spinwave_mode,
     bcs_rpa_collective_mode,
     bcs_rpa_sector_spectrum,
-    bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
     solve_hubbard_afm,
     solve_hubbard_bcs,
+    two_quasiparticle_edge,
 )
 from gaussianx.observable.mean_field import bcs_at_filling, bcs_at_potential, critical_beta, thermal_gap
 from gaussianx.observable.tangent import linearize
@@ -143,7 +143,7 @@ def test_bcs_goldstone_sound_mode_on_31x31():
     # Small Q = (1, 0) and (2, 0): linear acoustic dispersion omega(Q) = c_s |Q| < 2*Delta
     w1 = bcs_rpa_collective_mode(st, (1, 0))
     w2 = bcs_rpa_collective_mode(st, (2, 0))
-    edge1 = bcs_rpa_two_qp_edge(st, (1, 0))
+    edge1 = two_quasiparticle_edge(st, (1, 0))
     assert 0.0 < w1 < w2 < edge1
     # Linear sound speed check: w2 / w1 should be close to 2 (within dispersion curvature)
     assert 1.85 < w2 / w1 < 2.05
@@ -316,7 +316,7 @@ def test_response_of_discrete_spin_balanced_determinant():
     np.testing.assert_array_equal(state.v_k**2, [1.0, 0.0])
     np.testing.assert_array_equal(state.xi_k, [0.5, 2.5])
     np.testing.assert_array_equal(state.E_k, [-0.5, 2.5])
-    assert bcs_rpa_two_qp_edge(state, (0,)) == -1.0
+    assert two_quasiparticle_edge(state, (0,)) == -1.0
     assert np.isnan(bcs_rpa_collective_mode(state, (0,)))
     # At zero frequency the bare amplitude response is (1/(-1) + 1/5)/2.
     _, bubble = bcs_rpa_woodbury(state, (0,), 0.0)

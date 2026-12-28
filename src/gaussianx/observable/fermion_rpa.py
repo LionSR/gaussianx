@@ -186,14 +186,17 @@ def solve_hubbard_afm(
     )
 
 
-def _roll_nd(arr: Array, shift: tuple[int, ...]) -> Array:
-    out = arr
-    for ax, s in enumerate(shift):
-        if s != 0:
-            out = jnp.roll(out, -int(s), axis=ax)
-    return out
+def _shifted(values: Array, q_idx: tuple[int, ...]) -> Array:
+    r"""The values at the momenta $\mathbf{k} + \mathbf{Q}$."""
+    return jnp.roll(values, -jnp.asarray(q_idx), tuple(range(len(q_idx))))
 
 
+def two_quasiparticle_edge(state: HubbardBCSState | HubbardAFMState, q_idx: tuple[int, ...]) -> Array:
+    r"""Lower edge $\min_{\mathbf{k}}(E_{\mathbf{k}} + E_{\mathbf{k}+\mathbf{Q}})$ of the pair continuum."""
+    return jnp.min(state.E_k + _shifted(state.E_k, q_idx))
+
+
+@jax.jit
 def bcs_rpa_woodbury(
     state: HubbardBCSState,
     q_idx: tuple[int, ...],
@@ -209,9 +212,9 @@ def bcs_rpa_woodbury(
     u_k = state.u_k.ravel()
     v_k = state.v_k.ravel()
     E_k = state.E_k.ravel()
-    u_q = _roll_nd(state.u_k, q_idx).ravel()
-    v_q = _roll_nd(state.v_k, q_idx).ravel()
-    E_q = _roll_nd(state.E_k, q_idx).ravel()
+    u_q = _shifted(state.u_k, q_idx).ravel()
+    v_q = _shifted(state.v_k, q_idx).ravel()
+    E_q = _shifted(state.E_k, q_idx).ravel()
 
     n_sites = u_k.shape[0]
     Om = E_k + E_q
@@ -247,96 +250,32 @@ def bcs_rpa_susceptibility(
     return jnp.linalg.solve(K4, Pi0)
 
 
-def bcs_rpa_two_qp_edge(state: HubbardBCSState, q_idx: tuple[int, ...]) -> float:
-    r"""Lower edge of the two-quasiparticle continuum $\min_{\mathbf{k}}(E_{\mathbf{k}} + E_{\mathbf{k}+\mathbf{Q}})$."""
-    E_q = _roll_nd(state.E_k, q_idx)
-    return float(jnp.min(state.E_k + E_q))
+def _lowest_zero(determinant, state: HubbardBCSState | HubbardAFMState, q_idx: tuple[int, ...]) -> Array:
+    """Lowest zero of `determinant(omega, state, q_idx)` between 0 and the two-quasiparticle edge, or NaN."""
+    grid = jnp.linspace(1e-7, 1.0 - 1e-7, 256) * two_quasiparticle_edge(state, q_idx)
+    return solvers.scan_roots(determinant, grid, state, q_idx, max_roots=1, xtol=1e-13)[0]
 
 
-def _locate_sign_change_bracket(
-    grid: np.ndarray,
-    vals: np.ndarray,
-    *,
-    pick: str = "first",
-) -> tuple[float, float, float, float] | float | None:
-    """Return an exact grid zero, `(lo, hi, flo, fhi)` sign-change bracket, or `None`."""
-    g = np.asarray(grid, dtype=np.float64)
-    v = np.asarray(vals, dtype=np.float64)
-    brackets: list[tuple[float, float, float, float]] = []
-    for i in range(g.size - 1):
-        vi, vj = float(v[i]), float(v[i + 1])
-        if not (np.isfinite(vi) and np.isfinite(vj)):
-            continue
-        if vi == 0.0:
-            return float(g[i])
-        if (vi > 0.0) != (vj > 0.0):
-            brackets.append((float(g[i]), float(g[i + 1]), vi, vj))
-    if not brackets:
-        return None
-    return brackets[0] if pick == "first" else brackets[-1]
+def _bcs_determinant(omega: Array | float, state: HubbardBCSState, q_idx: tuple[int, ...]) -> Array:
+    """Determinant of the charge–Higgs–Goldstone block."""
+    return jnp.linalg.det(bcs_rpa_woodbury(state, q_idx, omega)[0][:3, :3]).real
 
 
-def _find_secular_root(
-    eval_batch,
-    eval_scalar,
-    lo: float,
-    hi: float,
-    *,
-    n_scan: int = 256,
-    xtol: float = 1.0e-13,
-    max_steps: int = 64,
-) -> float:
-    """Scan `[lo, hi]` with `eval_batch`, bracket the first sign change, and refine via `solvers.bracketed`."""
-    ws = jnp.linspace(lo, hi, n_scan)
-    vals = np.asarray(eval_batch(ws))
-    found = _locate_sign_change_bracket(np.asarray(ws, dtype=np.float64), vals, pick="first")
-    if found is None:
-        return float("nan")
-    if isinstance(found, float):
-        return found
-    b_lo, b_hi, _, _ = found
-    root, _, _ = solvers.bracketed(
-        eval_scalar,
-        jnp.asarray(b_lo),
-        jnp.asarray(b_hi),
-        xtol=xtol,
-        max_steps=max_steps,
-    )
-    return float(root)
+def _afm_determinant(omega: Array | float, state: HubbardAFMState, q_idx: tuple[int, ...]) -> Array:
+    return jnp.linalg.det(afm_rpa_woodbury(state, q_idx, omega)[0]).real
 
 
-def bcs_rpa_collective_mode(
-    state: HubbardBCSState,
-    q_idx: tuple[int, ...],
-    *,
-    n_scan: int = 256,
-    max_steps: int = 64,
-) -> float:
+@jax.jit
+def bcs_rpa_collective_mode(state: HubbardBCSState, q_idx: tuple[int, ...]) -> Array:
     r"""Find the lowest collective (Anderson–Bogoliubov) mode $\omega_{\mathrm{coll}}(\mathbf{Q})$ below the 2-QP edge.
 
     Returns `0.0` at $\mathbf{Q} = \mathbf{0}$ when $\Delta > 0$ (exact Goldstone
     mode), or `nan` if no discrete mode exists below the two-quasiparticle continuum.
     """
-    edge = bcs_rpa_two_qp_edge(state, q_idx)
-    if edge <= 1.0e-12:
-        return float("nan")
-    if all(int(qi) % L == 0 for qi, L in zip(q_idx, state.shape)) and state.gap > 1.0e-9:
-        K4_0, _ = bcs_rpa_woodbury(state, q_idx, 0.0)
-        if abs(float(jnp.linalg.det(K4_0[:3, :3]))) < 1.0e-7:
-            return 0.0
-
-    def _det3(w):
-        K4, _ = bcs_rpa_woodbury(state, q_idx, w)
-        return jnp.linalg.det(K4[:3, :3]).real
-
-    return _find_secular_root(
-        lambda ws: jnp.linalg.det(bcs_rpa_woodbury(state, q_idx, ws)[0][:, :3, :3]).real,
-        _det3,
-        1.0e-7 * edge,
-        edge * (1.0 - 1.0e-7),
-        n_scan=n_scan,
-        max_steps=max_steps,
-    )
+    uniform = jnp.all(jnp.asarray(q_idx) % jnp.asarray(state.E_k.shape) == 0)
+    goldstone = uniform & (state.gap > 1e-9) & (jnp.abs(_bcs_determinant(0.0, state, q_idx)) < 1e-7)
+    omega = jnp.where(goldstone, 0.0, _lowest_zero(_bcs_determinant, state, q_idx))
+    return jnp.where(two_quasiparticle_edge(state, q_idx) > 1e-12, omega, jnp.nan)
 
 
 def bcs_rpa_sector_spectrum(
@@ -358,9 +297,9 @@ def bcs_rpa_sector_spectrum(
     u_k = np.asarray(state.u_k).ravel()
     v_k = np.asarray(state.v_k).ravel()
     E_k = np.asarray(state.E_k).ravel()
-    u_q = np.asarray(_roll_nd(state.u_k, q_idx)).ravel()
-    v_q = np.asarray(_roll_nd(state.v_k, q_idx)).ravel()
-    E_q = np.asarray(_roll_nd(state.E_k, q_idx)).ravel()
+    u_q = np.asarray(_shifted(state.u_k, q_idx)).ravel()
+    v_q = np.asarray(_shifted(state.v_k, q_idx)).ravel()
+    E_q = np.asarray(_shifted(state.E_k, q_idx)).ravel()
     N = u_k.size
     Om = E_k + E_q
     sN = np.sqrt(float(N))
@@ -403,6 +342,7 @@ def bcs_rpa_sector_spectrum(
     return jnp.asarray(singlet), jnp.asarray(triplet)
 
 
+@jax.jit
 def afm_rpa_woodbury(
     state: HubbardAFMState,
     q_idx: tuple[int, ...],
@@ -411,8 +351,8 @@ def afm_rpa_woodbury(
     r"""Exact $\mathcal{O}(N)$ $2 \times 2$ Schrieffer–Wen–Zhang transverse spin-wave RPA matrix $K_{\mathrm{sw}}(\mathbf{Q}, z)$."""
     eps_k = state.eps_k
     E_k = state.E_k
-    eps_q = _roll_nd(eps_k, q_idx)
-    E_q = _roll_nd(E_k, q_idx)
+    eps_q = _shifted(eps_k, q_idx)
+    E_q = _shifted(E_k, q_idx)
     Om = E_k + E_q
     daf = state.gap
     daf2 = daf * daf
@@ -437,32 +377,15 @@ def afm_rpa_woodbury(
     return jax.vmap(_one)(z_arr)
 
 
-def afm_spinwave_mode(
-    state: HubbardAFMState,
-    q_idx: tuple[int, ...],
-    *,
-    n_scan: int = 256,
-    max_steps: int = 64,
-) -> float:
-    r"""Find the exact transverse spin-wave (magnon) dispersion $\omega_{\mathrm{sw}}(\mathbf{Q})$ of the Néel AFM."""
-    E_q = _roll_nd(state.E_k, q_idx)
-    edge = float(jnp.min(state.E_k + E_q))
-    K0, _ = afm_rpa_woodbury(state, q_idx, 0.0)
-    if abs(float(jnp.linalg.det(K0))) < 1.0e-7:
-        return 0.0
+@jax.jit
+def afm_spinwave_mode(state: HubbardAFMState, q_idx: tuple[int, ...]) -> Array:
+    r"""Find the exact transverse spin-wave (magnon) dispersion $\omega_{\mathrm{sw}}(\mathbf{Q})$ of the Néel AFM.
 
-    def _det2(w):
-        K2, _ = afm_rpa_woodbury(state, q_idx, w)
-        return jnp.linalg.det(K2).real
-
-    return _find_secular_root(
-        lambda ws: jnp.linalg.det(afm_rpa_woodbury(state, q_idx, ws)[0]).real,
-        _det2,
-        1.0e-7 * edge,
-        edge * (1.0 - 1.0e-7),
-        n_scan=n_scan,
-        max_steps=max_steps,
-    )
+    Returns `0.0` for the Goldstone modes at $\mathbf{Q} = \mathbf{0}$ and $(\pi, \pi)$, and `nan` if there is no
+    mode below the two-quasiparticle edge.
+    """
+    goldstone = jnp.abs(_afm_determinant(0.0, state, q_idx)) < 1e-7
+    return jnp.where(goldstone, 0.0, _lowest_zero(_afm_determinant, state, q_idx))
 
 
 __all__ = [
@@ -473,8 +396,8 @@ __all__ = [
     "bcs_rpa_collective_mode",
     "bcs_rpa_sector_spectrum",
     "bcs_rpa_susceptibility",
-    "bcs_rpa_two_qp_edge",
     "bcs_rpa_woodbury",
     "solve_hubbard_afm",
     "solve_hubbard_bcs",
+    "two_quasiparticle_edge",
 ]

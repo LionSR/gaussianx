@@ -2,7 +2,6 @@ r"""Krylov methods for operators given as JAX functions.
 
 1. `eigsh`: extremal eigenpairs of a Hermitian operator with SciPy or CuPy.
 2. `krylov_expm_multiply`: compiled $\exp(-i\,\mathrm{d}t\,H) v_0$ in $O(D)$ memory (`fock` and TDVP).
-3. `g_skew_tridiagonal`: Lanczos basis of a skew-adjoint operator in a metric $g$ (linearized Gaussian flows).
 """
 
 import os
@@ -16,69 +15,6 @@ from jax.tree_util import Partial
 
 from ..results import SolveResult
 from .tangent import eigh
-
-
-def g_skew_tridiagonal(
-    apply_J,
-    apply_g,
-    v0: Array,
-    *,
-    max_iter: int,
-    rtol: float = 1e-13,
-) -> tuple[Array, Array, Array]:
-    r"""Build a $g$-orthonormal skew-Lanczos tridiagonal basis starting from `v0`.
-
-    Assumes `apply_J` is skew-adjoint under the symmetric positive semidefinite
-    inner product $\langle u, v \rangle_g = u^{\mathsf{T}} g v$ (`apply_g`).
-    Returns `(betas, norm0, V)` where `betas` has shape `(m - 1,)` (subdiagonal
-    of the skew tridiagonal matrix $T_m$), `norm0` is $\sqrt{\langle v_0, v_0 \rangle_g}$,
-    and `V` has shape `(m, n)`.
-    """
-    norm0 = jnp.sqrt(jnp.maximum(jnp.dot(v0, apply_g(v0)), 0.0))
-    n = v0.shape[0]
-    m = min(max_iter, n)
-
-    def build_nonzero():
-        q0 = v0 / norm0
-        V0 = jnp.zeros((m, n), dtype=v0.dtype).at[0].set(q0)
-        betas0 = jnp.zeros((max(m - 1, 1),), dtype=v0.dtype)
-
-        def body(carry, k):
-            V, betas, active = carry
-            v = V[k]
-            w = apply_J(v)
-            gV = jax.vmap(apply_g)(V)  # (m, n)
-            overlaps = jnp.where(jnp.arange(m) <= k, gV @ w, 0.0)
-            w = w - overlaps @ V
-            beta = jnp.sqrt(jnp.maximum(jnp.dot(w, apply_g(w)), 0.0))
-            still_ok = active & (beta > rtol * norm0)
-            v_next = jnp.where(still_ok, w / jnp.where(still_ok, beta, 1.0), 0.0)
-            V = jax.lax.cond(
-                k + 1 < m,
-                lambda A: A.at[k + 1].set(v_next),
-                lambda A: A,
-                V,
-            )
-            betas = jax.lax.cond(
-                k < m - 1,
-                lambda B: B.at[k].set(jnp.where(still_ok, beta, 0.0)),
-                lambda B: B,
-                betas,
-            )
-            return (V, betas, still_ok), None
-
-        (V, betas, _), _ = jax.lax.scan(body, (V0, betas0, jnp.asarray(True)), jnp.arange(m))
-        return betas[: max(m - 1, 0)], norm0, V
-
-    return jax.lax.cond(
-        norm0 > rtol,
-        build_nonzero,
-        lambda: (
-            jnp.zeros((max(m - 1, 0),), dtype=v0.dtype),
-            jnp.zeros((), dtype=v0.dtype),
-            jnp.zeros((m, n), dtype=v0.dtype),
-        ),
-    )
 
 
 def _lanczos_tridiag(matvec, v0: Array, m: int):

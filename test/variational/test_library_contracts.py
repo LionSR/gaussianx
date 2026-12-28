@@ -11,8 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 
 import gaussianx as ng
-from gaussianx.models import structured_bath
-from gaussianx.observable import resolvent
+from gaussianx.models import bose_hubbard, boson_impurity_bound, structured_bath
+from gaussianx.models.bose_polaron import quench_dynamics
+from gaussianx.observable import entanglement, fermion_rpa, low_rank, resolvent
 from gaussianx.transformations.base import Transformation
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
@@ -430,6 +431,13 @@ def test_repeated_eager_calls_do_not_compile(caplog):
         orbitals = jnp.asarray(np.linalg.qr(Z[0])[0])
         thermal = ng.vqs.CanonicalSpinSlater(orbitals, orbitals, alpha, alpha, 2, 2)
         rotation, key = ng.transformations.SpinControlledRotation.zero(4), jax.random.key(0)
+        ring = ng.lattice.Lattice.from_unit_cell([[1]], (4,), bonds=[(0, 0, (1,))])
+        heisenberg = ng.operator.SpinHamiltonian.from_lattice(ring, exchange=np.eye(3))
+        heisenberg = ng.fock.compile_operator(heisenberg, ng.fock.SpinFock(4, n_up=2), mode="matvec")
+        bosons, uniform = ng.fock.boson_raising_tables(3, 2), ng.vqs.BosonGaussian.vacuum(3)
+        antiferromagnet = fermion_rpa.solve_hubbard_afm((4, 4), u=2.0)
+        superfluid = bose_hubbard.solve_bloch(ng.lattice.dispersion_cubic((5,), mu=0.1), (5,), U=1.0, T=0.0)
+        polaron = quench_dynamics.BosePolaronQuenchModel.build(a_bb=0.05, n_k=32)
         calls = {
             "Pfaffian": lambda: pfaffian.pf(covariance, offdiag=True),
             "factors": lambda: pfaffian.factorize(covariance - covariance.T, skew=True, offdiag=True),
@@ -445,6 +453,23 @@ def test_repeated_eager_calls_do_not_compile(caplog):
             "samples of a determinant": lambda: ng.gaussian.fock_slater.sample_slater_fock(key, orbitals[:, :2], 8),
             "samples of a thermal state": lambda: thermal.sample_labels(key, 8),
             "samples of a rotated state": lambda: rotation.sample_joint(key, thermal, 8),
+            "spin sector": lambda: heisenberg.matvec(jnp.ones(6)),
+            "boson sector": lambda: ng.fock.boson_sector_matvec(jnp.eye(3), bosons)(jnp.ones(6)),
+            "random boson state": lambda: uniform.perturb(key),
+            "tridiagonal evolution": lambda: ng.dynamics.tridiagonal_pade_evolve(
+                alpha, alpha[1:], orbitals + 0j, 0.1, 3, ng.dynamics.pade_poles(2)
+            ),
+            "purity of spins": lambda: entanglement.renyi2_purity_exact(orbitals[:, :2], jnp.asarray(Z[0]), (0, 2)),
+            "purity of determinants": lambda: entanglement.gaussian_sum_renyi2_profile(
+                ng.vqs.GaussianSum(jnp.ones(2), ng.vqs.SlaterKet(jnp.stack([orbitals[:, :2], orbitals[:, 1:3]])))
+            ),
+            "spin wave": lambda: fermion_rpa.afm_spinwave_mode(antiferromagnet, (1, 0)),
+            "modes of a superfluid": lambda: low_rank.bh_isolated_modes(superfluid, 1.0, 1),
+            "decay of a quasiparticle": lambda: low_rank.bh_beliaev_survival(superfluid, 1.0, 1, alpha),
+            "bound state at an impurity": lambda: boson_impurity_bound.single_excitation_bound_state(
+                boson_impurity_bound.BosonImpurityModel(0.2, 0.3)
+            ),
+            "dimer": lambda: polaron.dimer_energy(2.0),
         }
         for name, call in calls.items():
             call()

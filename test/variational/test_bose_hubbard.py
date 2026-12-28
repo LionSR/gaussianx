@@ -269,15 +269,20 @@ def test_goldstone_mode_and_collective_frequencies():
     assert 2 <= jnp.sum(smallest < 1e-9) < len(frequencies)
 
 
-def test_lanczos_spectrum_reproduces_the_susceptibility():
-    """Lanczos frequencies and weights of the density probe sum to the momentum-space susceptibility."""
-    N, U = 5, 0.9
-    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=0.0)
-    sector = response.linearize(U, solution, tangent=MomentumSector(1))
-    spectrum = sector.lanczos_spectrum(probe="density", steps=20)
-    w, weight = spectrum["frequencies"], spectrum["weights"]
-    chi = jnp.sum(2.0 * w * weight / (Z_GRID[:, None] ** 2 - w**2), axis=-1)
-    np.testing.assert_allclose(chi, sector.susceptibility("density", z=Z_GRID), atol=1e-11)
+@pytest.mark.parametrize("T", [0.0, 0.5])
+def test_isolated_modes_are_frequencies_of_the_dense_linearization(T):
+    """The isolated modes of all momenta belong to the real-space spectrum, and the highest one is its upper end."""
+    N, U = 6, 1.0
+    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=T)
+    H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=0.1)
+    frequencies = response.linearize(H, solution.to_real_space_1d()).modes().frequencies
+    modes = [low_rank.bh_isolated_modes(solution, U, k, is_pure=T == 0.0) for k in range(N)]
+    assert modes[0]["omega_G"] == 0.0
+    for mode in modes:
+        for name in ("omega_D", "omega_lowest_positive"):
+            assert jnp.min(jnp.abs(frequencies - mode[name])) < 1e-9
+        assert mode["omega_lowest_positive"] <= mode["continuum_max"] < mode["omega_D"]
+    np.testing.assert_allclose(max(mode["omega_D"] for mode in modes), jnp.max(frequencies), rtol=1e-12)
 
 
 def test_ward_identity_in_three_dimensions():
@@ -301,24 +306,33 @@ def test_flow_susceptibility_of_a_forced_oscillator():
     np.testing.assert_allclose(chi, 2.0 / (1.0 - Z_GRID**2), atol=1e-13)
 
 
-@pytest.mark.parametrize("N, k, t_max", [(41, 6, 60.0), (101, 15, 300.0)])
-def test_survival_probability_matches_the_dense_propagator(N, k, t_max):
-    """The Krylov survival probability equals the dense matrix exponential, in one shot (N = 41) and in substeps (N = 101)."""
+def test_survival_probability_matches_the_dense_propagator():
+    """The Chebyshev expansion agrees with the matrix exponential at times of either sign and in any order."""
     from scipy.linalg import expm
 
-    U = 0.05
+    N, U, k = 41, 0.05, 6
     solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.0, J=1.0), (N,), U=U, T=0.0)
-    times = np.linspace(0.0, t_max, 13)
+    times = np.array([[0.0, 300.0, -40.0], [7.3, 0.2, 40.0]])
     survival = low_rank.bh_beliaev_survival(solution, U, k, times)
 
-    K_op, _, _, h_op, s_p, _, k_flat = low_rank._pure_tangent_ops(solution, U, (k,))
-    basis = jnp.eye(2 + 2 * N, dtype=solution.u_k.dtype)
-    K, h = (np.asarray(jax.vmap(op)(basis)).T for op in (K_op, h_op))
-    s_k = float(s_p[k_flat])
-    start = np.zeros(2 + 2 * N, dtype=complex)
-    start[0], start[1] = s_k, -1j / s_k
-    overlaps = np.array([start.conj() @ h @ expm(K * t) @ start for t in times])
-    dense = np.abs(overlaps / overlaps[0]) ** 2
+    flow = low_rank.bh_momentum_matvec(solution, U, k)
 
-    assert 0.05 < float(np.min(dense)) < 0.95
+    def generator(y):
+        u, V = flow(y[:2], y[2:].reshape(N, 2, 2))
+        return jnp.concatenate([u, V.ravel()])
+
+    K = np.asarray(jax.vmap(generator)(jnp.eye(2 + 4 * N))).T
+    s_k = float(solution.u_k[k] + solution.v_k[k])
+    start = np.zeros(2 + 4 * N, dtype=complex)
+    start[:2] = s_k, -1j / s_k
+    # The overlap in the metric -omega K, with the symplectic form omega = [[0, 1/2], [-1/2, 0]] of the condensate
+    bra = 0.5 * (start[1].conj() * K[0] - start[0].conj() * K[1])
+    dense = np.array([bra @ expm(K * t) @ start for t in times.ravel()]).reshape(times.shape)
+    dense = np.abs(dense / dense[0, 0]) ** 2
+
+    assert 0.05 < np.min(dense) < 0.95
     np.testing.assert_allclose(survival, dense, atol=1e-10)
+
+    with jax.enable_x64(False):
+        single = jax.tree.map(jnp.float32, solution)
+        np.testing.assert_allclose(low_rank.bh_beliaev_survival(single, U, k, times), dense, atol=1e-3)

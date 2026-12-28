@@ -36,10 +36,10 @@ from ..observable.fermion_rpa import (
     bcs_rpa_collective_mode,
     bcs_rpa_sector_spectrum,
     bcs_rpa_susceptibility,
-    bcs_rpa_two_qp_edge,
     bcs_rpa_woodbury,
     solve_hubbard_afm,
     solve_hubbard_bcs,
+    two_quasiparticle_edge,
 )
 from ..observable.tangent import linearize
 from ..operator.hubbard import Hubbard
@@ -463,15 +463,13 @@ def hubbard_rpa_path(
     w_coll, w_edge = np.zeros(n_q), np.zeros(n_q)
     spec_phase, spec_charge = np.zeros((n_q, w_grid.size)), np.zeros((n_q, w_grid.size))
     for i, q in enumerate(pts):
+        w_edge[i] = two_quasiparticle_edge(state, q)
         if isinstance(state, HubbardAFMState):
-            E_q = np.roll(np.roll(np.asarray(state.E_k), -q[0], axis=0), -q[1], axis=1)
-            w_edge[i] = float(np.min(np.asarray(state.E_k) + E_q))
             w_coll[i] = afm_spinwave_mode(state, q)
             K2, chi0 = afm_rpa_woodbury(state, q, z_grid)
             chi_rpa = jnp.linalg.solve(K2, chi0)
             phase_channel, charge_channel = 0, 1
         else:
-            w_edge[i] = bcs_rpa_two_qp_edge(state, q)
             w_coll[i] = bcs_rpa_collective_mode(state, q)
             chi_rpa = bcs_rpa_susceptibility(state, q, z_grid)
             # Goldstone phase; charge density for u < 0 and spin-z for u > 0

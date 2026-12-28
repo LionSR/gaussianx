@@ -1,4 +1,4 @@
-r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent and BdG Lanczos for Bose–Hubbard (1907.04837).
+r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent of the Bose–Hubbard model (1907.04837).
 
 Linearizes the real-space Bose–Hubbard Gaussian TDVP equations around any homogeneous
 $d$-dimensional `BlochBosonGaussian` state (pure $T = 0$ or thermal $T > 0$, superfluid or
@@ -18,6 +18,7 @@ Formulation:
 """
 
 from dataclasses import dataclass
+from functools import partial
 import math
 
 import numpy as np
@@ -26,11 +27,8 @@ import jax.numpy as jnp
 from jax import Array
 
 from .. import solvers
-from ..geometry.krylov import g_skew_tridiagonal
-from ..geometry.tangent import eigh
 from ..lattice import dispersion_cubic
 from ..vqs.bloch_boson import BlochBosonGaussian
-from .fermion_rpa import _locate_sign_change_bracket
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +47,7 @@ def _normalize_k(k: int | tuple[int, ...] | MomentumSector, shape: tuple[int, ..
     elif isinstance(k, int):
         k_t = (k,)
     else:
-        k_t = tuple(int(c) for c in k)
+        k_t = tuple(k)
     if len(k_t) != len(shape):
         raise ValueError(f"Momentum tuple {k_t} does not match lattice shape {shape}.")
     return tuple(ki % L for ki, L in zip(k_t, shape))
@@ -362,80 +360,50 @@ def bh_secular_matrix(
     return out[0] if scalar else out
 
 
-def _secular_det_scalar(w: Array, sector_args, *, is_pure: bool) -> Array:
-    zc = jnp.asarray([w], dtype=jnp.result_type(sector_args[0].dtype, 1j))
-    return jnp.linalg.det(_secular_matrix_chunk(zc, sector_args, is_pure=is_pure)[0]).real
+def _secular_determinant(omega: Array, sector_args, is_pure: bool) -> Array:
+    r"""Return $\det M_k(\omega)$, which is real at a real frequency."""
+    z = jnp.asarray([omega], dtype=jnp.result_type(sector_args[0].dtype, 1j))
+    return jnp.linalg.det(_secular_matrix_chunk(z, sector_args, is_pure=is_pure)[0]).real
 
 
-@jax.jit(static_argnames=("is_pure",))
-def _bh_secular_det_batch(w_arr: Array, sector_args, *, is_pure: bool) -> Array:
-    return jax.lax.map(
-        lambda w: _secular_det_scalar(w, sector_args, is_pure=is_pure),
-        w_arr,
-        batch_size=16,
+def _open_interval(lower: Array, upper: Array) -> Array:
+    """Grid inside `(lower, upper)`: uniform in the middle, geometric towards the ends, NaN for an empty interval."""
+    width = jnp.where(upper > lower, upper - lower, jnp.nan)
+    near_lower, near_upper = (
+        jnp.geomspace(jnp.minimum(1e-11 * (1.0 + end), 1e-5 * width), 0.1 * width, 22) for end in (lower, upper)
     )
+    middle = lower + width * jnp.linspace(0.02, 0.98, 56)
+    return jnp.sort(jnp.concatenate([lower + near_lower, middle, upper - near_upper]))
 
 
-@jax.jit(static_argnames=("is_pure",))
-def _refine_secular_bracket(
-    lo: Array, hi: Array, xtol: Array, sector_args, *, is_pure: bool
-) -> Array:
-    x, _, _ = solvers.bracketed(
-        lambda w, args: _secular_det_scalar(w, args, is_pure=is_pure),
-        lo,
-        hi,
-        sector_args,
-        xtol=xtol,
-        max_steps=100,
+@partial(jax.jit, static_argnames="is_pure")
+def _isolated_modes(state: BlochBosonGaussian, U: Array, k: tuple[int, ...], is_pure: bool) -> dict[str, Array]:
+    sector_args = _prep_sector_args(state, U, k)
+    E_p, E_q = sector_args[:2]
+    pairs = E_p + E_q
+    lower, upper = jnp.min(pairs), jnp.max(pairs)
+    landau = 0.0 if is_pure else jnp.max(jnp.abs(E_p - E_q))
+
+    def lowest_root(grid):
+        determinant = partial(_secular_determinant, is_pure=is_pure)
+        return solvers.scan_roots(determinant, grid, sector_args, max_roots=1, batch_size=5)[0]
+
+    # The Goldstone mode makes the determinant vanish as omega^2 at k = 0: search above its rounding errors.
+    goldstone = (state.phase == "superfluid") & jnp.all(jnp.asarray(k) == 0)
+    start = jnp.where(goldstone, jnp.maximum(landau, 1e-3 * lower), landau)
+    second_pair = jnp.nanmin(jnp.where(pairs > lower + 1e-11 * (1.0 + lower), pairs, jnp.nan))
+    # Above the continuum the determinant has no pole and is negative at large frequencies: a sign change is a root.
+    beyond = upper + jnp.geomspace(1e-11 * (1.0 + upper), 1e4 * jnp.maximum(U, 1.0), 100)
+    below, between, above = jax.vmap(lowest_root)(
+        jnp.stack([_open_interval(start, lower), _open_interval(lower, second_pair), beyond])
     )
-    return x
-
-
-def _refine_bracket(
-    sector_args, lo: float, hi: float, flo: float, fhi: float, tol: float, *, is_pure: bool
-) -> float:
-    r"""JAX Chandrupatla root refinement on a verified sign-change bracket $[\text{lo}, \text{hi}]$."""
-    if flo == 0.0:
-        return lo
-    if fhi == 0.0:
-        return hi
-    xtol = tol * (1.0 + 0.5 * abs(lo + hi))
-    with jax.enable_x64():
-        x = _refine_secular_bracket(
-            jnp.asarray(lo, dtype=jnp.float64),
-            jnp.asarray(hi, dtype=jnp.float64),
-            jnp.asarray(xtol, dtype=jnp.float64),
-            sector_args,
-            is_pure=is_pure,
-        )
-    return float(x) if bool(jnp.isfinite(x)) else 0.5 * (lo + hi)
-
-
-def _find_bracket_root(
-    eval_det, sector_args, lo: float, hi: float, tol: float, *, is_pure: bool, pick: str = "first"
-) -> float | None:
-    r"""Scan an open pole-free interval $(\text{lo}, \text{hi})$ with multi-scale endpoint clustering and refine root."""
-    span = hi - lo
-    if span <= 1e-13 * (1.0 + abs(lo)):
-        return None
-    eps_lo = min(1e-11 * (1.0 + abs(lo)), 1e-5 * span)
-    eps_hi = min(1e-11 * (1.0 + abs(hi)), 1e-5 * span)
-    left_cluster = lo + np.geomspace(eps_lo, 0.1 * span, 22)
-    right_cluster = hi - np.geomspace(eps_hi, 0.1 * span, 22)
-    uniform = np.linspace(lo + 0.02 * span, hi - 0.02 * span, 56)
-    grid = np.unique(np.concatenate([left_cluster, uniform, right_cluster]))
-    grid = grid[(grid > lo) & (grid < hi)]
-    if grid.size < 2:
-        return None
-    vals = eval_det(grid)
-    finite = np.isfinite(vals)
-    grid, vals = grid[finite], vals[finite]
-    if grid.size < 2:
-        return None
-    found = _locate_sign_change_bracket(grid, vals, pick=pick)
-    if found is None or isinstance(found, float):
-        return found
-    return _refine_bracket(sector_args, *found, tol, is_pure=is_pure)
+    return {
+        "omega_G": jnp.where(goldstone, 0.0, below),
+        "omega_D": above,
+        "continuum_min": lower,
+        "continuum_max": upper,
+        "omega_lowest_positive": jnp.where(jnp.isnan(below), between, below),
+    }
 
 
 def bh_isolated_modes(
@@ -444,105 +412,26 @@ def bh_isolated_modes(
     k: int | tuple[int, ...] | MomentumSector,
     *,
     is_pure: bool = True,
-    tol: float = 1e-13,
-) -> dict[str, float | None]:
+) -> dict[str, float]:
     r"""Find isolated collective modes of $\det M_k(\omega) = 0$ below and above the two-particle continuum.
 
     Uses the $5 \times 5$ augmented secular matrix (`bh_secular_matrix`, free of
-    bare-condensate poles) with an $\mathcal{O}(N)$ bracketed root search.
+    bare-condensate poles) with an $\mathcal{O}(N)$ bracketed root search, always in double precision,
+    since a mode can lie very close to the continuum.
 
-    Returns a dict with:
+    Returns a dict in which a mode that does not exist is NaN:
 
-    - `omega_G`: isolated Goldstone / below-continuum mode ($0$ at $k = 0$ superfluid, or `None` if merged).
-    - `omega_D`: isolated doublon bound state above `continuum_max` (or `None` if unbound).
+    - `omega_G`: isolated Goldstone / below-continuum mode ($0$ at $k = 0$ in a superfluid).
+    - `omega_D`: isolated doublon bound state above `continuum_max`.
     - `continuum_min`: lower edge $\min_p (E_p + E_{k-p})$ of the two-particle continuum.
     - `continuum_max`: upper edge $\max_p (E_p + E_{k-p})$ of the two-particle continuum.
-    - `omega_lowest_positive`: smallest strictly positive mode (`omega_G` when $> 0$, or the
-      lowest positive $k = 0$ mode in $(2E_0, 2E_{p_1})$ for Fig. 4 Higgs/continuum gap studies).
+    - `omega_lowest_positive`: smallest strictly positive mode, below the continuum or else between
+      its two lowest pair energies (at $k = 0$ in $(2E_0, 2E_{p_1})$ for Fig. 4 Higgs/continuum gap studies).
     """
-    k_tuple = _normalize_k(k, state.shape)
-    pure_flag = bool(is_pure)
-    sector_args = _prep_sector_args(state, U, k_tuple)
-    E_p, E_q = sector_args[0], sector_args[1]
-    dtype = state.u_k.dtype
-
-    def eval_det(grid: np.ndarray) -> np.ndarray:
-        return np.asarray(
-            _bh_secular_det_batch(jnp.asarray(grid, dtype=dtype), sector_args, is_pure=pure_flag),
-            dtype=np.float64,
-        )
-
-    S_p = np.asarray(E_p + E_q, dtype=np.float64)
-    landau_max = 0.0 if pure_flag else float(jnp.max(jnp.abs(E_p - E_q)))
-    c_min = float(np.min(S_p))
-    c_max = float(np.max(S_p))
-    U_val = float(U)
-    is_k0 = all(ki == 0 for ki in k_tuple)
-
-    # 1. Below-continuum Goldstone / isolated mode:
-    if is_k0 and state.phase == "superfluid":
-        omega_G: float | None = 0.0
-    else:
-        lo_below = landau_max if not pure_flag else 0.0
-        omega_G = _find_bracket_root(
-            eval_det, sector_args, lo_below, c_min, tol, is_pure=pure_flag, pick="first"
-        )
-
-    # 2. Above-continuum doublon bound state (pole-free on (c_max, +infty)):
-    hi_upper = c_max + max(4.0 * U_val, 2.0 * c_max, 8.0)
-    # Build dense near-threshold + geometric far grid up to hi_upper:
-    eps_d = min(1e-11 * (1.0 + c_max), 1e-6)
-    span_d = hi_upper - c_max
-    grid_d = c_max + np.unique(
-        np.concatenate(
-            [
-                np.geomspace(eps_d, min(0.5, span_d), 36),
-                np.geomspace(min(0.5, span_d), span_d, 36),
-                np.linspace(0.05 * span_d, span_d, 30),
-            ]
-        )
-    )
-    vals_d = eval_det(grid_d)
-    # Expand hi_upper if doublon sits even higher (extreme U):
-    while np.isfinite(vals_d[-1]) and vals_d[-1] > 0.0 and hi_upper < c_max + 1e4 * max(U_val, 1.0):
-        prev_hi = hi_upper
-        hi_upper = c_max + 2.0 * (hi_upper - c_max)
-        extra = np.linspace(prev_hi, hi_upper, 24)[1:]
-        grid_d = np.concatenate([grid_d, extra])
-        vals_d = np.concatenate([vals_d, eval_det(extra)])
-    found_d = _locate_sign_change_bracket(grid_d, vals_d, pick="first")
-    if found_d is None or isinstance(found_d, float):
-        omega_D: float | None = found_d
-    else:
-        omega_D = _refine_bracket(sector_args, *found_d, tol, is_pure=pure_flag)
-
-    # 3. Lowest strictly positive collective mode (for k = 0 superfluid, avoid w^2 ~ 0 roundoff near w = 0):
-    if omega_G is not None and omega_G > 0.0:
-        omega_lp: float | None = omega_G
-    else:
-        if is_k0 and state.phase == "superfluid":
-            # w = 0 is an exact double root of det M_0(w) ~ c w^2, so start away from roundoff noise:
-            lo_pos = max(landau_max, 1e-3 * c_min)
-        else:
-            lo_pos = landau_max if not pure_flag else 0.0
-        omega_lp = _find_bracket_root(
-            eval_det, sector_args, lo_pos, c_min, tol, is_pure=pure_flag, pick="first"
-        )
-        if omega_lp is None:
-            above_min = S_p[S_p > c_min + 1e-11 * (1.0 + c_min)]
-            if above_min.size > 0:
-                p1 = float(np.min(above_min))
-                omega_lp = _find_bracket_root(
-                    eval_det, sector_args, c_min, p1, tol, is_pure=pure_flag, pick="first"
-                )
-
-    return {
-        "omega_G": omega_G,
-        "omega_D": omega_D,
-        "continuum_min": c_min,
-        "continuum_max": c_max,
-        "omega_lowest_positive": omega_lp,
-    }
+    with jax.enable_x64():
+        state = jax.tree.map(jnp.float64, state)
+        modes = _isolated_modes(state, U, _normalize_k(k, state.shape), bool(is_pure))
+        return {name: float(omega) for name, omega in modes.items()}
 
 
 def bh_woodbury_susceptibility(
@@ -756,145 +645,38 @@ def bh_goldstone_jordan_chain(state: BlochBosonGaussian, U: float | Array) -> di
     }
 
 
-def _pure_tangent_ops(
-    state: BlochBosonGaussian,
-    U: float | Array,
-    k_tuple: tuple[int, ...],
-):
-    r"""Build $\mathcal{O}(N)$ pure-state tangent-space operators `(K_op, omega_op, P_op, h_op, s_p, sp_factors, k_flat)`.
+@partial(jax.jit, static_argnames="n_moments")
+def _survival(
+    state: BlochBosonGaussian, U: Array, k: tuple[int, ...], times: Array, bound: Array, n_moments: int
+) -> tuple[Array, Array]:
+    r"""Survival probability of the quasiparticle $\psi$ at `times`, and its largest Chebyshev moment.
 
-    Packed real tangent coordinates $y = (u_x, u_p, a_0, \dots, a_{N-1}, b_0, \dots, b_{N-1})$
-    of length $2 + 2N$ parameterize pure covariance variations
-    $\tilde{V}_p = \begin{pmatrix} a_p & b_p \\ b_p & -a_p \end{pmatrix}$ symmetric under
-    $p \leftrightarrow k - p$. Under the intrinsic energy Hessian $h = -\omega K_k$,
-    $K_k$ is strictly skew-adjoint.
-
-    `K_op` applies $K_k$, `omega_op` the symplectic form $\omega$, `P_op` the map
-    $-\omega^{-1}$ on covectors and `h_op` the Hessian $h$. `s_p` and `sp_factors` are the
-    factors of `_squeeze_factors`, and `k_flat` is the flat index of $k$.
+    The moments are $\mu_n = \langle\psi | T_n(i K_k / \Omega) | \psi\rangle_h / \langle\psi | \psi\rangle_h$ for a
+    bound $\Omega$ (`bound`) of the frequencies, with $T_n(i K_k / \Omega) \psi = i^n \phi_n$ and
+    $\phi_{n+1} = \phi_{n-1} + (2 / \Omega) K_k \phi_n$. Since $\psi$ has no covariance part, only the
+    condensate part of $K_k \phi_n$ enters its overlap with $\phi_n$.
     """
-    shape = state.shape
-    N = state.n_sites
-    s_p = state.u_k + state.v_k
-    sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross = _squeeze_factors(state, k_tuple)
-    k_flat = _flat_index(k_tuple, shape)
-    matvec_raw = bh_momentum_matvec(state, U, k_tuple)
+    flow = bh_momentum_matvec(state, U, k)
+    s_k = (state.u_k + state.v_k)[_flat_index(k, state.shape)]
+    u = jnp.stack([s_k + 0j, -1j / s_k])
+    quasiparticle = (u, jnp.zeros((state.n_sites, 2, 2), dtype=u.dtype))
 
-    def unpack(y: Array) -> tuple[Array, Array]:
-        u = y[:2]
-        a = y[2 : 2 + N]
-        b = y[2 + N :]
-        a = 0.5 * (a + _reflect_shift(a, shape, k_tuple))
-        b = 0.5 * (b + _reflect_shift(b, shape, k_tuple))
-        Vxx = a * sp_sq
-        Vpp = -a * inv_sp_sq
-        Vxp = b * sp_inv_sq
-        Vpx = b * inv_sp_sq_cross
-        r0 = jnp.stack([Vxx, Vxp], axis=-1)
-        r1 = jnp.stack([Vpx, Vpp], axis=-1)
-        return u, jnp.stack([r0, r1], axis=-2)
+    def step(pair, _):
+        before, now = pair
+        rate = flow(*now)
+        after = jax.tree.map(lambda phi, velocity: phi + 2.0 / bound * velocity, before, rate)
+        return (now, after), s_k * rate[0][1] - 1j / s_k * rate[0][0]
 
-    def pack(u: Array, V_p: Array) -> Array:
-        a = 0.5 * (V_p[:, 0, 0] * inv_sp_sq - V_p[:, 1, 1] * sp_sq)
-        b = 0.5 * (V_p[:, 0, 1] * inv_sp_sq_cross + V_p[:, 1, 0] * sp_inv_sq)
-        a = 0.5 * (a + _reflect_shift(a, shape, k_tuple))
-        b = 0.5 * (b + _reflect_shift(b, shape, k_tuple))
-        return jnp.concatenate([u, a, b])
+    before = jax.tree.map(lambda velocity: -velocity / bound, flow(*quasiparticle))
+    overlaps = jax.lax.scan(step, (before, quasiparticle), length=n_moments)[1]
+    moments = (1j ** (jnp.arange(n_moments) % 4) * overlaps / overlaps[0]).real
 
-    def K_op(y: Array) -> Array:
-        u, V_p = unpack(y)
-        du, dV = matvec_raw(u, V_p)
-        return pack(du, dV)
-
-    def omega_op(y: Array) -> Array:
-        u = y[:2]
-        a = y[2 : 2 + N]
-        b = y[2 + N :]
-        wu = 0.5 * jnp.array([u[1], -u[0]], dtype=y.dtype)
-        wa = (0.25 / N) * b
-        wb = -(0.25 / N) * a
-        return jnp.concatenate([wu, wa, wb])
-
-    def P_op(covec: Array) -> Array:
-        cu = covec[:2]
-        ca = covec[2 : 2 + N]
-        cb = covec[2 + N :]
-        pu = 2.0 * jnp.array([cu[1], -cu[0]], dtype=covec.dtype)
-        pa = (4.0 * N) * cb
-        pb = -(4.0 * N) * ca
-        return jnp.concatenate([pu, pa, pb])
-
-    def h_op(y: Array) -> Array:
-        return -omega_op(K_op(y))
-
-    return K_op, omega_op, P_op, h_op, s_p, (sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross), k_flat
-
-
-def _krylov_eigh(K_op, h_op, v0: Array, max_iter: int) -> tuple[Array, Array, Array, Array, Array]:
-    """Run $g$-skew Lanczos and diagonalize Hermitian $i T_m$."""
-    betas, n0, V = g_skew_tridiagonal(K_op, h_op, v0, max_iter=max_iter)
-    iT = 1j * (jnp.diag(betas, k=-1) - jnp.diag(betas, k=1))
-    iT = 0.5 * (iT + iT.conj().T)
-    w, Uv = eigh(iT)
-    return betas, n0, V, w, Uv
-
-
-def _krylov_time_coeffs(n0: Array, w: Array, Uv: Array, dts: Array) -> Array:
-    r"""Return real Krylov expansion coefficients $C(t) = n_0 \mathrm{Re}[U e^{-i \omega t} U_{0,:}^\dagger]$."""
-    phases = jnp.exp(-1j * jnp.outer(w, dts)) * jnp.conj(Uv[0, :])[:, None]
-    return n0 * (Uv @ phases).real
-
-
-def bh_bdg_lanczos(
-    state: BlochBosonGaussian,
-    U: float | Array,
-    k: int | tuple[int, ...] | MomentumSector,
-    *,
-    probe: str | tuple[Array, Array] = "density",
-    J: float = 1.0,
-    steps: int = 32,
-) -> dict[str, Array]:
-    r"""Matrix-free $\mathcal{O}(N)$ $g$-skew BdG Lanczos in momentum sector $k$ via `geometry.krylov.g_skew_tridiagonal`.
-
-    Computes the pure-state physical tangent-space action ($g = 2\mathrm{Re}\,\langle V \mid V \rangle$,
-    $\omega = 2\mathrm{Im}\,\langle V \mid V \rangle$, $h = -\omega K_k$) without assembling any
-    $N \times N$ matrix, yielding Lanczos Ritz excitation frequencies (`frequencies`) and
-    spectral weights (`weights`) for `probe` (for Beliaev damping / continuum spectral functions
-    as in 1907.04837 Fig. 8).
-    """
-    if not bool(state.is_pure()):
-        raise ValueError("bh_bdg_lanczos requires a pure (T = 0) BlochBosonGaussian state.")
-    k_tuple = _normalize_k(k, state.shape)
-    shape = state.shape
-    N = state.n_sites
-    K_op, _, P_op, h_op, _, (sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross), _ = _pure_tangent_ops(
-        state, U, k_tuple
-    )
-
-    # Build probe covector dB in packed coords and starting vector v0 = P dB:
-    f_B, F_B = bh_probe_fields(state, probe, k_tuple, J=J) if isinstance(probe, str) else probe
-    f_B = jnp.asarray(f_B).real
-    F_B = jnp.asarray(F_B).real
-    F_B_p = jnp.broadcast_to(F_B[None, :, :], (N, 2, 2)) if F_B.ndim == 2 else F_B
-    dB_u = 0.5 * f_B
-    dB_a = (0.25 / N) * (F_B_p[:, 0, 0] * sp_sq - F_B_p[:, 1, 1] * inv_sp_sq)
-    dB_b = (0.25 / N) * (F_B_p[:, 0, 1] * sp_inv_sq + F_B_p[:, 1, 0] * inv_sp_sq_cross)
-    dB_a = 0.5 * (dB_a + _reflect_shift(dB_a, shape, k_tuple))
-    dB_b = 0.5 * (dB_b + _reflect_shift(dB_b, shape, k_tuple))
-    dB = jnp.concatenate([dB_u, dB_a, dB_b])
-    v0 = P_op(dB)
-
-    betas, norm0, _, w_all, evecs = _krylov_eigh(K_op, h_op, v0, max_iter=steps)
-    pos = w_all > 1e-12 * jnp.max(jnp.abs(w_all), initial=1.0)
-    freqs = w_all[pos]
-    c0_sq = jnp.abs(evecs[0, pos]) ** 2
-    weights = (norm0 * norm0 / freqs) * c0_sq
-    return {
-        "frequencies": freqs,
-        "weights": weights,
-        "betas": betas,
-        "norm0": norm0,
-    }
+    # Gauss-Chebyshev quadrature of the spectral density with these moments
+    frequencies = bound * jnp.cos(jnp.pi * (jnp.arange(n_moments) + 0.5) / n_moments)
+    weights = 2.0 * jax.scipy.fft.idct(moments)
+    batch_size = max(1, min(64, 2**22 // n_moments))
+    amplitudes = jax.lax.map(lambda t: jnp.exp(-1j * t * frequencies) @ weights, times.ravel(), batch_size=batch_size)
+    return (amplitudes.real**2 + amplitudes.imag**2).reshape(times.shape), jnp.max(jnp.abs(moments))
 
 
 def bh_beliaev_survival(
@@ -902,8 +684,6 @@ def bh_beliaev_survival(
     U: float | Array,
     k: int | tuple[int, ...] | MomentumSector,
     t_grid: Array,
-    *,
-    steps: int = 160,
 ) -> Array:
     r"""Exact $\mathcal{O}(N)$ real-time 1-quasiparticle survival probability $W_k(t)$ (1907.04837 Fig. 8).
 
@@ -916,155 +696,23 @@ def bh_beliaev_survival(
     $$
 
     in the exact $K_k$-invariant Hermitian Hessian inner product $h = -\omega K_k$ (Eq. (F24) of arXiv:1907.04837v2).
-    Uses `geometry.krylov.g_skew_tridiagonal` in $\mathcal{O}(N)$ memory: single-shot
-    evaluation when `t_max` lies within the Krylov horizon (or `steps` spans the sector),
-    and automatic Krylov substepping (`dt_safe`) at longer times to maintain $< 10^{-12}$ accuracy.
+    The largest frequency $\Omega$ of $i K_k$ is the mode above the continuum, or the upper edge of the
+    continuum where this mode is not resolved. With it, about $\Omega t + 10\, (\Omega t)^{1/3}$ Chebyshev
+    moments, each from one application of $K_k$, determine $W_k(t)$ up to rounding. The calculation runs in
+    double precision, since the rounding error of $\Omega$ grows with the number of moments.
     """
     if not bool(state.is_pure()):
         raise ValueError("bh_beliaev_survival requires a pure (T = 0) BlochBosonGaussian state.")
-    k_tuple = _normalize_k(k, state.shape)
-    shape = state.shape
-    N = state.n_sites
-    dtype = state.u_k.dtype
-
-    K_op, _, _, h_op, s_p, _, k_flat = _pure_tangent_ops(state, U, k_tuple)
-    s_k = s_p[k_flat]
-    dim = 2 + 2 * N
-    v_re0 = jnp.zeros(dim, dtype=dtype).at[0].set(s_k)
-    v_im0 = jnp.zeros(dim, dtype=dtype).at[1].set(-1.0 / s_k)
-    hv_re0 = h_op(v_re0)
-    hv_im0 = h_op(v_im0)
-    norm_sq = jnp.dot(v_re0, hv_re0) + jnp.dot(v_im0, hv_im0)
-
-    t_in = np.asarray(t_grid, dtype=np.float64)
-    orig_shape = t_in.shape
-    t_flat = t_in.ravel()
-    if t_flat.size == 0:
-        return jnp.zeros(orig_shape, dtype=dtype)
-
-    # Estimate spectral bandwidth to select single-shot vs exact Krylov time-stepping:
-    E_q = _reflect_shift(state.E_k, shape, k_tuple)
-    w_max = float(jnp.max(state.E_k + E_q)) + max(2.0 * float(U), 2.0)
-    t_abs_max = float(np.max(np.abs(t_flat)))
-
-    # Case 1: Single-shot Krylov is exact (small N where steps >= sector dim, or short t):
-    if steps >= dim or t_abs_max * w_max <= 0.55 * steps:
-        m_use = min(int(steps), dim)
-
-        @jax.jit
-        def eval_single(t_arr: Array) -> Array:
-            def run_one(v0: Array):
-                _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v0, max_iter=m_use)
-                C = _krylov_time_coeffs(n0, w, Uv, t_arr)
-                return (V @ hv_re0) @ C, (V @ hv_im0) @ C
-
-            rr, ir = run_one(v_re0)
-            ri, ii = run_one(v_im0)
-            return ((rr + ii) ** 2 + (ri - ir) ** 2) / (norm_sq * norm_sq)
-
-        W_flat = eval_single(jnp.asarray(t_flat, dtype=dtype))
-        return W_flat.reshape(orig_shape)
-
-    # Case 2: Long-time horizon -> exact O(N) Krylov time-stepping with g_skew_tridiagonal
-    # Choose Krylov substep m_step <= min(steps, 68) and dt_safe = 0.58 * m_step / w_max (< 1e-12 err):
-    m_step = min(int(steps), 68)
-    dt_safe = 0.58 * m_step / max(w_max, 1.0)
-
-    # Fast path for uniform non-negative grid starting at 0 (standard Fig. 8 grid):
-    is_uniform_from_zero = (
-        t_flat.size >= 2
-        and abs(t_flat[0]) < 1e-14
-        and np.all(np.diff(t_flat) > 0.0)
-        and np.allclose(np.diff(t_flat), t_flat[1] - t_flat[0], rtol=1e-10, atol=1e-12)
-    )
-    if is_uniform_from_zero:
-        dt_grid = float(t_flat[1] - t_flat[0])
-        if dt_grid <= dt_safe:
-            sub_per_blk = max(1, int(math.floor(dt_safe / dt_grid)))
-            n_rem = (t_flat.size - 1) % sub_per_blk
-            n_blk = (t_flat.size - 1) // sub_per_blk
-            dts_blk = jnp.linspace(dt_grid, sub_per_blk * dt_grid, sub_per_blk, dtype=dtype)
-
-            @jax.jit
-            def advance_pair(vr: Array, vi: Array, dts: Array):
-                def adv(v_in: Array):
-                    _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v_in, max_iter=m_step)
-                    C = _krylov_time_coeffs(n0, w, Uv, dts)
-                    return C[:, -1] @ V, (V @ hv_re0) @ C, (V @ hv_im0) @ C
-
-                vr_n, rr, ir = adv(vr)
-                vi_n, ri, ii = adv(vi)
-                W_sub = ((rr + ii) ** 2 + (ri - ir) ** 2) / (norm_sq * norm_sq)
-                return vr_n, vi_n, W_sub
-
-            @jax.jit
-            def scan_blocks(vr0: Array, vi0: Array):
-                def body(carry, _):
-                    vr, vi = carry
-                    vr_n, vi_n, W_sub = advance_pair(vr, vi, dts_blk)
-                    return (vr_n, vi_n), W_sub
-
-                (vr_f, vi_f), W_blks = jax.lax.scan(body, (vr0, vi0), None, length=n_blk)
-                return vr_f, vi_f, W_blks.ravel()
-
-            vr_cur, vi_cur = v_re0, v_im0
-            parts = [jnp.ones((1,), dtype=dtype)]
-            if n_blk > 0:
-                vr_cur, vi_cur, W_main = scan_blocks(vr_cur, vi_cur)
-                parts.append(W_main)
-            if n_rem > 0:
-                dts_rem = jnp.linspace(dt_grid, n_rem * dt_grid, n_rem, dtype=dtype)
-                _, _, W_tail = advance_pair(vr_cur, vi_cur, dts_rem)
-                parts.append(W_tail)
-            return jnp.concatenate(parts, axis=0).reshape(orig_shape)
-
-    # General fallback for arbitrary non-uniform or unsorted t_grid (uses symmetry W(-t) = W(t)):
-    t_abs = np.abs(t_flat)
-    order = np.argsort(t_abs)
-    t_sorted = t_abs[order]
-    W_sorted = np.empty_like(t_sorted)
-
-    @jax.jit
-    def krylov_basis(v_in: Array):
-        _, n0, V, w, Uv = _krylov_eigh(K_op, h_op, v_in, max_iter=m_step)
-        return n0, V, w, Uv, V @ hv_re0, V @ hv_im0
-
-    vr_cur, vi_cur = v_re0, v_im0
-    t_cur = 0.0
-    idx = 0
-    while idx < t_sorted.size and t_sorted[idx] == 0.0:
-        W_sorted[idx] = 1.0
-        idx += 1
-
-    norm_sq_f = float(norm_sq)
-    while idx < t_sorted.size:
-        t_next = min(t_cur + dt_safe, float(t_sorted[-1]))
-        # Gather all target times in (t_cur, t_next]:
-        j = idx
-        while j < t_sorted.size and t_sorted[j] <= t_next + 1e-14:
-            j += 1
-        dts_local = t_sorted[idx:j] - t_cur
-        dt_end = t_next - t_cur
-        # Evaluate Krylov basis for vr_cur and vi_cur once per dt_safe block:
-        n1, V1, w1, U1, ov1_re, ov1_im = krylov_basis(vr_cur)
-        n2, V2, w2, U2, ov2_re, ov2_im = krylov_basis(vi_cur)
-        if dts_local.size > 0:
-            dt_j = jnp.asarray(dts_local, dtype=dtype)
-            C1 = _krylov_time_coeffs(n1, w1, U1, dt_j)
-            C2 = _krylov_time_coeffs(n2, w2, U2, dt_j)
-            rr = np.asarray(ov1_re @ C1)
-            ir = np.asarray(ov1_im @ C1)
-            ri = np.asarray(ov2_re @ C2)
-            ii = np.asarray(ov2_im @ C2)
-            W_sorted[idx:j] = ((rr + ii) ** 2 + (ri - ir) ** 2) / (norm_sq_f * norm_sq_f)
-        idx = j
-        if idx < t_sorted.size:
-            c1_end = n1 * (U1 @ (jnp.exp(-1j * w1 * dt_end) * jnp.conj(U1[0, :]))).real
-            c2_end = n2 * (U2 @ (jnp.exp(-1j * w2 * dt_end) * jnp.conj(U2[0, :]))).real
-            vr_cur = c1_end @ V1
-            vi_cur = c2_end @ V2
-            t_cur = t_next
-
-    W_out = np.empty_like(t_flat)
-    W_out[order] = W_sorted
-    return jnp.asarray(W_out.reshape(orig_shape), dtype=dtype)
+    k = _normalize_k(k, state.shape)
+    modes = bh_isolated_modes(state, U, k)
+    margin = math.sqrt(np.finfo(np.float64).eps)
+    bound = (1.0 + margin) * np.nanmax([modes["omega_D"], modes["continuum_max"]])
+    with jax.enable_x64():
+        state, times = jax.tree.map(jnp.float64, state), jnp.asarray(t_grid, dtype=jnp.float64)
+        phase = bound * float(jnp.max(jnp.abs(times), initial=0.0))
+        # A power of two, so that all momenta share one compiled program
+        n_moments = 2 ** math.ceil(math.log2(phase + 12.0 * phase ** (1.0 / 3.0) + 8.0))
+        survival, largest_moment = _survival(state, U, k, times, bound, n_moments)
+        if not largest_moment < 1.0 + margin:
+            raise RuntimeError(f"A frequency of the momentum sector {k} exceeds the bound {bound}.")
+    return survival

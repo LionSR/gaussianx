@@ -32,9 +32,8 @@ $z < 0$ on the infinite chain $\varepsilon_k = 2J(1 - \cos k)$, $\eta_j = \delta
   (`exact_three_excitation_energy`), and sparse diagonalization of the $N$-excitation
   sector (`exact_fock_bound_state`).
 
-The functions are pure and follow the input precision: call them inside
-`with jax.enable_x64():`. Binding energies reach $10^{-7} J$ in the weak-coupling
-regimes and are not resolved in single precision.
+The functions follow the input precision: call them inside `with jax.enable_x64():`. Binding
+energies reach $10^{-7} J$ in the weak-coupling regimes and are not resolved in single precision.
 """
 
 from __future__ import annotations
@@ -152,6 +151,7 @@ class SingleExcitationBoundState(NamedTuple):
     xi: Array
 
 
+@jax.jit
 def single_excitation_bound_state(model: BosonImpurityModel) -> SingleExcitationBoundState:
     r"""Bound state below the band with one excitation (Section III.A).
 
@@ -186,6 +186,7 @@ def jaynes_cummings_energy(N, Delta, Omega) -> Array:
     return 0.5 * (Delta - jnp.sqrt(Delta**2 + 4.0 * N * Omega**2))
 
 
+@jax.jit
 def frohlich_bound_state_energy(model: BosonImpurityModel, N) -> Array:
     r"""Perturbative $E_N$ for $\Delta < 0$ (PG) or $\Delta$ above the band (PE), Appendix A.
 
@@ -299,6 +300,7 @@ def _screening_grid(scale) -> Array:
     )
 
 
+@jax.jit(static_argnames=("n_starts", "max_steps"))
 def variational_bound_state(
     model: BosonImpurityModel,
     N,
@@ -433,6 +435,7 @@ def _two_excitation_pole(levels, weights):
     return energy
 
 
+@jax.jit
 def exact_two_excitation_bound_state(model: BosonImpurityModel) -> ExactBoundState:
     r"""Exact $N = 2$ bound state on a finite bath from the hard-core $T$-matrix (Appendix B.1).
 
@@ -459,6 +462,7 @@ def exact_two_excitation_bound_state(model: BosonImpurityModel) -> ExactBoundSta
     )
 
 
+@jax.jit
 def exact_three_excitation_energy(model: BosonImpurityModel) -> Array:
     r"""Exact $N = 3$ bound-state energy from $\det M(E_3) = 0$ (Eq. B22), where $E_3 < 2E_0 + E_1$.
 
