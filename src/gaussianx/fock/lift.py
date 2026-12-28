@@ -24,7 +24,6 @@ import numpy as np
 
 from ..gaussian import bosons, fermions, fock_slater, overlap, transition
 from ..geometry.manifolds import so_matrix_log
-from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
     CartanPhase,
     LocalRotation,
@@ -285,24 +284,6 @@ def _lift_boson_thermal_rho(Delta_R: Array, Gamma_b: Array, space: BosonFock) ->
     flat = _run_bargmann_recurrence(rho00, mu, S, levels, space.dim * space.dim)
     rho = flat.reshape(space.dim, space.dim)
     return 0.5 * (rho + rho.conj().T)
-
-
-def _bloch_boson_to_real_space(state: BlochBosonGaussian) -> BosonGaussian:
-    """Convert a 1D or d-D `BlochBosonGaussian` to real-space `BosonGaussian`."""
-    if len(state.shape) == 1:
-        return state.to_real_space_1d()
-    lat = PeriodicLattice.hypercube(state.shape)
-    N = lat.n_sites
-    dx = jnp.full((N,), 2.0 * state.beta0 / math.sqrt(N), dtype=state.u_k.dtype)
-    dp = jnp.zeros((N,), dtype=state.u_k.dtype)
-    Delta_R = jnp.concatenate((dx, dp))
-    F = jnp.asarray(lat.F_qr, dtype=jnp.complex128)
-    Gxx = (F.conj().T @ (state.gamma_xx[:, None] * F)).real
-    Gpp = (F.conj().T @ (state.gamma_pp[:, None] * F)).real
-    Z = jnp.zeros((N, N), dtype=Gxx.dtype)
-    Gamma_b = jnp.block([[Gxx, Z], [Z, Gpp]])
-    Gamma_b = 0.5 * (Gamma_b + Gamma_b.T)
-    return BosonGaussian(Delta_R, Gamma_b)
 
 
 # ---------------------------------------------------------------------------
@@ -1349,7 +1330,7 @@ def state_vector(
     elif isinstance(state, BlochBosonGaussian):
         if not isinstance(fspace, BosonFock):
             raise TypeError(f"BlochBosonGaussian requires BosonFock, got {type(fspace).__name__}.")
-        psi = state_vector(_bloch_boson_to_real_space(state), fspace, normalize=False, n_quad=n_quad)
+        psi = state_vector(state.to_real_space(), fspace, normalize=False, n_quad=n_quad)
     elif isinstance(state, FermionGaussian):
         if not isinstance(fspace, FermionFock):
             raise TypeError(f"FermionGaussian requires FermionFock, got {type(fspace).__name__}.")
@@ -1501,7 +1482,7 @@ def density_matrix(
     elif isinstance(state, BlochBosonGaussian):
         if not isinstance(fspace, BosonFock):
             raise TypeError(f"BlochBosonGaussian requires BosonFock, got {type(fspace).__name__}.")
-        rho = density_matrix(_bloch_boson_to_real_space(state), fspace, normalize=False, n_quad=n_quad)
+        rho = density_matrix(state.to_real_space(), fspace, normalize=False, n_quad=n_quad)
     elif isinstance(state, FermionGaussian):
         if not isinstance(fspace, FermionFock):
             raise TypeError(f"FermionGaussian requires FermionFock, got {type(fspace).__name__}.")

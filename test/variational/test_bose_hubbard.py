@@ -23,40 +23,16 @@ def _matrix_exp_herm_or_anti(A: np.ndarray) -> np.ndarray:
     return (V * np.exp(-1j * w)[None, :]) @ V.conj().T
 
 
-def _real_space_site_jacobians(N: int, state_rs: BosonGaussian, probes: list[str], J: float = 1.0) -> dict[str, jax.Array]:
-    """Exact site-resolved Jacobians in `real_chart(state_rs)` coords so momentum-k covectors are `phase @ J`."""
-    x0, restore = tangent.real_chart(state_rs)
-    out: dict[str, jax.Array] = {}
-    if "density" in probes:
-        def n_vec(x):
-            st = restore(x)
-            dx, dp = st.Delta_R[:N], st.Delta_R[N:]
-            gxx = jnp.diagonal(st.Gamma_b[:N, :N])
-            gpp = jnp.diagonal(st.Gamma_b[N:, N:])
-            return 0.25 * (dx * dx + dp * dp + gxx + gpp - 2.0)
-
-        out["density"] = jax.jit(jax.jacrev(n_vec))(x0)
-    if "kinetic" in probes:
-        idx = jnp.arange(N)
-        nxt = (idx + 1) % N
-        prv = (idx - 1) % N
-
-        def kin_vec(x):
-            st = restore(x)
-            dx, dp = st.Delta_R[:N], st.Delta_R[N:]
-            Gxx, Gpp = st.Gamma_b[:N, :N], st.Gamma_b[N:, N:]
-            bond = -0.25 * J * (
-                dx[idx] * dx[nxt]
-                + dp[idx] * dp[nxt]
-                + 0.5 * (Gxx[idx, nxt] + Gxx[nxt, idx])
-                + 0.5 * (Gpp[idx, nxt] + Gpp[nxt, idx])
-            )
-            return bond + bond[prv]
-
-        out["kinetic"] = jax.jit(jax.jacrev(kin_vec))(x0)
-    if "x" in probes:
-        out["x"] = jax.jit(jax.jacrev(lambda x: restore(x).Delta_R[:N]))(x0)
-    return out
+def _site_jacobian(H: BoseHubbard, state: BosonGaussian, probe: str) -> jax.Array:
+    """Derivatives of the density, of the kinetic energy or of x at every site, in the coordinates of `real_chart`."""
+    x0, restore = tangent.real_chart(state)
+    N = len(H.t)
+    if probe == "x":
+        return jax.jacrev(lambda x: restore(x).Delta_R[:N])(x0)
+    sites = jax.vmap(jnp.diag)(jnp.eye(N))
+    hopping = H.t - jnp.diag(jnp.diagonal(H.t))
+    operators = sites if probe == "density" else (sites @ hopping + hopping @ sites) / 2
+    return jax.jacrev(lambda x: jax.vmap(lambda t: BoseHubbard(t, 0.0).energy(restore(x)))(operators))(x0)
 
 
 def test_energy_and_fields_match_wick_recursion():
@@ -180,7 +156,7 @@ def test_bloch_solution_is_stationary_in_real_space(T_r, expected_phase):
     eps_k = dispersion_cubic((N_r,), mu=mu_r, J=1.0)
     sol = bh_model.solve_bloch(eps_k, (N_r,), U=U_r, T=T_r)
     assert sol.phase == expected_phase
-    st_rs = sol.to_real_space_1d()
+    st_rs = sol.to_real_space()
     H_r = BoseHubbard.ring_1d(N_r, J=1.0, U=U_r, mu=mu_r)
     np.testing.assert_allclose(H_r.energy(st_rs), sol.energy_from_dispersion(eps_k, U_r), rtol=1e-12)
     np.testing.assert_allclose(bosons.entropy(st_rs.Gamma_b), sol.entropy(), rtol=1e-12, atol=1e-12)
@@ -201,7 +177,7 @@ def test_bloch_expectation_on_an_open_chain():
         chain, t=0.7, U=(0.6, 1.2), mu=(0.1, -0.2), A_vec=[0.35]
     )
     np.testing.assert_allclose(
-        state.expect(H), state.to_real_space_1d().expect(H), rtol=1e-13
+        state.expect(H), state.to_real_space().expect(H), rtol=1e-13
     )
 
 
@@ -231,28 +207,29 @@ def test_bloch_solver_at_fixed_density(U, n, T, phase):
 Z_GRID = jnp.array([0.4 + 0.15j, 1.7 + 0.2j, 4.2 + 0.25j, 7.5 + 0.3j])
 
 
-@pytest.mark.parametrize("T", [0.0, 0.5, 6.0])
-def test_momentum_response_matches_the_dense_linearization(T):
+@pytest.mark.parametrize("shape, T", [((5,), 0.0), ((5,), 0.5), ((5,), 6.0), ((3, 4), 0.5)])
+def test_momentum_response_matches_the_dense_linearization(shape, T):
     """The O(N) susceptibility at each momentum equals the dense one; superfluids obey the Ward identity.
 
     The temperatures cover a pure superfluid, a thermal superfluid with Landau damping, and the normal phase.
     """
-    N, U, mu = 5, 1.0, 0.1
+    U, mu = 1.0, 0.1
     probes = ["density", "x"] if T == 6.0 else ["density", "kinetic"]
-    solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=mu, J=1.0), (N,), U=U, T=T)
-    H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=mu)
-    real_space = solution.to_real_space_1d()
+    solution = bh_model.solve_bloch(dispersion_cubic(shape, mu=mu, J=1.0), shape, U=U, T=T)
+    H = BoseHubbard.from_lattice(Lattice.rectangular(shape), U=U, mu=mu)
+    real_space = solution.to_real_space()
     dense = response.linearize(H, real_space)
-    jacobians = _real_space_site_jacobians(N, real_space, probes, J=1.0)
+    jacobians = {probe: _site_jacobian(H, real_space, probe) for probe in probes}
     dense_susceptibility = jax.jit(lambda covector: dense.susceptibility(jnp.conj(covector), covector, Z_GRID))
-    for k in range(N):
+    sites = np.indices(shape).reshape(len(shape), -1)
+    for k in np.ndindex(shape):
         sector = response.linearize(H, solution, tangent=MomentumSector(k), J=1.0)
-        phase = jnp.exp(2j * jnp.pi * k * jnp.arange(N) / N) / math.sqrt(N)
+        phase = np.exp(2j * np.pi * (np.array(k) / shape) @ sites) / math.sqrt(math.prod(shape))
         for kind in probes:
             chi = sector.susceptibility(kind, z=Z_GRID)
             expected = dense_susceptibility(dense.basis.T @ (phase @ jacobians[kind]))
             np.testing.assert_allclose(chi, expected, atol=1e-11, err_msg=f"{kind} {k}")
-            if k == 0 and kind == "density" and solution.phase == "superfluid":
+            if not any(k) and kind == "density" and solution.phase == "superfluid":
                 np.testing.assert_allclose(chi, 0.0, atol=1e-11)
 
 
@@ -264,7 +241,7 @@ def test_goldstone_mode_and_collective_frequencies():
     assert uniform.goldstone_mode()["residual"] < 1e-12
 
     H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=0.1)
-    frequencies = response.linearize(H, solution.to_real_space_1d()).modes().frequencies
+    frequencies = response.linearize(H, solution.to_real_space()).modes().frequencies
     smallest = jax.vmap(lambda w: jnp.linalg.svd(finite.secular_matrix(w), compute_uv=False)[-1])(frequencies)
     assert 2 <= jnp.sum(smallest < 1e-9) < len(frequencies)
 
@@ -275,14 +252,24 @@ def test_isolated_modes_are_frequencies_of_the_dense_linearization(T):
     N, U = 6, 1.0
     solution = bh_model.solve_bloch(dispersion_cubic((N,), mu=0.1, J=1.0), (N,), U=U, T=T)
     H = BoseHubbard.ring_1d(N, J=1.0, U=U, mu=0.1)
-    frequencies = response.linearize(H, solution.to_real_space_1d()).modes().frequencies
-    modes = [low_rank.bh_isolated_modes(solution, U, k, is_pure=T == 0.0) for k in range(N)]
+    frequencies = response.linearize(H, solution.to_real_space()).modes().frequencies
+    modes = [low_rank.bh_isolated_modes(solution, U, k) for k in range(N)]
     assert modes[0]["omega_G"] == 0.0
     for mode in modes:
         for name in ("omega_D", "omega_lowest_positive"):
             assert jnp.min(jnp.abs(frequencies - mode[name])) < 1e-9
         assert mode["omega_lowest_positive"] <= mode["continuum_max"] < mode["omega_D"]
     np.testing.assert_allclose(max(mode["omega_D"] for mode in modes), jnp.max(frequencies), rtol=1e-12)
+
+
+def test_goldstone_mode_of_a_weakly_thermal_state():
+    """The few quasiparticles at a low temperature do not change the mode, which lies above their scattering."""
+    shape = (6, 6)
+    eps = dispersion_cubic(shape, mu=0.0, J=1.0)
+    ground, thermal = (
+        low_rank.bh_isolated_modes(bh_model.solve_bloch(eps, shape, U=0.1, T=T), 0.1, (1, 0)) for T in (0.0, 0.07)
+    )
+    np.testing.assert_allclose(thermal["omega_G"], ground["omega_G"], rtol=1e-4)
 
 
 def test_ward_identity_in_three_dimensions():
@@ -296,6 +283,15 @@ def test_ward_identity_in_three_dimensions():
     )
     np.testing.assert_allclose(uniform, 0.0, atol=1e-11)
     assert jnp.max(jnp.abs(finite)) > 1e-3
+
+
+def test_static_response_of_a_thermal_state_is_the_limit_of_low_frequencies():
+    """Pairs of quasiparticles with equal energies, which a square lattice has at (2, 0), do not add to the response."""
+    shape = (6, 6)
+    solution = bh_model.solve_bloch(dispersion_cubic(shape, mu=0.0, J=1.0), shape, U=1.0, T=0.8)
+    sector = response.linearize(1.0, solution, tangent=MomentumSector((2, 0)))
+    static, slow = sector.susceptibility("density", z=jnp.array([0.0, 1e-5j]))
+    np.testing.assert_allclose(static, slow, rtol=1e-9)
 
 
 def test_flow_susceptibility_of_a_forced_oscillator():

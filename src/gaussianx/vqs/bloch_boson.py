@@ -8,6 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 
 from ..gaussian.bosons import mode_entropy_from_nu
+from ..lattice import circulant_matrix
 from ._base import EnergyState
 from .gaussian import BosonGaussian
 
@@ -83,21 +84,11 @@ class BlochBosonGaussian(EnergyState):
     def free_energy(self, eps_k: Array, U: float | Array, T: float | Array = 0.0) -> Array:
         return self.energy_from_dispersion(eps_k, U) - T * self.entropy()
 
-    def to_real_space_1d(self) -> BosonGaussian:
-        """Embed a 1D `BlochBosonGaussian` into real-space `BosonGaussian(Delta_R, Gamma_b)`."""
-        if len(self.shape) != 1:
-            raise ValueError(f"to_real_space_1d requires 1D shape, got {self.shape}.")
-        N = self.shape[0]
-        dx = jnp.full((N,), 2.0 * self.beta0 / math.sqrt(N), dtype=self.u_k.dtype)
-        dp = jnp.zeros((N,), dtype=self.u_k.dtype)
-        Delta_R = jnp.concatenate([dx, dp])
-
-        k = 2.0 * jnp.pi * jnp.arange(N, dtype=self.u_k.dtype) / N
-        r = jnp.arange(N, dtype=self.u_k.dtype)
-        F = jnp.exp(-1j * jnp.outer(k, r)) / math.sqrt(N)
-        Gxx = (F.conj().T @ (self.gamma_xx[:, None] * F)).real
-        Gpp = (F.conj().T @ (self.gamma_pp[:, None] * F)).real
-        Z = jnp.zeros((N, N), dtype=self.u_k.dtype)
-        Gamma_b = jnp.block([[Gxx, Z], [Z, Gpp]])
-        Gamma_b = 0.5 * (Gamma_b + Gamma_b.T)
-        return BosonGaussian(Delta_R, Gamma_b)
+    def to_real_space(self) -> BosonGaussian:
+        """The same state as a `BosonGaussian`. The sites of the lattice are in row-major order."""
+        N = self.n_sites
+        moments = (self.gamma_xx, self.gamma_pp)
+        xx, pp = (circulant_matrix(jnp.fft.ifftn(gamma.reshape(self.shape)).real) for gamma in moments)
+        covariance = jax.scipy.linalg.block_diag(xx, pp)
+        displacement = jnp.zeros(2 * N, covariance.dtype).at[:N].set(2 * self.beta0 / math.sqrt(N))
+        return BosonGaussian(displacement, (covariance + covariance.T) / 2)

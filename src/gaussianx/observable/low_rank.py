@@ -17,9 +17,11 @@ Formulation:
   linear system free of spurious bare-condensate poles in $\mathcal{O}(N)$ time and memory.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 import math
+from typing import NamedTuple
 
 import numpy as np
 import jax
@@ -53,20 +55,15 @@ def _normalize_k(k: int | tuple[int, ...] | MomentumSector, shape: tuple[int, ..
     return tuple(ki % L for ki, L in zip(k_t, shape))
 
 
-def _reflect_shift(arr_flat: Array, shape: tuple[int, ...], k_tuple: tuple[int, ...]) -> Array:
-    r"""Return `arr_flat` evaluated at $q = (k - p) \bmod \text{shape}$ along all axes, flattened."""
-    out = arr_flat.reshape(shape)
-    for ax, (L, ki) in enumerate(zip(shape, k_tuple)):
-        idx = (ki - jnp.arange(L)) % L
-        out = jnp.take(out, idx, axis=ax)
-    return out.ravel()
+@partial(jax.jit, static_argnames="shape")
+def _partner(values: Array, shape: tuple[int, ...], k: Sequence[int | Array]) -> Array:
+    r"""Return the flat array `values` at the partners $q = k - p$ of all momenta $p$."""
+    axes = tuple(range(len(shape)))
+    return jnp.roll(jnp.flip(values.reshape(shape)), jnp.asarray(k) + 1, axes).ravel()
 
 
-def _flat_index(k_tuple: tuple[int, ...], shape: tuple[int, ...]) -> int:
-    idx = 0
-    for ki, L in zip(k_tuple, shape):
-        idx = idx * L + (ki % L)
-    return idx
+def _flat_index(k: Sequence[int | Array], shape: tuple[int, ...]) -> Array:
+    return jnp.ravel_multi_index(k, shape, mode="wrap")
 
 
 def bh_probe_fields(
@@ -102,7 +99,7 @@ def bh_probe_fields(
         return f, F
     if kind == "kinetic":
         eps0 = dispersion_cubic(shape, mu=0.0, J=J).astype(dtype)
-        eps0_q = _reflect_shift(eps0, shape, k_tuple)
+        eps0_q = _partner(eps0, shape, k_tuple)
         gamma_p = 0.5 * (eps0 + eps0_q)
         k_flat = _flat_index(k_tuple, shape)
         gamma_0 = 0.5 * (eps0[0] + eps0[k_flat])
@@ -120,215 +117,108 @@ def bh_probe_fields(
     raise ValueError(f"Unknown probe kind {kind!r}; expected one of density, kinetic, x, p, b, bdag.")
 
 
-def _bare_cov_action(
-    H_p: Array,
-    gp: Array,
-    hp: Array,
-    gm: Array,
-    hm: Array,
-    sp_sq: Array,
-    inv_sp_sq: Array,
-    sp_inv_sq: Array,
-    inv_sp_sq_cross: Array,
-) -> Array:
-    r"""Apply bare momentum-pair covariance resolvent $L_p(z)[H_p]$ for a batch of frequencies $z$.
+class _Sector(NamedTuple):
+    r"""Pairs of quasiparticles with momenta $p$ and $q = k - p$, and the condensate they couple to.
 
-    Shapes:
-
-    - `H_p`: `(..., N, 2, 2)` or `(..., 1, 2, 2)`.
-    - `gp`, `hp`, `gm`, `hm`: `(M_z, N)`.
-    - $s$-factors of shape `(N,)`: `sp_sq` $= s_p s_q$, `inv_sp_sq` $= 1 / (s_p s_q)$,
-      `sp_inv_sq` $= s_p / s_q$, `inv_sp_sq_cross` $= s_q / s_p$.
-
-    Returns $V_p$ with shape `(..., M_z, N, 2, 2)`.
+    `scale` holds the elements $(S_p)_{aa} (S_q)_{bb}$ of the squeezing matrices
+    $S_p = \mathrm{diag}(s_p, s_p^{-1})$ with $s_p = u_p + v_p$, so that $S_p F S_q$ is `scale * F`.
     """
-    # Transform H_p -> H_tilde = S_p^T H_p S_q:
-    # a = sp_sq * H_xx, d = inv_sp_sq * H_pp, b = sp_inv_sq * H_xp, c = inv_sp_sq_cross * H_px
-    a = H_p[..., :, 0, 0] * sp_sq  # (..., N)
-    d = H_p[..., :, 1, 1] * inv_sp_sq
-    b = H_p[..., :, 0, 1] * sp_inv_sq
-    c = H_p[..., :, 1, 0] * inv_sp_sq_cross
 
-    a_plus_d = (a + d)[..., None, :]  # (..., 1, N)
-    a_minus_d = (a - d)[..., None, :]
-    b_plus_c = (b + c)[..., None, :]
-    c_minus_b = (c - b)[..., None, :]
-
-    # Decoupled W-rotated combinations (W^dag [[a,b],[c,d]] W has H00 = 0.5[(a+d) + i(c-b)]):
-    # V00 + V11 = 0.5 [ g_- (a+d) + i h_- (c-b) ]
-    # V00 - V11 = 0.5 [ h_- (a+d) + i g_- (c-b) ]
-    # V01 + V10 = 0.5 [ g_+ (a-d) + i h_+ (b+c) ]
-    # V01 - V10 = 0.5 [ h_+ (a-d) + i g_+ (b+c) ]
-    s_00_p_11 = 0.5 * (gm * a_plus_d + 1j * hm * c_minus_b)
-    s_00_m_11 = 0.5 * (hm * a_plus_d + 1j * gm * c_minus_b)
-    s_01_p_10 = 0.5 * (gp * a_minus_d + 1j * hp * b_plus_c)
-    s_01_m_10 = 0.5 * (hp * a_minus_d + 1j * gp * b_plus_c)
-
-    # Reconstruct V_tilde = W V_hat W^dag:
-    V_tilde_xx = 0.5 * (s_00_p_11 + s_01_p_10)
-    V_tilde_pp = 0.5 * (s_00_p_11 - s_01_p_10)
-    V_tilde_xp = 0.5j * (s_00_m_11 - s_01_m_10)
-    V_tilde_px = -0.5j * (s_00_m_11 + s_01_m_10)
-
-    # Transform back V_p = S_p V_tilde S_q^T:
-    V_xx = V_tilde_xx * sp_sq
-    V_pp = V_tilde_pp * inv_sp_sq
-    V_xp = V_tilde_xp * sp_inv_sq
-    V_px = V_tilde_px * inv_sp_sq_cross
-
-    row0 = jnp.stack([V_xx, V_xp], axis=-1)
-    row1 = jnp.stack([V_px, V_pp], axis=-1)
-    return jnp.stack([row0, row1], axis=-2)
+    pair_energy: Array  # (N,), E_p + E_q
+    pair_weight: Array  # (N,), nu_p + nu_q
+    transfer_energy: Array  # (N,), E_p - E_q
+    transfer_weight: Array  # (N,), nu_q - nu_p
+    scale: Array  # (N, 2, 2)
+    U_k: Array  # normal and anomalous part of the mean field at the momentum k
+    V_k: Array
+    U: Array  # interaction
+    x0: Array  # displacement of the quadrature x on each site
 
 
-def _pair_kernels(
-    z_chunk: Array,
-    E_p: Array,
-    E_q: Array,
-    nu_p: Array,
-    nu_q: Array,
-    *,
-    is_pure: bool,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Compute $(g_+, h_+, g_-, h_-)$ of shape `(M_z, N)` for a chunk of complex frequencies."""
-    z_col = z_chunk[:, None]  # (M_z, 1)
-    Ep_plus_Eq = (E_p + E_q)[None, :]  # (1, N)
-    nu_plus = (nu_p + nu_q)[None, :]
-    denom_p = z_col * z_col - Ep_plus_Eq * Ep_plus_Eq
-    gp = 2.0 * Ep_plus_Eq * nu_plus / denom_p
-    hp = 2.0 * z_col * nu_plus / denom_p
-
-    if is_pure:
-        zeros = jnp.zeros_like(gp)
-        return gp, hp, zeros, zeros
-
-    Ep_minus_Eq = (E_p - E_q)[None, :]
-    nu_minus = (nu_q - nu_p)[None, :]
-    denom_m = z_col * z_col - Ep_minus_Eq * Ep_minus_Eq
-    # Safe at E_p == E_q where nu_q - nu_p == 0 identically (avoid 0/0 if z == 0):
-    same_E = jnp.abs(Ep_minus_Eq) == 0.0
-    safe_dm = jnp.where(same_E, 1.0, denom_m)
-    gm = jnp.where(same_E, 0.0, 2.0 * Ep_minus_Eq * nu_minus / safe_dm)
-    hm = jnp.where(same_E, 0.0, 2.0 * z_col * nu_minus / safe_dm)
-    return gp, hp, gm, hm
-
-
-def _squeeze_factors(state: BlochBosonGaussian, k_tuple: tuple[int, ...]) -> tuple[Array, Array, Array, Array]:
-    r"""Return $s_p s_q$, its inverse, $s_p / s_q$ and $s_q / s_p$ for $q = k - p$.
-
-    Here $s_p = r_p^{1/2} = ((U_p - V_p) / E_p)^{1/2}$.
-    """
-    s_p = state.u_k + state.v_k
-    s_q = _reflect_shift(s_p, state.shape, k_tuple)
-    return s_p * s_q, 1.0 / (s_p * s_q), s_p / s_q, s_q / s_p
-
-
-def _prep_sector_arrays(state: BlochBosonGaussian, k_tuple: tuple[int, ...]):
-    shape = state.shape
-    E_p, nu_p = state.E_k, state.nu_k
-    E_q, nu_q = _reflect_shift(E_p, shape, k_tuple), _reflect_shift(nu_p, shape, k_tuple)
-    return (E_p, E_q, nu_p, nu_q, *_squeeze_factors(state, k_tuple), _flat_index(k_tuple, shape))
-
-
-def _assemble_5x5_blocks(
-    Pi_k: Array,
-    z_chunk: Array,
-    Uk: Array,
-    Vk: Array,
-    U: Array,
-    x0: Array,
-) -> tuple[Array, Array, Array]:
-    r"""Assemble batched $5 \times 5$ secular matrix $M_k(z)$, plus coupling matrices $C_u$ of shape `(3, 2)` and $C_V$ of shape `(3, 3)`."""
-    M_z = z_chunk.shape[0]
-    cdtype = Pi_k.dtype
-
-    C_V = (0.25 * U) * jnp.array([[3.0, 1.0, 0.0], [1.0, 3.0, 0.0], [0.0, 0.0, 2.0]], dtype=cdtype)
-    C_u = (0.5 * U * x0) * jnp.array([[3.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=cdtype)
-
-    M_mat = jnp.zeros((M_z, 5, 5), dtype=cdtype)
-    # Condensate rows (0, 1): zero division by z ± E_k
-    M_mat = M_mat.at[:, 0, 0].set(-1j * z_chunk)
-    M_mat = M_mat.at[:, 0, 1].set(-(Uk - Vk))
-    M_mat = M_mat.at[:, 0, 4].set(-0.5 * U * x0)
-
-    M_mat = M_mat.at[:, 1, 0].set(Uk + Vk)
-    M_mat = M_mat.at[:, 1, 1].set(-1j * z_chunk)
-    M_mat = M_mat.at[:, 1, 2].set(0.75 * U * x0)
-    M_mat = M_mat.at[:, 1, 3].set(0.25 * U * x0)
-
-    # Covariance moment rows (2, 3, 4): (I_3 - Pi_k C_V) v̄ - Pi_k C_u u = v̄_B^{(0)}
-    eye3 = jnp.eye(3, dtype=cdtype)[None, :, :]
-    M_mat = M_mat.at[:, 2:, :2].set(-jnp.einsum("zij,jk->zik", Pi_k, C_u))
-    M_mat = M_mat.at[:, 2:, 2:].set(eye3 - jnp.einsum("zij,jk->zik", Pi_k, C_V))
-    return M_mat, C_u, C_V
-
-
-def _prep_sector_args(state: BlochBosonGaussian, U: float | Array, k_tuple: tuple[int, ...]):
-    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, k_flat = _prep_sector_arrays(
-        state, k_tuple
-    )
+def _sector(state: BlochBosonGaussian, U: float | Array, k: Sequence[int | Array]) -> _Sector:
+    # A state in double precision can come in while JAX computes in single precision.
+    state = jax.tree.map(lambda x: x.astype(jnp.result_type(x)), state)
     dtype = state.u_k.dtype
-    return (
-        E_p,
-        E_q,
-        nu_p,
-        nu_q,
-        sp_sq,
-        inv_sp_sq,
-        sp_inv_sq,
-        inv_sp_sq_cross,
-        state.U_k[k_flat],
-        state.V_k[k_flat],
-        jnp.asarray(U, dtype=dtype),
-        jnp.asarray(2.0 * state.beta0 / math.sqrt(state.n_sites), dtype=dtype),
+    s_p = state.u_k + state.v_k
+    s_q = _partner(s_p, state.shape, k)
+    E_p, E_q = state.E_k, _partner(state.E_k, state.shape, k)
+    nu_p, nu_q = state.nu_k, _partner(state.nu_k, state.shape, k)
+    # Quasiparticles of equal energy do not scatter: rounding errors of the energies must not give them a weight.
+    unequal = jnp.abs(E_p - E_q) > 64 * jnp.finfo(dtype).eps * (E_p + E_q)
+    k_flat = _flat_index(k, state.shape)
+    return _Sector(
+        pair_energy=E_p + E_q,
+        pair_weight=nu_p + nu_q,
+        transfer_energy=E_p - E_q,
+        transfer_weight=jnp.where(unequal, nu_q - nu_p, 0.0),
+        scale=jnp.stack([s_p * s_q, s_p / s_q, s_q / s_p, 1.0 / (s_p * s_q)], axis=-1).reshape(-1, 2, 2),
+        U_k=state.U_k[k_flat],
+        V_k=state.V_k[k_flat],
+        U=jnp.asarray(U, dtype=dtype),
+        x0=jnp.asarray(2.0 * state.beta0 / math.sqrt(state.n_sites), dtype=dtype),
     )
 
 
-def _moment_vec_3(mat: Array) -> Array:
-    """Pack symmetric 2x2 quadrature moments `(..., 2, 2)` into `(..., 3)` `[xx, pp, (xp+px)/2]`."""
-    return jnp.stack(
-        [mat[..., 0, 0], mat[..., 1, 1], 0.5 * (mat[..., 0, 1] + mat[..., 1, 0])],
+def _bare_covariance(field: Array, z: Array, sector: _Sector) -> Array:
+    r"""Covariance `(..., N, 2, 2)` that a quadrature `field` drives in quasiparticle pairs without interaction.
+
+    A `field` of shape `(..., 1, 2, 2)` is the same for all momenta $p$. In the basis of ladder operators the
+    pairs respond in two channels: pair creation with poles at $\pm(E_p + E_q)$ and weight $\nu_p + \nu_q$, and
+    scattering of thermal quasiparticles with poles at $\pm(E_p - E_q)$ and weight $\nu_q - \nu_p$.
+    """
+    xx, xp, px, pp = jnp.moveaxis((field * sector.scale).reshape(*field.shape[:-3], -1, 4), -1, 0)
+
+    def channel(energy, weight, even, odd):
+        amplitude = weight / jnp.where(weight == 0.0, 1.0, z * z - energy * energy)
+        g, h = energy * amplitude, z * amplitude
+        return g * even + 1j * h * odd, h * even + 1j * g * odd
+
+    created, created_odd = channel(sector.pair_energy, sector.pair_weight, xx - pp, xp + px)
+    scattered, scattered_odd = channel(sector.transfer_energy, sector.transfer_weight, xx + pp, px - xp)
+    response = jnp.stack(
+        [
+            scattered + created,
+            1j * (scattered_odd - created_odd),
+            -1j * (scattered_odd + created_odd),
+            scattered - created,
+        ],
         axis=-1,
     )
+    return 0.5 * sector.scale * response.reshape(*response.shape[:-1], 2, 2)
 
 
-def _assemble_pi_k(
-    gp: Array,
-    hp: Array,
-    gm: Array,
-    hm: Array,
-    sp_sq: Array,
-    inv_sp_sq: Array,
-    sp_inv_sq: Array,
-    inv_sp_sq_cross: Array,
-    dtype,
-) -> tuple[Array, Array]:
-    r"""Evaluate `(Pi_k (M_c, 3, 3), V_basis (3, M_c, N, 2, 2))` for the 3 local moment basis elements."""
-    basis_E = jnp.array(
-        [
-            [[1.0, 0.0], [0.0, 0.0]],
-            [[0.0, 0.0], [0.0, 1.0]],
-            [[0.0, 1.0], [1.0, 0.0]],
-        ],
-        dtype=dtype,
-    )[:, None, :, :]  # (3, 1, 2, 2)
-    V_basis = _bare_cov_action(
-        basis_E, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
-    )  # (3_in, M_c, N, 2, 2)
-    V_mean = jnp.mean(V_basis, axis=2)  # (3_in, M_c, 2, 2)
-    Pi_k = jnp.transpose(_moment_vec_3(V_mean), (1, 2, 0))  # (M_c, 3_out, 3_in)
-    return Pi_k, V_basis
+def _local_moments(covariance: Array) -> Array:
+    r"""Local moments $(\bar V_{xx}, \bar V_{pp}, \bar V_{xp})$ of covariances `(..., N, 2, 2)`."""
+    V = jnp.mean(covariance, axis=-3)
+    return jnp.stack([V[..., 0, 0], V[..., 1, 1], 0.5 * (V[..., 0, 1] + V[..., 1, 0])], axis=-1)
 
 
-def _secular_matrix_chunk(zc: Array, sector_args, *, is_pure: bool) -> Array:
-    r"""Evaluate batched $5 \times 5$ augmented secular matrix $M_k(z)$ for one frequency chunk."""
-    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, Uk, Vk, U_val, x0 = sector_args
-    gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=is_pure)
-    Pi_k, _ = _assemble_pi_k(
-        gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, E_p.dtype
+def _secular_system(z: Array, sector: _Sector) -> tuple[Array, Array, Array]:
+    r"""Return the secular matrix $M_k(z)$, the interaction, and the covariances of its three local fields.
+
+    The unknowns are the two quadratures of the condensate and the three local moments. The interaction
+    (`(3, 5)`) turns them into the fields $xx$, $pp$ and $xp + px$ that act on every pair; the covariances
+    (`(3, N, 2, 2)`) are the responses of the pairs to these fields.
+    """
+    U, x0 = sector.U, sector.x0
+    local_fields = jnp.array([[[1.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 1.0]], [[0.0, 1.0], [1.0, 0.0]]], x0.dtype)
+    covariances = _bare_covariance(local_fields[:, None], z, sector)
+    interaction = 0.25 * U * jnp.array(
+        [[6.0 * x0, 0.0, 3.0, 1.0, 0.0], [2.0 * x0, 0.0, 1.0, 3.0, 0.0], [0.0, 2.0 * x0, 0.0, 0.0, 2.0]]
     )
-    M_c, _, _ = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
-    return M_c
+    condensate = jnp.array(
+        [
+            [-1j * z, sector.V_k - sector.U_k, 0.0, 0.0, -0.5 * U * x0],
+            [sector.U_k + sector.V_k, -1j * z, 0.75 * U * x0, 0.25 * U * x0, 0.0],
+        ]
+    )
+    moments = jnp.eye(3, 5, 2, dtype=x0.dtype) - _local_moments(covariances).T @ interaction
+    return jnp.concatenate([condensate, moments]), interaction, covariances
+
+
+@partial(jax.jit, static_argnames="batch_size")
+def _secular_matrices(z: Array, sector: _Sector, batch_size: int) -> Array:
+    return jax.lax.map(lambda w: _secular_system(w, sector)[0], z, batch_size=batch_size)
 
 
 def bh_secular_matrix(
@@ -337,33 +227,22 @@ def bh_secular_matrix(
     k: int | tuple[int, ...] | MomentumSector,
     z: Array,
     *,
-    is_pure: bool | None = None,
-    freq_chunk: int = 16,
+    batch_size: int = 16,
 ) -> Array:
-    r"""Return exact $5 \times 5$ augmented secular matrix $M_k(z)$ for collective modes at momentum $k$.
+    r"""Return the exact $5 \times 5$ secular matrices $M_k(z)$, of shape `z.shape + (5, 5)`.
 
-    Collectively dressed modes satisfy $\det M_k(z) = 0$ with no spurious bare condensate
-    poles (at $z = \pm E_k$) and cover both pure ($T = 0$) pair-creation and thermal ($T > 0$)
-    Landau scattering channels.
+    Collective modes satisfy $\det M_k(z) = 0$, without spurious poles of the bare condensate at
+    $z = \pm E_k$. The matrix covers the creation of pairs and the scattering of thermal
+    quasiparticles. `batch_size` frequencies are evaluated at a time.
     """
-    k_tuple = _normalize_k(k, state.shape)
-    z_arr = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
-    scalar = z_arr.ndim == 0
-    z_1d = jnp.atleast_1d(z_arr)
-    pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
-    sector_args = _prep_sector_args(state, U, k_tuple)
-    chunks = [
-        _secular_matrix_chunk(z_1d[start : start + freq_chunk], sector_args, is_pure=pure_flag)
-        for start in range(0, z_1d.shape[0], freq_chunk)
-    ]
-    out = jnp.concatenate(chunks, axis=0)
-    return out[0] if scalar else out
+    z = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
+    sector = _sector(state, U, _normalize_k(k, state.shape))
+    return _secular_matrices(z.ravel(), sector, batch_size).reshape(*z.shape, 5, 5)
 
 
-def _secular_determinant(omega: Array, sector_args, is_pure: bool) -> Array:
+def _secular_determinant(omega: Array, sector: _Sector) -> Array:
     r"""Return $\det M_k(\omega)$, which is real at a real frequency."""
-    z = jnp.asarray([omega], dtype=jnp.result_type(sector_args[0].dtype, 1j))
-    return jnp.linalg.det(_secular_matrix_chunk(z, sector_args, is_pure=is_pure)[0]).real
+    return jnp.linalg.det(_secular_system(omega + 0j, sector)[0]).real
 
 
 def _open_interval(lower: Array, upper: Array) -> Array:
@@ -376,17 +255,17 @@ def _open_interval(lower: Array, upper: Array) -> Array:
     return jnp.sort(jnp.concatenate([lower + near_lower, middle, upper - near_upper]))
 
 
-@partial(jax.jit, static_argnames="is_pure")
-def _isolated_modes(state: BlochBosonGaussian, U: Array, k: tuple[int, ...], is_pure: bool) -> dict[str, Array]:
-    sector_args = _prep_sector_args(state, U, k)
-    E_p, E_q = sector_args[:2]
-    pairs = E_p + E_q
+@jax.jit
+def _isolated_modes(state: BlochBosonGaussian, U: Array, k: tuple[int, ...]) -> dict[str, Array]:
+    sector = _sector(state, U, k)
+    pairs = sector.pair_energy
     lower, upper = jnp.min(pairs), jnp.max(pairs)
-    landau = 0.0 if is_pure else jnp.max(jnp.abs(E_p - E_q))
+    # A pure state has no quasiparticles to scatter, apart from rounding errors of the weights.
+    thermal = jnp.any(jnp.abs(sector.transfer_weight) > 1e-10)
+    landau = jnp.where(thermal, jnp.max(jnp.abs(sector.transfer_energy)), 0.0)
 
     def lowest_root(grid):
-        determinant = partial(_secular_determinant, is_pure=is_pure)
-        return solvers.scan_roots(determinant, grid, sector_args, max_roots=1, batch_size=5)[0]
+        return solvers.scan_roots(_secular_determinant, grid, sector, max_roots=1, batch_size=5)[0]
 
     # The Goldstone mode makes the determinant vanish as omega^2 at k = 0: search above its rounding errors.
     goldstone = (state.phase == "superfluid") & jnp.all(jnp.asarray(k) == 0)
@@ -410,8 +289,6 @@ def bh_isolated_modes(
     state: BlochBosonGaussian,
     U: float | Array,
     k: int | tuple[int, ...] | MomentumSector,
-    *,
-    is_pure: bool = True,
 ) -> dict[str, float]:
     r"""Find isolated collective modes of $\det M_k(\omega) = 0$ below and above the two-particle continuum.
 
@@ -421,7 +298,8 @@ def bh_isolated_modes(
 
     Returns a dict in which a mode that does not exist is NaN:
 
-    - `omega_G`: isolated Goldstone / below-continuum mode ($0$ at $k = 0$ in a superfluid).
+    - `omega_G`: isolated Goldstone / below-continuum mode ($0$ at $k = 0$ in a superfluid). In a thermal state,
+      the lowest mode above the scattering of quasiparticles, which ends at $\max_p |E_p - E_{k-p}|$.
     - `omega_D`: isolated doublon bound state above `continuum_max`.
     - `continuum_min`: lower edge $\min_p (E_p + E_{k-p})$ of the two-particle continuum.
     - `continuum_max`: upper edge $\max_p (E_p + E_{k-p})$ of the two-particle continuum.
@@ -430,8 +308,32 @@ def bh_isolated_modes(
     """
     with jax.enable_x64():
         state = jax.tree.map(jnp.float64, state)
-        modes = _isolated_modes(state, U, _normalize_k(k, state.shape), bool(is_pure))
+        modes = _isolated_modes(state, U, _normalize_k(k, state.shape))
         return {name: float(omega) for name, omega in modes.items()}
+
+
+def _probe(probe: str | tuple[Array, Array], state: BlochBosonGaussian, k: tuple[int, ...], J: float):
+    f, F = bh_probe_fields(state, probe, k, J=J) if isinstance(probe, str) else probe
+    dtype = jnp.result_type(state.u_k.dtype, 1j)
+    return jnp.asarray(f, dtype=dtype), jnp.asarray(F, dtype=dtype).reshape(-1, 2, 2)
+
+
+@partial(jax.jit, static_argnames="batch_size")
+def _susceptibility(
+    z: Array, sector: _Sector, probe_A: tuple[Array, Array], probe_B: tuple[Array, Array], batch_size: int
+) -> Array:
+    f_A, F_A = probe_A
+    f_B, F_B = probe_B
+
+    def chi(w):
+        matrix, interaction, covariances = _secular_system(w, sector)
+        driven = _bare_covariance(F_B, w, sector)
+        source = jnp.concatenate([jnp.stack([f_B[1], -f_B[0]]), _local_moments(driven)])
+        moments = jnp.linalg.solve(matrix, source)
+        covariance = driven + jnp.tensordot(interaction @ moments, covariances, 1)
+        return 0.5 * f_A @ moments[:2] + 0.25 * jnp.mean(jnp.sum(F_A * covariance, axis=(1, 2)))
+
+    return jax.lax.map(chi, z, batch_size=batch_size)
 
 
 def bh_woodbury_susceptibility(
@@ -443,102 +345,24 @@ def bh_woodbury_susceptibility(
     probe_A: str | tuple[Array, Array] = "density",
     probe_B: str | tuple[Array, Array] | None = None,
     J: float = 1.0,
-    is_pure: bool | None = None,
-    freq_chunk: int = 16,
+    batch_size: int = 16,
 ) -> Array:
     r"""Compute exact $\mathcal{O}(N)$ momentum-$k$ linear response $\chi_{A_{-k}, B_k}(z)$ for pure or thermal Bose–Hubbard.
 
     Matches dense real-space `tangent.linearize(H, state).susceptibility(dA, dB, z)`
     to machine precision ($\sim 10^{-13}$) across all momenta $k$, odd and even $N$,
     arbitrary dimension $d$, $T = 0$ (pair creation), and $T > 0$ (pair creation plus
-    thermal Landau scattering).
+    thermal Landau scattering). The result has the shape of `z`; `batch_size` frequencies are
+    evaluated at a time.
 
-    When `probe_B is None` and `probe_A` is a string (e.g. `"density"`, `"kinetic"`),
-    evaluates the diagonal susceptibility $\chi_{B_k^\dagger, B_k}(z)$ with
-    $A_{-k} = B_k^\dagger$ (so $f_A = f_B^*$ and $F_A = F_B^*$).
+    When `probe_B is None`, evaluates the diagonal susceptibility $\chi_{B_k^\dagger, B_k}(z)$ of the probe
+    `probe_A` with $A_{-k} = B_k^\dagger$ (so $f_A = f_B^*$ and $F_A = F_B^*$).
     """
-    k_tuple = _normalize_k(k, state.shape)
-    z_arr = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
-    scalar = z_arr.ndim == 0
-    z_1d = jnp.atleast_1d(z_arr)
-    N = state.n_sites
-    x0 = 2.0 * state.beta0 / math.sqrt(N)
-    pure_flag = bool(state.is_pure()) if is_pure is None else bool(is_pure)
-    cdtype = z_arr.dtype
-
-    if probe_B is None:
-        if isinstance(probe_A, str):
-            f_B, F_B = bh_probe_fields(state, probe_A, k_tuple, J=J)
-            f_A, F_A = jnp.conj(f_B), jnp.conj(F_B)
-        else:
-            f_B, F_B = probe_A
-            f_A, F_A = jnp.conj(f_B), jnp.conj(F_B)
-    else:
-        f_A, F_A = bh_probe_fields(state, probe_A, k_tuple, J=J) if isinstance(probe_A, str) else probe_A
-        f_B, F_B = bh_probe_fields(state, probe_B, k_tuple, J=J) if isinstance(probe_B, str) else probe_B
-
-    f_A = jnp.asarray(f_A, dtype=cdtype)
-    f_B = jnp.asarray(f_B, dtype=cdtype)
-    F_A = jnp.asarray(F_A, dtype=cdtype)
-    F_B = jnp.asarray(F_B, dtype=cdtype)
-    # Normalize F_A, F_B to (1, 2, 2) or (N, 2, 2):
-    F_A_p = F_A[None, :, :] if F_A.ndim == 2 else F_A
-    F_B_p = F_B[None, :, :] if F_B.ndim == 2 else F_B
-    const_A = F_A_p.shape[0] == 1
-
-    E_p, E_q, nu_p, nu_q, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, k_flat = _prep_sector_arrays(
-        state, k_tuple
-    )
-    Uk = state.U_k[k_flat]
-    Vk = state.V_k[k_flat]
-    U_val = jnp.asarray(U, dtype=state.u_k.dtype)
-
-    chunks = []
-    n_freq = z_1d.shape[0]
-    for start in range(0, n_freq, freq_chunk):
-        zc = z_1d[start : start + freq_chunk]
-        M_c = zc.shape[0]
-        gp, hp, gm, hm = _pair_kernels(zc, E_p, E_q, nu_p, nu_q, is_pure=pure_flag)
-
-        # 3 basis covariance responses + 1 bare probe B response in one streaming pass:
-        Pi_k, V_basis = _assemble_pi_k(
-            gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross, cdtype
-        )
-        V_B0 = _bare_cov_action(
-            F_B_p, gp, hp, gm, hm, sp_sq, inv_sp_sq, sp_inv_sq, inv_sp_sq_cross
-        )  # (M_c, N, 2, 2)
-        vB0_3 = _moment_vec_3(jnp.mean(V_B0, axis=1))  # (M_c, 3)
-
-        M_mat, C_u, C_V = _assemble_5x5_blocks(Pi_k, zc, Uk, Vk, U_val, x0)
-        rhs = jnp.zeros((M_c, 5), dtype=cdtype)
-        rhs = rhs.at[:, 0].set(f_B[1])
-        rhs = rhs.at[:, 1].set(-f_B[0])
-        rhs = rhs.at[:, 2:].set(vB0_3)
-
-        sol = jnp.linalg.solve(M_mat, rhs[..., None])[..., 0]  # (M_c, 5)
-        u_sol = sol[:, :2]  # (M_c, 2)
-        v_sol = sol[:, 2:]  # (M_c, 3)
-
-        chi_u = 0.5 * jnp.einsum("a,za->z", f_A, u_sol)
-        if const_A:
-            # F_A independent of p -> readout depends only on v̄ = v_sol
-            FA0 = F_A_p[0]
-            chi_cov = 0.25 * (
-                FA0[0, 0] * v_sol[:, 0]
-                + FA0[1, 1] * v_sol[:, 1]
-                + (FA0[0, 1] + FA0[1, 0]) * v_sol[:, 2]
-            )
-        else:
-            # General p-dependent F_A(p): χ_cov = ¼ ⟨tr(F_A(p)ᵀ V_B0(p))⟩_p + ¼ ∑_j ⟨tr(F_A(p)ᵀ V_{e_j}(p))⟩_p D_{A,j}
-            D_A = jnp.einsum("ij,zj->zi", C_u, u_sol) + jnp.einsum("ij,zj->zi", C_V, v_sol)  # (M_c, 3)
-            chi0_cov = 0.25 * jnp.mean(jnp.einsum("pab,zpab->zp", F_A_p, V_B0), axis=1)
-            L_A = 0.25 * jnp.mean(jnp.einsum("pab,jzpab->jzp", F_A_p, V_basis), axis=2)  # (3, M_c)
-            chi_cov = chi0_cov + jnp.einsum("jz,zj->z", L_A, D_A)
-
-        chunks.append(chi_u + chi_cov)
-
-    out = jnp.concatenate(chunks, axis=0)
-    return out[0] if scalar else out
+    k = _normalize_k(k, state.shape)
+    z = jnp.asarray(z, dtype=jnp.result_type(state.u_k.dtype, 1j))
+    A = _probe(probe_A, state, k, J)
+    A, B = (jax.tree.map(jnp.conj, A), A) if probe_B is None else (A, _probe(probe_B, state, k, J))
+    return _susceptibility(z.ravel(), _sector(state, U, k), A, B, batch_size).reshape(z.shape)
 
 
 def bh_momentum_matvec(
@@ -552,7 +376,7 @@ def bh_momentum_matvec(
     Satisfies $K_k(v) = -i\omega v$ for normal modes of frequency $\omega$, and
     $K_0(v_G) = 0$ for the $\mathrm{U}(1)$ Goldstone mode.
     """
-    k_tuple = _normalize_k(k, state.shape)
+    k = _normalize_k(k, state.shape)
     shape = state.shape
     N = state.n_sites
     x0 = 2.0 * state.beta0 / math.sqrt(N)
@@ -563,11 +387,11 @@ def bh_momentum_matvec(
     g_xx = state.gamma_xx
     g_pp = state.gamma_pp
 
-    h_xx_q = _reflect_shift(h_xx, shape, k_tuple)
-    h_pp_q = _reflect_shift(h_pp, shape, k_tuple)
-    g_xx_q = _reflect_shift(g_xx, shape, k_tuple)
-    g_pp_q = _reflect_shift(g_pp, shape, k_tuple)
-    k_flat = _flat_index(k_tuple, shape)
+    h_xx_q = _partner(h_xx, shape, k)
+    h_pp_q = _partner(h_pp, shape, k)
+    g_xx_q = _partner(g_xx, shape, k)
+    g_pp_q = _partner(g_pp, shape, k)
+    k_flat = _flat_index(k, shape)
     hk_xx = h_xx[k_flat]
     hk_pp = h_pp[k_flat]
 
@@ -612,7 +436,7 @@ def bh_momentum_matvec(
 
 
 def bh_goldstone_jordan_chain(state: BlochBosonGaussian, U: float | Array) -> dict[str, Array]:
-    r"""Construct the exact $k = 0$ $\mathrm{U}(1)$ Goldstone null mode $v_G$ and its Jordan partner check.
+    r"""Construct the exact $k = 0$ $\mathrm{U}(1)$ Goldstone null mode $v_G$ and its relative residual.
 
     In a broken-$\mathrm{U}(1)$ superfluid (`beta0 > 0`), infinitesimal global phase rotation produces
 

@@ -438,6 +438,7 @@ def test_repeated_eager_calls_do_not_compile(caplog):
         antiferromagnet = fermion_rpa.solve_hubbard_afm((4, 4), u=2.0)
         superfluid = bose_hubbard.solve_bloch(ng.lattice.dispersion_cubic((5,), mu=0.1), (5,), U=1.0, T=0.0)
         polaron = quench_dynamics.BosePolaronQuenchModel.build(a_bb=0.05, n_k=32)
+        momenta = iter((1, 2))
         calls = {
             "Pfaffian": lambda: pfaffian.pf(covariance, offdiag=True),
             "factors": lambda: pfaffian.factorize(covariance - covariance.T, skew=True, offdiag=True),
@@ -465,6 +466,9 @@ def test_repeated_eager_calls_do_not_compile(caplog):
             ),
             "spin wave": lambda: fermion_rpa.afm_spinwave_mode(antiferromagnet, (1, 0)),
             "modes of a superfluid": lambda: low_rank.bh_isolated_modes(superfluid, 1.0, 1),
+            "response at a new momentum": lambda: low_rank.bh_woodbury_susceptibility(
+                superfluid, 1.0, next(momenta), 1j * alpha
+            ),
             "decay of a quasiparticle": lambda: low_rank.bh_beliaev_survival(superfluid, 1.0, 1, alpha),
             "bound state at an impurity": lambda: boson_impurity_bound.single_excitation_bound_state(
                 boson_impurity_bound.BosonImpurityModel(0.2, 0.3)

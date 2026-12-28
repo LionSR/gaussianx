@@ -11,14 +11,13 @@ Needs the `digitize` extra.
 
 import sys
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
 from matplotlib.path import Path as Outline
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import calibrate, embedded_images, strokes
+from gaussianx.experiment.digitize import Axes, calibrate, embedded_images, strokes
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -34,28 +33,6 @@ AREAS = {
 }  # fmt: skip
 
 EPS, ATOMS = (1.2, 2.4), (400, 1400)
-
-
-class Axes(NamedTuple):
-    """Positions of two labelled ticks of each axis on the page, and their values."""
-
-    x: tuple[float, float]
-    y: tuple[float, float]
-    x_values: tuple[float, float]
-    y_values: tuple[float, float]
-
-    def values(self, points: np.ndarray) -> np.ndarray:
-        scales = calibrate(self.x, self.x_values), calibrate(self.y, self.y_values)
-        return np.stack([scale(position) for scale, position in zip(scales, points.T, strict=True)], axis=-1)
-
-    def positions(self, values: np.ndarray) -> np.ndarray:
-        scales = calibrate(self.x_values, self.x), calibrate(self.y_values, self.y)
-        return np.stack([scale(value) for scale, value in zip(scales, values.T, strict=True)], axis=-1)
-
-    def hold(self, path: np.ndarray) -> bool:
-        low, high = np.sort(np.transpose([self.x, self.y]), axis=0) + [[-1], [1]]
-        return bool(np.all((path > low) & (path < high)))
-
 
 AXES = {
     "1": Axes((39, 263), (173, 5), (300, 1500), (0, 0.4)),

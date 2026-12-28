@@ -1,297 +1,156 @@
-"""Reproduce 1907.04837 Figs. 1 and 4: ground-state energies and fixed-density Higgs/continuum gap.
+r"""Ground-state energies and the gap at zero momentum: the data of Figs. 1 and 4 of `arXiv:1907.04837`.
 
-Outputs in `benchmarks/bose_hubbard/`:
-  - `fig1_ground_energy.pdf`, `fig1_ground.csv`
-  - `fig4_higgs_gap.pdf`, `fig4_higgs.csv`
+    python benchmarks/bose_hubbard/ground_and_gap.py --stage run --workers 4
+    python benchmarks/bose_hubbard/ground_and_gap.py --stage collect  # only the tables
+
+`plot_gallery_figures.py` draws the figures. The DMRG energies of Fig. 1 need the `tn` extra.
 """
 
-from __future__ import annotations
-
 import math
-import time
+from itertools import product
 from pathlib import Path
 
-import jax
 import numpy as np
-from matplotlib.figure import Figure
+import pandas as pd
 
-from gaussianx import lattice, plotting
+from gaussianx.experiment import Config, SweepOptions, make_files, run_cli
+from gaussianx.lattice import Lattice, dispersion_cubic
 from gaussianx.models import bose_hubbard as bh
-from gaussianx.observable import low_rank as lr
-from gaussianx.experiment import write_rows
+from gaussianx.observable.low_rank import bh_isolated_modes
+from gaussianx.operator import BoseHubbard
+from pair_modes import response
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
 
-AMBER = "#C68623"
-TEAL = "#1F8A70"
+SITES, COUPLINGS = 501, (1.0, 20.0)
+SYMBOLS = tuple(np.round(-1.95 + 2 * np.arange(7), 2).tolist())  # chemical potentials of the symbols in Fig. 1
 
-
-def run_fig1() -> list[dict[str, float]]:
-    """Compute Fig. 1 (1D N=501, U=1 and U=20, mu in [-2, 10])."""
-    N = 501
-    mus = np.linspace(-2.0, 10.0, 61)
-    # Ensure exact anchor points including mu = 4.0 are present:
-    mus = np.unique(np.concatenate([mus, np.array([-2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0])]))
-
-    rows: list[dict[str, float]] = []
-    for U in (1.0, 20.0):
-        for mu in mus:
-            eps = lattice.dispersion_cubic((N,), mu=float(mu), J=1.0)
-            bog = bh.bogoliubov_ground_state(eps, U)
-            st = bh.solve_bloch(eps, (N,), U=U, T=0.0)
-            E_g = float(st.energy_from_dispersion(eps, U)) / N
-            rows.append(
-                {
-                    "U": float(U),
-                    "mu": float(mu),
-                    "E_coh_per_site": float(bog["E_coh_per_site"]),
-                    "E_bog_per_site": float(bog["E_bog_per_site"]),
-                    "E_g_per_site": E_g,
-                    "n0": float(st.beta0 * st.beta0) / N,
-                    "density": float(st.density),
-                }
-            )
-
-    csv_path = HERE / "fig1_ground.csv"
-    write_rows(csv_path, rows)
-
-    # Verification printout at mu = 4, U = 1:
-    anchor = [r for r in rows if abs(r["U"] - 1.0) < 1e-12 and abs(r["mu"] - 4.0) < 1e-12][0]
-    print(
-        f"[Fig. 1] 1D N=501, U=1, mu=4: "
-        f"E_coh/N = {anchor['E_coh_per_site']:.6f}, "
-        f"E_g/N = {anchor['E_g_per_site']:.6f}, "
-        f"E_bog/N = {anchor['E_bog_per_site']:.6f}"
-    )
-    assert anchor["E_coh_per_site"] > anchor["E_g_per_site"] > anchor["E_bog_per_site"]
-    return rows
+LATTICES = [(L,) for L in (101, 201, 501, 1001)] + [(L, L) for L in (11, 21, 51, 101)]
+POINTS = 10 ** (0.1 + 0.2 * np.arange(19))  # values of 1/U at the corners of the lines in Fig. 4
 
 
-@plotting.style()
-def plot_fig1(rows: list[dict[str, float]]) -> None:
-    fig = Figure(figsize=(5.6, 4.35))
-    ax_top, ax_bot = fig.subplots(2, 1, sharex=True)
+class Chain(Config):
+    """Ground-state energy of an open chain from the density-matrix renormalization group."""
 
-    mark_mus = np.array([-2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0])
+    U: float
+    mu: float
+    sites: int
+    bond_dimension: int = 48
 
-    for ax, U_val in ((ax_top, 1.0), (ax_bot, 20.0)):
-        sub = [r for r in rows if abs(r["U"] - U_val) < 1e-12]
-        mu = np.array([r["mu"] for r in sub])
-        ecoh = np.array([r["E_coh_per_site"] for r in sub])
-        ebog = np.array([r["E_bog_per_site"] for r in sub])
-        eg = np.array([r["E_g_per_site"] for r in sub])
+    def compute(self, run) -> dict:
+        from gaussianx import tn
 
-        ax.plot(mu, ecoh, color=plotting.BLUE, lw=1.35, label=r"$E_{|\beta_0^c\rangle}/N$ (coherent)")
-        ax.plot(mu, ebog, color=AMBER, lw=1.35, label=r"$E_{\mathrm{Bog}}/N$ (non-variational)")
-        ax.plot(mu, eg, color=plotting.RUST, lw=1.15, ls="--", alpha=0.85)
-        mask_m = np.isin(np.round(mu, 6), mark_mus)
-        ax.plot(
-            mu[mask_m],
-            eg[mask_m],
-            "x",
-            color=plotting.RUST,
-            ms=5.5,
-            mew=1.4,
-            label=r"$E_{|\psi_g\rangle}/N$ (Gaussian TDVP, $N=501$)",
+        density = (self.mu + 2) / self.U  # of the coherent state from which the sweeps start
+        cutoff = round(density + 4 * math.sqrt(density) + 4)
+        numbers = np.arange(cutoff + 1)
+        coherent = np.sqrt([density**n / math.factorial(n) for n in numbers])
+        chain = Lattice.from_unit_cell([[1.0]], (self.sites,), pbc=False)
+        sites = [tn.BosonSite(cutoff)] * self.sites
+        found = tn.solve_dmrg2(
+            BoseHubbard.from_lattice(chain, U=self.U, mu=self.mu),
+            sites,
+            p0=tn.product_state_mps(sites, [coherent] * self.sites),
+            bond_dims=[8, 16, 32, self.bond_dimension],
+            tol=1e-4,
+            max_sweeps=20,
+        ).checked()
+        return {"energy": found.objective, "sweeps": found.steps, "cutoff": cutoff}
+
+
+class EqualNorms(Config):
+    """Gap at zero momentum if the pair of two quasiparticles without momentum has the norm of the other pairs."""
+
+    shape: tuple[int, ...]
+
+    def compute(self, run) -> tuple[dict, dict]:
+        gaps = []
+        for inverse_U in POINTS:
+            state, _ = bh.solve_bloch_fixed_density(self.shape, 1 / inverse_U)
+            gaps.append(np.nanmin(response(state, 1 / inverse_U, 0, published=True).omega) * inverse_U)
+        return {}, {"gap": np.array(gaps)}
+
+
+def energies(points) -> pd.DataFrame:
+    """Energies per site of the coherent state, of the Bogoliubov theory and of the Gaussian state at pairs (U, μ)."""
+    rows = []
+    for U, mu in points:
+        eps = dispersion_cubic((SITES,), mu=mu, J=1.0)
+        state, bogoliubov = bh.solve_bloch(eps, (SITES,), U=U), bh.bogoliubov_ground_state(eps, U)
+        rows.append(
+            {
+                "U": U,
+                "mu": mu,
+                "E_coh_per_site": float(bogoliubov["E_coh_per_site"]),
+                "E_bog_per_site": float(bogoliubov["E_bog_per_site"]),
+                "E_g_per_site": float(state.energy_from_dispersion(eps, U)) / SITES,
+                "n0": float(state.beta0) ** 2 / SITES,
+                "density": float(state.density),
+            }
         )
-        ax.text(
-            0.97,
-            0.88,
-            rf"$U = {int(U_val)}$",
-            transform=ax.transAxes,
-            ha="right",
-            va="top",
-            fontsize=9.5,
-            color=plotting.INK,
-        )
-        ax.set_ylabel(r"$E / N$")
+    return pd.DataFrame(rows)
 
-    ax_top.set_ylim(-82, 5)
-    ax_bot.set_ylim(-11.0, 0.8)
-    ax_bot.set_xlim(-2.2, 10.2)
-    ax_bot.set_xticks([-2, 0, 2, 4, 6, 8, 10])
-    ax_bot.set_xlabel(r"Chemical potential $\mu$")
-    ax_top.set_title("Ground-state energy per site in 1D ($N = 501$, $J = 1$)")
-    ax_top.legend(loc="lower left", bbox_to_anchor=(0.0, 0.14), fontsize=7.8)
 
-    # Inset zooming at mu = 4, U = 1 showing E_coh > E_g > E_bog ordering:
-    sub1 = [r for r in rows if abs(r["U"] - 1.0) < 1e-12]
-    mu1 = np.array([r["mu"] for r in sub1])
-    ecoh1 = np.array([r["E_coh_per_site"] for r in sub1])
-    ebog1 = np.array([r["E_bog_per_site"] for r in sub1])
-    eg1 = np.array([r["E_g_per_site"] for r in sub1])
-    anchor = [r for r in sub1 if abs(r["mu"] - 4.0) < 1e-12][0]
+def symbols(runs) -> pd.DataFrame:
+    """Energies per site at the symbols of Fig. 1.
 
-    axins = ax_top.inset_axes([0.52, 0.45, 0.25, 0.50])
-    axins.plot(mu1, ecoh1, color=plotting.BLUE, lw=1.35)
-    axins.plot(mu1, ebog1, color=AMBER, lw=1.35)
-    axins.plot(mu1, eg1, color=plotting.RUST, lw=1.0, ls="--", alpha=0.85)
-    axins.plot(4.0, anchor["E_g_per_site"], "x", color=plotting.RUST, ms=5.5, mew=1.4)
-    axins.set_xlim(3.92, 4.08)
-    axins.set_ylim(-20.25, -17.55)
-    axins.set_xticks([4.0])
-    axins.set_yticks([-18, -19, -20])
-    axins.tick_params(labelsize=7)
-    axins.spines["top"].set_visible(True)
-    axins.spines["right"].set_visible(True)
-    axins.text(4.006, -17.90, f"{anchor['E_coh_per_site']:.2f}", fontsize=6.6, color=plotting.BLUE, va="bottom")
-    axins.text(4.006, -19.16, f"{anchor['E_g_per_site']:.3f}", fontsize=6.6, color=plotting.RUST, va="bottom")
-    axins.text(3.994, -19.62, f"{anchor['E_bog_per_site']:.3f}", fontsize=6.6, color=AMBER, ha="right", va="top")
-    ax_top.annotate(
-        "",
-        xy=(4.0, anchor["E_g_per_site"]),
-        xytext=(4.95, -18.0),
-        arrowprops=dict(arrowstyle="->", color=plotting.GRAY, lw=0.65, shrinkA=0, shrinkB=4),
-    )
-
-    plotting.savefig(
-        fig,
-        HERE / "fig1_ground_energy.pdf",
-        webp=HERE.parents[1] / "docs/assets/benchmarks/guaita_2019_bose_hubbard/repro_fig1_ground_energy.webp",
+    The difference of two open chains is the energy of a long chain without its ends. Together with the longer of both
+    chains it also gives the energy of 100 sites, to which the published circles belong.
+    """
+    points = list(product(COUPLINGS, SYMBOLS))
+    energy = {(run.config.U, run.config.mu, run.config.sites): run.metrics["energy"] for run in runs}
+    half, whole = (np.array([energy[*point, sites] for point in points]) for sites in (24, 48))
+    bulk = (whole - half) / 24
+    return energies(points)[["U", "mu", "E_g_per_site"]].assign(
+        E_dmrg_per_site=bulk, E_dmrg_100_sites=(whole + 52 * bulk) / 100
     )
 
 
-def run_fig4() -> list[dict[str, float]]:
-    """Compute Fig. 4: fixed-density n=1 continuum lower edge 2E_0/U and exact TDVP omega_1(0)/U."""
-    inv_Us = np.geomspace(1.2, 5000.0, 38)
-    inv_Us = np.unique(np.concatenate([inv_Us, np.array([1.2, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0, 5000.0])]))
-
-    configs = [
-        (1, (101,)),
-        (1, (201,)),
-        (1, (501,)),
-        (1, (1001,)),
-        (2, (11, 11)),
-        (2, (21, 21)),
-        (2, (51, 51)),
-        (2, (101, 101)),
-    ]
-
-    rows: list[dict[str, float]] = []
-    for dim, shape in configs:
+def gaps(inverse_U) -> pd.DataFrame:
+    """Lower edge of the pair continuum and lowest mode at zero momentum for one boson per site."""
+    rows = []
+    for shape in LATTICES:
         N = math.prod(shape)
-        L = shape[0]
-        asym = 2.0 * (2.0 ** (1.0 / 3.0)) * (N ** (-1.0 / 3.0))
-        t0 = time.perf_counter()
-        for invU in inv_Us:
-            U = 1.0 / float(invU)
-            st, mu = bh.solve_bloch_fixed_density(shape, U, n=1.0, T=0.0, J=1.0, tol=1e-13)
-            modes = lr.bh_isolated_modes(st, U, (0,) * dim, is_pure=True)
-            two_e0_u = modes["continuum_min"] / U
-            w1 = modes["omega_lowest_positive"]
-            w1_u = float("nan") if w1 is None else (w1 / U)
-            assert math.isfinite(w1_u) and w1_u >= two_e0_u - 1e-9, (
-                f"Unexpected omega_1/U={w1_u} < 2E_0/U={two_e0_u} at {shape}, 1/U={invU}"
-            )
+        for x in inverse_U:
+            state, mu = bh.solve_bloch_fixed_density(shape, 1 / x)
+            modes = bh_isolated_modes(state, 1 / x, (0,) * len(shape))
             rows.append(
                 {
-                    "dim": dim,
-                    "L": L,
+                    "dim": len(shape),
+                    "L": shape[0],
                     "N": N,
-                    "inv_U": float(invU),
-                    "U": U,
+                    "inv_U": x,
+                    "U": 1 / x,
                     "mu": mu,
-                    "two_E0_over_U": two_e0_u,
-                    "omega1_over_U": w1_u,
-                    "asymptote": asym,
+                    "two_E0_over_U": modes["continuum_min"] * x,
+                    "omega1_over_U": modes["omega_lowest_positive"] * x,
+                    "asymptote": 2 * (2 / N) ** (1 / 3),  # Eq. (15)
                 }
             )
-        dt = time.perf_counter() - t0
-        last = rows[-1]
-        print(
-            f"[Fig. 4] {dim}D N={N:5d} ({dt:.2f}s) @ 1/U=5000: "
-            f"2E_0/U={last['two_E0_over_U']:.6f}, omega_1(0)/U={last['omega1_over_U']:.6f}, "
-            f"Eq.(15) asymptote={asym:.6f}"
-        )
-
-    csv_path = HERE / "fig4_higgs.csv"
-    write_rows(csv_path, rows)
-    return rows
+    return pd.DataFrame(rows)
 
 
-@plotting.style()
-def plot_fig4(rows: list[dict[str, float]]) -> None:
-    fig = Figure(figsize=(5.6, 4.7))
-    ax1, ax2 = fig.subplots(2, 1, sharex=True)
-
-    palette = [plotting.BLUE, AMBER, TEAL, plotting.RUST]
-    specs = [
-        (ax1, 1, [101, 201, 501, 1001], [r"$N=101$", r"$N=201$", r"$N=501$", r"$N=1001$"], 1001),
-        (
-            ax2,
-            2,
-            [11, 21, 51, 101],
-            [r"$N=11^2$", r"$N=21^2$", r"$N=51^2$", r"$N=101^2$"],
-            101 * 101,
-        ),
-    ]
-
-    for ax, dim, Ls, labels, N_asym in specs:
-        for col, L, lab in zip(palette, Ls, labels):
-            sub = [r for r in rows if int(r["dim"]) == dim and int(r["L"]) == L]
-            invU = np.array([r["inv_U"] for r in sub])
-            e0 = np.array([r["two_E0_over_U"] for r in sub])
-            w1 = np.array([r["omega1_over_U"] for r in sub])
-            ax.plot(invU, w1, color=col, lw=1.35, label=lab)
-            ax.plot(invU, e0, color=col, lw=0.95, ls="--", alpha=0.72)
-
-        asym = 2.0 * (2.0 ** (1.0 / 3.0)) * (N_asym ** (-1.0 / 3.0))
-        ax.plot([650.0, 5000.0], [asym, asym], color=plotting.INK, ls=":", lw=1.25, label="Eq. (15) asymptote")
-        if dim == 1:
-            ax.text(
-                4800.0,
-                asym - 0.04,
-                rf"$2\cdot 2^{{1/3}} N^{{-1/3}} = {asym:.4f}$",
-                ha="right",
-                va="top",
-                fontsize=7.3,
-                color=plotting.INK,
-            )
-        else:
-            ax.text(
-                580.0,
-                asym,
-                rf"$2\cdot 2^{{1/3}} N^{{-1/3}} = {asym:.4f}$",
-                ha="right",
-                va="center",
-                fontsize=7.3,
-                color=plotting.INK,
-            )
-        ax.text(0.03, 0.14, r"$n = 1$", transform=ax.transAxes, fontsize=9, color=plotting.INK)
-        ax.text(
-            1.02,
-            0.5,
-            rf"$\dim = {dim}$",
-            transform=ax.transAxes,
-            rotation=90,
-            va="center",
-            ha="left",
-            fontsize=9,
-            color=plotting.INK,
-        )
-        ax.set_xscale("log")
-        ax.set_xlim(1.2, 5000.0)
-        ax.set_ylim(0.0, 1.92)
-        ax.set_ylabel(r"$E_{\mathrm{Higgs}} / U$")
-        ax.legend(loc="upper right", ncol=2, fontsize=7.5, columnspacing=1.0)
-
-    ax1.set_title(r"Fixed-density $k=0$ gap: solid $\omega_1(0)/U$, dashed $2E_0/U$")
-    ax2.set_xticks([5, 10, 50, 100, 500, 1000, 5000])
-    ax2.set_xticklabels(["5", "10", "50", "100", "500", "1000", "5000"])
-    ax2.set_xlabel(r"$1 / U$")
-
-    plotting.savefig(fig, HERE / "fig4_higgs_gap.pdf")
+def published_gaps(runs) -> pd.DataFrame:
+    table = gaps(POINTS)[["dim", "L", "inv_U", "two_E0_over_U", "omega1_over_U"]]
+    return table.assign(equal_norms_over_U=np.concatenate([run.load_arrays()["gap"] for run in runs]))
 
 
-def main() -> None:
-    t0 = time.perf_counter()
-    with jax.enable_x64():
-        rows1 = run_fig1()
-        plot_fig1(rows1)
-        rows4 = run_fig4()
-        plot_fig4(rows4)
-    print(f"Done ground_and_gap.py in {time.perf_counter() - t0:.2f}s.")
+FILES = {
+    "fig1_ground.csv": (None, lambda: energies(product(COUPLINGS, np.linspace(-2, 10, 61)))),
+    "fig1_symbols.csv": (
+        [Chain(U=U, mu=mu, sites=sites) for U, mu, sites in product(COUPLINGS, SYMBOLS, (24, 48))],
+        symbols,
+    ),
+    "fig4_higgs.csv": (
+        None,
+        lambda: gaps(np.union1d(np.geomspace(1.2, 5000, 38), [5, 10, 50, 100, 500, 1000])),
+    ),
+    "fig4_equal_norms.csv": ([EqualNorms(shape=shape) for shape in LATTICES], published_gaps),
+}
+
+
+def main(options: SweepOptions) -> None:
+    make_files(FILES, HERE, options, root=HERE / "runs")
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(SweepOptions, main)
