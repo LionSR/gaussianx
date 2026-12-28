@@ -6,9 +6,11 @@ import pytest
 from gaussianx.experiment.digitize import (
     calibrate,
     centres,
+    contour_crossings,
     dominant,
     embedded_images,
     frame,
+    jet,
     misfit,
     polyline_distance,
     render,
@@ -30,6 +32,17 @@ def test_colour_difference_has_a_sign(dtype):
     image = np.array([[[20, 30, 200], [100, 30, 20], [101, 30, 20]]], dtype=dtype)
     np.testing.assert_array_equal(dominant(image, "red", 70), [[False, False, True]])
     np.testing.assert_array_equal(dominant(image, "blue", 70), [[True, False, False]])
+
+
+def test_contour_lines_between_filled_areas():
+    np.testing.assert_array_equal(jet([0, 0.5, 1]), [[0, 0, 127.5], [127.5, 255, 127.5], [127.5, 0, 0]])
+    colors, black = jet(np.linspace(0, 1, 4)), np.zeros(3)
+    # Two contour lines, the first of them drawn in black.
+    pieces = [(colors[1], 20), (black, 2), (colors[2], 20), (colors[3], 20)]
+    # No contour lines: a narrow piece, a jump over one area, and a wide black bar.
+    pieces += [(colors[2], 5), (colors[3], 20), (colors[1], 20), (black, 6), (colors[2], 20)]
+    row = np.concatenate([np.tile(color, (size, 1)) for color, size in pieces])
+    assert contour_crossings(row, colors) == [(20.5, 1), (41.5, 2)]
 
 
 def test_read_a_raster_panel():

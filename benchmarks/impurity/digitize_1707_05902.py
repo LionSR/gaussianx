@@ -6,17 +6,15 @@
 The script writes the files `published_*` in `data/` and needs the `digitize` extra.
 """
 
-from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import tyro
 import xarray as xr
-from matplotlib import colormaps
 
 from gaussianx.experiment import write_data
-from gaussianx.experiment.digitize import calibrate, dominant, embedded_images, runs
+from gaussianx.experiment.digitize import calibrate, contour_crossings, dominant, embedded_images, jet, runs
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -103,19 +101,15 @@ def read_contours(images: dict[str, list[np.ndarray]]) -> pd.DataFrame:
     rows = []
     for panel, ((name, index), columns, lines, levels) in CONTOURS.items():
         axes = calibrate(columns, (0, 1)), calibrate(lines, (0, 1))
-        colors = 255 * colormaps["jet"](np.linspace(0, 1, levels.size + 1))[:, :3]
-        area = ((images[name][index][:, :, None] - colors) ** 2).sum(axis=-1).argmin(axis=-1)
+        colors = jet(np.linspace(0, 1, levels.size + 1))
         for value in np.arange(1, 20) / 20:
             for axis, along, across in ((0, *axes), (1, *axes[::-1])):
-                line = np.take(area, round((value - across.coef[0]) / across.coef[1]), axis=axis)
-                pieces = sorted((*piece, i) for i in range(levels.size + 1) for piece in runs(line == i))
-                # Where a contour line is nearly parallel to the grid line, its dark pixels look like a small area.
-                pieces = [piece for piece in pieces if piece[1] - piece[0] >= 8]
-                for (_, end, i), (start, _, j) in pairwise(pieces):
-                    position = along((end + start) / 2)
-                    if abs(i - j) == 1 and start - end <= 5 and 0.02 < position < 0.98:
+                line = np.take(images[name][index], round((value - across.coef[0]) / across.coef[1]), axis=axis)
+                for pixel, i in contour_crossings(line, colors):
+                    position = along(pixel)
+                    if 0.02 < position < 0.98:
                         point = (position, value) if axis == 0 else (value, position)
-                        rows.append((panel, levels[min(i, j)], *point, *(abs(axis.coef[1]) for axis in axes)))
+                        rows.append((panel, levels[i], *point, *(abs(axis.coef[1]) for axis in axes)))
     table = pd.DataFrame(rows, columns=["panel", "level", "alpha", "Delta", "x_pixel", "y_pixel"])
     return table.sort_values(["panel", "level", "alpha"])
 
