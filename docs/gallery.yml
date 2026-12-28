@@ -282,13 +282,13 @@ Physical systems:
     question: Critical atom number for a droplet
     answer: Stronger repulsion raises the atom count needed for a liquid.
     setup: Dysprosium-162 · 3D
-    source: dipolar_bec/dy162_critical_number.csv
+    source: dipolar_bec/data/critical_numbers.csv
     plot:
-      columns: [a_s_aB, N_crit_GST_129aB]
+      columns: [a_s, N_gaussian]
       xlabel: Scattering length (Bohr radii)
       ylabel: Critical atom count
-      xticks: [80, 85, 90, 95, 100, 106]
-      yticks: [0, 3000, 6000, 9000, 12000]
+      xticks: [78, 84, 90, 96, 102, 108]
+      yticks: [0, 2500, 5000, 7500, 10000, 12500]
       kind: points
     drawing: [[Dilute gas, 20, 25], [Liquid drop, 116, 68]]
     motivation: Contact repulsion competes with the attraction between aligned magnetic dipoles.
@@ -297,9 +297,8 @@ Physical systems:
       anchor: fig-4-critical-atom-number-of-self-bound-liquid-droplets-in-dysprosium-162
       refs: [fig4]
     paper: '2002.11298'
-    note: At a dipolar length of 129 Bohr radii, the self-bound threshold rises from 1,869 to 11,218 atoms as the
-      scattering length increases from 80 to 106 Bohr radii (compared with 1,621 atoms reported in the paper at 80 Bohr
-      radii).
+    note: At a dipolar length of 129 Bohr radii, the smallest liquid droplet grows from 1,620 to 12,342 atoms as the
+      scattering length increases from 80 to 106 Bohr radii. The published curve gives 1,621 and 12,000 atoms.
 
   hubbard:
     topic: Fermi–Hubbard model

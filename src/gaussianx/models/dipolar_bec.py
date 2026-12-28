@@ -38,7 +38,7 @@ Use double precision (`with jax.enable_x64():`).
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 
 import jax
@@ -58,7 +58,6 @@ ATOMIC_MASS = 1.66053906660e-27  # kg
 BOHR_MAGNETON = 9.2740100783e-24  # J/T
 VACUUM_PERMEABILITY = 4.0 * math.pi * 1e-7  # T m/A
 BOHR_RADIUS = 5.29177210903e-5  # micrometers
-BOLTZMANN = 1.380649e-23  # J/K
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,21 +72,14 @@ class DipolarSpecies:
     g3_over_hbar: float = 6.73e-40
 
     @classmethod
-    def dy164(cls) -> DipolarSpecies:
-        r"""$^{164}$Dy with $\mu = 9.93\,\mu_B$, so $a_{\mathrm{dd}} = \mu_0 \mu^2 M / (12 \pi \hbar^2) \approx 130.8\,a_B$."""
-        mass = 163.9291748 * ATOMIC_MASS
-        a_dd = VACUUM_PERMEABILITY * (9.93 * BOHR_MAGNETON) ** 2 * mass / (12.0 * math.pi * HBAR**2)
+    def from_moment(cls, mass: float, moment: float) -> DipolarSpecies:
+        r"""Atoms with the magnetic moment $\mu$ in Bohr magnetons.
+
+        Their dipolar length is $a_{\mathrm{dd}} = \mu_0 \mu^2 M / (12 \pi \hbar^2)$. The moment 9.93 that the paper
+        takes for $^{164}$Dy gives $130.8\,a_B$ with the mass of this atom.
+        """
+        a_dd = VACUUM_PERMEABILITY * (moment * BOHR_MAGNETON) ** 2 * mass / (12.0 * math.pi * HBAR**2)
         return cls(mass, a_dd * 1e6 / BOHR_RADIUS)
-
-    @classmethod
-    def dy162(cls, a_dd: float = 129.0) -> DipolarSpecies:
-        r"""$^{162}$Dy; the default $a_{\mathrm{dd}}$ is that of the Gaussian states in Fig. 4 of the paper."""
-        return cls(161.9267984 * ATOMIC_MASS, a_dd)
-
-    @property
-    def energy_unit_K(self) -> float:
-        r"""$E_0 / k_B$ in Kelvin."""
-        return HBAR**2 / (self.mass * 1e-12) / BOLTZMANN
 
     def couplings(self, eps_dd: float) -> tuple[float, float, float]:
         r"""Contact, dipolar and three-body coupling $(g_0, c_{\mathrm{dd}}, g_3)$ at $\varepsilon_{\mathrm{dd}} = a_{\mathrm{dd}} / a_s$.
@@ -149,8 +141,8 @@ class CylindricalDipolarGrid:
     U_dd: Array  # (2, 2 m_max + 1, D, D): dipolar interaction for c_dd = 1 by the parity and |m| transferred
     radial_basis: Array  # (m_max + 1, N_rho, N_rho): radial modes on the nodes
     axial_basis: Array  # (2, N_z, N_z): axial modes on the nodes
-    R_max: float = field(metadata={"static": True})
-    Z_max: float = field(metadata={"static": True})
+    R_max: Array
+    Z_max: Array
 
     @property
     def D(self) -> int:
@@ -172,6 +164,7 @@ class CylindricalDipolarGrid:
         """
         if Nr < 4 or Nz_half < 4 or m_max < 0 or R_max <= 0.0 or Z_max <= 0.0:
             raise ValueError("Require Nr >= 4, Nz_half >= 4, m_max >= 0 and positive R_max and Z_max.")
+        R_max, Z_max = float(R_max), float(Z_max)
         from scipy.linalg import polar
         from scipy.special import jn_zeros, jv
 
@@ -220,8 +213,8 @@ class CylindricalDipolarGrid:
             U_dd=jnp.asarray(U_dd.reshape(2, 2 * m_max + 1, D, D)),
             radial_basis=jnp.asarray(np.array(radial_basis)),
             axial_basis=jnp.asarray(np.array(axial_basis)),
-            R_max=float(R_max),
-            Z_max=float(Z_max),
+            R_max=jnp.asarray(R_max),
+            Z_max=jnp.asarray(Z_max),
         )
 
     def gaussian(self, sigma_r: float, sigma_z: float) -> Array:
@@ -230,11 +223,16 @@ class CylindricalDipolarGrid:
         psi = jnp.sqrt(self.volume) * jnp.exp(-0.5 * exponent).ravel()
         return psi / jnp.linalg.norm(psi)
 
+    def spread(self, atoms: Array) -> Array:
+        r"""Root mean squares of $\rho$ and $z$ for a cloud with the numbers `atoms` at the nodes."""
+        share = (atoms / jnp.sum(atoms)).reshape(self.rho.size, self.z.size)
+        return jnp.sqrt(jnp.stack([jnp.sum(share, axis=1) @ self.rho**2, jnp.sum(share, axis=0) @ self.z**2]))
+
     def interpolation(self, parity: int, m: int, rho: ArrayLike, z: ArrayLike) -> np.ndarray:
         r"""Matrix from the amplitudes of a sector to the values $f(\rho, z)$ at one or more points."""
         rho, z = np.broadcast_arrays(np.atleast_1d(rho), z)
-        radial = _radial_modes(m, self.rho.size, self.R_max, rho)[1] @ np.asarray(self.radial_basis[m]).T
-        axial = _axial_modes(parity, self.z.size, self.Z_max, z)[1] @ np.asarray(self.axial_basis[parity]).T
+        radial = _radial_modes(m, self.rho.size, float(self.R_max), rho)[1] @ np.asarray(self.radial_basis[m]).T
+        axial = _axial_modes(parity, self.z.size, float(self.Z_max), z)[1] @ np.asarray(self.axial_basis[parity]).T
         return (radial[:, :, None] * axial[:, None, :]).reshape(len(rho), self.D)
 
 
@@ -259,6 +257,10 @@ class DipolarGSTState:
     def multiplicity(self) -> Array:
         r"""Number of sectors, 1 or 2, that share each matrix."""
         return jnp.where(jnp.arange(self.S.shape[1]) == 0, 1.0, 2.0)
+
+    def atoms(self) -> Array:
+        r"""Number of atoms at every node."""
+        return self.phi**2 + jnp.einsum("m,pmij->i", self.multiplicity, self.S**2)
 
     def coherent_number(self) -> Array:
         r"""Number of atoms $N_c = \|\phi\|^2$ in the condensate."""
@@ -499,7 +501,6 @@ __all__ = [
     "ATOMIC_MASS",
     "BOHR_MAGNETON",
     "BOHR_RADIUS",
-    "BOLTZMANN",
     "HBAR",
     "VACUUM_PERMEABILITY",
     "CylindricalDipolarGrid",
