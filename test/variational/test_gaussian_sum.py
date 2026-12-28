@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
+from scipy.stats import ortho_group, unitary_group
 
 import gaussianx as ng
 from gaussianx import fock
@@ -46,13 +47,6 @@ def _boson_cov(X, K):
     X = np.asarray(X, dtype=np.float64)
     K = np.asarray(K, dtype=np.float64)
     return np.block([[X, X @ K], [K @ X, np.linalg.inv(X) + K @ X @ K]])
-
-
-def _random_unitary(rng: np.random.Generator, n: int, complex_val: bool = True) -> np.ndarray:
-    A = rng.normal(size=(n, n)) + (1j * rng.normal(size=(n, n)) if complex_val else 0.0)
-    Q, R = np.linalg.qr(A)
-    d = np.diag(R)
-    return Q * (d / np.where(np.abs(d) > 0, np.abs(d), 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -281,11 +275,11 @@ def test_slater_gaussian_sum_and_translation_vs_fock_ed():
         H_tv_ed = np.asarray(fock.to_dense(H_tv_op, sp_f))
 
         rng = np.random.default_rng(42)
-        Q_orth = _random_unitary(rng, N, complex_val=True)
+        Q_orth = unitary_group.rvs(N, random_state=rng)
         U0 = Q_orth[:, [0, 1]]
-        U1 = Q_orth[:, [0, 2]] @ _random_unitary(rng, K, complex_val=True)  # rank-1 S_{01} = 0
-        U2 = Q_orth[:, [2, 3]] @ _random_unitary(rng, K, complex_val=True)  # rank-2 S_{02} = 0
-        U3 = _random_unitary(rng, N, complex_val=True)[:, :K]
+        U1 = Q_orth[:, [0, 2]] @ unitary_group.rvs(K, random_state=rng)  # rank-1 S_{01} = 0
+        U2 = Q_orth[:, [2, 3]] @ unitary_group.rvs(K, random_state=rng)  # rank-2 S_{02} = 0
+        U3 = unitary_group.rvs(N, random_state=rng)[:, :K]
 
         slater_branches = [SlaterKet(jnp.asarray(U)) for U in (U0, U1, U2, U3)]
         kets_ed = [np.asarray(fock.state_vector(b, sp_f)) for b in slater_branches]
@@ -357,8 +351,8 @@ def test_spin_slater_hubbard_varpro_vs_fock_ed():
 
         spin_branches = []
         for _ in range(3):
-            Ud = _random_unitary(rng, N, complex_val=False)[:, :2]
-            Uu = _random_unitary(rng, N, complex_val=False)[:, :2]
+            Ud = ortho_group.rvs(N, random_state=rng)[:, :2]
+            Uu = ortho_group.rvs(N, random_state=rng)[:, :2]
             spin_branches.append(SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)))
 
         c_spin = jnp.array([0.8, -0.5, 0.4], dtype=jnp.float64)
@@ -552,7 +546,7 @@ def test_incremental_row_update_and_generalized_eigen():
 
         rng = np.random.default_rng(123)
         b_list = [
-            SlaterKet(jnp.asarray(_random_unitary(rng, N, complex_val=True)[:, :K]))
+            SlaterKet(jnp.asarray(unitary_group.rvs(N, random_state=rng)[:, :K]))
             for _ in range(4)
         ]
         st_3 = GaussianSum.from_branches(jnp.ones((3,), dtype=jnp.complex128), b_list[:3])

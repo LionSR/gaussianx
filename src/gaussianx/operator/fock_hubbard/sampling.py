@@ -1,13 +1,14 @@
 r"""Per-sample Hubbard kernels for Fock-sampled Slater references with a spin-controlled rotation.
 
-Holds the row action $(\psi(s), (H\psi)(s))$ on occupation samples
-(`hamiltonian_action`), the local energy (`local_energy`), and the exact
-marginals of the directed spin-$\downarrow$-controlled layer: the
-Rao–Blackwellized down-marginal energy (`down_marginal_energy`) and the
-down-spin density covariance (`exact_density_correlations_down`), together
-with the helpers that unwrap the state and the `Hubbard` couplings.
+`hamiltonian_action` gives $\psi(s)$ and $(H\psi)(s)$ for occupation samples, and `local_energy` their quotient. For
+`SpinControlledRotation`, where the down spins control the rotation, the average over the up spins is exact:
+`down_marginal_energy` is the energy for a given configuration of the down spins, `down_marginal_densities` its
+probability with the energy, `enumerated_energy` the sum over all these configurations, and
+`exact_density_correlations_down` the covariance of the down densities. `atomic_mott_reference` and
+`select_spin_controlled_chart` choose a start for the minimization.
 """
 
+from functools import partial
 from typing import Literal, NamedTuple
 
 import jax
@@ -15,18 +16,16 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from ...gaussian import canonical, fock_slater
+from ...gaussian import canonical, fock_slater, pfaffian
 from ...transformations.fock_unitary import (
     SpinControlledRotation,
     SpinSymmetricControlLayer,
-    canonical_minor,
     frames_amplitude,
     reference_frames,
 )
 from ...vqs.composite import NonGaussian
 from ...vqs.slater import CanonicalSpinSlater, SpinSlater
 from ..hubbard import Hubbard
-from .conditional import _conditional_trace, _spin_references
 
 
 def _reference_shape(ref: SpinSlater | CanonicalSpinSlater) -> tuple[int, int, int]:
@@ -107,7 +106,6 @@ def _row_action(
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
     samples: tuple[Array, Array, Array | None, Array | None],
     *,
-    stale_control: bool,
     edges: Array | None,
     relative: bool,
 ) -> tuple[Array, Array]:
@@ -131,11 +129,10 @@ def _row_action(
         psi = frames_amplitude(frames, s_dn, s_up, norms)
 
         # Every down hop changes the rotation. An up hop does so only in the spin-symmetric layer.
-        down_frames = up_frames = frames
-        if not stale_control:
-            down_frames = U.rotated_frames(W_dn, W_up, hops.dn_bits, jnp.broadcast_to(u, hops.dn_bits.shape))
-            if isinstance(U, SpinSymmetricControlLayer):
-                up_frames = U.rotated_frames(W_dn, W_up, jnp.broadcast_to(d, hops.up_bits.shape), hops.up_bits)
+        down_frames = U.rotated_frames(W_dn, W_up, hops.dn_bits, jnp.broadcast_to(u, hops.dn_bits.shape))
+        up_frames = frames
+        if isinstance(U, SpinSymmetricControlLayer):
+            up_frames = U.rotated_frames(W_dn, W_up, jnp.broadcast_to(d, hops.up_bits.shape), hops.up_bits)
         H_psi = (jnp.sum(onsite * (d + u)) + jnp.sum(U_int * d * u)) * psi
         H_psi += jnp.sum(hops.up_matrix_elements * frames_amplitude(up_frames, s_dn, hops.up_indices, norms))
         H_psi += jnp.sum(hops.dn_matrix_elements * frames_amplitude(down_frames, hops.dn_indices, s_up, norms))
@@ -153,17 +150,13 @@ def hamiltonian_action(
     a_dn_idx: Array | None = None,
     a_up_idx: Array | None = None,
     *,
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> tuple[Array, Array]:
     r"""Division-free `(psi(s), (H psi)(s))` = $(\langle s | U | a \rangle,\; \langle s | H U | a \rangle)$.
 
     Remains finite even on nodal configurations where $\langle s | U | a \rangle = 0$.
-    `stale_control=True` keeps the rotations and the phase of the sample on every hop, as a
-    negative control only.
     """
-    samples = (s_dn_idx, s_up_idx, a_dn_idx, a_up_idx)
-    return _row_action(H, state, samples, stale_control=stale_control, edges=edges, relative=False)
+    return _row_action(H, state, (s_dn_idx, s_up_idx, a_dn_idx, a_up_idx), edges=edges, relative=False)
 
 
 def local_energy(
@@ -174,73 +167,115 @@ def local_energy(
     a_dn_idx: Array | None = None,
     a_up_idx: Array | None = None,
     *,
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> Array:
     r"""Exact Hubbard local energy $E_{\mathrm{loc}}(s; a) = \langle s | H U | a \rangle / \langle s | U | a \rangle$.
 
     The result is not finite where $\langle s | U | a \rangle = 0$, unlike those of
-    `hamiltonian_action`. `stale_control=True` keeps the rotations and the phase of the sample
-    on every hop, as a negative control only.
+    `hamiltonian_action`.
     """
-    samples = (s_dn_idx, s_up_idx, a_dn_idx, a_up_idx)
-    psi, H_psi = _row_action(H, state, samples, stale_control=stale_control, edges=edges, relative=True)
+    psi, H_psi = _row_action(H, state, (s_dn_idx, s_up_idx, a_dn_idx, a_up_idx), edges=edges, relative=True)
     return H_psi / psi
+
+
+def down_marginal_densities(
+    H: Hubbard,
+    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
+    d_bits: Array,
+    *,
+    edges: Array | None = None,
+    bra: NonGaussian | SpinSlater | CanonicalSpinSlater | None = None,
+) -> tuple[Array, Array]:
+    r"""Probability $p(d)$ of the spin-$\downarrow$ configurations `d_bits`, and $p(d)$ times `down_marginal_energy`.
+
+    With the trace over the up electrons these are
+
+    $$
+    p(d) = \mathrm{tr}_\uparrow \langle d | \rho | d \rangle, \qquad
+    p(d)\, E(d) = \mathrm{tr}_\uparrow \langle d | H \rho | d \rangle, \qquad
+    \rho = U \rho_0 U^\dagger.
+    $$
+
+    The onsite terms and the hopping of the up electrons follow from their one-body density matrix
+    $R_\uparrow(d)\, P_{0\uparrow}\, R_\uparrow(d)^\dagger$. A hop $d \to d'$ of a down electron changes the rotation.
+    It carries the phase $e^{i(\chi(d') - \chi(d))}$ and the trace of $\rho_{0\uparrow}$ with the transformation of all
+    up electrons by $R_\uparrow(d)^\dagger R_\uparrow(d')$. Neither result contains a division, so that both and their
+    derivatives stay finite where $p(d) = 0$.
+
+    `bra` is another state of the same kind, for the bras in $\rho$ as in `collapsed_density_element`. It serves only
+    for derivatives at `bra` = `state`: that of the energy $\sum_d p(d)\, E(d)$ is twice the real part of the
+    derivative with respect to `bra` alone, which `observable.fock_estimators` uses.
+    """
+    allowed = (SpinControlledRotation,)
+    ref, U, L, n_dn, n_up = unwrap_fock_state(state, allowed=allowed)
+    ref_d, U_d, *_ = unwrap_fock_state(state if bra is None else bra, allowed=allowed)
+    h, pairs, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
+    d_bits = jnp.asarray(d_bits, dtype=jnp.int32)
+    if d_bits.ndim < 1 or d_bits.shape[-1] != L:
+        raise ValueError(f"Expected d_bits with trailing axis {L}, got shape {d_bits.shape}.")
+
+    if isinstance(ref, SpinSlater):
+        W_dn, W_up, V_dn, V_up = ref.down, ref.up, ref_d.down, ref_d.up
+        occupations = jnp.ones(n_up, dtype=W_up.real.dtype)
+        trace = pfaffian.det_smooth
+
+        def down(sites: Array, s: Array) -> Array:
+            return fock_slater.slater_fock_amplitude(W_dn, sites) * fock_slater.slater_fock_amplitude(V_dn, s).conj()
+    else:
+        W_dn, W_up, V_dn, V_up = ref.V_dn, ref.V_up, ref_d.V_dn, ref_d.V_up
+        x_dn, x_up = 0.5 * (ref.x_dn + ref_d.x_dn), 0.5 * (ref.x_up + ref_d.x_up)
+        occupations = canonical.canonical_marginals(x_up, n_up)
+        trace = partial(canonical.canonical_trace, x=x_up, n_occ=n_up)
+        down = partial(canonical.canonical_matrix_element, W_dn, V_dn, x_dn)
+
+    def one(d: Array) -> tuple[Array, Array]:
+        s = fock_slater.bits_to_indices(d, n_dn)
+        _, _, _, elements, hopped, sites = fock_slater.single_spin_hops(d, pairs, t_edge, n_dn)
+        R = U.rotation_matrix(d)
+        up_d = (R if bra is None else U_d.rotation_matrix(d)) @ V_up
+        P = (R @ W_up * occupations) @ up_d.conj().mT
+        diagonal = jnp.sum(onsite * d) + jnp.sum(h * P.mT).real + jnp.sum(U_int * d * jnp.diagonal(P).real)
+        # The first row is d itself, and the others are the configurations after one hop.
+        bits, sites = (jnp.concatenate([x[None], y]) for x, y in ((d, hopped), (s, sites)))
+        rho = down(sites, s) * trace(up_d.conj().mT @ U.rotation_matrix(bits) @ W_up)
+        if U.has_phase:
+            rho *= jnp.exp(1j * (U.phase(bits) - U_d.phase(d)))
+        return rho[0], diagonal * rho[0] + jnp.sum(elements * rho[1:])
+
+    return jnp.vectorize(one, signature="(l)->(),()")(d_bits)
 
 
 def down_marginal_energy(
     H: Hubbard,
     state: NonGaussian | SpinSlater | CanonicalSpinSlater,
     d_bits: Array,
-    a_dn_idx: Array | None = None,
     *,
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> Array:
-    r"""Exact Rao–Blackwellized energy conditioned on spin-$\downarrow$ bitstring `d_bits`.
+    r"""Energy of `state` for given configurations `d_bits` of the spin-$\downarrow$ electrons, shape `(..., L)`.
 
-    Analytically traces out all $\binom{L}{n_\uparrow}$ spin-$\uparrow$ Fock
-    configurations (and all spin-$\uparrow$ canonical eigenlabels when `ref` is
-    a `CanonicalSpinSlater`):
-
-    - Diagonal onsite & Hubbard interaction + spin-$\uparrow$ kinetic energy are
-      evaluated exactly from $P_\uparrow(d) = R_\uparrow(d)\, P_{0\uparrow}\, R_\uparrow(d)^\dagger$.
-    - Control-changing spin-$\downarrow$ hops $d \to d'$ are weighted by the
-      exact spin-$\uparrow$ trace overlap factor
-      $\mathrm{Tr}_\uparrow[\rho_{0\uparrow}\,\mathcal{D}(R_\uparrow(d)^\dagger R_\uparrow(d'))]$
-      times $e^{i(\chi(d') - \chi(d))}$.
+    The average over the $\binom{L}{n_\uparrow}$ configurations of the up electrons is exact, and so is the one over
+    the eigenlabels of both spins of a `CanonicalSpinSlater`. The result is not finite where the probability of `d_bits`
+    vanishes, unlike those of `down_marginal_densities`.
     """
-    ref, U, L, n_dn, _ = unwrap_fock_state(state, allowed=(SpinControlledRotation,))
-    h, pairs, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
-    d_bits = jnp.asarray(d_bits, dtype=jnp.int32)
-    if d_bits.ndim < 1 or d_bits.shape[-1] != L:
-        raise ValueError(f"Expected d_bits with trailing axis {L}, got shape {d_bits.shape}.")
-    up = _spin_references(ref, jnp.arange(L))[1]
-    P_up = ref.up @ ref.up.conj().mT if isinstance(ref, SpinSlater) else ref.one_body_density()[1]
+    p, eta = down_marginal_densities(H, state, d_bits, edges=edges)
+    return eta / p
 
-    def weight(rows: Array, columns: Array, a_dn: Array | None) -> Array:
-        """Amplitude of the down spins on the sites `rows`, or their density matrix between `rows` and `columns`."""
-        if isinstance(ref, SpinSlater):
-            return fock_slater.slater_fock_amplitude(ref.down, rows)
-        if a_dn is not None:
-            return fock_slater.slater_fock_amplitude(ref.V_dn[:, a_dn], rows)
-        return canonical_minor(ref.V_dn, ref.x_dn, n_dn, rows, columns, rows.shape[:-1], ref.V_dn.dtype)
 
-    def one(d: Array, a_dn: Array | None) -> Array:
-        R = U.rotation_matrix(d)
-        P = R @ P_up @ R.conj().mT
-        energy = jnp.sum(onsite * d) + jnp.sum(h * P.mT).real + jnp.sum(U_int * d * jnp.diagonal(P).real)
-        _, _, _, elements, hopped, sites = fock_slater.single_spin_hops(d, pairs, t_edge, n_dn)
-        s = fock_slater.bits_to_indices(d, n_dn)
-        ratio = weight(sites, s, a_dn) / weight(s, s, a_dn)
-        if not stale_control:
-            ratio *= _conditional_trace(up, R.conj().mT @ U.rotation_matrix(hopped), np.arange(0))
-            if U.has_phase:
-                ratio *= jnp.exp(1j * (U.phase(hopped) - U.phase(d)))
-        return energy + jnp.sum(elements * ratio)
+def enumerated_energy(
+    H: Hubbard,
+    state: NonGaussian | SpinSlater | CanonicalSpinSlater,
+    *,
+    edges: Array | None = None,
+) -> Array:
+    r"""Exact energy of `state` as a sum over all $\binom{L}{n_\downarrow}$ configurations of the down electrons.
 
-    label = "()" if a_dn_idx is None else "(d)"
-    return jnp.vectorize(one, signature=f"(l),{label}->()")(d_bits, a_dn_idx)
+    The number of terms grows exponentially with the number of sites, so this serves small lattices. If `H` is traced
+    and no `edges` are given, every pair of sites counts as a bond.
+    """
+    _, _, L, n_dn, _ = unwrap_fock_state(state, allowed=(SpinControlledRotation,))
+    configurations = fock_slater.indices_to_bits(fock_slater.sector_indices(L, n_dn), L)
+    return jnp.sum(down_marginal_densities(H, state, configurations, edges=edges)[1]).real
 
 
 def exact_density_correlations_down(

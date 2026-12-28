@@ -8,9 +8,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.stats import ortho_group, unitary_group
 
 from gaussianx import operator, vqs
-from gaussianx.gaussian import canonical, fermions
+from gaussianx.gaussian import canonical, fermions, fock_slater
 
 
 # ---------------------------------------------------------------------------
@@ -253,47 +254,73 @@ def test_canonical_statistics_of_a_batch():
         assert_allclose(st_b.entropy[1], math.log(6.0), atol=1e-13)
 
 
-def test_exterior_trace_is_the_elementary_symmetric_polynomial():
-    """Tr wedge^k A = e_k(eigenvalues), for any tilt, batch or precision, also when A is singular."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2025)
-        A_c = jnp.asarray(rng.normal(size=(5, 5)) + 1j * rng.normal(size=(5, 5)))
-        eigs = np.linalg.eigvals(np.asarray(A_c))
+def test_determinant_coefficients_are_sums_of_minors():
+    """The coefficients of det(1 + w A) are the elementary symmetric polynomials of the eigenvalues of A."""
+    rng = np.random.default_rng(2025)
+    A = jnp.asarray(rng.normal(size=(2, 5, 5)) + 1j * rng.normal(size=(2, 5, 5)))
+    for matrices in (A, A.real):
+        levels = np.linalg.eigvals(np.asarray(matrices))
         for k in range(6):
-            ref = sum(np.prod(comb) for comb in itertools.combinations(eigs, k)) if k > 0 else 1.0
-            got = canonical.exterior_trace_fourier(A_c, k)
-            assert_allclose(got, ref, rtol=1e-11, atol=1e-11)
+            exact = [sum(math.prod(pick) for pick in itertools.combinations(row, k)) for row in levels.tolist()]
+            found = canonical.determinant_coefficient(jnp.eye(5), matrices, k, 5)
+            assert found.dtype == matrices.dtype
+            assert_allclose(found, exact, rtol=1e-11, atol=1e-11)
 
-        # Tilt independence
-        c2_auto = canonical.exterior_trace_fourier(A_c, 2)
-        for t in (0.25, 1.0, 3.1):
-            assert_allclose(canonical.exterior_trace_fourier(A_c, 2, tilt=t), c2_auto, rtol=1e-11)
 
-        # Singular matrix (rank 2 out of 4): C_2 != 0, C_3 == 0, smooth AD verified by FD
-        u = jnp.array([[1.0, 0.0], [0.5, 1.0], [-0.3, 0.7], [0.2, -0.4]], dtype=jnp.float64)
-        v = jnp.array([[0.8, -0.2], [0.1, 0.9], [0.4, 0.3], [-0.5, 0.6]], dtype=jnp.float64)
-        A_sing = u @ v.T
-        assert_allclose(canonical.exterior_trace_fourier(A_sing, 3), 0.0, atol=1e-13)
+def test_derivative_of_a_coefficient_that_vanishes():
+    """For a matrix of rank 2, the sum of the minors with 3 rows is zero, but not its derivative."""
+    rng = np.random.default_rng(2026)
+    u, v, dA = (jnp.asarray(rng.normal(size=shape)) for shape in ((4, 2), (4, 2), (4, 4)))
 
-        dA = jnp.asarray(rng.normal(size=(4, 4)))
-        for k in (2, 3):
-            _, jvp_val = jax.jvp(lambda M: canonical.exterior_trace_fourier(M, k), (A_sing,), (dA,))
-            h = 1e-6
-            fd_val = (
-                canonical.exterior_trace_fourier(A_sing + h * dA, k)
-                - canonical.exterior_trace_fourier(A_sing - h * dA, k)
-            ) / (2.0 * h)
-            assert jnp.isfinite(jvp_val)
-            assert_allclose(jvp_val, fd_val, atol=1e-9)
+    def third(A):
+        return canonical.determinant_coefficient(jnp.eye(4), A, 3, 4)
 
-        # Batched exterior_trace_fourier and float32 check
-        A_b = jnp.stack([A_c, 2.0 * A_c], axis=0)
-        c2_b = canonical.exterior_trace_fourier(A_b, 2)
-        assert_allclose(c2_b, jnp.array([c2_auto, 4.0 * c2_auto]), rtol=1e-11)
-        A32 = jnp.eye(4, dtype=jnp.float32) * 2.0
-        c2_32 = canonical.exterior_trace_fourier(A32, 2)
-        assert c2_32.dtype == jnp.float32
-        assert_allclose(c2_32, 24.0, rtol=1e-5)
+    value, slope = jax.jvp(third, (u @ v.T,), (dA,))
+    assert_allclose(value, 0.0, atol=1e-13)
+    step = 1e-5
+    difference = (third(u @ v.T + step * dA) - third(u @ v.T - step * dA)) / (2 * step)
+    assert abs(difference) > 0.1
+    assert_allclose(slope, difference, rtol=1e-8)
+
+
+@pytest.mark.parametrize("n", range(5))
+def test_canonical_trace_and_matrix_elements(n):
+    """Traces and matrix elements agree with sums over all occupied modes, for two different sets of orbitals."""
+    rng = np.random.default_rng(2027)
+    ket, bra = (jnp.asarray(unitary_group.rvs(4, random_state=rng)) for _ in range(2))
+    A = jnp.asarray(rng.normal(size=(4, 4)) + 1j * rng.normal(size=(4, 4)))
+    x = jnp.array([-1.3, 0.2, 0.9, 2.4])
+    modes = fock_slater.sector_indices(4, n)
+    weights = np.exp(-np.sum(np.asarray(x)[modes], axis=-1))
+    weights /= weights.sum()
+
+    def minors(matrix):
+        return np.array([[np.linalg.det(np.asarray(matrix)[np.ix_(s, a)]) for a in modes] for s in modes])
+
+    f, probability = canonical.grand_canonical(x, n)
+    assert probability >= 1 / 5
+    assert_allclose(jnp.sum(f), n, atol=0.5)
+    assert_allclose(canonical.canonical_trace(A, x, n), np.sum(weights * np.diag(minors(A))), atol=1e-13)
+    s, t = (jnp.asarray(modes[index]) for index in np.divmod(np.arange(len(modes) ** 2), len(modes)))
+    elements = canonical.canonical_matrix_element(ket, bra, x, s, t).reshape(len(modes), -1)
+    assert_allclose(elements, (minors(ket) * weights) @ minors(bra).conj().T, atol=1e-13)
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(jnp.float64, 1e-13), (jnp.float32, 1e-5)])
+def test_canonical_state_at_low_temperature(dtype, atol):
+    """Costs of 10^4 give the Slater determinant of the lowest modes, and a degenerate pair its even mixture."""
+    rng = np.random.default_rng(2028)
+    V = jnp.asarray(ortho_group.rvs(6, random_state=rng), dtype=dtype)
+    A = V[jnp.array([1, 2, 3, 4, 5, 0])].T @ V
+    sites = jnp.asarray(fock_slater.sector_indices(6, 3))
+    levels = 1e4 * jnp.array([-2.0, -1.0, 0.0, 0.0, 1.5, 3.0], dtype=dtype)
+    for x, occupied in ((levels.at[2].add(-1e4), [[0, 1, 2]]), (levels, [[0, 1, 2], [0, 1, 3]])):
+        elements = canonical.canonical_matrix_element(V, V, x, sites, sites[::-1])
+        assert elements.dtype == dtype
+        amplitudes = [fock_slater.slater_fock_amplitude(V[:, jnp.array(a)], sites) for a in occupied]
+        assert_allclose(elements, sum(psi * psi[::-1] for psi in amplitudes) / len(occupied), atol=atol)
+        minors = [jnp.linalg.det(A[jnp.ix_(jnp.array(a), jnp.array(a))]) for a in occupied]
+        assert_allclose(canonical.canonical_trace(A, x, 3), sum(minors) / len(occupied), atol=atol)
 
 
 def test_canonical_spin_slater_constructors():

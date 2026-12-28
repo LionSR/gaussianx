@@ -12,7 +12,6 @@ import jax.numpy as jnp
 from jax import Array
 
 from ...gaussian import canonical, pfaffian
-from ...transformations.fock_unitary import scaled_canonical_matrix
 from ...vqs.slater import CanonicalSpinSlater, SpinSlater
 
 
@@ -21,14 +20,14 @@ from ...vqs.slater import CanonicalSpinSlater, SpinSlater
 class _SpinReference:
     r"""One spin species of a reference state, and the sites outside the control block.
 
-    `matrix` holds the orbitals `(L, n)` of a Slater determinant or, if `thermal`, the
-    matrix `(L, L)` whose $n$-th exterior power is the canonical density matrix.
+    The columns of `orbitals` are the `n` orbitals of a Slater determinant, for which `x` is None, or all modes of a
+    canonical state with the mode costs `x`.
     """
 
-    matrix: Array
+    orbitals: Array
+    x: Array | None
     free: Array
     n: int = field(metadata={"static": True})
-    thermal: bool = field(metadata={"static": True})
 
 
 def _spin_references(
@@ -36,13 +35,11 @@ def _spin_references(
 ) -> tuple[_SpinReference, _SpinReference]:
     """Both spins of `ref`. An empty or full thermal species is a Slater determinant."""
     if isinstance(ref, SpinSlater):
-        down, up = (_SpinReference(W, free, W.shape[1], False) for W in (ref.down, ref.up))
+        down, up = (_SpinReference(W, None, free, W.shape[1]) for W in (ref.down, ref.up))
         return down, up
 
     def species(V: Array, x: Array, n: int) -> _SpinReference:
-        if n in (0, V.shape[0]):
-            return _SpinReference(jnp.eye(V.shape[0], n, dtype=V.dtype), free, n, False)
-        return _SpinReference(scaled_canonical_matrix(V, x, n), free, n, True)
+        return _SpinReference(V[:, :n], None, free, n) if n in (0, len(x)) else _SpinReference(V, x, free, n)
 
     return species(ref.V_dn, ref.x_dn, ref.n_dn), species(ref.V_up, ref.x_up, ref.n_up)
 
@@ -64,29 +61,31 @@ def _conditional_trace(
     The other modes, in both products, are the control sites `filled` of shape `(..., k - p)`.
     $\Lambda(M)$ transforms each of the other $n - k$ particles by the block of `M`, of shape
     `(..., L, L)`, on the free sites, and vanishes if one of them is on a control site.
+
+    In the basis of the orbitals, a Slater determinant gives the determinant of $M$ with $k$ more rows and columns
+    for the modes. A canonical state gives the coefficient of $w^{n-k}$ as in `canonical.canonical_trace`.
     """
-    dtype = jnp.result_type(ref.matrix, M, *(x for x in (bras, kets) if x is not None))
-    W, free = ref.matrix.astype(dtype), ref.free
-    sites = jnp.eye(W.shape[0], dtype=dtype)[filled]
+    dtype = jnp.result_type(ref.orbitals, M, *(x for x in (bras, kets) if x is not None))
+    V, free = ref.orbitals.astype(dtype), ref.free
+    sites = jnp.eye(V.shape[0], dtype=dtype)[filled]
     bras, kets = (sites if x is None else _concatenate((x.astype(dtype), sites), -2) for x in (bras, kets))
     k = kets.shape[-2]
     if not 0 <= ref.n - k <= len(free):
         return jnp.zeros(jnp.broadcast_shapes(*(x.shape[:-2] for x in (M, bras, kets))), dtype=dtype)
 
-    destroyed = kets @ W
-    rotated = M.astype(dtype)[..., free[:, None], free] @ W[free]
-    if ref.thermal:
-        created = bras.conj().mT
-        corner, inner = destroyed @ created, rotated[..., free]
-        blocks = ((corner, destroyed[..., free]), (rotated @ created, inner))
-    else:
-        created = (bras @ W).conj().mT
-        corner, inner = jnp.zeros((k, k), dtype=dtype), W[free].conj().T @ rotated
-        blocks = ((corner, -destroyed), (created, inner))
-    bordered = _concatenate(tuple(_concatenate(row, -1) for row in blocks), -2)
-    if ref.thermal:
-        return canonical.exterior_trace_fourier(bordered, ref.n - k, border=k)
-    return pfaffian.det_smooth(bordered)
+    created, destroyed = (bras @ V).conj().mT, kets @ V
+    inner = V[free].conj().T @ M.astype(dtype)[..., free[:, None], free] @ V[free]
+
+    def bordered(created: Array, destroyed: Array, inner: Array) -> Array:
+        rows = ((jnp.zeros((k, k), dtype=dtype), -destroyed), (created, inner))
+        return _concatenate(tuple(_concatenate(row, -1) for row in rows), -2)
+
+    if ref.x is None:
+        return pfaffian.det_smooth(bordered(created, destroyed, inner))
+    f, probability = canonical.grand_canonical(ref.x, ref.n)
+    fixed = bordered(created, destroyed * f, jnp.diag(1 - f).astype(dtype))
+    moved = bordered(jnp.zeros_like(created), jnp.zeros_like(destroyed), inner * f)
+    return canonical.determinant_coefficient(fixed, moved, ref.n - k, len(free)) / probability
 
 
 @jax.jit
@@ -96,7 +95,7 @@ def _conditional_density(ref: _SpinReference, filled: Array) -> tuple[Array, Arr
     $P$ projects on states in which exactly the control sites `filled` are occupied. $G$ is the
     derivative of $\mathrm{Tr}(\rho_0 P \Lambda(M))$ at $M = 1$.
     """
-    eye = jnp.eye(ref.matrix.shape[0], dtype=ref.matrix.dtype)
+    eye = jnp.eye(ref.orbitals.shape[0], dtype=ref.orbitals.dtype)
     trace = jax.value_and_grad(_conditional_trace, argnums=1, holomorphic=jnp.iscomplexobj(eye))
     probability, slope = trace(ref, eye, filled)
     return probability.real, slope[ref.free[:, None], ref.free].T

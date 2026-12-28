@@ -11,8 +11,7 @@ Addresses LionSR/gaussianx#30 and LionSR/gaussianx#86 by measuring:
    - autocorrelation time ``tau_int`` and effective samples per second (ESS/s).
 2. Spinful Hubbard ``SpinControlledRotation`` chain alternating control-preserving
    up-spin hops (rank-1 ``lrux.det_lru``) and control-changing down-spin hops
-   (rank-1 ``lrux`` on spin-down + exact ``R_up(d') W_up`` refresh + phase),
-   alongside the ``stale_control`` negative control.
+   (rank-1 ``lrux`` on spin-down + exact ``R_up(d') W_up`` refresh + phase).
 3. Global-backflow negative control quantifying both naive rank-1 cache error
    and full-rank ``lrux`` slowdown relative to direct ``fermix.det``.
 4. Rank-``k`` crossover sweep (``k / K``) for ``det_lru`` and ``pf_lru`` in
@@ -473,7 +472,6 @@ def run_control_changing_benchmark(
         L = shape[0] * shape[1]
         n_dn = L // 2
         n_up = L // 2
-        H = ng.operator.Hubbard.square(shape, t=1.0, U=4.0, pbc=False)
         rng = np.random.default_rng(404 + L)
         W_dn = _periodic_fermion_orbitals(L, n_dn, np.complex128)
         W_up = _periodic_fermion_orbitals(L, n_up, np.complex128)
@@ -487,7 +485,6 @@ def run_control_changing_benchmark(
         )
         chi1 = jnp.asarray(rng.standard_normal((L,)) * 0.35, dtype=jnp.float64)
         U = ng.transformations.SpinControlledRotation(B_0=B0, B_k=Bk, chi_1=chi1)
-        state = ng.vqs.NonGaussian(ng.vqs.SpinSlater(down=W_dn, up=W_up), U)
 
         def exact_amp(sd, su):
             bd = fock_slater.indices_to_bits(sd, L)
@@ -653,23 +650,13 @@ def run_control_changing_benchmark(
         lrux_c = jax.jit(run_lrux_ctrl).lower(sd0, su0, keys0).compile()
 
         (sd_f, su_f, amp_f, _, au_f, ad_f), rf, af = jax.block_until_ready(full_c(sd0, su0, keys0))
-        (cd_l, cu_l, _, ph_l, _, au_l, ad_l), rl, al = jax.block_until_ready(lrux_c(sd0, su0, keys0))
+        _, rl, al = jax.block_until_ready(lrux_c(sd0, su0, keys0))
 
         np.testing.assert_array_equal(np.asarray(af), np.asarray(al))
         rf_np, rl_np = np.asarray(rf), np.asarray(rl)
         max_up_err = float(np.max(np.abs(rl_np[0::2] - rf_np[0::2]) / np.maximum(np.abs(rf_np[0::2]), 1e-15)))
         max_dn_err = float(np.max(np.abs(rl_np[1::2] - rf_np[1::2]) / np.maximum(np.abs(rf_np[1::2]), 1e-15)))
         assert max_up_err < 1e-10 and max_dn_err < 1e-10
-
-        # Local energy cross-check + stale_control negative control
-        eloc_exact = ng.operator.fock_hubbard.local_energy(
-            H, state, jnp.sort(cd_l.occ, axis=-1), jnp.sort(cu_l.occ, axis=-1)
-        )
-        eloc_stale = ng.operator.fock_hubbard.local_energy(
-            H, state, jnp.sort(cd_l.occ, axis=-1), jnp.sort(cu_l.occ, axis=-1), stale_control=True
-        )
-        stale_eloc_err = float(jnp.max(jnp.abs(eloc_exact - eloc_stale)))
-        assert stale_eloc_err > 1e-2
 
         full_ts, lrux_ts = [], []
         with jax.transfer_guard("disallow"):
@@ -695,14 +682,12 @@ def run_control_changing_benchmark(
             "speedup": round(full_ms / lrux_ms, 3),
             "up_ratio_err": f"{max_up_err:.2e}",
             "dn_ratio_err": f"{max_dn_err:.2e}",
-            "stale_eloc_bias": round(stale_eloc_err, 4),
         }
         rows.append(row)
         print(
             f"Hubbard {shape[0]}x{shape[1]} (L={L:2d}) | full={full_ms:7.2f} ms | "
             f"hybrid-lrux={lrux_ms:7.2f} ms ({full_ms/lrux_ms:.2f}x) | "
-            f"up_err={max_up_err:.2e} | dn_err={max_dn_err:.2e} | "
-            f"stale_control |dE_loc|={stale_eloc_err:.4f}",
+            f"up_err={max_up_err:.2e} | dn_err={max_dn_err:.2e}",
             flush=True,
         )
     return rows

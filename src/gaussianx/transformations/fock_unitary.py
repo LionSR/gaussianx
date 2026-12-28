@@ -25,14 +25,14 @@ Provides:
 
 from dataclasses import dataclass, field
 import math
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array, lax
 import numpy as np
 
-from ..gaussian import canonical, fock_slater, pfaffian
+from ..gaussian import canonical, fock_slater
 from ..geometry import expm
 from .base import Unitary
 
@@ -60,14 +60,6 @@ def _classify_ref(ref) -> Literal["slater", "canonical"]:
     raise TypeError(
         f"Expected a SpinSlater or CanonicalSpinSlater reference, got {type(ref).__name__}."
     )
-
-
-def scaled_canonical_matrix(V: Array, x: Array, n_occ: int) -> Array:
-    r"""Normalized one-body weight matrix $\tilde{A} = V \mathrm{diag}(e^{-(x + \ln Z_0 / n)}) V^\dagger$ with $Z_0(\tilde{A}) = 1$."""
-    log_Z = canonical.canonical_log_partition(x, n_occ)
-    shift = log_Z / jnp.asarray(n_occ, dtype=x.dtype)
-    w = jnp.exp(-(x + shift))
-    return (V * w[..., None, :]) @ V.conj().mT
 
 
 def reference_frames(ref, a_dn_idx: Array | None, a_up_idx: Array | None) -> tuple[Array, Array, int]:
@@ -132,27 +124,6 @@ def _controlled_unitary(B_k: Array | None, B_0: Array | None, occupations: Array
     if m == 0 or (B_k is None and B_0 is None):
         return jnp.broadcast_to(jnp.eye(m, dtype=dtype), shape)
     return expm(0.5 * (B - B.conj().mT))
-
-
-def canonical_minor(
-    V: Array,
-    x: Array,
-    n_occ: int,
-    rows: Array,
-    cols: Array,
-    batch: tuple[int, ...],
-    dtype,
-    R_rows: Array | None = None,
-    R_cols: Array | None = None,
-) -> Array:
-    r"""Minor of $\tilde{A}$, or of $R_r \tilde{A} R_c^\dagger$ when `R_rows` and `R_cols` are given; one for an empty sector."""
-    if n_occ == 0:
-        return jnp.ones(batch, dtype=dtype)
-    A = scaled_canonical_matrix(V, x, n_occ)
-    if R_rows is not None:
-        A = R_rows @ A @ R_cols.conj().mT
-    minors = jnp.vectorize(lambda A, r, c: A[r[:, None], c], signature="(l,l),(n),(n)->(n,n)")
-    return pfaffian.det_smooth(minors(A, rows, cols))
 
 
 def _bit_pair(d_bits, u_bits, size: int, name: str) -> tuple[Array, Array]:
@@ -233,34 +204,31 @@ class _ControlledRotation(Unitary):
         s_up_idx: Array,
         t_dn_idx: Array,
         t_up_idx: Array,
+        *,
+        bra: tuple["_ControlledRotation", Any] | None = None,
     ) -> Array:
-        r"""Exact Cauchy–Binet eigenlabel-summed matrix element $\langle s | U \rho_0 U^\dagger | t \rangle$.
+        r"""Matrix element $\langle s | U \rho_0 U^\dagger | t \rangle$, summed over the eigenlabels of a thermal state.
 
-        For `SpinSlater` this equals $\psi(s)\,\psi(t)^*$. For `CanonicalSpinSlater`
-        it analytically sums over all $\binom{L}{n_\downarrow}\binom{L}{n_\uparrow}$
-        eigenlabels in $O(L^3 + n^3)$:
+        For a `SpinSlater` this equals $\psi(s)\,\psi(t)^*$. For a `CanonicalSpinSlater` it is a product of one
+        `canonical.canonical_matrix_element` for each spin, with the orbitals $R_\sigma(s) V_\sigma$ and
+        $R_\sigma(t) V_\sigma$, and of the phase $e^{i(\chi(s) - \chi(t))}$.
 
-        $$
-        \langle s | U \rho_0 U^\dagger | t \rangle
-        = e^{i(\chi(s) - \chi(t))}
-          \prod_{\sigma} \det\!\Bigl(\bigl(R_\sigma(s)\tilde{A}_\sigma R_\sigma(t)^\dagger\bigr)[s_\sigma, t_\sigma]\Bigr).
-        $$
+        `bra` is another pair $(U', \rho_0')$ of a rotation and a reference for the side of $t$. The element is then
+        that of $\sum_a \bar p(a)\, U |a\rangle \langle a'| U'^\dagger$ with the probabilities $\bar p$ of the mean
+        mode costs.
         """
+        U_t, ref_t = (self, ref) if bra is None else bra
         if _classify_ref(ref) == "slater":
-            return self.amplitude(ref, s_dn_idx, s_up_idx) * jnp.conj(self.amplitude(ref, t_dn_idx, t_up_idx))
+            return self.amplitude(ref, s_dn_idx, s_up_idx) * jnp.conj(U_t.amplitude(ref_t, t_dn_idx, t_up_idx))
         s, t = ([jnp.asarray(x, dtype=jnp.int32) for x in pair] for pair in ((s_dn_idx, s_up_idx), (t_dn_idx, t_up_idx)))
         s_bits, t_bits = ([fock_slater.indices_to_bits(x, ref.n_sites) for x in pair] for pair in (s, t))
-        rotations = zip(self.spin_rotation_matrices(*s_bits), self.spin_rotation_matrices(*t_bits), strict=True)
-        batch = jnp.broadcast_shapes(*(x.shape[:-1] for x in (*s, *t)))
-        species = ((ref.V_dn, ref.x_dn, ref.n_dn), (ref.V_up, ref.x_up, ref.n_up))
-        down, up = (
-            canonical_minor(V, x, n, rows, cols, batch, V.dtype, *R)
-            for (V, x, n), rows, cols, R in zip(species, s, t, rotations, strict=True)
-        )
-        if not self.has_phase:
-            return down * up
-        return jnp.exp(1j * (self.phase(*s_bits) - self.phase(*t_bits))) * down * up
+        *ket_frames, chi_s = self.rotated_frames(ref.V_dn, ref.V_up, *s_bits)
+        *bra_frames, chi_t = U_t.rotated_frames(ref_t.V_dn, ref_t.V_up, *t_bits)
+        costs = (0.5 * (ref.x_dn + ref_t.x_dn), 0.5 * (ref.x_up + ref_t.x_up))
+        down, up = map(canonical.canonical_matrix_element, ket_frames, bra_frames, costs, s, t)
+        return down * up if chi_s is None else jnp.exp(1j * (chi_s - chi_t)) * down * up
 
+    @jax.jit(static_argnames="n_samples")
     def sample_joint(self, key: Array, ref, n_samples: int | None = None) -> JointFockSample:
         r"""Draw exact, uncorrelated Born samples from $U \rho_0 U^\dagger$, batched when `n_samples` is given.
 

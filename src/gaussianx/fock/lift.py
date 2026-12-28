@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import lru_cache, partial
-from itertools import combinations
 import math
 from typing import Any
 
@@ -23,7 +22,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 import numpy as np
 
-from ..gaussian import bosons, fermions, overlap, pfaffian, transition
+from ..gaussian import bosons, fermions, fock_slater, overlap, transition
 from ..geometry.manifolds import so_matrix_log
 from ..lattice import PeriodicLattice
 from ..transformations.cartan import (
@@ -316,13 +315,10 @@ def _slater_fixed_k_vector(orbitals: Array, n_modes: int, n_occ: int) -> Array:
     U = jnp.asarray(orbitals)
     if U.shape != (n_modes, n_occ):
         raise ValueError(f"Expected orbitals of shape ({n_modes}, {n_occ}), got {U.shape}.")
-    if n_occ == 0:
-        return jnp.ones((1,), dtype=jnp.result_type(U, jnp.complex128))
-    combs = np.asarray(list(combinations(range(n_modes), n_occ)), dtype=np.int32)
-    sub = U[jnp.asarray(combs)]  # (D_K, K, K)
     # At a Fock seed the minors with one changed orbital have rank K-1.
     # Their nonzero cofactors carry the entire horizontal Slater tangent.
-    return pfaffian.det_smooth(sub).astype(jnp.result_type(U, jnp.complex128))
+    amplitudes = fock_slater.slater_fock_amplitude(U, fock_slater.sector_indices(n_modes, n_occ))
+    return amplitudes.astype(jnp.result_type(U, jnp.complex128))
 
 
 def orbital_lift(U: Array, space: FermionFock) -> Array:
@@ -340,8 +336,7 @@ def orbital_lift(U: Array, space: FermionFock) -> Array:
         raise ValueError("Expected (M, M) orbitals in the full or fixed-number space.")
 
     def sector(k):
-        indices = jnp.asarray(list(combinations(range(m), k)), dtype=jnp.int32)
-        return jax.vmap(lambda i: _slater_fixed_k_vector(U[:, i], m, k))(indices).mT
+        return jax.vmap(lambda i: _slater_fixed_k_vector(U[:, i], m, k))(fock_slater.sector_indices(m, k)).mT
 
     if space.n_particles is not None:
         return sector(space.n_particles)
@@ -353,8 +348,7 @@ def orbital_lift(U: Array, space: FermionFock) -> Array:
 
 
 def _fixed_k_indices(m, k):
-    return np.array([sum(1 << (m - 1 - i) for i in c)
-                     for c in combinations(range(m), k)], dtype=np.int32)
+    return np.sum(1 << (m - 1 - fock_slater.sector_indices(m, k)), axis=1, dtype=np.int32)
 
 
 def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.ndarray]:

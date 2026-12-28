@@ -440,6 +440,9 @@ def test_repeated_eager_calls_do_not_compile(caplog):
         U, V = transition.hfb_from_thouless(jnp.asarray(Z - Z.swapaxes(1, 2)))
         covariance = ng.vqs.HFBKet(U[0], V[0]).Gamma_f
         alpha, rows = jnp.asarray(rng.normal(size=4)), twist.mode_majorana_rows(4, (0, 1))
+        orbitals = jnp.asarray(np.linalg.qr(Z[0])[0])
+        thermal = ng.vqs.CanonicalSpinSlater(orbitals, orbitals, alpha, alpha, 2, 2)
+        rotation, key = ng.transformations.SpinControlledRotation.zero(4), jax.random.key(0)
         calls = {
             "Pfaffian": lambda: pfaffian.pf(covariance, offdiag=True),
             "factors": lambda: pfaffian.factorize(covariance - covariance.T, skew=True, offdiag=True),
@@ -451,7 +454,10 @@ def test_repeated_eager_calls_do_not_compile(caplog):
             "parity": lambda: twist.fermion_parity_expect(covariance, (0, 1), is_majorana=False),
             "parity table": lambda: twist.fermion_parity_2pt(covariance, (0, 1), rows, rows, is_majorana=False),
             "bath": lambda: resolvent.retarded(structured_bath.SquareBath(diagonal=2, parity=1), 0.3),
-            "random rotation": lambda: ng.vqs.FermionGaussian(covariance).perturb(jax.random.key(0)),
+            "random rotation": lambda: ng.vqs.FermionGaussian(covariance).perturb(key),
+            "samples of a determinant": lambda: ng.gaussian.fock_slater.sample_slater_fock(key, orbitals[:, :2], 8),
+            "samples of a thermal state": lambda: thermal.sample_labels(key, 8),
+            "samples of a rotated state": lambda: rotation.sample_joint(key, thermal, 8),
         }
         for name, call in calls.items():
             call()
