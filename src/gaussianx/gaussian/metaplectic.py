@@ -326,46 +326,36 @@ def boson_circle_function(M: Array) -> tuple[Array, Array]:
     return det_C / abs_det, abs_det
 
 
+def _cayley(M: Array) -> Array:
+    r"""Symmetric matrix $S_M = (I - Z_M)(I + Z_M)^{-1} = X^{-1} Y$.
+
+    Here $X = C_M + D_M = M_{xx} - i M_{px}$ and $Y = C_M - D_M = M_{pp} + i M_{xp}$. The real part of $S_M$ is
+    $X^{-1} X^{-\dagger}$. This form stays positive for strong squeezing, where the quotient leaves nothing but
+    rounding errors of the real part.
+    """
+    n = M.shape[-1] // 2
+    X_inv = jnp.linalg.inv(M[:n, :n] - 1j * M[n:, :n])
+    imag = (X_inv @ (M[n:, n:] + 1j * M[:n, n:])).imag
+    return (X_inv @ X_inv.conj().T).real + 0.5j * (imag + imag.T)
+
+
 def boson_cocycle(M1: Array, M2: Array) -> Array:
     r"""Exact continuous bosonic $\mathrm{Mp}(2N)$ cocycle $\eta(M_1, M_2) \in (-N\pi/2, N\pi/2)$ (`2409.11628`, Eq. 114).
 
-    Uses the exact Siegel Cayley factorization
+    This is the angle of $\det(I - Z_1 Z_2^*)$ with $Z_1 = Z_{M_1}$ and $Z_2 = Z_{M_2^{-1}}$. With
+    $S_k = (I - Z_k)(I + Z_k)^{-1}$,
 
     $$
-    I - Z_1 Z_2^* = (I + Z_1)\,\frac{S_1 + S_2^*}{2}\,(I + Z_2^*), \qquad
-    S_k = (I - Z_k)(I + Z_k)^{-1},
+    I - Z_1 Z_2^* = 2\,(I + S_1)^{-1}\,(S_1 + S_2^*)\,(I + S_2^*)^{-1},
     $$
 
-    where all three factors are complex symmetric with strictly positive-definite
-    real parts ($\|Z_k\|_2 < 1$), evaluated smoothly without branch cuts or non-Hermitian
-    `eigvals` via `overlap.continuous_logdet`.
+    and the three matrices on the right are symmetric with a positive real part, so
+    `overlap.continuous_logdet` gives their angles without branch cuts.
     """
-    n = M1.shape[-1] // 2
-    C1, D1 = _cd_complex_blocks(M1)
-    Z1 = jnp.linalg.solve(C1, D1)
-    Z1 = 0.5 * (Z1 + Z1.T)
-
-    M2_inv = symplectic_inverse(M2)
-    C2i, D2i = _cd_complex_blocks(M2_inv)
-    Z2 = jnp.linalg.solve(C2i, D2i)
-    Z2 = 0.5 * (Z2 + Z2.T)
-
-    eye = jnp.eye(n, dtype=Z1.dtype)
-    IpZ1 = eye + Z1
-    IpZ2c = eye + jnp.conj(Z2)
-    S1 = jnp.linalg.solve(IpZ1, eye - Z1)
-    S1 = 0.5 * (S1 + S1.T)
-    S2c = jnp.linalg.solve(IpZ2c, eye - jnp.conj(Z2))
-    S2c = 0.5 * (S2c + S2c.T)
-    mid = 0.5 * (S1 + S2c)
-    mid = 0.5 * (mid + mid.T)
-
-    logdet_A = (
-        overlap.continuous_logdet(IpZ1)
-        + overlap.continuous_logdet(IpZ2c)
-        + overlap.continuous_logdet(mid)
-    )
-    return jnp.imag(logdet_A)
+    S1, S2c = _cayley(M1), _cayley(symplectic_inverse(M2)).conj()
+    eye = jnp.eye(S1.shape[-1], dtype=S1.dtype)
+    middle, left, right = overlap.continuous_logdet(jnp.stack((S1 + S2c, eye + S1, eye + S2c))).imag
+    return middle - left - right
 
 
 @jax.tree_util.register_dataclass
