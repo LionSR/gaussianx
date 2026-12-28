@@ -242,9 +242,13 @@ class Coherent(PureState, ProjectedFlow):
         return TangentGeometry(g=0.5 * jnp.eye(m, dtype=dtype), omega=0.5 * sigma)
 
     def berry_connection(self) -> Array:
-        r"""Symmetric-gauge Berry connection $A_\mu = i\langle\psi|\partial_\mu\psi\rangle = (p, -x) / 4$."""
+        r"""Berry connection $A_\mu = \mathrm{Im}\,\langle\psi|\partial_\mu\psi\rangle = (-p, x) / 4$.
+
+        The phase is that of $D(\alpha)|0\rangle$ with $\alpha = (x + ip) / 2$, whose overlap with the vacuum is
+        positive.
+        """
         x, p = jnp.split(self.Delta_R, 2)
-        return 0.25 * jnp.concatenate((p, -x))
+        return 0.25 * jnp.concatenate((-p, x))
 
 
 @jax.tree_util.register_dataclass

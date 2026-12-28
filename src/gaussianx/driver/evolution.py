@@ -348,10 +348,7 @@ class _Driver[S]:
                     f"principle={self.principle!r} / conserve requires state.tangent_geometry()."
                 )
             if self.principle == "mclachlan" and not hasattr(raw_state, "imaginary_force"):
-                raise TypeError(
-                    "McLachlan TDVP requires Tier-2 state.imaginary_force(H); "
-                    "refusing to silently fall back to Lagrangian TDVP."
-                )
+                raise TypeError("The McLachlan principle needs state.imaginary_force(H).")
         if self.track_phase and not self._real_time:
             raise ValueError("track_phase=True is only supported for RealTime drivers.")
         if getattr(H, "pure_only", False) and (isinstance(self, FreeEnergy) or _fails(raw_state.is_pure())):

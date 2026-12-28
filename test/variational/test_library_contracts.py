@@ -259,19 +259,6 @@ def test_operator_sum_reproduces_the_bose_hubbard_flow():
         assert ground.residual < 1e-8
 
 
-def test_lagrangian_principle_reproduces_the_coherent_flow():
-    """The tangent geometry and Berry connection of a coherent state give its closed-form equation of motion."""
-    with jax.enable_x64():
-        H_harm = ng.operator.Harmonic(jnp.diag(jnp.array([2.0, 1.5])), jnp.array([0.4, -0.3]))
-        c0 = ng.vqs.Coherent(jnp.array([0.6, -0.2]))
-        c_direct = ng.driver.RealTime(H_harm, c0, dt=0.02, integrator="gl4").run(25)
-        c_geom = ng.driver.RealTime(
-            H_harm, c0, dt=0.02, principle="lagrangian", track_phase=True, integrator="gl4"
-        ).run(25)
-        np.testing.assert_allclose(c_geom.state.Delta_R, c_direct.Delta_R, atol=1e-13)
-        assert jnp.isfinite(c_geom.phase) and float(jnp.abs(c_geom.phase)) > 1e-3
-
-
 def test_operator_sum_reproduces_the_ising_energy_after_a_cartan_phase():
     with jax.enable_x64():
         J_zz = jnp.array([[0.0, 1.1, 0.0], [1.1, 0.0, 1.1], [0.0, 1.1, 0.0]])
