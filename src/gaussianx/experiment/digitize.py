@@ -114,7 +114,7 @@ def contour_crossings(line, colors, shortest: int = 9, widest: int = 4) -> list[
     nearly parallel to the row looks like one. The pixels between two areas,
     which belong to a drawn contour line, are at most ``widest``.
     """
-    area = ((np.asarray(line)[:, None] - np.asarray(colors)) ** 2).sum(axis=-1).argmin(axis=-1)
+    area = ((np.asarray(line, float)[:, None] - np.asarray(colors)) ** 2).sum(axis=-1).argmin(axis=-1)
     pieces = sorted((*piece, i) for i in range(len(colors)) for piece in runs(area == i))
     pieces = [(first, last, i) for first, last, i in pieces if last - first >= shortest - 1]
     return [

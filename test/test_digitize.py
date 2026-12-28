@@ -43,6 +43,9 @@ def test_contour_lines_between_filled_areas():
     pieces += [(colors[2], 5), (colors[3], 20), (colors[1], 20), (black, 6), (colors[2], 20)]
     row = np.concatenate([np.tile(color, (size, 1)) for color, size in pieces])
     assert contour_crossings(row, colors) == [(20.5, 1), (41.5, 2)]
+    # The pixels of a bitmap are unsigned 8-bit integers.
+    gray = np.array([0, 128, 1, 127], np.uint8)[:, None].repeat(3, axis=1)
+    assert contour_crossings(gray[2:].repeat(20, axis=0), gray[:2]) == [(19.5, 0)]
 
 
 def test_read_a_raster_panel():
