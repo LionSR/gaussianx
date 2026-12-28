@@ -326,46 +326,36 @@ def boson_circle_function(M: Array) -> tuple[Array, Array]:
     return det_C / abs_det, abs_det
 
 
+def _cayley(M: Array) -> Array:
+    r"""Symmetric matrix $S_M = (I - Z_M)(I + Z_M)^{-1} = X^{-1} Y$.
+
+    Here $X = C_M + D_M = M_{xx} - i M_{px}$ and $Y = C_M - D_M = M_{pp} + i M_{xp}$. The real part of $S_M$ is
+    $X^{-1} X^{-\dagger}$. This form stays positive for strong squeezing, where the quotient leaves nothing but
+    rounding errors of the real part.
+    """
+    n = M.shape[-1] // 2
+    X_inv = jnp.linalg.inv(M[:n, :n] - 1j * M[n:, :n])
+    imag = (X_inv @ (M[n:, n:] + 1j * M[:n, n:])).imag
+    return (X_inv @ X_inv.conj().T).real + 0.5j * (imag + imag.T)
+
+
 def boson_cocycle(M1: Array, M2: Array) -> Array:
     r"""Exact continuous bosonic $\mathrm{Mp}(2N)$ cocycle $\eta(M_1, M_2) \in (-N\pi/2, N\pi/2)$ (`2409.11628`, Eq. 114).
 
-    Uses the exact Siegel Cayley factorization
+    This is the angle of $\det(I - Z_1 Z_2^*)$ with $Z_1 = Z_{M_1}$ and $Z_2 = Z_{M_2^{-1}}$. With
+    $S_k = (I - Z_k)(I + Z_k)^{-1}$,
 
     $$
-    I - Z_1 Z_2^* = (I + Z_1)\,\frac{S_1 + S_2^*}{2}\,(I + Z_2^*), \qquad
-    S_k = (I - Z_k)(I + Z_k)^{-1},
+    I - Z_1 Z_2^* = 2\,(I + S_1)^{-1}\,(S_1 + S_2^*)\,(I + S_2^*)^{-1},
     $$
 
-    where all three factors are complex symmetric with strictly positive-definite
-    real parts ($\|Z_k\|_2 < 1$), evaluated smoothly without branch cuts or non-Hermitian
-    `eigvals` via `overlap.continuous_logdet`.
+    and the three matrices on the right are symmetric with a positive real part, so
+    `overlap.continuous_logdet` gives their angles without branch cuts.
     """
-    n = M1.shape[-1] // 2
-    C1, D1 = _cd_complex_blocks(M1)
-    Z1 = jnp.linalg.solve(C1, D1)
-    Z1 = 0.5 * (Z1 + Z1.T)
-
-    M2_inv = symplectic_inverse(M2)
-    C2i, D2i = _cd_complex_blocks(M2_inv)
-    Z2 = jnp.linalg.solve(C2i, D2i)
-    Z2 = 0.5 * (Z2 + Z2.T)
-
-    eye = jnp.eye(n, dtype=Z1.dtype)
-    IpZ1 = eye + Z1
-    IpZ2c = eye + jnp.conj(Z2)
-    S1 = jnp.linalg.solve(IpZ1, eye - Z1)
-    S1 = 0.5 * (S1 + S1.T)
-    S2c = jnp.linalg.solve(IpZ2c, eye - jnp.conj(Z2))
-    S2c = 0.5 * (S2c + S2c.T)
-    mid = 0.5 * (S1 + S2c)
-    mid = 0.5 * (mid + mid.T)
-
-    logdet_A = (
-        overlap.continuous_logdet(IpZ1)
-        + overlap.continuous_logdet(IpZ2c)
-        + overlap.continuous_logdet(mid)
-    )
-    return jnp.imag(logdet_A)
+    S1, S2c = _cayley(M1), _cayley(symplectic_inverse(M2)).conj()
+    eye = jnp.eye(S1.shape[-1], dtype=S1.dtype)
+    middle, left, right = overlap.continuous_logdet(jnp.stack((S1 + S2c, eye + S1, eye + S2c))).imag
+    return middle - left - right
 
 
 @jax.tree_util.register_dataclass
@@ -663,69 +653,33 @@ def metaplectic_from_generator(
     t: float | Array = 1.0,
     *,
     constant: float | Array = 0.0,
-    n_steps: int | None = None,
 ) -> MetaplecticElement:
     r"""Exact $\mathrm{Mp}(2N)$ lift of $U(t) = \exp\!\big(-i t (\tfrac{1}{4}\mathbf{R}^{\mathsf{T}} h_{\mathrm{quad}} \mathbf{R} + \mathbf{d}_{\mathrm{lin}}^{\mathsf{T}}\mathbf{R} + c)\big)$.
 
-    Uses a closed-form $(2N+2) \times (2N+2)$ affine matrix exponential for $(M(t), \mathbf{d}(t), \gamma(t))$
-    (exact for all elliptic, hyperbolic, singular, and nilpotent quadratic generators) and
-    lifts $M(t) = \exp(t \sigma h_{\mathrm{quad}})$ to $\mathrm{Mp}(2N)$ by exact repeated squaring
-    with the continuous Siegel cocycle `boson_cocycle` (zero discretization error).
+    One exponential of a $(2N+2) \times (2N+2)$ matrix gives the symplectic matrix $M(t/2)$, and its square
+    gives $M(t)$, the displacement $\mathbf{d}(t)$ and the phase of the displacement, for every quadratic
+    generator. $M(t/2)$ has two lifts, which differ by a sign and have the same square. So the sign at $t$
+    is right without a path of small steps.
     """
     h_q = jnp.asarray(h_quad)
     h_q = 0.5 * (h_q + h_q.T)
-    rdtype = h_q.dtype
     n2 = h_q.shape[-1]
-    d_l = jnp.zeros(n2, dtype=rdtype) if d_lin is None else jnp.asarray(d_lin, dtype=rdtype)
-    t_arr = jnp.asarray(t, dtype=rdtype)
-    c_arr = jnp.asarray(constant, dtype=rdtype)
+    d_l = jnp.zeros(n2, dtype=h_q.dtype) if d_lin is None else jnp.asarray(d_lin, dtype=h_q.dtype)
+    t = jnp.asarray(t, dtype=h_q.dtype)
 
-    K = bosons.apply_sigma(h_q)  # K = sigma h_quad in sp(2N, R)
+    # Generator of the linear equations of motion of (int_0^t d_lin^T d(s) ds, M, d).
+    A_aug = jnp.zeros((n2 + 2, n2 + 2), dtype=h_q.dtype)
+    A_aug = A_aug.at[0, 1:-1].set(d_l)
+    A_aug = A_aug.at[1:-1, 1:-1].set(bosons.apply_sigma(h_q))
+    A_aug = A_aug.at[1:-1, -1].set(2.0 * bosons.apply_sigma(d_l, axis=-1))
+    E_half = expm(0.5 * t * A_aug)
+    E = E_half @ E_half
 
-    # Exact closed-form (M(t), d(t), theta(t) = int_0^t d_lin^T d(s) ds):
-    A_aug = jnp.zeros((n2 + 2, n2 + 2), dtype=rdtype)
-    A_aug = A_aug.at[0, 1 : n2 + 1].set(d_l)
-    A_aug = A_aug.at[1 : n2 + 1, 1 : n2 + 1].set(K)
-    A_aug = A_aug.at[1 : n2 + 1, n2 + 1].set(2.0 * bosons.apply_sigma(d_l, axis=-1))
-    # Choose the number of squarings k so that ||(t / 2^k) K||_F <= 0.25, strictly on the identity sheet.
-    if n_steps is not None:
-        k = max(1, int(math.ceil(math.log2(max(1, int(n_steps))))))
-    elif isinstance(t_arr, jax.core.Tracer) or isinstance(K, jax.core.Tracer):
-        k = 10
-    else:
-        norm_tA = float(jnp.linalg.norm(t_arr * A_aug))
-        k = 0 if norm_tA <= 0.25 else int(math.ceil(math.log2(4.0 * norm_tA)))
-
-    dt_sub = t_arr / float(1 << k)
-    E_sub = expm(dt_sub * A_aug)
-    E_aug = E_sub
-    for _ in range(k):
-        E_aug = E_aug @ E_aug
-    M_full = E_aug[1 : n2 + 1, 1 : n2 + 1]
-    d_full = E_aug[1 : n2 + 1, n2 + 1]
-    theta_disp = E_aug[0, n2 + 1]
-    gamma = jnp.exp(-1j * (c_arr * t_arr + 0.5 * theta_disp))
-
-    M_cur = E_sub[1 : n2 + 1, 1 : n2 + 1]
-    phi_sub, _ = boson_circle_function(M_cur)
-    # Principal square root with Re > 0 is exact on the identity sheet for ||dt_sub K||_F <= 0.25.
-    chi_cur = jnp.sqrt(jnp.conj(phi_sub))
-    chi_cur = jnp.where(chi_cur.real < 0.0, -chi_cur, chi_cur)
-
-    for _ in range(k):
-        eta = boson_cocycle(M_cur, M_cur)
-        chi_cur = (chi_cur * chi_cur) * jnp.exp(-0.5j * eta)
-        chi_cur = chi_cur / jnp.abs(chi_cur)
-        M_cur = M_cur @ M_cur
-
-    # Project chi_cur onto the exact fiber chi^2 = conj(phi(M_full)) to eliminate roundoff drift.
-    phi_full, _ = boson_circle_function(M_full)
-    chi_ref = jnp.sqrt(jnp.conj(phi_full))
-    chi_exact = jnp.where(jnp.real(jnp.conj(chi_cur) * chi_ref) >= 0.0, chi_ref, -chi_ref)
-
-    phase = gamma * chi_exact
-    phase = phase / jnp.abs(phase)
-    return MetaplecticElement(M=M_full, d=d_full, phase=phase)
+    M_half = E_half[1:-1, 1:-1]
+    phi, _ = boson_circle_function(M_half)
+    squared_lift = jnp.conj(phi) * jnp.exp(-0.5j * boson_cocycle(M_half, M_half))
+    phase = squared_lift * jnp.exp(-1j * (constant * t + 0.5 * E[0, -1]))
+    return MetaplecticElement(M=E[1:-1, 1:-1], d=E[1:-1, -1], phase=phase)
 
 
 # ---------------------------------------------------------------------------

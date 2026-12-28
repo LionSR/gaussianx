@@ -864,10 +864,9 @@ Physical systems:
     question: Phase change under a full rotation
     answer: A full rotation flips the sign of the state, and two restore it.
     setup: Two fermion modes
-    source: foundations/fig1_metaplectic_rotation.csv
+    source: foundations/rotation.csv
     plot:
-      columns: [theta_over_pi, re_ov_fermion]
-      scale_x: 0.5
+      columns: [turns, overlap_re]
       xlabel: Number of full rotations
       ylabel: Real overlap with the initial state
       xticks: [0, 0.5, 1, 1.5, 2]

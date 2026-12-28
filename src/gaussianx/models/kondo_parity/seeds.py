@@ -135,12 +135,13 @@ def kondo_fermi_sea_seed(h_bath: Array) -> tuple[SlaterKet, float]:
 
 
 def two_impurity_kondo_seed(
-    hopping: Array, sites: tuple[int, int], *, delta0: float = 0.05, zeeman: float = 0.04
+    hopping: Array, sites: tuple[int, int], *, delta0: float | Array = 0.05, zeeman: float = 0.04
 ) -> FermionGaussian:
     r"""Lowest state of even fermion parity of a pairing Hamiltonian, to start `TwoImpurityKondoHamiltonian`.
 
-    The bath has the matrix `hopping`, without the Hartree shift of the interaction, and the uniform
-    $s$-wave pairing `delta0`. Fields of strength `zeeman` along $s^x$ at the first of the `sites` and along
+    The bath has the matrix `hopping`, without the Hartree shift of the interaction, and the $s$-wave pairing
+    `delta0`, uniform or one value for each site. Impurities with a strong exchange can reverse the sign of
+    the pairing between them. Fields of strength `zeeman` along $s^x$ at the first of the `sites` and along
     $s^z$ at the second one point along the exchange fields of the two impurities. Strong fields can make
     the parity of the ground state odd. The state then has one more quasi-particle, the lowest one.
     """
@@ -149,7 +150,7 @@ def two_impurity_kondo_seed(
     j1, j2 = sites
     h[[j1, L + j1], [L + j1, j1]] -= zeeman
     h[[j2, L + j2], [j2, L + j2]] += np.array([zeeman, -zeeman])
-    D = delta0 * np.kron([[0.0, -1.0], [1.0, 0.0]], np.eye(L))
+    D = np.kron([[0.0, -1.0], [1.0, 0.0]], np.diag(np.broadcast_to(delta0, L)))
     _, modes = jnp.linalg.eigh(fermions.nambu_hamiltonian(jnp.asarray(h), jnp.asarray(D)))
     quasiparticles = modes[:, 2 * L :]
     Gamma_f = quasiparticles @ quasiparticles.T
