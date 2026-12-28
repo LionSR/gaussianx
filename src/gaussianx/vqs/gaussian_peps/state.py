@@ -273,7 +273,10 @@ class GaussianFPEPS(VariationalState):
         return fhs_chern_number(G_k, particle_conserving=particle_conserving)
 
     def hall_conductivity(self, L: int = 32, *, bc="APBC", particle_conserving: bool = False) -> Array:
-        r"""Hall conductivity $-\sigma_{xy} / (2\pi)$ of a 2D state; for a pure one it is the :meth:`chern_number`."""
+        r"""Hall conductivity $-\sigma_{xy} / (2\pi)$ of a 2D state from an $L \times L$ grid of momenta.
+
+        For a pure state it is the :meth:`chern_number`. For a mixed one the error of the grid falls as $1 / L^2$.
+        """
         G_k = self.bloch_covariance(*bloch_momenta(L, L, bc=bc))
         return fhs_chern_number(G_k, particle_conserving=particle_conserving, thermal=True)
 
@@ -336,6 +339,7 @@ class GaussianFPEPS(VariationalState):
 
     # --- Boundary theory of a cylinder (2D) --------------------------------
 
+    @jax.jit(static_argnames="n_cols")
     def cylinder_boundary(self, ky: Array | float, *, n_cols: int = 2**18) -> tuple[Array, Array]:
         r"""Boundary covariances $\hat D_N(k_y)$ and $\hat\Sigma_N(k_y)$ of a cylinder of $N$ = `n_cols` columns.
 
@@ -346,6 +350,7 @@ class GaussianFPEPS(VariationalState):
         D_N = cylinder_boundary_cm(self.D, ky, n_cols, reg=self.reg)
         return D_N, symmetrized_boundary_cm(D_N, reg=self.reg)
 
+    @jax.jit(static_argnames="n_cols")
     def cylinder_edge_spectra(self, ky: Array | float, *, n_cols: int = 2**18) -> dict[str, Array]:
         r"""Single-particle spectra of the right edge of a cylinder and its coupling to the left edge (`1405.0447`).
 
@@ -363,6 +368,7 @@ class GaussianFPEPS(VariationalState):
             "coupling": jnp.linalg.norm(D_N[..., self.chi :, : self.chi], 2, axis=(-2, -1)),
         }
 
+    @jax.jit(static_argnames=("Ly", "bc", "n_cols"))
     def cylinder_entropies(self, Ly: int, *, bc="PBC", n_cols: int = 2**18) -> tuple[Array, Array]:
         r"""Von Neumann entropy $S_{\mathrm{vN}}$ and zero Rényi entropy $S_0$, in nats, of a cylinder segment.
 

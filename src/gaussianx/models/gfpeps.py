@@ -182,7 +182,8 @@ def qwz_exact_observables(kx: Array, ky: Array, *, e_S: float = 1.0, T: float = 
 
     Returns a dictionary with keys `energy_per_site`, `entropy_per_site`, `free_energy_per_site`,
     `hall_conductivity`, and `G_exact_k`, the $4 \times 4$ Majorana covariance in the basis of
-    :meth:`GaussianFPEPS.bloch_covariance` (`1308.0316` Eq. 6, SM Eq. 20).
+    :meth:`GaussianFPEPS.bloch_covariance` (`1308.0316` Eq. 6, SM Eq. 20). At $T > 0$ the Hall conductivity
+    has a grid error that falls as $1 / L^2$, so the infinite lattice needs a finer grid than the other values.
     """
 
     def polarization(energy):
@@ -429,7 +430,9 @@ def _covariance_distance(target_G_k: Array, momenta: tuple[Array, ...], p: float
     difference = target_G_k - state.bloch_covariance(*momenta)
     # The small constant keeps the derivative finite where the two covariances agree.
     square = difference.shape[-1] * jnp.sum(difference.real**2 + difference.imag**2, axis=(-2, -1)) + 1e-24
-    return jnp.mean(square ** (0.5 * p)) ** (1.0 / p)
+    # The result does not depend on this scale. Without it, the powers of small distances underflow for a large p.
+    scale = jax.lax.stop_gradient(jnp.max(square))
+    return jnp.sqrt(scale) * jnp.mean((square / scale) ** (0.5 * p)) ** (1.0 / p)
 
 
 @partial(jax.jit, static_argnames="memory")

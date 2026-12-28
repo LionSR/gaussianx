@@ -1,19 +1,22 @@
 r"""Extract numerical data from published figures.
 
-PDFs are opened with `pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the
-strokes of a vector figure come directly from
-`pdfplumber <https://github.com/jsvine/pdfplumber>`_ (``page.curves``,
-``page.lines``) without additional helpers. The functions below cover what is
-needed for a bitmap: locating the axes frame, ticks, and strokes, and calibrating
-pixels against tick values. Panel layouts, tick values, and color thresholds
-belong in the calling script.
+The points of a vector figure come from :func:`strokes`, which reads the file with
+`pdfplumber <https://github.com/jsvine/pdfplumber>`_. Bitmaps are read with
+`pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the other functions locate
+their axes frame, ticks, and strokes. :func:`calibrate` turns positions into the
+plotted values for both. Panel layouts, tick values, and color thresholds belong
+in the calling script.
 
-Images are ``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the
-``digitize`` extra for the PDF readers and SciPy.
+A figure is a PDF or an EPS file, which Ghostscript converts. Images are
+``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the ``digitize``
+extra for the PDF readers and SciPy.
 """
 
 from __future__ import annotations
 
+import subprocess
+from collections.abc import Mapping, Sequence
+from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
 
@@ -32,27 +35,67 @@ __all__ = [
     "polyline_distance",
     "render",
     "runs",
+    "strokes",
 ]
+
+
+def _pdf(figure: str | Path) -> Path | BytesIO:
+    """The file itself, or the PDF that Ghostscript makes of an EPS file, with its bitmaps unchanged."""
+    figure = Path(figure)
+    if figure.suffix.lower() != ".eps":
+        return figure
+    command = ["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop", "-sDEVICE=pdfwrite"]
+    for channels in ("Color", "Gray"):
+        command += [f"-dAutoFilter{channels}Images=false", f"-d{channels}ImageFilter=/FlateEncode"]
+        command += [f"-dDownsample{channels}Images=false"]
+    command += ["-sstdout=%stderr", "-sOutputFile=-", str(figure)]
+    return BytesIO(subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True).stdout)
+
+
+def strokes(
+    figure: str | Path, colors: Mapping[str, Sequence[float]], page: int = 1, *, fills: bool = False
+) -> dict[str, list[np.ndarray]]:
+    """Lines, rectangles and curves of a vector figure that are drawn with one of the given colors.
+
+    A color has the components that the file states: one for gray, three for RGB and four for CMYK. For every name in
+    ``colors`` the result has a list of paths, whose rows are the points ``(x, y)`` on the page from its top left
+    corner. With ``fills`` it also has the areas that are filled with the color and have no outline.
+    """
+    import pdfplumber
+
+    found = {name: [] for name in colors}
+    with pdfplumber.open(_pdf(figure)) as document:
+        sheet = document.pages[page - 1]
+        for item in (*sheet.lines, *sheet.rects, *sheet.curves):
+            if not (item["stroke"] or fills):
+                continue
+            color = np.ravel(item["stroking_color"] if item["stroke"] else item["non_stroking_color"])
+            if color.dtype.kind not in "iuf":  # the name of a pattern
+                continue
+            for name, components in colors.items():
+                if len(color) == len(components) and np.allclose(color, components, atol=1e-3):
+                    found[name].append(np.array(item["pts"]))
+    return found
 
 
 def _rgb(bitmap) -> np.ndarray:
     return np.asarray(bitmap.to_pil().convert("RGB")).astype(np.int32)
 
 
-def embedded_images(pdf: str | Path, page: int = 1) -> list[np.ndarray]:
-    """Bitmaps stored on one page of a PDF, at native resolution and in drawing order."""
+def embedded_images(figure: str | Path, page: int = 1) -> list[np.ndarray]:
+    """Bitmaps stored on one page, at native resolution and in drawing order."""
     import pypdfium2
 
-    with pypdfium2.PdfDocument(pdf) as document:
+    with pypdfium2.PdfDocument(_pdf(figure)) as document:
         images = document[page - 1].get_objects(filter=[pypdfium2.raw.FPDF_PAGEOBJ_IMAGE])
         return [_rgb(image.get_bitmap()) for image in images]
 
 
-def render(pdf: str | Path, dpi: int, page: int = 1) -> np.ndarray:
-    """Rasterize one page of a PDF."""
+def render(figure: str | Path, dpi: int, page: int = 1) -> np.ndarray:
+    """Rasterize one page."""
     import pypdfium2
 
-    with pypdfium2.PdfDocument(pdf) as document:
+    with pypdfium2.PdfDocument(_pdf(figure)) as document:
         return _rgb(document[page - 1].render(scale=dpi / 72))
 
 
@@ -145,6 +188,6 @@ def polyline_distance(points: np.ndarray, corners: np.ndarray, pixel=(1.0, 1.0))
     """
     points, corners = points / np.asarray(pixel), corners / np.asarray(pixel)
     start, along = corners[:-1], np.diff(corners, axis=0)
-    offset = points[:, None] - start
-    position = np.clip((offset * along).sum(-1) / (along**2).sum(-1), 0, 1)
+    offset, length = points[:, None] - start, (along**2).sum(-1)
+    position = np.clip((offset * along).sum(-1) / np.where(length > 0, length, 1), 0, 1)
     return np.linalg.norm(offset - position[..., None] * along, axis=-1).min(axis=1)

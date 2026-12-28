@@ -13,10 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pdfplumber
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import calibrate
+from gaussianx.experiment.digitize import calibrate, strokes
 
 COLORS = {
     "purple": (0.494, 0.184, 0.557),
@@ -25,19 +24,6 @@ COLORS = {
     "yellow": (0.929, 0.694, 0.125),
     "orange": (0.851, 0.325, 0.098),
 }
-
-
-def drawn(pdf: Path) -> dict[str, list[np.ndarray]]:
-    """Page coordinates, from the top left, of everything that is drawn or filled with one of the colors."""
-    found = {name: [] for name in COLORS}
-    with pdfplumber.open(pdf) as document:
-        page = document.pages[0]
-        for item in (*page.lines, *page.rects, *page.curves):
-            color = item["stroking_color"] if item["stroke"] else item["non_stroking_color"]
-            for name, reference in COLORS.items():
-                if np.shape(color) == (3,) and np.allclose(color, reference, atol=1e-3):
-                    found[name].append(np.array(item["pts"]))
-    return found
 
 
 def curves(shapes: list[np.ndarray], left: float, right: float) -> np.ndarray:
@@ -52,13 +38,13 @@ def main(source: Path) -> None:
     def add(figure: str, curve: str, x: np.ndarray, y: np.ndarray) -> None:
         rows.append(pd.DataFrame({"figure": figure, "curve": curve, "x": x, "y": y}))
 
-    shapes = drawn(source / "singleQE_dynamics.pdf")
+    shapes = strokes(source / "singleQE_dynamics.pdf", COLORS)
     time, population = calibrate((40.32, 239.4), (0, 100)), calibrate((19.427, 173.376), (1, 0))
     for color, delta in zip(COLORS, (0.7, 0.5, 0.3, 0.1, 0.05), strict=True):
         x, y = curves(shapes[color], 39, 241)
         add("2", f"delta = {delta}", time(x), population(y))
 
-    shapes = drawn(source / "bound_states_A.pdf")
+    shapes = strokes(source / "bound_states_A.pdf", COLORS, fills=True)
     cell = calibrate((56.988, 106.793), (-5, 5))
     heights = {
         2.2: calibrate((30.105, 80.465), (0.2, -0.2)),
@@ -92,7 +78,7 @@ def main(source: Path) -> None:
         x, y = (circles.min(axis=1) + circles.max(axis=1)).T / 2
         add("3C", f"x12 = {x12}", delta(x), coupling(y))
 
-    shapes = drawn(source / "scatteringv2.pdf")
+    shapes = strokes(source / "scatteringv2.pdf", COLORS)
     transmission = calibrate((104.496, 203.496), (1, 0))
     energy, distance = calibrate((36.645, 129.918), (-0.5, 0.5)), calibrate((144.84, 247.441), (-2, 2))
     one = {"orange": "alpha = 0", "purple": "alpha = 0.3, delta = 0.5", "blue": "alpha = 0.3, delta = -0.5"}

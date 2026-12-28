@@ -1,5 +1,7 @@
 """Figure digitization: recover known data from raster and vector figures."""
 
+import shutil
+
 import numpy as np
 import pytest
 
@@ -15,6 +17,7 @@ from gaussianx.experiment.digitize import (
     polyline_distance,
     render,
     runs,
+    strokes,
 )
 
 
@@ -72,34 +75,41 @@ def test_read_a_raster_panel():
 def test_distance_from_a_polyline():
     # Beside a segment, before the first corner, on the corner and nearer to the second segment.
     points = np.array([[2.0, 1.0], [-3.0, 4.0], [4.0, 0.0], [5.0, 2.0]])
-    corners = np.array([[0, 0], [4, 0], [4, 3]])
+    corners = np.array([[0, 0], [4, 0], [4, 0], [4, 3]])  # with a repeated corner
     np.testing.assert_allclose(polyline_distance(points, corners), [1, 5, 0, 1])
     pixel = np.array([0.1, 20])
     np.testing.assert_allclose(polyline_distance(points * pixel, corners * pixel, pixel), [1, 5, 0, 1])
 
 
-def test_read_a_pdf(tmp_path):
+@pytest.mark.parametrize("suffix", ["pdf", "eps"])
+def test_read_a_figure_file(tmp_path, suffix):
     matplotlib = pytest.importorskip("matplotlib")
-    pdfplumber = pytest.importorskip("pdfplumber")
+    pytest.importorskip("pdfplumber")
+    if suffix == "eps" and shutil.which("gs") is None:
+        pytest.skip("needs Ghostscript")
     from matplotlib.figure import Figure
 
-    pdf = tmp_path / "figure.pdf"
+    file = tmp_path / f"figure.{suffix}"
     x, y = np.linspace(0, 3, 40), np.sin(np.linspace(0, 3, 40))
     pixels = np.random.default_rng(0).integers(0, 256, (6, 5, 3), dtype=np.uint8)
     figure = Figure(figsize=(4, 3))
     axes = figure.add_axes((0.2, 0.2, 0.6, 0.6), xlim=(0, 3), ylim=(-0.5, 1.5))
     axes.plot(x, y, color=(0.8, 0.1, 0.2))
+    axes.fill([1, 2, 2], [0, 0, 1], color=(0.1, 0.8, 0.2), linewidth=0)
+    axes.fill([0, 1, 1], [1, 1, 1.4], facecolor="none", linewidth=0, hatch="//")  # a pattern has no color
     figure.figimage(pixels, 5, 5)
     with matplotlib.rc_context({"path.simplify": False, "image.composite_image": False}):
-        figure.savefig(pdf)
+        figure.savefig(file)
 
-    with pdfplumber.open(pdf) as document:
-        (curve,) = [c for c in document.pages[0].curves if c["stroking_color"] == (0.8, 0.1, 0.2)]
+    colors = {"curve": (0.8, 0.1, 0.2), "area": (0.1, 0.8, 0.2), "gray": (0.8,)}
+    found = strokes(file, colors)
+    (points,) = found["curve"]
+    assert not found["area"] and not found["gray"]
+    assert len(strokes(file, colors, fills=True)["area"]) == 1
     # The page is 288 x 216 points with the origin at the top left.
     to_x, to_y = calibrate((57.6, 230.4), (0, 3)), calibrate((172.8, 43.2), (-0.5, 1.5))
-    page_x, page_y = np.array(curve["pts"]).T
-    np.testing.assert_allclose(to_x(page_x), x, atol=1e-4)
-    np.testing.assert_allclose(to_y(page_y), y, atol=1e-4)
+    np.testing.assert_allclose(to_x(points[:, 0]), x, atol=1e-4)
+    np.testing.assert_allclose(to_y(points[:, 1]), y, atol=1e-4)
 
-    assert any(np.array_equal(image, pixels) for image in embedded_images(pdf))
-    assert render(pdf, dpi=72).shape == (216, 288, 3)
+    assert any(np.array_equal(image, pixels) for image in embedded_images(file))
+    assert render(file, dpi=72).shape == (216, 288, 3)
