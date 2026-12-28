@@ -1,0 +1,13 @@
+panel,curve,exact,lagrangian,mclachlan,arrows
+a,exact,7e-05,1.55665,0.75492,0.00039
+a,Lagrangian,0.75494,1.81253,7e-05,0.00063
+a,McLachlan,1.55659,8e-05,1.81248,0.0006
+b,exact,5e-05,1.13578,1.09095,0.00061
+b,Lagrangian,1.09096,1.82874,7e-05,0.00058
+b,McLachlan,1.13575,7e-05,1.82877,0.0006
+c,exact,6e-05,0.46924,0.46924,0.00023
+c,Lagrangian,0.46926,7e-05,7e-05,0.00055
+c,McLachlan,0.46926,7e-05,7e-05,0.00055
+d,exact,6e-05,6e-05,6e-05,0.00051
+d,Lagrangian,6e-05,6e-05,6e-05,0.00051
+d,McLachlan,6e-05,6e-05,6e-05,0.00051

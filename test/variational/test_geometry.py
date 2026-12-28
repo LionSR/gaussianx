@@ -1,20 +1,19 @@
-"""Golden Tests #2–4: Unified non-Kähler geometry, degenerate-ω AD, and thermal response."""
+"""Matrix functions and their derivatives, projected flows of variational states, and linear response."""
 
 from dataclasses import dataclass
+import math
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
-from gaussianx import driver
+from gaussianx import driver, fock
 from gaussianx.gaussian import bosons, fermions, overlap
 from gaussianx.geometry import (
-    PhasedState,
     TangentGeometry,
-    berry_phase_rhs,
     eigh,
     expm,
-    kahler_defect,
     masked_symplectic_solve,
     project_flow,
     safe_svd,
@@ -23,7 +22,7 @@ from gaussianx.geometry import (
 )
 from gaussianx.observable import tangent as obs_tangent
 from gaussianx.operator import Harmonic
-from gaussianx.vqs import BosonGaussian
+from gaussianx.vqs import BosonGaussian, Coherent
 
 
 def test_svd_qr_retry_and_batched_tangent(monkeypatch):
@@ -124,149 +123,153 @@ def test_exponentials_of_a_batch():
         assert jnp.isnan(expm(1e6 * jnp.eye(2))).all()
 
 
-def test_non_kahler_signs_example6_constraints_and_berry():
-    """Golden Test #2: Signs, coordinate-invariant kahler_defect, Ex. 6 Fig. 4, constraints & Berry."""
-    # 1. Bloch sphere sign dictionary + coordinate invariance of kahler_defect under A ∈ GL(2).
+# ---------------------------------------------------------------------------
+# Projected flows
+# ---------------------------------------------------------------------------
+
+# Displacements (x1, x2, p1, p2) of the coherent states of 2004.01015, Example 20, with r = 0.35.
+PLANE = np.array(
+    [[math.cosh(0.35), 0.0], [math.sinh(0.35), 0.0], [0.0, math.cosh(0.35)], [0.0, -math.sinh(0.35)]]
+)
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, eq=False)
+class PlanarCoherent:
+    """Coherent states with displacements in a plane, which form no Kähler manifold."""
+
+    z: jax.Array
+    sector = "boson"
+
+    @property
+    def Delta_R(self):
+        return PLANE @ self.z
+
+    @property
+    def Gamma_b(self):
+        return jnp.eye(4)
+
+    def tangent_geometry(self):
+        return Coherent(self.Delta_R).tangent_geometry().pullback(PLANE)
+
+    def berry_connection(self):
+        return PLANE.T @ Coherent(self.Delta_R).berry_connection()
+
+    def imaginary_force(self, H):
+        """2 Im <V|H|psi>, the overlaps of the exact velocity with the tangent vectors in the metric."""
+        full = Coherent(self.Delta_R)
+        return PLANE.T @ full.tangent_geometry().metric @ full.real_time_rhs(H).Delta_R
+
+
+def _two_modes():
+    """Normal-ordered Hamiltonian of two coupled modes, under which coherent states stay coherent."""
+    h = jnp.array([[1.1, -0.3], [-0.3, 1.9]])
+    return Harmonic(jnp.kron(jnp.eye(2), h), constant=-0.5 * jnp.trace(h))
+
+
+def test_kahler_defect_does_not_depend_on_the_coordinates():
+    """The Bloch sphere is a Kähler manifold. The coherent states of `PLANE` (r = 0.35) have the defect tanh²(2r)."""
     theta = 1.1
-    g_bloch = 0.5 * jnp.diag(jnp.array([1.0, jnp.sin(theta) ** 2]))
-    w_bloch = 0.5 * jnp.array([[0.0, jnp.sin(theta)], [-jnp.sin(theta), 0.0]])
-    geom_b = TangentGeometry(g_bloch, w_bloch)
-    J_b = geom_b.complex_structure()
-    np.testing.assert_allclose(J_b @ J_b, -jnp.eye(2), atol=1e-14)
-    assert float(geom_b.kahler_defect()) < 1e-14
+    sphere = TangentGeometry(
+        0.5 * jnp.diag(jnp.array([1.0, jnp.sin(theta) ** 2])),
+        0.5 * jnp.sin(theta) * jnp.array([[0.0, 1.0], [-1.0, 0.0]]),
+    )
+    J = sphere.complex_structure()
+    np.testing.assert_allclose(J @ J, -jnp.eye(2), atol=1e-14)
+    plane = PlanarCoherent(jnp.zeros(2)).tangent_geometry()
+    mixed = jnp.array([[1.7, -0.6], [0.4, 0.85]])
+    for geometry, defect in ((sphere, 0.0), (plane, math.tanh(0.7) ** 2)):
+        np.testing.assert_allclose(geometry.kahler_defect(), defect, atol=1e-14)
+        np.testing.assert_allclose(geometry.pullback(mixed).kahler_defect(), defect, atol=1e-14)
 
-    # Non-Kähler 2D metric (Example 6: g = cosh(2r) I, omega = [[0, 1], [-1, 0]], c = sech(2r)).
-    r = 0.35
-    g_ex6 = jnp.cosh(2.0 * r) * jnp.eye(2)
-    w_ex6 = jnp.array([[0.0, 1.0], [-1.0, 0.0]])
-    A_gl = jnp.array([[1.7, -0.6], [0.4, 0.85]])
-    def_raw = kahler_defect(g_ex6, w_ex6)
-    def_xform = kahler_defect(A_gl.T @ g_ex6 @ A_gl, A_gl.T @ w_ex6 @ A_gl)
-    expected_def = 1.0 - (1.0 / np.cosh(2.0 * r)) ** 2
-    np.testing.assert_allclose(def_raw, expected_def, rtol=1e-13)
-    np.testing.assert_allclose(def_xform, def_raw, rtol=1e-13)
 
-    # 2. 2004.01015 Example 6 / Fig. 4: Lagrangian (conserves E) vs McLachlan (drifts E, smaller error)
-    #    vs Kählerized (collapses for r > 0), and the driver's strict TypeError on missing Tier 2
-    phi0 = 0.3
-    eps1, eps2 = 1.0, 2.0
-    c1 = 0.5 * ((eps1 + eps2) + (eps1 - eps2) * np.cos(phi0))
-    c2 = 0.5 * ((eps1 + eps2) - (eps1 - eps2) * np.cos(phi0))
-    c3 = 0.5 * (eps1 - eps2) * np.sin(phi0)
-    H_mode = jnp.array([[c1, c3], [c3, c2]])
-    H_4 = jnp.block([[H_mode, jnp.zeros((2, 2))], [jnp.zeros((2, 2)), H_mode]])
-    sigma4 = jnp.block([[jnp.zeros((2, 2)), jnp.eye(2)], [-jnp.eye(2), jnp.zeros((2, 2))]])
-    cr, sr = jnp.cosh(r), jnp.sinh(r)
-    T_emb = jnp.array([[cr, 0.0], [-sr, 0.0], [0.0, cr], [0.0, sr]])
+def test_projected_flows_match_fock_space():
+    """The velocities of all principles follow from the tangent vectors in Fock space (2004.01015, Sec. IV)."""
+    H, state = _two_modes(), PlanarCoherent(jnp.array([1.1, -0.7]))
+    space = fock.BosonFock(2, 14, total_cutoff=True)
 
-    @jax.tree_util.register_dataclass
-    @dataclass(frozen=True, eq=False)
-    class Ex6State:
-        zt: jax.Array
-        sector = "ex6"
+    def ket(z):
+        return fock.state_vector(Coherent(PLANE @ z), space)
 
-        def tangent_geometry(self):
-            return TangentGeometry(T_emb.T @ T_emb, T_emb.T @ sigma4 @ T_emb)
+    psi, dpsi = ket(state.z), jax.jacfwd(ket)(state.z)
+    connection = psi.conj() @ dpsi
+    V = dpsi - jnp.outer(psi, connection)
+    geometry = state.tangent_geometry()
+    np.testing.assert_allclose(connection, 1j * state.berry_connection(), atol=1e-12)
+    np.testing.assert_allclose(2 * V.conj().T @ V, geometry.metric + 1j * geometry.symplectic, atol=1e-12)
 
-        def imaginary_force(self, H):
-            z = T_emb @ self.zt
-            # Exact 2 Im<V_mu|H|psi> = T_emb^T sigma4 H_4 z for coherent embedding z = (q1, q2, p1, p2)
-            return T_emb.T @ sigma4 @ (H_4 @ z)
+    E, dE = jax.value_and_grad(lambda z: H.energy(PlanarCoherent(z)))(state.z)
+    drive = fock.to_dense(H, space) @ psi - E * psi
+    np.testing.assert_allclose(psi.conj() @ drive, 0.0, atol=1e-12)
 
-        def berry_connection(self):
-            # Position-gauge Berry connection A_mu = 0.5 * z^T sigma4 (d_mu z) -> A = 0.5 * T^T sigma4^T T zt
-            return 0.5 * (T_emb.T @ sigma4.T @ T_emb) @ self.zt
+    def nearest(target, tangents=V):
+        """Real coefficients of the combination of tangent vectors with the smallest distance from `target`."""
+        real = [jnp.concatenate((x.real, x.imag)) for x in (tangents, target)]
+        return jnp.linalg.lstsq(*real)[0]
 
-    @jax.tree_util.register_dataclass
-    @dataclass(frozen=True, eq=False)
-    class Ex6Ham:
-        H4: jax.Array
-        sector = "ex6"
+    level = jnp.array([[-dE[1]], [dE[0]]])  # the direction of constant energy
+    for expected, options in (
+        (jnp.linalg.solve((1j * V.conj().T @ V).real, (V.conj().T @ drive).real), {"principle": "lagrangian"}),
+        (nearest(-1j * drive), {"principle": "mclachlan"}),
+        (level @ nearest(-1j * drive, V @ level), {"principle": "mclachlan", "constraints": dE}),
+        (nearest(-drive), {"principle": "imaginary_time"}),
+        (jnp.zeros(2), {"principle": "kahlerized"}),
+    ):
+        velocity = project_flow(geometry, dE, f_im=state.imaginary_force(H), **options)
+        np.testing.assert_allclose(velocity, expected, atol=1e-11, err_msg=str(options))
 
-        def energy(self, st):
-            z = T_emb @ st.zt
-            return 0.5 * (z @ self.H4 @ z)
 
-    @jax.tree_util.register_dataclass
-    @dataclass(frozen=True, eq=False)
-    class Ex6NoTier2:
-        zt: jax.Array
-        sector = "ex6"
-
-        def tangent_geometry(self):
-            return TangentGeometry(T_emb.T @ T_emb, T_emb.T @ sigma4 @ T_emb)
-
-    H_ex6 = Ex6Ham(H_4)
-    st0 = Ex6State(jnp.array([1.0, 0.4]))
-
-    # Strict TypeError on missing Tier-2 imaginary_force:
-    try:
-        driver.RealTime(H_ex6, Ex6NoTier2(st0.zt), dt=0.01, principle="mclachlan")
-    except TypeError:
-        pass
-    else:
-        raise AssertionError("McLachlan driver must reject states without imaginary_force().")
-    try:
-        project_flow(st0.tangent_geometry(), jnp.array([1.0, 0.0]), principle="mclachlan")
-    except TypeError:
-        pass
-    else:
-        raise AssertionError("project_flow(principle='mclachlan') must require f_im.")
-
-    # Compare trajectories: Lagrangian conserves E; McLachlan drifts in E with smaller instantaneous error
-    dt, n_steps = 0.01, 40
-    st_lag = driver.RealTime(H_ex6, st0, dt=dt, principle="lagrangian").run(n_steps)
-    st_mcl = driver.RealTime(H_ex6, st0, dt=dt, principle="mclachlan").run(n_steps)
-    st_kah = driver.RealTime(H_ex6, st0, dt=dt, principle="kahlerized").run(n_steps)
-    E0 = float(H_ex6.energy(st0))
-    assert abs(float(H_ex6.energy(st_lag)) - E0) < 1e-11
-    assert abs(float(H_ex6.energy(st_mcl)) - E0) > 1e-3  # non-Kähler McLachlan drifts in E
-    # Kählerized collapses because c_1 = sech(2r) < 1
-    np.testing.assert_allclose(st_kah.zt, st0.zt, atol=1e-14)
-    # Instantaneous Hilbert-space projection residual ||(-i H psi) - V xdot||^2: McLachlan strictly < Lagrangian
-    z0 = T_emb @ st0.zt
-    dE0 = jax.grad(lambda zt: H_ex6.energy(Ex6State(zt)))(st0.zt)
-    v_lag = project_flow(st0.tangent_geometry(), dE0, principle="lagrangian")
-    v_mcl = project_flow(st0.tangent_geometry(), dE0, principle="mclachlan", f_im=st0.imaginary_force(H_ex6))
-    # Exact coherent velocity in full 4D phase space is z_dot_exact = sigma4 H_4 z0, metric = I_4
-    zdot_exact = sigma4 @ (H_4 @ z0)
-    err_lag = float(jnp.linalg.norm(zdot_exact - T_emb @ v_lag))
-    err_mcl = float(jnp.linalg.norm(zdot_exact - T_emb @ v_mcl))
-    assert err_mcl < err_lag - 1e-3
-
-    # 3. Conserved-quantity projector on a 4D non-Kähler manifold preserves both A(x) and E(x).
+def test_projected_flows_with_conserved_quantities():
+    """A constraint gives the nearest velocity that conserves it, and the Lagrangian flow keeps the energy as well."""
     rng = np.random.default_rng(2)
-    M_rand = rng.normal(size=(4, 4))
-    g4 = jnp.asarray(M_rand.T @ M_rand + 0.5 * np.eye(4))
-    W_rand = rng.normal(size=(4, 4))
-    W_skew = 0.2 * (W_rand - W_rand.T)
-    w4 = jnp.asarray(W_skew)
-    dE4 = jnp.asarray(rng.normal(size=4))
-    dA4 = jnp.asarray(rng.normal(size=(4, 1)))
-    f_im4 = jnp.asarray(rng.normal(size=4))
-    geom4 = TangentGeometry(g4, w4)
-    v4_lag = project_flow(geom4, dE4, principle="lagrangian", constraints=dA4)
-    v4_mcl = project_flow(geom4, dE4, principle="mclachlan", f_im=f_im4, constraints=dA4)
-    v4_ite = project_flow(geom4, dE4, principle="imaginary_time", constraints=dA4)
-    assert abs(float(dA4[:, 0] @ v4_lag)) < 1e-13
-    assert abs(float(dE4 @ v4_lag)) < 1e-13
-    assert abs(float(dA4[:, 0] @ v4_mcl)) < 1e-13
-    assert abs(float(dA4[:, 0] @ v4_ite)) < 1e-13
+    a, b, dE, force, dA = (jnp.asarray(x) for x in (*rng.normal(size=(2, 4, 4)), *rng.normal(size=(3, 4))))
+    geometry = TangentGeometry(a.T @ a + 0.5 * jnp.eye(4), 0.2 * (b - b.T))
+    for principle, target in (("mclachlan", force), ("imaginary_time", -dE)):
+        # Minimize (v - v0)ᵀ g (v - v0) / 2 with a Lagrange multiplier for dAᵀ v = 0, where g v0 = target.
+        system = jnp.block([[geometry.metric, dA[:, None]], [dA[None], jnp.zeros((1, 1))]])
+        expected = jnp.linalg.solve(system, jnp.append(target, 0.0))[:4]
+        velocity = project_flow(geometry, dE, principle=principle, f_im=force, constraints=dA)
+        np.testing.assert_allclose(velocity, expected, atol=1e-13)
+    velocity = project_flow(geometry, dE, constraints=dA)
+    np.testing.assert_allclose(jnp.stack((dA, dE)) @ velocity, jnp.zeros(2), atol=1e-13)
+    assert jnp.linalg.norm(velocity) > 0.1
 
-    # 4. Berry phase gauge invariance under |psi(x)> -> e^{i chi(x)} |psi(x)> + moving gauge connection.
-    def chi(zt):
-        return 0.37 * zt[0] ** 2 - 0.51 * zt[0] * zt[1] + 0.22 * zt[1]
 
-    phased_end = driver.RealTime(H_ex6, st0, dt=0.01, principle="lagrangian", track_phase=True).run(20)
-    assert isinstance(phased_end, PhasedState)
-    # Check gauge covariance on instantaneous phase rate:
-    xdot0 = v_lag
-    A0 = st0.berry_connection()
-    dchi0 = jax.grad(chi)(st0.zt)
-    # Under |psi'> = e^{i chi} |psi>, A' = A + dchi, so phi_dot' + dchi . xdot == phi_dot
-    rate_orig = berry_phase_rhs(A0, xdot0, H_ex6.energy(st0), gauge_connection=0.17)
-    rate_gauge = berry_phase_rhs(A0 + dchi0, xdot0, H_ex6.energy(st0), gauge_connection=0.17)
-    np.testing.assert_allclose(rate_gauge + jnp.dot(dchi0, xdot0), rate_orig, atol=1e-14)
+def test_conservation_laws_of_the_projected_flows():
+    """The Lagrangian flow keeps the energy, the McLachlan flow the particle number, and the Kählerized flow stands."""
+    H, start = _two_modes(), PlanarCoherent(jnp.array([1.0, 0.4]))
+
+    def drift(**options):
+        end = driver.RealTime(H, start, dt=0.02, integrator="gl4", **options).run(50)
+        energy = H.energy(end) - H.energy(start)
+        number = (end.Delta_R @ end.Delta_R - start.Delta_R @ start.Delta_R) / 4
+        return np.array([energy, number]), end.z - start.z
+
+    for options, conserved, moves in (
+        ({"principle": "lagrangian"}, [True, False], True),
+        ({"principle": "mclachlan"}, [False, True], True),
+        ({"principle": "mclachlan", "conserve": (H,)}, [True, False], True),
+        ({"principle": "kahlerized"}, [True, True], False),
+    ):
+        change, step = drift(**options)
+        np.testing.assert_array_equal(np.abs(change) < 1e-12, conserved, err_msg=str((options, change)))
+        assert (jnp.linalg.norm(step) > 0.1) == moves
+
+    with pytest.raises(TypeError, match="imaginary"):
+        driver.RealTime(H, Coherent(start.Delta_R), principle="mclachlan")
+    with pytest.raises(TypeError, match="imaginary"):
+        project_flow(start.tangent_geometry(), start.z, principle="mclachlan")
+
+
+@pytest.mark.parametrize("principle", ["auto", "lagrangian"])
+def test_tracked_phase_of_a_driven_oscillator(principle):
+    """A coherent state in a displaced well stays coherent, and the tracked phase completes the exact ket."""
+    H = Harmonic(1.3 * jnp.eye(2), jnp.array([0.4, -0.3]), constant=0.2)
+    start, space = Coherent(jnp.array([0.6, -0.2])), fock.BosonFock(1, 30)
+    end = driver.RealTime(H, start, dt=0.02, principle=principle, track_phase=True, integrator="gl4").run(60)
+    ket = jnp.exp(1j * end.phase) * fock.state_vector(end.state, space)
+    exact = fock.evolve(fock.compile_operator(H, space), fock.state_vector(start, space), [1.2])[0]
+    np.testing.assert_allclose(ket, exact, atol=1e-10)
 
 
 def test_degenerate_omega_and_safe_svd_golub_pereyra_ad():

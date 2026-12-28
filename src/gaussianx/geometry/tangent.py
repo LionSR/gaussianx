@@ -547,6 +547,13 @@ class TangentGeometry:
     def symplectic(self) -> Array:
         return 0.5 * (self.omega - self.omega.T)
 
+    def pullback(self, T: Array) -> "TangentGeometry":
+        r"""Geometry of the tangent vectors $\sum_\mu |V_\mu\rangle T_{\mu\nu}$.
+
+        For a family of states with parameters $y$ inside this one, $T_{\mu\nu} = \partial x_\mu / \partial y_\nu$.
+        """
+        return TangentGeometry(T.T @ self.metric @ T, T.T @ self.symplectic @ T)
+
     def complex_structure(self, *, rtol_g: float = 1e-12) -> Array:
         r"""Complex structure $J = -g^{+} \omega$ (multiplication by $+i$ on a Kähler tangent space)."""
         return -_sym_pinv(self.metric, rtol_g) @ self.symplectic

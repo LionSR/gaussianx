@@ -3,15 +3,16 @@ r"""Unified variational projection principles and conserved-quantity projectors.
 Implements all four variational evolution principles of `2004.01015` from $(g, \omega)$:
 
 - `lagrangian` (Dirac–Frenkel / symplectic): $\omega \dot{x} = -\mathrm{d}E$, projected $g$-orthogonally onto $\bar{T}$.
-- `mclachlan` (minimum Hilbert-space distance): $g \dot{x} = f_{\mathrm{Im}}$ (requires Tier-2 `f_im`).
+- `mclachlan` (minimum Hilbert-space distance): $g \dot{x} = f_{\mathrm{Im}}$ with
+  $f_{\mathrm{Im},\mu} = 2\,\mathrm{Im}\,\langle V_\mu | H | \psi \rangle$.
 - `kahlerized`: symplectic projection restricted to the Kähler subspace $c_k = 1$.
 - `imaginary_time` (natural gradient): $g \dot{x} = -\mathrm{d}E$.
 
 Also provides the conserved-quantity projector $\tilde{P} = I - X \tilde{g}^{+} A^{\mathsf{T}}$
-(`2004.01015` Eqs. 1196/1820).
+(`2004.01015`, Eqs. 108 and 169).
 """
 
-from typing import Literal
+from typing import Literal, get_args
 
 import jax.numpy as jnp
 from jax import Array
@@ -55,8 +56,8 @@ def project_flow(
 ) -> Array:
     r"""Compute projected variational velocity $\dot{x}$ for any principle and optional constraints.
 
-    - For `principle="mclachlan"`, Tier-2 `f_im` ($f_{\mathrm{Im},\mu} = 2\mathrm{Im}\,\langle V_\mu | H | \psi \rangle$)
-      must be provided; raises `TypeError` if omitted (does not fall back to Lagrangian TDVP).
+    - `principle="mclachlan"` needs `f_im` ($f_{\mathrm{Im},\mu} = 2\mathrm{Im}\,\langle V_\mu | H | \psi \rangle$),
+      which the energy gradient determines only on a Kähler manifold.
     - When `constraints` (shape `(n,)` or `(n, m)`) is provided:
 
         - For `mclachlan` and `imaginary_time`: projects velocity via
@@ -70,52 +71,18 @@ def project_flow(
           $A_I^{\mathsf{T}} \dot{x} = 0$ and exact energy conservation
           $\mathrm{d}E^{\mathsf{T}} \dot{x} = 0$.
     """
-    if principle == "mclachlan":
-        if f_im is None:
-            raise TypeError(
-                "McLachlan TDVP requires Tier-2 imaginary force f_im = 2 Im⟨V_μ|H|ψ⟩; "
-                "refusing to silently fall back to Lagrangian TDVP."
-            )
-        v = geom.solve_metric(f_im, rtol_g=rtol_g)
-        if constraints is not None:
-            P_tilde = conserve_projector(geom.metric, constraints, rtol=rtol_g)
-            v = P_tilde @ v
-        return v
-
-    if principle == "imaginary_time":
-        v = geom.solve_metric(-dE, rtol_g=rtol_g)
-        if constraints is not None:
-            P_tilde = conserve_projector(geom.metric, constraints, rtol=rtol_g)
-            v = P_tilde @ v
-        return v
-
-    if principle in ("lagrangian", "kahlerized"):
-        if constraints is not None:
-            P_tilde = conserve_projector(geom.metric, constraints, rtol=rtol_g)
-            g_c = P_tilde.T @ geom.metric @ P_tilde
-            w_c = P_tilde.T @ geom.symplectic @ P_tilde
-            dE_c = P_tilde.T @ dE
-            sub_geom = TangentGeometry(g_c, w_c)
-            v = sub_geom.solve_symplectic(
-                -dE_c,
-                mode=principle,
-                rtol_g=rtol_g,
-                rtol_w=rtol_w,
-                kahler_tol=kahler_tol,
-            )
-            return P_tilde @ v
-        return geom.solve_symplectic(
-            -dE,
-            mode=principle,
-            rtol_g=rtol_g,
-            rtol_w=rtol_w,
-            kahler_tol=kahler_tol,
-        )
-
-    raise ValueError(
-        f"Unknown projection principle {principle!r}; expected one of "
-        "'lagrangian', 'mclachlan', 'kahlerized', 'imaginary_time'."
-    )
+    if principle not in get_args(Principle):
+        raise ValueError(f"Unknown projection principle {principle!r}; expected one of {get_args(Principle)}.")
+    if principle == "mclachlan" and f_im is None:
+        raise TypeError("The McLachlan principle needs the imaginary force f_im = 2 Im<V_mu|H|psi>.")
+    P = None if constraints is None else conserve_projector(geom.metric, constraints, rtol=rtol_g)
+    if principle in ("mclachlan", "imaginary_time"):
+        v = geom.solve_metric(f_im if principle == "mclachlan" else -dE, rtol_g=rtol_g)
+    else:
+        if P is not None:
+            geom, dE = geom.pullback(P), P.T @ dE
+        v = geom.solve_symplectic(-dE, mode=principle, rtol_g=rtol_g, rtol_w=rtol_w, kahler_tol=kahler_tol)
+    return v if P is None else P @ v
 
 
 def generalized_eigh(
