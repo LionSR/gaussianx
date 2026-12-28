@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import filling, holstein
+from gaussianx import filling, holstein, two_sublattice
 
 
 @pytest.mark.parametrize("mixing", [0.6, 1.0])
@@ -88,6 +88,19 @@ def test_paired_chemical_potential():
     nu, h = 0.6, 1e-4
     slope = (point(nu + h)[1] - point(nu - h)[1]) / (4 * h)
     assert_allclose(point(nu)[0], slope, rtol=0, atol=1e-7)
+
+
+def test_superconductor_of_the_checkerboard_solver():
+    """At the chemical potential of the filling, the solver with two sites in the unit cell finds the same state."""
+    model, T = holstein.nearest_neighbor((4, 4), 10.0, 5.0), 0.2
+    state, mu = filling.solve(model, T, 0.6, tol=1e-10).checked().value
+    general = two_sublattice.solve(model, T, mu, pairing=0.5).checked().value
+    data, expected = (
+        filling.observables(state, model, T),
+        two_sublattice.observables(general, model, T, mu),
+    )
+    for name in ("filling", "energy", "entropy", "doublon", "pair", "Delta_0"):
+        assert_allclose(data[name], expected[name], rtol=0, atol=2e-8, err_msg=name)
 
 
 @pytest.mark.parametrize(

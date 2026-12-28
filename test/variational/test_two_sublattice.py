@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import holstein, sublattice
+from gaussianx import cdw, holstein, operator, sublattice, transformations, vqs
 from gaussianx import two_sublattice as two
-from gaussianx.lattice import circulant_matrix
+from gaussianx.lattice import Lattice, circulant_matrix
 
 
 def _dense(state, shape):
@@ -57,6 +57,48 @@ def test_mixed_step():
     L = jnp.diag((-2 * u * ref.rho).sum(axis=1)) + 2 * u * ref.rho
     K = model.omega_b * jnp.eye(t.shape[0]) + 4 * dense.lam @ L @ dense.lam.T
     assert_allclose(dense.K_p + expanded.K_p, K, atol=1e-12, rtol=0)
+
+
+def test_energy_of_a_nonuniform_state():
+    """Energy and entropy of the solver in real space are those of the general non-Gaussian state."""
+    model = holstein.nearest_neighbor((4,), omega_b=2.0, g=1.5)
+    T, mu = 0.5, -1.9
+    noise = np.random.default_rng(42).normal(size=(4, 4, 4))
+    seed = sublattice.initial_state(model, mu, pairing=0.4, staggered=0.6)
+    fields = (a + 0.04 * (b + b.T) for a, b in zip((seed.h, seed.Delta, seed.K_p), noise, strict=False))
+    state = sublattice.State(*fields, seed.lam + 0.05 * noise[3])
+    ref, data = sublattice.reference(state, model, T), sublattice.observables(state, model, T, mu)
+
+    zero = jnp.zeros((4, 4))
+    phonons = vqs.BosonGaussian(
+        jnp.concatenate((data["Delta_x"], jnp.zeros(4))), jnp.block([[ref.X, zero], [zero, ref.P]])
+    )
+    electrons = vqs.FermionGaussian(sublattice.nambu_covariance(ref))
+    general = vqs.NonGaussian(
+        vqs.ProductGaussian(phonons, electrons), transformations.LangFirsov(jnp.tile(state.lam, 2))
+    )
+    H = operator.DensityPhonon.from_lattice(Lattice.rectangular((4,)), omega_b=2.0, g=1.5, spinful=True)
+    zero_point = 4 * model.omega_b / 2
+    assert_allclose(H.energy(general) - zero_point, 4 * data["energy"], rtol=0, atol=1e-12)
+    assert_allclose(general.entropy(), 4 * data["entropy"], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("T", [0.0, 0.2])
+def test_half_filling(T):
+    """The solvers for one phase at half filling give the states of the general checkerboard."""
+    model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
+    paired = two.solve(model, T, -5.0, pairing=1.0).checked().value
+    charge = two.solve(model, T, -5.0, pairing=0.0, staggered=1.0).checked().value
+    for state, module, found, order in [
+        (paired, holstein, holstein.relax(model, T), "pair"),
+        (charge, cdw, cdw.solve(model, T), "rho_s"),
+    ]:
+        data = two.observables(state, model, T, -5.0)
+        special = module.observables(found.checked().value, model, T)
+        assert abs(data[order]).max() > 0.1
+        for name in ("energy", "entropy", "doublon", order):
+            assert_allclose(data[name], special[name], rtol=0, atol=2e-9, err_msg=name)
+        assert_allclose(two.zone(state.lam)[0], found.value.lam, rtol=0, atol=2e-9)
 
 
 @pytest.mark.parametrize("pairing,staggered", [(1.0, 0.0), (0.0, 1.0)])

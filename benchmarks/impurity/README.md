@@ -42,7 +42,7 @@ The published figures are bitmaps with 220 to 350 rows of pixels in a panel (160
 
 | Figure | Published values | Distance in pixels |
 |---|---|---|
-| 8(a, b, d) | 441 points on 22 contour lines | 1.0, 2.2 and 1.0 |
+| 8(a, b, d) | 445 points on 22 contour lines | 1.0, 2.3 and 1.0 |
 | 8(c) | 88 points on three curves | 0.4 to 0.5 |
 | 9 | 30 points on the front edges of the surfaces | 0.5 and 0.9 |
 | 10(b–d) | 266 points on three curves | 0.3 to 0.4 |

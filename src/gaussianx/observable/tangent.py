@@ -81,11 +81,11 @@ class Modes(NamedTuple):
 
     `definite` means a positive definite Hessian: a strict local minimum with
     real positive frequencies from `definite_pencil`. Otherwise $K$ is solved
-    as a general matrix (CPU only in JAX): frequencies are stored as complex and
-    may have an imaginary part (instability). Eigenvalues below `zero_rtol` times
-    the largest are omitted and reported as the null space `zero_modes` of $K$
-    (orthonormal columns). A symmetry mode with a nilpotent block has one
-    null vector; a flat conjugate pair has two.
+    as a general matrix (on the CPU, even when JAX runs on a GPU): frequencies
+    are stored as complex and may have an imaginary part (instability).
+    Eigenvalues below `zero_rtol` times the largest are omitted and reported as
+    the null space `zero_modes` of $K$ (orthonormal columns). A symmetry mode
+    with a nilpotent block has one null vector; a flat conjugate pair has two.
     """
 
     frequencies: jax.Array

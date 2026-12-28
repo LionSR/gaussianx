@@ -75,12 +75,11 @@ Evaluation counts on stored benchmarks (abscissa tolerances in brackets):
 | [Six tangents](../coexistence/cuts.py) ($5\times 10^{-13}$) | 46 | 46 | |
 | [Soft checkerboard](../response/charge.py) in $\nu$, $g$ and the fixed $\Delta_\pi$ ($10^{-10}$, $10^{-11}$) | 6, 8, 6 | 7, 8, 6 | |
 | [Restricted tangent](../filling/cuts.py) ($10^{-9}$) | 10 | 9 | |
-| [Eight window edges](../sublattice/scans/scan.py), $10\times 10$, $T=0$ ($10^{-12}$) | 49 | 52 | |
 | [Three criteria](../coexistence/boundaries/criteria.py), $20\times 20$, $T=0.2$ and $0.5$ ($10^{-9}$, $10^{-11}$) | 50 | 49 | |
 | [BCS](../shi_bcs/bcs.py) $T_c$, lattice and bulk ($2\times 10^{-12}$) | 18, 18 | 10, 9 | |
 
 - **Timing and root multiplicity:** All roots agree within tolerance. On the common tangent, compiled search takes 5.1–6.7 s vs. 5.6–6.6 s for SciPy Brent around host solves (alternating runs on a loaded CPU) and 35 s for bisection, showing that evaluations dominate runtime; one-time compilation with two fixed points adds ~2 s. On a triple root, counts are 40 for `solvers.bracketed`, 94 for Brent, and 34 for bisection.
-- **Host callbacks:** Untraceable Python functions (raising exceptions, caching, or adapting steps) wrap in `solvers.host(fun)` (~0.1 s compile time per new closure), used by [boundary criteria](../coexistence/boundaries/criteria.py), [soft temperatures](../coexistence/boundaries/transitions.py), [window edges](../sublattice/scans/scan.py), and [restricted tangent](../filling/cuts.py). Host exceptions propagate as `RuntimeError` quoting the original message.
+- **Host callbacks:** Untraceable Python functions (raising exceptions, caching, or adapting steps) wrap in `solvers.host(fun)` (~0.1 s compile time per new closure), used by [boundary criteria](../coexistence/boundaries/criteria.py), [soft temperatures](../coexistence/boundaries/transitions.py), and [restricted tangent](../filling/cuts.py). Host exceptions propagate as `RuntimeError` quoting the original message.
 - **Scalar minimization trade-off:** Golden-section search contracts by a fixed ratio: finding the [stiffness minimum](../response/charge.py) to $10^{-7}$ in $T$ requires 27 evaluations (26 s) vs. 10 evaluations (10 s) for SciPy's parabolic-step bounded Brent. Both return $K = 0.000858521109$, with temperatures differing by $3\times 10^{-8}$. Because Optimistix 0.1 places its first golden-section probe assuming a zero lower bound, `solvers.minimum` shifts the abscissa internally.
 
 ## Retained inner JAX loops

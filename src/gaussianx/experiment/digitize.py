@@ -14,6 +14,7 @@ Images are ``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -22,9 +23,11 @@ from numpy.polynomial import Polynomial
 __all__ = [
     "calibrate",
     "centres",
+    "contour_crossings",
     "dominant",
     "embedded_images",
     "frame",
+    "jet",
     "misfit",
     "polyline_distance",
     "render",
@@ -89,6 +92,36 @@ def dominant(image, channel: str, by: float) -> np.ndarray:
     k = ("red", "green", "blue").index(channel)
     others = np.delete(image[..., :3], k, axis=-1).max(axis=-1)
     return np.subtract(image[..., k], others, dtype=np.result_type(image.dtype, np.int16)) > by
+
+
+def jet(position) -> np.ndarray:
+    """RGB colors of MATLAB's map "jet" on a 0-255 scale, at positions between 0 and 1.
+
+    The map of the same name in Matplotlib has its corners at other positions.
+    """
+    corners = 4 * np.asarray(position)[..., None] - np.array([3, 2, 1])
+    return 255 * np.clip(1.5 - np.abs(corners), 0, 1)
+
+
+def contour_crossings(line, colors, shortest: int = 9, widest: int = 4) -> list[tuple[float, int]]:
+    """Contour lines that one row or column of pixels of a filled contour plot crosses.
+
+    ``line`` has one color per pixel, and ``colors`` lists the colors of the
+    areas from the lowest to the highest. Returns the position of every
+    crossing in pixels and the index of the contour line between the areas
+    ``index`` and ``index + 1``. Pieces of one color with fewer than
+    ``shortest`` pixels are ignored, because a drawn contour line that is
+    nearly parallel to the row looks like one. The pixels between two areas,
+    which belong to a drawn contour line, are at most ``widest``.
+    """
+    area = ((np.asarray(line, float)[:, None] - np.asarray(colors)) ** 2).sum(axis=-1).argmin(axis=-1)
+    pieces = sorted((*piece, i) for i in range(len(colors)) for piece in runs(area == i))
+    pieces = [(first, last, i) for first, last, i in pieces if last - first >= shortest - 1]
+    return [
+        ((last + first) / 2, min(i, j))
+        for (_, last, i), (first, _, j) in pairwise(pieces)
+        if abs(i - j) == 1 and first - last - 1 <= widest
+    ]
 
 
 def calibrate(positions, values) -> Polynomial:
