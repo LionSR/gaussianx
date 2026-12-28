@@ -516,7 +516,8 @@ def renyi2_weights(energies: Array, beta: Array | float, multiplicity: Array | f
     )
     entropy = jnp.log(count) - jnp.log1p(ratio(var, x**2))
     objective = jnp.where(admissible, mean - drop - T * entropy, jnp.inf)
-    root, k = jnp.divmod(objective.argmin(), gap.size)
+    # Of equal minima the last one has the most states, which matters at beta = inf with several ground states.
+    root, k = jnp.divmod(objective.size - 1 - objective.ravel()[::-1].argmin(), gap.size)
     weights = jnp.where(jnp.arange(gap.size) <= k, 1.0 + ratio(mean[k] - gap, x[root, k]), 0.0) / count[k]
     return jnp.zeros_like(weights).at[order].set(weights)
 
