@@ -13,10 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pdfplumber
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import calibrate
+from gaussianx.experiment.digitize import calibrate, strokes
 
 COLORS = {"exact": (0, 0, 0), "Lagrangian": (1 / 3, 1 / 3, 1), "McLachlan": (1, 1 / 3, 1 / 3)}
 CENTERS = {"a": 129.602, "b": 302.5, "c": 475.5, "d": 648.5}  # horizontal position of the tick 0 on the page
@@ -24,18 +23,14 @@ UNIT = 66.461  # distance between the ticks 0 and 1
 
 
 def main(source: Path) -> None:
-    with pdfplumber.open(source / "figure4.pdf") as document:
-        shapes = [shape for shape in document.pages[0].curves if shape["stroke"]]
+    shapes = strokes(source / "figure4.pdf", COLORS)
     p = calibrate((35.617, 146.383), (1, -1))
     rows = []
     for panel, center in CENTERS.items():
         q = calibrate((center, center + UNIT), (0, 1))
-        for name, color in COLORS.items():
-            for shape in shapes:
-                if not np.allclose(shape["stroking_color"], color, atol=1e-3):
-                    continue
-                x, y = np.array(shape["pts"]).T
-                if abs(q(x.mean())) > 1.3:  # in another panel
+        for name, paths in shapes.items():
+            for x, y in (path.T for path in paths):
+                if len(x) == 2 or abs(q(x.mean())) > 1.3:  # a line of the legend, or in another panel
                     continue
                 # An arrow has fifteen corners, and the fourteenth is its tip.
                 part, chosen = ("arrow", [13]) if len(x) == 15 else ("line", np.r_[0 : len(x) - 1 : 10, len(x) - 1])
