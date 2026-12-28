@@ -81,7 +81,7 @@ def test_metaplectic_gauge_and_grid():
     zero = jnp.zeros_like(A)
     h = jnp.block([[A + B, zero], [zero, A - B]])
     g = metaplectic.metaplectic_from_generator(
-        h, jnp.pad(f, (0, 2)), t=2.7, constant=e - jnp.trace(A) / 2, n_steps=16
+        h, jnp.pad(f, (0, 2)), t=2.7, constant=e - jnp.trace(A) / 2
     )
     grid = vacuum_grid(H, 0.03, 91)
     direct = vacuum_branch(H, jnp.array([2.7]))

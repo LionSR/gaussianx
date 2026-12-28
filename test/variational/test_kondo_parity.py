@@ -220,6 +220,14 @@ def test_two_impurity_kondo_and_observables_vs_ed():
                     np.testing.assert_allclose(value, exact, atol=1e-11)
 
 
+def test_two_impurity_seed_follows_a_pairing_profile():
+    """Without hopping and fields the pairing of every site has the size 1/2 and the sign given by `delta0`."""
+    zero = jnp.zeros((4, 4))
+    state = kp.two_impurity_kondo_seed(zero, (1, 2), delta0=np.array([0.5, -0.4, -0.3, 0.2]), zeeman=0.0)
+    pairing = kp.TwoImpurityKondoHamiltonian(zero, (1, 2), J=1.0, U_attr=2.0).pairing_profile(state)
+    np.testing.assert_allclose(pairing, [-1.0, 1.0, 1.0, -1.0], atol=1e-12)
+
+
 def test_sc_kondo_bcs_seeds_and_parity_sectors():
     """`2501.05562`: the even sector holds a doublet and the odd sector a singlet, which wins at strong coupling."""
     N, U = 3, 2.0

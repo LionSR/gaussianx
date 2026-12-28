@@ -1,14 +1,11 @@
-"""Unit tests for Kähler Gaussian spectra (2010.15518), Mp(2N)/Spin(2N) lifts (2409.11628),
-U_3 parity-filter interference (1707.05902), and two-impurity Kondo parity decoupling.
-
-All checks run under scoped `with jax.enable_x64():` and complete in < 10 s on CPU.
-"""
+"""Entanglement of Gaussian states (2010.15518), signs of their unitaries (2409.11628), parity filter (1707.05902)."""
 
 from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from gaussianx import fock
 from gaussianx.gaussian import (
@@ -19,7 +16,6 @@ from gaussianx.gaussian import (
 )
 from gaussianx.operator import Harmonic, QuadraticFermion
 from gaussianx.transformations import ParityFilter
-import pytest
 
 
 def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
@@ -36,99 +32,97 @@ def _random_bdg(n_modes: int, rng: np.random.Generator) -> np.ndarray:
 
 
 def test_kahler_boson_bipartition_schmidt_and_williamson():
-    """Driven pure bosonic Gaussian bipartition: A & B Schmidt spectra & entropies match to < 1e-13."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2010)
-        n = 5
-        A_mat = rng.normal(scale=0.35, size=(2 * n, 2 * n))
-        h_q = 0.5 * (A_mat + A_mat.T) + 1.4 * np.eye(2 * n)
-        d_l = rng.normal(scale=0.3, size=2 * n)
+    """Both parts of a pure bosonic state have the same Schmidt spectrum and entropies."""
+    rng = np.random.default_rng(2010)
+    n = 5
+    A_mat = rng.normal(scale=0.35, size=(2 * n, 2 * n))
+    h_q = 0.5 * (A_mat + A_mat.T) + 1.4 * np.eye(2 * n)
+    d_l = rng.normal(scale=0.3, size=2 * n)
 
-        g = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=1.3)
-        Delta_R, Gamma_b = g.ket_moments()
-        assert float(bosons.purity_defect(Gamma_b)) < 1.0e-13
+    g = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=1.3)
+    Delta_R, Gamma_b = g.ket_moments()
+    assert float(bosons.purity_defect(Gamma_b)) < 1.0e-13
 
-        # Unequal bipartition |A| = 2, |B| = 3
-        sites_A = (0, 3)
-        sites_B = mp.complement_sites(n, sites_A)
-        assert sites_B == (1, 2, 4)
+    # Unequal bipartition |A| = 2, |B| = 3
+    sites_A = (0, 3)
+    sites_B = mp.complement_sites(n, sites_A)
+    assert sites_B == (1, 2, 4)
 
-        Delta_A, Gamma_A = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_A)
-        Delta_B, Gamma_B = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_B)
-        assert Delta_A.shape == (4,) and Gamma_A.shape == (4, 4)
-        assert Delta_B.shape == (6,) and Gamma_B.shape == (6, 6)
+    Delta_A, Gamma_A = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_A)
+    Delta_B, Gamma_B = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_B)
+    assert Delta_A.shape == (4,) and Gamma_A.shape == (4, 4)
+    assert Delta_B.shape == (6,) and Gamma_B.shape == (6, 6)
 
-        # Williamson normal form check on both subsystems
-        for G_sub in (Gamma_A, Gamma_B):
-            S, nu = mp.williamson_decomposition(G_sub)
-            m = G_sub.shape[-1] // 2
-            sigma_m = bosons.symplectic_matrix(m, G_sub.dtype)
-            D_nu = jnp.diag(jnp.concatenate((nu, nu)))
-            np.testing.assert_allclose(S @ D_nu @ S.T, G_sub, atol=1.0e-13)
-            np.testing.assert_allclose(S @ sigma_m @ S.T, sigma_m, atol=1.0e-13)
-            np.testing.assert_allclose(jnp.linalg.det(S), 1.0, atol=1.0e-13)
+    # Williamson normal form check on both subsystems
+    for G_sub in (Gamma_A, Gamma_B):
+        S, nu = mp.williamson_decomposition(G_sub)
+        m = G_sub.shape[-1] // 2
+        sigma_m = bosons.symplectic_matrix(m, G_sub.dtype)
+        D_nu = jnp.diag(jnp.concatenate((nu, nu)))
+        np.testing.assert_allclose(S @ D_nu @ S.T, G_sub, atol=1.0e-13)
+        np.testing.assert_allclose(S @ sigma_m @ S.T, sigma_m, atol=1.0e-13)
+        np.testing.assert_allclose(jnp.linalg.det(S), 1.0, atol=1.0e-13)
 
-        # Exact Schmidt spectrum agreement across sides A and B (< 1e-13)
-        spec_A = mp.boson_schmidt_spectrum(Gamma_A)
-        spec_B = mp.boson_schmidt_spectrum(Gamma_B)
-        k = len(sites_A)
-        np.testing.assert_allclose(spec_A.symplectic_eigenvalues, spec_B.symplectic_eigenvalues[:k], atol=1.0e-13)
-        np.testing.assert_allclose(spec_B.symplectic_eigenvalues[k:], jnp.ones(n - 2 * k), atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.entanglement_weights, spec_B.entanglement_weights[:k], atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.squeezing_parameters, spec_B.squeezing_parameters[:k], atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
+    # Exact Schmidt spectrum agreement across sides A and B (< 1e-13)
+    spec_A = mp.boson_schmidt_spectrum(Gamma_A)
+    spec_B = mp.boson_schmidt_spectrum(Gamma_B)
+    k = len(sites_A)
+    np.testing.assert_allclose(spec_A.symplectic_eigenvalues, spec_B.symplectic_eigenvalues[:k], atol=1.0e-13)
+    np.testing.assert_allclose(spec_B.symplectic_eigenvalues[k:], jnp.ones(n - 2 * k), atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.entanglement_weights, spec_B.entanglement_weights[:k], atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.squeezing_parameters, spec_B.squeezing_parameters[:k], atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
 
-        p_A = mp.many_body_schmidt_probabilities(spec_A, max_states=12)
-        p_B = mp.many_body_schmidt_probabilities(spec_B, max_states=12)
-        np.testing.assert_allclose(p_A, p_B, atol=1.0e-13)
+    p_A = mp.many_body_schmidt_probabilities(spec_A, max_states=12)
+    p_B = mp.many_body_schmidt_probabilities(spec_B, max_states=12)
+    np.testing.assert_allclose(p_A, p_B, atol=1.0e-13)
 
 
 def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
-    """Driven paired fermionic bipartition: A & B Schmidt spectra match to < 1e-13 and match Fock ED."""
-    with jax.enable_x64():
-        rng = np.random.default_rng(2011)
-        n = 4
-        H_bdg = _random_bdg(n, rng)
-        g = mp.spin_from_generator(jnp.asarray(H_bdg), t=1.45)
-        Gamma_f = g.nambu_covariance()
-        np.testing.assert_allclose(Gamma_f @ Gamma_f, Gamma_f, atol=1.0e-13)
+    """Both parts of a pure paired state have the same Schmidt spectrum, which agrees with Fock space."""
+    rng = np.random.default_rng(2011)
+    n = 4
+    H_bdg = _random_bdg(n, rng)
+    g = mp.spin_from_generator(jnp.asarray(H_bdg), t=1.45)
+    Gamma_f = g.nambu_covariance()
+    np.testing.assert_allclose(Gamma_f @ Gamma_f, Gamma_f, atol=1.0e-13)
 
-        sites_A = (0, 2)
-        sites_B = mp.complement_sites(n, sites_A)
-        Gamma_A = mp.restrict_covariance(Gamma_f, sites_A)
-        Gamma_B = mp.restrict_covariance(Gamma_f, sites_B)
+    sites_A = (0, 2)
+    sites_B = mp.complement_sites(n, sites_A)
+    Gamma_A = mp.restrict_covariance(Gamma_f, sites_A)
+    Gamma_B = mp.restrict_covariance(Gamma_f, sites_B)
 
-        spec_A = mp.fermion_schmidt_spectrum(Gamma_A)
-        spec_B = mp.fermion_schmidt_spectrum(Gamma_B)
-        np.testing.assert_allclose(spec_A.mode_entanglement, spec_B.mode_entanglement, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.kahler_eigenvalues, spec_B.kahler_eigenvalues, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
-        np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
+    spec_A = mp.fermion_schmidt_spectrum(Gamma_A)
+    spec_B = mp.fermion_schmidt_spectrum(Gamma_B)
+    np.testing.assert_allclose(spec_A.mode_entanglement, spec_B.mode_entanglement, atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.kahler_eigenvalues, spec_B.kahler_eigenvalues, atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.von_neumann_entropy, spec_B.von_neumann_entropy, atol=1.0e-13)
+    np.testing.assert_allclose(spec_A.renyi2_entropy, spec_B.renyi2_entropy, atol=1.0e-13)
 
-        # Majorana Schur normal form (including exact maximally mixed zero-mode case)
-        Gamma_m_A = fermions.majorana_covariance(Gamma_A)
-        O_A, lam_A = mp.majorana_schur_decomposition(Gamma_m_A, special_orthogonal=True)
-        m = len(sites_A)
-        D_lam = jnp.diag(jnp.concatenate((lam_A, lam_A)))
-        np.testing.assert_allclose(O_A @ O_A.T, jnp.eye(2 * m), atol=1.0e-13)
-        np.testing.assert_allclose(jnp.linalg.det(O_A), 1.0, atol=1.0e-13)
-        np.testing.assert_allclose(O_A @ (-bosons.symplectic_matrix(m, Gamma_m_A.dtype) @ D_lam) @ O_A.T, Gamma_m_A, atol=1.0e-13)
+    # Majorana Schur normal form (including exact maximally mixed zero-mode case)
+    Gamma_m_A = fermions.majorana_covariance(Gamma_A)
+    O_A, lam_A = mp.majorana_schur_decomposition(Gamma_m_A, special_orthogonal=True)
+    m = len(sites_A)
+    normal_form = -bosons.symplectic_matrix(m, Gamma_m_A.dtype) @ jnp.diag(jnp.concatenate((lam_A, lam_A)))
+    np.testing.assert_allclose(O_A @ O_A.T, jnp.eye(2 * m), atol=1.0e-13)
+    np.testing.assert_allclose(jnp.linalg.det(O_A), 1.0, atol=1.0e-13)
+    np.testing.assert_allclose(O_A @ normal_form @ O_A.T, Gamma_m_A, atol=1.0e-13)
 
-        # Exact zero-mode Schur check (maximally entangled subsystem Gamma_m = 0)
-        O_zero, lam_zero = mp.majorana_schur_decomposition(jnp.zeros((4, 4)), special_orthogonal=True)
-        np.testing.assert_allclose(O_zero @ O_zero.T, jnp.eye(4), atol=1.0e-14)
-        np.testing.assert_allclose(jnp.linalg.det(O_zero), 1.0, atol=1.0e-14)
-        np.testing.assert_allclose(lam_zero, jnp.zeros(2), atol=1.0e-14)
+    # Exact zero-mode Schur check (maximally entangled subsystem Gamma_m = 0)
+    O_zero, lam_zero = mp.majorana_schur_decomposition(jnp.zeros((4, 4)), special_orthogonal=True)
+    np.testing.assert_allclose(O_zero @ O_zero.T, jnp.eye(4), atol=1.0e-14)
+    np.testing.assert_allclose(jnp.linalg.det(O_zero), 1.0, atol=1.0e-14)
+    np.testing.assert_allclose(lam_zero, jnp.zeros(2), atol=1.0e-14)
 
-        # Verify exact many-body Schmidt probabilities against 2^4 dense Fock ED reduced density matrix
-        sp_f = fock.FermionFock(n)
-        H_f = fock.to_dense(QuadraticFermion(jnp.asarray(H_bdg)), sp_f)
-        psi_ed = fock.expm_step(H_f, sp_f.vacuum(), 1.45, imag=True)
-        rho_A = fock.partial_trace(psi_ed, sp_f, sites_A)
-        sv_sq = np.sort(np.linalg.eigvalsh(np.asarray(rho_A)).real)[::-1]
-        p_A = np.asarray(mp.many_body_schmidt_probabilities(spec_A, max_states=4))
-        np.testing.assert_allclose(p_A, sv_sq, atol=1.0e-13)
+    # Verify exact many-body Schmidt probabilities against 2^4 dense Fock ED reduced density matrix
+    sp_f = fock.FermionFock(n)
+    H_f = fock.to_dense(QuadraticFermion(jnp.asarray(H_bdg)), sp_f)
+    psi_ed = fock.expm_step(H_f, sp_f.vacuum(), 1.45, imag=True)
+    rho_A = fock.partial_trace(psi_ed, sp_f, sites_A)
+    sv_sq = np.sort(np.linalg.eigvalsh(np.asarray(rho_A)).real)[::-1]
+    p_A = np.asarray(mp.many_body_schmidt_probabilities(spec_A, max_states=4))
+    np.testing.assert_allclose(p_A, sv_sq, atol=1.0e-13)
 
 
 # ---------------------------------------------------------------------------
@@ -137,141 +131,157 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
 
 
 def test_metaplectic_2pi_sign_flip_and_cocycle_vs_fock_ed():
-    """Bosonic 2pi rotation flips ket sign to -1 while returning covariance identically; cocycle matches ED < 1e-12."""
-    with jax.enable_x64():
-        # 1a. Pure 2pi and 4pi rotations of H = n + 1/2 on vacuum and on squeezed+displaced state
-        g_2pi = mp.metaplectic_from_generator(jnp.eye(2), t=2.0 * jnp.pi)
-        g_4pi = mp.metaplectic_from_generator(jnp.eye(2), t=4.0 * jnp.pi)
-        np.testing.assert_allclose(g_2pi.M, jnp.eye(2), atol=1.0e-13)
-        np.testing.assert_allclose(g_2pi.phase, -1.0 + 0.0j, atol=1.0e-12)
-        np.testing.assert_allclose(mp.metaplectic_vacuum_amplitude(g_2pi), -1.0 + 0.0j, atol=1.0e-12)
-        np.testing.assert_allclose(mp.metaplectic_vacuum_amplitude(g_4pi), 1.0 + 0.0j, atol=1.0e-12)
+    """A rotation by 2 pi changes only the sign of a state, and products of lifts agree with Fock space."""
+    # 1a. Pure 2pi and 4pi rotations of H = n + 1/2 on vacuum and on squeezed+displaced state
+    g_2pi = mp.metaplectic_from_generator(jnp.eye(2), t=2.0 * jnp.pi)
+    g_4pi = mp.metaplectic_from_generator(jnp.eye(2), t=4.0 * jnp.pi)
+    np.testing.assert_allclose(g_2pi.M, jnp.eye(2), atol=1.0e-13)
+    np.testing.assert_allclose(g_2pi.phase, -1.0 + 0.0j, atol=1.0e-12)
+    np.testing.assert_allclose(mp.metaplectic_vacuum_amplitude(g_2pi), -1.0 + 0.0j, atol=1.0e-12)
+    np.testing.assert_allclose(mp.metaplectic_vacuum_amplitude(g_4pi), 1.0 + 0.0j, atol=1.0e-12)
 
-        # Apply 2pi rotation to a nontrivial squeezed & displaced state |psi0> = g0 |0>
-        h_sq = jnp.array([[0.0, 0.55], [0.55, 0.0]])
-        g0 = mp.metaplectic_compose(
-            mp.MetaplecticElement.displacement(jnp.array([0.8, -0.5])),
-            mp.metaplectic_from_generator(h_sq, t=0.7),
-        )
-        g_rot = mp.metaplectic_compose(g_2pi, g0)
-        d0, G0 = g0.ket_moments()
-        d1, G1 = g_rot.ket_moments()
-        np.testing.assert_allclose(d1, d0, atol=1.0e-13)
-        np.testing.assert_allclose(G1, G0, atol=1.0e-13)
-        np.testing.assert_allclose(mp.metaplectic_overlap(g0, g_rot), -1.0 + 0.0j, atol=1.0e-12)
+    # Apply 2pi rotation to a nontrivial squeezed & displaced state |psi0> = g0 |0>
+    h_sq = jnp.array([[0.0, 0.55], [0.55, 0.0]])
+    g0 = mp.metaplectic_compose(
+        mp.MetaplecticElement.displacement(jnp.array([0.8, -0.5])),
+        mp.metaplectic_from_generator(h_sq, t=0.7),
+    )
+    g_rot = mp.metaplectic_compose(g_2pi, g0)
+    d0, G0 = g0.ket_moments()
+    d1, G1 = g_rot.ket_moments()
+    np.testing.assert_allclose(d1, d0, atol=1.0e-13)
+    np.testing.assert_allclose(G1, G0, atol=1.0e-13)
+    np.testing.assert_allclose(mp.metaplectic_overlap(g0, g_rot), -1.0 + 0.0j, atol=1.0e-12)
 
-        # 1b. Elliptic, hyperbolic, nilpotent, displaced generators + 3-way composition vs 1-mode Fock ED
-        dim = 70
-        sp_b1 = fock.BosonFock(1, dim)
-        vac = np.asarray(sp_b1.vacuum())
+    # 1b. Elliptic, hyperbolic, nilpotent, displaced generators + 3-way composition vs 1-mode Fock ED
+    dim = 70
+    sp_b1 = fock.BosonFock(1, dim)
+    vac = np.asarray(sp_b1.vacuum())
 
-        cases = [
-            (np.array([[1.7, 0.4], [0.4, 1.3]]), np.array([0.35, -0.25]), 1.9),
-            (np.array([[0.3, 0.5], [0.5, -0.2]]), np.array([0.1, 0.15]), 0.55),
-            (np.array([[0.0, 0.0], [0.0, 1.0]]), np.array([0.2, -0.1]), 0.8),
-        ]
-        U_prod = np.eye(dim, dtype=np.complex128)
-        g_prod = mp.MetaplecticElement.identity(1)
-        for h_q, d_l, t_val in cases:
-            H_k = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
-            U_k = np.asarray(fock.expm_herm(H_k, -1j * t_val))
-            g_k = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_val)
-            np.testing.assert_allclose(
-                complex(mp.metaplectic_vacuum_amplitude(g_k)),
-                complex(vac.conj() @ U_k @ vac),
-                atol=1.0e-12,
-            )
-            U_prod = U_k @ U_prod
-            g_prod = mp.metaplectic_compose(g_k, g_prod)
-
+    cases = [
+        (np.array([[1.7, 0.4], [0.4, 1.3]]), np.array([0.35, -0.25]), 1.9),
+        (np.array([[0.3, 0.5], [0.5, -0.2]]), np.array([0.1, 0.15]), 0.55),
+        (np.array([[0.0, 0.0], [0.0, 1.0]]), np.array([0.2, -0.1]), 0.8),
+    ]
+    U_prod = np.eye(dim, dtype=np.complex128)
+    g_prod = mp.MetaplecticElement.identity(1)
+    for h_q, d_l, t_val in cases:
+        H_k = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
+        U_k = np.asarray(fock.expm_herm(H_k, -1j * t_val))
+        g_k = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_val)
         np.testing.assert_allclose(
-            complex(mp.metaplectic_vacuum_amplitude(g_prod)),
-            complex(vac.conj() @ U_prod @ vac),
-            atol=1.0e-11,
-        )
-
-        # 1c. Group associativity & 2-mode overlap vs Fock ED
-        rng = np.random.default_rng(2409)
-        d1 = 20
-        sp_b2 = fock.BosonFock(2, d1)
-        vac2 = np.asarray(sp_b2.vacuum())
-
-        A1 = rng.normal(scale=0.18, size=(4, 4))
-        h1 = 0.5 * (A1 + A1.T) + np.eye(4)
-        A2 = rng.normal(scale=0.18, size=(4, 4))
-        h2 = 0.5 * (A2 + A2.T) + 1.2 * np.eye(4)
-        dv1 = rng.normal(scale=0.12, size=4)
-        dv2 = rng.normal(scale=0.12, size=4)
-
-        U1 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h1), jnp.asarray(dv1)), sp_b2), -1j * 1.3))
-        U2 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h2), jnp.asarray(dv2)), sp_b2), -1j * 2.5))
-        g1 = mp.metaplectic_from_generator(jnp.asarray(h1), jnp.asarray(dv1), 1.3)
-        g2 = mp.metaplectic_from_generator(jnp.asarray(h2), jnp.asarray(dv2), 2.5)
-        np.testing.assert_allclose(
-            complex(mp.metaplectic_overlap(g1, g2)),
-            complex(vac2.conj() @ U1.conj().T @ U2 @ vac2),
+            complex(mp.metaplectic_vacuum_amplitude(g_k)),
+            complex(vac.conj() @ U_k @ vac),
             atol=1.0e-12,
         )
+        U_prod = U_k @ U_prod
+        g_prod = mp.metaplectic_compose(g_k, g_prod)
 
-        g3 = mp.metaplectic_from_generator(jnp.asarray(h1 + 0.3 * h2), jnp.asarray(dv1 - dv2), 0.7)
-        lhs = mp.metaplectic_compose(mp.metaplectic_compose(g1, g2), g3)
-        rhs = mp.metaplectic_compose(g1, mp.metaplectic_compose(g2, g3))
-        np.testing.assert_allclose(lhs.M, rhs.M, atol=1.0e-12)
-        np.testing.assert_allclose(lhs.d, rhs.d, atol=1.0e-12)
-        np.testing.assert_allclose(lhs.phase, rhs.phase, atol=1.0e-12)
-        id_check = mp.metaplectic_compose(mp.metaplectic_inverse(g1), g1)
-        np.testing.assert_allclose(id_check.M, jnp.eye(4), atol=1.0e-12)
-        np.testing.assert_allclose(id_check.d, jnp.zeros(4), atol=1.0e-12)
-        np.testing.assert_allclose(id_check.phase, 1.0 + 0.0j, atol=1.0e-12)
+    np.testing.assert_allclose(
+        complex(mp.metaplectic_vacuum_amplitude(g_prod)),
+        complex(vac.conj() @ U_prod @ vac),
+        atol=1.0e-11,
+    )
+
+    # 1c. Group associativity & 2-mode overlap vs Fock ED
+    rng = np.random.default_rng(2409)
+    d1 = 20
+    sp_b2 = fock.BosonFock(2, d1)
+    vac2 = np.asarray(sp_b2.vacuum())
+
+    A1 = rng.normal(scale=0.18, size=(4, 4))
+    h1 = 0.5 * (A1 + A1.T) + np.eye(4)
+    A2 = rng.normal(scale=0.18, size=(4, 4))
+    h2 = 0.5 * (A2 + A2.T) + 1.2 * np.eye(4)
+    dv1 = rng.normal(scale=0.12, size=4)
+    dv2 = rng.normal(scale=0.12, size=4)
+
+    U1 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h1), jnp.asarray(dv1)), sp_b2), -1j * 1.3))
+    U2 = np.asarray(fock.expm_herm(fock.to_dense(Harmonic(jnp.asarray(h2), jnp.asarray(dv2)), sp_b2), -1j * 2.5))
+    g1 = mp.metaplectic_from_generator(jnp.asarray(h1), jnp.asarray(dv1), 1.3)
+    g2 = mp.metaplectic_from_generator(jnp.asarray(h2), jnp.asarray(dv2), 2.5)
+    np.testing.assert_allclose(
+        complex(mp.metaplectic_overlap(g1, g2)),
+        complex(vac2.conj() @ U1.conj().T @ U2 @ vac2),
+        atol=1.0e-12,
+    )
+
+    g3 = mp.metaplectic_from_generator(jnp.asarray(h1 + 0.3 * h2), jnp.asarray(dv1 - dv2), 0.7)
+    lhs = mp.metaplectic_compose(mp.metaplectic_compose(g1, g2), g3)
+    rhs = mp.metaplectic_compose(g1, mp.metaplectic_compose(g2, g3))
+    np.testing.assert_allclose(lhs.M, rhs.M, atol=1.0e-12)
+    np.testing.assert_allclose(lhs.d, rhs.d, atol=1.0e-12)
+    np.testing.assert_allclose(lhs.phase, rhs.phase, atol=1.0e-12)
+    id_check = mp.metaplectic_compose(mp.metaplectic_inverse(g1), g1)
+    np.testing.assert_allclose(id_check.M, jnp.eye(4), atol=1.0e-12)
+    np.testing.assert_allclose(id_check.d, jnp.zeros(4), atol=1.0e-12)
+    np.testing.assert_allclose(id_check.phase, 1.0 + 0.0j, atol=1.0e-12)
+
+
+def test_sign_of_the_lift_at_late_times():
+    """The amplitudes of a squeezed and of an inverted oscillator have the right sign, also in a compiled batch."""
+
+    def amplitude(h, t):
+        h = jnp.diag(jnp.array(h))
+        return jax.jit(jax.vmap(lambda t: mp.metaplectic_vacuum_amplitude(mp.metaplectic_from_generator(h, t=t))))(t)
+
+    # <0|U(t)|0> = z^(-1/2), where the angle of z follows t and never differs from it by more than pi/2.
+    r, t = 30.0, jnp.linspace(0.0, 2000.0, 1001)
+    z = jnp.cos(t) + 0.5j * (r + 1 / r) * jnp.sin(t)
+    angle = t + jnp.angle(z * jnp.exp(-1j * t))
+    exact = jnp.abs(z) ** -0.5 * jnp.exp(-0.5j * angle)
+    np.testing.assert_allclose(amplitude([r, 1 / r], t), exact, atol=1.0e-10)
+
+    t = jnp.array([1.0, 20.0, 40.0, 60.0])
+    np.testing.assert_allclose(amplitude([1.0, -1.0], t), jnp.cosh(t) ** -0.5, rtol=1.0e-10)
 
 
 @pytest.mark.slow
 def test_spin_group_amplitudes_and_products_vs_fock_ed():
-    """Batched Spin(2N) lifts and products match exact propagators, including 2pi signs and vanishing amplitudes."""
-    with jax.enable_x64():
-        n = 3
-        space = fock.FermionFock(n)
-        vac = np.asarray(space.vacuum())
-        rng = np.random.default_rng(2410)
+    """Lifts of fermionic unitaries and their products agree with Fock space, also where the amplitude vanishes."""
+    n = 3
+    space = fock.FermionFock(n)
+    vac = np.asarray(space.vacuum())
+    rng = np.random.default_rng(2410)
 
-        rotation = np.diag([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]).astype(np.complex128)  # n_0 - 1/2
-        flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)  # |000> -> -i |110> at t = pi/2
-        flip[0, n + 1] = flip[n + 1, 0] = 1.0
-        flip[1, n] = flip[n, 1] = -1.0
-        zero = np.zeros_like(flip)
-        random = [_random_bdg(n, rng) for _ in range(2)]
-        factors = [
-            (zero, 0.0, random[0], 0.85),
-            (zero, 0.0, random[1], 4.3),
-            (random[0], 2.0, random[1], 3.15),
-            (random[1], 0.6, flip, 0.5 * np.pi),
-            (zero, 0.0, rotation, 2.0 * np.pi),
-            (zero, 0.0, rotation, 4.0 * np.pi),
-            (zero, 0.0, flip, 0.5 * np.pi),
-            (flip, 0.5 * np.pi, flip, 0.5 * np.pi),
-        ]
-        H1, t1, H2, t2 = (jnp.asarray(np.stack(x)) for x in zip(*factors, strict=True))
-        lift = jax.jit(jax.vmap(mp.spin_from_generator))
-        g1, g2 = lift(H1, t1), lift(H2, t2)
-        np.testing.assert_allclose(g2.M[4], jnp.eye(2 * n), atol=1.0e-12)
+    rotation = np.diag([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]).astype(np.complex128)  # n_0 - 1/2
+    flip = np.zeros((2 * n, 2 * n), dtype=np.complex128)  # |000> -> -i |110> at t = pi/2
+    flip[0, n + 1] = flip[n + 1, 0] = 1.0
+    flip[1, n] = flip[n, 1] = -1.0
+    zero = np.zeros_like(flip)
+    random = [_random_bdg(n, rng) for _ in range(2)]
+    factors = [
+        (zero, 0.0, random[0], 0.85),
+        (zero, 0.0, random[1], 4.3),
+        (random[0], 2.0, random[1], 3.15),
+        (random[1], 0.6, flip, 0.5 * np.pi),
+        (zero, 0.0, rotation, 2.0 * np.pi),
+        (zero, 0.0, rotation, 4.0 * np.pi),
+        (zero, 0.0, flip, 0.5 * np.pi),
+        (flip, 0.5 * np.pi, flip, 0.5 * np.pi),
+    ]
+    H1, t1, H2, t2 = (jnp.asarray(np.stack(x)) for x in zip(*factors, strict=True))
+    lift = jax.jit(jax.vmap(mp.spin_from_generator))
+    g1, g2 = lift(H1, t1), lift(H2, t2)
+    np.testing.assert_allclose(g2.M[4], jnp.eye(2 * n), atol=1.0e-12)
 
-        def propagator(H, t):
-            evals, evecs = np.linalg.eigh(fock.to_dense(QuadraticFermion(H), space))
-            return (evecs * np.exp(-1j * float(t) * evals)) @ evecs.conj().T
+    def propagator(H, t):
+        evals, evecs = np.linalg.eigh(fock.to_dense(QuadraticFermion(H), space))
+        return (evecs * np.exp(-1j * float(t) * evals)) @ evecs.conj().T
 
-        U1 = [propagator(H, t) for H, t in zip(H1, t1, strict=True)]
-        U2 = [propagator(H, t) for H, t in zip(H2, t2, strict=True)]
-        overlap = jax.jit(jax.vmap(mp.spin_overlap))
-        np.testing.assert_allclose(
-            overlap(g1, g2),
-            [vac.conj() @ a.conj().T @ b @ vac for a, b in zip(U1, U2, strict=True)],
-            atol=1.0e-12,
-        )
-        products = overlap(jax.vmap(mp.spin_inverse)(g1), g2)
-        np.testing.assert_allclose(
-            products, [vac.conj() @ a @ b @ vac for a, b in zip(U1, U2, strict=True)], atol=1.0e-12
-        )
-        np.testing.assert_allclose(products[4:], [-1.0, 1.0, 0.0, -1.0], atol=1.0e-12)
+    U1 = [propagator(H, t) for H, t in zip(H1, t1, strict=True)]
+    U2 = [propagator(H, t) for H, t in zip(H2, t2, strict=True)]
+    overlap = jax.jit(jax.vmap(mp.spin_overlap))
+    np.testing.assert_allclose(
+        overlap(g1, g2),
+        [vac.conj() @ a.conj().T @ b @ vac for a, b in zip(U1, U2, strict=True)],
+        atol=1.0e-12,
+    )
+    products = overlap(jax.vmap(mp.spin_inverse)(g1), g2)
+    np.testing.assert_allclose(
+        products, [vac.conj() @ a @ b @ vac for a, b in zip(U1, U2, strict=True)], atol=1.0e-12
+    )
+    np.testing.assert_allclose(products[4:], [-1.0, 1.0, 0.0, -1.0], atol=1.0e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -280,50 +290,49 @@ def test_spin_group_amplitudes_and_products_vs_fock_ed():
 
 
 def test_u3_parity_filter_superposition_interference_vs_ed():
-    """Verify U_3 = cosh(alpha) + sinh(alpha) P norm & observable interference vs exact Fock ED."""
-    with jax.enable_x64():
-        dim = 70
-        sp_b1 = fock.BosonFock(1, dim)
-        (a_j,), (ad_j,) = sp_b1.boson_ops()
-        (x_j,), _ = sp_b1.quadrature_ops()
-        a_op, ad_op, x_op = np.asarray(a_j), np.asarray(ad_j), np.asarray(x_j)
-        n_op = ad_op @ a_op
-        P_op = np.asarray(sp_b1.parity_op())
-        vac = sp_b1.vacuum()
+    """Norm and expectation values of (cosh(alpha) + sinh(alpha) P)|G> agree with Fock space."""
+    dim = 70
+    sp_b1 = fock.BosonFock(1, dim)
+    (a_j,), (ad_j,) = sp_b1.boson_ops()
+    (x_j,), _ = sp_b1.quadrature_ops()
+    a_op, ad_op, x_op = np.asarray(a_j), np.asarray(ad_j), np.asarray(x_j)
+    n_op = ad_op @ a_op
+    P_op = np.asarray(sp_b1.parity_op())
+    vac = sp_b1.vacuum()
 
-        # Prepare displaced + squeezed Gaussian state via metaplectic_from_generator
-        h_q = np.array([[1.4, 0.35], [0.35, 0.85]])
-        d_l = np.array([0.45, -0.25])
-        t_prep = 0.9
-        g_plus = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_prep)
-        H_prep = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
-        psi_G = np.asarray(fock.expm_step(H_prep, vac, t_prep, imag=True))
+    # Prepare displaced + squeezed Gaussian state via metaplectic_from_generator
+    h_q = np.array([[1.4, 0.35], [0.35, 0.85]])
+    d_l = np.array([0.45, -0.25])
+    t_prep = 0.9
+    g_plus = mp.metaplectic_from_generator(jnp.asarray(h_q), jnp.asarray(d_l), t=t_prep)
+    H_prep = fock.to_dense(Harmonic(jnp.asarray(h_q), jnp.asarray(d_l)), sp_b1)
+    psi_G = np.asarray(fock.expm_step(H_prep, vac, t_prep, imag=True))
 
-        Delta_R, Gamma_b = g_plus.ket_moments()
-        # Parity-reflected Gaussian component P |psi_G> has (-Delta_R, Gamma_b)
-        g_minus = mp.MetaplecticElement(M=g_plus.M, d=-g_plus.d, phase=g_plus.phase)
-        p_via_mp = complex(mp.metaplectic_overlap(g_plus, g_minus))
-        p_val, P_bdb = boson_twist.boson_parity_2pt(Delta_R, Gamma_b, (0,))
-        np.testing.assert_allclose(p_via_mp, complex(p_val), atol=1.0e-12)
+    Delta_R, Gamma_b = g_plus.ket_moments()
+    # Parity-reflected Gaussian component P |psi_G> has (-Delta_R, Gamma_b)
+    g_minus = mp.MetaplecticElement(M=g_plus.M, d=-g_plus.d, phase=g_plus.phase)
+    p_via_mp = complex(mp.metaplectic_overlap(g_plus, g_minus))
+    p_val, P_bdb = boson_twist.boson_parity_2pt(Delta_R, Gamma_b, (0,))
+    np.testing.assert_allclose(p_via_mp, complex(p_val), atol=1.0e-12)
 
-        # Gaussian expectations <n> and <P n>
-        n_G = 0.25 * (float(Gamma_b[0, 0] + Gamma_b[1, 1] + Delta_R[0] ** 2 + Delta_R[1] ** 2) - 2.0)
-        Pn_G = float(jnp.real(P_bdb[0, 0]))
-        x_G = float(Delta_R[0])
+    # Gaussian expectations <n> and <P n>
+    n_G = 0.25 * (float(Gamma_b[0, 0] + Gamma_b[1, 1] + Delta_R[0] ** 2 + Delta_R[1] ** 2) - 2.0)
+    Pn_G = float(jnp.real(P_bdb[0, 0]))
+    x_G = float(Delta_R[0])
 
-        for alpha in (-2.5, -0.7, 0.0, 0.7, 2.5):
-            filt = ParityFilter(weight=jnp.tanh(2.0 * alpha), sign=1)
-            assert not filt.is_unitary
-            norm_ratio = float(jnp.real(filt.expectation(1.0, p_val)))
-            norm_sq = float(np.cosh(2.0 * alpha)) * norm_ratio
-            n_u3 = float(jnp.real(filt.expectation(n_G, Pn_G))) / norm_ratio
-            x_u3 = x_G / norm_sq
+    for alpha in (-2.5, -0.7, 0.0, 0.7, 2.5):
+        filt = ParityFilter(weight=jnp.tanh(2.0 * alpha), sign=1)
+        assert not filt.is_unitary
+        norm_ratio = float(jnp.real(filt.expectation(1.0, p_val)))
+        norm_sq = float(np.cosh(2.0 * alpha)) * norm_ratio
+        n_u3 = float(jnp.real(filt.expectation(n_G, Pn_G))) / norm_ratio
+        x_u3 = x_G / norm_sq
 
-            psi_u3 = (np.cosh(alpha) * np.eye(dim) + np.sinh(alpha) * P_op) @ psi_G
-            norm_sq_ed = float(np.vdot(psi_u3, psi_u3).real)
-            n_ed = float(np.vdot(psi_u3, n_op @ psi_u3).real) / norm_sq_ed
-            x_ed = float(np.vdot(psi_u3, x_op @ psi_u3).real) / norm_sq_ed
+        psi_u3 = (np.cosh(alpha) * np.eye(dim) + np.sinh(alpha) * P_op) @ psi_G
+        norm_sq_ed = float(np.vdot(psi_u3, psi_u3).real)
+        n_ed = float(np.vdot(psi_u3, n_op @ psi_u3).real) / norm_sq_ed
+        x_ed = float(np.vdot(psi_u3, x_op @ psi_u3).real) / norm_sq_ed
 
-            np.testing.assert_allclose(norm_sq, norm_sq_ed, atol=1.0e-12)
-            np.testing.assert_allclose(n_u3, n_ed, atol=1.0e-12)
-            np.testing.assert_allclose(x_u3, x_ed, atol=1.0e-12)
+        np.testing.assert_allclose(norm_sq, norm_sq_ed, atol=1.0e-12)
+        np.testing.assert_allclose(n_u3, n_ed, atol=1.0e-12)
+        np.testing.assert_allclose(x_u3, x_ed, atol=1.0e-12)

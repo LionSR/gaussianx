@@ -1,0 +1,10 @@
+figure,quantity,points,unit,rms,largest
+4a,"exact phase, fitted modulo pi",2949,rad,0.00015,0.0034
+4a,naive phase,2982,rad,0.00015,0.0034
+4a,naive phase after the fitted times,2780,rad,0.00027,0.00302
+4b,"exact phase, fitted modulo pi",1527,rad,0.00012,0.00066
+4b,naive phase,1805,rad,0.00015,0.00061
+6,lines of constant modulus,1802,pixel,0.39588,2.27367
+6,phase,3063,rad,0.02076,0.07797
+8,lines of constant modulus,1375,pixel,0.41964,2.3909
+8,phase,4078,rad,0.0248,0.10831

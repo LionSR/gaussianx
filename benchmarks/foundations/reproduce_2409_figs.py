@@ -1,451 +1,315 @@
-"""Reproduce all three numerical figures of Guaita, Hackl & Quella (arXiv:2409.11628).
+r"""Reproduce the numerical figures of `arXiv:2409.11628` with the lifts in `gaussianx.gaussian.metaplectic`.
 
-Generates standalone 1-to-1 PDFs and CSV summaries in ``benchmarks/foundations/``:
+    python benchmarks/foundations/reproduce_2409_figs.py                  # the Hamiltonians of Fig. 4
+    python benchmarks/foundations/reproduce_2409_figs.py --stage collect  # the tables and the figures
 
-- ``fig4_2409_phase_evolution.pdf`` (+ ``fig4_2409_phase_evolution.csv``):
-  4-mode bosonic and fermionic time evolution of ``arg <J|e^{K}|J>`` in ``[-pi, pi]``
-  comparing the exact ``Mp(2N)`` / ``Spin(2N)`` lifts (blue dashed) against the naive
-  principal square-root formula trapped in ``[-pi/2, pi/2]`` (orange solid).
-- ``fig6_2409_boson_overlap.pdf`` (+ ``fig6_2409_boson_summary.csv``):
-  Bosonic 1-mode case study ``<J|exp(a X + c Z)|J>`` on ``(a, c) in [0, 5*pi]^2``
-  via ``gaussianx.gaussian.metaplectic.metaplectic_from_generator`` (vmapped).
-- ``fig8_2409_fermion_overlap.pdf`` (+ ``fig8_2409_fermion_summary.csv``):
-  Fermionic 2-mode case study ``<J|exp(-i H)|J>`` with ``n = (n1, 0, n3)`` on
-  ``(n1, n3) in [0, 5*pi]^2`` via ``gaussianx.gaussian.metaplectic.spin_from_generator``.
+All three figures show the amplitude $\langle J|e^{-iHt}|J\rangle$ of a quadratic Hamiltonian $H$ in a Gaussian state
+$|J\rangle$, taken here as the vacuum. Fig. 4 has its phase for two random Hamiltonians of four modes, which the paper
+does not give, so they are inferred from the published curves. Figs. 6 and 8 are maps for one bosonic and two
+fermionic modes. `digitize_2409_11628.py` reads the published figures.
 """
 
-from __future__ import annotations
-
-import argparse
-import time
 from pathlib import Path
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
-import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+from contourpy import contour_generator
+from jax import Array
 from matplotlib.cm import ScalarMappable
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 
-from gaussianx import fock, operator, plotting
-from gaussianx.experiment import write_rows
-from gaussianx.gaussian import metaplectic
+from gaussianx import minimizers, plotting, solvers
+from gaussianx.experiment import Config, SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment.digitize import polyline_distance
+from gaussianx.gaussian import fermions, metaplectic
+from gaussianx.geometry.tangent import symmetric_function
 
-OUT_DIR = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent
+ASSETS = HERE.parents[1] / "docs/assets/benchmarks/foundations_u3"
 
-
-def _vacuum_amplitude_ed(H_bdg: np.ndarray, times) -> np.ndarray:
-    """Exact vacuum amplitude of exp(-i t H) with H = 1/2 C^dag H_bdg C at every time."""
-    space = fock.FermionFock(H_bdg.shape[0] // 2)
-    H = fock.compile_operator(operator.QuadraticFermion(jnp.asarray(H_bdg)), space)
-    return np.asarray(fock.evolve(H, space.vacuum(), times))[:, 0]
-
-
-def compute_fig4(n_times: int = 501) -> dict[str, np.ndarray | float]:
-    """Compute 4-mode bosonic and fermionic random quadratic Hamiltonian phase evolutions."""
-    ts = np.linspace(0.0, 10.0, n_times)
-    rng = np.random.default_rng(24092024)
-
-    # (a) Random 4-mode bosonic quadratic Hamiltonian H = 1/4 R^T h_quad R
-    # Choose mildly indefinite / mixed elliptic-hyperbolic generator with rich phase trajectory
-    A_b = rng.normal(size=(8, 8))
-    h_quad = 0.22 * (A_b + A_b.T) + np.diag([0.85, 0.55, 0.40, 0.30, 0.75, 0.60, 0.35, 0.50])
-    # Ensure positive-definite / elliptic-dominant so |<J|U|J>| stays non-negligible over t in [0,10]
-    evals_b, evecs_b = np.linalg.eigh(h_quad)
-    h_quad = evecs_b @ np.diag(np.maximum(evals_b, 0.25)) @ evecs_b.T
-    h_quad = 0.5 * (h_quad + h_quad.T)
-    h_quad_j = jnp.asarray(h_quad, dtype=jnp.float64)
-
-    @jax.jit
-    @jax.vmap
-    def boson_traj(t_val):
-        g = metaplectic.metaplectic_from_generator(h_quad_j, t=t_val, n_steps=512)
-        return metaplectic.metaplectic_vacuum_amplitude(g)
-
-    amp_b = np.asarray(boson_traj(jnp.asarray(ts)))
-    phase_b_exact = np.angle(amp_b)
-    # Naive formula based on principal square root of <J|e^K|J>^2 (values in [-pi/2, pi/2]):
-    phase_b_naive = np.angle(np.sqrt(amp_b**2))
-
-    # Cross-check bosonic lift via step-by-step group composition g(t + dt) = g(dt) * g(t)
-    dt = ts[1] - ts[0]
-    g_step = metaplectic.metaplectic_from_generator(h_quad_j, t=dt, n_steps=32)
-    g_acc = metaplectic.MetaplecticElement.identity(4)
-    max_b_compose_err = 0.0
-    for k in range(0, n_times, 25):
-        if k > 0:
-            for _ in range(25):
-                g_acc = metaplectic.metaplectic_compose(g_step, g_acc)
-        amp_comp = complex(metaplectic.metaplectic_vacuum_amplitude(g_acc))
-        max_b_compose_err = max(max_b_compose_err, abs(amp_comp - amp_b[k]))
-
-    # (b) Random 4-mode fermionic BdG Hamiltonian H = 1/2 C^dag H_bdg C
-    X = rng.normal(size=(4, 4))
-    h_norm = 0.45 * (X + X.T) + np.diag([0.7, -0.5, 0.35, -0.25])
-    Y = rng.normal(size=(4, 4))
-    delta = 0.35 * (Y - Y.T)
-    H_bdg = np.block([[h_norm, delta], [-delta.conj(), -h_norm.T]])
-    H_bdg = 0.5 * (H_bdg + H_bdg.T.conj())
-    H_bdg_j = jnp.asarray(H_bdg, dtype=jnp.float64)
-
-    @jax.jit
-    @jax.vmap
-    def fermion_traj(t_val):
-        g = metaplectic.spin_from_generator(H_bdg_j, t=t_val)
-        return metaplectic.spin_vacuum_amplitude(g)
-
-    amp_f = np.asarray(fermion_traj(jnp.asarray(ts)))
-    amp_f_ed = _vacuum_amplitude_ed(H_bdg, ts)
-
-    max_f_ed_err = float(np.max(np.abs(amp_f - amp_f_ed)))
-    phase_f_exact = np.angle(amp_f)
-    phase_f_naive = np.angle(np.sqrt(amp_f**2))
-
-    # Write CSV
-    write_rows(
-        OUT_DIR / "fig4_2409_phase_evolution.csv",
-        (
-            [
-                f"{ts[k]:.6f}",
-                f"{abs(amp_b[k]):.10f}",
-                f"{phase_b_exact[k]:.10f}",
-                f"{phase_b_naive[k]:.10f}",
-                f"{abs(amp_f[k]):.10f}",
-                f"{phase_f_exact[k]:.10f}",
-                f"{phase_f_naive[k]:.10f}",
-                f"{abs(amp_f[k] - amp_f_ed[k]):.3e}",
-            ]
-            for k in range(n_times)
-        ),
-        [
-            "t",
-            "boson_abs",
-            "boson_phase_exact",
-            "boson_phase_naive",
-            "fermion_abs",
-            "fermion_phase_exact",
-            "fermion_phase_naive",
-            "fermion_ed_err",
-        ],
-    )
-
-    print(
-        f"Fig. 4 verified: boson group-compose max err = {max_b_compose_err:.3e}, "
-        f"fermion 16-dim Fock ED max err = {max_f_ed_err:.3e}"
-    )
-    return {
-        "t": ts,
-        "phase_b_exact": phase_b_exact,
-        "phase_b_naive": phase_b_naive,
-        "phase_f_exact": phase_f_exact,
-        "phase_f_naive": phase_f_naive,
-        "max_b_compose_err": max_b_compose_err,
-        "max_f_ed_err": max_f_ed_err,
-    }
+N = 4  # modes in Fig. 4
+FIGURES = {"bosons": "4a", "fermions": "4b"}
+MAPS = {"bosons": ("6", "a", "c"), "fermions": ("8", "n_1", "n_3")}
+LEVELS = (0.2, 0.4, 0.6, 0.8)  # moduli of the white lines
+PIXEL = 2 * np.pi / 681  # of the published maps
 
 
-def _domain_color_rgb(amp: np.ndarray, *, floor_v: float = 0.0) -> np.ndarray:
-    """Map complex amplitude (|amp| in [0, 1], arg in [-pi, pi]) to RGB matching 2409.11628."""
-    phase = np.angle(amp)
-    mod = np.clip(np.abs(amp), 0.0, 1.0)
-    # Match published colorbar: 0 -> red, +pi/2 -> yellow-green, +-pi -> cyan, -pi/2 -> purple
-    hue = (phase / (2.0 * np.pi)) % 1.0
-    sat = np.full_like(hue, 0.85)
-    val = floor_v + (1.0 - floor_v) * mod
-    hsv = np.stack([hue, sat, val], axis=-1)
-    return mcolors.hsv_to_rgb(hsv)
+def published(figure: str, part: str) -> pd.DataFrame:
+    table = pd.read_csv(HERE / "published.csv", dtype={"figure": str})
+    return table[(table["figure"] == figure) & (table["part"] == part)]
 
 
-def _exact_boson_fig6_corrected(a: np.ndarray, c: np.ndarray) -> np.ndarray:
-    """Exact <0|exp(a X + c Z)|0> (correcting Eq. 195-197 typos in 2409.11628)."""
-    diff = a * a - c * c
-    R = np.sqrt(np.abs(diff))
-    out = np.zeros_like(a, dtype=np.complex128)
-    # Case 1: a^2 < c^2 (timelike, oscillating)
-    m_lt = diff < -1e-12
-    if np.any(m_lt):
-        R1 = R[m_lt]
-        c1 = c[m_lt]
-        inv_amp2 = np.cos(R1) + 1j * (c1 / R1) * np.sin(R1)
-        mod = np.abs(inv_amp2) ** (-0.5)
-        phase = -0.5 * np.arctan((c1 - R1) * np.cos(R1) * np.sin(R1) / (c1 + (R1 - c1) * np.cos(R1) ** 2)) - 0.5 * R1
-        out[m_lt] = mod * np.exp(1j * phase)
-    # Case 2: a^2 == c^2 (lightcone)
-    m_eq = np.abs(diff) <= 1e-12
-    if np.any(m_eq):
-        c2 = c[m_eq]
-        inv_amp2 = 1.0 + 1j * c2
-        mod = np.abs(inv_amp2) ** (-0.5)
-        phase = -0.5 * np.arctan(c2)
-        out[m_eq] = mod * np.exp(1j * phase)
-    # Case 3: a^2 > c^2 (spacelike, exponentially decaying)
-    m_gt = diff > 1e-12
-    if np.any(m_gt):
-        R3 = R[m_gt]
-        c3 = c[m_gt]
-        inv_amp2 = np.cosh(R3) + 1j * (c3 / R3) * np.sinh(R3)
-        mod = np.abs(inv_amp2) ** (-0.5)
-        phase = -0.5 * np.arctan(c3 * np.tanh(R3) / R3)
-        out[m_gt] = mod * np.exp(1j * phase)
-    return out
+def amplitude(statistics: str, H: Array, t: Array | float = 1.0) -> Array:
+    r"""Amplitude $\langle 0|e^{-iHt}|0\rangle$ of a quadratic Hamiltonian with the matrix `H`.
+
+    The Hamiltonian is $\frac{1}{4} R^T H R$ with $R = (x, p)$ for bosons, and $\frac{1}{2} C^\dagger H C$ with
+    $C = (c, c^\dagger)$ for fermions.
+    """
+    if statistics == "bosons":
+        return metaplectic.metaplectic_vacuum_amplitude(metaplectic.metaplectic_from_generator(H, t=t))
+    return metaplectic.spin_vacuum_amplitude(metaplectic.spin_from_generator(H, t=t))
 
 
-def compute_fig6(grid_n: int = 181) -> dict[str, np.ndarray | float]:
-    """Compute bosonic 1-mode <J|exp(a X + c Z)|J> on [0, 5*pi]^2 via Mp(2)."""
-    xs = np.linspace(0.0, 5.0 * np.pi, grid_n)
-    A, C = np.meshgrid(xs, xs)
-    pts = jnp.asarray(np.stack([A.ravel(), C.ravel()], axis=-1), dtype=jnp.float64)
-
-    @jax.jit
-    @jax.vmap
-    def boson_amp(ac):
-        a, c = ac[0], ac[1]
-        h_quad = jnp.array([[c - a, 0.0], [0.0, c + a]], dtype=jnp.float64)
-        g = metaplectic.metaplectic_from_generator(h_quad, t=1.0, n_steps=256)
-        return metaplectic.metaplectic_vacuum_amplitude(g)
-
-    amp_mp = np.asarray(boson_amp(pts)).reshape(grid_n, grid_n)
-    amp_exact = _exact_boson_fig6_corrected(A, C)
-    max_err = float(np.max(np.abs(amp_mp - amp_exact)))
-
-    # Save diagnostic summary CSV (key slices: c=0, a=0, lightcone a=c, and grid max error)
-    slices = [
-        ("c=0", [(0, j) for j in range(0, grid_n, 10)]),
-        ("a=0", [(i, 0) for i in range(0, grid_n, 10)]),
-        ("a=c", [(i, i) for i in range(0, grid_n, 10)]),
-    ]
-    write_rows(
-        OUT_DIR / "fig6_2409_boson_summary.csv",
-        (
-            [
-                label,
-                f"{A[i, j]:.6f}",
-                f"{C[i, j]:.6f}",
-                f"{abs(amp_mp[i, j]):.10f}",
-                f"{np.angle(amp_mp[i, j]):.10f}",
-                f"{abs(amp_exact[i, j]):.10f}",
-                f"{np.angle(amp_exact[i, j]):.10f}",
-                f"{abs(amp_mp[i, j] - amp_exact[i, j]):.3e}",
-            ]
-            for label, idxs in slices
-            for i, j in idxs
-        ),
-        ["slice", "a", "c", "abs_mp", "arg_mp", "abs_exact", "arg_exact", "abs_err"],
-    )
-
-    print(f"Fig. 6 ({grid_n}x{grid_n}) Mp(2) vs exact max err = {max_err:.3e}")
-    return {"xs": xs, "A": A, "C": C, "amp": amp_mp, "max_err": max_err}
+# ---------------------------------------------------------------------------
+# Fig. 4: Hamiltonians with the published phases
+# ---------------------------------------------------------------------------
 
 
-def compute_fig8(grid_n: int = 91) -> dict[str, np.ndarray | float]:
-    """Compute fermionic 2-mode <J|exp(-i H)|J> on (n1, n3) in [0, 5*pi]^2 via Spin(4)."""
-    xs = np.linspace(0.0, 5.0 * np.pi, grid_n)
-    N1, N3 = np.meshgrid(xs, xs)
-    pts = jnp.asarray(np.stack([N1.ravel(), N3.ravel()], axis=-1), dtype=jnp.float64)
-
-    @jax.jit
-    @jax.vmap
-    def fermion_amp(n13):
-        n1, n3 = n13[0], n13[1]
-        H_bdg = jnp.array(
-            [
-                [-0.5 * n3, 0.0, 0.0, 0.5 * n1],
-                [0.0, -0.5 * n3, -0.5 * n1, 0.0],
-                [0.0, -0.5 * n1, 0.5 * n3, 0.0],
-                [0.5 * n1, 0.0, 0.0, 0.5 * n3],
-            ],
-            dtype=jnp.float64,
-        )
-        g = metaplectic.spin_from_generator(H_bdg, t=1.0)
-        return metaplectic.spin_vacuum_amplitude(g)
-
-    amp_spin = np.asarray(fermion_amp(pts)).reshape(grid_n, grid_n)
-
-    theta = np.hypot(N1, N3)
-    ratio = np.where(theta > 0.0, N3 / np.where(theta > 0.0, theta, 1.0), 0.0)
-    amp_exact = np.cos(0.5 * theta) - 1j * np.sin(0.5 * theta) * ratio
-    max_err = float(np.max(np.abs(amp_spin - amp_exact)))
-
-    # Also cross-check 10 points against 4x4 Fock ED
-    max_ed_err = 0.0
-    for i, j in [(0, 18), (18, 0), (18, 18), (36, 18), (54, 36), (72, 54), (90, 90)]:
-        if i < grid_n and j < grid_n:
-            n1, n3 = float(N1[i, j]), float(N3[i, j])
-            H_bdg = np.array(
-                [
-                    [-0.5 * n3, 0.0, 0.0, 0.5 * n1],
-                    [0.0, -0.5 * n3, -0.5 * n1, 0.0],
-                    [0.0, -0.5 * n1, 0.5 * n3, 0.0],
-                    [0.5 * n1, 0.0, 0.0, 0.5 * n3],
-                ]
-            )
-            ed_val = _vacuum_amplitude_ed(H_bdg, [1.0])[0]
-            max_ed_err = max(max_ed_err, abs(amp_spin[i, j] - ed_val))
-
-    slices = [
-        ("n3=0", [(0, j) for j in range(0, grid_n, 5)]),
-        ("n1=0", [(i, 0) for i in range(0, grid_n, 5)]),
-        ("n1=n3", [(i, i) for i in range(0, grid_n, 5)]),
-    ]
-    write_rows(
-        OUT_DIR / "fig8_2409_fermion_summary.csv",
-        (
-            [
-                label,
-                f"{N1[i, j]:.6f}",
-                f"{N3[i, j]:.6f}",
-                f"{abs(amp_spin[i, j]):.10f}",
-                f"{np.angle(amp_spin[i, j]):.10f}",
-                f"{abs(amp_exact[i, j]):.10f}",
-                f"{np.angle(amp_exact[i, j]):.10f}",
-                f"{abs(amp_spin[i, j] - amp_exact[i, j]):.3e}",
-            ]
-            for label, idxs in slices
-            for i, j in idxs
-        ),
-        ["slice", "n1", "n3", "abs_spin", "arg_spin", "abs_exact", "arg_exact", "abs_err"],
-    )
-
-    print(
-        f"Fig. 8 ({grid_n}x{grid_n}) Spin(4) vs Eq. 222 max err = {max_err:.3e}, "
-        f"vs Fock ED max err = {max_ed_err:.3e}"
-    )
-    return {"xs": xs, "N1": N1, "N3": N3, "amp": amp_spin, "max_err": max_err, "max_ed_err": max_ed_err}
+def normal_modes(x: Array, sign: int) -> tuple[Array, Array]:
+    r"""Frequencies $\omega$ and pair amplitudes $Z$ from free parameters, with `sign` 1 for bosons, -1 for fermions."""
+    entries = jnp.triu_indices(N, 0 if sign > 0 else 1)
+    re, im = jnp.split(x[N:], 2)
+    Z = jnp.zeros((N, N), complex).at[entries].set(re + 1j * im)
+    Z = Z + sign * Z.T
+    if sign > 0:  # a normalizable state has singular values below one
+        Z = Z @ symmetric_function(jax.lax.rsqrt, jnp.eye(N) + Z.conj().T @ Z)[1]
+    return x[:N], Z
 
 
-def plot_fig4(data: dict[str, np.ndarray | float]) -> None:
-    ts = np.asarray(data["t"])
-    with plotting.style():
-        fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.65), sharey=True)
-        panels = [
-            (
-                axes[0],
-                np.asarray(data["phase_b_exact"]),
-                np.asarray(data["phase_b_naive"]),
-                "(a) bosons, 4 degrees of freedom",
-            ),
-            (
-                axes[1],
-                np.asarray(data["phase_f_exact"]),
-                np.asarray(data["phase_f_naive"]),
-                "(b) fermions, 4 degrees of freedom",
-            ),
+def mismatch(x: Array, t: Array, phase: Array, sign: int) -> Array:
+    r"""Phase of $\langle J|e^{-iHt}|J\rangle$ minus `phase`, up to a common sign and modulo $\pi$.
+
+    In the normal modes $H = \sum_k \omega_k (b_k^\dagger b_k \pm \frac{1}{2})$, and $|J\rangle$ is proportional to
+    $\exp(\frac{1}{2} \sum_{ij} Z_{ij} b_i^\dagger b_j^\dagger)|0\rangle$. The evolution multiplies $Z_{ij}$ by
+    $e^{-i(\omega_i + \omega_j)t}$, and the square of the amplitude is
+    $e^{\mp i\sum_k \omega_k t}\, [\det(1 \mp Z(t) Z^\dagger) / \det(1 \mp Z Z^\dagger)]^{\mp 1}$.
+    """
+    omega, Z = normal_modes(x, sign)
+    turn = jnp.exp(-1j * jnp.outer(t, omega))
+    overlap = jnp.linalg.det(jnp.eye(N) - sign * (turn[:, :, None] * Z * turn[:, None, :]) @ Z.conj().T)
+    return 0.5 * jnp.angle(jnp.exp(-1j * (jnp.sum(omega) * t + 2 * sign * phase)) / overlap)
+
+
+def fit(x: Array, t: Array, phase: Array, sign: int) -> tuple[Array, Array]:
+    """Least-squares fit in growing windows of time, from the start `x`, and its root mean square deviation."""
+
+    def step(x, end):
+        inside = jnp.where(t <= end, 1.0, 0.0)
+        return solvers.least_squares(lambda x: inside * mismatch(x, t, phase, sign), x, max_steps=100)[0], None
+
+    x, _ = jax.lax.scan(step, x, jnp.array([0.05, 0.3, 1.0, 2.0, 3.5, 6.0, 10.0, 15.0, 21.0]))
+    return x, jnp.sqrt(jnp.mean(mismatch(x, t, phase, sign) ** 2))
+
+
+def hamiltonian(omega: Array, Z: Array, sign: int) -> Array:
+    r"""Matrix of the same Hamiltonian in modes whose vacuum is $|J\rangle$, in the basis of `amplitude`."""
+    u = symmetric_function(jax.lax.rsqrt, jnp.eye(N) - sign * Z @ Z.conj().T)[1]  # the new modes are u (b - Z b^+)
+    B = jnp.linalg.inv(jnp.block([[u, -u @ Z], [-(u @ Z).conj(), u.conj()]]))
+    H = B.conj().T @ jnp.diag(jnp.concatenate([omega, sign * omega])) @ B
+    if sign < 0:
+        return H
+    T = jnp.kron(jnp.array([[1, 1j], [1, -1j]]), jnp.eye(N))  # (a, a^+) = T (x, p) / 2
+    return 0.5 * (T.conj().T @ H @ T).real
+
+
+class Generator(Config):
+    """Hamiltonian of four modes whose amplitude has the published phase of one panel of Fig. 4."""
+
+    statistics: Literal["bosons", "fermions"]
+    starts: int = 8
+    seed: int = 0
+
+    def compute(self, run):
+        curve = published(FIGURES[self.statistics], "exact").iloc[::6]
+        sign = 1 if self.statistics == "bosons" else -1
+        starts = np.random.default_rng(self.seed).normal(size=(self.starts, N + N * (N + sign)))
+        t, phase = jnp.asarray(curve["x"]), jnp.asarray(curve["value"])
+        x, deviation = minimizers.over_starts(lambda x: fit(x, t, phase, sign), jnp.asarray(starts))
+        # Two Hamiltonians fit the fermions equally well. Rounding must not decide which one is taken.
+        best = jnp.argmax(deviation < (1 + 1e-6) * jnp.nanmin(deviation))
+        omega, Z = normal_modes(x[best], sign)
+        metrics = {"deviation": float(deviation[best]), "found": int((deviation < 1.1 * deviation[best]).sum())}
+        return metrics, {"omega": omega, "Z": Z, "H": hamiltonian(omega, Z, sign)}
+
+
+GENERATORS = [Generator(statistics) for statistics in FIGURES]
+
+
+def modes(runs) -> pd.DataFrame:
+    """Frequencies of the normal modes, and pair amplitudes of the state in these modes."""
+    tables = []
+    for run in runs:
+        found = run.load_arrays()
+        order = np.argsort(-found["omega"])
+        table = {"statistics": run.config.statistics, "frequency": found["omega"][order]}
+        for j, z in enumerate(found["Z"][order][:, order].T, start=1):
+            table |= {f"Z{j}_re": z.real, f"Z{j}_im": z.imag}
+        tables.append(pd.DataFrame(table))
+    return pd.concat(tables).round(6)
+
+
+def phases(runs) -> pd.DataFrame:
+    """Phases of Fig. 4 from the lifts, and from the principal square root of the squared amplitude."""
+    t = np.linspace(0, 10, 1001)
+    table = {"t": t}
+    for run in runs:
+        kind = run.config.statistics
+        A = np.asarray(jax.jit(jax.vmap(lambda t, H: amplitude(kind, H, t), (0, None)))(t, run.load_arrays()["H"]))
+        table |= {f"{kind}_modulus": np.abs(A), f"{kind}_exact": np.angle(A), f"{kind}_naive": np.angle(np.sqrt(A**2))}
+    return pd.DataFrame(table).round(6)
+
+
+# ---------------------------------------------------------------------------
+# Figs. 6 and 8: maps for one bosonic and two fermionic modes
+# ---------------------------------------------------------------------------
+
+
+@jax.jit
+@jax.vmap
+def squeezed_oscillator(a: Array, c: Array) -> Array:
+    r"""Amplitude of $e^{aX + cZ}$ with $X$ and $Z$ of Eq. (189), so $H = (c - a) x^2/4 + (c + a) p^2/4$."""
+    return amplitude("bosons", jnp.diag(jnp.stack([c - a, c + a])))
+
+
+def pair_creation(n1: Array, n3: Array) -> Array:
+    r"""Two fermionic modes with $H = (n_1 \sigma_x + n_3 \sigma_z)/2$ in the states $|00\rangle, |11\rangle$."""
+    pair = jnp.array([[0.0, 1.0], [-1.0, 0.0]])
+    return 0.5 * fermions.nambu_hamiltonian(-n3 * jnp.eye(2), n1 * pair)
+
+
+@jax.jit
+@jax.vmap
+def two_fermions(n1: Array, n3: Array) -> Array:
+    return amplitude("fermions", pair_creation(n1, n3))
+
+
+AMPLITUDES = {"bosons": squeezed_oscillator, "fermions": two_fermions}
+
+
+def amplitude_map(kind: str) -> tuple[np.ndarray, np.ndarray]:
+    """Points of either axis of Fig. 6 or 8, and the amplitudes on the grid."""
+    axis = np.linspace(0, 5 * np.pi, 361)
+    x, y = np.meshgrid(axis, axis)
+    return axis, np.asarray(AMPLITUDES[kind](x.ravel(), y.ravel())).reshape(x.shape)
+
+
+def rotation() -> pd.DataFrame:
+    """Overlap of a paired state with itself after its first mode has rotated by up to two turns."""
+    state = metaplectic.spin_from_generator(pair_creation(1.0, 0.5))
+    number = jnp.diag(jnp.array([1.0, 0.0, -1.0, 0.0]))  # of particles in the first mode, minus one half
+    turns = np.linspace(0, 2, 81)
+
+    def overlap(angle):
+        rotated = metaplectic.spin_compose(metaplectic.spin_from_generator(number, t=angle), state)
+        return metaplectic.spin_overlap(state, rotated)
+
+    values = np.asarray(jax.vmap(overlap)(2 * np.pi * turns))
+    return pd.DataFrame({"turns": turns, "overlap_re": values.real, "overlap_im": values.imag}).round(10)
+
+
+# ---------------------------------------------------------------------------
+# Comparison with the published figures
+# ---------------------------------------------------------------------------
+
+
+def agreement(runs) -> pd.DataFrame:
+    """Largest and root mean square differences from the published curves and maps."""
+    rows = []
+
+    def compare(figure, quantity, unit, difference):
+        rms = np.sqrt(np.mean(difference**2))
+        rows.append((figure, quantity, len(difference), unit, rms, np.abs(difference).max()))
+
+    for run in runs:
+        kind, H = run.config.statistics, run.load_arrays()["H"]
+        figure = FIGURES[kind]
+        exact, naive = published(figure, "exact"), published(figure, "naive")
+        end = exact["x"].max()
+        # The square root of the square has a free sign, so its phase is compared modulo pi.
+        for quantity, line, turns in (
+            ("exact phase, fitted modulo pi", exact, 1),
+            ("naive phase", naive[naive["x"] <= end], 2),
+            ("naive phase after the fitted times", naive[naive["x"] > end], 2),
+        ):
+            if len(line):
+                A = np.asarray(jax.vmap(lambda t: amplitude(kind, jnp.asarray(H), t))(jnp.asarray(line["x"])))
+                compare(figure, quantity, "rad", np.angle((A * np.exp(-1j * line["value"])) ** turns) / turns)
+
+    for kind, (figure, *_) in MAPS.items():
+        points, colors = published(figure, "line")[["x", "y"]].to_numpy(), published(figure, "phase")
+        axis, A = amplitude_map(kind)
+        contours = contour_generator(axis, axis, np.abs(A))
+        distances = [
+            polyline_distance(points, line, (PIXEL, PIXEL)) for level in LEVELS for line in contours.lines(level)
         ]
-        for ax, ph_exact, ph_naive, title in panels:
-            for sp in ("top", "right"):
-                ax.spines[sp].set_visible(True)
-            ax.axhline(0.0, color=plotting.INK, lw=0.65)
-            ax.axhline(0.5 * np.pi, color=plotting.GRAY, lw=1.2)
-            ax.axhline(-0.5 * np.pi, color=plotting.GRAY, lw=1.2)
-            ax.plot(ts, ph_naive, "-", color="#E67E22", lw=1.45, label=r"Naive $\sqrt{\langle J|e^{\widehat{K}}|J\rangle^2}$")
-            ax.plot(ts, ph_exact, "--", color="#1D4ED8", lw=1.55, label=r"Exact lift ($\mathrm{Mp}(2N)$ / $\mathrm{Spin}(2N)$)")
-            ax.set_xlim(0.0, 10.0)
-            ax.set_ylim(-np.pi - 0.1, np.pi + 0.1)
-            ax.set_xticks([0, 2, 4, 6, 8, 10])
-            ax.set_yticks([-3, -2, -1, 0, 1, 2, 3])
-            ax.set_xlabel(r"$t$")
-            ax.set_title(title, loc="center", fontsize=10)
-        axes[0].set_ylabel(r"$\arg\,\langle J | e^{\widehat{K}} | J \rangle$")
-        axes[1].legend(loc="lower left", fontsize=7.8, frameon=True, facecolor="white", framealpha=0.92)
-        plotting.savefig(fig, OUT_DIR / "fig4_2409_phase_evolution.pdf")
-        plt.close(fig)
+        compare(figure, "lines of constant modulus", "pixel", np.min(distances, axis=0))
+        A = np.asarray(AMPLITUDES[kind](colors["x"].to_numpy(), colors["y"].to_numpy()))
+        compare(figure, "phase", "rad", np.angle(A * np.exp(-1j * colors["value"].to_numpy())))
+    table = pd.DataFrame(rows, columns=["figure", "quantity", "points", "unit", "rms", "largest"])
+    return table.round({"rms": 5, "largest": 5})
 
 
-def _plot_domain_figure(
-    xs: np.ndarray,
-    amp: np.ndarray,
-    xlabel: str,
-    ylabel: str,
-    out_pdf: Path,
-    *,
-    floor_v: float = 0.0,
-) -> None:
-    rgb = _domain_color_rgb(amp, floor_v=floor_v)
-    mod = np.abs(amp)
-    X, Y = np.meshgrid(xs, xs)
+# ---------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------
 
+# Colors of the published scale from -pi to pi in steps of pi/5.
+COLORS = "#36b9cb #577cf0 #8348ef #c01dcb #dd1e7d #e9463e #f9a321 #d3d506 #5dd012 #2dcc73 #32bcc9"
+PHASES = LinearSegmentedColormap.from_list("phases", COLORS.split())
+
+
+def plot_phases() -> None:
+    data = read_data(HERE / "fig4_2409_phase_evolution.csv")
     with plotting.style():
-        fig = plt.figure(figsize=(6.4, 4.95))
-        gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 0.055, 0.055], wspace=0.22)
-        ax = fig.add_subplot(gs[0, 0])
-        cax_ph = fig.add_subplot(gs[0, 1])
-        cax_mod = fig.add_subplot(gs[0, 2])
-
-        for sp in ("top", "right"):
-            ax.spines[sp].set_visible(True)
-        ax.imshow(
-            rgb,
-            origin="lower",
-            extent=[xs[0], xs[-1], xs[0], xs[-1]],
-            aspect="equal",
-            interpolation="bilinear",
-        )
-        levels = [0.2, 0.4, 0.6, 0.8]
-        ax.contour(X, Y, mod, levels=levels, colors="white", linewidths=1.05)
-
-        ticks = [0.0, 2.0 * np.pi, 4.0 * np.pi]
-        tick_lbls = [r"$0$", r"$2\pi$", r"$4\pi$"]
-        ax.set_xticks(ticks)
-        ax.set_xticklabels(tick_lbls)
-        ax.set_yticks(ticks)
-        ax.set_yticklabels(tick_lbls)
-        ax.set_xlabel(xlabel, fontsize=10.5)
-        ax.set_ylabel(ylabel, fontsize=10.5)
-
-        # Phase colorbar matching HSV mapping (0=red, +pi/2=yellow-green, +-pi=cyan, -pi/2=purple)
-        ph_vals = np.linspace(-np.pi, np.pi, 256)
-        ph_hues = (ph_vals / (2.0 * np.pi)) % 1.0
-        ph_rgb = mcolors.hsv_to_rgb(np.stack([ph_hues, np.full_like(ph_hues, 0.85), np.ones_like(ph_hues)], axis=-1))
-        ph_cmap = mcolors.ListedColormap(ph_rgb)
-        sm_ph = ScalarMappable(norm=mcolors.Normalize(-np.pi, np.pi), cmap=ph_cmap)
-        cb_ph = fig.colorbar(sm_ph, cax=cax_ph)
-        cb_ph.set_ticks([-np.pi, -0.5 * np.pi, 0.0, 0.5 * np.pi, np.pi])
-        cb_ph.set_ticklabels([r"$-\pi$", r"$-\pi/2$", r"$0$", r"$\pi/2$", r"$\pi$"])
-        cb_ph.ax.set_title(r"$\arg\langle J|e^{\widehat{K}}|J\rangle$", fontsize=8.5, pad=8)
-
-        # Modulus brightness colorbar with white contour ticks
-        v_vals = np.linspace(floor_v, 1.0, 256)
-        gray_cmap = mcolors.ListedColormap(np.stack([v_vals, v_vals, v_vals], axis=-1))
-        sm_mod = ScalarMappable(norm=mcolors.Normalize(0.0, 1.0), cmap=gray_cmap)
-        cb_mod = fig.colorbar(sm_mod, cax=cax_mod)
-        cb_mod.set_ticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-        for lv in levels:
-            cb_mod.ax.axhline(lv, color="white", lw=1.1)
-        cb_mod.ax.set_xlabel(r"$|\langle J|e^{\widehat{K}}|J\rangle|$", fontsize=8.5, labelpad=8)
-
-        plotting.savefig(fig, out_pdf)
-        plt.close(fig)
+        fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.5), sharey=True)
+        for ax, kind, panel in zip(axes, FIGURES, "ab", strict=True):
+            for level in (-np.pi, -np.pi / 2, np.pi / 2, np.pi):
+                ax.axhline(level, color="0.5", lw=0.8)
+            ax.axhline(0, color="black", lw=0.6)
+            ax.plot(data["t"], data[f"{kind}_naive"], color="#ff8000", lw=1.2, label="naive")
+            ax.plot(data["t"], data[f"{kind}_exact"], "--", color="blue", lw=1.2, label="exact")
+            ax.set(xlim=(0, 10), ylim=(-3.15, 3.15), xlabel="$t$", title=f"({panel}) {kind}, 4 degrees of freedom")
+        axes[0].set_ylabel(r"$\arg \langle J|e^{\widehat{K}}|J\rangle$")
+        plotting.box_axes(axes)
+        fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncols=2)
+        plotting.savefig(fig, HERE / "fig4_2409_phase_evolution.pdf", webp=ASSETS / "repro_2409_fig4.webp", close=True)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--fig6-grid", type=int, default=181)
-    parser.add_argument("--fig8-grid", type=int, default=91)
-    args = parser.parse_args()
+def plot_map(kind: str, name: str) -> None:
+    figure, xlabel, ylabel = MAPS[kind]
+    darkest = 0.25 if kind == "bosons" else 0.0  # brightness of the published colors where the modulus is zero
     with jax.enable_x64():
-        t0 = time.perf_counter()
-        d4 = compute_fig4()
-        plot_fig4(d4)
-        d6 = compute_fig6(grid_n=args.fig6_grid)
-        _plot_domain_figure(
-            np.asarray(d6["xs"]),
-            np.asarray(d6["amp"]),
-            r"$a$",
-            r"$c$",
-            OUT_DIR / "fig6_2409_boson_overlap.pdf",
-            floor_v=0.14,
-        )
-        d8 = compute_fig8(grid_n=args.fig8_grid)
-        _plot_domain_figure(
-            np.asarray(d8["xs"]),
-            np.asarray(d8["amp"]),
-            r"$n_1$",
-            r"$n_3$",
-            OUT_DIR / "fig8_2409_fermion_overlap.pdf",
-            floor_v=0.0,
-        )
-        print(f"All 2409.11628 Figs. 4, 6, 8 complete in {time.perf_counter() - t0:.1f}s.")
+        axis, A = amplitude_map(kind)
+    with plotting.style():
+        fig, ax = plt.subplots(figsize=(3.6, 2.7))
+        colors = PHASES(np.angle(A) / (2 * np.pi) + 0.5)[..., :3] * (darkest + (1 - darkest) * np.abs(A))[..., None]
+        ax.imshow(colors, origin="lower", extent=(0, axis[-1], 0, axis[-1]), interpolation="bilinear")
+        ax.contour(axis, axis, np.abs(A), LEVELS, colors="white", linewidths=0.8)
+        ticks = {"ticks": (0, 2 * np.pi, 4 * np.pi), "labels": ("0", r"$2\pi$", r"$4\pi$")}
+        ax.set_xticks(**ticks), ax.set_yticks(**ticks)
+        ax.set(xlabel=f"${xlabel}$", ylabel=f"${ylabel}$")
+        ax.spines[:].set_visible(False)
+        gray = LinearSegmentedColormap.from_list("modulus", [str(darkest), "1"])
+        modulus = fig.colorbar(ScalarMappable(Normalize(0, 1), gray), ax=ax, shrink=0.6, aspect=14)
+        modulus.ax.hlines(LEVELS, 0, 1, color="white", lw=0.8)
+        modulus.ax.set_title(r"$|\langle J|e^{\widehat{K}}|J\rangle|$", fontsize=7)
+        phase = fig.colorbar(ScalarMappable(Normalize(-np.pi, np.pi), PHASES), ax=ax, shrink=0.6, aspect=14)
+        phase.set_ticks(np.pi * np.arange(-2, 3) / 2, labels=[r"$-\pi$", r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$"])
+        phase.ax.set_title(r"$\arg \langle J|e^{\widehat{K}}|J\rangle$", fontsize=7)
+        plotting.savefig(fig, HERE / f"{name}.pdf", webp=ASSETS / f"repro_2409_fig{figure}.webp", close=True)
+
+
+def plot() -> None:
+    plot_phases()
+    plot_map("bosons", "fig6_2409_boson_overlap")
+    plot_map("fermions", "fig8_2409_fermion_overlap")
+
+
+FILES = {
+    "fig4_modes.csv": (GENERATORS, modes),
+    "fig4_2409_phase_evolution.csv": (GENERATORS, phases),
+    "rotation.csv": (None, rotation),  # for the gallery of the website
+    "agreement.csv": (GENERATORS, agreement),
+}
+
+
+def main(options: SweepOptions) -> None:
+    make_files(FILES, HERE, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(SweepOptions, main)
