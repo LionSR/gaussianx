@@ -1,29 +1,21 @@
-r"""Unified stationary branch response and dynamical linear response $\chi_{AB}(z)$.
+r"""Response of a stationary state to a static parameter and to a weak field of frequency $z$.
 
-Implements the two strictly distinct response constructions of gaussianx in one canonical module.
+**Static response.** The state $x(p)$ solves $F(x, p) = 0$. `implicit_jvp` returns its derivative along a change
+$\mathrm{d}p$ of the parameters, from $F_x\,\mathrm{d}x = -F_p\,\mathrm{d}p$.
 
-**1. Equilibrium branch response** along a regular stationary branch $R(u, p) = 0$:
-
-- `implicit_jvp`: matrix-free GMRES solve for $R_u\,\delta u = -R_p\,\delta p$.
-- `branch_derivative`: solves once for $\delta u$ (`"gmres"` or `"dense"`) and
-  differentiates any number of physical readouts $a(u, p)$ in the joint direction
-  $(\delta u, \delta p)$, retaining explicit control dependence $a_p\,\delta p$.
-
-**2. Dynamical linear response** around a stationary point $x_0$ of a resolved flow
-$\dot{x} = X(x, h)$ with readout $m(x, h)$,
+**Dynamical response.** The state $x_0$ is stationary under the flow $\dot{x} = X(x, h)$, and the field $h$ changes the
+expectation value $m(x, h)$ by
 
 $$
-\chi_{m, h}(z) = \partial_h m + D_x m\, (-i z I - D_x X)^{-1}\, \partial_h X,
+\chi_{m, h}(z) = \partial_h m + D_x m\, (-i z I - D_x X)^{-1}\, \partial_h X.
 $$
 
-exposed through:
-
-- `flow_susceptibility`: general dense AD linearization of any resolved flow
-  (Kähler, non-Kähler, constrained, or moving-frame).
-- `linearize(..., tangent=MomentumSector(k))`: dispatches `BlochBosonGaussian`
-  directly to the $\mathcal{O}(N)$ 3-moment pure and thermal Woodbury resolvent
-  (`MomentumLinearization`) in `observable.low_rank`, or falls back to
-  dense `observable.tangent.linearize`.
+- `flow_susceptibility` takes any flow $X$, differentiates it automatically and solves a dense linear system for every
+  frequency.
+- `linearize` takes a Hamiltonian and a state. The method `susceptibility` of its result gives the second term for an
+  observable $A$ and a field that couples to $B$. With `tangent=MomentumSector(k)`, which requires a
+  `BlochBosonGaussian`, it uses the $\mathcal{O}(N)$ formulas of `observable.low_rank` for one momentum, and without
+  `tangent` the dense ones of `observable.tangent`.
 """
 
 from __future__ import annotations
@@ -66,6 +58,9 @@ def implicit_jvp(
     $\|F_x\,\mathrm{d}x + F_p\,\mathrm{d}p\|_2 \le \text{tol}\,\|F_p\,\mathrm{d}p\|_2$
     (`tol`). The reported error is absolute for a zero RHS. This does not
     certify conditioning.
+
+    An observable $a(x, p)$ then changes by `jax.jvp(a, (x, p), (dx, dp))[1]`, which includes its
+    explicit dependence on $p$.
     """
     value, push = jax.linearize(residual, x, p)
     rhs = push(jax.tree.map(jnp.zeros_like, x), jax.tree.map(jnp.negative, dp))
@@ -228,65 +223,3 @@ def flow_susceptibility(
 
     out = jax.vmap(eval_one)(z_1d)
     return out[0] if scalar else out
-
-
-def branch_derivative(
-    residual: Callable,
-    u,
-    p,
-    dp,
-    readouts: Callable | dict[str, Callable] | None = None,
-    *,
-    method: str = "gmres",
-    tol: float = 1e-10,
-    restart: int = 24,
-    maxiter: int = 4,
-    root_tol: float = 1e-9,
-):
-    r"""Differentiate a stationary branch $R(u, p) = 0$ and any readouts $a(u, p)$ in direction `dp`.
-
-    Solves $R_u\,\delta u = -R_p\,\delta p$ once (via `implicit_jvp` when `method="gmres"`,
-    or exact dense linear solve when `method="dense"`), then applies `jax.jvp(a, (u, p), (du, dp))`
-    to each readout so explicit control dependence $a_p\,\delta p$ is always included alongside
-    $a_u\,\delta u$.
-
-    Returns `(du, da, relative_residual, converged)`.
-    """
-    if method == "gmres":
-        du, rel_res, converged = implicit_jvp(
-            residual, u, p, dp, tol=tol, restart=restart, maxiter=maxiter, root_tol=root_tol
-        )
-    elif method == "dense":
-        u_flat, restore_u = real_chart(u)
-        val0 = residual(u, p)
-        val0_flat, _ = real_chart(val0)
-        root_err = jnp.max(jnp.abs(val0_flat))
-
-        def res_u(uf: Array) -> Array:
-            return real_chart(residual(restore_u(uf), p))[0]
-
-        _, rp = jax.jvp(lambda p_: real_chart(residual(u, p_))[0], (p,), (dp,))
-        J_u = jax.jacfwd(res_u)(u_flat)
-        du_flat = jnp.linalg.solve(J_u, -rp)
-        du = restore_u(du_flat)
-        lin_err = jnp.linalg.norm(J_u @ du_flat + rp)
-        scale = jnp.linalg.norm(rp)
-        rel_res = lin_err / jnp.where(scale == 0.0, 1.0, scale)
-        converged = (
-            (root_err <= root_tol)
-            & jnp.isfinite(rel_res)
-            & jnp.all(jnp.isfinite(du_flat))
-            & (lin_err <= tol * jnp.where(scale == 0.0, 1.0, scale))
-        )
-    else:
-        raise ValueError(
-            f"Unknown branch_derivative method {method!r}; expected 'gmres' or 'dense'."
-        )
-
-    if readouts is None:
-        da = None
-    elif callable(readouts):
-        _, da = jax.jvp(readouts, (u, p), (du, dp))
-    else:
-        da = {name: jax.jvp(fn, (u, p), (du, dp))[1] for name, fn in readouts.items()}
-    return du, da, rel_res, converged

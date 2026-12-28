@@ -78,7 +78,6 @@ from .purification import (
 )
 from .response import (
     MomentumLinearization,
-    branch_derivative,
     flow_susceptibility,
     implicit_jvp,
     linearize,
@@ -108,7 +107,6 @@ __all__ = [
     "boson_gaussian_entanglement_trajectory",
     "boson_gaussian_entropy",
     "boson_mode_renyi_entropy_from_log_nu",
-    "branch_derivative",
     "coexistence",
     "entanglement",
     "enumerate_fock_support",
