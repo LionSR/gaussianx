@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.stats import unitary_group
 
 import gaussianx as ng
 from gaussianx import fock
@@ -47,13 +48,6 @@ from gaussianx.vqs import (
     project_symmetry,
     project_translation,
 )
-
-
-def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
-    A = rng.normal(size=(n, n)) + (1j * rng.normal(size=(n, n)) if complex_val else 0.0)
-    Q, R = np.linalg.qr(A)
-    d = np.diag(R)
-    return Q * (d / np.where(np.abs(d) > 0, np.abs(d), 1.0))
 
 
 def _sector_spin_ed(
@@ -137,17 +131,17 @@ def _random_spin_states():
     and one paired thermal state."""
     N, sp = _N_SPIN, _spin_space()[0]
     rng = np.random.default_rng(7701)
-    Qd, Qu, Q2 = (_random_unitary(rng, n) for n in (N, N, 2 * N))
+    Qd, Qu, Q2 = (unitary_group.rvs(n, random_state=rng) for n in (N, N, 2 * N))
     spin_branches = [
-        SpinSlater(*(jnp.asarray(Q[:, columns] @ _random_unitary(rng, 2)) for Q in (Qd, Qu)))
+        SpinSlater(*(jnp.asarray(Q[:, columns] @ unitary_group.rvs(2, random_state=rng)) for Q in (Qd, Qu)))
         for columns in ([0, 1], [0, 2], [2, 3])
     ]
-    spin_branches.append(SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :2]) for _ in range(2))))
+    spin_branches.append(SpinSlater(*(jnp.asarray(unitary_group.rvs(N, random_state=rng)[:, :2]) for _ in range(2))))
     slater_branches = [
-        SlaterKet(jnp.asarray(Q2[:, columns] @ _random_unitary(rng, 4)))
+        SlaterKet(jnp.asarray(Q2[:, columns] @ unitary_group.rvs(4, random_state=rng)))
         for columns in ([0, 1, 2, 3], [0, 1, 2, 4], [0, 1, 4, 5])
     ]
-    slater_branches.append(SlaterKet(jnp.asarray(_random_unitary(rng, 2 * N)[:, :4])))
+    slater_branches.append(SlaterKet(jnp.asarray(unitary_group.rvs(2 * N, random_state=rng)[:, :4])))
 
     M_h, M_d = (rng.normal(scale=0.4, size=(2, 2 * N, 2 * N)) for _ in range(2))
     M_h, M_d = M_h[0] + 1j * M_h[1], M_d[0] + 1j * M_d[1]
@@ -208,12 +202,12 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
 
         # --- A. Multi-branch SlaterKet (N=6, K=3), including exact orthogonal pair S_{01} = 0 ---
         N_sl, K_sl = 6, 3
-        Q6 = _random_unitary(rng, N_sl, complex_val=True)
+        Q6 = unitary_group.rvs(N_sl, random_state=rng)
         Us = [
             Q6[:, [0, 1, 2]],
-            Q6[:, [3, 4, 5]] @ _random_unitary(rng, K_sl),  # completely orthogonal to branch 0
-            Q6[:, [0, 1, 4]] @ _random_unitary(rng, K_sl),  # rank-1 orthogonal to branch 0
-            _random_unitary(rng, N_sl, complex_val=True)[:, :K_sl],
+            Q6[:, [3, 4, 5]] @ unitary_group.rvs(K_sl, random_state=rng),  # completely orthogonal to branch 0
+            Q6[:, [0, 1, 4]] @ unitary_group.rvs(K_sl, random_state=rng),  # rank-1 orthogonal to branch 0
+            unitary_group.rvs(N_sl, random_state=rng)[:, :K_sl],
         ]
         coeffs_np = np.array([0.55 + 0.1j, -0.4 + 0.35j, 0.3 - 0.2j, -0.5 + 0.15j], dtype=np.complex128)
         coeffs = jnp.asarray(coeffs_np)
@@ -234,13 +228,19 @@ def test_gaussian_sum_renyi2_entropy_vs_fock_partial_trace():
         # --- B. Multi-branch SpinSlater (N=4 sites = 8 spin-orbitals, K_dn=2, K_up=2) ---
         N_sp, K_sp = 4, 2
         sp_2n = fock.FermionFock(2 * N_sp, spinful=True)
-        Qd = _random_unitary(rng, N_sp, complex_val=True)
-        Qu = _random_unitary(rng, N_sp, complex_val=True)
+        Qd = unitary_group.rvs(N_sp, random_state=rng)
+        Qu = unitary_group.rvs(N_sp, random_state=rng)
         du_pairs = [
             (Qd[:, [0, 1]], Qu[:, [0, 1]]),
-            (Qd[:, [2, 3]] @ _random_unitary(rng, K_sp), Qu[:, [0, 2]] @ _random_unitary(rng, K_sp)),
-            (Qd[:, [0, 2]] @ _random_unitary(rng, K_sp), Qu[:, [2, 3]] @ _random_unitary(rng, K_sp)),
-            (_random_unitary(rng, N_sp, complex_val=True)[:, :K_sp], _random_unitary(rng, N_sp, complex_val=True)[:, :K_sp]),
+            (
+                Qd[:, [2, 3]] @ unitary_group.rvs(K_sp, random_state=rng),
+                Qu[:, [0, 2]] @ unitary_group.rvs(K_sp, random_state=rng),
+            ),
+            (
+                Qd[:, [0, 2]] @ unitary_group.rvs(K_sp, random_state=rng),
+                Qu[:, [2, 3]] @ unitary_group.rvs(K_sp, random_state=rng),
+            ),
+            (unitary_group.rvs(N_sp, random_state=rng)[:, :K_sp], unitary_group.rvs(N_sp, random_state=rng)[:, :K_sp]),
         ]
         gsum_sp = GaussianSum.from_branches(
             coeffs, [SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)) for Ud, Uu in du_pairs]
@@ -586,11 +586,11 @@ def test_sparse_spin_exchange_matches_dense_across_ansatze():
             return [contraction.matrix_element(word, bra, ket) for word in (sparse, dense)]
 
         # Well-conditioned, rank-1, and rank-2 zero overlaps
-        Q, Qd, Qu = (_random_unitary(rng, n) for n in (2 * N, N, N))
+        Q, Qd, Qu = (unitary_group.rvs(n, random_state=rng) for n in (2 * N, N, N))
         slater = [SlaterKet(jnp.asarray(Q[:, c])) for c in ([0, 1, 2, 3], [0, 1, 2, 4], [0, 1, 4, 5])]
-        slater.append(SlaterKet(jnp.asarray(_random_unitary(rng, 2 * N)[:, :4])))
+        slater.append(SlaterKet(jnp.asarray(unitary_group.rvs(2 * N, random_state=rng)[:, :4])))
         spin = [SpinSlater(jnp.asarray(Qd[:, c]), jnp.asarray(Qu[:, c])) for c in ([0, 1, 2], [0, 1, 4])]
-        spin.append(SpinSlater(*(jnp.asarray(_random_unitary(rng, N)[:, :3]) for _ in range(2))))
+        spin.append(SpinSlater(*(jnp.asarray(unitary_group.rvs(N, random_state=rng)[:, :3]) for _ in range(2))))
         paired = []
         for _ in range(2):
             Z = rng.normal(scale=0.15, size=(2 * N, 2 * N)) + 1j * rng.normal(scale=0.15, size=(2 * N, 2 * N))
@@ -615,13 +615,13 @@ def test_gaussian_sum_renyi2_profile_compiled_scan():
 
         # (a) SlaterKet with exact orthogonal pair S_{01} = 0:
         N_sl, K_sl = 6, 3
-        Q = _random_unitary(rng, N_sl, complex_val=True)
+        Q = unitary_group.rvs(N_sl, random_state=rng)
         gsum_sl = GaussianSum.from_branches(
             coeffs,
             [
                 SlaterKet(jnp.asarray(Q[:, :K_sl])),
-                SlaterKet(jnp.asarray(Q[:, K_sl:] @ _random_unitary(rng, K_sl))),
-                SlaterKet(jnp.asarray(_random_unitary(rng, N_sl, complex_val=True)[:, :K_sl])),
+                SlaterKet(jnp.asarray(Q[:, K_sl:] @ unitary_group.rvs(K_sl, random_state=rng))),
+                SlaterKet(jnp.asarray(unitary_group.rvs(N_sl, random_state=rng)[:, :K_sl])),
             ],
         )
         # Custom cut_sizes, site_order, units="bits", and return_purity=True:
@@ -638,19 +638,19 @@ def test_gaussian_sum_renyi2_profile_compiled_scan():
 
         # (b) SpinSlater all-cuts profile:
         N_sp, K_sp = 4, 2
-        Qd = _random_unitary(rng, N_sp, complex_val=True)
-        Qu = _random_unitary(rng, N_sp, complex_val=True)
+        Qd = unitary_group.rvs(N_sp, random_state=rng)
+        Qu = unitary_group.rvs(N_sp, random_state=rng)
         gsum_sp = GaussianSum.from_branches(
             coeffs,
             [
                 SpinSlater(down=jnp.asarray(Qd[:, :K_sp]), up=jnp.asarray(Qu[:, :K_sp])),
                 SpinSlater(
-                    down=jnp.asarray(Qd[:, K_sp:] @ _random_unitary(rng, K_sp)),
-                    up=jnp.asarray(Qu[:, [0, 2]] @ _random_unitary(rng, K_sp)),
+                    down=jnp.asarray(Qd[:, K_sp:] @ unitary_group.rvs(K_sp, random_state=rng)),
+                    up=jnp.asarray(Qu[:, [0, 2]] @ unitary_group.rvs(K_sp, random_state=rng)),
                 ),
                 SpinSlater(
-                    down=jnp.asarray(_random_unitary(rng, N_sp, complex_val=True)[:, :K_sp]),
-                    up=jnp.asarray(_random_unitary(rng, N_sp, complex_val=True)[:, :K_sp]),
+                    down=jnp.asarray(unitary_group.rvs(N_sp, random_state=rng)[:, :K_sp]),
+                    up=jnp.asarray(unitary_group.rvs(N_sp, random_state=rng)[:, :K_sp]),
                 ),
             ],
         )

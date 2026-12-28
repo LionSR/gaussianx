@@ -6,7 +6,6 @@ amplitudes as a matrix `(D_dn, D_up)` with one row for each configuration of the
 """
 
 from dataclasses import dataclass, field
-from itertools import combinations
 
 import jax
 import jax.numpy as jnp
@@ -14,24 +13,16 @@ import numpy as np
 from jax import Array
 
 from .._state import VariationalState
-from ..gaussian.fock_slater import relabel_fock_sign
+from ..gaussian.fock_slater import relabel_fock_sign, sector_indices
 
 
 def spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     """Return bitmask array `(D,)`, occupation matrix `(D, N)`, and bitmask-to-index map."""
-    masks = []
-    occs = []
-    for comb in combinations(range(n_sites), n_elec):
-        m = 0
-        row = np.zeros(n_sites, dtype=np.float64)
-        for site in comb:
-            m |= 1 << site
-            row[site] = 1.0
-        masks.append(m)
-        occs.append(row)
-    masks_arr = np.asarray(masks, dtype=np.int64)
-    occs_arr = np.asarray(occs, dtype=np.float64) if occs else np.zeros((0, n_sites), dtype=np.float64)
-    return masks_arr, occs_arr, {int(m): idx for idx, m in enumerate(masks_arr)}
+    occupied = sector_indices(n_sites, n_elec).astype(np.int64)
+    masks = np.sum(1 << occupied, axis=1)
+    occupations = np.zeros((len(occupied), n_sites))
+    np.put_along_axis(occupations, occupied, 1.0, axis=1)
+    return masks, occupations, {mask: index for index, mask in enumerate(masks.tolist())}
 
 
 def annihilation_tables(n_sites: int, n_elec: int) -> tuple[Array, Array]:

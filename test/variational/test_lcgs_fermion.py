@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.testing import assert_allclose
+from scipy.stats import ortho_group, unitary_group
 
 import gaussianx as ng
 from gaussianx import fock
@@ -28,13 +29,6 @@ from gaussianx.vqs import (
     SpinSlater,
     project_translation,
 )
-
-
-def _random_unitary(rng: np.random.Generator, n: int, *, complex_val: bool = True) -> np.ndarray:
-    A = rng.normal(size=(n, n)) + (1j * rng.normal(size=(n, n)) if complex_val else 0.0)
-    Q, R = np.linalg.qr(A)
-    d = np.diag(R)
-    return Q * (d / np.where(np.abs(d) > 0, np.abs(d), 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -119,11 +113,11 @@ def test_slater_tv_variance_n4_k2_vs_fock_ed():
         )
         H_ed = np.asarray(fock.to_dense(H_op, sp_f))
 
-        Q = _random_unitary(rng, N, complex_val=True)
+        Q = unitary_group.rvs(N, random_state=rng)
         U0 = Q[:, [0, 1]]
-        U1 = Q[:, [0, 2]] @ _random_unitary(rng, K)  # rank-1 S_{01} = 0
-        U2 = Q[:, [2, 3]] @ _random_unitary(rng, K)  # rank-2 S_{02} = 0
-        U3 = _random_unitary(rng, N)[:, :K]
+        U1 = Q[:, [0, 2]] @ unitary_group.rvs(K, random_state=rng)  # rank-1 S_{01} = 0
+        U2 = Q[:, [2, 3]] @ unitary_group.rvs(K, random_state=rng)  # rank-2 S_{02} = 0
+        U3 = unitary_group.rvs(N, random_state=rng)[:, :K]
         branches = [SlaterKet(jnp.asarray(U)) for U in (U0, U1, U2, U3)]
 
         # M = 1 single SlaterKet
@@ -183,13 +177,13 @@ def test_slater_squared_interaction_and_its_slope_at_every_nullity():
         )
         H_sec = np.asarray(fock.to_dense(H_op, sp_sec))
 
-        Q = _random_unitary(rng, N, complex_val=True)
+        Q = unitary_group.rvs(N, random_state=rng)
         U_base = Q[:, [0, 1, 2, 3]]
-        U_r1 = Q[:, [0, 1, 2, 4]] @ _random_unitary(rng, K)
-        U_r2 = Q[:, [0, 1, 4, 5]] @ _random_unitary(rng, K)
-        U_r3 = Q[:, [0, 4, 5, 6]] @ _random_unitary(rng, K)
-        U_r4 = Q[:, [4, 5, 6, 7]] @ _random_unitary(rng, K)
-        U_wc = _random_unitary(rng, N, complex_val=True)[:, :K]
+        U_r1 = Q[:, [0, 1, 2, 4]] @ unitary_group.rvs(K, random_state=rng)
+        U_r2 = Q[:, [0, 1, 4, 5]] @ unitary_group.rvs(K, random_state=rng)
+        U_r3 = Q[:, [0, 4, 5, 6]] @ unitary_group.rvs(K, random_state=rng)
+        U_r4 = Q[:, [4, 5, 6, 7]] @ unitary_group.rvs(K, random_state=rng)
+        U_wc = unitary_group.rvs(N, random_state=rng)[:, :K]
 
         Us = [U_base, U_r1, U_r2, U_r3, U_r4, U_wc]
         branches = [SlaterKet(jnp.asarray(U)) for U in Us]
@@ -221,7 +215,7 @@ def test_real_slater_squared_interaction_and_its_slope_near_a_singular_overlap()
         )
         H_real_sec = np.asarray(fock.to_dense(H_real_op, sp_sec))
 
-        Q_r = _random_unitary(rng, N, complex_val=False)
+        Q_r = ortho_group.rvs(N, random_state=rng)
         U_r_base = Q_r[:, [0, 1, 2, 3]]
         U_r_near = np.column_stack(
             [
@@ -231,7 +225,7 @@ def test_real_slater_squared_interaction_and_its_slope_near_a_singular_overlap()
                 0.05 * Q_r[:, 3] + np.sqrt(1.0 - 0.05**2) * Q_r[:, 4],
             ]
         )
-        Us_r = [U_r_base, U_r_near] + [_random_unitary(rng, N, complex_val=False)[:, :K] for _ in range(2)]
+        Us_r = [U_r_base, U_r_near] + [ortho_group.rvs(N, random_state=rng)[:, :K] for _ in range(2)]
         gsum_r = GaussianSum.from_branches(
             jnp.asarray([0.5, -0.4, 0.3, -0.25]), [SlaterKet(jnp.asarray(U)) for U in Us_r]
         )
@@ -269,13 +263,19 @@ def test_hubbard_spin_slater_variance_vs_fock_ed():
         )
         H_ed = np.asarray(fock.to_dense(H_hub, sp_hub))
 
-        Qd = _random_unitary(rng, N, complex_val=True)
-        Qu = _random_unitary(rng, N, complex_val=True)
+        Qd = unitary_group.rvs(N, random_state=rng)
+        Qu = unitary_group.rvs(N, random_state=rng)
         pairs_du = [
             (Qd[:, [0, 1]], Qu[:, [0, 1]]),
-            (Qd[:, [0, 2]] @ _random_unitary(rng, 2), Qu[:, [0, 2]] @ _random_unitary(rng, 2)),
-            (Qd[:, [2, 3]] @ _random_unitary(rng, 2), Qu[:, [2, 3]] @ _random_unitary(rng, 2)),
-            (_random_unitary(rng, N)[:, :K_dn], _random_unitary(rng, N)[:, :K_up]),
+            (
+                Qd[:, [0, 2]] @ unitary_group.rvs(2, random_state=rng),
+                Qu[:, [0, 2]] @ unitary_group.rvs(2, random_state=rng),
+            ),
+            (
+                Qd[:, [2, 3]] @ unitary_group.rvs(2, random_state=rng),
+                Qu[:, [2, 3]] @ unitary_group.rvs(2, random_state=rng),
+            ),
+            (unitary_group.rvs(N, random_state=rng)[:, :K_dn], unitary_group.rvs(N, random_state=rng)[:, :K_up]),
         ]
         branches = [SpinSlater(down=jnp.asarray(Ud), up=jnp.asarray(Uu)) for Ud, Uu in pairs_du]
 
@@ -384,9 +384,10 @@ def test_variance_of_terms_that_the_branches_do_not_conserve():
         V = rng.normal(size=(N, N))
         H_int = H_quad.to_operator_sum() + fermion_density_density_word(jnp.asarray(V + V.T))
 
-        Q = _random_unitary(rng, N)
-        slater = [SlaterKet(jnp.asarray(U)) for U in (Q[:, :2], Q[:, [0, 2]], Q[:, 2:], _random_unitary(rng, N)[:, :2])]
-        A, B = _random_unitary(rng, 2), _random_unitary(rng, 2)
+        Q = unitary_group.rvs(N, random_state=rng)
+        other = unitary_group.rvs(N, random_state=rng)
+        slater = [SlaterKet(jnp.asarray(U)) for U in (Q[:, :2], Q[:, [0, 2]], Q[:, 2:], other[:, :2])]
+        A, B = unitary_group.rvs(2, random_state=rng), unitary_group.rvs(2, random_state=rng)
         spinful = [SpinSlater(down=jnp.asarray(A[:, [i]]), up=jnp.asarray(B[:, [j]])) for i, j in ((0, 0), (1, 0), (1, 1))]
         Z = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         paired = HFBKet.from_thouless(jnp.asarray(0.5 * (Z - Z.T)))
@@ -415,7 +416,7 @@ def test_variance_derivative_between_orthogonal_branches():
         H_hub = Hubbard(jnp.asarray(nambu[:N, :N]), 3.0)
         X = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         X = jnp.asarray(X - X.conj().T)
-        a, b = (jnp.asarray(_random_unitary(rng, N)) for _ in range(2))
+        a, b = (jnp.asarray(unitary_group.rvs(N, random_state=rng)) for _ in range(2))
         Z = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))
         paired = HFBKet.from_thouless(jnp.asarray(0.5 * (Z - Z.T)))
         excited = _two_quasiparticles(paired)

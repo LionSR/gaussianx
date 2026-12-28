@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.stats import special_ortho_group, unitary_group
 
 import gaussianx as ng
 from gaussianx import fock
@@ -75,21 +76,6 @@ from gaussianx.vqs import (
     project_translation,
     project_u1_number,
 )
-
-
-def _random_unitary(rng: np.random.Generator, n: int) -> np.ndarray:
-    z = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
-    q, r = np.linalg.qr(z)
-    ph = np.diag(r) / np.abs(np.diag(r))
-    return q * ph[None, :]
-
-
-def _random_so(rng: np.random.Generator, n: int) -> np.ndarray:
-    a = rng.normal(size=(n, n))
-    q, _ = np.linalg.qr(a)
-    if np.linalg.det(q) < 0:
-        q[:, 0] *= -1.0
-    return q
 
 
 def _random_pure_boson_cov(rng: np.random.Generator, n: int, scale: float = 0.25) -> np.ndarray:
@@ -289,7 +275,7 @@ def test_spin_conserving_operators_agree_in_every_fermion_space():
                 peierls_omega=jnp.array([[0.0, 0.37], [-0.37, 0.0]]),
             ),
         ]
-        state = SpinSlater(*(jnp.asarray(_random_unitary(rng, N_s)[:, :1]) for _ in range(2)))
+        state = SpinSlater(*(jnp.asarray(unitary_group.rvs(N_s, random_state=rng)[:, :1]) for _ in range(2)))
         as_slater = SlaterKet(jax.scipy.linalg.block_diag(state.down, state.up))
         values = []
         spaces = [fock.FermionFock(N, particles, spinful=True) for particles in (None, 2)]
@@ -521,8 +507,8 @@ def test_lifted_slater_determinants_have_signed_overlaps():
     with jax.enable_x64():
         rng = np.random.default_rng(404)
         N, sp_f, sp_k2 = 4, fock.FermionFock(4), fock.FermionFock(4, 2)
-        U_a = jnp.asarray(_random_unitary(rng, N)[:, :2])
-        U_b = jnp.asarray(_random_unitary(rng, N)[:, :2])
+        U_a = jnp.asarray(unitary_group.rvs(N, random_state=rng)[:, :2])
+        U_b = jnp.asarray(unitary_group.rvs(N, random_state=rng)[:, :2])
         sl_a, sl_b = SlaterKet(U_a), SlaterKet(U_b)
         for sp_cur in (sp_f, sp_k2):
             va = fock.state_vector(sl_a, sp_cur)
@@ -530,8 +516,8 @@ def test_lifted_slater_determinants_have_signed_overlaps():
             np.testing.assert_allclose(jnp.vdot(va, vb), sl_a.overlap(sl_b), atol=1e-13)
 
         ss = SpinSectorSpace.create(2, 1, 1)
-        ss_a = SpinSlater(jnp.asarray(_random_unitary(rng, 2)[:, :1]), jnp.asarray(_random_unitary(rng, 2)[:, :1]))
-        ss_b = SpinSlater(jnp.asarray(_random_unitary(rng, 2)[:, :1]), jnp.asarray(_random_unitary(rng, 2)[:, :1]))
+        orbitals = [jnp.asarray(unitary_group.rvs(2, random_state=rng)[:, :1]) for _ in range(4)]
+        ss_a, ss_b = SpinSlater(*orbitals[:2]), SpinSlater(*orbitals[2:])
         for sp_cur in (ss, sp_f):
             va = fock.state_vector(ss_a, sp_cur)
             vb = fock.state_vector(ss_b, sp_cur)
@@ -584,8 +570,8 @@ def test_lifted_hfb_kets_near_and_at_zero_vacuum_overlap():
         v_near[1, 0] = -math.sqrt(1.0 - eps_s**2)
         v_near[2, 3] = 0.6
         v_near[3, 2] = -0.6
-        D_rot = _random_unitary(rng, N)
-        C_rot = _random_unitary(rng, N)
+        D_rot = unitary_group.rvs(N, random_state=rng)
+        C_rot = unitary_group.rvs(N, random_state=rng)
         hfb_near = HFBKet(
             U=jnp.asarray(D_rot @ u_near @ C_rot.conj().T),
             V=jnp.asarray(D_rot.conj() @ v_near @ C_rot.conj().T),
@@ -615,7 +601,7 @@ def test_lifted_superpositions_and_mixtures():
         rng = np.random.default_rng(404)
         sp_k2 = fock.FermionFock(4, 2)
         H1 = _random_bdg(rng, 4)[0]
-        sl_a, sl_b = (SlaterKet(jnp.asarray(_random_unitary(rng, 4)[:, :2])) for _ in range(2))
+        sl_a, sl_b = (SlaterKet(jnp.asarray(unitary_group.rvs(4, random_state=rng)[:, :2])) for _ in range(2))
         gsum = GaussianSum.from_branches(jnp.array([0.6 + 0.2j, -0.4 + 0.5j]), [sl_a, sl_b])
         psi_gs = fock.state_vector(gsum, sp_k2, normalize=False)
         np.testing.assert_allclose(jnp.vdot(psi_gs, psi_gs), gsum.norm_squared(), atol=1e-12)
@@ -642,7 +628,7 @@ def test_lifted_projected_states_have_the_exact_norm():
         sp_f, sp_k2 = fock.FermionFock(4), fock.FermionFock(4, 2)
         Z = rng.normal(size=(4, 4))
         hfb1 = HFBKet.from_thouless(jnp.asarray(0.5 * (Z - Z.T)))
-        sl_a = SlaterKet(jnp.asarray(_random_unitary(rng, 4)[:, :2]))
+        sl_a = SlaterKet(jnp.asarray(unitary_group.rvs(4, random_state=rng)[:, :2]))
         proj_u1 = project_u1_number(hfb1, n_target=2, n_quad=8)
         psi_u1 = fock.state_vector(proj_u1, sp_f, normalize=False)
         np.testing.assert_allclose(jnp.vdot(psi_u1, psi_u1), proj_u1.norm_squared(), atol=1e-12)
@@ -696,13 +682,13 @@ def test_lift_compact_group_and_composite_states():
 
         # SUnCoherent (SU(3), pure & thermal)
         sp_u3 = fock.SpinFock(2, local_dim=3, sector="sun")
-        u3 = jnp.stack([jnp.asarray(_random_unitary(rng, 3)) for _ in range(2)], axis=0)
+        u3 = jnp.stack([jnp.asarray(unitary_group.rvs(3, random_state=rng)) for _ in range(2)], axis=0)
         sun_p = SUnCoherent(u3)
         sun_t = SUnCoherent(u3, lam=jnp.array([[0.3, -0.5, 0.8], [-0.2, 0.6, 0.1]]))
         psi_sun = fock.to_fock(sun_p, sp_u3)
         rho_sun = fock.to_fock(sun_t, sp_u3)
         np.testing.assert_allclose(fock.vn_entropy(rho_sun), sun_t.entropy(), atol=1e-12)
-        obs_3 = jnp.asarray(_random_unitary(rng, 3))
+        obs_3 = jnp.asarray(unitary_group.rvs(3, random_state=rng))
         obs_3 = 0.5 * (obs_3 + obs_3.conj().T)
         w_sun = local_spin_word(
             jnp.array([[0, 1]]), jnp.stack([obs_3, obs_3], axis=0)[None, ...], jnp.array([1.2]), sector="sun"
@@ -774,7 +760,7 @@ def test_majorana_rotations_of_lifted_states():
     with jax.enable_x64():
         rng = np.random.default_rng(606)
         sp_f2 = fock.FermionFock(2)
-        O1 = jnp.asarray(_random_so(rng, 4))
+        O1 = jnp.asarray(special_ortho_group.rvs(4, random_state=rng))
         O_pi = jnp.diag(jnp.array([-1.0, -1.0, 1.0, 1.0]))
         fg2 = FermionGaussian.ground_state_bdg(
             jnp.array([[0.3, -0.5, 0.0, 0.4], [-0.5, -0.2, -0.4, 0.0], [0.0, -0.4, -0.3, 0.5], [0.4, 0.0, 0.5, 0.2]])

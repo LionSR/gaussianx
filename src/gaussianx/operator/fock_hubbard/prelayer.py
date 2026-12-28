@@ -264,7 +264,7 @@ def prelayer_one_body_density(
 def _pair_densities(t: _Tables, own: _Species) -> Array:
     r"""Unnormalized $\langle n_i n_j \rangle$ `(C, C, m, m)` of one spin species on the free sites after the layer."""
     n = jnp.diagonal(own.density, axis1=-2, axis2=-1).real
-    if own.reference.thermal:
+    if own.reference.x is not None:
         a, b = np.triu_indices(len(t.free), k=1)
         eye = jnp.eye(own.rotation.shape[-1], dtype=own.rotation.dtype)
         traces = []

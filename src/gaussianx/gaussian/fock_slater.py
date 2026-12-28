@@ -6,10 +6,13 @@ ordering, ascending occupied site indices $|I\rangle = c_{i_0}^\dagger \cdots
 c_{i_{n-1}}^\dagger |0\rangle$ with $i_0 < \dots < i_{n-1}$).
 """
 
+import math
+from itertools import combinations
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, lax
 
 from . import pfaffian
@@ -54,6 +57,12 @@ def to_index(val: int, name: str) -> int:
     if isinstance(val, bool) or not hasattr(val, "__index__"):
         raise TypeError(f"{name} must be an integer, got {type(val).__name__}.")
     return int(val.__index__())
+
+
+def sector_indices(n_sites: int, n_occ: int) -> np.ndarray:
+    r"""Occupied sites of all $\binom{L}{n}$ configurations in lexicographic order, shape `(D, n_occ)`."""
+    sites = np.array(list(combinations(range(n_sites), n_occ)), dtype=np.int32)
+    return sites.reshape(math.comb(n_sites, n_occ), n_occ)
 
 
 def indices_to_bits(indices: Array, n_sites: int) -> Array:
@@ -157,7 +166,8 @@ def slater_fock_log_amplitude(W: Array, indices: Array) -> tuple[Array, Array]:
     r"""Signed log-amplitude `(sign, logabs)` of $\det(W[I, :])$ via `fermix.slogdet`.
 
     Satisfies $\text{sign} \cdot \exp(\text{logabs}) = \det(W[I, :])$, with
-    `sign = 1` and `logabs = 0` when $n_{\mathrm{occ}} = 0$.
+    `sign = 1` and `logabs = 0` when $n_{\mathrm{occ}} = 0$. The derivatives diverge where the
+    determinant vanishes; those of `slater_fock_amplitude` do not.
     """
     M, batch = _gather_slater_submatrix(W, indices)
     if M.shape[-1] == 0:
@@ -165,6 +175,7 @@ def slater_fock_log_amplitude(W: Array, indices: Array) -> tuple[Array, Array]:
     return pfaffian._fermix_call("slogdet", M)
 
 
+@jax.jit(static_argnames="n_samples")
 def sample_slater_fock(
     key: Array,
     W: Array,

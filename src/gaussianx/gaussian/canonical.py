@@ -1,4 +1,4 @@
-r"""Exact canonical (fixed-count) fermionic spectrum, sampling, exterior traces, and atomic Hubbard oracle.
+r"""Exact canonical (fixed-count) fermionic spectrum, sampling, traces, matrix elements, and atomic Hubbard oracle.
 
 Given $M$ fermionic modes with real mode costs $x \in \mathbb{R}^M$ ($w_j = e^{-x_j}$)
 and fixed particle count $n \in \{0, 1, \dots, M\}$, the canonical distribution over
@@ -17,12 +17,14 @@ with finite sentinels prior to `jnp.logaddexp`, keeping every order of JAX
 automatic differentiation NaN-free.
 """
 
+from collections.abc import Callable
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array, lax
 from jax.scipy.special import gammaln, logsumexp
+import numpy as np
 
 from . import pfaffian
 from ._batch import run_batched
@@ -242,6 +244,7 @@ def canonical_covariance(x: Array, n_occ: int) -> Array:
     return run_batched(_one, x, ndims=(1,))
 
 
+@jax.jit(static_argnames=("n_occ", "n_samples"))
 def canonical_sample(
     key: Array,
     x: Array,
@@ -342,73 +345,89 @@ def canonical_sample(
     return jax.vmap(_draw_one)(keys)
 
 
-def auto_tilt(A: Array, n_occ: int) -> Array:
-    r"""Stop-gradient positive tilt $s$ keeping $s^n C_n(A)$ and its derivatives $O(1)$-balanced.
+def _coefficient(polynomial: Callable[[Array], Array], k: int, degree: int, dtype) -> Array:
+    r"""Coefficient of $w^k$ in a polynomial of at most `degree`, given a function for its values at an array of $w$.
 
-    Uses $s^{-1} = \max(\sqrt{\sigma_n \sigma_{n+1}}, \frac{1}{2}\sigma_n)$ whenever
-    $\sigma_n$ is above the SVD roundoff floor $16 M \varepsilon \sigma_1$, and falls
-    back to $s^{-1} = \sigma_1$ (or $1$) for rank-deficient matrices so higher-order
-    Fourier components never swamp derivatives of $C_n(A)$.
+    It is the average of $w^{-k}$ times the polynomial over the $m$-th roots of unity for any $m$ above the degree. An
+    odd $m$ leaves out $w = -1$, where the determinants below are most often singular. Of two complex-conjugate roots,
+    one suffices if `dtype`, that of the coefficients, is real.
     """
-    sv = lax.stop_gradient(jnp.linalg.svd(A, compute_uv=False))
-    largest, upper, lower = sv[..., 0], sv[..., n_occ - 1], sv[..., n_occ]
-    precision = jnp.finfo(sv.dtype)
-    floor = precision.tiny**0.5
-    tol = jnp.maximum(16.0 * A.shape[-1] * precision.eps * largest, floor)
-    middle = jnp.sqrt(upper) * jnp.sqrt(jnp.where(lower > tol, lower, 0.0))
-    fallback = jnp.where(largest > floor, largest, 1.0)
-    return 1.0 / jnp.where(upper > tol, jnp.maximum(middle, 0.5 * upper), fallback)
+    m = degree + 1 + degree % 2
+    real = not jnp.issubdtype(dtype, jnp.complexfloating)
+    angles = 2 * np.pi / m * np.arange(m // 2 + 1 if real else m)
+    w, factors = (jnp.exp(1j * jnp.asarray(power * angles, dtype).real) for power in (1, -k))
+    terms = factors * polynomial(w) / m
+    return (jnp.sum(terms, axis=-1) + jnp.sum(terms[..., 1:], axis=-1)).real if real else jnp.sum(terms, axis=-1)
 
 
-def exterior_trace_fourier(
-    A: Array,
-    n_occ: int,
-    *,
-    border: int = 0,
-    tilt: float | Array | None = None,
-) -> Array:
-    r"""Exact tilted Fourier exterior-power trace $C_{n}(A) = \mathrm{tr}(\Lambda^{n} A)$.
+def determinant_coefficient(X: Array, Y: Array, k: int, degree: int) -> Array:
+    r"""Coefficient of $w^k$ in $\det(X + w Y)$, with derivatives that hold at any rank.
 
-    Evaluates
-
-    $$
-    C_n(A) = \frac{1}{m s^n} \sum_{w^m = 1} w^{-n}\, \det_{\mathrm{smooth}}(I + w s A)
-    $$
-
-    for the smallest odd integer $m \ge M + 1$, where $A$ has shape `(..., M, M)`
-    (real or complex, possibly non-Hermitian or singular). Uses `pfaffian.det_smooth`
-    so derivatives stay smooth and exact even when $A$ or $I + w s A$ is singular.
-
-    $C_n(A)$ is the sum of all principal minors of $A$ with $n$ rows. With `border=k`, the
-    matrix has shape `(..., k + M, k + M)`, and the result is the sum of its principal minors
-    with $k + n$ rows that contain the first $k$ rows.
+    The matrices have the shape `(..., M, M)`. The determinant must not contain powers of $w$ above `degree`, for which
+    the rank of $Y$ is a bound, and $0 \le k \le$ `degree`.
+    For $X = 1$ the coefficient is the sum of all principal minors of $Y$ with $k$ rows.
     """
-    A = jnp.asarray(A)
-    if A.ndim < 2 or A.shape[-2] != A.shape[-1]:
-        raise ValueError(f"Expected square matrix A with shape (..., M, M), got {A.shape}.")
-    if not (jnp.issubdtype(A.dtype, jnp.floating) or jnp.issubdtype(A.dtype, jnp.complexfloating)):
-        A = A.astype(jnp.asarray(0.0).dtype)
-    M = A.shape[-1] - border
+
+    def polynomial(w: Array) -> Array:
+        return pfaffian.det_smooth(X[..., None, :, :] + w[:, None, None] * Y[..., None, :, :])
+
+    return _coefficient(polynomial, k, degree, jnp.result_type(X, Y))
+
+
+@jax.jit(static_argnames="n_occ")
+def grand_canonical(x: Array, n_occ: int) -> tuple[Array, Array]:
+    r"""Occupations $f_j$ of a grand-canonical distribution, and its probability $P_n$ of $n$ particles.
+
+    For every $\mu$, the part with $n$ particles of the distribution with $f_j = 1 / (1 + e^{x_j - \mu})$ is $P_n$ times
+    the canonical distribution. The choice $\mu = \frac{1}{2} \ln(Z_{n-1} / Z_{n+1})$ makes $n$ the most probable number
+    of particles, because $Z_n^2 \ge Z_{n-1} Z_{n+1}$, so that $P_n \ge 1 / (M + 1)$.
+    """
+    x = _as_real_float(x)
+    if x.ndim < 1:
+        raise ValueError(f"Expected x with at least 1 axis, got shape {x.shape}.")
+    M = x.shape[-1]
     n = validate_count(n_occ, M)
 
-    if n == 0:
-        return pfaffian.det_smooth(A[..., :border, :border])
-    if n == M:
-        return pfaffian.det_smooth(A)
+    def one(x1: Array) -> tuple[Array, Array]:
+        if n in (0, M):
+            return jnp.full_like(x1, n > 0), jnp.ones((), dtype=x1.dtype)
+        table, _, center = _canonical_scan_1d(lax.stop_gradient(x1), n + 1)
+        f = jax.nn.sigmoid(center + 0.5 * (table[M, n - 1] - table[M, n + 1]) - x1)
+        return f, _coefficient(lambda w: jnp.prod(1 - f + w[:, None] * f, axis=-1), n, M, f.dtype)
 
-    m = M + 1 + (M % 2)
-    rdtype = A.real.dtype
-    cdtype = jnp.result_type(A.dtype, jnp.complex64)
-    s = auto_tilt(A[..., border:, border:], n) if tilt is None else jnp.asarray(tilt, dtype=rdtype)
-    angles = 2.0 * jnp.pi / m * jnp.arange(m, dtype=rdtype)
-    # The free rows have the identity and the free columns the factor w s, so that the sum over w
-    # selects the minors with n free rows, and every minor contains the border.
-    free = jnp.arange(border + M) >= border
-    columns = jnp.where(free, (jnp.exp(1j * angles) * s[..., None])[..., None], 1.0)
-    minors = jnp.diag(free).astype(cdtype) + columns[..., None, :] * A.astype(cdtype)[..., None, :, :]
-    total = jnp.sum(jnp.exp(-1j * n * angles) * pfaffian.det_smooth(minors), axis=-1) / m
-    res = total * jnp.exp(-n * jnp.log(s))
-    return res.astype(A.dtype) if jnp.iscomplexobj(A) else res.real.astype(A.dtype)
+    return run_batched(one, x, ndims=(1,))
+
+
+def canonical_trace(A: Array, x: Array, n_occ: int) -> Array:
+    r"""Trace $\mathrm{Tr}[\rho\, \Lambda(A)]$ with the canonical state $\rho$ of the mode costs `x` `(M,)`.
+
+    $\Lambda(A)$ applies the matrix `A`, of shape `(..., M, M)` in the basis of the modes, to every particle. With the
+    occupations $f$ and the probability $P_n$ of `grand_canonical`, the trace is the coefficient of $w^n$ in
+    $\det(1 - f + w A f) / P_n$. In contrast to $e^{-x}$, no factor grows as the temperature falls.
+    """
+    f, probability = grand_canonical(x, n_occ)
+    return determinant_coefficient(jnp.diag(1 - f), A * f, n_occ, len(f)) / probability
+
+
+def canonical_matrix_element(ket: Array, bra: Array, x: Array, s: Array, t: Array) -> Array:
+    r"""Matrix element $\langle s | \rho | t \rangle$ of a canonical state, for occupied sites `s` and `t` `(..., n)`.
+
+    The state is $\rho = \sum_a p(a; x)\, |a\rangle \langle a'|$ with the mode costs `x` `(L,)`. The occupied modes
+    $a$ are columns of the unitary matrix $V$ = `ket` `(..., L, L)` in $|a\rangle$, and of $V'$ = `bra` in
+    $|a'\rangle$. With the occupations $f$ and the probability $P_n$ of `grand_canonical`, the element is
+    $\det(G) / P_n$. The rows of $G$ at the sites $t_j$ are the rows $s_j$ of $V f V'^\dagger$, and those at the other
+    sites are the rows of $1 - V' f V'^\dagger$.
+    """
+    f, probability = grand_canonical(x, s.shape[-1])
+
+    def one(ket: Array, bra: Array, s: Array, t: Array) -> Array:
+        mixed, own = ((V * f) @ bra.conj().T for V in (ket, bra))
+        occupied = jnp.zeros(len(f), dtype=bool).at[t].set(True)
+        source = jnp.arange(len(f)).at[t].set(s)
+        rows = jnp.where(occupied[:, None], mixed[source], jnp.eye(len(f), dtype=own.dtype) - own)
+        return pfaffian.det_smooth(rows)
+
+    return jnp.vectorize(one, signature="(l,l),(l,l),(n),(n)->()")(ket, bra, s, t) / probability
 
 
 def _log_binom(n: Array, k: Array) -> Array:

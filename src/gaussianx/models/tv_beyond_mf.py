@@ -26,7 +26,6 @@ from __future__ import annotations
 from copy import replace
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
-from itertools import combinations
 import math
 
 import jax
@@ -35,7 +34,7 @@ from jax import Array
 import numpy as np
 
 from .. import dynamics, solvers
-from ..gaussian import fermions
+from ..gaussian import fermions, fock_slater
 from ..gaussian.fermion_overlap import slater_gram
 from ..geometry.manifolds import GrassmannManifold, polar_retract, project_grassmann
 from ..lattice import Lattice, circulant_matrix
@@ -427,7 +426,7 @@ def igasampling_tv(
 
 def _sample_product_states(spec: TVLatticeSpec, n_states: int, rng: np.random.Generator):
     """Occupied sites of at least four product states per interaction energy, and the logarithms of their weights."""
-    states = np.array(list(combinations(range(spec.n_sites), spec.n_occ)))
+    states = fock_slater.sector_indices(spec.n_sites, spec.n_occ)
     spins = -np.ones((len(states), spec.n_sites), dtype=int)
     np.put_along_axis(spins, states, 1, axis=1)
     i, j = spec.lattice.edges().T

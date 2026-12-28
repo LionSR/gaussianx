@@ -1,15 +1,11 @@
-r"""Fock-basis Hubbard local energy, Rao–Blackwellized down-marginal energy, and pre-layer pullback contractions.
+r"""Energies of the `Hubbard` model in Slater states dressed by a rotation that depends on the occupations.
 
-Evaluates `Hubbard` matrix elements and exact conditional traces on both:
-- `NonGaussian(ref, SpinControlledRotation)` (directed spin-$\downarrow$-controlled
-  unitary with Rao–Blackwellized down-marginal energy and exact down-spin
-  density covariance), and
-- `NonGaussian(ref, SpinSymmetricControlLayer)` (disjoint occupation-controlled
-  spin-symmetric unitary with exact pre-layer pullback contractions,
-  post-layer 1-RDMs, density covariances, and exact total spin
-  $\langle S^2 \rangle$).
+- `sampling`: local energies on occupation samples for both layers, and, for `SpinControlledRotation`, energies in which
+  the average over the up spins is exact.
+- `prelayer`: exact energies, one-body density matrices, density covariances and the total spin
+  $\langle S^2 \rangle$ for `SpinSymmetricControlLayer`, where every hop meets few controls.
 
-Supports both pure `SpinSlater` and thermal `CanonicalSpinSlater` reference states.
+The reference is a pure `SpinSlater` or a thermal `CanonicalSpinSlater`.
 """
 
 from .prelayer import (
@@ -22,7 +18,9 @@ from .prelayer import (
 from .sampling import (
     SpinControlledChartSelection,
     atomic_mott_reference,
+    down_marginal_densities,
     down_marginal_energy,
+    enumerated_energy,
     exact_density_correlations_down,
     hamiltonian_action,
     local_energy,

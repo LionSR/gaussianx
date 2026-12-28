@@ -1,46 +1,34 @@
-r"""Fock-basis force estimators, independent lift Gram matrices, and pre-training node qualification.
+r"""Energy gradients and Gram matrices of rotated Slater states from Fock configurations.
 
-Layer-3 pure-JAX estimators for `NonGaussian(ref, SpinControlledRotation)`,
-`SpinSlater`, and `CanonicalSpinSlater` states under `Hubbard` Hamiltonians:
+The states are `SpinSlater`, `CanonicalSpinSlater`, and a `SpinControlledRotation` of either, and the Hamiltonian is
+`Hubbard`. Every estimator takes a function from the parameters to the state. It returns the `energy` $E$, its gradient
+as a PyTree like the parameters (`force`) and with respect to the real coordinates of `geometry.tangent.real_chart`
+(`force_flat`), the mean square of the local energies (`second_moment`), and the variance of a single sample of each
+component of the gradient (`force_var`, zero for a sum over a support). With $\psi(s) = \langle s | \psi \rangle$ the
+sampled quantities are:
 
-- `fock_covariance_force`: standard score-function / covariance force estimator
-  $g_{\mathrm{cov}} = 2 \mathrm{Re}\,\mathrm{Cov}(\tilde{O}, E_{\mathrm{loc}})$
-  with explicit per-sample `E_loc`, `score`, `second_moment`, `force_var`, and
-  `min_abs_amp` diagnostics.
-- `fock_connected_ket_force`: division-free connected-ket force estimator using
-  $\psi(x)$, $\partial_\theta \psi(x)$, $(H\psi)(x)$, and $\partial_\theta (H\psi)(x)$
-  from `operator.fock_hubbard.hamiltonian_action`, exact even when a moving Fock
-  node ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$) lies inside the support.
-- `fock_collapsed_kernel_force`: analytic eigenlabel-summed estimator for mixed
-  `CanonicalSpinSlater` + `SpinControlledRotation` states via
-  `collapsed_density_element` (`kernel="full_fock"`) or `down_marginal_energy`
-  (`kernel="down_marginal"`).
-- `fock_importance_force`: full-support importance-sampled energy and force
-  estimator with effective sample size (ESS) and support coverage metrics.
-- `fock_lift_gram`: Fubini–Study / purified / two-copy Hilbert–Schmidt lift Gram
-  matrix computed completely independently of any Hamiltonian force.
-- `qualify_node_support` / `NodeQualificationReport`: pre-training qualification
-  gate detecting near/exact nodes, moving-node divergence between covariance and
-  connected-ket forces, and tangent nullspace leakage outside the sampled support.
+- `fock_covariance_force`: the covariance of $\partial\psi / \psi$ and the local energy $H\psi / \psi$.
+- `fock_connected_ket_force`: $(\partial(H\psi) - E\,\partial\psi) / \psi$.
+- `fock_collapsed_kernel_force`: the average of the covariance over the eigenlabels of a thermal reference, or also over
+  the configurations of the up spins, so that the variance of a sample is never larger.
+- `fock_importance_force`: the covariance for configurations that are drawn from any other distribution, which may
+  contain nodes.
 
-Unsupported derivative regimes
-------------------------------
-1. `fermix.slogdet` / `fock_slater.slater_fock_log_amplitude`: derivatives are
-   unsupported at exact singular matrices ($\ln|\det M| = -\infty$ diverges).
-   Use `pfaffian.det_smooth` or `fock_slater.slater_fock_amplitude`.
-2. `pfaffian.slogpf` / `fermion_overlap.thouless_slog_overlap`: derivatives are
-   unsupported at exact zero overlaps ($\ln|\mathrm{Pf}\,A| = -\infty$
-   diverges). Use `pfaffian.pf` or `fermion_overlap.thouless_overlap`.
-3. `log|psi(x)|` / score-function (`fock_covariance_force`): derivatives are
-   unsupported at exact moving Fock nodes ($\psi(x_0) = 0$,
-   $\partial_\theta \psi(x_0) \neq 0$), where $O_k = \partial_k \psi / \psi$
-   diverges and Born sampling omits the nodal force contribution
-   $-2 \mathrm{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$. Use
-   `fock_connected_ket_force` or full-support `fock_importance_force`.
+The energy $E$ inside the gradient is the average over the same samples, which leaves a bias proportional to the inverse
+number of samples. There it keeps its imaginary part, which is a statistical error; `energy` is the real part. An
+estimator is compiled at every call outside of `jax.jit`, since the function that it is given may differ.
+
+**Nodes.** Samples never contain a configuration $s_0$ with $\psi(s_0) = 0$. If its amplitude changes with the
+parameters, $\partial\psi(s_0) \neq 0$, it still contributes $2\,\mathrm{Re}[\partial\psi(s_0)^* (H\psi)(s_0)]$ to the
+gradient of $\langle \psi | H | \psi \rangle$. The covariance misses this contribution, and its variance grows like
+$|\psi|^{-2}$ where an amplitude becomes small. The connected ket contains it, because $(H\psi)(s)$ includes the
+amplitudes of all configurations connected with $s$. The averages contain it unless the averaged probability vanishes
+too. That of a thermal state vanishes nowhere, and that of the down spins alone only at a node of their determinant.
+`qualify_node_support` tells whether a set of samples determines the gradient.
 """
 
 from dataclasses import dataclass, field
-import itertools
+from functools import partial
 import math
 from typing import Any, Literal, NamedTuple
 
@@ -51,13 +39,13 @@ from jax import Array
 from ..gaussian import canonical, fock_slater
 from ..geometry.tangent import real_chart
 from ..operator.fock_hubbard.sampling import (
-    hubbard_parts,
-    down_marginal_energy,
+    down_marginal_densities,
     hamiltonian_action,
+    hubbard_parts,
     unwrap_fock_state,
 )
 from ..operator.hubbard import Hubbard
-from ..transformations.fock_unitary import JointFockSample, canonical_minor
+from ..transformations.fock_unitary import JointFockSample
 from ..vqs.slater import CanonicalSpinSlater, SpinSlater
 
 # ---------------------------------------------------------------------------
@@ -77,7 +65,7 @@ class FockSamples(NamedTuple):
 
 
 class CovarianceForceResult(NamedTuple):
-    r"""Score-function / covariance force estimate with per-sample variance and nodal diagnostics."""
+    r"""Result of `fock_covariance_force`, with the local energy and the logarithmic derivative of every sample."""
 
     energy: Array
     force: Any
@@ -91,7 +79,7 @@ class CovarianceForceResult(NamedTuple):
 
 
 class ConnectedKetForceResult(NamedTuple):
-    r"""Division-free connected-ket force estimate from `psi`, `dpsi`, `Hpsi`, and `dHpsi`."""
+    r"""Result of `fock_connected_ket_force`, with $\psi$ and $H\psi$ of every configuration."""
 
     energy: Array
     force: Any
@@ -105,7 +93,7 @@ class ConnectedKetForceResult(NamedTuple):
 
 
 class CollapsedKernelForceResult(NamedTuple):
-    r"""Eigenlabel-summed collapsed force estimate via `collapsed_density_element` or `down_marginal_energy`."""
+    r"""Result of `fock_collapsed_kernel_force`, with the local energy of every configuration."""
 
     energy: Array
     force: Any
@@ -117,7 +105,7 @@ class CollapsedKernelForceResult(NamedTuple):
 
 
 class ImportanceForceResult(NamedTuple):
-    r"""Full-support importance-sampled force estimate with ESS and support-coverage diagnostics."""
+    r"""Result of `fock_importance_force`, with the weights and the effective number of samples."""
 
     energy: Array
     force: Any
@@ -136,7 +124,7 @@ class ImportanceForceResult(NamedTuple):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, slots=True, eq=False)
 class LiftGramResult:
-    r"""Independent Fubini–Study / purified / Hilbert–Schmidt lift Gram matrix diagnostics."""
+    r"""Result of `fock_lift_gram`; `qgt` is the complex quantum geometric tensor, `gram` its real part."""
 
     gram: Array
     qgt: Array
@@ -148,7 +136,7 @@ class LiftGramResult:
 
 @dataclass(frozen=True)
 class NodeQualificationReport:
-    r"""Pre-training node, moving-node force, and tangent support-coverage qualification report."""
+    r"""Result of `qualify_node_support`, with the `reasons` for a failure."""
 
     passed: bool
     reasons: tuple[str, ...]
@@ -175,13 +163,6 @@ class NodeQualificationReport:
     missing_tangent_directions: int
 
 
-def _all_sector_indices(n_sites: int, n_occ: int) -> Array:
-    if n_occ == 0:
-        return jnp.empty((1, 0), dtype=jnp.int32)
-    combs = list(itertools.combinations(range(n_sites), n_occ))
-    return jnp.asarray(combs, dtype=jnp.int32)
-
-
 def enumerate_fock_support(
     n_sites: int,
     n_dn: int,
@@ -189,13 +170,12 @@ def enumerate_fock_support(
     *,
     include_labels: bool = False,
 ) -> FockSamples:
-    r"""Enumerate the complete Fock basis for `(n_sites, n_dn, n_up)` (optionally paired with all eigenlabels)."""
+    r"""All configurations of `(n_sites, n_dn, n_up)`, or all pairs of a configuration and eigenlabels."""
     L = fock_slater.to_index(n_sites, "n_sites")
     nd = fock_slater.to_index(n_dn, "n_dn")
     nu = fock_slater.to_index(n_up, "n_up")
-    dn_all = _all_sector_indices(L, nd)
-    up_all = _all_sector_indices(L, nu)
-    n_d, n_u = int(dn_all.shape[0]), int(up_all.shape[0])
+    dn_all, up_all = (jnp.asarray(fock_slater.sector_indices(L, n)) for n in (nd, nu))
+    n_d, n_u = len(dn_all), len(up_all)
     sd = jnp.repeat(dn_all, n_u, axis=0)
     su = jnp.tile(up_all, (n_d, 1))
     if not include_labels:
@@ -271,22 +251,23 @@ def _normalized_weights(weights: Array | None, n: int, dtype) -> Array:
     return w / jnp.sum(w)
 
 
-def _support_energy_and_force(
+def _energy_and_gradient(
     w: Array, p: Array, eta: Array, dp: Array, deta: Array
-) -> tuple[Array, Array, Array]:
-    r"""Norm $Z = \sum_i w_i p_i$, energy $E = \sum_i w_i \eta_i / Z$, and gradient of $E$.
+) -> tuple[Array, Array, Array, Array]:
+    r"""Norm, energy, gradient of the energy, and variance of the gradient from one sample, for averages with `w`.
 
-    The gradient $\sum_i w_i (\partial \eta_i - E\,\partial p_i) / Z$ never divides by a single $p_i$.
+    With averages $\langle \cdot \rangle$ the energy is $E = \langle \eta \rangle / \langle p \rangle$. `dp` and
+    `deta` are the derivatives of $p$ and $\eta$ with respect to the bras alone, or to the kets alone. The gradient is
+    then $2\,\mathrm{Re}(\langle \partial\eta \rangle - E\,\langle \partial p \rangle) / \langle p \rangle$. The
+    imaginary part of $E$ is a statistical error, but with it the phase of the whole state has no gradient in any
+    set of samples.
     """
-    Z = jnp.sum(w * p)
-    energy = jnp.sum(w * eta) / Z
-    return Z, energy, jnp.sum(w[:, None] * (deta - energy * dp), axis=0) / Z
-
-
-def _weighted_mean_and_variance(w: Array, samples: Array) -> tuple[Array, Array]:
-    """Mean and variance over the leading axis for normalized weights."""
-    mean = jnp.sum(w[:, None] * samples, axis=0)
-    return mean, jnp.sum(w[:, None] * (samples - mean) ** 2, axis=0)
+    norm = w @ p
+    energy = w @ eta / norm
+    score = w @ dp / norm
+    force = 2.0 * jnp.real(w @ deta / norm - energy * score)
+    deviations = 2.0 * jnp.real(deta - energy * dp - jnp.outer(eta - energy * p, score)) - jnp.outer(p, force)
+    return norm, energy, force, w @ (deviations / norm) ** 2
 
 
 # ---------------------------------------------------------------------------
@@ -354,84 +335,38 @@ def _amplitude(state, *configuration) -> tuple[Array]:
     return (U.amplitude(ref, *configuration),)
 
 
-def _ket_densities(
-    psi: Array, Hpsi: Array, log_p: Array, dpsi: Array, dHpsi: Array, dlog_p: Array
-) -> tuple[Array, Array, Array, Array, Array]:
-    r"""Per-sample $p = p_0 |\psi|^2$, $\eta = p_0\,\mathrm{Re}(\psi^* H\psi)$, their gradients, and $p_0 |H\psi|^2$."""
-    p0 = jnp.exp(log_p)
-    square = jnp.abs(psi) ** 2
-    overlap = jnp.real(jnp.conj(psi) * Hpsi)
-    dsquare = 2.0 * jnp.real(jnp.conj(psi)[:, None] * dpsi)
-    doverlap = jnp.real(jnp.conj(dpsi) * Hpsi[:, None] + jnp.conj(psi)[:, None] * dHpsi)
-    dp = p0[:, None] * (dsquare + square[:, None] * dlog_p)
-    deta = p0[:, None] * (doverlap + overlap[:, None] * dlog_p)
-    return p0 * square, p0 * overlap, dp, deta, p0 * jnp.abs(Hpsi) ** 2
-
-
 def _collapsed_densities(
-    H: Hubbard, state, s_dn: Array, s_up: Array, *, edges: Array | None
+    H: Hubbard, state, bra, s_dn: Array, s_up: Array, *, edges: Array | None
 ) -> tuple[Array, Array]:
-    r"""Division-free $\rho(s, s)$ and $\langle s | H \rho | s \rangle$, summed analytically over all eigenlabels."""
+    r"""Division-free $\rho(s, s)$ and $\langle s | H \rho | s \rangle$, where `bra` stands on the right of $\rho$."""
     ref, U, L, n_dn, n_up = unwrap_fock_state(state)
-    _, edges_arr, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
-    E = int(edges_arr.shape[0])
+    ref_s, U_s, *_ = unwrap_fock_state(bra)
+    _, pairs, t_edge, onsite, U_int = hubbard_parts(H, L, edges)
+    d, u = (fock_slater.indices_to_bits(s, L) for s in (s_dn, s_up))
+    hops = fock_slater.hubbard_connected_hops(d, u, pairs, t_edge, n_dn=n_dn, n_up=n_up)
+    element = partial(U.collapsed_density_element, ref, t_dn_idx=s_dn, t_up_idx=s_up, bra=(U_s, ref_s))
 
-    bits_dn = fock_slater.indices_to_bits(s_dn, L)
-    bits_up = fock_slater.indices_to_bits(s_up, L)
-    rho_ss = U.collapsed_density_element(ref, s_dn, s_up, s_dn, s_up).real
-
-    rdtype = rho_ss.dtype
-    d_f = bits_dn.astype(rdtype)
-    u_f = bits_up.astype(rdtype)
-    E_diag = jnp.sum(onsite * (d_f + u_f)) + jnp.sum(U_int * d_f * u_f)
-    Hrho_ss = (E_diag * rho_ss).astype(jnp.result_type(rho_ss, t_edge))
-
-    if E == 0:
-        return rho_ss, Hrho_ss
-
-    hops = fock_slater.hubbard_connected_hops(
-        bits_dn, bits_up, edges_arr, t_edge, n_dn=n_dn, n_up=n_up
-    )
-
-    if 0 < n_up < L:
-        rho_up_hops = U.collapsed_density_element(ref, s_dn, hops.up_indices, s_dn, s_up)
-        Hrho_ss = Hrho_ss + jnp.sum(
-            jnp.where(hops.up_valid, hops.up_matrix_elements * rho_up_hops, 0)
-        )
-
-    if 0 < n_dn < L:
-        rho_dn_hops = U.collapsed_density_element(ref, hops.dn_indices, s_up, s_dn, s_up)
-        Hrho_ss = Hrho_ss + jnp.sum(
-            jnp.where(hops.dn_valid, hops.dn_matrix_elements * rho_dn_hops, 0)
-        )
-
-    return rho_ss, Hrho_ss
-
-
-def _down_marginal_densities(
-    H: Hubbard, state, d_bits: Array, d_idx: Array, *, stale_control: bool, edges: Array | None
-) -> tuple[Array, Array]:
-    r"""Marginal probability $p(d)$ of a spin-$\downarrow$ configuration and $p(d)$ times its energy."""
-    ref, *_ = unwrap_fock_state(state)
-    if isinstance(ref, SpinSlater):
-        p = jnp.abs(fock_slater.slater_fock_amplitude(ref.down, d_idx)) ** 2
-    else:
-        p = canonical_minor(
-            ref.V_dn, ref.x_dn, ref.n_dn, d_idx, d_idx, d_idx.shape[:-1], ref.x_dn.dtype
-        ).real
-    return p, p * down_marginal_energy(H, state, d_bits, stale_control=stale_control, edges=edges)
+    rho = element(s_dn, s_up)
+    H_rho = (jnp.sum(onsite * (d + u)) + jnp.sum(U_int * d * u)) * rho
+    H_rho += jnp.sum(hops.up_matrix_elements * element(s_dn, hops.up_indices))
+    H_rho += jnp.sum(hops.dn_matrix_elements * element(hops.dn_indices, s_up))
+    return rho, H_rho
 
 
 def _densities_and_gradients(densities, state_fn, theta: Array, restore, configurations):
-    r"""Per-sample `(p, eta) = densities(state, *configuration)` and the gradients of $p$ and $\mathrm{Re}\,\eta$."""
+    r"""Per-sample `(p, eta) = densities(state, bra, *configuration)`, and their gradients with respect to `bra` alone.
+
+    The gradient of $\eta$ is that of its real part.
+    """
+    state = state_fn(restore(theta))
 
     def one(*configuration):
-        def real_parts(t):
-            p, eta = densities(state_fn(restore(t)), *configuration)
+        def of_bra(t):
+            p, eta = densities(state, state_fn(restore(t)), *configuration)
             return p, eta.real
 
-        _, gradients = _values_and_gradients(real_parts, theta)
-        return *densities(state_fn(restore(theta)), *configuration), *gradients
+        p, eta = densities(state, state, *configuration)
+        return p.real, eta, *_values_and_gradients(of_bra, theta)[1]
 
     return jax.vmap(one)(*configurations)
 
@@ -447,22 +382,19 @@ def fock_covariance_force(
     params,
     samples,
     *,
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> CovarianceForceResult:
-    r"""Standard score-function / covariance force estimator $g_{\mathrm{cov}} = 2 \mathrm{Re}\,\mathrm{Cov}(\tilde{O}, E_{\mathrm{loc}})$.
+    r"""Gradient from the covariance of the logarithmic derivative and the local energy.
 
-    For pure states (`SpinSlater` or `NonGaussian(SpinSlater, SpinControlledRotation)`),
-    $\tilde{O}_k(x) = \partial_k \psi(x) / \psi(x)$. For mixed `CanonicalSpinSlater`
-    states with joint eigenlabel samples $(s, a)$,
-    $\tilde{O}_k(s, a) = \partial_k \psi_a(s) / \psi_a(s) + \tfrac{1}{2} \partial_k \ln p_0(a)$.
+    $$
+    \partial_k E = 2\,\mathrm{Re}\,\bigl\langle (O_k - \langle O_k \rangle)^* (E_{\mathrm{loc}} - E) \bigr\rangle,
+    \qquad O_k(s, a) = \frac{\partial_k \psi_a(s)}{\psi_a(s)} + \frac{1}{2}\, \partial_k \ln p_0(a).
+    $$
 
-    .. warning::
-       Requires $|\psi(x)| > 0$ on all active configurations and no moving Fock
-       nodes ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$). At an exact
-       moving node, Born sampling omits the nodal contribution
-       $-2 \mathrm{Re}[(\partial_k \psi(x_0))^* (H\psi)(x_0)]$, and near a
-       node the force variance diverges as $|\psi(x_0)|^{-2}$.
+    The last term contains the probability $p_0(a)$ of the eigenlabels $a$ of a thermal reference
+    (`CanonicalSpinSlater`), whose samples must include them. A pure reference has no such term.
+
+    The amplitudes of all samples must differ from zero. The contribution of nodes is missing (see the module).
     """
     theta, restore = _prepare_real_chart(params)
     samples = _unpack_samples(samples)
@@ -471,25 +403,24 @@ def fock_covariance_force(
     @jax.jit
     def estimate(theta: Array, samples: FockSamples) -> CovarianceForceResult:
         psi, Hpsi = hamiltonian_action(
-            H, state_fn(restore(theta)), *samples[:4], stale_control=stale_control, edges=edges
+            H, state_fn(restore(theta)), *samples[:4], edges=edges
         )
         _, (dpsi, dlog_p) = _amplitudes_and_gradients(_amplitude, state_fn, theta, restore, samples)
         score = dpsi / psi[:, None] + 0.5 * dlog_p
         E_loc = Hpsi / psi
 
         w = _normalized_weights(samples.weights, psi.shape[0], psi.real.dtype)
-        E_mean = jnp.sum(w * E_loc)
-        dE = E_loc - E_mean
-        dO = score - jnp.sum(w[:, None] * score, axis=0)
-        force, force_var = _weighted_mean_and_variance(w, 2.0 * jnp.real(jnp.conj(dO) * dE[:, None]))
+        _, energy, force, force_var = _energy_and_gradient(
+            w, jnp.ones_like(w), E_loc, score.conj(), score.conj() * E_loc[:, None]
+        )
         return CovarianceForceResult(
-            energy=E_mean.real,
+            energy=energy.real,
             force=restore(force),
             force_flat=force,
             E_loc=E_loc,
             score=score,
-            second_moment=jnp.sum(w * jnp.abs(E_loc) ** 2),
-            energy_var=jnp.sum(w * jnp.abs(dE) ** 2),
+            second_moment=w @ jnp.abs(E_loc) ** 2,
+            energy_var=w @ jnp.abs(E_loc - energy) ** 2,
             force_var=force_var,
             min_abs_amp=jnp.min(jnp.abs(psi)),
         )
@@ -504,21 +435,21 @@ def fock_connected_ket_force(
     samples_or_support,
     *,
     mode: Literal["exact_support", "sampled"] = "exact_support",
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> ConnectedKetForceResult:
-    r"""Division-free connected-ket force estimator using $\psi$, $\partial_\theta \psi$, $H\psi$, and $\partial_\theta(H\psi)$.
+    r"""Gradient from $\psi$, $H\psi$, and their derivatives, which is right also at nodes.
 
-    - `mode="exact_support"` (default): completely division-free sum over the
-      given support (zero division by $\psi(x)$ anywhere), exact to machine
-      precision even when an exact moving Fock node ($\psi(x_0) = 0,
-      \partial_\theta \psi(x_0) \neq 0$) lies inside the support.
-    - `mode="sampled"`: unbiased Born-sampled connected-ket estimator
-      $2 \mathrm{Re}\,\bigl[\bigl(\partial_\theta(H\psi)(x) - \hat{E}\partial_\theta \psi(x)\bigr)/\psi(x)\bigr]$
-      (+ $\partial_\theta \ln p_0(a)(\mathrm{Re}\,E_{\mathrm{loc}} - \hat{E})$
-      for canonical states). Because $(H\psi)(x)$ differentiates connected nodal
-      neighbors through `det_smooth`, this estimator remains unbiased and
-      finite-variance even across moving Fock nodes.
+    $$
+    \partial_k E = 2\,\mathrm{Re}\,\Bigl\langle \frac{\partial_k (H\psi) - E\,\partial_k \psi}{\psi} \Bigr\rangle
+    + \bigl\langle \partial_k \ln p_0(a)\, \mathrm{Re}\,(E_{\mathrm{loc}} - E) \bigr\rangle,
+    \qquad E_{\mathrm{loc}} = \frac{H\psi}{\psi},
+    $$
+
+    with the second term only for a thermal reference (`CanonicalSpinSlater`), whose samples must include eigenlabels.
+
+    - `mode="exact_support"`: sums over the given configurations, which must be all configurations
+      (`enumerate_fock_support`), without a division by $\psi$.
+    - `mode="sampled"`: averages over configurations drawn with the probability $|\psi|^2$.
     """
     if mode not in ("exact_support", "sampled"):
         raise ValueError(f"Unknown mode {mode!r}; expected 'exact_support' or 'sampled'.")
@@ -528,9 +459,7 @@ def fock_connected_ket_force(
     _require_labels("fock_connected_ket_force", state_fn(params), samples)
 
     def action(state, *configuration):
-        return hamiltonian_action(
-            H, state, *configuration, stale_control=stale_control, edges=edges
-        )
+        return hamiltonian_action(H, state, *configuration, edges=edges)
 
     @jax.jit
     def estimate(theta: Array, samples: FockSamples) -> ConnectedKetForceResult:
@@ -540,32 +469,24 @@ def fock_connected_ket_force(
         n, dtype = psi.shape[0], psi.real.dtype
         if mode == "exact_support":
             w = _support_weights(samples.weights, n, dtype)
-            *densities, Hpsi_square = _ket_densities(psi, Hpsi, log_p, dpsi, dHpsi, dlog_p)
-            norm, energy, force = _support_energy_and_force(w, *densities)
-            second_moment = jnp.sum(w * Hpsi_square) / norm
-            force_var = jnp.zeros_like(force)
+            bra, squares = jnp.exp(log_p) * psi.conj(), jnp.exp(log_p) * jnp.abs(Hpsi) ** 2
         else:
             w = _normalized_weights(samples.weights, n, dtype)
-            norm = jnp.ones((), dtype=dtype)
-            nonzero = jnp.abs(psi) > 0
-            safe_psi = jnp.where(nonzero, psi, 1.0)
-            E_loc = jnp.where(nonzero, Hpsi / safe_psi, 0.0)
-            energy = jnp.sum(w * E_loc.real)
-            ket = 2.0 * jnp.real((dHpsi - energy * dpsi) / safe_psi[:, None])
-            labels = dlog_p * (E_loc.real - energy)[:, None]
-            force, force_var = _weighted_mean_and_variance(
-                w, jnp.where(nonzero[:, None], ket, 0.0) + labels
-            )
-            second_moment = jnp.sum(w * jnp.abs(E_loc) ** 2)
+            bra = 1.0 / psi
+            squares = jnp.abs(bra * Hpsi) ** 2
+        p, eta = (bra * psi).real, bra * Hpsi
+        dp = bra[:, None] * dpsi + 0.5 * p[:, None] * dlog_p
+        deta = bra[:, None] * dHpsi + 0.5 * eta[:, None] * dlog_p
+        norm, energy, force, force_var = _energy_and_gradient(w, p, eta, dp, deta)
         return ConnectedKetForceResult(
-            energy=energy,
+            energy=energy.real,
             force=restore(force),
             force_flat=force,
             norm=norm,
             psi=psi,
             Hpsi=Hpsi,
-            second_moment=second_moment,
-            force_var=force_var,
+            second_moment=w @ squares / norm,
+            force_var=force_var if mode == "sampled" else jnp.zeros_like(force),
             min_abs_amp=jnp.min(jnp.abs(psi)),
         )
 
@@ -580,31 +501,35 @@ def fock_collapsed_kernel_force(
     *,
     kernel: Literal["full_fock", "down_marginal"] = "full_fock",
     mode: Literal["sampled", "exact_support"] = "sampled",
-    stale_control: bool = False,
     edges: Array | None = None,
 ) -> CollapsedKernelForceResult:
-    r"""Eigenlabel-summed collapsed force estimator for pure or mixed `CanonicalSpinSlater` states.
+    r"""Average of `fock_covariance_force` over the eigenlabels of a thermal reference, or also over the up spins.
 
-    - `kernel="full_fock"` (default): analytically sums over all
-      $\binom{L}{n_\downarrow}\binom{L}{n_\uparrow}$ canonical eigenlabels via
-      `SpinControlledRotation.collapsed_density_element`, evaluating
-      $\rho(s, s)$ and $\langle s | H \rho | s \rangle$ on physical Fock
-      configurations `s = (s_dn_idx, s_up_idx)`. Completely division-free in
-      `mode="exact_support"`, and Rao–Blackwellized in `mode="sampled"`.
-    - `kernel="down_marginal"`: additionally traces out all $\binom{L}{n_\uparrow}$
-      spin-$\uparrow$ Fock configurations analytically via
-      `operator.fock_hubbard.down_marginal_energy`, accepting either full
-      samples or 2D spin-$\downarrow$ bitstrings `bits_dn` of shape `(N, L)`.
+    With the probability $p(x)$ of a configuration and $\eta(x) = \langle x | H \rho | x \rangle$,
+
+    $$
+    E = \frac{\sum_x \eta(x)}{\sum_x p(x)}, \qquad
+    \partial_k E = 2\,\mathrm{Re}\,\Bigl\langle \frac{\partial_k \eta - E\,\partial_k p}{p} \Bigr\rangle.
+    $$
+
+    The derivatives act only on the bras in $\rho = \sum_a p_0(a)\, |\psi_a \rangle \langle \psi_a |$. Those of the
+    kets have the same sum over $x$, since $H$ and $\rho$ are Hermitian, but in general a larger variance.
+
+    - `kernel="full_fock"`: $x$ holds both spins (`SpinControlledRotation.collapsed_density_element`). For a pure
+      state this is the covariance itself.
+    - `kernel="down_marginal"`: $x$ holds only the down spins (`operator.fock_hubbard.down_marginal_densities`), given
+      as samples or as occupations of shape `(N, L)`.
+
+    `mode="sampled"` averages over configurations drawn with the probability $p$. `mode="exact_support"` sums over the
+    given configurations, which must be all configurations, without a division by $p$.
     """
     if kernel not in ("full_fock", "down_marginal"):
         raise ValueError(f"Unknown kernel {kernel!r}; expected 'full_fock' or 'down_marginal'.")
     if mode not in ("sampled", "exact_support"):
         raise ValueError(f"Unknown mode {mode!r}; expected 'sampled' or 'exact_support'.")
-    if kernel == "full_fock" and stale_control:
-        raise ValueError("stale_control=True is only supported with kernel='down_marginal'.")
 
     theta, restore = _prepare_real_chart(params)
-    _, _, L, n_dn, _ = unwrap_fock_state(state_fn(params))
+    _, _, L, _, _ = unwrap_fock_state(state_fn(params))
 
     if kernel == "down_marginal" and isinstance(physical_samples, jax.Array):
         d_bits = jnp.asarray(physical_samples, dtype=jnp.int32)
@@ -612,42 +537,38 @@ def fock_collapsed_kernel_force(
             raise ValueError(
                 f"down_marginal expects bits_dn of shape (N, {L}), got {d_bits.shape}."
             )
-        configurations = (d_bits, fock_slater.bits_to_indices(d_bits, n_dn))
-        weights = None
+        configurations, weights = (d_bits,), None
     else:
         samples = _unpack_samples(physical_samples)
-        configurations = (samples.s_dn_idx, samples.s_up_idx)
+        configurations, weights = samples[:2], samples.weights
         if kernel == "down_marginal":
-            configurations = (fock_slater.indices_to_bits(samples.s_dn_idx, L), samples.s_dn_idx)
-        weights = samples.weights
+            configurations = (fock_slater.indices_to_bits(samples.s_dn_idx, L),)
 
-    def densities(state, *configuration):
+    def densities(state, bra, *configuration):
         if kernel == "full_fock":
-            return _collapsed_densities(H, state, *configuration, edges=edges)
-        return _down_marginal_densities(
-            H, state, *configuration, stale_control=stale_control, edges=edges
-        )
+            return _collapsed_densities(H, state, bra, *configuration, edges=edges)
+        return down_marginal_densities(H, state, *configuration, edges=edges, bra=bra)
 
     @jax.jit
     def estimate(theta: Array, configurations, weights) -> CollapsedKernelForceResult:
         p, eta, dp, deta = _densities_and_gradients(
             densities, state_fn, theta, restore, configurations
         )
-        n = p.shape[0]
         if mode == "exact_support":
-            w = _support_weights(weights, n, p.dtype)
-            local_energy = jnp.where(p > 0, eta / jnp.where(p > 0, p, 1.0), 0.0)
-            norm, energy, force = _support_energy_and_force(w, p, eta.real, dp, deta)
-            second_moment = jnp.sum(w * p * jnp.abs(local_energy) ** 2) / norm
+            w = _support_weights(weights, len(p), p.dtype)
+            norm, energy, force, _ = _energy_and_gradient(w, p, eta, dp, deta)
             force_var = jnp.zeros_like(force)
+            local_energy = jnp.where(p > 0, eta / jnp.where(p > 0, p, 1.0), 0.0)
+            second_moment = w @ (p * jnp.abs(local_energy) ** 2) / norm
         else:
-            w = _normalized_weights(weights, n, p.dtype)
+            w = _normalized_weights(weights, len(p), p.dtype)
             local_energy = eta / p
-            energy = jnp.sum(w * local_energy.real)
-            force, force_var = _weighted_mean_and_variance(w, (deta - energy * dp) / p[:, None])
-            second_moment = jnp.sum(w * jnp.abs(local_energy) ** 2)
+            _, energy, force, force_var = _energy_and_gradient(
+                w, jnp.ones_like(p), local_energy, dp / p[:, None], deta / p[:, None]
+            )
+            second_moment = w @ jnp.abs(local_energy) ** 2
         return CollapsedKernelForceResult(
-            energy=energy,
+            energy=energy.real,
             force=restore(force),
             force_flat=force,
             local_energy=local_energy,
@@ -669,13 +590,14 @@ def fock_importance_force(
     node_tol: float = 1e-8,
     edges: Array | None = None,
 ) -> ImportanceForceResult:
-    r"""Division-free full-support importance-sampled force & energy estimator with ESS and coverage metrics.
+    r"""Energy and gradient from configurations that are drawn from any distribution $q$.
 
-    Draws `proposal_samples` from any full-support proposal $q(x) > 0$ with
-    known `proposal_log_probs` $= \ln q(x_i)$, up to a constant that only enters `estimated_norm`
-    and `weights`. Never divides by $\psi(x_i)$, so exact moving Fock nodes
-    ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$) are handled smoothly and accurately
-    whenever $q(x_0) > 0$. Samples of a canonical state without eigenlabels sum over them.
+    `proposal_log_probs` holds $\ln q$ of the samples up to a constant, which only enters `estimated_norm` and
+    `weights`. A configuration has the weight $w = p / q$. Nothing is divided by $\psi$, so that nodes contribute
+    where $q \neq 0$. For samples of a thermal reference without eigenlabels, the probabilities are summed over these.
+
+    `ess` is the effective number of samples $(\sum_i w_i)^2 / \sum_i w_i^2$, and `nodal_fraction` the share of samples
+    with $|\psi|$ up to `node_tol`.
     """
     theta, restore = _prepare_real_chart(params)
     samples = _unpack_samples(proposal_samples)
@@ -690,24 +612,21 @@ def fock_importance_force(
     def estimate(theta: Array, samples: FockSamples, log_q: Array) -> ImportanceForceResult:
         if sum_over_labels:
             p, eta, dp, deta = _densities_and_gradients(
-                lambda state, *x: _collapsed_densities(H, state, *x, edges=edges),
+                lambda state, bra, *x: _collapsed_densities(H, state, bra, *x, edges=edges),
                 state_fn,
                 theta,
                 restore,
                 samples[:2],
             )
-            Hpsi_square = jnp.where(p > 0, jnp.abs(eta) ** 2 / jnp.where(p > 0, p, 1.0), 0.0)
-            eta = eta.real
+            squares = jnp.where(p > 0, jnp.abs(eta) ** 2 / jnp.where(p > 0, p, 1.0), 0.0)
             abs_amp = jnp.sqrt(jnp.maximum(p, 0.0))
         else:
-            (psi, Hpsi, log_p), (dpsi, dHpsi, dlog_p) = _amplitudes_and_gradients(
-                lambda state, *x: hamiltonian_action(H, state, *x, edges=edges),
-                state_fn,
-                theta,
-                restore,
-                samples,
-            )
-            p, eta, dp, deta, Hpsi_square = _ket_densities(psi, Hpsi, log_p, dpsi, dHpsi, dlog_p)
+            psi, Hpsi = hamiltonian_action(H, state_fn(restore(theta)), *samples[:4], edges=edges)
+            (_, log_p), (dpsi, dlog_p) = _amplitudes_and_gradients(_amplitude, state_fn, theta, restore, samples)
+            p0 = jnp.exp(log_p)
+            p, eta, squares = p0 * jnp.abs(psi) ** 2, p0 * psi.conj() * Hpsi, p0 * jnp.abs(Hpsi) ** 2
+            dbra = p0[:, None] * (dpsi + 0.5 * psi[:, None] * dlog_p).conj()
+            dp, deta = dbra * psi[:, None], dbra * Hpsi[:, None]
             abs_amp = jnp.abs(psi)
 
         # Weights relative to the largest 1/q, so that a small proposal probability cannot overflow.
@@ -716,10 +635,9 @@ def fock_importance_force(
         shift = jnp.max(log_r)
         r = jnp.exp(log_r - shift)
         w = r * p
-        mean_w = jnp.mean(w)
-        energy = jnp.mean(r * eta) / mean_w
-        influence = r[:, None] * (deta - energy * dp) / mean_w
-        force = jnp.mean(influence, axis=0)
+        mean_w, energy, force, force_var = _energy_and_gradient(
+            jnp.full((n,), 1.0 / n, dtype=dtype), w, r * eta, r[:, None] * dp, r[:, None] * deta
+        )
 
         tiny = jnp.finfo(dtype).tiny
         square_sum = jnp.sum(w * w)
@@ -727,7 +645,7 @@ def fock_importance_force(
             square_sum > 0, jnp.sum(w) ** 2 / jnp.where(square_sum > 0, square_sum, 1.0), 0.0
         )
         return ImportanceForceResult(
-            energy=energy,
+            energy=energy.real,
             force=restore(force),
             force_flat=force,
             estimated_norm=jnp.where(
@@ -739,8 +657,8 @@ def fock_importance_force(
             nonzero_weight_fraction=jnp.mean((abs_amp > node_tol).astype(dtype)),
             nodal_fraction=jnp.mean((abs_amp <= node_tol).astype(dtype)),
             min_abs_amp=jnp.min(abs_amp),
-            second_moment=jnp.mean(r * Hpsi_square) / mean_w,
-            force_var=jnp.var(influence, axis=0),
+            second_moment=jnp.mean(r * squares) / mean_w,
+            force_var=force_var,
         )
 
     return estimate(theta, samples, log_q)
@@ -761,25 +679,19 @@ def fock_lift_gram(
     samples_copy2=None,
     rank_rtol: float = 1e-10,
 ) -> LiftGramResult:
-    r"""Independent Fubini–Study / purified / two-copy Hilbert–Schmidt lift Gram matrix.
+    r"""Gram matrix of the tangent vectors of a state, independent of any Hamiltonian.
 
-    Computed completely independently of any Hamiltonian force in `real_chart`
-    coordinates of `params`:
+    - `lift="purified"`: the Fubini–Study metric of the normalized state,
+      $G_{ab} = \mathrm{Re}\,(\langle \partial_a \Psi | \partial_b \Psi \rangle
+      - \langle \partial_a \Psi | \Psi \rangle \langle \Psi | \partial_b \Psi \rangle)$. A thermal reference enters
+      through its purification $|\Psi\rangle = \sum_a \sqrt{p_0(a)}\, U |a\rangle \otimes |a\rangle$, for which the
+      samples must include eigenlabels. Parameters that only change $p_0$ give a quarter of the Fisher information.
+    - `lift="hilbert_schmidt"`: $G_{ab} = \frac{1}{2} \mathrm{Tr}(\partial_a \rho\, \partial_b \rho)$ of the normalized
+      density matrix, which equals the Fubini–Study metric for a pure state. `mode="sampled"` estimates it from pairs of
+      independent samples: from both halves of `samples`, or from `samples` and `samples_copy2`.
 
-    - Pure states (`SpinSlater` + `SpinControlledRotation`): Fubini–Study metric
-      $G_{ab} = \mathrm{Re}\,\bigl(\langle \partial_a \psi | \partial_b \psi \rangle / \|\psi\|^2 -
-      \langle \partial_a \psi | \psi \rangle \langle \psi | \partial_b \psi \rangle / \|\psi\|^4\bigr)$.
-    - Mixed lifted canonical states (`CanonicalSpinSlater` + `SpinControlledRotation`):
-      - `lift="purified"` (default when eigenlabels are present): Fubini–Study
-        metric of the canonical purification
-        $|\Psi(\theta)\rangle = \sum_a \sqrt{p_0(a; \theta)} |\psi_a(\theta)\rangle \otimes |a\rangle$,
-        which reduces to the exact Fisher information metric on thermal weights
-        and to the pure Fubini–Study metric at rank 1.
-      - `lift="hilbert_schmidt"` (default when eigenlabels are omitted):
-        two-copy Hilbert–Schmidt density-operator Gram
-        $G_{ab}^{\mathrm{HS}} = \tfrac{1}{2} \mathrm{Tr}\,\bigl((\partial_a \hat{\rho})^\dagger (\partial_b \hat{\rho})\bigr)$
-        via `collapsed_density_element`, which also reduces identically to the
-        Fubini–Study metric on pure states.
+    `lift="auto"` takes the purification unless the samples of a thermal reference lack eigenlabels. The `rank` counts
+    the eigenvalues above `rank_rtol` times the largest one, or times one if that is larger.
     """
     if mode not in ("exact_support", "sampled"):
         raise ValueError(f"Unknown mode {mode!r}; expected 'exact_support' or 'sampled'.")
@@ -920,24 +832,19 @@ def qualify_node_support(
     strict: bool = True,
     edges: Array | None = None,
 ) -> NodeQualificationReport:
-    r"""Qualify signed amplitudes, moving nodes, force consistency, and tangent support coverage before training.
+    r"""Check whether `samples` determine the energy gradient, before a minimization relies on them.
 
-    Runs three explicit qualification gates:
-    1. **Nodal proximity**: detects exact-zero ($|\psi| \le \text{node\_tol}$)
-       or near-zero ($|\psi| \le \text{near\_zero\_tol}$) amplitudes in `samples`,
-       and detects moving Fock nodes ($\psi(x_0) = 0, \partial_\theta \psi(x_0) \neq 0$)
-       on the full support when available.
-    2. **Force consistency**: compares the score-function covariance
-       force (`fock_covariance_force`) against the division-free connected-ket
-       force (`fock_connected_ket_force`), flagging moving-node bias and
-       non-finite values.
-    3. **Independent tangent coverage**: computes the Hamiltonian-independent
-       lift Gram matrix (`fock_lift_gram`) on `samples` and checks for nullspace
-       leakage relative to the full-support Gram matrix (catching off-support
-       tangent directions where sampled log-score is finite `0` yet misses true
-       parameter motion).
+    Three conditions must hold. With `strict=True` a failure raises a `ValueError`.
 
-    Raises `ValueError` when `strict=True` (default) and any gate fails.
+    1. Nodes: every amplitude of the samples exceeds `near_zero_tol`, and at the nodes of the full support the amplitude
+       does not change with the parameters.
+    2. Gradient: `fock_covariance_force` from the samples agrees with `fock_connected_ket_force` from the full support.
+       Samples of a thermal reference without eigenlabels use `fock_collapsed_kernel_force` for both.
+    3. Tangent vectors: no direction vanishes in the Gram matrix of the samples but not in that of the full support.
+       In such a direction the samples give the gradient zero without any sign of an error.
+
+    The full support is `full_support`, or it is enumerated if it has at most `max_exact_dim` elements. Without it, both
+    gradients come from the samples, and the nodes and tangent vectors outside of the samples are not checked.
     """
     theta, restore = _prepare_real_chart(params)
     ref0, U0, L, n_dn, n_up = unwrap_fock_state(state_fn(params))
