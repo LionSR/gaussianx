@@ -4,8 +4,8 @@ The points of a vector figure come from :func:`strokes`, which reads the file wi
 `pdfplumber <https://github.com/jsvine/pdfplumber>`_. Bitmaps are read with
 `pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the other functions locate
 their axes frame, ticks, and strokes. :func:`calibrate` turns positions into the
-plotted values for both. Panel layouts, tick values, and color thresholds belong
-in the calling script.
+plotted values for both, and :class:`Axes` does so for the points of a panel.
+Panel layouts, tick values, and color thresholds belong in the calling script.
 
 A figure is a PDF or an EPS file, which Ghostscript converts. Images are
 ``(row, column, RGB)`` integer arrays on a 0-255 scale. Install the ``digitize``
@@ -19,11 +19,13 @@ from collections.abc import Mapping, Sequence
 from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from numpy.polynomial import Polynomial
 
 __all__ = [
+    "Axes",
     "calibrate",
     "centres",
     "contour_crossings",
@@ -174,6 +176,32 @@ def calibrate(positions, values) -> Polynomial:
     in data units. Calibrate a logarithmic axis on the exponents of its ticks.
     """
     return Polynomial.fit(positions, values, 1).convert()
+
+
+class Axes(NamedTuple):
+    """Positions of two ticks of each axis on the page or in pixels, and the values of these ticks.
+
+    The values of a logarithmic axis are the exponents. Points are rows of two coordinates.
+    """
+
+    x: tuple[float, float]
+    y: tuple[float, float]
+    x_values: tuple[float, float]
+    y_values: tuple[float, float]
+
+    def values(self, points: np.ndarray) -> np.ndarray:
+        """Plotted values at positions."""
+        scales = calibrate(self.x, self.x_values), calibrate(self.y, self.y_values)
+        return np.stack([scale(position) for scale, position in zip(scales, points.T, strict=True)], axis=-1)
+
+    def positions(self, values: np.ndarray) -> np.ndarray:
+        """Positions of plotted values."""
+        return Axes(self.x_values, self.y_values, self.x, self.y).values(values)
+
+    def hold(self, points: np.ndarray) -> bool:
+        """Whether all positions lie between the ticks, up to a distance of one."""
+        low, high = np.sort(np.transpose([self.x, self.y]), axis=0) + [[-1], [1]]
+        return bool(np.all((points > low) & (points < high)))
 
 
 def misfit(axis: Polynomial, positions, values) -> float:

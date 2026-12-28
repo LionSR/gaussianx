@@ -470,7 +470,7 @@ def test_lifted_bloch_boson_state():
         H_bl = BoseHubbard.ring_1d(N_bl, J=0.7, U=1.1, mu=0.2)
         np.testing.assert_allclose(
             fock.expect(fock.compile_operator(H_bl, sp_bl), psi_bl),
-            H_bl.energy(bl_pure.to_real_space_1d()),
+            H_bl.energy(bl_pure.to_real_space()),
             atol=1e-5,
         )
 

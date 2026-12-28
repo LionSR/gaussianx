@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from gaussianx.experiment.digitize import (
+    Axes,
     calibrate,
     centres,
     contour_crossings,
@@ -107,9 +108,10 @@ def test_read_a_figure_file(tmp_path, suffix):
     assert not found["area"] and not found["gray"]
     assert len(strokes(file, colors, fills=True)["area"]) == 1
     # The page is 288 x 216 points with the origin at the top left.
-    to_x, to_y = calibrate((57.6, 230.4), (0, 3)), calibrate((172.8, 43.2), (-0.5, 1.5))
-    np.testing.assert_allclose(to_x(points[:, 0]), x, atol=1e-4)
-    np.testing.assert_allclose(to_y(points[:, 1]), y, atol=1e-4)
+    plot = Axes((57.6, 230.4), (172.8, 43.2), (0, 3), (-0.5, 1.5))
+    np.testing.assert_allclose(plot.values(points), np.stack([x, y], axis=-1), atol=1e-4)
+    np.testing.assert_allclose(plot.positions(plot.values(points)), points, atol=1e-9)
+    assert plot.hold(points) and not plot.hold(points + [2, 0])
 
     assert any(np.array_equal(image, pixels) for image in embedded_images(file))
     assert render(file, dpi=72).shape == (216, 288, 3)

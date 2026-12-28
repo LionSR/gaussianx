@@ -109,8 +109,7 @@ class MomentumLinearization:
         probe_B: str | tuple[Array, Array] | None = None,
         z: Array = ...,
         *,
-        is_pure: bool | None = None,
-        freq_chunk: int = 16,
+        batch_size: int = 16,
     ) -> Array:
         r"""$\mathcal{O}(N)$ 3-moment pure and thermal Woodbury susceptibility $\chi_{A_{-k}, B_k}(z)$."""
         return bh_woodbury_susceptibility(
@@ -121,17 +120,12 @@ class MomentumLinearization:
             probe_A=probe_A,
             probe_B=probe_B,
             J=self.J,
-            is_pure=is_pure,
-            freq_chunk=freq_chunk,
+            batch_size=batch_size,
         )
 
-    def secular_matrix(
-        self, z: Array, *, is_pure: bool | None = None, freq_chunk: int = 16
-    ) -> Array:
+    def secular_matrix(self, z: Array, *, batch_size: int = 16) -> Array:
         r"""$5 \times 5$ augmented secular matrix $M_k(z)$ (zeros are collective modes, with no bare poles)."""
-        return bh_secular_matrix(
-            self.state, self.U, self.sector, z, is_pure=is_pure, freq_chunk=freq_chunk
-        )
+        return bh_secular_matrix(self.state, self.U, self.sector, z, batch_size=batch_size)
 
     def matvec(self):
         r"""Matrix-free $\mathcal{O}(N)$ linearized generator $K_k(u, V_p) \mapsto (\dot{u}, \dot{V}_p)$."""
