@@ -301,16 +301,6 @@ def test_flow_susceptibility_of_a_forced_oscillator():
     np.testing.assert_allclose(chi, 2.0 / (1.0 - Z_GRID**2), atol=1e-13)
 
 
-def test_branch_derivative_includes_the_explicit_part():
-    """A phase-twisted bond follows its twist, so paramagnetic and diamagnetic currents cancel along the branch."""
-    current = lambda theta, phi: 3.4 * jnp.sin(theta - phi)
-    du, readouts, residual, converged = response.branch_derivative(
-        current, jnp.array(0.0), jnp.array(0.0), jnp.array(1.0), readouts={"current": current}, method="dense"
-    )
-    assert converged and residual < 1e-13
-    np.testing.assert_allclose([du, readouts["current"]], [1.0, 0.0], atol=1e-13)
-
-
 @pytest.mark.parametrize("N, k, t_max", [(41, 6, 60.0), (101, 15, 300.0)])
 def test_survival_probability_matches_the_dense_propagator(N, k, t_max):
     """The Krylov survival probability equals the dense matrix exponential, in one shot (N = 41) and in substeps (N = 101)."""

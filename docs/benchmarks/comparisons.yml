@@ -17,7 +17,7 @@ verification:
   body: |-
     To digitize points from a published plot, install `.[digitize]` and extract vector figures with [pdfplumber](https://github.com/jsvine/pdfplumber) or bitmaps with `gaussianx.experiment.digitize`. When numerical tables are already available, compare against them directly; for example, the [repulsive Hubbard benchmark](hubbard/README.md) separates replaying six published NeuralHubbard values from optimizing a new trial state.
 
-    Calculations can also be [reused across models](reuse/README.md), such as passing a [Holstein state](reuse/study_a_holstein.pdf) into a response calculation or applying the same transformation across [different spin systems](reuse/study_b_spins.pdf); the [comparison plots](reuse/comparisons.pdf) document where independent calculations agree.
+    The [tests of the library](https://github.com/LionSR/gaussianx/tree/main/test) compare its states, transformations, and solvers with exact calculations for small systems.
 
     To isolate a discrepancy in a transformed state, test the [conditional displacement](moving_frame/README.md) separately. For fermionic overlaps, [compare Fermix with PFAPACK](pfaffian/README.md) before testing [local determinant and Pfaffian updates](pfaffian/UPDATES.md).
 

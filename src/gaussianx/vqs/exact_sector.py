@@ -353,8 +353,3 @@ class ExactKet(VariationalState):
         values = values / jnp.sum(self.psi.real**2 + self.psi.imag**2)
         pairs = jnp.diag(doublons).astype(jnp.result_type(self.psi, doublons))
         return pairs.at[rows, cols].set(values).at[cols, rows].set(values.conj())
-
-    def one_spin_rdm(self) -> Array:
-        r"""For 1-down 1-up sectors of shape `(n_sites, n_sites)`, return the down-spin RDM $C C^\dagger$."""
-        psi_n = self.psi / jnp.linalg.norm(self.psi)
-        return psi_n @ psi_n.conj().T

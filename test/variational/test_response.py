@@ -102,6 +102,7 @@ def test_stationary_response():
         else:
             obs = two.observables(s, model, T, m)
             assert obs["rho_s"] > 0.2 and obs["Delta_pi"] < -0.3
+        assert min(two.support(s, model, T, m)) > 0  # required by the implicit equations
         dx, err, ok = response((s, m))
         assert ok and err < 1e-10
         assert_allclose(dx[1], slope, rtol=1e-8)
