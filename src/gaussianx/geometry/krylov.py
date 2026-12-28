@@ -229,17 +229,20 @@ def eigsh(
         return jnp.argsort({"SA": evals, "LA": -evals, "LM": -jnp.abs(evals)}[which])
 
     size = float(jnp.linalg.norm(apply(start)) / jnp.linalg.norm(start))  # root mean square energy of `start`
-    x0 = from_jax(start.reshape(-1))
-    if n <= max(ncv, count + 1):
-        evals, V = eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
-        V = V[:, wanted_first(evals)[:count]]
-    elif precondition is not None:
-        with warnings.catch_warnings():  # `converged` reports an unfinished run
-            warnings.simplefilter("ignore", UserWarning)
-            M = operator(lambda x: precondition(x.reshape(shape)).reshape(-1))
-            V = to_jax(linalg.lobpcg(operator(apply), x0[:, None], M=M, tol=tol, maxiter=max_steps, largest=False)[1])
-    else:
-        options = {"k": count, "which": which, "v0": x0, "ncv": ncv}
+
+    def search(x0):
+        """Vectors that the library finds from `x0`, as columns, and whether it did so within `max_steps` products."""
+        if n <= max(ncv, count + 1):
+            evals, V = eigh(jnp.stack([apply(e) for e in jnp.eye(n, dtype=dtype)], axis=1))
+            return V[:, wanted_first(evals)[:count]], True
+        left = max(1, max_steps - steps)
+        if precondition is not None:
+            with warnings.catch_warnings():  # `converged` reports an unfinished run
+                warnings.simplefilter("ignore", UserWarning)
+                M = operator(lambda x: precondition(x.reshape(shape)).reshape(-1))
+                V = linalg.lobpcg(operator(apply), x0[:, None], M=M, tol=tol, maxiter=left, largest=False)[1]
+            return to_jax(V), True
+        options, finished = {"k": count, "which": which, "v0": x0, "ncv": ncv}, True
         if hasattr(linalg, "ArpackNoConvergence"):
             # ARPACK first multiplies the start vector by the matrix, which removes a level of energy zero from
             # it (https://github.com/scipy/scipy/issues/26823). A shift moves the wanted level away from zero:
@@ -250,25 +253,35 @@ def eigsh(
             # Its tolerance is relative to the shifted energy. A restart takes about ncv / 2 products.
             limits = {
                 "tol": max(0.5 * tol / (1.0 + abs(shift)), eps),
-                "maxiter": 1 + max(0, max_steps - ncv) // max(1, ncv // 2),
+                "maxiter": 1 + max(0, left - ncv) // max(1, ncv // 2),
             }
             try:
                 V = linalg.eigsh(shifted, **options, **limits)[1]
             except linalg.ArpackNoConvergence:
-                V = linalg.eigsh(shifted, **options, tol=np.inf)[1]
+                V, finished = linalg.eigsh(shifted, **options, tol=np.inf)[1], False
         else:  # CuPy, which returns its last vectors if they have not converged
-            V = linalg.eigsh(operator(apply), **options, tol=0.5 * tol, maxiter=max_steps)[1]
+            V = linalg.eigsh(operator(apply), **options, tol=0.5 * tol, maxiter=left)[1]
         # The vectors of a degenerate level of a complex matrix are not orthogonal in ARPACK.
-        V = to_jax(V) if count == 1 else jnp.linalg.qr(to_jax(V))[0]
+        return (to_jax(V) if count == 1 else jnp.linalg.qr(to_jax(V))[0]), finished
 
-    X = (V / jnp.linalg.norm(V, axis=0)).T
-    HX = jnp.stack([apply(x) for x in X])
-    evals = jnp.sum(X.conj() * HX, axis=1).real
-    order = wanted_first(evals)
-    evals, X, HX = evals[order], X[order], HX[order]
-    residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
-    limit = jnp.maximum(tol * jnp.maximum(1.0, jnp.abs(evals)), 100 * eps * size)
-    converged, evecs = jnp.all(residual <= limit), X.reshape(count, *shape)
+    x0, best = from_jax(start.reshape(-1)), np.inf
+    while True:
+        V, finished = search(x0)
+        X = (V / jnp.linalg.norm(V, axis=0)).T
+        HX = jnp.stack([apply(x) for x in X])
+        evals = jnp.sum(X.conj() * HX, axis=1).real
+        order = wanted_first(evals)
+        evals, X, HX = evals[order], X[order], HX[order]
+        residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
+        limit = jnp.maximum(tol * jnp.maximum(1.0, jnp.abs(evals)), 100 * eps * size)
+        converged = jnp.all(residual <= limit)
+        # The libraries stop at their own estimate of the residual. If the true one of a single pair is larger, which
+        # happens when the level is degenerate, the search continues from this vector as long as that helps. The
+        # last condition also ends it when a product is not finite.
+        if converged or not finished or count > 1 or steps >= max_steps or not residual[0] < 0.5 * best:
+            break
+        best, x0 = residual[0], from_jax(X[0])
+    evecs = X.reshape(count, *shape)
     if k is None:
         evals, evecs, residual = evals[0], evecs[0], residual[0]
     return SolveResult((evals, evecs), residual, jnp.asarray(steps), converged)

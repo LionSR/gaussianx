@@ -143,9 +143,9 @@ def _project_bond(state, a_plus, a_minus, b_plus, b_minus):
     return new
 
 
-def _reference_state(t, y, z, L1, L2):
+def _reference_state(sites, L1, L2):
     """|psi_b> as {(fermion bits, link fluxes (s..., t...)): amplitude} with vacuum boundaries below and above."""
-    tensors = [np.asarray(A) for A in gpeps.gauged_site_tensors(t, y, z)]
+    tensors = [np.asarray(A) for A in sites]
     n_link = L1 * L2
     state = {(0, (0,) * (2 * n_link)): 1.0 + 0.0j}
     for x2, x1 in itertools.product(range(L2), range(L1)):
@@ -218,10 +218,18 @@ def _gauss_violation(state, L1, L2):
     return worst
 
 
-def _finite_cylinder(L1):
-    """Vacuum boundary vectors: the library observables then span a finite cylinder exactly."""
-    v = jnp.zeros((6,) * L1, dtype=jnp.complex128).at[(0,) * L1].set(1.0)
-    return v, v, 1.0
+def _finite_cylinder(t, y, z, L1):
+    """A cylinder with vacuum boundary vectors: its observables then span a finite cylinder exactly."""
+    cylinder = gpeps.GaugedCylinder(t, y, z, L1)
+    vacuum = jnp.zeros((6,) * L1).at[(0,) * L1].set(1.0)
+    cylinder.boundary = vacuum, vacuum, 1.0
+    return cylinder
+
+
+def _dense(row, L1):
+    """Matrix of a transfer row."""
+    basis = jnp.eye(6**L1).reshape((-1,) + (6,) * L1)
+    return jax.vmap(lambda v: gpeps.apply_row(row, v))(basis).reshape(6**L1, -1).T
 
 
 def _loop_shifts(L1, l1, l2):
@@ -242,45 +250,39 @@ def _loop_shifts(L1, l1, l2):
 def test_row_mpo_observables_match_operator_level_contraction(t, L1, L2):
     """Gauss law, Wilson, 't Hooft, meson and horseshoe values agree with the reference to 1e-12."""
     with jax.enable_x64():
-        y, z = 0.7, 1.3
-        ref = _reference_state(t, y, z, L1, L2)
+        cylinder, l2 = _finite_cylinder(t, 0.7, 1.3, L1), L2 - 1
+        ref = _reference_state(cylinder.sites, L1, L2)
         assert _gauss_violation(ref, L1, L2) == 0.0
         if t == 0.0:
             assert all(bits == 0 for bits, _ in ref)  # no matter in the pure gauge state
 
-        fp, l2 = _finite_cylinder(L1), L2 - 1
-        norm = gpeps.thooft_loop_expectation(t, y, z, L1, 1, L2, q=0.0, fixed_point=fp)
+        norm = cylinder.thooft_loop(1, L2, q=0.0)
         np.testing.assert_allclose(norm.real, sum(abs(v) ** 2 for v in ref.values()), rtol=1e-12)
 
         for l1 in range(1, L1):
-            wilson = gpeps.rectangular_wilson_loop(t, y, z, L1, l1, [l2], fixed_point=fp)[0] / norm
+            wilson = cylinder.wilson_loops(l1, [l2])[0] / norm
             np.testing.assert_allclose(wilson, _expect(ref, L1, L2, shifts=_loop_shifts(L1, l1, l2)), atol=1e-12)
             sites = [(x, r) for x in range(l1) for r in range(L2)]
-            thooft = gpeps.thooft_loop_expectation(t, y, z, L1, l1, L2, q=0.7, fixed_point=fp) / norm
+            thooft = cylinder.thooft_loop(l1, L2, q=0.7) / norm
             np.testing.assert_allclose(thooft, _expect(ref, L1, L2, phases=(0.7, sites)), atol=1e-12)
 
         # Non-contractible Wilson loops on the first and last row, and the squared loop
-        A = gpeps.gauged_site_tensors(t, y, z)
-        zeros = [0] * L1
         for rows in ({0: +1}, {0: +1, l2: +1}, {0: +2}):
-            v = fp[0]
+            v = cylinder.boundary[0]
             for r in range(L2):
-                sites = [A[(x + r) % 2] for x in range(L1)]
-                v = gpeps.apply_gauged_row_mpo(
-                    gpeps.build_gauged_row_mpo(sites, zeros, zeros, [rows.get(r, 0)] * L1), v
-                )
+                v = gpeps.apply_row(cylinder.row(r % 2, right=[rows.get(r, 0)] * L1), v)
             shifts = {("s", x, r): d for r, d in rows.items() for x in range(L1)}
             np.testing.assert_allclose(v[(0,) * L1] / norm, _expect(ref, L1, L2, shifts=shifts), atol=1e-12)
 
         if t > 0.0:
-            meson = gpeps.meson_string_expectation(t, y, z, L1, [l2], fixed_point=fp)[0] / norm
+            meson = cylinder.meson_strings([l2])[0] / norm
             exact = _expect(
                 ref, L1, L2, create=[(0, l2), (0, 0)], shifts={("t", 0, r): +1 for r in range(l2)}
             )
             assert abs(exact) > 1e-3
             np.testing.assert_allclose(meson, exact, atol=1e-12)
         if t > 0.0 and L1 == 4:
-            half, _, _ = gpeps.fredenhagen_marcu_horseshoe(t, y, z, L1, [l2], width=2, fixed_point=fp)
+            half, _, _ = cylinder.horseshoe([l2], width=2)
             shifts = {("s", 1, 0): -1, ("s", 1, l2): +1, **{("t", 1, r): +1 for r in range(l2)}}
             exact = _expect(ref, L1, L2, create=[(2, l2), (2, 0)], shifts=shifts)
             assert abs(exact) > 1e-3
@@ -291,20 +293,9 @@ def test_loop_correlator_matches_dense_transfer_matrices():
     """Connected correlator of non-contractible loops on the infinite cylinder from dense row matrices."""
     with jax.enable_x64():
         L1, l2_max = 2, 5
-        zeros = [0] * L1
-        basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
         for t, y, z in [(0.7, 0.8, 0.6), (0.0, 1.32, 1.77)]:
-            A = gpeps.gauged_site_tensors(t, y, z)
-            plain, loop = (
-                [
-                    jax.vmap(lambda v, Ws=Ws: gpeps.apply_gauged_row_mpo(Ws, v))(basis).reshape(6**L1, -1).T
-                    for Ws in (
-                        gpeps.build_gauged_row_mpo([A[(x + r) % 2] for x in range(L1)], zeros, zeros, shift)
-                        for r in (0, 1)
-                    )
-                ]
-                for shift in (zeros, [1] * L1)
-            )
+            cylinder = gpeps.GaugedCylinder(t, y, z, L1)
+            plain, loop = ([_dense(cylinder.row(r, right=[shift] * L1), L1) for r in (0, 1)] for shift in (0, 1))
             lam, vecs = jnp.linalg.eigh(plain[1] @ plain[0])
             right = vecs[:, -1]
             # Left boundary above a row of parity r: T_even right above an even row, right above an odd one
@@ -316,131 +307,110 @@ def test_loop_correlator_matches_dense_transfer_matrices():
                 dense.append(jnp.vdot(left[l2 % 2], loop[l2 % 2] @ cur) / jnp.sqrt(lam[-1]) - w_dense**2)
                 cur = plain[l2 % 2] @ cur / jnp.sqrt(lam[-1])
 
-            w, corr = gpeps.wilson_loop_correlator(t, y, z, L1, l2_max)
+            w, corr = cylinder.loop_correlator(l2_max)
             np.testing.assert_allclose(w, w_dense, rtol=1e-9)
             np.testing.assert_allclose(corr[1:], jnp.stack(dense), rtol=1e-6, atol=1e-13 * abs(complex(dense[0])))
             assert abs(complex(dense[-1])) < abs(complex(dense[0]))
 
+        # Far below the rounding error of <W>^2 the correlator still falls by the same factor from row to row
+        w, corr = gpeps.GaugedCylinder(0.0, 0.1, 0.1, 4).loop_correlator(20)
+        assert abs(float(corr[-1])) < 1e-30 * float(w) ** 2
+        np.testing.assert_allclose(corr[11:] / corr[10:-1], corr[10] / corr[9], rtol=1e-8)
 
-def test_degenerate_leading_eigenvalue_is_detected_by_two_starts():
-    """At (y, z) = (1, 0) the leading eigenvalue is degenerate: one start can miss it, two starts expose it."""
+
+def test_transfer_operator_and_its_gap():
+    """The rows are real, T_odd is the transpose of T_even, and the gap agrees with dense diagonalization.
+
+    At (y, z) = (1, 0) the largest eigenvalue is degenerate, so the gap vanishes.
+    """
     with jax.enable_x64():
         L1 = 2
-        basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
-        for t, y, z, degenerate in [(1.0, 1.0, 0.0, True), (0.0, 1.0, 0.0, True), (1.0, 1.0, 0.05, False)]:
-            T_even, T_odd = (
-                jax.vmap(lambda v, Ws=Ws: gpeps.apply_gauged_row_mpo(Ws, v))(basis).reshape(6**L1, -1).T
-                for Ws in gpeps._plain_rows(gpeps.gauged_site_tensors(t, y, z), L1)
-            )
-            dense = np.linalg.eigvalsh(np.asarray(T_odd @ T_even))[::-1]
-            assert (dense[0] - dense[1] < 1e-10 * dense[0]) == degenerate
-            deficit = float(gpeps.gauged_leading_degeneracy(t, y, z, L1))
-            res = gpeps.gauged_transfer_spectrum(t, y, z, L1)
-            if degenerate:
-                assert deficit > 1e-2
-                # One start returns either the second copy or the next distinct eigenvalue
-                distinct = dense[dense < dense[0] * (1.0 - 1e-8)]
-                candidates = np.append(distinct[:1], dense[0])
-                assert np.min(np.abs(candidates - float(res.lam2))) < 1e-8 * dense[0]
-                assert float(res.residual) < 1e-9
-            else:
-                assert deficit < 1e-8
-                np.testing.assert_allclose(res.gap, 1.0 - dense[1] / dense[0], atol=1e-9)
-
-
-def test_transfer_operator_hermiticity_and_spectrum():
-    """T_odd = T_even^dagger, and matrix-free eigenvalues of T_2 match dense diagonalization."""
-    with jax.enable_x64():
-        L1 = 2
-        zeros = [0] * L1
-        basis = jnp.eye(6**L1, dtype=jnp.complex128).reshape((-1,) + (6,) * L1)
-        for t, y, z in [(1.0, 0.65, 1.5), (0.0, 1.32, 1.77), (0.0, 0.1, 0.1), (1.0, 5.0, 0.1)]:
-            A = gpeps.gauged_site_tensors(t, y, z)
-            rows = [
-                gpeps.build_gauged_row_mpo([A[(x + r) % 2] for x in range(L1)], zeros, zeros, zeros)
-                for r in (0, 1)
-            ]
-            T_even, T_odd = (
-                jax.vmap(lambda v, Ws=Ws: gpeps.apply_gauged_row_mpo(Ws, v))(basis).reshape(6**L1, -1).T
-                for Ws in rows
-            )
-            np.testing.assert_allclose(T_odd, T_even.conj().T, atol=1e-13 * float(jnp.max(jnp.abs(T_even))))
-            dense = jnp.linalg.eigvalsh(T_odd @ T_even)[::-1]
-
-            res = gpeps.gauged_transfer_spectrum(t, y, z, L1)
-            assert float(res.residual) < 1e-9
-            np.testing.assert_allclose(res.lam1, dense[0], rtol=1e-10)
-            np.testing.assert_allclose(res.lam2, dense[1], rtol=1e-8, atol=1e-10 * float(dense[0]))
-            np.testing.assert_allclose(res.gap, 1.0 - dense[1] / dense[0], atol=1e-9)
+        points = [(1.0, 0.65, 1.5), (0.0, 1.32, 1.77), (0.0, 0.1, 0.1), (1.0, 5.0, 0.1), (1.0, 1.0, 0.05)]
+        for t, y, z in [*points, (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]:
+            cylinder = gpeps.GaugedCylinder(t, y, z, L1)
+            even, odd = (_dense(row, L1) for row in cylinder.transfer)
+            assert even.dtype == odd.dtype == jnp.float64
+            np.testing.assert_allclose(odd, even.T, atol=1e-13 * float(jnp.max(jnp.abs(even))))
+            dense = jnp.linalg.eigvalsh(odd @ even)[::-1]
+            np.testing.assert_allclose(cylinder.gap(), 1.0 - dense[1] / dense[0], atol=1e-13)
+            assert (float(cylinder.gap()) < 1e-13) == ((y, z) == (1.0, 0.0))
             # The zero-flux boundary converges to the leading eigenvector
-            _, _, scale = gpeps.gauged_cylinder_fixed_point(t, y, z, L1)
-            np.testing.assert_allclose(scale**2, dense[0], rtol=1e-10)
+            np.testing.assert_allclose(cylinder.boundary[2] ** 2, dense[0], rtol=1e-12)
 
-        # (y, z) -> (-y, -z) is a virtual symmetry
-        r_pos = gpeps.gauged_transfer_spectrum(1.0, 0.65, 1.5, L1)
-        r_neg = gpeps.gauged_transfer_spectrum(1.0, -0.65, -1.5, L1)
-        np.testing.assert_allclose(r_pos.gap, r_neg.gap, atol=1e-10)
-        # In the pure gauge state the signs of y and z are separately irrelevant
-        gaps = [
-            float(gpeps.gauged_transfer_spectrum(0.0, sy * 0.8, sz * 0.45, L1).gap)
-            for sy in (1, -1)
-            for sz in (1, -1)
-        ]
-        np.testing.assert_allclose(gaps, gaps[0], atol=1e-10)
-        # With matter only the joint sign flip is a symmetry
-        r_mixed = gpeps.gauged_transfer_spectrum(1.0, -0.65, 1.5, L1)
-        assert abs(float(r_mixed.gap) - float(r_pos.gap)) > 1e-3
+        def gap(*parameters):
+            return float(gpeps.GaugedCylinder(*parameters, L1).gap())
+
+        # (y, z) -> (-y, -z) is a virtual symmetry, and without matter each sign alone is one too
+        np.testing.assert_allclose(gap(1.0, -0.65, -1.5), gap(1.0, 0.65, 1.5), atol=1e-13)
+        assert abs(gap(1.0, -0.65, 1.5) - gap(1.0, 0.65, 1.5)) > 1e-3
+        gaps = [gap(0.0, sy * 0.8, sz * 0.45) for sy in (1, -1) for sz in (1, -1)]
+        np.testing.assert_allclose(gaps, gaps[0], atol=1e-13)
+
+
+def test_strong_flux_in_single_precision():
+    """The amplitudes of a vertex are normalized, so that a row with large y or z does not overflow."""
+    for t, y, z in [(0.0, 5.0, 0.1), (1.0, 5.0, 0.1), (0.0, 0.1, 4.0)]:
+        with jax.enable_x64(False):
+            gap = gpeps.GaugedCylinder(t, y, z, 4).gap()
+        np.testing.assert_allclose(gap, gpeps.GaugedCylinder(t, y, z, 4).gap(), atol=1e-5)
+
+
+def test_gauged_cylinder_refuses_what_it_cannot_contract():
+    with pytest.raises(ValueError, match="real y and z"):
+        gpeps.GaugedCylinder(0.0, 0.3 + 0.4j, 1.0, 4)
+    with pytest.raises(ValueError, match="even for t != 0"):
+        gpeps.GaugedCylinder(1.0, 0.3, 1.0, 5)
 
 
 @pytest.mark.parametrize(("L1", "y"), [(4, 0.7), (5, 1.3), (6, 0.4)])
 def test_decoupled_limit_cat_state_wilson_loop(L1, y):
     """At t = z = 0 each row is the cat state of Eq. (150), which fixes |<W^NC>| in closed form."""
     with jax.enable_x64():
-        w, _ = gpeps.wilson_loop_correlator(0.0, y, 0.0, L1, 1)
+        cylinder = gpeps.GaugedCylinder(0.0, y, 0.0, L1)
+        # For y > 1 the leading eigenvector of the whole operator has flux, which this boundary must not reach
+        np.testing.assert_allclose(cylinder.boundary[0][(0,) * L1], 1.0, rtol=1e-12)
+        w, _ = cylinder.loop_correlator(1)
         a, b = 1.0 + y ** (2 * L1), y**L1
         np.testing.assert_allclose(jnp.abs(w), 2.0 * a * b / (a * a + 2.0 * b * b), rtol=1e-12)
         # Rows and columns decouple: a finite Wilson line violates the Gauss law of its 1D state
-        loops = gpeps.rectangular_wilson_loop(0.0, y, 0.0, L1, 2, [1, 2])
-        np.testing.assert_allclose(loops, 0.0, atol=1e-14)
+        np.testing.assert_allclose(cylinder.wilson_loops(2, [1, 2]), 0.0, atol=1e-14)
 
 
 def test_pure_gauge_wilson_area_vs_perimeter_and_thooft_unity():
     """At t=0, L1=6: area law with chi = 0.67 in phase B (paper value), perimeter law in C and D."""
     with jax.enable_x64():
         L1 = 6
-        fp_B = gpeps.gauged_cylinder_fixed_point(0.0, 1.32, 1.77, L1)
-        W_B = jnp.stack(
-            [gpeps.rectangular_wilson_loop(0.0, 1.32, 1.77, L1, l1, [1, 2, 3, 4], fixed_point=fp_B) for l1 in [1, 2, 3]]
-        )
+
+        def loops(cylinder):
+            return jnp.stack([cylinder.wilson_loops(l1, [1, 2, 3, 4]) for l1 in (1, 2, 3)])
+
+        phase_b = gpeps.GaugedCylinder(0.0, 1.32, 1.77, L1)
+        W_B = loops(phase_b)
         # Rotation invariance W(l1, l2) = W(l2, l1), up to the finite-circumference wrap
         np.testing.assert_allclose(W_B[:, :3], W_B[:, :3].T, rtol=1e-7)
         assert abs(float(gpeps.creutz_ratio(W_B)[-1, -1]) - 0.67) < 0.01
 
         for y, z, chi_tol in [(0.1, 0.1, 1e-4), (5.0, 0.1, 1e-6)]:
-            fp = gpeps.gauged_cylinder_fixed_point(0.0, y, z, L1)
-            W = jnp.stack(
-                [gpeps.rectangular_wilson_loop(0.0, y, z, L1, l1, [1, 2, 3, 4], fixed_point=fp) for l1 in [1, 2, 3]]
-            )
+            W = loops(gpeps.GaugedCylinder(0.0, y, z, L1))
             assert abs(float(gpeps.creutz_ratio(W)[-1, -1])) < chi_tol
 
-        th0 = gpeps.thooft_loop_expectation(0.0, 1.32, 1.77, L1, l1=2, l2=3, q=1.0, fixed_point=fp_B)
-        np.testing.assert_allclose(th0, 1.0, atol=1e-13)
+        np.testing.assert_allclose(phase_b.thooft_loop(2, 3), 1.0, atol=1e-13)
 
 
 def test_dynamical_matter_meson_decay_and_horseshoe_screening():
     """At t=1, L1=6: mesons decay, rho(l) decays in phase B and saturates in phase C."""
     with jax.enable_x64():
         L1, lengths = 6, [1, 3, 5]
-        fp_B = gpeps.gauged_cylinder_fixed_point(1.0, 1.32, 1.77, L1)
-        m_B = jnp.abs(gpeps.meson_string_expectation(1.0, 1.32, 1.77, L1, lengths, fixed_point=fp_B))
+        phase_b = gpeps.GaugedCylinder(1.0, 1.32, 1.77, L1)
+        m_B = jnp.abs(phase_b.meson_strings(lengths))
         assert float(m_B[0]) > float(m_B[1]) > float(m_B[2]) > 0.0
-        _, _, rho_B = gpeps.fredenhagen_marcu_horseshoe(1.0, 1.32, 1.77, L1, lengths, width=4, fixed_point=fp_B)
+        _, _, rho_B = phase_b.horseshoe(lengths)
         assert float(rho_B[0]) > 5.0 * float(rho_B[1]) > 20.0 * float(rho_B[2])
 
-        _, _, rho_C = gpeps.fredenhagen_marcu_horseshoe(1.0, 0.1, 0.1, L1, lengths, width=4)
+        _, _, rho_C = gpeps.GaugedCylinder(1.0, 0.1, 0.1, L1).horseshoe(lengths)
         assert abs(float(jnp.log(rho_C[1])) - float(jnp.log(rho_C[2]))) < 0.02
         assert -1.2 < float(jnp.log(rho_C[2])) < -0.9
 
         # Matter charges fluctuate inside the block, so the 't Hooft loop drops below one
-        th = gpeps.thooft_loop_expectation(1.0, 1.32, 1.77, L1, 2, 3, q=1.0, fixed_point=fp_B)
+        th = phase_b.thooft_loop(2, 3)
         assert abs(complex(th).imag) < 1e-12 and 0.1 < complex(th).real < 0.999
