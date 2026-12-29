@@ -53,21 +53,6 @@ def test_exact_two_body_binding_energy_matches_fock_ed_1d_and_2d():
             assert abs(eb_2d - eb_ed_2d) < 1.0e-10
 
 
-def test_two_body_fgs_converges_toward_exact_and_matches_riemannian():
-    """The FGS pair binds less than the exact one, approaches it with the chain length, and needs no BCS ansatz."""
-    with jax.enable_x64():
-        eb_exact_1d = hf.exact_two_body_binding_energy_1d(-10.0)
-        eb_20 = hf.two_body_fgs_binding_energy(-10.0, shape=(20,))
-        eb_60 = hf.two_body_fgs_binding_energy(-10.0, shape=(60,))
-        assert eb_20 < eb_60 < eb_exact_1d
-        assert abs(eb_60 - eb_exact_1d) < 0.02
-
-        # Cross-check method="bcs" vs method="riemannian" on 1D L=6
-        eb_bcs = hf.two_body_fgs_binding_energy(-4.0, shape=(6,), method="bcs")
-        eb_riem = hf.two_body_fgs_binding_energy(-4.0, shape=(6,), method="riemannian")
-        assert abs(eb_bcs - eb_riem) < 1.0e-7
-
-
 def test_paired_start_with_one_interaction_per_site():
     """Without hopping, a site with energy 1 and pairing d has the amplitude d / (2 sqrt(1 + d^2))."""
     with jax.enable_x64():
@@ -77,27 +62,18 @@ def test_paired_start_with_one_interaction_per_site():
         np.testing.assert_allclose(amplitude, np.diag(d / (2 * np.hypot(1, d))), atol=1e-14)
 
 
-def test_balanced_fgs_variational_bound_and_filling():
-    """Balanced FGS hits the target density and stays above the exact energy with either solver."""
+def test_balanced_state_is_the_lowest_gaussian_state():
+    """At the same chemical potential, a minimization over all Gaussian states ends at the energy of the BCS state."""
     with jax.enable_x64():
         for shape, rho, U in [((4,), 0.25, -6.0), ((2, 2), 0.5, -4.0)]:
-            V = int(np.prod(shape))
-            n_spin = int(round(rho * V))
-            res_bcs = hf.solve_balanced_hubbard_fgs(shape, rho=rho, U=U, method="bcs")
-            res_riem = hf.solve_balanced_hubbard_fgs(
-                shape, rho=rho, U=U, method="riemannian", tol=1.0e-9
-            )
-            e_ed, _ = _fock_hubbard_ground_state(shape, n_up=n_spin, n_dn=n_spin, U=U)
-
-            assert abs(float(res_bcs.observables.rho_up) - rho) < 1.0e-10
-            assert abs(float(res_bcs.observables.rho_dn) - rho) < 1.0e-10
-            assert abs(float(res_riem.observables.rho_up) - rho) < 1.0e-7
-            assert abs(float(res_riem.observables.rho_dn) - rho) < 1.0e-7
-            assert abs(
-                float(res_bcs.observables.energy_total)
-                - float(res_riem.observables.energy_total)
-            ) < 1.0e-7
-            assert float(res_bcs.observables.energy_total) >= e_ed - 1.0e-10
+            sol = hf.solve_balanced_hubbard_fgs(shape, rho, U)
+            H = ng.operator.Hubbard(ng.lattice.rectangular_hopping(shape, pbc=True), U).with_potential(-sol.mu)
+            lowest = ng.minimizers.minimize(H, hf.mean_field_start(H, shape, "bcs"), tol=1e-9).checked()
+            energy, n = float(sol.observables.energy_total), round(4 * rho)
+            np.testing.assert_allclose(lowest.objective, energy - 2 * n * sol.mu, atol=1e-10)
+            np.testing.assert_allclose([sol.observables.rho_up, sol.observables.rho_dn], rho, atol=1e-10)
+            np.testing.assert_allclose(jnp.trace(lowest.value.density_matrix).real, 2 * n, atol=1e-6)
+            assert energy >= _fock_hubbard_ground_state(shape, n_up=n, n_dn=n, U=U)[0]
 
 
 def test_balanced_fgs_double_occupancy_limits():
@@ -116,53 +92,6 @@ def test_balanced_fgs_double_occupancy_limits():
         for open_shape in ((20,), (4, 4)):
             r0 = hf.solve_balanced_hubbard_fgs(open_shape, rho=0.5, U=0.0)
             assert abs(float(r0.observables.double_occupancy) - 0.25) < 1.0e-12
-
-
-def test_imbalanced_densities_energies_and_particle_hole_duality():
-    """Check densities, fixed-sector comparisons and transformed expectation values."""
-    with jax.enable_x64():
-        for shape, n_up, U in [((4,), 1, -4.0), ((2, 2), 1, -5.0)]:
-            V = int(np.prod(shape))
-            n_dn = V - n_up
-            rho_up = n_up / V
-            rho_dn = n_dn / V
-
-            res_fflo = hf.solve_imbalanced_ph_hubbard_fgs(
-                shape, n_up=n_up, U=U, ansatz="fflo", n_restarts=2, seed=0
-            )
-            res_col = hf.solve_imbalanced_ph_hubbard_fgs(
-                shape, n_up=n_up, U=U, ansatz="collinear", n_restarts=2, seed=0
-            )
-            e_ed, _ = _fock_hubbard_ground_state(shape, n_up=n_up, n_dn=n_dn, U=U)
-
-            # Exact target densities after SU(2) spin alignment + partial PH transform
-            assert abs(float(res_fflo.observables.rho_up) - rho_up) < 1.0e-10
-            assert abs(float(res_fflo.observables.rho_dn) - rho_dn) < 1.0e-10
-            assert abs(float(res_col.observables.rho_up) - rho_up) < 1.0e-10
-            assert abs(float(res_col.observables.rho_dn) - rho_dn) < 1.0e-10
-
-            # Compare with the fixed-sector energies for these two examples.
-            assert float(res_fflo.observables.energy_total) >= e_ed - 1.0e-10
-            assert float(res_col.observables.energy_total) >= e_ed - 1.0e-10
-
-            # Evaluate the repulsive observables directly on the transformed
-            # orbitals, independently of the reported energy shift.
-            hopping = ng.lattice.rectangular_hopping(shape, pbc=True)
-            for trial in (res_fflo, res_col):
-                rep = hf.partial_particle_hole_state(trial.state, shape)
-                observables = hf.hubbard_fgs_observables(rep, hopping, -U)
-                np.testing.assert_allclose(
-                    trial.repulsive_energy_per_site,
-                    observables.energy_per_site,
-                    atol=1e-12,
-                    rtol=0.0,
-                )
-                np.testing.assert_allclose(
-                    trial.repulsive_double_occupancy,
-                    observables.double_occupancy,
-                    atol=1e-12,
-                    rtol=0.0,
-                )
 
 
 def test_partial_particle_hole_observables_and_staggered_sign():
@@ -233,8 +162,8 @@ def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
         assert solved == [(1, 1), (1, 3), (1, 4), (2, 3)]
 
 
-def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():
-    """Wick pairing correlation C_p and SpinImbalancedHubbard.energy match exact Fock expectation values."""
+def test_pair_correlation_matches_fock():
+    """The pair correlation from Wick's theorem equals the expectation value in Fock space."""
     with jax.enable_x64():
         shape = (2,)
         h0 = ng.lattice.rectangular_hopping(shape, pbc=True)
@@ -242,7 +171,6 @@ def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():
         st = res.state
         obs = hf.hubbard_fgs_observables(st, h0, -4.0)
 
-        # Exact Fock density matrix check for C_p and SpinImbalancedHubbard
         fspace = ng.fock.FermionFock(4)  # 0,1 = dn; 2,3 = up
         rho_fock = np.asarray(ng.fock.density_matrix(st, fspace))
         c_ops, cd_ops = fspace.fermion_ops()
@@ -255,16 +183,6 @@ def test_pairing_correlation_and_spin_imbalanced_operator_match_fock():
                 cp_op += cd_np[2 + i] @ cd_np[i] @ c_np[j] @ c_np[2 + j]
         cp_exact = float(np.real(np.trace(rho_fock @ cp_op))) / 4.0
         assert abs(float(obs.pairing_correlation) - cp_exact) < 1.0e-12
-
-        # SpinImbalancedHubbard energy check
-        H_imb = hf.SpinImbalancedHubbard.from_shape(shape, U=-4.0, mu_up=0.7, mu_dn=-0.3)
-        e_imb = float(H_imb.energy(st))
-        e_ref = (
-            float(obs.energy_total)
-            - 0.7 * float(jnp.sum(obs.n_up))
-            - (-0.3) * float(jnp.sum(obs.n_dn))
-        )
-        assert abs(e_imb - e_ref) < 1.0e-12
 
 
 def test_fermi_sea_occupancy_sweep():
@@ -349,27 +267,25 @@ def test_spinor_orbital_flow_agrees_with_full_nambu():
 
 
 def test_determinant_flow_preserves_spin_blocks_and_reports_cutoff():
+    """From orbitals without spin mixing, the flow agrees with that of a `SpinSlater`."""
     with jax.enable_x64():
         h = ng.lattice.rectangular_hopping((6,), pbc=True)
         H = ng.operator.Hubbard(h, 4.0)
-        x = hf.repulsive_hubbard_trial(h, (6,), 2, 4.0, 1, ansatz="collinear")
+        x = ng.vqs.SpinSlater(*jnp.linalg.qr(jax.random.normal(jax.random.PRNGKey(0), (2, 6, 2)))[0])
         m = jax.scipy.linalg.block_diag(x.down, x.up)
-        ys = [
-            hf.relax_hubbard_determinant(H, x0, dt=0.075, max_steps=20, tol=1e-10)
-            for x0 in (x, m)
-        ]
-        for y in ys:
-            assert not y.converged and y.steps == 20
-            assert y.objective < H.energy(x)
-            C = y.value.density_matrix
-            np.testing.assert_allclose(C @ C, C, atol=2e-14)
-            np.testing.assert_allclose(jnp.trace(C[:6, :6]), 2.0, atol=2e-14)
-        np.testing.assert_allclose(ys[0].value.Gamma_f, ys[1].value.Gamma_f, atol=2e-13)
-        H0 = ng.operator.Hubbard(h, 0.0)
-        y = hf.relax_hubbard_determinant(H0, m, dt=0.15, max_steps=1000, tol=1e-10)
+        options = dict(dt=0.075, tol=1e-10, max_steps=20)
+        y = hf.relax_hubbard_determinant(H, m, **options)
+        separate = ng.minimizers.minimize(H, x, "flow", retract_every=1, **options)
+        for end in (y, separate):
+            assert not end.converged and end.steps == 20
+            assert end.objective < H.energy(x)
+        np.testing.assert_allclose(y.value.Gamma_f, separate.value.Gamma_f, atol=2e-13)
+        C = y.value.density_matrix
+        np.testing.assert_allclose(C @ C, C, atol=2e-14)
+        np.testing.assert_allclose(jnp.trace(C[:6, :6]), 2.0, atol=2e-14)
+        y = hf.relax_hubbard_determinant(ng.operator.Hubbard(h, 0.0), m, dt=0.15, max_steps=1000, tol=1e-10)
         assert y.converged
         np.testing.assert_allclose(y.objective, -6.0, atol=2e-12)
-
 
 
 def test_two_body_pole_below_an_absolute_root_tolerance():
@@ -431,20 +347,6 @@ def test_paired_frame_flow_at_fixed_spin_imbalance():
             a = y.value.spin_block
             np.testing.assert_allclose(a@a,a,atol=1e-14)
             np.testing.assert_allclose(jnp.trace(a),3,atol=1e-13)
-
-
-def test_collinear_wave_respects_site_and_bond_reflections():
-    with jax.enable_x64():
-        h = ng.lattice.rectangular_hopping((12,), pbc=True)
-        for offset in (0.0, 0.5):
-            x = hf.repulsive_hubbard_trial(
-                h, (12,), 3, 5.0, 0, ansatz="collinear", offset=offset
-            )
-            spin = np.diag(x.down @ x.down.T - x.up @ x.up.T)
-            mirror = (round(2 * offset) - np.arange(12)) % 12
-            np.testing.assert_allclose(spin, spin[mirror], atol=2e-14)
-            np.testing.assert_allclose(spin, -np.roll(spin, 2), atol=2e-14)
-            assert abs(spin[0]) > 0.2
 
 
 def test_conical_spiral_projector_and_axial_sign():
