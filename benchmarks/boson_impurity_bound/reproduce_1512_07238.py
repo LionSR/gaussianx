@@ -1,348 +1,238 @@
-"""Reproduce Figs. 2, 3 and 4(a) of arXiv:1512.07238 (bound states in boson impurity models).
+r"""Compute Figs. 2, 3 and 4(a) of `arXiv:1512.07238`.
 
-Stages, each reading and writing CSV files under `data/`:
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py                             # everything
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage plot                # only the figures
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --figures variational.csv   # only one table
 
-    python reproduce_1512_07238.py variational             # ansatz on the infinite chain (lines)
-    python reproduce_1512_07238.py exact --list            # exact marker points, cheapest first
-    python reproduce_1512_07238.py exact --point 17        # one point; `--point all` runs every one in turn
-    python reproduce_1512_07238.py collect                 # merge new point files into data/exact.csv and summary.json
-    python reproduce_1512_07238.py plot                    # figures from the stored CSV files
-
-The paper's markers are DMRG on 1000 bath sites. The markers here are exact: the
-two-excitation T-matrix on 1001 sites or more, the three-excitation T-matrix on the same
-chain where its root is isolated (energy only), and otherwise diagonalization of the
-N-excitation sector on an open chain whose half-width is a fixed multiple of the
-variational localization length. Sectors above `--max-dimension` states and chains
-longer than `MAX_HALF_WIDTH` are not listed. Every point is stored on its own, so points
-can run independently, for instance as one job-array task each.
+Energies are in units of the hopping $J$, and the binding energy is $|E_N - \min(\Delta, 0)|$.
 """
 
-from __future__ import annotations
-
-import argparse
 import math
 from pathlib import Path
-import time
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+from matplotlib import pyplot as plt
+from matplotlib.axes import Axes
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.ticker import NullFormatter
+from scipy.interpolate import CubicSpline
 
-from gaussianx import plotting as plots
-from gaussianx.experiment import dump, read_rows, write_rows
+from digitize_1512_07238 import LINES, PANELS, SYMBOLS
+from gaussianx import lattice, plotting
+from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 from gaussianx.models import boson_impurity_bound as bi
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
-POINTS = DATA / "exact_points"
-ASSETS = HERE.parents[1] / "docs" / "assets" / "benchmarks" / "shi_2016_boson_impurity"
 
-# Marker couplings read off the published figures: 0.02-0.10 in steps of 0.01, then steps of 0.05.
-MARKER_OMEGAS = [round(0.01 * k, 2) for k in range(2, 11)] + [round(0.05 * k, 2) for k in range(3, 21)]
-LINE_OMEGAS = np.geomspace(0.015, 1.05, 60)
-# (N, Delta) pairs shown in Figs. 2-4.
-CASES = [(N, 0.0) for N in (2, 3, 4, 5)] + [(N, Delta) for N in (3, 4) for Delta in (0.2, -0.2)]
-FIG4_OMEGA = 0.5
-T_MATRIX_HALF_WIDTH = 500  # 1001 sites, the bath size of the paper's DMRG
-MAX_HALF_WIDTH = 1200  # longer bound states are skipped; the paper's 1000 sites would not hold them either
-WIDTH_FACTOR = 10.0  # half-width of the diagonalized chain in units of the variational xi_g
-RESIDUAL = 1e-9  # points with a larger residual norm are not stored
-
-VARIATIONAL_FIELDS = (
-    "N", "Delta", "Omega", "energy", "binding_energy", "alpha", "beta", "gamma", "e1", "e2",
-    "xi_g", "xi_e", "p_plus", "p_minus", "gradient", "converged",
-)  # fmt: skip
-EXACT_FIELDS = (
-    "N", "Delta", "Omega", "method", "half_width", "dimension", "energy", "binding_energy",
-    "impurity_occupation", "xi_g", "xi_e", "p_plus", "p_minus", "p_rest", "residual", "seconds",
-)  # fmt: skip
+CURVES = [(N, 0.0) for N in (2, 3, 4, 5)] + [(N, Delta) for N in (3, 4) for Delta in (0.2, -0.2)]
+# Couplings of the published symbols for every detuning, and those of the lines
+WEAK, STRONG = np.arange(4, 21) / 200, np.arange(3, 21) / 20
+COUPLINGS = {0.0: np.append(WEAK[::2], STRONG[:8]), 0.2: np.append(WEAK[8:], STRONG), -0.2: np.append(WEAK, STRONG)}
+GRID = np.unique([*np.geomspace(0.015, 1.05, 60).round(6), *WEAK, *STRONG])
 
 
-def binding_energy(energy, Delta):
-    """Distance of E_N below the lowest state without a bound boson: |E_N - Delta Theta(-Delta)|."""
-    return abs(energy - min(Delta, 0.0))
+def binding_energy(energy, Delta: float):
+    return np.abs(energy - min(Delta, 0.0))
 
 
-def table(path: Path) -> list[dict]:
-    """Rows of a stored table; empty fields (quantities a method does not give) read as NaN."""
-    return read_rows(path, types={"method": str}, default=lambda text: float(text) if text else math.nan)
+def curve(table: pd.DataFrame, N: int, Delta: float) -> pd.DataFrame:
+    return table[(table["N"] == N) & (table["Delta"] == Delta)].sort_values("Omega")
 
 
-def run_variational() -> None:
-    omegas = np.unique(np.concatenate([LINE_OMEGAS, MARKER_OMEGAS]))
-    sweep = jax.jit(
-        jax.vmap(
-            lambda Omega, Delta, N: bi.variational_bound_state(bi.BosonImpurityModel(Delta, Omega), N),
-            in_axes=(0, None, None),
-        )
-    )
+def variational() -> pd.DataFrame:
+    """The state with two modes on the infinite chain."""
+
+    @jax.jit
+    @jax.vmap
+    def solve(Delta, Omega, N):
+        return bi.variational_bound_state(bi.BosonImpurityModel(Delta, Omega), N)
+
+    tables = []
+    for N, Delta in CURVES:
+        found = jax.tree.map(np.asarray, solve(*np.broadcast_arrays(Delta, GRID, float(N))))
+        columns = {"N": N, "Delta": Delta, "Omega": GRID, "energy": found.objective}
+        columns["binding_energy"] = binding_energy(found.objective, Delta)
+        for names, name in ((("alpha", "beta", "gamma"), "amplitudes"), (("e1", "e2"), "poles")):
+            columns |= dict(zip(names, found.aux[name].T, strict=True))
+        columns |= {name: found.aux[name] for name in ("xi_g", "xi_e")}
+        columns |= dict(zip(("p_plus", "p_minus"), found.aux["correlation_eigenvalues"].T[:2], strict=True))
+        columns |= {"gradient": found.residual, "converged": found.converged.astype(int)}
+        tables.append(pd.DataFrame(columns))
+    return pd.concat(tables)
+
+
+def published_chain(Delta: float, Omega: float) -> tuple[bi.BosonImpurityModel, float]:
+    """Open chain of 1000 sites with the impurity on a middle one, and its lowest level, which the model has at zero."""
+    sites = jnp.arange(1000)
+    lowest = 2 - 2 * math.cos(math.pi / (sites.size + 1))
+    hopping = (2 - lowest) * jnp.eye(sites.size) + lattice.open_chain_hopping(sites.size)
+    distance = sites - sites.size // 2
+    coupling, r2 = (distance == 0).astype(hopping.dtype), jnp.diag(distance.astype(hopping.dtype) ** 2)
+    return bi.BosonImpurityModel(Delta - lowest, Omega, 1.0, hopping, coupling, r2), lowest
+
+
+def exact() -> pd.DataFrame:
+    """Exact states at the couplings of the published symbols.
+
+    `coarse_*` are results on fewer levels, whose energies grow by a factor of three instead of two from one to the
+    next. `open_*` belong to the chain of the published calculation, for the states that are wider than 50 sites.
+    """
     rows = []
-    for N, Delta in CASES:
-        start = time.perf_counter()
-        states = jax.tree.map(np.asarray, sweep(jnp.asarray(omegas), Delta, float(N)))
-        for i, Omega in enumerate(omegas):
-            energy = states.objective[i]
-            rows.append(
-                [N, Delta, f"{Omega:.12g}", repr(float(energy)), repr(float(binding_energy(energy, Delta)))]
-                + [repr(float(v)) for v in states.aux["amplitudes"][i]]
-                + [repr(float(v)) for v in states.aux["poles"][i]]
-                + [repr(float(states.aux["xi_g"][i])), repr(float(states.aux["xi_e"][i]))]
-                + [repr(float(v)) for v in states.aux["correlation_eigenvalues"][i, :2]]
-                + [f"{states.residual[i]:.3e}", int(states.converged[i])]
-            )
-        print(
-            f"variational N={N} Delta={Delta:+.1f}: {len(omegas)} couplings, "
-            f"{int(states.converged.sum())} converged, max gradient {states.residual.max():.1e}, "
-            f"{time.perf_counter() - start:.1f} s",
-            flush=True,
-        )
-    write_rows(DATA / "variational.csv", rows, VARIATIONAL_FIELDS)
+    for N, Delta in CURVES:
+        for Omega in map(float, COUPLINGS[Delta]):
+            chain = bi.BosonImpurityModel(Delta, Omega)
+            state, coarse = (bi.exact_fock_bound_state(chain, N, factor=factor) for factor in (2.0, 3.0))
+            levels, (p_plus, p_minus) = state.correlation_eigenvalues.size - 1, state.correlation_eigenvalues[:2]
+            row = {"N": N, "Delta": Delta, "Omega": Omega, "levels": levels}
+            # N bosons, or N - 1 bosons and the excited impurity
+            row["states"] = math.comb(levels + N - 1, N) + math.comb(levels + N - 2, N - 1)
+            row |= {"energy": state.energy, "binding_energy": binding_energy(state.energy, Delta)}
+            row |= {"impurity_occupation": state.impurity_occupation, "xi_g": state.xi_g, "xi_e": state.xi_e}
+            row |= {"p_plus": p_plus, "p_minus": p_minus, "p_rest": N - p_plus - p_minus, "residual": state.residual}
+            row |= {"coarse_binding_energy": binding_energy(coarse.energy, Delta), "coarse_xi_g": coarse.xi_g}
+            row["coarse_residual"] = coarse.residual
+            if state.xi_g > 50:
+                finite, lowest = published_chain(Delta, Omega)
+                opened = bi.exact_fock_bound_state(bi.effective_levels(finite, -jnp.geomspace(1e-7, 8, 21)), N)
+                row["open_binding_energy"] = binding_energy(opened.energy + N * lowest, Delta)
+                row |= {"open_xi_g": opened.xi_g, "open_residual": opened.residual}
+            rows.append({name: value if isinstance(value, int) else float(value) for name, value in row.items()})
+    return pd.DataFrame(rows)
 
 
-def exact_points(max_dimension: float) -> list[dict]:
-    """Marker points within reach, cheapest first: T-matrix points, then sectors by dimension."""
-    xi = {(row["N"], row["Delta"], row["Omega"]): row["xi_g"] for row in table(DATA / "variational.csv")}
-    points = []
-    for N, Delta in CASES:
-        for Omega in MARKER_OMEGAS:
-            half_width = max(30, math.ceil(WIDTH_FACTOR * xi[N, Delta, Omega]))
-            # N bath bosons, or N - 1 with the impurity excited.
-            dimension = math.comb(half_width + N, N) + math.comb(half_width + N - 1, N - 1)
-            # The three-excitation root is isolated only at positive detuning (see the README).
-            t_matrix = N == 2 or (N == 3 and Delta > 0)
-            if half_width <= MAX_HALF_WIDTH and (t_matrix or dimension <= max_dimension):
-                points.append({"N": N, "Delta": Delta, "Omega": Omega, "half_width": half_width, "dimension": dimension, "t_matrix": t_matrix})
-    return sorted(points, key=lambda point: (not point["t_matrix"], point["dimension"]))
+def agreement() -> pd.DataFrame:
+    """Relative differences of the published lines from the ansatz and of the symbols from the exact states.
 
-
-def point_file(point: dict) -> Path:
-    return POINTS / f"N{point['N']}_Delta{point['Delta']:+.1f}_Omega{point['Omega']:.2f}.csv"
-
-
-def stored_rows() -> dict[tuple, dict]:
-    """Collected rows and point files not yet collected, keyed by (N, Delta, Omega)."""
-    paths = [path for path in (DATA / "exact.csv", *sorted(POINTS.glob("*.csv"))) if path.exists()]
-    rows = [row for path in paths for row in read_rows(path)]
-    return {(int(row["N"]), float(row["Delta"]), float(row["Omega"])): row for row in rows}
-
-
-def run_exact(point: dict, max_dimension: float) -> None:
-    N, Delta, Omega, half_width = point["N"], point["Delta"], point["Omega"], point["half_width"]
-    start = time.perf_counter()
-    long_chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, max(half_width, T_MATRIX_HALF_WIDTH))
-    row = {"N": N, "Delta": Delta, "Omega": Omega, "method": "t_matrix", "half_width": long_chain.hopping.shape[0] - 1}
-    three_energy = float(bi.exact_three_excitation_energy(long_chain)) if N == 3 and point["t_matrix"] else math.nan
-    if N == 2:
-        state = bi.exact_two_excitation_bound_state(long_chain)
-    elif np.isfinite(three_energy):
-        state = None  # the three-excitation T-matrix gives the energy only
-        energy = three_energy
-    elif point["dimension"] > max_dimension:
-        print(f"skip N={N} Delta={Delta:+.1f} Omega={Omega}: {point['dimension']} states", flush=True)
-        return
-    else:
-        chain = bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width)
-        state = bi.exact_fock_bound_state(chain, N)
-        row |= {"method": "fock", "half_width": half_width, "dimension": point["dimension"]}
-        if not state.residual < RESIDUAL:
-            print(f"not converged N={N} Delta={Delta:+.1f} Omega={Omega}: residual {state.residual:.1e}", flush=True)
-            return
-    if state is not None:
-        state = jax.tree.map(np.asarray, state)
-        energy = float(state.energy)
-        p_plus, p_minus = state.correlation_eigenvalues[:2]
-        row |= {
-            "impurity_occupation": repr(float(state.impurity_occupation)),
-            "xi_g": repr(float(state.xi_g)),
-            "xi_e": repr(float(state.xi_e)),
-            "p_plus": repr(float(p_plus)),
-            "p_minus": repr(float(p_minus)),
-            "p_rest": repr(float(N - p_plus - p_minus)),
-            "residual": f"{state.residual:.3e}",
-        }
-    row |= {
-        "energy": repr(energy),
-        "binding_energy": repr(float(binding_energy(energy, Delta))),
-        "seconds": f"{time.perf_counter() - start:.1f}",
-    }
-    write_rows(point_file(point), [row], EXACT_FIELDS)
-    print(
-        f"exact N={N} Delta={Delta:+.1f} Omega={Omega}: {row['method']}, M={row['half_width']}, "
-        f"dim={row.get('dimension', 'n/a')}, E={energy:.10f}, residual={row.get('residual', 'n/a')}, {row['seconds']} s",
-        flush=True,
+    The symbols for N = 4, Delta = 0 and Omega = 0.15 differ from all others and have rows of their own.
+    """
+    published, tables = read_data(DATA / "published.csv"), {"line": read_data(DATA / "variational.csv")}
+    tables["symbol"] = read_data(DATA / "exact.csv")
+    tables["open chain"] = tables["symbol"].assign(
+        binding_energy=lambda table: table["open_binding_energy"].fillna(table["binding_energy"])
     )
+    apart = published.eval("kind == 'symbol' and N == 4 and Delta == 0 and Omega == 0.15")
+    rows = []
+    for key, points in published.groupby(["figure", "quantity", "kind", "N", "Delta", apart], sort=False):
+        figure, quantity, kind, N, Delta, _ = key
+        computed = {"line": "ansatz"} if kind == "line" else {"symbol": "exact, infinite chain"}
+        if kind == "symbol" and quantity == "binding_energy" and Delta:
+            computed["open chain"] = "exact, 1000 sites"
+        for name, calculation in computed.items():
+            states = curve(tables[name], N, Delta)
+            ours = np.exp(CubicSpline(np.log(states["Omega"]), np.log(states[quantity]))(np.log(points["Omega"])))
+            size = np.abs(points["value"] / ours - 1)
+            rows.append((figure, quantity, N, Delta, kind, calculation, len(points), size.median(), size.max()))
+    names = ["figure", "quantity", "N", "Delta", "published", "calculation", "points", "median", "largest"]
+    return pd.DataFrame(rows, columns=names).round({"median": 7, "largest": 7})
 
 
-def run_collect() -> None:
-    rows = stored_rows()
-    ordered = [rows[key] for key in sorted(rows, key=lambda key: (key[0], -key[1], -key[2]))]
-    write_rows(DATA / "exact.csv", ordered, EXACT_FIELDS)
-    for path in POINTS.glob("*.csv"):
-        path.unlink()
-    print(f"collected {len(ordered)} points into {DATA / 'exact.csv'}")
-    write_summary()
+# ---------------------------------------------------------------------------
+# Figures in the layout and the colors of the paper
+# ---------------------------------------------------------------------------
+
+# Marker, color of its face and size of the symbols that have the given color in the paper
+LOOKS = {
+    "black": ("s", "0.667", 4.6), "blue": ("o", (0.871, 0.941, 1), 4.6), "red": ("^", (1, 0.851, 0.851), 5.4),
+    "green": ("p", (0.882, 1, 0.882), 5.2),
+}  # fmt: skip
+TEAL, PALE = (0.784, 0.925, 0.933), (0.863, 0.953, 0.957)
+# Exponents printed next to the lines of Fig. 2, with color, place and angle
+SLOPES = (("4/3", "black", 0.33, 0.72, 17), ("2", "blue", 0.14, 0.33, 34), ("4", "red", 0.31, 0.22, 52))
 
 
-SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+def draw_curves(ax: Axes, panel: str, tables: dict[str, pd.DataFrame], ylim: tuple[float, float], shades: list) -> None:
+    """Lines of the ansatz and symbols of the exact states in a panel of Fig. 2 or 3, on a background with shades."""
+    edges = np.geomspace(0.0159, 1.088, 257)
+    colors = LinearSegmentedColormap.from_list("shades", shades)
+    ax.pcolormesh(edges, ylim, np.linspace(0, 1, 256)[None], cmap=colors, rasterized=True, zorder=0)
+    ax.set(xlim=edges[[0, -1]], ylim=ylim)
+    for color, (quantity, N, Delta) in PANELS[panel].curves.items():
+        marker, face, ms = LOOKS[color]
+        lines, symbols = (curve(tables[name], N, Delta) for name in ("variational", "exact"))
+        ax.loglog(lines["Omega"], lines[quantity], color=LINES[color], lw=1.2)
+        look = {"marker": marker, "ls": "none", "mfc": face, "mec": SYMBOLS[color], "ms": ms, "mew": 0.8}
+        ax.loglog(symbols["Omega"], symbols[quantity], **look, label=f"$N = {N}$")
 
 
-def power_of_ten(value: float) -> str:
-    """`1.06 × 10⁸` for 105810824."""
-    mantissa, exponent = f"{value:.2e}".split("e")
-    return f"{float(mantissa):g} × 10{str(int(exponent)).translate(SUPERSCRIPT)}"
+def coupling_axis(axes: np.ndarray) -> None:
+    ticks = [0.02, 0.05, 0.1, 0.2, 0.5, 1]
+    axes[1].set_xlabel(r"$\Omega/J$")
+    axes[1].set_xticks(ticks, [f"{tick:.2f}" for tick in ticks])
+    axes[1].xaxis.set_minor_formatter(NullFormatter())
 
 
-def write_summary() -> None:
-    """Marker coverage per curve, read by the paper record's measurements."""
-    exact = table(DATA / "exact.csv")
-    curves = {}
-    for N, Delta in CASES:
-        rows = [row for row in exact if (row["N"], row["Delta"]) == (N, Delta)]
-        sectors = [row["dimension"] for row in rows if row["method"] == "fock"]
-        curves[f"N{N}_Delta{Delta:+.1f}"] = {
-            "markers": len(rows),
-            "weakest_coupling": min(row["Omega"] for row in rows),
-            "chain_sites": int(2 * max(row["half_width"] for row in rows) + 1),
-            **({"largest_sector": power_of_ten(max(sectors))} if sectors else {}),
-        }
-    largest = max(row["dimension"] for row in exact if row["method"] == "fock")
-    done = {(row["N"], row["Delta"], row["Omega"]) for row in exact}
-    missing = sorted(p["dimension"] for p in exact_points(math.inf) if (p["N"], p["Delta"], p["Omega"]) not in done)
-    dump(
-        DATA / "summary.json",
-        {
-            "points": len(exact),
-            "largest_sector": power_of_ten(largest),
-            "missing": {
-                "points": len(missing),
-                "sectors": f"{power_of_ten(missing[0])} to {power_of_ten(missing[-1])}" if missing else "none",
-            },
-            "curves": curves,
-        },
-    )
+def binding_energies(tables: dict[str, pd.DataFrame]) -> plt.Figure:
+    fig, axes = plt.subplots(2, 1, figsize=(3.5, 4.4), sharex=True, layout="none")
+    fig.subplots_adjust(left=0.18, right=0.98, bottom=0.11, top=0.985, hspace=0)
+    for ax, panel, N in zip(axes, ("2a", "2b"), (3, 4), strict=True):
+        draw_curves(ax, panel, tables, (1e-4, 1), [(0, "white"), (0.3, "white"), (1, TEAL)])
+        for power, color, *place, rotation in SLOPES:
+            look = {"color": SYMBOLS[color], "rotation": rotation, "ha": "center", "va": "center"}
+            ax.text(*place, rf"$\propto \Omega^{{{power}}}$", **look, transform=ax.transAxes)
+        ax.set(yticks=10.0 ** np.arange(-4, 0), ylabel=rf"$\widetilde{{E}}_{N}/J$")
+        ax.text(0.02, 0.91, f"({panel[1]})", transform=ax.transAxes)
+    for y, color in ((0.34, "black"), (0.22, "red"), (0.1, "blue")):
+        Delta = PANELS["2a"].curves[color][2]
+        axes[0].text(0.6, y, rf"$\Delta/J = {Delta:g}$", color=SYMBOLS[color], transform=axes[0].transAxes)
+    coupling_axis(axes)
+    plotting.box_axes(axes)
+    return fig
 
 
-def run_plot() -> None:
-    from matplotlib.lines import Line2D
-    import matplotlib.pyplot as plt
-    from matplotlib.ticker import NullFormatter
-
-    variational = table(DATA / "variational.csv")
-    exact = table(DATA / "exact.csv")
-
-    def column(rows, N, Delta, x, y):
-        chosen = sorted(
-            (row[x], row[y]) for row in rows if (row["N"], row["Delta"]) == (N, Delta) and np.isfinite(row[y])
-        )
-        return np.asarray(chosen).reshape(-1, 2).T
-
-    def plain_ticks(axis, values):
-        axis.set_ticks(values, [f"{value:g}" for value in values])
-        axis.set_minor_formatter(NullFormatter())
-
-    def save(fig, k):
-        plots.savefig(fig, HERE / f"repro_1512_fig{k}.pdf", webp=ASSETS / f"repro_1512_fig{k}.webp", close=True)
-
-    method = [Line2D([], [], color=plots.GRAY, lw=1.2), Line2D([], [], color=plots.GRAY, marker="o", mfc="none", ls="")]
-    with plots.style():
-        # Fig. 2: binding energy against coupling on the three paths, N = 3 and 4.
-        paths = [(0.0, plots.INK, "s"), (0.2, plots.RUST, "^"), (-0.2, plots.BLUE, "o")]
-        fig, axes = plt.subplots(2, 1, figsize=(3.6, 5.2), sharex=True, constrained_layout=True)
-        for ax, N, label in zip(axes, (3, 4), "ab", strict=True):
-            for Delta, color, marker in paths:
-                ax.loglog(*column(variational, N, Delta, "Omega", "binding_energy"), color=color, lw=1.2)
-                ax.loglog(
-                    *column(exact, N, Delta, "Omega", "binding_energy"),
-                    marker, color=color, mfc="none", ms=4.5, label=rf"$\Delta/J = {Delta:g}$",
-                )  # fmt: skip
-            # Small-coupling power laws of Table I, checked by the fitted slopes in the README.
-            for x, y, color, power in [(0.06, 0.035, plots.INK, "4/3"), (0.03, 0.0022, plots.BLUE, "2"), (0.045, 3e-4, plots.RUST, "4")]:
-                ax.text(x, y, rf"$\propto \Omega^{{{power}}}$", color=color, ha="center")
-            ax.set_ylim(1e-4, 0.9)
-            ax.set_ylabel(rf"$\widetilde{{E}}_{N}/J$")
-            ax.text(0.03, 0.93, f"({label})", transform=ax.transAxes, va="top")
-        axes[0].legend(loc="lower right")
-        axes[1].legend(method, ["ansatz, infinite chain", "exact, finite chain"], loc="lower right")
-        axes[1].set_xlim(0.015, 1.1)
-        plain_ticks(axes[1].xaxis, [0.02, 0.05, 0.1, 0.2, 0.5, 1.0])
-        axes[1].set_xlabel(r"$\Omega/J$")
-        save(fig, 2)
-
-        # Fig. 3: localization lengths at resonance, N = 2..5.
-        colors = {2: plots.INK, 3: plots.BLUE, 4: plots.RUST, 5: plots.TEAL}
-        markers = {2: "s", 3: "o", 4: "^", 5: "p"}
-        fig, axes = plt.subplots(2, 1, figsize=(3.6, 5.2), sharex=True, constrained_layout=True)
-        for ax, field, label in zip(axes, ("xi_g", "xi_e"), "ab", strict=True):
-            for N in (5, 4, 3, 2):
-                ax.loglog(*column(variational, N, 0.0, "Omega", field), color=colors[N], lw=1.2)
-                omega, xi = column(exact, N, 0.0, "Omega", field)
-                shown = omega <= 0.5
-                ax.loglog(omega[shown], xi[shown], markers[N], color=colors[N], mfc="none", ms=4.5, label=f"$N = {N}$")
-            ax.set_ylabel(rf"$\xi_{{\mathrm{{{field[-1]}}}}}$")
-            ax.text(0.97, 0.93, f"({label})", transform=ax.transAxes, va="top", ha="right")
-        axes[0].set_ylim(2.5, 50)
-        plain_ticks(axes[0].yaxis, [5, 10, 20, 50])
-        axes[1].set_ylim(3.5, 50)
-        plain_ticks(axes[1].yaxis, [5, 10, 15, 20, 30, 50])
-        axes[0].legend(loc="lower left")
-        axes[1].legend(method, ["ansatz, infinite chain", "exact, finite chain"], loc="lower left")
-        axes[1].set_xlim(0.016, 1.05)
-        plain_ticks(axes[1].xaxis, [0.02, 0.05, 0.1, 0.2, 0.5, 1.0])
-        axes[1].set_xlabel(r"$\Omega/J$")
-        save(fig, 3)
-
-        # Fig. 4(a): eigenvalues of the one-body correlation matrix at Delta = 0, Omega = 0.5.
-        fig, ax = plt.subplots(figsize=(3.6, 2.9), constrained_layout=True)
-        at_point = [
-            row for row in exact if (row["Delta"], row["Omega"]) == (0.0, FIG4_OMEGA) and np.isfinite(row["p_plus"])
-        ]
-        ansatz = [row for row in variational if (row["Delta"], row["Omega"]) == (0.0, FIG4_OMEGA)]
-        numbers = [row["N"] for row in at_point]
-        series = [("p_plus", "s", plots.INK, r"$p_+$"), ("p_minus", "o", plots.BLUE, r"$p_-$")]
-        for field, marker, color, label in series:
-            ax.semilogy(numbers, [row[field] for row in at_point], marker, color=color, ms=5, label=f"{label} exact")
-            ax.semilogy(
-                [row["N"] for row in ansatz], [row[field] for row in ansatz], "x", color=color, ms=7, label=f"{label} ansatz"
-            )
-        ax.semilogy(numbers, [row["p_rest"] for row in at_point], "^", color=plots.RUST, ms=5, label=r"$N - p_+ - p_-$ exact")
-        ax.set_xlabel(r"$N$")
-        ax.set_ylabel("Eigenvalues")
-        ax.set_xticks([2, 3, 4, 5])
-        ax.set_ylim(3e-4, 9)
-        ax.legend(loc="center right", fontsize=7)
-        save(fig, 4)
+def lengths(tables: dict[str, pd.DataFrame]) -> plt.Figure:
+    fig, axes = plt.subplots(2, 1, figsize=(3.5, 4.4), sharex=True, layout="none")
+    fig.subplots_adjust(left=0.16, right=0.98, bottom=0.11, top=0.985, hspace=0)
+    limits = {"3a": (2.5, [5, 10, 20, 50]), "3b": (3.5, [10, 15, 20, 30, 50])}
+    for ax, (panel, (lowest, ticks)) in zip(axes, limits.items(), strict=True):
+        draw_curves(ax, panel, tables, (lowest, 50), [PALE, "white"])
+        ax.text(0.41, 0.8, r"$\propto \Omega^{-2/3}$", ha="center", transform=ax.transAxes)
+        ax.text(0.98, 0.91, f"({panel[1]})", ha="right", transform=ax.transAxes)
+        ax.set_ylabel(r"$\xi_{\mathrm{g}}$" if panel == "3a" else r"$\xi_{\mathrm{e}}$")
+        ax.set_yticks(ticks, ticks)
+        ax.yaxis.set_minor_formatter(NullFormatter())
+    handles, labels = axes[0].get_legend_handles_labels()
+    axes[0].legend(handles[::-1], labels[::-1], loc="lower left")
+    coupling_axis(axes)
+    plotting.box_axes(axes)
+    return fig
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    stages = parser.add_subparsers(dest="stage", required=True)
-    stages.add_parser("variational")
-    exact = stages.add_parser("exact")
-    exact.add_argument("--max-dimension", type=float, default=1.5e8, help="largest sector to diagonalize")
-    which = exact.add_mutually_exclusive_group(required=True)
-    which.add_argument("--list", action="store_true", help="print the points and exit")
-    which.add_argument("--point", help="index in the list, or `all`")
-    stages.add_parser("collect")
-    stages.add_parser("plot")
-    args = parser.parse_args()
-    with jax.enable_x64():
-        if args.stage == "variational":
-            run_variational()
-        elif args.stage == "exact":
-            points = exact_points(args.max_dimension)
-            done = stored_rows()
-            if args.list:
-                for index, point in enumerate(points):
-                    print(index, point, "done" if (point["N"], point["Delta"], point["Omega"]) in done else "")
-            else:
-                for point in points if args.point == "all" else [points[int(args.point)]]:
-                    if (point["N"], point["Delta"], point["Omega"]) not in done:
-                        run_exact(point, args.max_dimension)
-        elif args.stage == "collect":
-            run_collect()
-        else:
-            run_plot()
+def eigenvalues(tables: dict[str, pd.DataFrame]) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(3.7, 2.5))
+    states = tables["exact"].query("Delta == 0 and Omega == 0.5")
+    names = {"p_plus": ("$p_+$", 2.75, 1.7), "p_minus": ("$p_-$", 3, 0.11), "p_rest": ("$N - p_+ - p_-$", 3.1, 3.8e-3)}
+    for color, (quantity, *_) in PANELS["4a"].curves.items():
+        marker, face, ms = LOOKS[color]
+        ax.semilogy(states["N"], states[quantity], marker, mfc=face, mec=SYMBOLS[color], ms=1.1 * ms, clip_on=False)
+        name, x, y = names[quantity]
+        ax.text(x, y, name, color=LINES[color], ha="center", va="center")
+    ax.set(xlim=(1.94, 5.06), ylim=(5e-4, 5.5), xticks=np.arange(4, 11) / 2, xlabel="$N$", ylabel="Eigenvalues")
+    plotting.box_axes(ax)
+    return fig
+
+
+def plot() -> None:
+    tables = {name: read_data(DATA / f"{name}.csv") for name in ("variational", "exact")}
+    with plotting.style():
+        for number, draw in ((2, binding_energies), (3, lengths), (4, eigenvalues)):
+            plotting.savefig(draw(tables), HERE / f"repro_1512_fig{number}.pdf", close=True)
+
+
+FILES = {"variational.csv": (None, variational), "exact.csv": (None, exact), "agreement.csv": (None, agreement)}
+
+
+class Options(SweepOptions):
+    stage: Literal["run", "collect", "plot"] = "collect"
+
+
+def main(options: Options) -> None:
+    make_files(FILES, DATA, options, plot=plot)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(Options, main)

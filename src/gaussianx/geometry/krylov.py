@@ -240,7 +240,9 @@ def eigsh(
             with warnings.catch_warnings():  # `converged` reports an unfinished run
                 warnings.simplefilter("ignore", UserWarning)
                 M = operator(lambda x: precondition(x.reshape(shape)).reshape(-1))
-                V = linalg.lobpcg(operator(apply), x0[:, None], M=M, tol=tol, maxiter=left, largest=False)[1]
+                # LOBPCG can stop improving before it has converged. Another search from its vector then helps.
+                limits = {"tol": tol, "maxiter": min(left, 200)}
+                V = linalg.lobpcg(operator(apply), x0[:, None], M=M, **limits, largest=False)[1]
             return to_jax(V), True
         options, finished = {"k": count, "which": which, "v0": x0, "ncv": ncv}, True
         if hasattr(linalg, "ArpackNoConvergence"):
@@ -275,10 +277,10 @@ def eigsh(
         residual = jnp.linalg.norm(HX - evals[:, None] * X, axis=1)
         limit = jnp.maximum(tol * jnp.maximum(1.0, jnp.abs(evals)), 100 * eps * size)
         converged = jnp.all(residual <= limit)
-        # The libraries stop at their own estimate of the residual. If the true one of a single pair is larger, which
-        # happens when the level is degenerate, the search continues from this vector as long as that helps. The
-        # last condition also ends it when a product is not finite.
-        if converged or not finished or count > 1 or steps >= max_steps or not residual[0] < 0.5 * best:
+        # A search of LOBPCG ends after 200 steps, and ARPACK stops at its own estimate of the residual, which is too
+        # small if the level is degenerate. The search for a single pair continues from this vector as long as the
+        # residual falls. The last condition also ends it when a product is not finite.
+        if converged or not finished or count > 1 or steps >= max_steps or not residual[0] < best:
             break
         best, x0 = residual[0], from_jax(X[0])
     evecs = X.reshape(count, *shape)
