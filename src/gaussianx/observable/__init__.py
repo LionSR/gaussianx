@@ -49,11 +49,8 @@ from .fock_estimators import (
 )
 from .low_rank import MomentumSector
 from .non_gaussianity import (
-    BathNaturalOrbitals,
     FockNonGaussianityDiagnostics,
-    bath_natural_orbitals,
     fock_non_gaussianity_diagnostics,
-    majorana_bath_excitation_spectrum,
     wick_four_point_cumulant,
 )
 from .pairing import (
@@ -85,7 +82,6 @@ from .response import (
 )
 
 __all__ = [
-    "BathNaturalOrbitals",
     "BosonEntanglementTrajectory",
     "CollapsedKernelForceResult",
     "ConnectedKetForceResult",
@@ -102,7 +98,6 @@ __all__ = [
     "PairingWitnessResult",
     "SubsystemLyapunovRate",
     "SymplecticLyapunovSpectrum",
-    "bath_natural_orbitals",
     "boson_canonical_purification",
     "boson_fda",
     "boson_gaussian_entanglement_trajectory",
@@ -134,7 +129,6 @@ __all__ = [
     "implicit_jvp",
     "linearize",
     "low_rank",
-    "majorana_bath_excitation_spectrum",
     "microscope",
     "non_gaussianity",
     "geminal_pairing",
