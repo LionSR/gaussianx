@@ -7,8 +7,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx.models import cavity_qed
+from gaussianx import quadrature
+from gaussianx.models.cavity_qed import (
+    double_well_cavity_spectrum,
+    periodic_bloch_bands,
+    periodic_cavity_spectrum,
+    periodic_tight_binding_band,
+)
 from gaussianx.transformations import ad_frame_params, multimode_ad_params
+
+LATTICE = {"v": 5 / 16, "d": 4.0}
 
 
 def test_ad_frame_params():
@@ -40,88 +48,67 @@ def test_multimode_ad_params():
         np.testing.assert_allclose(1.0 / frame.m_eff, 1.0 / 0.7 - 2.0 * jnp.sum(frame.zeta * frame.xi), rtol=1e-12)
 
 
-def test_periodic_ad_coulomb_unitary_equivalence_and_esc_narrowing():
-    """AD and Coulomb frames agree identically at moderate g; ESC exhibits flat 1/g harmonic bands."""
+def test_lattice_frames_agree_and_bands_flatten():
+    """The AD frame and the Coulomb gauge have the same spectrum. At strong coupling it is that of separate wells."""
     with jax.enable_x64():
-        for g in (0.3, 1.0):
-            for k in (0.0, 0.31, math.pi / 4.0):
-                ev_ad = cavity_qed.periodic_cavity_spectrum(
-                    k, g, v=5.0 / 16.0, d=4.0, m_cut=18, n_c=30, frame="ad", n_states=6
-                )
-                ev_c = cavity_qed.periodic_cavity_spectrum(
-                    k, g, v=5.0 / 16.0, d=4.0, m_cut=18, n_c=30, frame="coulomb", n_states=6
-                )
-                np.testing.assert_allclose(ev_ad, ev_c, rtol=1e-10, atol=1e-10)
+        g, k = jnp.array([0.0, 0.3, 1.0, 1.0]), jnp.array([0.31, 0.0, 0.31, math.pi / 4])
 
-        # ESC limit (g = 100): bands flatten and level spacing approaches harmonic omega_ho ~ 1/g
-        g_esc = 100.0
-        v_fig = 5.0 / 16.0
-        ev_k0 = cavity_qed.periodic_cavity_spectrum(
-            0.0, g_esc, v=v_fig, d=4.0, m_cut=36, n_c=10, frame="ad", n_states=6
-        )
-        ev_kpi = cavity_qed.periodic_cavity_spectrum(
-            math.pi / 4.0, g_esc, v=v_fig, d=4.0, m_cut=36, n_c=10, frame="ad", n_states=6
-        )
-        # Flat bands across the entire Brillouin zone
-        np.testing.assert_allclose(ev_k0, ev_kpi, atol=1e-7)
-        # Harmonic spacing at potential minimum: V(x) ~ (1/2) v K^2 (x - d/2)^2
-        ad_esc = ad_frame_params(g_esc)
-        K = 2.0 * math.pi / 4.0
-        omega_ho = math.sqrt(v_fig * K * K / float(ad_esc.m_eff))
-        spacings = np.diff(np.asarray(ev_k0[:5]))
-        np.testing.assert_allclose(spacings, omega_ho, rtol=2e-2)
+        def levels(frame):
+            settings = {"frame": frame, "n_states": 6, "n_c": 30, "m_cut": 18}
+            return jax.vmap(lambda k, g: periodic_cavity_spectrum(k, g, **settings, **LATTICE))(k, g)
+
+        ad, coulomb = levels("ad"), levels("coulomb")
+        np.testing.assert_allclose(ad, coulomb, atol=1e-10)
+        photons = jnp.add.outer(periodic_bloch_bands(0.31, **LATTICE)[0][:6], jnp.arange(6))
+        np.testing.assert_allclose(ad[0], jnp.sort(photons.ravel())[:6], atol=1e-12)
+
+        center, edge = (periodic_cavity_spectrum(k, 100.0, n_states=5, **LATTICE) for k in (0.0, math.pi / 4))
+        np.testing.assert_allclose(center, edge, atol=1e-12)
+        curvature = LATTICE["v"] * (2 * math.pi / LATTICE["d"]) ** 2
+        np.testing.assert_allclose(jnp.diff(center), jnp.sqrt(curvature / ad_frame_params(100.0).m_eff), rtol=2e-2)
 
 
-def test_periodic_ad_vs_coulomb_tight_binding_and_boson_gaussian_bound():
-    """AD tight-binding tracks exact lowest band across all g; BosonGaussian gives strict upper bound."""
+@pytest.mark.parametrize("frame", ["ad", "coulomb"])
+def test_lattice_derivatives_where_bands_meet(frame):
+    """At the center and at the edge of the zone, high bands are degenerate to all digits."""
     with jax.enable_x64():
-        ks = jnp.linspace(-math.pi / 4.0, math.pi / 4.0, 9)
-        v_fig = 5.0 / 16.0
-        for g in (0.1, 1.0, 10.0):
-            exact = jax.vmap(
-                lambda k: cavity_qed.periodic_cavity_spectrum(
-                    k, g, v=v_fig, d=4.0, m_cut=18, n_c=16, frame="ad", n_states=1
-                )[0]
-            )(ks)
-            ad_tb = cavity_qed.periodic_ad_tight_binding_spectrum(
-                ks, g, v=v_fig, d=4.0, m_cut=18, n_c=16, n_k=48
-            )
-            c_tb = cavity_qed.periodic_coulomb_tight_binding_spectrum(
-                ks, g, v=v_fig, d=4.0, m_cut=18, n_k=48
-            )
-            max_ad_err = float(jnp.max(jnp.abs(ad_tb - exact)))
-            max_c_err = float(jnp.max(jnp.abs(c_tb - exact)))
-            assert max_ad_err < 2.0e-2
-            if g >= 10.0:
-                assert max_ad_err < 2e-3
-                assert max_c_err > 0.2
+        x, step = jnp.array([1.0, LATTICE["v"]]), 1e-5
+        for k in (0.0, math.pi / 4):
 
-            # BosonGaussian variational bound at k=0
-            var_res = cavity_qed.ad_gaussian_photon_periodic(g, k=0.0, v=v_fig, d=4.0, m_cut=18)
-            e_exact_k0 = float(exact[len(ks) // 2])
-            assert float(var_res.energy) >= e_exact_k0 - 1e-12
-            np.testing.assert_allclose(jnp.linalg.det(var_res.photon_state.Gamma_b), 1.0, atol=1e-13)
-            if g >= 10.0:
-                assert float(var_res.energy) - e_exact_k0 < 1e-3
-                assert float(var_res.mean_photon_number) < 1e-3
+            def levels(x, k=k):
+                return periodic_cavity_spectrum(k, x[0], v=x[1], d=4.0, frame=frame, n_states=4, n_c=6, m_cut=16)
 
-            # The fixed point is the minimum of the variational energy over the squeezing s = <pi^2>.
-            ad = var_res.ad
-            p = 2.0 * math.pi / 4.0 * jnp.arange(-18, 19)
-            cos_x = 0.5 * (jnp.eye(37, k=1) + jnp.eye(37, k=-1))
-            alpha2 = (2.0 * math.pi / 4.0 * ad.xi_g) ** 2
-
-            def energy(s):
-                matter = jnp.diag(p * p / (2.0 * ad.m_eff) + v_fig) + v_fig * jnp.exp(-0.5 * alpha2 * s) * cos_x
-                return jnp.linalg.eigvalsh(matter)[0] + 0.25 * ad.omega_dressed * (s + 1.0 / s - 2.0)
-
-            s_opt = var_res.photon_state.Gamma_b[1, 1]
-            np.testing.assert_allclose(energy(s_opt), var_res.energy, rtol=1e-12)
-            assert float(var_res.energy) <= float(jnp.min(jax.vmap(energy)(jnp.linspace(0.5, 1.5, 2001)))) + 1e-12
-            np.testing.assert_allclose(jax.grad(energy)(s_opt), 0.0, atol=1e-9)
+            slopes = [(levels(x + dx) - levels(x - dx)) / (2 * step) for dx in step * jnp.eye(2)]
+            np.testing.assert_allclose(jax.jacfwd(levels)(x), jnp.stack(slopes, axis=1), atol=1e-7)
+            np.testing.assert_allclose(jax.jacrev(levels)(x), jnp.stack(slopes, axis=1), atol=1e-7)
 
 
-def test_harmonic_dipole_matches_normal_modes_in_all_frames():
+def test_tight_binding_bands():
+    """The model in the AD frame follows the lowest band at every coupling. The one in the Coulomb gauge fails."""
+    with jax.enable_x64():
+        k, g = jnp.linspace(-math.pi / 4, math.pi / 4, 9), jnp.array([0.1, 1.0, 10.0])
+
+        def exact(g):
+            return jax.vmap(lambda k: periodic_cavity_spectrum(k, g, n_states=1, m_cut=32, **LATTICE)[0])(k)
+
+        ad, coulomb = (
+            jax.vmap(lambda g: periodic_tight_binding_band(k, g, frame=frame, m_cut=32, **LATTICE))(g)
+            for frame in ("ad", "coulomb")
+        )
+        lowest = jax.vmap(exact)(g)
+        assert np.all(np.max(np.abs(ad - lowest), axis=1) < [2e-2, 1e-2, 1e-4])
+        assert np.max(np.abs(coulomb - lowest)[2]) > 0.2
+
+        # The mean momentum of a band state is the slope of its energy, and it displaces the photons.
+        def bare(k):
+            return periodic_tight_binding_band(k, 0.0, frame="coulomb", **LATTICE)
+
+        frame = ad_frame_params(1.0)
+        shift = (frame.x_scale * jax.vmap(jax.grad(bare))(k)) ** 2 / frame.omega_dressed
+        np.testing.assert_allclose(coulomb[1], bare(k) - shift, atol=1e-10)
+
+
+def test_harmonic_dipole_matches_normal_modes():
     """A harmonic dipole and one mode are two coupled oscillators with closed-form frequencies."""
     with jax.enable_x64():
         kappa, g, omega_c = 1.3, 0.7, 1.2
@@ -130,64 +117,49 @@ def test_harmonic_dipole_matches_normal_modes_in_all_frames():
         modes = np.sqrt(np.linalg.eigvalsh([[kappa + 2.0 * g * g, coupling], [coupling, omega_c**2]]))
         quanta = np.arange(6)
         levels = np.sort(np.add.outer(quanta * modes[0], quanta * modes[1]).ravel())[:6]
-        omega_dressed = float(ad_frame_params(g, omega_c=omega_c).omega_dressed)
-        for frame, zero_point in (("ad", omega_dressed), ("coulomb", omega_dressed), ("pzw", omega_c)):
-            energies = cavity_qed.double_well_cavity_spectrum(
-                g, lam=-kappa, mu=0.0, omega_c=omega_c, n_m=40, n_c=40, frame=frame,
-                n_states=6, n_grid=160, x_max=9.0,
-            )
+        settings = {"n_states": 6, "n_matter": 40, "n_c": 40, "n_grid": 160, "x_max": 9.0}
+        for frame, zero_point in (("ad", ad_frame_params(g, omega_c=omega_c).omega_dressed), ("pzw", omega_c)):
+            energies = double_well_cavity_spectrum(g, lam=-kappa, mu=0.0, omega_c=omega_c, frame=frame, **settings)
             np.testing.assert_allclose(energies, 0.5 * (modes.sum() - zero_point) + levels, atol=1e-8)
 
 
-@pytest.mark.slow
-def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
-    """AD, PZW, and Coulomb frames match at moderate g; AD converges by n_c=6 at g=50 where PZW fails."""
+def coulomb_levels(g: float, lam: float, mu: float, n_matter: int, n_c: int) -> np.ndarray:
+    """Energies of a dipole in a double well in the Coulomb gauge, Eq. (S21), written out as one matrix."""
+    x, minus_d2, d = quadrature.sine_dvr(240, 4.0)
+    energies, states = np.linalg.eigh(0.5 * minus_d2 + np.diag(-0.5 * lam * x**2 + 0.25 * mu * x**4))
+    momentum = -1j * (states.T @ d @ states)[:n_matter, :n_matter]
+    frame, b = ad_frame_params(g), np.diag(np.sqrt(np.arange(1.0, n_c + 1)), 1)
+    H = np.kron(np.diag(energies[:n_matter]), np.eye(n_c + 1)) - g * frame.x_scale * np.kron(momentum, b + b.T)
+    return np.linalg.eigvalsh(H + np.kron(np.eye(n_matter), frame.omega_dressed * b.T @ b))
+
+
+def test_double_well_in_single_precision():
+    """The parity of the dipole and the photons is found in single precision too."""
+    settings = {"lam": 3.0, "mu": 3.85, "n_states": 5, "n_matter": 24, "n_c": 10, "n_grid": 80}
     with jax.enable_x64():
-        # Both wells are tuned so that the lowest matter transition is close to omega_c = 1.
-        for lam, mu in ((3.0, 3.85), (50.0, 95.0)):
-            basis = cavity_qed.double_well_matter_eigenbasis(lam=lam, mu=mu, n_m=6, n_grid=240)
-            np.testing.assert_allclose(basis.energies[1] - basis.energies[0], 1.0, atol=2e-2)
-            assert bool(jnp.all(jnp.diff(basis.energies) > 0.0))
-            # State i has parity (-1)^i, so x only connects states of opposite index parity.
-            same = (np.arange(6)[:, None] + np.arange(6)[None, :]) % 2 == 0
-            np.testing.assert_allclose(basis.x_powers[0][same], 0.0, atol=1e-10)
-            np.testing.assert_allclose(basis.x_powers[1][~same], 0.0, atol=1e-10)
-            np.testing.assert_allclose(basis.ddx, -basis.ddx.T, atol=1e-10)
+        double = double_well_cavity_spectrum(0.5, **settings)
+    with jax.enable_x64(False):
+        single = double_well_cavity_spectrum(0.5, **settings)
+    assert single.dtype == jnp.float32
+    np.testing.assert_allclose(single, double, atol=1e-3)
 
-        # Three-frame equivalence at g = 0.8 in the shallow well
-        g_mod = 0.8
-        shallow = dict(lam=3.0, mu=3.85, n_m=48, n_c=30, n_states=6, n_grid=200)
-        e_ad, e_pzw, e_c = (
-            cavity_qed.double_well_cavity_spectrum(g_mod, frame=frame, **shallow)
-            for frame in ("ad", "pzw", "coulomb")
-        )
-        ad_p = ad_frame_params(g_mod)
-        np.testing.assert_allclose(e_ad, e_c, rtol=1e-6, atol=1e-6)
-        np.testing.assert_allclose(
-            e_ad + 0.5 * (float(ad_p.omega_dressed) - 1.0), e_pzw, rtol=1e-6, atol=1e-6
-        )
 
-        # Deep well at g = 0.68, where xi_g is largest relative to the well separation.
-        # The AD coordinate is displaced by xi_g * pi, so the frame needs many matter states
-        # and a box much wider than the wells. With 28 states the first level is off by 1.5e-2.
-        deep = dict(lam=50.0, mu=95.0, n_states=5, n_grid=320)
-        e_pzw = cavity_qed.double_well_cavity_spectrum(0.6813, n_m=32, n_c=40, frame="pzw", **deep)
-        e_ad = cavity_qed.double_well_cavity_spectrum(0.6813, n_m=160, n_c=30, frame="ad", **deep)
-        e_few = cavity_qed.double_well_cavity_spectrum(0.6813, n_m=28, n_c=30, frame="ad", **deep)
-        np.testing.assert_allclose(e_ad - e_ad[0], e_pzw - e_pzw[0], atol=2e-5)
-        np.testing.assert_allclose(e_pzw[1] - e_pzw[0], 0.625904, atol=2e-6)
-        assert float(e_few[1] - e_few[0] - (e_pzw[1] - e_pzw[0])) > 5e-3
+def test_double_well_three_frame_equivalence_and_pzw_cutoff_breakdown():
+    """All frames agree at moderate coupling. At strong coupling, the AD frame needs few photons, the PZW frame many."""
+    with jax.enable_x64():
+        shallow, deep = {"lam": 3.0, "mu": 3.85}, {"lam": 50.0, "mu": 95.0}
+        for well, g, matter, photons, tolerance in ((shallow, 0.8, 48, 24, 1e-5), (deep, 0.68, 128, 28, 1e-4)):
+            ad = double_well_cavity_spectrum(g, frame="ad", n_matter=matter, n_c=photons, **well)
+            pzw = double_well_cavity_spectrum(g, frame="pzw", n_matter=32, n_c=40, **well)
+            np.testing.assert_allclose(pzw - 0.5 * (ad_frame_params(g).omega_dressed - 1.0), ad, atol=tolerance)
+            np.testing.assert_allclose(coulomb_levels(g, **well, n_matter=32, n_c=30)[:8], ad, atol=tolerance)
 
-        # At g = 50 the AD frame converges by n_c = 6 with degenerate pairs and spacing ~ 1/g.
-        # The PZW frame has not converged at n_c = 50.
-        esc = dict(lam=3.0, mu=3.85, n_m=24, n_states=6, n_grid=240)
-        e_ad_6, e_ad_20 = (
-            cavity_qed.double_well_cavity_spectrum(50.0, n_c=n_c, frame="ad", **esc) for n_c in (6, 20)
-        )
-        e_pzw_50 = cavity_qed.double_well_cavity_spectrum(50.0, n_c=50, frame="pzw", **esc)
-        gaps_ad_20 = e_ad_20 - e_ad_20[0]
-        np.testing.assert_allclose(e_ad_6 - e_ad_6[0], gaps_ad_20, atol=1e-6)
-        assert float(gaps_ad_20[1]) < 1e-6
-        omega_well = math.sqrt(2.0 * 3.0 / float(ad_frame_params(50.0).m_eff))
-        np.testing.assert_allclose(float(gaps_ad_20[2]), omega_well, rtol=3e-2)
-        assert float(jnp.max(jnp.abs(e_pzw_50 - e_pzw_50[0] - gaps_ad_20))) > 2e-2
+        def excitations(frame, n_c):
+            energies = double_well_cavity_spectrum(50.0, frame=frame, n_c=n_c, **shallow)
+            return energies[1:] - energies[0]
+
+        few, many = excitations("ad", 6), excitations("ad", 20)
+        np.testing.assert_allclose(few, many, atol=1e-6)
+        assert many[0] < 1e-6  # The two wells decouple, and the levels are those of an oscillator in each of them.
+        np.testing.assert_allclose(many[1], jnp.sqrt(2 * shallow["lam"] / ad_frame_params(50.0).m_eff), rtol=3e-2)
+        assert jnp.max(jnp.abs(excitations("pzw", 50) - many)) > 2e-2

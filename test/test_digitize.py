@@ -109,6 +109,8 @@ def test_read_a_figure_file(tmp_path, suffix):
     axes.fill([1, 2, 2], [0, 0, 1], color=(0.1, 0.8, 0.2), linewidth=0)
     axes.fill([0, 1, 1], [1, 1, 1.4], facecolor="none", linewidth=0, hatch="//")  # a pattern has no color
     figure.figimage(pixels, 5, 5)
+    cover = np.linspace(0, 1, 30).reshape(6, 5, 1)
+    figure.figimage(np.dstack([pixels, 255 * cover]).round().astype(np.uint8), 100, 5)
     figure.text(0.5, 0.9, "◆", ha="center", va="baseline")
     with matplotlib.rc_context({"path.simplify": False, "image.composite_image": False}):
         figure.savefig(file)
@@ -128,5 +130,9 @@ def test_read_a_figure_file(tmp_path, suffix):
     np.testing.assert_allclose(marks["◆"][:, :2], [[144, 21.6]], atol=0.01)
     assert marks["●"].shape == (0, 3)
 
-    assert any(np.array_equal(image, pixels) for image in embedded_images(file))
+    for on_white in (False, True):
+        assert any(np.array_equal(image, pixels) for image in embedded_images(file, on_white=on_white))
+    if suffix == "pdf":  # EPS files have no transparency.
+        blend = 255 + cover * (pixels - 255.0)
+        assert any(np.abs(image - blend).max() < 2 for image in embedded_images(file, on_white=True))
     assert render(file, dpi=72).shape == (216, 288, 3)

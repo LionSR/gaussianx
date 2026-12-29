@@ -212,9 +212,8 @@ Physical systems:
     setup: One electron · one mode
     source: cavity_qed/data/fig2.nc
     plot:
-      columns: [k, tb_0.1, tb_2]
-      row: 0
-      scale_x: 1.2732395447351628
+      columns: [k, energy_lowest]
+      select_rows: { column: g_lowest, values: [0.1, 2] }
       xlabel: Crystal momentum (π/d)
       ylabel: Energy / cavity frequency
       xticks: [-1, -0.5, 0, 0.5, 1]

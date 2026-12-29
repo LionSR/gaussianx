@@ -103,13 +103,28 @@ def _rgb(bitmap) -> np.ndarray:
     return np.asarray(bitmap.to_pil().convert("RGB")).astype(np.int32)
 
 
-def embedded_images(figure: str | Path, page: int = 1) -> list[np.ndarray]:
-    """Bitmaps stored on one page, at native resolution and in drawing order."""
+def embedded_images(figure: str | Path, page: int = 1, *, on_white: bool = False) -> list[np.ndarray]:
+    """Bitmaps stored on one page, at native resolution and in drawing order.
+
+    By default, transparent pixels have their stored color, which is often black. With ``on_white``, they show white.
+    This option is wrong for bitmaps that a clip path of the page cuts.
+    """
     import pypdfium2
+    from PIL import Image
+
+    def picture(image) -> np.ndarray:
+        stored = image.get_bitmap()
+        if not on_white:
+            return _rgb(stored)
+        # Only rendering applies the transparency. This matrix keeps every pixel in its place.
+        image.set_matrix(pypdfium2.PdfMatrix(stored.width, 0, 0, stored.height, 0, 0))
+        layer = image.get_bitmap(render=True, scale_to_original=False).to_pil().convert("RGBA")
+        white = Image.new("RGBA", layer.size, "white")
+        return np.asarray(Image.alpha_composite(white, layer).convert("RGB")).astype(np.int32)
 
     with pypdfium2.PdfDocument(_pdf(figure)) as document:
         images = document[page - 1].get_objects(filter=[pypdfium2.raw.FPDF_PAGEOBJ_IMAGE])
-        return [_rgb(image.get_bitmap()) for image in images]
+        return [picture(image) for image in images]
 
 
 def render(figure: str | Path, dpi: int, page: int = 1) -> np.ndarray:

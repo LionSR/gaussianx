@@ -348,11 +348,12 @@ def parity_eigh(H: Array, n_states: int) -> tuple[Array, Array]:
     below floating-point precision.
     """
     n = H.shape[0]
-    k = min(n_states, n)
-    energies, states = jnp.zeros(k, H.dtype), jnp.zeros((n, k), H.dtype)
+    if n_states > n:
+        raise ValueError(f"A grid of {n} points has fewer than {n_states} states.")
+    energies, states = jnp.zeros(n_states, H.dtype), jnp.zeros((n, n_states), H.dtype)
     for parity, basis in enumerate(parity_bases(n)):
         e, v = jnp.linalg.eigh(basis.T @ H @ basis)
-        count = (k + 1 - parity) // 2
+        count = (n_states + 1 - parity) // 2
         energies = energies.at[parity::2].set(e[:count])
         states = states.at[:, parity::2].set(basis @ v[:, :count])
     return energies, states
