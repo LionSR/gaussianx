@@ -1,0 +1,95 @@
+panel,curve,points,rms,largest
+4,upper,44,0.13,0.24
+4,longitudinal,66,0.17,0.99
+4,lower,66,0.11,0.4
+6a,TM2,47,0.11,0.69
+6a,SS,68,0.1,0.69
+6a,L,67,0.1,0.69
+6b,TM1,54,0.11,0.72
+6b,AS2,68,0.1,0.72
+6b,AS1,57,0.06,0.12
+6c,TE1,47,0.13,0.81
+6c,TE0,55,0.12,0.81
+6d,RTM4,65,0.06,0.11
+6d,RTM2,65,0.07,0.14
+6d,RTM0,64,0.06,0.15
+6e,RTM5,61,0.06,0.13
+6e,RTM3,61,0.06,0.12
+6e,RTM1,61,0.18,0.28
+6f,RTE5,64,0.06,0.12
+6f,RTE4,64,0.06,0.11
+6f,RTE3,64,0.06,0.14
+6f,RTE2,64,0.06,0.12
+6f,RTE1,64,0.06,0.17
+6f,RTE0,64,0.06,0.17
+12 g=0.5,RTM0,59,0.1,0.24
+12 g=1.5,RTM0,59,0.07,0.18
+12 g=4,RTM0,58,0.07,0.14
+7a,1,55,0.06,0.15
+7a,0.5,55,0.05,0.14
+7a,0.1,55,0.06,0.2
+7a,0.01,55,0.03,0.11
+7b,1,46,0.05,0.13
+7b,0.5,47,0.06,0.18
+7b,0.1,53,0.05,0.12
+7b,0.01,55,0.05,0.15
+8a r=-20,bulk,44,0.22,1.32
+8a r=-40,bulk,97,0.11,0.43
+8a r=-60,bulk,112,0.28,1.73
+14,4,62,0.07,0.16
+14,3,62,0.07,0.2
+14,2,62,0.07,0.17
+14,1,62,0.06,0.13
+14,bulk,45,0.09,0.1
+9 TM2 low,in-plane,2,0.88,0.89
+9 TM2 low,out-of-plane,78,0.73,2.87
+9 TM2 high,in-plane,100,0.34,1.05
+9 TM2 high,out-of-plane,130,0.33,2.19
+9 TM1 low,in-plane,138,0.41,3.26
+9 TM1 low,out-of-plane,92,0.54,2.17
+9 TM1 high,in-plane,87,0.35,0.95
+9 TM1 high,out-of-plane,114,0.28,0.99
+9 SS low,in-plane,121,0.4,1.53
+9 SS low,out-of-plane,76,0.44,2.82
+9 SS high,in-plane,52,0.38,1.22
+9 SS high,out-of-plane,48,0.41,1.94
+9 AS2 low,in-plane,78,0.23,1.34
+9 AS2 low,out-of-plane,24,0.01,0.02
+9 AS2 high,in-plane,98,0.46,1.52
+9 AS2 high,out-of-plane,47,0.84,5.13
+9 AS1 low,in-plane,84,0.26,1.32
+9 AS1 low,out-of-plane,24,0.13,0.58
+9 AS1 high,in-plane,81,0.83,2.12
+9 AS1 high,out-of-plane,48,0.77,3.84
+9 RTM5 low,in-plane,210,0.79,2.84
+9 RTM5 low,out-of-plane,29,0.42,1.12
+9 RTM5 high,in-plane,185,0.59,3.39
+9 RTM5 high,out-of-plane,69,0.49,1.39
+9 RTM4 low,in-plane,184,0.73,2.7
+9 RTM4 low,out-of-plane,40,0.83,2.94
+9 RTM4 high,in-plane,131,0.35,1.64
+9 RTM4 high,out-of-plane,76,0.44,1.8
+9 RTM3 low,in-plane,160,0.48,2.2
+9 RTM3 low,out-of-plane,43,0.52,1.42
+9 RTM3 high,in-plane,111,0.47,2.27
+9 RTM3 high,out-of-plane,80,0.49,2.82
+9 RTM2 low,in-plane,111,0.31,0.75
+9 RTM2 low,out-of-plane,42,0.5,1.36
+9 RTM2 high,in-plane,89,0.4,2.2
+9 RTM2 high,out-of-plane,87,0.59,2.65
+9 RTM1 low,in-plane,90,0.43,2.73
+9 RTM1 low,out-of-plane,18,0.95,1.64
+9 RTM1 high,in-plane,50,0.37,1.14
+9 RTM1 high,out-of-plane,70,0.41,2.01
+10 TE1,in-plane,117,0.16,1.37
+10 TE0,in-plane,127,0.44,0.83
+10 RTE5,in-plane,190,0.31,1.94
+10 RTE4,in-plane,185,0.25,0.87
+10 RTE3,in-plane,164,0.29,1.11
+10 RTE2,in-plane,117,0.25,0.69
+10 RTE1,in-plane,112,0.33,2.06
+10 RTE0,in-plane,128,0.21,0.46
+11c,in-plane,113,0.24,1.4
+11c,out-of-plane,43,0.09,0.19
+11d,in-plane,76,0.44,0.95
+11d,out-of-plane,40,0.34,1.13

@@ -532,9 +532,12 @@ Physical systems:
     question: Phonon softening in a cavity
     answer: The lowest mixed mode lies below the phonon frequency at every momentum.
     setup: Slab between metal mirrors
-    source: cavity_ferroelectric/fig6_cavity_bands.csv
+    source: cavity_ferroelectric/data/figures.csv
     plot:
-      columns: [q, rtm0]
+      columns: [x, y]
+      where:
+        panel: '6'
+        curve: RTM0
       xlabel: In-plane momentum (Ω/c)
       ylabel: Mode frequency / phonon frequency
       xticks: [0, 1.75, 3.5, 5.25, 7]

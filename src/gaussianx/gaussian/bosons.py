@@ -98,21 +98,6 @@ def mode_entropy(D_b: Array) -> Array:
     return D_b * jnp.exp(-D_b) / norm - jnp.log(norm)
 
 
-def mode_free_energy(omega: Array, beta: Array) -> Array:
-    r"""Harmonic-oscillator free energy per mode $\frac{1}{2}\omega + \beta^{-1}\ln(1 - e^{-\beta\omega})$ ($\hbar = k_B = 1$).
-
-    Handles large $\beta\omega$ and the zero-temperature limit ($\beta = \infty$) without
-    underflow or NaN derivatives. The derivative with respect to $\omega$ is $\frac{1}{2}\coth(\beta\omega/2)$ down to
-    $\beta\omega \approx 10^{-154}$ ($10^{-19}$ in single precision); below, the thermal part is constant.
-    """
-    dtype = jnp.result_type(omega, beta, float)
-    w, b = jnp.asarray(omega, dtype), jnp.asarray(beta, dtype)
-    warm = jnp.isfinite(b) & (b > 0)
-    b = jnp.where(warm, b, 1.0)
-    x = jnp.maximum(b * w, jnp.finfo(dtype).tiny ** 0.5)  # keeps the second derivative, 1 / x**2, finite
-    return 0.5 * w + jnp.where(warm, jnp.log(-jnp.expm1(-x)) / b, 0.0)
-
-
 def blocked_indices(n_modes: int, sites) -> Array:
     """Return blocked `(sites, sites + n_modes)` index vector for subsystem slicing."""
     idx = jnp.asarray(sites, dtype=jnp.int32)
