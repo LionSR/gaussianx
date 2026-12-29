@@ -15,7 +15,9 @@ from ..geometry.tangent import eigh, real_chart
 from ..results import SolveResult
 from ._base import ManifoldProblem
 
-_LANCZOS_STEPS = 30
+# At a saddle point of a Slater determinant with 10^4 coordinates, the lowest curvature was -8e-5 of the largest one,
+# close to the threshold of `saddle`. Ten random starts needed 57 to 67 steps to find it.
+_LANCZOS_STEPS = 100
 _TRIAL_STEPS = (0.01, 0.03, 0.1, 0.3, 1.0)
 
 
@@ -29,7 +31,8 @@ class Curvature(NamedTuple):
     direction : Array
         Unit vector of the lowest one, in the real coordinates of `geometry.tangent.real_chart`.
     saddle : Array
-        Whether `lowest` is negative beyond the error of the finite differences.
+        Whether `lowest` is below $-10 \epsilon^{1/3}$ times the largest curvature in magnitude, where $\epsilon$ is
+        the machine precision.
     """
 
     lowest: Array
@@ -44,16 +47,16 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
     Every Ritz value lies above the lowest eigenvalue. A negative result therefore proves that
     `x` is not a minimum, while a positive one only makes it likely: a weakly negative
     direction can need more `steps`, and the energy can still fall at higher order along a flat
-    one. Only several starts help there. Each step takes two gradients.
+    one. Only several starts help there. Each step takes one gradient.
     """
     zero, restore = real_chart(jax.tree.map(jnp.zeros_like, x))
     point = problem.chart_fn(x)
     gradient = jax.grad(lambda z: problem.energy_fn(point(restore(z))))
-    # Step that balances the truncation and roundoff errors of a central difference.
-    h = jnp.finfo(zero.dtype).eps ** (1 / 3)
+    eps = jnp.finfo(zero.dtype).eps
+    at_x, h = gradient(zero), eps**0.5  # balances the truncation and roundoff errors of the difference
 
     def hessian(v):
-        return (gradient(h * v) - gradient(-h * v)) / (2 * h)
+        return (gradient(h * v) - at_x) / h
 
     start = jax.random.normal(jax.random.PRNGKey(0), zero.shape, zero.dtype)
     V, alphas, betas, _ = lanczos_reorth(hessian, start, min(steps, zero.size))
@@ -62,7 +65,7 @@ def lowest_curvature(problem: ManifoldProblem, x: Any, *, steps: int = _LANCZOS_
     alphas = jnp.where(used, alphas, jnp.max(jnp.where(used, alphas, -jnp.inf)))
     evals, evecs = eigh(tridiagonal(alphas, betas))
     lowest, highest = evals[0], evals[-1]
-    saddle = lowest < -10 * h * jnp.maximum(jnp.abs(lowest), jnp.abs(highest))
+    saddle = lowest < -10 * eps ** (1 / 3) * jnp.maximum(jnp.abs(lowest), jnp.abs(highest))
     return Curvature(lowest, highest, evecs[:, 0] @ V, saddle)
 
 

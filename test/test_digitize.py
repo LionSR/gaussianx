@@ -14,11 +14,14 @@ from gaussianx.experiment.digitize import (
     embedded_images,
     frame,
     glyphs,
+    ink,
     jet,
+    line_crossings,
     misfit,
     on_scale,
     polyline_distance,
     render,
+    resemblance,
     runs,
     strokes,
 )
@@ -38,6 +41,33 @@ def test_colour_difference_has_a_sign(dtype):
     image = np.array([[[20, 30, 200], [100, 30, 20], [101, 30, 20]]], dtype=dtype)
     np.testing.assert_array_equal(dominant(image, "red", 70), [[False, False, True]])
     np.testing.assert_array_equal(dominant(image, "blue", 70), [[True, False, False]])
+
+
+def test_lines_and_markers_of_one_color():
+    # A blue line of thickness 3 with smooth edges, an open square around column 90 and row 40, and a gray line.
+    rows, columns = np.mgrid[:80, :120]
+    share = (2 - np.abs(rows - 20 - 0.3 * columns) / np.hypot(1, 0.3)).clip(0, 1) * (columns < 60)
+    corners = [(-5, -5), (5, -5), (5, 5), (-5, 5), (-5, -5)]
+    square = (1.5 - polyline_distance(np.mgrid[-7:8, -7:8].reshape(2, -1).T, corners)).clip(0, 1).reshape(15, 15)
+    share[33:48, 83:98] = square
+    blue = np.array([0, 114, 189])
+    image = 255 + share[..., None] * (blue - 255.0)
+    image[:, 110] = 128
+    found = ink(image, blue, 45)
+    np.testing.assert_allclose(found, share, atol=1e-12)
+
+    line = [[10, 23], [30, 29], [50, 35]]
+    np.testing.assert_allclose(line_crossings(image, found, [10, 30, 50, 70], (2.5, 3.5)), line, atol=0.02)
+    assert line_crossings(image, found, [10, 30, 50], (3.5, 5)).shape == (0, 2)
+
+    exact, near = (resemblance(found, square, [89, 90, 91], within) for within in (0, 1))
+    np.testing.assert_array_equal(near.argmax(axis=1), 40)
+    np.testing.assert_allclose(near.max(axis=1), 1)
+    np.testing.assert_allclose(exact[1, 40], 1)
+    assert exact[[0, 2]].max() < 0.7
+    found[43, 80:100] += 1  # a horizontal line across the square
+    assert resemblance(found, square, [90])[0, 40] < 0.9
+    np.testing.assert_allclose(resemblance(found, square, [90], skip_lines=True)[0, 40], 1)
 
 
 def test_contour_lines_between_filled_areas():

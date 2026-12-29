@@ -80,17 +80,16 @@ def two_lead_fermi_sea_seed(
 
 
 def kondo_singlet_seed(
-    h_bath: Array,
-    *,
-    theta: float = 0.25 * math.pi,
+    h_bath: Array, contact: Array | None = None, *, theta: float = 0.25 * math.pi
 ) -> tuple[SlaterKet, float]:
-    r"""Half-filled $\sigma_{\mathrm{tot}}^z = 0$ Slater seed for a bath whose first orbital couples to the impurity.
+    r"""Half-filled $\sigma_{\mathrm{tot}}^z = 0$ Slater seed for a bath in which one orbital couples to the impurity.
 
+    The vector `contact` is this orbital, by default the first one.
     The bath has an odd number $N_s$ of orbitals, for example those of a folded chain (`1802.03861`). Both spins fill
     the lowest $n_{\mathrm{pair}} = (N_s - 1) / 2$ levels. One more electron takes the next level, at the Fermi energy,
     in the spin state $\cos\theta\,|\downarrow\rangle - \sigma_{\mathrm{imp}}^x \sin\theta\,|\uparrow\rangle$,
-    which is the singlet at the default $\theta = \pi / 4$. If this level is degenerate, as on a square lattice, the
-    electron takes the orbital that couples to the impurity, and pairs fill half of the others.
+    which is the singlet at the default $\theta = \pi / 4$. If this level is degenerate, as on a square lattice or a
+    ring, the electron takes the orbital that couples to the impurity, and pairs fill half of the others.
     Returns `(state, sigma_x_imp)` where $\sigma_{\mathrm{imp}}^x = (-1)^{n_{\mathrm{pair}}}$
     matches exact $\sigma_{\mathrm{tot}}^z = 0$.
     """
@@ -98,7 +97,7 @@ def kondo_singlet_seed(
     energies, modes = np.linalg.eigh(0.5 * (h + h.T))
     n_pair = len(h) // 2
     level = np.flatnonzero(np.abs(energies - energies[n_pair]) <= 1e-9 * max(1.0, np.max(np.abs(energies))))
-    modes[:, level] = _level_at_contact(modes[:, level], np.eye(len(h))[0])
+    modes[:, level] = _level_at_contact(modes[:, level], np.eye(len(h))[0] if contact is None else np.asarray(contact))
     pairs = np.delete(modes, level[0], axis=1)[:, :n_pair]
     sigma_x = (-1.0) ** n_pair
     return _paired_sea_spinor(pairs, modes[:, level[0]], sigma_x, theta=theta), sigma_x

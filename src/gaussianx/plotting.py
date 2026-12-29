@@ -99,6 +99,21 @@ def box_axes(axes):
         ax.tick_params(which="both", direction="in", top=True, right=True)
 
 
+def framed_axes(fig, frame, page, **settings):
+    """Axes in a box at the place of a frame on a published page.
+
+    `frame` and `page` are the left, upper, right and lower edges of the frame and of the part of the page that `fig`
+    shows, in the same units and with vertical positions counted downwards. `settings` are those of `Axes.set`.
+    """
+    left, top, right, bottom = page
+    width, height = right - left, bottom - top
+    x0, y0, x1, y1 = frame
+    ax = fig.add_axes(((x0 - left) / width, (bottom - y1) / height, (x1 - x0) / width, (y1 - y0) / height))
+    box_axes(ax)
+    ax.set(**settings)
+    return ax
+
+
 def inset(ax, bounds, **settings):
     """Add small framed axes on top of `ax`, with small labels.
 

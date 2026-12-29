@@ -342,6 +342,19 @@ def test_saddle_checks_leave_excited_eigenspaces():
         assert jnp.all(enough.converged)
 
 
+@pytest.mark.parametrize("lowest", [-1e-3, 1e-3])
+def test_a_weak_negative_curvature_is_found(lowest):
+    """Of 2,000 curvatures between 0 and 1, one is negative at a saddle point, and none at a minimum."""
+    with jax.enable_x64():
+        curvatures = jnp.linspace(1e-3, 1.0, 2000).at[7].set(lowest)
+        problem = minimizers.ManifoldProblem.from_state(lambda x: 0.5 * curvatures @ x**2, curvatures)
+        found = minimizers.lowest_curvature(problem, jnp.zeros_like(curvatures))
+        assert bool(found.saddle) == (lowest < 0)
+        if found.saddle:
+            assert_allclose(found.lowest, lowest, rtol=0.05)
+            assert abs(found.direction[7]) > 0.9
+
+
 def test_gibbs_residual_is_undamped_at_returned_state():
     r"""For a quadratic Hamiltonian the Gibbs map is constant, even after a single damped step."""
     with jax.enable_x64():
