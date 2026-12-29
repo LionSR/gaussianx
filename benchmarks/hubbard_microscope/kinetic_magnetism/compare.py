@@ -15,6 +15,7 @@ curve and interpolated in doping.
 """
 
 from pathlib import Path
+import warnings
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -75,7 +76,17 @@ def side_of(doping):
 
 def all_points(folder):
     """All points of `reduce.py`, with their temperature."""
-    return [r | {"T": 1 / r["beta"]} for r in ex.read_rows(folder / "points.csv", default=float)]
+    rows = [r | {"T": 1 / r["beta"]} for r in ex.read_rows(folder / "points.csv", default=float)]
+    if rows and "min sign significance" not in rows[0]:
+        warnings.warn("Legacy pooled-twist points.csv: comparison is historical; re-reduce raw chains before interpreting results.", RuntimeWarning, stacklevel=2)
+    return rows
+
+
+def sign_resolved(row, threshold=RESOLVED):
+    """Every independently normalized boundary twist must resolve its own sign."""
+    if "min sign significance" in row:
+        return row["min sign significance"] > threshold
+    return row["sign"] > threshold * row["sign error"]
 
 
 def systematics(r):
@@ -152,7 +163,7 @@ def split(rows, key):
 
 def read_points(folder, *, resolved=RESOLVED, relaxed=RELAXED):
     """The points of `reduce.py` that enter the fits, on either side of half filling."""
-    return split([r for r in all_points(folder) if (r["u"], r["diagonal"]) == (11.2, 0.14) and r["sign"] > resolved * r["sign error"]
+    return split([r for r in all_points(folder) if (r["u"], r["diagonal"]) == (11.2, 0.14) and sign_resolved(r, resolved)
                   and (r["mu"] or r["T"] > relaxed)], "mu")
 
 

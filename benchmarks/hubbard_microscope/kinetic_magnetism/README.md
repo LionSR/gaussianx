@@ -2,6 +2,8 @@
 
 [Qiu et al., arXiv:2612.33146v1](https://arxiv.org/abs/2612.33146v1) image the spins around holes and doublons in the $t$–$t'$ Hubbard model. This folder computes the same correlation functions in thermal equilibrium at the temperature of the experiment. One calculation is a signed sum of Gaussian operators and has no variational error. The other is an approximate mixture of Gaussian states with positive weights. Both are compared with the measurements and with the published tensor-network curves.
 
+> **Numerical status:** the checked-in signed estimates and all fitted predictions below are historical. They used a pooled estimator across the four boundary twists, before sign normalization. The reducer now normalizes each twist and averages physical moments with equal weights; the raw cluster bins are required to regenerate the signed tables, thermometer, error bars and plots. The values below must not be interpreted as an independently validated equal-twist result until that re-reduction is complete. The exact diagonalization control used periodic chains only and is not affected by this mixing.
+
 The signed sum has no adjustable parameter beyond the temperature. It reproduces the main trends of the paper, including the sign change of $C^{(2)}(2)$, which it places at $\delta=0.130(2)$ against the measured 0.13(1). Four differences remain.
 
 - The spins across a hole and the bond between two diagonal holes are more antiparallel in the experiment.
@@ -55,7 +57,22 @@ Any mixture of Gaussian states with positive weights and full spin symmetry sati
 
 ## From the samples to the predictions
 
-[plan.csv](plan.csv) lists the lattices, temperatures, chemical potentials and time steps. [reduce.py](reduce.py) pools the chains of each point into [points.csv](points.csv) with jackknife errors. The four combinations of periodic and antiperiodic boundary conditions have equal weight.
+[plan.csv](plan.csv) lists the lattices, temperatures, chemical potentials and time steps. [reduce.py](reduce.py) reduces the stored chains of each point with a stratified delete-one-chain jackknife. For a raw observable $O$ and twist $a$, write $s_a=\mathbb E_{|w_a|}[\mathrm{sign}(w_a)]$, $m_a=\mathbb E_{|w_a|}[\mathrm{sign}(w_a)O]$. The equal-twist moment is
+
+$$
+\overline{O}=\frac14\sum_a\frac{m_a}{s_a},
+$$
+
+not $\sum_a m_a/\sum_a s_a$. The latter weights twists according to their mean signs, even for equal chain counts. Dopant-conditioned ratios are formed only after averaging the physical joint and charge probabilities. Each jackknife replicate removes a chain from exactly one twist; the variance sums the independent contributions with each twist's own chain count. The unsigned mixture has one stratum. Every boundary condition must resolve its mean sign before a point enters the fits (`min sign significance` in the revised table); the old pooled-sign threshold is retained only for historical tables.
+
+The chain index restarts in each saved batch and identifies the four twists through its residue modulo four. Existing batches can therefore be re-reduced without sampling again. For example, to preserve the old tables while verifying the correction:
+
+```sh
+python reduce.py --root /path/to/existing/runs/kinetic-magnetism --output /tmp/points-twist-resolved.csv
+python -m pytest -q test_twist_average.py
+```
+
+Use a copy of the benchmark folder with the newly reduced file as `points.csv` for the comparison and refit. Recheck the fit-order choice, thermometry, spin symmetry and all prediction statistics before replacing the historical outputs.
 
 The longitudinal and transverse parts of $C^{(2)}$ are equal in the thermal state. The table contains both and their weighted average, which enters the fits.
 

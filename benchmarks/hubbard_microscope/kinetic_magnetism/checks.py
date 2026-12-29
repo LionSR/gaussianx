@@ -214,7 +214,7 @@ def main(options: Options):
     settings = [r for r in ex.read_rows(HERE / "comparison.csv", types=types) if r["theory"] == "signed"]
     table = {p: [(r["doping"], r["T"], r["err_lo"], r["value"]) for r in settings if r["observable"].startswith(p)] for p in PANELS}
 
-    used = [r for r in rows if r["u"] == 11.2 and r["sign"] > compare.RESOLVED * r["sign error"]]
+    used = [r for r in rows if r["u"] == 11.2 and compare.sign_resolved(r)]
     cold = [r for r in used if r["mu"] == 0 and r["T"] < compare.RELAXED]
     stationary("away from half filling", [r["halves"] for r in used if r["mu"]])
     stationary("half filling", [r["halves"] for r in used if not r["mu"]])

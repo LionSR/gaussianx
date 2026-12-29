@@ -24,6 +24,7 @@ from gaussianx import experiment as ex
 from observables import ACROSS, BRIDGE, CHARGES, DIAMOND, DISTANCES, OPPOSITE, SQUARE
 from sample import HERE, Batch
 from trajectories import Trajectories
+from twist_average import moments_and_replicates, sign_statistics, variance
 
 KEY = ("size", "beta", "mu", "dt", "u", "diagonal", "second")
 CURVE = ("size", "particles", "T", "dt", "u", "diagonal", "second")
@@ -64,57 +65,69 @@ def derive(mean, rotated):
     return out
 
 
-def leave_one_out(chains, names, rotated):
-    """Values of `derive` for all chains and with one chain left out at a time."""
-    n, total = len(chains), chains.sum(0)
-    return tuple(derive(dict(zip(names, mean)), rotated) for mean in (total / n, ((total - chains) / (n - 1)).T))
+def leave_one_out(groups, names, rotated):
+    """Derive quantities after normalizing each boundary condition separately."""
+    mean, replicas = moments_and_replicates(groups)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        values = derive(dict(zip(names, mean)), rotated)
+        parts = [derive(dict(zip(names, replica.T)), rotated) for replica in replicas]
+    return values, {k: tuple(p[k] for p in parts) for k in values}
 
 
-def variance(parts):
-    """Jackknife variance."""
-    return (len(parts) - 1) * np.var(parts)
-
-
-def jackknife(chains, names, rotated):
+def jackknife(groups, names, rotated):
     """Values and standard errors of `derive`. Without the rotation average, combine both parts of the spin correlations."""
-    values, parts = leave_one_out(chains, names, rotated)
+    values, parts = leave_one_out(groups, names, rotated)
     if not rotated:
         for name in (f"C2 {x},{y}" for x, y in DISTANCES):
             along, across = (f"{name} {part}" for part in ("longitudinal", "transverse"))
-            weight = variance(parts[across]) / (variance(parts[along]) + variance(parts[across]))
-            for table in (values, parts):
-                table[name] = weight * table[along] + (1 - weight) * table[across]
+            v_along, v_across = variance(parts[along]), variance(parts[across])
+            weight = v_across / (v_along + v_across) if v_along + v_across > 0 else 0.5
+            values[name] = weight * values[along] + (1 - weight) * values[across]
+            parts[name] = tuple(weight * a + (1 - weight) * b for a, b in zip(parts[along], parts[across]))
     return values, {k: np.sqrt(variance(v)) for k, v in parts.items()}
 
 
 def drift(halves, names, rotated):
     """Mean squared difference between the two halves of all chains in units of its variance."""
     (a, a_parts), (b, b_parts) = (leave_one_out(half, names, rotated) for half in halves)
-    pairs = [((a[k] - b[k]) ** 2, variance(a_parts[k] - b_parts[k])) for k in a]
+    pairs = [((a[k] - b[k]) ** 2, variance(tuple(x - y for x, y in zip(a_parts[k], b_parts[k])))) for k in a]
     # A conserved particle number has no variance.
-    return np.mean([square / spread for square, spread in pairs if spread > 1e-20])
+    resolved = [square / spread for square, spread in pairs if np.isfinite(square) and np.isfinite(spread) and spread > 1e-20]
+    return np.mean(resolved) if resolved else np.nan
 
 
 def collect(root, kind=Batch, fields=KEY):
     """Means over both halves of every chain, pooled over the batches of a point."""
-    points, names = defaultdict(list), {}
+    points, names = defaultdict(lambda: defaultdict(list)), {}
     for run in ex.runs(root):
         if run.complete:
             batch, data = ex.load(run.config_path, kind), run.load_arrays()
             key = tuple(getattr(batch, k) for k in fields)
-            points[key].append(np.stack([half.mean(1) for half in np.split(data["signed"], 2, axis=1)]))
-            names[key] = list(data["observable"])
-    return {key: (np.concatenate(parts, axis=1), names[key]) for key, parts in points.items()}
+            signed = data["signed"]
+            labels = list(data["observable"])
+            if key in names and labels != names[key]:
+                raise ValueError("Inconsistent observable order between batches.")
+            names[key] = labels
+            # Chain indices restart at zero in every saved batch. Do not assign
+            # twist labels after concatenating batches of different lengths.
+            twists = 1 if kind is Trajectories else 4
+            if len(signed) != batch.chains or len(signed) < 2 * twists:
+                raise ValueError(f"Unexpected chain count at {key}.")
+            for twist in range(twists):
+                points[key][twist].append(np.stack([half.mean(1) for half in np.split(signed[twist::twists], 2, axis=1)]))
+    return {key: (tuple(np.concatenate(groups[t], axis=1) for t in sorted(groups)), names[key])
+            for key, groups in points.items()}
 
 
 def main(options: Options):
     rows, fields = [], CURVE if options.unsigned else KEY
     for key, (halves, names) in sorted(collect(options.root, Trajectories if options.unsigned else Batch, fields).items()):
-        chains, point = halves.mean(0), dict(zip(fields, key))
-        values, errors = jackknife(chains, names, options.unsigned)
-        sign = chains[:, 0]
-        row = point | {"chains": len(chains), "halves": drift(halves, names, options.unsigned),
-                       "sign": sign.mean(), "sign error": sign.std(ddof=1) / np.sqrt(len(sign))}
+        groups, point = tuple(group.mean(0) for group in halves), dict(zip(fields, key))
+        values, errors = jackknife(groups, names, options.unsigned)
+        signs, sign_errors, significance = sign_statistics(groups)
+        row = point | {"chains": sum(map(len, groups)), "halves": drift(tuple(zip(*halves)), names, options.unsigned),
+                       "sign": signs.mean(), "sign error": np.linalg.norm(sign_errors) / len(groups),
+                       "min sign significance": significance}
         for name, value in values.items():
             row |= {name: value, f"{name} error": errors[name]}
         rows.append({k: f"{v:.6g}" if isinstance(v, float) else v for k, v in row.items()})
