@@ -32,7 +32,7 @@ from .gaussian import (
     strings,
     wick,
 )
-from .models.holstein import branch, cdw, filling, sublattice, two_sublattice
+from .models.holstein import branch, sublattice, two_sublattice
 from .vqs import GaussianFPEPS
 from .observable import (
     coexistence,
@@ -48,7 +48,6 @@ _CORE = [
     "boson_twist",
     "bosons",
     "branch",
-    "cdw",
     "coexistence",
     "driver",
     "dynamics",
@@ -57,7 +56,6 @@ _CORE = [
     "fermion_overlap",
     "fermion_twist",
     "fermions",
-    "filling",
     "fock",
     "gaussian",
     "geometry",

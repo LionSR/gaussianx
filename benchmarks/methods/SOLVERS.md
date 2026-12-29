@@ -1,13 +1,12 @@
 # Choosing a numerical method
 
-- **Scope:** Maps `gaussianx` numerical tasks (time evolution, self-consistent roots, branch continuation, scalar crossings, and chart minimization) to compiled JAX, Diffrax, Optimistix, Lineax, and Optax solvers. Every method acts directly on the variational equations and never silently switches algorithms on failure.
-- **Key benchmarks:** On the SSH quench, Dopri8 reaches $4.90\times 10^{-10}$ amplitude error in 429 ms; on $50\times 50$ Holstein continuation (20,001 unknowns), matrix-free Newton+GMRES converges to $3\times 10^{-13}$ in 0.3–0.7 s on CPU.
-- **Install optional solvers and run both comparisons** from the repository root:
+This page lists the solvers of `gaussianx` by task: time evolution, self-consistent equations, roots, zeros of scalar functions and minimization. They act on the variational equations through [Diffrax](https://docs.kidger.site/diffrax/), [Optimistix](https://docs.kidger.site/optimistix/), [Lineax](https://docs.kidger.site/lineax/) and [Optax](https://optax.readthedocs.io/). None of them changes the method when it fails.
+
+The comparison of integrators below runs from the repository root:
 
 ```sh
 uv pip install -e '.[solvers]'
 python -B -m benchmarks.methods.adaptive
-python -B -m benchmarks.response.continuation
 ```
 
 ## Decision table
@@ -55,33 +54,15 @@ The returned Diffrax `Solution` exposes `ys`, `result`, and `stats`, saving only
 
 Adaptive controllers bound errors on the state vector itself, and dense-output interpolation adds its own error, so verify convergence directly on the target observable. Energy conservation and small time-step errors alone leave positivity of the [injection spectrum](../overlap/GRAM.md) unguaranteed.
 
-## Stationary branches
+## Stationary states
 
-In the [Holstein continuation benchmark](../response/continuation.py), [`solvers.newton`](../../src/gaussianx/solvers.py) solves the same $(\mathrm{state}, \mu)$ PyTree twice: once using the preconditioned step valid across all branches (including $T = 0$ and states without full support) and once using the [positive-temperature physical residual](../../src/gaussianx/models/holstein/two_sublattice.py). Matrix functions enter with divided-difference derivatives, avoiding eigenvector differentiation and keeping the Jacobian exact at degenerate levels and across the $T = 0$ gap.
+`holstein.branch.root` moves a state of the [Holstein model](../holstein/README.md) to a nearby stationary point with [`solvers.root`](../../src/gaussianx/solvers.py). On $50 \times 50$ sites the unknowns are the 20,000 entries of the Bloch blocks and the chemical potential. GMRES solves the linear system of each Newton step from forward derivatives, without forming the Jacobian. Matrix functions enter with divided differences, so that no eigenvector is differentiated and the derivatives stay exact at degenerate levels. `response.implicit_jvp` solves the same linear system for the derivative of the state with respect to a parameter.
 
-- **Accuracy and speed:** At $50\times 50$, $g = 5$, $\omega_b = 10$ (20,001 unknowns), perturbing the mixed and uniform roots from $(T, \nu) = (0.2, 0.60)$ per spin to $\nu = 0.60002$, $\nu = 0.601$, or $T = 0.21$ gives six pairs of solutions agreeing to $3\times 10^{-13}$ in maximum component difference in 0.3–0.7 s each on a laptop CPU.
-- **Matrix-free derivatives:** GMRES serves both Newton steps and implicit differentiation (avoiding dense Jacobians). Derivatives pass through the final plain Newton steps so the implicit adjoint avoids squaring the Jacobian via the line search; forward and reverse derivatives of $\mu(\nu)$ match to 10 digits (`-6.932226017` mixed, `1.593054929` uniform).
-- **Branch-jumping example:** Continuing the mixed seed through $\nu = 0.60002, 0.601$, and $0.605$ converged with zero residual at $\nu = 0.605$, while the staggered order vanished and the fields matched independently seeded uniform superconductivity. Always inspect order parameters during continuation to distinguish branch switching from equilibrium phase boundaries.
+The equations are preconditioned. `branch.root` therefore evaluates the raw residual once more and rejects a state in which it is large. A search can also end on another branch than that of its start, with a residual of zero: compare the order parameters of both.
 
-## Scalar crossings
+## Zeros and minima of scalar functions
 
-Because each evaluation runs a full self-consistent solve, total runtime scales with evaluation count. While Optimistix provides bisection, [`solvers.bracketed`](../../src/gaussianx/solvers.py) implements Chandrupatla's method (inverse quadratic interpolation where safe, bisection elsewhere) in one pure `while_loop` compatible with `jit`, `vmap`, and `jax.lax.custom_root`. Returning `NaN` signals a lost branch and aborts without a root.
+Each evaluation often contains a full self-consistent solution, so that the number of evaluations decides the run time. [`solvers.bracketed`](../../src/gaussianx/solvers.py) uses Chandrupatla's method: inverse quadratic interpolation where it is safe, and bisection elsewhere. It is one `while_loop` that works under `jit`, `vmap` and `jax.lax.custom_root`. A function that returns `NaN`, for example because a branch ends, stops the search without a root. At a simple root the method needs about as many evaluations as Brent's method and a fifth of those of bisection. At a triple root it needs 40, Brent's method 94 and bisection 34.
 
-Evaluation counts on stored benchmarks (abscissa tolerances in brackets):
-
-| Crossing | SciPy Brent | `solvers.bracketed` | Optimistix bisection |
-|---|---:|---:|---:|
-| [CDW–SC common tangent](../coexistence/tangent.py), $50\times 50$, $\mu$ ($10^{-12}$) | 8 | 7 | 39 |
-| [Six tangents](../coexistence/cuts.py) ($5\times 10^{-13}$) | 46 | 46 | |
-| [Soft checkerboard](../response/charge.py) in $\nu$, $g$ and the fixed $\Delta_\pi$ ($10^{-10}$, $10^{-11}$) | 6, 8, 6 | 7, 8, 6 | |
-| [Restricted tangent](../filling/cuts.py) ($10^{-9}$) | 10 | 9 | |
-| [Three criteria](../coexistence/boundaries/criteria.py), $20\times 20$, $T=0.2$ and $0.5$ ($10^{-9}$, $10^{-11}$) | 50 | 49 | |
-| [BCS](../shi_bcs/bcs.py) $T_c$, lattice and bulk ($2\times 10^{-12}$) | 18, 18 | 10, 9 | |
-
-- **Timing and root multiplicity:** All roots agree within tolerance. On the common tangent, compiled search takes 5.1–6.7 s vs. 5.6–6.6 s for SciPy Brent around host solves (alternating runs on a loaded CPU) and 35 s for bisection, showing that evaluations dominate runtime; one-time compilation with two fixed points adds ~2 s. On a triple root, counts are 40 for `solvers.bracketed`, 94 for Brent, and 34 for bisection.
-- **Host callbacks:** Untraceable Python functions (raising exceptions, caching, or adapting steps) wrap in `solvers.host(fun)` (~0.1 s compile time per new closure), used by [boundary criteria](../coexistence/boundaries/criteria.py), [soft temperatures](../coexistence/boundaries/transitions.py), and [restricted tangent](../filling/cuts.py). Host exceptions propagate as `RuntimeError` quoting the original message.
-- **Scalar minimization trade-off:** Golden-section search contracts by a fixed ratio: finding the [stiffness minimum](../response/charge.py) to $10^{-7}$ in $T$ requires 27 evaluations (26 s) vs. 10 evaluations (10 s) for SciPy's parabolic-step bounded Brent. Both return $K = 0.000858521109$, with temperatures differing by $3\times 10^{-8}$. Because Optimistix 0.1 places its first golden-section probe assuming a zero lower bound, `solvers.minimum` shifts the abscissa internally.
-
-## Retained inner JAX loops
-
-The monotone [mean-density equation](../../src/gaussianx/models/holstein/filling.py) has an analytic bracket and runs inside the compiled self-consistency loop. It stops once the occupation matches or floating-point bracketing saturates, and callers separately verify the returned state's filling. On a $4\times 4$ normal branch at $T = 10^{-9}$, fixed 48-step bisection can miss filling by $5.4\times 10^{-7}$ even at zero outer residual; [test_filling.py](../../test/variational/test_filling.py) also checks an unattainable tolerance, with zero chemical-potential perturbation or fallback solver inserted to mask failures.
+- **Functions on the host:** `solvers.host(fun)` wraps a Python function that JAX cannot trace, for example one that raises exceptions or keeps a cache. Each new closure takes about 0.1 s to compile. An exception of the function becomes a `RuntimeError` with the original message.
+- **Minima:** the golden-section search of `solvers.minimum` shortens the interval by a fixed ratio and needs about three times as many evaluations as a parabolic search. Optimistix 0.1 places the first point as if the interval began at zero, so `solvers.minimum` shifts the abscissa.

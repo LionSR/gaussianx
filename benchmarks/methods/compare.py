@@ -8,7 +8,7 @@ from numpy.testing import assert_allclose
 
 from gaussianx import driver, operator, vqs
 from gaussianx.gaussian import bosons, fermions
-from gaussianx.models import holstein, impurity
+from gaussianx.models import impurity
 
 
 class DrivenOscillator(NamedTuple):
@@ -109,23 +109,6 @@ def main():
     unchanged = driver.FreeEnergy(atomic, thermal, dt=0.01, T=0.8).run(5)
     assert_allclose(unchanged.Gamma_f, thermal.Gamma_f, atol=1e-14)
     assert_allclose(unchanged.expect(atomic), 0.25, atol=1e-14)
-
-    H = operator.Holstein.nearest_neighbor((2,), omega_b=1.25, g=0.63)
-    for T in (0.0, 0.5):
-        y = holstein.initial_state(H, T)
-        run = (
-            driver.ImaginaryTime(H, y, dt=0.02)
-            if T == 0
-            else driver.FreeEnergy(H, y, dt=0.02, T=T)
-        )
-        out = run.run(1200)
-        ref = holstein.relax(H, T).checked().value
-        assert_allclose(
-            out.expect(H) - T * out.entropy(),
-            ref.expect(H) - T * ref.entropy(),
-            atol=1e-10,
-        )
-        print("Holstein", T, "total energy", float(out.expect(H)))
 
 
 if __name__ == "__main__":

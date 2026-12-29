@@ -6,11 +6,12 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from gaussianx import cdw, holstein, sublattice, vqs
+from gaussianx import holstein, sublattice, vqs
+from gaussianx.models.holstein import flow
 
 
 @pytest.fixture(
-    params=["coherent", "squeezed", "paired", "pure", "thermal", "cdw", "dense"]
+    params=["coherent", "squeezed", "paired", "thermal", "dense"]
 )
 def state(request):
     H = holstein.nearest_neighbor((2,), omega_b=2.0, g=0.4)
@@ -21,10 +22,8 @@ def state(request):
             return vqs.BosonGaussian.vacuum(2)
         case "paired":
             return vqs.FermionGaussian(jnp.eye(4, dtype=complex) / 2)
-        case "pure" | "thermal":
-            return holstein.initial_state(H, T=0.0 if request.param == "pure" else 0.5)
-        case "cdw":
-            return cdw.State(*(jnp.full(2, x) for x in [1.0, -0.1, 2.0, 0.4]))
+        case "thermal":
+            return flow.initial_state(H, 0.5, 0.5, pairing=0.5)
         case "dense":
             return sublattice.initial_state(H, -1.0)
 
@@ -36,8 +35,6 @@ def test_parameter_tree(state):
     assert state.n_parameters == sum(x.size for _, x in leaves)
     assert jax.tree.structure(jax.jit(lambda y: y)(state)) == structure
     assert "sector" not in state.parameters
-    if isinstance(state, holstein.State):
-        assert ("D_b" in names) == (state.D_b is not None)
     with pytest.raises(AttributeError):
         setattr(state, names[0], None)
 

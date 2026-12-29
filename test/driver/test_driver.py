@@ -63,30 +63,10 @@ def test_state_only_donation():
     np.testing.assert_allclose(H.h_b, np.diag([2.0, 1.0]))
 
 
-@pytest.mark.parametrize("T", [0.0, 0.5])
-def test_coupled_state(T):
-    H = operator.Holstein.nearest_neighbor((2,), omega_b=1.25, g=0.63)
-    seed = holstein.initial_state(H, T)
-    solver = (
-        driver.ImaginaryTime(H, seed, 0.02)
-        if T == 0
-        else driver.FreeEnergy(H, seed, 0.02, T)
-    )
-    result = solver.run(4)
-
-    def objective(y):
-        return y.expect(H) - T * y.entropy()
-
-    assert objective(result) < objective(seed)
-    assert jax.tree.structure(result) == jax.tree.structure(seed)
-    obs = holstein.observables(result, H, T)
-    np.testing.assert_allclose(objective(result), 2 * obs["free_energy"], atol=1.0e-12)
-
-
 def test_exhausted_solver_does_not_return_a_state():
-    H = operator.Holstein.nearest_neighbor((2,), omega_b=1.25, g=0.63)
+    H = holstein.nearest_neighbor((2,), omega_b=1.25, g=0.63)
     with pytest.raises(RuntimeError, match="after 1 steps: residual="):
-        holstein.relax(H, 0.5, max_steps=1).checked()
+        holstein.two_sublattice.solve(H, 0.5, -0.6, max_steps=1).checked()
 
 
 def test_field_errors_propagate():

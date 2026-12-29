@@ -1,25 +1,10 @@
-"""Shared Holstein model and its uniform, checkerboard and real-space charts.
+"""Holstein model: free-energy flow and stationary states of Lang–Firsov-transformed Gaussian states.
 
-The short names refer to the half-filled uniform chart. The other charts
-have different states and stationary equations; select them explicitly.
+`flow` and `two_sublattice` work on Bloch blocks of a checkerboard, `branch` follows their stationary states, and
+`sublattice` solves the same equations without translation symmetry.
 """
 
-from . import branch, cdw, filling, sublattice, two_sublattice, uniform
+from . import branch, flow, sublattice, two_sublattice
 from .model import Model, nearest_neighbor
-from .uniform import State, initial_state, observables, relax, rhs
 
-__all__ = [
-    "Model",
-    "State",
-    "branch",
-    "cdw",
-    "filling",
-    "initial_state",
-    "nearest_neighbor",
-    "observables",
-    "relax",
-    "rhs",
-    "sublattice",
-    "two_sublattice",
-    "uniform",
-]
+__all__ = ["Model", "branch", "flow", "nearest_neighbor", "sublattice", "two_sublattice"]

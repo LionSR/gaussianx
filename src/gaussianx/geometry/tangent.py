@@ -138,11 +138,6 @@ def _rotation_2x2(A: Array) -> tuple[Array, Array]:
     return jnp.stack((mean - radius, mean + radius), -1), vectors
 
 
-@_rotation_2x2.defjvp
-def _rotation_2x2_jvp(primals, tangents):
-    return tuple(map(tuple, jax.jvp(jnp.linalg.eigh, primals, tangents)))
-
-
 def _keep(A: Array, failed: Array, e: Array, U: Array) -> tuple[Array, Array]:
     return e, U
 
@@ -164,11 +159,10 @@ def _eigh_repeated(A: Array) -> tuple[Array, Array]:
     return jax.lax.cond(any_entry(failed), _decompose_again, _keep, A, failed, e, U)
 
 
-@_eigh_repeated.defjvp
-def _eigh_repeated_jvp(primals, tangents):
-    # The rule of `jnp.linalg.eigh`. Differentiating the first attempt would bring its NaN back.
+def _eigh_jvp(decompose, primals, tangents):
+    # The rule of `jnp.linalg.eigh`. The steps of `decompose` have singular derivatives or bring a NaN back.
     (A,), (dA,) = primals, tangents
-    e, U = _eigh_repeated(A)
+    e, U = decompose(A)
     dot = partial(jnp.matmul, precision="highest")
     dH = dot(dot(U.conj().mT, (dA + dA.conj().mT) / 2), U)
     eye = jnp.eye(A.shape[-1], dtype=e.dtype)
@@ -176,8 +170,14 @@ def _eigh_repeated_jvp(primals, tangents):
     return (e, U), (jnp.diagonal(dH, axis1=-2, axis2=-1).real, dot(U, factors * dH))
 
 
+_rotation_2x2.defjvp(partial(_eigh_jvp, _rotation_2x2))
+_eigh_repeated.defjvp(partial(_eigh_jvp, _eigh_repeated))
+
+
 def eigh(A: Array) -> tuple[Array, Array]:
-    r"""`jnp.linalg.eigh` without the NaN that it returns for some matrices on a GPU (JAX 0.12).
+    r"""`jnp.linalg.eigh`, without the NaN that it returns for some matrices on a GPU (JAX 0.12).
+
+    Real blocks of two rows are rotated in closed form.
 
     - The eigenvalues of a zero matrix of more than 32 rows are NaN if the memory held NaN before,
       and a smaller matrix fails if all its entries are subnormal. Such a matrix is diagonalized
@@ -192,6 +192,8 @@ def eigh(A: Array) -> tuple[Array, Array]:
     the logarithm of the identity, or a sector without matrix elements.
     """
     A = jnp.asarray(A, jnp.result_type(A, 1.0))
+    if A.shape[-1] == 2 and jnp.isrealobj(A):
+        return _rotation_2x2(A)
     single = jnp.finfo(A.dtype).dtype == jnp.float32
     solve = _eigh_repeated if single and jax.default_backend() == "gpu" else jnp.linalg.eigh
     zero = jnp.all(jnp.abs(A) < jnp.finfo(A.dtype).tiny, axis=(-2, -1), keepdims=True)
@@ -249,11 +251,6 @@ def expm(A: Array) -> Array:
 
     X = jax.lax.scan(square, jnp.linalg.solve(even - odd, even + odd), jnp.arange(16))[0]
     return jnp.where(squarings <= 16, X, jnp.nan)
-
-
-def _eigh_fast(A: Array) -> tuple[Array, Array]:
-    """`eigh`, using a closed-form Jacobi rotation for real symmetric 2×2 blocks."""
-    return (_rotation_2x2 if (A.shape[-1] == 2 and jnp.isrealobj(A)) else eigh)(A)
 
 
 def _divided_differences(values, gap, near, limit):
@@ -317,7 +314,7 @@ def symmetric_function(f, A: Array, *params):
     elementwise on `e`.
     """
     A_sym = 0.5 * (A + A.conj().mT)
-    e, U = _eigh_fast(A_sym)
+    e, U = eigh(A_sym)
     return e, jax.tree.map(lambda y: (U * y[..., None, :]) @ U.conj().mT, f(e, *params))
 
 
@@ -327,7 +324,7 @@ def _symmetric_function_jvp(f, primals, tangents):
     dA, *dparams = tangents
     A_sym = 0.5 * (A + A.conj().mT)
     dA_sym = 0.5 * (dA + dA.conj().mT)
-    e, U = _eigh_fast(A_sym)
+    e, U = eigh(A_sym)
     y, dy = jax.jvp(lambda *p: f(e, *p), tuple(params), tuple(dparams))
 
     a, b = e[..., :, None], e[..., None, :]

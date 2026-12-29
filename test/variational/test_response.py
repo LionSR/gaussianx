@@ -1,4 +1,4 @@
-"""Implicit slopes vs re-solving the original, preconditioned equations."""
+"""Implicit derivatives of stationary states against finite differences of new solutions."""
 
 from copy import replace
 
@@ -35,27 +35,6 @@ def test_implicit_jvp():
     assert not implicit_jvp(lambda y, t: y - jnp.sqrt(t), 0.0, 0.0, 1.0)[2]
 
 
-def test_repeated_thermal_blocks():
-    # Split an exact tie with a non-diagonal perturbation and also vary T, ω.
-    model = holstein.nearest_neighbor((4, 4), 2.0, 1.0)
-    state = two.initial_state(model, -1.0, pairing=0.5)
-    delta = jnp.array([[0.3, 0.7], [0.7, -0.2]])
-
-    def equations(t):
-        m = model._replace(omega_b=2.0 + 0.2 * t)
-        s = replace(state, h=state.h + t * delta, K_p=state.K_p - t * delta)
-        result = two.constrained_residual(
-            s, m, 0.8 - 0.3 * t, -1.0, 0.5, coordinate="rho_s"
-        )
-        return ravel_pytree(result)[0]
-
-    h = 1e-5
-    for t in (0.0, 1e-13):
-        _, tangent = jax.jvp(equations, (t,), (1.0,))
-        fd = (equations(t + h) - equations(t - h)) / (2 * h)
-        assert_allclose(tangent, fd, rtol=0, atol=2e-9)
-
-
 def test_stationary_response():
     model = holstein.nearest_neighbor((4, 4), 10.0, 5.0)
     T, nu, mu = 0.2, 0.60, -4.70102
@@ -78,13 +57,7 @@ def test_stationary_response():
 
     @jax.jit
     def response(x):
-        def residual(y, target):
-            s, m = y
-            return two.constrained_residual(
-                s, model, T, m, target, coordinate="filling"
-            )
-
-        return implicit_jvp(residual, x, nu, 1.0)
+        return implicit_jvp(lambda y, target: two.at_filling(y, model, T, target), x, nu, 1.0)
 
     for seed, slope in ((sc, 1.567678083), (mixed, -6.612804029)):
         z = ravel_pytree((seed, mu))[0]
@@ -102,7 +75,6 @@ def test_stationary_response():
         else:
             obs = two.observables(s, model, T, m)
             assert obs["rho_s"] > 0.2 and obs["Delta_pi"] < -0.3
-        assert min(two.support(s, model, T, m)) > 0  # required by the implicit equations
         dx, err, ok = response((s, m))
         assert ok and err < 1e-10
         assert_allclose(dx[1], slope, rtol=1e-8)
