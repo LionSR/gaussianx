@@ -1184,7 +1184,7 @@ def _compile_sector_matvec(op: Any, sector: SymmetrySector) -> Callable[[Array],
     image = inner(sector.embed(jnp.asarray(probe)))
     if not is_traced(image):
         leak = jnp.linalg.norm(image - sector.embed(sector.project(image)))
-        if leak > 1e-9 * jnp.linalg.norm(image):
+        if leak > jnp.finfo(image.dtype).eps ** 0.5 * jnp.linalg.norm(image):
             raise ValueError("The operator does not commute with the symmetry that defines the sector.")
     return lambda psi: sector.project(inner(sector.embed(psi)))
 

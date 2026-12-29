@@ -59,3 +59,5 @@ def test_parity_eigenstates_of_the_harmonic_oscillator(grid, n):
         np.testing.assert_allclose(energies, np.arange(5) + 0.5, atol=1e-9)
         np.testing.assert_allclose(states[::-1], states * (-1.0) ** np.arange(5), atol=1e-12)
         np.testing.assert_allclose(abs(states[:, 0] @ ddx @ states[:, 1]), np.sqrt(0.5), atol=1e-9)
+        with pytest.raises(ValueError, match="fewer than"):
+            quadrature.parity_eigh(jnp.asarray(minus_d2), n + 1)

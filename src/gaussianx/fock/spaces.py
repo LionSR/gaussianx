@@ -648,7 +648,7 @@ class BosonFock:
         if self.total_cutoff:
             raise ValueError("single_mode_ops() applies to per-mode (total_cutoff=False) BosonFock.")
         d = self.cutoff
-        sub = jnp.sqrt(jnp.arange(1, d, dtype=jnp.float64))
+        sub = jnp.sqrt(jnp.arange(1, d, dtype=float))
         b = jnp.diag(sub, k=1).astype(dtype)
         bd = b.conj().T
         x = b + bd
@@ -670,7 +670,7 @@ class BosonFock:
             return jnp.zeros_like(psi).at[..., dst].add(jnp.asarray(val, dtype=psi.dtype) * psi[..., src])
         d = self.cutoff
         x = psi.reshape(*psi.shape[:-1], d**m, d, d ** (self.n_modes - 1 - m))
-        sq = jnp.sqrt(jnp.arange(1, d, dtype=jnp.float64)).astype(psi.dtype)[:, None]
+        sq = jnp.sqrt(jnp.arange(1, d, dtype=float)).astype(psi.dtype)[:, None]
         z = jnp.zeros_like(x[..., :1, :])
         parts = (z, x[..., :-1, :] * sq) if raising else (x[..., 1:, :] * sq, z)
         return jnp.concatenate(parts, axis=-2).reshape(psi.shape)
