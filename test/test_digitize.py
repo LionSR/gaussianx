@@ -15,6 +15,7 @@ from gaussianx.experiment.digitize import (
     frame,
     jet,
     misfit,
+    on_scale,
     polyline_distance,
     render,
     runs,
@@ -50,6 +51,14 @@ def test_contour_lines_between_filled_areas():
     # The pixels of a bitmap are unsigned 8-bit integers.
     gray = np.array([0, 128, 1, 127], np.uint8)[:, None].repeat(3, axis=1)
     assert contour_crossings(gray[2:].repeat(20, axis=0), gray[:2]) == [(19.5, 0)]
+
+
+def test_positions_on_a_color_bar():
+    # A bar of four colors with three pixels each. The pixels of a bitmap are unsigned 8-bit integers.
+    bar = np.array([[255, 255, 255], [200, 100, 0], [0, 100, 200], [0, 0, 0]], np.uint8).repeat(3, axis=0)
+    pixels = np.array([[[255, 255, 255], [0, 99, 201]], [[0, 0, 0], [0, 255, 0]]], np.uint8)
+    np.testing.assert_allclose(on_scale(pixels, bar), [[0.125, 0.625], [0.875, 0.875]])
+    np.testing.assert_allclose(on_scale(pixels, bar, tolerance=10), [[0.125, 0.625], [0.875, np.nan]])
 
 
 def test_read_a_raster_panel():

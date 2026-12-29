@@ -130,63 +130,81 @@ def test_sum_rules_of_the_green_functions_at_the_dephased_site(gamma):
 def test_ring_relaxes_to_the_steady_density_of_the_infinite_chain():
     N, k_F, x = 160, 41 * math.pi / 160, jnp.arange(9)
     # At t = 60, the density front has not yet come back around the ring.
-    n = dw.evolve(ring(N, gamma=2.0), dw.fermi_sea(N, k_F=k_F), 0.05, 1200, stride=1200)[1]
+    C = dw.evolve_local_dephasing_momentum_strang(N, 2.0, 0.05, 1200, k_F=k_F)[2]
     steady = dw.steady_density(x, 2.0, k_F=k_F)
-    assert_allclose(n[-1, x], steady, atol=1.5e-3)
+    assert_allclose(dw.density(C)[x], steady, atol=1.5e-3)
     assert steady[1] < 0.15 < 0.24 < steady[3] < k_F / math.pi
     # Dephasing changes neither an empty nor a full band.
     assert_allclose(dw.steady_density(x, 2.0, k_F=0.0), 0.0, atol=1e-14)
     assert_allclose(dw.steady_density(x, 2.0, k_F=math.pi), 1.0, atol=1e-14)
 
 
-def test_split_step_solver_matches_the_master_equation_and_batches_over_the_rate():
-    N, dt, gammas = 20, 0.01, jnp.asarray([0.0, 1.0, 6.0])
-    times, n0, ks, nk = jax.vmap(
-        lambda gamma: dw.evolve_local_dephasing_momentum_strang(N, gamma, dt, 400, stride=100)
-    )(gammas)
-    assert_allclose(nk[0], jnp.broadcast_to(nk[0, 0], nk[0].shape), atol=1e-12)
-    assert_allclose(nk.sum(axis=-1), 5.0, atol=1e-11)
-    waves = jnp.exp(-1j * jnp.outer(jnp.arange(N), ks[0])) / math.sqrt(N)
+@pytest.mark.parametrize("N", [13, 20])
+def test_density_of_the_dephased_site_gives_the_two_point_function_of_the_ring(N):
+    dt, gammas = 0.01, jnp.asarray([0.0, 1.0, 6.0])
+    times, n0, C = jax.vmap(lambda gamma: dw.evolve_local_dephasing_momentum_strang(N, gamma, dt, 400))(gammas)
+    n_particles = {13: 3.0, 20: 5.0}[N]  # All momenta |k| <= pi / 4
     for i, gamma in enumerate(gammas):
-        reference_times, n, C = dw.evolve(ring(N, gamma=gamma), dw.fermi_sea(N), dt, 400, stride=100)
+        sea = dw.fermi_sea(N)
+        reference_times, n, last = dw.evolve(ring(N, gamma=gamma), sea, dt, 400)
         assert_allclose(times[i], reference_times)
         assert_allclose(n0[i], n[:, 0], atol=2e-5)
-        assert_allclose(nk[i, -1], jnp.sum(waves.conj() * (C @ waves), axis=0).real, atol=2e-5)
-    # Dephasing removes particles from the Fermi sea.
-    assert nk[1, -1, nk[1, 0] > 0.5].sum() < 4.95
+        assert_allclose(C[i], last, atol=2e-5)
+        assert_allclose(jnp.trace(C[i]), n_particles, atol=1e-11)
+    # Without dephasing the Fermi sea does not change, and dephasing removes fermions from it.
+    assert_allclose(C[0], sea, atol=1e-12)
+    assert jnp.vdot(sea, C[1]).real < n_particles - 0.05
 
 
-def test_trajectories_average_to_the_master_equation():
-    N, l_window, dt = 12, 3, 0.05
+def test_ring_keeps_its_fermions_in_single_precision_and_has_finite_derivatives():
+    with jax.enable_x64(False):
+        C = dw.evolve_local_dephasing_momentum_strang(100, 15.0, 0.01, 5000)[2]
+        assert_allclose(jnp.trace(C), 25.0, atol=1e-3)
+    # At this rate, the amplitude that a step leaves at site 0 underflows.
+    slope = jax.grad(lambda gamma: dw.evolve_local_dephasing_momentum_strang(20, gamma, 0.1, 10)[1][-1])
+    assert_allclose(slope(2e4), 0.0, atol=1e-12)
+
+
+def test_density_correlations_near_the_dephased_site():
+    N, l_window, dt, window = 12, 3, 0.05, np.arange(-3, 4)
 
     def excess(C, D):
         """What Wick's theorem does not give of the density covariance."""
         return D - fermions.density_correlations(fermions.normal_covariance(C))[1]
 
-    sse = partial(dw.evolve_local_dephasing_sse, N, dt=dt, n_steps=80, l_window=l_window, stride=40)
-    _, C, D, n0 = sse(gamma=0.0, n_traj=5, chunk_size=2, n_store_trajs=2)
-    assert_allclose(n0, 0.25, atol=1e-12)
-    assert_allclose(excess(C, D), 0.0, atol=1e-12)
-
-    times, C, D, _ = sse(gamma=2.0, n_traj=20_000, chunk_size=500, seed=1)
-    window = np.arange(-l_window, l_window + 1) % N
-    start = dw.fermi_sea(N), jnp.zeros((N,) * 4)
-    exact_times, (n, cumulant), _ = dw.evolve(
+    exact_times, (C, cumulant), _ = dw.evolve(
         ring(N, gamma=2.0),
-        start,
+        (dw.fermi_sea(N), jnp.zeros((N,) * 4)),
         dt / 2.0,
         160,
         observe=lambda state: (state[0][window[:, None], window], dw.density_cumulant(state)[window[:, None], window]),
         stride=80,
     )
+    pairs = [dw.evolve_local_dephasing_pairs(N, 2.0, dt / m, 80 * m, l_window=l_window, stride=40 * m) for m in (1, 2)]
+    # The steps have an error of order dt^2.
+    times, C_pairs, D_pairs = (((4.0 * fine - coarse) / 3.0) for coarse, fine in zip(*pairs))
     assert_allclose(times, exact_times)
-    assert_allclose(C, n, atol=6e-3)
-    assert_allclose(excess(C, D), cumulant, atol=6e-4)
+    assert_allclose(C_pairs, C, atol=1e-6)
+    assert_allclose(excess(C_pairs, D_pairs), cumulant, atol=1e-6)
     assert jnp.max(jnp.abs(cumulant[-1])) > 0.015
 
+    # The average over the noise converges to the same steps.
+    sse = partial(dw.evolve_local_dephasing_sse, N, dt=dt, n_steps=80, l_window=l_window, stride=40)
+    _, C, D, _ = sse(gamma=2.0, n_traj=20_000, chunk_size=500, seed=1)
+    assert_allclose(C, pairs[0][1], atol=6e-3)
+    assert_allclose(excess(C, D), excess(*pairs[0][1:]), atol=6e-4)
+    _, C, D, n0 = sse(gamma=0.0, n_traj=5, chunk_size=2, n_store_trajs=2)
+    assert_allclose(n0, 0.25, atol=1e-12)
+    assert_allclose(excess(C, D), 0.0, atol=1e-12)
+
     # The sites -N/2 and N/2 of a ring are the same.
-    D = dw.evolve_local_dephasing_sse(N, 2.0, dt, 1, 1, l_window=N // 2)[2]
-    assert_allclose(D[:, 0], D[:, -1], atol=1e-14)
+    for D in (
+        dw.evolve_local_dephasing_pairs(N, 2.0, dt, 1, l_window=N // 2)[2],
+        dw.evolve_local_dephasing_sse(N, 2.0, dt, 1, 1, l_window=N // 2)[2],
+    ):
+        assert_allclose(D[:, 0], D[:, -1], atol=1e-14)
+    with pytest.raises(ValueError, match="window"):
+        dw.evolve_local_dephasing_pairs(N, 2.0, dt, 1, l_window=N)
 
 
 # ---------------------------------------------------------------------------
