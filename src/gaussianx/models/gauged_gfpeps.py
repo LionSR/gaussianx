@@ -17,17 +17,15 @@ Ann. Phys. **363**, 385 (2015), ``arXiv:1507.08837``:
    copies each virtual flux $E = n_+ - n_- \in \{-1, 0, +1\}$ onto a three-state link boson.
    Tracing the bosons ties the ket and bra fluxes of every link together, which reduces
    the double-layer bond dimension from $16$ to $6$ and makes the two-row transfer operator
-   $\mathcal{T}_2 = \mathcal{T}_{\mathrm{even}}^\dagger \mathcal{T}_{\mathrm{even}}$ Hermitian
-   and positive semidefinite. Its gap, Wilson and 't Hooft loops, meson strings and the
-   horseshoe order parameter are evaluated on infinite cylinders by matrix-free row-MPO
-   contractions and :func:`gaussianx.geometry.krylov.eigsh`.
+   $\mathcal{T}_2 = \mathcal{T}_{\mathrm{even}}^{\mathsf{T}} \mathcal{T}_{\mathrm{even}}$ real, symmetric
+   and positive semidefinite for real $y$ and $z$. :class:`GaugedCylinder` evaluates its gap, Wilson and 't Hooft loops,
+   meson strings and the horseshoe order parameter on infinite cylinders.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cached_property, lru_cache
 import math
 
 import jax
@@ -198,41 +196,28 @@ def u1_realspace_correlators(state: GaussianFPEPS, *lengths: int, bc="PBC") -> t
 
 
 # ---------------------------------------------------------------------------
-# Part II — Locally U(1)-gauge-invariant fPEPS and its transfer operator
+# Part II — Locally U(1)-gauge-invariant fPEPS on an infinite cylinder
 # ---------------------------------------------------------------------------
 
-# Virtual bond states per leg, index 2 n_+ + n_-: flux E = n_+ - n_- and fermion parity P.
-_E_VAL_NP = np.array([0, -1, +1, 0], dtype=np.int32)
-_P_VAL_NP = np.array([0, 1, 1, 0], dtype=np.int32)
-_S_H_NP = np.array([1.0, -1.0, -1.0, -1.0])
-_S_V_NP = np.array([1.0, 1.0, 1.0, -1.0])
+# Virtual states of a leg, index 2 n_+ + n_-: flux E = n_+ - n_-, whose parity is the fermion parity.
+_FLUX = np.array([0, -1, +1, 0])
+_SIGN_RIGHT = np.array([1.0, -1.0, -1.0, -1.0])
+_SIGN_UP = np.array([1.0, 1.0, 1.0, -1.0])
 
-# Double-layer (ket, bra) bond states by flux shift dE = E_bra - E_ket.
-_PAIRS_BY_DE: dict[int, tuple[tuple[int, int], ...]] = {
-    0: ((0, 0), (0, 3), (3, 0), (3, 3), (1, 1), (2, 2)),
-    +1: ((1, 0), (1, 3), (0, 2), (3, 2)),
-    -1: ((2, 0), (2, 3), (0, 1), (3, 1)),
-    +2: ((1, 2),),
-    -2: ((2, 1),),
+# Double-layer (ket, bra) states of a bond by flux shift dE = E_bra - E_ket.
+_PAIRS = {
+    0: np.array([(0, 0), (0, 3), (3, 0), (3, 3), (1, 1), (2, 2)]),
+    +1: np.array([(1, 0), (1, 3), (0, 2), (3, 2)]),
+    -1: np.array([(2, 0), (2, 3), (0, 1), (3, 1)]),
+    +2: np.array([(1, 2)]),
+    -2: np.array([(2, 1)]),
 }
+# A vertex without operators maps Hermitian matrices of the bond states to Hermitian ones, so its tensor is real in a
+# basis of Hermitian matrices: two combinations of (0, 3) and (3, 0) replace these pairs.
+_BASIS = {shift: np.eye(len(pairs), dtype=complex) for shift, pairs in _PAIRS.items()}
+_BASIS[0][1:3, 1:3] = np.array([[1, 1j], [1, -1j]]) / math.sqrt(2.0)
 
-FixedPoint = tuple[Array, Array, Array]
-
-
-@jax.tree_util.register_dataclass
-@dataclass(frozen=True, slots=True, eq=False)
-class GaugedTransferResult:
-    r"""Two leading eigenvalues of the two-row transfer operator $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$.
-
-    `gap` is $1 - \lambda_2 / \lambda_1$ and `residual` is the larger of the two Ritz
-    residuals $\|\mathcal{T}_2 v_i - \lambda_i v_i\| / \lambda_1$.
-    """
-
-    lam1: Array
-    lam2: Array
-    gap: Array
-    residual: Array
-    L1: int = field(default=6, metadata={"static": True})
+_CREATE = np.array([[0.0, 0.0], [1.0, 0.0]])
 
 
 @lru_cache(maxsize=1)
@@ -253,11 +238,7 @@ def _pair_creators() -> tuple[np.ndarray, np.ndarray]:
     return ops_even, ops_odd
 
 
-def gauged_site_tensors(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-) -> tuple[Array, Array]:
+def gauged_site_tensors(t: Array | float, y: Array | complex, z: Array | complex) -> tuple[Array, Array]:
     r"""Even- and odd-sublattice fiducial tensors `(A_even, A_odd)` of the gauged state (`1507.08837` Eqs. 21, 127, 131).
 
     Each tensor has shape `(2, 4, 4, 4, 4)` indexed by `(p, l, r, u, d)` and holds the
@@ -289,126 +270,64 @@ def gauged_site_tensors(
     return A_e, A_o
 
 
-def build_gauged_row_mpo(
-    A_sites: Sequence[Array],
-    dE_d: Sequence[int],
-    dE_u: Sequence[int],
-    dE_s: Sequence[int],
-    *,
-    op_p_list: Sequence[Array | np.ndarray] | None = None,
-    phase_s_list: Sequence[Array | np.ndarray] | None = None,
-    phase_t_list: Sequence[Array | np.ndarray] | None = None,
-    fermion_parity_sign_p: Sequence[int] | None = None,
-    include_V_on_top: bool = True,
-) -> list[Array]:
-    r"""Double-layer row MPO $\langle\psi_b| O |\psi_b\rangle$ for one cylinder row with operator insertions.
+def _row_tensors(sites, down, up, right, matter, matter_sign) -> tuple[Array, ...]:
+    r"""Double-layer tensors with the axes `(left, right, down, up)`, for the arguments of :meth:`GaugedCylinder.row`.
 
-    Tracing a link boson forces the ket and bra fluxes on that link to agree, or to differ
-    by the shift $\Delta E = E^{\mathrm{bra}} - E^{\mathrm{ket}}$ that an inserted
-    $\Sigma_\pm$ ($\Delta E = \pm 1$) or $\Sigma_\pm^2$ ($\Delta E = \pm 2$) produces. The
-    double-layer bond therefore has dimension 6, 4 or 1 instead of 16. A bond state has
-    fermion parity $E \bmod 2$, so the fermionic reordering signs of the contraction reduce
-    to on-site signs and one global sign.
-
-    Parameters
-    ----------
-    A_sites : sequence of Array
-        Site tensors `(p, l, r, u, d)` of the row, from :func:`gauged_site_tensors`.
-    dE_d, dE_u, dE_s : sequence of int
-        Flux shifts on the lower vertical, upper vertical and right horizontal link of each site.
-    op_p_list : sequence of Array, optional
-        Physical $2 \times 2$ matter operators per site (identity by default).
-    phase_s_list, phase_t_list : sequence of Array, optional
-        Diagonal link operators per site, as their values on $E = (-1, 0, +1)$, for the right
-        and the upper link.
-    fermion_parity_sign_p : sequence of int, optional
-        Per-site bit that multiplies the occupied physical state by $-1$: the parity string
-        of a matter operator located elsewhere in the creation order.
-    include_V_on_top : bool, optional
-        Whether to contract the vertical bond projector above the row (default `True`).
-
-    Returns
-    -------
-    list of Array
-        Tensors with axes `(left, right, down, up)`; real when all inputs are real.
+    A bond state has fermion parity $E \bmod 2$, so reordering the fermions gives one sign for each leg and one for
+    the row.
     """
-    L1 = len(A_sites)
-    ops_p = [np.eye(2)] * L1 if op_p_list is None else [np.asarray(op) for op in op_p_list]
-    f_sgn_p = [0] * L1 if fermion_parity_sign_p is None else [int(s) for s in fermion_parity_sign_p]
+    down, up, right, matter_sign = (np.asarray(values, dtype=int) for values in (down, up, right, matter_sign))
+    left = np.roll(right, 1)
+    operators = [np.asarray(matter.get(x, np.eye(2))) for x in range(len(sites))]
 
-    dp = [1 if (abs(op[1, 0]) > 0.0 or abs(op[0, 1]) > 0.0) else 0 for op in ops_p]
-    dd = [abs(int(e)) % 2 for e in dE_d]
-    du = [abs(int(e)) % 2 for e in dE_u]
-    dE_l = [int(dE_s[(x - 1) % L1]) for x in range(L1)]
+    # Fermion parity of the operators on the matter and on the lower and the upper link of each vertex
+    p = np.array([int(op[0, 1] != 0.0 or op[1, 0] != 0.0) for op in operators])
+    d, u = np.abs(down) % 2, np.abs(up) % 2
 
-    alpha = [sum(dd[j] + du[j] for j in range(x)) % 2 for x in range(L1)]
-    beta = [(sum(du[j] for j in range(x)) + sum(dp[k] for k in range(x + 1, L1))) % 2 for x in range(L1)]
-    gamma = [sum(dp[k] + dd[k] for k in range(x + 1, L1)) % 2 for x in range(L1)]
-    const_int = (
-        sum(
-            dp[x] * sum(dd[j] + du[j] for j in range(x)) + dd[x] * sum(du[j] for j in range(x))
-            for x in range(L1)
+    def before(parity):
+        return np.cumsum(parity) - parity
+
+    def after(parity):
+        return np.sum(parity) - np.cumsum(parity)
+
+    sign_p = (-1.0) ** (before(d + u) + np.sum(d) + matter_sign)
+    sign_d = (-1.0) ** (before(u) + after(p) + np.sum(p))
+    sign_u = (-1.0) ** (after(p + d) + np.sum(u) - u)
+    row_sign = (-1.0) ** (p @ before(d + u) + d @ before(u) + np.sum(d) * np.sum(p) + u @ after(u) + left[0])
+
+    tensors = []
+    for x, site in enumerate(sites):
+        A, shifts = np.asarray(site), [int(shift[x]) for shift in (left, right, up, down)]
+        pairs_l, pairs_r, pairs_u, pairs_d = (_PAIRS[shift] for shift in shifts)
+        ket, bra = (
+            A[np.ix_((0, 1), pairs_l[:, layer], pairs_r[:, layer], pairs_u[:, layer], pairs_d[:, layer])]
+            for layer in (0, 1)
         )
-        % 2
-    )
-
-    dP = sum(dp) % 2
-    dD = sum(dd) % 2
-    for x in range(L1):
-        alpha[x] = (alpha[x] + dD + f_sgn_p[x]) % 2
-        beta[x] = (beta[x] + dP) % 2
-    const_stack = (dD * dP) % 2
-
-    const_V = 0
-    if include_V_on_top:
-        tot_du = sum(du)
-        for x in range(L1):
-            gamma[x] = (gamma[x] + (tot_du - du[x])) % 2
-        const_V = sum(du[x] * du[j] for x in range(L1) for j in range(x + 1, L1)) % 2
-
-    const_wrap = abs(dE_l[0]) % 2
-    global_sgn = -1.0 if ((const_int + const_stack + const_V + const_wrap) % 2) else 1.0
-
-    Ws: list[Array] = []
-    for x in range(L1):
-        A_np = np.asarray(A_sites[x])
-        (kl, kpl), (kr, kpr), (kd, kpd), (ku, kpu) = (
-            np.array(_PAIRS_BY_DE[int(dE)]).T for dE in (dE_l[x], dE_s[x], dE_d[x], dE_u[x])
-        )
-
-        op_p = ops_p[x].copy()
-        if alpha[x]:
-            op_p[:, 1] *= -1.0
-
-        sh_vec = _S_H_NP[kr] * _S_H_NP[kpr]
-        if phase_s_list is not None:
-            sh_vec = sh_vec * np.asarray(phase_s_list[x])[_E_VAL_NP[kr] + 1]
-        sd_vec = np.where((beta[x] * _P_VAL_NP[kd]) % 2 == 1, -1.0, 1.0)
-        su_vec = np.where((gamma[x] * _P_VAL_NP[ku]) % 2 == 1, -1.0, 1.0)
-        if include_V_on_top:
-            su_vec = su_vec * (_S_V_NP[ku] * _S_V_NP[kpu])
-        if phase_t_list is not None:
-            su_vec = su_vec * np.asarray(phase_t_list[x])[_E_VAL_NP[ku] + 1]
-
-        il, ir, id_, iu = np.ix_(*(np.arange(len(k)) for k in (kl, kr, kd, ku)))
-        ket = A_np[:, kl[il], kr[ir], ku[iu], kd[id_]]
-        bra = A_np[:, kpl[il], kpr[ir], kpu[iu], kpd[id_]]
-        W_np = np.einsum("ij,j...,i...->...", op_p, ket, np.conj(bra))
-        W_np = W_np * sh_vec[None, :, None, None] * sd_vec[None, None, :, None] * su_vec[None, None, None, :]
-        Ws.append(jnp.asarray(W_np * global_sgn if x == 0 else W_np))
-    return Ws
+        W = np.einsum("ij,jlrud,ilrud->lrdu", operators[x] * [1.0, sign_p[x]], ket, bra.conj())
+        W = W * np.prod(_SIGN_RIGHT[pairs_r], axis=1)[:, None, None]
+        W = W * np.where(_FLUX[pairs_d[:, 0]] == 0, 1.0, sign_d[x])[:, None]
+        W = W * np.where(_FLUX[pairs_u[:, 0]] == 0, 1.0, sign_u[x]) * np.prod(_SIGN_UP[pairs_u], axis=1)
+        if np.iscomplexobj(A):
+            basis_l, basis_r, basis_u, basis_d = (_BASIS[shift] for shift in shifts)
+            W = np.einsum(
+                "lrdu,lL,rR,dD,uU->LRDU", W, basis_l.conj(), basis_r, basis_d.conj(), basis_u, optimize=True
+            )
+            if x not in matter and not any(shifts):
+                W = W.real
+        tensors.append(jnp.asarray(row_sign * W if x == 0 else W))
+    return tuple(tensors)
 
 
 @jax.jit
-def _apply_row(Ws: tuple[Array, ...], v: Array) -> Array:
-    """Matrix-free product of a row MPO, whose tensors have the bond dimensions `(d_l, d_r, d_d, d_u)`, with `v`."""
-    dtype = jnp.result_type(v.dtype, *(w.dtype for w in Ws))
-    first, *inner, last = (w.astype(dtype) for w in Ws)
+def apply_row(row: tuple[Array, ...], v: Array) -> Array:
+    """Matrix-free product of a row, as :meth:`GaugedCylinder.row` returns it, with a vector `v` on its lower bonds."""
+    dtype = jnp.result_type(v, *row)
+    first, *inner, last = (W.astype(dtype) for W in row)
     v_flat = v.astype(dtype).reshape(first.shape[2], -1)
-    out_shape = tuple(w.shape[3] for w in Ws)
+    out_shape = tuple(W.shape[3] for W in row)
 
     def body(b0, acc):
-        # `b0` is the periodic horizontal bond between the last and the first site.
+        # `b0` is the periodic horizontal bond between the last and the first vertex.
         cur = jnp.tensordot(first[b0], v_flat, axes=([1], [0]))
         cur = jnp.transpose(cur, (0, 2, 1))
         for W in inner:
@@ -422,31 +341,21 @@ def _apply_row(Ws: tuple[Array, ...], v: Array) -> Array:
     return jax.lax.fori_loop(0, first.shape[0], body, jnp.zeros(out_shape, dtype=dtype))
 
 
-def apply_gauged_row_mpo(Ws: Sequence[Array], v: Array) -> Array:
-    r"""Apply a double-layer row MPO `Ws` (length $L_1 \ge 2$) to a boundary tensor `v` on the lower vertical bonds."""
-    return _apply_row(tuple(Ws), v)
-
-
-def _row_sites(A: tuple[Array, Array], L1: int, r: int) -> list[Array]:
-    """Site tensors of a row of parity `r`: site $x_1$ of row $x_2$ is even when $x_1 + x_2$ is even."""
-    return [A[(x + r) % 2] for x in range(L1)]
-
-
-def _plain_rows(A: tuple[Array, Array], L1: int) -> tuple[tuple[Array, ...], tuple[Array, ...]]:
-    """Operator-free transfer rows `(T_even, T_odd)`."""
-    zeros = [0] * L1
-    return tuple(tuple(build_gauged_row_mpo(_row_sites(A, L1, r), zeros, zeros, zeros)) for r in (0, 1))
-
-
 @jax.jit
-def _apply_two_rows(W_even: tuple[Array, ...], W_odd: tuple[Array, ...], v: Array) -> Array:
+def _apply_two_rows(even: tuple[Array, ...], odd: tuple[Array, ...], v: Array) -> Array:
     r"""Apply $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$."""
-    return _apply_row(W_odd, _apply_row(W_even, v))
+    return apply_row(odd, apply_row(even, v))
 
 
 @jax.jit
 def _apply_within(two_rows: Partial, mask: Array, v: Array) -> Array:
     return mask * two_rows(mask * v)
+
+
+@jax.jit
+def _apply_without(two_rows: Partial, value: Array, vector: Array, v: Array) -> Array:
+    r"""Apply $\mathcal{T}_2 / \lambda$ without the contribution of the eigenvector `vector` for $\lambda$ = `value`."""
+    return two_rows(v) / value - jnp.vdot(vector, v) * vector
 
 
 def _within_reach(two_rows: Partial, start: Array) -> Partial:
@@ -461,232 +370,241 @@ def _within_reach(two_rows: Partial, start: Array) -> Partial:
     return Partial(_apply_within, two_rows, mask)
 
 
-class _Cylinder:
-    """Site tensors, plain transfer rows and boundary fixed point of one parameter point."""
+class GaugedCylinder:
+    r"""The gauged state $|\psi_b(t, y, z)\rangle$ on an infinite cylinder, contracted row by row (`1507.08837` Sec. 4).
 
-    def __init__(self, t, y, z, L1: int, fixed_point: FixedPoint | None):
+    A row of vertices maps the $6^{L_1}$ amplitudes on the vertical bonds below it to those above it. Rows alternate
+    between those that start with an even and with an odd vertex, and
+    $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^{\mathsf{T}}$ for real $y$ and $z$, so the operator
+    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ of two rows is real, symmetric and
+    positive semidefinite. Its products are compiled, but the eigenvalue solver runs on the host, so JAX cannot trace
+    the methods of this class.
+
+    Parameters
+    ----------
+    t, y, z : float
+        Parameters of $T(t, y, z)$ (:func:`u1_t_matrix`), with real $y$ and $z$.
+    L1 : int
+        Circumference. It must be even for $t \neq 0$, where even and odd vertices differ.
+    """
+
+    def __init__(self, t: Array | float, y: Array | float, z: Array | float, L1: int):
+        if np.imag(y) != 0 or np.imag(z) != 0:
+            raise ValueError(f"The two-row operator is symmetric only for real y and z, got y={y} and z={z}.")
+        if L1 < 2 or (L1 % 2 and np.asarray(t) != 0):
+            raise ValueError(f"The circumference must be at least 2, and even for t != 0, got L1={L1} and t={t}.")
         self.L1 = int(L1)
-        self.A = gauged_site_tensors(t, y, z)
-        self.zeros = [0] * self.L1
-        self.plain = _plain_rows(self.A, self.L1)
-        self.v_even, self.v_odd, self.scale = (
-            self._fixed_point() if fixed_point is None else fixed_point
-        )
+        # The largest amplitude of a vertex becomes one. Otherwise the products of a row overflow for large y or z.
+        tensors = gauged_site_tensors(t, y, z)
+        largest = max(jnp.max(jnp.abs(A)) for A in tensors)
+        self.sites = tuple(A / largest for A in tensors)
+        self.transfer = self.row(0), self.row(1)
+        self._two_rows = Partial(_apply_two_rows, *self.transfer)
 
-    def row(self, r: int, dE_d, dE_u, dE_s, **insertions) -> list[Array]:
-        """Row MPO of row parity `r` with flux shifts and operator insertions."""
-        return build_gauged_row_mpo(_row_sites(self.A, self.L1, r), dE_d, dE_u, dE_s, **insertions)
+    def row(
+        self,
+        parity: int,
+        *,
+        down: Sequence[int] | None = None,
+        up: Sequence[int] | None = None,
+        right: Sequence[int] | None = None,
+        matter: dict[int, np.ndarray] | None = None,
+        matter_sign: Sequence[int] | None = None,
+    ) -> tuple[Array, ...]:
+        r"""Double-layer tensors of one row of $\langle \psi_b | O | \psi_b \rangle$ for :func:`apply_row`.
 
-    def _fixed_point(self) -> FixedPoint:
-        start = jnp.zeros((6,) * self.L1, self.plain[0][0].dtype).at[(0,) * self.L1].set(1.0)
-        _, v = eigsh(_within_reach(Partial(_apply_two_rows, *self.plain), start), start, which="LA", tol=1e-13).checked().value
-        # Powers of the positive semidefinite T_2 keep a positive overlap with the zero-flux start, which can underflow
-        overlap = v[(0,) * self.L1].conj()
-        v = v * jnp.where(overlap == 0, 1.0, overlap / jnp.where(overlap == 0, 1.0, jnp.abs(overlap)))
-        w = apply_gauged_row_mpo(self.plain[0], v)
-        scale = jnp.linalg.norm(w)
-        return v, w / scale, scale
+        $O$ is a product of operators on the matter and on the links. Tracing a link boson forces the ket and bra
+        fluxes on that link to agree, or to differ by the shift
+        $\Delta E = E^{\mathrm{bra}} - E^{\mathrm{ket}}$ that an operator $\Sigma_\pm$ ($\Delta E = \pm 1$) or
+        $\Sigma_\pm^2$ ($\Delta E = \pm 2$) produces. The double-layer bond therefore has dimension 6, 4 or 1
+        instead of 16.
 
-    def left(self, n_rows: int) -> Array:
-        """Left boundary vector above `n_rows` rows counted from an even row."""
-        return self.v_odd if n_rows % 2 else self.v_even
-
-    def column_sweep(self, bottom, middle, top, heights: Sequence[int]) -> Array:
-        r"""Expectation values of operators spanning rows $0, \dots, h$ for each height $h$.
-
-        Row 0 carries `bottom`, rows $1, \dots, h - 1$ carry `middle[parity]` and row $h$
-        carries `top[parity]`, each divided by the leading transfer eigenvalue of a row.
+        Parameters
+        ----------
+        parity : int
+            0 for a row that starts with an even vertex, 1 for one that starts with an odd vertex.
+        down, up, right : sequence of int, optional
+            Flux shifts on the lower, the upper and the right link of each vertex (zero by default).
+        matter : dict, optional
+            Operators on the matter, as a $2 \times 2$ matrix for the position of each vertex that has one.
+        matter_sign : sequence of int, optional
+            A 1 multiplies the occupied state of this vertex by $-1$: the parity string of a matter operator located
+            elsewhere in the creation order.
         """
+        zeros = [0] * self.L1
+        down, up, right, matter_sign = (
+            zeros if values is None else values for values in (down, up, right, matter_sign)
+        )
+        sites = [self.sites[(x + parity) % 2] for x in range(self.L1)]
+        return _row_tensors(sites, down, up, right, matter or {}, matter_sign)
+
+    @cached_property
+    def boundary(self) -> tuple[Array, Array, Array]:
+        r"""Leading boundary vectors `(below_even, below_odd, scale)`.
+
+        The first one is the leading eigenvector of $\mathcal{T}_2$ that repeated products reach from the zero-flux
+        boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$ of `1507.08837` Eq. (136), to a residual of
+        $10^{-13} \Vert \mathcal{T}_2 \Vert$. It enters an even row. The second one, proportional to its image under
+        $\mathcal{T}_{\mathrm{even}}$, enters an odd row, and `scale` is the norm of this image. The same vectors are
+        the left eigenvectors, and `scale**2` is the leading eigenvalue of $\mathcal{T}_2$.
+        """
+        vacuum = (0,) * self.L1
+        start = jnp.zeros((6,) * self.L1, self.transfer[0][0].dtype).at[vacuum].set(1.0)
+        _, v = eigsh(_within_reach(self._two_rows, start), start, which="LA", tol=1e-13).checked().value
+        v = jnp.where(v[vacuum] < 0, -v, v)
+        image = apply_row(self.transfer[0], v)
+        scale = jnp.linalg.norm(image)
+        return v, image / scale, scale
+
+    def gap(self, *, tol: float = 1e-10, ncv: int = 20, seed: int = 42) -> Array:
+        r"""Gap $\Delta = 1 - \lambda_2 / \lambda_1$ of the transfer operator (`1507.08837` Fig. 8).
+
+        $\lambda_1 \ge \lambda_2$ are the two largest eigenvalues of $\mathcal{T}_2$. The search for the second
+        eigenvector starts from another random vector and leaves out the first one, so the gap also vanishes when the
+        largest eigenvalue is degenerate.
+
+        Parameters
+        ----------
+        tol : float, optional
+            Largest residual of the eigenvectors, relative to $\lambda_1$.
+        ncv : int, optional
+            Number of stored vectors, see :func:`gaussianx.geometry.krylov.eigsh`.
+        seed : int, optional
+            Seed of the two random start vectors.
+        """
+        first, second = jnp.asarray(np.random.default_rng(seed).normal(size=(2, *(6,) * self.L1)))
+        options = {"which": "LA", "ncv": ncv, "tol": tol}
+        largest, vector = eigsh(self._two_rows, first, **options).checked().value
+        rest = Partial(_apply_without, self._two_rows, largest, vector)
+        return 1.0 - eigsh(rest, second, **options).checked().value[0]
+
+    def _above(self, n_rows: int) -> Array:
+        """Left boundary vector above `n_rows` rows counted from an even row."""
+        return self.boundary[n_rows % 2]
+
+    def _sweep(self, bottom, middle, top, heights: Sequence[int]) -> Array:
+        r"""Expectation values of operators that span the rows $0, \dots, h$, for each height $h$.
+
+        Row 0 carries `bottom`, rows $1, \dots, h - 1$ carry `middle[parity]` and row $h$ carries `top[parity]`, each
+        divided by the leading eigenvalue of a row.
+        """
+        below, _, scale = self.boundary
         out = {}
-        cur = apply_gauged_row_mpo(bottom, self.v_even) / self.scale
+        cur = apply_row(bottom, below) / scale
         for h in range(1, max(heights) + 1):
             if h in heights:
-                out[h] = jnp.vdot(self.left(h + 1), apply_gauged_row_mpo(top[h % 2], cur)) / self.scale
+                out[h] = jnp.vdot(self._above(h + 1), apply_row(top[h % 2], cur)) / scale
             if h < max(heights):
-                cur = apply_gauged_row_mpo(middle[h % 2], cur) / self.scale
+                cur = apply_row(middle[h % 2], cur) / scale
         return jnp.stack([out[h] for h in heights])
 
+    def loop_correlator(self, l2_max: int) -> tuple[Array, Array]:
+        r"""Non-contractible Wilson loop and its connected correlator (`1507.08837` Eq. 146).
 
-def gauged_cylinder_fixed_point(
-    t: Array | float, y: Array | complex, z: Array | complex, L1: int
-) -> FixedPoint:
-    r"""Leading boundary vectors `(v_even, v_odd, scale)` of the infinite cylinder of circumference $L_1$.
+        With the loop $W^{\mathrm{NC}}(x_2) = \prod_{x_1} \Sigma_+^s(x_1, x_2)$ around the cylinder, returns
+        $\langle W^{\mathrm{NC}} \rangle$ and
+        $C(l_2) = \langle W^{\mathrm{NC}}(x_2) W^{\mathrm{NC}}(x_2 + l_2) \rangle - \langle W^{\mathrm{NC}} \rangle^2$
+        for $l_2 = 0, \dots, l_{2,\max}$. The first loop leaves a vector whose component along the leading eigenvector
+        is $\langle W^{\mathrm{NC}} \rangle$. This component contributes $\langle W^{\mathrm{NC}} \rangle^2$ to the
+        correlation of both loops, and it is removed below every further row. For $l_2 > 0$, $C(l_2)$ is therefore no
+        difference of two nearly equal numbers and stays accurate where it is much smaller than
+        $\langle W^{\mathrm{NC}} \rangle^2$.
+        """
+        below, above, scale = self.boundary
+        loop = [self.row(parity, right=[+1] * self.L1) for parity in (0, 1)]
+        inserted = apply_row(loop[0], below) / scale
+        w = jnp.vdot(above, inserted)
+        # Same row: (Sigma_+)^2 shifts the flux by two.
+        squared = self.row(0, right=[+2] * self.L1)
+        corrs = [jnp.vdot(above, apply_row(squared, below)) / scale - w * w]
+        cur = inserted
+        for l2 in range(1, l2_max + 1):
+            leading = self._above(l2)
+            cur = cur - jnp.vdot(leading, cur) * leading
+            corrs.append(jnp.vdot(self._above(l2 + 1), apply_row(loop[l2 % 2], cur)) / scale)
+            cur = apply_row(self.transfer[l2 % 2], cur) / scale
+        return w, jnp.stack(corrs)
 
-    :func:`gaussianx.geometry.krylov.eigsh` finds the leading eigenvector of
-    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ from
-    the zero-flux boundary $X_i = \prod_{x_1} |\Omega_d\rangle\langle\Omega_d|$ of `1507.08837`
-    Eq. (136), the limit of repeated application of $\mathcal{T}_2$ to it, to a residual of
-    $10^{-13} \|\mathcal{T}_2\|$.
-    `v_even` enters an even row, `v_odd` $\propto \mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}$
-    enters an odd row, and `scale` is $\|\mathcal{T}_{\mathrm{even}} v_{\mathrm{even}}\|$.
-    Because $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$, the same
-    vectors are the left eigenvectors and `scale**2` is the leading eigenvalue of $\mathcal{T}_2$.
-    Dynamical matter ($t > 0$) needs even $L_1$; the pure gauge state ($t = 0$) allows any $L_1 \ge 2$.
-    """
-    cyl = _Cylinder(t, y, z, L1, None)
-    return cyl.v_even, cyl.v_odd, cyl.scale
+    def wilson_loops(self, l1: int, heights: Sequence[int]) -> Array:
+        r"""Rectangular Wilson loops $\langle W(l_1, l_2) \rangle$ for all $l_2$ in `heights` (`1507.08837` Eq. 145).
 
+        The loop is oriented as in Fig. 9 of the paper: $\Sigma_-^s$ on the $l_1$ bottom links, $\Sigma_+^t$ on the
+        $l_2$ left links, $\Sigma_+^s$ on the top links and $\Sigma_-^t$ on the right links.
+        """
+        if not 1 <= l1 < self.L1:
+            raise ValueError(f"Expected 1 <= l1 < L1, got l1={l1}, L1={self.L1}.")
+        if not len(heights) or min(heights) < 1:
+            raise ValueError("The heights must be a non-empty sequence of positive integers.")
+        sides = [+1 if x == 0 else -1 if x == l1 else 0 for x in range(self.L1)]
+        edge = np.array([int(x < l1) for x in range(self.L1)])
+        return self._sweep(
+            self.row(0, up=sides, right=-edge),
+            [self.row(parity, down=sides, up=sides) for parity in (0, 1)],
+            [self.row(parity, down=sides, right=edge) for parity in (0, 1)],
+            heights,
+        )
 
-def _leading_pairs(
-    t: Array | float, y: Array | complex, z: Array | complex, L1: int, krylov_m: int, tol: float, seed: int
-):
-    """Two leading eigenpairs `(evals, vecs, residual)` of the two-row operator from a seeded random start."""
-    L1 = int(L1)
-    plain = _plain_rows(gauged_site_tensors(t, y, z), L1)
-    two_rows = Partial(_apply_two_rows, *plain)
-    rng = np.random.default_rng(int(seed))
-    v0 = rng.normal(size=(6,) * L1)
-    # With ncv < n, `eigsh` iterates from `v0`. Otherwise it diagonalizes the matrix and the seed has no effect.
-    ncv = min(krylov_m, v0.size - 1)
-    if jnp.iscomplexobj(plain[0][0]):
-        _, vecs = eigsh(two_rows, v0 + 1.0j * rng.normal(size=v0.shape), k=2, which="LA", ncv=ncv, tol=tol).value
-    else:  # T_even = T_odd is symmetric: one row per product has the same eigenvectors
-        _, vecs = eigsh(Partial(_apply_row, plain[0]), v0, k=2, which="LM", ncv=ncv, tol=tol).value
-    images = jnp.stack([two_rows(v) for v in vecs])
-    evals = jnp.stack([jnp.vdot(v, w).real for v, w in zip(vecs, images)])
-    residuals = jnp.stack([jnp.linalg.norm(w - e * v) for e, v, w in zip(evals, vecs, images)])
-    return evals, vecs, jnp.max(residuals) / evals[0]
+    def thooft_loop(self, l1: int, l2: int, *, q: float = 1.0) -> Array:
+        r"""'t Hooft loop $\langle \prod_{\mathbf{x} \in D} e^{i q Q_{\mathbf{x}}} \rangle$ (`1507.08837` Eq. 142).
 
+        $D$ is a block of $l_1 \times l_2$ vertices and $Q_{\mathbf{x}}$ the charge of a vertex. By the Gauss law the
+        product equals $\prod_{b \in \partial D} e^{i q s_b \Sigma(b)}$, which contains only the electric fluxes
+        through the boundary of $D$. The loop is $1$ in the pure gauge state ($t = 0$), which has no charges.
+        """
+        if l1 > self.L1:
+            raise ValueError(f"Expected l1 <= L1, got l1={l1}, L1={self.L1}.")
+        cur, _, scale = self.boundary
+        charge = [{x: np.diag([1.0, np.exp(1.0j * q * (-1) ** (x + parity))]) for x in range(l1)} for parity in (0, 1)]
+        rows = [self.row(parity, matter=charge[parity]) for parity in (0, 1)]
+        for r in range(l2):
+            cur = apply_row(rows[r % 2], cur) / scale
+        return jnp.vdot(self._above(l2), cur)
 
-def gauged_transfer_spectrum(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    *,
-    krylov_m: int = 40,
-    tol: float = 1e-10,
-    seed: int = 42,
-) -> GaugedTransferResult:
-    r"""Two leading eigenvalues and the gap $\Delta = 1 - \lambda_2 / \lambda_1$ of $\mathcal{T}_2$ (`1507.08837` Fig. 8).
+    def _strings(self, x_psi: int, x_string: int, lengths: Sequence[int]) -> Array:
+        r"""$\langle \psi^\dagger_{(x_\psi, l)} \, \Sigma\text{-string} \, \psi^\dagger_{(x_\psi, 0)} \rangle$, $l$ odd.
 
-    $\mathcal{T}_{\mathrm{odd}} = \mathcal{T}_{\mathrm{even}}^\dagger$ makes
-    $\mathcal{T}_2 = \mathcal{T}_{\mathrm{odd}} \mathcal{T}_{\mathrm{even}}$ Hermitian and
-    positive semidefinite, and
-    :func:`gaussianx.geometry.krylov.eigsh` finds both eigenvalues from one random vector,
-    restarting until the residuals are below `tol`. The returned `residual` is that of the
-    returned vectors: if it exceeds `tol`, the iteration ended early and `krylov_m` must be raised.
-    If $\lambda_1$ is degenerate, `lam2` can be either $\lambda_1$ itself or the next distinct
-    eigenvalue; :func:`gauged_leading_degeneracy` detects this.
+        The string runs from the even vertex $(x_\psi, 0)$ left to column `x_string`, up $l$
+        links and back right to the odd vertex $(x_\psi, l)$.
+        """
+        if not len(lengths) or any(l < 1 or l % 2 == 0 for l in lengths):
+            raise ValueError(f"The lengths of a meson must be positive odd integers, got {list(lengths)}.")
+        x = np.arange(self.L1)
+        path, up = ((x_string <= x) & (x < x_psi)).astype(int), (x == x_string).astype(int)
+        ends = {x_psi: _CREATE}
+        # The two matter operators anticommute past the occupied physical modes between them.
+        bottom = self.row(0, up=up, right=-path, matter=ends, matter_sign=x > x_psi)
+        middle = [self.row(parity, down=up, up=up, matter_sign=np.ones(self.L1)) for parity in (0, 1)]
+        top = self.row(1, down=up, right=path, matter=ends, matter_sign=x < x_psi)
+        return self._sweep(bottom, middle, {1: top}, lengths)
 
-    Parameters
-    ----------
-    t, y, z : float or Array
-        Parameters of $T(t, y, z)$.
-    L1 : int
-        Cylinder circumference (even for $t > 0$).
-    krylov_m : int, optional
-        Number of stored boundary vectors (default `40`), at least this many operator products.
-    tol : float, optional
-        Relative residual at which the iteration stops (default `1e-10`).
-    seed : int, optional
-        Seed of the random starting vector (default `42`).
-    """
-    (lam1, lam2), _, residual = _leading_pairs(t, y, z, L1, krylov_m, tol, seed)
-    return GaugedTransferResult(lam1=lam1, lam2=lam2, gap=1.0 - lam2 / lam1, residual=residual, L1=int(L1))
+    def meson_strings(self, lengths: Sequence[int]) -> Array:
+        r"""Vertical meson string $\langle M^\dagger(l) \rangle$ for odd lengths $l$ (`1507.08837` Eq. 152, Fig. 14).
 
+        $M^\dagger(l) = \psi^\dagger_{(0, l)} \bigl(\prod_{r=0}^{l-1} \Sigma_+^t(0, r)\bigr) \psi^\dagger_{(0, 0)}$
+        creates a particle on the even vertex $(0, 0)$ and an antiparticle on the odd vertex
+        $(0, l)$, joined by an electric flux line.
+        """
+        return self._strings(0, 0, lengths)
 
-def gauged_leading_degeneracy(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    *,
-    krylov_m: int = 40,
-    tol: float = 1e-10,
-    seeds: tuple[int, int] = (42, 43),
-) -> Array:
-    r"""Deficit $1 - |\langle v | v' \rangle|$ of the leading Ritz vectors of $\mathcal{T}_2$ from two random starts.
+    def horseshoe(self, lengths: Sequence[int], *, width: int = 4) -> tuple[Array, Array, Array]:
+        r"""Horseshoe (Fredenhagen–Marcu) order parameter $\rho(l)$ (`1507.08837` Eq. 153, Fig. 17).
 
-    A Krylov space built from one vector contains a single vector of each eigenspace. When
-    $\lambda_1$ is degenerate, :func:`gauged_transfer_spectrum` can therefore return the gap to
-    the next distinct eigenvalue instead of zero. Two independent starts then converge to
-    different vectors of the leading eigenspace and the deficit is of order one. For a
-    nondegenerate $\lambda_1$ it vanishes to the accuracy of the vectors.
+        $$
+        \rho(l) = \frac{|\langle M^\dagger_{\mathcal{P} = \mathcal{C}/2}(w/2, l) \rangle|}
+        {\sqrt{|\langle W(w, l) \rangle|}}
+        $$
 
-    Parameters
-    ----------
-    t, y, z : float or Array
-        Parameters of $T(t, y, z)$.
-    L1 : int
-        Cylinder circumference (even for $t > 0$).
-    krylov_m, tol : optional
-        As in :func:`gauged_transfer_spectrum`.
-    seeds : tuple of int, optional
-        Seeds of the two random starting vectors.
-    """
-    v, w = (_leading_pairs(t, y, z, L1, krylov_m, tol, seed)[1][0] for seed in seeds)
-    return 1.0 - jnp.abs(jnp.vdot(v, w))
-
-
-def wilson_loop_correlator(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    l2_max: int,
-    *,
-    fixed_point: FixedPoint | None = None,
-) -> tuple[Array, Array]:
-    r"""Non-contractible Wilson loop $\langle W^{\mathrm{NC}} \rangle$ and its connected correlator (`1507.08837` Eq. 146).
-
-    With $W^{\mathrm{NC}}(x_2) = \prod_{x_1} \Sigma_+^s(x_1, x_2)$, returns
-    $\langle W^{\mathrm{NC}} \rangle$ and
-    $C(l_2) = \langle W^{\mathrm{NC}}(x_2) W^{\mathrm{NC}}(x_2 + l_2) \rangle - \langle W^{\mathrm{NC}} \rangle^2$
-    for $l_2 = 0, \dots, l_{2,\max}$ on the infinite cylinder. The leading eigencomponent is
-    removed from the boundary vector before it is propagated, so $C(l_2)$ is not a
-    difference of two nearly equal numbers.
-    """
-    cyl = _Cylinder(t, y, z, L1, fixed_point)
-    zeros = cyl.zeros
-    loop = [cyl.row(r, zeros, zeros, [+1] * cyl.L1) for r in (0, 1)]
-
-    v_loop = apply_gauged_row_mpo(loop[0], cyl.v_even) / cyl.scale
-    w = jnp.vdot(cyl.v_odd, v_loop)
-    # Same row: (Sigma_+)^2 shifts the flux by two.
-    squared = cyl.row(0, zeros, zeros, [+2] * cyl.L1)
-    corrs = [jnp.vdot(cyl.v_odd, apply_gauged_row_mpo(squared, cyl.v_even)) / cyl.scale - w * w]
-    cur = v_loop - w * cyl.v_odd
-    for l2 in range(1, int(l2_max) + 1):
-        corrs.append(jnp.vdot(cyl.left(l2 + 1), apply_gauged_row_mpo(loop[l2 % 2], cur)) / cyl.scale)
-        cur = apply_gauged_row_mpo(cyl.plain[l2 % 2], cur) / cyl.scale
-    return w, jnp.stack(corrs)
-
-
-def rectangular_wilson_loop(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    l1: int,
-    l2_values: Sequence[int],
-    *,
-    fixed_point: FixedPoint | None = None,
-) -> Array:
-    r"""Rectangular Wilson loops $\langle W(l_1, l_2) \rangle$ for all heights `l2_values` in one sweep (`1507.08837` Eq. 145).
-
-    The loop is oriented as in Fig. 9 of the paper: $\Sigma_-^s$ on the $l_1$ bottom links,
-    $\Sigma_+^t$ on the $l_2$ left links, $\Sigma_+^s$ on the top links and $\Sigma_-^t$ on
-    the right links.
-    """
-    cyl = _Cylinder(t, y, z, L1, fixed_point)
-    l1 = int(l1)
-    heights = [int(v) for v in l2_values]
-    if not (1 <= l1 < cyl.L1):
-        raise ValueError(f"Expected 1 <= l1 < L1, got l1={l1}, L1={cyl.L1}.")
-    if not heights or min(heights) < 1:
-        raise ValueError("l2_values must be a non-empty sequence of positive integers.")
-
-    zeros = cyl.zeros
-    sides = [+1 if x == 0 else -1 if x == l1 else 0 for x in range(cyl.L1)]
-    bottom = [-1 if x < l1 else 0 for x in range(cyl.L1)]
-    top = [+1 if x < l1 else 0 for x in range(cyl.L1)]
-    return cyl.column_sweep(
-        cyl.row(0, zeros, sides, bottom),
-        [cyl.row(r, sides, sides, zeros) for r in (0, 1)],
-        [cyl.row(r, sides, zeros, top) for r in (0, 1)],
-        heights,
-    )
+        for a $w \times l$ rectangle $\mathcal{C}$ with even width $w$ and odd height $l$. The
+        meson string covers half of $\mathcal{C}$ and its two matter operators sit at the middle
+        of the horizontal edges. Returns $\langle M^\dagger \rangle$, $\langle W \rangle$ and $\rho$.
+        """
+        if width < 2 or width % 2 or width >= self.L1:
+            raise ValueError(f"Expected an even width with 2 <= width < L1, got width={width}, L1={self.L1}.")
+        # Matter operators on an even column, so that (x_psi, 0) is an even vertex.
+        half = width // 2
+        x_psi = half + half % 2
+        mesons, loops = self._strings(x_psi, x_psi - half, lengths), self.wilson_loops(width, lengths)
+        return mesons, loops, jnp.abs(mesons) / jnp.sqrt(jnp.abs(loops))
 
 
 def creutz_ratio(W_grid: Array) -> Array:
@@ -701,138 +619,15 @@ def creutz_ratio(W_grid: Array) -> Array:
     return -jnp.log(W[1:, 1:] * W[:-1, :-1] / (W[:-1, 1:] * W[1:, :-1]))
 
 
-def thooft_loop_expectation(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    l1: int,
-    l2: int,
-    *,
-    q: float = 1.0,
-    fixed_point: FixedPoint | None = None,
-) -> Array:
-    r"""Contractible 't Hooft loop $\langle \prod_{\mathbf{x}\in\mathcal{D}} e^{i q Q_{\mathbf{x}}} \rangle$ around an $l_1 \times l_2$ block of vertices (`1507.08837` Eq. 142).
-
-    By the Gauss law this equals the electric-flux form
-    $\prod_{b \in \partial\mathcal{D}} e^{i q s_b \Sigma(b)}$. It is $1$ in the pure gauge
-    state ($t = 0$), which has no charges.
-    """
-    cyl = _Cylinder(t, y, z, L1, fixed_point)
-    zeros = cyl.zeros
-    rows = [
-        cyl.row(
-            r, zeros, zeros, zeros,
-            op_p_list=[
-                np.diag([1.0, np.exp(1.0j * q * (-1) ** (x + r))]) if x < int(l1) else np.eye(2)
-                for x in range(cyl.L1)
-            ],
-        )
-        for r in (0, 1)
-    ]
-    cur = cyl.v_even
-    for r in range(int(l2)):
-        cur = apply_gauged_row_mpo(rows[r % 2], cur) / cyl.scale
-    return jnp.vdot(cyl.left(int(l2)), cur)
-
-
-_PSI_DAG = np.array([[0.0, 0.0], [1.0, 0.0]])
-
-
-def _meson_sweep(cyl: _Cylinder, x_psi: int, x_string: int, heights: Sequence[int]) -> Array:
-    r"""$\langle \psi^\dagger_{(x_\psi, l)} \, \Sigma\text{-string} \, \psi^\dagger_{(x_\psi, 0)} \rangle$ for odd heights $l$.
-
-    The string runs from the even vertex $(x_\psi, 0)$ left to column `x_string`, up $l$
-    links and back right to the odd vertex $(x_\psi, l)$.
-    """
-    if not heights or any(v < 1 or v % 2 == 0 for v in heights):
-        raise ValueError(f"Meson lengths must be positive odd integers, got {list(heights)}.")
-    L1, zeros = cyl.L1, cyl.zeros
-    on_path = [x_string <= x < x_psi for x in range(L1)]
-    up = [+1 if x == x_string else 0 for x in range(L1)]
-    ends = [_PSI_DAG if x == x_psi else np.eye(2) for x in range(L1)]
-    # The two matter operators anticommute past the occupied physical modes between them.
-    bottom = cyl.row(
-        0, zeros, up, [-1 if p else 0 for p in on_path],
-        op_p_list=ends, fermion_parity_sign_p=[int(x > x_psi) for x in range(L1)],
-    )
-    middle = [cyl.row(r, up, up, zeros, fermion_parity_sign_p=[1] * L1) for r in (0, 1)]
-    top = cyl.row(
-        1, up, zeros, [+1 if p else 0 for p in on_path],
-        op_p_list=ends, fermion_parity_sign_p=[int(x < x_psi) for x in range(L1)],
-    )
-    return cyl.column_sweep(bottom, middle, {1: top}, heights)
-
-
-def meson_string_expectation(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    l_values: Sequence[int],
-    *,
-    fixed_point: FixedPoint | None = None,
-) -> Array:
-    r"""Vertical meson string $\langle M^\dagger(l) \rangle$ for odd lengths $l$ (`1507.08837` Eq. 152, Fig. 14).
-
-    $M^\dagger(l) = \psi^\dagger_{(0, l)} \bigl(\prod_{r=0}^{l-1} \Sigma_+^t(0, r)\bigr) \psi^\dagger_{(0, 0)}$
-    creates a particle on the even vertex $(0, 0)$ and an antiparticle on the odd vertex
-    $(0, l)$, joined by an electric flux line.
-    """
-    return _meson_sweep(_Cylinder(t, y, z, L1, fixed_point), 0, 0, [int(v) for v in l_values])
-
-
-def fredenhagen_marcu_horseshoe(
-    t: Array | float,
-    y: Array | complex,
-    z: Array | complex,
-    L1: int,
-    l_values: Sequence[int],
-    *,
-    width: int = 4,
-    fixed_point: FixedPoint | None = None,
-) -> tuple[Array, Array, Array]:
-    r"""Horseshoe (Fredenhagen–Marcu) order parameter $\rho(l)$ (`1507.08837` Eq. 153, Fig. 17).
-
-    $$
-    \rho(l) = \frac{|\langle M^\dagger_{\mathcal{P} = \mathcal{C}/2}(w/2, l) \rangle|}{\sqrt{|\langle W(w, l) \rangle|}}
-    $$
-
-    for a $w \times l$ rectangle $\mathcal{C}$ with even width $w$ and odd height $l$. The
-    meson string covers half of $\mathcal{C}$ and its two matter operators sit at the middle
-    of the horizontal edges. Returns `(meson_half, wilson_rect, rho)`.
-    """
-    cyl = _Cylinder(t, y, z, L1, fixed_point)
-    w = int(width)
-    if w < 2 or w % 2 != 0 or w >= cyl.L1:
-        raise ValueError(f"Expected even width with 2 <= width < L1, got width={w}, L1={cyl.L1}.")
-    heights = [int(v) for v in l_values]
-    fp = (cyl.v_even, cyl.v_odd, cyl.scale)
-    wilson_rect = rectangular_wilson_loop(t, y, z, cyl.L1, w, heights, fixed_point=fp)
-    # Matter operators on an even column, so that (x_psi, 0) is an even vertex.
-    x_psi = w // 2 + (w // 2) % 2
-    meson_half = _meson_sweep(cyl, x_psi, x_psi - w // 2, heights)
-    return meson_half, wilson_rect, jnp.abs(meson_half) / jnp.sqrt(jnp.abs(wilson_rect))
-
-
 __all__ = [
-    "GaugedTransferResult",
-    "apply_gauged_row_mpo",
-    "build_gauged_row_mpo",
+    "GaugedCylinder",
+    "apply_row",
     "creutz_ratio",
-    "fredenhagen_marcu_horseshoe",
-    "gauged_cylinder_fixed_point",
-    "gauged_leading_degeneracy",
     "gauged_site_tensors",
-    "gauged_transfer_spectrum",
-    "meson_string_expectation",
-    "rectangular_wilson_loop",
-    "thooft_loop_expectation",
     "u1_bcs_amplitudes",
     "u1_bloch_components",
     "u1_matter_gfpeps",
     "u1_parent_dispersion",
     "u1_realspace_correlators",
     "u1_t_matrix",
-    "wilson_loop_correlator",
 ]

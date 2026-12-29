@@ -43,6 +43,22 @@ def test_level_of_energy_zero():
             assert_allclose(found.value[0], sign * levels[:3], atol=1e-12)
 
 
+def test_few_distinct_levels():
+    """ARPACK can then stop with a residual above the tolerance, and the search continues from its vector."""
+    with jax.enable_x64():
+        rng = np.random.default_rng(0)
+        Q = jnp.linalg.qr(jnp.asarray(rng.normal(size=(200, 200))))[0]
+        H = (Q * np.resize(1e5 * 0.5 ** np.arange(22), 200)) @ Q.T
+        for start in jnp.asarray(rng.normal(size=(20, 200))):
+            found = eigsh(jax.tree_util.Partial(jnp.dot, H), start, which="LA", ncv=20).checked()
+            assert_allclose(found.value[0], 1e5, rtol=1e-13)
+
+
+def test_products_that_are_not_finite_end_the_run():
+    found = eigsh(lambda x: jnp.nan * x, jnp.ones(30))
+    assert not found.converged and found.steps < 100
+
+
 def test_unfinished_ground_state_is_reported():
     """A run cut short says so and returns a finite variational state; `fock.ground_state` raises."""
     with jax.enable_x64():

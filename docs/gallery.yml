@@ -960,7 +960,7 @@ Physical systems:
     question: Static charge screening
     answer: The order parameter levels off in one phase and falls in another.
     setup: Cylinder of circumference 8
-    source: gauged_gfpeps/data/matter_gauge.nc
+    source: gauged_gfpeps/data/strings.csv
     plot:
       columns: [l, rho_C, rho_B]
       xlabel: Length of the string (sites)
