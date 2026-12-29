@@ -101,7 +101,8 @@ class Ring(Config):
     """Ground energy from DMRG with two bond dimensions, and lowest energies of one and of two Gaussian states.
 
     The second state starts as a random rotation of the first. We keep the lowest result of `starts` such rotations.
-    `spread` is the difference between the highest and the lowest energy of two states that they give.
+    `spread` is the difference between the highest and the lowest energy of two states that they give, and `converged`
+    the number of starts that reach the tolerance.
     """
 
     n: int
@@ -120,7 +121,8 @@ class Ring(Config):
         one, two = gaussian_energies(n, self.U, jnp.arange(self.starts))
         lowest = jax.tree.map(lambda x: x[jnp.argmin(two.objective)], two).checked()
         row |= {"one_state": one.checked().objective, "two_states": lowest.objective}
-        row |= {"spread": jnp.ptp(two.objective), "gradient": lowest.residual, "steps": lowest.steps}
+        row |= {"spread": jnp.ptp(two.objective), "converged": two.converged.sum()}
+        row |= {"gradient": lowest.residual, "steps": lowest.steps}
         return {name: float(value) for name, value in row.items()}
 
 
@@ -145,7 +147,8 @@ def distances(runs: Sequence[Run]) -> pd.DataFrame:
 def convergence(runs: Sequence[Run]) -> pd.DataFrame:
     table = pd.DataFrame(records(runs))
     table["coarse"] -= table["exact"]
-    return table[["n", "U", "coarse", "spread", "gradient", "steps", "seconds"]].astype({"steps": int})
+    columns = ["n", "U", "coarse", "spread", "converged", "gradient", "steps", "seconds"]
+    return table[columns].astype({"converged": int, "steps": int})
 
 
 def agreement() -> pd.DataFrame:
