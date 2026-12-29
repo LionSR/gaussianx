@@ -1,0 +1,196 @@
+panel,curve,x,y,spread
+V,non-Gaussian,10,0.003061006474,0.0
+V,non-Gaussian,30,0.000382910843,0.0
+V,non-Gaussian,50,1.507774e-06,0.0
+V,non-Gaussian,70,0.000468005715,0.0
+V,non-Gaussian,90,0.004344605069,0.0
+V,Gaussian,10,0.003061006474,0.0
+V,Gaussian,30,0.000382910843,0.0
+V,Gaussian,50,1.507774e-06,0.0
+V,Gaussian,70,0.000468005715,0.0
+V,Gaussian,90,0.004344605069,0.0
+VI field,1+1 with 1+1,10,0.01861870224,0.0
+VI field,1+1 with 1+1,30,0.000229784057,0.0
+VI field,1+1 with 1+1,50,1.5899793e-05,0.0
+VI field,1+1 with 1+1,70,0.000347488394,0.0
+VI field,1+1 with 1+1,90,0.030527498829,0.0
+VI field,1+1 with 2+2,10,0.01861870224,0.0
+VI field,1+1 with 2+2,30,0.000229784057,0.0
+VI field,1+1 with 2+2,50,1.5899793e-05,0.0
+VI field,1+1 with 2+2,70,0.000347488394,0.0
+VI field,1+1 with 2+2,90,0.030527498829,0.0
+VI field,1+1 half mutual information,10,0.003105513852,
+VI field,1+1 half mutual information,30,2.2934391e-05,
+VI field,1+1 half mutual information,50,1.284115e-06,
+VI field,1+1 half mutual information,70,3.6011733e-05,
+VI field,1+1 half mutual information,90,0.00552382773,
+VI field,1+1 reflected entropy,10,0.019987234009,
+VI field,1+1 reflected entropy,30,0.000250783623,
+VI field,1+1 reflected entropy,50,1.7441776e-05,
+VI field,1+1 reflected entropy,70,0.000378857787,
+VI field,1+1 reflected entropy,90,0.032673426711,
+VI field,1+2 with 1+2,10,0.020734518966,0.0
+VI field,1+2 with 1+2,30,0.000262555567,0.0
+VI field,1+2 with 1+2,50,2.0216978e-05,0.0
+VI field,1+2 with 1+2,70,0.000487925256,0.0
+VI field,1+2 with 1+2,90,0.043574729944,0.0
+VI field,1+2 with 2+1,10,0.114829844486,0.0
+VI field,1+2 with 2+1,30,0.094824011836,0.0
+VI field,1+2 with 2+1,50,0.094585371469,0.0
+VI field,1+2 with 2+1,70,0.09504581335,0.0
+VI field,1+2 with 2+1,90,0.136888686004,0.0
+VI field,1+2 half mutual information,10,0.00355366369,
+VI field,1+2 half mutual information,30,2.6659226e-05,
+VI field,1+2 half mutual information,50,1.662696e-06,
+VI field,1+2 half mutual information,70,5.2507804e-05,
+VI field,1+2 half mutual information,90,0.008508592072,
+VI field,1+2 reflected entropy,10,0.022366150712,
+VI field,1+2 reflected entropy,30,0.000287466542,
+VI field,1+2 reflected entropy,50,2.2194889e-05,
+VI field,1+2 reflected entropy,70,0.000533461471,
+VI field,1+2 reflected entropy,90,0.046836068736,
+VI field,1+3 with 1+3,10,0.021873257405,0.0
+VI field,1+3 with 1+3,30,0.000281751188,0.0
+VI field,1+3 with 1+3,50,2.4119952e-05,0.0
+VI field,1+3 with 1+3,70,0.000643752436,0.0
+VI field,1+3 with 1+3,90,0.059297827861,0.0
+VI field,1+3 with 2+2,10,0.023711085809,0.0
+VI field,1+3 with 2+2,30,0.002235358679,0.0
+VI field,1+3 with 2+2,50,0.001979011361,0.0
+VI field,1+3 with 2+2,70,0.002595558262,0.0
+VI field,1+3 with 2+2,90,0.060934129771,0.0
+VI field,1+3 with 3+1,10,0.174717615094,0.0
+VI field,1+3 with 3+1,30,0.154354289215,0.0
+VI field,1+3 with 3+1,50,0.154107142435,0.0
+VI field,1+3 with 3+1,70,0.154701054857,0.0
+VI field,1+3 with 3+1,90,0.208831442552,0.0
+VI field,1+3 half mutual information,10,0.003823656575,
+VI field,1+3 half mutual information,30,2.9114757e-05,
+VI field,1+3 half mutual information,50,2.031597e-06,
+VI field,1+3 half mutual information,70,7.198523e-05,
+VI field,1+3 half mutual information,90,0.012433996974,
+VI field,1+3 reflected entropy,10,0.023681335034,
+VI field,1+3 reflected entropy,30,0.000309670853,
+VI field,1+3 reflected entropy,50,2.6573396e-05,
+VI field,1+3 reflected entropy,70,0.000706163626,
+VI field,1+3 reflected entropy,90,0.063897709955,
+VI field,2+2 with 1+3,10,0.117089028054,0.0
+VI field,2+2 with 1+3,30,0.094860886224,0.0
+VI field,2+2 with 1+3,50,0.094591006453,0.0
+VI field,2+2 with 1+3,70,0.095239255184,0.0
+VI field,2+2 with 1+3,90,0.154645156858,0.0
+VI field,2+2 with 2+2,10,0.023071698048,0.0
+VI field,2+2 with 2+2,30,0.000299993692,0.0
+VI field,2+2 with 2+2,50,2.5882657e-05,0.0
+VI field,2+2 with 2+2,70,0.000684581814,0.0
+VI field,2+2 with 2+2,90,0.062268430329,0.0
+VI field,2+2 with 3+1,10,0.117089028054,0.0
+VI field,2+2 with 3+1,30,0.094860886224,0.0
+VI field,2+2 with 3+1,50,0.094591006453,0.0
+VI field,2+2 with 3+1,70,0.095239255184,0.0
+VI field,2+2 with 3+1,90,0.154645156858,0.0
+VI field,2+2 half mutual information,10,0.004064778749,
+VI field,2+2 half mutual information,30,3.0986012e-05,
+VI field,2+2 half mutual information,50,2.168237e-06,
+VI field,2+2 half mutual information,70,7.6594323e-05,
+VI field,2+2 half mutual information,90,0.013218200287,
+VI field,2+2 reflected entropy,10,0.024997338532,
+VI field,2+2 reflected entropy,30,0.000329393556,
+VI field,2+2 reflected entropy,50,2.842816e-05,
+VI field,2+2 reflected entropy,70,0.000750378073,
+VI field,2+2 reflected entropy,90,0.067228662695,
+VI chain,1+1 with 1+1,10,0.00288039259,0.0
+VI chain,1+1 with 1+1,30,0.000573344777,0.0
+VI chain,1+1 with 1+1,50,0.000405959992,0.0
+VI chain,1+1 with 1+1,70,0.000623036848,0.0
+VI chain,1+1 with 1+1,90,0.00408125548,0.0
+VI chain,1+1 with 2+2,10,0.00288039259,0.0
+VI chain,1+1 with 2+2,30,0.000573344777,0.0
+VI chain,1+1 with 2+2,50,0.000405959992,0.0
+VI chain,1+1 with 2+2,70,0.000623036848,0.0
+VI chain,1+1 with 2+2,90,0.00408125548,0.0
+VI chain,1+1 half mutual information,10,0.000518676269,
+VI chain,1+1 half mutual information,30,8.6453725e-05,
+VI chain,1+1 half mutual information,50,5.9174386e-05,
+VI chain,1+1 half mutual information,70,9.4734384e-05,
+VI chain,1+1 half mutual information,90,0.000767376224,
+VI chain,1+1 reflected entropy,10,0.004134575462,
+VI chain,1+1 reflected entropy,30,0.000820372026,
+VI chain,1+1 reflected entropy,50,0.000580498933,
+VI chain,1+1 reflected entropy,70,0.000891614962,
+VI chain,1+1 reflected entropy,90,0.005861752322,
+VI chain,1+2 with 1+2,10,0.006399492482,0.0
+VI chain,1+2 with 1+2,30,0.001359204917,0.0
+VI chain,1+2 with 1+2,50,0.000983376026,0.0
+VI chain,1+2 with 1+2,70,0.001538984568,0.0
+VI chain,1+2 with 1+2,90,0.0107880795,0.0
+VI chain,1+2 with 2+1,10,0.06677166228,0.0
+VI chain,1+2 with 2+1,30,0.06301062232,0.0
+VI chain,1+2 with 2+1,50,0.062730873433,0.0
+VI chain,1+2 with 2+1,70,0.063144447682,0.0
+VI chain,1+2 with 2+1,90,0.070070292524,0.0
+VI chain,1+2 half mutual information,10,0.001149103194,
+VI chain,1+2 half mutual information,30,0.000204046595,
+VI chain,1+2 half mutual information,50,0.000142791981,
+VI chain,1+2 half mutual information,70,0.000234084572,
+VI chain,1+2 half mutual information,90,0.00207670419,
+VI chain,1+2 reflected entropy,10,0.008537554324,
+VI chain,1+2 reflected entropy,30,0.001820271656,
+VI chain,1+2 reflected entropy,50,0.001317802061,
+VI chain,1+2 reflected entropy,70,0.002060501896,
+VI chain,1+2 reflected entropy,90,0.014368632019,
+VI chain,1+3 with 1+3,10,0.00933385068,0.0
+VI chain,1+3 with 1+3,30,0.002100720986,0.0
+VI chain,1+3 with 1+3,50,0.001552106882,0.0
+VI chain,1+3 with 1+3,70,0.002478116048,0.0
+VI chain,1+3 with 1+3,90,0.018837984532,0.0
+VI chain,1+3 with 2+2,10,0.013249360638,0.0
+VI chain,1+3 with 2+2,30,0.0060410802,0.0
+VI chain,1+3 with 2+2,50,0.005493769618,0.0
+VI chain,1+3 with 2+2,70,0.006417533589,0.0
+VI chain,1+3 with 2+2,90,0.02269698999,0.0
+VI chain,1+3 with 3+1,10,0.11126526598,0.0
+VI chain,1+3 with 3+1,30,0.10643199094,0.0
+VI chain,1+3 with 3+1,50,0.1060677255,0.0
+VI chain,1+3 with 3+1,70,0.106682715103,0.0
+VI chain,1+3 with 3+1,90,0.117728581014,0.0
+VI chain,1+3 half mutual information,10,0.001654176174,
+VI chain,1+3 half mutual information,30,0.00031025593,
+VI chain,1+3 half mutual information,50,0.000221857169,
+VI chain,1+3 half mutual information,70,0.000372781299,
+VI chain,1+3 half mutual information,90,0.003698795739,
+VI chain,1+3 reflected entropy,10,0.011975839743,
+VI chain,1+3 reflected entropy,30,0.002704706787,
+VI chain,1+3 reflected entropy,50,0.001999670961,
+VI chain,1+3 reflected entropy,70,0.003189428785,
+VI chain,1+3 reflected entropy,90,0.024137761268,
+VI chain,2+2 with 1+3,10,0.072021776703,0.0
+VI chain,2+2 with 1+3,30,0.064262531004,0.0
+VI chain,2+2 with 1+3,50,0.063672232076,0.0
+VI chain,2+2 with 1+3,70,0.064668367704,0.0
+VI chain,2+2 with 1+3,90,0.082186287467,0.0
+VI chain,2+2 with 2+2,10,0.012347136693,0.0
+VI chain,2+2 with 2+2,30,0.002769495159,0.0
+VI chain,2+2 with 2+2,50,0.002046039609,0.0
+VI chain,2+2 with 2+2,70,0.003267347559,0.0
+VI chain,2+2 with 2+2,90,0.02506800176,0.0
+VI chain,2+2 with 3+1,10,0.072021776703,0.0
+VI chain,2+2 with 3+1,30,0.064262531004,0.0
+VI chain,2+2 with 3+1,50,0.063672232076,0.0
+VI chain,2+2 with 3+1,70,0.064668367704,0.0
+VI chain,2+2 with 3+1,90,0.082186287467,0.0
+VI chain,2+2 half mutual information,10,0.002315104551,
+VI chain,2+2 half mutual information,30,0.000434198319,
+VI chain,2+2 half mutual information,50,0.000310483348,
+VI chain,2+2 half mutual information,70,0.000521704146,
+VI chain,2+2 half mutual information,90,0.00517589088,
+VI chain,2+2 reflected entropy,10,0.01594870102,
+VI chain,2+2 reflected entropy,30,0.003612514012,
+VI chain,2+2 reflected entropy,50,0.002672586983,
+VI chain,2+2 reflected entropy,70,0.00425839482,
+VI chain,2+2 reflected entropy,90,0.032133078605,
+VI chain,1+1 non-Gaussian,10,0.00288039259,0.0
+VI chain,1+1 non-Gaussian,30,0.000573344777,0.0
+VI chain,1+1 non-Gaussian,50,0.000405959992,0.0
+VI chain,1+1 non-Gaussian,70,0.000623036848,0.0
+VI chain,1+1 non-Gaussian,90,0.00408125548,0.0

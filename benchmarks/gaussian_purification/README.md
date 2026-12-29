@@ -1,50 +1,61 @@
-# Gaussian Purification Optimization (`arXiv:2009.11884`)
+# Gaussian purifications (arXiv:2009.11884)
 
-Reproduces all numerical tables (Tables V and VI) and ancillary Mathematica notebook examples (`GaussianOptimizationExamples.nb`) from:
+B. Windt, A. Jahn, J. Eisert, and L. Hackl, _Local optimization on pure Gaussian state manifolds_, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884), minimize functions of pure Gaussian states by gradient descent. One of their examples is the entanglement of purification. A purification of a mixed state of two regions $A$ and $B$ is a pure state of $A$, $B$ and two auxiliary systems $A'$ and $B'$ whose restriction to $A$ and $B$ is the given state. The entanglement of purification is the smallest entropy of $AA'$ among all purifications. We give entropies in nats.
 
-> B. Windt, A. Jahn, J. Eisert, and L. Hackl, *Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021), [arXiv:2009.11884](https://arxiv.org/abs/2009.11884).
+The states belong to two regions of a ring with 100 sites, with $d$ sites between them. The ring is either a Klein–Gordon field with the mass $m/\delta = 0.1$, where $\delta$ is the lattice spacing, or the critical transverse-field Ising chain. The regions have $N_A$ and $N_B$ sites, and the auxiliary systems $N_{A'}$ and $N_{B'}$ modes. The paper tests two conjectures:
 
-## Quick run
+- A Gaussian state has a Gaussian purification with the smallest entropy. Table V compares the minimum over all purifications with the one over Gaussian purifications, for the Ising chain and one site or mode in each part.
+- The smallest entropy needs only $N_{A'} = N_A$ and $N_{B'} = N_B$ modes. Table VI lists the minima over Gaussian purifications for both models and nine choices of the four numbers.
 
-```sh
-# Full reproduction (compute + cache + figures + PDF table crops)
-OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py
+A Mathematica notebook in the arXiv source contains four more examples, with one site in $A$ and three in $B$. Two of them minimize the complexity of a purification, Eq. (180) of the paper, which measures how far the purification is from the vacuum of all modes.
 
-# Re-render figures only from cached data/results_2009_11884.nc (~8 s)
-OMP_NUM_THREADS=2 .venv/bin/python benchmarks/gaussian_purification/reproduce_2009_11884.py --plot-only
-```
+~~~sh
+python benchmarks/gaussian_purification/reproduce_2009_11884.py  # one minute on a desktop
+~~~
 
-## Measured compute & per-stage timings
+[`digitize_2009_11884.py`](digitize_2009_11884.py) reads the published tables from the arXiv source, and from the notebook the four curves that show how its minimizations converge. The files are in [`data`](data):
 
-Measured on **Apple M1 Ultra CPU** (`OMP_NUM_THREADS=2`, JAX CPU backend, `float64`):
+- [`published.csv`](data/published.csv) has the published values and [`minima.csv`](data/minima.csv) ours. The column `x` is the distance $d$ and `y` the entropy. In the names of the curves, `1+2 with 2+1` stands for $N_A + N_B$ with $N_{A'} + N_{B'}$. For the notebook, `x` numbers the successive values of a minimization, beginning with the start.
+- [`agreement.csv`](data/agreement.csv) lists the smallest and the largest value of the published minus our entropy for every column of the tables.
+- [`notebook.csv`](data/notebook.csv) compares the four examples of the notebook.
 
-| Stage | Scope | Measured wall time |
-|---|---|---:|
-| Table V (Conjecture 1) | 5 distances × 2 sectors (`XYoddcmRes` + `XYcmRes`): Gaussian $\mathrm{O}(4)$ + exact Fock $\mathrm{U}(2)\oplus\mathrm{U}(2)$, $\mathrm{U}(4)$ pinched, $\mathrm{U}(4)$ qubit (12 restarts each) | `20.11 s` |
-| Table VI (Conjecture 2) | All 90 entries (Klein–Gordon $m/\delta = 0.1$ & critical Ising $J = h = 1$ on $N = 100$ ring; 9 partitions × 5 distances) + extra-ancilla test + Sec. VI.C bounds | `49.58 s` |
-| Ancillary CoP, EoP & traces | 4 `GaussianOptimizationExamples.nb` EoP/CoP runs, $C_P(d)$ curves ($d \in \lbrace1, 5, 10, 20, 30, 50\rbrace$), Cayley GD vs Polak-Ribiere+ CG traces | `16.44 s` |
-| **Compute total** | All optimizations & diagnostics | **`86.13 s`** |
-| Plotting & PDF table crops | 3 PDF/WebP figures + 2 cropped published table WebPs | `8.15 s` |
-| **Wall total** | End-to-end fresh run | **`94.28 s`** |
+## Method
 
-## Key verification numbers
+All Gaussian purifications with the same auxiliary modes follow from one of them by a symplectic transformation (bosons) or a rotation (fermions) of these modes. [`purification.py`](../../src/gaussianx/observable/purification.py) starts from the canonical purification, in which the auxiliary modes are a mirrored copy of $A$ and $B$, and from seven random transformations of it, and minimizes the entropy with L-BFGS. For one site in each region, `exact_eop_fermion` minimizes over all unitary transformations of the auxiliary modes that conserve the fermion parity, in Fock space.
 
-- **Table V (Conjecture 1):** `gaussianx` matches all 5 published Gaussian entries to `4.93e-9` (using the exact `XYoddcmRes` erratum state from `anc/GaussianOptimizationExamples.nb`). Exact Fock-space non-Gaussian EoP (`U(2)+U(2)` physical parity-preserving, full `U(4)` parity-pinched, and full `U(4)` qubit-trace) agrees with Gaussian EoP to `5.95e-15` on the Table V state and `7.60e-15` on the exact critical Ising even-parity ground state (`XYcmRes`).
-- **Table VI (Conjecture 2, 90 entries):**
-  - Klein–Gordon (45 entries): $\max|\Delta| = 4.76\times 10^{-8}$.
-  - Critical Ising (45 entries): $\max|\Delta| = 8.68\times 10^{-7}$, with `gaussianx` strictly equal to or lower than every published entry (`max(gx - pub) = -7.78e-12`).
-  - Extra-ancilla test at $d = 10$ (`1+1 -> 2+2` vs `1+1 -> 1+1`): `-4.20e-16` (KG), `+6.67e-15` (Ising).
-- **Ancillary notebook benchmarks:**
-  - Bosonic EoP (KG `1+3`, $d = 5$): `0.0777665653` vs `0.0777665768` (`-1.15e-8`).
-  - Bosonic CoP (KG `1+3`, $d = 5$): `0.9804720651` vs `0.9804720651` (`-6.11e-12`).
-  - Fermionic EoP (XY $J = 1.7, h = 1$, `1+3`, $d = 1$): `0.1002051559` vs `0.1002051743` (`-1.85e-8`).
-  - Fermionic CoP (XY $J = 2.5, h = 2$, `1+3`, $d = 5$): exact Eq. (180) is `1.4755822341`; dividing by $\sqrt{2}$ gives `1.0433942039` vs notebook `1.0433954041` (`-1.20e-6`), confirming the `I Log[#]^2` typo in `GaussianOptimization.m` (`GOCoPFerm`) and Table IV.
+The column `spread` of [`minima.csv`](data/minima.csv) is the difference between the highest and the lowest entropy that the eight starts reach. It is zero to twelve decimal places in all cases.
 
-## Generated files
+## Differences from the published values
 
-- `data/results_2009_11884.nc` — full cached arrays for `--plot-only`.
-- `data/table5_conjecture1.csv` — Table V comparison (both `XYoddcmRes` and exact `XYcmRes`).
-- `data/table6_conjecture2.csv` — all 90 Table VI entries with diffs and gradient residuals.
-- `data/notebook_cop_eop.csv` — all 4 ancillary notebook EoP/CoP benchmarks.
-- `data/timings.json` — measured wall times and hardware metadata.
-- `repro_2009_table5_conjecture1.pdf`, `repro_2009_table6_conjecture2.pdf`, `repro_2009_cop_and_convergence.pdf` — vector PDF figures (WebP copies under `docs/assets/benchmarks/windt_2021_gaussian_opt/`).
+| Values | Number | Published minus our entropy |
+|---|---:|---:|
+| Table V, Gaussian purifications | 5 | $-1 \cdot 10^{-9}$ to $5 \cdot 10^{-9}$ |
+| Table V, all purifications | 5 | $1.5 \cdot 10^{-7}$ to $2.8 \cdot 10^{-7}$ |
+| Table VI, Klein–Gordon field | 45 | $-1.2 \cdot 10^{-8}$ to $4.8 \cdot 10^{-8}$ |
+| Table VI, Ising chain | 45 | $0$ to $8.7 \cdot 10^{-7}$ |
+
+The tables of the paper have eight decimal places. All differences with a size above $1.2 \cdot 10^{-8}$ are positive, as for minimizations that stop a little above the minimum. The four examples of the notebook show this directly. They stop when two successive values differ by less than $10^{-8}$, but the values approach their limits like geometric series, so the remaining distance can be much larger than the last step:
+
+| Example | Parameters | Iterations | Ratio of successive steps | Last value minus our minimum | Limit minus our minimum |
+|---|---|---:|---:|---:|---:|
+| Klein–Gordon field, entanglement | $d = 5$ | 44 | 0.638 | $1.2 \cdot 10^{-8}$ | $6 \cdot 10^{-11}$ |
+| Klein–Gordon field, complexity | $d = 5$ | 6 | 0.014 | $6 \cdot 10^{-12}$ | $< 10^{-12}$ |
+| Ising chain, entanglement | $J = 1.7$, $h = 1$, $d = 1$ | 104 | 0.666 | $1.8 \cdot 10^{-8}$ | $9 \cdot 10^{-12}$ |
+| Ising chain, complexity | $J = 2.5$, $h = 2$, $d = 5$ | 863 | 0.992 | $1.2 \cdot 10^{-6}$ | $2 \cdot 10^{-9}$ |
+
+Here $J$ is the coupling of the Ising chain and $h$ the transverse field; the tables of the paper have $J = h$. The limit is the extrapolation of the last three values to infinitely many iterations.
+
+With one mode in $A'$ and one in $B'$, our minimum over all purifications equals the one over Gaussian purifications to twelve decimal places, for the state of Table V and for the critical chain. Two modes in each auxiliary system instead of one do not lower the entropy of two sites in either model. Both results support the conjectures of the paper.
+
+## Settings of the published values
+
+- **Table V does not belong to the ground state of the critical chain.** The notebook also defines the lowest state with an odd number of fermions. The phase factor in this definition belongs to an even number. It multiplies the correlations between sites at the distance $r$ by $\cos(\pi r / 100)$, and the state of the ring is no longer pure. With this state we obtain the Gaussian column of Table V, so we infer that the table was computed with it. The ground state gives the first column for the Ising chain in Table VI.
+- **The complexity of fermions in the notebook is smaller than Eq. (180) by the factor $1/\sqrt{2}$**, because the program takes the real part of $\sqrt{i \thinspace \mathrm{tr} \ln^2 \Delta / 8}$, the expression in Table IV, where $\Delta$ is the rotation between the covariance matrices of the purification and of the vacuum. The table above compares it with our minimum divided by $\sqrt{2}$.
+
+## Results that are not yet on the benchmark page
+
+The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/windt_2021_gaussian_opt/) lists the same differences without the explanation by the rule at which the program stops, and says that the notebook has no numbers of iterations.
+
+The page also compares the minima with an upper bound, the entropy of the purification in Eq. (191) of the paper with $T_{A'B'} = T_{AB}$. The matrix $T_{AB}$, which brings the state to its normal form, is not unique, and for the Ising chain this entropy depends on its choice. The entropy of the canonical purification, known as the reflected entropy, does not. For the Klein–Gordon field both are equal, and for the Ising chain the earlier calculation gave a bound of 2.1 to 2.3 times the reflected entropy. The reflected entropy lies 7 to 10% above the minimum for the field and 28 to 44% for the chain. [`minima.csv`](data/minima.csv) lists it together with a lower bound, half the mutual information of $A$ and $B$.
+
+The figures of the page ([Table V](repro_2009_table5_conjecture1.pdf), [Table VI](repro_2009_table6_conjecture2.pdf), [complexity and convergence](repro_2009_cop_and_convergence.pdf)) belong to an earlier calculation, which gave the same minima. The script above no longer draws them. It also leaves out the complexity at other distances and the comparison of two minimization methods.

@@ -165,13 +165,19 @@ def thermal_covariance(Omega_f: Array) -> Array:
     return (U * nn.sigmoid(E_f)[..., None, :]) @ U.conj().mT
 
 
-def bipartite_ground_state(M: Array) -> Array:
-    r"""Return $\Gamma_m$ for $H = i a_1^{\mathsf{T}} M a_2$ with real nonsingular square $M$.
+def bipartite_ground_state(M: Array, *, parity: int | None = None) -> Array:
+    r"""Return $\Gamma_m$ of the ground state of $H = i a_1^{\mathsf{T}} M a_2$ with real square $M$.
 
-    `M` has shape `(..., N, N)`. The polar factor fixes the off-diagonal block;
-    at an exact zero mode a ground-state sector must be specified separately.
+    `M` has shape `(..., N, N)`. The polar factor of $M$ fixes the off-diagonal block, and its determinant is
+    the fermion parity $(-1)^{\hat{N}}$ of the state. With `parity` equal to 1 or -1, return the lowest state
+    of this parity, which differs from the ground state of the other parity in the mode with the smallest
+    singular value. At an exact zero mode of $M$ the ground state is degenerate, and `parity` selects one of
+    the two states.
     """
     u, _, vh = jnp.linalg.svd(M, full_matrices=False)
+    if parity is not None:
+        other = jnp.linalg.det(u) * jnp.linalg.det(vh) * parity < 0
+        u = u.at[..., -1].multiply(jnp.where(other, -1, 1)[..., None].astype(u.dtype))
     cross = -(u @ vh)
     zero = jnp.zeros_like(cross)
     return jnp.block([[zero, cross], [-cross.mT, zero]])
