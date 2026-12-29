@@ -27,6 +27,7 @@ from .bloch import (
     virtual_links,
 )
 from .boundary import boundary_hamiltonian, cylinder_boundary_cm, symmetrized_boundary_cm
+from .mps import open_chain_blocks
 from .retraction import _ball_retract_mixed_cm, _polar_retract_pure_cm
 
 
@@ -325,6 +326,47 @@ class GaussianFPEPS(VariationalState):
             Gamma_in = Gamma_in + reduce(np.kron, [*steps, links[axis]])
         A, B, D = (jnp.kron(np.eye(math.prod(lengths)), block) for block in (self.A, self.B, self.D))
         return _regularized_schur(A, B, D - (Gamma_in - Gamma_in.T), self.reg)
+
+    def open_chain_covariances(self, length: int | None = None, *, ends: Array | None = None) -> tuple[Array, Array]:
+        r"""Local covariance blocks of a finite Gaussian fMPS with open boundaries.
+
+        A single 1D fiducial is repeated for `length` sites. Alternatively,
+        pass a site-stacked `M` of shape `(N, 2*f+2*chi, 2*f+2*chi)` and omit
+        length to allow an arbitrary inhomogeneous chain. The virtual leg R
+        at the first site and L at the last site are projected independently
+        onto terminal Gaussian covariances. For even chi the default is
+        the product vacuum; for odd chi supply explicit (possibly mixed)
+        terminal covariance blocks. No bond connects the two ends.
+
+        Returns the on-site and nearest-neighbor Majorana covariance blocks
+        in site-interleaved order, at linear cost in chain length, without
+        constructing the full covariance. This performs a regularized
+        contraction, not Gaussian MPS truncation or a general DMRG solver.
+        """
+        if self.dim != 1:
+            raise ValueError("open_chain_covariances requires dim=1.")
+        if self.reg <= 0:
+            raise ValueError("open-chain block elimination requires positive reg.")
+        if self.M.ndim == 2:
+            if length is None or length < 1:
+                raise ValueError("Specify a positive length for a single fiducial.")
+            A, B, D = (jnp.broadcast_to(x, (length,) + x.shape) for x in (self.A, self.B, self.D))
+        elif self.M.ndim == 3:
+            if self.M.shape[0] < 1 or (length is not None and length != self.M.shape[0]):
+                raise ValueError("Length must match the nonempty site stack.")
+            A, B, D = self.A, self.B, self.D
+        else:
+            raise ValueError("Expected one fiducial or a site-stacked M.")
+        if ends is None:
+            if self.chi % 2:
+                raise ValueError("Odd chi requires explicit terminal covariance blocks.")
+            omega = jnp.array([[0., 1.], [-1., 0.]], dtype=D.dtype)
+            end = jnp.kron(jnp.eye(self.chi // 2, dtype=D.dtype), omega)
+            ends = jnp.stack((end, end))
+        ends = jnp.asarray(ends, dtype=D.dtype)
+        if ends.shape != (2, self.chi, self.chi):
+            raise ValueError("ends must have shape (2, chi, chi).")
+        return open_chain_blocks(A, B, D, ends, reg=self.reg)
 
     def to_fermion_gaussian(self, *lengths: int, bc="PBC") -> FermionGaussian:
         r"""Convert the state on a ring or torus to a canonical `gaussianx.vqs.FermionGaussian`.
