@@ -1,6 +1,7 @@
 """Checkerboard thermodynamics and stationarity against unprojected real space."""
 
 from copy import replace
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -8,19 +9,22 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from gaussianx import cdw, holstein, operator, sublattice, transformations, vqs
+from gaussianx import driver, fermions, holstein, operator, sublattice, transformations, vqs
 from gaussianx import two_sublattice as two
+from gaussianx.gaussian import bosons
 from gaussianx.lattice import Lattice, circulant_matrix
+from gaussianx.models.holstein import branch, flow
 
 
-def _dense(state, shape):
+def _real_space(blocks, shape):
     coords = np.indices(shape).reshape(len(shape), -1)
     parity = coords.sum(axis=0) % 2
     r = tuple(coords[:, :, None] - coords[:, None, :])
-    indices = (*r, parity[:, None], parity[None, :])
-    return sublattice.State(
-        **{name: two._ifft(x)[indices] for name, x in state.parameters.items()}
-    )
+    return two._ifft(blocks)[(*r, parity[:, None], parity[None, :])]
+
+
+def _dense(state, shape):
+    return sublattice.State(**{name: _real_space(x, shape) for name, x in state.parameters.items()})
 
 
 def _compare(state, dense, model, T, mu):
@@ -83,22 +87,88 @@ def test_energy_of_a_nonuniform_state():
     assert_allclose(general.entropy(), 4 * data["entropy"], rtol=0, atol=1e-12)
 
 
-@pytest.mark.parametrize("T", [0.0, 0.2])
-def test_half_filling(T):
-    """The solvers for one phase at half filling give the states of the general checkerboard."""
+def test_velocity_of_the_flow():
+    """The flow is the one of the general non-Gaussian state, with the chemical potential that keeps the filling."""
+    shape, T = (4,), 0.4
+    model = holstein.nearest_neighbor(shape, omega_b=2.0, g=1.5)
+    rng = np.random.default_rng(1)
+    start = flow.initial_state(model, T, 0.6, pairing=0.3, staggered=0.15)
+    x, h, Delta, K_x, K_p, lam = (jnp.asarray(rng.normal(size=a.shape)) for a in jax.tree.leaves(start))
+    noise = flow.State(0.3 * x, *(0.1 * (a + a.mT) for a in (h, Delta, K_x, K_p)), 0.05 * lam)
+    x, *blocks = jax.tree.leaves(jax.tree.map(jnp.add, start, noise))
+    # Only matrices that are even under inversion have real Bloch blocks.
+    state = flow.State(x, *(two._fft(two._ifft(a)) for a in blocks))
+
+    def general(state):
+        x, *blocks = jax.tree.leaves(state)
+        h, Delta, K_x, K_p, lam = (_real_space(a, shape) for a in blocks)
+        zero = jnp.zeros((4, 4))
+        normal, pair = jnp.kron(jnp.eye(2), h), jnp.block([[zero, -Delta], [Delta, zero]])
+        electrons = vqs.FermionGaussian(
+            fermions.thermal_covariance(jnp.block([[normal, pair], [pair.T, -normal]]))
+        )
+        phonons = vqs.BosonGaussian(
+            jnp.concatenate((jnp.tile(x, 2), jnp.zeros(4))),
+            bosons.thermal_covariance(jnp.block([[K_x, zero], [zero, K_p]])),
+        )
+        return vqs.NonGaussian(
+            vqs.ProductGaussian(phonons, electrons), transformations.LangFirsov(jnp.tile(lam, 2))
+        )
+
+    data = flow.observables(state, model, T)
+    H = operator.DensityPhonon.from_lattice(
+        Lattice.rectangular(shape), omega_b=2.0, g=1.5, spinful=True, mu=data["mu"]
+    )
+    y, velocity = jax.jvp(general, (state,), (state.imaginary_time_rhs(model, T),))
+    expected = y.imaginary_time_rhs(H, T)
+    for a, b in zip(jax.tree.leaves(velocity), jax.tree.leaves(expected), strict=True):
+        assert_allclose(a, b, rtol=0, atol=1e-11)
+    zero_point = 4 * model.omega_b / 2
+    assert_allclose(H.energy(y) - zero_point, 4 * data["grand_potential"] + T * y.entropy(), rtol=0, atol=1e-11)
+    assert_allclose(y.entropy(), state.entropy(), rtol=0, atol=1e-12)
+
+
+def test_end_of_the_flow():
+    """The free energy falls at a constant filling until the state is a stationary point."""
+    model, T, filling = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0), 0.5, 0.56
+    start = flow.initial_state(model, T, filling, pairing=0.2, staggered=0.1)
+    end, path = driver.FreeEnergy(model, start, 0.05, T=T).trajectory(
+        800, lambda state, H, _: flow.observables(state, H, T), stride=50
+    )
+    assert jnp.all(jnp.diff(path["free_energy"]) < 1e-12)
+    assert_allclose(path["filling"], filling, rtol=0, atol=1e-7)
+    assert_allclose(end.expect(model) - T * end.entropy(), 16 * path["free_energy"][-1], rtol=0, atol=1e-12)
+    _, row = branch.root(flow.mean_fields(end, model, T), model, T, filling)
+    assert abs(row["rho_s"]) > 0.3 and abs(row["Delta_0"]) > 0.5
+    for name in ("free_energy", "rho_s", "Delta_0", "Delta_pi", "mu"):
+        assert_allclose(path[name][-1], row[name], rtol=0, atol=1e-4, err_msg=name)
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_flow_of_an_insulator(dtype):
+    """Thermal carriers of vanishing density fix the chemical potential, and rounding errors do not replace them."""
+    T, exact = 0.05, holstein.nearest_neighbor((4,), omega_b=10.0, g=5.0)
+    model = jax.tree.map(partial(jnp.asarray, dtype=dtype), exact)
+    start = flow.initial_state(model, T, 0.5, pairing=0.0, staggered=100.0)
+    end = driver.FreeEnergy(model, start, 0.05, T=T).run(300)
+    assert {x.dtype for x in jax.tree.leaves(end)} == {jnp.dtype(dtype)}
+    data = flow.observables(end, model, T)
+    stationary = two.solve(exact, T, -5.0, pairing=0.0, staggered=1.0).checked().value
+    expected = two.observables(stationary, exact, T, -5.0)
+    for name in ("filling", "free_energy", "rho_s"):
+        assert_allclose(data[name], expected[name], rtol=1e-6, err_msg=name)
+
+
+@pytest.mark.parametrize("pairing,staggered", [(0.5, 0.0), (0.0, 0.3)])
+def test_imaginary_time_of_a_mixed_state(pairing, staggered):
+    """Without the entropy the flow cools a mixed state to the ground state."""
     model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
-    paired = two.solve(model, T, -5.0, pairing=1.0).checked().value
-    charge = two.solve(model, T, -5.0, pairing=0.0, staggered=1.0).checked().value
-    for state, module, found, order in [
-        (paired, holstein, holstein.relax(model, T), "pair"),
-        (charge, cdw, cdw.solve(model, T), "rho_s"),
-    ]:
-        data = two.observables(state, model, T, -5.0)
-        special = module.observables(found.checked().value, model, T)
-        assert abs(data[order]).max() > 0.1
-        for name in ("energy", "entropy", "doublon", order):
-            assert_allclose(data[name], special[name], rtol=0, atol=2e-9, err_msg=name)
-        assert_allclose(two.zone(state.lam)[0], found.value.lam, rtol=0, atol=2e-9)
+    start = flow.initial_state(model, 1.0, 0.5, pairing=pairing, staggered=staggered)
+    end = driver.ImaginaryTime(model, start, 0.05).run(200)
+    ground = two.solve(model, 0.0, -5.0, pairing=pairing, staggered=staggered).checked().value
+    data, expected = flow.observables(end, model, 0.0), two.observables(ground, model, 0.0, -5.0)
+    for name in ("energy", "entropy", "Delta_0", "rho_s", "doublon"):
+        assert_allclose(data[name], expected[name], rtol=0, atol=1e-8, err_msg=name)
 
 
 @pytest.mark.parametrize("pairing,staggered", [(1.0, 0.0), (0.0, 1.0)])
@@ -155,44 +225,6 @@ def test_local_sources_and_grand_potential():
         assert_allclose(a, c, rtol=0, atol=2e-12)
 
 
-def test_density_stiffness():
-    from gaussianx import solvers
-
-    model = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=4.3)
-    T = 0.5
-    u = jnp.full(2, -3.51)
-    x = two.initial_state(model, u, pairing=1.0), u
-
-    def solve(x, nu, r):
-        density = jnp.array([nu + r, nu - r])
-        y, _ = solvers.root(
-            two.at_density, x, model, T, density, atol=1e-12, max_steps=35
-        )
-        state, u = y
-        assert two.correction(state, model, T, u)[1] < 1e-10
-        return y, density
-
-    nu, r = 0.60, 0.015
-    center, density = solve(x, nu, r)
-    y, u = center
-    K, err, ok = jax.jit(two.density_stiffness)(y, model, T, u, density)
-    assert ok.all() and err.max() <= 1.0e-10
-    assert_allclose(K, K.T, rtol=0, atol=1.0e-9)
-    h = 2.0e-5
-    for col in range(2):
-
-        def measure(d, col=col):
-            (s, u), _ = solve(center, nu + (1 - col) * d, r + col * d)
-            obs = two.observables(s, model, T, u)
-            return np.array([u.mean(), (u[0] - u[1]) / 2, obs["free_energy"] / 2])
-
-        derivative = (measure(h) - measure(-h)) / (2 * h)
-        assert_allclose(derivative[:2], K[:, col], atol=1.0e-7, rtol=0)
-        assert_allclose(
-            derivative[2], (u[0] + (-1) ** col * u[1]) / 2, atol=1e-8, rtol=0
-        )
-
-
 def test_source_shape_is_not_an_extra_broadcast_axis():
     model = holstein.nearest_neighbor((4,), omega_b=2.0, g=0.5)
     for module, n in [(two, 2), (sublattice, 4)]:
@@ -202,9 +234,6 @@ def test_source_shape_is_not_an_extra_broadcast_axis():
             module.observables(state, model, 0.5, column)
         with pytest.raises(ValueError, match="flat vector"):
             module.correction(state, model, 0.5, column)
-    state = two.initial_state(model, -0.2)
-    with pytest.raises(ValueError, match="two targets"):
-        two.at_density((state, jnp.zeros(2)), model, 0.5, 0.6)
 
 
 @pytest.mark.parametrize(
@@ -235,6 +264,9 @@ def test_real_space_fixed_filling_limits(filling, seeds):
             model, T, filling, start=(start, guess), max_steps=3
         )
         assert not short.converged and short.steps == 3
+        for wrong in ({"filling": 1.0}, {"gain": 0.0}, {"tol": jnp.inf}, {"max_steps": -1}):
+            with pytest.raises(ValueError, match="Require"):
+                sublattice.solve_at_filling(model, T, **{"filling": filling, "start": (start, guess)} | wrong)
 
 
 @pytest.mark.parametrize(

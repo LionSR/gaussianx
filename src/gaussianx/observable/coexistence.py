@@ -13,7 +13,6 @@ be wrapped with `solvers.host` using `like=PAIR`.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from math import fma, isfinite
 
 import jax
@@ -73,51 +72,17 @@ type _Point = tuple[float, float]
 PAIR: tuple[_Point, _Point] = (0.0, 0.0), (0.0, 0.0)
 
 
-def _gap(a, b, mu):
-    r"""Grand-potential difference $\Omega_B - \Omega_A$ of two $(\nu, f)$ points at $\mu$, subtracting like terms first."""
-    return (b[1] - a[1]) - 2 * mu * (b[0] - a[0])
-
-
-# Mismatches compare equal for the same branches, so searches share a compilation.
+# Mismatches of the same branches compare equal, so that searches share a compilation.
 @dataclass(frozen=True, slots=True)
 class _Crossing:
     branches: Callable
 
     def __call__(self, mu, lo, hi, *args):
-        a, b = self.branches(mu, *args)
-        gap = _gap(a, b, mu)
+        (nu_a, f_a), (nu_b, f_b) = points = self.branches(mu, *args)
+        gap = (f_b - f_a) - 2 * mu * (nu_b - nu_a)  # Ω_B − Ω_A
         # dΩ/dμ = −2ν: the denser phase loses at the lower end and wins above.
         end = jnp.where(mu == hi, 1, 0) - jnp.where(mu == lo, 1, 0)
-        return jnp.where(end * gap * (b[0] - a[0]) > 0, jnp.nan, gap), (mu, a, b)
-
-
-@dataclass(frozen=True, slots=True)
-class _Endpoint:
-    phases: Callable
-
-    def __call__(self, x, *args):
-        mu, a, b = self.phases(x, *args)
-        return _gap(a, b, mu), (mu, a, b)
-
-
-@partial(jax.jit, static_argnums=0)
-def _neighbors(branches, mus, *args):
-    return jax.vmap(lambda mu: branches(mu, *args))(mus)
-
-
-def _tangent(mismatch, bracket, args, xtol, atol):
-    lo, hi = bracket
-    if not (isfinite(lo) and isfinite(hi) and lo < hi):
-        raise ValueError("Require a finite, increasing bracket.")
-    if not (isfinite(atol) and atol >= 0):
-        raise ValueError("Require a finite, nonnegative Ω tolerance.")
-    x, _, gap, (mu, a, b) = solvers.zero(
-        mismatch, lo, hi, *args, xtol=xtol, has_aux=True
-    )
-    if abs(gap) > atol:
-        raise RuntimeError(f"Unresolved equal-Ω point at {x}: ΔΩ={gap}.")
-    mu, (nu_a, f_a), (nu_b, _) = jax.tree.map(float, (mu, a, b))
-    return x, Tangent(mu, grand_potential(mu, nu_a, f_a), nu_a, nu_b)
+        return jnp.where(end * gap * (nu_b - nu_a) > 0, jnp.nan, gap), points
 
 
 def crossing(
@@ -144,65 +109,13 @@ def crossing(
     $\Omega$ raise `RuntimeError`. Pass a stable `branches` so calls share a
     compilation.
     """
-    return _tangent(_Crossing(branches), bracket, (*bracket, *args), xtol, atol)[1]
-
-
-def endpoint(
-    phases: Callable[..., tuple[float, _Point, _Point]],
-    bracket: tuple[float, float],
-    *args,
-    xtol: float,
-    atol: float = 1e-10,
-) -> tuple[float, Tangent]:
-    r"""Find the control $x$ at which a common tangent ends at a prescribed point.
-
-    For each scalar $x$ (a coupling or temperature), `phases(x, *args)` holds
-    one phase at the prescribed mean filling, reoptimizes the other at the
-    chemical potential $\mu$ of the first, and returns
-    $\bigl(\mu, (\nu_A, f_A), (\nu_B, f_B)\bigr)$ in consistent order, with NaN
-    on loss of either branch. Inside the two-phase region the prescribed phase
-    has the higher $\Omega$ at its own $\mu$, so $\Omega_B - \Omega_A$ changes
-    sign where the coexistence interval reaches that filling. Requires opposite
-    signs at the ends of the finite bracket.
-
-    `xtol`, `atol`, and failure modes are as in `crossing`. Returns $x$ and the
-    tangent there. This locates an equal-$\Omega$ point of the two supplied
-    branches only.
-    """
-    return _tangent(_Endpoint(phases), bracket, args, xtol, atol)
-
-
-def responses(
-    branches: Callable[..., tuple[_Point, _Point]],
-    line: Tangent,
-    h: float,
-    *args,
-    atol: float = 1e-6,
-) -> tuple[float, float]:
-    r"""Check a tangent against reoptimized neighbors and return both $\partial\nu/\partial\mu$.
-
-    `branches` is as in `crossing` and is evaluated at $\mu \pm h$ in one batch.
-    Requires that the denser phase has the lower $\Omega$ above the crossing and
-    the higher $\Omega$ below, that the centered $\partial\Omega/\partial\mu$
-    equals $-2\nu$ within `atol` on each branch, and that neither density
-    response is negative. The responses are centered differences in the order
-    $(A, B)$. These checks verify local thermodynamic consistency of the two
-    supplied branches; stability against other candidate phases must be assessed
-    separately.
-    """
-    if not (isfinite(h) and h > 0):
-        raise ValueError("Require a positive finite μ step.")
-    mus = line.mu + h * jnp.array([-1.0, 1.0])
-    sides = _neighbors(branches, mus, *args)
-    below, above = _gap(*sides, mus) * (line.filling_b - line.filling_a)
-    if not below > 0 > above:
-        raise RuntimeError("Grand potentials do not exchange order.")
-    chi = []
-    for (nu, f), n in zip(sides, (line.filling_a, line.filling_b), strict=True):
-        slope = float(jnp.diff(f - 2 * mus * nu)[0]) / (2 * h)
-        if not abs(slope + 2 * n) <= atol:
-            raise RuntimeError(f"∂Ω/∂μ = {slope} differs from −2ν = {-2 * n}.")
-        chi.append(float(jnp.diff(nu)[0]) / (2 * h))
-    if not min(chi) >= 0:
-        raise RuntimeError(f"Negative density response: {chi}.")
-    return chi[0], chi[1]
+    lo, hi = bracket
+    if not (isfinite(lo) and isfinite(hi) and lo < hi):
+        raise ValueError("Require a finite, increasing bracket.")
+    if not (isfinite(atol) and atol >= 0):
+        raise ValueError("Require a finite, nonnegative Ω tolerance.")
+    mu, _, gap, points = solvers.zero(_Crossing(branches), lo, hi, lo, hi, *args, xtol=xtol, has_aux=True)
+    if abs(gap) > atol:
+        raise RuntimeError(f"Unresolved equal-Ω point at {mu}: ΔΩ={gap}.")
+    (nu_a, f_a), (nu_b, _) = jax.tree.map(float, points)
+    return Tangent(mu, grand_potential(mu, nu_a, f_a), nu_a, nu_b)

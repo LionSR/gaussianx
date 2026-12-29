@@ -1,32 +1,19 @@
-# Local slope of a stationary branch
+# Response of stationary Holstein states: stored tables
 
-[Checkerboard response and six common tangents](CHARGE.md) · [Comparison figure](charge.pdf)
+The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2020_thermal/) of Shi, Demler and Cirac, [arXiv:1912.11907](https://arxiv.org/abs/1912.11907), quotes these values. The scripts that computed them are in the [folder at commit `3ce1acac`](https://github.com/LionSR/gaussianx/tree/3ce1acaca58dab0f37104714d06ce79cd9763764/benchmarks/response). [`benchmarks/holstein`](../holstein/README.md) computes the figures of the paper.
 
-[Replay](matched.py) · [Implicit JVP](../../src/gaussianx/observable/response.py) · [Bloch equations](../../src/gaussianx/models/holstein/two_sublattice.py)
+The values are for $50 \times 50$ sites, phonons of the frequency $\omega_b = 10$ and the electron–phonon coupling $g$, in units of the hopping. $\nu \pm r$ are the fillings per spin on the two sublattices, and $\mu \pm b$ their chemical potentials.
 
-- **Target:** Implicit differentiation of the local chemical-potential slope $d\mu/d\nu$ along stationary two-sublattice Holstein branches at the first [temperature anchor](../temperature/cuts.py) ($50\times 50$ periodic lattice, $t = 1$, $g = 5$, $\omega_b = 10$, $T = 0.2$, filling $\nu = 0.60$ per spin).
-- **Main result:** Matrix-free GMRES implicit differentiation yields $d\mu/d\nu = -6.93222601695$ (mixed branch) and $1.59305492879$ (uniform SC branch) with relative linear residuals below $10^{-11}$, matching Richardson-extrapolated finite differences to $10^{-9}$ while running $7.8\times$ to $11.2\times$ faster than a single finite-difference pair.
-- **Run** from the `gaussianx` root:
+| Table | Content |
+|---|---|
+| [`charge.csv`](charge.csv) | States at and next to $g = 4.3$, $T = 0.5$ and $\nu = 0.60$ for several $r$, and the derivatives of $\mu$ and $b$ with respect to $\nu$ and $r$ |
+| [`softening.csv`](softening.csv) | The same derivatives for the uniform superconductor at $g = 4.3$ and $\nu = 0.60$ against $T$ |
 
-~~~sh
-PYTHONPATH=src JAX_PLATFORMS=cpu VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B -m benchmarks.response.matched
-~~~
+The uniform superconductor is stable to charge order as long as $\partial b / \partial r > 0$. In the second table this derivative has its minimum 0.000859 at $T = 0.538$.
 
-## Comparison at the $g = 5$, $T = 0.2$, $\nu = 0.60$ anchor
+`implicit_jvp` in [`observable/response.py`](../../src/gaussianx/observable/response.py) computes such derivatives from one linear system. For $\partial \mu / \partial \nu$ at $g = 5$, $T = 0.2$ and $\nu = 0.60$, it agrees with finite differences of new solutions (steps $2 \times 10^{-5}$ and $10^{-5}$, extrapolated) and takes less time than two such solutions. The times are for a laptop, after compilation:
 
-| Branch | $\mu$ | Implicit | True relative residual | FD, $h=2\times10^{-5}$ | Extrapolated FD | Implicit / FD (ms) |
-|:--|--:|--:|--:|--:|--:|--:|
-| Mixed | −4.7925520262 | −6.93222601695 | 5.33e−12 | −6.93223887767 | −6.93222602090 | 85.4 / 958.8 |
-| Uniform SC | −4.8450252879 | 1.59305492879 | 9.87e−12 | 1.59305492973 | 1.59305492881 | 66.1 / 512.4 |
-
-## Method and validity conditions
-
-- **Linearization:** For $x = (\mathrm{State}, \mu)$, `constrained_residual` is linearized once around the converged root. The field equations evaluate the physical negative $\lambda$ gradient in units of $\omega_b$ directly (excluding the iteration preconditioner), and thermal matrix JVPs use divided differences with the scalar derivative at degenerate eigenvalues.
-- **Symmetry and full tangent:** On the uniform SC branch, $A/B$ exchange symmetry is restored on the stationary root and stationarity is rechecked. The linear solver operates on the full $20{,}001$-component tangent vector without subspace projection.
-- **Linear solve and regularity:** GMRES solves $Jv = b$ with $J = F_x$ and $b = -F_\nu$ (restart $24$, up to $4$ cycles), requiring a finite output and an independently recomputed residual $\lVert Jv - b\rVert_2 / \lVert b\rVert_2 < 10^{-10}$. First derivatives require $T > 0$, positive definite $K_p$, full support of $\omega_b D + L$, and a regular constrained root; minimum eigenvalues are $10$ for $K_p$ and $4.28931$ (mixed) or $6.79381$ (SC) for $\omega_b D + L$. The residual verifies linear-system accuracy; conditioning and thermodynamic stability are assessed separately in [CHARGE.md](CHARGE.md).
-
-## Finite-difference cross-check and timing
-
-Both sides of the finite-difference benchmark are re-solved using the original preconditioned equations at $h = 2\times 10^{-5}$ and $h/2$, checking filling, signed order parameters, and raw stationarity (maximum residual $3.62\times 10^{-13}$, including the central anchors). Relative full-tangent differences against Richardson extrapolation $(4v_{h/2} - v_h)/3$ are $1.62\times 10^{-10}$ (mixed) and $8.60\times 10^{-9}$ (uniform SC).
-
-Reported timings are synchronized warm medians of seven implicit calls (including linearization and checks) versus three single-spacing finite-difference pairs, excluding anchor construction and JIT compilation. All timings were recorded on an Apple M5 CPU with JAX 0.12.1 in float64 and vary with system load.
+| State | Implicit | Finite differences | Time (ms) | Time of two solutions (ms) |
+|---|---:|---:|---:|---:|
+| Both orders | −6.93222601695 | −6.93222602090 | 85.4 | 958.8 |
+| Uniform superconductor | 1.59305492879 | 1.59305492881 | 66.1 | 512.4 |

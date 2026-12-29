@@ -17,7 +17,7 @@ from jax.scipy.special import xlogy
 
 from .. import dynamics
 from ..geometry.manifolds import cayley_unitary
-from ..geometry.tangent import eigh
+from ..geometry.tangent import symmetric_function
 
 
 def slater_norm_step(energy_and_field, state, dt):
@@ -161,8 +161,7 @@ def majorana_interleaved_to_blocked(G: Array) -> Array:
 
 def thermal_covariance(Omega_f: Array) -> Array:
     r"""Return $\Gamma_f = (I + e^{-\Omega_f})^{-1}$ for a dimensionless Nambu generator (SM9)."""
-    E_f, U = eigh(Omega_f)
-    return (U * nn.sigmoid(E_f)[..., None, :]) @ U.conj().mT
+    return symmetric_function(nn.sigmoid, Omega_f)[1]
 
 
 def bipartite_ground_state(M: Array, *, parity: int | None = None) -> Array:
@@ -395,6 +394,17 @@ def imaginary_time_rhs(Gamma_f: Array, F_f: Array) -> Array:
     return tangent + tangent.conj().mT
 
 
+def generator_rhs(E_f: Array, U: Array, F_f: Array) -> Array:
+    r"""Return $\partial_\tau \Omega_f$ of the flow `imaginary_time_rhs` for $\Omega_f = U E_f U^\dagger$.
+
+    Between the levels $i$ and $j$ of the generator the field $\mathcal{F}_f$ is multiplied by
+    $x \coth(x / 2)$ with $x = E_i - E_j$. This form needs no logarithm of the covariance, whose
+    eigenvalues round to 0 and 1 at low temperature.
+    """
+    rate = dynamics.relaxation_rate(E_f[..., :, None] - E_f[..., None, :])
+    return U @ (rate * (U.conj().mT @ F_f @ U)) @ U.conj().mT
+
+
 def real_time_rhs(Gamma_f: Array, h_f: Array) -> Array:
     r"""Fixed-frame $\partial_t \Gamma_f = -i [h_f, \Gamma_f]$ (`1707.05902`, E31)."""
     product = h_f @ Gamma_f
@@ -561,6 +571,7 @@ __all__ = [
     "spin_moments",
     "entropy",
     "entropy_unit_scale",
+    "generator_rhs",
     "imaginary_time_rhs",
     "log_purity",
     "majorana_blocked_to_interleaved",

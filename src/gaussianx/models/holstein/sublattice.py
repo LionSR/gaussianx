@@ -15,16 +15,14 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-from ... import dynamics
+from ... import dynamics, solvers
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...geometry.tangent import symmetric_function
 from ...lattice import circulant_matrix
 from ...results import SolveResult
 from ...transformations import lang_firsov
-from . import _iteration
-from ._blocks import _modes, _occupation, _symmetric, _variances
-from ._displacement import _displacement_step
+from ._common import _beta, _check, _displacement_step, _iterate, _modes, _occupation, _symmetric, _variances
 from .model import Model, _check_mu
 
 
@@ -82,7 +80,7 @@ def initial_state(
 def reference(state: State, model: Model, T: float) -> Reference:
     """Gibbs covariance, or positive-energy projector at $T = 0$ (requires a gap)."""
     h, Delta, K_p = state.h, state.Delta, state.K_p
-    beta = 1 / jnp.where(T == 0, 1.0, T)
+    beta = _beta(T)
     bdg = jnp.block([[h, Delta], [Delta, -h.T]])
     e, occupation = symmetric_function(_occupation, bdg, beta, T)
     k, (X, P) = symmetric_function(_variances, K_p, beta, model.omega_b, T)
@@ -235,16 +233,24 @@ def solve(
     """
     if start is None:
         start = initial_state(model, mu, pairing=pairing, staggered=staggered)
-    return _iteration.solve(
+    return _iterate(
         correction, start, model, T, mu, mixing=mixing, tol=tol, max_steps=max_steps
     )
 
 
-def _correction_at_filling(x, model, T, filling, gain, mixing):
-    state, mu = x
-    step, raw, _, achieved = _update(state, model, T, mu)
-    # Undo the mixing: μ moves by gain times the filling error.
-    return (step, gain / mixing * (filling - achieved)), raw, (mu, achieved)
+@jax.jit
+def _solve_at_filling(start, model, T, filling, gain, mixing, tol, filling_atol, max_steps):
+    def correction(x):
+        state, mu = x
+        step, raw, _, achieved = _update(state, model, T, mu)
+        error = filling - achieved
+        worst = jnp.maximum(raw / tol, jnp.abs(error) / filling_atol)
+        # Undo the mixing: μ moves by gain times the filling error.
+        return (step, gain / mixing * error), worst, {"residual": raw, "mu": mu, "filling": achieved}
+
+    found = solvers.damped_iteration(correction, start, mixing=mixing, tol=1.0, max_steps=max_steps)
+    residual = found.aux.pop("residual")
+    return replace(found, residual=residual)
 
 
 def solve_at_filling(
@@ -274,17 +280,10 @@ def solve_at_filling(
     """
     if not gain > 0:
         raise ValueError("Require gain > 0.")
+    if not (isinstance(filling, jax.core.Tracer) or 0 < filling < 1):
+        raise ValueError("Require 0 < filling < 1.")
+    _check(T, mixing, max_steps, tol, filling_atol)
     state, mu = start
-    return _iteration.solve_at_filling(
-        _correction_at_filling,
-        (state, jnp.asarray(mu, state.h.dtype)),
-        model,
-        T,
-        filling,
-        gain,
-        mixing,
-        mixing=mixing,
-        tol=tol,
-        filling_atol=filling_atol,
-        max_steps=max_steps,
+    return _solve_at_filling(
+        (state, jnp.asarray(mu, state.h.dtype)), model, T, filling, gain, mixing, tol, filling_atol, max_steps
     )

@@ -21,29 +21,18 @@ from .geometry.phase import needs_retraction
 from .results import SolveResult
 
 
-def singlet_covariance(q: Array) -> tuple[Array, Array]:
-    r"""Return $|q|$ and $r$ in $\Omega_f = 2 q \cdot \sigma$, $\Gamma_f = \frac{1}{2}(I + r \cdot \sigma)$ with a leading $(x, z)$ axis."""
-    s2 = jnp.sum(q * q, axis=0)
-    small = s2 < 1e-6
-    # Mask before sqrt: the singular derivative would leak into the pullback.
-    safe_s2 = jnp.where(small, 1.0, s2)
-    safe = jnp.sqrt(safe_s2)
-    taylor = 1.0 - s2 / 3.0 + (2.0 / 15.0) * s2 * s2
-    scale = jnp.where(small, taylor, jnp.tanh(safe) / safe)
-    return jnp.where(s2 == 0, 0.0, jnp.sqrt(jnp.where(s2 == 0, 1.0, s2))), scale * q
+def relaxation_rate(x: Array) -> Array:
+    r"""Return $x \coth(x / 2)$, with the value 2 at zero.
 
-
-def singlet_rhs(q: Array, s: Array, Delta: Array, xi: Array, T: Array) -> Array:
-    r"""SM45 free-energy flow in real logit coordinates with $s = |q|$ and $\mathcal{H}_f = \Delta \sigma_x + \xi \sigma_z$."""
-    # Extra transverse mobility (2s coth(2s) - 1) / s², times q_perp q_perp^T.
-    # Maclaurin: 4/3 - 16/45 s² + 128/945 s⁴ - 256/4725 s⁶ + O(s⁸).
-    small = jnp.abs(s) < 1e-3
-    a = jnp.where(small, 1.0, s)
-    s2 = s * s
-    taylor = (4.0 / 3.0) - (16.0 / 45.0) * s2 + (128.0 / 945.0) * s2 * s2
-    transverse = jnp.where(small, taylor, (2 * a / jnp.tanh(2 * a) - 1) / a**2)
-    cross = transverse * (Delta * q[1] - xi * q[0])
-    return jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
+    A free-energy flow changes the matrix element of a dimensionless generator between two of its levels, $x$ apart,
+    at this rate; see `gaussian.fermions.generator_rhs` and `gaussian.bosons.generator_rhs`.
+    """
+    # Automatic derivatives of the quotient lose all digits where the levels are close.
+    close = jnp.abs(x) < 0.1
+    square = jnp.where(close, x, 0.0) ** 2
+    series = 2 + square * (1 / 6 - square * (1 / 360 - square * (1 / 15120 - square / 604800)))
+    distant = jnp.where(close, 1.0, x)
+    return jnp.where(close, series, distant / jnp.tanh(distant / 2))
 
 
 def _advance_from(state, k, h):
@@ -618,10 +607,9 @@ __all__ = [
     "pade_poles",
     "record_path",
     "record_steps",
+    "relaxation_rate",
     "rk4_step",
     "rk4_step_t",
-    "singlet_covariance",
-    "singlet_rhs",
     "step",
     "stepper",
     "strided",

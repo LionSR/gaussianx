@@ -24,6 +24,7 @@ import pandas as pd
 
 from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
 from gaussianx.models import holstein, ngsed
+from gaussianx.models.holstein import two_sublattice as two
 from gaussianx.plotting import BLUE, GRAY, INK
 
 from hubbard_holstein import HERE, RUNS, Point, cluster, save_figures, table
@@ -60,10 +61,17 @@ def convergence_table():
 
 
 def gaussian_state(omega: float, lam: float, T: float = 0.0) -> dict[str, float]:
-    r"""Energy and charge order of the Gaussian state on the $4 \times 4$ lattice at $U = 0$ and temperature $T$."""
+    r"""Energy and charge order of the Gaussian state on the $4 \times 4$ lattice at $U = 0$ and temperature $T$.
+
+    The iteration starts without the Lang–Firsov displacement. From the full one it ends for slow phonons
+    ($\omega = 0.2$) in localized electrons of higher free energy.
+    """
     model = holstein.nearest_neighbor((4, 4), omega_b=omega, g=sqrt(lam * omega), t=1.0)
-    state = holstein.cdw.solve(model, T=T, staggered=0.05, tol=1e-5, max_steps=12000, mixing=0.5).checked().value
-    observables = holstein.cdw.observables(state, model, T=T)
+    half_filling = -2.0 * lam
+    start = two.initial_state(model, half_filling, pairing=0.0, staggered=0.05)
+    start = replace(start, lam=0 * start.lam)
+    found = two.solve(model, T, half_filling, start=start, mixing=0.2, tol=1e-5, max_steps=12000).checked()
+    observables = two.observables(found.value, model, T, half_filling)
     return {"E_per_site": float(observables["energy"]), "N_pi": float(observables["N_pi"])}
 
 

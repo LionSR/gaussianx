@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 import gaussianx as ng
-from gaussianx import dynamics
 from gaussianx.gaussian import overlap
 from gaussianx.operator import InFrame
 from gaussianx.transformations import Filter, LangFirsov
@@ -18,30 +17,6 @@ from gaussianx.vqs import (
     SpinSlater,
     TransformedState,
 )
-
-
-def test_singlet_flow_is_smooth_at_zero_pairing():
-    """The covariance and flow of a singlet pair have regular values and gradients as |q| vanishes."""
-    Delta, xi, T = 0.7, -0.4, 0.3
-
-    @jax.jit
-    def evaluate(q):
-        s, r = dynamics.singlet_covariance(q)
-        gradient = jax.grad(lambda x: jnp.sum(dynamics.singlet_covariance(x)[1] ** 2))(q)
-        in_s = jax.grad(lambda x: jnp.sum(dynamics.singlet_rhs(q, x, Delta, xi, T)))(s)
-        return s, r, dynamics.singlet_rhs(q, s, Delta, xi, T), gradient, in_s
-
-    for s_val in (0.0, 1e-8, 1e-4, 0.5):
-        q = jnp.array([s_val * 0.6, s_val * 0.8])
-        s, r, rhs, gradient, in_s = evaluate(q)
-        np.testing.assert_allclose(s, s_val, rtol=1e-13, atol=1e-15)
-        assert jnp.all(jnp.isfinite(gradient)) and jnp.isfinite(in_s)
-        if s_val <= 1e-4:
-            # Leading orders: r = q (1 - s^2 / 3) and a transverse factor 4/3.
-            np.testing.assert_allclose(r, q * (1.0 - s_val**2 / 3.0), rtol=1e-12, atol=1e-15)
-            cross = 4.0 / 3.0 * (Delta * q[1] - xi * q[0])
-            expected = jnp.stack([Delta + cross * q[1], xi - cross * q[0]]) - 2 * T * q
-            np.testing.assert_allclose(rhs, expected, rtol=1e-12)
 
 
 def test_complex_frames_promote_imaginary_time_states():

@@ -14,6 +14,7 @@ from jax import Array
 from jax.scipy.linalg import solve_triangular
 from jax.typing import ArrayLike
 
+from .. import dynamics
 from ..geometry.tangent import expm, symmetric_function
 
 
@@ -90,6 +91,11 @@ def harmonic_modes(
 def thermal_variance(D_b: Array) -> Array:
     r"""Normal-mode variances $\coth(D_b / 2)$ for positive $\Omega_b$ energies (SM8)."""
     return 1 / jnp.tanh(D_b / 2)
+
+
+def _thermal_weight(energies):
+    energies = jnp.abs(energies)
+    return thermal_variance(energies) / energies
 
 
 def mode_entropy(D_b: Array) -> Array:
@@ -182,15 +188,8 @@ def thermal_covariance(Omega_b: Array) -> Array:
     blocks use `harmonic_modes` and weight each normal mode by $\coth(\beta\omega / 2)$.
     """
     sigma_L, H = _symplectic_problem(Omega_b)
-    energies, vectors = jnp.linalg.eigh(H)
-    n = Omega_b.shape[-1] // 2
-    D_b = energies[..., n:]
-    # For H U = U D_b, σ L U = −i L⁻ᵀ U D_b. This gives the normal-mode
-    # factors without inverting L. The negative branch is the conjugate.
-    weights = jnp.sqrt(2 * thermal_variance(D_b) / D_b)
-    U = vectors[..., :, n:] * weights[..., None, :]
-    factor = sigma_L @ jnp.concatenate((U.real, U.imag), axis=-1)
-    return factor @ factor.mT
+    # Γ_b = σL f(H) (σL)ᵀ. H has eigenvalues ±D_b, and f(H) is real because f is even.
+    return sigma_L @ symmetric_function(_thermal_weight, H)[1].real @ sigma_L.mT
 
 
 def symplectic_eigenvalues(Gamma_b: Array) -> Array:
@@ -501,6 +500,23 @@ def imaginary_time_rhs(Gamma_b: Array, Omega_MF: Array) -> Array:
     """
     rotated = apply_sigma(apply_sigma(Omega_MF), axis=-1)
     return rotated - Gamma_b @ Omega_MF @ Gamma_b
+
+
+def generator_rhs(
+    D_b: Array, S_x: Array, S_p: Array, F_x: Array, F_p: Array
+) -> tuple[Array, Array]:
+    r"""Return $\partial_\tau (K_x, K_p)$ of the flow `imaginary_time_rhs` for $\Omega_b = K_x \oplus K_p$.
+
+    `F_x` and `F_p` are the blocks of the field, and `D_b`, `S_x`, `S_p` the `harmonic_modes` of
+    $K_x$ and $K_p$. In the basis of the modes the half sum of the two blocks is multiplied by
+    $x \coth(x / 2)$ with $x = D_i - D_j$, and the half difference, which squeezes the modes, with
+    $x = D_i + D_j$. As for fermions, no logarithm of a covariance is needed.
+    """
+    f_x, f_p = S_x.mT @ F_x @ S_x, S_p.mT @ F_p @ S_p
+    a, b = D_b[..., :, None], D_b[..., None, :]
+    normal = dynamics.relaxation_rate(a - b) * (f_x + f_p) / 2
+    squeezing = dynamics.relaxation_rate(a + b) * (f_x - f_p) / 2
+    return S_p @ (normal + squeezing) @ S_p.mT, S_x @ (normal - squeezing) @ S_x.mT
 
 
 def real_time_rhs(Gamma_b: Array, h_b: Array) -> Array:

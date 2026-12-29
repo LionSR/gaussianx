@@ -37,7 +37,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 2. **Expectation values and sectors:**
    - `state.expect(H)` returns the total energy of the system. State explicitly in benchmark logs and tables whether reported values are total, per site, or shifted.
    - Pure Gaussian states satisfy $\Gamma_b \sigma \Gamma_b = \sigma$ and $\Gamma_m^2 = -I$; never impose purity on a thermal physical block. Pass pure inputs to ground-state flows and strictly mixed inputs to finite-temperature free-energy flows (`FreeEnergy`).
-   - Do not mix solvers across incompatible constraints: fixed-filling or doped fixed-point solutions (`filling.solve`, `cdw.solve`, `two_sublattice.solve`) must never be passed into half-filled imaginary-time flows.
+   - Do not mix states of different constraints: a state found at a fixed filling (`branch.root`, `sublattice.solve_at_filling`) is stationary only together with its chemical potential, and a flow that keeps the filling (`holstein.flow`) determines the chemical potential itself.
 3. **Phases and moving frames:**
    - Never infer a global phase from a covariance matrix alone. Phase-resolved overlaps use explicit ket states (`BosonKet`, `SlaterKet`, `HFBKet`), oriented Slater orbitals, bipartite pair blocks, or exact metaplectic lifts (`gaussian.metaplectic`).
    - A time-dependent unitary requires its moving-frame connection $O = U_S^{-1}\partial U_S$; differentiating the energy alone omits the connection term. `operator.InFrame(H, U)` represents a fixed frame and requires explicit connection handling for moving-frame real-time dynamics.
@@ -56,7 +56,7 @@ Every convention in [NOTATION.md](NOTATION.md) is part of the scientific API. Ch
 - Variational states, transformations, and Hamiltonians are immutable `@jax.tree_util.register_dataclass` frozen dataclasses (`slots=True, eq=False` where appropriate).
 - Dynamic numerical parameters are JAX array leaves; discrete configuration (`N`, `sector`, `kind`, flags) uses `field(metadata={"static": True})`.
 - Access and update fields by name using `copy.replace(state, **params)` to preserve unchanged buffers without copies; avoid indexing states by flat offsets or tuple positions.
-- Pure and mixed charts may have different PyTree structures (for instance, `D_b=None` contributes no leaf on pure Lang–Firsov charts). `n_parameters` counts stored scalar entries (a complex entry counts once) and may exceed the number of independent tangent directions.
+- `n_parameters` counts stored scalar entries (a complex entry counts once) and may exceed the number of independent tangent directions.
 - Drivers return new states and never mutate inputs.
 
 ### Precision, devices, and dependencies

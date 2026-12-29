@@ -4,8 +4,9 @@ Solves for real, inversion-even, spin-balanced singlet states on periodic
 lattices with even axis lengths, retaining all site separations, two
 independent onsite densities and pair fields, and a general (possibly
 nonsymmetric) $\lambda$. See `sublattice` for the dense real-space
-equations. Each step costs $O(N \log N)$ time and $O(N)$ memory; use `x64`
-when comparing grand potentials.
+equations and `flow` for the free-energy flow that ends at these points. Each
+step costs $O(N \log N)$ time and $O(N)$ memory; use `x64` when comparing
+grand potentials.
 """
 
 from copy import replace
@@ -20,12 +21,9 @@ from ... import dynamics
 from ..._state import VariationalState
 from ...gaussian import bosons, fermions
 from ...geometry.tangent import symmetric_function
-from ...observable.response import implicit_jvp
 from ...results import SolveResult
 from ...transformations import lang_firsov
-from . import _iteration
-from ._blocks import _modes, _occupation, _symmetric, _variances
-from ._displacement import _displacement_step
+from ._common import _beta, _displacement_step, _iterate, _modes, _occupation, _symmetric, _variances
 from .model import Model, _check_mu
 
 # Smallest eigenvalue of ω_b D + L, in units of ω_b, by which a root search divides the λ gradient.
@@ -104,19 +102,6 @@ def _densities(rows):
     z, x = jnp.split(rows, 2, axis=-1)
     rho = _ifft((jnp.eye(2, dtype=z.dtype) - _symmetric(z)) / 2)
     return rho, _ifft(-_symmetric(x) / 2)
-
-
-def _fermion(e, beta):
-    return jnp.tanh(beta * e / 2)
-
-
-def _phonon(k, beta, omega):
-    scale = jnp.sqrt(k / omega)
-    return bosons.thermal_variance(beta * omega * scale) / scale
-
-
-def _beta(T):
-    return 1 / jnp.where(T == 0, 1.0, T)
 
 
 def _reference(state, omega, T):
@@ -201,11 +186,16 @@ def observables(
     $(\mu + b, \mu - b)$. The sublattice form couples a physical staggered field
     $-b$ to the $A - B$ density so that $\Omega = f - 2\mu\nu - 2b\rho_s$
     (distinct from the `staggered` trial-state seed passed to `initial_state`).
+    `N_pi` is the static charge structure factor
+    $\frac{1}{N} \sum_{ij} (-1)^{i-j} \langle n_i n_j \rangle$, disconnected part included.
     """
     _check_mu(mu, 2)
+    return _observables(_reference(state, model.omega_b, T), state.lam, model, T, mu)
+
+
+def _observables(ref, lam, model, T, mu):
     _, omega, g = model
-    ref = _reference(state, omega, T)
-    G, V, u, a, n, D = _contractions(ref.rho, ref.F, ref.P, state.lam, model)
+    G, V, u, a, n, D = _contractions(ref.rho, ref.F, ref.P, lam, model)
     S = ref.entropy
     # A sum over both real-space rows needs division by two for a site average.
     E = (
@@ -215,6 +205,7 @@ def observables(
         + omega / 4 * jnp.mean(ref.xp - 2)
     )
     Delta = _local(V) * _local(ref.F)
+    sign = jnp.array([1, -1], dtype=n.dtype)
     return {
         "energy": E,
         "entropy": S,
@@ -231,6 +222,7 @@ def observables(
         "doublon": jnp.mean((n / 2) ** 2 + _local(ref.F) ** 2),
         "Delta_x": -2 * (G.reshape(-1, 2, 2)[0] @ n) / omega,
         "displacement": -2 * g * n / omega,
+        "N_pi": model.hopping.size * (n @ sign) ** 2 / 4 + jnp.sum(D * jnp.outer(sign, sign)) / 2,
     }
 
 
@@ -242,140 +234,23 @@ def correction(
     return step, residual, gap
 
 
-def constrained_correction(
-    state: State,
-    model: Model,
-    T: float,
-    mu: float | Array,
-    target: float | Array,
-    *,
-    coordinate: str,
-) -> tuple[State, Array]:
-    r"""Return the preconditioned field step and scalar constraint for branch continuation.
-
-    Jointly constrains the state and chemical potential $\mu$. The static
-    `coordinate` may be `'filling'` (per spin), `'rho_s'` (signed staggered
-    density), or `'density'` (requiring a length-two $\mu$ and per-spin targets
-    $(\nu_A, \nu_B)$, which fixes both mean filling and signed charge order).
-    The scalar mismatch is scaled by $2\sqrt{N}$ relative to the $O(N)$ field
-    entries and reuses the local occupations from the same Bloch eigensolve.
-    Verify raw stationarity with `correction` after the root search.
-    """
-    step, _, _, n = _update(state, model, T, mu, _ROOT_FLOOR)
-    return step, _constraint(n, model, target, coordinate, mu)
-
-
 def fixed_fields(state, model, T, mu):
     r"""Preconditioned field step only, for a root search at fixed $\mu$."""
     return _update(state, model, T, mu, _ROOT_FLOOR)[0]
 
 
 def at_filling(x, model, T, nu):
-    r"""Joint root in `(state, mu)` at fixed filling $\nu$ per spin."""
-    state, mu = x
-    return constrained_correction(state, model, T, mu, nu, coordinate="filling")
+    r"""Preconditioned step for `(state, mu)` and the error of the filling $\nu$ per spin, for a root search.
 
-
-def at_charge_order(x, model, T, rho_s):
-    r"""Joint root in `(state, mu)` at fixed signed staggered density $\rho_s$."""
-    state, mu = x
-    return constrained_correction(state, model, T, mu, rho_s, coordinate="rho_s")
-
-
-def at_density(x, model, T, density):
-    r"""Joint root in `(state, (mu_A, mu_B))` at two per-spin densities $(\nu_A, \nu_B)$."""
-    state, mu = x
-    return constrained_correction(state, model, T, mu, density, coordinate="density")
-
-
-def support(state: State, model: Model, T: float, mu: float | Array):
-    r"""Minimum eigenvalues of $\omega_b D + L$ and $K_p$ for implicit response checks."""
-    ref = _reference(state, model.omega_b, T)
-    _, A, _ = _fields(state, model, mu, ref.rho, ref.F, ref.P)
-    return jnp.linalg.eigvalsh(A).min(), jnp.linalg.eigvalsh(state.K_p).min()
-
-
-def _constraint(n, model, target, coordinate, mu):
-    if coordinate == "filling":
-        value = n.mean() / 2
-    elif coordinate == "rho_s":
-        value = (n[0] - n[1]) / 4
-    elif coordinate == "density":
-        if jnp.shape(mu) != (2,) or jnp.shape(target) != (2,):
-            raise ValueError("Density constraints require two sources and two targets.")
-        value = n / 2
-    else:
-        raise ValueError("coordinate must be 'filling', 'rho_s' or 'density'")
-    return 2 * model.hopping.size**0.5 * (target - value)
-
-
-def constrained_residual(
-    state: State,
-    model: Model,
-    T: float,
-    mu: float | Array,
-    target: float | Array,
-    *,
-    coordinate: str,
-) -> tuple[State, Array]:
-    r"""Differentiable physical stationary equations for positive-$T$ branch response.
-
-    Evaluates the same constrained equations as `constrained_correction`, using
-    the unpreconditioned gradient $-\partial E / \partial \lambda$ in units of
-    $\omega_b$ in place of the support preconditioner. Assumes $K_p > 0$, full
-    support of $\omega_b D + L$, and an isolated regular constrained root;
-    derivatives apply locally along that branch without differentiating through
-    support changes, root finding, gap diagnostics, or branch selection. Returns
-    nonfinite residuals for $T \le 0$ (use `correction` for primal solves).
+    The factor $2 \sqrt{N}$ gives the error of the filling the size of the $O(N)$ entries of the fields.
     """
-    omega = model.omega_b
-    beta = 1 / jnp.where(T > 0, T, jnp.nan)
-    X = symmetric_function(_fermion, _bdg(state), beta)[1]
-    P = symmetric_function(_phonon, state.K_p, beta, omega)[1]
-    rho, F = _densities(X[..., :2, :])
-    raw, _, n = _fields(state, model, mu, rho, F, P)
-    fields = replace(raw, lam=-raw.lam / omega)
-    return fields, _constraint(n, model, target, coordinate, mu)
-
-
-def density_stiffness(
-    state: State, model: Model, T: float, mu: Array, density: Array, **options
-):
-    r"""Return $\partial(\mu, b)/\partial(\nu, r)$, two relative linear residuals, and success flags.
-
-    Accepts the two-element local sources $(\mu + b, \mu - b)$ and per-spin
-    densities $(\nu + r, \nu - r)$ at a verified stationary point. The returned
-    $2 \times 2$ matrix equals half the Hessian of the constrained free energy
-    per site without explicit symmetrization; check both convergence flags, the
-    validity assumptions of `constrained_residual`, and off-diagonal reciprocity
-    before physical interpretation.
-
-    Internally scales the two local sources by $\sqrt{N}$ to balance their
-    appearance across all momentum blocks against single-block field coordinates,
-    without perturbing the physical equations or truncating rank. Additional
-    keyword options are forwarded to `response.implicit_jvp` (keep `restart`
-    static under JIT).
-    """
-    scale = model.hopping.size**0.5
-    directions = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=state.h.dtype)
-
-    def equations(x, target):
-        y, u = x
-        return constrained_residual(
-            y, model, T, u / scale, target, coordinate="density"
-        )
-
-    def tangent(direction):
-        (_, du), error, ok = implicit_jvp(
-            equations, (state, scale * mu), density, direction, **options
-        )
-        return (directions @ du) / (2 * scale), error, ok
-
-    columns, errors, success = jax.lax.map(tangent, directions)
-    return columns.T, errors, success
+    state, mu = x
+    step, _, _, n = _update(state, model, T, mu, _ROOT_FLOOR)
+    return step, 2 * model.hopping.size**0.5 * (nu - n.mean() / 2)
 
 
 def _fields(state, model, mu, rho, F, P):
+    """Mean fields minus the generators and ∂E/∂λ, the blocks of D and L, and the densities of a cell."""
     _check_mu(mu, 2)
     _, omega, g = model
     G, V, u, _, n, D_real = _contractions(rho, F, P, state.lam, model)
@@ -391,15 +266,15 @@ def _fields(state, model, mu, rho, F, P):
     dh = _symmetric(h) - state.h
     dd = _symmetric(Delta) - state.Delta
     dk = _symmetric(K_p) - state.K_p
-    return State(dh, dd, dk, grad), omega * D + L, n
+    return State(dh, dd, dk, grad), D, L, n
 
 
 def _update(state, model, T, mu, floor=0.0):
     _, omega, _ = model
     ref = _reference(state, omega, T)
-    raw, A, n = _fields(state, model, mu, ref.rho, ref.F, ref.P)
+    raw, D, L, n = _fields(state, model, mu, ref.rho, ref.F, ref.P)
     residual = dynamics.max_abs(raw)
-    step = _displacement_step(raw.lam, A, omega, floor)
+    step = _displacement_step(raw.lam, omega * D + L, omega, floor)
     return replace(raw, lam=step), residual, ref.gap, n
 
 
@@ -427,6 +302,6 @@ def solve(
         start = initial_state(model, mu, pairing=pairing, staggered=staggered)
     elif any(jnp.iscomplexobj(x) for x in jax.tree.leaves(start)):
         raise ValueError("Require real singlet fields.")
-    return _iteration.solve(
+    return _iterate(
         correction, start, model, T, mu, mixing=mixing, tol=tol, max_steps=max_steps
     )

@@ -1,6 +1,7 @@
 """Matrix functions and their derivatives, projected flows of variational states, and linear response."""
 
 from dataclasses import dataclass
+from functools import partial
 import math
 
 import jax
@@ -68,6 +69,29 @@ def test_eigh_of_a_zero_matrix(monkeypatch):
         np.testing.assert_allclose(bosons.pure_squeezing_gf(zero), jnp.zeros((2, 2 * n, 2 * n)), atol=1e-15)
         np.testing.assert_allclose(overlap.continuous_logdet(eye), 0.0, atol=1e-15)
         np.testing.assert_allclose(so_matrix_log(eye), zero, atol=1e-15)
+
+
+def test_eigh_of_two_levels():
+    """The closed form has the values, the order and the derivatives of the general solver."""
+    with jax.enable_x64():
+        A, dA = np.random.default_rng(1).normal(size=(2, 40, 2, 2))
+        A, dA = A + A.mT, dA + dA.mT
+        A[:4] = np.diag([2, 1]), np.diag([1, 2]), 3 * np.eye(2), np.zeros((2, 2))
+        values, vectors = eigh(A)
+        np.testing.assert_allclose(values, np.linalg.eigvalsh(A), atol=1e-14)
+        np.testing.assert_allclose((vectors * values[:, None]) @ vectors.mT, A, atol=1e-14)
+        np.testing.assert_allclose(vectors.mT @ vectors, np.broadcast_to(np.eye(2), A.shape), atol=1e-15)
+
+        def levels(solve, a):
+            values, vectors = solve(a)
+            return values, vectors[..., :1] @ vectors[..., :1].mT  # independent of the signs of the vectors
+
+        split = np.r_[0, 1, 4:40]
+        ours, reference = (
+            jax.jvp(partial(levels, solve), (A[split],), (dA[split],))[1] for solve in (eigh, jnp.linalg.eigh)
+        )
+        for found, expected in zip(ours, reference, strict=True):
+            np.testing.assert_allclose(found, expected, rtol=1e-9, atol=1e-12)
 
 
 def test_eigh_repeats_matrices_that_fail(monkeypatch):

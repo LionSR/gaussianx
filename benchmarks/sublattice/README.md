@@ -1,27 +1,25 @@
 # Stationary equations of the Holstein model on a lattice
 
-The library solves the equations of [Shi, Demler and Cirac, `arXiv:1707.05902v1`](https://arxiv.org/abs/1707.05902v1), Sec. V, and [`arXiv:1912.11907`](https://arxiv.org/abs/1912.11907), Eqs. (SM35)–(SM47), in four forms with different symmetries:
+The library solves the equations of [Shi, Demler and Cirac, `arXiv:1707.05902v1`](https://arxiv.org/abs/1707.05902v1), Sec. V, and [`arXiv:1912.11907`](https://arxiv.org/abs/1912.11907), Eqs. (SM35)–(SM47), in two forms:
 
 | Module | Symmetry | Cost of a step for $N$ sites |
 |---|---|---|
 | [`sublattice`](../../src/gaussianx/models/holstein/sublattice.py) | none | $O(N^3)$ |
 | [`two_sublattice`](../../src/gaussianx/models/holstein/two_sublattice.py) | two sites in the unit cell | $O(N \log N)$ |
-| [`cdw`](../../src/gaussianx/models/holstein/cdw.py) | charge-density wave at half filling, without pairing | $O(N \log N)$ |
-| [`uniform`](../../src/gaussianx/models/holstein/uniform.py), [`filling`](../../src/gaussianx/models/holstein/filling.py) | equal sites, at half filling or at a given filling | $O(N \log N)$ |
 
-`test/variational/test_two_sublattice.py` and `test_filling.py` compare them with each other, and the energy in real space with that of the general non-Gaussian state. The results are in [scans](scans/README.md) for zero temperature (Figs. 12 and 13 of the first paper), and in [coexistence](../coexistence/README.md), [filling](../filling/README.md) and [domains](../domains/README.md) for finite temperature.
+The free-energy flow in [`flow`](../../src/gaussianx/models/holstein/flow.py) ends at stationary points of `two_sublattice`. `test/variational/test_two_sublattice.py` compares the modules with each other, and the energy and the flow with those of the general non-Gaussian state. The results are in [scans](scans/README.md) for zero temperature (Figs. 12 and 13 of the first paper), and in [holstein](../holstein/README.md) for finite temperature (the second paper).
 
 ~~~python
 import jax
-from gaussianx import cdw, holstein, sublattice
+from gaussianx import holstein, sublattice, two_sublattice
 
 with jax.enable_x64():
     m = holstein.nearest_neighbor((4, 4), omega_b=10.0, g=5.0)
     s = sublattice.solve(m, T=0.2, mu=-5.0, pairing=1.0, staggered=0.1).checked().value
     print(sublattice.observables(s, m, T=0.2, mu=-5.0))
     m = holstein.nearest_neighbor((50, 50), omega_b=10.0, g=5.0)
-    s = cdw.solve(m, T=0.2).checked().value
-    print(cdw.observables(s, m, T=0.2))
+    s = two_sublattice.solve(m, T=0.2, mu=-5.0, staggered=1.0, pairing=0.0).checked().value
+    print(two_sublattice.observables(s, m, T=0.2, mu=-5.0))
 ~~~
 
 Energies and entropies are per site and do not contain the zero-point energy of the oscillators. Two phases at the same $\mu$ are compared by the grand potential $f - 2 \mu \nu$ with the free energy $f = E - T S$ and the filling $\nu$ per spin. The arguments `pairing` and `staggered` shape only the start of the iteration and do not enter the Hamiltonian. A start without pairing stays without pairing, so each phase needs its own start.
@@ -57,10 +55,4 @@ The gaps `Delta_0` and `Delta_pi` are the uniform and the staggered mean of the 
 
 ## Solvers
 
-In `sublattice` and `two_sublattice`, every step mixes the new fields $h$, $\Delta$ and $K_p$ with those of the present state, and moves $\lambda$ against its gradient, multiplied by the inverse of $2(\omega D + L)$ on the range of this matrix. The iteration ends when the changes of the fields and the gradient itself fall below the tolerance. At zero temperature a solution is accepted only if the electrons have a gap. The iterations of `cdw` and `filling` solve the equation for $\lambda$ in every step, and `holstein.relax` in `uniform` follows the gradient in imaginary time.
-
-The solver `cdw` uses the symmetry of the half-filled lattice at $\mu = -2A$. There $2\rho_{ij} = \delta_{ij} - z_{i-j} - (-1)^i y_{i-j}$, where $z$ connects sites of different sublattices and $y$ sites of the same one. For the momenta $k$ and $k + Q$ with $Q = (\pi, \pi)$, the field is $\xi_k \sigma_z + b_k \sigma_x$ with Pauli matrices, and $z$ and $y$ are the Fourier transforms of $\xi_k$ and $b_k$ times $\tanh(E_k/2T)/E_k$ with $E_k = \sqrt{\xi_k^2 + b_k^2}$. This gives
-
-$$
-D_q = [1 - \mathrm{FFT}(z^2 + y^2)_ q]/2,\qquad \rho_s = -y_0/2,\qquad \lambda_q = \frac{g D_q}{\omega D_q + P_q L_q} ~.
-$$
+In `sublattice` and `two_sublattice`, every step mixes the new fields $h$, $\Delta$ and $K_p$ with those of the present state, and moves $\lambda$ against its gradient, multiplied by the inverse of $2(\omega D + L)$ on the range of this matrix. The iteration ends when the changes of the fields and the gradient itself fall below the tolerance. At zero temperature a solution is accepted only if the electrons have a gap.
