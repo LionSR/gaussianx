@@ -34,6 +34,7 @@ __all__ = [
     "frame",
     "jet",
     "misfit",
+    "on_scale",
     "polyline_distance",
     "render",
     "runs",
@@ -146,6 +147,22 @@ def jet(position) -> np.ndarray:
     """
     corners = 4 * np.asarray(position)[..., None] - np.array([3, 2, 1])
     return 255 * np.clip(1.5 - np.abs(corners), 0, 1)
+
+
+def on_scale(pixels, scale, tolerance: float = np.inf) -> np.ndarray:
+    """Positions of colors on a color bar, from 0 at its first to 1 at its last end.
+
+    ``pixels`` has the RGB components on its last axis, and ``scale`` is a row or column of pixels along the bar. A
+    color gets the mean position of the pixels of the bar that are closest to it. The distance of two colors is the
+    sum of the absolute differences of their components, and colors farther than ``tolerance`` from the whole bar are
+    NaN.
+    """
+    pixels, scale = np.asarray(pixels, float), np.asarray(scale, float)
+    colors, index = np.unique(pixels.reshape(-1, 3), axis=0, return_inverse=True)
+    distance = np.abs(colors[:, None] - scale).sum(axis=-1)
+    nearest = distance == distance.min(axis=1, keepdims=True)
+    position = nearest @ (np.arange(len(scale)) + 0.5) / nearest.sum(axis=1) / len(scale)
+    return np.where(distance.min(axis=1) > tolerance, np.nan, position)[index].reshape(pixels.shape[:-1])
 
 
 def contour_crossings(line, colors, shortest: int = 9, widest: int = 4) -> list[tuple[float, int]]:

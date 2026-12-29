@@ -19,9 +19,9 @@ $$
 $$
 
 close, and this module integrates them and solves them for the steady state. For a ring with a
-single dephased site, the model of Dolgirev, Marino, Sels and Demler, it also has a split-step
-solver in momentum space, the average over stochastic trajectories, and the steady state of the
-infinite chain.
+single dephased site, the model of Dolgirev, Marino, Sels and Demler, it also has the two-point
+function as a functional of the density at this site, the exact density correlations around the
+site, the average over stochastic trajectories, and the steady state of the infinite chain.
 """
 
 from __future__ import annotations
@@ -278,26 +278,119 @@ def solve_four_point_cumulant_ness(
 # ---------------------------------------------------------------------------
 
 
-def _ring_fermi_sea(n_sites: int, k_F: float) -> tuple[np.ndarray, np.ndarray]:
-    r"""Momenta of a ring in ascending order, and which of them a sea of $\mathrm{round}(N k_F/\pi)$ fermions fills.
-
-    A sea with an even number of fermions is an open shell, in which the last fermion has $k < 0$.
-    """
-    ks = 2.0 * np.pi * np.arange(-(n_sites // 2), n_sites - n_sites // 2) / n_sites
-    occupied = np.zeros(n_sites, dtype=bool)
-    occupied[np.argsort(-np.cos(ks), kind="stable")[: round(n_sites * k_F / math.pi)]] = True
-    return ks, occupied
+def _filled(k: np.ndarray, k_F: float) -> np.ndarray:
+    r"""Which momenta $k \ge 0$ a Fermi sea fills. The bound also holds for a $k$ that equals $k_F$ up to rounding."""
+    return k <= k_F + 1e-12
 
 
 def fermi_sea(n_sites: int, *, k_F: float = math.pi / 4.0) -> Array:
-    r"""Two-point function of the Fermi sea of $\mathrm{round}(N k_F/\pi)$ fermions on a ring."""
-    ks, occupied = _ring_fermi_sea(n_sites, k_F)
-    waves = np.exp(-1j * np.outer(np.arange(n_sites), ks[occupied])) / math.sqrt(n_sites)
-    return jnp.asarray(waves @ waves.conj().T, dtype=complex)
+    r"""Two-point function of the Fermi sea on a ring, in which all momenta $|k| \le k_F$ are filled.
+
+    For $k_F < \pi$ this is a closed shell of $2\lfloor N k_F/2\pi\rfloor + 1$ fermions.
+    """
+    m = np.arange(n_sites)
+    k = 2.0 * np.pi * np.minimum(m, n_sites - m) / n_sites
+    return lattice.circulant_matrix(jnp.asarray(np.fft.ifft(_filled(k, k_F))))
 
 
-@partial(jax.jit, static_argnames=("n_sites", "n_steps", "k_F", "stride"))
+def _even_modes(n_sites: int, k_F: float, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Momenta $k$, occupations in the Fermi sea, and amplitudes at the sites `x`, of the modes $\cos kx$ of a ring.
+
+    Site 0 is a superposition of these modes alone. The modes $\sin kx$ vanish there and keep their occupation.
+    """
+    m = np.arange(n_sites // 2 + 1)
+    k = 2.0 * np.pi * m / n_sites
+    norm = np.sqrt(np.where(2 * m % n_sites == 0, 1.0, 2.0) / n_sites)
+    return k, _filled(k, k_F), norm * np.cos(np.outer(x, k))
+
+
+@partial(jax.jit, static_argnames=("n_sites", "n_steps", "k_F"))
 def evolve_local_dephasing_momentum_strang(
+    n_sites: int, gamma: float | Array, dt: float, n_steps: int, *, k_F: float = math.pi / 4.0, J: float = 1.0
+) -> tuple[Array, Array, Array]:
+    r"""Evolve a Fermi sea on a ring with dephasing at site 0, whose density alone fixes the two-point function.
+
+    Every step of length $\Delta t$ applies the hopping $\Gamma \mapsto F\,\Gamma F^\dagger$ to the two-point function
+    $\Gamma_{ij} = \langle c_i^\dagger c_j\rangle$, between two half steps of the exact dephasing map. The matrix
+    $F = e^{i\xi\Delta t}$ is diagonal in the momenta, with $\xi_k = -2J\cos k$. With $p = e^{-\gamma\Delta t/2}$, the
+    projector $P$ on site 0 and the density $n_0 = \Gamma_{00}$, the half step is
+
+    $$
+    \Gamma \mapsto E\,\Gamma E + (1 - p)\,n_0 P, \qquad E = 1 - (1 - \sqrt{p})\,P.
+    $$
+
+    Dephasing thus damps the orbitals of the Fermi sea and releases the missing fermions at site 0. A released
+    fermion has the amplitudes $a_1 = F|0\rangle$ after the next hopping and $a_{m+1} = F E^2 a_m$ after the later
+    ones, where $|0\rangle$ is the orbital at site 0. Therefore the density there follows from its own past,
+
+    $$
+    n_0(t_n) = \sum_{|k| \le k_F} |\langle k|E|a_n\rangle|^2
+      + \sum_{j<n} w_j\,n_0(t_j)\,|\langle 0|a_{n-j}\rangle|^2, \qquad
+    w_0 = 1 - p, \quad w_{j>0} = 1 - p^2.
+    $$
+
+    The first sum is the density of the damped Fermi sea, with the plane waves $|k\rangle$, and the second one that of
+    the released fermions that have come back. For $\Delta t \to 0$ this is the integral equation for $n_0(t)$ in the
+    supplement of `arXiv:2004.07797`. The steps are stable for all rates and conserve the particle number, with an
+    error of order $\Delta t^2$. Returns `(times, n0, C)`: the density at site 0 at the start and after every step, and
+    the two-point function of all sites after the last step.
+    """
+    if n_steps < 1:
+        raise ValueError(f"Need at least one step, got {n_steps}.")
+    k, filled, waves = _even_modes(n_sites, k_F, np.arange(n_sites))
+    site = waves[0]
+    # 1 - sqrt(p), 1 - p and 1 - p^2, accurate for short steps and with finite derivatives for long ones
+    half, w0, w = (-jnp.expm1(-x * gamma * dt) for x in (0.25, 0.5, 1.0))
+
+    def damp(v, lost):
+        """Remove the fraction `lost` of the amplitude of the vectors `v` at site 0."""
+        return v - lost * (v @ site)[..., None] * site
+
+    hops = jnp.exp(-2j * J * dt * np.cos(k) * jnp.arange(1, n_steps + 1)[:, None])  # F, F^2, ...
+    paths = jax.lax.scan(lambda a, _: (hops[0] * damp(a, w0), a), hops[0] * site, length=n_steps)[1]
+    # The waves of the Fermi sea move freely, except for what every step removes at site 0.
+    sea = jnp.diag(hops[-1]) - w0 * (hops[-2::-1] * site).T @ paths[:-1]
+    sea = damp(damp(sea, half).T, half)
+    back = paths @ site
+    paths = damp(paths, half)
+    from_sea = (paths.real**2 + paths.imag**2) @ filled
+    # From position n_steps - n on, this holds the probabilities to be back after n, ..., 1 steps, and then zeros.
+    back = jnp.append((back.real**2 + back.imag**2)[::-1], jnp.zeros(n_steps))
+
+    def renew(released, n):
+        n0 = from_sea[n - 1] + jax.lax.dynamic_slice_in_dim(back, n_steps - n, n_steps) @ released[:-1]
+        return released.at[n].set(w * n0), n0
+
+    start = site**2 @ filled
+    released = jnp.zeros(n_steps + 1).at[0].set(w0 * start)
+    released, n0 = jax.lax.scan(renew, released, jnp.arange(1, n_steps + 1))
+    released = released.at[-1].set(w0 * n0[-1])  # by the last half step
+
+    # At the end, the state is a mixture of the damped waves and of the paths of the released fermions.
+    vectors = jnp.concatenate([sea, paths[::-1], site[None]])
+    weights = jnp.append(1.0 * filled, released)
+    change = (vectors.T * weights) @ vectors.conj() - jnp.diag(1.0 * filled)
+    C = fermi_sea(n_sites, k_F=k_F) + waves @ change @ waves.T
+    return jnp.arange(n_steps + 1) * dt, jnp.append(start, n0), C
+
+
+def _window(n_sites: int, k_F: float, l_window: int):
+    r"""Even modes at the sites $|x| \le$ `l_window`, and the part of the two-point function that never changes there.
+
+    Returns the momenta, occupations and amplitudes of `_even_modes`, the contribution of the odd modes to the
+    two-point function, which is this constant part, and a mask of the pairs of positions that are the same site.
+    """
+    if not 0 <= l_window <= n_sites // 2:
+        raise ValueError(f"The window must lie between 0 and {n_sites // 2} sites, got {l_window}.")
+    x = np.arange(-l_window, l_window + 1)
+    k, filled, waves = _even_modes(n_sites, k_F, x)
+    still = fermi_sea(n_sites, k_F=k_F)[x[:, None], x] - waves[:, filled] @ waves[:, filled].T
+    same_site = (x[:, None] - x) % n_sites == 0  # The two ends of a window of n_sites + 1 sites are one site.
+    return k, filled, waves, still, same_site
+
+
+@partial(jax.jit, static_argnames=("n_sites", "n_steps", "k_F", "l_window", "stride"))
+def evolve_local_dephasing_pairs(
     n_sites: int,
     gamma: float | Array,
     dt: float,
@@ -305,43 +398,70 @@ def evolve_local_dephasing_momentum_strang(
     *,
     k_F: float = math.pi / 4.0,
     J: float = 1.0,
+    l_window: int = 5,
     stride: int = 1,
-) -> tuple[Array, Array, Array, Array]:
-    r"""Evolve a Fermi sea on a ring with dephasing at site 0 by operator splitting in momentum space.
+) -> tuple[Array, Array, Array]:
+    r"""Two-point function and density covariance around the dephased site of a ring, without an average over noise.
 
-    Every step rotates the two-point function $\Gamma_{kk'}$ by $e^{i(\xi_k - \xi_{k'})\Delta t}$,
-    $\xi_k = -2J\cos k$, between two half steps of the exact dephasing map
+    The reduced density matrix $\rho$ of $n$ fermions obeys the master equation of $n$ particles. If $N_0$ projects on
+    the states with a fermion at site 0, dephasing for the time $\Delta t$ maps $\rho$ to
 
     $$
-    \Gamma \mapsto \Gamma - (1 - e^{-\gamma\tau/2})(P\Gamma + \Gamma P - 2P\Gamma P),
-    \qquad P_{kk'} = \frac{1}{N}, \quad \tau = \frac{\Delta t}{2}.
+    \rho - (1 - e^{-\gamma\Delta t/2})\left[N_0\,\rho\,(1 - N_0) + (1 - N_0)\,\rho\,N_0\right].
     $$
 
-    The step is stable and conserves the particle number for all rates and step sizes, with an
-    error of order $\Delta t^2$. Returns `(times, n0, ks, nk)`: the density at site 0, the momenta
-    in ascending order, and the momentum distribution, sampled at the start and after every `stride`
-    steps.
+    This function applies the map between two half steps of the hopping to the matrices of one and of two fermions,
+    which is the average of the steps of `evolve_local_dephasing_sse`. The connected correlations of the ring are
+    those of its $L = \lfloor N/2\rfloor + 1$ even modes, so that the larger matrix has the dimension $L(L-1)/2$,
+    5,050 for 200 sites. A step costs $O(L^5)$ operations.
+
+    Returns `(times, C, D)` with the meaning they have in `evolve_local_dephasing_sse`.
     """
-    ks, occupied = _ring_fermi_sea(n_sites, k_F)
-    phase = jnp.exp(-2j * J * dt * jnp.cos(ks))
-    rotation = jnp.outer(phase, phase.conj())
-    lost = -jnp.expm1(-0.25 * gamma * dt)
-
-    def dephase(G):
-        row = jnp.mean(G, axis=0)
-        return G - lost * (row + row.conj()[:, None] - 2.0 * jnp.mean(row).real)
-
+    k, filled, waves, still, same_site = _window(n_sites, k_F, l_window)
+    xi, site, near = -2.0 * J * np.cos(k), waves[l_window], waves[l_window:]
+    lost = -jnp.expm1(-0.5 * gamma * dt)
     xs, _ = dynamics.strided(n_steps, stride)
-    _, (n0, nk) = dynamics.record_steps(
-        lambda G, _: dephase(rotation * dephase(G)),
-        jnp.diag(jnp.asarray(occupied, dtype=complex)),
-        xs,
-        lambda G: (n_sites * jnp.mean(G).real, density(G)),
-    )
-    return jnp.arange(len(xs) + 1) * (stride * dt), n0, jnp.asarray(ks), nk
+
+    def evolve_bodies(energies, remove, occupied, states):
+        """Evolve n fermions and return the density matrix in the given `states`. `remove` takes one from site 0."""
+        phase = jnp.exp(1j * dt * energies)[:, None]
+        # The matrix is stored half a step of the hopping ahead, so that a step applies one phase per state.
+        states = states * jnp.exp(-0.5j * dt * energies)
+
+        def step(rho, _):
+            removed = remove @ rho
+            coherence = remove.T @ (removed - (removed @ remove.T) @ remove)
+            return phase * (rho - lost * (coherence + coherence.conj().T)) * phase.conj().T
+
+        rho = jnp.diag(jnp.asarray(occupied, dtype=complex))
+        return dynamics.record_steps(step, rho, xs, lambda rho: states @ rho @ states.conj().T)[1]
+
+    C = evolve_bodies(xi, site[None], filled, waves)
+    n = density(C)[:, l_window:]
+
+    i, j = np.triu_indices(len(k), 1)
+    remove = np.zeros((len(k), len(i)))
+    remove[j, np.arange(len(i))], remove[i, np.arange(len(i))] = site[i], -site[j]
+    # Two fermions of the even modes at the distances a < b from site 0
+    a, b = np.triu_indices(l_window + 1, 1)
+    states = near[a][:, i] * near[b][:, j] - near[a][:, j] * near[b][:, i]
+    both = density(evolve_bodies(xi[i] + xi[j], remove, filled[i] & filled[j], states))
+    # The connected part of <n_a n_b> is what Wick's theorem does not give. It vanishes for a = b, because an orbital
+    # holds at most one fermion.
+    exchange = C[:, l_window + a, l_window + b]
+    connected = both - n[:, a] * n[:, b] + exchange.real**2 + exchange.imag**2
+    connected = jnp.zeros((len(both), l_window + 1, l_window + 1)).at[:, a, b].add(connected).at[:, b, a].add(connected)
+
+    C = still + C
+    distance = np.abs(np.arange(-l_window, l_window + 1))  # fixes the part of a site in the even modes
+    D = same_site * density(C)[:, :, None] - (C.real**2 + C.imag**2) + connected[:, distance[:, None], distance]
+    return jnp.arange(len(xs) + 1) * (stride * dt), C, D
 
 
-@partial(jax.jit, static_argnames=("n_sites", "n_steps", "n_traj", "k_F", "l_window", "stride", "chunk_size", "n_store_trajs"))
+@partial(
+    jax.jit,
+    static_argnames=("n_sites", "n_steps", "n_traj", "k_F", "l_window", "stride", "chunk_size", "n_store_trajs"),
+)
 def evolve_local_dephasing_sse(
     n_sites: int,
     gamma: float | Array,
@@ -357,18 +477,18 @@ def evolve_local_dephasing_sse(
     n_store_trajs: int = 0,
     seed: int | Array = 0,
 ) -> tuple[Array, Array, Array, Array]:
-    r"""Average a Fermi sea on a ring over fluctuating potentials at site 0 (`arXiv:2004.07797`, Eq. 5).
+    r"""Average a Fermi sea on a ring over fluctuating potentials at site 0 (`arXiv:2004.07797`, Eq. 4).
 
     White noise at site 0 reproduces the dephasing on average. One realization stays a Slater
     determinant, whose orbitals follow the steps
 
     $$
     e^{-\frac{i}{2}\hat H_0 \Delta t}\, e^{-i\,\delta W\,\hat n_0}\, e^{-\frac{i}{2}\hat H_0 \Delta t},
-    \qquad \langle\delta W^2\rangle = \gamma\,\Delta t,
+    \qquad \langle\delta W^2\rangle = \gamma\,\Delta t.
     $$
 
-    at a cost of $O(N N_{\mathrm{occ}})$ in momentum space, where the kinetic factors are diagonal
-    and the kick has rank one. Returns `(times, C, D, n0)`, sampled at the start and after every
+    Only the even modes $\cos kx$ take part. In momentum space, the kinetic factors are diagonal and
+    the kick has rank one. Returns `(times, C, D, n0)`, sampled at the start and after every
     `stride` steps:
 
     - `C` and `D`, of shape `(n_samples, 2 * l_window + 1, 2 * l_window + 1)`: two-point function
@@ -380,25 +500,25 @@ def evolve_local_dephasing_sse(
     The `n_traj` realizations run in batches of `chunk_size`. Calls that differ in `gamma`, `dt`,
     `J` or `seed` share one compiled program.
     """
-    ks, occupied = _ring_fermi_sea(n_sites, k_F)
-    x = np.arange(-l_window, l_window + 1)
+    k, filled, waves, still, same_site = _window(n_sites, k_F, l_window)
+    site = waves[l_window]
     # The orbitals are stored half a kinetic step ahead, so that a step applies one phase per momentum.
-    half = jnp.exp(1j * J * dt * jnp.cos(ks))
-    window = jnp.exp(1j * np.outer(x, ks)) / math.sqrt(n_sites) * half.conj()
-    orbitals = half[:, None] * np.eye(n_sites)[:, occupied]
+    half = jnp.exp(1j * J * dt * np.cos(k))
+    window = waves * half.conj()
+    orbitals = half[:, None] * np.eye(len(k))[:, filled]
     phase = half[:, None] ** 2
     xs, _ = dynamics.strided(n_steps, stride)
 
     def observe(U):
         psi = window @ U
-        C = psi.conj() @ psi.T
+        C = still + psi.conj() @ psi.T
         n = density(C)
         return C, jnp.outer(n, n) - (C.real**2 + C.imag**2)
 
     def realization(key):
         noise = jax.vmap(lambda k: jax.random.normal(k, (stride,)))(jax.random.split(key, len(xs)))
         return dynamics.record_steps(
-            lambda U, dW: phase * (U + jnp.expm1(-1j * dW) * jnp.mean(U, axis=0)),
+            lambda U, dW: phase * (U + jnp.expm1(-1j * dW) * jnp.outer(site, site @ U)),
             orbitals,
             jnp.sqrt(gamma * dt) * noise,
             observe,
@@ -416,7 +536,6 @@ def evolve_local_dephasing_sse(
     zero = jax.tree.map(lambda s: jnp.zeros(s.shape, s.dtype), jax.eval_shape(realization, keys[0]))
     (C, pairs), _ = jax.lax.scan(add_batch, zero, (keys.reshape(n_chunks, chunk), counted.reshape(n_chunks, chunk)))
     n = density(C)
-    same_site = (x[:, None] - x) % n_sites == 0  # A window longer than the ring repeats sites.
     D = pairs + n[:, :, None] * (same_site - n[:, None, :])
     n0 = jax.vmap(lambda key: density(realization(key)[0])[:, l_window])(keys[:n_store_trajs])
     return jnp.arange(len(xs) + 1) * (stride * dt), C, D, n0
@@ -513,6 +632,7 @@ __all__ = [
     "evolve_local_dephasing_chain_four_point",
     "evolve_local_dephasing_chain_two_point",
     "evolve_local_dephasing_momentum_strang",
+    "evolve_local_dephasing_pairs",
     "evolve_local_dephasing_sse",
     "fermi_sea",
     "four_point_rhs",

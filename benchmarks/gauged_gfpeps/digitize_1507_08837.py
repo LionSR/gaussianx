@@ -18,7 +18,7 @@ from PIL import Image
 from scipy import signal
 
 from gaussianx.experiment import write_arrays, write_rows
-from gaussianx.experiment.digitize import Axes, calibrate, embedded_images, jet, strokes
+from gaussianx.experiment.digitize import Axes, calibrate, embedded_images, jet, on_scale, strokes
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -151,15 +151,6 @@ def printed_symbols(source: Path) -> Iterator[pd.DataFrame]:
                     # Each symbol is erased once it is read, because a star contains a plus sign.
                     picture[row : row + height, left : left + width][symbol] = 255
             yield pd.DataFrame(points, columns=["x", "y"]).assign(figure=figure, curve=curve)
-
-
-def on_scale(pixels: np.ndarray, scale: np.ndarray, tolerance: float = np.inf) -> np.ndarray:
-    """Positions of colors on a color scale, from 0 at its first to 1 at its last end, NaN for other colors."""
-    colors, index = np.unique(pixels.reshape(-1, 3), axis=0, return_inverse=True)
-    distance = np.abs(colors[:, None] - scale).sum(axis=-1)
-    nearest = distance == distance.min(axis=1, keepdims=True)
-    position = nearest @ (np.arange(len(scale)) + 0.5) / nearest.sum(axis=1) / len(scale)
-    return np.where(distance.min(axis=1) > tolerance, np.nan, position)[index].reshape(pixels.shape[:-1])
 
 
 def panels(source: Path) -> np.ndarray:
