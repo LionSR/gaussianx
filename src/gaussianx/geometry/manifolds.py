@@ -1,10 +1,9 @@
 r"""Layer-0 Riemannian manifold protocols and pure-JAX array retractions.
 
 Provides stateless manifold descriptors (`EuclideanManifold`, `GrassmannManifold`,
-`UnitaryGroupManifold`, `SymplecticGroupManifold`, `OrthogonalGroupManifold`)
-and pure-JAX array retractions (`retract_orthonormal`, `retract_hfb_uv`,
-`retract_bloch`) shared by Layer-1 variational states and Layer-3 Riemannian
-minimizers and observables.
+`UnitaryGroupManifold`, `SymplecticGroupManifold`) and pure-JAX array retractions
+(`retract_orthonormal`, `retract_hfb_uv`, `retract_bloch`) shared by Layer-1 variational
+states and Layer-3 Riemannian minimizers and observables.
 """
 
 from __future__ import annotations
@@ -308,7 +307,12 @@ class GrassmannManifold:
 
 @dataclass(frozen=True, slots=True)
 class UnitaryGroupManifold:
-    r"""Complex unitary Lie group $\mathrm{U}(d)$ (or parity-blocked $\mathrm{U}(2)\oplus\mathrm{U}(2)$) with Cayley retraction."""
+    r"""Unitary group $\mathrm{U}(d)$, for real matrices $\mathrm{O}(d)$, with the Cayley retraction.
+
+    A tangent at $U$ is stored as the skew-Hermitian $K = U^\dagger \delta U$. Steps from a real matrix stay
+    real and keep its determinant. With `parity_mask`, an array of zeros and ones of shape `(d, d)`, the
+    generators act only between the marked basis states, such as those of equal fermion parity.
+    """
 
     parity_mask: Array | None = None
 
@@ -345,96 +349,35 @@ class SymplecticGroupManifold:
     \in \mathrm{Sp}(2m, \mathbb{R}),
     $$
 
-    with optional step-norm clipping (`max_step_norm`) to keep $I - \tfrac{\alpha}{2} K$
-    strictly nonsingular and well-conditioned.
+    where $\alpha K$ is scaled down to the Frobenius norm 1.5 if it is longer, since the inverse can be
+    singular from the norm 2 on.
     """
-
-    max_step_norm: float = 4.0
-    use_expm: bool = False
 
     @staticmethod
     def project_algebra(A: Array) -> Array:
         r"""Orthogonal projection of $A$ onto $\mathfrak{sp}(2m, \mathbb{R})$: $\frac{1}{2}(A + \sigma A^{\mathsf{T}} \sigma)$."""
         return 0.5 * (A - symplectic_inverse(A))
 
-    def retract(self, M: Array) -> Array:
-        r"""One Newton–Schulz symplectic polish step $M \mapsto \frac{1}{2}(M - \sigma M^{-\mathsf{T}} \sigma)$ onto $\mathrm{Sp}(2m, \mathbb{R})$."""
-        return 0.5 * (M + symplectic_inverse(jnp.linalg.inv(M)))
-
     def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
         r"""Return Lie-algebra gradient $K \in \mathfrak{sp}(2m, \mathbb{R})$ (tangent stored as left-trivialized $K$)."""
         A = M.mT @ jnp.real(euc_grad)
         return self.project_algebra(A).astype(M.dtype)
 
-    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
-        del M
-        return jnp.real(jnp.sum(K1 * K2))
-
     def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
-        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ (or $M\exp(\alpha K)$) inside $\mathrm{Sp}(2m, \mathbb{R})$."""
-        dtype = M.dtype
-        K_sp = self.project_algebra(K)
-        alpha = jnp.asarray(step, dtype=dtype)
-        scaled = alpha * K_sp
-        # Bound the Cayley denominator away from zero. The squared norm
-        # keeps the derivative at the origin finite.
-        cap = self.max_step_norm if self.use_expm else min(self.max_step_norm, 1.5)
-        scaled *= cap * jax.lax.rsqrt(jnp.maximum(jnp.sum(scaled**2), cap**2))
-        if self.use_expm:
-            return M @ expm(scaled)
+        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside $\mathrm{Sp}(2m, \mathbb{R})$."""
+        scaled = jnp.asarray(step, dtype=M.dtype) * self.project_algebra(K)
+        # The squared norm keeps the derivative at the origin finite.
+        longest = 1.5
+        scaled *= longest * jax.lax.rsqrt(jnp.maximum(jnp.sum(scaled**2), longest**2))
         return M @ cayley_unitary(scaled)
-
-
-@dataclass(frozen=True, slots=True)
-class OrthogonalGroupManifold:
-    r"""Real orthogonal Lie group $\mathrm{O}(2m)$ in blocked $(a_1, a_2)$ order.
-
-    Points are real orthogonal matrices $M \in \mathrm{O}(2m)$ ($M M^{\mathsf{T}} = I$).
-    Left-trivialized tangents $K = M^{\mathsf{T}} \delta M \in \mathfrak{so}(2m)$ are real
-    skew-symmetric ($K^{\mathsf{T}} = -K$) with left-invariant metric
-    $\langle K_1, K_2 \rangle = \mathrm{tr}(K_1^{\mathsf{T}} K_2)$.
-
-    Retraction uses the exact orthogonal Cayley transform
-    $M \mapsto M (I - \tfrac{\alpha}{2} K)^{-1}(I + \tfrac{\alpha}{2} K)$ (which is
-    unconditionally nonsingular for every real skew-symmetric $K$ and preserves
-    $M M^{\mathsf{T}} = I$ and $\det M = \pm 1$ to machine precision).
-    """
-
-    use_expm: bool = False
-
-    @staticmethod
-    def project_algebra(A: Array) -> Array:
-        r"""Skew-symmetric projection $\frac{1}{2}(A - A^{\mathsf{T}}) \in \mathfrak{so}(2m)$."""
-        return 0.5 * (A - A.mT)
-
-    def retract(self, M: Array) -> Array:
-        r"""Polar orthogonal projection $M (M^{\mathsf{T}} M)^{-1/2}$."""
-        return polar_retract(M)
-
-    def riemannian_grad(self, M: Array, euc_grad: Array) -> Array:
-        r"""Return left-trivialized Riemannian gradient $K = \frac{1}{2}(M^{\mathsf{T}} G - G^{\mathsf{T}} M)$."""
-        A = M.mT @ jnp.real(euc_grad)
-        return self.project_algebra(A).astype(M.dtype)
-
-    def inner(self, M: Array, K1: Array, K2: Array) -> Array:
-        del M
-        return jnp.real(jnp.sum(K1 * K2))
-
-    def retract_step(self, M: Array, K: Array, step: float | Array) -> Array:
-        r"""Advance $M \mapsto M\,\mathrm{cayley}(\alpha K)$ inside the connected component of $\mathrm{O}(2m)$."""
-        K_so = self.project_algebra(K)
-        alpha = jnp.asarray(step, dtype=M.dtype)
-        if self.use_expm:
-            return M @ expm(alpha * K_so)
-        return M @ cayley_unitary(K_so, alpha)
 
 
 def random_group_elements(group, key: Array, count: int, dim: int, *, scale: float | Array, dtype) -> Array:
     r"""Return the identity and `count - 1` random elements $e^K$ of a matrix group, shape `(count, dim, dim)`.
 
     The generators $K$ are normal random matrices projected on the Lie algebra of `group`
-    (`UnitaryGroupManifold`, `SymplecticGroupManifold` or `OrthogonalGroupManifold`) and scaled
-    to the Frobenius norm `scale`. They serve as starting points of a minimization near the identity.
+    (`UnitaryGroupManifold` or `SymplecticGroupManifold`) and scaled to the Frobenius norm `scale`.
+    They serve as starting points of a minimization near the identity.
     """
     if count < 1:
         raise ValueError(f"count must be at least 1, got {count}.")
@@ -528,7 +471,6 @@ __all__ = [
     "EuclideanManifold",
     "GrassmannManifold",
     "Manifold",
-    "OrthogonalGroupManifold",
     "SymplecticGroupManifold",
     "UnitaryGroupManifold",
     "cayley_unitary",

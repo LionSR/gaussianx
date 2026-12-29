@@ -884,11 +884,12 @@ Physical systems:
     question: Entanglement of purification
     answer: The cost is lowest for sites nearly half a ring apart.
     setup: 100-site Ising ring
-    source: gaussian_purification/data/results_2009_11884.nc
+    source: gaussian_purification/data/minima.csv
     plot:
-      columns: [t6_ising_vals]
-      x_values: [10, 30, 50, 70, 90]
-      stride: 9
+      columns: [x, y]
+      where:
+        panel: VI chain
+        curve: 1+1 with 1+1
       scale_y: 1000
       xlabel: Sites in the gap around the ring
       ylabel: Entanglement of purification (10⁻³ nats)

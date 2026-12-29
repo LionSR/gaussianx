@@ -1,165 +1,110 @@
-r"""Gaussian purifications, Entanglement of Purification (EoP), and Complexity of Purification (CoP).
+r"""Purifications of a state shared by $A$ and $B$: entanglement and complexity of purification.
 
-Implements the geometric Lie-group optimization framework of Windt, Jahn, Eisert, and Hackl,
-*Local optimization on pure Gaussian state manifolds*, SciPost Phys. **10**, 066 (2021)
-(`arXiv:2009.11884`), natively in `gaussianx` blocked quadrature and Majorana conventions
-(`NOTATION.md`):
+All purifications of $\rho_{AB}$ with the same ancillas $A'B'$ differ by a unitary on $A'B'$. The functions
+below start from the canonical purification $|\sqrt{\rho_{AB}}\rangle$, whose ancillas are a mirrored copy
+of $AB$, and minimize over this unitary
 
-- **Bosons:** blocked $R = (x, p)^{\mathsf{T}}$ with $[R_a, R_b] = 2i\sigma_{ab}$,
-  $\sigma = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix}$, pure states satisfying
-  $\Gamma_b \sigma \Gamma_b = \sigma$, and purifying symplectic group $\mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$.
-- **Fermions:** blocked Majorana $A = (a_1, a_2)^{\mathsf{T}}$ with $\{A_a, A_b\} = 2\delta_{ab}$,
-  vacuum $\Gamma_m = -\sigma$, pure states satisfying $\Gamma_m^2 = -I$, and purifying
-  orthogonal group $\mathrm{O}(2N_{\mathrm{anc}})$ (both $\det = \pm 1$ connected components).
+- the entropy $S_{AA'}$. Its minimum is the entanglement of purification (`arXiv:quant-ph/0202044`),
+  computed over Gaussian purifications by `gaussian_eop_boson` and `gaussian_eop_fermion`
+  (Windt et al., `arXiv:2009.11884`) and over all purifications of a few modes by `exact_eop_fermion`;
+- the circuit complexity relative to the vacuum, over Gaussian purifications, by `gaussian_cop_boson` and
+  `gaussian_cop_fermion`.
 
-The entropies and circuit complexities depend on the spectrum alone, so their derivatives stay
-finite where eigenvalues coincide. The minima are computed by Optax L-BFGS with Cayley
-retractions on $\mathrm{Sp}(2m, \mathbb{R})$ and $\mathrm{O}(2m)$, starting from the canonical
-purification and from random transformations of the ancillary modes.
+Covariances are in blocked order (`NOTATION.md`). The ancillas follow the modes of $AB$, so the rows of a
+purified covariance are ordered $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$, and likewise for Majorana modes.
 """
 
 from __future__ import annotations
 
-from copy import replace
+from dataclasses import replace
+from functools import partial
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import solve_triangular
+import numpy as np
 
+from .. import fock
 from ..gaussian import bosons, fermions, metaplectic
-from ..geometry.manifolds import (
-    OrthogonalGroupManifold,
-    SymplecticGroupManifold,
-    random_group_elements,
-    so_matrix_log,
-)
+from ..geometry.manifolds import SymplecticGroupManifold, UnitaryGroupManifold, random_group_elements
+from ..geometry.tangent import symmetric_function
 from ..minimizers import LBFGS, ManifoldProblem, minimize_multistart
 from ..results import SolveResult
 
 
-def _on_modes(M: Array, modes, n_modes: int) -> Array:
-    r"""Transformation of `n_modes` modes in blocked order that is `M` on `modes` and the identity on the others."""
-    idx = bosons.blocked_indices(n_modes, modes)
-    return jnp.eye(2 * n_modes, dtype=M.dtype).at[jnp.ix_(idx, idx)].set(M)
-
-
-def transform_ancilla(
-    Gamma_pure: Array, M_anc: Array, n_phys: int, n_anc: int
-) -> Array:
-    r"""Covariance $(I_{AB} \oplus M_{A'B'}) \Gamma_{\mathrm{pure}} (I_{AB} \oplus M_{A'B'})^{\mathsf{T}}$ after a transformation of the ancilla modes.
-
-    With $\Gamma_{\mathrm{pure}}$ from `boson_canonical_purification` or
-    `fermion_canonical_purification`, all Gaussian purifications of the same state follow
-    from symplectic or orthogonal $M_{A'B'}$. The first `n_phys` modes stay fixed. The rows
-    and columns are in blocked order $(x_{AB}, x_{A'B'}, p_{AB}, p_{A'B'})$.
-    """
-    M_full = _on_modes(M_anc, range(n_phys, n_phys + n_anc), n_phys + n_anc)
-    return M_full @ Gamma_pure @ M_full.T
-
-
 # ---------------------------------------------------------------------------
-# Canonical minimal / extended Gaussian purifications
+# Canonical purification
 # ---------------------------------------------------------------------------
 
 
 def _ancilla_count(n_anc: int | None, n_phys: int) -> int:
-    n_anc = n_phys if n_anc is None else int(n_anc)
+    n_anc = n_phys if n_anc is None else n_anc
     if n_anc < n_phys:
-        raise ValueError(f"n_anc ({n_anc}) must be >= N_AB ({n_phys}) for a general mixed state.")
+        raise ValueError(f"A general state of {n_phys} modes needs as many ancillary modes, got {n_anc}.")
     return n_anc
 
 
-def _paired_modes(diagonal: Array, upper: Array, lower: Array, vacuum: float, n_anc: int) -> Array:
-    r"""Couple mode $i$ to ancilla $i$ by $\begin{pmatrix} d_i & u_i \\ l_i & d_i \end{pmatrix}$, with `vacuum` on the diagonal of the other ancillas."""
-    n = diagonal.shape[-1]
-    i = jnp.arange(n)
-    rest = jnp.full(n_anc - n, vacuum, diagonal.dtype)
-    blocks = jnp.diag(jnp.concatenate((diagonal, diagonal, rest)))
-    return blocks.at[i, n + i].set(upper).at[n + i, i].set(lower)
+def _with_ancillas(blocks: Array, vacuum: Array, copies: tuple[int, ...] | None) -> Array:
+    r"""Covariance with the `blocks` of the modes and their copies, and further ancillas in the `vacuum`."""
+    n, total = blocks.shape[-1] // 4, vacuum.shape[-1] // 2
+    ancillas = range(n) if copies is None else copies
+    order = jnp.concatenate([bosons.blocked_indices(total, sites) for sites in (range(n), [n + k for k in ancillas])])
+    return vacuum.at[jnp.ix_(order, order)].set(blocks)
 
 
 def boson_canonical_purification(
-    Gamma_b_AB: Array,
-    n_anc: int | None = None,
-) -> tuple[Array, Array, Array]:
-    r"""Build a pure canonical bosonic Gaussian purification of $\Gamma_{b,AB}$ in blocked $(x, p)$ order.
+    Gamma_b: Array, n_anc: int | None = None, copies: tuple[int, ...] | None = None
+) -> Array:
+    r"""Covariance of the canonical purification $|\sqrt{\rho}\rangle$ of a bosonic Gaussian state.
 
-    Uses the Layer-0 Williamson decomposition $\Gamma_{b,AB} = S \mathrm{diag}(\nu, \nu) S^{\mathsf{T}}$
-    (`metaplectic.williamson_decomposition`) with $\nu_i = \cosh(2 r_i) \ge 1$ and correlates
-    each mixed mode with an ancillary mode via $\sinh(2 r_i) = \sqrt{\nu_i^2 - 1}$
-    (Windt et al., Eq. 105). Any extra ancillary modes ($N_{\mathrm{anc}} > N_{AB}$) are
-    initialized in the vacuum ($\Gamma = I$).
+    With the Williamson form $\Gamma_b = S\,\mathrm{diag}(\nu, \nu)\,S^{\mathsf{T}}$ and the time reversal
+    $D: p \mapsto -p$, the copy of the modes has the covariance $D \Gamma_b D$ and is coupled to them by
+    $S\,\mathrm{diag}(\sqrt{\nu^2 - 1}, \sqrt{\nu^2 - 1})\,S^{\mathsf{T}} D$. Neither block depends on the
+    phases of the normal modes, which $S$ leaves open.
 
-    Parameters
-    ----------
-    Gamma_b_AB : Array
-        Symmetric positive-definite blocked covariance matrix of shape `(2*N_AB, 2*N_AB)`.
-    n_anc : int or None, optional
-        Number of ancillary bosonic modes ($N_{\mathrm{anc}} \ge N_{AB}$). Defaults to $N_{AB}$.
-
-    Returns
-    -------
-    tuple[Array, Array, Array]
-        `(Gamma_b_pure, S_AB, nu)` where `Gamma_b_pure` has shape `(2*(N_AB + n_anc), 2*(N_AB + n_anc))`,
-        satisfies $\Gamma_{b,\mathrm{pure}}\sigma\Gamma_{b,\mathrm{pure}} = \sigma$, and restricts
-        identically to `Gamma_b_AB` on the first $N_{AB}$ modes.
+    `Gamma_b` has shape `(2*n, 2*n)`. The ancilla `copies[j]` holds the copy of mode `j` (by default the
+    first `n` ancillas in this order), and the other ones of the `n_anc >= n` ancillas are in the vacuum.
+    Returns the pure covariance of shape `(2*(n + n_anc), 2*(n + n_anc))`.
     """
-    n_phys = Gamma_b_AB.shape[-1] // 2
-    n_anc = _ancilla_count(n_anc, n_phys)
-    S, nu = metaplectic.williamson_decomposition(0.5 * (Gamma_b_AB + Gamma_b_AB.T))
-    nu = jnp.maximum(nu, 1.0)
-    sinh = jnp.sqrt(nu * nu - 1.0)
-    x = _paired_modes(nu, sinh, sinh, 1.0, n_anc)
-    p = _paired_modes(nu, -sinh, -sinh, 1.0, n_anc)
-    zero = jnp.zeros_like(x)
-    S_full = _on_modes(S, range(n_phys), n_phys + n_anc)
-    Gamma = S_full @ jnp.block([[x, zero], [zero, p]]) @ S_full.T
-    return 0.5 * (Gamma + Gamma.T), S, nu
+    n = Gamma_b.shape[-1] // 2
+    Gamma = 0.5 * (Gamma_b + Gamma_b.T)
+    # With Gamma = L L^T, the eigenvalues of i L^T sigma L are +-nu, and L f(i L^T sigma L) L^T = S nu f(nu) S^T
+    # for an even function f. Its derivative exists also for equal nu, where S has none.
+    L = jnp.linalg.cholesky(Gamma)
+    _, root = symmetric_function(
+        lambda nu: jnp.sqrt(jnp.maximum(1 - 1 / nu**2, 0)), 1j * L.T @ bosons.apply_sigma(L)
+    )
+    D = jnp.repeat(jnp.array([1, -1], Gamma.dtype), n)
+    coupling = L @ root.real @ L.T * D
+    vacuum = jnp.eye(2 * (n + _ancilla_count(n_anc, n)), dtype=Gamma.dtype)
+    blocks = jnp.block([[Gamma, coupling], [coupling.T, D[:, None] * Gamma * D]])
+    return _with_ancillas(blocks, vacuum, copies)
 
 
 def fermion_canonical_purification(
-    Gamma_m_AB: Array,
-    n_anc: int | None = None,
-) -> tuple[Array, Array, Array]:
-    r"""Build a pure canonical fermionic Gaussian purification of $\Gamma_{m,AB}$ in blocked $(a_1, a_2)$ order.
+    Gamma_m: Array, n_anc: int | None = None, copies: tuple[int, ...] | None = None
+) -> Array:
+    r"""Majorana covariance of the canonical purification $|\sqrt{\rho}\rangle$ of a fermionic Gaussian state.
 
-    Uses `metaplectic.majorana_schur_decomposition` to write
-    $\Gamma_{m,AB} = O (-\sigma \mathrm{diag}(\lambda, \lambda)) O^{\mathsf{T}}$ with
-    $\lambda_i = \cos(2 r_i) \in [0, 1]$, then pairs each physical mode with an ancillary
-    mode using $\sin(2 r_i) = \sqrt{1 - \lambda_i^2}$ (Windt et al., Eq. 105). Any extra
-    ancillary modes ($N_{\mathrm{anc}} > N_{AB}$) are placed in the vacuum ($\Gamma_m = -\sigma$).
+    It is $\sqrt{\rho}$ applied to the product of the pairs $(1 + c_k^\dagger c_k'^\dagger)|0\rangle$ of every
+    mode with its copy. With $X: a_1 \leftrightarrow a_2$, the copy has the covariance $-X \Gamma_m X$ and is
+    coupled to the modes by $-\sqrt{I + \Gamma_m^2}\,X$. The state has even fermion parity.
 
-    Parameters
-    ----------
-    Gamma_m_AB : Array
-        Real skew-symmetric blocked Majorana covariance of shape `(2*N_AB, 2*N_AB)` with
-        $0 \le -\Gamma_{m,AB}^2 \le I$.
-    n_anc : int or None, optional
-        Number of ancillary fermionic modes ($N_{\mathrm{anc}} \ge N_{AB}$). Defaults to $N_{AB}$.
-
-    Returns
-    -------
-    tuple[Array, Array, Array]
-        `(Gamma_m_pure, O_AB, lam)` where `Gamma_m_pure` satisfies $\Gamma_{m,\mathrm{pure}}^2 = -I$,
-        $\Gamma_{m,\mathrm{pure}}^{\mathsf{T}} = -\Gamma_{m,\mathrm{pure}}$, and restricts identically
-        to `Gamma_m_AB` on the first $N_{AB}$ modes.
+    `Gamma_m` has shape `(2*n, 2*n)`. The ancillas are arranged as in `boson_canonical_purification`.
     """
-    n_phys = Gamma_m_AB.shape[-1] // 2
-    n_anc = _ancilla_count(n_anc, n_phys)
-    O, lam = metaplectic.majorana_schur_decomposition(0.5 * (Gamma_m_AB - Gamma_m_AB.T))
-    lam = jnp.clip(lam, 0.0, 1.0)
-    sin = jnp.sqrt(1.0 - lam * lam)
-    # The block between a_1 and a_2 is orthogonal, so the full covariance squares to -I.
-    block = _paired_modes(-lam, -sin, sin, -1.0, n_anc)
-    zero = jnp.zeros_like(block)
-    O_full = _on_modes(O, range(n_phys), n_phys + n_anc)
-    Gamma = O_full @ jnp.block([[zero, block], [-block.T, zero]]) @ O_full.T
-    return 0.5 * (Gamma - Gamma.T), O, lam
+    n = Gamma_m.shape[-1] // 2
+    Gamma = 0.5 * (Gamma_m - Gamma_m.T)
+    _, root = symmetric_function(lambda x: jnp.sqrt(jnp.maximum(1 - x * x, 0)), 1j * Gamma)
+    coupling = -jnp.roll(root.real, n, axis=1)
+    vacuum = -bosons.symplectic_matrix(n + _ancilla_count(n_anc, n), Gamma.dtype)
+    blocks = jnp.block([[Gamma, coupling], [-coupling.T, -jnp.roll(Gamma, (n, n), axis=(0, 1))]])
+    return _with_ancillas(blocks, vacuum, copies)
 
 
 # ---------------------------------------------------------------------------
-# Spectral objectives
+# Entropy and complexity
 # ---------------------------------------------------------------------------
 
 
@@ -180,156 +125,99 @@ def _fermion_entropy(Gamma_m: Array) -> Array:
 
 
 def boson_gaussian_complexity_sq(Gamma_b_T: Array, Gamma_b_R: Array) -> Array:
-    r"""Squared bosonic Nielsen circuit complexity $\mathcal{C}^2 = \frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
+    r"""Squared circuit complexity of a pure bosonic state $T$ relative to another one $R$.
 
-    For pure bosonic states with $\Delta = -J_T J_R = \Gamma_{b,T} \Gamma_{b,R}^{-1}$,
-    reduces to the real symmetric positive-definite spectrum of
-    $M = L_R^{-1} \Gamma_{b,T} L_R^{-\mathsf{T}}$ ($\Gamma_{b,R} = L_R L_R^{\mathsf{T}}$):
-    $\mathcal{C}^2 = \frac{1}{8}\sum_k (\ln \lambda_k)^2$.
+    $\mathcal{C}^2 = \frac{1}{8}\mathrm{tr}\ln^2(\Gamma_{b,T}\Gamma_{b,R}^{-1})$ (`arXiv:2009.11884`,
+    Eq. (180)). The eigenvalues are those of the symmetric matrix $L^{-1}\Gamma_{b,T}L^{-\mathsf{T}}$ with
+    $\Gamma_{b,R} = L L^{\mathsf{T}}$. They form pairs $\lambda, 1/\lambda$, of which only the larger one is
+    accurate for strongly squeezed states.
     """
     Gamma_b_T, Gamma_b_R = jnp.broadcast_arrays(Gamma_b_T, Gamma_b_R)
-    L_R = jnp.linalg.cholesky(0.5 * (Gamma_b_R + Gamma_b_R.mT))
-    half = solve_triangular(L_R, 0.5 * (Gamma_b_T + Gamma_b_T.mT), lower=True)
-    M = solve_triangular(L_R, half.mT, lower=True)
-    log_lam = jnp.log(jnp.maximum(jnp.linalg.eigvalsh(M), 1.0e-30))
-    return jnp.sum(log_lam * log_lam, axis=-1) / 8.0
+    L = jnp.linalg.cholesky(0.5 * (Gamma_b_R + Gamma_b_R.mT))
+    half = solve_triangular(L, 0.5 * (Gamma_b_T + Gamma_b_T.mT), lower=True)
+    ratio = jnp.linalg.eigvalsh(solve_triangular(L, half.mT, lower=True))
+    return jnp.sum(jnp.log(ratio[..., ratio.shape[-1] // 2 :]) ** 2, axis=-1) / 4
 
 
-@jax.custom_vjp
 def fermion_gaussian_complexity_sq(Gamma_m_T: Array, Gamma_m_R: Array) -> Array:
-    r"""Squared fermionic Nielsen circuit complexity $\mathcal{C}^2 = -\frac{1}{8}\mathrm{tr}\log^2(\Delta)$ (Eq. 180).
+    r"""Squared circuit complexity of a pure fermionic state $T$ relative to another one $R$.
 
-    For pure fermionic states ($\Gamma_m^2 = -I$), the relative covariance
-    $\Delta = -\Gamma_{m,T}\Gamma_{m,R} = \Gamma_{m,T}\Gamma_{m,R}^{\mathsf{T}} \in \mathrm{SO}(2N)$
-    has eigenvalues $e^{\pm i\theta_k}$ with $2\sin(|\theta_k|/2) = \sigma_k(\Delta - I)$.
-    Evaluates $\mathcal{C}^2 = \frac{1}{8}\sum_{k=1}^{2N} \theta_k^2$ to full machine precision
-    even as $\theta_k \to 0$, with exact analytical reverse-mode gradient
-    $d\mathcal{C}^2 = -\frac{1}{4}\mathrm{tr}(\log(\Delta)\,\Delta^{\mathsf{T}}\,d\Delta)$.
+    $\mathcal{C}^2 = -\frac{1}{8}\mathrm{tr}\ln^2\Delta$ with the rotation
+    $\Delta = -\Gamma_{m,T}\Gamma_{m,R}$ (`arXiv:2009.11884`, Eq. (180)). Its eigenvalues are
+    $e^{\pm i\theta_k}$. The singular values $2\sin(\theta_k/2)$ of $\Delta - I$ and $2\cos(\theta_k/2)$ of
+    $\Delta + I$ together give every angle in $[0, \pi]$ with full precision and a bounded derivative.
+    Occupied modes have $\theta_k = \pi$ relative to the vacuum. A single such pair belongs to states of
+    opposite fermion parity, which no Gaussian circuit connects.
     """
-    return _fermion_cop_sq_fwd(Gamma_m_T, Gamma_m_R)[0]
-
-
-def _fermion_cop_sq_fwd(Gamma_m_T: Array, Gamma_m_R: Array):
     Delta = -(Gamma_m_T @ Gamma_m_R)
-    n = Delta.shape[-1]
-    eye = jnp.broadcast_to(jnp.eye(n, dtype=Delta.dtype), Delta.shape)
-    s = jnp.linalg.svd(Delta - eye, compute_uv=False)
-    theta = 2.0 * jnp.arcsin(jnp.clip(0.5 * s, 0.0, 1.0))
-    val = jnp.sum(theta * theta, axis=-1) / 8.0
-    return val, (Gamma_m_T, Gamma_m_R, Delta)
-
-
-def _fermion_cop_sq_bwd(res, g_out: Array):
-    Gamma_m_T, Gamma_m_R, Delta = res
-    L = so_matrix_log(Delta)
-    # d(C^2) = -(1/4) Tr(L Delta^T dDelta) = Tr( (-(1/4) Delta L^T)^T dDelta ) = Tr((+0.25 Delta L)^T dDelta)
-    G_Delta = 0.25 * (Delta @ L)
-    # Delta = -Gamma_m_T @ Gamma_m_R => dDelta = -dG_T G_R - G_T dG_R
-    grad_T = -(G_Delta @ Gamma_m_R.mT)
-    grad_T = 0.5 * (grad_T - grad_T.mT)
-    grad_R = -(Gamma_m_T.mT @ G_Delta)
-    grad_R = 0.5 * (grad_R - grad_R.mT)
-    g_scale = g_out[..., None, None] if g_out.ndim > 0 else g_out
-    return (g_scale * grad_T, g_scale * grad_R)
-
-
-fermion_gaussian_complexity_sq.defvjp(_fermion_cop_sq_fwd, _fermion_cop_sq_bwd)
+    eye = jnp.eye(Delta.shape[-1], dtype=Delta.dtype)
+    sin, cos = (jnp.linalg.svd(Delta - sign * eye, compute_uv=False) for sign in (1, -1))
+    half_angle = jnp.arctan2(sin, cos[..., ::-1])  # both lists of singular values are in descending order
+    return 0.5 * jnp.sum(half_angle**2, axis=-1)
 
 
 # ---------------------------------------------------------------------------
-# Minimization over the ancillary modes
+# Minimization over Gaussian purifications
 # ---------------------------------------------------------------------------
 
 
-def _minimize_over_ancilla(
-    objective, group, starts: Array, Gamma_pure: Array, *, transpose_sign: float, **options
-) -> SolveResult:
-    r"""Minimize `objective` of the purified covariance over transformations $M$ of the ancillary modes.
+def _minimize_over_ancillas(objective, group, Gamma_pure: Array, n_anc: int, starts, **options) -> SolveResult:
+    r"""Minimize `objective` of the purified covariance over the transformations $M$ of the ancillas in `group`.
 
-    `transpose_sign` is $+1$ for symmetric $\Gamma_b$ and $-1$ for antisymmetric $\Gamma_m$.
-
-    The `SolveResult` of the winning start holds the ancillary transformation $M$ in `value`
-    and the optimum in `objective`; `aux["Gamma_pure"]` is the purified covariance in global
-    blocked order $(A, B, A', B')$ and `aux["start_objectives"]` the final objective of every
-    start, NaN for a start that ended at a non-finite point.
+    `starts` holds the number of starts, the size of the random generators and the seed. The result has $M$
+    in `value`, the covariance of the best purification in `aux["Gamma_pure"]`, and the final objective of
+    every start in `aux["start_objectives"]` (NaN for a start that ended at a non-finite point).
     """
-    n_anc = starts.shape[-1] // 2
-    n_phys = Gamma_pure.shape[-1] // 2 - n_anc
+    total = Gamma_pure.shape[-1] // 2
+    idx = bosons.blocked_indices(total, range(total - n_anc, total))
 
     def purified(M: Array) -> Array:
-        return transform_ancilla(Gamma_pure, M, n_phys, n_anc)
+        full = jnp.eye(2 * total, dtype=M.dtype).at[jnp.ix_(idx, idx)].set(M)
+        return full @ Gamma_pure @ full.T
 
+    count, scale, seed = starts
+    first = random_group_elements(
+        group, jax.random.PRNGKey(seed), count, 2 * n_anc, scale=scale, dtype=Gamma_pure.dtype
+    )
     problem = ManifoldProblem.from_manifold(group, lambda M: objective(purified(M)))
-    res = minimize_multistart(problem, starts, LBFGS(**options))
-    best = purified(res.value)
-    return replace(
-        res,
-        aux={"Gamma_pure": 0.5 * (best + transpose_sign * best.T), "start_objectives": res.aux},
+    res = minimize_multistart(problem, first, LBFGS(**options))
+    return replace(res, aux={"Gamma_pure": purified(res.value), "start_objectives": res.aux})
+
+
+def _minimize_boson(objective, Gamma_pure: Array, n_anc: int, starts, tol, max_steps) -> SolveResult:
+    # The group is not compact: change charts at unit norm, before the cap on the Cayley step is reached.
+    return _minimize_over_ancillas(
+        objective, SymplecticGroupManifold(), Gamma_pure, n_anc, starts,
+        gtol=tol, max_steps=max_steps, radius=1.0, memory=20,
     )
 
 
-def _minimize_boson(
-    objective, Gamma_pure: Array, n_anc: int, n_restarts: int, init_scale, tol, max_steps, seed, use_expm: bool
-) -> SolveResult:
-    """Minimize over symplectic transformations of `n_anc` ancillary modes."""
-    group = SymplecticGroupManifold(use_expm=use_expm)
-    starts = random_group_elements(
-        group, jax.random.PRNGKey(seed), n_restarts, 2 * n_anc, scale=init_scale, dtype=Gamma_pure.dtype
-    )
-    # The group is not compact: change charts at unit norm, before reaching the cap on the Cayley step.
-    return _minimize_over_ancilla(
-        objective, group, starts, Gamma_pure, transpose_sign=1.0, gtol=tol, max_steps=max_steps, radius=1.0, memory=20
+def _minimize_fermion(objective, Gamma_pure: Array, n_anc: int, starts, tol, max_steps) -> SolveResult:
+    # A reflection of the ancillas changes the fermion parity. It is not needed: reflecting one mode of A'
+    # or B' leaves the entropy unchanged, and the complexity is defined for even states only.
+    return _minimize_over_ancillas(
+        objective, UnitaryGroupManifold(), Gamma_pure, n_anc, starts, gtol=tol, max_steps=max_steps
     )
 
 
-def _minimize_fermion(
-    objective, Gamma_pure: Array, n_anc: int, n_restarts: int, init_scale, tol, max_steps, seed,
-    include_reflections: bool, use_expm: bool,
-) -> SolveResult:
-    r"""Minimize over orthogonal transformations of `n_anc` ancillary modes.
-
-    With `include_reflections`, every second start has $\det M = -1$: the group has two components,
-    and a minimization stays in the one where it starts.
-    """
-    group = OrthogonalGroupManifold(use_expm=use_expm)
-    starts = random_group_elements(
-        group, jax.random.PRNGKey(seed), n_restarts, 2 * n_anc, scale=init_scale, dtype=Gamma_pure.dtype
-    )
-    if include_reflections:
-        starts = starts.at[1::2, :, 0].multiply(-1.0)
-    return _minimize_over_ancilla(
-        objective, group, starts, Gamma_pure, transpose_sign=-1.0, gtol=tol, max_steps=max_steps
-    )
+class _Cut(NamedTuple):
+    n_anc: int
+    modes: tuple[int, ...]  # of AA', in the order (A, B, A', B')
+    copies: tuple[int, ...]  # ancillas that hold the copies of AB in the first start
 
 
-def _complexity_from_squared(res: SolveResult) -> SolveResult:
-    r"""Turn a minimum of $\mathcal{C}^2$ into one of $\mathcal{C}$, for the optimum and every start."""
-    starts = res.aux["start_objectives"]
-    return replace(
-        res,
-        objective=jnp.sqrt(jnp.maximum(res.objective, 0.0)),
-        aux={**res.aux, "start_objectives": jnp.sqrt(jnp.maximum(starts, 0.0))},
-    )
-
-
-# ---------------------------------------------------------------------------
-# High-level Gaussian EoP & CoP solvers
-# ---------------------------------------------------------------------------
-
-
-def _purified_cut(Gamma_AB: Array, n_A: int, n_B: int, n_Ap: int | None, n_Bp: int | None) -> tuple[int, tuple[int, ...]]:
-    r"""Check the mode counts, and return the number of ancillas with the modes of $AA'$ in the order $(A, B, A', B')$."""
+def _cut(size: int, n_A: int, n_B: int, n_Ap: int | None, n_Bp: int | None) -> _Cut:
+    r"""Check the mode counts, and place the copy of $A$ in $A'$ and the copy of $B$ in $B'$ if both fit."""
     n_phys = n_A + n_B
-    if Gamma_AB.shape != (2 * n_phys, 2 * n_phys):
-        raise ValueError(f"Expected a covariance of shape ({2 * n_phys}, {2 * n_phys}), got {Gamma_AB.shape}.")
+    if size != n_phys:
+        raise ValueError(f"Expected a state of n_A + n_B = {n_phys} modes, got one of {size}.")
     n_Ap = n_A if n_Ap is None else n_Ap
     n_Bp = n_B if n_Bp is None else n_Bp
-    if n_Ap + n_Bp < n_phys:
-        raise ValueError(f"Total ancillary modes {n_Ap + n_Bp} must be >= n_A + n_B = {n_phys}.")
-    return n_Ap + n_Bp, (*range(n_A), *range(n_phys, n_phys + n_Ap))
+    copies = (*range(n_A), *range(n_Ap, n_Ap + n_B)) if n_Ap >= n_A and n_Bp >= n_B else tuple(range(n_phys))
+    return _Cut(_ancilla_count(n_Ap + n_Bp, n_phys), (*range(n_A), *range(n_phys, n_phys + n_Ap)), copies)
 
 
-@jax.jit(static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts", "use_expm"))
+@partial(jax.jit, static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts"))
 def gaussian_eop_boson(
     Gamma_b_AB: Array,
     n_A: int,
@@ -342,54 +230,50 @@ def gaussian_eop_boson(
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-    use_expm: bool = False,
 ) -> SolveResult:
-    r"""Compute bosonic Gaussian Entanglement of Purification (EoP) on $\mathrm{Sp}(2N_{A'B'}, \mathbb{R})$.
+    r"""Entanglement of purification of a bosonic Gaussian state over Gaussian purifications.
 
-    Minimizes $S(\Gamma_{b,AA'})$ over pure Gaussian purifications
-    $\Gamma_{b,\mathrm{pure}}(M) = (I_{AB} \oplus M) \Gamma_{b,0} (I_{AB} \oplus M)^{\mathsf{T}}$
-    with $M \in \mathrm{Sp}(2(N_{A'} + N_{B'}), \mathbb{R})$ using compiled multi-start
-    Optax L-BFGS in local coordinates.
+    Minimizes $S_{AA'}$ over the symplectic transformations $M \in \mathrm{Sp}(2(N_{A'} + N_{B'}), \mathbb{R})$
+    of the ancillas.
 
     Parameters
     ----------
     Gamma_b_AB : Array
-        Mixed bosonic covariance matrix of subsystem $AB$ in blocked $(x_A, x_B, p_A, p_B)$ order.
+        Covariance of $AB$ in blocked order $(x_A, x_B, p_A, p_B)$.
     n_A, n_B : int
-        Mode counts in physical subsystems $A$ and $B$.
+        Numbers of modes in $A$ and $B$.
     n_Ap, n_Bp : int or None, optional
-        Mode counts in purifying subsystems $A'$ and $B'$. Default to `n_A` and `n_B`
-        (minimal purification of Conjecture 2).
+        Numbers of modes in $A'$ and $B'$, by default `n_A` and `n_B`, for which
+        `arXiv:2009.11884` conjectures the lowest entropy. Their sum is at least `n_A + n_B`.
     n_restarts : int, default=8
-        Number of restarts (the first starts at the canonical purification).
+        Number of starts: the canonical purification and random transformations of its ancillas. Ancillas
+        beyond `n_A + n_B` are in the vacuum of the first start, which is stationary with respect to them:
+        only the random starts can make use of them.
     init_scale : float, default=0.6
-        Frobenius scale of random $\mathfrak{sp}(2N_{\mathrm{anc}}, \mathbb{R})$ perturbations.
+        Frobenius norm of the generators of the random starts.
     tol : float, default=1e-10
-        Gradient-norm stopping tolerance.
+        Tolerance for the largest entry of the gradient.
     max_steps : int, default=400
-        Maximum iterations per restart.
+        Largest number of steps per start.
     seed : int, default=0
-        PRNG seed for multi-start perturbations.
-    use_expm : bool, default=False
-        Use exact `expm` instead of the Cayley retraction (Eq. 153).
+        Seed of the random starts.
 
     Returns
     -------
     SolveResult
-        Optimal $M_{A'B'} \in \mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$ in `value`, the EoP
-        in nats in `objective`, and the purified covariance $\Gamma_{b,\mathrm{pure}}$ in
-        `aux["Gamma_pure"]`.
+        The entropy in nats in `objective` and $M$ in `value`. `aux` holds the covariance of the best
+        purification (`"Gamma_pure"`) and the final entropy of every start (`"start_objectives"`).
     """
-    n_anc, cut = _purified_cut(Gamma_b_AB, n_A, n_B, n_Ap, n_Bp)
-    Gamma_pure, _, _ = boson_canonical_purification(Gamma_b_AB, n_anc)
+    cut = _cut(Gamma_b_AB.shape[-1] // 2, n_A, n_B, n_Ap, n_Bp)
 
-    def objective(Gamma: Array) -> Array:
-        return boson_gaussian_entropy(metaplectic.restrict_covariance(Gamma, cut))
+    def entropy(Gamma: Array) -> Array:
+        return boson_gaussian_entropy(metaplectic.restrict_covariance(Gamma, cut.modes))
 
-    return _minimize_boson(objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, use_expm)
+    canonical = boson_canonical_purification(Gamma_b_AB, cut.n_anc, cut.copies)
+    return _minimize_boson(entropy, canonical, cut.n_anc, (n_restarts, init_scale, seed), tol, max_steps)
 
 
-@jax.jit(static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts", "include_reflections", "use_expm"))
+@partial(jax.jit, static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts"))
 def gaussian_eop_fermion(
     Gamma_m_AB: Array,
     n_A: int,
@@ -402,156 +286,174 @@ def gaussian_eop_fermion(
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-    include_reflections: bool = True,
-    use_expm: bool = False,
 ) -> SolveResult:
-    r"""Compute fermionic Gaussian Entanglement of Purification (EoP) on $\mathrm{O}(2N_{A'B'})$.
+    r"""Entanglement of purification of a fermionic Gaussian state over Gaussian purifications.
 
-    Minimizes $S(\Gamma_{m,AA'})$ over pure fermionic Gaussian purifications
-    $\Gamma_{m,\mathrm{pure}}(M) = (I_{AB} \oplus M) \Gamma_{m,0} (I_{AB} \oplus M)^{\mathsf{T}}$
-    with $M \in \mathrm{O}(2(N_{A'} + N_{B'}))$. When `include_reflections=True` (default),
-    multi-start seeds span both $\det M = +1$ and $\det M = -1$ connected components of
-    $\mathrm{O}(2N_{\mathrm{anc}})$.
+    Minimizes $S_{AA'}$ over the rotations $M \in \mathrm{SO}(2(N_{A'} + N_{B'}))$ of the ancillary Majorana
+    modes, for the Majorana covariance of $AB$ in blocked order. Parameters and result as in
+    `gaussian_eop_boson`.
     """
-    n_anc, cut = _purified_cut(Gamma_m_AB, n_A, n_B, n_Ap, n_Bp)
-    Gamma_pure, _, _ = fermion_canonical_purification(Gamma_m_AB, n_anc)
+    cut = _cut(Gamma_m_AB.shape[-1] // 2, n_A, n_B, n_Ap, n_Bp)
 
-    def objective(Gamma: Array) -> Array:
-        return _fermion_entropy(metaplectic.restrict_covariance(Gamma, cut))
+    def entropy(Gamma: Array) -> Array:
+        return _fermion_entropy(metaplectic.restrict_covariance(Gamma, cut.modes))
 
-    return _minimize_fermion(
-        objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, include_reflections, use_expm
-    )
+    canonical = fermion_canonical_purification(Gamma_m_AB, cut.n_anc, cut.copies)
+    return _minimize_fermion(entropy, canonical, cut.n_anc, (n_restarts, init_scale, seed), tol, max_steps)
 
 
-@jax.jit(static_argnames=("n_anc", "n_restarts", "use_expm"))
+def _root(res: SolveResult) -> SolveResult:
+    r"""Turn a minimum of $\mathcal{C}^2$ into one of $\mathcal{C}$."""
+    starts = jnp.sqrt(res.aux["start_objectives"])
+    return replace(res, objective=jnp.sqrt(res.objective), aux={**res.aux, "start_objectives": starts})
+
+
+@partial(jax.jit, static_argnames=("n_anc", "n_restarts"))
 def gaussian_cop_boson(
     Gamma_b_A: Array,
     n_anc: int | None = None,
-    Gamma_b_R: Array | None = None,
     *,
     n_restarts: int = 8,
     init_scale: float = 0.5,
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-    use_expm: bool = False,
 ) -> SolveResult:
-    r"""Compute bosonic Gaussian Complexity of Purification (CoP) Eq. (180) on $\mathrm{Sp}(2N_{\mathrm{anc}}, \mathbb{R})$.
+    r"""Complexity of purification of a bosonic Gaussian state over Gaussian purifications.
 
-    Minimizes the smooth squared circuit complexity $\mathcal{C}^2(\Gamma_{b,T}(M), \Gamma_{b,R})$
-    over all Gaussian purifications of $\Gamma_{b,A}$ with respect to the pure reference state
-    $\Gamma_{b,R}$ (defaults to the product vacuum $\Gamma_{b,R} = I_{2(N_A + N_{\mathrm{anc}})}$),
-    returning $\mathcal{C} = \sqrt{\mathcal{C}^2}$.
+    Minimizes the circuit complexity $\mathcal{C}$ (`boson_gaussian_complexity_sq`) of a purification with
+    `n_anc` ancillas relative to the vacuum of all modes. The tolerance applies to the gradient of
+    $\mathcal{C}^2$; other parameters and the result as in `gaussian_eop_boson`.
     """
     n_anc = _ancilla_count(n_anc, Gamma_b_A.shape[-1] // 2)
-    Gamma_pure, _, _ = boson_canonical_purification(Gamma_b_A, n_anc)
-    reference = jnp.eye(Gamma_pure.shape[-1], dtype=Gamma_pure.dtype) if Gamma_b_R is None else Gamma_b_R
+    canonical = boson_canonical_purification(Gamma_b_A, n_anc)
+    vacuum = jnp.eye(canonical.shape[-1], dtype=canonical.dtype)
 
     def objective(Gamma: Array) -> Array:
-        return boson_gaussian_complexity_sq(Gamma, reference)
+        return boson_gaussian_complexity_sq(Gamma, vacuum)
 
-    return _complexity_from_squared(
-        _minimize_boson(objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, use_expm)
-    )
+    return _root(_minimize_boson(objective, canonical, n_anc, (n_restarts, init_scale, seed), tol, max_steps))
 
 
-@jax.jit(static_argnames=("n_anc", "n_restarts", "include_reflections", "use_expm"))
+@partial(jax.jit, static_argnames=("n_anc", "n_restarts"))
 def gaussian_cop_fermion(
     Gamma_m_A: Array,
     n_anc: int | None = None,
-    Gamma_m_R: Array | None = None,
     *,
     n_restarts: int = 8,
     init_scale: float = 1.0,
     tol: float = 1.0e-10,
     max_steps: int = 400,
     seed: int = 0,
-    include_reflections: bool = True,
-    use_expm: bool = False,
 ) -> SolveResult:
-    r"""Compute fermionic Gaussian Complexity of Purification (CoP) Eq. (180) on $\mathrm{O}(2N_{\mathrm{anc}})$.
+    r"""Complexity of purification of a fermionic Gaussian state over Gaussian purifications.
 
-    Minimizes the smooth squared circuit complexity $\mathcal{C}^2(\Gamma_{m,T}(M), \Gamma_{m,R})$
-    with respect to the pure reference state $\Gamma_{m,R}$ (defaults to the product vacuum
-    $\Gamma_{m,R} = -\sigma_{2(N_A + N_{\mathrm{anc}})}$), returning exact Eq. (180)
-    $\mathcal{C} = \sqrt{-\frac{1}{8}\mathrm{tr}\log^2(-\Gamma_{m,T}\Gamma_{m,R})}$.
-
-    Note that `GaussianOptimization.m` (`GOCoPFerm`) and Table IV of `arXiv:2009.11884`
-    contain a factor-of-$1/\sqrt{2}$ typo from writing $\sqrt{\frac{i}{8}\mathrm{tr}\log^2\Delta}$
-    instead of $\sqrt{-\frac{1}{8}\mathrm{tr}\log^2\Delta}$; this function implements exact Eq. (180).
+    As `gaussian_cop_boson`, with the complexity of `fermion_gaussian_complexity_sq`. The code published with
+    `arXiv:2009.11884` takes the real part of $\sqrt{\frac{i}{8}\mathrm{tr}\ln^2\Delta}$, the form of its
+    Table IV, which is smaller than Eq. (180) by the factor $1/\sqrt{2}$.
     """
     n_anc = _ancilla_count(n_anc, Gamma_m_A.shape[-1] // 2)
-    Gamma_pure, _, _ = fermion_canonical_purification(Gamma_m_A, n_anc)
-    vacuum = -bosons.symplectic_matrix(Gamma_pure.shape[-1] // 2, Gamma_pure.dtype)
-    reference = vacuum if Gamma_m_R is None else Gamma_m_R
+    canonical = fermion_canonical_purification(Gamma_m_A, n_anc)
+    vacuum = -bosons.symplectic_matrix(canonical.shape[-1] // 2, canonical.dtype)
 
     def objective(Gamma: Array) -> Array:
-        return fermion_gaussian_complexity_sq(Gamma, reference)
+        return fermion_gaussian_complexity_sq(Gamma, vacuum)
 
-    return _complexity_from_squared(
-        _minimize_fermion(
-            objective, Gamma_pure, n_anc, n_restarts, init_scale, tol, max_steps, seed, include_reflections, use_expm
-        )
-    )
+    return _root(_minimize_fermion(objective, canonical, n_anc, (n_restarts, init_scale, seed), tol, max_steps))
 
 
 # ---------------------------------------------------------------------------
-# Analytical lower and upper bounds on EoP (Sec. VI.C of arXiv:2009.11884)
+# All purifications of a few fermionic modes
+# ---------------------------------------------------------------------------
+
+
+@partial(jax.jit, static_argnames=("n_A", "n_B", "n_Ap", "n_Bp", "n_restarts"))
+def exact_eop_fermion(
+    rho_AB: Array,
+    n_A: int,
+    n_B: int,
+    n_Ap: int | None = None,
+    n_Bp: int | None = None,
+    *,
+    n_restarts: int = 8,
+    init_scale: float = 1.2,
+    tol: float = 1.0e-10,
+    max_steps: int = 400,
+    seed: int = 0,
+) -> SolveResult:
+    r"""Entanglement of purification of a fermionic state over all purifications, in Fock space.
+
+    `rho_AB` is a density matrix in the basis of `fock.FermionFock(n_A + n_B)` that conserves the fermion
+    parity; it need not be Gaussian. Minimizes $S_{AA'}$ over the unitaries $U$ of the Fock space of $A'B'$
+    that conserve the parity, starting from the canonical purification. The number of parameters grows as
+    $4^{N_{A'} + N_{B'}} / 2$. Parameters as in `gaussian_eop_boson`; the result has the entropy in nats in
+    `objective`, $U$ in `value` and the final entropy of every start in `aux["start_objectives"]`.
+    """
+    dim = rho_AB.shape[-1]
+    n_anc, modes, copies = _cut(dim.bit_length() - 1, n_A, n_B, n_Ap, n_Bp)
+    space = fock.FermionFock(n_A + n_B + n_anc)
+    parity = np.bitwise_count(np.arange(1 << n_anc)) % 2
+    group = UnitaryGroupManifold(parity_mask=jnp.asarray(parity[:, None] == parity))
+
+    _, root = symmetric_function(lambda p: jnp.sqrt(jnp.maximum(p, 0)), rho_AB)
+    occupied = (np.arange(dim)[:, None] >> np.arange(n_A + n_B)[::-1]) & 1
+    # The same occupation of the copies. The sign orders the pairs of a mode and its copy, which makes the start
+    # a Gaussian state if `rho_AB` is one.
+    mirrored, particles = occupied @ 2 ** (n_anc - 1 - np.array(copies)), occupied.sum(1)
+    signs = jnp.asarray((-1.0) ** (particles * (particles - 1) // 2), root.real.dtype)
+    canonical = jnp.zeros((dim, 1 << n_anc), jnp.result_type(root, 1j)).at[:, mirrored].set(root * signs)
+
+    def entropy(U: Array) -> Array:
+        return fock.vn_entropy(fock.partial_trace((canonical @ U.T).reshape(-1), space, modes))
+
+    starts = random_group_elements(
+        group, jax.random.PRNGKey(seed), n_restarts, 1 << n_anc, scale=init_scale, dtype=canonical.dtype
+    )
+    problem = ManifoldProblem.from_manifold(group, entropy)
+    res = minimize_multistart(problem, starts, tol=tol, max_steps=max_steps)
+    return replace(res, aux={"start_objectives": res.aux})
+
+
+# ---------------------------------------------------------------------------
+# Bounds
 # ---------------------------------------------------------------------------
 
 
 def _eop_bounds(Gamma: Array, n_A: int, n_B: int, purification, entropy) -> dict[str, Array]:
-    n_phys = n_A + n_B
+    n = n_A + n_B
 
     def part(covariance: Array, modes) -> Array:
         return entropy(metaplectic.restrict_covariance(covariance, modes))
 
-    S_A, S_B, S_AB = part(Gamma, range(n_A)), part(Gamma, range(n_A, n_phys)), entropy(Gamma)
-    canonical, T_AB, _ = purification(Gamma)
-    # Eq. (192): T = T_AB (+) T_AB applies the mixing of the modes of AB also to A'B'.
-    symmetric = transform_ancilla(canonical, T_AB, n_phys, n_phys)
-    cut = (*range(n_A), *range(n_phys, n_phys + n_A))
+    S_A, S_B, S_AB = part(Gamma, range(n_A)), part(Gamma, range(n_A, n)), entropy(Gamma)
     return {
-        "S_A": S_A,
-        "S_B": S_B,
-        "S_AB": S_AB,
         "mutual_info_half": 0.5 * (S_A + S_B - S_AB),
-        "hashing_bound": jnp.maximum(jnp.maximum(S_A, S_B) - S_AB, 0.0),
-        "canonical_upper": part(canonical, cut),
-        "symmetric_upper": part(symmetric, cut),
-        "min_marginal_upper": jnp.minimum(S_A, S_B),
+        "hashing": jnp.maximum(jnp.maximum(S_A, S_B) - S_AB, 0),
+        "reflected": part(purification(Gamma), (*range(n_A), *range(n, n + n_A))),
+        "marginal": jnp.minimum(S_A, S_B),
     }
 
 
-def eop_analytical_bounds_boson(
-    Gamma_b_AB: Array,
-    n_A: int,
-    n_B: int,
-) -> dict[str, Array]:
-    r"""Compute analytical lower and upper bounds on bosonic $E_P(\rho_{AB})$ (Sec. VI.C).
+def eop_analytical_bounds_boson(Gamma_b_AB: Array, n_A: int, n_B: int) -> dict[str, Array]:
+    r"""Lower and upper bounds on the entanglement of purification $E_P$ of a bosonic Gaussian state, in nats.
 
-    Returns a dictionary with:
+    Lower bounds are
 
-    - ``"S_A"``, ``"S_B"``, ``"S_AB"``: subsystem von Neumann entropies in nats.
-    - ``"mutual_info_half"``: universal lower bound $\frac{1}{2} I(A:B) = \frac{1}{2}(S_A + S_B - S_{AB}) \le E_P$.
-    - ``"hashing_bound"``: hashing lower bound $\max(S_A - S_{AB}, S_B - S_{AB}, 0) \le E_F \le E_P$ (Eq. 190).
-    - ``"canonical_upper"``: $S(AA')$ of the unoptimized canonical purification
-      ($M_{A'B'} = I$, Eq. 192 starting point).
-    - ``"symmetric_upper"``: $S(AA')$ of the symmetric-transform purification
-      $T = T_{AB} \oplus T_{AB}$ (Eq. 192 of `arXiv:2009.11884`).
-    - ``"min_marginal_upper"``: trivial upper bound $\min(S_A, S_B)$ (obtained by placing
-      all purifying modes in $B'$ or $A'$).
+    - `"mutual_info_half"`: $\frac{1}{2} I(A{:}B) = \frac{1}{2}(S_A + S_B - S_{AB})$, because
+      $S_{AA'} = \frac{1}{2} I(AA'{:}BB')$ for a pure state;
+    - `"hashing"`: $\max(S_A, S_B) - S_{AB}$, or zero if this is negative.
+
+    Upper bounds are
+
+    - `"reflected"`: the reflected entropy (`arXiv:1905.00577`), which is $S_{AA'}$ of the canonical
+      purification;
+    - `"marginal"`: $\min(S_A, S_B)$, from the purifications with all ancillas in $B'$ or in $A'$.
     """
     return _eop_bounds(Gamma_b_AB, n_A, n_B, boson_canonical_purification, boson_gaussian_entropy)
 
 
-def eop_analytical_bounds_fermion(
-    Gamma_m_AB: Array,
-    n_A: int,
-    n_B: int,
-) -> dict[str, Array]:
-    r"""Compute analytical lower and upper bounds on fermionic $E_P(\rho_{AB})$ (Sec. VI.C)."""
+def eop_analytical_bounds_fermion(Gamma_m_AB: Array, n_A: int, n_B: int) -> dict[str, Array]:
+    r"""Lower and upper bounds on the entanglement of purification of a fermionic Gaussian state, as for bosons."""
     return _eop_bounds(Gamma_m_AB, n_A, n_B, fermion_canonical_purification, _fermion_entropy)
 
 
@@ -561,11 +463,11 @@ __all__ = [
     "boson_gaussian_entropy",
     "eop_analytical_bounds_boson",
     "eop_analytical_bounds_fermion",
+    "exact_eop_fermion",
     "fermion_canonical_purification",
     "fermion_gaussian_complexity_sq",
     "gaussian_cop_boson",
     "gaussian_cop_fermion",
     "gaussian_eop_boson",
     "gaussian_eop_fermion",
-    "transform_ancilla",
 ]
