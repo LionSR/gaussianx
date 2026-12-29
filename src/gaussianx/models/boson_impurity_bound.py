@@ -583,6 +583,7 @@ def exact_fock_bound_state(
 
     uncoupled = fock.boson_sector_matvec(jnp.diag(jnp.diagonal(H0)), tables)(jnp.ones(tables.dimension, H0.dtype))
     gaps = uncoupled - single_excitation_bound_state(model).energy
+    gaps = jnp.maximum(gaps, 1e-12 * jnp.max(gaps))  # The smallest one can vanish at Omega = 0.
     # `matvec` gives zero on states with two or more bosons on the impurity. The shift keeps them above the ground
     # state, whose energy can be positive on a finite bath.
     forbidden = jnp.where(impurity > 1, jnp.max(uncoupled), 0.0)

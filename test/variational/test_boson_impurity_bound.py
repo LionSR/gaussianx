@@ -104,12 +104,13 @@ def test_a_bath_without_a_level_at_zero():
         np.testing.assert_allclose(found.xi_g, exact.xi_g, rtol=1e-8)
 
 
-def test_without_coupling_the_lower_level_of_the_impurity_is_occupied():
+@pytest.mark.parametrize(("N", "half_width"), [(3, 4), (1, 40)])
+def test_without_coupling_the_lower_level_of_the_impurity_is_occupied(N, half_width):
     for Delta, excited in ((-0.2, 1), (0.3, 0)):
-        chain = bi.BosonImpurityModel.folded_chain(Delta, 0.0, 4)
-        found = bi.exact_fock_bound_state(chain, 3)
+        chain = bi.BosonImpurityModel.folded_chain(Delta, 0.0, half_width)
+        found = bi.exact_fock_bound_state(chain, N)
         lowest = jnp.linalg.eigvalsh(chain.hopping)[0]
-        np.testing.assert_allclose(found.energy, excited * Delta + (3 - excited) * lowest, atol=1e-12)
+        np.testing.assert_allclose(found.energy, excited * Delta + (N - excited) * lowest, atol=1e-12)
         np.testing.assert_allclose(found.impurity_occupation, excited, atol=1e-12)
 
 
