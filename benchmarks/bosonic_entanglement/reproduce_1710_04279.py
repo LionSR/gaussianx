@@ -1,561 +1,294 @@
-r"""Reproduce Figs. 1–7 of Hackl, Bianchi, Modak & Rigol, Phys. Rev. A 97, 032321 (2018), arXiv:1710.04279.
+r"""Compute Figs. 1 to 7 of `arXiv:1710.04279`, the growth of the entanglement between two bosonic modes.
 
-Lines are Gaussian entropies from `observable.entanglement`. Symbols are
-pair-sector evolutions from `models.bosonic_instability` at the published
-truncations. Every trajectory is cached by `gaussianx.experiment`.
+    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --workers 3      # compute the runs
+    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --stage collect  # the tables and the figures
+    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --stage plot     # only the figures
 
-    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py
-    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --plot-only
-    python benchmarks/bosonic_entanglement/reproduce_1710_04279.py --skip-plots --check-dt
+The states are superpositions of the pair states |n, n>. A space of T states holds those with n < T.
 """
 
-from __future__ import annotations
-
-import copy
-import json
-import math
-import time
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from functools import lru_cache
 from pathlib import Path
 
 import jax
+import jax.numpy as jnp
 import numpy as np
+import pandas as pd
+from jax import Array
+from jax.scipy.special import entr
+from scipy.linalg import eigh_tridiagonal
+from scipy.optimize import least_squares
 
-import gaussianx as ng
-from gaussianx.experiment import Choice, Config, Resources, Run, cache_or_run, run_cli, write_rows
-from gaussianx.models import bosonic_instability as bi
-from gaussianx.observable import entanglement as ent, spectra
+from digitize_1710_04279 import PANELS
+from figures_1710 import draw
+from gaussianx.experiment import Config, Run, SweepOptions, cache_or_run, make_files, records, run_cli
+from gaussianx.models import bosonic_instability as model
+from gaussianx.observable.entanglement import boson_gaussian_entanglement_trajectory
 
 HERE = Path(__file__).resolve().parent
-DATA_DIR = HERE / "data"
-ASSETS_DIR = HERE.parents[1] / "docs/assets/benchmarks/hackl_2018_entanglement_production"
-SEED = 1710
-SCAN_SEEDS = (1, 2, 3, 4, 5, 6, 7)
+DATA = HERE / "data"
 
 
-class InitialStateChoice(Choice):
-    """Tagged union base for pair-sector initial states."""
+def read(name: str) -> pd.DataFrame:
+    return pd.read_csv(DATA / f"{name}.csv", dtype={"panel": str, "curve": str})
 
 
-class FockPair(InitialStateChoice):
-    r"""Two-mode twin-Fock initial state $|n, n\rangle$."""
-
-    n_fock: int
-
-
-class RandomPair(InitialStateChoice):
-    r"""Normalized random pair-sector state $|\mathrm{ran}\rangle \propto \sum_{n=0}^{n_{\max}} c_n |n, n\rangle$."""
-
-    n_max: int = 100
-    seed: int = 1710
+def gaussian_entropy(coeffs: Array, delta: float, times: Array) -> Array:
+    """Entropy of one mode at U = 0 for the Gaussian state with the covariance matrix of sum_n c_n |n, n>."""
+    covariance, generator = model.pair_covariance(coeffs), model.quadratic_generator(delta)
+    return boson_gaussian_entanglement_trajectory(covariance, generator, times, [0]).von_neumann
 
 
-type AnyInitialState = FockPair | RandomPair
+class Quench(Config):
+    """Entropy of one mode while |n, n>, or the random state if `n` is missing, evolves in a space of `states` states.
 
-
-class TrajectorySpec(Config):
-    """Content-addressed specification for one exact pair-sector trajectory."""
+    `edge` is the total probability of the last 5% of these states, at the time where it is largest. The truncation
+    matters unless it is tiny.
+    """
 
     delta: float
     U: float
-    truncation: int
-    state: AnyInitialState
-    t_min: float
-    t_max: float
-    n_points: int
-    log_grid: bool = False
-    max_dt: float = 0.02
-    pade_order: int = 4
-    resources: Resources = Resources()
+    states: int
+    n: int | None
+    first: float
+    last: float
+    step: float
 
-    @property
-    def slug(self) -> str:
-        st_tag = (
-            f"n{self.state.n_fock}"
-            if isinstance(self.state, FockPair)
-            else f"ran{self.state.n_max}-s{self.state.seed}"
-        )
-        grid = "log" if self.log_grid else "lin"
-        return f"d{self.delta:g}-U{self.U:.1e}-T{self.truncation}-{st_tag}-{grid}-{self.t_max:g}"
+    def times(self) -> np.ndarray:
+        return self.first + self.step * np.arange(round((self.last - self.first) / self.step) + 1)
 
-
-class ReproConfig(Config):
-    """Figures to run and how to treat the trajectory cache."""
-
-    figures: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)
-    plot_only: bool = False
-    skip_plots: bool = False
-    check_dt: bool = False
-    force: bool = False
-    runs_dir: str = str(HERE / "runs")
-    resources: Resources = Resources()
-
-
-def initial_vector(state: AnyInitialState, truncation: int) -> np.ndarray:
-    if isinstance(state, RandomPair):
-        return bi.random_pair_state(n_max=state.n_max, truncation=truncation, seed=state.seed)
-    psi0 = np.zeros(truncation + 1, dtype=np.complex128)
-    psi0[state.n_fock] = 1.0
-    return psi0
-
-
-def time_grid(t_min: float, t_max: float, n_points: int, log_grid: bool) -> np.ndarray:
-    return (np.geomspace if log_grid else np.linspace)(t_min, t_max, n_points)
-
-
-def trajectory(spec: TrajectorySpec, cfg: ReproConfig) -> Run:
-    """Load one pair-sector trajectory, computing it first unless `plot_only` is set."""
-    if cfg.plot_only:
-        run = Run.of(spec, root=cfg.runs_dir)
-        if not run.complete:
-            raise FileNotFoundError(f"No cached run for {spec.slug}; rerun without --plot-only.")
-        return run
-
-    def compute(_run: Run):
-        start = time.perf_counter()
-        with jax.enable_x64():
-            res = bi.evolve_pair_sector_trajectory(
-                spec.delta,
-                spec.U,
-                spec.truncation,
-                initial_vector(spec.state, spec.truncation),
-                time_grid(spec.t_min, spec.t_max, spec.n_points, spec.log_grid),
-                max_dt=spec.max_dt,
-                pade_order=spec.pade_order,
-            )
-        arrays = {
-            name: np.asarray(getattr(res, name))
-            for name in ("times", "entropies", "renyi2", "mean_n", "boundary_weight")
-        }
-        metrics = {
-            "wall_s": time.perf_counter() - start,
-            "max_norm_defect": res.max_norm_defect,
-            "s_final": float(arrays["entropies"][-1]),
-            "s_max": float(arrays["entropies"].max()),
-            "max_boundary_weight": float(arrays["boundary_weight"].max()),
-        }
-        return metrics, arrays
-
-    return cache_or_run(spec, compute, root=cfg.runs_dir, force=cfg.force)
-
-
-def gaussian_entropy(delta: float, state: AnyInitialState, times: np.ndarray) -> np.ndarray:
-    r"""Entropy of the Gaussian state $\varrho_{|\psi\rangle}$ with the covariance of `state` under $\hat{H}(\Delta, 0)$."""
-    with jax.enable_x64():
-        n_max = state.n_max if isinstance(state, RandomPair) else state.n_fock + 1
-        Gamma0 = bi.pair_sector_gaussian_covariance(initial_vector(state, n_max))
-        K = bi.two_site_bose_hubbard_quadratic(delta)[1]
-        return np.asarray(ent.boson_gaussian_entanglement_trajectory(Gamma0, K, times, [0]).von_neumann)
+    def compute(self, run: Run):
+        p = model.pair_probabilities(self.delta, self.U, initial_state(run), self.times(), self.states)
+        edge = p[:, int(0.95 * self.states) :].sum(axis=1).max()
+        return {"edge": float(edge)}, {"entropy": entr(p).sum(axis=1)}
 
 
 # ---------------------------------------------------------------------------
-# Figure declarations
+# The random state of Eq. (82), whose 101 coefficients the paper does not list
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Panel:
-    """One panel: Gaussian lines `(label, delta, state)` and numerical series `(label, spec)`."""
-
-    tag: str
-    xlim: tuple[float, float]
-    ylim: tuple[float, float]
-    lines: tuple[tuple[str, float, AnyInitialState], ...]
-    series: tuple[tuple[str, TrajectorySpec], ...]
-    xticks: tuple[int, ...] = ()  # Set for a logarithmic time axis.
-    fill: bool = False
-    dotted: bool = False
-    legend: tuple[tuple[str, object], ...] = (("loc", "upper left"),)
-    inset: tuple[TrajectorySpec, ...] = ()
-    inset_ylim: tuple[float, float] = (0.0, 1.0)
+def amplitudes(quench: Quench, times: np.ndarray) -> np.ndarray:
+    """Real and imaginary part of <n| exp(iHt) |m> for m <= 100, with the axes time, part, n, m."""
+    diag, offdiag = map(np.asarray, model.pair_matrix(quench.delta, quench.U, quench.states))
+    energies, vectors = eigh_tridiagonal(diag, offdiag)
+    occupied = np.max(vectors[:101] ** 2, axis=0) > 1e-20
+    energies, vectors = energies[occupied], vectors[:, occupied]
+    parts = [[(vectors * wave(t * energies)) @ vectors[:101].T for wave in (np.cos, np.sin)] for t in times]
+    return np.array(parts, np.float32)  # half a gigabyte for the four panels
 
 
-VACUUM, RANDOM = FockPair(n_fock=0), RandomPair(n_max=100, seed=SEED)
-FOCKS = (50, 10, 1)
-# Larger occupations carry a wider energy distribution and need a smaller step.
-FOCK_DT = {1.5: {1: 0.03, 10: 0.015, 50: 0.008}, 1.0: {1: 0.12, 10: 0.05, 50: 0.025}}
-TWO_COLUMNS = (("loc", "upper left"), ("ncol", 2), ("columnspacing", 1.0))
-LOWER_RIGHT = (("loc", "lower right"),)
-# The random state has an energy spread near 100, and a step of 0.025 shifts its entropy by 0.08 nats.
-RANDOM_DT = (0.006, 0.0125)
-UNSTABLE, METASTABLE = r"(a) $\;\;\Delta = 1.5$", r"(b) $\;\;\Delta = 1.0$"
+def pair_entropy(coeffs: Array, amplitudes: Array) -> Array:
+    """Entropy of one mode at the time of these amplitudes."""
+    c = coeffs.astype(amplitudes.dtype)
+    return jnp.sum(entr(jnp.sum((amplitudes @ c) ** 2, axis=0) / (c @ c) + 1e-30))
 
 
-def ket(state: AnyInitialState) -> str:
-    return r"|\mathrm{ran}\rangle" if isinstance(state, RandomPair) else rf"|{state.n_fock},{state.n_fock}\rangle"
+def deviations() -> Callable[[tuple[float, ...]], tuple[np.ndarray, np.ndarray]]:
+    """Function of the coefficients that gives the deviations from published entropies, and their derivatives.
+
+    The data are the entropies in the smallest space of every panel of Figs. 3 and 7, and every tenth point of the two
+    lines in Fig. 3.
+    """
+    published = read("published").set_index(["panel", "curve"])
+    numerical = jax.jit(jax.vmap(jax.value_and_grad(pair_entropy), (None, 0)))
+    data = []
+    for panel in ("3a", "3b", "7a", "7b"):
+        curve = PANELS[panel].curves[-1]
+        points = published.loc[(panel, curve)]
+        data.append((numerical, (amplitudes(QUENCHES[panel][curve], points["x"]),), points["y"].to_numpy()))
+    line = jax.jit(lambda *args: (gaussian_entropy(*args), jax.jacrev(gaussian_entropy)(*args)))
+    for panel, delta in (("3a", 1.5), ("3b", 1.0)):
+        points = published.loc[(panel, "Gaussian")][::10]
+        data.append((line, (delta, points["x"].to_numpy()), points["y"].to_numpy()))
+
+    @lru_cache(maxsize=1)  # The solver asks for the deviations and for their derivatives one after the other.
+    def evaluate(coeffs: tuple[float, ...]) -> tuple[np.ndarray, np.ndarray]:
+        found = [(*function(np.array(coeffs), *args), entropies) for function, args, entropies in data]
+        differences = [values - entropies for values, _, entropies in found]
+        return np.concatenate(differences), np.concatenate([slopes for _, slopes, _ in found]).astype(float)
+
+    return evaluate
 
 
-def rho(state: AnyInitialState) -> str:
-    return rf"\varrho_{{{ket(state)}}}"
+class RandomState(Config):
+    """Normalized coefficients of the random state from least-squares fits to published entropies.
 
+    The fits start from `starts` sets of random numbers between 0 and 1. The array `fits` holds the root mean square
+    deviation of each and the overlap of its state with the best one.
+    """
 
-def power(U: float) -> str:
-    return rf"U=10^{{{round(math.log10(U))}}}"
+    starts: int
 
-
-def spec(delta, U, T, state, t_min, t_max, n_points, max_dt, pade_order, log_grid=False):
-    return TrajectorySpec(
-        delta=delta,
-        U=U,
-        truncation=T,
-        state=state,
-        t_min=t_min,
-        t_max=t_max,
-        n_points=n_points,
-        log_grid=log_grid,
-        max_dt=max_dt,
-        pade_order=pade_order,
-    )
-
-
-def figure1() -> tuple[Panel, Panel]:
-    def panel(tag, state, line_label, fill):
-        return Panel(
-            tag,
-            (0.0, 8.0),
-            (-0.4, 16.0),
-            tuple((rf"${line_label},\,\Delta={d}$", d, state) for d in (1.5, 1.0, 0.5)),
-            # The published symbols for Delta = 1.5 stop at t = 4.2.
-            tuple(
-                (
-                    rf"${ket(state)},\,\Delta={d}$",
-                    spec(d, 0.0, 50_000, state, 0.0, *((4.2, 36, 0.04) if d == 1.5 else (8.0, 65, 0.06)), 4),
-                )
-                for d in (1.5, 1.0, 0.5)
-            ),
-            fill=fill,
-            legend=TWO_COLUMNS,
-        )
-
-    one = FockPair(n_fock=1)
-    return panel("(a)", VACUUM, ket(VACUUM), False), panel("(b)", one, rho(one), True)
-
-
-def fock_panels(U_a: float, U_b: float, T_b: int, t_a: float, t_b: float, n_a: int, n_b: int, ylims):
-    """Figs. 2 and 6: twin-Fock states against their Gaussian parts."""
-    panels = []
-    for tag, delta, U, T, (t_min, t_max, n_points), xticks, ylim in (
-        (UNSTABLE, 1.5, U_a, 50_000, (0.0, t_a, n_a), (), ylims[0]),
-        (METASTABLE, 1.0, U_b, T_b, (1.0, t_b, n_b), tuple(x for x in (1, 2, 5, 10, 20, 50) if x <= t_b), ylims[1]),
-    ):
-        suffix = rf",\,{power(U)}" if U else ""
-        states = [FockPair(n_fock=n) for n in FOCKS]
-        panels.append(
-            Panel(
-                tag,
-                (t_min, t_max),
-                ylim,
-                tuple((rf"${rho(s)}{r',\,U=0' if U else ''}$", delta, s) for s in states),
-                tuple(
-                    (
-                        rf"${ket(s)}{suffix}$",
-                        spec(delta, U, T, s, t_min, t_max, n_points, FOCK_DT[delta][s.n_fock], 5),
-                    )
-                    for s in states
-                ),
-                xticks=xticks,
-                fill=not U,
-                legend=TWO_COLUMNS,
-            )
-        )
-    return tuple(panels)
-
-
-def truncation_panels(state, U_a, U_b, Ts_a, Ts_b, t_a, t_b, n_a, n_b, dts, pade_order, ylims, fill=False):
-    """Figs. 3, 4 and 7: one state at three truncations against the quadratic Gaussian curve."""
-    panels = []
-    for tag, delta, U, Ts, (t_min, t_max, n_points), max_dt, ylim in (
-        (UNSTABLE, 1.5, U_a, Ts_a, (0.0, t_a, n_a), dts[0], ylims[0]),
-        (METASTABLE, 1.0, U_b, Ts_b, (1.0, t_b, n_b), dts[1], ylims[1]),
-    ):
-        name = rho(state) if isinstance(state, RandomPair) else ket(state)
-        suffix = rf",\,{power(U)}" if U else ""
-        panels.append(
-            Panel(
-                tag,
-                (t_min, t_max),
-                ylim,
-                ((rf"${name}{r',\,U=0' if U else ''}$", delta, state),),
-                tuple(
-                    (
-                        rf"${ket(state)}{suffix},\,T={T}$",
-                        spec(delta, U, T, state, t_min, t_max, n_points, max_dt, pade_order),
-                    )
-                    for T in Ts
-                ),
-                xticks=tuple(x for x in (1, 2, 5, 10, 20, 50) if x <= t_max) if delta == 1.0 else (),
-                fill=fill,
-            )
-        )
-    return tuple(panels)
-
-
-def figure5() -> tuple[Panel, Panel]:
-    def inset(delta, U_grid):
-        specs = []
-        for U in map(float, U_grid):
-            if delta == 1.5:
-                # Truncations with no weight at the boundary. The peak time grows as ln(1 / U).
-                T = 25_000 if U < 5e-4 else 10_000 if U < 5e-3 else 3_000
-                t_end = min(5.5, max(2.2, 0.55 * math.log(1.0 / U) + 0.8))
-                specs.append(spec(delta, U, T, VACUUM, 0.0, round(t_end, 3), 100, 0.04, 4))
-            else:
-                T = 20_000 if U < 5e-6 else 8_000 if U < 5e-5 else 3_000
-                t_end = min(55.0, max(7.0, 1.55 * U**-0.25))
-                specs.append(spec(delta, U, T, VACUUM, 0.5, round(t_end, 3), 100, 0.15, 5))
-        return tuple(specs)
-
-    def main(delta, runs, **grid):
-        return tuple(
-            (rf"${ket(VACUUM)},\,{power(U)}$", spec(delta, U, 50_000, VACUUM, grid["t_min"], t_end, n, grid["dt"], grid["p"], grid["log"]))
-            for U, t_end, n in runs
-        )
-
-    line = rf"${ket(VACUUM)},\,U=0$"
-    return (
-        Panel(
-            UNSTABLE,
-            (0.0, 6.0),
-            (-0.5, 13.8),
-            ((line, 1.5, VACUUM),),
-            main(1.5, ((1e-4, 5.6, 120), (1e-3, 5.0, 110), (1e-2, 4.0, 90)), t_min=0.0, dt=0.04, p=4, log=False),
-            dotted=True,
-            legend=LOWER_RIGHT,
-            inset=inset(1.5, np.geomspace(1e-4, 1e-1, 25)),
-            inset_ylim=(2.0, 10.0),
-        ),
-        Panel(
-            METASTABLE,
-            (1.0, 250.0),
-            (1.1, 11.6),
-            ((line, 1.0, VACUUM),),
-            main(1.0, ((1e-6, 140.0, 140), (1e-5, 55.0, 100), (1e-4, 42.0, 90)), t_min=1.0, dt=0.18, p=5, log=True),
-            xticks=(1, 2, 5, 10, 20, 50, 100, 200),
-            dotted=True,
-            legend=LOWER_RIGHT,
-            inset=inset(1.0, np.geomspace(1e-6, 1e-3, 25)),
-            inset_ylim=(3.8, 8.2),
-        ),
-    )
-
-
-FIGURES = {
-    1: figure1,
-    2: lambda: fock_panels(0.0, 0.0, 100_000, 2.5, 20.0, 42, 20, ((-0.4, 13.0), (1.0, 13.0))),
-    3: lambda: truncation_panels(
-        RANDOM, 0.0, 0.0, (25_000, 10_000, 5_000), (25_000, 10_000, 5_000), 2.5, 20.0, 42, 20,
-        RANDOM_DT, 5, ((3.5, 11.2), (5.4, 11.8)), fill=True,
-    ),
-    4: lambda: truncation_panels(
-        VACUUM, 1e-4, 1e-6, (20_000, 10_000, 1_000), (10_000, 3_000, 500), 5.0, 50.0, 51, 26,
-        (0.04, 0.12), 4, ((-0.5, 11.2), (1.1, 8.9)),
-    ),
-    5: figure5,
-    6: lambda: fock_panels(1e-4, 1e-6, 50_000, 5.0, 50.0, 51, 26, ((-0.5, 18.2), (1.3, 14.8))),
-    7: lambda: truncation_panels(
-        RANDOM, 1e-4, 1e-6, (20_000, 10_000, 3_000), (30_000, 20_000, 5_000), 5.0, 50.0, 51, 26,
-        RANDOM_DT, 5, ((3.5, 18.2), (5.0, 15.0)),
-    ),
-}
-
-
-# ---------------------------------------------------------------------------
-# Numbers quoted on the benchmark page
-# ---------------------------------------------------------------------------
-
-
-def entropy_gap(a: Run, b: Run) -> float:
-    return float(np.max(np.abs(a.load_arrays()["entropies"] - b.load_arrays()["entropies"])))
-
-
-def inset_peaks(panel: Panel, cfg: ReproConfig) -> np.ndarray:
-    """Rows `(t_max, S_max)` of the first entropy maximum for each inset trajectory, at least 0.2 above the start."""
-    runs = [trajectory(s, cfg).load_arrays() for s in panel.inset]
-    found = [spectra.maxima(run["times"], run["entropies"], lowest=run["entropies"][0] + 0.2) for run in runs]
-    return np.array([(t[0], S[0]) for t, S in found])
-
-
-def figure_numbers(number: int, panels, runs, cfg: ReproConfig) -> dict:
-    """Per-figure checks. `runs[i][j]` is series `j` of panel `i`."""
-    data = [[run.load_arrays() for run in row] for row in runs]
-
-    def by_delta(i):
-        return {str(s.delta): d for (_, s), d in zip(panels[i].series, data[i], strict=True)}
-
-    def by_label(i, key=None):
-        """Key panel `i` by a spec field such as `truncation`, or by the Fock occupation."""
-        return {
-            str(getattr(s, key) if key else s.state.n_fock): d
-            for (_, s), d in zip(panels[i].series, data[i], strict=True)
-        }
-
-    if number == 1:
-        excess = [
-            {d: v["entropies"] - gaussian_entropy(float(d), panels[i].lines[0][2], v["times"]) for d, v in by_delta(i).items()}
-            for i in (0, 1)
+    def compute(self, run: Run):
+        evaluate = deviations()
+        settings = {"bounds": (0, np.inf), "max_nfev": 800, "ftol": 1e-7, "xtol": 1e-9, "gtol": 1e-12}
+        starts = [np.random.default_rng(seed).random(101) for seed in range(self.starts)]
+        fits = [
+            least_squares(lambda c: evaluate(tuple(c))[0], start, lambda c: evaluate(tuple(c))[1], **settings)
+            for start in starts
         ]
-        return {
-            "max_err_00_vs_analytic": {d: float(np.max(np.abs(e))) for d, e in excess[0].items()},
-            "max_bound_excess_11": {d: float(np.max(e)) for d, e in excess[1].items()},
-        }
-    if number == 2:
-
-        def late(v, t0, x):
-            keep = v["times"] >= t0
-            return float(np.polyfit(x(v["times"][keep]), v["entropies"][keep], 1)[0])
-
-        return {
-            "linear_slopes_a": {n: late(v, 1.5, np.asarray) for n, v in by_label(0).items()},
-            "log_slopes_b": {n: late(v, 10.0, np.log) for n, v in by_label(1).items()},
-        }
-    if number == 3:
-        Gamma0 = np.asarray(bi.pair_sector_gaussian_covariance(initial_vector(RANDOM, RANDOM.n_max)))
-        return {
-            "ran_n_bar": float(0.5 * (Gamma0[0, 0] - 1.0)),
-            "ran_mu": float(0.5 * Gamma0[0, 1]),
-            "s_sat_a": {T: float(v["entropies"].max()) for T, v in by_label(0, "truncation").items()},
-            "s_sat_b": {T: float(v["entropies"].max()) for T, v in by_label(1, "truncation").items()},
-        }
-    if number in (4, 7):
-        out = {
-            "max_diff_two_largest_T_a": entropy_gap(*runs[0][:2]),
-            "max_diff_two_largest_T_b": entropy_gap(*runs[1][:2]),
-            "peak_a": float(data[0][0]["entropies"].max()),
-            "peak_b": float(data[1][0]["entropies"].max()),
-        }
-        if number == 7:
-            # The published coefficients are unknown: repeat the panel (a) comparison for other draws.
-            large, small = (s for _, s in panels[0].series[:2])
-            out["max_diff_two_largest_T_a_by_seed"] = {
-                str(seed): entropy_gap(
-                    *(trajectory(copy.replace(s, state=RandomPair(n_max=100, seed=seed)), cfg) for s in (large, small))
-                )
-                for seed in SCAN_SEEDS
-            }
-        return out
-    if number == 5:
-        out, rows = {}, []
-        for tag, panel in zip("ab", panels, strict=True):
-            peaks = inset_peaks(panel, cfg)
-            U = np.array([s.U for s in panel.inset])
-            rows += [(panel.inset[0].delta, f"{u:.6e}", f"{t:.6f}", f"{s:.6f}") for u, (t, s) in zip(U, peaks, strict=True)]
-            out[f"smax_{tag}_endpoints"] = [float(peaks[0, 1]), float(peaks[-1, 1])]
-            out[f"log_slope_dSmax_dlnU_{tag}"] = float(np.polyfit(np.log(U), peaks[:, 1], 1)[0])
-        write_rows(DATA_DIR / "fig5_smax_vs_U.csv", rows, ("delta", "U", "t_max", "S_A_max"))
-        return out
-    return {f"max_{tag}": {n: float(v["entropies"].max()) for n, v in by_label(i).items()} for i, tag in enumerate("ab")}
+        states = np.array([fit.x / np.linalg.norm(fit.x) for fit in fits])
+        rms = np.array([np.sqrt(np.mean(fit.fun**2)) for fit in fits])
+        best = np.argmin(rms)
+        # Standard errors for independent deviations. The data do not depend on the norm of the coefficients, which
+        # leaves 100 free parameters.
+        slopes = fits[best].jac * np.linalg.norm(fits[best].x)
+        variance = np.sum(fits[best].fun ** 2) / (len(fits[best].fun) - 100)
+        errors = np.sqrt(variance * np.diag(np.linalg.pinv(slopes.T @ slopes, rcond=1e-10)))
+        overlaps = states @ states[best]
+        arrays = {"coefficients": states[best], "errors": errors, "fits": np.column_stack([rms, overlaps])}
+        return {"rms": float(rms[best])}, arrays
 
 
-def lyapunov_table() -> list[dict]:
-    """Exponents, growth coefficients and a short-time comparison with the two-mode Fock space."""
+def initial_state(run: Run) -> np.ndarray:
+    """Coefficients of the initial state of a quench."""
+    if run.config.n is None:
+        return cache_or_run(RANDOM, RANDOM.compute, root=run.path.parent).load_arrays()["coefficients"]
+    return np.eye(1, run.config.n + 1, run.config.n)[0]
+
+
+# ---------------------------------------------------------------------------
+# Tables
+# ---------------------------------------------------------------------------
+
+Panels = Mapping[str, Mapping[str, Run]]  # the runs of every curve
+
+
+def random_state(run: Run) -> pd.DataFrame:
+    arrays = run.load_arrays()
+    return pd.DataFrame({"n": range(101), "coefficient": arrays["coefficients"], "error": arrays["errors"]})
+
+
+def fits(run: Run) -> pd.DataFrame:
+    return pd.DataFrame(run.load_arrays()["fits"], columns=["rms", "overlap"]).rename_axis("start").reset_index()
+
+
+def first_maximum(run: Run) -> float:
+    entropy = run.load_arrays()["entropy"]
+    return entropy[np.flatnonzero(np.diff(entropy) < 0)[0]]
+
+
+def curves(panels: Panels) -> pd.DataFrame:
+    """Entropy over the time, and in the insets of Fig. 5 its first maximum over U."""
+    tables = {}
+    for panel, runs in panels.items():
+        if "inset" in panel:
+            tables[panel, "maximum"] = [run.config.U for run in runs.values()], [*map(first_maximum, runs.values())]
+            continue
+        axes, _, _, lines, logarithmic = PANELS[panel]
+        t = np.linspace(*axes.x_values, 201)
+        t = np.exp(t) if logarithmic else t
+        for curve, run in zip(lines, runs.values(), strict=False):  # A single line belongs to all runs.
+            tables[panel, curve] = t, gaussian_entropy(initial_state(run), run.config.delta, t)
+        for curve, run in runs.items():
+            tables[panel, curve] = run.config.times(), run.load_arrays()["entropy"]
+    rows = [pd.DataFrame({"panel": p, "curve": curve, "x": x, "y": y}) for (p, curve), (x, y) in tables.items()]
+    return pd.concat(rows)
+
+
+def agreement(panels: Panels) -> pd.DataFrame:
+    """Differences of the published curves from ours, which belong to spaces of `states` states."""
+    published = {key: rows[["x", "y"]].to_numpy().T for key, rows in read("published").groupby(["panel", "curve"])}
     rows = []
-    with jax.enable_x64():
-        times = np.array([0.0, 0.2, 0.4])
-        for delta in (1.5, 1.0, 0.5):
-            rate = ent.subsystem_lyapunov_rate(bi.two_site_bose_hubbard_quadratic(delta)[1], [0])
-            fock_entropy = np.asarray(bi.two_site_full_fock_quench(delta, 0.0, 24, times)[0])
-            rows.append(
-                {
-                    "delta": delta,
-                    "classification": rate.spectrum.classification,
-                    "ks_rate": rate.ks_rate,
-                    "lambda_A": rate.lambda_A,
-                    "log_coeff_A": rate.log_coeff_A,
-                    "metastable_dim": rate.spectrum.metastable_dim,
-                    "fock_max_diff": float(np.max(np.abs(gaussian_entropy(delta, VACUUM, times) - fock_entropy))),
-                }
-            )
-    return rows
+
+    def compare(panel: str, curve: str, states: int | None, differences: Array) -> None:
+        rms, largest = np.sqrt(np.mean(differences**2)), np.abs(differences).max()
+        rows.append((panel, curve, states, len(differences), float(rms), float(largest)))
+
+    for panel, runs in panels.items():
+        if "inset" in panel:
+            compare(panel, "maximum", None, published[panel, "maximum"][1] - [*map(first_maximum, runs.values())])
+            continue
+        for curve, run in zip(PANELS[panel].lines, runs.values(), strict=False):
+            t, entropy = published[panel, curve]
+            compare(panel, curve, None, entropy - gaussian_entropy(initial_state(run), run.config.delta, t))
+        for curve, run in runs.items():
+            t, entropy = published[panel, curve.removesuffix(STATED)]
+            ours = np.interp(t, run.config.times(), run.load_arrays()["entropy"])
+            compare(panel, curve, run.config.states, entropy - ours)
+    table = pd.DataFrame(rows, columns=["panel", "curve", "states", "points", "rms", "largest"])
+    return table.astype({"states": "Int64"})
+
+
+def summary(panels: Panels) -> pd.DataFrame:
+    """Settings, weight at the end of the space and wall time of every run."""
+    runs = {run.id: run for group in panels.values() for run in group.values()}  # Some belong to two curves.
+    table = pd.DataFrame(records(runs.values())).astype({"n": "Int64"})
+    return table[["delta", "U", "n", "states", "first", "last", "step", "edge", "seconds"]]
 
 
 # ---------------------------------------------------------------------------
-# Plotting
+# Settings of the figures
 # ---------------------------------------------------------------------------
 
 
-def plot(number: int, panels, runs, cfg: ReproConfig) -> None:
-    import matplotlib.pyplot as plt
-    from matplotlib.ticker import FixedLocator, NullFormatter
-
-    colors = (ng.plotting.BLUE, ng.plotting.RUST, ng.plotting.GOLD)
-    with ng.plotting.style():
-        fig, axes = plt.subplots(2, 1, figsize=(5.2, 4.8), constrained_layout=False)
-        fig.subplots_adjust(hspace=0.0, left=0.12, right=0.97, top=0.88, bottom=0.11)
-        for ax, panel, row in zip(axes, panels, runs, strict=True):
-            ax.set(xlim=panel.xlim, ylim=panel.ylim, xlabel=r"$t$", ylabel=r"$S_A(t)$")
-            ax.tick_params(direction="in", which="both", top=True)
-            ng.plotting.box_spines(ax)
-            if panel.xticks:
-                ax.set_xscale("log")
-                ax.xaxis.set_major_locator(FixedLocator(panel.xticks))
-                ax.xaxis.set_major_formatter(lambda x, _: f"{x:g}")
-                ax.xaxis.set_minor_formatter(NullFormatter())
-            dense = time_grid(*panel.xlim, 400, bool(panel.xticks))
-            handles = []
-            for k, (label, delta, state) in enumerate(panel.lines):
-                color = colors[k] if len(panel.lines) > 1 else ng.plotting.GRAY
-                curve = gaussian_entropy(delta, state, dense)
-                handles += ax.plot(dense, curve, color=color, lw=1.35, label=label)
-                if panel.fill:
-                    ax.fill_between(dense, panel.ylim[0], curve, color=color, alpha=0.06, lw=0)
-            for k, ((label, _), run) in enumerate(zip(panel.series, row, strict=True)):
-                arrays = run.load_arrays()
-                # A larger middle marker stays visible under an overlapping first series.
-                style = (
-                    {"ls": (0, (1.5, 1.2)), "lw": 1.7}
-                    if panel.dotted
-                    else {"ls": "none", "marker": "Dos"[k], "ms": 4.6 if k == 1 else 3.1, "markeredgecolor": "none"}
-                )
-                handles += ax.plot(arrays["times"], arrays["entropies"], color=colors[k], zorder=5 - k, label=label, **style)
-            ax.legend(handles=handles, fontsize=7.5, handletextpad=0.5, **dict(panel.legend))
-            ax.text(0.57, 0.85, panel.tag, transform=ax.transAxes, fontsize=9.5)
-            if panel.inset:
-                peaks = inset_peaks(panel, cfg)[:, 1]
-                U = [s.U for s in panel.inset]
-                ins = ax.inset_axes([0.09, 0.56, 0.32, 0.37])
-                ins.plot(U, peaks, color=ng.plotting.GRAY, ls=(0, (1.5, 1.2)), lw=1.8)
-                ins.set(xscale="log", xlim=(U[0], U[-1]), ylim=panel.inset_ylim)
-                ins.xaxis.set_minor_formatter(NullFormatter())
-                ins.set_xlabel(r"$U$", fontsize=7.2, labelpad=1)
-                ins.set_ylabel(r"$S_A^{\mathrm{max}}$", fontsize=7.2, labelpad=2)
-                ins.tick_params(labelsize=6.6, direction="in")
-                ng.plotting.box_spines(ins, linewidth=0.55)
-        axes[0].xaxis.set_label_position("top")
-        axes[0].tick_params(axis="x", labeltop=True, labelbottom=False)
-
-        pdf = HERE / f"repro_1710_fig{number}.pdf"
-        ng.plotting.savefig(fig, pdf, webp=ASSETS_DIR / f"{pdf.stem}.webp", close=True)
+def quench(delta: float, U: float, states: int, n: int | None, last: float, step: float, first: float = 0.0) -> Quench:
+    return Quench(delta=delta, U=U, states=states, n=n, first=first, last=last, step=step)
 
 
-def main(cfg: ReproConfig) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    summary = {"backend": jax.default_backend(), "precision": "float64", "seed": SEED, "lyapunov_audit": lyapunov_table(), "figures": {}}
-    halving = []
-    for number in cfg.figures:
-        panels = FIGURES[number]()
-        specs = [s for panel in panels for s in (*(s for _, s in panel.series), *panel.inset)]
-        runs = [[trajectory(s, cfg) for _, s in panel.series] for panel in panels]
-        every = [trajectory(s, cfg) for s in specs]
-        summary["figures"][str(number)] = {
-            "compute_s": sum(run.metrics["wall_s"] for run in every),
-            "max_norm_defect": max(run.metrics["max_norm_defect"] for run in every),
-            "max_boundary_weight_largest_T": max(run.metrics["max_boundary_weight"] for run in (*[r[0] for r in runs], *(trajectory(s, cfg) for panel in panels for s in panel.inset))),
-            **figure_numbers(number, panels, runs, cfg),
-        }
-        if cfg.check_dt:
-            halving += [
-                (number, s.slug, s.max_dt, f"{entropy_gap(run, trajectory(copy.replace(s, max_dt=s.max_dt / 2), cfg)):.3e}")
-                for s, run in zip(specs, every, strict=True)
-            ]
-        if not cfg.skip_plots:
-            plot(number, panels, runs, cfg)
-        print(f"[fig {number}] {json.dumps(summary['figures'][str(number)])}", flush=True)
+RANDOM = RandomState(starts=8)
+STATED = " as stated"  # curves with the number of states in the caption where the published ones belong to another
+QUENCHES = {
+    "1a": {
+        "1.5": quench(1.5, 0.0, 50_000, 0, 4.2, 0.1),
+        "1.0": quench(1.0, 0.0, 50_000, 0, 8.0, 0.1),
+        "0.5": quench(0.5, 0.0, 50_000, 0, 8.0, 0.1),
+    },
+    "1b": {
+        "1.5": quench(1.5, 0.0, 50_000, 1, 4.2, 0.1),
+        "1.0": quench(1.0, 0.0, 50_000, 1, 8.0, 0.1),
+        "0.5": quench(0.5, 0.0, 50_000, 1, 8.0, 0.1),
+    },
+    "2a": {str(n): quench(1.5, 0.0, 50_000, n, 2.5, 0.05) for n in (50, 10, 1)},
+    "2b": {str(n): quench(1.0, 0.0, 100_000, n, 20.0, 1.0, first=1.0) for n in (50, 10, 1)},
+    "3a": {str(T): quench(1.5, 0.0, T, None, 2.5, 0.05) for T in (25_000, 10_000, 5_000)},
+    "3b": {str(T): quench(1.0, 0.0, T, None, 20.0, 1.0, first=1.0) for T in (25_000, 10_000, 5_000)},
+    "4a": {str(T): quench(1.5, 1e-4, T, 0, 5.0, 0.1) for T in (20_000, 10_000, 1_000)},
+    "4b": {str(T): quench(1.0, 1e-6, T, 0, 51.0, 2.0, first=1.0) for T in (10_000, 3_000, 500)},
+    "5a": {
+        "1e-4": quench(1.5, 1e-4, 10_000, 0, 5.6, 0.1),
+        "1e-3": quench(1.5, 1e-3, 50_000, 0, 5.0, 0.1),
+        "1e-2": quench(1.5, 1e-2, 50_000, 0, 4.0, 0.1),
+        "1e-4" + STATED: quench(1.5, 1e-4, 50_000, 0, 5.6, 0.1),
+    },
+    "5b": {
+        "1e-6": quench(1.0, 1e-6, 50_000, 0, 135.0, 1.0, first=1.0),
+        "1e-5": quench(1.0, 1e-5, 50_000, 0, 55.0, 1.0, first=1.0),
+        "1e-4": quench(1.0, 1e-4, 50_000, 0, 40.0, 1.0, first=1.0),
+    },
+    "6a": {
+        **{str(n): quench(1.5, 1e-4, 10_000, n, 5.0, 0.1) for n in (50, 10, 1)},
+        **{str(n) + STATED: quench(1.5, 1e-4, 50_000, n, 5.0, 0.1) for n in (50, 10, 1)},
+    },
+    "6b": {str(n): quench(1.0, 1e-6, 50_000, n, 49.0, 2.0, first=1.0) for n in (50, 10, 1)},
+    "7a": {
+        "20000": quench(1.5, 1e-4, 20_000, None, 5.0, 0.1),
+        "10000": quench(1.5, 1e-4, 20_000, None, 5.0, 0.1),
+        "3000": quench(1.5, 1e-4, 3_000, None, 5.0, 0.1),
+        "10000" + STATED: quench(1.5, 1e-4, 10_000, None, 5.0, 0.1),
+    },
+    "7b": {str(T): quench(1.0, 1e-6, T, None, 48.0, 2.0, first=2.0) for T in (30_000, 20_000, 5_000)},
+}
+QUENCHES["5a inset"] = {U: QUENCHES["5a"][U] for U in ("1e-4", "1e-3", "1e-2")}
+QUENCHES["5a inset"]["1e-1"] = quench(1.5, 0.1, 50_000, 0, 3.0, 0.01)
+QUENCHES["5b inset"] = {U: QUENCHES["5b"][U] for U in ("1e-6", "1e-5", "1e-4")}
+QUENCHES["5b inset"]["1e-3"] = quench(1.0, 1e-3, 50_000, 0, 20.0, 0.1)
 
-    if cfg.check_dt:
-        write_rows(DATA_DIR / "dt_convergence.csv", halving, ("figure", "trajectory", "max_dt", "max_abs_dS_at_half_dt"))
-    if set(cfg.figures) == set(FIGURES):
-        (DATA_DIR / "summary_1710_04279.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+FIGURES = {f"fig{i}": {panel: runs for panel, runs in QUENCHES.items() if panel[0] == str(i)} for i in range(1, 8)}
+FILES = {"random_state.csv": (RANDOM, random_state), "fits.csv": (RANDOM, fits)}
+FILES |= {f"{name}.csv": (panels, curves) for name, panels in FIGURES.items()}
+FILES |= {"runs.csv": (QUENCHES, summary), "agreement.csv": (QUENCHES, agreement)}
+
+
+def plot() -> None:
+    draw({name: read(name) for name in FIGURES}, HERE)
+
+
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    run_cli(ReproConfig, main, prog="reproduce_1710_04279.py")
+    run_cli(SweepOptions, main)

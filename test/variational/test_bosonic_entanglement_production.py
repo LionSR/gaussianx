@@ -7,22 +7,43 @@ import math
 import jax
 import jax.numpy as jnp
 from jax.scipy.linalg import expm
-from scipy.linalg import block_diag
+from scipy.linalg import block_diag, eigh_tridiagonal
+from scipy.special import entr
 import numpy as np
 import pytest
 
-from gaussianx import dynamics
+from gaussianx import dynamics, fock
 from gaussianx.gaussian import bosons
 from gaussianx.lattice import Lattice
 from gaussianx.models import bosonic_instability as bi
 from gaussianx.observable import entanglement as ent
-from gaussianx.operator import Harmonic
+from gaussianx.operator import Harmonic, OperatorSum
+from gaussianx.operator.terms import boson_density_density_word, boson_quadratic_word
 
 
 def _oscillators(omega_sq):
     """Symplectic generator of `H = (p^T p + q^T omega_sq q) / 2`."""
     omega_sq = np.asarray(omega_sq)
     return bosons.apply_sigma(jnp.asarray(block_diag(omega_sq, np.eye(len(omega_sq)))))
+
+
+def _fock_entropies(delta, U, n, times, cutoff):
+    """Von Neumann and Rényi-2 entropy of one mode after |n, n>, from all states below `cutoff` bosons per mode."""
+    pairs = np.kron(np.diag([1.0, -1.0]), [[0.0, 1.0], [1.0, 0.0]])  # a_1^+ a_2^+ + a_1 a_2 = (x_1 x_2 - p_1 p_2) / 2
+    words = (
+        boson_quadratic_word(jnp.eye(2), kind="boson_hopping"),
+        boson_quadratic_word(delta * pairs, kind="boson_quadrature"),
+        boson_density_density_word(U * jnp.eye(2), normal_ordered=False),
+    )
+    space = fock.BosonFock(2, cutoff)
+    H = fock.compile_operator(OperatorSum(terms=words, constant=0.0), space)
+    psi0 = jnp.zeros(space.dim).at[n * cutoff + n].set(1.0)
+
+    def entropies(psi):
+        rho = fock.partial_trace(psi, space, keep=(0,))
+        return fock.vn_entropy(rho), fock.renyi2_entropy(rho)
+
+    return jax.vmap(entropies)(fock.evolve(H, psi0, times, dense_threshold=space.dim))
 
 
 def _two_site_entropy(delta, t, n_bar=0.0, mu=0.0):
@@ -40,7 +61,7 @@ def test_symplectic_preservation_and_overflow_free_log_svd_to_large_lambda_t():
     """S(t) preserves Omega and log-SVD stays finite and exact up to lambda*t = 40 and 150."""
     with jax.enable_x64():
         delta = 1.5
-        _, K = bi.two_site_bose_hubbard_quadratic(delta)
+        K = bi.quadratic_generator(delta)
         lam = math.sqrt(delta * delta - 1.0)
         sigma = bosons.apply_sigma(jnp.eye(4, dtype=jnp.float64))
 
@@ -74,39 +95,37 @@ def test_symplectic_preservation_and_overflow_free_log_svd_to_large_lambda_t():
 def test_short_time_two_mode_quench_matches_boson_fock_exact(delta: float):
     """Gaussian covariance trajectory matches exact 2-mode BosonFock quench to < 1e-8."""
     with jax.enable_x64():
-        # Choose cutoff large enough that Fock truncation error is < 1e-12 over t in [0, 0.45].
-        cutoff = 24
         times = np.array([0.0, 0.1, 0.25, 0.4])
-        _, K = bi.two_site_bose_hubbard_quadratic(delta)
+        K = bi.quadratic_generator(delta)
         traj = ent.boson_gaussian_entanglement_trajectory(
             jnp.eye(4, dtype=jnp.float64), K, times, [0], renyi_alphas=(1.0, 2.0)
         )
-        s1_fock, s2_fock = bi.two_site_full_fock_quench(delta, 0.0, cutoff, times, n_fock=0)
+        s1_fock, s2_fock = _fock_entropies(delta, 0.0, 0, times, cutoff=24)
 
         np.testing.assert_allclose(np.asarray(traj.von_neumann), s1_fock, atol=1e-10, rtol=1e-10)
         np.testing.assert_allclose(np.asarray(traj.renyi2), s2_fock, atol=1e-10, rtol=1e-10)
 
 
-def test_interacting_pair_sector_propagator_matches_full_boson_fock():
-    """O(T) Padé(3,3) pair-sector propagator matches full 2-mode BosonFock for U > 0 and |0,0>, |1,1>."""
+def test_pair_probabilities_match_the_space_of_two_modes():
+    """The pair states carry the whole evolution of |0, 0> and |1, 1>, also with an interaction."""
     with jax.enable_x64():
-        delta = 1.5
-        U = 0.05
-        cutoff = 23  # per-mode Fock dimension d = 23 -> n in {0, ..., 22}
-        truncation = cutoff - 1
         times = np.array([0.0, 0.2, 0.5, 0.8])
-        for n_fock in (0, 1):
-            s1_full, s2_full = bi.two_site_full_fock_quench(
-                delta, U, cutoff, times, n_fock=n_fock
-            )
-            psi0 = np.zeros(truncation + 1, dtype=np.complex128)
-            psi0[n_fock] = 1.0
-            res = bi.evolve_pair_sector_trajectory(
-                delta, U, truncation, psi0, times, max_dt=0.005, pade_order=3
-            )
-            assert res.max_norm_defect < 1e-13
-            np.testing.assert_allclose(res.entropies, s1_full, atol=1e-10, rtol=1e-10)
-            np.testing.assert_allclose(res.renyi2, s2_full, atol=1e-10, rtol=1e-10)
+        for n in (0, 1):
+            s1, s2 = _fock_entropies(1.5, 0.05, n, times, cutoff=23)
+            p = bi.pair_probabilities(1.5, 0.05, np.eye(2)[n], times, dim=23)
+            np.testing.assert_allclose(entr(p).sum(axis=1), s1, atol=1e-10)
+            np.testing.assert_allclose(-np.log((p**2).sum(axis=1)), s2, atol=1e-10)
+
+
+def test_pair_probabilities_match_the_closed_form():
+    """At Delta = 1 and U = 0 the probabilities after |m, m> are ratios of integers if q = t^2 is an integer."""
+    m, q, dim = 10, 25, 3_000
+    exact = []
+    for n in range(dim):
+        total = sum(math.comb(n, k) * math.comb(m, k) * (-q) ** (m - k) for k in range(m + 1))
+        exact.append(total**2 * q**n / (q**m * (1 + q) ** (n + m + 1)))
+    p = bi.pair_probabilities(1.0, 0.0, np.eye(m + 1)[m], [math.sqrt(q)], dim)
+    np.testing.assert_allclose(p[0], exact, atol=1e-11)
 
 
 def test_lyapunov_classification_linear_log_and_bounded_regimes():
@@ -119,7 +138,7 @@ def test_lyapunov_classification_linear_log_and_bounded_regimes():
             assert spec.symplectic_defect < 1e-14
 
         # 2. Hyperbolic two-site model (Delta = 1.5): dS_A/dt -> Lambda_A = h_KS = 2*sqrt(Delta^2 - 1)
-        _, K_hyp = bi.two_site_bose_hubbard_quadratic(1.5)
+        K_hyp = bi.quadratic_generator(1.5)
         rate_hyp = ent.subsystem_lyapunov_rate(K_hyp, [0])
         expected_lam = 2.0 * math.sqrt(1.5**2 - 1.0)
         assert rate_hyp.spectrum.classification == "hyperbolic"
@@ -137,7 +156,7 @@ def test_lyapunov_classification_linear_log_and_bounded_regimes():
 
         # 3. Metastable Jordan blocks: S_A(t) ~ (n_meta / 2) * ln(t)
         # Case 3a: Two-site Delta = 1.0 has two 2x2 Jordan blocks -> n_meta = 4, C_A = n_meta / 2 = 2
-        _, K_meta2 = bi.two_site_bose_hubbard_quadratic(1.0)
+        K_meta2 = bi.quadratic_generator(1.0)
         rate_meta2 = ent.subsystem_lyapunov_rate(K_meta2, [0])
         assert rate_meta2.spectrum.classification == "metastable_jordan"
         assert rate_meta2.spectrum.metastable_dim == 4
@@ -172,7 +191,7 @@ def test_lyapunov_classification_linear_log_and_bounded_regimes():
             assert abs(slope_jm - float(n_j)) < 5e-3
 
         # 4. Stable elliptic oscillator (Delta = 0.5): bounded quasi-periodic entropy
-        _, K_stab = bi.two_site_bose_hubbard_quadratic(0.5)
+        K_stab = bi.quadratic_generator(0.5)
         rate_stab = ent.subsystem_lyapunov_rate(K_stab, [0])
         assert rate_stab.spectrum.classification == "stable"
         assert rate_stab.lambda_A == 0.0
@@ -236,7 +255,7 @@ def test_multimode_chain_and_nongeneric_decoupled_subsystem():
 def test_renyi_alpha_inequality_gaussian_bounds_and_common_rate():
     """Verify S_2 <= S_1 <= S_2 + (1 - ln 2)*N_A, full alpha-monotonicity, and identical asymptotic Lambda_A."""
     with jax.enable_x64():
-        _, K = bi.two_site_bose_hubbard_quadratic(1.5)
+        K = bi.quadratic_generator(1.5)
         rate = ent.subsystem_lyapunov_rate(K, [0])
         times = np.array([0.0, 0.5, 1.5, 5.0, 15.0, 25.0])
         alphas = (0.5, 1.0, 2.0, 3.0, math.inf)
@@ -262,17 +281,13 @@ def test_renyi_alpha_inequality_gaussian_bounds_and_common_rate():
             assert abs(slope_a - rate.lambda_A) < 1e-11
 
         # Non-Gaussian initial state |1, 1> and |ran> obey S_A(|psi>) <= S_A(rho_|psi>)
-        T = 400
-        psi1 = np.zeros(T + 1, dtype=np.complex128)
-        psi1[1] = 1.0
         t_check = np.array([0.0, 0.5, 1.0, 1.5])
-        res1 = bi.evolve_pair_sector_trajectory(1.5, 0.0, T, psi1, t_check, max_dt=0.01)
+        p1 = bi.pair_probabilities(1.5, 0.0, [0.0, 1.0], t_check, dim=400)
         tr_rho1 = ent.boson_gaussian_entanglement_trajectory(3.0 * jnp.eye(4), K, t_check, [0])
-        assert bool(np.all(res1.entropies <= np.asarray(tr_rho1.von_neumann) + 1e-12))
+        assert np.all(entr(p1).sum(axis=1) <= np.asarray(tr_rho1.von_neumann) + 1e-12)
 
         # Exact match between analytic formula and trajectory for |ran> (nonzero mu)
-        psi_ran = bi.random_pair_state(n_max=50, seed=1710)
-        G_ran = bi.pair_sector_gaussian_covariance(psi_ran)
+        G_ran = bi.pair_covariance(np.random.default_rng(1710).random(51))
         n_bar = float(0.5 * (G_ran[0, 0] - 1.0))
         mu_re = float(0.5 * G_ran[0, 1])
         tr_ran = ent.boson_gaussian_entanglement_trajectory(G_ran, K, t_check, [0])
@@ -306,39 +321,28 @@ def test_tridiagonal_pade_matches_dense_expm_and_converges_at_order_2p(order: in
         assert abs(math.log2(errors[0] / errors[1]) - 2 * order) < 0.5
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("delta", [1.0, 1.5])
-def test_pair_sector_occupation_follows_the_symplectic_flow_for_non_gaussian_states(delta: float):
+def test_occupation_follows_the_symplectic_flow_for_non_gaussian_states(delta: float):
     """Under a quadratic Hamiltonian the occupation of any state evolves with exp(tK) (Eq. (77))."""
-    with jax.enable_x64():
-        T = 30_000
-        times = np.linspace(0.0, 1.0, 6)
-        _, K = bi.two_site_bose_hubbard_quadratic(delta)
-        fock10 = np.zeros(T + 1)
-        fock10[10] = 1.0
-        ran = bi.random_pair_state(n_max=100, truncation=T, seed=7)
-        for psi0 in (fock10, ran):
-            Gamma0 = bi.pair_sector_gaussian_covariance(psi0)
+    dim, times = 8_000, np.linspace(0.0, 0.8, 5)
+    rng = np.random.default_rng(7)
+    for coeffs in (np.eye(11)[10], rng.random(61) * np.exp(2j * np.pi * rng.random(61))):
+        with jax.enable_x64(False):  # The evolution scopes double precision itself.
+            p = np.asarray(bi.pair_probabilities(delta, 0.0, coeffs, times, dim))
+        with jax.enable_x64():
+            K, Gamma0 = bi.quadratic_generator(delta), bi.pair_covariance(coeffs)
             gaussian = ent.boson_gaussian_entanglement_trajectory(Gamma0, K, times, [0])
-            # The reduced state is diagonal in the Fock basis, so nu = 2 <n_1> + 1.
-            n_exact = 0.5 * np.expm1(np.asarray(gaussian.log_symplectic_eigenvalues[:, 0]))
-            fine = bi.evolve_pair_sector_trajectory(delta, 0.0, T, psi0, times, max_dt=0.002, pade_order=5)
-            assert float(np.max(fine.boundary_weight)) < 1e-12
-            np.testing.assert_allclose(np.asarray(fine.mean_n), n_exact, rtol=1e-8)
-            # The entropy is converged in the time step.
-            coarse = bi.evolve_pair_sector_trajectory(delta, 0.0, T, psi0, times, max_dt=0.004, pade_order=5)
-            np.testing.assert_allclose(np.asarray(coarse.entropies), np.asarray(fine.entropies), atol=1e-8)
-            assert bool(np.all(np.asarray(fine.entropies) <= np.asarray(gaussian.von_neumann) + 1e-10))
+        # The reduced state is diagonal in the Fock basis, so nu = 2 <n_1> + 1.
+        occupation = 0.5 * np.expm1(np.asarray(gaussian.log_symplectic_eigenvalues[:, 0]))
+        np.testing.assert_allclose(p @ np.arange(dim), occupation, rtol=1e-9)
+        assert np.all(entr(p).sum(axis=1) <= np.asarray(gaussian.von_neumann) + 1e-10)
 
 
-def test_pair_sector_batches_states():
+def test_pair_probabilities_match_the_eigenvectors_at_long_times():
+    """The vacuum at Delta = 1 has an exponential tail of energies, which needs a smaller step than its variance."""
     with jax.enable_x64():
-        T, times = 300, np.linspace(0.0, 1.0, 6)
-        psi = np.zeros((T + 1, 2))
-        psi[0, 0] = psi[3, 1] = 1.0
-        both = bi.evolve_pair_sector_trajectory(1.5, 1e-3, T, psi, times)
-        assert both.entropies.shape == (6, 2)
-        for k in range(2):
-            one = bi.evolve_pair_sector_trajectory(1.5, 1e-3, T, psi[:, k], times, max_dt=0.002)
-            assert one.entropies.shape == (6,)
-            np.testing.assert_allclose(np.asarray(both.entropies[:, k]), np.asarray(one.entropies), atol=1e-9)
+        times = np.array([1.0, 7.0, 30.0])
+        energies, vectors = eigh_tridiagonal(*map(np.asarray, bi.pair_matrix(1.0, 1e-3, 1_000)))
+        amplitudes = (vectors * vectors[0]) @ np.exp(-1j * np.outer(energies, times))
+        p = bi.pair_probabilities(1.0, 1e-3, [1.0], times, dim=1_000)
+        np.testing.assert_allclose(p, np.abs(amplitudes.T) ** 2, atol=1e-10)
