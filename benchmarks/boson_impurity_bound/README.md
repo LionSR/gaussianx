@@ -9,8 +9,9 @@ T. Shi, Y.-H. Wu, A. González-Tudela, and J. I. Cirac, _Bound states in boson i
 The lines belong to an ansatz in which the bosons occupy only two modes, on an infinite chain. The symbols are exact. The paper computed them with the density-matrix renormalization group (DMRG) on a chain of 1000 sites. Ours belong to the infinite chain.
 
 ~~~sh
-python benchmarks/boson_impurity_bound/reproduce_1512_07238.py               # tables and figures, 3 minutes on two CPU cores
-python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage plot  # only the figures
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --workers 3      # the exact states, 74 seconds
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage collect  # the tables and the figures, 20 seconds
+python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage plot     # only the figures
 ~~~
 
 [`digitize_1512_07238.py`](digitize_1512_07238.py) reads the published lines and symbols from the figure files in the arXiv source. Our figures have the layout of the published ones: [2](repro_1512_fig2.pdf), [3](repro_1512_fig3.pdf) and [4(a)](repro_1512_fig4.pdf). Fig. 1 and Fig. 4(b) of the paper are sketches.

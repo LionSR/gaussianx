@@ -586,7 +586,8 @@ def exact_fock_bound_state(
     # `matvec` gives zero on states with two or more bosons on the impurity. The shift keeps them above the ground
     # state, whose energy can be positive on a finite bath.
     forbidden = jnp.where(impurity > 1, jnp.max(uncoupled), 0.0)
-    signs = np.select([impurity == 0, impurity == 1], [1.0, -np.sign(float(model.Omega))], 0.0)
+    # `copysign` is not zero at Omega = 0, where the ground state may lie in either sector of the impurity.
+    signs = np.select([impurity == 0, impurity == 1], [1.0, -np.copysign(1.0, float(model.Omega))], 0.0)
     result = eigsh(
         lambda v: matvec(v) + forbidden * v, signs / gaps, tol=tol, max_steps=max_steps, precondition=lambda v: v / gaps
     )

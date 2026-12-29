@@ -1,15 +1,14 @@
 r"""Compute Figs. 2, 3 and 4(a) of `arXiv:1512.07238`.
 
-    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py                             # everything
-    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage plot                # only the figures
-    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --figures variational.csv   # only one table
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py                  # compute the exact states
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage collect  # the tables and the figures
+    python benchmarks/boson_impurity_bound/reproduce_1512_07238.py --stage plot     # only the figures
 
 Energies are in units of the hopping $J$, and the binding energy is $|E_N - \min(\Delta, 0)|$.
 """
 
 import math
 from pathlib import Path
-from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -23,7 +22,7 @@ from scipy.interpolate import CubicSpline
 
 from digitize_1512_07238 import LINES, PANELS, SYMBOLS
 from gaussianx import lattice, plotting
-from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import Config, SweepOptions, make_files, read_data, records, run_cli
 from gaussianx.models import boson_impurity_bound as bi
 
 HERE = Path(__file__).resolve().parent
@@ -76,33 +75,43 @@ def published_chain(Delta: float, Omega: float) -> tuple[bi.BosonImpurityModel, 
     return bi.BosonImpurityModel(Delta - lowest, Omega, 1.0, hopping, coupling, r2), lowest
 
 
-def exact() -> pd.DataFrame:
-    """Exact states at the couplings of the published symbols.
+class ExactState(Config):
+    """Exact state at a coupling of the published symbols.
 
     `coarse_*` are results on fewer levels, whose energies grow by a factor of three instead of two from one to the
     next. `open_*` belong to the chain of the published calculation, for the states that are wider than 50 sites.
     """
-    rows = []
-    for N, Delta in CURVES:
-        for Omega in map(float, COUPLINGS[Delta]):
-            chain = bi.BosonImpurityModel(Delta, Omega)
-            state, coarse = (bi.exact_fock_bound_state(chain, N, factor=factor) for factor in (2.0, 3.0))
-            levels, (p_plus, p_minus) = state.correlation_eigenvalues.size - 1, state.correlation_eigenvalues[:2]
-            row = {"N": N, "Delta": Delta, "Omega": Omega, "levels": levels}
-            # N bosons, or N - 1 bosons and the excited impurity
-            row["states"] = math.comb(levels + N - 1, N) + math.comb(levels + N - 2, N - 1)
-            row |= {"energy": state.energy, "binding_energy": binding_energy(state.energy, Delta)}
-            row |= {"impurity_occupation": state.impurity_occupation, "xi_g": state.xi_g, "xi_e": state.xi_e}
-            row |= {"p_plus": p_plus, "p_minus": p_minus, "p_rest": N - p_plus - p_minus, "residual": state.residual}
-            row |= {"coarse_binding_energy": binding_energy(coarse.energy, Delta), "coarse_xi_g": coarse.xi_g}
-            row["coarse_residual"] = coarse.residual
-            if state.xi_g > 50:
-                finite, lowest = published_chain(Delta, Omega)
-                opened = bi.exact_fock_bound_state(bi.effective_levels(finite, -jnp.geomspace(1e-7, 8, 21)), N)
-                row["open_binding_energy"] = binding_energy(opened.energy + N * lowest, Delta)
-                row |= {"open_xi_g": opened.xi_g, "open_residual": opened.residual}
-            rows.append({name: value if isinstance(value, int) else float(value) for name, value in row.items()})
-    return pd.DataFrame(rows)
+
+    N: int
+    Delta: float
+    Omega: float
+
+    def compute(self, run) -> dict[str, float]:
+        N, Delta = self.N, self.Delta
+        chain = bi.BosonImpurityModel(Delta, self.Omega)
+        state, coarse = (bi.exact_fock_bound_state(chain, N, factor=factor) for factor in (2.0, 3.0))
+        levels, (p_plus, p_minus) = state.correlation_eigenvalues.size - 1, state.correlation_eigenvalues[:2]
+        # N bosons, or N - 1 bosons and the excited impurity
+        row = {"levels": levels, "states": math.comb(levels + N - 1, N) + math.comb(levels + N - 2, N - 1)}
+        row |= {"energy": state.energy, "binding_energy": binding_energy(state.energy, Delta)}
+        row |= {"impurity_occupation": state.impurity_occupation, "xi_g": state.xi_g, "xi_e": state.xi_e}
+        row |= {"p_plus": p_plus, "p_minus": p_minus, "p_rest": N - p_plus - p_minus, "residual": state.residual}
+        row |= {"coarse_binding_energy": binding_energy(coarse.energy, Delta), "coarse_xi_g": coarse.xi_g}
+        row["coarse_residual"] = coarse.residual
+        if state.xi_g > 50:
+            finite, lowest = published_chain(Delta, self.Omega)
+            opened = bi.exact_fock_bound_state(bi.effective_levels(finite, -jnp.geomspace(1e-7, 8, 21)), N)
+            row["open_binding_energy"] = binding_energy(opened.energy + N * lowest, Delta)
+            row |= {"open_xi_g": opened.xi_g, "open_residual": opened.residual}
+        return {name: value if isinstance(value, int) else float(value) for name, value in row.items()}
+
+
+def exact(runs) -> pd.DataFrame:
+    columns = ["N", "Delta", "Omega", "levels", "states", "energy", "binding_energy", "impurity_occupation"]
+    columns += ["xi_g", "xi_e", "p_plus", "p_minus", "p_rest", "residual"]
+    columns += ["coarse_binding_energy", "coarse_xi_g", "coarse_residual"]
+    columns += ["open_binding_energy", "open_xi_g", "open_residual"]
+    return pd.DataFrame(records(runs))[columns]
 
 
 def agreement() -> pd.DataFrame:
@@ -223,16 +232,13 @@ def plot() -> None:
             plotting.savefig(draw(tables), HERE / f"repro_1512_fig{number}.pdf", close=True)
 
 
-FILES = {"variational.csv": (None, variational), "exact.csv": (None, exact), "agreement.csv": (None, agreement)}
+STATES = [ExactState(N=N, Delta=Delta, Omega=float(Omega)) for N, Delta in CURVES for Omega in COUPLINGS[Delta]]
+FILES = {"variational.csv": (None, variational), "exact.csv": (STATES, exact), "agreement.csv": (None, agreement)}
 
 
-class Options(SweepOptions):
-    stage: Literal["run", "collect", "plot"] = "collect"
-
-
-def main(options: Options) -> None:
-    make_files(FILES, DATA, options, plot=plot)
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    run_cli(Options, main)
+    run_cli(SweepOptions, main)
