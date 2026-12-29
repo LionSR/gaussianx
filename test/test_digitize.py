@@ -13,6 +13,7 @@ from gaussianx.experiment.digitize import (
     dominant,
     embedded_images,
     frame,
+    glyphs,
     jet,
     misfit,
     on_scale,
@@ -108,6 +109,7 @@ def test_read_a_figure_file(tmp_path, suffix):
     axes.fill([1, 2, 2], [0, 0, 1], color=(0.1, 0.8, 0.2), linewidth=0)
     axes.fill([0, 1, 1], [1, 1, 1.4], facecolor="none", linewidth=0, hatch="//")  # a pattern has no color
     figure.figimage(pixels, 5, 5)
+    figure.text(0.5, 0.9, "◆", ha="center", va="baseline")
     with matplotlib.rc_context({"path.simplify": False, "image.composite_image": False}):
         figure.savefig(file)
 
@@ -121,6 +123,10 @@ def test_read_a_figure_file(tmp_path, suffix):
     np.testing.assert_allclose(plot.values(points), np.stack([x, y], axis=-1), atol=1e-4)
     np.testing.assert_allclose(plot.positions(plot.values(points)), points, atol=1e-9)
     assert plot.hold(points) and not plot.hold(points + [2, 0])
+
+    marks = glyphs(file, "◆●")
+    np.testing.assert_allclose(marks["◆"][:, :2], [[144, 21.6]], atol=0.01)
+    assert marks["●"].shape == (0, 3)
 
     assert any(np.array_equal(image, pixels) for image in embedded_images(file))
     assert render(file, dpi=72).shape == (216, 288, 3)

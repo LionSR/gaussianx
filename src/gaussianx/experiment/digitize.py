@@ -1,6 +1,6 @@
 r"""Extract numerical data from published figures.
 
-The points of a vector figure come from :func:`strokes`, which reads the file with
+The points of a vector figure come from :func:`strokes` and :func:`glyphs`, which read the file with
 `pdfplumber <https://github.com/jsvine/pdfplumber>`_. Bitmaps are read with
 `pypdfium2 <https://pypdfium2.readthedocs.io>`_, and the other functions locate
 their axes frame, ticks, and strokes. :func:`calibrate` turns positions into the
@@ -32,6 +32,7 @@ __all__ = [
     "dominant",
     "embedded_images",
     "frame",
+    "glyphs",
     "jet",
     "misfit",
     "on_scale",
@@ -79,6 +80,23 @@ def strokes(
                 if len(color) == len(components) and np.allclose(color, components, atol=1e-3):
                     found[name].append(np.array(item["pts"]))
     return found
+
+
+def glyphs(figure: str | Path, characters: str, page: int = 1) -> dict[str, np.ndarray]:
+    """Places of single characters on a page, among them the plot markers of Mathematica, which are text.
+
+    For every character the result has the rows ``(x, y, size)`` with the middle of the character and its base line,
+    from the top left corner of the page, and the size of the font as the file states it.
+    """
+    import pdfplumber
+
+    found = {character: [] for character in characters}
+    with pdfplumber.open(_pdf(figure)) as document:
+        for item in document.pages[page - 1].chars:
+            if item["text"] in found:
+                base_line = item["bottom"] + item["y0"] - item["matrix"][5]
+                found[item["text"]].append(((item["x0"] + item["x1"]) / 2, base_line, item["size"]))
+    return {character: np.reshape(rows, (-1, 3)) for character, rows in found.items()}
 
 
 def _rgb(bitmap) -> np.ndarray:
