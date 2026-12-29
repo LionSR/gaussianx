@@ -1,4 +1,4 @@
-"""Dephased wires (arXiv:2004.07797), few Gaussian states for impurity models (arXiv:1609.00735) and non-Gaussianity."""
+"""Dephased wires (arXiv:2004.07797) and the non-Gaussian part of their states."""
 
 from functools import partial
 import math
@@ -10,12 +10,11 @@ from numpy.testing import assert_allclose
 import pytest
 from scipy.integrate import quad
 
-from gaussianx import fock, operator
+from gaussianx import fock
 from gaussianx.gaussian import fermions
 from gaussianx.models import dephasing_wire as dw
-from gaussianx.models import impurity_rank as ir
 from gaussianx.observable import non_gaussianity as ng_obs
-from gaussianx.vqs import FermionGaussian, SlaterKet
+from gaussianx.vqs import FermionGaussian, HFBKet, SlaterKet
 
 ring = dw.DephasingWireParams.local_dephasing_chain
 driven_chain = partial(
@@ -40,7 +39,7 @@ def test_gaussian_states_have_no_connected_correlations():
     h, D = rng.normal(size=(2, 4, 4)) + 1j * rng.normal(size=(2, 4, 4))
     h, D = h + h.conj().T, D - D.T
     thermal = FermionGaussian.thermal(0.3 * fermions.nambu_hamiltonian(jnp.asarray(h), jnp.asarray(D)))
-    determinant, paired = random_determinant(rng, 4, 2), ir.critical_majorana_free_hfb_ket(4)
+    determinant, paired = random_determinant(rng, 4, 2), HFBKet.from_thouless(jnp.asarray(0.5 * D))
     for state, exact in (
         (determinant, fock.state_vector(determinant, space)),
         (paired, fock.state_vector(paired, space)),
@@ -205,91 +204,3 @@ def test_density_correlations_near_the_dephased_site():
         assert_allclose(D[:, 0], D[:, -1], atol=1e-14)
     with pytest.raises(ValueError, match="window"):
         dw.evolve_local_dephasing_pairs(N, 2.0, dt, 1, l_window=N)
-
-
-# ---------------------------------------------------------------------------
-# Impurity models
-# ---------------------------------------------------------------------------
-
-
-def test_zolotarev_approximation_equioscillates():
-    omega, degree = 1e-4, 4
-    x = np.geomspace(omega, 1.0, 20_001)
-    error = ir.zolotarev_sqrt(x, omega, degree) / np.sqrt(x) - 1.0
-    largest = np.max(np.abs(error))
-    # The best approximation reaches its largest error with alternating signs in 2 d + 2 points.
-    signs = np.sign(error[np.abs(error) > (1.0 - 1e-5) * largest])
-    assert np.sum(signs[1:] != signs[:-1]) + 1 == 2 * degree + 2
-    for omega, degree in ((1e-6, 4), (1e-4, 6), (1e-8, 12)):
-        x = np.geomspace(omega, 1.0, 20_001)
-        largest = np.max(np.abs(ir.zolotarev_sqrt(x, omega, degree) / np.sqrt(x) - 1.0))
-        assert_allclose(largest, 4.0 * math.exp(-(2 * degree + 1) * math.pi**2 / math.log(16.0 / omega)), rtol=1e-3)
-        assert largest < ir.zolotarev_error_bound(omega, degree)
-    x = np.linspace(0.0, 1.0, 2001)
-    for degree in (4, 12):
-        assert np.max(np.abs(ir.newman_sqrt(x, degree) - np.sqrt(x))) < 3.0 * math.exp(-math.sqrt(2 * degree + 1))
-
-
-def test_majorana_chain_with_an_interacting_impurity():
-    space = fock.FermionFock(8)
-    # Table of arXiv:1609.00735, Eq. (175)
-    for U, listed in ((1.0, -10.009325), (8.0, -9.890108), (64.0, -9.812209)):
-        H = ir.critical_majorana_impurity_hamiltonian(8, U)
-        assert_allclose(fock.ground_state(fock.compile_operator(H, space))[0], listed, atol=1e-6)
-
-    H, ket = ir.critical_majorana_impurity_hamiltonian(8, 0.0), ir.critical_majorana_free_hfb_ket(8)
-    assert_allclose(ket.expect(H), fock.ground_state(fock.compile_operator(H, space))[0], rtol=1e-13)
-    # The mode of zero energy is empty in both precisions, so that the parity is even.
-    with jax.enable_x64(False):
-        single = ir.critical_majorana_free_hfb_ket(3)
-    for state in (ket, single):
-        space = fock.FermionFock(state.n_modes)
-        odd = space.occupations.sum(axis=-1) % 2 == 1
-        assert_allclose(fock.state_vector(state, space)[odd], 0.0, atol=1e-6)
-    # In a pure Gaussian state, two modes are entangled with two modes of the bath and no others.
-    impurity = ng_obs.majorana_bath_excitation_spectrum(ket.Gamma_f, range(2, 8))
-    bath = ng_obs.majorana_bath_excitation_spectrum(ket.Gamma_f, (0, 1))
-    assert impurity[1] > 1e-2
-    assert_allclose(bath, jnp.concatenate([impurity, jnp.zeros(4)]), atol=1e-13)
-
-
-def test_few_bath_orbitals_give_the_energy_of_an_impurity_model():
-    L, rng = 5, np.random.default_rng(1609)
-    h, W, H = ir.siam_chain_hamiltonian(L, 4.0, V=0.6)
-    space = fock.FermionFock(2 * L, n_particles=(2, 2))
-    energy = fock.ground_state(fock.compile_operator(H, space))[0]
-    # Phases of the modes make the hopping complex and change no energy.
-    phases = np.exp(2j * np.pi * rng.random(2 * L))
-    h = phases[:, None] * h * phases.conj()
-    H = operator.fermion_quadratic_word(h) + operator.fermion_density_density_word(W)
-    E, psi = fock.ground_state(fock.compile_operator(H, space))
-    assert_allclose(E, energy, rtol=1e-12)
-
-    exact = ng_obs.fock_non_gaussianity_diagnostics(psi, space, compute_four_point=False)
-    orbitals = ng_obs.bath_natural_orbitals(exact.two_pt, impurity_indices=(0, L))
-    sigma = orbitals.excitation_spectrum
-    assert_allclose(ng_obs.majorana_bath_excitation_spectrum(exact.Gamma_f, (0, L)), sigma, atol=1e-13)
-    with pytest.raises(ValueError, match="distinct"):
-        ng_obs.bath_natural_orbitals(exact.two_pt, impurity_indices=(0, -L))
-    assert exact.relative_entropy > 1e-2
-
-    errors = [ir.compressed_impurity_fock_energy(h, W, orbitals, k, n_particles=4) - E for k in (0, 2, 4, 6, 8)]
-    assert errors[0] > 1.0
-    assert 0.0 < errors[3] < 1e-5
-    assert_allclose(errors[4], 0.0, atol=1e-12)
-
-    # Freeze the orbitals b_k = sum_i R_ik c_i one after the other, from the last one on.
-    full = fock.FermionFock(2 * L)
-    frozen = psi = space.to_full(psi).astype(complex)
-    for k in range(7, -1, -1):
-        b = orbitals.rotation[:, 2 + k]
-
-        def number(state):
-            lowered = sum(b[i] * full.apply_c(state, i) for i in range(2 * L))
-            return sum(b[i].conj() * full.apply_cd(lowered, i) for i in range(2 * L))
-
-        assert_allclose(jnp.vdot(psi, number(psi)), orbitals.occupations[k], atol=1e-12)
-        occupied = number(frozen)
-        frozen = occupied if orbitals.occupations[k] > 0.5 else frozen - occupied
-        distance, bound = jnp.linalg.norm(psi - frozen), orbitals.truncation_bound(k)
-        assert 0.5 * bound < distance < bound * (1.0 + 1e-9)

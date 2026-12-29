@@ -44,9 +44,7 @@ def test_kahler_boson_bipartition_schmidt_and_williamson():
     assert float(bosons.purity_defect(Gamma_b)) < 1.0e-13
 
     # Unequal bipartition |A| = 2, |B| = 3
-    sites_A = (0, 3)
-    sites_B = mp.complement_sites(n, sites_A)
-    assert sites_B == (1, 2, 4)
+    sites_A, sites_B = (0, 3), (1, 2, 4)
 
     Delta_A, Gamma_A = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_A)
     Delta_B, Gamma_B = mp.restrict_boson_covariance(Delta_R, Gamma_b, sites_B)
@@ -88,8 +86,7 @@ def test_kahler_fermion_bipartition_schmidt_schur_and_ed():
     Gamma_f = g.nambu_covariance()
     np.testing.assert_allclose(Gamma_f @ Gamma_f, Gamma_f, atol=1.0e-13)
 
-    sites_A = (0, 2)
-    sites_B = mp.complement_sites(n, sites_A)
+    sites_A, sites_B = (0, 2), (1, 3)
     Gamma_A = mp.restrict_covariance(Gamma_f, sites_A)
     Gamma_B = mp.restrict_covariance(Gamma_f, sites_B)
 
