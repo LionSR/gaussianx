@@ -1,5 +1,7 @@
 """Cross-checks of the independent solvers in `gaussianx.models.boson_impurity_bound` (arXiv:1512.07238)."""
 
+from copy import replace
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -30,7 +32,7 @@ def test_folding_keeps_the_spectrum():
 
     square = bi.BosonImpurityModel.periodic(0.0, 0.5, (4, 3))
     np.testing.assert_allclose(np.linalg.eigvalsh(square.hopping)[[0, -1]], [0.0, 7.0], atol=1e-12)
-    np.testing.assert_array_equal(square.r2[:3], [0, 1, 1])
+    np.testing.assert_array_equal(jnp.diagonal(square.r2)[:3], [0, 1, 1])
 
 
 @pytest.mark.parametrize(("Delta", "Omega"), PATHS + [(0.0, 0.1)])
@@ -76,13 +78,63 @@ def test_three_excitation_t_matrix_matches_fock_diagonalization_in_its_window():
     assert jnp.isnan(bi.exact_three_excitation_energy(bi.BosonImpurityModel.folded_chain(0.0, 0.5, HALF_WIDTH)))
 
 
-def test_lanczos_and_dense_fock_diagonalization_agree():
-    model = bi.BosonImpurityModel.folded_chain(0.0, 0.5, HALF_WIDTH)
-    dense = bi.exact_fock_bound_state(model, 3)
-    krylov = bi.exact_fock_bound_state(model, 3, dense_threshold=10)
-    for a, b in zip(krylov, dense, strict=True):
-        np.testing.assert_allclose(a, b, atol=1e-8)
-    assert dense.residual < 1e-12 and krylov.residual < 1e-9
+@pytest.mark.parametrize(("Delta", "Omega"), PATHS)
+def test_few_levels_hold_a_bound_state(Delta, Omega):
+    """Seven levels, at energies from that of the last boson to 8 J, give the state of a bath with 13 levels."""
+    model = bi.BosonImpurityModel.folded_chain(Delta, Omega, HALF_WIDTH)
+    exact = bi.exact_fock_bound_state(model, 3)
+    last_boson = exact.energy - bi.exact_fock_bound_state(model, 2).energy
+    few = bi.exact_fock_bound_state(bi.effective_levels(model, jnp.geomspace(last_boson, -8.0, 7)), 3)
+    # The energy is an upper bound, up to rounding.
+    assert -1e-12 < few.energy - exact.energy < 1e-6 * abs(exact.energy - min(Delta, 0.0))
+    np.testing.assert_allclose(few.xi_g, exact.xi_g, rtol=1e-3)
+    np.testing.assert_allclose(few.xi_e, exact.xi_e, rtol=1e-3)
+    np.testing.assert_allclose(few.correlation_eigenvalues[:3], exact.correlation_eigenvalues[:3], atol=1e-5)
+
+
+def test_a_bath_without_a_level_at_zero():
+    """States with two bosons on the impurity, and levels without a mode of their own, stay above the ground state."""
+    chain = bi.BosonImpurityModel.folded_chain(0.0, 0.5, 3)
+    raised = replace(chain, hopping=chain.hopping + 0.3 * jnp.eye(4))
+    exact = bi.exact_two_excitation_bound_state(raised)
+    assert exact.energy > 0.0
+    for model in (raised, bi.effective_levels(raised, -jnp.geomspace(0.01, 8.0, 7))):
+        found = bi.exact_fock_bound_state(model, 2)
+        np.testing.assert_allclose(found.energy, exact.energy, rtol=1e-10)
+        np.testing.assert_allclose(found.xi_g, exact.xi_g, rtol=1e-8)
+
+
+@pytest.mark.parametrize(("N", "half_width"), [(3, 4), (1, 40)])
+def test_without_coupling_the_lower_level_of_the_impurity_is_occupied(N, half_width):
+    for Delta, excited in ((-0.2, 1), (0.3, 0)):
+        chain = bi.BosonImpurityModel.folded_chain(Delta, 0.0, half_width)
+        found = bi.exact_fock_bound_state(chain, N)
+        lowest = jnp.linalg.eigvalsh(chain.hopping)[0]
+        np.testing.assert_allclose(found.energy, excited * Delta + (N - excited) * lowest, atol=1e-12)
+        np.testing.assert_allclose(found.impurity_occupation, excited, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("N", "Delta", "Omega", "half_width"), [(2, 0.0, 0.02, 500), (2, 0.0, 100.0, 10), (3, 0.2, 0.15, 200)]
+)
+def test_infinite_chain_against_the_t_matrix_on_a_long_chain(N, Delta, Omega, half_width):
+    """At the weakest coupling the bosons spread over 24 sites, and at the strongest they stay at the impurity."""
+    long = bi.BosonImpurityModel.folded_chain(Delta, Omega, half_width)
+    exact = bi.exact_fock_bound_state(bi.BosonImpurityModel(Delta, Omega), N)
+    assert exact.residual < 1e-9
+    if N == 3:
+        energy = bi.exact_three_excitation_energy(long)
+    else:
+        state = bi.exact_two_excitation_bound_state(long)
+        energy = state.energy
+        np.testing.assert_allclose(exact.xi_g, state.xi_g, rtol=1e-4)
+        np.testing.assert_allclose(exact.xi_e, state.xi_e, rtol=1e-4)
+    np.testing.assert_allclose(exact.energy, energy, rtol=1e-7)
+
+
+def test_the_widest_bound_state_converges():
+    """The next level lies 1e-6 above this state, and a single long search of the eigenvalue solver stops improving."""
+    assert bi.exact_fock_bound_state(bi.BosonImpurityModel(-0.2, 0.02), 4).residual < 1e-9
 
 
 def test_variational_ansatz_is_exact_for_one_excitation():
@@ -161,7 +213,7 @@ def test_weak_coupling_scaling_exponents():
 
 def test_jaynes_cummings_limit():
     # A bath of zero bandwidth is the Jaynes-Cummings model.
-    one_mode = bi.BosonImpurityModel(0.5, 0.7, hopping=jnp.zeros((1, 1)), coupling=jnp.ones(1), r2=jnp.zeros(1))
+    one_mode = bi.BosonImpurityModel(0.5, 0.7, hopping=jnp.zeros((1, 1)), coupling=jnp.ones(1), r2=jnp.zeros((1, 1)))
     for N in (1, 2, 3):
         np.testing.assert_allclose(
             bi.exact_fock_bound_state(one_mode, N).energy, bi.jaynes_cummings_energy(N, 0.5, 0.7), atol=1e-12

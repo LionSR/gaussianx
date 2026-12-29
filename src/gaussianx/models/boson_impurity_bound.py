@@ -27,10 +27,11 @@ $z < 0$ on the infinite chain $\varepsilon_k = 2J(1 - \cos k)$, $\eta_j = \delta
 
   over two orthonormal bath modes $A$, $B$ in the span of
   $(e_\mu - h)^{-1} \eta$, $\mu = 1, 2$.
-- **Exact references on finite baths**: the hard-core $T$-matrix solutions of Appendix B
-  for $N = 2$ (`exact_two_excitation_bound_state`) and $N = 3$
-  (`exact_three_excitation_energy`), and sparse diagonalization of the $N$-excitation
-  sector (`exact_fock_bound_state`).
+- **Exact references**: diagonalization of the $N$-excitation sector
+  (`exact_fock_bound_state`), with the infinite chain replaced by the few levels that a
+  bound state occupies (`effective_levels`), and on finite baths the hard-core $T$-matrix
+  solutions of Appendix B for $N = 2$ (`exact_two_excitation_bound_state`) and $N = 3$
+  (`exact_three_excitation_energy`).
 
 The functions follow the input precision: call them inside `with jax.enable_x64():`. Binding
 energies reach $10^{-7} J$ in the weak-coupling regimes and are not resolved in single precision.
@@ -38,6 +39,7 @@ energies reach $10^{-7} J$ in the weak-coupling regimes and are not resolved in 
 
 from __future__ import annotations
 
+from copy import replace
 from dataclasses import dataclass
 import math
 from typing import NamedTuple
@@ -49,8 +51,8 @@ from jax.scipy.linalg import solve_triangular
 import numpy as np
 
 from .. import fock, lattice, minimizers, solvers
-from copy import replace
 from ..geometry.krylov import eigsh
+from ..geometry.projection import generalized_eigh
 from ..results import SolveResult
 
 
@@ -72,10 +74,10 @@ class BosonImpurityModel:
     hopping : Array or None, optional
         Bath matrix $h_{ij}$ of shape `(L, L)`.
     coupling : Array or None, optional
-        Unit-norm coupling vector $\eta_j$ of shape `(L,)`.
+        Coupling vector $\eta_j$ of shape `(L,)`. Its norm is one, or slightly less after `effective_levels`.
     r2 : Array or None, optional
-        Squared distance of each bath mode from the impurity, shape `(L,)`; it defines the
-        localization lengths $\xi_g$, $\xi_e$ of Eq. (15).
+        Matrix of the squared distance from the impurity, shape `(L, L)`, diagonal in the
+        site basis; it defines the localization lengths $\xi_g$, $\xi_e$ of Eq. (15).
     """
 
     Delta: Array
@@ -96,7 +98,7 @@ class BosonImpurityModel:
         n = half_width + 1
         hopping = lattice.even_folded_chain_hopping(half_width, J) + 2.0 * J * jnp.eye(n)
         r = jnp.arange(n, dtype=hopping.dtype)
-        return cls(Delta, Omega, J, hopping, jnp.zeros(n).at[0].set(1.0), r**2)
+        return cls(Delta, Omega, J, hopping, jnp.zeros(n).at[0].set(1.0), jnp.diag(r**2))
 
     @classmethod
     def periodic(cls, Delta, Omega, shape: tuple[int, ...], *, J=1.0) -> BosonImpurityModel:
@@ -106,7 +108,7 @@ class BosonImpurityModel:
         extent = jnp.asarray(shape)
         offset = jnp.asarray(lat.coords) % extent
         r2 = jnp.sum(jnp.minimum(offset, extent - offset) ** 2, axis=-1)
-        return cls(Delta, Omega, J, hopping, jnp.zeros(lat.n_sites).at[0].set(1.0), r2)
+        return cls(Delta, Omega, J, hopping, jnp.zeros(lat.n_sites).at[0].set(1.0), jnp.diag(r2))
 
 
 def single_particle_hamiltonian(model: BosonImpurityModel) -> Array:
@@ -162,10 +164,9 @@ def single_excitation_bound_state(model: BosonImpurityModel) -> SingleExcitation
     """
     if model.hopping is not None:
         values, vectors = jnp.linalg.eigh(single_particle_hamiltonian(model))
-        ground = vectors[:, 0]
-        bath_weight = ground[1:] ** 2
-        xi = jnp.sqrt(bath_weight @ model.r2 / jnp.sum(bath_weight))
-        return SingleExcitationBoundState(values[0], ground[0] ** 2, xi)
+        impurity, boson = vectors[0, 0], vectors[1:, 0]
+        xi = jnp.sqrt(boson @ model.r2 @ boson / (boson @ boson))
+        return SingleExcitationBoundState(values[0], impurity**2, xi)
     Delta, Omega, J = model.Delta, model.Omega, model.J
     lower = 0.5 * (Delta - jnp.sqrt(Delta**2 + 4.0 * Omega**2))
     upper = -jnp.minimum(J, Omega**4 / (8.0 * J * (jnp.abs(Delta) + J) ** 2))
@@ -257,7 +258,7 @@ def _pole_basis(model: BosonImpurityModel, bath, e):
     phi = g / (e[:, None] - eps)
     phi = phi / (phi @ g)[:, None]
     site = phi @ modes.T
-    return phi @ phi.T, (phi * eps) @ phi.T, (site * model.r2) @ site.T
+    return phi @ phi.T, (phi * eps) @ phi.T, site @ model.r2 @ site.T
 
 
 def _ansatz(params, model: BosonImpurityModel, bath, N, scale):
@@ -379,17 +380,17 @@ def variational_bound_state(
 
 
 # ---------------------------------------------------------------------------
-# Exact references on finite baths (Appendix B and Fock diagonalization)
+# Exact references (Appendix B and diagonalization)
 # ---------------------------------------------------------------------------
 
 
 class ExactBoundState(NamedTuple):
-    r"""Exact $N$-excitation ground state of a finite bath.
+    r"""Exact $N$-excitation ground state.
 
     `correlation_eigenvalues` are the eigenvalues, descending, of
     $\langle a_j^\dagger a_m \rangle$ over the hard-core impurity and all bath modes (Eq. 16).
     `residual` is the norm of $(H - E)|B_N\rangle$ in the $N$-excitation sector; check it
-    after a sparse solve, which stops after a fixed number of products.
+    after `exact_fock_bound_state`, which stops after a fixed number of products.
     """
 
     energy: Array
@@ -400,15 +401,18 @@ class ExactBoundState(NamedTuple):
     residual: Array
 
 
-def _exact_bound_state(model, energy, correlation, density_e, residual) -> ExactBoundState:
-    """Assemble the observables from the one-body matrix and the bath density of the excited component."""
-    density_g = jnp.diagonal(correlation)[1:] - density_e
-    bosons_e = jnp.sum(density_e)  # zero for N = 1, where xi_e is reported as zero
+def _exact_bound_state(model, energy, correlation, excited, residual) -> ExactBoundState:
+    """Observables from the one-body matrix of the state and that of the bath in its excited component."""
+
+    def length(density):
+        bosons = jnp.trace(density)  # zero in the excited component for N = 1, whose length is reported as zero
+        return jnp.sqrt(jnp.sum(density * model.r2) / jnp.where(bosons > 0, bosons, 1.0))
+
     return ExactBoundState(
         energy=energy,
         impurity_occupation=correlation[0, 0],
-        xi_g=jnp.sqrt(density_g @ model.r2 / jnp.sum(density_g)),
-        xi_e=jnp.sqrt(density_e @ model.r2 / jnp.where(bosons_e > 0, bosons_e, 1.0)),
+        xi_g=length(correlation[1:, 1:] - excited),
+        xi_e=length(excited),
         correlation_eigenvalues=jnp.linalg.eigvalsh(correlation)[::-1],
         residual=residual,
     )
@@ -457,7 +461,7 @@ def exact_two_excitation_bound_state(model: BosonImpurityModel) -> ExactBoundSta
         model,
         energy,
         2.0 * amplitude @ amplitude.T,
-        2.0 * amplitude[0, 1:] ** 2,
+        2.0 * jnp.outer(amplitude[0, 1:], amplitude[0, 1:]),
         jnp.linalg.norm(defect),
     )
 
@@ -503,26 +507,71 @@ def exact_three_excitation_energy(model: BosonImpurityModel) -> Array:
     return jnp.where(energy < upper - 2.0 * margin, energy, jnp.nan)
 
 
-def exact_fock_bound_state(
-    model: BosonImpurityModel,
-    N: int,
-    *,
-    dense_threshold: int = 2000,
-    tol: float = 1e-10,
-    max_steps: int = 24000,
-) -> ExactBoundState:
-    r"""Exact $N$-excitation ground state on a finite bath by sparse diagonalization.
+def effective_levels(model: BosonImpurityModel, energies: Array) -> BosonImpurityModel:
+    r"""Bath of few levels that holds the bound states of `model`.
 
-    The impurity is mode 0 of $L + 1$ boson modes, and the Hamiltonian
-    $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$ acts on the states of $N$ bosons with
-    at most one on the impurity (`gaussianx.fock.boson_sector_matvec`). A product with
-    it costs $O(\mathrm{nnz}(\mathcal{H}_0) \binom{L + N - 1}{N - 1})$, about $3N$
-    operations per basis state on a chain. Sectors larger than `dense_threshold` use
-    `geometry.krylov.eigsh` started from the sign pattern of the ground state ($-\mathrm{sign}\,\Omega$ on the
-    excited-impurity states), stopped at residual norm `tol` or after `max_steps` products;
-    check `residual`. The basis tables are built on the host, so `N` and the bath size
-    are static.
+    In the eigenbasis of $h$ the commutator
+    $[a_k, H] = \varepsilon_k a_k + \Omega\, \eta_k\, |g\rangle\langle e|$ gives for an eigenstate of $N$ excitations
+
+    $$
+    a_k |B_N\rangle = \Omega\, \eta_k\, (E_N - \varepsilon_k - H)^{-1}\, |g\rangle\langle e| B_N\rangle ,
+    $$
+
+    where $H$ acts on $N - 1$ excitations, whose lowest energy is $E_{N-1}$. The bosons of a bound state
+    therefore occupy only modes $(e - h)^{-1} \eta$ with $e \le E_N - E_{N-1} < 0$. This function
+    restricts the bath to the span of these modes at the given energies and returns it in the basis
+    that diagonalizes the restricted $h$. An energy of the restricted model is an upper bound on that of
+    `model`. On a grid whose energies double from the binding energy of the last boson to
+    twice the bandwidth, it exceeds the exact one by about $10^{-9}$ of the binding energy.
+
+    Parameters
+    ----------
+    model : BosonImpurityModel
+        Infinite chain or finite bath.
+    energies : Array
+        Energies $e < 0$, shape `(n,)`.
+
+    Returns
+    -------
+    BosonImpurityModel
+        Model with $n$ levels. For every energy that adds no new mode, one level has the highest energy and
+        does not couple to the impurity.
     """
+    S, K, X = _pole_basis(model, _bath(model), jnp.asarray(energies))
+    scale = 1.0 / jnp.sqrt(jnp.diagonal(S))
+    levels, columns, active = generalized_eigh(
+        scale[:, None] * K * scale, scale[:, None] * S * scale, rtol=1e-12
+    )
+    levels = jnp.where(active, levels, jnp.max(levels))
+    modes = scale[:, None] * columns  # coefficients in the pole basis, whose functions are one at the impurity
+    return replace(
+        model, hopping=jnp.diag(levels), coupling=jnp.sum(modes, axis=0), r2=modes.T @ X @ modes
+    )
+
+
+def exact_fock_bound_state(
+    model: BosonImpurityModel, N: int, *, factor: float = 2.0, tol: float = 1e-10, max_steps: int = 2000
+) -> ExactBoundState:
+    r"""Exact ground state of $N$ excitations by diagonalization of their sector.
+
+    The infinite chain is replaced by its `effective_levels` at energies whose magnitudes grow by at most
+    `factor` > 1 from one to the next. They begin at the smaller pole energy of `variational_bound_state` and
+    end at eight times the larger of this energy and $J$; compare two factors to see the error. A finite bath is
+    taken as it is, so reduce a long one with `effective_levels` first.
+    The impurity is mode 0 of $L + 1$ boson modes, and the Hamiltonian
+    $\sum_{ab} (\mathcal{H}_0)_{ab} b_a^\dagger b_b$
+    acts on the states of $N$ bosons with at most one on the impurity
+    (`gaussianx.fock.boson_sector_matvec`). `geometry.krylov.eigsh` starts from the signs of the ground
+    state and is preconditioned with $1 / (H_{ss} - E_1)$, which is positive on these states because the energy
+    $E_1$ of one excitation lies below $0$ and $\Delta$. It stops at residual norm `tol` or after about `max_steps`
+    products; check `residual`. The basis tables are built on the host, so `N` and the number of levels are
+    static.
+    """
+    if model.hopping is None:
+        nearest = -float(variational_bound_state(model, float(N)).aux["poles"].max())
+        highest = 8.0 * max(nearest, float(model.J))
+        count = 1 + math.ceil(math.log(highest / nearest, factor))
+        model = effective_levels(model, -jnp.geomspace(nearest, highest, count))
     H0 = single_particle_hamiltonian(model)
     tables = fock.boson_raising_tables(H0.shape[0], N)
     cap = np.full(H0.shape[0], N)
@@ -532,27 +581,22 @@ def exact_fock_bound_state(
     impurity = np.zeros(tables.dimension, dtype=np.int8)
     impurity[tables.target[0]] = impurity_below + 1
 
-    if tables.dimension <= dense_threshold:
-        allowed = np.flatnonzero(impurity <= 1)
-        dense = jax.vmap(matvec)(jnp.eye(tables.dimension, dtype=H0.dtype))
-        values, vectors = jnp.linalg.eigh(dense[allowed][:, allowed])
-        energy = values[0]
-        psi = jnp.zeros(tables.dimension, H0.dtype).at[allowed].set(vectors[:, 0])
-        residual = jnp.linalg.norm(dense @ psi - energy * psi)
-    else:
-        start = np.select([impurity == 0, impurity == 1], [1.0, -np.sign(float(model.Omega))], 0.0)
-        result = eigsh(matvec, jnp.asarray(start, H0.dtype), tol=tol, max_steps=max_steps)
-        (energy, psi), residual = result.value, result.residual
+    uncoupled = fock.boson_sector_matvec(jnp.diag(jnp.diagonal(H0)), tables)(jnp.ones(tables.dimension, H0.dtype))
+    gaps = uncoupled - single_excitation_bound_state(model).energy
+    gaps = jnp.maximum(gaps, 1e-12 * jnp.max(gaps))  # The smallest one can vanish at Omega = 0.
+    # `matvec` gives zero on states with two or more bosons on the impurity. The shift keeps them above the ground
+    # state, whose energy can be positive on a finite bath.
+    forbidden = jnp.where(impurity > 1, jnp.max(uncoupled), 0.0)
+    # `copysign` is not zero at Omega = 0, where the ground state may lie in either sector of the impurity.
+    signs = np.select([impurity == 0, impurity == 1], [1.0, -np.copysign(1.0, float(model.Omega))], 0.0)
+    result = eigsh(
+        lambda v: matvec(v) + forbidden * v, signs / gaps, tol=tol, max_steps=max_steps, precondition=lambda v: v / gaps
+    )
+    energy, psi = result.value
 
-    # b_m |psi> on the states of N - 1 bosons, in slices of about 1 GB.
-    correlation, density_e = 0.0, 0.0
-    step = max(1, 2**27 // H0.shape[0])
-    for start in range(0, impurity_below.size, step):
-        states = slice(start, start + step)
-        lowered = jnp.sqrt(1.0 + tables.lower_occupations[:, states]) * psi[tables.target[:, states]]
-        correlation += lowered @ lowered.T
-        density_e += jnp.sum(jnp.where(impurity_below[states] == 1, lowered[1:] ** 2, 0.0), axis=1)
-    return _exact_bound_state(model, energy, correlation, density_e, residual)
+    lowered = jnp.sqrt(1.0 + tables.lower_occupations) * psi[tables.target]  # b_m |psi> for every mode m
+    excited = lowered[1:] * (impurity_below == 1)
+    return _exact_bound_state(model, energy, lowered @ lowered.T, excited @ excited.T, result.residual)
 
 
 __all__ = [
@@ -560,6 +604,7 @@ __all__ = [
     "ExactBoundState",
     "SingleExcitationBoundState",
     "chain_decay_factor",
+    "effective_levels",
     "exact_fock_bound_state",
     "exact_three_excitation_energy",
     "exact_two_excitation_bound_state",
