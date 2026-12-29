@@ -142,7 +142,7 @@ def minimize(
         positive number, test the curvature at the endpoint with :func:`lowest_curvature` and, at
         a saddle point, continue along the negative direction, at most this many times. A
         remaining saddle point is reported as not converged. `aux` holds the last `curvature` and
-        the number of `saddles` met. Each test takes about 60 gradients.
+        the number of `saddles` met. Each test takes about 100 gradients.
     **solver_kwargs
         Additional keyword arguments forwarded to the solver constructor when `solver`
         is given as a string or `None`.

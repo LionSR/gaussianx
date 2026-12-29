@@ -17,97 +17,19 @@ variational states are Gaussian states of the electrons. Conventions follow `NOT
 spin-down modes $0, \dots, M - 1$ precede the spin-up modes, and entropies are in nats.
 """
 
-import copy
-from dataclasses import dataclass
-from functools import partial
 import math
-from typing import NamedTuple
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax import Array
-from jax.scipy.special import xlog1py, xlogy
 
-from .. import minimizers
 from ..gaussian import fermions
-from ..observable import spectra
-from ..results import SolveResult
+from ..transformations import ad_frame_params
 from ..vqs import FermionGaussian, SlaterKet
 from .kondo_parity import ParityKondoHamiltonian
 from .kondo_parity._common import _bath_moments
-from .kondo_parity.seeds import _paired_sea_spinor
-
-# ---------------------------------------------------------------------------
-# Cavity: transformation, photons and poor person's scaling
-# ---------------------------------------------------------------------------
-
-
-def cavity_renormalized_frequency(eta: float | Array, *, omega_c: float | Array = 1.0) -> Array:
-    r"""Cavity frequency $\Omega = \omega_{\mathrm{c}}\sqrt{1 + 2\eta^2}$ with the diamagnetic term (`2404.14148` Eq. 9).
-
-    Here $\eta = \sqrt{N_{\mathrm{e}}}\, g / \omega_{\mathrm{c}}$ is the collective light–matter coupling.
-    """
-    return omega_c * jnp.sqrt(1.0 + 2.0 * jnp.square(eta))
-
-
-def ad_length_scale(
-    eta: float | Array, n_electrons: float | Array, *, omega_c: float | Array = 1.0, mass: float | Array = 1.0
-) -> Array:
-    r"""Length $\xi_g = \frac{1}{\sqrt{m\omega_{\mathrm{c}}}}\frac{\eta}{\sqrt{N_{\mathrm{e}}}(1 + 2\eta^2)^{3/4}}$ of the asymptotically decoupling transformation (`2404.14148` Eq. 11)."""
-    return eta / (jnp.sqrt(mass * omega_c * n_electrons) * (1.0 + 2.0 * jnp.square(eta)) ** 0.75)
-
-
-def cavity_nonlocal_coupling(
-    eta: float | Array, n_electrons: float | Array, *, mass: float | Array = 1.0
-) -> Array:
-    r"""Coefficient $\gamma_{\mathrm{cav}} = \frac{g^2}{m\Omega^2} = \frac{1}{m N_{\mathrm{e}}}\frac{\eta^2}{1 + 2\eta^2}$ of the attraction $-\gamma_{\mathrm{cav}}\hat{P}_{\mathrm{e}}^2$ (`2404.14148` Eq. 13)."""
-    eta_squared = jnp.square(eta)
-    return eta_squared / (mass * n_electrons * (1.0 + 2.0 * eta_squared))
-
-
-def kondo_induced_photons(
-    P2_expect: float | Array,
-    eta: float | Array,
-    n_electrons: float | Array,
-    *,
-    omega_c: float | Array = 1.0,
-    mass: float | Array = 1.0,
-) -> Array:
-    r"""Virtual photons $\delta N_{\mathrm{ph}} = \frac{\omega_{\mathrm{c}}}{\Omega}\xi_g^2 \langle \hat{P}_{\mathrm{e}}^2 \rangle$ induced by the Kondo effect (`2404.14148` Eq. 24)."""
-    xi_g = ad_length_scale(eta, n_electrons, omega_c=omega_c, mass=mass)
-    return omega_c / cavity_renormalized_frequency(eta, omega_c=omega_c) * xi_g**2 * P2_expect
-
-
-def photon_electron_entanglement(
-    P2_expect: float | Array,
-    eta: float | Array,
-    n_electrons: float | Array,
-    *,
-    omega_c: float | Array = 1.0,
-    mass: float | Array = 1.0,
-) -> Array:
-    r"""Entanglement entropy between the photons and the electrons in leading order of $\xi_g^2$ (`2404.14148` Eqs. 26–27).
-
-    The reduced state of the photons has the two eigenvalues
-    $\lambda_\pm = \frac{1}{2}\big(1 \pm \sqrt{1 - 4\xi_g^2 \langle \hat{P}_{\mathrm{e}}^2 \rangle}\big)$.
-    """
-    xi_g = ad_length_scale(eta, n_electrons, omega_c=omega_c, mass=mass)
-    x = jnp.clip(xi_g**2 * P2_expect, 0.0, 0.25)
-    smaller = 2.0 * x / (1.0 + jnp.sqrt(1.0 - 4.0 * x))
-    return -(xlogy(smaller, smaller) + xlog1py(1.0 - smaller, -smaller))
-
-
-def poor_mans_kondo_temperature(
-    eta: float | Array, j0: float | Array, n_electrons: float | Array, *, T_K0: float | Array = 1.0
-) -> Array:
-    r"""Kondo temperature $T_{\mathrm{K}}(\eta) = T_{\mathrm{K}0}\exp\!\left(\frac{2}{N_{\mathrm{e}}}\frac{\eta^2}{1 + 2\eta^2}\frac{1}{j_0}\right)$ of poor person's scaling (`2404.14148` Eq. 29)."""
-    return T_K0 * jnp.exp(2.0 * cavity_nonlocal_coupling(eta, n_electrons) / j0)
-
-
-# ---------------------------------------------------------------------------
-# Hamiltonian
-# ---------------------------------------------------------------------------
 
 
 @jax.tree_util.register_dataclass
@@ -170,7 +92,8 @@ class CavityKondoHamiltonian:
         hz : float or Array, optional
             Zeeman field at the impurity.
         sigma_x_imp : float or Array, optional
-            Sector $\sigma^x_{\mathrm{imp}} = \pm 1$, see `singlet_orbital_seed`.
+            Sector $\sigma^x_{\mathrm{imp}} = \pm 1$. `kondo_singlet_seed` with the contact `H.kondo.contacts[0]`
+            returns that of the singlet.
         include_momentum_exchange : bool, optional
             Use $J_{kk'} = J \big(1 - \frac{1}{2}\xi_g^2 (k - k')^2\big)$ (Eq. (A18)) instead of $J_{kk'} = J$ (Eq. (13)).
         """
@@ -179,7 +102,9 @@ class CavityKondoHamiltonian:
         k = 2.0 * math.pi / L * jnp.arange(-n_cutoff, n_cutoff + 1, dtype=float)
         k_F = 0.5 * math.pi * n_electrons / L
         # J_kk' couples the orbitals sum_k k^a c_k: with a = 0 alone if it is constant, else with a = 0, 1, 2.
-        x = ad_length_scale(eta, n_electrons, omega_c=omega_c, mass=mass) ** 2
+        # With the collective coupling sqrt(N_e) g = eta omega_c, xi_g^2 of the frame is N_e times that of Eq. (11).
+        frame = ad_frame_params(eta * omega_c, omega_c=omega_c, mass=mass)
+        x = frame.xi_g**2 / n_electrons
         rank = 3 if include_momentum_exchange else 1
         powers = jnp.stack([jnp.ones_like(k), k, k**2])[:rank]
         exchange = jnp.array([[1.0, 0.0, -0.5 * x], [0.0, x, 0.0], [-0.5 * x, 0.0, 0.0]])[:rank, :rank]
@@ -188,8 +113,8 @@ class CavityKondoHamiltonian:
             jnp.diag(0.5 * k**2 / mass), Jx=J, Jy=J, Jz=J, contacts=powers, hz=hz, sigma_x_imp=sigma_x_imp
         )
         # Python and NumPy numbers must give the same array types, else every solve compiles twice.
-        gamma_cav = jnp.asarray(cavity_nonlocal_coupling(eta, n_electrons, mass=mass), dtype=k.dtype)
-        return cls(kondo, k, gamma_cav)
+        gamma_cav = (eta * omega_c / frame.omega_dressed) ** 2 / (mass * n_electrons)
+        return cls(kondo, k, jnp.asarray(gamma_cav, dtype=k.dtype))
 
     def total_momentum_squared(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""$\langle \hat{P}_{\mathrm{e}}^2 \rangle$ from Wick's rule."""
@@ -211,11 +136,6 @@ class CavityKondoHamiltonian:
         return jnp.real(jnp.sum(chi, axis=0))
 
 
-# ---------------------------------------------------------------------------
-# Screening cloud
-# ---------------------------------------------------------------------------
-
-
 def cumulative_kondo_screening(chi_kk: Array | np.ndarray, r_grid: Array | np.ndarray) -> np.ndarray:
     r"""Screening within the distance $\xi$ of the impurity, $I(r) = \int_{-\xi}^{\xi} dx\,\langle \vec{S}_{\mathrm{imp}}\cdot\vec{s}(x) \rangle$ at $r = \xi / L \in [0, \frac{1}{2}]$.
 
@@ -234,127 +154,18 @@ def cumulative_kondo_screening(chi_kk: Array | np.ndarray, r_grid: Array | np.nd
     return 2.0 * r * S[0] + 4.0 * r * (np.sinc(2.0 * np.multiply.outer(r, q)) @ S[1:])
 
 
-def extract_kondo_length_ratio(
-    chi_kk: Array | np.ndarray, *, f: float = 0.03, n_grid: int = 4001
-) -> tuple[float, float]:
-    r"""Kondo screening length $\xi_{\mathrm{K}} / L$, where $I(\xi_{\mathrm{K}} / L) = -\frac{3}{4}(1 - f)$ (`2404.14148` Fig. 2b), and $\mathrm{Tr}(\chi)$.
+def poor_mans_kondo_temperature(
+    eta: float | Array, j0: float | Array, n_electrons: float | Array, *, T_K0: float | Array = 1.0
+) -> Array:
+    r"""Kondo temperature of poor person's scaling (`2404.14148` Eq. 29).
 
-    The crossing is interpolated on a grid of `n_grid` distances. It is NaN if the cloud never
-    reaches this fraction of a singlet.
+    $$
+    T_{\mathrm{K}}(\eta) = T_{\mathrm{K}0}
+        \exp\left(\frac{2}{N_{\mathrm{e}}}\frac{\eta^2}{1 + 2\eta^2}\frac{1}{j_0}\right)
+    $$
     """
-    r = np.linspace(0.0, 0.5, n_grid)
-    unscreened = 1.0 + cumulative_kondo_screening(chi_kk, r) / 0.75
-    return spectra.first_downward_zero(r, unscreened, level=f), float(np.trace(chi_kk))
+    eta_squared = jnp.square(eta)
+    return T_K0 * jnp.exp(2.0 * eta_squared / ((1.0 + 2.0 * eta_squared) * n_electrons * j0))
 
 
-# ---------------------------------------------------------------------------
-# Ground state and Kondo temperature
-# ---------------------------------------------------------------------------
-
-
-def singlet_orbital_seed(n_cutoff: int, n_pairs: int) -> tuple[SlaterKet, float]:
-    r"""Slater state in which the impurity forms a singlet with a Fermi sea, and its sector $\sigma^x_{\mathrm{imp}} = (-1)^{n_{\mathrm{pairs}}}$.
-
-    Both spins fill the first `n_pairs` standing waves in the order $1, \sin k_1 x, \cos k_1 x,
-    \sin k_2 x, \cos k_2 x, \dots$, and one more electron is in the next even wave, which couples to the
-    impurity. The state has $2 n_{\mathrm{pairs}} + 1$ electrons, one per momentum if `n_pairs` equals `n_cutoff`.
-    """
-    momenta = np.eye(2 * n_cutoff + 1)
-    forward, backward = momenta[n_cutoff:], momenta[n_cutoff::-1]
-    waves = np.stack([forward - backward, forward + backward], axis=1).reshape(-1, 2 * n_cutoff + 1)[1:]
-    waves /= np.linalg.norm(waves, axis=1, keepdims=True)
-    sigma_x = (-1.0) ** n_pairs
-    return _paired_sea_spinor(waves[:n_pairs].T, waves[n_pairs + n_pairs % 2], sigma_x), sigma_x
-
-
-@partial(jax.jit, static_argnames="saddle_checks")
-def solve_cavity_kondo_ground(
-    H: CavityKondoHamiltonian,
-    init: SlaterKet,
-    *,
-    gtol: float = 1.0e-10,
-    max_steps: int = 600,
-    saddle_checks: int = 2,
-) -> SolveResult:
-    r"""Slater state of lowest energy with the electron number of `init`, from L-BFGS.
-
-    The descent uses energies in units of $\max_k \varepsilon_k$, so that `gtol` means the same for every
-    ring length. It keeps the spin and reflection symmetries of `init` and can stop at a saddle point,
-    which is left along a direction of negative curvature at most `saddle_checks` times.
-
-    The result holds the state as `value`, its energy as `objective` and the residual in units of
-    energy. `aux` holds the magnetization `"impurity_mz"` and
-    $\langle \hat{P}_{\mathrm{e}}^2 \rangle$ as `"momentum_squared"`.
-    """
-    scale = jnp.max(H.kondo.h_bath)
-    result = minimizers.minimize(
-        lambda ket: H.energy(ket) / scale, init, tol=gtol, max_steps=max_steps, saddle_checks=saddle_checks
-    )
-    aux = {
-        "impurity_mz": H.kondo.impurity_mz(result.value),
-        "momentum_squared": H.total_momentum_squared(result.value),
-    }
-    return copy.replace(result, residual=result.residual * scale, objective=result.objective * scale, aux=aux)
-
-
-class CavityKondoSusceptibility(NamedTuple):
-    r"""Susceptibility $\chi_h$ of the impurity spin and Kondo temperature $T_{\mathrm{K}} = 1 / (4\chi_h)$."""
-
-    T_K: float
-    chi_h: float
-    mz_0: float
-    mz_h: float
-    hz: float
-    residual: float  # gradient of the solve at finite field
-    converged: bool
-
-
-def extract_kondo_temperature(
-    H: CavityKondoHamiltonian,
-    ground: SlaterKet,
-    *,
-    hz: float | None = None,
-    gtol: float = 1.0e-11,
-    max_steps: int = 400,
-) -> CavityKondoSusceptibility:
-    r"""Kondo temperature $T_{\mathrm{K}} = 1 / (4\chi_h)$ from $\chi_h = \partial\langle \hat{S}^z_{\mathrm{imp}} \rangle / \partial h_z$ at zero field.
-
-    The derivative is a finite difference between the zero-field state `ground` and the state that
-    a descent from it reaches in the field `hz`, by default $2.5 \times 10^{-5} \max_k \varepsilon_k$.
-
-    A residual gradient `gtol` (in units of $\max_k \varepsilon_k$) leaves a relative error of
-    order $\mathrm{gtol}\,\max_k \varepsilon_k / h_z$ in $T_{\mathrm{K}}$: about $4 \times 10^{-8}$ at
-    `gtol=1e-12` with the default field. Values from different starts agree only to this accuracy.
-    """
-    if hz is None:
-        hz = 2.5e-5 * float(jnp.max(H.kondo.h_bath))
-    in_field = copy.replace(H, kondo=copy.replace(H.kondo, hz=jnp.asarray(hz, dtype=H.kondo.hz.dtype)))
-    result = solve_cavity_kondo_ground(in_field, ground, gtol=gtol, max_steps=max_steps, saddle_checks=0)
-    mz_0, mz_h = float(H.kondo.impurity_mz(ground)), float(result.aux["impurity_mz"])
-    chi_h = 0.5 * (mz_h - mz_0) / hz
-    return CavityKondoSusceptibility(
-        T_K=0.25 / chi_h if chi_h else math.inf,
-        chi_h=chi_h,
-        mz_0=mz_0,
-        mz_h=mz_h,
-        hz=hz,
-        residual=float(result.residual),
-        converged=bool(result.converged),
-    )
-
-
-__all__ = [
-    "CavityKondoHamiltonian",
-    "CavityKondoSusceptibility",
-    "ad_length_scale",
-    "cavity_nonlocal_coupling",
-    "cavity_renormalized_frequency",
-    "cumulative_kondo_screening",
-    "extract_kondo_length_ratio",
-    "extract_kondo_temperature",
-    "kondo_induced_photons",
-    "photon_electron_entanglement",
-    "poor_mans_kondo_temperature",
-    "singlet_orbital_seed",
-    "solve_cavity_kondo_ground",
-]
+__all__ = ["CavityKondoHamiltonian", "cumulative_kondo_screening", "poor_mans_kondo_temperature"]

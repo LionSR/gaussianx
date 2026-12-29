@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import Axes, embedded_images
+from gaussianx.experiment.digitize import Axes, embedded_images, resemblance
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -50,15 +50,12 @@ def errors(source: Path) -> Iterator[pd.DataFrame]:
 
 
 def separations(source: Path) -> Iterator[pd.DataFrame]:
-    """Fig. 2: the rows where most pixels of a symbol have the color of the curve."""
+    """Fig. 2: the rows where the pixels with the color of the curve resemble its symbol most."""
     image, *_ = embedded_images(source / "variational_data.pdf")
     for states, picture in SYMBOLS.items():
         symbol = np.array([list(row) for row in picture.split()]) == "#"
         for U, color in COUPLINGS.items():
-            area = colored(image, color)
-            strips = np.stack([area[:, column - 4 : column + 5] for column in TICKS])
-            windows = np.lib.stride_tricks.sliding_window_view(strips, len(symbol), axis=1).swapaxes(-1, -2)
-            rows = (windows & symbol).sum(axis=(-2, -1)).argmax(axis=1) + len(symbol) // 2
+            rows = resemblance(colored(image, color), symbol, TICKS).argmax(axis=1)
             exponents = SEPARATIONS.values(np.stack([TICKS, rows], axis=-1))[:, 1]
             yield pd.DataFrame({"panel": "2", "curve": f"chi={states} U={U}", "x": SIZES, "y": 10**exponents})
 

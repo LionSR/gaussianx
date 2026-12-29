@@ -15,7 +15,7 @@ import pandas as pd
 from scipy import ndimage
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import Axes, embedded_images, runs
+from gaussianx.experiment.digitize import Axes, embedded_images, ink, line_crossings, resemblance
 from gaussianx.observable.spectra import maxima
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -69,42 +69,18 @@ def blank(image: np.ndarray, rows: tuple[int, int], columns: tuple[int, int]) ->
     image[: rows[0]] = image[rows[1] :] = image[:, : columns[0]] = image[:, columns[1] :] = 255
 
 
-def lines(
-    image: np.ndarray, ink: np.ndarray, columns: Iterable[int], thickness: tuple[float, float], faint: float = 0.15
-) -> np.ndarray:
-    """Points `(column, row)` where a column of pixels crosses a line: the centers of mass of its ink.
-
-    A slanted line has the thickness $v h/\\sqrt{v^2 + h^2}$, where $v$ and $h$ are the amounts of ink on the column and
-    on the row through the point. Crossings with another `thickness` are left out, and so are lines without white pixels
-    above and below them, which touch another line.
-    """
-    white, points = image.min(axis=-1) > 180, []
-    for column in columns:
-        for first, last in runs(ink[:, column] > faint):
-            vertical = ink[first : last + 1, column]
-            row = np.average(np.arange(first, last + 1), weights=vertical)
-            across = ink[round(row)]
-            horizontal = next(across[a : b + 1] for a, b in runs(across > faint) if a <= column <= b)
-            free = white[max(first - 3, 0) : first, column].any() and white[last + 1 : last + 4, column].any()
-            if free and thickness[0] < 1 / np.hypot(1 / vertical.sum(), 1 / horizontal.sum()) < thickness[1]:
-                points.append((column, row))
-    return np.array(points)
-
-
-def rings(ink: np.ndarray, column: float, radius: float, width: float, similar: float) -> list[tuple[float, float]]:
-    """Points `(column, row)` with a ring marker: maxima of the correlation of the pixels with the picture of a ring.
-
-    The mean of every row is subtracted from both, so horizontal lines do not count.
-    """
+def rings(ink: np.ndarray, columns: Iterable[float], radius: float, width: float, similar: float) -> list[tuple]:
+    """Points `(column, row)` with a ring marker."""
     reach = round(radius + width)
     offsets = np.arange(-reach, reach + 1)
     ring = np.exp(-(((np.hypot(offsets, offsets[:, None]) - radius) / width) ** 2))
-    windows = np.lib.stride_tricks.sliding_window_view(ink[:, round(column) + offsets], len(offsets), axis=0)
-    ring, windows = (a - a.mean(axis=-1, keepdims=True) for a in (ring, windows.swapaxes(-1, -2)))
-    size = np.linalg.norm(windows, axis=(-2, -1)) * np.linalg.norm(ring)
-    correlation = (windows * ring).sum(axis=(-2, -1)) / np.maximum(size, 1e-3 * size.max())
-    rows = maxima(np.arange(len(correlation)) + reach, correlation, lowest=similar, separation=radius / 2)[0]
-    return [(column, row) for row in rows]
+    found = zip(columns, resemblance(ink, ring, np.round(columns).astype(int), skip_lines=True), strict=True)
+    rows = np.arange(len(ink))
+    return [
+        (column, row)
+        for column, likeness in found
+        for row in maxima(rows, likeness, lowest=similar, separation=radius / 2)[0]
+    ]
 
 
 def spectrum(source: Path) -> Iterator[pd.DataFrame]:
@@ -113,15 +89,11 @@ def spectrum(source: Path) -> Iterator[pd.DataFrame]:
     columns = range(35, 2240, 25)
     upper = image.copy()
     blank(upper, (14, 446), (14, 2256))
-    yield table("1a", "xi", lines(upper, 1 - upper.max(axis=-1) / 255, columns, (4, 12), faint=0.5))
+    yield table("1a", "xi", line_crossings(upper, 1 - upper.max(axis=-1) / 255, columns, (4, 12), faint=0.5))
     image[480:880, 1590:2200] = image[1700:2110, 320:410] = 255  # the inset and the color bar
     blank(image, (475, 2245), (0, 2268))
     for momentum, color in MOMENTA.items():
-        # The share of the color in pixels that mix it with white
-        along = np.subtract(color, 255)
-        share = (image - 255) @ along / (along @ along)
-        rest = np.linalg.norm(image - 255 - share[..., None] * along, axis=-1)
-        yield table("1b", momentum, lines(image, np.where(rest < 20, share, 0), columns, (5.5, 8)))
+        yield table("1b", momentum, line_crossings(image, ink(image, color, 20), columns, (5.5, 8)))
 
 
 def bands(source: Path) -> Iterator[pd.DataFrame]:
@@ -132,12 +104,12 @@ def bands(source: Path) -> Iterator[pd.DataFrame]:
         blank(image, (7, len(image) - 7), (11, 546))
         color = np.ptp(image, axis=-1) / 100
         red = (image[..., 0] - image[..., 1:].max(axis=-1)) / 200
-        yield table(panel, "exact", lines(image, np.where(red > 0.1, 0, color), columns, (0.8, 3)))
+        yield table(panel, "exact", line_crossings(image, np.where(red > 0.1, 0, color), columns, (0.8, 3)))
         if panel in ("2a", "2b", "2c"):
             gray = np.where(ndimage.maximum_filter(color, (5, 1)) < 0.25, 1 - image.mean(axis=-1) / 255, 0)
-            yield table(panel, "g=0", lines(image, gray, columns, (0.3, 0.8), faint=0.1))
+            yield table(panel, "g=0", line_crossings(image, gray, columns, (0.3, 0.8), faint=0.1))
         if panel == "2e":
-            yield table(panel, "coulomb", lines(image, red, columns, (0.5, 3), faint=0.3))
+            yield table(panel, "coulomb", line_crossings(image, red, columns, (0.5, 3), faint=0.3))
             dashes, count = ndimage.label(image.max(axis=-1) < 40)
             whole = [i for i in range(1, count + 1) if 5 < np.count_nonzero(dashes == i) < 40]
             yield table(panel, "ad", np.array(ndimage.center_of_mass(dashes > 0, dashes, whole))[:, ::-1])
@@ -150,12 +122,11 @@ def wells(source: Path) -> Iterator[pd.DataFrame]:
         image = images[number]
         columns = np.linspace(*AXES[panel].x, 31)
         red = (image[..., 0] - image[..., 1:].mean(axis=-1)).clip(min=0)
-        points = [point for column in columns[1:-1] for point in rings(red, column, 10, 4, 0.75)]
-        yield table(panel, "pzw", points)
+        yield table(panel, "pzw", rings(red, columns[1:-1], 10, 4, 0.75))
         blank(image, (18, 2230), (18, 2234))
         blue = np.where(red > 40, 0, 1 - image[..., :2].max(axis=-1) / 255)  # not where red dots cover the line
         between = np.round(np.add.outer((columns[:-1] + columns[1:]) / 2, (-12, 0, 12)).ravel()).astype(int)
-        yield table(panel, "ad", lines(image, blue, between, (3, 6.4)))
+        yield table(panel, "ad", line_crossings(image, blue, between, (3, 6.4)))
 
 
 def lengths(source: Path) -> Iterator[pd.DataFrame]:
@@ -164,8 +135,8 @@ def lengths(source: Path) -> Iterator[pd.DataFrame]:
     blank(image, (8, 267), (32, 557))
     red = (image[..., 0] - image[..., 1:].mean(axis=-1)) / 255
     black = np.where(red < 0.1, 1 - image.mean(axis=-1) / 255, 0)
-    yield table("S1", "circular", lines(image, black, range(40, 556, 8), (0.8, 3), faint=0.3))
-    yield table("S1", "linear", lines(image, red, range(40, 556), (0.8, 3), faint=0.3))
+    yield table("S1", "circular", line_crossings(image, black, range(40, 556, 8), (0.8, 3), faint=0.3))
+    yield table("S1", "linear", line_crossings(image, red, range(40, 556), (0.8, 3), faint=0.3))
 
 
 def cutoffs(source: Path) -> Iterator[pd.DataFrame]:
@@ -175,11 +146,12 @@ def cutoffs(source: Path) -> Iterator[pd.DataFrame]:
         bottom = round(AXES[panel].y[0])
         columns = np.linspace(*AXES[panel].x, 51)
         green = 1 - image[..., 1] / 255
-        points = [point for column in columns[1:-1] for point in rings(green, column, 2.6, 1, 0.7)]
+        points = rings(green, columns[1:-1], 2.6, 1, 0.7)
         yield table(panel, "pzw", [point for point in points if 17 < point[1] < bottom - 5])
         blank(image, (17, bottom - 3), (0, image.shape[1]))
         between = np.round((columns[:-1] + columns[1:]) / 2).astype(int)
-        yield table(panel, "ad", lines(image, 1 - image[..., :2].max(axis=-1) / 255, between, (0.8, 3), faint=0.5))
+        blue = 1 - image[..., :2].max(axis=-1) / 255
+        yield table(panel, "ad", line_crossings(image, blue, between, (0.8, 3), faint=0.5))
 
 
 if __name__ == "__main__":

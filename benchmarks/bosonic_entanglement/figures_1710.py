@@ -43,9 +43,9 @@ def label(text: str, curve: str) -> str:
 
 def frame(fig: plt.Figure, axes: Axes, logarithmic: bool, marks: range) -> matplotlib.axes.Axes:
     """Axes at the place of a published frame, with those of the `marks` on the vertical axis that lie inside."""
-    left, right, bottom, top = *np.divide(axes.x, WIDTH), *(1 - np.divide(axes.y[::-1], HEIGHT))
-    ax = fig.add_axes((left, bottom, right - left, top - bottom), xscale="log" if logarithmic else "linear")
-    plotting.box_axes(ax)
+    (left, right), (top, bottom) = axes.x, axes.y
+    scale = "log" if logarithmic else "linear"
+    ax = plotting.framed_axes(fig, (left, top, right, bottom), (0, 0, WIDTH, HEIGHT), xscale=scale)
     low, high = sorted(axes.y_values)
     ax.set(yticks=[y for y in marks if low < y < high], ylim=(low, high))
     return ax

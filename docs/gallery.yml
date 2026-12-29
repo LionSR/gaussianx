@@ -452,11 +452,12 @@ Physical systems:
     question: Screening length in a cavity
     answer: The screening cloud contracts slightly as coupling grows.
     setup: 122 electrons · one mode
-    source: cavity_kondo/data/fig2bd_kondo_length.csv
+    source: cavity_kondo/data/figures.csv
     plot:
-      columns: [eta, xi_over_xi0]
+      columns: [eta, y]
       where:
-        j: 0.75
+        panel: 2b
+        curve: '0.75'
       scale_y: 100
       xlabel: Light–matter coupling
       ylabel: Cloud length (% of uncoupled)
@@ -471,7 +472,7 @@ Physical systems:
       refs: [fig2]
     paper: '2404.14148'
     note: With 122 electrons and exchange 0.75, the cloud contracts by 2.7% relative to the uncoupled case at the strongest
-      coupling. The published discrete grid gives a larger change than the continuous integral used here.
+      coupling. The published length contracts by 5.8%, and the reason for this difference is not known.
 
   decoupling:
     topic: Emitter in a waveguide

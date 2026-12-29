@@ -12,7 +12,7 @@ from scipy.integrate import simpson
 from gaussianx import fock, lattice, minimizers
 from gaussianx.driver import RealTime
 from gaussianx.gaussian.fermions import nambu_hamiltonian
-from gaussianx.models import cavity_kondo as ck, kondo_parity as kp
+from gaussianx.models import kondo_parity as kp
 from gaussianx.operator import Hubbard, QuadraticFermion
 from gaussianx.transformations import TwoSpinParityDecoupling
 from gaussianx.vqs import FermionGaussian
@@ -296,10 +296,10 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
     """The relative spin sign follows the parity of the pairs; the wrong one gives a stationary triplet."""
     M, parity = 2 * n_pair + 1, (-1.0) ** n_pair
     chain = lattice.open_chain_hopping(M, t=1.0)
-    for state, sigma_x in (kp.kondo_singlet_seed(chain), ck.singlet_orbital_seed(M // 2, n_pair)):
-        assert sigma_x == parity
-        H = kp.ParityKondoHamiltonian.create(chain, Jx=1.0, Jy=1.0, Jz=1.0, sigma_x_imp=sigma_x)
-        np.testing.assert_allclose(H.total_spin_squared(state), 0.0, atol=1e-12)
+    state, sigma_x = kp.kondo_singlet_seed(chain)
+    assert sigma_x == parity
+    H = kp.ParityKondoHamiltonian.create(chain, Jx=1.0, Jy=1.0, Jz=1.0, sigma_x_imp=sigma_x)
+    np.testing.assert_allclose(H.total_spin_squared(state), 0.0, atol=1e-12)
 
     leads, sigma_x = kp.two_lead_singlet_seed(M)
     junction = kp.two_lead_kondo_chain(M, 1.0, 1.0, sigma_x_imp=sigma_x)
@@ -308,11 +308,14 @@ def test_singlet_seeds_are_singlets_in_both_parity_sectors(n_pair):
 
 
 def test_singlet_seed_takes_the_orbital_at_the_impurity():
-    """Orbitals without a bond, at the same energy as the middle level, do not change the electron of the singlet."""
+    """In a degenerate level, the electron of the singlet is in the orbital that couples to the impurity."""
     chain = lattice.open_chain_hopping(5, t=1.0)
-    bath = jax.scipy.linalg.block_diag(chain, 1e-13 * jnp.eye(2))
+    bath = jax.scipy.linalg.block_diag(chain, 1e-13 * jnp.eye(2))  # two orbitals without a bond
     (alone, _), (state, _) = kp.kondo_singlet_seed(chain), kp.kondo_singlet_seed(bath)
     np.testing.assert_allclose(abs(state.orbitals[0, -1]), abs(alone.orbitals[0, -1]), atol=1e-12)
+    # The even wave of the momenta -1 and 1 on a ring, which has the amplitude sqrt(2) at the impurity
+    ring, _ = kp.kondo_singlet_seed(jnp.diag(jnp.arange(-2.0, 3.0) ** 2), jnp.ones(5))
+    np.testing.assert_allclose(abs(ring.orbitals[:5, -1].sum()), math.sqrt(2.0) * math.cos(math.pi / 4), atol=1e-12)
 
 
 @functools.cache

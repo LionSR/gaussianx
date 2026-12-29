@@ -1,4 +1,4 @@
-"""`gaussianx.models.cavity_kondo` against exact Fock spaces, dense couplings, direct integrals and the scaling with the ring length."""
+"""`gaussianx.models.cavity_kondo` against Fock spaces, dense couplings, direct integrals and poor person's scaling."""
 
 import functools
 
@@ -7,10 +7,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from gaussianx import fock
+from gaussianx import fock, minimizers
 from gaussianx.gaussian.fermions import nambu_hamiltonian
 from gaussianx.models import cavity_kondo as ck
-from gaussianx.models.kondo_parity import ParityKondoHamiltonian
+from gaussianx.models.kondo_parity import ParityKondoHamiltonian, kondo_singlet_seed
 from gaussianx.vqs import FermionGaussian, SlaterKet
 
 
@@ -47,7 +47,7 @@ def test_exchange_matches_dense_couplings_between_all_momenta(eta, include_momen
         ], (dense.energy(ket), dense.impurity_mz(ket), dense.exchange_correlations(ket, dense.contacts)[1].sum(axis=0))
 
     # The bath parity vanishes in the singlet and not in a random Slater state.
-    seed, sigma_x = ck.singlet_orbital_seed(5, 5)
+    seed, sigma_x = kondo_singlet_seed(H.kondo.h_bath, H.kondo.contacts[0])
     assert sigma_x == -1.0
     random, _ = np.linalg.qr(np.random.default_rng(123).normal(size=seed.orbitals.shape))
     for ket in (seed, SlaterKet(jnp.asarray(random))):
@@ -93,7 +93,9 @@ def test_energy_and_observables_vs_ed():
     thermal = FermionGaussian.thermal(0.5 * nambu_hamiltonian(jnp.asarray(A + A.conj().T), jnp.asarray(B - B.T)))
     A, B = rng.normal(size=(2, 6, 6))
     paired = FermionGaussian.ground_state_bdg(nambu_hamiltonian(jnp.asarray(A + A.T), jnp.asarray(B - B.T)))
-    singlet, _ = ck.singlet_orbital_seed(1, 1)
+    ring = dict(n_cutoff=1, n_electrons=6, j=0.85, eta=1.3, L=5.0)
+    bath = ck.CavityKondoHamiltonian.from_ring(**ring).kondo
+    singlet, _ = kondo_singlet_seed(bath.h_bath, bath.contacts[0])
 
     @jax.jit
     def evaluate(H, state):
@@ -104,7 +106,6 @@ def test_energy_and_observables_vs_ed():
             H.momentum_spin_correlations(state),
         )
 
-    ring = dict(n_cutoff=1, n_electrons=6, j=0.85, eta=1.3, L=5.0)
     for include_momentum_exchange, sigma_x in ((False, 1.0), (True, -1.0)):
         ring["include_momentum_exchange"] = include_momentum_exchange
         H = ck.CavityKondoHamiltonian.from_ring(**ring, hz=0.23, sigma_x_imp=sigma_x)
@@ -119,13 +120,14 @@ def test_energy_and_observables_vs_ed():
 
 
 def test_ground_state_search_is_variational_and_leaves_the_triplet():
-    """From the singlet and from the triplet seed, the energy ends just above that of the exact ground state."""
+    """From the singlet and from the triplet, the energy ends just above that of the exact ground state."""
     ring = dict(n_cutoff=1, n_electrons=6, j=0.8, eta=1.5, L=5.0)
     H = ck.CavityKondoHamiltonian.from_ring(**ring)
-    seed, _ = ck.singlet_orbital_seed(1, 1)
+    singlet, _ = kondo_singlet_seed(H.kondo.h_bath, H.kondo.contacts[0])
     # The opposite relative spin sign is a triplet, whose descent stops on a saddle point at +0.976.
-    triplet = SlaterKet(seed.orbitals.at[3:, -1].multiply(-1.0))
-    energies = [ck.solve_cavity_kondo_ground(H, state).checked().objective for state in (seed, triplet)]
+    triplet = SlaterKet(singlet.orbitals.at[3:, -1].multiply(-1.0))
+    solve = functools.partial(minimizers.minimize, tol=1e-10, saddle_checks=2)
+    energies = [solve(H, state).checked().objective for state in (singlet, triplet)]
 
     _, number, *_ = _fock_operators()
     three_electrons = np.flatnonzero(np.isclose(np.diagonal(number.sum(axis=0)).real, 3.0))
@@ -136,7 +138,7 @@ def test_ground_state_search_is_variational_and_leaves_the_triplet():
 
 
 def test_screening_cloud_is_the_integral_of_the_correlations():
-    """The Fourier series equals the integral of <S_imp . s(x)> over |x| < xi, and the length is where it reaches 1 - f."""
+    """The Fourier series equals the integral of <S_imp . s(x)> over |x| < xi."""
     chi = np.random.default_rng(24).normal(size=(4, 4))
     chi = chi + chi.T
     n = np.arange(4)
@@ -146,47 +148,18 @@ def test_screening_cloud_is_the_integral_of_the_correlations():
     density = np.einsum("nm,rxnm->rx", chi, np.cos(2.0 * np.pi * x[..., None, None] * (n - n[:, None])))
     np.testing.assert_allclose(ck.cumulative_kondo_screening(chi, r), r * (density @ weights), atol=1e-12)
 
-    seed, _ = ck.singlet_orbital_seed(3, 3)
-    H = ck.CavityKondoHamiltonian.from_ring(3, 6, 0.8, L=6.0)
-    singlet = H.momentum_spin_correlations(seed)
-    length, trace = ck.extract_kondo_length_ratio(singlet, f=0.1)
-    np.testing.assert_allclose(trace, -0.75, atol=1e-12)
-    assert 0.0 < length < 0.5
-    np.testing.assert_allclose(ck.cumulative_kondo_screening(singlet, length), -0.9 * 0.75, atol=1e-6)
 
-
-@pytest.mark.slow
-def test_cavity_enhancement_is_independent_of_the_ring_length():
-    """T_K grows with eta as poor person's scaling says, and is exactly proportional to 1 / L^2."""
-    n_electrons = 30  # the 31 electrons of the seed are this Fermi sea and the partner of the impurity
-    seed, sigma_x = ck.singlet_orbital_seed(15, 15)
-
-    def follow(L, etas):
-        """Kondo temperature and <P_e^2> along a path in eta, and the singlet sum rule at every point."""
-        state, found = seed, []
-        for eta in etas:
-            H = ck.CavityKondoHamiltonian.from_ring(15, n_electrons, 0.8, eta, L=L, sigma_x_imp=sigma_x)
-            ground = ck.solve_cavity_kondo_ground(H, state, gtol=1e-12)
-            state = ground.value
-            assert abs(ground.aux["impurity_mz"]) < 1e-9
-            np.testing.assert_allclose(jnp.trace(H.momentum_spin_correlations(state)), -0.75, atol=2e-3)
-            T_K = ck.extract_kondo_temperature(H, state, gtol=1e-12).T_K
-            found.append((T_K, float(ground.aux["momentum_squared"])))
-        return np.array(found).T
-
-    T_K, momentum_squared = follow(30.0, (0.0, 0.5, 1.0, 2.0))
-    assert np.all(np.diff(T_K) > 0.0)
-    assert ck.photon_electron_entanglement(momentum_squared[2], 1.0, n_electrons) > 0.0
-    scaling = ck.poor_mans_kondo_temperature(1.0, 0.8, n_electrons)  # Eq. (29), in leading order of the coupling
-    np.testing.assert_allclose(T_K[2] / T_K[0] - 1.0, scaling - 1.0, rtol=0.35)
-
-    # Twice the length rescales every energy by the exact binary factor 1/4, so the two searches along the
-    # same path agree to roundoff. Paths with other values of eta end with a relative difference of
-    # about gtol * max(eps_k) / hz = 4e-8 from the finite difference in the field.
-    T_K_2L, momentum_squared_2L = follow(60.0, (0.0, 0.5, 1.0))
-    np.testing.assert_allclose(T_K_2L, T_K[:3] / 4.0, rtol=1e-10)
-    photons, photons_2L = (
-        ck.kondo_induced_photons(p2[2], 1.0, n_electrons) for p2 in (momentum_squared, momentum_squared_2L)
-    )
-    assert photons > 0.0
-    np.testing.assert_allclose(photons_2L, photons / 4.0, rtol=1e-10)
+def test_the_cavity_raises_the_kondo_temperature_as_poor_persons_scaling_says():
+    """T_K = h_z / (4 <S_imp^z>) in a weak field, and the singlet sum rule without it, for 15 electrons."""
+    ring = functools.partial(ck.CavityKondoHamiltonian.from_ring, 7, 14, 0.8, L=15.0)
+    bath = ring().kondo
+    state, sigma_x = kondo_singlet_seed(bath.h_bath, bath.contacts[0])
+    solve = functools.partial(minimizers.minimize, tol=1e-10)
+    T_K = []
+    for eta in (0.0, 1.0):
+        H, H_field = (ring(eta, hz=hz, sigma_x_imp=sigma_x) for hz in (0.0, 1e-4))
+        state = solve(H, state).checked().value
+        np.testing.assert_allclose(jnp.trace(H.momentum_spin_correlations(state)), -0.75, atol=5e-3)
+        T_K.append(1e-4 / (4.0 * H.kondo.impurity_sz(solve(H_field, state).checked().value)))
+    scaling = ck.poor_mans_kondo_temperature(1.0, 0.8, 14)  # Eq. (29), in leading order of the exchange
+    np.testing.assert_allclose(T_K[1] / T_K[0] - 1.0, scaling - 1.0, rtol=0.35)

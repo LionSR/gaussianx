@@ -106,6 +106,8 @@ def test_savefig(tmp_path):
         plotting.box_axes(ax)
         assert ax.spines["top"].get_visible() and ax.xaxis.get_tick_params()["top"]
         assert plotting.inset(ax, (0.5, 0.1, 0.4, 0.3), xlim=(0, 2)).get_xlim() == (0, 2)
+        framed = plotting.framed_axes(fig, (20, 10, 60, 50), (0, 0, 80, 100), xlim=(0, 2))
+        assert framed.get_position().bounds == pytest.approx((0.25, 0.5, 0.5, 0.4)) and framed.get_xlim() == (0, 2)
         pdf = plotting.savefig(fig, tmp_path / "fig.pdf")
         assert b"CreationDate" not in pdf.read_bytes()
         Image = pytest.importorskip("PIL.Image")

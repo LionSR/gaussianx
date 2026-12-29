@@ -33,11 +33,14 @@ __all__ = [
     "embedded_images",
     "frame",
     "glyphs",
+    "ink",
     "jet",
+    "line_crossings",
     "misfit",
     "on_scale",
     "polyline_distance",
     "render",
+    "resemblance",
     "runs",
     "strokes",
 ]
@@ -171,6 +174,64 @@ def dominant(image, channel: str, by: float) -> np.ndarray:
     k = ("red", "green", "blue").index(channel)
     others = np.delete(image[..., :3], k, axis=-1).max(axis=-1)
     return np.subtract(image[..., k], others, dtype=np.result_type(image.dtype, np.int16)) > by
+
+
+def ink(image, color, tolerance: float) -> np.ndarray:
+    """Share of a color in every pixel that mixes it with white.
+
+    It is 0 in pixels whose RGB components are farther than ``tolerance`` from all of these mixtures.
+    """
+    pixels, along = np.asarray(image, float) - 255, np.subtract(color, 255.0)
+    share = pixels @ along / (along @ along)
+    rest = np.linalg.norm(pixels - share[..., None] * along, axis=-1)
+    return np.where(rest < tolerance, share, 0)
+
+
+def line_crossings(image, ink, columns, thickness: tuple[float, float], faint: float = 0.15) -> np.ndarray:
+    r"""Points ``(column, row)`` where columns of pixels cross a line: the centers of mass of its ink.
+
+    A slanted line has the thickness $v h / \sqrt{v^2 + h^2}$, where ``v`` and ``h`` are the amounts of ink on
+    the column and on the row through the point. Pieces of ink with another ``thickness`` are left out, and so are
+    lines without white pixels of the ``image`` above and below them, which touch another line. Pixels with less ink
+    than ``faint`` do not count.
+    """
+    white, points = np.min(image, axis=-1) > 180, []
+    for column in columns:
+        for first, last in runs(ink[:, column] > faint):
+            vertical = ink[first : last + 1, column]
+            row = np.average(np.arange(first, last + 1), weights=vertical)
+            across = ink[round(row)]
+            horizontal = next(across[a : b + 1] for a, b in runs(across > faint) if a <= column <= b)
+            free = white[max(first - 3, 0) : first, column].any() and white[last + 1 : last + 4, column].any()
+            if free and thickness[0] < 1 / np.hypot(1 / vertical.sum(), 1 / horizontal.sum()) < thickness[1]:
+                points.append((column, row))
+    return np.array(points).reshape(-1, 2)
+
+
+def resemblance(ink, picture, columns, within: int = 0, *, skip_lines: bool = False) -> np.ndarray:
+    """Correlation of a small picture, such as a marker, with the surroundings of every pixel in some columns.
+
+    ``picture`` has odd numbers of rows and columns, and its middle comes to lie on the pixel. The result has the
+    axes (column, row). It is 1 for an exact copy, and the largest value up to ``within`` pixels to the left and to
+    the right. With ``skip_lines``, horizontal lines do not count, because the mean of every row is subtracted from
+    both, and otherwise the mean of all pixels.
+    """
+
+    def centered(pixels):
+        return pixels - pixels.mean(axis=-1 if skip_lines else (-2, -1), keepdims=True)
+
+    high, wide = np.shape(picture)
+    picture, padded = centered(np.asarray(picture, float)), np.pad(ink, ((high // 2,) * 2, (wide // 2 + within,) * 2))
+
+    def correlation(first):
+        strip = padded[:, first : first + wide]
+        windows = centered(np.lib.stride_tricks.sliding_window_view(strip, high, axis=0).swapaxes(-1, -2))
+        size = np.linalg.norm(windows, axis=(-2, -1)) * np.linalg.norm(picture)
+        return (windows * picture).sum(axis=(-2, -1)) / np.maximum(size, 1e-3 * size.max() or 1)
+
+    shifts = range(2 * within + 1)
+    found = [np.max([correlation(column + shift) for shift in shifts], axis=0) for column in columns]
+    return np.reshape(found, (len(found), len(ink)))
 
 
 def jet(position) -> np.ndarray:

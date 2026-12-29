@@ -33,15 +33,14 @@ class Page:
     """Figure with the part of a published page that starts at (left, top) and has the given size, in points."""
 
     def __init__(self, left: float, top: float, width: float, height: float):
-        self.box = left, top, width, height
+        self.box = left, top, left + width, top + height
         self.fig = plt.figure(figsize=(5.2, 5.2 * height / width), layout="none")
 
     def panel(self, name: str, **settings) -> matplotlib.axes.Axes:
         x, y, xlim, ylim = FRAMES[name]
-        left, top, width, height = self.box
-        place = (x[0] - left) / width, 1 - (y[1] - top) / height, np.ptp(x) / width, np.ptp(y) / height
-        ax = self.fig.add_axes(place, xlim=xlim, ylim=sorted(ylim), **settings)
-        plotting.box_axes(ax)
+        ax = plotting.framed_axes(
+            self.fig, (x[0], y[0], x[1], y[1]), self.box, xlim=xlim, ylim=sorted(ylim), **settings
+        )
         if "inset" in name:
             ax.tick_params(labelsize=6.5)
         return ax
