@@ -12,6 +12,7 @@ from gaussianx.observable import tangent
 from gaussianx.operator import BosePolaronRecoil, DensityPhonon, QuadraticFermion
 from gaussianx.operator.schwinger import Schwinger1D
 from gaussianx.transformations.displacement import WeylLangFirsov
+from gaussianx.transformations.gauge_1d import electric_kernel
 from gaussianx.transformations.parity import (
     BosonParityDecoupling,
 )
@@ -255,11 +256,10 @@ def test_schwinger_energy_and_flux_match_explicit_gauge_links():
             atol=1e-12,
         )
 
-    # 2. PSD K_sym vs indefinite bare V_coul, and exact FermionGaussian Wick energy vs dense Fock trace
-    H_sym_op = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), E0=jnp.asarray(0.0), kernel="neutral_sym")
-    H_coul_op = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), E0=jnp.asarray(0.0), kernel="bare_coulomb")
-    assert float(jnp.min(jnp.linalg.eigvalsh(H_sym_op.electric_kernel()))) >= -1e-14
-    assert float(jnp.min(jnp.linalg.eigvalsh(H_coul_op.electric_kernel()))) < -0.5
+    # 2. The kernels are positive, and the energy of a FermionGaussian agrees with the trace in Fock space.
+    H_sym_op = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(mass), jnp.asarray(g_val), kernel="neutral_sym")
+    for kernel in ("obc", "neutral_sym"):
+        assert jnp.min(jnp.linalg.eigvalsh(electric_kernel(kernel, N))) >= -1e-14
 
     rng = np.random.default_rng(15)
     A = rng.normal(size=(N, N)) + 1j * rng.normal(size=(N, N))

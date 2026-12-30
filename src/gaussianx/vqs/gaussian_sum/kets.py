@@ -7,7 +7,7 @@ $\langle a | b \rangle$ for every supported bosonic and fermionic branch type.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 from jax import Array
@@ -70,6 +70,29 @@ class SlaterKet(_OrbitalFrames):
     def overlap(self, other: SlaterKet) -> Array:
         r"""Exact signed overlap $\langle \mathrm{self} | \mathrm{other} \rangle = \det(U_a^\dagger U_b)$."""
         return transition.slater_transition(self.orbitals, other.orbitals).overlap
+
+
+class FermionMoments(NamedTuple):
+    r"""Density matrix $\langle c_a^\dagger c_b \rangle$ and covariance of a Gaussian state of fermions.
+
+    An energy with several terms forms them once, because every use of the orbitals of a determinant adds a
+    matrix product to the gradient. States other than `SlaterKet` have no `orbitals` here.
+    """
+
+    rho: Array
+    Gamma_f: Array
+    orbitals: Array | None = None
+
+    @classmethod
+    def of(cls, state) -> FermionMoments:
+        """Moments of `state`, or `state` itself if it holds them already."""
+        if isinstance(state, FermionMoments):
+            return state
+        if isinstance(state, SlaterKet):
+            rho = (state.orbitals @ state.orbitals.conj().mT).mT
+            return cls(rho, fermions.normal_covariance(rho), state.orbitals)
+        n = state.Gamma_f.shape[-1] // 2
+        return cls(state.Gamma_f[..., n:, n:], state.Gamma_f)
 
 
 @jax.tree_util.register_dataclass

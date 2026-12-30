@@ -26,6 +26,7 @@ from .gaussian_peps import (
     fhs_chern_number,
 )
 from .gaussian_sum import (
+    FermionMoments,
     GaussianMixture,
     GaussianSum,
     HFBKet,
@@ -60,6 +61,7 @@ __all__ = [
     "EnergyState",
     "ExactKet",
     "FermionGaussian",
+    "FermionMoments",
     "GaussianFPEPS",
     "GaussianMixture",
     "GaussianSum",

@@ -14,7 +14,7 @@ from typing import Any
 from jax import Array
 import jax.numpy as jnp
 
-from ...gaussian import transition
+from ...gaussian import fermions, transition
 from ...vqs.gaussian import FermionGaussian
 from ...vqs.gaussian_sum import GaussianSum, SlaterKet
 from ...vqs.gaussian_sum.branches import pairwise_batched
@@ -54,8 +54,8 @@ def _slater_spin_corr_pair(
     return tr.overlap, transition.slater_spin_exchange_row(tr, source_site)
 
 
-def _site_count(state, source: int) -> int:
-    """Number of physical sites of a state or of its branches; `source` must be one of them."""
+def _check_source(state, source: int) -> None:
+    """Raise an error unless `source` is a site of the state or of its branches."""
     if isinstance(state, SpinSlater):
         n_sites = state.down.shape[-2]
     elif isinstance(state, (SlaterKet, FermionGaussian)):
@@ -72,7 +72,6 @@ def _site_count(state, source: int) -> int:
         )
     if not 0 <= source < n_sites:
         raise ValueError(f"source_site={source} out of range for {n_sites} sites.")
-    return n_sites
 
 
 def spin_spin_correlations(
@@ -95,7 +94,7 @@ def spin_spin_correlations(
     """
     s = int(source_site)
     branches = state.branches if isinstance(state, GaussianSum) else state
-    n_sites = _site_count(branches, s)
+    _check_source(branches, s)
     pair = _spin_slater_spin_corr_pair if isinstance(branches, SpinSlater) else _slater_spin_corr_pair
 
     if isinstance(state, GaussianSum):
@@ -107,35 +106,7 @@ def spin_spin_correlations(
         num = jnp.einsum("a,abr,b->r", c.conj(), C_mat, c)
         return jnp.real(num / den)
 
-    if not isinstance(state, FermionGaussian):
-        s_aa, c_aa = pair(state, state, s)
-        return jnp.real(c_aa / s_aa)
-
-    n_modes = 2 * n_sites
-    G = state.Gamma_f
-    c_cd = G[:n_modes, :n_modes]
-    c_c = G[:n_modes, n_modes:]
-    cd_cd = G[n_modes:, :n_modes]
-    cd_c = G[n_modes:, n_modes:]
-    n_vec = jnp.diagonal(cd_c)
-    nn_s_d = n_vec[s] * n_vec + cd_c[s, :] * c_cd[s, :] - cd_cd[s, :] * c_c[s, :]
-    nn_s_u = (
-        n_vec[n_sites + s] * n_vec
-        + cd_c[n_sites + s, :] * c_cd[n_sites + s, :]
-        - cd_cd[n_sites + s, :] * c_c[n_sites + s, :]
-    )
-    zz = 0.25 * (nn_s_d[:n_sites] + nn_s_u[n_sites:] - nn_s_d[n_sites:] - nn_s_u[:n_sites])
-    diag_term = jnp.zeros((n_sites,), dtype=zz.dtype).at[s].set(
-        0.5 * (n_vec[s] + n_vec[n_sites + s])
-    )
-    t1 = (
-        cd_cd[n_sites + s, :n_sites] * c_c[s, n_sites:]
-        - cd_c[n_sites + s, s] * jnp.diagonal(cd_c[:n_sites, n_sites:])
-        + cd_c[n_sites + s, n_sites:] * cd_c[:n_sites, s]
-    )
-    t2 = (
-        cd_cd[n_sites:, s] * c_c[:n_sites, n_sites + s]
-        - jnp.diagonal(cd_c[n_sites:, :n_sites]) * cd_c[s, n_sites + s]
-        + cd_c[n_sites:, n_sites + s] * cd_c[s, :n_sites]
-    )
-    return jnp.real(zz + diag_term - 0.5 * (t1 + t2))
+    if isinstance(state, FermionGaussian):
+        return fermions.spin_correlations(state.Gamma_f)[..., s, :]
+    s_aa, c_aa = pair(state, state, s)
+    return jnp.real(c_aa / s_aa)
