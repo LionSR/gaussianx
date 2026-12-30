@@ -99,6 +99,19 @@ def box_axes(axes):
         ax.tick_params(which="both", direction="in", top=True, right=True)
 
 
+def page_figure(page, width=None):
+    """An empty figure in the shape of a part of a published page, for axes at the places of its frames.
+
+    `page` holds the left, upper, right and lower edges of this part, and `width` is the width of the figure in inches.
+    By default the figure has the published size, with `page` in points. See :func:`framed_axes`.
+    """
+    from matplotlib import pyplot as plt
+
+    left, top, right, bottom = page
+    width = (right - left) / 72 if width is None else width
+    return plt.figure(figsize=(width, width * (bottom - top) / (right - left)), layout="none")
+
+
 def framed_axes(fig, frame, page, **settings):
     """Axes in a box at the place of a frame on a published page.
 

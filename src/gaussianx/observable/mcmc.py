@@ -81,21 +81,3 @@ def diagnostics(values) -> dict[str, float]:
     ess = x.size / tau
     mcse = float(x.std(ddof=1) / np.sqrt(ess))
     return dict(mean=mean, mcse=mcse, ess=ess, rhat=rhat, tau=tau)
-
-
-def importance_statistics(values, log_weights) -> dict[str, float]:
-    r"""Self-normalized mean, delta-method error and Kish ESS for IID proposals.
-
-    This is not a Markov-chain error estimate. Zero weights are represented
-    by negative infinity. A small ESS warns of poor proposal overlap.
-    """
-    x, lw = np.asarray(values, float), np.asarray(log_weights, float)
-    if x.ndim != 1 or x.shape != lw.shape or len(x) < 2 or not np.isfinite(x).all():
-        raise ValueError("expected matching sample vectors of length at least two")
-    if not np.isfinite(lw.max()):
-        raise ValueError("expected finite log weights or -inf, with some finite mass")
-    w = np.exp(lw - lw.max())
-    w /= w.sum()
-    mu = np.sum(w * x)
-    se = np.sqrt(len(x) / (len(x) - 1) * np.sum((w * (x - mu)) ** 2))
-    return dict(mean=float(mu), mcse=float(se), ess=float(1 / np.sum(w**2)))

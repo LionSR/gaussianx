@@ -1,83 +1,19 @@
-# Published magnetization, arXiv:2006.03032v3, Figs. 4–6
+# Published values of Figs. 2 to 6
 
-From the repository root, run `.venv/bin/python benchmarks/energy_filter/digitize_ensemble.py`
-with the unpacked sources in `.cache/arxiv/2006.03032v3/`. The script needs NumPy
-and writes `published.csv` beside itself. These are plotted values, not a simulation.
-The 989 rows comprise 207 ordinary MC symbols, 82 MC symbols with cutoff $10^{-2}$,
-678 solid-line vertices and 22 dotted exact-sum vertices. No interpolation or
-extrapolation is used.
+[`digitize_2006_03032.py`](digitize_2006_03032.py) reads the values that S. Lu, M. C. Bañuls, and J. I. Cirac, [arXiv:2006.03032v3](https://arxiv.org/abs/2006.03032v3), show in their figures. Its docstring has the commands.
 
-## Panel and series keys
+**[`published.csv`](published.csv)** contains Figs. 4 to 6, read from the figures in the TeX source: 207 ordinary symbols (kind `mc`), 82 symbols with the cutoff $10^{-2}$ (`cutoff`), all 678 corners of the solid lines (`line`) and 22 corners of the dotted lines (`dotted`). The column `coordinate` is the total energy $E$ in Figs. 4 and 5 and the inverse temperature $\beta$ in Fig. 6. The panel a of Fig. 6 is the lower curve, with $g = 0.3$ and $h = 0.8$, and b is the upper one, with $g = h = 0.4$.
 
-| Figure | Source PDF(s) in caption order | N | a: (g,h) | b: (g,h) | coordinate |
-|---|---|---:|---|---|---|
-| 4 | Fig3a.pdf, Fig3b.pdf | 20 | (1,2) | (2,1) | total energy E |
-| 5 | Fig4a-combined.pdf, Fig4b.pdf | 100 | (1,2) | (2,1) | total energy E |
-| 6 | Fig5.pdf (one plot) | 100 | (0.3,0.8), lower | (0.4,0.4), upper | inverse temperature beta |
+| Figure | File in the source |
+|---|---|
+| 4(a), 4(b) | `Fig3a.pdf`, `Fig3b.pdf` |
+| 5(a), 5(b) | `Fig4a-combined.pdf`, `Fig4b.pdf` |
+| 6 | `Fig5.pdf` |
 
-For Figs. 4–5, blue squares and lines have delta 4, red circles and lines
-delta 1. The Fig. 4 orange dotted curve is delta 1 (legend: sum). Fig. 5a
-uses pluses for cutoff delta 4 and crosses for cutoff delta 1. In Fig. 6,
-circles are MC, pluses are cutoff, and delta is recorded as 1 even for the
-thermal reference, which is independent of delta. Coincident symbols at
-beta zero are distinct observations.
+The places in these files are precise to about $10^{-7}$ in the magnetization, far less than the statistical errors of the symbols. A new reading differs from the stored values by at most $2 \times 10^{-8}$, because the frames in the files miss whole numbers of points by $10^{-5}$ and the first reading took whole numbers. The audit of the benchmark page covers the stored file, so it should be restored after a new reading.
 
-Inclusive grids (start:step:end):
+**[`paper.csv`](paper.csv)** contains the centers of the 50 symbols of each kind in Figs. 2 and 3, read from the pages of the paper. `E2` is the mean energy in Fig. 2, with the weights `D` (original series), `D_r1` ($r = 1$) and `D_r04` ($r = 0.4$). `E3` is the mean energy in Fig. 3, with the energy shifts per site `shift01` ($\delta = 0.1$), `shift1` ($\delta = 1$) and `shift1_r1` ($\delta = 1$ and $r = 1$). The energies in both figures are not the same, so that the figures show different random states.
 
-| Panel | MC delta 4 | MC delta 1 | Solid delta 4 | Solid delta 1 | Dotted delta 1 |
-|---|---|---|---|---|---|
-| 4a | -30:1.5:0 | -24.75:1.5:-0.75 | -30:0.3:0 | -24:0.3:0 | -30:0.6:-24 |
-| 4b | -30:1.5:0 | -24:1.5:0 | -30:0.3:0 | -24:0.3:0 | -30:1:-20 |
-| 5a | -99.84:4.16:0 | -99.84:4.16:0 | -67.60:1.04:0 | -61.36:1.04:0 | — |
-| 5b | -99.84:4.16:0 | -95.68:4.16:0 | -67.60:1.04:0 | -61.36:1.04:0 | — |
-| 6a,b | — | 0:1/3:5 | — | 0:1/6:5 | — |
+**The inset of Fig. 5(a)** shows $M_\delta(E) - 1/2 - 0.004 E$. The caption and the text give $0.004 E / N$ for the last term. The symbols that appear in the panel and in the inset decide: at $E = -99.84$, the square for $\delta = 4$ has the value 0.146469 in the panel and 0.045829 in the inset, and the difference is $1/2 - 0.004 \times 99.84$. The script checks this for all 50 of these symbols, which then agree within $1.1 \times 10^{-7}$. The symbols with the cutoff are only in the inset, and `published.csv` contains their magnetization.
 
-Cutoff grids match their ordinary MC counterparts. The 0.5 interval in the
-Fig. 6 caption refers to internal energy integration, not plotted beta.
-
-## Extraction and verification
-
-The reader targets these PDFs' compressed drawing streams, not arbitrary PDFs.
-It takes every vertex from the original stroked polylines. Converting to SVG
-first can discard nearly collinear points (e.g. 86 instead of 101 vertices
-on the Fig. 4a blue line with Poppler 26.12.0). For each marker stroke the
-local center is the marker translation minus the axes translation, divided
-componentwise by the signed drawing scale. Fill copies and legend symbols are
-excluded. In the composite, the main panel, clipped artwork used for the
-legend, and inset have distinct scales; only the first and last are data.
-
-The script checks labeled tick positions to 0.0002 drawing units and applies
-linear maps on both axes. With y increasing downwards, the drawing frame
-edges map as follows:
-
-| Panel | x left to right | y bottom to top | Physical vertical range |
-|---|---|---|---|
-| 4a | 66 to 686 | 314 to 4 | 0 to 0.55 |
-| 4b | 77 to 697 | 314 to 4 | 0.30 to 0.51 |
-| 5a | 66 to 531 | 407 to 4.5 | 0 to 0.55 |
-| 5a inset | 104.5 to 543 | 402.5 to 14.5 | -0.05 to 0.05 (residual) |
-| 5b | 77 to 542 | 314 to 4 | 0.33 to 0.52 |
-| 6 | 63.5 to 528.5 | 324.5 to 12 | 0 to 0.5 |
-
-Horizontal limits are [-30,0], [-100,0], [0,5] for Figs. 4, 5, 6 respectively.
-Each extracted coordinate is checked against its grid before snapping (maximum
-absolute displacement below 0.00006). All solid curves give 0.5 at zero within
-$4\times10^{-9}$. A separate Poppler SVG check of all 289 marker centers agreed
-within $1.3\times10^{-7}$ in magnetization. Decimal places preserve the extraction,
-not the statistical accuracy of the MC calculation.
-
-## Source discrepancies
-
-- **Fig. 5a inset:** Both caption and prose specify subtraction of
-  $0.5+0.004E/N$. Instead, the repeated data require adding **$0.5+0.004E$**
-  to the inset residual to recover magnetization. For example, at $E=-99.84$
-  the delta 4 square has residual 0.045829 and main value 0.146469. The
-  printed formula would give 0.541835. After correction the maximum absolute
-  differences are below $1.1\times10^{-7}$ for all 50 MC symbols and
-  $8.5\times10^{-8}$ for all 126 solid vertices. The CSV keeps main-panel
-  values for these repeats and uses the corrected inset only for the 50 cutoff
-  symbols.
-- **Fig. 4b:** The paragraph following the caption repeats the parameters
-  of 4a; the CSV follows the caption. The half-step shift of the delta 1
-  symbols in 4a and the missing leftmost delta 1 symbol in 5b are present
-  in the source artwork. Neither has been filled in or realigned.
+**Other irregular places.** The circles for $\delta = 1$ in Fig. 4(a) begin at $E = -24.75$ and not at $-24$ as in Fig. 4(b). The circle at $E = -99.84$ is missing in Fig. 5(b).

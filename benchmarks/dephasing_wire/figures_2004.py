@@ -34,7 +34,7 @@ class Page:
 
     def __init__(self, left: float, top: float, width: float, height: float):
         self.box = left, top, left + width, top + height
-        self.fig = plt.figure(figsize=(5.2, 5.2 * height / width), layout="none")
+        self.fig = plotting.page_figure(self.box, 5.2)
 
     def panel(self, name: str, **settings) -> matplotlib.axes.Axes:
         x, y, xlim, ylim = FRAMES[name]
