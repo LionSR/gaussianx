@@ -42,8 +42,7 @@ class Page:
 
     def __init__(self, name: str, table: pd.DataFrame | None = None):
         self.box = PAGES[name]
-        left, top, right, bottom = self.box
-        self.fig = plt.figure(figsize=((right - left) / 72, (bottom - top) / 72), layout="none")
+        self.fig = plotting.page_figure(self.box)
         self.table = table
 
     def panel(self, name: str, at=(0.98, 0.96), ink: str = plotting.INK, **settings) -> plt.Axes:

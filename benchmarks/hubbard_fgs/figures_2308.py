@@ -37,12 +37,12 @@ class Page:
     """A figure of the paper with the table of its curves."""
 
     def __init__(self, number: str, table: pd.DataFrame):
-        self.size = PAGES[number]
-        self.fig = plt.figure(figsize=(6.3, 6.3 * self.size[1] / self.size[0]), layout="none")
+        self.box = (0, 0, *PAGES[number])
+        self.fig = plotting.page_figure(self.box, 6.3)
         self.table = table
 
     def panel(self, name: str, letter: str = "", at=(0.02, 0.97), **settings) -> plt.Axes:
-        ax = plotting.framed_axes(self.fig, FRAMES[name], (0, 0, *self.size), **settings)
+        ax = plotting.framed_axes(self.fig, FRAMES[name], self.box, **settings)
         ax.tick_params(labelsize=10)
         x, y = at
         ax.text(

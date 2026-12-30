@@ -95,7 +95,7 @@ def draw(tables: dict[str, pd.DataFrame], folder: Path) -> None:
     with plotting.style():
         for name, table in tables.items():
             curves = {key: rows[["x", "y"]].to_numpy().T for key, rows in table.groupby(["panel", "curve"])}
-            fig = plt.figure(figsize=(WIDTH / 72, HEIGHT / 72), layout="none")
+            fig = plotting.page_figure((0, 0, WIDTH, HEIGHT))
             for panel in table["panel"].unique():
                 if panel in INSETS:
                     draw_inset(fig, panel, *curves[panel, "maximum"])

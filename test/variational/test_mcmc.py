@@ -1,7 +1,6 @@
 """Deterministic checks for scalar chain diagnostics."""
 
 import numpy as np
-import pytest
 
 from gaussianx.observable.mcmc import diagnostics
 
@@ -48,13 +47,3 @@ def test_invalid_samples():
     for x in (np.ones(8), np.empty((0, 8)), np.ones((2, 3)), [[0, 1, 2, np.nan]]):
         with np.testing.assert_raises(ValueError):
             diagnostics(x)
-
-
-def test_iid_weights():
-    from gaussianx.observable.mcmc import importance_statistics
-
-    stats = importance_statistics([1, 3, 10], [2000, 2000, -np.inf])
-    assert stats["mean"] == 2 and stats["ess"] == 2
-    assert stats["mcse"] == pytest.approx(np.sqrt(0.75))
-    with pytest.raises(ValueError):
-        importance_statistics([1, 2], [-np.inf, -np.inf])

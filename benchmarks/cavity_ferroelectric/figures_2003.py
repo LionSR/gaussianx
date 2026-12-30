@@ -81,8 +81,8 @@ class Page:
     """A published figure with our curves."""
 
     def __init__(self, number: str, width: float, table: pd.DataFrame):
-        left, top, right, bottom = self.page = PAGES[number]
-        self.fig = plt.figure(figsize=(width, width * (bottom - top) / (right - left)), layout="none")
+        self.page = PAGES[number]
+        self.fig = plotting.page_figure(self.page, width)
         self.curves = {key: rows[["x", "y"]].to_numpy().T for key, rows in table.groupby(["panel", "curve"])}
 
     def panel(self, name: str, text: str = "", **settings) -> plt.Axes:

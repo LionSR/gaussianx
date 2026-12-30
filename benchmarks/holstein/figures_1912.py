@@ -53,7 +53,7 @@ def letter(ax: plt.Axes, text: str, x: float = 0.02, y: float = 0.98, **settings
 
 
 def draw_fig1(table: pd.DataFrame, maps: pd.DataFrame) -> plt.Figure:
-    fig = plt.figure(figsize=(6.3, 6.3 * 267 / 598), layout="none")
+    fig = plotting.page_figure(PAGES["1"], 6.3)
     ax = panel(
         fig, "1a", table, {"phase separation": look("blue", (0, (4, 2)), 2), "pairing": look("red", ":", 2)},
         xlim=(3, 6), ylim=(0, 2), xticks=range(3, 7), yticks=np.arange(0, 2.1, 0.5), xlabel="$g/t$", ylabel="$T/t$",
@@ -106,7 +106,7 @@ def draw_fig1(table: pd.DataFrame, maps: pd.DataFrame) -> plt.Figure:
 
 
 def draw_fig2(table: pd.DataFrame) -> plt.Figure:
-    fig = plt.figure(figsize=(6.3, 6.3 * 231 / 595), layout="none")
+    fig = plotting.page_figure(PAGES["2"], 6.3)
     triangles = {"marker": "^", "ms": 1.6, "label": r"$\epsilon=10^{-12}$"}
     cooled = {
         "1e-8": look("black", (0, (4, 2)), 0.8, label=r"$\epsilon=10^{-8}$"),
@@ -131,7 +131,7 @@ def draw_fig2(table: pd.DataFrame) -> plt.Figure:
 
 
 def draw_fig3(table: pd.DataFrame) -> plt.Figure:
-    fig = plt.figure(figsize=(6.3, 6.3 * 490 / 607), layout="none")
+    fig = plotting.page_figure(PAGES["3"], 6.3)
     gaps = {}
     for g, color, style in (("4.3", "red", ":"), ("4.7", "blue", "--"), ("5", "green", "-.")):
         circles = {"marker": "o", "mfc": "none", "ms": 2.8, "mew": 0.8, "label": rf"$\Delta_\pi/t$  $g/t={g}$"}
